@@ -1,6 +1,6 @@
 # Brine and Dill: current state and roadmap
 
-Brine owns workspaces and operator workflows. Dill owns the schema, engine operations and target-side results. See the [roadmap](../ROADMAP.md) for proposed work.
+Brine owns workspaces and operator workflows. Dill owns the schema, engine operations and target-side results. Start with the [execution and recovery support matrix](support-matrix.md) for current boundaries; see the [roadmap](../ROADMAP.md) for proposed work.
 
 ## Shipped / present
 
