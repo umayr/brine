@@ -77,16 +77,26 @@ func TestDisabledDirectSecretAndAlphaOperations(t *testing.T) {
 	runner := New(binary)
 	s := &SecretRunner{Runner: runner, State: state, Coordinator: &runner.Coordinator, Engine: "docker", Socket: "/synthetic/socket", Policy: "/synthetic/policy", Target: "lab-a"}
 	ctx := context.Background()
+	controller := &StrictController{
+		Secret:     s,
+		Resolve:    func(string) (string, error) { t.Fatal("retired controller resolved source"); return "", nil },
+		LegacyGate: func(context.Context, string) error { t.Fatal("retired controller invoked legacy gate"); return nil },
+	}
 	for name, call := range map[string]func() error{
-		"preview":        func() error { _, e := s.Preview(ctx, id, "demo", "/synthetic/config"); return e },
-		"preview locked": func() error { _, _, e := s.PreviewLocked(ctx, id, "demo", "/synthetic/config"); return e },
-		"apply active":   func() error { return s.ApplyActive(ctx, id, "demo", "/synthetic/config") },
-		"confirm":        func() error { return s.ConfirmAndApply(ctx, id, "demo", "/synthetic/config", token) },
-		"confirm locked": func() error { return s.ConfirmAndApplyLocked(ctx, id, "demo", "/synthetic/config", token) },
-		"check active":   func() error { return s.CheckActive(ctx, id, "demo", "/synthetic/config") },
-		"check draft":    func() error { return s.CheckDraft(ctx, id, "demo", "/synthetic/config") },
-		"check locked":   func() error { return s.CheckLocked(ctx, id, "demo", "/synthetic/config", true) },
-		"discovery":      func() error { return runner.CheckSecretCapabilities(ctx, "docker") },
+		"controller up":       func() error { return controller.Up(ctx, "/synthetic/config") },
+		"controller plan":     func() error { _, e := controller.Plan(ctx, "/synthetic/config"); return e },
+		"controller start":    func() error { return controller.Start(ctx, "/synthetic/config", false) },
+		"controller restart":  func() error { return controller.Start(ctx, "/synthetic/config", true) },
+		"controller validate": func() error { return controller.Validate(ctx, "/synthetic/config", nil) },
+		"preview":             func() error { _, e := s.Preview(ctx, id, "demo", "/synthetic/config"); return e },
+		"preview locked":      func() error { _, _, e := s.PreviewLocked(ctx, id, "demo", "/synthetic/config"); return e },
+		"apply active":        func() error { return s.ApplyActive(ctx, id, "demo", "/synthetic/config") },
+		"confirm":             func() error { return s.ConfirmAndApply(ctx, id, "demo", "/synthetic/config", token) },
+		"confirm locked":      func() error { return s.ConfirmAndApplyLocked(ctx, id, "demo", "/synthetic/config", token) },
+		"check active":        func() error { return s.CheckActive(ctx, id, "demo", "/synthetic/config") },
+		"check draft":         func() error { return s.CheckDraft(ctx, id, "demo", "/synthetic/config") },
+		"check locked":        func() error { return s.CheckLocked(ctx, id, "demo", "/synthetic/config", true) },
+		"discovery":           func() error { return runner.CheckSecretCapabilities(ctx, "docker") },
 	} {
 		if err := call(); !errors.Is(err, ErrSecretUnavailable) {
 			t.Fatalf("%s: %v", name, err)

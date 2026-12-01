@@ -234,7 +234,6 @@ func run() error {
 
 	// Initialise dill runner.
 	runner := dill.New(cfg.DillBin)
-	runner.PklBinary = cfg.SecretPkl
 	runner.Profile = cfg.Profile
 	runner.Engine = cfg.Engine
 	runner.Socket = strings.TrimPrefix(effectiveHost, "unix://")
@@ -250,14 +249,11 @@ func run() error {
 		return fmt.Errorf("init configuration variables: %w", err)
 	}
 	runner.Variables = variableStore
-	if cfg.QualifiedOperations() {
-		runner.QualifiedOperation = &dill.QualifiedOperationConfig{StateDir: cfg.CoordinationStateDir, Layout: cfg.CoordinationLayout, DaemonID: cfg.CoordinationDaemonID}
-	}
 
 	// Wire up local agent. Persisted restrictions continue to apply even when
 	// secret support is not configured for new operations.
 	ag := agent.NewLocalAgent(eng, runner)
-	secretState, err := openSecretState(cfg.DataDir, cfg.SecretTarget != "")
+	secretState, err := openSecretState(cfg.DataDir, false)
 	if err != nil {
 		return fmt.Errorf("secret state unavailable")
 	}
@@ -278,10 +274,6 @@ func run() error {
 	runner.BeforeLegacyAction = legacySecretGate(st, eng, secretState)
 	if secretState != nil {
 		runner.BeforeLegacyValidate = legacySecretRecordGate(st, secretState)
-	}
-	if cfg.SecretTarget != "" {
-		secretRunner := &dill.SecretRunner{Runner: runner, State: secretState, Coordinator: &runner.Coordinator, Engine: cfg.Engine, Socket: strings.TrimPrefix(cfg.EngineSocket, "unix://"), Policy: cfg.SecretPolicy, Target: cfg.SecretTarget, PklBinary: cfg.SecretPkl}
-		runner.StrictActions = &dill.StrictController{Secret: secretRunner, Resolve: stackPathResolver(st), LegacyGate: runner.BeforeLegacyAction}
 	}
 
 	// Initialise git runner.

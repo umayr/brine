@@ -160,44 +160,12 @@ func (c *Config) Validate() error {
 			return fmt.Errorf("local staging requires authentication, an absolute clean Unix socket and a stable target identifier")
 		}
 	}
-	if c.Profile == target.Alpha && c.NoAuth {
-		return fmt.Errorf("Alpha profile requires authentication, including on loopback")
-	}
-	if err := c.validateCoordination(); err != nil {
-		return err
-	}
-	if err := c.validateOperationHistory(); err != nil {
-		return err
-	}
 	ip := net.ParseIP(c.Bind)
 	if ip == nil {
 		return fmt.Errorf("bind must be a literal IP address")
 	}
 	if c.NoAuth && !ip.IsLoopback() {
 		return fmt.Errorf("--no-auth requires a loopback bind")
-	}
-	if c.SecretTarget != "" || c.SecretPolicy != "" || c.SecretPkl != "" {
-		if c.NoAuth {
-			return fmt.Errorf("secret mode requires authentication")
-		}
-		if !regexp.MustCompile(`^[a-z][a-z0-9-]{0,62}$`).MatchString(c.SecretTarget) || !filepath.IsAbs(c.SecretPolicy) || filepath.Clean(c.SecretPolicy) != c.SecretPolicy {
-			return fmt.Errorf("secret mode requires an explicit target and absolute policy path")
-		}
-		socket := strings.TrimPrefix(c.EngineSocket, "unix://")
-		if !filepath.IsAbs(socket) || filepath.Clean(socket) != socket {
-			return fmt.Errorf("secret mode requires an explicit absolute local engine socket")
-		}
-		if c.SecretPkl != "" && (!filepath.IsAbs(c.SecretPkl) || filepath.Clean(c.SecretPkl) != c.SecretPkl) {
-			return fmt.Errorf("secret Pkl path must be absolute")
-		}
-		data, err := filepath.Abs(c.DataDir)
-		if err != nil {
-			return fmt.Errorf("invalid data directory")
-		}
-		rel, err := filepath.Rel(data, c.SecretPolicy)
-		if err != nil || rel == "." || (rel != ".." && !strings.HasPrefix(rel, ".."+string(filepath.Separator))) {
-			return fmt.Errorf("secret policy must be outside Brine data directory")
-		}
 	}
 	return nil
 }
