@@ -2,6 +2,7 @@
 
 > Brine rejects retired local Alpha and strict-secret workflows. Never delete protected state or bypass downgrade checks to force a legacy deployment.
 
+See the [support matrix](docs/support-matrix.md) for current execution and recovery boundaries.
 See the [roadmap](ROADMAP.md) for Brine's control-plane boundaries, the shared
 Dill contracts, and phased cross-repository implementation tickets. Planned
 capabilities are explicitly separate from the features documented below.

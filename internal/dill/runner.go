@@ -318,6 +318,22 @@ func (r *Runner) runLabelCleanup(ctx context.Context, w io.Writer, path, action 
 	return nil
 }
 
+// checkOrdinaryAction is shared admission for ordinary plan/deploy/start/restart.
+// Callers retain their operation-specific execution-contract and locking order.
+// In particular, this is not authorization for broker or remote execution.
+func (r *Runner) checkOrdinaryAction(ctx context.Context, pklPath string) error {
+	if err := r.checkSource(pklPath); err != nil {
+		return err
+	}
+	if r.StrictActions != nil {
+		return ErrSecretUnavailable
+	}
+	if r.BeforeLegacyAction != nil {
+		return r.BeforeLegacyAction(ctx, pklPath)
+	}
+	return nil
+}
+
 // Up deploys a stack by running `dill -f <pklPath> up`, streaming output to w.
 func (r *Runner) Up(ctx context.Context, pklPath string, w io.Writer) (resultErr error) {
 	ctx, finish, beginErr := r.observeLifecycle(ctx, pklPath, "deploy")
@@ -334,16 +350,8 @@ func (r *Runner) Up(ctx context.Context, pklPath string, w io.Writer) (resultErr
 		return err
 	}
 	defer r.lockPath(pklPath)()
-	if err := r.checkSource(pklPath); err != nil {
+	if err := r.checkOrdinaryAction(ctx, pklPath); err != nil {
 		return err
-	}
-	if r.StrictActions != nil {
-		return ErrSecretUnavailable
-	}
-	if r.BeforeLegacyAction != nil {
-		if err := r.BeforeLegacyAction(ctx, pklPath); err != nil {
-			return err
-		}
 	}
 	return r.runLifecycle(ctx, w, pklPath, "up")
 }
@@ -402,16 +410,8 @@ func (r *Runner) Start(ctx context.Context, pklPath string, w io.Writer) (result
 		return err
 	}
 	defer r.lockPath(pklPath)()
-	if err := r.checkSource(pklPath); err != nil {
+	if err := r.checkOrdinaryAction(ctx, pklPath); err != nil {
 		return err
-	}
-	if r.StrictActions != nil {
-		return ErrSecretUnavailable
-	}
-	if r.BeforeLegacyAction != nil {
-		if err := r.BeforeLegacyAction(ctx, pklPath); err != nil {
-			return err
-		}
 	}
 	return r.runLifecycle(ctx, w, pklPath, "start")
 }
@@ -432,16 +432,8 @@ func (r *Runner) Restart(ctx context.Context, pklPath string, w io.Writer) (resu
 		return err
 	}
 	defer r.lockPath(pklPath)()
-	if err := r.checkSource(pklPath); err != nil {
+	if err := r.checkOrdinaryAction(ctx, pklPath); err != nil {
 		return err
-	}
-	if r.StrictActions != nil {
-		return ErrSecretUnavailable
-	}
-	if r.BeforeLegacyAction != nil {
-		if err := r.BeforeLegacyAction(ctx, pklPath); err != nil {
-			return err
-		}
 	}
 	return r.runLifecycle(ctx, w, pklPath, "restart")
 }
@@ -509,16 +501,8 @@ func (r *Runner) Plan(ctx context.Context, pklPath string) (plan *PlanResult, re
 	if err := r.checkExecutionContract(); err != nil {
 		return nil, err
 	}
-	if err := r.checkSource(pklPath); err != nil {
+	if err := r.checkOrdinaryAction(ctx, pklPath); err != nil {
 		return nil, err
-	}
-	if r.StrictActions != nil {
-		return nil, ErrSecretUnavailable
-	}
-	if r.BeforeLegacyAction != nil {
-		if err := r.BeforeLegacyAction(ctx, pklPath); err != nil {
-			return nil, err
-		}
 	}
 	args, err := r.lifecycleArgs(pklPath, "plan", "--format", "json")
 	if err != nil {
