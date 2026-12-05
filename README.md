@@ -6,6 +6,8 @@ See the [support matrix](docs/support-matrix.md) for current execution and recov
 See the [roadmap](ROADMAP.md) for Brine's control-plane boundaries, the shared
 Dill contracts, and phased cross-repository implementation tickets. Planned
 capabilities are explicitly separate from the features documented below.
+See the [implementation and backlog reconciliation](docs/implementation-reconciliation.md)
+for shipped foundations, remaining issue acceptance, and qualification limits.
 
 [![CI](https://github.com/umayr/brine/actions/workflows/ci.yml/badge.svg)](https://github.com/umayr/brine/actions/workflows/ci.yml)
 

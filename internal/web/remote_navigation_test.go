@@ -9,7 +9,7 @@ import (
 )
 
 func TestRemoteNavigationRequiresEnablement(t *testing.T) {
-	tmpl, err := template.New("layout.html").ParseFS(templateFS, "templates/layout.html")
+	tmpl, err := template.New("layout.html").ParseFS(templateFS, "templates/layout.html", "templates/dashboard.html")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -18,16 +18,21 @@ func TestRemoteNavigationRequiresEnablement(t *testing.T) {
 	render := func() string {
 		t.Helper()
 		var b bytes.Buffer
-		if err := tmpl.Execute(&b, h.withGlobalTemplateData(r, &pageData{})); err != nil {
+		if err := tmpl.Execute(&b, h.withGlobalTemplateData(r, &dashboardData{})); err != nil {
 			t.Fatal(err)
 		}
 		return b.String()
 	}
-	if strings.Contains(render(), `href="/remote"`) {
-		t.Fatal("disabled navigation visible")
+	disabled := render()
+	if strings.Contains(disabled, `href="/remote"`) || strings.Contains(disabled, "these counts do not summarize the fleet") {
+		t.Fatal("disabled remote navigation or fleet guidance visible")
+	}
+	if !strings.Contains(disabled, "Container and image counts are from the local engine.") {
+		t.Fatal("local inventory scope absent")
 	}
 	h.EnableRemoteNavigation()
-	if !strings.Contains(render(), `href="/remote"`) {
-		t.Fatal("enabled navigation absent")
+	enabled := render()
+	if !strings.Contains(enabled, `href="/remote"`) || !strings.Contains(enabled, "these counts do not summarize the fleet") {
+		t.Fatal("enabled remote navigation or fleet scope absent")
 	}
 }
