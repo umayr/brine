@@ -18,6 +18,7 @@ for (const colorScheme of ['light', 'dark']) {
       expect(Math.abs((await link.boundingBox()).height - 36)).toBeLessThan(0.01);
       expect(await link.evaluate(el => getComputedStyle(el).backgroundColor === getComputedStyle(el.closest('section')).borderInlineStartColor)).toBe(true);
       const metrics = page.getByRole('region', { name: 'Inventory' });
+      await expect(metrics).toContainText('Container and image counts are from the local engine.');
       await expect(metrics.getByRole('link', { name: /Containers/ })).toHaveAttribute('href', '/containers');
       await expect(metrics.getByText('Reported by engine')).toBeVisible();
       const operations = page.getByRole('region', { name: 'Recent operations' });
