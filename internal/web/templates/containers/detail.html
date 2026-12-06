@@ -113,6 +113,33 @@
     </div>
   </div>
 
+  <div class="grid grid-cols-1 lg:grid-cols-2 gap-4">
+    <section class="ui-panel p-5" aria-labelledby="container-networks-heading">
+      <h2 id="container-networks-heading" class="font-semibold mb-3">Network attachments</h2>
+      {{if eq .Container.Networks nil}}
+      <p class="text-sm text-dim">Network attachments unavailable.</p>
+      {{else if .Container.Networks}}
+      <ul class="space-y-2 font-mono text-xs break-all">
+        {{range .Container.Networks}}
+        <li><strong>{{.Name}}</strong>{{if .IPv4}} · IPv4 {{.IPv4}}{{end}}{{if .IPv6}} · IPv6 {{.IPv6}}{{end}}{{if not (or .IPv4 .IPv6)}} · No address reported{{end}}</li>
+        {{end}}
+      </ul>
+      {{else}}<p class="text-sm text-dim">No network attachments reported.</p>{{end}}
+    </section>
+    <section class="ui-panel p-5" aria-labelledby="container-mounts-heading">
+      <h2 id="container-mounts-heading" class="font-semibold mb-3">Mount attachments</h2>
+      {{if eq .Container.Mounts nil}}
+      <p class="text-sm text-dim">Mount attachments unavailable.</p>
+      {{else if .Container.Mounts}}
+      <ul class="space-y-2 font-mono text-xs break-all">
+        {{range .Container.Mounts}}
+        <li><strong>{{.Destination}}</strong>{{if .Type}} · {{.Type}}{{end}}{{if .Volume}} · {{.Volume}}{{end}} · {{if .Writable}}Read/write{{else}}Read-only{{end}}</li>
+        {{end}}
+      </ul>
+      {{else}}<p class="text-sm text-dim">No mount attachments reported.</p>{{end}}
+    </section>
+  </div>
+
   <!-- Logs -->
   <div class="rounded-panel overflow-hidden shadow-sm" style="border: var(--border-width) solid var(--editor-border);">
     <div class="terminal-header flex flex-wrap items-center justify-between gap-2 px-4 py-2">

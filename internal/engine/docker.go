@@ -6,6 +6,7 @@ import (
 	"io"
 	"os"
 	"os/exec"
+	"sort"
 	"strings"
 	"time"
 
@@ -116,6 +117,27 @@ func (e *DockerEngine) InspectContainer(ctx context.Context, id string) (*Contai
 		Ports:  inspectPorts(resp.NetworkSettings.Ports),
 		Labels: resp.Config.Labels,
 		Stack:  resp.Config.Labels["dill.stack"],
+	}
+	if networks := resp.NetworkSettings.Networks; networks != nil {
+		info.Networks = make([]NetworkAttachment, 0, len(networks))
+		for name, endpoint := range networks {
+			attachment := NetworkAttachment{Name: name}
+			if endpoint != nil {
+				attachment.IPv4 = endpoint.IPAddress
+				attachment.IPv6 = endpoint.GlobalIPv6Address
+			}
+			info.Networks = append(info.Networks, attachment)
+		}
+		sort.Slice(info.Networks, func(i, j int) bool { return info.Networks[i].Name < info.Networks[j].Name })
+	}
+	if resp.Mounts != nil {
+		info.Mounts = make([]MountAttachment, 0, len(resp.Mounts))
+		for _, mount := range resp.Mounts {
+			info.Mounts = append(info.Mounts, MountAttachment{
+				Destination: mount.Destination, Type: string(mount.Type), Volume: mount.Name, Writable: mount.RW,
+			})
+		}
+		sort.SliceStable(info.Mounts, func(i, j int) bool { return info.Mounts[i].Destination < info.Mounts[j].Destination })
 	}
 	configured := resp.Config.Healthcheck != nil && len(resp.Config.Healthcheck.Test) > 0 && resp.Config.Healthcheck.Test[0] != "NONE"
 	info.HealthConfigured = &configured
