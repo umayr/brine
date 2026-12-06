@@ -66,6 +66,8 @@ not an isolation or authorization mechanism. Back up the private Brine data
 directory if these settings must be retained. One Brine process must own a data
 directory; cross-process variable writes are not coordinated.
 
+For operator-managed backups of private Brine state and an isolated restore drill, see [Control-plane backup and recovery](docs/control-plane-recovery.md). This does not cover application data.
+
 ## Requirements
 
 - Go 1.26+ to build from source
