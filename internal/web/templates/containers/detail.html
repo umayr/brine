@@ -167,6 +167,7 @@ function setLogStatus(text, cls) {
 
 function appendLog(html) {
   logContainer.insertAdjacentHTML('beforeend', html);
+  while (logContainer.children.length > 1000) logContainer.firstElementChild.remove();
   BrineUI.filterLogLines({ children: [logContainer.lastElementChild] }, logFilter.value);
   if (followToggle.checked) logContainer.scrollTop = logContainer.scrollHeight;
 }
@@ -190,6 +191,10 @@ function connectLogs() {
 }
 
 function restartLogs() {
+  if (!followToggle.checked) {
+    setLogStatus('paused — enable follow to reload', 'ui-status-neutral');
+    return;
+  }
   clearLogs();
   connectLogs();
 }
@@ -197,7 +202,7 @@ function restartLogs() {
 followToggle.addEventListener('change', () => {
   if (followToggle.checked) {
     logContainer.scrollTop = logContainer.scrollHeight;
-    if (!logSource || logSource.readyState === EventSource.CLOSED) connectLogs();
+    if (!logSource || logSource.readyState === EventSource.CLOSED) restartLogs();
   } else if (logSource) {
     logSource.close();
     setLogStatus('paused', 'ui-status-neutral');

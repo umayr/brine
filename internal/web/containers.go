@@ -96,10 +96,17 @@ func (h *Handler) containerLogsSSE(w http.ResponseWriter, r *http.Request) {
 	id := chi.URLParam(r, "id")
 
 	tail := 100
-	if t := r.URL.Query().Get("tail"); t != "" {
-		if n, err := strconv.Atoi(t); err == nil {
-			tail = n
+	if values, present := r.URL.Query()["tail"]; present {
+		if len(values) != 1 {
+			http.Error(w, "tail must be between 1 and 1000", http.StatusBadRequest)
+			return
 		}
+		n, err := strconv.Atoi(values[0])
+		if err != nil || n < 1 || n > 1000 {
+			http.Error(w, "tail must be between 1 and 1000", http.StatusBadRequest)
+			return
+		}
+		tail = n
 	}
 
 	rc, err := h.agent.Engine().ContainerLogs(r.Context(), id, true, tail)

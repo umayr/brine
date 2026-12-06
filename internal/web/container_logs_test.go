@@ -8,6 +8,19 @@ import (
 	"testing"
 )
 
+func TestContainerLogsRejectsInvalidTail(t *testing.T) {
+	for _, query := range []string{"tail=", "tail=abc", "tail=0", "tail=-1", "tail=1001", "tail=1&tail=2"} {
+		t.Run(query, func(t *testing.T) {
+			w := httptest.NewRecorder()
+			r := httptest.NewRequest("GET", "/logs?"+query, nil)
+			(&Handler{}).containerLogsSSE(w, r)
+			if w.Code != 400 {
+				t.Fatalf("status = %d, want 400", w.Code)
+			}
+		})
+	}
+}
+
 type failingLogReader struct{}
 
 func (failingLogReader) Read([]byte) (int, error) { return 0, errors.New("read failed") }
