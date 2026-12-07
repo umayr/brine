@@ -17,10 +17,13 @@ async function main() {
   assert.ok(!process.env.DOCKER_HOST && !process.env.DOCKER_CONTEXT, 'engine overrides are not allowed');
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'brine-attachments-ci-'));
   const name = path.basename(root).toLowerCase();
-  let network, volume, target, brine, browser;
+  let network, volume, unusedNetwork, unusedVolume, target, brine, browser;
   try {
     network = docker('network', 'create', '--internal', name);
     volume = docker('volume', 'create', name);
+    const unused = `${name}-unused`;
+    unusedNetwork = docker('network', 'create', '--internal', unused);
+    unusedVolume = docker('volume', 'create', unused);
     target = docker('run', '-d', '--name', name, '--network', name,
       '--mount', `type=volume,source=${volume},target=/fixture-volume,readonly`,
       '--mount', `type=bind,source=${root},target=/fixture-bind`,
@@ -54,6 +57,21 @@ async function main() {
     await expect(mounts).toContainText('/fixture-bind · bind · Read/write');
     await expect(mounts).not.toContainText(root);
     await expect(page.locator('#log-container')).toContainText('synthetic attachment log');
+    await page.goto(`${base}/resources`);
+    const networkTable = page.getByRole('table', { name: 'Networks' });
+    const volumeTable = page.getByRole('table', { name: 'Volumes' });
+    for (const table of [networkTable, volumeTable]) {
+      // Select by resource identity, not the container name appearing under multiple mounts.
+      const header = table === networkTable
+        ? page.getByRole('rowheader').filter({ has: page.getByText(name, { exact: true }) })
+        : page.getByRole('rowheader', { name, exact: true });
+      const attached = table.getByRole('row').filter({ has: header });
+      await expect(attached.locator('td').nth(table === networkTable ? 2 : 1)).toHaveText(name);
+      await expect(attached).toContainText('Not flagged');
+      await expect(table.getByRole('row').filter({ hasText: unused })).toContainText('Unused candidate');
+    }
+    await expect(page.getByRole('button', { name: /prune|remove|delete/i })).toHaveCount(0);
+    console.log('Packaged resource inventory: real attached network and volume distinguished from separate engine-reported unused candidates.');
     assert.equal(docker('inspect', '--format', '{{.State.Status}}', target), 'running');
     console.log('Packaged Docker inspection: authenticated browser showed network/IP, mount details and live logs; host bind source was not shown and the fixture remained running.');
   } finally {
@@ -63,7 +81,9 @@ async function main() {
     if (brine) await clean(() => docker('rm', '-fv', brine));
     if (target) await clean(() => docker('rm', '-fv', target));
     if (volume) await clean(() => docker('volume', 'rm', volume));
+    if (unusedVolume) await clean(() => docker('volume', 'rm', unusedVolume));
     if (network) await clean(() => docker('network', 'rm', network));
+    if (unusedNetwork) await clean(() => docker('network', 'rm', unusedNetwork));
     fs.rmSync(root, { recursive: true, force: true });
     if (errors.length) throw new AggregateError(errors, 'failed to clean up attachment fixtures');
   }
