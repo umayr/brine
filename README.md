@@ -27,7 +27,7 @@ it talks to the container engine directly for container and image views.
 - **Source restore**: optionally retain private, encrypted checkpoints for eligible local stacks and restore a reviewed revision as a new revision without deploying. See [setup, limits and recovery](docs/source-history.md).
 - **Multi-file stacks**: entrypoint selection and additional `.pkl` files.
 - **Git-backed stacks**: clone a repo/folder, pull, and push from writable workspaces. Local auto-deploy is paused.
-- **Containers**: list, inspect, start/stop/restart, and stream logs over SSE.
+- **Containers**: list, inspect, start/stop/restart, and stream logs over SSE. An [opt-in local Docker console](docs/local-container-console.md) is available for individually labeled, eligible unmanaged containers.
 - **Images**: list, pull, and remove. For a one-time authenticated pull, open **Private registry credentials** in the signed-in local pull dialog. Enter the exact explicit registry host (including port, if used) from the image reference, plus a username and password or token. This path does not accept Docker Hub credentials or implicit registry names. Brine passes the credential to the configured engine and does not save it or reuse it for Dill. Use a trusted HTTPS Brine session, engine, and registry; the engine controls TLS, mirrors, and token challenge destinations.
 - **Recipes**: reusable Pkl snippets available in the editor.
 - **Appearance settings**: browser-local theme, accent and table density, with live previews
@@ -519,7 +519,7 @@ internal/web         HTMX handlers, templates, embedded assets
 ## Limitations
 
 - One engine per Brine process; no multi-environment agents yet.
-- No container stats, exec/console, volume/network pages, or prune yet.
+- No container stats, standalone volume/network pages, or prune yet. The console is local Docker only and does not support Dill-managed containers.
 - No stored registry credentials or remote credentialed pulls. Dill deployments still rely on their existing registry authentication configuration.
 - No notifications or scheduled backups.
 - Single admin; no RBAC.

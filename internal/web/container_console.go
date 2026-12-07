@@ -148,6 +148,10 @@ func (h *Handler) consoleAttach(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	defer log.Printf("local console attachment closed actor=%q container=%s", actor, id)
+	if err := ws.Write(ctx, websocket.MessageText, []byte("ready")); err != nil {
+		_ = stream.Close()
+		return
+	}
 	bridgeConsole(ctx, cancel, ws, stream)
 }
 

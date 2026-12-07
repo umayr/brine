@@ -99,3 +99,5 @@ jobs:
           grep -q 'disabled' /tmp/brine-old-image-api
       - name: Packaged private registry pull in Chromium
         run: node scripts/ci-registry-pull.cjs
+      - name: Packaged local Docker console in Chromium
+        run: node scripts/ci-local-console.cjs

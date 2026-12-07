@@ -44,13 +44,8 @@ func consoleAdmitted(id string, c types.ContainerJSON) bool {
 	if !IsConsoleContainerID(id) || c.ContainerJSONBase == nil || c.ID != id || c.Config == nil || c.State == nil || c.HostConfig == nil || c.Mounts == nil {
 		return false
 	}
-	if !c.State.Running || c.State.Paused || c.State.Restarting || c.Config.Labels["io.brine.console"] != "allowed" {
+	if !c.State.Running || c.State.Paused || c.State.Restarting || !consoleLabelsAllow(c.Config.Labels) {
 		return false
-	}
-	for k := range c.Config.Labels {
-		if strings.HasPrefix(k, "dill.") {
-			return false
-		}
 	}
 	h := c.HostConfig
 	if h.Privileged || len(h.Binds) != 0 || len(h.Mounts) != 0 || len(c.Mounts) != 0 || len(h.VolumesFrom) != 0 || len(h.CapAdd) != 0 || len(h.Devices) != 0 || len(h.DeviceRequests) != 0 || len(h.DeviceCgroupRules) != 0 || len(h.SecurityOpt) != 0 {
@@ -76,6 +71,24 @@ func consoleAdmitted(id string, c types.ContainerJSON) bool {
 	return true
 }
 
+// ConsoleCandidate controls visibility only; the engine rechecks all safety
+// predicates on fresh inspect data before launching or attaching.
+func ConsoleCandidate(c *ContainerInfo) bool {
+	return c != nil && c.Stack == "" && c.State == "running" && IsConsoleContainerID(c.ID) && consoleLabelsAllow(c.Labels)
+}
+
+func consoleLabelsAllow(labels map[string]string) bool {
+	if labels["io.brine.console"] != "allowed" {
+		return false
+	}
+	for k := range labels {
+		if strings.HasPrefix(k, "dill.") {
+			return false
+		}
+	}
+	return true
+}
+
 func (d *DockerEngine) OpenContainerConsole(ctx context.Context, id string) (io.ReadWriteCloser, error) {
 	if d == nil || d.cli == nil || !consoleSocket(d.cli.DaemonHost()) || !IsConsoleContainerID(id) {
 		return nil, errConsoleUnavailable
@@ -89,7 +102,7 @@ func (d *DockerEngine) OpenContainerConsole(ctx context.Context, id string) (io.
 	if err != nil || !IsConsoleContainerID(exec.ID) || !inspect() {
 		return nil, errConsoleUnavailable
 	}
-	attachment, err := d.cli.ContainerExecAttach(ctx, exec.ID, container.ExecAttachOptions{Tty: true})
+	attachment, err := d.cli.ContainerExecAttach(ctx, exec.ID, container.ExecAttachOptions{Tty: true, ConsoleSize: &[2]uint{24, 80}})
 	if err != nil {
 		return nil, errConsoleUnavailable
 	}

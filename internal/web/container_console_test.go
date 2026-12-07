@@ -143,6 +143,9 @@ func TestConsoleBrowserSessionBoundary(t *testing.T) {
 	if ws.Subprotocol() != consoleProtocol {
 		t.Fatal("unexpected console protocol")
 	}
+	if kind, ready, err := ws.Read(ctx); err != nil || kind != websocket.MessageText || string(ready) != "ready" {
+		t.Fatal("server did not confirm the engine attachment before forwarding terminal bytes")
+	}
 	payload := []byte("synthetic-echo")
 	if err := ws.Write(ctx, websocket.MessageBinary, payload); err != nil {
 		t.Fatal("write did not reach attachment")
