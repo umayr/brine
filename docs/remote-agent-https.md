@@ -29,6 +29,12 @@ In **Remote auto-deploy settings**, note the exact pending request ID and the re
 
 Upgrade the Dill agent before deploying new Git commits: journal-bound submission requires the new agent. Legacy pending requests without a recorded journal ID can still look up a known outcome but cannot be fenced. Do not restore a stale copy of a deployment journal or use a fresh one as proof of non-admission. A full agent journal can still return existing outcomes but may not be able to record new fences.
 
+## Remote container logs
+
+From a verified target’s container inspection, **Show last 100 log lines** requests a bounded tail from the agent. Select **Follow live logs** before requesting the tail to also follow new output, for at most five minutes. Stop or leave the page to close the read. If the connection fails, any displayed output is incomplete. Start a new read explicitly after the target is reachable. It replaces the old view with a fresh tail; it does not resume from a cursor or prove there were no gaps. Brine does not archive remote container logs. Older output depends on the target’s logging driver and retention.
+
+The bundled Dill v0.13.1 agent does not provide the qualified read-only live metrics integration tracked in [Dill #150](https://github.com/umayr/dill/issues/150). Resource limits in remote inspection are not measurements of current use; the local Docker metrics view is separate.
+
 ## Verification
 
 `DILL_AGENT_HTTPS_BIN=/absolute/dill DILL_AGENT_HTTPS_SUBCOMMAND=1 go test ./internal/agentclient -run '^TestHTTPS'` exercises the combined agent over loopback against a synthetic Docker socket. The [Brine handler test](../internal/remoteui/deployment_test.go) covers exact transfer, explicit confirmation, Git intent persistence, and status recovery. The [agent client test](../internal/agentclient/deployment_test.go) covers missing or mismatched journal evidence for journal-bound lookups. These checks do not replace a real-engine deployment test.

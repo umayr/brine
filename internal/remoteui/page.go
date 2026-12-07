@@ -28,9 +28,60 @@ const pageHTML = `<!doctype html><html lang="en"><head><meta charset="utf-8"><me
  async function session(){const started=performance.now();const r=await fetch('/remote/session',{cache:'no-store',redirect:'error',headers:{Accept:'application/json'}});if(!r.ok)throw Error();const d=await r.json();const ms=d.remainingMs-(performance.now()-started)-1000;if(!Number.isFinite(ms)||ms<=0)throw Error();return ms}
  async function monitor(g){try{const ms=await session();if(g!==generation)return;const remaining=Math.min(ms,displayUntil-performance.now());if(remaining<=0){clear();status.textContent='Values cleared';return}clearTimeout(timer);timer=setTimeout(()=>{clear();status.textContent='Session expired or display timed out; values cleared'},remaining);poll=setTimeout(()=>monitor(g),Math.min(remaining,2000))}catch(_){if(g===generation){clear();status.textContent='Session unavailable; values cleared'}}}
  document.getElementById('clear').onclick=clear;
- window.addEventListener('pagehide',()=>{clear();logs.textContent='';if(controller)controller.abort()});document.addEventListener('visibilitychange',()=>{if(document.hidden)clear()});
-
- document.getElementById('stop').onclick=()=>{if(controller)controller.abort()};
- document.getElementById('logs-button').addEventListener('click',async ()=>{if(controller)controller.abort();controller=new AbortController();logs.textContent='';status.textContent='Loading logs';try{const body=new URLSearchParams({_csrf:form.dataset.csrf,host:form.dataset.host,container:form.dataset.container});if(document.getElementById('follow').checked)body.set('follow','yes');const r=await fetch('/remote/logs',{method:'POST',body,cache:'no-store',redirect:'error',signal:controller.signal});if(!r.ok){clear();throw Error()}const reader=r.body.getReader(), decoder=new TextDecoder(), logDecoder=new TextDecoder();let buffer='',ended=false;while(true){const x=await reader.read();buffer+=decoder.decode(x.value||new Uint8Array(),{stream:!x.done});let i;while((i=buffer.indexOf('\n'))>=0){const line=buffer.slice(0,i);buffer=buffer.slice(i+1);const event=JSON.parse(line);if(ended)throw Error();if(event.type==='chunk'){const bytes=Uint8Array.from(atob(event.bytesBase64),c=>c.charCodeAt(0));logs.textContent+=logDecoder.decode(bytes,{stream:true})}else if(event.type==='end'){logs.textContent+=logDecoder.decode();ended=true;status.textContent='Log stream ended: '+event.reason}else if(event.type==='error'){ended=true;status.textContent='Log stream incomplete: '+event.reason}else if(event.type!=='heartbeat')throw Error()}if(x.done)break}if(!ended||buffer)status.textContent='Log stream incomplete: missing end'}catch(e){status.textContent=e.name==='AbortError'?'Logs stopped; stream incomplete':'Logs unavailable or incomplete'}})
+ function stopLogs() {
+  const current=controller;
+  controller=null;
+  if(current) current.abort();
+  return !!current;
+ }
+ window.addEventListener('pagehide',()=>{clear();stopLogs();logs.textContent='';status.textContent=''});
+ document.addEventListener('visibilitychange',()=>{if(document.hidden)clear()});
+ document.getElementById('stop').onclick=()=>{
+  if(stopLogs()) status.textContent='Logs stopped; stream incomplete';
+ };
+ document.getElementById('logs-button').addEventListener('click',async ()=>{
+  stopLogs();
+  const current=new AbortController();
+  controller=current;
+  logs.textContent='';
+  status.textContent='Loading logs';
+  try {
+   const body=new URLSearchParams({_csrf:form.dataset.csrf,host:form.dataset.host,container:form.dataset.container});
+   if(document.getElementById('follow').checked) body.set('follow','yes');
+   const r=await fetch('/remote/logs',{method:'POST',body,cache:'no-store',redirect:'error',signal:current.signal});
+   if(controller!==current) return;
+   if(!r.ok){clear();throw Error()}
+   const reader=r.body.getReader(), decoder=new TextDecoder(), logDecoder=new TextDecoder();
+   let buffer='', terminal='';
+   while(true) {
+    const x=await reader.read();
+    if(controller!==current) return;
+    buffer+=decoder.decode(x.value||new Uint8Array(),{stream:!x.done});
+    let i;
+    while((i=buffer.indexOf('\n'))>=0) {
+     const line=buffer.slice(0,i);
+     buffer=buffer.slice(i+1);
+     const event=JSON.parse(line);
+     if(terminal) throw Error();
+     if(event.type==='chunk') {
+      const bytes=Uint8Array.from(atob(event.bytesBase64),c=>c.charCodeAt(0));
+      logs.textContent+=logDecoder.decode(bytes,{stream:true});
+     } else if(event.type==='end') {
+      logs.textContent+=logDecoder.decode();
+      terminal='Log stream ended: '+event.reason;
+     } else if(event.type==='error') {
+      terminal='Log stream incomplete: '+event.reason;
+     } else if(event.type!=='heartbeat') throw Error();
+    }
+    if(x.done) break;
+   }
+   status.textContent=terminal&&!buffer ? terminal : 'Log stream incomplete: missing end';
+  } catch(_) {
+   if(controller===current) status.textContent='Logs unavailable or incomplete';
+  } finally {
+   current.abort();
+   if(controller===current) controller=null;
+  }
+ });
 })();
 </script></body></html>`
