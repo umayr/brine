@@ -20,7 +20,8 @@ const run = (cmd, args, opts = {}) => execFileSync(cmd, args, { encoding: 'utf8'
 const docker = (...args) => run('docker', ['--context', 'default', ...args]);
 const endpoint = JSON.parse(docker('context', 'inspect', 'default'))[0].Endpoints.docker.Host;
 assert.equal(endpoint, 'unix:///var/run/docker.sock');
-assert.equal(docker('ps', '-aq'), '', 'Docker daemon must have no existing containers');
+// The preceding buildx step may leave its own helper container. Never touch
+// existing resources; all fixture cleanup is scoped to generated IDs or names.
 const prefix = `brine-recovery-${randomBytes(8).toString('hex')}`;
 assert.match(prefix, /^brine-recovery-[0-9a-f]{16}$/);
 const password = randomBytes(24).toString('hex');
