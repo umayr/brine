@@ -6,12 +6,14 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"strings"
+	"sync/atomic"
 	"testing"
 
 	"github.com/docker/docker/client"
 )
 
 func TestResourceInventoryProjection(t *testing.T) {
+	var contradictory atomic.Bool
 	s := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.Method != http.MethodGet {
 			t.Error("inventory attempted a mutation")
@@ -26,13 +28,17 @@ func TestResourceInventoryProjection(t *testing.T) {
 		}
 		switch {
 		case strings.HasSuffix(r.URL.Path, "/networks"):
-			if filtered {
+			if filtered && contradictory.Load() {
+				w.Write([]byte(`[{"Id":"n1"},{"Id":"n2"}]`))
+			} else if filtered {
 				w.Write([]byte(`[{"Id":"n2"}]`))
 			} else {
 				w.Write([]byte(`[{"Id":"n2","Name":"z","Driver":"bridge","Scope":"local"},{"Id":"n1","Name":"a","IPAM":{"Config":[{"Subnet":"10.0.0.0/24"}]}}]`))
 			}
 		case strings.HasSuffix(r.URL.Path, "/volumes"):
-			if filtered {
+			if filtered && contradictory.Load() {
+				w.Write([]byte(`{"Volumes":[{"Name":"used"},{"Name":"unused"}]}`))
+			} else if filtered {
 				w.Write([]byte(`{"Volumes":[{"Name":"unused"}]}`))
 			} else {
 				w.Write([]byte(`{"Volumes":[{"Name":"used","Mountpoint":"/secret/path","Labels":{"private":"secret"}},{"Name":"unused"}]}`))
@@ -66,6 +72,13 @@ func TestResourceInventoryProjection(t *testing.T) {
 	b, _ := json.Marshal(got)
 	if strings.Contains(string(b), "secret") || strings.Contains(string(b), "/secret/path") {
 		t.Fatal("runtime metadata leaked")
+	}
+	// Lists are separate engine reads; resources can change between them.
+	contradictory.Store(true)
+	got = (&DockerEngine{cli: cli}).ReadResourceInventory(context.Background())
+	if got.Networks[0].UsageSignal() != "unavailable" || got.Volumes[1].UsageSignal() != "unavailable" ||
+		got.Networks[1].UsageSignal() != "unused-candidate" || got.Volumes[0].UsageSignal() != "unused-candidate" {
+		t.Fatal("an observed attachment was flagged as an unused candidate, or valid unrelated candidates lost")
 	}
 }
 
