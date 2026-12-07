@@ -133,6 +133,7 @@ type containerDetailData struct {
 	pageData
 	Container        *engine.ContainerInfo
 	ConsoleAvailable bool
+	MetricsAvailable bool
 }
 
 type imageListData struct {

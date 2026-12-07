@@ -115,6 +115,7 @@ func Mount(r chi.Router, h *Handler, timeouts httpx.Timeouts) {
 
 			// Container partials
 			r.Get("/containers", h.containerRows)
+			r.Get("/containers/{id}/metrics", h.containerMetrics)
 			r.Post("/containers/{id}/start", h.containerStart)
 			r.Post("/containers/{id}/stop", h.containerStop)
 			r.Post("/containers/{id}/restart", h.containerRestart)
