@@ -82,6 +82,8 @@ jobs:
           node scripts/ci-source-restore.cjs
       - name: Packaged container attachment inspection in Chromium
         run: node scripts/ci-container-attachments.cjs
+      - name: Packaged cleanup recovery in Chromium
+        run: node scripts/ci-cleanup-recovery.cjs
       - name: Disabled Brine features
         run: |
           for option in '--profile=alpha' '--secret-target=lab-a' '--secret-policy=/synthetic-policy.json' '--secret-pkl=/synthetic-pkl' '--coordination-layout=native-local-docker-v1' '--operation-state-dir=/synthetic-history'; do

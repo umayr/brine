@@ -107,10 +107,7 @@ rather than a floating `latest` tag. A new Brine image updates its bundled
 Dill CLI, not the Dill agents installed on remote hosts. See the
 [remote compatibility note](docs/remote-agent-https.md) before upgrading an agent.
 
-The image bundles Brine, Dill (v0.13.1), and Pkl (0.31.1). As with v0.8.1,
-Dill can remove containers but retain a stack network and report an error on
-**Down** or **Teardown**. Inspect the target before retrying; see Dill’s
-[lifecycle failure guidance](https://github.com/umayr/dill/blob/v0.13.0/docs/lifecycle-failures.md).
+The image bundles Brine, Dill (v0.13.1), and Pkl (0.31.1). **Down** can remove containers, retain the existing stack network and report an error. **Teardown** also attempts image removal but retains existing networks and named volumes. Inspect the target before retrying; see the [cleanup recovery runbook](docs/control-plane-recovery.md#if-down-or-teardown-fails).
 
 ```sh
 docker build -t brine .

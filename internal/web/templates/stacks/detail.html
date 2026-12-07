@@ -54,7 +54,7 @@
     <!-- Lifecycle -->
     <div class="flex flex-wrap items-center gap-1">
       <button class="ui-button ui-button-ghost ui-button-sm gap-1.5" data-stack-action title="Stop containers and remove them"
-        onclick="confirmAction('Run down', 'Stop and remove containers for {{.Stack.Name}}?', () => runAction('down', '{{.Stack.Name}}'))"
+        onclick="confirmAction('Run down', 'Stop and remove containers for {{.Stack.Name}}? Dill leaves existing stack networks in place and may report an error.', () => runAction('down', '{{.Stack.Name}}'))"
       >
         <i data-lucide="square" class="w-3.5 h-3.5"></i>
         Down
@@ -103,7 +103,7 @@
     <div class="desk-danger flex flex-wrap items-center gap-1.5">
       <div id="action-status" role="status" aria-live="polite" class="hidden ui-status ui-status-neutral ui-status-sm font-mono mr-1">idle</div>
       <button class="ui-button ui-button-sm ui-button-outline ui-button-danger gap-1.5" data-stack-action
-        onclick="confirmStackName('Teardown stack', 'This removes containers, images, volumes, and networks for {{.Stack.Name}}.', '{{.Stack.Name}}', () => runAction('teardown', '{{.Stack.Name}}'))"
+        onclick="confirmStackName('Teardown stack', 'Dill attempts to remove containers and images for {{.Stack.Name}}. It retains existing networks and named volumes and reports an error if it cannot remove resources.', '{{.Stack.Name}}', () => runAction('teardown', '{{.Stack.Name}}'))"
         {{if eq .Target.Profile "alpha"}}disabled title="Alpha: Dill target/ownership contract unavailable"{{end}}
       >
         <i data-lucide="trash-2" class="w-3.5 h-3.5"></i>
@@ -153,6 +153,14 @@
       </button>
     </div>
     <div id="action-log" class="terminal h-64 overflow-y-auto whitespace-pre-wrap"></div>
+    <div id="cleanup-recovery" class="ui-notice ui-notice-warning" role="status" hidden>
+      <div>
+        <div class="font-semibold">Cleanup may be partial</div>
+        <p>Containers may already be gone while the network or volumes remain. Verify the selected target and inspect resources before retrying. Do not prune or use source Restore to recover runtime data.</p>
+        <button type="button" class="ui-button ui-button-ghost ui-button-sm" onclick="document.getElementById('tab-Containers').click()">Inspect stack containers</button>
+        <a href="https://github.com/umayr/dill/blob/v0.13.1/docs/lifecycle-failures.md" target="_blank" rel="noreferrer">Dill cleanup guidance (opens a new tab)</a>
+      </div>
+    </div>
   </div>
 
   <div class="stack-tabs" role="tablist" aria-label="Stack sections" data-stack="{{.Stack.Name}}"{{if .Variables.Error}} data-initial-tab="variables"{{end}}>
@@ -562,6 +570,8 @@ async function runAction(action, name, method, body, contentType) {
   const lifecycle = ['up', 'down', 'stop', 'start', 'restart', 'teardown'].includes(action);
   const qualified = output.dataset?.qualifiedOperations === 'true' && lifecycle;
   const gitPush = action === 'git/push';
+  const cleanup = action === 'down' || action === 'teardown';
+  const cleanupRecovery = document.getElementById('cleanup-recovery');
   let operationStream;
   if (qualified && output.dataset.operationHistory === 'true') BrineUI.operationLookup(document, output.parentNode);
 
@@ -594,6 +604,7 @@ async function runAction(action, name, method, body, contentType) {
   }
 
   output.classList.remove('hidden');
+  cleanupRecovery.hidden = true;
   log.textContent = '';
   title.textContent = actionLabel(action) + ' ' + name + '...';
   status.textContent = 'running';
@@ -679,6 +690,7 @@ async function runAction(action, name, method, body, contentType) {
       showToast(`${action} failed`, 'error');
     }
   } finally {
+    if (cleanup && (status.textContent === 'failed' || status.textContent === 'unknown')) cleanupRecovery.hidden = false;
     if (action === 'git/push') htmx.trigger(document.body, 'git-refresh');
     release();
   }
