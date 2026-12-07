@@ -32,9 +32,10 @@ func (h *Handler) stackInventory(w http.ResponseWriter, r *http.Request) {
 		Running, Total int
 	}
 	data := struct {
-		Rows             []stackRow
-		RuntimeAvailable bool
-	}{}
+		Rows                 []stackRow
+		RuntimeAvailable     bool
+		LocalAttemptsEnabled bool
+	}{LocalAttemptsEnabled: h.localAttempts != nil && auth.CookieAuthenticated(r)}
 	byName := make(map[string]int, len(stacks))
 	for i, stack := range stacks {
 		byName[stack.Name] = i
@@ -149,18 +150,19 @@ func (h *Handler) stackDetailWithVariableError(w http.ResponseWriter, r *http.Re
 		}
 	}
 	h.render(w, r, "stacks/detail.html", &stackDetailData{
-		StagingEnabled:   h.stagingStore != nil,
-		CheckpointNotice: checkpointWarning(store.SourceCheckpointStatus(r.URL.Query().Get("checkpoint"))),
-		GitRevision:      revision,
-		GitState:         gitState,
-		pageData:         pageData{Page: "stacks"},
-		Stack:            stack,
-		Files:            files,
-		ActiveFile:       activeFile,
-		FileContents:     fileContents,
-		EngineAlignment:  h.engineAlignmentFor(stack, fileContents),
-		Variables:        h.stackVariables(name, variableError),
-		Secrets:          h.stackSecretBindings(name),
+		StagingEnabled:       h.stagingStore != nil,
+		LocalAttemptsEnabled: h.localAttempts != nil && auth.CookieAuthenticated(r),
+		CheckpointNotice:     checkpointWarning(store.SourceCheckpointStatus(r.URL.Query().Get("checkpoint"))),
+		GitRevision:          revision,
+		GitState:             gitState,
+		pageData:             pageData{Page: "stacks"},
+		Stack:                stack,
+		Files:                files,
+		ActiveFile:           activeFile,
+		FileContents:         fileContents,
+		EngineAlignment:      h.engineAlignmentFor(stack, fileContents),
+		Variables:            h.stackVariables(name, variableError),
+		Secrets:              h.stackSecretBindings(name),
 	})
 }
 

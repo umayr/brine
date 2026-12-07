@@ -440,6 +440,12 @@
   </section>
   </section>
   <section id="panel-History" role="tabpanel" aria-labelledby="tab-History" tabindex="0" class="space-y-4" hidden>
+    {{if .LocalAttemptsEnabled}}
+    <div id="stack-local-attempts" hx-get="/web/stacks/{{.Stack.Name}}/local-attempts" hx-trigger="load-history from:#stack-history-content" hx-swap="innerHTML" hx-sync="this:drop" hx-history="false" hx-request='{"timeout":15000}'
+      hx-on::after-request="if (!event.detail.successful && event.detail.target === this) this.textContent = 'Local attempt history unavailable. Reload to try again.'">
+      <div class="stack-loading" role="status">Loading local attempts…</div>
+    </div>
+    {{end}}
     <div id="stack-history-content" hx-get="/web/stacks/{{.Stack.Name}}/history" hx-trigger="load-history" hx-swap="innerHTML" hx-sync="this:drop" hx-history="false" hx-request='{"timeout":15000}'>
       <div class="stack-loading" role="status"><span class="ui-spinner" aria-hidden="true"></span>Loading history…</div>
     </div>

@@ -11,6 +11,7 @@ import (
 	"github.com/umayr/brine/internal/brokerapp"
 	"github.com/umayr/brine/internal/config"
 	"github.com/umayr/brine/internal/git"
+	"github.com/umayr/brine/internal/localattempts"
 	"github.com/umayr/brine/internal/projectreview"
 	"github.com/umayr/brine/internal/store"
 	"github.com/umayr/brine/internal/webhooks"
@@ -34,6 +35,7 @@ type Handler struct {
 	remoteEnabled     bool
 	localConsole      *localConsole
 	sourceHistory     *sourceHistoryAccess
+	localAttempts     *localattempts.Store
 	webhooks          *webhooks.Service
 	webhookDispatcher webhooks.TriggerDispatcher
 	broker            *brokerapp.Service
@@ -81,6 +83,9 @@ func (h *Handler) SetBrokerExecutionObserver(observer brokerapp.ExecutionObserve
 
 // EnableRemoteNavigation is called before serving after successful remote initialization.
 func (h *Handler) EnableRemoteNavigation() { h.remoteEnabled = true }
+
+// EnableLocalAttemptHistory is startup-only; the caller owns the open store.
+func (h *Handler) EnableLocalAttemptHistory(s *localattempts.Store) { h.localAttempts = s }
 
 // templates returns the parsed template set, using the cache unless in dev mode.
 func (h *Handler) templates() (*templateSet, error) {

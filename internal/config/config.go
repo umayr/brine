@@ -14,28 +14,29 @@ import (
 )
 
 type Config struct {
-	Profile              string // legacy compatibility or explicit fail-closed alpha boundary
-	Port                 string
-	Bind                 string // literal listen address
-	DataDir              string
-	Engine               string // "docker" | "podman"
-	EngineSocket         string // Docker-compatible engine host/socket, e.g. unix:///var/run/docker.sock
-	DillBin              string // path to dill binary
-	StagingSocket        string // opt-in local dill-serve Unix socket
-	StagingIdentity      string // operator-asserted stable target identifier
-	SecretTarget         string // operator-selected target ID, enables strict secret mode with SecretPolicy
-	BrokerPolicy         string // optional central broker operator policy; fixed private state under data-dir
-	SecretPolicy         string // absolute operator-controlled policy path
-	SecretPkl            string // optional absolute operator-installed Pkl binary
-	SourceHistoryDir     string // existing separately initialized private source-revision archive
-	SourceHistoryKey     string // pre-existing 32-byte key in a separate private directory
-	SourceHistoryLimits  snapshothistory.SourceArchiveLimits
-	OperationStateDir    string // explicit S1 opt-in, private neutral request history
-	CoordinationStateDir string // preexisting private shared operator state, never stack data
-	CoordinationLayout   string // explicit native-local-docker-v1 operator assertion
-	CoordinationDaemonID string // independently provisioned expected daemon ID
-	Dev                  bool   // hot-reload templates in dev mode
-	LocalConsoleOrigin   string // explicit browser origin; empty disables local console
+	Profile                string // legacy compatibility or explicit fail-closed alpha boundary
+	Port                   string
+	Bind                   string // literal listen address
+	DataDir                string
+	Engine                 string // "docker" | "podman"
+	EngineSocket           string // Docker-compatible engine host/socket, e.g. unix:///var/run/docker.sock
+	DillBin                string // path to dill binary
+	StagingSocket          string // opt-in local dill-serve Unix socket
+	StagingIdentity        string // operator-asserted stable target identifier
+	SecretTarget           string // operator-selected target ID, enables strict secret mode with SecretPolicy
+	BrokerPolicy           string // optional central broker operator policy; fixed private state under data-dir
+	SecretPolicy           string // absolute operator-controlled policy path
+	SecretPkl              string // optional absolute operator-installed Pkl binary
+	SourceHistoryDir       string // existing separately initialized private source-revision archive
+	SourceHistoryKey       string // pre-existing 32-byte key in a separate private directory
+	SourceHistoryLimits    snapshothistory.SourceArchiveLimits
+	OperationStateDir      string // explicit S1 opt-in, private neutral request history
+	CoordinationStateDir   string // preexisting private shared operator state, never stack data
+	CoordinationLayout     string // explicit native-local-docker-v1 operator assertion
+	CoordinationDaemonID   string // independently provisioned expected daemon ID
+	Dev                    bool   // hot-reload templates in dev mode
+	LocalConsoleOrigin     string // explicit browser origin; empty disables local console
+	LocalAttemptHistoryDir string // explicitly provisioned private Linux local attempt evidence
 
 	// Remote read-only access is opt-in; paths must be operator-controlled.
 	RemoteEnabled           bool
@@ -94,6 +95,9 @@ func Default() *Config {
 
 // Validate rejects ambiguous binds and prevents unauthenticated non-loopback serving.
 func (c *Config) Validate() error {
+	if err := c.validateLocalAttemptHistory(); err != nil {
+		return err
+	}
 	if err := c.validateLocalConsole(); err != nil {
 		return err
 	}
