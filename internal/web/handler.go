@@ -32,6 +32,7 @@ type Handler struct {
 	stagingAdmission  chan struct{}
 	stagingLifecycle  *stagingLifecycle
 	remoteEnabled     bool
+	localConsole      *localConsole
 	sourceHistory     *sourceHistoryAccess
 	webhooks          *webhooks.Service
 	webhookDispatcher webhooks.TriggerDispatcher

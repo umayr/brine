@@ -35,6 +35,7 @@ type Config struct {
 	CoordinationLayout   string // explicit native-local-docker-v1 operator assertion
 	CoordinationDaemonID string // independently provisioned expected daemon ID
 	Dev                  bool   // hot-reload templates in dev mode
+	LocalConsoleOrigin   string // explicit browser origin; empty disables local console
 
 	// Remote read-only access is opt-in; paths must be operator-controlled.
 	RemoteEnabled           bool
@@ -93,6 +94,9 @@ func Default() *Config {
 
 // Validate rejects ambiguous binds and prevents unauthenticated non-loopback serving.
 func (c *Config) Validate() error {
+	if err := c.validateLocalConsole(); err != nil {
+		return err
+	}
 	if err := c.validateWebhooks(); err != nil {
 		return err
 	}

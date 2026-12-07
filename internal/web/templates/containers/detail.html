@@ -66,6 +66,9 @@
         <i data-lucide="rotate-ccw" class="w-3.5 h-3.5"></i>
         Restart
       </button>
+      {{if and .ConsoleAvailable .CSRF}}
+      <button type="button" class="ui-button ui-button-secondary ui-button-sm" data-console-open>Console</button>
+      {{end}}
     </div>
     <div id="container-detail-uncertain" class="ui-notice ui-notice-warning mt-4" role="alert" hidden>
       <div>Container action could not be confirmed. The displayed state may be stale; inspect the container before retrying. <a href="/containers/{{.Container.ID}}" class="underline">Reload details</a>.</div>
@@ -139,6 +142,23 @@
       {{else}}<p class="text-sm text-dim">No mount attachments reported.</p>{{end}}
     </section>
   </div>
+
+  {{if and .ConsoleAvailable .CSRF}}
+  <link rel="stylesheet" href="/static/vendor/container-console.css">
+  <dialog class="ui-dialog" data-console-dialog data-console-url="/web/containers/{{.Container.ID}}/console" aria-labelledby="console-heading" aria-describedby="console-warning">
+    <section class="ui-dialog-panel ui-console-panel">
+      <h2 id="console-heading" class="font-semibold">Console: {{.Container.Name}}</h2>
+      <p id="console-warning" class="ui-notice ui-notice-warning mt-3">This opens an interactive shell inside the container. Commands can change its state. Closing the attachment does not stop commands already running.</p>
+      <div data-console-terminal class="overflow-x-auto mt-3" aria-label="Container terminal"></div>
+      <p data-console-status class="text-sm text-muted mt-3" role="status"></p>
+      <div class="ui-dialog-actions">
+        <button type="button" class="ui-button ui-button-secondary" data-console-close>Close console</button>
+        <button type="button" class="ui-button ui-button-primary" data-console-start>Start console</button>
+      </div>
+    </section>
+  </dialog>
+  <script type="module" src="/static/vendor/container-console.js"></script>
+  {{end}}
 
   <!-- Logs -->
   <div class="rounded-panel overflow-hidden shadow-sm" style="border: var(--border-width) solid var(--editor-border);">

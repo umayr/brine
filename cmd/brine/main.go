@@ -67,6 +67,7 @@ func run() error {
 	flag.StringVar(&cfg.DataDir, "data-dir", cfg.DataDir, "directory for storing stack configs")
 	flag.StringVar(&cfg.Engine, "engine", cfg.Engine, "container engine: docker or podman")
 	flag.StringVar(&cfg.EngineSocket, "engine-socket", cfg.EngineSocket, "container engine socket/host, e.g. unix:///var/run/docker.sock")
+	flag.StringVar(&cfg.LocalConsoleOrigin, "local-console-origin", "", "opt-in local Docker console: exact HTTPS or literal loopback browser origin")
 	flag.StringVar(&cfg.DillBin, "dill", cfg.DillBin, "operator-selected Dill binary for local execution")
 	flag.StringVar(&cfg.StagingSocket, "staging-socket", "", "opt-in local dill-serve Unix socket")
 	flag.StringVar(&cfg.StagingIdentity, "staging-identity", "", "stable operator-asserted staging target identifier")
