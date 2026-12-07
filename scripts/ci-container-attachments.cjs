@@ -62,7 +62,8 @@ async function main() {
     const volumeTable = page.getByRole('table', { name: 'Volumes' });
     for (const table of [networkTable, volumeTable]) {
       const attached = table.getByRole('row').filter({ has: page.getByText(name, { exact: true }) });
-      await expect(attached.getByRole('cell', { name, exact: true })).toBeVisible();
+      // Use the Observed containers column: a volume can have the same name as its container.
+      await expect(attached.locator('td').nth(table === networkTable ? 2 : 1)).toHaveText(name);
       await expect(attached).toContainText('Not flagged');
       await expect(table.getByRole('row').filter({ hasText: unused })).toContainText('Unused candidate');
     }
