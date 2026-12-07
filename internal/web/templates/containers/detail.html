@@ -160,6 +160,20 @@
   <script type="module" src="/static/vendor/container-console.js"></script>
   {{end}}
 
+  {{if .MetricsAvailable}}
+  <section id="container-metrics-panel" class="ui-panel p-5 space-y-3" aria-labelledby="container-metrics-heading">
+    <div class="flex flex-wrap items-center justify-between gap-2">
+      <h2 id="container-metrics-heading" class="font-semibold">Live resource usage</h2>
+      <button id="container-metrics-refresh" type="button" class="ui-button ui-button-secondary ui-button-sm"
+        hx-get="/web/containers/{{.Container.ID}}/metrics" hx-target="#container-metrics" hx-sync="#container-metrics:replace">Refresh metrics</button>
+    </div>
+    <div id="container-metrics" hx-get="/web/containers/{{.Container.ID}}/metrics" hx-trigger="stack-inventory" hx-swap="innerHTML" hx-sync="this:drop" hx-history="false">
+      <p class="text-sm text-muted" role="status">Metrics load when visible, or choose Refresh metrics.</p>
+    </div>
+  </section>
+  <script src="/static/live-updates.js" defer></script>
+  {{end}}
+
   <!-- Logs -->
   <div class="rounded-panel overflow-hidden shadow-sm" style="border: var(--border-width) solid var(--editor-border);">
     <div class="terminal-header flex flex-wrap items-center justify-between gap-2 px-4 py-2">

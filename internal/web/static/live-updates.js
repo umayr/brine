@@ -17,11 +17,14 @@
   function init() {
     const auto = byId('auto-refresh'), interval = byId('refresh-interval');
     const row = byId('interval-row'), feedback = byId('refresh-feedback');
-    const panel = byId('panel-Containers'), inventory = byId('stack-containers');
+    const metrics = byId('container-metrics');
+    const panel = byId('panel-Containers') || byId('container-metrics-panel');
+    const inventory = byId('stack-containers') || metrics;
     let prefs = stored(), timer = 0, first = true, paused = false, request;
+    let inView = !metrics;
 
     function eligible() {
-      return panel && inventory?.isConnected && !paused && !panel.hidden &&
+      return panel && inventory?.isConnected && !paused && !panel.hidden && inView &&
         document.visibilityState === 'visible' && !document.querySelector('dialog[open]') &&
         !inventory.contains(document.activeElement);
     }
@@ -75,12 +78,18 @@
     });
     apply();
     if (!panel || !inventory) return;
+    if (metrics && 'IntersectionObserver' in window) {
+      new IntersectionObserver(entries => {
+        inView = entries.some(entry => entry.isIntersecting);
+        schedule();
+      }).observe(panel);
+    }
 
     // Track only inventory reads. A manual read can supersede a pending background read.
     document.addEventListener('htmx:beforeRequest', event => {
       const { elt, target, xhr } = event.detail;
       const automatic = elt === inventory;
-      if (target !== inventory || (!automatic && !['stack-containers-refresh', 'stack-containers-retry'].includes(elt.id))) return;
+      if (target !== inventory || (!automatic && !['stack-containers-refresh', 'stack-containers-retry', 'container-metrics-refresh'].includes(elt.id))) return;
       if (event.defaultPrevented || (automatic && (!eligible() || (!first && !prefs.enabled))) ||
           (request && (automatic || !request.automatic || request.responding))) {
         event.preventDefault();
@@ -121,7 +130,7 @@
         if (!inventory.querySelector('[role="alert"]')) {
           const error = document.createElement('p');
           error.setAttribute('role','alert'); error.className = 'px-5 py-4 text-error';
-          error.textContent = 'Stack container inventory is unavailable. Use Refresh to read it again.';
+          error.textContent = metrics ? 'Container metrics are unavailable. Use Refresh metrics to try again.' : 'Stack container inventory is unavailable. Use Refresh to read it again.';
           inventory.replaceChildren(error);
         }
       }
