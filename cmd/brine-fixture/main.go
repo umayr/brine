@@ -285,6 +285,14 @@ func (*fixtureEngine) ListContainers(context.Context) ([]engine.ContainerInfo, e
 func (*fixtureEngine) InspectContainer(_ context.Context, id string) (*engine.ContainerInfo, error) {
 	for _, c := range containers {
 		if c.ID == id || c.Name == id {
+			switch c.Name {
+			case "grafana":
+				c.Networks = []engine.NetworkAttachment{{Name: "fixture-net", IPv4: "192.0.2.20", IPv6: "2001:db8::20"}}
+				c.Mounts = []engine.MountAttachment{{Destination: "/var/lib/grafana", Type: "volume", Volume: "fixture-data", Writable: true}}
+			case "prometheus":
+				c.Networks = []engine.NetworkAttachment{}
+				c.Mounts = []engine.MountAttachment{}
+			}
 			return &c, nil
 		}
 	}
