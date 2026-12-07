@@ -6,7 +6,9 @@ const os = require('node:os');
 const path = require('node:path');
 const http = require('node:http');
 const net = require('node:net');
-const {execFile} = require('node:child_process');
+const {execFile, spawn} = require('node:child_process');
+const {once} = require('node:events');
+const {createHash} = require('node:crypto');
 const {promisify} = require('node:util');
 const {chromium, expect} = require('@playwright/test');
 const exec = promisify(execFile);
@@ -58,12 +60,14 @@ async function main() {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'brine-offline-enrollment-'));
   const p = name => path.join(root, name);
   for (const d of ['engine', 'agent', 'data', 'registry']) fs.mkdirSync(p(d), {mode: 0o700});
-  let mutations = 0, reads = 0, browser, brine, agent;
+  let mutations = 0, reads = 0, logReads = 0, browser, brine, agent;
+  const followResponses = new Set();
   const labels = {'dill.managed': 'true', 'dill.stack': 'synthetic-stack', 'dill.service': 'synthetic-service'};
   const cids = new Set();
   const server = http.createServer((req, res) => {
     if (!['GET', 'HEAD'].includes(req.method)) { mutations++; res.writeHead(405).end(); return; }
-    const route = req.url.replace(/^\/v[0-9.]+(?=\/)/, '').split('?')[0];
+    const url = new URL(req.url, 'http://fixture');
+    const route = url.pathname.replace(/^\/v[0-9.]+(?=\/)/, '');
     if (route === '/_ping') { res.setHeader('API-Version', '1.47'); res.end('OK'); return; }
     res.setHeader('Content-Type', 'application/json');
     if (route === '/info') { res.end(JSON.stringify({ID: daemon, Name: daemon})); return; }
@@ -73,7 +77,22 @@ async function main() {
       res.end(JSON.stringify([{Id: containerID, Names: ['/synthetic-enrolled-service'], Image: 'synthetic:ci', ImageID: 'sha256:' + 'b'.repeat(64), Command: 'fixture', Created: 1700000000, Ports: [], Labels: labels, State: 'running', Status: 'Up'}])); return;
     }
     if (route === `/containers/${containerID}/json`) {
-      res.end(JSON.stringify({Id: containerID, Name: '/synthetic-enrolled-service', Config: {Image: 'synthetic:ci', Labels: labels}, State: {Status: 'running', Running: true}})); return;
+      res.end(JSON.stringify({Id: containerID, Name: '/synthetic-enrolled-service', Image: 'sha256:' + 'b'.repeat(64), Config: {Image: 'synthetic:ci', Labels: labels}, State: {Status: 'running', Running: true}, HostConfig: {LogConfig: {Type: 'json-file'}}})); return;
+    }
+    if (route === `/containers/${containerID}/logs` && url.searchParams.get('tail') === '100') {
+      logReads++;
+      const follow = url.searchParams.get('follow') === 'true';
+      const data = Buffer.from((follow ? 'fixture live log' : 'fixture snapshot log ' + logReads) + '\n');
+      const frame = Buffer.alloc(8);
+      frame[0] = 1;
+      frame.writeUInt32BE(data.length, 4);
+      res.writeHead(200, {'Content-Type':'application/vnd.docker.raw-stream'});
+      res.write(Buffer.concat([frame, data]));
+      if (follow) {
+        followResponses.add(res);
+        res.on('close', () => followResponses.delete(res));
+      } else res.end();
+      return;
     }
     res.writeHead(404).end();
   });
@@ -87,28 +106,59 @@ async function main() {
   const mount = (from, to, ro = false) => ['-v', p(from) + ':' + to + (ro ? ':ro' : '')];
   const user = ['--user', process.getuid() + ':' + process.getgid()];
   const network = ['--network', 'host'];
+  const dill = p('dill');
+  const dillCLI = async (...args) => {
+    try { return (await exec(dill, args, {timeout: 10000, maxBuffer: 65536})).stdout.trim(); }
+    catch (error) { throw new Error(`bundled Dill CLI failed (${Number.isInteger(error.code) ? error.code : 'unavailable'})`); }
+  };
+  async function launchAgent(args, port) {
+    const child = spawn(dill, args, {stdio:'ignore'});
+    agent = {child, exited: once(child, 'exit').catch(() => [])};
+    await once(child, 'spawn');
+    await expect.poll(() => new Promise(resolve => {
+      if (child.exitCode !== null || child.signalCode !== null) return resolve(false);
+      const conn = net.createConnection(port, '127.0.0.1');
+      conn.once('connect', () => { conn.destroy(); resolve(true); });
+      conn.once('error', () => { conn.destroy(); resolve(false); });
+      conn.setTimeout(500, () => { conn.destroy(); resolve(false); });
+    }), {timeout: 10000}).toBe(true);
+  }
+  async function stopAgent() {
+    if (!agent) return;
+    const {child, exited} = agent;
+    if (child.exitCode === null && child.signalCode === null) child.kill('SIGTERM');
+    const kill = setTimeout(() => child.kill('SIGKILL'), 2000);
+    try { await exited; } finally { clearTimeout(kill); agent=undefined; }
+  }
   let reserves = [];
   try {
     await new Promise((resolve, reject) => server.once('error', reject).listen(p('engine/target.sock'), resolve));
     reserves = [await reserve(), await reserve()];
     const agentPort = reserves[0].address().port, brinePort = reserves[1].address().port;
-    const agentMounts = [...user, ...network, ...mount('agent', '/agent'), ...mount('engine', '/engine', true), '--no-healthcheck', '--entrypoint', '/usr/local/bin/dill'];
-    await stage('initialize bundled Dill HTTPS credentials', () => docker('run', '--rm', ...agentMounts, 'brine:ci', 'agent', 'init-https', '--dir', '/agent/credentials'));
-    const agentArgs = ['agent', '--https-listen', '127.0.0.1:' + agentPort, '--https-dir', '/agent/credentials', '--engine-socket', '/engine/target.sock', '--engine-id', engineID, '--generation', '1', '--daemon-id', daemon];
-    const bundle = await stage('export synthetic monitor bundle', () => docker('run', '--rm', '--log-driver', 'none', ...agentMounts, 'brine:ci', ...agentArgs, '--print-https-pairing'));
+    await stage('extract and verify packaged Dill', async () => {
+      const imageContainer = await docker('create', 'brine:ci');
+      assert.match(imageContainer, /^[a-f0-9]{64}$/);
+      cids.add(imageContainer);
+      await docker('cp', imageContainer + ':/usr/local/bin/dill', dill);
+      await docker('rm', '-v', imageContainer);
+      cids.delete(imageContainer);
+      fs.chmodSync(dill, 0o700);
+      const expected = (await docker('run', '--rm', '--entrypoint', 'sha256sum', 'brine:ci', '/usr/local/bin/dill')).split(/\s+/)[0];
+      assert.match(expected, /^[a-f0-9]{64}$/);
+      assert.equal(createHash('sha256').update(fs.readFileSync(dill)).digest('hex'), expected);
+      assert.equal(await dillCLI('version'), 'v0.13.1');
+    });
+    const credentialsDir = p('agent/credentials');
+    await stage('initialize bundled Dill HTTPS credentials', () => dillCLI('agent', 'init-https', '--dir', credentialsDir));
+    const agentArgs = ['agent', '--https-listen', '127.0.0.1:' + agentPort, '--https-dir', credentialsDir, '--engine-socket', p('engine/target.sock'), '--engine-id', engineID, '--generation', '1', '--daemon-id', daemon];
+    const bundle = await stage('export synthetic monitor bundle', () => dillCLI(...agentArgs, '--print-https-pairing'));
     sensitive.push(bundle);
     let token;
     try { token = JSON.parse(bundle).token; } catch { throw new Error('monitor bundle is not valid JSON'); }
     assert.ok(typeof token === 'string' && token.length > 10);
     sensitive.push(token);
     await close(reserves[0]); reserves[0] = null;
-    agent = await stage('launch monitor-only agent', () => run(...agentMounts, 'brine:ci', ...agentArgs));
-    await expect.poll(() => new Promise(resolve => {
-      const conn = net.createConnection(agentPort, '127.0.0.1');
-      conn.once('connect', () => { conn.destroy(); resolve(true); });
-      conn.once('error', () => { conn.destroy(); resolve(false); });
-      conn.setTimeout(500, () => { conn.destroy(); resolve(false); });
-    }), {timeout: 15000}).toBe(true);
+    await stage('launch monitor-only agent', () => launchAgent(agentArgs, agentPort));
     const common = ['--remote-registry-dir', '/registry', '--engine-socket', '/engine/target.sock'];
     const brineMounts = (data, registry) => [...user, ...network, ...mount(data, '/data'), ...mount(registry, '/registry'), ...mount('engine', '/engine', true), '-e', 'BRINE_AUTH_USER=', '-e', 'BRINE_AUTH_PASSWORD=', '-e', 'BRINE_API_TOKEN='];
     await stage('initialize Brine remote registry', () => docker('run', '--rm', ...brineMounts('data', 'registry'), 'brine:ci', ...common, '--init-remote-registry'));
@@ -182,7 +232,24 @@ async function main() {
     assert.equal(pairPosts, 0);
     assert.ok(fs.readFileSync(p('recovered-registry/targets.json')).equals(originalRegistry), 'read mutated the restored registry');
     assert.ok(fs.readFileSync(p('recovered-data/credentials.json')).equals(fs.readFileSync(p('backup-data/credentials.json'))), 'restored credentials differed');
-    await stop(agent); agent = undefined;
+    const details = await page.goto(base + `/remote/inspect?host=${target}&container=${containerID}`);
+    assert.equal(details.status(), 200, 'restored monitor session could not inspect the same container');
+    const showLogs = page.getByRole('button', {name:'Show last 100 log lines'});
+    const followLogs = page.getByLabel('Follow live logs', {exact:false});
+    const logStatus = page.locator('#status');
+    const logOutput = page.locator('#log-output');
+    let logPosts = 0;
+    page.on('request', r => { if (r.method() === 'POST' && new URL(r.url()).pathname === '/remote/logs') logPosts++; });
+    await showLogs.click();
+    await expect(logOutput).toContainText('fixture snapshot log 1');
+    await expect(logStatus).toHaveText('Log stream ended: complete');
+    await followLogs.check();
+    await showLogs.click();
+    await expect(logOutput).toContainText('fixture live log');
+    assert.equal(logReads, 2);
+    await stopAgent();
+    await expect(logStatus).toContainText(/unavailable|incomplete/i);
+    assert.equal(logPosts, 2, 'an interrupted read posted another request');
     const outage = await page.request.get(base + '/remote/inventory?host=' + target, {timeout: 10000});
     assert.equal(outage.status(), 503);
     const outageBody = await outage.text();
@@ -190,12 +257,26 @@ async function main() {
     assert.match(outageBody, /inventory unavailable/i);
     assert.match(outageBody, /container list is unknown/i);
     assert.doesNotMatch(outageBody, /verified inventory returned no/i);
+    await stage('restart original monitor with unchanged credentials', () => launchAgent(agentArgs, agentPort));
+    await expect.poll(async () => (await page.request.get(base + '/remote/inventory?host=' + target)).status(), {timeout:15000}).toBe(200);
+    assert.equal(logPosts, 2, 'recovery replayed a previously interrupted read');
+    await followLogs.uncheck();
+    await showLogs.click();
+    await expect(logOutput).toContainText('fixture snapshot log 3');
+    await expect(logOutput).not.toContainText('fixture live log');
+    await expect(logStatus).toHaveText('Log stream ended: complete');
+    assert.equal(logReads, 3);
+    assert.equal(logPosts, 3);
+    assert.equal(pairPosts, 0);
+    assert.ok(fs.readFileSync(p('recovered-registry/targets.json')).equals(originalRegistry), 'outage or reload rewrote registry');
     assert.equal(mutations, 0);
-    console.log('Packaged enrollment, cold recovery, outage and zero engine mutations verified');
+    console.log('Packaged enrollment, cold recovery, agent outage, explicit fresh log tail and zero engine mutations verified');
   } finally {
     for (const s of reserves) if (s) await close(s);
     if (browser) await browser.close();
+    await stopAgent();
     for (const id of cids) { try { await docker('rm', '-fv', id); } catch { console.error('Failed to remove fixture container ' + id); } }
+    for (const response of followResponses) response.destroy();
     server.closeAllConnections();
     if (server.listening) await close(server);
     fs.rmSync(root, {recursive: true, force: true});
