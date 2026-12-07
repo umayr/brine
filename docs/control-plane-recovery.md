@@ -22,6 +22,10 @@ Brine private state can include source and operational metadata; do not assume t
 
 ## If Down or Teardown fails
 
-Dill can report an error after removing containers while leaving a stack network in place. Treat this as a possible partial change, not a no-op or successful teardown. Verify the selected target, inspect the affected containers and network attachments, and retain Dill's result before deciding whether to retry. Do not prune, remove an unidentified network, or restore source as a substitute for runtime recovery. See [Dill lifecycle failure guidance](https://github.com/umayr/dill/blob/v0.13.1/docs/lifecycle-failures.md).
+Dill v0.13.1 reports failure when cleanup leaves an existing network in place, even if it removed the containers. **Teardown** also attempts image removal, but keeps existing named volumes and reports this rather than deleting them. A failure reports a problem, not the absence of effects; a lost or incomplete response leaves the outcome unknown.
+
+1. Check the stack’s **Target** and retain the result output. If the response was lost, record when it happened and inspect the same engine rather than immediately retrying.
+2. Open the stack’s **Containers** tab and verify the remaining resources on that engine. Compare the network ID and attachments and check volume identity and ownership with the engine's native read-only inspection. Do not infer resource absence from an unavailable view or infer ownership from a name alone.
+3. If cleanup is still needed, prevent concurrent changes, verify ownership and any dependencies or backups before a separately reviewed operation. Do not prune or use stack **Restore** as a substitute for runtime or data recovery. See the pinned [Dill lifecycle failure guidance](https://github.com/umayr/dill/blob/v0.13.1/docs/lifecycle-failures.md).
 
 For registry-specific strict-open and uncertain initialization behavior, see [target registry recovery cautions](../internal/targetregistry/README.md).

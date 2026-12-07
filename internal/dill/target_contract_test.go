@@ -23,7 +23,7 @@ func TestAlphaExecutionCannotBypassThroughStrictActions(t *testing.T) {
 		func() error { return r.Up(ctx, "/synthetic/recipe", io.Discard) },
 		func() error { return r.Start(ctx, "/synthetic/recipe", io.Discard) },
 		func() error { return r.Restart(ctx, "/synthetic/recipe", io.Discard) },
-		func() error { return r.Teardown(ctx, "/synthetic/recipe", true, io.Discard) },
+		func() error { return r.Teardown(ctx, "/synthetic/recipe", io.Discard) },
 		func() error { _, err := r.Plan(ctx, "/synthetic/recipe"); return err },
 	} {
 		if err := f(); !errors.Is(err, target.ErrNegotiationUnavailable) {

@@ -108,10 +108,7 @@ rather than a floating `latest` tag. A new Brine image updates its bundled
 Dill CLI, not the Dill agents installed on remote hosts. See the
 [remote compatibility note](docs/remote-agent-https.md) before upgrading an agent.
 
-The image bundles Brine, Dill (v0.13.1), and Pkl (0.31.1). As with v0.8.1,
-Dill can remove containers but retain a stack network and report an error on
-**Down** or **Teardown**. Inspect the target before retrying; see Dill’s
-[lifecycle failure guidance](https://github.com/umayr/dill/blob/v0.13.0/docs/lifecycle-failures.md).
+The image bundles Brine, Dill (v0.13.1), and Pkl (0.31.1). **Down** can remove containers, retain the existing stack network and report an error. **Teardown** also attempts image removal but retains existing networks and named volumes. Inspect the target before retrying; see the [cleanup recovery runbook](docs/control-plane-recovery.md#if-down-or-teardown-fails).
 
 ```sh
 docker build -t brine .
@@ -426,7 +423,7 @@ All routes are under `/api` and require authentication (except `/api/health`).
 
 Git push uses `chore: update stack via brine` for an omitted, whitespace-only, or empty object body, or an empty `message`. Otherwise the body must contain exactly one string `message` and fit within 64 KiB. Invalid bodies return `400` before Git runs on an otherwise eligible stack.
 
-For local stacks, deleting a stack accepts `{"remove_containers": true}` to run `dill down` first. Teardown accepts `{"force": true}` to force image removal. Where the action is available, each endpoint accepts an omitted or whitespace-only body, `{}`, or its one Boolean option. Invalid bodies (including unknown or duplicate keys) return `400` without changing the stack. Configured qualified Alpha denies both deletion variants to preserve source/recovery context; use explicit Down and inspect its receipt instead.
+For local stacks, deleting a stack accepts `{"remove_containers": true}` to run `dill down` first; an omitted or empty body does not remove containers. **Teardown** requires `{"confirm":"exact-stack-name"}` matching the URL's stack name. Missing or mismatched confirmation returns `409` without starting Dill. Brine does not support force-removing shared images. Invalid bodies (including unknown or duplicate keys) return `400` without changing the stack.
 
 ## Development
 
