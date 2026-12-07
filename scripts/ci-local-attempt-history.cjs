@@ -3,7 +3,6 @@
 const {spawnSync}=require('node:child_process');
 const fs=require('node:fs'), path=require('node:path'), os=require('node:os'), http=require('node:http');
 const assert=require('node:assert/strict');
-const {randomBytes}=require('node:crypto');
 const {chromium,expect}=require('@playwright/test');
 function docker(...args) {
  const r=spawnSync('docker',args,{encoding:'utf8',timeout:30000});
@@ -23,7 +22,7 @@ async function main() {
  for(const dir of ['data','attempts','engine']) fs.mkdirSync(local(dir),{mode:0o700});
  const name='attempt-demo', stack='/stacks/'+name, sourceMarker='synthetic-source-marker', password='synthetic-browser-password', token='synthetic-api-token';
  const src='amends "package://pkg.ushd.ca/dill@0.8.1#/dill.pkl"\nconfig { name = "'+name+'"; engine = "docker" }\n// '+sourceMarker+'\n';
- let held,holdNext=false,matchingReads=0,writes=0,cid,network,browser;
+ let held,holdNext=false,matchingReads=0,writes=0,cid,browser;
  const sockets=new Set();
  const engine=http.createServer((req,res)=>{
   if(!['GET','HEAD'].includes(req.method)){writes++;res.writeHead(405).end();return}
@@ -43,15 +42,19 @@ async function main() {
  engine.on('connection',s=>{sockets.add(s);s.on('close',()=>sockets.delete(s))});
  try {
   await new Promise((resolve,reject)=>engine.once('error',reject).listen(local('engine/target.sock'),resolve));
-  network=docker('network','create','--internal','brine-attempt-ci-'+randomBytes(8).toString('hex'));
-  const mounts=['--user',process.getuid()+':'+process.getgid(),'--network',network,'-v',local('data')+':/data','-v',local('attempts')+':/attempts','-v',local('engine')+':/fixture-engine:ro'];
+  const mounts=['--user',process.getuid()+':'+process.getgid(),'-v',local('data')+':/data','-v',local('attempts')+':/attempts','-v',local('engine')+':/fixture-engine:ro'];
   const flags=['--engine-socket','/fixture-engine/target.sock','--local-attempt-history-dir','/attempts'];
   docker('run','--rm',...mounts,'brine:ci',...flags,'--init-local-attempt-history');
   let base;
   async function start(){
    cid=docker('run','-d','-p','127.0.0.1::8080',...mounts,'brine:ci',...flags,'--bind','0.0.0.0','--auth-user','operator','--auth-password',password,'--api-token',token);
-   const port=docker('port',cid,'8080/tcp');assert.match(port,/^127\.0\.0\.1:\d+$/);base='http://'+port;
-   await expect.poll(async()=>{try{return (await fetch(base+'/api/health',{signal:AbortSignal.timeout(1000)})).status}catch{return 0}},{timeout:20000}).toBe(200);
+   try {
+    const port=docker('port',cid,'8080/tcp');assert.match(port,/^127\.0\.0\.1:\d+$/);base='http://'+port;
+    await expect.poll(async()=>{try{return (await fetch(base+'/api/health',{signal:AbortSignal.timeout(1000)})).status}catch{return 0}},{timeout:20000}).toBe(200);
+   } catch (err) {
+    console.error(docker('logs',cid).split(password).join('[redacted]').split(token).join('[redacted]').slice(-2000));
+    throw err;
+   }
   }
   function kill(){docker('kill','--signal','KILL',cid);docker('rm',cid);cid=undefined}
   await start();
@@ -102,7 +105,6 @@ async function main() {
   if(browser) await browser.close().catch(()=>{});
   if(cid) try{docker('rm','-f',cid)}catch(e){console.error(e.message)}
   await new Promise(resolve=>engine.close(resolve));
-  if(network) try{docker('network','rm',network)}catch(e){console.error(e.message)}
   fs.rmSync(root,{recursive:true,force:true});
  }
 }
