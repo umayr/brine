@@ -131,7 +131,8 @@ type containerListData struct {
 
 type containerDetailData struct {
 	pageData
-	Container *engine.ContainerInfo
+	Container        *engine.ContainerInfo
+	ConsoleAvailable bool
 }
 
 type imageListData struct {

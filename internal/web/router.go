@@ -37,6 +37,10 @@ func Mount(r chi.Router, h *Handler, timeouts httpx.Timeouts) {
 
 	// Log streaming must not be cut by a request timeout.
 	r.Get("/web/containers/{id}/logs", h.containerLogsSSE)
+	if h.localConsole != nil {
+		r.Post("/web/containers/{id}/console", h.consoleLaunch)
+		r.Get("/web/containers/{id}/console", h.consoleAttach)
+	}
 
 	// Git network operations get the lifecycle timeout.
 	r.Group(func(r chi.Router) {

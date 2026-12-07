@@ -125,6 +125,7 @@
   .ui-dialog[open] { display: grid; place-items: center; }
   .ui-dialog::backdrop { background: var(--backdrop); }
   .ui-dialog-panel { position: relative; z-index: 1; width: min(100%,var(--dialog-width)); max-height: calc(100dvh - var(--dialog-gutter) * 2); overflow: auto; padding: var(--dialog-padding); border: var(--border-width) solid var(--color-line); border-radius: var(--radius-dialog); background: var(--color-panel); box-shadow: var(--shadow-dialog); }
+  .ui-console-panel { width: min(100%, 60rem); }
   .ui-dialog-actions { display: flex; justify-content: flex-end; align-items: center; gap: var(--space-3); margin-top: var(--space-6); flex-wrap: wrap; }
   .ui-dialog-backdrop { position: absolute; inset: 0; z-index: 0; }
   .ui-dialog-backdrop button { width: 100%; height: 100%; cursor: default; font-size: 0; color: transparent; background: transparent; }
