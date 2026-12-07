@@ -24,7 +24,7 @@ async function main() {
     const unused = `${name}-unused`;
     unusedNetwork = docker('network', 'create', '--internal', unused);
     unusedVolume = docker('volume', 'create', unused);
-    target = docker('run', '-d', '--name', name, '--network', name,
+    target = docker('run', '-d', '--name', name, '--network', name, '--no-healthcheck',
       '--mount', `type=volume,source=${volume},target=/fixture-volume,readonly`,
       '--mount', `type=bind,source=${root},target=/fixture-bind`,
       '--entrypoint', '/bin/sh', 'brine:ci', '-c', 'printf "synthetic attachment log\\n"; exec sleep 180');
@@ -57,6 +57,17 @@ async function main() {
     await expect(mounts).toContainText('/fixture-bind · bind · Read/write');
     await expect(mounts).not.toContainText(root);
     await expect(page.locator('#log-container')).toContainText('synthetic attachment log');
+    const metrics = page.getByRole('region', { name: 'Live resource usage' });
+    await metrics.getByRole('button', { name: 'Refresh metrics' }).click();
+    const value = label => metrics.getByText(label, { exact: true }).locator('..').locator('dd');
+    await expect(value('CPU')).toHaveText(/^\d+\.\d{2}%$/, { timeout: 15000 });
+    await expect(value('Memory used')).toHaveText(/^\d+ B$/);
+    await expect(value('Memory limit')).toHaveText(/^\d+ B$/);
+    await expect(value('Network received (total)')).toHaveText(/^\d+ B$/);
+    await expect(value('Network sent (total)')).toHaveText(/^\d+ B$/);
+    await expect(value('Restarts')).toHaveText('0');
+    await expect(value('Health')).toHaveText('Not configured');
+    console.log('Packaged local live metrics: real Docker CPU, memory, network counters, restart count and health configuration rendered in Chromium.');
     await page.goto(`${base}/resources`);
     const networkTable = page.getByRole('table', { name: 'Networks' });
     const volumeTable = page.getByRole('table', { name: 'Volumes' });
