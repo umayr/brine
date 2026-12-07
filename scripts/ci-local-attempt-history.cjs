@@ -85,7 +85,10 @@ async function main() {
   assert.equal(posts,2);assert.equal(writes,0);
   kill();held.destroy();held=undefined;await context.close();
   const before=matchingReads;await start();context=await browser.newContext();page=await context.newPage();watch(page);
-  await login(page,stack+'?tab=history');
+  await login(page,'/stacks');
+  assert.equal((await page.request.get(base+stack)).status(),503,'the interrupted workspace must remain fenced');
+  await page.getByRole('link',{name:'Lifecycle attempts for '+name}).click();
+  await expect(page).toHaveURL(base+stack+'/attempts');
   const recovered=attemptPanel(page), rows=recovered.locator('li');
   await expect(rows).toHaveCount(2);
   await expect(rows.nth(0)).toContainText('operator · Unknown — inspect the original target before retrying');

@@ -32,9 +32,10 @@ func (h *Handler) stackInventory(w http.ResponseWriter, r *http.Request) {
 		Running, Total int
 	}
 	data := struct {
-		Rows             []stackRow
-		RuntimeAvailable bool
-	}{}
+		Rows                 []stackRow
+		RuntimeAvailable     bool
+		LocalAttemptsEnabled bool
+	}{LocalAttemptsEnabled: h.localAttempts != nil && auth.CookieAuthenticated(r)}
 	byName := make(map[string]int, len(stacks))
 	for i, stack := range stacks {
 		byName[stack.Name] = i

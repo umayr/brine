@@ -16,7 +16,15 @@ type localAttemptHistoryRow struct {
 	Outcome                                                  string
 }
 
+func (h *Handler) localAttemptPage(w http.ResponseWriter, r *http.Request) {
+	h.serveLocalAttempts(w, r, false)
+}
+
 func (h *Handler) localAttemptHistory(w http.ResponseWriter, r *http.Request) {
+	h.serveLocalAttempts(w, r, true)
+}
+
+func (h *Handler) serveLocalAttempts(w http.ResponseWriter, r *http.Request, fragment bool) {
 	w.Header().Set("Cache-Control", "no-store")
 	name := chi.URLParam(r, "name")
 	if h.localAttempts == nil || store.ValidateStackName(name) != nil {
@@ -36,6 +44,13 @@ func (h *Handler) localAttemptHistory(w http.ResponseWriter, r *http.Request) {
 	st, err := h.store.Get(name)
 	if err != nil || st == nil || st.Name != name {
 		http.NotFound(w, r)
+		return
+	}
+	if !fragment {
+		h.render(w, r, "stacks/attempts.html", &struct {
+			pageData
+			Stack string
+		}{pageData: pageData{Page: "stacks"}, Stack: name})
 		return
 	}
 	rows, unavailable := h.readLocalAttempts(st)

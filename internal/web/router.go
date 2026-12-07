@@ -78,6 +78,7 @@ func Mount(r chi.Router, h *Handler, timeouts httpx.Timeouts) {
 		r.Get("/stacks", h.stackList)
 		r.Get("/stacks/new", h.stackNew)
 		r.Get("/stacks/{name}", h.stackDetail)
+		r.Get("/stacks/{name}/attempts", h.localAttemptPage)
 		r.Get("/stacks/{name}/edit", h.stackEditor)
 		r.Get("/containers", h.containerList)
 		r.Get("/containers/{id}", h.containerDetail)
