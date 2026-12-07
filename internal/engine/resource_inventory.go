@@ -1,0 +1,194 @@
+package engine
+
+import (
+	"context"
+	"sort"
+	"strings"
+
+	"github.com/docker/docker/api/types/container"
+	"github.com/docker/docker/api/types/filters"
+	"github.com/docker/docker/api/types/network"
+	"github.com/docker/docker/api/types/volume"
+)
+
+// ResourceInventoryReader is an optional, local-engine inventory capability.
+type ResourceInventoryReader interface {
+	ReadResourceInventory(context.Context) ResourceInventory
+}
+
+// ResourceInventory distinguishes unavailable lists (nil) from known empty lists.
+type ResourceInventory struct {
+	Networks            []NetworkResource `json:"networks"`
+	Volumes             []VolumeResource  `json:"volumes"`
+	AttachmentsComplete bool              `json:"attachments_complete"`
+}
+
+type NetworkResource struct {
+	ID         string   `json:"id"`
+	Name       string   `json:"name"`
+	Driver     string   `json:"driver"`
+	Scope      string   `json:"scope"`
+	Subnets    []string `json:"subnets"`
+	Containers []string `json:"containers"`
+	// UnusedCandidate is an advisory engine claim, not permission to delete.
+	UnusedCandidate *bool `json:"unused_candidate"`
+}
+
+type VolumeResource struct {
+	Name       string   `json:"name"`
+	Driver     string   `json:"driver"`
+	Scope      string   `json:"scope"`
+	Containers []string `json:"containers"`
+	// UnusedCandidate is an advisory engine claim, not permission to delete.
+	UnusedCandidate *bool `json:"unused_candidate"`
+}
+
+func (r NetworkResource) UsageSignal() string { return usageSignal(r.UnusedCandidate) }
+func (r VolumeResource) UsageSignal() string  { return usageSignal(r.UnusedCandidate) }
+
+func usageSignal(candidate *bool) string {
+	if candidate == nil {
+		return "unavailable"
+	}
+	if *candidate {
+		return "unused-candidate"
+	}
+	return "not-flagged"
+}
+
+const inventoryLimit = 2000
+
+func (g *LifecycleGuard) ReadResourceInventory(ctx context.Context) ResourceInventory {
+	if g == nil {
+		return ResourceInventory{}
+	}
+	if r, ok := g.Engine.(ResourceInventoryReader); ok {
+		return r.ReadResourceInventory(ctx)
+	}
+	return ResourceInventory{}
+}
+
+func (e *DockerEngine) ReadResourceInventory(ctx context.Context) ResourceInventory {
+	var out ResourceInventory
+	if e == nil || e.cli == nil {
+		return out
+	}
+	networks, ne := e.cli.NetworkList(ctx, network.ListOptions{})
+	volumes, ve := e.cli.VolumeList(ctx, volume.ListOptions{})
+	containers, ce := e.cli.ContainerList(ctx, container.ListOptions{All: true})
+	netNames, volNames := map[string][]string{}, map[string][]string{}
+	out.AttachmentsComplete = ce == nil && len(containers) <= inventoryLimit
+	if out.AttachmentsComplete {
+		for _, c := range containers {
+			if c.NetworkSettings == nil || c.NetworkSettings.Networks == nil || c.Mounts == nil || len(c.Names) == 0 {
+				out.AttachmentsComplete = false
+			}
+			names := make([]string, 0, len(c.Names))
+			for _, name := range c.Names {
+				name = strings.TrimPrefix(name, "/")
+				if name != "" {
+					names = append(names, name)
+				} else {
+					out.AttachmentsComplete = false
+				}
+			}
+			if c.NetworkSettings != nil {
+				for _, n := range c.NetworkSettings.Networks {
+					if n == nil || n.NetworkID == "" {
+						out.AttachmentsComplete = false
+						continue
+					}
+					netNames[n.NetworkID] = append(netNames[n.NetworkID], names...)
+				}
+			}
+			for _, m := range c.Mounts {
+				if string(m.Type) == "volume" {
+					if m.Name == "" {
+						out.AttachmentsComplete = false
+						continue
+					}
+					volNames[m.Name] = append(volNames[m.Name], names...)
+				}
+			}
+		}
+	}
+	dangling := filters.NewArgs(filters.Arg("dangling", "true"))
+	if ne == nil && len(networks) <= inventoryLimit {
+		candidates, err := e.cli.NetworkList(ctx, network.ListOptions{Filters: dangling})
+		known := err == nil && len(candidates) <= inventoryLimit
+		ids := map[string]bool{}
+		if known {
+			for _, n := range candidates {
+				if n.ID == "" {
+					known = false
+					break
+				}
+				ids[n.ID] = true
+			}
+		}
+		out.Networks = make([]NetworkResource, 0, len(networks))
+		for _, n := range networks {
+			if n.ID == "" || n.Name == "" {
+				out.Networks = nil
+				break
+			}
+			r := NetworkResource{ID: n.ID, Name: n.Name, Driver: n.Driver, Scope: n.Scope, Containers: uniqueSorted(netNames[n.ID])}
+			for _, ip := range n.IPAM.Config {
+				if ip.Subnet != "" {
+					r.Subnets = append(r.Subnets, ip.Subnet)
+				}
+			}
+			r.Subnets = uniqueSorted(r.Subnets)
+			if v := ids[n.ID]; known && (!v || len(r.Containers) == 0) {
+				r.UnusedCandidate = &v
+			}
+			out.Networks = append(out.Networks, r)
+		}
+		sort.Slice(out.Networks, func(i, j int) bool {
+			a, b := out.Networks[i], out.Networks[j]
+			if a.Name != b.Name {
+				return a.Name < b.Name
+			}
+			return a.ID < b.ID
+		})
+	}
+	if ve == nil && len(volumes.Warnings) == 0 && len(volumes.Volumes) <= inventoryLimit {
+		candidates, err := e.cli.VolumeList(ctx, volume.ListOptions{Filters: dangling})
+		known := err == nil && len(candidates.Warnings) == 0 && len(candidates.Volumes) <= inventoryLimit
+		names := map[string]bool{}
+		if known {
+			for _, v := range candidates.Volumes {
+				if v == nil || v.Name == "" {
+					known = false
+					break
+				}
+				names[v.Name] = true
+			}
+		}
+		out.Volumes = make([]VolumeResource, 0, len(volumes.Volumes))
+		for _, v := range volumes.Volumes {
+			if v == nil || v.Name == "" {
+				out.Volumes = nil
+				break
+			}
+			r := VolumeResource{Name: v.Name, Driver: v.Driver, Scope: v.Scope, Containers: uniqueSorted(volNames[v.Name])}
+			if candidate := names[v.Name]; known && (!candidate || len(r.Containers) == 0) {
+				r.UnusedCandidate = &candidate
+			}
+			out.Volumes = append(out.Volumes, r)
+		}
+		sort.Slice(out.Volumes, func(i, j int) bool { return out.Volumes[i].Name < out.Volumes[j].Name })
+	}
+	return out
+}
+
+func uniqueSorted(values []string) []string {
+	sort.Strings(values)
+	result := make([]string, 0, len(values))
+	for _, v := range values {
+		if len(result) == 0 || result[len(result)-1] != v {
+			result = append(result, v)
+		}
+	}
+	return result
+}
