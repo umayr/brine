@@ -22,6 +22,7 @@ import (
 	"github.com/umayr/brine/internal/dill"
 	"github.com/umayr/brine/internal/engine"
 	"github.com/umayr/brine/internal/git"
+	"github.com/umayr/brine/internal/localattempts"
 	"github.com/umayr/brine/internal/secretbindings"
 	"github.com/umayr/brine/internal/server"
 	"github.com/umayr/brine/internal/snapshothistory"
@@ -68,6 +69,8 @@ func run() error {
 	flag.StringVar(&cfg.Engine, "engine", cfg.Engine, "container engine: docker or podman")
 	flag.StringVar(&cfg.EngineSocket, "engine-socket", cfg.EngineSocket, "container engine socket/host, e.g. unix:///var/run/docker.sock")
 	flag.StringVar(&cfg.LocalConsoleOrigin, "local-console-origin", "", "opt-in local Docker console: exact HTTPS or literal loopback browser origin")
+	flag.StringVar(&cfg.LocalAttemptHistoryDir, "local-attempt-history-dir", "", "opt-in private initialized Linux local attempt history directory")
+	initLocalAttempts := flag.Bool("init-local-attempt-history", false, "explicitly provision an empty private local attempt history directory and exit")
 	flag.StringVar(&cfg.DillBin, "dill", cfg.DillBin, "operator-selected Dill binary for local execution")
 	flag.StringVar(&cfg.StagingSocket, "staging-socket", "", "opt-in local dill-serve Unix socket")
 	flag.StringVar(&cfg.StagingIdentity, "staging-identity", "", "stable operator-asserted staging target identifier")
@@ -126,6 +129,18 @@ func run() error {
 		return nil
 	}
 
+	if *initLocalAttempts {
+		if cfg.LocalAttemptHistoryDir == "" || *initWebhooks || *initBrokerState || *initSourceHistory || *initRemoteRegistry || *remoteDeployBinding != "" {
+			return fmt.Errorf("local attempt history initialization requires an explicit directory and no other provisioning action")
+		}
+		if err := normalizeDataDir(cfg); err != nil {
+			return err
+		}
+		if err := cfg.Validate(); err != nil {
+			return err
+		}
+		return localattempts.Initialize(cfg.LocalAttemptHistoryDir)
+	}
 	if *initWebhooks {
 		if err := normalizeDataDir(cfg); err != nil {
 			return err

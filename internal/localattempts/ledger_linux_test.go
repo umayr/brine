@@ -1,0 +1,175 @@
+//go:build linux
+
+package localattempts
+
+import (
+	"bytes"
+	"errors"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+	"time"
+)
+
+func testDir(t *testing.T) string {
+	t.Helper()
+	home := os.Getenv("HOME")
+	if home == "" {
+		t.Fatal("HOME not set")
+	}
+	p, e := os.MkdirTemp(home, ".localattempts-test-")
+	if e != nil {
+		t.Fatal(e)
+	}
+	t.Cleanup(func() { os.RemoveAll(p) })
+	return p
+}
+func input(now time.Time) Input {
+	return Input{Stack: "stack", Actor: "operator", Source: "workspace", Action: "deploy", TargetDigest: strings.Repeat("a", 64), RegisteredAt: now, SourceUpdatedAt: now}
+}
+func TestLifecycle(t *testing.T) {
+	p := testDir(t)
+	if _, e := Open(p); e == nil {
+		t.Fatal("open uninitialized")
+	}
+	if e := Initialize(p); e != nil {
+		t.Fatal(e)
+	}
+	if e := Initialize(p); e == nil {
+		t.Fatal("reset")
+	}
+	s, e := Open(p)
+	if e != nil {
+		t.Fatal(e)
+	}
+	now := time.Now().UTC()
+	id, e := s.Begin(input(now), now)
+	if e != nil {
+		t.Fatal(e)
+	}
+	if _, e = Open(p); e == nil {
+		t.Fatal("lock not held")
+	}
+	if e = s.Close(); e != nil {
+		t.Fatal(e)
+	}
+	s, e = Open(p)
+	if e != nil {
+		t.Fatal(e)
+	}
+	defer s.Close()
+	rs, e := s.List("stack", now)
+	if e != nil || len(rs) != 1 || rs[0].State != Pending || rs[0].ID != id {
+		t.Fatalf("pending: %v %v", rs, e)
+	}
+	rs, e = s.List("stack", now.Add(time.Nanosecond))
+	if e != nil || len(rs) != 0 {
+		t.Fatal("registration mismatch")
+	}
+	if e = s.Finish(id, ReturnedOK, now.Add(time.Second)); e != nil {
+		t.Fatal(e)
+	}
+	if e = s.Finish(id, Unknown, now.Add(time.Second)); e == nil {
+		t.Fatal("replay")
+	}
+	if e = s.Finish(strings.Repeat("a", 32), Unknown, now); e == nil {
+		t.Fatal("missing id")
+	}
+}
+func TestCorruptionAndCapacity(t *testing.T) {
+	p := testDir(t)
+	if e := Initialize(p); e != nil {
+		t.Fatal(e)
+	}
+	s, e := Open(p)
+	if e != nil {
+		t.Fatal(e)
+	}
+	now := time.Now().UTC()
+	for j := 0; j < maxRecords; j++ {
+		if _, e = s.Begin(input(now), now); e != nil {
+			t.Fatal(e)
+		}
+	}
+	if _, e = s.Begin(input(now), now); !errors.Is(e, ErrCapacity) {
+		t.Fatal("capacity not reported")
+	}
+	s.Close()
+	file := filepath.Join(p, dataFile)
+	b, e := os.ReadFile(file)
+	if e != nil {
+		t.Fatal(e)
+	}
+	if e = os.WriteFile(file, append(b, '\n'), 0600); e != nil {
+		t.Fatal(e)
+	}
+	if _, e = Open(p); e == nil {
+		t.Fatal("noncanonical accepted")
+	}
+	after, e := os.ReadFile(file)
+	if e != nil || string(after) != string(append(b, '\n')) {
+		t.Fatal("corruption repaired")
+	}
+}
+func TestRootReplacementRefusesFurtherWrites(t *testing.T) {
+	p := testDir(t)
+	if err := Initialize(p); err != nil {
+		t.Fatal(err)
+	}
+	s, err := Open(p)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer s.Close()
+	before, err := os.ReadFile(filepath.Join(p, dataFile))
+	if err != nil {
+		t.Fatal(err)
+	}
+	held := p + "-held"
+	if err := os.Rename(p, held); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = os.RemoveAll(held) })
+	if err := os.Mkdir(p, 0700); err != nil {
+		t.Fatal(err)
+	}
+	now := time.Now().UTC()
+	if _, err := s.Begin(input(now), now); !errors.Is(err, ErrUnavailable) {
+		t.Fatal("replacement root enabled a write")
+	}
+	after, err := os.ReadFile(filepath.Join(held, dataFile))
+	if err != nil || !bytes.Equal(before, after) {
+		t.Fatal("original ledger changed")
+	}
+	if _, err := Open(p); !errors.Is(err, ErrUnavailable) {
+		t.Fatal("missing replacement ledger became available")
+	}
+}
+
+func TestOpenDoesNotFollowLedgerSymlink(t *testing.T) {
+	p, outside := testDir(t), testDir(t)
+	if err := Initialize(outside); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(filepath.Join(outside, dataFile), filepath.Join(p, dataFile)); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := Open(p); !errors.Is(err, ErrUnavailable) {
+		t.Fatal("symlink was followed")
+	}
+}
+
+func TestProtocolMismatch(t *testing.T) {
+	for _, data := range []string{`{"version":2,"records":[]}`, `{"version":1,"version":1,"records":[]}`, `{"version":1}`, `{"version":1,"records":[],"extra":1}`} {
+		t.Run(data, func(t *testing.T) {
+			p := testDir(t)
+			if e := os.WriteFile(filepath.Join(p, dataFile), []byte(data), 0600); e != nil {
+				t.Fatal(e)
+			}
+			if _, e := Open(p); e == nil {
+				t.Fatal("accepted")
+			}
+		})
+	}
+}
