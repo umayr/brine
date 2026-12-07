@@ -75,11 +75,15 @@ jobs:
         with:
           node-version: "22"
           cache: npm
-      - name: Packaged source-only restore in Chromium
+      - name: Set up Chromium for packaged checks
         run: |
           npm ci
           npx playwright install --with-deps chromium
-          node scripts/ci-source-restore.cjs
+      - name: Packaged offline enrollment recovery and remote logs in Chromium
+        timeout-minutes: 4
+        run: node scripts/ci-offline-enrollment.cjs
+      - name: Packaged source-only restore in Chromium
+        run: node scripts/ci-source-restore.cjs
       - name: Packaged container attachment inspection in Chromium
         run: node scripts/ci-container-attachments.cjs
       - name: Packaged cleanup recovery in Chromium
