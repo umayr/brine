@@ -2,10 +2,13 @@ package web
 
 import (
 	"bufio"
+	"context"
 	"encoding/json"
 	"io"
 	"net/http"
 	"strings"
+
+	"github.com/umayr/brine/internal/engine"
 )
 
 func (h *Handler) imageList(w http.ResponseWriter, r *http.Request) {
@@ -28,6 +31,8 @@ func (h *Handler) imageRows(w http.ResponseWriter, r *http.Request) {
 // imagePull sends one notice to the HTMX form after reading the engine response.
 // The separate API endpoint retains its existing streaming response.
 func (h *Handler) imagePull(w http.ResponseWriter, r *http.Request) {
+	w.Header().Set("Cache-Control", "no-store")
+	r.Body = http.MaxBytesReader(w, r.Body, 24*1024)
 	if err := r.ParseForm(); err != nil {
 		h.renderAlert(w, "error", "Invalid image pull form. Check the reference and try again.")
 		return
@@ -38,10 +43,51 @@ func (h *Handler) imagePull(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	rc, err := h.agent.Engine().PullImage(r.Context(), ref)
+	ctx := r.Context()
+	pull := h.agent.Engine().PullImage
+	registry, username, password := r.PostForm.Get("registry"), r.PostForm.Get("registry_user"), r.PostForm.Get("registry_password")
+	for _, field := range []string{"registry", "registry_user", "registry_password"} {
+		if len(r.PostForm[field]) > 1 || r.URL.Query().Has(field) {
+			h.renderAlert(w, "error", "Invalid registry credential fields.")
+			return
+		}
+	}
+	if registry != "" || username != "" || password != "" {
+		if len(r.PostForm["ref"]) != 1 || r.URL.Query().Has("ref") || registry == "" || username == "" || password == "" {
+			h.renderAlert(w, "error", "Enter one image reference, registry host, username and password or token.")
+			return
+		}
+		if r.Header.Get("X-CSRF-Token") == "" {
+			http.Error(w, "A CSRF header is required for registry credentials", http.StatusForbidden)
+			return
+		}
+		live, release, ok := h.auth.SessionContext(r)
+		if !ok {
+			http.Error(w, "Sign in to use registry credentials", http.StatusForbidden)
+			return
+		}
+		defer release()
+		ctx = live
+		credentialPull, ok := h.agent.Engine().(engine.RegistryCredentialPuller)
+		if !ok {
+			h.renderAlert(w, "error", "This engine does not support per-pull registry credentials.")
+			return
+		}
+		pull = func(ctx context.Context, ref string) (io.ReadCloser, error) {
+			return credentialPull.PullImageWithRegistryCredentials(ctx, ref, engine.RegistryPullCredentials{
+				Registry: registry, Username: username, Password: password,
+			})
+		}
+	}
+
+	rc, err := pull(ctx, ref)
 	if err != nil {
-		if r.Context().Err() != nil {
+		if ctx.Err() != nil {
 			h.renderAlert(w, "warning", imagePullUnconfirmed)
+			return
+		}
+		if registry != "" {
+			h.renderAlert(w, "error", "Credentialed pull unavailable. Use an explicit registry host matching the image reference, and check access and image inventory before retrying.")
 			return
 		}
 		h.renderAlert(w, "error", "Could not start reading image pull progress. Check the image reference and local engine; inspect image inventory before retrying.")
@@ -53,7 +99,7 @@ func (h *Handler) imagePull(w http.ResponseWriter, r *http.Request) {
 	switch {
 	case reportedError:
 		h.renderAlert(w, "error", "The engine reported an image pull error. Check the image reference and local engine before retrying.")
-	case completeProgress && r.Context().Err() == nil:
+	case completeProgress && ctx.Err() == nil:
 		h.renderAlert(w, "info", "Engine finished reporting pull progress without an error. Refresh image inventory to verify the image.")
 	default:
 		h.renderAlert(w, "warning", imagePullUnconfirmed)

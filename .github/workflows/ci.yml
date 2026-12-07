@@ -97,3 +97,5 @@ jobs:
           status=$(curl -sS -o /tmp/brine-old-image-api -w '%{http_code}' -H 'Authorization: Bearer synthetic-ci-token' http://127.0.0.1:18089/api/stacks/demo/secret-bindings)
           test "$status" = 503
           grep -q 'disabled' /tmp/brine-old-image-api
+      - name: Packaged private registry pull in Chromium
+        run: node scripts/ci-registry-pull.cjs
