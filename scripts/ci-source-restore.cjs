@@ -28,12 +28,13 @@ async function main(){
  });
  await new Promise((resolve,reject)=>engine.once('error',reject).listen(local('engine/target.sock'),resolve));
  try{
-  const mounts=['--user',process.getuid()+':'+process.getgid(),'-v',local('data')+':/data','-v',local('archive')+':/archive','-v',local('keys')+':/keys:ro','-v',local('engine')+':/engine:ro'];
+  const mounts=(prefix='',keys=prefix+'keys')=>['--user',process.getuid()+':'+process.getgid(),'-v',local(prefix+'data')+':/data','-v',local(prefix+'archive')+':/archive','-v',local(keys)+':/keys:ro','-v',local('engine')+':/engine:ro'];
   const flags=['--source-history-dir','/archive','--source-history-key','/keys/source','--engine-socket','/engine/target.sock'];
-  docker('run','--rm',...mounts,'brine:ci',...flags,'--init-source-history');
+  const auth=['--auth-user','operator','--auth-password','synthetic-browser-only','--api-token','synthetic-api-only'];
+  docker('run','--rm',...mounts(),'brine:ci',...flags,'--init-source-history');
   let base;
-  const start=async(objects,bytes)=>{
-   cid=docker('run','-d','-p','127.0.0.1::8080',...mounts,'brine:ci',...flags,'--source-history-max-objects',String(objects),'--source-history-max-bytes',String(bytes),'--bind','0.0.0.0','--auth-user','operator','--auth-password','synthetic-browser-only','--api-token','synthetic-api-only');
+  const start=async(objects,bytes,prefix='')=>{
+   cid=docker('run','-d','-p','127.0.0.1::8080',...mounts(prefix),'brine:ci',...flags,'--source-history-max-objects',String(objects),'--source-history-max-bytes',String(bytes),'--bind','0.0.0.0',...auth);
    const port=docker('port',cid,'8080/tcp');assert.match(port,/^127\.0\.0\.1:\d+$/);
    base='http://'+port;await expect.poll(async()=>{try{return (await fetch(base+'/api/health')).status}catch{return 0}},{timeout:15000}).toBe(200);
   };
@@ -145,7 +146,37 @@ async function main(){
   await expect(btn('Enable Auto-Checkpoint')).toBeVisible();
   await page.goto(base+stack+'?tab=history');
   await expect(autoSummary).toContainText('Off · Global default');
+  // Take a cold backup as one set, then restore into distinct host paths.
+  // The archive identity remains bound to /archive inside the container.
+  stop();
+  for(const dir of ['backup','recovered','wrong-key']) fs.mkdirSync(local(dir),{mode:0o700});
+  for(const dir of ['data','archive','keys']){
+   fs.cpSync(local(dir),local('backup/'+dir),{recursive:true,errorOnExist:true,force:false});
+   fs.cpSync(local('backup/'+dir),local('recovered/'+dir),{recursive:true,errorOnExist:true,force:false});
+   assert.equal(fs.statSync(local('recovered/'+dir)).mode&0o777,0o700);
+  }
+  assert.equal(fs.statSync(local('recovered/keys/source')).mode&0o777,0o600);
+  fs.writeFileSync(local('wrong-key/source'),randomBytes(32),{mode:0o600,flag:'wx'});
+  const negativeName=path.basename(root)+'-wrong-key';
+  try{
+   const wrongKey=spawnSync('docker',['run','--rm','--name',negativeName,'--network','none',...mounts('recovered/','wrong-key'),'brine:ci',...flags,...auth],{encoding:'utf8',timeout:15000});
+   assert.ifError(wrongKey.error);
+   assert.equal(wrongKey.status,1);
+   assert.match(wrongKey.stderr,/open source history:/);
+  }finally{
+   // Forcibly remove only this fixture if a startup regression kept it running.
+   spawnSync('docker',['rm','-f',negativeName],{encoding:'utf8',timeout:10000});
+  }
+  await start(105,1048576,'recovered/');
+  await login();
+  await page.goto(base+stack+'?tab=history');
+  await expect(page.getByText('r3 ← r1',{exact:true})).toBeVisible();
+  await btn('View diff for r5').click();
+  await expect(page.locator('.source-diff .source-line-add').filter({hasText:'browser-auto-E'})).toBeVisible();
+  assert.deepEqual(fs.readFileSync(local('recovered/data/stacks/'+name+'/compose.pkl')),fs.readFileSync(slot));
+  assert.equal(fs.readdirSync(local('recovered/archive')).filter(n=>n.startsWith('source-object-')).length,objects());
   assert.ok(reads>0);assert.equal(writes,0);assert.equal(mutating.length,0);
+  console.log('Cold-copy recovery: wrong key refused; restored archive, key and workspace opened with matching source, retained history and zero runtime writes.');
   console.log('Packaged source restore: checkpoint → edit → compare → r3 from r1; r2 preserves the edited bytes. Restart with lower limits preserves history and refuses writes; raising limits on restart permits r4 without reinitialization. Zero lifecycle requests and zero target writes.');
  }finally{
   try{if(browser)await browser.close();if(cid)docker('rm','-f',cid)}finally{await new Promise(resolve=>engine.close(resolve));fs.rmSync(root,{recursive:true,force:true})}
