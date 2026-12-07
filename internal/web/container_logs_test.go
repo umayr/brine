@@ -1,15 +1,20 @@
 package web
 
 import (
+	"context"
 	"errors"
 	"io"
 	"net/http/httptest"
 	"strings"
 	"testing"
+	"time"
+
+	"github.com/umayr/brine/internal/agent"
+	"github.com/umayr/brine/internal/engine"
 )
 
 func TestContainerLogsRejectsInvalidTail(t *testing.T) {
-	for _, query := range []string{"tail=", "tail=abc", "tail=0", "tail=-1", "tail=1001", "tail=1&tail=2"} {
+	for _, query := range []string{"tail=", "tail=abc", "tail=0", "tail=-1", "tail=1001", "tail=1&tail=2", "tail=%ZZ", "follow=", "follow=yes", "follow=0&follow=1"} {
 		t.Run(query, func(t *testing.T) {
 			w := httptest.NewRecorder()
 			r := httptest.NewRequest("GET", "/logs?"+query, nil)
@@ -18,6 +23,53 @@ func TestContainerLogsRejectsInvalidTail(t *testing.T) {
 				t.Fatalf("status = %d, want 400", w.Code)
 			}
 		})
+	}
+}
+
+type localLogFixture struct {
+	engine.Engine
+	follow    bool
+	tail      int
+	remaining time.Duration
+	failure   bool
+}
+
+func (e *localLogFixture) ContainerLogs(ctx context.Context, id string, follow bool, tail int) (io.ReadCloser, error) {
+	e.follow, e.tail = follow, tail
+	if deadline, ok := ctx.Deadline(); ok {
+		e.remaining = time.Until(deadline)
+	}
+	if e.failure {
+		return nil, errors.New("synthetic private daemon detail")
+	}
+	return io.NopCloser(strings.NewReader("fixture <log>\n")), nil
+}
+
+func TestContainerLogsSnapshotAndFollow(t *testing.T) {
+	for _, tc := range []struct {
+		query  string
+		follow bool
+		tail   int
+		bound  time.Duration
+	}{
+		{"", true, 100, 5 * time.Minute},
+		{"?tail=1000&follow=0", false, 1000, 15 * time.Second},
+	} {
+		e := &localLogFixture{}
+		h := &Handler{agent: agent.NewLocalAgent(e, nil)}
+		w := httptest.NewRecorder()
+		h.containerLogsSSE(w, httptest.NewRequest("GET", "/logs"+tc.query, nil))
+		if w.Code != 200 || w.Header().Get("Cache-Control") != "no-store" || e.follow != tc.follow || e.tail != tc.tail ||
+			e.remaining <= 0 || e.remaining > tc.bound || !strings.Contains(w.Body.String(), "fixture &lt;log&gt;") || !strings.Contains(w.Body.String(), "event: done") {
+			t.Fatalf("unexpected logs: response=%d follow=%v tail=%d time remaining=%v", w.Code, e.follow, e.tail, e.remaining)
+		}
+	}
+	e := &localLogFixture{failure: true}
+	h := &Handler{agent: agent.NewLocalAgent(e, nil)}
+	w := httptest.NewRecorder()
+	h.containerLogsSSE(w, httptest.NewRequest("GET", "/logs", nil))
+	if w.Code != 502 || w.Body.String() != "Container logs unavailable\n" {
+		t.Fatal("log-open error was not sanitized")
 	}
 }
 

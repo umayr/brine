@@ -2,13 +2,18 @@ package web
 
 import (
 	"bufio"
+	"context"
 	"errors"
 	"fmt"
+	"html"
 	"io"
 	"net/http"
+	"net/url"
 	"strconv"
+	"time"
 
 	"github.com/go-chi/chi/v5"
+	"github.com/umayr/brine/internal/auth"
 	"github.com/umayr/brine/internal/engine"
 )
 
@@ -97,8 +102,13 @@ func (h *Handler) renderContainerRow(w http.ResponseWriter, r *http.Request, id 
 func (h *Handler) containerLogsSSE(w http.ResponseWriter, r *http.Request) {
 	id := chi.URLParam(r, "id")
 
+	query, err := url.ParseQuery(r.URL.RawQuery)
+	if err != nil {
+		http.Error(w, "invalid log options", http.StatusBadRequest)
+		return
+	}
 	tail := 100
-	if values, present := r.URL.Query()["tail"]; present {
+	if values, present := query["tail"]; present {
 		if len(values) != 1 {
 			http.Error(w, "tail must be between 1 and 1000", http.StatusBadRequest)
 			return
@@ -111,15 +121,39 @@ func (h *Handler) containerLogsSSE(w http.ResponseWriter, r *http.Request) {
 		tail = n
 	}
 
-	rc, err := h.agent.Engine().ContainerLogs(r.Context(), id, true, tail)
+	follow := true
+	if values, present := query["follow"]; present {
+		if len(values) != 1 || (values[0] != "0" && values[0] != "1") {
+			http.Error(w, "follow must be 0 or 1", http.StatusBadRequest)
+			return
+		}
+		follow = values[0] == "1"
+	}
+	ctx := r.Context()
+	if auth.CookieAuthenticated(r) {
+		live, release, ok := h.auth.SessionContext(r)
+		if !ok {
+			http.Error(w, "Log session unavailable", http.StatusForbidden)
+			return
+		}
+		defer release()
+		ctx = live
+	}
+	limit := 15 * time.Second
+	if follow {
+		limit = 5 * time.Minute
+	}
+	ctx, cancel := context.WithTimeout(ctx, limit)
+	defer cancel()
+	rc, err := h.agent.Engine().ContainerLogs(ctx, id, follow, tail)
 	if err != nil {
-		http.Error(w, err.Error(), http.StatusInternalServerError)
+		http.Error(w, "Container logs unavailable", http.StatusBadGateway)
 		return
 	}
 	defer rc.Close()
 
 	w.Header().Set("Content-Type", "text/event-stream")
-	w.Header().Set("Cache-Control", "no-cache")
+	w.Header().Set("Cache-Control", "no-store")
 	w.Header().Set("Connection", "keep-alive")
 	w.Header().Set("X-Accel-Buffering", "no")
 
@@ -137,7 +171,9 @@ func streamContainerLogs(w http.ResponseWriter, rc io.Reader, flusher http.Flush
 	for scanner.Scan() {
 		line := scanner.Text()
 		// Each SSE message is a <div> appended to the log container
-		fmt.Fprintf(w, "data: <div class=\"log-line\">%s</div>\n\n", escapeHTML(line))
+		if _, err := fmt.Fprintf(w, "data: <div class=\"log-line\">%s</div>\n\n", html.EscapeString(line)); err != nil {
+			return
+		}
 		if canFlush {
 			flusher.Flush()
 		}
@@ -150,21 +186,4 @@ func streamContainerLogs(w http.ResponseWriter, rc io.Reader, flusher http.Flush
 	if canFlush {
 		flusher.Flush()
 	}
-}
-
-func escapeHTML(s string) string {
-	r := ""
-	for _, c := range s {
-		switch c {
-		case '<':
-			r += "&lt;"
-		case '>':
-			r += "&gt;"
-		case '&':
-			r += "&amp;"
-		default:
-			r += string(c)
-		}
-	}
-	return r
 }

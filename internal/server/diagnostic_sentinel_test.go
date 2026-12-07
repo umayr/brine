@@ -163,8 +163,8 @@ exit 2
 					t.Fatal("API log-open failure did not return the expected safe diagnostic")
 				}
 			} else if row.producer == "engine-error" {
-				if w.Code != 500 || !strings.Contains(w.Body.String(), "synthetic-deployment-engine-error") {
-					t.Fatal("engine error diagnostic not exercised")
+				if eng.calls != beforeEngine+1 || w.Code != http.StatusBadGateway || strings.TrimSpace(w.Body.String()) != "Container logs unavailable" {
+					t.Fatal("web log-open failure did not reach the engine and return the safe diagnostic")
 				}
 			} else {
 				if !strings.Contains(w.Body.String(), "synthetic-deployment-engine-stdout") || !strings.Contains(w.Body.String(), "synthetic-deployment-engine-stderr") || !strings.Contains(w.Body.String(), "event: done") {
