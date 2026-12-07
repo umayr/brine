@@ -441,7 +441,8 @@
   </section>
   <section id="panel-History" role="tabpanel" aria-labelledby="tab-History" tabindex="0" class="space-y-4" hidden>
     {{if .LocalAttemptsEnabled}}
-    <div id="stack-local-attempts" hx-get="/web/stacks/{{.Stack.Name}}/local-attempts" hx-trigger="load-history from:#stack-history-content" hx-swap="innerHTML" hx-sync="this:drop" hx-history="false">
+    <div id="stack-local-attempts" hx-get="/web/stacks/{{.Stack.Name}}/local-attempts" hx-trigger="load-history from:#stack-history-content" hx-swap="innerHTML" hx-sync="this:drop" hx-history="false" hx-request='{"timeout":15000}'
+      hx-on::after-request="if (!event.detail.successful && event.detail.target === this) this.textContent = 'Local attempt history unavailable. Reload to try again.'">
       <div class="stack-loading" role="status">Loading local attempts…</div>
     </div>
     {{end}}
