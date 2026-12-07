@@ -18,6 +18,7 @@ import (
 	"github.com/umayr/brine/internal/config"
 	"github.com/umayr/brine/internal/git"
 	"github.com/umayr/brine/internal/httpx"
+	"github.com/umayr/brine/internal/localattempts"
 	"github.com/umayr/brine/internal/remoteui"
 	"github.com/umayr/brine/internal/snapshothistory"
 	"github.com/umayr/brine/internal/store"
@@ -35,6 +36,7 @@ type Server struct {
 	git                *git.Runner
 	router             http.Handler
 	web                *web.Handler
+	setLocalAttempts   func(*localattempts.Store)
 	authn              *auth.Authenticator
 	remoteCancel       context.CancelFunc
 	remoteDeploy       *remoteui.Deployment
@@ -71,7 +73,7 @@ func New(cfg *config.Config, ag agent.Agent, st store.StackStore, rs store.Recip
 
 	// Web / HTMX routes and shared source-save policy for the API.
 	h := web.New(ag, st, rs, gr, cfg.Engine, cfg.Dev, authn, cfg.DeployTimeout)
-	api.MountObservingSourceSaves(r, ag, st, rs, gr, cfg.Engine, timeouts, cfg.DeployTimeout, h.BeginSourceSave)
+	setLocalAttempts := api.MountObservingSourceSaves(r, ag, st, rs, gr, cfg.Engine, timeouts, cfg.DeployTimeout, h.BeginSourceSave)
 	if cfg.StagingSocket != "" && cfg.StagingIdentity != "" {
 		h.EnableLocalStaging(cfg)
 	}
@@ -80,7 +82,7 @@ func New(cfg *config.Config, ag agent.Agent, st store.StackStore, rs store.Recip
 	}
 	web.Mount(r, h, timeouts)
 
-	s := &Server{cfg: cfg, agent: ag, store: st, recipes: rs, git: gr, router: r, web: h, authn: authn}
+	s := &Server{cfg: cfg, agent: ag, store: st, recipes: rs, git: gr, router: r, web: h, authn: authn, setLocalAttempts: setLocalAttempts}
 	if cfg.WebhooksEnabled {
 		s.router = s.withWebhookIngress(r)
 	}
@@ -98,6 +100,18 @@ func (s *Server) Run(ctx context.Context) (runErr error) {
 	}()
 	if err := s.cfg.Validate(); err != nil {
 		return err
+	}
+	if s.cfg.LocalAttemptHistoryDir != "" {
+		if s.authn == nil || !s.authn.Enabled() {
+			return localattempts.ErrUnavailable
+		}
+		attempts, err := localattempts.Open(s.cfg.LocalAttemptHistoryDir)
+		if err != nil {
+			return err
+		}
+		defer func() { runErr = errors.Join(runErr, attempts.Close()) }()
+		s.setLocalAttempts(attempts)
+		s.web.EnableLocalAttemptHistory(attempts)
 	}
 	broker, err := brokerapp.Open(s.cfg.DataDir, s.cfg.BrokerPolicy)
 	if err != nil {

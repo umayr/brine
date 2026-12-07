@@ -42,6 +42,7 @@
           <td class="text-right" onclick="event.stopPropagation()">
             <span class="stack-actions-name" aria-hidden="true">{{.Name}}</span>
             <div class="flex gap-1 justify-end">
+              {{if $.LocalAttemptsEnabled}}<a class="ui-button ui-button-ghost ui-button-xs" href="/stacks/{{.Name}}/attempts" aria-label="Lifecycle attempts for {{.Name}}">Attempts</a>{{end}}
               <button id="stack-inventory-deploy-{{.Name}}" aria-describedby="stack-inventory-open-{{.Name}}" class="ui-button ui-button-ghost ui-button-xs gap-1" data-stack-name="{{.Name}}" data-stack-action="deploy"
                 onclick="deployStack('{{.Name}}', this)"
               >

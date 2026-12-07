@@ -20,6 +20,7 @@ import (
 	"github.com/umayr/brine/internal/engine"
 	gitpkg "github.com/umayr/brine/internal/git"
 	"github.com/umayr/brine/internal/httpx"
+	"github.com/umayr/brine/internal/localattempts"
 	"github.com/umayr/brine/internal/operationhistory"
 	"github.com/umayr/brine/internal/pkl"
 	"github.com/umayr/brine/internal/planstate"
@@ -34,6 +35,7 @@ type stackHandler struct {
 	runtimeEngine     string
 	deployTimeout     time.Duration
 	observeSourceSave SourceSaveObserver
+	localAttempts     *localattempts.Store
 }
 
 func (h *stackHandler) beginSourceSave(r *http.Request) (func(http.ResponseWriter, string), func()) {
@@ -285,6 +287,7 @@ func (h *stackHandler) lifecycle(w http.ResponseWriter, r *http.Request, action 
 		writeStackLookupError(w, name, err)
 		return
 	}
+	checkedTag := ""
 	if observed := r.Header.Get(planstate.Header); action == "up" && observed != "" {
 		now, e := planstate.Tag(stack, h.agent.Dill())
 		if e != nil || now != observed {
@@ -292,6 +295,7 @@ func (h *stackHandler) lifecycle(w http.ResponseWriter, r *http.Request, action 
 			writeError(w, http.StatusPreconditionFailed, "Inputs changed or unavailable. Plan again; deployment was not started.")
 			return
 		}
+		checkedTag = now
 	}
 	if checkEngine && !h.ensureRuntimeEngine(w, stack) {
 		return
@@ -300,6 +304,11 @@ func (h *stackHandler) lifecycle(w http.ResponseWriter, r *http.Request, action 
 	defer cancel()
 	if h.history != nil {
 		writeError(w, http.StatusServiceUnavailable, "Alpha operation history is disabled")
+		return
+	}
+	ctx, attempt, err := h.observeLocalAttempt(ctx, r, stack, action, checkedTag)
+	if err != nil {
+		writeError(w, http.StatusServiceUnavailable, "Local attempt evidence unavailable; no operation started")
 		return
 	}
 	w.Header().Set("Content-Type", "text/plain; charset=utf-8")
@@ -313,7 +322,9 @@ func (h *stackHandler) lifecycle(w http.ResponseWriter, r *http.Request, action 
 	}
 	defer fw.Finish()
 	w.WriteHeader(http.StatusOK)
-	writeActionStatus(fw, action, run(ctx, stack.PklPath, fw))
+	result := run(ctx, stack.PklPath, fw)
+	attempt.writeWarning(fw)
+	writeActionStatus(fw, action, result)
 }
 
 func (h *stackHandler) up(w http.ResponseWriter, r *http.Request) {
@@ -379,6 +390,11 @@ func (h *stackHandler) teardown(w http.ResponseWriter, r *http.Request) {
 	}
 	ctx, cancel := httpx.Detached(r.Context(), h.deployTimeout)
 	defer cancel()
+	ctx, attempt, err := h.observeLocalAttempt(ctx, r, stack, "teardown", "")
+	if err != nil {
+		writeError(w, http.StatusServiceUnavailable, "Local attempt evidence unavailable; no operation started")
+		return
+	}
 	w.Header().Set("Content-Type", "text/plain; charset=utf-8")
 	fw, observerErr := newOutputObserver(w)
 	if observerErr != nil {
@@ -387,7 +403,9 @@ func (h *stackHandler) teardown(w http.ResponseWriter, r *http.Request) {
 	}
 	defer fw.Finish()
 	w.WriteHeader(http.StatusOK)
-	writeActionStatus(fw, "teardown", h.agent.Dill().Teardown(ctx, stack.PklPath, fw))
+	result := h.agent.Dill().Teardown(ctx, stack.PklPath, fw)
+	attempt.writeWarning(fw)
+	writeActionStatus(fw, "teardown", result)
 }
 
 func (h *stackHandler) plan(w http.ResponseWriter, r *http.Request) {
