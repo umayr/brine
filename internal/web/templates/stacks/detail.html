@@ -604,7 +604,7 @@ async function runAction(action, name, method, body, contentType) {
   }
 
   output.classList.remove('hidden');
-  cleanupRecovery.hidden = true;
+  if (cleanupRecovery) cleanupRecovery.hidden = true;
   log.textContent = '';
   title.textContent = actionLabel(action) + ' ' + name + '...';
   status.textContent = 'running';
@@ -690,7 +690,7 @@ async function runAction(action, name, method, body, contentType) {
       showToast(`${action} failed`, 'error');
     }
   } finally {
-    if (cleanup && (status.textContent === 'failed' || status.textContent === 'unknown')) cleanupRecovery.hidden = false;
+    if (cleanupRecovery && cleanup && (status.textContent === 'failed' || status.textContent === 'unknown')) cleanupRecovery.hidden = false;
     if (action === 'git/push') htmx.trigger(document.body, 'git-refresh');
     release();
   }
