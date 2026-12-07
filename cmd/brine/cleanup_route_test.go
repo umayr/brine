@@ -163,7 +163,7 @@ func TestCleanupRoutesWithUnavailableOrMismatchedRecipe(t *testing.T) {
 			}
 			before, _ := os.ReadFile(log)
 			w := httptest.NewRecorder()
-			router.ServeHTTP(&deadlineRecorder{w}, request(http.MethodPost, "/api/stacks/demo/teardown", bytes.NewBufferString(`{}`)))
+			router.ServeHTTP(&deadlineRecorder{w}, request(http.MethodPost, "/api/stacks/demo/teardown", bytes.NewBufferString(`{"confirm":"demo"}`)))
 			if kind == "engine-mismatch" {
 				if w.Code != http.StatusConflict {
 					t.Fatalf("teardown engine gate: %d %s", w.Code, w.Body.String())

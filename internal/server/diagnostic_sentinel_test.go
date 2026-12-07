@@ -121,7 +121,11 @@ exit 2
 			beforeEngine := eng.calls
 			beforeCalls, _ := os.ReadFile(calls)
 			request := func(authorized bool) *httptest.ResponseRecorder {
-				r := httptest.NewRequest(row.method, row.path, nil)
+				var body io.Reader
+				if row.path == "/api/stacks/demo/teardown" {
+					body = strings.NewReader(`{"confirm":"demo"}`)
+				}
+				r := httptest.NewRequest(row.method, row.path, body)
 				r.Header.Set("Accept", "application/json")
 				if authorized {
 					r.Header.Set("Authorization", "Bearer "+token)

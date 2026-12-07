@@ -3,6 +3,8 @@
 package api
 
 import (
+	"context"
+	"errors"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -22,7 +24,7 @@ func TestStackActionsPreserveExplicitOptions(t *testing.T) {
 	const script = `#!/bin/sh
 shift 8
 case "$*" in
-    'teardown --force') echo 'synthetic forced teardown';;
+    'teardown --yes') echo 'synthetic confirmed teardown';;
     'down') echo 'synthetic down'; exit 1;;
     *) exit 2;;
 esac
@@ -40,7 +42,7 @@ esac
 		method, path, body, marker string
 		status                     int
 	}{
-		{http.MethodPost, "/api/stacks/demo/teardown", `{"force":true}`, "synthetic forced teardown", http.StatusOK},
+		{http.MethodPost, "/api/stacks/demo/teardown", `{"confirm":"demo"}`, "synthetic confirmed teardown", http.StatusOK},
 		{http.MethodDelete, "/api/stacks/demo", `{"remove_containers":true}`, "synthetic down", http.StatusBadGateway},
 	} {
 		w := &deadlineRecorder{httptest.NewRecorder()}
@@ -48,5 +50,12 @@ esac
 		if w.Code != tc.status || !strings.Contains(w.Body.String(), tc.marker) {
 			t.Errorf("%s %s = %d %q, want %d with %q", tc.method, tc.path, w.Code, w.Body.String(), tc.status, tc.marker)
 		}
+	}
+	runner.BeforeLegacyAction = func(context.Context, string) error { return errors.New("synthetic-private-protection-state") }
+	w := &deadlineRecorder{httptest.NewRecorder()}
+	router.ServeHTTP(w, httptest.NewRequest(http.MethodPost, "/api/stacks/demo/teardown", strings.NewReader(`{"confirm":"demo"}`)))
+	body := w.Body.String()
+	if !strings.Contains(body, "unprotected stack state; no operation started") || strings.Contains(body, "synthetic confirmed teardown") || strings.Contains(body, "synthetic-private-protection-state") {
+		t.Fatal("confirmation bypassed or disclosed protection state")
 	}
 }

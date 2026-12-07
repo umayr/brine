@@ -222,6 +222,9 @@ func testTargetRoutes(t *testing.T, profile, kind string) {
 			html := w.Body.String()
 			for _, action := range []string{"up", "start", "restart", "teardown", "stop", "down"} {
 				needle := "runAction('" + action + "', 'demo')"
+				if action == "teardown" {
+					needle = "runAction('teardown', 'demo', 'POST'"
+				}
 				at := strings.Index(html, needle)
 				if at < 0 {
 					t.Fatalf("missing action %s", action)
@@ -240,7 +243,11 @@ func testTargetRoutes(t *testing.T, profile, kind string) {
 		}
 	}
 	for _, action := range []string{"up", "start", "restart", "teardown", "stop", "down"} {
-		w := call("POST", "/api/stacks/demo/"+action, "")
+		body := ""
+		if action == "teardown" {
+			body = `{"confirm":"demo"}`
+		}
+		w := call("POST", "/api/stacks/demo/"+action, body)
 		blocked := profile == "alpha" && action != "stop" && action != "down"
 		if blocked {
 			if !strings.Contains(w.Body.String(), "[brine:error]") || !strings.Contains(w.Body.String(), "Alpha mutations unavailable") {

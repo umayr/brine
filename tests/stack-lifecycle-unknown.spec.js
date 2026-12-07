@@ -5,11 +5,20 @@ const stack = 'observability';
 
 async function activate(page, action) {
   const labels = { up: 'Deploy', down: 'Down', stop: 'Stop', start: 'Start', restart: 'Restart', teardown: 'Teardown' };
-  if (action === 'teardown') page.once('dialog', dialog => dialog.accept(stack));
+  if (action === 'teardown') page.once('dialog', async dialog => {
+    const message = dialog.message();
+    await dialog.accept(stack);
+    expect(message).toContain('retains existing networks and named volumes');
+    expect(message).not.toContain('removes containers, images, volumes, and networks');
+  });
   const button = page.getByRole('button', { name: labels[action], exact: true });
   await button.focus();
   await page.keyboard.press('Enter');
-  if (action === 'down') await page.getByRole('dialog', { name: 'Run down' }).getByRole('button', { name: 'Confirm' }).click();
+  if (action === 'down') {
+    const dialog = page.getByRole('dialog', { name: 'Run down' });
+    await expect(dialog).toContainText('Dill leaves existing stack networks in place');
+    await dialog.getByRole('button', { name: 'Confirm' }).click();
+  }
   return button;
 }
 
@@ -18,6 +27,7 @@ for (const action of ['up', 'down', 'stop', 'start', 'restart', 'teardown']) {
     let posts = 0;
     await page.route(`**/api/stacks/${stack}/${action}`, route => {
       expect(route.request().method()).toBe('POST');
+      if (action === 'teardown') expect(route.request().postDataJSON()).toEqual({ confirm: stack });
       posts++;
       return route.fulfill({ contentType: 'text/plain', body: 'Synthetic progress without a terminal result\n' });
     });
@@ -27,6 +37,15 @@ for (const action of ['up', 'down', 'stop', 'start', 'restart', 'teardown']) {
     await expect(status).toHaveAttribute('role', 'status');
     await expect(status).toHaveText('unknown');
     await expect(page.locator('#action-log')).toContainText('Inspect resources before retrying.');
+    if (action === 'down' || action === 'teardown') {
+      await expect(page.locator('#cleanup-recovery')).toContainText('Cleanup may be partial');
+      await expect(page.locator('#cleanup-recovery')).toBeVisible();
+      await page.getByRole('button', { name: 'Inspect stack containers' }).click();
+      await expect(page.getByRole('tab', { name: 'Containers' })).toHaveAttribute('aria-selected', 'true');
+      await expect(page.locator('#action-log')).toContainText('Synthetic progress');
+    } else {
+      await expect(page.locator('#cleanup-recovery')).toBeHidden();
+    }
     await expect(button).toBeEnabled();
     expect(posts).toBe(1);
   });
@@ -65,6 +84,7 @@ for (const outcome of ['network error', 'read error', 'observed error marker', '
     await page.goto(new URL(`/stacks/${stack}`, base).href);
     const button = await activate(page, 'down');
     await expect(page.locator('#action-status')).toHaveText(observed ? 'failed' : 'unknown');
+    await expect(page.locator('#cleanup-recovery')).toBeVisible();
     if (!observed) await expect(page.locator('#action-log')).toContainText('Inspect resources before retrying.');
     await expect(button).toBeEnabled();
     expect(posts).toBe(1);
