@@ -35,6 +35,54 @@ test('mobile logs announce endings and reveal remains unavailable', async ({ pag
   } finally { if (fs.existsSync(fixture)) fs.unlinkSync(fixture); }
 });
 
+test('remote logs do not auto-retry; an explicit reload owns the log view', async ({page}) => {
+  const dir=fs.mkdtempSync(path.join(os.tmpdir(),'brine-remote-logs-'));
+  try {
+    const fixture=path.join(dir,'inspect.html');
+    execFileSync('go',['test','./internal/remoteui','-run','^TestBrowserFixture$','-count=1'],{env:{...process.env, BRINE_REMOTE_FIXTURE:fixture}});
+    const html=fs.readFileSync(fixture,'utf8');
+    await page.route('http://remote.test/remote/inspect',route=>route.fulfill({contentType:'text/html',body:html}));
+    await page.addInitScript(()=>{
+      // Deliberately delay a prior read across abort to exercise ownership of async callbacks.
+      window.logReads=[];
+      window.fetch=(_url, options)=>new Promise(resolve=>window.logReads.push({resolve,signal:options.signal,follow:options.body.get('follow')}));
+    });
+    await page.goto('http://remote.test/remote/inspect');
+    const read=page.getByRole('button',{name:'Show last 100 log lines'});
+    const status=page.getByRole('status');
+    const output=page.locator('#log-output');
+    const finish=(index,text,terminal,status=200)=>page.evaluate(({index,text,terminal,status})=>{
+      const chunk={type:'chunk',bytesBase64:btoa(text)};
+      const body=[chunk,...(terminal?[terminal]:[])].map(value=>JSON.stringify(value)+'\n').join('');
+      window.logReads[index].resolve(new Response(body,{status}));
+    },{index,text,terminal,status});
+
+    await read.click();
+    await finish(0,'first tail',null);
+    await expect(output).toHaveText('first tail');
+    await expect(status).toHaveText('Log stream incomplete: missing end');
+    expect(await page.evaluate(()=>window.logReads.length)).toBe(1);
+    await page.getByLabel('Follow live logs', {exact:false}).check();
+    await read.click();
+    await read.click();
+    expect(await page.evaluate(()=>window.logReads[1].signal.aborted && window.logReads[2].follow==='yes')).toBe(true);
+    await finish(2,'fresh tail',{type:'end',reason:'complete'});
+    await expect(output).toHaveText('fresh tail');
+    await expect(status).toHaveText('Log stream ended: complete');
+    await finish(1,'superseded failure',null,503);
+    await expect(output).toHaveText('fresh tail');
+    await expect(status).toHaveText('Log stream ended: complete');
+
+    await read.click();
+    await page.getByRole('button',{name:'Stop logs'}).click();
+    expect(await page.evaluate(()=>window.logReads[3].signal.aborted)).toBe(true);
+    await finish(3,'after stop',{type:'end',reason:'complete'});
+    await expect(output).toBeEmpty();
+    await expect(status).toHaveText('Logs stopped; stream incomplete');
+    expect(await page.evaluate(()=>window.logReads.length)).toBe(4);
+  } finally { fs.rmSync(dir,{recursive:true,force:true}); }
+});
+
 test('short session does not enable reveal', async ({page}) => {
   const fixture = path.join(os.tmpdir(), `brine-expiry-${process.pid}.html`);
   try {
