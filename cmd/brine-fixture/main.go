@@ -298,6 +298,20 @@ func (*fixtureEngine) InspectContainer(_ context.Context, id string) (*engine.Co
 	}
 	return nil, errdefs.NotFound(fmt.Errorf("fixture container not found"))
 }
+func (*fixtureEngine) ReadResourceInventory(context.Context) engine.ResourceInventory {
+	flagged, notFlagged := true, false
+	return engine.ResourceInventory{
+		Networks: []engine.NetworkResource{
+			{ID: "a1111111111111111111111111111111", Name: "fixture-net", Driver: "bridge", Scope: "local", Containers: []string{"grafana"}, Subnets: []string{"192.0.2.0/24"}, UnusedCandidate: &notFlagged},
+		},
+		Volumes: []engine.VolumeResource{
+			{Name: "fixture-data", Driver: "local", Scope: "local", Containers: []string{"grafana"}, UnusedCandidate: &notFlagged},
+			{Name: "fixture-unused", Driver: "local", Scope: "local", UnusedCandidate: &flagged},
+			{Name: "fixture-unknown", Driver: "local", Scope: "local"},
+		},
+	}
+}
+
 func (*fixtureEngine) ListImages(context.Context) ([]engine.ImageInfo, error) {
 	created := time.Date(2025, 1, 15, 12, 0, 0, 0, time.UTC)
 	return []engine.ImageInfo{{ID: "sha256:aaaaaaaaaaaaaaaa", Tags: []string{"grafana/grafana:11.4"}, Size: 425000000, Created: created}, {ID: "sha256:bbbbbbbbbbbbbbbb", Tags: []string{"prom/prometheus:v3.0"}, Size: 285000000, Created: created}, {ID: "sha256:cccccccccccccccc", Tags: []string{"jellyfin/jellyfin:10.10"}, Size: 510000000, Created: created}}, nil

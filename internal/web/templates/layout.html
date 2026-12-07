@@ -30,11 +30,12 @@
       {{if .RemoteEnabled}}<a href="/remote">Remote hosts</a>{{end}}
     </nav>
     <details class="desk-more">
-      <summary class="ui-button ui-button-outline">More{{if eq .Page "settings"}} · Settings{{else if eq .Page "variables"}} · Variables{{else if eq .Page "recipes"}} · Snippets{{end}}</summary>
+      <summary class="ui-button ui-button-outline">More{{if eq .Page "settings"}} · Settings{{else if eq .Page "variables"}} · Variables{{else if eq .Page "recipes"}} · Snippets{{else if eq .Page "resources"}} · Networks &amp; volumes{{end}}</summary>
       <nav aria-label="More navigation">
         <a href="/variables" {{if eq .Page "variables"}}aria-current="page"{{end}}>Variables</a>
         <a href="/recipes" {{if eq .Page "recipes"}}aria-current="page"{{end}}>Snippets</a>
         <a href="/settings" {{if eq .Page "settings"}}aria-current="page"{{end}}>Settings</a>
+        <a href="/resources" {{if eq .Page "resources"}}aria-current="page"{{end}}>Networks &amp; volumes</a>
       </nav>
     </details>
     <button type="button" class="ui-button ui-button-ghost desk-theme" data-desk-theme>Toggle color scheme</button>
