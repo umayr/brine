@@ -8,16 +8,17 @@
   <div class="index-heading"><div><span class="section-code">03 / RUNTIME</span><h1 id="image-inventory-title" tabindex="-1">Images</h1><p>Images available to the configured container engine.</p></div><button class="ui-button ui-button-primary" onclick="document.getElementById('pull-modal').showModal()">Pull image</button></div>
 
   <!-- Pull modal -->
-  <dialog id="pull-modal" class="ui-dialog" aria-labelledby="pull-modal-title">
+  <dialog id="pull-modal" class="ui-dialog" aria-labelledby="pull-modal-title" onclose="clearPullCredentials()">
     <div class="ui-dialog-panel">
       <h3 id="pull-modal-title" class="font-bold text-lg mb-4">Pull image</h3>
-      <form
+      <form method="post" action="/web/images/pull" autocomplete="off"
         hx-post="/web/images/pull"
         hx-target="#pull-output"
         hx-swap="innerHTML"
         hx-sync="this:drop"
         hx-request='{"timeout":60000}'
-        hx-disabled-elt="#pull-submit, #pull-ref"
+        hx-disabled-elt="#pull-submit, #pull-ref, #pull-registry, #pull-registry-user, #pull-registry-password"
+        hx-on::before-send="clearPullCredentials()"
         hx-on::before-request="document.getElementById('pull-output').textContent = 'Pulling image…'"
         hx-on::send-error="reportImagePullUnconfirmed()"
         hx-on::response-error="reportImagePullUnconfirmed()"
@@ -27,6 +28,24 @@
           <label class="ui-label" for="pull-ref"><span class="ui-label-text">Image reference</span></label>
           <input id="pull-ref" type="text" name="ref" class="ui-input font-mono" placeholder="nginx:alpine" required>
         </div>
+        {{if .CSRF}}
+        <details class="my-3">
+          <summary>Private registry credentials</summary>
+          <p class="text-sm text-muted mb-3">Optional, for this pull only. Use a trusted registry host matching the image reference. Credentials go to the configured engine and are not saved by Brine.</p>
+          <div class="ui-field">
+            <label class="ui-label" for="pull-registry"><span class="ui-label-text">Registry host</span></label>
+            <input id="pull-registry" type="text" name="registry" class="ui-input font-mono" placeholder="registry.example.com:443" maxlength="259" spellcheck="false">
+          </div>
+          <div class="ui-field">
+            <label class="ui-label" for="pull-registry-user"><span class="ui-label-text">Registry username</span></label>
+            <input id="pull-registry-user" type="text" name="registry_user" class="ui-input" maxlength="256" spellcheck="false">
+          </div>
+          <div class="ui-field">
+            <label class="ui-label" for="pull-registry-password"><span class="ui-label-text">Registry password or token</span></label>
+            <input id="pull-registry-password" type="password" name="registry_password" class="ui-input" autocomplete="new-password" maxlength="4096">
+          </div>
+        </details>
+        {{end}}
         <div class="ui-dialog-actions">
           <button class="ui-button ui-button-ghost" type="button" onclick="document.getElementById('pull-modal').close()">Cancel</button>
           <button id="pull-submit" type="submit" class="ui-button ui-button-primary">Pull</button>
@@ -90,6 +109,12 @@
 
 </div>
 <script>
+function clearPullCredentials() {
+  for (const id of ['pull-registry', 'pull-registry-user', 'pull-registry-password']) {
+    const input = document.getElementById(id);
+    if (input) input.value = '';
+  }
+}
 function reportImagePullUnconfirmed() {
   document.getElementById('pull-output').textContent = 'Image pull could not be confirmed. Refresh image inventory and check the local engine before retrying.';
 }
