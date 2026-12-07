@@ -100,14 +100,24 @@ async function main() {
     const action = index ? 'teardown' : 'down';
     const listener = req => { if (req.method() === 'POST' && new URL(req.url()).pathname === `/api/stacks/${name}/${action}`) posts++; };
     page.on('request', listener);
-    if (index) page.once('dialog', dialog => dialog.accept(name));
+    if (index) {
+      const unconfirmed = await fetch(`${base}/api/stacks/${name}/teardown`, {
+        method: 'POST', headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
+        body: '{}', signal: AbortSignal.timeout(10000),
+      });
+      assert.equal(unconfirmed.status, 409);
+      assert.equal(docker('inspect', '--format', '{{.State.Status}}', ids[0]), 'running');
+      page.once('dialog', dialog => dialog.accept(name));
+    }
     await page.getByRole('button', { name: index ? 'Teardown' : 'Down', exact: true }).click();
     if (!index) await page.getByRole('dialog', { name: 'Run down' }).getByRole('button', { name: 'Confirm' }).click();
     await page.waitForFunction(() => document.querySelector('#action-status')?.textContent.trim() === 'failed');
     await page.locator('#cleanup-recovery').waitFor({ state: 'visible' });
     assert.equal(posts, 1, 'unexpected retry');
     page.off('request', listener);
-    assert.equal(docker('ps', '-aq', '--filter', `id=${ids[0]}`), '', 'service container retained unexpectedly');
+    const outcome = await page.locator('#action-log').innerText();
+    assert.match(outcome, /\[brine:error\]/, `${action} did not report a failure`);
+    assert.equal(docker('ps', '-aq', '--filter', `id=${ids[0]}`), '', `${action} service container retained: ${outcome.slice(-2000)}`);
     assert.ok(dockerMaybe('network', 'inspect', network), 'original network not retained');
     assert.ok(dockerMaybe('volume', 'inspect', volume), 'volume not retained');
     console.log(`${action}: reported failure and recovery guidance; service removed, original network and volume retained`);

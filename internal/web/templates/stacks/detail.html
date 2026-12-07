@@ -103,7 +103,7 @@
     <div class="desk-danger flex flex-wrap items-center gap-1.5">
       <div id="action-status" role="status" aria-live="polite" class="hidden ui-status ui-status-neutral ui-status-sm font-mono mr-1">idle</div>
       <button class="ui-button ui-button-sm ui-button-outline ui-button-danger gap-1.5" data-stack-action
-        onclick="confirmStackName('Teardown stack', 'Dill attempts to remove containers and images for {{.Stack.Name}}. It retains existing networks and named volumes and reports an error if it cannot remove resources.', '{{.Stack.Name}}', () => runAction('teardown', '{{.Stack.Name}}'))"
+        onclick="confirmStackName('Teardown stack', 'Dill attempts to remove containers and images for {{.Stack.Name}}. It retains existing networks and named volumes and reports an error if it cannot remove resources.', '{{.Stack.Name}}', confirmed => runAction('teardown', '{{.Stack.Name}}', 'POST', JSON.stringify({confirm: confirmed}), 'application/json'))"
         {{if eq .Target.Profile "alpha"}}disabled title="Alpha: Dill target/ownership contract unavailable"{{end}}
       >
         <i data-lucide="trash-2" class="w-3.5 h-3.5"></i>
@@ -541,7 +541,7 @@ async function deleteStack(name, removeContainers) {
 function confirmStackName(title, message, name, onConfirm) {
   const typed = window.prompt(`${title}\n\n${message}\n\nType "${name}" to continue.`);
   if (typed === name) {
-    onConfirm();
+    onConfirm(typed);
   } else if (typed !== null) {
     showToast('Confirmation did not match the stack name', 'warning');
   }

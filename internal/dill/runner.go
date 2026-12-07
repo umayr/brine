@@ -318,7 +318,7 @@ func (r *Runner) runLabelCleanup(ctx context.Context, w io.Writer, path, action 
 	return nil
 }
 
-// checkOrdinaryAction is shared admission for ordinary plan/deploy/start/restart.
+// checkOrdinaryAction is shared admission for ordinary plan/deploy/start/restart/teardown.
 // Callers retain their operation-specific execution-contract and locking order.
 // In particular, this is not authorization for broker or remote execution.
 func (r *Runner) checkOrdinaryAction(ctx context.Context, pklPath string) error {
@@ -438,9 +438,9 @@ func (r *Runner) Restart(ctx context.Context, pklPath string, w io.Writer) (resu
 	return r.runLifecycle(ctx, w, pklPath, "restart")
 }
 
-// Teardown removes containers, images, volumes, and the stack network.
-// Pass force=true to force-remove images referenced by other containers.
-func (r *Runner) Teardown(ctx context.Context, pklPath string, force bool, w io.Writer) (resultErr error) {
+// Teardown runs the non-force Dill removal after the caller has explicitly
+// confirmed the stack. Dill retains existing named volumes and networks.
+func (r *Runner) Teardown(ctx context.Context, pklPath string, w io.Writer) (resultErr error) {
 	ctx, finish, beginErr := r.observeLifecycle(ctx, pklPath, "teardown")
 	if beginErr != nil {
 		return beginErr
@@ -453,14 +453,10 @@ func (r *Runner) Teardown(ctx context.Context, pklPath string, force bool, w io.
 		return err
 	}
 	defer r.lockPath(pklPath)()
-	if err := r.checkSource(pklPath); err != nil {
-		return errors.New("teardown requires a safe recipe; stop and down remain available")
+	if err := r.checkOrdinaryAction(ctx, pklPath); err != nil {
+		return errors.New("teardown requires readable, unprotected stack state; no operation started")
 	}
-	args := []string{"teardown"}
-	if force {
-		args = append(args, "--force")
-	}
-	return r.runLifecycle(ctx, w, pklPath, args...)
+	return r.runLifecycle(ctx, w, pklPath, "teardown", "--yes")
 }
 
 // PS lists containers in the stack using `dill ps --format json`.

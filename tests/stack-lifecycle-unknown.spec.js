@@ -27,6 +27,7 @@ for (const action of ['up', 'down', 'stop', 'start', 'restart', 'teardown']) {
     let posts = 0;
     await page.route(`**/api/stacks/${stack}/${action}`, route => {
       expect(route.request().method()).toBe('POST');
+      if (action === 'teardown') expect(route.request().postDataJSON()).toEqual({ confirm: stack });
       posts++;
       return route.fulfill({ contentType: 'text/plain', body: 'Synthetic progress without a terminal result\n' });
     });

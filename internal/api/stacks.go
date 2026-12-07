@@ -350,12 +350,16 @@ func (h *stackHandler) teardown(w http.ResponseWriter, r *http.Request) {
 	if !h.qualifiedActionAllowed(w, r) {
 		return
 	}
-	force, ok := decodeStackActionOption[bool](w, r, "force", maxStackActionOptionsBytes)
+	confirmation, ok := decodeStackActionOption[string](w, r, "confirm", maxStackActionOptionsBytes)
 	if !ok {
 		writeError(w, http.StatusBadRequest, "invalid request body")
 		return
 	}
 	name := chi.URLParam(r, "name")
+	if name == "" || confirmation != name {
+		writeError(w, http.StatusConflict, "Teardown requires exact stack-name confirmation; no operation started")
+		return
+	}
 	unlock, admitted := h.admitStack(w, r, name)
 	if !admitted {
 		return
@@ -383,7 +387,7 @@ func (h *stackHandler) teardown(w http.ResponseWriter, r *http.Request) {
 	}
 	defer fw.Finish()
 	w.WriteHeader(http.StatusOK)
-	writeActionStatus(fw, "teardown", h.agent.Dill().Teardown(ctx, stack.PklPath, force, fw))
+	writeActionStatus(fw, "teardown", h.agent.Dill().Teardown(ctx, stack.PklPath, fw))
 }
 
 func (h *stackHandler) plan(w http.ResponseWriter, r *http.Request) {

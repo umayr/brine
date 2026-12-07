@@ -26,7 +26,7 @@ func TestLifecycleUsesTrustedStackAndConfiguredEndpoint(t *testing.T) {
 	r.ResolveStack = func(string) (string, error) { return "alias", nil }
 	ctx := context.Background()
 	var out bytes.Buffer
-	for _, f := range []func() error{func() error { return r.Up(ctx, "/workspace/alias.pkl", &out) }, func() error { return r.Start(ctx, "/workspace/alias.pkl", &out) }, func() error { return r.Restart(ctx, "/workspace/alias.pkl", &out) }, func() error { return r.Stop(ctx, "/workspace/alias.pkl", &out) }, func() error { return r.Down(ctx, "/workspace/alias.pkl", &out) }, func() error { return r.Teardown(ctx, "/workspace/alias.pkl", false, &out) }} {
+	for _, f := range []func() error{func() error { return r.Up(ctx, "/workspace/alias.pkl", &out) }, func() error { return r.Start(ctx, "/workspace/alias.pkl", &out) }, func() error { return r.Restart(ctx, "/workspace/alias.pkl", &out) }, func() error { return r.Stop(ctx, "/workspace/alias.pkl", &out) }, func() error { return r.Down(ctx, "/workspace/alias.pkl", &out) }, func() error { return r.Teardown(ctx, "/workspace/alias.pkl", &out) }} {
 		if err := f(); err != nil {
 			t.Fatal(err)
 		}

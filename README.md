@@ -422,7 +422,7 @@ All routes are under `/api` and require authentication (except `/api/health`).
 
 Git push uses `chore: update stack via brine` for an omitted, whitespace-only, or empty object body, or an empty `message`. Otherwise the body must contain exactly one string `message` and fit within 64 KiB. Invalid bodies return `400` before Git runs on an otherwise eligible stack.
 
-For local stacks, deleting a stack accepts `{"remove_containers": true}` to run `dill down` first. Teardown accepts `{"force": true}` to force image removal. Where the action is available, each endpoint accepts an omitted or whitespace-only body, `{}`, or its one Boolean option. Invalid bodies (including unknown or duplicate keys) return `400` without changing the stack. Configured qualified Alpha denies both deletion variants to preserve source/recovery context; use explicit Down and inspect its receipt instead.
+For local stacks, deleting a stack accepts `{"remove_containers": true}` to run `dill down` first; an omitted or empty body does not remove containers. **Teardown** requires `{"confirm":"exact-stack-name"}` matching the URL's stack name. Missing or mismatched confirmation returns `409` without starting Dill. Brine does not support force-removing shared images. Invalid bodies (including unknown or duplicate keys) return `400` without changing the stack.
 
 ## Development
 

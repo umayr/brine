@@ -21,14 +21,18 @@ func TestStackActionsRejectInvalidOptionsWithoutMutation(t *testing.T) {
 		method, path, option string
 	}{
 		{http.MethodDelete, "/api/stacks/demo", "remove_containers"},
-		{http.MethodPost, "/api/stacks/demo/teardown", "force"},
+		{http.MethodPost, "/api/stacks/demo/teardown", "confirm"},
 	} {
 		t.Run(action.option, func(t *testing.T) {
 			router, st, sourceChecks := newStackActionTestRouter(t)
 			const want = `{"error":"invalid request body"}`
+			wrongType := `"false"`
+			if action.option == "confirm" {
+				wrongType = `false`
+			}
 			for _, tc := range []struct{ name, body string }{
 				{"truncated", "{"},
-				{"wrong option type", fmt.Sprintf(`{%q:"false"}`, action.option)},
+				{"wrong option type", fmt.Sprintf(`{%q:%s}`, action.option, wrongType)},
 				{"null option", fmt.Sprintf(`{%q:null}`, action.option)},
 				{"unknown option", `{"unknown":false}`},
 				{"misspelled option", fmt.Sprintf(`{%q:false}`, action.option+"s")},
@@ -75,20 +79,39 @@ func TestStackActionsAcceptOptionalOptions(t *testing.T) {
 		}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			router, st, sourceChecks := newStackActionTestRouter(t)
+			router, st, _ := newStackActionTestRouter(t)
 			w := &deadlineRecorder{httptest.NewRecorder()}
-			router.ServeHTTP(w, httptest.NewRequest(http.MethodPost, "/api/stacks/demo/teardown", tc.body("force")))
-			if w.Code != http.StatusOK || *sourceChecks != 1 {
-				t.Errorf("teardown did not reach the synthetic source guard: status %d, source checks %d", w.Code, *sourceChecks)
-			}
-
-			w = &deadlineRecorder{httptest.NewRecorder()}
 			router.ServeHTTP(w, httptest.NewRequest(http.MethodDelete, "/api/stacks/demo", tc.body("remove_containers")))
 			if w.Code != http.StatusNoContent {
 				t.Errorf("delete status = %d, want 204", w.Code)
 			}
 			if _, err := st.Get("demo"); !errors.Is(err, store.ErrStackNotFound) {
 				t.Errorf("stack was not deleted: Get error = %v", err)
+			}
+		})
+	}
+}
+
+func TestTeardownRequiresExactStackConfirmationBeforeAdmission(t *testing.T) {
+	for _, tc := range []struct {
+		name, body     string
+		status, checks int
+	}{
+		{"omitted", "", http.StatusConflict, 0},
+		{"empty object", `{}`, http.StatusConflict, 0},
+		{"wrong stack", `{"confirm":"another"}`, http.StatusConflict, 0},
+		{"wrong case", `{"confirm":"DEMO"}`, http.StatusConflict, 0},
+		{"extra whitespace", `{"confirm":"demo "}`, http.StatusConflict, 0},
+		{"force unsupported", `{"confirm":"demo","force":true}`, http.StatusBadRequest, 0},
+		{"prior force request", `{"force":true}`, http.StatusBadRequest, 0},
+		{"exact", `{"confirm":"demo"}`, http.StatusOK, 1},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			router, _, sourceChecks := newStackActionTestRouter(t)
+			w := &deadlineRecorder{httptest.NewRecorder()}
+			router.ServeHTTP(w, httptest.NewRequest(http.MethodPost, "/api/stacks/demo/teardown", strings.NewReader(tc.body)))
+			if w.Code != tc.status || *sourceChecks != tc.checks {
+				t.Fatalf("teardown status %d, source checks %d; want %d and %d", w.Code, *sourceChecks, tc.status, tc.checks)
 			}
 		})
 	}
