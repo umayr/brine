@@ -75,6 +75,9 @@ func New(cfg *config.Config, ag agent.Agent, st store.StackStore, rs store.Recip
 	if cfg.StagingSocket != "" && cfg.StagingIdentity != "" {
 		h.EnableLocalStaging(cfg)
 	}
+	if cfg.LocalConsoleOrigin != "" {
+		h.EnableLocalConsole(cfg.LocalConsoleOrigin)
+	}
 	web.Mount(r, h, timeouts)
 
 	s := &Server{cfg: cfg, agent: ag, store: st, recipes: rs, git: gr, router: r, web: h, authn: authn}
@@ -87,6 +90,7 @@ func New(cfg *config.Config, ag agent.Agent, st store.StackStore, rs store.Recip
 // Run starts HTTP and any configured remote Git worker until ctx is cancelled.
 func (s *Server) Run(ctx context.Context) (runErr error) {
 	defer s.web.CloseStaging()
+	defer s.web.CloseLocalConsole()
 	defer func() {
 		if s.remoteDeploy != nil {
 			s.remoteDeploy.Close()
@@ -173,8 +177,9 @@ func (s *Server) Run(ctx context.Context) (runErr error) {
 		return err
 	case <-ctx.Done():
 		history.cutoff()
-		// Cancel snapshot transfers before the HTTP shutdown grace period.
+		// Cancel snapshot transfers and hijacked sockets before HTTP shutdown.
 		s.web.CloseStaging()
+		s.web.CloseLocalConsole()
 		if s.remoteCancel != nil {
 			s.remoteCancel()
 		}

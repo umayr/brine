@@ -27,7 +27,8 @@ func consoleSocket(host string) bool {
 	return err == nil && u.Scheme == "unix" && u.Host == "" && u.User == nil && u.RawQuery == "" && !u.ForceQuery && u.Fragment == "" && u.RawPath == "" && strings.HasPrefix(u.Path, "/") && u.Path != "/" && path.Clean(u.Path) == u.Path && host == "unix://"+u.Path
 }
 
-func consoleID(id string) bool {
+// IsConsoleContainerID accepts only Docker's full, immutable container ID form.
+func IsConsoleContainerID(id string) bool {
 	if len(id) != 64 {
 		return false
 	}
@@ -40,7 +41,7 @@ func consoleID(id string) bool {
 }
 
 func consoleAdmitted(id string, c types.ContainerJSON) bool {
-	if !consoleID(id) || c.ContainerJSONBase == nil || c.ID != id || c.Config == nil || c.State == nil || c.HostConfig == nil || c.Mounts == nil {
+	if !IsConsoleContainerID(id) || c.ContainerJSONBase == nil || c.ID != id || c.Config == nil || c.State == nil || c.HostConfig == nil || c.Mounts == nil {
 		return false
 	}
 	if !c.State.Running || c.State.Paused || c.State.Restarting || c.Config.Labels["io.brine.console"] != "allowed" {
@@ -76,7 +77,7 @@ func consoleAdmitted(id string, c types.ContainerJSON) bool {
 }
 
 func (d *DockerEngine) OpenContainerConsole(ctx context.Context, id string) (io.ReadWriteCloser, error) {
-	if d == nil || d.cli == nil || !consoleSocket(d.cli.DaemonHost()) || !consoleID(id) {
+	if d == nil || d.cli == nil || !consoleSocket(d.cli.DaemonHost()) || !IsConsoleContainerID(id) {
 		return nil, errConsoleUnavailable
 	}
 	// Docker has no atomic inspect-and-exec operation; configuration may race.
@@ -85,7 +86,7 @@ func (d *DockerEngine) OpenContainerConsole(ctx context.Context, id string) (io.
 		return nil, errConsoleUnavailable
 	}
 	exec, err := d.cli.ContainerExecCreate(ctx, id, container.ExecOptions{AttachStdin: true, AttachStdout: true, AttachStderr: true, Tty: true, Cmd: []string{"/bin/sh", "-i"}})
-	if err != nil || !consoleID(exec.ID) || !inspect() {
+	if err != nil || !IsConsoleContainerID(exec.ID) || !inspect() {
 		return nil, errConsoleUnavailable
 	}
 	attachment, err := d.cli.ContainerExecAttach(ctx, exec.ID, container.ExecAttachOptions{Tty: true})
@@ -121,7 +122,7 @@ func (s *consoleStream) Close() error {
 }
 
 func (g *LifecycleGuard) OpenContainerConsole(ctx context.Context, id string) (io.ReadWriteCloser, error) {
-	if g == nil || g.Engine == nil || !consoleID(id) || ctx.Err() != nil {
+	if g == nil || g.Engine == nil || !IsConsoleContainerID(id) || ctx.Err() != nil {
 		return nil, errConsoleUnavailable
 	}
 	// Do not unwrap read-only or other wrappers to discover capabilities.

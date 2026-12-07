@@ -3,6 +3,7 @@ module github.com/umayr/brine
 go 1.26.2
 
 require (
+	github.com/coder/websocket v1.8.15
 	github.com/docker/docker v28.5.2+incompatible
 	github.com/go-chi/chi/v5 v5.3.0
 	golang.org/x/crypto v0.49.0
