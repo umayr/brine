@@ -293,7 +293,7 @@ test('container log EventSource reports and closes terminal states', () => {
       'log-container': {
         children: [], scrollHeight: 0,
         insertAdjacentHTML(_position, html) {
-          this.lastElementChild = { textContent: html };
+          this.lastElementChild = { textContent: html, dataset: {}, isConnected: true };
           this.children.push(this.lastElementChild);
         },
       },
@@ -301,6 +301,7 @@ test('container log EventSource reports and closes terminal states', () => {
       'tail-select': { value: '100' },
       'log-status': {},
       'log-filter': { value: '' },
+      'log-retention': {},
     };
     for (const element of Object.values(elements)) element.addEventListener = () => {};
     const sources = [];
@@ -311,19 +312,20 @@ test('container log EventSource reports and closes terminal states', () => {
       close() { this.closed = true; this.readyState = EventSource.CLOSED; }
     }
     vm.runInNewContext(source, {
-      document: { getElementById: id => elements[id] }, EventSource,
+      document: { getElementById: id => elements[id] }, EventSource, TextEncoder,
+      window: { addEventListener() {} },
       MutationObserver: class { observe() {} },
       BrineUI: require('../internal/web/static/ui.js'),
     });
     return { status: elements['log-status'], stream: sources[0], elements };
   }
   for (const [event, text, css] of [
-    ['done', 'ended', 'ui-status-neutral'],
+    ['done', 'ended — reload to follow', 'ui-status-neutral'],
     ['stream-error', 'stream failed — reload to retry', 'ui-status-error'],
   ]) {
     const { status, stream } = harness();
     assert.equal(status.textContent, 'connecting');
-    assert.match(stream.url, /tail=100$/);
+    assert.match(stream.url, /tail=100&follow=1$/);
     stream.onopen();
     assert.equal(status.textContent, 'live');
     assert.match(status.className, /ui-status-running/);
@@ -335,9 +337,9 @@ test('container log EventSource reports and closes terminal states', () => {
   const { status, stream } = harness();
   stream.onopen();
   stream.onerror();
-  assert.equal(status.textContent, 'reconnecting');
-  assert.match(status.className, /ui-status-queued/);
-  assert.equal(stream.closed, false);
+  assert.equal(status.textContent, 'disconnected — reload to try again');
+  assert.match(status.className, /ui-status-warning/);
+  assert.equal(stream.closed, true);
   const incoming = harness();
   incoming.elements['log-filter'].value = 'error';
   incoming.stream.onmessage({ data: 'all clear' });

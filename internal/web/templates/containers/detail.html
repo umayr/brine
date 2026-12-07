@@ -179,7 +179,7 @@
     <div class="terminal-header flex flex-wrap items-center justify-between gap-2 px-4 py-2">
       <div class="flex items-center gap-2">
         <span class="font-mono text-xs">logs — {{.Container.Name}}</span>
-        <span id="log-status" class="ui-status ui-status-queued ui-status-xs font-mono">connecting</span>
+        <span id="log-status" class="ui-status ui-status-queued ui-status-xs font-mono" role="status">connecting</span>
       </div>
       <div class="flex flex-wrap items-center gap-3">
         <label class="flex items-center gap-1.5">
@@ -202,6 +202,7 @@
         <button onclick="clearLogs()" class="text-xs text-muted hover:text-muted transition-colors">clear</button>
       </div>
     </div>
+    <p id="log-retention" class="px-4 py-2 text-xs text-muted" role="status" hidden>Showing the most recent lines within the viewer limit. Earlier text was discarded.</p>
     <div
       id="log-container"
       class="terminal h-[32rem] overflow-y-auto"
@@ -212,13 +213,18 @@
 
 <script>
 function clearLogs() {
-  document.getElementById('log-container').innerHTML = '';
+  logContainer.replaceChildren();
+  logByteCount = 0;
+  logRetention.hidden = true;
 }
 const logContainer = document.getElementById('log-container');
 const followToggle = document.getElementById('follow-toggle');
 const tailSelect = document.getElementById('tail-select');
 const logStatus = document.getElementById('log-status');
 const logFilter = document.getElementById('log-filter');
+const logRetention = document.getElementById('log-retention');
+const logEncoder = new TextEncoder();
+let logByteCount = 0;
 let logSource = null;
 
 function setLogStatus(text, cls) {
@@ -228,46 +234,68 @@ function setLogStatus(text, cls) {
 
 function appendLog(html) {
   logContainer.insertAdjacentHTML('beforeend', html);
-  while (logContainer.children.length > 1000) logContainer.firstElementChild.remove();
-  BrineUI.filterLogLines({ children: [logContainer.lastElementChild] }, logFilter.value);
+  const line = logContainer.lastElementChild;
+  if (!line) return;
+  const size = logEncoder.encode(line.textContent).length;
+  line.dataset.logBytes = String(size);
+  logByteCount += size;
+  while (logContainer.children.length > 1000 || logByteCount > 1024 * 1024) {
+    const oldest = logContainer.firstElementChild;
+    logByteCount -= Number(oldest.dataset.logBytes);
+    oldest.remove();
+    logRetention.hidden = false;
+  }
+  if (line.isConnected) BrineUI.filterLogLines({ children: [line] }, logFilter.value);
   if (followToggle.checked) logContainer.scrollTop = logContainer.scrollHeight;
 }
 
+function closeLogs() {
+  const source = logSource;
+  logSource = null;
+  source?.close();
+}
+
 function connectLogs() {
-  if (logSource) logSource.close();
-  setLogStatus('connecting', 'ui-status-queued');
+  closeLogs();
+  const follow = followToggle.checked;
+  setLogStatus(follow ? 'connecting' : 'loading snapshot', 'ui-status-queued');
   const tail = encodeURIComponent(tailSelect.value || '100');
-  logSource = new EventSource('/web/containers/{{.Container.ID}}/logs?tail=' + tail);
-  logSource.onopen = () => setLogStatus('live', 'ui-status-running');
-  logSource.onmessage = (event) => appendLog(event.data);
-  logSource.addEventListener('done', () => {
-    setLogStatus('ended', 'ui-status-neutral');
-    logSource.close();
-  });
-  logSource.addEventListener('stream-error', () => {
-    setLogStatus('stream failed — reload to retry', 'ui-status-error');
-    logSource.close();
-  });
-  logSource.onerror = () => setLogStatus('reconnecting', 'ui-status-queued');
+  const source = new EventSource('/web/containers/{{.Container.ID}}/logs?tail=' + tail + '&follow=' + (follow ? '1' : '0'));
+  logSource = source;
+  const finish = (status, cls) => {
+    if (logSource !== source) return;
+    closeLogs();
+    setLogStatus(status, cls);
+  };
+  source.onopen = () => {
+    if (logSource === source && follow) setLogStatus('live', 'ui-status-running');
+  };
+  source.onmessage = event => {
+    if (logSource === source) appendLog(event.data);
+  };
+  source.addEventListener('done', () => finish(follow ? 'ended — reload to follow' : 'snapshot loaded', 'ui-status-neutral'));
+  source.addEventListener('stream-error', () => finish('stream failed — reload to retry', 'ui-status-error'));
+  // Native EventSource retries from the beginning of the tail. Stop instead of
+  // duplicating old entries or implying the stream is gap-free.
+  source.onerror = () => finish('disconnected — reload to try again', 'ui-status-warning');
 }
 
 function restartLogs() {
-  if (!followToggle.checked) {
-    setLogStatus('paused — enable follow to reload', 'ui-status-neutral');
-    return;
-  }
   clearLogs();
   connectLogs();
 }
 
 followToggle.addEventListener('change', () => {
-  if (followToggle.checked) {
-    logContainer.scrollTop = logContainer.scrollHeight;
-    if (!logSource || logSource.readyState === EventSource.CLOSED) restartLogs();
-  } else if (logSource) {
-    logSource.close();
-    setLogStatus('paused', 'ui-status-neutral');
+  if (followToggle.checked) restartLogs();
+  else {
+    closeLogs();
+    setLogStatus('paused — reload for a snapshot', 'ui-status-neutral');
   }
+});
+window.addEventListener('pagehide', () => {
+  closeLogs();
+  clearLogs();
+  setLogStatus('closed — reload to view logs', 'ui-status-neutral');
 });
 tailSelect.addEventListener('change', restartLogs);
 logFilter.addEventListener('input', () => BrineUI.filterLogLines(logContainer, logFilter.value));

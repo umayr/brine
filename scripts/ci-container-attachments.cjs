@@ -57,6 +57,12 @@ async function main() {
     await expect(mounts).toContainText('/fixture-bind · bind · Read/write');
     await expect(mounts).not.toContainText(root);
     await expect(page.locator('#log-container')).toContainText('synthetic attachment log');
+    await page.locator('#follow-toggle').uncheck();
+    await page.getByRole('button', { name: 'reload', exact: true }).click();
+    await expect(page.locator('#log-status')).toHaveText('snapshot loaded');
+    await expect(page.locator('#log-container')).toContainText('synthetic attachment log');
+    await expect(page.locator('#follow-toggle')).not.toBeChecked();
+    console.log('Packaged local logs: a paused browser loaded a completed non-follow Docker snapshot.');
     const metrics = page.getByRole('region', { name: 'Live resource usage' });
     await metrics.getByRole('button', { name: 'Refresh metrics' }).click();
     const value = label => metrics.getByText(label, { exact: true }).locator('..').locator('dd');
