@@ -61,8 +61,11 @@ async function main() {
     const networkTable = page.getByRole('table', { name: 'Networks' });
     const volumeTable = page.getByRole('table', { name: 'Volumes' });
     for (const table of [networkTable, volumeTable]) {
-      const attached = table.getByRole('row').filter({ has: page.getByText(name, { exact: true }) });
-      // Use the Observed containers column: a volume can have the same name as its container.
+      // Select by resource identity, not the container name appearing under multiple mounts.
+      const header = table === networkTable
+        ? page.getByRole('rowheader').filter({ has: page.getByText(name, { exact: true }) })
+        : page.getByRole('rowheader', { name, exact: true });
+      const attached = table.getByRole('row').filter({ has: header });
       await expect(attached.locator('td').nth(table === networkTable ? 2 : 1)).toHaveText(name);
       await expect(attached).toContainText('Not flagged');
       await expect(table.getByRole('row').filter({ hasText: unused })).toContainText('Unused candidate');
