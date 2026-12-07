@@ -14,11 +14,32 @@ const daemon = 'synthetic-ci-daemon';
 const engineID = '11111111-1111-4111-8111-111111111111';
 const containerID = 'a'.repeat(64);
 const target = 'recovery-fixture';
+const sensitive = [];
 async function docker(...args) {
   try {
     const result = await exec('docker', ['--context', 'default', ...args], {timeout: 30000, maxBuffer: 1024 * 1024});
     return result.stdout.trim();
-  } catch (_) { throw new Error('Disposable Docker command failed: ' + args[0]); }
+  } catch (error) {
+    // Do not emit argv, stdout/stderr, or client errors that might echo the bundle.
+    const stderr = error.stderr || '';
+    const detail = [
+      [/permission denied/i, 'permission denied'],
+      [/address already in use|port is already allocated/i, 'address occupied'],
+      [/invalid flag|flag provided but not defined|unknown flag/i, 'flag rejected'],
+      [/requires Docker API|client version/i, 'Docker API incompatibility'],
+      [/invalid daemon|invalid.*identity|invalid.*enrollment/i, 'invalid agent binding'],
+      [/HTTPS.*(?:owner|private|permission)/i, 'private HTTPS configuration rejected'],
+      [/cannot create new HTTPS credential directory/i, 'HTTPS credential directory creation rejected'],
+      [/invalid mount|not a directory|no such file/i, 'missing or invalid fixture path'],
+      [/remote registry.*(?:unavailable|initialize)/i, 'registry rejected'],
+    ].find(([pattern]) => pattern.test(stderr))?.[1];
+    const code = Number.isInteger(error.code) ? error.code : (error.killed ? 'timeout' : 'unavailable');
+    throw new Error(`Docker ${args[0]} failed (${code}${detail ? ': ' + detail : ''})`);
+  }
+}
+async function stage(name, operation) {
+  try { return await operation(); }
+  catch (error) { throw new Error(`${name}: ${error.message}`); }
 }
 async function reserve() {
   const s = net.createServer();
@@ -38,6 +59,7 @@ async function main() {
   const p = name => path.join(root, name);
   for (const d of ['engine', 'agent', 'data', 'registry']) fs.mkdirSync(p(d), {mode: 0o700});
   let mutations = 0, reads = 0, browser, brine, agent;
+  const labels = {'dill.managed': 'true', 'dill.stack': 'synthetic-stack', 'dill.service': 'synthetic-service'};
   const cids = new Set();
   const server = http.createServer((req, res) => {
     if (!['GET', 'HEAD'].includes(req.method)) { mutations++; res.writeHead(405).end(); return; }
@@ -48,7 +70,10 @@ async function main() {
     if (route === '/version') { res.end(JSON.stringify({Version: '28.5.2', ApiVersion: '1.47', Os: 'linux', Arch: 'amd64'})); return; }
     if (route === '/containers/json') {
       reads++;
-      res.end(JSON.stringify([{Id: containerID, Names: ['/synthetic-enrolled-service'], Image: 'synthetic:ci', ImageID: 'sha256:' + 'b'.repeat(64), Command: 'fixture', Created: 1700000000, Ports: [], Labels: {'dill.managed': 'true', 'dill.stack': 'synthetic-stack', 'dill.service': 'synthetic-service'}, State: 'running', Status: 'Up'}])); return;
+      res.end(JSON.stringify([{Id: containerID, Names: ['/synthetic-enrolled-service'], Image: 'synthetic:ci', ImageID: 'sha256:' + 'b'.repeat(64), Command: 'fixture', Created: 1700000000, Ports: [], Labels: labels, State: 'running', Status: 'Up'}])); return;
+    }
+    if (route === `/containers/${containerID}/json`) {
+      res.end(JSON.stringify({Id: containerID, Name: '/synthetic-enrolled-service', Config: {Image: 'synthetic:ci', Labels: labels}, State: {Status: 'running', Running: true}})); return;
     }
     res.writeHead(404).end();
   });
@@ -68,13 +93,16 @@ async function main() {
     reserves = [await reserve(), await reserve()];
     const agentPort = reserves[0].address().port, brinePort = reserves[1].address().port;
     const agentMounts = [...user, ...network, ...mount('agent', '/agent'), ...mount('engine', '/engine', true), '--no-healthcheck', '--entrypoint', '/usr/local/bin/dill'];
-    await docker('run', '--rm', ...agentMounts, 'brine:ci', 'agent', 'init-https', '--dir', '/agent/credentials');
+    await stage('initialize bundled Dill HTTPS credentials', () => docker('run', '--rm', ...agentMounts, 'brine:ci', 'agent', 'init-https', '--dir', '/agent/credentials'));
     const agentArgs = ['agent', '--https-listen', '127.0.0.1:' + agentPort, '--https-dir', '/agent/credentials', '--engine-socket', '/engine/target.sock', '--engine-id', engineID, '--generation', '1', '--daemon-id', daemon];
-    const bundle = await docker('run', '--rm', ...agentMounts, 'brine:ci', ...agentArgs, '--print-https-pairing');
-    const token = JSON.parse(bundle).token;
+    const bundle = await stage('export synthetic monitor bundle', () => docker('run', '--rm', '--log-driver', 'none', ...agentMounts, 'brine:ci', ...agentArgs, '--print-https-pairing'));
+    sensitive.push(bundle);
+    let token;
+    try { token = JSON.parse(bundle).token; } catch { throw new Error('monitor bundle is not valid JSON'); }
     assert.ok(typeof token === 'string' && token.length > 10);
+    sensitive.push(token);
     await close(reserves[0]); reserves[0] = null;
-    agent = await run(...agentMounts, 'brine:ci', ...agentArgs);
+    agent = await stage('launch monitor-only agent', () => run(...agentMounts, 'brine:ci', ...agentArgs));
     await expect.poll(() => new Promise(resolve => {
       const conn = net.createConnection(agentPort, '127.0.0.1');
       conn.once('connect', () => { conn.destroy(); resolve(true); });
@@ -83,8 +111,8 @@ async function main() {
     }), {timeout: 15000}).toBe(true);
     const common = ['--remote-registry-dir', '/registry', '--engine-socket', '/engine/target.sock'];
     const brineMounts = (data, registry) => [...user, ...network, ...mount(data, '/data'), ...mount(registry, '/registry'), ...mount('engine', '/engine', true), '-e', 'BRINE_AUTH_USER=', '-e', 'BRINE_AUTH_PASSWORD=', '-e', 'BRINE_API_TOKEN='];
-    await docker('run', '--rm', ...brineMounts('data', 'registry'), 'brine:ci', ...common, '--init-remote-registry');
-    const start = async (data, registry) => run(...brineMounts(data, registry), '--no-healthcheck', 'brine:ci', ...common, '--remote-enabled', '--remote-timeout', '4s', '--bind', '127.0.0.1', '--port', String(brinePort));
+    await stage('initialize Brine remote registry', () => docker('run', '--rm', ...brineMounts('data', 'registry'), 'brine:ci', ...common, '--init-remote-registry'));
+    const start = (data, registry) => stage(`launch Brine with ${data}`, () => run(...brineMounts(data, registry), '--no-healthcheck', 'brine:ci', ...common, '--remote-enabled', '--remote-timeout', '4s', '--bind', '127.0.0.1', '--port', String(brinePort)));
     await close(reserves[1]); reserves[1] = null;
     brine = await start('data', 'registry');
     const base = 'http://127.0.0.1:' + brinePort;
@@ -92,6 +120,7 @@ async function main() {
     await ready();
     const credentials = JSON.parse(fs.readFileSync(p('data/credentials.json'), 'utf8'));
     assert.ok(credentials.user && credentials.password && credentials.api_token);
+    sensitive.push(credentials.password, credentials.api_token);
     browser = await chromium.launch();
     const page = await browser.newPage(); page.setDefaultTimeout(20000);
     const login = async () => {
@@ -147,7 +176,10 @@ async function main() {
     await login();
     const list = await page.request.get(base + '/remote'); const listBody = await list.text();
     assert.equal(list.status(), 200); assert.ok(listBody.includes(target)); assert.ok(!listBody.includes(token));
-    await inventory(); assert.equal(pairPosts, 0);
+    const readsBeforeRestore = reads;
+    await inventory();
+    assert.ok(reads > readsBeforeRestore, 'restored inventory did not contact the target');
+    assert.equal(pairPosts, 0);
     assert.ok(fs.readFileSync(p('recovered-registry/targets.json')).equals(originalRegistry), 'read mutated the restored registry');
     assert.ok(fs.readFileSync(p('recovered-data/credentials.json')).equals(fs.readFileSync(p('backup-data/credentials.json'))), 'restored credentials differed');
     await stop(agent); agent = undefined;
@@ -156,6 +188,7 @@ async function main() {
     const outageBody = await outage.text();
     assert.ok(!outageBody.includes(token));
     assert.match(outageBody, /inventory unavailable/i);
+    assert.match(outageBody, /container list is unknown/i);
     assert.doesNotMatch(outageBody, /verified inventory returned no/i);
     assert.equal(mutations, 0);
     console.log('Packaged enrollment, cold recovery, outage and zero engine mutations verified');
@@ -168,4 +201,9 @@ async function main() {
     fs.rmSync(root, {recursive: true, force: true});
   }
 }
-main().catch(err => { console.error('Offline enrollment fixture failed:', err.message); process.exitCode = 1; });
+main().catch(err => {
+  let message = err.message;
+  for (const secret of sensitive) if (secret) message = message.replaceAll(secret, '[redacted]');
+  console.error('Offline enrollment fixture failed:', message);
+  process.exitCode = 1;
+});
