@@ -103,3 +103,5 @@ jobs:
         run: node scripts/ci-registry-pull.cjs
       - name: Packaged local Docker console in Chromium
         run: node scripts/ci-local-console.cjs
+      - name: Packaged offline enrollment recovery in Chromium
+        run: node scripts/ci-offline-enrollment.cjs

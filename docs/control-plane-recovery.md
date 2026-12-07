@@ -20,6 +20,12 @@ Brine private state can include source and operational metadata; do not assume t
 
 **Drill acceptance:** all expected components and keys are present; ownership/mode/ACL and mount checks match the inventory; isolated startup and read-only checks succeed; production reachability and operation replay are demonstrably blocked; unresolved/missing state remains fail-closed; evidence and cleanup are recorded. Any unmet check fails the drill. Do not describe a procedure as tested until this drill has actually passed.
 
+### Remote enrollment during the drill
+
+Copy the entire configured registry directory offline, including its private files and initialization markers, not just the target list. Restore with the same service identity and mount layout, then sign in with the recovered Brine credentials and open the original synthetic target’s inventory. A successful read from that target should use the restored pairing without re-enrolling. Stop the synthetic agent and verify Brine reports unavailable inventory rather than an empty list. On a separate disposable copy with missing registry state, verify Brine refuses startup without creating a replacement.
+
+A restored enrollment does not roll back or recreate Dill’s target-side deployment journal or grant remote write authority. Never restore a stale target journal to clear an unknown request. The read-only drill does not qualify backup of separately provisioned deployment custody, provider stores, or application data.
+
 ## If Down or Teardown fails
 
 Dill v0.13.1 reports failure when cleanup leaves an existing network in place, even if it removed the containers. **Teardown** also attempts image removal, but keeps existing named volumes and reports this rather than deleting them. A failure reports a problem, not the absence of effects; a lost or incomplete response leaves the outcome unknown.
