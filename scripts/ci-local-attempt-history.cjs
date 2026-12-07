@@ -22,7 +22,20 @@ async function main() {
  for(const dir of ['data','attempts','engine']) fs.mkdirSync(local(dir),{mode:0o700});
  const name='attempt-demo', stack='/stacks/'+name, sourceMarker='synthetic-source-marker', password='synthetic-browser-password', token='synthetic-api-token';
  const src='amends "package://pkg.ushd.ca/dill@0.8.1#/dill.pkl"\nconfig { name = "'+name+'"; engine = "docker" }\n// '+sourceMarker+'\n';
- let held,holdNext=false,matchingReads=0,writes=0,cid,browser;
+ const planName='plan-guard-demo', planStack='/stacks/'+planName;
+ // A self-contained fixture via the normal Pkl JSON contract; no package fetch.
+ const planSource=`output {
+  renderer = new JsonRenderer {}
+  value = new Dynamic {
+    config = new Dynamic {
+      name = "${planName}"
+      engine = "docker"
+      services = new Mapping { ["planned-app"] = new Dynamic { image = "alpine:3.22" } }
+    }
+  }
+ }
+ `;
+ let held,holdNext=false,matchingReads=0,planReads=0,writes=0,cid,browser;
  const sockets=new Set();
  const engine=http.createServer((req,res)=>{
   if(!['GET','HEAD'].includes(req.method)){writes++;res.writeHead(405).end();return}
@@ -32,8 +45,9 @@ async function main() {
   if(req.method==='GET' && p==='/containers/json'){
    let filters={}; try{filters=JSON.parse(url.searchParams.get('filters')||'{}')}catch{res.writeHead(400).end();return}
    const labels=filters.label;
-   const match=Array.isArray(labels)?labels.includes('dill.stack='+name):!!(labels && typeof labels==='object' && Object.hasOwn(labels,'dill.stack='+name));
-   if(match){matchingReads++;if(holdNext){holdNext=false;held=res;return}}
+   const named=stackName=>Array.isArray(labels)?labels.includes('dill.stack='+stackName):!!(labels && typeof labels==='object' && Object.hasOwn(labels,'dill.stack='+stackName));
+   if(named(planName)) planReads++;
+   if(named(name)){matchingReads++;if(holdNext){holdNext=false;held=res;return}}
    res.setHeader('Content-Type','application/json');res.end('[]');return;
   }
   if(req.method==='GET' && /^\/networks\/[^/]+$/.test(p)){res.writeHead(404,{'Content-Type':'application/json'}).end('{"message":"not found"}');return}
@@ -71,14 +85,56 @@ async function main() {
  }
  const attemptPanel=p=>p.getByRole('region',{name:'Local lifecycle attempts'});
   async function down(p){await p.getByRole('button',{name:'Down',exact:true}).click();await p.getByRole('dialog',{name:'Run down'}).getByRole('button',{name:'Confirm'}).click()}
-  await login(page);await down(page);await expect(page.locator('#action-status')).toHaveText('complete',{timeout:30000});
+  const ledgerPath=local('attempts/ledger.json');
+  assert.equal((await api('POST','/api/stacks/',{name:planName,pkl_content:planSource})).status,201);
+  async function reviewPlan() {
+   const rendered=page.waitForResponse(r=>new URL(r.url()).pathname==='/web'+planStack+'/plan');
+   await page.getByRole('button',{name:'Plan',exact:true}).click();
+   const response=await rendered;
+   assert.equal(response.status(),200);
+   const tag=response.headers()['x-brine-plan-inputs'];
+   assert.ok(tag && /^[0-9a-f]{64}$/.test(tag),'plan did not return a managed-input tag');
+   await expect(page.locator('#plan-result')).toContainText('planned-app');
+   await expect(page.locator('#plan-result')).toContainText('create');
+   return tag;
+  }
+  async function assertStale(tag) {
+   const beforeReads=planReads, beforeWrites=writes, beforeLedger=fs.readFileSync(ledgerPath,'utf8');
+   const csrf=await page.locator('meta[name="csrf-token"]').getAttribute('content');
+   assert.ok(csrf,'signed-in browser did not have a CSRF token');
+   const res=await page.request.post(base+'/api'+planStack+'/up',{headers:{'X-CSRF-Token':csrf,'X-Brine-Plan-Inputs':tag}});
+   assert.equal(res.status(),412,'stale tag must be rejected by the lifecycle precondition');
+   assert.equal(res.headers()['x-brine-plan-stale'],'true');
+   assert.equal(planReads,beforeReads,'a stale request reached a stack engine lookup');
+   assert.equal(writes,beforeWrites,'a stale request reached a runtime write');
+   assert.equal(fs.readFileSync(ledgerPath,'utf8'),beforeLedger,'a rejected request recorded a lifecycle attempt');
+  }
+  await login(page,planStack);
+  const first=await reviewPlan();
+  assert.equal((await api('PUT','/api'+planStack+'/',{pkl_content:planSource+'// revised source\n'})).status,200);
+  await assertStale(first);
+  await page.reload();
+  const revised=await reviewPlan();
+  assert.notEqual(revised,first);
+  await context.close();
+  docker('stop','-t','10',cid);docker('rm',cid);cid=undefined;
+  const beforeRestart=planReads;
+  await start();
+  assert.equal(planReads,beforeRestart,'restart repeated a plan lookup');
+  context=await browser.newContext();page=await context.newPage();watch(page);
+  await login(page,planStack);
+  await assertStale(revised);
+  assert.notEqual(await reviewPlan(),revised);
+  assert.equal(writes,0);
+  console.log('Packaged plan input guard: edit and restart rejected the old tag without a runtime write or lifecycle attempt; a new read-only plan succeeded.');
+  await page.goto(base+stack);
+  await down(page);await expect(page.locator('#action-status')).toHaveText('complete',{timeout:30000});
   await page.goto(base+stack+'?tab=history');
   await expect(attemptPanel(page).locator('li')).toHaveCount(1);
   await expect(attemptPanel(page).locator('li').first()).toContainText('operator · Returned without an error');
   assert.equal((await page.request.post(base+'/api'+stack+'/down')).status(),403,'missing CSRF reached attempt admission');
   holdNext=true;await down(page);
   await expect.poll(()=>!!held,{timeout:30000}).toBe(true);
-  const ledgerPath=local('attempts/ledger.json');
   function ledger(){try{return JSON.parse(fs.readFileSync(ledgerPath,'utf8'))}catch{return null}}
   await expect.poll(()=>{const l=ledger();return !!l && l.version===1 && l.records.length===2 && l.records.some(r=>r.state==='pending') && l.records.some(r=>r.state==='returned_ok')},{timeout:15000}).toBe(true);
   const raw=fs.readFileSync(ledgerPath,'utf8');for(const marker of [sourceMarker,password,token,src]) assert.ok(!raw.includes(marker),'ledger contains sensitive marker');

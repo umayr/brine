@@ -29,3 +29,9 @@ Dill v0.13.1 reports failure when cleanup leaves an existing network in place, e
 3. If cleanup is still needed, prevent concurrent changes, verify ownership and any dependencies or backups before a separately reviewed operation. Do not prune or use stack **Restore** as a substitute for runtime or data recovery. See the pinned [Dill lifecycle failure guidance](https://github.com/umayr/dill/blob/v0.13.1/docs/lifecycle-failures.md).
 
 For registry-specific strict-open and uncertain initialization behavior, see [target registry recovery cautions](../internal/targetregistry/README.md).
+
+## If an earlier Plan is still open after a restart
+
+Run **Plan** again against the current source and target. An earlier local Plan’s input tag is scoped to the Brine process that issued it. A Deploy request carrying that tag after a restart or managed-input change is rejected before launch. The tag is an optional stale-input check, not approval, a saved executable plan, or proof that live target state and external dependencies stayed unchanged.
+
+If the original Deploy was interrupted or its response was lost, a new plan cannot resolve that request’s outcome. Inspect the original target and any retained request or attempt evidence before deciding what to do next. Do not resubmit just because the old tag expired.
