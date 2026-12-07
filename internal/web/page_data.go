@@ -88,17 +88,18 @@ type stackNewData struct {
 
 type stackDetailData struct {
 	pageData
-	StagingEnabled   bool
-	CheckpointNotice string
-	Variables        stackVariablesData
-	Secrets          brokerBindingsData
-	GitRevision      string
-	GitState         string
-	Stack            *store.Stack
-	Files            []string
-	ActiveFile       string
-	FileContents     map[string]string
-	EngineAlignment  engineAlignment
+	StagingEnabled       bool
+	LocalAttemptsEnabled bool
+	CheckpointNotice     string
+	Variables            stackVariablesData
+	Secrets              brokerBindingsData
+	GitRevision          string
+	GitState             string
+	Stack                *store.Stack
+	Files                []string
+	ActiveFile           string
+	FileContents         map[string]string
+	EngineAlignment      engineAlignment
 }
 
 type stackEditorData struct {

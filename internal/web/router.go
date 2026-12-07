@@ -98,6 +98,7 @@ func Mount(r chi.Router, h *Handler, timeouts httpx.Timeouts) {
 			r.Post("/stacks/{name}/staging/prepare", h.stagingPrepare)
 			r.Post("/stacks/{name}/staging/confirm", h.stagingConfirm)
 			r.Get("/stacks/{name}/history", h.stackHistory)
+			r.Get("/stacks/{name}/local-attempts", h.localAttemptHistory)
 			r.Post("/stacks/{name}/history/review", h.stackSourceReview)
 			r.Post("/stacks/{name}/history/confirm", h.stackSourceConfirm)
 			r.Post("/stacks/{name}/history/auto-checkpoint", h.stackAutoCheckpoint)

@@ -1,0 +1,81 @@
+package web
+
+import (
+	"net/http"
+	"time"
+
+	"github.com/go-chi/chi/v5"
+	"github.com/umayr/brine/internal/auth"
+	"github.com/umayr/brine/internal/localattempts"
+	"github.com/umayr/brine/internal/store"
+)
+
+type localAttemptHistoryRow struct {
+	ID, Action, Actor, Source, ConfiguredEndpoint, InputsTag string
+	Started, Returned, WorkspaceUpdated                      string
+	Outcome                                                  string
+}
+
+func (h *Handler) localAttemptHistory(w http.ResponseWriter, r *http.Request) {
+	w.Header().Set("Cache-Control", "no-store")
+	name := chi.URLParam(r, "name")
+	if h.localAttempts == nil || store.ValidateStackName(name) != nil {
+		http.NotFound(w, r)
+		return
+	}
+	if !auth.CookieAuthenticated(r) {
+		http.Error(w, "Local attempt history requires a signed-in browser", http.StatusForbidden)
+		return
+	}
+	r, release, ok := h.historySession(w, r, false)
+	if !ok {
+		return
+	}
+	defer release()
+	// Read-only evidence must remain accessible if launch or source mutation is fenced.
+	st, err := h.store.Get(name)
+	if err != nil || st == nil || st.Name != name {
+		http.NotFound(w, r)
+		return
+	}
+	rows, unavailable := h.readLocalAttempts(st)
+	if r.Context().Err() != nil {
+		return
+	}
+	h.renderPartial(w, r, "local-attempt-history", struct {
+		Stack       string
+		Rows        []localAttemptHistoryRow
+		Unavailable bool
+	}{name, rows, unavailable})
+}
+
+func (h *Handler) readLocalAttempts(st *store.Stack) ([]localAttemptHistoryRow, bool) {
+	rows, err := h.localAttempts.List(st.Name, st.CreatedAt)
+	if err != nil {
+		return nil, true
+	}
+	out := make([]localAttemptHistoryRow, 0, len(rows))
+	for _, record := range rows {
+		outcome := "Unknown — inspect the original target before retrying"
+		switch record.State {
+		case localattempts.ReturnedOK:
+			outcome = "Returned without an error"
+		case localattempts.ReturnedError:
+			outcome = "Returned an error — effects may be partial"
+		}
+		source := "Workspace"
+		if record.Input.Source == "git" {
+			source = "Git"
+		}
+		row := localAttemptHistoryRow{
+			ID: record.ID, Action: record.Input.Action, Actor: record.Input.Actor, Source: source,
+			ConfiguredEndpoint: record.Input.TargetDigest, InputsTag: record.Input.InputsTag, Outcome: outcome,
+			Started: record.StartedAt.Format(time.RFC3339Nano), WorkspaceUpdated: record.Input.SourceUpdatedAt.Format(time.RFC3339Nano),
+		}
+		if !record.FinishedAt.IsZero() {
+			row.Returned = record.FinishedAt.Format(time.RFC3339Nano)
+		}
+		out = append(out, row)
+	}
+	return out, false
+}

@@ -11,19 +11,49 @@ type LifecycleObserver interface {
 }
 type LifecycleObserverFactory func(context.Context, string, string) (LifecycleObserver, error)
 type lifecycleObserverContextKey struct{}
+type requestLifecycleObserverKey struct{}
+
+// WithLifecycleObserver adds an observer scoped to one admitted request. It
+// does not replace the server's existing observer or grant execution authority.
+func WithLifecycleObserver(ctx context.Context, observer LifecycleObserver) context.Context {
+	return context.WithValue(ctx, requestLifecycleObserverKey{}, observer)
+}
+
+type lifecycleObservers []LifecycleObserver
+
+func (o lifecycleObservers) Started() error {
+	for _, observer := range o {
+		if err := observer.Started(); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+func (o lifecycleObservers) Finished(err error) {
+	for _, observer := range o {
+		observer.Finished(err)
+	}
+}
 
 func (r *Runner) observeLifecycle(ctx context.Context, path, action string) (context.Context, func(error), error) {
-	if r.ObserveLifecycle == nil {
+	var observers lifecycleObservers
+	if observer, ok := ctx.Value(requestLifecycleObserverKey{}).(LifecycleObserver); ok {
+		observers = append(observers, observer)
+	}
+	if r.ObserveLifecycle != nil {
+		observer, err := r.ObserveLifecycle(ctx, path, action)
+		if err != nil {
+			return ctx, nil, err
+		}
+		if observer != nil {
+			observers = append(observers, observer)
+		}
+	}
+	if len(observers) == 0 {
 		return ctx, func(error) {}, nil
 	}
-	observer, e := r.ObserveLifecycle(ctx, path, action)
-	if e != nil {
-		return ctx, nil, e
-	}
-	if observer == nil {
-		return ctx, func(error) {}, nil
-	}
-	return context.WithValue(ctx, lifecycleObserverContextKey{}, observer), observer.Finished, nil
+	return context.WithValue(ctx, lifecycleObserverContextKey{}, observers), observers.Finished, nil
 }
 func markLifecycleStarted(ctx context.Context) error {
 	if observer, ok := ctx.Value(lifecycleObserverContextKey{}).(LifecycleObserver); ok {
