@@ -95,6 +95,8 @@ to `~/.brine/credentials.json` (mode `0600`); they are not printed to logs:
 cat ~/.brine/credentials.json
 ```
 
+**Forgot the file-backed owner's password?** Stop every Brine process using that data directory first: a running process caches the old password and sessions. As the service account, supply a new password (at least 15 characters) from a private password-manager pipe or mode-0600 input file, not a command-line argument. For example, `brine --reset-owner-password --data-dir /absolute/path/to/brine-data < /private/path/new-password`. Use a single line; stdin is never echoed and the command prints no credentials. It only replaces the password in an existing, complete credential file: it does not create accounts, rotate the API token or start a server. Restart normally and verify the new login. If directory sync fails after publication, inspect state before retrying. If the service uses `BRINE_AUTH_PASSWORD` or `--auth-password`, change the password in the deployment configuration instead; the file is not authoritative in that case.
+
 Open <http://localhost:8080> and sign in. To set credentials explicitly:
 
 ```sh
