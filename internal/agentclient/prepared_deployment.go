@@ -3,7 +3,9 @@ package agentclient
 import (
 	"bytes"
 	"context"
+	"crypto/sha256"
 	"encoding/json"
+	"fmt"
 	"io"
 	"net/http"
 	"time"
@@ -18,12 +20,19 @@ const (
 // preview and exact managed journal head. It is not approval to execute.
 type PreparedSelection struct {
 	StageID, ManifestSHA256, Stack, SelectionDigest, PriorRequestID string
-	JournalID, TargetDigest                                         string
+	JournalID, TargetDigest                                         string // TargetDigest comes from the checked Dill preview, not the Brine registry key.
+}
+
+// Dill's qualified native Docker identity is derived from the daemon ID in
+// the monitor-verified enrollment, not from the address or credential index.
+func (c *Client) matchesPreparedTarget(digest string) bool {
+	return c != nil && c.binding.EngineKind == "docker" && c.binding.DaemonID != "" &&
+		digest == fmt.Sprintf("sha256:%x", sha256.Sum256([]byte("dill-local-docker-v1\x00"+c.binding.DaemonID)))
 }
 
 func (c *Client) PrepareCandidate(ctx context.Context, epoch string, selection PreparedSelection) (PreparedReview, error) {
 	if c == nil || c.deployBearer == "" || ctx == nil || !canonicalHex(selection.StageID, 16) || !canonicalHex(selection.ManifestSHA256, 32) || !canonicalHex(selection.PriorRequestID, 16) || !canonicalHex(selection.JournalID, 16) ||
-		len(selection.Stack) > 128 || !preparedName.MatchString(selection.Stack) || !preparedDigest(selection.SelectionDigest) || !preparedDigest(selection.TargetDigest) {
+		len(selection.Stack) > 128 || !preparedName.MatchString(selection.Stack) || !preparedDigest(selection.SelectionDigest) || !c.matchesPreparedTarget(selection.TargetDigest) {
 		return PreparedReview{}, ErrProtocol
 	}
 	session, err := c.httpsSession(epoch)
@@ -66,7 +75,7 @@ func (c *Client) PrepareCandidate(ctx context.Context, epoch string, selection P
 // uncertain result, use JournalDeploymentStatus with that exact requestID;
 // never retry with a new request or fall back to ordinary apply.
 func (c *Client) ApplyPreparedCandidate(ctx context.Context, epoch string, review PreparedReview, requestID string) (DeploymentStatus, error) {
-	if c == nil || c.deployBearer == "" || !canonicalHex(requestID, 16) || !review.valid(time.Now()) {
+	if c == nil || c.deployBearer == "" || ctx == nil || !canonicalHex(requestID, 16) || !review.valid(time.Now()) || !c.matchesPreparedTarget(review.TargetDigest) {
 		return DeploymentStatus{}, ErrProtocol
 	}
 	body, err := json.Marshal(map[string]string{"candidateDigest": review.CandidateDigest, "requestId": requestID, "confirm": "apply-reviewed-candidate"})

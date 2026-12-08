@@ -66,6 +66,8 @@ func TestDecodePreparedReviewBindsExactDisplayEvidence(t *testing.T) {
 
 func TestPreparedDeploymentNeverUsesMonitorOrFallsBack(t *testing.T) {
 	review := fixturePreparedReview(time.Now().UTC())
+	// Dill's native target digest for the signed fixture daemon ID "daemon".
+	review.TargetDigest = "sha256:093f5f0f9a9318dfa987ca3f3436eaf3263759c61f5de048797e107124efe187"
 	selection := PreparedSelection{StageID: strings.Repeat("1", 32), ManifestSHA256: strings.Repeat("2", 64), Stack: review.Stack, SelectionDigest: "sha256:" + strings.Repeat("3", 64), PriorRequestID: review.PriorRequestID, JournalID: review.JournalID, TargetDigest: review.TargetDigest}
 	id := strings.Repeat("4", 32)
 	var prepares, applies, lookups atomic.Int32
@@ -108,6 +110,16 @@ func TestPreparedDeploymentNeverUsesMonitorOrFallsBack(t *testing.T) {
 		t.Fatal("monitor-only apply accepted", err)
 	}
 	c.deployBearer = "synthetic-deploy"
+	for _, target := range []struct{ engine, daemon string }{{"docker", "different-daemon"}, {"docker", ""}, {"podman", "daemon"}} {
+		c.binding.EngineKind, c.binding.DaemonID = target.engine, target.daemon
+		if _, err := c.PrepareCandidate(ctx, testEpoch, selection); err != ErrProtocol {
+			t.Fatal("prepare accepted an unbound target", err)
+		}
+		if _, err := c.ApplyPreparedCandidate(ctx, testEpoch, review, id); err != ErrProtocol {
+			t.Fatal("apply accepted an unbound target", err)
+		}
+	}
+	c.binding.EngineKind, c.binding.DaemonID = "docker", "daemon"
 	got, err := c.PrepareCandidate(ctx, testEpoch, selection)
 	if err != nil || got.CandidateDigest != review.CandidateDigest {
 		t.Fatal("exact review unavailable", err)
