@@ -64,6 +64,15 @@ func Open(ctx context.Context, r targetregistry.Record, cfg Config) (*Session, e
 	})
 }
 
+// ContainerMemory reads only through the pinned HTTPS monitor client.
+func (s *Session) ContainerMemory(ctx context.Context, id string) (agentclient.ContainerMemory, error) {
+	c, ok := s.client.(*agentclient.Client)
+	if !ok || s.forward != nil {
+		return agentclient.ContainerMemory{}, agentclient.ErrContainerMemoryUnsupported
+	}
+	return c.ReadContainerMemory(ctx, s.epoch, id)
+}
+
 type httpsPinMismatchError struct{}
 
 func (httpsPinMismatchError) Error() string { return "remoteagent: target unavailable" }

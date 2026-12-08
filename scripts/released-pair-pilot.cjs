@@ -146,6 +146,30 @@ async function exercise(page) {
       assert.notEqual(container, first);
       assert.equal(docker('network', 'inspect', '--format', '{{.Id}}', name), network);
       assert.match(docker('logs', `${name}_web`), /pilot-v2/);
+      if (process.env.PILOT_CANDIDATE === 'true') {
+        const query = new URLSearchParams({host:'released-pilot',container});
+        await page.goto(`${base}/remote/inspect?${query}`);
+        const response = page.waitForResponse(r => new URL(r.url()).pathname === '/remote/container-memory' && r.request().method() === 'GET');
+        await page.getByRole('button', {name:'Refresh memory', exact:true}).click();
+        const snapshot = await response;
+        if (process.env.PILOT_MONITOR_CANDIDATE === 'true') {
+          assert.equal(snapshot.status(), 200, 'prerelease monitor did not produce memory evidence');
+          const m = await snapshot.json();
+          assert.ok(Number.isSafeInteger(m.memoryUsageBytes) && m.memoryUsageBytes > 0, 'real Docker did not produce positive raw bytes');
+          assert.ok(Number.isFinite(Date.parse(m.observedAt)), 'missing or invalid Docker observation timestamp');
+          await page.locator('#memory-sample').waitFor({state:'visible'});
+          assert.equal(await page.locator('#memory-value').textContent(), m.memoryUsageBytes + ' bytes');
+          assert.equal(await page.locator('#memory-observed').getAttribute('datetime'), m.observedAt);
+          console.log('Prerelease Dill monitor and packaged Brine: exact running Docker container reported raw memory bytes and observation time in Chromium.');
+        } else {
+          assert.equal(snapshot.status(), 501, 'released v0.13.1 must not be advertised as supporting memory snapshots');
+          await page.getByText('This target does not support container memory snapshots.').waitFor();
+          assert.equal(await page.locator('#memory-sample').isVisible(), false);
+          console.log('Released Dill v0.13.1 reports remote container memory as unsupported, not zero.');
+        }
+        assert.equal(docker('inspect', '--format', '{{.Id}} {{.State.Running}}', container), container + ' true');
+        assert.equal(docker('network', 'inspect', '--format', '{{.Id}}', name), network);
+      }
       fs.writeFileSync(checkpoint, JSON.stringify({ ...outcome, container, network }), { mode: 0o600 });
       return;
     }
