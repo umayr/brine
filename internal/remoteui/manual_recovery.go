@@ -42,6 +42,10 @@ func (h *Deployment) recoverManual(ctx context.Context, w http.ResponseWriter, r
 		http.Error(w, deploymentStatusUnavailable, 409)
 		return
 	}
+	if intent.Mode == store.ManualPreparedUpdate {
+		http.Error(w, "Prepared updates support original-request status lookup only; no fence sent", http.StatusConflict)
+		return
+	}
 	release, ok := h.gitAdmission.try(intent.Stack)
 	if !ok {
 		http.Error(w, "Deployment busy", 409)

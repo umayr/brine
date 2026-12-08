@@ -643,6 +643,21 @@ func TestRemoteDeploymentReviewStageCreateStatus(t *testing.T) {
 		}
 	})
 	resolveManual(partialID)
+	t.Run("prepared-intent-cannot-use-fence", func(t *testing.T) {
+		id := strings.Repeat("1", 32)
+		intent := store.ManualDeploymentIntent{Host: "demo", Target: targetDigest(row), Stack: "prepared-fixture", Mode: store.ManualPreparedUpdate,
+			Request: id, PriorRequest: partialID, Journal: journal, Stage: stage, Manifest: strings.Repeat("a", 64),
+			Selection: "sha256:" + strings.Repeat("b", 64), CandidateDigest: "sha256:" + strings.Repeat("c", 64)}
+		if err := fs.SaveManualIntent(intent); err != nil {
+			t.Fatal(err)
+		}
+		beforeGET, beforeFence, beforeApply := statusGETs.Load(), fenceCalls.Load(), calls.Load()
+		w := invoke("POST", deployPath+"/recover", url.Values{"_csrf": {csrf}, "host": {"demo"}, "id": {id}, "confirm": {"check-and-fence"}})
+		saved, err := fs.GetManualIntent(id)
+		if w.Code != http.StatusConflict || err != nil || saved != intent || statusGETs.Load() != beforeGET || fenceCalls.Load() != beforeFence || calls.Load() != beforeApply {
+			t.Fatal("prepared request was not refused on ordinary recovery", w.Code, err)
+		}
+	})
 	partial.Store(false)
 	calls.Store(0)
 	params := url.Values{"_csrf": {csrf}, "host": {"demo"}, "stack": {"synthetic"}}
