@@ -26,6 +26,9 @@
     const [title, message, label] = {
       update: ['Update sign-in?', 'Confirm your current password to update your sign-in. All browser sessions will be signed out.', 'Update'],
       show: ['Show API token', 'Confirm your current password to show this token.', 'Show'],
+      create_key: ['Create scoped API key?', 'Confirm your password to issue the selected permissions.', 'Create key'],
+      list_keys: ['List active keys', 'Only key identifiers, permissions and expiration dates will be listed.', 'List keys'],
+      revoke_key: ['Revoke scoped API key?', `Key ${fields.key_id} will stop working.`, 'Revoke key'],
       regenerate: ['Regenerate API token?', 'The old token stops working immediately. Update any scripts or integrations that use it.', 'Regenerate'],
     }[action];
     get('confirmation-title').textContent = title;
@@ -86,7 +89,24 @@
       }
     });
   }
+  const keyForm = get('key-form');
+  const keySecret = get('key-secret');
+  function clearSecret() { if (keySecret) { keySecret.querySelector('code').textContent = ''; keySecret.hidden = true; } }
+  function renderKey(k) {
+    const li = document.createElement('li'); li.dataset.key = k.id;
+    li.append(`${k.id} · ${k.scopes.join(', ')} · expires ${new Date(k.expires).toLocaleString()} `);
+    const revoke = document.createElement('button'); revoke.type = 'button'; revoke.className = 'ui-button ui-button-outline'; revoke.textContent = 'Revoke';
+    revoke.addEventListener('click', () => confirm('revoke_key', {key_id:k.id})); li.append(revoke); get('key-list').append(li);
+  }
+  if (keyForm) {
+    const submitKey = keyForm.querySelector('[type=submit]');
+    keyForm.addEventListener('input', () => { submitKey.disabled = !keyForm.querySelector(':checked'); });
+    keyForm.addEventListener('submit', e => { e.preventDefault(); const data = new FormData(keyForm); clearSecret(); confirm('create_key', {scopes:data.getAll('scope'), ttl_days:Number(data.get('ttl'))}); });
+    get('list-keys').addEventListener('click', () => confirm('list_keys'));
+    keySecret.querySelector('button').addEventListener('click', clearSecret);
+  }
   window.addEventListener('pagehide', () => {
+    clearSecret();
     pending?.abort();
     setToken('');
     if (dialog.open) dialog.close();
@@ -148,6 +168,12 @@
           warning.append(' ', link);
           link.focus();
         }
+      } else if (payload.action === 'create_key') {
+        renderKey(result.key); keySecret.querySelector('code').textContent = result.token; keySecret.hidden = false; get('key-status').textContent = 'Key created.';
+      } else if (payload.action === 'list_keys') {
+        get('key-list').replaceChildren(); result.keys.forEach(renderKey); get('key-status').textContent = `${result.keys.length} active ${result.keys.length === 1 ? 'key' : 'keys'}.`;
+      } else if (payload.action === 'revoke_key') {
+        clearSecret(); for (const li of get('key-list').children) if (li.dataset.key === payload.key_id) { li.remove(); break; } get('key-status').textContent = 'Key revoked.';
       } else if (result.token) {
         setToken(result.token);
         status.textContent = payload.action === 'regenerate' ? 'Token regenerated. The old token no longer works.' : '';
