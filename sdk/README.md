@@ -34,4 +34,7 @@ Stack responses are expected to be an array. Each stack must have string `entryp
 npm install
 npm test
 npm pack --dry-run
+# Exercise the built client against Brine itself, with no real engine socket:
+go build -o ../bin/sdk-test-brine ../cmd/brine
+node scripts/check-process.mjs ../bin/sdk-test-brine
 ```
