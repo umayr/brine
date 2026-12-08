@@ -1,3 +1,10 @@
+/** Offline Procedure input, projected by the runner before execution. Not a live API call. */
+export function readProcedureStack(): Readonly<{name:string}> {
+  const input=(globalThis as typeof globalThis & {brineProcedureInput?:{version?:unknown;stack?:unknown}}).brineProcedureInput;
+  if (input?.version !== 1 || typeof input.stack !== 'string' || !/^[A-Za-z0-9][A-Za-z0-9_-]{0,62}$/.test(input.stack)) throw new Error('Procedure stack input unavailable');
+  return Object.freeze({name:input.stack});
+}
+
 export interface Stack {
   entrypoint: string;
   name: string;
