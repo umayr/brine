@@ -105,6 +105,9 @@ test('a disconnected deployment can be looked up again without resubmitting', as
     await expect(page.getByRole('heading', { name: 'Prepared update for synthetic' })).toBeVisible();
     await expect(page.locator('main')).toContainText('recreate');
     await expect(page.locator('main')).toContainText('No update was submitted');
+    await expect(page.getByRole('link', { name: 'Open status link' })).toHaveAttribute('href', `/remote/deployment?host=demo&id=${id}`);
+    await expect(page.getByRole('textbox', { name: 'Request ID' })).toHaveValue(id);
+    expect(submitted).toBeUndefined();
     await expect(page.locator('form[action="/remote/deployment/create"]')).toHaveCount(0);
     expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(320);
     const apply = page.getByRole('button', { name: 'Apply prepared update' });

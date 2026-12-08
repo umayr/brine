@@ -212,8 +212,10 @@ async function exercise(page) {
         assert.deepEqual(container(), saved.old, 'preparation changed the container');
         assert.equal(await page.locator('form[action="/remote/deployment/create"]').count(), 0);
         const form = page.locator('form[action="/remote/deployment/apply-prepared"]');
-        const id = await form.locator('input[name=id]').inputValue();
+        const statusURL = new URL(await page.getByRole('link', {name:'Open status link'}).getAttribute('href'), base);
+        const id = statusURL.searchParams.get('id');
         assert.match(id, /^[a-f0-9]{32}$/);
+        assert.equal(await form.locator('input[name=id]').inputValue(), id);
         const routePath = '**/remote/deployment/apply-prepared';
         let submissions = 0;
         await page.route(routePath, async route => {
@@ -234,7 +236,7 @@ async function exercise(page) {
         assert.notEqual(replacement[0], saved.old[0]);
         assert.equal(replacement[1], docker('image', 'inspect', '--format', '{{.Id}}', process.env.PILOT_NEW_IMAGE));
         assert.equal(network(), saved.bridge);
-        fs.writeFileSync(checkpoint, JSON.stringify({ ...saved, replacement, id, journalDigest: journalDigest() }), { mode: 0o600 });
+        fs.writeFileSync(checkpoint, JSON.stringify({ ...saved, replacement, id, statusURL: statusURL.href, journalDigest: journalDigest() }), { mode: 0o600 });
         console.log('Prepared confirmation replaced only the reviewed image; Chromium did not receive the submit response.');
         return;
       }
@@ -242,8 +244,10 @@ async function exercise(page) {
       assert.match(saved.id, /^[a-f0-9]{32}$/);
       let posts = 0;
       page.on('request', r => { if (r.method() === 'POST' && new URL(r.url()).pathname.startsWith('/remote/deployment')) posts++; });
-      const url = new URL(deployURL);
-      url.searchParams.set('id', saved.id);
+      const url = new URL(saved.statusURL);
+      const expected = new URL(deployURL);
+      expected.searchParams.set('id', saved.id);
+      assert.equal(url.href, expected.href);
       const lookup = await page.goto(url.href);
       assert.equal(lookup.request().method(), 'GET');
       if (preparedPhase === '--prepared-offline') {
