@@ -28,7 +28,7 @@ jobs:
     env:
       PILOT_CANDIDATE: ${{ matrix.candidate }}
       PILOT_MONITOR_CANDIDATE: ${{ matrix.monitor_candidate }}
-      PILOT_MONITOR_REVISION: 53fb0637d016c3065be6c52a2778f4305d0e4114
+      PILOT_MONITOR_REVISION: 6b845918bffa24e0a752716352a3d0cc347e900e
     steps:
       - uses: actions/checkout@v4
       - if: matrix.monitor_candidate == 'true'
