@@ -1,5 +1,3 @@
-// Package recoverymail submits a single password-recovery code to a trusted
-// implicit-TLS SMTP relay. It does not generate, persist or redeem credentials.
 package recoverymail
 
 import (
