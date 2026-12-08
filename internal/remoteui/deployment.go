@@ -191,6 +191,10 @@ func (h *Deployment) serveAdmitted(w http.ResponseWriter, r *http.Request, lease
 		h.reviewPrepared(lease, w, r, p, session)
 		return
 	}
+	if r.URL.Path == deployPath+"/apply-prepared" && r.Method == http.MethodPost {
+		h.submitPrepared(lease, w, r, p, session)
+		return
+	}
 	if r.URL.Path == deployPath+"/create" {
 		review, ok := h.take(p.ID, session, form.Get("confirm"))
 		if !ok || review.Prepared != nil {
@@ -672,6 +676,7 @@ var deploymentView = template.Must(template.New("deployment").Parse(`<!doctype h
 {{if .Review}}<h2>Review captured files</h2><p>Only transfer trusted projects. Staging may contain credentials; the configured target can evaluate Pkl with the agent account’s privileges. This is not a sandbox. Effective Brine variables are not transferred. No files have been sent yet.</p><p>Entrypoint: <code>{{.Review.Entrypoint}}</code></p><ul>{{range .Review.Files}}<li>{{.Path}} · {{.Size}} bytes · <code>{{printf "%x" .SHA256}}</code></li>{{end}}</ul>
 <form method="post" action="/remote/deployment/stage"><input type="hidden" name="_csrf" value="{{.CSRF}}"><input type="hidden" name="host" value="{{.Host}}"><input type="hidden" name="stack" value="{{.Stack}}"><input type="hidden" name="id" value="{{.Review.ID}}"><label><input type="checkbox" name="confirm" value="transfer" required> Send these exact files and request a preview</label><button>Stage and preview</button></form>
 {{else if .Prepared}}<h2>Prepared update for <bdi>{{.Stack}}</bdi></h2><p>Dill prepared these exact replacements. No update was submitted.</p><ul>{{range .Prepared.Actions}}<li><bdi>{{.Service}}</bdi> · {{.Action}} · <code style="overflow-wrap:anywhere">{{.Image}}</code></li>{{end}}</ul><p>Candidate: <code style="overflow-wrap:anywhere">{{.Prepared.CandidateDigest}}</code> · Expires <time>{{.Prepared.ExpiresAt.UTC.Format "2006-01-02 15:04:05 UTC"}}</time></p>
+<form method="post" action="/remote/deployment/apply-prepared"><input type="hidden" name="_csrf" value="{{.CSRF}}"><input type="hidden" name="id" value="{{.ID}}"><label><input type="checkbox" name="confirm" value="apply-reviewed-candidate" required> Apply only these reviewed replacements on this target</label><button>Apply prepared update</button></form>
 {{else if .Plan}}<h2>Deployment preview for {{.Stack}}</h2><ul>{{range .Plan.Resources}}<li>{{.Kind}} {{.Name}} · {{.Presence}} · {{.Action}}{{if .Retention}} · {{.Retention}}{{end}}</li>{{end}}</ul>
 {{if .CanPrepare}}<form method="post" action="/remote/deployment/prepare"><input type="hidden" name="_csrf" value="{{.CSRF}}"><input type="hidden" name="id" value="{{.ID}}"><button name="confirm" value="prepare-update">Prepare exact update</button></form>{{end}}
 {{if .Mode}}<p>This preview did not permit writes.{{if not .Attended}} Save the status link before confirming if you need to recover after a disconnect.{{end}}</p><form method="post" action="/remote/deployment/create"><input type="hidden" name="_csrf" value="{{.CSRF}}"><input type="hidden" name="id" value="{{.ID}}"><label><input type="checkbox" name="confirm" value="{{.Mode}}" required> Confirm {{.Mode}} for this stack on this target</label><button>{{if eq .Mode "create"}}Create stack{{else if eq .Mode "update"}}Update stack{{else}}Remove containers; keep data{{end}}</button></form>{{else}}<p>Mutation unavailable. Existing resources are not adopted.</p>{{end}}

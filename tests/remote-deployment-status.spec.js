@@ -94,13 +94,26 @@ test('a disconnected deployment can be looked up again without resubmitting', as
     expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(320);
 
     await page.unroute('http://remote.test/**');
-    await page.route('http://remote.test/**', route => route.fulfill({ contentType: 'text/html', path: path.join(dir, 'candidate.html') }));
+    let submitted;
+    const applyURL = 'http://remote.test/remote/deployment/apply-prepared';
+    await page.route('http://remote.test/**', route => {
+      const req = route.request();
+      if (req.method() === 'POST') submitted = [req.url(), Object.fromEntries(new URLSearchParams(req.postData()))];
+      return route.fulfill({ contentType: 'text/html', path: path.join(dir, req.method() === 'POST' ? 'prepared.html' : 'candidate.html') });
+    });
     await page.goto('http://remote.test/remote/deployment/prepare');
     await expect(page.getByRole('heading', { name: 'Prepared update for synthetic' })).toBeVisible();
     await expect(page.locator('main')).toContainText('recreate');
     await expect(page.locator('main')).toContainText('No update was submitted');
     await expect(page.locator('form[action="/remote/deployment/create"]')).toHaveCount(0);
     expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(320);
+    const apply = page.getByRole('button', { name: 'Apply prepared update' });
+    await apply.click();
+    expect(submitted).toBeUndefined();
+    await page.getByRole('checkbox', { name: 'Apply only these reviewed replacements on this target' }).check();
+    await apply.click();
+    await expect(page).toHaveURL(applyURL);
+    expect(submitted).toEqual([applyURL, { _csrf: 'synthetic-csrf', id, confirm: 'apply-reviewed-candidate' }]);
   } finally {
     fs.rmSync(dir, { recursive: true, force: true });
   }
