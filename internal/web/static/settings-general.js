@@ -106,7 +106,7 @@
   function clearSecret() { if (keySecret) { keySecret.querySelector('code').textContent = ''; keySecret.hidden = true; } }
   function renderKey(k) {
     const li = document.createElement('li'); li.dataset.key = k.id;
-    li.append(`${k.id} · ${k.scopes.join(', ')} · expires ${new Date(k.expires).toLocaleString()} `);
+    li.append(`${k.id} · ${k.scopes.join(', ')}${k.subject ? ` · member ${k.subject.member_id} · stack ${k.subject.stack}` : ''} · expires ${new Date(k.expires).toLocaleString()} `);
     const revoke = document.createElement('button'); revoke.type = 'button'; revoke.className = 'ui-button ui-button-outline'; revoke.textContent = 'Revoke';
     revoke.addEventListener('click', () => confirm('revoke_key', {key_id:k.id})); li.append(revoke); get('key-list').append(li);
   }
