@@ -37,7 +37,9 @@ cleanup() {
   if [[ $volume_created == true && $(d volume inspect --format '{{index .Labels "brine.pilot"}}' "$volume" 2>/dev/null) == "$PILOT_RESOURCE_PREFIX" ]]; then
     d volume rm "$volume" >/dev/null 2>&1 || true
   fi
-  if [[ ${PILOT_CANDIDATE:-} == true && -d $root/custody ]]; then sudo rm -rf -- "$root/custody"; fi
+  if [[ ${PILOT_CANDIDATE:-} == true ]]; then
+    sudo rm -rf -- "$root/custody" "$root/custody-backup" "$root/custody-recovered" "$root/custody-missing"
+  fi
   rm -rf -- "$root"
 }
 trap cleanup EXIT
@@ -180,7 +182,36 @@ for _ in {1..30}; do
 done
 curl -ksS --max-time 1 "https://$PILOT_AGENT_ADDR/" >/dev/null
 if [[ ${PILOT_CANDIDATE:-} == true ]]; then
-  d restart "$(< "$root/container-id")" >/dev/null
+  # Cold-copy the Brine custody only. Preserve the original target journal and
+  # use the existing exact-request GET below; never resubmit the original write.
+  d stop "$(< "$root/container-id")" >/dev/null
+  d rm "$(< "$root/container-id")" >/dev/null
+  rm "$root/container-id"
+  sudo cp -a -- "$root/custody" "$root/custody-backup"
+  sudo cp -a -- "$root/custody-backup" "$root/custody-recovered"
+  for file in index.json deploy-token; do
+    [[ $(sudo stat -c '%u:%a' "$root/custody-recovered/$file") == 0:600 ]]
+    sudo cmp -s -- "$root/custody/$file" "$root/custody-recovered/$file"
+  done
+  sudo install -d -m 0700 -o root -g root "$root/custody-missing"
+  # Separate read-only mount of the empty custody dir; no host socket and no
+  # published port. Check only the fixed startup reason, not the whole log.
+  failed=$(d run -d -v "$volume:/data" -v "$root/custody-missing:/custody:ro" \
+    -e BRINE_AUTH_PASSWORD -e BRINE_API_TOKEN "$image" --bind 127.0.0.1 --port 17642 \
+    --remote-enabled --remote-timeout 20s --remote-registry-dir /data/remote \
+    --remote-deploy-credentials /custody/index.json)
+  printf '%s\n' "$failed" > "$root/container-id"
+  [[ $(timeout 20s docker --context default wait "$failed") == 1 ]]
+  d logs "$failed" > "$root/custody-denial.log" 2>&1
+  grep -qF 'separate remote deployment credential unavailable' "$root/custody-denial.log"
+  d rm "$failed" >/dev/null
+  rm "$root/container-id"
+  sudo test ! -e "$root/custody-missing/index.json"
+  d run --detach --network host --cidfile "$root/container-id" -v "$volume:/data" \
+    -v /var/run/docker.sock:/var/run/docker.sock -v "$root/custody-recovered:/custody:ro" \
+    -e BRINE_AUTH_PASSWORD -e BRINE_API_TOKEN "$image" \
+    --bind 127.0.0.1 --port 17642 --remote-enabled --remote-timeout 20s \
+    --remote-registry-dir /data/remote --remote-deploy-credentials /custody/index.json >/dev/null
   for _ in {1..30}; do
     if curl -fsS "$PILOT_BRINE_URL/api/health" >/dev/null 2>&1; then break; fi
     sleep 1
@@ -189,6 +220,10 @@ if [[ ${PILOT_CANDIDATE:-} == true ]]; then
 fi
 node scripts/released-pair-pilot.cjs --after-restart
 if [[ ${PILOT_CANDIDATE:-} == true ]]; then
+  for file in index.json deploy-token; do
+    sudo cmp -s -- "$root/custody-backup/$file" "$root/custody-recovered/$file"
+  done
+  echo 'Recovered external Brine deployment custody; missing index refused; original request GET matched after cold reopen.'
   kill "$agent_pid"; wait "$agent_pid" || [[ $? == 143 ]]; unset agent_pid
   "${agent[@]}" > "$root/agent-removal-restart.log" 2>&1 &
   agent_pid=$!
