@@ -92,6 +92,15 @@ test('a disconnected deployment can be looked up again without resubmitting', as
     await expect(page).toHaveURL(reconcileURL);
     expect(reconciliation).toEqual([reconcileURL, { _csrf: 'synthetic-csrf', host: 'demo', id, confirm: 'verify-prepared-status' }]);
     expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(320);
+
+    await page.unroute('http://remote.test/**');
+    await page.route('http://remote.test/**', route => route.fulfill({ contentType: 'text/html', path: path.join(dir, 'candidate.html') }));
+    await page.goto('http://remote.test/remote/deployment/prepare');
+    await expect(page.getByRole('heading', { name: 'Prepared update for synthetic' })).toBeVisible();
+    await expect(page.locator('main')).toContainText('recreate');
+    await expect(page.locator('main')).toContainText('No update was submitted');
+    await expect(page.locator('form[action="/remote/deployment/create"]')).toHaveCount(0);
+    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(320);
   } finally {
     fs.rmSync(dir, { recursive: true, force: true });
   }

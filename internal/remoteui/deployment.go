@@ -57,6 +57,8 @@ type deploymentReview struct {
 	Mode, PriorRequestID                                                      string
 	Expiry                                                                    time.Time
 	Attended                                                                  *attendedReview
+	PreparedTarget                                                            string
+	Prepared                                                                  *agentclient.PreparedReview
 }
 
 const deploymentStatusUnavailable = "Status unavailable. Brine could not verify this request. This does not mean the deployment had no effect. Check the original target and its journal, and inspect the target before taking further action; do not retry based on this result."
@@ -75,6 +77,8 @@ type deploymentPage struct {
 	ManualRecover, PreparedRecover bool
 	CSRF, Host, Stack, ID, Error   string
 	Review                         *projectreview.Preview
+	Prepared                       *agentclient.PreparedReview
+	CanPrepare                     bool
 	Plan                           *dill.PreflightResult
 	Status                         *agentclient.DeploymentStatus
 	Mode                           string
@@ -183,9 +187,13 @@ func (h *Deployment) serveAdmitted(w http.ResponseWriter, r *http.Request, lease
 			return
 		}
 	}
+	if r.URL.Path == deployPath+"/prepare" && r.Method == http.MethodPost {
+		h.reviewPrepared(lease, w, r, p, session)
+		return
+	}
 	if r.URL.Path == deployPath+"/create" {
 		review, ok := h.take(p.ID, session, form.Get("confirm"))
-		if !ok {
+		if !ok || review.Prepared != nil {
 			http.Error(w, "Missing, expired, or already used confirmation", 409)
 			return
 		}
@@ -484,9 +492,14 @@ func (h *Deployment) renderPlan(p *deploymentPage, session, target, stage, manif
 			}
 		}
 	}
-	p.ID = h.add(deploymentReview{Session: session, Host: p.Host, Stack: p.Stack, StageID: stage, Manifest: manifest, Selection: *plan.SelectionDigest, Mode: plan.Mode, PriorRequestID: plan.PriorRequestID, TargetDigest: target, CredentialRevision: credentialRevision, Journal: plan.JournalID, Expiry: time.Now().Add(5 * time.Minute), Attended: attended})
+	review := deploymentReview{Session: session, Host: p.Host, Stack: p.Stack, StageID: stage, Manifest: manifest, Selection: *plan.SelectionDigest, Mode: plan.Mode, PriorRequestID: plan.PriorRequestID, TargetDigest: target, CredentialRevision: credentialRevision, Journal: plan.JournalID, Expiry: time.Now().Add(5 * time.Minute), Attended: attended}
+	if h.history == nil && attended == nil && plan.Target != nil && plan.Target.Engine == "docker" && plan.Mode == "update" && plan.JournalID != "" && plan.PriorRequestID != "" {
+		review.PreparedTarget = plan.Target.QualifiedIdentityDigest
+	}
+	p.ID = h.add(review)
 	if p.ID != "" {
 		p.Mode = plan.Mode
+		p.CanPrepare = review.PreparedTarget != ""
 	}
 }
 
@@ -652,13 +665,15 @@ var deploymentView = template.Must(template.New("deployment").Parse(`<!doctype h
 {{if .PreparedRecover}}<form method="post" action="/remote/deployment/recover"><input type="hidden" name="_csrf" value="{{.CSRF}}"><input type="hidden" name="host" value="{{.Host}}"><input type="hidden" name="id" value="{{.ID}}"><p>Checks Dill’s original request and updates Brine’s recovery record only if the result can be reconciled. Does not fence or retry the update.</p><button name="confirm" value="verify-prepared-status">Verify original request</button></form>{{end}}
 {{if .ManualRecover}}<form method="post" action="/remote/deployment/recover"><input type="hidden" name="_csrf" value="{{.CSRF}}"><input type="hidden" name="host" value="{{.Host}}"><input type="hidden" name="id" value="{{.ID}}"><label><input type="checkbox" name="confirm" value="check-and-fence" required> Check the original journal and prevent this request starting if not admitted. This does not cancel admitted operations or retry them.</label><button>Check and fence request</button></form>{{end}}
 {{if .Error}}<p role="alert">{{.Error}}</p>{{end}}{{if .JournalCapacityLow}}<p role="alert">Dill's journal is nearing its size limit. Preserve the journal; do not delete it to make room.</p>{{end}}<p>Target: <bdi>{{.Host}}</bdi></p>
-{{if and .ID (not .Review) (or (not .Attended) (not .Plan))}}<p><label for="deployment-request-id">Request ID</label><br><input type="text" id="deployment-request-id" value="{{.ID}}" readonly size="34" style="max-width:100%;box-sizing:border-box" aria-describedby="deployment-request-help"></p>
+{{if and .ID (not .Review) (not .Prepared) (or (not .Attended) (not .Plan))}}<p><label for="deployment-request-id">Request ID</label><br><input type="text" id="deployment-request-id" value="{{.ID}}" readonly size="34" style="max-width:100%;box-sizing:border-box" aria-describedby="deployment-request-help"></p>
 <p id="deployment-request-help">Select and copy the full request ID, or save the status link to return after a disconnect.</p>
 {{if not .Attended}}<p><a href="/remote/deployment?host={{.Host|urlquery}}&amp;id={{.ID|urlquery}}">{{if .Plan}}Open status link{{else}}Refresh status{{end}}</a> · Checks this request without resubmitting it.</p>{{end}}{{end}}
 {{if .Evidence}}<p role="status">{{.Evidence}}</p>{{end}}{{if .Status}}<p>Stack {{.Status.Stack}} · State {{.Status.State}} · Effects {{.Status.Effects}}{{if .Status.OperationID}} · Dill operation <code>{{.Status.OperationID}}</code>{{end}}</p>{{if eq .Status.State "unknown"}}<p role="alert">Outcome unknown. Dill recorded this request but could not determine its outcome. Inspect the target before taking further action; do not retry based on this result.</p>{{else if and (eq .Status.State "failed") (eq .Status.Effects "partial")}}<p role="alert">The operation failed after partially changing the target. Inspect the target and the recorded Dill operation before taking further action; do not retry based on this result.</p>{{end}}{{end}}
 {{if .Review}}<h2>Review captured files</h2><p>Only transfer trusted projects. Staging may contain credentials; the configured target can evaluate Pkl with the agent account’s privileges. This is not a sandbox. Effective Brine variables are not transferred. No files have been sent yet.</p><p>Entrypoint: <code>{{.Review.Entrypoint}}</code></p><ul>{{range .Review.Files}}<li>{{.Path}} · {{.Size}} bytes · <code>{{printf "%x" .SHA256}}</code></li>{{end}}</ul>
 <form method="post" action="/remote/deployment/stage"><input type="hidden" name="_csrf" value="{{.CSRF}}"><input type="hidden" name="host" value="{{.Host}}"><input type="hidden" name="stack" value="{{.Stack}}"><input type="hidden" name="id" value="{{.Review.ID}}"><label><input type="checkbox" name="confirm" value="transfer" required> Send these exact files and request a preview</label><button>Stage and preview</button></form>
+{{else if .Prepared}}<h2>Prepared update for <bdi>{{.Stack}}</bdi></h2><p>Dill prepared these exact replacements. No update was submitted.</p><ul>{{range .Prepared.Actions}}<li><bdi>{{.Service}}</bdi> · {{.Action}} · <code style="overflow-wrap:anywhere">{{.Image}}</code></li>{{end}}</ul><p>Candidate: <code style="overflow-wrap:anywhere">{{.Prepared.CandidateDigest}}</code> · Expires <time>{{.Prepared.ExpiresAt.UTC.Format "2006-01-02 15:04:05 UTC"}}</time></p>
 {{else if .Plan}}<h2>Deployment preview for {{.Stack}}</h2><ul>{{range .Plan.Resources}}<li>{{.Kind}} {{.Name}} · {{.Presence}} · {{.Action}}{{if .Retention}} · {{.Retention}}{{end}}</li>{{end}}</ul>
+{{if .CanPrepare}}<form method="post" action="/remote/deployment/prepare"><input type="hidden" name="_csrf" value="{{.CSRF}}"><input type="hidden" name="id" value="{{.ID}}"><button name="confirm" value="prepare-update">Prepare exact update</button></form>{{end}}
 {{if .Mode}}<p>This preview did not permit writes.{{if not .Attended}} Save the status link before confirming if you need to recover after a disconnect.{{end}}</p><form method="post" action="/remote/deployment/create"><input type="hidden" name="_csrf" value="{{.CSRF}}"><input type="hidden" name="id" value="{{.ID}}"><label><input type="checkbox" name="confirm" value="{{.Mode}}" required> Confirm {{.Mode}} for this stack on this target</label><button>{{if eq .Mode "create"}}Create stack{{else if eq .Mode "update"}}Update stack{{else}}Remove containers; keep data{{end}}</button></form>{{else}}<p>Mutation unavailable. Existing resources are not adopted.</p>{{end}}
 {{else if .GitPolicy}}<h2>Remote Git automation for {{.Stack}}</h2><p>Selected target: {{.Host}} · Branch: <code>{{.Branch}}</code> · State: {{.GitPolicy.Phase}} · Commit: <code>{{.GitPolicy.Commit}}</code></p>
 {{if .GitPolicy.AttemptHistoryLow}}<p role="alert">{{if .GitPolicy.CanRecordAttempt}}The Git attempt history is nearing its size limit.{{else}}The Git attempt history is full. No new commits will be sent.{{end}} Preserve the recorded attempts.</p>{{end}}

@@ -109,7 +109,9 @@ func TestRemoteDeploymentReviewStageCreateStatus(t *testing.T) {
 	var operationID atomic.Value
 	var fenceCalls, fenceState, manualFenceState atomic.Int32
 	var partial atomic.Bool
-	var statusGETs, preparedStatusCase atomic.Int32
+	var statusGETs, preparedStatusCase, preparedCaptures atomic.Int32
+	var preparedEnabled atomic.Bool
+	preparedTarget := fmt.Sprintf("sha256:%x", sha256.Sum256([]byte("dill-local-docker-v1\x00daemon")))
 	preparedRequestID := strings.Repeat("1", 32)
 	journal, stranded, unknown := strings.Repeat("d", 32), strings.Repeat("e", 32), strings.Repeat("f", 32)
 	unbound := strings.Repeat("9", 32)
@@ -118,7 +120,7 @@ func TestRemoteDeploymentReviewStageCreateStatus(t *testing.T) {
 	enabled.Store(true)
 	agent := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		expected := token
-		if r.URL.Path != "/v1/session" {
+		if r.URL.Path != "/v1/session" && r.URL.Path != "/v1/capabilities" {
 			expected = deployToken
 		}
 		if r.Header.Get("Authorization") != "Bearer "+expected {
@@ -139,6 +141,21 @@ func TestRemoteDeploymentReviewStageCreateStatus(t *testing.T) {
 			p.Signature = base64.RawURLEncoding.EncodeToString(ed25519.Sign(priv, msg))
 			raw, _ := json.Marshal(p)
 			fmt.Fprintf(w, `{"version":"brine.agent.read/1","requestId":%q,"data":%s}`, r.Header.Get("X-Request-Id"), raw)
+		case "/v1/capabilities":
+			grants := `["preview","status"]`
+			if preparedEnabled.Load() {
+				grants = `["candidate-prepare","candidate-apply","status"]`
+			}
+			fmt.Fprintf(w, `{"schema":"dill.agent.capabilities.v1","monitor":["capabilities","session"],"deployment_grants":%s}`, grants)
+		case "/v1/deploy/candidates":
+			preparedCaptures.Add(1)
+			var fields map[string]string
+			if json.NewDecoder(r.Body).Decode(&fields) != nil || r.Method != http.MethodPost || r.Header.Get("X-Dill-Journal-Id") != journal || fields["stageId"] != stage || fields["stack"] != "synthetic" || fields["selectionDigest"] != "sha256:"+strings.Repeat("b", 64) || fields["priorRequestId"] != stranded {
+				t.Error("prepared capture did not use saved preview bindings")
+			}
+			w.Header().Set("X-Dill-Journal-Id", journal)
+			fmt.Fprintf(w, `{"schema":"dill.prepared-update/1","candidateDigest":%q,"targetDigest":%q,"journalId":%q,"stack":"synthetic","priorRequestId":%q,"expiresAt":%q,"actions":[{"service":"web","action":"recreate","image":%q}]}`,
+				"sha256:"+strings.Repeat("c", 64), preparedTarget, journal, stranded, time.Now().UTC().Add(time.Minute).Format(time.RFC3339), "docker.io/library/alpine@sha256:"+strings.Repeat("f", 64))
 		case "/v1/snapshots":
 			type file struct {
 				Path   string `json:"path"`
@@ -702,6 +719,31 @@ func TestRemoteDeploymentReviewStageCreateStatus(t *testing.T) {
 		}
 		if statusGETs.Load() != beforeGET+6 || fenceCalls.Load() != beforeFence || calls.Load() != beforeApply {
 			t.Fatal("prepared verification sent an unexpected request")
+		}
+	})
+	t.Run("prepared-review-uses-saved-preview-without-apply", func(t *testing.T) {
+		makeReview := func() string {
+			return h.add(deploymentReview{Session: session, Host: "demo", Stack: "synthetic", StageID: stage, Manifest: strings.Repeat("a", 64), Selection: "sha256:" + strings.Repeat("b", 64),
+				Mode: "update", PriorRequestID: stranded, TargetDigest: targetDigest(row), CredentialRevision: testCredentialRevision(h, row), Journal: journal, Expiry: time.Now().Add(time.Minute), PreparedTarget: preparedTarget})
+		}
+		id := makeReview()
+		before := calls.Load()
+		form := url.Values{"_csrf": {"wrong"}, "id": {id}, "confirm": {"prepare-update"}, "stack": {"ignored"}, "host": {"ignored"}}
+		invoke("POST", deployPath+"/prepare", form)
+		form.Set("_csrf", csrf)
+		w := invoke("POST", deployPath+"/prepare", form)
+		if !strings.Contains(w.Body.String(), "does not support prepared updates") || preparedCaptures.Load() != 0 {
+			t.Fatal("unsupported target was not stopped before capture", w.Code)
+		}
+		preparedEnabled.Store(true)
+		form.Set("id", makeReview())
+		w = invoke("POST", deployPath+"/prepare", form)
+		if w.Code != 200 || !strings.Contains(w.Body.String(), "Prepared update for") || !strings.Contains(w.Body.String(), "docker.io/library/alpine@sha256:") || strings.Contains(w.Body.String(), "Confirm update for this stack") || calls.Load() != before || preparedCaptures.Load() != 1 {
+			t.Fatal("prepared review missing or ordinary apply was offered", w.Code)
+		}
+		w = invoke("POST", deployPath+"/prepare", form)
+		if w.Code != http.StatusConflict || preparedCaptures.Load() != 1 {
+			t.Fatal("preview was reused", w.Code)
 		}
 	})
 	partial.Store(false)
