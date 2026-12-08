@@ -153,7 +153,9 @@
       dialog.close();
       if (result.durability_uncertain) {
         warning.hidden = false;
-        warning.textContent = 'The published credentials are active, but Brine couldn’t confirm they will survive a restart. Check the credentials file before restarting.';
+        warning.textContent = ['create_key', 'revoke_key'].includes(payload.action)
+          ? 'Brine could not confirm the key change was saved durably. All scoped API keys are blocked. Inspect the private credential and key files before restarting; verify active keys afterward.'
+          : 'Brine could not confirm the credential change will survive a restart. Scoped keys are blocked. Check the credentials file before restarting.';
       }
       if (result.signed_out) {
         if (newPassword) newPassword.value = confirmPassword.value = '';
@@ -169,11 +171,11 @@
           link.focus();
         }
       } else if (payload.action === 'create_key') {
-        renderKey(result.key); keySecret.querySelector('code').textContent = result.token; keySecret.hidden = false; get('key-status').textContent = 'Key created.';
+        renderKey(result.key); keySecret.querySelector('code').textContent = result.token; keySecret.hidden = false; get('key-status').textContent = result.durability_uncertain ? 'Key issued but blocked; see warning.' : 'Key created.';
       } else if (payload.action === 'list_keys') {
         get('key-list').replaceChildren(); result.keys.forEach(renderKey); get('key-status').textContent = `${result.keys.length} active ${result.keys.length === 1 ? 'key' : 'keys'}.`;
       } else if (payload.action === 'revoke_key') {
-        clearSecret(); for (const li of get('key-list').children) if (li.dataset.key === payload.key_id) { li.remove(); break; } get('key-status').textContent = 'Key revoked.';
+        clearSecret(); for (const li of get('key-list').children) if (li.dataset.key === payload.key_id) { li.remove(); break; } get('key-status').textContent = result.durability_uncertain ? 'Revocation durability unconfirmed; all scoped keys blocked.' : 'Key revoked.';
       } else if (result.token) {
         setToken(result.token);
         status.textContent = payload.action === 'regenerate' ? 'Token regenerated. The old token no longer works.' : '';
