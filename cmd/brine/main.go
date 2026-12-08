@@ -122,8 +122,12 @@ func run() error {
 
 	quarantineAction := registerQuarantineFlags(flag.CommandLine, &cfg.DataDir, os.Stdout)
 	ver := flag.Bool("version", false, "print version and exit")
+	resetPassword := flag.Bool("reset-owner-password", false, "offline: replace only the existing file-backed owner password from redirected stdin, then exit")
 	flag.Parse()
 
+	if *resetPassword {
+		return resetOwnerPassword(flag.CommandLine, cfg.DataDir, cfg.AuthPassword, os.Stdin)
+	}
 	if *ver {
 		fmt.Println(version)
 		return nil
