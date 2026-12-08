@@ -67,6 +67,7 @@ type Authenticator struct {
 }
 
 type session struct {
+	memberID string
 	// submission serializes logout with the start and completion of an authorized transfer.
 	submission chan struct{}
 	done       chan struct{} // closed under a.mu when the session is revoked
@@ -197,6 +198,10 @@ func (a *Authenticator) Middleware(next http.Handler) http.Handler {
 				writeJSONError(w, http.StatusForbidden, "invalid or missing CSRF token")
 				return
 			}
+			if sess.memberID != "" {
+				a.serveMember(w, r, sess, next)
+				return
+			}
 			next.ServeHTTP(w, r.WithContext(withInfo(r.Context(), requestInfo{
 				method: "cookie",
 				user:   sess.user,
@@ -252,7 +257,7 @@ func localDevRequest(r *http.Request) bool {
 // Authenticated reports an authenticated session or bearer token, excluding no-auth mode.
 func Authenticated(r *http.Request) bool {
 	info, ok := r.Context().Value(ctxKey{}).(requestInfo)
-	return ok && (info.method == "cookie" || info.method == "bearer" || info.method == "scoped")
+	return ok && (info.method == "cookie" || info.method == "bearer" || info.method == "scoped" || info.method == "member")
 }
 
 // CookieAuthenticated reports whether middleware authenticated this request by cookie.
@@ -332,6 +337,11 @@ func (a *Authenticator) handleLoginPost(w http.ResponseWriter, r *http.Request) 
 	password := r.PostFormValue("password")
 	a.mu.Lock()
 	login := a.login
+	if user != login.user {
+		if m, ok := a.lookupMemberLocked(user); ok {
+			login = loginCredential{user: m.Login, memberID: m.ID, salt: m.Salt, passKey: m.Verifier, revision: login.revision}
+		}
+	}
 	a.mu.Unlock()
 	valid := func() bool {
 		defer func() { <-a.derivations }()
@@ -363,7 +373,11 @@ func (a *Authenticator) handleLoginPost(w http.ResponseWriter, r *http.Request) 
 		SameSite: http.SameSiteLaxMode,
 		MaxAge:   int(a.ttl.Seconds()),
 	})
-	http.Redirect(w, r, safeNext(r.PostFormValue("next")), http.StatusSeeOther)
+	dest := safeNext(r.PostFormValue("next"))
+	if login.memberID != "" {
+		dest = "/"
+	}
+	http.Redirect(w, r, dest, http.StatusSeeOther)
 }
 
 // SubmissionLease revalidates the cookie session and serializes a submission
@@ -513,6 +527,7 @@ func (a *Authenticator) renderLogin(w http.ResponseWriter, r *http.Request, errM
 // A snapshot's slices are read-only; password updates replace rather than
 // modify them. The revision binds a verified login to session creation.
 type loginCredential struct {
+	memberID      string
 	user          string
 	salt, passKey []byte
 	revision      uint64
@@ -563,6 +578,7 @@ func (a *Authenticator) createSession(login loginCredential) (string, error) {
 		submission: make(chan struct{}, 1),
 		done:       make(chan struct{}),
 		user:       login.user,
+		memberID:   login.memberID,
 		csrf:       base64.RawURLEncoding.EncodeToString(csrfRaw),
 		expires:    a.now().Add(a.ttl),
 	}
@@ -570,6 +586,12 @@ func (a *Authenticator) createSession(login loginCredential) (string, error) {
 	defer a.mu.Unlock()
 	if a.login.revision != login.revision {
 		return "", errLoginChanged
+	}
+	if login.memberID != "" {
+		m, ok := a.lookupMemberLocked(login.user)
+		if !ok || m.ID != login.memberID || subtle.ConstantTimeCompare(m.Verifier, login.passKey) != 1 {
+			return "", errLoginChanged
+		}
 	}
 	a.pruneLocked()
 	a.sessions[id] = sess
@@ -660,7 +682,7 @@ func (a *Authenticator) allowAttempt(ip string) bool {
 
 func isPublicPath(path string) bool {
 	switch path {
-	case "/login", "/api/health", "/favicon.ico", "/robots.txt":
+	case "/login", "/accept-invitation", "/api/health", "/favicon.ico", "/robots.txt":
 		return true
 	}
 	return strings.HasPrefix(path, "/static/")
