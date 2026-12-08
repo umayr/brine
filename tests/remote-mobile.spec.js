@@ -83,6 +83,45 @@ test('remote logs do not auto-retry; an explicit reload owns the log view', asyn
   } finally { fs.rmSync(dir,{recursive:true,force:true}); }
 });
 
+test('remote memory distinguishes unsupported, zero, stale and unavailable', async ({page}) => {
+  const dir=fs.mkdtempSync(path.join(os.tmpdir(),'brine-remote-memory-'));
+  try {
+    const fixture=path.join(dir,'inspect.html');
+    execFileSync('go',['test','./internal/remoteui','-run','^TestBrowserFixture$','-count=1'],{env:{...process.env, BRINE_REMOTE_FIXTURE:fixture}});
+    await page.clock.install();
+    await page.setViewportSize({width: 320, height: 640});
+    const html=fs.readFileSync(fixture,'utf8');
+    let requests=0;
+    await page.route('http://remote.test/**', async route => {
+      if (new URL(route.request().url()).pathname!=='/remote/container-memory') return route.fulfill({contentType:'text/html',body:html});
+      expect(route.request().method()).toBe('GET');
+      expect(new URL(route.request().url()).searchParams.get('container')).toMatch(/^[a-f0-9]{64}$/);
+      requests++;
+      if (requests===1) return route.fulfill({status:501});
+      if (requests===3) return route.fulfill({status:503});
+      return route.fulfill({json:{memoryUsageBytes:0,observedAt:'2026-12-07T12:00:00Z'}});
+    });
+    await page.goto('http://remote.test/remote/inspect');
+    const refresh=page.getByRole('button',{name:'Refresh memory'});
+    const status=page.locator('#memory-status');
+    const sample=page.locator('#memory-sample');
+    expect(requests).toBe(0);
+    await refresh.click();
+    await expect(status).toContainText('does not support');
+    await expect(sample).toBeHidden();
+    await refresh.click();
+    await expect(page.locator('#memory-value')).toHaveText('0 bytes');
+    await expect(page.locator('#memory-observed')).toHaveAttribute('datetime','2026-12-07T12:00:00Z');
+    await page.clock.fastForward(10001);
+    await expect(status).toContainText('Stale snapshot');
+    await refresh.click();
+    await expect(status).toHaveText('Container memory unavailable.');
+    await expect(sample).toBeHidden();
+    expect(requests).toBe(3);
+    expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth)).toBeTruthy();
+  } finally { fs.rmSync(dir,{recursive:true,force:true}); }
+});
+
 test('short session does not enable reveal', async ({page}) => {
   const fixture = path.join(os.tmpdir(), `brine-expiry-${process.pid}.html`);
   try {
