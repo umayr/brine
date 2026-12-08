@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"sync"
 
+	"github.com/umayr/brine/internal/agentclient"
 	"github.com/umayr/brine/internal/remoteagent"
 	"github.com/umayr/brine/internal/targetregistry"
 )
@@ -32,6 +33,14 @@ func (s observationReadSession) Capabilities(ctx context.Context) ([]string, err
 		return nil, errors.New("capabilities unavailable")
 	}
 	return c.Capabilities(ctx)
+}
+
+func (s observationReadSession) ContainerMemory(ctx context.Context, id string) (agentclient.ContainerMemory, error) {
+	reader, ok := s.ReadSession.(containerMemorySession)
+	if !ok || s.binding == "" {
+		return agentclient.ContainerMemory{}, agentclient.ErrContainerMemoryUnsupported
+	}
+	return reader.ContainerMemory(ctx, id)
 }
 
 type ownedReadSession interface {

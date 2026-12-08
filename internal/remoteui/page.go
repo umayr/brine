@@ -14,6 +14,10 @@ const pageHTML = `<!doctype html><html lang="en"><head><meta charset="utf-8"><me
 <details><summary>Command and environment names</summary><h3>Command arguments</h3><ul>{{range .Command}}<li><bdi>{{.}}</bdi></li>{{else}}<li>None reported.</li>{{end}}</ul><h3>Environment names only</h3><ul>{{range .EnvKeys}}<li><bdi>{{.}}</bdi></li>{{else}}<li>No environment names.</li>{{end}}</ul></details>
 <details><summary>Ports, mounts and networks</summary><h3>Ports</h3><ul>{{range .Ports}}<li><bdi>{{.HostIP}}</bdi>:{{.HostPort}} → {{.ContainerPort}} / <bdi>{{.Protocol}}</bdi></li>{{else}}<li>None reported.</li>{{end}}</ul><h3>Mounts</h3><ul>{{range .Mounts}}<li><bdi>{{.Type}}</bdi>: <bdi>{{.Source}}</bdi> → <bdi>{{.Destination}}</bdi> ({{if .ReadOnly}}read-only{{else}}read-write{{end}})</li>{{else}}<li>None reported.</li>{{end}}</ul><h3>Networks</h3><ul>{{range .Networks}}<li><bdi>{{.}}</bdi></li>{{else}}<li>None reported.</li>{{end}}</ul></details>
 <details><summary>Restart and health</summary><dl><dt>Restart policy</dt><dd>{{with .RestartPolicy}}<bdi>{{.}}</bdi>{{else}}Unavailable{{end}}</dd><dt>Health status</dt><dd>{{with .Health.Status}}<bdi>{{.}}</bdi>{{else}}Unavailable{{end}}</dd></dl><h3>Health test arguments</h3><ul>{{range .Health.Test}}<li><bdi>{{.}}</bdi></li>{{else}}<li>None reported.</li>{{end}}</ul></details>
+<section aria-labelledby="memory-heading"><h3 id="memory-heading">Container memory snapshot</h3>
+<button type="button" id="memory-refresh" data-url="/remote/container-memory?host={{$.Host | urlquery}}&amp;container={{.ID | urlquery}}">Refresh memory</button>
+<p id="memory-status" aria-live="polite">Select Refresh memory to read the current usage.</p>
+<dl id="memory-sample" hidden><dt>Reported memory usage</dt><dd id="memory-value"></dd><dt>Observed by Docker</dt><dd><time id="memory-observed"></time></dd></dl></section>
 <details><summary>Resources and security</summary><dl><dt>Memory bytes</dt><dd>{{with .Resources.MemoryBytes}}{{.}}{{else}}Unavailable{{end}}</dd><dt>CPU nano</dt><dd>{{with .Resources.CPUNano}}{{.}}{{else}}Unavailable{{end}}</dd><dt>PID limit</dt><dd>{{with .Resources.PidsLimit}}{{.}}{{else}}Unavailable{{end}}</dd><dt>Privileged</dt><dd>{{with .Security.Privileged}}{{.}}{{else}}Unavailable{{end}}</dd><dt>Network mode</dt><dd>{{with .Security.NetworkMode}}<bdi>{{.}}</bdi>{{else}}Unavailable{{end}}</dd><dt>PID mode</dt><dd>{{with .Security.PIDMode}}<bdi>{{.}}</bdi>{{else}}Unavailable{{end}}</dd><dt>IPC mode</dt><dd>{{with .Security.IPCMode}}<bdi>{{.}}</bdi>{{else}}Unavailable{{end}}</dd></dl><h3>Added capabilities</h3><ul>{{range .Security.CapAdd}}<li><bdi>{{.}}</bdi></li>{{else}}<li>None reported.</li>{{end}}</ul></details>
 <details><summary>Ownership labels</summary><dl>{{range $key, $value := .Labels}}<dt><bdi>{{$key}}</bdi></dt><dd><bdi>{{$value}}</bdi></dd>{{else}}<dt>Labels</dt><dd>None reported.</dd>{{end}}</dl></details>
 {{if $.RevealEnabled}}<form method="post" action="/remote/reveal/review"><input type="hidden" name="_csrf" value="{{$.CSRF}}"><input type="hidden" name="host" value="{{$.Host}}"><input type="hidden" name="container" value="{{.ID}}"><button type="submit">Review environment reveal</button></form>{{end}}
@@ -23,6 +27,33 @@ const pageHTML = `<!doctype html><html lang="en"><head><meta charset="utf-8"><me
 (()=>{
  const form=document.getElementById('reveal'); if(!form)return;
  const values=document.getElementById('values'), logs=document.getElementById('log-output'), status=document.getElementById('status');
+ const memoryButton=document.getElementById('memory-refresh'), memoryStatus=document.getElementById('memory-status');
+ const memorySample=document.getElementById('memory-sample'), memoryValue=document.getElementById('memory-value'), memoryObserved=document.getElementById('memory-observed');
+ let memoryRequest, memoryExpiry;
+ function resetMemory(){clearTimeout(memoryExpiry);memorySample.hidden=true;memoryValue.textContent='';memoryObserved.textContent='';memoryObserved.removeAttribute('datetime')}
+ memoryButton.addEventListener('click',async()=>{
+  if(memoryRequest)return;
+  const current=new AbortController();memoryRequest=current;memoryButton.disabled=true;
+  resetMemory();memoryStatus.textContent='Reading memory usage';
+  try{
+   const response=await fetch(memoryButton.dataset.url,{cache:'no-store',redirect:'error',signal:current.signal});
+   if(memoryRequest!==current)return;
+   if(response.status===501){memoryStatus.textContent='This target does not support container memory snapshots.';return}
+   if(!response.ok)throw Error();
+   const sample=await response.json();
+   if(memoryRequest!==current)return;
+   if(!Number.isSafeInteger(sample.memoryUsageBytes)||sample.memoryUsageBytes<0||typeof sample.observedAt!=='string'||!Number.isFinite(Date.parse(sample.observedAt)))throw Error();
+   memoryValue.textContent=sample.memoryUsageBytes+' bytes';
+   memoryObserved.dateTime=sample.observedAt;memoryObserved.textContent=sample.observedAt;
+   memorySample.hidden=false;memoryStatus.textContent='Snapshot received';
+   memoryExpiry=setTimeout(()=>{memoryStatus.textContent='Stale snapshot — refresh for a new reading.'},10000);
+  }catch(_){if(memoryRequest===current)memoryStatus.textContent='Container memory unavailable.'}
+  finally{if(memoryRequest===current){memoryRequest=null;memoryButton.disabled=false}}
+ });
+ window.addEventListener('pagehide',()=>{
+  const current=memoryRequest;memoryRequest=null;current?.abort();resetMemory();
+  memoryButton.disabled=false;memoryStatus.textContent='Select Refresh memory to read the current usage.';
+ });
  let timer, poll, controller, revealController, generation=0, displayUntil=0;
  function clear(){generation++;values.textContent='';clearTimeout(timer);clearTimeout(poll);if(revealController)revealController.abort()}
  async function session(){const started=performance.now();const r=await fetch('/remote/session',{cache:'no-store',redirect:'error',headers:{Accept:'application/json'}});if(!r.ok)throw Error();const d=await r.json();const ms=d.remainingMs-(performance.now()-started)-1000;if(!Number.isFinite(ms)||ms<=0)throw Error();return ms}
