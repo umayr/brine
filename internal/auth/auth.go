@@ -577,7 +577,7 @@ func (a *Authenticator) sessionFromRequest(r *http.Request) *session {
 	if sess == nil {
 		return nil
 	}
-	if a.now().After(sess.expires) {
+	if !a.now().Before(sess.expires) {
 		delete(a.sessions, c.Value)
 		close(sess.done)
 		return nil
@@ -589,7 +589,7 @@ func (a *Authenticator) sessionFromRequest(r *http.Request) *session {
 func (a *Authenticator) pruneLocked() {
 	now := a.now()
 	for id, sess := range a.sessions {
-		if now.After(sess.expires) {
+		if !now.Before(sess.expires) {
 			delete(a.sessions, id)
 			close(sess.done)
 		}
