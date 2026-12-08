@@ -54,7 +54,14 @@ test('General uses one password confirmation, rotates tokens, and revokes old br
   expect((await invited.request.get(root+'/settings/general')).status()).toBe(403);
   expect((await invited.request.get(root+'/api/stacks/other/containers')).status()).toBe(403);
   await members.getByRole('button',{name:'List members'}).click(); await password.fill(original); await dialog.getByRole('button',{name:'List members'}).click();
-  await expect(members.getByRole('listitem')).toContainText('reader · viewer · active'); await members.getByRole('button',{name:'Remove',exact:true}).click(); await password.fill(original); await dialog.getByRole('button',{name:'Remove member'}).click();
+  await expect(members.getByRole('listitem')).toContainText('reader · viewer · active');
+  const memberKeys = page.getByRole('region',{name:'Scoped API keys'});
+  await members.getByLabel('Stack for member key').selectOption('media'); await members.getByRole('button',{name:'Issue one-day inventory key'}).click();
+  await expect(dialog).toContainText('stack media'); await expect(dialog).toContainText('for one day'); await password.fill(original); await dialog.getByRole('button',{name:'Create key'}).click();
+  await expect(memberKeys.getByRole('status')).toHaveText('Key created.'); const memberToken=await memberKeys.locator('code').textContent();
+  expect(await apiStatus(memberToken)).toBe(403); await memberKeys.getByRole('button',{name:'Dismiss'}).click();
+  await expect(memberKeys.getByRole('listitem')).toContainText('stack media'); await memberKeys.getByRole('button',{name:'Revoke'}).click();await password.fill(original);await dialog.getByRole('button',{name:'Revoke key'}).click();await expect(memberKeys.getByRole('status')).toHaveText('Key revoked.'); expect(await apiStatus(memberToken)).toBe(401);
+  await members.getByRole('button',{name:'Remove',exact:true}).click(); await password.fill(original); await dialog.getByRole('button',{name:'Remove member'}).click();
   await expect(members.getByRole('status')).toHaveText('Member removed. List members to refresh.'); await memberPage.reload(); await expect(memberPage).toHaveURL(/\/login\?/); await invited.close();
   const scoped = page.getByRole('region', {name:'Scoped API keys'});
   await scoped.getByLabel('List stacks').check();

@@ -29,7 +29,7 @@
       invite_member: ['Invite member?', `Issue a one-time invitation for ${fields.member?.login}.`, 'Invite member'],
       list_members: ['List members', 'Review active members and pending invitations.', 'List members'],
       remove_member: ['Remove member?', 'Cancel the invitation or revoke this member’s future requests.', 'Remove member'],
-      create_key: ['Create scoped API key?', 'Confirm your password to issue the selected permissions.', 'Create key'],
+      create_key: ['Create scoped API key?', fields.subject ? `Grant container inventory for stack ${fields.subject.stack} to member ${fields.subject.member_id} for one day. No other stack or operation is allowed.` : 'Confirm your password to issue the selected permissions.', 'Create key'],
       list_keys: ['List active keys', 'Only key identifiers, permissions and expiration dates will be listed.', 'List keys'],
       revoke_key: ['Revoke scoped API key?', `Key ${fields.key_id} will stop working.`, 'Revoke key'],
       regenerate: ['Regenerate API token?', 'The old token stops working immediately. Update any scripts or integrations that use it.', 'Regenerate'],
@@ -102,6 +102,16 @@
     get('list-members').addEventListener('click',()=>confirm('list_members'));
   }
   const keyForm = get('key-form');
+  function memberReadKeyForm(m) {
+    const form = document.createElement('form');
+    const label = document.createElement('label'); label.textContent = 'Stack for member key ';
+    const stack = document.createElement(m.role === 'admin' ? 'input' : 'select'); stack.required = true;
+    if (m.role !== 'admin') for (const name of m.stacks || []) stack.add(new Option(name, name));
+    label.append(stack); form.append(label);
+    const issue = document.createElement('button'); issue.type = 'submit'; issue.textContent = 'Issue one-day inventory key'; form.append(issue);
+    form.addEventListener('submit', e => { e.preventDefault(); clearSecret(); confirm('create_key', {subject:{member_id:m.id, stack:stack.value}, scopes:['containers:list'], ttl_days:1}); });
+    return form;
+  }
   const keySecret = get('key-secret');
   function clearSecret() { if (keySecret) { keySecret.querySelector('code').textContent = ''; keySecret.hidden = true; } }
   function renderKey(k) {
@@ -185,7 +195,7 @@
       } else if (payload.action === 'invite_member') {
         invite.querySelector('code').textContent=result.invite_token; invite.hidden=false; get('member-status').textContent='Invitation created.';
       } else if (payload.action === 'list_members') {
-        const list=get('members'); list.replaceChildren(); for(const m of result.members){const li=document.createElement('li'), button=document.createElement('button'); li.append(`${m.login} · ${m.role} · ${m.pending?'pending':'active'} `); button.type='button';button.textContent='Remove';button.addEventListener('click',()=>confirm('remove_member',{member_id:m.id}));li.append(button);list.append(li);} get('member-status').textContent='Member list updated.';
+        const list=get('members'); list.replaceChildren(); for(const m of result.members){const li=document.createElement('li'), button=document.createElement('button'); li.append(`${m.login} · ${m.role} · ${m.pending?'pending':'active'} `); button.type='button';button.textContent='Remove';button.addEventListener('click',()=>confirm('remove_member',{member_id:m.id}));li.append(button);if(!m.pending)li.append(memberReadKeyForm(m));list.append(li);} get('member-status').textContent='Member list updated.';
       } else if (payload.action === 'remove_member') {
         get('members').replaceChildren(); clearInvite(); get('member-status').textContent='Member removed. List members to refresh.';
       } else if (payload.action === 'create_key') {
