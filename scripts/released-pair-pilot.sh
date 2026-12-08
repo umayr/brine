@@ -49,9 +49,13 @@ pkl_sha=618f13955d755cafbfe8c9cba1d27635848cd49dbc6abffd398d2751db1231bf
 agent_version=0.8.1
 schema_sha=47a8dbdc127e947238308cb7a863122e6de128ee6d2e893c677d3117f36f0948
 if [[ ${PILOT_CANDIDATE:-} == true ]]; then
-  agent_version=0.13.1
-  dill_sha=a792cf6095d106747cd3bb7b471205ec8f9a48087eae42114a2655d20355d902
+  agent_version=0.15.0
+  dill_sha=bd6facdcc7a08f02e79314b312423adab82da0c163b979520ebd53e64e87d388
   schema_sha=2f2c1c622b9aa7f386c7d401bd912abe289a68554e1974da1bde0b6cceb6b413
+  if [[ ${PILOT_LEGACY_AGENT:-} == true ]]; then
+    agent_version=0.13.1
+    dill_sha=a792cf6095d106747cd3bb7b471205ec8f9a48087eae42114a2655d20355d902
+  fi
 fi
 curl -fsSL --retry 3 "https://github.com/umayr/dill/releases/download/v${agent_version}/dill-linux-amd64" -o "$root/dill"
 curl -fsSL --retry 3 https://github.com/apple/pkl/releases/download/0.31.1/pkl-linux-amd64 -o "$root/pkl"
@@ -72,8 +76,8 @@ bundled_version=$agent_version
 bundled_sha=$dill_sha
 if [[ ${PILOT_CANDIDATE:-} == true ]]; then
   image=brine-hardening-candidate:local
-  bundled_version=0.13.1
-  bundled_sha=a792cf6095d106747cd3bb7b471205ec8f9a48087eae42114a2655d20355d902
+  bundled_version=0.15.0
+  bundled_sha=bd6facdcc7a08f02e79314b312423adab82da0c163b979520ebd53e64e87d388
   grep -qx "ARG DILL_VERSION=$bundled_version" Dockerfile
   d build -t "$image" .
   echo "Candidate image: $(d image inspect --format '{{.Id}}' "$image"); source: $(git rev-parse HEAD)"
@@ -113,16 +117,7 @@ printf '::add-mask::%s\n::add-mask::%s\n' "$BRINE_AUTH_PASSWORD" "$BRINE_API_TOK
 engine_id=$(< /proc/sys/kernel/random/uuid)
 daemon_id=$(d info --format '{{.ID}}')
 [[ -n $daemon_id ]] || { echo 'Disposable Docker daemon did not report an ID' >&2; exit 1; }
-native_agent="$root/dill"
-if [[ ${PILOT_MONITOR_CANDIDATE:-} == true ]]; then
-  # This optional hosted test does not change the Dill bundled in the image.
-  [[ ${PILOT_CANDIDATE:-} == true && ${PILOT_MONITOR_REVISION:-} =~ ^[0-9a-f]{40}$ ]]
-  [[ $(git -C .pilot-dill rev-parse HEAD) == "$PILOT_MONITOR_REVISION" ]]
-  native_agent="$PWD/.pilot-dill/bin/dill"
-  [[ $("$native_agent" version) == "monitor-$PILOT_MONITOR_REVISION" ]]
-  echo "Testing packaged Brine with the prerelease Dill monitor at $PILOT_MONITOR_REVISION"
-fi
-agent=( "$native_agent" agent --https-dir "$root/agent" --https-listen "$PILOT_AGENT_ADDR"
+agent=( "$root/dill" agent --https-dir "$root/agent" --https-listen "$PILOT_AGENT_ADDR"
         --engine-socket /var/run/docker.sock --engine-id "$engine_id" --generation 1
         --daemon-id "$daemon_id" --https-staging-root "$root/stages"
         --https-staging-catalog "$root/catalog" --https-preview-state "$root/coordination"
