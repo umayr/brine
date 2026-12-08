@@ -62,6 +62,9 @@ func (d *webhookDispatcher) findStack(ctx context.Context, id string) (*store.St
 // Validate grants no browser identity. Source, quarantine, protected-state and
 // engine checks remain the runner's real gates, never a duplicate Dill planner.
 func (d *webhookDispatcher) Validate(ctx context.Context, t webhooks.Trigger) error {
+	if t.Action == "procedure" {
+		return d.validateProcedure(t)
+	}
 	if strings.HasPrefix(t.TargetID, "remote_") {
 		return d.validateRemote(ctx, t)
 	}
@@ -133,6 +136,9 @@ func (d *webhookDispatcher) Validate(ctx context.Context, t webhooks.Trigger) er
 }
 func (d *webhookDispatcher) WebhookOptions(ctx context.Context) ([]web.WebhookOption, error) {
 	out := []web.WebhookOption{}
+	if opt, ok := d.procedureOption(); ok {
+		out = append(out, opt)
+	}
 	if d.s.store == nil {
 		return out, webhooks.ErrUnsupported
 	}
@@ -179,6 +185,9 @@ func (d *webhookDispatcher) WebhookOptions(ctx context.Context) ([]web.WebhookOp
 	return out, nil
 }
 func (d *webhookDispatcher) Execute(ctx context.Context, t webhooks.Trigger, request webhooks.IncomingRequest) webhooks.TriggerResult {
+	if t.Action == "procedure" {
+		return d.executeProcedure(ctx, t, request)
+	}
 	if strings.HasPrefix(t.TargetID, "remote_") {
 		return d.executeRemote(ctx, t, request)
 	}

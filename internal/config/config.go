@@ -55,6 +55,8 @@ type Config struct {
 
 	WebhooksEnabled           bool
 	WebhooksDir               string
+	ProcedureSocket           string
+	ProcedureRevision         string
 	WebhooksKeyFile           string
 	WebhooksAllowPrivateCIDRs []string
 	WebhooksMaxPending        int
