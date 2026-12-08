@@ -1,0 +1,193 @@
+package auth
+
+import (
+	"bytes"
+	"crypto/sha256"
+	"encoding/hex"
+	"encoding/json"
+	"errors"
+	"io"
+	"net/http"
+	"sort"
+	"strings"
+	"time"
+)
+
+const scopedPrefix = "brk1_"
+const maxScopedKeys = 64
+
+type KeySummary struct {
+	ID      string    `json:"id"`
+	Scopes  []string  `json:"scopes"`
+	Expires time.Time `json:"expires"`
+}
+type storedKey struct {
+	KeySummary
+	Hash         string `json:"hash"`
+	OwnerBinding string `json:"owner_binding"`
+}
+type keyring struct {
+	Version int         `json:"version"`
+	Keys    []storedKey `json:"keys"`
+}
+
+func validScopes(scopes []string) bool {
+	if len(scopes) < 1 || len(scopes) > 2 {
+		return false
+	}
+	seen := map[string]bool{}
+	for _, s := range scopes {
+		if (s != "stacks:list" && s != "recipes:list") || seen[s] {
+			return false
+		}
+		seen[s] = true
+	}
+	return true
+}
+func readKeyring(s *credentialState) (keyring, error) {
+	s.selectAPIKeys()
+	b, exists, e := s.read()
+	if e != nil {
+		return keyring{}, ErrCredentialUnavailable
+	}
+	if !exists {
+		return keyring{Version: 1, Keys: []storedKey{}}, nil
+	}
+	var ring keyring
+	d := json.NewDecoder(bytes.NewReader(b))
+	d.DisallowUnknownFields()
+	if d.Decode(&ring) != nil || d.Decode(new(any)) != io.EOF || ring.Version != 1 || ring.Keys == nil || len(ring.Keys) > maxScopedKeys {
+		return keyring{}, ErrCredentialUnavailable
+	}
+	ids, hashes := map[string]bool{}, map[string]bool{}
+	for _, k := range ring.Keys {
+		_, e1 := hex.DecodeString(k.Hash)
+		_, e2 := hex.DecodeString(k.OwnerBinding)
+		if k.ID == "" || len(k.Hash) != 64 || len(k.OwnerBinding) != 64 || e1 != nil || e2 != nil || ids[k.ID] || hashes[k.Hash] || !validScopes(k.Scopes) || k.Expires.IsZero() {
+			return keyring{}, ErrCredentialUnavailable
+		}
+		ids[k.ID], hashes[k.Hash] = true, true
+	}
+	return ring, nil
+}
+func scopedHash(token string) string {
+	h := sha256.Sum256([]byte(token))
+	return hex.EncodeToString(h[:])
+}
+func keyManagementAction(a CredentialAction) bool {
+	return a == CreateScopedKey || a == ListScopedKeys || a == RevokeScopedKey
+}
+
+// Caller holds the authenticator mutex and validated the live owner, reauthentication,
+// and on-disk credentials digest under the directory lock. Only hashes reach disk.
+func (a *Authenticator) manageKey(s *credentialState, c CredentialChange) (CredentialResult, error) {
+	var result CredentialResult
+	ring, e := readKeyring(s)
+	if e != nil {
+		return result, e
+	}
+	binding := hex.EncodeToString(a.management.digest[:])
+	now := a.now()
+	active := make([]storedKey, 0, len(ring.Keys))
+	removed := false
+	for _, k := range ring.Keys {
+		if k.OwnerBinding != binding || !now.Before(k.Expires) {
+			continue
+		}
+		if c.Action == RevokeScopedKey && k.ID == c.KeyID {
+			removed = true
+			continue
+		}
+		active = append(active, k)
+	}
+	switch c.Action {
+	case ListScopedKeys:
+		summaries := make([]KeySummary, 0, len(active))
+		for _, k := range active {
+			summaries = append(summaries, k.KeySummary)
+		}
+		result.Keys = &summaries
+		return result, nil
+	case RevokeScopedKey:
+		if !removed {
+			return result, ErrCredentialNoChange
+		}
+	case CreateScopedKey:
+		if len(active) >= maxScopedKeys {
+			return result, ErrCredentialInput
+		}
+		secret, e := randomSecret(32)
+		if e != nil {
+			return result, ErrCredentialUnavailable
+		}
+		id, e := randomSecret(12)
+		if e != nil {
+			return result, ErrCredentialUnavailable
+		}
+		scopes := append([]string(nil), c.Scopes...)
+		sort.Strings(scopes)
+		summary := KeySummary{ID: id, Scopes: scopes, Expires: now.UTC().Add(time.Duration(c.TTLDays) * 24 * time.Hour)}
+		result.Key = &summary
+		result.Token = scopedPrefix + secret
+		active = append(active, storedKey{KeySummary: summary, Hash: scopedHash(result.Token), OwnerBinding: binding})
+	default:
+		return result, ErrCredentialInput
+	}
+	ring.Keys = active
+	data, e := json.Marshal(ring)
+	if e != nil || len(data) > 64*1024 {
+		return CredentialResult{}, ErrCredentialUnavailable
+	}
+	if e = s.write(data); e != nil {
+		if !errors.Is(e, errCredentialDurability) {
+			return CredentialResult{}, ErrCredentialUnavailable
+		}
+		result.DurabilityUncertain = true
+		a.management.uncertain = true
+	}
+	return result, nil
+}
+func (a *Authenticator) scopedIdentity(token string, r *http.Request) (id string, status int) {
+	if len(token) != len(scopedPrefix)+43 {
+		return "", http.StatusUnauthorized
+	}
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	m := a.management
+	if m == nil || m.fields != (ManagedFields{true, true, true}) {
+		return "", http.StatusUnauthorized
+	}
+	if m.uncertain {
+		return "", http.StatusServiceUnavailable
+	}
+	s, e := lockCredentialState(m.dir, false)
+	if e != nil {
+		return "", http.StatusServiceUnavailable
+	}
+	defer s.close()
+	data, exists, e := s.read()
+	if e != nil || !exists || sha256.Sum256(data) != m.digest {
+		return "", http.StatusServiceUnavailable
+	}
+	ring, e := readKeyring(s)
+	if e != nil {
+		return "", http.StatusServiceUnavailable
+	}
+	want := scopedHash(token)
+	binding := hex.EncodeToString(m.digest[:])
+	for _, k := range ring.Keys {
+		if k.Hash != want || k.OwnerBinding != binding || !a.now().Before(k.Expires) {
+			continue
+		}
+		if r.Method == http.MethodGet && r.URL.RawPath == "" && r.URL.RawQuery == "" {
+			path := strings.TrimSuffix(r.URL.Path, "/")
+			for _, scope := range k.Scopes {
+				if (scope == "stacks:list" && path == "/api/stacks") || (scope == "recipes:list" && path == "/api/recipes") {
+					return "key:" + k.ID, http.StatusOK
+				}
+			}
+		}
+		return "", http.StatusForbidden
+	}
+	return "", http.StatusUnauthorized
+}

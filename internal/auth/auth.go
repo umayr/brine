@@ -17,6 +17,7 @@ import (
 	"net"
 	"net/http"
 	"net/url"
+	"path"
 	"strings"
 	"sync"
 	"time"
@@ -166,13 +167,22 @@ func (a *Authenticator) Middleware(next http.Handler) http.Handler {
 			next.ServeHTTP(w, r.WithContext(withInfo(r.Context(), requestInfo{method: "none", user: "dev"})))
 			return
 		}
-		if isPublicPath(r.URL.Path) {
+		if r.URL.RawPath == "" && path.Clean(r.URL.Path) == r.URL.Path && isPublicPath(r.URL.Path) {
 			next.ServeHTTP(w, r)
 			return
 		}
 
 		if token := bearerToken(r); token != "" {
 			user, valid := a.tokenIdentity(token)
+			if !valid && strings.HasPrefix(token, scopedPrefix) {
+				id, status := a.scopedIdentity(token, r)
+				if status != http.StatusOK {
+					writeJSONError(w, status, "scoped API key not admitted")
+					return
+				}
+				next.ServeHTTP(w, r.WithContext(withInfo(r.Context(), requestInfo{method: "scoped", user: id})))
+				return
+			}
 			if !valid {
 				writeJSONError(w, http.StatusUnauthorized, "invalid API token")
 				return
@@ -242,7 +252,7 @@ func localDevRequest(r *http.Request) bool {
 // Authenticated reports an authenticated session or bearer token, excluding no-auth mode.
 func Authenticated(r *http.Request) bool {
 	info, ok := r.Context().Value(ctxKey{}).(requestInfo)
-	return ok && (info.method == "cookie" || info.method == "bearer")
+	return ok && (info.method == "cookie" || info.method == "bearer" || info.method == "scoped")
 }
 
 // CookieAuthenticated reports whether middleware authenticated this request by cookie.
