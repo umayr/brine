@@ -12,6 +12,8 @@ import (
 	"golang.org/x/sys/unix"
 )
 
+const maxCredentialDocumentBytes = 64 * 1024
+
 var errCredentialState = errors.New("unsafe or unavailable credential state")
 
 // Linux and macOS support these descriptor-relative primitives. Do not substitute
@@ -113,8 +115,8 @@ func (s *credentialState) read() ([]byte, bool, error) {
 	if unix.Fstat(fd, &before) != nil || !credentialFileSafe(&before) || !credentialACLSafe(fd) {
 		return nil, false, errCredentialState
 	}
-	data, err := io.ReadAll(io.LimitReader(f, 64*1024+1))
-	if err != nil || len(data) > 64*1024 || unix.Fstat(fd, &after) != nil || !credentialFileSafe(&after) || before.Size != after.Size || before.Mtim != after.Mtim || !credentialACLSafe(fd) {
+	data, err := io.ReadAll(io.LimitReader(f, maxCredentialDocumentBytes+1))
+	if err != nil || len(data) > maxCredentialDocumentBytes || unix.Fstat(fd, &after) != nil || !credentialFileSafe(&after) || before.Size != after.Size || before.Mtim != after.Mtim || !credentialACLSafe(fd) {
 		return nil, false, errCredentialState
 	}
 	s.loaded = &after
@@ -143,7 +145,7 @@ func (s *credentialState) unchanged() bool {
 }
 
 func (s *credentialState) write(data []byte) error {
-	if !credentialDirSafe(int(s.dir.Fd()), true) {
+	if len(data) > maxCredentialDocumentBytes || !credentialDirSafe(int(s.dir.Fd()), true) {
 		return errCredentialState
 	}
 	n, err := randomSecret(18)

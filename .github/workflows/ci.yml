@@ -26,6 +26,13 @@ jobs:
         run: |
           npm ci
           npm run build:web
+      - name: Test TypeScript SDK against Brine
+        run: |
+          go build -o "$RUNNER_TEMP/brine-sdk-check" ./cmd/brine
+          cd sdk
+          npm ci
+          npm test
+          node scripts/check-process.mjs "$RUNNER_TEMP/brine-sdk-check"
       - name: Browser regression tests
         run: |
           npx playwright install --with-deps chromium
