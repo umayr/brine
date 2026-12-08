@@ -77,6 +77,21 @@ test('a disconnected deployment can be looked up again without resubmitting', as
     await page.getByRole('link', { name: 'Refresh status' }).click();
     await expect(page.getByRole('alert')).toContainText('Unverified status reply');
     expect(requests).toEqual(Array(6).fill(['GET', statusURL]));
+
+    await page.unroute('http://remote.test/**');
+    const reconcileURL = 'http://remote.test/remote/deployment/recover';
+    let reconciliation;
+    await page.route('http://remote.test/**', route => {
+      const req = route.request();
+      if (req.method() === 'POST') reconciliation = [req.url(), Object.fromEntries(new URLSearchParams(req.postData()))];
+      return route.fulfill({ contentType: 'text/html', path: path.join(dir, 'prepared.html') });
+    });
+    await page.goto(statusURL);
+    await expect(page.getByRole('button', { name: 'Check and fence request' })).toHaveCount(0);
+    await page.getByRole('button', { name: 'Verify original request' }).click();
+    await expect(page).toHaveURL(reconcileURL);
+    expect(reconciliation).toEqual([reconcileURL, { _csrf: 'synthetic-csrf', host: 'demo', id, confirm: 'verify-prepared-status' }]);
+    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(320);
   } finally {
     fs.rmSync(dir, { recursive: true, force: true });
   }

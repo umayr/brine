@@ -109,7 +109,8 @@ func TestRemoteDeploymentReviewStageCreateStatus(t *testing.T) {
 	var operationID atomic.Value
 	var fenceCalls, fenceState, manualFenceState atomic.Int32
 	var partial atomic.Bool
-	var statusGETs atomic.Int32
+	var statusGETs, preparedStatusCase atomic.Int32
+	preparedRequestID := strings.Repeat("1", 32)
 	journal, stranded, unknown := strings.Repeat("d", 32), strings.Repeat("e", 32), strings.Repeat("f", 32)
 	unbound := strings.Repeat("9", 32)
 	var unboundGETs atomic.Int32
@@ -406,6 +407,26 @@ func TestRemoteDeploymentReviewStageCreateStatus(t *testing.T) {
 			if r.Header.Get("X-Dill-Journal-Id") != "" {
 				w.Header().Set("X-Dill-Journal-Id", journal)
 			}
+			if r.URL.Path == "/v1/deploy/operations/"+preparedRequestID {
+				statusGETs.Add(1)
+				if r.Method != http.MethodGet || r.Header.Get("X-Dill-Journal-Id") != journal {
+					t.Error("prepared lookup did not use exact journal GET")
+				}
+				state, effects, op := "succeeded", "complete", "op_"+preparedRequestID
+				switch preparedStatusCase.Load() {
+				case 1:
+					w.WriteHeader(http.StatusNotFound)
+					return
+				case 2:
+					state, effects, op = "unknown", "unknown", ""
+				case 3:
+					state, effects = "failed", "partial"
+				case 4:
+					w.Header().Set("X-Dill-Journal-Id", strings.Repeat("8", 32))
+				}
+				fmt.Fprintf(w, `{"requestId":%q,"stack":"prepared-fixture","state":%q,"effects":%q,"operationId":%q}`, preparedRequestID, state, effects, op)
+				return
+			}
 			id, _ := operationID.Load().(string)
 			if id == "" || r.URL.Path != "/v1/deploy/operations/"+id {
 				t.Error("unexpected route")
@@ -643,8 +664,8 @@ func TestRemoteDeploymentReviewStageCreateStatus(t *testing.T) {
 		}
 	})
 	resolveManual(partialID)
-	t.Run("prepared-intent-cannot-use-fence", func(t *testing.T) {
-		id := strings.Repeat("1", 32)
+	t.Run("prepared-intent-verifies-exact-status-without-fence", func(t *testing.T) {
+		id := preparedRequestID
 		intent := store.ManualDeploymentIntent{Host: "demo", Target: targetDigest(row), Stack: "prepared-fixture", Mode: store.ManualPreparedUpdate,
 			Request: id, PriorRequest: partialID, Journal: journal, Stage: stage, Manifest: strings.Repeat("a", 64),
 			Selection: "sha256:" + strings.Repeat("b", 64), CandidateDigest: "sha256:" + strings.Repeat("c", 64)}
@@ -656,6 +677,31 @@ func TestRemoteDeploymentReviewStageCreateStatus(t *testing.T) {
 		saved, err := fs.GetManualIntent(id)
 		if w.Code != http.StatusConflict || err != nil || saved != intent || statusGETs.Load() != beforeGET || fenceCalls.Load() != beforeFence || calls.Load() != beforeApply {
 			t.Fatal("prepared request was not refused on ordinary recovery", w.Code, err)
+		}
+		form := url.Values{"_csrf": {"wrong"}, "host": {"demo"}, "id": {id}, "confirm": {"verify-prepared-status"}}
+		invoke("POST", deployPath+"/recover", form)
+		if statusGETs.Load() != beforeGET {
+			t.Fatal("bad CSRF reached target")
+		}
+		form.Set("_csrf", csrf)
+		w = invoke("GET", deployPath+"?host=demo&id="+id, nil)
+		saved, err = fs.GetManualIntent(id)
+		if err != nil || saved.Resolved || !strings.Contains(w.Body.String(), "Verify original request") || strings.Contains(w.Body.String(), "Check and fence request") {
+			t.Fatal("refresh changed local state or offered a target fence")
+		}
+		for _, c := range []int32{1, 2, 3, 4, 0} {
+			preparedStatusCase.Store(c)
+			w = invoke("POST", deployPath+"/recover", form)
+			saved, err = fs.GetManualIntent(id)
+			if w.Code != 200 || err != nil || saved.Resolved != (c == 0) {
+				t.Fatalf("incorrect recovery resolution for fixture case %d: HTTP %d, %v", c, w.Code, err)
+			}
+			if (c == 1 || c == 4) && !strings.Contains(w.Body.String(), "Status unavailable") {
+				t.Fatal("unavailable outcome was presented as known")
+			}
+		}
+		if statusGETs.Load() != beforeGET+6 || fenceCalls.Load() != beforeFence || calls.Load() != beforeApply {
+			t.Fatal("prepared verification sent an unexpected request")
 		}
 	})
 	partial.Store(false)

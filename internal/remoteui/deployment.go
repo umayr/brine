@@ -71,19 +71,19 @@ func (p *deploymentPage) showGenericStatus(status agentclient.DeploymentStatus) 
 }
 
 type deploymentPage struct {
-	ManualIntents                []store.ManualDeploymentIntent
-	ManualRecover                bool
-	CSRF, Host, Stack, ID, Error string
-	Review                       *projectreview.Preview
-	Plan                         *dill.PreflightResult
-	Status                       *agentclient.DeploymentStatus
-	Mode                         string
-	GitSettings                  bool
-	Branch, Source, Target       string
-	GitPolicy                    *store.RemoteGitPolicy
-	JournalCapacityLow           bool
-	Attended                     bool
-	Evidence                     string
+	ManualIntents                  []store.ManualDeploymentIntent
+	ManualRecover, PreparedRecover bool
+	CSRF, Host, Stack, ID, Error   string
+	Review                         *projectreview.Preview
+	Plan                           *dill.PreflightResult
+	Status                         *agentclient.DeploymentStatus
+	Mode                           string
+	GitSettings                    bool
+	Branch, Source, Target         string
+	GitPolicy                      *store.RemoteGitPolicy
+	JournalCapacityLow             bool
+	Attended                       bool
+	Evidence                       string
 }
 
 func NewDeployment(a *auth.Authenticator, registry *targetregistry.Registry, stacks store.StackStore) (*Deployment, error) {
@@ -316,8 +316,13 @@ func (h *Deployment) serveAdmitted(w http.ResponseWriter, r *http.Request, lease
 			var status agentclient.DeploymentStatus
 			if saved != nil {
 				p.Stack = saved.Stack
-				p.ManualRecover = !saved.Resolved
+				prepared := saved.Mode == store.ManualPreparedUpdate
+				p.ManualRecover = !saved.Resolved && !prepared
+				p.PreparedRecover = !saved.Resolved && prepared
 				status, err = c.JournalDeploymentStatus(ctx, epoch, saved.Request, saved.Stack, saved.Journal)
+				if err == nil && prepared && !preparedStatusMatches(status) {
+					err = agentclient.ErrProtocol
+				}
 				if err == nil {
 					p.Status = &status
 				}
@@ -644,6 +649,7 @@ func IsDeploymentPath(path string) bool {
 
 var deploymentView = template.Must(template.New("deployment").Parse(`<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Remote deployment</title><main><h1>Remote deployment</h1><p><a href="/remote">Remote hosts</a></p>
 {{range .ManualIntents}}<p>Unresolved {{.Mode}} for <bdi>{{.Stack}}</bdi>: <a href="/remote/deployment?host={{.Host|urlquery}}&amp;id={{.Request|urlquery}}">Recover exact request {{.Request}}</a></p>{{end}}
+{{if .PreparedRecover}}<form method="post" action="/remote/deployment/recover"><input type="hidden" name="_csrf" value="{{.CSRF}}"><input type="hidden" name="host" value="{{.Host}}"><input type="hidden" name="id" value="{{.ID}}"><p>Checks Dill’s original request and updates Brine’s recovery record only if the result can be reconciled. Does not fence or retry the update.</p><button name="confirm" value="verify-prepared-status">Verify original request</button></form>{{end}}
 {{if .ManualRecover}}<form method="post" action="/remote/deployment/recover"><input type="hidden" name="_csrf" value="{{.CSRF}}"><input type="hidden" name="host" value="{{.Host}}"><input type="hidden" name="id" value="{{.ID}}"><label><input type="checkbox" name="confirm" value="check-and-fence" required> Check the original journal and prevent this request starting if not admitted. This does not cancel admitted operations or retry them.</label><button>Check and fence request</button></form>{{end}}
 {{if .Error}}<p role="alert">{{.Error}}</p>{{end}}{{if .JournalCapacityLow}}<p role="alert">Dill's journal is nearing its size limit. Preserve the journal; do not delete it to make room.</p>{{end}}<p>Target: <bdi>{{.Host}}</bdi></p>
 {{if and .ID (not .Review) (or (not .Attended) (not .Plan))}}<p><label for="deployment-request-id">Request ID</label><br><input type="text" id="deployment-request-id" value="{{.ID}}" readonly size="34" style="max-width:100%;box-sizing:border-box" aria-describedby="deployment-request-help"></p>
