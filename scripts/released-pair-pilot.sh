@@ -113,7 +113,16 @@ printf '::add-mask::%s\n::add-mask::%s\n' "$BRINE_AUTH_PASSWORD" "$BRINE_API_TOK
 engine_id=$(< /proc/sys/kernel/random/uuid)
 daemon_id=$(d info --format '{{.ID}}')
 [[ -n $daemon_id ]] || { echo 'Disposable Docker daemon did not report an ID' >&2; exit 1; }
-agent=( "$root/dill" agent --https-dir "$root/agent" --https-listen "$PILOT_AGENT_ADDR"
+native_agent="$root/dill"
+if [[ ${PILOT_MONITOR_CANDIDATE:-} == true ]]; then
+  # This optional hosted test does not change the Dill bundled in the image.
+  [[ ${PILOT_CANDIDATE:-} == true && ${PILOT_MONITOR_REVISION:-} =~ ^[0-9a-f]{40}$ ]]
+  [[ $(git -C .pilot-dill rev-parse HEAD) == "$PILOT_MONITOR_REVISION" ]]
+  native_agent="$PWD/.pilot-dill/bin/dill"
+  [[ $("$native_agent" version) == "monitor-$PILOT_MONITOR_REVISION" ]]
+  echo "Testing packaged Brine with the prerelease Dill monitor at $PILOT_MONITOR_REVISION"
+fi
+agent=( "$native_agent" agent --https-dir "$root/agent" --https-listen "$PILOT_AGENT_ADDR"
         --engine-socket /var/run/docker.sock --engine-id "$engine_id" --generation 1
         --daemon-id "$daemon_id" --https-staging-root "$root/stages"
         --https-staging-catalog "$root/catalog" --https-preview-state "$root/coordination"

@@ -204,7 +204,7 @@ func (h *Handler) serve(w http.ResponseWriter, r *http.Request) {
 		defer cancelRead()
 	} else if r.Method == http.MethodGet && r.URL.Path == containerMemoryPath {
 		var cancelRead context.CancelFunc
-		ctx, cancelRead = context.WithTimeout(ctx, 5*time.Second)
+		ctx, cancelRead = context.WithTimeout(ctx, 8*time.Second)
 		defer cancelRead()
 	} else if r.Method == http.MethodPost && r.URL.Path == "/remote/logs" {
 		follow := r.PostForm.Get("follow") == "yes"

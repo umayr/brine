@@ -31,7 +31,7 @@ func (c *Client) ReadContainerMemory(ctx context.Context, epoch, containerID str
 	if err != nil {
 		return ContainerMemory{}, err
 	}
-	ctx, cancel := context.WithTimeout(ctx, 3*time.Second)
+	ctx, cancel := context.WithTimeout(ctx, 5*time.Second)
 	defer cancel()
 	caps, err := c.Capabilities(ctx, epoch)
 	if err != nil {

@@ -18,11 +18,38 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        candidate: ['false', 'true']
+        include:
+          - candidate: 'false'
+            monitor_candidate: 'false'
+          - candidate: 'true'
+            monitor_candidate: 'false'
+          - candidate: 'true'
+            monitor_candidate: 'true'
     env:
       PILOT_CANDIDATE: ${{ matrix.candidate }}
+      PILOT_MONITOR_CANDIDATE: ${{ matrix.monitor_candidate }}
+      PILOT_MONITOR_REVISION: 53fb0637d016c3065be6c52a2778f4305d0e4114
     steps:
       - uses: actions/checkout@v4
+      - if: matrix.monitor_candidate == 'true'
+        uses: actions/checkout@v4
+        with:
+          repository: umayr/dill
+          ref: ${{ env.PILOT_MONITOR_REVISION }}
+          path: .pilot-dill
+          persist-credentials: false
+      - if: matrix.monitor_candidate == 'true'
+        uses: actions/setup-go@v5
+        with:
+          go-version-file: .pilot-dill/go.mod
+          cache: false
+      - if: matrix.monitor_candidate == 'true'
+        name: Build exact Dill monitor candidate
+        working-directory: .pilot-dill
+        run: |
+          test "$(git rev-parse HEAD)" = "$PILOT_MONITOR_REVISION"
+          make build VERSION="monitor-$PILOT_MONITOR_REVISION"
+          sha256sum bin/dill
       - uses: actions/setup-node@v4
         with:
           node-version: '22'
