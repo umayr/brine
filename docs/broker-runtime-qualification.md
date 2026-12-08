@@ -135,6 +135,12 @@ certificate proxy. No provider value or session credential is printed/exported.
   leases, destructive cleanup or automatic rollout.
 
 
+## Rerun the native Infisical provider check
+
+From the Brine checkout, run `BRINE_DISPOSABLE_DOCKER_CONTEXT=<dedicated-context> bash scripts/qualify-infisical.sh`. Use a disposable Linux Docker engine and Compose v2+; the harness pulls public images. It provisions a digest-pinned Infisical 0.167.16, PostgreSQL and Redis on a unique internal network, with no published ports or host mounts. It creates its own organization, project and viewer machine identity, runs the Go provider in the same network namespace, then removes the Compose project and volumes. It does not accept an existing provider URL or account.
+
+The assertions exercise Universal Auth through a fixture TLS terminator, read an exact pinned revision, distinguish a missing secret, revoke the client secret, then require denial with no value returned. This is provider qualification; it does not perform a browser deploy or verify broker recovery. See the separate operator-path evidence below.
+
 ## Separately hosted Infisical integration
 
 An actual Infisical v0.167.16 instance with dedicated PostgreSQL/Redis and verified
