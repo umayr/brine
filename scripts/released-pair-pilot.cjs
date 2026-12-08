@@ -1,6 +1,7 @@
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const { execFileSync } = require('node:child_process');
+const { createHash } = require('node:crypto');
 const { setTimeout: delay } = require('node:timers/promises');
 const { chromium } = require('playwright');
 
@@ -30,9 +31,22 @@ const afterRemoval = process.argv[2] === '--after-removal-restart';
 const agentOffline = process.argv[2] === '--while-agent-offline';
 const afterRestart = process.argv[2] === '--after-restart' || afterRemoval;
 const checkpoint = process.env.PILOT_CHECKPOINT;
+const preparedPhase = process.argv[2]?.startsWith('--prepared-') ? process.argv[2] : '';
+const preparedProject = image => `amends "dill.pkl"
+config {
+  name = "${name}"
+  engine = "docker"
+  services { ["web"] { image = "${image}"; pullPolicy = "never" } }
+}
+`;
 
 async function run() {
-  if (!afterRestart && !pairOnly && !agentOffline) await createWorkspace();
+  if (preparedPhase) {
+    assert.ok(process.env.PILOT_PREPARED === 'true' && process.env.PILOT_CANDIDATE === 'true');
+    assert.match(name, /^brine-pilot-[a-f0-9]{12}-manual$/);
+    for (const image of [process.env.PILOT_OLD_IMAGE, process.env.PILOT_NEW_IMAGE]) assert.match(image, /^docker\.io\/library\/alpine@sha256:[a-f0-9]{64}$/);
+    if (preparedPhase === '--prepared-seed') await createWorkspace(preparedProject(process.env.PILOT_OLD_IMAGE));
+  } else if (!afterRestart && !pairOnly && !agentOffline) await createWorkspace(project('pilot-v1'));
   const browser = await chromium.launch();
   try {
     await exercise(await browser.newPage());
@@ -41,10 +55,10 @@ async function run() {
   }
 }
 
-async function createWorkspace() {
+async function createWorkspace(pkl) {
   const created = await fetch(`${base}/api/stacks/`, {
     method: 'POST', headers: { ...api, 'Content-Type': 'application/json' },
-    body: JSON.stringify({ name, pkl_content: project('pilot-v1') }),
+    body: JSON.stringify({ name, pkl_content: pkl }),
   });
   assert.ok(created.ok, `create fixture workspace: HTTP ${created.status}`);
   const added = await fetch(`${base}/api/stacks/${name}/files/dill.pkl`, {
@@ -152,7 +166,7 @@ async function exercise(page) {
       return result.textContent();
     }
 
-    async function review(label, interrupt, deferStatus) {
+    async function stagePreview() {
       await page.goto(deployURL);
       await page.getByLabel('Brine project name').fill(name);
       await page.getByRole('button', { name: 'Review project files' }).click();
@@ -160,7 +174,95 @@ async function exercise(page) {
       await page.getByLabel('Send these exact files and request a preview').check();
       await page.getByRole('button', { name: 'Stage and preview' }).click();
       await page.getByRole('heading', { name: `Deployment preview for ${name}` }).waitFor();
+    }
+    async function review(label, interrupt, deferStatus) {
+      await stagePreview();
       return confirm(label, interrupt, deferStatus);
+    }
+
+    if (preparedPhase) {
+      const container = () => docker('container', 'inspect', '--format', '{{.Id}} {{.Image}}', `${name}_web`).split(' ');
+      const network = () => docker('network', 'inspect', '--format', '{{.Id}}', name);
+      const journalDigest = () => createHash('sha256').update(fs.readFileSync(process.env.PILOT_JOURNAL)).digest('hex');
+      if (preparedPhase === '--prepared-seed') {
+        await review('Create stack');
+        const old = container();
+        assert.equal(old[1], docker('image', 'inspect', '--format', '{{.Id}}', process.env.PILOT_OLD_IMAGE));
+        const updated = await fetch(`${base}/api/stacks/${name}/`, {
+          method: 'PUT', headers: { ...api, 'Content-Type': 'application/json' },
+          body: JSON.stringify({ pkl_content: preparedProject(process.env.PILOT_NEW_IMAGE) }),
+        });
+        assert.ok(updated.ok, `change pinned fixture image: HTTP ${updated.status}`);
+        await stagePreview();
+        await page.getByRole('button', {name: 'Prepare exact update'}).click();
+        await page.getByText(/does not support prepared updates with original-request recovery/).waitFor();
+        assert.deepEqual(container(), old);
+        fs.writeFileSync(checkpoint, JSON.stringify({ old, bridge: network() }), { mode: 0o600 });
+        console.log('Prepared support disabled: browser refused preparation and original container is unchanged.');
+        return;
+      }
+      const saved = JSON.parse(fs.readFileSync(checkpoint, 'utf8'));
+      assert.equal(network(), saved.bridge);
+      if (preparedPhase === '--prepared-apply') {
+        assert.deepEqual(container(), saved.old);
+        await stagePreview();
+        await page.getByRole('button', {name: 'Prepare exact update'}).click();
+        await page.getByRole('heading', {name: `Prepared update for ${name}`}).waitFor();
+        await page.getByText(process.env.PILOT_NEW_IMAGE, {exact:true}).waitFor();
+        assert.deepEqual(container(), saved.old, 'preparation changed the container');
+        assert.equal(await page.locator('form[action="/remote/deployment/create"]').count(), 0);
+        const form = page.locator('form[action="/remote/deployment/apply-prepared"]');
+        const statusURL = new URL(await page.getByRole('link', {name:'Open status link'}).getAttribute('href'), base);
+        const id = statusURL.searchParams.get('id');
+        assert.match(id, /^[a-f0-9]{32}$/);
+        assert.equal(await form.locator('input[name=id]').inputValue(), id);
+        const routePath = '**/remote/deployment/apply-prepared';
+        let submissions = 0;
+        await page.route(routePath, async route => {
+          submissions++;
+          try {
+            await route.fetch({ maxRetries: 0, timeout: 365_000 });
+          } finally {
+            await route.abort('connectionclosed');
+          }
+        });
+        await form.getByRole('checkbox').check();
+        await Promise.all([
+          page.waitForEvent('requestfailed', { predicate: r => r.method() === 'POST' && r.url().endsWith('/remote/deployment/apply-prepared'), timeout: 370_000 }),
+          form.getByRole('button', {name: 'Apply prepared update'}).click({ noWaitAfter: true }),
+        ]);
+        assert.equal(submissions, 1);
+        const replacement = container();
+        assert.notEqual(replacement[0], saved.old[0]);
+        assert.equal(replacement[1], docker('image', 'inspect', '--format', '{{.Id}}', process.env.PILOT_NEW_IMAGE));
+        assert.equal(network(), saved.bridge);
+        fs.writeFileSync(checkpoint, JSON.stringify({ ...saved, replacement, id, statusURL: statusURL.href, journalDigest: journalDigest() }), { mode: 0o600 });
+        console.log('Prepared confirmation replaced only the reviewed image; Chromium did not receive the submit response.');
+        return;
+      }
+      assert.ok(['--prepared-offline', '--prepared-restart'].includes(preparedPhase));
+      assert.match(saved.id, /^[a-f0-9]{32}$/);
+      let posts = 0;
+      page.on('request', r => { if (r.method() === 'POST' && new URL(r.url()).pathname.startsWith('/remote/deployment')) posts++; });
+      const url = new URL(saved.statusURL);
+      const expected = new URL(deployURL);
+      expected.searchParams.set('id', saved.id);
+      assert.equal(url.href, expected.href);
+      const lookup = await page.goto(url.href);
+      assert.equal(lookup.request().method(), 'GET');
+      if (preparedPhase === '--prepared-offline') {
+        await page.getByText(/Status unavailable.*does not mean the deployment had no effect/).waitFor();
+        assert.equal(await page.getByText(/State succeeded|State failed/).count(), 0);
+      } else {
+        await page.getByText(/State succeeded · Effects complete/).waitFor();
+      }
+      assert.equal(await page.getByRole('textbox', {name:'Request ID'}).inputValue(), saved.id);
+      assert.equal(posts, 0);
+      assert.deepEqual(container(), saved.replacement);
+      assert.equal(network(), saved.bridge);
+      assert.equal(journalDigest(), saved.journalDigest, 'status lookup or restart modified deployment journal');
+      console.log(`Prepared exact request ${preparedPhase === '--prepared-offline' ? 'unavailable during outage' : 'verified after original-agent restart'}; no replay and unchanged Docker identities.`);
+      return;
     }
 
     if (!afterRestart) {

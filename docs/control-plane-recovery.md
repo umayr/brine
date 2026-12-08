@@ -41,3 +41,9 @@ For registry-specific strict-open and uncertain initialization behavior, see [ta
 Run **Plan** again against the current source and target. An earlier local Plan’s input tag is scoped to the Brine process that issued it. A Deploy request carrying that tag after a restart or managed-input change is rejected before launch. The tag is an optional stale-input check, not approval, a saved executable plan, or proof that live target state and external dependencies stayed unchanged.
 
 If the original Deploy was interrupted or its response was lost, a new plan cannot resolve that request’s outcome. Inspect the original target and any retained request or attempt evidence before deciding what to do next. Do not resubmit just because the old tag expired.
+
+## Prepared remote updates (prerelease qualification)
+
+This path requires a compatible, explicitly configured managed Dill agent; the bundled Dill v0.15.0 is not sufficient. Brine records the original request and candidate digest before submission. After an uncertain response, use **Verify original request** with the saved request ID on the original target. This checks Dill’s journal by GET and never fences, retries, or falls back to ordinary update. Missing status does not prove no effect. An unknown or partial outcome leaves the stack blocked; inspect the original agent and its journal before taking further action.
+
+Once a prepared intent is recorded, an older Brine cannot read the manual deployment ledger, even if the intent has resolved. Older Dill also refuses a journal after the first prepared admission. Do not roll either binary back over those stores or delete records to restore write access. Preserve both stores and recover with compatible binaries.

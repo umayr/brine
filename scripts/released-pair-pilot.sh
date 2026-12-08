@@ -9,7 +9,7 @@ fi
 unset DOCKER_HOST DOCKER_CONTEXT
 d() { docker --context default "$@"; }
 baseline=$(d ps -aq) || exit 1
-if [[ -n $baseline ]]; then
+if [[ -n $baseline && ${PILOT_PREPARED:-} != true ]]; then
   echo 'Refusing to run on a Docker daemon with existing containers.' >&2
   exit 1
 fi
@@ -22,7 +22,10 @@ if d volume inspect "$volume" >/dev/null 2>&1; then
 fi
 pilot_names=("$PILOT_RESOURCE_PREFIX-manual" "$PILOT_RESOURCE_PREFIX-pause" "$PILOT_RESOURCE_PREFIX-witness")
 for name in "${pilot_names[@]}"; do
-  if d network inspect "$name" >/dev/null 2>&1 || d volume inspect "$name" >/dev/null 2>&1; then
+  existing=$(d ps -aq --filter "label=dill.stack=$name")
+  # Refuse even an unlabelled or stopped conflicting managed container name.
+  if [[ -n $existing ]] || d container inspect "${name}_web" >/dev/null 2>&1 ||
+    d network inspect "$name" >/dev/null 2>&1 || d volume inspect "$name" >/dev/null 2>&1; then
     echo 'Refusing conflicting pilot resource name' >&2; exit 1
   fi
 done
@@ -69,6 +72,19 @@ unzip -p "$root/schema.zip" dill.pkl > "$PILOT_SCHEMA"
 test -s "$PILOT_SCHEMA"
 chmod 700 "$root/dill" "$root/pkl"
 [[ $("$root/dill" version) == "v$agent_version" ]]
+if [[ ${PILOT_PREPARED:-} == true ]]; then
+  [[ ${PILOT_CANDIDATE:-} == true && ${PILOT_LEGACY_AGENT:-} != true ]]
+  # A source-build agent is test-only; the package assertion below still uses v0.15.0.
+  prepared_src=${PILOT_PREPARED_SOURCE:?missing isolated Dill checkout}
+  prepared_ref=44fba0a887dbf972cbc19a01faa7c139351c472f
+  [[ $(git -C "$prepared_src" rev-parse HEAD) == "$prepared_ref" ]]
+  [[ -z $(git -C "$prepared_src" status --porcelain) ]]
+  (cd "$prepared_src" && go build -tags containers_image_openpgp,exclude_graphdriver_devicemapper,exclude_graphdriver_btrfs -o "$root/dill" ./cmd/dill)
+  git -C "$prepared_src" show "$prepared_ref:dill.pkl" > "$PILOT_SCHEMA"
+  printf '%s  %s\n' 6540fa9b2e31a0f1baf02db6dc7bb31053bde631293c9b58f9ee46af226ee6a9 "$PILOT_SCHEMA" | sha256sum --check
+  dill_sha=$(sha256sum "$root/dill" | awk '{print $1}')
+  echo "Prepared qualification agent source: $prepared_ref"
+fi
 # Historical image retains its original pair. Candidate uses its real released
 # pair and separately provisioned deployment custody; no monitor fallback.
 echo "Brine fixture image: $image; remote Dill agent sha256:$dill_sha"
@@ -87,6 +103,14 @@ fi
 [[ $(d run --rm --entrypoint /usr/local/bin/dill "$image" version) == "v$bundled_version" ]]
 [[ $(d run --rm --entrypoint sha256sum "$image" /usr/local/bin/dill | awk '{print $1}') == "$bundled_sha" ]]
 d pull docker.io/library/alpine:3.22
+if [[ ${PILOT_PREPARED:-} == true ]]; then
+  d pull docker.io/library/alpine:3.19
+  old_repo=$(d image inspect --format '{{index .RepoDigests 0}}' docker.io/library/alpine:3.19)
+  new_repo=$(d image inspect --format '{{index .RepoDigests 0}}' docker.io/library/alpine:3.22)
+  export PILOT_OLD_IMAGE="docker.io/library/alpine@${old_repo#*@}"
+  export PILOT_NEW_IMAGE="docker.io/library/alpine@${new_repo#*@}"
+  [[ $PILOT_OLD_IMAGE =~ @sha256:[a-f0-9]{64}$ && $PILOT_NEW_IMAGE =~ @sha256:[a-f0-9]{64}$ && $PILOT_OLD_IMAGE != "$PILOT_NEW_IMAGE" ]]
+fi
 mkdir -m 700 "$root"/{stages,catalog,coordination,operations}
 d volume create --label "brine.pilot=$PILOT_RESOURCE_PREFIX" "$volume" >/dev/null
 volume_created=true
@@ -117,14 +141,25 @@ printf '::add-mask::%s\n::add-mask::%s\n' "$BRINE_AUTH_PASSWORD" "$BRINE_API_TOK
 engine_id=$(< /proc/sys/kernel/random/uuid)
 daemon_id=$(d info --format '{{.ID}}')
 [[ -n $daemon_id ]] || { echo 'Disposable Docker daemon did not report an ID' >&2; exit 1; }
+if [[ ${PILOT_PREPARED:-} == true ]]; then
+  [[ $daemon_id == "${PILOT_PREPARED_DAEMON:?missing pre-checkout Docker identity}" ]]
+fi
 agent=( "$root/dill" agent --https-dir "$root/agent" --https-listen "$PILOT_AGENT_ADDR"
         --engine-socket /var/run/docker.sock --engine-id "$engine_id" --generation 1
         --daemon-id "$daemon_id" --https-staging-root "$root/stages"
         --https-staging-catalog "$root/catalog" --https-preview-state "$root/coordination"
         --https-preview-pkl "$root/pkl" --https-apply-state "$root/operations" )
 if [[ ${PILOT_CANDIDATE:-} == true ]]; then
-  openssl rand -base64 32 | tr -- '+/' '-_' | tr -d '=\n' > "$root/deploy-token"
-  agent+=( --https-deploy-token-file "$root/deploy-token" )
+  fixture_deploy_token="$root/deploy-token"
+  if [[ ${PILOT_PREPARED:-} == true ]]; then
+    # Prepared startup rejects overlapping roots, including the parent of the
+    # deploy credential file. Keep credential custody in a sibling directory.
+    mkdir -m 700 "$root/agent-auth"
+    fixture_deploy_token="$root/agent-auth/deploy-token"
+  fi
+  openssl rand -base64 32 | tr -- '+/' '-_' | tr -d '=\n' > "$fixture_deploy_token"
+  agent+=( --https-deploy-token-file "$fixture_deploy_token" )
+  agent_base=("${agent[@]}")
   for grant in stage manifest preview journal journal-apply status fence remove-preview remove; do
     agent+=( --https-deploy-grant "$grant" )
   done
@@ -152,7 +187,7 @@ if [[ ${PILOT_CANDIDATE:-} == true ]]; then
   d run --rm -v "$volume:/data" "$image" --remote-registry-dir /data/remote \
     --remote-deploy-binding released-pilot > "$root/binding.json"
   mkdir -m 700 "$root/custody"
-  cp "$root/deploy-token" "$root/custody/deploy-token"
+  cp "$fixture_deploy_token" "$root/custody/deploy-token"
   node - "$root/binding.json" "$root/custody/index.json" <<'NODE'
 const fs=require('node:fs');
 const binding=JSON.parse(fs.readFileSync(process.argv[2],'utf8'));
@@ -172,6 +207,37 @@ NODE
     sleep 1
   done
   curl -fsS "$PILOT_BRINE_URL/api/health" >/dev/null
+fi
+if [[ ${PILOT_PREPARED:-} == true ]]; then
+  node scripts/released-pair-pilot.cjs --prepared-seed
+  kill "$agent_pid"; wait "$agent_pid" || [[ $? == 143 ]]; unset agent_pid
+  mkdir -m 700 "$root/prepared"
+  agent=("${agent_base[@]}" --https-prepared-store "$root/prepared")
+  for grant in stage manifest preview journal status candidate-prepare candidate-apply; do
+    agent+=( --https-deploy-grant "$grant" )
+  done
+  start_prepared_agent() {
+    "${agent[@]}" > "$root/agent-prepared.log" 2>&1 &
+    agent_pid=$!
+    for _ in {1..30}; do
+      if ! kill -0 "$agent_pid" 2>/dev/null; then
+        echo 'Prepared agent exited during startup' >&2
+        # Report only known fixed diagnostics, not raw agent output.
+        grep -oE 'prepared candidate store must be separate from other agent state|prepared (candidate store|toolchain) unavailable|HTTPS deploy grant requires its configured backend' "$root/agent-prepared.log" >&2 || true
+        exit 1
+      fi
+      if curl -ksS --max-time 1 "https://$PILOT_AGENT_ADDR/" >/dev/null 2>&1; then return; fi
+      sleep 1
+    done
+    return 1
+  }
+  start_prepared_agent
+  node scripts/released-pair-pilot.cjs --prepared-apply
+  kill "$agent_pid"; wait "$agent_pid" || [[ $? == 143 ]]; unset agent_pid
+  node scripts/released-pair-pilot.cjs --prepared-offline
+  start_prepared_agent
+  node scripts/released-pair-pilot.cjs --prepared-restart
+  exit
 fi
 node scripts/released-pair-pilot.cjs
 kill "$agent_pid"
