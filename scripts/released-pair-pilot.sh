@@ -6,8 +6,24 @@ if [[ ${GITHUB_ACTIONS:-} != true || ${RUNNER_ENVIRONMENT:-} != github-hosted ||
   echo 'This pilot requires a GitHub-hosted Linux x86_64 runner.' >&2
   exit 1
 fi
+source_agent_slice=
+if [[ ${PILOT_PREPARED:-} == true || ${PILOT_METRICS:-} == true ]]; then
+  [[ ${PILOT_CANDIDATE:-} == true && ${PILOT_LEGACY_AGENT:-} != true ]]
+  if [[ ${PILOT_METRICS:-} == true ]]; then
+    [[ ${PILOT_PREPARED:-} != true ]]
+    source_agent_slice=metrics
+    source_agent_ref=e5199c305c32f7b3c3f80174fc6746260cc6ea4d
+  else
+    source_agent_slice=prepared
+    source_agent_ref=44fba0a887dbf972cbc19a01faa7c139351c472f
+  fi
+fi
 unset DOCKER_HOST DOCKER_CONTEXT
 d() { docker --context default "$@"; }
+if [[ -n $source_agent_slice ]]; then
+  [[ -S /var/run/docker.sock ]]
+  [[ $(d info --format '{{.ID}}') == "${PILOT_SOURCE_DAEMON:?missing pre-checkout Docker identity}" ]]
+fi
 baseline=$(d ps -aq) || exit 1
 if [[ -n $baseline && ${PILOT_PREPARED:-} != true ]]; then
   echo 'Refusing to run on a Docker daemon with existing containers.' >&2
@@ -72,18 +88,16 @@ unzip -p "$root/schema.zip" dill.pkl > "$PILOT_SCHEMA"
 test -s "$PILOT_SCHEMA"
 chmod 700 "$root/dill" "$root/pkl"
 [[ $("$root/dill" version) == "v$agent_version" ]]
-if [[ ${PILOT_PREPARED:-} == true ]]; then
-  [[ ${PILOT_CANDIDATE:-} == true && ${PILOT_LEGACY_AGENT:-} != true ]]
+if [[ -n $source_agent_slice ]]; then
   # A source-build agent is test-only; the package assertion below still uses v0.15.0.
-  prepared_src=${PILOT_PREPARED_SOURCE:?missing isolated Dill checkout}
-  prepared_ref=44fba0a887dbf972cbc19a01faa7c139351c472f
-  [[ $(git -C "$prepared_src" rev-parse HEAD) == "$prepared_ref" ]]
-  [[ -z $(git -C "$prepared_src" status --porcelain) ]]
-  (cd "$prepared_src" && go build -tags containers_image_openpgp,exclude_graphdriver_devicemapper,exclude_graphdriver_btrfs -o "$root/dill" ./cmd/dill)
-  git -C "$prepared_src" show "$prepared_ref:dill.pkl" > "$PILOT_SCHEMA"
+  source_dir=${PILOT_AGENT_SOURCE:?missing isolated Dill checkout}
+  [[ $(git -C "$source_dir" rev-parse HEAD) == "$source_agent_ref" ]]
+  [[ -z $(git -C "$source_dir" status --porcelain) ]]
+  (cd "$source_dir" && go build -tags containers_image_openpgp,exclude_graphdriver_devicemapper,exclude_graphdriver_btrfs -o "$root/dill" ./cmd/dill)
+  git -C "$source_dir" show "$source_agent_ref:dill.pkl" > "$PILOT_SCHEMA"
   printf '%s  %s\n' 6540fa9b2e31a0f1baf02db6dc7bb31053bde631293c9b58f9ee46af226ee6a9 "$PILOT_SCHEMA" | sha256sum --check
   dill_sha=$(sha256sum "$root/dill" | awk '{print $1}')
-  echo "Prepared qualification agent source: $prepared_ref"
+  echo "Qualification agent ($source_agent_slice) source: $source_agent_ref"
 fi
 # Historical image retains its original pair. Candidate uses its real released
 # pair and separately provisioned deployment custody; no monitor fallback.
@@ -141,8 +155,8 @@ printf '::add-mask::%s\n::add-mask::%s\n' "$BRINE_AUTH_PASSWORD" "$BRINE_API_TOK
 engine_id=$(< /proc/sys/kernel/random/uuid)
 daemon_id=$(d info --format '{{.ID}}')
 [[ -n $daemon_id ]] || { echo 'Disposable Docker daemon did not report an ID' >&2; exit 1; }
-if [[ ${PILOT_PREPARED:-} == true ]]; then
-  [[ $daemon_id == "${PILOT_PREPARED_DAEMON:?missing pre-checkout Docker identity}" ]]
+if [[ -n $source_agent_slice ]]; then
+  [[ $daemon_id == "$PILOT_SOURCE_DAEMON" ]]
 fi
 agent=( "$root/dill" agent --https-dir "$root/agent" --https-listen "$PILOT_AGENT_ADDR"
         --engine-socket /var/run/docker.sock --engine-id "$engine_id" --generation 1
@@ -246,6 +260,9 @@ unset agent_pid
 if [[ ${PILOT_CANDIDATE:-} == true ]]; then
   node scripts/released-pair-pilot.cjs --while-agent-offline
 fi
+# The metrics job qualifies sampling and outage only; the released candidate
+# job separately covers journal restart, cold custody and managed removal.
+if [[ $source_agent_slice == metrics ]]; then exit 0; fi
 "${agent[@]}" > "$root/agent-restart.log" 2>&1 &
 agent_pid=$!
 for _ in {1..30}; do

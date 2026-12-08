@@ -61,7 +61,7 @@ jobs:
           id=$(docker --host unix:///var/run/docker.sock info --format '{{.ID}}')
           [[ $id =~ ^[A-Za-z0-9][A-Za-z0-9:-]{7,127}$ ]]
           echo "::add-mask::$id"
-          echo "PILOT_PREPARED_DAEMON=$id" >> "$GITHUB_ENV"
+          echo "PILOT_SOURCE_DAEMON=$id" >> "$GITHUB_ENV"
       - uses: actions/checkout@v4
         with:
           path: brine
@@ -70,12 +70,12 @@ jobs:
         with:
           repository: umayr/dill
           ref: 44fba0a887dbf972cbc19a01faa7c139351c472f
-          path: dill-prepared
+          path: dill-source
           persist-credentials: false
       - uses: actions/setup-go@v5
         with:
-          go-version-file: dill-prepared/go.mod
-          cache-dependency-path: dill-prepared/go.sum
+          go-version-file: dill-source/go.mod
+          cache-dependency-path: dill-source/go.sum
       - uses: actions/setup-node@v4
         with:
           node-version: '22'
@@ -83,4 +83,50 @@ jobs:
           cache-dependency-path: brine/package-lock.json
       - run: npm ci
       - run: npx playwright install --with-deps chromium
-      - run: PILOT_PREPARED_SOURCE="$GITHUB_WORKSPACE/dill-prepared" bash scripts/released-pair-pilot.sh
+      - run: PILOT_AGENT_SOURCE="$GITHUB_WORKSPACE/dill-source" bash scripts/released-pair-pilot.sh
+
+  metrics-pilot:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    defaults:
+      run:
+        working-directory: brine
+    env:
+      PILOT_CANDIDATE: 'true'
+      PILOT_METRICS: 'true'
+    steps:
+      - name: Record hosted native Docker identity before checkout
+        working-directory: ${{ runner.temp }}
+        run: |
+          set -euo pipefail
+          test "$RUNNER_ENVIRONMENT" = github-hosted
+          test -S /var/run/docker.sock
+          test "$(stat -c %u /var/run/docker.sock)" = 0
+          native=$(systemctl show docker --property MainPID --value)
+          [[ $native =~ ^[1-9][0-9]*$ && $(stat -c %u "/proc/$native") == 0 ]]
+          id=$(docker --host unix:///var/run/docker.sock info --format '{{.ID}}')
+          [[ $id =~ ^[A-Za-z0-9][A-Za-z0-9:-]{7,127}$ ]]
+          echo "::add-mask::$id"
+          echo "PILOT_SOURCE_DAEMON=$id" >> "$GITHUB_ENV"
+      - uses: actions/checkout@v4
+        with:
+          path: brine
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          repository: umayr/dill
+          ref: e5199c305c32f7b3c3f80174fc6746260cc6ea4d
+          path: dill-source
+          persist-credentials: false
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: dill-source/go.mod
+          cache-dependency-path: dill-source/go.sum
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+          cache-dependency-path: brine/package-lock.json
+      - run: npm ci
+      - run: npx playwright install --with-deps chromium
+      - run: PILOT_AGENT_SOURCE="$GITHUB_WORKSPACE/dill-source" bash scripts/released-pair-pilot.sh

@@ -1,7 +1,8 @@
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
-const { execFileSync } = require('node:child_process');
+const { execFileSync, spawnSync } = require('node:child_process');
 const { createHash } = require('node:crypto');
+const { isIPv4 } = require('node:net');
 const { setTimeout: delay } = require('node:timers/promises');
 const { chromium } = require('playwright');
 
@@ -32,6 +33,13 @@ const agentOffline = process.argv[2] === '--while-agent-offline';
 const afterRestart = process.argv[2] === '--after-restart' || afterRemoval;
 const checkpoint = process.env.PILOT_CHECKPOINT;
 const preparedPhase = process.argv[2]?.startsWith('--prepared-') ? process.argv[2] : '';
+const metricsPilot = process.env.PILOT_METRICS === 'true';
+if (metricsPilot) {
+  assert.ok(process.env.GITHUB_ACTIONS === 'true' && process.env.RUNNER_ENVIRONMENT === 'github-hosted');
+  assert.equal(process.env.PILOT_CANDIDATE, 'true');
+  assert.notEqual(process.env.PILOT_PREPARED, 'true');
+  assert.match(name, /^brine-pilot-[a-f0-9]{12}-manual$/);
+}
 const preparedProject = image => `amends "dill.pkl"
 config {
   name = "${name}"
@@ -87,6 +95,7 @@ async function exercise(page) {
     if (pairOnly) {console.log('Authenticated Chromium paired released native Dill agent');return;}
     if (agentOffline) {
       const original = JSON.parse(fs.readFileSync(checkpoint, 'utf8'));
+      if (metricsPilot) await verifyMetrics(page, original.container, original.network, 'outage');
       assert.equal(original.receipt, null, 'operator must not have verified an outcome before outage');
       const expected = new URL(original.statusURL);
       assert.equal(expected.origin, new URL(base).origin);
@@ -293,7 +302,7 @@ async function exercise(page) {
           await page.locator('#memory-sample').waitFor({state:'visible'});
           assert.equal(await page.locator('#memory-value').textContent(), m.memoryUsageBytes + ' bytes');
           assert.equal(await page.locator('#memory-observed').getAttribute('datetime'), m.observedAt);
-          console.log('Released Dill v0.15.0 monitor and packaged Brine: exact running Docker container reported raw memory bytes and observation time in Chromium.');
+          console.log('Packaged Brine and the enrolled native Dill monitor: exact running Docker container reported raw memory bytes and observation time in Chromium.');
         } else {
           assert.equal(snapshot.status(), 501, 'released v0.13.1 must not be advertised as supporting memory snapshots');
           await page.getByText('This target does not support container memory snapshots.').waitFor();
@@ -302,6 +311,8 @@ async function exercise(page) {
         }
         assert.equal(docker('inspect', '--format', '{{.Id}} {{.State.Running}}', container), container + ' true');
         assert.equal(docker('network', 'inspect', '--format', '{{.Id}}', name), network);
+        if (metricsPilot) await verifyMetrics(page, container, network, 'sample');
+        else if (process.env.PILOT_LEGACY_AGENT !== 'true') await verifyMetrics(page, container, network, 'unsupported');
       }
       fs.writeFileSync(checkpoint, JSON.stringify({ ...outcome, container, network }), { mode: 0o600 });
       return;
@@ -339,6 +350,73 @@ async function exercise(page) {
     console.log('Manual lifecycle passed: update replaced the container; removal retained network identity');
     await verifyGitPause(page, deployURL);
   }
+}
+
+async function verifyMetrics(page, container, network, mode) {
+  assert.match(container, /^[a-f0-9]{64}$/);
+  assert.match(network, /^[a-f0-9]{64}$/);
+  const state = () => docker('inspect', '--format', '{{.Id}} {{.State.Running}} {{.State.StartedAt}}', container);
+  const before = state();
+  assert.ok(before.startsWith(container + ' true '));
+  const query = new URLSearchParams({host:'released-pilot',container});
+  if (mode !== 'outage') {
+    await page.goto(`${base}/remote/inspect?${query}`);
+  }
+  if (mode === 'sample') {
+    assert.equal(docker('inspect', '--format', '{{index .Config.Labels "dill.stack"}}', container), name);
+    assert.equal(docker('network', 'inspect', '--format', '{{.Id}}', name), network);
+    const attached = id => JSON.parse(docker('inspect', '--format', '{{json .NetworkSettings.Networks}}', id))?.[name];
+    assert.equal(attached(container)?.NetworkID, network, 'fixture container is not on its original network');
+    const witness = `${process.env.PILOT_RESOURCE_PREFIX}-witness`;
+    const peer = docker('run', '-d', '--pull', 'never', '--network', name, '--label', `dill.stack=${witness}`, 'docker.io/library/alpine:3.22', '/bin/sleep', '45');
+    assert.match(peer, /^[a-f0-9]{64}$/);
+    try {
+      assert.equal(docker('inspect', '--format', '{{.State.Running}}', peer), 'true', 'fixture peer exited before the traffic check');
+      const endpoint = attached(peer);
+      assert.equal(endpoint?.NetworkID, network, 'fixture peer is not on the exact Docker network');
+      assert.ok(isIPv4(endpoint.IPAddress), 'running fixture peer lacks a usable IPv4 address');
+      // A TCP refusal from the sleeping peer proves both SYN and RST crossed
+      // the bridge, without relying on a separate HTTP server or outside peer.
+      const probe = spawnSync('docker', ['--context', 'default', 'exec', container, 'wget', '-Y', 'off', '-T', '2', '-O', '/dev/null', `http://${endpoint.IPAddress}:8080/`], {encoding:'utf8', timeout:5000});
+      assert.ok(!probe.error && probe.status === 1 && /Connection refused/.test(probe.stderr), 'fixture peer did not refuse TCP on its own Docker network');
+      assert.equal(docker('inspect', '--format', '{{.State.Running}}', peer), 'true', 'fixture peer exited during the traffic check');
+    } finally {
+      docker('rm', '-f', peer);
+    }
+    docker('exec', '-d', container, 'timeout', '-s', 'KILL', '15', 'sh', '-c', 'while :; do :; done');
+  }
+  if (mode === 'outage') {
+    // An offline agent cannot render a fresh inspection; use the authenticated
+    // same-origin endpoint for the already-verified exact target and container.
+    const result = await page.request.get(`${base}/remote/container-metrics?${query}`);
+    assert.equal(result.status(), 503);
+    assert.match(await result.text(), /Target unavailable|Container metrics unavailable/);
+  } else {
+    const result = page.waitForResponse(r => new URL(r.url()).pathname === '/remote/container-metrics' && r.request().method() === 'GET');
+    await page.getByRole('button', {name:'Refresh metrics', exact:true}).click();
+    const response = await result;
+    if (mode === 'unsupported') {
+      assert.equal(response.status(), 501);
+      await page.getByText('This target does not support container metrics snapshots.').waitFor();
+      assert.equal(await page.locator('#metrics-sample').isVisible(), false);
+    } else {
+      assert.equal(response.status(), 200);
+      const reading = await response.json();
+      assert.ok(Number.isSafeInteger(reading.cpuBasisPoints) && reading.cpuBasisPoints > 0);
+      assert.ok(Number.isFinite(Date.parse(reading.observedAt)));
+      await page.locator('#metrics-sample').waitFor({state:'visible'});
+      const cpu = BigInt(reading.cpuBasisPoints);
+      assert.equal(await page.locator('#metrics-cpu').textContent(), (cpu/100n)+'.'+String(cpu%100n).padStart(2,'0')+'%');
+      for (const [key, id] of [['memoryUsageBytes','memory'], ['networkRxBytes','rx'], ['networkTxBytes','tx']]) {
+        assert.match(reading[key], /^[1-9][0-9]{0,19}$/);
+        assert.equal(await page.locator(`#metrics-${id}`).textContent(), reading[key]+' bytes');
+      }
+      assert.equal(await page.locator('#metrics-observed').getAttribute('datetime'), reading.observedAt);
+    }
+  }
+  assert.equal(state(), before, 'sampling changed the selected running container');
+  assert.equal(docker('network', 'inspect', '--format', '{{.Id}}', name), network);
+  console.log(`Remote metrics ${mode}: authenticated Chromium, exact original container and network retained.`);
 }
 
 async function verifyGitPause(page, deployURL) {
