@@ -1,0 +1,17 @@
+# Local Procedure invocation contract (v1)
+
+The external runner can offer one previously approved module revision over one Unix socket. It loads and hashes the source **once at startup**. Changing a source file cannot change the running grant. Stop the listener to withdraw future access; an admitted run can finish. The runner's operator controls the module, expected digest, runtime image, dedicated context and journal, not the socket client.
+
+After [initializing a journal](offline-procedures.md), create a separate private socket directory (`0700`) on a trusted local filesystem. Run:
+
+```sh
+python3 scripts/serve-offline-procedure.py --socket "$SOCKET_DIR/procedure.sock" \
+  --module ./reviewed.mjs --sha256 "$APPROVED_REVISION" \
+  --context "$PROCEDURE_CONTEXT" --journal "$JOURNAL"
+```
+
+Only give socket access to an authorized caller. Access is a capability to invoke **this one revision**, not authentication of a Brine user. Keep the journal, engine socket, host paths, module store and runner credentials outside the caller's sandbox. Do not forward this socket over TCP. The grant has no per-user quota; mutually untrusted local users sharing the same UID/host filesystem are not isolated by file modes.
+
+One newline-terminated JSON object (at most 1024 bytes) per connection. Required fields: `version: 1`, `op: "run" | "status"`, lowercase 64-hex `revision` and `id`. A new `run` also requires `expires`, a UTC Unix timestamp in seconds no more than 60 seconds ahead. This is the **admission** deadline, not a guaranteed completion time. `internal/procedure.Client` uses a stable hash of schedule identity and local slot, independent of revision. The service verifies revision, rejects extra/duplicate fields, checks the deadline immediately before reservation and journals before contacting Docker. Duplicate matching IDs return the existing outcome rather than re-executing. Status only reads the receipt. The response contains only `version` and `state`; no guest output. A disconnected client or malformed response means unknown, not safe to submit a new ID. Reconcile using the original ID and grant. Do not infer non-execution from an absent receipt after journal loss/rollback.
+
+If the listener was terminated abruptly, inspect journal history and the named guest; reconcile as described in the journal instructions. The service refuses to replace an existing socket. Verify no process owns a stale socket before removing that socket. Start a new grant to load another revision. This contract is not yet wired into the manager's scheduler, user authorization, or history UI. No guest API credential is issued.
