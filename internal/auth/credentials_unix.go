@@ -87,6 +87,7 @@ func lockCredentialState(path string, startup bool) (*credentialState, error) {
 }
 
 // selectAPIKeys reuses the held directory lock for a second independent document.
+func (s *credentialState) selectMembers() { s.name, s.loaded = "members.json", nil }
 func (s *credentialState) selectAPIKeys() { s.name, s.loaded = "api-keys.json", nil }
 
 func (s *credentialState) close() { s.dir.Close() }
