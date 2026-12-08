@@ -28,6 +28,8 @@ const stacks = await brine.listStacks({ signal: AbortSignal.timeout(5000) });
 
 Stack responses are expected to be an array. Each stack must have string `entrypoint` and `name` fields. A JSON `null` response is deliberately treated as an empty list. HTTP and response-shape failures reject with `BrineApiError`; transport errors are sanitized and do not include credentials. Cancellation propagates the platform abort error.
 
+For a revision-pinned local check that **does not call Brine**, see [offline Procedures](../docs/offline-procedures.md). The offline runner deliberately has no API credential or network; it is not an SDK execution environment.
+
 ## Development
 
 ```sh
