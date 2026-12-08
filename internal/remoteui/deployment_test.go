@@ -749,6 +749,22 @@ func TestRemoteDeploymentReviewStageCreateStatus(t *testing.T) {
 		}
 		id := makeReview()
 		before := calls.Load()
+		guarded := func(path string, params url.Values) {
+			t.Helper()
+			checked := false
+			h.SetLegacyGuard(func(_ context.Context, stack string, _ func()) error {
+				checked = true
+				if stack != "synthetic" {
+					t.Errorf("protected-state classification used %q, not saved stack", stack)
+				}
+				return errors.New("fixture refuses protected or unreadable state")
+			})
+			defer h.SetLegacyGuard(nil)
+			w := invoke("POST", deployPath+path, params)
+			if !checked || w.Code != http.StatusConflict {
+				t.Fatal("missing or bypassed prepared broker guard", path, w.Code)
+			}
+		}
 		form := url.Values{"_csrf": {"wrong"}, "id": {id}, "confirm": {"prepare-update"}, "stack": {"ignored"}, "host": {"ignored"}}
 		invoke("POST", deployPath+"/prepare", form)
 		form.Set("_csrf", csrf)
@@ -758,6 +774,10 @@ func TestRemoteDeploymentReviewStageCreateStatus(t *testing.T) {
 		}
 		preparedEnabled.Store(true)
 		form.Set("id", makeReview())
+		guarded("/prepare", form)
+		if preparedCaptures.Load() != 0 {
+			t.Fatal("prepared capture bypassed the protection decision")
+		}
 		w = invoke("POST", deployPath+"/prepare", form)
 		if w.Code != 200 || !strings.Contains(w.Body.String(), "Prepared update for") || !strings.Contains(w.Body.String(), "docker.io/library/alpine@sha256:") || strings.Contains(w.Body.String(), "Confirm update for this stack") || calls.Load() != before || preparedCaptures.Load() != 1 {
 			t.Fatal("prepared review missing or ordinary apply was offered", w.Code)
@@ -779,6 +799,11 @@ func TestRemoteDeploymentReviewStageCreateStatus(t *testing.T) {
 			t.Fatal("wrong CSRF sent a prepared update")
 		}
 		apply.Set("_csrf", csrf)
+		apply.Set("stack", "ignored")
+		guarded("/apply-prepared", apply)
+		if preparedApplies.Load() != 0 || !h.manualClear("synthetic") {
+			t.Fatal("protected apply reached target or wrote recovery intent")
+		}
 		w = invoke("POST", deployPath+"/apply-prepared", apply)
 		if w.Code != 200 || preparedApplies.Load() != 1 || calls.Load() != before || !strings.Contains(w.Body.String(), "outcome unconfirmed") || h.manualClear("synthetic") {
 			t.Fatal("ambiguous prepared apply lost its request or retried", w.Code)
