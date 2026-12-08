@@ -5,7 +5,8 @@ const assert=require('node:assert/strict');
 const fs=require('node:fs');const crypto=require('node:crypto');
 const {chromium}=require(process.env.BRINE_BROKER_BROWSER_MODULE);
 (async()=>{
- const [base,clientCert,clientKey,serverCert,out]=process.argv.slice(2);
+ const [base,clientCert,clientKey,serverCert,out,connection='runtime-files']=process.argv.slice(2);
+ assert.ok(['runtime-infisical','runtime-files'].includes(connection));
  const leaf=new crypto.X509Certificate(fs.readFileSync(serverCert));
  const pin=crypto.createHash('sha256').update(leaf.publicKey.export({format:'der',type:'spki'})).digest('base64');
  const browser=await chromium.launch({headless:true,args:['--ignore-certificate-errors-spki-list='+pin]});
@@ -18,16 +19,20 @@ const {chromium}=require(process.env.BRINE_BROKER_BROWSER_MODULE);
   const page=await context.newPage();page.setDefaultTimeout(35000);
   assert.match(info.stack,/^brokerui[a-f0-9]{16}$/);
   await page.goto(base+'/settings/secrets');await page.getByRole('heading',{name:'Provider connections',exact:true}).waitFor();
-  assert.ok(await page.getByRole('heading',{name:'runtime-files',exact:true}).isVisible());
+  assert.ok(await page.getByRole('heading',{name:connection,exact:true}).isVisible());
   await page.goto(base+'/stacks/'+info.stack);
   await page.getByRole('tab',{name:'Variables',exact:true}).click();
   await page.getByText('Add or update a reference',{exact:true}).click();
   await page.getByLabel('Logical secret name',{exact:true}).fill('password');
-  await page.locator('form select[name="connection"]').selectOption('runtime-files');
-  await page.getByLabel('Allowlisted local file alias',{exact:true}).fill('password');
+  await page.locator('form select[name="connection"]').selectOption(connection);
+  if(connection==='runtime-infisical') {
+   await page.getByLabel('Infisical folder',{exact:true}).fill('/');
+   await page.getByLabel('Infisical key',{exact:true}).fill('BRINE_FIXTURE');
+   await page.getByLabel('Version pin (Vault / Infisical)',{exact:true}).fill('1');
+  } else await page.getByLabel('Allowlisted local file alias',{exact:true}).fill('password');
   await page.getByRole('button',{name:'Save reference',exact:true}).click();
   await page.getByRole('tab',{name:'Variables',exact:true}).click();
-  await page.getByText('Local alias · password',{exact:true}).waitFor();
+  await page.getByText(connection==='runtime-infisical'?'Infisical · / / BRINE_FIXTURE · version 1':'Local alias · password',{exact:true}).waitFor();
   await page.locator('#plan-button').click();
   try {await page.getByRole('heading',{name:'Plan · source and secret preparation',exact:true}).waitFor({timeout:10000})} catch(error) {console.error('Plan visible diagnostic:',await page.locator('#plan-result').innerText());await page.screenshot({path:out+'-plan-failure.png',fullPage:true});throw error}
   assert.equal(await page.getByRole('tab',{name:'Plan',exact:true}).getAttribute('aria-selected'),'true');

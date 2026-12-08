@@ -43,7 +43,7 @@ networks:
   default: {internal: true}' > "$tmp/compose.yaml"
 case "${1:-provider}" in
 provider) CGO_ENABLED=0 GOOS=linux GOARCH="$arch" go test -c -o "$tmp/provider.test" ./internal/secrets;;
---broker)
+--broker|--browser)
   : "${BRINE_BROKER_TOOL_DIR:?supply released dill, pkl and dill.pkl directory}"
   [[ $BRINE_DISPOSABLE_DOCKER_CONTEXT == colima-paired-fc-docker && $("${docker[@]}" info --format '{{.Name}}') == colima-paired-fc-docker && $arch == arm64 ]]
   "${docker[@]}" image inspect nginx:alpine >/dev/null
@@ -56,7 +56,13 @@ d6f06861cc98dd53e4bc5abbb715513b52cb400d54ab5ee13df4dae919d43798  dill
 37b6783871573cdbf928bd0914d1ec8e894c1edf4944c7fec1b80d52a9643e64  dill.pkl
 SUMS
   )
-  CGO_ENABLED=0 GOOS=linux GOARCH="$arch" go test -c -o "$tmp/broker.test" ./internal/brokerapp
+  pkg=./internal/brokerapp
+  if [[ $1 == --browser ]]; then
+    pkg=./internal/web
+    test -d node_modules/playwright-core
+    openssl req -x509 -newkey rsa:2048 -nodes -days 1 -subj /CN=brine-disposable-client -keyout "$tmp/browser-client.key" -out "$tmp/browser-client.crt" >/dev/null 2>&1
+  fi
+  CGO_ENABLED=0 GOOS=linux GOARCH="$arch" go test -c -o "$tmp/broker.test" "$pkg"
   "${docker[@]}" run --rm --network none --pull never --entrypoint cat docker@sha256:625d9431a9f54c5a2bc90f24f0e1c3d55b1349fd857dd85035f98c2c9acbdd4d /usr/local/bin/docker > "$tmp/docker"
   chmod 700 "$tmp/docker";;
 *) exit 2;;
@@ -65,6 +71,17 @@ esac
 ready=false; for ((i=0;i<100;i++)); do if "${docker[@]}" exec "$cid" node -e 'fetch("http://127.0.0.1:8080/api/status").then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))' 2>/dev/null; then ready=true; break; fi; sleep 2; done
 [[ $ready == true ]] || { echo 'Infisical did not become ready' >&2; exit 1; }
 export BRINE_DISPOSABLE_INFISICAL_SETUP=$INSTANCE_SETUP_TOKEN
+if [[ ${1:-provider} == --browser ]]; then
+  mkdir -p bin
+  root=/srv/$project; outdir=$(mktemp -d "$PWD/bin/browser-infisical.XXXXXXXX"); printf 'Browser artifacts: %s\n' "$outdir"
+  COPYFILE_DISABLE=1 tar -C "$tmp" -cf - broker.test dill pkl dill.pkl docker browser-client.crt | "${docker[@]}" run --rm -i --pull never --network "container:$cid" -v "$root:$root" --mount type=bind,src=/var/run/docker.sock,dst=/var/run/docker.sock -e BROKER_TEST_ROOT="$root" -e BRINE_DISPOSABLE_INFISICAL_SETUP -e BRINE_BROKER_RUNTIME_TEST=1 -e BRINE_BROKER_RUNTIME_PROVIDER=infisical golang@sha256:9d04cecbc3a5e9781700b86e19d52cb120f13a4bd201f5efb35de29e4c25ba1d sh -ec 'cd "$BROKER_TEST_ROOT"; chmod 700 .; tar xf -; export PATH="$PWD:$PATH"; ./broker.test -test.run "^TestBrokerRuntimeBrowserLocalFile$" -test.v -test.timeout 6m' > "$outdir/server.log" 2>&1 &
+  server=$!
+  for ((i=0;i<120;i++)); do grep -q '^RUNTIME_BROWSER_CERT=' "$outdir/server.log" && break; kill -0 "$server" 2>/dev/null || break; sleep 1; done
+  port=$(awk -F= '/^RUNTIME_BROWSER_PORT=/{print $2}' "$outdir/server.log"); [[ $port =~ ^[0-9]+$ ]]
+  awk '/^RUNTIME_BROWSER_CERT=/{sub(/^[^=]+=/, "");print}' "$outdir/server.log" | openssl base64 -d -A > "$tmp/server.crt"
+  COPYFILE_DISABLE=1 tar -cf - node_modules/playwright node_modules/playwright-core scripts/verify-broker-runtime-browser.cjs -C "$tmp" browser-client.crt browser-client.key server.crt | "${docker[@]}" run --rm -i --pull never --network "container:$cid" -e PORT="$port" mcr.microsoft.com/playwright@sha256:9beb546099e11f52d62e505537914870e01a67e0e6b00ae41da4775324e73dbe sh -ec 'cd /tmp; tar xf -; BRINE_BROKER_BROWSER_MODULE=/tmp/node_modules/playwright NODE_EXTRA_CA_CERTS=/tmp/server.crt node scripts/verify-broker-runtime-browser.cjs "https://127.0.0.1:$PORT" browser-client.crt browser-client.key server.crt ui runtime-infisical >&2; tar cf - ui-*.png' | tar -xf - -C "$outdir"
+  wait "$server"; grep -F 'PASS production browser -> runtime-infisical' "$outdir/server.log"; exit
+fi
 if [[ ${1:-provider} == --broker ]]; then
   # Retain this unique private target directory for journal inspection. The
   # manager and the Docker daemon must see identical absolute bind paths.
