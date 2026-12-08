@@ -8,6 +8,8 @@ import stat
 import subprocess
 import sys
 import uuid
+import sqlite3
+from procedure_journal import journal, reserve, finish
 
 IMAGE = 'node@sha256:c20202e30389495313c0525dea9595a486ff2b09dda6bdf40bf95706e2498a54'
 LIMIT = 256 * 1024
@@ -28,9 +30,12 @@ def source(path, expected):
     return data
 
 
-def run(context, data):
+class ConfirmedFailure(RuntimeError):
+    """Guest exited unsuccessfully and its container was removed."""
+
+
+def run(context, data, name):
     docker = ['docker', '--context', context]
-    name = 'brine-procedure-' + uuid.uuid4().hex
     # No caller-controlled image, runtime flags, mounts, env, command or network.
     # Never inherit image entrypoint behavior; modules arrive solely via stdin.
     args = ['create', '--pull=never', '--name', name, '--network=none',
@@ -52,6 +57,8 @@ def run(context, data):
                                 timeout=15).returncode
         observed = subprocess.check_output(docker + ['inspect', '--format',
             '{{.State.Status}} {{.State.ExitCode}} {{.State.OOMKilled}}', cid], timeout=5)
+        if re.fullmatch(rb'exited [1-9][0-9]* (?:true|false)', observed.strip()):
+            raise ConfirmedFailure('procedure exited unsuccessfully')
         if status or observed.strip() != b'exited 0 false':
             raise RuntimeError('procedure did not complete successfully')
     finally:
@@ -66,16 +73,34 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--context', required=True, help='explicit dedicated Docker context')
     parser.add_argument('--sha256', required=True, help='previously reviewed revision')
+    parser.add_argument('--journal', help='initialized private local journal directory')
+    parser.add_argument('--run-id', help='unique non-secret invocation/slot ID; prevents replay in this journal')
     parser.add_argument('module')
     args = parser.parse_args()
     if not re.fullmatch(r'[A-Za-z0-9][A-Za-z0-9_.-]{0,127}', args.context) or args.context == 'default':
         parser.error('explicit non-default context required')
     if not re.fullmatch('[0-9a-f]{64}', args.sha256):
         parser.error('expected lowercase SHA-256 digest')
+    if (args.journal is None) != (args.run_id is None):
+        parser.error('--journal and --run-id must be supplied together')
     try:
         data = source(args.module, args.sha256)
-        run(args.context, data)
-    except (OSError, ValueError, RuntimeError, subprocess.SubprocessError) as exc:
+        name = 'brine-procedure-' + uuid.uuid4().hex
+        if args.journal is None:
+            run(args.context, data, name)
+        else:
+            with journal(args.journal) as db:
+                reserve(db, args.run_id, args.context, args.sha256, IMAGE, name)
+                try:
+                    run(args.context, data, name)
+                except ConfirmedFailure:
+                    finish(db, args.run_id, 'failed')
+                    raise
+                except BaseException:
+                    finish(db, args.run_id, 'unknown')
+                    raise
+                finish(db, args.run_id, 'succeeded')
+    except (OSError, ValueError, RuntimeError, sqlite3.Error, subprocess.SubprocessError) as exc:
         print(f'procedure failed: {exc}', file=sys.stderr)
         return 1
     print(f'completed offline procedure sha256:{args.sha256}')
