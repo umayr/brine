@@ -12,6 +12,7 @@ import sys
 import time
 
 from procedure_journal import journal, ReservationRefused
+from procedure_input import inventory
 from procedure_runner import IMAGE, execute_reserved, source, ConfirmedFailure
 
 
@@ -52,8 +53,15 @@ def handle(a, data, q):
         if op=='status': return 'absent'
         now = time.time()
         if type(q['expires']) is not int or not now < q['expires'] <= now+60: return 'rejected'
+        snapshot = None
+        if a.inventory_port is not None:
+            # An acquisition failure precedes reservation; unlike a lost guest
+            # result this is a confirmed refusal. Do not cache earlier input.
+            try: snapshot = inventory(a.inventory_port,a.inventory_key_file,a.inventory_stack)
+            except (OSError,ValueError): return 'rejected'
+            if time.time() >= q['expires']: return 'rejected'
         try:
-            execute_reserved(db,q['id'],a.context,a.sha256,data)
+            execute_reserved(db,q['id'],a.context,a.sha256,data,snapshot)
         except ConfirmedFailure: return 'failed'
         except ReservationRefused: return 'rejected'
         return 'succeeded'
@@ -62,7 +70,13 @@ def handle(a, data, q):
 def main():
     p=argparse.ArgumentParser(description=__doc__)
     for field in ('socket','context','sha256','journal','module'): p.add_argument('--'+field,required=True)
+    p.add_argument('--inventory-port',type=int)
+    p.add_argument('--inventory-key-file')
+    p.add_argument('--inventory-stack')
     a=p.parse_args()
+    grant=(a.inventory_port,a.inventory_key_file,a.inventory_stack)
+    if any(x is not None for x in grant) and (None in grant or not 1 <= a.inventory_port <= 65535 or not Path(a.inventory_key_file).is_absolute() or not re.fullmatch('[a-zA-Z0-9][a-zA-Z0-9_-]{0,62}',a.inventory_stack)):
+        p.error('inventory requires a loopback port, absolute private key file and stack')
     if not re.fullmatch('[A-Za-z0-9][A-Za-z0-9_.-]{0,127}',a.context) or a.context=='default': p.error('dedicated context required')
     if not re.fullmatch('[0-9a-f]{64}',a.sha256): p.error('invalid revision')
     path=Path(a.socket); parent=path.parent.lstat()
