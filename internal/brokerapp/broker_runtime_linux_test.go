@@ -281,6 +281,21 @@ func TestBrokerRuntimeLocalFile(t *testing.T) {
 	}
 	t.Logf("PASS provider=%s transport=%s -> Brine policy/controller -> reviewed %s consumer; stack=%s request=%s", binding.Kind, policy.Targets["local"].Kind, engine, stack, record.Intent.ID)
 
+	var rotated string
+	if provider == "infisical" {
+		rotated = native.Rotate()
+		old, err := engineCommand("exec", container, "cat", "/run/secrets/password").Output()
+		if err != nil || !bytes.Equal(old, value) || rotated == native.Value {
+			t.Fatal("upstream rotation changed pinned consumer or did not change upstream")
+		}
+		clear(old)
+		binding.Infisical.Version = 2
+		revision, err = service.Save(scope, revision, "runtime-test", []secretbroker.Binding{binding})
+		if err != nil {
+			t.Fatal("save rotated binding", err)
+		}
+		identity.BindingRevision = revision
+	}
 	// Inject response loss AFTER a real target apply, never a fake engine result.
 	// Recovery must query that exact durable request, including after app restart.
 	review, err = controller.Prepare(ctx, identity, stage, hex.EncodeToString(expected[:]), target)
@@ -375,6 +390,23 @@ func TestBrokerRuntimeLocalFile(t *testing.T) {
 		t.Log("PASS cold copies of Brine broker metadata and synthetic local-file provider; missing source failed closed; original target journal reconciled without replay")
 	}
 
+	if provider == "infisical" {
+		checkRotated := func() {
+			t.Helper()
+			got, err := engineCommand("exec", container, "cat", "/run/secrets/password").Output()
+			defer clear(got)
+			if err != nil || string(got) != rotated {
+				t.Fatal("running consumer does not have reviewed revision 2")
+			}
+		}
+		checkRotated()
+		native.Revoke()
+		if _, err = controller.Prepare(ctx, identity, stage, hex.EncodeToString(expected[:]), target); err == nil {
+			t.Fatal("revoked provider allowed fresh preparation")
+		}
+		checkRotated()
+		t.Log("PASS running consumer kept revision 1 until reviewed rotation; revision 2 survived manager restart and revoked future acquisition")
+	}
 	// Retirement is a new explicitly captured source revision and empty binding
 	// revision; no projection into ordinary execution and no generation cleanup.
 	retiredSource := strings.Replace(string(source), "secrets { new { name = \"password\" } }\n", "", 1)
