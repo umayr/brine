@@ -148,7 +148,7 @@ func (m memberRecord) permits(r *http.Request) bool {
 	return (m.Role == "operator" || m.Role == "admin") && r.Method == http.MethodPost && (parts[4] == "start" || parts[4] == "stop" || parts[4] == "restart")
 }
 
-var memberPage = template.Must(template.New("member").Parse(`<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>My stacks — Brine</title></head><body><main><h1>My stacks</h1><p>{{.M.Login}} · {{.M.Role}}</p>{{if eq .M.Role "admin"}}<a href="/api/stacks">Stack inventory</a>{{end}}<ul>{{range .M.Stacks}}<li><a href="/api/stacks/{{.}}/containers">{{.}}</a></li>{{end}}</ul><form method="post" action="/logout"><input type="hidden" name="_csrf" value="{{.CSRF}}"><button>Sign out</button></form></main></body></html>`))
+var memberPage = template.Must(template.New("member").Parse(`<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>My stacks — Brine</title></head><body><main><h1>My stacks</h1><p>{{.M.Login}} · {{.M.Role}}</p>{{if eq .M.Role "admin"}}<a href="/api/stacks">Stack inventory</a>{{end}}<ul>{{range .M.Stacks}}<li><a href="/api/stacks/{{.}}/containers">{{.}}</a></li>{{end}}</ul>{{if .Recovery}}<section><h2>Recovery mailbox</h2>{{if .Verified}}Mailbox verified.{{else}}<form method="post" action="/member/recovery"><input type="hidden" name="_csrf" value="{{.CSRF}}"><input type="hidden" name="action" value="enroll"><label>Recovery email <input name="address" type="email" required></label><label>Current password <input type="password" name="password" autocomplete="current-password" required></label><button>Send verification code</button></form><form method="post" action="/member/recovery"><input type="hidden" name="_csrf" value="{{.CSRF}}"><input type="hidden" name="action" value="confirm"><label>Mailbox verification code <input name="code" type="password" required></label><button>Confirm mailbox</button></form>{{end}}</section>{{end}}<form method="post" action="/logout"><input type="hidden" name="_csrf" value="{{.CSRF}}"><button>Sign out</button></form></main></body></html>`))
 
 func (a *Authenticator) serveMember(w http.ResponseWriter, r *http.Request, sess *session, next http.Handler) {
 	a.mu.Lock()
@@ -176,12 +176,17 @@ func (a *Authenticator) serveMember(w http.ResponseWriter, r *http.Request, sess
 		return
 	}
 	w.Header().Set("Cache-Control", "no-store")
+	if a.recovery != nil && r.Method == "POST" && r.URL.Path == "/member/recovery" && r.URL.RawQuery == "" && r.URL.RawPath == "" {
+		a.enrollMailbox(w, r, sess, m)
+		return
+	}
 	if r.Method == "GET" && r.URL.Path == "/" && r.URL.RawQuery == "" && r.URL.RawPath == "" {
 		w.Header().Set("Content-Type", "text/html; charset=utf-8")
 		_ = memberPage.Execute(w, struct {
-			M    MemberSummary
-			CSRF string
-		}{m.summary(), sess.csrf})
+			M                  MemberSummary
+			CSRF               string
+			Recovery, Verified bool
+		}{m.summary(), sess.csrf, a.recovery != nil, m.Recovery != nil && m.Recovery.Verified})
 		return
 	}
 	if !m.permits(r) {

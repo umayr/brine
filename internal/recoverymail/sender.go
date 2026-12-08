@@ -36,6 +36,15 @@ type Sender struct {
 
 // New uses system roots. The caller must supply a dedicated trusted relay.
 func New(c Config) (*Sender, error) { return newSender(c, nil) }
+
+// NewWithRelayCA confines this sender to a deployment-provided PEM trust bundle.
+func NewWithRelayCA(c Config, pem string) (*Sender, error) {
+	roots := x509.NewCertPool()
+	if len(pem) > 64*1024 || !roots.AppendCertsFromPEM([]byte(pem)) {
+		return nil, ErrConfig
+	}
+	return newSender(c, roots)
+}
 func newSender(c Config, roots *x509.CertPool) (*Sender, error) {
 	host, port, err := net.SplitHostPort(c.Address)
 	n, e := strconv.Atoi(port)
