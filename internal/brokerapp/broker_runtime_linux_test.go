@@ -22,6 +22,7 @@ import (
 	"github.com/umayr/brine/internal/projectsnapshot"
 	"github.com/umayr/brine/internal/secretbroker"
 	"github.com/umayr/brine/internal/secrets"
+	"github.com/umayr/brine/internal/testutil/infisicalfixture"
 )
 
 func checkPrivateCopy(t *testing.T, original, restored string) {
@@ -46,7 +47,10 @@ func TestBrokerRuntimeLocalFile(t *testing.T) {
 	}
 	// An unsupported provider must never produce a passing local-file receipt.
 	provider := os.Getenv("BRINE_BROKER_RUNTIME_PROVIDER")
-	if provider != "" && provider != "vault" {
+	if provider == "infisical" && os.Getenv("BRINE_DISPOSABLE_INFISICAL_SETUP") == "" {
+		t.Fatal("missing disposable Infisical setup; no fixture started")
+	}
+	if provider != "" && provider != "vault" && provider != "infisical" {
 		t.Fatal("unsupported explicit broker runtime provider; no fixture started")
 	}
 	if os.Geteuid() != 0 {
@@ -131,9 +135,16 @@ func TestBrokerRuntimeLocalFile(t *testing.T) {
 		t.Fatal(err)
 	}
 	value = []byte(hex.EncodeToString(value))
+	var native infisicalfixture.Fixture
+	if provider == "infisical" {
+		native = infisicalfixture.Start(t)
+		value = []byte(native.Value)
+	}
 	defer clear(value)
 	secretFile := filepath.Join(fixture, "input-secret")
-	write(secretFile, value)
+	if provider != "infisical" {
+		write(secretFile, value)
+	}
 	data := filepath.Join(fixture, "brine")
 	if err = os.Mkdir(data, 0700); err != nil {
 		t.Fatal(err)
@@ -144,6 +155,10 @@ func TestBrokerRuntimeLocalFile(t *testing.T) {
 	scope := secretbroker.Scope{RegistrationID: strings.Repeat("a", 32), StackName: stack, TargetRegistration: "local"}
 	policy := Policy{Version: 1, Providers: secrets.Config{Version: 1, Connections: map[string]secrets.ConnectionConfig{"files": {Files: &secrets.FilesConfig{Sources: map[string]secrets.FileRef{"password": {Path: secretFile}}}}}}, Registrations: []Registration{{Scope: scope, Connections: []string{"files"}}}, Targets: map[string]TargetPolicy{"local": {Kind: "local", Local: &cfg, Grants: []string{"journal", "stage", "snapshot", "requirements", "prepare", "retire", "review", "apply", "status", "fence"}}}}
 	binding := secretbroker.Binding{Name: "password", Kind: secretbroker.ProviderLocal, ConnectionID: "files", LocalAlias: "password"}
+	if provider == "infisical" {
+		policy.Providers.Connections["files"] = secrets.ConnectionConfig{Infisical: &secrets.InfisicalConfig{Endpoint: native.Endpoint, ProjectID: native.ProjectID, Environment: "dev", Folder: "/", ClientIDFile: secrets.FileRef{Path: native.ClientIDFile}, ClientSecretFile: secrets.FileRef{Path: native.ClientSecretFile}}}
+		binding = secretbroker.Binding{Name: "password", Kind: secretbroker.ProviderInfisical, ConnectionID: "files", Infisical: secretbroker.InfisicalRef{Folder: "/", Key: "BRINE_FIXTURE", Version: 1}}
+	}
 	if provider == "vault" {
 		policy.Providers.Connections["files"] = secrets.ConnectionConfig{Vault: runtimeVaultProvider(t, ctx, fixture, value)}
 		binding = secretbroker.Binding{Name: "password", Kind: secretbroker.ProviderVault, ConnectionID: "files", Vault: secretbroker.VaultRef{Path: "password", Property: "value"}}
@@ -256,12 +271,14 @@ func TestBrokerRuntimeLocalFile(t *testing.T) {
 		}
 		clear(b)
 	}
-	before, e := os.ReadFile(secretFile)
-	if e != nil || string(before) != string(value) {
+	if provider != "infisical" {
+		before, e := os.ReadFile(secretFile)
+		if e != nil || string(before) != string(value) {
+			clear(before)
+			t.Fatal("provider source changed")
+		}
 		clear(before)
-		t.Fatal("provider source changed")
 	}
-	clear(before)
 	t.Logf("PASS provider=%s transport=%s -> Brine policy/controller -> reviewed %s consumer; stack=%s request=%s", binding.Kind, policy.Targets["local"].Kind, engine, stack, record.Intent.ID)
 
 	// Inject response loss AFTER a real target apply, never a fake engine result.
