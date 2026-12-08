@@ -32,12 +32,18 @@ type credentialManagement struct {
 type CredentialAction string
 
 const (
+	CreateScopedKey    CredentialAction = "create_key"
+	ListScopedKeys     CredentialAction = "list_keys"
+	RevokeScopedKey    CredentialAction = "revoke_key"
 	UpdateSignIn       CredentialAction = "update"
 	ShowAPIToken       CredentialAction = "show"
 	RegenerateAPIToken CredentialAction = "regenerate"
 )
 
 type CredentialChange struct {
+	Scopes          []string         `json:"scopes,omitempty"`
+	KeyID           string           `json:"key_id,omitempty"`
+	TTLDays         int              `json:"ttl_days,omitempty"`
 	Action          CredentialAction `json:"action"`
 	CurrentPassword string           `json:"current_password"`
 	Username        *string          `json:"username,omitempty"`
@@ -45,9 +51,11 @@ type CredentialChange struct {
 }
 
 type CredentialResult struct {
-	SignedOut           bool   `json:"signed_out,omitempty"`
-	Token               string `json:"token,omitempty"`
-	DurabilityUncertain bool   `json:"durability_uncertain,omitempty"`
+	Key                 *KeySummary   `json:"key,omitempty"`
+	Keys                *[]KeySummary `json:"keys,omitempty"`
+	SignedOut           bool          `json:"signed_out,omitempty"`
+	Token               string        `json:"token,omitempty"`
+	DurabilityUncertain bool          `json:"durability_uncertain,omitempty"`
 }
 
 var (
@@ -78,7 +86,17 @@ func (a *Authenticator) ManageCredentials(r *http.Request, change CredentialChan
 	if change.CurrentPassword == "" {
 		return result, ErrCredentialInput
 	}
+	if change.Action != CreateScopedKey && (change.Scopes != nil || change.TTLDays != 0) || change.Action != RevokeScopedKey && change.KeyID != "" {
+		return result, ErrCredentialInput
+	}
 	switch change.Action {
+	case CreateScopedKey, ListScopedKeys, RevokeScopedKey:
+		if m.fields != (ManagedFields{true, true, true}) {
+			return result, ErrCredentialManaged
+		}
+		if change.Username != nil || change.NewPassword != "" || (change.Action == CreateScopedKey && (!validScopes(change.Scopes) || change.TTLDays < 1 || change.TTLDays > 90)) || (change.Action == RevokeScopedKey && change.KeyID == "") {
+			return result, ErrCredentialInput
+		}
 	case UpdateSignIn:
 		if (change.Username != nil && !m.fields.Username) || (change.NewPassword != "" && !m.fields.Password) || (!m.fields.Username && !m.fields.Password) {
 			return result, ErrCredentialManaged
@@ -169,6 +187,9 @@ func (a *Authenticator) ManageCredentials(r *http.Request, change CredentialChan
 	var stored Credentials
 	if err != nil || !exists || sha256.Sum256(data) != digest || json.Unmarshal(data, &stored) != nil {
 		return result, ErrCredentialUnavailable
+	}
+	if keyManagementAction(change.Action) {
+		return a.manageKey(state, change)
 	}
 	if change.Action == ShowAPIToken {
 		result.Token = stored.APIToken

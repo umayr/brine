@@ -76,6 +76,23 @@
       </div>
       <p id="general-api-status" class="text-muted text-sm mt-3" role="status"></p>
     </section>
+    {{if and .Managed.Username .Managed.Password .Managed.APIToken}}
+    <section class="ui-panel appearance-panel" aria-labelledby="scoped-heading">
+      <h2 id="scoped-heading">Scoped API keys</h2>
+      <p class="text-muted">Grant only the inventory reads a script needs. The secret is shown once. Changing owner credentials invalidates all scoped keys.</p>
+      <form id="general-key-form" class="general-form">
+        <fieldset><legend>Permissions</legend>
+          <label><input type="checkbox" name="scope" value="stacks:list"> List stacks</label>
+          <label><input type="checkbox" name="scope" value="recipes:list"> List recipes</label>
+        </fieldset>
+        <label>Expires in days <input class="ui-input" name="ttl" type="number" min="1" max="90" value="30" required></label>
+        <button class="ui-button ui-button-primary" type="submit" disabled>Create key</button>
+      </form>
+      <p id="general-key-secret" hidden><strong>Save this key now: </strong><code></code> <button type="button" class="ui-button ui-button-ghost">Dismiss</button></p>
+      <button id="general-list-keys" type="button" class="ui-button ui-button-outline">List active keys</button>
+      <ul id="general-key-list" aria-label="Active keys"></ul><p id="general-key-status" role="status"></p>
+    </section>
+    {{end}}
     <div id="general-warning" class="ui-notice ui-notice-warning" role="status" hidden></div>
     {{end}}
   </div>

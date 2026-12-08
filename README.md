@@ -171,7 +171,8 @@ Podman instead, adjust `User`, `Group`, `ExecStart`, and the socket in the unit.
 - Browser sessions use an `HttpOnly`, `SameSite=Lax` cookie. State-changing requests
   require a CSRF token (the UI adds it automatically).
 - API clients use `Authorization: Bearer <api-token>` and do not need CSRF.
-- The API token is in `credentials.json`:
+- Prefer **Settings → General → Scoped API keys** for inventory scripts on installations with a file-managed owner. Confirm the owner password, choose **List stacks** and/or **List recipes**, and set a lifetime of 1–90 days. Copy the new bearer once. **List active keys** shows only key IDs, scopes and expiry; **Revoke** rejects future requests immediately. The two permissions cover instance-wide inventory (`GET /api/stacks` and `GET /api/recipes` respectively), not individual details, file reads or mutations. Up to 64 active keys are supported. Keep `api-keys.json` private alongside `credentials.json`; it stores hashes, not bearer values. Losing it denies scoped access; restoring old auth state can undo revocations, so revoke or rotate credentials after restoring a backup. Owner credential changes invalidate existing scoped keys. These keys are unavailable with deployment-supplied credentials or `--no-auth`.
+- The unrestricted legacy API token is in `credentials.json`:
 
   ```sh
   TOKEN=$(jq -r .api_token ~/.brine/credentials.json)
