@@ -2,6 +2,7 @@ package auth
 
 import (
 	"os"
+	"strings"
 	"testing"
 )
 
@@ -24,6 +25,22 @@ func TestOfflineResetPreservesLoginAndToken(t *testing.T) {
 	}
 	if _, ok := a.tokenIdentity(c.APIToken); !ok {
 		t.Fatal("token changed")
+	}
+}
+
+func TestOfflineResetPreservesReadableSize(t *testing.T) {
+	dir := credentialTestDir(t)
+	path := CredentialsPath(dir)
+	doc := `{"user":"u","password":"p","api_token":"` + strings.Repeat("t", 65000) + `"}`
+	if err := os.WriteFile(path, []byte(doc), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if ResetStoredOwnerPassword(dir, strings.Repeat("<", 1024)) == nil {
+		t.Fatal("published an unreadable credential file")
+	}
+	got, err := os.ReadFile(path)
+	if err != nil || string(got) != doc {
+		t.Fatal("original credentials not preserved")
 	}
 }
 
