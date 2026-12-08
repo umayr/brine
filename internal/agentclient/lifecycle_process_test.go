@@ -7,6 +7,7 @@ import (
 	"crypto/sha256"
 	"encoding/base64"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"net"
@@ -401,4 +402,36 @@ config {
 	}
 	readUnknown(proof, epoch)
 	t.Log("Admitted stop recovered as unknown; replacement writes blocked; deploy and monitor rotation verified on original journal.")
+	proof.Close()
+	stopAgent()
+	// A separate synthetic full ledger; never truncate, prune or roll back
+	// the real exercise journal to simulate an operational recovery.
+	path := filepath.Join(dir, "history", "operations.json")
+	source, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	fullDir := filepath.Join(dir, "full-history")
+	if err := os.Mkdir(fullDir, 0700); err != nil {
+		t.Fatal(err)
+	}
+	makeCapacityFixture(t, source, fullDir)
+	for i := range args {
+		if args[i] == "--https-apply-state" {
+			args[i+1] = fullDir
+			break
+		}
+	}
+	startAgent()
+	full, fullEpoch := open(fresh, rotated)
+	defer full.Close()
+	if _, err := full.FenceDeployment(ctx, fullEpoch, "00000000000000000000000000100000", "capacity-probe", preview.JournalID); !errors.Is(err, ErrJournalCapacity) {
+		t.Fatalf("expected journal-bound capacity refusal: %v", err)
+	}
+	readUnknown(full, fullEpoch)
+	unchanged, err := os.ReadFile(path)
+	if err != nil || !bytes.Equal(source, unchanged) {
+		t.Fatal("original journal changed")
+	}
+	t.Log("Full journal refused an additional fence; original admitted request remained readable and unknown.")
 }
