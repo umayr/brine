@@ -28,6 +28,21 @@ func TestOfflineResetPreservesLoginAndToken(t *testing.T) {
 	}
 }
 
+func TestOfflineResetPreservesRawToken(t *testing.T) {
+	dir := credentialTestDir(t)
+	path := CredentialsPath(dir)
+	if err := os.WriteFile(path, []byte(`{"user":"operator","password":"old","api_token":"fixture\ud800"}`), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if err := ResetStoredOwnerPassword(dir, "new-fixture-password"); err != nil {
+		t.Fatal(err)
+	}
+	data, err := os.ReadFile(path)
+	if err != nil || !strings.Contains(string(data), `"fixture\ud800"`) {
+		t.Fatal("re-encoded an unrelated token")
+	}
+}
+
 func TestOfflineResetPreservesReadableSize(t *testing.T) {
 	dir := credentialTestDir(t)
 	path := CredentialsPath(dir)

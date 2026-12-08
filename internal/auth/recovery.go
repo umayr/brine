@@ -32,21 +32,28 @@ func ResetStoredOwnerPassword(dir, password string) error {
 	if !ok {
 		return ErrCredentialUnavailable
 	}
-	if stored.Password == password {
+	var previous string
+	if json.Unmarshal(stored["password"], &previous) != nil {
+		return ErrCredentialUnavailable
+	}
+	if previous == password {
 		return ErrCredentialNoChange
 	}
-	stored.Password = password
-	data, err = encodeCredentials(stored)
+	stored["password"], err = json.Marshal(password)
 	if err != nil {
 		return ErrCredentialUnavailable
 	}
-	return state.write(data)
+	data, err = json.MarshalIndent(stored, "", "  ")
+	if err != nil {
+		return ErrCredentialUnavailable
+	}
+	return state.write(append(data, '\n'))
 }
 
 // Only rewrite a complete, unambiguous document of the known format. Never
 // erase a future version's fields, resolve duplicate names, or fill defaults.
-func recoveryCredentials(data []byte) (Credentials, bool) {
-	var c Credentials
+func recoveryCredentials(data []byte) (map[string]json.RawMessage, bool) {
+	c := make(map[string]json.RawMessage, 3)
 	if !utf8.Valid(data) {
 		return c, false
 	}
@@ -55,18 +62,19 @@ func recoveryCredentials(data []byte) (Credentials, bool) {
 	if err != nil || t != json.Delim('{') {
 		return c, false
 	}
-	fields := map[string]*string{"user": &c.User, "password": &c.Password, "api_token": &c.APIToken}
 	for d.More() {
 		t, err := d.Token()
 		name, ok := t.(string)
-		dest := fields[name]
-		if err != nil || !ok || dest == nil || d.Decode(dest) != nil || *dest == "" {
+		var raw json.RawMessage
+		var value string
+		if err != nil || !ok || (name != "user" && name != "password" && name != "api_token") || c[name] != nil || d.Decode(&raw) != nil || json.Unmarshal(raw, &value) != nil || value == "" {
 			return c, false
 		}
-		delete(fields, name)
+		// Retain the raw string: decoding and re-encoding an unpaired surrogate is lossy.
+		c[name] = raw
 	}
 	t, err = d.Token()
-	if err != nil || t != json.Delim('}') || len(fields) != 0 {
+	if err != nil || t != json.Delim('}') || len(c) != 3 {
 		return c, false
 	}
 	_, err = d.Token()
