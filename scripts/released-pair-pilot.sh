@@ -150,8 +150,15 @@ agent=( "$root/dill" agent --https-dir "$root/agent" --https-listen "$PILOT_AGEN
         --https-staging-catalog "$root/catalog" --https-preview-state "$root/coordination"
         --https-preview-pkl "$root/pkl" --https-apply-state "$root/operations" )
 if [[ ${PILOT_CANDIDATE:-} == true ]]; then
-  openssl rand -base64 32 | tr -- '+/' '-_' | tr -d '=\n' > "$root/deploy-token"
-  agent+=( --https-deploy-token-file "$root/deploy-token" )
+  fixture_deploy_token="$root/deploy-token"
+  if [[ ${PILOT_PREPARED:-} == true ]]; then
+    # Prepared startup rejects overlapping roots, including the parent of the
+    # deploy credential file. Keep credential custody in a sibling directory.
+    mkdir -m 700 "$root/agent-auth"
+    fixture_deploy_token="$root/agent-auth/deploy-token"
+  fi
+  openssl rand -base64 32 | tr -- '+/' '-_' | tr -d '=\n' > "$fixture_deploy_token"
+  agent+=( --https-deploy-token-file "$fixture_deploy_token" )
   agent_base=("${agent[@]}")
   for grant in stage manifest preview journal journal-apply status fence remove-preview remove; do
     agent+=( --https-deploy-grant "$grant" )
@@ -180,7 +187,7 @@ if [[ ${PILOT_CANDIDATE:-} == true ]]; then
   d run --rm -v "$volume:/data" "$image" --remote-registry-dir /data/remote \
     --remote-deploy-binding released-pilot > "$root/binding.json"
   mkdir -m 700 "$root/custody"
-  cp "$root/deploy-token" "$root/custody/deploy-token"
+  cp "$fixture_deploy_token" "$root/custody/deploy-token"
   node - "$root/binding.json" "$root/custody/index.json" <<'NODE'
 const fs=require('node:fs');
 const binding=JSON.parse(fs.readFileSync(process.argv[2],'utf8'));
@@ -213,7 +220,12 @@ if [[ ${PILOT_PREPARED:-} == true ]]; then
     "${agent[@]}" > "$root/agent-prepared.log" 2>&1 &
     agent_pid=$!
     for _ in {1..30}; do
-      kill -0 "$agent_pid" || { echo 'Prepared agent exited during startup' >&2; exit 1; }
+      if ! kill -0 "$agent_pid" 2>/dev/null; then
+        echo 'Prepared agent exited during startup' >&2
+        # Report only known fixed diagnostics, not raw agent output.
+        grep -oE 'prepared candidate store must be separate from other agent state|prepared (candidate store|toolchain) unavailable|HTTPS deploy grant requires its configured backend' "$root/agent-prepared.log" >&2 || true
+        exit 1
+      fi
       if curl -ksS --max-time 1 "https://$PILOT_AGENT_ADDR/" >/dev/null 2>&1; then return; fi
       sleep 1
     done
