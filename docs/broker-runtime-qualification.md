@@ -58,6 +58,12 @@ trust/pinning. Session bootstrap calls production authentication; it does not te
 the standalone login/dashboard UI. HTTP responses are checked for value disclosure.
 Dark/mobile 390px and light/desktop 1440px screenshots are retained.
 
+## Unattended write failures: native Linux Docker only
+
+The hosted released-pair job also runs Brine's real HTTPS agent client against the bundled Dill binary on a disposable native Docker daemon. The fixture kills the agent after observing the exact lifecycle request in its durable journal. After a fresh pinned connection, the original request reports **unknown**; a new lifecycle preview is denied. Neither a running container nor a lost response proves success. Rotate the deployment bearer to retire write authority independently; changing the monitor bearer requires a fresh signed pairing, even when retaining the deployment credential.
+
+A separate canonical fixture near the journal byte limit verifies capacity denial, reconnection, and read-only lookup of the original unknown request. This is **not** automatic recovery of write capacity. Preserve the journal; do not truncate it or switch journals to resume writes. This qualification does not grant stateful updates, remote Podman writes, automatic replay, DB restore, or new unattended permissions.
+
 ## Rootless ownership is not an exception
 
 The normal host filesystem root appears as an **unmapped host UID** inside the

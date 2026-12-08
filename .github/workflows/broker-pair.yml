@@ -78,6 +78,14 @@ jobs:
             DILL_PKL_PATH="$RUNNER_TEMP/pkl" BRINE_TEST_DILL_SCHEMA="$GITHUB_WORKSPACE/dill/released-dill.pkl" \
             DILL_QUAL_SOCKET=/var/run/docker.sock "$RUNNER_TEMP/https.test" \
             -test.run '^TestHTTPSRealManagedLifecycle$' -test.v -test.timeout 6m
+      - name: Verify signed incoming automation on the same disposable engine
+        working-directory: brine
+        run: |
+          CGO_ENABLED=0 go test -c -o "$RUNNER_TEMP/remote-server.test" ./internal/server
+          sudo env BRINE_REAL_INCOMING_LIFECYCLE=1 DILL_AGENT_HTTPS_BIN="$GITHUB_WORKSPACE/dill/bin/dill" \
+            DILL_PKL_PATH="$RUNNER_TEMP/pkl" BRINE_TEST_DILL_SCHEMA="$GITHUB_WORKSPACE/dill/released-dill.pkl" \
+            DILL_QUAL_SOCKET=/var/run/docker.sock "$RUNNER_TEMP/remote-server.test" \
+            -test.run '^TestSignedIncomingRemoteLifecycle$' -test.v -test.timeout 6m
       - name: Real disposable Docker broker lifecycle
         working-directory: brine
         run: |
