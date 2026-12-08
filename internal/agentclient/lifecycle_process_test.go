@@ -318,13 +318,29 @@ config {
 		_, err := writer.ApplyLifecycle(ctx, epoch, stack, "stop", *p.SelectionDigest, interrupted, p.PriorRequestID, preview.JournalID)
 		resultCh <- err
 	}(c, epoch)
-	reader, readEpoch := open(pair, token)
+	// Observe the atomically written synthetic journal, without consuming the HTTP session or submitting another operation.
 	admitted := false
 	for deadline := time.Now().Add(10 * time.Second); time.Now().Before(deadline); {
-		status, err := reader.JournalDeploymentStatus(ctx, readEpoch, interrupted, stack, preview.JournalID)
-		if err == nil && status.State == "running" {
-			admitted = true
+		raw, err := os.ReadFile(filepath.Join(dir, "history", "operations.json"))
+		var history struct {
+			JournalID  string
+			Operations []DeploymentStatus
+		}
+		if err == nil && json.Unmarshal(raw, &history) == nil && history.JournalID == preview.JournalID {
+			for _, s := range history.Operations {
+				if s.RequestID == interrupted && s.Stack == stack && s.State == "pending" && s.Action == "stop" {
+					admitted = true
+					break
+				}
+			}
+		}
+		if admitted {
 			break
+		}
+		select {
+		case err := <-resultCh:
+			t.Fatalf("request finished before admission observation: %v", err)
+		default:
 		}
 		time.Sleep(20 * time.Millisecond)
 	}
@@ -335,7 +351,6 @@ config {
 	if err := <-resultCh; err == nil {
 		t.Fatal("lost write reported success")
 	}
-	reader.Close()
 	c.Close()
 
 	// Restart on the original daemon/journal; rotate deploy authority only.
