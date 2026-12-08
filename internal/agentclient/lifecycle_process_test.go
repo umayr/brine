@@ -322,14 +322,14 @@ config {
 	admitted := false
 	for deadline := time.Now().Add(10 * time.Second); time.Now().Before(deadline); {
 		status, err := reader.JournalDeploymentStatus(ctx, readEpoch, interrupted, stack, preview.JournalID)
-		if err == nil && status.State == "pending" {
+		if err == nil && status.State == "running" {
 			admitted = true
 			break
 		}
 		time.Sleep(20 * time.Millisecond)
 	}
 	if !admitted {
-		t.Fatal("did not observe pending request; refusing to claim crash coverage")
+		t.Fatal("did not observe an admitted running request; refusing to claim crash coverage")
 	}
 	stopAgent()
 	if err := <-resultCh; err == nil {
