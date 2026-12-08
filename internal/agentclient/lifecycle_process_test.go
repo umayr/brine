@@ -428,7 +428,12 @@ config {
 	if _, err := full.FenceDeployment(ctx, fullEpoch, "00000000000000000000000000100000", "capacity-probe", preview.JournalID); !errors.Is(err, ErrJournalCapacity) {
 		t.Fatalf("expected journal-bound capacity refusal: %v", err)
 	}
-	readUnknown(full, fullEpoch)
+	// The 507 retires the request session. Reauthenticate on the pinned
+	// endpoint; recover by reading the original ID, never retrying a write.
+	full.Close()
+	reopened, epoch := open(fresh, rotated)
+	defer reopened.Close()
+	readUnknown(reopened, epoch)
 	unchanged, err := os.ReadFile(path)
 	if err != nil || !bytes.Equal(source, unchanged) {
 		t.Fatal("original journal changed")
