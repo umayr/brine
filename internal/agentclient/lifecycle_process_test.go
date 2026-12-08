@@ -3,6 +3,7 @@ package agentclient
 import (
 	"bytes"
 	"context"
+	"crypto/rand"
 	"crypto/sha256"
 	"encoding/base64"
 	"encoding/json"
@@ -64,7 +65,15 @@ func TestHTTPSRealManagedLifecycle(t *testing.T) {
 	if out, e := command("init-https", "--dir", credentials).CombinedOutput(); e != nil {
 		t.Fatalf("init: %v %s", e, out)
 	}
-	token := base64.RawURLEncoding.EncodeToString(bytes.Repeat([]byte{19}, 32))
+	newToken := func() string {
+		t.Helper()
+		b := make([]byte, 32)
+		if _, err := rand.Read(b); err != nil {
+			t.Fatal(err)
+		}
+		return base64.RawURLEncoding.EncodeToString(b)
+	}
+	token := newToken()
 	tokenFile := filepath.Join(dir, "deployment-token")
 	os.WriteFile(tokenFile, []byte(token), 0600)
 	for _, name := range []string{"stages", "catalog", "coordination", "history"} {
@@ -86,13 +95,23 @@ func TestHTTPSRealManagedLifecycle(t *testing.T) {
 		t.Fatal(e)
 	}
 	reserve.Close()
-	process := command(args...)
-	var logs bytes.Buffer
-	process.Stderr = &logs
-	if e = process.Start(); e != nil {
-		t.Fatal(e)
+	var process *exec.Cmd
+	startAgent := func() {
+		t.Helper()
+		process = command(args...)
+		if err := process.Start(); err != nil {
+			t.Fatal(err)
+		}
 	}
-	defer func() { process.Process.Kill(); process.Wait() }()
+	stopAgent := func() {
+		if process != nil {
+			_ = process.Process.Kill()
+			_ = process.Wait()
+			process = nil
+		}
+	}
+	startAgent()
+	defer stopAgent()
 	var c *Client
 	var epoch string
 	for ctx.Err() == nil {
@@ -106,7 +125,7 @@ func TestHTTPSRealManagedLifecycle(t *testing.T) {
 		}
 	}
 	if e != nil {
-		t.Fatal("open agent", e, logs.String())
+		t.Fatal("open agent", e)
 	}
 	defer c.Close()
 	schemaBytes, e := os.ReadFile(schema)
@@ -120,7 +139,7 @@ config {
  services {
   ["app"] {
    image = "docker.io/library/busybox:1.36"
-   command = List("sh", "-c", "trap 'exit 0' TERM; while true; do sleep 1; done")
+   command = List("sh", "-c", "trap 'sleep 3; exit 0' TERM; while true; do sleep 1; done")
   }
  }
 }
@@ -141,7 +160,7 @@ config {
 	digest := fmt.Sprintf("%x", manifest.Digest())
 	preview, e := c.PreviewDeployment(ctx, epoch, stage, digest, stack)
 	if e != nil {
-		t.Fatal("create preview", e, logs.String())
+		t.Fatal("create preview", e)
 	}
 	if !preview.CreateEnabled || preview.JournalID == "" || preview.SelectionDigest == nil {
 		t.Fatal("unqualified creation preview")
@@ -153,7 +172,7 @@ config {
 	id := fmt.Sprintf("%032x", 1)
 	result, e := c.ApplyJournalDeployment(ctx, epoch, stage, digest, stack, *preview.SelectionDigest, id, "create", preview.JournalID)
 	if e != nil || result.State != "succeeded" {
-		t.Fatal("create", e, result, logs.String())
+		t.Fatal("create", e, result)
 	}
 	var containers []struct {
 		ID     string `json:"Id"`
@@ -271,4 +290,100 @@ config {
 		}
 		t.Logf("%s state=%s effects=%s", action, r.State, r.Effects)
 	}
+
+	// Delimit failure at a durable boundary, not by racing a fixed sleep.
+	open := func(p *Pairing, deploy string) (*Client, string) {
+		t.Helper()
+		deadline, cancel := context.WithTimeout(ctx, 15*time.Second)
+		defer cancel()
+		for deadline.Err() == nil {
+			next, epoch, err := p.OpenDeploymentCurrent(ctx, deadline, address, deploy, func(context.Context) bool { return true })
+			if err == nil {
+				return next, epoch
+			}
+			time.Sleep(40 * time.Millisecond)
+		}
+		t.Fatal("could not reopen pinned agent session")
+		return nil, ""
+	}
+	c.Close()
+	c, epoch = open(pair, token)
+	p, e := c.PreviewLifecycle(ctx, epoch, stack, "stop", preview.JournalID)
+	if e != nil || p.SelectionDigest == nil {
+		t.Fatal("crash fixture preview", e)
+	}
+	const interrupted = "0000000000000000000000000000000a"
+	resultCh := make(chan error, 1)
+	go func(writer *Client, epoch string) {
+		_, err := writer.ApplyLifecycle(ctx, epoch, stack, "stop", *p.SelectionDigest, interrupted, p.PriorRequestID, preview.JournalID)
+		resultCh <- err
+	}(c, epoch)
+	reader, readEpoch := open(pair, token)
+	admitted := false
+	for deadline := time.Now().Add(10 * time.Second); time.Now().Before(deadline); {
+		status, err := reader.JournalDeploymentStatus(ctx, readEpoch, interrupted, stack, preview.JournalID)
+		if err == nil && status.State == "pending" {
+			admitted = true
+			break
+		}
+		time.Sleep(20 * time.Millisecond)
+	}
+	if !admitted {
+		t.Fatal("did not observe pending request; refusing to claim crash coverage")
+	}
+	stopAgent()
+	if err := <-resultCh; err == nil {
+		t.Fatal("lost write reported success")
+	}
+	reader.Close()
+	c.Close()
+
+	// Restart on the original daemon/journal; rotate deploy authority only.
+	rotated := newToken()
+	if err := os.WriteFile(tokenFile, []byte(rotated), 0600); err != nil {
+		t.Fatal(err)
+	}
+	startAgent()
+	old, oldEpoch := open(pair, token)
+	if _, err := old.DeploymentJournal(ctx, oldEpoch); err == nil {
+		t.Fatal("revoked deploy token still authorized")
+	}
+	old.Close()
+	recovered, recoveredEpoch := open(pair, rotated)
+	readUnknown := func(client *Client, epoch string) {
+		t.Helper()
+		status, err := client.JournalDeploymentStatus(ctx, epoch, interrupted, stack, preview.JournalID)
+		if err != nil || status.State != "unknown" || status.Effects != "unknown" {
+			t.Fatal("expected durable unknown", status, err)
+		}
+		if _, err := client.PreviewLifecycle(ctx, epoch, stack, "restart", preview.JournalID); err == nil {
+			t.Fatal("new write preview allowed despite unknown outcome")
+		}
+	}
+	readUnknown(recovered, recoveredEpoch)
+	recovered.Close()
+
+	// Retire only the monitor bearer. Deploy sessions also require the signed
+	// monitor proof: the existing deploy bearer alone cannot reopen a session.
+	stopAgent()
+	if err := os.WriteFile(filepath.Join(credentials, "token"), []byte(newToken()), 0600); err != nil {
+		t.Fatal(err)
+	}
+	raw, e = command(append(args, "--print-https-pairing")...).Output()
+	if e != nil {
+		t.Fatal("rotated pairing export", e)
+	}
+	fresh, e := ParsePairing(raw)
+	if e != nil {
+		t.Fatal(e)
+	}
+	startAgent()
+	proof, epoch := open(fresh, rotated)
+	defer proof.Close()
+	if revoked, _, err := pair.Open(ctx, ctx, address); err == nil {
+		revoked.Close()
+		t.Fatal("revoked monitor pairing still authorized")
+	}
+	readUnknown(proof, epoch)
+	t.Log("Admitted stop recovered as unknown; replacement writes blocked; deploy and monitor rotation verified on original journal.")
 }
