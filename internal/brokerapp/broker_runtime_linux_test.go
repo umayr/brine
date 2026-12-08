@@ -3,6 +3,7 @@
 package brokerapp
 
 import (
+	"bytes"
 	"context"
 	"crypto/rand"
 	"crypto/sha256"
@@ -22,6 +23,19 @@ import (
 	"github.com/umayr/brine/internal/secretbroker"
 	"github.com/umayr/brine/internal/secrets"
 )
+
+func checkPrivateCopy(t *testing.T, original, restored string) {
+	t.Helper()
+	for _, path := range []string{original, restored} {
+		info, err := os.Lstat(path)
+		if err != nil || !info.Mode().IsRegular() || info.Mode().Perm() != 0600 {
+			t.Fatal("copy is not a private regular fixture file")
+		}
+	}
+	if exec.Command("cmp", "-s", "--", original, restored).Run() != nil {
+		t.Fatal("cold fixture copy differed")
+	}
+}
 
 // Opt-in only: uses a real designated Docker daemon. No cleanup/deletion, image
 // pulls, arbitrary socket fallback, fake target or substituted provider is used.
@@ -263,12 +277,58 @@ func TestBrokerRuntimeLocalFile(t *testing.T) {
 		t.Fatal("unknown request did not block new prepare")
 	}
 	guard := controller.guard
+	closeTarget()
 	service.Close()
+	coldCopy := os.Getenv("BRINE_BROKER_TEST_COLD_COPY") == "1" && binding.Kind == secretbroker.ProviderLocal && os.Getenv("BRINE_BROKER_RUNTIME_TRANSPORT") != "https"
+	var recoveredContainer []byte
+	if coldCopy {
+		recoveredContainer, err = engineCommand("inspect", "--format", "{{.Id}} {{.State.Running}}", container).Output()
+		if err != nil || !strings.HasSuffix(strings.TrimSpace(string(recoveredContainer)), " true") {
+			t.Fatal("expected running synthetic container before cold copy")
+		}
+		backup := filepath.Join(fixture, "brine-backup")
+		recovered := filepath.Join(fixture, "brine-recovered")
+		run("cp", "-a", "--", data, backup)
+		run("cp", "-a", "--", backup, recovered)
+		for _, file := range []string{"policy.json", "broker-protected", "broker-state/references.db"} {
+			checkPrivateCopy(t, filepath.Join(backup, file), filepath.Join(recovered, file))
+		}
+		data, policyFile = recovered, filepath.Join(recovered, "policy.json")
+	}
 	service, err = Open(data, policyFile)
 	if err != nil {
 		t.Fatal("application restart", err)
 	}
 	defer service.Close()
+	if coldCopy {
+		snapshot, loadErr := service.State.Load(scope)
+		if loadErr != nil || snapshot.Revision != revision || len(snapshot.Bindings) != 1 || snapshot.Bindings[0].LocalAlias != binding.LocalAlias ||
+			service.Revision() != identity.PolicyRevision || service.RequireUnprotected(stack) == nil {
+			t.Fatal("cold copy lost the protected binding or policy revision")
+		}
+		providerBackup := filepath.Join(fixture, "provider-backup")
+		run("cp", "-a", "--", secretFile, providerBackup)
+		checkPrivateCopy(t, secretFile, providerBackup)
+		if os.Rename(secretFile, filepath.Join(fixture, "provider-original")) != nil {
+			t.Fatal("could not isolate original fixture provider file")
+		}
+		selector := secrets.Selector{Version: secrets.SchemaVersion, Connection: binding.ConnectionID, File: &secrets.FileSelector{Source: binding.LocalAlias}}
+		missing, acquireErr := service.registry.Acquire(ctx, selector)
+		missing.Close()
+		if acquireErr == nil || service.RequireUnprotected(stack) == nil {
+			t.Fatal("missing provider did not fail closed")
+		}
+		run("cp", "-a", "--", providerBackup, secretFile)
+		checkPrivateCopy(t, providerBackup, secretFile)
+		restored, acquireErr := service.registry.Acquire(ctx, selector)
+		got := restored.Bytes()
+		restored.Close()
+		matches := bytes.Equal(got, value)
+		clear(got)
+		if acquireErr != nil || !matches {
+			t.Fatal("recovered fixture provider did not resolve the original value")
+		}
+	}
 	target, closeTarget, err = service.OpenTarget(ctx, "local", func(c context.Context) bool { return c.Err() == nil })
 	if err != nil {
 		t.Fatal(err)
@@ -285,6 +345,13 @@ func TestBrokerRuntimeLocalFile(t *testing.T) {
 		t.Fatal("same-request authoritative restart reconciliation", err)
 	}
 	t.Logf("PASS real update with injected reply loss, no replay, app restart and authoritative status; request=%s", unknown.Intent.ID)
+	if coldCopy {
+		observed, inspectErr := engineCommand("inspect", "--format", "{{.Id}} {{.State.Running}}", container).Output()
+		if inspectErr != nil || !bytes.Equal(observed, recoveredContainer) {
+			t.Fatal("cold recovery changed the original container identity or state")
+		}
+		t.Log("PASS cold copies of Brine broker metadata and synthetic local-file provider; missing source failed closed; original target journal reconciled without replay")
+	}
 
 	// Retirement is a new explicitly captured source revision and empty binding
 	// revision; no projection into ordinary execution and no generation cleanup.

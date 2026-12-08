@@ -81,5 +81,5 @@ jobs:
           sudo install -m 0700 "$GITHUB_WORKSPACE/dill/bin/dill" "$fixture/dill"
           sudo install -m 0700 "$RUNNER_TEMP/pkl" "$fixture/pkl"
           sudo install -m 0600 "$GITHUB_WORKSPACE/dill/released-dill.pkl" "$fixture/dill.pkl"
-          sudo env BRINE_BROKER_RUNTIME_TEST=1 BROKER_TEST_ROOT="$fixture" \
+          sudo env BRINE_BROKER_RUNTIME_TEST=1 BRINE_BROKER_TEST_COLD_COPY=1 BROKER_TEST_ROOT="$fixture" \
             "$fixture/brine-brokerapp.test" -test.run '^TestBrokerRuntimeLocalFile$' -test.v -test.timeout 300s
