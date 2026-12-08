@@ -8,7 +8,6 @@ import (
 	"net/http"
 	"strings"
 	"unicode"
-	"unicode/utf8"
 )
 
 type ManagedFields struct {
@@ -90,7 +89,7 @@ func (a *Authenticator) ManageCredentials(r *http.Request, change CredentialChan
 				return result, ErrCredentialInput
 			}
 		}
-		if p := change.NewPassword; p != "" && (len(p) > 1024 || utf8.RuneCountInString(p) < 15 || strings.TrimSpace(p) == "" || strings.ContainsRune(p, 0)) {
+		if p := change.NewPassword; p != "" && !validNewPassword(p) {
 			return result, ErrCredentialInput
 		}
 	case ShowAPIToken, RegenerateAPIToken:
