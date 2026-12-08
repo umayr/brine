@@ -153,9 +153,10 @@ var memberPage = template.Must(template.New("member").Parse(`<!doctype html><htm
 func (a *Authenticator) serveMember(w http.ResponseWriter, r *http.Request, sess *session, next http.Handler) {
 	a.mu.Lock()
 	m, ok := a.lookupMemberLocked(sess.user)
+	ok = ok && m.ID == sess.memberID && sha256.Sum256(m.Salt) == sess.memberEpoch
 	// Register mutation admission under the same lock as member removal. No
 	// credential or storage lock is held across a downstream operation.
-	if ok && m.ID == sess.memberID && r.Method == http.MethodPost && r.URL.Path != "/logout" && m.permits(r) {
+	if ok && r.Method == http.MethodPost && r.URL.Path != "/logout" && m.permits(r) {
 		if a.memberWrites == nil {
 			a.memberWrites = make(map[string]int)
 		}
@@ -170,7 +171,7 @@ func (a *Authenticator) serveMember(w http.ResponseWriter, r *http.Request, sess
 		}()
 	}
 	a.mu.Unlock()
-	if !ok || m.ID != sess.memberID {
+	if !ok {
 		http.Error(w, "member access unavailable", http.StatusForbidden)
 		return
 	}

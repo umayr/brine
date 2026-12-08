@@ -68,7 +68,8 @@ type Authenticator struct {
 }
 
 type session struct {
-	memberID string
+	memberEpoch [sha256.Size]byte // fingerprint of salt at login, not a password verifier
+	memberID    string
 	// submission serializes logout with the start and completion of an authorized transfer.
 	submission chan struct{}
 	done       chan struct{} // closed under a.mu when the session is revoked
@@ -593,6 +594,9 @@ func (a *Authenticator) createSession(login loginCredential) (string, error) {
 		if !ok || m.ID != login.memberID || subtle.ConstantTimeCompare(m.Verifier, login.passKey) != 1 {
 			return "", errLoginChanged
 		}
+	}
+	if login.memberID != "" {
+		sess.memberEpoch = sha256.Sum256(login.salt)
 	}
 	a.pruneLocked()
 	a.sessions[id] = sess

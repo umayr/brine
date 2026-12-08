@@ -3,6 +3,7 @@
 package auth
 
 import (
+	"crypto/sha256"
 	"errors"
 	"net/http"
 	"net/http/httptest"
@@ -36,7 +37,7 @@ func TestMemberRemovalFencesAdmittedMutation(t *testing.T) {
 	}
 	state.close()
 	member := d.Members[0]
-	sess := &session{memberID: member.ID, user: member.Login}
+	sess := &session{memberID: member.ID, user: member.Login, memberEpoch: sha256.Sum256(member.Salt)}
 	remove := func() error {
 		_, e := a.ManageCredentials(req, CredentialChange{Action: "remove_member", MemberID: member.ID, CurrentPassword: owner.Password})
 		return e
