@@ -30,13 +30,13 @@ func TestDisposableInfisical(t *testing.T) {
 	client := &http.Client{Timeout: 15 * time.Second, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }, Transport: &http.Transport{Proxy: nil}}
 	defer client.CloseIdleConnections()
 	bearer := ""
-	post := func(route string, body any) map[string]any {
+	send := func(method, route string, body any) map[string]any {
 		t.Helper()
 		b, e := json.Marshal(body)
 		if e != nil {
 			t.Fatal("fixture encode")
 		}
-		req, e := http.NewRequest("POST", base+route, bytes.NewReader(b))
+		req, e := http.NewRequest(method, base+route, bytes.NewReader(b))
 		if e != nil {
 			t.Fatal("fixture request")
 		}
@@ -58,6 +58,7 @@ func TestDisposableInfisical(t *testing.T) {
 		}
 		return out
 	}
+	post := func(route string, body any) map[string]any { return send(http.MethodPost, route, body) }
 	field := func(v map[string]any, keys ...string) string {
 		t.Helper()
 		var x any = v
@@ -100,6 +101,17 @@ func TestDisposableInfisical(t *testing.T) {
 	registry := tlsRegistry(t, srv, Config{Version: SchemaVersion, Connections: map[string]ConnectionConfig{"fixture": {Infisical: &InfisicalConfig{Endpoint: srv.URL, ProjectID: pid, Environment: "dev", Folder: "/", ClientIDFile: writeFixture(t, dir, "id", cid), ClientSecretFile: writeFixture(t, dir, "secret", cs)}}}})
 	sel := Selector{Version: SchemaVersion, Connection: "fixture", Infisical: &InfisicalSelector{Folder: "/", Key: "BRINE_FIXTURE", Revision: 1}}
 	assertAcquisition(t, registry, context.Background(), sel, value, nil)
+	// A revision-1 read against a single-version provider cannot establish
+	// that a pinned consumer survives rotation. Change the real upstream value.
+	rotated := fresh()
+	send(http.MethodPatch, "/api/v4/secrets/BRINE_FIXTURE", map[string]string{"environment": "dev", "projectId": pid, "secretPath": "/", "secretValue": rotated})
+	sel.Infisical.Revision = 0
+	assertAcquisition(t, registry, context.Background(), sel, rotated, nil)
+	sel.Infisical.Revision = 2
+	assertAcquisition(t, registry, context.Background(), sel, rotated, nil)
+	sel.Infisical.Revision = 1
+	assertAcquisition(t, registry, context.Background(), sel, value, nil)
+	t.Log("real rotation: latest and revision 2 return new value; revision 1 retains original")
 	sel.Infisical.Key = "BRINE_MISSING"
 	assertAcquisition(t, registry, context.Background(), sel, "", ErrNotFound)
 	post("/api/v1/auth/universal-auth/identities/"+iid+"/client-secrets/"+field(issued, "clientSecretData", "id")+"/revoke", map[string]any{})
