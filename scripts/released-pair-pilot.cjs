@@ -1,7 +1,8 @@
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
-const { execFileSync } = require('node:child_process');
+const { execFileSync, spawnSync } = require('node:child_process');
 const { createHash } = require('node:crypto');
+const { isIPv4 } = require('node:net');
 const { setTimeout: delay } = require('node:timers/promises');
 const { chromium } = require('playwright');
 
@@ -364,18 +365,21 @@ async function verifyMetrics(page, container, network, mode) {
   if (mode === 'sample') {
     assert.equal(docker('inspect', '--format', '{{index .Config.Labels "dill.stack"}}', container), name);
     assert.equal(docker('network', 'inspect', '--format', '{{.Id}}', name), network);
+    const attached = id => JSON.parse(docker('inspect', '--format', '{{json .NetworkSettings.Networks}}', id))?.[name];
+    assert.equal(attached(container)?.NetworkID, network, 'fixture container is not on its original network');
     const witness = `${process.env.PILOT_RESOURCE_PREFIX}-witness`;
-    const peer = docker('run', '-d', '--network', name, '--label', `dill.stack=${witness}`, 'docker.io/library/alpine:3.22', 'sh', '-ec', 'printf metric-fixture >/tmp/index.html; exec httpd -f -p 8080 -h /tmp');
+    const peer = docker('run', '-d', '--pull', 'never', '--network', name, '--label', `dill.stack=${witness}`, 'docker.io/library/alpine:3.22', '/bin/sleep', '45');
     assert.match(peer, /^[a-f0-9]{64}$/);
     try {
-      const address = docker('inspect', '--format', '{{range .NetworkSettings.Networks}}{{.IPAddress}}{{end}}', peer);
-      assert.match(address, /^\d{1,3}(\.\d{1,3}){3}$/);
-      let downloaded = false;
-      for (let n = 0; n < 5 && !downloaded; n++) {
-        try { downloaded = docker('exec', container, 'wget', '-T', '2', '-qO-', `http://${address}:8080/`) === 'metric-fixture'; }
-        catch (_) { await delay(250); }
-      }
-      assert.ok(downloaded, 'fixture could not exchange traffic on its own Docker network');
+      assert.equal(docker('inspect', '--format', '{{.State.Running}}', peer), 'true', 'fixture peer exited before the traffic check');
+      const endpoint = attached(peer);
+      assert.equal(endpoint?.NetworkID, network, 'fixture peer is not on the exact Docker network');
+      assert.ok(isIPv4(endpoint.IPAddress), 'running fixture peer lacks a usable IPv4 address');
+      // A TCP refusal from the sleeping peer proves both SYN and RST crossed
+      // the bridge, without relying on a separate HTTP server or outside peer.
+      const probe = spawnSync('docker', ['--context', 'default', 'exec', container, 'wget', '-Y', 'off', '-T', '2', '-O', '/dev/null', `http://${endpoint.IPAddress}:8080/`], {encoding:'utf8', timeout:5000});
+      assert.ok(!probe.error && probe.status === 1 && /Connection refused/.test(probe.stderr), 'fixture peer did not refuse TCP on its own Docker network');
+      assert.equal(docker('inspect', '--format', '{{.State.Running}}', peer), 'true', 'fixture peer exited during the traffic check');
     } finally {
       docker('rm', '-f', peer);
     }
