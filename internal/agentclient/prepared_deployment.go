@@ -5,9 +5,11 @@ import (
 	"context"
 	"crypto/sha256"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"net/http"
+	"slices"
 	"time"
 )
 
@@ -15,6 +17,10 @@ const (
 	preparedCandidatesPath = "/v1/deploy/candidates"
 	preparedApplyPath      = "/v1/deploy/candidate-apply"
 )
+
+// ErrPreparedUnsupported means authenticated route metadata did not advertise
+// prepare, apply and original-request status together. It is not an outage.
+var ErrPreparedUnsupported = errors.New("agent does not advertise prepared updates with status recovery")
 
 // PreparedSelection binds preparation to an already-inspected qualified
 // preview and exact managed journal head. It is not approval to execute.
@@ -38,6 +44,19 @@ func (c *Client) PrepareCandidate(ctx context.Context, epoch string, selection P
 	session, err := c.httpsSession(epoch)
 	if err != nil {
 		return PreparedReview{}, ErrProtocol
+	}
+	// The monitor document is a prerequisite, never a grant. In particular,
+	// do not prepare a candidate for which exact GET recovery is not configured.
+	probeCtx, cancelProbe := context.WithTimeout(ctx, 5*time.Second)
+	caps, err := c.Capabilities(probeCtx, epoch)
+	cancelProbe()
+	if err != nil {
+		return PreparedReview{}, err
+	}
+	for _, grant := range []string{"candidate-prepare", "candidate-apply", "status"} {
+		if !slices.Contains(caps, "deployment."+grant) {
+			return PreparedReview{}, ErrPreparedUnsupported
+		}
 	}
 	ctx, cancel := context.WithTimeout(ctx, 32*time.Second)
 	defer cancel()

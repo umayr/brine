@@ -70,8 +70,28 @@ func TestPreparedDeploymentNeverUsesMonitorOrFallsBack(t *testing.T) {
 	review.TargetDigest = "sha256:093f5f0f9a9318dfa987ca3f3436eaf3263759c61f5de048797e107124efe187"
 	selection := PreparedSelection{StageID: strings.Repeat("1", 32), ManifestSHA256: strings.Repeat("2", 64), Stack: review.Stack, SelectionDigest: "sha256:" + strings.Repeat("3", 64), PriorRequestID: review.PriorRequestID, JournalID: review.JournalID, TargetDigest: review.TargetDigest}
 	id := strings.Repeat("4", 32)
-	var prepares, applies, lookups atomic.Int32
+	var prepares, applies, lookups, probes atomic.Int32
+	var capabilityCase atomic.Int32
 	c := testClient(t, func(w http.ResponseWriter, r *http.Request) {
+		if r.Method == http.MethodGet && r.URL.Path == "/v1/capabilities" {
+			probes.Add(1)
+			if r.Header.Get("Authorization") != "Bearer synthetic-monitor" || r.Header.Get(journalHeader) != "" {
+				t.Error("capability probe leaked deploy custody or journal")
+			}
+			w.Header().Set("Content-Type", "application/json")
+			grants := `["candidate-apply","candidate-prepare","status"]`
+			switch capabilityCase.Load() {
+			case 1:
+				grants = `["checked-apply","preview","status"]`
+			case 2:
+				grants = `["candidate-apply","candidate-prepare"]`
+			case 3:
+				w.WriteHeader(http.StatusServiceUnavailable)
+				return
+			}
+			_, _ = fmt.Fprintf(w, `{"schema":"dill.agent.capabilities.v1","monitor":["capabilities","session"],"deployment_grants":%s}`, grants)
+			return
+		}
 		if r.Header.Get("Authorization") != "Bearer synthetic-deploy" || len(r.Header.Values(journalHeader)) != 1 || r.Header.Get(journalHeader) != review.JournalID {
 			t.Error("prepared request used wrong credential or journal")
 		}
@@ -120,6 +140,13 @@ func TestPreparedDeploymentNeverUsesMonitorOrFallsBack(t *testing.T) {
 		}
 	}
 	c.binding.EngineKind, c.binding.DaemonID = "docker", "daemon"
+	for i, want := range []error{ErrPreparedUnsupported, ErrPreparedUnsupported, ErrProtocol} {
+		capabilityCase.Store(int32(i + 1))
+		if _, err := c.PrepareCandidate(ctx, testEpoch, selection); err != want || prepares.Load() != 0 {
+			t.Fatal("prepare proceeded without authenticated preparation, apply and recovery metadata", err)
+		}
+	}
+	capabilityCase.Store(0)
 	got, err := c.PrepareCandidate(ctx, testEpoch, selection)
 	if err != nil || got.CandidateDigest != review.CandidateDigest {
 		t.Fatal("exact review unavailable", err)
@@ -128,7 +155,7 @@ func TestPreparedDeploymentNeverUsesMonitorOrFallsBack(t *testing.T) {
 		t.Fatal("503 lost the original request uncertainty", err)
 	}
 	status, err := c.JournalDeploymentStatus(ctx, testEpoch, id, review.Stack, review.JournalID)
-	if err != nil || status.RequestID != id || status.State != "unknown" || prepares.Load() != 1 || applies.Load() != 1 || lookups.Load() != 1 {
+	if err != nil || status.RequestID != id || status.State != "unknown" || prepares.Load() != 1 || applies.Load() != 1 || lookups.Load() != 1 || probes.Load() != 4 {
 		t.Fatal("wrong request sequence or recovery result", status, err)
 	}
 }
