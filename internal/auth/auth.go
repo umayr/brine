@@ -58,12 +58,13 @@ type Authenticator struct {
 	delay time.Duration // failed-login delay (tests set this to 0)
 	now   func() time.Time
 
-	mu          sync.Mutex
-	sessions    map[string]*session
-	attemptMu   sync.Mutex // independent of session operations
-	attempts    map[string]*attempt
-	expirations attemptHeap
-	derivations chan struct{} // bounds concurrent password checks across all clients
+	mu           sync.Mutex
+	sessions     map[string]*session
+	memberWrites map[string]int // protected by mu; admitted lifecycle handlers by stable member ID
+	attemptMu    sync.Mutex     // independent of session operations
+	attempts     map[string]*attempt
+	expirations  attemptHeap
+	derivations  chan struct{} // bounds concurrent password checks across all clients
 }
 
 type session struct {

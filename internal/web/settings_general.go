@@ -61,7 +61,7 @@ func (h *Handler) settingsCredentials(w http.ResponseWriter, r *http.Request) {
 			status = http.StatusBadRequest
 		case errors.Is(err, auth.ErrCredentialRate):
 			status = http.StatusTooManyRequests
-		case errors.Is(err, auth.ErrCredentialChanged):
+		case errors.Is(err, auth.ErrCredentialChanged), errors.Is(err, auth.ErrMemberOperationActive):
 			status = http.StatusConflict
 		}
 		fail(status, err.Error())

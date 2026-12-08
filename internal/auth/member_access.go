@@ -9,6 +9,8 @@ import (
 	"strings"
 )
 
+var ErrMemberOperationActive = errors.New("member operation in progress; member not removed, retry after completion")
+
 type MemberGrant struct {
 	Login  string   `json:"login"`
 	Role   string   `json:"role"`
@@ -85,6 +87,9 @@ func (a *Authenticator) manageMember(s *credentialState, c CredentialChange) (Cr
 		}
 		result.InviteToken = token
 	case "remove_member":
+		if a.memberWrites[c.MemberID] != 0 {
+			return result, ErrMemberOperationActive
+		}
 		found := false
 		for i, m := range d.Members {
 			if m.ID == c.MemberID {
@@ -148,6 +153,22 @@ var memberPage = template.Must(template.New("member").Parse(`<!doctype html><htm
 func (a *Authenticator) serveMember(w http.ResponseWriter, r *http.Request, sess *session, next http.Handler) {
 	a.mu.Lock()
 	m, ok := a.lookupMemberLocked(sess.user)
+	// Register mutation admission under the same lock as member removal. No
+	// credential or storage lock is held across a downstream operation.
+	if ok && m.ID == sess.memberID && r.Method == http.MethodPost && r.URL.Path != "/logout" && m.permits(r) {
+		if a.memberWrites == nil {
+			a.memberWrites = make(map[string]int)
+		}
+		a.memberWrites[m.ID]++
+		defer func() {
+			a.mu.Lock()
+			defer a.mu.Unlock()
+			a.memberWrites[m.ID]--
+			if a.memberWrites[m.ID] == 0 {
+				delete(a.memberWrites, m.ID)
+			}
+		}()
+	}
 	a.mu.Unlock()
 	if !ok || m.ID != sess.memberID {
 		http.Error(w, "member access unavailable", http.StatusForbidden)
