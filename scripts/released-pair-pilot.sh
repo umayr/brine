@@ -182,6 +182,9 @@ node scripts/released-pair-pilot.cjs
 kill "$agent_pid"
 wait "$agent_pid" || [[ $? == 143 ]]
 unset agent_pid
+if [[ ${PILOT_CANDIDATE:-} == true ]]; then
+  node scripts/released-pair-pilot.cjs --while-agent-offline
+fi
 "${agent[@]}" > "$root/agent-restart.log" 2>&1 &
 agent_pid=$!
 for _ in {1..30}; do

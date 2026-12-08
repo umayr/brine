@@ -27,11 +27,12 @@ function docker(...args) {
 
 const pairOnly = process.argv[2] === '--pair-only';
 const afterRemoval = process.argv[2] === '--after-removal-restart';
+const agentOffline = process.argv[2] === '--while-agent-offline';
 const afterRestart = process.argv[2] === '--after-restart' || afterRemoval;
 const checkpoint = process.env.PILOT_CHECKPOINT;
 
 async function run() {
-  if (!afterRestart && !pairOnly) await createWorkspace();
+  if (!afterRestart && !pairOnly && !agentOffline) await createWorkspace();
   const browser = await chromium.launch();
   try {
     await exercise(await browser.newPage());
@@ -60,7 +61,7 @@ async function exercise(page) {
     await page.locator('#user').fill('admin');
     await page.locator('#password').fill(process.env.BRINE_AUTH_PASSWORD);
     await page.locator('form[action="/login"] button').click();
-    if (!afterRestart && (process.env.PILOT_CANDIDATE !== 'true' || pairOnly)) {
+    if (!afterRestart && !agentOffline && (process.env.PILOT_CANDIDATE !== 'true' || pairOnly)) {
       await page.getByLabel('Target ID').fill('released-pilot');
       await page.getByLabel('Private IP and port').fill(process.env.PILOT_AGENT_ADDR);
       await page.getByLabel('Pairing bundle').fill(fs.readFileSync(process.env.PILOT_PAIRING, 'utf8'));
@@ -70,6 +71,32 @@ async function exercise(page) {
     await deploy.waitFor();
     const deployURL = new URL(await deploy.getAttribute('href'), base).href;
     if (pairOnly) {console.log('Authenticated Chromium paired released native Dill agent');return;}
+    if (agentOffline) {
+      const original = JSON.parse(fs.readFileSync(checkpoint, 'utf8'));
+      assert.equal(original.receipt, null, 'operator must not have verified an outcome before outage');
+      const expected = new URL(original.statusURL);
+      assert.equal(expected.origin, new URL(base).origin);
+      assert.equal(expected.pathname, '/remote/deployment');
+      assert.equal(expected.searchParams.get('host'), 'released-pilot');
+      assert.match(expected.searchParams.get('id'), /^[a-f0-9]{32}$/);
+      let posts = 0;
+      page.on('request', r => { if (r.method() === 'POST' && new URL(r.url()).pathname.startsWith('/remote/deployment')) posts++; });
+      await page.goto(deployURL);
+      const link = page.getByRole('link', {name: `Recover exact request ${expected.searchParams.get('id')}`});
+      await link.waitFor();
+      assert.equal(new URL(await link.getAttribute('href'), base).href, expected.href);
+      const lookup = page.waitForResponse(r => r.url() === expected.href && r.request().isNavigationRequest());
+      await link.click();
+      assert.equal((await lookup).request().method(), 'GET');
+      await page.getByText(/Status unavailable.*does not mean the deployment had no effect/).waitFor();
+      assert.equal(await page.getByText(/State succeeded|State failed/).count(), 0);
+      assert.equal(await page.locator('form[action="/remote/deployment/create"]').count(), 0);
+      assert.equal(posts, 0, 'outage observation submitted a deployment request');
+      assert.equal(docker('inspect', '--format', '{{.Id}} {{.State.Running}}', original.container), original.container + ' true');
+      assert.equal(docker('network', 'inspect', '--format', '{{.Id}}', name), original.network);
+      console.log('Agent outage: unresolved exact request remained visible, status was unavailable, and no deployment POST was made.');
+      return;
+    }
     if (!afterRestart) console.log('Authenticated Chromium using enrolled released native Dill agent');
 
     async function recoverManual() {
@@ -80,7 +107,7 @@ async function exercise(page) {
       assert.equal(await page.locator('form[action="/remote/deployment/recover"]').count(), 0);
     }
 
-    async function confirm(label, interrupt = false) {
+    async function confirm(label, interrupt = false, deferStatus = false) {
       const link = page.getByRole('link', { name: 'Open status link' });
       const statusURL = new URL(await link.getAttribute('href'), base).href;
       await page.locator('form[action="/remote/deployment/create"] input[type=checkbox]').check();
@@ -107,6 +134,10 @@ async function exercise(page) {
         await button.click();
         await page.getByText(/State succeeded · Effects complete/).waitFor();
       }
+      if (deferStatus) {
+        assert.ok(interrupt, 'only an interrupted response can defer its first lookup');
+        return { statusURL, receipt: null };
+      }
       const receipt = await status(statusURL);
       console.log(`${label}: exact request status verified by GET${interrupt ? ' after browser-response loss' : ''}`);
       if (!interrupt) await recoverManual();
@@ -121,7 +152,7 @@ async function exercise(page) {
       return result.textContent();
     }
 
-    async function review(label, interrupt) {
+    async function review(label, interrupt, deferStatus) {
       await page.goto(deployURL);
       await page.getByLabel('Brine project name').fill(name);
       await page.getByRole('button', { name: 'Review project files' }).click();
@@ -129,7 +160,7 @@ async function exercise(page) {
       await page.getByLabel('Send these exact files and request a preview').check();
       await page.getByRole('button', { name: 'Stage and preview' }).click();
       await page.getByRole('heading', { name: `Deployment preview for ${name}` }).waitFor();
-      return confirm(label, interrupt);
+      return confirm(label, interrupt, deferStatus);
     }
 
     if (!afterRestart) {
@@ -141,7 +172,7 @@ async function exercise(page) {
         body: JSON.stringify({ pkl_content: project('pilot-v2') }),
       });
       assert.ok(updated.ok, `update fixture workspace: HTTP ${updated.status}`);
-      const outcome = await review('Update stack', true);
+      const outcome = await review('Update stack', true, process.env.PILOT_CANDIDATE === 'true');
       const container = docker('inspect', '--format', '{{.Id}}', `${name}_web`);
       assert.notEqual(container, first);
       assert.equal(docker('network', 'inspect', '--format', '{{.Id}}', name), network);
@@ -184,7 +215,11 @@ async function exercise(page) {
       return;
     }
     const { statusURL, receipt, container, network } = JSON.parse(fs.readFileSync(checkpoint, 'utf8'));
-    assert.equal(await status(statusURL), receipt);
+    const verified = await status(statusURL);
+    if (receipt === null) {
+      assert.match(verified, /State succeeded · Effects complete/);
+      console.log('Original managed request first verified by GET after the agent outage and restart.');
+    } else assert.equal(verified, receipt);
     await recoverManual();
     assert.equal(docker('inspect', '--format', '{{.Id}}', `${name}_web`), container);
     assert.equal(docker('network', 'inspect', '--format', '{{.Id}}', name), network);
