@@ -1,6 +1,6 @@
 # Control-plane offline backup and recovery
 
-This runbook covers operator-managed backups of Brine's control-plane state. It is not a Brine backup feature and does not certify a backup or restore. Brine stores stack files and private control-plane data; Dill owns configuration and lifecycle (see [README](../README.md)). The container image bundles Dill v0.13.1 ([Dockerfile](../Dockerfile)). Adapt commands and storage handling to your deployment; untested steps below are operator procedures, not verified guarantees.
+This runbook covers operator-managed backups of Brine's control-plane state. It is not a Brine backup feature and does not certify a backup or restore. Brine stores stack files and private control-plane data; Dill owns configuration and lifecycle (see [README](../README.md)). The container image bundles Dill v0.15.0 ([Dockerfile](../Dockerfile)). Adapt commands and storage handling to your deployment; untested steps below are operator procedures, not verified guarantees.
 
 ## Scope and backup checklist
 
@@ -28,11 +28,11 @@ A restored enrollment does not roll back or recreate Dill’s target-side deploy
 
 ## If Down or Teardown fails
 
-Dill v0.13.1 reports failure when cleanup leaves an existing network in place, even if it removed the containers. **Teardown** also attempts image removal, but keeps existing named volumes and reports this rather than deleting them. A failure reports a problem, not the absence of effects; a lost or incomplete response leaves the outcome unknown.
+Dill v0.15.0 reports failure when cleanup leaves an existing network in place, even if it removed the containers. **Teardown** also attempts image removal, but keeps existing named volumes and reports this rather than deleting them. A failure reports a problem, not the absence of effects; a lost or incomplete response leaves the outcome unknown.
 
 1. Check the stack’s **Target** and retain the result output. If the response was lost, record when it happened and inspect the same engine rather than immediately retrying.
 2. Open the stack’s **Containers** tab and verify the remaining resources on that engine. Compare the network ID and attachments and check volume identity and ownership with the engine's native read-only inspection. Do not infer resource absence from an unavailable view or infer ownership from a name alone.
-3. If cleanup is still needed, prevent concurrent changes, verify ownership and any dependencies or backups before a separately reviewed operation. Do not prune or use stack **Restore** as a substitute for runtime or data recovery. See the pinned [Dill lifecycle failure guidance](https://github.com/umayr/dill/blob/v0.13.1/docs/lifecycle-failures.md).
+3. If cleanup is still needed, prevent concurrent changes, verify ownership and any dependencies or backups before a separately reviewed operation. Do not prune or use stack **Restore** as a substitute for runtime or data recovery. See the pinned [Dill lifecycle failure guidance](https://github.com/umayr/dill/blob/v0.15.0/docs/lifecycle-failures.md).
 
 For registry-specific strict-open and uncertain initialization behavior, see [target registry recovery cautions](../internal/targetregistry/README.md).
 
