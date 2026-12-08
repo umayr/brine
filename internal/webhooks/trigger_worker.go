@@ -108,11 +108,23 @@ func (s *Service) RunTriggers(ctx context.Context, dispatcher TriggerDispatcher)
 		}
 		return e
 	}
+	if e := s.cancelPendingSchedules(ctx); e != nil {
+		return e
+	}
+	lastMinute := s.now().UTC().Truncate(time.Minute)
 	ticker := time.NewTicker(time.Second)
 	defer ticker.Stop()
 	for {
 		if ctx.Err() != nil {
 			return nil
+		}
+		now := s.now()
+		minute := now.UTC().Truncate(time.Minute)
+		if minute.After(lastMinute) {
+			if e := s.queueSchedules(ctx, now); e != nil {
+				return e
+			}
+			lastMinute = minute
 		}
 		executed, e := s.executeOne(ctx, dispatcher)
 		if e != nil {
