@@ -44,6 +44,11 @@ func TestBrokerRuntimeLocalFile(t *testing.T) {
 	if os.Getenv("BRINE_BROKER_RUNTIME_TEST") != "1" || root == "" {
 		t.Skip("explicit disposable runtime grant required")
 	}
+	// An unsupported provider must never produce a passing local-file receipt.
+	provider := os.Getenv("BRINE_BROKER_RUNTIME_PROVIDER")
+	if provider != "" && provider != "vault" {
+		t.Fatal("unsupported explicit broker runtime provider; no fixture started")
+	}
 	if os.Geteuid() != 0 {
 		t.Fatal("namespace UID0 required")
 	}
@@ -139,7 +144,7 @@ func TestBrokerRuntimeLocalFile(t *testing.T) {
 	scope := secretbroker.Scope{RegistrationID: strings.Repeat("a", 32), StackName: stack, TargetRegistration: "local"}
 	policy := Policy{Version: 1, Providers: secrets.Config{Version: 1, Connections: map[string]secrets.ConnectionConfig{"files": {Files: &secrets.FilesConfig{Sources: map[string]secrets.FileRef{"password": {Path: secretFile}}}}}}, Registrations: []Registration{{Scope: scope, Connections: []string{"files"}}}, Targets: map[string]TargetPolicy{"local": {Kind: "local", Local: &cfg, Grants: []string{"journal", "stage", "snapshot", "requirements", "prepare", "retire", "review", "apply", "status", "fence"}}}}
 	binding := secretbroker.Binding{Name: "password", Kind: secretbroker.ProviderLocal, ConnectionID: "files", LocalAlias: "password"}
-	if os.Getenv("BRINE_BROKER_RUNTIME_PROVIDER") == "vault" {
+	if provider == "vault" {
 		policy.Providers.Connections["files"] = secrets.ConnectionConfig{Vault: runtimeVaultProvider(t, ctx, fixture, value)}
 		binding = secretbroker.Binding{Name: "password", Kind: secretbroker.ProviderVault, ConnectionID: "files", Vault: secretbroker.VaultRef{Path: "password", Property: "value"}}
 	}
