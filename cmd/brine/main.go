@@ -23,6 +23,7 @@ import (
 	"github.com/umayr/brine/internal/engine"
 	"github.com/umayr/brine/internal/git"
 	"github.com/umayr/brine/internal/localattempts"
+	"github.com/umayr/brine/internal/recoverymail"
 	"github.com/umayr/brine/internal/secretbindings"
 	"github.com/umayr/brine/internal/server"
 	"github.com/umayr/brine/internal/snapshothistory"
@@ -359,5 +360,22 @@ func buildAuth(cfg *config.Config) (*auth.Authenticator, error) {
 		log.Printf("auth enabled: using credentials from flags/env")
 	}
 
+	mailCfg := recoverymail.Config{Address: os.Getenv("BRINE_RECOVERY_SMTP_ADDR"), From: os.Getenv("BRINE_RECOVERY_SMTP_FROM"), Username: os.Getenv("BRINE_RECOVERY_SMTP_USER"), Password: os.Getenv("BRINE_RECOVERY_SMTP_PASSWORD")}
+	ca := os.Getenv("BRINE_RECOVERY_SMTP_CA_PEM")
+	if mailCfg != (recoverymail.Config{}) || ca != "" {
+		var sender *recoverymail.Sender
+		var e error
+		if ca != "" {
+			sender, e = recoverymail.NewWithRelayCA(mailCfg, ca)
+		} else {
+			sender, e = recoverymail.New(mailCfg)
+		}
+		if e != nil {
+			return nil, e
+		}
+		if e = authn.EnableRecovery(sender); e != nil {
+			return nil, e
+		}
+	}
 	return authn, nil
 }

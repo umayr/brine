@@ -58,6 +58,12 @@ trust/pinning. Session bootstrap calls production authentication; it does not te
 the standalone login/dashboard UI. HTTP responses are checked for value disclosure.
 Dark/mobile 390px and light/desktop 1440px screenshots are retained.
 
+## Unattended write failures: native Linux Docker only
+
+The hosted released-pair job also runs Brine's real HTTPS agent client against the bundled Dill binary on a disposable native Docker daemon. The fixture kills the agent after observing the exact lifecycle request in its durable journal. After a fresh pinned connection, the original request reports **unknown**; a new lifecycle preview is denied. Neither a running container nor a lost response proves success. Rotate the deployment bearer to retire write authority independently; changing the monitor bearer requires a fresh signed pairing, even when retaining the deployment credential.
+
+A separate canonical fixture near the journal byte limit verifies capacity denial, reconnection, and read-only lookup of the original unknown request. This is **not** automatic recovery of write capacity. Preserve the journal; do not truncate it or switch journals to resume writes. This qualification does not grant stateful updates, remote Podman writes, automatic replay, DB restore, or new unattended permissions.
+
 ## Rootless ownership is not an exception
 
 The normal host filesystem root appears as an **unmapped host UID** inside the
@@ -140,6 +146,10 @@ certificate proxy. No provider value or session credential is printed/exported.
 From the Brine checkout, run `BRINE_DISPOSABLE_DOCKER_CONTEXT=<dedicated-context> bash scripts/qualify-infisical.sh`. Use a disposable Linux Docker engine and Compose v2+; the harness pulls public images. It provisions a digest-pinned Infisical 0.167.16, PostgreSQL and Redis on a unique internal network, with no published ports or host mounts. It creates its own organization, project and viewer machine identity, runs the Go provider in the same network namespace, then removes the Compose project and volumes. It does not accept an existing provider URL or account.
 
 The assertions exercise Universal Auth through a fixture TLS terminator, read an exact pinned revision, distinguish a missing secret, revoke the client secret, then require denial with no value returned. This is provider qualification; it does not perform a browser deploy or verify broker recovery. See the separate operator-path evidence below.
+
+For disposable Linux ARM64 Docker qualification, `scripts/qualify-infisical.sh --broker` checks consumed bytes across an upstream rotation, explicit reviewed revision change, lost apply reply, broker service reopen, provider revocation, and retirement. `--browser` instead creates a fresh workspace without a binding; Chromium selects the Infisical connection, saves the revision-1 reference, reviews Plan, deploys and checks History. The server independently verifies the bytes in the resulting container. The browser uses a single-fixture mTLS client cert and has no engine socket. This is not browser-driven rotation or Podman coverage.
+
+Both modes require the explicitly named disposable ARM64 context `colima-paired-fc-docker` (not a shared operator daemon), preloaded `nginx:alpine`, the pinned CLI and Go fixture images in the script, and `BRINE_BROKER_TOOL_DIR` containing released `dill-linux-arm64`, `pkl-linux-aarch64`, and `dill.pkl` matching its checksums. Browser mode also needs `npm ci && npm run build:web` and the script's pinned Playwright image. Set `BRINE_DISPOSABLE_DOCKER_CONTEXT=colima-paired-fc-docker`. Both retain a unique `/srv/brine-infisical-*` target fixture and workload on the disposable VM; browser screenshots and test log stay in `bin/browser-infisical.*` in this checkout. Dispose of the dedicated VM after inspecting evidence; do not use these modes on shared hosts.
 
 ## Separately hosted Infisical integration
 
