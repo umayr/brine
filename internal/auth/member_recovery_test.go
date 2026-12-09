@@ -9,6 +9,7 @@ import (
 	"github.com/umayr/brine/internal/recoverymail"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
 	"os"
 	"path/filepath"
 	"testing"
@@ -18,6 +19,28 @@ import (
 type captureRecovery func(string, string) error
 
 func (f captureRecovery) Send(_ context.Context, address, code string) error { return f(address, code) }
+
+func TestMemberRecoverySaturationIsRetryable(t *testing.T) {
+	a, _, _, err := NewWithCredentials(Config{}, credentialTestDir(t))
+	if err != nil {
+		t.Fatal(err)
+	}
+	a.recovery = captureRecovery(func(string, string) error { return nil })
+	a.mailSlots = make(chan struct{}, 2)
+	for i := 0; i < cap(a.mailSlots); i++ {
+		a.mailSlots <- struct{}{}
+	}
+	for _, login := range []string{"operator", "not-registered"} {
+		form := url.Values{"action": {"request"}, "login": {login}}
+		req := httptest.NewRequest(http.MethodPost, "/recover-member", bytes.NewBufferString(form.Encode()))
+		req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+		resp := httptest.NewRecorder()
+		a.HandleRecovery(resp, req)
+		if resp.Code != http.StatusServiceUnavailable || resp.Header().Get("Retry-After") != "12" || resp.Body.String() != "try later\n" {
+			t.Fatalf("saturated recovery response: %d %v %q", resp.Code, resp.Header(), resp.Body.String())
+		}
+	}
+}
 
 func TestMemberRecoveryBindsProofAndRevokesSession(t *testing.T) {
 	dir := credentialTestDir(t)

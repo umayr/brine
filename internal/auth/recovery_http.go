@@ -85,6 +85,10 @@ func (a *Authenticator) HandleRecovery(w http.ResponseWriter, r *http.Request) {
 				_ = a.sendReset(ctx, login, a.recovery)
 			}()
 		default:
+			// Refuse before looking up the login: saturation must not reveal account state.
+			w.Header().Set("Retry-After", "12")
+			http.Error(w, "try later", http.StatusServiceUnavailable)
+			return
 		}
 		w.Header().Set("Content-Type", "text/html; charset=utf-8")
 		w.WriteHeader(http.StatusAccepted)
