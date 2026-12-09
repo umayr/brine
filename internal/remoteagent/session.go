@@ -73,6 +73,15 @@ func (s *Session) ContainerMemory(ctx context.Context, id string) (agentclient.C
 	return c.ReadContainerMemory(ctx, s.epoch, id)
 }
 
+// ContainerMetrics reads only through the pinned HTTPS monitor client.
+func (s *Session) ContainerMetrics(ctx context.Context, id string) (agentclient.ContainerMetrics, error) {
+	c, ok := s.client.(*agentclient.Client)
+	if !ok || s.forward != nil {
+		return agentclient.ContainerMetrics{}, agentclient.ErrContainerMetricsUnsupported
+	}
+	return c.ReadContainerMetrics(ctx, s.epoch, id)
+}
+
 type httpsPinMismatchError struct{}
 
 func (httpsPinMismatchError) Error() string { return "remoteagent: target unavailable" }

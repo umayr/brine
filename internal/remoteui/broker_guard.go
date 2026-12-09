@@ -39,12 +39,12 @@ func (h *Deployment) guardOrdinary(w http.ResponseWriter, r *http.Request, ctx c
 		return false
 	}
 	switch path {
-	case deployPath + "/create", deployPath + "/review", deployPath + "/stage", deployPath + "/remove-preview", deployPath + "/git-config":
+	case deployPath + "/create", deployPath + "/prepare", deployPath + "/apply-prepared", deployPath + "/review", deployPath + "/stage", deployPath + "/remove-preview", deployPath + "/git-config":
 	default:
 		return false
 	}
 	name := form.Get("stack")
-	if path == deployPath+"/create" {
+	if path == deployPath+"/create" || path == deployPath+"/prepare" || path == deployPath+"/apply-prepared" {
 		h.mu.Lock()
 		review, ok := h.pending[form.Get("id")]
 		h.mu.Unlock()

@@ -18,6 +18,10 @@ const pageHTML = `<!doctype html><html lang="en"><head><meta charset="utf-8"><me
 <button type="button" id="memory-refresh" data-url="/remote/container-memory?host={{$.Host | urlquery}}&amp;container={{.ID | urlquery}}">Refresh memory</button>
 <p id="memory-status" aria-live="polite">Select Refresh memory to read the current usage.</p>
 <dl id="memory-sample" hidden><dt>Reported memory usage</dt><dd id="memory-value"></dd><dt>Observed by Docker</dt><dd><time id="memory-observed"></time></dd></dl></section>
+<section aria-labelledby="metrics-heading"><h3 id="metrics-heading">Container metrics snapshot</h3>
+<button type="button" id="metrics-refresh" data-url="/remote/container-metrics?host={{$.Host | urlquery}}&amp;container={{.ID | urlquery}}">Refresh metrics</button>
+<p id="metrics-status" aria-live="polite">Select Refresh metrics to take a snapshot.</p>
+<dl id="metrics-sample" hidden><dt>CPU (100% = one logical core)</dt><dd id="metrics-cpu"></dd><dt>Reported memory usage</dt><dd id="metrics-memory"></dd><dt>Network received (cumulative)</dt><dd id="metrics-rx"></dd><dt>Network sent (cumulative)</dt><dd id="metrics-tx"></dd><dt>Observed by Docker</dt><dd><time id="metrics-observed"></time></dd></dl></section>
 <details><summary>Resources and security</summary><dl><dt>Memory bytes</dt><dd>{{with .Resources.MemoryBytes}}{{.}}{{else}}Unavailable{{end}}</dd><dt>CPU nano</dt><dd>{{with .Resources.CPUNano}}{{.}}{{else}}Unavailable{{end}}</dd><dt>PID limit</dt><dd>{{with .Resources.PidsLimit}}{{.}}{{else}}Unavailable{{end}}</dd><dt>Privileged</dt><dd>{{with .Security.Privileged}}{{.}}{{else}}Unavailable{{end}}</dd><dt>Network mode</dt><dd>{{with .Security.NetworkMode}}<bdi>{{.}}</bdi>{{else}}Unavailable{{end}}</dd><dt>PID mode</dt><dd>{{with .Security.PIDMode}}<bdi>{{.}}</bdi>{{else}}Unavailable{{end}}</dd><dt>IPC mode</dt><dd>{{with .Security.IPCMode}}<bdi>{{.}}</bdi>{{else}}Unavailable{{end}}</dd></dl><h3>Added capabilities</h3><ul>{{range .Security.CapAdd}}<li><bdi>{{.}}</bdi></li>{{else}}<li>None reported.</li>{{end}}</ul></details>
 <details><summary>Ownership labels</summary><dl>{{range $key, $value := .Labels}}<dt><bdi>{{$key}}</bdi></dt><dd><bdi>{{$value}}</bdi></dd>{{else}}<dt>Labels</dt><dd>None reported.</dd>{{end}}</dl></details>
 {{if $.RevealEnabled}}<form method="post" action="/remote/reveal/review"><input type="hidden" name="_csrf" value="{{$.CSRF}}"><input type="hidden" name="host" value="{{$.Host}}"><input type="hidden" name="container" value="{{.ID}}"><button type="submit">Review environment reveal</button></form>{{end}}
@@ -53,6 +57,44 @@ const pageHTML = `<!doctype html><html lang="en"><head><meta charset="utf-8"><me
  window.addEventListener('pagehide',()=>{
   const current=memoryRequest;memoryRequest=null;current?.abort();resetMemory();
   memoryButton.disabled=false;memoryStatus.textContent='Select Refresh memory to read the current usage.';
+ });
+ const metricsButton=document.getElementById('metrics-refresh'), metricsStatus=document.getElementById('metrics-status');
+ const metricsSample=document.getElementById('metrics-sample'), metricsObserved=document.getElementById('metrics-observed');
+ const metricValues=['cpu','memory','rx','tx'].map(key=>document.getElementById('metrics-'+key));
+ let metricsRequest, metricsExpiry;
+ function resetMetrics(){
+  clearTimeout(metricsExpiry);metricsSample.hidden=true;
+  for(const node of metricValues)node.textContent='';
+  metricsObserved.textContent='';metricsObserved.removeAttribute('datetime');
+ }
+ metricsButton.addEventListener('click',async()=>{
+  if(metricsRequest)return;
+  const current=new AbortController();metricsRequest=current;metricsButton.disabled=true;
+  resetMetrics();metricsStatus.textContent='Reading container metrics';
+  try{
+   const response=await fetch(metricsButton.dataset.url,{cache:'no-store',redirect:'error',signal:current.signal});
+   if(metricsRequest!==current)return;
+   if(response.status===501){metricsStatus.textContent='This target does not support container metrics snapshots.';return}
+   if(!response.ok)throw Error();
+   const sample=await response.json();
+   if(metricsRequest!==current)return;
+   const cpu=sample.cpuBasisPoints, bytes=[sample.memoryUsageBytes,sample.networkRxBytes,sample.networkTxBytes];
+   if(cpu!==null&&(!Number.isSafeInteger(cpu)||cpu<0))throw Error();
+   if(bytes.some(value=>value!==null&&(typeof value!=='string'||!/^(0|[1-9][0-9]{0,19})$/.test(value)||BigInt(value)>18446744073709551615n)))throw Error();
+   if(typeof sample.observedAt!=='string'||!Number.isFinite(Date.parse(sample.observedAt)))throw Error();
+   const basis=cpu===null?null:BigInt(cpu);
+   metricValues[0].textContent=basis===null?'Unavailable':(basis/100n)+'.'+String(basis%100n).padStart(2,'0')+'%';
+   bytes.forEach((value,i)=>{metricValues[i+1].textContent=value===null?'Unavailable':value+' bytes'});
+   metricsObserved.dateTime=sample.observedAt;metricsObserved.textContent=sample.observedAt;
+   metricsSample.hidden=false;
+   metricsStatus.textContent=cpu===null&&bytes.every(value=>value===null)?'No metrics available in this snapshot.':'Snapshot received';
+   metricsExpiry=setTimeout(()=>{metricsStatus.textContent='Stale snapshot — refresh for a new reading.'},10000);
+  }catch(_){if(metricsRequest===current)metricsStatus.textContent='Container metrics unavailable.'}
+  finally{if(metricsRequest===current){metricsRequest=null;metricsButton.disabled=false}}
+ });
+ window.addEventListener('pagehide',()=>{
+  const current=metricsRequest;metricsRequest=null;current?.abort();resetMetrics();
+  metricsButton.disabled=false;metricsStatus.textContent='Select Refresh metrics to take a snapshot.';
  });
  let timer, poll, controller, revealController, generation=0, displayUntil=0;
  function clear(){generation++;values.textContent='';clearTimeout(timer);clearTimeout(poll);if(revealController)revealController.abort()}

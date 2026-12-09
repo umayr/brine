@@ -202,7 +202,7 @@ func (h *Handler) serve(w http.ResponseWriter, r *http.Request) {
 		var cancelRead context.CancelFunc
 		ctx, cancelRead = context.WithTimeout(ctx, duration)
 		defer cancelRead()
-	} else if r.Method == http.MethodGet && r.URL.Path == containerMemoryPath {
+	} else if r.Method == http.MethodGet && (r.URL.Path == containerMemoryPath || r.URL.Path == containerMetricsPath) {
 		var cancelRead context.CancelFunc
 		ctx, cancelRead = context.WithTimeout(ctx, 8*time.Second)
 		defer cancelRead()
@@ -244,8 +244,8 @@ func (h *Handler) serve(w http.ResponseWriter, r *http.Request) {
 	w = &sessionWriter{ResponseWriter: w, ctx: ctx}
 	// The protected dispatcher requires this capability. The lease surrounds
 	// rendering and streaming, not merely the backend method call.
-	readingMemory := r.URL.Path == containerMemoryPath && r.Method == http.MethodGet && p.Host != "" && safeText(p.Host) && fullID(p.Container)
-	needsLease := p.Inventory || readingMemory ||
+	readingSample := (r.URL.Path == containerMemoryPath || r.URL.Path == containerMetricsPath) && r.Method == http.MethodGet && p.Host != "" && safeText(p.Host) && fullID(p.Container)
+	needsLease := p.Inventory || readingSample ||
 		r.URL.Path == "/remote/inspect" && r.Method == http.MethodGet && p.Host != "" && fullID(p.Container) ||
 		r.URL.Path == "/remote/logs" && r.Method == http.MethodPost && auth.CookieAuthenticated(r) && p.Host != "" && fullID(p.Container)
 	if needsLease {
@@ -395,11 +395,15 @@ func (h *Handler) serve(w http.ResponseWriter, r *http.Request) {
 		}
 		h.render(w, p)
 		return
-	case containerMemoryPath:
-		if !readingMemory {
+	case containerMemoryPath, containerMetricsPath:
+		if !readingSample {
 			break
 		}
-		h.writeContainerMemory(ctx, w, p.Host, p.Container)
+		if r.URL.Path == containerMemoryPath {
+			h.writeContainerMemory(ctx, w, p.Host, p.Container)
+		} else {
+			h.writeContainerMetrics(ctx, w, p.Host, p.Container)
+		}
 		return
 	case "/remote/logs":
 		if r.Method != http.MethodPost || p.Host == "" || !fullID(p.Container) {
