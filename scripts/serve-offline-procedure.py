@@ -12,7 +12,7 @@ import sys
 import threading
 import time
 
-from procedure_journal import journal, ReservationRefused
+from procedure_journal import journal, reserve, ReservationRefused
 from procedure_input import inventory
 from procedure_runner import IMAGE, execute_reserved, source, ConfirmedFailure
 
@@ -39,7 +39,7 @@ def read_request(conn):
     return json.loads(data.decode('ascii'), object_pairs_hook=unique)
 
 
-def handle(a, data, q):
+def handle(a, data, q, *, reserve_run=reserve):
     if type(q) is not dict: return 'rejected'
     op = q.get('op'); required = {'version','op','id','revision'}
     if op == 'run': required.add('expires')
@@ -62,7 +62,7 @@ def handle(a, data, q):
             except (OSError,ValueError): return 'rejected'
             if time.time() >= q['expires']: return 'rejected'
         try:
-            execute_reserved(db,q['id'],a.context,a.sha256,data,snapshot)
+            execute_reserved(db,q['id'],a.context,a.sha256,data,snapshot,reserve_run=reserve_run)
         except ConfirmedFailure: return 'failed'
         except ReservationRefused: return 'rejected'
         return 'succeeded'
@@ -73,39 +73,58 @@ def reply(conn, result):
     except OSError: pass  # a lost acknowledgement is not permission to rerun
 
 
-def process(conn, a, data, q):
-    with conn:
-        try: result=handle(a,data,q)
-        except Exception: result='unknown'  # never forward guest, SQL, CLI or caller details
-        reply(conn,result)
-
-
 def serve(listener, a, data):
-    busy=threading.Lock()
+    busy = threading.Lock()
+    connections = threading.BoundedSemaphore(4)
+    admission = threading.Lock()
+    closing = False
 
-    def run(conn, q):
-        try: process(conn,a,data,q)
-        finally: busy.release()
+    def reserve_while_open(*args):
+        # Serialize withdrawal and the durable reservation, not guest work.
+        with admission:
+            if closing:
+                raise ReservationRefused('listener is stopping')
+            reserve(*args)
 
-    while True:
-        conn,_=listener.accept()
+    def process(conn):
+        running = False
         try:
-            q=read_request(conn)
-        except (ValueError,RecursionError,OSError):
-            with conn: reply(conn,'rejected')
-            continue
-        if type(q) is dict and q.get('op') == 'run':
-            if not busy.acquire(blocking=False):
-                with conn: reply(conn,'rejected')
+            with conn:
+                try:
+                    q = read_request(conn)
+                except (ValueError, RecursionError, OSError):
+                    reply(conn, 'rejected')
+                    return
+                if type(q) is dict and q.get('op') == 'run':
+                    running = busy.acquire(blocking=False)
+                    if not running:
+                        reply(conn, 'rejected')
+                        return
+                try:
+                    result = handle(a, data, q, reserve_run=reserve_while_open)
+                except Exception:
+                    result = 'unknown'  # never forward guest, SQL, CLI or caller details
+                reply(conn, result)
+        finally:
+            if running:
+                busy.release()
+            connections.release()
+
+    try:
+        while True:
+            conn, _ = listener.accept()
+            if not connections.acquire(blocking=False):
+                conn.close()
                 continue
             try:
-                threading.Thread(target=run,args=(conn,q),daemon=False).start()
+                threading.Thread(target=process, args=(conn,), daemon=False).start()
             except BaseException:
-                busy.release()
+                connections.release()
                 conn.close()
                 raise
-        else:
-            process(conn,a,data,q)
+    finally:
+        with admission:
+            closing = True
 
 
 def main():

@@ -28,7 +28,27 @@ class ListenerTest(unittest.TestCase):
             server.listen(4)
             args = SimpleNamespace(journal=directory, context='synthetic', sha256='a'*64, inventory_port=None)
             entered, release, stopping = threading.Event(), threading.Event(), threading.Event()
+            reading_slow, release_slow = threading.Event(), threading.Event()
+            hold_late, reading_late, release_late = threading.Event(), threading.Event(), threading.Event()
+            original_read = listener_module.read_request
             calls, listener_errors = [], []
+            reads = 0
+            read_lock = threading.Lock()
+
+            def read_request(conn):
+                nonlocal reads
+                with read_lock:
+                    reads += 1
+                    slow = reads == 2
+                if slow:
+                    reading_slow.set()
+                    if not release_slow.wait(5):
+                        raise ValueError('synthetic read timed out')
+                if hold_late.is_set():
+                    reading_late.set()
+                    if not release_late.wait(5):
+                        raise ValueError('synthetic late read timed out')
+                return original_read(conn)
 
             def fake_run(context, data, name, snapshot=None):
                 calls.append(name)
@@ -62,28 +82,51 @@ class ListenerTest(unittest.TestCase):
                     if not stopping.is_set():
                         listener_errors.append(exc)
 
-            with patch('procedure_runner.run', fake_run):
+            with patch('procedure_runner.run', fake_run), patch.object(listener_module, 'read_request', read_request):
                 thread = threading.Thread(target=serve, daemon=True)
                 thread.start()
+
+                def stop_listener():
+                    if not stopping.is_set():
+                        stopping.set()
+                        with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as wake:
+                            wake.connect(path)
+                    thread.join(3)
+                    self.assertFalse(thread.is_alive())
+
                 try:
                     with request('run', 'b'*64) as first:
                         try:
                             self.assertTrue(entered.wait(3))
-                            self.assertEqual(response(request('status','b'*64)), 'running')
+                            with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as slow:
+                                slow.connect(path)
+                                slow.sendall(b'{')
+                                self.assertTrue(reading_slow.wait(3))
+                                self.assertEqual(response(request('status','b'*64)), 'running')
+                                slow.shutdown(socket.SHUT_WR)
+                                release_slow.set()
+                                self.assertEqual(response(slow), 'rejected')
                             self.assertEqual(response(request('run','c'*64)), 'rejected')
                             self.assertEqual(response(request('status','c'*64)), 'absent')
                         finally:
+                            release_slow.set()
                             release.set()
                         self.assertEqual(response(first), 'succeeded')
                     self.assertEqual(len(calls), 1)
                     self.assertEqual(response(request('status','b'*64)), 'succeeded')
+                    hold_late.set()
+                    with request('run', 'd'*64) as late:
+                        self.assertTrue(reading_late.wait(3))
+                        stop_listener()
+                        release_late.set()
+                        self.assertEqual(response(late), 'rejected')
+                    with journal(directory, readonly=True) as db:
+                        self.assertIsNone(db.execute('SELECT 1 FROM runs WHERE id=?', ('d'*64,)).fetchone())
+                    self.assertEqual(len(calls), 1)
                 finally:
-                    stopping.set()
-                    with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as wake:
-                        wake.connect(path)
-                    thread.join(3)
+                    release_late.set()
+                    stop_listener()
                     server.close()
-                self.assertFalse(thread.is_alive())
                 self.assertEqual(listener_errors, [])
 
 
