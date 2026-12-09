@@ -26,8 +26,11 @@
     const [title, message, label] = {
       update: ['Update sign-in?', 'Confirm your current password to update your sign-in. All browser sessions will be signed out.', 'Update'],
       show: ['Show API token', 'Confirm your current password to show this token.', 'Show'],
+      invite_member: ['Invite member?', `Issue a one-time invitation for ${fields.member?.login}.`, 'Invite member'],
+      list_members: ['List members', 'Review active members and pending invitations.', 'List members'],
+      remove_member: ['Remove member?', 'Cancel the invitation or revoke this member’s future requests.', 'Remove member'],
       create_key: ['Create scoped API key?', 'Confirm your password to issue the selected permissions.', 'Create key'],
-      list_keys: ['List active keys', 'Only key identifiers, permissions and expiration dates will be listed.', 'List keys'],
+      list_keys: ['List unexpired keys', 'Only key identifiers, permissions and expiration dates will be listed. A member-bound key can still be blocked by current access rules.', 'List keys'],
       revoke_key: ['Revoke scoped API key?', `Key ${fields.key_id} will stop working.`, 'Revoke key'],
       regenerate: ['Regenerate API token?', 'The old token stops working immediately. Update any scripts or integrations that use it.', 'Regenerate'],
     }[action];
@@ -89,12 +92,21 @@
       }
     });
   }
+  const members = get('member-form');
+  const invite = get('invite');
+  const clearInvite = () => { if (invite) { invite.querySelector('code').textContent = ''; invite.hidden = true; } };
+  if (members) {
+    const {role,stacks} = members.elements; const sync = () => { stacks.disabled = role.value === 'admin'; stacks.required = !stacks.disabled; }; role.addEventListener('change',sync); sync();
+    members.addEventListener('submit',e=>{ e.preventDefault(); clearInvite(); confirm('invite_member',{member:{login:members.elements.login.value,role:role.value,stacks:stacks.disabled?[]:stacks.value.split(',').map(s=>s.trim())}}); });
+    invite.querySelector('button').addEventListener('click',clearInvite);
+    get('list-members').addEventListener('click',()=>confirm('list_members'));
+  }
   const keyForm = get('key-form');
   const keySecret = get('key-secret');
   function clearSecret() { if (keySecret) { keySecret.querySelector('code').textContent = ''; keySecret.hidden = true; } }
   function renderKey(k) {
     const li = document.createElement('li'); li.dataset.key = k.id;
-    li.append(`${k.id} · ${k.scopes.join(', ')} · expires ${new Date(k.expires).toLocaleString()} `);
+    li.append(`${k.id} · ${k.scopes.join(', ')}${k.subject ? ` · member ${k.subject.member_id} · stack ${k.subject.stack}` : ''} · expires ${new Date(k.expires).toLocaleString()} `);
     const revoke = document.createElement('button'); revoke.type = 'button'; revoke.className = 'ui-button ui-button-outline'; revoke.textContent = 'Revoke';
     revoke.addEventListener('click', () => confirm('revoke_key', {key_id:k.id})); li.append(revoke); get('key-list').append(li);
   }
@@ -106,7 +118,7 @@
     keySecret.querySelector('button').addEventListener('click', clearSecret);
   }
   window.addEventListener('pagehide', () => {
-    clearSecret();
+    clearSecret(); clearInvite();
     pending?.abort();
     setToken('');
     if (dialog.open) dialog.close();
@@ -170,10 +182,16 @@
           warning.append(' ', link);
           link.focus();
         }
+      } else if (payload.action === 'invite_member') {
+        invite.querySelector('code').textContent=result.invite_token; invite.hidden=false; get('member-status').textContent='Invitation created.';
+      } else if (payload.action === 'list_members') {
+        const list=get('members'); list.replaceChildren(); for(const m of result.members){const li=document.createElement('li'), button=document.createElement('button'); li.append(`${m.login} · ${m.role} · ${m.pending?'pending':'active'} `); button.type='button';button.textContent='Remove';button.addEventListener('click',()=>confirm('remove_member',{member_id:m.id}));li.append(button);list.append(li);} get('member-status').textContent='Member list updated.';
+      } else if (payload.action === 'remove_member') {
+        get('members').replaceChildren(); clearInvite(); get('member-status').textContent='Member removed. List members to refresh.';
       } else if (payload.action === 'create_key') {
         renderKey(result.key); keySecret.querySelector('code').textContent = result.token; keySecret.hidden = false; get('key-status').textContent = result.durability_uncertain ? 'Key issued but blocked; see warning.' : 'Key created.';
       } else if (payload.action === 'list_keys') {
-        get('key-list').replaceChildren(); result.keys.forEach(renderKey); get('key-status').textContent = `${result.keys.length} active ${result.keys.length === 1 ? 'key' : 'keys'}.`;
+        get('key-list').replaceChildren(); result.keys.forEach(renderKey); get('key-status').textContent = `${result.keys.length} unexpired ${result.keys.length === 1 ? 'key' : 'keys'}.`;
       } else if (payload.action === 'revoke_key') {
         clearSecret(); for (const li of get('key-list').children) if (li.dataset.key === payload.key_id) { li.remove(); break; } get('key-status').textContent = result.durability_uncertain ? 'Revocation durability unconfirmed; all scoped keys blocked.' : 'Key revoked.';
       } else if (result.token) {

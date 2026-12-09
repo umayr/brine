@@ -17,9 +17,10 @@ const scopedPrefix = "brk1_"
 const maxScopedKeys = 64
 
 type KeySummary struct {
-	ID      string    `json:"id"`
-	Scopes  []string  `json:"scopes"`
-	Expires time.Time `json:"expires"`
+	Subject *MemberKeySubject `json:"subject,omitempty"`
+	ID      string            `json:"id"`
+	Scopes  []string          `json:"scopes"`
+	Expires time.Time         `json:"expires"`
 }
 type storedKey struct {
 	KeySummary
@@ -63,7 +64,7 @@ func readKeyring(s *credentialState) (keyring, error) {
 	for _, k := range ring.Keys {
 		_, e1 := hex.DecodeString(k.Hash)
 		_, e2 := hex.DecodeString(k.OwnerBinding)
-		if k.ID == "" || len(k.Hash) != 64 || len(k.OwnerBinding) != 64 || e1 != nil || e2 != nil || ids[k.ID] || hashes[k.Hash] || !validScopes(k.Scopes) || k.Expires.IsZero() {
+		if k.ID == "" || len(k.Hash) != 64 || len(k.OwnerBinding) != 64 || e1 != nil || e2 != nil || ids[k.ID] || hashes[k.Hash] || !validKeyGrant(k.Subject, k.Scopes) || k.Expires.IsZero() {
 			return keyring{}, ErrCredentialUnavailable
 		}
 		ids[k.ID], hashes[k.Hash] = true, true
@@ -82,6 +83,15 @@ func keyManagementAction(a CredentialAction) bool {
 // and on-disk credentials digest under the directory lock. Only hashes reach disk.
 func (a *Authenticator) manageKey(s *credentialState, c CredentialChange) (CredentialResult, error) {
 	var result CredentialResult
+	if c.Subject != nil {
+		ok, e := c.Subject.active(s)
+		if e != nil {
+			return result, e
+		}
+		if !ok {
+			return result, ErrCredentialInput
+		}
+	}
 	ring, e := readKeyring(s)
 	if e != nil {
 		return result, e
@@ -126,7 +136,7 @@ func (a *Authenticator) manageKey(s *credentialState, c CredentialChange) (Crede
 		}
 		scopes := append([]string(nil), c.Scopes...)
 		sort.Strings(scopes)
-		summary := KeySummary{ID: id, Scopes: scopes, Expires: now.UTC().Add(time.Duration(c.TTLDays) * 24 * time.Hour)}
+		summary := KeySummary{Subject: c.Subject, ID: id, Scopes: scopes, Expires: now.UTC().Add(time.Duration(c.TTLDays) * 24 * time.Hour)}
 		result.Key = &summary
 		result.Token = scopedPrefix + secret
 		active = append(active, storedKey{KeySummary: summary, Hash: scopedHash(result.Token), OwnerBinding: binding})
@@ -178,6 +188,19 @@ func (a *Authenticator) scopedIdentity(token string, r *http.Request) (id string
 	for _, k := range ring.Keys {
 		if k.Hash != want || k.OwnerBinding != binding || !a.now().Before(k.Expires) {
 			continue
+		}
+		if k.Subject != nil {
+			ok, err := k.Subject.active(s)
+			if err != nil {
+				return "", http.StatusServiceUnavailable
+			}
+			if !ok {
+				return "", http.StatusUnauthorized
+			}
+			if r.Method == http.MethodGet && r.URL.RawPath == "" && !r.URL.ForceQuery && r.URL.RawQuery == "" && r.URL.Path == k.Subject.path() {
+				return "key:" + k.ID, http.StatusOK
+			}
+			return "", http.StatusForbidden
 		}
 		if r.Method == http.MethodGet && r.URL.RawPath == "" && r.URL.RawQuery == "" {
 			path := strings.TrimSuffix(r.URL.Path, "/")

@@ -9,6 +9,27 @@ import (
 	"github.com/umayr/brine/internal/procedure"
 )
 
+func TestScheduleMinuteResumesAfterClockRollback(t *testing.T) {
+	start := time.Date(2026, time.January, 1, 23, 15, 0, 0, time.UTC)
+	last := start
+	for _, tc := range []struct {
+		name  string
+		delta time.Duration
+		want  bool
+	}{
+		{"same minute", 30 * time.Second, false},
+		{"rewind", -2 * time.Hour, false},
+		{"same rewound minute", -2*time.Hour + 30*time.Second, false},
+		{"next minute below former high-water mark", -2*time.Hour + time.Minute, true},
+		{"no repeat", -2*time.Hour + time.Minute, false},
+		{"forward jump", 2 * time.Hour, true},
+	} {
+		if got := advanceScheduleMinute(&last, start.Add(tc.delta)); got != tc.want {
+			t.Fatalf("%s: got %t, want %t", tc.name, got, tc.want)
+		}
+	}
+}
+
 func TestInterruptedScheduledProcedureKeepsRunnerID(t *testing.T) {
 	ctx := context.Background()
 	s := testService(t, 10)

@@ -62,6 +62,12 @@ func New(cfg *config.Config, ag agent.Agent, st store.StackStore, rs store.Recip
 	r.Use(authn.Middleware)
 
 	// Login is public; logout requires authentication and CSRF for sessions.
+	if authn.RecoveryEnabled() {
+		r.Get("/recover-member", authn.HandleRecovery)
+		r.Post("/recover-member", authn.HandleRecovery)
+	}
+	r.Get("/accept-invitation", authn.HandleMemberInvite)
+	r.Post("/accept-invitation", authn.HandleMemberInvite)
 	r.Get("/login", authn.HandleLogin)
 	r.Post("/login", authn.HandleLogin)
 	r.Post("/logout", authn.HandleLogout)
