@@ -8,7 +8,7 @@ separate. This is not a restore UI.
 
 This integration is undergoing qualification. CLI help still marks it unavailable
 pending combined review and full verification. Do not enable it on live state
-based on generated-fixture tests. Brine bundles **Dill v0.17.0** (`Dockerfile`);
+based on generated-fixture tests. Brine bundles **Dill v0.18.0** (`Dockerfile`);
 this local archive reader does not establish or extend compatibility with Dill
 execution features.
 

@@ -1,9 +1,9 @@
 # Webhook source and execution boundaries
 
 This is an implementation and evidence matrix, **not a release verdict**. The
-Dockerfile bundles released Dill **0.17.0** with Pkl **0.31.1**. Verified published
-binaries/schema pass managed Linux Docker, HTTPS SDK and the signed all-six-action
-browser flow. The protected file-provider operator flow also produces matching signed HTTPS
+Dockerfile bundles released Dill **0.18.0** with Pkl **0.31.1**. The earlier
+v0.17.0 pair qualified managed Linux Docker, HTTPS SDK and the signed all-six-action
+browser flow with published binaries and schema. The protected file-provider operator flow also produces matching signed HTTPS
 notifications. Final whole integration review and Brine CI/merge remain release
 work, not phased support.
 

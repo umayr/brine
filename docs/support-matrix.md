@@ -1,7 +1,7 @@
 # Execution and recovery support matrix
 
 This is an index of current boundaries, not a claim of new runtime qualification.
-The container defaults to Dill **0.17.0** and Pkl **0.31.1**. Remote agents are
+The container defaults to Dill **0.18.0** and Pkl **0.31.1**. Remote agents are
 provisioned and versioned separately; capabilities and target identity still
 need verification. See [current state](CURRENT-STATE.md) for recorded evidence.
 

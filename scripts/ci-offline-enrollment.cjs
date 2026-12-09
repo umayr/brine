@@ -146,7 +146,7 @@ async function main() {
       const expected = (await docker('run', '--rm', '--entrypoint', 'sha256sum', 'brine:ci', '/usr/local/bin/dill')).split(/\s+/)[0];
       assert.match(expected, /^[a-f0-9]{64}$/);
       assert.equal(createHash('sha256').update(fs.readFileSync(dill)).digest('hex'), expected);
-      assert.equal(await dillCLI('version'), 'v0.17.0');
+      assert.equal(await dillCLI('version'), 'v0.18.0');
     });
     const credentialsDir = p('agent/credentials');
     await stage('initialize bundled Dill HTTPS credentials', () => dillCLI('agent', 'init-https', '--dir', credentialsDir));
