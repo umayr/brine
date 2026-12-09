@@ -65,39 +65,45 @@ def reply(conn, result):
     except OSError: pass  # a lost acknowledgement is not permission to rerun
 
 
-def process(conn, a, data, q):
-    with conn:
-        try: result=handle(a,data,q)
-        except Exception: result='unknown'  # never forward guest, SQL, CLI or caller details
-        reply(conn,result)
-
-
 def serve(listener, a, data):
-    busy=threading.Lock()
+    busy = threading.Lock()
+    connections = threading.BoundedSemaphore(4)
 
-    def run(conn, q):
-        try: process(conn,a,data,q)
-        finally: busy.release()
+    def process(conn):
+        running = False
+        try:
+            with conn:
+                try:
+                    q = read_request(conn)
+                except (ValueError, RecursionError, OSError):
+                    reply(conn, 'rejected')
+                    return
+                if type(q) is dict and q.get('op') == 'run':
+                    running = busy.acquire(blocking=False)
+                    if not running:
+                        reply(conn, 'rejected')
+                        return
+                try:
+                    result = handle(a, data, q)
+                except Exception:
+                    result = 'unknown'  # never forward guest, SQL, CLI or caller details
+                reply(conn, result)
+        finally:
+            if running:
+                busy.release()
+            connections.release()
 
     while True:
-        conn,_=listener.accept()
-        try:
-            q=read_request(conn)
-        except (ValueError,RecursionError,OSError):
-            with conn: reply(conn,'rejected')
+        conn, _ = listener.accept()
+        if not connections.acquire(blocking=False):
+            conn.close()
             continue
-        if type(q) is dict and q.get('op') == 'run':
-            if not busy.acquire(blocking=False):
-                with conn: reply(conn,'rejected')
-                continue
-            try:
-                threading.Thread(target=run,args=(conn,q),daemon=False).start()
-            except BaseException:
-                busy.release()
-                conn.close()
-                raise
-        else:
-            process(conn,a,data,q)
+        try:
+            threading.Thread(target=process, args=(conn,), daemon=False).start()
+        except BaseException:
+            connections.release()
+            conn.close()
+            raise
 
 
 def main():
