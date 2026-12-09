@@ -26,21 +26,18 @@ class ListenerTest(unittest.TestCase):
             server = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
             server.bind(path)
             server.listen(4)
-            args = SimpleNamespace(journal=directory, context='synthetic', sha256='a'*64, inventory_port=None)
+            args = SimpleNamespace(journal=directory, context='synthetic', sha256='a'*64,
+                                   inventory_port=12345, inventory_key_file='/synthetic', inventory_stack='demo')
             entered, release, stopping = threading.Event(), threading.Event(), threading.Event()
-            reading_slow, release_slow = threading.Event(), threading.Event()
+            reading_input, release_input = threading.Event(), threading.Event()
+            hold_slow, reading_slow, release_slow = threading.Event(), threading.Event(), threading.Event()
             hold_late, reading_late, release_late = threading.Event(), threading.Event(), threading.Event()
             original_read = listener_module.read_request
             calls, listener_errors = [], []
-            reads = 0
-            read_lock = threading.Lock()
 
             def read_request(conn):
-                nonlocal reads
-                with read_lock:
-                    reads += 1
-                    slow = reads == 2
-                if slow:
+                if hold_slow.is_set():
+                    hold_slow.clear()
                     reading_slow.set()
                     if not release_slow.wait(5):
                         raise ValueError('synthetic read timed out')
@@ -49,6 +46,12 @@ class ListenerTest(unittest.TestCase):
                     if not release_late.wait(5):
                         raise ValueError('synthetic late read timed out')
                 return original_read(conn)
+
+            def fake_inventory(*args):
+                reading_input.set()
+                if not release_input.wait(5):
+                    raise RuntimeError('test input timed out')
+                return None
 
             def fake_run(context, data, name, snapshot=None):
                 calls.append(name)
@@ -82,7 +85,8 @@ class ListenerTest(unittest.TestCase):
                     if not stopping.is_set():
                         listener_errors.append(exc)
 
-            with patch('procedure_runner.run', fake_run), patch.object(listener_module, 'read_request', read_request):
+            with patch('procedure_runner.run', fake_run), patch.object(listener_module, 'read_request', read_request), \
+                    patch.object(listener_module, 'inventory', fake_inventory):
                 thread = threading.Thread(target=serve, daemon=True)
                 thread.start()
 
@@ -97,7 +101,12 @@ class ListenerTest(unittest.TestCase):
                 try:
                     with request('run', 'b'*64) as first:
                         try:
+                            self.assertTrue(reading_input.wait(3))
+                            self.assertEqual(response(request('status','b'*64)), 'unknown')
+                            self.assertEqual(response(request('status','c'*64)), 'absent')
+                            release_input.set()
                             self.assertTrue(entered.wait(3))
+                            hold_slow.set()
                             with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as slow:
                                 slow.connect(path)
                                 slow.sendall(b'{')
@@ -109,6 +118,7 @@ class ListenerTest(unittest.TestCase):
                             self.assertEqual(response(request('run','c'*64)), 'rejected')
                             self.assertEqual(response(request('status','c'*64)), 'absent')
                         finally:
+                            release_input.set()
                             release_slow.set()
                             release.set()
                         self.assertEqual(response(first), 'succeeded')

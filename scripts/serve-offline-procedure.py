@@ -78,6 +78,7 @@ def serve(listener, a, data):
     connections = threading.BoundedSemaphore(4)
     admission = threading.Lock()
     closing = False
+    active_id = None
 
     def reserve_while_open(*args):
         # Serialize withdrawal and the durable reservation, not guest work.
@@ -87,6 +88,7 @@ def serve(listener, a, data):
             reserve(*args)
 
     def process(conn):
+        nonlocal active_id
         running = False
         try:
             with conn:
@@ -95,19 +97,33 @@ def serve(listener, a, data):
                 except (ValueError, RecursionError, OSError):
                     reply(conn, 'rejected')
                     return
-                if type(q) is dict and q.get('op') == 'run':
-                    running = busy.acquire(blocking=False)
+                op = q.get('op') if type(q) is dict else None
+                if op == 'run':
+                    with admission:
+                        running = not closing and busy.acquire(blocking=False)
+                        if running:
+                            active_id = q.get('id')
                     if not running:
                         reply(conn, 'rejected')
                         return
                 try:
-                    result = handle(a, data, q, reserve_run=reserve_while_open)
+                    if op == 'status':
+                        # Don't let a receipt query race reservation or clearing
+                        # the in-flight identity during pre-reservation input.
+                        with admission:
+                            result = handle(a, data, q)
+                            if result == 'absent' and active_id == q.get('id'):
+                                result = 'unknown'
+                    else:
+                        result = handle(a, data, q, reserve_run=reserve_while_open)
                 except Exception:
                     result = 'unknown'  # never forward guest, SQL, CLI or caller details
                 reply(conn, result)
         finally:
             if running:
-                busy.release()
+                with admission:
+                    active_id = None
+                    busy.release()
             connections.release()
 
     try:
