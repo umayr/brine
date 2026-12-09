@@ -1,6 +1,8 @@
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
-const { execFileSync } = require('node:child_process');
+const { execFileSync, spawnSync } = require('node:child_process');
+const { createHash } = require('node:crypto');
+const { isIPv4 } = require('node:net');
 const { setTimeout: delay } = require('node:timers/promises');
 const { chromium } = require('playwright');
 
@@ -30,9 +32,29 @@ const afterRemoval = process.argv[2] === '--after-removal-restart';
 const agentOffline = process.argv[2] === '--while-agent-offline';
 const afterRestart = process.argv[2] === '--after-restart' || afterRemoval;
 const checkpoint = process.env.PILOT_CHECKPOINT;
+const preparedPhase = process.argv[2]?.startsWith('--prepared-') ? process.argv[2] : '';
+const metricsPilot = process.env.PILOT_METRICS === 'true';
+if (metricsPilot) {
+  assert.ok(process.env.GITHUB_ACTIONS === 'true' && process.env.RUNNER_ENVIRONMENT === 'github-hosted');
+  assert.equal(process.env.PILOT_CANDIDATE, 'true');
+  assert.notEqual(process.env.PILOT_PREPARED, 'true');
+  assert.match(name, /^brine-pilot-[a-f0-9]{12}-manual$/);
+}
+const preparedProject = image => `amends "dill.pkl"
+config {
+  name = "${name}"
+  engine = "docker"
+  services { ["web"] { image = "${image}"; pullPolicy = "never" } }
+}
+`;
 
 async function run() {
-  if (!afterRestart && !pairOnly && !agentOffline) await createWorkspace();
+  if (preparedPhase) {
+    assert.ok(process.env.PILOT_PREPARED === 'true' && process.env.PILOT_CANDIDATE === 'true');
+    assert.match(name, /^brine-pilot-[a-f0-9]{12}-manual$/);
+    for (const image of [process.env.PILOT_OLD_IMAGE, process.env.PILOT_NEW_IMAGE]) assert.match(image, /^docker\.io\/library\/alpine@sha256:[a-f0-9]{64}$/);
+    if (preparedPhase === '--prepared-seed') await createWorkspace(preparedProject(process.env.PILOT_OLD_IMAGE));
+  } else if (!afterRestart && !pairOnly && !agentOffline) await createWorkspace(project('pilot-v1'));
   const browser = await chromium.launch();
   try {
     await exercise(await browser.newPage());
@@ -41,10 +63,10 @@ async function run() {
   }
 }
 
-async function createWorkspace() {
+async function createWorkspace(pkl) {
   const created = await fetch(`${base}/api/stacks/`, {
     method: 'POST', headers: { ...api, 'Content-Type': 'application/json' },
-    body: JSON.stringify({ name, pkl_content: project('pilot-v1') }),
+    body: JSON.stringify({ name, pkl_content: pkl }),
   });
   assert.ok(created.ok, `create fixture workspace: HTTP ${created.status}`);
   const added = await fetch(`${base}/api/stacks/${name}/files/dill.pkl`, {
@@ -73,6 +95,7 @@ async function exercise(page) {
     if (pairOnly) {console.log('Authenticated Chromium paired released native Dill agent');return;}
     if (agentOffline) {
       const original = JSON.parse(fs.readFileSync(checkpoint, 'utf8'));
+      if (metricsPilot) await verifyMetrics(page, original.container, original.network, 'outage');
       assert.equal(original.receipt, null, 'operator must not have verified an outcome before outage');
       const expected = new URL(original.statusURL);
       assert.equal(expected.origin, new URL(base).origin);
@@ -99,10 +122,33 @@ async function exercise(page) {
     }
     if (!afterRestart) console.log('Authenticated Chromium using enrolled released native Dill agent');
 
+    async function clickPilotStep(button, step, options) {
+      try {
+        await button.click(options);
+      } catch (error) {
+        if (preparedPhase) console.error(`Prepared pilot ${preparedPhase}: failed to click ${step}`);
+        throw error;
+      }
+    }
+    if (preparedPhase) {
+      // Status only: no response bodies, URLs, headers or form data in CI logs.
+      const forms = new Map([
+        ['/remote/deployment/review', 'review'], ['/remote/deployment/stage', 'stage'],
+        ['/remote/deployment/create', 'create'], ['/remote/deployment/recover', 'recover'],
+        ['/remote/deployment/prepare', 'prepare'], ['/remote/deployment/apply-prepared', 'apply-prepared'],
+      ]);
+      page.on('response', response => {
+        if (response.request().method() !== 'POST') return;
+        const url = new URL(response.url());
+        const form = forms.get(url.pathname);
+        if (url.origin === new URL(base).origin && form) console.log(`Prepared pilot ${preparedPhase}: ${form} returned HTTP ${response.status()}`);
+      });
+    }
+
     async function recoverManual() {
       if (process.env.PILOT_CANDIDATE !== 'true') return;
       await page.locator('form[action="/remote/deployment/recover"] input[type=checkbox]').check();
-      await page.getByRole('button', {name:'Check and fence request'}).click();
+      await clickPilotStep(page.getByRole('button', {name:'Check and fence request'}), 'check and fence');
       await page.getByText(/State succeeded · Effects complete/).waitFor();
       assert.equal(await page.locator('form[action="/remote/deployment/recover"]').count(), 0);
     }
@@ -110,8 +156,10 @@ async function exercise(page) {
     async function confirm(label, interrupt = false, deferStatus = false) {
       const link = page.getByRole('link', { name: 'Open status link' });
       const statusURL = new URL(await link.getAttribute('href'), base).href;
-      await page.locator('form[action="/remote/deployment/create"] input[type=checkbox]').check();
-      const button = page.getByRole('button', { name: label });
+      const form = page.locator('form[action="/remote/deployment/create"]');
+      const confirmation = form.getByRole('checkbox');
+      await confirmation.check();
+      const button = form.getByRole('button', { name: label, exact:true });
       if (interrupt) {
         const path = '**/remote/deployment/create';
         let submissions = 0;
@@ -131,8 +179,35 @@ async function exercise(page) {
         assert.equal(submissions, 1);
         await page.unroute(path);
       } else {
-        await button.click();
-        await page.getByText(/State succeeded · Effects complete/).waitFor();
+        if (preparedPhase === '--prepared-seed') {
+          assert.equal(await confirmation.inputValue(), 'create', 'prepared seed must review an ordinary create');
+          assert.equal(await button.count(), 1, 'reviewed ordinary create button missing');
+          const isCreate = request => request.method() === 'POST' && request.isNavigationRequest() &&
+            new URL(request.url()).origin === new URL(base).origin && new URL(request.url()).pathname === '/remote/deployment/create';
+          let submissions = 0;
+          const sent = request => {
+            if (!isCreate(request)) return;
+            submissions++;
+            console.log('Prepared seed: browser sent reviewed create POST.');
+          };
+          page.on('request', sent);
+          try {
+            // The 25s actionability limit is not the server execution limit.
+            // Arm the response wait before the one click; never submit again.
+            const [response] = await Promise.all([
+              page.waitForResponse(r => isCreate(r.request()), {timeout:365_000}),
+              clickPilotStep(button, label, {noWaitAfter:true}),
+            ]);
+            assert.equal(response.status(), 200, 'prepared seed create did not return status page');
+            await page.getByText(/State succeeded · Effects complete/).waitFor();
+            assert.equal(submissions, 1, 'expected exactly one reviewed create POST');
+          } finally {
+            page.off('request', sent);
+          }
+        } else {
+          await clickPilotStep(button, label);
+          await page.getByText(/State succeeded · Effects complete/).waitFor();
+        }
       }
       if (deferStatus) {
         assert.ok(interrupt, 'only an interrupted response can defer its first lookup');
@@ -152,15 +227,103 @@ async function exercise(page) {
       return result.textContent();
     }
 
-    async function review(label, interrupt, deferStatus) {
+    async function stagePreview() {
       await page.goto(deployURL);
       await page.getByLabel('Brine project name').fill(name);
-      await page.getByRole('button', { name: 'Review project files' }).click();
+      await clickPilotStep(page.getByRole('button', { name: 'Review project files' }), 'review project files');
       await page.getByRole('heading', { name: 'Review captured files' }).waitFor();
       await page.getByLabel('Send these exact files and request a preview').check();
-      await page.getByRole('button', { name: 'Stage and preview' }).click();
+      await clickPilotStep(page.getByRole('button', { name: 'Stage and preview' }), 'stage and preview');
       await page.getByRole('heading', { name: `Deployment preview for ${name}` }).waitFor();
+    }
+    async function review(label, interrupt, deferStatus) {
+      await stagePreview();
       return confirm(label, interrupt, deferStatus);
+    }
+
+    if (preparedPhase) {
+      const container = () => docker('container', 'inspect', '--format', '{{.Id}} {{.Image}}', `${name}_web`).split(' ');
+      const network = () => docker('network', 'inspect', '--format', '{{.Id}}', name);
+      const journalDigest = () => createHash('sha256').update(fs.readFileSync(process.env.PILOT_JOURNAL)).digest('hex');
+      if (preparedPhase === '--prepared-seed') {
+        await review('Create stack');
+        const old = container();
+        assert.equal(old[1], docker('image', 'inspect', '--format', '{{.Id}}', process.env.PILOT_OLD_IMAGE));
+        const updated = await fetch(`${base}/api/stacks/${name}/`, {
+          method: 'PUT', headers: { ...api, 'Content-Type': 'application/json' },
+          body: JSON.stringify({ pkl_content: preparedProject(process.env.PILOT_NEW_IMAGE) }),
+        });
+        assert.ok(updated.ok, `change pinned fixture image: HTTP ${updated.status}`);
+        await stagePreview();
+        await clickPilotStep(page.getByRole('button', {name: 'Prepare exact update'}), 'prepare exact update with grants disabled');
+        await page.getByText(/does not support prepared updates with original-request recovery/).waitFor();
+        assert.deepEqual(container(), old);
+        fs.writeFileSync(checkpoint, JSON.stringify({ old, bridge: network() }), { mode: 0o600 });
+        console.log('Prepared support disabled: browser refused preparation and original container is unchanged.');
+        return;
+      }
+      const saved = JSON.parse(fs.readFileSync(checkpoint, 'utf8'));
+      assert.equal(network(), saved.bridge);
+      if (preparedPhase === '--prepared-apply') {
+        assert.deepEqual(container(), saved.old);
+        await stagePreview();
+        await clickPilotStep(page.getByRole('button', {name: 'Prepare exact update'}), 'prepare exact update');
+        await page.getByRole('heading', {name: `Prepared update for ${name}`}).waitFor();
+        await page.getByText(process.env.PILOT_NEW_IMAGE, {exact:true}).waitFor();
+        assert.deepEqual(container(), saved.old, 'preparation changed the container');
+        assert.equal(await page.locator('form[action="/remote/deployment/create"]').count(), 0);
+        const form = page.locator('form[action="/remote/deployment/apply-prepared"]');
+        const statusURL = new URL(await page.getByRole('link', {name:'Open status link'}).getAttribute('href'), base);
+        const id = statusURL.searchParams.get('id');
+        assert.match(id, /^[a-f0-9]{32}$/);
+        assert.equal(await form.locator('input[name=id]').inputValue(), id);
+        const routePath = '**/remote/deployment/apply-prepared';
+        let submissions = 0;
+        await page.route(routePath, async route => {
+          submissions++;
+          try {
+            await route.fetch({ maxRetries: 0, timeout: 365_000 });
+          } finally {
+            await route.abort('connectionclosed');
+          }
+        });
+        await form.getByRole('checkbox').check();
+        await Promise.all([
+          page.waitForEvent('requestfailed', { predicate: r => r.method() === 'POST' && r.url().endsWith('/remote/deployment/apply-prepared'), timeout: 370_000 }),
+          clickPilotStep(form.getByRole('button', {name: 'Apply prepared update'}), 'apply prepared update', { noWaitAfter: true }),
+        ]);
+        assert.equal(submissions, 1);
+        const replacement = container();
+        assert.notEqual(replacement[0], saved.old[0]);
+        assert.equal(replacement[1], docker('image', 'inspect', '--format', '{{.Id}}', process.env.PILOT_NEW_IMAGE));
+        assert.equal(network(), saved.bridge);
+        fs.writeFileSync(checkpoint, JSON.stringify({ ...saved, replacement, id, statusURL: statusURL.href, journalDigest: journalDigest() }), { mode: 0o600 });
+        console.log('Prepared confirmation replaced only the reviewed image; Chromium did not receive the submit response.');
+        return;
+      }
+      assert.ok(['--prepared-offline', '--prepared-restart'].includes(preparedPhase));
+      assert.match(saved.id, /^[a-f0-9]{32}$/);
+      let posts = 0;
+      page.on('request', r => { if (r.method() === 'POST' && new URL(r.url()).pathname.startsWith('/remote/deployment')) posts++; });
+      const url = new URL(saved.statusURL);
+      const expected = new URL(deployURL);
+      expected.searchParams.set('id', saved.id);
+      assert.equal(url.href, expected.href);
+      const lookup = await page.goto(url.href);
+      assert.equal(lookup.request().method(), 'GET');
+      if (preparedPhase === '--prepared-offline') {
+        await page.getByText(/Status unavailable.*does not mean the deployment had no effect/).waitFor();
+        assert.equal(await page.getByText(/State succeeded|State failed/).count(), 0);
+      } else {
+        await page.getByText(/State succeeded · Effects complete/).waitFor();
+      }
+      assert.equal(await page.getByRole('textbox', {name:'Request ID'}).inputValue(), saved.id);
+      assert.equal(posts, 0);
+      assert.deepEqual(container(), saved.replacement);
+      assert.equal(network(), saved.bridge);
+      assert.equal(journalDigest(), saved.journalDigest, 'status lookup or restart modified deployment journal');
+      console.log(`Prepared exact request ${preparedPhase === '--prepared-offline' ? 'unavailable during outage' : 'verified after original-agent restart'}; no replay and unchanged Docker identities.`);
+      return;
     }
 
     if (!afterRestart) {
@@ -184,14 +347,14 @@ async function exercise(page) {
         await page.getByRole('button', {name:'Refresh memory', exact:true}).click();
         const snapshot = await response;
         if (process.env.PILOT_LEGACY_AGENT !== 'true') {
-          assert.equal(snapshot.status(), 200, 'released v0.15.0 monitor did not produce memory evidence');
+          assert.equal(snapshot.status(), 200, 'released v0.17.0 monitor did not produce memory evidence');
           const m = await snapshot.json();
           assert.ok(Number.isSafeInteger(m.memoryUsageBytes) && m.memoryUsageBytes > 0, 'real Docker did not produce positive raw bytes');
           assert.ok(Number.isFinite(Date.parse(m.observedAt)), 'missing or invalid Docker observation timestamp');
           await page.locator('#memory-sample').waitFor({state:'visible'});
           assert.equal(await page.locator('#memory-value').textContent(), m.memoryUsageBytes + ' bytes');
           assert.equal(await page.locator('#memory-observed').getAttribute('datetime'), m.observedAt);
-          console.log('Released Dill v0.15.0 monitor and packaged Brine: exact running Docker container reported raw memory bytes and observation time in Chromium.');
+          console.log('Packaged Brine and the enrolled native Dill monitor: exact running Docker container reported raw memory bytes and observation time in Chromium.');
         } else {
           assert.equal(snapshot.status(), 501, 'released v0.13.1 must not be advertised as supporting memory snapshots');
           await page.getByText('This target does not support container memory snapshots.').waitFor();
@@ -200,6 +363,8 @@ async function exercise(page) {
         }
         assert.equal(docker('inspect', '--format', '{{.Id}} {{.State.Running}}', container), container + ' true');
         assert.equal(docker('network', 'inspect', '--format', '{{.Id}}', name), network);
+        if (metricsPilot) await verifyMetrics(page, container, network, 'sample');
+        else if (process.env.PILOT_LEGACY_AGENT === 'true') await verifyMetrics(page, container, network, 'unsupported');
       }
       fs.writeFileSync(checkpoint, JSON.stringify({ ...outcome, container, network }), { mode: 0o600 });
       return;
@@ -237,6 +402,73 @@ async function exercise(page) {
     console.log('Manual lifecycle passed: update replaced the container; removal retained network identity');
     await verifyGitPause(page, deployURL);
   }
+}
+
+async function verifyMetrics(page, container, network, mode) {
+  assert.match(container, /^[a-f0-9]{64}$/);
+  assert.match(network, /^[a-f0-9]{64}$/);
+  const state = () => docker('inspect', '--format', '{{.Id}} {{.State.Running}} {{.State.StartedAt}}', container);
+  const before = state();
+  assert.ok(before.startsWith(container + ' true '));
+  const query = new URLSearchParams({host:'released-pilot',container});
+  if (mode !== 'outage') {
+    await page.goto(`${base}/remote/inspect?${query}`);
+  }
+  if (mode === 'sample') {
+    assert.equal(docker('inspect', '--format', '{{index .Config.Labels "dill.stack"}}', container), name);
+    assert.equal(docker('network', 'inspect', '--format', '{{.Id}}', name), network);
+    const attached = id => JSON.parse(docker('inspect', '--format', '{{json .NetworkSettings.Networks}}', id))?.[name];
+    assert.equal(attached(container)?.NetworkID, network, 'fixture container is not on its original network');
+    const witness = `${process.env.PILOT_RESOURCE_PREFIX}-witness`;
+    const peer = docker('run', '-d', '--pull', 'never', '--network', name, '--label', `dill.stack=${witness}`, 'docker.io/library/alpine:3.22', '/bin/sleep', '45');
+    assert.match(peer, /^[a-f0-9]{64}$/);
+    try {
+      assert.equal(docker('inspect', '--format', '{{.State.Running}}', peer), 'true', 'fixture peer exited before the traffic check');
+      const endpoint = attached(peer);
+      assert.equal(endpoint?.NetworkID, network, 'fixture peer is not on the exact Docker network');
+      assert.ok(isIPv4(endpoint.IPAddress), 'running fixture peer lacks a usable IPv4 address');
+      // A TCP refusal from the sleeping peer proves both SYN and RST crossed
+      // the bridge, without relying on a separate HTTP server or outside peer.
+      const probe = spawnSync('docker', ['--context', 'default', 'exec', container, 'wget', '-Y', 'off', '-T', '2', '-O', '/dev/null', `http://${endpoint.IPAddress}:8080/`], {encoding:'utf8', timeout:5000});
+      assert.ok(!probe.error && probe.status === 1 && /Connection refused/.test(probe.stderr), 'fixture peer did not refuse TCP on its own Docker network');
+      assert.equal(docker('inspect', '--format', '{{.State.Running}}', peer), 'true', 'fixture peer exited during the traffic check');
+    } finally {
+      docker('rm', '-f', peer);
+    }
+    docker('exec', '-d', container, 'timeout', '-s', 'KILL', '15', 'sh', '-c', 'while :; do :; done');
+  }
+  if (mode === 'outage') {
+    // An offline agent cannot render a fresh inspection; use the authenticated
+    // same-origin endpoint for the already-verified exact target and container.
+    const result = await page.request.get(`${base}/remote/container-metrics?${query}`);
+    assert.equal(result.status(), 503);
+    assert.match(await result.text(), /Target unavailable|Container metrics unavailable/);
+  } else {
+    const result = page.waitForResponse(r => new URL(r.url()).pathname === '/remote/container-metrics' && r.request().method() === 'GET');
+    await page.getByRole('button', {name:'Refresh metrics', exact:true}).click();
+    const response = await result;
+    if (mode === 'unsupported') {
+      assert.equal(response.status(), 501);
+      await page.getByText('This target does not support container metrics snapshots.').waitFor();
+      assert.equal(await page.locator('#metrics-sample').isVisible(), false);
+    } else {
+      assert.equal(response.status(), 200);
+      const reading = await response.json();
+      assert.ok(Number.isSafeInteger(reading.cpuBasisPoints) && reading.cpuBasisPoints > 0);
+      assert.ok(Number.isFinite(Date.parse(reading.observedAt)));
+      await page.locator('#metrics-sample').waitFor({state:'visible'});
+      const cpu = BigInt(reading.cpuBasisPoints);
+      assert.equal(await page.locator('#metrics-cpu').textContent(), (cpu/100n)+'.'+String(cpu%100n).padStart(2,'0')+'%');
+      for (const [key, id] of [['memoryUsageBytes','memory'], ['networkRxBytes','rx'], ['networkTxBytes','tx']]) {
+        assert.match(reading[key], /^[1-9][0-9]{0,19}$/);
+        assert.equal(await page.locator(`#metrics-${id}`).textContent(), reading[key]+' bytes');
+      }
+      assert.equal(await page.locator('#metrics-observed').getAttribute('datetime'), reading.observedAt);
+    }
+  }
+  assert.equal(state(), before, 'sampling changed the selected running container');
+  assert.equal(docker('network', 'inspect', '--format', '{{.Id}}', name), network);
+  console.log(`Remote metrics ${mode}: authenticated Chromium, exact original container and network retained.`);
 }
 
 async function verifyGitPause(page, deployURL) {

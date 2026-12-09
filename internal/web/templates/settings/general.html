@@ -77,6 +77,15 @@
       <p id="general-api-status" class="text-muted text-sm mt-3" role="status"></p>
     </section>
     {{if and .Managed.Username .Managed.Password .Managed.APIToken}}
+    <section class="ui-panel appearance-panel" aria-labelledby="members-heading">
+      <h2 id="members-heading">Members</h2>
+      <p>Viewers can inspect assigned stack containers. Operators can also start, stop and restart assigned stacks. Admins have those permissions for every stack. Only the owner manages credentials.</p>
+      <form class="general-form" id="general-member-form"><label>Member username <input class="ui-input" name="login" required pattern="[a-z][a-z0-9_\-]{0,47}" maxlength="48"></label>
+      <label>Member role <select name="role" class="ui-input"><option value="viewer">Viewer</option><option value="operator">Operator</option><option value="admin">Admin</option></select></label>
+      <label>Assigned stacks (comma-separated) <input class="ui-input" name="stacks"></label><button type="submit" class="ui-button ui-button-primary">Invite member</button></form>
+      <p id="general-invite" hidden>Send the username and this one-time code privately. The member enters it at <a href="/accept-invitation">Accept invitation</a> within 24 hours. <code></code> <button type="button">Dismiss invitation code</button></p>
+      <button type="button" class="ui-button ui-button-outline" id="general-list-members">List members</button><ul id="general-members"></ul><p role="status" id="general-member-status"></p>
+    </section>
     <section class="ui-panel appearance-panel" aria-labelledby="scoped-heading">
       <h2 id="scoped-heading">Scoped API keys</h2>
       <p class="text-muted">Grant only the inventory reads a script needs. The secret is shown once. Changing owner credentials invalidates all scoped keys.</p>

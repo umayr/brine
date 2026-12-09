@@ -80,16 +80,22 @@ func TestAllRegisteredRoutesAreGuarded(t *testing.T) {
 		r.Header.Set("Accept", "application/json")
 		w := httptest.NewRecorder()
 		s.router.ServeHTTP(w, r)
-		if w.Code != http.StatusUnauthorized {
-			t.Errorf("unauthenticated %s %s: %d", method, route, w.Code)
+		wantAnonymous, wantWithoutCSRF := http.StatusUnauthorized, http.StatusForbidden
+		if route == "/accept-invitation" && (method == http.MethodGet || method == http.MethodPost) {
+			// Invitation redemption uses a single-use capability rather than a session.
+			// It must not be available at all with this deployment-managed login.
+			wantAnonymous, wantWithoutCSRF = http.StatusNotFound, http.StatusNotFound
+		}
+		if w.Code != wantAnonymous {
+			t.Errorf("unauthenticated %s %s: got %d, want %d", method, route, w.Code, wantAnonymous)
 		}
 		if method == http.MethodPost || method == http.MethodPut || method == http.MethodPatch || method == http.MethodDelete {
 			r = httptest.NewRequest(method, path, nil)
 			r.AddCookie(cookies[0])
 			w = httptest.NewRecorder()
 			s.router.ServeHTTP(w, r)
-			if w.Code != http.StatusForbidden {
-				t.Errorf("missing CSRF %s %s: %d", method, route, w.Code)
+			if w.Code != wantWithoutCSRF {
+				t.Errorf("missing CSRF %s %s: got %d, want %d", method, route, w.Code, wantWithoutCSRF)
 			}
 		}
 		count++

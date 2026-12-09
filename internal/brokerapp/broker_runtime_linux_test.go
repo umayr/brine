@@ -22,6 +22,7 @@ import (
 	"github.com/umayr/brine/internal/projectsnapshot"
 	"github.com/umayr/brine/internal/secretbroker"
 	"github.com/umayr/brine/internal/secrets"
+	"github.com/umayr/brine/internal/testutil/infisicalfixture"
 )
 
 func checkPrivateCopy(t *testing.T, original, restored string) {
@@ -40,9 +41,22 @@ func checkPrivateCopy(t *testing.T, original, restored string) {
 // Opt-in only: uses a real designated Docker daemon. No cleanup/deletion, image
 // pulls, arbitrary socket fallback, fake target or substituted provider is used.
 func TestBrokerRuntimeLocalFile(t *testing.T) {
+	testBrokerRuntimeLocal(t, false)
+}
+
+func testBrokerRuntimeLocal(t *testing.T, vaultColdCopy bool) {
+	t.Helper()
 	root := os.Getenv("BROKER_TEST_ROOT")
 	if os.Getenv("BRINE_BROKER_RUNTIME_TEST") != "1" || root == "" {
 		t.Skip("explicit disposable runtime grant required")
+	}
+	// An unsupported provider must never produce a passing local-file receipt.
+	provider := os.Getenv("BRINE_BROKER_RUNTIME_PROVIDER")
+	if provider == "infisical" && os.Getenv("BRINE_DISPOSABLE_INFISICAL_SETUP") == "" {
+		t.Fatal("missing disposable Infisical setup; no fixture started")
+	}
+	if provider != "" && provider != "vault" && provider != "infisical" {
+		t.Fatal("unsupported explicit broker runtime provider; no fixture started")
 	}
 	if os.Geteuid() != 0 {
 		t.Fatal("namespace UID0 required")
@@ -102,6 +116,9 @@ func TestBrokerRuntimeLocalFile(t *testing.T) {
 	} else {
 		cfg.Socket = "/var/run/docker.sock"
 		cfg.DaemonID = strings.TrimSpace(string(run("docker", "--host", "unix:///var/run/docker.sock", "info", "--format", "{{.ID}}")))
+		if vaultColdCopy && (cfg.DaemonID == "" || cfg.DaemonID != os.Getenv("BRINE_VAULT_TEST_DAEMON")) {
+			t.Fatal("Vault recovery daemon does not match hosted enrollment")
+		}
 	}
 	engineCommand := func(args ...string) *exec.Cmd {
 		return exec.CommandContext(ctx, engineCLI[0], append(append([]string{}, engineCLI[1:]...), args...)...)
@@ -126,9 +143,16 @@ func TestBrokerRuntimeLocalFile(t *testing.T) {
 		t.Fatal(err)
 	}
 	value = []byte(hex.EncodeToString(value))
+	var native infisicalfixture.Fixture
+	if provider == "infisical" {
+		native = infisicalfixture.Start(t)
+		value = []byte(native.Value)
+	}
 	defer clear(value)
 	secretFile := filepath.Join(fixture, "input-secret")
-	write(secretFile, value)
+	if provider != "infisical" {
+		write(secretFile, value)
+	}
 	data := filepath.Join(fixture, "brine")
 	if err = os.Mkdir(data, 0700); err != nil {
 		t.Fatal(err)
@@ -139,9 +163,19 @@ func TestBrokerRuntimeLocalFile(t *testing.T) {
 	scope := secretbroker.Scope{RegistrationID: strings.Repeat("a", 32), StackName: stack, TargetRegistration: "local"}
 	policy := Policy{Version: 1, Providers: secrets.Config{Version: 1, Connections: map[string]secrets.ConnectionConfig{"files": {Files: &secrets.FilesConfig{Sources: map[string]secrets.FileRef{"password": {Path: secretFile}}}}}}, Registrations: []Registration{{Scope: scope, Connections: []string{"files"}}}, Targets: map[string]TargetPolicy{"local": {Kind: "local", Local: &cfg, Grants: []string{"journal", "stage", "snapshot", "requirements", "prepare", "retire", "review", "apply", "status", "fence"}}}}
 	binding := secretbroker.Binding{Name: "password", Kind: secretbroker.ProviderLocal, ConnectionID: "files", LocalAlias: "password"}
-	if os.Getenv("BRINE_BROKER_RUNTIME_PROVIDER") == "vault" {
-		policy.Providers.Connections["files"] = secrets.ConnectionConfig{Vault: runtimeVaultProvider(t, ctx, fixture, value)}
+	if provider == "infisical" {
+		policy.Providers.Connections["files"] = secrets.ConnectionConfig{Infisical: &secrets.InfisicalConfig{Endpoint: native.Endpoint, ProjectID: native.ProjectID, Environment: "dev", Folder: "/", ClientIDFile: secrets.FileRef{Path: native.ClientIDFile}, ClientSecretFile: secrets.FileRef{Path: native.ClientSecretFile}}}
+		binding = secretbroker.Binding{Name: "password", Kind: secretbroker.ProviderInfisical, ConnectionID: "files", Infisical: secretbroker.InfisicalRef{Folder: "/", Key: "BRINE_FIXTURE", Version: 1}}
+	}
+	var restoreVault func() func()
+	if provider == "vault" {
+		var vault *secrets.VaultConfig
+		vault, restoreVault = runtimeVaultProvider(t, ctx, fixture, value, vaultColdCopy)
+		policy.Providers.Connections["files"] = secrets.ConnectionConfig{Vault: vault}
 		binding = secretbroker.Binding{Name: "password", Kind: secretbroker.ProviderVault, ConnectionID: "files", Vault: secretbroker.VaultRef{Path: "password", Property: "value"}}
+		if vaultColdCopy {
+			binding.Vault.Version = 1
+		}
 	}
 	if os.Getenv("BRINE_BROKER_RUNTIME_TRANSPORT") == "https" {
 		policy.Targets["local"] = runtimeHTTPSTargetPolicy(t, ctx, fixture, cfg)
@@ -251,14 +285,31 @@ func TestBrokerRuntimeLocalFile(t *testing.T) {
 		}
 		clear(b)
 	}
-	before, e := os.ReadFile(secretFile)
-	if e != nil || string(before) != string(value) {
+	if provider != "infisical" {
+		before, e := os.ReadFile(secretFile)
+		if e != nil || string(before) != string(value) {
+			clear(before)
+			t.Fatal("provider source changed")
+		}
 		clear(before)
-		t.Fatal("provider source changed")
 	}
-	clear(before)
 	t.Logf("PASS provider=%s transport=%s -> Brine policy/controller -> reviewed %s consumer; stack=%s request=%s", binding.Kind, policy.Targets["local"].Kind, engine, stack, record.Intent.ID)
 
+	var rotated string
+	if provider == "infisical" {
+		rotated = native.Rotate()
+		old, err := engineCommand("exec", container, "cat", "/run/secrets/password").Output()
+		if err != nil || !bytes.Equal(old, value) || rotated == native.Value {
+			t.Fatal("upstream rotation changed pinned consumer or did not change upstream")
+		}
+		clear(old)
+		binding.Infisical.Version = 2
+		revision, err = service.Save(scope, revision, "runtime-test", []secretbroker.Binding{binding})
+		if err != nil {
+			t.Fatal("save rotated binding", err)
+		}
+		identity.BindingRevision = revision
+	}
 	// Inject response loss AFTER a real target apply, never a fake engine result.
 	// Recovery must query that exact durable request, including after app restart.
 	review, err = controller.Prepare(ctx, identity, stage, hex.EncodeToString(expected[:]), target)
@@ -281,11 +332,17 @@ func TestBrokerRuntimeLocalFile(t *testing.T) {
 	service.Close()
 	coldCopy := os.Getenv("BRINE_BROKER_TEST_COLD_COPY") == "1" && binding.Kind == secretbroker.ProviderLocal && os.Getenv("BRINE_BROKER_RUNTIME_TRANSPORT") != "https"
 	var recoveredContainer []byte
-	if coldCopy {
-		recoveredContainer, err = engineCommand("inspect", "--format", "{{.Id}} {{.State.Running}}", container).Output()
-		if err != nil || !strings.HasSuffix(strings.TrimSpace(string(recoveredContainer)), " true") {
+	if coldCopy || vaultColdCopy {
+		recoveredContainer, err = engineCommand("inspect", "--format", "{{.Id}} {{.State.Running}} {{.State.StartedAt}}", container).Output()
+		fields := strings.Fields(string(recoveredContainer))
+		if err != nil || len(fields) != 3 || len(fields[0]) != 64 || fields[1] != "true" {
 			t.Fatal("expected running synthetic container before cold copy")
 		}
+		if _, decodeErr := hex.DecodeString(fields[0]); decodeErr != nil {
+			t.Fatal("invalid engine container identity before cold copy")
+		}
+	}
+	if coldCopy {
 		backup := filepath.Join(fixture, "brine-backup")
 		recovered := filepath.Join(fixture, "brine-recovered")
 		run("cp", "-a", "--", data, backup)
@@ -295,11 +352,32 @@ func TestBrokerRuntimeLocalFile(t *testing.T) {
 		}
 		data, policyFile = recovered, filepath.Join(recovered, "policy.json")
 	}
+	var unsealVault func()
+	if vaultColdCopy {
+		unsealVault = restoreVault()
+	}
 	service, err = Open(data, policyFile)
 	if err != nil {
 		t.Fatal("application restart", err)
 	}
 	defer service.Close()
+	if vaultColdCopy {
+		selector := secrets.Selector{Version: secrets.SchemaVersion, Connection: binding.ConnectionID, Vault: &secrets.VaultSelector{Path: binding.Vault.Path, Key: binding.Vault.Property, Revision: uint64(binding.Vault.Version)}}
+		sealed, acquireErr := service.registry.Acquire(ctx, selector)
+		sealed.Close()
+		if acquireErr == nil || service.Revision() != identity.PolicyRevision || service.RequireUnprotected(stack) == nil {
+			t.Fatal("sealed recovered Vault did not fail closed")
+		}
+		unsealVault()
+		restored, acquireErr := service.registry.Acquire(ctx, selector)
+		got := restored.Bytes()
+		matches := restored.Revision() == "1" && bytes.Equal(got, value)
+		clear(got)
+		restored.Close()
+		if acquireErr != nil || !matches {
+			t.Fatal("recovered Vault did not return the exact pinned synthetic version")
+		}
+	}
 	if coldCopy {
 		snapshot, loadErr := service.State.Load(scope)
 		if loadErr != nil || snapshot.Revision != revision || len(snapshot.Bindings) != 1 || snapshot.Bindings[0].LocalAlias != binding.LocalAlias ||
@@ -345,14 +423,36 @@ func TestBrokerRuntimeLocalFile(t *testing.T) {
 		t.Fatal("same-request authoritative restart reconciliation", err)
 	}
 	t.Logf("PASS real update with injected reply loss, no replay, app restart and authoritative status; request=%s", unknown.Intent.ID)
-	if coldCopy {
-		observed, inspectErr := engineCommand("inspect", "--format", "{{.Id}} {{.State.Running}}", container).Output()
+	if coldCopy || vaultColdCopy {
+		observed, inspectErr := engineCommand("inspect", "--format", "{{.Id}} {{.State.Running}} {{.State.StartedAt}}", container).Output()
 		if inspectErr != nil || !bytes.Equal(observed, recoveredContainer) {
 			t.Fatal("cold recovery changed the original container identity or state")
 		}
+	}
+	if coldCopy {
 		t.Log("PASS cold copies of Brine broker metadata and synthetic local-file provider; missing source failed closed; original target journal reconciled without replay")
 	}
+	if vaultColdCopy {
+		t.Log("PASS cold copy of synthetic standalone Vault filesystem storage; sealed access failed closed, original pinned version confirmed, original Dill request reconciled without replay")
+	}
 
+	if provider == "infisical" {
+		checkRotated := func() {
+			t.Helper()
+			got, err := engineCommand("exec", container, "cat", "/run/secrets/password").Output()
+			defer clear(got)
+			if err != nil || string(got) != rotated {
+				t.Fatal("running consumer does not have reviewed revision 2")
+			}
+		}
+		checkRotated()
+		native.Revoke()
+		if _, err = controller.Prepare(ctx, identity, stage, hex.EncodeToString(expected[:]), target); err == nil {
+			t.Fatal("revoked provider allowed fresh preparation")
+		}
+		checkRotated()
+		t.Log("PASS running consumer kept revision 1 until reviewed rotation; revision 2 survived manager restart and revoked future acquisition")
+	}
 	// Retirement is a new explicitly captured source revision and empty binding
 	// revision; no projection into ordinary execution and no generation cleanup.
 	retiredSource := strings.Replace(string(source), "secrets { new { name = \"password\" } }\n", "", 1)

@@ -38,3 +38,75 @@ jobs:
       - run: npm ci
       - run: npx playwright install --with-deps chromium
       - run: bash scripts/released-pair-pilot.sh
+
+  prepared-pilot:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    defaults:
+      run:
+        working-directory: brine
+    env:
+      PILOT_CANDIDATE: 'true'
+      PILOT_PREPARED: 'true'
+    steps:
+      - name: Record hosted native Docker identity before checkout
+        working-directory: ${{ runner.temp }}
+        run: |
+          set -euo pipefail
+          test "$RUNNER_ENVIRONMENT" = github-hosted
+          test -S /var/run/docker.sock
+          test "$(stat -c %u /var/run/docker.sock)" = 0
+          native=$(systemctl show docker --property MainPID --value)
+          [[ $native =~ ^[1-9][0-9]*$ && $(stat -c %u "/proc/$native") == 0 ]]
+          id=$(docker --host unix:///var/run/docker.sock info --format '{{.ID}}')
+          [[ $id =~ ^[A-Za-z0-9][A-Za-z0-9:-]{7,127}$ ]]
+          echo "::add-mask::$id"
+          echo "PILOT_NATIVE_DAEMON=$id" >> "$GITHUB_ENV"
+      - uses: actions/checkout@v4
+        with:
+          path: brine
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+          cache-dependency-path: brine/package-lock.json
+      - run: npm ci
+      - run: npx playwright install --with-deps chromium
+      - run: bash scripts/released-pair-pilot.sh
+
+  metrics-pilot:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    defaults:
+      run:
+        working-directory: brine
+    env:
+      PILOT_CANDIDATE: 'true'
+      PILOT_METRICS: 'true'
+    steps:
+      - name: Record hosted native Docker identity before checkout
+        working-directory: ${{ runner.temp }}
+        run: |
+          set -euo pipefail
+          test "$RUNNER_ENVIRONMENT" = github-hosted
+          test -S /var/run/docker.sock
+          test "$(stat -c %u /var/run/docker.sock)" = 0
+          native=$(systemctl show docker --property MainPID --value)
+          [[ $native =~ ^[1-9][0-9]*$ && $(stat -c %u "/proc/$native") == 0 ]]
+          id=$(docker --host unix:///var/run/docker.sock info --format '{{.ID}}')
+          [[ $id =~ ^[A-Za-z0-9][A-Za-z0-9:-]{7,127}$ ]]
+          echo "::add-mask::$id"
+          echo "PILOT_NATIVE_DAEMON=$id" >> "$GITHUB_ENV"
+      - uses: actions/checkout@v4
+        with:
+          path: brine
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+          cache-dependency-path: brine/package-lock.json
+      - run: npm ci
+      - run: npx playwright install --with-deps chromium
+      - run: bash scripts/released-pair-pilot.sh
