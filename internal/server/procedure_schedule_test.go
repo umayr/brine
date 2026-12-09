@@ -27,14 +27,11 @@ func realScheduledProcedure(t *testing.T, dropReceipt bool) {
 	if engine == "" {
 		t.Skip("requires dedicated Docker context")
 	}
-	if engine != "colima-paired-fc-docker" {
-		t.Fatal("qualification requires the colima-paired-fc-docker disposable context")
-	}
-	probe, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	probe, cancel := context.WithTimeout(context.Background(), 12*time.Second)
 	defer cancel()
-	daemon, err := exec.CommandContext(probe, "docker", "--context", engine, "info", "--format", "{{.Name}} {{.Architecture}}").Output()
-	if err != nil || strings.TrimSpace(string(daemon)) != "colima-paired-fc-docker aarch64" {
-		t.Fatal("refusing unexpected qualification daemon")
+	verified, err := exec.CommandContext(probe, "python3", "../../scripts/procedure_qualification.py").Output()
+	if err != nil || strings.TrimSpace(string(verified)) != engine {
+		t.Fatal("refusing unverified disposable Procedure engine")
 	}
 	dir, e := os.MkdirTemp("/tmp", "schedule-")
 	if e != nil {
