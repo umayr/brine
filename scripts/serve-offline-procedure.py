@@ -9,6 +9,7 @@ import socket
 import sqlite3
 import stat
 import sys
+import threading
 import time
 
 from procedure_journal import journal, ReservationRefused
@@ -59,6 +60,46 @@ def handle(a, data, q):
         return 'succeeded'
 
 
+def reply(conn, result):
+    try: conn.sendall((json.dumps({'version':1,'state':result})+'\n').encode('ascii'))
+    except OSError: pass  # a lost acknowledgement is not permission to rerun
+
+
+def process(conn, a, data, q):
+    with conn:
+        try: result=handle(a,data,q)
+        except Exception: result='unknown'  # never forward guest, SQL, CLI or caller details
+        reply(conn,result)
+
+
+def serve(listener, a, data):
+    busy=threading.Lock()
+
+    def run(conn, q):
+        try: process(conn,a,data,q)
+        finally: busy.release()
+
+    while True:
+        conn,_=listener.accept()
+        try:
+            q=read_request(conn)
+        except (ValueError,RecursionError,OSError):
+            with conn: reply(conn,'rejected')
+            continue
+        if type(q) is dict and q.get('op') == 'run':
+            if not busy.acquire(blocking=False):
+                with conn: reply(conn,'rejected')
+                continue
+            try:
+                threading.Thread(target=run,args=(conn,q),daemon=False).start()
+            except BaseException:
+                busy.release()
+                conn.close()
+                raise
+        else:
+            process(conn,a,data,q)
+
+
 def main():
     p=argparse.ArgumentParser(description=__doc__)
     for field in ('socket','context','sha256','journal','module'): p.add_argument('--'+field,required=True)
@@ -75,17 +116,7 @@ def main():
         identity=path.lstat()
         try:
             listener.listen(4)
-            while True:
-                conn,_=listener.accept()
-                with conn:
-                    try:
-                        q=read_request(conn)
-                    except (ValueError,RecursionError,OSError): result='rejected'
-                    else:
-                        try: result=handle(a,data,q)
-                        except Exception: result='unknown'  # never forward guest, SQL, CLI or caller details
-                    try: conn.sendall((json.dumps({'version':1,'state':result})+'\n').encode('ascii'))
-                    except OSError: pass  # a lost acknowledgement is not permission to rerun
+            serve(listener,a,data)
         finally:
             if path.exists() and os.path.samestat(path.lstat(),identity): path.unlink()
 
