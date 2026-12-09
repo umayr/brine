@@ -4,6 +4,15 @@ export interface Stack {
   [key: string]: unknown;
 }
 
+export interface RecipeSummary {
+  slug: string;
+  name: string;
+  category: string;
+  description: string;
+  created_at: string;
+  updated_at: string;
+}
+
 export interface BrineClientOptions {
   /** Brine API origin. HTTPS is required except for literal loopback HTTP. */
   origin: string | URL;
@@ -43,16 +52,24 @@ export class BrineClient {
   }
 
   async listStacks(options: { signal?: AbortSignal } = {}): Promise<Stack[]> {
+    return this.#list("stacks", ["entrypoint", "name"], options.signal) as Promise<Stack[]>;
+  }
+
+  async listRecipes(options: { signal?: AbortSignal } = {}): Promise<RecipeSummary[]> {
+    return this.#list("recipes", ["slug", "name", "category", "description", "created_at", "updated_at"], options.signal) as Promise<RecipeSummary[]>;
+  }
+
+  async #list(resource: "stacks" | "recipes", fields: readonly string[], signal?: AbortSignal): Promise<unknown[]> {
     let response: Response;
     try {
-      response = await fetch(new URL("/api/stacks", this.origin), {
+      response = await fetch(new URL(`/api/${resource}`, this.origin), {
         method: "GET",
         headers: { Authorization: `Bearer ${this.#token}`, Accept: "application/json" },
         redirect: "error",
-        signal: options.signal,
+        signal,
       });
     } catch (error) {
-      if (options.signal?.aborted) throw error;
+      if (signal?.aborted) throw error;
       throw new BrineApiError("Brine request failed");
     }
     if (!response.ok) {
@@ -62,19 +79,18 @@ export class BrineClient {
     let payload: unknown;
     try {
       payload = await response.json();
-    } catch {
+    } catch (error) {
+      if (signal?.aborted) throw error;
       throw new BrineApiError("Brine returned invalid JSON", response.status);
     }
     if (payload === null) return [];
-    const stacks = payload;
-    if (!Array.isArray(stacks)) throw new BrineApiError("Brine response has an invalid stacks field", response.status);
-    for (const item of stacks) {
+    if (!Array.isArray(payload)) throw new BrineApiError(`Brine returned an invalid ${resource} inventory`, response.status);
+    for (const item of payload) {
       if (typeof item !== "object" || item === null || Array.isArray(item) ||
-          typeof (item as Record<string, unknown>).entrypoint !== "string" ||
-          typeof (item as Record<string, unknown>).name !== "string") {
-        throw new BrineApiError("Brine response contains an invalid stack", response.status);
+          !fields.every(field => typeof item[field] === "string")) {
+        throw new BrineApiError(`Brine returned an invalid ${resource} entry`, response.status);
       }
     }
-    return stacks as Stack[];
+    return payload;
   }
 }

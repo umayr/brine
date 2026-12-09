@@ -45,6 +45,9 @@ test('General uses one password confirmation, rotates tokens, and revokes old br
   await password.fill(original); await dialog.getByRole('button',{name:'Invite member'}).click();
   await expect(members.getByRole('status')).toHaveText('Invitation created.');
   const inviteCode = await members.locator('code').textContent();
+  await members.getByRole('button',{name:'Invite member'}).click();
+  await dialog.getByRole('button',{name:'Cancel',exact:true}).click();
+  await expect(members.locator('code')).toHaveText(inviteCode);
   const invited = await browser.newContext(); const memberPage = await invited.newPage();
   await memberPage.goto(root+'/accept-invitation');
   await memberPage.getByLabel('Invited username').fill('reader'); await memberPage.getByLabel('Invitation code').fill(inviteCode); await memberPage.getByLabel('New password').fill('fixture-members-password');
@@ -59,7 +62,11 @@ test('General uses one password confirmation, rotates tokens, and revokes old br
   await members.getByLabel('Stack for member key').selectOption('media'); await members.getByRole('button',{name:'Issue one-day inventory key'}).click();
   await expect(dialog).toContainText('stack media'); await expect(dialog).toContainText('for one day'); await password.fill(original); await dialog.getByRole('button',{name:'Create key'}).click();
   await expect(memberKeys.getByRole('status')).toHaveText('Key created.'); const memberToken=await memberKeys.locator('code').textContent();
-  expect(await apiStatus(memberToken)).toBe(403); await memberKeys.getByRole('button',{name:'Dismiss'}).click();
+  expect(await apiStatus(memberToken)).toBe(403);
+  await members.getByRole('button',{name:'Issue one-day inventory key'}).click();
+  await dialog.getByRole('button',{name:'Cancel',exact:true}).click();
+  await expect(memberKeys.locator('code')).toHaveText(memberToken);
+  await memberKeys.getByRole('button',{name:'Dismiss'}).click();
   await expect(memberKeys.getByRole('listitem')).toContainText('stack media'); await memberKeys.getByRole('button',{name:'Revoke'}).click();await password.fill(original);await dialog.getByRole('button',{name:'Revoke key'}).click();await expect(memberKeys.getByRole('status')).toHaveText('Key revoked.'); expect(await apiStatus(memberToken)).toBe(401);
   await members.getByRole('button',{name:'Remove',exact:true}).click(); await password.fill(original); await dialog.getByRole('button',{name:'Remove member'}).click();
   await expect(members.getByRole('status')).toHaveText('Member removed. List members to refresh.'); await memberPage.reload(); await expect(memberPage).toHaveURL(/\/login\?/); await invited.close();
@@ -73,10 +80,10 @@ test('General uses one password confirmation, rotates tokens, and revokes old br
   expect(await apiStatus(scopedToken)).toBe(200);
   expect((await request.get(root+'/api/recipes',{headers:{Authorization:'Bearer '+scopedToken}})).status()).toBe(403);
   await scoped.getByRole('button', {name:'Dismiss'}).click();
-  await scoped.getByRole('button', {name:'List active keys'}).click();
+  await scoped.getByRole('button', {name:'List unexpired keys'}).click();
   await password.fill(original);
   await dialog.getByRole('button', {name:'List keys'}).click();
-  await expect(scoped.getByRole('status')).toHaveText('1 active key.');
+  await expect(scoped.getByRole('status')).toHaveText('1 unexpired key.');
   expect((await page.content()).includes(scopedToken)).toBe(false);
   await scoped.getByRole('button',{name:'Revoke'}).click();
   await password.fill(original);
