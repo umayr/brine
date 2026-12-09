@@ -6,23 +6,15 @@ if [[ ${GITHUB_ACTIONS:-} != true || ${RUNNER_ENVIRONMENT:-} != github-hosted ||
   echo 'This pilot requires a GitHub-hosted Linux x86_64 runner.' >&2
   exit 1
 fi
-source_agent_slice=
-if [[ ${PILOT_PREPARED:-} == true || ${PILOT_METRICS:-} == true ]]; then
-  [[ ${PILOT_CANDIDATE:-} == true && ${PILOT_LEGACY_AGENT:-} != true ]]
-  if [[ ${PILOT_METRICS:-} == true ]]; then
-    [[ ${PILOT_PREPARED:-} != true ]]
-    source_agent_slice=metrics
-    source_agent_ref=e5199c305c32f7b3c3f80174fc6746260cc6ea4d
-  else
-    source_agent_slice=prepared
-    source_agent_ref=44fba0a887dbf972cbc19a01faa7c139351c472f
-  fi
-fi
 unset DOCKER_HOST DOCKER_CONTEXT
 d() { docker --context default "$@"; }
-if [[ -n $source_agent_slice ]]; then
+specialized_pilot=false
+if [[ ${PILOT_PREPARED:-} == true || ${PILOT_METRICS:-} == true ]]; then
+  specialized_pilot=true
+  [[ ${PILOT_CANDIDATE:-} == true && ${PILOT_LEGACY_AGENT:-} != true ]]
+  [[ ${PILOT_PREPARED:-} != true || ${PILOT_METRICS:-} != true ]]
   [[ -S /var/run/docker.sock ]]
-  [[ $(d info --format '{{.ID}}') == "${PILOT_SOURCE_DAEMON:?missing pre-checkout Docker identity}" ]]
+  [[ $(d info --format '{{.ID}}') == "${PILOT_NATIVE_DAEMON:?missing pre-checkout Docker identity}" ]]
 fi
 baseline=$(d ps -aq) || exit 1
 if [[ -n $baseline && ${PILOT_PREPARED:-} != true ]]; then
@@ -67,13 +59,16 @@ dill_sha=e27c4e6597f5b8fd12518a82d2f3e59d87ca59625f43bbdda6cc47fa85943cc0
 pkl_sha=618f13955d755cafbfe8c9cba1d27635848cd49dbc6abffd398d2751db1231bf
 agent_version=0.8.1
 schema_sha=47a8dbdc127e947238308cb7a863122e6de128ee6d2e893c677d3117f36f0948
+candidate_version=0.17.0
+candidate_sha=b8eb56d4bec5d94b0da9f36df948c21fc3ec08ea2dfd0a6cd84a0c658f5c5117
 if [[ ${PILOT_CANDIDATE:-} == true ]]; then
-  agent_version=0.15.0
-  dill_sha=bd6facdcc7a08f02e79314b312423adab82da0c163b979520ebd53e64e87d388
-  schema_sha=2f2c1c622b9aa7f386c7d401bd912abe289a68554e1974da1bde0b6cceb6b413
+  agent_version=$candidate_version
+  dill_sha=$candidate_sha
+  schema_sha=3d7e20322d5f00ccdbc840db3e12f537f3d5295aeec114d640c681c8d2344c22
   if [[ ${PILOT_LEGACY_AGENT:-} == true ]]; then
     agent_version=0.13.1
     dill_sha=a792cf6095d106747cd3bb7b471205ec8f9a48087eae42114a2655d20355d902
+    schema_sha=2f2c1c622b9aa7f386c7d401bd912abe289a68554e1974da1bde0b6cceb6b413
   fi
 fi
 curl -fsSL --retry 3 "https://github.com/umayr/dill/releases/download/v${agent_version}/dill-linux-amd64" -o "$root/dill"
@@ -88,26 +83,15 @@ unzip -p "$root/schema.zip" dill.pkl > "$PILOT_SCHEMA"
 test -s "$PILOT_SCHEMA"
 chmod 700 "$root/dill" "$root/pkl"
 [[ $("$root/dill" version) == "v$agent_version" ]]
-if [[ -n $source_agent_slice ]]; then
-  # A source-build agent is test-only; the package assertion below still uses v0.15.0.
-  source_dir=${PILOT_AGENT_SOURCE:?missing isolated Dill checkout}
-  [[ $(git -C "$source_dir" rev-parse HEAD) == "$source_agent_ref" ]]
-  [[ -z $(git -C "$source_dir" status --porcelain) ]]
-  (cd "$source_dir" && go build -tags containers_image_openpgp,exclude_graphdriver_devicemapper,exclude_graphdriver_btrfs -o "$root/dill" ./cmd/dill)
-  git -C "$source_dir" show "$source_agent_ref:dill.pkl" > "$PILOT_SCHEMA"
-  printf '%s  %s\n' 6540fa9b2e31a0f1baf02db6dc7bb31053bde631293c9b58f9ee46af226ee6a9 "$PILOT_SCHEMA" | sha256sum --check
-  dill_sha=$(sha256sum "$root/dill" | awk '{print $1}')
-  echo "Qualification agent ($source_agent_slice) source: $source_agent_ref"
-fi
-# Historical image retains its original pair. Candidate uses its real released
-# pair and separately provisioned deployment custody; no monitor fallback.
-echo "Brine fixture image: $image; remote Dill agent sha256:$dill_sha"
+# Historical image retains its original pair. Candidate uses the current release
+# unless the job explicitly exercises the older agent. No monitor fallback.
+echo "Brine fixture image: $image; remote Dill agent v$agent_version sha256:$dill_sha"
 bundled_version=$agent_version
 bundled_sha=$dill_sha
 if [[ ${PILOT_CANDIDATE:-} == true ]]; then
   image=brine-hardening-candidate:local
-  bundled_version=0.15.0
-  bundled_sha=bd6facdcc7a08f02e79314b312423adab82da0c163b979520ebd53e64e87d388
+  bundled_version=$candidate_version
+  bundled_sha=$candidate_sha
   grep -qx "ARG DILL_VERSION=$bundled_version" Dockerfile
   d build -t "$image" .
   echo "Candidate image: $(d image inspect --format '{{.Id}}' "$image"); source: $(git rev-parse HEAD)"
@@ -155,8 +139,8 @@ printf '::add-mask::%s\n::add-mask::%s\n' "$BRINE_AUTH_PASSWORD" "$BRINE_API_TOK
 engine_id=$(< /proc/sys/kernel/random/uuid)
 daemon_id=$(d info --format '{{.ID}}')
 [[ -n $daemon_id ]] || { echo 'Disposable Docker daemon did not report an ID' >&2; exit 1; }
-if [[ -n $source_agent_slice ]]; then
-  [[ $daemon_id == "$PILOT_SOURCE_DAEMON" ]]
+if [[ $specialized_pilot == true ]]; then
+  [[ $daemon_id == "$PILOT_NATIVE_DAEMON" ]]
 fi
 agent=( "$root/dill" agent --https-dir "$root/agent" --https-listen "$PILOT_AGENT_ADDR"
         --engine-socket /var/run/docker.sock --engine-id "$engine_id" --generation 1
@@ -262,7 +246,7 @@ if [[ ${PILOT_CANDIDATE:-} == true ]]; then
 fi
 # The metrics job qualifies sampling and outage only; the released candidate
 # job separately covers journal restart, cold custody and managed removal.
-if [[ $source_agent_slice == metrics ]]; then exit 0; fi
+if [[ ${PILOT_METRICS:-} == true ]]; then exit 0; fi
 "${agent[@]}" > "$root/agent-restart.log" 2>&1 &
 agent_pid=$!
 for _ in {1..30}; do

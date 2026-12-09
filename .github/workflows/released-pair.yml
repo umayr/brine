@@ -61,21 +61,11 @@ jobs:
           id=$(docker --host unix:///var/run/docker.sock info --format '{{.ID}}')
           [[ $id =~ ^[A-Za-z0-9][A-Za-z0-9:-]{7,127}$ ]]
           echo "::add-mask::$id"
-          echo "PILOT_SOURCE_DAEMON=$id" >> "$GITHUB_ENV"
+          echo "PILOT_NATIVE_DAEMON=$id" >> "$GITHUB_ENV"
       - uses: actions/checkout@v4
         with:
           path: brine
           persist-credentials: false
-      - uses: actions/checkout@v4
-        with:
-          repository: umayr/dill
-          ref: 44fba0a887dbf972cbc19a01faa7c139351c472f
-          path: dill-source
-          persist-credentials: false
-      - uses: actions/setup-go@v5
-        with:
-          go-version-file: dill-source/go.mod
-          cache-dependency-path: dill-source/go.sum
       - uses: actions/setup-node@v4
         with:
           node-version: '22'
@@ -83,7 +73,7 @@ jobs:
           cache-dependency-path: brine/package-lock.json
       - run: npm ci
       - run: npx playwright install --with-deps chromium
-      - run: PILOT_AGENT_SOURCE="$GITHUB_WORKSPACE/dill-source" bash scripts/released-pair-pilot.sh
+      - run: bash scripts/released-pair-pilot.sh
 
   metrics-pilot:
     runs-on: ubuntu-24.04
@@ -107,21 +97,11 @@ jobs:
           id=$(docker --host unix:///var/run/docker.sock info --format '{{.ID}}')
           [[ $id =~ ^[A-Za-z0-9][A-Za-z0-9:-]{7,127}$ ]]
           echo "::add-mask::$id"
-          echo "PILOT_SOURCE_DAEMON=$id" >> "$GITHUB_ENV"
+          echo "PILOT_NATIVE_DAEMON=$id" >> "$GITHUB_ENV"
       - uses: actions/checkout@v4
         with:
           path: brine
           persist-credentials: false
-      - uses: actions/checkout@v4
-        with:
-          repository: umayr/dill
-          ref: e5199c305c32f7b3c3f80174fc6746260cc6ea4d
-          path: dill-source
-          persist-credentials: false
-      - uses: actions/setup-go@v5
-        with:
-          go-version-file: dill-source/go.mod
-          cache-dependency-path: dill-source/go.sum
       - uses: actions/setup-node@v4
         with:
           node-version: '22'
@@ -129,4 +109,4 @@ jobs:
           cache-dependency-path: brine/package-lock.json
       - run: npm ci
       - run: npx playwright install --with-deps chromium
-      - run: PILOT_AGENT_SOURCE="$GITHUB_WORKSPACE/dill-source" bash scripts/released-pair-pilot.sh
+      - run: bash scripts/released-pair-pilot.sh
