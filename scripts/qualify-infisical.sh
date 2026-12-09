@@ -80,7 +80,7 @@ provider) CGO_ENABLED=0 GOOS=linux GOARCH="$arch" go test -c -o "$tmp/provider.t
   (cd "$tmp" && shasum -a 256 -c <<'SUMS'
 4dd5fdf4613c1dab898e219884b48703645debd5602e4ea4c0871513f6d10eda  dill
 7ef10e743daa921fb94ae7bdb9ec6986f362bf250c55814b9ea2aeb13f2d083e  pkl
-37b6783871573cdbf928bd0914d1ec8e894c1edf4944c7fec1b80d52a9643e64  dill.pkl
+6540fa9b2e31a0f1baf02db6dc7bb31053bde631293c9b58f9ee46af226ee6a9  dill.pkl
 SUMS
   )
   pkg=./internal/brokerapp
