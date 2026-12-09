@@ -57,6 +57,8 @@ type Config struct {
 	RestartMetadata           RestartMetadataSettings
 	WebhooksEnabled           bool
 	WebhooksDir               string
+	ProcedureSocket           string
+	ProcedureRevision         string
 	WebhooksKeyFile           string
 	WebhooksAllowPrivateCIDRs []string
 	WebhooksMaxPending        int

@@ -7,6 +7,8 @@ import (
 	"encoding/json"
 	"errors"
 	"time"
+
+	"github.com/umayr/brine/internal/procedure"
 )
 
 func (s *Service) reserveValidation(ctx context.Context, t Trigger) error {
@@ -66,6 +68,11 @@ func (s *Service) admitIncoming(ctx context.Context, r *IncomingRequest, t Trigg
 		r.Reason = "schedule_window_closed"
 	} else if allowed {
 		r.Reason = "dispatch_admitted"
+		// Journal the correlation before contacting the runner: a manager crash
+		// may prevent Execute from returning the receipt ID.
+		if t.Schedule != nil && t.Action == "procedure" {
+			r.OperationID = procedure.SlotID(t.ID, r.IdempotencyKey)
+		}
 	} else {
 		r.Status = "cancelled"
 		r.Reason = "trigger_revoked"

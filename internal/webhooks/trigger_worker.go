@@ -228,7 +228,10 @@ func (s *Service) executeOne(ctx context.Context, d TriggerDispatcher) (bool, er
 		result.Outcome = "unknown"
 	}
 	r.Status = result.Status
-	r.OperationID = result.OperationID
+	// An uncertain response cannot replace the slot ID persisted at admission.
+	if result.Status != "unknown" || r.OperationID == "" {
+		r.OperationID = result.OperationID
+	}
 	r.Outcome = result.Outcome
 	r.Reason = result.Reason
 	r.UpdatedAt = s.now()
