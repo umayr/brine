@@ -1,19 +1,31 @@
 package api
 
 import (
+	"net/http"
 	"time"
 
 	"github.com/go-chi/chi/v5"
 	"github.com/umayr/brine/internal/agent"
 	"github.com/umayr/brine/internal/git"
 	"github.com/umayr/brine/internal/httpx"
+	"github.com/umayr/brine/internal/localattempts"
 	"github.com/umayr/brine/internal/operationhistory"
 	"github.com/umayr/brine/internal/store"
 )
 
+// SourceSaveObserver is started before stack admission. On a successful
+// source save its callback reports whether an automatic checkpoint was missed.
+type SourceSaveObserver func(*http.Request) (func(string) store.SourceCheckpointStatus, func())
+
 // Mount registers all /api/* routes on r.
 func Mount(r chi.Router, ag agent.Agent, st store.StackStore, rs store.RecipeStore, gr *git.Runner, runtimeEngine string, timeouts httpx.Timeouts, deployTimeout time.Duration, histories ...*operationhistory.Store) {
-	sh := &stackHandler{agent: ag, store: st, git: gr, runtimeEngine: runtimeEngine, deployTimeout: deployTimeout}
+	MountObservingSourceSaves(r, ag, st, rs, gr, runtimeEngine, timeouts, deployTimeout, nil, histories...)
+}
+
+// MountObservingSourceSaves returns a startup-only local history setter. Install
+// the opened store before serving requests; nil leaves recording disabled.
+func MountObservingSourceSaves(r chi.Router, ag agent.Agent, st store.StackStore, rs store.RecipeStore, gr *git.Runner, runtimeEngine string, timeouts httpx.Timeouts, deployTimeout time.Duration, observer SourceSaveObserver, histories ...*operationhistory.Store) func(*localattempts.Store) {
+	sh := &stackHandler{agent: ag, store: st, git: gr, runtimeEngine: runtimeEngine, deployTimeout: deployTimeout, observeSourceSave: observer}
 	if len(histories) > 0 {
 		sh.history = histories[0]
 	}
@@ -113,4 +125,5 @@ func Mount(r chi.Router, ag agent.Agent, st store.StackStore, rs store.RecipeSto
 			})
 		})
 	})
+	return func(history *localattempts.Store) { sh.localAttempts = history }
 }

@@ -11,7 +11,12 @@ type credentialState struct{}
 func openCredentialState(string) (*credentialState, error) {
 	return nil, errors.New("file-backed credentials unsupported on this platform")
 }
-func (*credentialState) close() {}
+func lockCredentialState(path string, _ bool) (*credentialState, error) {
+	return openCredentialState(path)
+}
+func (*credentialState) selectMembers() {}
+func (*credentialState) selectAPIKeys() {}
+func (*credentialState) close()         {}
 func (*credentialState) read() ([]byte, bool, error) {
 	return nil, false, errors.New("credential state unavailable")
 }

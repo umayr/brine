@@ -1,0 +1,95 @@
+// Console qualification on the disposable Linux CI daemon only.
+'use strict';
+const { execFileSync } = require('node:child_process');
+const assert = require('node:assert/strict');
+const net = require('node:net');
+const { chromium, expect } = require('@playwright/test');
+
+const docker = (...args) => execFileSync('docker', args, { encoding: 'utf8', timeout: 45000 }).trim();
+
+async function loopbackPort() {
+  const s = net.createServer();
+  await new Promise((resolve, reject) => s.once('error', reject).listen(0, '127.0.0.1', resolve));
+  const { port } = s.address();
+  await new Promise((resolve, reject) => s.close(err => err ? reject(err) : resolve()));
+  return port;
+}
+
+async function main() {
+  assert.equal(process.platform, 'linux');
+  assert.equal(process.env.GITHUB_ACTIONS, 'true');
+  assert.ok(!process.env.DOCKER_HOST && !process.env.DOCKER_CONTEXT);
+  assert.equal(docker('context', 'show'), 'default');
+  assert.equal(docker('context', 'inspect', 'default', '--format', '{{.Endpoints.docker.Host}}'), 'unix:///var/run/docker.sock');
+  let target, managed, brine, browser;
+  try {
+    const base = `http://127.0.0.1:${await loopbackPort()}`;
+    const fixture = (...labels) => docker('run', '-d', '--network', 'none', '--ipc', 'private', '--cgroupns', 'private',
+      '--label', 'io.brine.console=allowed', ...labels, 'busybox:1.37.0', 'sleep', '180');
+    target = fixture();
+    managed = fixture('--label', 'dill.stack=synthetic-protected');
+    brine = docker('run', '-d', '-p', `${new URL(base).host}:8080`, '-v', '/var/run/docker.sock:/var/run/docker.sock',
+      'brine:ci', '--bind', '0.0.0.0', '--engine-socket', 'unix:///var/run/docker.sock', '--local-console-origin', base,
+      '--auth-user', 'operator', '--auth-password', 'synthetic-browser-only', '--api-token', 'synthetic-api-only');
+    await expect.poll(async () => {
+      try { return (await fetch(`${base}/api/health`, { signal: AbortSignal.timeout(2000) })).status; } catch { return 0; }
+    }, { timeout: 15000 }).toBe(200);
+    browser = await chromium.launch();
+    const page = await browser.newPage({ viewport: { width: 390, height: 850 } });
+    await page.goto(`${base}/login`);
+    await page.locator('[name="user"]').fill('operator');
+    await page.locator('[name="password"]').fill('synthetic-browser-only');
+    await page.getByRole('button', { name: /sign in/i }).click();
+    await expect(page).not.toHaveURL(/\/login/);
+
+    await page.goto(`${base}/containers/${managed}`);
+    await expect(page.getByRole('button', { name: 'Console', exact: true })).toHaveCount(0);
+    const rejected = await page.evaluate(async id => {
+      const path = `/web/containers/${id}/console`;
+      const csrf = document.querySelector('meta[name="csrf-token"]').content;
+      const launch = await fetch(path, { method: 'POST', headers: { 'X-CSRF-Token': csrf } });
+      if (!launch.ok) throw new Error('Unexpected launch response');
+      const { ticket } = await launch.json();
+      const url = new URL(path, location.origin);
+      url.protocol = 'ws:';
+      return new Promise((resolve, reject) => {
+        const ws = new WebSocket(url, ['brine-console.v1', `ticket.${ticket}`]);
+        const timeout = setTimeout(() => { ws.close(); reject(new Error('Expected a bounded denial')); }, 10000);
+        let receivedFrames = 0;
+        ws.onmessage = () => receivedFrames++;
+        ws.onclose = e => { clearTimeout(timeout); resolve({ code: e.code, receivedFrames }); };
+      });
+    }, managed);
+    assert.deepEqual(rejected, { code: 1008, receivedFrames: 0 });
+
+    await page.goto(`${base}/containers/${target}`);
+    let launches = 0;
+    page.on('request', r => { if (r.method() === 'POST' && new URL(r.url()).pathname.endsWith('/console')) launches++; });
+    const open = page.getByRole('button', { name: 'Console', exact: true });
+    await open.click();
+    const dialog = page.getByRole('dialog', { name: /^Console:/ });
+    await expect(dialog.getByText('Closing the attachment does not stop commands already running.', { exact: false })).toBeVisible();
+    assert.equal(launches, 0, 'opening the review must not launch an exec');
+    await dialog.getByRole('button', { name: 'Start console' }).click();
+    await expect(dialog.getByRole('status')).toContainText('Console connected.', { timeout: 15000 });
+    await expect(dialog.locator('.xterm-helper-textarea')).toBeFocused();
+    await page.keyboard.type("printf 'brine-%s-%s\\n' console verified");
+    await page.keyboard.press('Enter');
+    await expect(dialog.locator('.xterm-rows')).toContainText('brine-console-verified');
+    assert.equal(launches, 1);
+    await dialog.getByRole('button', { name: 'Close console' }).click();
+    await expect(dialog).toBeHidden();
+    await expect(open).toBeFocused();
+    await expect(page.locator('[data-console-terminal] .xterm')).toHaveCount(0);
+    assert.equal(docker('inspect', '--format', '{{.State.Status}}', target), 'running');
+    console.log('Packaged local console: managed target denied; explicitly reviewed login-bound Docker attachment accepted keyboard input, returned actual shell output and cleared the terminal on close.');
+  } finally {
+    const errors = [];
+    const clean = async action => { try { await action(); } catch (err) { errors.push(err); } };
+    if (browser) await clean(() => browser.close());
+    for (const cid of [brine, managed, target]) if (cid) await clean(() => docker('rm', '-fv', cid));
+    if (errors.length) throw new AggregateError(errors, 'failed to clean up console fixtures');
+  }
+}
+
+main().catch(err => { console.error(err.message); process.exitCode = 1; });

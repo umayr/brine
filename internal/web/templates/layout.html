@@ -7,7 +7,7 @@
   <title>{{block "title" .}}Brine{{end}}</title>
   <script src="/static/theme.js"></script>
   <link href="/static/theme.css" rel="stylesheet">
-  <link href="/static/vendor/app.css?v=stack-panels-4" rel="stylesheet">
+  <link href="/static/vendor/app.css?v=general-settings-1" rel="stylesheet">
   <link href="/static/operations-desk.css" rel="stylesheet">
   <script src="/static/inventory-view.js" defer></script>
   <script src="/static/vendor/htmx.min.js"></script>
@@ -30,11 +30,12 @@
       {{if .RemoteEnabled}}<a href="/remote">Remote hosts</a>{{end}}
     </nav>
     <details class="desk-more">
-      <summary class="ui-button ui-button-outline">More{{if eq .Page "settings"}} · Settings{{else if eq .Page "variables"}} · Variables{{else if eq .Page "recipes"}} · Snippets{{end}}</summary>
+      <summary class="ui-button ui-button-outline">More{{if eq .Page "settings"}} · Settings{{else if eq .Page "variables"}} · Variables{{else if eq .Page "recipes"}} · Snippets{{else if eq .Page "resources"}} · Networks &amp; volumes{{end}}</summary>
       <nav aria-label="More navigation">
         <a href="/variables" {{if eq .Page "variables"}}aria-current="page"{{end}}>Variables</a>
         <a href="/recipes" {{if eq .Page "recipes"}}aria-current="page"{{end}}>Snippets</a>
         <a href="/settings" {{if eq .Page "settings"}}aria-current="page"{{end}}>Settings</a>
+        <a href="/resources" {{if eq .Page "resources"}}aria-current="page"{{end}}>Networks &amp; volumes</a>
       </nav>
     </details>
     <button type="button" class="ui-button ui-button-ghost desk-theme" data-desk-theme>Toggle color scheme</button>
@@ -51,7 +52,7 @@
           </summary>
           <div class="runtime-details-body">
             <div>Socket: <span class="font-mono">{{.Target.Socket}}</span></div>
-            <div>Profile: {{.Target.Profile}}</div>
+            {{if eq .Target.Profile "alpha"}}<div>Restricted operations</div>{{end}}
             {{if .Target.Status}}<div>{{.Target.Status}}</div>{{end}}
           </div>
         </details>

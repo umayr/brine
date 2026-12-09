@@ -132,7 +132,7 @@ func lostReplyClient(t *testing.T, ctx context.Context, request, manifest string
 	if err != nil {
 		t.Fatal(err)
 	}
-	c, epoch, err := p.Open(ctx, ctx, row.HTTPSAddress)
+	c, epoch, err := p.OpenDeployment(ctx, ctx, row.HTTPSAddress, attendedFixtureDeploymentToken())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -148,14 +148,23 @@ func validAttendedWireApply(r *http.Request, request, manifest string) bool {
 		body["stack"] == "synthetic" && body["selectionDigest"] == attendedSelection && body["confirm"] == "create"
 }
 
+func attendedFixtureDeploymentToken() string {
+	return base64.RawURLEncoding.EncodeToString([]byte(strings.Repeat("d", 32)))
+}
+
 func attendedWireTarget(t *testing.T, apply http.HandlerFunc) targetregistry.Record {
 	t.Helper()
 	priv := ed25519.NewKeyFromSeed([]byte(strings.Repeat("s", 32)))
 	pub := priv.Public().(ed25519.PublicKey)
 	const engine, socket, daemon = "11111111-1111-4111-8111-111111111111", "unix:///run/docker.sock", "synthetic"
 	token := base64.RawURLEncoding.EncodeToString([]byte(strings.Repeat("t", 32)))
+	deployToken := attendedFixtureDeploymentToken()
 	server := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if r.Method != http.MethodPost || r.Header.Get("Authorization") != "Bearer "+token {
+		expected := deployToken
+		if r.URL.Path == "/v1/session" {
+			expected = token
+		}
+		if r.Method != http.MethodPost || r.Header.Get("Authorization") != "Bearer "+expected {
 			t.Error("unexpected method or credential in loopback fixture")
 			w.WriteHeader(http.StatusForbidden)
 			return
@@ -314,8 +323,13 @@ func TestAttendedRealArchiveCapacityAndReopenNeverReplay(t *testing.T) {
 			if got, err := reopened.ReadEvidence(ctx, probe.ref); err != nil || got.State != tc.want || got.Receipt != nil {
 				t.Fatalf("wrong reopened evidence: %s %v", got.State, err)
 			}
-			// A stale confirmation against a fresh handler cannot resume a
-			// retained intent or unknown marker; there is no recovery sender.
+			if tc.want == snapshothistory.DeliveryUnknown {
+				if err := reopened.CheckAttendedIdle(ctx, binding.scope, r.Stack); !errors.Is(err, snapshothistory.ErrUnresolvedOperation) {
+					t.Fatalf("reopened unknown result did not block fresh admission: %v", err)
+				}
+			}
+			// A stale confirmation against a fresh handler is refused separately
+			// from archive admission, before contacting the provider.
 			history.archive = reopened
 			authenticator, err := auth.New(auth.Config{User: "admin", Password: "synthetic"})
 			if err != nil {

@@ -14,6 +14,7 @@ var staticFS embed.FS
 
 // Mount registers all web routes on r.
 func Mount(r chi.Router, h *Handler, timeouts httpx.Timeouts) {
+	h.mountWebhooks(r)
 	// Static assets use the same source tree as templates in dev mode.
 	var source fs.FS = staticFS
 	if h.dev {
@@ -36,11 +37,18 @@ func Mount(r chi.Router, h *Handler, timeouts httpx.Timeouts) {
 
 	// Log streaming must not be cut by a request timeout.
 	r.Get("/web/containers/{id}/logs", h.containerLogsSSE)
+	if h.localConsole != nil {
+		r.Post("/web/containers/{id}/console", h.consoleLaunch)
+		r.Get("/web/containers/{id}/console", h.consoleAttach)
+	}
 
 	// Git network operations get the lifecycle timeout.
 	r.Group(func(r chi.Router) {
 		r.Use(httpx.Timeout(timeouts.Lifecycle))
 		r.Post("/web/stacks/{name}/git/pull", h.stackGitPull)
+		r.Post("/web/stacks/{name}/broker/prepare", h.brokerPrepare)
+		r.Post("/web/stacks/{name}/broker/confirm", h.brokerConfirmPlan)
+		r.Post("/web/stacks/{name}/broker/status", h.brokerReconcile)
 	})
 
 	// Git creation supplies its own bounded request-cancellable deadline.
@@ -53,6 +61,13 @@ func Mount(r chi.Router, h *Handler, timeouts httpx.Timeouts) {
 		// Full-page routes
 		r.Get("/", h.dashboard)
 		r.Get("/settings", h.settingsAppearance)
+		r.Get("/settings/secrets", h.brokerSettings)
+		r.Post("/stacks/{name}/secrets", h.saveSecretBinding)
+		r.Get("/settings/general", h.settingsGeneral)
+		r.Post("/settings/general", h.settingsCredentials)
+		r.Get("/settings/live-updates", h.settingsLiveUpdates)
+		r.Get("/settings/source-history", h.settingsSourceHistory)
+		r.Post("/settings/source-history", h.saveSourceHistorySettings)
 		r.Get("/variables", h.variablesPage)
 		r.Post("/variables", h.variablesSave)
 		// Keep previously shared bookmarks and form submissions working.
@@ -63,10 +78,12 @@ func Mount(r chi.Router, h *Handler, timeouts httpx.Timeouts) {
 		r.Get("/stacks", h.stackList)
 		r.Get("/stacks/new", h.stackNew)
 		r.Get("/stacks/{name}", h.stackDetail)
+		r.Get("/stacks/{name}/attempts", h.localAttemptPage)
 		r.Get("/stacks/{name}/edit", h.stackEditor)
 		r.Get("/containers", h.containerList)
 		r.Get("/containers/{id}", h.containerDetail)
 		r.Get("/images", h.imageList)
+		r.Get("/resources", h.resourceInventory)
 		r.Get("/recipes", h.recipeList)
 		r.Get("/recipes/new", h.recipeNew)
 		r.Get("/recipes/{slug}/edit", h.recipeEditor)
@@ -82,6 +99,11 @@ func Mount(r chi.Router, h *Handler, timeouts httpx.Timeouts) {
 			r.Get("/stacks/{name}/project-preview", h.projectPreview)
 			r.Post("/stacks/{name}/staging/prepare", h.stagingPrepare)
 			r.Post("/stacks/{name}/staging/confirm", h.stagingConfirm)
+			r.Get("/stacks/{name}/history", h.stackHistory)
+			r.Get("/stacks/{name}/local-attempts", h.localAttemptHistory)
+			r.Post("/stacks/{name}/history/review", h.stackSourceReview)
+			r.Post("/stacks/{name}/history/confirm", h.stackSourceConfirm)
+			r.Post("/stacks/{name}/history/auto-checkpoint", h.stackAutoCheckpoint)
 			r.Get("/stacks/{name}/plan", h.stackPlan)
 			r.Get("/stacks/{name}/containers", h.stackContainers)
 
@@ -96,6 +118,7 @@ func Mount(r chi.Router, h *Handler, timeouts httpx.Timeouts) {
 
 			// Container partials
 			r.Get("/containers", h.containerRows)
+			r.Get("/containers/{id}/metrics", h.containerMetrics)
 			r.Post("/containers/{id}/start", h.containerStart)
 			r.Post("/containers/{id}/stop", h.containerStop)
 			r.Post("/containers/{id}/restart", h.containerRestart)

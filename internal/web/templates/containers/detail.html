@@ -66,6 +66,9 @@
         <i data-lucide="rotate-ccw" class="w-3.5 h-3.5"></i>
         Restart
       </button>
+      {{if and .ConsoleAvailable .CSRF}}
+      <button type="button" class="ui-button ui-button-secondary ui-button-sm" data-console-open>Console</button>
+      {{end}}
     </div>
     <div id="container-detail-uncertain" class="ui-notice ui-notice-warning mt-4" role="alert" hidden>
       <div>Container action could not be confirmed. The displayed state may be stale; inspect the container before retrying. <a href="/containers/{{.Container.ID}}" class="underline">Reload details</a>.</div>
@@ -113,12 +116,70 @@
     </div>
   </div>
 
+  <div class="grid grid-cols-1 lg:grid-cols-2 gap-4">
+    <section class="ui-panel p-5" aria-labelledby="container-networks-heading">
+      <h2 id="container-networks-heading" class="font-semibold mb-3">Network attachments</h2>
+      {{if eq .Container.Networks nil}}
+      <p class="text-sm text-dim">Network attachments unavailable.</p>
+      {{else if .Container.Networks}}
+      <ul class="space-y-2 font-mono text-xs break-all">
+        {{range .Container.Networks}}
+        <li><strong>{{.Name}}</strong>{{if .IPv4}} · IPv4 {{.IPv4}}{{end}}{{if .IPv6}} · IPv6 {{.IPv6}}{{end}}{{if not (or .IPv4 .IPv6)}} · No address reported{{end}}</li>
+        {{end}}
+      </ul>
+      {{else}}<p class="text-sm text-dim">No network attachments reported.</p>{{end}}
+    </section>
+    <section class="ui-panel p-5" aria-labelledby="container-mounts-heading">
+      <h2 id="container-mounts-heading" class="font-semibold mb-3">Mount attachments</h2>
+      {{if eq .Container.Mounts nil}}
+      <p class="text-sm text-dim">Mount attachments unavailable.</p>
+      {{else if .Container.Mounts}}
+      <ul class="space-y-2 font-mono text-xs break-all">
+        {{range .Container.Mounts}}
+        <li><strong>{{.Destination}}</strong>{{if .Type}} · {{.Type}}{{end}}{{if .Volume}} · {{.Volume}}{{end}} · {{if .Writable}}Read/write{{else}}Read-only{{end}}</li>
+        {{end}}
+      </ul>
+      {{else}}<p class="text-sm text-dim">No mount attachments reported.</p>{{end}}
+    </section>
+  </div>
+
+  {{if and .ConsoleAvailable .CSRF}}
+  <link rel="stylesheet" href="/static/vendor/container-console.css">
+  <dialog class="ui-dialog" data-console-dialog data-console-url="/web/containers/{{.Container.ID}}/console" aria-labelledby="console-heading" aria-describedby="console-warning">
+    <section class="ui-dialog-panel ui-console-panel">
+      <h2 id="console-heading" class="font-semibold">Console: {{.Container.Name}}</h2>
+      <p id="console-warning" class="ui-notice ui-notice-warning mt-3">This opens an interactive shell inside the container. Commands can change its state. Closing the attachment does not stop commands already running.</p>
+      <div data-console-terminal class="overflow-x-auto mt-3" aria-label="Container terminal"></div>
+      <p data-console-status class="text-sm text-muted mt-3" role="status"></p>
+      <div class="ui-dialog-actions">
+        <button type="button" class="ui-button ui-button-secondary" data-console-close>Close console</button>
+        <button type="button" class="ui-button ui-button-primary" data-console-start>Start console</button>
+      </div>
+    </section>
+  </dialog>
+  <script type="module" src="/static/vendor/container-console.js"></script>
+  {{end}}
+
+  {{if .MetricsAvailable}}
+  <section id="container-metrics-panel" class="ui-panel p-5 space-y-3" aria-labelledby="container-metrics-heading">
+    <div class="flex flex-wrap items-center justify-between gap-2">
+      <h2 id="container-metrics-heading" class="font-semibold">Live resource usage</h2>
+      <button id="container-metrics-refresh" type="button" class="ui-button ui-button-secondary ui-button-sm"
+        hx-get="/web/containers/{{.Container.ID}}/metrics" hx-target="#container-metrics" hx-sync="#container-metrics:replace">Refresh metrics</button>
+    </div>
+    <div id="container-metrics" hx-get="/web/containers/{{.Container.ID}}/metrics" hx-trigger="stack-inventory" hx-swap="innerHTML" hx-sync="this:drop" hx-history="false">
+      <p class="text-sm text-muted" role="status">Metrics load when visible, or choose Refresh metrics.</p>
+    </div>
+  </section>
+  <script src="/static/live-updates.js" defer></script>
+  {{end}}
+
   <!-- Logs -->
   <div class="rounded-panel overflow-hidden shadow-sm" style="border: var(--border-width) solid var(--editor-border);">
     <div class="terminal-header flex flex-wrap items-center justify-between gap-2 px-4 py-2">
       <div class="flex items-center gap-2">
         <span class="font-mono text-xs">logs — {{.Container.Name}}</span>
-        <span id="log-status" class="ui-status ui-status-queued ui-status-xs font-mono">connecting</span>
+        <span id="log-status" class="ui-status ui-status-queued ui-status-xs font-mono" role="status">connecting</span>
       </div>
       <div class="flex flex-wrap items-center gap-3">
         <label class="flex items-center gap-1.5">
@@ -141,6 +202,7 @@
         <button onclick="clearLogs()" class="text-xs text-muted hover:text-muted transition-colors">clear</button>
       </div>
     </div>
+    <p id="log-retention" class="px-4 py-2 text-xs text-muted" role="status" hidden>Showing the most recent lines within the viewer limit. Earlier text was discarded.</p>
     <div
       id="log-container"
       class="terminal h-[32rem] overflow-y-auto"
@@ -151,13 +213,18 @@
 
 <script>
 function clearLogs() {
-  document.getElementById('log-container').innerHTML = '';
+  logContainer.replaceChildren();
+  logByteCount = 0;
+  logRetention.hidden = true;
 }
 const logContainer = document.getElementById('log-container');
 const followToggle = document.getElementById('follow-toggle');
 const tailSelect = document.getElementById('tail-select');
 const logStatus = document.getElementById('log-status');
 const logFilter = document.getElementById('log-filter');
+const logRetention = document.getElementById('log-retention');
+const logEncoder = new TextEncoder();
+let logByteCount = 0;
 let logSource = null;
 
 function setLogStatus(text, cls) {
@@ -167,26 +234,50 @@ function setLogStatus(text, cls) {
 
 function appendLog(html) {
   logContainer.insertAdjacentHTML('beforeend', html);
-  BrineUI.filterLogLines({ children: [logContainer.lastElementChild] }, logFilter.value);
+  const line = logContainer.lastElementChild;
+  if (!line) return;
+  const size = logEncoder.encode(line.textContent).length;
+  line.dataset.logBytes = String(size);
+  logByteCount += size;
+  while (logContainer.children.length > 1000 || logByteCount > 1024 * 1024) {
+    const oldest = logContainer.firstElementChild;
+    logByteCount -= Number(oldest.dataset.logBytes);
+    oldest.remove();
+    logRetention.hidden = false;
+  }
+  if (line.isConnected) BrineUI.filterLogLines({ children: [line] }, logFilter.value);
   if (followToggle.checked) logContainer.scrollTop = logContainer.scrollHeight;
 }
 
+function closeLogs() {
+  const source = logSource;
+  logSource = null;
+  source?.close();
+}
+
 function connectLogs() {
-  if (logSource) logSource.close();
-  setLogStatus('connecting', 'ui-status-queued');
+  closeLogs();
+  const follow = followToggle.checked;
+  setLogStatus(follow ? 'connecting' : 'loading snapshot', 'ui-status-queued');
   const tail = encodeURIComponent(tailSelect.value || '100');
-  logSource = new EventSource('/web/containers/{{.Container.ID}}/logs?tail=' + tail);
-  logSource.onopen = () => setLogStatus('live', 'ui-status-running');
-  logSource.onmessage = (event) => appendLog(event.data);
-  logSource.addEventListener('done', () => {
-    setLogStatus('ended', 'ui-status-neutral');
-    logSource.close();
-  });
-  logSource.addEventListener('stream-error', () => {
-    setLogStatus('stream failed — reload to retry', 'ui-status-error');
-    logSource.close();
-  });
-  logSource.onerror = () => setLogStatus('reconnecting', 'ui-status-queued');
+  const source = new EventSource('/web/containers/{{.Container.ID}}/logs?tail=' + tail + '&follow=' + (follow ? '1' : '0'));
+  logSource = source;
+  const finish = (status, cls) => {
+    if (logSource !== source) return;
+    closeLogs();
+    setLogStatus(status, cls);
+  };
+  source.onopen = () => {
+    if (logSource === source && follow) setLogStatus('live', 'ui-status-running');
+  };
+  source.onmessage = event => {
+    if (logSource === source) appendLog(event.data);
+  };
+  source.addEventListener('done', () => finish(follow ? 'ended — reload to follow' : 'snapshot loaded', 'ui-status-neutral'));
+  source.addEventListener('stream-error', () => finish('stream failed — reload to retry', 'ui-status-error'));
+  // Native EventSource retries from the beginning of the tail. Stop instead of
+  // duplicating old entries or implying the stream is gap-free.
+  source.onerror = () => finish('disconnected — reload to try again', 'ui-status-warning');
 }
 
 function restartLogs() {
@@ -195,13 +286,16 @@ function restartLogs() {
 }
 
 followToggle.addEventListener('change', () => {
-  if (followToggle.checked) {
-    logContainer.scrollTop = logContainer.scrollHeight;
-    if (!logSource || logSource.readyState === EventSource.CLOSED) connectLogs();
-  } else if (logSource) {
-    logSource.close();
-    setLogStatus('paused', 'ui-status-neutral');
+  if (followToggle.checked) restartLogs();
+  else {
+    closeLogs();
+    setLogStatus('paused — reload for a snapshot', 'ui-status-neutral');
   }
+});
+window.addEventListener('pagehide', () => {
+  closeLogs();
+  clearLogs();
+  setLogStatus('closed — reload to view logs', 'ui-status-neutral');
 });
 tailSelect.addEventListener('change', restartLogs);
 logFilter.addEventListener('input', () => BrineUI.filterLogLines(logContainer, logFilter.value));

@@ -1,0 +1,126 @@
+package api
+
+import (
+	"context"
+	"crypto/sha256"
+	"encoding/hex"
+	"encoding/json"
+	"errors"
+	"io"
+	"net/http"
+	"path/filepath"
+	"sync"
+	"time"
+
+	"github.com/umayr/brine/internal/auth"
+	"github.com/umayr/brine/internal/dill"
+	"github.com/umayr/brine/internal/localattempts"
+	"github.com/umayr/brine/internal/store"
+)
+
+var errLocalAttemptUnavailable = errors.New("local attempt recording unavailable")
+
+// observeLocalAttempt attaches metadata only. The runner records it at its
+// launch boundary after protected admission. checkedTag must come from a
+// successful server-side planstate comparison, never directly from a request.
+func (h *stackHandler) observeLocalAttempt(ctx context.Context, r *http.Request, stack *store.Stack, action, checkedTag string) (context.Context, *localAttemptObserver, error) {
+	attempts := h.localAttempts
+	if attempts == nil {
+		return ctx, nil, nil
+	}
+	if r == nil || stack == nil || stack.Name == "" || h.agent == nil || h.agent.Dill() == nil {
+		return ctx, nil, errLocalAttemptUnavailable
+	}
+	actor := auth.Identity(r)
+	runner := h.agent.Dill()
+	if actor == "" || runner.Profile == "alpha" || runner.StrictActions != nil || runner.QualifiedOperation != nil || runner.RequireOperationObserver ||
+		(runner.Engine != "docker" && runner.Engine != "podman") || h.runtimeEngine != runner.Engine ||
+		!filepath.IsAbs(runner.Socket) || filepath.Clean(runner.Socket) != runner.Socket {
+		return ctx, nil, errLocalAttemptUnavailable
+	}
+	switch action {
+	case "up":
+		action = "deploy"
+	case "start", "stop", "restart", "down", "teardown":
+	default:
+		return ctx, nil, errLocalAttemptUnavailable
+	}
+	source := "workspace"
+	if stack.Git != nil {
+		source = "git"
+	}
+	// Length-delimited JSON prevents ambiguous concatenations; the stack scope
+	// prevents correlation of the same endpoint across different stacks.
+	encoded, err := json.Marshal([]string{"brine/local-attempt-target/v1", stack.Name, runner.Engine, runner.Socket})
+	if err != nil {
+		return ctx, nil, errLocalAttemptUnavailable
+	}
+	digest := sha256.Sum256(encoded)
+	observer := &localAttemptObserver{
+		ctx:   ctx,
+		store: attempts,
+		input: localattempts.Input{
+			Stack: stack.Name, Actor: actor, Source: source, Action: action,
+			TargetDigest: hex.EncodeToString(digest[:]), InputsTag: checkedTag,
+			RegisteredAt: stack.CreatedAt, SourceUpdatedAt: stack.UpdatedAt,
+		},
+	}
+	return dill.WithLifecycleObserver(ctx, observer), observer, nil
+}
+
+// Started records reaching the launch boundary, not admission by Dill.
+type localAttemptObserver struct {
+	mu        sync.Mutex
+	ctx       context.Context
+	store     *localattempts.Store
+	input     localattempts.Input
+	attempted bool
+	id        string
+	startErr  error
+	finished  bool
+	finishErr error
+}
+
+func (o *localAttemptObserver) Started() error {
+	o.mu.Lock()
+	defer o.mu.Unlock()
+	if !o.attempted {
+		o.attempted = true
+		id, err := o.store.Begin(o.input, time.Now())
+		if errors.Is(err, localattempts.ErrCapacity) {
+			o.startErr = localattempts.ErrCapacity
+		} else if err != nil || id == "" {
+			o.startErr = errLocalAttemptUnavailable
+		} else {
+			o.id = id
+		}
+	}
+	return o.startErr
+}
+
+func (o *localAttemptObserver) Finished(err error) {
+	o.mu.Lock()
+	defer o.mu.Unlock()
+	if o.id == "" || o.finished {
+		return
+	}
+	o.finished = true
+	state := localattempts.ReturnedOK
+	if o.ctx.Err() != nil || errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded) || errors.Is(err, dill.ErrProcessUnknown) {
+		state = localattempts.Unknown
+	} else if err != nil {
+		state = localattempts.ReturnedError
+	}
+	o.finishErr = o.store.Finish(o.id, state, time.Now())
+}
+
+func (o *localAttemptObserver) writeWarning(w io.Writer) {
+	if o == nil || w == nil {
+		return
+	}
+	o.mu.Lock()
+	defer o.mu.Unlock()
+	if o.finishErr != nil {
+		_, _ = io.WriteString(w, "\nWarning: local attempt result could not be recorded.\n")
+	}
+}

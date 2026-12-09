@@ -1,6 +1,6 @@
 # Direct remote deployment over HTTPS
 
-A paired target is read-only by default. Install [Dill v0.8.0](https://github.com/umayr/dill/releases/tag/v0.8.0) on each target and run one `dill agent` service per target. Updating Brine's bundled binary does not upgrade the remote agents. Follow [the Dill HTTPS agent guide](https://github.com/umayr/dill/blob/v0.8.0/docs/host-agent-https.md) for credentials and host-local enablement. Brine does not need SSH to pair or deploy. Use a literal private IP and port. Brine pins the leaf certificate and checks its validity period before sending the bearer token. Verify the pairing bundle out of band; it is a reusable secret. Forgetting a target does not revoke its token.
+A paired target is read-only by default. Install [Dill v0.13.0](https://github.com/umayr/dill/releases/tag/v0.13.0) and follow its [HTTPS agent guide](https://github.com/umayr/dill/blob/v0.13.0/docs/host-agent-https.md) for host-local enablement. Updating Brine's bundle does not update a remote agent. Pairing supplies a monitor credential only. Ordinary remote deployment additionally requires the operator-provisioned [separate deployment custody index](webhooks.md#separate-remote-deployment-credentials), exact current enrollment binding and matching named host grants. Never substitute a monitor or webhook-signing credential. Rotation or re-pairing invalidates held approvals. The independently provisioned [central broker path](broker-secrets.md) has its own grants and reviews, not a fallback. Brine pins the leaf certificate and validates its lifetime before sending credentials; verify the reusable pairing bundle out of band. Forgetting a target does not revoke host tokens.
 
 ## Manual deployment and removal
 
@@ -11,9 +11,9 @@ A paired target is read-only by default. Install [Dill v0.8.0](https://github.co
 
 ### Check a manual deployment request
 
-Before confirming, save the URL from **Open status link** and the request ID for the original paired target. If the browser closes or the response is lost, open that saved link while signed in. The lookup asks Dill about that exact request; it does not resubmit it. Do not use a replacement pairing or a new journal to infer what happened to the original request. See the [Brine status handler](../internal/remoteui/deployment.go) and the [Dill deployment status contract](https://github.com/umayr/dill/blob/v0.8.0/docs/host-agent-https.md#optional-checked-deployment-removal-and-status).
+Before confirming, save the URL from **Open status link** and the request ID for the original paired target. If the browser closes or the response is lost, open that saved link while signed in. The lookup asks Dill about that exact request; it does not resubmit it. Do not use a replacement pairing or a new journal to infer what happened to the original request. See the [Brine status handler](../internal/remoteui/deployment.go) and the [Dill deployment status contract](https://github.com/umayr/dill/blob/v0.13.0/docs/host-agent-https.md).
 
-A missing result, including a `404` from the agent, an unavailable target, or a lost response does not prove there were no effects. If status is unavailable or Dill reports unknown or partial effects, inspect the original target and its journal before taking further action; do not submit another apply or removal to resolve the uncertainty. The explicit fence described below is for a pending Git request with its original journal, not for manual lookup or cancellation of an admitted deployment.
+A missing result, including a `404` from the agent, an unavailable target, or a lost response does not prove there were no effects. If status is unavailable or Dill reports unknown or partial effects, inspect the original target and its journal before taking further action; do not submit another apply or removal to resolve the uncertainty. Use only the authenticated inspection or fence offered for that exact original request and journal. Inspection is not a replay; fencing cannot cancel an admitted deployment or turn an unavailable result into success.
 
 The status link is not a deployment timeline. Even a recorded success describes that request, not current stack health or whether the original source and images are still available. Brine does not currently offer a reviewed redeploy from a previous status result or restore database or volume data. Use disposable native Linux Docker targets to qualify the feature before relying on it.
 
@@ -28,6 +28,16 @@ Once enabled, Brine polls the configured branch about once a minute. It builds a
 In **Remote auto-deploy settings**, note the exact pending request ID and the reported reason. A missing or unverified result will not clear the request. If the original journal is available, explicitly choose **Check and fence request**. Dill returns the existing status for any admitted request and does not cancel it. If Dill instead verifies that the request was never admitted, it durably forbids late admission. Brine then clears the pending request, disables automation, and retains the attempted commit in its deduplication history. Re-enable explicitly to consider future unseen commits. If the fence response is lost, Brine can observe the same durable fence by looking up that request; it does not automatically submit a fence or an apply.
 
 Upgrade the Dill agent before deploying new Git commits: journal-bound submission requires the new agent. Legacy pending requests without a recorded journal ID can still look up a known outcome but cannot be fenced. Do not restore a stale copy of a deployment journal or use a fresh one as proof of non-admission. A full agent journal can still return existing outcomes but may not be able to record new fences.
+
+## Remote container logs
+
+From a verified target’s container inspection, **Show last 100 log lines** requests a bounded tail from the agent. Select **Follow live logs** before requesting the tail to also follow new output, for at most five minutes. Stop or leave the page to close the read. If the connection fails, any displayed output is incomplete. Start a new read explicitly after the target is reachable. It replaces the old view with a fresh tail; it does not resume from a cursor or prove there were no gaps. Brine does not archive remote container logs. Older output depends on the target’s logging driver and retention.
+
+## Remote container metrics
+
+On a Linux Docker HTTPS monitor agent advertising `container-memory-v1` (including Dill v0.15.0), **Refresh memory** requests one snapshot for the selected managed container. It shows raw Docker memory usage in bytes and the engine observation time. Older agents report unsupported. Brine does not poll or retain remote samples beyond the current page. Resource limits in inspection are not usage measurements.
+
+On an agent advertising `container-metrics-v1` (including Dill v0.17.0), **Refresh metrics** explicitly requests CPU usage relative to one logical core, raw memory bytes, cumulative network RX/TX bytes, and the engine observation time. Individual readings may be unavailable; a failed refresh does not replace the previous reading with zero. This is a separate monitor read with no polling, rates or retained history. See [prepared remote updates](control-plane-recovery.md#prepared-remote-updates) for the separately provisioned write path.
 
 ## Verification
 

@@ -144,7 +144,7 @@ func TestCompetingAttendedConfirmationsShareStoreAdmission(t *testing.T) {
 			if err != nil {
 				return attendedConnection{}, err
 			}
-			c, epoch, err := p.Open(ctx, ctx, r.HTTPSAddress)
+			c, epoch, err := p.OpenDeployment(ctx, ctx, r.HTTPSAddress, attendedFixtureDeploymentToken())
 			if err != nil {
 				return attendedConnection{}, err
 			}

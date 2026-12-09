@@ -6,7 +6,6 @@ import (
 	"encoding/json"
 	"errors"
 	"io"
-	"time"
 	"unicode/utf8"
 )
 
@@ -15,26 +14,8 @@ import (
 var ErrSecretCapabilities = errors.New("secret workflow unavailable: install a compatible Dill candidate")
 
 // CheckSecretCapabilities rejects disabled strict-secret discovery before spawning Dill.
-func (r *Runner) CheckSecretCapabilities(ctx context.Context, engine string) error {
-	if SecretFeaturesDisabled() {
-		return ErrSecretUnavailable
-	}
-	if engine != "docker" && engine != "podman" {
-		return ErrSecretCapabilities
-	}
-	ctx, cancel := context.WithTimeout(ctx, 5*time.Second)
-	defer cancel()
-	cmd, cleanup, err := r.command(ctx, "secret-capabilities", "--format", "json")
-	if err != nil {
-		return ErrSecretCapabilities
-	}
-	defer cleanup()
-	var output boundedCapabilityOutput
-	cmd.Stdout = &output
-	if err := cmd.Run(); err != nil || output.buf.Len() > 8192 || !validSecretCapabilities(output.buf.Bytes(), engine) {
-		return ErrSecretCapabilities
-	}
-	return nil
+func (r *Runner) CheckSecretCapabilities(context.Context, string) error {
+	return ErrSecretUnavailable
 }
 
 type boundedCapabilityOutput struct{ buf bytes.Buffer }

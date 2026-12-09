@@ -5,8 +5,6 @@ package dill
 import (
 	"bytes"
 	"context"
-	"crypto/rand"
-	"crypto/subtle"
 	"encoding/base64"
 	"encoding/json"
 	"errors"
@@ -228,209 +226,37 @@ func parseSecretPlan(data []byte, exit int) (*PlanResult, error) {
 	}
 	return &result, nil
 }
-func (s *SecretRunner) plan(ctx context.Context, id, stack, config string, draft bool) (*PlanResult, []byte, string, int, error) {
-	if !s.valid() || !filepath.IsAbs(config) {
-		return nil, nil, "", 0, ErrSecretUnavailable
-	}
-	if err := s.Runner.checkSource(config); err != nil {
-		return nil, nil, "", 0, ErrSecretUnavailable
-	}
-	if err := s.Runner.CheckSecretCapabilities(ctx, s.Engine); err != nil {
-		return nil, nil, "", 0, err
-	}
-	binding, err := s.State.BindingPath(id, stack, s.Target, draft)
-	if err != nil {
-		return nil, nil, "", 0, ErrSecretUnavailable
-	}
-	key, err := s.State.ProofKeyPath(id)
-	if err != nil {
-		return nil, nil, "", 0, ErrSecretUnavailable
-	}
-	output, err := s.State.AllocateProofOutput(id)
-	if err != nil {
-		return nil, nil, "", 0, ErrSecretUnavailable
-	}
-	defer output.Close()
-	data, exit, err := s.capture(ctx, "-f", config, "-p", stack, "--engine", s.Engine, "--engine-socket", s.Socket, "--secret-target", s.Target, "plan", "--format", "json", "--secret-bindings", binding, "--proof-key-file", key, "--proof-file", output.Path())
-	if err != nil {
-		return nil, nil, "", 0, err
-	}
-	plan, err := parseSecretPlan(data, exit)
-	if err != nil {
-		return nil, nil, "", 0, err
-	}
-	p, err := output.Read()
-	if err != nil {
-		return nil, nil, "", 0, ErrSecretUnavailable
-	}
-	proof, err := parseProof(p)
-	if err != nil {
-		return nil, nil, "", 0, err
-	}
-	return plan, data, proof, exit, nil
+
+// Retired strict-secret entrypoints are rejection-only compatibility boundaries.
+// They must not acquire locks, evaluate source, spawn children or modify state.
+func (s *SecretRunner) Preview(context.Context, string, string, string) (*PlanResult, error) {
+	return nil, ErrSecretUnavailable
+}
+func (s *SecretRunner) PreviewLocked(context.Context, string, string, string) (*PlanResult, string, error) {
+	return nil, "", ErrSecretUnavailable
+}
+func (s *SecretRunner) ApplyActive(context.Context, string, string, string) error {
+	return ErrSecretUnavailable
+}
+func (s *SecretRunner) ConfirmAndApply(context.Context, string, string, string, string) error {
+	return ErrSecretUnavailable
+}
+func (s *SecretRunner) ConfirmAndApplyLocked(context.Context, string, string, string, string) error {
+	return ErrSecretUnavailable
+}
+func (s *SecretRunner) CheckActive(context.Context, string, string, string) error {
+	return ErrSecretUnavailable
+}
+func (s *SecretRunner) CheckDraft(context.Context, string, string, string) error {
+	return ErrSecretUnavailable
+}
+func (s *SecretRunner) CheckLocked(context.Context, string, string, string, bool) error {
+	return ErrSecretUnavailable
 }
 
-// Preview runs a fresh plan for the private draft and retains its proof privately.
-func (s *SecretRunner) Preview(ctx context.Context, id, stack, config string) (*PlanResult, error) {
-	if !s.valid() {
-		return nil, ErrSecretUnavailable
-	}
-	unlock := s.Coordinator.Lock(id)
-	defer unlock()
-	plan, _, err := s.PreviewLocked(ctx, id, stack, config)
-	return plan, err
-}
-
-// PreviewLocked requires the shared deployment coordinator lock.
-func (s *SecretRunner) PreviewLocked(ctx context.Context, id, stack, config string) (*PlanResult, string, error) {
-	if !s.valid() {
-		return nil, "", ErrSecretUnavailable
-	}
-	if err := s.Runner.checkExecutionContract(); err != nil {
-		return nil, "", err
-	}
-	candidate, err := s.State.Draft(id, stack, s.Target)
-	if err != nil {
-		return nil, "", ErrSecretUnavailable
-	}
-	plan, data, proof, exit, err := s.plan(ctx, id, stack, config, true)
-	if err != nil {
-		_ = s.State.InvalidatePreview(id)
-		return nil, "", err
-	}
-	var random [32]byte
-	if _, err = rand.Read(random[:]); err != nil {
-		_ = s.State.InvalidatePreview(id)
-		return nil, "", ErrSecretUnavailable
-	}
-	token := base64.RawURLEncoding.EncodeToString(random[:])
-	if subtle.ConstantTimeCompare([]byte(token), []byte(proof)) == 1 {
-		_ = s.State.InvalidatePreview(id)
-		return nil, "", ErrSecretUnavailable
-	}
-	if err = s.State.SavePreview(id, stack, s.Target, candidate, proof, token, data, exit); err != nil {
-		return nil, "", ErrSecretUnavailable
-	}
-	return plan, token, nil
-}
-
-// ApplyActive deploys only an already-approved active binding, never the draft.
-func (s *SecretRunner) ApplyActive(ctx context.Context, id, stack, config string) error {
-	if !s.valid() {
-		return ErrSecretUnavailable
-	}
-	unlock := s.Coordinator.Lock(id)
-	defer unlock()
-	return s.applyActive(ctx, id, stack, config)
-}
-func (s *SecretRunner) applyActive(ctx context.Context, id, stack, config string) error {
-	if err := s.Runner.checkExecutionContract(); err != nil {
-		return err
-	}
-	if !filepath.IsAbs(config) {
-		return ErrSecretUnavailable
-	}
-	if err := s.Runner.checkSource(config); err != nil {
-		return ErrSecretUnavailable
-	}
-	if err := s.Runner.CheckSecretCapabilities(ctx, s.Engine); err != nil {
-		return err
-	}
-	binding, err := s.State.BindingPath(id, stack, s.Target, false)
-	if err != nil {
-		return ErrSecretUnavailable
-	}
-	_, exit, err := s.capture(ctx, "-f", config, "-p", stack, "--engine", s.Engine, "--engine-socket", s.Socket, "--secret-target", s.Target, "up", "--secret-bindings", binding)
-	if err != nil || exit != 0 {
-		return ErrSecretApplyFailed
-	}
-	return nil
-}
-
-// ConfirmAndApply repeats the candidate plan while locked, activates exactly
-// the saved preview after constant-time proof comparison, then runs checked up.
-func (s *SecretRunner) ConfirmAndApply(ctx context.Context, id, stack, config, token string) error {
-	if !s.valid() {
-		return ErrSecretUnavailable
-	}
-	unlock := s.Coordinator.Lock(id)
-	defer unlock()
-	return s.ConfirmAndApplyLocked(ctx, id, stack, config, token)
-}
-
-// ConfirmAndApplyLocked requires the shared deployment coordinator lock.
-func (s *SecretRunner) ConfirmAndApplyLocked(ctx context.Context, id, stack, config, token string) error {
-	if !s.valid() {
-		return ErrSecretUnavailable
-	}
-	if err := s.Runner.checkExecutionContract(); err != nil {
-		return err
-	}
-	snapshot, err := s.State.Preview(id, stack, s.Target)
-	if err != nil || subtle.ConstantTimeCompare([]byte(token), []byte(snapshot.Token)) != 1 {
-		return secretbindings.ErrStale
-	}
-	_, data, proof, exit, err := s.plan(ctx, id, stack, config, true)
-	if err != nil {
-		_ = s.State.InvalidatePreview(id)
-		return err
-	}
-	if err = s.State.ConfirmPreview(id, stack, s.Target, proof, token, data, exit); err != nil {
-		if errors.Is(err, secretbindings.ErrStale) {
-			return secretbindings.ErrStale
-		}
-		return ErrSecretApplyFailed
-	}
-	return s.applyActive(ctx, id, stack, config)
-}
-
-// CheckActive reports only point-in-time availability for an approved binding.
-func (s *SecretRunner) CheckActive(ctx context.Context, id, stack, config string) error {
-	return s.check(ctx, id, stack, config, false)
-}
-
-// CheckDraft checks the candidate without approving or activating it.
-func (s *SecretRunner) CheckDraft(ctx context.Context, id, stack, config string) error {
-	return s.check(ctx, id, stack, config, true)
-}
-
-func (s *SecretRunner) check(ctx context.Context, id, stack, config string, draft bool) error {
+// Kept for the coordinator admission regression tests, not an execution path.
+func (s *SecretRunner) lockAdmission(ctx context.Context, id string) (func(), error) {
 	ctx, cancel := context.WithTimeout(ctx, 30*time.Second)
 	defer cancel()
-	if !s.valid() || !filepath.IsAbs(config) {
-		return ErrSecretUnavailable
-	}
-	unlock := s.Coordinator.Lock(id)
-	defer unlock()
-	return s.CheckLocked(ctx, id, stack, config, draft)
-}
-
-// CheckLocked requires the shared deployment coordinator lock.
-func (s *SecretRunner) CheckLocked(ctx context.Context, id, stack, config string, draft bool) error {
-	if !s.valid() || !filepath.IsAbs(config) {
-		return ErrSecretUnavailable
-	}
-	if err := s.Runner.checkSource(config); err != nil {
-		return ErrSecretUnavailable
-	}
-	if err := s.Runner.CheckSecretCapabilities(ctx, s.Engine); err != nil {
-		return err
-	}
-	binding, err := s.State.BindingPath(id, stack, s.Target, draft)
-	if err != nil {
-		return ErrSecretUnavailable
-	}
-	data, exit, err := s.capture(ctx, "-f", config, "-p", stack, "--engine", s.Engine, "--engine-socket", s.Socket, "--secret-target", s.Target, "secrets", "check", "--secret-bindings", binding, "--format", "json")
-	if err != nil || exit != 0 {
-		return ErrSecretUnavailable
-	}
-	m, err := strictObject(data, "contract", "status")
-	if err != nil {
-		return ErrSecretUnavailable
-	}
-	var contract, status string
-	if json.Unmarshal(m["contract"], &contract) != nil || json.Unmarshal(m["status"], &status) != nil || contract != "dill.alpha-secrets/1" || status != "available" {
-		return ErrSecretUnavailable
-	}
-	return nil
+	return s.Coordinator.LockContext(ctx, id)
 }

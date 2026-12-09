@@ -1,0 +1,14 @@
+{{template "layout.html" .}}
+
+{{define "title"}}Lifecycle attempts: {{.Stack}} — Brine{{end}}
+{{define "header"}}Local lifecycle attempts{{end}}
+{{define "content"}}
+<div class="index-page space-y-4">
+  <nav class="desk-crumbs" aria-label="Breadcrumb"><ol><li><a href="/stacks">Stacks</a></li><li aria-current="page">{{.Stack}}</li></ol></nav>
+  <div class="index-heading"><div><h1>Lifecycle attempts: {{.Stack}}</h1><p>Read-only attempt evidence. This page does not change a paused or fenced workspace.</p></div></div>
+  <div id="stack-local-attempts" hx-get="/web/stacks/{{.Stack}}/local-attempts" hx-trigger="load" hx-swap="innerHTML" hx-sync="this:drop" hx-history="false" hx-request='{"timeout":15000}'
+    hx-on::after-request="if (!event.detail.successful && event.detail.target === this) this.textContent = 'Local attempt history unavailable. Reload to try again.'">
+    <div class="stack-loading" role="status">Loading local attempts…</div>
+  </div>
+</div>
+{{end}}

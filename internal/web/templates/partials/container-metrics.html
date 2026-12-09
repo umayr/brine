@@ -1,0 +1,20 @@
+{{if .Unavailable}}
+<p class="text-sm text-muted" role="alert">Container metrics are unavailable. Use Refresh metrics to try again.</p>
+{{else}}
+<div class="space-y-3">
+  {{if .Stale}}<p class="ui-notice ui-notice-warning" role="status">Stale sample or unreliable engine clock. These are not current usage readings.</p>{{end}}
+  {{if .When}}<p class="text-sm text-muted">Engine sample <time data-relative datetime="{{.When}}">{{.When}}</time><span class="exact-time" hidden>{{.When}}</span></p>
+  {{else if .SampleAvailable}}<p class="text-sm text-muted">Engine sample time unavailable.</p>
+  {{else}}<p class="text-sm text-muted">No resource sample available from the engine.</p>{{end}}
+  <dl class="grid grid-cols-2 lg:grid-cols-4 gap-3" aria-label="Reported container measurements">
+    <div><dt class="field-label">Runtime</dt><dd>{{.Runtime}}</dd></div>
+    <div><dt class="field-label">Health</dt><dd>{{.Health}}</dd></div>
+    <div><dt class="field-label">Restarts</dt><dd>{{.Restarts}}</dd></div>
+    <div><dt class="field-label">CPU</dt><dd>{{.CPU}}</dd></div>
+    <div><dt class="field-label">Memory used</dt><dd class="break-all">{{.Memory}}</dd></div>
+    <div><dt class="field-label">Memory limit</dt><dd class="break-all">{{.MemoryLimit}}</dd></div>
+    <div><dt class="field-label">Network received (total)</dt><dd class="break-all">{{.RX}}</dd></div>
+    <div><dt class="field-label">Network sent (total)</dt><dd class="break-all">{{.TX}}</dd></div>
+  </dl>
+</div>
+{{end}}

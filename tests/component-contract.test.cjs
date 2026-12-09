@@ -197,7 +197,7 @@ test('legacy deploy pages report interrupted streams as unknown', async () => {
     };
     const detail = read('internal/web/templates/stacks/detail.html');
     const script = detail.slice(detail.indexOf('async function runAction('), detail.indexOf('</script>', detail.indexOf('async function runAction(')));
-    const elements = Object.fromEntries(['action-output', 'action-log', 'action-title', 'action-status', 'plan-button', 'plan-result'].map(id => [id, {textContent: '', dataset: {}, classList: {remove() {}}, replaceChildren() {}}]));
+    const elements = Object.fromEntries(['action-output', 'action-log', 'action-title', 'action-status', 'deploy-button', 'plan-button', 'plan-result'].map(id => [id, {textContent: '', dataset: {}, classList: {remove() {}}, replaceChildren() {}}]));
     const context = {document: {body: {}, getElementById: id => elements[id] || null, querySelectorAll: () => []}, htmx: {trigger() {}}, fetch, BrineUI: ui, brineHeaders: x => x, showToast() {}, TextDecoder, Date};
     vm.createContext(context); vm.runInContext(script, context);
     await context.runAction('up', 'test');
@@ -254,7 +254,7 @@ test('git actions refresh revision state and streamed push failure remains faile
   assert.match(template, /id="git-state-values"[^>]*hx-trigger="git-refresh from:body"[^>]*hx-select="#git-state-values"/);
   const script = template.slice(template.indexOf('async function runAction('), template.indexOf('</script>', template.indexOf('async function runAction(')));
   for (const [marker, expected] of [['[brine:error] push failed', 'failed'], ['[brine:done] git push complete', 'complete']]) {
-    const elements = Object.fromEntries(['action-output', 'action-log', 'action-title', 'action-status'].map(id => [id, {textContent: '', dataset: {}, classList: {remove() {}}, scrollTop: 0, scrollHeight: 0}]));
+    const elements = Object.fromEntries(['action-output', 'action-log', 'action-title', 'action-status', 'deploy-button', 'plan-button', 'plan-result'].map(id => [id, {textContent: '', dataset: {}, classList: {remove() {}}, replaceChildren(){}, scrollTop: 0, scrollHeight: 0}]));
     const events = []; let readCount = 0;
     const context = {
       document: {body: {}, getElementById: id => elements[id] || null, querySelectorAll: () => []},
@@ -293,7 +293,7 @@ test('container log EventSource reports and closes terminal states', () => {
       'log-container': {
         children: [], scrollHeight: 0,
         insertAdjacentHTML(_position, html) {
-          this.lastElementChild = { textContent: html };
+          this.lastElementChild = { textContent: html, dataset: {}, isConnected: true };
           this.children.push(this.lastElementChild);
         },
       },
@@ -301,6 +301,7 @@ test('container log EventSource reports and closes terminal states', () => {
       'tail-select': { value: '100' },
       'log-status': {},
       'log-filter': { value: '' },
+      'log-retention': {},
     };
     for (const element of Object.values(elements)) element.addEventListener = () => {};
     const sources = [];
@@ -311,19 +312,20 @@ test('container log EventSource reports and closes terminal states', () => {
       close() { this.closed = true; this.readyState = EventSource.CLOSED; }
     }
     vm.runInNewContext(source, {
-      document: { getElementById: id => elements[id] }, EventSource,
+      document: { getElementById: id => elements[id] }, EventSource, TextEncoder,
+      window: { addEventListener() {} },
       MutationObserver: class { observe() {} },
       BrineUI: require('../internal/web/static/ui.js'),
     });
     return { status: elements['log-status'], stream: sources[0], elements };
   }
   for (const [event, text, css] of [
-    ['done', 'ended', 'ui-status-neutral'],
+    ['done', 'ended — reload to follow', 'ui-status-neutral'],
     ['stream-error', 'stream failed — reload to retry', 'ui-status-error'],
   ]) {
     const { status, stream } = harness();
     assert.equal(status.textContent, 'connecting');
-    assert.match(stream.url, /tail=100$/);
+    assert.match(stream.url, /tail=100&follow=1$/);
     stream.onopen();
     assert.equal(status.textContent, 'live');
     assert.match(status.className, /ui-status-running/);
@@ -335,9 +337,9 @@ test('container log EventSource reports and closes terminal states', () => {
   const { status, stream } = harness();
   stream.onopen();
   stream.onerror();
-  assert.equal(status.textContent, 'reconnecting');
-  assert.match(status.className, /ui-status-queued/);
-  assert.equal(stream.closed, false);
+  assert.equal(status.textContent, 'disconnected — reload to try again');
+  assert.match(status.className, /ui-status-warning/);
+  assert.equal(stream.closed, true);
   const incoming = harness();
   incoming.elements['log-filter'].value = 'error';
   incoming.stream.onmessage({ data: 'all clear' });

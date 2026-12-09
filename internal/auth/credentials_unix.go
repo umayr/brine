@@ -12,6 +12,8 @@ import (
 	"golang.org/x/sys/unix"
 )
 
+const maxCredentialDocumentBytes = 64 * 1024
+
 var errCredentialState = errors.New("unsafe or unavailable credential state")
 
 // Linux and macOS support these descriptor-relative primitives. Do not substitute
@@ -21,6 +23,7 @@ var errCredentialState = errors.New("unsafe or unavailable credential state")
 // A directory flock serializes cooperating Brine processes, including first use
 // and missing-secret fill. This is not containment of hostile same-UID writers.
 type credentialState struct {
+	name   string // fixed internal basename, never taken from a request
 	dir    *os.File
 	loaded *unix.Stat_t
 }
@@ -37,6 +40,11 @@ func credentialDirSafe(fd int, private bool) bool {
 }
 
 func openCredentialState(path string) (*credentialState, error) {
+	return lockCredentialState(path, true)
+}
+
+// Live requests never create credential state or wait for another process's lock.
+func lockCredentialState(path string, startup bool) (*credentialState, error) {
 	abs, err := filepath.Abs(path)
 	if err != nil || abs == "/" {
 		return nil, errCredentialState
@@ -52,7 +60,7 @@ func openCredentialState(path string) (*credentialState, error) {
 	parts := strings.Split(strings.TrimPrefix(abs, "/"), "/")
 	for i, part := range parts {
 		next, e := unix.Openat(fd, part, unix.O_RDONLY|unix.O_DIRECTORY|unix.O_NOFOLLOW|unix.O_CLOEXEC, 0)
-		if e == unix.ENOENT {
+		if startup && e == unix.ENOENT {
 			if e = unix.Mkdirat(fd, part, 0700); e == nil || e == unix.EEXIST {
 				next, e = unix.Openat(fd, part, unix.O_RDONLY|unix.O_DIRECTORY|unix.O_NOFOLLOW|unix.O_CLOEXEC, 0)
 			}
@@ -69,12 +77,20 @@ func openCredentialState(path string) (*credentialState, error) {
 	}
 	// Lock the already validated descriptor, not a path or attacker-planted lock
 	// file. Closing it releases the lock, including all failure paths.
-	if unix.Flock(fd, unix.LOCK_EX) != nil || !credentialDirSafe(fd, true) {
+	mode := unix.LOCK_EX
+	if !startup {
+		mode |= unix.LOCK_NB
+	}
+	if unix.Flock(fd, mode) != nil || !credentialDirSafe(fd, true) {
 		unix.Close(fd)
 		return nil, errCredentialState
 	}
-	return &credentialState{dir: os.NewFile(uintptr(fd), "credential state")}, nil
+	return &credentialState{name: "credentials.json", dir: os.NewFile(uintptr(fd), "credential state")}, nil
 }
+
+// selectAPIKeys reuses the held directory lock for a second independent document.
+func (s *credentialState) selectMembers() { s.name, s.loaded = "members.json", nil }
+func (s *credentialState) selectAPIKeys() { s.name, s.loaded = "api-keys.json", nil }
 
 func (s *credentialState) close() { s.dir.Close() }
 
@@ -86,7 +102,7 @@ func (s *credentialState) read() ([]byte, bool, error) {
 	if !credentialDirSafe(int(s.dir.Fd()), true) {
 		return nil, false, errCredentialState
 	}
-	fd, err := unix.Openat(int(s.dir.Fd()), "credentials.json", unix.O_RDONLY|unix.O_NOFOLLOW|unix.O_NONBLOCK|unix.O_CLOEXEC, 0)
+	fd, err := unix.Openat(int(s.dir.Fd()), s.name, unix.O_RDONLY|unix.O_NOFOLLOW|unix.O_NONBLOCK|unix.O_CLOEXEC, 0)
 	if err == unix.ENOENT {
 		return nil, false, nil
 	}
@@ -99,8 +115,8 @@ func (s *credentialState) read() ([]byte, bool, error) {
 	if unix.Fstat(fd, &before) != nil || !credentialFileSafe(&before) || !credentialACLSafe(fd) {
 		return nil, false, errCredentialState
 	}
-	data, err := io.ReadAll(io.LimitReader(f, 64*1024+1))
-	if err != nil || len(data) > 64*1024 || unix.Fstat(fd, &after) != nil || !credentialFileSafe(&after) || before.Size != after.Size || before.Mtim != after.Mtim || !credentialACLSafe(fd) {
+	data, err := io.ReadAll(io.LimitReader(f, maxCredentialDocumentBytes+1))
+	if err != nil || len(data) > maxCredentialDocumentBytes || unix.Fstat(fd, &after) != nil || !credentialFileSafe(&after) || before.Size != after.Size || before.Mtim != after.Mtim || !credentialACLSafe(fd) {
 		return nil, false, errCredentialState
 	}
 	s.loaded = &after
@@ -112,14 +128,14 @@ func (s *credentialState) read() ([]byte, bool, error) {
 
 func (s *credentialState) unchanged() bool {
 	var st unix.Stat_t
-	err := unix.Fstatat(int(s.dir.Fd()), "credentials.json", &st, unix.AT_SYMLINK_NOFOLLOW)
+	err := unix.Fstatat(int(s.dir.Fd()), s.name, &st, unix.AT_SYMLINK_NOFOLLOW)
 	if s.loaded == nil {
 		return err == unix.ENOENT
 	}
 	if err != nil || !credentialFileSafe(&st) || st.Dev != s.loaded.Dev || st.Ino != s.loaded.Ino || st.Size != s.loaded.Size || st.Mtim != s.loaded.Mtim {
 		return false
 	}
-	fd, err := unix.Openat(int(s.dir.Fd()), "credentials.json", unix.O_RDONLY|unix.O_NOFOLLOW|unix.O_NONBLOCK|unix.O_CLOEXEC, 0)
+	fd, err := unix.Openat(int(s.dir.Fd()), s.name, unix.O_RDONLY|unix.O_NOFOLLOW|unix.O_NONBLOCK|unix.O_CLOEXEC, 0)
 	if err != nil {
 		return false
 	}
@@ -129,7 +145,7 @@ func (s *credentialState) unchanged() bool {
 }
 
 func (s *credentialState) write(data []byte) error {
-	if !credentialDirSafe(int(s.dir.Fd()), true) {
+	if len(data) > maxCredentialDocumentBytes || !credentialDirSafe(int(s.dir.Fd()), true) {
 		return errCredentialState
 	}
 	n, err := randomSecret(18)
@@ -151,14 +167,14 @@ func (s *credentialState) write(data []byte) error {
 	if s.loaded == nil {
 		// linkat is a portable atomic no-clobber publish; a competing entry is
 		// never overwritten. Remove the temporary second link before returning.
-		if unix.Linkat(dir, name, dir, "credentials.json", 0) != nil || unix.Unlinkat(dir, name, 0) != nil {
+		if unix.Linkat(dir, name, dir, s.name, 0) != nil || unix.Unlinkat(dir, name, 0) != nil {
 			return errCredentialState
 		}
-	} else if unix.Renameat(dir, name, dir, "credentials.json") != nil {
+	} else if unix.Renameat(dir, name, dir, s.name) != nil {
 		return errCredentialState
 	}
 	if unix.Fsync(dir) != nil {
-		return errCredentialState
+		return errCredentialDurability
 	}
 	return nil
 }

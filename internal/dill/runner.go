@@ -1,7 +1,6 @@
 package dill
 
 import (
-	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
@@ -21,19 +20,22 @@ import (
 // Runner shells out to the dill binary for stack lifecycle operations.
 // Stack configuration and parsing remain dill's responsibility.
 type Runner struct {
-	Binary       string // path to dill binary, e.g. "dill" or "/usr/local/bin/dill"
-	PklBinary    string // explicit operator-configured Pkl binary, if any
-	Profile      string // Alpha gates execution until Dill has a target/ownership contract
-	Engine       string
-	Socket       string
-	ResolveStack func(string) (string, error)
-	CheckSource  func(string) error
-	Variables    *configvars.Store // non-secret legacy evaluation variables
+	Binary           string // path to dill binary, e.g. "dill" or "/usr/local/bin/dill"
+	PklBinary        string // explicit operator-configured Pkl binary, if any
+	Profile          string // Alpha gates execution until Dill has a target/ownership contract
+	Engine           string
+	Socket           string
+	ResolveStack     func(string) (string, error)
+	CheckSource      func(string) error
+	Variables        *configvars.Store        // non-secret legacy evaluation variables
+	ObserveLifecycle LifecycleObserverFactory // optional startup-only durable event journal
 
 	// BeforeLegacyAction is configured at startup to prohibit downgrade of known secret deployments.
 	BeforeLegacyAction   func(context.Context, string) error
 	BeforeLegacyValidate func(context.Context, string) error
-	StrictActions        StrictActions
+	// Source retention additionally requires affirmative, current protection-state classification.
+	CheckSourceProtection func(string) error
+	StrictActions         StrictActions
 
 	// Once set, every supported mutation uses the qualified CLI contract or fails.
 	QualifiedOperation *QualifiedOperationConfig
@@ -41,6 +43,7 @@ type Runner struct {
 	RequireOperationObserver bool
 
 	Coordinator secretbindings.Coordinator
+	quarantine  *secretbindings.Quarantine
 
 	mu    sync.Mutex
 	locks map[string]*sync.Mutex
@@ -171,6 +174,7 @@ func (r *Runner) command(ctx context.Context, args ...string) (*exec.Cmd, func()
 	home = absoluteHome
 	cleanup := func() { _ = os.RemoveAll(home) }
 	cmd := exec.CommandContext(ctx, r.executable(), args...)
+	configureProcessCancellation(cmd)
 	cmd.WaitDelay = time.Second
 	cmd.Env = []string{"PATH=/usr/local/bin:/usr/bin:/bin", "LANG=C", "LC_ALL=C", "HOME=" + home, "XDG_CONFIG_HOME=" + filepath.Join(home, "config"), "XDG_CACHE_HOME=" + filepath.Join(home, "cache")}
 	if r.PklBinary != "" {
@@ -210,7 +214,7 @@ func (r *Runner) run(ctx context.Context, w io.Writer, args ...string) error {
 	defer cleanup()
 	cmd.Stdout = w
 	cmd.Stderr = w
-	if err := cmd.Run(); err != nil {
+	if err := r.runTracked(ctx, cmd); err != nil {
 		return fmt.Errorf("dill %v: %w", args, err)
 	}
 	return nil
@@ -227,7 +231,7 @@ func (r *Runner) capture(ctx context.Context, args ...string) (string, error) {
 	defer cleanup()
 	cmd.Stdout = &out
 	cmd.Stderr = &diagnostics
-	err = cmd.Run()
+	err = r.runTracked(ctx, cmd)
 	if err != nil && diagnostics.buf.Len() > 0 {
 		err = fmt.Errorf("%w: %s", err, strings.TrimSpace(diagnostics.buf.String()))
 	}
@@ -253,7 +257,13 @@ func (r *Runner) runLifecycle(ctx context.Context, w io.Writer, path string, arg
 	if err != nil {
 		return err
 	}
+	if err = markLifecycleStarted(ctx); err != nil {
+		return err
+	}
 	if err = r.run(ctx, w, argv...); err != nil {
+		if errors.Is(err, ErrProcessUnknown) {
+			return err
+		}
 		return errors.New("Dill lifecycle failed; an endpoint-pinning compatible Dill may be required")
 	}
 	return nil
@@ -293,7 +303,13 @@ func (r *Runner) runLabelCleanup(ctx context.Context, w io.Writer, path, action 
 	cmd.Args = append([]string{cmd.Path}, argv...)
 	cmd.Stdout = w
 	cmd.Stderr = w
-	if err = cmd.Run(); err != nil {
+	if err = markLifecycleStarted(ctx); err != nil {
+		return err
+	}
+	if err = r.runTracked(ctx, cmd); err != nil {
+		if errors.Is(err, ErrProcessUnknown) {
+			return err
+		}
 		if ctx.Err() != nil {
 			return fmt.Errorf("Dill label cleanup interrupted: %w", ctx.Err())
 		}
@@ -302,8 +318,29 @@ func (r *Runner) runLabelCleanup(ctx context.Context, w io.Writer, path, action 
 	return nil
 }
 
+// checkOrdinaryAction is shared admission for ordinary plan/deploy/start/restart/teardown.
+// Callers retain their operation-specific execution-contract and locking order.
+// In particular, this is not authorization for broker or remote execution.
+func (r *Runner) checkOrdinaryAction(ctx context.Context, pklPath string) error {
+	if err := r.checkSource(pklPath); err != nil {
+		return err
+	}
+	if r.StrictActions != nil {
+		return ErrSecretUnavailable
+	}
+	if r.BeforeLegacyAction != nil {
+		return r.BeforeLegacyAction(ctx, pklPath)
+	}
+	return nil
+}
+
 // Up deploys a stack by running `dill -f <pklPath> up`, streaming output to w.
-func (r *Runner) Up(ctx context.Context, pklPath string, w io.Writer) error {
+func (r *Runner) Up(ctx context.Context, pklPath string, w io.Writer) (resultErr error) {
+	ctx, finish, beginErr := r.observeLifecycle(ctx, pklPath, "deploy")
+	if beginErr != nil {
+		return beginErr
+	}
+	defer func() { finish(resultErr) }()
 	if r.QualifiedOperation != nil {
 		defer r.lockPath(pklPath)()
 		_, err := r.operation(ctx, pklPath, "up", w)
@@ -313,22 +350,19 @@ func (r *Runner) Up(ctx context.Context, pklPath string, w io.Writer) error {
 		return err
 	}
 	defer r.lockPath(pklPath)()
-	if err := r.checkSource(pklPath); err != nil {
+	if err := r.checkOrdinaryAction(ctx, pklPath); err != nil {
 		return err
-	}
-	if r.StrictActions != nil {
-		return ErrSecretUnavailable
-	}
-	if r.BeforeLegacyAction != nil {
-		if err := r.BeforeLegacyAction(ctx, pklPath); err != nil {
-			return err
-		}
 	}
 	return r.runLifecycle(ctx, w, pklPath, "up")
 }
 
 // Down stops and removes all containers in the stack.
-func (r *Runner) Down(ctx context.Context, pklPath string, w io.Writer) error {
+func (r *Runner) Down(ctx context.Context, pklPath string, w io.Writer) (resultErr error) {
+	ctx, finish, beginErr := r.observeLifecycle(ctx, pklPath, "down")
+	if beginErr != nil {
+		return beginErr
+	}
+	defer func() { finish(resultErr) }()
 	if r.Profile == "alpha" {
 		return ErrAlphaDisabled
 	}
@@ -342,7 +376,12 @@ func (r *Runner) Down(ctx context.Context, pklPath string, w io.Writer) error {
 }
 
 // Stop stops running containers without removing them.
-func (r *Runner) Stop(ctx context.Context, pklPath string, w io.Writer) error {
+func (r *Runner) Stop(ctx context.Context, pklPath string, w io.Writer) (resultErr error) {
+	ctx, finish, beginErr := r.observeLifecycle(ctx, pklPath, "stop")
+	if beginErr != nil {
+		return beginErr
+	}
+	defer func() { finish(resultErr) }()
 	if r.Profile == "alpha" {
 		return ErrAlphaDisabled
 	}
@@ -356,7 +395,12 @@ func (r *Runner) Stop(ctx context.Context, pklPath string, w io.Writer) error {
 }
 
 // Start starts previously stopped containers.
-func (r *Runner) Start(ctx context.Context, pklPath string, w io.Writer) error {
+func (r *Runner) Start(ctx context.Context, pklPath string, w io.Writer) (resultErr error) {
+	ctx, finish, beginErr := r.observeLifecycle(ctx, pklPath, "start")
+	if beginErr != nil {
+		return beginErr
+	}
+	defer func() { finish(resultErr) }()
 	if r.QualifiedOperation != nil {
 		defer r.lockPath(pklPath)()
 		_, err := r.operation(ctx, pklPath, "start", w)
@@ -366,22 +410,19 @@ func (r *Runner) Start(ctx context.Context, pklPath string, w io.Writer) error {
 		return err
 	}
 	defer r.lockPath(pklPath)()
-	if err := r.checkSource(pklPath); err != nil {
+	if err := r.checkOrdinaryAction(ctx, pklPath); err != nil {
 		return err
-	}
-	if r.StrictActions != nil {
-		return ErrSecretUnavailable
-	}
-	if r.BeforeLegacyAction != nil {
-		if err := r.BeforeLegacyAction(ctx, pklPath); err != nil {
-			return err
-		}
 	}
 	return r.runLifecycle(ctx, w, pklPath, "start")
 }
 
 // Restart stops then starts all containers.
-func (r *Runner) Restart(ctx context.Context, pklPath string, w io.Writer) error {
+func (r *Runner) Restart(ctx context.Context, pklPath string, w io.Writer) (resultErr error) {
+	ctx, finish, beginErr := r.observeLifecycle(ctx, pklPath, "restart")
+	if beginErr != nil {
+		return beginErr
+	}
+	defer func() { finish(resultErr) }()
 	if r.QualifiedOperation != nil {
 		defer r.lockPath(pklPath)()
 		_, err := r.operation(ctx, pklPath, "restart", w)
@@ -391,23 +432,20 @@ func (r *Runner) Restart(ctx context.Context, pklPath string, w io.Writer) error
 		return err
 	}
 	defer r.lockPath(pklPath)()
-	if err := r.checkSource(pklPath); err != nil {
+	if err := r.checkOrdinaryAction(ctx, pklPath); err != nil {
 		return err
-	}
-	if r.StrictActions != nil {
-		return ErrSecretUnavailable
-	}
-	if r.BeforeLegacyAction != nil {
-		if err := r.BeforeLegacyAction(ctx, pklPath); err != nil {
-			return err
-		}
 	}
 	return r.runLifecycle(ctx, w, pklPath, "restart")
 }
 
-// Teardown removes containers, images, volumes, and the stack network.
-// Pass force=true to force-remove images referenced by other containers.
-func (r *Runner) Teardown(ctx context.Context, pklPath string, force bool, w io.Writer) error {
+// Teardown runs the non-force Dill removal after the caller has explicitly
+// confirmed the stack. Dill retains existing named volumes and networks.
+func (r *Runner) Teardown(ctx context.Context, pklPath string, w io.Writer) (resultErr error) {
+	ctx, finish, beginErr := r.observeLifecycle(ctx, pklPath, "teardown")
+	if beginErr != nil {
+		return beginErr
+	}
+	defer func() { finish(resultErr) }()
 	if r.QualifiedOperation != nil {
 		return ErrOperationContract
 	}
@@ -415,14 +453,10 @@ func (r *Runner) Teardown(ctx context.Context, pklPath string, force bool, w io.
 		return err
 	}
 	defer r.lockPath(pklPath)()
-	if err := r.checkSource(pklPath); err != nil {
-		return errors.New("teardown requires a safe recipe; stop and down remain available")
+	if err := r.checkOrdinaryAction(ctx, pklPath); err != nil {
+		return errors.New("teardown requires readable, unprotected stack state; no operation started")
 	}
-	args := []string{"teardown"}
-	if force {
-		args = append(args, "--force")
-	}
-	return r.runLifecycle(ctx, w, pklPath, args...)
+	return r.runLifecycle(ctx, w, pklPath, "teardown", "--yes")
 }
 
 // PS lists containers in the stack using `dill ps --format json`.
@@ -451,26 +485,26 @@ func (r *Runner) PS(ctx context.Context, pklPath string) ([]PSContainer, error) 
 
 // Plan returns a structured diff of what `dill up` would change.
 // Exit 0 = no changes, exit 1 = has changes (not an error), exit 2 = error.
-func (r *Runner) Plan(ctx context.Context, pklPath string) (*PlanResult, error) {
+func (r *Runner) Plan(ctx context.Context, pklPath string) (plan *PlanResult, resultErr error) {
+	ctx, finish, beginErr := r.observeLifecycle(ctx, pklPath, "plan")
+	if beginErr != nil {
+		return nil, beginErr
+	}
+	defer func() { finish(resultErr) }()
 	if r.QualifiedOperation != nil {
 		return r.operationPlan(ctx, pklPath)
 	}
 	if err := r.checkExecutionContract(); err != nil {
 		return nil, err
 	}
-	if err := r.checkSource(pklPath); err != nil {
+	if err := r.checkOrdinaryAction(ctx, pklPath); err != nil {
 		return nil, err
-	}
-	if r.StrictActions != nil {
-		return nil, ErrSecretUnavailable
-	}
-	if r.BeforeLegacyAction != nil {
-		if err := r.BeforeLegacyAction(ctx, pklPath); err != nil {
-			return nil, err
-		}
 	}
 	args, err := r.lifecycleArgs(pklPath, "plan", "--format", "json")
 	if err != nil {
+		return nil, err
+	}
+	if err = markLifecycleStarted(ctx); err != nil {
 		return nil, err
 	}
 	out, err := r.capture(ctx, args...)
@@ -542,7 +576,7 @@ func (r *Runner) ValidateContent(ctx context.Context, pklPath, content string) e
 			return err
 		}
 	}
-	var stdout, stderr bytes.Buffer
+	stdout, stderr := captureBuffer{limit: 4 << 20}, captureBuffer{limit: 64 << 10}
 	args, err := r.lifecycleArgs(pklPath, "validate", "--stdin", "--format", "json")
 	if err != nil {
 		return err
@@ -555,7 +589,14 @@ func (r *Runner) ValidateContent(ctx context.Context, pklPath, content string) e
 	cmd.Stdin = strings.NewReader(content)
 	cmd.Stdout = &stdout
 	cmd.Stderr = &stderr
-	if err := cmd.Run(); err != nil {
+	err = r.runTracked(ctx, cmd)
+	if stdout.overflow || stderr.overflow {
+		return errors.Join(errCaptureLimit, err)
+	}
+	if err != nil {
+		if errors.Is(err, ErrProcessUnknown) {
+			return err
+		}
 		// Unexpected non-zero exit (e.g. binary not found). Fall back to raw output.
 		out := stdout.String()
 		if errOut := stderr.String(); errOut != "" {
@@ -577,7 +618,7 @@ func (r *Runner) Fmt(ctx context.Context, pklPath, content string) (string, erro
 	if err := r.checkSource(pklPath); err != nil {
 		return "", err
 	}
-	var stdout, stderr bytes.Buffer
+	stdout, stderr := captureBuffer{limit: 4 << 20}, captureBuffer{limit: 64 << 10}
 	cmd, cleanup, err := r.command(ctx, "-f", pklPath, "fmt", "--stdin")
 	if err != nil {
 		return "", err
@@ -586,7 +627,14 @@ func (r *Runner) Fmt(ctx context.Context, pklPath, content string) (string, erro
 	cmd.Stdin = strings.NewReader(content)
 	cmd.Stdout = &stdout
 	cmd.Stderr = &stderr
-	if err := cmd.Run(); err != nil {
+	err = r.runTracked(ctx, cmd)
+	if stdout.overflow || stderr.overflow {
+		return "", errors.Join(errCaptureLimit, err)
+	}
+	if err != nil {
+		if errors.Is(err, ErrProcessUnknown) {
+			return "", err
+		}
 		if msg := strings.TrimSpace(stderr.String()); msg != "" {
 			return "", fmt.Errorf("%s", msg)
 		}

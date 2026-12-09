@@ -1,0 +1,72 @@
+{{template "layout.html" .}}
+
+{{define "title"}}Networks &amp; volumes — Brine{{end}}
+{{define "header"}}Networks &amp; volumes{{end}}
+
+{{define "content"}}
+<div class="index-page space-y-4">
+  <div class="index-heading">
+    <div><span class="section-code">RUNTIME / STORAGE &amp; NETWORK</span><h1>Networks &amp; volumes</h1><p>Read-only inventory from the configured local engine ({{.RuntimeEngine}}).</p></div>
+    <a class="ui-button ui-button-secondary" href="/resources">Refresh inventory</a>
+  </div>
+  <div class="ui-notice ui-notice-info"><div>Unused candidates are reported by the engine and may change at any time. An unused candidate is not necessarily safe to remove. No changes can be made here.</div></div>
+  {{if not .Inventory.AttachmentsComplete}}<p class="text-sm text-muted" role="status">Container attachment information is incomplete or unavailable.</p>{{end}}
+
+  <section class="ui-panel p-5" aria-labelledby="networks-title">
+    <h2 id="networks-title" class="font-semibold mb-3">Networks</h2>
+    {{if eq .Inventory.Networks nil}}
+    <p class="text-sm text-muted" role="status">Network inventory unavailable.</p>
+    {{else if not .Inventory.Networks}}
+    <p class="text-sm text-muted">No networks reported.</p>
+    {{else}}
+    <div class="overflow-x-auto" role="region" aria-label="Scrollable network table" tabindex="0">
+      <table class="ui-table" aria-labelledby="networks-title">
+        <thead><tr><th scope="col">Network</th><th scope="col">Driver / scope</th><th scope="col">Subnets</th><th scope="col">Observed containers</th><th scope="col">Usage signal</th></tr></thead>
+        <tbody>{{range .Inventory.Networks}}
+          <tr>
+            <th scope="row"><strong>{{.Name}}</strong><br><span class="font-mono text-xs text-muted" title="{{.ID}}">{{shortID .ID}}</span></th>
+            <td>{{if .Driver}}{{.Driver}}{{else}}Not reported{{end}} / {{if .Scope}}{{.Scope}}{{else}}Not reported{{end}}</td>
+            <td>{{template "resource-observations" .Subnets}}</td>
+            <td>{{template "resource-observations" .Containers}}</td>
+            <td>{{template "resource-usage" .UsageSignal}}</td>
+          </tr>
+        {{end}}</tbody>
+      </table>
+    </div>
+    {{end}}
+  </section>
+
+  <section class="ui-panel p-5" aria-labelledby="volumes-title">
+    <h2 id="volumes-title" class="font-semibold mb-3">Volumes</h2>
+    {{if eq .Inventory.Volumes nil}}
+    <p class="text-sm text-muted" role="status">Volume inventory unavailable.</p>
+    {{else if not .Inventory.Volumes}}
+    <p class="text-sm text-muted">No volumes reported.</p>
+    {{else}}
+    <div class="overflow-x-auto" role="region" aria-label="Scrollable volume table" tabindex="0">
+      <table class="ui-table" aria-labelledby="volumes-title">
+        <thead><tr><th scope="col">Volume</th><th scope="col">Driver / scope</th><th scope="col">Observed containers</th><th scope="col">Usage signal</th></tr></thead>
+        <tbody>{{range .Inventory.Volumes}}
+          <tr>
+            <th scope="row">{{.Name}}</th>
+            <td>{{if .Driver}}{{.Driver}}{{else}}Not reported{{end}} / {{if .Scope}}{{.Scope}}{{else}}Not reported{{end}}</td>
+            <td>{{template "resource-observations" .Containers}}</td>
+            <td>{{template "resource-usage" .UsageSignal}}</td>
+          </tr>
+        {{end}}</tbody>
+      </table>
+    </div>
+    {{end}}
+  </section>
+</div>
+{{end}}
+
+{{define "resource-observations"}}
+{{if .}}{{range $index, $value := .}}{{if $index}}, {{end}}{{$value}}{{end}}{{else}}<span class="text-muted">None reported</span>{{end}}
+{{end}}
+
+{{define "resource-usage"}}
+{{if eq . "unavailable"}}<span class="ui-status ui-status-unknown ui-status-sm">Unavailable</span>
+{{else if eq . "unused-candidate"}}<span class="ui-status ui-status-warning ui-status-sm">Unused candidate</span>
+{{else}}<span class="ui-status ui-status-neutral ui-status-sm">Not flagged</span>{{end}}
+{{end}}

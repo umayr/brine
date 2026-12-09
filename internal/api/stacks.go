@@ -20,18 +20,34 @@ import (
 	"github.com/umayr/brine/internal/engine"
 	gitpkg "github.com/umayr/brine/internal/git"
 	"github.com/umayr/brine/internal/httpx"
+	"github.com/umayr/brine/internal/localattempts"
 	"github.com/umayr/brine/internal/operationhistory"
 	"github.com/umayr/brine/internal/pkl"
+	"github.com/umayr/brine/internal/planstate"
 	"github.com/umayr/brine/internal/store"
 )
 
 type stackHandler struct {
-	history       *operationhistory.Store
-	agent         agent.Agent
-	store         store.StackStore
-	git           *gitpkg.Runner
-	runtimeEngine string
-	deployTimeout time.Duration
+	history           *operationhistory.Store
+	agent             agent.Agent
+	store             store.StackStore
+	git               *gitpkg.Runner
+	runtimeEngine     string
+	deployTimeout     time.Duration
+	observeSourceSave SourceSaveObserver
+	localAttempts     *localattempts.Store
+}
+
+func (h *stackHandler) beginSourceSave(r *http.Request) (func(http.ResponseWriter, string), func()) {
+	if h.observeSourceSave == nil {
+		return func(http.ResponseWriter, string) {}, func() {}
+	}
+	report, release := h.observeSourceSave(r)
+	return func(w http.ResponseWriter, name string) {
+		if status := report(name); status != "" {
+			w.Header().Set(store.SourceCheckpointHeader, string(status))
+		}
+	}, release
 }
 
 // Defense in depth for mounted API routers: a configured qualified client must
@@ -53,10 +69,12 @@ type stackResponse struct {
 
 // stackReadMetadata reports the effective entrypoint without changing stored metadata.
 func stackReadMetadata(stack *store.Stack) *store.Stack {
-	if stack == nil || stack.Entrypoint != "" {
+	if stack == nil || (stack.Entrypoint != "" && stack.SourceHistory == nil && stack.EventHead == "") {
 		return stack
 	}
 	metadata := *stack
+	metadata.EventHead = ""
+	metadata.SourceHistory = nil // private reachability information is browser-History-only
 	metadata.Entrypoint = stack.EffectiveEntrypoint()
 	return &metadata
 }
@@ -131,7 +149,7 @@ func (h *stackHandler) create(w http.ResponseWriter, r *http.Request) {
 		writeError(w, status, err.Error())
 		return
 	}
-	writeJSON(w, http.StatusCreated, stack)
+	writeJSON(w, http.StatusCreated, stackReadMetadata(stack))
 }
 
 type updateRequest struct {
@@ -139,6 +157,8 @@ type updateRequest struct {
 }
 
 func (h *stackHandler) update(w http.ResponseWriter, r *http.Request) {
+	checkpoint, release := h.beginSourceSave(r)
+	defer release()
 	name := chi.URLParam(r, "name")
 	unlock, admitted := h.admitStack(w, r, name)
 	if !admitted {
@@ -162,7 +182,8 @@ func (h *stackHandler) update(w http.ResponseWriter, r *http.Request) {
 		}
 		return
 	}
-	writeJSON(w, http.StatusOK, stack)
+	checkpoint(w, name)
+	writeJSON(w, http.StatusOK, stackReadMetadata(stack))
 }
 
 const maxStackActionOptionsBytes = 4096
@@ -229,11 +250,13 @@ func (h *stackHandler) delete(w http.ResponseWriter, r *http.Request) {
 	if removeContainers {
 		ctx, cancel := httpx.Detached(r.Context(), h.deployTimeout)
 		defer cancel()
-		var out bytes.Buffer
+		var out diagnosticOutput
 		if err := h.agent.Dill().Down(ctx, stack.PklPath, &out); err != nil {
 			msg := strings.TrimSpace(out.String())
 			if msg == "" {
 				msg = err.Error()
+			} else {
+				msg = err.Error() + "\n" + msg
 			}
 			writeError(w, http.StatusBadGateway, "stop/remove containers: "+msg)
 			return
@@ -264,6 +287,16 @@ func (h *stackHandler) lifecycle(w http.ResponseWriter, r *http.Request, action 
 		writeStackLookupError(w, name, err)
 		return
 	}
+	checkedTag := ""
+	if observed := r.Header.Get(planstate.Header); action == "up" && observed != "" {
+		now, e := planstate.Tag(stack, h.agent.Dill())
+		if e != nil || now != observed {
+			w.Header().Set("X-Brine-Plan-Stale", "true")
+			writeError(w, http.StatusPreconditionFailed, "Inputs changed or unavailable. Plan again; deployment was not started.")
+			return
+		}
+		checkedTag = now
+	}
 	if checkEngine && !h.ensureRuntimeEngine(w, stack) {
 		return
 	}
@@ -271,6 +304,11 @@ func (h *stackHandler) lifecycle(w http.ResponseWriter, r *http.Request, action 
 	defer cancel()
 	if h.history != nil {
 		writeError(w, http.StatusServiceUnavailable, "Alpha operation history is disabled")
+		return
+	}
+	ctx, attempt, err := h.observeLocalAttempt(ctx, r, stack, action, checkedTag)
+	if err != nil {
+		writeError(w, http.StatusServiceUnavailable, "Local attempt evidence unavailable; no operation started")
 		return
 	}
 	w.Header().Set("Content-Type", "text/plain; charset=utf-8")
@@ -284,7 +322,9 @@ func (h *stackHandler) lifecycle(w http.ResponseWriter, r *http.Request, action 
 	}
 	defer fw.Finish()
 	w.WriteHeader(http.StatusOK)
-	writeActionStatus(fw, action, run(ctx, stack.PklPath, fw))
+	result := run(ctx, stack.PklPath, fw)
+	attempt.writeWarning(fw)
+	writeActionStatus(fw, action, result)
 }
 
 func (h *stackHandler) up(w http.ResponseWriter, r *http.Request) {
@@ -321,12 +361,16 @@ func (h *stackHandler) teardown(w http.ResponseWriter, r *http.Request) {
 	if !h.qualifiedActionAllowed(w, r) {
 		return
 	}
-	force, ok := decodeStackActionOption[bool](w, r, "force", maxStackActionOptionsBytes)
+	confirmation, ok := decodeStackActionOption[string](w, r, "confirm", maxStackActionOptionsBytes)
 	if !ok {
 		writeError(w, http.StatusBadRequest, "invalid request body")
 		return
 	}
 	name := chi.URLParam(r, "name")
+	if name == "" || confirmation != name {
+		writeError(w, http.StatusConflict, "Teardown requires exact stack-name confirmation; no operation started")
+		return
+	}
 	unlock, admitted := h.admitStack(w, r, name)
 	if !admitted {
 		return
@@ -346,6 +390,11 @@ func (h *stackHandler) teardown(w http.ResponseWriter, r *http.Request) {
 	}
 	ctx, cancel := httpx.Detached(r.Context(), h.deployTimeout)
 	defer cancel()
+	ctx, attempt, err := h.observeLocalAttempt(ctx, r, stack, "teardown", "")
+	if err != nil {
+		writeError(w, http.StatusServiceUnavailable, "Local attempt evidence unavailable; no operation started")
+		return
+	}
 	w.Header().Set("Content-Type", "text/plain; charset=utf-8")
 	fw, observerErr := newOutputObserver(w)
 	if observerErr != nil {
@@ -354,7 +403,9 @@ func (h *stackHandler) teardown(w http.ResponseWriter, r *http.Request) {
 	}
 	defer fw.Finish()
 	w.WriteHeader(http.StatusOK)
-	writeActionStatus(fw, "teardown", h.agent.Dill().Teardown(ctx, stack.PklPath, force, fw))
+	result := h.agent.Dill().Teardown(ctx, stack.PklPath, fw)
+	attempt.writeWarning(fw)
+	writeActionStatus(fw, "teardown", result)
 }
 
 func (h *stackHandler) plan(w http.ResponseWriter, r *http.Request) {
@@ -460,6 +511,8 @@ func (h *stackHandler) getFile(w http.ResponseWriter, r *http.Request) {
 }
 
 func (h *stackHandler) writeFile(w http.ResponseWriter, r *http.Request) {
+	checkpoint, release := h.beginSourceSave(r)
+	defer release()
 	name := chi.URLParam(r, "name")
 	unlock, admitted := h.admitStack(w, r, name)
 	if !admitted {
@@ -478,10 +531,13 @@ func (h *stackHandler) writeFile(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadRequest, err.Error())
 		return
 	}
+	checkpoint(w, name)
 	w.WriteHeader(http.StatusNoContent)
 }
 
 func (h *stackHandler) deleteFile(w http.ResponseWriter, r *http.Request) {
+	checkpoint, release := h.beginSourceSave(r)
+	defer release()
 	name := chi.URLParam(r, "name")
 	unlock, admitted := h.admitStack(w, r, name)
 	if !admitted {
@@ -493,10 +549,13 @@ func (h *stackHandler) deleteFile(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadRequest, err.Error())
 		return
 	}
+	checkpoint(w, name)
 	w.WriteHeader(http.StatusNoContent)
 }
 
 func (h *stackHandler) setEntrypoint(w http.ResponseWriter, r *http.Request) {
+	checkpoint, release := h.beginSourceSave(r)
+	defer release()
 	name := chi.URLParam(r, "name")
 	unlock, admitted := h.admitStack(w, r, name)
 	if !admitted {
@@ -514,6 +573,7 @@ func (h *stackHandler) setEntrypoint(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadRequest, err.Error())
 		return
 	}
+	checkpoint(w, name)
 	w.WriteHeader(http.StatusNoContent)
 }
 
@@ -553,7 +613,7 @@ func (h *stackHandler) createFromGit(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadGateway, "Git stack creation failed; check the stack name before retrying")
 		return
 	}
-	writeJSON(w, http.StatusCreated, stack)
+	writeJSON(w, http.StatusCreated, stackReadMetadata(stack))
 }
 
 // gitInfo returns the git source configuration and sync status.
@@ -741,12 +801,4 @@ func (h *stackHandler) gitUpdateSource(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	writeJSON(w, http.StatusOK, &src)
-}
-
-// lockStack shares the same coordinator with Git sync and secret previews.
-func (h *stackHandler) lockStack(name string) func() {
-	if h.agent == nil || h.agent.Dill() == nil {
-		return func() {}
-	}
-	return h.agent.Dill().LockStack(name)
 }

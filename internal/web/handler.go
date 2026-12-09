@@ -8,28 +8,40 @@ import (
 
 	"github.com/umayr/brine/internal/agent"
 	"github.com/umayr/brine/internal/auth"
+	"github.com/umayr/brine/internal/brokerapp"
 	"github.com/umayr/brine/internal/config"
 	"github.com/umayr/brine/internal/git"
+	"github.com/umayr/brine/internal/localattempts"
 	"github.com/umayr/brine/internal/projectreview"
 	"github.com/umayr/brine/internal/store"
+	"github.com/umayr/brine/internal/webhooks"
 )
 
 // Handler holds shared dependencies for all web handlers.
 type Handler struct {
-	agent            agent.Agent
-	store            store.StackStore
-	recipes          store.RecipeStore
-	git              *git.Runner
-	auth             *auth.Authenticator
-	dev              bool // read templates and static files from the source tree
-	devFS            fs.FS
-	engine           string
-	deployTimeout    time.Duration
-	stagingConfig    *config.Config
-	stagingStore     *projectreview.Store
-	stagingAdmission chan struct{}
-	stagingLifecycle *stagingLifecycle
-	remoteEnabled    bool
+	agent             agent.Agent
+	store             store.StackStore
+	recipes           store.RecipeStore
+	git               *git.Runner
+	auth              *auth.Authenticator
+	dev               bool // read templates and static files from the source tree
+	devFS             fs.FS
+	engine            string
+	deployTimeout     time.Duration
+	stagingConfig     *config.Config
+	stagingStore      *projectreview.Store
+	stagingAdmission  chan struct{}
+	stagingLifecycle  *stagingLifecycle
+	remoteEnabled     bool
+	localConsole      *localConsole
+	sourceHistory     *sourceHistoryAccess
+	localAttempts     *localattempts.Store
+	webhooks          *webhooks.Service
+	webhookDispatcher webhooks.TriggerDispatcher
+	broker            *brokerapp.Service
+	brokerController  *brokerapp.Controller
+	brokerTargets     brokerTargetOpener
+	brokerObserver    brokerapp.ExecutionObserver
 
 	mu sync.RWMutex
 	ts *templateSet // cached template set (nil in dev mode)
@@ -50,8 +62,30 @@ func New(ag agent.Agent, st store.StackStore, rs store.RecipeStore, gr *git.Runn
 	}
 }
 
+// EnableBroker is startup-only, before requests are served.
+func (h *Handler) EnableBroker(service *brokerapp.Service) {
+	h.broker = service
+	if service.Enabled() {
+		h.brokerController, _ = brokerapp.NewController(service, h.brokerGuard)
+		if h.brokerController != nil {
+			h.brokerController.SetExecutionObserver(h.brokerObserver)
+		}
+	}
+}
+
+// SetBrokerExecutionObserver is startup-only and preserves initialization order.
+func (h *Handler) SetBrokerExecutionObserver(observer brokerapp.ExecutionObserver) {
+	h.brokerObserver = observer
+	if h.brokerController != nil {
+		h.brokerController.SetExecutionObserver(observer)
+	}
+}
+
 // EnableRemoteNavigation is called before serving after successful remote initialization.
 func (h *Handler) EnableRemoteNavigation() { h.remoteEnabled = true }
+
+// EnableLocalAttemptHistory is startup-only; the caller owns the open store.
+func (h *Handler) EnableLocalAttemptHistory(s *localattempts.Store) { h.localAttempts = s }
 
 // templates returns the parsed template set, using the cache unless in dev mode.
 func (h *Handler) templates() (*templateSet, error) {
