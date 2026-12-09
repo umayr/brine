@@ -9,8 +9,12 @@ def child(args, **kwargs):
         proc.terminate(); proc.wait(timeout=10)
 
 def main():
-    engine = os.environ['BRINE_PROCEDURE_TEST_CONTEXT']
-    if not engine or engine == 'default': raise ValueError('dedicated engine required')
+    engine = os.environ.get('BRINE_PROCEDURE_TEST_CONTEXT')
+    if engine != 'colima-paired-fc-docker':
+        raise ValueError('qualification requires the colima-paired-fc-docker disposable context')
+    daemon = subprocess.check_output(['docker', '--context', engine, 'info', '--format', '{{.Name}} {{.Architecture}}'], text=True).strip()
+    if daemon != 'colima-paired-fc-docker aarch64':
+        raise ValueError('refusing unexpected qualification daemon')
     os.umask(0o077); binary = pathlib.Path('bin/procedure-browser/brine').absolute(); binary.parent.mkdir(parents=True, exist_ok=True)
     subprocess.run(['go','build','-o',binary,'./cmd/brine'],check=True)
     with tempfile.TemporaryDirectory(dir=pathlib.Path.home(),prefix='.brine-p-') as temp:
