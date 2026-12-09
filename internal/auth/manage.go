@@ -41,6 +41,8 @@ const (
 )
 
 type CredentialChange struct {
+	Member          *MemberGrant     `json:"member,omitempty"`
+	MemberID        string           `json:"member_id,omitempty"`
 	Scopes          []string         `json:"scopes,omitempty"`
 	KeyID           string           `json:"key_id,omitempty"`
 	TTLDays         int              `json:"ttl_days,omitempty"`
@@ -51,11 +53,13 @@ type CredentialChange struct {
 }
 
 type CredentialResult struct {
-	Key                 *KeySummary   `json:"key,omitempty"`
-	Keys                *[]KeySummary `json:"keys,omitempty"`
-	SignedOut           bool          `json:"signed_out,omitempty"`
-	Token               string        `json:"token,omitempty"`
-	DurabilityUncertain bool          `json:"durability_uncertain,omitempty"`
+	Members             *[]MemberSummary `json:"members,omitempty"`
+	InviteToken         string           `json:"invite_token,omitempty"`
+	Key                 *KeySummary      `json:"key,omitempty"`
+	Keys                *[]KeySummary    `json:"keys,omitempty"`
+	SignedOut           bool             `json:"signed_out,omitempty"`
+	Token               string           `json:"token,omitempty"`
+	DurabilityUncertain bool             `json:"durability_uncertain,omitempty"`
 }
 
 var (
@@ -89,7 +93,18 @@ func (a *Authenticator) ManageCredentials(r *http.Request, change CredentialChan
 	if change.Action != CreateScopedKey && (change.Scopes != nil || change.TTLDays != 0) || change.Action != RevokeScopedKey && change.KeyID != "" {
 		return result, ErrCredentialInput
 	}
+	memberAction := change.Action == "invite_member" || change.Action == "list_members" || change.Action == "remove_member"
+	if (change.Member != nil) != (change.Action == "invite_member") || (change.MemberID != "") != (change.Action == "remove_member") {
+		return result, ErrCredentialInput
+	}
 	switch change.Action {
+	case "invite_member", "list_members", "remove_member":
+		if m.fields != (ManagedFields{true, true, true}) {
+			return result, ErrCredentialManaged
+		}
+		if change.Username != nil || change.NewPassword != "" {
+			return result, ErrCredentialInput
+		}
 	case CreateScopedKey, ListScopedKeys, RevokeScopedKey:
 		if m.fields != (ManagedFields{true, true, true}) {
 			return result, ErrCredentialManaged
@@ -127,7 +142,7 @@ func (a *Authenticator) ManageCredentials(r *http.Request, change CredentialChan
 	}
 	a.mu.Lock()
 	sess := a.sessions[cookie.Value]
-	validSession := sess != nil && a.now().Before(sess.expires) && r.Context().Err() == nil &&
+	validSession := sess != nil && sess.memberID == "" && a.now().Before(sess.expires) && r.Context().Err() == nil &&
 		subtle.ConstantTimeCompare([]byte(a.CSRFFor(r)), []byte(sess.csrf)) == 1
 	login := a.login
 	digest := m.digest
@@ -187,6 +202,9 @@ func (a *Authenticator) ManageCredentials(r *http.Request, change CredentialChan
 	var stored Credentials
 	if err != nil || !exists || sha256.Sum256(data) != digest || json.Unmarshal(data, &stored) != nil {
 		return result, ErrCredentialUnavailable
+	}
+	if memberAction {
+		return a.manageMember(state, change)
 	}
 	if keyManagementAction(change.Action) {
 		return a.manageKey(state, change)
