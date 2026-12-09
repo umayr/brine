@@ -13,15 +13,32 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 25
     steps:
+      - name: Record hosted native Docker identity before checkout
+        working-directory: ${{ runner.temp }}
+        run: |
+          set -euo pipefail
+          test "$RUNNER_ENVIRONMENT" = github-hosted
+          test "$(uname -sm)" = 'Linux x86_64'
+          test ! -e /.dockerenv
+          test -S /var/run/docker.sock
+          test "$(stat -c %u /var/run/docker.sock)" = 0
+          native=$(systemctl show docker --property MainPID --value)
+          [[ $native =~ ^[1-9][0-9]*$ && $(stat -c %u "/proc/$native") == 0 ]]
+          id=$(docker --host unix:///var/run/docker.sock info --format '{{.ID}}')
+          [[ $id =~ ^[A-Za-z0-9][A-Za-z0-9:-]{7,127}$ ]]
+          echo "::add-mask::$id"
+          echo "BRINE_VAULT_TEST_DAEMON=$id" >> "$GITHUB_ENV"
       - uses: actions/checkout@v4
         with:
           path: brine
-      - name: Checkout Dill v0.13.1 toolchain definition (not a binary build)
+          persist-credentials: false
+      - name: Checkout Dill v0.17.0 toolchain definition (not a binary build)
         uses: actions/checkout@v4
         with:
           repository: umayr/dill
-          ref: ee3810814ae90481e4faa47ffcc195b7a9f810bd
+          ref: e19ef1a75aca9d023447c7e4c8d07cee9e1fd01e
           path: dill
+          persist-credentials: false
       - uses: actions/setup-go@v5
         with:
           go-version-file: brine/go.mod
@@ -36,18 +53,18 @@ jobs:
       - name: Install pinned Pkl and verified released Dill
         working-directory: dill
         run: |
-          grep -qx 'ARG DILL_VERSION=0.13.1' ../brine/Dockerfile
+          grep -qx 'ARG DILL_VERSION=0.17.0' ../brine/Dockerfile
           python3 scripts/install-pkl.py "$RUNNER_TEMP/pkl"
           mkdir -p bin
-          curl -fsSL --retry 3 https://github.com/umayr/dill/releases/download/v0.13.1/dill-linux-amd64 -o bin/dill
-          curl -fsSL --retry 3 'https://github.com/umayr/dill/releases/download/v0.13.1/dill%400.13.1.zip' -o schema.zip
-          echo 'a792cf6095d106747cd3bb7b471205ec8f9a48087eae42114a2655d20355d902  bin/dill' | sha256sum -c
-          echo '2f2c1c622b9aa7f386c7d401bd912abe289a68554e1974da1bde0b6cceb6b413  schema.zip' | sha256sum -c
+          curl -fsSL --retry 3 https://github.com/umayr/dill/releases/download/v0.17.0/dill-linux-amd64 -o bin/dill
+          curl -fsSL --retry 3 'https://github.com/umayr/dill/releases/download/v0.17.0/dill%400.17.0.zip' -o schema.zip
+          echo 'b8eb56d4bec5d94b0da9f36df948c21fc3ec08ea2dfd0a6cd84a0c658f5c5117  bin/dill' | sha256sum -c
+          echo '3d7e20322d5f00ccdbc840db3e12f537f3d5295aeec114d640c681c8d2344c22  schema.zip' | sha256sum -c
           test "$(unzip -Z1 schema.zip)" = dill.pkl
           unzip -p schema.zip dill.pkl > released-dill.pkl
           cmp dill.pkl released-dill.pkl
           chmod 0700 bin/dill
-          test "$(bin/dill version)" = v0.13.1
+          test "$(bin/dill version)" = v0.17.0
       - name: Build web assets and browser tooling
         working-directory: brine
         run: |
@@ -102,5 +119,24 @@ jobs:
           sudo install -m 0700 "$GITHUB_WORKSPACE/dill/bin/dill" "$fixture/dill"
           sudo install -m 0700 "$RUNNER_TEMP/pkl" "$fixture/pkl"
           sudo install -m 0600 "$GITHUB_WORKSPACE/dill/released-dill.pkl" "$fixture/dill.pkl"
-          sudo env BRINE_BROKER_RUNTIME_TEST=1 BROKER_TEST_ROOT="$fixture" \
+          sudo env BRINE_BROKER_RUNTIME_TEST=1 BRINE_BROKER_TEST_COLD_COPY=1 BROKER_TEST_ROOT="$fixture" \
             "$fixture/brine-brokerapp.test" -test.run '^TestBrokerRuntimeLocalFile$' -test.v -test.timeout 300s
+      - name: Cold copy of disposable standalone Vault storage
+        working-directory: brine
+        timeout-minutes: 6
+        run: |
+          set -euo pipefail
+          test "${RUNNER_ENVIRONMENT:-}" = github-hosted
+          test "${GITHUB_ACTIONS:-}" = true
+          test -S /var/run/docker.sock
+          test "$(docker --host unix:///var/run/docker.sock info --format '{{.ID}}')" = "${BRINE_VAULT_TEST_DAEMON:?hosted daemon enrollment missing}"
+          docker --host unix:///var/run/docker.sock pull docker.io/hashicorp/vault@sha256:268bb80aa9c6d13d65fcfa05c0c268caca068952240a8087291a6ce0b66e3a10
+          fixture=$(sudo mktemp -d /srv/brine-vault-ci.XXXXXXXX)
+          sudo chmod 0700 "$fixture"
+          sudo install -m 0700 "$RUNNER_TEMP/brokerapp.test" "$fixture/brine-brokerapp.test"
+          sudo install -m 0700 "$GITHUB_WORKSPACE/dill/bin/dill" "$fixture/dill"
+          sudo install -m 0700 "$RUNNER_TEMP/pkl" "$fixture/pkl"
+          sudo install -m 0600 "$GITHUB_WORKSPACE/dill/released-dill.pkl" "$fixture/dill.pkl"
+          sudo env GITHUB_ACTIONS=true RUNNER_ENVIRONMENT=github-hosted BRINE_VAULT_TEST_DAEMON="$BRINE_VAULT_TEST_DAEMON" \
+            BRINE_BROKER_RUNTIME_TEST=1 BRINE_BROKER_TEST_VAULT_COLD_COPY=1 BROKER_TEST_ROOT="$fixture" \
+            "$fixture/brine-brokerapp.test" -test.run '^TestBrokerRuntimeLocalVaultColdCopy$' -test.v -test.timeout 300s

@@ -8,8 +8,16 @@ if [[ ${GITHUB_ACTIONS:-} != true || ${RUNNER_ENVIRONMENT:-} != github-hosted ||
 fi
 unset DOCKER_HOST DOCKER_CONTEXT
 d() { docker --context default "$@"; }
+specialized_pilot=false
+if [[ ${PILOT_PREPARED:-} == true || ${PILOT_METRICS:-} == true ]]; then
+  specialized_pilot=true
+  [[ ${PILOT_CANDIDATE:-} == true && ${PILOT_LEGACY_AGENT:-} != true ]]
+  [[ ${PILOT_PREPARED:-} != true || ${PILOT_METRICS:-} != true ]]
+  [[ -S /var/run/docker.sock ]]
+  [[ $(d info --format '{{.ID}}') == "${PILOT_NATIVE_DAEMON:?missing pre-checkout Docker identity}" ]]
+fi
 baseline=$(d ps -aq) || exit 1
-if [[ -n $baseline ]]; then
+if [[ -n $baseline && ${PILOT_PREPARED:-} != true ]]; then
   echo 'Refusing to run on a Docker daemon with existing containers.' >&2
   exit 1
 fi
@@ -22,7 +30,10 @@ if d volume inspect "$volume" >/dev/null 2>&1; then
 fi
 pilot_names=("$PILOT_RESOURCE_PREFIX-manual" "$PILOT_RESOURCE_PREFIX-pause" "$PILOT_RESOURCE_PREFIX-witness")
 for name in "${pilot_names[@]}"; do
-  if d network inspect "$name" >/dev/null 2>&1 || d volume inspect "$name" >/dev/null 2>&1; then
+  existing=$(d ps -aq --filter "label=dill.stack=$name")
+  # Refuse even an unlabelled or stopped conflicting managed container name.
+  if [[ -n $existing ]] || d container inspect "${name}_web" >/dev/null 2>&1 ||
+    d network inspect "$name" >/dev/null 2>&1 || d volume inspect "$name" >/dev/null 2>&1; then
     echo 'Refusing conflicting pilot resource name' >&2; exit 1
   fi
 done
@@ -48,10 +59,17 @@ dill_sha=e27c4e6597f5b8fd12518a82d2f3e59d87ca59625f43bbdda6cc47fa85943cc0
 pkl_sha=618f13955d755cafbfe8c9cba1d27635848cd49dbc6abffd398d2751db1231bf
 agent_version=0.8.1
 schema_sha=47a8dbdc127e947238308cb7a863122e6de128ee6d2e893c677d3117f36f0948
+candidate_version=0.17.0
+candidate_sha=b8eb56d4bec5d94b0da9f36df948c21fc3ec08ea2dfd0a6cd84a0c658f5c5117
 if [[ ${PILOT_CANDIDATE:-} == true ]]; then
-  agent_version=0.13.1
-  dill_sha=a792cf6095d106747cd3bb7b471205ec8f9a48087eae42114a2655d20355d902
-  schema_sha=2f2c1c622b9aa7f386c7d401bd912abe289a68554e1974da1bde0b6cceb6b413
+  agent_version=$candidate_version
+  dill_sha=$candidate_sha
+  schema_sha=3d7e20322d5f00ccdbc840db3e12f537f3d5295aeec114d640c681c8d2344c22
+  if [[ ${PILOT_LEGACY_AGENT:-} == true ]]; then
+    agent_version=0.13.1
+    dill_sha=a792cf6095d106747cd3bb7b471205ec8f9a48087eae42114a2655d20355d902
+    schema_sha=2f2c1c622b9aa7f386c7d401bd912abe289a68554e1974da1bde0b6cceb6b413
+  fi
 fi
 curl -fsSL --retry 3 "https://github.com/umayr/dill/releases/download/v${agent_version}/dill-linux-amd64" -o "$root/dill"
 curl -fsSL --retry 3 https://github.com/apple/pkl/releases/download/0.31.1/pkl-linux-amd64 -o "$root/pkl"
@@ -65,15 +83,15 @@ unzip -p "$root/schema.zip" dill.pkl > "$PILOT_SCHEMA"
 test -s "$PILOT_SCHEMA"
 chmod 700 "$root/dill" "$root/pkl"
 [[ $("$root/dill" version) == "v$agent_version" ]]
-# Historical image retains its original pair. Candidate uses its real released
-# pair and separately provisioned deployment custody; no monitor fallback.
-echo "Brine fixture image: $image; remote Dill agent sha256:$dill_sha"
+# Historical image retains its original pair. Candidate uses the current release
+# unless the job explicitly exercises the older agent. No monitor fallback.
+echo "Brine fixture image: $image; remote Dill agent v$agent_version sha256:$dill_sha"
 bundled_version=$agent_version
 bundled_sha=$dill_sha
 if [[ ${PILOT_CANDIDATE:-} == true ]]; then
   image=brine-hardening-candidate:local
-  bundled_version=0.13.1
-  bundled_sha=a792cf6095d106747cd3bb7b471205ec8f9a48087eae42114a2655d20355d902
+  bundled_version=$candidate_version
+  bundled_sha=$candidate_sha
   grep -qx "ARG DILL_VERSION=$bundled_version" Dockerfile
   d build -t "$image" .
   echo "Candidate image: $(d image inspect --format '{{.Id}}' "$image"); source: $(git rev-parse HEAD)"
@@ -83,6 +101,14 @@ fi
 [[ $(d run --rm --entrypoint /usr/local/bin/dill "$image" version) == "v$bundled_version" ]]
 [[ $(d run --rm --entrypoint sha256sum "$image" /usr/local/bin/dill | awk '{print $1}') == "$bundled_sha" ]]
 d pull docker.io/library/alpine:3.22
+if [[ ${PILOT_PREPARED:-} == true ]]; then
+  d pull docker.io/library/alpine:3.19
+  old_repo=$(d image inspect --format '{{index .RepoDigests 0}}' docker.io/library/alpine:3.19)
+  new_repo=$(d image inspect --format '{{index .RepoDigests 0}}' docker.io/library/alpine:3.22)
+  export PILOT_OLD_IMAGE="docker.io/library/alpine@${old_repo#*@}"
+  export PILOT_NEW_IMAGE="docker.io/library/alpine@${new_repo#*@}"
+  [[ $PILOT_OLD_IMAGE =~ @sha256:[a-f0-9]{64}$ && $PILOT_NEW_IMAGE =~ @sha256:[a-f0-9]{64}$ && $PILOT_OLD_IMAGE != "$PILOT_NEW_IMAGE" ]]
+fi
 mkdir -m 700 "$root"/{stages,catalog,coordination,operations}
 d volume create --label "brine.pilot=$PILOT_RESOURCE_PREFIX" "$volume" >/dev/null
 volume_created=true
@@ -113,14 +139,25 @@ printf '::add-mask::%s\n::add-mask::%s\n' "$BRINE_AUTH_PASSWORD" "$BRINE_API_TOK
 engine_id=$(< /proc/sys/kernel/random/uuid)
 daemon_id=$(d info --format '{{.ID}}')
 [[ -n $daemon_id ]] || { echo 'Disposable Docker daemon did not report an ID' >&2; exit 1; }
+if [[ $specialized_pilot == true ]]; then
+  [[ $daemon_id == "$PILOT_NATIVE_DAEMON" ]]
+fi
 agent=( "$root/dill" agent --https-dir "$root/agent" --https-listen "$PILOT_AGENT_ADDR"
         --engine-socket /var/run/docker.sock --engine-id "$engine_id" --generation 1
         --daemon-id "$daemon_id" --https-staging-root "$root/stages"
         --https-staging-catalog "$root/catalog" --https-preview-state "$root/coordination"
         --https-preview-pkl "$root/pkl" --https-apply-state "$root/operations" )
 if [[ ${PILOT_CANDIDATE:-} == true ]]; then
-  openssl rand -base64 32 | tr -- '+/' '-_' | tr -d '=\n' > "$root/deploy-token"
-  agent+=( --https-deploy-token-file "$root/deploy-token" )
+  fixture_deploy_token="$root/deploy-token"
+  if [[ ${PILOT_PREPARED:-} == true ]]; then
+    # Prepared startup rejects overlapping roots, including the parent of the
+    # deploy credential file. Keep credential custody in a sibling directory.
+    mkdir -m 700 "$root/agent-auth"
+    fixture_deploy_token="$root/agent-auth/deploy-token"
+  fi
+  openssl rand -base64 32 | tr -- '+/' '-_' | tr -d '=\n' > "$fixture_deploy_token"
+  agent+=( --https-deploy-token-file "$fixture_deploy_token" )
+  agent_base=("${agent[@]}")
   for grant in stage manifest preview journal journal-apply status fence remove-preview remove; do
     agent+=( --https-deploy-grant "$grant" )
   done
@@ -148,7 +185,7 @@ if [[ ${PILOT_CANDIDATE:-} == true ]]; then
   d run --rm -v "$volume:/data" "$image" --remote-registry-dir /data/remote \
     --remote-deploy-binding released-pilot > "$root/binding.json"
   mkdir -m 700 "$root/custody"
-  cp "$root/deploy-token" "$root/custody/deploy-token"
+  cp "$fixture_deploy_token" "$root/custody/deploy-token"
   node - "$root/binding.json" "$root/custody/index.json" <<'NODE'
 const fs=require('node:fs');
 const binding=JSON.parse(fs.readFileSync(process.argv[2],'utf8'));
@@ -169,10 +206,47 @@ NODE
   done
   curl -fsS "$PILOT_BRINE_URL/api/health" >/dev/null
 fi
+if [[ ${PILOT_PREPARED:-} == true ]]; then
+  node scripts/released-pair-pilot.cjs --prepared-seed
+  kill "$agent_pid"; wait "$agent_pid" || [[ $? == 143 ]]; unset agent_pid
+  mkdir -m 700 "$root/prepared"
+  agent=("${agent_base[@]}" --https-prepared-store "$root/prepared")
+  for grant in stage manifest preview journal status candidate-prepare candidate-apply; do
+    agent+=( --https-deploy-grant "$grant" )
+  done
+  start_prepared_agent() {
+    "${agent[@]}" > "$root/agent-prepared.log" 2>&1 &
+    agent_pid=$!
+    for _ in {1..30}; do
+      if ! kill -0 "$agent_pid" 2>/dev/null; then
+        echo 'Prepared agent exited during startup' >&2
+        # Report only known fixed diagnostics, not raw agent output.
+        grep -oE 'prepared candidate store must be separate from other agent state|prepared (candidate store|toolchain) unavailable|HTTPS deploy grant requires its configured backend' "$root/agent-prepared.log" >&2 || true
+        exit 1
+      fi
+      if curl -ksS --max-time 1 "https://$PILOT_AGENT_ADDR/" >/dev/null 2>&1; then return; fi
+      sleep 1
+    done
+    return 1
+  }
+  start_prepared_agent
+  node scripts/released-pair-pilot.cjs --prepared-apply
+  kill "$agent_pid"; wait "$agent_pid" || [[ $? == 143 ]]; unset agent_pid
+  node scripts/released-pair-pilot.cjs --prepared-offline
+  start_prepared_agent
+  node scripts/released-pair-pilot.cjs --prepared-restart
+  exit
+fi
 node scripts/released-pair-pilot.cjs
 kill "$agent_pid"
 wait "$agent_pid" || [[ $? == 143 ]]
 unset agent_pid
+if [[ ${PILOT_CANDIDATE:-} == true ]]; then
+  node scripts/released-pair-pilot.cjs --while-agent-offline
+fi
+# The metrics job qualifies sampling and outage only; the released candidate
+# job separately covers journal restart, cold custody and managed removal.
+if [[ ${PILOT_METRICS:-} == true ]]; then exit 0; fi
 "${agent[@]}" > "$root/agent-restart.log" 2>&1 &
 agent_pid=$!
 for _ in {1..30}; do

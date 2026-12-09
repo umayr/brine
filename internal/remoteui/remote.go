@@ -202,6 +202,10 @@ func (h *Handler) serve(w http.ResponseWriter, r *http.Request) {
 		var cancelRead context.CancelFunc
 		ctx, cancelRead = context.WithTimeout(ctx, duration)
 		defer cancelRead()
+	} else if r.Method == http.MethodGet && (r.URL.Path == containerMemoryPath || r.URL.Path == containerMetricsPath) {
+		var cancelRead context.CancelFunc
+		ctx, cancelRead = context.WithTimeout(ctx, 8*time.Second)
+		defer cancelRead()
 	} else if r.Method == http.MethodPost && r.URL.Path == "/remote/logs" {
 		follow := r.PostForm.Get("follow") == "yes"
 		duration := 15 * time.Second
@@ -240,7 +244,8 @@ func (h *Handler) serve(w http.ResponseWriter, r *http.Request) {
 	w = &sessionWriter{ResponseWriter: w, ctx: ctx}
 	// The protected dispatcher requires this capability. The lease surrounds
 	// rendering and streaming, not merely the backend method call.
-	needsLease := p.Inventory ||
+	readingSample := (r.URL.Path == containerMemoryPath || r.URL.Path == containerMetricsPath) && r.Method == http.MethodGet && p.Host != "" && safeText(p.Host) && fullID(p.Container)
+	needsLease := p.Inventory || readingSample ||
 		r.URL.Path == "/remote/inspect" && r.Method == http.MethodGet && p.Host != "" && fullID(p.Container) ||
 		r.URL.Path == "/remote/logs" && r.Method == http.MethodPost && auth.CookieAuthenticated(r) && p.Host != "" && fullID(p.Container)
 	if needsLease {
@@ -389,6 +394,16 @@ func (h *Handler) serve(w http.ResponseWriter, r *http.Request) {
 			p.Inspection = &item
 		}
 		h.render(w, p)
+		return
+	case containerMemoryPath, containerMetricsPath:
+		if !readingSample {
+			break
+		}
+		if r.URL.Path == containerMemoryPath {
+			h.writeContainerMemory(ctx, w, p.Host, p.Container)
+		} else {
+			h.writeContainerMetrics(ctx, w, p.Host, p.Container)
+		}
 		return
 	case "/remote/logs":
 		if r.Method != http.MethodPost || p.Host == "" || !fullID(p.Container) {

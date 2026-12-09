@@ -33,7 +33,11 @@ Upgrade the Dill agent before deploying new Git commits: journal-bound submissio
 
 From a verified target’s container inspection, **Show last 100 log lines** requests a bounded tail from the agent. Select **Follow live logs** before requesting the tail to also follow new output, for at most five minutes. Stop or leave the page to close the read. If the connection fails, any displayed output is incomplete. Start a new read explicitly after the target is reachable. It replaces the old view with a fresh tail; it does not resume from a cursor or prove there were no gaps. Brine does not archive remote container logs. Older output depends on the target’s logging driver and retention.
 
-The bundled Dill v0.13.1 agent does not provide the qualified read-only live metrics integration tracked in [Dill #150](https://github.com/umayr/dill/issues/150). Resource limits in remote inspection are not measurements of current use; the local Docker metrics view is separate.
+## Remote container metrics
+
+On a Linux Docker HTTPS monitor agent advertising `container-memory-v1` (including Dill v0.15.0), **Refresh memory** requests one snapshot for the selected managed container. It shows raw Docker memory usage in bytes and the engine observation time. Older agents report unsupported. Brine does not poll or retain remote samples beyond the current page. Resource limits in inspection are not usage measurements.
+
+On an agent advertising `container-metrics-v1` (including Dill v0.17.0), **Refresh metrics** explicitly requests CPU usage relative to one logical core, raw memory bytes, cumulative network RX/TX bytes, and the engine observation time. Individual readings may be unavailable; a failed refresh does not replace the previous reading with zero. This is a separate monitor read with no polling, rates or retained history. See [prepared remote updates](control-plane-recovery.md#prepared-remote-updates) for the separately provisioned write path.
 
 ## Verification
 

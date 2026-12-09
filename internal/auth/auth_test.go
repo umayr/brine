@@ -235,13 +235,33 @@ func TestSessionExpiry(t *testing.T) {
 	h := protectedHandler(a)
 	cookie := doLogin(t, a, "admin", "secret", "").Cookies()[0]
 
-	a.now = func() time.Time { return time.Now().Add(2 * time.Minute) }
+	// The deadline itself is already expired, just as it is for a submission lease.
+	expires := a.sessions[cookie.Value].expires
+	a.now = func() time.Time { return expires }
 	req := httptest.NewRequest(http.MethodGet, "/", nil)
 	req.AddCookie(cookie)
 	rec := httptest.NewRecorder()
 	h.ServeHTTP(rec, req)
 	if rec.Code != http.StatusFound {
 		t.Errorf("expired session = %d, want 302 to login", rec.Code)
+	}
+	if _, exists := a.sessions[cookie.Value]; exists {
+		t.Error("expired session was not removed")
+	}
+}
+
+func TestSessionPruneAtDeadline(t *testing.T) {
+	a := newTestAuth(t, Config{SessionTTL: time.Minute})
+	cookie := doLogin(t, a, "admin", "secret", "").Cookies()[0]
+	sess := a.sessions[cookie.Value]
+	a.now = func() time.Time { return sess.expires }
+	a.mu.Lock()
+	a.pruneLocked()
+	a.mu.Unlock()
+	select {
+	case <-sess.done:
+	default:
+		t.Fatal("pruning at expiry did not revoke the session")
 	}
 }
 

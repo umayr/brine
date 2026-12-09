@@ -1,6 +1,6 @@
 # Broker runtime qualification
 
-The Dockerfile now bundles **Dill v0.13.1** with **Pkl 0.31.1**. The earlier broker-runtime baseline below used 0.12.0. Separately, `TestBrokerWebhookProductionBrowser` now qualifies the real file-provider/local-Docker operator path through the production CLI on published 0.13.0, including signed HTTPS notifications and protected-source denials; it does not claim every earlier backend/provider combination has been rerun. The paired CI workflow
+The Dockerfile now bundles **Dill v0.17.0** with **Pkl 0.31.1**. The earlier broker-runtime baseline below used 0.12.0. Separately, `TestBrokerWebhookProductionBrowser` now qualifies the real file-provider/local-Docker operator path through the production CLI on published 0.13.0, including signed HTTPS notifications and protected-source denials; it does not claim every earlier backend/provider combination has been rerun. The paired CI workflow
 verifies the released Dill binary/schema against pinned SHA-256 digests, exercises
 Brine's released runner and authenticated browser fixtures, and runs an actual
 native disposable Docker lifecycle. Image smoke tests verify packaged executable
@@ -140,6 +140,12 @@ certificate proxy. No provider value or session credential is printed/exported.
   Do not generalize to privileged services, jobs/hooks, custom child maps, dynamic
   leases, destructive cleanup or automatic rollout.
 
+
+## Rerun the native Infisical provider check
+
+From the Brine checkout, run `BRINE_DISPOSABLE_DOCKER_CONTEXT=<dedicated-context> bash scripts/qualify-infisical.sh`. Use a disposable Linux Docker engine and Compose v2+; the harness pulls public images. It provisions a digest-pinned Infisical 0.167.16, PostgreSQL and Redis on a unique internal network, with no published ports or host mounts. It creates its own organization, project and viewer machine identity, runs the Go provider in the same network namespace, then removes the Compose project and volumes. It does not accept an existing provider URL or account.
+
+The assertions exercise Universal Auth through a fixture TLS terminator, read an exact pinned revision, distinguish a missing secret, revoke the client secret, then require denial with no value returned. This is provider qualification; it does not perform a browser deploy or verify broker recovery. See the separate operator-path evidence below.
 
 ## Separately hosted Infisical integration
 
