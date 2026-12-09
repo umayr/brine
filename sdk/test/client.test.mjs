@@ -16,6 +16,20 @@ test('lists stacks with bearer authorization and validates fields', async () => 
   finally { globalThis.fetch = prior; }
 });
 
+test('recipe inventory uses its own endpoint and rejects incomplete metadata', async () => {
+  const prior = globalThis.fetch;
+  try {
+    globalThis.fetch = async (url, init) => {
+      assert.equal(url.pathname, '/api/recipes');
+      assert.equal(init.redirect, 'error');
+      return Response.json(null);
+    };
+    assert.deepEqual(await client().listRecipes(), []);
+    globalThis.fetch = async () => Response.json([{name:'wrong shape',entrypoint:'compose.pkl'}]);
+    await assert.rejects(client().listRecipes(), BrineApiError);
+  } finally { globalThis.fetch = prior; }
+});
+
 test('null means empty and malformed fields are rejected', async () => {
   const prior = globalThis.fetch;
   globalThis.fetch = async () => Response.json(null);

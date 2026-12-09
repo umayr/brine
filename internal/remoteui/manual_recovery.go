@@ -28,7 +28,8 @@ func (h *Deployment) manualClear(stack string) bool {
 // Called only after interactive authentication, CSRF and submission lease.
 // Fencing cannot submit or replay an engine operation.
 func (h *Deployment) recoverManual(ctx context.Context, w http.ResponseWriter, r *http.Request, p *deploymentPage) {
-	if r.PostForm.Get("confirm") != "check-and-fence" {
+	confirm := r.PostForm.Get("confirm")
+	if confirm != "check-and-fence" && confirm != "verify-prepared-status" {
 		http.Error(w, "Explicit recovery confirmation required", 400)
 		return
 	}
@@ -40,6 +41,11 @@ func (h *Deployment) recoverManual(ctx context.Context, w http.ResponseWriter, r
 	intent, err := intents.GetManualIntent(p.ID)
 	if err != nil || intent.Host != p.Host {
 		http.Error(w, deploymentStatusUnavailable, 409)
+		return
+	}
+	prepared := intent.Mode == store.ManualPreparedUpdate
+	if prepared != (confirm == "verify-prepared-status") {
+		http.Error(w, "Recovery confirmation does not match the saved operation; no target request sent", http.StatusConflict)
 		return
 	}
 	release, ok := h.gitAdmission.try(intent.Stack)
@@ -67,8 +73,29 @@ func (h *Deployment) recoverManual(ctx context.Context, w http.ResponseWriter, r
 		return
 	}
 	defer c.Close()
-	result, err := c.FenceDeployment(ctx, epoch, intent.Request, intent.Stack, intent.Journal)
 	p.Stack = intent.Stack
+	if prepared {
+		p.PreparedRecover = !intent.Resolved
+		result, err := c.JournalDeploymentStatus(ctx, epoch, intent.Request, intent.Stack, intent.Journal)
+		if err != nil || !preparedStatusMatches(result) {
+			p.Error = deploymentStatusUnavailable
+		} else {
+			p.Status = &result
+			if !intent.Resolved {
+				switch {
+				case !preparedStatusSettled(result):
+					p.Error = "Prepared update remains blocked. Inspect the original target; no operation was retried."
+				case intents.ResolveManualIntent(intent) != nil:
+					p.Error = "Verified terminal result, but recovery storage could not be updated. The stack remains blocked."
+				default:
+					p.PreparedRecover = false
+				}
+			}
+		}
+		h.render(w, *p)
+		return
+	}
+	result, err := c.FenceDeployment(ctx, epoch, intent.Request, intent.Stack, intent.Journal)
 	if err != nil {
 		p.Error = deploymentStatusUnavailable
 		h.render(w, *p)
@@ -88,6 +115,16 @@ func (h *Deployment) recoverManual(ctx context.Context, w http.ResponseWriter, r
 		p.Error = "Outcome remains unresolved. Inspect the original target; no operation was retried."
 	}
 	h.render(w, *p)
+}
+
+// Exact request, stack and journal are checked by JournalDeploymentStatus.
+// A lifecycle result or a fence tombstone is not prepared execution evidence.
+func preparedStatusMatches(result agentclient.DeploymentStatus) bool {
+	return result.Action == "" && result.State != "not-admitted"
+}
+
+func preparedStatusSettled(result agentclient.DeploymentStatus) bool {
+	return result.State == "succeeded" && result.Effects == "complete" || result.State == "failed" && result.Effects == "none"
 }
 
 // Only the authenticated inspection path may reconcile an uncertain lifecycle

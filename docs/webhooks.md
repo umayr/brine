@@ -1,6 +1,12 @@
 # Webhooks
 
-Brine owns event delivery and automation admission; Dill owns planning and execution. The current Dockerfile bundles Dill **0.15.0** with Pkl **0.31.1**. An accepted request, a delivered notification, and a successful execution are three independent facts.
+Brine owns event delivery and automation admission; Dill owns planning and execution. The current Dockerfile bundles Dill **0.17.0** with Pkl **0.31.1**. An accepted request, a delivered notification, and a successful execution are three independent facts.
+
+## Daily stack operations
+
+On a manager configured for webhooks, open **Settings → Webhooks → Incoming triggers → Create trigger**. Choose a stack, target and action, then set **Local time** and an IANA **Time zone**. Review the time and grant before confirming. Leave time blank for an ordinary signed webhook. A daily schedule has no usable incoming URL or signing credential. To change between scheduled and signed invocation, create a new grant. Both use the same target admission, expiry, queue and inspection rules; scheduling a deploy cannot approve it.
+
+The worker considers only a newly observed minute. It does not backfill missed minutes while stopped or busy, or dispatch late if revalidation crosses the minute boundary. A spring-forward gap is skipped and a repeated fall-back minute shares one local-date idempotency key. **Recent requests** shows observed slots, including conflicts with running, unknown or awaiting-review work. A queued schedule cancelled by restart is not replayed. Unobserved slots or a full history store do not produce a new history record. Edit, disable or delete to cancel queued work; an already admitted operation can finish. This mode schedules built-in actions only, not scripts.
 
 ## Enablement and key custody
 

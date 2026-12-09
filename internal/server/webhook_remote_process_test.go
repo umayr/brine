@@ -35,7 +35,17 @@ import (
 )
 
 // Explicit opt-in: this mutates ONLY the disposable daemon supplied by the caller.
-func TestSignedIncomingRemoteLifecycle(t *testing.T) {
+func TestSignedIncomingRemoteLifecycle(t *testing.T) { qualifyRemoteLifecycle(t, false) }
+
+func TestDailyRemoteRestart(t *testing.T) {
+	if os.Getenv("BRINE_REAL_DAILY_RESTART") != "1" {
+		t.Skip("requires explicit wall-clock qualification")
+	}
+	qualifyRemoteLifecycle(t, true)
+}
+
+func qualifyRemoteLifecycle(t *testing.T, daily bool) {
+	t.Helper()
 	if os.Getenv("BRINE_REAL_INCOMING_LIFECYCLE") != "1" {
 		t.Skip("requires explicit disposable Linux runtime qualification")
 	}
@@ -711,6 +721,62 @@ config {
 			}
 		}
 		t.Logf("signed %s completed; Settings session+CSRF, head, runtime and dedup verified", action)
+	}
+	if daily {
+		// Observe the production worker crossing a real minute boundary. Never
+		// call its enqueue method or send a signed ingress request for this grant.
+		observed := time.Now()
+		due := observed.UTC().Add(65 * time.Second).Truncate(time.Minute)
+		body, err := json.Marshal(webhooks.Trigger{Name: "daily fixture restart", Enabled: true, StackID: option.StackID, TargetID: option.TargetID, Action: "restart", Schedule: &webhooks.DailySchedule{At: due.Format("15:04"), Zone: "UTC"}})
+		if err != nil {
+			t.Fatal(err)
+		}
+		req, err := http.NewRequestWithContext(ctx, "POST", httpServer.URL+"/api/webhooks/triggers", bytes.NewReader(body))
+		if err != nil {
+			t.Fatal(err)
+		}
+		req.Header.Set("Content-Type", "application/json")
+		req.Header.Set("X-CSRF-Token", csrf)
+		resp, err := browser.Do(req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var grant struct {
+			Trigger webhooks.Trigger
+			Secret  string
+		}
+		err = json.NewDecoder(resp.Body).Decode(&grant)
+		resp.Body.Close()
+		if err != nil || resp.StatusCode != 201 || grant.Trigger.ID == "" || grant.Secret != "" {
+			t.Fatal("daily grant creation failed", resp.StatusCode, err)
+		}
+		t.Logf("scheduled fixture restart in %s", time.Until(due).Round(time.Second))
+		for {
+			rows, err := svc.Requests(ctx, grant.Trigger.ID)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if len(rows) == 1 && rows[0].Status == "completed" {
+				if rows[0].IdempotencyKey != "daily:"+due.Format("2006-01-02") || rows[0].Outcome != "success" || !rows[0].CreatedAt.UTC().Truncate(time.Minute).Equal(due) {
+					t.Fatal("incorrect scheduled result", rows[0].Status, rows[0].Reason)
+				}
+				break
+			}
+			if len(rows) == 1 && rows[0].Status != "accepted" && rows[0].Status != "running" {
+				t.Fatalf("unexpected daily restart status %s reason %s", rows[0].Status, rows[0].Reason)
+			}
+			if len(rows) > 1 || time.Now().After(due.Add(25*time.Second)) {
+				now := time.Now()
+				t.Fatalf("daily restart not completed: rows=%d due=%s now=%s wall elapsed=%s monotonic elapsed=%s", len(rows), due, now.UTC(), now.UTC().Sub(observed.UTC()), now.Sub(observed))
+			}
+			time.Sleep(100 * time.Millisecond)
+		}
+		running, current := inspect()
+		if !running || current == started {
+			t.Fatal("daily restart did not change running container start time")
+		}
+		t.Log("daily UTC restart: production minute tick, persisted slot and actual target restart verified")
+		return // Independent fixture; the signed-only test retains its original lineage and stage lifetime.
 	}
 	if responseLoss != nil {
 		qualifyUnknownRecovery(t, ctx, server, fs, svc, stack, httpServer.URL, csrf, browser, option, responseLoss, lastTrigger, lastSecret, inspect)

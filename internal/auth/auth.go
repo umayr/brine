@@ -45,6 +45,8 @@ type Config struct {
 
 // Authenticator validates credentials and guards HTTP handlers.
 type Authenticator struct {
+	recovery  recoverySender // configured before the server starts
+	mailSlots chan struct{}
 	// mu protects the live login, token, file digest, and sessions.
 	login      loginCredential
 	tokenHash  [sha256.Size]byte
@@ -58,15 +60,18 @@ type Authenticator struct {
 	delay time.Duration // failed-login delay (tests set this to 0)
 	now   func() time.Time
 
-	mu          sync.Mutex
-	sessions    map[string]*session
-	attemptMu   sync.Mutex // independent of session operations
-	attempts    map[string]*attempt
-	expirations attemptHeap
-	derivations chan struct{} // bounds concurrent password checks across all clients
+	mu           sync.Mutex
+	sessions     map[string]*session
+	memberWrites map[string]int // protected by mu; admitted lifecycle handlers by stable member ID
+	attemptMu    sync.Mutex     // independent of session operations
+	attempts     map[string]*attempt
+	expirations  attemptHeap
+	derivations  chan struct{} // bounds concurrent password checks across all clients
 }
 
 type session struct {
+	memberEpoch [sha256.Size]byte // fingerprint of salt at login, not a password verifier
+	memberID    string
 	// submission serializes logout with the start and completion of an authorized transfer.
 	submission chan struct{}
 	done       chan struct{} // closed under a.mu when the session is revoked
@@ -193,8 +198,15 @@ func (a *Authenticator) Middleware(next http.Handler) http.Handler {
 
 		sess := a.sessionFromRequest(r)
 		if sess != nil {
+			if r.URL.Path == "/member/recovery" {
+				r.Body = http.MaxBytesReader(w, r.Body, 4096)
+			}
 			if requiresCSRF(r.Method) && !a.checkCSRF(r, sess) {
 				writeJSONError(w, http.StatusForbidden, "invalid or missing CSRF token")
+				return
+			}
+			if sess.memberID != "" {
+				a.serveMember(w, r, sess, next)
 				return
 			}
 			next.ServeHTTP(w, r.WithContext(withInfo(r.Context(), requestInfo{
@@ -252,7 +264,7 @@ func localDevRequest(r *http.Request) bool {
 // Authenticated reports an authenticated session or bearer token, excluding no-auth mode.
 func Authenticated(r *http.Request) bool {
 	info, ok := r.Context().Value(ctxKey{}).(requestInfo)
-	return ok && (info.method == "cookie" || info.method == "bearer" || info.method == "scoped")
+	return ok && (info.method == "cookie" || info.method == "bearer" || info.method == "scoped" || info.method == "member")
 }
 
 // CookieAuthenticated reports whether middleware authenticated this request by cookie.
@@ -332,6 +344,11 @@ func (a *Authenticator) handleLoginPost(w http.ResponseWriter, r *http.Request) 
 	password := r.PostFormValue("password")
 	a.mu.Lock()
 	login := a.login
+	if user != login.user {
+		if m, ok := a.lookupMemberLocked(user); ok {
+			login = loginCredential{user: m.Login, memberID: m.ID, salt: m.Salt, passKey: m.Verifier, revision: login.revision}
+		}
+	}
 	a.mu.Unlock()
 	valid := func() bool {
 		defer func() { <-a.derivations }()
@@ -363,7 +380,11 @@ func (a *Authenticator) handleLoginPost(w http.ResponseWriter, r *http.Request) 
 		SameSite: http.SameSiteLaxMode,
 		MaxAge:   int(a.ttl.Seconds()),
 	})
-	http.Redirect(w, r, safeNext(r.PostFormValue("next")), http.StatusSeeOther)
+	dest := safeNext(r.PostFormValue("next"))
+	if login.memberID != "" {
+		dest = "/"
+	}
+	http.Redirect(w, r, dest, http.StatusSeeOther)
 }
 
 // SubmissionLease revalidates the cookie session and serializes a submission
@@ -496,13 +517,15 @@ func (a *Authenticator) renderLogin(w http.ResponseWriter, r *http.Request, errM
 	user := a.login.user
 	a.mu.Unlock()
 	data := struct {
-		Error string
-		Next  string
-		User  string
+		Recovery bool
+		Error    string
+		Next     string
+		User     string
 	}{
-		Error: errMsg,
-		Next:  safeNext(r.URL.Query().Get("next")),
-		User:  user,
+		Recovery: a.recovery != nil,
+		Error:    errMsg,
+		Next:     safeNext(r.URL.Query().Get("next")),
+		User:     user,
 	}
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
 	w.Header().Set("Cache-Control", "no-store")
@@ -513,6 +536,7 @@ func (a *Authenticator) renderLogin(w http.ResponseWriter, r *http.Request, errM
 // A snapshot's slices are read-only; password updates replace rather than
 // modify them. The revision binds a verified login to session creation.
 type loginCredential struct {
+	memberID      string
 	user          string
 	salt, passKey []byte
 	revision      uint64
@@ -563,6 +587,7 @@ func (a *Authenticator) createSession(login loginCredential) (string, error) {
 		submission: make(chan struct{}, 1),
 		done:       make(chan struct{}),
 		user:       login.user,
+		memberID:   login.memberID,
 		csrf:       base64.RawURLEncoding.EncodeToString(csrfRaw),
 		expires:    a.now().Add(a.ttl),
 	}
@@ -570,6 +595,15 @@ func (a *Authenticator) createSession(login loginCredential) (string, error) {
 	defer a.mu.Unlock()
 	if a.login.revision != login.revision {
 		return "", errLoginChanged
+	}
+	if login.memberID != "" {
+		m, ok := a.lookupMemberLocked(login.user)
+		if !ok || m.ID != login.memberID || subtle.ConstantTimeCompare(m.Verifier, login.passKey) != 1 {
+			return "", errLoginChanged
+		}
+	}
+	if login.memberID != "" {
+		sess.memberEpoch = sha256.Sum256(login.salt)
 	}
 	a.pruneLocked()
 	a.sessions[id] = sess
@@ -660,7 +694,7 @@ func (a *Authenticator) allowAttempt(ip string) bool {
 
 func isPublicPath(path string) bool {
 	switch path {
-	case "/login", "/api/health", "/favicon.ico", "/robots.txt":
+	case "/login", "/recover-member", "/accept-invitation", "/api/health", "/favicon.ico", "/robots.txt":
 		return true
 	}
 	return strings.HasPrefix(path, "/static/")
@@ -740,6 +774,7 @@ var loginTemplate = template.Must(template.New("login").Parse(`<!DOCTYPE html>
     <div class="login-brand"><span class="login-dot" aria-hidden="true">B</span><span>Brine / Control plane</span></div>
     <h1>Welcome back.</h1>
     <p class="login-intro">Sign in to manage your self-hosted services.</p>
+    {{if .Recovery}}<p><a href="/recover-member">Forgot your member password?</a></p>{{end}}
     <form method="post" action="/login">
     {{if .Error}}<p class="login-error" role="alert">{{.Error}}</p>{{end}}
     <input type="hidden" name="next" value="{{.Next}}">
