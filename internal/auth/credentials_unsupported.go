@@ -14,6 +14,7 @@ func openCredentialState(string) (*credentialState, error) {
 func lockCredentialState(path string, _ bool) (*credentialState, error) {
 	return openCredentialState(path)
 }
+func (*credentialState) selectMembers() {}
 func (*credentialState) selectAPIKeys() {}
 func (*credentialState) close()         {}
 func (*credentialState) read() ([]byte, bool, error) {
