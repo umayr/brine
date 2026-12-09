@@ -69,9 +69,9 @@ def run(context, data, name):
             raise RuntimeError(f'cleanup unconfirmed; inspect container {cid} on {context}') from None
 
 
-def execute_reserved(db, run_id, context, revision, data):
+def execute_reserved(db, run_id, context, revision, data, *, reserve_run=reserve):
     name = 'brine-procedure-' + uuid.uuid4().hex
-    reserve(db, run_id, context, revision, IMAGE, name)
+    reserve_run(db, run_id, context, revision, IMAGE, name)
     try:
         run(context, data, name)
     except ConfirmedFailure:
