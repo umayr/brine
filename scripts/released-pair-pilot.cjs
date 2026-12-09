@@ -156,8 +156,10 @@ async function exercise(page) {
     async function confirm(label, interrupt = false, deferStatus = false) {
       const link = page.getByRole('link', { name: 'Open status link' });
       const statusURL = new URL(await link.getAttribute('href'), base).href;
-      await page.locator('form[action="/remote/deployment/create"] input[type=checkbox]').check();
-      const button = page.getByRole('button', { name: label });
+      const form = page.locator('form[action="/remote/deployment/create"]');
+      const confirmation = form.getByRole('checkbox');
+      await confirmation.check();
+      const button = form.getByRole('button', { name: label, exact:true });
       if (interrupt) {
         const path = '**/remote/deployment/create';
         let submissions = 0;
@@ -177,8 +179,35 @@ async function exercise(page) {
         assert.equal(submissions, 1);
         await page.unroute(path);
       } else {
-        await clickPilotStep(button, label);
-        await page.getByText(/State succeeded · Effects complete/).waitFor();
+        if (preparedPhase === '--prepared-seed') {
+          assert.equal(await confirmation.inputValue(), 'create', 'prepared seed must review an ordinary create');
+          assert.equal(await button.count(), 1, 'reviewed ordinary create button missing');
+          const isCreate = request => request.method() === 'POST' && request.isNavigationRequest() &&
+            new URL(request.url()).origin === new URL(base).origin && new URL(request.url()).pathname === '/remote/deployment/create';
+          let submissions = 0;
+          const sent = request => {
+            if (!isCreate(request)) return;
+            submissions++;
+            console.log('Prepared seed: browser sent reviewed create POST.');
+          };
+          page.on('request', sent);
+          try {
+            // The 25s actionability limit is not the server execution limit.
+            // Arm the response wait before the one click; never submit again.
+            const [response] = await Promise.all([
+              page.waitForResponse(r => isCreate(r.request()), {timeout:365_000}),
+              clickPilotStep(button, label, {noWaitAfter:true}),
+            ]);
+            assert.equal(response.status(), 200, 'prepared seed create did not return status page');
+            await page.getByText(/State succeeded · Effects complete/).waitFor();
+            assert.equal(submissions, 1, 'expected exactly one reviewed create POST');
+          } finally {
+            page.off('request', sent);
+          }
+        } else {
+          await clickPilotStep(button, label);
+          await page.getByText(/State succeeded · Effects complete/).waitFor();
+        }
       }
       if (deferStatus) {
         assert.ok(interrupt, 'only an interrupted response can defer its first lookup');
