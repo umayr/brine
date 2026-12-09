@@ -122,10 +122,33 @@ async function exercise(page) {
     }
     if (!afterRestart) console.log('Authenticated Chromium using enrolled released native Dill agent');
 
+    async function clickPilotStep(button, step, options) {
+      try {
+        await button.click(options);
+      } catch (error) {
+        if (preparedPhase) console.error(`Prepared pilot ${preparedPhase}: failed to click ${step}`);
+        throw error;
+      }
+    }
+    if (preparedPhase) {
+      // Status only: no response bodies, URLs, headers or form data in CI logs.
+      const forms = new Map([
+        ['/remote/deployment/review', 'review'], ['/remote/deployment/stage', 'stage'],
+        ['/remote/deployment/create', 'create'], ['/remote/deployment/recover', 'recover'],
+        ['/remote/deployment/prepare', 'prepare'], ['/remote/deployment/apply-prepared', 'apply-prepared'],
+      ]);
+      page.on('response', response => {
+        if (response.request().method() !== 'POST') return;
+        const url = new URL(response.url());
+        const form = forms.get(url.pathname);
+        if (url.origin === new URL(base).origin && form) console.log(`Prepared pilot ${preparedPhase}: ${form} returned HTTP ${response.status()}`);
+      });
+    }
+
     async function recoverManual() {
       if (process.env.PILOT_CANDIDATE !== 'true') return;
       await page.locator('form[action="/remote/deployment/recover"] input[type=checkbox]').check();
-      await page.getByRole('button', {name:'Check and fence request'}).click();
+      await clickPilotStep(page.getByRole('button', {name:'Check and fence request'}), 'check and fence');
       await page.getByText(/State succeeded · Effects complete/).waitFor();
       assert.equal(await page.locator('form[action="/remote/deployment/recover"]').count(), 0);
     }
@@ -154,7 +177,7 @@ async function exercise(page) {
         assert.equal(submissions, 1);
         await page.unroute(path);
       } else {
-        await button.click();
+        await clickPilotStep(button, label);
         await page.getByText(/State succeeded · Effects complete/).waitFor();
       }
       if (deferStatus) {
@@ -178,10 +201,10 @@ async function exercise(page) {
     async function stagePreview() {
       await page.goto(deployURL);
       await page.getByLabel('Brine project name').fill(name);
-      await page.getByRole('button', { name: 'Review project files' }).click();
+      await clickPilotStep(page.getByRole('button', { name: 'Review project files' }), 'review project files');
       await page.getByRole('heading', { name: 'Review captured files' }).waitFor();
       await page.getByLabel('Send these exact files and request a preview').check();
-      await page.getByRole('button', { name: 'Stage and preview' }).click();
+      await clickPilotStep(page.getByRole('button', { name: 'Stage and preview' }), 'stage and preview');
       await page.getByRole('heading', { name: `Deployment preview for ${name}` }).waitFor();
     }
     async function review(label, interrupt, deferStatus) {
@@ -203,7 +226,7 @@ async function exercise(page) {
         });
         assert.ok(updated.ok, `change pinned fixture image: HTTP ${updated.status}`);
         await stagePreview();
-        await page.getByRole('button', {name: 'Prepare exact update'}).click();
+        await clickPilotStep(page.getByRole('button', {name: 'Prepare exact update'}), 'prepare exact update with grants disabled');
         await page.getByText(/does not support prepared updates with original-request recovery/).waitFor();
         assert.deepEqual(container(), old);
         fs.writeFileSync(checkpoint, JSON.stringify({ old, bridge: network() }), { mode: 0o600 });
@@ -215,7 +238,7 @@ async function exercise(page) {
       if (preparedPhase === '--prepared-apply') {
         assert.deepEqual(container(), saved.old);
         await stagePreview();
-        await page.getByRole('button', {name: 'Prepare exact update'}).click();
+        await clickPilotStep(page.getByRole('button', {name: 'Prepare exact update'}), 'prepare exact update');
         await page.getByRole('heading', {name: `Prepared update for ${name}`}).waitFor();
         await page.getByText(process.env.PILOT_NEW_IMAGE, {exact:true}).waitFor();
         assert.deepEqual(container(), saved.old, 'preparation changed the container');
@@ -238,7 +261,7 @@ async function exercise(page) {
         await form.getByRole('checkbox').check();
         await Promise.all([
           page.waitForEvent('requestfailed', { predicate: r => r.method() === 'POST' && r.url().endsWith('/remote/deployment/apply-prepared'), timeout: 370_000 }),
-          form.getByRole('button', {name: 'Apply prepared update'}).click({ noWaitAfter: true }),
+          clickPilotStep(form.getByRole('button', {name: 'Apply prepared update'}), 'apply prepared update', { noWaitAfter: true }),
         ]);
         assert.equal(submissions, 1);
         const replacement = container();
