@@ -23,6 +23,7 @@ var errCredentialState = errors.New("unsafe or unavailable credential state")
 // A directory flock serializes cooperating Brine processes, including first use
 // and missing-secret fill. This is not containment of hostile same-UID writers.
 type credentialState struct {
+	name   string // fixed internal basename, never taken from a request
 	dir    *os.File
 	loaded *unix.Stat_t
 }
@@ -84,8 +85,12 @@ func lockCredentialState(path string, startup bool) (*credentialState, error) {
 		unix.Close(fd)
 		return nil, errCredentialState
 	}
-	return &credentialState{dir: os.NewFile(uintptr(fd), "credential state")}, nil
+	return &credentialState{name: "credentials.json", dir: os.NewFile(uintptr(fd), "credential state")}, nil
 }
+
+// selectAPIKeys reuses the held directory lock for a second independent document.
+func (s *credentialState) selectMembers() { s.name, s.loaded = "members.json", nil }
+func (s *credentialState) selectAPIKeys() { s.name, s.loaded = "api-keys.json", nil }
 
 func (s *credentialState) close() { s.dir.Close() }
 
@@ -97,7 +102,7 @@ func (s *credentialState) read() ([]byte, bool, error) {
 	if !credentialDirSafe(int(s.dir.Fd()), true) {
 		return nil, false, errCredentialState
 	}
-	fd, err := unix.Openat(int(s.dir.Fd()), "credentials.json", unix.O_RDONLY|unix.O_NOFOLLOW|unix.O_NONBLOCK|unix.O_CLOEXEC, 0)
+	fd, err := unix.Openat(int(s.dir.Fd()), s.name, unix.O_RDONLY|unix.O_NOFOLLOW|unix.O_NONBLOCK|unix.O_CLOEXEC, 0)
 	if err == unix.ENOENT {
 		return nil, false, nil
 	}
@@ -123,14 +128,14 @@ func (s *credentialState) read() ([]byte, bool, error) {
 
 func (s *credentialState) unchanged() bool {
 	var st unix.Stat_t
-	err := unix.Fstatat(int(s.dir.Fd()), "credentials.json", &st, unix.AT_SYMLINK_NOFOLLOW)
+	err := unix.Fstatat(int(s.dir.Fd()), s.name, &st, unix.AT_SYMLINK_NOFOLLOW)
 	if s.loaded == nil {
 		return err == unix.ENOENT
 	}
 	if err != nil || !credentialFileSafe(&st) || st.Dev != s.loaded.Dev || st.Ino != s.loaded.Ino || st.Size != s.loaded.Size || st.Mtim != s.loaded.Mtim {
 		return false
 	}
-	fd, err := unix.Openat(int(s.dir.Fd()), "credentials.json", unix.O_RDONLY|unix.O_NOFOLLOW|unix.O_NONBLOCK|unix.O_CLOEXEC, 0)
+	fd, err := unix.Openat(int(s.dir.Fd()), s.name, unix.O_RDONLY|unix.O_NOFOLLOW|unix.O_NONBLOCK|unix.O_CLOEXEC, 0)
 	if err != nil {
 		return false
 	}
@@ -162,10 +167,10 @@ func (s *credentialState) write(data []byte) error {
 	if s.loaded == nil {
 		// linkat is a portable atomic no-clobber publish; a competing entry is
 		// never overwritten. Remove the temporary second link before returning.
-		if unix.Linkat(dir, name, dir, "credentials.json", 0) != nil || unix.Unlinkat(dir, name, 0) != nil {
+		if unix.Linkat(dir, name, dir, s.name, 0) != nil || unix.Unlinkat(dir, name, 0) != nil {
 			return errCredentialState
 		}
-	} else if unix.Renameat(dir, name, dir, "credentials.json") != nil {
+	} else if unix.Renameat(dir, name, dir, s.name) != nil {
 		return errCredentialState
 	}
 	if unix.Fsync(dir) != nil {
