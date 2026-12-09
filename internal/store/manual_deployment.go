@@ -18,7 +18,13 @@ import (
 type ManualDeploymentIntent struct {
 	Host, Target, Stack, Mode, Request, PriorRequest, Journal, Selection, Stage, Manifest string
 	Resolved                                                                              bool
+	CandidateDigest                                                                       string `json:",omitempty"`
 }
+
+// ManualPreparedUpdate is intentionally not an ordinary update: recovery must
+// query Dill's original journal request, not fence or re-submit it.
+const ManualPreparedUpdate = "prepared-update"
+
 type ManualDeploymentStore interface {
 	SaveManualIntent(ManualDeploymentIntent) error
 	GetManualIntent(string) (ManualDeploymentIntent, error)
@@ -43,7 +49,14 @@ func (i ManualDeploymentIntent) valid() bool {
 	if !safe(i.Host) || !safe(i.Stack) || !remoteGitHex(i.Target, 32) || !remoteGitHex(i.Request, 16) || !remoteGitHex(i.Journal, 16) || !strings.HasPrefix(i.Selection, "sha256:") || !remoteGitHex(strings.TrimPrefix(i.Selection, "sha256:"), 32) {
 		return false
 	}
+	if i.Mode != ManualPreparedUpdate && i.CandidateDigest != "" {
+		return false
+	}
 	switch i.Mode {
+	case ManualPreparedUpdate:
+		return remoteGitHex(i.PriorRequest, 16) && i.PriorRequest != i.Request &&
+			remoteGitHex(i.Stage, 16) && remoteGitHex(i.Manifest, 32) &&
+			strings.HasPrefix(i.CandidateDigest, "sha256:") && remoteGitHex(strings.TrimPrefix(i.CandidateDigest, "sha256:"), 32)
 	case "create":
 		return i.PriorRequest == "" && remoteGitHex(i.Stage, 16) && remoteGitHex(i.Manifest, 32)
 	case "update":

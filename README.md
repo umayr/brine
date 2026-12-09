@@ -74,7 +74,7 @@ For operator-managed backups of private Brine state and an isolated restore dril
 
 - Go 1.26+ to build from source
 - Node.js 22+ and npm to build the web assets (`make build` does this for you)
-- A `dill` binary (the image bundles v0.15.0) on `PATH`, or pass `--dill /path/to/dill`.
+- A `dill` binary (the image bundles v0.17.0) on `PATH`, or pass `--dill /path/to/dill`.
   Older binaries that cannot accept explicit stack/engine/socket flags are
   rejected for lifecycle and validation; Brine does not retry against defaults.
 - Pkl (Dill can download it with checksum verification, or set `DILL_PKL_PATH`)
@@ -95,6 +95,8 @@ to `~/.brine/credentials.json` (mode `0600`); they are not printed to logs:
 cat ~/.brine/credentials.json
 ```
 
+**Optional member email recovery:** With file-managed owner credentials, configure `BRINE_RECOVERY_SMTP_ADDR` (implicit TLS host:port) and `BRINE_RECOVERY_SMTP_FROM` at startup. If required, inject `BRINE_RECOVERY_SMTP_USER` and `BRINE_RECOVERY_SMTP_PASSWORD` privately. TLS verifies the relay against system roots, or exclusively against `BRINE_RECOVERY_SMTP_CA_PEM` if set. Do not put relay credentials in project source. Members enroll on **My stacks** using their current password and confirm a code delivered to their mailbox. The **Forgot your member password?** link on the sign-in page submits a request without revealing membership. Codes expire in ten minutes and can only be used once. Repeated requests do not replace a current code. A lost mail acknowledgement is not proof that delivery failed. After reset, sign in normally; old sessions are invalid. This does not reset the owner or grant access to another stack. If a verified mailbox is lost, the owner can remove and re-invite the member under a new identity. Protect recovery mailboxes and use HTTPS for Brine.
+
 **Forgot the file-backed owner's password?** Stop every Brine process using that data directory first: a running process caches the old password and sessions. As the service account, supply a new password (at least 15 characters) from a private password-manager pipe or mode-0600 input file, not a command-line argument. For example, `brine --reset-owner-password --data-dir /absolute/path/to/brine-data < /private/path/new-password`. Use a single line; stdin is never echoed and the command prints no credentials. It only replaces the password in an existing, complete credential file: it does not create accounts, rotate the API token or start a server. Restart normally and verify the new login. If directory sync fails after publication, inspect state before retrying. If the service uses `BRINE_AUTH_PASSWORD` or `--auth-password`, change the password in the deployment configuration instead; the file is not authoritative in that case.
 
 Open <http://localhost:8080> and sign in. To set credentials explicitly:
@@ -111,7 +113,7 @@ rather than a floating `latest` tag. A new Brine image updates its bundled
 Dill CLI, not the Dill agents installed on remote hosts. See the
 [remote compatibility note](docs/remote-agent-https.md) before upgrading an agent.
 
-The image bundles Brine, Dill (v0.15.0), and Pkl (0.31.1). **Down** can remove containers, retain the existing stack network and report an error. **Teardown** also attempts image removal but retains existing networks and named volumes. Inspect the target before retrying; see the [cleanup recovery runbook](docs/control-plane-recovery.md#if-down-or-teardown-fails).
+The image bundles Brine, Dill (v0.17.0), and Pkl (0.31.1). **Down** can remove containers, retain the existing stack network and report an error. **Teardown** also attempts image removal but retains existing networks and named volumes. Inspect the target before retrying; see the [cleanup recovery runbook](docs/control-plane-recovery.md#if-down-or-teardown-fails).
 
 ```sh
 docker build -t brine .
@@ -137,7 +139,7 @@ docker run -d --name brine \
   brine --bind 0.0.0.0 --engine podman --engine-socket unix:///run/podman/podman.sock
 ```
 
-Build args: `DILL_VERSION` (default `0.15.0`), `PKL_VERSION` (default `0.31.1`),
+Build args: `DILL_VERSION` (default `0.17.0`), `PKL_VERSION` (default `0.31.1`),
 `VERSION` (binary version string).
 
 The container runs as root because it needs the Docker socket. Treat access to the
@@ -171,7 +173,8 @@ Podman instead, adjust `User`, `Group`, `ExecStart`, and the socket in the unit.
 - Browser sessions use an `HttpOnly`, `SameSite=Lax` cookie. State-changing requests
   require a CSRF token (the UI adds it automatically).
 - API clients use `Authorization: Bearer <api-token>` and do not need CSRF.
-- Prefer **Settings → General → Scoped API keys** for inventory scripts on installations with a file-managed owner. Confirm the owner password, choose **List stacks** and/or **List recipes**, and set a lifetime of 1–90 days. Copy the new bearer once. **List active keys** shows only key IDs, scopes and expiry; **Revoke** rejects future requests immediately. The two permissions cover instance-wide inventory (`GET /api/stacks` and `GET /api/recipes` respectively), not individual details, file reads or mutations. Up to 64 active keys are supported. Keep `api-keys.json` private alongside `credentials.json`; it stores hashes, not bearer values. Losing it denies scoped access; restoring old auth state can undo revocations, so revoke or rotate credentials after restoring a backup. Owner credential changes invalidate existing scoped keys. These keys are unavailable with deployment-supplied credentials or `--no-auth`.
+- **Settings → General → Members** is available to the file-managed owner. Invite a username, choose a role and assign stack names. Send the one-time invitation code privately; the member visits `/accept-invitation`, enters the code and sets a password, then signs in normally. Invitations expire after 24 hours. A viewer can read container inventory for assigned stacks; an operator can also start, stop or restart those named stacks using the existing CSRF-protected lifecycle API. An admin can use the same operations across stacks and list stack inventory. Member sessions are not owner sessions: settings, secret management, source changes, global container APIs and deploy/teardown are not granted. The member landing page lists assigned stacks; it is not the owner dashboard. **Remove** cancels a pending invitation or denies future member requests, including existing sessions. If a lifecycle request is in progress, removal returns a conflict without changing access. Retry after that request finishes; removal does not undo prior operations. To change grants, remove and re-invite; the new identity cannot revive the previous session. Back up the private `members.json` as credential state. Member email recovery is disabled unless a recovery relay is configured (see below).
+- Prefer **Settings → General → Scoped API keys** for inventory scripts on installations with a file-managed owner. Confirm the owner password, choose **List stacks** and/or **List recipes**, and set a lifetime of 1–90 days. Copy the new bearer once. **List unexpired keys** shows key IDs, scopes and expiry without asserting that a member-bound key currently has access. **Revoke** rejects future requests immediately. For an owner-issued **member-bound** key, the authenticated settings POST also accepts `action: "create_key"`, `scopes: ["containers:list"]`, `subject: {"member_id": "<stable member ID>", "stack": "media"}`, `ttl_days`, and the current owner password with normal CSRF protection. It permits only `GET /api/stacks/media/containers` and rechecks the active member’s current stack access on every request. It does not list stacks, recipes or other members. Removing the member denies future use; disabling a key permanently requires revoking the key (a temporary loss of stack assignment is not permanent revocation). Members cannot issue keys through this owner endpoint. The two owner inventory permissions cover instance-wide inventory (`GET /api/stacks` and `GET /api/recipes` respectively), not individual details, file reads or mutations. Up to 64 active keys are supported. Keep `api-keys.json` private alongside `credentials.json`; it stores hashes, not bearer values. Losing it denies scoped access; restoring old auth state can undo revocations, so revoke or rotate credentials after restoring a backup. Owner credential changes invalidate existing scoped keys. These keys are unavailable with deployment-supplied credentials or `--no-auth`.
 - The unrestricted legacy API token is in `credentials.json`:
 
   ```sh

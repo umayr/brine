@@ -42,6 +42,7 @@ import (
 	"github.com/umayr/brine/internal/secretbroker"
 	"github.com/umayr/brine/internal/secrets"
 	"github.com/umayr/brine/internal/store"
+	"github.com/umayr/brine/internal/testutil/infisicalfixture"
 )
 
 // Opt-in operator fixture: production HTTP/auth/controller/provider/target, no
@@ -78,9 +79,21 @@ func TestBrokerRuntimeBrowserLocalFile(t *testing.T) {
 	}
 	value := []byte(hex.EncodeToString(seed))
 	clear(seed)
-	defer clear(value)
+	connection := "runtime-files"
 	secretPath := filepath.Join(fixture, "input-secret")
-	write(secretPath, value)
+	provider := secrets.ConnectionConfig{Files: &secrets.FilesConfig{Sources: map[string]secrets.FileRef{"password": {Path: secretPath}}}}
+	switch os.Getenv("BRINE_BROKER_RUNTIME_PROVIDER") {
+	case "":
+		write(secretPath, value)
+	case "infisical":
+		f := infisicalfixture.Start(t)
+		value = []byte(f.Value)
+		connection = "runtime-infisical"
+		provider = secrets.ConnectionConfig{Infisical: &secrets.InfisicalConfig{Endpoint: f.Endpoint, ProjectID: f.ProjectID, Environment: "dev", Folder: "/", ClientIDFile: secrets.FileRef{Path: f.ClientIDFile}, ClientSecretFile: secrets.FileRef{Path: f.ClientSecretFile}}}
+	default:
+		t.Fatal("unsupported browser fixture provider")
+	}
+	defer clear(value)
 	cfg := dill.LocalBrokerConfig{Binary: filepath.Join(root, "dill"), Pkl: filepath.Join(root, "pkl"), Socket: "/var/run/docker.sock", CoordinationDir: filepath.Join(fixture, "coord"), RuntimeDir: filepath.Join(fixture, "runtime"), HistoryDir: filepath.Join(fixture, "history"), StagingRoot: filepath.Join(fixture, "stages"), CatalogRoot: filepath.Join(fixture, "catalog")}
 	run := func(binary string, args ...string) []byte {
 		t.Helper()
@@ -120,7 +133,7 @@ func TestBrokerRuntimeBrowserLocalFile(t *testing.T) {
 	}
 	write(filepath.Join(filepath.Dir(stack.PklPath), "dill.pkl"), schema)
 	scope := secretbroker.Scope{RegistrationID: hex.EncodeToString(nonce), StackName: stackName, TargetRegistration: "local"}
-	policy := brokerapp.Policy{Version: 1, Providers: secrets.Config{Version: 1, Connections: map[string]secrets.ConnectionConfig{"runtime-files": {Files: &secrets.FilesConfig{Sources: map[string]secrets.FileRef{"password": {Path: secretPath}}}}}}, Registrations: []brokerapp.Registration{{Scope: scope, Connections: []string{"runtime-files"}}}, Targets: map[string]brokerapp.TargetPolicy{"local": {Kind: "local", Local: &cfg, Grants: []string{"journal", "stage", "snapshot", "requirements", "prepare", "retire", "review", "apply", "status", "fence"}}}}
+	policy := brokerapp.Policy{Version: 1, Providers: secrets.Config{Version: 1, Connections: map[string]secrets.ConnectionConfig{connection: provider}}, Registrations: []brokerapp.Registration{{Scope: scope, Connections: []string{connection}}}, Targets: map[string]brokerapp.TargetPolicy{"local": {Kind: "local", Local: &cfg, Grants: []string{"journal", "stage", "snapshot", "requirements", "prepare", "retire", "review", "apply", "status", "fence"}}}}
 	raw, err := json.Marshal(policy)
 	if err != nil {
 		t.Fatal(err)
@@ -258,5 +271,5 @@ func TestBrokerRuntimeBrowserLocalFile(t *testing.T) {
 	if t.Failed() {
 		return
 	}
-	t.Log("PASS production browser -> real file acquisition -> reviewed native local Docker apply -> exact container bytes and authoritative shared History; no HTTP value disclosure")
+	t.Logf("PASS production browser -> %s -> reviewed native local Docker apply -> exact container bytes and authoritative shared History; no HTTP value disclosure", connection)
 }
