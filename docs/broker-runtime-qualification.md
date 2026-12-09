@@ -141,6 +141,10 @@ From the Brine checkout, run `BRINE_DISPOSABLE_DOCKER_CONTEXT=<dedicated-context
 
 The assertions exercise Universal Auth through a fixture TLS terminator, read an exact pinned revision, distinguish a missing secret, revoke the client secret, then require denial with no value returned. This is provider qualification; it does not perform a browser deploy or verify broker recovery. See the separate operator-path evidence below.
 
+For disposable Linux ARM64 Docker qualification, `scripts/qualify-infisical.sh --broker` checks consumed bytes across an upstream rotation, explicit reviewed revision change, lost apply reply, broker service reopen, provider revocation, and retirement. `--browser` instead creates a fresh workspace without a binding; Chromium selects the Infisical connection, saves the revision-1 reference, reviews Plan, deploys and checks History. The server independently verifies the bytes in the resulting container. The browser uses a single-fixture mTLS client cert and has no engine socket. This is not browser-driven rotation or Podman coverage.
+
+Both modes require the explicitly named disposable ARM64 context `colima-paired-fc-docker` (not a shared operator daemon), preloaded `nginx:alpine`, the pinned CLI and Go fixture images in the script, and `BRINE_BROKER_TOOL_DIR` containing released `dill-linux-arm64`, `pkl-linux-aarch64`, and `dill.pkl` matching its checksums. Browser mode also needs `npm ci && npm run build:web` and the script's pinned Playwright image. Set `BRINE_DISPOSABLE_DOCKER_CONTEXT=colima-paired-fc-docker`. Both retain a unique `/srv/brine-infisical-*` target fixture and workload on the disposable VM; browser screenshots and test log stay in `bin/browser-infisical.*` in this checkout. Dispose of the dedicated VM after inspecting evidence; do not use these modes on shared hosts.
+
 ## Separately hosted Infisical integration
 
 An actual Infisical v0.167.16 instance with dedicated PostgreSQL/Redis and verified
