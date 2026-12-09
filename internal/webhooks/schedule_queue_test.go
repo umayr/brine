@@ -46,6 +46,41 @@ func TestInterruptedScheduledProcedureKeepsRunnerID(t *testing.T) {
 	}
 }
 
+func TestUnconfirmedScheduledProcedureKeepsAdmittedRunnerID(t *testing.T) {
+	for name, execute := range map[string]func(Trigger, IncomingRequest) TriggerResult{
+		"panic": func(Trigger, IncomingRequest) TriggerResult { panic("fixture") },
+		"invalid": func(Trigger, IncomingRequest) TriggerResult {
+			return TriggerResult{Status: "invalid"}
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			ctx := context.Background()
+			s := testService(t, 10)
+			now := time.Date(2030, 1, 1, 10, 0, 0, 0, time.UTC)
+			s.now = func() time.Time { return now }
+			g, _, err := s.SaveTrigger(ctx, Trigger{Name: "Procedure", Action: "procedure", StackID: "p", TargetID: "runner", Enabled: true, Schedule: &DailySchedule{"10:01", "UTC"}})
+			if err != nil {
+				t.Fatal(err)
+			}
+			now = now.Add(time.Minute)
+			if err := s.queueSchedules(ctx, now); err != nil {
+				t.Fatal(err)
+			}
+			if ran, err := s.executeOne(ctx, &testDispatcher{execute: execute}); !ran || err != nil {
+				t.Fatal(ran, err)
+			}
+			rows, err := s.Requests(ctx, g.ID)
+			if err != nil || len(rows) != 1 {
+				t.Fatal("missing manager row", err)
+			}
+			id := procedure.SlotID(g.ID, "daily:2030-01-01")
+			if rows[0].OperationID != id || rows[0].Outcome != "unknown" || rows[0].Status != "unknown" {
+				t.Fatal("lost uncertain run correlation", rows[0])
+			}
+		})
+	}
+}
+
 func TestDailyQueueAdmission(t *testing.T) {
 	ctx := context.Background()
 	s := testService(t, 10)
