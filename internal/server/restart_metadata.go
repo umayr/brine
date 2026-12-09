@@ -10,9 +10,9 @@ import (
 
 var errRestartMetadataShutdown = errors.New("restart metadata shutdown not acknowledged")
 
-// metadataEndpoint is owned exclusively by the worker. close must release any
+// restartMetadataEndpoint is owned exclusively by the worker. close must release any
 // archive handle even when open returns an error after acquiring resources.
-type metadataEndpoint struct {
+type restartMetadataEndpoint struct {
 	handler http.Handler
 	close   func() error
 }
@@ -31,7 +31,7 @@ type metadataWorker struct {
 // beginMetadataWorker does no work when disabled. The opener must only open
 // existing, validated state; neither this worker nor a request may initialize
 // or repair an archive. Cancellation is not a guarantee of bounded disk I/O.
-func beginMetadataWorker(parent context.Context, enabled bool, open func(context.Context) (metadataEndpoint, error)) *metadataWorker {
+func beginMetadataWorker(parent context.Context, enabled bool, open func(context.Context) (restartMetadataEndpoint, error)) *metadataWorker {
 	if !enabled {
 		return nil
 	}
@@ -39,7 +39,7 @@ func beginMetadataWorker(parent context.Context, enabled bool, open func(context
 	w := &metadataWorker{life: life, cancel: cancel, done: make(chan struct{})}
 	go func() {
 		defer close(w.done)
-		var endpoint metadataEndpoint
+		var endpoint restartMetadataEndpoint
 		var err error
 		if life.Err() == nil && open != nil {
 			endpoint, err = open(life)

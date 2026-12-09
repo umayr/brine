@@ -54,7 +54,7 @@ func (s *Server) beginRestartMetadata(ctx context.Context) *metadataWorker {
 		}
 		return nil
 	}
-	return beginMetadataWorker(ctx, true, func(ctx context.Context) (metadataEndpoint, error) {
+	return beginMetadataWorker(ctx, true, func(ctx context.Context) (restartMetadataEndpoint, error) {
 		endpoint, err := s.openRestartMetadata(ctx, &settings)
 		if err != nil && ctx.Err() == nil {
 			log.Print("optional restart metadata unavailable")
@@ -63,10 +63,10 @@ func (s *Server) beginRestartMetadata(ctx context.Context) *metadataWorker {
 	})
 }
 
-func (s *Server) openRestartMetadata(ctx context.Context, cfg *config.Config) (metadataEndpoint, error) {
-	var empty metadataEndpoint
+func (s *Server) openRestartMetadata(ctx context.Context, cfg *config.Config) (restartMetadataEndpoint, error) {
+	var empty restartMetadataEndpoint
 	options, pins, err := cfg.RestartMetadataStartup()
-	if err != nil || !cfg.RestartMetadata.Enabled || s.authn == nil || !s.authn.Enabled() || s.remoteRegistry == nil || ctx.Err() != nil {
+	if err != nil || !cfg.RestartMetadata.Enabled || s.authn == nil || !s.authn.Enabled() || s.targetRegistry == nil || ctx.Err() != nil {
 		return empty, config.ErrRestartMetadataSettings
 	}
 	if err := validateMetadataPaths(cfg); err != nil || ctx.Err() != nil {
@@ -76,8 +76,8 @@ func (s *Server) openRestartMetadata(ctx context.Context, cfg *config.Config) (m
 	if err != nil {
 		return empty, errors.New("restart metadata unavailable")
 	}
-	endpoint := metadataEndpoint{close: archive.Close}
-	handler, err := remoteui.NewRestartMetadataHandler(ctx, s.authn, s.remoteRegistry, archive, pins)
+	endpoint := restartMetadataEndpoint{close: archive.Close}
+	handler, err := remoteui.NewRestartMetadataHandler(ctx, s.authn, s.targetRegistry, archive, pins)
 	if err != nil {
 		return endpoint, err
 	} // worker owns cleanup even on constructor failure

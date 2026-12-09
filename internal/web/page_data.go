@@ -88,20 +88,24 @@ type stackNewData struct {
 
 type stackDetailData struct {
 	pageData
-	StagingEnabled  bool
-	Variables       stackVariablesData
-	GitRevision     string
-	GitState        string
-	Stack           *store.Stack
-	Files           []string
-	ActiveFile      string
-	FileContents    map[string]string
-	EngineAlignment engineAlignment
+	StagingEnabled       bool
+	LocalAttemptsEnabled bool
+	CheckpointNotice     string
+	Variables            stackVariablesData
+	Secrets              brokerBindingsData
+	GitRevision          string
+	GitState             string
+	Stack                *store.Stack
+	Files                []string
+	ActiveFile           string
+	FileContents         map[string]string
+	EngineAlignment      engineAlignment
 }
 
 type stackEditorData struct {
 	NestedFile        bool
 	NestedListWarning bool
+	CheckpointNotice  string
 	pageData
 	Stack              *store.Stack
 	ActiveFile         string
@@ -128,7 +132,9 @@ type containerListData struct {
 
 type containerDetailData struct {
 	pageData
-	Container *engine.ContainerInfo
+	Container        *engine.ContainerInfo
+	ConsoleAvailable bool
+	MetricsAvailable bool
 }
 
 type imageListData struct {

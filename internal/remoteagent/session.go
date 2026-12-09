@@ -64,6 +64,24 @@ func Open(ctx context.Context, r targetregistry.Record, cfg Config) (*Session, e
 	})
 }
 
+// ContainerMemory reads only through the pinned HTTPS monitor client.
+func (s *Session) ContainerMemory(ctx context.Context, id string) (agentclient.ContainerMemory, error) {
+	c, ok := s.client.(*agentclient.Client)
+	if !ok || s.forward != nil {
+		return agentclient.ContainerMemory{}, agentclient.ErrContainerMemoryUnsupported
+	}
+	return c.ReadContainerMemory(ctx, s.epoch, id)
+}
+
+// ContainerMetrics reads only through the pinned HTTPS monitor client.
+func (s *Session) ContainerMetrics(ctx context.Context, id string) (agentclient.ContainerMetrics, error) {
+	c, ok := s.client.(*agentclient.Client)
+	if !ok || s.forward != nil {
+		return agentclient.ContainerMetrics{}, agentclient.ErrContainerMetricsUnsupported
+	}
+	return c.ReadContainerMetrics(ctx, s.epoch, id)
+}
+
 type httpsPinMismatchError struct{}
 
 func (httpsPinMismatchError) Error() string { return "remoteagent: target unavailable" }
@@ -210,6 +228,19 @@ func (s *Session) Inventory(ctx context.Context, maxPages int) ([]agentclient.In
 	}
 	return nil, s.fail(ErrInventoryLimit)
 }
+
+// Capabilities is optional for legacy transports; absence is unavailable,
+// never an empty capability set or authorization to invoke a method.
+func (s *Session) Capabilities(ctx context.Context) ([]string, error) {
+	c, ok := s.client.(interface {
+		Capabilities(context.Context, string) ([]string, error)
+	})
+	if !ok {
+		return nil, errors.New("remoteagent: capabilities unavailable")
+	}
+	return c.Capabilities(ctx, s.epoch)
+}
+
 func (s *Session) Inspect(ctx context.Context, id string) (agentclient.InspectResult, error) {
 	v, err := s.client.Inspect(ctx, s.epoch, id)
 	if err != nil {

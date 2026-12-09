@@ -26,10 +26,19 @@ jobs:
         run: |
           npm ci
           npm run build:web
+      - name: Test TypeScript SDK against Brine
+        run: |
+          go build -o "$RUNNER_TEMP/brine-sdk-check" ./cmd/brine
+          cd sdk
+          npm ci
+          npm test
+          node scripts/check-process.mjs "$RUNNER_TEMP/brine-sdk-check"
       - name: Browser regression tests
         run: |
           npx playwright install --with-deps chromium
-          npm run test:ui
+          fixture=$(sudo mktemp -d /brine-browser-creds.XXXXXXXX)
+          sudo chown "$(id -u):$(id -g)" "$fixture"
+          BRINE_CREDENTIAL_FIXTURE_DIR="$fixture" npm run test:ui
       - name: Check formatting
         run: |
           unformatted=$(gofmt -l .)
@@ -69,6 +78,25 @@ jobs:
           test -n "$dill_version"
           test "$(docker run --rm --entrypoint /usr/local/bin/dill brine:ci version)" = "v$dill_version"
           docker run --rm --entrypoint /usr/local/bin/pkl brine:ci --version
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: npm
+      - name: Set up Chromium for packaged checks
+        run: |
+          npm ci
+          npx playwright install --with-deps chromium
+      - name: Packaged offline enrollment recovery and remote logs in Chromium
+        timeout-minutes: 4
+        run: node scripts/ci-offline-enrollment.cjs
+      - name: Packaged source-only restore in Chromium
+        run: node scripts/ci-source-restore.cjs
+      - name: Packaged container attachment inspection in Chromium
+        run: node scripts/ci-container-attachments.cjs
+      - name: Packaged cleanup recovery in Chromium
+        run: node scripts/ci-cleanup-recovery.cjs
+      - name: Packaged local attempt history after interruption in Chromium
+        run: node scripts/ci-local-attempt-history.cjs
       - name: Disabled Brine features
         run: |
           for option in '--profile=alpha' '--secret-target=lab-a' '--secret-policy=/synthetic-policy.json' '--secret-pkl=/synthetic-pkl' '--coordination-layout=native-local-docker-v1' '--operation-state-dir=/synthetic-history'; do
@@ -84,3 +112,7 @@ jobs:
           status=$(curl -sS -o /tmp/brine-old-image-api -w '%{http_code}' -H 'Authorization: Bearer synthetic-ci-token' http://127.0.0.1:18089/api/stacks/demo/secret-bindings)
           test "$status" = 503
           grep -q 'disabled' /tmp/brine-old-image-api
+      - name: Packaged private registry pull in Chromium
+        run: node scripts/ci-registry-pull.cjs
+      - name: Packaged local Docker console in Chromium
+        run: node scripts/ci-local-console.cjs

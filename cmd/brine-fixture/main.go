@@ -24,12 +24,15 @@ import (
 	"github.com/umayr/brine/internal/agent"
 	"github.com/umayr/brine/internal/api"
 	"github.com/umayr/brine/internal/auth"
+	"github.com/umayr/brine/internal/brokerapp"
 	"github.com/umayr/brine/internal/config"
 	"github.com/umayr/brine/internal/configvars"
 	"github.com/umayr/brine/internal/dill"
 	"github.com/umayr/brine/internal/engine"
 	"github.com/umayr/brine/internal/git"
 	"github.com/umayr/brine/internal/httpx"
+	"github.com/umayr/brine/internal/secretbroker"
+	"github.com/umayr/brine/internal/secrets"
 	"github.com/umayr/brine/internal/store"
 	"github.com/umayr/brine/internal/web"
 )
@@ -38,12 +41,21 @@ func main() {
 	port := flag.String("port", "18082", "localhost port")
 	withAuth := flag.Bool("auth", false, "enable disposable admin login (fixture-only-not-a-secret)")
 	syntheticStaging := flag.Bool("synthetic-staging", false, "enable disposable fake local snapshot staging fixture")
+	syntheticWebhooks := flag.Bool("synthetic-webhooks", false, "enable disposable webhook management fixture; never sends HTTP or runs actions")
+	syntheticSecrets := flag.Bool("synthetic-secrets", false, "enable reference-only broker UI fixtures; requires --auth; never acquires values or deploys")
 	flag.Parse()
+	if *syntheticSecrets && !*withAuth {
+		log.Fatal("synthetic secrets requires --auth")
+	}
 	dir, err := os.MkdirTemp("", "brine-ui-fixture-")
 	if err != nil {
 		log.Fatal(err)
 	}
 	defer os.RemoveAll(dir)
+	dir, err = filepath.EvalSymlinks(dir)
+	if err != nil {
+		log.Fatal(err)
+	}
 	st, err := store.NewFSStore(dir)
 	if err != nil {
 		log.Fatal(err)
@@ -107,7 +119,7 @@ printf '%s\n' '[{"id":"fixture-web","name":"fixture-web","state":"running"},{"id
 		}
 	}
 	runner.Variables = variables
-	if *syntheticStaging {
+	if *syntheticStaging || *syntheticWebhooks {
 		*withAuth = true
 	}
 	ag := agent.NewLocalAgent(eng, runner)
@@ -151,7 +163,9 @@ printf '%s\n' '[{"id":"fixture-web","name":"fixture-web","state":"running"},{"id
 		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			loginOnly := *withAuth && r.Method == http.MethodPost && (r.URL.Path == "/login" || r.URL.Path == "/logout")
 			stagingOnly := *syntheticStaging && r.Method == http.MethodPost && (r.URL.Path == "/web/stacks/homepage/staging/prepare" || r.URL.Path == "/web/stacks/homepage/staging/confirm")
-			if r.Method != http.MethodGet && r.Method != http.MethodHead && !loginOnly && !stagingOnly {
+			hooksOnly := *syntheticWebhooks && strings.HasPrefix(r.URL.Path, "/api/webhooks/")
+			referencesOnly := *syntheticSecrets && r.Method == http.MethodPost && r.URL.Path == "/stacks/homepage/secrets"
+			if r.Method != http.MethodGet && r.Method != http.MethodHead && !loginOnly && !stagingOnly && !referencesOnly && !hooksOnly {
 				http.Error(w, "fixture is read-only", http.StatusMethodNotAllowed)
 				return
 			}
@@ -172,12 +186,44 @@ printf '%s\n' '[{"id":"fixture-web","name":"fixture-web","state":"running"},{"id
 	r.Post("/logout", authn.HandleLogout)
 	timeouts := httpx.Timeouts{Default: 30 * time.Second, Lifecycle: 30 * time.Second}
 	webHandler := web.New(ag, fixtureStacks, rs, gr, "docker", true, authn, 30*time.Second)
+	if *syntheticSecrets {
+		if err := brokerapp.Initialize(dir); err != nil {
+			log.Fatal(err)
+		}
+		scope := secretbroker.Scope{RegistrationID: strings.Repeat("a", 32), StackName: "homepage", TargetRegistration: "local"}
+		policy := brokerapp.Policy{Version: 1, Providers: secrets.Config{Version: 1, Connections: map[string]secrets.ConnectionConfig{
+			"vault":     {Vault: &secrets.VaultConfig{Endpoint: "https://vault.example.invalid", Mount: "secret", PathPrefix: "apps", TokenFile: secrets.FileRef{Path: "/operator/private-vault-token"}}},
+			"infisical": {Infisical: &secrets.InfisicalConfig{Endpoint: "https://infisical.example.invalid", ProjectID: "demo", Environment: "production", Folder: "/apps", ClientIDFile: secrets.FileRef{Path: "/operator/private-client-id"}, ClientSecretFile: secrets.FileRef{Path: "/operator/private-client-secret"}}},
+			"files":     {Files: &secrets.FilesConfig{Sources: map[string]secrets.FileRef{"database-password": {Path: "/operator/private-file"}}}},
+		}}, Registrations: []brokerapp.Registration{{Scope: scope, Connections: []string{"vault", "infisical", "files"}}}}
+		raw, err := json.Marshal(policy)
+		if err != nil {
+			log.Fatal(err)
+		}
+		path := filepath.Join(dir, "broker-policy.json")
+		if os.WriteFile(path, raw, 0600) != nil {
+			log.Fatal("fixture policy unavailable")
+		}
+		service, err := brokerapp.Open(dir, path)
+		if err != nil {
+			log.Fatal(err)
+		}
+		defer service.Close()
+		webHandler.EnableBroker(service)
+	}
 	if *syntheticStaging {
 		cfg := config.Default()
 		cfg.StagingSocket = stagingSocket
 		cfg.StagingIdentity = "fixture-target"
 		webHandler.EnableLocalStaging(cfg)
 		defer webHandler.CloseStaging()
+	}
+	if *syntheticWebhooks {
+		svc, err := enableFixtureWebhooks(webHandler, dir)
+		if err != nil {
+			log.Fatal(err)
+		}
+		defer svc.Close()
 	}
 	api.Mount(r, ag, fixtureStacks, rs, gr, "docker", timeouts, 30*time.Second)
 	web.Mount(r, webHandler, timeouts)
@@ -239,11 +285,33 @@ func (*fixtureEngine) ListContainers(context.Context) ([]engine.ContainerInfo, e
 func (*fixtureEngine) InspectContainer(_ context.Context, id string) (*engine.ContainerInfo, error) {
 	for _, c := range containers {
 		if c.ID == id || c.Name == id {
+			switch c.Name {
+			case "grafana":
+				c.Networks = []engine.NetworkAttachment{{Name: "fixture-net", IPv4: "192.0.2.20", IPv6: "2001:db8::20"}}
+				c.Mounts = []engine.MountAttachment{{Destination: "/var/lib/grafana", Type: "volume", Volume: "fixture-data", Writable: true}}
+			case "prometheus":
+				c.Networks = []engine.NetworkAttachment{}
+				c.Mounts = []engine.MountAttachment{}
+			}
 			return &c, nil
 		}
 	}
 	return nil, errdefs.NotFound(fmt.Errorf("fixture container not found"))
 }
+func (*fixtureEngine) ReadResourceInventory(context.Context) engine.ResourceInventory {
+	flagged, notFlagged := true, false
+	return engine.ResourceInventory{
+		Networks: []engine.NetworkResource{
+			{ID: "a1111111111111111111111111111111", Name: "fixture-net", Driver: "bridge", Scope: "local", Containers: []string{"grafana"}, Subnets: []string{"192.0.2.0/24"}, UnusedCandidate: &notFlagged},
+		},
+		Volumes: []engine.VolumeResource{
+			{Name: "fixture-data", Driver: "local", Scope: "local", Containers: []string{"grafana"}, UnusedCandidate: &notFlagged},
+			{Name: "fixture-unused", Driver: "local", Scope: "local", UnusedCandidate: &flagged},
+			{Name: "fixture-unknown", Driver: "local", Scope: "local"},
+		},
+	}
+}
+
 func (*fixtureEngine) ListImages(context.Context) ([]engine.ImageInfo, error) {
 	created := time.Date(2025, 1, 15, 12, 0, 0, 0, time.UTC)
 	return []engine.ImageInfo{{ID: "sha256:aaaaaaaaaaaaaaaa", Tags: []string{"grafana/grafana:11.4"}, Size: 425000000, Created: created}, {ID: "sha256:bbbbbbbbbbbbbbbb", Tags: []string{"prom/prometheus:v3.0"}, Size: 285000000, Created: created}, {ID: "sha256:cccccccccccccccc", Tags: []string{"jellyfin/jellyfin:10.10"}, Size: 510000000, Created: created}}, nil

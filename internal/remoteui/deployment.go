@@ -4,6 +4,7 @@ import (
 	"context"
 	"crypto/rand"
 	"crypto/sha256"
+	"crypto/subtle"
 	"encoding/hex"
 	"encoding/json"
 	"errors"
@@ -32,26 +33,32 @@ const deployPath = "/remote/deployment"
 var captureLimits = projectsnapshot.Limits{MaxFiles: 1000, MaxEntries: 2000, MaxDepth: 32, MaxFileBytes: 4 << 20, MaxTotalBytes: 16 << 20}
 
 type Deployment struct {
-	auth          *auth.Authenticator
-	registry      *targetregistry.Registry
-	stacks        store.StackStore
-	reviews       *projectreview.Store
-	slot          chan struct{}
-	mu            sync.Mutex
-	pending       map[string]deploymentReview
-	attendedBytes int
-	closed        bool
-	history       *attendedHistory // nil for every production constructor
-	git           *git.Runner
-	gitStore      store.RemoteGitStore
-	gitAdmission  deploymentAdmission
+	observeExecution ExecutionObserver
+	auth             *auth.Authenticator
+	credentials      DeploymentCredentials
+	registry         *targetregistry.Registry
+	stacks           store.StackStore
+	reviews          *projectreview.Store
+	slot             chan struct{}
+	mu               sync.Mutex
+	pending          map[string]deploymentReview
+	attendedBytes    int
+	closed           bool
+	history          *attendedHistory // nil for every production constructor
+	git              *git.Runner
+	gitStore         store.RemoteGitStore
+	gitAdmission     deploymentAdmission
+	legacyGuard      func(context.Context, string, func()) error
 }
 
 type deploymentReview struct {
 	Session, Host, Stack, StageID, Manifest, Selection, TargetDigest, Journal string
+	CredentialRevision                                                        string
 	Mode, PriorRequestID                                                      string
 	Expiry                                                                    time.Time
 	Attended                                                                  *attendedReview
+	PreparedTarget                                                            string
+	Prepared                                                                  *agentclient.PreparedReview
 }
 
 const deploymentStatusUnavailable = "Status unavailable. Brine could not verify this request. This does not mean the deployment had no effect. Check the original target and its journal, and inspect the target before taking further action; do not retry based on this result."
@@ -66,19 +73,21 @@ func (p *deploymentPage) showGenericStatus(status agentclient.DeploymentStatus) 
 }
 
 type deploymentPage struct {
-	ManualIntents                []store.ManualDeploymentIntent
-	ManualRecover                bool
-	CSRF, Host, Stack, ID, Error string
-	Review                       *projectreview.Preview
-	Plan                         *dill.PreflightResult
-	Status                       *agentclient.DeploymentStatus
-	Mode                         string
-	GitSettings                  bool
-	Branch, Source, Target       string
-	GitPolicy                    *store.RemoteGitPolicy
-	JournalCapacityLow           bool
-	Attended                     bool
-	Evidence                     string
+	ManualIntents                  []store.ManualDeploymentIntent
+	ManualRecover, PreparedRecover bool
+	CSRF, Host, Stack, ID, Error   string
+	Review                         *projectreview.Preview
+	Prepared                       *agentclient.PreparedReview
+	CanPrepare                     bool
+	Plan                           *dill.PreflightResult
+	Status                         *agentclient.DeploymentStatus
+	Mode                           string
+	GitSettings                    bool
+	Branch, Source, Target         string
+	GitPolicy                      *store.RemoteGitPolicy
+	JournalCapacityLow             bool
+	Attended                       bool
+	Evidence                       string
 }
 
 func NewDeployment(a *auth.Authenticator, registry *targetregistry.Registry, stacks store.StackStore) (*Deployment, error) {
@@ -133,6 +142,12 @@ func (h *Deployment) serve(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "Invalid form", 400)
 		return
 	}
+	if h.guardOrdinary(w, r, lease, session, func(response http.ResponseWriter) { h.serveAdmitted(response, r, lease, session, csrf) }) {
+		return
+	}
+	h.serveAdmitted(w, r, lease, session, csrf)
+}
+func (h *Deployment) serveAdmitted(w http.ResponseWriter, r *http.Request, lease context.Context, session, csrf string) {
 	form := r.PostForm
 	p := deploymentPage{CSRF: csrf, Host: r.URL.Query().Get("host"), ID: r.URL.Query().Get("id")}
 	if r.Method == http.MethodPost {
@@ -172,9 +187,17 @@ func (h *Deployment) serve(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
+	if r.URL.Path == deployPath+"/prepare" && r.Method == http.MethodPost {
+		h.reviewPrepared(lease, w, r, p, session)
+		return
+	}
+	if r.URL.Path == deployPath+"/apply-prepared" && r.Method == http.MethodPost {
+		h.submitPrepared(lease, w, r, p, session)
+		return
+	}
 	if r.URL.Path == deployPath+"/create" {
 		review, ok := h.take(p.ID, session, form.Get("confirm"))
-		if !ok {
+		if !ok || review.Prepared != nil {
 			http.Error(w, "Missing, expired, or already used confirmation", 409)
 			return
 		}
@@ -216,7 +239,8 @@ func (h *Deployment) serve(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		defer releaseRecord.Close()
-		if targetDigest(record) != review.TargetDigest {
+		ctx = context.WithValue(ctx, deploymentEnrollmentKey{}, enrollment)
+		if targetDigest(record) != review.TargetDigest || (!historyRequired && h.deploymentCredentialRevision(ctx, record) != review.CredentialRevision) {
 			http.Error(w, "Target was re-paired; no creation sent", 409)
 			return
 		}
@@ -224,7 +248,7 @@ func (h *Deployment) serve(w http.ResponseWriter, r *http.Request) {
 			h.submitAttended(ctx, w, p, review, record, enrollment)
 			return
 		}
-		c, epoch, err := openDeploymentSession(ctx, record)
+		c, epoch, err := h.openDeploymentSession(ctx, record, review.CredentialRevision)
 		if err != nil {
 			http.Error(w, "Target unavailable; no creation sent", 409)
 			return
@@ -237,11 +261,13 @@ func (h *Deployment) serve(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		var status agentclient.DeploymentStatus
-		if review.Mode == "remove" {
-			status, err = c.RemoveJournalDeployment(ctx, epoch, review.Stack, review.Selection, p.ID, review.PriorRequestID, review.Journal)
-		} else {
-			status, err = c.ApplyJournalDeployment(ctx, epoch, review.StageID, review.Manifest, review.Stack, review.Selection, p.ID, review.Mode, review.Journal)
-		}
+		status, err = h.observeTarget(ctx, ExecutionMetadata{Host: record.ID, Target: targetDigest(record), Stack: review.Stack, Action: map[bool]string{true: "remove", false: "deploy"}[review.Mode == "remove"], Request: p.ID, RuntimeOnly: review.Mode == "remove"}, func() (agentclient.DeploymentStatus, error) {
+			if review.Mode == "remove" {
+				return c.RemoveJournalDeployment(ctx, epoch, review.Stack, review.Selection, p.ID, review.PriorRequestID, review.Journal)
+			} else {
+				return c.ApplyJournalDeployment(ctx, epoch, review.StageID, review.Manifest, review.Stack, review.Selection, p.ID, review.Mode, review.Journal)
+			}
+		})
 		if err == nil {
 			p.Status = &status
 		} else {
@@ -269,6 +295,7 @@ func (h *Deployment) serve(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	defer releaseRecord.Close()
+	ctx = context.WithValue(ctx, deploymentEnrollmentKey{}, enrollment)
 	if r.Method == http.MethodGet {
 		if h.history != nil && h.history.operator != nil {
 			p.Error = deploymentStatusUnavailable
@@ -295,14 +322,19 @@ func (h *Deployment) serve(w http.ResponseWriter, r *http.Request) {
 			h.renderStatus(w, p, http.StatusConflict)
 			return
 		}
-		c, epoch, err := openDeploymentSession(ctx, record)
+		c, epoch, err := h.openDeploymentSession(ctx, record)
 		if err == nil {
 			defer c.Close()
 			var status agentclient.DeploymentStatus
 			if saved != nil {
 				p.Stack = saved.Stack
-				p.ManualRecover = !saved.Resolved
+				prepared := saved.Mode == store.ManualPreparedUpdate
+				p.ManualRecover = !saved.Resolved && !prepared
+				p.PreparedRecover = !saved.Resolved && prepared
 				status, err = c.JournalDeploymentStatus(ctx, epoch, saved.Request, saved.Stack, saved.Journal)
+				if err == nil && prepared && !preparedStatusMatches(status) {
+					err = agentclient.ErrProtocol
+				}
 				if err == nil {
 					p.Status = &status
 				}
@@ -320,6 +352,15 @@ func (h *Deployment) serve(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	current := projectreview.Current{Stack: p.Stack, Target: projectreview.Target{Kind: projectreview.HTTPS, Identity: targetDigest(record), Socket: record.HTTPSAddress, Endpoint: p.Host}}
+	transferRevision := ""
+	if h.history == nil && (r.URL.Path == deployPath+"/review" || r.URL.Path == deployPath+"/stage") {
+		transferRevision = h.deploymentCredentialRevision(ctx, record)
+		if transferRevision == "" {
+			http.Error(w, "Deployment custody unavailable; no transfer sent", 409)
+			return
+		}
+		current.Options = map[string]string{"deployment_custody": fmt.Sprintf("%x", sha256.Sum256([]byte(fmt.Sprintf("transfer/1\\x00%s\\x00%v", transferRevision, enrollment))))}
+	}
 	switch r.URL.Path {
 	case deployPath + "/git", deployPath + "/git-config":
 		h.gitSettings(ctx, w, r, &p, record)
@@ -368,6 +409,7 @@ func (h *Deployment) serve(w http.ResponseWriter, r *http.Request) {
 			http.Error(w, "Archived configuration is not authorized for review; no transfer sent", http.StatusConflict)
 			return
 		}
+		credentialRevision := transferRevision
 		var stager deploymentStager
 		var epoch string
 		var binding attendedBinding
@@ -380,7 +422,7 @@ func (h *Deployment) serve(w http.ResponseWriter, r *http.Request) {
 			defer c.client.Close()
 			stager, epoch, binding = c.client, c.epoch, c.binding
 		} else {
-			c, e, err := openDeploymentSession(ctx, record)
+			c, e, err := h.openDeploymentSession(ctx, record, transferRevision)
 			if err != nil {
 				http.Error(w, "Target unavailable; no transfer sent", 409)
 				return
@@ -392,8 +434,8 @@ func (h *Deployment) serve(w http.ResponseWriter, r *http.Request) {
 			http.Error(w, "Archived configuration is not authorized for review; no transfer sent", http.StatusConflict)
 			return
 		}
-		stage, manifest, plan, err := stageAndPreview(ctx, stager, epoch, p.Stack, intent.Snapshot)
-		if err != nil {
+		stage, manifest, plan, err := h.observePlan(ctx, ExecutionMetadata{Host: record.ID, Target: targetDigest(record), Stack: p.Stack}, stager, epoch, p.Stack, intent.Snapshot)
+		if err != nil || (h.history == nil && (credentialRevision == "" || h.deploymentCredentialRevision(ctx, record) != credentialRevision)) {
 			p.Error = "Staging or preview could not be confirmed. Inspect the receiver before preparing another transfer. No retry was sent."
 			p.ID = ""
 			h.render(w, p)
@@ -410,24 +452,30 @@ func (h *Deployment) serve(w http.ResponseWriter, r *http.Request) {
 			}
 			review.prior = intent.PriorDeployment
 		}
-		h.renderPlan(&p, session, current.Target.Identity, stage, manifest, plan, review)
+		h.renderPlan(&p, session, current.Target.Identity, stage, manifest, plan, review, credentialRevision)
 	case deployPath + "/remove-preview":
+		credentialRevision := h.deploymentCredentialRevision(ctx, record)
 		if h.history != nil && h.history.operator != nil {
 			http.Error(w, "Operator-configured authority is for new deployments only", http.StatusConflict)
 			return
 		}
-		c, epoch, err := openDeploymentSession(ctx, record)
+		c, epoch, err := h.openDeploymentSession(ctx, record)
 		if err != nil {
 			http.Error(w, "Target unavailable", 409)
 			return
 		}
 		defer c.Close()
-		plan, err := c.PreviewRemoval(ctx, epoch, p.Stack)
-		if err != nil {
+		var plan *agentclient.DeploymentPreview
+		_, err = h.observeTarget(ctx, ExecutionMetadata{Host: record.ID, Target: targetDigest(record), Stack: p.Stack, Action: "plan", RuntimeOnly: true}, func() (agentclient.DeploymentStatus, error) {
+			var previewErr error
+			plan, previewErr = c.PreviewRemoval(ctx, epoch, p.Stack)
+			return agentclient.DeploymentStatus{}, previewErr
+		})
+		if err != nil || credentialRevision == "" || h.deploymentCredentialRevision(ctx, record) != credentialRevision {
 			p.Error = "Managed removal preview unavailable. No operation was sent."
 			break
 		}
-		h.renderPlan(&p, session, current.Target.Identity, "", "", plan, nil)
+		h.renderPlan(&p, session, current.Target.Identity, "", "", plan, nil, credentialRevision)
 	default:
 		http.NotFound(w, r)
 		return
@@ -435,7 +483,7 @@ func (h *Deployment) serve(w http.ResponseWriter, r *http.Request) {
 	h.render(w, p)
 }
 
-func (h *Deployment) renderPlan(p *deploymentPage, session, target, stage, manifest string, plan *agentclient.DeploymentPreview, attended *attendedReview) {
+func (h *Deployment) renderPlan(p *deploymentPage, session, target, stage, manifest string, plan *agentclient.DeploymentPreview, attended *attendedReview, credentialRevision string) {
 	p.JournalCapacityLow = plan.JournalCapacityLow
 	p.Plan, p.ID = plan.PreflightResult, ""
 	if plan.Mode == "" || plan.SelectionDigest == nil || len(plan.Resources) == 0 {
@@ -448,16 +496,21 @@ func (h *Deployment) renderPlan(p *deploymentPage, session, target, stage, manif
 			}
 		}
 	}
-	p.ID = h.add(deploymentReview{Session: session, Host: p.Host, Stack: p.Stack, StageID: stage, Manifest: manifest, Selection: *plan.SelectionDigest, Mode: plan.Mode, PriorRequestID: plan.PriorRequestID, TargetDigest: target, Journal: plan.JournalID, Expiry: time.Now().Add(5 * time.Minute), Attended: attended})
+	review := deploymentReview{Session: session, Host: p.Host, Stack: p.Stack, StageID: stage, Manifest: manifest, Selection: *plan.SelectionDigest, Mode: plan.Mode, PriorRequestID: plan.PriorRequestID, TargetDigest: target, CredentialRevision: credentialRevision, Journal: plan.JournalID, Expiry: time.Now().Add(5 * time.Minute), Attended: attended}
+	if h.history == nil && attended == nil && plan.Target != nil && plan.Target.Engine == "docker" && plan.Mode == "update" && plan.JournalID != "" && plan.PriorRequestID != "" {
+		review.PreparedTarget = plan.Target.QualifiedIdentityDigest
+	}
+	p.ID = h.add(review)
 	if p.ID != "" {
 		p.Mode = plan.Mode
+		p.CanPrepare = review.PreparedTarget != ""
 	}
 }
 
 // New operator-authorized actions pin the active history enrollment and target
 // under one lease. Legacy reads and removal retain their existing behavior.
 func (h *Deployment) acquireDeploymentTarget(ctx context.Context, host string, attended bool) (targetregistry.Record, targetregistry.HistoryIncarnation, *targetregistry.ReadLease, error) {
-	if attended && h.history != nil && h.history.operator != nil {
+	if h.credentials != nil || (attended && h.history != nil && h.history.operator != nil) {
 		return h.registry.AcquireHistoryRead(ctx, host)
 	}
 	r, lease, err := h.registry.AcquireRead(ctx, host)
@@ -468,7 +521,7 @@ func targetDigest(record targetregistry.Record) string {
 	return fmt.Sprintf("%x", sha256.Sum256([]byte(record.HTTPSAddress+"\x00"+string(record.HTTPSPairing))))
 }
 
-func openDeploymentSession(ctx context.Context, r targetregistry.Record) (*agentclient.Client, string, error) {
+func (h *Deployment) openDeploymentSession(ctx context.Context, r targetregistry.Record, expected ...string) (*agentclient.Client, string, error) {
 	if r.HTTPSAddress == "" {
 		return nil, "", agentclient.ErrProtocol
 	}
@@ -476,7 +529,17 @@ func openDeploymentSession(ctx context.Context, r targetregistry.Record) (*agent
 	if err != nil {
 		return nil, "", err
 	}
-	return p.Open(ctx, ctx, r.HTTPSAddress)
+	if h.credentials == nil {
+		return nil, "", errDeployCredential
+	}
+	credential, e := h.credentials.Credential(ctx, r)
+	if e != nil || (len(expected) > 0 && (expected[0] == "" || deploymentRevision(ctx, r, credential) != expected[0])) {
+		return nil, "", errDeployCredential
+	}
+	return p.OpenDeploymentCurrent(ctx, ctx, r.HTTPSAddress, credential, func(ctx context.Context) bool {
+		latest, err := h.credentials.Credential(ctx, r)
+		return err == nil && subtle.ConstantTimeCompare([]byte(latest), []byte(credential)) == 1
+	})
 }
 
 func stageAndPreview(ctx context.Context, c deploymentStager, epoch, stack string, snap projectsnapshot.Snapshot) (string, string, *agentclient.DeploymentPreview, error) {
@@ -603,22 +666,26 @@ func IsDeploymentPath(path string) bool {
 
 var deploymentView = template.Must(template.New("deployment").Parse(`<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Remote deployment</title><main><h1>Remote deployment</h1><p><a href="/remote">Remote hosts</a></p>
 {{range .ManualIntents}}<p>Unresolved {{.Mode}} for <bdi>{{.Stack}}</bdi>: <a href="/remote/deployment?host={{.Host|urlquery}}&amp;id={{.Request|urlquery}}">Recover exact request {{.Request}}</a></p>{{end}}
+{{if .PreparedRecover}}<form method="post" action="/remote/deployment/recover"><input type="hidden" name="_csrf" value="{{.CSRF}}"><input type="hidden" name="host" value="{{.Host}}"><input type="hidden" name="id" value="{{.ID}}"><p>Checks Dill’s original request and updates Brine’s recovery record only if the result can be reconciled. Does not fence or retry the update.</p><button name="confirm" value="verify-prepared-status">Verify original request</button></form>{{end}}
 {{if .ManualRecover}}<form method="post" action="/remote/deployment/recover"><input type="hidden" name="_csrf" value="{{.CSRF}}"><input type="hidden" name="host" value="{{.Host}}"><input type="hidden" name="id" value="{{.ID}}"><label><input type="checkbox" name="confirm" value="check-and-fence" required> Check the original journal and prevent this request starting if not admitted. This does not cancel admitted operations or retry them.</label><button>Check and fence request</button></form>{{end}}
 {{if .Error}}<p role="alert">{{.Error}}</p>{{end}}{{if .JournalCapacityLow}}<p role="alert">Dill's journal is nearing its size limit. Preserve the journal; do not delete it to make room.</p>{{end}}<p>Target: <bdi>{{.Host}}</bdi></p>
 {{if and .ID (not .Review) (or (not .Attended) (not .Plan))}}<p><label for="deployment-request-id">Request ID</label><br><input type="text" id="deployment-request-id" value="{{.ID}}" readonly size="34" style="max-width:100%;box-sizing:border-box" aria-describedby="deployment-request-help"></p>
 <p id="deployment-request-help">Select and copy the full request ID, or save the status link to return after a disconnect.</p>
-{{if not .Attended}}<p><a href="/remote/deployment?host={{.Host|urlquery}}&amp;id={{.ID|urlquery}}">{{if .Plan}}Open status link{{else}}Refresh status{{end}}</a> · Checks this request without resubmitting it.</p>{{end}}{{end}}
+{{if not .Attended}}<p><a href="/remote/deployment?host={{.Host|urlquery}}&amp;id={{.ID|urlquery}}">{{if or .Plan .Prepared}}Open status link{{else}}Refresh status{{end}}</a> · {{if .Prepared}}Save this link before applying. The result is unavailable until Dill records this request.{{else}}Checks this request without resubmitting it.{{end}}</p>{{end}}{{end}}
 {{if .Evidence}}<p role="status">{{.Evidence}}</p>{{end}}{{if .Status}}<p>Stack {{.Status.Stack}} · State {{.Status.State}} · Effects {{.Status.Effects}}{{if .Status.OperationID}} · Dill operation <code>{{.Status.OperationID}}</code>{{end}}</p>{{if eq .Status.State "unknown"}}<p role="alert">Outcome unknown. Dill recorded this request but could not determine its outcome. Inspect the target before taking further action; do not retry based on this result.</p>{{else if and (eq .Status.State "failed") (eq .Status.Effects "partial")}}<p role="alert">The operation failed after partially changing the target. Inspect the target and the recorded Dill operation before taking further action; do not retry based on this result.</p>{{end}}{{end}}
 {{if .Review}}<h2>Review captured files</h2><p>Only transfer trusted projects. Staging may contain credentials; the configured target can evaluate Pkl with the agent account’s privileges. This is not a sandbox. Effective Brine variables are not transferred. No files have been sent yet.</p><p>Entrypoint: <code>{{.Review.Entrypoint}}</code></p><ul>{{range .Review.Files}}<li>{{.Path}} · {{.Size}} bytes · <code>{{printf "%x" .SHA256}}</code></li>{{end}}</ul>
 <form method="post" action="/remote/deployment/stage"><input type="hidden" name="_csrf" value="{{.CSRF}}"><input type="hidden" name="host" value="{{.Host}}"><input type="hidden" name="stack" value="{{.Stack}}"><input type="hidden" name="id" value="{{.Review.ID}}"><label><input type="checkbox" name="confirm" value="transfer" required> Send these exact files and request a preview</label><button>Stage and preview</button></form>
+{{else if .Prepared}}<h2>Prepared update for <bdi>{{.Stack}}</bdi></h2><p>Dill prepared these exact replacements. No update was submitted.</p><ul>{{range .Prepared.Actions}}<li><bdi>{{.Service}}</bdi> · {{.Action}} · <code style="overflow-wrap:anywhere">{{.Image}}</code></li>{{end}}</ul><p>Candidate: <code style="overflow-wrap:anywhere">{{.Prepared.CandidateDigest}}</code> · Expires <time>{{.Prepared.ExpiresAt.UTC.Format "2006-01-02 15:04:05 UTC"}}</time></p>
+<form method="post" action="/remote/deployment/apply-prepared"><input type="hidden" name="_csrf" value="{{.CSRF}}"><input type="hidden" name="id" value="{{.ID}}"><label><input type="checkbox" name="confirm" value="apply-reviewed-candidate" required> Apply only these reviewed replacements on this target</label><button>Apply prepared update</button></form>
 {{else if .Plan}}<h2>Deployment preview for {{.Stack}}</h2><ul>{{range .Plan.Resources}}<li>{{.Kind}} {{.Name}} · {{.Presence}} · {{.Action}}{{if .Retention}} · {{.Retention}}{{end}}</li>{{end}}</ul>
+{{if .CanPrepare}}<form method="post" action="/remote/deployment/prepare"><input type="hidden" name="_csrf" value="{{.CSRF}}"><input type="hidden" name="id" value="{{.ID}}"><button name="confirm" value="prepare-update">Prepare exact update</button></form>{{end}}
 {{if .Mode}}<p>This preview did not permit writes.{{if not .Attended}} Save the status link before confirming if you need to recover after a disconnect.{{end}}</p><form method="post" action="/remote/deployment/create"><input type="hidden" name="_csrf" value="{{.CSRF}}"><input type="hidden" name="id" value="{{.ID}}"><label><input type="checkbox" name="confirm" value="{{.Mode}}" required> Confirm {{.Mode}} for this stack on this target</label><button>{{if eq .Mode "create"}}Create stack{{else if eq .Mode "update"}}Update stack{{else}}Remove containers; keep data{{end}}</button></form>{{else}}<p>Mutation unavailable. Existing resources are not adopted.</p>{{end}}
 {{else if .GitPolicy}}<h2>Remote Git automation for {{.Stack}}</h2><p>Selected target: {{.Host}} · Branch: <code>{{.Branch}}</code> · State: {{.GitPolicy.Phase}} · Commit: <code>{{.GitPolicy.Commit}}</code></p>
 {{if .GitPolicy.AttemptHistoryLow}}<p role="alert">{{if .GitPolicy.CanRecordAttempt}}The Git attempt history is nearing its size limit.{{else}}The Git attempt history is full. No new commits will be sent.{{end}} Preserve the recorded attempts.</p>{{end}}
 {{with .GitPolicy.Reason}}<p>{{if eq . "awaiting-status"}}No terminal status has been recorded yet.{{else if eq . "running"}}Dill admitted the request and it is running.{{else if eq . "unknown"}}Dill admitted the request but cannot prove its outcome. Inspect the target; do not retry.{{else if eq . "status-unavailable"}}The exact request or its original journal could not be verified.{{else if eq . "staging-or-preview"}}Staging or preview did not complete. Inspect the receiver before taking further action.{{else if eq . "journal-capacity"}}Dill reports that its journal is near capacity. No apply was sent. Preserve the journal and inspect agent state.{{else if eq . "no-journal"}}The agent does not advertise a recoverable journal. No apply was sent.{{else if eq . "not-admitted"}}Dill fenced the request without admitting it. Automation is disabled and the same commit will not be resubmitted.{{else if eq . "failed"}}Dill reported a failure. Inspect the target before re-enabling automation.{{end}}</p>{{end}}
 {{if .GitPolicy.Request}}<p><a href="/remote/deployment?host={{.GitPolicy.Host|urlquery}}&amp;id={{.GitPolicy.Request|urlquery}}">Look up pending request <code>{{.GitPolicy.Request}}</code></a>. A missing result is not evidence of no effects.</p>
 {{if and .GitPolicy.Journal (eq .Target .GitPolicy.Target)}}<form method="post" action="/remote/deployment/git-config"><input type="hidden" name="_csrf" value="{{.CSRF}}"><input type="hidden" name="host" value="{{.Host}}"><input type="hidden" name="stack" value="{{.Stack}}"><input type="hidden" name="source" value="{{.Source}}"><input type="hidden" name="target" value="{{.Target}}"><input type="hidden" name="request" value="{{.GitPolicy.Request}}"><label><input type="checkbox" name="confirm" value="fence-unadmitted" required> Forbid this exact request from ever starting if Dill has not admitted it. This cannot cancel an admitted operation.</label><button name="mode" value="recover">Check and fence request</button></form>{{else}}<p>Fencing is unavailable without the original target and a journal binding.</p>{{end}}{{end}}
-<form method="post" action="/remote/deployment/git-config"><input type="hidden" name="_csrf" value="{{.CSRF}}"><input type="hidden" name="host" value="{{.Host}}"><input type="hidden" name="stack" value="{{.Stack}}"><input type="hidden" name="source" value="{{.Source}}"><input type="hidden" name="target" value="{{.Target}}">{{if .GitPolicy.Enabled}}<button name="mode" value="disable">Disable remote auto-deploy</button>{{else if not .GitPolicy.Request}}<label><input type="checkbox" name="confirm" value="trusted" required> Authorize this Git branch to send exact commits and create or update this stack without individual review. The target evaluates trusted Pkl with agent privileges.</label><button name="mode" value="enable">Enable remote auto-deploy</button>{{end}}</form>
+<form method="post" action="/remote/deployment/git-config"><input type="hidden" name="_csrf" value="{{.CSRF}}"><input type="hidden" name="host" value="{{.Host}}"><input type="hidden" name="stack" value="{{.Stack}}"><input type="hidden" name="source" value="{{.Source}}"><input type="hidden" name="target" value="{{.Target}}">{{if eq .GitPolicy.Reason "source-sync-unconfirmed"}}{{if eq .Target .GitPolicy.Target}}<input type="hidden" name="source_sync" value="{{.GitPolicy.SourceSync}}"><p>Source synchronization is uncertain. Inspect the working tree and revision. This acknowledgement does not declare the sync successful and cannot retry or deploy it.</p><label><input type="checkbox" name="confirm" value="inspected-source-disable" required> I inspected this source sync; disable automation without retrying it.</label><button name="mode" value="recover-source">Confirm source inspection</button>{{else}}<p>Source inspection requires the original target binding. This target was replaced; no acknowledgement is available here.</p>{{end}}{{else if .GitPolicy.Enabled}}<button name="mode" value="disable">Disable remote auto-deploy</button>{{else if not .GitPolicy.Request}}<label><input type="checkbox" name="confirm" value="trusted" required> Authorize this Git branch to send exact commits and create or update this stack without individual review. The target evaluates trusted Pkl with agent privileges.</label><button name="mode" value="enable">Enable remote auto-deploy</button>{{end}}</form>
 {{else if not .ID}}<form method="post" action="/remote/deployment/review"><input type="hidden" name="_csrf" value="{{.CSRF}}"><input type="hidden" name="host" value="{{.Host}}"><label>Brine project name <input name="stack" required value="{{.Stack}}"></label><button>Review project files</button></form>
 <form method="post" action="/remote/deployment/remove-preview"><input type="hidden" name="_csrf" value="{{.CSRF}}"><input type="hidden" name="host" value="{{.Host}}"><label>Managed stack name <input name="stack" required value="{{.Stack}}"></label><button>Preview removal</button></form>
 {{if .GitSettings}}<form method="post" action="/remote/deployment/git"><input type="hidden" name="_csrf" value="{{.CSRF}}"><input type="hidden" name="host" value="{{.Host}}"><label>Git-backed Brine project <input name="stack" required></label><button>Remote auto-deploy settings</button></form>{{end}}{{end}}

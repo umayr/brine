@@ -20,6 +20,7 @@
 
   <section aria-labelledby="desk-inventory-heading">
     <h2 id="desk-inventory-heading">Inventory</h2>
+    <p>Stacks are configured sources. Container and image counts are from the local engine.{{if .RemoteEnabled}} Open Remote hosts to read inventory from a selected target; these counts do not summarize the fleet.{{end}}</p>
     <div class="desk-inventory">
       <a href="/stacks"><span>Stacks</span><strong>{{if .StacksUnavailable}}—{{else}}{{printf "%02d" .Stats.Stacks}}{{end}}</strong><small>{{if .StacksUnavailable}}Unavailable{{else}}Configured{{end}}</small></a>
       <a href="/containers"><span>Containers</span><strong>{{if .ContainersUnavailable}}—{{else}}{{printf "%02d / %02d" .Stats.Running .Stats.Containers}}{{end}}</strong><small>{{if .ContainersUnavailable}}Inventory unavailable{{else}}Running / total{{end}}</small></a>

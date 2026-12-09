@@ -2,24 +2,31 @@ package main
 
 import (
 	"context"
+	"encoding/json"
 	"flag"
 	"fmt"
+	"github.com/umayr/brine/internal/remoteui"
 	"log"
 	"os"
 	"os/signal"
 	"path/filepath"
 	"strings"
 	"syscall"
+	"time"
 
 	"github.com/umayr/brine/internal/agent"
 	"github.com/umayr/brine/internal/auth"
+	"github.com/umayr/brine/internal/brokerapp"
 	"github.com/umayr/brine/internal/config"
 	"github.com/umayr/brine/internal/configvars"
 	"github.com/umayr/brine/internal/dill"
 	"github.com/umayr/brine/internal/engine"
 	"github.com/umayr/brine/internal/git"
+	"github.com/umayr/brine/internal/localattempts"
+	"github.com/umayr/brine/internal/recoverymail"
 	"github.com/umayr/brine/internal/secretbindings"
 	"github.com/umayr/brine/internal/server"
+	"github.com/umayr/brine/internal/snapshothistory"
 	"github.com/umayr/brine/internal/store"
 	"github.com/umayr/brine/internal/targetregistry"
 )
@@ -62,6 +69,9 @@ func run() error {
 	flag.StringVar(&cfg.DataDir, "data-dir", cfg.DataDir, "directory for storing stack configs")
 	flag.StringVar(&cfg.Engine, "engine", cfg.Engine, "container engine: docker or podman")
 	flag.StringVar(&cfg.EngineSocket, "engine-socket", cfg.EngineSocket, "container engine socket/host, e.g. unix:///var/run/docker.sock")
+	flag.StringVar(&cfg.LocalConsoleOrigin, "local-console-origin", "", "opt-in local Docker console: exact HTTPS or literal loopback browser origin")
+	flag.StringVar(&cfg.LocalAttemptHistoryDir, "local-attempt-history-dir", "", "opt-in private initialized Linux local attempt history directory")
+	initLocalAttempts := flag.Bool("init-local-attempt-history", false, "explicitly provision an empty private local attempt history directory and exit")
 	flag.StringVar(&cfg.DillBin, "dill", cfg.DillBin, "operator-selected Dill binary for local execution")
 	flag.StringVar(&cfg.StagingSocket, "staging-socket", "", "opt-in local dill-serve Unix socket")
 	flag.StringVar(&cfg.StagingIdentity, "staging-identity", "", "stable operator-asserted staging target identifier")
@@ -69,22 +79,41 @@ func run() error {
 	flag.StringVar(&cfg.CoordinationStateDir, "coordination-state-dir", "", "preexisting canonical shared owner-only0700 state outside Brine data (no automatic provisioning)")
 	flag.StringVar(&cfg.CoordinationLayout, "coordination-layout", "", "explicit operator assertion: native-local-docker-v1 only")
 	flag.StringVar(&cfg.CoordinationDaemonID, "coordination-daemon-id", "", "independently provisioned expected Docker daemon ID; never discovered from the selected socket")
+	flag.StringVar(&cfg.BrokerPolicy, "broker-policy", "", "absolute private central broker provider/scope policy; existing state required")
+	initBrokerState := flag.Bool("init-broker-state", false, "explicitly initialize a NEW data-dir/broker-state directory and exit; never recover/reset used state")
 	flag.StringVar(&cfg.SecretTarget, "secret-target", "", "operator-selected Alpha target ID (enables strict secret mode with --secret-policy)")
 	flag.StringVar(&cfg.SecretPolicy, "secret-policy", "", "absolute path to operator-controlled Alpha secret policy")
 	flag.StringVar(&cfg.SecretPkl, "secret-pkl", "", "optional absolute path to operator-installed Pkl for Alpha secret mode")
 	flag.BoolVar(&cfg.Dev, "dev", false, "dev mode: serve templates and static files from the repository (run from repo root)")
 	flag.BoolVar(&cfg.RemoteEnabled, "remote-enabled", false, "enable authenticated remote read-only UI")
 	flag.StringVar(&cfg.RemoteRegistryDir, "remote-registry-dir", "", "absolute private remote registry directory")
+	flag.StringVar(&cfg.RemoteDeployCredentials, "remote-deploy-credentials", "", "absolute private external target-bound deployment credential index")
 	flag.StringVar(&cfg.RemoteForwardDir, "remote-forward-dir", "", "existing private directory for remote Unix socket forwards")
 	flag.DurationVar(&cfg.RemoteTimeout, "remote-timeout", 0, "explicit remote connection and transport timeout")
 	flag.BoolVar(&cfg.RemoteRevealEnabled, "remote-reveal-enabled", false, "enable audited remote reveal (requires provisioned seed and initialized audit)")
 	flag.StringVar(&cfg.RemoteRevealSeedPath, "remote-reveal-seed-path", "", "absolute path to operator-provisioned reveal signing seed")
 	flag.StringVar(&cfg.RemoteRevealAuditDir, "remote-reveal-audit-dir", "", "absolute path to pre-initialized private reveal audit directory")
+	remoteDeployBinding := flag.String("remote-deploy-binding", "", "print non-secret deployment custody bindings for an existing HTTPS target and exit")
 	initRemoteRegistry := flag.Bool("init-remote-registry", false, "initialize a new remote registry in the existing private directory and exit")
+	flag.StringVar(&cfg.SourceHistoryDir, "source-history-dir", "", "pre-initialized private source-revision archive outside Brine data (opt-in)")
+	flag.StringVar(&cfg.SourceHistoryKey, "source-history-key", "", "separately provisioned private 32-byte source archive key file")
+	flag.IntVar(&cfg.SourceHistoryLimits.Objects, "source-history-max-objects", 0, fmt.Sprintf("maximum source archive objects across all stacks (0: %d, maximum %d)", snapshothistory.DefaultSourceArchiveObjects, snapshothistory.MaxSourceArchiveObjects))
+	flag.Int64Var(&cfg.SourceHistoryLimits.Bytes, "source-history-max-bytes", 0, fmt.Sprintf("maximum logical sealed source archive bytes (0: %d MiB, maximum %d MiB)", snapshothistory.DefaultSourceArchiveBytes>>20, snapshothistory.MaxSourceArchiveBytes>>20))
+	initSourceHistory := flag.Bool("init-source-history", false, "initialize an empty, externally provisioned source archive and exit; never generate keys")
 	registerMetricsHistoryFlags(flag.CommandLine, cfg)
 	registerRestartMetadataFlags(flag.CommandLine, cfg)
+	initWebhooks := flag.Bool("init-webhooks", false, "initialize new webhook state using a pre-provisioned external key, then exit; never repair missing state")
+	flag.BoolVar(&cfg.WebhooksEnabled, "webhooks-enabled", false, "enable authenticated webhook management and signed event delivery")
+	flag.StringVar(&cfg.WebhooksDir, "webhooks-dir", "", "absolute private directory for durable webhook state")
+	flag.StringVar(&cfg.WebhooksKeyFile, "webhooks-key-file", "", "separately provisioned private file containing exactly 32 raw key bytes, outside Brine data")
+	flag.IntVar(&cfg.WebhooksMaxPending, "webhooks-max-pending", 0, "maximum pending webhook deliveries (0: 10000, maximum 100000)")
+	flag.DurationVar(&cfg.WebhooksRetention, "webhooks-retention", 0, "webhook event/delivery retention (0: 168h; range 24h–2160h)")
+	flag.Func("webhooks-allow-private-cidr", "explicit private receiver subnet; repeatable; metadata, loopback and link-local remain forbidden", func(value string) error {
+		cfg.WebhooksAllowPrivateCIDRs = append(cfg.WebhooksAllowPrivateCIDRs, value)
+		return nil
+	})
 
-	flag.StringVar(&cfg.AuthUser, "auth-user", cfg.AuthUser, "admin username")
+	flag.StringVar(&cfg.AuthUser, "auth-user", cfg.AuthUser, "admin username (default: stored or admin)")
 	flag.StringVar(&cfg.AuthPassword, "auth-password", cfg.AuthPassword, "admin password (default: generated and persisted)")
 	flag.StringVar(&cfg.APIToken, "api-token", cfg.APIToken, "bearer token for API clients (default: generated and persisted)")
 	flag.BoolVar(&cfg.NoAuth, "no-auth", false, "disable authentication (local development only)")
@@ -95,17 +124,73 @@ func run() error {
 
 	quarantineAction := registerQuarantineFlags(flag.CommandLine, &cfg.DataDir, os.Stdout)
 	ver := flag.Bool("version", false, "print version and exit")
+	resetPassword := flag.Bool("reset-owner-password", false, "offline: replace only the existing file-backed owner password from redirected stdin, then exit")
 	flag.Parse()
 
+	if *resetPassword {
+		return resetOwnerPassword(flag.CommandLine, cfg.DataDir, cfg.AuthPassword, os.Stdin)
+	}
 	if *ver {
 		fmt.Println(version)
 		return nil
 	}
 
+	if *initLocalAttempts {
+		if cfg.LocalAttemptHistoryDir == "" || *initWebhooks || *initBrokerState || *initSourceHistory || *initRemoteRegistry || *remoteDeployBinding != "" {
+			return fmt.Errorf("local attempt history initialization requires an explicit directory and no other provisioning action")
+		}
+		if err := normalizeDataDir(cfg); err != nil {
+			return err
+		}
+		if err := cfg.Validate(); err != nil {
+			return err
+		}
+		return localattempts.Initialize(cfg.LocalAttemptHistoryDir)
+	}
+	if *initWebhooks {
+		if err := normalizeDataDir(cfg); err != nil {
+			return err
+		}
+		return server.InitializeWebhooks(cfg)
+	}
+	if *initBrokerState {
+		if normalizeDataDir(cfg) != nil {
+			return brokerapp.ErrUnavailable
+		}
+		if cfg.NoAuth {
+			return brokerapp.ErrUnavailable
+		}
+		return brokerapp.Initialize(cfg.DataDir)
+	}
+	if *initSourceHistory {
+		if err := normalizeDataDir(cfg); err != nil {
+			return err
+		}
+		if cfg.SourceHistoryDir == "" || cfg.SourceHistoryKey == "" {
+			return fmt.Errorf("explicit source archive and key required")
+		}
+		if err := cfg.Validate(); err != nil {
+			return err
+		}
+		return snapshothistory.InitializeSourceArchive(cfg.SourceHistoryDir, cfg.SourceHistoryKey, cfg.DataDir)
+	}
 	if handled, err := quarantineAction(); handled {
 		return err
 	}
 
+	if *remoteDeployBinding != "" {
+		registry, e := targetregistry.OpenExisting(cfg.RemoteRegistryDir)
+		if e != nil {
+			return fmt.Errorf("remote registry unavailable")
+		}
+		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+		defer cancel()
+		binding, e := remoteui.DeploymentBindingMetadata(ctx, registry, *remoteDeployBinding)
+		if e != nil {
+			return fmt.Errorf("deployment custody binding unavailable")
+		}
+		return json.NewEncoder(os.Stdout).Encode(binding)
+	}
 	if *initRemoteRegistry {
 		// Initialization is an explicit local operation; it never starts the server.
 		if err := targetregistry.Init(cfg.RemoteRegistryDir); err != nil {
@@ -171,7 +256,6 @@ func run() error {
 
 	// Initialise dill runner.
 	runner := dill.New(cfg.DillBin)
-	runner.PklBinary = cfg.SecretPkl
 	runner.Profile = cfg.Profile
 	runner.Engine = cfg.Engine
 	runner.Socket = strings.TrimPrefix(effectiveHost, "unix://")
@@ -187,16 +271,21 @@ func run() error {
 		return fmt.Errorf("init configuration variables: %w", err)
 	}
 	runner.Variables = variableStore
-	if cfg.QualifiedOperations() {
-		runner.QualifiedOperation = &dill.QualifiedOperationConfig{StateDir: cfg.CoordinationStateDir, Layout: cfg.CoordinationLayout, DaemonID: cfg.CoordinationDaemonID}
-	}
 
 	// Wire up local agent. Persisted restrictions continue to apply even when
 	// secret support is not configured for new operations.
 	ag := agent.NewLocalAgent(eng, runner)
-	secretState, err := openSecretState(cfg.DataDir, cfg.SecretTarget != "")
+	secretState, err := openSecretState(cfg.DataDir, false)
 	if err != nil {
 		return fmt.Errorf("secret state unavailable")
+	}
+	if cfg.SourceHistoryDir != "" {
+		if secretState == nil {
+			return fmt.Errorf("source history requires the existing private protection-state directory; verify it offline")
+		}
+		runner.CheckSourceProtection = func(name string) error {
+			return secretState.RequireNoSourceProtection(secretbindings.DeploymentID(name), filepath.Join(cfg.DataDir, "stacks"))
+		}
 	}
 	if secretState != nil {
 		defer secretState.Close()
@@ -207,10 +296,6 @@ func run() error {
 	runner.BeforeLegacyAction = legacySecretGate(st, eng, secretState)
 	if secretState != nil {
 		runner.BeforeLegacyValidate = legacySecretRecordGate(st, secretState)
-	}
-	if cfg.SecretTarget != "" {
-		secretRunner := &dill.SecretRunner{Runner: runner, State: secretState, Coordinator: &runner.Coordinator, Engine: cfg.Engine, Socket: strings.TrimPrefix(cfg.EngineSocket, "unix://"), Policy: cfg.SecretPolicy, Target: cfg.SecretTarget, PklBinary: cfg.SecretPkl}
-		runner.StrictActions = &dill.StrictController{Secret: secretRunner, Resolve: stackPathResolver(st), LegacyGate: runner.BeforeLegacyAction}
 	}
 
 	// Initialise git runner.
@@ -257,7 +342,13 @@ func buildAuth(cfg *config.Config) (*auth.Authenticator, error) {
 		return auth.New(auth.Config{NoAuth: true})
 	}
 
-	creds, created, path, err := auth.LoadOrCreate(cfg.DataDir, cfg.AuthUser, cfg.AuthPassword, cfg.APIToken)
+	authn, created, path, err := auth.NewWithCredentials(auth.Config{
+		User:          cfg.AuthUser,
+		Password:      cfg.AuthPassword,
+		APIToken:      cfg.APIToken,
+		SecureCookies: cfg.SecureCookies,
+		SessionTTL:    cfg.SessionTTL,
+	}, cfg.DataDir)
 	if err != nil {
 		return nil, fmt.Errorf("resolve credentials: %w", err)
 	}
@@ -270,11 +361,22 @@ func buildAuth(cfg *config.Config) (*auth.Authenticator, error) {
 		log.Printf("auth enabled: using credentials from flags/env")
 	}
 
-	return auth.New(auth.Config{
-		User:          creds.User,
-		Password:      creds.Password,
-		APIToken:      creds.APIToken,
-		SecureCookies: cfg.SecureCookies,
-		SessionTTL:    cfg.SessionTTL,
-	})
+	mailCfg := recoverymail.Config{Address: os.Getenv("BRINE_RECOVERY_SMTP_ADDR"), From: os.Getenv("BRINE_RECOVERY_SMTP_FROM"), Username: os.Getenv("BRINE_RECOVERY_SMTP_USER"), Password: os.Getenv("BRINE_RECOVERY_SMTP_PASSWORD")}
+	ca := os.Getenv("BRINE_RECOVERY_SMTP_CA_PEM")
+	if mailCfg != (recoverymail.Config{}) || ca != "" {
+		var sender *recoverymail.Sender
+		var e error
+		if ca != "" {
+			sender, e = recoverymail.NewWithRelayCA(mailCfg, ca)
+		} else {
+			sender, e = recoverymail.New(mailCfg)
+		}
+		if e != nil {
+			return nil, e
+		}
+		if e = authn.EnableRecovery(sender); e != nil {
+			return nil, e
+		}
+	}
+	return authn, nil
 }

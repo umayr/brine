@@ -73,7 +73,7 @@ func TestUnsafeOrMissingEntrypointRemainsDiscoverableAndRecoverable(t *testing.T
 			runner.CheckSource = stackSourceCheck(st)
 			ctx := context.Background()
 			var out bytes.Buffer
-			for _, action := range []func() error{func() error { return runner.Up(ctx, stack.PklPath, &out) }, func() error { return runner.Start(ctx, stack.PklPath, &out) }, func() error { return runner.Restart(ctx, stack.PklPath, &out) }, func() error { _, e := runner.Plan(ctx, stack.PklPath); return e }, func() error { return runner.Validate(ctx, stack.PklPath) }, func() error { return runner.Teardown(ctx, stack.PklPath, false, &out) }} {
+			for _, action := range []func() error{func() error { return runner.Up(ctx, stack.PklPath, &out) }, func() error { return runner.Start(ctx, stack.PklPath, &out) }, func() error { return runner.Restart(ctx, stack.PklPath, &out) }, func() error { _, e := runner.Plan(ctx, stack.PklPath); return e }, func() error { return runner.Validate(ctx, stack.PklPath) }, func() error { return runner.Teardown(ctx, stack.PklPath, &out) }} {
 				if err = action(); err == nil {
 					t.Fatal("unsafe source-consuming action accepted")
 				}

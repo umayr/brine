@@ -14,30 +14,40 @@ import (
 	"github.com/umayr/brine/internal/agent"
 	"github.com/umayr/brine/internal/api"
 	"github.com/umayr/brine/internal/auth"
+	"github.com/umayr/brine/internal/brokerapp"
 	"github.com/umayr/brine/internal/config"
 	"github.com/umayr/brine/internal/git"
 	"github.com/umayr/brine/internal/httpx"
+	"github.com/umayr/brine/internal/localattempts"
 	"github.com/umayr/brine/internal/remoteui"
+	"github.com/umayr/brine/internal/snapshothistory"
 	"github.com/umayr/brine/internal/store"
 	"github.com/umayr/brine/internal/targetregistry"
 	"github.com/umayr/brine/internal/web"
+	"github.com/umayr/brine/internal/webhooks"
 )
 
 // Server is the brine HTTP server.
 type Server struct {
-	cfg               *config.Config
-	agent             agent.Agent
-	store             store.StackStore
-	recipes           store.RecipeStore
-	git               *git.Runner
-	router            http.Handler
-	web               *web.Handler
-	authn             *auth.Authenticator
-	remoteCancel      context.CancelFunc
-	remoteDeploy      *remoteui.Deployment
-	remoteRegistry    *targetregistry.Registry
-	metadata          *metadataWorker
-	testRevealFactory func(*auth.Authenticator, *targetregistry.Registry) (*remoteui.RevealHandler, error) // synthetic tests only
+	cfg                *config.Config
+	agent              agent.Agent
+	store              store.StackStore
+	recipes            store.RecipeStore
+	git                *git.Runner
+	router             http.Handler
+	web                *web.Handler
+	setLocalAttempts   func(*localattempts.Store)
+	authn              *auth.Authenticator
+	remoteCancel       context.CancelFunc
+	remoteDeploy       *remoteui.Deployment
+	targetRegistry     *targetregistry.Registry
+	remoteReadLeases   remoteui.ReadLeaseProvider
+	remoteSampleOffset int
+	targetJournalScope string
+	webhooks           *webhooks.Service
+	webhookDispatcher  webhooks.TriggerDispatcher
+	metadata           *metadataWorker
+	testRevealFactory  func(*auth.Authenticator, *targetregistry.Registry) (*remoteui.RevealHandler, error) // synthetic tests only
 }
 
 // New wires up all dependencies and returns a ready-to-run server.
@@ -53,6 +63,12 @@ func New(cfg *config.Config, ag agent.Agent, st store.StackStore, rs store.Recip
 	r.Use(authn.Middleware)
 
 	// Login is public; logout requires authentication and CSRF for sessions.
+	if authn.RecoveryEnabled() {
+		r.Get("/recover-member", authn.HandleRecovery)
+		r.Post("/recover-member", authn.HandleRecovery)
+	}
+	r.Get("/accept-invitation", authn.HandleMemberInvite)
+	r.Post("/accept-invitation", authn.HandleMemberInvite)
 	r.Get("/login", authn.HandleLogin)
 	r.Post("/login", authn.HandleLogin)
 	r.Post("/logout", authn.HandleLogout)
@@ -62,22 +78,28 @@ func New(cfg *config.Config, ag agent.Agent, st store.StackStore, rs store.Recip
 		Lifecycle: cfg.DeployTimeout + time.Minute,
 	}
 
-	// API routes
-	api.Mount(r, ag, st, rs, gr, cfg.Engine, timeouts, cfg.DeployTimeout)
-
-	// Web / HTMX routes
+	// Web / HTMX routes and shared source-save policy for the API.
 	h := web.New(ag, st, rs, gr, cfg.Engine, cfg.Dev, authn, cfg.DeployTimeout)
+	setLocalAttempts := api.MountObservingSourceSaves(r, ag, st, rs, gr, cfg.Engine, timeouts, cfg.DeployTimeout, h.BeginSourceSave)
 	if cfg.StagingSocket != "" && cfg.StagingIdentity != "" {
 		h.EnableLocalStaging(cfg)
 	}
+	if cfg.LocalConsoleOrigin != "" {
+		h.EnableLocalConsole(cfg.LocalConsoleOrigin)
+	}
 	web.Mount(r, h, timeouts)
 
-	return &Server{cfg: cfg, agent: ag, store: st, recipes: rs, git: gr, router: r, web: h, authn: authn}
+	s := &Server{cfg: cfg, agent: ag, store: st, recipes: rs, git: gr, router: r, web: h, authn: authn, setLocalAttempts: setLocalAttempts}
+	if cfg.WebhooksEnabled {
+		s.router = s.withWebhookIngress(r)
+	}
+	return s
 }
 
 // Run starts HTTP and any configured remote Git worker until ctx is cancelled.
 func (s *Server) Run(ctx context.Context) (runErr error) {
 	defer s.web.CloseStaging()
+	defer s.web.CloseLocalConsole()
 	defer func() {
 		if s.remoteDeploy != nil {
 			s.remoteDeploy.Close()
@@ -86,10 +108,47 @@ func (s *Server) Run(ctx context.Context) (runErr error) {
 	if err := s.cfg.Validate(); err != nil {
 		return err
 	}
+	if s.cfg.LocalAttemptHistoryDir != "" {
+		if s.authn == nil || !s.authn.Enabled() {
+			return localattempts.ErrUnavailable
+		}
+		attempts, err := localattempts.Open(s.cfg.LocalAttemptHistoryDir)
+		if err != nil {
+			return err
+		}
+		defer func() { runErr = errors.Join(runErr, attempts.Close()) }()
+		s.setLocalAttempts(attempts)
+		s.web.EnableLocalAttemptHistory(attempts)
+	}
+	broker, err := brokerapp.Open(s.cfg.DataDir, s.cfg.BrokerPolicy)
+	if err != nil {
+		return brokerapp.ErrUnavailable
+	}
+	if broker != nil {
+		defer broker.Close()
+		s.web.EnableBroker(broker)
+		if local, ok := s.agent.(*agent.LocalAgent); ok {
+			local.AddSecretRecordLookup(broker.Protected)
+		}
+		installBrokerLegacyGates(s.agent.Dill(), broker)
+	}
+	if s.cfg.SourceHistoryDir != "" {
+		archive, err := snapshothistory.OpenSourceArchive(s.cfg.SourceHistoryDir, s.cfg.SourceHistoryKey, s.cfg.DataDir, s.cfg.SourceHistoryLimits)
+		if err != nil {
+			return fmt.Errorf("open source history: %w", err)
+		}
+		defer archive.Close()
+		if err = s.web.EnableSourceHistory(archive); err != nil {
+			return err
+		}
+	}
 	if s.cfg.RemoteEnabled {
 		if err := s.prepareRemote(nil, nil); err != nil {
 			return err
 		}
+	}
+	if s.remoteDeploy != nil && broker != nil {
+		s.remoteDeploy.SetLegacyGuard(broker.WithUnprotected)
 	}
 	if s.remoteCancel != nil {
 		defer s.remoteCancel()
@@ -109,6 +168,16 @@ func (s *Server) Run(ctx context.Context) (runErr error) {
 	// Do not start background mutations until the configuration is validated.
 	workerCtx, stopWorkers := context.WithCancel(ctx)
 	defer stopWorkers()
+	if err := s.prepareWebhooks(workerCtx); err != nil {
+		return err
+	}
+	defer func() {
+		if s.webhooks != nil {
+			if err := s.webhooks.Close(); err != nil {
+				runErr = errors.Join(runErr, err)
+			}
+		}
+	}()
 	// Local Git auto-deploy is paused until it can apply a reviewed candidate.
 	if s.remoteDeploy != nil {
 		go s.remoteDeploy.RunGit(workerCtx)
@@ -136,8 +205,9 @@ func (s *Server) Run(ctx context.Context) (runErr error) {
 	case <-ctx.Done():
 		history.cutoff()
 		s.metadata.cutoff()
-		// Cancel snapshot transfers before the HTTP shutdown grace period.
+		// Cancel snapshot transfers and hijacked sockets before HTTP shutdown.
 		s.web.CloseStaging()
+		s.web.CloseLocalConsole()
 		if s.remoteCancel != nil {
 			s.remoteCancel()
 		}

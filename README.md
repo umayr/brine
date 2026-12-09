@@ -2,9 +2,12 @@
 
 > Brine rejects retired local Alpha and strict-secret workflows. Never delete protected state or bypass downgrade checks to force a legacy deployment.
 
+See the [support matrix](docs/support-matrix.md) for current execution and recovery boundaries.
 See the [roadmap](ROADMAP.md) for Brine's control-plane boundaries, the shared
 Dill contracts, and phased cross-repository implementation tickets. Planned
 capabilities are explicitly separate from the features documented below.
+See the [implementation and backlog reconciliation](docs/implementation-reconciliation.md)
+for shipped foundations, remaining issue acceptance, and qualification limits.
 
 [![CI](https://github.com/umayr/brine/actions/workflows/ci.yml/badge.svg)](https://github.com/umayr/brine/actions/workflows/ci.yml)
 
@@ -20,21 +23,25 @@ it talks to the container engine directly for container and image views.
 
 - **Stacks**: create, edit, validate, format, plan, deploy, stop, restart, and tear down.
 - **Pkl editor**: CodeMirror with Pkl syntax highlighting, snippets, validate, and format.
-- **Plan before deploy**: field-level diff of desired vs live state.
+- **Stack workspace**: Compose first, with Containers, Variables and History tabs. Plan opens Dill’s field-level diff of desired vs live state. A displayed plan is not a saved executable approval; Brine checks its managed input tag at deployment admission, not external dependencies or future live state.
+- **Source restore**: optionally retain private, encrypted checkpoints for eligible local stacks and restore a reviewed revision as a new revision without deploying. See [setup, limits and recovery](docs/source-history.md).
+- **Local attempt history**: optional Linux Docker evidence for explicit signed-in or API-token lifecycle requests. It records Brine’s observations, not a recoverable Dill receipt. See [setup and limits](docs/local-attempt-history.md).
 - **Multi-file stacks**: entrypoint selection and additional `.pkl` files.
 - **Git-backed stacks**: clone a repo/folder, pull, and push from writable workspaces. Local auto-deploy is paused.
-- **Containers**: list, inspect, start/stop/restart, and stream logs over SSE.
-- **Images**: list, pull, and remove.
+- **Containers**: list, inspect, start/stop/restart, and stream logs over SSE. Turn off Follow and Reload for a bounded snapshot; the viewer filters and keeps at most 1,000 lines and 1 MiB of log text. A live attachment runs for up to five minutes; after a disconnect, reload explicitly to read a fresh tail. Local Docker details show live CPU, engine-reported memory, cumulative network bytes, health and restarts. Sampling respects browser Live Updates preferences or can be refreshed manually; no metrics are retained. An [opt-in local Docker console](docs/local-container-console.md) is available for individually labeled, eligible unmanaged containers.
+- **Networks & volumes**: read-only local inventory under **More**, with observed container attachments and advisory engine-reported unused candidates. Not a deletion or prune workflow.
+- **Images**: list, pull, and remove. For a one-time authenticated pull, open **Private registry credentials** in the signed-in local pull dialog. Enter the exact explicit registry host (including port, if used) from the image reference, plus a username and password or token. This path does not accept Docker Hub credentials or implicit registry names. Brine passes the credential to the configured engine and does not save it or reuse it for Dill. Use a trusted HTTPS Brine session, engine, and registry; the engine controls TLS, mirrors, and token challenge destinations.
 - **Recipes**: reusable Pkl snippets available in the editor.
 - **Appearance settings**: browser-local theme, accent and table density, with live previews
-  and reset under Settings → Appearance (`/settings`).
+  and reset under Settings → Appearance (`/settings`). The sibling Live Updates tab sets visible stack inventory polling (on by default, every 5 seconds; 5/10/30/60 seconds or manual).
+- **Central secret broker**: operator-provisioned Vault KV v2, Infisical and allowlisted files, reference-only Variables, native reviewed Plan and shared History. Requires explicit private state and a matching engine/executor view; see [setup](docs/broker-secrets.md) and [scoped qualification](docs/broker-runtime-qualification.md).
 - **Auth**: single-admin login with sessions, CSRF protection, and a bearer token for API clients.
 - **Engine alignment**: refuses lifecycle actions when a stack declares a different engine
   than the one Brine is connected to.
 
 ## Configuration variables
 
-For local stacks, use **Variables** in the sidebar for values common to
+For local stacks, use **More → Variables** for values common to
 stacks. Each stack page shows inherited values and lets you add stack-specific
 values. Stack values win over shared values with the same name. These are **non-secret configuration**:
 values are stored on disk and can appear in Pkl output, plans, diagnostics, and
@@ -49,8 +56,11 @@ local logLevel = read?("env:BRINE_VAR_LOG_LEVEL") ?? "info"
 // Example use: ["PUBLIC_URL"] = "https://\(domain)"
 ```
 
-Variables are passed only to stack-scoped legacy Dill invocations; they are not
-added to Brine's own environment. Saving
+Legacy invocations receive variables only in the stack-scoped Dill process, not
+Brine's own environment. Broker plans instead freeze bounded non-secret inputs;
+a later variable change invalidates the reviewed inputs. Secret references in
+Variables are separate from these configuration values and never become
+`BRINE_VAR_` secret material. Saving
 or deleting a variable does not redeploy: the next operation uses the current
 values. A change between plan and deploy can change the outcome; re-plan after
 any variable change. Global variables are visible to every legacy stack; they are
@@ -58,11 +68,13 @@ not an isolation or authorization mechanism. Back up the private Brine data
 directory if these settings must be retained. One Brine process must own a data
 directory; cross-process variable writes are not coordinated.
 
+For operator-managed backups of private Brine state and an isolated restore drill, see [Control-plane backup and recovery](docs/control-plane-recovery.md). This does not cover application data.
+
 ## Requirements
 
 - Go 1.26+ to build from source
 - Node.js 22+ and npm to build the web assets (`make build` does this for you)
-- A `dill` binary (the image bundles v0.8.1) on `PATH`, or pass `--dill /path/to/dill`.
+- A `dill` binary (the image bundles v0.17.0) on `PATH`, or pass `--dill /path/to/dill`.
   Older binaries that cannot accept explicit stack/engine/socket flags are
   rejected for lifecycle and validation; Brine does not retry against defaults.
 - Pkl (Dill can download it with checksum verification, or set `DILL_PKL_PATH`)
@@ -83,6 +95,10 @@ to `~/.brine/credentials.json` (mode `0600`); they are not printed to logs:
 cat ~/.brine/credentials.json
 ```
 
+**Optional member email recovery:** With file-managed owner credentials, configure `BRINE_RECOVERY_SMTP_ADDR` (implicit TLS host:port) and `BRINE_RECOVERY_SMTP_FROM` at startup. If required, inject `BRINE_RECOVERY_SMTP_USER` and `BRINE_RECOVERY_SMTP_PASSWORD` privately. TLS verifies the relay against system roots, or exclusively against `BRINE_RECOVERY_SMTP_CA_PEM` if set. Do not put relay credentials in project source. Members enroll on **My stacks** using their current password and confirm a code delivered to their mailbox. The **Forgot your member password?** link on the sign-in page submits a request without revealing membership. Codes expire in ten minutes and can only be used once. Repeated requests do not replace a current code. A lost mail acknowledgement is not proof that delivery failed. After reset, sign in normally; old sessions are invalid. This does not reset the owner or grant access to another stack. If a verified mailbox is lost, the owner can remove and re-invite the member under a new identity. Protect recovery mailboxes and use HTTPS for Brine.
+
+**Forgot the file-backed owner's password?** Stop every Brine process using that data directory first: a running process caches the old password and sessions. As the service account, supply a new password (at least 15 characters) from a private password-manager pipe or mode-0600 input file, not a command-line argument. For example, `brine --reset-owner-password --data-dir /absolute/path/to/brine-data < /private/path/new-password`. Use a single line; stdin is never echoed and the command prints no credentials. It only replaces the password in an existing, complete credential file: it does not create accounts, rotate the API token or start a server. Restart normally and verify the new login. If directory sync fails after publication, inspect state before retrying. If the service uses `BRINE_AUTH_PASSWORD` or `--auth-password`, change the password in the deployment configuration instead; the file is not authoritative in that case.
+
 Open <http://localhost:8080> and sign in. To set credentials explicitly:
 
 ```sh
@@ -94,9 +110,10 @@ BRINE_AUTH_PASSWORD='choose-something' ./bin/brine --dill /path/to/dill
 Tagged builds are published to `ghcr.io/umayr/brine` for Linux amd64 and
 arm64. Use the tag or digest from the [GitHub release](https://github.com/umayr/brine/releases)
 rather than a floating `latest` tag. A new Brine image updates its bundled
-Dill binary, not the Dill agents installed on remote hosts.
+Dill CLI, not the Dill agents installed on remote hosts. See the
+[remote compatibility note](docs/remote-agent-https.md) before upgrading an agent.
 
-The image bundles Brine, Dill (v0.8.1), and Pkl (0.31.1):
+The image bundles Brine, Dill (v0.17.0), and Pkl (0.31.1). **Down** can remove containers, retain the existing stack network and report an error. **Teardown** also attempts image removal but retains existing networks and named volumes. Inspect the target before retrying; see the [cleanup recovery runbook](docs/control-plane-recovery.md#if-down-or-teardown-fails).
 
 ```sh
 docker build -t brine .
@@ -122,7 +139,7 @@ docker run -d --name brine \
   brine --bind 0.0.0.0 --engine podman --engine-socket unix:///run/podman/podman.sock
 ```
 
-Build args: `DILL_VERSION` (default `0.8.1`), `PKL_VERSION` (default `0.31.1`),
+Build args: `DILL_VERSION` (default `0.17.0`), `PKL_VERSION` (default `0.31.1`),
 `VERSION` (binary version string).
 
 The container runs as root because it needs the Docker socket. Treat access to the
@@ -156,7 +173,9 @@ Podman instead, adjust `User`, `Group`, `ExecStart`, and the socket in the unit.
 - Browser sessions use an `HttpOnly`, `SameSite=Lax` cookie. State-changing requests
   require a CSRF token (the UI adds it automatically).
 - API clients use `Authorization: Bearer <api-token>` and do not need CSRF.
-- The API token is in `credentials.json`:
+- **Settings → General → Members** is available to the file-managed owner. Invite a username, choose a role and assign stack names. Send the one-time invitation code privately; the member visits `/accept-invitation`, enters the code and sets a password, then signs in normally. Invitations expire after 24 hours. A viewer can read container inventory for assigned stacks; an operator can also start, stop or restart those named stacks using the existing CSRF-protected lifecycle API. An admin can use the same operations across stacks and list stack inventory. Member sessions are not owner sessions: settings, secret management, source changes, global container APIs and deploy/teardown are not granted. The member landing page lists assigned stacks; it is not the owner dashboard. **Remove** cancels a pending invitation or denies future member requests, including existing sessions. If a lifecycle request is in progress, removal returns a conflict without changing access. Retry after that request finishes; removal does not undo prior operations. To change grants, remove and re-invite; the new identity cannot revive the previous session. Back up the private `members.json` as credential state. Member email recovery is disabled unless a recovery relay is configured (see below).
+- Prefer **Settings → General → Scoped API keys** for inventory scripts on installations with a file-managed owner. Confirm the owner password, choose **List stacks** and/or **List recipes**, and set a lifetime of 1–90 days. Copy the new bearer once. **List unexpired keys** shows key IDs, scopes and expiry without asserting that a member-bound key currently has access. **Revoke** rejects future requests immediately. For an owner-issued **member-bound** key, the authenticated settings POST also accepts `action: "create_key"`, `scopes: ["containers:list"]`, `subject: {"member_id": "<stable member ID>", "stack": "media"}`, `ttl_days`, and the current owner password with normal CSRF protection. It permits only `GET /api/stacks/media/containers` and rechecks the active member’s current stack access on every request. It does not list stacks, recipes or other members. Removing the member denies future use; disabling a key permanently requires revoking the key (a temporary loss of stack assignment is not permanent revocation). Members cannot issue keys through this owner endpoint. The two owner inventory permissions cover instance-wide inventory (`GET /api/stacks` and `GET /api/recipes` respectively), not individual details, file reads or mutations. Up to 64 active keys are supported. Keep `api-keys.json` private alongside `credentials.json`; it stores hashes, not bearer values. Losing it denies scoped access; restoring old auth state can undo revocations, so revoke or rotate credentials after restoring a backup. Owner credential changes invalidate existing scoped keys. These keys are unavailable with deployment-supplied credentials or `--no-auth`.
+- The unrestricted legacy API token is in `credentials.json`:
 
   ```sh
   TOKEN=$(jq -r .api_token ~/.brine/credentials.json)
@@ -164,9 +183,25 @@ Podman instead, adjust `User`, `Group`, `ExecStart`, and the socket in the unit.
   ```
 
 - There is no RBAC: one admin account, intended for a single operator.
+- In **Settings → General**, update the username and password, or show, copy, and
+  regenerate the API token. Each action asks for your current password in a
+  confirmation dialog. New passwords must have at least 15 characters. A
+  sign-in change signs out all browser sessions and
+  leaves the API token alone; regeneration immediately invalidates the old
+  token and does not sign out browsers. Changes take effect without a restart.
+- Flags and environment settings take precedence and lock their individual
+  fields in General. An externally configured token is never shown in the app.
+  When both password and token are supplied at startup, no credentials file is
+  opened and the account is managed entirely outside the app. Without a
+  username override, Brine uses the stored username, or `admin` if none exists.
+- Run only one Brine process per data directory. If you edit or replace the
+  credentials file outside Brine, restart Brine with the verified file before
+  using General. If an update reports uncertain durability, inspect the private
+  file before restarting; Brine refuses further changes until restart.
 - Sessions live in memory; restarting Brine signs everyone out.
-- Login admits 20 attempts per client IP in a fixed five-minute window, including
-  successful attempts; success does not reset the window. Limits are per process
+- Login and General's password confirmations share a 20-attempt budget per
+  client IP in a fixed five-minute window, including successful attempts.
+  Success does not reset the window. Limits are per process
   and reset on restart. Password checks are globally bounded; overload can return
   HTTP 503. Brine uses the direct peer address and does not trust forwarded IP
   headers. Behind a reverse proxy, all clients sharing its address share one login
@@ -204,7 +239,7 @@ local processes and non-browser clients can still control it.
 | `--remote-forward-dir` | | unset | Existing private forwarding directory, only for SSH and SSH reveal |
 | `--remote-timeout` | | unset | Explicit positive remote connection timeout |
 | `--init-remote-registry` | | `false` | Initialize a new registry and exit; does not start or enable the server |
-| `--auth-user` | `BRINE_AUTH_USER` | `admin` | Admin username |
+| `--auth-user` | `BRINE_AUTH_USER` | stored or `admin` | Admin username |
 | `--auth-password` | `BRINE_AUTH_PASSWORD` | generated | Admin password |
 | `--api-token` | `BRINE_API_TOKEN` | generated | Bearer token for API clients |
 | `--no-auth` | | `false` | Disable auth (development only) |
@@ -213,6 +248,9 @@ local processes and non-browser clients can still control it.
 | `--request-timeout` | | `30s` | Timeout for ordinary HTTP handlers |
 | `--deploy-timeout` | | `30m` | Timeout for deploy/teardown/git commands |
 | `--dev` | | `false` | Re-parse templates on every request |
+| `--source-history-dir` / `--source-history-key` | | off | Existing private source archive and external key; [Linux setup](docs/source-history.md) |
+| `--source-history-max-objects` / `--source-history-max-bytes` | | 100 objects / 256 MiB | Restart-time source archive write limits shared across stacks; existing revisions stay readable after lowering |
+| `--init-source-history` | | `false` | Initialize that empty archive explicitly and exit |
 | `--version` | | | Print the version |
 
 ## Remote hosts
@@ -394,7 +432,7 @@ All routes are under `/api` and require authentication (except `/api/health`).
 
 Git push uses `chore: update stack via brine` for an omitted, whitespace-only, or empty object body, or an empty `message`. Otherwise the body must contain exactly one string `message` and fit within 64 KiB. Invalid bodies return `400` before Git runs on an otherwise eligible stack.
 
-For local stacks, deleting a stack accepts `{"remove_containers": true}` to run `dill down` first. Teardown accepts `{"force": true}` to force image removal. Where the action is available, each endpoint accepts an omitted or whitespace-only body, `{}`, or its one Boolean option. Invalid bodies (including unknown or duplicate keys) return `400` without changing the stack. Configured qualified Alpha denies both deletion variants to preserve source/recovery context; use explicit Down and inspect its receipt instead.
+For local stacks, deleting a stack accepts `{"remove_containers": true}` to run `dill down` first; an omitted or empty body does not remove containers. **Teardown** requires `{"confirm":"exact-stack-name"}` matching the URL's stack name. Missing or mismatched confirmation returns `409` without starting Dill. Brine does not support force-removing shared images. Invalid bodies (including unknown or duplicate keys) return `400` without changing the stack.
 
 ## Development
 
@@ -424,8 +462,16 @@ To use an existing Chromium-compatible browser instead, set
 `PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH` to its executable before running the UI tests.
 The suite runs source/component contracts and browser checks against automatically
 managed disposable fixtures on localhost ports 18082 and 18083 (the latter tests
-synthetic sign-in). These ports must be free; existing servers are not reused. The managed fixtures never use a real Dill or engine. Screenshots are saved
-under `test-results/`; these checks do not run lifecycle actions. To use a separately
+synthetic sign-in). These ports must be free; existing servers are not reused.
+The managed fixtures never use a real Dill or engine. Screenshots are saved
+under `test-results/`; these checks do not run lifecycle actions.
+
+To include the production credential flow, set `BRINE_CREDENTIAL_FIXTURE_DIR`
+to a disposable private directory with the ancestry required by
+[file-backed auth](#data-directory). The test uses a unique child directory and
+localhost port 18085, without a real engine or Dill.
+
+ To use a separately
 started disposable login instance, set `BRINE_VISUAL_BASE_URL` and
 `BRINE_VISUAL_PASSWORD` before running `tests/visual.spec.js`.
 
@@ -480,8 +526,8 @@ internal/web         HTMX handlers, templates, embedded assets
 ## Limitations
 
 - One engine per Brine process; no multi-environment agents yet.
-- No container stats, exec/console, volume/network pages, or prune yet.
-- No registry credential UI; private images rely on engine-side auth.
+- No remote or Podman container stats, metrics history UI, or prune. The console is local Docker only and does not support Dill-managed containers.
+- No stored registry credentials or remote credentialed pulls. Dill deployments still rely on their existing registry authentication configuration.
 - No notifications or scheduled backups.
 - Single admin; no RBAC.
 

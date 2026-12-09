@@ -26,15 +26,15 @@ func waitMetadataReady(t *testing.T, w *metadataWorker) {
 }
 
 func TestMetadataWorkerDisabledAndFailedOpen(t *testing.T) {
-	if w := beginMetadataWorker(context.Background(), false, func(context.Context) (metadataEndpoint, error) {
+	if w := beginMetadataWorker(context.Background(), false, func(context.Context) (restartMetadataEndpoint, error) {
 		t.Fatal("disabled opener called")
-		return metadataEndpoint{}, nil
+		return restartMetadataEndpoint{}, nil
 	}); w != nil {
 		t.Fatal("disabled worker allocated")
 	}
 	var closed atomic.Int32
-	w := beginMetadataWorker(context.Background(), true, func(context.Context) (metadataEndpoint, error) {
-		return metadataEndpoint{close: func() error { closed.Add(1); return nil }}, errors.New("private path")
+	w := beginMetadataWorker(context.Background(), true, func(context.Context) (restartMetadataEndpoint, error) {
+		return restartMetadataEndpoint{close: func() error { closed.Add(1); return nil }}, errors.New("private path")
 	})
 	select {
 	case <-w.done:
@@ -53,10 +53,10 @@ func TestMetadataWorkerDisabledAndFailedOpen(t *testing.T) {
 
 func TestMetadataWorkerCutoffDuringOpenJoinsClose(t *testing.T) {
 	entered, release, closing, finish := make(chan struct{}), make(chan struct{}), make(chan struct{}), make(chan struct{})
-	w := beginMetadataWorker(context.Background(), true, func(context.Context) (metadataEndpoint, error) {
+	w := beginMetadataWorker(context.Background(), true, func(context.Context) (restartMetadataEndpoint, error) {
 		close(entered)
 		<-release
-		return metadataEndpoint{handler: http.HandlerFunc(func(http.ResponseWriter, *http.Request) { t.Error("published after cutoff") }), close: func() error { close(closing); <-finish; return errors.New("private close error") }}, nil
+		return restartMetadataEndpoint{handler: http.HandlerFunc(func(http.ResponseWriter, *http.Request) { t.Error("published after cutoff") }), close: func() error { close(closing); <-finish; return errors.New("private close error") }}, nil
 	})
 	<-entered
 	if err := w.stop(time.Millisecond); err != errRestartMetadataShutdown {
@@ -77,8 +77,8 @@ func TestMetadataWorkerDrainsRequestBeforeClose(t *testing.T) {
 	entered, release, canceled, closed := make(chan struct{}), make(chan struct{}), make(chan struct{}), make(chan struct{})
 	parent, cancel := context.WithCancel(context.Background())
 	defer cancel()
-	w := beginMetadataWorker(parent, true, func(context.Context) (metadataEndpoint, error) {
-		return metadataEndpoint{handler: http.HandlerFunc(func(rw http.ResponseWriter, r *http.Request) {
+	w := beginMetadataWorker(parent, true, func(context.Context) (restartMetadataEndpoint, error) {
+		return restartMetadataEndpoint{handler: http.HandlerFunc(func(rw http.ResponseWriter, r *http.Request) {
 			close(entered)
 			<-r.Context().Done()
 			close(canceled)
