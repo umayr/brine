@@ -68,15 +68,19 @@ def journal(directory, *, init=False, readonly=False):
         os.close(fd)
 
 
+class ReservationRefused(ValueError):
+    """No new receipt or guest was created by this invocation."""
+
+
 def reserve(db, run_id, context, revision, image, container):
     identifier(run_id)
     with db:
         if db.execute('SELECT 1 FROM runs WHERE id=?', (run_id,)).fetchone():
-            raise ValueError('run ID already reserved; no replay')
+            raise ReservationRefused('run ID already reserved; no replay')
         if db.execute("SELECT 1 FROM runs WHERE state IN ('running','unknown')").fetchone():
-            raise ValueError('unresolved run; inspect before proceeding')
+            raise ReservationRefused('unresolved run; inspect before proceeding')
         if db.execute('SELECT count(*) FROM runs').fetchone()[0] >= 10000:
-            raise ValueError('journal full; no run admitted')
+            raise ReservationRefused('journal full; no run admitted')
         now = stamp()
         db.execute('INSERT INTO runs VALUES (?,?,?,?,?,?,?,?)', (run_id, context, revision, image, container, 'running', now, now))
 

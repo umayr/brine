@@ -1,6 +1,5 @@
 """Opt-in isolated engine qualification; never selects a default Docker context."""
 import hashlib
-import runpy
 import os
 from pathlib import Path
 import subprocess
@@ -9,18 +8,19 @@ import tempfile
 import unittest
 from unittest.mock import patch
 
+from procedure_runner import run
+
 RUN = Path(__file__).with_name('run-offline-procedure.py')
 CTX = os.environ.get('BRINE_PROCEDURE_TEST_CONTEXT')
 
 
 class OfflineProcedureCleanup(unittest.TestCase):
     def test_cleanup_launch_failure_keeps_container_identity(self):
-        run = runpy.run_path(str(RUN))['run']
         cid = 'a' * 64
         with patch.object(subprocess, 'check_output', side_effect=[cid.encode(), b'exited 0 false']), \
                 patch.object(subprocess, 'run', side_effect=[subprocess.CompletedProcess([], 0), OSError('cannot launch')]) as docker:
             with self.assertRaisesRegex(RuntimeError, f'cleanup unconfirmed; inspect container {cid} on fixture-docker'):
-                run('fixture-docker', b'process.exit(0)')
+                run('fixture-docker', b'process.exit(0)', 'brine-procedure-fixture')
             self.assertEqual(docker.call_args.args[0], ['docker', '--context', 'fixture-docker', 'rm', '-f', cid])
 
 
