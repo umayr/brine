@@ -66,10 +66,10 @@ test('General uses one password confirmation, rotates tokens, and revokes old br
   expect(await apiStatus(scopedToken)).toBe(200);
   expect((await request.get(root+'/api/recipes',{headers:{Authorization:'Bearer '+scopedToken}})).status()).toBe(403);
   await scoped.getByRole('button', {name:'Dismiss'}).click();
-  await scoped.getByRole('button', {name:'List active keys'}).click();
+  await scoped.getByRole('button', {name:'List unexpired keys'}).click();
   await password.fill(original);
   await dialog.getByRole('button', {name:'List keys'}).click();
-  await expect(scoped.getByRole('status')).toHaveText('1 active key.');
+  await expect(scoped.getByRole('status')).toHaveText('1 unexpired key.');
   expect((await page.content()).includes(scopedToken)).toBe(false);
   await scoped.getByRole('button',{name:'Revoke'}).click();
   await password.fill(original);

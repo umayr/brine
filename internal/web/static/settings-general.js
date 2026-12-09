@@ -30,7 +30,7 @@
       list_members: ['List members', 'Review active members and pending invitations.', 'List members'],
       remove_member: ['Remove member?', 'Cancel the invitation or revoke this member’s future requests.', 'Remove member'],
       create_key: ['Create scoped API key?', 'Confirm your password to issue the selected permissions.', 'Create key'],
-      list_keys: ['List active keys', 'Only key identifiers, permissions and expiration dates will be listed.', 'List keys'],
+      list_keys: ['List unexpired keys', 'Only key identifiers, permissions and expiration dates will be listed. A member-bound key can still be blocked by current access rules.', 'List keys'],
       revoke_key: ['Revoke scoped API key?', `Key ${fields.key_id} will stop working.`, 'Revoke key'],
       regenerate: ['Regenerate API token?', 'The old token stops working immediately. Update any scripts or integrations that use it.', 'Regenerate'],
     }[action];
@@ -191,7 +191,7 @@
       } else if (payload.action === 'create_key') {
         renderKey(result.key); keySecret.querySelector('code').textContent = result.token; keySecret.hidden = false; get('key-status').textContent = result.durability_uncertain ? 'Key issued but blocked; see warning.' : 'Key created.';
       } else if (payload.action === 'list_keys') {
-        get('key-list').replaceChildren(); result.keys.forEach(renderKey); get('key-status').textContent = `${result.keys.length} active ${result.keys.length === 1 ? 'key' : 'keys'}.`;
+        get('key-list').replaceChildren(); result.keys.forEach(renderKey); get('key-status').textContent = `${result.keys.length} unexpired ${result.keys.length === 1 ? 'key' : 'keys'}.`;
       } else if (payload.action === 'revoke_key') {
         clearSecret(); for (const li of get('key-list').children) if (li.dataset.key === payload.key_id) { li.remove(); break; } get('key-status').textContent = result.durability_uncertain ? 'Revocation durability unconfirmed; all scoped keys blocked.' : 'Key revoked.';
       } else if (result.token) {
