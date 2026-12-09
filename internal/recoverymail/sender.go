@@ -36,15 +36,26 @@ type Sender struct {
 
 // New uses system roots. The caller must supply a dedicated trusted relay.
 func New(c Config) (*Sender, error) { return newSender(c, nil) }
+
+// NewWithRelayCA confines this sender to a deployment-provided PEM trust bundle.
+func NewWithRelayCA(c Config, pem string) (*Sender, error) {
+	roots := x509.NewCertPool()
+	if len(pem) > 64*1024 || !roots.AppendCertsFromPEM([]byte(pem)) {
+		return nil, ErrConfig
+	}
+	return newSender(c, roots)
+}
 func newSender(c Config, roots *x509.CertPool) (*Sender, error) {
 	host, port, err := net.SplitHostPort(c.Address)
 	n, e := strconv.Atoi(port)
-	if err != nil || e != nil || host == "" || n < 1 || n > 65535 || !mailbox(c.From) || (c.Username == "") != (c.Password == "") || strings.ContainsRune(c.Username+c.Password, 0) {
+	if err != nil || e != nil || host == "" || n < 1 || n > 65535 || !ValidMailbox(c.From) || (c.Username == "") != (c.Password == "") || strings.ContainsRune(c.Username+c.Password, 0) {
 		return nil, ErrConfig
 	}
 	return &Sender{c, host, roots}, nil
 }
-func mailbox(s string) bool {
+
+// ValidMailbox reports whether s is a single address supported by this relay client.
+func ValidMailbox(s string) bool {
 	if len(s) == 0 || len(s) > 254 {
 		return false
 	}
@@ -61,7 +72,7 @@ func mailbox(s string) bool {
 // supplied by the person requesting recovery. Nil means accepted by the relay,
 // not delivered to the inbox. Never return raw SMTP replies (they may echo data).
 func (s *Sender) Send(ctx context.Context, recipient, code string) error {
-	if !mailbox(recipient) || !codePattern.MatchString(code) {
+	if !ValidMailbox(recipient) || !codePattern.MatchString(code) {
 		return ErrInput
 	}
 	ctx, cancel := context.WithTimeout(ctx, 10*time.Second)
