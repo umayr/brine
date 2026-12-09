@@ -24,38 +24,46 @@ type ContainerMemory struct {
 // ReadContainerMemory uses the signed HTTPS monitor session, without retry or
 // fallback. Deploy clients and forwarded Unix clients cannot use it.
 func (c *Client) ReadContainerMemory(ctx context.Context, epoch, containerID string) (ContainerMemory, error) {
+	raw, id, err := c.readContainerSample(ctx, epoch, containerID, containerMemoryCapability, "/v1/container-memory", ErrContainerMemoryUnsupported)
+	if err != nil {
+		return ContainerMemory{}, err
+	}
+	return parseContainerMemory(raw, id, containerID)
+}
+
+func (c *Client) readContainerSample(ctx context.Context, epoch, containerID, capability, path string, unsupported error) ([]byte, string, error) {
 	if ctx == nil || !fullID(containerID) || c.deployBearer != "" || c.requestGate != nil {
-		return ContainerMemory{}, ErrProtocol
+		return nil, "", ErrProtocol
 	}
 	session, err := c.httpsSession(epoch)
 	if err != nil {
-		return ContainerMemory{}, err
+		return nil, "", err
 	}
 	ctx, cancel := context.WithTimeout(ctx, 5*time.Second)
 	defer cancel()
 	caps, err := c.Capabilities(ctx, epoch)
 	if err != nil {
-		return ContainerMemory{}, err
+		return nil, "", err
 	}
-	if !slices.Contains(caps, containerMemoryCapability) {
-		return ContainerMemory{}, ErrContainerMemoryUnsupported
+	if !slices.Contains(caps, capability) {
+		return nil, "", unsupported
 	}
-	res, id, err := c.request(ctx, session, "/v1/container-memory", epoch, struct {
+	res, id, err := c.request(ctx, session, path, epoch, struct {
 		ContainerID string `json:"containerId"`
 	}{containerID})
 	if err != nil {
-		return ContainerMemory{}, err
+		return nil, "", err
 	}
 	defer res.Body.Close()
 	if res.StatusCode != http.StatusOK || res.Header.Get("Content-Type") != "application/json" {
-		return ContainerMemory{}, ErrProtocol
+		return nil, "", ErrProtocol
 	}
 	raw, err := io.ReadAll(io.LimitReader(res.Body, 1025))
 	if err != nil || len(raw) > 1024 || ctx.Err() != nil || session.Err() != nil {
 		c.fail()
-		return ContainerMemory{}, ErrProtocol
+		return nil, "", ErrProtocol
 	}
-	return parseContainerMemory(raw, id, containerID)
+	return raw, id, nil
 }
 
 func parseContainerMemory(raw []byte, requestID, containerID string) (ContainerMemory, error) {

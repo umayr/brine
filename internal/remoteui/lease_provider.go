@@ -43,6 +43,14 @@ func (s observationReadSession) ContainerMemory(ctx context.Context, id string) 
 	return reader.ContainerMemory(ctx, id)
 }
 
+func (s observationReadSession) ContainerMetrics(ctx context.Context, id string) (agentclient.ContainerMetrics, error) {
+	reader, ok := s.ReadSession.(containerMetricsSession)
+	if !ok || s.binding == "" {
+		return agentclient.ContainerMetrics{}, agentclient.ErrContainerMetricsUnsupported
+	}
+	return reader.ContainerMetrics(ctx, id)
+}
+
 type ownedReadSession interface {
 	ReadSession
 	Close() error
