@@ -19,17 +19,18 @@ var (
 var Actions = []string{"plan", "git-sync", "deploy", "start", "stop", "restart"}
 
 type Trigger struct {
-	ID                string    `json:"id"`
-	Name              string    `json:"name"`
-	StackID           string    `json:"stack_id"`
-	TargetID          string    `json:"target_id"`
-	Action            string    `json:"action"`
-	Enabled           bool      `json:"enabled"`
-	RequestsPerMinute int       `json:"requests_per_minute"`
-	ExpiresAt         time.Time `json:"expires_at"`
-	Version           int64     `json:"version"`
-	CreatedAt         time.Time `json:"created_at"`
-	UpdatedAt         time.Time `json:"updated_at"`
+	Schedule          *DailySchedule `json:"schedule,omitempty"`
+	ID                string         `json:"id"`
+	Name              string         `json:"name"`
+	StackID           string         `json:"stack_id"`
+	TargetID          string         `json:"target_id"`
+	Action            string         `json:"action"`
+	Enabled           bool           `json:"enabled"`
+	RequestsPerMinute int            `json:"requests_per_minute"`
+	ExpiresAt         time.Time      `json:"expires_at"`
+	Version           int64          `json:"version"`
+	CreatedAt         time.Time      `json:"created_at"`
+	UpdatedAt         time.Time      `json:"updated_at"`
 }
 
 type IncomingRequest struct {
@@ -102,6 +103,11 @@ func (s *Service) SaveTrigger(ctx context.Context, t Trigger) (Trigger, string, 
 	if !validID(t.StackID) || !validID(t.TargetID) || !contains(Actions, t.Action) || len(t.Name) == 0 || len(t.Name) > 100 {
 		return Trigger{}, "", ErrInvalid
 	}
+	if t.Schedule != nil {
+		if _, e := t.Schedule.location(); e != nil {
+			return Trigger{}, "", e
+		}
+	}
 	now := s.now()
 	if t.ExpiresAt.IsZero() {
 		t.ExpiresAt = now.Add(30 * 24 * time.Hour)
@@ -154,7 +160,7 @@ func (s *Service) SaveTrigger(ctx context.Context, t Trigger) (Trigger, string, 
 		if e != nil || json.Unmarshal(b, &old) != nil {
 			return Trigger{}, "", errStorage
 		}
-		if old.Version != t.Version {
+		if (old.Schedule == nil) != (t.Schedule == nil) || old.Version != t.Version {
 			return Trigger{}, "", ErrConflict
 		}
 		// A credential may not silently gain a different action, stack, or target.
@@ -182,6 +188,9 @@ func (s *Service) SaveTrigger(ctx context.Context, t Trigger) (Trigger, string, 
 	if tx.Commit() != nil {
 		return Trigger{}, "", errStorage
 	}
+	if t.Schedule != nil {
+		secret = ""
+	} // A scheduled grant has no externally usable signing credential.
 	return t, secret, nil
 }
 func cancelQueuedTrigger(ctx context.Context, tx *sql.Tx, id string, now time.Time, reason string) error {
@@ -243,7 +252,7 @@ func (s *Service) changeTriggerKey(ctx context.Context, id string, version int64
 	if e != nil || json.Unmarshal(b, &t) != nil {
 		return errStorage
 	}
-	if t.Version != version {
+	if t.Version != version || (!remove && t.Schedule != nil) {
 		return ErrConflict
 	}
 	if remove {

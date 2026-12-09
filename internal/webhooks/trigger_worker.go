@@ -108,11 +108,21 @@ func (s *Service) RunTriggers(ctx context.Context, dispatcher TriggerDispatcher)
 		}
 		return e
 	}
+	if e := s.cancelPendingSchedules(ctx); e != nil {
+		return e
+	}
+	lastMinute := s.now().UTC().Truncate(time.Minute)
 	ticker := time.NewTicker(time.Second)
 	defer ticker.Stop()
 	for {
 		if ctx.Err() != nil {
 			return nil
+		}
+		now := s.now()
+		if advanceScheduleMinute(&lastMinute, now) {
+			if e := s.queueSchedules(ctx, now); e != nil {
+				return e
+			}
 		}
 		executed, e := s.executeOne(ctx, dispatcher)
 		if e != nil {
@@ -130,6 +140,15 @@ func (s *Service) RunTriggers(ctx context.Context, dispatcher TriggerDispatcher)
 		case <-ticker.C:
 		}
 	}
+}
+
+// advanceScheduleMinute observes clock corrections without dispatching on a
+// rewind. Later forward ticks should not wait for the previous high-water mark.
+func advanceScheduleMinute(last *time.Time, now time.Time) bool {
+	minute := now.UTC().Truncate(time.Minute)
+	forward := minute.After(*last)
+	*last = minute
+	return forward
 }
 
 func (s *Service) claimIncoming(ctx context.Context) (IncomingRequest, Trigger, error) {
