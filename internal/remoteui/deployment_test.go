@@ -109,7 +109,12 @@ func TestRemoteDeploymentReviewStageCreateStatus(t *testing.T) {
 	var operationID atomic.Value
 	var fenceCalls, fenceState, manualFenceState atomic.Int32
 	var partial atomic.Bool
-	var statusGETs atomic.Int32
+	var statusGETs, preparedStatusCase, preparedCaptures atomic.Int32
+	var preparedEnabled atomic.Bool
+	var preparedApplies atomic.Int32
+	var preparedSubmitted atomic.Value
+	preparedTarget := fmt.Sprintf("sha256:%x", sha256.Sum256([]byte("dill-local-docker-v1\x00daemon")))
+	preparedRequestID := strings.Repeat("1", 32)
 	journal, stranded, unknown := strings.Repeat("d", 32), strings.Repeat("e", 32), strings.Repeat("f", 32)
 	unbound := strings.Repeat("9", 32)
 	var unboundGETs atomic.Int32
@@ -117,7 +122,7 @@ func TestRemoteDeploymentReviewStageCreateStatus(t *testing.T) {
 	enabled.Store(true)
 	agent := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		expected := token
-		if r.URL.Path != "/v1/session" {
+		if r.URL.Path != "/v1/session" && r.URL.Path != "/v1/capabilities" {
 			expected = deployToken
 		}
 		if r.Header.Get("Authorization") != "Bearer "+expected {
@@ -138,6 +143,33 @@ func TestRemoteDeploymentReviewStageCreateStatus(t *testing.T) {
 			p.Signature = base64.RawURLEncoding.EncodeToString(ed25519.Sign(priv, msg))
 			raw, _ := json.Marshal(p)
 			fmt.Fprintf(w, `{"version":"brine.agent.read/1","requestId":%q,"data":%s}`, r.Header.Get("X-Request-Id"), raw)
+		case "/v1/capabilities":
+			grants := `["preview","status"]`
+			if preparedEnabled.Load() {
+				grants = `["candidate-prepare","candidate-apply","status"]`
+			}
+			fmt.Fprintf(w, `{"schema":"dill.agent.capabilities.v1","monitor":["capabilities","session"],"deployment_grants":%s}`, grants)
+		case "/v1/deploy/candidates":
+			preparedCaptures.Add(1)
+			var fields map[string]string
+			if json.NewDecoder(r.Body).Decode(&fields) != nil || r.Method != http.MethodPost || r.Header.Get("X-Dill-Journal-Id") != journal || fields["stageId"] != stage || fields["stack"] != "synthetic" || fields["selectionDigest"] != "sha256:"+strings.Repeat("b", 64) || fields["priorRequestId"] != stranded {
+				t.Error("prepared capture did not use saved preview bindings")
+			}
+			w.Header().Set("X-Dill-Journal-Id", journal)
+			fmt.Fprintf(w, `{"schema":"dill.prepared-update/1","candidateDigest":%q,"targetDigest":%q,"journalId":%q,"stack":"synthetic","priorRequestId":%q,"expiresAt":%q,"actions":[{"service":"web","action":"recreate","image":%q}]}`,
+				"sha256:"+strings.Repeat("c", 64), preparedTarget, journal, stranded, time.Now().UTC().Add(time.Minute).Format(time.RFC3339), "docker.io/library/alpine@sha256:"+strings.Repeat("f", 64))
+		case "/v1/deploy/candidate-apply":
+			preparedApplies.Add(1)
+			var fields map[string]string
+			if json.NewDecoder(r.Body).Decode(&fields) != nil || r.Method != http.MethodPost || r.Header.Get("X-Dill-Journal-Id") != journal || len(fields) != 3 || fields["confirm"] != "apply-reviewed-candidate" || fields["candidateDigest"] != "sha256:"+strings.Repeat("c", 64) {
+				t.Error("prepared apply did not use exact review bindings")
+			}
+			saved, err := fs.GetManualIntent(fields["requestId"])
+			if err != nil || saved.Resolved || saved.Mode != store.ManualPreparedUpdate || saved.CandidateDigest != fields["candidateDigest"] || saved.Journal != journal || saved.PriorRequest != stranded {
+				t.Error("prepared request reached target before durable exact intent")
+			}
+			preparedSubmitted.Store(fields["requestId"])
+			w.WriteHeader(http.StatusServiceUnavailable)
 		case "/v1/snapshots":
 			type file struct {
 				Path   string `json:"path"`
@@ -406,6 +438,33 @@ func TestRemoteDeploymentReviewStageCreateStatus(t *testing.T) {
 			if r.Header.Get("X-Dill-Journal-Id") != "" {
 				w.Header().Set("X-Dill-Journal-Id", journal)
 			}
+			if id, _ := preparedSubmitted.Load().(string); id != "" && r.URL.Path == "/v1/deploy/operations/"+id {
+				if r.Method != http.MethodGet || r.Header.Get("X-Dill-Journal-Id") != journal {
+					t.Error("prepared recovery did not use exact journal GET")
+				}
+				fmt.Fprintf(w, `{"requestId":%q,"stack":"synthetic","state":"succeeded","effects":"complete","operationId":%q}`, id, "op_"+id)
+				return
+			}
+			if r.URL.Path == "/v1/deploy/operations/"+preparedRequestID {
+				statusGETs.Add(1)
+				if r.Method != http.MethodGet || r.Header.Get("X-Dill-Journal-Id") != journal {
+					t.Error("prepared lookup did not use exact journal GET")
+				}
+				state, effects, op := "succeeded", "complete", "op_"+preparedRequestID
+				switch preparedStatusCase.Load() {
+				case 1:
+					w.WriteHeader(http.StatusNotFound)
+					return
+				case 2:
+					state, effects, op = "unknown", "unknown", ""
+				case 3:
+					state, effects = "failed", "partial"
+				case 4:
+					w.Header().Set("X-Dill-Journal-Id", strings.Repeat("8", 32))
+				}
+				fmt.Fprintf(w, `{"requestId":%q,"stack":"prepared-fixture","state":%q,"effects":%q,"operationId":%q}`, preparedRequestID, state, effects, op)
+				return
+			}
 			id, _ := operationID.Load().(string)
 			if id == "" || r.URL.Path != "/v1/deploy/operations/"+id {
 				t.Error("unexpected route")
@@ -643,6 +702,121 @@ func TestRemoteDeploymentReviewStageCreateStatus(t *testing.T) {
 		}
 	})
 	resolveManual(partialID)
+	t.Run("prepared-intent-verifies-exact-status-without-fence", func(t *testing.T) {
+		id := preparedRequestID
+		intent := store.ManualDeploymentIntent{Host: "demo", Target: targetDigest(row), Stack: "prepared-fixture", Mode: store.ManualPreparedUpdate,
+			Request: id, PriorRequest: partialID, Journal: journal, Stage: stage, Manifest: strings.Repeat("a", 64),
+			Selection: "sha256:" + strings.Repeat("b", 64), CandidateDigest: "sha256:" + strings.Repeat("c", 64)}
+		if err := fs.SaveManualIntent(intent); err != nil {
+			t.Fatal(err)
+		}
+		beforeGET, beforeFence, beforeApply := statusGETs.Load(), fenceCalls.Load(), calls.Load()
+		w := invoke("POST", deployPath+"/recover", url.Values{"_csrf": {csrf}, "host": {"demo"}, "id": {id}, "confirm": {"check-and-fence"}})
+		saved, err := fs.GetManualIntent(id)
+		if w.Code != http.StatusConflict || err != nil || saved != intent || statusGETs.Load() != beforeGET || fenceCalls.Load() != beforeFence || calls.Load() != beforeApply {
+			t.Fatal("prepared request was not refused on ordinary recovery", w.Code, err)
+		}
+		form := url.Values{"_csrf": {"wrong"}, "host": {"demo"}, "id": {id}, "confirm": {"verify-prepared-status"}}
+		invoke("POST", deployPath+"/recover", form)
+		if statusGETs.Load() != beforeGET {
+			t.Fatal("bad CSRF reached target")
+		}
+		form.Set("_csrf", csrf)
+		w = invoke("GET", deployPath+"?host=demo&id="+id, nil)
+		saved, err = fs.GetManualIntent(id)
+		if err != nil || saved.Resolved || !strings.Contains(w.Body.String(), "Verify original request") || strings.Contains(w.Body.String(), "Check and fence request") {
+			t.Fatal("refresh changed local state or offered a target fence")
+		}
+		for _, c := range []int32{1, 2, 3, 4, 0} {
+			preparedStatusCase.Store(c)
+			w = invoke("POST", deployPath+"/recover", form)
+			saved, err = fs.GetManualIntent(id)
+			if w.Code != 200 || err != nil || saved.Resolved != (c == 0) {
+				t.Fatalf("incorrect recovery resolution for fixture case %d: HTTP %d, %v", c, w.Code, err)
+			}
+			if (c == 1 || c == 4) && !strings.Contains(w.Body.String(), "Status unavailable") {
+				t.Fatal("unavailable outcome was presented as known")
+			}
+		}
+		if statusGETs.Load() != beforeGET+6 || fenceCalls.Load() != beforeFence || calls.Load() != beforeApply {
+			t.Fatal("prepared verification sent an unexpected request")
+		}
+	})
+	t.Run("prepared-review-and-one-shot-apply", func(t *testing.T) {
+		makeReview := func() string {
+			return h.add(deploymentReview{Session: session, Host: "demo", Stack: "synthetic", StageID: stage, Manifest: strings.Repeat("a", 64), Selection: "sha256:" + strings.Repeat("b", 64),
+				Mode: "update", PriorRequestID: stranded, TargetDigest: targetDigest(row), CredentialRevision: testCredentialRevision(h, row), Journal: journal, Expiry: time.Now().Add(time.Minute), PreparedTarget: preparedTarget})
+		}
+		id := makeReview()
+		before := calls.Load()
+		guarded := func(path string, params url.Values) {
+			t.Helper()
+			checked := false
+			h.SetLegacyGuard(func(_ context.Context, stack string, _ func()) error {
+				checked = true
+				if stack != "synthetic" {
+					t.Errorf("protected-state classification used %q, not saved stack", stack)
+				}
+				return errors.New("fixture refuses protected or unreadable state")
+			})
+			defer h.SetLegacyGuard(nil)
+			w := invoke("POST", deployPath+path, params)
+			if !checked || w.Code != http.StatusConflict {
+				t.Fatal("missing or bypassed prepared broker guard", path, w.Code)
+			}
+		}
+		form := url.Values{"_csrf": {"wrong"}, "id": {id}, "confirm": {"prepare-update"}, "stack": {"ignored"}, "host": {"ignored"}}
+		invoke("POST", deployPath+"/prepare", form)
+		form.Set("_csrf", csrf)
+		w := invoke("POST", deployPath+"/prepare", form)
+		if !strings.Contains(w.Body.String(), "does not support prepared updates") || preparedCaptures.Load() != 0 {
+			t.Fatal("unsupported target was not stopped before capture", w.Code)
+		}
+		preparedEnabled.Store(true)
+		form.Set("id", makeReview())
+		guarded("/prepare", form)
+		if preparedCaptures.Load() != 0 {
+			t.Fatal("prepared capture bypassed the protection decision")
+		}
+		w = invoke("POST", deployPath+"/prepare", form)
+		if w.Code != 200 || !strings.Contains(w.Body.String(), "Prepared update for") || !strings.Contains(w.Body.String(), "docker.io/library/alpine@sha256:") || strings.Contains(w.Body.String(), "Confirm update for this stack") || calls.Load() != before || preparedCaptures.Load() != 1 {
+			t.Fatal("prepared review missing or ordinary apply was offered", w.Code)
+		}
+		candidateID := field(w, "id")
+		w = invoke("POST", deployPath+"/prepare", form)
+		if w.Code != http.StatusConflict || preparedCaptures.Load() != 1 || candidateID == "" {
+			t.Fatal("preview was reused or candidate review ID missing", w.Code)
+		}
+		apply := url.Values{"_csrf": {csrf}, "id": {candidateID}, "confirm": {"update"}}
+		w = invoke("POST", deployPath+"/apply-prepared", apply)
+		if w.Code != http.StatusConflict || preparedApplies.Load() != 0 {
+			t.Fatal("ordinary confirmation sent a prepared update", w.Code)
+		}
+		apply.Set("confirm", "apply-reviewed-candidate")
+		apply.Set("_csrf", "wrong")
+		invoke("POST", deployPath+"/apply-prepared", apply)
+		if preparedApplies.Load() != 0 {
+			t.Fatal("wrong CSRF sent a prepared update")
+		}
+		apply.Set("_csrf", csrf)
+		apply.Set("stack", "ignored")
+		guarded("/apply-prepared", apply)
+		if preparedApplies.Load() != 0 || !h.manualClear("synthetic") {
+			t.Fatal("protected apply reached target or wrote recovery intent")
+		}
+		w = invoke("POST", deployPath+"/apply-prepared", apply)
+		if w.Code != 200 || preparedApplies.Load() != 1 || calls.Load() != before || !strings.Contains(w.Body.String(), "outcome unconfirmed") || h.manualClear("synthetic") {
+			t.Fatal("ambiguous prepared apply lost its request or retried", w.Code)
+		}
+		w = invoke("POST", deployPath+"/apply-prepared", apply)
+		if w.Code != http.StatusConflict || preparedApplies.Load() != 1 {
+			t.Fatal("prepared review was reused", w.Code)
+		}
+		w = invoke("POST", deployPath+"/recover", url.Values{"_csrf": {csrf}, "host": {"demo"}, "id": {candidateID}, "confirm": {"verify-prepared-status"}})
+		if w.Code != 200 || !h.manualClear("synthetic") || preparedApplies.Load() != 1 || calls.Load() != before || !strings.Contains(w.Body.String(), "State succeeded") {
+			t.Fatal("exact prepared request could not be verified without replay", w.Code)
+		}
+	})
 	partial.Store(false)
 	calls.Store(0)
 	params := url.Values{"_csrf": {csrf}, "host": {"demo"}, "stack": {"synthetic"}}
