@@ -60,7 +60,11 @@ func (s *Service) admitIncoming(ctx context.Context, r *IncomingRequest, t Trigg
 	}
 	allowed := e == nil && bytes.Equal(current, marshal(t)) && t.Enabled && s.now().Before(t.ExpiresAt)
 	r.UpdatedAt = s.now()
-	if allowed {
+	if allowed && t.Schedule != nil && !r.CreatedAt.Truncate(time.Minute).Equal(r.UpdatedAt.Truncate(time.Minute)) {
+		allowed = false
+		r.Status = "cancelled"
+		r.Reason = "schedule_window_closed"
+	} else if allowed {
 		r.Reason = "dispatch_admitted"
 	} else {
 		r.Status = "cancelled"

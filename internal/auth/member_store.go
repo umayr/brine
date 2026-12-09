@@ -17,14 +17,15 @@ import (
 // Member records use stable IDs. A later invitation with the same login cannot
 // revive an old session. Pending invitations are never login credentials.
 type memberRecord struct {
-	ID           string    `json:"id"`
-	Login        string    `json:"login"`
-	Role         string    `json:"role"`
-	Stacks       []string  `json:"stacks"`
-	InviteHash   []byte    `json:"invite_hash,omitempty"`
-	InviteExpiry time.Time `json:"invite_expiry,omitempty"`
-	Salt         []byte    `json:"salt,omitempty"`
-	Verifier     []byte    `json:"verifier,omitempty"`
+	Recovery     *memberRecovery `json:"recovery,omitempty"`
+	ID           string          `json:"id"`
+	Login        string          `json:"login"`
+	Role         string          `json:"role"`
+	Stacks       []string        `json:"stacks"`
+	InviteHash   []byte          `json:"invite_hash,omitempty"`
+	InviteExpiry time.Time       `json:"invite_expiry,omitempty"`
+	Salt         []byte          `json:"salt,omitempty"`
+	Verifier     []byte          `json:"verifier,omitempty"`
 }
 type memberDirectory struct {
 	Version int            `json:"version"`
@@ -69,7 +70,7 @@ func readMembers(s *credentialState) (memberDirectory, error) {
 	for _, m := range d.Members {
 		pending := len(m.InviteHash) == sha256.Size && !m.InviteExpiry.IsZero() && len(m.Verifier) == 0 && len(m.Salt) == 0
 		active := len(m.InviteHash) == 0 && m.InviteExpiry.IsZero() && len(m.Verifier) == passwordKeyLength && len(m.Salt) == 16
-		if (!pending && !active) || len(m.ID) != 22 || ids[m.ID] || !memberName.MatchString(m.Login) || names[m.Login] || !validMemberGrant(m.Role, m.Stacks) {
+		if !m.Recovery.valid(active) || (!pending && !active) || len(m.ID) != 22 || ids[m.ID] || !memberName.MatchString(m.Login) || names[m.Login] || !validMemberGrant(m.Role, m.Stacks) {
 			return memberDirectory{}, ErrCredentialUnavailable
 		}
 		ids[m.ID], names[m.Login] = true, true

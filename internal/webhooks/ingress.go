@@ -110,6 +110,9 @@ func (s *Service) Accept(ctx context.Context, id, timestamp, signature string, b
 	if e != nil || json.Unmarshal(config, &trigger) != nil {
 		return zero, errStorage
 	}
+	if trigger.Schedule != nil {
+		return zero, ErrUnauthorized
+	}
 	key, e := s.unseal(sealed)
 	if e != nil {
 		return zero, errStorage
