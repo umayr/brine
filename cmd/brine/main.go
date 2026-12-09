@@ -101,6 +101,7 @@ func run() error {
 	flag.Int64Var(&cfg.SourceHistoryLimits.Bytes, "source-history-max-bytes", 0, fmt.Sprintf("maximum logical sealed source archive bytes (0: %d MiB, maximum %d MiB)", snapshothistory.DefaultSourceArchiveBytes>>20, snapshothistory.MaxSourceArchiveBytes>>20))
 	initSourceHistory := flag.Bool("init-source-history", false, "initialize an empty, externally provisioned source archive and exit; never generate keys")
 	registerMetricsHistoryFlags(flag.CommandLine, cfg)
+	registerRestartMetadataFlags(flag.CommandLine, cfg)
 	initWebhooks := flag.Bool("init-webhooks", false, "initialize new webhook state using a pre-provisioned external key, then exit; never repair missing state")
 	flag.BoolVar(&cfg.WebhooksEnabled, "webhooks-enabled", false, "enable authenticated webhook management and signed event delivery")
 	flag.StringVar(&cfg.ProcedureSocket, "procedure-socket", "", "private local socket for one scheduled Procedure grant")

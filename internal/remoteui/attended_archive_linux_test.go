@@ -118,12 +118,47 @@ func (p *linuxAttendedProvider) ApplyJournalDeployment(ctx context.Context, epoc
 // without response headers or body. No engine or provider state is involved.
 func lostReplyClient(t *testing.T, ctx context.Context, request, manifest string) (*agentclient.Client, string, *atomic.Int32) {
 	t.Helper()
+	calls := new(atomic.Int32)
+	row := attendedWireTarget(t, func(w http.ResponseWriter, r *http.Request) {
+		if !validAttendedWireApply(r, request, manifest) {
+			t.Error("wrong request envelope in lost-reply fixture")
+			w.WriteHeader(http.StatusBadRequest)
+			return
+		}
+		calls.Add(1)
+		panic(http.ErrAbortHandler)
+	})
+	p, err := agentclient.ParsePairing([]byte(row.HTTPSPairing))
+	if err != nil {
+		t.Fatal(err)
+	}
+	c, epoch, err := p.OpenDeployment(ctx, ctx, row.HTTPSAddress, attendedFixtureDeploymentToken())
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = c.Close() })
+	return c, epoch, calls
+}
+
+func validAttendedWireApply(r *http.Request, request, manifest string) bool {
+	var body map[string]string
+	journal := r.Header.Values("X-Dill-Journal-Id")
+	return json.NewDecoder(r.Body).Decode(&body) == nil && len(journal) == 1 && journal[0] == attendedJournal &&
+		body["requestId"] == request && body["manifestSha256"] == manifest && body["stageId"] == attendedStage &&
+		body["stack"] == "synthetic" && body["selectionDigest"] == attendedSelection && body["confirm"] == "create"
+}
+
+func attendedFixtureDeploymentToken() string {
+	return base64.RawURLEncoding.EncodeToString([]byte(strings.Repeat("d", 32)))
+}
+
+func attendedWireTarget(t *testing.T, apply http.HandlerFunc) targetregistry.Record {
+	t.Helper()
 	priv := ed25519.NewKeyFromSeed([]byte(strings.Repeat("s", 32)))
 	pub := priv.Public().(ed25519.PublicKey)
 	const engine, socket, daemon = "11111111-1111-4111-8111-111111111111", "unix:///run/docker.sock", "synthetic"
 	token := base64.RawURLEncoding.EncodeToString([]byte(strings.Repeat("t", 32)))
-	deployToken := base64.RawURLEncoding.EncodeToString([]byte(strings.Repeat("d", 32)))
-	calls := new(atomic.Int32)
+	deployToken := attendedFixtureDeploymentToken()
 	server := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		expected := deployToken
 		if r.URL.Path == "/v1/session" {
@@ -153,34 +188,16 @@ func lostReplyClient(t *testing.T, ctx context.Context, request, manifest string
 			w.Header().Set("Content-Type", "application/json")
 			_ = json.NewEncoder(w).Encode(map[string]any{"version": "brine.agent.read/1", "requestId": r.Header.Get("X-Request-Id"), "data": p})
 		case "/v1/deploy/journal-apply":
-			var body map[string]string
-			journal := r.Header.Values("X-Dill-Journal-Id")
-			if json.NewDecoder(r.Body).Decode(&body) != nil || len(journal) != 1 || journal[0] != attendedJournal ||
-				body["requestId"] != request || body["manifestSha256"] != manifest || body["stageId"] != attendedStage ||
-				body["stack"] != "synthetic" || body["selectionDigest"] != attendedSelection || body["confirm"] != "create" {
-				t.Error("wrong request envelope in lost-reply fixture")
-				w.WriteHeader(http.StatusBadRequest)
-				return
-			}
-			calls.Add(1)
-			panic(http.ErrAbortHandler)
+			apply(w, r)
 		default:
 			t.Error("unexpected path in loopback fixture")
 			w.WriteHeader(http.StatusNotFound)
 		}
 	}))
 	t.Cleanup(server.Close)
-	c, err := agentclient.NewHTTPSWithDeploymentCredential(ctx, strings.TrimPrefix(server.URL, "https://"), fmt.Sprintf("%x", sha256.Sum256(server.Certificate().Raw)), token, deployToken,
-		agentclient.Binding{AgentPublicKey: pub, EngineID: engine, Generation: 1, EngineKind: "docker", EngineSocket: socket, DaemonID: daemon})
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { _ = c.Close() })
-	epoch, err := c.Session(ctx)
-	if err != nil {
-		t.Fatal(err)
-	}
-	return c, epoch, calls
+	pin := sha256.Sum256(server.Certificate().Raw)
+	bundle := fmt.Sprintf(`{"version":1,"certificateSha256":%q,"token":%q,"agentPublicKey":"%x","engineId":%q,"generation":1,"engineKind":"docker","engineSocket":%q,"daemonId":%q}`, fmt.Sprintf("%x", pin), token, pub, engine, socket, daemon)
+	return targetregistry.Record{ID: "synthetic", Revision: 1, HTTPSAddress: strings.TrimPrefix(server.URL, "https://"), HTTPSPairing: targetregistry.PairingSecret(bundle)}
 }
 
 func TestAttendedRealArchiveCapacityAndReopenNeverReplay(t *testing.T) {
@@ -306,8 +323,13 @@ func TestAttendedRealArchiveCapacityAndReopenNeverReplay(t *testing.T) {
 			if got, err := reopened.ReadEvidence(ctx, probe.ref); err != nil || got.State != tc.want || got.Receipt != nil {
 				t.Fatalf("wrong reopened evidence: %s %v", got.State, err)
 			}
-			// A stale confirmation against a fresh handler cannot resume a
-			// retained intent or unknown marker; there is no recovery sender.
+			if tc.want == snapshothistory.DeliveryUnknown {
+				if err := reopened.CheckAttendedIdle(ctx, binding.scope, r.Stack); !errors.Is(err, snapshothistory.ErrUnresolvedOperation) {
+					t.Fatalf("reopened unknown result did not block fresh admission: %v", err)
+				}
+			}
+			// A stale confirmation against a fresh handler is refused separately
+			// from archive admission, before contacting the provider.
 			history.archive = reopened
 			authenticator, err := auth.New(auth.Config{User: "admin", Password: "synthetic"})
 			if err != nil {
