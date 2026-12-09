@@ -53,6 +53,8 @@ type Config struct {
 	MetricsHistoryDir      string
 	MetricsHistoryMaxPages int
 
+	// Metadata-only archive access; independent of content consent and sends.
+	RestartMetadata           RestartMetadataSettings
 	WebhooksEnabled           bool
 	WebhooksDir               string
 	ProcedureSocket           string

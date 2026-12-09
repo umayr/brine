@@ -1,6 +1,8 @@
 """Owner browser -> production manager -> dedicated runner -> correlated history."""
 import contextlib, hashlib, json, os, pathlib, socket, subprocess, tempfile, time, urllib.request, sys
 
+from procedure_qualification import disposable_context
+
 @contextlib.contextmanager
 def child(args, **kwargs):
     proc = subprocess.Popen(args, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, **kwargs)
@@ -11,12 +13,7 @@ def child(args, **kwargs):
 def main():
     sdk_check=sys.argv[1:]==['--sdk-input']
     if sys.argv[1:] and not sdk_check: raise ValueError('unknown qualification mode')
-    engine = os.environ.get('BRINE_PROCEDURE_TEST_CONTEXT')
-    if engine != 'colima-paired-fc-docker':
-        raise ValueError('qualification requires the colima-paired-fc-docker disposable context')
-    daemon = subprocess.check_output(['docker', '--context', engine, 'info', '--format', '{{.Name}} {{.Architecture}}'], text=True).strip()
-    if daemon != 'colima-paired-fc-docker aarch64':
-        raise ValueError('refusing unexpected qualification daemon')
+    engine = disposable_context()
     os.umask(0o077); binary = pathlib.Path('bin/procedure-browser/brine').absolute(); binary.parent.mkdir(parents=True, exist_ok=True)
     subprocess.run(['go','build','-o',binary,'./cmd/brine'],check=True)
     with tempfile.TemporaryDirectory(dir=pathlib.Path.home(),prefix='.brine-p-') as temp:
