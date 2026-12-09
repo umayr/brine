@@ -82,6 +82,27 @@ jobs:
         run: |
           go test -race ./internal/brokerwire ./internal/dill ./internal/agentclient ./internal/brokerapp -count=1
           go test -race ./internal/web -run '^TestBrokerAuthenticatedHTTPWorkflow$' -count=1 -v -timeout 180s
+      - name: Verify the released native Docker HTTPS write profile
+        working-directory: brine
+        run: |
+          test "${RUNNER_ENVIRONMENT:-}" = github-hosted
+          test "$(uname -s)" = Linux
+          test ! -e /.dockerenv
+          sudo systemctl is-active --quiet docker
+          docker --host unix:///var/run/docker.sock pull docker.io/library/busybox:1.36
+          CGO_ENABLED=0 go test -c -o "$RUNNER_TEMP/https.test" ./internal/agentclient
+          sudo env DILL_AGENT_REAL_LIFECYCLE=1 DILL_AGENT_HTTPS_BIN="$GITHUB_WORKSPACE/dill/bin/dill" \
+            DILL_PKL_PATH="$RUNNER_TEMP/pkl" BRINE_TEST_DILL_SCHEMA="$GITHUB_WORKSPACE/dill/released-dill.pkl" \
+            DILL_QUAL_SOCKET=/var/run/docker.sock "$RUNNER_TEMP/https.test" \
+            -test.run '^TestHTTPSRealManagedLifecycle$' -test.v -test.timeout 6m
+      - name: Verify signed incoming automation on the same disposable engine
+        working-directory: brine
+        run: |
+          CGO_ENABLED=0 go test -c -o "$RUNNER_TEMP/remote-server.test" ./internal/server
+          sudo env BRINE_REAL_INCOMING_LIFECYCLE=1 DILL_AGENT_HTTPS_BIN="$GITHUB_WORKSPACE/dill/bin/dill" \
+            DILL_PKL_PATH="$RUNNER_TEMP/pkl" BRINE_TEST_DILL_SCHEMA="$GITHUB_WORKSPACE/dill/released-dill.pkl" \
+            DILL_QUAL_SOCKET=/var/run/docker.sock "$RUNNER_TEMP/remote-server.test" \
+            -test.run '^TestSignedIncomingRemoteLifecycle$' -test.v -test.timeout 6m
       - name: Real disposable Docker broker lifecycle
         working-directory: brine
         run: |
