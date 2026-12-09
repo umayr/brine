@@ -58,7 +58,7 @@ def run(context, data):
         try:
             subprocess.run(docker + ['rm', '-f', cid], check=True, timeout=10,
                            stdout=subprocess.DEVNULL)
-        except subprocess.SubprocessError:
+        except (OSError, subprocess.SubprocessError):
             raise RuntimeError(f'cleanup unconfirmed; inspect container {cid} on {context}') from None
 
 
