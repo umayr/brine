@@ -171,6 +171,13 @@ config {
 		t.Fatal("separately granted current journal discovery", err)
 	}
 	id := fmt.Sprintf("%032x", 1)
+	cleanupPinned := false
+	defer func() {
+		if !cleanupPinned {
+			// A missing reply or incomplete inventory is not cleanup authority.
+			t.Errorf("fixture creation or cleanup unconfirmed; inspect disposable stack %q, journal %s, create request %s before retrying", stack, preview.JournalID, id)
+		}
+	}()
 	result, e := c.ApplyJournalDeployment(ctx, epoch, stage, digest, stack, *preview.SelectionDigest, id, "create", preview.JournalID)
 	if e != nil || result.State != "succeeded" {
 		t.Fatal("create", e, result)
@@ -195,8 +202,9 @@ config {
 	if json.Unmarshal(engineCall("GET", "/networks/"+stack), &network) != nil || network.Name != stack || network.ID == "" || len(createdIDs) != 1 {
 		t.Fatal("fixture identities unavailable")
 	}
-	// Pin cleanup immediately after successful creation. A later object with
-	// the same stack/network name is not this test's cleanup authority.
+	// Clean up only the captured immutable IDs. An object with the same
+	// stack/network name is not this test's cleanup authority.
+	cleanupPinned = true
 	defer func() {
 		cleanup, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 		defer cancel()
@@ -372,8 +380,26 @@ config {
 		if err != nil || status.State != "unknown" || status.Effects != "unknown" {
 			t.Fatal("expected durable unknown", status, err)
 		}
-		if _, err := client.PreviewLifecycle(ctx, epoch, stack, "restart", preview.JournalID); err == nil {
-			t.Fatal("new write preview allowed despite unknown outcome")
+		// PreviewLifecycle intentionally collapses non-success responses to
+		// ErrProtocol. Verify the actual journal-bound denial on the wire.
+		body, err := json.Marshal(map[string]string{"stack": stack})
+		if err != nil {
+			t.Fatal(err)
+		}
+		req, err := http.NewRequestWithContext(ctx, http.MethodPost, client.baseURL+"/v1/deploy/restart-preview", bytes.NewReader(body))
+		if err != nil {
+			t.Fatal(err)
+		}
+		req.Header.Set("Content-Type", "application/json")
+		req.Header.Set(journalHeader, preview.JournalID)
+		resp, err := client.do(req)
+		if err != nil {
+			t.Fatal("journal-bound preview transport", err)
+		}
+		defer resp.Body.Close()
+		denial, err := io.ReadAll(io.LimitReader(resp.Body, 256))
+		if err != nil || resp.StatusCode != http.StatusConflict || string(denial) != "managed deployment unavailable or uncertain\n" {
+			t.Fatalf("expected uncertain deployment denial, got HTTP %d (%v)", resp.StatusCode, err)
 		}
 	}
 	readUnknown(recovered, recoveredEpoch)
