@@ -12,7 +12,7 @@ import sys
 import threading
 import time
 
-from procedure_journal import journal, ReservationRefused
+from procedure_journal import journal, reserve, ReservationRefused
 from procedure_runner import IMAGE, execute_reserved, source, ConfirmedFailure
 
 
@@ -38,7 +38,7 @@ def read_request(conn):
     return json.loads(data.decode('ascii'), object_pairs_hook=unique)
 
 
-def handle(a, data, q):
+def handle(a, data, q, *, reserve_run=reserve):
     if type(q) is not dict: return 'rejected'
     op = q.get('op'); required = {'version','op','id','revision'}
     if op == 'run': required.add('expires')
@@ -54,7 +54,7 @@ def handle(a, data, q):
         now = time.time()
         if type(q['expires']) is not int or not now < q['expires'] <= now+60: return 'rejected'
         try:
-            execute_reserved(db,q['id'],a.context,a.sha256,data)
+            execute_reserved(db,q['id'],a.context,a.sha256,data,reserve_run=reserve_run)
         except ConfirmedFailure: return 'failed'
         except ReservationRefused: return 'rejected'
         return 'succeeded'
@@ -68,6 +68,15 @@ def reply(conn, result):
 def serve(listener, a, data):
     busy = threading.Lock()
     connections = threading.BoundedSemaphore(4)
+    admission = threading.Lock()
+    closing = False
+
+    def reserve_while_open(*args):
+        # Serialize withdrawal and the durable reservation, not guest work.
+        with admission:
+            if closing:
+                raise ReservationRefused('listener is stopping')
+            reserve(*args)
 
     def process(conn):
         running = False
@@ -84,7 +93,7 @@ def serve(listener, a, data):
                         reply(conn, 'rejected')
                         return
                 try:
-                    result = handle(a, data, q)
+                    result = handle(a, data, q, reserve_run=reserve_while_open)
                 except Exception:
                     result = 'unknown'  # never forward guest, SQL, CLI or caller details
                 reply(conn, result)
@@ -93,17 +102,21 @@ def serve(listener, a, data):
                 busy.release()
             connections.release()
 
-    while True:
-        conn, _ = listener.accept()
-        if not connections.acquire(blocking=False):
-            conn.close()
-            continue
-        try:
-            threading.Thread(target=process, args=(conn,), daemon=False).start()
-        except BaseException:
-            connections.release()
-            conn.close()
-            raise
+    try:
+        while True:
+            conn, _ = listener.accept()
+            if not connections.acquire(blocking=False):
+                conn.close()
+                continue
+            try:
+                threading.Thread(target=process, args=(conn,), daemon=False).start()
+            except BaseException:
+                connections.release()
+                conn.close()
+                raise
+    finally:
+        with admission:
+            closing = True
 
 
 def main():
