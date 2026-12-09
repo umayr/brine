@@ -1,6 +1,9 @@
 #!/usr/bin/env python3
 """Execute one operator-reviewed, content-addressed JavaScript module outside Brine."""
 import argparse
+import base64
+import json
+from procedure_input import inventory
 import hashlib
 import os
 import re
@@ -34,7 +37,7 @@ class ConfirmedFailure(RuntimeError):
     """Guest exited unsuccessfully and its container was removed."""
 
 
-def run(context, data, name):
+def run(context, data, name, snapshot=None):
     docker = ['docker', '--context', context]
     # No caller-controlled image, runtime flags, mounts, env, command or network.
     # Never inherit image entrypoint behavior; modules arrive solely via stdin.
@@ -44,6 +47,10 @@ def run(context, data, name):
             '--cpus=0.5', '--pids-limit=32', '--ulimit=nofile=64:64',
             '--shm-size=1m', '--log-driver=none', '-i', '--entrypoint=/usr/local/bin/node',
             IMAGE, '--max-old-space-size=48', '--input-type=module', '-']
+    if snapshot is not None:
+        # Keep reviewed bytes separate from input; never interpolate names into code.
+        args[-1:] = ['-e', "let b='';process.stdin.setEncoding('utf8');for await(const c of process.stdin)b+=c;const {module,input}=JSON.parse(b);globalThis.brineProcedureInput=Object.freeze(input);await import('data:text/javascript;base64,'+module)"]
+        data=json.dumps({'module':base64.b64encode(data).decode('ascii'),'input':snapshot}).encode('ascii')
     # Docker diagnostics on create are trusted; do not relay any guest output.
     try:
         cid = subprocess.check_output(docker + args, timeout=20).decode('ascii').strip()
@@ -69,11 +76,11 @@ def run(context, data, name):
             raise RuntimeError(f'cleanup unconfirmed; inspect container {cid} on {context}') from None
 
 
-def execute_reserved(db, run_id, context, revision, data, *, reserve_run=reserve):
+def execute_reserved(db, run_id, context, revision, data, snapshot=None, *, reserve_run=reserve):
     name = 'brine-procedure-' + uuid.uuid4().hex
     reserve_run(db, run_id, context, revision, IMAGE, name)
     try:
-        run(context, data, name)
+        run(context, data, name, snapshot)
     except ConfirmedFailure:
         finish(db, run_id, 'failed')
         raise
@@ -89,6 +96,9 @@ def main():
     parser.add_argument('--sha256', required=True, help='previously reviewed revision')
     parser.add_argument('--journal', help='initialized private local journal directory')
     parser.add_argument('--run-id', help='unique non-secret invocation/slot ID; prevents replay in this journal')
+    parser.add_argument('--inventory-port', type=int)
+    parser.add_argument('--inventory-key-file')
+    parser.add_argument('--inventory-stack')
     parser.add_argument('module')
     args = parser.parse_args()
     if not re.fullmatch(r'[A-Za-z0-9][A-Za-z0-9_.-]{0,127}', args.context) or args.context == 'default':
@@ -99,11 +109,15 @@ def main():
         parser.error('--journal and --run-id must be supplied together')
     try:
         data = source(args.module, args.sha256)
+        grant=(args.inventory_port,args.inventory_key_file,args.inventory_stack)
+        if any(v is not None for v in grant) and (None in grant or args.journal is None):
+            parser.error('inventory requires port, private key file, stack and journal')
+        snapshot=inventory(*grant) if args.inventory_port is not None else None
         if args.journal is None:
             run(args.context, data, 'brine-procedure-' + uuid.uuid4().hex)
         else:
             with journal(args.journal) as db:
-                execute_reserved(db, args.run_id, args.context, args.sha256, data)
+                execute_reserved(db, args.run_id, args.context, args.sha256, data, snapshot)
     except (OSError, ValueError, RuntimeError, sqlite3.Error, subprocess.SubprocessError) as exc:
         print(f'procedure failed: {exc}', file=sys.stderr)
         return 1
