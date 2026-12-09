@@ -3,7 +3,14 @@ import hashlib,http.cookiejar,json,os,pathlib,re,socket,subprocess,tempfile,time
 
 
 def main():
-    os.umask(0o077);context=os.environ['BRINE_PROCEDURE_TEST_CONTEXT'];binary=pathlib.Path('bin/input-check/brine').absolute();binary.parent.mkdir(parents=True,exist_ok=True);subprocess.run(['go','build','-o',binary,'./cmd/brine'],check=True)
+    os.umask(0o077)
+    context = os.environ.get('BRINE_PROCEDURE_TEST_CONTEXT')
+    if context != 'colima-paired-fc-docker':
+        raise SystemExit('qualification requires the colima-paired-fc-docker disposable context')
+    daemon = subprocess.check_output(['docker', '--context', context, 'info', '--format', '{{.Name}} {{.Architecture}}'], text=True).strip()
+    if daemon != 'colima-paired-fc-docker aarch64':
+        raise SystemExit('refusing unexpected qualification daemon')
+    binary=pathlib.Path('bin/input-check/brine').absolute();binary.parent.mkdir(parents=True,exist_ok=True);subprocess.run(['go','build','-o',binary,'./cmd/brine'],check=True)
     with tempfile.TemporaryDirectory(dir=pathlib.Path.home(),prefix='.brine-input-') as d:
         root=pathlib.Path(d);data=root/'data';journal=root/'journal';journal.mkdir();subprocess.run(['python3','scripts/procedure_journal.py',journal,'init'],check=True)
         for name in ('media','other'):
