@@ -55,6 +55,7 @@ type deploymentReview struct {
 	Session, Host, Stack, StageID, Manifest, Selection, TargetDigest, Journal string
 	CredentialRevision                                                        string
 	Mode, PriorRequestID                                                      string
+	StopSource                                                                string
 	Expiry                                                                    time.Time
 	Attended                                                                  *attendedReview
 	PreparedTarget                                                            string
@@ -201,6 +202,10 @@ func (h *Deployment) serveAdmitted(w http.ResponseWriter, r *http.Request, lease
 			http.Error(w, "Missing, expired, or already used confirmation", 409)
 			return
 		}
+		if review.Mode == "stop" {
+			h.submitManualStop(lease, w, p, review)
+			return
+		}
 		if h.history != nil && h.history.operator != nil && review.Mode == "remove" {
 			http.Error(w, "Operator-configured authority is for new deployments only", http.StatusConflict)
 			return
@@ -332,7 +337,7 @@ func (h *Deployment) serveAdmitted(w http.ResponseWriter, r *http.Request, lease
 				p.ManualRecover = !saved.Resolved && !prepared
 				p.PreparedRecover = !saved.Resolved && prepared
 				status, err = c.JournalDeploymentStatus(ctx, epoch, saved.Request, saved.Stack, saved.Journal)
-				if err == nil && prepared && !preparedStatusMatches(status) {
+				if err == nil && (prepared && !preparedStatusMatches(status) || lifecycleAction(saved.Mode) && !lifecycleStatusMatches(saved.Mode, status)) {
 					err = agentclient.ErrProtocol
 				}
 				if err == nil {
@@ -453,6 +458,9 @@ func (h *Deployment) serveAdmitted(w http.ResponseWriter, r *http.Request, lease
 			review.prior = intent.PriorDeployment
 		}
 		h.renderPlan(&p, session, current.Target.Identity, stage, manifest, plan, review, credentialRevision)
+	case deployPath + "/stop-preview":
+		h.previewManualStop(ctx, w, &p, record, session)
+		return
 	case deployPath + "/remove-preview":
 		credentialRevision := h.deploymentCredentialRevision(ctx, record)
 		if h.history != nil && h.history.operator != nil {
@@ -678,8 +686,9 @@ var deploymentView = template.Must(template.New("deployment").Parse(`<!doctype h
 {{else if .Prepared}}<h2>Prepared update for <bdi>{{.Stack}}</bdi></h2><p>Dill prepared these exact replacements. No update was submitted.</p><ul>{{range .Prepared.Actions}}<li><bdi>{{.Service}}</bdi> · {{.Action}} · <code style="overflow-wrap:anywhere">{{.Image}}</code></li>{{end}}</ul><p>Candidate: <code style="overflow-wrap:anywhere">{{.Prepared.CandidateDigest}}</code> · Expires <time>{{.Prepared.ExpiresAt.UTC.Format "2006-01-02 15:04:05 UTC"}}</time></p>
 <form method="post" action="/remote/deployment/apply-prepared"><input type="hidden" name="_csrf" value="{{.CSRF}}"><input type="hidden" name="id" value="{{.ID}}"><label><input type="checkbox" name="confirm" value="apply-reviewed-candidate" required> Apply only these reviewed replacements on this target</label><button>Apply prepared update</button></form>
 {{else if .Plan}}<h2>Deployment preview for {{.Stack}}</h2><ul>{{range .Plan.Resources}}<li>{{.Kind}} {{.Name}} · {{.Presence}} · {{.Action}}{{if .Retention}} · {{.Retention}}{{end}}</li>{{end}}</ul>
+{{if eq .Mode "stop"}}<p>Stop uses the last managed source retained by this target, not the current workspace files. It does not remove containers or data.</p>{{end}}
 {{if .CanPrepare}}<form method="post" action="/remote/deployment/prepare"><input type="hidden" name="_csrf" value="{{.CSRF}}"><input type="hidden" name="id" value="{{.ID}}"><button name="confirm" value="prepare-update">Prepare exact update</button></form>{{end}}
-{{if .Mode}}<p>This preview did not permit writes.{{if not .Attended}} Save the status link before confirming if you need to recover after a disconnect.{{end}}</p><form method="post" action="/remote/deployment/create"><input type="hidden" name="_csrf" value="{{.CSRF}}"><input type="hidden" name="id" value="{{.ID}}"><label><input type="checkbox" name="confirm" value="{{.Mode}}" required> Confirm {{.Mode}} for this stack on this target</label><button>{{if eq .Mode "create"}}Create stack{{else if eq .Mode "update"}}Update stack{{else}}Remove containers; keep data{{end}}</button></form>{{else}}<p>Mutation unavailable. Existing resources are not adopted.</p>{{end}}
+{{if .Mode}}<p>This preview did not permit writes.{{if not .Attended}} Save the status link before confirming if you need to recover after a disconnect.{{end}}</p><form method="post" action="/remote/deployment/create"><input type="hidden" name="_csrf" value="{{.CSRF}}"><input type="hidden" name="id" value="{{.ID}}"><label><input type="checkbox" name="confirm" value="{{.Mode}}" required> Confirm {{.Mode}} for this stack on this target</label><button>{{if eq .Mode "create"}}Create stack{{else if eq .Mode "update"}}Update stack{{else if eq .Mode "stop"}}Stop stack{{else}}Remove containers; keep data{{end}}</button></form>{{else}}<p>Mutation unavailable. Existing resources are not adopted.</p>{{end}}
 {{else if .GitPolicy}}<h2>Remote Git automation for {{.Stack}}</h2><p>Selected target: {{.Host}} · Branch: <code>{{.Branch}}</code> · State: {{.GitPolicy.Phase}} · Commit: <code>{{.GitPolicy.Commit}}</code></p>
 {{if .GitPolicy.AttemptHistoryLow}}<p role="alert">{{if .GitPolicy.CanRecordAttempt}}The Git attempt history is nearing its size limit.{{else}}The Git attempt history is full. No new commits will be sent.{{end}} Preserve the recorded attempts.</p>{{end}}
 {{with .GitPolicy.Reason}}<p>{{if eq . "awaiting-status"}}No terminal status has been recorded yet.{{else if eq . "running"}}Dill admitted the request and it is running.{{else if eq . "unknown"}}Dill admitted the request but cannot prove its outcome. Inspect the target; do not retry.{{else if eq . "status-unavailable"}}The exact request or its original journal could not be verified.{{else if eq . "staging-or-preview"}}Staging or preview did not complete. Inspect the receiver before taking further action.{{else if eq . "journal-capacity"}}Dill reports that its journal is near capacity. No apply was sent. Preserve the journal and inspect agent state.{{else if eq . "no-journal"}}The agent does not advertise a recoverable journal. No apply was sent.{{else if eq . "not-admitted"}}Dill fenced the request without admitting it. Automation is disabled and the same commit will not be resubmitted.{{else if eq . "failed"}}Dill reported a failure. Inspect the target before re-enabling automation.{{end}}</p>{{end}}
@@ -687,6 +696,7 @@ var deploymentView = template.Must(template.New("deployment").Parse(`<!doctype h
 {{if and .GitPolicy.Journal (eq .Target .GitPolicy.Target)}}<form method="post" action="/remote/deployment/git-config"><input type="hidden" name="_csrf" value="{{.CSRF}}"><input type="hidden" name="host" value="{{.Host}}"><input type="hidden" name="stack" value="{{.Stack}}"><input type="hidden" name="source" value="{{.Source}}"><input type="hidden" name="target" value="{{.Target}}"><input type="hidden" name="request" value="{{.GitPolicy.Request}}"><label><input type="checkbox" name="confirm" value="fence-unadmitted" required> Forbid this exact request from ever starting if Dill has not admitted it. This cannot cancel an admitted operation.</label><button name="mode" value="recover">Check and fence request</button></form>{{else}}<p>Fencing is unavailable without the original target and a journal binding.</p>{{end}}{{end}}
 <form method="post" action="/remote/deployment/git-config"><input type="hidden" name="_csrf" value="{{.CSRF}}"><input type="hidden" name="host" value="{{.Host}}"><input type="hidden" name="stack" value="{{.Stack}}"><input type="hidden" name="source" value="{{.Source}}"><input type="hidden" name="target" value="{{.Target}}">{{if eq .GitPolicy.Reason "source-sync-unconfirmed"}}{{if eq .Target .GitPolicy.Target}}<input type="hidden" name="source_sync" value="{{.GitPolicy.SourceSync}}"><p>Source synchronization is uncertain. Inspect the working tree and revision. This acknowledgement does not declare the sync successful and cannot retry or deploy it.</p><label><input type="checkbox" name="confirm" value="inspected-source-disable" required> I inspected this source sync; disable automation without retrying it.</label><button name="mode" value="recover-source">Confirm source inspection</button>{{else}}<p>Source inspection requires the original target binding. This target was replaced; no acknowledgement is available here.</p>{{end}}{{else if .GitPolicy.Enabled}}<button name="mode" value="disable">Disable remote auto-deploy</button>{{else if not .GitPolicy.Request}}<label><input type="checkbox" name="confirm" value="trusted" required> Authorize this Git branch to send exact commits and create or update this stack without individual review. The target evaluates trusted Pkl with agent privileges.</label><button name="mode" value="enable">Enable remote auto-deploy</button>{{end}}</form>
 {{else if not .ID}}<form method="post" action="/remote/deployment/review"><input type="hidden" name="_csrf" value="{{.CSRF}}"><input type="hidden" name="host" value="{{.Host}}"><label>Brine project name <input name="stack" required value="{{.Stack}}"></label><button>Review project files</button></form>
+<form method="post" action="/remote/deployment/stop-preview"><input type="hidden" name="_csrf" value="{{.CSRF}}"><input type="hidden" name="host" value="{{.Host}}"><label>Managed stack name for Stop <input name="stack" required value="{{.Stack}}"></label><button>Preview Stop</button></form>
 <form method="post" action="/remote/deployment/remove-preview"><input type="hidden" name="_csrf" value="{{.CSRF}}"><input type="hidden" name="host" value="{{.Host}}"><label>Managed stack name <input name="stack" required value="{{.Stack}}"></label><button>Preview removal</button></form>
 {{if .GitSettings}}<form method="post" action="/remote/deployment/git"><input type="hidden" name="_csrf" value="{{.CSRF}}"><input type="hidden" name="host" value="{{.Host}}"><label>Git-backed Brine project <input name="stack" required></label><button>Remote auto-deploy settings</button></form>{{end}}{{end}}
 </main></html>`))

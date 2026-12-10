@@ -39,7 +39,7 @@ func (h *Deployment) guardOrdinary(w http.ResponseWriter, r *http.Request, ctx c
 		return false
 	}
 	switch path {
-	case deployPath + "/create", deployPath + "/prepare", deployPath + "/apply-prepared", deployPath + "/review", deployPath + "/stage", deployPath + "/remove-preview", deployPath + "/git-config":
+	case deployPath + "/create", deployPath + "/prepare", deployPath + "/apply-prepared", deployPath + "/review", deployPath + "/stage", deployPath + "/remove-preview", deployPath + "/stop-preview", deployPath + "/git-config":
 	default:
 		return false
 	}

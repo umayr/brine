@@ -127,6 +127,13 @@ func preparedStatusSettled(result agentclient.DeploymentStatus) bool {
 	return result.State == "succeeded" && result.Effects == "complete" || result.State == "failed" && result.Effects == "none"
 }
 
+func lifecycleStatusMatches(action string, status agentclient.DeploymentStatus) bool {
+	if status.State == "not-admitted" {
+		return status.Action == ""
+	}
+	return status.Action == action
+}
+
 // Only the authenticated inspection path may reconcile an uncertain lifecycle
 // against the saved reviewed predecessor. It never submits a target operation.
 func (h *Deployment) reconcileLifecycleIntent(intent store.ManualDeploymentIntent, status agentclient.DeploymentStatus) bool {
@@ -136,11 +143,16 @@ func (h *Deployment) reconcileLifecycleIntent(intent store.ManualDeploymentInten
 	if status.State == "not-admitted" {
 		return status.Action == ""
 	}
-	if status.Action != intent.Mode {
+	if !lifecycleStatusMatches(intent.Mode, status) {
 		return false
 	}
 	if status.State != "succeeded" {
 		return status.State == "failed" && status.Effects == "none"
+	}
+	// A manual Stop has no Git head to advance. Require the retained settled
+	// manual predecessor; an unknown or removed Git owner is not adopted.
+	if intent.Mode == "stop" && h.manualStopSource(intent.Stack) != "" && h.manualStopPredecessor(intent) {
+		return status.Effects == "complete" || status.Effects == "none"
 	}
 	if h.gitStore == nil {
 		return false
