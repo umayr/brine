@@ -61,7 +61,7 @@ jobs:
 
   docker:
     name: Docker image
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-26.04
     needs: test
     steps:
       - uses: actions/checkout@v4
