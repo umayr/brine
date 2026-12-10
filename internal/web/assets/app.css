@@ -216,10 +216,8 @@
 .overview-empty h3 { font-size: var(--font-size-sm); font-weight: var(--font-weight-medium); }
 .overview-empty .overview-link { display: inline-block; margin-top: var(--space-3); }
 .index-table { border-top: var(--border-width) solid var(--color-line); overflow-x: auto; }
-.stack-table-hint { display: none; padding: var(--space-3); color: var(--color-muted); font-size: var(--font-size-xs); }
 .stack-table-scroll { overflow-x: auto; }
 .stack-table-scroll:focus-visible { outline-offset: -2px; }
-.stack-actions-name { display: none; }
 .stack-updated { white-space: nowrap; }
 .image-table-hint { display: none; padding: var(--space-3); color: var(--color-muted); font-size: var(--font-size-xs); }
 .image-table-scroll { overflow-x: auto; }
@@ -229,7 +227,9 @@
 .container-table-hint { display: none; padding: var(--space-3); color: var(--color-muted); font-size: var(--font-size-xs); }
 .container-table-scroll:focus-visible { outline-offset: -2px; }
 .container-table { min-width: 60rem; }
-.stack-link:hover { color: var(--color-accent); }
+.touch-target { display: inline-flex; align-items: center; justify-content: center; min-width: 24px; min-height: 24px; padding: var(--space-0-5) var(--space-1); }
+.stack-link { display: inline-flex; align-items: center; min-height: 24px; padding-block: var(--space-0-5); text-underline-offset: 3px; }
+.stack-link:is(:hover,:focus-visible) { color: var(--color-accent); text-decoration: underline; }
 
 .git-source-header,.git-source-actions { flex-wrap: wrap; gap: var(--space-2); }
 .git-source-grid > div,.git-source-grid > #git-state-values > div { min-width: 0; overflow-wrap: anywhere; }
@@ -359,9 +359,8 @@ time[data-relative] { cursor:help; text-decoration:underline dotted var(--color-
   .variables-add-form > .ui-button { justify-self: start; margin-top: 0; }
   .variables-actions { justify-content: flex-start; }
   .variables-panel-header,.variables-row,.variables-empty,.variables-add-form,.variables-panel-footer { padding-inline: var(--space-4); }
-  .stack-table-hint,.image-table-hint,.container-table-hint { display: block; }
+  .image-table-hint,.container-table-hint { display: block; }
   .image-action-name,.container-action-name { display: block; max-width: 14rem; margin-bottom: var(--space-1); color: var(--color-muted); font-size: var(--font-size-xs); overflow-wrap: anywhere; }
-  .stack-actions-name { display: block; margin-bottom: var(--space-1); color: var(--color-muted); font-size: var(--font-size-xs); overflow-wrap: anywhere; }
   .stack-metadata { flex-wrap: wrap; }
   .stack-metadata > div { flex: 1 1 45%; }
   .overview-heading,.index-heading { align-items: flex-start; }
