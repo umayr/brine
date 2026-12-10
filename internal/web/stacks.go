@@ -130,7 +130,7 @@ func (h *Handler) stackDetailWithVariableError(w http.ResponseWriter, r *http.Re
 		fileContents[f] = content
 	}
 
-	var revision, gitState string
+	var revision, gitState, gitStateDetail string
 	if stack.Git != nil {
 		repoDir, err := h.store.RepoDir(name)
 		if err == nil {
@@ -146,7 +146,8 @@ func (h *Handler) stackDetailWithVariableError(w http.ResponseWriter, r *http.Re
 			}
 		}
 		if err != nil {
-			gitState = "Unavailable: " + err.Error()
+			gitState = "Unavailable"
+			gitStateDetail = err.Error()
 		}
 	}
 	h.render(w, r, "stacks/detail.html", &stackDetailData{
@@ -155,6 +156,7 @@ func (h *Handler) stackDetailWithVariableError(w http.ResponseWriter, r *http.Re
 		CheckpointNotice:     checkpointWarning(store.SourceCheckpointStatus(r.URL.Query().Get("checkpoint"))),
 		GitRevision:          revision,
 		GitState:             gitState,
+		GitStateDetail:       gitStateDetail,
 		pageData:             pageData{Page: "stacks"},
 		Stack:                stack,
 		Files:                files,

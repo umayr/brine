@@ -44,7 +44,8 @@
   --symbol-info: url("/static/icons/info.svg");
   --symbol-neutral: url("/static/icons/circle-minus.svg");
   --symbol-unknown: url("/static/icons/circle-help.svg");
-  --symbol-running: url("/static/icons/loader-circle.svg");
+  --symbol-running: url("/static/icons/circle-play.svg");
+  --symbol-progress: url("/static/icons/loader-circle.svg");
   --symbol-queued: url("/static/icons/clock-3.svg");
 
   --font-family: "IBM Plex Mono", ui-monospace, monospace;

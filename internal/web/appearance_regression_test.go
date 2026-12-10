@@ -36,7 +36,7 @@ func TestAuthenticatedAppearanceAndPublicAssets(t *testing.T) {
 		"/static/icons/circle-check.svg", "/static/icons/circle-x.svg",
 		"/static/icons/circle-help.svg", "/static/icons/circle-minus.svg",
 		"/static/icons/clock-3.svg", "/static/icons/info.svg",
-		"/static/icons/loader-circle.svg", "/static/icons/triangle-alert.svg", "/static/icons/LICENSE",
+		"/static/icons/loader-circle.svg", "/static/icons/circle-play.svg", "/static/icons/triangle-alert.svg", "/static/icons/LICENSE",
 	} {
 		t.Run(path, func(t *testing.T) {
 			response := httptest.NewRecorder()

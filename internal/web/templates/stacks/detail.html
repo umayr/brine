@@ -41,11 +41,12 @@
 <div class="space-y-4">
 
   <header class="index-heading"><div><span class="section-code">01 / STACK</span><h1>{{.Stack.Name}}</h1></div></header>
+  {{$deployReason := ""}}{{if .Secrets.Scopes}}{{$deployReason = "Use Plan to review source and secret delivery before deploying"}}{{else if and (eq .Target.Profile "alpha") (not .QualifiedOperations)}}{{$deployReason = "Alpha: Dill target/ownership contract unavailable"}}{{else if .EngineAlignment.Blocked}}{{$deployReason = "Update config.engine before deploying"}}{{end}}
   <div class="desk-stack-actions" role="group" aria-label="Stack actions">
     <!-- Primary action -->
     <button class="ui-button ui-button-primary ui-button-sm gap-1.5" data-stack-action id="deploy-button"
       onclick="runAction('up', '{{.Stack.Name}}')"
-      {{if .Secrets.Scopes}}disabled title="Use Plan to review source and secret delivery before deploying"{{else if and (eq .Target.Profile "alpha") (not .QualifiedOperations)}}disabled title="Alpha: Dill target/ownership contract unavailable"{{else if .EngineAlignment.Blocked}}disabled title="Update config.engine before deploying"{{end}}
+      {{if $deployReason}}disabled title="{{$deployReason}}" aria-describedby="deploy-disabled-reason"{{end}}
     >
       <i data-lucide="play" class="w-3.5 h-3.5"></i>
       Deploy
@@ -109,7 +110,8 @@
         <i data-lucide="trash-2" class="w-3.5 h-3.5"></i>
         Teardown
       </button>
-      <button id="stack-delete-button" class="ui-button ui-button-sm ui-button-danger gap-1.5" data-stack-action
+      <span class="desk-danger-rule" aria-hidden="true"></span>
+      <button id="stack-delete-button" class="ui-button ui-button-sm ui-button-outline ui-button-danger gap-1.5" data-stack-action
         onclick="confirmStackName('Delete stack', 'Remove {{.Stack.Name}} from Brine? Its containers will be stopped and removed.', '{{.Stack.Name}}', () => deleteStack('{{.Stack.Name}}', true))"
         {{if .QualifiedOperations}}disabled title="Qualified stack deletion is deferred; preserve source and operation recovery context. Use explicit Down and inspect its receipt."{{end}}
       >
@@ -119,6 +121,7 @@
     </div>
   </div>
 
+  {{if $deployReason}}<p id="deploy-disabled-reason" class="desk-action-note"><i data-lucide="info" class="w-3.5 h-3.5" aria-hidden="true"></i><span>Deploy unavailable: {{$deployReason}}.</span></p>{{end}}
   <p id="stack-delete-result" role="status"></p>
   {{if .QualifiedOperations}}<div id="saved-validation" role="status"></div>{{end}}
 
@@ -184,7 +187,7 @@
         {{end}}
       </div>
       {{if not (and .Stack.Git .Stack.Git.ReadOnly)}}
-      <a href="/stacks/{{.Stack.Name}}/edit" class="shrink-0 text-xs text-muted hover:text-muted transition-colors flex items-center gap-1 ml-2">
+      <a href="/stacks/{{.Stack.Name}}/edit" class="touch-target shrink-0 text-xs text-muted hover:text-muted transition-colors flex items-center gap-1 ml-2">
         <i data-lucide="pencil" class="w-3 h-3"></i> edit
       </a>
       {{end}}
@@ -259,7 +262,7 @@
       {{end}}
       <div id="git-state-values" class="contents" hx-get="/stacks/{{.Stack.Name}}" hx-trigger="git-refresh from:body" hx-select="#git-state-values" hx-swap="outerHTML">
       <div><div class="field-label mb-1">Current revision</div><div class="font-mono text-xs">{{if .GitRevision}}{{.GitRevision}}{{else}}Unavailable{{end}}</div></div>
-      <div><div class="field-label mb-1">Working tree</div><div class="font-mono text-xs">{{.GitState}}</div></div>
+      <div><div class="field-label mb-1">Working tree</div><div class="font-mono text-xs" data-git-state>{{.GitState}}</div>{{if .GitStateDetail}}<details class="git-state-detail text-xs text-muted"><summary>Details</summary><pre class="font-mono whitespace-pre-wrap break-all">{{.GitStateDetail}}</pre></details>{{end}}</div>
       </div>
       {{if .Stack.Git.LastCommit}}
       <div>
@@ -614,7 +617,7 @@ async function runAction(action, name, method, body, contentType) {
   log.textContent = '';
   title.textContent = actionLabel(action) + ' ' + name + '...';
   status.textContent = 'running';
-  status.className = 'ui-status ui-status-running ui-status-sm font-mono mr-1';
+  status.className = 'ui-status ui-status-progress ui-status-sm font-mono mr-1';
   status.classList.remove('hidden');
 
   try {

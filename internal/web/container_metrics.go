@@ -15,6 +15,7 @@ const maxMetricAge = 90 * time.Second
 type containerMetricsData struct {
 	Unavailable, SampleAvailable, Stale bool
 	Runtime, Health, Restarts, When     string
+	WhenExact                           string
 	CPU, Memory, MemoryLimit, RX, TX    string
 }
 
@@ -62,6 +63,7 @@ func projectContainerMetrics(m engine.ContainerMetrics, now time.Time) container
 	}
 	if !m.SampleAt.IsZero() {
 		d.When = m.SampleAt.Format(time.RFC3339Nano)
+		d.WhenExact = m.SampleAt.UTC().Format("2006-01-02 15:04:05 UTC")
 		d.Stale = now.Sub(m.SampleAt) > maxMetricAge || m.SampleAt.After(now.Add(5*time.Second))
 	}
 	return d

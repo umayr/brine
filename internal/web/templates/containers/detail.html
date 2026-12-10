@@ -198,8 +198,8 @@
           <span class="text-xs text-muted">follow</span>
           <input type="checkbox" class="ui-switch ui-switch-xs ui-switch-accent" id="follow-toggle" checked>
         </label>
-        <button onclick="restartLogs()" class="text-xs text-muted hover:text-muted transition-colors">reload</button>
-        <button onclick="clearLogs()" class="text-xs text-muted hover:text-muted transition-colors">clear</button>
+        <button type="button" onclick="restartLogs()" class="touch-target text-xs text-muted hover:text-muted transition-colors">reload</button>
+        <button type="button" onclick="clearLogs()" class="touch-target text-xs text-muted hover:text-muted transition-colors">clear</button>
       </div>
     </div>
     <p id="log-retention" class="px-4 py-2 text-xs text-muted" role="status" hidden>Showing the most recent lines within the viewer limit. Earlier text was discarded.</p>

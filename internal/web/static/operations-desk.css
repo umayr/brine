@@ -81,9 +81,26 @@
 .desk-inventory-footer button[aria-disabled="true"] { opacity: .65; cursor: default; }
 .desk-stack-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-block: 12px 20px; }
 .desk-stack-actions .desk-danger { margin-inline-start: auto; }
+.desk-danger-rule { align-self: stretch; inline-size: 1px; margin-inline: 6px; background: var(--color-line); }
+.desk-action-note { display: flex; align-items: flex-start; gap: 6px; color: var(--color-muted); font-size: var(--font-size-sm); }
+.desk-action-note svg { flex: none; margin-block-start: 3px; }
 @media (max-width: 640px) {
   .desk-product > nav { order: 2; flex-basis: 100%; }
   .desk-dispatch { grid-template-columns: 1fr; }
   .desk-inventory { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .desk-stack-actions .desk-danger { margin-inline-start: 0; }
+}
+/* Narrow stack inventory: each table row becomes a stacked card; the table
+   markup stays intact and desktop keeps the native table layout. */
+@media (max-width: 767px) {
+  .ops-shell .stack-table thead { position: absolute; inline-size: 1px; block-size: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+  .ops-shell .stack-table, .ops-shell .stack-table tbody { display: block; inline-size: 100%; }
+  .ops-shell .index-table .stack-table tr[id] { display: grid; gap: 6px; block-size: auto; padding: 12px 4px; border-bottom: 1px solid var(--desk-rule); }
+  .ops-shell .index-table .stack-table tr[id] > td { display: grid; grid-template-columns: 6.5rem minmax(0, 1fr); align-items: center; gap: 8px; padding: 0; border: 0; white-space: normal; text-align: start; overflow-wrap: anywhere; }
+  .ops-shell .index-table .stack-table tr[id] > td::before { content: attr(data-label); color: var(--color-muted); font-size: var(--font-size-xs); font-family: inherit; }
+  .ops-shell .index-table .stack-table tr[id] > td[data-label="Name"] { grid-template-columns: minmax(0, 1fr); }
+  .ops-shell .index-table .stack-table tr[id] > td[data-label="Name"]::before, .ops-shell .index-table .stack-table tr[id] > td[data-label="Actions"]::before { content: none; }
+  .ops-shell .index-table .stack-table tr[id] > td[data-label="Actions"] { grid-template-columns: minmax(0, 1fr); margin-inline-start: -8px; }
+  .ops-shell .stack-table .stack-row-actions > div { justify-content: flex-start; }
+  .ops-shell .stack-table td > * { justify-self: start; }
 }
