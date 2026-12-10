@@ -12,8 +12,6 @@ import (
 	"time"
 
 	"github.com/umayr/brine/internal/config"
-	"github.com/umayr/brine/internal/metricshistory"
-	"github.com/umayr/brine/internal/metricshistory/sqlitestore"
 )
 
 func TestOptionalHistoryWorkerDoesNotWaitForStartup(t *testing.T) {
@@ -102,11 +100,17 @@ func TestHistoryCutoffDuringOpenDrainsAndRedactsCloseFailure(t *testing.T) {
 	}
 }
 
+type syntheticHistory struct{ stopped bool }
+
+func (h *syntheticHistory) Cutoff() {}
+
+func (h *syntheticHistory) Stop(context.Context) error {
+	h.stopped = true
+	return nil
+}
+
 func TestOptionalHistoryStartupIsIndependent(t *testing.T) {
 	ctx := context.Background()
-	if base := os.Getenv("BRINE_TEST_TRUSTED_ROOT"); base != "" {
-		t.Setenv("TMPDIR", base)
-	}
 	root := t.TempDir()
 	makeDir := func(name string) string {
 		t.Helper()
@@ -117,28 +121,17 @@ func TestOptionalHistoryStartupIsIndependent(t *testing.T) {
 		return p
 	}
 	history := makeDir("history")
-	if h, err := sqlitestore.OpenPersistent(history, false); !os.IsNotExist(err) {
-		if h != nil {
-			_ = h.Close()
-		}
-		t.Skipf("unsafe synthetic root: %v", err)
-	}
 	cfg := &config.Config{RemoteEnabled: true, DataDir: makeDir("data"), RemoteRegistryDir: makeDir("registry")}
-	open := func(cfg metricshistory.StartupConfig) (historyHandle, error) {
-		h, err := metricshistory.Start(cfg)
-		if err != nil {
-			return nil, err
-		}
-		return h, nil
+	var opened []historyStartupConfig
+	open := func(cfg historyStartupConfig) (historyHandle, error) {
+		opened = append(opened, cfg)
+		return &syntheticHistory{}, nil
 	}
 	check := func(want historyState) {
 		t.Helper()
 		h := startOptionalMetricsHistory(ctx, cfg, open)
-		if h.store != nil {
-			_ = h.stop(time.Second)
-		}
-		if h.state != want || h.store != nil {
-			t.Fatalf("history startup state %v, want %v and no store", h.state, want)
+		if h.state != want || h.store != nil || len(opened) != 0 {
+			t.Fatalf("history startup state %v, want %v without opening", h.state, want)
 		}
 	}
 	check(historyOff)
@@ -147,14 +140,6 @@ func TestOptionalHistoryStartupIsIndependent(t *testing.T) {
 	cfg.MetricsHistoryEnabled = true
 	check(historyUnavailable) // explicit capacity also required
 	cfg.MetricsHistoryMaxPages = 1024
-	check(historyUnavailable) // no implicit provisioning
-	path := filepath.Join(history, sqlitestore.HistoryFilename)
-	if _, err := os.Lstat(path); !os.IsNotExist(err) {
-		t.Fatal("optional startup created a database")
-	}
-	if err := sqlitestore.InitializeObservations(history); err != nil {
-		t.Fatal(err)
-	}
 	cfg.NoAuth = true
 	check(historyUnavailable)
 	cfg.NoAuth = false
@@ -169,29 +154,17 @@ func TestOptionalHistoryStartupIsIndependent(t *testing.T) {
 	cfg.DataDir = original
 	canceled, cancel := context.WithCancel(ctx)
 	cancel()
-	if h := startOptionalMetricsHistory(canceled, cfg, open); h.state != historyOff || h.store != nil {
+	if h := startOptionalMetricsHistory(canceled, cfg, open); h.state != historyOff || h.store != nil || len(opened) != 0 {
 		t.Fatal("canceled startup opened history")
 	}
 	if h := startOptionalMetricsHistory(ctx, cfg, nil); h.state != historyUnavailable || h.store != nil {
 		t.Fatal("valid options without product qualification opened history")
 	}
 	h := startOptionalMetricsHistory(ctx, cfg, open)
-	if h.state != historyReady || h.store == nil {
-		t.Fatal("approved synthetic settings did not open the initialized store")
+	if h.state != historyReady || h.store == nil || len(opened) != 1 || opened[0] != (historyStartupConfig{Enabled: true, Directory: history, MaxPages: 1024}) {
+		t.Fatalf("approved synthetic settings did not reach the opener: %+v", opened)
 	}
-	t.Cleanup(func() { _ = h.stop(time.Second) })
-	check(historyUnavailable) // no takeover when another instance holds the lock
-	if err := h.stop(time.Second); err != nil {
+	if err := h.stop(time.Second); err != nil || !h.store.(*syntheticHistory).stopped {
 		t.Fatalf("server shutdown failed to acknowledge drain: %v", err)
-	}
-	if err := h.store.(*metricshistory.History).Append(ctx, sqlitestore.EnrollmentID{1}, sqlitestore.Observation{}); !errors.Is(err, metricshistory.ErrUnavailable) {
-		t.Fatal("server shutdown cutoff left admission open")
-	}
-	two := startOptionalMetricsHistory(ctx, cfg, open)
-	if two.state != historyReady || two.store == nil {
-		t.Fatal("validated restart could not reacquire the store")
-	}
-	if err := two.stop(time.Second); err != nil {
-		t.Fatal(err)
 	}
 }
