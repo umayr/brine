@@ -48,13 +48,3 @@ func TestWithStackName(t *testing.T) {
 		})
 	}
 }
-
-func TestDeclaredName(t *testing.T) {
-	src := "config {\n  name = \"my-app\"\n  services { }\n}\n"
-	if got := DeclaredName(src); got != "my-app" {
-		t.Errorf("DeclaredName() = %q, want my-app", got)
-	}
-	if got := DeclaredName("config { services { } }"); got != "" {
-		t.Errorf("DeclaredName() = %q, want empty", got)
-	}
-}

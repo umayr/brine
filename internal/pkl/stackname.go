@@ -40,20 +40,6 @@ func WithStackName(src, name string) string {
 	return src[:open+1] + insert + src[open+1:]
 }
 
-// DeclaredName returns the top-level config.name value, or "" if unset.
-func DeclaredName(src string) string {
-	open := findConfigOpen(src)
-	if open < 0 {
-		return ""
-	}
-	closeIdx := matchBrace(src, open)
-	if closeIdx < 0 {
-		return ""
-	}
-	_, _, value, _ := findTopLevelName(src[open+1 : closeIdx])
-	return value
-}
-
 // findTopLevelName locates `name = "..."` at depth 0 within a config body and
 // returns the span of the quoted value (including quotes) plus its contents.
 func findTopLevelName(body string) (start, end int, value string, ok bool) {
