@@ -12,6 +12,7 @@ assert.equal(new URL(base).hostname, '127.0.0.1');
     await page.locator('#password').fill('synthetic-password');
     await page.locator('form[action="/login"] button').click();
     await page.goto(`${base}/remote/deployment?host=demo`);
+    assert.equal(await page.getByLabel('Managed stack name').count(), 1, 'new Stop label made the existing removal control ambiguous');
     const preview = page.locator('form[action="/remote/deployment/stop-preview"]');
     await preview.getByRole('textbox').fill('synthetic');
     await preview.getByRole('button', { name: 'Preview Stop', exact: true }).click();

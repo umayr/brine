@@ -7,7 +7,9 @@ const { setTimeout: delay } = require('node:timers/promises');
 const { chromium } = require('playwright');
 
 const base = process.env.PILOT_BRINE_URL;
-const name = `${process.env.PILOT_RESOURCE_PREFIX}-manual`;
+const managedStopPhase = process.argv[2]?.startsWith('--managed-stop-') ? process.argv[2] : '';
+const managedStopLoss = managedStopPhase.includes('-loss-');
+const name = `${process.env.PILOT_RESOURCE_PREFIX}-${managedStopLoss ? 'stop-loss' : 'manual'}`;
 const api = { Authorization: `Bearer ${process.env.BRINE_API_TOKEN}` };
 const schema = fs.readFileSync(process.env.PILOT_SCHEMA, 'utf8');
 const project = marker => `amends "dill.pkl"
@@ -16,7 +18,7 @@ config {
   engine = "docker"
   services {
     ["web"] {
-      image = "docker.io/library/alpine:3.22"
+      image = "${managedStopPhase ? process.env.PILOT_STOP_IMAGE : 'docker.io/library/alpine:3.22'}"
       command = List("sh", "-c", "echo ${marker}; sleep 600")
     }
   }
@@ -24,7 +26,8 @@ config {
 `;
 
 function docker(...args) {
-  return execFileSync('docker', ['--context', 'default', ...args], { encoding: 'utf8' }).trim();
+  const endpoint = managedStopPhase ? ['--config', `${process.env.PILOT_NATIVE_HOME}/docker`, '--host', 'unix:///var/run/docker.sock'] : ['--context', 'default'];
+  return execFileSync('docker', [...endpoint, ...args], { encoding: 'utf8' }).trim();
 }
 
 const pairOnly = process.argv[2] === '--pair-only';
@@ -54,6 +57,13 @@ async function run() {
     assert.match(name, /^brine-pilot-[a-f0-9]{12}-manual$/);
     for (const image of [process.env.PILOT_OLD_IMAGE, process.env.PILOT_NEW_IMAGE]) assert.match(image, /^docker\.io\/library\/alpine@sha256:[a-f0-9]{64}$/);
     if (preparedPhase === '--prepared-seed') await createWorkspace(preparedProject(process.env.PILOT_OLD_IMAGE));
+  } else if (managedStopPhase) {
+    assert.equal(process.env.PILOT_STOP, 'true');
+    assert.equal(process.env.PILOT_CANDIDATE, 'true');
+    assert.notEqual(process.env.PILOT_PREPARED, 'true');
+    assert.notEqual(process.env.PILOT_METRICS, 'true');
+    assert.match(process.env.PILOT_STOP_IMAGE, /^docker\.io\/library\/alpine@sha256:[a-f0-9]{64}$/);
+    if (managedStopPhase.endsWith('-seed')) await createWorkspace(project('managed-stop'));
   } else if (!afterRestart && !pairOnly && !agentOffline) await createWorkspace(project('pilot-v1'));
   const browser = await chromium.launch();
   try {
@@ -239,6 +249,108 @@ async function exercise(page) {
     async function review(label, interrupt, deferStatus) {
       await stagePreview();
       return confirm(label, interrupt, deferStatus);
+    }
+
+    if (managedStopPhase) {
+      const savedPath = `${checkpoint}.${managedStopLoss ? 'loss' : 'stop'}`;
+      const inspect = id => JSON.parse(docker('inspect', id))[0];
+      const journal = () => JSON.parse(fs.readFileSync(process.env.PILOT_JOURNAL, 'utf8'));
+      const count = id => JSON.parse(fs.readFileSync(process.env.PILOT_STOP_COUNTS, 'utf8'))[id];
+      const sentinel = () => docker('inspect', '--format', '{{.Id}} {{.State.Running}} {{.State.StartedAt}}', process.env.PILOT_STOP_SENTINEL);
+      if (managedStopPhase.endsWith('-seed')) {
+        await review('Create stack'); // includes explicit predecessor recovery
+        const container = inspect(`${name}_web`);
+        assert.equal(container.State.Running, true);
+        const bridge = docker('network', 'inspect', '--format', '{{.Id}}', name);
+        assert.match(container.Id, /^[a-f0-9]{64}$/);
+        assert.match(bridge, /^[a-f0-9]{64}$/);
+        await page.goto(deployURL);
+        const preview = page.locator('form[action="/remote/deployment/stop-preview"]');
+        await preview.getByRole('textbox').fill(name);
+        await preview.getByRole('button', { name: 'Preview Stop', exact: true }).click();
+        const form = page.locator('form[action="/remote/deployment/create"]');
+        await form.getByRole('button', { name: 'Stop stack', exact: true }).waitFor();
+        const statusURL = new URL(await page.getByRole('link', { name: 'Open status link' }).getAttribute('href'), base);
+        const id = statusURL.searchParams.get('id');
+        assert.match(id, /^[a-f0-9]{32}$/);
+        assert.equal(await form.locator('input[name=id]').inputValue(), id);
+        fs.writeFileSync(savedPath, JSON.stringify({ id, statusURL: statusURL.href, container: container.Id, bridge, started: container.State.StartedAt, sentinel: sentinel(), journal: journal().journalId }), { mode: 0o600 });
+        let submissions = 0;
+        page.on('request', r => { if (r.method() === 'POST' && new URL(r.url()).pathname === '/remote/deployment/create') submissions++; });
+        await form.getByRole('checkbox').check();
+        if (managedStopLoss) {
+          fs.writeFileSync(process.env.PILOT_STOP_ARM, container.Id + '\n', { mode: 0o600, flag: 'wx' });
+          await form.getByRole('button', { name: 'Stop stack', exact: true }).click({ noWaitAfter: true });
+          await page.getByText(/Stop not confirmed.*No retry was sent/).waitFor({ timeout: 45_000 });
+          assert.equal(await page.getByText(/State succeeded/).count(), 0);
+        } else {
+          await page.route('**/remote/deployment/create', async route => {
+            try { await route.fetch({ maxRetries: 0, timeout: 365_000 }); }
+            finally { await route.abort('connectionclosed'); }
+          });
+          await Promise.all([
+            page.waitForEvent('requestfailed', { predicate: r => r.method() === 'POST' && new URL(r.url()).pathname === '/remote/deployment/create', timeout: 370_000 }),
+            form.getByRole('button', { name: 'Stop stack', exact: true }).click({ noWaitAfter: true }),
+          ]);
+          await page.unroute('**/remote/deployment/create');
+          const saved = JSON.parse(fs.readFileSync(savedPath, 'utf8'));
+          const row = journal().operations.find(r => r.requestId === id);
+          assert.equal(row.stack, name);
+          assert.equal(row.action, 'stop');
+          assert.equal(row.state, 'succeeded');
+          assert.equal(row.effects, 'complete');
+          fs.writeFileSync(savedPath, JSON.stringify({ ...saved, journalDigest: createHash('sha256').update(fs.readFileSync(process.env.PILOT_JOURNAL)).digest('hex') }), { mode: 0o600 });
+        }
+        assert.equal(submissions, 1, 'Stop confirmation was sent more than once');
+        assert.equal(inspect(container.Id).State.Running, false);
+        assert.equal(docker('network', 'inspect', '--format', '{{.Id}}', name), bridge);
+        assert.equal(count(container.Id), 1);
+        console.log(`Managed browser Stop: ${managedStopLoss ? 'post-effect executor loss left the reply unconfirmed' : 'committed effect with browser reply deliberately hidden'}; one confirmed send.`);
+        return;
+      }
+      assert.ok(managedStopPhase.endsWith('-restart'));
+      const saved = JSON.parse(fs.readFileSync(savedPath, 'utf8'));
+      assert.equal(journal().journalId, saved.journal);
+      let posts = 0;
+      page.on('request', r => { if (r.method() === 'POST' && new URL(r.url()).pathname.startsWith('/remote/deployment')) posts++; });
+      await page.goto(deployURL);
+      const link = page.getByRole('link', { name: `Recover exact request ${saved.id}`, exact: true });
+      assert.equal(new URL(await link.getAttribute('href'), base).href, saved.statusURL);
+      const response = page.waitForResponse(r => r.url() === saved.statusURL && r.request().isNavigationRequest());
+      await link.click();
+      assert.equal((await response).request().method(), 'GET');
+      await page.getByText(managedStopLoss ? /State unknown · Effects unknown/ : /State succeeded · Effects complete/).waitFor();
+      assert.equal(posts, 0, 'status lookup submitted a write');
+      const row = journal().operations.find(r => r.requestId === saved.id);
+      assert.equal(row.stack, name);
+      assert.equal(row.action, 'stop');
+      assert.equal(row.state, managedStopLoss ? 'unknown' : 'succeeded');
+      if (!managedStopLoss) assert.equal(createHash('sha256').update(fs.readFileSync(process.env.PILOT_JOURNAL)).digest('hex'), saved.journalDigest);
+      const fence = page.locator('form[action="/remote/deployment/recover"]');
+      const recoveryCSRF = await fence.locator('input[name=_csrf]').inputValue();
+      await fence.getByRole('checkbox').check();
+      await fence.getByRole('button', { name: 'Check and fence request', exact: true }).click();
+      if (managedStopLoss) {
+        await page.getByText(/Outcome remains unresolved/).waitFor();
+        // An original consumed confirmation cannot become a new send after restart.
+        const forged = await page.request.post(`${base}/remote/deployment/create`, { form: { _csrf: recoveryCSRF, id: saved.id, confirm: 'stop' } });
+        assert.equal(forged.status(), 409);
+        await page.goto(deployURL);
+        const preview = page.locator('form[action="/remote/deployment/stop-preview"]');
+        await preview.getByRole('textbox').fill(name);
+        const denied = page.waitForResponse(r => new URL(r.url()).pathname === '/remote/deployment/stop-preview');
+        await preview.getByRole('button', { name: 'Preview Stop', exact: true }).click();
+        assert.equal((await denied).status(), 409);
+      } else await page.getByText(/State succeeded · Effects complete/).waitFor();
+      const container = inspect(saved.container);
+      assert.equal(container.Id, saved.container);
+      assert.equal(container.State.Running, false);
+      assert.equal(container.State.StartedAt, saved.started);
+      assert.equal(docker('network', 'inspect', '--format', '{{.Id}}', name), saved.bridge);
+      assert.equal(sentinel(), saved.sentinel, 'unrelated running sentinel changed');
+      assert.equal(count(saved.container), 1, 'recovery or denial replayed native Stop');
+      console.log(`Managed Stop after actual Brine/agent restart: original ${managedStopLoss ? 'unknown request remains fenced' : 'committed request recovered'}; exact IDs and sentinel retained, no replay.`);
+      return;
     }
 
     if (preparedPhase) {

@@ -11,7 +11,7 @@ A paired target is read-only by default. The bundled and qualified version is [D
 
 ### Attended managed Stop
 
-On the same target, enter **Managed stack name for Stop** and choose **Preview Stop**. Review the reported resources and save **Open status link**, then separately confirm **Stop stack**. This uses Dill’s existing journal-backed Stop protocol and its last successfully managed source; it does not send or evaluate the current Brine workspace, redeploy, remove containers, or restore data. Stop is not a direct-local command or a fallback.
+On the same target, enter **Managed Stop stack name** and choose **Preview Stop**. Review the reported resources and save **Open status link**, then separately confirm **Stop stack**. This uses Dill’s existing journal-backed Stop protocol and its last successfully managed source; it does not send or evaluate the current Brine workspace, redeploy, remove containers, or restore data. Stop is not a direct-local command or a fallback.
 
 This first UI path requires a known, readable, unprotected Brine stack, no remote Git policy (even disabled), and a retained, settled manual predecessor on the same target and journal. If the prior manual request remains unresolved, inspect and reconcile that original request first; do not create a replacement journal. Git automation keeps its existing separately authorized lifecycle path. Operator/broker history authority, unknown or external ownership, missing recovery metadata and near-capacity journals are refused. Brine never adopts resources by name.
 

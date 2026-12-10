@@ -1,0 +1,88 @@
+name: Managed HTTPS Stop pilot
+
+on:
+  pull_request:
+    paths:
+      - '.github/workflows/managed-stop-pilot.yml'
+      - 'internal/remoteui/**'
+      - 'scripts/released-pair-pilot.sh'
+      - 'scripts/released-pair-pilot.cjs'
+      - 'scripts/managed-stop-proxy/**'
+
+permissions:
+  contents: read
+
+jobs:
+  native-managed-stop:
+    if: github.repository == 'umayr/brine' && github.event.pull_request.head.repo.full_name == 'umayr/brine' && github.event.pull_request.head.ref == 'feat/managed-https-attended-stop'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    defaults:
+      run:
+        working-directory: brine
+    env:
+      PILOT_CANDIDATE: 'true'
+      PILOT_STOP: 'true'
+    steps:
+      - name: Enroll the disposable native daemon before checkout
+        working-directory: ${{ runner.temp }}
+        run: |
+          set -euo pipefail
+          test "${GITHUB_ACTIONS:-}" = true
+          test "${RUNNER_ENVIRONMENT:-}" = github-hosted
+          test "$(uname -sm)" = 'Linux x86_64'
+          test ! -e /.dockerenv
+          test ! -e /run/.containerenv
+          sudo systemctl is-active --quiet docker
+          pid=$(sudo systemctl show docker --property MainPID --value)
+          [[ $pid =~ ^[1-9][0-9]*$ && $pid -gt 1 ]]
+          test "$(sudo stat -c %u "/proc/$pid")" = 0
+          IFS= read -r comm < "/proc/$pid/comm"
+          test "$comm" = dockerd
+          test -S /var/run/docker.sock
+          test "$(stat -c %u /var/run/docker.sock)" = 0
+          for ns in user pid mnt net; do
+            test "$(readlink "/proc/$$/ns/$ns")" = "$(sudo readlink "/proc/$pid/ns/$ns")"
+          done
+          umask 077
+          home=$(mktemp -d "$RUNNER_TEMP/brine-stop.XXXXXXXX")
+          mkdir -m 700 "$home/docker"
+          printf '%s\n' '{"auths":{}}' > "$home/docker/config.json"
+          native() { /usr/bin/docker --config "$home/docker" --host unix:///var/run/docker.sock "$@"; }
+          test "$(native info --format '{{.OSType}}')" = linux
+          native info --format '{{json .SecurityOptions}}' | python3 -c 'import json,sys; v=json.load(sys.stdin); assert isinstance(v,list) and v and all("rootless" not in x.lower() and "userns" not in x.lower() for x in v)'
+          daemon=$(native info --format '{{.ID}}')
+          [[ $daemon =~ ^[A-Za-z0-9][A-Za-z0-9:-]{7,127}$ ]]
+          test -z "$(native ps -aq)"
+          echo "::add-mask::$daemon"
+          printf 'PILOT_NATIVE_HOME=%s\nPILOT_NATIVE_DAEMON=%s\nPILOT_NATIVE_PID=%s\nPILOT_NATIVE_SOCKET=%s\n' \
+            "$home" "$daemon" "$pid" "$(stat -c '%d:%i' /var/run/docker.sock)" >> "$GITHUB_ENV"
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4, verified released-pair checkout
+        with:
+          path: brine
+          persist-credentials: false
+      - uses: actions/setup-go@40f1582b2485089dde7abd97c1529aa768e1baff # v5, verified native pilot
+        with:
+          go-version-file: brine/go.mod
+          cache: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4, verified released-pair pilot
+        with:
+          node-version: '22'
+          cache: npm
+          cache-dependency-path: brine/package-lock.json
+      - name: Verify exact source and checkout credential denial
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          if git config --local --name-only --get-regexp 'extraheader$'; then
+            echo 'Refusing persisted checkout authentication' >&2
+            exit 1
+          fi
+          test -z "$(git status --porcelain)"
+      - run: npm ci
+      - run: npx playwright install --with-deps chromium
+      - name: Browser Stop, committed recovery and post-effect executor loss
+        run: |
+          set -euo pipefail
+          test "${PILOT_STOP:-}" = true
+          bash scripts/released-pair-pilot.sh
