@@ -3,5 +3,13 @@
 .idea
 bin
 dist
-node_modules
+**/node_modules
 *.log
+
+# Local workspace and agent state: large, and may hold backups or runtime data.
+.worktree
+.ralph
+.local
+.pi
+test-results
+playwright-report
