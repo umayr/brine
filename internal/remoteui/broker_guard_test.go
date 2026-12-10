@@ -17,7 +17,7 @@ func TestBrokerGuardDeniesLegacyRoutesButAllowsRecovery(t *testing.T) {
 		guarded = stack
 		return errors.New("protected")
 	})
-	for _, path := range []string{"/create", "/review", "/stage", "/remove-preview", "/git-config"} {
+	for _, path := range []string{"/create", "/review", "/stage", "/remove-preview", "/stop-preview", "/git-config"} {
 		w := httptest.NewRecorder()
 		r := httptest.NewRequest("POST", deployPath+path, nil)
 		r.PostForm = url.Values{"stack": {"forged"}, "mode": {"enable"}, "id": {"review"}}
