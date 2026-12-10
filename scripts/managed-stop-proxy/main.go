@@ -75,6 +75,20 @@ func writeNew(path string, data []byte) error {
 	}
 	return nil
 }
+
+// publishEvent makes the event visible only after its complete bytes are
+// durable: a reader never observes an empty or partial event file.
+func publishEvent(path string, data []byte) error {
+	pending := path + ".pending"
+	if writeNew(pending, data) != nil {
+		return denied
+	}
+	if os.Link(pending, path) != nil || os.Remove(pending) != nil {
+		return denied
+	}
+	return syncParent(path)
+}
+
 func syncParent(path string) error {
 	f, err := os.Open(filepath.Dir(path))
 	if err != nil {
@@ -136,10 +150,7 @@ func (g *gate) after(ctx context.Context, id string, status int) error {
 	g.mu.Lock()
 	data, err := privateRead(g.arm)
 	if err == nil && string(data) == id+"\n" {
-		err = writeNew(g.event, []byte(id+"\n"))
-		if err == nil {
-			err = syncParent(g.event)
-		}
+		err = publishEvent(g.event, []byte(id+"\n"))
 	} else {
 		err = denied
 	}
