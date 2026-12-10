@@ -31,32 +31,32 @@ func TestConsoleSocket(t *testing.T) {
 
 func TestConsoleAdmission(t *testing.T) {
 	id := strings.Repeat("a", 64)
-	valid := func() types.ContainerJSON {
-		return types.ContainerJSON{
-			ContainerJSONBase: &types.ContainerJSONBase{ID: id, State: &types.ContainerState{Running: true}, HostConfig: &container.HostConfig{}},
+	valid := func() container.InspectResponse {
+		return container.InspectResponse{
+			ContainerJSONBase: &container.ContainerJSONBase{ID: id, State: &container.State{Running: true}, HostConfig: &container.HostConfig{}},
 			Config:            &container.Config{Labels: map[string]string{"io.brine.console": "allowed"}},
-			Mounts:            []types.MountPoint{},
+			Mounts:            []container.MountPoint{},
 		}
 	}
 	if !consoleAdmitted(id, valid()) {
 		t.Fatal("expected admission")
 	}
-	cases := map[string]func(*types.ContainerJSON){
-		"missing state":    func(c *types.ContainerJSON) { c.State = nil },
-		"missing mounts":   func(c *types.ContainerJSON) { c.Mounts = nil },
-		"wrong id":         func(c *types.ContainerJSON) { c.ID = strings.Repeat("b", 64) },
-		"paused":           func(c *types.ContainerJSON) { c.State.Paused = true },
-		"restarting":       func(c *types.ContainerJSON) { c.State.Restarting = true },
-		"missing opt-in":   func(c *types.ContainerJSON) { delete(c.Config.Labels, "io.brine.console") },
-		"empty dill label": func(c *types.ContainerJSON) { c.Config.Labels["dill.any"] = "" },
-		"privileged":       func(c *types.ContainerJSON) { c.HostConfig.Privileged = true },
-		"host pid":         func(c *types.ContainerJSON) { c.HostConfig.PidMode = "host" },
-		"shared network":   func(c *types.ContainerJSON) { c.HostConfig.NetworkMode = "container:other" },
-		"user namespace":   func(c *types.ContainerJSON) { c.HostConfig.UsernsMode = "host" },
-		"bind":             func(c *types.ContainerJSON) { c.HostConfig.Binds = []string{"/a:/b"} },
-		"mount":            func(c *types.ContainerJSON) { c.HostConfig.Mounts = []mount.Mount{{}} },
-		"capability":       func(c *types.ContainerJSON) { c.HostConfig.CapAdd = []string{"SYS_ADMIN"} },
-		"security option":  func(c *types.ContainerJSON) { c.HostConfig.SecurityOpt = []string{"seccomp=unconfined"} },
+	cases := map[string]func(*container.InspectResponse){
+		"missing state":    func(c *container.InspectResponse) { c.State = nil },
+		"missing mounts":   func(c *container.InspectResponse) { c.Mounts = nil },
+		"wrong id":         func(c *container.InspectResponse) { c.ID = strings.Repeat("b", 64) },
+		"paused":           func(c *container.InspectResponse) { c.State.Paused = true },
+		"restarting":       func(c *container.InspectResponse) { c.State.Restarting = true },
+		"missing opt-in":   func(c *container.InspectResponse) { delete(c.Config.Labels, "io.brine.console") },
+		"empty dill label": func(c *container.InspectResponse) { c.Config.Labels["dill.any"] = "" },
+		"privileged":       func(c *container.InspectResponse) { c.HostConfig.Privileged = true },
+		"host pid":         func(c *container.InspectResponse) { c.HostConfig.PidMode = "host" },
+		"shared network":   func(c *container.InspectResponse) { c.HostConfig.NetworkMode = "container:other" },
+		"user namespace":   func(c *container.InspectResponse) { c.HostConfig.UsernsMode = "host" },
+		"bind":             func(c *container.InspectResponse) { c.HostConfig.Binds = []string{"/a:/b"} },
+		"mount":            func(c *container.InspectResponse) { c.HostConfig.Mounts = []mount.Mount{{}} },
+		"capability":       func(c *container.InspectResponse) { c.HostConfig.CapAdd = []string{"SYS_ADMIN"} },
+		"security option":  func(c *container.InspectResponse) { c.HostConfig.SecurityOpt = []string{"seccomp=unconfined"} },
 	}
 	for name, mutate := range cases {
 		t.Run(name, func(t *testing.T) {

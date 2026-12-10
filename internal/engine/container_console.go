@@ -40,7 +40,7 @@ func IsConsoleContainerID(id string) bool {
 	return true
 }
 
-func consoleAdmitted(id string, c types.ContainerJSON) bool {
+func consoleAdmitted(id string, c container.InspectResponse) bool {
 	if !IsConsoleContainerID(id) || c.ContainerJSONBase == nil || c.ID != id || c.Config == nil || c.State == nil || c.HostConfig == nil || c.Mounts == nil {
 		return false
 	}

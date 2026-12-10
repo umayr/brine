@@ -10,7 +10,6 @@ import (
 	"errors"
 	"io"
 	"os/exec"
-	"path/filepath"
 	"strings"
 	"time"
 	"unicode/utf8"
@@ -34,9 +33,6 @@ type SecretRunner struct {
 // SecretFeaturesDisabled is shared by direct runners and HTTP handlers.
 func SecretFeaturesDisabled() bool { return true }
 
-func (s *SecretRunner) valid() bool {
-	return !SecretFeaturesDisabled() && s != nil && s.Runner != nil && s.State != nil && s.Coordinator != nil && (s.Engine == "docker" || s.Engine == "podman") && filepath.IsAbs(s.Socket) && filepath.Clean(s.Socket) == s.Socket && filepath.IsAbs(s.Policy) && filepath.Clean(s.Policy) == s.Policy && (s.PklBinary == "" || filepath.IsAbs(s.PklBinary))
-}
 func (s *SecretRunner) command(ctx context.Context, args ...string) (*exec.Cmd, func(), error) {
 	cmd, cleanup, err := s.Runner.command(ctx, args...)
 	if err != nil {

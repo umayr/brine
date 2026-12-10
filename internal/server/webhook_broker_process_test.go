@@ -270,7 +270,9 @@ func TestBrokerWebhookProductionBrowser(t *testing.T) {
 	}()
 	proxyURL, _ := url.Parse(base)
 	proxy := httputil.NewSingleHostReverseProxy(proxyURL)
+	//lint:ignore SA1019 keep NewSingleHostReverseProxy semantics (incoming Host, X-Forwarded-For); Rewrite changes both.
 	director := proxy.Director
+	//lint:ignore SA1019 see above.
 	proxy.Director = func(r *http.Request) { director(r); r.Header.Set("Accept-Encoding", "identity") }
 	proxy.Transport = &http.Transport{DisableCompression: true}
 	proxy.ModifyResponse = func(r *http.Response) error {

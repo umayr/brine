@@ -10,7 +10,6 @@ import (
 	"strings"
 	"time"
 
-	"github.com/docker/docker/api/types"
 	"github.com/docker/docker/api/types/container"
 	"github.com/docker/docker/api/types/filters"
 	"github.com/docker/docker/api/types/image"
@@ -232,7 +231,7 @@ func (e *DockerEngine) Close() error {
 }
 
 // toContainerInfo converts a Docker API container summary to our ContainerInfo type.
-func toContainerInfo(c types.Container) ContainerInfo {
+func toContainerInfo(c container.Summary) ContainerInfo {
 	name := ""
 	if len(c.Names) > 0 {
 		name = strings.TrimPrefix(c.Names[0], "/")

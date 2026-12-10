@@ -47,21 +47,6 @@ func (h *Deployment) approveArchiveRead(r *http.Request, reviewed archiveReadSel
 	return h.history.archiveRead.issue(ctx, reviewed)
 }
 
-// reviewApprovedArchive derives identity from authenticated middleware and
-// holds the session lease while preparing a local review. No routes call it.
-func (h *Deployment) reviewApprovedArchive(r *http.Request, approval, host, stack string, locator snapshothistory.ObjectID) (projectreview.Preview, error) {
-	actor, ok := h.archiveReadActor(r)
-	if !ok || r.Method != http.MethodPost {
-		return projectreview.Preview{}, errRestoreReview
-	}
-	ctx, release, ok := h.auth.SubmissionLease(r)
-	if !ok {
-		return projectreview.Preview{}, errRestoreReview
-	}
-	defer release()
-	return h.prepareRestoreReviewFromLocator(ctx, actor, approval, host, stack, locator)
-}
-
 func deploymentSession(csrf string) string {
 	return fmt.Sprintf("%x", sha256.Sum256([]byte("brine-remote-deployment\x00"+csrf)))
 }

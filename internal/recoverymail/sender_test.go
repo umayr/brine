@@ -7,7 +7,6 @@ import (
 	"crypto/x509"
 	"encoding/base64"
 	"errors"
-	"fmt"
 	"io"
 	"net/http/httptest"
 	"net/textproto"
@@ -122,7 +121,7 @@ func TestRejectInputBeforeDial(t *testing.T) {
 	}
 	for _, addr := range []string{"localhost", "localhost:65536", ":465"} {
 		if _, e := New(Config{Address: addr, From: "brine@example.invalid"}); e != ErrConfig {
-			t.Fatal(fmt.Sprintf("accepted %q", addr))
+			t.Fatalf("accepted %q", addr)
 		}
 	}
 }

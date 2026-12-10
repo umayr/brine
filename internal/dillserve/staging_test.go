@@ -15,6 +15,7 @@ import (
 func TestStageNilContext(t *testing.T) {
 	// A nil context must be rejected before accessing the transport.
 	c := &Client{}
+	//lint:ignore SA1012 denial test: a nil context must be rejected before the transport is used.
 	if _, err := c.Stage(nil, []byte(`{}`)); !errors.Is(err, ErrUnavailable) {
 		t.Fatalf("expected unavailable, got %v", err)
 	}
