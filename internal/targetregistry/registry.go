@@ -369,7 +369,6 @@ func (r *Registry) lockedContext(ctx context.Context, fn func() error) (err erro
 	defer func() { err = errors.Join(err, r.closeLock(f)) }()
 	return fn()
 }
-func (r *Registry) locked(fn func() error) error { return r.lockedContext(context.Background(), fn) }
 
 // AcquireRead returns an exact validated value and a shared-lock lease. The
 // caller must close the lease only after the entire operation/stream completes.

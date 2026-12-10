@@ -5,12 +5,17 @@ package store
 import (
 	"bytes"
 	"context"
+	"crypto/rand"
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
 	"os"
+	"path"
 	"path/filepath"
+	"regexp"
 	"slices"
 	"strings"
 	"time"
@@ -409,4 +414,67 @@ func removeReviewedTree(dir string, files map[string][]byte) error {
 		}
 	}
 	return os.Remove(dir)
+}
+
+const maxSourceSize = 4 << 20
+
+var sourceComponent = regexp.MustCompile(`^[a-zA-Z0-9][a-zA-Z0-9._ -]{0,127}$`)
+
+func revisionScope(stack *Stack, id string) string {
+	b, _ := json.Marshal([]string{"brine/workspace-source/v1", stack.Name, stack.CreatedAt.UTC().Format(time.RFC3339Nano), id})
+	return fmt.Sprintf("%x", sha256.Sum256(b))
+}
+
+func sourcePathOK(p string, dir bool) bool {
+	if !path.IsAbs(p) && path.Clean(p) == p && len(p) <= 1024 {
+		parts := strings.Split(p, "/")
+		if len(parts) > 16 {
+			return false
+		}
+		for _, s := range parts {
+			if !sourceComponent.MatchString(s) {
+				return false
+			}
+		}
+		return dir || strings.HasSuffix(p, ".pkl") || p == "PklProject"
+	}
+	return false
+}
+
+func validSourceFiles(files map[string][]byte, entry string) bool {
+	if len(files) == 0 || len(files) > 128 || !sourcePathOK(entry, false) || strings.Contains(entry, "/") || !strings.HasSuffix(entry, ".pkl") {
+		return false
+	}
+	if _, ok := files[entry]; !ok {
+		return false
+	}
+	size := 0
+	for p, b := range files {
+		if !sourcePathOK(p, false) {
+			return false
+		}
+		size += len(b)
+		if size > maxSourceSize {
+			return false
+		}
+		for d := path.Dir(p); d != "."; d = path.Dir(d) {
+			if _, ok := files[d]; ok {
+				return false
+			}
+		}
+	}
+	return true
+}
+
+func sourceBaseline(st *Stack, identity string, files map[string][]byte) string {
+	b, _ := json.Marshal([]any{"source-review/v1", st, identity, files})
+	return fmt.Sprintf("%x", sha256.Sum256(b))
+}
+
+func newLineage() (*SourceLineage, error) {
+	var b [32]byte
+	if _, err := rand.Read(b[:]); err != nil {
+		return nil, ErrSourceUnavailable
+	}
+	return &SourceLineage{Identity: hex.EncodeToString(b[:])}, nil
 }

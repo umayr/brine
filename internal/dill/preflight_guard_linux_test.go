@@ -5,6 +5,7 @@ package dill
 import (
 	"bytes"
 	"context"
+	"errors"
 	"os"
 	"testing"
 )
@@ -61,4 +62,37 @@ func TestPreflightLinuxMissingGuardsNeverLaunch(t *testing.T) {
 			}
 		}
 	}
+}
+
+type observerWriter struct {
+	t        *testing.T
+	terminal *bool // successful persistence, not merely callback entry
+	calls    *int
+	output   *bytes.Buffer
+	fail     bool
+}
+
+func (w observerWriter) Write(p []byte) (int, error) {
+	w.t.Helper()
+	*w.calls++
+	if !*w.terminal {
+		w.t.Error("HTTP write occurred without successful terminal persistence")
+	}
+	if w.fail {
+		return 0, errors.New("delivery lost")
+	}
+	if w.output != nil {
+		return w.output.Write(p)
+	}
+	return len(p), nil
+}
+
+func fmtGuardCase(strict, source, action bool) string {
+	flag := func(b bool) string {
+		if b {
+			return "set"
+		}
+		return "nil"
+	}
+	return "strict-" + flag(strict) + "/source-" + flag(source) + "/action-" + flag(action)
 }

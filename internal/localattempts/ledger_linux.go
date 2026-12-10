@@ -375,3 +375,5 @@ func (s *Store) List(stack string, registeredAt time.Time) ([]Record, error) {
 	}
 	return out, nil
 }
+
+const maxRecords = 512

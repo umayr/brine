@@ -12,8 +12,6 @@ var (
 	ErrCapacity    = errors.New("local attempt history capacity reached")
 )
 
-const maxRecords = 512
-
 type State string
 
 const (
