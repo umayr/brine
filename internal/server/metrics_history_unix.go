@@ -11,7 +11,6 @@ import (
 	"time"
 
 	"github.com/umayr/brine/internal/config"
-	"github.com/umayr/brine/internal/metricshistory"
 )
 
 type historyState uint8
@@ -32,7 +31,14 @@ type optionalMetricsHistory struct {
 	store historyHandle
 }
 
-type historyOpener func(metricshistory.StartupConfig) (historyHandle, error)
+// historyStartupConfig is the validated launch configuration passed to an opener.
+type historyStartupConfig struct {
+	Enabled   bool
+	Directory string
+	MaxPages  int
+}
+
+type historyOpener func(historyStartupConfig) (historyHandle, error)
 
 var errHistoryShutdown = errors.New("metrics history shutdown not acknowledged")
 
@@ -125,7 +131,7 @@ func startOptionalMetricsHistory(ctx context.Context, cfg *config.Config, open h
 	if open == nil {
 		return optionalMetricsHistory{state: historyUnavailable}
 	}
-	h, err := open(metricshistory.StartupConfig{Enabled: true, Directory: dir, MaxPages: cfg.MetricsHistoryMaxPages})
+	h, err := open(historyStartupConfig{Enabled: true, Directory: dir, MaxPages: cfg.MetricsHistoryMaxPages})
 	if err != nil || h == nil {
 		return optionalMetricsHistory{state: historyUnavailable}
 	}

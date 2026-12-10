@@ -5,25 +5,14 @@ package targetregistry
 import (
 	"context"
 	"errors"
-	"os"
-	"path/filepath"
 	"strings"
 	"testing"
 	"time"
-
-	"github.com/umayr/brine/internal/agentmetrics"
-	"github.com/umayr/brine/internal/metricshistory/sqlitestore"
 )
 
 func TestChangedHTTPSEnrollmentCannotReadPreviousHistory(t *testing.T) {
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
-	home, err := os.UserHomeDir()
-	if err != nil {
-		t.Fatal(err)
-	}
-	// The actual observation store rejects paths under a sticky /tmp.
-	t.Setenv("TMPDIR", home)
 	dir := privateRegistryDir(t)
 	if err := Init(dir); err != nil {
 		t.Fatal(err)
@@ -32,22 +21,6 @@ func TestChangedHTTPSEnrollmentCannotReadPreviousHistory(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	historyDir := filepath.Join(t.TempDir(), "history")
-	if err := os.Mkdir(historyDir, 0700); err != nil {
-		t.Fatal(err)
-	}
-	if err := sqlitestore.InitializeObservations(historyDir); err != nil {
-		t.Fatal(err)
-	}
-	store, err := sqlitestore.OpenObservations(historyDir)
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() {
-		if err := store.Close(); err != nil {
-			t.Error(err)
-		}
-	})
 	old := syntheticHistoryTarget("example")
 	replacement := old
 	replacement.HTTPSPairing = PairingSecret(strings.Replace(string(old.HTTPSPairing), "11111111-1111-4111-8111-111111111111", "22222222-2222-4222-8222-222222222222", 1))
@@ -69,11 +42,8 @@ func TestChangedHTTPSEnrollmentCannotReadPreviousHistory(t *testing.T) {
 		}
 		return id, lease
 	}
-	when := time.Unix(1700000000, 0).UTC()
-	observation := sqlitestore.Observation{Received: when, Sample: agentmetrics.Sample{HasHost: true, HostTotal: 1024}}
 	id1, lease := acquire(old)
-	appendErr := store.Append(ctx, sqlitestore.EnrollmentID(id1), observation)
-	if err := errors.Join(appendErr, lease.Close()); err != nil {
+	if err := lease.Close(); err != nil {
 		t.Fatal(err)
 	}
 
@@ -104,12 +74,7 @@ func TestChangedHTTPSEnrollmentCannotReadPreviousHistory(t *testing.T) {
 		t.Fatal(err)
 	}
 	id2, lease := acquire(replacement)
-	rows, readErr := store.Read(ctx, sqlitestore.EnrollmentID(id2), when, when, 1)
-	if err := errors.Join(readErr, lease.Close()); err != nil || id2 == id1 || len(rows) != 0 {
-		t.Fatalf("replacement selected earlier history: rows=%d err=%v", len(rows), err)
-	}
-	rows, err = store.Read(ctx, sqlitestore.EnrollmentID(id1), when, when, 1)
-	if err != nil || len(rows) != 1 || rows[0] != observation {
-		t.Fatal("previous observation was not preserved")
+	if err := lease.Close(); err != nil || id2 == id1 {
+		t.Fatalf("replacement reused the earlier history incarnation: %v", err)
 	}
 }

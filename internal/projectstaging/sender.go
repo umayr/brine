@@ -7,8 +7,7 @@
 // across each entire Create, Confirm, and Stage call. In particular the Stage
 // lease must remain held through submission and return; without it callers must
 // not invoke Stage. This trusted-caller obligation cannot be enforced here.
-// SSH authenticates the host, not the remote service or engine; local socket
-// access is not target attestation. Operators must trust the target. Staging
+// Local socket access is not target attestation; SSH targets are unsupported. Operators must trust the target. Staging
 // transfers captured bytes only; it never authorizes execution or deployment.
 // Existing secret and downgrade guards remain mandatory for future operations.
 package projectstaging
@@ -38,15 +37,6 @@ type Sender struct {
 	target   dillserve.Target
 	identity string
 	resolve  Resolver
-	ssh      *dillserve.PinnedSSHOptions
-	openSSH  func(context.Context, dillserve.PinnedSSHOptions) (stagingClient, error)
-}
-
-type stagingClient interface {
-	Status(context.Context) (dillserve.Status, error)
-	Health(context.Context) (dillserve.Health, error)
-	Stage(context.Context, []byte) (string, error)
-	Close()
 }
 
 func New(store *projectreview.Store, target dillserve.Target, identity string, resolve Resolver) (*Sender, error) {
@@ -56,18 +46,6 @@ func New(store *projectreview.Store, target dillserve.Target, identity string, r
 	return &Sender{store: store, target: target, identity: identity, resolve: resolve}, nil
 }
 
-// NewPinnedSSH binds trusted operator-selected transport settings to review.
-// The identity file and parent directories must remain trusted throughout use.
-func NewPinnedSSH(store *projectreview.Store, identity string, o dillserve.PinnedSSHOptions, resolve Resolver) (*Sender, error) {
-	if store == nil || resolve == nil || identity == "" || o.Stack == "" || o.Engine == "" || !filepath.IsAbs(o.RemoteSocket) || filepath.Clean(o.RemoteSocket) != o.RemoteSocket || dillserve.ValidatePinnedSSH(o) != nil {
-		return nil, ErrInvalid
-	}
-	s := &Sender{store: store, identity: identity, resolve: resolve, ssh: &o}
-	s.openSSH = func(ctx context.Context, opts dillserve.PinnedSSHOptions) (stagingClient, error) {
-		return dillserve.NewPinnedSSH(ctx, opts)
-	}
-	return s, nil
-}
 func failure(ctx context.Context) error {
 	if err := ctx.Err(); err != nil {
 		return err
@@ -107,7 +85,7 @@ func (s *Sender) Confirm(ctx context.Context, session, id string) (string, error
 	}
 	// Confirm even on a changed target so the store revokes mismatched previews.
 	token, err := s.store.Confirm(ctx, session, id, c)
-	if s.ssh == nil && c.Target.Kind == projectreview.SSH {
+	if c.Target.Kind == projectreview.SSH {
 		return "", ErrUnsupported
 	}
 	if err != nil {
@@ -120,13 +98,6 @@ func (s *Sender) Confirm(ctx context.Context, session, id string) (string, error
 }
 func (s *Sender) check(c projectreview.Current) (projectreview.Current, error) {
 	t := c.Target
-	if s.ssh != nil {
-		o := *s.ssh
-		if dillserve.ValidatePinnedSSH(o) != nil || t.Kind != projectreview.SSH || t.Identity != s.identity || t.Socket != o.RemoteSocket || t.Endpoint != o.Host || t.SSHHost != o.Host || t.SSHUser != o.User || t.SSHPort != o.Port || t.SSHIdentityFile != o.IdentityFile || t.SSHPublicKey != o.PublicKey || t.SSHKnownHost != o.Fingerprint || c.Stack != o.Stack || c.Options["engine"] != o.Engine {
-			return c, ErrInvalid
-		}
-		return c, nil
-	}
 	if t.Kind == projectreview.SSH {
 		return c, ErrUnsupported
 	}
@@ -170,7 +141,7 @@ func (s *Sender) StageWithSubmissionLease(ctx context.Context, session, id, toke
 	// Consume first, even for SSH drift: a valid token must revoke the
 	// reviewed local intent when authoritative current configuration changes.
 	intent, err := s.store.Consume(ctx, session, id, token, c)
-	if s.ssh == nil && c.Target.Kind == projectreview.SSH {
+	if c.Target.Kind == projectreview.SSH {
 		return "", ErrUnsupported
 	}
 	if err != nil {
@@ -194,12 +165,7 @@ func (s *Sender) StageWithSubmissionLease(ctx context.Context, session, id, toke
 	if err != nil || len(body) > 24<<20 {
 		return "", failure(ctx)
 	}
-	var client stagingClient
-	if s.ssh != nil {
-		client, err = s.openSSH(ctx, *s.ssh)
-	} else {
-		client, err = dillserve.NewLocal(s.target)
-	}
+	client, err := dillserve.NewLocal(s.target)
 	if err != nil {
 		return "", failure(ctx)
 	}

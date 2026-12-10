@@ -23,15 +23,6 @@ type DockerEngine struct {
 	cli *client.Client
 }
 
-// NewDockerEngine creates a new DockerEngine connected from Docker environment variables.
-func NewDockerEngine() (*DockerEngine, error) {
-	cli, err := client.NewClientWithOpts(client.FromEnv, client.WithAPIVersionNegotiation())
-	if err != nil {
-		return nil, fmt.Errorf("docker client: %w", err)
-	}
-	return &DockerEngine{cli: cli}, nil
-}
-
 // NewDockerEngineWithHost creates a Docker-compatible Engine using an explicit
 // host URI. Docker and Podman both expose Docker-compatible API sockets.
 func NewDockerEngineWithHost(host string) (*DockerEngine, error) {

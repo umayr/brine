@@ -26,8 +26,7 @@ func (c *Config) MetricsHistoryStartupDir() (string, error) {
 	if c.MetricsHistoryMaxPages < 2 || !c.RemoteEnabled || c.NoAuth || !isAbsolute(root) || !isAbsolute(c.DataDir) || !isAbsolute(c.RemoteRegistryDir) {
 		return "", ErrMetricsHistorySettings
 	}
-	// The store checks trusted ancestry and symlinks of its own root at open.
-	// Here reject overlaps with all used app state paths, including aliases.
+	// Reject overlaps with all used app state paths, including aliases.
 	rootInfo, err := os.Lstat(root)
 	if err != nil || !rootInfo.IsDir() {
 		return "", ErrMetricsHistorySettings

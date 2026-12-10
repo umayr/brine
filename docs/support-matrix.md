@@ -57,11 +57,11 @@ contract merely to make an old test run.
 
 ## Unfinished infrastructure is not a supported feature
 
-The optional metrics-history lifecycle has no production writable opener or
-mounted history accessor at this revision. Signed metrics building blocks do
-not themselves constitute collection, charts, alerts or a history route.
-Prometheus exposition and optional Brine history are separate requirements.
-Do not infer either from the existence of a codec or SQLite store.
+The optional metrics-history startup flags are validated, but there is no
+history store, writable opener or mounted history accessor at this revision;
+enabling them reports history as unavailable. There is no metrics collection,
+charts, alerts or history route. Prometheus exposition and optional Brine
+history are separate requirements.
 
 For maintenance, complete a bounded operator workflow before adding another
 protocol surface. Reuse current contracts and records; preserve denials and
