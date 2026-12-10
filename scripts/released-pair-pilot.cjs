@@ -9,6 +9,8 @@ const { chromium } = require('playwright');
 const base = process.env.PILOT_BRINE_URL;
 const managedStopPhase = process.argv[2]?.startsWith('--managed-stop-') ? process.argv[2] : '';
 const managedStopLoss = managedStopPhase.includes('-loss-');
+let managedStopStep = 'start';
+const stopStep = label => { managedStopStep = label; };
 const name = `${process.env.PILOT_RESOURCE_PREFIX}-${managedStopLoss ? 'stop-loss' : 'manual'}`;
 const api = { Authorization: `Bearer ${process.env.BRINE_API_TOKEN}` };
 const schema = fs.readFileSync(process.env.PILOT_SCHEMA, 'utf8');
@@ -258,12 +260,14 @@ async function exercise(page) {
       const count = id => JSON.parse(fs.readFileSync(process.env.PILOT_STOP_COUNTS, 'utf8'))[id];
       const sentinel = () => docker('inspect', '--format', '{{.Id}} {{.State.Running}} {{.State.StartedAt}}', process.env.PILOT_STOP_SENTINEL);
       if (managedStopPhase.endsWith('-seed')) {
+        stopStep('create and settle predecessor');
         await review('Create stack'); // includes explicit predecessor recovery
         const container = inspect(`${name}_web`);
         assert.equal(container.State.Running, true);
         const bridge = docker('network', 'inspect', '--format', '{{.Id}}', name);
         assert.match(container.Id, /^[a-f0-9]{64}$/);
         assert.match(bridge, /^[a-f0-9]{64}$/);
+        stopStep('Stop review');
         await page.goto(deployURL);
         const preview = page.locator('form[action="/remote/deployment/stop-preview"]');
         await preview.getByRole('textbox').fill(name);
@@ -277,6 +281,7 @@ async function exercise(page) {
         fs.writeFileSync(savedPath, JSON.stringify({ id, statusURL: statusURL.href, container: container.Id, bridge, started: container.State.StartedAt, sentinel: sentinel(), journal: journal().journalId }), { mode: 0o600 });
         let submissions = 0;
         page.on('request', r => { if (r.method() === 'POST' && new URL(r.url()).pathname === '/remote/deployment/create') submissions++; });
+        stopStep('single confirmed Stop send');
         await form.getByRole('checkbox').check();
         if (managedStopLoss) {
           fs.writeFileSync(process.env.PILOT_STOP_ARM, container.Id + '\n', { mode: 0o600, flag: 'wx' });
@@ -309,44 +314,55 @@ async function exercise(page) {
         return;
       }
       assert.ok(managedStopPhase.endsWith('-restart'));
+      stopStep('load checkpoint');
       const saved = JSON.parse(fs.readFileSync(savedPath, 'utf8'));
-      assert.equal(journal().journalId, saved.journal);
+      assert.equal(journal().journalId, saved.journal, 'original journal identity changed');
+      const digest = () => createHash('sha256').update(fs.readFileSync(process.env.PILOT_JOURNAL)).digest('hex');
+      const beforeLookup = digest();
       let posts = 0;
       page.on('request', r => { if (r.method() === 'POST' && new URL(r.url()).pathname.startsWith('/remote/deployment')) posts++; });
+      stopStep('find original recovery link');
       await page.goto(deployURL);
       const link = page.getByRole('link', { name: `Recover exact request ${saved.id}`, exact: true });
-      assert.equal(new URL(await link.getAttribute('href'), base).href, saved.statusURL);
+      assert.equal(new URL(await link.getAttribute('href'), base).href, saved.statusURL, 'recovery link is not the saved original status URL');
+      stopStep('exact status lookup');
       const response = page.waitForResponse(r => r.url() === saved.statusURL && r.request().isNavigationRequest());
       await link.click();
-      assert.equal((await response).request().method(), 'GET');
-      await page.getByText(managedStopLoss ? /State unknown · Effects unknown/ : /State succeeded · Effects complete/).waitFor();
+      assert.equal((await response).request().method(), 'GET', 'status lookup was not GET');
+      await page.getByText(managedStopLoss ? /State unknown \u00b7 Effects unknown/ : /State succeeded \u00b7 Effects complete/).waitFor();
       assert.equal(posts, 0, 'status lookup submitted a write');
+      stopStep('journal unchanged by lookup');
+      assert.equal(digest(), beforeLookup, 'status lookup modified the original journal');
+      // Dill reports an unfinished request as unknown when asked, but its file row remains pending.
       const row = journal().operations.find(r => r.requestId === saved.id);
-      assert.equal(row.stack, name);
-      assert.equal(row.action, 'stop');
-      assert.equal(row.state, managedStopLoss ? 'unknown' : 'succeeded');
-      if (!managedStopLoss) assert.equal(createHash('sha256').update(fs.readFileSync(process.env.PILOT_JOURNAL)).digest('hex'), saved.journalDigest);
+      assert.equal(row.stack, name, 'journal row stack');
+      assert.equal(row.action, 'stop', 'journal row action');
+      assert.equal(row.state, managedStopLoss ? 'pending' : 'succeeded', 'journal row state');
+      if (!managedStopLoss) assert.equal(digest(), saved.journalDigest, 'committed journal changed across restart');
+      stopStep('explicit fence');
       const fence = page.locator('form[action="/remote/deployment/recover"]');
       const recoveryCSRF = await fence.locator('input[name=_csrf]').inputValue();
       await fence.getByRole('checkbox').check();
       await fence.getByRole('button', { name: 'Check and fence request', exact: true }).click();
       if (managedStopLoss) {
         await page.getByText(/Outcome remains unresolved/).waitFor();
-        // An original consumed confirmation cannot become a new send after restart.
+        stopStep('forged replay confirmation denied');
         const forged = await page.request.post(`${base}/remote/deployment/create`, { form: { _csrf: recoveryCSRF, id: saved.id, confirm: 'stop' } });
-        assert.equal(forged.status(), 409);
+        assert.equal(forged.status(), 409, 'consumed confirmation was accepted after restart');
+        stopStep('new preview denied while unresolved');
         await page.goto(deployURL);
         const preview = page.locator('form[action="/remote/deployment/stop-preview"]');
         await preview.getByRole('textbox').fill(name);
         const denied = page.waitForResponse(r => new URL(r.url()).pathname === '/remote/deployment/stop-preview');
         await preview.getByRole('button', { name: 'Preview Stop', exact: true }).click();
-        assert.equal((await denied).status(), 409);
-      } else await page.getByText(/State succeeded · Effects complete/).waitFor();
+        assert.equal((await denied).status(), 409, 'new Stop preview was not fenced');
+      } else await page.getByText(/State succeeded \u00b7 Effects complete/).waitFor();
+      stopStep('independent Docker identities');
       const container = inspect(saved.container);
-      assert.equal(container.Id, saved.container);
-      assert.equal(container.State.Running, false);
-      assert.equal(container.State.StartedAt, saved.started);
-      assert.equal(docker('network', 'inspect', '--format', '{{.Id}}', name), saved.bridge);
+      assert.equal(container.Id, saved.container, 'container identity');
+      assert.equal(container.State.Running, false, 'container running state');
+      assert.equal(container.State.StartedAt, saved.started, 'container start identity');
+      assert.equal(docker('network', 'inspect', '--format', '{{.Id}}', name), saved.bridge, 'bridge identity');
       assert.equal(sentinel(), saved.sentinel, 'unrelated running sentinel changed');
       assert.equal(count(saved.container), 1, 'recovery or denial replayed native Stop');
       console.log(`Managed Stop after actual Brine/agent restart: original ${managedStopLoss ? 'unknown request remains fenced' : 'committed request recovered'}; exact IDs and sentinel retained, no replay.`);
@@ -682,6 +698,7 @@ async function verifyGitPause(page, deployURL) {
 
 // Avoid Playwright call logs that could contain pairing or login values.
 run().catch(error => {
+  if (managedStopPhase) console.error(`Managed Stop ${managedStopPhase}: failed at step '${managedStopStep}'`);
   console.error(String(error.message).split('\n')[0]);
   process.exitCode = 1;
 });
