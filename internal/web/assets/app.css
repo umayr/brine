@@ -245,7 +245,9 @@
 .stack-overview { display:grid; grid-template-columns:repeat(6,minmax(0,1fr)); }
 .stack-overview > div { min-width:0; padding:var(--space-3) var(--space-4); }
 .stack-overview dd { margin-top:var(--space-1); overflow-wrap:anywhere; position:relative; }
-.stack-overview time { cursor:help; text-decoration:underline dotted var(--color-muted); text-underline-offset:3px; }
+time[data-relative] { cursor:help; text-decoration:underline dotted var(--color-muted); text-underline-offset:3px; }
+.relative-time, :has(> time[data-relative] + .exact-time) { position:relative; }
+.relative-time { display:inline-block; }
 .exact-time { position:absolute; z-index:3; right:0; top:100%; width:max-content; max-width:16rem; padding:var(--space-2); background:var(--color-panel); border:1px solid var(--color-line); border-radius:var(--radius-panel); }
 .stack-tabs { display:flex; gap:var(--space-1); flex-wrap:wrap; border-bottom:var(--border-width) solid var(--color-line); }
 .stack-tabs button { color:var(--color-muted); padding:var(--space-2) var(--space-3); font-size:var(--font-size-sm); border-bottom:2px solid transparent; }

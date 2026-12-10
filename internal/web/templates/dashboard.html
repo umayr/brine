@@ -39,7 +39,7 @@
     <h2 id="desk-observed-heading">Last observed</h2>
     {{if .Observations}}
     <dl><div><dt>Target</dt><dd>Local engine · {{.RuntimeEngine}}</dd></div>
-    {{range .Observations}}<div><dt>{{.Name}}</dt><dd><time datetime="{{.At.Format "2006-01-02T15:04:05Z07:00"}}">{{.At.Format "02 Jan 15:04:05 UTC"}}</time></dd></div>{{end}}
+    {{range .Observations}}<div><dt>{{.Name}}</dt><dd><time data-relative datetime="{{.At.Format "2006-01-02T15:04:05Z07:00"}}">{{.At.UTC.Format "2006-01-02 15:04:05 UTC"}}</time><span class="exact-time" hidden>{{.At.UTC.Format "2006-01-02 15:04:05 UTC"}}</span></dd></div>{{end}}
     </dl>
     <p>Successful inventory reads on this page load, not a health check. Stacks are read from local configuration.</p>
     {{else}}<p>No current observations. None of the inventory checks succeeded.</p>{{end}}

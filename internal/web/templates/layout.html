@@ -109,6 +109,43 @@
   document.addEventListener('DOMContentLoaded', disableAlphaWrites);
   document.addEventListener('htmx:afterSettle', disableAlphaWrites);
   {{end}}
+  // Relative timestamps: exact time on hover (title), focus and tap (sibling .exact-time).
+  (() => {
+    const timeSelector = 'time[data-relative][datetime]';
+    const relative = new Intl.RelativeTimeFormat(undefined, { numeric: 'always' });
+    const exact = new Intl.DateTimeFormat(undefined, { dateStyle: 'medium', timeStyle: 'long' });
+    const units = [['year', 31536000], ['month', 2592000], ['day', 86400], ['hour', 3600], ['minute', 60], ['second', 1]];
+    const sibling = time => time.nextElementSibling?.matches('.exact-time') ? time.nextElementSibling : null;
+    function formatTimes(root) {
+      const times = root.matches?.(timeSelector) ? [root] : root.querySelectorAll(timeSelector);
+      for (const time of times) {
+        const date = new Date(time.dateTime);
+        if (!Number.isFinite(date.getTime())) continue;
+        const label = sibling(time)?.textContent.trim() || exact.format(date);
+        const seconds = (date.getTime() - Date.now()) / 1000;
+        const [unit, size] = units.find(([, n]) => Math.abs(seconds) >= n) || units[units.length - 1];
+        time.textContent = Math.abs(seconds) < 10 ? 'just now' : relative.format(Math.trunc(seconds / size), unit);
+        time.title = label;
+        time.setAttribute('aria-label', label);
+        if (sibling(time)) time.tabIndex = 0;
+      }
+    }
+    function reveal(event, show) {
+      if (!event.target.matches?.(timeSelector)) return;
+      const detail = sibling(event.target);
+      if (!detail) return;
+      detail.hidden = !show;
+      detail.classList.toggle('hidden', !show);
+    }
+    document.addEventListener('focusin', event => reveal(event, true));
+    document.addEventListener('focusout', event => reveal(event, false));
+    document.addEventListener('click', event => {
+      if (event.target.matches?.(timeSelector) && sibling(event.target)) event.target.focus({ preventScroll: true });
+      reveal(event, true);
+    });
+    document.addEventListener('htmx:afterSwap', event => formatTimes(event.detail.target));
+    document.addEventListener('DOMContentLoaded', () => formatTimes(document));
+  })();
   document.addEventListener('DOMContentLoaded', () => lucide.createIcons());
   document.addEventListener('htmx:afterSettle',  () => lucide.createIcons());
 
