@@ -274,7 +274,9 @@ func (d *webhookDispatcher) Execute(ctx context.Context, t webhooks.Trigger, req
 		}
 		observed := &webhookLifecycleObserver{op: op, ctx: ctx}
 		pullCtx := gitpkg.WithPullObserver(ctx, &webhookPullObserver{observed})
-		_, _, e = gitpkg.PullAndRecord(pullCtx, d.s.git, d.s.store, st.Name, repo)
+		// The pull observer receives the same error through Finished and is the
+		// sole source of the journaled outcome; an unobserved return stays unknown.
+		_, _, _ = gitpkg.PullAndRecord(pullCtx, d.s.git, d.s.store, st.Name, repo)
 		if observed.finished {
 			return observed.result
 		}

@@ -54,7 +54,9 @@ func TestRegistryLeaseProviderBlocksUpdatesUntilSessionClosed(t *testing.T) {
 		t.Fatal("writer bypassed lease", err)
 	case <-time.After(100 * time.Millisecond):
 	}
-	if release() == nil || release() == nil {
+	// release is idempotent: the repeated call must return the same cleanup error.
+	first, second := release(), release()
+	if first == nil || second == nil {
 		t.Fatal("cleanup error not preserved")
 	}
 	select {

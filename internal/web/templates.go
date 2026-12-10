@@ -16,7 +16,6 @@ var templateFS embed.FS
 
 // templateSet holds all parsed templates.
 type templateSet struct {
-	layout   *template.Template
 	partials map[string]*template.Template
 	pages    map[string]*template.Template
 	funcs    template.FuncMap

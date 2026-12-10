@@ -1,3 +1,5 @@
+//lint:file-ignore SA1012 retired paths must reject even a nil context before doing any work.
+
 package dill
 
 import (

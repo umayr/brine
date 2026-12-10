@@ -78,10 +78,7 @@ func ValidatePreflightArguments(a []string) error {
 		if len(t) < 2 || t[0] != '-' || t == "--" {
 			return ErrPreflightArguments
 		}
-		t = t[1:]
-		if strings.HasPrefix(t, "-") {
-			t = t[1:]
-		}
+		t = strings.TrimPrefix(t[1:], "-")
 		key, value, eq := strings.Cut(t, "=")
 		// "stack" is only our semantic map key, never a frozen raw alias.
 		if key == "stack" {

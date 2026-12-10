@@ -1,31 +1,30 @@
 package agenttransport
 
 import (
-	"crypto/dsa"
+	"encoding/base64"
 	"math/big"
-	"strings"
 	"testing"
 
 	"golang.org/x/crypto/ssh"
 )
 
+const legacyDSAKeyType = "ssh-dss"
+
 func TestPinnedRejectsLegacyDSAAlgorithm(t *testing.T) {
-	// Encoding-only fixture, not cryptographic parameters used for signing.
-	public, err := ssh.NewPublicKey(&dsa.PublicKey{
-		Parameters: dsa.Parameters{
-			P: new(big.Int).Add(new(big.Int).Lsh(big.NewInt(1), 1023), big.NewInt(643)),
-			Q: new(big.Int).Add(new(big.Int).Lsh(big.NewInt(1), 159), big.NewInt(7)),
-			G: big.NewInt(2),
-		},
-		Y: big.NewInt(4),
+	// Encoding-only ssh-dss wire fixture (RFC 4253 section 6.6), not
+	// cryptographic parameters used for signing. It is built by hand because
+	// the SSH library no longer constructs or parses DSA keys.
+	wire := ssh.Marshal(struct {
+		Name       string
+		P, Q, G, Y *big.Int
+	}{
+		Name: legacyDSAKeyType,
+		P:    new(big.Int).Add(new(big.Int).Lsh(big.NewInt(1), 1023), big.NewInt(643)),
+		Q:    new(big.Int).Add(new(big.Int).Lsh(big.NewInt(1), 159), big.NewInt(7)),
+		G:    big.NewInt(2),
+		Y:    big.NewInt(4),
 	})
-	if err != nil {
-		t.Fatal(err)
-	}
-	encoded := strings.TrimSpace(string(ssh.MarshalAuthorizedKey(public)))
-	if _, err := ssh.ParsePublicKey(public.Marshal()); err != nil {
-		t.Fatal("fixture must be parseable:", err)
-	}
+	encoded := legacyDSAKeyType + " " + base64.StdEncoding.EncodeToString(wire)
 	if _, err := pinned(encoded); err == nil {
 		t.Fatal("explicit pin negotiation must not enable legacy DSA")
 	}

@@ -321,6 +321,12 @@ func (a *Authenticator) HandleLogin(w http.ResponseWriter, r *http.Request) {
 }
 
 func (a *Authenticator) handleLoginPost(w http.ResponseWriter, r *http.Request) {
+	// Login has no session yet, so no CSRF token: refuse browser-marked
+	// cross-site submissions (login CSRF), as invitation and recovery do.
+	if strings.EqualFold(r.Header.Get("Sec-Fetch-Site"), "cross-site") {
+		http.Error(w, "cross-site login rejected", http.StatusForbidden)
+		return
+	}
 	if err := r.ParseForm(); err != nil {
 		http.Error(w, "invalid form", http.StatusBadRequest)
 		return

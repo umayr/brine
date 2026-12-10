@@ -19,6 +19,7 @@ func credentialACLSafe(fd int) bool {
 		Common, Volume, Directory, File, Fork uint32
 	}{Count: 5, Common: unix.ATTR_CMN_EXTENDED_SECURITY}
 	var buf [8192]byte // kauth ACLs are limited to 128 24-byte entries.
+	//lint:ignore SA1019 x/sys/unix has no fd-based fgetattrlist wrapper and the check must work with CGO_ENABLED=0 without reopening by path.
 	_, _, errno := unix.Syscall6(unix.SYS_FGETATTRLIST, uintptr(fd), uintptr(unsafe.Pointer(&attrs)), uintptr(unsafe.Pointer(&buf[0])), uintptr(len(buf)), 0, 0)
 	runtime.KeepAlive(&attrs)
 	runtime.KeepAlive(&buf)

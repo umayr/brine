@@ -71,7 +71,7 @@ func TestRestartMetadataAllowlistPinsAcrossRestart(t *testing.T) {
 }
 
 func TestRestartMetadataEmptyAllowlistNeverReadsRegistry(t *testing.T) {
-	policy, err := newRestartMetadataAllowlist(nil, nil, nil)
+	policy, err := newRestartMetadataAllowlist(context.Background(), nil, nil)
 	if err != nil || policy == nil {
 		t.Fatal("disabled configuration unavailable")
 	}

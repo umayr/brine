@@ -26,7 +26,9 @@ type consolePendingLaunch struct {
 	expires     time.Time
 }
 
-type consoleAttachment struct{ marker byte }
+// consoleAttachment is compared by pointer identity; the blank byte keeps it
+// non-zero-sized so distinct allocations never share an address.
+type consoleAttachment struct{ _ byte }
 
 func (g *consoleLaunchGate) issue(containerID, sessionBinding string, now time.Time) (string, bool) {
 	if containerID == "" || sessionBinding == "" {
