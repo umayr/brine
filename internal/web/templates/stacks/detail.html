@@ -617,7 +617,7 @@ async function runAction(action, name, method, body, contentType) {
   log.textContent = '';
   title.textContent = actionLabel(action) + ' ' + name + '...';
   status.textContent = 'running';
-  status.className = 'ui-status ui-status-running ui-status-sm font-mono mr-1';
+  status.className = 'ui-status ui-status-progress ui-status-sm font-mono mr-1';
   status.classList.remove('hidden');
 
   try {

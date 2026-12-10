@@ -88,6 +88,7 @@
   .ui-status-error { --ui-tone: var(--status-error); --ui-symbol: var(--symbol-error); }
   .ui-status-info { --ui-tone: var(--status-info); --ui-symbol: var(--symbol-info); }
   .ui-status-running { --ui-tone: var(--status-info); --ui-symbol: var(--symbol-running); }
+  .ui-status-progress { --ui-tone: var(--status-info); --ui-symbol: var(--symbol-progress); }
   .ui-status-queued { --ui-symbol: var(--symbol-queued); }
   .ui-status-unknown { --ui-tone: var(--status-neutral); --ui-symbol: var(--symbol-unknown); }
   .ui-status-xs { padding-block: 0; }
