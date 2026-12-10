@@ -1,4 +1,5 @@
-// Package projectstaging provides dormant, explicitly confirmed snapshot staging.
+// Package projectstaging provides opt-in, explicitly confirmed snapshot staging,
+// enabled only when a staging socket and identity are configured.
 // Callers must authorize access, explicitly warn that snapshots may contain
 // secrets, protect review metadata, and provide freshly resolved authoritative
 // configuration on every operation. The sender neither scans nor authorizes.
