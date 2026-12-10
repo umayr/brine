@@ -1,6 +1,6 @@
 # Brine roadmap: the optional control plane for Dill
 
-Status: **implementation vision**, not shipped feature documentation. Current behavior remains documented in README.md and source. The [ticket index](docs/design/TICKETS.md) contains cross-repository dependencies and acceptance criteria. Companion: [Dill roadmap](https://github.com/umayr/dill/blob/docs/roadmap-architecture/ROADMAP.md), which owns deployment semantics and executable experimental Pkl examples. Those examples are not the current Dill schema.
+Status: **implementation vision**, not shipped feature documentation. Current behavior remains documented in README.md and source. Open [Brine](https://github.com/umayr/brine/issues) and [Dill](https://github.com/umayr/dill/issues) issues track dependencies, acceptance criteria and shipped status. Companion: [Dill roadmap](https://github.com/umayr/dill/blob/main/ROADMAP.md), which owns deployment semantics and executable experimental Pkl examples. Those examples are not the current Dill schema.
 
 ## 1. Product boundary
 
@@ -12,7 +12,7 @@ Non-goals for alpha: Kubernetes scheduling/HA, VM/LXC/host provisioning, a new s
 
 ## 2. Current architecture and concrete gaps
 
-At this baseline Brine invokes a local `dill` binary for stack actions, accesses an engine directly for inventory and some mutations, stores local/Git-backed stack files, and stores recipes as copied editor snippets. It has single-admin auth and a LocalAgent, not a finished multi-host system.
+Brine invokes a local `dill` binary for stack actions, accesses an engine directly for inventory and some mutations, stores local/Git-backed stack files, and stores recipes as copied editor snippets. It has invite-only members with server-enforced stack roles, scoped API keys, and a pinned HTTPS agent path for explicitly enrolled remote Docker targets; see the [support matrix](docs/support-matrix.md) for qualified scope. It is not a finished multi-host system.
 
 Specific implementation cautions:
 
@@ -123,7 +123,7 @@ Separate application secrets, registry/Git credentials and Brine login/session/A
 
 Per-deployment secret/environment bindings must not become global Brine environment variables. Operator-configured providers control where values come from. Existing host-mounted secret files remain viable; do not force users to upload secrets into Brine. Rotation is explicit and follows Dill's recreate/version policy.
 
-Keep single-admin alpha scope honest. Preserve CSRF/auth protection and engine-socket privilege warnings. API tokens need explicit actor attribution and eventual scopes/rotation. External identity/RBAC is a follow-up contract, enforced server-side for target/stack and binding access—not only UI visibility. Audit records identify actor/action/target/revision without values. Target/agent enrollment, server identity and revocation are prerequisites for remote trust; never expose unauthenticated engine TCP.
+Members, stack roles and scoped API keys exist; keep their enforcement server-side and their scope honest. Preserve CSRF/auth protection and engine-socket privilege warnings. External identity and broader roles are a follow-up contract, enforced server-side for target/stack and binding access—not only UI visibility. Audit records identify actor/action/target/revision without values. Target/agent enrollment, server identity and revocation are prerequisites for remote trust; never expose unauthenticated engine TCP.
 
 ## 7. Open recipes and control-plane integrations
 
@@ -158,7 +158,7 @@ Changing the control plane also affects Alloy's Compose-label attribution and Po
 
 ## 9. Phases and execution order
 
-The [ticket index](docs/design/TICKETS.md) is authoritative for prerequisites. Phase labels are outcomes, not a parallelization instruction.
+Open issues record prerequisites. Phase labels are outcomes, not a parallelization instruction.
 
 | Phase | Brine outcome | Gate |
 |---|---|---|
