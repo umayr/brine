@@ -60,9 +60,10 @@
         {{if .AuthEnabled}}
         <form method="post" action="/logout" class="inline-flex">
           <input type="hidden" name="_csrf" value="{{.CSRF}}">
-          <button type="submit" class="ui-button ui-button-ghost ui-button-sm gap-1.5" title="Sign out" aria-label="Sign out {{.User}}">
-            <i data-lucide="log-out" class="w-3.5 h-3.5"></i>
-            <span class="text-xs text-muted">{{.User}}</span>
+          <button type="submit" class="ui-button ui-button-ghost ui-button-sm gap-1.5" title="Sign out {{.User}}" aria-label="Sign out {{.User}}">
+            <i data-lucide="log-out" class="w-3.5 h-3.5" aria-hidden="true"></i>
+            <span>Sign out</span>
+            <span class="text-xs text-muted font-normal">· {{.User}}</span>
           </button>
         </form>
         {{end}}
