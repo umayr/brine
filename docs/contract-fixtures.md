@@ -29,7 +29,7 @@ d8fb618b7c1728ba2a2c03c7836fb47a46d414074f3610aad3a1e13b5d7f6c91  success.json
 ```
 
 Copied using `git -C /Users/umayr/Code/dill show <exact-commit>:<source-path>`;
-not from bundled Dill 0.7.0, a release archive, mutable main, or the older paired
+not from the Dill release bundled at the time (0.7.0), a release archive, mutable main, or the older paired
 secret candidate. The independent script also compares these exact bytes with
 the clean source checkout before building. Pinned schema `dill.pkl` SHA-256:
 `b34206d0622fc6c1aa99d5edefb9b6d4b01232635756d2c67fb135161f8db345`.
