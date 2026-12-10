@@ -95,6 +95,7 @@ type stackDetailData struct {
 	Secrets              brokerBindingsData
 	GitRevision          string
 	GitState             string
+	GitStateDetail       string
 	Stack                *store.Stack
 	Files                []string
 	ActiveFile           string

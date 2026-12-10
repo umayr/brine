@@ -18,7 +18,7 @@ for (const failure of ['network', 'HTTP']) {
       return route.fulfill({ contentType: 'text/html', body: '<div>Git settings saved</div>' });
     });
     await page.goto(new URL('/stacks/media', base).href);
-    const disclosure = page.locator('#git-source-panel summary');
+    const disclosure = page.locator('#git-source-panel summary', { hasText: 'Git settings' });
     await disclosure.focus();
     await page.keyboard.press('Enter');
     await expect(disclosure.locator('..')).toHaveAttribute('open', '');

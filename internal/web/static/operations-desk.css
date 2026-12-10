@@ -81,6 +81,9 @@
 .desk-inventory-footer button[aria-disabled="true"] { opacity: .65; cursor: default; }
 .desk-stack-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-block: 12px 20px; }
 .desk-stack-actions .desk-danger { margin-inline-start: auto; }
+.desk-danger-rule { align-self: stretch; inline-size: 1px; margin-inline: 6px; background: var(--color-line); }
+.desk-action-note { display: flex; align-items: flex-start; gap: 6px; color: var(--color-muted); font-size: var(--font-size-sm); }
+.desk-action-note svg { flex: none; margin-block-start: 3px; }
 @media (max-width: 640px) {
   .desk-product > nav { order: 2; flex-basis: 100%; }
   .desk-dispatch { grid-template-columns: 1fr; }

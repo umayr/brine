@@ -85,7 +85,7 @@ test('completed Git pull can report an unavailable revision without replay', asy
 
 test('Git settings have labelled inputs', async ({ page }, testInfo) => {
   await page.goto(new URL('/stacks/media', base).href);
-  const disclosure = page.locator('#git-source-panel summary');
+  const disclosure = page.locator('#git-source-panel summary', { hasText: 'Git settings' });
   await expect(disclosure).toHaveAccessibleName('Git settings');
   await disclosure.focus();
   await page.keyboard.press('Enter');
