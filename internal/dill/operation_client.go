@@ -272,7 +272,11 @@ func (r *Runner) operationMode(ctx context.Context, path, op string, w io.Writer
 	if op == "up" {
 		args = append(args, "--no-prune", "--pull", "never")
 	}
-	if len(services) > 0 && bound == nil && oneOf(op, "start", "stop", "restart") {
+	if len(services) > 0 {
+		// Never widen a service-scoped request to the whole stack.
+		if bound != nil || !oneOf(op, "start", "stop", "restart") {
+			return terminal, ErrOperationContract
+		}
 		args = append(args, services...)
 	}
 	if bound != nil {

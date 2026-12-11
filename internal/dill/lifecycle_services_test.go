@@ -47,6 +47,10 @@ func TestLifecycleServiceSelection(t *testing.T) {
 			t.Fatalf("%s argv: %q", action, lines[i])
 		}
 	}
+	// Label-only cleanup cannot select services; a scoped stop must use the config.
+	if !strings.Contains(lines[2], "-f "+path+" ") || strings.Contains(lines[2], "unavailable-config") {
+		t.Fatalf("scoped stop must evaluate the stack config: %q", lines[2])
+	}
 	if !strings.HasSuffix(lines[3], " start") {
 		t.Fatalf("whole-stack start changed: %q", lines[3])
 	}
