@@ -31,16 +31,14 @@
         <td class="text-right">
           <div class="flex gap-1 justify-end">
             {{if eq .State "running"}}
-            <button class="ui-button ui-button-ghost ui-button-xs" aria-describedby="sc-name-{{.ID}}"
+            <button class="ui-button ui-button-ghost ui-button-xs" aria-describedby="sc-name-{{.ID}}" data-stack-container-action
               hx-post="/web/containers/{{.ID}}/stop"
-              hx-target="#sc-{{.ID}}"
-              hx-swap="outerHTML"
+              hx-swap="none" hx-disabled-elt="this" hx-request='{"timeout":0}'
             >Stop</button>
             {{else}}
-            <button class="ui-button ui-button-ghost ui-button-xs" aria-describedby="sc-name-{{.ID}}"
+            <button class="ui-button ui-button-ghost ui-button-xs" aria-describedby="sc-name-{{.ID}}" data-stack-container-action
               hx-post="/web/containers/{{.ID}}/start"
-              hx-target="#sc-{{.ID}}"
-              hx-swap="outerHTML"
+              hx-swap="none" hx-disabled-elt="this" hx-request='{"timeout":0}'
             >Start</button>
             {{end}}
           </div>
