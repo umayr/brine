@@ -280,8 +280,8 @@ func (r *Runner) checkSource(path string) error {
 
 // runLabelCleanup forces Dill's label-only fallback with a nonexistent config
 // inside its private runtime home, never the workspace or process cwd.
-func (r *Runner) runLabelCleanup(ctx context.Context, w io.Writer, path, action string, services ...string) error {
-	argv, err := r.lifecycleArgs(path, append([]string{action}, services...)...)
+func (r *Runner) runLabelCleanup(ctx context.Context, w io.Writer, path, action string) error {
+	argv, err := r.lifecycleArgs(path, action)
 	if err != nil {
 		return err
 	}
@@ -395,8 +395,20 @@ func (r *Runner) Stop(ctx context.Context, pklPath string, w io.Writer, services
 		_, err := r.operationMode(ctx, pklPath, "stop", w, nil, services...)
 		return err
 	}
+	if len(services) > 0 {
+		// Dill's label-only cleanup cannot map service names to containers; a
+		// service-scoped stop needs the evaluated configuration.
+		if err := r.checkExecutionContract(); err != nil {
+			return err
+		}
+		defer r.lockPath(pklPath)()
+		if err := r.checkOrdinaryAction(ctx, pklPath); err != nil {
+			return err
+		}
+		return r.runLifecycle(ctx, w, pklPath, append([]string{"stop"}, services...)...)
+	}
 	defer r.lockPath(pklPath)()
-	return r.runLabelCleanup(ctx, w, pklPath, "stop", services...)
+	return r.runLabelCleanup(ctx, w, pklPath, "stop")
 }
 
 // Start starts previously stopped containers, optionally only the named services.
