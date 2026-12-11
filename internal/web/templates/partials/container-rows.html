@@ -29,7 +29,8 @@
       {{if eq .State "running"}}
       <button class="ui-button ui-button-ghost ui-button-xs"
         data-container-action hx-disabled-elt="this" aria-describedby="container-name-{{.ID}}"
-        hx-post="/web/containers/{{.ID}}/stop"
+        hx-post="/web/containers/{{.ID}}/stop"{{if .Stack}}
+        hx-vals='{"emergency":"1"}'{{end}}
         hx-target="#container-{{.ID}}"
         hx-swap="outerHTML"
       >{{if .Stack}}Emergency stop{{else}}Stop{{end}}</button>

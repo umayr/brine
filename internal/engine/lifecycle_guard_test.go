@@ -42,7 +42,7 @@ func TestLifecycleGuardRejectsDillMarkerInEitherRestartObservation(t *testing.T)
 	for _, pair := range [][2]*ContainerInfo{{marked, ordinary}, {ordinary, marked}} {
 		e := &restartReinspectionEngine{guardEngine: guardEngine{info: pair[0]}, next: pair[1]}
 		g := &LifecycleGuard{Engine: e}
-		if err := g.RestartContainer(context.Background(), "mutable-name"); !errors.Is(err, ErrManagedRestart) || e.restarted != "" {
+		if err := g.RestartContainer(context.Background(), "mutable-name"); !errors.Is(err, ErrCheckedUpRequired) || e.restarted != "" {
 			t.Fatalf("restart error %v, called with %q", err, e.restarted)
 		}
 	}
@@ -95,7 +95,7 @@ func TestLifecycleGuard(t *testing.T) {
 			if (err == nil) != tc.allow {
 				t.Fatalf("start %v", err)
 			}
-			if tc.name == "managed" && !errors.Is(err, ErrManagedStart) {
+			if tc.name == "managed" && !errors.Is(err, ErrCheckedUpRequired) {
 				t.Fatalf("managed start denial: %v", err)
 			}
 			err = g.RestartContainer(ctx, "mutable-name")
@@ -103,7 +103,7 @@ func TestLifecycleGuard(t *testing.T) {
 			if (err == nil) != allowRestart || (!allowRestart && e.restarted != "") {
 				t.Fatalf("restart %v, called with %q", err, e.restarted)
 			}
-			if tc.name == "managed" && !errors.Is(err, ErrManagedRestart) {
+			if tc.name == "managed" && !errors.Is(err, ErrCheckedUpRequired) {
 				t.Fatalf("managed restart denial: %v", err)
 			}
 			if allowRestart && e.restarted != tc.info.ID {

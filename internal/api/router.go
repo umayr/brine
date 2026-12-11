@@ -29,7 +29,7 @@ func MountObservingSourceSaves(r chi.Router, ag agent.Agent, st store.StackStore
 	if len(histories) > 0 {
 		sh.history = histories[0]
 	}
-	ch := &containerHandler{agent: ag}
+	ch := &containerHandler{agent: ag, store: st, deployTimeout: deployTimeout}
 	ih := &imageHandler{agent: ag}
 	rh := &recipeHandler{store: rs}
 
@@ -50,6 +50,9 @@ func MountObservingSourceSaves(r chi.Router, ag agent.Agent, st store.StackStore
 			r.Post("/stacks/{name}/start", sh.start)
 			r.Post("/stacks/{name}/restart", sh.restart)
 			r.Post("/stacks/{name}/teardown", sh.teardown)
+			r.Post("/containers/{id}/start", ch.start)
+			r.Post("/containers/{id}/stop", ch.stop)
+			r.Post("/containers/{id}/restart", ch.restart)
 			r.Post("/stacks/{name}/git/pull", sh.gitPull)
 			r.Post("/stacks/{name}/git/push", sh.gitPush)
 			r.Post("/stacks/{name}/secret-bindings/preview", retiredSecretBindings)
@@ -100,9 +103,6 @@ func MountObservingSourceSaves(r chi.Router, ag agent.Agent, st store.StackStore
 				r.Get("/", ch.list)
 				r.Route("/{id}", func(r chi.Router) {
 					r.Get("/", ch.get)
-					r.Post("/start", ch.start)
-					r.Post("/stop", ch.stop)
-					r.Post("/restart", ch.restart)
 				})
 			})
 

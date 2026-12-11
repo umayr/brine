@@ -4,18 +4,25 @@ import (
 	"bufio"
 	"errors"
 	"fmt"
+	"log/slog"
 	"net/http"
 	"strconv"
+	"time"
 
 	"github.com/containerd/errdefs"
 	"github.com/go-chi/chi/v5"
 	"github.com/umayr/brine/internal/agent"
+	"github.com/umayr/brine/internal/auth"
 	"github.com/umayr/brine/internal/engine"
+	"github.com/umayr/brine/internal/httpx"
+	"github.com/umayr/brine/internal/store"
 	"github.com/umayr/brine/internal/target"
 )
 
 type containerHandler struct {
-	agent agent.Agent
+	agent         agent.Agent
+	store         store.StackStore
+	deployTimeout time.Duration
 }
 
 func (h *containerHandler) list(w http.ResponseWriter, r *http.Request) {
@@ -41,14 +48,49 @@ func (h *containerHandler) get(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, c)
 }
 
+// managed routes a Dill-associated container's lifecycle action through the
+// Dill runner for its one service. It reports whether the request was handled;
+// unmanaged containers (and explicit emergency stops) fall through to the engine.
+func (h *containerHandler) managed(w http.ResponseWriter, r *http.Request, id, action, done string) bool {
+	if action == "stop" && r.URL.Query().Get("emergency") == "true" {
+		if c, err := h.agent.Engine().InspectContainer(r.Context(), id); err == nil && c != nil && engine.DillAssociated(c) {
+			slog.Warn("emergency stop of Dill-managed container bypasses Dill", "container", c.ID, "stack", c.Labels["dill.stack"], "service", c.Labels["dill.service"], "actor", auth.Identity(r))
+		}
+		return false
+	}
+	t, err := agent.ResolveManagedService(r.Context(), h.agent, h.store, id)
+	if err == nil && t == nil {
+		return false
+	}
+	if err == nil {
+		ctx, cancel := httpx.Detached(r.Context(), h.deployTimeout)
+		defer cancel()
+		err = t.Run(ctx, h.agent, action)
+	}
+	var refusal *agent.ManagedRefusal
+	switch {
+	case err == nil:
+		writeJSON(w, http.StatusOK, map[string]string{"status": done})
+	case errors.Is(err, agent.ErrInspectUnavailable):
+		writeError(w, http.StatusBadGateway, "Container inspection unavailable; check the local container engine and retry")
+	case errors.As(err, &refusal):
+		writeError(w, http.StatusConflict, refusal.Message)
+	case agent.ManagedOutcomeUnknown(err):
+		writeJSON(w, http.StatusAccepted, map[string]string{"status": "unknown", "error": "Dill " + action + " outcome could not be confirmed; inspect the stack before retrying"})
+	default:
+		writeError(w, http.StatusBadGateway, "Dill "+action+" failed; check the stack and retry")
+	}
+	return true
+}
+
 func (h *containerHandler) start(w http.ResponseWriter, r *http.Request) {
 	id := chi.URLParam(r, "id")
+	if h.managed(w, r, id, "start", "started") {
+		return
+	}
 	if err := h.agent.Engine().StartContainer(r.Context(), id); err != nil {
 		msg := "Container start failed; check the container state before retrying"
 		switch {
-		case errors.Is(err, engine.ErrManagedStart):
-			writeError(w, http.StatusConflict, engine.ErrManagedStart.Error())
-			return
 		case errors.Is(err, engine.ErrCheckedUpRequired):
 			msg = engine.ErrCheckedUpRequired.Error()
 		case errors.Is(err, target.ErrNegotiationUnavailable):
@@ -62,6 +104,9 @@ func (h *containerHandler) start(w http.ResponseWriter, r *http.Request) {
 
 func (h *containerHandler) stop(w http.ResponseWriter, r *http.Request) {
 	id := chi.URLParam(r, "id")
+	if h.managed(w, r, id, "stop", "stopped") {
+		return
+	}
 	if err := h.agent.Engine().StopContainer(r.Context(), id); err != nil {
 		msg := "Container stop failed; check the container state before retrying"
 		if errors.Is(err, target.ErrNegotiationUnavailable) {
@@ -75,11 +120,10 @@ func (h *containerHandler) stop(w http.ResponseWriter, r *http.Request) {
 
 func (h *containerHandler) restart(w http.ResponseWriter, r *http.Request) {
 	id := chi.URLParam(r, "id")
+	if h.managed(w, r, id, "restart", "restarted") {
+		return
+	}
 	if err := h.agent.Engine().RestartContainer(r.Context(), id); err != nil {
-		if errors.Is(err, engine.ErrManagedRestart) {
-			writeError(w, http.StatusConflict, engine.ErrManagedRestart.Error())
-			return
-		}
 		msg := "Container restart failed; check the container state before retrying"
 		if errors.Is(err, engine.ErrCheckedUpRequired) {
 			msg = engine.ErrCheckedUpRequired.Error()

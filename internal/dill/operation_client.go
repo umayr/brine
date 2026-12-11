@@ -169,7 +169,7 @@ type boundOperation struct {
 	forceRecreate bool
 }
 
-func (r *Runner) operationMode(ctx context.Context, path, op string, w io.Writer, bound *boundOperation) (terminal OperationInvocation, err error) {
+func (r *Runner) operationMode(ctx context.Context, path, op string, w io.Writer, bound *boundOperation, services ...string) (terminal OperationInvocation, err error) {
 	if SecretFeaturesDisabled() {
 		return terminal, ErrAlphaDisabled
 	}
@@ -271,6 +271,13 @@ func (r *Runner) operationMode(ctx context.Context, path, op string, w io.Writer
 	}
 	if op == "up" {
 		args = append(args, "--no-prune", "--pull", "never")
+	}
+	if len(services) > 0 {
+		// Never widen a service-scoped request to the whole stack.
+		if bound != nil || !oneOf(op, "start", "stop", "restart") {
+			return terminal, ErrOperationContract
+		}
+		args = append(args, services...)
 	}
 	if bound != nil {
 		args, e = BuildBoundPreflightArguments(PreflightArguments{Operation: op, ConfigFile: path, Socket: endpoint, Stack: stack, Coordination: *q, ForceRecreate: bound.forceRecreate}, *bound.review.Result.SelectionDigest)

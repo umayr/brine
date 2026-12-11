@@ -39,7 +39,7 @@ func TestContainerRestartDiagnostic(t *testing.T) {
 	}{
 		{"success", nil, false, http.StatusOK, `{"status":"restarted"}`},
 		{"engine error", errors.New("SYNTHETIC_PRIVATE_RESTART_ERROR"), false, http.StatusInternalServerError, `{"error":"Container restart failed; check the container state before retrying"}`},
-		{"guard denial", nil, true, http.StatusInternalServerError, `{"error":"container cannot be started or restarted directly; use checked stack up"}`},
+		{"guard denial", nil, true, http.StatusConflict, `{"error":"container cannot be started or restarted directly; use checked stack up"}`},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			eng := &restartDiagnosticEngine{info: engine.ContainerInfo{ID: "synthetic"}, err: tc.err}
