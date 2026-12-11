@@ -23,7 +23,7 @@ func (e *secretRouteEngine) InspectContainer(context.Context, string) (*engine.C
 func (e *secretRouteEngine) StartContainer(context.Context, string) error   { e.starts++; return nil }
 func (e *secretRouteEngine) StopContainer(context.Context, string) error    { e.stops++; return nil }
 func (e *secretRouteEngine) RestartContainer(context.Context, string) error { e.restarts++; return nil }
-func TestSecretContainerRoutesDenyStartAndAllowStop(t *testing.T) {
+func TestSecretContainerRoutesDenyStartAndPlainStopAllowEmergencyStop(t *testing.T) {
 	e := &secretRouteEngine{info: &engine.ContainerInfo{ID: "id", Stack: "demo", Labels: map[string]string{"dill.managed": "true", "dill.stack": "demo", "dill.service": "web", "dill.secret-enabled": "true"}}}
 	a := agent.NewLocalAgent(e, nil)
 	h := containerHandler{agent: a}
@@ -45,8 +45,15 @@ func TestSecretContainerRoutesDenyStartAndAllowStop(t *testing.T) {
 	}
 	w = httptest.NewRecorder()
 	h.stop(w, request())
+	if w.Code == http.StatusOK || e.stops != 0 {
+		t.Fatal("secret plain stop permitted")
+	}
+	w = httptest.NewRecorder()
+	emergency := request()
+	emergency.URL.RawQuery = "emergency=true"
+	h.stop(w, emergency)
 	if w.Code != http.StatusOK || e.stops != 1 || e.starts != 0 || e.restarts != 0 {
-		t.Fatal("cleanup or gate failed")
+		t.Fatal("emergency cleanup or gate failed")
 	}
 	delete(e.info.Labels, "dill.secret-enabled")
 	a.SetSecretRecordLookup(func(string) (bool, error) { return true, nil })

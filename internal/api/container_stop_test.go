@@ -20,6 +20,10 @@ type stopDiagnosticEngine struct {
 	stop func(string) error
 }
 
+func (e stopDiagnosticEngine) InspectContainer(_ context.Context, id string) (*engine.ContainerInfo, error) {
+	return &engine.ContainerInfo{ID: id}, nil
+}
+
 func (e stopDiagnosticEngine) StopContainer(_ context.Context, id string) error {
 	return e.stop(id)
 }
