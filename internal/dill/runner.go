@@ -9,6 +9,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"regexp"
 	"strings"
 	"sync"
 	"time"
@@ -375,8 +376,12 @@ func (r *Runner) Down(ctx context.Context, pklPath string, w io.Writer) (resultE
 	return r.runLabelCleanup(ctx, w, pklPath, "down")
 }
 
-// Stop stops running containers without removing them.
-func (r *Runner) Stop(ctx context.Context, pklPath string, w io.Writer) (resultErr error) {
+// Stop stops running containers without removing them. Optional services
+// narrow the operation to those service names; Dill resolves any dependencies.
+func (r *Runner) Stop(ctx context.Context, pklPath string, w io.Writer, services ...string) (resultErr error) {
+	if err := checkServices(services); err != nil {
+		return err
+	}
 	ctx, finish, beginErr := r.observeLifecycle(ctx, pklPath, "stop")
 	if beginErr != nil {
 		return beginErr
@@ -387,15 +392,30 @@ func (r *Runner) Stop(ctx context.Context, pklPath string, w io.Writer) (resultE
 	}
 	if r.QualifiedOperation != nil {
 		defer r.lockPath(pklPath)()
-		_, err := r.operation(ctx, pklPath, "stop", w)
+		_, err := r.operationMode(ctx, pklPath, "stop", w, nil, services...)
 		return err
+	}
+	if len(services) > 0 {
+		// Dill's label-only cleanup cannot map service names to containers; a
+		// service-scoped stop needs the evaluated configuration.
+		if err := r.checkExecutionContract(); err != nil {
+			return err
+		}
+		defer r.lockPath(pklPath)()
+		if err := r.checkOrdinaryAction(ctx, pklPath); err != nil {
+			return err
+		}
+		return r.runLifecycle(ctx, w, pklPath, append([]string{"stop"}, services...)...)
 	}
 	defer r.lockPath(pklPath)()
 	return r.runLabelCleanup(ctx, w, pklPath, "stop")
 }
 
-// Start starts previously stopped containers.
-func (r *Runner) Start(ctx context.Context, pklPath string, w io.Writer) (resultErr error) {
+// Start starts previously stopped containers, optionally only the named services.
+func (r *Runner) Start(ctx context.Context, pklPath string, w io.Writer, services ...string) (resultErr error) {
+	if err := checkServices(services); err != nil {
+		return err
+	}
 	ctx, finish, beginErr := r.observeLifecycle(ctx, pklPath, "start")
 	if beginErr != nil {
 		return beginErr
@@ -403,7 +423,7 @@ func (r *Runner) Start(ctx context.Context, pklPath string, w io.Writer) (result
 	defer func() { finish(resultErr) }()
 	if r.QualifiedOperation != nil {
 		defer r.lockPath(pklPath)()
-		_, err := r.operation(ctx, pklPath, "start", w)
+		_, err := r.operationMode(ctx, pklPath, "start", w, nil, services...)
 		return err
 	}
 	if err := r.checkExecutionContract(); err != nil {
@@ -413,11 +433,14 @@ func (r *Runner) Start(ctx context.Context, pklPath string, w io.Writer) (result
 	if err := r.checkOrdinaryAction(ctx, pklPath); err != nil {
 		return err
 	}
-	return r.runLifecycle(ctx, w, pklPath, "start")
+	return r.runLifecycle(ctx, w, pklPath, append([]string{"start"}, services...)...)
 }
 
-// Restart stops then starts all containers.
-func (r *Runner) Restart(ctx context.Context, pklPath string, w io.Writer) (resultErr error) {
+// Restart stops then starts all containers, optionally only the named services.
+func (r *Runner) Restart(ctx context.Context, pklPath string, w io.Writer, services ...string) (resultErr error) {
+	if err := checkServices(services); err != nil {
+		return err
+	}
 	ctx, finish, beginErr := r.observeLifecycle(ctx, pklPath, "restart")
 	if beginErr != nil {
 		return beginErr
@@ -425,7 +448,7 @@ func (r *Runner) Restart(ctx context.Context, pklPath string, w io.Writer) (resu
 	defer func() { finish(resultErr) }()
 	if r.QualifiedOperation != nil {
 		defer r.lockPath(pklPath)()
-		_, err := r.operation(ctx, pklPath, "restart", w)
+		_, err := r.operationMode(ctx, pklPath, "restart", w, nil, services...)
 		return err
 	}
 	if err := r.checkExecutionContract(); err != nil {
@@ -435,7 +458,7 @@ func (r *Runner) Restart(ctx context.Context, pklPath string, w io.Writer) (resu
 	if err := r.checkOrdinaryAction(ctx, pklPath); err != nil {
 		return err
 	}
-	return r.runLifecycle(ctx, w, pklPath, "restart")
+	return r.runLifecycle(ctx, w, pklPath, append([]string{"restart"}, services...)...)
 }
 
 // Teardown runs the non-force Dill removal after the caller has explicitly
@@ -672,4 +695,19 @@ func isExitCode(err error, code int) bool {
 		return exitErr.ExitCode() == code
 	}
 	return false
+}
+
+var servicePattern = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9_.-]{0,62}$`)
+
+// ValidService reports whether name is safe to pass to Dill as a service
+// selector (never an option, never empty).
+func ValidService(name string) bool { return servicePattern.MatchString(name) }
+
+func checkServices(services []string) error {
+	for _, s := range services {
+		if !ValidService(s) {
+			return errors.New("invalid service name; no operation started")
+		}
+	}
+	return nil
 }

@@ -7,11 +7,7 @@ import (
 
 var ErrCheckedUpRequired = errors.New("container cannot be started or restarted directly; use checked stack up")
 
-var ErrManagedStart = errors.New("Dill-associated containers cannot be started directly; review the stack's supported lifecycle operations")
-
-var ErrManagedRestart = errors.New("Dill-associated containers cannot be restarted directly; review the stack's supported lifecycle operations")
-
-// LifecycleGuard blocks direct start/restart for Dill-associated containers and
+// LifecycleGuard blocks direct start/restart for Dill-associated containers (those run through Dill, see agent.ResolveManagedService) and
 // consults the trusted deployment record even if its container label vanished.
 // A nil record lookup means no Brine secret state has been configured.
 type LifecycleGuard struct {
@@ -20,7 +16,8 @@ type LifecycleGuard struct {
 	LockStack     func(context.Context, string) (func(), error)
 }
 
-func dillAssociated(c *ContainerInfo) bool {
+// DillAssociated reports whether labels or stack association tie c to Dill.
+func DillAssociated(c *ContainerInfo) bool {
 	for _, key := range []string{"dill.managed", "dill.stack", "dill.service", "dill.secret-enabled"} {
 		if _, exists := c.Labels[key]; exists {
 			return true
@@ -34,8 +31,8 @@ func (g *LifecycleGuard) inspectStart(ctx context.Context, id, expectedStack str
 	if err != nil || c == nil || c.ID == "" {
 		return "", ErrCheckedUpRequired
 	}
-	if restart && dillAssociated(c) {
-		return "", ErrManagedRestart
+	if restart && DillAssociated(c) {
+		return "", ErrCheckedUpRequired
 	}
 	labels := c.Labels
 	if _, exists := labels["dill.secret-enabled"]; exists {
@@ -58,8 +55,8 @@ func (g *LifecycleGuard) inspectStart(ctx context.Context, id, expectedStack str
 			}
 		}
 	}
-	if !restart && dillAssociated(c) {
-		return "", ErrManagedStart
+	if !restart && DillAssociated(c) {
+		return "", ErrCheckedUpRequired
 	}
 	return c.ID, nil
 }
@@ -68,11 +65,11 @@ func (g *LifecycleGuard) change(ctx context.Context, id string, restart bool) er
 	if err != nil || first == nil || first.ID == "" {
 		return ErrCheckedUpRequired
 	}
-	if restart && dillAssociated(first) {
+	if restart && DillAssociated(first) {
 		if _, secret := first.Labels["dill.secret-enabled"]; secret {
 			return ErrCheckedUpRequired
 		}
-		return ErrManagedRestart
+		return ErrCheckedUpRequired
 	}
 	stack := first.Labels["dill.stack"]
 	if stack != "" && g.LockStack != nil {
@@ -92,8 +89,8 @@ func (g *LifecycleGuard) change(ctx context.Context, id string, restart bool) er
 	if restart {
 		return g.Engine.RestartContainer(ctx, immutable)
 	}
-	if dillAssociated(first) {
-		return ErrManagedStart
+	if DillAssociated(first) {
+		return ErrCheckedUpRequired
 	}
 	return g.Engine.StartContainer(ctx, immutable)
 }

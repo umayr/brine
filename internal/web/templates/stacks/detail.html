@@ -347,6 +347,7 @@
   {{if .StagingEnabled}}{{template "project-inspection" .}}{{end}}
   </section>
   <section id="panel-Containers" role="tabpanel" aria-labelledby="tab-Containers" tabindex="0" class="space-y-4" hidden>
+  <div id="stack-container-action-result" class="ui-notice ui-notice-warning" role="alert" hidden></div>
   <!-- Containers in this stack -->
   <div class="ui-panel">
     <div class="flex items-center justify-between px-5 py-4 border-b border-line">
@@ -754,5 +755,23 @@ Prism.languages.pkl = {
   operator: /=|->|\.\.\./
 };
 Prism.highlightAll();
+</script>
+<script>
+// Container actions in this stack run through Dill and can take a while. Report
+// refusals and unconfirmed outcomes, then always re-read the stack inventory.
+document.body.addEventListener('htmx:afterRequest', event => {
+  if (!event.detail.elt.matches('[data-stack-container-action]')) return;
+  const notice = document.getElementById('stack-container-action-result');
+  const xhr = event.detail.xhr;
+  if (event.detail.successful) {
+    notice.hidden = true;
+  } else {
+    const plain = xhr && xhr.status >= 400 && (xhr.getResponseHeader('Content-Type') || '').startsWith('text/plain');
+    const text = plain ? xhr.responseText.trim().slice(0, 300) : '';
+    notice.textContent = text || 'The container action could not be confirmed. Inventory may be stale; inspect the stack before retrying.';
+    notice.hidden = false;
+  }
+  htmx.trigger('#stack-containers', 'stack-inventory');
+});
 </script>
 {{end}}
