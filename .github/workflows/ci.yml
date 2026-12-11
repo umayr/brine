@@ -52,7 +52,20 @@ jobs:
       - name: Staticcheck
         run: go run honnef.co/go/tools/cmd/staticcheck@v0.8.2 ./...
       - name: Vulnerability check
-        run: go run golang.org/x/vuln/cmd/govulncheck@v1.10.0 ./...
+        # GO-2026-7067 (Moby encrypted Swarm overlay frame injection) has no fixed
+        # release and concerns the daemon's Swarm networking, which Brine does not
+        # run; Brine only uses the Docker client. Drop this ID once a fix ships.
+        # Every other reachable (called) vulnerability still fails the build.
+        run: |
+          go run golang.org/x/vuln/cmd/govulncheck@v1.10.0 -format json ./... > govulncheck.json
+          ignored='["GO-2026-7067"]'
+          jq -r --argjson ignored "$ignored" '
+            select(.finding != null and .finding.trace[0].function != null)
+            | .finding.osv | select(IN($ignored[]) | not)' govulncheck.json | sort -u > reachable.txt
+          go run golang.org/x/vuln/cmd/govulncheck@v1.10.0 ./... || true
+          if [ -s reachable.txt ]; then
+            echo "Reachable vulnerabilities:"; cat reachable.txt; exit 1
+          fi
       - name: Build
         run: go build ./...
       - name: Test
