@@ -7,14 +7,17 @@ import (
 	"fmt"
 	"html"
 	"io"
+	"log/slog"
 	"net/http"
 	"net/url"
 	"strconv"
 	"time"
 
 	"github.com/go-chi/chi/v5"
+	"github.com/umayr/brine/internal/agent"
 	"github.com/umayr/brine/internal/auth"
 	"github.com/umayr/brine/internal/engine"
+	"github.com/umayr/brine/internal/httpx"
 )
 
 func (h *Handler) containerList(w http.ResponseWriter, r *http.Request) {
@@ -49,13 +52,47 @@ func (h *Handler) containerRows(w http.ResponseWriter, r *http.Request) {
 	h.renderPartial(w, r, "container-rows", containers)
 }
 
+// managedContainerAction routes a Dill-associated container's lifecycle action
+// through Dill for its one service. It reports whether the request was handled;
+// unmanaged containers and explicit emergency stops use the engine directly.
+func (h *Handler) managedContainerAction(w http.ResponseWriter, r *http.Request, id, action string) bool {
+	if action == "stop" && r.PostFormValue("emergency") == "1" {
+		if c, err := h.agent.Engine().InspectContainer(r.Context(), id); err == nil && c != nil && engine.DillAssociated(c) {
+			slog.Warn("emergency stop of Dill-managed container bypasses Dill", "container", c.ID, "stack", c.Labels["dill.stack"], "service", c.Labels["dill.service"], "actor", auth.Identity(r))
+		}
+		return false
+	}
+	t, err := agent.ResolveManagedService(r.Context(), h.agent, h.store, id)
+	if err == nil && t == nil {
+		return false
+	}
+	if err == nil {
+		ctx, cancel := httpx.Detached(r.Context(), h.deployTimeout)
+		defer cancel()
+		err = t.Run(ctx, h.agent, action)
+	}
+	var refusal *agent.ManagedRefusal
+	switch {
+	case err == nil:
+		h.renderContainerRow(w, r, id)
+	case errors.Is(err, agent.ErrInspectUnavailable):
+		http.Error(w, "Container action could not be confirmed", http.StatusBadGateway)
+	case errors.As(err, &refusal):
+		http.Error(w, refusal.Message, http.StatusConflict)
+	case agent.ManagedOutcomeUnknown(err):
+		http.Error(w, "Dill "+action+" outcome could not be confirmed; the displayed state may be stale. Inspect the stack before retrying", http.StatusBadGateway)
+	default:
+		http.Error(w, "Dill "+action+" failed; check the stack and retry", http.StatusBadGateway)
+	}
+	return true
+}
+
 func (h *Handler) containerStart(w http.ResponseWriter, r *http.Request) {
 	id := chi.URLParam(r, "id")
+	if h.managedContainerAction(w, r, id, "start") {
+		return
+	}
 	if err := h.agent.Engine().StartContainer(r.Context(), id); err != nil {
-		if errors.Is(err, engine.ErrManagedStart) {
-			http.Error(w, engine.ErrManagedStart.Error(), http.StatusConflict)
-			return
-		}
 		http.Error(w, "Container action could not be confirmed", http.StatusBadGateway)
 		return
 	}
@@ -64,6 +101,9 @@ func (h *Handler) containerStart(w http.ResponseWriter, r *http.Request) {
 
 func (h *Handler) containerStop(w http.ResponseWriter, r *http.Request) {
 	id := chi.URLParam(r, "id")
+	if h.managedContainerAction(w, r, id, "stop") {
+		return
+	}
 	if err := h.agent.Engine().StopContainer(r.Context(), id); err != nil {
 		http.Error(w, "Container action could not be confirmed", http.StatusBadGateway)
 		return
@@ -73,11 +113,10 @@ func (h *Handler) containerStop(w http.ResponseWriter, r *http.Request) {
 
 func (h *Handler) containerRestart(w http.ResponseWriter, r *http.Request) {
 	id := chi.URLParam(r, "id")
+	if h.managedContainerAction(w, r, id, "restart") {
+		return
+	}
 	if err := h.agent.Engine().RestartContainer(r.Context(), id); err != nil {
-		if errors.Is(err, engine.ErrManagedRestart) {
-			http.Error(w, engine.ErrManagedRestart.Error(), http.StatusConflict)
-			return
-		}
 		http.Error(w, "Container action could not be confirmed", http.StatusBadGateway)
 		return
 	}

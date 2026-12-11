@@ -50,7 +50,8 @@
       </button>
       <button class="ui-button ui-button-secondary ui-button-sm gap-1.5"
         data-detail-action hx-disabled-elt="#container-detail-actions button" hx-sync="#container-detail-actions:drop"
-        hx-post="/web/containers/{{.Container.ID}}/stop?view=state"
+        hx-post="/web/containers/{{.Container.ID}}/stop?view=state"{{if .Container.Stack}}
+        hx-vals='{"emergency":"1"}'{{end}}
         hx-target="#container-state"
         hx-swap="innerHTML"
       >

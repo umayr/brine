@@ -49,6 +49,9 @@ func Mount(r chi.Router, h *Handler, timeouts httpx.Timeouts) {
 		r.Post("/web/stacks/{name}/broker/prepare", h.brokerPrepare)
 		r.Post("/web/stacks/{name}/broker/confirm", h.brokerConfirmPlan)
 		r.Post("/web/stacks/{name}/broker/status", h.brokerReconcile)
+		r.Post("/web/containers/{id}/start", h.containerStart)
+		r.Post("/web/containers/{id}/stop", h.containerStop)
+		r.Post("/web/containers/{id}/restart", h.containerRestart)
 	})
 
 	// Git creation supplies its own bounded request-cancellable deadline.
@@ -119,9 +122,6 @@ func Mount(r chi.Router, h *Handler, timeouts httpx.Timeouts) {
 			// Container partials
 			r.Get("/containers", h.containerRows)
 			r.Get("/containers/{id}/metrics", h.containerMetrics)
-			r.Post("/containers/{id}/start", h.containerStart)
-			r.Post("/containers/{id}/stop", h.containerStop)
-			r.Post("/containers/{id}/restart", h.containerRestart)
 
 			// Image partials
 			r.Get("/images", h.imageRows)
