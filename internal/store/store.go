@@ -19,7 +19,7 @@ type GitSource struct {
 	ReadOnly     bool       `json:"read_only"`              // disables editor and push; brine is deploy-only
 	AutoDeploy   bool       `json:"auto_deploy"`            // pull + dill up automatically on new commits
 	PollInterval string     `json:"poll_interval"`          // e.g. "5m"; only used when AutoDeploy=true
-	LastSyncAt   *time.Time `json:"last_sync_at,omitempty"` // set by syncer after each pull
+	LastSyncAt   *time.Time `json:"last_sync_at,omitempty"` // set after each pull
 	LastCommit   string     `json:"last_commit,omitempty"`  // short SHA of last synced commit
 	SyncError    string     `json:"sync_error,omitempty"`   // last sync error message, if any
 }

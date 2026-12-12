@@ -514,7 +514,7 @@ internal/api         REST handlers
 internal/auth        Sessions, CSRF, bearer token, credentials
 internal/dill        Dill binary runner and JSON contracts
 internal/engine      Docker-compatible engine adapter
-internal/git         git CLI wrapper and auto-deploy syncer
+internal/git         git CLI wrapper
 internal/httpx       Request timeouts and detached command contexts
 internal/pkl         Pkl source helpers (engine/name detection)
 internal/store       Filesystem stack and recipe stores
