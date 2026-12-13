@@ -46,10 +46,38 @@ Service `networks:` as a list (`[back, shared]`) or a mapping (`back: {aliases: 
 
 Every service reference must name a declared top-level network; `default` is always a valid reference and maps to the reserved attachment `network = "default"` (Dill's implicit stack network, engine name `<stack>`); a service that lists no `networks` joins that network as before. `network_mode: host` and `none` map to `networkMode` and are errors together with `ports` or `networks`. Aliases are explicit strings; the service name resolves on managed networks automatically and on external networks only if listed. `ipam`, `driver_opts`, `labels`, `attachable`, `enable_ipv6`, non-bridge drivers, `external` combined with `driver` or `internal`, per-network `ipv4_address`, `priority` and other attachment options, interpolation, and `networks` combined with `network_mode` are errors. Docker/Podman built-in networks (`bridge`, `host`, `none`) cannot be declared external. Compose project-name prefixing is not inferred: check the engine network names in `dill plan`.
 
+## Interpolation
+
+The importer never reads a `.env` file or resolves a value. It translates Compose interpolation into Pkl that reads the evaluation environment with `read("env:NAME")`. Supply values at deploy time with `dill --env-file secrets.env plan` (or `up`), which loads variables missing from the process environment before evaluating, or through the process environment. Dill does not read Compose's implicit `.env`.
+
+Supported in `image`, `environment` values, `command`/`entrypoint` items, `healthcheck.test`, label values and `user`:
+
+| Compose | Generated Pkl | Unset | Empty |
+|---|---|---|---|
+| `${V}`, `$V` | `read("env:V")` | evaluation fails naming `env:V` | empty string |
+| `${V:?msg}` | `let` form that calls `throw("required variable V is missing a value: msg")` | fails with that message | fails the same way |
+| `${V?msg}` | `(read?("env:V") ?? throw("..."))` | fails as above | empty string |
+| `${V:-d}` | `let` form yielding `d` when null or empty | `d` | `d` |
+| `${V-d}` | `(read?("env:V") ?? "d")` | `d` | empty string |
+| `${V:+a}`, `${V+a}` | `a` when set (and non-empty for `:+`), else empty string | empty string | `:+` empty string, `+` `a` |
+| `$$` | a literal dollar sign, everywhere | | |
+
+Inside longer strings the expression is embedded with Pkl string interpolation: `-U ${PG_USR}` becomes `"-U \(read("env:PG_USR"))"`. Defaults and alternatives may nest other interpolations up to four levels; error messages must be literal text. A lone dollar sign, a dollar sign before a digit or symbol, an invalid name, an unterminated brace, or any other form (`${V:=x}`, `${V/a/b}`) is an error with the YAML line, as in Compose. `$$` reaches the container as `$`, so `$${PORT}` in a healthcheck is the literal `${PORT}` for the container's shell.
+
+Differences from Compose:
+
+- `${V}` and `$V` are required. Compose substitutes an empty string with a warning; Dill fails evaluation before any engine access.
+- `:?` and `?` messages are embedded in the generated Pkl, so they must not be secret.
+- Ports, mounts, durations, `restart`, `network_mode`, network and volume names, aliases and every mapping key (service, environment and label keys included) reject dollar signs entirely, because they are parsed into typed values at import time.
+- Import-time validation uses a placeholder for each variable. A value that evaluates to something invalid (for example an empty image) fails when the configuration is evaluated and planned, not at import.
+- The restricted private and machine evaluation modes run Pkl without the process environment, so interpolated configurations need the ordinary evaluator.
+
+Exposure: values come from the evaluation environment, not the generated file. Evaluation errors name the missing variable and never print other variables' values. `dill plan` and `diff` redact environment values whose key name looks sensitive (`PASSWORD`, `SECRET`, `TOKEN`, `API_KEY` and similar); other keys, command arguments and labels are shown. Containers carry the resolved environment, so `inspect` shows it, as with Compose and Portainer. Dill adds no other redaction for interpolated values, so name secret-bearing environment keys accordingly.
+
 ## Service fields
 
 Use non-empty argument lists for `command` and `entrypoint`; an entrypoint override requires an explicit command so image defaults cannot change its meaning. Shell-form strings and explicit empty overrides are not translated. String-to-string label mappings, string `user`, and `restart` values `no`, `always`, `on-failure`, and `unless-stopped` are supported. Retry counts are not. Quote numeric user IDs and label values.
 
-Builds, interpolation, YAML aliases and anchors, unknown fields and other unsupported syntax
+Builds, YAML aliases and anchors, unknown fields and other unsupported syntax
 remain errors. Diagnostics intentionally omit input values; generated output
 can contain secrets and should be protected accordingly.

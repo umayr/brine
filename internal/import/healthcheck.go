@@ -34,14 +34,14 @@ func parseHealthcheck(n *yaml.Node) (*importedHealthcheck, error) {
 	}
 	if test.Kind == yaml.SequenceNode {
 		for _, arg := range test.Content {
-			s, err := literal(arg, "healthcheck argument")
+			s, err := interpolated(arg, "healthcheck argument")
 			if err != nil {
 				return nil, err
 			}
 			h.test = append(h.test, s)
 		}
 	} else {
-		s, err := literal(test, "healthcheck command")
+		s, err := interpolated(test, "healthcheck command")
 		if err != nil {
 			return nil, err
 		}
@@ -81,7 +81,7 @@ func (h *importedHealthcheck) runtimeConfig() *config.HealthCheck {
 	if h == nil {
 		return nil
 	}
-	test, _ := json.Marshal(h.test)
+	test, _ := json.Marshal(samples(h.test))
 	duration := func(d time.Duration) *json.RawMessage {
 		if d == 0 {
 			return nil
@@ -101,7 +101,7 @@ func (h *importedHealthcheck) render(b *strings.Builder) {
 		if i > 0 {
 			b.WriteString(", ")
 		}
-		b.WriteString(pklString(arg))
+		b.WriteString(pklValue(arg))
 	}
 	b.WriteString(")\n")
 	if h.interval != 0 {

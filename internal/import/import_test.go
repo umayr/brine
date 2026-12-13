@@ -153,7 +153,6 @@ func TestRejectUnsupportedAndAmbiguous(t *testing.T) {
 		"build":                         "services:\n  a:\n    image: nginx\n    build: .\n",
 		"duplicate":                     "services:\n  a:\n    image: a\n    image: b\n",
 		"alias":                         "services:\n  a: &x\n    image: nginx\n  b: *x\n",
-		"interpolation":                 "services:\n  a:\n    image: ${IMAGE}\n",
 		"env inherited":                 "services:\n  a:\n    image: nginx\n    environment:\n      PASSWORD:\n",
 		"numeric env":                   "services:\n  a:\n    image: nginx\n    environment:\n      NUM: 4\n",
 		"named volume":                  "services:\n  a:\n    image: nginx\n    volumes: ['db:/data']\n",
@@ -192,7 +191,7 @@ func TestDiagnosticsDoNotIncludeInput(t *testing.T) {
 	for _, input := range []string{
 		"services: {a: {image: nginx, secret_value: x}}",
 		"services: {a: {image: nginx, volumes: [{type: bind, source: /secret_value, target: relative, bind: {create_host_path: false}}]}}",
-		"services: {a: {image: nginx, environment: {SECRET: secret_value, OTHER: '$bad'}}}",
+		"services: {a: {image: nginx, environment: {SECRET: secret_value, OTHER: '$1bad'}}}",
 		"services: {a: {image: nginx, depends_on: {secret_value: {condition: service_healthy}}}}",
 		"services: {a: {image: nginx, volumes: [{type: volume, source: secret_value, target: /data}]}}",
 	} {
