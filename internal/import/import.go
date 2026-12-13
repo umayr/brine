@@ -270,7 +270,8 @@ func interpolated(n *yaml.Node, label string) (string, error) {
 }
 func parseService(n *yaml.Node, declarations map[string]config.VolumeDeclaration, networks []config.NetworkDeclaration) (service, error) {
 	var s service
-	m, err := mapping(n, "service", "image", "environment", "ports", "volumes", "depends_on", "healthcheck", "restart", "command", "entrypoint", "labels", "user", "network_mode", "networks", "container_name")
+	m, err := mapping(n, "service", "image", "environment", "ports", "volumes", "depends_on", "healthcheck", "restart", "command", "entrypoint", "labels", "user", "network_mode", "networks", "container_name",
+		"mem_limit", "mem_reservation", "cpus", "cpu_shares", "cpuset", "pids_limit", "init", "privileged", "cap_add", "devices")
 	if err != nil {
 		return s, err
 	}

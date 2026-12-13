@@ -73,6 +73,16 @@ func TestConvertAndEvaluate(t *testing.T) {
     healthcheck: {test: [CMD, echo, ok], interval: 2s, timeout: 1s, start_period: 3s, retries: 2}
   router:
     image: nginx:alpine
+  limits:
+    image: busybox
+    mem_limit: 1536m
+    cpus: 6.0
+    cpuset: "8-15,5"
+    pids_limit: 256
+    init: true
+    privileged: true
+    cap_add: [CAP_net_admin]
+    devices: ["/dev/sdb:/dev/sdb:wr"]
   seed:
     image: busybox
     restart: "no"
@@ -109,6 +119,14 @@ volumes:
 					Test    []string
 					Retries int
 				} `json:"healthcheck"`
+				MemLimit    int64    `json:"memLimit"`
+				Cpus        float64  `json:"cpus"`
+				Cpuset      []any    `json:"cpuset"`
+				PidsLimit   int      `json:"pidsLimit"`
+				Init        bool     `json:"init"`
+				Privileged  bool     `json:"privileged"`
+				CapAdd      []string `json:"capAdd"`
+				Devices     []struct{ HostPath, ContainerPath, Permissions string }
 				Image       string            `json:"image"`
 				Environment map[string]string `json:"environment"`
 				Ports       []string          `json:"ports"`
@@ -131,6 +149,10 @@ volumes:
 	}
 	if len(s.Command) != 2 || s.Command[1] != "echo hello" || len(s.Entrypoint) != 1 || s.Entrypoint[0] != "sh" || s.Restart != "on-failure" || s.Labels["purpose"] != "fixture" || s.User != "1000:1000" {
 		t.Fatalf("incorrect service fields: %+v", s)
+	}
+	if l := result.Config.Services["limits"]; l.MemLimit != 1536<<20 || l.Cpus != 6 || len(l.Cpuset) != 2 || l.Cpuset[0] != "8-15" || l.Cpuset[1] != 5.0 || l.PidsLimit != 256 || !l.Init || !l.Privileged ||
+		len(l.CapAdd) != 1 || l.CapAdd[0] != "NET_ADMIN" || len(l.Devices) != 1 || l.Devices[0].HostPath != "/dev/sdb" || l.Devices[0].Permissions != "rw" {
+		t.Fatalf("incorrect resource fields: %+v", l)
 	}
 	worker := result.Config.Services["worker"]
 	if worker.NetworkOwner != "router" {
