@@ -27,6 +27,7 @@ var envName = regexp.MustCompile(`^[a-zA-Z_][a-zA-Z0-9_]*$`)
 
 type service struct {
 	networkOwner string
+	networks     []attachment
 	deps         []dependencyEdge
 	health       *importedHealthcheck
 	image        string
@@ -72,7 +73,7 @@ func Convert(r io.Reader, schema string) ([]byte, error) {
 	if err := checkNode(doc.Content[0], 0, new(int)); err != nil {
 		return nil, err
 	}
-	root, err := mapping(doc.Content[0], "compose", "services", "version", "volumes")
+	root, err := mapping(doc.Content[0], "compose", "services", "version", "volumes", "networks")
 	if err != nil {
 		return nil, err
 	}
@@ -80,6 +81,10 @@ func Convert(r io.Reader, schema string) ([]byte, error) {
 		return nil, problem(v, "version must be a string")
 	}
 	declarations, err := parseExternalVolumes(root["volumes"])
+	if err != nil {
+		return nil, err
+	}
+	networks, err := parseNetworks(root["networks"])
 	if err != nil {
 		return nil, err
 	}
@@ -96,26 +101,27 @@ func Convert(r io.Reader, schema string) ([]byte, error) {
 		if _, exists := services[key.Value]; exists {
 			return nil, problem(key, "duplicate service")
 		}
-		s, err := parseService(node, declarations)
+		s, err := parseService(node, declarations, networks)
 		if err != nil {
 			return nil, err
 		}
 		services[key.Value] = s
 	}
-	if err := validateConverted(services, declarations); err != nil {
+	if err := validateConverted(services, declarations, networks); err != nil {
 		return nil, fmt.Errorf("compose: translated configuration failed Dill runtime validation")
 	}
-	return render(schema, services, declarations), nil
+	return render(schema, services, declarations, networks), nil
 }
 
 // Validate the translated values using the same normalizers as Dill. This does
 // not evaluate the output schema or prove equivalence with Compose behavior.
-func validateConverted(services map[string]service, declarations map[string]config.VolumeDeclaration) error {
-	cfg := &config.DillConfig{Services: make(map[string]*config.Service, len(services)), Volumes: declarations}
+func validateConverted(services map[string]service, declarations map[string]config.VolumeDeclaration, networks []config.NetworkDeclaration) error {
+	cfg := &config.DillConfig{Services: make(map[string]*config.Service, len(services)), Volumes: declarations, Networks: networks}
 	for name, s := range services {
 		svc := &config.Service{Image: s.image, Environment: s.env, HealthCheck: s.health.runtimeConfig(), Conditions: map[string]config.DependencyCondition{}}
 		s.fields.apply(svc)
 		svc.NetworkOwner = s.networkOwner
+		svc.Networks = s.configNetworks()
 		for _, edge := range s.deps {
 			svc.DependsOn = append(svc.DependsOn, edge.service)
 			svc.Conditions[edge.service] = edge.condition
@@ -148,6 +154,9 @@ func validateConverted(services map[string]service, declarations map[string]conf
 		cfg.Services[name] = svc
 	}
 	if err := config.BindVolumes(cfg); err != nil {
+		return err
+	}
+	if err := config.BindNetworks(cfg); err != nil {
 		return err
 	}
 	if err := config.BindNetworkOwners(cfg); err != nil {
@@ -221,9 +230,9 @@ func literal(n *yaml.Node, label string) (string, error) {
 	}
 	return n.Value, nil
 }
-func parseService(n *yaml.Node, declarations map[string]config.VolumeDeclaration) (service, error) {
+func parseService(n *yaml.Node, declarations map[string]config.VolumeDeclaration, networks []config.NetworkDeclaration) (service, error) {
 	var s service
-	m, err := mapping(n, "service", "image", "environment", "ports", "volumes", "depends_on", "healthcheck", "restart", "command", "entrypoint", "labels", "user", "network_mode")
+	m, err := mapping(n, "service", "image", "environment", "ports", "volumes", "depends_on", "healthcheck", "restart", "command", "entrypoint", "labels", "user", "network_mode", "networks")
 	if err != nil {
 		return s, err
 	}
@@ -241,6 +250,9 @@ func parseService(n *yaml.Node, declarations map[string]config.VolumeDeclaration
 			return s, problem(v, "only same-project service network ownership is supported")
 		}
 		s.networkOwner = owner
+	}
+	if s.networks, err = parseServiceNetworks(m["networks"], networks); err != nil {
+		return s, err
 	}
 	s.fields, err = parseServiceFields(m)
 	if err != nil {
@@ -397,7 +409,7 @@ func pklString(s string) string {
 	b.WriteByte('"')
 	return b.String()
 }
-func render(schema string, services map[string]service, declarations map[string]config.VolumeDeclaration) []byte {
+func render(schema string, services map[string]service, declarations map[string]config.VolumeDeclaration, networks []config.NetworkDeclaration) []byte {
 	var b strings.Builder
 	fmt.Fprintf(&b, "amends %s\n\nconfig {\n  services {\n", pklString(schema))
 	names := make([]string, 0, len(services))
@@ -424,6 +436,7 @@ func render(schema string, services map[string]service, declarations map[string]
 		}
 		s.health.render(&b)
 		s.fields.render(&b)
+		renderNetworkAttachments(&b, s.networks)
 		if s.networkOwner != "" {
 			fmt.Fprintf(&b, "      networkOwner = %s\n", pklString(s.networkOwner))
 		}
@@ -463,6 +476,7 @@ func render(schema string, services map[string]service, declarations map[string]
 		b.WriteString("    }\n")
 	}
 	b.WriteString("  }\n")
+	renderNetworkDeclarations(&b, networks)
 	if len(declarations) > 0 {
 		b.WriteString("  volumes {\n")
 		volumeNames := make([]string, 0, len(declarations))

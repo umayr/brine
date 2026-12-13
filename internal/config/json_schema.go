@@ -27,6 +27,8 @@ func nullableSchemaField(t reflect.Type, name string) bool {
 		return name != "ownership"
 	case reflect.TypeOf(Job{}):
 		return name == "user" || name == "environment" || name == "volumes" || name == "dependsOn" || name == "afterJobs"
+	case reflect.TypeOf(NetworkDeclaration{}):
+		return name == "engineName" || name == "driver"
 	case reflect.TypeOf(Port{}):
 		return name == "published" || name == "hostIp"
 	case reflect.TypeOf(Mount{}):

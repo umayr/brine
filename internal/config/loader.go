@@ -166,6 +166,9 @@ func load(ctx context.Context, path string, applyLock bool) (result *DillConfig,
 	if err := BindVolumes(&cfg); err != nil {
 		return nil, &InvalidError{Err: err}
 	}
+	if err := BindNetworks(&cfg); err != nil {
+		return nil, &InvalidError{Err: err}
+	}
 	if err := BindNetworkOwners(&cfg); err != nil {
 		return nil, &InvalidError{Err: err}
 	}

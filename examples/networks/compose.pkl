@@ -1,0 +1,26 @@
+amends "../../dill.pkl"
+
+// The external network must already exist: docker network create lab-shared
+config {
+  name = "networks"
+  engine = "docker"
+  networks {
+    new Network { name = "backend" }
+    new Network { name = "shared"; ownership = "external"; engineName = "lab-shared" }
+  }
+  services {
+    ["db"] {
+      image = "postgres:16-alpine"
+      networks = new Listing {
+        new NetworkAttachment { network = "backend"; aliases { "database" } }
+      }
+    }
+    ["api"] {
+      image = "nginx:alpine"
+      networks = new Listing {
+        new NetworkAttachment { network = "backend" }
+        new NetworkAttachment { network = "shared"; aliases { "api" } }
+      }
+    }
+  }
+}

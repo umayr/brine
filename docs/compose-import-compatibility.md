@@ -31,10 +31,22 @@ Only explicitly named, external volumes are imported: `volumes: {db: {external: 
 Mount `db:/data[:ro|rw]` or use `type: volume` with source, target and optional boolean `read_only`.
 Check the exact engine volume in the plan. Dill does not infer a Compose project name, create a missing external volume, mark it managed, or delete it on down. Creation options, unnamed volumes, custom copy-up behavior and other mount flags are rejected.
 
+## Networks
+
+Service `networks:` as a list (`[back, shared]`) or a mapping (`back: {aliases: [db]}`; a null value means no aliases) maps to `networks = new Listing { new NetworkAttachment { ... } }`. Top-level `networks:` maps to `config.networks`:
+
+| Compose | Generated Dill |
+|---|---|
+| `shared: {external: true}` | external network named `shared` |
+| `shared: {external: true, name: lab-shared}` | external network, `engineName = "lab-shared"` |
+| `back:`, `back: {}` or `back: {driver: bridge}` | managed bridge network (`<stack>_back`; Compose would use `<project>_back`) |
+
+Every service reference must name a declared top-level network; the implicit Compose `default` network is not synthesized, so a service that lists no `networks` joins Dill's implicit stack network. Aliases are explicit strings; the service name resolves on managed networks automatically and on external networks only if listed. `ipam`, `driver_opts`, `labels`, `internal`, `attachable`, `enable_ipv6`, non-bridge drivers, `name` without `external: true`, `external` combined with `driver`, per-network `ipv4_address`, `priority` and other attachment options, interpolation, and `networks` combined with `network_mode` are errors. Docker/Podman built-in networks (`bridge`, `host`, `none`) cannot be declared external. Compose project-name prefixing is not inferred: check the engine network names in `dill plan`.
+
 ## Service fields
 
 Use non-empty argument lists for `command` and `entrypoint`; an entrypoint override requires an explicit command so image defaults cannot change its meaning. Shell-form strings and explicit empty overrides are not translated. String-to-string label mappings, string `user`, and `restart` values `no`, `always`, `on-failure`, and `unless-stopped` are supported. Retry counts are not. Quote numeric user IDs and label values.
 
-Builds, interpolation, aliases, unknown fields and other unsupported syntax
+Builds, interpolation, YAML aliases and anchors, unknown fields and other unsupported syntax
 remain errors. Diagnostics intentionally omit input values; generated output
 can contain secrets and should be protected accordingly.

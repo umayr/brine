@@ -75,13 +75,15 @@ func (d dockerIdentity) Inspect(ctx context.Context, id string) (hostagent.Inspe
 				HostIP   string `json:"HostIp"`
 				HostPort string `json:"HostPort"`
 			} `json:"Ports"`
-			Networks map[string]json.RawMessage `json:"Networks"`
+			Networks map[string]struct {
+				Aliases []string `json:"Aliases"`
+			} `json:"Networks"`
 		} `json:"NetworkSettings"`
 	}
 	if e = json.NewDecoder(http.MaxBytesReader(nil, resp.Body, 2<<20)).Decode(&v); e != nil {
 		return out, e
 	}
-	p := hostagent.InspectProfile{ID: v.ID, Name: strings.TrimPrefix(v.Name, "/"), Image: v.Config.Image, ImageID: v.Image, State: v.State.Status, Command: []string{}, EnvKeys: []string{}, Labels: map[string]string{}, Ports: []hostagent.InspectPort{}, Mounts: []hostagent.InspectMount{}, Networks: []string{}, Health: hostagent.InspectHealth{Test: []string{}}, Security: hostagent.InspectSecurity{CapAdd: []string{}}}
+	p := hostagent.InspectProfile{ID: v.ID, Name: strings.TrimPrefix(v.Name, "/"), Image: v.Config.Image, ImageID: v.Image, State: v.State.Status, Command: []string{}, EnvKeys: []string{}, Labels: map[string]string{}, Ports: []hostagent.InspectPort{}, Mounts: []hostagent.InspectMount{}, Networks: []string{}, Attachments: []hostagent.InspectAttachment{}, Health: hostagent.InspectHealth{Test: []string{}}, Security: hostagent.InspectSecurity{CapAdd: []string{}}}
 	if v.Created != "" {
 		p.CreatedAt = &v.Created
 	}
@@ -137,10 +139,14 @@ func (d dockerIdentity) Inspect(ctx context.Context, id string) (hostagent.Inspe
 	for _, m := range v.Mounts {
 		p.Mounts = append(p.Mounts, hostagent.InspectMount{Type: m.Type, Source: m.Source, Destination: m.Destination, ReadOnly: !m.RW})
 	}
-	for n := range v.NetworkSettings.Networks {
+	for n, ep := range v.NetworkSettings.Networks {
 		p.Networks = append(p.Networks, n)
+		aliases := append([]string{}, ep.Aliases...)
+		sort.Strings(aliases)
+		p.Attachments = append(p.Attachments, hostagent.InspectAttachment{Network: n, Aliases: aliases})
 	}
 	sort.Strings(p.Networks)
+	sort.Slice(p.Attachments, func(i, j int) bool { return p.Attachments[i].Network < p.Attachments[j].Network })
 	if v.HostConfig.RestartPolicy.Name != "" {
 		p.RestartPolicy = &v.HostConfig.RestartPolicy.Name
 	}

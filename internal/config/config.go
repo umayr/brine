@@ -8,6 +8,7 @@ import "encoding/json"
 
 type DillConfig struct {
 	Volumes  map[string]VolumeDeclaration `json:"volumes,omitempty"`
+	Networks []NetworkDeclaration         `json:"networks,omitempty"`
 	Name     string                       `json:"name"`
 	Secrets  []SecretRequirement          `json:"secrets"`
 	Engine   string                       `json:"engine"`
@@ -17,7 +18,9 @@ type DillConfig struct {
 
 type Service struct {
 	DeclaredVolumes map[string]VolumeDeclaration `json:"-"`
-	DownHookDigest  string                       `json:"-"`
+	// DeclaredNetworks is bound from the stack-level declarations by BindNetworks.
+	DeclaredNetworks map[string]NetworkDeclaration `json:"-"`
+	DownHookDigest   string                        `json:"-"`
 	// BaseDir is the directory of the config file that declared this service.
 	// It is set programmatically after loading and is not part of the Pkl schema.
 	// Relative bind-mount paths are resolved against it.
@@ -40,6 +43,7 @@ type Service struct {
 	NetworkOwner   string                         `json:"networkOwner,omitempty"`
 	NamespaceID    string                         `json:"-"` // runtime-only inspected owner ID; not part of source or hash
 	NetworkMode    string                         `json:"networkMode"`
+	Networks       []NetworkAttachment            `json:"networks,omitempty"`
 	HealthCheck    *HealthCheck                   `json:"healthcheck"`
 	User           string                         `json:"user"`
 	Init           *bool                          `json:"init"`
