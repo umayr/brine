@@ -40,7 +40,7 @@ func parseServiceFields(m map[string]*yaml.Node) (serviceFields, error) {
 			if err != nil {
 				return f, err
 			}
-			value, err := literal(v, "label value")
+			value, err := interpolated(v, "label value")
 			if err != nil {
 				return f, err
 			}
@@ -51,7 +51,7 @@ func parseServiceFields(m map[string]*yaml.Node) (serviceFields, error) {
 		}
 	}
 	if n := m["user"]; n != nil {
-		v, err := literal(n, "user")
+		v, err := interpolated(n, "user")
 		if err != nil {
 			return f, err
 		}
@@ -78,7 +78,7 @@ func stringVector(n *yaml.Node, key string) ([]string, error) {
 	}
 	out := make([]string, len(n.Content))
 	for i, item := range n.Content {
-		v, err := literal(item, "arguments")
+		v, err := interpolated(item, "arguments")
 		if err != nil {
 			return nil, err
 		}
@@ -120,14 +120,14 @@ func (f serviceFields) render(b *strings.Builder) {
 			b.WriteString("        [")
 			b.WriteString(pklString(k))
 			b.WriteString("] = ")
-			b.WriteString(pklString(f.labels[k]))
+			b.WriteString(pklValue(f.labels[k]))
 			b.WriteByte('\n')
 		}
 		b.WriteString("      }\n")
 	}
 	if f.user != "" {
 		b.WriteString("      user = ")
-		b.WriteString(pklString(f.user))
+		b.WriteString(pklValue(f.user))
 		b.WriteByte('\n')
 	}
 	if f.restart != "" {
@@ -143,7 +143,7 @@ func renderStringVector(b *strings.Builder, a []string) {
 		if i > 0 {
 			b.WriteString(", ")
 		}
-		b.WriteString(pklString(s))
+		b.WriteString(pklValue(s))
 	}
 	b.WriteByte(')')
 }

@@ -13,7 +13,6 @@ import (
 	"sort"
 	"strconv"
 	"strings"
-	"unicode"
 	"unicode/utf8"
 
 	"github.com/umayr/dill/internal/config"
@@ -119,8 +118,20 @@ func Convert(r io.Reader, schema string) ([]byte, error) {
 func validateConverted(services map[string]service, declarations map[string]config.VolumeDeclaration, networks []config.NetworkDeclaration) error {
 	cfg := &config.DillConfig{Services: make(map[string]*config.Service, len(services)), Volumes: declarations, Networks: networks}
 	for name, s := range services {
-		svc := &config.Service{Image: s.image, Environment: s.env, HealthCheck: s.health.runtimeConfig(), Conditions: map[string]config.DependencyCondition{}}
+		env := make(map[string]string, len(s.env))
+		for k, v := range s.env {
+			env[k] = sampleValue(v)
+		}
+		svc := &config.Service{Image: sampleValue(s.image), Environment: env, HealthCheck: s.health.runtimeConfig(), Conditions: map[string]config.DependencyCondition{}}
 		s.fields.apply(svc)
+		svc.Command, svc.Entrypoint, svc.User = samples(svc.Command), samples(svc.Entrypoint), sampleValue(svc.User)
+		if svc.Labels != nil {
+			labels := make(map[string]string, len(svc.Labels))
+			for k, v := range svc.Labels {
+				labels[k] = sampleValue(v)
+			}
+			svc.Labels = labels
+		}
 		svc.NetworkOwner = s.networkOwner
 		svc.NetworkMode = s.networkMode
 		svc.Networks = s.configNetworks()
@@ -187,6 +198,9 @@ func checkNode(n *yaml.Node, depth int, count *int) error {
 		seen := make(map[string]bool)
 		for i := 0; i < len(n.Content); i += 2 {
 			k := n.Content[i]
+			if k.Kind == yaml.ScalarNode && strings.Contains(k.Value, "$") {
+				return problem(k, "interpolation is not supported in mapping keys")
+			}
 			if k.Kind != yaml.ScalarNode || k.Tag != "!!str" || k.Value == "<<" {
 				return problem(k, "mapping keys must be strings; merges are unsupported")
 			}
@@ -226,9 +240,21 @@ func literal(n *yaml.Node, label string) (string, error) {
 	if n == nil || n.Kind != yaml.ScalarNode || n.Tag != "!!str" {
 		return "", problem(n, label+" must be an explicit string")
 	}
-	// Compose interpolation and escaping require a separate semantics contract.
 	if strings.Contains(n.Value, "$") {
-		return "", problem(n, label+" uses unsupported dollar interpolation")
+		return "", problem(n, label+" does not support $ or interpolation")
+	}
+	return n.Value, nil
+}
+
+// interpolated is literal for fields emitted as Pkl string expressions: Compose
+// $$ escapes and ${VAR} forms are accepted (see interpolate.go) and the raw
+// Compose text is kept for rendering.
+func interpolated(n *yaml.Node, label string) (string, error) {
+	if n == nil || n.Kind != yaml.ScalarNode || n.Tag != "!!str" {
+		return "", problem(n, label+" must be an explicit string")
+	}
+	if err := checkTemplate(n.Value); err != nil {
+		return "", problem(n, label+": "+strings.TrimPrefix(err.Error(), "invalid interpolation: "))
 	}
 	return n.Value, nil
 }
@@ -238,7 +264,7 @@ func parseService(n *yaml.Node, declarations map[string]config.VolumeDeclaration
 	if err != nil {
 		return s, err
 	}
-	s.image, err = literal(m["image"], "image")
+	s.image, err = interpolated(m["image"], "image")
 	if err != nil {
 		return s, err
 	}
@@ -282,7 +308,7 @@ func parseService(n *yaml.Node, declarations map[string]config.VolumeDeclaration
 			if !envName.MatchString(k.Value) {
 				return s, problem(k, "invalid environment variable name")
 			}
-			value, err := literal(v, "environment value")
+			value, err := interpolated(v, "environment value")
 			if err != nil {
 				return s, err
 			}
@@ -397,32 +423,7 @@ func validatePort(p string) error {
 	_, err := config.NormalizePorts([]json.RawMessage{raw})
 	return err
 }
-func pklString(s string) string {
-	var b strings.Builder
-	b.WriteByte('"')
-	for _, r := range s {
-		switch r {
-		case '\\':
-			b.WriteString(`\\`)
-		case '"':
-			b.WriteString(`\"`)
-		case '\n':
-			b.WriteString(`\n`)
-		case '\r':
-			b.WriteString(`\r`)
-		case '\t':
-			b.WriteString(`\t`)
-		default:
-			if unicode.IsControl(r) {
-				fmt.Fprintf(&b, `\u{%x}`, r)
-			} else {
-				b.WriteRune(r)
-			}
-		}
-	}
-	b.WriteByte('"')
-	return b.String()
-}
+func pklString(s string) string { return `"` + pklEscape(s) + `"` }
 func render(schema string, services map[string]service, declarations map[string]config.VolumeDeclaration, networks []config.NetworkDeclaration) []byte {
 	var b strings.Builder
 	fmt.Fprintf(&b, "amends %s\n\nconfig {\n  services {\n", pklString(schema))
@@ -433,7 +434,7 @@ func render(schema string, services map[string]service, declarations map[string]
 	sort.Strings(names)
 	for _, name := range names {
 		s := services[name]
-		fmt.Fprintf(&b, "    [%s] {\n      image = %s\n", pklString(name), pklString(s.image))
+		fmt.Fprintf(&b, "    [%s] {\n      image = %s\n", pklString(name), pklValue(s.image))
 		if len(s.deps) > 0 {
 			b.WriteString("      dependsOn = List(\n")
 			for _, edge := range s.deps {
@@ -465,7 +466,7 @@ func render(schema string, services map[string]service, declarations map[string]
 			}
 			sort.Strings(keys)
 			for _, k := range keys {
-				fmt.Fprintf(&b, "        [%s] = %s\n", pklString(k), pklString(s.env[k]))
+				fmt.Fprintf(&b, "        [%s] = %s\n", pklString(k), pklValue(s.env[k]))
 			}
 			b.WriteString("      }\n")
 		}
