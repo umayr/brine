@@ -25,11 +25,27 @@ prerequisites; unrelated branches may still be cleaned up. There are no known
 edges for undeclared inventory or for label-only cleanup without a project.
 Immutable-ID ownership checks, confirmation and data retention still apply.
 
+## Project name and container names
+
+A top-level `name:` maps to `config.name` (the Dill stack name). It must be a literal string; interpolation is rejected. With `name:` set, Dill's `<stack>_<key>` volume and network names match Compose's `<project>_<key>`. Without it Dill derives a stack name from the config file path.
+
+Service `container_name:` maps to `containerName`. It must be a literal engine-safe name; interpolation is rejected, and duplicates are reported by Dill's runtime validation.
+
 ## Named volumes
 
-Only explicitly named, external volumes are imported: `volumes: {db: {external: true, name: existing-db}}`.
-Mount `db:/data[:ro|rw]` or use `type: volume` with source, target and optional boolean `read_only`.
-Check the exact engine volume in the plan. Dill does not infer a Compose project name, create a missing external volume, mark it managed, or delete it on down. Creation options, unnamed volumes, custom copy-up behavior and other mount flags are rejected.
+Top-level `volumes:` declarations are imported:
+
+| Compose | Generated Dill |
+|---|---|
+| `data:`, `data: null` or `data: {}` | managed volume (`<stack>_data`, Dill ownership labels) |
+| `data: {name: x}` | managed volume with `name = "x"` |
+| `data: {driver: local, driver_opts: {...}, labels: {...}}` | managed volume with `driver`, `driverOptions`, `labels` (`labels` may also be a list of `k=v`; `dill.*` keys are rejected) |
+| `data: {external: true}` | external volume named `data` |
+| `data: {external: true, name: x}` | external volume named `x` |
+
+`external` combined with `driver`, `driver_opts` or `labels` is an error; `external: false` is treated as managed. Values must be literal strings. Mount `data:/path[:ro|rw]` or use `type: volume` with source, target and optional boolean `read_only`; the source must be declared at top level. Unnamed volumes, custom copy-up behavior and other mount flags are rejected. Dill never creates a missing external volume or deletes one on down.
+
+A volume Compose already created has the same engine name (`<project>_<key>`) but no Dill ownership labels, so `dill up` stops with "ownership or labels differ; retained" instead of adopting it. To keep that data, declare it `ownership = "external"` with `name = "<project>_<key>"` in the generated Pkl.
 
 ## Networks
 
@@ -39,7 +55,7 @@ Service `networks:` as a list (`[back, shared]`) or a mapping (`back: {aliases: 
 |---|---|
 | `shared: {external: true}` | external network named `shared` |
 | `shared: {external: true, name: lab-shared}` | external network, `engineName = "lab-shared"` |
-| `back:`, `back: {}` or `back: {driver: bridge}` | managed bridge network (`<stack>_back`; Compose would use `<project>_back`) |
+| `back:`, `back: {}` or `back: {driver: bridge}` | managed bridge network (`<stack>_back`; matches Compose's `<project>_back` when `name:` is set) |
 | `back: {name: authelia}` | managed network with `engineName = "authelia"` (fixed name, Dill ownership labels) |
 | `back: {internal: true}` | managed network with `internal = true` |
 | `default:` or `default: {}` | the implicit stack network; not emitted. `default` with any key (`external`, `name`, `driver`, `internal`, ...) is an error |
