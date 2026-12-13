@@ -305,7 +305,9 @@ func (s *FSRecipeStore) seed() error {
 			description: "Single HTTP service with port mapping",
 			body: `["web"] {
   image = "nginx:alpine"
-  ports = List("8080:80")
+  ports {
+    new Port { target = 80; published = 8080 }
+  }
 }`,
 		},
 		{
@@ -319,7 +321,10 @@ func (s *FSRecipeStore) seed() error {
     ["POSTGRES_USER"]     = "user"
     ["POSTGRES_PASSWORD"] = "changeme"
   }
-  volumes = List("pgdata:/var/lib/postgresql/data")
+  // Declare the volume in the stack: config { volumes { ["pgdata"] {} } }
+  mounts {
+    new VolumeMount { volume = "pgdata"; target = "/var/lib/postgresql/data" }
+  }
 }`,
 		},
 		{
@@ -329,7 +334,10 @@ func (s *FSRecipeStore) seed() error {
 			body: `["redis"] {
   image = "redis:7-alpine"
   command = List("redis-server", "--appendonly", "yes")
-  volumes = List("redisdata:/data")
+  // Declare the volume in the stack: config { volumes { ["redisdata"] {} } }
+  mounts {
+    new VolumeMount { volume = "redisdata"; target = "/data" }
+  }
 }`,
 		},
 		{
@@ -337,9 +345,9 @@ func (s *FSRecipeStore) seed() error {
 			category:    "Patterns",
 			description: "HTTP health check configuration block",
 			body: `healthcheck {
-  test    = List("CMD", "wget", "-qO-", "http://localhost/health")
-  interval = "30s"
-  timeout  = "5s"
+  test = new ExecTest { argv { "wget"; "-qO-"; "http://localhost/health" } }
+  interval = 30.s
+  timeout  = 5.s
   retries  = 3
 }`,
 		},
@@ -347,15 +355,9 @@ func (s *FSRecipeStore) seed() error {
 			name:        "Resource Limits",
 			category:    "Patterns",
 			description: "CPU and memory resource constraints",
-			body: `resources {
-  limits {
-    cpus   = "0.5"
-    memory = "256m"
-  }
-  reservations {
-    memory = "128m"
-  }
-}`,
+			body: `cpus = 0.5
+memLimit = 256.mib
+memReservation = 128.mib`,
 		},
 		{
 			name:        "Traefik Labels",

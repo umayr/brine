@@ -42,8 +42,8 @@ async function request(base, url, method, body) {
 }
 async function main() {
   const zip = path.join(root, 'schema.zip');
-  run('curl', ['-fsSL', '--connect-timeout', '15', '--max-time', '120', '--retry', '2', '-o', zip, 'https://github.com/umayr/dill/releases/download/v0.18.0/dill%400.18.0.zip']);
-  assert.equal(createHash('sha256').update(fs.readFileSync(zip)).digest('hex'), '3d7e20322d5f00ccdbc840db3e12f537f3d5295aeec114d640c681c8d2344c22');
+  run('curl', ['-fsSL', '--connect-timeout', '15', '--max-time', '120', '--retry', '2', '-o', zip, 'https://github.com/umayr/dill/releases/download/v0.19.0/dill%400.19.0.zip']);
+  assert.equal(createHash('sha256').update(fs.readFileSync(zip)).digest('hex'), 'UPDATE_AFTER_RELEASE_dill-0.19.0.zip_sha256');
   const schema = run('unzip', ['-p', zip, 'dill.pkl']);
   assert.ok(schema.length > 100);
   docker('image', 'inspect', 'brine:ci');
@@ -77,7 +77,7 @@ async function main() {
     const volume = `${name}-state`;
     assert.equal(dockerMaybe('volume', 'inspect', volume), null, 'volume collision');
     const image = index ? alias : 'docker.io/library/alpine:3.22';
-    const project = `amends "dill.pkl"\nconfig {\n name = "${name}"\n engine = "docker"\n services {\n  ["web"] {\n   image = "${image}"\n${index ? '   pullPolicy = "never"\n' : ''}   command = List("sh", "-c", "sleep 180")\n   volumes = List(new Mount { type = "volume"; source = "state"; target = "/state" })\n  }\n }\n volumes { ["state"] { name = "${volume}" } }\n}\n`;
+    const project = `amends "dill.pkl"\nconfig {\n name = "${name}"\n engine = "docker"\n services {\n  ["web"] {\n   image = "${image}"\n${index ? '   pullPolicy = "never"\n' : ''}   command = List("sh", "-c", "sleep 180")\n   mounts { new VolumeMount { volume = "state"; target = "/state" } }\n  }\n }\n volumes { ["state"] { name = "${volume}" } }\n}\n`;
     await request(base, '/api/stacks/', 'POST', { name, pkl_content: project });
     await request(base, `/api/stacks/${name}/files/dill.pkl`, 'PUT', { content: schema });
     // Track the unique volume before deployment so partial failures are cleaned too.

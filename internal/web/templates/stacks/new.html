@@ -89,7 +89,7 @@
                 <textarea aria-label="Contents of compose.pkl" name="filecontent"
                   class="ui-textarea font-mono text-sm w-full resize-y"
                   style="min-height: var(--editor-new-min-height);"
-                  placeholder='amends "package://pkg.ushd.ca/dill@0.5.0#/dill.pkl"
+                  placeholder='amends "package://pkg.ushd.ca/dill@0.19.0#/dill.pkl"
 
 config {
   name   = "my-app"
@@ -97,7 +97,9 @@ config {
   services {
     ["web"] {
       image = "nginx:alpine"
-      ports = List("8080:80")
+      ports {
+        new Port { target = 80; published = 8080 }
+      }
     }
   }
 }' required>{{.DefaultPkl}}</textarea>

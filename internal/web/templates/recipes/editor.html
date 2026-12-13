@@ -73,7 +73,9 @@ document.addEventListener('DOMContentLoaded', () => {
           class="ui-textarea font-mono text-sm h-72 resize-y"
           placeholder='["web"] {
   image = "nginx:alpine"
-  ports = List("8080:80")
+  ports {
+    new Port { target = 80; published = 8080 }
+  }
 }'
           required
         >{{if .Recipe}}{{.Recipe.Body}}{{end}}</textarea>

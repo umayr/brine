@@ -21,7 +21,7 @@ async function main() {
  const local=n=>path.join(root,n);
  for(const dir of ['data','attempts','engine']) fs.mkdirSync(local(dir),{mode:0o700});
  const name='attempt-demo', stack='/stacks/'+name, sourceMarker='synthetic-source-marker', password='synthetic-browser-password', token='synthetic-api-token';
- const src='amends "package://pkg.ushd.ca/dill@0.8.1#/dill.pkl"\nconfig { name = "'+name+'"; engine = "docker" }\n// '+sourceMarker+'\n';
+ const src='amends "package://pkg.ushd.ca/dill@0.19.0#/dill.pkl"\nconfig { name = "'+name+'"; engine = "docker" }\n// '+sourceMarker+'\n';
  const planName='plan-guard-demo', planStack='/stacks/'+planName;
  // A self-contained fixture via the normal Pkl JSON contract; no package fetch.
  const planSource=`output {
