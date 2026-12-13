@@ -104,7 +104,7 @@ func newAlphaQualifiedFixture(t *testing.T) *alphaQualifiedFixture {
 	t.Cleanup(func() { f.assertForeign(t) })
 	t.Cleanup(func() { alphaCleanupResource(t, "docker", "volume", f.stack+"_data") })
 	cleanupStack(t, f.bin, f.cfg, f.stack)
-	f.write(t, f.image, `volumes = List("data:/data")`, false)
+	f.write(t, f.image, `mounts { new VolumeMount { volume = "data"; target = "/data" } }`, false)
 	return f
 }
 
@@ -221,24 +221,28 @@ func TestAlphaQualifiedStandalonePreflight(t *testing.T) {
 		code               int
 		options            []string
 	}{
-		{"bind", f.image, `volumes = List("/synthetic-unused:/data")`, 2, nil},
+		{"bind", f.image, `mounts { new BindMount { source = "/synthetic-unused"; target = "/data" } }`, 2, nil},
 		{"capability", f.image, `capAdd { "SYS_ADMIN" }`, 2, nil},
 		{"host-network", f.image, `networkMode = "host"`, 2, nil},
 		{"device", f.image, `devices { new { hostPath = "/dev/synthetic-device"; containerPath = "/dev/synthetic" } }`, 2, nil},
-		{"anonymous-volume", f.image, `volumes = List("/data")`, 2, nil},
-		{"tmpfs", f.image, `volumes = List(new Mount { type = "tmpfs"; target = "/data" })`, 2, nil},
-		{"external-volume", f.image, fmt.Sprintf(`volumes = List(new Mount { source = %q; target = "/data"; externalVolume = true })`, f.foreignVolume), 2, nil},
-		{"explicit-volume-name", f.image, `volumes = List(new Mount { source = "data"; target = "/data"; name = "synthetic-explicit" })`, 2, nil},
-		{"pull-intent", f.image, `volumes = List("data:/data")`, 2, []string{"--pull", "always"}},
-		{"unavailable-metadata", "localhost/" + f.stack + ":never-prepared", `volumes = List("data:/data")`, 1, nil},
-		{"image-volume", volumeImage, `volumes = List("data:/data")`, 1, nil},
-		{"covered-image-volume", volumeImage, `volumes = List("data:/hidden")`, 1, nil},
+		{"tmpfs", f.image, `mounts { new TmpfsMount { target = "/data" } }`, 2, nil},
+		{"external-volume", f.image, `mounts { new VolumeMount { volume = "data"; target = "/data" } }`, 2, nil},
+		{"explicit-volume-name", f.image, `mounts { new VolumeMount { volume = "data"; target = "/data" } }`, 2, nil},
+		{"pull-intent", f.image, `mounts { new VolumeMount { volume = "data"; target = "/data" } }`, 2, []string{"--pull", "always"}},
+		{"unavailable-metadata", "localhost/" + f.stack + ":never-prepared", `mounts { new VolumeMount { volume = "data"; target = "/data" } }`, 1, nil},
+		{"image-volume", volumeImage, `mounts { new VolumeMount { volume = "data"; target = "/data" } }`, 1, nil},
+		{"covered-image-volume", volumeImage, `mounts { new VolumeMount { volume = "data"; target = "/hidden" } }`, 1, nil},
 		{"secret-grant", f.image, `secrets { new { name = "synthetic"; target = "/run/secrets/synthetic" } }`, 1, nil},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			declarations := ""
-			if tc.name == "secret-grant" {
+			switch tc.name {
+			case "secret-grant":
 				declarations = `secrets { new { name = "synthetic" } }`
+			case "external-volume":
+				declarations = fmt.Sprintf(`volumes { ["data"] { ownership = "external"; name = %q } }`, f.foreignVolume)
+			case "explicit-volume-name":
+				declarations = `volumes { ["data"] { name = "synthetic-explicit" } }`
 			}
 			f.write(t, tc.image, tc.extra, false, declarations)
 			outcome := "failed"
@@ -252,7 +256,7 @@ func TestAlphaQualifiedStandalonePreflight(t *testing.T) {
 		})
 	}
 	t.Run("retargeted-tag-rechecked", func(t *testing.T) {
-		f.write(t, f.image, `volumes = List("data:/data")`, false)
+		f.write(t, f.image, `mounts { new VolumeMount { volume = "data"; target = "/data" } }`, false)
 		// Controlled retarget BETWEEN requests, not a fabricated internal hook.
 		// seed proved the actual create reference was immutable A: retargeting
 		// its former desired tag cannot change that live content. A new request
@@ -291,10 +295,10 @@ func TestAlphaQualifiedForeignOwnership(t *testing.T) {
 
 func TestAlphaQualifiedOrphanRejection(t *testing.T) {
 	f := newAlphaQualifiedFixture(t)
-	f.write(t, f.image, `volumes = List("data:/data")`, true)
+	f.write(t, f.image, `mounts { new VolumeMount { volume = "data"; target = "/data" } }`, true)
 	f.seed(t)
 	other := runEngine(t, "docker", "inspect", "--format", "{{.Id}}|{{.State.Status}}", f.stack+"_other")
-	f.write(t, f.image, `volumes = List("data:/data")`, false)
+	f.write(t, f.image, `mounts { new VolumeMount { volume = "data"; target = "/data" } }`, false)
 	for _, options := range [][]string{nil, {"--no-prune"}} {
 		f.rejectNoWrites(t, "up", 2, "invalid_input", options...)
 		if after := runEngine(t, "docker", "inspect", "--format", "{{.Id}}|{{.State.Status}}", f.stack+"_other"); after != other {
@@ -445,7 +449,7 @@ func TestAlphaQualifiedActualLivePreflight(t *testing.T) {
 				liveImage = "localhost/" + f.stack + ":old-volume"
 				oldImageID = alphaPrepareVolumeImage(t, "docker", f.imageID, f.stack, liveImage)
 				target, wantCode, outcome = "/hidden", 1, "failed"
-				f.write(t, f.image, `volumes = List("data:/hidden")`, false)
+				f.write(t, f.image, `mounts { new VolumeMount { volume = "data"; target = "/hidden" } }`, false)
 			}
 			args := []string{"run", "-d", "--name", f.stack + "_app", "--network", f.stack,
 				"--label", "dill.managed=true", "--label", "dill.stack=" + f.stack,

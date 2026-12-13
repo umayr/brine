@@ -103,7 +103,7 @@ func TestAlphaQualifiedNamedPreflightMismatchBeforeEnsure(t *testing.T) {
 			case "force":
 				extra = []string{"--force-recreate"}
 			case "config":
-				f.write(t, f.image, "volumes = List(\"data:/data\")\nenvironment { [\"NAMED_VARIANT\"] = \"changed\" }", false)
+				f.write(t, f.image, "mounts { new VolumeMount { volume = \"data\"; target = \"/data\" } }\nenvironment { [\"NAMED_VARIANT\"] = \"changed\" }", false)
 			case "container-id":
 				old := runEngine(t, "docker", "inspect", "--format", "{{.Id}}", f.stack+"_app")
 				runEngine(t, "docker", "rm", "-f", f.stack+"_app")
@@ -127,7 +127,7 @@ func TestAlphaQualifiedNamedPreflightMismatchBeforeEnsure(t *testing.T) {
 				alias := "localhost/" + f.stack + ":same-content"
 				t.Cleanup(func() { alphaCleanupResource(t, "docker", "image", alias) })
 				runEngine(t, "docker", "tag", f.imageID, alias)
-				f.write(t, alias, `volumes = List("data:/data")`, false)
+				f.write(t, alias, `mounts { new VolumeMount { volume = "data"; target = "/data" } }`, false)
 			}
 			alphaNamedMismatch(t, f, *review.SelectionDigest, extra...)
 		})

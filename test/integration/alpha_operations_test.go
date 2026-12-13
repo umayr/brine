@@ -392,7 +392,7 @@ func TestAlphaOperationEnvelopeConformance(t *testing.T) {
 	run("down", "", 1, "failed", "none")
 
 	// Invalid whole-graph input must be rejected without any observed mutation.
-	body := fmt.Sprintf("amends %q\nconfig { name = %q; engine = %q; services { [\"app\"] { image = \"docker.io/library/busybox:1.36\"; dependsOn = List(\"missing\") } } }\n", filepath.ToSlash(filepath.Join(root, "dill.pkl")), stack, env.engine)
+	body := fmt.Sprintf("amends %q\nconfig { name = %q; engine = %q; services { [\"app\"] { image = \"docker.io/library/busybox:1.36\"; dependsOn { new Dependency { service = \"missing\" } } } } }\n", filepath.ToSlash(filepath.Join(root, "dill.pkl")), stack, env.engine)
 	if err := os.WriteFile(cfg, []byte(body), 0o600); err != nil {
 		t.Fatal(err)
 	}
@@ -406,7 +406,7 @@ func TestAlphaOperationEnvelopeConformance(t *testing.T) {
 	run("up", "", 1, "unknown", "unknown")
 
 	// Readiness deadline after creation: cancellation does not imply no effects.
-	body = fmt.Sprintf("amends %q\nconfig { name = %q; engine = %q; services { [\"app\"] { image = \"docker.io/library/busybox:1.36\"; command = List(\"sleep\", \"300\"); healthcheck { test = \"false\"; interval = 1.s; timeout = 1.s; retries = 300 } } } }\n", filepath.ToSlash(filepath.Join(root, "dill.pkl")), stack, env.engine)
+	body = fmt.Sprintf("amends %q\nconfig { name = %q; engine = %q; services { [\"app\"] { image = \"docker.io/library/busybox:1.36\"; command = List(\"sleep\", \"300\"); healthcheck { test = new ShellTest { script = \"false\" }; interval = 1.s; timeout = 1.s; retries = 300 } } } }\n", filepath.ToSlash(filepath.Join(root, "dill.pkl")), stack, env.engine)
 	if err := os.WriteFile(cfg, []byte(body), 0o600); err != nil {
 		t.Fatal(err)
 	}

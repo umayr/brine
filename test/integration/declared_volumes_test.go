@@ -24,7 +24,7 @@ func TestDeclaredVolumeOwnershipRealEngine(t *testing.T) {
 config {
  name = %q; engine = %q
  volumes { ["database"] { ownership = "external"; name = %q }; ["cache"] { ownership = "managed"; labels { ["testcase"] = "declared" } } }
- services { ["app"] { image = "docker.io/library/busybox:1.36"; command = List("sleep", "300"); volumes = List("database:/db", "cache:/cache") } }
+ services { ["app"] { image = "docker.io/library/busybox:1.36"; command = List("sleep", "300"); mounts { new VolumeMount { volume = "database"; target = "/db" }; new VolumeMount { volume = "cache"; target = "/cache" } } } }
 }`, filepath.Join(root, "dill.pkl"), stack, env.engine, ext)
 	if err := os.WriteFile(file, []byte(body), 0600); err != nil {
 		t.Fatal(err)

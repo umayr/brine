@@ -384,9 +384,9 @@ func TestAlphaQualifiedNamedPreflightEmptyAndOrphans(t *testing.T) {
 	})
 	t.Run("orphan", func(t *testing.T) {
 		f := newAlphaQualifiedFixture(t)
-		f.write(t, f.image, `volumes = List("data:/data")`, true)
+		f.write(t, f.image, `mounts { new VolumeMount { volume = "data"; target = "/data" } }`, true)
 		f.seed(t)
-		f.write(t, f.image, `volumes = List("data:/data")`, false)
+		f.write(t, f.image, `mounts { new VolumeMount { volume = "data"; target = "/data" } }`, false)
 		result, code := f.namedAttempt(t, "up", "60s", "--no-prune", "--pull", "never")
 		if code != 1 || len(result.Errors) != 1 || result.Errors[0].Code != "PREFLIGHT_UNAVAILABLE" {
 			t.Fatal("nonempty orphan selection was not refused")

@@ -36,8 +36,8 @@ func TestDependencyPolicyRealEngine(t *testing.T) {
 	}
 	const image = `image = "docker.io/library/busybox:1.36"; `
 	write(`["job"] { ` + image + `command = List("sh", "-c", "exit 3") }
- ["optional"] { ` + image + `command = List("sleep", "300"); dependsOn = List(new Dependency {service="job"; condition="completed"; required=false}) }
- ["hard"] { ` + image + `command = List("sleep", "300"); dependsOn = List(new Dependency {service="job"; condition="completed"}) }`)
+ ["optional"] { ` + image + `command = List("sleep", "300"); dependsOn { new Dependency {service="job"; condition="completed"; required=false} } }
+ ["hard"] { ` + image + `command = List("sleep", "300"); dependsOn { new Dependency {service="job"; condition="completed"} } }`)
 	if out, err := up(); err == nil || !strings.Contains(out, "partial deployment") {
 		t.Fatalf("expected partial: %v %s", err, out)
 	}
@@ -50,8 +50,8 @@ func TestDependencyPolicyRealEngine(t *testing.T) {
 	runDillDown(t, env.engine, stack, bin, "-f", file, "down")
 	replacement := func(duration string) {
 		write(`["owner"] { ` + image + `command = List("sleep", "` + duration + `") }
- ["keep"] { ` + image + `command=List("sleep","300"); dependsOn=List(new Dependency {service="owner"; condition="started"; onReplace="restart"}) }
- ["renew"] { ` + image + `command=List("sleep","300"); dependsOn=List(new Dependency {service="owner"; condition="started"; onReplace="recreate"}) }`)
+ ["keep"] { ` + image + `command=List("sleep","300"); dependsOn { new Dependency {service="owner"; condition="started"; onReplace="restart"} } }
+ ["renew"] { ` + image + `command=List("sleep","300"); dependsOn { new Dependency {service="owner"; condition="started"; onReplace="recreate"} } }`)
 	}
 	replacement("301")
 	if out, err := up(); err != nil {

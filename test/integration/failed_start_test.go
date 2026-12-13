@@ -45,8 +45,8 @@ config {
   ["bad"] {
    image = "docker.io/library/busybox:1.36"
    pullPolicy = "missing"
-   dependsOn = List("good")
-   ports = List("127.0.0.1:%s:8080")
+   dependsOn { new Dependency { service = "good" } }
+   ports { new Port { target = 8080; published = %s; hostIp = "127.0.0.1" } }
    command = List("sleep", "300")
   }
  }

@@ -334,8 +334,8 @@ func TestDillStackScopedVolumes(t *testing.T) {
 	cfgA := filepath.Join(t.TempDir(), "a.pkl")
 	cfgB := filepath.Join(t.TempDir(), "b.pkl")
 
-	writeVolumeStackConfig(t, cfgA, root, env.engine, stackA, `List("data:/data")`)
-	writeVolumeStackConfig(t, cfgB, root, env.engine, stackB, `List("data:/data")`)
+	writeVolumeStackConfig(t, cfgA, root, env.engine, stackA, `volumes { ["data"] {} }`, `mounts { new VolumeMount { volume = "data"; target = "/data" } }`)
+	writeVolumeStackConfig(t, cfgB, root, env.engine, stackB, `volumes { ["data"] {} }`, `mounts { new VolumeMount { volume = "data"; target = "/data" } }`)
 
 	t.Cleanup(func() {
 		_ = exec.Command(engineBinaryName(env.engine), "volume", "rm", "-f", stackA+"_data").Run()
@@ -403,13 +403,8 @@ func TestDillExternalVolumePreserved(t *testing.T) {
 		_ = exec.Command(engineBinaryName(env.engine), "volume", "rm", "-f", shared).Run()
 	})
 
-	mount := fmt.Sprintf(`List(new Mount {
-      type = "volume"
-      source = "%s"
-      target = "/data"
-      externalVolume = true
-    })`, shared)
-	writeVolumeStackConfig(t, cfg, root, env.engine, stack, mount)
+	declaration := fmt.Sprintf(`volumes { ["data"] { ownership = "external"; name = "%s" } }`, shared)
+	writeVolumeStackConfig(t, cfg, root, env.engine, stack, declaration, `mounts { new VolumeMount { volume = "data"; target = "/data" } }`)
 	cleanupStack(t, bin, cfg, stack)
 
 	runDill(t, true, bin, "-f", cfg, "--timeout", testTimeout(), "up")
@@ -456,7 +451,7 @@ func TestDillComposeStyleVolumeReused(t *testing.T) {
 	runEngine(t, env.engine, "run", "--rm", "-v", volume+":/data",
 		"docker.io/library/busybox:1.36", "sh", "-c", "echo migrated > /data/marker")
 
-	writeVolumeStackConfig(t, cfg, root, env.engine, stack, `List("data:/data")`)
+	writeVolumeStackConfig(t, cfg, root, env.engine, stack, `volumes { ["data"] {} }`, `mounts { new VolumeMount { volume = "data"; target = "/data" } }`)
 	cleanupStack(t, bin, cfg, stack)
 	runDill(t, true, bin, "-f", cfg, "--timeout", testTimeout(), "up")
 
@@ -596,7 +591,7 @@ config {
       }
       command = List("sh", "-c", "echo ready > /tmp/ready; trap 'exit 0' TERM; while true; do sleep 1; done")
       healthcheck {
-        test = "test -f /tmp/ready"
+        test = new ShellTest { script = "test -f /tmp/ready" }
         interval = 1.s
         timeout = 1.s
         retries = 30
@@ -622,10 +617,10 @@ config {
     ["app"] {
       image = "docker.io/library/busybox:1.36"
       pullPolicy = "missing"
-      ports = List("127.0.0.1:0:8080")
+      ports { new Port { target = 8080; published = 0; hostIp = "127.0.0.1" } }
       command = List("sh", "-c", "mkdir -p /www; echo hello > /www/index.html; echo alpha; echo beta; echo ready > /tmp/ready; httpd -f -p 8080 -h /www")
       healthcheck {
-        test = "test -f /tmp/ready"
+        test = new ShellTest { script = "test -f /tmp/ready" }
         interval = 1.s
         timeout = 1.s
         retries = 30
@@ -687,7 +682,7 @@ config {
     ["app"] {
       image = "docker.io/library/busybox:1.36"
       pullPolicy = "missing"
-      dependsOn = List("dep")
+      dependsOn { new Dependency { service = "dep" } }
       command = List("sleep", "300")
     }%s
   }
@@ -698,7 +693,7 @@ config {
 	}
 }
 
-func writeVolumeStackConfig(t *testing.T, path, root, engine, stack, volumes string) {
+func writeVolumeStackConfig(t *testing.T, path, root, engine, stack, declarations, mounts string) {
 	t.Helper()
 	schema := filepath.ToSlash(filepath.Join(root, "dill.pkl"))
 	body := fmt.Sprintf(`amends "%s"
@@ -706,16 +701,17 @@ func writeVolumeStackConfig(t *testing.T, path, root, engine, stack, volumes str
 config {
   name = "%s"
   engine = "%s"
+  %s
   services {
     ["app"] {
       image = "docker.io/library/busybox:1.36"
       pullPolicy = "missing"
-      volumes = %s
+      %s
       command = List("sh", "-c", "trap 'exit 0' TERM; while true; do sleep 1; done")
     }
   }
 }
-`, schema, stack, engine, volumes)
+`, schema, stack, engine, declarations, mounts)
 	if err := os.WriteFile(path, []byte(body), 0o644); err != nil {
 		t.Fatal(err)
 	}
@@ -730,14 +726,17 @@ func writeVolumeConfig(t *testing.T, path, root, engine, stack string) {
 config {
   name = "%s"
   engine = "%s"
+  volumes {
+    ["%s"] {}
+  }
   services {
     ["app"] {
       image = "docker.io/library/busybox:1.36"
       pullPolicy = "missing"
-      volumes = List("%s:/data")
+      mounts { new VolumeMount { volume = "%s"; target = "/data" } }
       command = List("sh", "-c", "echo ready > /tmp/ready; trap 'exit 0' TERM; while true; do sleep 1; done")
       healthcheck {
-        test = "test -f /tmp/ready"
+        test = new ShellTest { script = "test -f /tmp/ready" }
         interval = 1.s
         timeout = 1.s
         retries = 30
@@ -745,7 +744,7 @@ config {
     }
   }
 }
-`, schema, stack, engine, volume)
+`, schema, stack, engine, volume, volume)
 	if err := os.WriteFile(path, []byte(body), 0o644); err != nil {
 		t.Fatal(err)
 	}

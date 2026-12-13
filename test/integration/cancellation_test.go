@@ -62,7 +62,7 @@ config {
       pullPolicy = "missing"
       command = List("sh", "-c", "trap 'exit 0' TERM; while true; do sleep 1; done")
       healthcheck {
-        test = "false"
+        test = new ShellTest { script = "false" }
         interval = 30.s
         timeout = 1.s
         retries = 10
