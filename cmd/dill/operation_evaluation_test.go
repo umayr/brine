@@ -27,7 +27,7 @@ func TestOperationMachineLoadSubprocessCategories(t *testing.T) {
 		exit                      int
 		timeout                   string
 	}{
-		{"invalid graph", `printf '%s' '{"config":{"name":"app","engine":"docker","services":{"web":{"image":"busybox","dependsOn":["MISSING_SENTINEL"]}}}}'`, "invalid_input", "INVALID_INPUT", 2, "2s"},
+		{"invalid graph", `printf '%s' '{"config":{"name":"app","engine":"docker","services":{"web":{"image":"busybox","dependsOn":[{"service":"MISSING_SENTINEL","condition":"ready"}]}}}}'`, "invalid_input", "INVALID_INPUT", 2, "2s"},
 		{"evaluator failure", `printf DIAGNOSTIC_SENTINEL >&2; exit 1`, "failed", "OPERATION_FAILED", 1, "2s"},
 		{"cancelled evaluator", `exec sleep 30`, "cancelled", "CANCELLED", 1, "100ms"},
 		{"decoded secret grants", `printf '%s' '{"config":{"name":"app","engine":"docker","services":{"web":{"image":"busybox","secrets":[{"name":"SECRET_SENTINEL","target":"/run/secrets/value","uid":0,"gid":0,"mode":256}]}}}}'`, "failed", "SECRET_UNAVAILABLE", 1, "2s"},

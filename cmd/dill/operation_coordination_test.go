@@ -439,7 +439,7 @@ func TestQualifiedUnsupportedInvocationsHaveNoEngineAccess(t *testing.T) {
 	}
 }
 func TestQualifiedInvalidConfigNoSocketOrStateAccess(t *testing.T) {
-	for _, scenario := range []string{"pull", "bind", "external", "anonymous", "network", "devices", "capabilities", "tmpfs"} {
+	for _, scenario := range []string{"pull", "bind", "external", "network", "devices", "capabilities", "tmpfs"} {
 		t.Run(scenario, func(t *testing.T) {
 			fixture := newCoordinatedDocker(t, false)
 			cfg := syntheticConfig()
@@ -447,11 +447,10 @@ func TestQualifiedInvalidConfigNoSocketOrStateAccess(t *testing.T) {
 			case "pull":
 				cfg.Services["web"].PullPolicy = "missing"
 			case "bind":
-				cfg.Services["web"].Volumes = []json.RawMessage{json.RawMessage(`"/synthetic-private:/data"`)}
+				cfg.Services["web"].Mounts = []json.RawMessage{json.RawMessage(`{"type":"bind","source":"/synthetic-private","target":"/data"}`)}
 			case "external":
-				cfg.Services["web"].Volumes = []json.RawMessage{json.RawMessage(`{"type":"volume","source":"external-private","target":"/data","external":true}`)}
-			case "anonymous":
-				cfg.Services["web"].Volumes = []json.RawMessage{json.RawMessage(`"/data"`)}
+				declareVolumes(cfg, map[string]config.VolumeDeclaration{"external-private": {Ownership: config.VolumeExternal, Name: "external-private"}})
+				cfg.Services["web"].Mounts = []json.RawMessage{json.RawMessage(`{"type":"volume","volume":"external-private","target":"/data"}`)}
 			case "network":
 				cfg.Services["web"].NetworkMode = "host"
 			case "devices":
@@ -459,7 +458,7 @@ func TestQualifiedInvalidConfigNoSocketOrStateAccess(t *testing.T) {
 			case "capabilities":
 				cfg.Services["web"].CapAdd = []string{"SYS_ADMIN"}
 			case "tmpfs":
-				cfg.Services["web"].Volumes = []json.RawMessage{json.RawMessage(`{"type":"tmpfs","target":"/data"}`)}
+				cfg.Services["web"].Mounts = []json.RawMessage{json.RawMessage(`{"type":"tmpfs","target":"/data"}`)}
 			}
 			useSyntheticConfig(t, cfg)
 			result, code, _ := captureOperation(t, "", fixture.args("up"))
@@ -504,7 +503,7 @@ func TestQualifiedForeignResourcesFailBeforeAnyHTTPWrite(t *testing.T) {
 				fixture.foreignNetwork = true
 			} else {
 				fixture.foreignVolume = true
-				cfg.Services["web"].Volumes = []json.RawMessage{json.RawMessage(`"data:/data"`)}
+				mountDataVolume(cfg, "web")
 			}
 			fixture.mu.Unlock()
 			useSyntheticConfig(t, cfg)
@@ -568,7 +567,7 @@ func TestQualifiedCensusRejectsActualUnsupportedLegacyWorkload(t *testing.T) {
 				cfg := syntheticConfig()
 				cfg.Services["web"].Image = "synthetic:new-safe-desired"
 				if kind == "image-volumes" || kind == "safe-old-image-owned-volume" {
-					cfg.Services["web"].Volumes = []json.RawMessage{json.RawMessage(`"data:/data"`)}
+					mountDataVolume(cfg, "web")
 				}
 				useSyntheticConfig(t, cfg)
 				args := fixture.args(name)

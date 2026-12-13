@@ -41,14 +41,16 @@ func TestProjectUpdateInputDeniesUnsupportedFeatures(t *testing.T) {
 		"secrets":          func(c *config.DillConfig) { c.Secrets = []config.SecretRequirement{{Name: "fixture"}} },
 		"declared volumes": func(c *config.DillConfig) { c.Volumes = map[string]config.VolumeDeclaration{"data": {}} },
 		"mount": func(c *config.DillConfig) {
-			c.Services["api"].Volumes = []json.RawMessage{json.RawMessage(`"/fixture/source:/mnt"`)}
+			c.Services["api"].Mounts = []json.RawMessage{json.RawMessage(`{"type":"bind","source":"/fixture/source","target":"/mnt"}`)}
 		},
 		"env": func(c *config.DillConfig) {
 			c.Services["api"].Environment = map[string]string{"TOKEN": "synthetic-sentinel"}
 		},
-		"command":             func(c *config.DillConfig) { c.Services["api"].Command = []string{"synthetic-sentinel"} },
-		"dependency":          func(c *config.DillConfig) { c.Services["api"].DependsOn = []string{"web"} },
-		"ports":               func(c *config.DillConfig) { c.Services["api"].Ports = []json.RawMessage{json.RawMessage(`"80:80"`)} },
+		"command":    func(c *config.DillConfig) { c.Services["api"].Command = []string{"synthetic-sentinel"} },
+		"dependency": func(c *config.DillConfig) { c.Services["api"].DependsOn = []string{"web"} },
+		"ports": func(c *config.DillConfig) {
+			c.Services["api"].Ports = []json.RawMessage{json.RawMessage(`{"target":80,"published":80}`)}
+		},
 		"privileged":          func(c *config.DillConfig) { c.Services["api"].Privileged = true },
 		"tag":                 func(c *config.DillConfig) { c.Services["api"].Image = "docker.io/library/alpine:3.22" },
 		"noncanonical digest": func(c *config.DillConfig) { c.Services["api"].Image = strings.TrimPrefix(pinned, "docker.io/library/") },

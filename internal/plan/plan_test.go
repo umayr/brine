@@ -399,9 +399,10 @@ func TestDiffConfigs_imageNameChangedWins(t *testing.T) {
 
 func TestDiffConfigs_stackScopedVolumeMatches(t *testing.T) {
 	svc := &config.Service{
-		Image:   "app:latest",
-		BaseDir: "/tmp",
-		Volumes: []json.RawMessage{json.RawMessage(`"data:/data"`)},
+		Image:           "app:latest",
+		BaseDir:         "/tmp",
+		DeclaredVolumes: map[string]config.VolumeDeclaration{"data": {Ownership: config.VolumeManaged}},
+		Mounts:          []json.RawMessage{json.RawMessage(`{"type":"volume","volume":"data","target":"/data"}`)},
 	}
 	live := &orchestrator.LiveConfig{
 		Image:   "app:latest",
@@ -420,9 +421,10 @@ func TestDiffConfigs_stackScopedVolumeMatches(t *testing.T) {
 
 func TestDiffConfigs_externalVolumeMatches(t *testing.T) {
 	svc := &config.Service{
-		Image:   "app:latest",
-		BaseDir: "/tmp",
-		Volumes: []json.RawMessage{json.RawMessage(`{"type":"volume","source":"shared","target":"/data","externalVolume":true}`)},
+		Image:           "app:latest",
+		BaseDir:         "/tmp",
+		DeclaredVolumes: map[string]config.VolumeDeclaration{"shared": {Ownership: config.VolumeExternal, Name: "shared"}},
+		Mounts:          []json.RawMessage{json.RawMessage(`{"type":"volume","volume":"shared","target":"/data"}`)},
 	}
 	live := &orchestrator.LiveConfig{
 		Image:   "app:latest",

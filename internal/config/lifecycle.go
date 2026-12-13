@@ -25,27 +25,16 @@ type Hook struct {
 }
 
 // MatchedJobs returns jobs in declaration order for an event and change.
-// Create and update aliases correspond to create and replace respectively.
 func MatchedJobs(h *LifecycleHooks, phase, change string) []string {
 	if h == nil {
 		return nil
 	}
-	var canonical, alias []Hook
+	var canonical []Hook
 	switch phase {
 	case "beforeUp":
 		canonical = h.BeforeUp
-		if change == "create" {
-			alias = h.BeforeCreate
-		} else if change == "replace" {
-			alias = h.BeforeUpdate
-		}
 	case "afterUp":
 		canonical = h.AfterUp
-		if change == "create" {
-			alias = h.AfterCreate
-		} else if change == "replace" {
-			alias = h.AfterUpdate
-		}
 	case "beforeDown":
 		canonical = h.BeforeDown
 	case "afterDown":
@@ -59,22 +48,15 @@ func MatchedJobs(h *LifecycleHooks, phase, change string) []string {
 			jobs = append(jobs, hook.Job)
 		}
 	}
-	for _, hook := range alias {
-		jobs = append(jobs, hook.Job)
-	}
 	return jobs
 }
 
-// LifecycleHooks holds the canonical events and their compatibility aliases.
+// LifecycleHooks holds the lifecycle events.
 type LifecycleHooks struct {
-	BeforeUp     []Hook `json:"beforeUp"`
-	AfterUp      []Hook `json:"afterUp"`
-	BeforeDown   []Hook `json:"beforeDown"`
-	AfterDown    []Hook `json:"afterDown"`
-	BeforeCreate []Hook `json:"beforeCreate"`
-	AfterCreate  []Hook `json:"afterCreate"`
-	BeforeUpdate []Hook `json:"beforeUpdate"`
-	AfterUpdate  []Hook `json:"afterUpdate"`
+	BeforeUp   []Hook `json:"beforeUp"`
+	AfterUp    []Hook `json:"afterUp"`
+	BeforeDown []Hook `json:"beforeDown"`
+	AfterDown  []Hook `json:"afterDown"`
 }
 
 func validateLifecycle(cfg *DillConfig) error {
@@ -91,6 +73,12 @@ func validateLifecycle(cfg *DillConfig) error {
 		}
 		if j.PullPolicy != "" && j.PullPolicy != "always" && j.PullPolicy != "missing" && j.PullPolicy != "never" {
 			return fmt.Errorf("job %q: invalid pullPolicy", name)
+		}
+		if err := distinctNames(j.DependsOn); err != nil {
+			return fmt.Errorf("job %q dependsOn: %w", name, err)
+		}
+		if err := distinctNames(j.AfterJobs); err != nil {
+			return fmt.Errorf("job %q afterJobs: %w", name, err)
 		}
 		for _, dep := range j.DependsOn {
 			if cfg.Services[dep] == nil {
@@ -120,7 +108,7 @@ func validateLifecycle(cfg *DillConfig) error {
 			name  string
 			hooks []Hook
 			up    bool
-		}{{"beforeUp", h.BeforeUp, true}, {"afterUp", h.AfterUp, true}, {"beforeDown", h.BeforeDown, false}, {"afterDown", h.AfterDown, false}, {"beforeCreate", h.BeforeCreate, false}, {"afterCreate", h.AfterCreate, false}, {"beforeUpdate", h.BeforeUpdate, false}, {"afterUpdate", h.AfterUpdate, false}}
+		}{{"beforeUp", h.BeforeUp, true}, {"afterUp", h.AfterUp, true}, {"beforeDown", h.BeforeDown, false}, {"afterDown", h.AfterDown, false}}
 		for _, g := range groups {
 			for _, hook := range g.hooks {
 				if cfg.Jobs[hook.Job] == nil {
@@ -175,6 +163,21 @@ func validateLifecycle(cfg *DillConfig) error {
 		if err := visit(n); err != nil {
 			return err
 		}
+	}
+	return nil
+}
+
+// distinctNames mirrors Listing<ResourceName>(isDistinct).
+func distinctNames(names []string) error {
+	seen := map[string]bool{}
+	for _, n := range names {
+		if len(n) > 255 || !resourceName.MatchString(n) {
+			return fmt.Errorf("invalid name %q", n)
+		}
+		if seen[n] {
+			return fmt.Errorf("duplicate %q", n)
+		}
+		seen[n] = true
 	}
 	return nil
 }

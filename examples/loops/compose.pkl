@@ -11,7 +11,9 @@ config {
   services {
     for (i in IntSeq(1, 3)) {
       ["cache-node-\(i)"] = (baseCache) {
-        ports = List("637\(i):6379")
+        ports {
+          new Port { target = 6379; published = 6370 + i }
+        }
       }
     }
   }

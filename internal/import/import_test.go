@@ -129,13 +129,19 @@ volumes:
 				Devices     []struct{ HostPath, ContainerPath, Permissions string }
 				Image       string            `json:"image"`
 				Environment map[string]string `json:"environment"`
-				Ports       []string          `json:"ports"`
-				Volumes     []struct {
+				Ports       []struct {
+					Target    int    `json:"target"`
+					Published int    `json:"published"`
+					Protocol  string `json:"protocol"`
+					HostIP    string `json:"hostIp"`
+				} `json:"ports"`
+				Mounts []struct {
 					Type     string `json:"type"`
+					Volume   string `json:"volume"`
 					Source   string `json:"source"`
 					Target   string `json:"target"`
 					ReadOnly bool   `json:"readOnly"`
-				} `json:"volumes"`
+				} `json:"mounts"`
 			} `json:"services"`
 		} `json:"config"`
 	}
@@ -144,8 +150,8 @@ volumes:
 	}
 	s := result.Config.Services["web"]
 	seed := result.Config.Services["seed"]
-	if d := result.Config.Volumes["db"]; d.Name != "existing-db" || d.Ownership != "external" || len(seed.Volumes) != 1 || seed.Volumes[0].Type != "volume" || seed.Volumes[0].Source != "db" || !seed.Volumes[0].ReadOnly {
-		t.Fatalf("incorrect external volume: %+v %+v", d, seed.Volumes)
+	if d := result.Config.Volumes["db"]; d.Name != "existing-db" || d.Ownership != "external" || len(seed.Mounts) != 1 || seed.Mounts[0].Type != "volume" || seed.Mounts[0].Volume != "db" || !seed.Mounts[0].ReadOnly {
+		t.Fatalf("incorrect external volume: %+v %+v", d, seed.Mounts)
 	}
 	if len(s.Command) != 2 || s.Command[1] != "echo hello" || len(s.Entrypoint) != 1 || s.Entrypoint[0] != "sh" || s.Restart != "on-failure" || s.Labels["purpose"] != "fixture" || s.User != "1000:1000" {
 		t.Fatalf("incorrect service fields: %+v", s)
@@ -161,7 +167,7 @@ volumes:
 	if len(s.DependsOn) != 2 || s.DependsOn[0].Service != "seed" || s.DependsOn[0].Condition != "completed" || s.DependsOn[1].Service != "worker" || s.DependsOn[1].Condition != "healthy" || len(worker.DependsOn) != 1 || worker.DependsOn[0].Condition != "started" || worker.Healthcheck == nil || strings.Join(worker.Healthcheck.Test, " ") != "CMD echo ok" || worker.Healthcheck.Retries != 2 {
 		t.Fatalf("incorrect translated dependencies or healthcheck: web=%+v worker=%+v", s, worker)
 	}
-	if s.Image != "nginx:alpine" || s.Environment["A"] != "some value" || s.Environment["Z"] != `slash\(not_interpolation)` || len(s.Ports) != 1 || len(s.Volumes) != 1 || s.Volumes[0].Source != "/tmp/source" || !s.Volumes[0].ReadOnly {
+	if s.Image != "nginx:alpine" || s.Environment["A"] != "some value" || s.Environment["Z"] != `slash\(not_interpolation)` || len(s.Ports) != 1 || len(s.Mounts) != 1 || s.Mounts[0].Type != "bind" || s.Mounts[0].Source != "/tmp/source" || !s.Mounts[0].ReadOnly {
 		t.Fatalf("wrong config: %+v", s)
 	}
 }

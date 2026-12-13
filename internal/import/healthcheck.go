@@ -96,14 +96,20 @@ func (h *importedHealthcheck) render(b *strings.Builder) {
 	if h == nil {
 		return
 	}
-	b.WriteString("      healthcheck {\n        test = List(")
-	for i, arg := range h.test {
-		if i > 0 {
-			b.WriteString(", ")
+	b.WriteString("      healthcheck {\n")
+	switch h.test[0] {
+	case "CMD-SHELL":
+		fmt.Fprintf(b, "        test = new ShellTest { script = %s }\n", pklValue(h.test[1]))
+	default:
+		b.WriteString("        test = new ExecTest { argv { ")
+		for i, arg := range h.test[1:] {
+			if i > 0 {
+				b.WriteString("; ")
+			}
+			b.WriteString(pklValue(arg))
 		}
-		b.WriteString(pklValue(arg))
+		b.WriteString(" } }\n")
 	}
-	b.WriteString(")\n")
 	if h.interval != 0 {
 		fmt.Fprintf(b, "        interval = %d.ns\n", h.interval)
 	}

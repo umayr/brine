@@ -119,7 +119,7 @@ func TestAdapterComparedPreparedImageAtActualCreate(t *testing.T) {
 				}
 				cfg := volumeOnlyConfig()
 				svc := cfg.Services["app"]
-				svc.Volumes = nil
+				svc.Mounts = nil
 				originalRef := svc.Image
 				images := map[string]PreparedImage{"app": {Reference: originalRef, ID: oldID}}
 				if err := enforcer.EnforcePreparedImages(images); err != nil {
@@ -191,7 +191,7 @@ func TestDockerSavedReplacementRetainsFailedStartWithoutCompensation(t *testing.
 				}
 			}))
 			svc := volumeOnlyConfig().Services["app"]
-			svc.Volumes = nil
+			svc.Mounts = nil
 			if variant != "unsupported" {
 				if err := engine.(DisposableVolumeEnforcer).EnforceDisposableVolumes(); err != nil {
 					t.Fatal(err)

@@ -37,17 +37,31 @@ func guardrailAdapterRaw(t *testing.T, adapter string, transport contextTranspor
 	return &DockerEngine{cli: cli}
 }
 func volumeOnlyConfig() *config.DillConfig {
-	return &config.DillConfig{Services: map[string]*config.Service{"app": {Image: "synthetic", PullPolicy: "never", Volumes: []json.RawMessage{json.RawMessage(`"data:/data"`)}}}}
+	decl := map[string]config.VolumeDeclaration{"data": {Ownership: config.VolumeManaged}}
+	return &config.DillConfig{Volumes: decl, Services: map[string]*config.Service{"app": {Image: "synthetic", PullPolicy: "never", DeclaredVolumes: decl, Mounts: []json.RawMessage{json.RawMessage(`{"type":"volume","volume":"data","target":"/data"}`)}}}}
 }
 
 func TestDisposableUnsupportedMountsAndCapabilities(t *testing.T) {
 	for _, engine := range []string{"docker", "podman"} {
-		for _, raw := range []string{`"/missing:/data"`, `"./relative:/data"`, `"/data"`, `{"type":"tmpfs","target":"/data"}`, `{"type":"volume","source":"data","name":"shared","target":"/data"}`, `{"type":"volume","source":"data","externalVolume":true,"target":"/data"}`} {
+		for _, tc := range []struct {
+			raw  string
+			decl config.VolumeDeclaration
+		}{
+			{raw: `{"type":"bind","source":"/missing","target":"/data"}`},
+			{raw: `{"type":"bind","source":"./relative","target":"/data"}`},
+			{raw: `{"type":"tmpfs","target":"/data"}`},
+			{raw: `{"type":"volume","volume":"data","target":"/data"}`, decl: config.VolumeDeclaration{Ownership: config.VolumeManaged, Name: "shared"}},
+			{raw: `{"type":"volume","volume":"data","target":"/data"}`, decl: config.VolumeDeclaration{Ownership: config.VolumeExternal, Name: "shared"}},
+			{raw: `{"type":"volume","volume":"data","target":"/data"}`, decl: config.VolumeDeclaration{Ownership: config.VolumeManaged, Labels: map[string]string{"a": "b"}}},
+		} {
 			cfg := volumeOnlyConfig()
 			cfg.Engine = engine
-			cfg.Services["app"].Volumes = []json.RawMessage{json.RawMessage(raw)}
+			if tc.decl.Ownership != "" {
+				cfg.Volumes["data"] = tc.decl
+			}
+			cfg.Services["app"].Mounts = []json.RawMessage{json.RawMessage(tc.raw)}
 			if !errors.Is(ValidateDisposableConfig(cfg), ErrDisposableUnsupported) {
-				t.Fatalf("%s accepted %s", engine, raw)
+				t.Fatalf("%s accepted %s %+v", engine, tc.raw, tc.decl)
 			}
 		}
 		for _, mode := range []string{"host", "container:other", "service:other", "none"} {

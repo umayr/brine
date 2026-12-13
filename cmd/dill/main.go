@@ -26,7 +26,9 @@ config {
   services {
     ["web"] {
       image = "nginx:alpine"
-      ports = List("8080:80")
+      ports {
+        new Port { target = 80; published = 8080 }
+      }
     }
   }
 }

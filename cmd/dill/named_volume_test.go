@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"testing"
 
+	"github.com/umayr/dill/internal/config"
 	"github.com/umayr/dill/internal/preflight"
 )
 
@@ -13,7 +14,7 @@ func TestNamedAbsentCreateProjectsVolumeEnsure(t *testing.T) {
 	f := newCoordinatedDocker(t, false)
 	f.missingVolume = true
 	cfg := syntheticConfig()
-	cfg.Services["web"].Volumes = []json.RawMessage{json.RawMessage(`"data:/data"`)}
+	mountDataVolume(cfg, "web")
 	useSyntheticConfig(t, cfg)
 	var output bytes.Buffer
 	if err := runNamedPreview(context.Background(), namedPreviewArgs(f, "up"), &output); err != nil {
@@ -44,7 +45,7 @@ func TestNamedLiveMountedVolumeMustExist(t *testing.T) {
 			f.liveNamedVolume = true
 			f.missingVolume = missing
 			cfg := syntheticConfig()
-			cfg.Services["web"].Volumes = []json.RawMessage{json.RawMessage(`"data:/data"`)}
+			mountDataVolume(cfg, "web")
 			useSyntheticConfig(t, cfg)
 			var output bytes.Buffer
 			err := runNamedPreview(context.Background(), namedPreviewArgs(f, "up"), &output)
@@ -66,5 +67,22 @@ func TestNamedLiveMountedVolumeMustExist(t *testing.T) {
 				t.Fatalf("preview wrote %d times", writes)
 			}
 		})
+	}
+}
+
+// mountDataVolume declares a plain managed volume "data" and mounts it at /data
+// in the named services.
+func mountDataVolume(cfg *config.DillConfig, services ...string) {
+	declareVolumes(cfg, map[string]config.VolumeDeclaration{"data": {Ownership: config.VolumeManaged}})
+	for _, name := range services {
+		cfg.Services[name].Mounts = []json.RawMessage{json.RawMessage(`{"type":"volume","volume":"data","target":"/data"}`)}
+	}
+}
+
+// declareVolumes sets the stack-level volume declarations and binds them to every service.
+func declareVolumes(cfg *config.DillConfig, volumes map[string]config.VolumeDeclaration) {
+	cfg.Volumes = volumes
+	for _, svc := range cfg.Services {
+		svc.DeclaredVolumes = volumes
 	}
 }

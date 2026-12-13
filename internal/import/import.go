@@ -156,7 +156,7 @@ func validateConverted(stack string, services map[string]service, declarations m
 			}
 		}
 		for _, p := range s.ports {
-			raw, err := json.Marshal(p)
+			raw, err := json.Marshal(portObject(p))
 			if err != nil {
 				return err
 			}
@@ -164,15 +164,15 @@ func validateConverted(stack string, services map[string]service, declarations m
 		}
 		for _, m := range s.mounts {
 			source := m.source
-			typeName := "bind"
+			cm := config.Mount{Type: "bind", Source: &source, Target: m.target, ReadOnly: m.readOnly}
 			if _, ok := declarations[source]; ok {
-				typeName = "volume"
+				cm = config.Mount{Type: "volume", Volume: &source, Target: m.target, ReadOnly: m.readOnly}
 			}
-			raw, err := json.Marshal(config.Mount{Type: typeName, Source: &source, Target: m.target, ReadOnly: m.readOnly})
+			raw, err := json.Marshal(cm)
 			if err != nil {
 				return err
 			}
-			svc.Volumes = append(svc.Volumes, raw)
+			svc.Mounts = append(svc.Mounts, raw)
 		}
 		cfg.Services[name] = svc
 	}
@@ -469,9 +469,28 @@ func validatePort(p string) error {
 			return fmt.Errorf("port")
 		}
 	}
-	raw, _ := json.Marshal(p)
+	raw, _ := json.Marshal(portObject(p))
 	_, err := config.NormalizePorts([]json.RawMessage{raw})
 	return err
+}
+
+// portObject converts a validated Compose short port, [host_ip:]published:target[/protocol].
+func portObject(spec string) config.Port {
+	port := config.Port{Protocol: "tcp"}
+	base := spec
+	if slash := strings.LastIndexByte(spec, '/'); slash >= 0 {
+		port.Protocol = spec[slash+1:]
+		base = spec[:slash]
+	}
+	parts := strings.Split(base, ":")
+	if len(parts) == 3 {
+		port.HostIP = &parts[0]
+		parts = parts[1:]
+	}
+	published, _ := strconv.Atoi(parts[0])
+	target, _ := strconv.Atoi(parts[1])
+	port.Published, port.Target = &published, target
+	return port
 }
 func pklString(s string) string { return `"` + pklEscape(s) + `"` }
 func render(schema, stack string, services map[string]service, declarations map[string]config.VolumeDeclaration, networks []config.NetworkDeclaration) []byte {
@@ -493,7 +512,7 @@ func render(schema, stack string, services map[string]service, declarations map[
 			fmt.Fprintf(&b, "      containerName = %s\n", pklString(s.containerName))
 		}
 		if len(s.deps) > 0 {
-			b.WriteString("      dependsOn = List(\n")
+			b.WriteString("      dependsOn {\n")
 			for _, edge := range s.deps {
 				fmt.Fprintf(&b, "        new Dependency { service = %s; condition = %s", pklString(edge.service), pklString(string(edge.condition)))
 				if edge.policy.Optional {
@@ -502,9 +521,9 @@ func render(schema, stack string, services map[string]service, declarations map[
 				if edge.policy.OnReplace != "" {
 					fmt.Fprintf(&b, "; onReplace = %s", pklString(edge.policy.OnReplace))
 				}
-				b.WriteString(" },\n")
+				b.WriteString(" }\n")
 			}
-			b.WriteString("      )\n")
+			b.WriteString("      }\n")
 		}
 		s.health.render(&b)
 		s.fields.render(&b)
@@ -528,25 +547,30 @@ func render(schema, stack string, services map[string]service, declarations map[
 			b.WriteString("      }\n")
 		}
 		if len(s.ports) > 0 {
-			b.WriteString("      ports = List(")
-			for i, p := range s.ports {
-				if i > 0 {
-					b.WriteString(", ")
+			b.WriteString("      ports {\n")
+			for _, p := range s.ports {
+				port := portObject(p)
+				fmt.Fprintf(&b, "        new Port { target = %d; published = %d", port.Target, *port.Published)
+				if port.HostIP != nil {
+					fmt.Fprintf(&b, "; hostIp = %s", pklString(*port.HostIP))
 				}
-				b.WriteString(pklString(p))
+				if port.Protocol != "tcp" {
+					fmt.Fprintf(&b, "; protocol = %s", pklString(port.Protocol))
+				}
+				b.WriteString(" }\n")
 			}
-			b.WriteString(")\n")
+			b.WriteString("      }\n")
 		}
 		if len(s.mounts) > 0 {
-			b.WriteString("      volumes = List(\n")
+			b.WriteString("      mounts {\n")
 			for _, m := range s.mounts {
-				mountType := "bind"
 				if _, ok := declarations[m.source]; ok {
-					mountType = "volume"
+					fmt.Fprintf(&b, "        new VolumeMount { volume = %s; target = %s; readOnly = %t }\n", pklString(m.source), pklString(m.target), m.readOnly)
+				} else {
+					fmt.Fprintf(&b, "        new BindMount { source = %s; target = %s; readOnly = %t }\n", pklString(m.source), pklString(m.target), m.readOnly)
 				}
-				fmt.Fprintf(&b, "        new Mount { type = %s; source = %s; target = %s; readOnly = %t },\n", pklString(mountType), pklString(m.source), pklString(m.target), m.readOnly)
 			}
-			b.WriteString("      )\n")
+			b.WriteString("      }\n")
 		}
 		b.WriteString("    }\n")
 	}

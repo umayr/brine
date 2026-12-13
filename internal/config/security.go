@@ -6,6 +6,7 @@ import (
 	"reflect"
 	"sort"
 	"strings"
+	"time"
 )
 
 // SystemLabelPrefix reserves Dill-owned labels, including ownership and
@@ -76,6 +77,14 @@ func ValidateRuntime(cfg *DillConfig) error {
 				return fmt.Errorf("invalid dependency condition")
 			}
 		}
+		switch svc.NetworkMode {
+		case "", "bridge", "host", "none":
+		default:
+			return fmt.Errorf("service %q: networkMode must be bridge, host or none (use networks or networkOwner otherwise)", name)
+		}
+		if err := distinctNames(svc.DependsOn); err != nil {
+			return fmt.Errorf("service %q dependsOn: %w", name, err)
+		}
 		if svc.Entrypoint != nil && (len(svc.Entrypoint) == 0 || svc.Entrypoint[0] == "") {
 			return fmt.Errorf("service %q: entrypoint requires a non-empty executable", name)
 		}
@@ -108,8 +117,8 @@ func ValidateRuntime(cfg *DillConfig) error {
 			return fmt.Errorf("service %q: %w", name, err)
 		}
 		if svc.HealthCheck != nil {
-			if svc.HealthCheck.Retries != nil && *svc.HealthCheck.Retries < 0 {
-				return fmt.Errorf("service %q healthcheck retries: must be non-negative", name)
+			if svc.HealthCheck.Retries != nil && *svc.HealthCheck.Retries < 1 {
+				return fmt.Errorf("service %q healthcheck retries: must be at least 1", name)
 			}
 			for _, field := range []struct {
 				name string
@@ -117,8 +126,12 @@ func ValidateRuntime(cfg *DillConfig) error {
 			}{
 				{"interval", svc.HealthCheck.Interval}, {"timeout", svc.HealthCheck.Timeout}, {"startPeriod", svc.HealthCheck.StartPeriod},
 			} {
-				if _, err := ParsePklDuration(field.raw); err != nil {
+				d, err := ParsePklDuration(field.raw)
+				if err != nil {
 					return fmt.Errorf("service %q healthcheck %s: %w", name, field.name, err)
+				}
+				if field.raw != nil && d < time.Millisecond {
+					return fmt.Errorf("service %q healthcheck %s: must be at least 1ms", name, field.name)
 				}
 			}
 			if _, err := NormalizeHealthCheckTest(svc.HealthCheck.Test); err != nil {

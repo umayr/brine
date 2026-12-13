@@ -21,29 +21,29 @@ func TestUntrustedPklOutputRejectedBeforeEngine(t *testing.T) {
 		{"service field", `{"config":{"services":{"app":{"image":"x","privilegedMode":true}}}}`, `unknown property "privilegedMode"`},
 		{"case variant", `{"config":{"services":{"app":{"image":"x","Image":"y"}}}}`, `unknown property "Image"`},
 		{"port field", `{"config":{"services":{"app":{"image":"x","ports":[{"target":80,"unsupported":true}]}}}}`, `unknown property "unsupported"`},
-		{"mount field", `{"config":{"services":{"app":{"image":"x","volumes":[{"target":"/data","unsupported":true}]}}}}`, `unknown property "unsupported"`},
+		{"mount field", `{"config":{"services":{"app":{"image":"x","mounts":[{"type":"tmpfs","target":"/data","unsupported":true}]}}}}`, `unknown property "unsupported"`},
 		{"empty port protocol", `{"config":{"services":{"app":{"image":"x","ports":[{"target":80,"protocol":""}]}}}}`, `invalid protocol`},
-		{"empty mount type", `{"config":{"services":{"app":{"image":"x","volumes":[{"target":"/data","type":""}]}}}}`, `invalid mount type`},
-		{"duration field", `{"config":{"services":{"app":{"image":"x","healthcheck":{"test":"ok","interval":{"value":1,"unit":"s","unsupported":true}}}}}}`, `unknown property "unsupported"`},
+		{"empty mount type", `{"config":{"services":{"app":{"image":"x","mounts":[{"target":"/data","type":""}]}}}}`, `invalid mount type`},
+		{"duration field", `{"config":{"services":{"app":{"image":"x","healthcheck":{"test":["CMD","ok"],"interval":{"value":1,"unit":"s","unsupported":true}}}}}}`, `unknown property "unsupported"`},
 		{"null command element", `{"config":{"services":{"app":{"image":"x","command":[null]}}}}`, `config.services["app"].command[0]`},
 		{"null environment value", `{"config":{"services":{"app":{"image":"x","environment":{"X":null}}}}}`, `config.services["app"].environment["X"]`},
 		{"null port element", `{"config":{"services":{"app":{"image":"x","ports":[null]}}}}`, `config.services["app"].ports[0]`},
-		{"missing mount target", `{"config":{"services":{"app":{"image":"x","volumes":[{}]}}}}`, `target`},
-		{"missing duration value", `{"config":{"services":{"app":{"image":"x","healthcheck":{"test":"ok","interval":{"unit":"s"}}}}}}`, `value`},
+		{"missing mount target", `{"config":{"services":{"app":{"image":"x","mounts":[{"type":"tmpfs"}]}}}}`, `target`},
+		{"missing duration value", `{"config":{"services":{"app":{"image":"x","healthcheck":{"test":["CMD","ok"],"interval":{"unit":"s"}}}}}}`, `value`},
 		{"missing services", `{"config":{}}`, `config.services`},
 		{"null services", `{"config":{"services":null}}`, `config.services`},
 		{"missing image", `{"config":{"services":{"app":{}}}}`, `.image`},
 		{"empty image", `{"config":{"services":{"app":{"image":""}}}}`, `.image`},
 		{"bad engine", `{"config":{"engine":"invalid","services":{}}}`, `config.engine`},
-		{"dependency cycle closing edge", `{"config":{"services":{"app":{"image":"x","dependsOn":["db"]},"db":{"image":"x","dependsOn":["worker"]},"worker":{"image":"x","dependsOn":["cache","db"]},"cache":{"image":"x"}}}}`, `service "worker" dependsOn[1] references "db"`},
+		{"dependency cycle closing edge", `{"config":{"services":{"app":{"image":"x","dependsOn":[{"service":"db","condition":"ready"}]},"db":{"image":"x","dependsOn":[{"service":"worker","condition":"ready"}]},"worker":{"image":"x","dependsOn":[{"service":"cache","condition":"ready"},{"service":"db","condition":"ready"}]},"cache":{"image":"x"}}}}`, `service "worker" dependsOn[1] references "db"`},
 		{"bad restart", `{"config":{"services":{"app":{"image":"x","restart":"invalid"}}}}`, `.restart`},
 		{"bad pull policy", `{"config":{"services":{"app":{"image":"x","pullPolicy":"invalid"}}}}`, `.pullPolicy`},
-		{"non-string healthcheck argument", `{"config":{"services":{"app":{"image":"x","healthcheck":{"test":["CMD",42]}}}}}`, `service "app": healthcheck.test[1]:`},
+		{"non-string healthcheck argument", `{"config":{"services":{"app":{"image":"x","healthcheck":{"test":["CMD",42]}}}}}`, `service "app": healthcheck test must be a list of strings: healthcheck.test[1]:`},
 		{"missing probe", `{"config":{"services":{"app":{"image":"x","healthcheck":{}}}}}`, `.healthcheck.test`},
-		{"malformed port spec with protocol", `{"config":{"services":{"app":{"image":"x","ports":["127.0.0.1:8080:80:extra/udp"]}}}}`, `invalid port spec "127.0.0.1:8080:80:extra/udp"`},
+		{"port string form", `{"config":{"services":{"app":{"image":"x","ports":["127.0.0.1:8080:80/udp"]}}}}`, `invalid Port object`},
 		{"sub-nanocpu limit", `{"config":{"services":{"app":{"image":"x","cpus":0.001}}}}`, `cpus 0.001 must be at least 0.01`},
-		{"negative retries", `{"config":{"services":{"app":{"image":"x","healthcheck":{"test":"ok","retries":-1}}}}}`, `healthcheck retries`},
-		{"duration overflow", `{"config":{"services":{"app":{"image":"x","healthcheck":{"test":"ok","interval":{"value":1e30,"unit":"s"}}}}}}`, `healthcheck interval`},
+		{"negative retries", `{"config":{"services":{"app":{"image":"x","healthcheck":{"test":["CMD","ok"],"retries":-1}}}}}`, `healthcheck retries`},
+		{"duration overflow", `{"config":{"services":{"app":{"image":"x","healthcheck":{"test":["CMD","ok"],"interval":{"value":1e30,"unit":"s"}}}}}}`, `healthcheck interval`},
 		{"duplicate service", `{"config":{"services":{"app":{"image":"x"},"app":{"image":"y"}}}}`, `duplicate key "app"`},
 		{"duplicate label", `{"config":{"services":{"app":{"image":"x","labels":{"foo":"x","foo":"y"}}}}}`, `duplicate key "foo"`},
 	}
@@ -152,7 +152,7 @@ func TestEffectiveContainerNameCollision(t *testing.T) {
 func TestSupportedSchemaOutputAndExtraModuleFields(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "compose.pkl")
 	body := `output { text = #"""
-{"extraModuleProperty":true,"config":{"name":"demo","engine":"docker","services":{"app":{"image":"busybox","containerName":"custom","restart":"no","pullPolicy":"missing","environment":{"X":"Y"},"volumes":[{"type":"volume","source":"data","target":"/data","readOnly":false,"externalVolume":false,"name":"named"}],"ports":[{"target":80,"published":8080,"protocol":"tcp","hostIp":"127.0.0.1"}],"labels":{"custom":"label"},"dependsOn":[],"command":["echo"],"networkMode":"bridge","healthcheck":{"test":"true","interval":{"value":1,"unit":"s"},"timeout":{"value":1,"unit":"s"},"retries":1,"startPeriod":{"value":1,"unit":"s"}},"user":"1000","init":true,"capAdd":["CHOWN"],"devices":[],"cpuset":[0],"memLimit":536870912,"memReservation":134217728,"cpus":0.5,"cpuShares":512,"pidsLimit":100}}}}
+{"extraModuleProperty":true,"config":{"name":"demo","engine":"docker","services":{"app":{"image":"busybox","containerName":"custom","restart":"no","pullPolicy":"missing","environment":{"X":"Y"},"mounts":[{"type":"bind","source":"/srv/data","target":"/data","readOnly":false}],"ports":[{"target":80,"published":8080,"protocol":"tcp","hostIp":"127.0.0.1"}],"labels":{"custom":"label"},"dependsOn":[],"command":["echo"],"networkMode":"bridge","healthcheck":{"test":["CMD-SHELL","true"],"interval":{"value":1,"unit":"s"},"timeout":{"value":1,"unit":"s"},"retries":1,"startPeriod":{"value":1,"unit":"s"}},"user":"1000","init":true,"capAdd":["CHOWN"],"devices":[],"cpuset":[0],"memLimit":536870912,"memReservation":134217728,"cpus":0.5,"cpuShares":512,"pidsLimit":100}}}}
 """# }
 `
 	if err := os.WriteFile(path, []byte(body), 0600); err != nil {

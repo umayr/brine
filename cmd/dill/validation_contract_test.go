@@ -22,12 +22,11 @@ func TestOfflineValidationEntryPoints(t *testing.T) {
 		t.Fatal(err)
 	}
 	tests := []struct{ name, fields, want string }{
-		{"missing", `dependsOn = List("missing")`, "dependsOn"},
-		{"cycle", `dependsOn = List("app")`, "cycle detected"},
+		{"missing", `dependsOn { new Dependency { service = "missing" } }`, "dependsOn"},
+		{"cycle", `dependsOn { new Dependency { service = "app" } }`, "cycle detected"},
 		{"label", `labels { ["dill.owner"] = "x" }`, "reserved"},
-		{"port", `ports = List("99999:80")`, "port"},
-		{"mount", `volumes = List(":")`, "volume"},
-		{"tmpfs source", `volumes = List(new Mount { type = "tmpfs"; source = "/host"; target = "/data" })`, "tmpfs mounts do not support a source"},
+		{"port", `networkMode = "host"; ports { new Port { target = 80; published = 8080 } }`, "ports cannot be published"},
+		{"mount", `mounts { new VolumeMount { volume = "missing"; target = "/data" } }`, "not declared"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {

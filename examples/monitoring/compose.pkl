@@ -29,12 +29,11 @@ config {
       restart = "unless-stopped"
       networkMode = "host"
       capAdd { "SYS_TIME" }
-      volumes =
-        List(
-          "/proc:/host/proc:ro",
-          "/sys:/host/sys:ro",
-          "/:/rootfs:ro",
-        )
+      mounts {
+        new BindMount { source = "/proc"; target = "/host/proc"; readOnly = true }
+        new BindMount { source = "/sys"; target = "/host/sys"; readOnly = true }
+        new BindMount { source = "/"; target = "/rootfs"; readOnly = true }
+      }
       labels {
         ["monitoring.scrape"] = "true"
         ["monitoring.port"] = "9100"
@@ -44,16 +43,25 @@ config {
     ["prometheus"] {
       image = "prom/prometheus:v2.53.0"
       restart = "unless-stopped"
-      dependsOn = List("node-exporter")
+      dependsOn {
+        new Dependency { service = "node-exporter" }
+      }
       user = "65534:65534"
-      volumes =
-        List(
-          "./prometheus.yml:/etc/prometheus/prometheus.yml:ro",
-          "\(dataDir)/prometheus:/prometheus",
-        )
-      ports = List("\(prometheusPort):\(prometheusPort)")
+      mounts {
+        new BindMount {
+          source = "./prometheus.yml"
+          target = "/etc/prometheus/prometheus.yml"
+          readOnly = true
+        }
+        new BindMount { source = "\(dataDir)/prometheus"; target = "/prometheus" }
+      }
+      ports {
+        new Port { target = prometheusPort; published = prometheusPort }
+      }
       healthcheck {
-        test = List("CMD-SHELL", "wget -qO- http://localhost:\(prometheusPort)/-/ready || exit 1")
+        test = new ShellTest {
+          script = "wget -qO- http://localhost:\(prometheusPort)/-/ready || exit 1"
+        }
         interval = 10.s
         timeout = 5.s
         retries = 5
@@ -67,7 +75,9 @@ config {
     ["grafana"] {
       image = "grafana/grafana:11.1.0"
       restart = "unless-stopped"
-      dependsOn = List("prometheus")
+      dependsOn {
+        new Dependency { service = "prometheus" }
+      }
       user = "472:472"
       environment {
         ["GF_SECURITY_ADMIN_PASSWORD"] = grafanaPassword
@@ -75,15 +85,26 @@ config {
         ["GF_SERVER_ROOT_URL"] = "http://localhost:\(grafanaPort)"
         ["GF_ANALYTICS_REPORTING_ENABLED"] = "false"
       }
-      volumes =
-        List(
-          "\(dataDir)/grafana:/var/lib/grafana",
-          "./grafana/datasources:/etc/grafana/provisioning/datasources:ro",
-          "./grafana/dashboards:/etc/grafana/provisioning/dashboards:ro",
-        )
-      ports = List("\(grafanaPort):\(grafanaPort)")
+      mounts {
+        new BindMount { source = "\(dataDir)/grafana"; target = "/var/lib/grafana" }
+        new BindMount {
+          source = "./grafana/datasources"
+          target = "/etc/grafana/provisioning/datasources"
+          readOnly = true
+        }
+        new BindMount {
+          source = "./grafana/dashboards"
+          target = "/etc/grafana/provisioning/dashboards"
+          readOnly = true
+        }
+      }
+      ports {
+        new Port { target = grafanaPort; published = grafanaPort }
+      }
       healthcheck {
-        test = List("CMD-SHELL", "wget -qO- http://localhost:\(grafanaPort)/api/health || exit 1")
+        test = new ShellTest {
+          script = "wget -qO- http://localhost:\(grafanaPort)/api/health || exit 1"
+        }
         interval = 10.s
         timeout = 5.s
         retries = 5

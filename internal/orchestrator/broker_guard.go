@@ -14,7 +14,7 @@ type BrokerResourceEnforcer interface {
 }
 
 func validateBrokerService(s *config.Service) error {
-	if s == nil || s.RequiresPrivilege() || len(s.Entrypoint) > 0 || len(s.DeclaredVolumes) > 0 || len(s.Conditions) > 0 || s.Hooks != nil || s.PullPolicy != "never" || s.NetworkMode != "" || len(s.Networks) > 0 || len(s.Devices) > 0 || len(s.CapAdd) > 0 {
+	if s == nil || s.RequiresPrivilege() || len(s.Entrypoint) > 0 || config.HasCustomVolumes(s.DeclaredVolumes) || len(s.Conditions) > 0 || s.Hooks != nil || s.PullPolicy != "never" || s.NetworkMode != "" || len(s.Networks) > 0 || len(s.Devices) > 0 || len(s.CapAdd) > 0 {
 		return brokersecret.ErrUnsupported
 	}
 	mounts, err := s.NormalizedVolumes()
@@ -29,7 +29,7 @@ func validateBrokerService(s *config.Service) error {
 	return nil
 }
 func ValidateBrokerConfig(cfg *config.DillConfig, m *brokersecret.Materialized) error {
-	if cfg == nil || m == nil || len(cfg.Jobs) != 0 || len(cfg.Volumes) != 0 {
+	if cfg == nil || m == nil || len(cfg.Jobs) != 0 || config.HasCustomVolumes(cfg.Volumes) {
 		return brokersecret.ErrUnsupported
 	}
 	if _, _, err := m.References(cfg, false); err != nil {

@@ -18,7 +18,7 @@ local password = read?("env:REDIS_PASSWORD") ?? "redispass"
 
 // Shared healthcheck — closes over `password` from the enclosing scope.
 local function redisHealthCheck(port: Int) = new HealthCheck {
-  test = List("CMD", "redis-cli", "-p", "\(port)", "-a", password, "ping")
+  test = new ExecTest { argv { "redis-cli"; "-p"; "\(port)"; "-a"; password; "ping" } }
   interval = 5.s
   timeout = 3.s
   retries = 5
@@ -36,7 +36,9 @@ local primary = new Service {
       "--port",
       "\(primaryPort)",
     )
-  ports = List("\(primaryPort):\(primaryPort)")
+  ports {
+    new Port { target = primaryPort; published = primaryPort }
+  }
   healthcheck = redisHealthCheck(primaryPort)
   labels {
     ["redis.role"] = "primary"
@@ -49,7 +51,9 @@ local primary = new Service {
 local function replica(n: Int) = new Service {
   image = "redis:7-alpine"
   restart = "unless-stopped"
-  dependsOn = List("redis-primary")
+  dependsOn {
+    new Dependency { service = "redis-primary" }
+  }
   command =
     List(
       "redis-server",
@@ -63,7 +67,9 @@ local function replica(n: Int) = new Service {
       "--port",
       "\(baseReplicaPort + n - 1)",
     )
-  ports = List("\(baseReplicaPort + n - 1):\(baseReplicaPort + n - 1)")
+  ports {
+    new Port { target = baseReplicaPort + n - 1; published = baseReplicaPort + n - 1 }
+  }
   healthcheck = redisHealthCheck(baseReplicaPort + n - 1)
   labels {
     ["redis.role"] = "replica"

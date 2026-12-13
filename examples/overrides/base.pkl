@@ -2,10 +2,15 @@ amends "../../dill.pkl"
 
 config {
   engine = "podman"
+  volumes {
+    ["db-data"] {}
+  }
   services {
     ["database"] {
       image = "postgres:15"
-      volumes = List("db-data:/var/lib/postgresql/data")
+      mounts {
+        new VolumeMount { volume = "db-data"; target = "/var/lib/postgresql/data" }
+      }
     }
   }
 }

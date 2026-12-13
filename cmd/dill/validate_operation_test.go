@@ -24,7 +24,7 @@ func TestValidateOperationV1(t *testing.T) {
 		exit                          int
 	}{
 		{"valid", "amends \"" + filepath.ToSlash(schema) + "\"\nconfig { name = \"demo\"; services { [\"app\"] { image = \"example\" } } }\n", "succeeded", "demo", 0},
-		{"invalid", "amends \"" + filepath.ToSlash(schema) + "\"\nconfig { services { [\"app\"] { image = \"example\"; dependsOn = List(\"missing\") } } }\n", "invalid_input", "", 2},
+		{"invalid", "amends \"" + filepath.ToSlash(schema) + "\"\nconfig { services { [\"app\"] { image = \"example\"; dependsOn { new Dependency { service = \"missing\" } } } } }\n", "invalid_input", "", 2},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
