@@ -455,7 +455,7 @@ func TestQualifiedInvalidConfigNoSocketOrStateAccess(t *testing.T) {
 			case "network":
 				cfg.Services["web"].NetworkMode = "host"
 			case "devices":
-				cfg.Services["web"].Devices = []string{"/synthetic/device"}
+				cfg.Services["web"].Devices = []config.Device{{HostPath: "/dev/synthetic"}}
 			case "capabilities":
 				cfg.Services["web"].CapAdd = []string{"SYS_ADMIN"}
 			case "tmpfs":

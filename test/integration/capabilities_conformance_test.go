@@ -58,7 +58,7 @@ func TestConformanceCapabilitiesPreflight(t *testing.T) {
 		}
 	})
 	for _, tc := range []struct{ name, field, diagnostic string }{
-		{"device", `devices = List("/dev/null:/dev/null")`, "device mappings"},
+		{"device", `devices { new { hostPath = "/dev/null" } }`, "device mappings"},
 		{"network", `networkMode = "container:other"`, "network mode"},
 		{"port", `ports = List("80")`, "unpublished port"},
 	} {

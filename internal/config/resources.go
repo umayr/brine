@@ -3,9 +3,10 @@ package config
 import (
 	"errors"
 	"fmt"
+	"math"
 	"math/big"
 	"regexp"
-	"strings"
+	"strconv"
 )
 
 // ResourceLimits is the normalized resource configuration for a service.
@@ -24,88 +25,53 @@ func (r ResourceLimits) IsZero() bool {
 		r.CPUShares == 0 && r.PidsLimit == 0
 }
 
-// NormalizeResources parses the Compose-style resource fields into engine units.
+// NormalizeResources validates the typed resource fields and converts them to engine units.
 func NormalizeResources(svc *Service) (ResourceLimits, error) {
 	var r ResourceLimits
 
-	if svc.MemLimit != "" {
-		n, err := ParseBytes(svc.MemLimit)
-		if err != nil {
-			return r, fmt.Errorf("memLimit: %w", err)
+	if svc.MemLimit != nil {
+		if *svc.MemLimit < minMemoryBytes {
+			return r, fmt.Errorf("memLimit must be at least 6 MiB")
 		}
-		r.Memory = n
+		r.Memory = *svc.MemLimit
 	}
-	if svc.MemReservation != "" {
-		n, err := ParseBytes(svc.MemReservation)
-		if err != nil {
-			return r, fmt.Errorf("memReservation: %w", err)
+	if svc.MemReservation != nil {
+		if *svc.MemReservation <= 0 {
+			return r, fmt.Errorf("memReservation must be positive")
 		}
-		r.MemoryReservation = n
+		if svc.MemLimit != nil && *svc.MemReservation > *svc.MemLimit {
+			return r, fmt.Errorf("memReservation must not exceed memLimit")
+		}
+		r.MemoryReservation = *svc.MemReservation
 	}
-	if svc.CPUs != "" {
-		n, err := parseScaledDecimal(strings.TrimSpace(svc.CPUs), 1_000_000_000)
-		// A sub-nanocpu positive value is also below the quota floor.
-		// Report that same floor rather than the parser's unit size.
-		if err != nil && !errors.Is(err, errBelowResourceUnit) {
-			return r, fmt.Errorf("cpus %q: %w", svc.CPUs, err)
+	if svc.CPUs != nil {
+		cpus := *svc.CPUs
+		if math.IsNaN(cpus) || math.IsInf(cpus, 0) || cpus < minCPUs {
+			return r, fmt.Errorf("cpus %v must be at least 0.01", cpus)
+		}
+		// Convert through the shortest decimal form so 0.33333 is not 0.33332999...
+		n, err := parseScaledDecimal(strconv.FormatFloat(cpus, 'f', -1, 64), 1_000_000_000)
+		if err != nil {
+			return r, fmt.Errorf("cpus %v: %w", cpus, err)
 		}
 		// Both engines enforce CPU limits using a 100000-microsecond
 		// period and an integer quota. Normalize to that shared precision
 		// before hashing, creating containers, or comparing live state.
 		r.NanoCPUs = n / 10_000 * 10_000
-		if r.NanoCPUs == 0 {
-			return r, fmt.Errorf("cpus %q must be at least 0.00001", svc.CPUs)
-		}
 	}
 	if svc.CPUShares != nil {
-		if *svc.CPUShares < 0 {
-			return r, fmt.Errorf("cpuShares must be >= 0")
+		if *svc.CPUShares < minCPUShares || *svc.CPUShares > maxCPUShares {
+			return r, fmt.Errorf("cpuShares must be between 2 and 262144")
 		}
 		r.CPUShares = int64(*svc.CPUShares)
 	}
 	if svc.PidsLimit != nil {
-		if *svc.PidsLimit < -1 {
-			return r, fmt.Errorf("pidsLimit must be >= -1")
+		if *svc.PidsLimit != -1 && *svc.PidsLimit <= 0 {
+			return r, fmt.Errorf("pidsLimit must be -1 or positive")
 		}
 		r.PidsLimit = int64(*svc.PidsLimit)
 	}
 	return r, nil
-}
-
-// ParseBytes parses a Docker-style size string (512m, 1g, 1.5g, 1024, 1KiB).
-func ParseBytes(s string) (int64, error) {
-	raw := strings.TrimSpace(strings.ToLower(s))
-	if raw == "" {
-		return 0, fmt.Errorf("empty size")
-	}
-
-	mult := int64(1)
-	suffixes := []struct {
-		suffix string
-		mult   int64
-	}{
-		{"kib", 1 << 10}, {"mib", 1 << 20}, {"gib", 1 << 30}, {"tib", 1 << 40},
-		{"kb", 1 << 10}, {"mb", 1 << 20}, {"gb", 1 << 30}, {"tb", 1 << 40},
-		{"ki", 1 << 10}, {"mi", 1 << 20}, {"gi", 1 << 30}, {"ti", 1 << 40},
-		{"k", 1 << 10}, {"m", 1 << 20}, {"g", 1 << 30}, {"t", 1 << 40},
-		{"b", 1},
-	}
-	num := raw
-	for _, sf := range suffixes {
-		if strings.HasSuffix(raw, sf.suffix) {
-			num = strings.TrimSpace(strings.TrimSuffix(raw, sf.suffix))
-			mult = sf.mult
-			break
-		}
-	}
-	if num == "" {
-		return 0, fmt.Errorf("invalid size %q", s)
-	}
-	n, err := parseScaledDecimal(num, mult)
-	if err != nil {
-		return 0, fmt.Errorf("size %q: %w", s, err)
-	}
-	return n, nil
 }
 
 // Resource quantities use decimal notation, not fractions, hexadecimal, or

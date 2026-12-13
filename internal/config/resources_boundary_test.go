@@ -9,9 +9,8 @@ func TestResourceBoundaryEquivalence(t *testing.T) {
 		a, b Service
 		want ResourceLimits
 	}{
-		{"memory units", Service{MemLimit: "1g", MemReservation: "512m"}, Service{MemLimit: "1024m", MemReservation: "536870912"}, ResourceLimits{Memory: 1 << 30, MemoryReservation: 1 << 29}},
-		{"cpu precision", Service{CPUs: "1.000009999"}, Service{CPUs: "1"}, ResourceLimits{NanoCPUs: 1000000000}},
-		{"zero shares and pids", Service{CPUShares: intPointer(0), PidsLimit: intPointer(0)}, Service{}, ResourceLimits{}},
+		{"cpu precision", Service{CPUs: f64(1.000009999)}, Service{CPUs: f64(1)}, ResourceLimits{NanoCPUs: 1000000000}},
+		{"memory", Service{MemLimit: i64(1 << 30), MemReservation: i64(1 << 29)}, Service{MemLimit: i64(1024 << 20), MemReservation: i64(536870912)}, ResourceLimits{Memory: 1 << 30, MemoryReservation: 1 << 29}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			a, err := NormalizeResources(&tc.a)
@@ -28,5 +27,3 @@ func TestResourceBoundaryEquivalence(t *testing.T) {
 		})
 	}
 }
-
-func intPointer(v int) *int { return &v }

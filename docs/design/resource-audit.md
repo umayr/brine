@@ -4,20 +4,19 @@ This describes the current `dill.pkl` Service fields, not the experimental Appli
 
 | Field | Normalization and hash | Create / inspect | Plan |
 |---|---|---|---|
-| `memLimit`, `memReservation` | Decimal quantities converted exactly to bytes, fractional bytes truncated; binary suffixes, including `kb`/`mb`, use powers of 1024. Zero is unset. | Docker HostConfig memory / reservation; Podman OCI memory limit / reservation; both read HostConfig. | Compare requested nonzero bytes; removing a managed limit relies on the configuration hash. |
-| `cpus` | Exact decimal converted to nanocpus, floored to a 10,000-nanocpu quantum (100,000µs period); less than one quantum is rejected. | Docker NanoCPUs; Podman quota and period; both read NanoCpus. | Compare normalized nanocpus. |
-| `cpuShares` | Nonnegative integer; zero is unset. | Docker CPUShares; Podman OCI shares; both read HostConfig. | Compare requested nonzero shares. |
-| `pidsLimit` | Integer >= -1; zero is unset, -1 explicitly requests unlimited. | Docker PidsLimit; Podman OCI pids; both read HostConfig. | Nonzero compared; -1 matches live zero or -1. |
-| `cpuset` | String preserved verbatim in hash; no syntax or set canonicalization. | Docker CpusetCpus; Podman OCI CPU cpus; both read HostConfig. | Verbatim comparison, including removal. |
+| `memLimit`, `memReservation` | Pkl `DataSize`, rendered as integer bytes. `memLimit` >= 6 MiB; `memReservation` > 0 and <= `memLimit`. | Docker HostConfig memory / reservation; Podman OCI memory limit / reservation; both read HostConfig. | Compare requested bytes; removing a managed limit relies on the configuration hash. |
+| `cpus` | Pkl number >= 0.01, converted through its shortest decimal form to nanocpus and floored to a 10,000-nanocpu quantum (100,000µs period). | Docker NanoCPUs; Podman quota and period; both read NanoCpus. | Compare normalized nanocpus. |
+| `cpuShares` | Integer 2 to 262144. | Docker CPUShares; Podman OCI shares; both read HostConfig. | Compare requested shares. |
+| `pidsLimit` | Integer: -1 (unlimited) or positive. | Docker PidsLimit; Podman OCI pids; both read HostConfig. | Nonzero compared; -1 matches live zero or -1. |
+| `cpuset` | List of CPU numbers and `CpuRange` values, canonicalized to a sorted merged string such as `0,2-5` in the hash. | Docker CpusetCpus; Podman OCI CPU cpus; both read HostConfig. | Canonical comparison with the live value, including removal. |
 
-The decimal parser rejects negative, exponential, nonnumeric, overflowing and positive sub-byte values. Legacy `0` CPUs is rejected, unlike omitted CPUs. Equivalent memory/CPU representations share hashes; no migration or new typed runtime fields are introduced. Engine defaults for unset values are intentionally not compared; a lost/missing old hash can therefore hide removal of a limit. Inspect reflects engine-reported configuration, not necessarily effective cgroup values or external changes to them.
+Pkl rejects out-of-range values at evaluation; `config.ValidateRuntime` repeats the same checks for configurations that bypass Pkl. Equivalent CPU quotas share a hash after rounding to the 0.00001-core quantum. Capability, device and cpuset fields follow the same rule; `devices` and `capAdd` are hashed normalized (container path and permissions defaulted, entries sorted).
 
 ## Remaining gaps and sequencing
 
 - The #15 foundation exposes static adapter capability discovery and preflight, not resource or host/cgroup capability checks. Resource support ranges and target-aware pre-mutation rejection remain open, including rootless/cgroup-controller availability, CPU quota minima, shares ranges, cpuset validity/availability, memory minimum and reservation relationships, PID handling and engine-specific unsupported behavior. Today validation does not prove these requests enforceable; engines may reject them after other mutations or behave differently. Existing acceptance of legacy values is not a parity guarantee.
 - Podman and Docker inspect representations, unlimited/default values, cgroup v1/v2 enforcement and drift must be verified on real supported versions. Wire fixtures alone do not establish parity. #18 owns the shared conformance fixtures. #29/#32 and #40 own complete pre-mutation validation and target-aware preflight.
-- Experimental `DataSize`, bounded CPU/PID values, explicit versioned JSON conversion and typed/legacy equivalence remain future work, dependent on #38 and its prerequisites. Existing design `Resources` uses positive constraints but is not a bounded, serialized runtime contract. Define units, rounding and overflow there before implementation; do not conflate host capacity assertions with enforcement.
-- Cpuset equivalence and target CPU availability are not normalized; current raw comparisons can report drift for equivalent spellings. Hash versioning/migration is tracked by #16. Resource removal without a trusted prior hash and effective-state observation need a defined policy.
+- Target CPU availability is not checked. Hash versioning/migration is tracked by #16 and resource removal without a trusted prior hash and effective-state observation need a defined policy.
 
 ## Isolated test observations
 

@@ -26,9 +26,9 @@ func TestDillResourceLimits(t *testing.T) {
 		resources := ""
 		if limits {
 			resources = fmt.Sprintf(`
-      memLimit = "%s"
-      memReservation = "32m"
-      cpus = "0.123456789"
+      memLimit = %s
+      memReservation = 32.mib
+      cpus = 0.123456789
       cpuShares = 512
       pidsLimit = 100`, memory)
 		}
@@ -67,7 +67,7 @@ config {
 			t.Fatalf("inspected resource limits = %+v, want memory=%d reservation=%d nanoCPUs=123450000 shares=512 pids=100", got, memory, 32<<20)
 		}
 	}
-	write("128m", true)
+	write("128.mib", true)
 	cleanupStack(t, bin, cfg, stack)
 	runDill(t, true, bin, "-f", cfg, "--timeout", testTimeout(), "up")
 	assertInspectedLimits(128 << 20)
@@ -138,7 +138,7 @@ awk '$1 == "nr_throttled" {print $2}' /sys/fs/cgroup/cpu.stat`)
 	assertNoopPlan(t, bin, cfg, 1)
 
 	// Desired changes and removal of limits must also converge to a no-op.
-	write("192m", true)
+	write("192.mib", true)
 	runDill(t, true, bin, "-f", cfg, "--timeout", testTimeout(), "up")
 	assertInspectedLimits(192 << 20)
 	assertNoopPlan(t, bin, cfg, 1)

@@ -104,6 +104,9 @@ func ValidateRuntime(cfg *DillConfig) error {
 		if _, err := NormalizeResources(svc); err != nil {
 			return fmt.Errorf("service %q: %w", name, err)
 		}
+		if err := ValidateServiceFields(svc); err != nil {
+			return fmt.Errorf("service %q: %w", name, err)
+		}
 		if svc.HealthCheck != nil {
 			if svc.HealthCheck.Retries != nil && *svc.HealthCheck.Retries < 0 {
 				return fmt.Errorf("service %q healthcheck retries: must be non-negative", name)

@@ -6,9 +6,11 @@ import (
 	"testing"
 )
 
+func ptr[T any](v T) *T { return &v }
+
 func TestDiffConfigsResourceDrift(t *testing.T) {
 	shares, pids := 512, 100
-	svc := &config.Service{Image: "app:latest", MemLimit: "512m", MemReservation: "128m", CPUs: "0.123456789", CPUShares: &shares, PidsLimit: &pids}
+	svc := &config.Service{Image: "app:latest", MemLimit: ptr(int64(512 << 20)), MemReservation: ptr(int64(128 << 20)), CPUs: ptr(0.123456789), CPUShares: &shares, PidsLimit: &pids}
 	hash, err := config.ServiceConfigHash("stack", "app", svc)
 	if err != nil {
 		t.Fatal(err)
@@ -89,7 +91,7 @@ func TestDiffConfigsResourceDefaults(t *testing.T) {
 }
 
 func TestDiffConfigsResourceRemoval(t *testing.T) {
-	old := &config.Service{Image: "app:latest", MemLimit: "512m"}
+	old := &config.Service{Image: "app:latest", MemLimit: ptr(int64(512 << 20))}
 	hash, err := config.ServiceConfigHash("stack", "app", old)
 	if err != nil {
 		t.Fatal(err)
@@ -115,5 +117,13 @@ func TestDiffConfigsCpuset(t *testing.T) {
 	diffs, err := diffConfigs("app", svc, live, "", "stack")
 	if err != nil || len(diffs) != 1 || diffs[0].Field != "cpuset" {
 		t.Fatalf("cpuset drift: %+v, %v", diffs, err)
+	}
+}
+
+func TestDiffConfigsCpusetCanonicalLive(t *testing.T) {
+	svc := &config.Service{Image: "app:latest", Cpuset: "0-1,3"}
+	live := &orchestrator.LiveConfig{Image: svc.Image, Cpuset: "3,0,1"}
+	if diffs, err := diffConfigs("app", svc, live, "", "stack"); err != nil || len(diffs) != 0 {
+		t.Fatalf("equivalent spelling reported drift: %+v, %v", diffs, err)
 	}
 }

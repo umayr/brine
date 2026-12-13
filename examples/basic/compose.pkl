@@ -7,9 +7,9 @@ config {
     ["web"] {
       image = "nginx:alpine"
       ports = List("8080:80")
-      memLimit = "512m"
-      memReservation = "128m"
-      cpus = "0.5"
+      memLimit = 512.mib
+      memReservation = 128.mib
+      cpus = 0.5
       cpuShares = 512
       pidsLimit = 100
     }

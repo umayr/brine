@@ -244,8 +244,8 @@ func (d *DockerEngine) StartServiceChecked(ctx context.Context, name string, svc
 }
 
 func (d *DockerEngine) startService(ctx context.Context, name string, svc *config.Service, stackName string, secrets []config.ResolvedSecret, target string) (string, error) {
-	if svc.Privileged && !privilegeAuthorized(ctx, d) {
-		return "", ErrPrivilegeDenied
+	if svc.RequiresPrivilege() && !privilegeAuthorized(ctx, d) {
+		return "", privilegeError(svc)
 	}
 	image, constrained, err := d.preparedImages.resolve(name, svc.Image)
 	retainOnFailure, _ := ctx.Value(savedReplacementStartKey{}).(bool)
@@ -396,7 +396,7 @@ func (d *DockerEngine) startService(ctx context.Context, name string, svc *confi
 
 	hostResources := container.Resources{
 		Devices:           toDeviceMappings(svc.Devices),
-		CpusetCpus:        svc.Cpuset,
+		CpusetCpus:        string(svc.Cpuset),
 		Memory:            resources.Memory,
 		MemoryReservation: resources.MemoryReservation,
 		NanoCPUs:          resources.NanoCPUs,
@@ -935,20 +935,11 @@ func isPortConflict(err error) bool {
 		strings.Contains(msg, "bind: address already in use")
 }
 
-func toDeviceMappings(devices []string) []container.DeviceMapping {
+func toDeviceMappings(devices []config.Device) []container.DeviceMapping {
 	out := make([]container.DeviceMapping, 0, len(devices))
 	for _, d := range devices {
-		parts := strings.SplitN(d, ":", 3)
-		dm := container.DeviceMapping{PathOnHost: parts[0], PathInContainer: parts[0]}
-		if len(parts) >= 2 {
-			dm.PathInContainer = parts[1]
-		}
-		if len(parts) == 3 {
-			dm.CgroupPermissions = parts[2]
-		} else {
-			dm.CgroupPermissions = "rwm"
-		}
-		out = append(out, dm)
+		d = d.Normalized()
+		out = append(out, container.DeviceMapping{PathOnHost: d.HostPath, PathInContainer: d.ContainerPath, CgroupPermissions: d.Permissions})
 	}
 	return out
 }

@@ -59,7 +59,7 @@ func TestConformanceUpFailureBeforeMutation(t *testing.T) {
 		{"reserved-label", &config.Service{Labels: map[string]string{"dill.stack": "foreign"}}, "reserved prefix"},
 		{"invalid-port", &config.Service{Ports: []json.RawMessage{json.RawMessage(`"a:b:c:d"`)}}, "port"},
 		{"invalid-mount", &config.Service{Volumes: []json.RawMessage{json.RawMessage(`"/host:/data:rw"`)}}, "volume"},
-		{"invalid-resource", &config.Service{MemLimit: "bad"}, "memLimit"},
+		{"invalid-resource", &config.Service{MemLimit: new(int64)}, "memLimit"},
 		{"negative-health-retries", &config.Service{HealthCheck: &config.HealthCheck{Test: json.RawMessage(`"ok"`), Retries: &negative}}, "retries"},
 		{"invalid-health-test", &config.Service{HealthCheck: &config.HealthCheck{Test: json.RawMessage(`42`)}}, "health"},
 	}

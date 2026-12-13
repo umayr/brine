@@ -28,7 +28,7 @@ func TestUpCapabilityRejectionBeforeEngineOpen(t *testing.T) {
 		service *config.Service
 		want    string
 	}{
-		{"device", &config.Service{Image: "image", PullPolicy: "always", Devices: []string{"/dev/a"}}, "device"},
+		{"device", &config.Service{Image: "image", PullPolicy: "always", Devices: []config.Device{{HostPath: "/dev/a"}}}, "device"},
 		{"network", &config.Service{Image: "image", PullPolicy: "always", NetworkMode: "container:other"}, "network mode"},
 		{"port", &config.Service{Image: "image", PullPolicy: "always", Ports: []json.RawMessage{json.RawMessage(`"80"`)}}, "unpublished port"},
 	}

@@ -49,7 +49,7 @@ func validNamespace(cfg *DillConfig, name string, s *Service) error {
 	if cfg.Services[owner] == nil || name == owner || cfg.Services[owner].NetworkOwner != "" {
 		return fmt.Errorf("service %q: unknown, self, or nested network owner", name)
 	}
-	if cfg.Services[owner].NetworkMode != "" || cfg.Services[owner].Privileged || len(cfg.Services[owner].Secrets) != 0 || s.NetworkMode != "" || len(s.Ports) != 0 || s.Privileged || len(s.Secrets) != 0 || s.Hooks != nil || cfg.Services[owner].Hooks != nil {
+	if cfg.Services[owner].NetworkMode != "" || cfg.Services[owner].RequiresPrivilege() || len(cfg.Services[owner].Secrets) != 0 || s.NetworkMode != "" || len(s.Ports) != 0 || s.RequiresPrivilege() || len(s.Secrets) != 0 || s.Hooks != nil || cfg.Services[owner].Hooks != nil {
 		return fmt.Errorf("service %q: network sharing conflicts with network mode, port publishing, privilege, secrets or lifecycle hooks", name)
 	}
 	p := s.Policies[owner]

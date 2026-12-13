@@ -116,9 +116,9 @@ func runUpConfig(ctx context.Context, opts commandOptions, cfg *config.DillConfi
 	if (capture != nil || opts.operation != nil) && len(cfg.Volumes) > 0 {
 		return errors.New("declared volumes require ordinary deployment")
 	}
-	for _, svc := range cfg.Services {
-		if svc.Privileged && (!opts.allowPrivileged || !opts.EngineSocketSet || capture != nil || opts.operation != nil) {
-			return orchestrator.ErrPrivilegeDenied
+	for name, svc := range cfg.Services {
+		if svc.RequiresPrivilege() && (!opts.allowPrivileged || !opts.EngineSocketSet || capture != nil || opts.operation != nil) {
+			return fmt.Errorf("service %s: %s requires --allow-privileged: %w", name, svc.PrivilegeReason(), orchestrator.ErrPrivilegeDenied)
 		}
 	}
 	if (capture != nil || opts.operation != nil) && len(cfg.Jobs) != 0 {

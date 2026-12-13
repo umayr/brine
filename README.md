@@ -173,6 +173,8 @@ Configuration loading uses the lock when present and rejects stale, missing, or 
 
 `privileged = true` requests host-level privileges; the declaration alone does not authorize them. For trusted workloads only, explicitly pass `dill up --allow-privileged --engine-socket /absolute/path/to/socket` on the operator machine. Docker and Podman must report rootful operation. Do not expose this flag through unattended or remote deployment: checked execution does not grant this authority. Rootless Podman cannot provide equivalent host access.
 
+The same authorization is required for services whose `capAdd` contains `SYS_ADMIN`, `SYS_MODULE`, `SYS_RAWIO`, `SYS_PTRACE`, `BPF`, `PERFMON`, `MAC_ADMIN` or `DAC_READ_SEARCH`, because each can grant host-level access. Without `--allow-privileged` the deployment is refused before the engine is opened and the error names the capability. Other capabilities in `capAdd` need no extra authorization.
+
 ### Export a local diagnostics bundle
 
 `dill diagnostics -f compose.pkl --output report.tar.gz` creates a new owner-only archive. It records versions, service states, configured health-check readiness and plan counts, not environment values, raw inspect results, project files or credentials. Unavailable observations remain unknown. To include an offline operation outcome, supply `--state-dir`, `--journal-id` and `--request-id` from the original request; an unavailable journal does not establish success.
@@ -498,17 +500,27 @@ The working-tree schema supports per-service resource limits on Docker and
 Podman (see `examples/basic/compose.pkl`):
 
 ```pkl
-memLimit = "512m"
-memReservation = "128m"
-cpus = "0.5"
+memLimit = 512.mib
+memReservation = 128.mib
+cpus = 0.5
 cpuShares = 512
 pidsLimit = 100
+cpuset { 0; 2; new CpuRange { first = 4; last = 7 } }  // "0,2,4-7"
 ```
 
-Memory sizes use binary units (`k`, `m`, `g`, `t`, or `KiB`/`MiB`/`GiB`/`TiB`)
-with optional decimal fractions. CPU values use decimal core counts and are
-rounded down to 0.00001-core quota precision. Zero or omitted memory, shares,
-and PID values defer to engine defaults; `pidsLimit = -1` requests unlimited PIDs.
+Fields are strictly typed and invalid values fail at evaluation. Memory uses
+Pkl `DataSize` (`512.mib`, `1.5.gib`): `memLimit` is at least 6 MiB,
+`memReservation` is positive and not above `memLimit`. `cpus` is a number of
+cores of at least 0.01, rounded down to 0.00001-core quota precision.
+`cpuShares` is 2 to 262144. `pidsLimit` is a positive number, or `-1` for
+unlimited. `cpuset` lists CPU numbers and `CpuRange` values; Dill sorts and
+merges them into the engine form. Omit a field to defer to the engine default.
+Earlier string forms such as `"512m"` and `cpus = "0.5"` are no longer accepted.
+
+`capAdd` takes distinct capability names without the `CAP_` prefix (see the
+`Capability` type in `dill.pkl`). `devices` takes `Device` objects with a
+`hostPath` under `/dev/`, an optional `containerPath` and `permissions` (`r`,
+`w`, `m` or a combination; default `rwm`); Podman rejects devices.
 
 `plan` compares explicitly configured limits with the engine's inspected values.
 **Podman 4.x limitation:** `podman update` can change runtime cgroups without

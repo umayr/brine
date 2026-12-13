@@ -590,8 +590,12 @@ func diffConfigsChecked(name string, svc *config.Service, live *orchestrator.Liv
 	}
 
 	// cpuset
-	if svc.Cpuset != live.Cpuset {
-		diffs = append(diffs, FieldDiff{Field: "cpuset", Before: live.Cpuset, After: svc.Cpuset})
+	liveCpuset := live.Cpuset
+	if canon, err := config.CanonicalCpuset(liveCpuset); err == nil {
+		liveCpuset = canon
+	}
+	if string(svc.Cpuset) != liveCpuset {
+		diffs = append(diffs, FieldDiff{Field: "cpuset", Before: live.Cpuset, After: string(svc.Cpuset)})
 	}
 
 	resources, err := config.NormalizeResources(svc)

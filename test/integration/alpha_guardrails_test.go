@@ -322,9 +322,9 @@ func TestAlphaDisposableProfileDocker(t *testing.T) {
 		options            []string
 	}{
 		{"bind", alphaPreparedImage, `volumes = List("/synthetic-missing-bind:/data")`, nil},
-		{"capability", alphaPreparedImage, `capAdd = List("NET_ADMIN")`, nil},
+		{"capability", alphaPreparedImage, `capAdd { "NET_ADMIN" }`, nil},
 		{"host-network", alphaPreparedImage, `networkMode = "host"`, nil},
-		{"device", alphaPreparedImage, `devices = List("/synthetic-device:/dev/synthetic")`, nil},
+		{"device", alphaPreparedImage, `devices { new { hostPath = "/dev/synthetic-device"; containerPath = "/dev/synthetic" } }`, nil},
 		{"anonymous-volume", alphaPreparedImage, `volumes = List("/data")`, nil},
 		{"tmpfs", alphaPreparedImage, `volumes = List(new Mount { type = "tmpfs"; target = "/data" })`, nil},
 		{"secret-grant", alphaPreparedImage, `secrets { new { name = "synthetic"; target = "/run/secrets/synthetic" } }`, nil},

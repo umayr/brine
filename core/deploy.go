@@ -166,9 +166,9 @@ func Deploy(ctx context.Context, cfg *Config, o DeployOptions) error {
 	}
 	defer engine.Close()
 	for _, svc := range selected {
-		if svc.Privileged {
+		if svc.RequiresPrivilege() {
 			if !o.AllowPrivileged {
-				return orchestrator.ErrPrivilegeDenied
+				return fmt.Errorf("%s requires privileged authorization: %w", svc.PrivilegeReason(), orchestrator.ErrPrivilegeDenied)
 			}
 			var err error
 			ctx, err = orchestrator.AuthorizePrivileged(ctx, engine)
