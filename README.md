@@ -147,11 +147,11 @@ additional top-level Pkl module properties remain supported. Effective container
 names must be unique after applying stack-name overrides, including names derived
 from service IDs. Existing colliding configurations must be renamed before use.
 
-`networkMode` values other than `"host"` and `"none"` continue to be passed to
-the engine unchanged; managed namespace-sharing edges are not inferred or
-validated and are deferred to #9. `"host"` and `"none"` are validated at load:
-they cannot be combined with `ports` (engines silently ignore them), `networks`
-or `networkOwner`. Offline validation does not inspect target capabilities or state.
+`networkMode` accepts only `"bridge"`, `"host"` and `"none"`. Use `networks` to
+join named networks and `networkOwner` to share another service's namespace.
+`"host"` and `"none"` are validated at load: they cannot be combined with `ports`
+(engines silently ignore them), `networks` or `networkOwner`. Offline validation
+does not inspect target capabilities or state.
 
 `down` and `teardown` retain existing stack networks and report an error:
 Docker and Podman cannot safely distinguish every network ID from a network name
@@ -215,7 +215,7 @@ does not fetch schemas, evaluate Pkl, contact an engine, or modify files itself.
 Its output uses the schema's default engine (currently Podman); select the
 appropriate engine before deploying.
 
-The importer translates short-form `depends_on` to explicit `started` edges (not Dill’s readiness-aware string shorthand). Long-form edges can also wait for an explicit health check or successful completion. Native dependency objects can declare `required = false` and `onReplace = "restart"` or `"recreate"`. Ordinary `up` shows dependent actions when an owner is replaced; it refuses to disrupt an existing unselected consumer. A restart preserves the consumer container ID. An observed failed optional condition is reported as partial, not success. Successful consumers are retained; unknown engine state and deadlines are not optional. Ordinary configured stop and removal attempt selected dependents before their prerequisites. See the [dependency mapping and limits](docs/compose-import-compatibility.md#dependencies).
+The importer translates short-form `depends_on` to explicit `started` edges (not the readiness-aware `ready` default). Long-form edges can also wait for an explicit health check or successful completion. Native dependency objects can declare `required = false` and `onReplace = "restart"` or `"recreate"`. Ordinary `up` shows dependent actions when an owner is replaced; it refuses to disrupt an existing unselected consumer. A restart preserves the consumer container ID. An observed failed optional condition is reported as partial, not success. Successful consumers are retained; unknown engine state and deadlines are not optional. Ordinary configured stop and removal attempt selected dependents before their prerequisites. See the [dependency mapping and limits](docs/compose-import-compatibility.md#dependencies).
 
 The importer accepts explicit images, string-valued environment and label maps or `KEY=value` lists,
 quoted published TCP/UDP port mappings, and absolute bind mounts: the long form with
@@ -406,7 +406,9 @@ config {
   services {
     ["web"] {
       image = "nginx:alpine"
-      ports = List("8080:80")
+      ports {
+        new Port { target = 80; published = 8080 }
+      }
       pullPolicy = "missing"   // "always" | "missing" | "never"
     }
   }
@@ -439,32 +441,50 @@ volumes {
 }
 ```
 
-Reference these in a service with `volumes = List("db-data:/var/lib/postgresql/data", "cache:/cache")`. Managed declarations accept an optional engine `name`, `driver`, `driverOptions`, and `labels`. Support for a given driver depends on the target; do not store credentials in driver options. Existing managed volumes must match ownership and creation settings. External declarations require an exact name and forbid creation settings. A missing external volume blocks ordinary deployment before creation; do not concurrently remove volumes during deployment. `dill plan` shows the creation/reuse decision for referenced declarations. Neither declaration grants permission to delete volume data. This is an ordinary CLI feature, not a checked remote volume-provisioning contract. Existing undeclared shorthand and inline mounts retain their old behavior.
+Reference these in a service with `mounts`, for example `mounts { new VolumeMount { volume = "db-data"; target = "/var/lib/postgresql/data" }; new VolumeMount { volume = "cache"; target = "/cache" } }`. A `VolumeMount.volume` must name a declaration; undeclared and anonymous volumes are not accepted. Managed declarations accept an optional engine `name`, `driver`, `driverOptions`, and `labels`. Support for a given driver depends on the target; do not store credentials in driver options. Existing managed volumes must match ownership and creation settings. External declarations require an exact name and forbid creation settings. A missing external volume blocks ordinary deployment before creation; do not concurrently remove volumes during deployment. `dill plan` shows the creation/reuse decision for referenced declarations with custom settings. Neither declaration grants permission to delete volume data. This is an ordinary CLI feature, not a checked remote volume-provisioning contract. A declaration with no `name`, `driver`, `driverOptions` or `labels` behaves exactly like the stack-scoped volume Dill created before declarations were required, including in the checked profiles that refuse customised volumes.
 
-Named volumes are stack-scoped by default: `pg-data:/var/lib/postgresql/data`
+### Mounts, ports and health checks
+
+`mounts` is a `Listing` of `VolumeMount`, `BindMount` and `TmpfsMount` objects (targets must be distinct absolute container paths other than `/`):
+
+```pkl
+mounts {
+  new VolumeMount { volume = "db-data"; target = "/var/lib/postgresql/data" }
+  new BindMount { source = "/srv/conf"; target = "/conf"; readOnly = true }   // absolute host path
+  new BindMount { source = "./init"; target = "/docker-entrypoint-initdb.d" }  // relative to the config file
+  new TmpfsMount { target = "/tmp" }
+}
+ports {
+  new Port { target = 5432; published = 5432; hostIp = "127.0.0.1" }  // protocol "tcp" | "udp" | "sctp"
+  new Port { target = 8080 }                                          // container-only
+}
+healthcheck {
+  test = new ExecTest { argv { "pg_isready"; "-U"; "app" } }  // or new ShellTest { script = "..." } or new NoTest {}
+  interval = 10.s
+}
+dependsOn {
+  new Dependency { service = "db" }                           // condition "ready" (default)
+  new Dependency { service = "migrate"; condition = "completed" }
+}
+```
+
+`Port.target` is 1 to 65535; `published` is 0 to 65535 (0 requests a dynamic host port, omitted leaves the port unpublished); `hostIp` needs `published`. Health check durations are at least 1 ms and `retries` at least 1. The string forms (`"8080:80"`, `"data:/data:ro"`, `test = "cmd"`, string `dependsOn` entries) are not accepted. To reuse a pre-existing or shared volume (for example one Compose created as `<project>_pg-data`), declare it external and mount it by key:
+
+```pkl
+volumes { ["pg-data"] { ownership = "external"; name = "myproject_pg-data" } }
+// ... in the service:
+mounts { new VolumeMount { volume = "pg-data"; target = "/var/lib/postgresql/data" } }
+```
+
+Dill never creates, labels, or removes an external volume. A managed declaration with `name` uses that explicit engine name; Dill creates missing volumes with ownership labels but does not relabel pre-existing volumes.
+
+Named volumes are stack-scoped by default: a managed declaration `["pg-data"] {}`
 creates `<stack>_pg-data`. Two stacks declaring the same logical volume get two
 independent volumes. `dill teardown` retains stack-labelled named volumes and
 reports them as an error: engine APIs cannot safely make an ownership check
 atomic with name-based removal. Remove volumes manually after verifying ownership
 and ensuring that no other process can replace them. See
 [lifecycle failures](docs/lifecycle-failures.md).
-
-To reuse a pre-existing volume (for example one Compose created as
-`<project>_pg-data`) or a shared volume, use the full mount form:
-
-```pkl
-volumes = List(new Mount {
-  type = "volume"
-  source = "pg-data"
-  target = "/var/lib/postgresql/data"
-  externalVolume = true
-})
-```
-
-`externalVolume = true` uses `source` (or `name`) as the engine volume name and
-Dill never creates, labels, or removes it. A `name` without `externalVolume` uses
-an explicit engine name; Dill creates missing volumes with ownership labels but
-does not relabel pre-existing volumes.
 
 `dill volumes` lists the volumes owned by the stack. Legacy and Compose-created
 volumes are unlabelled and are left untouched by teardown. If the stack name matches
@@ -533,5 +553,5 @@ configuration hash on either version.
 - **Type Safety:** Catch invalid ports or misspelled parameters in your IDE.
 - **Programmability:** Use loops, conditionals, and variables to build complex architectures.
 - **Engine Agnostic:** Deploy securely with Podman's daemonless architecture, or fallback to Docker when needed.
-- **DAG startup:** A string in `dependsOn` preserves Dill’s original behavior: wait for the dependency’s health check if configured, otherwise for running. To choose per edge, use `dependsOn = List(new Dependency { service = "db"; condition = "healthy" }, new Dependency { service = "migration"; condition = "completed" })`. The `DependencyCondition` enum is `"started" | "healthy" | "completed"`. `started` releases after a successful container start; `healthy` needs an enabled, declared check. Completion requires a non-restarting service and a known zero exit status. A failed or unknown exit cannot release the dependent; ordinary repeat `up` does not rerun an unchanged completed migration. These explicit conditions are for ordinary service deployments, not checked remote execution or lifecycle-job dependencies.
+- **DAG startup:** `dependsOn` is a `Listing<Dependency>`. The default condition `"ready"` waits for the dependency’s health check if configured, otherwise for running. To choose per edge, use `dependsOn { new Dependency { service = "db"; condition = "healthy" }; new Dependency { service = "migration"; condition = "completed" } }`. The `DependencyCondition` enum is `"ready" | "started" | "healthy" | "completed"`. `started` releases after a successful container start; `healthy` needs an enabled, declared check. Completion requires a non-restarting service and a known zero exit status. A failed or unknown exit cannot release the dependent; ordinary repeat `up` does not rerun an unchanged completed migration. These explicit conditions are for ordinary service deployments, not checked remote execution or lifecycle-job dependencies.
 - **Image-aware updates:** `pullPolicy: always` pulls before planning and recreates only when the image ID actually changed.
