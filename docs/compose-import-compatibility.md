@@ -49,7 +49,7 @@ Top-level `volumes:` declarations are imported:
 
 `external` combined with `driver`, `driver_opts` or `labels` is an error; `external: false` is treated as managed. Values must be literal strings. Mount `data:/path[:ro|rw]` or use `type: volume` with source, target and optional boolean `read_only`; the source must be declared at top level. Unnamed volumes, custom copy-up behavior and other mount flags are rejected. Dill never creates a missing external volume or deletes one on down.
 
-A volume Compose already created has the same engine name (`<project>_<key>`) but no Dill ownership labels, so `dill up` stops with "ownership or labels differ; retained" instead of adopting it. To keep that data, declare it `ownership = "external"` with `name = "<project>_<key>"` in the generated Pkl.
+A plain managed volume (`key: {}` or `key: null`) has the same engine name as Compose's (`<project>_<key>`) when `name:` is set. If Compose already created it, `dill up` mounts the existing volume and its data without adding Dill labels, and teardown retains it as unowned. A managed volume with a fixed `name`, `driver`, `driver_opts` or `labels` is reused only when its Dill ownership labels and settings match; otherwise `dill up` stops with "ownership or labels differ; retained". To mark a Compose volume as shared rather than stack-scoped, declare it `ownership = "external"` with `name = "<project>_<key>"`.
 
 ## Networks
 
