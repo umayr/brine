@@ -25,16 +25,17 @@ var serviceName = regexp.MustCompile(`^[a-zA-Z0-9][a-zA-Z0-9_.-]*$`)
 var envName = regexp.MustCompile(`^[a-zA-Z_][a-zA-Z0-9_]*$`)
 
 type service struct {
-	networkOwner string
-	networkMode  string // "host" or "none"
-	networks     []attachment
-	deps         []dependencyEdge
-	health       *importedHealthcheck
-	image        string
-	env          map[string]string
-	ports        []string
-	mounts       []mount
-	fields       serviceFields
+	containerName string
+	networkOwner  string
+	networkMode   string // "host" or "none"
+	networks      []attachment
+	deps          []dependencyEdge
+	health        *importedHealthcheck
+	image         string
+	env           map[string]string
+	ports         []string
+	mounts        []mount
+	fields        serviceFields
 }
 type mount struct {
 	source, target string
@@ -73,14 +74,23 @@ func Convert(r io.Reader, schema string) ([]byte, error) {
 	if err := checkNode(doc.Content[0], 0, new(int)); err != nil {
 		return nil, err
 	}
-	root, err := mapping(doc.Content[0], "compose", "services", "version", "volumes", "networks")
+	root, err := mapping(doc.Content[0], "compose", "services", "version", "volumes", "networks", "name")
 	if err != nil {
 		return nil, err
 	}
 	if v := root["version"]; v != nil && (v.Kind != yaml.ScalarNode || v.Tag != "!!str") {
 		return nil, problem(v, "version must be a string")
 	}
-	declarations, err := parseExternalVolumes(root["volumes"])
+	var stack string
+	if n := root["name"]; n != nil {
+		if stack, err = literal(n, "name"); err != nil {
+			return nil, err
+		}
+		if !serviceName.MatchString(stack) {
+			return nil, problem(n, "invalid project name")
+		}
+	}
+	declarations, err := parseVolumes(root["volumes"])
 	if err != nil {
 		return nil, err
 	}
@@ -107,22 +117,22 @@ func Convert(r io.Reader, schema string) ([]byte, error) {
 		}
 		services[key.Value] = s
 	}
-	if err := validateConverted(services, declarations, networks); err != nil {
+	if err := validateConverted(stack, services, declarations, networks); err != nil {
 		return nil, fmt.Errorf("compose: translated configuration failed Dill runtime validation")
 	}
-	return render(schema, services, declarations, networks), nil
+	return render(schema, stack, services, declarations, networks), nil
 }
 
 // Validate the translated values using the same normalizers as Dill. This does
 // not evaluate the output schema or prove equivalence with Compose behavior.
-func validateConverted(services map[string]service, declarations map[string]config.VolumeDeclaration, networks []config.NetworkDeclaration) error {
-	cfg := &config.DillConfig{Services: make(map[string]*config.Service, len(services)), Volumes: declarations, Networks: networks}
+func validateConverted(stack string, services map[string]service, declarations map[string]config.VolumeDeclaration, networks []config.NetworkDeclaration) error {
+	cfg := &config.DillConfig{Name: stack, Services: make(map[string]*config.Service, len(services)), Volumes: declarations, Networks: networks}
 	for name, s := range services {
 		env := make(map[string]string, len(s.env))
 		for k, v := range s.env {
 			env[k] = sampleValue(v)
 		}
-		svc := &config.Service{Image: sampleValue(s.image), Environment: env, HealthCheck: s.health.runtimeConfig(), Conditions: map[string]config.DependencyCondition{}}
+		svc := &config.Service{Image: sampleValue(s.image), Environment: env, HealthCheck: s.health.runtimeConfig(), ContainerName: s.containerName, Conditions: map[string]config.DependencyCondition{}}
 		s.fields.apply(svc)
 		svc.Command, svc.Entrypoint, svc.User = samples(svc.Command), samples(svc.Entrypoint), sampleValue(svc.User)
 		if svc.Labels != nil {
@@ -260,7 +270,7 @@ func interpolated(n *yaml.Node, label string) (string, error) {
 }
 func parseService(n *yaml.Node, declarations map[string]config.VolumeDeclaration, networks []config.NetworkDeclaration) (service, error) {
 	var s service
-	m, err := mapping(n, "service", "image", "environment", "ports", "volumes", "depends_on", "healthcheck", "restart", "command", "entrypoint", "labels", "user", "network_mode", "networks")
+	m, err := mapping(n, "service", "image", "environment", "ports", "volumes", "depends_on", "healthcheck", "restart", "command", "entrypoint", "labels", "user", "network_mode", "networks", "container_name")
 	if err != nil {
 		return s, err
 	}
@@ -270,6 +280,14 @@ func parseService(n *yaml.Node, declarations map[string]config.VolumeDeclaration
 	}
 	if strings.TrimSpace(s.image) == "" {
 		return s, problem(m["image"], "image must not be empty")
+	}
+	if v := m["container_name"]; v != nil {
+		if s.containerName, err = literal(v, "container_name"); err != nil {
+			return s, err
+		}
+		if !serviceName.MatchString(s.containerName) {
+			return s, problem(v, "invalid container_name")
+		}
 	}
 	if v := m["network_mode"]; v != nil {
 		mode, e := literal(v, "network mode")
@@ -343,7 +361,7 @@ func parseService(n *yaml.Node, declarations map[string]config.VolumeDeclaration
 			return s, problem(volumes, "volumes must be a list of explicit bind mounts")
 		}
 		for _, v := range volumes.Content {
-			if external, ok, err := parseExternalMount(v, declarations); err != nil {
+			if external, ok, err := parseVolumeMount(v, declarations); err != nil {
 				return s, err
 			} else if ok {
 				s.mounts = append(s.mounts, external)
@@ -424,9 +442,13 @@ func validatePort(p string) error {
 	return err
 }
 func pklString(s string) string { return `"` + pklEscape(s) + `"` }
-func render(schema string, services map[string]service, declarations map[string]config.VolumeDeclaration, networks []config.NetworkDeclaration) []byte {
+func render(schema, stack string, services map[string]service, declarations map[string]config.VolumeDeclaration, networks []config.NetworkDeclaration) []byte {
 	var b strings.Builder
-	fmt.Fprintf(&b, "amends %s\n\nconfig {\n  services {\n", pklString(schema))
+	fmt.Fprintf(&b, "amends %s\n\nconfig {\n", pklString(schema))
+	if stack != "" {
+		fmt.Fprintf(&b, "  name = %s\n", pklString(stack))
+	}
+	b.WriteString("  services {\n")
 	names := make([]string, 0, len(services))
 	for n := range services {
 		names = append(names, n)
@@ -435,6 +457,9 @@ func render(schema string, services map[string]service, declarations map[string]
 	for _, name := range names {
 		s := services[name]
 		fmt.Fprintf(&b, "    [%s] {\n      image = %s\n", pklString(name), pklValue(s.image))
+		if s.containerName != "" {
+			fmt.Fprintf(&b, "      containerName = %s\n", pklString(s.containerName))
+		}
 		if len(s.deps) > 0 {
 			b.WriteString("      dependsOn = List(\n")
 			for _, edge := range s.deps {
@@ -504,10 +529,46 @@ func render(schema string, services map[string]service, declarations map[string]
 		sort.Strings(volumeNames)
 		for _, n := range volumeNames {
 			d := declarations[n]
-			fmt.Fprintf(&b, "    [%s] { ownership = \"external\"; name = %s }\n", pklString(n), pklString(d.Name))
+			renderVolume(&b, n, d)
 		}
 		b.WriteString("  }\n")
 	}
 	b.WriteString("}\n")
 	return []byte(b.String())
+}
+
+func renderVolume(b *strings.Builder, key string, d config.VolumeDeclaration) {
+	if d.Ownership == config.VolumeManaged && d.Name == "" && d.Driver == "" && len(d.DriverOptions)+len(d.Labels) == 0 {
+		fmt.Fprintf(b, "    [%s] {}\n", pklString(key))
+		return
+	}
+	fmt.Fprintf(b, "    [%s] {\n", pklString(key))
+	if d.Ownership == config.VolumeExternal {
+		b.WriteString("      ownership = \"external\"\n")
+	}
+	if d.Name != "" {
+		fmt.Fprintf(b, "      name = %s\n", pklString(d.Name))
+	}
+	if d.Driver != "" {
+		fmt.Fprintf(b, "      driver = %s\n", pklString(d.Driver))
+	}
+	for _, m := range []struct {
+		name string
+		vals map[string]string
+	}{{"driverOptions", d.DriverOptions}, {"labels", d.Labels}} {
+		if len(m.vals) == 0 {
+			continue
+		}
+		fmt.Fprintf(b, "      %s {\n", m.name)
+		keys := make([]string, 0, len(m.vals))
+		for k := range m.vals {
+			keys = append(keys, k)
+		}
+		sort.Strings(keys)
+		for _, k := range keys {
+			fmt.Fprintf(b, "        [%s] = %s\n", pklString(k), pklString(m.vals[k]))
+		}
+		b.WriteString("      }\n")
+	}
+	b.WriteString("    }\n")
 }
