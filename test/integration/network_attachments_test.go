@@ -110,6 +110,17 @@ config {
 		t.Logf("nslookup %s from %s found nothing:\n%s", name, from, out)
 		return false
 	}
+	// Engine DNS (notably aardvark-dns on Podman 4) can lag a container
+	// replacement briefly, so positive lookups retry; negative ones do not.
+	resolvesEventually := func(from, name string) bool {
+		for i := 0; i < 15; i++ {
+			if resolves(from, name) {
+				return true
+			}
+			time.Sleep(time.Second)
+		}
+		return false
+	}
 	container := func(service string) string { return stack + "_" + service }
 	write(`"svc"`)
 
@@ -196,12 +207,12 @@ config {
 		managedPeer := stack + "-managedpeer"
 		runEngine(t, env.engine, "run", "-d", "--name", managedPeer, "--network", managed, "docker.io/library/busybox:1.36", "sleep", "300")
 		t.Cleanup(func() { runEngineRaw(t, env.engine, "rm", "-f", managedPeer) })
-		if !resolves(managedPeer, "app-back") || !resolves(managedPeer, "store") {
+		if !resolvesEventually(managedPeer, "app-back") || !resolvesEventually(managedPeer, "store") {
 			t.Fatal("managed network alias or service name does not resolve")
 		}
 	}
 	for _, name := range names {
-		if !resolves(container("peer"), name) {
+		if !resolvesEventually(container("peer"), name) {
 			t.Fatalf("peer cannot resolve %q", name)
 		}
 	}
@@ -212,7 +223,7 @@ config {
 	outsider := stack + "-outsider"
 	runEngine(t, env.engine, "run", "-d", "--name", outsider, "--network", external, "docker.io/library/busybox:1.36", "sleep", "300")
 	t.Cleanup(func() { runEngineRaw(t, env.engine, "rm", "-f", outsider) })
-	if !resolves(outsider, "svc") {
+	if !resolvesEventually(outsider, "svc") {
 		t.Fatal("external-network container cannot resolve alias")
 	}
 	// The implicit service-name alias is not injected on the external network.
@@ -244,7 +255,7 @@ config {
 	if out, err := dill("up"); err != nil {
 		t.Fatalf("alias up: %v\n%s", err, out)
 	}
-	if !resolves(container("peer"), "svc2") || runEngine(t, env.engine, "inspect", "--format", "{{.Id}}", container("peer")) != ids["peer"] {
+	if !resolvesEventually(container("peer"), "svc2") || runEngine(t, env.engine, "inspect", "--format", "{{.Id}}", container("peer")) != ids["peer"] {
 		t.Fatal("alias edit did not apply, or replaced an unrelated service")
 	}
 	assertNoopPlan(t, bin, file, services)
@@ -265,7 +276,7 @@ config {
 	if out, err := dill("up"); err != nil {
 		t.Fatalf("re-up: %v\n%s", err, out)
 	}
-	if !resolves(container("peer"), "svc2") || networkID(external) != externalID {
+	if !resolvesEventually(container("peer"), "svc2") || networkID(external) != externalID {
 		t.Fatal("re-up did not reattach to the existing networks")
 	}
 	assertNoopPlan(t, bin, file, services)
