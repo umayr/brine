@@ -60,8 +60,11 @@ func (p *tmplParser) word(inBrace bool) ([]tmplPart, error) {
 			p.pos++
 			continue
 		}
+		// As in Compose, a $ not followed by $, a name or { is literal.
 		if p.pos+1 >= len(p.s) {
-			return nil, fmt.Errorf("invalid interpolation: lone $ (write $$ for a literal dollar)")
+			lit.WriteByte('$')
+			p.pos++
+			continue
 		}
 		next := p.s[p.pos+1]
 		switch {
@@ -85,7 +88,8 @@ func (p *tmplParser) word(inBrace bool) ([]tmplPart, error) {
 			}
 			parts = append(parts, part)
 		default:
-			return nil, fmt.Errorf("invalid interpolation: $ must be followed by a variable name, { or $")
+			lit.WriteByte('$')
+			p.pos++
 		}
 	}
 	if inBrace {

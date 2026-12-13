@@ -38,11 +38,11 @@ labels: {"z-key": value, "a-key": "plain"}
 		t.Fatalf("unexpected vectors: %#v %#v", f.command, f.entrypoint)
 	}
 	for _, input := range []string{
-		`command: ["cost $ 5"]`, `command: ["${NAME"]`,
+		`command: ["${1NAME}"]`, `command: ["${NAME"]`,
 		`command: [run]
 labels: {"$NAME": value}`,
 		`command: [run]
-labels: {key: "$ NAME"}`,
+labels: {key: "${ NAME}"}`,
 		`command: [run]
 user: "${NAME:=x}"`,
 		`command: [run]

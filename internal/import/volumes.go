@@ -245,3 +245,36 @@ func parseVolumeMount(n *yaml.Node, declarations map[string]config.VolumeDeclara
 	}
 	return mount{source: source, target: target, readOnly: readOnly}, true, nil
 }
+
+// parseShortBind reads a short-form bind mount, `/host:/container[:ro|rw]`.
+// Compose's long form defaults create_host_path to true; Dill's engine bind
+// mounts never create the source, so a missing host path fails `dill up`.
+// Paths must be canonical and absolute; every mode except ro and rw
+// (propagation, SELinux labels, nocopy, lists) is rejected.
+func parseShortBind(n *yaml.Node) (mount, error) {
+	if n.Tag != "!!str" {
+		return mount{}, problem(n, "invalid volume mount")
+	}
+	if strings.Contains(n.Value, "$") {
+		return mount{}, problem(n, "bind mounts do not support $ or interpolation")
+	}
+	parts := strings.Split(n.Value, ":")
+	if len(parts) < 2 || len(parts) > 3 {
+		return mount{}, problem(n, "bind mount must be /host:/container[:ro|rw]")
+	}
+	src, dst := parts[0], parts[1]
+	if !path.IsAbs(src) || path.Clean(src) != src || !path.IsAbs(dst) || path.Clean(dst) != dst {
+		return mount{}, problem(n, "bind paths must be canonical absolute paths")
+	}
+	ro := false
+	if len(parts) == 3 {
+		switch parts[2] {
+		case "ro":
+			ro = true
+		case "rw":
+		default:
+			return mount{}, problem(n, "unsupported mount option; only ro and rw are accepted")
+		}
+	}
+	return mount{src, dst, ro}, nil
+}

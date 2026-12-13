@@ -78,7 +78,7 @@ Supported in `image`, `environment` values, `command`/`entrypoint` items, `healt
 | `${V:+a}`, `${V+a}` | `a` when set (and non-empty for `:+`), else empty string | empty string | `:+` empty string, `+` `a` |
 | `$$` | a literal dollar sign, everywhere | | |
 
-Inside longer strings the expression is embedded with Pkl string interpolation: `-U ${PG_USR}` becomes `"-U \(read("env:PG_USR"))"`. Defaults and alternatives may nest other interpolations up to four levels; error messages must be literal text. A lone dollar sign, a dollar sign before a digit or symbol, an invalid name, an unterminated brace, or any other form (`${V:=x}`, `${V/a/b}`) is an error with the YAML line, as in Compose. `$$` reaches the container as `$`, so `$${PORT}` in a healthcheck is the literal `${PORT}` for the container's shell.
+Inside longer strings the expression is embedded with Pkl string interpolation: `-U ${PG_USR}` becomes `"-U \(read("env:PG_USR"))"`. Defaults and alternatives may nest other interpolations up to four levels; error messages must be literal text. As in Compose, a dollar sign not followed by `$`, a name or `{` is literal (`grep -q '^ok$'`, `$1`). Inside `${...}`, an invalid name, an unterminated brace, or any other form (`${V:=x}`, `${V/a/b}`) is an error with the YAML line. `$$` reaches the container as `$`, so `$${PORT}` in a healthcheck is the literal `${PORT}` for the container's shell.
 
 Differences from Compose:
 
@@ -92,7 +92,15 @@ Exposure: values come from the evaluation environment, not the generated file. E
 
 ## Service fields
 
-Use non-empty argument lists for `command` and `entrypoint`; an entrypoint override requires an explicit command so image defaults cannot change its meaning. Shell-form strings and explicit empty overrides are not translated. String-to-string label mappings, string `user`, and `restart` values `no`, `always`, `on-failure`, and `unless-stopped` are supported. Retry counts are not. Quote numeric user IDs and label values.
+`environment` and `labels` may be mappings or lists of `KEY=value` strings. Entries split on the first `=` (`A=b=c` is `b=c`; `A=` is an empty string), keys are literal, and values are interpolated exactly as in the mapping form. A bare `KEY` (Compose would pass the host variable through), non-string items, duplicate keys and `dill.`-prefixed label keys are errors.
+
+## Bind mounts
+
+Service `volumes` accept the long form (`type: bind` with `bind: {create_host_path: false}`) and the short form `/host/path:/container/path[:ro|rw]`. Source and target must be canonical absolute paths; relative (`./x`, `../x`), `~` and `$` sources are errors. Only the modes `ro` and `rw` are accepted. `z`, `Z`, propagation (`rslave` and similar), `nocopy`, comma-separated lists and more than three `:`-separated parts are rejected as unsupported mount options. A source that is not absolute and names a declared volume is a named volume (see above).
+
+Create-host-path difference: Compose creates a missing host directory for the short form (and for the long form unless `create_host_path: false`). Dill's engine bind mounts never create the source, so a missing host path makes `dill up` fail instead of creating an empty directory. The short form is accepted without extra settings because that is the safe direction.
+
+Use non-empty argument lists for `command` and `entrypoint`; an entrypoint override requires an explicit command so image defaults cannot change its meaning. Shell-form strings and explicit empty overrides are not translated. String-to-string label mappings (or `key=value` lists), string `user`, and `restart` values `no`, `always`, `on-failure`, and `unless-stopped` are supported. Retry counts are not. Quote numeric user IDs and label values.
 
 Builds, YAML aliases and anchors, unknown fields and other unsupported syntax
 remain errors. Diagnostics intentionally omit input values; generated output

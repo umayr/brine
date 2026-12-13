@@ -317,20 +317,40 @@ func parseService(n *yaml.Node, declarations map[string]config.VolumeDeclaration
 		return s, err
 	}
 	if e := m["environment"]; e != nil {
-		if e.Kind != yaml.MappingNode {
-			return s, problem(e, "environment must be a mapping of strings")
-		}
 		s.env = map[string]string{}
-		for i := 0; i < len(e.Content); i += 2 {
-			k, v := e.Content[i], e.Content[i+1]
-			if !envName.MatchString(k.Value) {
-				return s, problem(k, "invalid environment variable name")
+		switch e.Kind {
+		case yaml.MappingNode:
+			for i := 0; i < len(e.Content); i += 2 {
+				k, v := e.Content[i], e.Content[i+1]
+				if !envName.MatchString(k.Value) {
+					return s, problem(k, "invalid environment variable name")
+				}
+				value, err := interpolated(v, "environment value")
+				if err != nil {
+					return s, err
+				}
+				s.env[k.Value] = value
 			}
-			value, err := interpolated(v, "environment value")
-			if err != nil {
-				return s, err
+		case yaml.SequenceNode:
+			for _, item := range e.Content {
+				k, v, err := splitPair(item, "environment entry")
+				if err != nil {
+					return s, err
+				}
+				if !envName.MatchString(k) {
+					return s, problem(item, "invalid environment variable name")
+				}
+				if _, dup := s.env[k]; dup {
+					return s, problem(item, "duplicate environment variable")
+				}
+				value, err := interpolated(v, "environment value")
+				if err != nil {
+					return s, err
+				}
+				s.env[k] = value
 			}
-			s.env[k.Value] = value
+		default:
+			return s, problem(e, "environment must be a mapping of strings or a list of KEY=value strings")
 		}
 	}
 	if ports := m["ports"]; ports != nil {
@@ -367,6 +387,14 @@ func parseService(n *yaml.Node, declarations map[string]config.VolumeDeclaration
 				s.mounts = append(s.mounts, external)
 				continue
 			}
+			if v.Kind == yaml.ScalarNode {
+				m, err := parseShortBind(v)
+				if err != nil {
+					return s, err
+				}
+				s.mounts = append(s.mounts, m)
+				continue
+			}
 			fields, err := mapping(v, "mount", "type", "source", "target", "read_only", "bind")
 			if err != nil {
 				return s, err
@@ -376,8 +404,11 @@ func parseService(n *yaml.Node, declarations map[string]config.VolumeDeclaration
 				return s, problem(v, "only explicit bind mounts are supported")
 			}
 			// Compose defaults create_host_path to true, whereas Dill's engine
-			// bind mounts do not create missing source directories. Require the
-			// explicit Compose setting that matches Dill's behavior.
+			// bind mounts do not create missing source directories. The long
+			// form requires the explicit Compose setting that matches Dill's
+			// behavior. The short form is accepted without it: a missing host
+			// path makes Dill fail instead of creating an empty directory,
+			// which is the safe direction.
 			bind, err := mapping(fields["bind"], "bind options", "create_host_path")
 			if err != nil {
 				return s, problem(v, "bind mounts require bind.create_host_path: false")
