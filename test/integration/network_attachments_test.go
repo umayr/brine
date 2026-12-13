@@ -100,15 +100,21 @@ config {
 	}
 	container := func(service string) string { return stack + "_" + service }
 	resolves := func(from, name string) bool {
-		// busybox nslookup also tries search domains and exits non-zero on
-		// Podman even after a successful answer, so judge by the answer itself.
-		out, _ := runEngineRaw(t, env.engine, "exec", from, "nslookup", name)
-		for _, line := range strings.Split(out, "\n") {
-			if strings.HasPrefix(strings.TrimSpace(line), "Name:") {
-				return true
+		// busybox nslookup tries search domains before the bare name and may
+		// stop there (CI runners carry an upstream search domain), so ask for
+		// the rooted name first. It also exits non-zero on Podman even after a
+		// successful answer, so judge by the answer itself.
+		var outs []string
+		for _, q := range []string{name + ".", name} {
+			out, _ := runEngineRaw(t, env.engine, "exec", from, "nslookup", q)
+			for _, line := range strings.Split(out, "\n") {
+				if strings.HasPrefix(strings.TrimSpace(line), "Name:") {
+					return true
+				}
 			}
+			outs = append(outs, out)
 		}
-		t.Logf("nslookup %s from %s found nothing:\n%s", name, from, out)
+		t.Logf("nslookup %s from %s found nothing:\n%s", name, from, strings.Join(outs, "\n"))
 		return false
 	}
 	// Engine DNS (notably aardvark-dns on Podman 4) can lag a container
