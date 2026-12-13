@@ -30,24 +30,44 @@ func parseServiceFields(m map[string]*yaml.Node) (serviceFields, error) {
 		return f, problem(m["entrypoint"], "entrypoint requires an explicit command")
 	}
 	if n := m["labels"]; n != nil {
-		if n.Kind != yaml.MappingNode {
-			return f, problem(n, "labels must be a mapping")
-		}
 		f.labels = make(map[string]string)
-		for i := 0; i < len(n.Content); i += 2 {
-			k, v := n.Content[i], n.Content[i+1]
-			key, err := literal(k, "label key")
-			if err != nil {
-				return f, err
+		switch n.Kind {
+		case yaml.MappingNode:
+			for i := 0; i < len(n.Content); i += 2 {
+				k, v := n.Content[i], n.Content[i+1]
+				key, err := literal(k, "label key")
+				if err != nil {
+					return f, err
+				}
+				value, err := interpolated(v, "label value")
+				if err != nil {
+					return f, err
+				}
+				if key == "" || strings.HasPrefix(key, "dill.") {
+					return f, problem(k, "empty or reserved label key")
+				}
+				f.labels[key] = value
 			}
-			value, err := interpolated(v, "label value")
-			if err != nil {
-				return f, err
+		case yaml.SequenceNode:
+			for _, item := range n.Content {
+				key, v, err := splitPair(item, "label")
+				if err != nil {
+					return f, err
+				}
+				if key == "" || strings.HasPrefix(key, "dill.") {
+					return f, problem(item, "empty or reserved label key")
+				}
+				if _, dup := f.labels[key]; dup {
+					return f, problem(item, "duplicate label")
+				}
+				value, err := interpolated(v, "label value")
+				if err != nil {
+					return f, err
+				}
+				f.labels[key] = value
 			}
-			if key == "" || strings.HasPrefix(key, "dill.") {
-				return f, problem(k, "empty or reserved label key")
-			}
-			f.labels[key] = value
+		default:
+			return f, problem(n, "labels must be a mapping or a list of key=value strings")
 		}
 	}
 	if n := m["user"]; n != nil {
@@ -70,6 +90,27 @@ func parseServiceFields(m map[string]*yaml.Node) (serviceFields, error) {
 		}
 	}
 	return f, nil
+}
+
+// splitPair splits a list-form `KEY=value` entry on the first `=`. The key
+// must be a literal (no `$`). The returned node is a copy of the entry holding
+// only the value, so it can go through interpolated() with the entry's line.
+// An entry without `=` is rejected: Compose would pass the host variable
+// through, which the importer does not support.
+func splitPair(item *yaml.Node, label string) (string, *yaml.Node, error) {
+	if item == nil || item.Kind != yaml.ScalarNode || item.Tag != "!!str" {
+		return "", nil, problem(item, label+" must be an explicit string")
+	}
+	key, value, ok := strings.Cut(item.Value, "=")
+	if !ok {
+		return "", nil, problem(item, label+" must be KEY=value; entries without = (host passthrough) are not supported")
+	}
+	if strings.Contains(key, "$") {
+		return "", nil, problem(item, label+" key does not support $ or interpolation")
+	}
+	v := *item
+	v.Value = value
+	return key, &v, nil
 }
 
 func stringVector(n *yaml.Node, key string) ([]string, error) {
