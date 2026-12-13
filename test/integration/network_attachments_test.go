@@ -98,6 +98,7 @@ config {
 		out, err := exec.Command(bin, append([]string{"-f", file, "--timeout", testTimeout()}, args...)...).CombinedOutput()
 		return string(out), err
 	}
+	container := func(service string) string { return stack + "_" + service }
 	resolves := func(from, name string) bool {
 		// busybox nslookup also tries search domains and exits non-zero on
 		// Podman even after a successful answer, so judge by the answer itself.
@@ -119,9 +120,16 @@ config {
 			}
 			time.Sleep(time.Second)
 		}
+		// Leave enough engine state in the log to tell a missing alias from a DNS fault.
+		format := `{{range $n, $e := .NetworkSettings.Networks}}{{$n}} aliases={{$e.Aliases}} dns={{$e.DNSNames}} ip={{$e.IPAddress}}; {{end}}`
+		for _, c := range []string{from, container("app")} {
+			out, _ := runEngineRaw(t, env.engine, "inspect", "--format", format, c)
+			t.Logf("networks of %s: %s", c, out)
+		}
+		out, _ := runEngineRaw(t, env.engine, "exec", from, "cat", "/etc/resolv.conf")
+		t.Logf("resolv.conf of %s:\n%s", from, out)
 		return false
 	}
-	container := func(service string) string { return stack + "_" + service }
 	write(`"svc"`)
 
 	services := 3
