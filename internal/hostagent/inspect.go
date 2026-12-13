@@ -49,24 +49,31 @@ type InspectSecurity struct {
 	PIDMode     *string  `json:"pidMode"`
 	IPCMode     *string  `json:"ipcMode"`
 }
+
+// InspectAttachment reports one network attachment with its engine aliases.
+type InspectAttachment struct {
+	Network string   `json:"network"`
+	Aliases []string `json:"aliases"`
+}
 type InspectProfile struct {
-	ID            string            `json:"id"`
-	Name          string            `json:"name"`
-	Image         string            `json:"image"`
-	ImageID       string            `json:"imageId"`
-	State         string            `json:"state"`
-	CreatedAt     *string           `json:"createdAt"`
-	Command       []string          `json:"command"`
-	User          *string           `json:"user"`
-	EnvKeys       []string          `json:"envKeys"`
-	Labels        map[string]string `json:"labels"`
-	Ports         []InspectPort     `json:"ports"`
-	Mounts        []InspectMount    `json:"mounts"`
-	Networks      []string          `json:"networks"`
-	RestartPolicy *string           `json:"restartPolicy"`
-	Health        InspectHealth     `json:"health"`
-	Resources     InspectResources  `json:"resources"`
-	Security      InspectSecurity   `json:"security"`
+	ID            string              `json:"id"`
+	Name          string              `json:"name"`
+	Image         string              `json:"image"`
+	ImageID       string              `json:"imageId"`
+	State         string              `json:"state"`
+	CreatedAt     *string             `json:"createdAt"`
+	Command       []string            `json:"command"`
+	User          *string             `json:"user"`
+	EnvKeys       []string            `json:"envKeys"`
+	Labels        map[string]string   `json:"labels"`
+	Ports         []InspectPort       `json:"ports"`
+	Mounts        []InspectMount      `json:"mounts"`
+	Networks      []string            `json:"networks"`
+	Attachments   []InspectAttachment `json:"attachments"`
+	RestartPolicy *string             `json:"restartPolicy"`
+	Health        InspectHealth       `json:"health"`
+	Resources     InspectResources    `json:"resources"`
+	Security      InspectSecurity     `json:"security"`
 }
 
 // validProfile enforces collection, string and integer bounds recursively. Nil

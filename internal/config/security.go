@@ -24,6 +24,9 @@ func ValidateRuntime(cfg *DillConfig) error {
 			return fmt.Errorf("unbound volume declarations")
 		}
 	}
+	if err := validateNetworks(cfg); err != nil {
+		return err
+	}
 	if err := validateLifecycle(cfg); err != nil {
 		return err
 	}

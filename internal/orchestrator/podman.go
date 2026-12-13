@@ -46,6 +46,7 @@ type PodmanEngine struct {
 	brokerEndpoint  string
 	qualifiedBroker *coordination.PodmanTarget
 	preparedImages  preparedImageConstraint
+	networkMu       sync.Mutex // serialises declared-network creation across services
 }
 
 func (p *PodmanEngine) EngineName() string { return "podman" }
@@ -332,11 +333,35 @@ func (p *PodmanEngine) startService(ctx context.Context, name string, svc *confi
 	if svc.User != "" {
 		s.User = svc.User
 	}
+	resolvedNets, err := svc.ResolveNetworks(stackName, name)
+	if err != nil {
+		return "", fmt.Errorf("service %s: %w", name, err)
+	}
+	if len(resolvedNets) > 0 {
+		if p.disposable || p.broker {
+			return "", ErrDisposableUnsupported
+		}
+		if err := p.CheckNetworkAttachments(name, len(resolvedNets)); err != nil {
+			return "", err
+		}
+		p.networkMu.Lock()
+		err := ensureDeclaredNetworks(ctx, p, stackName, resolvedNets)
+		p.networkMu.Unlock()
+		if err != nil {
+			return "", fmt.Errorf("service %s: %w", name, err)
+		}
+	}
 	if svc.NetworkOwner != "" {
 		if svc.NamespaceID == "" {
 			return "", fmt.Errorf("network namespace owner ID required")
 		}
 		s.NetNS = specgen.Namespace{NSMode: specgen.FromContainer, Value: svc.NamespaceID}
+	} else if len(resolvedNets) > 0 {
+		s.NetNS = specgen.Namespace{NSMode: specgen.Bridge}
+		s.Networks = map[string]nettypes.PerNetworkOptions{}
+		for _, r := range resolvedNets {
+			s.Networks[r.EngineName] = nettypes.PerNetworkOptions{Aliases: r.Aliases}
+		}
 	} else if svc.NetworkMode != "" {
 		s.NetNS = specgen.Namespace{NSMode: specgen.NamespaceMode(svc.NetworkMode)}
 	} else {
@@ -664,9 +689,15 @@ func (p *PodmanEngine) InspectConfig(ctx context.Context, name string) (*LiveCon
 
 	var networks []string
 	networksKnown := data.NetworkSettings != nil && data.NetworkSettings.Networks != nil
+	netAliases := map[string][]string{}
 	if networksKnown {
-		for name := range data.NetworkSettings.Networks {
+		for name, ep := range data.NetworkSettings.Networks {
 			networks = append(networks, name)
+			if ep != nil {
+				netAliases[name] = ep.Aliases
+			} else {
+				netAliases[name] = nil
+			}
 		}
 	}
 	sort.Strings(networks)
@@ -785,6 +816,7 @@ func (p *PodmanEngine) InspectConfig(ctx context.Context, name string) (*LiveCon
 		NetworkMode:   networkMode,
 		NetworksKnown: networksKnown,
 		Networks:      networks,
+		Attachments:   attachmentsFromAliases(netAliases),
 		User:          user,
 		HealthTest:    healthTest,
 		Entrypoint:    entrypoint,

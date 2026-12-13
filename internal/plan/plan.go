@@ -88,10 +88,18 @@ type VolumeAction struct {
 	Name   string `json:"name"`
 	Action string `json:"action"`
 }
+
+// NetworkAction reports what Dill will do with a declared network.
+type NetworkAction struct {
+	Name   string `json:"name"`
+	Action string `json:"action"` // "create managed", "reuse managed" or "reuse external"
+}
+
 type Plan struct {
-	Volumes []VolumeAction `json:"volumes,omitempty"`
-	Hooks   []HookStep     `json:"hooks,omitempty"`
-	Changes []Change       `json:"changes"`
+	Volumes  []VolumeAction  `json:"volumes,omitempty"`
+	Networks []NetworkAction `json:"networks,omitempty"`
+	Hooks    []HookStep      `json:"hooks,omitempty"`
+	Changes  []Change        `json:"changes"`
 }
 
 // Source is the read-only engine capability required for planning.
@@ -146,7 +154,54 @@ func Compute(ctx context.Context, cfg *config.DillConfig, engine Source, stackNa
 		}
 	}
 	sort.Slice(p.Volumes, func(i, j int) bool { return p.Volumes[i].Name < p.Volumes[j].Name })
+	if p.Networks, err = planNetworks(ctx, cfg, engine, stackName); err != nil {
+		return nil, err
+	}
 	return p, nil
+}
+
+// planNetworks verifies every attached network before any mutation: external
+// networks must exist, and an existing managed network must carry this stack's
+// ownership labels.
+func planNetworks(ctx context.Context, cfg *config.DillConfig, engine Source, stackName string) ([]NetworkAction, error) {
+	seen := map[string]bool{}
+	var out []NetworkAction
+	names := make([]string, 0, len(cfg.Services))
+	for name := range cfg.Services {
+		names = append(names, name)
+	}
+	sort.Strings(names)
+	for _, name := range names {
+		nets, err := cfg.Services[name].ResolveNetworks(stackName, name)
+		if err != nil {
+			return nil, err
+		}
+		if c, ok := engine.(interface {
+			CheckNetworkAttachments(string, int) error
+		}); ok {
+			if err := c.CheckNetworkAttachments(name, len(nets)); err != nil {
+				return nil, err
+			}
+		}
+		for _, r := range nets {
+			if seen[r.EngineName] {
+				continue
+			}
+			seen[r.EngineName] = true
+			v, ok := engine.(interface {
+				PlanNetwork(context.Context, string, config.ResolvedNetwork) (string, error)
+			})
+			if !ok {
+				return nil, fmt.Errorf("cannot verify declared networks")
+			}
+			a, err := v.PlanNetwork(ctx, stackName, r)
+			if err != nil {
+				return nil, fmt.Errorf("service %q: %w", name, err)
+			}
+			out = append(out, NetworkAction{Name: r.EngineName, Action: a})
+		}
+	}
+	return out, nil
 }
 
 // ComputeChecked consumes opaque point-in-time evidence and only inspects the
@@ -473,9 +528,13 @@ func diffConfigsChecked(name string, svc *config.Service, live *orchestrator.Liv
 		if svc.NamespaceID == "" || live.NetworkMode != "container:"+svc.NamespaceID {
 			diffs = append(diffs, FieldDiff{Field: "networkOwner", Before: live.NetworkMode, After: svc.NetworkOwner})
 		}
+	} else if len(svc.Networks) > 0 {
+		// The primary network is reported as the mode; attachments are diffed below.
 	} else if normalizeNetworkMode(svc.NetworkMode) != normalizeNetworkMode(live.NetworkMode) {
 		diffs = append(diffs, FieldDiff{Field: "networkMode", Before: live.NetworkMode, After: svc.NetworkMode})
 	}
+
+	diffs = append(diffs, diffNetworks(name, svc, live, stackName, gotHash != wantHash)...)
 
 	// user
 	if svc.User != live.User {
@@ -589,6 +648,81 @@ func diffConfigsChecked(name string, svc *config.Service, live *orchestrator.Liv
 	})
 
 	return diffs, nil
+}
+
+// diffNetworks reports which networks (and aliases) a service gains or loses.
+// Services without declared attachments keep the implicit stack network; they
+// only get a network diff when their definition changed and the live container
+// is attached somewhere else, which explains a removed attachment.
+func diffNetworks(name string, svc *config.Service, live *orchestrator.LiveConfig, stack string, hashChanged bool) []FieldDiff {
+	if !live.NetworksKnown || svc.NetworkOwner != "" || svc.NetworkMode != "" {
+		return nil
+	}
+	resolved, err := svc.ResolveNetworks(stack, name)
+	if err != nil {
+		return nil
+	}
+	want := map[string]string{}
+	if len(resolved) == 0 {
+		if !hashChanged {
+			return nil
+		}
+		want[stack] = formatAttachment(nil)
+	}
+	for _, r := range resolved {
+		want[r.EngineName] = formatAttachment(r.ExplicitAliases(name))
+	}
+	// The service name is an implicit alias everywhere except on declared external networks.
+	external := map[string]bool{}
+	for _, r := range resolved {
+		external[r.EngineName] = r.External
+	}
+	liveMap := map[string]string{}
+	for _, a := range live.Attachments {
+		var aliases []string
+		for _, alias := range a.Aliases {
+			if alias == live.ID || (len(live.ID) >= 12 && alias == live.ID[:12]) || alias == live.InspectedName || (alias == name && !external[a.Network]) {
+				continue
+			}
+			aliases = append(aliases, alias)
+		}
+		liveMap[a.Network] = formatAttachment(aliases)
+	}
+	if len(live.Attachments) == 0 {
+		for _, n := range live.Networks {
+			liveMap[n] = formatAttachment(nil)
+			if len(resolved) == 0 {
+				continue
+			}
+			// Aliases are unknown for adapters that only report names.
+			if w, ok := want[n]; ok {
+				liveMap[n] = w
+			}
+		}
+	}
+	var diffs []FieldDiff
+	for n, w := range want {
+		if g, ok := liveMap[n]; !ok {
+			diffs = append(diffs, FieldDiff{Field: "network." + n, Before: "", After: w})
+		} else if g != w {
+			diffs = append(diffs, FieldDiff{Field: "network." + n, Before: g, After: w})
+		}
+	}
+	for n, g := range liveMap {
+		if _, ok := want[n]; !ok {
+			diffs = append(diffs, FieldDiff{Field: "network." + n, Before: g, After: ""})
+		}
+	}
+	return diffs
+}
+
+func formatAttachment(aliases []string) string {
+	if len(aliases) == 0 {
+		return "attached"
+	}
+	a := slices.Clone(aliases)
+	sort.Strings(a)
+	return "attached aliases=" + strings.Join(a, ",")
 }
 
 // Memory values are reported in bytes; CPUs use the same core units as Pkl.

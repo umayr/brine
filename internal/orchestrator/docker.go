@@ -10,6 +10,7 @@ import (
 	"sort"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 
 	dockertypes "github.com/docker/docker/api/types"
@@ -36,6 +37,7 @@ type DockerEngine struct {
 	brokerEndpoint string
 	brokerTarget   *coordination.Target
 	preparedImages preparedImageConstraint
+	networkMu      sync.Mutex // serialises declared-network creation across services
 }
 
 func (d *DockerEngine) EngineName() string { return "docker" }
@@ -413,11 +415,29 @@ func (d *DockerEngine) startService(ctx context.Context, name string, svc *confi
 		CapAdd:        strslice.StrSlice(svc.CapAdd),
 		Resources:     hostResources,
 	}
+	resolvedNets, err := svc.ResolveNetworks(stackName, name)
+	if err != nil {
+		return "", fmt.Errorf("service %s: %w", name, err)
+	}
+	if len(resolvedNets) > 0 {
+		if d.disposable || d.broker {
+			return "", ErrDisposableUnsupported
+		}
+		d.networkMu.Lock()
+		err := ensureDeclaredNetworks(ctx, d, stackName, resolvedNets)
+		d.networkMu.Unlock()
+		if err != nil {
+			return "", fmt.Errorf("service %s: %w", name, err)
+		}
+	}
 	if svc.NetworkOwner != "" {
 		if svc.NamespaceID == "" {
 			return "", fmt.Errorf("network namespace owner ID required")
 		}
 		hostCfg.NetworkMode = container.NetworkMode("container:" + svc.NamespaceID)
+	} else if len(resolvedNets) > 0 {
+		// The first network (sorted by engine name) is the primary one.
+		hostCfg.NetworkMode = container.NetworkMode(resolvedNets[0].EngineName)
 	} else if svc.NetworkMode != "" {
 		hostCfg.NetworkMode = container.NetworkMode(svc.NetworkMode)
 	}
@@ -428,7 +448,13 @@ func (d *DockerEngine) startService(ctx context.Context, name string, svc *confi
 	// Attach to the per-stack user-defined network (enables DNS by service name).
 	// Skip if the service uses a special network mode (host, container:X, etc.).
 	var netCfg *network.NetworkingConfig
-	if svc.NetworkMode == "" && svc.NetworkOwner == "" {
+	if len(resolvedNets) > 0 {
+		endpoints := make(map[string]*network.EndpointSettings, len(resolvedNets))
+		for _, r := range resolvedNets {
+			endpoints[r.EngineName] = &network.EndpointSettings{Aliases: r.Aliases}
+		}
+		netCfg = &network.NetworkingConfig{EndpointsConfig: endpoints}
+	} else if svc.NetworkMode == "" && svc.NetworkOwner == "" {
 		netCfg = &network.NetworkingConfig{
 			EndpointsConfig: map[string]*network.EndpointSettings{
 				stackName: {Aliases: []string{name}},
@@ -604,8 +630,14 @@ func (d *DockerEngine) InspectConfig(ctx context.Context, name string) (*LiveCon
 
 	var networks []string
 	networksKnown := info.NetworkSettings.Networks != nil
-	for name := range info.NetworkSettings.Networks {
+	netAliases := map[string][]string{}
+	for name, ep := range info.NetworkSettings.Networks {
 		networks = append(networks, name)
+		if ep != nil {
+			netAliases[name] = ep.Aliases
+		} else {
+			netAliases[name] = nil
+		}
 	}
 	sort.Strings(networks)
 
@@ -676,6 +708,7 @@ func (d *DockerEngine) InspectConfig(ctx context.Context, name string) (*LiveCon
 		NetworkMode:   string(info.HostConfig.NetworkMode),
 		NetworksKnown: networksKnown,
 		Networks:      networks,
+		Attachments:   attachmentsFromAliases(netAliases),
 		User:          info.Config.User,
 		HealthTest:    healthTest,
 		Entrypoint:    []string(info.Config.Entrypoint),

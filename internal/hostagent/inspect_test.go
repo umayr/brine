@@ -14,7 +14,7 @@ type inspectMock struct{ result InspectResult }
 func (m *inspectMock) Inspect(context.Context, string) (InspectResult, error) { return m.result, nil }
 func TestInspectScopeAndBounds(t *testing.T) {
 	cid := strings.Repeat("a", 64)
-	m := &inspectMock{result: InspectResult{Labels: map[string]string{"dill.managed": "true", "dill.stack": "s", "dill.service": "v", "secret": "x"}, Profile: InspectProfile{ID: cid, Command: []string{}, EnvKeys: []string{"A"}, Labels: map[string]string{"secret": "x"}, Ports: []InspectPort{}, Mounts: []InspectMount{}, Networks: []string{}, Health: InspectHealth{Test: []string{}}, Security: InspectSecurity{CapAdd: []string{}}}}}
+	m := &inspectMock{result: InspectResult{Labels: map[string]string{"dill.managed": "true", "dill.stack": "s", "dill.service": "v", "secret": "x"}, Profile: InspectProfile{ID: cid, Command: []string{}, EnvKeys: []string{"A"}, Labels: map[string]string{"secret": "x"}, Ports: []InspectPort{}, Mounts: []InspectMount{}, Networks: []string{}, Attachments: []InspectAttachment{}, Health: InspectHealth{Test: []string{}}, Security: InspectSecurity{CapAdd: []string{}}}}}
 	s, e := New(Config{EngineID: "11111111-1111-1111-1111-111111111111", Generation: 1, EngineKind: "docker", EngineSocket: "unix:///engine", DaemonID: "id", PrivateKey: ed25519.NewKeyFromSeed(make([]byte, 32)), Identity: identity("id"), InspectBackend: m})
 	if e != nil {
 		t.Fatal(e)

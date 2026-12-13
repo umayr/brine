@@ -217,8 +217,8 @@ The importer accepts explicit images, string-valued environment maps,
 quoted published TCP/UDP port mappings, and long-form absolute bind mounts with
 `type`, `source`, `target`, optional `read_only`, and an explicit
 `bind: {create_host_path: false}`. This avoids Compose's default host-directory
-creation, which Dill's bind mounts do not provide. Explicit external volume names, literal command/entrypoint vectors, string labels and users, and ordinary restart policies are supported. It rejects builds, implicit volume names, Compose restart propagation, interpolation, aliases and implicit environment values. `network_mode: service:vpn` maps to a [managed network owner](docs/managed-network-owner.md); other network modes are not inferred. It does not infer
-Compose networking, volume ownership or host bind-mount safety. Review the
+creation, which Dill's bind mounts do not provide. Explicit external volume names, literal command/entrypoint vectors, string labels and users, and ordinary restart policies are supported. It rejects builds, implicit volume names, Compose restart propagation, interpolation, aliases and implicit environment values. `network_mode: service:vpn` maps to a [managed network owner](docs/managed-network-owner.md); other network modes are not inferred. Service `networks:` (list, or mapping with `aliases`) and top-level `networks:` (`external: true` with optional `name:`, or plain bridge networks) map to [network attachments](docs/networks.md); see the [compatibility notes](docs/compose-import-compatibility.md#networks). It does not infer
+Compose project naming, volume ownership or host bind-mount safety. Review the
 result, select the correct engine and run `dill validate` and `dill plan`
 before applying; conversion does not guarantee equivalent runtime behavior.
 
@@ -465,6 +465,28 @@ does not relabel pre-existing volumes.
 volumes are unlabelled and are left untouched by teardown. If the stack name matches
 the Compose project name, the default `<stack>_<volume>` already points at the
 existing volume.
+
+### Networks
+
+By default every service joins one implicit per-stack bridge network named after the stack, where other services resolve it by service name. To attach services to several networks, including networks that already exist, declare them in `config.networks` and reference them from `services[].networks`:
+
+```pkl
+networks {
+  new Network { name = "backend" }                                             // managed: Dill creates <stack>_backend
+  new Network { name = "edge"; ownership = "external"; engineName = "proxy" }  // external: must already exist
+}
+services {
+  ["api"] {
+    image = "api:1"
+    networks = new Listing {
+      new NetworkAttachment { network = "backend"; aliases { "api-internal" } }
+      new NetworkAttachment { network = "edge"; aliases { "api" } }
+    }
+  }
+}
+```
+
+`ownership` is `"managed"` (default) or `"external"`. Managed networks use the bridge driver only, are created with Dill ownership labels and an existing one is reused only if those labels match. External networks must already exist (`engineName` defaults to `name`); a missing one fails `dill plan` and `dill up` before any container is created, and Dill never creates, modifies or deletes it. Services without `networks` keep the implicit stack network, so existing configs plan unchanged. A service attached to more than one network requires Docker or Podman 5+; on Podman 4 it is rejected in `plan`/`up` before any mutation, while a single attachment works. Attachments cannot be combined with `networkMode` or `networkOwner`. Unknown or duplicate names, non-bridge drivers and the built-in `bridge`, `host`, `none` networks are rejected during validation. IPAM, static addresses, `macvlan`/`ipvlan` and driver options are not supported. See [networks](docs/networks.md).
 
 ### Resource limits
 

@@ -51,6 +51,19 @@ func serviceHashPayload(stackName, name string, svc *Service) ([]byte, error) {
 	for i, v := range resolved {
 		hashVolumes[i] = hashVolume{Type: v.Type, Source: v.Source, Target: v.Target, ReadOnly: v.ReadOnly}
 	}
+	type hashNetwork struct {
+		Network  string
+		External bool
+		Aliases  []string
+	}
+	var hashNetworks []hashNetwork
+	resolvedNets, err := svc.ResolveNetworks(stackName, name)
+	if err != nil {
+		return nil, fmt.Errorf("resolving networks: %w", err)
+	}
+	for _, n := range resolvedNets {
+		hashNetworks = append(hashNetworks, hashNetwork{Network: n.EngineName, External: n.External, Aliases: n.ExplicitAliases(name)})
+	}
 	payload := struct {
 		Name          string
 		Image         string
@@ -64,6 +77,7 @@ func serviceHashPayload(stackName, name string, svc *Service) ([]byte, error) {
 		Command       []string
 		NetworkOwner  string `json:",omitempty"`
 		NetworkMode   string
+		Networks      []hashNetwork `json:",omitempty"`
 		HealthCheck   *HealthCheck
 		User          string
 		Init          *bool
@@ -87,6 +101,7 @@ func serviceHashPayload(stackName, name string, svc *Service) ([]byte, error) {
 		Command:       svc.Command,
 		NetworkOwner:  svc.NetworkOwner,
 		NetworkMode:   svc.NetworkMode,
+		Networks:      hashNetworks,
 		HealthCheck:   svc.HealthCheck,
 		User:          svc.User,
 		Init:          svc.Init,

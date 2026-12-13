@@ -66,3 +66,14 @@ func ValidateCapabilities(engine string, services map[string]*config.Service) er
 	}
 	return nil
 }
+
+// ValidateMultiNetwork rejects, before any mutation, a service attached to
+// several networks on a Podman server older than 5: there a container's
+// resolv.conf lists one aardvark-dns server per network and only the first
+// answers, so names on its other networks fail to resolve.
+func ValidateMultiNetwork(engine, version string, major uint64, service string, attachments int) error {
+	if engine != "podman" || attachments <= 1 || major >= 5 {
+		return nil
+	}
+	return fmt.Errorf("service %q: %d network attachments need Podman 5 or newer for name resolution across networks (server is Podman %s); attach the service to a single network or use Podman 5+", service, attachments, version)
+}

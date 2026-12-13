@@ -45,8 +45,9 @@ type LiveConfig struct {
 	UserLabels     map[string]string // excludes dill.* system labels
 	SystemLabels   map[string]string // dill.* system labels
 	NetworkMode    string
-	NetworksKnown  bool     // adapter exposed attached-network metadata (not inferred from mode)
-	Networks       []string // sorted exact engine network names; qualified callers reject unknown/extra attachments
+	NetworksKnown  bool                // adapter exposed attached-network metadata (not inferred from mode)
+	Networks       []string            // sorted exact engine network names; qualified callers reject unknown/extra attachments
+	Attachments    []NetworkAttachment `json:"-"` // per-network aliases sorted by network name; not part of serialized previews
 	User           string
 	HealthTest     []string
 	Entrypoint     []string

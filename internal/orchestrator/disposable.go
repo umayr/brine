@@ -22,11 +22,11 @@ var (
 // Selecting this profile attests that all stack data and credentials are synthetic
 // and disposable; it cannot infer whether ordinary environment values are secrets.
 func ValidateDisposableConfig(cfg *config.DillConfig) error {
-	if cfg == nil || len(cfg.Secrets) > 0 || len(cfg.Volumes) > 0 {
+	if cfg == nil || len(cfg.Secrets) > 0 || len(cfg.Volumes) > 0 || len(cfg.Networks) > 0 {
 		return ErrDisposableUnsupported
 	}
 	for _, svc := range cfg.Services {
-		if svc == nil || svc.Privileged || len(svc.Entrypoint) > 0 || len(svc.DeclaredVolumes) > 0 || len(svc.Conditions) > 0 || svc.PullPolicy != "never" || len(svc.Secrets) > 0 || svc.NetworkMode != "" || len(svc.Devices) > 0 || len(svc.CapAdd) > 0 {
+		if svc == nil || svc.Privileged || len(svc.Entrypoint) > 0 || len(svc.DeclaredVolumes) > 0 || len(svc.Conditions) > 0 || svc.PullPolicy != "never" || len(svc.Secrets) > 0 || svc.NetworkMode != "" || len(svc.Networks) > 0 || len(svc.Devices) > 0 || len(svc.CapAdd) > 0 {
 			return ErrDisposableUnsupported
 		}
 		mounts, err := svc.NormalizedVolumes()
