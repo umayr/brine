@@ -94,6 +94,32 @@ Exposure: values come from the evaluation environment, not the generated file. E
 
 `environment` and `labels` may be mappings or lists of `KEY=value` strings. Entries split on the first `=` (`A=b=c` is `b=c`; `A=` is an empty string), keys are literal, and values are interpolated exactly as in the mapping form. A bare `KEY` (Compose would pass the host variable through), non-string items, duplicate keys and `dill.`-prefixed label keys are errors.
 
+## Resources, devices, capabilities and privileges
+
+These fields are typed in the schema, so values must be literal: `$` and interpolation are rejected.
+
+| Compose | Generated Dill |
+|---|---|
+| `mem_limit`, `mem_reservation` | `memLimit`, `memReservation` as exact byte sizes |
+| `cpus` | `cpus` (number, or numeric string) |
+| `cpu_shares` | `cpuShares` |
+| `cpuset: "0-3,5"` | `cpuset { new CpuRange { first = 0; last = 3 }; 5 }`, source order preserved |
+| `pids_limit` | `pidsLimit` |
+| `init`, `privileged` | `init`, `privileged` (`privileged: false` is omitted) |
+| `cap_add: [NET_ADMIN]` | `capAdd { "NET_ADMIN" }` |
+| `devices: ["/dev/dri:/dev/dri"]` | `devices { new Device { hostPath = "/dev/dri" } }` |
+
+Normalizations:
+
+- Memory sizes use Compose's binary, case-insensitive units (`b`, `k`, `m`, `g`, `t`, `p`, optionally followed by `b` or `ib`) or a plain byte count. The result is rendered in the largest exact unit: `1.5g` becomes `1536.mib`, `1g` becomes `1.gib`, an odd count becomes `N.b`.
+- `cpus` is rendered as a plain decimal (`6.0` becomes `6`).
+- Capability names lose a leading `CAP_` and are upper-cased.
+- Devices set `containerPath` only when it differs from the host path and `permissions` only when not `rwm`. Permissions are put in the order `r`, `w`, `m` (`mrw` becomes `rwm`, `wr` becomes `rw`).
+
+Rejected: zero, negative, fractional-byte or oversize memory; `mem_limit` below 6 MiB; `mem_reservation` above `mem_limit`; `cpus` below 0.01 or in exponent form; `cpu_shares` outside 2 to 262144; `pids_limit: 0` (Compose treats it as unset, so omit it; use `-1` for unlimited) or below -1; empty, malformed or descending `cpuset`; `cap_add: [ALL]`, unknown or duplicate capabilities (after normalization); devices that are CDI names, relative, not under `/dev/`, not normalized, with repeated or unknown permission letters, more than three parts, or a duplicate container path; empty lists; non-boolean `init` and `privileged`.
+
+The importer translates `privileged: true` and the dangerous capabilities (`SYS_ADMIN`, `SYS_MODULE`, `SYS_RAWIO`, `SYS_PTRACE`, `BPF`, `PERFMON`, `MAC_ADMIN`, `DAC_READ_SEARCH`) without gating them. They are refused at deploy time unless you run `dill up --allow-privileged` against a verified local engine socket.
+
 ## Bind mounts
 
 Service `volumes` accept the long form (`type: bind` with `bind: {create_host_path: false}`) and the short form `/host/path:/container/path[:ro|rw]`. Source and target must be canonical absolute paths; relative (`./x`, `../x`), `~` and `$` sources are errors. Only the modes `ro` and `rw` are accepted. `z`, `Z`, propagation (`rslave` and similar), `nocopy`, comma-separated lists and more than three `:`-separated parts are rejected as unsupported mount options. A source that is not absolute and names a declared volume is a named volume (see above).

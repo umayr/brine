@@ -13,6 +13,7 @@ type serviceFields struct {
 	command, entrypoint []string
 	labels              map[string]string
 	user, restart       string
+	resources           resourceFields
 }
 
 func parseServiceFields(m map[string]*yaml.Node) (serviceFields, error) {
@@ -89,7 +90,9 @@ func parseServiceFields(m map[string]*yaml.Node) (serviceFields, error) {
 			return f, problem(n, "unsupported restart policy")
 		}
 	}
-	return f, nil
+	var err error
+	f.resources, err = parseResourceFields(m)
+	return f, err
 }
 
 // splitPair splits a list-form `KEY=value` entry on the first `=`. The key
@@ -137,6 +140,7 @@ func (f serviceFields) apply(s *config.Service) {
 	s.Labels = f.labels
 	s.User = f.user
 	s.Restart = f.restart
+	f.resources.apply(s)
 }
 
 func (f serviceFields) render(b *strings.Builder) {
@@ -176,6 +180,7 @@ func (f serviceFields) render(b *strings.Builder) {
 		b.WriteString(pklString(f.restart))
 		b.WriteByte('\n')
 	}
+	f.resources.render(b)
 }
 
 func renderStringVector(b *strings.Builder, a []string) {
