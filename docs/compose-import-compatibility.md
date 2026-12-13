@@ -40,8 +40,11 @@ Service `networks:` as a list (`[back, shared]`) or a mapping (`back: {aliases: 
 | `shared: {external: true}` | external network named `shared` |
 | `shared: {external: true, name: lab-shared}` | external network, `engineName = "lab-shared"` |
 | `back:`, `back: {}` or `back: {driver: bridge}` | managed bridge network (`<stack>_back`; Compose would use `<project>_back`) |
+| `back: {name: authelia}` | managed network with `engineName = "authelia"` (fixed name, Dill ownership labels) |
+| `back: {internal: true}` | managed network with `internal = true` |
+| `default:` or `default: {}` | the implicit stack network; not emitted. `default` with any key (`external`, `name`, `driver`, `internal`, ...) is an error |
 
-Every service reference must name a declared top-level network; the implicit Compose `default` network is not synthesized, so a service that lists no `networks` joins Dill's implicit stack network. Aliases are explicit strings; the service name resolves on managed networks automatically and on external networks only if listed. `ipam`, `driver_opts`, `labels`, `internal`, `attachable`, `enable_ipv6`, non-bridge drivers, `name` without `external: true`, `external` combined with `driver`, per-network `ipv4_address`, `priority` and other attachment options, interpolation, and `networks` combined with `network_mode` are errors. Docker/Podman built-in networks (`bridge`, `host`, `none`) cannot be declared external. Compose project-name prefixing is not inferred: check the engine network names in `dill plan`.
+Every service reference must name a declared top-level network; `default` is always a valid reference and maps to the reserved attachment `network = "default"` (Dill's implicit stack network, engine name `<stack>`); a service that lists no `networks` joins that network as before. `network_mode: host` and `none` map to `networkMode` and are errors together with `ports` or `networks`. Aliases are explicit strings; the service name resolves on managed networks automatically and on external networks only if listed. `ipam`, `driver_opts`, `labels`, `attachable`, `enable_ipv6`, non-bridge drivers, `external` combined with `driver` or `internal`, per-network `ipv4_address`, `priority` and other attachment options, interpolation, and `networks` combined with `network_mode` are errors. Docker/Podman built-in networks (`bridge`, `host`, `none`) cannot be declared external. Compose project-name prefixing is not inferred: check the engine network names in `dill plan`.
 
 ## Service fields
 

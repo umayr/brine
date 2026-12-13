@@ -147,9 +147,11 @@ additional top-level Pkl module properties remain supported. Effective container
 names must be unique after applying stack-name overrides, including names derived
 from service IDs. Existing colliding configurations must be renamed before use.
 
-Legacy `networkMode` values continue to be passed to the engine unchanged;
-managed namespace-sharing edges are not inferred or validated and are deferred
-to #9. Offline validation does not inspect target capabilities or state.
+`networkMode` values other than `"host"` and `"none"` continue to be passed to
+the engine unchanged; managed namespace-sharing edges are not inferred or
+validated and are deferred to #9. `"host"` and `"none"` are validated at load:
+they cannot be combined with `ports` (engines silently ignore them), `networks`
+or `networkOwner`. Offline validation does not inspect target capabilities or state.
 
 `down` and `teardown` retain existing stack networks and report an error:
 Docker and Podman cannot safely distinguish every network ID from a network name
@@ -217,7 +219,7 @@ The importer accepts explicit images, string-valued environment maps,
 quoted published TCP/UDP port mappings, and long-form absolute bind mounts with
 `type`, `source`, `target`, optional `read_only`, and an explicit
 `bind: {create_host_path: false}`. This avoids Compose's default host-directory
-creation, which Dill's bind mounts do not provide. Explicit external volume names, literal command/entrypoint vectors, string labels and users, and ordinary restart policies are supported. It rejects builds, implicit volume names, Compose restart propagation, interpolation, aliases and implicit environment values. `network_mode: service:vpn` maps to a [managed network owner](docs/managed-network-owner.md); other network modes are not inferred. Service `networks:` (list, or mapping with `aliases`) and top-level `networks:` (`external: true` with optional `name:`, or plain bridge networks) map to [network attachments](docs/networks.md); see the [compatibility notes](docs/compose-import-compatibility.md#networks). It does not infer
+creation, which Dill's bind mounts do not provide. Explicit external volume names, literal command/entrypoint vectors, string labels and users, and ordinary restart policies are supported. It rejects builds, implicit volume names, Compose restart propagation, interpolation, aliases and implicit environment values. `network_mode: service:vpn` maps to a [managed network owner](docs/managed-network-owner.md); `network_mode: host` and `none` map to `networkMode` (rejected with `ports` or `networks`); other network modes are not inferred. Service `networks:` (list, or mapping with `aliases`) and top-level `networks:` (`external: true` with optional `name:`, or plain bridge networks) map to [network attachments](docs/networks.md); see the [compatibility notes](docs/compose-import-compatibility.md#networks). It does not infer
 Compose project naming, volume ownership or host bind-mount safety. Review the
 result, select the correct engine and run `dill validate` and `dill plan`
 before applying; conversion does not guarantee equivalent runtime behavior.
@@ -474,6 +476,7 @@ By default every service joins one implicit per-stack bridge network named after
 networks {
   new Network { name = "backend" }                                             // managed: Dill creates <stack>_backend
   new Network { name = "edge"; ownership = "external"; engineName = "proxy" }  // external: must already exist
+  new Network { name = "db"; internal = true }                                 // managed, no external connectivity
 }
 services {
   ["api"] {
@@ -486,7 +489,7 @@ services {
 }
 ```
 
-`ownership` is `"managed"` (default) or `"external"`. Managed networks use the bridge driver only, are created with Dill ownership labels and an existing one is reused only if those labels match. External networks must already exist (`engineName` defaults to `name`); a missing one fails `dill plan` and `dill up` before any container is created, and Dill never creates, modifies or deletes it. Services without `networks` keep the implicit stack network, so existing configs plan unchanged. A service attached to more than one network requires Docker or Podman 5+; on Podman 4 it is rejected in `plan`/`up` before any mutation, while a single attachment works. Attachments cannot be combined with `networkMode` or `networkOwner`. Unknown or duplicate names, non-bridge drivers and the built-in `bridge`, `host`, `none` networks are rejected during validation. IPAM, static addresses, `macvlan`/`ipvlan` and driver options are not supported. See [networks](docs/networks.md).
+`ownership` is `"managed"` (default) or `"external"`. Managed networks use the bridge driver only, are created with Dill ownership labels and an existing one is reused only if those labels match. External networks must already exist (`engineName` defaults to `name`); a missing one fails `dill plan` and `dill up` before any container is created, and Dill never creates, modifies or deletes it. Managed networks may set `engineName` for a fixed engine name (still created and reused only with matching Dill labels) and `internal = true` (an existing network whose driver or internal flag differs is refused, never recreated). The reserved attachment `network = "default"` joins the implicit stack network (engine name `<stack>`, service name as alias) next to declared networks without declaring it. Services without `networks` keep the implicit stack network, so existing configs plan unchanged. A service attached to more than one network requires Docker or Podman 5+; on Podman 4 it is rejected in `plan`/`up` before any mutation, while a single attachment works. Attachments cannot be combined with `networkMode` or `networkOwner`, and `"host"`/`"none"` modes cannot publish ports. Unknown or duplicate names, non-bridge drivers and the built-in `bridge`, `host`, `none` networks are rejected during validation. IPAM, static addresses, `macvlan`/`ipvlan` and driver options are not supported. See [networks](docs/networks.md).
 
 ### Resource limits
 

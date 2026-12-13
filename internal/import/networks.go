@@ -16,9 +16,11 @@ type attachment struct {
 }
 
 // parseNetworks translates top-level Compose networks. Only `external: true`
-// (optionally with `name:`), and plain bridge networks created by Dill, are
-// accepted; ipam, driver_opts, labels, attachable, internal and every other
-// key are rejected, as are non-bridge drivers.
+// (optionally with `name:`), and bridge networks created by Dill (optionally
+// with a fixed `name:` and `internal: true`), are accepted; ipam, driver_opts,
+// labels, attachable and every other key are rejected, as are non-bridge
+// drivers. `default` may only be null or empty and maps to the implicit stack
+// network, which is not emitted as a declaration.
 func parseNetworks(n *yaml.Node) ([]config.NetworkDeclaration, error) {
 	if n == nil {
 		return nil, nil
@@ -33,9 +35,15 @@ func parseNetworks(n *yaml.Node) ([]config.NetworkDeclaration, error) {
 		if key.Tag != "!!str" || !serviceName.MatchString(key.Value) {
 			return nil, problem(key, "invalid network name")
 		}
+		if key.Value == config.DefaultNetwork {
+			if !(v.Kind == yaml.ScalarNode && v.Tag == "!!null") && !(v.Kind == yaml.MappingNode && len(v.Content) == 0) {
+				return nil, problem(v, "the default network cannot be customized; only an empty definition maps to the implicit stack network")
+			}
+			continue
+		}
 		d := config.NetworkDeclaration{Name: key.Value, Ownership: config.NetworkManaged}
 		if !(v.Kind == yaml.ScalarNode && v.Tag == "!!null") {
-			fields, err := mapping(v, "network", "external", "name", "driver")
+			fields, err := mapping(v, "network", "external", "name", "driver", "internal")
 			if err != nil {
 				return nil, err
 			}
@@ -50,13 +58,22 @@ func parseNetworks(n *yaml.Node) ([]config.NetworkDeclaration, error) {
 			if f := fields["name"]; f != nil {
 				name, err := literal(f, "network name")
 				if err != nil || !serviceName.MatchString(name) {
-					return nil, problem(f, "invalid external network name")
+					return nil, problem(f, "invalid network name")
 				}
-				if !d.IsExternal() {
-					return nil, problem(f, "name is only supported with external: true")
-				}
-				if name != d.Name {
+				// A managed Compose name is a fixed engine name even when it equals the key.
+				if name != d.Name || !d.IsExternal() {
 					d.EngineName = name
+				}
+			}
+			if f := fields["internal"]; f != nil {
+				if f.Kind != yaml.ScalarNode || f.Tag != "!!bool" || (f.Value != "true" && f.Value != "false") {
+					return nil, problem(f, "internal must be a boolean")
+				}
+				if f.Value == "true" {
+					if d.IsExternal() {
+						return nil, problem(f, "internal is not supported on external networks")
+					}
+					d.Internal = true
 				}
 			}
 			if f := fields["driver"]; f != nil {
@@ -70,13 +87,13 @@ func parseNetworks(n *yaml.Node) ([]config.NetworkDeclaration, error) {
 				d.Driver = driver
 			}
 		}
-		if d.IsExternal() {
+		if d.IsExternal() || d.EngineName != "" {
 			engine := d.Name
 			if d.EngineName != "" {
 				engine = d.EngineName
 			}
 			if engineNames[engine] {
-				return nil, problem(key, "duplicate external network name")
+				return nil, problem(key, "duplicate network name")
 			}
 			engineNames[engine] = true
 		}
@@ -93,7 +110,7 @@ func parseServiceNetworks(n *yaml.Node, declared []config.NetworkDeclaration) ([
 	if n == nil {
 		return nil, nil
 	}
-	known := map[string]bool{}
+	known := map[string]bool{config.DefaultNetwork: true}
 	for _, d := range declared {
 		known[d.Name] = true
 	}
@@ -204,6 +221,9 @@ func renderNetworkDeclarations(b *strings.Builder, nets []config.NetworkDeclarat
 		fmt.Fprintf(b, "    new Network { name = %s", pklString(d.Name))
 		if d.IsExternal() {
 			b.WriteString("; ownership = \"external\"")
+		}
+		if d.Internal {
+			b.WriteString("; internal = true")
 		}
 		if d.EngineName != "" {
 			fmt.Fprintf(b, "; engineName = %s", pklString(d.EngineName))

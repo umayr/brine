@@ -23,12 +23,13 @@ type NetworkAttachment struct {
 
 type networkEvidence struct {
 	id, name, driver string
+	internal         bool
 	labels           map[string]string
 }
 
 type networkAPI interface {
 	inspectDeclaredNetwork(context.Context, string) (*networkEvidence, error)
-	createDeclaredNetwork(context.Context, string, map[string]string) error
+	createDeclaredNetwork(context.Context, string, map[string]string, bool) error
 }
 
 // declaredNetworkLabels are the ownership labels of a managed declared network.
@@ -52,9 +53,12 @@ func declaredNetwork(ctx context.Context, e networkAPI, stack string, r config.R
 			return "", fmt.Errorf("external network %q (declared as %q) does not exist; create it on the target engine before running dill, Dill never creates external networks", r.EngineName, r.Declared)
 		}
 		if !create {
+			if r.Internal {
+				return "create managed internal", nil
+			}
 			return "create managed", nil
 		}
-		if err := e.createDeclaredNetwork(ctx, r.EngineName, declaredNetworkLabels(stack, r.Declared)); err != nil {
+		if err := e.createDeclaredNetwork(ctx, r.EngineName, declaredNetworkLabels(stack, r.Declared), r.Internal); err != nil {
 			return "", fmt.Errorf("cannot create managed network %q: %w", r.EngineName, err)
 		}
 		if n, err = e.inspectDeclaredNetwork(ctx, r.EngineName); err != nil || n == nil {
@@ -67,6 +71,9 @@ func declaredNetwork(ctx context.Context, e networkAPI, stack string, r config.R
 	if r.External {
 		return "reuse external", nil
 	}
+	if r.Implicit {
+		return "reuse implicit", nil
+	}
 	for k, want := range declaredNetworkLabels(stack, r.Declared) {
 		if got, ok := n.labels[k]; !ok || got != want {
 			return "", fmt.Errorf("network %q exists but is not owned by stack %q declaration %q (label %s mismatch); retained, remove or rename it manually after verifying ownership", r.EngineName, stack, r.Declared, k)
@@ -74,6 +81,9 @@ func declaredNetwork(ctx context.Context, e networkAPI, stack string, r config.R
 	}
 	if n.driver != "" && n.driver != "bridge" {
 		return "", fmt.Errorf("managed network %q uses driver %q; only bridge is supported", r.EngineName, n.driver)
+	}
+	if n.internal != r.Internal {
+		return "", fmt.Errorf("managed network %q exists with internal=%t but declaration %q wants internal=%t; Dill never recreates or removes networks, so remove the network manually after verifying nothing else uses it, or change the declaration", r.EngineName, n.internal, r.Declared, r.Internal)
 	}
 	return "reuse managed", nil
 }
@@ -86,11 +96,11 @@ func (d *DockerEngine) inspectDeclaredNetwork(ctx context.Context, name string) 
 	if err != nil {
 		return nil, err
 	}
-	return &networkEvidence{n.ID, n.Name, n.Driver, n.Labels}, nil
+	return &networkEvidence{n.ID, n.Name, n.Driver, n.Internal, n.Labels}, nil
 }
 
-func (d *DockerEngine) createDeclaredNetwork(ctx context.Context, name string, labels map[string]string) error {
-	_, err := d.cli.NetworkCreate(ctx, name, dockertypes.NetworkCreate{Driver: "bridge", Labels: labels})
+func (d *DockerEngine) createDeclaredNetwork(ctx context.Context, name string, labels map[string]string, internal bool) error {
+	_, err := d.cli.NetworkCreate(ctx, name, dockertypes.NetworkCreate{Driver: "bridge", Internal: internal, Labels: labels})
 	return err
 }
 
@@ -102,11 +112,11 @@ func (p *PodmanEngine) inspectDeclaredNetwork(ctx context.Context, name string) 
 	if err != nil {
 		return nil, err
 	}
-	return &networkEvidence{n.ID, n.Name, n.Driver, n.Labels}, nil
+	return &networkEvidence{n.ID, n.Name, n.Driver, n.Internal, n.Labels}, nil
 }
 
-func (p *PodmanEngine) createDeclaredNetwork(ctx context.Context, name string, labels map[string]string) error {
-	_, err := podmannetwork.Create(p.operationContext(ctx), &nettypes.Network{Name: name, Driver: "bridge", DNSEnabled: true, Labels: labels})
+func (p *PodmanEngine) createDeclaredNetwork(ctx context.Context, name string, labels map[string]string, internal bool) error {
+	_, err := podmannetwork.Create(p.operationContext(ctx), &nettypes.Network{Name: name, Driver: "bridge", DNSEnabled: true, Internal: internal, Labels: labels})
 	return err
 }
 
@@ -124,6 +134,9 @@ func (p *PodmanEngine) PlanNetwork(ctx context.Context, stack string, r config.R
 // Callers serialise creation so concurrent services cannot race on one network.
 func ensureDeclaredNetworks(ctx context.Context, e networkAPI, stack string, nets []config.ResolvedNetwork) error {
 	for _, r := range nets {
+		if r.Implicit {
+			continue // created by EnsureNetwork before any service starts
+		}
 		if _, err := declaredNetwork(ctx, e, stack, r, true); err != nil {
 			return err
 		}

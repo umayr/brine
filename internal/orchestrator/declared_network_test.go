@@ -22,12 +22,12 @@ func (f *fakeNetworks) inspectDeclaredNetwork(_ context.Context, name string) (*
 	return f.nets[name], nil
 }
 
-func (f *fakeNetworks) createDeclaredNetwork(_ context.Context, name string, labels map[string]string) error {
+func (f *fakeNetworks) createDeclaredNetwork(_ context.Context, name string, labels map[string]string, internal bool) error {
 	f.created = append(f.created, name)
 	if f.nets == nil {
 		f.nets = map[string]*networkEvidence{}
 	}
-	f.nets[name] = &networkEvidence{id: "id", name: name, driver: "bridge", labels: labels}
+	f.nets[name] = &networkEvidence{id: "id", name: name, driver: "bridge", internal: internal, labels: labels}
 	return nil
 }
 
@@ -144,5 +144,58 @@ func TestValidateMultiNetworkGate(t *testing.T) {
 				}
 			}
 		}
+	}
+}
+
+func TestDeclaredNetworkInternal(t *testing.T) {
+	internalNet := config.ResolvedNetwork{Declared: "back", EngineName: "lab_back", Internal: true}
+	f := &fakeNetworks{}
+	if a, err := declaredNetwork(context.Background(), f, "lab", internalNet, false); err != nil || a != "create managed internal" {
+		t.Fatalf("plan: %q %v", a, err)
+	}
+	if _, err := declaredNetwork(context.Background(), f, "lab", internalNet, true); err != nil || !f.nets["lab_back"].internal {
+		t.Fatalf("create: %v %+v", err, f.nets["lab_back"])
+	}
+	if a, err := declaredNetwork(context.Background(), f, "lab", internalNet, false); err != nil || a != "reuse managed" {
+		t.Fatalf("reuse: %q %v", a, err)
+	}
+	// A mismatch in either direction is refused without creating or removing anything.
+	for name, tc := range map[string]struct {
+		live bool
+		want config.ResolvedNetwork
+	}{
+		"live internal, want open": {true, managedNet},
+		"live open, want internal": {false, internalNet},
+	} {
+		t.Run(name, func(t *testing.T) {
+			f := &fakeNetworks{nets: map[string]*networkEvidence{"lab_back": {name: "lab_back", driver: "bridge", internal: tc.live, labels: declaredNetworkLabels("lab", "back")}}}
+			_, err := declaredNetwork(context.Background(), f, "lab", tc.want, true)
+			if err == nil || !strings.Contains(err.Error(), "internal=") || !strings.Contains(err.Error(), "never recreates or removes") || len(f.created) != 0 {
+				t.Fatalf("err=%v created=%v", err, f.created)
+			}
+		})
+	}
+}
+
+func TestDeclaredNetworkFixedEngineNameNeedsOwnershipLabels(t *testing.T) {
+	fixed := config.ResolvedNetwork{Declared: "back", EngineName: "authelia"}
+	f := &fakeNetworks{nets: map[string]*networkEvidence{"authelia": {name: "authelia", driver: "bridge"}}}
+	if _, err := declaredNetwork(context.Background(), f, "lab", fixed, true); err == nil || len(f.created) != 0 {
+		t.Fatalf("reused an unlabelled network: %v", err)
+	}
+	f = &fakeNetworks{}
+	if _, err := declaredNetwork(context.Background(), f, "lab", fixed, true); err != nil || f.nets["authelia"].labels["dill.network"] != "back" || f.nets["authelia"].labels["dill.stack"] != "lab" {
+		t.Fatalf("create: %v %+v", err, f.nets["authelia"])
+	}
+	if a, err := declaredNetwork(context.Background(), f, "lab", fixed, false); err != nil || a != "reuse managed" {
+		t.Fatalf("reuse: %q %v", a, err)
+	}
+}
+
+func TestImplicitNetworkIsNeverVerifiedOrCreated(t *testing.T) {
+	f := &fakeNetworks{}
+	err := ensureDeclaredNetworks(context.Background(), f, "lab", []config.ResolvedNetwork{{Declared: "default", EngineName: "lab", Implicit: true}})
+	if err != nil || len(f.created) != 0 {
+		t.Fatalf("err=%v created=%v", err, f.created)
 	}
 }
