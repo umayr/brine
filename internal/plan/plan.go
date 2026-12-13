@@ -92,7 +92,7 @@ type VolumeAction struct {
 // NetworkAction reports what Dill will do with a declared network.
 type NetworkAction struct {
 	Name   string `json:"name"`
-	Action string `json:"action"` // "create managed", "reuse managed" or "reuse external"
+	Action string `json:"action"` // "create managed", "create managed internal", "reuse managed" or "reuse external"
 }
 
 type Plan struct {
@@ -184,7 +184,7 @@ func planNetworks(ctx context.Context, cfg *config.DillConfig, engine Source, st
 			}
 		}
 		for _, r := range nets {
-			if seen[r.EngineName] {
+			if r.Implicit || seen[r.EngineName] {
 				continue
 			}
 			seen[r.EngineName] = true

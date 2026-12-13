@@ -89,7 +89,7 @@ typealias NetworkOwnership = "managed" | "external"
 
 /// A stack-level network declaration. Managed networks are created by Dill
 /// (bridge driver only), labelled with Dill ownership labels and prefixed with the
-/// stack name: `<stack>_<name>`. External networks (`ownership = "external"`) must
+/// stack name: `<stack>_<name>`, or `engineName` when set. External networks (`ownership = "external"`) must
 /// already exist on the target; Dill never creates, modifies or deletes them.
 class Network {
   /// Declaration name referenced by `Service.networks[].network`. Must be unique.
@@ -97,15 +97,24 @@ class Network {
 
   ownership: NetworkOwnership = "managed"
 
-  /// Engine network name of an external network. Defaults to `name`.
+  /// Engine network name. Defaults to `name` for external networks and to
+  /// `<stack>_<name>` for managed ones. A managed network with a fixed
+  /// `engineName` is still created and reused only with matching Dill labels.
   engineName: String?
 
   /// Managed networks support only "bridge" (the default). Not allowed on external networks.
   driver: String?
+
+  /// Create the managed network without external connectivity. Not allowed on
+  /// external networks. An existing network that differs is refused, never
+  /// recreated.
+  internal: Boolean = false
 }
 
 /// Attaches a service to a declared network.
 class NetworkAttachment {
+  /// A declared network name, or the reserved name "default" for the implicit
+  /// per-stack network (engine name `<stack>`), which needs no declaration.
   network: String
 
   /// Extra DNS aliases on this network. Managed networks also resolve the
@@ -127,11 +136,14 @@ class Service {
   dependsOn: List<String | Dependency>?
   entrypoint: List<String>?
   command: List<String>?
+  /// Engine network mode. "host" and "none" cannot be combined with `ports`,
+  /// `networks` or `networkOwner`.
   networkMode: String?
   networkOwner: String? // ordinary deployment: join this stack service by its inspected container ID
 
   /// Networks to attach to. When omitted, the service joins the implicit
-  /// per-stack network. Cannot be combined with `networkMode` or `networkOwner`.
+  /// per-stack network; add the reserved attachment "default" to keep it next
+  /// to declared networks. Cannot be combined with `networkMode` or `networkOwner`.
   networks: Listing<NetworkAttachment>?
   healthcheck: HealthCheck?
   user: String?

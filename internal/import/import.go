@@ -27,6 +27,7 @@ var envName = regexp.MustCompile(`^[a-zA-Z_][a-zA-Z0-9_]*$`)
 
 type service struct {
 	networkOwner string
+	networkMode  string // "host" or "none"
 	networks     []attachment
 	deps         []dependencyEdge
 	health       *importedHealthcheck
@@ -121,6 +122,7 @@ func validateConverted(services map[string]service, declarations map[string]conf
 		svc := &config.Service{Image: s.image, Environment: s.env, HealthCheck: s.health.runtimeConfig(), Conditions: map[string]config.DependencyCondition{}}
 		s.fields.apply(svc)
 		svc.NetworkOwner = s.networkOwner
+		svc.NetworkMode = s.networkMode
 		svc.Networks = s.configNetworks()
 		for _, edge := range s.deps {
 			svc.DependsOn = append(svc.DependsOn, edge.service)
@@ -246,10 +248,14 @@ func parseService(n *yaml.Node, declarations map[string]config.VolumeDeclaration
 	if v := m["network_mode"]; v != nil {
 		mode, e := literal(v, "network mode")
 		owner, ok := strings.CutPrefix(mode, "service:")
-		if e != nil || !ok || !serviceName.MatchString(owner) {
-			return s, problem(v, "only same-project service network ownership is supported")
+		switch {
+		case e == nil && (mode == "host" || mode == "none"):
+			s.networkMode = mode
+		case e != nil || !ok || !serviceName.MatchString(owner):
+			return s, problem(v, "only host, none and same-project service network ownership are supported")
+		default:
+			s.networkOwner = owner
 		}
-		s.networkOwner = owner
 	}
 	if s.networks, err = parseServiceNetworks(m["networks"], networks); err != nil {
 		return s, err
@@ -296,6 +302,14 @@ func parseService(n *yaml.Node, declarations map[string]config.VolumeDeclaration
 				return s, problem(p, "unsupported port mapping")
 			}
 			s.ports = append(s.ports, v)
+		}
+	}
+	if s.networkMode != "" {
+		if m["ports"] != nil {
+			return s, problem(m["ports"], "ports cannot be published with network_mode "+s.networkMode)
+		}
+		if m["networks"] != nil {
+			return s, problem(m["networks"], "networks cannot be combined with network_mode "+s.networkMode)
 		}
 	}
 	if volumes := m["volumes"]; volumes != nil {
@@ -437,6 +451,9 @@ func render(schema string, services map[string]service, declarations map[string]
 		s.health.render(&b)
 		s.fields.render(&b)
 		renderNetworkAttachments(&b, s.networks)
+		if s.networkMode != "" {
+			fmt.Fprintf(&b, "      networkMode = %s\n", pklString(s.networkMode))
+		}
 		if s.networkOwner != "" {
 			fmt.Fprintf(&b, "      networkOwner = %s\n", pklString(s.networkOwner))
 		}

@@ -112,7 +112,6 @@ func TestRejectUnsupportedNetworks(t *testing.T) {
 	svc := "services:\n  a:\n    image: nginx\n"
 	for name, input := range map[string]string{
 		"unknown reference":      svc + "    networks: [missing]\nnetworks:\n  back:\n",
-		"implicit default":       svc + "    networks: [default]\n",
 		"duplicate reference":    svc + "    networks: [back, back]\nnetworks:\n  back:\n",
 		"empty list":             svc + "    networks: []\nnetworks:\n  back:\n",
 		"scalar":                 svc + "    networks: back\nnetworks:\n  back:\n",
@@ -127,13 +126,27 @@ func TestRejectUnsupportedNetworks(t *testing.T) {
 		"non-bridge driver":      svc + "networks:\n  back:\n    driver: macvlan\n",
 		"overlay driver":         svc + "networks:\n  back:\n    driver: overlay\n",
 		"external with driver":   svc + "networks:\n  back:\n    external: true\n    driver: bridge\n",
-		"name without external":  svc + "networks:\n  back:\n    name: other\n",
+		"internal not boolean":   svc + "networks:\n  back:\n    internal: 'true'\n",
+		"external internal":      svc + "networks:\n  back:\n    external: true\n    internal: true\n",
+		"managed name builtin":   svc + "networks:\n  back:\n    name: host\n",
+		"managed duplicate name": svc + "networks:\n  a: {name: dupname}\n  b: {name: dupname}\n",
+		"managed vs external":    svc + "networks:\n  a: {name: dupname}\n  b: {external: true, name: dupname}\n",
+		"default external":       svc + "networks:\n  default:\n    external: true\n",
+		"default name":           svc + "networks:\n  default:\n    name: other\n",
+		"default driver":         svc + "networks:\n  default:\n    driver: bridge\n",
+		"default internal":       svc + "networks:\n  default:\n    internal: true\n",
+		"default scalar":         svc + "networks:\n  default: true\n",
+		"host with ports":        svc + "    network_mode: host\n    ports: ['80:80']\n",
+		"none with ports":        svc + "    network_mode: none\n    ports: ['80:80']\n",
+		"host with networks":     svc + "    network_mode: host\n    networks: [default]\n",
+		"none with networks":     svc + "    network_mode: none\n    networks: [back]\nnetworks:\n  back:\n",
+		"bridge mode":            svc + "    network_mode: bridge\n",
+		"container mode":         svc + "    network_mode: 'container:x'\n",
 		"external not boolean":   svc + "networks:\n  back:\n    external: 'true'\n",
 		"external name invalid":  svc + "networks:\n  back:\n    external: true\n    name: 'a/b'\n",
 		"external name builtin":  svc + "networks:\n  back:\n    external: true\n    name: host\n",
 		"duplicate external":     svc + "networks:\n  a: {external: true, name: dupname}\n  b: {external: true, name: dupname}\n",
 		"labels":                 svc + "networks:\n  back:\n    labels: {a: b}\n",
-		"internal":               svc + "networks:\n  back:\n    internal: true\n",
 		"attachable":             svc + "networks:\n  back:\n    attachable: true\n",
 		"networks not a mapping": svc + "networks: [back]\n",
 		"interpolated name":      svc + "networks:\n  back:\n    external: true\n    name: ${NET}\n",
@@ -147,5 +160,81 @@ func TestRejectUnsupportedNetworks(t *testing.T) {
 				t.Fatalf("error leaked input: %v", err)
 			}
 		})
+	}
+}
+
+func TestConvertNetworkModes(t *testing.T) {
+	for _, mode := range []string{"host", "none"} {
+		out, err := Convert(strings.NewReader("services:\n  a:\n    image: nginx\n    network_mode: "+mode+"\n"), "dill.pkl")
+		if err != nil || !strings.Contains(string(out), `networkMode = "`+mode+`"`) || strings.Contains(string(out), "networkOwner") {
+			t.Fatalf("%s: %v\n%s", mode, err, out)
+		}
+	}
+	_, err := Convert(strings.NewReader("services:\n  a:\n    image: nginx\n    network_mode: host\n    ports: ['80:80']\n"), "dill.pkl")
+	if err == nil || !strings.Contains(err.Error(), "ports cannot be published with network_mode host") {
+		t.Fatalf("host with ports: %v", err)
+	}
+	_, err = Convert(strings.NewReader("services:\n  a:\n    image: nginx\n    network_mode: none\n    networks: [default]\n"), "dill.pkl")
+	if err == nil || !strings.Contains(err.Error(), "networks cannot be combined with network_mode none") {
+		t.Fatalf("none with networks: %v", err)
+	}
+}
+
+func TestConvertDefaultFixedNameAndInternalNetworks(t *testing.T) {
+	input := `services:
+  web:
+    image: nginx
+    networks: [default, back, authelia]
+  api:
+    image: busybox
+    networks:
+      default:
+        aliases: [gateway]
+networks:
+  default:
+  back:
+    internal: true
+  authelia:
+    name: authelia
+  renamed:
+    name: other
+`
+	out, err := Convert(strings.NewReader(input), schemaPath(t))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, want := range []string{
+		`new Network { name = "back"; internal = true }`,
+		`new Network { name = "authelia"; engineName = "authelia" }`,
+		`new Network { name = "renamed"; engineName = "other" }`,
+		`new NetworkAttachment { network = "default" }`,
+		`new NetworkAttachment { network = "default"; aliases { "gateway" } }`,
+	} {
+		if !strings.Contains(string(out), want) {
+			t.Errorf("output lacks %q:\n%s", want, out)
+		}
+	}
+	if strings.Contains(string(out), `new Network { name = "default"`) {
+		t.Errorf("default network emitted as a declaration:\n%s", out)
+	}
+	for _, empty := range []string{"networks:\n  default: {}\n", "networks:\n  default: null\n"} {
+		if _, err := Convert(strings.NewReader("services:\n  a:\n    image: nginx\n    networks: [default]\n"+empty), "dill.pkl"); err != nil {
+			t.Errorf("%q: %v", empty, err)
+		}
+	}
+	if _, err := exec.LookPath("pkl"); err != nil {
+		t.Skip("pkl unavailable; skipping evaluation of generated module")
+	}
+	path := filepath.Join(t.TempDir(), "compose.pkl")
+	if err := os.WriteFile(path, out, 0600); err != nil {
+		t.Fatal(err)
+	}
+	cfg, err := config.Load(context.Background(), path)
+	if err != nil {
+		t.Fatalf("generated module failed to load: %v\n%s", err, out)
+	}
+	res, err := cfg.Services["web"].ResolveNetworks("lab", "web")
+	if err != nil || len(res) != 3 || res[0].EngineName != "authelia" || res[1].EngineName != "lab" || !res[1].Implicit || res[2].EngineName != "lab_back" || !res[2].Internal {
+		t.Fatalf("resolved: %#v %v", res, err)
 	}
 }

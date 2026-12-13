@@ -54,6 +54,7 @@ func serviceHashPayload(stackName, name string, svc *Service) ([]byte, error) {
 	type hashNetwork struct {
 		Network  string
 		External bool
+		Internal bool `json:",omitempty"`
 		Aliases  []string
 	}
 	var hashNetworks []hashNetwork
@@ -62,7 +63,7 @@ func serviceHashPayload(stackName, name string, svc *Service) ([]byte, error) {
 		return nil, fmt.Errorf("resolving networks: %w", err)
 	}
 	for _, n := range resolvedNets {
-		hashNetworks = append(hashNetworks, hashNetwork{Network: n.EngineName, External: n.External, Aliases: n.ExplicitAliases(name)})
+		hashNetworks = append(hashNetworks, hashNetwork{Network: n.EngineName, External: n.External, Internal: n.Internal, Aliases: n.ExplicitAliases(name)})
 	}
 	payload := struct {
 		Name          string

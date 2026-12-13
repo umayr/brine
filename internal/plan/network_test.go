@@ -35,6 +35,9 @@ func (e *networkEngine) PlanNetwork(_ context.Context, _ string, r config.Resolv
 		}
 		return "reuse external", nil
 	}
+	if r.Internal {
+		return "create managed internal", nil
+	}
 	return "create managed", nil
 }
 
@@ -208,5 +211,59 @@ func TestPlanRejectsUnsupportedMultiNetworkBeforeAnyEngineCall(t *testing.T) {
 	e := &gatedEngine{err: errors.New("needs Podman 5")}
 	if _, err := Compute(context.Background(), cfg, e, netStack); err == nil || !strings.Contains(err.Error(), "Podman 5") || len(e.planCalls) != 0 {
 		t.Fatalf("err=%v planCalls=%v", err, e.planCalls)
+	}
+}
+
+func declCfg(decls []config.NetworkDeclaration, atts ...config.NetworkAttachment) *config.DillConfig {
+	c := &config.DillConfig{Name: netStack, Engine: "docker", Networks: decls, Services: map[string]*config.Service{"web": {Image: "web:1", Networks: atts}}}
+	if err := config.BindNetworks(c); err != nil {
+		panic(err)
+	}
+	return c
+}
+
+func TestDefaultAttachmentPlan(t *testing.T) {
+	back := []config.NetworkDeclaration{{Name: "back", Ownership: config.NetworkManaged}}
+	old := declCfg(back, config.NetworkAttachment{Network: "back"})
+	live := liveFor(t, old, att("lab_back", "web", strings.Repeat("a", 12)))
+	cfg := declCfg(back, config.NetworkAttachment{Network: "default"}, config.NetworkAttachment{Network: "back"})
+	e := &networkEngine{live: live}
+	p := planFor(t, cfg, e)
+	if got := fields(p.Changes[0])["network.lab"]; p.Changes[0].Kind != KindRecreate || got != [2]string{"", "attached"} {
+		t.Fatalf("default attachment diff: %v %+v", got, p.Changes[0])
+	}
+	// The implicit network is never verified or listed as a managed action.
+	if len(p.Networks) != 1 || p.Networks[0].Name != "lab_back" || len(e.planCalls) != 1 {
+		t.Fatalf("network actions: %+v calls=%v", p.Networks, e.planCalls)
+	}
+	// Once the container is on both networks the plan is a no-op.
+	both := liveFor(t, cfg, att("lab", "web", strings.Repeat("a", 12)), att("lab_back", "web", strings.Repeat("a", 12)))
+	if p := planFor(t, cfg, &networkEngine{live: both}); p.Changes[0].Kind != KindNoop {
+		t.Fatalf("want noop: %+v", p.Changes[0])
+	}
+}
+
+func TestEngineNameAndInternalChangesAreVisible(t *testing.T) {
+	plain := []config.NetworkDeclaration{{Name: "back", Ownership: config.NetworkManaged}}
+	old := declCfg(plain, config.NetworkAttachment{Network: "back"})
+	live := liveFor(t, old, att("lab_back", "web", strings.Repeat("a", 12)))
+	fixed := declCfg([]config.NetworkDeclaration{{Name: "back", Ownership: config.NetworkManaged, EngineName: "authelia"}}, config.NetworkAttachment{Network: "back"})
+	ch := planFor(t, fixed, &networkEngine{live: live}).Changes[0]
+	got := fields(ch)
+	if ch.Kind != KindRecreate || got["network.lab_back"] != [2]string{"attached", ""} || got["network.authelia"] != [2]string{"", "attached"} {
+		t.Fatalf("engineName change: %+v", got)
+	}
+	internal := declCfg([]config.NetworkDeclaration{{Name: "back", Ownership: config.NetworkManaged, Internal: true}}, config.NetworkAttachment{Network: "back"})
+	ch = planFor(t, internal, &networkEngine{live: live}).Changes[0]
+	if _, ok := fields(ch)["config_hash"]; ch.Kind != KindRecreate || !ok {
+		t.Fatalf("internal change must change the service hash: %+v", ch)
+	}
+	p := planFor(t, internal, &networkEngine{})
+	if len(p.Networks) != 1 || p.Networks[0].Action != "create managed internal" {
+		t.Fatalf("network actions: %+v", p.Networks)
+	}
+	var b strings.Builder
+	if err := Render(p, &b); err != nil || !strings.Contains(b.String(), "create managed internal network lab_back\n") {
+		t.Fatalf("render: %v %q", err, b.String())
 	}
 }

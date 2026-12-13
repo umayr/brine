@@ -16,6 +16,7 @@ type NetworkDeclaration struct {
 	Ownership  string `json:"ownership"`
 	EngineName string `json:"engineName,omitempty"`
 	Driver     string `json:"driver,omitempty"`
+	Internal   bool   `json:"internal,omitempty"`
 }
 
 // IsExternal reports whether the network must pre-exist and is never touched by Dill.
@@ -24,6 +25,10 @@ func (d NetworkDeclaration) IsExternal() bool { return d.Ownership == NetworkExt
 const (
 	NetworkManaged  = "managed"
 	NetworkExternal = "external"
+
+	// DefaultNetwork is the reserved attachment name of the implicit per-stack
+	// network (engine name: the stack). It needs no declaration.
+	DefaultNetwork = "default"
 )
 
 // NetworkAttachment mirrors the Pkl NetworkAttachment class.
@@ -37,6 +42,10 @@ type ResolvedNetwork struct {
 	Declared   string // declaration name
 	EngineName string // exact engine network name
 	External   bool
+	// Implicit marks the per-stack network, which Dill always creates itself.
+	Implicit bool
+	// Internal is the declared internal flag of a managed network.
+	Internal bool
 	// Aliases are the DNS aliases to request, including the implicit service
 	// name on managed networks. Sorted and unique.
 	Aliases []string
@@ -80,6 +89,9 @@ func validateNetworkDeclarations(nets []NetworkDeclaration) error {
 		if d.Name == "" || !networkID.MatchString(d.Name) {
 			return fmt.Errorf("networks[%d]: invalid network name %q", i, d.Name)
 		}
+		if d.Name == DefaultNetwork {
+			return fmt.Errorf("networks[%d]: %q is reserved for the implicit stack network; attach to it with NetworkAttachment { network = \"default\" } without declaring it", i, d.Name)
+		}
 		if seen[d.Name] {
 			return fmt.Errorf("networks[%d]: duplicate network declaration %q", i, d.Name)
 		}
@@ -90,24 +102,32 @@ func validateNetworkDeclarations(nets []NetworkDeclaration) error {
 		if d.Driver != "" && d.Driver != "bridge" {
 			return fmt.Errorf("network %q: unsupported driver %q (only the bridge driver is supported)", d.Name, d.Driver)
 		}
+		if d.EngineName != "" && !networkID.MatchString(d.EngineName) {
+			return fmt.Errorf("network %q: invalid engineName %q", d.Name, d.EngineName)
+		}
 		if d.IsExternal() {
 			if d.Driver != "" {
 				return fmt.Errorf("network %q: external networks are not created by Dill and must not set a driver", d.Name)
 			}
-			if d.EngineName != "" && !networkID.MatchString(d.EngineName) {
-				return fmt.Errorf("network %q: invalid engineName %q", d.Name, d.EngineName)
+			if d.Internal {
+				return fmt.Errorf("network %q: internal is only valid for managed networks; an external network is never modified", d.Name)
 			}
 			switch en := d.engineNameOrName(); en {
 			case "bridge", "host", "none", "default":
 				return fmt.Errorf("network %q: %q is a built-in engine network; declare a user-defined bridge network instead", d.Name, en)
 			}
 		} else if d.EngineName != "" {
-			return fmt.Errorf("network %q: engineName is only valid for external networks", d.Name)
+			switch d.EngineName {
+			case "bridge", "host", "none", "default":
+				return fmt.Errorf("network %q: engineName %q is a built-in engine network; choose another name", d.Name, d.EngineName)
+			}
 		}
-		key := d.engineNameOrName()
-		if d.IsExternal() {
+		// Only explicit engine names can collide with each other; the default
+		// managed name <stack>_<name> is unique per declaration.
+		if d.EngineName != "" || d.IsExternal() {
+			key := d.engineNameOrName()
 			if prior, ok := engine[key]; ok {
-				return fmt.Errorf("network %q: external engine name %q duplicates network %q", d.Name, key, prior)
+				return fmt.Errorf("network %q: engine name %q duplicates network %q", d.Name, key, prior)
 			}
 			engine[key] = d.Name
 		}
@@ -123,6 +143,12 @@ func (d NetworkDeclaration) engineNameOrName() string {
 }
 
 func validateAttachments(service string, svc *Service, decls map[string]NetworkDeclaration) error {
+	switch svc.NetworkMode {
+	case "host", "none":
+		if len(svc.Ports) > 0 {
+			return fmt.Errorf("service %q: ports cannot be published with networkMode %q (the engine ignores them)", service, svc.NetworkMode)
+		}
+	}
 	if len(svc.Networks) == 0 {
 		return nil
 	}
@@ -131,7 +157,7 @@ func validateAttachments(service string, svc *Service, decls map[string]NetworkD
 	}
 	seen := map[string]bool{}
 	for i, a := range svc.Networks {
-		if _, ok := decls[a.Network]; !ok {
+		if _, ok := decls[a.Network]; !ok && a.Network != DefaultNetwork {
 			return fmt.Errorf("service %q networks[%d]: unknown network %q (declare it in config.networks)", service, i, a.Network)
 		}
 		if seen[a.Network] {
@@ -193,12 +219,21 @@ func (s *Service) ResolveNetworks(stack, service string) ([]ResolvedNetwork, err
 	out := make([]ResolvedNetwork, 0, len(s.Networks))
 	for _, a := range s.Networks {
 		d, ok := s.DeclaredNetworks[a.Network]
+		if a.Network == DefaultNetwork {
+			d, ok = NetworkDeclaration{Name: DefaultNetwork, Ownership: NetworkManaged}, true
+		}
 		if !ok {
 			return nil, fmt.Errorf("service %q: unknown network %q", service, a.Network)
 		}
-		r := ResolvedNetwork{Declared: d.Name, External: d.IsExternal()}
-		if d.IsExternal() {
-			r.EngineName = d.engineNameOrName()
+		r := ResolvedNetwork{Declared: d.Name, External: d.IsExternal(), Internal: d.Internal}
+		if a.Network == DefaultNetwork {
+			r.Implicit = true
+			r.EngineName = stack
+		} else if d.IsExternal() || d.EngineName != "" {
+			r.EngineName = d.EngineName
+			if r.EngineName == "" {
+				r.EngineName = d.Name
+			}
 		} else {
 			r.EngineName = ManagedNetworkName(stack, d.Name)
 		}
