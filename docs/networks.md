@@ -17,6 +17,10 @@ A service lists `NetworkAttachment { network, aliases }` entries. Dill connects 
 
 The attachment set and aliases are part of the service hash: adding, removing or changing one recreates that service, and `dill plan` shows it per network, for example `network.lab_backend: "" -> attached aliases=db`. Declaration order is not significant. A container that was attached by hand to another network is reported as drift and recreated.
 
+## Engine requirements
+
+A service with more than one attachment needs Docker, or Podman 5 or newer. On Podman 4 a container's `resolv.conf` lists one DNS server per network and only the first answers, so names on its other networks do not resolve. Dill reads the Podman server version from the API and rejects such a service in `plan` and `up`, before anything is created, naming the service and version. A single attachment (managed or external) works on Podman 4.
+
 ## Preflight and lifecycle
 
 `dill plan` and `dill up` verify every attached network before any mutation: a missing external network, or a managed name owned by someone else, fails with the network and service named. The plan lists `create managed`, `reuse managed` or `reuse external` per network. Managed networks are created lazily just before the first container that needs them.

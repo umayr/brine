@@ -341,6 +341,9 @@ func (p *PodmanEngine) startService(ctx context.Context, name string, svc *confi
 		if p.disposable || p.broker {
 			return "", ErrDisposableUnsupported
 		}
+		if err := p.CheckNetworkAttachments(name, len(resolvedNets)); err != nil {
+			return "", err
+		}
 		p.networkMu.Lock()
 		err := ensureDeclaredNetworks(ctx, p, stackName, resolvedNets)
 		p.networkMu.Unlock()

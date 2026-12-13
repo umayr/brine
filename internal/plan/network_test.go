@@ -195,3 +195,18 @@ func TestRenderListsNetworkActions(t *testing.T) {
 		t.Fatalf("json: %v %s", err, j.String())
 	}
 }
+
+type gatedEngine struct {
+	networkEngine
+	err error
+}
+
+func (g *gatedEngine) CheckNetworkAttachments(string, int) error { return g.err }
+
+func TestPlanRejectsUnsupportedMultiNetworkBeforeAnyEngineCall(t *testing.T) {
+	cfg := netCfg(config.NetworkAttachment{Network: "back"}, config.NetworkAttachment{Network: "shared"})
+	e := &gatedEngine{err: errors.New("needs Podman 5")}
+	if _, err := Compute(context.Background(), cfg, e, netStack); err == nil || !strings.Contains(err.Error(), "Podman 5") || len(e.planCalls) != 0 {
+		t.Fatalf("err=%v planCalls=%v", err, e.planCalls)
+	}
+}

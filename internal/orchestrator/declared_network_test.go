@@ -119,3 +119,30 @@ func TestDisposableAndBrokerProfilesRejectNetworks(t *testing.T) {
 		t.Fatal("restricted profiles accepted attachments")
 	}
 }
+
+func TestValidateMultiNetworkGate(t *testing.T) {
+	for _, tc := range []struct {
+		name, engine, version string
+		major                 uint64
+		attachments           int
+		wantErr               bool
+	}{
+		{"podman 4 multi", "podman", "4.9.3", 4, 2, true},
+		{"podman 5 multi", "podman", "5.0.0", 5, 2, false},
+		{"podman 4 single", "podman", "4.9.3", 4, 1, false},
+		{"podman 4 none", "podman", "4.9.3", 4, 0, false},
+		{"docker multi", "docker", "", 0, 3, false},
+	} {
+		err := ValidateMultiNetwork(tc.engine, tc.version, tc.major, "web", tc.attachments)
+		if (err != nil) != tc.wantErr {
+			t.Errorf("%s: err = %v", tc.name, err)
+		}
+		if err != nil {
+			for _, want := range []string{`"web"`, "4.9.3", "Podman 5"} {
+				if !strings.Contains(err.Error(), want) {
+					t.Errorf("%s: error lacks %q: %v", tc.name, want, err)
+				}
+			}
+		}
+	}
+}

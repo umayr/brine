@@ -38,8 +38,25 @@ func TestNetworkAttachmentsRealEngine(t *testing.T) {
 	})
 	cleanupStack(t, bin, file, stack)
 
+	// Podman before 5 cannot resolve names across a container's several networks,
+	// so Dill rejects multi-network services there; test single attachments instead.
+	multi := true
+	if env.engine == "podman" {
+		v := runEngine(t, env.engine, "version", "--format", "{{.Server.Version}}")
+		if major, _, _ := strings.Cut(v, "."); major < "5" && len(major) == 1 {
+			multi = false
+		}
+	}
+	layout := multi // true: app and peer attach to both networks
 	write := func(appAliases string) {
 		t.Helper()
+		appBack := `new NetworkAttachment { network = "back"; aliases { "app-back" } }`
+		peerBack := `new NetworkAttachment { network = "back" }`
+		store := ""
+		if !layout {
+			appBack, peerBack = "", ""
+			store = `["store"] { image = "docker.io/library/busybox:1.36"; command = List("sleep", "300"); networks = new Listing { new NetworkAttachment { network = "back"; aliases { "app-back" } } } }`
+		}
 		body := fmt.Sprintf(`amends %q
 config {
   name = %q
@@ -53,7 +70,7 @@ config {
       image = "docker.io/library/busybox:1.36"
       command = List("sleep", "300")
       networks = new Listing {
-        new NetworkAttachment { network = "back"; aliases { "app-back" } }
+        %s
         new NetworkAttachment { network = "shared"; aliases { %s } }
       }
     }
@@ -61,17 +78,18 @@ config {
       image = "docker.io/library/busybox:1.36"
       command = List("sleep", "300")
       networks = new Listing {
-        new NetworkAttachment { network = "back" }
+        %s
         new NetworkAttachment { network = "shared" }
       }
     }
+    %s
     ["legacy"] {
       image = "docker.io/library/busybox:1.36"
       command = List("sleep", "300")
     }
   }
 }
-`, filepath.Join(root, "dill.pkl"), stack, env.engine, external, appAliases)
+`, filepath.Join(root, "dill.pkl"), stack, env.engine, external, appBack, appAliases, peerBack, store)
 		if err := os.WriteFile(file, []byte(body), 0600); err != nil {
 			t.Fatal(err)
 		}
@@ -95,6 +113,26 @@ config {
 	container := func(service string) string { return stack + "_" + service }
 	write(`"svc"`)
 
+	services := 3
+	if !multi {
+		services = 4
+	}
+	if !multi {
+		// The capability gate fires at plan and up, before anything is created.
+		layout = true
+		write(`"svc"`)
+		for _, cmd := range []string{"plan", "up"} {
+			out, err := dill(cmd)
+			if err == nil || !strings.Contains(out, "Podman 5") || !strings.Contains(out, `service "app"`) {
+				t.Fatalf("%s: multi-network service not rejected on Podman < 5: err=%v\n%s", cmd, err, out)
+			}
+		}
+		if names := stackContainerNames(t, env.engine, stack); names != "" || networkID(managed) != "" || networkID(stack) != "" {
+			t.Fatalf("capability gate created resources: %s", names)
+		}
+		layout = false
+		write(`"svc"`)
+	}
 	// Missing external network: preflight fails and nothing is created.
 	for _, cmd := range []string{"plan", "up"} {
 		out, err := dill(cmd)
@@ -131,7 +169,14 @@ config {
 		t.Fatalf("external network was relabelled: %q", got)
 	}
 	attached := runEngine(t, env.engine, "inspect", "--format", `{{range $n, $_ := .NetworkSettings.Networks}}{{$n}} {{end}}`, container("app"))
-	for _, n := range []string{managed, external} {
+	wantNets := []string{managed, external}
+	if !multi {
+		wantNets = []string{external}
+		if s := runEngine(t, env.engine, "inspect", "--format", `{{range $n, $_ := .NetworkSettings.Networks}}{{$n}} {{end}}`, container("store")); strings.TrimSpace(s) != managed {
+			t.Fatalf("store attachments: %q", s)
+		}
+	}
+	for _, n := range wantNets {
 		if !strings.Contains(attached, n) {
 			t.Fatalf("app is not attached to %s: %q", n, attached)
 		}
@@ -143,7 +188,18 @@ config {
 		t.Fatalf("legacy service left the implicit network: %q", legacy)
 	}
 	// Connectivity by alias from another container on the same networks.
-	for _, name := range []string{"svc", "app-back", "app"} {
+	names := []string{"svc", "app-back", "app"}
+	if !multi {
+		names = []string{"svc"}
+		// The managed-network alias resolves from a foreign container on that network.
+		managedPeer := stack + "-managedpeer"
+		runEngine(t, env.engine, "run", "-d", "--name", managedPeer, "--network", managed, "docker.io/library/busybox:1.36", "sleep", "300")
+		t.Cleanup(func() { runEngineRaw(t, env.engine, "rm", "-f", managedPeer) })
+		if !resolves(managedPeer, "app-back") || !resolves(managedPeer, "store") {
+			t.Fatal("managed network alias or service name does not resolve")
+		}
+	}
+	for _, name := range names {
 		if !resolves(container("peer"), name) {
 			t.Fatalf("peer cannot resolve %q", name)
 		}
@@ -168,7 +224,7 @@ config {
 	for _, s := range []string{"app", "peer", "legacy"} {
 		ids[s] = runEngine(t, env.engine, "inspect", "--format", "{{.Id}}", container(s))
 	}
-	assertNoopPlan(t, bin, file, 3)
+	assertNoopPlan(t, bin, file, services)
 	if out, err := dill("up"); err != nil {
 		t.Fatalf("second up: %v\n%s", err, out)
 	}
@@ -190,7 +246,7 @@ config {
 	if !resolves(container("peer"), "svc2") || runEngine(t, env.engine, "inspect", "--format", "{{.Id}}", container("peer")) != ids["peer"] {
 		t.Fatal("alias edit did not apply, or replaced an unrelated service")
 	}
-	assertNoopPlan(t, bin, file, 3)
+	assertNoopPlan(t, bin, file, services)
 
 	// down never deletes networks: the external network keeps its identity,
 	// and the managed network is retained as before.
@@ -211,5 +267,5 @@ config {
 	if !resolves(container("peer"), "svc2") || networkID(external) != externalID {
 		t.Fatal("re-up did not reattach to the existing networks")
 	}
-	assertNoopPlan(t, bin, file, 3)
+	assertNoopPlan(t, bin, file, services)
 }

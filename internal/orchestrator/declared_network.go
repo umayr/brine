@@ -6,6 +6,7 @@ import (
 	"sort"
 
 	nettypes "github.com/containers/common/libnetwork/types"
+	"github.com/containers/podman/v5/pkg/bindings"
 	podmannetwork "github.com/containers/podman/v5/pkg/bindings/network"
 	dockertypes "github.com/docker/docker/api/types"
 	"github.com/docker/docker/client"
@@ -141,3 +142,18 @@ func attachmentsFromAliases(networks map[string][]string) []NetworkAttachment {
 	sort.Slice(out, func(i, j int) bool { return out[i].Network < out[j].Network })
 	return out
 }
+
+// CheckNetworkAttachments is the preflight capability gate for a service's attachments.
+func (p *PodmanEngine) CheckNetworkAttachments(service string, attachments int) error {
+	v := bindings.ServiceVersion(p.conn)
+	if v == nil {
+		if attachments > 1 {
+			return fmt.Errorf("service %q: cannot determine the Podman server version; multiple network attachments need Podman 5 or newer", service)
+		}
+		return nil
+	}
+	return ValidateMultiNetwork("podman", v.String(), v.Major, service, attachments)
+}
+
+// CheckNetworkAttachments is a no-op: Docker resolves names across attached networks.
+func (d *DockerEngine) CheckNetworkAttachments(string, int) error { return nil }

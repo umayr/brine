@@ -176,6 +176,13 @@ func planNetworks(ctx context.Context, cfg *config.DillConfig, engine Source, st
 		if err != nil {
 			return nil, err
 		}
+		if c, ok := engine.(interface {
+			CheckNetworkAttachments(string, int) error
+		}); ok {
+			if err := c.CheckNetworkAttachments(name, len(nets)); err != nil {
+				return nil, err
+			}
+		}
 		for _, r := range nets {
 			if seen[r.EngineName] {
 				continue
