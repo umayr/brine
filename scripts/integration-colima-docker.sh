@@ -27,7 +27,21 @@ if ! colima status --profile "$profile" >/dev/null 2>&1; then
     --disk "$disk"
 fi
 
-eval "$(colima docker-env --profile "$profile" --shell bash)"
+# Point Docker at this profile's socket explicitly. Never fall back to the
+# current Docker context: the tests create and remove containers.
+sock="${COLIMA_HOME:-$HOME/.colima}/$profile/docker.sock"
+if [ ! -S "$sock" ]; then
+  echo "Colima socket not found at $sock" >&2
+  exit 1
+fi
+export DOCKER_HOST="unix://$sock"
+expected="colima"
+[ "$profile" = "default" ] || expected="colima-$profile"
+engine="$(docker info --format '{{.Name}}')"
+if [ "$engine" != "$expected" ]; then
+  echo "Refusing to run: Docker engine is '$engine', expected '$expected'" >&2
+  exit 1
+fi
 docker version
 
 dump_docker_state() {

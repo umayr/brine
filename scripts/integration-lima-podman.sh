@@ -13,6 +13,8 @@ fi
 
 if ! limactl list "$instance" >/dev/null 2>&1; then
   limactl start --name "$instance" --tty=false template://ubuntu
+elif [ "$(limactl list --format '{{.Status}}' "$instance")" != "Running" ]; then
+  limactl start --tty=false "$instance"
 fi
 
 limactl shell "$instance" bash -lc "
@@ -57,8 +59,14 @@ dump_podman_state() {
   podman network ls || true
 }
 
+# Lima mounts the host checkout read-only, so build the CLI inside the VM.
+# Keep these tags in step with TAGS in the Makefile.
+mkdir -p /tmp/dill-bin
+(cd '$repo' && go build -tags containers_image_openpgp,exclude_graphdriver_devicemapper,exclude_graphdriver_btrfs -o /tmp/dill-bin/dill ./cmd/dill)
+export DILL_BINARY=/tmp/dill-bin/dill
+
 cd '$repo'
-if ! PODMAN_SOCKET='${podman_socket}' DILL_TEST_ENGINE=podman DILL_TEST_TIMEOUT=\"\${DILL_TEST_TIMEOUT:-2m}\" make integration-test; then
+if ! PODMAN_SOCKET='${podman_socket}' DILL_TEST_RUN='${DILL_TEST_RUN:-}' DILL_TEST_ENGINE=podman DILL_TEST_TIMEOUT=\"\${DILL_TEST_TIMEOUT:-2m}\" make integration-test; then
   dump_podman_state >&2
   exit 1
 fi
