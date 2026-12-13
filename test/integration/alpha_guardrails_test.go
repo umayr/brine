@@ -102,7 +102,10 @@ func evaluateAlphaFixture(t *testing.T, cfg string) {
 	var document struct {
 		Config *config.DillConfig `json:"config"`
 	}
-	if json.Unmarshal(data, &document) != nil || config.ValidateRuntime(document.Config) != nil {
+	// Bind declarations as the loader does before validating at runtime.
+	if json.Unmarshal(data, &document) != nil || document.Config == nil ||
+		config.BindVolumes(document.Config) != nil || config.BindNetworks(document.Config) != nil ||
+		config.BindNetworkOwners(document.Config) != nil || config.ValidateRuntime(document.Config) != nil {
 		t.Fatal("synthetic profile fixture failed ordinary runtime validation; policy rejection was not exercised")
 	}
 }
@@ -124,7 +127,7 @@ func TestAlphaGuardrailFixtureEvaluation(t *testing.T) {
 		`mounts { new VolumeMount { volume = "named"; target = "/data" } }`,
 		`secrets { new { name = "synthetic"; target = "/run/secrets/synthetic" } }`,
 	} {
-		declarations := `volumes { ["external"] { ownership = "external"; name = "synthetic-external" }; ["named"] { name = "synthetic-explicit" } }`
+		declarations := `volumes { ["data"] {}; ["external"] { ownership = "external"; name = "synthetic-external" }; ["named"] { name = "synthetic-explicit" } }`
 		if strings.HasPrefix(extra, "secrets {") {
 			declarations = `secrets { new { name = "synthetic" } }`
 		}
