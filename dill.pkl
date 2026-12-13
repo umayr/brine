@@ -122,6 +122,80 @@ class NetworkAttachment {
   aliases: Listing<String> = new {}
 }
 
+/// Linux capability names accepted by `capAdd`, without the CAP_ prefix.
+typealias Capability =
+  "AUDIT_CONTROL"
+    | "AUDIT_READ"
+    | "AUDIT_WRITE"
+    | "BLOCK_SUSPEND"
+    | "BPF"
+    | "CHECKPOINT_RESTORE"
+    | "CHOWN"
+    | "DAC_OVERRIDE"
+    | "DAC_READ_SEARCH"
+    | "FOWNER"
+    | "FSETID"
+    | "IPC_LOCK"
+    | "IPC_OWNER"
+    | "KILL"
+    | "LEASE"
+    | "LINUX_IMMUTABLE"
+    | "MAC_ADMIN"
+    | "MAC_OVERRIDE"
+    | "MKNOD"
+    | "NET_ADMIN"
+    | "NET_BIND_SERVICE"
+    | "NET_BROADCAST"
+    | "NET_RAW"
+    | "PERFMON"
+    | "SETFCAP"
+    | "SETGID"
+    | "SETPCAP"
+    | "SETUID"
+    | "SYS_ADMIN"
+    | "SYS_BOOT"
+    | "SYS_CHROOT"
+    | "SYS_MODULE"
+    | "SYS_NICE"
+    | "SYS_PACCT"
+    | "SYS_PTRACE"
+    | "SYS_RAWIO"
+    | "SYS_RESOURCE"
+    | "SYS_TIME"
+    | "SYS_TTY_CONFIG"
+    | "SYSLOG"
+    | "WAKE_ALARM"
+
+/// Device cgroup permissions: any of r (read), w (write), m (mknod).
+typealias DevicePermissions = "r" | "w" | "m" | "rw" | "rm" | "wm" | "rwm"
+
+/// An absolute, normalized path: no empty, "." or ".." segments and no
+/// trailing slash (except "/" itself).
+typealias AbsolutePath =
+  String(
+    startsWith("/"),
+    this == "/" || !endsWith("/"),
+    !contains("//"),
+    !split("/").contains(".."),
+    !split("/").contains("."),
+  )
+
+class Device {
+  /// Device node on the host, under /dev/.
+  hostPath: AbsolutePath(startsWith("/dev/"))
+
+  /// Path inside the container. Defaults to `hostPath`.
+  containerPath: AbsolutePath?
+
+  permissions: DevicePermissions = "rwm"
+}
+
+/// An inclusive range of CPU numbers.
+class CpuRange {
+  first: UInt
+  last: UInt(this >= first)
+}
+
 class Service {
   hooks: LifecycleHooks?
   image: String
@@ -148,26 +222,40 @@ class Service {
   healthcheck: HealthCheck?
   user: String?
   init: Boolean?
+
+  /// Run with full host privileges. Requires `--allow-privileged` and a verified
+  /// local rootful Unix engine, as do the dangerous `capAdd` capabilities.
   privileged: Boolean = false
-  capAdd: List<String>?
-  devices: List<String>?
-  cpuset: String?
 
-  /// Hard memory limit (for example "512m", "1g", "1.5g").
-  memLimit: String?
+  /// Linux capabilities to add. Must be distinct. Adding SYS_ADMIN, SYS_MODULE,
+  /// SYS_RAWIO, SYS_PTRACE, BPF, PERFMON, MAC_ADMIN or DAC_READ_SEARCH requires
+  /// the same authorization as `privileged = true` (`--allow-privileged`).
+  capAdd: Listing<Capability>(isDistinct)?
 
-  /// Soft memory reservation.
-  memReservation: String?
+  /// Host devices to map into the container. Host paths must be absolute
+  /// normalized paths under /dev/. Container paths must be distinct.
+  devices: Listing<Device>(isDistinctBy((d) -> d.containerPath ?? d.hostPath))?
 
-  /// CPU limit as a decimal fraction of one core (for example "0.5" or "1.5").
+  /// CPUs the container may run on: CPU numbers and inclusive ranges, for
+  /// example `new Listing { 0; 2; new CpuRange { first = 4; last = 7 } }`
+  /// renders as "0,2,4-7".
+  cpuset: Listing<UInt | CpuRange>(!isEmpty)?
+
+  /// Hard memory limit of at least 6 MiB, for example `512.mib` or `1.5.gib`.
+  memLimit: DataSize(this >= 6.mib)?
+
+  /// Soft memory reservation: positive, and not above `memLimit` when both are set.
+  memReservation: DataSize(this > 0.b, memLimit == null || this <= memLimit!!)?
+
+  /// CPU limit in cores, at least 0.01 (for example `0.5` or `1.5`).
   /// Rounded down to 0.00001-core precision for identical engine quotas.
-  cpus: String?
+  cpus: Number(this >= 0.01)?
 
-  /// Relative CPU weight (Docker --cpu-shares).
-  cpuShares: Int?
+  /// Relative CPU weight (Docker --cpu-shares), 2 to 262144.
+  cpuShares: Int(isBetween(2, 262144))?
 
-  /// Maximum number of PIDs; -1 means unlimited.
-  pidsLimit: Int?
+  /// Maximum number of PIDs: a positive number, or -1 for unlimited.
+  pidsLimit: Int(this == -1 || this > 0)?
 }
 
 typealias VolumeOwnership = "managed" | "external"
@@ -200,6 +288,9 @@ output {
   renderer = new JsonRenderer {
     converters {
       [Duration] = (d) -> new Dynamic { ["value"] = d.value; ["unit"] = d.unit }
+      // Memory sizes are rendered as an integer number of bytes.
+      [DataSize] = (s) -> s.toUnit("b").value.toInt()
+      [CpuRange] = (r) -> "\(r.first)-\(r.last)"
     }
   }
 }

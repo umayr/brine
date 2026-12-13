@@ -85,7 +85,7 @@ func TestDisposableConfigFailureBeforeEngineOpen(t *testing.T) {
 				case "host-network":
 					svc.NetworkMode = "host"
 				case "devices":
-					svc.Devices = []string{"/dev/fake"}
+					svc.Devices = []config.Device{{HostPath: "/dev/fake"}}
 				case "capabilities":
 					svc.CapAdd = []string{"SYS_ADMIN"}
 				case "secrets":

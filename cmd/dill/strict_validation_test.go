@@ -41,7 +41,7 @@ func TestUntrustedPklOutputRejectedBeforeEngine(t *testing.T) {
 		{"non-string healthcheck argument", `{"config":{"services":{"app":{"image":"x","healthcheck":{"test":["CMD",42]}}}}}`, `service "app": healthcheck.test[1]:`},
 		{"missing probe", `{"config":{"services":{"app":{"image":"x","healthcheck":{}}}}}`, `.healthcheck.test`},
 		{"malformed port spec with protocol", `{"config":{"services":{"app":{"image":"x","ports":["127.0.0.1:8080:80:extra/udp"]}}}}`, `invalid port spec "127.0.0.1:8080:80:extra/udp"`},
-		{"sub-nanocpu limit", `{"config":{"services":{"app":{"image":"x","cpus":"0.0000000001"}}}}`, `cpus "0.0000000001" must be at least 0.00001`},
+		{"sub-nanocpu limit", `{"config":{"services":{"app":{"image":"x","cpus":0.001}}}}`, `cpus 0.001 must be at least 0.01`},
 		{"negative retries", `{"config":{"services":{"app":{"image":"x","healthcheck":{"test":"ok","retries":-1}}}}}`, `healthcheck retries`},
 		{"duration overflow", `{"config":{"services":{"app":{"image":"x","healthcheck":{"test":"ok","interval":{"value":1e30,"unit":"s"}}}}}}`, `healthcheck interval`},
 		{"duplicate service", `{"config":{"services":{"app":{"image":"x"},"app":{"image":"y"}}}}`, `duplicate key "app"`},
@@ -152,7 +152,7 @@ func TestEffectiveContainerNameCollision(t *testing.T) {
 func TestSupportedSchemaOutputAndExtraModuleFields(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "compose.pkl")
 	body := `output { text = #"""
-{"extraModuleProperty":true,"config":{"name":"demo","engine":"docker","services":{"app":{"image":"busybox","containerName":"custom","restart":"no","pullPolicy":"missing","environment":{"X":"Y"},"volumes":[{"type":"volume","source":"data","target":"/data","readOnly":false,"externalVolume":false,"name":"named"}],"ports":[{"target":80,"published":8080,"protocol":"tcp","hostIp":"127.0.0.1"}],"labels":{"custom":"label"},"dependsOn":[],"command":["echo"],"networkMode":"bridge","healthcheck":{"test":"true","interval":{"value":1,"unit":"s"},"timeout":{"value":1,"unit":"s"},"retries":1,"startPeriod":{"value":1,"unit":"s"}},"user":"1000","init":true,"capAdd":["CHOWN"],"devices":[],"cpuset":"0","memLimit":"512m","memReservation":"128m","cpus":"0.5","cpuShares":512,"pidsLimit":100}}}}
+{"extraModuleProperty":true,"config":{"name":"demo","engine":"docker","services":{"app":{"image":"busybox","containerName":"custom","restart":"no","pullPolicy":"missing","environment":{"X":"Y"},"volumes":[{"type":"volume","source":"data","target":"/data","readOnly":false,"externalVolume":false,"name":"named"}],"ports":[{"target":80,"published":8080,"protocol":"tcp","hostIp":"127.0.0.1"}],"labels":{"custom":"label"},"dependsOn":[],"command":["echo"],"networkMode":"bridge","healthcheck":{"test":"true","interval":{"value":1,"unit":"s"},"timeout":{"value":1,"unit":"s"},"retries":1,"startPeriod":{"value":1,"unit":"s"}},"user":"1000","init":true,"capAdd":["CHOWN"],"devices":[],"cpuset":[0],"memLimit":536870912,"memReservation":134217728,"cpus":0.5,"cpuShares":512,"pidsLimit":100}}}}
 """# }
 `
 	if err := os.WriteFile(path, []byte(body), 0600); err != nil {

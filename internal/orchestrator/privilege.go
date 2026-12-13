@@ -3,7 +3,9 @@ package orchestrator
 import (
 	"context"
 	"errors"
+	"fmt"
 	"github.com/containers/podman/v5/pkg/bindings"
+	"github.com/umayr/dill/internal/config"
 	"net/http"
 	"strings"
 )
@@ -11,6 +13,11 @@ import (
 var ErrPrivilegeDenied = errors.New("privileged deployment requires local approval and a verified rootful Unix engine")
 
 type privilegedKey struct{}
+
+// privilegeError names why the service needs privileged authorization.
+func privilegeError(svc *config.Service) error {
+	return fmt.Errorf("%s requires --allow-privileged: %w", svc.PrivilegeReason(), ErrPrivilegeDenied)
+}
 
 func privilegeAuthorized(ctx context.Context, e Engine) bool { return ctx.Value(privilegedKey{}) == e }
 

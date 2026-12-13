@@ -23,7 +23,7 @@ still performed by the existing full-config validator.
 | networks (declarations and attachments) | Both create managed bridge networks, attach every declared network with aliases at container creation and only inspect external networks | Services with more than one attachment require Podman 5+ (rejected at plan/up on Podman 4); Docker has no such limit. Managed networks support a fixed `engineName`, `internal` (created internal on both engines) and the `default` attachment for the implicit stack network. Bridge driver only; no IPAM, static addresses or macvlan/ipvlan. Missing external networks fail preflight. See [networks](networks.md) |
 | devices | Docker forwards host path, destination and permissions | Podman rejects all device requests before mutation; previous warning-and-ignore behavior is removed. Host device access is not guaranteed on Docker |
 | healthcheck | Both forward test, retries and durations | Image health defaults and runtime readiness remain engine-dependent |
-| init, capAdd, cpuset | Both forward values | Host privileges and kernel support are not established by discovery |
+| init, capAdd, cpuset | Both forward values | Host privileges and kernel support are not established by discovery. `capAdd` entries SYS_ADMIN, SYS_MODULE, SYS_RAWIO, SYS_PTRACE, BPF, PERFMON, MAC_ADMIN and DAC_READ_SEARCH need `--allow-privileged`, like `privileged = true` |
 | memLimit, memReservation, cpus, cpuShares, pidsLimit | Both map normalized resource limits | Quantity precision, host/cgroup behavior and conformance are #8; not certified by this table |
 | dependsOn | Dill DAG controls order | Readiness depends on runtime state; no new job or namespace semantics |
 

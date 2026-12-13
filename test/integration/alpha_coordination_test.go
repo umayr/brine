@@ -222,9 +222,9 @@ func TestAlphaQualifiedStandalonePreflight(t *testing.T) {
 		options            []string
 	}{
 		{"bind", f.image, `volumes = List("/synthetic-unused:/data")`, 2, nil},
-		{"capability", f.image, `capAdd = List("SYS_ADMIN")`, 2, nil},
+		{"capability", f.image, `capAdd { "SYS_ADMIN" }`, 2, nil},
 		{"host-network", f.image, `networkMode = "host"`, 2, nil},
-		{"device", f.image, `devices = List("/synthetic-device:/dev/synthetic")`, 2, nil},
+		{"device", f.image, `devices { new { hostPath = "/dev/synthetic-device"; containerPath = "/dev/synthetic" } }`, 2, nil},
 		{"anonymous-volume", f.image, `volumes = List("/data")`, 2, nil},
 		{"tmpfs", f.image, `volumes = List(new Mount { type = "tmpfs"; target = "/data" })`, 2, nil},
 		{"external-volume", f.image, fmt.Sprintf(`volumes = List(new Mount { source = %q; target = "/data"; externalVolume = true })`, f.foreignVolume), 2, nil},

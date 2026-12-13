@@ -189,8 +189,8 @@ func (p *PodmanEngine) StartServiceChecked(ctx context.Context, name string, svc
 }
 
 func (p *PodmanEngine) startService(ctx context.Context, name string, svc *config.Service, stackName string, secrets []config.ResolvedSecret, target string) (string, error) {
-	if svc.Privileged && !privilegeAuthorized(ctx, p) {
-		return "", ErrPrivilegeDenied
+	if svc.RequiresPrivilege() && !privilegeAuthorized(ctx, p) {
+		return "", privilegeError(svc)
 	}
 	image, constrained, err := p.preparedImages.resolve(name, svc.Image)
 	if err != nil || (constrained && !p.disposable && !p.broker) {
@@ -402,7 +402,7 @@ func (p *PodmanEngine) startService(ctx context.Context, name string, svc *confi
 			cpu.Quota = &quota
 		}
 		if svc.Cpuset != "" {
-			cpu.Cpus = svc.Cpuset
+			cpu.Cpus = string(svc.Cpuset)
 		}
 		linuxRes.CPU = cpu
 		hasResources = true

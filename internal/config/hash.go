@@ -5,7 +5,9 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"fmt"
+	"slices"
 	"sort"
+	"strings"
 )
 
 // ServiceConfigHash returns a stable fingerprint for the desired service spec
@@ -65,6 +67,17 @@ func serviceHashPayload(stackName, name string, svc *Service) ([]byte, error) {
 	for _, n := range resolvedNets {
 		hashNetworks = append(hashNetworks, hashNetwork{Network: n.EngineName, External: n.External, Internal: n.Internal, Aliases: n.ExplicitAliases(name)})
 	}
+	// Capability and device order does not change the container, so hash them sorted.
+	var hashCapAdd []string
+	if svc.CapAdd != nil {
+		hashCapAdd = slices.Clone(svc.CapAdd)
+		slices.Sort(hashCapAdd)
+	}
+	var hashDevices []Device
+	for _, d := range svc.Devices {
+		hashDevices = append(hashDevices, d.Normalized())
+	}
+	slices.SortFunc(hashDevices, func(a, b Device) int { return strings.Compare(a.ContainerPath, b.ContainerPath) })
 	payload := struct {
 		Name          string
 		Image         string
@@ -86,7 +99,7 @@ func serviceHashPayload(stackName, name string, svc *Service) ([]byte, error) {
 		Policies      map[string]DependencyPolicy    `json:",omitempty"`
 		Privileged    bool                           `json:",omitempty"`
 		CapAdd        []string
-		Devices       []string
+		Devices       []Device
 		Cpuset        string
 		Resources     *ResourceLimits `json:"resources,omitempty"`
 	}{
@@ -109,9 +122,9 @@ func serviceHashPayload(stackName, name string, svc *Service) ([]byte, error) {
 		Conditions:    svc.Conditions,
 		Policies:      svc.Policies,
 		Privileged:    svc.Privileged,
-		CapAdd:        svc.CapAdd,
-		Devices:       svc.Devices,
-		Cpuset:        svc.Cpuset,
+		CapAdd:        hashCapAdd,
+		Devices:       hashDevices,
+		Cpuset:        string(svc.Cpuset),
 		Resources:     resourcePtr,
 	}
 	b, err := json.Marshal(payload)

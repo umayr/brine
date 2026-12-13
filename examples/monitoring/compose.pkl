@@ -28,7 +28,7 @@ config {
       image = "prom/node-exporter:v1.8.1"
       restart = "unless-stopped"
       networkMode = "host"
-      capAdd = List("SYS_TIME")
+      capAdd { "SYS_TIME" }
       volumes =
         List(
           "/proc:/host/proc:ro",

@@ -78,8 +78,8 @@ func checkedSecretMounts(ctx context.Context, name string, svc *config.Service, 
 // blocks direct start/restart; checked up is the only secret start route.
 func DirectStartIDs(ctx context.Context, e Engine, stack string, services map[string]*config.Service, full bool) (map[string]string, error) {
 	for _, svc := range services {
-		if svc != nil && svc.Privileged {
-			return nil, ErrPrivilegeDenied
+		if svc != nil && svc.RequiresPrivilege() {
+			return nil, privilegeError(svc)
 		}
 	}
 	fail := func() (map[string]string, error) { return nil, config.ErrSecretUnavailable }
@@ -105,7 +105,7 @@ func DirectStartIDs(ctx context.Context, e Engine, stack string, services map[st
 		if _, marked := live.SystemLabels[SecretEnabledLabel]; marked {
 			return fail()
 		}
-		if live.Privileged {
+		if _, dangerous := config.DangerousCapability(live.CapAdd); live.Privileged || dangerous {
 			return nil, ErrPrivilegeDenied
 		}
 		ids[name] = live.ID
@@ -119,7 +119,7 @@ func DirectStartIDs(ctx context.Context, e Engine, stack string, services map[st
 		if _, marked := live.SystemLabels[SecretEnabledLabel]; marked {
 			return fail()
 		}
-		if live.Privileged {
+		if _, dangerous := config.DangerousCapability(live.CapAdd); live.Privileged || dangerous {
 			return nil, ErrPrivilegeDenied
 		}
 		ids[name] = live.ID

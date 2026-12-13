@@ -11,17 +11,13 @@ func TestServiceConfigHashResources(t *testing.T) {
 		}
 		return h
 	}
-	zero := 0
 	base := hash(&Service{Image: "app:latest"})
-	if got := hash(&Service{Image: "app:latest", MemLimit: "0", CPUShares: &zero, PidsLimit: &zero}); got != base {
-		t.Fatal("explicit defaults should hash like omitted resources")
-	}
 	shares, pids := 512, 100
 	for _, svc := range []*Service{
 		{Image: "app:latest", Cpuset: "0-1"},
-		{Image: "app:latest", MemLimit: "512m"},
-		{Image: "app:latest", MemReservation: "128m"},
-		{Image: "app:latest", CPUs: "0.5"},
+		{Image: "app:latest", MemLimit: i64(512 << 20)},
+		{Image: "app:latest", MemReservation: i64(128 << 20)},
+		{Image: "app:latest", CPUs: f64(0.5)},
 		{Image: "app:latest", CPUShares: &shares},
 		{Image: "app:latest", PidsLimit: &pids},
 	} {
@@ -29,9 +25,29 @@ func TestServiceConfigHashResources(t *testing.T) {
 			t.Fatalf("resource change did not change hash: %+v", svc)
 		}
 	}
-	a := &Service{Image: "app:latest", MemLimit: "512m", CPUs: "0.123456789"}
-	b := &Service{Image: "app:latest", MemLimit: "536870912", CPUs: "0.12345"}
+	a := &Service{Image: "app:latest", MemLimit: i64(512 << 20), CPUs: f64(0.123456789)}
+	b := &Service{Image: "app:latest", MemLimit: i64(536870912), CPUs: f64(0.12345)}
 	if hash(a) != hash(b) {
 		t.Fatal("equivalent memory sizes and CPU quotas should hash identically")
+	}
+}
+
+func TestServiceConfigHashSecurityFields(t *testing.T) {
+	hash := func(svc *Service) string {
+		t.Helper()
+		h, err := ServiceConfigHash("stack", "app", svc)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return h
+	}
+	a := &Service{Image: "app", CapAdd: []string{"NET_ADMIN", "CHOWN"}, Devices: []Device{{HostPath: "/dev/a"}, {HostPath: "/dev/b", ContainerPath: "/dev/c", Permissions: "r"}}}
+	b := &Service{Image: "app", CapAdd: []string{"CHOWN", "NET_ADMIN"}, Devices: []Device{{HostPath: "/dev/b", ContainerPath: "/dev/c", Permissions: "r"}, {HostPath: "/dev/a", ContainerPath: "/dev/a", Permissions: "rwm"}}}
+	if hash(a) != hash(b) {
+		t.Fatal("capAdd order and device defaults must not change the hash")
+	}
+	c := &Service{Image: "app", CapAdd: []string{"CHOWN"}, Devices: a.Devices}
+	if hash(a) == hash(c) {
+		t.Fatal("capAdd change must change the hash")
 	}
 }

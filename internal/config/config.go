@@ -48,11 +48,11 @@ type Service struct {
 	User           string                         `json:"user"`
 	Init           *bool                          `json:"init"`
 	CapAdd         []string                       `json:"capAdd"`
-	Devices        []string                       `json:"devices"`
-	Cpuset         string                         `json:"cpuset"`
-	MemLimit       string                         `json:"memLimit"`
-	MemReservation string                         `json:"memReservation"`
-	CPUs           string                         `json:"cpus"`
+	Devices        []Device                       `json:"devices"`
+	Cpuset         Cpuset                         `json:"cpuset"`         // canonical engine string, decoded from a list
+	MemLimit       *int64                         `json:"memLimit"`       // bytes
+	MemReservation *int64                         `json:"memReservation"` // bytes
+	CPUs           *float64                       `json:"cpus"`
 	CPUShares      *int                           `json:"cpuShares"`
 	PidsLimit      *int                           `json:"pidsLimit"`
 	Entrypoint     []string                       `json:"entrypoint,omitempty"`

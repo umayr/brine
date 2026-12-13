@@ -12,7 +12,7 @@ import (
 // controllers, host CPUs, privileges, or resource enforcement are available.
 func TestResourceIntentStaticCapabilities(t *testing.T) {
 	shares, pids := 512, 100
-	svc := &config.Service{Image: "busybox", MemLimit: "128m", MemReservation: "32m", CPUs: "0.123456789", CPUShares: &shares, PidsLimit: &pids, Cpuset: "0-1"}
+	svc := &config.Service{Image: "busybox", MemLimit: ptr(int64(128 << 20)), MemReservation: ptr(int64(32 << 20)), CPUs: ptr(0.123456789), CPUShares: &shares, PidsLimit: &pids, Cpuset: "0-1"}
 	want := config.ResourceLimits{Memory: 128 << 20, MemoryReservation: 32 << 20, NanoCPUs: 123450000, CPUShares: 512, PidsLimit: 100}
 	got, err := config.NormalizeResources(svc)
 	if err != nil || got != want {
