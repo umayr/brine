@@ -123,7 +123,8 @@ config {
 		write(`"svc"`)
 		for _, cmd := range []string{"plan", "up"} {
 			out, err := dill(cmd)
-			if err == nil || !strings.Contains(out, "Podman 5") || !strings.Contains(out, `service "app"`) {
+			// The CLI logs the error with escaped quotes, so match the quote-free parts.
+			if err == nil || !strings.Contains(out, "network attachments need Podman 5 or newer") || !strings.Contains(out, "app") {
 				t.Fatalf("%s: multi-network service not rejected on Podman < 5: err=%v\n%s", cmd, err, out)
 			}
 		}
