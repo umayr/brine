@@ -82,6 +82,7 @@ const interpolationCompose = `services:
       NESTED: "${A:-${B:-deep}}"
       MIXED: "a-${A}-b-$A-$$X-$$$$-${PASS}"
       PLAIN: "no dollars \\ \" here"
+      LONE: "grep -qE '^(200|401)$' $1 cost $ 5$"
 `
 
 type interpResult struct {
@@ -122,7 +123,7 @@ func TestInterpolationEvaluates(t *testing.T) {
 		t.Fatalf("%v\n%s", err, out)
 	}
 	s := decodeInterp(t, out)
-	want := map[string]string{"PASS": "s3cret", "NEEDED": "n", "NEEDED2": "n2", "DEF": "fallback", "DEF2": "other", "NESTED": "aa", "MIXED": "a-aa-b-aa-$X-$$-s3cret", "PLAIN": `no dollars \ " here`}
+	want := map[string]string{"PASS": "s3cret", "NEEDED": "n", "NEEDED2": "n2", "DEF": "fallback", "DEF2": "other", "NESTED": "aa", "MIXED": "a-aa-b-aa-$X-$$-s3cret", "PLAIN": `no dollars \ " here`, "LONE": `grep -qE '^(200|401)$' $1 cost $ 5$`}
 	for k, v := range want {
 		if s.Environment[k] != v {
 			t.Errorf("%s = %q, want %q", k, s.Environment[k], v)
@@ -185,9 +186,6 @@ func TestInterpolationRejections(t *testing.T) {
 		return "services:\n  a:\n    image: nginx\n    environment:\n      X: \"" + v + "\"\n"
 	}
 	for name, input := range map[string]string{
-		"lone dollar":         env("cost $ 5"),
-		"trailing dollar":     env("cost$"),
-		"dollar digit":        env("$1"),
 		"bad name":            env("${1A}"),
 		"empty braces":        env("${}"),
 		"unterminated":        env("${A"),

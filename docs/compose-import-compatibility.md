@@ -78,7 +78,7 @@ Supported in `image`, `environment` values, `command`/`entrypoint` items, `healt
 | `${V:+a}`, `${V+a}` | `a` when set (and non-empty for `:+`), else empty string | empty string | `:+` empty string, `+` `a` |
 | `$$` | a literal dollar sign, everywhere | | |
 
-Inside longer strings the expression is embedded with Pkl string interpolation: `-U ${PG_USR}` becomes `"-U \(read("env:PG_USR"))"`. Defaults and alternatives may nest other interpolations up to four levels; error messages must be literal text. A lone dollar sign, a dollar sign before a digit or symbol, an invalid name, an unterminated brace, or any other form (`${V:=x}`, `${V/a/b}`) is an error with the YAML line, as in Compose. `$$` reaches the container as `$`, so `$${PORT}` in a healthcheck is the literal `${PORT}` for the container's shell.
+Inside longer strings the expression is embedded with Pkl string interpolation: `-U ${PG_USR}` becomes `"-U \(read("env:PG_USR"))"`. Defaults and alternatives may nest other interpolations up to four levels; error messages must be literal text. As in Compose, a dollar sign not followed by `$`, a name or `{` is literal (`grep -q '^ok$'`, `$1`). Inside `${...}`, an invalid name, an unterminated brace, or any other form (`${V:=x}`, `${V/a/b}`) is an error with the YAML line. `$$` reaches the container as `$`, so `$${PORT}` in a healthcheck is the literal `${PORT}` for the container's shell.
 
 Differences from Compose:
 

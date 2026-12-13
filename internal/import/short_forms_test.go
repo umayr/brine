@@ -34,7 +34,7 @@ func TestListFormEnvironment(t *testing.T) {
 		"bad name":      "    environment:\n      - 1A=x\n",
 		"empty name":    "    environment:\n      - =x\n",
 		"dollar key":    "    environment:\n      - $A=x\n",
-		"bad interp":    "    environment:\n      - A=$1bad\n",
+		"bad interp":    "    environment:\n      - A=${1bad}\n",
 		"scalar":        "    environment: A=1\n",
 		"unquoted bool": "    environment:\n      - true\n",
 	} {
@@ -64,7 +64,7 @@ func TestListFormLabels(t *testing.T) {
 		"reserved":   "    labels:\n      - dill.stack=x\n",
 		"empty key":  "    labels:\n      - =x\n",
 		"dollar key": "    labels:\n      - $a=x\n",
-		"bad interp": "    labels:\n      - a=$1bad\n",
+		"bad interp": "    labels:\n      - a=${1bad}\n",
 	} {
 		_, err := convertService(t, body)
 		if err == nil || !strings.Contains(err.Error(), "compose line") {

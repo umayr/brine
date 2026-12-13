@@ -189,7 +189,7 @@ func TestDiagnosticsDoNotIncludeInput(t *testing.T) {
 	for _, input := range []string{
 		"services: {a: {image: nginx, secret_value: x}}",
 		"services: {a: {image: nginx, volumes: [{type: bind, source: /secret_value, target: relative, bind: {create_host_path: false}}]}}",
-		"services: {a: {image: nginx, environment: {SECRET: secret_value, OTHER: '$1bad'}}}",
+		"services: {a: {image: nginx, environment: {SECRET: secret_value, OTHER: '${1bad}'}}}",
 		"services: {a: {image: nginx, depends_on: {secret_value: {condition: service_healthy}}}}",
 		"services: {a: {image: nginx, volumes: [{type: volume, source: secret_value, target: /data}]}}",
 	} {
