@@ -32,7 +32,9 @@ func nullableSchemaField(t reflect.Type, name string) bool {
 	case reflect.TypeOf(Port{}):
 		return name == "published" || name == "hostIp"
 	case reflect.TypeOf(Mount{}):
-		return name == "volume" || name == "source"
+		return name == "volume" || name == "source" || name == "size" || name == "mode"
+	case reflect.TypeOf(Logging{}):
+		return name != "driver"
 	case reflect.TypeOf(HealthCheck{}):
 		return name != "test"
 	}

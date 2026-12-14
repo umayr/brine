@@ -41,7 +41,7 @@ func TestResourceIntentStaticCapabilities(t *testing.T) {
 			for key := range fields {
 				keys[key] = true
 			}
-			if !reflect.DeepEqual(keys, map[string]bool{"engine": true, "devices": true, "unpublishedPorts": true, "networkModes": true}) {
+			if !reflect.DeepEqual(keys, map[string]bool{"engine": true, "devices": true, "unpublishedPorts": true, "networkModes": true, "logDrivers": true, "logRotation": true}) {
 				t.Fatalf("unexpected capability claims: %s", data)
 			}
 			if err := ValidateCapabilities(engine, map[string]*config.Service{"app": svc}); err != nil {

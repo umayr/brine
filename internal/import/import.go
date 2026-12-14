@@ -10,6 +10,7 @@ import (
 	"net"
 	"path"
 	"regexp"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -40,6 +41,7 @@ type service struct {
 type mount struct {
 	source, target string
 	readOnly       bool
+	tmpfs          *config.TmpfsOptions // set for tmpfs mounts, which have no source
 }
 
 // Convert reads a single Compose YAML document and generates a Pkl module.
@@ -168,6 +170,13 @@ func validateConverted(stack string, services map[string]service, declarations m
 			if _, ok := declarations[source]; ok {
 				cm = config.Mount{Type: "volume", Volume: &source, Target: m.target, ReadOnly: m.readOnly}
 			}
+			if m.tmpfs != nil {
+				o := m.tmpfs
+				cm = config.Mount{Type: "tmpfs", Target: m.target, Mode: o.Mode, Noexec: &o.NoExec, Nosuid: &o.NoSuid, Nodev: &o.NoDev}
+				if o.Size > 0 {
+					cm.Size = &o.Size
+				}
+			}
 			raw, err := json.Marshal(cm)
 			if err != nil {
 				return err
@@ -271,7 +280,8 @@ func interpolated(n *yaml.Node, label string) (string, error) {
 func parseService(n *yaml.Node, declarations map[string]config.VolumeDeclaration, networks []config.NetworkDeclaration) (service, error) {
 	var s service
 	m, err := mapping(n, "service", "image", "environment", "ports", "volumes", "depends_on", "healthcheck", "restart", "command", "entrypoint", "labels", "user", "network_mode", "networks", "container_name",
-		"mem_limit", "mem_reservation", "cpus", "cpu_shares", "cpuset", "pids_limit", "init", "privileged", "cap_add", "devices")
+		"mem_limit", "mem_reservation", "cpus", "cpu_shares", "cpuset", "pids_limit", "init", "privileged", "cap_add", "devices",
+		"read_only", "group_add", "platform", "working_dir", "extra_hosts", "logging", "tmpfs")
 	if err != nil {
 		return s, err
 	}
@@ -439,7 +449,20 @@ func parseService(n *yaml.Node, declarations map[string]config.VolumeDeclaration
 					return s, problem(node, "invalid boolean")
 				}
 			}
-			s.mounts = append(s.mounts, mount{src, dst, ro})
+			s.mounts = append(s.mounts, mount{source: src, target: dst, readOnly: ro})
+		}
+	}
+	if t := m["tmpfs"]; t != nil {
+		entries, err := parseTmpfs(t)
+		if err != nil {
+			return s, err
+		}
+		for _, e := range entries {
+			if slices.ContainsFunc(s.mounts, func(x mount) bool { return x.target == e.target }) {
+				return s, problem(t, "tmpfs target collides with another mount")
+			}
+			opts := e.opts
+			s.mounts = append(s.mounts, mount{target: e.target, tmpfs: &opts})
 		}
 	}
 	return s, nil
@@ -564,7 +587,9 @@ func render(schema, stack string, services map[string]service, declarations map[
 		if len(s.mounts) > 0 {
 			b.WriteString("      mounts {\n")
 			for _, m := range s.mounts {
-				if _, ok := declarations[m.source]; ok {
+				if m.tmpfs != nil {
+					renderTmpfsMount(&b, m.target, *m.tmpfs)
+				} else if _, ok := declarations[m.source]; ok {
 					fmt.Fprintf(&b, "        new VolumeMount { volume = %s; target = %s; readOnly = %t }\n", pklString(m.source), pklString(m.target), m.readOnly)
 				} else {
 					fmt.Fprintf(&b, "        new BindMount { source = %s; target = %s; readOnly = %t }\n", pklString(m.source), pklString(m.target), m.readOnly)

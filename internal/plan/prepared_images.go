@@ -6,6 +6,7 @@ import (
 	"strings"
 
 	"github.com/umayr/dill/internal/config"
+	"github.com/umayr/dill/internal/orchestrator"
 )
 
 // CheckPreparedImages requires locally prepared immutable candidates before
@@ -19,7 +20,7 @@ func CheckPreparedImages(ctx context.Context, p *Plan, selected map[string]*conf
 		if (c.Kind != KindRecreate && c.Kind != KindCreate) || s == nil || s.PullPolicy != "never" || !strings.Contains(s.Image, "@sha256:") {
 			continue
 		}
-		ok, err := engine.ImageExists(ctx, s.Image)
+		ok, err := engine.ImageExists(orchestrator.WithPlatform(ctx, s.Platform), s.Image)
 		if err != nil {
 			return fmt.Errorf("verify prepared image for service %q: %w", c.Service, err)
 		}

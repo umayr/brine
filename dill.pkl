@@ -29,6 +29,35 @@ typealias IPv4 =
   )
 typealias IPv6 = String(matches(Regex(#"[0-9A-Fa-f:.]+"#)), contains(":"))
 
+/// An IPv4 or IPv6 address.
+typealias IpAddress = IPv4 | IPv6
+
+/// A supplementary group name: at most 32 characters, starting with a letter or
+/// `_`, then letters, digits, `_`, `.` or `-`, with an optional trailing `$`.
+typealias GroupName = String(length <= 32, matches(Regex(#"[A-Za-z_][A-Za-z0-9_.-]*\$?"#)))
+
+/// A supplementary group: a numeric ID or a group name.
+typealias GroupId = UInt32 | GroupName
+
+/// An image platform (`os/arch[/variant]`) that Dill can pull and run.
+typealias Platform =
+  "linux/amd64"
+    | "linux/arm64"
+    | "linux/arm/v7"
+    | "linux/arm/v6"
+    | "linux/386"
+    | "linux/ppc64le"
+    | "linux/s390x"
+    | "linux/riscv64"
+
+/// A DNS-style host name: dot-separated labels of letters, digits and `-`, at
+/// most 63 characters per label and 253 in total.
+typealias Hostname =
+  String(
+    length <= 253,
+    matches(Regex(#"[A-Za-z0-9]([A-Za-z0-9-]{0,61}[A-Za-z0-9])?(\.[A-Za-z0-9]([A-Za-z0-9-]{0,61}[A-Za-z0-9])?)*"#)),
+  )
+
 /// A container port, optionally published on the host.
 class Port {
   /// Container port, 1 to 65535.
@@ -42,7 +71,7 @@ class Port {
   protocol: "tcp" | "udp" | "sctp" = "tcp"
 
   /// Host address (IPv4 or IPv6) to bind. Requires `published`.
-  hostIp: (IPv4 | IPv6)(published != null)?
+  hostIp: IpAddress(published != null)?
 }
 
 /// Mounts a volume declared in `DillConfig.volumes`. Ownership and the engine
@@ -73,12 +102,29 @@ class BindMount {
   readOnly: Boolean = false
 }
 
-/// An in-memory filesystem.
+/// An in-memory filesystem. Dill always sets the exec, suid and dev flags
+/// explicitly, so both engines mount it identically.
 class TmpfsMount {
   fixed type: "tmpfs" = "tmpfs"
 
   /// Absolute container path other than "/". Must be unique within `mounts`.
   target: MountTarget
+
+  /// Size limit, for example `64.mib`. Omit for the engine default.
+  size: DataSize(isPositive)?
+
+  /// Permission bits of the mount point, for example `0o1777`.
+  mode: Int(isBetween(0, 0o7777))?
+
+  /// Mount with `noexec`: no program can be executed from the filesystem.
+  /// Both engines mount tmpfs this way unless told otherwise; set false to allow execution.
+  noexec: Boolean = true
+
+  /// Mount with `nosuid`: set-user-ID and set-group-ID bits are ignored.
+  nosuid: Boolean = true
+
+  /// Mount with `nodev`: device nodes on the filesystem are not interpreted.
+  nodev: Boolean = true
 }
 
 typealias Mount = VolumeMount | BindMount | TmpfsMount
@@ -276,6 +322,46 @@ class Device {
   permissions: DevicePermissions = "rwm"
 }
 
+/// An /etc/hosts entry.
+class ExtraHost {
+  hostname: Hostname
+
+  /// An IPv4 or IPv6 address, or "host-gateway" for the host's gateway address.
+  address: IpAddress | "host-gateway"
+}
+
+/// Rotating `json-file` logs. `maxFile` and `compress` need `maxSize`.
+class JsonFileLogging {
+  fixed driver: "json-file" = "json-file"
+
+  /// Size at which the log file rotates, for example `10.mib`.
+  maxSize: DataSize(isPositive)?
+
+  /// Number of log files to keep, 1 to 1000.
+  maxFile: Int(isBetween(1, 1000), maxSize != null)?
+
+  compress: Boolean(maxSize != null)?
+}
+
+/// Rotating `local` logs. `maxFile` and `compress` need `maxSize`.
+class LocalLogging {
+  fixed driver: "local" = "local"
+  maxSize: DataSize(isPositive)?
+  maxFile: Int(isBetween(1, 1000), maxSize != null)?
+  compress: Boolean(maxSize != null)?
+}
+
+class JournaldLogging {
+  fixed driver: "journald" = "journald"
+}
+
+/// Discards container output.
+class NoLogging {
+  fixed driver: "none" = "none"
+}
+
+typealias Logging = JsonFileLogging | LocalLogging | JournaldLogging | NoLogging
+
 /// An inclusive range of CPU numbers.
 class CpuRange {
   first: UInt
@@ -349,6 +435,24 @@ class Service {
 
   /// Maximum number of PIDs: a positive number, or -1 for unlimited.
   pidsLimit: Int(this == -1 || this > 0)?
+
+  /// Mount the container's root filesystem read-only.
+  readOnlyRootFilesystem: Boolean = false
+
+  /// Supplementary groups: numeric IDs or group names. Distinct.
+  groupAdd: Listing<GroupId>(isDistinct)?
+
+  /// Platform of the image to pull and run.
+  platform: Platform?
+
+  /// Working directory for the container process.
+  workingDir: AbsolutePath?
+
+  /// Extra /etc/hosts entries. "host-gateway" maps to the host's gateway address.
+  extraHosts: Listing<ExtraHost>(isDistinctBy((h) -> Pair(h.hostname, h.address)))?
+
+  /// Container log driver and rotation. Omit for the engine default.
+  logging: Logging?
 }
 
 typealias VolumeOwnership = "managed" | "external"

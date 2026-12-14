@@ -14,7 +14,7 @@ type BrokerResourceEnforcer interface {
 }
 
 func validateBrokerService(s *config.Service) error {
-	if s == nil || s.RequiresPrivilege() || len(s.Entrypoint) > 0 || config.HasCustomVolumes(s.DeclaredVolumes) || len(s.Conditions) > 0 || s.Hooks != nil || s.PullPolicy != "never" || s.NetworkMode != "" || len(s.Networks) > 0 || len(s.Devices) > 0 || len(s.CapAdd) > 0 {
+	if s == nil || s.RequiresPrivilege() || len(s.Entrypoint) > 0 || config.HasCustomVolumes(s.DeclaredVolumes) || len(s.Conditions) > 0 || s.Hooks != nil || s.PullPolicy != "never" || s.NetworkMode != "" || len(s.Networks) > 0 || len(s.Devices) > 0 || len(s.CapAdd) > 0 || s.HasProcessFields() {
 		return brokersecret.ErrUnsupported
 	}
 	mounts, err := s.NormalizedVolumes()

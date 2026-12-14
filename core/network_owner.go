@@ -69,7 +69,7 @@ func prepareNamespaceReplacement(ctx context.Context, e DeployEngine, stack stri
 		return nil, nil, fmt.Errorf("namespace consumers changed or have recorded down hooks; retained")
 	}
 	for n, s := range images {
-		ok, err := e.ImageExists(ctx, s.Image)
+		ok, err := e.ImageExists(orchestrator.WithPlatform(ctx, s.Platform), s.Image)
 		if err != nil {
 			return nil, nil, err
 		}
@@ -81,7 +81,7 @@ func prepareNamespaceReplacement(ctx context.Context, e DeployEngine, stack stri
 		}
 		out := sink(n)
 		out.Begin()
-		err = e.PullImage(ctx, s.Image, out)
+		err = e.PullImage(orchestrator.WithPlatform(ctx, s.Platform), s.Image, out)
 		out.Done()
 		if err != nil {
 			return nil, nil, fmt.Errorf("prepare namespace replacement %q: %w", n, err)

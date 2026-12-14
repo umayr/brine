@@ -110,7 +110,15 @@ func (p *PodmanEngine) PullImage(ctx context.Context, img string, w io.Writer) e
 		return ErrDisposableUnsupported
 	}
 	logger.Debug("pulling image", "image", img)
-	_, err := images.Pull(p.operationContext(ctx), img, nil)
+	var pullOptions *images.PullOptions
+	if platform := PlatformFrom(ctx); platform != "" {
+		os, arch, variant := config.SplitPlatform(platform)
+		pullOptions = (&images.PullOptions{}).WithOS(os).WithArch(arch)
+		if variant != "" {
+			pullOptions = pullOptions.WithVariant(variant)
+		}
+	}
+	_, err := images.Pull(p.operationContext(ctx), img, pullOptions)
 	// The SDK can end a cancelled pull stream without returning an error.
 	if err == nil {
 		err = ctx.Err()
@@ -123,10 +131,12 @@ func (p *PodmanEngine) PullImage(ctx context.Context, img string, w io.Writer) e
 
 func (p *PodmanEngine) ImageExists(ctx context.Context, img string) (bool, error) {
 	exists, err := images.Exists(p.operationContext(ctx), img, nil)
-	if err != nil {
-		return false, err
+	if err != nil || !exists || PlatformFrom(ctx) == "" {
+		return exists, err
 	}
-	return exists, nil
+	// A local image of another platform does not satisfy the requested one.
+	id, err := p.LocalImageID(ctx, img)
+	return id != "", err
 }
 
 // LocalImageID returns the local image ID, or "" when the image is absent.
@@ -140,6 +150,9 @@ func (p *PodmanEngine) LocalImageID(ctx context.Context, img string) (string, er
 	}
 	if data == nil || data.ImageData == nil || data.ID == "" {
 		return "", fmt.Errorf("inspect image %q returned an empty ID; image may be retained", img)
+	}
+	if !platformMatches(ctx, data.Os, data.Architecture, "", false) {
+		return "", nil
 	}
 	return data.ID, nil
 }
@@ -311,11 +324,15 @@ func (p *PodmanEngine) startService(ctx context.Context, name string, svc *confi
 				Options: volumeOptions(vm),
 			})
 		default:
+			options := volumeOptions(vm)
+			if vm.Type == "tmpfs" {
+				options = tmpfsOptions(vm).EngineOptions()
+			}
 			s.Mounts = append(s.Mounts, specs.Mount{
 				Type:        vm.Type,
 				Source:      vm.Source,
 				Destination: vm.Target,
-				Options:     volumeOptions(vm),
+				Options:     options,
 			})
 		}
 	}
@@ -324,6 +341,21 @@ func (p *PodmanEngine) startService(ctx context.Context, name string, svc *confi
 		s.Mounts = append(s.Mounts, specs.Mount{Type: "bind", Source: secret.HostPath, Destination: secret.Target, Options: []string{"ro"}})
 	}
 	s.Entrypoint = svc.Entrypoint
+	if svc.ReadOnlyRootFilesystem {
+		s.ReadOnlyFilesystem = &svc.ReadOnlyRootFilesystem
+	}
+	s.Groups = groupEntries(svc)
+	s.WorkDir = svc.WorkingDir
+	s.HostAdd = extraHostEntries(svc)
+	if svc.Platform != "" {
+		s.ImageOS, s.ImageArch, s.ImageVariant = config.SplitPlatform(svc.Platform)
+	}
+	if l := svc.Logging; l != nil {
+		s.LogConfiguration = &specgen.LogConfig{Driver: l.Driver}
+		if l.MaxSize != nil {
+			s.LogConfiguration.Size = *l.MaxSize
+		}
+	}
 	if len(svc.Command) > 0 {
 		s.Command = svc.Command
 	}
@@ -795,8 +827,53 @@ func (p *PodmanEngine) InspectConfig(ctx context.Context, name string) (*LiveCon
 		hasTmpfs = len(data.HostConfig.Tmpfs) > 0
 		pidMode, ipcMode, utsMode, cgroupNSMode = data.HostConfig.PidMode, data.HostConfig.IpcMode, data.HostConfig.UTSMode, data.HostConfig.CgroupMode
 	}
+	var (
+		readOnly                       bool
+		groupAdd, extraHosts           []string
+		logDriver, logSize, workingDir string
+		tmpfs                          []LiveTmpfs
+		platform                       string
+	)
+	if data.HostConfig != nil {
+		readOnly = data.HostConfig.ReadonlyRootfs
+		groupAdd = slices.Clone(data.HostConfig.GroupAdd)
+		extraHosts = slices.Clone(data.HostConfig.ExtraHosts)
+		if data.HostConfig.LogConfig != nil {
+			logDriver, logSize = data.HostConfig.LogConfig.Type, data.HostConfig.LogConfig.Size
+		}
+		// Podman reports the options after adding nosuid and nodev, so an
+		// absent flag means the filesystem allows it.
+		for target, opts := range data.HostConfig.Tmpfs {
+			var list []string
+			if opts != "" {
+				list = strings.Split(opts, ",")
+			}
+			tmpfs = append(tmpfs, LiveTmpfs{Target: target, Options: config.ParseTmpfsOptions(list, false, false, false)})
+		}
+		sortedTmpfs(tmpfs)
+	}
+	if data.Config != nil {
+		workingDir = data.Config.WorkingDir
+	}
+	if data.Image != "" {
+		image, err := images.GetImage(p.operationContext(ctx), data.Image, nil)
+		switch {
+		case err == nil && image != nil && image.ImageData != nil:
+			platform = livePlatform(image.Os, image.Architecture, "", false)
+		case err != nil && !podmanNotFound(err):
+			return nil, err
+		}
+	}
 	return &LiveConfig{
 		HostConfigKnown: data.Config != nil && data.HostConfig != nil,
+		ReadOnlyRootFS:  readOnly,
+		GroupAdd:        groupAdd,
+		Platform:        platform,
+		WorkingDir:      workingDir,
+		ExtraHosts:      extraHosts,
+		LogDriver:       logDriver,
+		LogSizeText:     logSize,
+		Tmpfs:           tmpfs,
 		HasDevices:      hasDevices,
 		Privileged:      privileged,
 		HasTmpfs:        hasTmpfs,

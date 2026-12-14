@@ -245,9 +245,12 @@ const (
 	maxCPUShares   = 262144
 )
 
-// ValidateServiceFields mirrors the Pkl constraints on capAdd, devices and
-// cpuset for configurations that did not come through Pkl.
+// ValidateServiceFields mirrors the Pkl constraints on capAdd, devices, cpuset
+// and the process fields for configurations that did not come through Pkl.
 func ValidateServiceFields(svc *Service) error {
+	if err := validateProcessFields(svc); err != nil {
+		return err
+	}
 	seen := map[string]bool{}
 	for _, c := range svc.CapAdd {
 		if !slices.Contains(Capabilities, c) {

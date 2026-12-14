@@ -222,7 +222,7 @@ quoted published TCP/UDP port mappings, and absolute bind mounts: the long form 
 `type`, `source`, `target`, optional `read_only`, and an explicit
 `bind: {create_host_path: false}`, or the short form `/host:/container[:ro|rw]`.
 Dill's bind mounts never create a missing host path (Compose does by default), so a missing
-source fails `dill up`; see the [bind mount notes](docs/compose-import-compatibility.md#bind-mounts). Top-level `name:`, `container_name`, managed and external named volumes (with optional `driver`, `driver_opts`, `labels`), literal command/entrypoint vectors, string labels and users, ordinary restart policies, and the resource and privilege fields `mem_limit`, `mem_reservation`, `cpus`, `cpu_shares`, `cpuset`, `pids_limit`, `init`, `privileged`, `cap_add` and `devices` are supported (see the [mappings](docs/compose-import-compatibility.md#resources-devices-capabilities-and-privileges); `privileged` and dangerous capabilities still need `dill up --allow-privileged`). It rejects builds, undeclared volume mounts, Compose restart propagation, aliases and implicit environment values. Compose `${VAR}` interpolation is translated to Pkl that reads the evaluation environment, so values come from `dill --env-file FILE` or the process environment at deploy time and are never baked into the generated file; see [interpolation](docs/compose-import-compatibility.md#interpolation). `network_mode: service:vpn` maps to a [managed network owner](docs/managed-network-owner.md); `network_mode: host` and `none` map to `networkMode` (rejected with `ports` or `networks`); other network modes are not inferred. Service `networks:` (list, or mapping with `aliases`) and top-level `networks:` (`external: true` with optional `name:`, or plain bridge networks) map to [network attachments](docs/networks.md); see the [compatibility notes](docs/compose-import-compatibility.md#networks). It does not infer
+source fails `dill up`; see the [bind mount notes](docs/compose-import-compatibility.md#bind-mounts). Top-level `name:`, `container_name`, managed and external named volumes (with optional `driver`, `driver_opts`, `labels`), literal command/entrypoint vectors, string labels and users, ordinary restart policies, and the resource and privilege fields `mem_limit`, `mem_reservation`, `cpus`, `cpu_shares`, `cpuset`, `pids_limit`, `init`, `privileged`, `cap_add` and `devices` are supported, as are `read_only`, `group_add`, `platform`, `working_dir`, `extra_hosts`, `logging`, service-level `tmpfs` and a shell-form `command` string (see the [mappings](docs/compose-import-compatibility.md#resources-devices-capabilities-and-privileges) and [process fields](docs/compose-import-compatibility.md#process-filesystem-and-logging-fields); `privileged` and dangerous capabilities still need `dill up --allow-privileged`). It rejects builds, undeclared volume mounts, Compose restart propagation, aliases and implicit environment values. Compose `${VAR}` interpolation is translated to Pkl that reads the evaluation environment, so values come from `dill --env-file FILE` or the process environment at deploy time and are never baked into the generated file; see [interpolation](docs/compose-import-compatibility.md#interpolation). `network_mode: service:vpn` maps to a [managed network owner](docs/managed-network-owner.md); `network_mode: host` and `none` map to `networkMode` (rejected with `ports` or `networks`); other network modes are not inferred. Service `networks:` (list, or mapping with `aliases`) and top-level `networks:` (`external: true` with optional `name:`, or plain bridge networks) map to [network attachments](docs/networks.md); see the [compatibility notes](docs/compose-import-compatibility.md#networks). It does not infer
 volume adoption of Compose-created volumes or host bind-mount safety. Review the
 result, select the correct engine and run `dill validate` and `dill plan`
 before applying; conversion does not guarantee equivalent runtime behavior.
@@ -541,6 +541,28 @@ Earlier string forms such as `"512m"` and `cpus = "0.5"` are no longer accepted.
 `Capability` type in `dill.pkl`). `devices` takes `Device` objects with a
 `hostPath` under `/dev/`, an optional `containerPath` and `permissions` (`r`,
 `w`, `m` or a combination; default `rwm`); Podman rejects devices.
+
+Process, filesystem and logging fields:
+
+```pkl
+readOnlyRootFilesystem = true
+groupAdd { 65532; "video" }               // numeric IDs or group names
+platform = "linux/arm64"
+workingDir = "/app"
+extraHosts { new ExtraHost { hostname = "db.internal"; address = "10.0.0.5" } }  // or "host-gateway"
+logging = new JsonFileLogging { maxSize = 10.mib; maxFile = 3; compress = true }
+mounts { new TmpfsMount { target = "/run"; size = 64.mib; mode = 0o1777; noexec = false } }
+```
+
+`logging` is `JsonFileLogging`, `LocalLogging`, `JournaldLogging` or `NoLogging`;
+`maxFile` and `compress` need `maxSize`. Podman supports `json-file` (with
+`maxSize` only), `journald` and `none`, and rejects `local`, `maxFile` and
+`compress` before anything is created. `platform` is used to pull and create,
+and `plan` compares the image's OS and architecture (Podman does not report an
+image variant). Tmpfs mounts take `size`, `mode` and the `noexec`, `nosuid` and
+`nodev` flags, which default to true as on both engines; Dill always sets them
+explicitly. Fields you omit defer to the engine or image; removing one replaces
+the container. See [capabilities](docs/capabilities.md).
 
 `plan` compares explicitly configured limits with the engine's inspected values.
 **Podman 4.x limitation:** `podman update` can change runtime cgroups without

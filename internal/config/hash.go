@@ -48,10 +48,15 @@ func serviceHashPayload(stackName, name string, svc *Service) ([]byte, error) {
 		Source   string
 		Target   string
 		ReadOnly bool
+		Tmpfs    *TmpfsOptions `json:",omitempty"`
 	}
 	hashVolumes := make([]hashVolume, len(resolved))
 	for i, v := range resolved {
 		hashVolumes[i] = hashVolume{Type: v.Type, Source: v.Source, Target: v.Target, ReadOnly: v.ReadOnly}
+		// Default tmpfs options are omitted so existing services keep their hash.
+		if v.Tmpfs != nil && !v.Tmpfs.IsDefault() {
+			hashVolumes[i].Tmpfs = v.Tmpfs
+		}
 	}
 	type hashNetwork struct {
 		Network  string
@@ -78,6 +83,11 @@ func serviceHashPayload(stackName, name string, svc *Service) ([]byte, error) {
 		hashDevices = append(hashDevices, d.Normalized())
 	}
 	slices.SortFunc(hashDevices, func(a, b Device) int { return strings.Compare(a.ContainerPath, b.ContainerPath) })
+	var hashLogging *Logging
+	if svc.Logging != nil {
+		l := svc.Logging.Normalized()
+		hashLogging = &l
+	}
 	payload := struct {
 		Name          string
 		Image         string
@@ -102,6 +112,14 @@ func serviceHashPayload(stackName, name string, svc *Service) ([]byte, error) {
 		Devices       []Device
 		Cpuset        string
 		Resources     *ResourceLimits `json:"resources,omitempty"`
+
+		// Process fields are omitted when unset so existing services keep their hash.
+		ReadOnlyRootFilesystem bool        `json:",omitempty"`
+		GroupAdd               []string    `json:",omitempty"`
+		Platform               string      `json:",omitempty"`
+		WorkingDir             string      `json:",omitempty"`
+		ExtraHosts             []ExtraHost `json:",omitempty"`
+		Logging                *Logging    `json:",omitempty"`
 	}{
 		Name:          name,
 		Image:         svc.Image,
@@ -126,6 +144,13 @@ func serviceHashPayload(stackName, name string, svc *Service) ([]byte, error) {
 		Devices:       hashDevices,
 		Cpuset:        string(svc.Cpuset),
 		Resources:     resourcePtr,
+
+		ReadOnlyRootFilesystem: svc.ReadOnlyRootFilesystem,
+		GroupAdd:               svc.NormalizedGroups(),
+		Platform:               svc.Platform,
+		WorkingDir:             svc.WorkingDir,
+		ExtraHosts:             svc.NormalizedExtraHosts(),
+		Logging:                hashLogging,
 	}
 	b, err := json.Marshal(payload)
 	if err != nil {

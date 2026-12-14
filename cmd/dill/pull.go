@@ -12,6 +12,7 @@ import (
 
 	"github.com/umayr/dill/internal/config"
 	"github.com/umayr/dill/internal/log"
+	"github.com/umayr/dill/internal/orchestrator"
 )
 
 func runPull(ctx context.Context, opts commandOptions, args []string) error {
@@ -56,7 +57,7 @@ func runPull(ctx context.Context, opts commandOptions, args []string) error {
 		g.Go(func() error {
 			sink := mkSink(name)
 			sink.Begin()
-			err := engine.PullImage(gctx, svc.Image, sink)
+			err := engine.PullImage(orchestrator.WithPlatform(gctx, svc.Platform), svc.Image, sink)
 			sink.Done()
 			if err != nil {
 				return fmt.Errorf("service %q: %w", name, err)
