@@ -3,7 +3,6 @@
 package main
 
 import (
-	"encoding/json"
 	"testing"
 )
 
@@ -44,7 +43,7 @@ func TestQualifiedSDKRejectsReplacedVolumeAtCreation(t *testing.T) {
 	f.networkExists = true
 	f.replaceVolumeAt = 5
 	cfg := syntheticConfig()
-	cfg.Services["web"].Volumes = []json.RawMessage{json.RawMessage(`"data:/data"`)}
+	mountDataVolume(cfg, "web")
 	useSyntheticConfig(t, cfg)
 	result, code, stderr := captureOperation(t, "", f.args("up"))
 	f.mu.Lock()

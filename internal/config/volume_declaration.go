@@ -21,6 +21,24 @@ type VolumeDeclaration struct {
 	Labels        map[string]string `json:"labels,omitempty"`
 }
 
+// IsPlain reports a managed volume with no fixed name, driver, options or labels.
+// It behaves exactly like the stack-scoped volume Dill created before volumes
+// had to be declared, so the checked profiles that refuse customised volumes
+// accept it.
+func (d VolumeDeclaration) IsPlain() bool {
+	return d.Ownership == VolumeManaged && d.Name == "" && d.Driver == "" && len(d.DriverOptions)+len(d.Labels) == 0
+}
+
+// HasCustomVolumes reports whether any declaration is not plain.
+func HasCustomVolumes(declared map[string]VolumeDeclaration) bool {
+	for _, d := range declared {
+		if !d.IsPlain() {
+			return true
+		}
+	}
+	return false
+}
+
 var volumeID = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9_.-]*$`)
 
 func BindVolumes(cfg *DillConfig) error {
@@ -54,7 +72,7 @@ func BindVolumes(cfg *DillConfig) error {
 	return nil
 }
 func (s *Service) NormalizedVolumes() ([]VolumeMount, error) {
-	mounts, err := NormalizeVolumes(s.Volumes, s.BaseDir)
+	mounts, err := NormalizeVolumes(s.Mounts, s.BaseDir)
 	if err != nil {
 		return nil, err
 	}
@@ -63,12 +81,13 @@ func (s *Service) NormalizedVolumes() ([]VolumeMount, error) {
 		if m.Type != "volume" {
 			continue
 		}
-		if d, ok := s.DeclaredVolumes[m.Source]; ok {
-			if m.Name != "" || m.External {
-				return nil, fmt.Errorf("mount %q overrides declared ownership or name", m.Source)
-			}
-			m.External = d.Ownership == VolumeExternal
-			m.Name = d.Name
+		d, ok := s.DeclaredVolumes[m.Source]
+		if !ok {
+			return nil, fmt.Errorf("mount %q: volume is not declared in volumes", m.Source)
+		}
+		m.External = d.Ownership == VolumeExternal
+		m.Name = d.Name
+		if !d.IsPlain() {
 			m.Declaration = &d
 		}
 	}

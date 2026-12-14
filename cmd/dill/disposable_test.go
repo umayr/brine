@@ -29,7 +29,9 @@ func disposableOptions() commandOptions {
 	return commandOptions{Engine: "docker", EngineSocket: "/synthetic/disposable.sock", EngineSocketSet: true, StackName: "test", StackNameSet: true, AlphaDisposable: true, Quiet: true, Timeout: time.Second}
 }
 func disposableConfig() *config.DillConfig {
-	return &config.DillConfig{Name: "test", Engine: "docker", Services: map[string]*config.Service{"app": {Image: "synthetic", PullPolicy: "never", Volumes: []json.RawMessage{json.RawMessage(`"data:/data"`)}}}}
+	cfg := &config.DillConfig{Name: "test", Engine: "docker", Services: map[string]*config.Service{"app": {Image: "synthetic", PullPolicy: "never"}}}
+	mountDataVolume(cfg, "app")
+	return cfg
 }
 func newDisposableUpEngine() *disposableUpEngine {
 	return &disposableUpEngine{preMutationEngine: &preMutationEngine{recordingUpEngine: &recordingUpEngine{fakeEngine: newFakeEngine()}, live: map[string]*orchestrator.LiveConfig{"test_orphan": ownedPreMutationOrphan()}}, facts: []orchestrator.PreviewResource{{Kind: "network", Name: "test"}, {Kind: "volume", Name: "test_data"}}}
@@ -70,17 +72,17 @@ func TestNoPruneStillRejectsForeignDesiredContainer(t *testing.T) {
 }
 
 func TestDisposableConfigFailureBeforeEngineOpen(t *testing.T) {
-	for _, mount := range []string{`"/inaccessible/missing:/data"`, `"/etc:/data"`, `"data:/data"`} {
+	for _, mount := range []string{`{"type":"bind","source":"/inaccessible/missing","target":"/data"}`, `{"type":"bind","source":"/etc","target":"/data"}`, "external"} {
 		for _, bad := range []string{"mount", "host-network", "devices", "capabilities", "secrets", "implicit-target"} {
 			t.Run(bad+mount, func(t *testing.T) {
 				cfg, opts := disposableConfig(), disposableOptions()
 				svc := cfg.Services["app"]
 				switch bad {
 				case "mount":
-					if mount == `"data:/data"` {
-						svc.Volumes = []json.RawMessage{json.RawMessage(`{"type":"volume","source":"data","target":"/data","externalVolume":true}`)}
+					if mount == "external" {
+						declareVolumes(cfg, map[string]config.VolumeDeclaration{"data": {Ownership: config.VolumeExternal, Name: "data"}})
 					} else {
-						svc.Volumes = []json.RawMessage{json.RawMessage(mount)}
+						svc.Mounts = []json.RawMessage{json.RawMessage(mount)}
 					}
 				case "host-network":
 					svc.NetworkMode = "host"

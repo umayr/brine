@@ -5,13 +5,18 @@ import (
 	"fmt"
 )
 
-// DependencyCondition mirrors the Pkl string-literal union.
+// DependencyCondition mirrors the Pkl string-literal union. The Pkl condition
+// "ready" is stored as the empty condition: wait for healthy when the service has
+// an enabled healthcheck, otherwise for started.
 type DependencyCondition string
 
 const (
 	Started   DependencyCondition = "started"
 	Healthy   DependencyCondition = "healthy"
 	Completed DependencyCondition = "completed"
+
+	// readyCondition is the Pkl spelling of the empty condition.
+	readyCondition = "ready"
 )
 
 type DependencyPolicy struct {
@@ -29,8 +34,10 @@ type dependency struct {
 	Condition DependencyCondition `json:"condition"`
 }
 
-// Normalize only the service dependsOn union before the existing strict decoder.
-// Job dependencies and all unrelated fields keep their existing validation.
+// decodeDependencies validates the service dependsOn Dependency objects and
+// replaces them by the plain service-name list the strict decoder expects. The
+// conditions and policies are returned separately. Job dependencies and all
+// unrelated fields keep their existing validation.
 func decodeDependencies(raw json.RawMessage) (json.RawMessage, map[string]dependencyMetadata, error) {
 	var obj map[string]json.RawMessage
 	if err := json.Unmarshal(raw, &obj); err != nil {
@@ -43,13 +50,14 @@ func decodeDependencies(raw json.RawMessage) (json.RawMessage, map[string]depend
 		return nil, nil, err
 	}
 	out := map[string]dependencyMetadata{}
+	changed := false
 	for name, v := range services {
 		var fields map[string]json.RawMessage
 		if err := json.Unmarshal(v, &fields); err != nil {
 			return nil, nil, err
 		}
 		deps := fields["dependsOn"]
-		if deps == nil {
+		if deps == nil || string(deps) == "null" {
 			continue
 		}
 		var items []json.RawMessage
@@ -59,54 +67,49 @@ func decodeDependencies(raw json.RawMessage) (json.RawMessage, map[string]depend
 		names := make([]string, 0, len(items))
 		conditions := map[string]DependencyCondition{}
 		var policies map[string]DependencyPolicy
+		seen := map[string]bool{}
 		for _, item := range items {
-			var s string
-			if len(item) > 0 && item[0] == '"' {
-				if err := json.Unmarshal(item, &s); err != nil {
-					return nil, nil, err
-				}
-			} else {
-				var d dependency
-				if err := decodeStrict(item, &d); err != nil {
-					return nil, nil, err
-				}
-				switch d.Condition {
-				case Started, Healthy, Completed:
-				default:
-					return nil, nil, fmt.Errorf("invalid dependency condition for %q", name)
-				}
-				s = d.Service
-				conditions[s] = d.Condition
-				switch d.OnReplace {
-				case "", "none":
-					d.OnReplace = ""
-				case "restart", "recreate":
-				default:
-					return nil, nil, fmt.Errorf("invalid dependency replacement policy for %q", name)
-				}
-				if (d.Required != nil && !*d.Required) || d.OnReplace != "" {
-					if policies == nil {
-						policies = map[string]DependencyPolicy{}
-					}
-					policies[s] = DependencyPolicy{Optional: d.Required != nil && !*d.Required, OnReplace: d.OnReplace}
-				}
+			if err := requireJSONFields(item, "service", "condition"); err != nil {
+				return nil, nil, fmt.Errorf("service %q dependsOn: invalid Dependency object: %w", name, err)
 			}
-			names = append(names, s)
+			var d dependency
+			if err := decodeStrictAt(item, &d, "dependsOn"); err != nil {
+				return nil, nil, fmt.Errorf("service %q dependsOn: invalid Dependency object: %w", name, err)
+			}
+			if len(d.Service) > 255 || !resourceName.MatchString(d.Service) || seen[d.Service] {
+				return nil, nil, fmt.Errorf("empty, invalid or duplicate dependency for %q", name)
+			}
+			seen[d.Service] = true
+			switch string(d.Condition) {
+			case readyCondition:
+			case string(Started), string(Healthy), string(Completed):
+				conditions[d.Service] = d.Condition
+			default:
+				return nil, nil, fmt.Errorf("invalid dependency condition for %q", name)
+			}
+			switch d.OnReplace {
+			case "", "none":
+				d.OnReplace = ""
+			case "restart", "recreate":
+			default:
+				return nil, nil, fmt.Errorf("invalid dependency replacement policy for %q", name)
+			}
+			if (d.Required != nil && !*d.Required) || d.OnReplace != "" {
+				if policies == nil {
+					policies = map[string]DependencyPolicy{}
+				}
+				policies[d.Service] = DependencyPolicy{Optional: d.Required != nil && !*d.Required, OnReplace: d.OnReplace}
+			}
+			names = append(names, d.Service)
 		}
-		if len(conditions) != 0 {
-			seen := map[string]bool{}
-			for _, n := range names {
-				if n == "" || seen[n] {
-					return nil, nil, fmt.Errorf("empty or duplicate dependency for %q", name)
-				}
-				seen[n] = true
-			}
-			fields["dependsOn"], _ = json.Marshal(names)
-			services[name], _ = json.Marshal(fields)
+		fields["dependsOn"], _ = json.Marshal(names)
+		services[name], _ = json.Marshal(fields)
+		changed = true
+		if len(conditions) != 0 || len(policies) != 0 {
 			out[name] = dependencyMetadata{conditions, policies}
 		}
 	}
-	if len(out) == 0 {
+	if !changed {
 		return raw, nil, nil
 	}
 	obj["services"], _ = json.Marshal(services)
@@ -114,27 +117,28 @@ func decodeDependencies(raw json.RawMessage) (json.RawMessage, map[string]depend
 	return b, out, err
 }
 
-// MarshalJSON preserves conditions in the effective config shown to operators.
+// MarshalJSON renders dependsOn as Dependency objects in the effective config
+// shown to operators.
 func (s Service) MarshalJSON() ([]byte, error) {
 	type plain Service
-	if len(s.Conditions) == 0 {
+	if len(s.DependsOn) == 0 {
 		return json.Marshal(plain(s))
 	}
-	items := make([]any, 0, len(s.DependsOn))
+	items := make([]dependency, 0, len(s.DependsOn))
 	for _, n := range s.DependsOn {
-		if c, ok := s.Conditions[n]; ok {
-			d := dependency{Service: n, Condition: c, OnReplace: s.Policies[n].OnReplace}
-			if s.Policies[n].Optional {
-				v := false
-				d.Required = &v
-			}
-			items = append(items, d)
-		} else {
-			items = append(items, n)
+		c := s.Conditions[n]
+		if c == "" {
+			c = readyCondition
 		}
+		d := dependency{Service: n, Condition: c, OnReplace: s.Policies[n].OnReplace}
+		if s.Policies[n].Optional {
+			v := false
+			d.Required = &v
+		}
+		items = append(items, d)
 	}
 	return json.Marshal(struct {
 		plain
-		Depends []any `json:"dependsOn"`
+		Depends []dependency `json:"dependsOn"`
 	}{plain(s), items})
 }

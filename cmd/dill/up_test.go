@@ -29,8 +29,8 @@ func TestUpCapabilityRejectionBeforeEngineOpen(t *testing.T) {
 		want    string
 	}{
 		{"device", &config.Service{Image: "image", PullPolicy: "always", Devices: []config.Device{{HostPath: "/dev/a"}}}, "device"},
-		{"network", &config.Service{Image: "image", PullPolicy: "always", NetworkMode: "container:other"}, "network mode"},
-		{"port", &config.Service{Image: "image", PullPolicy: "always", Ports: []json.RawMessage{json.RawMessage(`"80"`)}}, "unpublished port"},
+		{"network", &config.Service{Image: "image", PullPolicy: "always", NetworkMode: "bridge"}, "network mode"},
+		{"port", &config.Service{Image: "image", PullPolicy: "always", Ports: []json.RawMessage{json.RawMessage(`{"target":80}`)}}, "unpublished port"},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
@@ -166,7 +166,7 @@ func TestRunUpConfigPreflight(t *testing.T) {
 		{"cycle", map[string]*config.Service{"a": {Image: "a", PullPolicy: "always", DependsOn: []string{"b"}}, "b": {Image: "b", DependsOn: []string{"a"}}}, nil, false, false, true, false},
 		{"missing", map[string]*config.Service{"a": {Image: "a", PullPolicy: "always", DependsOn: []string{"missing"}}}, nil, false, false, true, false},
 		{"cycle dry run", map[string]*config.Service{"a": {Image: "a", DependsOn: []string{"a"}}}, nil, false, true, true, false},
-		{"bad duration", map[string]*config.Service{"a": {Image: "a", PullPolicy: "always", HealthCheck: &config.HealthCheck{Test: json.RawMessage(`"ok"`), Interval: &badDuration}}}, nil, false, false, true, false},
+		{"bad duration", map[string]*config.Service{"a": {Image: "a", PullPolicy: "always", HealthCheck: &config.HealthCheck{Test: json.RawMessage(`["CMD","ok"]`), Interval: &badDuration}}}, nil, false, false, true, false},
 		{"unselected cycle", map[string]*config.Service{"a": {Image: "a"}, "b": {Image: "b", DependsOn: []string{"b"}}}, []string{"a"}, false, true, true, false},
 		{"no deps cycle", map[string]*config.Service{"a": {Image: "a", DependsOn: []string{"a"}}}, []string{"a"}, true, true, true, false},
 		{"selected dependency cycle", map[string]*config.Service{"a": {Image: "a", DependsOn: []string{"b"}}, "b": {Image: "b", DependsOn: []string{"a"}}}, []string{"a"}, false, true, true, false},

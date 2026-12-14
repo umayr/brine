@@ -33,8 +33,8 @@ type Service struct {
 	Restart        string                         `json:"restart"`
 	PullPolicy     string                         `json:"pullPolicy"`
 	Environment    map[string]string              `json:"environment"`
-	Volumes        []json.RawMessage              `json:"volumes"` // string | Mount
-	Ports          []json.RawMessage              `json:"ports"`   // string | Port
+	Mounts         []json.RawMessage              `json:"mounts"` // VolumeMount | BindMount | TmpfsMount objects
+	Ports          []json.RawMessage              `json:"ports"`  // Port objects
 	Labels         map[string]string              `json:"labels"`
 	Policies       map[string]DependencyPolicy    `json:"-"`
 	Conditions     map[string]DependencyCondition `json:"-"`
@@ -67,21 +67,22 @@ type Port struct {
 	HostIP    *string `json:"hostIp"`
 }
 
-// Mount mirrors the Pkl Mount class.
+// Mount is the union of the Pkl VolumeMount, BindMount and TmpfsMount classes,
+// discriminated by Type. Volume is set only for volume mounts and Source only
+// for bind mounts.
 type Mount struct {
-	Type           string  `json:"type"`
-	Source         *string `json:"source"`
-	Target         string  `json:"target"`
-	ReadOnly       bool    `json:"readOnly"`
-	ExternalVolume bool    `json:"externalVolume"`
-	Name           *string `json:"name"`
+	Type     string  `json:"type"`
+	Volume   *string `json:"volume,omitempty"`
+	Source   *string `json:"source,omitempty"`
+	Target   string  `json:"target"`
+	ReadOnly bool    `json:"readOnly,omitempty"`
 }
 
 // HealthCheck mirrors the Pkl HealthCheck class.
 // Duration fields (Interval, Timeout, StartPeriod) are kept as raw JSON because
 // Pkl serializes Duration values as objects; callers should inspect and convert.
 type HealthCheck struct {
-	Test        json.RawMessage  `json:"test"` // List<String> | String
+	Test        json.RawMessage  `json:"test"` // engine list form, rendered from ExecTest | ShellTest | NoTest
 	Interval    *json.RawMessage `json:"interval"`
 	Timeout     *json.RawMessage `json:"timeout"`
 	Retries     *int             `json:"retries"`

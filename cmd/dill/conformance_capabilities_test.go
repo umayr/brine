@@ -18,8 +18,8 @@ func TestConformanceCapabilityDiscoveryAndSelection(t *testing.T) {
 		docker, podman bool
 	}{
 		{"device", "device mappings", &config.Service{Image: "synthetic:never", PullPolicy: "always", Devices: []config.Device{{HostPath: "/dev/null"}}}, true, false},
-		{"namespace", "network mode", &config.Service{Image: "synthetic:never", PullPolicy: "always", NetworkMode: "container:other"}, true, false},
-		{"unpublished", "unpublished port", &config.Service{Image: "synthetic:never", PullPolicy: "always", Ports: []json.RawMessage{json.RawMessage(`"80"`)}}, true, false},
+		{"namespace", "network mode", &config.Service{Image: "synthetic:never", PullPolicy: "always", NetworkMode: "bridge"}, true, false},
+		{"unpublished", "unpublished port", &config.Service{Image: "synthetic:never", PullPolicy: "always", Ports: []json.RawMessage{json.RawMessage(`{"target":80}`)}}, true, false},
 	}
 	for _, engine := range []string{"docker", "podman"} {
 		t.Run(engine, func(t *testing.T) {

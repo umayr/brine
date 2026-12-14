@@ -41,7 +41,7 @@ func TestValidateRuntimeHealthCheckDurations(t *testing.T) {
 		for _, raw := range []string{`{"value":1,"unit":"bad"}`, `"invalid"`, `{"value":1,"unit":"s"}`} {
 			t.Run(field+"/"+raw, func(t *testing.T) {
 				d := json.RawMessage(raw)
-				hc := &HealthCheck{Test: json.RawMessage(`"ok"`)}
+				hc := &HealthCheck{Test: json.RawMessage(`["CMD","ok"]`)}
 				switch field {
 				case "interval":
 					hc.Interval = &d

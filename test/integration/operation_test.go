@@ -50,7 +50,7 @@ func TestOperationRealPklClassification(t *testing.T) {
 			name, source, outcome, code, timeout string
 			exit                                 int
 		}{
-			{"invalid graph", fmt.Sprintf("amends %q\nconfig { name = \"app\"; engine = %q; services { [\"web\"] { image = \"busybox\"; dependsOn = List(\"MISSING_SENTINEL\") } } }\n", filepath.ToSlash(filepath.Join(root, "dill.pkl")), adapter), "invalid_input", "INVALID_INPUT", "2s", 2},
+			{"invalid graph", fmt.Sprintf("amends %q\nconfig { name = \"app\"; engine = %q; services { [\"web\"] { image = \"busybox\"; dependsOn { new Dependency { service = \"MISSING_SENTINEL\" } } } } }\n", filepath.ToSlash(filepath.Join(root, "dill.pkl")), adapter), "invalid_input", "INVALID_INPUT", "2s", 2},
 			{"evaluator failure", "SYNTAX_SENTINEL !??", "failed", "OPERATION_FAILED", "2s", 1},
 			{"cancelled evaluator", fmt.Sprintf("amends %q\nconfig { name = \"app\"; services { [\"web\"] { image = \"busybox\" } } }\n", filepath.ToSlash(filepath.Join(root, "dill.pkl"))), "cancelled", "CANCELLED", "1ms", 1},
 		} {

@@ -135,3 +135,46 @@ func TestShortFormDiagnosticsDoNotIncludeInput(t *testing.T) {
 		}
 	}
 }
+
+func TestConvertRendersTypedObjects(t *testing.T) {
+	compose := `name: demo
+volumes: {pg: {}}
+services:
+  db:
+    image: postgres:16
+    volumes: [pg:/var/lib/postgresql/data, /srv/conf:/conf:ro]
+    ports: ["127.0.0.1:5432:5432", "5353:53/udp"]
+    healthcheck: {test: [CMD, pg_isready, -U, app], interval: 10s}
+  app:
+    image: nginx
+    depends_on: {db: {condition: service_healthy}}
+    healthcheck: {test: pg_isready}
+  worker:
+    image: nginx
+    depends_on: [db]
+`
+	out, err := Convert(strings.NewReader(compose), "dill.pkl")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, want := range []string{
+		`new Port { target = 5432; published = 5432; hostIp = "127.0.0.1" }`,
+		`new Port { target = 53; published = 5353; protocol = "udp" }`,
+		`new VolumeMount { volume = "pg"; target = "/var/lib/postgresql/data"; readOnly = false }`,
+		`new BindMount { source = "/srv/conf"; target = "/conf"; readOnly = true }`,
+		`new Dependency { service = "db"; condition = "healthy" }`,
+		`new Dependency { service = "db"; condition = "started" }`,
+		`test = new ExecTest { argv { "pg_isready"; "-U"; "app" } }`,
+		`test = new ShellTest { script = "pg_isready" }`,
+		"      mounts {\n",
+	} {
+		if !strings.Contains(string(out), want) {
+			t.Errorf("missing %q in:\n%s", want, out)
+		}
+	}
+	for _, old := range []string{"volumes = ", "ports = List", "dependsOn = List", "new Mount"} {
+		if strings.Contains(string(out), old) {
+			t.Errorf("legacy form %q in:\n%s", old, out)
+		}
+	}
+}

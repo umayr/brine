@@ -43,7 +43,13 @@ config {
       image = "docker.io/library/busybox:1.36"
       pullPolicy = "missing"
       command = List("sh", "-c", "trap 'exit 0' TERM; while true; do sleep 1; done")
-      ports = List("127.0.0.1:%d:80", "127.0.0.1:%d:80", "%d:81", "0:81", "127.0.0.1:%d:81")
+      ports {
+        new Port { target = 80; published = %d; hostIp = "127.0.0.1" }
+        new Port { target = 80; published = %d; hostIp = "127.0.0.1" }
+        new Port { target = 81; published = %d }
+        new Port { target = 81; published = 0 }
+        new Port { target = 81; published = %d; hostIp = "127.0.0.1" }
+      }
     }
   }
 }

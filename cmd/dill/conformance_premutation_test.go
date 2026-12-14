@@ -58,9 +58,9 @@ func TestConformanceUpFailureBeforeMutation(t *testing.T) {
 	}{
 		{"reserved-label", &config.Service{Labels: map[string]string{"dill.stack": "foreign"}}, "reserved prefix"},
 		{"invalid-port", &config.Service{Ports: []json.RawMessage{json.RawMessage(`"a:b:c:d"`)}}, "port"},
-		{"invalid-mount", &config.Service{Volumes: []json.RawMessage{json.RawMessage(`"/host:/data:rw"`)}}, "volume"},
+		{"invalid-mount", &config.Service{Mounts: []json.RawMessage{json.RawMessage(`{"type":"bind","source":"host","target":"/data"}`)}}, "mount"},
 		{"invalid-resource", &config.Service{MemLimit: new(int64)}, "memLimit"},
-		{"negative-health-retries", &config.Service{HealthCheck: &config.HealthCheck{Test: json.RawMessage(`"ok"`), Retries: &negative}}, "retries"},
+		{"negative-health-retries", &config.Service{HealthCheck: &config.HealthCheck{Test: json.RawMessage(`["CMD","ok"]`), Retries: &negative}}, "retries"},
 		{"invalid-health-test", &config.Service{HealthCheck: &config.HealthCheck{Test: json.RawMessage(`42`)}}, "health"},
 	}
 	for _, engine := range []string{"docker", "podman"} {
@@ -68,7 +68,8 @@ func TestConformanceUpFailureBeforeMutation(t *testing.T) {
 			for _, selected := range []bool{false, true} {
 				t.Run(engine+"/"+tc.name+map[bool]string{false: "/full", true: "/unselected"}[selected], func(t *testing.T) {
 					tc.bad.Image = "bad-image"
-					cfg := &config.DillConfig{Name: "test", Engine: engine, Services: map[string]*config.Service{"app": {Image: "app", PullPolicy: "always", Volumes: []json.RawMessage{json.RawMessage(`"data:/data"`)}}, "bad": tc.bad}}
+					cfg := &config.DillConfig{Name: "test", Engine: engine, Services: map[string]*config.Service{"app": {Image: "app", PullPolicy: "always"}, "bad": tc.bad}}
+					mountDataVolume(cfg, "app")
 					var names []string
 					if selected {
 						names = []string{"app"}
@@ -95,7 +96,8 @@ func TestConformanceUpFailureBeforeMutation(t *testing.T) {
 				"test_app":    {ID: "foreign"},
 				"test_orphan": ownedPreMutationOrphan(),
 			}}
-			cfg := &config.DillConfig{Name: "test", Engine: engine, Services: map[string]*config.Service{"app": {Image: "app", PullPolicy: "always", Volumes: []json.RawMessage{json.RawMessage(`"data:/data"`)}}}}
+			cfg := &config.DillConfig{Name: "test", Engine: engine, Services: map[string]*config.Service{"app": {Image: "app", PullPolicy: "always"}}}
+			mountDataVolume(cfg, "app")
 			opened := false
 			err := runUpConfig(context.Background(), commandOptions{Quiet: true, Timeout: time.Second}, cfg, nil, false, "", func(context.Context, *config.DillConfig) (orchestrator.Engine, error) { opened = true; return e, nil })
 			if !opened || !errors.Is(err, orchestrator.ErrOwnershipConflict) || len(e.events) != 0 {

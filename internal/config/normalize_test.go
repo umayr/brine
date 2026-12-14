@@ -3,95 +3,74 @@ package config
 import (
 	"encoding/json"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 )
 
-func raw(s string) json.RawMessage    { return json.RawMessage(s) }
-func rawStr(s string) json.RawMessage { return json.RawMessage(`"` + s + `"`) }
+func raw(s string) json.RawMessage { return json.RawMessage(s) }
 
 // --- NormalizePorts ---
 
-func TestNormalizePorts_shorthand(t *testing.T) {
+func TestNormalizePorts_objects(t *testing.T) {
 	tests := []struct {
 		in   string
 		want PortBinding
 	}{
-		{"8080:80", PortBinding{Published: "8080", Target: "80", Protocol: "tcp"}},
-		{"80", PortBinding{Target: "80", Protocol: "tcp"}},
-		{"127.0.0.1:8080:80", PortBinding{HostIP: "127.0.0.1", Published: "8080", Target: "80", Protocol: "tcp"}},
-		{"8080:80/udp", PortBinding{Published: "8080", Target: "80", Protocol: "udp"}},
-		{"53:53/udp", PortBinding{Published: "53", Target: "53", Protocol: "udp"}},
+		{`{"target":80,"published":8080}`, PortBinding{Published: "8080", Target: "80", Protocol: "tcp"}},
+		{`{"target":80}`, PortBinding{Target: "80", Protocol: "tcp"}},
+		{`{"target":80,"published":8080,"protocol":"tcp","hostIp":"127.0.0.1"}`, PortBinding{HostIP: "127.0.0.1", Published: "8080", Target: "80", Protocol: "tcp"}},
+		{`{"target":80,"published":8080,"protocol":"udp"}`, PortBinding{Published: "8080", Target: "80", Protocol: "udp"}},
+		{`{"target":53,"published":0,"protocol":"sctp","hostIp":"::1"}`, PortBinding{HostIP: "::1", Published: "0", Target: "53", Protocol: "sctp"}},
 	}
 	for _, tc := range tests {
-		got, err := NormalizePorts([]json.RawMessage{rawStr(tc.in)})
+		got, err := NormalizePorts([]json.RawMessage{raw(tc.in)})
 		if err != nil {
-			t.Errorf("NormalizePorts(%q): unexpected error: %v", tc.in, err)
+			t.Errorf("NormalizePorts(%s): unexpected error: %v", tc.in, err)
 			continue
 		}
 		if len(got) != 1 || got[0] != tc.want {
-			t.Errorf("NormalizePorts(%q) = %+v, want %+v", tc.in, got[0], tc.want)
+			t.Errorf("NormalizePorts(%s) = %+v, want %+v", tc.in, got[0], tc.want)
 		}
 	}
 }
 
-func TestNormalizePorts_objectForm(t *testing.T) {
-	published := 8080
-	hostIP := "127.0.0.1"
-	raw := json.RawMessage(`{"target":80,"published":8080,"protocol":"tcp","hostIp":"127.0.0.1"}`)
-	got, err := NormalizePorts([]json.RawMessage{raw})
-	if err != nil {
-		t.Fatalf("unexpected error: %v", err)
-	}
-	want := PortBinding{
-		Target:    "80",
-		Published: "8080",
-		Protocol:  "tcp",
-		HostIP:    hostIP,
-	}
-	_ = published
-	if len(got) != 1 || got[0] != want {
-		t.Errorf("got %+v, want %+v", got[0], want)
-	}
-}
-
-func TestNormalizePorts_invalidSpec(t *testing.T) {
-	_, err := NormalizePorts([]json.RawMessage{rawStr("a:b:c:d")})
-	if err == nil {
-		t.Error("expected error for 4-part port spec")
-	}
-}
-
-func TestNormalizePorts_invalidValues(t *testing.T) {
+func TestNormalizePorts_invalid(t *testing.T) {
 	tests := []string{
-		"abc:80",
-		"8080:0",
-		"8080:70000",
-		"8080:80/http",
-		"not-an-ip:8080:80",
+		`"8080:80"`,
+		`{}`,
+		`{"target":0}`,
+		`{"target":70000}`,
+		`{"target":80,"published":-1}`,
+		`{"target":80,"published":65536}`,
+		`{"target":80,"protocol":"http"}`,
+		`{"target":80,"hostIp":"127.0.0.1"}`,
+		`{"target":80,"published":80,"hostIp":"not-an-ip"}`,
+		`{"target":80,"published":80,"hostIp":""}`,
+		`{"target":80,"extra":1}`,
 	}
 	for _, tc := range tests {
-		if _, err := NormalizePorts([]json.RawMessage{rawStr(tc)}); err == nil {
-			t.Errorf("NormalizePorts(%q): expected error", tc)
+		if _, err := NormalizePorts([]json.RawMessage{raw(tc)}); err == nil {
+			t.Errorf("NormalizePorts(%s): expected error", tc)
 		}
 	}
 }
 
 // --- NormalizeVolumes ---
 
-func TestNormalizeVolumes_named(t *testing.T) {
-	got, err := NormalizeVolumes([]json.RawMessage{rawStr("mydata:/data")}, "")
+func TestNormalizeVolumes_volume(t *testing.T) {
+	got, err := NormalizeVolumes([]json.RawMessage{raw(`{"type":"volume","volume":"mydata","target":"/data","readOnly":true}`)}, "")
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
-	want := VolumeMount{Type: "volume", Source: "mydata", Target: "/data"}
+	want := VolumeMount{Type: "volume", Source: "mydata", Target: "/data", ReadOnly: true}
 	if len(got) != 1 || got[0] != want {
 		t.Errorf("got %+v, want %+v", got[0], want)
 	}
 }
 
 func TestNormalizeVolumes_bindAbsolute(t *testing.T) {
-	got, err := NormalizeVolumes([]json.RawMessage{rawStr("/host/path:/container")}, "")
+	got, err := NormalizeVolumes([]json.RawMessage{raw(`{"type":"bind","source":"/host/path","target":"/container"}`)}, "")
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
@@ -103,41 +82,125 @@ func TestNormalizeVolumes_bindAbsolute(t *testing.T) {
 
 func TestNormalizeVolumes_bindRelative(t *testing.T) {
 	baseDir := "/project"
-	got, err := NormalizeVolumes([]json.RawMessage{rawStr("./data:/container")}, baseDir)
+	got, err := NormalizeVolumes([]json.RawMessage{
+		raw(`{"type":"bind","source":"./data","target":"/container"}`),
+		raw(`{"type":"bind","source":"../shared","target":"/shared"}`),
+	}, baseDir)
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
-	want := VolumeMount{Type: "bind", Source: filepath.Join(baseDir, "data"), Target: "/container"}
+	if got[0].Source != filepath.Join(baseDir, "data") || got[1].Source != "/shared" {
+		t.Errorf("got %+v", got)
+	}
+}
+
+func TestNormalizeVolumes_tmpfs(t *testing.T) {
+	got, err := NormalizeVolumes([]json.RawMessage{raw(`{"type":"tmpfs","target":"/data"}`)}, "")
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	want := VolumeMount{Type: "tmpfs", Target: "/data"}
 	if len(got) != 1 || got[0] != want {
 		t.Errorf("got %+v, want %+v", got[0], want)
 	}
 }
 
-func TestNormalizeVolumes_readOnly(t *testing.T) {
-	got, err := NormalizeVolumes([]json.RawMessage{rawStr("/host:/container:ro")}, "")
-	if err != nil {
-		t.Fatalf("unexpected error: %v", err)
+func TestNormalizeVolumes_invalidMounts(t *testing.T) {
+	cases := []string{
+		`"mydata:/data"`,
+		`"/data"`,
+		`{"target":"/data"}`,
+		`{"type":"volume","target":"/data"}`,
+		`{"type":"volume","volume":"","target":"/data"}`,
+		`{"type":"volume","volume":"-bad","target":"/data"}`,
+		`{"type":"volume","volume":"a/b","target":"/data"}`,
+		`{"type":"volume","volume":"data","source":"/host","target":"/data"}`,
+		`{"type":"volume","volume":"data","target":"/data","externalVolume":true}`,
+		`{"type":"volume","volume":"data","target":"/data","name":"x"}`,
+		`{"type":"bind","target":"/data"}`,
+		`{"type":"bind","source":"/host","volume":"data","target":"/data"}`,
+		`{"type":"bind","source":"host","target":"/data"}`,
+		`{"type":"bind","source":"/host/","target":"/data"}`,
+		`{"type":"bind","source":"/host/../x","target":"/data"}`,
+		`{"type":"bind","source":"./","target":"/data"}`,
+		`{"type":"bind","source":".//x","target":"/data"}`,
+		`{"type":"tmpfs","source":"/host","target":"/data"}`,
+		`{"type":"tmpfs","volume":"v","target":"/data"}`,
+		`{"type":"tmpfs","target":"/data","readOnly":true}`,
+		`{"type":"nfs","source":"host:/data","target":"/data"}`,
+		`{"type":"tmpfs","target":"/"}`,
+		`{"type":"tmpfs","target":"data"}`,
+		`{"type":"tmpfs","target":"/data/"}`,
+		`{"type":"tmpfs","target":"/a//b"}`,
+		`{"type":"tmpfs","target":"/a/./b"}`,
+		`{"type":"tmpfs","target":"/a/../b"}`,
 	}
-	if len(got) != 1 || !got[0].ReadOnly {
-		t.Errorf("expected ReadOnly=true, got %+v", got[0])
+	for _, c := range cases {
+		if _, err := NormalizeVolumes([]json.RawMessage{raw(c)}, ""); err == nil {
+			t.Errorf("NormalizeVolumes(%s): expected error", c)
+		}
 	}
 }
 
-func TestNormalizeVolumes_invalidOption(t *testing.T) {
-	_, err := NormalizeVolumes([]json.RawMessage{rawStr("/host:/container:rw")}, "")
-	if err == nil {
-		t.Error("expected error for unsupported volume option")
+func TestNormalizeVolumes_distinctTargets(t *testing.T) {
+	_, err := NormalizeVolumes([]json.RawMessage{
+		raw(`{"type":"tmpfs","target":"/data"}`),
+		raw(`{"type":"bind","source":"/host","target":"/data"}`),
+	}, "")
+	if err == nil || !strings.Contains(err.Error(), "duplicate target") {
+		t.Fatalf("error = %v", err)
 	}
 }
 
-func TestNormalizeVolumes_anonymousTarget(t *testing.T) {
-	got, err := NormalizeVolumes([]json.RawMessage{rawStr("/data")}, "")
-	if err != nil {
-		t.Fatalf("unexpected error: %v", err)
+func TestNormalizedVolumes_resolvesDeclarations(t *testing.T) {
+	svc := &Service{
+		DeclaredVolumes: map[string]VolumeDeclaration{
+			"plain":    {Ownership: VolumeManaged},
+			"named":    {Ownership: VolumeManaged, Name: "custom"},
+			"external": {Ownership: VolumeExternal, Name: "shared"},
+		},
+		Mounts: []json.RawMessage{
+			raw(`{"type":"volume","volume":"plain","target":"/a"}`),
+			raw(`{"type":"volume","volume":"named","target":"/b"}`),
+			raw(`{"type":"volume","volume":"external","target":"/c"}`),
+		},
 	}
-	want := VolumeMount{Type: "volume", Target: "/data"}
-	if len(got) != 1 || got[0] != want {
-		t.Errorf("got %+v, want %+v", got[0], want)
+	got, err := svc.NormalizedVolumes()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got[0].EngineName("app") != "app_plain" || got[0].Declaration != nil || got[1].EngineName("app") != "custom" || got[1].Declaration == nil || !got[2].External || got[2].EngineName("app") != "shared" {
+		t.Fatalf("got %+v", got)
+	}
+	svc.Mounts = []json.RawMessage{raw(`{"type":"volume","volume":"missing","target":"/a"}`)}
+	if _, err := svc.NormalizedVolumes(); err == nil || !strings.Contains(err.Error(), "not declared") {
+		t.Fatalf("undeclared volume accepted: %v", err)
+	}
+}
+
+func TestNormalizeHealthCheckTest(t *testing.T) {
+	for _, tc := range []struct {
+		in    string
+		valid bool
+	}{
+		{`["NONE"]`, true},
+		{`["CMD","true"]`, true},
+		{`["CMD","curl","-f","http://x"]`, true},
+		{`["CMD-SHELL","true"]`, true},
+		{`"true"`, false},
+		{`[]`, false},
+		{`["NONE","x"]`, false},
+		{`["CMD"]`, false},
+		{`["CMD",""]`, false},
+		{`["CMD-SHELL"]`, false},
+		{`["CMD-SHELL","a","b"]`, false},
+		{`["CMD-SHELL"," "]`, false},
+		{`["true"]`, false},
+	} {
+		_, err := NormalizeHealthCheckTest(raw(tc.in))
+		if (err == nil) != tc.valid {
+			t.Errorf("NormalizeHealthCheckTest(%s) error = %v", tc.in, err)
+		}
 	}
 }
 
@@ -209,54 +272,6 @@ func TestVolumeEngineName(t *testing.T) {
 				t.Errorf("EngineName() = %q, want %q", got, tc.want)
 			}
 		})
-	}
-}
-
-func TestNormalizeVolumes_mountForm(t *testing.T) {
-	got, err := NormalizeVolumes([]json.RawMessage{
-		raw(`{"type":"volume","source":"data","target":"/data","externalVolume":true}`),
-		raw(`{"type":"volume","source":"data","target":"/data","name":"custom"}`),
-	}, "")
-	if err != nil {
-		t.Fatalf("unexpected error: %v", err)
-	}
-	if len(got) != 2 {
-		t.Fatalf("got %d volumes, want 2", len(got))
-	}
-	if !got[0].External || got[0].EngineName("app") != "data" {
-		t.Errorf("external volume = %+v", got[0])
-	}
-	if got[1].External || got[1].Name != "custom" || got[1].EngineName("app") != "custom" {
-		t.Errorf("named volume = %+v", got[1])
-	}
-}
-
-func TestNormalizeVolumes_invalidMounts(t *testing.T) {
-	cases := []string{
-		`{"type":"volume","target":"/data","externalVolume":true}`,
-		`{"type":"volume","source":"data","target":"/data","name":""}`,
-		`{"type":"bind","source":"/host","target":"/data","externalVolume":true}`,
-		`{"type":"bind","target":"/data"}`,
-		`{"type":"tmpfs","target":"/data","name":"custom"}`,
-		`{"type":"tmpfs","source":"/host","target":"/data"}`,
-		`{"type":"nfs","source":"host:/data","target":"/data"}`,
-	}
-	for _, c := range cases {
-		if _, err := NormalizeVolumes([]json.RawMessage{raw(c)}, ""); err == nil {
-			t.Errorf("NormalizeVolumes(%s): expected error", c)
-		}
-	}
-}
-
-func TestNormalizeVolumes_tmpfsWithoutSource(t *testing.T) {
-	for _, mount := range []string{
-		`{"type":"tmpfs","target":"/data"}`,
-		`{"type":"tmpfs","source":null,"target":"/data"}`,
-		`{"type":"tmpfs","source":"","target":"/data"}`,
-	} {
-		if _, err := NormalizeVolumes([]json.RawMessage{raw(mount)}, ""); err != nil {
-			t.Errorf("NormalizeVolumes(%s): %v", mount, err)
-		}
 	}
 }
 

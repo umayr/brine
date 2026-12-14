@@ -17,7 +17,7 @@ Services without `networks` join the implicit per-stack network `<stack>`. To st
 
 ## Host and none modes
 
-`networkMode = "host"` and `"none"` are validated when the config loads: the service must not declare `ports` (engines silently ignore them), `networks` or `networkOwner`. Other `networkMode` values are still passed to the engine unchanged.
+`networkMode = "host"` and `"none"` are validated when the config loads: the service must not declare `ports` (engines silently ignore them), `networks` or `networkOwner`. `networkMode` accepts only `"bridge"`, `"host"` and `"none"`; use `networks` for named networks and `networkOwner` for a shared namespace.
 
 ## Attachments and aliases
 

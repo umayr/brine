@@ -6,12 +6,13 @@ import (
 	"math/big"
 	"net"
 	"path/filepath"
+	"regexp"
 	"strconv"
 	"strings"
 	"time"
 )
 
-// PortBinding is the normalized form of a Pkl Port struct or shorthand string.
+// PortBinding is the normalized form of a Pkl Port object.
 // All fields are strings to match container engine APIs.
 type PortBinding struct {
 	HostIP    string // "" means 0.0.0.0
@@ -20,7 +21,7 @@ type PortBinding struct {
 	Protocol  string // "tcp", "udp", or "sctp"
 }
 
-// VolumeMount is the normalized form of a Pkl Mount struct or shorthand string.
+// VolumeMount is the normalized form of a Pkl VolumeMount, BindMount or TmpfsMount object.
 type VolumeMount struct {
 	Declaration *VolumeDeclaration `json:"-"`
 	Type        string             // "volume", "bind", "tmpfs"
@@ -31,8 +32,7 @@ type VolumeMount struct {
 	Name        string // explicit engine volume name
 }
 
-// NormalizePorts converts the raw JSON union slice (string | Port object) into
-// concrete PortBinding values. String form: [hostIp:]published:target[/protocol]
+// NormalizePorts converts the raw Port objects into concrete PortBinding values.
 func NormalizePorts(raw []json.RawMessage) ([]PortBinding, error) {
 	out := make([]PortBinding, 0, len(raw))
 	for i, r := range raw {
@@ -45,44 +45,45 @@ func NormalizePorts(raw []json.RawMessage) ([]PortBinding, error) {
 	return out, nil
 }
 
-// NormalizeVolumes converts the raw JSON union slice (string | Mount object) into
-// concrete VolumeMount values. String form: [source:]target[:ro]
+// NormalizeVolumes converts the raw mount objects (VolumeMount, BindMount or
+// TmpfsMount) into concrete VolumeMount values and requires distinct targets.
 // baseDir is the directory of the config file; relative bind-mount sources are
 // resolved against it so that engines always receive absolute host paths.
 func NormalizeVolumes(raw []json.RawMessage, baseDir string) ([]VolumeMount, error) {
 	out := make([]VolumeMount, 0, len(raw))
+	targets := map[string]bool{}
 	for i, r := range raw {
 		vm, err := normalizeVolume(r, baseDir)
 		if err != nil {
-			return nil, fmt.Errorf("volume[%d]: %w", i, err)
+			return nil, fmt.Errorf("mount[%d]: %w", i, err)
 		}
-		if !strings.HasPrefix(vm.Target, "/") {
-			return nil, fmt.Errorf("volume[%d]: target %q must be an absolute container path", i, vm.Target)
+		if targets[vm.Target] {
+			return nil, fmt.Errorf("mount[%d]: duplicate target %q", i, vm.Target)
 		}
+		targets[vm.Target] = true
 		out = append(out, vm)
 	}
 	return out, nil
 }
 
-// NormalizeHealthCheckTest converts the raw JSON (string | []string) into []string
-// suitable for container engine healthcheck test commands.
+// NormalizeHealthCheckTest validates the engine list form of a health test:
+// ["NONE"], ["CMD", executable, args...] or ["CMD-SHELL", script].
 func NormalizeHealthCheckTest(raw json.RawMessage) ([]string, error) {
 	if len(raw) == 0 {
 		return nil, nil
 	}
-	// Try array first.
 	var arr []string
-	if err := decodeStrictAt(raw, &arr, "healthcheck.test"); err == nil {
-		return arr, nil
-	} else if strings.HasPrefix(strings.TrimSpace(string(raw)), "[") {
-		return nil, err
+	if err := decodeStrictAt(raw, &arr, "healthcheck.test"); err != nil {
+		return nil, fmt.Errorf("healthcheck test must be a list of strings: %w", err)
 	}
-	// Fall back to string → CMD-SHELL form.
-	var s string
-	if err := json.Unmarshal(raw, &s); err != nil {
-		return nil, fmt.Errorf("healthcheck test must be a string or list of strings")
+	switch {
+	case len(arr) == 1 && arr[0] == "NONE":
+	case len(arr) >= 2 && arr[0] == "CMD" && arr[1] != "":
+	case len(arr) == 2 && arr[0] == "CMD-SHELL" && strings.TrimSpace(arr[1]) != "":
+	default:
+		return nil, fmt.Errorf(`healthcheck test must be ["NONE"], ["CMD", executable, ...] or ["CMD-SHELL", script]`)
 	}
-	return []string{"CMD-SHELL", s}, nil
+	return arr, nil
 }
 
 // pklDuration is the JSON representation Pkl uses for Duration values.
@@ -139,16 +140,6 @@ func ParsePklDuration(raw *json.RawMessage) (time.Duration, error) {
 }
 
 func normalizePort(raw json.RawMessage) (PortBinding, error) {
-	// Detect string vs object by first non-whitespace byte.
-	trimmed := strings.TrimSpace(string(raw))
-	if strings.HasPrefix(trimmed, `"`) {
-		var s string
-		if err := json.Unmarshal(raw, &s); err != nil {
-			return PortBinding{}, err
-		}
-		return parsePortString(s)
-	}
-
 	var p Port
 	if err := requireJSONFields(raw, "target"); err != nil {
 		return PortBinding{}, fmt.Errorf("invalid Port object: %w", err)
@@ -181,53 +172,13 @@ func normalizePort(raw json.RawMessage) (PortBinding, error) {
 		}
 	}
 	if p.HostIP != nil {
+		if p.Published == nil {
+			return PortBinding{}, fmt.Errorf("hostIp requires published")
+		}
 		pb.HostIP = *p.HostIP
-		if pb.HostIP != "" && net.ParseIP(pb.HostIP) == nil {
+		if net.ParseIP(pb.HostIP) == nil {
 			return PortBinding{}, fmt.Errorf("invalid host IP %q", pb.HostIP)
 		}
-	}
-	return pb, nil
-}
-
-// parsePortString handles: target, published:target, hostIp:published:target,
-// and optional /protocol suffix on target.
-func parsePortString(spec string) (PortBinding, error) {
-	pb := PortBinding{Protocol: "tcp"}
-	s := spec
-
-	// Strip protocol suffix.
-	if idx := strings.LastIndex(s, "/"); idx != -1 {
-		pb.Protocol = s[idx+1:]
-		s = s[:idx]
-	}
-	if pb.Protocol != "tcp" && pb.Protocol != "udp" && pb.Protocol != "sctp" {
-		return PortBinding{}, fmt.Errorf("invalid protocol %q", pb.Protocol)
-	}
-
-	parts := strings.Split(s, ":")
-	switch len(parts) {
-	case 1:
-		pb.Target = parts[0]
-	case 2:
-		pb.Published = parts[0]
-		pb.Target = parts[1]
-	case 3:
-		pb.HostIP = parts[0]
-		pb.Published = parts[1]
-		pb.Target = parts[2]
-	default:
-		return PortBinding{}, fmt.Errorf("invalid port spec %q", spec)
-	}
-	if err := validatePort(pb.Target, "target"); err != nil {
-		return PortBinding{}, err
-	}
-	if pb.Published != "" {
-		if err := validatePort(pb.Published, "published"); err != nil {
-			return PortBinding{}, err
-		}
-	}
-	if pb.HostIP != "" && net.ParseIP(pb.HostIP) == nil {
-		return PortBinding{}, fmt.Errorf("invalid host IP %q", pb.HostIP)
 	}
 	return pb, nil
 }
@@ -248,73 +199,89 @@ func validatePort(raw, field string) error {
 }
 
 func normalizeVolume(raw json.RawMessage, baseDir string) (VolumeMount, error) {
-	trimmed := strings.TrimSpace(string(raw))
-	if strings.HasPrefix(trimmed, `"`) {
-		var s string
-		if err := json.Unmarshal(raw, &s); err != nil {
-			return VolumeMount{}, err
-		}
-		return parseVolumeString(s, baseDir)
-	}
-
 	var m Mount
-	if err := requireJSONFields(raw, "target"); err != nil {
-		return VolumeMount{}, fmt.Errorf("invalid Mount object: %w", err)
+	if err := requireJSONFields(raw, "type", "target"); err != nil {
+		return VolumeMount{}, fmt.Errorf("invalid mount object: %w", err)
 	}
 	if err := decodeStrict(raw, &m); err != nil {
-		return VolumeMount{}, fmt.Errorf("invalid Mount object: %w", err)
+		return VolumeMount{}, fmt.Errorf("invalid mount object: %w", err)
 	}
-	if m.Type == "" {
-		var fields map[string]json.RawMessage
-		_ = json.Unmarshal(raw, &fields) // already decoded as an object above
-		if _, present := fields["type"]; present {
-			return VolumeMount{}, fmt.Errorf("invalid mount type %q", m.Type)
+	var fields map[string]json.RawMessage
+	_ = json.Unmarshal(raw, &fields) // already decoded as an object above
+	forbid := func(names ...string) error {
+		for _, n := range names {
+			if v, present := fields[n]; present && string(v) != "null" {
+				return fmt.Errorf("%s mounts do not support %q", m.Type, n)
+			}
 		}
-		m.Type = "volume"
+		return nil
 	}
+	if err := validateMountTarget(m.Target); err != nil {
+		return VolumeMount{}, err
+	}
+	vm := VolumeMount{Type: m.Type, Target: m.Target, ReadOnly: m.ReadOnly}
 	switch m.Type {
 	case "volume":
-		if m.ExternalVolume && (m.Source == nil || *m.Source == "") && (m.Name == nil || *m.Name == "") {
-			return VolumeMount{}, fmt.Errorf("external volume requires a source or name")
+		if err := forbid("source"); err != nil {
+			return VolumeMount{}, err
 		}
-		if m.Name != nil && *m.Name == "" {
-			return VolumeMount{}, fmt.Errorf("volume name must not be empty")
+		if m.Volume == nil || len(*m.Volume) > 255 || !resourceName.MatchString(*m.Volume) {
+			return VolumeMount{}, fmt.Errorf("volume mount requires a valid volume name")
 		}
+		vm.Source = *m.Volume
 	case "bind":
-		if m.ExternalVolume || m.Name != nil {
-			return VolumeMount{}, fmt.Errorf("bind mounts do not support external or name")
+		if err := forbid("volume"); err != nil {
+			return VolumeMount{}, err
 		}
-		if m.Source == nil || *m.Source == "" {
+		if m.Source == nil {
 			return VolumeMount{}, fmt.Errorf("bind mount requires a source")
 		}
-	case "tmpfs":
-		if m.ExternalVolume || m.Name != nil {
-			return VolumeMount{}, fmt.Errorf("tmpfs mounts do not support external or name")
+		if err := validateBindSource(*m.Source); err != nil {
+			return VolumeMount{}, err
 		}
-		if m.Source != nil && *m.Source != "" {
-			return VolumeMount{}, fmt.Errorf("tmpfs mounts do not support a source")
+		vm.Source = resolveBindSource(*m.Source, baseDir)
+	case "tmpfs":
+		if err := forbid("volume", "source", "readOnly"); err != nil {
+			return VolumeMount{}, err
 		}
 	default:
 		return VolumeMount{}, fmt.Errorf("invalid mount type %q", m.Type)
 	}
+	return vm, nil
+}
 
-	vm := VolumeMount{
-		Type:     m.Type,
-		Target:   m.Target,
-		ReadOnly: m.ReadOnly,
-		External: m.ExternalVolume,
+var resourceName = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9_.-]*$`)
+
+// validateAbsolutePath mirrors the Pkl AbsolutePath type alias.
+func validateAbsolutePath(p string) error {
+	if !strings.HasPrefix(p, "/") || (p != "/" && strings.HasSuffix(p, "/")) || strings.Contains(p, "//") {
+		return fmt.Errorf("%q must be an absolute normalized path", p)
 	}
-	if m.Name != nil {
-		vm.Name = *m.Name
-	}
-	if m.Source != nil {
-		if m.Type == "bind" {
-			vm.Source = resolveBindSource(*m.Source, baseDir)
-		} else {
-			vm.Source = *m.Source
+	for _, seg := range strings.Split(p, "/") {
+		if seg == "." || seg == ".." {
+			return fmt.Errorf("%q must be an absolute normalized path", p)
 		}
 	}
-	return vm, nil
+	return nil
+}
+
+// validateMountTarget mirrors the Pkl MountTarget type alias.
+func validateMountTarget(p string) error {
+	if err := validateAbsolutePath(p); err != nil || p == "/" {
+		return fmt.Errorf("mount target %q must be an absolute container path other than /", p)
+	}
+	return nil
+}
+
+// validateBindSource mirrors AbsolutePath | RelativePath.
+func validateBindSource(p string) error {
+	if strings.HasPrefix(p, "/") {
+		return validateAbsolutePath(p)
+	}
+	if (strings.HasPrefix(p, "./") || strings.HasPrefix(p, "../")) && !strings.HasSuffix(p, "/") && !strings.Contains(p, "//") {
+		return nil
+	}
+	return fmt.Errorf("bind source %q must be an absolute path or start with ./ or ../", p)
 }
 
 // EngineName resolves the volume name used by the container engine.
@@ -346,39 +313,6 @@ func ResolveVolumes(vols []VolumeMount, stackName string) []VolumeMount {
 		out[i].External = false
 	}
 	return out
-}
-
-// parseVolumeString handles: target, source:target, source:target:ro
-func parseVolumeString(s, baseDir string) (VolumeMount, error) {
-	vm := VolumeMount{Type: "volume"}
-
-	parts := strings.Split(s, ":")
-	switch len(parts) {
-	case 1:
-		vm.Target = parts[0]
-	case 2:
-		vm.Source = parts[0]
-		vm.Target = parts[1]
-		if strings.HasPrefix(vm.Source, "/") || strings.HasPrefix(vm.Source, ".") {
-			vm.Type = "bind"
-			vm.Source = resolveBindSource(vm.Source, baseDir)
-		}
-	case 3:
-		vm.Source = parts[0]
-		vm.Target = parts[1]
-		if strings.HasPrefix(vm.Source, "/") || strings.HasPrefix(vm.Source, ".") {
-			vm.Type = "bind"
-			vm.Source = resolveBindSource(vm.Source, baseDir)
-		}
-		if parts[2] == "ro" {
-			vm.ReadOnly = true
-		} else if parts[2] != "" {
-			return VolumeMount{}, fmt.Errorf("invalid volume option %q", parts[2])
-		}
-	default:
-		return VolumeMount{}, fmt.Errorf("invalid volume spec %q", s)
-	}
-	return vm, nil
 }
 
 // resolveBindSource converts a potentially relative bind-mount host path to an

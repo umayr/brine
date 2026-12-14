@@ -36,9 +36,9 @@ config {
  name = %q
  engine = %q
  services {
-  ["app"] { image = "docker.io/library/busybox:1.36"; dependsOn = List("dep") }
+  ["app"] { image = "docker.io/library/busybox:1.36"; dependsOn { new Dependency { service = "dep" } } }
   ["dep"] { image = "docker.io/library/busybox:1.36" }
-  ["other"] { image = "docker.io/library/busybox:1.36"; dependsOn = List("other") }
+  ["other"] { image = "docker.io/library/busybox:1.36"; dependsOn { new Dependency { service = "other" } } }
  }
 }
 `, filepath.ToSlash(filepath.Join(root, "dill.pkl")), stack, env.engine)

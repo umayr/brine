@@ -12,7 +12,7 @@ import (
 	"time"
 )
 
-// A nonzero beforeUpdate job must never stop the working application. A fast
+// A nonzero beforeUp job (onChange = "replace") must never stop the working application. A fast
 // exiting job also exercises observing completion after the process has exited.
 func TestFailedBeforeUpdatePreservesRunningVersion(t *testing.T) {
 	env := integrationEnv(t)
@@ -38,7 +38,7 @@ config {
      image = "docker.io/library/busybox:1.36"
      command = List("sleep", "300")
      environment { ["PUBLIC"] = %q }
-     hooks { beforeUpdate { new { job = "reject" } }; beforeDown { new { job = "finish" } }; afterDown { new { job = %q } } }
+     hooks { beforeUp { new { job = "reject"; onChange = "replace" } }; beforeDown { new { job = "finish" } }; afterDown { new { job = %q } } }
    }
  }
 }

@@ -51,9 +51,11 @@ func TestValidateSecrets(t *testing.T) {
 		{"uid", func(c *DillConfig) { c.Services["app"].Secrets[0].UID = 2147483648 }},
 		{"gid", func(c *DillConfig) { c.Services["app"].Secrets[0].GID = -1 }},
 		{"mode", func(c *DillConfig) { c.Services["app"].Secrets[0].Mode = 384 }},
-		{"mount ancestor", func(c *DillConfig) { c.Services["app"].Volumes = []json.RawMessage{json.RawMessage(`"x:/run"`)} }},
+		{"mount ancestor", func(c *DillConfig) {
+			c.Services["app"].Mounts = []json.RawMessage{json.RawMessage(`{"type":"tmpfs","target":"/run"}`)}
+		}},
 		{"mount descendant", func(c *DillConfig) {
-			c.Services["app"].Volumes = []json.RawMessage{json.RawMessage(`"x:/run/secrets/db/a"`)}
+			c.Services["app"].Mounts = []json.RawMessage{json.RawMessage(`{"type":"tmpfs","target":"/run/secrets/db/a"}`)}
 		}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {

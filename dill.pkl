@@ -1,37 +1,114 @@
 module dill
 
+/// An absolute, normalized path: no empty, "." or ".." segments and no
+/// trailing slash (except "/" itself).
+typealias AbsolutePath =
+  String(
+    startsWith("/"),
+    this == "/" || !endsWith("/"),
+    !contains("//"),
+    !split("/").contains(".."),
+    !split("/").contains("."),
+  )
+
+/// A relative host path that starts with "./" or "../", with no trailing slash
+/// or empty segment. It is resolved against the directory of the config file.
+typealias RelativePath =
+  String(startsWith("./") || startsWith("../"), !endsWith("/"), !contains("//"))
+
+/// An absolute container path other than "/".
+typealias MountTarget = AbsolutePath(this != "/")
+
+/// An identifier of a declared resource (volume, service or job): at most 255
+/// characters, starting with a letter or digit, then letters, digits, `_`, `.` or `-`.
+typealias ResourceName = String(length <= 255, matches(Regex(#"[A-Za-z0-9][A-Za-z0-9_.-]*"#)))
+
+typealias IPv4 =
+  String(
+    matches(Regex(#"((25[0-5]|2[0-4]\d|1\d\d|[1-9]?\d)\.){3}(25[0-5]|2[0-4]\d|1\d\d|[1-9]?\d)"#)),
+  )
+typealias IPv6 = String(matches(Regex(#"[0-9A-Fa-f:.]+"#)), contains(":"))
+
+/// A container port, optionally published on the host.
 class Port {
-  target: Int
-  published: Int?
+  /// Container port, 1 to 65535.
+  target: Int(isBetween(1, 65535))
+
+  /// Host port, 0 to 65535. 0 requests a dynamic host port; null leaves the port
+  /// unpublished (container-only).
+  published: Int(isBetween(0, 65535))?
+
+  /// "tcp", "udp" or "sctp".
   protocol: "tcp" | "udp" | "sctp" = "tcp"
-  hostIp: String?
+
+  /// Host address (IPv4 or IPv6) to bind. Requires `published`.
+  hostIp: (IPv4 | IPv6)(published != null)?
 }
 
-class Mount {
-  type: "volume" | "bind" | "tmpfs" = "volume"
-  source: String?
-  target: String
+/// Mounts a volume declared in `DillConfig.volumes`. Ownership and the engine
+/// name come from that declaration: managed volumes are prefixed with the stack
+/// name (`<stack>_<volume>`) unless the declaration sets `name`; external volumes
+/// are used as-is and never created, labelled or removed.
+class VolumeMount {
+  fixed type: "volume" = "volume"
+
+  /// Key of a volume in `DillConfig.volumes`. It must be declared there.
+  volume: ResourceName
+
+  /// Absolute container path other than "/". Must be unique within `mounts`.
+  target: MountTarget
   readOnly: Boolean = false
-
-  /// Use an existing volume as-is: no stack prefix, no creation, labelling, or
-  /// removal by teardown. `source` or `name` is the engine volume name.
-  externalVolume: Boolean = false
-
-  /// Explicit engine volume name. Unless `externalVolume` is true, Dill creates
-  /// missing volumes with ownership labels. Teardown retains stack-labelled
-  /// volumes and reports an error even with `--force`; pre-existing unlabelled
-  /// volumes are left untouched. Remove volumes manually only after verifying
-  /// ownership and preventing concurrent changes. When omitted, named volumes are
-  /// prefixed with the stack name: `pg-data` becomes `<stack>_pg-data`.
-  name: String?
 }
+
+/// Bind-mounts a host path.
+class BindMount {
+  fixed type: "bind" = "bind"
+
+  /// An absolute host path, or a relative path starting with "./" or "../",
+  /// resolved against the directory of the config file.
+  source: AbsolutePath | RelativePath
+
+  /// Absolute container path other than "/". Must be unique within `mounts`.
+  target: MountTarget
+  readOnly: Boolean = false
+}
+
+/// An in-memory filesystem.
+class TmpfsMount {
+  fixed type: "tmpfs" = "tmpfs"
+
+  /// Absolute container path other than "/". Must be unique within `mounts`.
+  target: MountTarget
+}
+
+typealias Mount = VolumeMount | BindMount | TmpfsMount
+
+/// Runs a command directly in the container, without a shell.
+class ExecTest {
+  /// Executable followed by its arguments. The executable must not be empty.
+  argv: Listing<String>(!isEmpty, !this[0].isEmpty)
+}
+
+/// Runs a script with the container's shell (`CMD-SHELL`).
+class ShellTest {
+  script: String(!isBlank)
+}
+
+/// Disables a health check inherited from the image (`NONE`).
+class NoTest {}
 
 class HealthCheck {
-  test: List<String> | String
-  interval: Duration?
-  timeout: Duration?
-  retries: Int?
-  startPeriod: Duration?
+  /// `ExecTest`, `ShellTest` or `NoTest`. Rendered for the engine as
+  /// `["CMD", ...argv]`, `["CMD-SHELL", script]` or `["NONE"]`.
+  test: ExecTest | ShellTest | NoTest
+
+  /// Each duration must be at least 1 ms. Engine defaults apply when omitted.
+  interval: Duration(this >= 1.ms)?
+  timeout: Duration(this >= 1.ms)?
+
+  /// At least 1.
+  retries: Int(this >= 1)?
+  startPeriod: Duration(this >= 1.ms)?
 }
 
 class SecretRequirement {
@@ -48,23 +125,27 @@ class SecretGrant {
 
 typealias UpChange = "create" | "replace" | "createOrReplace"
 
-open class Hook {
-  job: String
+/// A job run before or after a service is stopped and removed.
+class DownHook {
+  /// Key of a job in `DillConfig.jobs`.
+  job: ResourceName
 }
 
-class UpHook extends Hook {
+/// A job run before or after a service is started.
+class UpHook {
+  /// Key of a job in `DillConfig.jobs`.
+  job: ResourceName
+
+  /// Run only when the service is created ("create"), replaced ("replace"), or
+  /// either ("createOrReplace").
   onChange: UpChange = "createOrReplace"
 }
 
 class LifecycleHooks {
   beforeUp: Listing<UpHook> = new {}
   afterUp: Listing<UpHook> = new {}
-  beforeDown: Listing<Hook> = new {}
-  afterDown: Listing<Hook> = new {}
-  beforeCreate: Listing<Hook> = new {}
-  afterCreate: Listing<Hook> = new {}
-  beforeUpdate: Listing<Hook> = new {}
-  afterUpdate: Listing<Hook> = new {}
+  beforeDown: Listing<DownHook> = new {}
+  afterDown: Listing<DownHook> = new {}
 }
 
 class Job {
@@ -73,15 +154,31 @@ class Job {
   user: String?
   pullPolicy: "always" | "missing" | "never" = "missing"
   environment: Mapping<String, String>?
-  dependsOn: List<String>?
-  afterJobs: List<String>?
+  /// Services that must be running first. Names of declared services; distinct.
+  dependsOn: Listing<ResourceName>(isDistinct)?
+
+  /// Jobs that must finish first. Names of declared jobs; distinct.
+  afterJobs: Listing<ResourceName>(isDistinct)?
 }
 
-typealias DependencyCondition = "started" | "healthy" | "completed"
+/// "ready": wait until the service is healthy if it has a healthcheck, otherwise
+/// until it is started. "started": wait until it is running. "healthy": wait until
+/// its healthcheck passes (the service must have an enabled healthcheck).
+/// "completed": wait until it exits successfully (the service needs `restart = "no"`).
+typealias DependencyCondition = "ready" | "started" | "healthy" | "completed"
+
 class Dependency {
-  service: String
-  condition: DependencyCondition
+  /// Key of a service in `DillConfig.services`.
+  service: ResourceName
+
+  /// One of "ready" (default), "started", "healthy" or "completed".
+  condition: DependencyCondition = "ready"
+
+  /// When false, a service missing from the config is ignored.
   required: Boolean = true
+
+  /// What happens to this service when the dependency is replaced: "none"
+  /// (default), "restart" or "recreate".
   onReplace: "none" | "restart" | "recreate" = "none"
 }
 
@@ -169,17 +266,6 @@ typealias Capability =
 /// Device cgroup permissions: any of r (read), w (write), m (mknod).
 typealias DevicePermissions = "r" | "w" | "m" | "rw" | "rm" | "wm" | "rwm"
 
-/// An absolute, normalized path: no empty, "." or ".." segments and no
-/// trailing slash (except "/" itself).
-typealias AbsolutePath =
-  String(
-    startsWith("/"),
-    this == "/" || !endsWith("/"),
-    !contains("//"),
-    !split("/").contains(".."),
-    !split("/").contains("."),
-  )
-
 class Device {
   /// Device node on the host, under /dev/.
   hostPath: AbsolutePath(startsWith("/dev/"))
@@ -204,21 +290,28 @@ class Service {
   restart: "no" | "always" | "on-failure" | "unless-stopped" = "no"
   pullPolicy: "always" | "missing" | "never" = "missing"
   environment: Mapping<String, String>?
-  volumes: List<Mount | String>?
-  ports: List<Port | String>?
+  /// Volume, bind and tmpfs mounts. Targets must be distinct. Volume mounts
+  /// refer to declarations in `DillConfig.volumes`.
+  mounts: Listing<Mount>(isDistinctBy((m) -> m.target))?
+
+  /// Container ports, optionally published on the host.
+  ports: Listing<Port>?
   labels: Mapping<String, String>?
-  dependsOn: List<String | Dependency>?
+  /// Services this service waits for. Each service may appear once.
+  dependsOn: Listing<Dependency>(isDistinctBy((d) -> d.service))?
   entrypoint: List<String>?
   command: List<String>?
-  /// Engine network mode. "host" and "none" cannot be combined with `ports`,
-  /// `networks` or `networkOwner`.
-  networkMode: String?
+  /// Engine network mode: "bridge", "host" or "none". "host" and "none" cannot be
+  /// combined with `ports`, `networks` or `networkOwner`. Use `networks` to join
+  /// named networks and `networkOwner` to share another service's namespace.
+  networkMode: ("bridge" | "host" | "none")?
   networkOwner: String? // ordinary deployment: join this stack service by its inspected container ID
 
   /// Networks to attach to. When omitted, the service joins the implicit
   /// per-stack network; add the reserved attachment "default" to keep it next
   /// to declared networks. Cannot be combined with `networkMode` or `networkOwner`.
   networks: Listing<NetworkAttachment>?
+  /// Container health probe. See `HealthCheck`.
   healthcheck: HealthCheck?
   user: String?
   init: Boolean?
@@ -291,6 +384,10 @@ output {
       // Memory sizes are rendered as an integer number of bytes.
       [DataSize] = (s) -> s.toUnit("b").value.toInt()
       [CpuRange] = (r) -> "\(r.first)-\(r.last)"
+      // Health tests are rendered in the engine's list form.
+      [ExecTest] = (t) -> List("CMD") + t.argv.toList()
+      [ShellTest] = (t) -> List("CMD-SHELL", t.script)
+      [NoTest] = (_) -> List("NONE")
     }
   }
 }

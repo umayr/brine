@@ -59,19 +59,20 @@ func TestConformanceCapabilitiesPreflight(t *testing.T) {
 	})
 	for _, tc := range []struct{ name, field, diagnostic string }{
 		{"device", `devices { new { hostPath = "/dev/null" } }`, "device mappings"},
-		{"network", `networkMode = "container:other"`, "network mode"},
-		{"port", `ports = List("80")`, "unpublished port"},
+		{"network", `networkMode = "bridge"`, "network mode"},
+		{"port", `ports { new Port { target = 80 } }`, "unpublished port"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			body := fmt.Sprintf(`amends %q
 config {
  name = %q
  engine = %q
+ volumes { ["protected"] {} }
  services {
   ["app"] {
    image = "localhost:1/dill-cap-never-pull:missing"
    pullPolicy = "always"
-   volumes = List("protected:/data")
+   mounts { new VolumeMount { volume = "protected"; target = "/data" } }
    %s
   }
  }

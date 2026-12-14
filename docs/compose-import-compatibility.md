@@ -4,6 +4,10 @@ The importer is offline and fail-closed. It does not inspect images, engines or
 the target environment. See the [Compose specification](https://compose-spec.github.io/compose-spec/spec.html)
 for source semantics.
 
+## Output forms
+
+The generated Pkl uses the typed object forms of the Dill schema: `new Port { target = 80; published = 8080; hostIp = "127.0.0.1"; protocol = "udp" }` (`protocol` only when not TCP), `new BindMount { source = ...; target = ...; readOnly = ... }`, `new VolumeMount { volume = ...; target = ...; readOnly = ... }` for a declared top-level volume, `new Dependency { service = ...; condition = ... }`, and a health check `test` of `new ExecTest { argv { ... } }` (`CMD`) or `new ShellTest { script = ... }` (`CMD-SHELL` and shell strings). Services use `mounts`, not `volumes`. Dill's Pkl constraints apply: a mount target of `/`, duplicate mount targets, a health check duration under 1 ms or a mount source that is not a canonical absolute path fail the import.
+
 ## Dependencies
 
 | Compose `depends_on` | Generated Dill condition |
@@ -45,7 +49,7 @@ Top-level `volumes:` declarations are imported:
 
 `external` combined with `driver`, `driver_opts` or `labels` is an error; `external: false` is treated as managed. Values must be literal strings. Mount `data:/path[:ro|rw]` or use `type: volume` with source, target and optional boolean `read_only`; the source must be declared at top level. Unnamed volumes, custom copy-up behavior and other mount flags are rejected. Dill never creates a missing external volume or deletes one on down.
 
-A volume Compose already created has the same engine name (`<project>_<key>`) but no Dill ownership labels, so `dill up` stops with "ownership or labels differ; retained" instead of adopting it. To keep that data, declare it `ownership = "external"` with `name = "<project>_<key>"` in the generated Pkl.
+A plain managed volume (`key: {}` or `key: null`) has the same engine name as Compose's (`<project>_<key>`) when `name:` is set. If Compose already created it, `dill up` mounts the existing volume and its data without adding Dill labels, and teardown retains it as unowned. A managed volume with a fixed `name`, `driver`, `driver_opts` or `labels` is reused only when its Dill ownership labels and settings match; otherwise `dill up` stops with "ownership or labels differ; retained". To mark a Compose volume as shared rather than stack-scoped, declare it `ownership = "external"` with `name = "<project>_<key>"`.
 
 ## Networks
 
@@ -122,7 +126,7 @@ The importer translates `privileged: true` and the dangerous capabilities (`SYS_
 
 ## Bind mounts
 
-Service `volumes` accept the long form (`type: bind` with `bind: {create_host_path: false}`) and the short form `/host/path:/container/path[:ro|rw]`. Source and target must be canonical absolute paths; relative (`./x`, `../x`), `~` and `$` sources are errors. Only the modes `ro` and `rw` are accepted. `z`, `Z`, propagation (`rslave` and similar), `nocopy`, comma-separated lists and more than three `:`-separated parts are rejected as unsupported mount options. A source that is not absolute and names a declared volume is a named volume (see above).
+Service `volumes` (emitted as `mounts`) accept the long form (`type: bind` with `bind: {create_host_path: false}`) and the short form `/host/path:/container/path[:ro|rw]`. Source and target must be canonical absolute paths; relative (`./x`, `../x`), `~` and `$` sources are errors. Only the modes `ro` and `rw` are accepted. `z`, `Z`, propagation (`rslave` and similar), `nocopy`, comma-separated lists and more than three `:`-separated parts are rejected as unsupported mount options. A source that is not absolute and names a declared volume is a named volume (see above).
 
 Create-host-path difference: Compose creates a missing host directory for the short form (and for the long form unless `create_host_path: false`). Dill's engine bind mounts never create the source, so a missing host path makes `dill up` fail instead of creating an empty directory. The short form is accepted without extra settings because that is the safe direction.
 

@@ -95,7 +95,7 @@ func TestSecretRotationAndRemoval(t *testing.T) {
 
 func TestSecretMovedMountCannotLeakThroughOrdinaryVolumeDiff(t *testing.T) {
 	svc, refs, live := secretDiffFixture(t)
-	svc.Volumes = []json.RawMessage{json.RawMessage(`"/public/data:/data"`)}
+	svc.Mounts = []json.RawMessage{json.RawMessage(`{"type":"bind","source":"/public/data","target":"/data"}`)}
 	live.Volumes = append(live.Volumes, config.VolumeMount{Type: "bind", Source: "/synthetic-private/old-secret", Target: "/data"})
 	diffs, err := diffConfigsChecked("app", svc, live, "", "demo", "lab", refs)
 	if err != nil || len(diffs) == 0 {

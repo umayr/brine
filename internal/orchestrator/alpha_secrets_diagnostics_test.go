@@ -109,7 +109,7 @@ func TestQualifiedAlphaCreateDiagnostics(t *testing.T) {
 		t.Fatal("unexpected synthetic recipe")
 	}
 	svc := cfg.Services["app"]
-	if svc == nil || svc.Image != "docker.io/library/alpine:3.20" || !reflect.DeepEqual(svc.Command, []string{"sleep", "600"}) || svc.User != fmt.Sprintf("%s:%s", os.Getenv("DILL_ALPHA_CONTAINER_UID"), os.Getenv("DILL_ALPHA_CONTAINER_GID")) || len(svc.Environment) != 0 || len(svc.Labels) != 0 || len(svc.Volumes) != 0 || len(svc.Ports) != 0 || svc.ContainerName != "" {
+	if svc == nil || svc.Image != "docker.io/library/alpine:3.20" || !reflect.DeepEqual(svc.Command, []string{"sleep", "600"}) || svc.User != fmt.Sprintf("%s:%s", os.Getenv("DILL_ALPHA_CONTAINER_UID"), os.Getenv("DILL_ALPHA_CONTAINER_GID")) || len(svc.Environment) != 0 || len(svc.Labels) != 0 || len(svc.Mounts) != 0 || len(svc.Ports) != 0 || svc.ContainerName != "" {
 		t.Fatal("unexpected synthetic workload")
 	}
 	req := secretfile.Request{Config: cfg, PolicyPath: policy, BindingsPath: binding, Target: "lab", Stack: stack, Engine: "podman", Socket: os.Getenv("DILL_ALPHA_SOCKET")}

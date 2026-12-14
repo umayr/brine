@@ -109,7 +109,7 @@ func TestAdapterDisposableCreatePinsPreparedImageID(t *testing.T) {
 				t.Fatal(err)
 			}
 			cfg := volumeOnlyConfig()
-			cfg.Services["app"].Volumes = nil
+			cfg.Services["app"].Mounts = nil
 			if _, err := engine.StartService(context.Background(), "app", cfg.Services["app"], "stack"); err != nil {
 				t.Fatal(err)
 			}

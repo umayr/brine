@@ -113,7 +113,7 @@ func runUpConfig(ctx context.Context, opts commandOptions, cfg *config.DillConfi
 			}
 		}
 	}
-	if (capture != nil || opts.operation != nil) && len(cfg.Volumes) > 0 {
+	if (capture != nil || opts.operation != nil) && config.HasCustomVolumes(cfg.Volumes) {
 		return errors.New("declared volumes require ordinary deployment")
 	}
 	for name, svc := range cfg.Services {

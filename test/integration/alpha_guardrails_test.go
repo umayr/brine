@@ -41,6 +41,10 @@ func alphaGuardrailEnvironment(t *testing.T) testEnv {
 
 func writeAlphaPreparedConfig(t *testing.T, cfg, root, engine, stack, image, extra string, other bool, declarations ...string) {
 	t.Helper()
+	joined := strings.Join(declarations, "\n")
+	if !strings.Contains(joined, "volumes {") {
+		joined = `volumes { ["data"] {} }` + "\n" + joined
+	}
 	omitted := ""
 	if other {
 		omitted = fmt.Sprintf(`["other"] { image = %q; pullPolicy = "never"; command = List("sh", "-c", %q) }`, image, alphaPreparedCommand)
@@ -60,7 +64,7 @@ config {
     %s
   }
 }
-`, filepath.ToSlash(filepath.Join(root, "dill.pkl")), stack, engine, strings.Join(declarations, "\n"), image, alphaPreparedCommand, extra, omitted)
+`, filepath.ToSlash(filepath.Join(root, "dill.pkl")), stack, engine, joined, image, alphaPreparedCommand, extra, omitted)
 	if err := os.WriteFile(cfg, []byte(body), 0o600); err != nil {
 		t.Fatal(err)
 	}
@@ -98,7 +102,10 @@ func evaluateAlphaFixture(t *testing.T, cfg string) {
 	var document struct {
 		Config *config.DillConfig `json:"config"`
 	}
-	if json.Unmarshal(data, &document) != nil || config.ValidateRuntime(document.Config) != nil {
+	// Bind declarations as the loader does before validating at runtime.
+	if json.Unmarshal(data, &document) != nil || document.Config == nil ||
+		config.BindVolumes(document.Config) != nil || config.BindNetworks(document.Config) != nil ||
+		config.BindNetworkOwners(document.Config) != nil || config.ValidateRuntime(document.Config) != nil {
 		t.Fatal("synthetic profile fixture failed ordinary runtime validation; policy rejection was not exercised")
 	}
 }
@@ -114,13 +121,13 @@ func TestAlphaGuardrailFixtureEvaluation(t *testing.T) {
 	root := repoRoot(t)
 	cfg := filepath.Join(t.TempDir(), "compose.pkl")
 	for _, extra := range []string{
-		`volumes = List("data:/data")`,
-		`volumes = List(new Mount { type = "tmpfs"; target = "/data" })`,
-		`volumes = List(new Mount { source = "synthetic-external"; target = "/data"; externalVolume = true })`,
-		`volumes = List(new Mount { source = "data"; target = "/data"; name = "synthetic-explicit" })`,
+		`mounts { new VolumeMount { volume = "data"; target = "/data" } }`,
+		`mounts { new TmpfsMount { target = "/data" } }`,
+		`mounts { new VolumeMount { volume = "external"; target = "/data" } }`,
+		`mounts { new VolumeMount { volume = "named"; target = "/data" } }`,
 		`secrets { new { name = "synthetic"; target = "/run/secrets/synthetic" } }`,
 	} {
-		declarations := ""
+		declarations := `volumes { ["data"] {}; ["external"] { ownership = "external"; name = "synthetic-external" }; ["named"] { name = "synthetic-explicit" } }`
 		if strings.HasPrefix(extra, "secrets {") {
 			declarations = `secrets { new { name = "synthetic" } }`
 		}
@@ -227,7 +234,7 @@ func TestAlphaDisposableProfileDocker(t *testing.T) {
 	if err := json.Unmarshal([]byte(runEngine(t, env.engine, "image", "inspect", alphaPreparedImage)), &metadata); err != nil || len(metadata) != 1 || metadata[0].Config == nil || metadata[0].ID == "" || len(metadata[0].Config.Volumes) != 0 {
 		t.Fatal("positive prepared fixture lacks verified immutable image ID or declares VOLUME")
 	}
-	writeAlphaPreparedConfig(t, cfg, root, env.engine, stack, alphaPreparedImage, `volumes = List("data:/data")`, true)
+	writeAlphaPreparedConfig(t, cfg, root, env.engine, stack, alphaPreparedImage, `mounts { new VolumeMount { volume = "data"; target = "/data" } }`, true)
 	// Volumes are deliberately retained by Dill; test-owned removal is separate.
 	t.Cleanup(func() { alphaCleanupResource(t, env.engine, "volume", stack+"_data") })
 	cleanupStack(t, bin, cfg, stack)
@@ -293,7 +300,7 @@ func TestAlphaDisposableProfileDocker(t *testing.T) {
 	}
 	runEngine(t, env.engine, "exec", stack+"_app", "sh", "-c", "printf synthetic-retained-v1 > /data/value")
 	omitted := runEngine(t, env.engine, "inspect", "--format", "{{.Id}}|{{.State.Status}}", stack+"_other")
-	writeAlphaPreparedConfig(t, cfg, root, env.engine, stack, alphaPreparedImage, `volumes = List("data:/data")`, false)
+	writeAlphaPreparedConfig(t, cfg, root, env.engine, stack, alphaPreparedImage, `mounts { new VolumeMount { volume = "data"; target = "/data" } }`, false)
 	runProfile(t, 0)
 	if after := runEngine(t, env.engine, "inspect", "--format", "{{.Id}}", stack+"_app"); after != appBefore {
 		t.Fatal("omitting another service recreated the unchanged desired container")
@@ -321,25 +328,29 @@ func TestAlphaDisposableProfileDocker(t *testing.T) {
 		name, image, extra string
 		options            []string
 	}{
-		{"bind", alphaPreparedImage, `volumes = List("/synthetic-missing-bind:/data")`, nil},
+		{"bind", alphaPreparedImage, `mounts { new BindMount { source = "/synthetic-missing-bind"; target = "/data" } }`, nil},
 		{"capability", alphaPreparedImage, `capAdd { "NET_ADMIN" }`, nil},
 		{"host-network", alphaPreparedImage, `networkMode = "host"`, nil},
 		{"device", alphaPreparedImage, `devices { new { hostPath = "/dev/synthetic-device"; containerPath = "/dev/synthetic" } }`, nil},
-		{"anonymous-volume", alphaPreparedImage, `volumes = List("/data")`, nil},
-		{"tmpfs", alphaPreparedImage, `volumes = List(new Mount { type = "tmpfs"; target = "/data" })`, nil},
+		{"tmpfs", alphaPreparedImage, `mounts { new TmpfsMount { target = "/data" } }`, nil},
 		{"secret-grant", alphaPreparedImage, `secrets { new { name = "synthetic"; target = "/run/secrets/synthetic" } }`, nil},
-		{"external-volume", alphaPreparedImage, fmt.Sprintf(`volumes = List(new Mount { source = %q; target = "/data"; externalVolume = true })`, foreignVolume), nil},
-		{"explicit-volume-name", alphaPreparedImage, fmt.Sprintf(`volumes = List(new Mount { source = "data"; target = "/data"; name = %q })`, foreignVolume), nil},
-		{"pull-always", alphaPreparedImage, `volumes = List("data:/data")`, []string{"--pull", "always"}},
-		{"unprepared-image", "localhost/" + stack + ":never-prepared", `volumes = List("data:/data")`, nil},
+		{"external-volume", alphaPreparedImage, `mounts { new VolumeMount { volume = "data"; target = "/data" } }`, nil},
+		{"explicit-volume-name", alphaPreparedImage, `mounts { new VolumeMount { volume = "data"; target = "/data" } }`, nil},
+		{"pull-always", alphaPreparedImage, `mounts { new VolumeMount { volume = "data"; target = "/data" } }`, []string{"--pull", "always"}},
+		{"unprepared-image", "localhost/" + stack + ":never-prepared", `mounts { new VolumeMount { volume = "data"; target = "/data" } }`, nil},
 		{"image-volume", volumeImage, "", nil},
-		{"covered-image-volume", volumeImage, `volumes = List("data:/hidden")`, nil},
+		{"covered-image-volume", volumeImage, `mounts { new VolumeMount { volume = "data"; target = "/hidden" } }`, nil},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			before := alphaResourceSnapshot(t, env.engine)
 			declarations := ""
-			if tc.name == "secret-grant" {
+			switch tc.name {
+			case "secret-grant":
 				declarations = `secrets { new { name = "synthetic" } }`
+			case "external-volume":
+				declarations = fmt.Sprintf(`volumes { ["data"] { ownership = "external"; name = %q } }`, foreignVolume)
+			case "explicit-volume-name":
+				declarations = fmt.Sprintf(`volumes { ["data"] { name = %q } }`, foreignVolume)
 			}
 			writeAlphaPreparedConfig(t, cfg, root, env.engine, stack, tc.image, tc.extra, false, declarations)
 			evaluateAlphaFixture(t, cfg)
@@ -378,7 +389,7 @@ func TestAlphaDisposableProfileDocker(t *testing.T) {
 			case "container":
 				identity = runEngine(t, env.engine, "run", "-d", "--name", identity, alphaPreparedImage, "sleep", "300")
 			}
-			writeAlphaPreparedConfig(t, cfg, root, env.engine, collision, alphaPreparedImage, `volumes = List("data:/data")`, false)
+			writeAlphaPreparedConfig(t, cfg, root, env.engine, collision, alphaPreparedImage, `mounts { new VolumeMount { volume = "data"; target = "/data" } }`, false)
 			before := alphaResourceSnapshot(t, env.engine)
 			since := time.Now().UTC().Format(time.RFC3339Nano)
 			runProfile(t, 1, "-p", collision)
@@ -391,7 +402,7 @@ func TestAlphaDisposableProfileDocker(t *testing.T) {
 			}
 		})
 	}
-	writeAlphaPreparedConfig(t, cfg, root, env.engine, stack, alphaPreparedImage, `volumes = List("data:/data")`, false)
+	writeAlphaPreparedConfig(t, cfg, root, env.engine, stack, alphaPreparedImage, `mounts { new VolumeMount { volume = "data"; target = "/data" } }`, false)
 	runProfile(t, 0, "--pull", "never")
 	if marker := runEngine(t, env.engine, "exec", stack+"_app", "cat", "/data/value"); marker != "synthetic-retained-v1" {
 		t.Fatal("profile retry lost retained synthetic volume data")

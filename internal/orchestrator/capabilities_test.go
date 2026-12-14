@@ -20,8 +20,8 @@ func TestCapabilityRejections(t *testing.T) {
 		{"namespace", &config.Service{NetworkMode: "container:other"}, true},
 		{"host", &config.Service{NetworkMode: "host"}, false},
 		{"none", &config.Service{NetworkMode: "none"}, false},
-		{"unpublished", &config.Service{Ports: []json.RawMessage{json.RawMessage(`"80"`)}}, true},
-		{"published", &config.Service{Ports: []json.RawMessage{json.RawMessage(`"8080:80"`)}}, false},
+		{"unpublished", &config.Service{Ports: []json.RawMessage{json.RawMessage(`{"target":80}`)}}, true},
+		{"published", &config.Service{Ports: []json.RawMessage{json.RawMessage(`{"target":80,"published":8080}`)}}, false},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {

@@ -6,7 +6,9 @@ config {
   services {
     ["web"] {
       image = "nginx:alpine"
-      ports = List("8080:80")
+      ports {
+        new Port { target = 80; published = 8080 }
+      }
       memLimit = 512.mib
       memReservation = 128.mib
       cpus = 0.5

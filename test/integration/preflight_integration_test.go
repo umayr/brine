@@ -33,8 +33,8 @@ func TestDillRealEngineUpPreflightPreservesOrphans(t *testing.T) {
 	for _, tc := range []struct {
 		name, dependencies, want string
 	}{
-		{"cycle", "dependsOn = List(\"app\")", "cycle detected"},
-		{"missing", "dependsOn = List(\"missing\")", "is not defined"},
+		{"cycle", "dependsOn { new Dependency { service = \"app\" } }", "cycle detected"},
+		{"missing", "dependsOn { new Dependency { service = \"missing\" } }", "is not defined"},
 	} {
 		for _, dry := range []bool{false, true} {
 			t.Run(fmt.Sprintf("%s/dry-run=%t", tc.name, dry), func(t *testing.T) {

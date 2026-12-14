@@ -317,8 +317,8 @@ func alphaOfflineNoEngineEffects(t *testing.T, f *alphaQualifiedFixture, fn func
 	f.assertForeign(t)
 }
 
-const alphaQualifiedReadinessBarrier = `volumes = List("data:/data")
-healthcheck { test = "false"; interval = 300.s; timeout = 1.s; retries = 3; startPeriod = 0.s }`
+const alphaQualifiedReadinessBarrier = `mounts { new VolumeMount { volume = "data"; target = "/data" } }
+healthcheck { test = new ShellTest { script = "false" }; interval = 300.s; timeout = 1.s; retries = 3 }`
 
 func TestAlphaQualifiedReadinessFixtureEvaluation(t *testing.T) {
 	root, cfg := repoRoot(t), filepath.Join(t.TempDir(), "compose.pkl")
@@ -410,7 +410,7 @@ waitEffect:
 	if unchanged := runEngine(t, "docker", "inspect", "--format", "{{.Id}}", f.stack+"_app"); unchanged != original {
 		t.Fatal("acknowledgement replayed the original operation")
 	}
-	f.write(t, f.image, `volumes = List("data:/data")`, false)
+	f.write(t, f.image, `mounts { new VolumeMount { volume = "data"; target = "/data" } }`, false)
 	next := alphaQualifiedSucceeded(t, f, "up", "brine")
 	if terminal := alphaInspectCoordination(t, f); terminal.OperationID != next.OperationID || terminal.Source != "brine" || terminal.State != "terminal" || terminal.Outcome != "succeeded" || terminal.Effects != "complete" {
 		t.Fatal("fresh caller receipt and durable terminal record lost their correlation")
