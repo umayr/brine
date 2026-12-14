@@ -223,9 +223,8 @@ func requireFields(raw []byte, typ reflect.Type) error {
 		if json.Unmarshal(raw, &m) != nil || m == nil {
 			return ErrProtocol
 		}
-		if len(m) != typ.NumField() {
-			return ErrProtocol
-		}
+		// Every field is required unless tagged agent:"optional", and no others may appear.
+		present := 0
 		for i := 0; i < typ.NumField(); i++ {
 			f := typ.Field(i)
 			name := strings.Split(f.Tag.Get("json"), ",")[0]
@@ -234,11 +233,18 @@ func requireFields(raw []byte, typ reflect.Type) error {
 			}
 			v, ok := m[name]
 			if !ok {
+				if f.Tag.Get("agent") == "optional" {
+					continue
+				}
 				return ErrProtocol
 			}
+			present++
 			if err := requireFields(v, f.Type); err != nil {
 				return err
 			}
+		}
+		if len(m) != present {
+			return ErrProtocol
 		}
 	case reflect.Slice:
 		if typ.Elem().Kind() == reflect.Uint8 {
@@ -331,6 +337,12 @@ type Mount struct {
 	Destination string `json:"destination"`
 	ReadOnly    bool   `json:"readOnly"`
 }
+
+// Attachment is one network attachment with its engine aliases (Dill v0.19.0+).
+type Attachment struct {
+	Network string   `json:"network"`
+	Aliases []string `json:"aliases"`
+}
 type Inspection struct {
 	ID            string            `json:"id"`
 	Name          string            `json:"name"`
@@ -345,6 +357,7 @@ type Inspection struct {
 	Ports         []Port            `json:"ports"`
 	Mounts        []Mount           `json:"mounts"`
 	Networks      []string          `json:"networks"`
+	Attachments   []Attachment      `json:"attachments" agent:"optional"` // absent from agents before Dill v0.19.0
 	RestartPolicy *string           `json:"restartPolicy"`
 	Health        struct {
 		Status *string  `json:"status"`
@@ -401,6 +414,14 @@ func (c *Client) Inspect(ctx context.Context, epoch, id string) (InspectResult, 
 	}
 	for _, m := range x.Mounts {
 		if !stringsOK(m.Type, m.Source, m.Destination) {
+			return InspectResult{}, ErrProtocol
+		}
+	}
+	if len(x.Attachments) > 256 {
+		return InspectResult{}, ErrProtocol
+	}
+	for _, a := range x.Attachments {
+		if a.Network == "" || !stringsOK(a.Network) || !listOK(a.Aliases) {
 			return InspectResult{}, ErrProtocol
 		}
 	}

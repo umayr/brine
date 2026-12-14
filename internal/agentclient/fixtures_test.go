@@ -72,6 +72,33 @@ func TestInspectPositive(t *testing.T) {
 		t.Fatal(e)
 	}
 }
+
+// Dill v0.19.0 agents add network attachments to the inspect profile.
+func TestInspectAttachments(t *testing.T) {
+	base := `{"containerId":%q,"stack":"s","service":"v","observedAt":"2025-01-01T00:00:00Z","inspect":{"id":%q,"name":"n","image":"i","imageId":"iid","state":"running","createdAt":null,"command":["run"],"user":null,"envKeys":[],"labels":{"dill.managed":"true","dill.stack":"s","dill.service":"v"},"ports":[],"mounts":[],"networks":["n"],%s"restartPolicy":null,"health":{"status":null,"test":[]},"resources":{"memoryBytes":null,"cpuNano":null,"pidsLimit":null},"security":{"privileged":false,"capAdd":[],"networkMode":null,"pidMode":null,"ipcMode":null}}}`
+	for _, tc := range []struct {
+		field string
+		ok    bool
+	}{
+		{`"attachments":[{"network":"n","aliases":["web"]}],`, true},
+		{`"attachments":[{"network":"n","aliases":[]}],`, true},
+		{`"attachments":[],`, true},
+		{`"attachments":[{"network":"","aliases":[]}],`, false},
+		{`"attachments":[{"network":"n","aliases":null}],`, false},
+		{`"attachments":[{"network":"n","aliases":[],"extra":1}],`, false},
+	} {
+		c := testClient(t, func(w http.ResponseWriter, r *http.Request) {
+			reply(w, r, fmt.Sprintf(base, fixtureID, fixtureID, tc.field))
+		})
+		r, e := c.Inspect(context.Background(), testEpoch, fixtureID)
+		if (e == nil) != tc.ok {
+			t.Fatalf("%s: err=%v", tc.field, e)
+		}
+		if tc.ok && strings.Contains(tc.field, `"web"`) && (len(r.Inspect.Attachments) != 1 || r.Inspect.Attachments[0].Aliases[0] != "web") {
+			t.Fatalf("attachments not decoded: %+v", r.Inspect.Attachments)
+		}
+	}
+}
 func TestStrictUnicodeAndIdentifiers(t *testing.T) {
 	for _, s := range []string{`{"x":"\ud800"}`, `{"x":"\udc00"}`, `{"x":"\ud800\u0041"}`} {
 		if checkJSON([]byte(s)) == nil {
