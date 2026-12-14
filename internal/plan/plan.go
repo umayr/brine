@@ -847,6 +847,11 @@ func volStr(v config.VolumeMount) string {
 	if v.ReadOnly {
 		s += ":ro"
 	}
+	// The engine default (rprivate, which an engine may also report as empty)
+	// is not written, so an unset propagation never reads as drift.
+	if p := v.EffectivePropagation(); p != "" && p != config.DefaultBindPropagation {
+		s += ":" + p
+	}
 	return s
 }
 
@@ -999,6 +1004,11 @@ func diffProcessFields(svc *config.Service, live *orchestrator.LiveConfig) []Fie
 	}
 	if (svc.PidMode == "host") != (live.PIDMode == "host") {
 		diffs = append(diffs, FieldDiff{Field: "pidMode", Before: pidModeText(live.PIDMode), After: pidModeText(svc.PidMode)})
+	}
+	// Engines report the container ID prefix when no hostname was set, so the
+	// hostname is compared only when declared.
+	if want := svc.NormalizedHostname(); want != "" && !strings.EqualFold(want, live.Hostname) {
+		diffs = append(diffs, FieldDiff{Field: "hostname", Before: live.Hostname, After: want})
 	}
 	var wantHosts, gotHosts []string
 	for _, h := range svc.NormalizedExtraHosts() {

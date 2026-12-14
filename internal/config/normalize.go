@@ -7,6 +7,7 @@ import (
 	"net"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -28,6 +29,8 @@ type VolumeMount struct {
 	Source      string             // logical source; for volumes, use EngineName for the engine-facing name
 	Target      string
 	ReadOnly    bool
+	// Propagation is the declared bind propagation; empty is the engine default.
+	Propagation string `json:",omitempty"`
 	External    bool   // existing volume: never created, labelled, or removed
 	Name        string // explicit engine volume name
 	// Tmpfs holds the normalized options of a tmpfs mount; nil for other types.
@@ -224,7 +227,7 @@ func normalizeVolume(raw json.RawMessage, baseDir string) (VolumeMount, error) {
 	vm := VolumeMount{Type: m.Type, Target: m.Target, ReadOnly: m.ReadOnly}
 	switch m.Type {
 	case "volume":
-		if err := forbid("source", "size", "mode", "noexec", "nosuid", "nodev"); err != nil {
+		if err := forbid("source", "size", "mode", "noexec", "nosuid", "nodev", "propagation"); err != nil {
 			return VolumeMount{}, err
 		}
 		if m.Volume == nil || len(*m.Volume) > 255 || !resourceName.MatchString(*m.Volume) {
@@ -235,6 +238,12 @@ func normalizeVolume(raw json.RawMessage, baseDir string) (VolumeMount, error) {
 		if err := forbid("volume", "size", "mode", "noexec", "nosuid", "nodev"); err != nil {
 			return VolumeMount{}, err
 		}
+		if m.Propagation != "" {
+			if !slices.Contains(BindPropagations, m.Propagation) {
+				return VolumeMount{}, fmt.Errorf("bind propagation must be one of %s", strings.Join(BindPropagations, ", "))
+			}
+			vm.Propagation = m.Propagation
+		}
 		if m.Source == nil {
 			return VolumeMount{}, fmt.Errorf("bind mount requires a source")
 		}
@@ -243,7 +252,7 @@ func normalizeVolume(raw json.RawMessage, baseDir string) (VolumeMount, error) {
 		}
 		vm.Source = resolveBindSource(*m.Source, baseDir)
 	case "tmpfs":
-		if err := forbid("volume", "source", "readOnly"); err != nil {
+		if err := forbid("volume", "source", "readOnly", "propagation"); err != nil {
 			return VolumeMount{}, err
 		}
 		opts := TmpfsOptions{NoExec: true, NoSuid: true, NoDev: true}
@@ -273,6 +282,24 @@ func normalizeVolume(raw json.RawMessage, baseDir string) (VolumeMount, error) {
 		return VolumeMount{}, fmt.Errorf("invalid mount type %q", m.Type)
 	}
 	return vm, nil
+}
+
+// BindPropagations lists the bind propagation modes, mirroring the Pkl BindPropagation type.
+var BindPropagations = []string{"private", "rprivate", "shared", "rshared", "slave", "rslave"}
+
+// DefaultBindPropagation is what both engines apply to a bind mount that does not set one.
+const DefaultBindPropagation = "rprivate"
+
+// EffectivePropagation returns the propagation a bind mount runs with, naming
+// the engine default when none is declared. Other mount types have none.
+func (v VolumeMount) EffectivePropagation() string {
+	if v.Type != "bind" {
+		return ""
+	}
+	if v.Propagation == "" {
+		return DefaultBindPropagation
+	}
+	return v.Propagation
 }
 
 var resourceName = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9_.-]*$`)

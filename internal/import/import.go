@@ -42,6 +42,7 @@ type service struct {
 type mount struct {
 	source, target string
 	readOnly       bool
+	propagation    string               // bind mounts only; empty is the engine default
 	tmpfs          *config.TmpfsOptions // set for tmpfs mounts, which have no source
 }
 
@@ -209,7 +210,7 @@ func validateConverted(stack string, services map[string]service, declarations m
 		}
 		for _, m := range s.mounts {
 			source := m.source
-			cm := config.Mount{Type: "bind", Source: &source, Target: m.target, ReadOnly: m.readOnly}
+			cm := config.Mount{Type: "bind", Source: &source, Target: m.target, ReadOnly: m.readOnly, Propagation: m.propagation}
 			if _, ok := declarations[source]; ok {
 				cm = config.Mount{Type: "volume", Volume: &source, Target: m.target, ReadOnly: m.readOnly}
 			}
@@ -324,7 +325,7 @@ func parseService(n *yaml.Node, declarations map[string]config.VolumeDeclaration
 	var s service
 	m, err := mapping(n, "service", "image", "environment", "ports", "volumes", "depends_on", "healthcheck", "restart", "command", "entrypoint", "labels", "user", "network_mode", "networks", "container_name",
 		"mem_limit", "mem_reservation", "cpus", "cpu_shares", "cpuset", "pids_limit", "init", "privileged", "cap_add", "devices",
-		"read_only", "group_add", "platform", "working_dir", "extra_hosts", "logging", "tmpfs", "cap_drop", "security_opt", "pid")
+		"read_only", "group_add", "platform", "working_dir", "extra_hosts", "logging", "tmpfs", "cap_drop", "security_opt", "pid", "hostname")
 	if err != nil {
 		return s, err
 	}
@@ -357,6 +358,9 @@ func parseService(n *yaml.Node, declarations map[string]config.VolumeDeclaration
 	}
 	if s.networks, err = parseServiceNetworks(m["networks"], networks); err != nil {
 		return s, err
+	}
+	if m["hostname"] != nil && s.networkOwner != "" {
+		return s, problem(m["hostname"], "hostname cannot be combined with a service network_mode")
 	}
 	s.fields, err = parseServiceFields(m)
 	if err != nil {
@@ -429,6 +433,9 @@ func parseService(n *yaml.Node, declarations map[string]config.VolumeDeclaration
 		if m["networks"] != nil {
 			return s, problem(m["networks"], "networks cannot be combined with network_mode "+s.networkMode)
 		}
+		if m["hostname"] != nil && s.networkMode == "host" {
+			return s, problem(m["hostname"], "hostname cannot be combined with network_mode host")
+		}
 	}
 	if volumes := m["volumes"]; volumes != nil {
 		if volumes.Kind != yaml.SequenceNode {
@@ -463,7 +470,7 @@ func parseService(n *yaml.Node, declarations map[string]config.VolumeDeclaration
 			// behavior. The short form is accepted without it: a missing host
 			// path makes Dill fail instead of creating an empty directory,
 			// which is the safe direction.
-			bind, err := mapping(fields["bind"], "bind options", "create_host_path")
+			bind, err := mapping(fields["bind"], "bind options", "create_host_path", "propagation")
 			if err != nil {
 				return s, problem(v, "bind mounts require bind.create_host_path: false")
 			}
@@ -493,7 +500,13 @@ func parseService(n *yaml.Node, declarations map[string]config.VolumeDeclaration
 					return s, problem(node, "invalid boolean")
 				}
 			}
-			s.mounts = append(s.mounts, mount{source: src, target: dst, readOnly: ro})
+			propagation := ""
+			if node := bind["propagation"]; node != nil {
+				if propagation, err = parsePropagation(node); err != nil {
+					return s, err
+				}
+			}
+			s.mounts = append(s.mounts, mount{source: src, target: dst, readOnly: ro, propagation: propagation})
 		}
 	}
 	if t := m["tmpfs"]; t != nil {
@@ -636,7 +649,7 @@ func render(schema, stack string, services map[string]service, declarations map[
 				} else if _, ok := declarations[m.source]; ok {
 					fmt.Fprintf(&b, "        new VolumeMount { volume = %s; target = %s; readOnly = %t }\n", pklString(m.source), pklString(m.target), m.readOnly)
 				} else {
-					fmt.Fprintf(&b, "        new BindMount { source = %s; target = %s; readOnly = %t }\n", pklString(m.source), pklString(m.target), m.readOnly)
+					fmt.Fprintf(&b, "        new BindMount { source = %s; target = %s; readOnly = %t%s }\n", pklString(m.source), pklString(m.target), m.readOnly, propagationPkl(m.propagation))
 				}
 			}
 			b.WriteString("      }\n")

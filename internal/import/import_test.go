@@ -199,7 +199,7 @@ func TestRejectUnsupportedAndAmbiguous(t *testing.T) {
 		"malformed optional":            "services: {a: {image: nginx, depends_on: {b: {condition: service_started, required: 'false'}}}, b: {image: redis}}",
 		"restart on explicit operation": "services: {a: {image: nginx, depends_on: {b: {condition: service_started, restart: true}}}, b: {image: redis}}",
 		"malformed restart":             "services: {a: {image: nginx, depends_on: {b: {condition: service_started, restart: 'true'}}}, b: {image: redis}}",
-		"unknown nested bind":           "services: {a: {image: nginx, volumes: [{type: bind, source: /tmp/a, target: /data, bind: {create_host_path: false, propagation: shared}}]}}",
+		"unknown nested bind":           "services: {a: {image: nginx, volumes: [{type: bind, source: /tmp/a, target: /data, bind: {create_host_path: false, selinux: z}}]}}",
 		"unknown root extension":        "services: {a: {image: nginx}}\nx-secret_value: value",
 		"unquoted port":                 "services:\n  a:\n    image: nginx\n    ports: [80]\n",
 		"dynamic port":                  "services:\n  a:\n    image: nginx\n    ports: ['80']\n",

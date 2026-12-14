@@ -71,6 +71,7 @@ type LiveConfig struct {
 	CapDrop         []string          `json:",omitempty"` // capability names without the CAP_ prefix
 	CapDropKnown    bool              `json:",omitempty"` // CapDrop is as configured: Docker only, Podman reports the expanded default set
 	NoNewPrivileges bool              `json:",omitempty"` // no-new-privileges security option
+	Hostname        string            `json:",omitempty"` // as configured; engines report the ID prefix when none was set
 
 	// InspectedName is authoritative SDK evidence, never the requested lookup.
 	// Keep legacy serialized preview/hash representations unchanged.

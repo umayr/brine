@@ -272,6 +272,29 @@ func (s *Service) NormalizedExtraHosts() []ExtraHost {
 	return out
 }
 
+// maxHostnameLength is the Linux limit on a hostname (HOST_NAME_MAX).
+const maxHostnameLength = 64
+
+// NormalizedHostname returns the declared hostname in lower case, or "".
+func (s *Service) NormalizedHostname() string { return strings.ToLower(s.Hostname) }
+
+// validateHostname mirrors the Pkl constraints on hostname.
+func validateHostname(svc *Service) error {
+	if svc.Hostname == "" {
+		return nil
+	}
+	if !ValidHostname(svc.Hostname) || len(svc.Hostname) > maxHostnameLength {
+		return fmt.Errorf("hostname must be dot-separated RFC 1123 labels of at most %d characters", maxHostnameLength)
+	}
+	if svc.NetworkMode == "host" {
+		return errors.New(`hostname cannot be combined with networkMode "host"`)
+	}
+	if svc.NetworkOwner != "" {
+		return errors.New("hostname cannot be combined with networkOwner")
+	}
+	return nil
+}
+
 // CapDropAll is the capDrop entry that drops every capability.
 const CapDropAll = "ALL"
 
@@ -307,15 +330,18 @@ func validateCapDrop(capAdd, capDrop []string) error {
 }
 
 // HasProcessFields reports whether the service sets any of readOnlyRootFilesystem,
-// groupAdd, platform, workingDir, extraHosts, logging, capDrop, noNewPrivileges
-// or pidMode.
+// groupAdd, platform, workingDir, extraHosts, logging, capDrop, noNewPrivileges,
+// pidMode or hostname.
 func (s *Service) HasProcessFields() bool {
-	return len(s.CapDrop) > 0 || s.NoNewPrivileges || s.PidMode != "" || s.ReadOnlyRootFilesystem || len(s.GroupAdd) > 0 || s.Platform != "" || s.WorkingDir != "" || len(s.ExtraHosts) > 0 || s.Logging != nil
+	return s.Hostname != "" || len(s.CapDrop) > 0 || s.NoNewPrivileges || s.PidMode != "" || s.ReadOnlyRootFilesystem || len(s.GroupAdd) > 0 || s.Platform != "" || s.WorkingDir != "" || len(s.ExtraHosts) > 0 || s.Logging != nil
 }
 
 // validateProcessFields mirrors the Pkl constraints on the process fields for
 // configurations that did not come through Pkl.
 func validateProcessFields(svc *Service) error {
+	if err := validateHostname(svc); err != nil {
+		return err
+	}
 	seen := map[GroupID]bool{}
 	for _, g := range svc.GroupAdd {
 		if !g.numeric() && !ValidGroupName(string(g)) {

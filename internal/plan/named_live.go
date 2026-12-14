@@ -61,7 +61,7 @@ func NormalizeLiveForSelection(live *orchestrator.LiveConfig) *orchestrator.Live
 	})
 	v.Volumes = append([]config.VolumeMount{}, live.Volumes...)
 	slices.SortFunc(v.Volumes, func(a, b config.VolumeMount) int {
-		for _, pair := range [][2]string{{a.Target, b.Target}, {a.Type, b.Type}, {a.Source, b.Source}, {a.Name, b.Name}} {
+		for _, pair := range [][2]string{{a.Target, b.Target}, {a.Type, b.Type}, {a.Source, b.Source}, {a.Name, b.Name}, {a.Propagation, b.Propagation}} {
 			if pair[0] < pair[1] {
 				return -1
 			}

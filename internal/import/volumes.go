@@ -3,6 +3,7 @@ package importer
 import (
 	"fmt"
 	"path"
+	"slices"
 	"sort"
 	"strings"
 
@@ -261,8 +262,8 @@ func trimTrailingSlashes(p string) string {
 // parseShortBind reads a short-form bind mount, `/host:/container[:ro|rw]`.
 // Compose's long form defaults create_host_path to true; Dill's engine bind
 // mounts never create the source, so a missing host path fails `dill up`.
-// Paths must be canonical and absolute; every mode except ro and rw
-// (propagation, SELinux labels, nocopy, lists) is rejected.
+// Paths must be canonical and absolute. The mode is ro, rw, a propagation
+// mode or a comma list of one of each; SELinux labels and nocopy are rejected.
 func parseShortBind(n *yaml.Node) (mount, error) {
 	if n.Tag != "!!str" {
 		return mount{}, problem(n, "invalid volume mount")
@@ -272,7 +273,7 @@ func parseShortBind(n *yaml.Node) (mount, error) {
 	}
 	parts := strings.Split(n.Value, ":")
 	if len(parts) < 2 || len(parts) > 3 {
-		return mount{}, problem(n, "bind mount must be /host:/container[:ro|rw]")
+		return mount{}, problem(n, "bind mount must be /host:/container[:ro|rw[,propagation]]")
 	}
 	src, dst := parts[0], parts[1]
 	src, dst = trimTrailingSlashes(src), trimTrailingSlashes(dst)
@@ -280,16 +281,48 @@ func parseShortBind(n *yaml.Node) (mount, error) {
 		return mount{}, problem(n, "bind paths must be canonical absolute paths")
 	}
 	ro := false
+	propagation := ""
 	if len(parts) == 3 {
-		switch parts[2] {
-		case "ro":
-			ro = true
-		case "rw":
-		default:
-			return mount{}, problem(n, "unsupported mount option; only ro and rw are accepted")
+		seenMode := false
+		for _, opt := range strings.Split(parts[2], ",") {
+			switch {
+			case opt == "ro" || opt == "rw":
+				if seenMode {
+					return mount{}, problem(n, "bind mount sets ro or rw more than once")
+				}
+				seenMode = true
+				ro = opt == "ro"
+			case slices.Contains(config.BindPropagations, opt):
+				if propagation != "" {
+					return mount{}, problem(n, "bind mount sets propagation more than once")
+				}
+				propagation = opt
+			default:
+				return mount{}, problem(n, "unsupported mount option; only ro, rw and a propagation mode ("+strings.Join(config.BindPropagations, ", ")+") are accepted")
+			}
 		}
 	}
-	return mount{source: src, target: dst, readOnly: ro}, nil
+	return mount{source: src, target: dst, readOnly: ro, propagation: propagation}, nil
+}
+
+// parsePropagation reads a long-form bind.propagation value.
+func parsePropagation(n *yaml.Node) (string, error) {
+	v, err := literal(n, "bind.propagation")
+	if err != nil {
+		return "", err
+	}
+	if !slices.Contains(config.BindPropagations, v) {
+		return "", problem(n, "bind.propagation must be one of "+strings.Join(config.BindPropagations, ", "))
+	}
+	return v, nil
+}
+
+// propagationPkl renders the optional propagation of a BindMount.
+func propagationPkl(p string) string {
+	if p == "" {
+		return ""
+	}
+	return "; propagation = " + pklString(p)
 }
 
 // pinNote records how a managed Compose volume was turned into an external

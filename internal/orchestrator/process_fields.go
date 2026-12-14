@@ -2,6 +2,7 @@ package orchestrator
 
 import (
 	"context"
+	"fmt"
 	"sort"
 	"strings"
 
@@ -134,4 +135,24 @@ func parseDockerTmpfs(m map[string]string) []LiveTmpfs {
 		out = append(out, LiveTmpfs{Target: target, Options: config.ParseTmpfsOptions(list, true, true, true)})
 	}
 	return sortedTmpfs(out)
+}
+
+// propagationRejected turns an engine refusal of a non-default bind propagation
+// into an explicit capability error. The engines reject shared and slave
+// propagation when the host source is not on a shared mount (and rootless Podman
+// may not support it at all); Dill never retries without it.
+func propagationRejected(service string, volumes []config.VolumeMount, err error) error {
+	if err == nil {
+		return nil
+	}
+	msg := strings.ToLower(err.Error())
+	if !strings.Contains(msg, "propagation") && !strings.Contains(msg, "shared") && !strings.Contains(msg, "slave") {
+		return err
+	}
+	for _, v := range volumes {
+		if p := v.EffectivePropagation(); p != "" && p != config.DefaultBindPropagation {
+			return fmt.Errorf("service %s: the engine rejected bind propagation %q for %s (shared and slave propagation need the host source on a shared mount, and rootless Podman may not support it): %w", service, p, v.Target, err)
+		}
+	}
+	return err
 }
