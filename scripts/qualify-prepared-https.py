@@ -54,10 +54,9 @@ def main():
         require(docker("info", "--format", "{{.ID}}") == daemon, "Docker identity differs from pre-checkout enrollment")
         stack = "dillhttps" + secrets.token_hex(8)
         name = stack + "_web"
-        # A second stack whose published port is already taken, so its apply fails fast and deterministically.
+        # A second stack whose health check always fails: the engine reports it
+        # unhealthy within about a second, so its apply fails fast (failed/partial).
         fail_stack = stack + "x"
-        blocker = stack + "-blocker"
-        blocker_created = False
         agent = None
         monitor_dir = root / "monitor"
         subprocess.run([dill, "agent", "init-https", "--dir", str(monitor_dir)], env=clean_env,
@@ -216,11 +215,7 @@ def main():
             require(seen_old_image == old_image, "wrong managed seed image")
             net_id = docker("network", "inspect", "--format", "{{.Id}}", stack)
             print("prepared HTTPS phase: failed apply reports its reason", flush=True)
-            docker("run", "-d", "--name", blocker, "-p", "127.0.0.1::80", old_ref)
-            blocker_created = True
-            taken = docker("port", blocker, "80/tcp").splitlines()[0].rsplit(":", 1)[-1]
-            require(taken.isdigit(), "blocker did not publish a host port")
-            fail_src = upload(old_ref, fail_stack, f'; ports {{ new Port {{ target = 80; published = {taken}; hostIp = "127.0.0.1" }} }}')
+            fail_src = upload(old_ref, fail_stack, "; healthcheck { test = new ShellTest { script = \"exit 1\" }; interval = 1.s; timeout = 1.s; retries = 1 }")
             _, fail_view = expect("POST", "/v1/deploy/preview", deploy, 200, fail_src, journal)
             failed_id = secrets.token_hex(16)
             _, failed = expect("POST", "/v1/deploy/journal-apply", deploy, 200,
@@ -229,7 +224,7 @@ def main():
             fail_codes = [e.get("code") for e in failed.get("errors") or [] if isinstance(e, dict)]
             print(f"failed apply: state={failed.get('state')} effects={failed.get('effects')} errors={fail_codes}", flush=True)
             require(failed["requestId"] == failed_id and failed["state"] == "failed" and failed["effects"] in ("none", "partial"),
-                    "port conflict did not fail the apply")
+                    "unhealthy fixture did not fail the apply")
             require(failed.get("errors") and all(isinstance(e, dict) and set(e) == {"code", "message"} and re.fullmatch(r"[A-Z][A-Z0-9_]{0,63}", e["code"])
                                                  and isinstance(e["message"], str) and len(e["message"]) <= 200 for e in failed["errors"]),
                     "failed apply carried no valid error codes")
@@ -275,8 +270,6 @@ def main():
             print("prepared HTTPS: reviewed exact digest, replaced pinned image, recovered original request after restart, refused replay and missing journal")
         finally:
             stop()
-            if blocker_created:
-                docker("container", "rm", "--force", blocker)
             for owner in (stack, fail_stack):
                 for kind in ("container", "network"):
                     extra = ("--all",) if kind == "container" else ()
