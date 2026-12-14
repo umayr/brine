@@ -24,6 +24,9 @@ func validApplyID(id string) bool {
 }
 func validDeployStack(name string) bool { return preflight.ValidName(name) && len(name) <= 128 }
 func validDeploymentStatus(r deploymentStatus) bool {
+	if !validStatusErrors(r) {
+		return false
+	}
 	if r.Action != "" && !validLifecycleAction(r.Action) {
 		return false
 	}
@@ -360,7 +363,7 @@ func cliApplyFor(lifecycle, exe, pkl, socket, daemon, state string) func(context
 			done.State = "succeeded"
 			return done, owned
 		case err != nil && (result.Outcome == "failed" || result.Outcome == "cancelled") && (result.Effects == "none" || result.Effects == "partial") && len(result.Errors) > 0 && result.ManagedResources == nil:
-			done.State = "failed"
+			done.State, done.Errors = "failed", statusErrorsFrom(result.Errors)
 			return done, nil
 		default:
 			return unknown, nil
