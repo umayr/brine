@@ -72,6 +72,7 @@ func TestIdentifierTypesActualPkl(t *testing.T) {
 		"blank executable":        `services { ["s"] { image = "x"; entrypoint = List("") } }`,
 		"empty command":           `services { ["s"] { image = "x"; command = List() } }`,
 		"NUL in argument":         `services { ["s"] { image = "x"; command = List("a\u{0}b") } }`,
+		"NUL in health argv":      `services { ["s"] { image = "x"; healthcheck { test = new ExecTest { argv { "a\u{0}b" } } } } }`,
 		"bad networkOwner":        `services { ["s"] { image = "x"; networkOwner = "a b" } }`,
 		"job blank command":       `jobs { ["j"] { image = "x"; command = List(" ") } }; services { ["s"] { image = "x" } }`,
 		"job empty command":       `jobs { ["j"] { image = "x"; command = List() } }; services { ["s"] { image = "x" } }`,

@@ -117,7 +117,7 @@ typealias Mount = VolumeMount | BindMount | TmpfsMount
 /// Runs a command directly in the container, without a shell.
 class ExecTest {
   /// Executable followed by its arguments. The executable must not be empty.
-  argv: Listing<String>(!isEmpty, !this[0].isEmpty)
+  argv: Listing<Arg>(!isEmpty, !this[0].isEmpty)
 }
 
 /// Runs a script with the container's shell (`CMD-SHELL`).
