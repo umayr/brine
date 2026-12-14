@@ -11,6 +11,7 @@ import (
 	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"reflect"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -134,11 +135,11 @@ func exerciseOperatorAuthority(t *testing.T, prepareSource func(*testing.T, oper
 	}
 	// Local approval is not provider authorization. The generated provider's
 	// redirect is not followed and does not become outcome evidence.
-	if got, err := apply(); got != (agentclient.DeploymentStatus{}) || err == nil || monitorCalls.Load() != 1 || deployCalls.Load() != 1 || escapedCalls.Load() != 0 {
+	if got, err := apply(); !reflect.DeepEqual(got, agentclient.DeploymentStatus{}) || err == nil || monitorCalls.Load() != 1 || deployCalls.Load() != 1 || escapedCalls.Load() != 0 {
 		t.Fatalf("unexpected split or redirect behavior: %v", err)
 	}
 	replace()
-	if got, err := apply(); got != (agentclient.DeploymentStatus{}) || err == nil || deployCalls.Load() != 1 {
+	if got, err := apply(); !reflect.DeepEqual(got, agentclient.DeploymentStatus{}) || err == nil || deployCalls.Load() != 1 {
 		t.Fatal("stale connected client sent after approval or credential replacement")
 	}
 	if prepareSource != nil {

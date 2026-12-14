@@ -15,6 +15,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"reflect"
 	"runtime"
 	"testing"
 	"time"
@@ -268,7 +269,7 @@ config {
 			t.Fatal("lifecycle apply", action, e, r)
 		}
 		f, e := c.FenceDeployment(ctx, epoch, request, stack, preview.JournalID)
-		if e != nil || f != r {
+		if e != nil || !reflect.DeepEqual(f, r) {
 			t.Fatal("fence lost existing result", e, f, r)
 		}
 		running, currentStart := inspect()

@@ -251,6 +251,9 @@ func decodeBrokerStatus(raw []byte, id string, ref brokerwire.Reference) (Broker
 		return r, ErrProtocol
 	}
 	s := r.Status
+	if !validStatusErrorsFor(s) {
+		return r, ErrProtocol
+	}
 	op := s.OperationID
 	if op != "" && (!strings.HasPrefix(op, "op_") || !canonicalHex(strings.TrimPrefix(op, "op_"), 16)) {
 		return r, ErrProtocol

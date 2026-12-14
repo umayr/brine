@@ -16,6 +16,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"reflect"
 	"regexp"
 	"strings"
 	"sync/atomic"
@@ -48,6 +49,28 @@ func TestPartialFailureAlertOnlyForPartialFailure(t *testing.T) {
 				t.Fatalf("unexpected partial alert: %s", body.String())
 			}
 		})
+	}
+}
+
+func TestFailedStatusShowsEscapedReason(t *testing.T) {
+	status := &agentclient.DeploymentStatus{State: "failed", Effects: "partial", OperationID: "op_" + strings.Repeat("a", 32), Errors: []agentclient.StatusError{
+		{Code: "READINESS_TIMEOUT", Message: `Service <b>web</b> "not" ready & timed out.`},
+	}}
+	var body bytes.Buffer
+	if err := deploymentView.Execute(&body, deploymentPage{Status: status}); err != nil {
+		t.Fatal(err)
+	}
+	for _, want := range []string{"<code>READINESS_TIMEOUT</code>: Service &lt;b&gt;web&lt;/b&gt; &#34;not&#34; ready &amp; timed out."} {
+		if !strings.Contains(body.String(), want) {
+			t.Fatalf("missing %q in %s", want, body.String())
+		}
+	}
+	if strings.Contains(body.String(), "<b>") {
+		t.Fatal("message not escaped")
+	}
+	body.Reset()
+	if err := deploymentView.Execute(&body, deploymentPage{Status: &agentclient.DeploymentStatus{State: "failed", Effects: "none"}}); err != nil || strings.Contains(body.String(), "Reason reported") {
+		t.Fatalf("reason shown without errors: %v", err)
 	}
 }
 
@@ -1202,7 +1225,7 @@ func TestRemoteDeploymentReviewStageCreateStatus(t *testing.T) {
 					if result.Submitted || !errors.Is(result.Error, ErrAutomationRecovery) || checkedCalls.Load() != applies || rollback.calls != 1 || rollback.request != request || rollback.journal != journal || rollback.unsent == nil || rollback.unsent.Enabled || rollback.unsent.Phase != "blocked" || rollback.unsent.Reason != "not-admitted" {
 						t.Fatal("failed rollback treated as clean or sent", result)
 					}
-				} else if !result.Submitted || result.Status != (agentclient.DeploymentStatus{}) || checkedCalls.Load() != applies+1 {
+				} else if !result.Submitted || !reflect.DeepEqual(result.Status, agentclient.DeploymentStatus{}) || checkedCalls.Load() != applies+1 {
 					t.Fatal("apply error lost or invented receipt", result)
 				}
 				_ = restarted.RunGitDeployment(ctx, "synthetic", binding, request, func() bool { t.Fatal("uncertain work redispatched"); return true })
