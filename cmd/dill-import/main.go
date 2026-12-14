@@ -12,7 +12,7 @@ import (
 )
 
 // Pin the immutable source defining the importer's emitted fields, including networkOwner.
-const defaultSchema = "package://pkg.ushd.ca/dill@0.20.0#/dill.pkl"
+const defaultSchema = "package://pkg.ushd.ca/dill@0.21.0#/dill.pkl"
 
 func main() { os.Exit(run(os.Args[1:], os.Stdin, os.Stdout, os.Stderr)) }
 
