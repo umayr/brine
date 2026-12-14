@@ -16,7 +16,7 @@ func TestDefaultStackPklUsesDill050(t *testing.T) {
 		}
 		t.Run(name, func(t *testing.T) {
 			source := defaultStackPkl(engine)
-			if !strings.HasPrefix(source, `amends "package://pkg.ushd.ca/dill@0.5.0#/dill.pkl"`) {
+			if !strings.HasPrefix(source, `amends "package://pkg.ushd.ca/dill@0.19.0#/dill.pkl"`) {
 				t.Fatalf("starter must use the bundled Dill schema: %s", source)
 			}
 			wantEngine := engine
@@ -53,7 +53,7 @@ func TestNewStackAutoDeployReflectsTargetProfile(t *testing.T) {
 	}
 }
 
-func TestNewStackPageUsesDill050(t *testing.T) {
+func TestNewStackPageUsesCurrentDill(t *testing.T) {
 	ts, err := parseTemplates()
 	if err != nil {
 		t.Fatal(err)
@@ -66,7 +66,7 @@ func TestNewStackPageUsesDill050(t *testing.T) {
 	if err := ts.pages["stacks/new.html"].Execute(&body, data); err != nil {
 		t.Fatal(err)
 	}
-	if got := strings.Count(body.String(), "package://pkg.ushd.ca/dill@0.5.0#/dill.pkl"); got != 2 {
+	if got := strings.Count(body.String(), "package://pkg.ushd.ca/dill@0.19.0#/dill.pkl"); got != 2 {
 		t.Fatalf("want current schema in starter and placeholder, got %d references", got)
 	}
 	if strings.Contains(body.String(), "dill@0.4.0") {

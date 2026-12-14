@@ -73,7 +73,7 @@ func defaultStackPkl(engine string) string {
 	if engine == "" {
 		engine = "docker"
 	}
-	return fmt.Sprintf(`amends "package://pkg.ushd.ca/dill@0.5.0#/dill.pkl"
+	return fmt.Sprintf(`amends "package://pkg.ushd.ca/dill@0.19.0#/dill.pkl"
 
 config {
   name = "my-app"
@@ -81,7 +81,9 @@ config {
   services {
     ["web"] {
       image = "nginx:alpine"
-      ports = List("8080:80")
+      ports {
+        new Port { target = 80; published = 8080 }
+      }
     }
   }
 }`, engine)

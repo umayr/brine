@@ -32,12 +32,18 @@ const brineHighlight = HighlightStyle.define([
 
 const pklTerms = [
   'amends', 'import', 'config', 'engine', 'services', 'image', 'command',
-  'environment', 'ports', 'volumes', 'dependsOn', 'healthcheck',
+  'environment', 'ports', 'mounts', 'volumes', 'dependsOn', 'healthcheck',
   'labels', 'pullPolicy', 'restart', 'user', 'containerName', 'networkMode',
   'init', 'capAdd', 'devices', 'cpuset', 'memLimit', 'memReservation', 'cpus',
   'cpuShares', 'pidsLimit', 'target', 'published', 'protocol', 'hostIp',
-  'type', 'source', 'readOnly', 'externalVolume', 'name',
-  'test', 'interval', 'timeout', 'retries', 'startPeriod', 'List', 'Mapping', 'new',
+  'name', 'source', 'readOnly', 'volume', 'service', 'condition', 'required',
+  'onReplace', 'ownership', 'driver', 'driverOptions', 'job', 'onChange',
+  'hooks', 'beforeUp', 'afterUp', 'beforeDown', 'afterDown',
+  'hostPath', 'containerPath', 'permissions', 'first', 'last', 'argv', 'script',
+  'test', 'interval', 'timeout', 'retries', 'startPeriod',
+  'List', 'Mapping', 'Listing', 'new',
+  'Port', 'VolumeMount', 'BindMount', 'TmpfsMount', 'Dependency',
+  'ExecTest', 'ShellTest', 'NoTest', 'UpHook', 'DownHook', 'Device', 'CpuRange',
 ];
 
 const baseCompletions = pklTerms.map(label => ({
