@@ -115,7 +115,7 @@ func (c brokerCLI) apply(ctx context.Context, path string, ref brokersecret.Refe
 		return done, *r.ManagedResources
 	}
 	if err != nil && (r.Outcome == "failed" || r.Outcome == "cancelled") && (r.Effects == "none" || r.Effects == "partial") && len(r.Errors) > 0 && r.ManagedResources == nil {
-		done.State = "failed"
+		done.State, done.Errors = "failed", statusErrorsFrom(r.Errors)
 		return done, nil
 	}
 	return unknown, nil

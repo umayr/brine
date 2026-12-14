@@ -126,6 +126,7 @@ func preparedReceipt(pending deploymentStatus, update prepared.BoundUpdate, repo
 		return deploymentStatus{}, nil, false
 	}
 	if status.State == "failed" && report.ManagedResources == nil {
+		status.Errors = statusErrorsFrom(report.Errors)
 		return status, nil, true
 	}
 	if status.State != "succeeded" || status.Effects != "complete" || report.ManagedResources == nil || len(report.Errors) != 0 {

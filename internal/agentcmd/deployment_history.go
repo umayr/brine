@@ -39,6 +39,9 @@ type deploymentStatus struct {
 	State       string `json:"state"`
 	Effects     string `json:"effects"`
 	OperationID string `json:"operationId,omitempty"`
+	// Errors is present only on a failed status; see statusError. It is stored
+	// in the journal row but is not part of any digest or correlation output.
+	Errors []statusError `json:"errors,omitempty"`
 }
 
 type deploymentRecord struct {

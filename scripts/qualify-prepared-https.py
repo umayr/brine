@@ -54,6 +54,10 @@ def main():
         require(docker("info", "--format", "{{.ID}}") == daemon, "Docker identity differs from pre-checkout enrollment")
         stack = "dillhttps" + secrets.token_hex(8)
         name = stack + "_web"
+        # A second stack whose published port is already taken, so its apply fails fast and deterministically.
+        fail_stack = stack + "x"
+        blocker = stack + "-blocker"
+        blocker_created = False
         agent = None
         monitor_dir = root / "monitor"
         subprocess.run([dill, "agent", "init-https", "--dir", str(monitor_dir)], env=clean_env,
@@ -159,13 +163,14 @@ def main():
                     return ref, docker("image", "inspect", "--format", "{{.Id}}", ref)
             raise RuntimeError("Fixture image did not resolve to a local digest")
 
-        def upload(ref):
-            src = f'amends "dill.pkl"\nconfig {{ name = "{stack}"; engine = "docker"; services {{ ["web"] {{ image = "{ref}"; pullPolicy = "never" }} }} }}\n'.encode()
+        def upload(ref, name=None, extra=""):
+            name = name or stack
+            src = f'amends "dill.pkl"\nconfig {{ name = "{name}"; engine = "docker"; services {{ ["web"] {{ image = "{ref}"; pullPolicy = "never"{extra} }} }} }}\n'.encode()
             files = [{"path": path, "bytes": base64.b64encode(data).decode(), "length": len(data), "sha256": hashlib.sha256(data).hexdigest()}
                      for path, data in (("compose.pkl", src), ("dill.pkl", schema))]
             _, row = expect("POST", "/v1/snapshots", deploy, 201, {"schema": "dill.snapshot.v1", "entrypoint": "compose.pkl", "files": files})
             _, detail = expect("GET", "/v1/snapshots/" + row["stage_id"], deploy, 200)
-            return {"stack": stack, "stageId": row["stage_id"], "manifestSha256": detail["manifest_sha256"]}
+            return {"stack": name, "stageId": row["stage_id"], "manifestSha256": detail["manifest_sha256"]}
 
         def container():
             got = docker("container", "inspect", "--format", "{{.Id}} {{.Image}}", name).split()
@@ -198,7 +203,8 @@ def main():
                     print("original seed after timeout: status unavailable", flush=True)
                 raise
             if seed.get("requestId") != before or seed.get("state") != "succeeded":
-                # Only enumerated outcome fields: no tokens, paths or fixture values.
+                # Only enumerated outcome fields: no tokens, paths or fixture values. A failed
+                # status now carries Dill's error codes, which say why.
                 codes = [e.get("code") for e in seed.get("errors") or [] if isinstance(e, dict)]
                 print(f"seed outcome: state={seed.get('state')} effects={seed.get('effects')} "
                       f"sameRequest={seed.get('requestId') == before} errors={codes}", flush=True)
@@ -209,6 +215,26 @@ def main():
             old_id, seen_old_image = container()
             require(seen_old_image == old_image, "wrong managed seed image")
             net_id = docker("network", "inspect", "--format", "{{.Id}}", stack)
+            print("prepared HTTPS phase: failed apply reports its reason", flush=True)
+            docker("run", "-d", "--name", blocker, "-p", "127.0.0.1::80", old_ref)
+            blocker_created = True
+            taken = docker("port", blocker, "80/tcp").splitlines()[0].rsplit(":", 1)[-1]
+            require(taken.isdigit(), "blocker did not publish a host port")
+            fail_src = upload(old_ref, fail_stack, f'; ports {{ new Port {{ target = 80; published = {taken}; hostIp = "127.0.0.1" }} }}')
+            _, fail_view = expect("POST", "/v1/deploy/preview", deploy, 200, fail_src, journal)
+            failed_id = secrets.token_hex(16)
+            _, failed = expect("POST", "/v1/deploy/journal-apply", deploy, 200,
+                               fail_src | {"selectionDigest": fail_view["selectionDigest"], "requestId": failed_id, "confirm": "create"}, journal)
+            # Only enumerated codes are printed, never fixture values.
+            fail_codes = [e.get("code") for e in failed.get("errors") or [] if isinstance(e, dict)]
+            print(f"failed apply: state={failed.get('state')} effects={failed.get('effects')} errors={fail_codes}", flush=True)
+            require(failed["requestId"] == failed_id and failed["state"] == "failed" and failed["effects"] in ("none", "partial"),
+                    "port conflict did not fail the apply")
+            require(failed.get("errors") and all(isinstance(e, dict) and set(e) == {"code", "message"} and re.fullmatch(r"[A-Z][A-Z0-9_]{0,63}", e["code"])
+                                                 and isinstance(e["message"], str) and len(e["message"]) <= 200 for e in failed["errors"]),
+                    "failed apply carried no valid error codes")
+            _, looked_up = expect("GET", "/v1/deploy/operations/" + failed_id, deploy, 200, journal=journal)
+            require(looked_up == failed, "status lookup lost the failure reason")
             stop()
             start(True)
             print("prepared HTTPS phase: capture and reviewed apply", flush=True)
@@ -242,17 +268,22 @@ def main():
             _, status = expect("GET", path, deploy, 200, journal=journal)
             require(status["requestId"] == request_id and status["state"] == "succeeded" and status["effects"] == "complete", "exact terminal request was not recovered")
             expect("POST", "/v1/deploy/candidate-apply", deploy, 409, apply | {"requestId": secrets.token_hex(16)}, journal)
+            _, again = expect("GET", "/v1/deploy/operations/" + failed_id, deploy, 200, journal=journal)
+            require(again == failed, "failure reason was not recovered after restart")
             require(container() == [changed, new_image] and docker("network", "inspect", "--format", "{{.Id}}", stack) == net_id,
                     "restart, status or refused replay changed resource identity")
             print("prepared HTTPS: reviewed exact digest, replaced pinned image, recovered original request after restart, refused replay and missing journal")
         finally:
             stop()
-            for kind in ("container", "network"):
-                extra = ("--all",) if kind == "container" else ()
-                matches = docker(kind, "ls", *extra, "--quiet", "--no-trunc", "--filter", "label=dill.stack=" + stack)
-                for resource in matches.splitlines():
-                    require(IDS.fullmatch(resource), "refusing ambiguous fixture cleanup identity")
-                    docker(kind, "rm", *(('--force',) if kind == "container" else ()), resource)
+            if blocker_created:
+                docker("container", "rm", "--force", blocker)
+            for owner in (stack, fail_stack):
+                for kind in ("container", "network"):
+                    extra = ("--all",) if kind == "container" else ()
+                    matches = docker(kind, "ls", *extra, "--quiet", "--no-trunc", "--filter", "label=dill.stack=" + owner)
+                    for resource in matches.splitlines():
+                        require(IDS.fullmatch(resource), "refusing ambiguous fixture cleanup identity")
+                        docker(kind, "rm", *(('--force',) if kind == "container" else ()), resource)
 
 
 if __name__ == "__main__":
