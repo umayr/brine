@@ -124,13 +124,33 @@ Rejected: zero, negative, fractional-byte or oversize memory; `mem_limit` below 
 
 The importer translates `privileged: true` and the dangerous capabilities (`SYS_ADMIN`, `SYS_MODULE`, `SYS_RAWIO`, `SYS_PTRACE`, `BPF`, `PERFMON`, `MAC_ADMIN`, `DAC_READ_SEARCH`) without gating them. They are refused at deploy time unless you run `dill up --allow-privileged` against a verified local engine socket.
 
+## Process, filesystem and logging fields
+
+These fields are typed in the schema, so values must be literal (`$` and interpolation are rejected), except words inside a quoted shell-form `command` (below).
+
+| Compose | Generated Dill |
+|---|---|
+| `read_only: true` or `false` | `readOnlyRootFilesystem` |
+| `group_add: ['65532', video]` | `groupAdd { 65532; "video" }`: all-digit entries (YAML integers or strings) are numeric IDs up to 4294967295, anything else must be a valid group name (at most 32 characters, starting with a letter or `_`, no `$`) |
+| `platform: linux/arm/v7` | `platform`; one of `linux/amd64`, `linux/arm64`, `linux/arm/v7`, `linux/arm/v6`, `linux/386`, `linux/ppc64le`, `linux/s390x`, `linux/riscv64` |
+| `working_dir: /app` | `workingDir`; a canonical absolute path (no trailing slash, `.` or `..`) |
+| `extra_hosts: ["db:10.0.0.1", "db=[::1]"]` or `{db: 10.0.0.1}` | `extraHosts { new ExtraHost { hostname = "db"; address = "10.0.0.1" } }`; the entry splits at the first `:` or `=`, IPv6 may be bracketed, `host-gateway` is allowed, host names are lower-cased and IPv6 addresses written canonically. A mapping value must be one string |
+| `logging: {driver: json-file, options: {max-size: 10m, max-file: "3", compress: "true"}}` | `logging = new JsonFileLogging { maxSize = 10.mb; maxFile = 3; compress = true }` |
+| `tmpfs: /run` or `tmpfs: [/run:size=64m,mode=1777,exec]` | `new TmpfsMount { target = "/run"; size = 64.mib; mode = 0o1777; noexec = false }` in `mounts` |
+
+Logging: `driver` is required and must be `json-file`, `local`, `journald` or `none`. Options exist only for `json-file` and `local`: `max-size` (Docker size syntax with decimal units, so `10m` is 10 000 000 bytes and renders as `10.mb`), `max-file` (1 to 1000, string or integer) and `compress` (`"true"` or `"false"`). `max-file` and `compress` need `max-size`. Any other driver or option is an error.
+
+Tmpfs: the service-level `tmpfs:` (a string or a list) takes `/path[:options]`. Options are `rw` (the default), `noexec`, `nosuid`, `nodev`, `exec`, `suid`, `dev`, `size=N` (bytes, or a `k`, `m` or `g` suffix with binary units) and `mode=OCTAL` (at most 7777). Both engines mount tmpfs `noexec`, `nosuid` and `nodev` unless told otherwise, so the schema flags default to true and `exec`, `suid` and `dev` turn them off. `ro`, unknown options, repeated or conflicting options, and a target that collides with another mount are errors.
+
+Shell-form `command`: a string is split into arguments the way Compose does, with no shell. Whitespace separates words, single quotes are literal, double quotes honour a backslash only before `"`, `\`, `$` and a backquote, and a backslash outside quotes escapes the next character. Unbalanced quotes, an unquoted `;`, `&`, `|`, `<`, `>`, `(`, `)` or backquote, a trailing backslash, an empty command and an empty first word are errors with a hint to use the list form. Compose interpolates before it splits, so `${VAR}` is accepted only inside quotes; an unquoted reference is an error because a value with spaces would become several arguments in Compose. Inside quotes the value is kept as one argument. `entrypoint` still takes only a list.
+
 ## Bind mounts
 
 Service `volumes` (emitted as `mounts`) accept the long form (`type: bind` with `bind: {create_host_path: false}`) and the short form `/host/path:/container/path[:ro|rw]`. Source and target must be canonical absolute paths; relative (`./x`, `../x`), `~` and `$` sources are errors. Only the modes `ro` and `rw` are accepted. `z`, `Z`, propagation (`rslave` and similar), `nocopy`, comma-separated lists and more than three `:`-separated parts are rejected as unsupported mount options. A source that is not absolute and names a declared volume is a named volume (see above).
 
 Create-host-path difference: Compose creates a missing host directory for the short form (and for the long form unless `create_host_path: false`). Dill's engine bind mounts never create the source, so a missing host path makes `dill up` fail instead of creating an empty directory. The short form is accepted without extra settings because that is the safe direction.
 
-Use non-empty argument lists for `command` and `entrypoint`; an entrypoint override requires an explicit command so image defaults cannot change its meaning. Shell-form strings and explicit empty overrides are not translated. String-to-string label mappings (or `key=value` lists), string `user`, and `restart` values `no`, `always`, `on-failure`, and `unless-stopped` are supported. Retry counts are not. Quote numeric user IDs and label values.
+Use non-empty argument lists for `command` and `entrypoint`; an entrypoint override requires an explicit command so image defaults cannot change its meaning. A shell-form `command` string is split into arguments (see above); a shell-form `entrypoint` and explicit empty overrides are not translated. String-to-string label mappings (or `key=value` lists), string `user`, and `restart` values `no`, `always`, `on-failure`, and `unless-stopped` are supported. Retry counts are not. Quote numeric user IDs and label values.
 
 Builds, YAML aliases and anchors, unknown fields and other unsupported syntax
 remain errors. Diagnostics intentionally omit input values; generated output

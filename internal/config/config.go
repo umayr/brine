@@ -57,6 +57,13 @@ type Service struct {
 	PidsLimit      *int                           `json:"pidsLimit"`
 	Entrypoint     []string                       `json:"entrypoint,omitempty"`
 	Privileged     bool                           `json:"privileged,omitempty"`
+
+	ReadOnlyRootFilesystem bool        `json:"readOnlyRootFilesystem"`
+	GroupAdd               []GroupID   `json:"groupAdd"`
+	Platform               string      `json:"platform"`
+	WorkingDir             string      `json:"workingDir"`
+	ExtraHosts             []ExtraHost `json:"extraHosts"`
+	Logging                *Logging    `json:"logging"`
 }
 
 // Port mirrors the Pkl Port class.
@@ -76,6 +83,14 @@ type Mount struct {
 	Source   *string `json:"source,omitempty"`
 	Target   string  `json:"target"`
 	ReadOnly bool    `json:"readOnly,omitempty"`
+
+	// Tmpfs mounts only. Size is in bytes; Mode is the permission value; a nil
+	// flag is the schema default (true).
+	Size   *int64 `json:"size,omitempty"`
+	Mode   *int   `json:"mode,omitempty"`
+	Noexec *bool  `json:"noexec,omitempty"`
+	Nosuid *bool  `json:"nosuid,omitempty"`
+	Nodev  *bool  `json:"nodev,omitempty"`
 }
 
 // HealthCheck mirrors the Pkl HealthCheck class.

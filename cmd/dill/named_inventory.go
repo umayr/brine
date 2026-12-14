@@ -38,6 +38,7 @@ func cloneNamedLive(live *orchestrator.LiveConfig) *orchestrator.LiveConfig {
 	v.Env, v.UserLabels, v.SystemLabels = maps.Clone(live.Env), maps.Clone(live.UserLabels), maps.Clone(live.SystemLabels)
 	v.Ports, v.Volumes = slices.Clone(live.Ports), slices.Clone(live.Volumes)
 	v.Networks, v.HealthTest, v.Command, v.CapAdd = slices.Clone(live.Networks), slices.Clone(live.HealthTest), slices.Clone(live.Command), slices.Clone(live.CapAdd)
+	v.GroupAdd, v.ExtraHosts, v.Tmpfs, v.LogOptions = slices.Clone(live.GroupAdd), slices.Clone(live.ExtraHosts), slices.Clone(live.Tmpfs), maps.Clone(live.LogOptions)
 	return &v
 }
 

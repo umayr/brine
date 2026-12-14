@@ -3,7 +3,9 @@
 `dill caps --engine docker` (or `podman`) emits a JSON snapshot of
 known **adapter-level** limits without contacting a host. `devices` and
 `unpublishedPorts` indicate whether that representation is passed through;
-`networkModes` lists Podman explicit modes accepted by preflight. For Docker a
+`networkModes` lists Podman explicit modes accepted by preflight; `logDrivers` and
+`logRotation` list the accepted `logging` drivers and whether `maxFile` and
+`compress` are accepted. For Docker a
 null list means engine-native modes, not a guarantee that a particular mode or
 host supports them. This is a small current-schema discovery surface, **not**
 the future versioned operation protocol (#19), target preflight (#40), policy,
@@ -25,6 +27,11 @@ still performed by the existing full-config validator.
 | healthcheck | Both forward test, retries and durations | Image health defaults and runtime readiness remain engine-dependent |
 | init, capAdd, cpuset | Both forward values | Host privileges and kernel support are not established by discovery. `capAdd` entries SYS_ADMIN, SYS_MODULE, SYS_RAWIO, SYS_PTRACE, BPF, PERFMON, MAC_ADMIN and DAC_READ_SEARCH need `--allow-privileged`, like `privileged = true` |
 | memLimit, memReservation, cpus, cpuShares, pidsLimit | Both map normalized resource limits | Quantity precision, host/cgroup behavior and conformance are #8; not certified by this table |
+| readOnlyRootFilesystem, groupAdd, workingDir | Docker `ReadonlyRootfs`, `GroupAdd`, `WorkingDir`; Podman `ReadOnlyFilesystem`, `Groups`, `WorkDir` | Inspect and `plan` compare all three (`groupAdd` as a set). Group names are resolved by the engine against the image's `/etc/group` at start. Podman adds no tmpfs to a read-only root filesystem |
+| platform | Docker pulls with the platform and creates with it; Podman pulls with OS, architecture and variant and creates with the same image selection | A local image of another platform does not satisfy `pullPolicy = "missing"`. `plan` compares the image's OS and architecture, and the variant where the engine reports it: Docker does; Podman 5.0 does not, so a variant change is detected only through the configuration hash |
+| extraHosts | Docker `ExtraHosts` and Podman `HostAdd`, as `host:address` (IPv6 unbracketed); host names are lower-cased | `host-gateway` resolves to the host's gateway address on Docker and to Podman's `host.containers.internal` address, which can be unavailable on host or none networking or when containers.conf sets it to `none`: Podman then fails at container start. Compared in order |
+| logging | Docker `LogConfig` with `max-size` in bytes, `max-file` and `compress`; Podman `LogConfiguration` driver and maximum size | Podman has no `local` driver, `maxFile` or `compress`: rejected before mutation. Podman reports the log size rounded, so `plan` compares the rounded value. Only options the service sets are compared |
+| tmpfs `size`, `mode`, `noexec`, `nosuid`, `nodev` | Docker uses the mount API, or `HostConfig.Tmpfs` where it cannot express the options (a flag turned off, or mode 0); Podman sets mount options | Docker mounts tmpfs `noexec`, `nosuid` and `nodev` by default, Podman only `nosuid` and `nodev`, so Dill sends every flag explicitly (the schema defaults are all true; an existing Podman tmpfs without the flag is replaced once). Podman tmpfs mounts are absent from its inspected mounts, so `plan` reads them from the host config. Disposable and broker profiles reject all of these fields |
 | dependsOn | Dill DAG controls order | Readiness depends on runtime state; no new job or namespace semantics |
 
 `exec`, `top`, and `cp` pin the subprocess to the same endpoint as the SDK.

@@ -223,7 +223,7 @@ func Deploy(ctx context.Context, cfg *Config, o DeployOptions) error {
 					out := sink(n)
 					out.Begin()
 					defer out.Done()
-					if err := engine.PullImage(gctx, s.Image, out); err != nil {
+					if err := engine.PullImage(orchestrator.WithPlatform(gctx, s.Platform), s.Image, out); err != nil {
 						return fmt.Errorf("service %q: pulling %s: %w", n, s.Image, err)
 					}
 					return nil

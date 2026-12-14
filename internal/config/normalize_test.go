@@ -3,6 +3,7 @@ package config
 import (
 	"encoding/json"
 	"path/filepath"
+	"reflect"
 	"strings"
 	"testing"
 	"time"
@@ -99,8 +100,8 @@ func TestNormalizeVolumes_tmpfs(t *testing.T) {
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
-	want := VolumeMount{Type: "tmpfs", Target: "/data"}
-	if len(got) != 1 || got[0] != want {
+	want := VolumeMount{Type: "tmpfs", Target: "/data", Tmpfs: &TmpfsOptions{NoExec: true, NoSuid: true, NoDev: true}}
+	if len(got) != 1 || !reflect.DeepEqual(got[0], want) {
 		t.Errorf("got %+v, want %+v", got[0], want)
 	}
 }

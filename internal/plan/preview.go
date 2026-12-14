@@ -42,10 +42,15 @@ func (e *previewEngine) InspectConfig(ctx context.Context, name string) (*orches
 func (e *previewEngine) LocalImageID(ctx context.Context, image string) (string, error) {
 	id, err := e.Engine.LocalImageID(ctx, image)
 	if err == nil {
-		if old, ok := e.images[image]; ok && old != id {
+		// The same reference can resolve to different images per platform.
+		key := image
+		if platform := orchestrator.PlatformFrom(ctx); platform != "" {
+			key += " [" + platform + "]"
+		}
+		if old, ok := e.images[key]; ok && old != id {
 			return "", config.ErrSecretUnavailable
 		}
-		e.images[image] = id
+		e.images[key] = id
 	}
 	return id, err
 }
@@ -105,7 +110,7 @@ func observePreview(ctx context.Context, cfg *config.DillConfig, e *previewEngin
 	desired := map[string]desiredService{}
 	volumeNames := []string{}
 	for name, svc := range cfg.Services {
-		if _, err := e.LocalImageID(ctx, svc.Image); err != nil {
+		if _, err := e.LocalImageID(orchestrator.WithPlatform(ctx, svc.Platform), svc.Image); err != nil {
 			return fail()
 		}
 		volumes, err := svc.NormalizedVolumes()

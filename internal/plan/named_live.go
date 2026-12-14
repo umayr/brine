@@ -37,6 +37,10 @@ func NormalizeLiveForSelection(live *orchestrator.LiveConfig) *orchestrator.Live
 	v.Command = append([]string{}, live.Command...)
 	v.Networks = sortedSet(live.Networks)
 	v.CapAdd = sortedSet(live.CapAdd)
+	v.GroupAdd = sortedSet(live.GroupAdd)
+	v.ExtraHosts = slices.Clone(live.ExtraHosts)
+	v.Tmpfs = slices.Clone(live.Tmpfs)
+	v.LogOptions = maps.Clone(live.LogOptions)
 	v.Ports = append([]config.PortBinding{}, live.Ports...)
 	for i := range v.Ports {
 		if v.Ports[i].Protocol == "" {

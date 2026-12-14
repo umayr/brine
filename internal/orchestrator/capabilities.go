@@ -2,6 +2,7 @@ package orchestrator
 
 import (
 	"fmt"
+	"slices"
 	"sort"
 	"strings"
 
@@ -15,15 +16,17 @@ type Capabilities struct {
 	Devices          bool     `json:"devices"`
 	UnpublishedPorts bool     `json:"unpublishedPorts"`
 	NetworkModes     []string `json:"networkModes"` // empty means engine-native modes
+	LogDrivers       []string `json:"logDrivers"`
+	LogRotation      bool     `json:"logRotation"` // logging maxFile and compress
 }
 
 // DiscoverCapabilities returns a fresh snapshot of the adapter's known limits.
 func DiscoverCapabilities(engine string) (Capabilities, error) {
 	switch engine {
 	case "docker":
-		return Capabilities{Engine: "docker", Devices: true, UnpublishedPorts: true}, nil
+		return Capabilities{Engine: "docker", Devices: true, UnpublishedPorts: true, LogDrivers: []string{"json-file", "local", "journald", "none"}, LogRotation: true}, nil
 	case "", "podman":
-		return Capabilities{Engine: "podman", NetworkModes: []string{"host", "none"}}, nil
+		return Capabilities{Engine: "podman", NetworkModes: []string{"host", "none"}, LogDrivers: []string{"json-file", "journald", "none"}}, nil
 	default:
 		return Capabilities{}, fmt.Errorf("unknown engine %q", engine)
 	}
@@ -51,6 +54,14 @@ func ValidateCapabilities(engine string, services map[string]*config.Service) er
 		}
 		if caps.Engine == "podman" && svc.NetworkMode != "" && svc.NetworkMode != "host" && svc.NetworkMode != "none" {
 			return fmt.Errorf("service %q: podman adapter does not support network mode %q (supported: host, none)", name, svc.NetworkMode)
+		}
+		if l := svc.Logging; l != nil {
+			if !slices.Contains(caps.LogDrivers, l.Driver) {
+				return fmt.Errorf("service %q: %s adapter does not support the %q log driver (supported: %s)", name, caps.Engine, l.Driver, strings.Join(caps.LogDrivers, ", "))
+			}
+			if !caps.LogRotation && (l.MaxFile != nil || l.Compress != nil) {
+				return fmt.Errorf("service %q: %s adapter supports only logging maxSize; maxFile and compress are not supported", name, caps.Engine)
+			}
 		}
 		if !caps.UnpublishedPorts {
 			ports, err := config.NormalizePorts(svc.Ports)

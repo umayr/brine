@@ -57,9 +57,27 @@ type LiveConfig struct {
 	Cpuset         string
 	Resources      config.ResourceLimits
 
+	// Process fields, as inspected. Zero values mean unset or unknown; the plan
+	// compares only the fields the desired service sets.
+	ReadOnlyRootFS bool              `json:",omitempty"`
+	GroupAdd       []string          `json:",omitempty"`
+	Platform       string            `json:",omitempty"` // os/arch[/variant] of the image the container runs
+	WorkingDir     string            `json:",omitempty"`
+	ExtraHosts     []string          `json:",omitempty"` // "host:address", as configured
+	LogDriver      string            `json:",omitempty"`
+	LogOptions     map[string]string `json:",omitempty"` // Docker: configured log options, max-size as written
+	LogSizeText    string            `json:",omitempty"` // Podman: the rounded max log size it reports
+	Tmpfs          []LiveTmpfs       `json:",omitempty"` // explicit tmpfs mounts
+
 	// InspectedName is authoritative SDK evidence, never the requested lookup.
 	// Keep legacy serialized preview/hash representations unchanged.
 	InspectedName string `json:"-"`
+}
+
+// LiveTmpfs is an inspected tmpfs mount.
+type LiveTmpfs struct {
+	Target  string
+	Options config.TmpfsOptions
 }
 
 // ContainerStatus holds runtime information about a running or stopped container.

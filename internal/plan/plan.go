@@ -10,6 +10,7 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/docker/go-units"
 	"github.com/umayr/dill/internal/config"
 	"github.com/umayr/dill/internal/orchestrator"
 	"github.com/umayr/dill/internal/secretfile"
@@ -280,7 +281,7 @@ func computeMode(ctx context.Context, cfg *config.DillConfig, engine Source, sta
 		if _, marked := live.SystemLabels[orchestrator.SecretEnabledLabel]; marked && len(svc.Secrets) == 0 && !broker {
 			return nil, config.ErrSecretUnavailable
 		}
-		localImageID, err := engine.LocalImageID(ctx, svc.Image)
+		localImageID, err := engine.LocalImageID(orchestrator.WithPlatform(ctx, svc.Platform), svc.Image)
 		if err != nil {
 			return nil, fmt.Errorf("resolving local image for %s: %w", name, err)
 		}
@@ -499,7 +500,10 @@ func diffConfigsChecked(name string, svc *config.Service, live *orchestrator.Liv
 			diffs = append(diffs, FieldDiff{Field: "secret_mounts", Before: "previous", After: "checked configuration"})
 		}
 	}
-	volumeDiffs := diffVolumes(desiredVols, liveVolumes)
+	// Tmpfs mounts are compared separately from their inspected options. Podman
+	// does not list them among the mounts at all.
+	volumeDiffs := diffVolumes(withoutTmpfs(desiredVols), withoutTmpfs(liveVolumes))
+	volumeDiffs = append(volumeDiffs, diffTmpfs(desiredVols, live)...)
 	if len(svc.Secrets) > 0 || marked {
 		// A stale/moved secret bind can occupy an ordinary target. Never render
 		// any live mount source inventory from a secret-marked service.
@@ -631,6 +635,8 @@ func diffConfigsChecked(name string, svc *config.Service, live *orchestrator.Liv
 			})
 		}
 	}
+
+	diffs = append(diffs, diffProcessFields(svc, live)...)
 
 	// user_labels — only check keys present in desired config.
 	// Live-only labels are skipped: they may be image-level labels baked into
@@ -919,4 +925,162 @@ func secretMountDrift(desired []config.ResolvedSecret, configured, live []config
 		}
 	}
 	return ordinary, changed
+}
+
+func withoutTmpfs(vols []config.VolumeMount) []config.VolumeMount {
+	out := make([]config.VolumeMount, 0, len(vols))
+	for _, v := range vols {
+		if v.Type != "tmpfs" {
+			out = append(out, v)
+		}
+	}
+	return out
+}
+
+func describeTmpfs(o config.TmpfsOptions) string { return strings.Join(o.EngineOptions(), ",") }
+
+// diffTmpfs compares each desired tmpfs mount with the inspected one. The
+// exec, suid and dev flags are always compared; size and mode only when set,
+// because an engine reports its own values otherwise.
+func diffTmpfs(desired []config.VolumeMount, live *orchestrator.LiveConfig) []FieldDiff {
+	if !live.HostConfigKnown {
+		return nil
+	}
+	liveByTarget := map[string]config.TmpfsOptions{}
+	for _, t := range live.Tmpfs {
+		liveByTarget[t.Target] = t.Options
+	}
+	var diffs []FieldDiff
+	for _, v := range desired {
+		if v.Type != "tmpfs" {
+			continue
+		}
+		want := config.TmpfsOptions{NoExec: true, NoSuid: true, NoDev: true}
+		if v.Tmpfs != nil {
+			want = *v.Tmpfs
+		}
+		got, ok := liveByTarget[v.Target]
+		field := "tmpfs." + v.Target
+		if !ok {
+			diffs = append(diffs, FieldDiff{Field: field, Before: "", After: describeTmpfs(want)})
+			continue
+		}
+		differs := want.NoExec != got.NoExec || want.NoSuid != got.NoSuid || want.NoDev != got.NoDev ||
+			(want.Size != 0 && want.Size != got.Size) ||
+			(want.Mode != nil && (got.Mode == nil || *want.Mode != *got.Mode))
+		if differs {
+			diffs = append(diffs, FieldDiff{Field: field, Before: describeTmpfs(got), After: describeTmpfs(want)})
+		}
+	}
+	return diffs
+}
+
+// diffProcessFields compares readOnlyRootFilesystem, groupAdd, platform,
+// workingDir, extraHosts and logging. The first three of those that engines
+// report exactly as configured are compared even when unset; the others only
+// when set, since an engine or image fills in its own defaults. Removing a
+// previously configured value is detected by config_hash.
+func diffProcessFields(svc *config.Service, live *orchestrator.LiveConfig) []FieldDiff {
+	var diffs []FieldDiff
+	if svc.ReadOnlyRootFilesystem != live.ReadOnlyRootFS {
+		diffs = append(diffs, FieldDiff{Field: "readOnlyRootFilesystem", Before: fmt.Sprint(live.ReadOnlyRootFS), After: fmt.Sprint(svc.ReadOnlyRootFilesystem)})
+	}
+	if want := svc.NormalizedGroups(); !stringSetsEqual(want, live.GroupAdd) {
+		diffs = append(diffs, FieldDiff{Field: "groupAdd", Before: strings.Join(sortedStrings(live.GroupAdd), ","), After: strings.Join(want, ",")})
+	}
+	var wantHosts, gotHosts []string
+	for _, h := range svc.NormalizedExtraHosts() {
+		wantHosts = append(wantHosts, h.Entry())
+	}
+	for _, e := range live.ExtraHosts {
+		if h, ok := config.ParseExtraHostEntry(e); ok {
+			gotHosts = append(gotHosts, h.Entry())
+		} else {
+			gotHosts = append(gotHosts, e)
+		}
+	}
+	if !slices.Equal(wantHosts, gotHosts) {
+		diffs = append(diffs, FieldDiff{Field: "extraHosts", Before: strings.Join(gotHosts, ","), After: strings.Join(wantHosts, ",")})
+	}
+	if svc.Platform != "" && live.Platform != "" && !platformMatchesLive(svc.Platform, live.Platform) {
+		diffs = append(diffs, FieldDiff{Field: "platform", Before: live.Platform, After: svc.Platform})
+	}
+	if svc.WorkingDir != "" && svc.WorkingDir != live.WorkingDir {
+		diffs = append(diffs, FieldDiff{Field: "workingDir", Before: live.WorkingDir, After: svc.WorkingDir})
+	}
+	if svc.Logging != nil {
+		if before, after, differs := diffLogging(*svc.Logging, live); differs {
+			diffs = append(diffs, FieldDiff{Field: "logging", Before: before, After: after})
+		}
+	}
+	return diffs
+}
+
+// platformMatchesLive compares the desired platform with an inspected one. A
+// live platform without a variant (Podman reports none) matches any variant.
+func platformMatchesLive(want, got string) bool {
+	wo, wa, wv := config.SplitPlatform(want)
+	parts := strings.Split(got, "/")
+	if len(parts) < 2 || parts[0] != wo || parts[1] != wa {
+		return false
+	}
+	return len(parts) < 3 || wv == "" || parts[2] == wv
+}
+
+func describeLogging(l config.Logging) string {
+	l = l.Normalized()
+	out := l.Driver
+	if l.MaxSize != nil {
+		out += " max-size=" + strconv.FormatInt(*l.MaxSize, 10)
+	}
+	if l.MaxFile != nil {
+		out += " max-file=" + strconv.Itoa(*l.MaxFile)
+	}
+	if l.Compress != nil {
+		out += " compress=" + strconv.FormatBool(*l.Compress)
+	}
+	return out
+}
+
+// diffLogging compares the driver and the options the desired logging sets.
+// Docker reports max-size as the string it was given, Podman as a rounded
+// human-readable size of the byte count.
+func diffLogging(want config.Logging, live *orchestrator.LiveConfig) (before, after string, differs bool) {
+	want = want.Normalized()
+	after = describeLogging(want)
+	if live.LogDriver == "" {
+		return "unknown", after, true
+	}
+	got := config.Logging{Driver: live.LogDriver}
+	// Podman's json-file is its k8s-file driver under another name.
+	if got.Driver == "k8s-file" {
+		got.Driver = "json-file"
+	}
+	differs = got.Driver != want.Driver
+	if want.MaxSize != nil {
+		if live.LogSizeText != "" {
+			differs = differs || live.LogSizeText != units.HumanSize(float64(*want.MaxSize))
+		} else if size, err := units.FromHumanSize(live.LogOptions["max-size"]); err == nil && size > 0 {
+			got.MaxSize = &size
+			differs = differs || size != *want.MaxSize
+		} else {
+			differs = true
+		}
+	}
+	if want.MaxFile != nil {
+		n, err := strconv.Atoi(live.LogOptions["max-file"])
+		if err == nil {
+			got.MaxFile = &n
+		}
+		differs = differs || err != nil || n != *want.MaxFile
+	}
+	if want.Compress != nil {
+		compress := live.LogOptions["compress"] == "true"
+		got.Compress = &compress
+		differs = differs || !compress
+	}
+	if live.LogSizeText != "" {
+		return got.Driver + " max-size=" + live.LogSizeText, after, differs
+	}
+	return describeLogging(got), after, differs
 }

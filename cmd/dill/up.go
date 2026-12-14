@@ -360,7 +360,7 @@ func pullAlwaysImages(ctx context.Context, engine orchestrator.Engine, services 
 			sink := mkSink(name)
 			sink.Begin()
 			defer sink.Done()
-			if err := engine.PullImage(gctx, svc.Image, sink); err != nil {
+			if err := engine.PullImage(orchestrator.WithPlatform(gctx, svc.Platform), svc.Image, sink); err != nil {
 				return fmt.Errorf("service %q: pulling %s: %w", name, svc.Image, err)
 			}
 			return nil

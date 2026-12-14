@@ -541,7 +541,7 @@ func maybePull(ctx context.Context, engine orchestrator.Engine, svc *config.Serv
 	pull := func() error {
 		sink.Begin()
 		defer sink.Done()
-		return engine.PullImage(ctx, svc.Image, sink)
+		return engine.PullImage(orchestrator.WithPlatform(ctx, svc.Platform), svc.Image, sink)
 	}
 	switch svc.PullPolicy {
 	case "always":
@@ -549,7 +549,7 @@ func maybePull(ctx context.Context, engine orchestrator.Engine, svc *config.Serv
 	case "never":
 		return nil
 	default: // "missing" is the default
-		exists, err := engine.ImageExists(ctx, svc.Image)
+		exists, err := engine.ImageExists(orchestrator.WithPlatform(ctx, svc.Platform), svc.Image)
 		if err != nil {
 			return fmt.Errorf("checking image existence: %w", err)
 		}

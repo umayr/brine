@@ -276,5 +276,5 @@ func parseShortBind(n *yaml.Node) (mount, error) {
 			return mount{}, problem(n, "unsupported mount option; only ro and rw are accepted")
 		}
 	}
-	return mount{src, dst, ro}, nil
+	return mount{source: src, target: dst, readOnly: ro}, nil
 }

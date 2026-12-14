@@ -30,6 +30,8 @@ type VolumeMount struct {
 	ReadOnly    bool
 	External    bool   // existing volume: never created, labelled, or removed
 	Name        string // explicit engine volume name
+	// Tmpfs holds the normalized options of a tmpfs mount; nil for other types.
+	Tmpfs *TmpfsOptions `json:"-"`
 }
 
 // NormalizePorts converts the raw Port objects into concrete PortBinding values.
@@ -222,7 +224,7 @@ func normalizeVolume(raw json.RawMessage, baseDir string) (VolumeMount, error) {
 	vm := VolumeMount{Type: m.Type, Target: m.Target, ReadOnly: m.ReadOnly}
 	switch m.Type {
 	case "volume":
-		if err := forbid("source"); err != nil {
+		if err := forbid("source", "size", "mode", "noexec", "nosuid", "nodev"); err != nil {
 			return VolumeMount{}, err
 		}
 		if m.Volume == nil || len(*m.Volume) > 255 || !resourceName.MatchString(*m.Volume) {
@@ -230,7 +232,7 @@ func normalizeVolume(raw json.RawMessage, baseDir string) (VolumeMount, error) {
 		}
 		vm.Source = *m.Volume
 	case "bind":
-		if err := forbid("volume"); err != nil {
+		if err := forbid("volume", "size", "mode", "noexec", "nosuid", "nodev"); err != nil {
 			return VolumeMount{}, err
 		}
 		if m.Source == nil {
@@ -244,6 +246,29 @@ func normalizeVolume(raw json.RawMessage, baseDir string) (VolumeMount, error) {
 		if err := forbid("volume", "source", "readOnly"); err != nil {
 			return VolumeMount{}, err
 		}
+		opts := TmpfsOptions{NoExec: true, NoSuid: true, NoDev: true}
+		if m.Size != nil {
+			if *m.Size <= 0 {
+				return VolumeMount{}, fmt.Errorf("tmpfs size must be positive")
+			}
+			opts.Size = *m.Size
+		}
+		if m.Mode != nil {
+			if *m.Mode < 0 || *m.Mode > 0o7777 {
+				return VolumeMount{}, fmt.Errorf("tmpfs mode must be between 0 and 0o7777")
+			}
+			mode := *m.Mode
+			opts.Mode = &mode
+		}
+		for _, f := range []struct {
+			src *bool
+			dst *bool
+		}{{m.Noexec, &opts.NoExec}, {m.Nosuid, &opts.NoSuid}, {m.Nodev, &opts.NoDev}} {
+			if f.src != nil {
+				*f.dst = *f.src
+			}
+		}
+		vm.Tmpfs = &opts
 	default:
 		return VolumeMount{}, fmt.Errorf("invalid mount type %q", m.Type)
 	}

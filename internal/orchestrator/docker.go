@@ -6,7 +6,10 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"maps"
 	"net/http"
+	"os"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -24,6 +27,7 @@ import (
 	"github.com/docker/docker/errdefs"
 	"github.com/docker/docker/pkg/stdcopy"
 	"github.com/docker/go-connections/nat"
+	ocispec "github.com/opencontainers/image-spec/specs-go/v1"
 	"github.com/umayr/dill/internal/config"
 	"github.com/umayr/dill/internal/coordination"
 	"github.com/umayr/dill/internal/log"
@@ -100,7 +104,7 @@ func (d *DockerEngine) PullImage(ctx context.Context, img string, w io.Writer) e
 		return ErrDisposableUnsupported
 	}
 	logger.Debug("pulling image", "image", img)
-	rc, err := d.cli.ImagePull(ctx, img, dockertypes.ImagePullOptions{})
+	rc, err := d.cli.ImagePull(ctx, img, dockertypes.ImagePullOptions{Platform: PlatformFrom(ctx)})
 	if err != nil {
 		return fmt.Errorf("pull %s: %w", img, err)
 	}
@@ -174,14 +178,15 @@ func formatBytes(b int64) string {
 }
 
 func (d *DockerEngine) ImageExists(ctx context.Context, img string) (bool, error) {
-	_, _, err := d.cli.ImageInspectWithRaw(ctx, img)
+	inspect, _, err := d.cli.ImageInspectWithRaw(ctx, img)
 	if err != nil {
 		if client.IsErrNotFound(err) {
 			return false, nil
 		}
 		return false, err
 	}
-	return true, nil
+	// A local image of another platform does not satisfy the requested one.
+	return platformMatches(ctx, inspect.Os, inspect.Architecture, inspect.Variant, true), nil
 }
 
 // LocalImageID returns the local image ID, or "" when the image is absent.
@@ -195,6 +200,9 @@ func (d *DockerEngine) LocalImageID(ctx context.Context, img string) (string, er
 	}
 	if inspect.ID == "" {
 		return "", fmt.Errorf("inspect image %q returned an empty ID; image may be retained", img)
+	}
+	if !platformMatches(ctx, inspect.Os, inspect.Architecture, inspect.Variant, true) {
+		return "", nil
 	}
 	return inspect.ID, nil
 }
@@ -316,6 +324,7 @@ func (d *DockerEngine) startService(ctx context.Context, name string, svc *confi
 	// Build mounts. Named volumes are stack-scoped and created with ownership
 	// labels; external volumes are mounted as-is.
 	mounts := make([]mount.Mount, 0, len(volumes))
+	var tmpfsMap map[string]string
 	for _, v := range volumes {
 		source := v.Source
 		if v.Type == "volume" {
@@ -336,6 +345,27 @@ func (d *DockerEngine) startService(ctx context.Context, name string, svc *confi
 			mt = mount.TypeBind
 		case "tmpfs":
 			mt = mount.TypeTmpfs
+			opts := tmpfsOptions(v)
+			// The mount API of this Docker version cannot clear noexec, nosuid
+			// or nodev, nor express mode 0: such mounts use HostConfig.Tmpfs,
+			// which takes mount options and applies the engine's noexec, nosuid
+			// and nodev defaults before them.
+			if !(opts.NoExec && opts.NoSuid && opts.NoDev) || (opts.Mode != nil && *opts.Mode == 0) {
+				if tmpfsMap == nil {
+					tmpfsMap = map[string]string{}
+				}
+				tmpfsMap[v.Target] = strings.Join(opts.EngineOptions(), ",")
+				continue
+			}
+			m := mount.Mount{Type: mt, Target: v.Target}
+			if opts.Size > 0 || opts.Mode != nil {
+				m.TmpfsOptions = &mount.TmpfsOptions{SizeBytes: opts.Size}
+				if opts.Mode != nil {
+					m.TmpfsOptions.Mode = os.FileMode(*opts.Mode)
+				}
+			}
+			mounts = append(mounts, m)
+			continue
 		}
 		mounts = append(mounts, mount.Mount{
 			Type:     mt,
@@ -390,6 +420,7 @@ func (d *DockerEngine) startService(ctx context.Context, name string, svc *confi
 	if svc.User != "" {
 		containerCfg.User = svc.User
 	}
+	containerCfg.WorkingDir = svc.WorkingDir
 	if svc.HealthCheck != nil {
 		containerCfg.Healthcheck = toDockerHealthCheck(svc.HealthCheck)
 	}
@@ -414,6 +445,14 @@ func (d *DockerEngine) startService(ctx context.Context, name string, svc *confi
 		RestartPolicy: container.RestartPolicy{Name: container.RestartPolicyMode(svc.Restart)},
 		CapAdd:        strslice.StrSlice(svc.CapAdd),
 		Resources:     hostResources,
+		Tmpfs:         tmpfsMap,
+
+		ReadonlyRootfs: svc.ReadOnlyRootFilesystem,
+		GroupAdd:       groupEntries(svc),
+		ExtraHosts:     extraHostEntries(svc),
+	}
+	if l := svc.Logging; l != nil {
+		hostCfg.LogConfig = container.LogConfig{Type: l.Driver, Config: l.Options()}
 	}
 	resolvedNets, err := svc.ResolveNetworks(stackName, name)
 	if err != nil {
@@ -462,7 +501,12 @@ func (d *DockerEngine) startService(ctx context.Context, name string, svc *confi
 		}
 	}
 
-	resp, err := d.cli.ContainerCreate(ctx, containerCfg, hostCfg, netCfg, nil, containerName)
+	var platform *ocispec.Platform
+	if svc.Platform != "" {
+		os, arch, variant := config.SplitPlatform(svc.Platform)
+		platform = &ocispec.Platform{OS: os, Architecture: arch, Variant: variant}
+	}
+	resp, err := d.cli.ContainerCreate(ctx, containerCfg, hostCfg, netCfg, platform, containerName)
 	if err != nil {
 		return "", fmt.Errorf("create %s: outcome may be unknown; container %q may be retained: %w", name, containerName, err)
 	}
@@ -687,10 +731,44 @@ func (d *DockerEngine) InspectConfig(ctx context.Context, name string) (*LiveCon
 		res.PidsLimit = *info.HostConfig.Resources.PidsLimit
 	}
 
+	platform := ""
+	if info.Image != "" {
+		image, _, err := d.cli.ImageInspectWithRaw(ctx, info.Image)
+		switch {
+		case err == nil:
+			platform = livePlatform(image.Os, image.Architecture, image.Variant, true)
+		case !client.IsErrNotFound(err):
+			return nil, err
+		}
+	}
+	tmpfs := parseDockerTmpfs(info.HostConfig.Tmpfs)
+	for _, m := range info.HostConfig.Mounts {
+		if m.Type != mount.TypeTmpfs {
+			continue
+		}
+		opts := config.TmpfsOptions{NoExec: true, NoSuid: true, NoDev: true}
+		if m.TmpfsOptions != nil {
+			opts.Size = m.TmpfsOptions.SizeBytes
+			if mode := int(m.TmpfsOptions.Mode); mode != 0 {
+				opts.Mode = &mode
+			}
+		}
+		tmpfs = append(tmpfs, LiveTmpfs{Target: m.Target, Options: opts})
+	}
+	sortedTmpfs(tmpfs)
+
 	return &LiveConfig{
 		HostConfigKnown: true,
 		Privileged:      info.HostConfig.Privileged,
-		HasTmpfs:        len(info.HostConfig.Tmpfs) > 0,
+		HasTmpfs:        len(tmpfs) > 0,
+		ReadOnlyRootFS:  info.HostConfig.ReadonlyRootfs,
+		GroupAdd:        slices.Clone([]string(info.HostConfig.GroupAdd)),
+		Platform:        platform,
+		WorkingDir:      info.Config.WorkingDir,
+		ExtraHosts:      slices.Clone(info.HostConfig.ExtraHosts),
+		LogDriver:       info.HostConfig.LogConfig.Type,
+		LogOptions:      maps.Clone(info.HostConfig.LogConfig.Config),
+		Tmpfs:           tmpfs,
 		PIDMode:         string(info.HostConfig.PidMode), IPCMode: string(info.HostConfig.IpcMode), UTSMode: string(info.HostConfig.UTSMode), CgroupNSMode: string(info.HostConfig.CgroupnsMode),
 		HasDevices:    len(info.HostConfig.Devices) > 0 || len(info.HostConfig.DeviceRequests) > 0 || len(info.HostConfig.DeviceCgroupRules) > 0,
 		MountsKnown:   true,

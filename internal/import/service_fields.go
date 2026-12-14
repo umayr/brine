@@ -14,12 +14,30 @@ type serviceFields struct {
 	labels              map[string]string
 	user, restart       string
 	resources           resourceFields
+	process             processFields
 }
 
 func parseServiceFields(m map[string]*yaml.Node) (serviceFields, error) {
 	var f serviceFields
 	for key, dst := range map[string]*[]string{"command": &f.command, "entrypoint": &f.entrypoint} {
 		if n := m[key]; n != nil {
+			// Only command accepts the shell form, which Compose splits into words.
+			if key == "command" && n.Kind == yaml.ScalarNode && n.Tag == "!!str" {
+				words, err := splitShellCommand(n.Value)
+				if err != nil {
+					return f, problem(n, err.Error())
+				}
+				for _, w := range words {
+					if err := checkTemplate(w); err != nil {
+						return f, problem(n, "command: "+strings.TrimPrefix(err.Error(), "invalid interpolation: "))
+					}
+				}
+				if words[0] == "" {
+					return f, problem(n, "first argument must not be empty")
+				}
+				*dst = words
+				continue
+			}
 			v, err := stringVector(n, key)
 			if err != nil {
 				return f, err
@@ -91,7 +109,10 @@ func parseServiceFields(m map[string]*yaml.Node) (serviceFields, error) {
 		}
 	}
 	var err error
-	f.resources, err = parseResourceFields(m)
+	if f.resources, err = parseResourceFields(m); err != nil {
+		return f, err
+	}
+	f.process, err = parseProcessFields(m)
 	return f, err
 }
 
@@ -141,6 +162,7 @@ func (f serviceFields) apply(s *config.Service) {
 	s.User = f.user
 	s.Restart = f.restart
 	f.resources.apply(s)
+	f.process.apply(s)
 }
 
 func (f serviceFields) render(b *strings.Builder) {
@@ -181,6 +203,7 @@ func (f serviceFields) render(b *strings.Builder) {
 		b.WriteByte('\n')
 	}
 	f.resources.render(b)
+	f.process.render(b)
 }
 
 func renderStringVector(b *strings.Builder, a []string) {
