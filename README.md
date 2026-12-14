@@ -430,6 +430,25 @@ differs from the image it is running (for example after `dill pull` or a moved
 tag). `missing` only pulls when the image is absent; `never` uses the local image
 as-is.
 
+### Names and identifiers
+
+Identifiers are typed in the schema too, so a typo fails at evaluation:
+
+- Stack `name`, and service, job and volume keys: a letter or digit, then
+  letters, digits, `_`, `.` or `-` (at most 255 characters). Omit `name` to
+  derive one.
+- `containerName` and volume `name`: the same characters, at least 2 long.
+- `image`: a reference without whitespace (`nginx:1.27`, `ghcr.io/org/app@sha256:…`).
+- `user`: `name` or `uid`, optionally `:group` or `:gid`.
+- `environment` keys: non-empty, without `=`. `labels` keys: non-empty; the
+  `dill.` prefix is reserved and rejected at validation.
+- `entrypoint`: a non-empty list with a non-empty executable. `command`: a
+  non-empty list (omit it to keep the image command).
+- `networkOwner` and network attachment names and aliases: declared names;
+  aliases are distinct.
+- Secrets: lowercase names, targets under `/run/secrets/`, `mode` `0o400` or
+  `0o440`, each secret granted once per service.
+
 ### Volumes
 
 Optional project declarations separate **ownership** from mount access. The `VolumeOwnership` enum is `"managed" | "external"`. For example, inside `config`:
