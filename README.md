@@ -572,7 +572,7 @@ Security fields (Services; Jobs take `capDrop` and `noNewPrivileges`):
 
 ```pkl
 capDrop { "ALL" }                  // capabilities to drop, or "ALL"
-capAdd { "NET_BIND_SERVICE" }      // added back after capDrop is applied
+capAdd { "NET_ADMIN" }             // added back after capDrop is applied
 noNewPrivileges = true             // the engine's no-new-privileges option
 pidMode = "host"                   // host PID namespace; needs --allow-privileged
 ```

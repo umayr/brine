@@ -28,7 +28,7 @@ func TestDillSecurityFields(t *testing.T) {
 	// Drop everything, add one capability back, and forbid privilege gain.
 	f.write(t, `
       capDrop { "ALL" }
-      capAdd { "NET_BIND_SERVICE" }
+      capAdd { "NET_ADMIN" }
       noNewPrivileges = true`)
 	runDill(t, true, bin, "-f", f.cfg, "--timeout", testTimeout(), "up")
 	inspect := func(format string) string {
@@ -43,8 +43,8 @@ func TestDillSecurityFields(t *testing.T) {
 		t.Fatalf("SecurityOpt = %s", opts)
 	}
 	// Runtime evidence from inside the container, not only inspect.
-	if bnd := f.status(t, "CapBnd"); strings.TrimLeft(bnd, "0") != "400" {
-		t.Fatalf("CapBnd = %q, want only NET_BIND_SERVICE (0x400)", bnd)
+	if bnd := f.status(t, "CapBnd"); strings.TrimLeft(bnd, "0") != "1000" {
+		t.Fatalf("CapBnd = %q, want only NET_ADMIN (0x1000)", bnd)
 	}
 	if nnp := f.status(t, "NoNewPrivs"); nnp != "1" {
 		t.Fatalf("NoNewPrivs = %q", nnp)
