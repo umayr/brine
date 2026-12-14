@@ -110,7 +110,11 @@ func TestEffectiveContainerNameCollision(t *testing.T) {
 			if tc.name == "derived" {
 				container = derivedStackName(path) + "_web"
 			}
-			body := fmt.Sprintf("amends %q\nconfig { name = %q; services { [\"web\"] { image = \"x\" }; [\"other\"] { image = \"x\"; containerName = %q } } }\n", filepath.ToSlash(schema), tc.configName, container)
+			name := ""
+			if tc.configName != "" {
+				name = fmt.Sprintf("name = %q; ", tc.configName)
+			}
+			body := fmt.Sprintf("amends %q\nconfig { %sservices { [\"web\"] { image = \"x\" }; [\"other\"] { image = \"x\"; containerName = %q } } }\n", filepath.ToSlash(schema), name, container)
 			if err := os.WriteFile(path, []byte(body), 0600); err != nil {
 				t.Fatal(err)
 			}
