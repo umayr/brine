@@ -23,6 +23,37 @@ typealias MountTarget = AbsolutePath(this != "/")
 /// characters, starting with a letter or digit, then letters, digits, `_`, `.` or `-`.
 typealias ResourceName = String(length <= 255, matches(Regex(#"[A-Za-z0-9][A-Za-z0-9_.-]*"#)))
 
+/// An engine object name (container or volume): 2 to 255 characters, starting
+/// with a letter or digit, then letters, digits, `_`, `.` or `-`.
+typealias EngineName = String(length <= 255, matches(Regex(#"[A-Za-z0-9][A-Za-z0-9_.-]+"#)))
+
+/// An image reference such as `nginx:1.27`, `ghcr.io/org/app@sha256:...`. No
+/// whitespace; the engine parses the full grammar.
+typealias ImageReference = String(matches(Regex(#"[^\s\x00]+"#)))
+
+/// A process user: a name or numeric ID, optionally followed by `:group`.
+typealias ProcessUser = String(matches(Regex(#"[^:\s\x00]+(:[^:\s\x00]+)?"#)))
+
+/// An environment variable name: non-empty, without `=` or NUL. Dots and dashes
+/// are allowed because the engines accept them.
+typealias EnvName = String(!isEmpty, !contains("="), !contains("\u{0}"))
+
+/// A container or volume label key: non-empty, without NUL. Keys starting with
+/// `dill.` are reserved for Dill and rejected at validation (exit code 2).
+typealias LabelKey = String(!isEmpty, !contains("\u{0}"))
+
+/// A command-line argument: any string without NUL.
+typealias Arg = String(!contains("\u{0}"))
+
+/// A secret name: a lowercase letter, then up to 62 lowercase letters, digits or `-`.
+typealias SecretName = String(matches(Regex(#"[a-z][a-z0-9-]{0,62}"#)))
+
+/// A secret file path under /run/secrets/.
+typealias SecretTarget = AbsolutePath(startsWith("/run/secrets/"))
+
+/// A POSIX user or group ID.
+typealias PosixId = Int(isBetween(0, 2147483647))
+
 typealias IPv4 =
   String(
     matches(Regex(#"((25[0-5]|2[0-4]\d|1\d\d|[1-9]?\d)\.){3}(25[0-5]|2[0-4]\d|1\d\d|[1-9]?\d)"#)),
@@ -112,15 +143,17 @@ class HealthCheck {
 }
 
 class SecretRequirement {
-  name: String
+  name: SecretName
 }
 
 class SecretGrant {
-  name: String
-  target: String
-  uid: Int = 0
-  gid: Int = 0
-  mode: Int = 256
+  /// A name declared in `DillConfig.secrets`.
+  name: SecretName
+  target: SecretTarget
+  uid: PosixId = 0
+  gid: PosixId = 0
+  /// File mode: owner read-only (0o400, the default) or owner and group read (0o440).
+  mode: Int(this == 0o400 || this == 0o440) = 0o400
 }
 
 typealias UpChange = "create" | "replace" | "createOrReplace"
@@ -149,11 +182,12 @@ class LifecycleHooks {
 }
 
 class Job {
-  image: String
-  command: List<String>
-  user: String?
+  image: ImageReference
+  /// Executable followed by its arguments. The executable must not be blank.
+  command: List<Arg>(!isEmpty, !first.isBlank)
+  user: ProcessUser?
   pullPolicy: "always" | "missing" | "never" = "missing"
-  environment: Mapping<String, String>?
+  environment: Mapping<EnvName, String>?
   /// Services that must be running first. Names of declared services; distinct.
   dependsOn: Listing<ResourceName>(isDistinct)?
 
@@ -190,17 +224,18 @@ typealias NetworkOwnership = "managed" | "external"
 /// already exist on the target; Dill never creates, modifies or deletes them.
 class Network {
   /// Declaration name referenced by `Service.networks[].network`. Must be unique.
-  name: String
+  /// "default" is reserved for the implicit per-stack network.
+  name: ResourceName(this != "default")
 
   ownership: NetworkOwnership = "managed"
 
   /// Engine network name. Defaults to `name` for external networks and to
   /// `<stack>_<name>` for managed ones. A managed network with a fixed
   /// `engineName` is still created and reused only with matching Dill labels.
-  engineName: String?
+  engineName: ResourceName(!List("bridge", "host", "none", "default").contains(this))?
 
   /// Managed networks support only "bridge" (the default). Not allowed on external networks.
-  driver: String?
+  driver: "bridge"?
 
   /// Create the managed network without external connectivity. Not allowed on
   /// external networks. An existing network that differs is refused, never
@@ -212,11 +247,11 @@ class Network {
 class NetworkAttachment {
   /// A declared network name, or the reserved name "default" for the implicit
   /// per-stack network (engine name `<stack>`), which needs no declaration.
-  network: String
+  network: ResourceName
 
   /// Extra DNS aliases on this network. Managed networks also resolve the
-  /// service name; external networks only resolve the aliases listed here.
-  aliases: Listing<String> = new {}
+  /// service name; external networks only resolve the aliases listed here. Distinct.
+  aliases: Listing<ResourceName>(isDistinct) = new {}
 }
 
 /// Linux capability names accepted by `capAdd`, without the CAP_ prefix.
@@ -284,28 +319,33 @@ class CpuRange {
 
 class Service {
   hooks: LifecycleHooks?
-  image: String
-  secrets: Listing<SecretGrant> = new {}
-  containerName: String?
+  image: ImageReference
+  /// Secrets to mount. Each secret may appear once.
+  secrets: Listing<SecretGrant>(isDistinctBy((g) -> g.name)) = new {}
+  /// Fixed container name. Defaults to `<stack>_<service>`.
+  containerName: EngineName?
   restart: "no" | "always" | "on-failure" | "unless-stopped" = "no"
   pullPolicy: "always" | "missing" | "never" = "missing"
-  environment: Mapping<String, String>?
+  environment: Mapping<EnvName, String>?
   /// Volume, bind and tmpfs mounts. Targets must be distinct. Volume mounts
   /// refer to declarations in `DillConfig.volumes`.
   mounts: Listing<Mount>(isDistinctBy((m) -> m.target))?
 
   /// Container ports, optionally published on the host.
   ports: Listing<Port>?
-  labels: Mapping<String, String>?
+  labels: Mapping<LabelKey, String>?
   /// Services this service waits for. Each service may appear once.
   dependsOn: Listing<Dependency>(isDistinctBy((d) -> d.service))?
-  entrypoint: List<String>?
-  command: List<String>?
+  /// Executable followed by its arguments; replaces the image entrypoint.
+  entrypoint: List<Arg>(!isEmpty, !first.isEmpty)?
+  /// Arguments passed to the entrypoint; replaces the image command.
+  command: List<Arg>(!isEmpty)?
   /// Engine network mode: "bridge", "host" or "none". "host" and "none" cannot be
   /// combined with `ports`, `networks` or `networkOwner`. Use `networks` to join
   /// named networks and `networkOwner` to share another service's namespace.
   networkMode: ("bridge" | "host" | "none")?
-  networkOwner: String? // ordinary deployment: join this stack service by its inspected container ID
+  /// Share the network namespace of this service in the same stack.
+  networkOwner: ResourceName?
 
   /// Networks to attach to. When omitted, the service joins the implicit
   /// per-stack network; add the reserved attachment "default" to keep it next
@@ -313,7 +353,7 @@ class Service {
   networks: Listing<NetworkAttachment>?
   /// Container health probe. See `HealthCheck`.
   healthcheck: HealthCheck?
-  user: String?
+  user: ProcessUser?
   init: Boolean?
 
   /// Run with full host privileges. Requires `--allow-privileged` and a verified
@@ -354,21 +394,23 @@ class Service {
 typealias VolumeOwnership = "managed" | "external"
 class Volume {
   ownership: VolumeOwnership = "managed"
-  name: String?
-  driver: String?
-  driverOptions: Mapping<String, String>?
-  labels: Mapping<String, String>?
+  /// Engine volume name. Required for external volumes.
+  name: EngineName?
+  /// Volume driver (a plugin name for non-local drivers). Managed volumes only.
+  driver: String(!isBlank)?
+  driverOptions: Mapping<String(!isEmpty), String>?
+  labels: Mapping<LabelKey, String>?
 }
 
 class DillConfig {
-  volumes: Mapping<String, Volume> = new {}
+  volumes: Mapping<ResourceName, Volume> = new {}
   networks: Listing<Network> = new {}
   /// Stack name used for container labels and network naming.
   /// When omitted, a deterministic adjective-animal name is derived from the config file path.
-  name: String?
-  secrets: Listing<SecretRequirement> = new {}
-  jobs: Mapping<String, Job> = new {}
-  services: Mapping<String, Service>
+  name: ResourceName?
+  secrets: Listing<SecretRequirement>(isDistinctBy((r) -> r.name)) = new {}
+  jobs: Mapping<ResourceName, Job> = new {}
+  services: Mapping<ResourceName, Service>
   /// Specify the container engine to use for this deployment
   engine: "podman" | "docker" = "podman"
 }

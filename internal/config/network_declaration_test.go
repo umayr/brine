@@ -209,7 +209,7 @@ func TestNetworksActualPkl(t *testing.T) {
 		"duplicate decl": {`networks { new Network { name = "a" }; new Network { name = "a" } }
   services { ["web"] { image = "x" } }`, `duplicate network declaration "a"`},
 		"bad driver": {`networks { new Network { name = "a"; driver = "macvlan" } }
-  services { ["web"] { image = "x" } }`, `unsupported driver "macvlan"`},
+  services { ["web"] { image = "x" } }`, `"macvlan"`},
 		"with mode": {`networks { new Network { name = "a" } }
   services { ["web"] { image = "x"; networkMode = "host"; networks = new Listing { new NetworkAttachment { network = "a" } } } }`, `cannot be combined`},
 		"bad ownership": {`networks { new Network { name = "a"; ownership = "other" } }
