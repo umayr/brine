@@ -111,7 +111,8 @@ def main():
 
         def expect(method, path, token, code, data=None, journal=None, discard=False):
             status, headers, body = request(method, path, token, data, journal, discard)
-            require(status == code, f"{method} {path} gave {status}, expected {code}")
+            # Agent error bodies are fixed one-line messages without fixture values.
+            require(status == code, f"{method} {path} gave {status}, expected {code}: " + (body[:120].decode("ascii", "replace").strip() if status >= 400 else ""))
             require(headers.get("Cache-Control") == "no-store", "agent response not no-store")
             return headers, json.loads(body) if body and code < 300 else None
 
@@ -146,14 +147,17 @@ def main():
                 agent = None
 
         def image(tag):
-            docker("image", "pull", "docker.io/library/alpine:" + tag)
-            digests = docker("image", "inspect", "--format", "{{range .RepoDigests}}{{println .}}{{end}}", "alpine:" + tag).splitlines()
+            # Prepared updates accept image-only services, so the fixture image's own
+            # default command must keep running. Alpine's exits at once, which raced
+            # the engine's State.Running readiness check and made the seed flake.
+            docker("image", "pull", "docker.io/library/nginx:" + tag)
+            digests = docker("image", "inspect", "--format", "{{range .RepoDigests}}{{println .}}{{end}}", "nginx:" + tag).splitlines()
             for d in digests:
                 digest = d.split("@", 1)[-1]
                 if re.fullmatch(r"sha256:[0-9a-f]{64}", digest):
-                    ref = "docker.io/library/alpine@" + digest
+                    ref = "docker.io/library/nginx@" + digest
                     return ref, docker("image", "inspect", "--format", "{{.Id}}", ref)
-            raise RuntimeError("Alpine fixture did not resolve to a local digest")
+            raise RuntimeError("Fixture image did not resolve to a local digest")
 
         def upload(ref):
             src = f'amends "dill.pkl"\nconfig {{ name = "{stack}"; engine = "docker"; services {{ ["web"] {{ image = "{ref}"; pullPolicy = "never" }} }} }}\n'.encode()
@@ -169,8 +173,8 @@ def main():
             return got
 
         try:
-            old_ref, old_image = image("3.19")
-            new_ref, new_image = image("3.20")
+            old_ref, old_image = image("1.28-alpine")
+            new_ref, new_image = image("1.29-alpine")
             require(old_ref != new_ref and old_image != new_image, "fixture must replace actual image content")
             start(False)
             _, value = expect("GET", "/v1/deploy/journal", deploy, 200)
@@ -198,6 +202,9 @@ def main():
                 codes = [e.get("code") for e in seed.get("errors") or [] if isinstance(e, dict)]
                 print(f"seed outcome: state={seed.get('state')} effects={seed.get('effects')} "
                       f"sameRequest={seed.get('requestId') == before} errors={codes}", flush=True)
+                # Enumerated engine state only: an exited fixture is a fixture bug, not an agent failure.
+                print("seed container state: " + docker("container", "ls", "--all", "--filter", "label=dill.stack=" + stack,
+                                                       "--format", "{{.Status}}"), flush=True)
             require(seed["requestId"] == before and seed["state"] == "succeeded", "seed did not establish managed ownership")
             old_id, seen_old_image = container()
             require(seen_old_image == old_image, "wrong managed seed image")
