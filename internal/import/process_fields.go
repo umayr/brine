@@ -26,6 +26,7 @@ type processFields struct {
 	capDrop         []string
 	noNewPrivileges bool
 	pidHost         bool
+	hostname        string
 }
 
 func parseProcessFields(m map[string]*yaml.Node) (processFields, error) {
@@ -62,6 +63,16 @@ func parseProcessFields(m map[string]*yaml.Node) (processFields, error) {
 			return f, problem(n, "working_dir must be a canonical absolute path")
 		}
 		f.workingDir = v
+	}
+	if n := m["hostname"]; n != nil {
+		v, err := literal(n, "hostname")
+		if err != nil {
+			return f, err
+		}
+		if !config.ValidHostname(v) || len(v) > 64 {
+			return f, problem(n, "hostname must be dot-separated RFC 1123 labels of at most 64 characters")
+		}
+		f.hostname = v
 	}
 	if n := m["extra_hosts"]; n != nil {
 		if f.extraHosts, err = parseExtraHosts(n); err != nil {
@@ -479,12 +490,16 @@ func (f processFields) apply(s *config.Service) {
 	s.GroupAdd, s.Platform, s.WorkingDir = f.groupAdd, f.platform, f.workingDir
 	s.ExtraHosts, s.Logging = f.extraHosts, f.logging
 	s.CapDrop, s.NoNewPrivileges = f.capDrop, f.noNewPrivileges
+	s.Hostname = f.hostname
 	if f.pidHost {
 		s.PidMode = "host"
 	}
 }
 
 func (f processFields) render(b *strings.Builder) {
+	if f.hostname != "" {
+		fmt.Fprintf(b, "      hostname = %s\n", pklString(f.hostname))
+	}
 	if f.capDrop != nil {
 		b.WriteString("      capDrop {")
 		for i, c := range f.capDrop {

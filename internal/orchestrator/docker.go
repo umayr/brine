@@ -367,12 +367,16 @@ func (d *DockerEngine) startService(ctx context.Context, name string, svc *confi
 			mounts = append(mounts, m)
 			continue
 		}
-		mounts = append(mounts, mount.Mount{
+		m := mount.Mount{
 			Type:     mt,
 			Source:   source,
 			Target:   v.Target,
 			ReadOnly: v.ReadOnly,
-		})
+		}
+		if v.Propagation != "" {
+			m.BindOptions = &mount.BindOptions{Propagation: mount.Propagation(v.Propagation)}
+		}
+		mounts = append(mounts, m)
 	}
 
 	for _, secret := range secrets {
@@ -421,6 +425,7 @@ func (d *DockerEngine) startService(ctx context.Context, name string, svc *confi
 		containerCfg.User = svc.User
 	}
 	containerCfg.WorkingDir = svc.WorkingDir
+	containerCfg.Hostname = svc.NormalizedHostname()
 	if svc.HealthCheck != nil {
 		containerCfg.Healthcheck = toDockerHealthCheck(svc.HealthCheck)
 	}
@@ -511,7 +516,7 @@ func (d *DockerEngine) startService(ctx context.Context, name string, svc *confi
 	}
 	resp, err := d.cli.ContainerCreate(ctx, containerCfg, hostCfg, netCfg, platform, containerName)
 	if err != nil {
-		return "", fmt.Errorf("create %s: outcome may be unknown; container %q may be retained: %w", name, containerName, err)
+		return "", propagationRejected(name, volumes, fmt.Errorf("create %s: outcome may be unknown; container %q may be retained: %w", name, containerName, err))
 	}
 	// A prepared replacement must stop on the first uncertain response.
 	// In particular, do not delete its new container to compensate for start.
@@ -525,7 +530,7 @@ func (d *DockerEngine) startService(ctx context.Context, name string, svc *confi
 		removeFailed = nil
 	}
 	if err := startCreated(ctx, ctx, name, containerName, resp.ID, func() error {
-		return d.cli.ContainerStart(ctx, resp.ID, container.StartOptions{})
+		return propagationRejected(name, volumes, d.cli.ContainerStart(ctx, resp.ID, container.StartOptions{}))
 	}, removeFailed); err != nil {
 		if retainOnFailure {
 			return resp.ID, err
@@ -698,12 +703,16 @@ func (d *DockerEngine) InspectConfig(ctx context.Context, name string) (*LiveCon
 		if m.Type == "volume" && m.Name != "" {
 			source = m.Name
 		}
-		volumes = append(volumes, config.VolumeMount{
+		vm := config.VolumeMount{
 			Type:     string(m.Type),
 			Source:   source,
 			Target:   m.Destination,
 			ReadOnly: !m.RW,
-		})
+		}
+		if m.Type == mount.TypeBind {
+			vm.Propagation = string(m.Propagation)
+		}
+		volumes = append(volumes, vm)
 	}
 
 	// Labels: strip dill.* system labels.
@@ -768,6 +777,7 @@ func (d *DockerEngine) InspectConfig(ctx context.Context, name string) (*LiveCon
 		CapDrop:         normalizeCaps(info.HostConfig.CapDrop),
 		CapDropKnown:    true,
 		NoNewPrivileges: parseNoNewPrivileges(info.HostConfig.SecurityOpt),
+		Hostname:        info.Config.Hostname,
 		GroupAdd:        slices.Clone([]string(info.HostConfig.GroupAdd)),
 		Platform:        platform,
 		WorkingDir:      info.Config.WorkingDir,

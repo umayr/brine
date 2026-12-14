@@ -68,6 +68,9 @@ type Service struct {
 	CapDrop         []string `json:"capDrop"`
 	NoNewPrivileges bool     `json:"noNewPrivileges"`
 	PidMode         string   `json:"pidMode"` // "" or "host"
+
+	// Hostname is the container hostname; empty lets the engine choose.
+	Hostname string `json:"hostname"`
 }
 
 // Port mirrors the Pkl Port class.
@@ -87,6 +90,9 @@ type Mount struct {
 	Source   *string `json:"source,omitempty"`
 	Target   string  `json:"target"`
 	ReadOnly bool    `json:"readOnly,omitempty"`
+
+	// Bind mounts only; empty is the engine default (rprivate).
+	Propagation string `json:"propagation,omitempty"`
 
 	// Tmpfs mounts only. Size is in bytes; Mode is the permission value; a nil
 	// flag is the schema default (true).

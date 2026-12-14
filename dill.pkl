@@ -135,7 +135,18 @@ class BindMount {
   /// Absolute container path other than "/". Must be unique within `mounts`.
   target: MountTarget
   readOnly: Boolean = false
+
+  /// How mounts under the source propagate between host and container.
+  /// Omit for the engine default, which is "rprivate" (no propagation).
+  /// "shared", "rshared", "slave" and "rslave" need the host source to be on a
+  /// shared mount; an engine that cannot provide that rejects the request
+  /// before the container is created. "rslave" lets host mounts appear in the
+  /// container (the cAdvisor and node-exporter `/:/host:ro,rslave` pattern).
+  propagation: BindPropagation?
 }
+
+/// Bind mount propagation modes. The `r` modes apply to the whole mount tree.
+typealias BindPropagation = "private" | "rprivate" | "shared" | "rshared" | "slave" | "rslave"
 
 /// An in-memory filesystem. Dill always sets the exec, suid and dev flags
 /// explicitly, so both engines mount it identically.
@@ -441,6 +452,12 @@ class Service {
   entrypoint: List<Arg>(!isEmpty, !first.isEmpty)?
   /// Arguments passed to the entrypoint; replaces the image command.
   command: List<Arg>(!isEmpty)?
+  /// Container hostname: dot-separated RFC 1123 labels, at most 64 characters
+  /// in total (the Linux limit). Omit to let the engine use the container ID.
+  /// Cannot be combined with `networkMode = "host"` or `networkOwner`, which
+  /// share the host's or another container's hostname.
+  hostname: Hostname(length <= 64, networkMode != "host", networkOwner == null)?
+
   /// Engine network mode: "bridge", "host" or "none". "host" and "none" cannot be
   /// combined with `ports`, `networks` or `networkOwner`. Use `networks` to join
   /// named networks and `networkOwner` to share another service's namespace.

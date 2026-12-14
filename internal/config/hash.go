@@ -49,10 +49,15 @@ func serviceHashPayload(stackName, name string, svc *Service) ([]byte, error) {
 		Target   string
 		ReadOnly bool
 		Tmpfs    *TmpfsOptions `json:",omitempty"`
+		// Omitted when unset or the engine default so existing hashes stay stable.
+		Propagation string `json:",omitempty"`
 	}
 	hashVolumes := make([]hashVolume, len(resolved))
 	for i, v := range resolved {
 		hashVolumes[i] = hashVolume{Type: v.Type, Source: v.Source, Target: v.Target, ReadOnly: v.ReadOnly}
+		if p := v.EffectivePropagation(); p != "" && p != DefaultBindPropagation {
+			hashVolumes[i].Propagation = p
+		}
 		// Default tmpfs options are omitted so existing services keep their hash.
 		if v.Tmpfs != nil && !v.Tmpfs.IsDefault() {
 			hashVolumes[i].Tmpfs = v.Tmpfs
@@ -124,6 +129,8 @@ func serviceHashPayload(stackName, name string, svc *Service) ([]byte, error) {
 		CapDrop         []string `json:",omitempty"`
 		NoNewPrivileges bool     `json:",omitempty"`
 		PidMode         string   `json:",omitempty"`
+
+		Hostname string `json:",omitempty"`
 	}{
 		Name:          name,
 		Image:         svc.Image,
@@ -159,6 +166,8 @@ func serviceHashPayload(stackName, name string, svc *Service) ([]byte, error) {
 		CapDrop:         svc.NormalizedCapDrop(),
 		NoNewPrivileges: svc.NoNewPrivileges,
 		PidMode:         svc.PidMode,
+
+		Hostname: svc.NormalizedHostname(),
 	}
 	b, err := json.Marshal(payload)
 	if err != nil {

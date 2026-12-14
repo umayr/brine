@@ -346,6 +346,7 @@ func (p *PodmanEngine) startService(ctx context.Context, name string, svc *confi
 	}
 	s.Groups = groupEntries(svc)
 	s.WorkDir = svc.WorkingDir
+	s.Hostname = svc.NormalizedHostname()
 	s.HostAdd = extraHostEntries(svc)
 	if svc.Platform != "" {
 		s.ImageOS, s.ImageArch, s.ImageVariant = config.SplitPlatform(svc.Platform)
@@ -475,10 +476,10 @@ func (p *PodmanEngine) startService(ctx context.Context, name string, svc *confi
 
 	res, err := containers.CreateWithSpec(p.operationContext(ctx), s, nil)
 	if err != nil {
-		return "", fmt.Errorf("create %s: outcome may be unknown; container %q may be retained: %w", name, containerName, err)
+		return "", propagationRejected(name, volumes, fmt.Errorf("create %s: outcome may be unknown; container %q may be retained: %w", name, containerName, err))
 	}
 	if err := startCreated(ctx, ctx, name, containerName, res.ID, func() error {
-		return containers.Start(p.operationContext(ctx), res.ID, nil)
+		return propagationRejected(name, volumes, containers.Start(p.operationContext(ctx), res.ID, nil))
 	}, func(cleanupCtx context.Context, id string) error {
 		force := true
 		result, err := containers.Remove(p.operationContext(cleanupCtx), id, &containers.RemoveOptions{Force: &force})
@@ -751,12 +752,16 @@ func (p *PodmanEngine) InspectConfig(ctx context.Context, name string) (*LiveCon
 		if m.Type == "volume" && m.Name != "" {
 			source = m.Name
 		}
-		volumes = append(volumes, config.VolumeMount{
+		vm := config.VolumeMount{
 			Type:     m.Type,
 			Source:   source,
 			Target:   m.Destination,
 			ReadOnly: !m.RW,
-		})
+		}
+		if m.Type == "bind" {
+			vm.Propagation = m.Propagation
+		}
+		volumes = append(volumes, vm)
 	}
 
 	// Labels: strip dill.* system labels.
@@ -842,7 +847,7 @@ func (p *PodmanEngine) InspectConfig(ctx context.Context, name string) (*LiveCon
 		noNewPrivileges                bool
 		logDriver, logSize, workingDir string
 		tmpfs                          []LiveTmpfs
-		platform                       string
+		platform, hostname             string
 	)
 	if data.HostConfig != nil {
 		readOnly = data.HostConfig.ReadonlyRootfs
@@ -865,6 +870,7 @@ func (p *PodmanEngine) InspectConfig(ctx context.Context, name string) (*LiveCon
 	}
 	if data.Config != nil {
 		workingDir = data.Config.WorkingDir
+		hostname = data.Config.Hostname
 	}
 	if data.Image != "" {
 		image, err := images.GetImage(p.operationContext(ctx), data.Image, nil)
@@ -882,6 +888,7 @@ func (p *PodmanEngine) InspectConfig(ctx context.Context, name string) (*LiveCon
 		// end up dropped, not the request ("ALL" becomes a list, and dropping a
 		// capability that is not a default is not listed), so it is not comparable.
 		NoNewPrivileges: noNewPrivileges,
+		Hostname:        hostname,
 		GroupAdd:        groupAdd,
 		Platform:        platform,
 		WorkingDir:      workingDir,
@@ -1086,10 +1093,14 @@ func toSpecPortMapping(pb config.PortBinding) (nettypes.PortMapping, error) {
 }
 
 func volumeOptions(vm config.VolumeMount) []string {
+	var opts []string
 	if vm.ReadOnly {
-		return []string{"ro"}
+		opts = append(opts, "ro")
 	}
-	return nil
+	if vm.Type == "bind" && vm.Propagation != "" {
+		opts = append(opts, vm.Propagation)
+	}
+	return opts
 }
 
 func (p *PodmanEngine) PreviewResources(ctx context.Context, stack string, names []string) ([]PreviewResource, error) {
