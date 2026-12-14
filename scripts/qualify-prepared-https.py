@@ -156,7 +156,7 @@ def main():
             raise RuntimeError("Alpine fixture did not resolve to a local digest")
 
         def upload(ref):
-            src = f'amends "dill.pkl"\nconfig {{ name = "{stack}"; engine = "docker"; services {{ ["web"] {{ image = "{ref}"; pullPolicy = "never" }} }} }}\n'.encode()
+            src = f'amends "dill.pkl"\nconfig {{ name = "{stack}"; engine = "docker"; services {{ ["web"] {{ image = "{ref}"; pullPolicy = "never"; command = List("sleep", "300") }} }} }}\n'.encode()
             files = [{"path": path, "bytes": base64.b64encode(data).decode(), "length": len(data), "sha256": hashlib.sha256(data).hexdigest()}
                      for path, data in (("compose.pkl", src), ("dill.pkl", schema))]
             _, row = expect("POST", "/v1/snapshots", deploy, 201, {"schema": "dill.snapshot.v1", "entrypoint": "compose.pkl", "files": files})
@@ -198,6 +198,9 @@ def main():
                 codes = [e.get("code") for e in seed.get("errors") or [] if isinstance(e, dict)]
                 print(f"seed outcome: state={seed.get('state')} effects={seed.get('effects')} "
                       f"sameRequest={seed.get('requestId') == before} errors={codes}", flush=True)
+                # Enumerated engine state only: an exited fixture is a fixture bug, not an agent failure.
+                print("seed container state: " + docker("container", "ls", "--all", "--filter", "label=dill.stack=" + stack,
+                                                       "--format", "{{.Status}}"), flush=True)
             require(seed["requestId"] == before and seed["state"] == "succeeded", "seed did not establish managed ownership")
             old_id, seen_old_image = container()
             require(seen_old_image == old_image, "wrong managed seed image")
