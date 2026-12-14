@@ -36,6 +36,7 @@ const (
 	cmdPort                  = "port"
 	cmdTop                   = "top"
 	cmdCp                    = "cp"
+	cmdCutover               = "cutover"
 )
 
 const cmdProtocolRun = "run"

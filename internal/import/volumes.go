@@ -1,7 +1,9 @@
 package importer
 
 import (
+	"fmt"
 	"path"
+	"sort"
 	"strings"
 
 	"github.com/umayr/dill/internal/config"
@@ -277,4 +279,62 @@ func parseShortBind(n *yaml.Node) (mount, error) {
 		}
 	}
 	return mount{source: src, target: dst, readOnly: ro}, nil
+}
+
+// pinNote records how a managed Compose volume was turned into an external
+// reference, for the comment rendered above its declaration.
+type pinNote struct {
+	engine  string
+	dropped []string
+}
+
+func (n pinNote) render(b *strings.Builder) {
+	fmt.Fprintf(b, "    // Pins the existing Compose volume %s: retained by Dill, never created, modified or removed.\n", n.engine)
+	if len(n.dropped) > 0 {
+		fmt.Fprintf(b, "    // Compose settings dropped because external volumes cannot set them: %s.\n", strings.Join(n.dropped, ", "))
+	}
+}
+
+// pinVolumes rewrites every Compose-managed declaration as an external
+// reference to the volume Compose created: its explicit name, or
+// <project>_<key> by Compose's naming rule. It never inspects an engine.
+func pinVolumes(declarations map[string]config.VolumeDeclaration, project string) (map[string]pinNote, error) {
+	pinned := make(map[string]pinNote)
+	names := map[string]bool{}
+	for _, d := range declarations {
+		if d.Ownership == config.VolumeExternal {
+			names[d.Name] = true
+		}
+	}
+	keys := make([]string, 0, len(declarations))
+	for key := range declarations {
+		keys = append(keys, key)
+	}
+	sort.Strings(keys)
+	for _, key := range keys {
+		d := declarations[key]
+		if d.Ownership != config.VolumeManaged {
+			continue
+		}
+		note := pinNote{engine: d.Name}
+		if note.engine == "" {
+			note.engine = project + "_" + key
+		}
+		if names[note.engine] {
+			return nil, fmt.Errorf("compose: pinned volume names collide")
+		}
+		names[note.engine] = true
+		if d.Driver != "" {
+			note.dropped = append(note.dropped, "driver")
+		}
+		if len(d.DriverOptions) > 0 {
+			note.dropped = append(note.dropped, "driver_opts")
+		}
+		if len(d.Labels) > 0 {
+			note.dropped = append(note.dropped, "labels")
+		}
+		declarations[key] = config.VolumeDeclaration{Ownership: config.VolumeExternal, Name: note.engine}
+		pinned[key] = note
+	}
+	return pinned, nil
 }

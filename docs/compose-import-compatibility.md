@@ -51,6 +51,8 @@ Top-level `volumes:` declarations are imported:
 
 A plain managed volume (`key: {}` or `key: null`) has the same engine name as Compose's (`<project>_<key>`) when `name:` is set. If Compose already created it, `dill up` mounts the existing volume and its data without adding Dill labels, and teardown retains it as unowned. A managed volume with a fixed `name`, `driver`, `driver_opts` or `labels` is reused only when its Dill ownership labels and settings match; otherwise `dill up` stops with "ownership or labels differ; retained". To mark a Compose volume as shared rather than stack-scoped, declare it `ownership = "external"` with `name = "<project>_<key>"`.
 
+`dill-import compose --compose-project NAME --pin-volumes` does this for every Compose-managed volume: each becomes `ownership = "external"` with its explicit `name:` or `<project>_<key>` (Compose's rule; the project defaults to the top-level `name:` and is required otherwise). `driver`, `driver_opts` and `labels` are dropped because external volumes cannot set them, and a comment on the declaration says so. The names are computed, not inspected; `dill cutover` verifies them against the engine. See [Compose-to-Dill cutover](cutover.md).
+
 ## Networks
 
 Service `networks:` as a list (`[back, shared]`) or a mapping (`back: {aliases: [db]}`; a null value means no aliases) maps to `networks = new Listing { new NetworkAttachment { ... } }`. Top-level `networks:` maps to `config.networks`:
