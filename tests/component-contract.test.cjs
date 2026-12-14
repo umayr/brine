@@ -227,16 +227,16 @@ test('new file fields assign untrusted names as DOM values, never HTML', () => {
   assert.equal(fields.textarea.innerHTML, undefined);
 });
 
-test('editor completions follow the Dill 0.20 schema', () => {
+test('editor completions follow the Dill 0.21 schema', () => {
   const source = read('internal/web/assets/editor.js');
   const termsBlock = source.match(/const pklTerms = \[([\s\S]*?)\];/);
   assert.ok(termsBlock, 'missing editor completion terms');
   const terms = [...termsBlock[1].matchAll(/'([^']+)'/g)].map(match => match[1]);
-  for (const field of ['dependsOn', 'pullPolicy', 'containerName', 'networkMode', 'capAdd', 'hostIp', 'readOnly', 'mounts', 'startPeriod', 'memLimit', 'memReservation', 'cpus', 'cpuShares', 'pidsLimit', 'readOnlyRootFilesystem', 'groupAdd', 'platform', 'workingDir', 'extraHosts', 'logging']) {
-    assert.ok(terms.includes(field), `missing Dill 0.20 field ${field}`);
+  for (const field of ['dependsOn', 'pullPolicy', 'containerName', 'networkMode', 'capAdd', 'hostIp', 'readOnly', 'mounts', 'startPeriod', 'memLimit', 'memReservation', 'cpus', 'cpuShares', 'pidsLimit', 'readOnlyRootFilesystem', 'groupAdd', 'platform', 'workingDir', 'extraHosts', 'logging', 'capDrop', 'noNewPrivileges', 'pidMode', 'propagation', 'hostname']) {
+    assert.ok(terms.includes(field), `missing Dill 0.21 field ${field}`);
   }
   for (const cls of ['Port', 'VolumeMount', 'BindMount', 'TmpfsMount', 'Dependency', 'ExecTest', 'ShellTest', 'NoTest', 'UpHook', 'DownHook', 'Device', 'CpuRange', 'ExtraHost', 'JsonFileLogging', 'LocalLogging', 'JournaldLogging', 'NoLogging']) {
-    assert.ok(terms.includes(cls), `missing Dill 0.20 class ${cls}`);
+    assert.ok(terms.includes(cls), `missing Dill 0.21 class ${cls}`);
   }
   for (const obsolete of ['externalVolume', 'beforeCreate', 'afterCreate', 'beforeUpdate', 'afterUpdate', 'depends_on', 'pull_policy', 'container_name', 'network_mode', 'cap_add', 'host_ip', 'read_only', 'external_volume', 'start_period', 'resources', 'working_dir', 'entrypoint', 'networks', 'secrets']) {
     assert.ok(!terms.includes(obsolete), `unsupported completion ${obsolete}`);
