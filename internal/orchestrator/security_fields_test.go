@@ -103,7 +103,7 @@ func TestSecurityFieldInspect(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		if !reflect.DeepEqual(live.CapDrop, []string{"ALL", "NET_RAW"}) || !live.NoNewPrivileges || live.PIDMode != "host" {
+		if !reflect.DeepEqual(live.CapDrop, []string{"ALL", "NET_RAW"}) || !live.CapDropKnown || !live.NoNewPrivileges || live.PIDMode != "host" {
 			t.Errorf("docker %s: %+v", secOpt, live)
 		}
 	}
@@ -119,7 +119,7 @@ func TestSecurityFieldInspect(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !reflect.DeepEqual(live.CapDrop, []string{"ALL"}) || !live.NoNewPrivileges || live.PIDMode != "host" {
+	if live.CapDrop != nil || live.CapDropKnown || !live.NoNewPrivileges || live.PIDMode != "host" {
 		t.Errorf("podman: %+v", live)
 	}
 	// Absent or other options are not no-new-privileges.

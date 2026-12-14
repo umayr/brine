@@ -69,6 +69,7 @@ type LiveConfig struct {
 	LogSizeText     string            `json:",omitempty"` // Podman: the rounded max log size it reports
 	Tmpfs           []LiveTmpfs       `json:",omitempty"` // explicit tmpfs mounts
 	CapDrop         []string          `json:",omitempty"` // capability names without the CAP_ prefix
+	CapDropKnown    bool              `json:",omitempty"` // CapDrop is as configured: Docker only, Podman reports the expanded default set
 	NoNewPrivileges bool              `json:",omitempty"` // no-new-privileges security option
 
 	// InspectedName is authoritative SDK evidence, never the requested lookup.

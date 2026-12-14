@@ -766,6 +766,7 @@ func (d *DockerEngine) InspectConfig(ctx context.Context, name string) (*LiveCon
 		HasTmpfs:        len(tmpfs) > 0,
 		ReadOnlyRootFS:  info.HostConfig.ReadonlyRootfs,
 		CapDrop:         normalizeCaps(info.HostConfig.CapDrop),
+		CapDropKnown:    true,
 		NoNewPrivileges: parseNoNewPrivileges(info.HostConfig.SecurityOpt),
 		GroupAdd:        slices.Clone([]string(info.HostConfig.GroupAdd)),
 		Platform:        platform,

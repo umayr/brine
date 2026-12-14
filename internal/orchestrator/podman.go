@@ -838,7 +838,6 @@ func (p *PodmanEngine) InspectConfig(ctx context.Context, name string) (*LiveCon
 	var (
 		readOnly                       bool
 		groupAdd, extraHosts           []string
-		capDrop                        []string
 		noNewPrivileges                bool
 		logDriver, logSize, workingDir string
 		tmpfs                          []LiveTmpfs
@@ -847,7 +846,6 @@ func (p *PodmanEngine) InspectConfig(ctx context.Context, name string) (*LiveCon
 	if data.HostConfig != nil {
 		readOnly = data.HostConfig.ReadonlyRootfs
 		groupAdd = slices.Clone(data.HostConfig.GroupAdd)
-		capDrop = normalizeCaps(data.HostConfig.CapDrop)
 		noNewPrivileges = parseNoNewPrivileges(data.HostConfig.SecurityOpt)
 		extraHosts = slices.Clone(data.HostConfig.ExtraHosts)
 		if data.HostConfig.LogConfig != nil {
@@ -879,7 +877,9 @@ func (p *PodmanEngine) InspectConfig(ctx context.Context, name string) (*LiveCon
 	return &LiveConfig{
 		HostConfigKnown: data.Config != nil && data.HostConfig != nil,
 		ReadOnlyRootFS:  readOnly,
-		CapDrop:         capDrop,
+		// CapDrop is left unset: Podman reports the default capabilities that
+		// end up dropped, not the request ("ALL" becomes a list, and dropping a
+		// capability that is not a default is not listed), so it is not comparable.
 		NoNewPrivileges: noNewPrivileges,
 		GroupAdd:        groupAdd,
 		Platform:        platform,

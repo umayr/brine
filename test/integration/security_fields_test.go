@@ -34,7 +34,9 @@ func TestDillSecurityFields(t *testing.T) {
 	inspect := func(format string) string {
 		return runEngine(t, env.engine, "inspect", "--format", format, f.stack+"_app")
 	}
-	if drop := inspect("{{json .HostConfig.CapDrop}}"); !strings.Contains(drop, "ALL") {
+	// Docker reports the request as given. Podman expands "ALL" into the list of
+	// default capabilities it dropped, so the runtime check below is the evidence.
+	if drop := inspect("{{json .HostConfig.CapDrop}}"); env.engine == "docker" && !strings.Contains(drop, "ALL") {
 		t.Fatalf("CapDrop = %s", drop)
 	}
 	if opts := inspect("{{json .HostConfig.SecurityOpt}}"); !strings.Contains(opts, "no-new-privileges") {
@@ -54,12 +56,17 @@ func TestDillSecurityFields(t *testing.T) {
 	f.write(t, `
       capDrop { "NET_RAW"; "MKNOD" }
       noNewPrivileges = true`)
-	if out := plan(); !strings.Contains(out, `"capDrop"`) {
-		t.Fatalf("expected capDrop drift: %s", out)
+	// Podman's inspect cannot be compared with capDrop, so only the config hash shows it there.
+	wantDrift := `"capDrop"`
+	if env.engine == "podman" {
+		wantDrift = `"config_hash"`
+	}
+	if out := plan(); !strings.Contains(out, wantDrift) {
+		t.Fatalf("expected %s drift: %s", wantDrift, out)
 	}
 	runDill(t, true, bin, "-f", f.cfg, "--timeout", testTimeout(), "up")
 	second := f.containerID(t)
-	if second == first || !strings.Contains(inspect("{{json .HostConfig.CapDrop}}"), "NET_RAW") {
+	if second == first || (env.engine == "docker" && !strings.Contains(inspect("{{json .HostConfig.CapDrop}}"), "NET_RAW")) {
 		t.Fatalf("capDrop change not applied: %s -> %s", first, second)
 	}
 	assertNoopPlan(t, bin, f.cfg, 1)

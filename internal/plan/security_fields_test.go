@@ -13,7 +13,7 @@ func securityFixture() *config.Service {
 
 func matchingSecurity(t *testing.T, svc *config.Service) *orchestrator.LiveConfig {
 	live := matching(t, svc)
-	live.CapDrop, live.NoNewPrivileges, live.PIDMode = svc.NormalizedCapDrop(), svc.NoNewPrivileges, svc.PidMode
+	live.CapDrop, live.CapDropKnown, live.NoNewPrivileges, live.PIDMode = svc.NormalizedCapDrop(), true, svc.NoNewPrivileges, svc.PidMode
 	return live
 }
 
@@ -48,10 +48,16 @@ func TestSecurityFieldDrift(t *testing.T) {
 	// Removing a field is drift too: the container still has it.
 	bare := &config.Service{Image: "app:1", BaseDir: "/b"}
 	live := matching(t, bare)
-	live.CapDrop, live.NoNewPrivileges, live.PIDMode = []string{"ALL"}, true, "host"
+	live.CapDrop, live.CapDropKnown, live.NoNewPrivileges, live.PIDMode = []string{"ALL"}, true, true, "host"
 	diffs, err := diffConfigs("app", bare, live, "", "stack")
 	if err != nil || fieldNames(diffs) != "capDrop,noNewPrivileges,pidMode" {
 		t.Fatalf("removal diffs = %+v, %v", diffs, err)
+	}
+	// Podman reports the expanded default set, which is not comparable: capDrop is skipped.
+	podman := matchingSecurity(t, svc)
+	podman.CapDrop, podman.CapDropKnown = []string{"CHOWN", "KILL"}, false
+	if diffs, err := diffConfigs("app", svc, podman, "", "stack"); err != nil || len(diffs) != 0 {
+		t.Errorf("unknown capDrop reports drift: %+v, %v", diffs, err)
 	}
 	// Engine spellings of the default PID namespace are not drift.
 	for _, mode := range []string{"", "private"} {
