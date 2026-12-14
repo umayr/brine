@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"github.com/umayr/brine/internal/agentclient"
+	"reflect"
 	"testing"
 )
 
@@ -35,7 +36,7 @@ func TestRemoteExecutionObservationDoesNotGrantReplayOrRewriteResults(t *testing
 	rpcErr := errors.New("transport")
 	run := func() (agentclient.DeploymentStatus, error) { calls++; return status, rpcErr }
 	got, e := h.observeTarget(context.Background(), ExecutionMetadata{}, run)
-	if got != status || e != rpcErr || calls != 1 || o.starts != 1 || o.finishes != 1 || !o.sent {
+	if !reflect.DeepEqual(got, status) || e != rpcErr || calls != 1 || o.starts != 1 || o.finishes != 1 || !o.sent {
 		t.Fatal("observer changed actual return or replayed")
 	}
 	o.deny = true

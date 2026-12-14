@@ -9,6 +9,8 @@ import (
 	"net/http"
 	"strings"
 	"time"
+	"unicode"
+	"unicode/utf8"
 )
 
 const (
@@ -26,6 +28,67 @@ type DeploymentStatus struct {
 	State       string `json:"state"`
 	Effects     string `json:"effects"`
 	OperationID string `json:"operationId,omitempty"`
+	// Errors is optional and only valid on a failed state. Agents that predate
+	// it omit the key.
+	Errors []StatusError `json:"errors,omitempty"`
+}
+
+// StatusError is one reason code and fixed message from a failed operation.
+type StatusError struct {
+	Code    string `json:"code"`
+	Message string `json:"message"`
+}
+
+const (
+	maxStatusErrors       = 8
+	maxStatusErrorCode    = 64
+	maxStatusErrorMessage = 200
+)
+
+// validStatusErrors accepts only the bounded shape Dill sends: 1 to 8 entries,
+// an upper-case code and a printable message of at most 200 bytes.
+func validStatusErrors(errs []StatusError) bool {
+	if len(errs) == 0 || len(errs) > maxStatusErrors {
+		return false
+	}
+	for _, e := range errs {
+		if e.Code == "" || len(e.Code) > maxStatusErrorCode || len(e.Message) > maxStatusErrorMessage || !utf8.ValidString(e.Message) {
+			return false
+		}
+		for i := 0; i < len(e.Code); i++ {
+			c := e.Code[i]
+			if !(c >= 'A' && c <= 'Z' || (i > 0 && (c >= '0' && c <= '9' || c == '_'))) {
+				return false
+			}
+		}
+		for _, r := range e.Message {
+			if !unicode.IsPrint(r) {
+				return false
+			}
+		}
+	}
+	return true
+}
+
+// validStatusErrorsFor reports whether the optional errors are acceptable for
+// this status: absent always, present only when the state is failed.
+func validStatusErrorsFor(s DeploymentStatus) bool {
+	return s.Errors == nil || (s.State == "failed" && validStatusErrors(s.Errors))
+}
+
+// canonicalStatusErrors checks the raw shape: an array of objects with exactly
+// the keys code and message, so case-insensitive aliases and extras are rejected.
+func canonicalStatusErrors(raw json.RawMessage) bool {
+	var items []map[string]json.RawMessage
+	if json.Unmarshal(raw, &items) != nil || items == nil {
+		return false
+	}
+	for _, item := range items {
+		if len(item) != 2 || item["code"] == nil || item["message"] == nil {
+			return false
+		}
+	}
+	return true
 }
 
 // canonicalDeploymentStatusKeys rejects case-insensitive struct field aliases.
@@ -40,6 +103,10 @@ func canonicalDeploymentStatusKeys(b []byte) bool {
 		case "action":
 			var action string
 			if json.Unmarshal(fields[key], &action) != nil || !validLifecycleAction(action) {
+				return false
+			}
+		case "errors":
+			if !canonicalStatusErrors(fields[key]) {
 				return false
 			}
 		case "requestId", "stack", "state", "effects", "operationId":
@@ -193,6 +260,9 @@ func (c *Client) deploymentStatus(ctx context.Context, epoch, id, stack, postPat
 		} else if v.Action != "" {
 			return empty, failure
 		}
+	}
+	if !validStatusErrorsFor(v) {
+		return empty, failure
 	}
 	op := v.OperationID
 	if op != "" && (!strings.HasPrefix(op, "op_") || !canonicalHex(strings.TrimPrefix(op, "op_"), 16)) {
