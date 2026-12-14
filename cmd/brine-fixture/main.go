@@ -65,7 +65,7 @@ func main() {
 		log.Fatal(err)
 	}
 	for _, name := range []string{"observability", "media", "homepage"} {
-		pkl := fmt.Sprintf("amends \"package://pkg.ushd.ca/dill@0.20.0#/dill.pkl\"\n\nconfig {\n  name = %q\n  engine = \"docker\"\n}\n", name)
+		pkl := fmt.Sprintf("amends \"package://pkg.ushd.ca/dill@0.21.0#/dill.pkl\"\n\nconfig {\n  name = %q\n  engine = \"docker\"\n}\n", name)
 		if _, err := st.Create(name, pkl); err != nil {
 			log.Fatal(err)
 		}

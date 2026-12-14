@@ -45,6 +45,7 @@ const pklTerms = [
   'readOnlyRootFilesystem', 'groupAdd', 'platform', 'workingDir', 'extraHosts',
   'logging', 'hostname', 'address', 'maxSize', 'maxFile', 'compress',
   'size', 'mode', 'noexec', 'nosuid', 'nodev',
+  'capDrop', 'noNewPrivileges', 'pidMode', 'propagation',
   'List', 'Mapping', 'Listing', 'new',
   'Port', 'VolumeMount', 'BindMount', 'TmpfsMount', 'Dependency',
   'ExecTest', 'ShellTest', 'NoTest', 'UpHook', 'DownHook', 'Device', 'CpuRange',
