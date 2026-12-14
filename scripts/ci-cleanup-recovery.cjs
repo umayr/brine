@@ -43,7 +43,7 @@ async function request(base, url, method, body) {
 async function main() {
   const zip = path.join(root, 'schema.zip');
   run('curl', ['-fsSL', '--connect-timeout', '15', '--max-time', '120', '--retry', '2', '-o', zip, 'https://github.com/umayr/dill/releases/download/v0.19.0/dill%400.19.0.zip']);
-  assert.equal(createHash('sha256').update(fs.readFileSync(zip)).digest('hex'), 'UPDATE_AFTER_RELEASE_dill-0.19.0.zip_sha256');
+  assert.equal(createHash('sha256').update(fs.readFileSync(zip)).digest('hex'), '502b40923984f46eddb8aeb68bfce4c7d598f654e380cdb96eea759089afa753');
   const schema = run('unzip', ['-p', zip, 'dill.pkl']);
   assert.ok(schema.length > 100);
   docker('image', 'inspect', 'brine:ci');

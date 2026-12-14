@@ -24,11 +24,11 @@ Use the binary and SHA-256 digest for your platform:
 
 | Release asset | SHA-256 |
 | --- | --- |
-| `dill-darwin-arm64` | `UPDATE_AFTER_RELEASE` |
-| `dill-darwin-amd64` | `UPDATE_AFTER_RELEASE` |
-| `dill-linux-amd64` | `UPDATE_AFTER_RELEASE` |
-| `dill-linux-arm64` | `UPDATE_AFTER_RELEASE` |
-| `dill@0.19.0.zip` | `UPDATE_AFTER_RELEASE` |
+| `dill-darwin-arm64` | `df9a02b9923a4b81463ed332c9e1f974ceb8771ef31328e3a4d6c25129be62d7` |
+| `dill-darwin-amd64` | `ee484a14d01379d7afe6c87b35d7c2205ce380810ca1c1f177a1af199d843a25` |
+| `dill-linux-amd64` | `033bd44373e28a9084de36161dd387baa499253f2130f650943eeadff8440efe` |
+| `dill-linux-arm64` | `6aa722b3256e5d946ca0cdbf48afd638eae84458065a4ffa28d4a76d9cc7291e` |
+| `dill@0.19.0.zip` | `502b40923984f46eddb8aeb68bfce4c7d598f654e380cdb96eea759089afa753` |
 
 From the Brine checkout, run:
 

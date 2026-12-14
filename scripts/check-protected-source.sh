@@ -22,7 +22,7 @@ mkdir workspace export home
 curl -fsSL --retry 3 https://github.com/umayr/dill/releases/download/v0.19.0/dill-linux-amd64 -o dill
 curl -fsSL --retry 3 https://github.com/apple/pkl/releases/download/0.31.1/pkl-linux-amd64 -o pkl
 sha256sum -c <<'SUMS'
-UPDATE_AFTER_RELEASE_dill-linux-amd64_sha256  dill
+033bd44373e28a9084de36161dd387baa499253f2130f650943eeadff8440efe  dill
 618f13955d755cafbfe8c9cba1d27635848cd49dbc6abffd398d2751db1231bf  pkl
 SUMS
 chmod 0555 dill pkl

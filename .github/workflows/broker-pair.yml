@@ -36,7 +36,7 @@ jobs:
         uses: actions/checkout@v4
         with:
           repository: umayr/dill
-          ref: v0.19.0
+          ref: 1d7d2df547d26d47ac2881704938f26ab91edfb8
           path: dill
           persist-credentials: false
       - uses: actions/setup-go@v5
@@ -58,8 +58,8 @@ jobs:
           mkdir -p bin
           curl -fsSL --retry 3 https://github.com/umayr/dill/releases/download/v0.19.0/dill-linux-amd64 -o bin/dill
           curl -fsSL --retry 3 'https://github.com/umayr/dill/releases/download/v0.19.0/dill%400.19.0.zip' -o schema.zip
-          echo 'UPDATE_AFTER_RELEASE_dill-linux-amd64_sha256  bin/dill' | sha256sum -c
-          echo 'UPDATE_AFTER_RELEASE_dill-0.19.0.zip_sha256  schema.zip' | sha256sum -c
+          echo '033bd44373e28a9084de36161dd387baa499253f2130f650943eeadff8440efe  bin/dill' | sha256sum -c
+          echo '502b40923984f46eddb8aeb68bfce4c7d598f654e380cdb96eea759089afa753  schema.zip' | sha256sum -c
           test "$(unzip -Z1 schema.zip)" = dill.pkl
           unzip -p schema.zip dill.pkl > released-dill.pkl
           cmp dill.pkl released-dill.pkl
