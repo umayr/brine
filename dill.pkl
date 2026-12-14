@@ -55,7 +55,11 @@ typealias Platform =
 typealias Hostname =
   String(
     length <= 253,
-    matches(Regex(#"[A-Za-z0-9]([A-Za-z0-9-]{0,61}[A-Za-z0-9])?(\.[A-Za-z0-9]([A-Za-z0-9-]{0,61}[A-Za-z0-9])?)*"#)),
+    matches(
+      Regex(
+        #"[A-Za-z0-9]([A-Za-z0-9-]{0,61}[A-Za-z0-9])?(\.[A-Za-z0-9]([A-Za-z0-9-]{0,61}[A-Za-z0-9])?)*"#,
+      ),
+    ),
   )
 
 /// A container port, optionally published on the host.

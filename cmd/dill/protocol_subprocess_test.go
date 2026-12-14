@@ -574,8 +574,8 @@ func TestProtocolSubprocessUnsupportedTransport(t *testing.T) {
 }
 func TestProtocolCapsBytesUnchanged(t *testing.T) {
 	for engine, want := range map[string]string{
-		"docker": "{\"engine\":\"docker\",\"devices\":true,\"unpublishedPorts\":true,\"networkModes\":null}\n",
-		"podman": "{\"engine\":\"podman\",\"devices\":false,\"unpublishedPorts\":false,\"networkModes\":[\"host\",\"none\"]}\n",
+		"docker": "{\"engine\":\"docker\",\"devices\":true,\"unpublishedPorts\":true,\"networkModes\":null,\"logDrivers\":[\"json-file\",\"local\",\"journald\",\"none\"],\"logRotation\":true}\n",
+		"podman": "{\"engine\":\"podman\",\"devices\":false,\"unpublishedPorts\":false,\"networkModes\":[\"host\",\"none\"],\"logDrivers\":[\"json-file\",\"journald\",\"none\"],\"logRotation\":false}\n",
 	} {
 		out, _, err := captureCommand(t, "", func() error { return run([]string{"caps", "--engine", engine}) })
 		if err != nil || out != want {
