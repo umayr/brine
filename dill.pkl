@@ -468,7 +468,10 @@ class Service {
 
   /// Linux capabilities to drop, or "ALL" to drop every capability before
   /// `capAdd` is applied. Distinct, and no capability may also be in `capAdd`.
-  capDrop: Listing<DroppedCapability>(isDistinct, capAdd == null || capAdd!!.toList().toSet().intersect(this.toList().toSet()).isEmpty)?
+  capDrop: Listing<DroppedCapability>(
+    isDistinct,
+    capAdd == null || capAdd!!.toList().toSet().intersect(this.toList().toSet()).isEmpty,
+  )?
 
   /// Prevent the process from gaining privileges through setuid binaries or
   /// file capabilities (the `no-new-privileges` security option).
