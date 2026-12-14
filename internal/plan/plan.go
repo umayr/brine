@@ -988,6 +988,18 @@ func diffProcessFields(svc *config.Service, live *orchestrator.LiveConfig) []Fie
 	if want := svc.NormalizedGroups(); !stringSetsEqual(want, live.GroupAdd) {
 		diffs = append(diffs, FieldDiff{Field: "groupAdd", Before: strings.Join(sortedStrings(live.GroupAdd), ","), After: strings.Join(want, ",")})
 	}
+	// Docker reports the dropped capabilities as given; Podman does not (see
+	// CapDropKnown), so capDrop changes there are caught by config_hash. The
+	// security option and PID mode are reported as given by both.
+	if want := svc.NormalizedCapDrop(); live.CapDropKnown && !slices.Equal(want, live.CapDrop) {
+		diffs = append(diffs, FieldDiff{Field: "capDrop", Before: strings.Join(live.CapDrop, ","), After: strings.Join(want, ",")})
+	}
+	if svc.NoNewPrivileges != live.NoNewPrivileges {
+		diffs = append(diffs, FieldDiff{Field: "noNewPrivileges", Before: fmt.Sprint(live.NoNewPrivileges), After: fmt.Sprint(svc.NoNewPrivileges)})
+	}
+	if (svc.PidMode == "host") != (live.PIDMode == "host") {
+		diffs = append(diffs, FieldDiff{Field: "pidMode", Before: pidModeText(live.PIDMode), After: pidModeText(svc.PidMode)})
+	}
 	var wantHosts, gotHosts []string
 	for _, h := range svc.NormalizedExtraHosts() {
 		wantHosts = append(wantHosts, h.Entry())
@@ -1014,6 +1026,14 @@ func diffProcessFields(svc *config.Service, live *orchestrator.LiveConfig) []Fie
 		}
 	}
 	return diffs
+}
+
+// pidModeText renders a PID mode, naming the engine default.
+func pidModeText(mode string) string {
+	if mode == "host" {
+		return "host"
+	}
+	return "private"
 }
 
 // platformMatchesLive compares the desired platform with an inspected one. A

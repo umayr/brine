@@ -108,7 +108,6 @@ func TestShortFormBindMounts(t *testing.T) {
 		"dollar":           "$HOME/a:/b",
 		"dollar braces":    "${D}:/b",
 		"non-canonical":    "/a/../b:/c",
-		"trailing slash":   "/a/:/b",
 		"relative target":  "/a:b",
 		"target clean":     "/a:/b/../c",
 		"missing target":   "/a",

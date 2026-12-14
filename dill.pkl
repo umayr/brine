@@ -236,6 +236,13 @@ class Job {
   /// Executable followed by its arguments. The executable must not be blank.
   command: List<Arg>(!isEmpty, !first.isBlank)
   user: ProcessUser?
+
+  /// Linux capabilities to drop, or "ALL". Distinct.
+  capDrop: Listing<DroppedCapability>(isDistinct)?
+
+  /// Prevent the process from gaining privileges through setuid binaries or
+  /// file capabilities (the `no-new-privileges` security option).
+  noNewPrivileges: Boolean = false
   pullPolicy: "always" | "missing" | "never" = "missing"
   environment: Mapping<EnvName, String>?
   /// Services that must be running first. Names of declared services; distinct.
@@ -304,7 +311,7 @@ class NetworkAttachment {
   aliases: Listing<ResourceName>(isDistinct) = new {}
 }
 
-/// Linux capability names accepted by `capAdd`, without the CAP_ prefix.
+/// Linux capability names accepted by `capAdd` and `capDrop`, without the CAP_ prefix.
 typealias Capability =
   "AUDIT_CONTROL"
     | "AUDIT_READ"
@@ -347,6 +354,10 @@ typealias Capability =
     | "SYS_TTY_CONFIG"
     | "SYSLOG"
     | "WAKE_ALARM"
+
+/// A capability to drop: a `Capability`, or "ALL" to drop every capability
+/// (capabilities in `capAdd` are then added back).
+typealias DroppedCapability = Capability | "ALL"
 
 /// Device cgroup permissions: any of r (read), w (write), m (mknod).
 typealias DevicePermissions = "r" | "w" | "m" | "rw" | "rm" | "wm" | "rwm"
@@ -454,6 +465,22 @@ class Service {
   /// SYS_RAWIO, SYS_PTRACE, BPF, PERFMON, MAC_ADMIN or DAC_READ_SEARCH requires
   /// the same authorization as `privileged = true` (`--allow-privileged`).
   capAdd: Listing<Capability>(isDistinct)?
+
+  /// Linux capabilities to drop, or "ALL" to drop every capability before
+  /// `capAdd` is applied. Distinct, and no capability may also be in `capAdd`.
+  capDrop: Listing<DroppedCapability>(
+    isDistinct,
+    capAdd == null || capAdd!!.toList().toSet().intersect(this.toList().toSet()).isEmpty,
+  )?
+
+  /// Prevent the process from gaining privileges through setuid binaries or
+  /// file capabilities (the `no-new-privileges` security option).
+  noNewPrivileges: Boolean = false
+
+  /// Share the host's PID namespace. This exposes every host process, so it
+  /// requires `--allow-privileged` and a verified local rootful Unix engine,
+  /// like `privileged = true`. Omit for a private PID namespace.
+  pidMode: "host"?
 
   /// Host devices to map into the container. Host paths must be absolute
   /// normalized paths under /dev/. Container paths must be distinct.

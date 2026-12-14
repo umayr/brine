@@ -51,11 +51,15 @@ func (s *Service) PrivilegeReason() string {
 	if c, ok := DangerousCapability(s.CapAdd); ok {
 		return "capAdd " + c
 	}
+	if s.PidMode == "host" {
+		return "pidMode = \"host\""
+	}
 	return ""
 }
 
 // RequiresPrivilege reports whether deploying the service needs the same
-// authorization as privileged = true: privileged itself or a dangerous capability.
+// authorization as privileged = true: privileged itself, a dangerous
+// capability or the host PID namespace.
 func (s *Service) RequiresPrivilege() bool { return s.PrivilegeReason() != "" }
 
 // Device mirrors the Pkl Device class.
@@ -260,6 +264,12 @@ func ValidateServiceFields(svc *Service) error {
 			return fmt.Errorf("capAdd %q is duplicated", c)
 		}
 		seen[c] = true
+	}
+	if err := validateCapDrop(svc.CapAdd, svc.CapDrop); err != nil {
+		return err
+	}
+	if svc.PidMode != "" && svc.PidMode != "host" {
+		return errors.New(`pidMode must be "host"`)
 	}
 	targets := map[string]bool{}
 	for _, d := range svc.Devices {

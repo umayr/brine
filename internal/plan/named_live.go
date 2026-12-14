@@ -38,6 +38,7 @@ func NormalizeLiveForSelection(live *orchestrator.LiveConfig) *orchestrator.Live
 	v.Networks = sortedSet(live.Networks)
 	v.CapAdd = sortedSet(live.CapAdd)
 	v.GroupAdd = sortedSet(live.GroupAdd)
+	v.CapDrop = sortedSet(live.CapDrop)
 	v.ExtraHosts = slices.Clone(live.ExtraHosts)
 	v.Tmpfs = slices.Clone(live.Tmpfs)
 	v.LogOptions = maps.Clone(live.LogOptions)

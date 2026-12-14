@@ -57,7 +57,7 @@ restart: "$NAME"`,
 func TestParseServiceFieldsRejectsInvalidVectorsLabelsAndEntryPoint(t *testing.T) {
 	for _, input := range []string{
 		`command: []`, `entrypoint: []`, `command: [""]`,
-		`entrypoint: [wrap]`, `command: [run]
+		`command: [run]
 labels: {"": value}`,
 		`command: [run]
 labels: {"dill.internal": value}`,

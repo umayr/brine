@@ -105,7 +105,7 @@ func DirectStartIDs(ctx context.Context, e Engine, stack string, services map[st
 		if _, marked := live.SystemLabels[SecretEnabledLabel]; marked {
 			return fail()
 		}
-		if _, dangerous := config.DangerousCapability(live.CapAdd); live.Privileged || dangerous {
+		if _, dangerous := config.DangerousCapability(live.CapAdd); live.Privileged || dangerous || live.PIDMode == "host" {
 			return nil, ErrPrivilegeDenied
 		}
 		ids[name] = live.ID
@@ -119,7 +119,7 @@ func DirectStartIDs(ctx context.Context, e Engine, stack string, services map[st
 		if _, marked := live.SystemLabels[SecretEnabledLabel]; marked {
 			return fail()
 		}
-		if _, dangerous := config.DangerousCapability(live.CapAdd); live.Privileged || dangerous {
+		if _, dangerous := config.DangerousCapability(live.CapAdd); live.Privileged || dangerous || live.PIDMode == "host" {
 			return nil, ErrPrivilegeDenied
 		}
 		ids[name] = live.ID

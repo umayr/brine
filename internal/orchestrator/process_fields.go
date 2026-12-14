@@ -70,6 +70,44 @@ func groupEntries(svc *config.Service) []string {
 	return out
 }
 
+// NoNewPrivilegesOption is the engine security option behind noNewPrivileges.
+const NoNewPrivilegesOption = "no-new-privileges"
+
+// securityOptions returns the security options Dill sets.
+func securityOptions(svc *config.Service) []string {
+	if svc.NoNewPrivileges {
+		return []string{NoNewPrivilegesOption}
+	}
+	return nil
+}
+
+// parseNoNewPrivileges reports whether inspected security options enable
+// no-new-privileges. Engines echo the option as given: "no-new-privileges",
+// "no-new-privileges=true" or "no-new-privileges:true".
+func parseNoNewPrivileges(opts []string) bool {
+	for _, o := range opts {
+		name, value, found := strings.Cut(o, "=")
+		if !found {
+			name, value, found = strings.Cut(o, ":")
+		}
+		if name != NoNewPrivilegesOption {
+			continue
+		}
+		return !found || value == "true"
+	}
+	return false
+}
+
+// normalizeCaps strips the CAP_ prefix some engines report and sorts the names.
+func normalizeCaps(in []string) []string {
+	var out []string
+	for _, c := range in {
+		out = append(out, strings.TrimPrefix(strings.ToUpper(c), "CAP_"))
+	}
+	sort.Strings(out)
+	return out
+}
+
 func extraHostEntries(svc *config.Service) []string {
 	var out []string
 	for _, h := range svc.NormalizedExtraHosts() {

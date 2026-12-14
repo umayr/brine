@@ -175,6 +175,8 @@ Configuration loading uses the lock when present and rejects stale, missing, or 
 
 The same authorization is required for services whose `capAdd` contains `SYS_ADMIN`, `SYS_MODULE`, `SYS_RAWIO`, `SYS_PTRACE`, `BPF`, `PERFMON`, `MAC_ADMIN` or `DAC_READ_SEARCH`, because each can grant host-level access. Without `--allow-privileged` the deployment is refused before the engine is opened and the error names the capability. Other capabilities in `capAdd` need no extra authorization.
 
+`pidMode = "host"` shares the host's PID namespace, so the container can see and signal every host process. It needs the same `--allow-privileged` authorization and is refused the same way, with an error that names `pidMode`. `capDrop` and `noNewPrivileges` only remove privileges and need no authorization.
+
 ### Export a local diagnostics bundle
 
 `dill diagnostics -f compose.pkl --output report.tar.gz` creates a new owner-only archive. It records versions, service states, configured health-check readiness and plan counts, not environment values, raw inspect results, project files or credentials. Unavailable observations remain unknown. To include an offline operation outcome, supply `--state-dir`, `--journal-id` and `--request-id` from the original request; an unavailable journal does not establish success.
@@ -565,6 +567,24 @@ Earlier string forms such as `"512m"` and `cpus = "0.5"` are no longer accepted.
 `Capability` type in `dill.pkl`). `devices` takes `Device` objects with a
 `hostPath` under `/dev/`, an optional `containerPath` and `permissions` (`r`,
 `w`, `m` or a combination; default `rwm`); Podman rejects devices.
+
+Security fields (Services; Jobs take `capDrop` and `noNewPrivileges`):
+
+```pkl
+capDrop { "ALL" }                  // capabilities to drop, or "ALL"
+capAdd { "NET_ADMIN" }             // added back after capDrop is applied
+noNewPrivileges = true             // the engine's no-new-privileges option
+pidMode = "host"                   // host PID namespace; needs --allow-privileged
+```
+
+`capDrop` takes distinct capability names (the same names as `capAdd`) or `"ALL"`.
+`capDrop { "ALL" }` with a `capAdd` list is valid, as on both engines; a specific
+capability in both lists is an error at evaluation. `noNewPrivileges` maps to the
+`no-new-privileges` security option and is read back from the inspected security
+options. There is deliberately no generic `securityOpt` field. `pidMode` accepts
+only `"host"`; omit it for the engine's private PID namespace. Removing any of
+these replaces the container. `capDrop` and `noNewPrivileges` are not available
+to disposable or broker profiles.
 
 Process, filesystem and logging fields:
 

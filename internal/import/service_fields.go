@@ -2,6 +2,7 @@ package importer
 
 import (
 	"fmt"
+	"slices"
 	"sort"
 	"strings"
 
@@ -45,9 +46,9 @@ func parseServiceFields(m map[string]*yaml.Node) (serviceFields, error) {
 			*dst = v
 		}
 	}
-	if f.entrypoint != nil && f.command == nil {
-		return f, problem(m["entrypoint"], "entrypoint requires an explicit command")
-	}
+	// An entrypoint without a command is accepted: Compose, Docker and Podman
+	// all reset the image command when the entrypoint is overridden, and Dill
+	// sends no command in that case.
 	if n := m["labels"]; n != nil {
 		f.labels = make(map[string]string)
 		switch n.Kind {
@@ -112,8 +113,15 @@ func parseServiceFields(m map[string]*yaml.Node) (serviceFields, error) {
 	if f.resources, err = parseResourceFields(m); err != nil {
 		return f, err
 	}
-	f.process, err = parseProcessFields(m)
-	return f, err
+	if f.process, err = parseProcessFields(m); err != nil {
+		return f, err
+	}
+	for _, c := range f.process.capDrop {
+		if slices.Contains(f.resources.capAdd, c) {
+			return f, problem(m["cap_drop"], "a capability cannot be in both cap_add and cap_drop")
+		}
+	}
+	return f, nil
 }
 
 // splitPair splits a list-form `KEY=value` entry on the first `=`. The key

@@ -64,6 +64,10 @@ type Service struct {
 	WorkingDir             string      `json:"workingDir"`
 	ExtraHosts             []ExtraHost `json:"extraHosts"`
 	Logging                *Logging    `json:"logging"`
+
+	CapDrop         []string `json:"capDrop"`
+	NoNewPrivileges bool     `json:"noNewPrivileges"`
+	PidMode         string   `json:"pidMode"` // "" or "host"
 }
 
 // Port mirrors the Pkl Port class.

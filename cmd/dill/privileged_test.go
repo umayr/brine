@@ -42,3 +42,26 @@ func TestDangerousCapabilityDeniedBeforeOpen(t *testing.T) {
 		}
 	}
 }
+
+func TestHostPidModeDeniedBeforeOpen(t *testing.T) {
+	cfg := testConfig()
+	for _, svc := range cfg.Services {
+		svc.PidMode = "host"
+	}
+	for _, opts := range []commandOptions{{}, {allowPrivileged: true}, {EngineSocketSet: true}, {allowPrivileged: true, EngineSocketSet: true, operation: &operationState{}}} {
+		err := runUpConfig(context.Background(), opts, cfg, nil, false, "", func(context.Context, *config.DillConfig) (orchestrator.Engine, error) {
+			t.Fatal("opened engine")
+			return nil, nil
+		})
+		if !errors.Is(err, orchestrator.ErrPrivilegeDenied) || !strings.Contains(err.Error(), "pidMode") || !strings.Contains(err.Error(), "--allow-privileged") {
+			t.Fatalf("got %v", err)
+		}
+	}
+}
+
+func TestCapDropAndNoNewPrivilegesNeedNoPrivilege(t *testing.T) {
+	svc := &config.Service{CapDrop: []string{"ALL"}, NoNewPrivileges: true}
+	if svc.RequiresPrivilege() {
+		t.Fatal("reducing privileges must not need --allow-privileged")
+	}
+}

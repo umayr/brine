@@ -50,7 +50,7 @@ func parseDependencies(n *yaml.Node) ([]dependencyEdge, error) {
 					if key == "required" {
 						policy.Optional = v.Value == "false"
 					} else if v.Value == "true" {
-						return nil, problem(v, "dependency restart on explicit Compose lifecycle operations is unsupported")
+						return nil, problem(v, "depends_on restart: true is unsupported: Dill has no lifecycle restart propagation between services; remove it")
 					}
 				}
 			}

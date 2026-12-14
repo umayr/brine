@@ -22,6 +22,10 @@ type processFields struct {
 	workingDir string
 	extraHosts []config.ExtraHost
 	logging    *config.Logging
+
+	capDrop         []string
+	noNewPrivileges bool
+	pidHost         bool
 }
 
 func parseProcessFields(m map[string]*yaml.Node) (processFields, error) {
@@ -69,7 +73,69 @@ func parseProcessFields(m map[string]*yaml.Node) (processFields, error) {
 			return f, err
 		}
 	}
+	if n := m["cap_drop"]; n != nil {
+		if f.capDrop, err = parseCapDrop(n); err != nil {
+			return f, err
+		}
+	}
+	if n := m["security_opt"]; n != nil {
+		if f.noNewPrivileges, err = parseSecurityOpt(n); err != nil {
+			return f, err
+		}
+	}
+	if n := m["pid"]; n != nil {
+		v, err := literal(n, "pid")
+		if err != nil || v != "host" {
+			return f, problem(n, `only pid: host is supported`)
+		}
+		f.pidHost = true
+	}
 	return f, nil
+}
+
+func parseCapDrop(n *yaml.Node) ([]string, error) {
+	if n.Kind != yaml.SequenceNode || len(n.Content) == 0 {
+		return nil, problem(n, "cap_drop must be a non-empty list of capability names")
+	}
+	var out []string
+	for _, item := range n.Content {
+		v, err := literal(item, "capability")
+		if err != nil {
+			return nil, err
+		}
+		c := strings.TrimPrefix(strings.ToUpper(v), "CAP_")
+		if c != config.CapDropAll && !slices.Contains(config.Capabilities, c) {
+			return nil, problem(item, "unsupported capability name")
+		}
+		if slices.Contains(out, c) {
+			return nil, problem(item, "duplicate capability")
+		}
+		out = append(out, c)
+	}
+	return out, nil
+}
+
+// parseSecurityOpt accepts only no-new-privileges. Every other option, and an
+// explicit false, is rejected so nothing is silently dropped.
+func parseSecurityOpt(n *yaml.Node) (bool, error) {
+	if n.Kind != yaml.SequenceNode || len(n.Content) == 0 {
+		return false, problem(n, "security_opt must be a non-empty list")
+	}
+	seen := false
+	for _, item := range n.Content {
+		v, err := literal(item, "security_opt entry")
+		if err != nil {
+			return false, err
+		}
+		if v != "no-new-privileges" && v != "no-new-privileges:true" {
+			return false, problem(item, `only security_opt "no-new-privileges" or "no-new-privileges:true" is supported; remove other options (seccomp, apparmor, label and no-new-privileges:false are not translated)`)
+		}
+		if seen {
+			return false, problem(item, "duplicate security_opt entry")
+		}
+		seen = true
+	}
+	return true, nil
 }
 
 func parseGroupAdd(n *yaml.Node) ([]config.GroupID, error) {
@@ -412,9 +478,29 @@ func (f processFields) apply(s *config.Service) {
 	}
 	s.GroupAdd, s.Platform, s.WorkingDir = f.groupAdd, f.platform, f.workingDir
 	s.ExtraHosts, s.Logging = f.extraHosts, f.logging
+	s.CapDrop, s.NoNewPrivileges = f.capDrop, f.noNewPrivileges
+	if f.pidHost {
+		s.PidMode = "host"
+	}
 }
 
 func (f processFields) render(b *strings.Builder) {
+	if f.capDrop != nil {
+		b.WriteString("      capDrop {")
+		for i, c := range f.capDrop {
+			if i > 0 {
+				b.WriteByte(';')
+			}
+			b.WriteString(" " + pklString(c))
+		}
+		b.WriteString(" }\n")
+	}
+	if f.noNewPrivileges {
+		b.WriteString("      noNewPrivileges = true\n")
+	}
+	if f.pidHost {
+		b.WriteString("      pidMode = \"host\"\n")
+	}
 	if f.readOnly != nil {
 		fmt.Fprintf(b, "      readOnlyRootFilesystem = %t\n", *f.readOnly)
 	}

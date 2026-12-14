@@ -242,10 +242,20 @@ func parseVolumeMount(n *yaml.Node, declarations map[string]config.VolumeDeclara
 		}
 		readOnly = mode == "ro"
 	}
+	target = trimTrailingSlashes(target)
 	if !path.IsAbs(target) || path.Clean(target) != target || strings.Contains(target, "\\") {
 		return bad()
 	}
 	return mount{source: source, target: target, readOnly: readOnly}, true, nil
+}
+
+// trimTrailingSlashes drops trailing slashes, which Compose ignores, except
+// from the root path itself.
+func trimTrailingSlashes(p string) string {
+	if t := strings.TrimRight(p, "/"); t != "" {
+		return t
+	}
+	return p
 }
 
 // parseShortBind reads a short-form bind mount, `/host:/container[:ro|rw]`.
@@ -265,6 +275,7 @@ func parseShortBind(n *yaml.Node) (mount, error) {
 		return mount{}, problem(n, "bind mount must be /host:/container[:ro|rw]")
 	}
 	src, dst := parts[0], parts[1]
+	src, dst = trimTrailingSlashes(src), trimTrailingSlashes(dst)
 	if !path.IsAbs(src) || path.Clean(src) != src || !path.IsAbs(dst) || path.Clean(dst) != dst {
 		return mount{}, problem(n, "bind paths must be canonical absolute paths")
 	}
