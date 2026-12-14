@@ -111,7 +111,8 @@ def main():
 
         def expect(method, path, token, code, data=None, journal=None, discard=False):
             status, headers, body = request(method, path, token, data, journal, discard)
-            require(status == code, f"{method} {path} gave {status}, expected {code}")
+            # Agent error bodies are fixed one-line messages without fixture values.
+            require(status == code, f"{method} {path} gave {status}, expected {code}: " + (body[:120].decode("ascii", "replace").strip() if status >= 400 else ""))
             require(headers.get("Cache-Control") == "no-store", "agent response not no-store")
             return headers, json.loads(body) if body and code < 300 else None
 
