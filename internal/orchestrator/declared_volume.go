@@ -63,20 +63,30 @@ func declared(ctx context.Context, e declarationAPI, name, stack string, d confi
 	if d.Ownership == config.VolumeExternal {
 		return "reuse external", nil
 	}
+	if err := checkManagedVolume(name, stack, d, v); err != nil {
+		return "", err
+	}
+	return "reuse managed", nil
+}
+
+// checkManagedVolume verifies that an existing volume carries the settings and
+// ownership labels a managed declaration requires.
+func checkManagedVolume(name, stack string, d config.VolumeDeclaration, v *volumeEvidence) error {
 	driver := d.Driver
 	if driver == "" {
 		driver = "local"
 	}
 	if v.driver != driver || !maps.Equal(v.opts, d.DriverOptions) {
-		return "", fmt.Errorf("volume %q settings differ; retained", name)
+		return fmt.Errorf("volume %q settings differ; retained", name)
 	}
 	for k, x := range declarationLabels(stack, d) {
 		if y, ok := v.labels[k]; !ok || x != y {
-			return "", fmt.Errorf("volume %q ownership or labels differ; retained", name)
+			return fmt.Errorf("volume %q ownership or labels differ; retained", name)
 		}
 	}
-	return "reuse managed", nil
+	return nil
 }
+
 func (d *DockerEngine) inspectDeclaration(ctx context.Context, name string) (*volumeEvidence, error) {
 	v, err := d.cli.VolumeInspect(ctx, name)
 	if client.IsErrNotFound(err) {

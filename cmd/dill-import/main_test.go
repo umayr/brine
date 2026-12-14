@@ -39,3 +39,23 @@ func TestImportRejectsShortWrites(t *testing.T) {
 		t.Fatalf("code=%d stderr=%s", code, stderr.String())
 	}
 }
+
+func TestImportPinVolumesFlags(t *testing.T) {
+	compose := "services: {web: {image: nginx, volumes: ['data:/d']}}\nvolumes: {data: {}}\n"
+	var out, stderr bytes.Buffer
+	if code := run([]string{"compose", "--pin-volumes", "--compose-project", "shop", "-"}, strings.NewReader(compose), &out, &stderr); code != 0 ||
+		!strings.Contains(out.String(), `name = "shop_data"`) || !strings.Contains(out.String(), `ownership = "external"`) || stderr.Len() != 0 {
+		t.Fatalf("code=%d out=%q stderr=%q", code, out.String(), stderr.String())
+	}
+	for _, tc := range []struct{ args []string }{
+		{[]string{"compose", "--pin-volumes", "-"}},
+		{[]string{"compose", "--compose-project", "Bad Name", "-"}},
+	} {
+		out.Reset()
+		stderr.Reset()
+		code := run(tc.args, strings.NewReader(compose), &out, &stderr)
+		if code != 2 || out.Len() != 0 || !strings.Contains(stderr.String(), "--compose-project") {
+			t.Fatalf("args=%v code=%d out=%q stderr=%q", tc.args, code, out.String(), stderr.String())
+		}
+	}
+}

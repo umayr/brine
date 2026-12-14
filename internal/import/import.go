@@ -5,6 +5,7 @@ package importer
 import (
 	"bytes"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"net"
@@ -48,6 +49,32 @@ type mount struct {
 // Unsupported or ambiguous features fail rather than being silently omitted.
 // schema is the explicitly selected Pkl amends URI/path. No imports are fetched.
 func Convert(r io.Reader, schema string) ([]byte, error) {
+	return ConvertWithOptions(r, schema, Options{})
+}
+
+// Options tune the translation.
+type Options struct {
+	// Project is the Compose project name the stack was deployed under. It
+	// defaults to the document's top-level name.
+	Project string
+	// PinVolumes emits every Compose-managed named volume as an external
+	// reference to the existing engine volume, so Dill retains it and never
+	// replaces it with an empty one.
+	PinVolumes bool
+}
+
+// ComposeProjectName matches the names Compose accepts for a project.
+var ComposeProjectName = regexp.MustCompile(`^[a-z0-9][a-z0-9_-]*$`)
+
+// ErrProjectRequired reports --pin-volumes without a project name.
+var ErrProjectRequired = errors.New("pinning volumes requires the Compose project name: pass --compose-project or set a top-level name")
+
+// ConvertWithOptions is Convert with explicit options. Nothing here touches an
+// engine: pinned names are computed with Compose's naming rule, not inspected.
+func ConvertWithOptions(r io.Reader, schema string, opts Options) ([]byte, error) {
+	if opts.Project != "" && !ComposeProjectName.MatchString(opts.Project) {
+		return nil, fmt.Errorf("invalid Compose project name")
+	}
 	if schema == "" || !utf8.ValidString(schema) || strings.ContainsAny(schema, "\r\n\x00") {
 		return nil, fmt.Errorf("invalid schema path")
 	}
@@ -96,6 +123,22 @@ func Convert(r io.Reader, schema string) ([]byte, error) {
 	if err != nil {
 		return nil, err
 	}
+	var pinned map[string]pinNote
+	if opts.PinVolumes {
+		project := opts.Project
+		if project == "" {
+			project = stack
+		}
+		if project == "" {
+			return nil, ErrProjectRequired
+		}
+		if !ComposeProjectName.MatchString(project) {
+			return nil, fmt.Errorf("invalid Compose project name")
+		}
+		if pinned, err = pinVolumes(declarations, project); err != nil {
+			return nil, err
+		}
+	}
 	networks, err := parseNetworks(root["networks"])
 	if err != nil {
 		return nil, err
@@ -122,7 +165,7 @@ func Convert(r io.Reader, schema string) ([]byte, error) {
 	if err := validateConverted(stack, services, declarations, networks); err != nil {
 		return nil, fmt.Errorf("compose: translated configuration failed Dill runtime validation")
 	}
-	return render(schema, stack, services, declarations, networks), nil
+	return render(schema, stack, services, declarations, networks, pinned), nil
 }
 
 // Validate the translated values using the same normalizers as Dill. This does
@@ -516,7 +559,7 @@ func portObject(spec string) config.Port {
 	return port
 }
 func pklString(s string) string { return `"` + pklEscape(s) + `"` }
-func render(schema, stack string, services map[string]service, declarations map[string]config.VolumeDeclaration, networks []config.NetworkDeclaration) []byte {
+func render(schema, stack string, services map[string]service, declarations map[string]config.VolumeDeclaration, networks []config.NetworkDeclaration, pinned map[string]pinNote) []byte {
 	var b strings.Builder
 	fmt.Fprintf(&b, "amends %s\n\nconfig {\n", pklString(schema))
 	if stack != "" {
@@ -610,6 +653,9 @@ func render(schema, stack string, services map[string]service, declarations map[
 		sort.Strings(volumeNames)
 		for _, n := range volumeNames {
 			d := declarations[n]
+			if note, ok := pinned[n]; ok {
+				note.render(&b)
+			}
 			renderVolume(&b, n, d)
 		}
 		b.WriteString("  }\n")

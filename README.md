@@ -215,6 +215,11 @@ does not fetch schemas, evaluate Pkl, contact an engine, or modify files itself.
 Its output uses the schema's default engine (currently Podman); select the
 appropriate engine before deploying.
 
+To move a running Compose stack, pass `--compose-project NAME --pin-volumes` so the
+existing named volumes are referenced as retained external volumes, then run the
+read-only `dill cutover` report before touching any container. See
+[Compose-to-Dill cutover](docs/cutover.md).
+
 The importer translates short-form `depends_on` to explicit `started` edges (not the readiness-aware `ready` default). Long-form edges can also wait for an explicit health check or successful completion. Native dependency objects can declare `required = false` and `onReplace = "restart"` or `"recreate"`. Ordinary `up` shows dependent actions when an owner is replaced; it refuses to disrupt an existing unselected consumer. A restart preserves the consumer container ID. An observed failed optional condition is reported as partial, not success. Successful consumers are retained; unknown engine state and deadlines are not optional. Ordinary configured stop and removal attempt selected dependents before their prerequisites. See the [dependency mapping and limits](docs/compose-import-compatibility.md#dependencies).
 
 The importer accepts explicit images, string-valued environment and label maps or `KEY=value` lists,

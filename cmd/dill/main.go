@@ -101,7 +101,7 @@ func main() {
 			fmt.Fprintln(os.Stderr, config.ErrSecretUnavailable.Error())
 		case errors.As(err, &pe):
 			// Protocol output is already complete or undeliverable; no prose.
-		case errors.Is(err, errPlanHasChanges) || errors.Is(err, errDoctorFoundIssues):
+		case errors.Is(err, errPlanHasChanges) || errors.Is(err, errDoctorFoundIssues) || errors.Is(err, errCutoverActionRequired):
 			// The command already rendered its result. The non-zero exit code
 			// is the machine-readable signal (plan drift / failing checks).
 		case errors.As(err, &ue):
@@ -116,6 +116,7 @@ func main() {
 // exitCodeFor returns the process exit code for a run() result: 0 for success,
 // 1 for an operational failure or detected drift/issues, and 2 for a usage
 // error (unknown command, bad flag, unknown service, and similar user errors).
+// dill cutover exits 3 when its report lists actions that must be taken first.
 func exitCodeFor(err error) int {
 	if err == nil {
 		return 0
@@ -123,6 +124,9 @@ func exitCodeFor(err error) int {
 	var pe protocolExit
 	if errors.As(err, &pe) {
 		return pe.code
+	}
+	if errors.Is(err, errCutoverActionRequired) {
+		return 3
 	}
 	var ue usageError
 	var invalid *config.InvalidError
@@ -245,6 +249,7 @@ Commands:
   job       Run a named one-shot job (does not start missing prerequisites)
   exec      Execute a command in a running container
   plan      Show what would change if you ran up
+  cutover   Read-only report of what blocks moving a Compose stack to Dill (exit 3: action required)
   diff      Show desired vs live changes
   status    Show stack status
   stacks    List dill-managed stacks (alias: ls)
@@ -294,7 +299,7 @@ Flags:
 
 	// These commands load their effective env file after parsing their own
 	// flags so setup errors use the selected output format.
-	if cmd != cmdSecretCapabilities && cmd != cmdValidate && cmd != cmdPlan && cmd != cmdDiff && opts.EnvFile != "" {
+	if cmd != cmdSecretCapabilities && cmd != cmdValidate && cmd != cmdPlan && cmd != cmdDiff && cmd != cmdCutover && opts.EnvFile != "" {
 		if err := loadEnvFile(opts.EnvFile); err != nil {
 			return fmt.Errorf("loading env file: %w", err)
 		}
@@ -342,6 +347,8 @@ Flags:
 		return runExec(ctx, opts, commandArgs)
 	case cmdPlan:
 		return runPlan(ctx, opts, commandArgs)
+	case cmdCutover:
+		return runCutover(ctx, opts, commandArgs)
 	case cmdDiff:
 		err := runDiff(ctx, opts, commandArgs)
 		// diff is for humans and exits successfully when it renders drift.
