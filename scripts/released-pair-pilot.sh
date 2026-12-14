@@ -80,12 +80,12 @@ dill_sha=e27c4e6597f5b8fd12518a82d2f3e59d87ca59625f43bbdda6cc47fa85943cc0
 pkl_sha=618f13955d755cafbfe8c9cba1d27635848cd49dbc6abffd398d2751db1231bf
 agent_version=0.8.1
 schema_sha=47a8dbdc127e947238308cb7a863122e6de128ee6d2e893c677d3117f36f0948
-candidate_version=0.19.0
-candidate_sha=033bd44373e28a9084de36161dd387baa499253f2130f650943eeadff8440efe
+candidate_version=0.20.0
+candidate_sha=5d8bad23db788a224bc0823009c721639ca95331ea1fe62ee9de0876cf2dc01e
 if [[ ${PILOT_CANDIDATE:-} == true ]]; then
   agent_version=$candidate_version
   dill_sha=$candidate_sha
-  schema_sha=502b40923984f46eddb8aeb68bfce4c7d598f654e380cdb96eea759089afa753
+  schema_sha=a4e680602e7951bbede71461367b1696df1e6dc69b75966d10947bf578d07846
   if [[ ${PILOT_LEGACY_AGENT:-} == true ]]; then
     agent_version=0.13.1
     dill_sha=a792cf6095d106747cd3bb7b471205ec8f9a48087eae42114a2655d20355d902

@@ -41,9 +41,15 @@ const pklTerms = [
   'hooks', 'beforeUp', 'afterUp', 'beforeDown', 'afterDown',
   'hostPath', 'containerPath', 'permissions', 'first', 'last', 'argv', 'script',
   'test', 'interval', 'timeout', 'retries', 'startPeriod',
+  'privileged', 'networkOwner', 'aliases',
+  'readOnlyRootFilesystem', 'groupAdd', 'platform', 'workingDir', 'extraHosts',
+  'logging', 'hostname', 'address', 'maxSize', 'maxFile', 'compress',
+  'size', 'mode', 'noexec', 'nosuid', 'nodev',
   'List', 'Mapping', 'Listing', 'new',
   'Port', 'VolumeMount', 'BindMount', 'TmpfsMount', 'Dependency',
   'ExecTest', 'ShellTest', 'NoTest', 'UpHook', 'DownHook', 'Device', 'CpuRange',
+  'NetworkAttachment', 'ExtraHost', 'JsonFileLogging', 'LocalLogging',
+  'JournaldLogging', 'NoLogging',
 ];
 
 const baseCompletions = pklTerms.map(label => ({
