@@ -113,6 +113,9 @@ These fields are typed in the schema, so values must be literal: `$` and interpo
 | `pids_limit` | `pidsLimit` |
 | `init`, `privileged` | `init`, `privileged` (`privileged: false` is omitted) |
 | `cap_add: [NET_ADMIN]` | `capAdd { "NET_ADMIN" }` |
+| `cap_drop: [ALL, NET_RAW]` | `capDrop { "ALL"; "NET_RAW" }` (`CAP_` prefix removed, upper-cased) |
+| `security_opt: [no-new-privileges]` or `["no-new-privileges:true"]` | `noNewPrivileges = true` |
+| `pid: host` | `pidMode = "host"` (needs `--allow-privileged` at deploy time, like `privileged`) |
 | `devices: ["/dev/dri:/dev/dri"]` | `devices { new Device { hostPath = "/dev/dri" } }` |
 
 Normalizations:
@@ -121,6 +124,8 @@ Normalizations:
 - `cpus` is rendered as a plain decimal (`6.0` becomes `6`).
 - Capability names lose a leading `CAP_` and are upper-cased.
 - Devices set `containerPath` only when it differs from the host path and `permissions` only when not `rwm`. Permissions are put in the order `r`, `w`, `m` (`mrw` becomes `rwm`, `wr` becomes `rw`).
+
+`cap_drop` may contain `ALL`; a capability in both `cap_add` and `cap_drop` is rejected. `security_opt` accepts only `no-new-privileges` and `no-new-privileges:true`: any other option (seccomp, apparmor, label, `no-new-privileges:false`) is an error, because Dill has no generic security-option field and never drops one silently. `pid` accepts only `host`; `service:` and `container:` modes are errors.
 
 Rejected: zero, negative, fractional-byte or oversize memory; `mem_limit` below 6 MiB; `mem_reservation` above `mem_limit`; `cpus` below 0.01 or in exponent form; `cpu_shares` outside 2 to 262144; `pids_limit: 0` (Compose treats it as unset, so omit it; use `-1` for unlimited) or below -1; empty, malformed or descending `cpuset`; `cap_add: [ALL]`, unknown or duplicate capabilities (after normalization); devices that are CDI names, relative, not under `/dev/`, not normalized, with repeated or unknown permission letters, more than three parts, or a duplicate container path; empty lists; non-boolean `init` and `privileged`.
 
@@ -148,11 +153,11 @@ Shell-form `command`: a string is split into arguments the way Compose does, wit
 
 ## Bind mounts
 
-Service `volumes` (emitted as `mounts`) accept the long form (`type: bind` with `bind: {create_host_path: false}`) and the short form `/host/path:/container/path[:ro|rw]`. Source and target must be canonical absolute paths; relative (`./x`, `../x`), `~` and `$` sources are errors. Only the modes `ro` and `rw` are accepted. `z`, `Z`, propagation (`rslave` and similar), `nocopy`, comma-separated lists and more than three `:`-separated parts are rejected as unsupported mount options. A source that is not absolute and names a declared volume is a named volume (see above).
+Service `volumes` (emitted as `mounts`) accept the long form (`type: bind` with `bind: {create_host_path: false}`) and the short form `/host/path:/container/path[:ro|rw]`. Source and target must be canonical absolute paths, except that trailing slashes are removed first (`/var/lib/docker/` becomes `/var/lib/docker`; `/` stays); relative (`./x`, `../x`), `~` and `$` sources are errors. Only the modes `ro` and `rw` are accepted. `z`, `Z`, propagation (`rslave` and similar), `nocopy`, comma-separated lists and more than three `:`-separated parts are rejected as unsupported mount options. A source that is not absolute and names a declared volume is a named volume (see above).
 
 Create-host-path difference: Compose creates a missing host directory for the short form (and for the long form unless `create_host_path: false`). Dill's engine bind mounts never create the source, so a missing host path makes `dill up` fail instead of creating an empty directory. The short form is accepted without extra settings because that is the safe direction.
 
-Use non-empty argument lists for `command` and `entrypoint`; an entrypoint override requires an explicit command so image defaults cannot change its meaning. A shell-form `command` string is split into arguments (see above); a shell-form `entrypoint` and explicit empty overrides are not translated. String-to-string label mappings (or `key=value` lists), string `user`, and `restart` values `no`, `always`, `on-failure`, and `unless-stopped` are supported. Retry counts are not. Quote numeric user IDs and label values.
+Use non-empty argument lists for `command` and `entrypoint`; an `entrypoint` without a `command` is accepted and runs with no arguments: Compose, Docker and Podman all reset the image `CMD` when the entrypoint is overridden, and Dill sends no command in that case. A shell-form `command` string is split into arguments (see above); a shell-form `entrypoint` and explicit empty overrides are not translated. String-to-string label mappings (or `key=value` lists), string `user`, and `restart` values `no`, `always`, `on-failure`, and `unless-stopped` are supported. Retry counts are not. Quote numeric user IDs and label values.
 
 Builds, YAML aliases and anchors, unknown fields and other unsupported syntax
 remain errors. Diagnostics intentionally omit input values; generated output

@@ -406,6 +406,14 @@ func (p *PodmanEngine) startService(ctx context.Context, name string, svc *confi
 		s.Init = svc.Init
 	}
 	s.CapAdd = svc.CapAdd
+	s.CapDrop = svc.CapDrop
+	if svc.NoNewPrivileges {
+		yes := true
+		s.NoNewPrivileges = &yes
+	}
+	if svc.PidMode == "host" {
+		s.PidNS = specgen.Namespace{NSMode: specgen.Host}
+	}
 	linuxRes := &specs.LinuxResources{}
 	hasResources := false
 	if resources.Memory != 0 || resources.MemoryReservation != 0 {
@@ -830,6 +838,8 @@ func (p *PodmanEngine) InspectConfig(ctx context.Context, name string) (*LiveCon
 	var (
 		readOnly                       bool
 		groupAdd, extraHosts           []string
+		capDrop                        []string
+		noNewPrivileges                bool
 		logDriver, logSize, workingDir string
 		tmpfs                          []LiveTmpfs
 		platform                       string
@@ -837,6 +847,8 @@ func (p *PodmanEngine) InspectConfig(ctx context.Context, name string) (*LiveCon
 	if data.HostConfig != nil {
 		readOnly = data.HostConfig.ReadonlyRootfs
 		groupAdd = slices.Clone(data.HostConfig.GroupAdd)
+		capDrop = normalizeCaps(data.HostConfig.CapDrop)
+		noNewPrivileges = parseNoNewPrivileges(data.HostConfig.SecurityOpt)
 		extraHosts = slices.Clone(data.HostConfig.ExtraHosts)
 		if data.HostConfig.LogConfig != nil {
 			logDriver, logSize = data.HostConfig.LogConfig.Type, data.HostConfig.LogConfig.Size
@@ -867,6 +879,8 @@ func (p *PodmanEngine) InspectConfig(ctx context.Context, name string) (*LiveCon
 	return &LiveConfig{
 		HostConfigKnown: data.Config != nil && data.HostConfig != nil,
 		ReadOnlyRootFS:  readOnly,
+		CapDrop:         capDrop,
+		NoNewPrivileges: noNewPrivileges,
 		GroupAdd:        groupAdd,
 		Platform:        platform,
 		WorkingDir:      workingDir,

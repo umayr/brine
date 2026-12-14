@@ -20,6 +20,9 @@ type JobSpec struct {
 	User    string
 	Command []string
 	Env     []string
+
+	CapDrop         []string
+	NoNewPrivileges bool
 }
 
 // JobResult is unknown unless Known is true. A known zero exit is success.
@@ -42,7 +45,11 @@ var jobID = regexp.MustCompile(`^[a-f0-9]{64}$`)
 func validJobID(id string) bool { return jobID.MatchString(id) }
 
 func (d *DockerEngine) CreateJob(ctx context.Context, s JobSpec) (string, error) {
-	r, e := d.cli.ContainerCreate(ctx, &container.Config{Image: s.Image, User: s.User, Cmd: s.Command, Env: s.Env}, &container.HostConfig{NetworkMode: container.NetworkMode(s.Network), RestartPolicy: container.RestartPolicy{Name: container.RestartPolicyDisabled}}, nil, nil, s.Name)
+	var securityOpt []string
+	if s.NoNewPrivileges {
+		securityOpt = []string{NoNewPrivilegesOption}
+	}
+	r, e := d.cli.ContainerCreate(ctx, &container.Config{Image: s.Image, User: s.User, Cmd: s.Command, Env: s.Env}, &container.HostConfig{NetworkMode: container.NetworkMode(s.Network), RestartPolicy: container.RestartPolicy{Name: container.RestartPolicyDisabled}, CapDrop: s.CapDrop, SecurityOpt: securityOpt}, nil, nil, s.Name)
 	if e != nil || !validJobID(r.ID) {
 		return "", errJob
 	}
@@ -93,6 +100,11 @@ func (p *PodmanEngine) CreateJob(ctx context.Context, s JobSpec) (string, error)
 	spec.Name = s.Name
 	spec.Command = s.Command
 	spec.User = s.User
+	spec.CapDrop = s.CapDrop
+	if s.NoNewPrivileges {
+		yes := true
+		spec.NoNewPrivileges = &yes
+	}
 	if s.Network != "" {
 		spec.NetNS = specgen.Namespace{NSMode: specgen.Bridge}
 		spec.Networks = map[string]nettypes.PerNetworkOptions{s.Network: {}}

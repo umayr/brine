@@ -444,6 +444,9 @@ func (d *DockerEngine) startService(ctx context.Context, name string, svc *confi
 		Mounts:        mounts,
 		RestartPolicy: container.RestartPolicy{Name: container.RestartPolicyMode(svc.Restart)},
 		CapAdd:        strslice.StrSlice(svc.CapAdd),
+		CapDrop:       strslice.StrSlice(svc.CapDrop),
+		SecurityOpt:   securityOptions(svc),
+		PidMode:       container.PidMode(svc.PidMode),
 		Resources:     hostResources,
 		Tmpfs:         tmpfsMap,
 
@@ -762,6 +765,8 @@ func (d *DockerEngine) InspectConfig(ctx context.Context, name string) (*LiveCon
 		Privileged:      info.HostConfig.Privileged,
 		HasTmpfs:        len(tmpfs) > 0,
 		ReadOnlyRootFS:  info.HostConfig.ReadonlyRootfs,
+		CapDrop:         normalizeCaps(info.HostConfig.CapDrop),
+		NoNewPrivileges: parseNoNewPrivileges(info.HostConfig.SecurityOpt),
 		GroupAdd:        slices.Clone([]string(info.HostConfig.GroupAdd)),
 		Platform:        platform,
 		WorkingDir:      info.Config.WorkingDir,

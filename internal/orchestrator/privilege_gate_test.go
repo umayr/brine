@@ -53,3 +53,29 @@ func TestToDeviceMappings(t *testing.T) {
 		t.Fatalf("got %+v", got)
 	}
 }
+
+func TestHostPidModeRequiresPrivilegeAuthorization(t *testing.T) {
+	svc := &config.Service{Image: "busybox", PidMode: "host"}
+	for name, start := range map[string]func() error{
+		"docker": func() error {
+			_, err := (&DockerEngine{}).startService(context.Background(), "app", svc, "stack", nil, "")
+			return err
+		},
+		"podman": func() error {
+			_, err := (&PodmanEngine{}).startService(context.Background(), "app", svc, "stack", nil, "")
+			return err
+		},
+	} {
+		err := start()
+		if !errors.Is(err, ErrPrivilegeDenied) || !strings.Contains(err.Error(), "pidMode") || !strings.Contains(err.Error(), "--allow-privileged") {
+			t.Errorf("%s: %v", name, err)
+		}
+	}
+}
+
+func TestDirectStartRefusesHostPidMode(t *testing.T) {
+	_, err := DirectStartIDs(context.Background(), nil, "stack", map[string]*config.Service{"app": {PidMode: "host"}}, true)
+	if !errors.Is(err, ErrPrivilegeDenied) {
+		t.Fatalf("got %v", err)
+	}
+}

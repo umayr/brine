@@ -120,6 +120,10 @@ func serviceHashPayload(stackName, name string, svc *Service) ([]byte, error) {
 		WorkingDir             string      `json:",omitempty"`
 		ExtraHosts             []ExtraHost `json:",omitempty"`
 		Logging                *Logging    `json:",omitempty"`
+
+		CapDrop         []string `json:",omitempty"`
+		NoNewPrivileges bool     `json:",omitempty"`
+		PidMode         string   `json:",omitempty"`
 	}{
 		Name:          name,
 		Image:         svc.Image,
@@ -151,6 +155,10 @@ func serviceHashPayload(stackName, name string, svc *Service) ([]byte, error) {
 		WorkingDir:             svc.WorkingDir,
 		ExtraHosts:             svc.NormalizedExtraHosts(),
 		Logging:                hashLogging,
+
+		CapDrop:         svc.NormalizedCapDrop(),
+		NoNewPrivileges: svc.NoNewPrivileges,
+		PidMode:         svc.PidMode,
 	}
 	b, err := json.Marshal(payload)
 	if err != nil {

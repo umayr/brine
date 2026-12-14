@@ -324,7 +324,7 @@ func parseService(n *yaml.Node, declarations map[string]config.VolumeDeclaration
 	var s service
 	m, err := mapping(n, "service", "image", "environment", "ports", "volumes", "depends_on", "healthcheck", "restart", "command", "entrypoint", "labels", "user", "network_mode", "networks", "container_name",
 		"mem_limit", "mem_reservation", "cpus", "cpu_shares", "cpuset", "pids_limit", "init", "privileged", "cap_add", "devices",
-		"read_only", "group_add", "platform", "working_dir", "extra_hosts", "logging", "tmpfs")
+		"read_only", "group_add", "platform", "working_dir", "extra_hosts", "logging", "tmpfs", "cap_drop", "security_opt", "pid")
 	if err != nil {
 		return s, err
 	}
@@ -479,6 +479,7 @@ func parseService(n *yaml.Node, declarations map[string]config.VolumeDeclaration
 			if err != nil {
 				return s, err
 			}
+			src, dst = trimTrailingSlashes(src), trimTrailingSlashes(dst)
 			if !path.IsAbs(src) || path.Clean(src) != src || !path.IsAbs(dst) || path.Clean(dst) != dst {
 				return s, problem(v, "bind paths must be canonical absolute paths")
 			}

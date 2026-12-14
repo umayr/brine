@@ -16,6 +16,10 @@ type Job struct {
 	PullPolicy  string            `json:"pullPolicy"`
 	DependsOn   []string          `json:"dependsOn"`
 	AfterJobs   []string          `json:"afterJobs"`
+
+	// Omitted from JSON when unset, so existing job and down-hook digests stay stable.
+	CapDrop         []string `json:"capDrop,omitempty"`
+	NoNewPrivileges bool     `json:"noNewPrivileges,omitempty"`
 }
 
 // Hook names a job and optionally restricts an up event to a change kind.
@@ -70,6 +74,9 @@ func validateLifecycle(cfg *DillConfig) error {
 		}
 		if len(j.Volumes) > 0 {
 			return fmt.Errorf("job %q: volumes are unsupported", name)
+		}
+		if err := validateCapDrop(nil, j.CapDrop); err != nil {
+			return fmt.Errorf("job %q: %w", name, err)
 		}
 		if j.PullPolicy != "" && j.PullPolicy != "always" && j.PullPolicy != "missing" && j.PullPolicy != "never" {
 			return fmt.Errorf("job %q: invalid pullPolicy", name)

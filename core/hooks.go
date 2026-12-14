@@ -158,7 +158,7 @@ func (r *jobRun) execute(ctx context.Context, n string, j *config.Job) error {
 	}
 	sort.Strings(env)
 	identity := fmt.Sprintf("dill-job-%x", sha256.Sum256([]byte(r.stack+"\x00"+n)))
-	id, err := e.CreateJob(ctx, orchestrator.JobSpec{Name: identity, Image: j.Image, Command: j.Command, Env: env, User: j.User, Network: r.stack})
+	id, err := e.CreateJob(ctx, orchestrator.JobSpec{Name: identity, Image: j.Image, Command: j.Command, Env: env, User: j.User, Network: r.stack, CapDrop: j.CapDrop, NoNewPrivileges: j.NoNewPrivileges})
 	if err != nil {
 		return fmt.Errorf("create job %q: outcome unknown; inspect container name %s before retry: %w", n, identity, err)
 	}

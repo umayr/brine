@@ -272,10 +272,45 @@ func (s *Service) NormalizedExtraHosts() []ExtraHost {
 	return out
 }
 
+// CapDropAll is the capDrop entry that drops every capability.
+const CapDropAll = "ALL"
+
+// NormalizedCapDrop returns the dropped capabilities sorted, or nil.
+func (s *Service) NormalizedCapDrop() []string {
+	if len(s.CapDrop) == 0 {
+		return nil
+	}
+	out := slices.Clone(s.CapDrop)
+	slices.Sort(out)
+	return out
+}
+
+// validateCapDrop mirrors the Pkl constraints on capDrop: known names or
+// "ALL", distinct, and no capability both added and dropped.
+func validateCapDrop(capAdd, capDrop []string) error {
+	seen := map[string]bool{}
+	for _, c := range capDrop {
+		if c != CapDropAll && !slices.Contains(Capabilities, c) {
+			return fmt.Errorf("capDrop %q is not a supported capability name", c)
+		}
+		if seen[c] {
+			return fmt.Errorf("capDrop %q is duplicated", c)
+		}
+		seen[c] = true
+	}
+	for _, c := range capAdd {
+		if seen[c] {
+			return fmt.Errorf("capability %q is in both capAdd and capDrop", c)
+		}
+	}
+	return nil
+}
+
 // HasProcessFields reports whether the service sets any of readOnlyRootFilesystem,
-// groupAdd, platform, workingDir, extraHosts or logging.
+// groupAdd, platform, workingDir, extraHosts, logging, capDrop, noNewPrivileges
+// or pidMode.
 func (s *Service) HasProcessFields() bool {
-	return s.ReadOnlyRootFilesystem || len(s.GroupAdd) > 0 || s.Platform != "" || s.WorkingDir != "" || len(s.ExtraHosts) > 0 || s.Logging != nil
+	return len(s.CapDrop) > 0 || s.NoNewPrivileges || s.PidMode != "" || s.ReadOnlyRootFilesystem || len(s.GroupAdd) > 0 || s.Platform != "" || s.WorkingDir != "" || len(s.ExtraHosts) > 0 || s.Logging != nil
 }
 
 // validateProcessFields mirrors the Pkl constraints on the process fields for
