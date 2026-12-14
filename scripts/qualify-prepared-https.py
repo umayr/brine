@@ -193,6 +193,11 @@ def main():
                 except (OSError, ValueError, http.client.HTTPException):
                     print("original seed after timeout: status unavailable", flush=True)
                 raise
+            if seed.get("requestId") != before or seed.get("state") != "succeeded":
+                # Only enumerated outcome fields: no tokens, paths or fixture values.
+                codes = [e.get("code") for e in seed.get("errors") or [] if isinstance(e, dict)]
+                print(f"seed outcome: state={seed.get('state')} effects={seed.get('effects')} "
+                      f"sameRequest={seed.get('requestId') == before} errors={codes}", flush=True)
             require(seed["requestId"] == before and seed["state"] == "succeeded", "seed did not establish managed ownership")
             old_id, seen_old_image = container()
             require(seen_old_image == old_image, "wrong managed seed image")
