@@ -95,7 +95,7 @@ func TestDillProcessFields(t *testing.T) {
       }
       logging = new JsonFileLogging { maxSize = 10.mib }
       mounts {
-        new TmpfsMount { target = "/scratch"; size = 8.mib; mode = 0o1777; noexec = %t }
+        new TmpfsMount { target = "/scratch"; size = 8.mib; mode = 0o750; noexec = %t }
         new TmpfsMount { target = "/plain" }
         new TmpfsMount { target = "/open"; nosuid = false; nodev = false; noexec = false }
       }`, platform, workingDir, noexec)
@@ -149,8 +149,11 @@ func TestDillProcessFields(t *testing.T) {
 	mountOptions := func(target string) string {
 		return f.exec(t, fmt.Sprintf("grep ' %s ' /proc/mounts", target))
 	}
-	if opts := mountOptions("/scratch"); !strings.Contains(opts, "noexec") || !strings.Contains(opts, "nosuid") || !strings.Contains(opts, "nodev") || !strings.Contains(opts, "size=8192k") || !strings.Contains(opts, "mode=1777") {
+	if opts := mountOptions("/scratch"); !strings.Contains(opts, "noexec") || !strings.Contains(opts, "nosuid") || !strings.Contains(opts, "nodev") || !strings.Contains(opts, "size=8192k") {
 		t.Fatalf("/scratch mount = %q", opts)
+	}
+	if mode := f.exec(t, "stat -c %a /scratch"); mode != "750" {
+		t.Fatalf("/scratch mode = %q", mode)
 	}
 	if opts := mountOptions("/plain"); !strings.Contains(opts, "noexec") || !strings.Contains(opts, "nosuid") || !strings.Contains(opts, "nodev") {
 		t.Fatalf("/plain mount = %q", opts)
