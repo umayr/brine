@@ -787,7 +787,8 @@ func (p *PodmanEngine) InspectConfig(ctx context.Context, name string) (*LiveCon
 			restartPolicy = data.HostConfig.RestartPolicy.Name
 		}
 		networkMode = data.HostConfig.NetworkMode
-		capAdd = data.HostConfig.CapAdd
+		// Podman reports capabilities with a CAP_ prefix.
+		capAdd = normalizeCaps(data.HostConfig.CapAdd)
 		cpuset = data.HostConfig.CpusetCpus
 		init = data.HostConfig.Init
 	}

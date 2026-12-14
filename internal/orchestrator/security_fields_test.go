@@ -181,3 +181,16 @@ func TestJobSecurityFieldCreateRequest(t *testing.T) {
 		}
 	}
 }
+
+func TestPodmanInspectNormalizesCapAdd(t *testing.T) {
+	podman := guardrailAdapterRaw(t, "podman", contextTransport(func(r *http.Request) (*http.Response, error) {
+		if strings.Contains(r.URL.Path, "/images/") {
+			return contextResponse(r, 200, `{"Id":"img","Os":"linux","Architecture":"amd64"}`), nil
+		}
+		return contextResponse(r, 200, `{"Id":"cid","Image":"img","ImageName":"busybox","Name":"app","Config":{"Image":"busybox"},"NetworkSettings":{},"HostConfig":{"CapAdd":["CAP_NET_ADMIN"]}}`), nil
+	}))
+	live, err := podman.InspectConfig(context.Background(), "app")
+	if err != nil || !reflect.DeepEqual(live.CapAdd, []string{"NET_ADMIN"}) {
+		t.Fatalf("CapAdd = %v, %v", live.CapAdd, err)
+	}
+}
