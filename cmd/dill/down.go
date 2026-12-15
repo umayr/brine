@@ -6,6 +6,7 @@ import (
 	"flag"
 	"fmt"
 	"os"
+	"slices"
 	"strings"
 
 	"github.com/umayr/dill/core"
@@ -15,12 +16,13 @@ import (
 	"github.com/umayr/dill/internal/orchestrator"
 )
 
-// Checked operations use their compared intent; do not reinterpret its order.
-func ordinaryRemovalOrder(opts commandOptions, cfg *config.DillConfig, stack string) (*dag.RemovalOrder, error) {
-	if opts.operation != nil {
-		return nil, nil
-	}
-	return dag.NewRemovalOrder(cfg, stack)
+// orderedResources returns a copy of a captured removal set in name order, then
+// dependents first. It orders the compared set; it never adds or drops members.
+func orderedResources(order *dag.RemovalOrder, resources []orchestrator.OwnedResource) []orchestrator.OwnedResource {
+	out := slices.Clone(resources)
+	slices.SortStableFunc(out, func(a, b orchestrator.OwnedResource) int { return strings.Compare(a.Name, b.Name) })
+	order.SortResources(out)
+	return out
 }
 
 func runDown(ctx context.Context, opts commandOptions, args []string) error {
@@ -73,7 +75,7 @@ func runDown(ctx context.Context, opts commandOptions, args []string) error {
 		if err != nil {
 			return err
 		}
-		order, err := ordinaryRemovalOrder(opts, cfg, sn)
+		order, err := dag.NewRemovalOrder(cfg, sn)
 		if err != nil {
 			return err
 		}
@@ -135,7 +137,13 @@ func runDown(ctx context.Context, opts commandOptions, args []string) error {
 				return err
 			}
 		}
-		if err := opts.replaceRemovalIntent(intent, "remove", []operation.Intent{{Kind: "network", Identity: sn, Action: "retain"}}); err != nil {
+		order, err := dag.NewRemovalOrder(st.Config, sn)
+		if err != nil {
+			return err
+		}
+		ordered := *intent
+		ordered.Resources = orderedResources(order, intent.Resources)
+		if err := opts.replaceRemovalIntent(&ordered, "remove", []operation.Intent{{Kind: "network", Identity: sn, Action: "retain"}}); err != nil {
 			return err
 		}
 		if opts.DryRun {
@@ -151,17 +159,22 @@ func runDown(ctx context.Context, opts commandOptions, args []string) error {
 				return errNamedCaptureUnavailable
 			}
 			var errs []error
-			for _, resource := range intent.Resources {
+			for _, resource := range ordered.Resources {
 				if ctx.Err() != nil {
 					return errors.Join(errors.Join(errs...), ctx.Err())
 				}
+				if err := order.Check(resource.Service); err != nil {
+					errs = append(errs, err)
+					continue
+				}
 				if err := intent.Remove(ctx, engine, resource); err != nil {
+					order.KeepPrerequisites(resource.Service)
 					errs = append(errs, err)
 				}
 			}
 			return errors.Join(errs...)
 		}
-		return dag.DownIntent(ctx, engine, intent, nil, opts.downProgress(sn))
+		return dag.DownIntent(ctx, engine, &ordered, order, opts.downProgress(sn))
 	}
 	if opts.DryRun {
 		names, err := engine.ListStack(ctx, sn)
@@ -228,7 +241,7 @@ func runTeardown(ctx context.Context, opts commandOptions, args []string) error 
 	if err != nil {
 		return err
 	}
-	order, err := ordinaryRemovalOrder(opts, cfg, sn)
+	order, err := dag.NewRemovalOrder(cfg, sn)
 	if err != nil {
 		return err
 	}

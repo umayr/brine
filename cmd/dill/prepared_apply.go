@@ -5,6 +5,7 @@ import (
 	"errors"
 	"slices"
 
+	"github.com/umayr/dill/internal/config"
 	"github.com/umayr/dill/internal/operation"
 	"github.com/umayr/dill/internal/orchestrator"
 	"github.com/umayr/dill/internal/prepared"
@@ -43,30 +44,8 @@ func executeSavedUpdate(verify, execute context.Context, socket, daemon, stateDi
 	result := &operation.Result{Version: operation.Version, OperationID: c.session.OperationID(), Operation: "up", Stack: saved.Stack,
 		Target:  &operation.Target{Engine: saved.Target.Engine, EndpointDigest: saved.Target.EndpointDigest, QualifiedIdentityDigest: saved.Target.QualifiedIdentityDigest},
 		Outcome: "failed", Errors: []operation.Error{}}
-	var ids []string
-	mutationCtx := orchestrator.WithSavedReplacementStart(execute)
-	for _, replacement := range saved.Replacements {
-		if mutationCtx.Err() != nil {
-			break
-		}
-		// Recheck identity immediately before touching the old immutable ID.
-		live, err := orchestrator.OwnedID(mutationCtx, state.engine, replacement.ContainerName, saved.Stack, replacement.Service)
-		if err != nil || live != replacement.OldID {
-			break
-		}
-		if err := state.engine.StopService(mutationCtx, replacement.OldID); err != nil {
-			break
-		}
-		if err := state.engine.RemoveService(mutationCtx, replacement.OldID); err != nil {
-			break
-		}
-		id, err := state.engine.StartService(mutationCtx, replacement.Service, state.config.Services[replacement.Service], saved.Stack)
-		if err != nil {
-			break
-		}
-		ids = append(ids, id)
-	}
-	if len(ids) == len(saved.Replacements) {
+	ids, started := replaceInOrder(orchestrator.WithSavedReplacementStart(execute), state.engine, state.config.Services, saved)
+	if started == len(saved.Replacements) {
 		resources, err := prepared.VerifyNativeDockerReplacements(execute, c.target, saved, ids)
 		if err == nil {
 			result.Outcome, result.ManagedResources = "succeeded", &resources
@@ -85,6 +64,79 @@ func executeSavedUpdate(verify, execute context.Context, socket, daemon, stateDi
 		result.Errors = []operation.Error{{Code: "PREPARED_UPDATE_INCOMPLETE", Message: "Prepared update could not be confirmed; inspect the original request."}}
 	}
 	return result, nil
+}
+
+// replacementOrder returns indexes into replacements, prerequisites first.
+// Services with no node in the config keep their saved order after the graph.
+func replacementOrder(services map[string]*config.Service, replacements []prepared.Replacement) ([]int, error) {
+	graph, err := config.DependencyOrder(services)
+	if err != nil {
+		return nil, err
+	}
+	rank := make(map[string]int, len(graph))
+	for i, service := range graph {
+		rank[service] = i
+	}
+	order := make([]int, len(replacements))
+	for i := range order {
+		order[i] = i
+	}
+	key := func(i int) int {
+		if r, ok := rank[replacements[i].Service]; ok {
+			return r
+		}
+		return len(graph)
+	}
+	slices.SortStableFunc(order, func(a, b int) int { return key(a) - key(b) })
+	return order, nil
+}
+
+// replaceInOrder applies the exact saved replacement set; only its order
+// follows the dependency graph. It stops and removes every old container,
+// dependents first, then starts the new ones, prerequisites first. Without
+// readiness waits, replacing one service at a time in either direction would
+// swap a prerequisite under a running dependent or the reverse. It stops at the
+// first failure; ids[i] is the new ID for saved.Replacements[i], or empty.
+func replaceInOrder(ctx context.Context, engine orchestrator.Engine, services map[string]*config.Service, saved prepared.BoundUpdate) (ids []string, started int) {
+	ids = make([]string, len(saved.Replacements))
+	order, err := replacementOrder(services, saved.Replacements)
+	if err != nil {
+		return ids, 0
+	}
+	owned := func(replacement prepared.Replacement) bool {
+		live, err := orchestrator.OwnedID(ctx, engine, replacement.ContainerName, saved.Stack, replacement.Service)
+		return err == nil && live == replacement.OldID
+	}
+	// Check every identity before the first mutation, so a stale one found
+	// later cannot leave earlier replacements stopped and removed.
+	for _, replacement := range saved.Replacements {
+		if ctx.Err() != nil || !owned(replacement) {
+			return ids, 0
+		}
+	}
+	for n := len(order) - 1; n >= 0; n-- {
+		replacement := saved.Replacements[order[n]]
+		// Recheck immediately before touching the old immutable ID.
+		if ctx.Err() != nil || !owned(replacement) {
+			return ids, 0
+		}
+		if engine.StopService(ctx, replacement.OldID) != nil || engine.RemoveService(ctx, replacement.OldID) != nil {
+			return ids, 0
+		}
+	}
+	for _, i := range order {
+		if ctx.Err() != nil {
+			break
+		}
+		service := saved.Replacements[i].Service
+		id, err := engine.StartService(ctx, service, services[service], saved.Stack)
+		if err != nil {
+			break
+		}
+		ids[i] = id
+		started++
+	}
+	return ids, started
 }
 
 func finalizeSavedUpdate(state *operationState, outcome, effects string) error {
