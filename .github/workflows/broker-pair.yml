@@ -32,11 +32,11 @@ jobs:
         with:
           path: brine
           persist-credentials: false
-      - name: Checkout Dill v0.21.0 toolchain definition (not a binary build)
+      - name: Checkout Dill v0.22.0 toolchain definition (not a binary build)
         uses: actions/checkout@v4
         with:
           repository: umayr/dill
-          ref: 6d23cd2edcadda84eadd2258de96243307d20c9b
+          ref: 972ffa11ca768e6b9935140da2346e4498122c04
           path: dill
           persist-credentials: false
       - uses: actions/setup-go@v5
@@ -53,18 +53,18 @@ jobs:
       - name: Install pinned Pkl and verified released Dill
         working-directory: dill
         run: |
-          grep -qx 'ARG DILL_VERSION=0.21.0' ../brine/Dockerfile
+          grep -qx 'ARG DILL_VERSION=0.22.0' ../brine/Dockerfile
           python3 scripts/install-pkl.py "$RUNNER_TEMP/pkl"
           mkdir -p bin
-          curl -fsSL --retry 3 https://github.com/umayr/dill/releases/download/v0.21.0/dill-linux-amd64 -o bin/dill
-          curl -fsSL --retry 3 'https://github.com/umayr/dill/releases/download/v0.21.0/dill%400.21.0.zip' -o schema.zip
-          echo 'ee30c9ab787e1d0cf0db75deaaecb7d22166692a1fdb21cbb41a1b5e63411d71  bin/dill' | sha256sum -c
-          echo 'ccee47d007f111bbdd69fefad06aecc8b1e998d63ed64f4917ad99289fcbbfa7  schema.zip' | sha256sum -c
+          curl -fsSL --retry 3 https://github.com/umayr/dill/releases/download/v0.22.0/dill-linux-amd64 -o bin/dill
+          curl -fsSL --retry 3 'https://github.com/umayr/dill/releases/download/v0.22.0/dill%400.22.0.zip' -o schema.zip
+          echo '0f1cf09b6b1f8601a386af76d3df223a13660a05bc6aa8e6d35e2afe2e64e264  bin/dill' | sha256sum -c
+          echo 'e0b7d1886ca1a35dae8f0a70b257f2267051d089975b8a6fd5be9c2b93b58c4b  schema.zip' | sha256sum -c
           test "$(unzip -Z1 schema.zip)" = dill.pkl
           unzip -p schema.zip dill.pkl > released-dill.pkl
           cmp dill.pkl released-dill.pkl
           chmod 0700 bin/dill
-          test "$(bin/dill version)" = v0.21.0
+          test "$(bin/dill version)" = v0.22.0
       - name: Build web assets and browser tooling
         working-directory: brine
         run: |

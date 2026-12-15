@@ -475,7 +475,7 @@ async function exercise(page) {
         await page.getByRole('button', {name:'Refresh memory', exact:true}).click();
         const snapshot = await response;
         if (process.env.PILOT_LEGACY_AGENT !== 'true') {
-          assert.equal(snapshot.status(), 200, 'released v0.21.0 monitor did not produce memory evidence');
+          assert.equal(snapshot.status(), 200, 'released v0.22.0 monitor did not produce memory evidence');
           const m = await snapshot.json();
           assert.ok(Number.isSafeInteger(m.memoryUsageBytes) && m.memoryUsageBytes > 0, 'real Docker did not produce positive raw bytes');
           assert.ok(Number.isFinite(Date.parse(m.observedAt)), 'missing or invalid Docker observation timestamp');
