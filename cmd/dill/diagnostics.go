@@ -165,7 +165,7 @@ func runDiagnostics(ctx context.Context, opts commandOptions, args []string) err
 						r.State = st.State
 					}
 				}
-				if r.State == "running" && cfg.Services[n].HealthCheck != nil {
+				if r.State == "running" && cfg.Services[n].HasHealthCheck() {
 					r.Readiness = "unknown"
 					if ready, err := e.IsReady(ctx, live.ID, true); err == nil {
 						if ready {

@@ -135,7 +135,7 @@ func (r *jobRun) execute(ctx context.Context, n string, j *config.Job) error {
 		if err = orchestrator.CheckOwnership(name, r.stack, d, live); err != nil {
 			return err
 		}
-		ready, err := r.engine.IsReady(ctx, live.ID, s.HealthCheck != nil)
+		ready, err := r.engine.IsReady(ctx, live.ID, s.HasHealthCheck())
 		if err != nil {
 			return err
 		}

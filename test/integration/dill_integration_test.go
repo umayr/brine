@@ -205,6 +205,46 @@ func TestDillImageUpdateRecreates(t *testing.T) {
 	}
 }
 
+// A NoTest service reports no health state, so readiness must not wait for one.
+func TestDillNoTestHealthCheckIsReady(t *testing.T) {
+	env := integrationEnv(t)
+	root := repoRoot(t)
+	bin := dillBinary(t, root)
+	stack := fmt.Sprintf("dill-it-%s-notest-%d", env.engine, time.Now().UnixNano())
+	cfg := filepath.Join(t.TempDir(), "compose.pkl")
+	body := fmt.Sprintf(`amends "%s"
+
+config {
+  name = "%s"
+  engine = "%s"
+  services {
+    ["dep"] {
+      image = "docker.io/library/busybox:1.36"
+      pullPolicy = "missing"
+      command = List("sleep", "300")
+      healthcheck { test = new NoTest {} }
+    }
+    ["app"] {
+      image = "docker.io/library/busybox:1.36"
+      pullPolicy = "missing"
+      dependsOn { new Dependency { service = "dep" } }
+      command = List("sleep", "300")
+    }
+  }
+}
+`, filepath.ToSlash(filepath.Join(root, "dill.pkl")), stack, env.engine)
+	if err := os.WriteFile(cfg, []byte(body), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	cleanupStack(t, bin, cfg, stack)
+
+	runDill(t, true, bin, "-f", cfg, "--timeout", testTimeout(), "up")
+	runDill(t, true, bin, "-f", cfg, "--timeout", "30s", "wait")
+	if got := containerState(t, env.engine, stack+"_app"); got != "running" {
+		t.Fatalf("app state = %q, want running", got)
+	}
+}
+
 func TestDillPartialUpKeepsOtherServices(t *testing.T) {
 	env := integrationEnv(t)
 	root := repoRoot(t)

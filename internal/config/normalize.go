@@ -76,6 +76,17 @@ func HealthCheckEnabled(test []string) bool {
 	return len(test) >= 2 && test[0] != "NONE"
 }
 
+// HasHealthCheck reports whether the service declares a health check that runs
+// a probe. A declared NoTest is the same as no check: there is no health status
+// to wait for.
+func (s *Service) HasHealthCheck() bool {
+	if s.HealthCheck == nil {
+		return false
+	}
+	test, err := NormalizeHealthCheckTest(s.HealthCheck.Test)
+	return err == nil && HealthCheckEnabled(test)
+}
+
 // NormalizeHealthCheckTest validates the engine list form of a health test:
 // ["NONE"], ["CMD", executable, args...] or ["CMD-SHELL", script].
 func NormalizeHealthCheckTest(raw json.RawMessage) ([]string, error) {

@@ -183,6 +183,18 @@ func TestDeclaredHealthCheckOverridesImage(t *testing.T) {
 	}
 }
 
+func TestNoTestIsReadyWhenRunning(t *testing.T) {
+	e := newHealthEngine() // never released: waiting for health would time out
+	services := healthServices(&config.HealthCheck{Test: json.RawMessage(`["NONE"]`)})
+	delete(services, "app") // "healthy" edges to NoTest are rejected at load
+	if err := <-runHealth(t, e, services, nil); err != nil {
+		t.Fatal(err)
+	}
+	if !slices.Contains(e.snapshot(), "start other") || e.observed[true] {
+		t.Fatalf("NoTest waited for health: %v %v", e.snapshot(), e.observed)
+	}
+}
+
 func (e *healthEngine) snapshot() []string {
 	e.mu.Lock()
 	defer e.mu.Unlock()

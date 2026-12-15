@@ -2,6 +2,7 @@ package orchestrator
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"net/http"
 	"strings"
@@ -57,6 +58,18 @@ func TestInspectConfigReadsRestartRetries(t *testing.T) {
 		}
 		if live.RestartPolicy != "on-failure" || live.RestartRetries != 3 {
 			t.Errorf("%s: policy=%q retries=%d", adapter, live.RestartPolicy, live.RestartRetries)
+		}
+	}
+}
+
+// A container started with NoTest has no health state.
+func TestIsReadyWithNoTest(t *testing.T) {
+	svc := &config.Service{HealthCheck: &config.HealthCheck{Test: json.RawMessage(`["NONE"]`)}}
+	for _, adapter := range []string{"docker", "podman"} {
+		engine := restartEngine(t, adapter, `{"Id":"abc","HostConfig":{},"State":{"Running":true}}`)
+		ready, err := engine.IsReady(context.Background(), "app", svc.HasHealthCheck())
+		if !ready || err != nil {
+			t.Errorf("%s: ready=%v err=%v", adapter, ready, err)
 		}
 	}
 }

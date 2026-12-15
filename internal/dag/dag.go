@@ -385,7 +385,7 @@ func (g *Graph) run(ctx context.Context, engine orchestrator.Engine, stackName s
 			}
 			// Poll until the container is ready. An image HEALTHCHECK gates only
 			// "healthy" edges; "ready" edges ignore it.
-			if err := waitReady(egCtx, engine, containerID, n.svc.HealthCheck != nil, n.name, emit); err != nil {
+			if err := waitReady(egCtx, engine, containerID, n.svc.HasHealthCheck(), n.name, emit); err != nil {
 				return err
 			}
 			close(n.done)
