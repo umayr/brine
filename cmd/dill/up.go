@@ -275,8 +275,23 @@ func runUpConfig(ctx context.Context, opts commandOptions, cfg *config.DillConfi
 		return nil
 	}
 
+	actions := make(map[string]dag.Action, len(selected))
+	for _, ch := range p.Changes {
+		switch ch.Kind {
+		case plan.KindCreate:
+			actions[ch.Service] = dag.ActionCreate
+		case plan.KindRecreate:
+			actions[ch.Service] = dag.ActionRecreate
+		case plan.KindNoop:
+			actions[ch.Service] = dag.ActionNoop
+		}
+	}
+
 	if capture == nil {
 		if err := plan.CheckPreparedImages(ctx, p, selected, engine); err != nil {
+			return err
+		}
+		if err := g.PreflightHealth(ctx, engine, sn, opts.Timeout, actions, mkSink); err != nil {
 			return err
 		}
 	}
@@ -295,18 +310,6 @@ func runUpConfig(ctx context.Context, opts commandOptions, cfg *config.DillConfi
 	}
 	if err := errors.Join(orphanErrors...); err != nil {
 		return err
-	}
-
-	actions := make(map[string]dag.Action, len(selected))
-	for _, ch := range p.Changes {
-		switch ch.Kind {
-		case plan.KindCreate:
-			actions[ch.Service] = dag.ActionCreate
-		case plan.KindRecreate:
-			actions[ch.Service] = dag.ActionRecreate
-		case plan.KindNoop:
-			actions[ch.Service] = dag.ActionNoop
-		}
 	}
 
 	if capture != nil {

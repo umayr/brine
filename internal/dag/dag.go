@@ -56,12 +56,15 @@ type node struct {
 	launched, completed       chan struct{}
 	waitCompletion, waitReady bool
 	done                      chan struct{} // closed once the container is confirmed UP
+	imageHealth               bool          // a "healthy" edge relies on the image's HEALTHCHECK
+	healthy                   chan struct{} // closed once "healthy" edges may proceed
 }
 
 // Graph is a validated dependency graph of services.
 func (g *Graph) PinNamespaceOwners(ids map[string]string) { g.namespaceOwners = ids }
 
 type Graph struct {
+	healthChecked   bool // PreflightHealth passed
 	namespaceOwners map[string]string
 	nodes           []*node
 	index           map[string]*node
@@ -82,6 +85,7 @@ func Build(services map[string]*config.Service) (*Graph, error) {
 			name: name,
 			svc:  svc,
 			done: make(chan struct{}), failed: make(chan struct{}), launched: make(chan struct{}), completed: make(chan struct{}),
+			healthy: make(chan struct{}),
 		}
 		g.nodes = append(g.nodes, n)
 		g.index[name] = n
@@ -108,6 +112,9 @@ func Build(services map[string]*config.Service) (*Graph, error) {
 			case config.Completed:
 				d.waitCompletion = true
 			case config.Started:
+			case config.Healthy:
+				d.waitReady = true
+				d.imageHealth = d.imageHealth || d.svc.HealthCheck == nil
 			default:
 				d.waitReady = true
 			}
@@ -161,6 +168,11 @@ func (g *Graph) run(ctx context.Context, engine orchestrator.Engine, stackName s
 			}
 		}
 	}
+	if !g.healthChecked {
+		if err := g.PreflightHealth(ctx, engine, stackName, timeout, actions, mkSink); err != nil {
+			return err
+		}
+	}
 	if err := engine.EnsureNetwork(ctx, stackName); err != nil {
 		return fmt.Errorf("creating stack network: %w", err)
 	}
@@ -199,6 +211,8 @@ func (g *Graph) run(ctx context.Context, engine orchestrator.Engine, stackName s
 				switch n.svc.Conditions[dep.name] {
 				case config.Started:
 					gate = dep.launched
+				case config.Healthy:
+					gate = dep.healthy
 				case config.Completed:
 					gate = dep.completed
 				}
@@ -369,39 +383,23 @@ func (g *Graph) run(ctx context.Context, engine orchestrator.Engine, stackName s
 			if n.waitCompletion && !n.waitReady {
 				return waitSuccessfulExit(egCtx, engine, containerID, n)
 			}
-			// Poll until the container is ready.
-			hasHealthCheck := n.svc.HealthCheck != nil
-			pollStart := time.Now()
-			var lastWaitEmit time.Time
-			for {
-				ready, err := engine.IsReady(egCtx, containerID, hasHealthCheck)
-				if err != nil {
-					return fmt.Errorf("service %q readiness check: %w", n.name, err)
-				}
-				// A readiness response can race cancellation, including when an
-				// engine returns success after the request was canceled.
-				if err := egCtx.Err(); err != nil {
-					return fmt.Errorf("service %q readiness check: %w", n.name, err)
-				}
-				if ready {
-					emit("ready")
-					close(n.done)
-					if n.waitCompletion {
-						return waitSuccessfulExit(egCtx, engine, containerID, n)
-					}
-					return nil
-				}
-				elapsed := time.Since(pollStart)
-				if elapsed >= 5*time.Second && time.Since(lastWaitEmit) >= 5*time.Second {
-					emit(fmt.Sprintf("waiting (%s)", elapsed.Round(time.Second)))
-					lastWaitEmit = time.Now()
-				}
-				select {
-				case <-time.After(500 * time.Millisecond):
-				case <-egCtx.Done():
-					return fmt.Errorf("service %q did not become ready: %w", n.name, egCtx.Err())
+			// Poll until the container is ready. An image HEALTHCHECK gates only
+			// "healthy" edges; "ready" edges ignore it.
+			if err := waitReady(egCtx, engine, containerID, n.svc.HealthCheck != nil, n.name, emit); err != nil {
+				return err
+			}
+			close(n.done)
+			if n.imageHealth {
+				if err := waitReady(egCtx, engine, containerID, true, n.name, emit); err != nil {
+					return err
 				}
 			}
+			close(n.healthy)
+			emit("ready")
+			if n.waitCompletion {
+				return waitSuccessfulExit(egCtx, engine, containerID, n)
+			}
+			return nil
 		}))
 	}
 
@@ -425,6 +423,36 @@ func (g *Graph) run(ctx context.Context, engine orchestrator.Engine, stackName s
 		return fmt.Errorf("partial deployment (successful services retained): %w", err)
 	}
 	return nil
+}
+
+// waitReady polls until the container is running, or healthy when hasHealthCheck.
+func waitReady(ctx context.Context, engine orchestrator.Engine, containerID string, hasHealthCheck bool, name string, emit func(string)) error {
+	pollStart := time.Now()
+	var lastWaitEmit time.Time
+	for {
+		ready, err := engine.IsReady(ctx, containerID, hasHealthCheck)
+		if err != nil {
+			return fmt.Errorf("service %q readiness check: %w", name, err)
+		}
+		// A readiness response can race cancellation, including when an
+		// engine returns success after the request was canceled.
+		if err := ctx.Err(); err != nil {
+			return fmt.Errorf("service %q readiness check: %w", name, err)
+		}
+		if ready {
+			return nil
+		}
+		elapsed := time.Since(pollStart)
+		if elapsed >= 5*time.Second && time.Since(lastWaitEmit) >= 5*time.Second {
+			emit(fmt.Sprintf("waiting (%s)", elapsed.Round(time.Second)))
+			lastWaitEmit = time.Now()
+		}
+		select {
+		case <-time.After(500 * time.Millisecond):
+		case <-ctx.Done():
+			return fmt.Errorf("service %q did not become ready: %w", name, ctx.Err())
+		}
+	}
 }
 
 var errBlockedBySoftFailure = errors.New("required dependency condition failed")

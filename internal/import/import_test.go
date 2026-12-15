@@ -199,7 +199,6 @@ func TestRejectUnsupportedAndAmbiguous(t *testing.T) {
 		"unsupported check option":      "services: {a: {image: nginx, healthcheck: {test: echo, start_interval: 1s}}}",
 		"restarting completion":         "services: {a: {image: nginx, depends_on: {b: {condition: service_completed_successfully}}}, b: {image: redis, restart: always}}",
 		"missing condition":             "services: {a: {image: nginx, depends_on: {b: {}}}, b: {image: redis}}",
-		"dependency healthy":            "services: {a: {image: nginx, depends_on: {b: {condition: service_healthy}}}, b: {image: redis}}",
 		"malformed optional":            "services: {a: {image: nginx, depends_on: {b: {condition: service_started, required: 'false'}}}, b: {image: redis}}",
 		"restart on explicit operation": "services: {a: {image: nginx, depends_on: {b: {condition: service_started, restart: true}}}, b: {image: redis}}",
 		"malformed restart":             "services: {a: {image: nginx, depends_on: {b: {condition: service_started, restart: 'true'}}}, b: {image: redis}}",
@@ -217,6 +216,15 @@ func TestRejectUnsupportedAndAmbiguous(t *testing.T) {
 		})
 	}
 }
+
+// The check may come from the image, which only a deployment can inspect.
+func TestHealthyDependencyWithoutDeclaredCheckImports(t *testing.T) {
+	out, err := Convert(strings.NewReader("services: {a: {image: nginx, depends_on: {b: {condition: service_healthy}}}, b: {image: redis}}"), "dill.pkl")
+	if err != nil || !strings.Contains(string(out), `new Dependency { service = "b"; condition = "healthy" }`) {
+		t.Fatalf("out=%s err=%v", out, err)
+	}
+}
+
 func TestDiagnosticsDoNotIncludeInput(t *testing.T) {
 	for _, input := range []string{
 		"services: {a: {image: nginx, secret_value: x}}",

@@ -61,12 +61,13 @@ func ValidateRuntime(cfg *DillConfig) error {
 			}
 			switch cond {
 			case Healthy:
-				if d.HealthCheck == nil {
-					return fmt.Errorf("healthy dependency %q requires a healthcheck", dep)
-				}
-				probe, err := NormalizeHealthCheckTest(d.HealthCheck.Test)
-				if err != nil || len(probe) < 2 || probe[0] == "NONE" {
-					return fmt.Errorf("healthy dependency %q requires an enabled healthcheck", dep)
+				// Without a declared check the image must define one. Only the
+				// deployment can see that; it verifies before changing anything.
+				if d.HealthCheck != nil {
+					probe, err := NormalizeHealthCheckTest(d.HealthCheck.Test)
+					if err != nil || !HealthCheckEnabled(probe) {
+						return fmt.Errorf("healthy dependency %q requires an enabled healthcheck", dep)
+					}
 				}
 			case Completed:
 				if d.Restart != "" && d.Restart != "no" {

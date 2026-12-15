@@ -127,6 +127,10 @@ type Engine interface {
 	// the image is not present locally. It never pulls.
 	LocalImageID(ctx context.Context, image string) (string, error)
 
+	// ImageHealthTest returns the HEALTHCHECK test of a local image, or nil when
+	// the image defines none. It never pulls.
+	ImageHealthTest(ctx context.Context, image string) ([]string, error)
+
 	// StartService creates and starts the container for svc.
 	// stackName is used as the dill.stack label value for later teardown scoping.
 	// Returns the container ID on success.

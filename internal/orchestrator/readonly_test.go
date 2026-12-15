@@ -26,7 +26,7 @@ func TestReadOnlyEngineDeniesEveryMutatorWithoutDelegate(t *testing.T) {
 		"EnsureVolume":  func() error { return e.EnsureVolume(ctx, "data", "synthetic") },
 		"RemoveVolume":  func() error { return e.RemoveVolume(ctx, "data", "synthetic", true) },
 	}
-	reads := map[string]bool{"ImageExists": true, "LocalImageID": true, "IsReady": true, "ServiceStatus": true, "Logs": true, "InspectConfig": true, "ListStack": true, "ListStacks": true, "ListStackVolumes": true, "Close": true}
+	reads := map[string]bool{"ImageExists": true, "LocalImageID": true, "ImageHealthTest": true, "IsReady": true, "ServiceStatus": true, "Logs": true, "InspectConfig": true, "ListStack": true, "ListStacks": true, "ListStackVolumes": true, "Close": true}
 	iface := reflect.TypeOf((*Engine)(nil)).Elem()
 	if iface.NumMethod() != len(calls)+len(reads) {
 		t.Fatal("Engine changed: classify every new method before capture support")

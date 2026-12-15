@@ -96,7 +96,7 @@ func (p *readOnlyProbe) ListPublishedPorts(context.Context) ([]orchestrator.Publ
 // TestProbeCoversEveryMutator keeps the no-mutation evidence honest: any new
 // Engine method must be classified as a read or be recorded by the probe.
 func TestProbeCoversEveryMutator(t *testing.T) {
-	reads := map[string]bool{"ImageExists": true, "LocalImageID": true, "IsReady": true, "ServiceStatus": true, "Logs": true,
+	reads := map[string]bool{"ImageExists": true, "LocalImageID": true, "ImageHealthTest": true, "IsReady": true, "ServiceStatus": true, "Logs": true,
 		"InspectConfig": true, "ListStack": true, "ListStacks": true, "ListStackVolumes": true, "Close": true}
 	probe := newProbe()
 	typ := reflect.TypeOf((*orchestrator.Engine)(nil)).Elem()

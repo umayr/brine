@@ -277,6 +277,22 @@ func Deploy(ctx context.Context, cfg *Config, o DeployOptions) error {
 	if err := plan.CheckPreparedImages(ctx, filtered, selected, engine); err != nil {
 		return err
 	}
+	actions := make(map[string]dag.Action, len(selected))
+	for _, ch := range filtered.Changes {
+		switch ch.Kind {
+		case plan.KindRestart:
+			actions[ch.Service] = dag.ActionRestart
+		case plan.KindCreate:
+			actions[ch.Service] = dag.ActionCreate
+		case plan.KindRecreate:
+			actions[ch.Service] = dag.ActionRecreate
+		case plan.KindNoop:
+			actions[ch.Service] = dag.ActionNoop
+		}
+	}
+	if err := graph.PreflightHealth(ctx, engine, o.Stack, o.Timeout, actions, sink); err != nil {
+		return err
+	}
 	detach, owners, err := prepareNamespaceReplacement(ctx, engine, o.Stack, &copyCfg, filtered, sink)
 	if err != nil {
 		return err
@@ -293,19 +309,6 @@ func Deploy(ctx context.Context, cfg *Config, o DeployOptions) error {
 	}
 	if err := errors.Join(errs...); err != nil {
 		return err
-	}
-	actions := make(map[string]dag.Action, len(selected))
-	for _, ch := range filtered.Changes {
-		switch ch.Kind {
-		case plan.KindRestart:
-			actions[ch.Service] = dag.ActionRestart
-		case plan.KindCreate:
-			actions[ch.Service] = dag.ActionCreate
-		case plan.KindRecreate:
-			actions[ch.Service] = dag.ActionRecreate
-		case plan.KindNoop:
-			actions[ch.Service] = dag.ActionNoop
-		}
 	}
 	for _, r := range detach.Resources {
 		if err := detach.Remove(ctx, engine, r); err != nil {
