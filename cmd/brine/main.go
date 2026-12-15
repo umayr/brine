@@ -63,7 +63,6 @@ func effectiveEngineHost(cfg *config.Config) string {
 func run() error {
 	cfg := config.Default()
 
-	flag.StringVar(&cfg.Profile, "profile", cfg.Profile, "execution profile: legacy (compatibility) or alpha (explicit local target; mutations gated)")
 	flag.StringVar(&cfg.Port, "port", cfg.Port, "HTTP listen port")
 	flag.StringVar(&cfg.Bind, "bind", cfg.Bind, "HTTP listen IP (default loopback)")
 	flag.StringVar(&cfg.DataDir, "data-dir", cfg.DataDir, "directory for storing stack configs")
@@ -75,15 +74,8 @@ func run() error {
 	flag.StringVar(&cfg.DillBin, "dill", cfg.DillBin, "operator-selected Dill binary for local execution")
 	flag.StringVar(&cfg.StagingSocket, "staging-socket", "", "opt-in local dill-serve Unix socket")
 	flag.StringVar(&cfg.StagingIdentity, "staging-identity", "", "stable operator-asserted staging target identifier")
-	flag.StringVar(&cfg.OperationStateDir, "operation-state-dir", "", "S1 opt-in: preexisting canonical private0700 neutral request history outside data and coordination state")
-	flag.StringVar(&cfg.CoordinationStateDir, "coordination-state-dir", "", "preexisting canonical shared owner-only0700 state outside Brine data (no automatic provisioning)")
-	flag.StringVar(&cfg.CoordinationLayout, "coordination-layout", "", "explicit operator assertion: native-local-docker-v1 only")
-	flag.StringVar(&cfg.CoordinationDaemonID, "coordination-daemon-id", "", "independently provisioned expected Docker daemon ID; never discovered from the selected socket")
 	flag.StringVar(&cfg.BrokerPolicy, "broker-policy", "", "absolute private central broker provider/scope policy; existing state required")
 	initBrokerState := flag.Bool("init-broker-state", false, "explicitly initialize a NEW data-dir/broker-state directory and exit; never recover/reset used state")
-	flag.StringVar(&cfg.SecretTarget, "secret-target", "", "operator-selected Alpha target ID (enables strict secret mode with --secret-policy)")
-	flag.StringVar(&cfg.SecretPolicy, "secret-policy", "", "absolute path to operator-controlled Alpha secret policy")
-	flag.StringVar(&cfg.SecretPkl, "secret-pkl", "", "optional absolute path to operator-installed Pkl for Alpha secret mode")
 	flag.BoolVar(&cfg.Dev, "dev", false, "dev mode: serve templates and static files from the repository (run from repo root)")
 	flag.BoolVar(&cfg.RemoteEnabled, "remote-enabled", false, "enable authenticated remote read-only UI")
 	flag.StringVar(&cfg.RemoteRegistryDir, "remote-registry-dir", "", "absolute private remote registry directory")
@@ -201,20 +193,14 @@ func run() error {
 		return nil
 	}
 
-	var emptyCoordinationOption, disabledOption bool
+	var emptyOption bool
 	flag.Visit(func(f *flag.Flag) {
-		if strings.HasPrefix(f.Name, "secret-") || strings.HasPrefix(f.Name, "coordination-") || f.Name == "operation-state-dir" {
-			disabledOption = true
-		}
-		if (strings.HasPrefix(f.Name, "coordination-") || f.Name == "operation-state-dir" || strings.HasPrefix(f.Name, "staging-") || f.Name == "remote-reveal-seed-path" || f.Name == "remote-reveal-audit-dir") && f.Value.String() == "" {
-			emptyCoordinationOption = true
+		if (strings.HasPrefix(f.Name, "staging-") || f.Name == "remote-reveal-seed-path" || f.Name == "remote-reveal-audit-dir") && f.Value.String() == "" {
+			emptyOption = true
 		}
 	})
-	if disabledOption {
-		return fmt.Errorf("Alpha and strict secret options are disabled")
-	}
-	if emptyCoordinationOption {
-		return fmt.Errorf("coordination options must not be explicitly empty")
+	if emptyOption {
+		return fmt.Errorf("staging and remote reveal options must not be explicitly empty")
 	}
 	if err := normalizeDataDir(cfg); err != nil {
 		return err
@@ -258,7 +244,6 @@ func run() error {
 
 	// Initialise dill runner.
 	runner := dill.New(cfg.DillBin)
-	runner.Profile = cfg.Profile
 	runner.Engine = cfg.Engine
 	runner.Socket = strings.TrimPrefix(effectiveHost, "unix://")
 	runner.ResolveStack = stackPathResolver(st)

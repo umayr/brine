@@ -10,11 +10,9 @@ import (
 	"time"
 
 	"github.com/umayr/brine/internal/snapshothistory"
-	"github.com/umayr/brine/internal/target"
 )
 
 type Config struct {
-	Profile                string // legacy compatibility or explicit fail-closed alpha boundary
 	Port                   string
 	Bind                   string // literal listen address
 	DataDir                string
@@ -23,17 +21,10 @@ type Config struct {
 	DillBin                string // path to dill binary
 	StagingSocket          string // opt-in local dill-serve Unix socket
 	StagingIdentity        string // operator-asserted stable target identifier
-	SecretTarget           string // operator-selected target ID, enables strict secret mode with SecretPolicy
 	BrokerPolicy           string // optional central broker operator policy; fixed private state under data-dir
-	SecretPolicy           string // absolute operator-controlled policy path
-	SecretPkl              string // optional absolute operator-installed Pkl binary
 	SourceHistoryDir       string // existing separately initialized private source-revision archive
 	SourceHistoryKey       string // pre-existing 32-byte key in a separate private directory
 	SourceHistoryLimits    snapshothistory.SourceArchiveLimits
-	OperationStateDir      string // explicit S1 opt-in, private neutral request history
-	CoordinationStateDir   string // preexisting private shared operator state, never stack data
-	CoordinationLayout     string // explicit native-local-docker-v1 operator assertion
-	CoordinationDaemonID   string // independently provisioned expected daemon ID
 	Dev                    bool   // hot-reload templates in dev mode
 	LocalConsoleOrigin     string // explicit browser origin; empty disables local console
 	LocalAttemptHistoryDir string // explicitly provisioned private Linux local attempt evidence
@@ -80,7 +71,6 @@ type Config struct {
 func Default() *Config {
 	home, _ := os.UserHomeDir()
 	return &Config{
-		Profile: target.Legacy,
 		Port:    "8080",
 		Bind:    "127.0.0.1",
 		DataDir: filepath.Join(home, ".brine"),
@@ -154,18 +144,6 @@ func (c *Config) Validate() error {
 		if c.RemoteRevealEnabled && c.RemoteForwardDir == "" {
 			return fmt.Errorf("remote reveal requires SSH forwarding")
 		}
-	}
-	if c.Profile == target.Alpha {
-		return fmt.Errorf("Alpha profile is disabled")
-	}
-	if c.SecretTarget != "" || c.SecretPolicy != "" || c.SecretPkl != "" {
-		return fmt.Errorf("strict secret mode is disabled")
-	}
-	if c.CoordinationStateDir != "" || c.CoordinationLayout != "" || c.CoordinationDaemonID != "" || c.OperationStateDir != "" {
-		return fmt.Errorf("Alpha coordination and operation history are disabled")
-	}
-	if err := target.ValidateProfile(c.Profile, c.Engine, c.EngineSocket); err != nil {
-		return err
 	}
 	if c.StagingSocket != "" || c.StagingIdentity != "" {
 		if c.NoAuth || !filepath.IsAbs(c.StagingSocket) || filepath.Clean(c.StagingSocket) != c.StagingSocket || strings.IndexByte(c.StagingSocket, 0) >= 0 || !regexp.MustCompile(`^[a-zA-Z0-9][a-zA-Z0-9._-]{0,127}$`).MatchString(c.StagingIdentity) {

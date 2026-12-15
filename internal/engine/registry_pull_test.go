@@ -62,12 +62,6 @@ func TestRegistryPullScope(t *testing.T) {
 	if probe.calls != 1 {
 		t.Fatal("valid request not forwarded")
 	}
-	if _, ok := any(&AlphaReadOnly{Engine: probe}).(RegistryCredentialPuller); ok {
-		t.Fatal("read-only boundary exposes capability")
-	}
-	if _, err := (&LifecycleGuard{Engine: &AlphaReadOnly{Engine: probe}}).PullImageWithRegistryCredentials(context.Background(), "registry.example:5000/team/image:tag", c); err == nil {
-		t.Fatal("capability bypassed read-only boundary")
-	}
 }
 
 func TestDockerRegistryPullRequest(t *testing.T) {

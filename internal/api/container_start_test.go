@@ -11,7 +11,6 @@ import (
 	"github.com/umayr/brine/internal/agent"
 	"github.com/umayr/brine/internal/engine"
 	"github.com/umayr/brine/internal/httpx"
-	"github.com/umayr/brine/internal/target"
 )
 
 type startDiagnosticEngine struct {
@@ -39,7 +38,6 @@ func TestContainerStartDiagnostic(t *testing.T) {
 		{"success", nil, false, http.StatusOK, `{"status":"started"}`},
 		{"engine error", errors.New("SYNTHETIC_PRIVATE_START_ERROR"), false, http.StatusInternalServerError, `{"error":"Container start failed; check the container state before retrying"}`},
 		{"checked-up denial", nil, true, http.StatusConflict, `{"error":"container cannot be started or restarted directly; use checked stack up"}`},
-		{"target guard guidance", target.ErrNegotiationUnavailable, false, http.StatusInternalServerError, `{"error":"Alpha mutations unavailable: local target and ownership were not qualified"}`},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			calls := 0

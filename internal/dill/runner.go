@@ -23,7 +23,6 @@ import (
 type Runner struct {
 	Binary           string // path to dill binary, e.g. "dill" or "/usr/local/bin/dill"
 	PklBinary        string // explicit operator-configured Pkl binary, if any
-	Profile          string // Alpha gates execution until Dill has a target/ownership contract
 	Engine           string
 	Socket           string
 	ResolveStack     func(string) (string, error)
@@ -36,27 +35,12 @@ type Runner struct {
 	BeforeLegacyValidate func(context.Context, string) error
 	// Source retention additionally requires affirmative, current protection-state classification.
 	CheckSourceProtection func(string) error
-	StrictActions         StrictActions
-
-	// Once set, every supported mutation uses the qualified CLI contract or fails.
-	QualifiedOperation *QualifiedOperationConfig
-	// Opt-in S1 requires a per-request durable observer for supported mutations.
-	RequireOperationObserver bool
 
 	Coordinator secretbindings.Coordinator
 	quarantine  *secretbindings.Quarantine
 
 	mu    sync.Mutex
 	locks map[string]*sync.Mutex
-}
-
-// StrictActions routes all risky commands through the configured Alpha gate.
-// Brine callers hold the shared deployment lock across each invocation.
-type StrictActions interface {
-	Up(context.Context, string) error
-	Plan(context.Context, string) (*PlanResult, error)
-	Start(context.Context, string, bool) error
-	Validate(context.Context, string, *string) error
 }
 
 // LockStack coordinates Brine workspace and lifecycle operations for one stack.
@@ -123,12 +107,14 @@ type PlanSummary struct {
 	Noop     int `json:"noop"`
 }
 
+// ErrSecretUnavailable denies legacy execution of stacks whose secret history
+// is present, unknown or unreadable. Strict-secret execution is retired.
+var ErrSecretUnavailable = errors.New("strict secret functionality is disabled")
+
 // PlanResult is the structured output of `dill plan --format json`.
 type PlanResult struct {
-	// Receipt contains opaque observations, not service names or field diffs.
-	Operation *OperationReceipt `json:"operation,omitempty"`
-	Changes   []PlanChange      `json:"changes"`
-	Summary   PlanSummary       `json:"summary"`
+	Changes []PlanChange `json:"changes"`
+	Summary PlanSummary  `json:"summary"`
 }
 
 // ChangeCount returns the number of services that would actually change.
@@ -160,9 +146,6 @@ func (r *Runner) executable() string {
 // server operator's credentials or Pkl configuration. The caller must clean it
 // up after the subprocess exits, including on start failure or cancellation.
 func (r *Runner) command(ctx context.Context, args ...string) (*exec.Cmd, func(), error) {
-	if r.Profile == "alpha" {
-		return nil, nil, ErrAlphaDisabled
-	}
 	home, err := os.MkdirTemp("", "brine-dill-home-")
 	if err != nil {
 		return nil, nil, fmt.Errorf("create private Dill runtime home: %w", err)
@@ -181,9 +164,8 @@ func (r *Runner) command(ctx context.Context, args ...string) (*exec.Cmd, func()
 	if r.PklBinary != "" {
 		cmd.Env = append(cmd.Env, "DILL_PKL_PATH="+r.PklBinary)
 	}
-	// Only legacy stack-scoped invocations receive variables. Qualified and
-	// strict secret operations retain their separately reviewed environment.
-	if r.Variables != nil && r.Profile != "alpha" && r.QualifiedOperation == nil && r.StrictActions == nil && len(args) >= 2 && args[0] == "-f" {
+	// Only stack-scoped invocations receive variables.
+	if r.Variables != nil && len(args) >= 2 && args[0] == "-f" {
 		if r.ResolveStack == nil {
 			cleanup()
 			return nil, nil, errors.New("variable stack identity unavailable")
@@ -320,14 +302,11 @@ func (r *Runner) runLabelCleanup(ctx context.Context, w io.Writer, path, action 
 }
 
 // checkOrdinaryAction is shared admission for ordinary plan/deploy/start/restart/teardown.
-// Callers retain their operation-specific execution-contract and locking order.
+// Callers retain their operation-specific locking order.
 // In particular, this is not authorization for broker or remote execution.
 func (r *Runner) checkOrdinaryAction(ctx context.Context, pklPath string) error {
 	if err := r.checkSource(pklPath); err != nil {
 		return err
-	}
-	if r.StrictActions != nil {
-		return ErrSecretUnavailable
 	}
 	if r.BeforeLegacyAction != nil {
 		return r.BeforeLegacyAction(ctx, pklPath)
@@ -342,14 +321,6 @@ func (r *Runner) Up(ctx context.Context, pklPath string, w io.Writer) (resultErr
 		return beginErr
 	}
 	defer func() { finish(resultErr) }()
-	if r.QualifiedOperation != nil {
-		defer r.lockPath(pklPath)()
-		_, err := r.operation(ctx, pklPath, "up", w)
-		return err
-	}
-	if err := r.checkExecutionContract(); err != nil {
-		return err
-	}
 	defer r.lockPath(pklPath)()
 	if err := r.checkOrdinaryAction(ctx, pklPath); err != nil {
 		return err
@@ -364,14 +335,6 @@ func (r *Runner) Down(ctx context.Context, pklPath string, w io.Writer) (resultE
 		return beginErr
 	}
 	defer func() { finish(resultErr) }()
-	if r.Profile == "alpha" {
-		return ErrAlphaDisabled
-	}
-	if r.QualifiedOperation != nil {
-		defer r.lockPath(pklPath)()
-		_, err := r.operation(ctx, pklPath, "down", w)
-		return err
-	}
 	defer r.lockPath(pklPath)()
 	return r.runLabelCleanup(ctx, w, pklPath, "down")
 }
@@ -387,20 +350,9 @@ func (r *Runner) Stop(ctx context.Context, pklPath string, w io.Writer, services
 		return beginErr
 	}
 	defer func() { finish(resultErr) }()
-	if r.Profile == "alpha" {
-		return ErrAlphaDisabled
-	}
-	if r.QualifiedOperation != nil {
-		defer r.lockPath(pklPath)()
-		_, err := r.operationMode(ctx, pklPath, "stop", w, nil, services...)
-		return err
-	}
 	if len(services) > 0 {
 		// Dill's label-only cleanup cannot map service names to containers; a
 		// service-scoped stop needs the evaluated configuration.
-		if err := r.checkExecutionContract(); err != nil {
-			return err
-		}
 		defer r.lockPath(pklPath)()
 		if err := r.checkOrdinaryAction(ctx, pklPath); err != nil {
 			return err
@@ -421,14 +373,6 @@ func (r *Runner) Start(ctx context.Context, pklPath string, w io.Writer, service
 		return beginErr
 	}
 	defer func() { finish(resultErr) }()
-	if r.QualifiedOperation != nil {
-		defer r.lockPath(pklPath)()
-		_, err := r.operationMode(ctx, pklPath, "start", w, nil, services...)
-		return err
-	}
-	if err := r.checkExecutionContract(); err != nil {
-		return err
-	}
 	defer r.lockPath(pklPath)()
 	if err := r.checkOrdinaryAction(ctx, pklPath); err != nil {
 		return err
@@ -446,14 +390,6 @@ func (r *Runner) Restart(ctx context.Context, pklPath string, w io.Writer, servi
 		return beginErr
 	}
 	defer func() { finish(resultErr) }()
-	if r.QualifiedOperation != nil {
-		defer r.lockPath(pklPath)()
-		_, err := r.operationMode(ctx, pklPath, "restart", w, nil, services...)
-		return err
-	}
-	if err := r.checkExecutionContract(); err != nil {
-		return err
-	}
 	defer r.lockPath(pklPath)()
 	if err := r.checkOrdinaryAction(ctx, pklPath); err != nil {
 		return err
@@ -469,12 +405,6 @@ func (r *Runner) Teardown(ctx context.Context, pklPath string, w io.Writer) (res
 		return beginErr
 	}
 	defer func() { finish(resultErr) }()
-	if r.QualifiedOperation != nil {
-		return ErrOperationContract
-	}
-	if err := r.checkExecutionContract(); err != nil {
-		return err
-	}
 	defer r.lockPath(pklPath)()
 	if err := r.checkOrdinaryAction(ctx, pklPath); err != nil {
 		return errors.New("teardown requires readable, unprotected stack state; no operation started")
@@ -485,9 +415,6 @@ func (r *Runner) Teardown(ctx context.Context, pklPath string, w io.Writer) (res
 // PS lists containers in the stack using `dill ps --format json`.
 // Returns an empty slice if the stack is not deployed.
 func (r *Runner) PS(ctx context.Context, pklPath string) ([]PSContainer, error) {
-	if r.Profile == "alpha" {
-		return nil, ErrAlphaDisabled
-	}
 	if err := r.checkSource(pklPath); err != nil {
 		return nil, err
 	}
@@ -514,12 +441,6 @@ func (r *Runner) Plan(ctx context.Context, pklPath string) (plan *PlanResult, re
 		return nil, beginErr
 	}
 	defer func() { finish(resultErr) }()
-	if r.QualifiedOperation != nil {
-		return r.operationPlan(ctx, pklPath)
-	}
-	if err := r.checkExecutionContract(); err != nil {
-		return nil, err
-	}
 	if err := r.checkOrdinaryAction(ctx, pklPath); err != nil {
 		return nil, err
 	}
@@ -552,15 +473,8 @@ func (r *Runner) Plan(ctx context.Context, pklPath string) (plan *PlanResult, re
 // NOTE: dill exits 0 in both valid and invalid cases when --format json is used;
 // validity must be determined by parsing the JSON output, not the exit code.
 func (r *Runner) Validate(ctx context.Context, pklPath string) error {
-	if r.QualifiedOperation != nil || r.Profile == "alpha" {
-		_, err := r.operation(ctx, pklPath, "validate", nil)
-		return err
-	}
 	if err := r.checkSource(pklPath); err != nil {
 		return err
-	}
-	if r.StrictActions != nil {
-		return ErrSecretUnavailable
 	}
 	if r.BeforeLegacyValidate != nil {
 		if err := r.BeforeLegacyValidate(ctx, pklPath); err != nil {
@@ -585,14 +499,8 @@ func (r *Runner) Validate(ctx context.Context, pklPath string) error {
 // ValidateContent validates in-memory content using `dill validate --stdin`.
 // pklPath is used for directory context (PKL import resolution).
 func (r *Runner) ValidateContent(ctx context.Context, pklPath, content string) error {
-	if r.QualifiedOperation != nil || r.Profile == "alpha" {
-		return ErrOperationContract
-	}
 	if err := r.checkSource(pklPath); err != nil {
 		return err
-	}
-	if r.StrictActions != nil {
-		return ErrSecretUnavailable
 	}
 	if r.BeforeLegacyValidate != nil {
 		if err := r.BeforeLegacyValidate(ctx, pklPath); err != nil {

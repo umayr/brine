@@ -12,7 +12,6 @@ import (
 	"github.com/umayr/brine/internal/agent"
 	"github.com/umayr/brine/internal/engine"
 	"github.com/umayr/brine/internal/httpx"
-	"github.com/umayr/brine/internal/target"
 )
 
 type stopDiagnosticEngine struct {
@@ -38,7 +37,6 @@ func TestContainerStopDiagnostic(t *testing.T) {
 	}{
 		{"success", nil, http.StatusOK, `{"status":"stopped"}`},
 		{"engine error", errors.New(sentinel), http.StatusInternalServerError, `{"error":"Container stop failed; check the container state before retrying"}`},
-		{"guard denial", target.ErrNegotiationUnavailable, http.StatusInternalServerError, `{"error":"Alpha mutations unavailable: local target and ownership were not qualified"}`},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			calls := 0

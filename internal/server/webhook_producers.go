@@ -2,7 +2,6 @@ package server
 
 import (
 	"context"
-	"errors"
 	"log"
 	"time"
 
@@ -38,13 +37,6 @@ func (o *webhookLifecycleObserver) finish(err error, changed *bool) {
 			kind, outcome, reason = "operation.outcome_unknown", "unknown", "execution_unconfirmed"
 		} else {
 			kind, outcome, effects, reason = "operation.rejected", "unavailable", "none", "admission_denied"
-		}
-		var reported *dill.OperationError
-		if errors.As(err, &reported) && reported.Invocation.Receipt != nil {
-			kind = "operation.completed"
-			outcome = reported.Invocation.Receipt.Outcome
-			effects = reported.Invocation.Receipt.Effects
-			reason = "reported_operation_result"
 		}
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)

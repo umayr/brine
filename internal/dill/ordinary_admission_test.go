@@ -16,7 +16,7 @@ func TestOrdinaryActionsShareSourceAndProtectionAdmission(t *testing.T) {
 		"plan":    func(r *Runner) error { _, err := r.Plan(context.Background(), "/synthetic/compose.pkl"); return err },
 	}
 	for name, action := range actions {
-		for _, failure := range []string{"source", "retired", "protection"} {
+		for _, failure := range []string{"source", "protection"} {
 			t.Run(name+"/"+failure, func(t *testing.T) {
 				var calls []string
 				r := New("/must-not-execute")
@@ -33,10 +33,6 @@ func TestOrdinaryActionsShareSourceAndProtectionAdmission(t *testing.T) {
 				}
 				wantErr := denied
 				wantCalls := []string{"source"}
-				if failure == "retired" {
-					r.StrictActions = preflightStrictStub{}
-					wantErr = ErrSecretUnavailable
-				}
 				if failure == "protection" {
 					wantCalls = append(wantCalls, "protection")
 				}

@@ -41,7 +41,7 @@
 <div class="space-y-4">
 
   <header class="index-heading"><div><span class="section-code">01 / STACK</span><h1>{{.Stack.Name}}</h1></div></header>
-  {{$deployReason := ""}}{{if .Secrets.Scopes}}{{$deployReason = "Use Plan to review source and secret delivery before deploying"}}{{else if and (eq .Target.Profile "alpha") (not .QualifiedOperations)}}{{$deployReason = "Alpha: Dill target/ownership contract unavailable"}}{{else if .EngineAlignment.Blocked}}{{$deployReason = "Update config.engine before deploying"}}{{end}}
+  {{$deployReason := ""}}{{if .Secrets.Scopes}}{{$deployReason = "Use Plan to review source and secret delivery before deploying"}}{{else if .EngineAlignment.Blocked}}{{$deployReason = "Update config.engine before deploying"}}{{end}}
   <div class="desk-stack-actions" role="group" aria-label="Stack actions">
     <!-- Primary action -->
     <button class="ui-button ui-button-primary ui-button-sm gap-1.5" data-stack-action id="deploy-button"
@@ -68,14 +68,14 @@
       </button>
       <button class="ui-button ui-button-ghost ui-button-sm gap-1.5" data-stack-action title="Start stopped containers"
         onclick="runAction('start', '{{.Stack.Name}}')"
-        {{if and (eq .Target.Profile "alpha") (not .QualifiedOperations)}}disabled title="Alpha: Dill target/ownership contract unavailable"{{else if .EngineAlignment.Blocked}}disabled{{end}}
+        {{if .EngineAlignment.Blocked}}disabled{{end}}
       >
         <i data-lucide="play" class="w-3.5 h-3.5"></i>
         Start
       </button>
       <button class="ui-button ui-button-ghost ui-button-sm gap-1.5" data-stack-action
         onclick="runAction('restart', '{{.Stack.Name}}')"
-        {{if and (eq .Target.Profile "alpha") (not .QualifiedOperations)}}disabled title="Alpha: Dill target/ownership contract unavailable"{{else if .EngineAlignment.Blocked}}disabled{{end}}
+        {{if .EngineAlignment.Blocked}}disabled{{end}}
       >
         <i data-lucide="rotate-ccw" class="w-3.5 h-3.5"></i>
         Restart
@@ -90,13 +90,11 @@
         hx-swap="innerHTML"
         hx-sync="this:replace"
         hx-request='{"timeout":30000}'
-        {{if .Secrets.Scopes}}{{else if and (eq .Target.Profile "alpha") (not .QualifiedOperations)}}disabled title="Alpha: Dill target/ownership contract unavailable"{{else if .EngineAlignment.Blocked}}disabled title="Update config.engine before planning"{{end}}
+        {{if .Secrets.Scopes}}{{else if .EngineAlignment.Blocked}}disabled title="Update config.engine before planning"{{end}}
       >
         <i data-lucide="file-diff" class="w-3.5 h-3.5"></i>
         Plan
       </button>
-      {{if .QualifiedOperations}}<button class="ui-button ui-button-ghost ui-button-sm" data-stack-action
-        hx-post="/web/stacks/{{.Stack.Name}}/validate" hx-target="#saved-validation" hx-swap="innerHTML">Validate saved</button>{{end}}
     </div>
 
     <button type="button" class="ui-button ui-button-ghost ui-button-sm gap-1.5" data-stack-action data-open-history><i data-lucide="history" class="w-3.5 h-3.5" aria-hidden="true"></i>Restore</button>
@@ -105,7 +103,6 @@
       <div id="action-status" role="status" aria-live="polite" class="hidden ui-status ui-status-neutral ui-status-sm font-mono mr-1">idle</div>
       <button class="ui-button ui-button-sm ui-button-outline ui-button-danger gap-1.5" data-stack-action
         onclick="confirmStackName('Teardown stack', 'Dill attempts to remove containers and images for {{.Stack.Name}}. It retains existing networks and named volumes and reports an error if it cannot remove resources.', '{{.Stack.Name}}', confirmed => runAction('teardown', '{{.Stack.Name}}', 'POST', JSON.stringify({confirm: confirmed}), 'application/json'))"
-        {{if eq .Target.Profile "alpha"}}disabled title="Alpha: Dill target/ownership contract unavailable"{{end}}
       >
         <i data-lucide="trash-2" class="w-3.5 h-3.5"></i>
         Teardown
@@ -113,7 +110,6 @@
       <span class="desk-danger-rule" aria-hidden="true"></span>
       <button id="stack-delete-button" class="ui-button ui-button-sm ui-button-outline ui-button-danger gap-1.5" data-stack-action
         onclick="confirmStackName('Delete stack', 'Remove {{.Stack.Name}} from Brine? Its containers will be stopped and removed.', '{{.Stack.Name}}', () => deleteStack('{{.Stack.Name}}', true))"
-        {{if .QualifiedOperations}}disabled title="Qualified stack deletion is deferred; preserve source and operation recovery context. Use explicit Down and inspect its receipt."{{end}}
       >
         <i data-lucide="x" class="w-3.5 h-3.5"></i>
         Delete
@@ -123,7 +119,6 @@
 
   {{if $deployReason}}<p id="deploy-disabled-reason" class="desk-action-note"><i data-lucide="info" class="w-3.5 h-3.5" aria-hidden="true"></i><span>Deploy unavailable: {{$deployReason}}.</span></p>{{end}}
   <p id="stack-delete-result" role="status"></p>
-  {{if .QualifiedOperations}}<div id="saved-validation" role="status"></div>{{end}}
 
   <dl class="ui-panel stack-overview" aria-label="Stack overview">
     <div><dt class="field-label">Engine</dt><dd class="font-mono text-sm">{{.EngineAlignment.RuntimeEngine}}</dd></div>
@@ -142,12 +137,8 @@
   </div>
   {{end}}
 
-  {{if eq .Target.Profile "alpha"}}<div class="ui-panel px-5 py-4 text-sm" role="status">
-    <div>Configured target: <span class="font-mono">{{.Target.Engine}} · {{.Target.Socket}}</span></div>
-    {{if .QualifiedOperations}}<div>Qualified operation client configured, not yet qualified by a received receipt. Manual deploy/start/restart/stop/down use the operator-selected Dill contract without fallback. Plan and saved-source validation are read-only. Teardown, secrets, stdin validation, background pull/auto-deploy and direct container/image writes remain disabled.</div><p>Partial, unknown or interrupted operations require offline <code>dill coordination inspect</code> and independent resource inspection. Exact operation acknowledgement is operator-only; Brine never retries, deletes journals or acknowledges automatically.</p>{{else if eq .Target.Profile "alpha"}}<div>Alpha deploy/start/restart/plan/teardown, background deploy and direct container/image writes are disabled pending explicit qualified operation configuration. Pinned stack stop/down cleanup remains available.</div>{{end}}
-  </div>{{end}}
   <!-- Action output terminal -->
-  <div id="action-output" data-qualified-operations="{{.QualifiedOperations}}" data-operation-history="{{.OperationHistory}}" class="hidden rounded-panel overflow-hidden shadow-sm" style="border: var(--border-width) solid var(--editor-border);">
+  <div id="action-output" class="hidden rounded-panel overflow-hidden shadow-sm" style="border: var(--border-width) solid var(--editor-border);">
     <div class="terminal-header flex items-center justify-between px-4 py-2">
       <span id="action-title" class="font-mono text-xs">output</span>
       <button aria-label="Close action output" onclick="document.getElementById('action-output').classList.add('hidden')"
@@ -208,7 +199,7 @@
         <span class="ui-status ui-status-warning ui-status-sm">read-only</span>
         {{end}}
         {{if .Stack.Git.AutoDeploy}}
-        {{if eq .Target.Profile "alpha"}}<span class="ui-status ui-status-warning ui-status-sm">auto-deploy disabled in Alpha</span>{{else}}<span class="ui-status ui-status-info ui-status-sm">local auto-deploy paused</span>{{end}}
+        <span class="ui-status ui-status-info ui-status-sm">local auto-deploy paused</span>
         {{end}}
       </div>
       <div id="git-source-actions"><div class="git-source-actions flex items-center gap-2">
@@ -256,7 +247,7 @@
       {{end}}
       {{if .Stack.Git.AutoDeploy}}
       <div>
-        <div class="field-label mb-1">{{if eq .Target.Profile "alpha"}}Background polling disabled (saved interval){{else}}Saved interval (polling paused){{end}}</div>
+        <div class="field-label mb-1">Saved interval (polling paused)</div>
         <div class="font-mono text-sm">{{if .Stack.Git.PollInterval}}{{.Stack.Git.PollInterval}}{{else}}5m{{end}}</div>
       </div>
       {{end}}
@@ -329,8 +320,8 @@
             </label>
             <label class="flex items-center gap-2 cursor-pointer">
               <input type="checkbox" name="git_auto_deploy" class="ui-checkbox ui-checkbox-accent ui-checkbox-sm"
-                {{if .Stack.Git.AutoDeploy}}checked{{end}} {{if eq .Target.Profile "alpha"}}disabled{{end}} />
-              <span class="ui-label-text text-xs">{{if eq .Target.Profile "alpha"}}Auto-deploy unavailable in Alpha; manual source review required{{else}}Save local auto-deploy preference (paused; deploy manually){{end}}</span>
+                {{if .Stack.Git.AutoDeploy}}checked{{end}} />
+              <span class="ui-label-text text-xs">Save local auto-deploy preference (paused; deploy manually)</span>
             </label>
           </div>
           <div class="col-span-2">
@@ -563,9 +554,6 @@ function doPush(name) {
   runAction('git/push', name, 'POST', JSON.stringify({message}), 'application/json');
 }
 
-if (document.getElementById('action-output')?.dataset.operationHistory === 'true') {
-  BrineUI.operationLookup(document, document.getElementById('action-output').parentNode);
-}
 async function runAction(action, name, method, body, contentType) {
   const output = document.getElementById('action-output');
   const log = document.getElementById('action-log');
@@ -578,12 +566,10 @@ async function runAction(action, name, method, body, contentType) {
   if (!release) return;
   const observed = action === 'up' ? deploy.dataset.planInputs : '';
   const lifecycle = ['up', 'down', 'stop', 'start', 'restart', 'teardown'].includes(action);
-  const qualified = output.dataset?.qualifiedOperations === 'true' && lifecycle;
   const gitPush = action === 'git/push';
   const cleanup = action === 'down' || action === 'teardown';
   const cleanupRecovery = document.getElementById('cleanup-recovery');
   let operationStream;
-  if (qualified && output.dataset.operationHistory === 'true') BrineUI.operationLookup(document, output.parentNode);
 
   function showUnknownAction() {
     const label = gitPush ? 'Git push' : action === 'up' ? 'Deploy' : action.charAt(0).toUpperCase() + action.slice(1);
@@ -632,8 +618,6 @@ async function runAction(action, name, method, body, contentType) {
       title.textContent = 'Plan out of date'; status.textContent = 'not started'; status.className = 'ui-status ui-status-warning';
       document.dispatchEvent(new CustomEvent('brine:stale-plan')); return;
     }
-    const requestID = qualified ? (res.headers.get('X-Brine-Request-ID') || '') : '';
-    if (qualified && /^br_[a-f0-9]{32}$/.test(requestID)) BrineUI.operationLookup(document, output.parentNode, requestID);
     if (!res.ok) {
       const text = await res.text();
       throw new Error(text || `${res.status} ${res.statusText}`);
@@ -641,33 +625,20 @@ async function runAction(action, name, method, body, contentType) {
 
     const reader = res.body.getReader();
     const decoder = new TextDecoder();
-    const stream = BrineUI.createStreamStatus({qualified, operation: action, stack: name});
+    const stream = BrineUI.createStreamStatus();
     operationStream = stream;
     while (true) {
       const {done, value} = await reader.read();
       if (done) break;
       const chunk = decoder.decode(value, {stream: true});
       stream.push(chunk);
-      if (!qualified) log.textContent += chunk;
+      log.textContent += chunk;
       log.scrollTop = log.scrollHeight;
     }
 
     const elapsed = ((Date.now() - started) / 1000).toFixed(1);
     stream.push(decoder.decode());
-    if (qualified) {
-      stream.finish();
-      log.textContent = stream.summary();
-      const result = stream.status.result;
-      const complete = result === 'succeeded';
-      title.textContent = `${action} ${result} after ${elapsed}s`;
-      status.textContent = result;
-      status.className = `ui-status ui-status-${complete ? 'success' : result === 'unknown' ? 'unknown' : 'error'} ui-status-sm font-mono mr-1`;
-      showToast(`${action} ${result}`, complete ? 'success' : 'error');
-      if (complete) {
-        const refresh = document.getElementById('stack-containers-refresh');
-        if (refresh && !document.getElementById('panel-Containers').hidden) htmx.trigger(refresh, 'click');
-      }
-    } else if ((lifecycle || gitPush) && !stream.status.error && !stream.status.done) {
+    if ((lifecycle || gitPush) && !stream.status.error && !stream.status.done) {
       showUnknownAction();
     } else if (stream.status.error || !stream.status.done) {
       title.textContent = `${action} failed after ${elapsed}s`;
@@ -678,17 +649,7 @@ async function runAction(action, name, method, body, contentType) {
       showCompletedAction();
     }
   } catch (err) {
-    if (qualified) {
-      if (operationStream) {
-        operationStream.finish();
-        operationStream.status.result = 'unknown';
-      }
-      log.textContent = operationStream ? operationStream.summary() : 'No validated terminal receipt; effects are unknown. Inspect offline; do not automatically retry.';
-      title.textContent = `${action} unknown`;
-      status.textContent = 'unknown';
-      status.className = 'ui-status ui-status-unknown ui-status-sm font-mono mr-1';
-      showToast(`${action} unknown`, 'error');
-    } else if (gitPush && operationStream?.status.done && !operationStream.status.error) {
+    if (gitPush && operationStream?.status.done && !operationStream.status.error) {
       showCompletedAction();
     } else if ((lifecycle || gitPush) && !operationStream?.status.error) {
       showUnknownAction();

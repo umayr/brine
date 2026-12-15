@@ -36,27 +36,14 @@ func preflightTwoContainerResult(t *testing.T) map[string]any {
 	return m
 }
 
-func preflightIdentityBinding() PreflightBinding {
-	return PreflightBinding{
-		Stack: "synthetic", Operation: "up", Engine: "docker",
-		EndpointDigest:          "sha256:" + strings.Repeat("1", 64),
-		QualifiedIdentityDigest: "sha256:" + strings.Repeat("2", 64),
-	}
-}
-
 func TestPreflightRejectDuplicatePresentContainerIDs(t *testing.T) {
-	for _, seam := range []string{"decoder", "invocation", "invocation-decoder", "trusted-binding"} {
+	for _, seam := range []string{"decoder", "dto-revalidation"} {
 		t.Run(seam, func(t *testing.T) {
 			m := preflightTwoContainerResult(t)
 			baseline := preflightJSON(t, m)
 			r, err := DecodePreflightResult(baseline)
 			if err != nil || r == nil {
 				t.Fatal("invalid distinct-ID/cross-kind baseline", err)
-			}
-			zero := 0
-			v := ObservePreflightInvocation(baseline, &zero)
-			if v.Result == nil || v.Status != "succeeded" || CheckPreflightBinding(&v, preflightIdentityBinding()) != nil {
-				t.Fatal("valid baseline was not accepted across all seams")
 			}
 			preflightRow(m, 1)["identity"] = preflightRow(m, 0)["identity"]
 			b := preflightJSON(t, m)
@@ -65,25 +52,14 @@ func TestPreflightRejectDuplicatePresentContainerIDs(t *testing.T) {
 				if r, err := DecodePreflightResult(b); r != nil || err != ErrPreflightContract {
 					t.Fatal("decoder accepted two names for one present container ID")
 				}
-			case "invocation":
-				observed := ObservePreflightInvocation(b, &zero)
-				if observed.Result != nil || observed.Status != "unknown" {
-					t.Fatal("observer promoted duplicate container identity evidence")
-				}
-			case "invocation-decoder":
-				local := map[string]any{"result": json.RawMessage(b), "processExit": 0, "status": "succeeded"}
-				if got, err := DecodePreflightInvocation(preflightJSON(t, local)); got != nil || err != ErrPreflightContract {
-					t.Fatal("invocation decoder accepted duplicate container identity evidence")
-				}
-			case "trusted-binding":
+			case "dto-revalidation":
 				// Bypass wire decoding to exercise the shared DTO revalidation gate.
 				var raw PreflightResult
 				if err := json.Unmarshal(b, &raw); err != nil {
 					t.Fatal(err)
 				}
-				v.Result = &raw
-				if CheckPreflightBinding(&v, preflightIdentityBinding()) != ErrPreflightBinding {
-					t.Fatal("trusted binding accepted duplicate present container IDs")
+				if validPreflightResultMode(&raw, false) {
+					t.Fatal("DTO revalidation accepted duplicate present container IDs")
 				}
 			}
 		})
@@ -116,11 +92,6 @@ func TestPreflightDistinctContainerIDsAndAbsentReferencesRemainValid(t *testing.
 		b := preflightJSON(t, m)
 		if r, err := DecodePreflightResult(b); err != nil || r == nil || len(r.Resources) != 4 {
 			t.Fatal("valid identities were collapsed or rejected", err)
-		}
-		zero := 0
-		v := ObservePreflightInvocation(b, &zero)
-		if v.Result == nil || CheckPreflightBinding(&v, preflightIdentityBinding()) != nil {
-			t.Fatal("valid identities failed process/context binding")
 		}
 	}
 }

@@ -81,7 +81,7 @@ func (d *webhookDispatcher) Validate(ctx context.Context, t webhooks.Trigger) er
 		return webhooks.ErrUnsupported
 	}
 	runner := d.s.agent.Dill()
-	if runner.Profile == "alpha" || runner.QualifiedOperationConfigured() || runner.StrictActions != nil || runner.CheckSource == nil || runner.BeforeLegacyAction == nil || runner.ResolveStack == nil {
+	if runner.CheckSource == nil || runner.BeforeLegacyAction == nil || runner.ResolveStack == nil {
 		return webhooks.ErrUnsupported
 	}
 	st, e := d.findStack(ctx, t.StackID)

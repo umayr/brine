@@ -94,11 +94,6 @@ func TestVariablesRoutes(t *testing.T) {
 	if !strings.Contains(w.Body.String(), "Inherited from shared") || !strings.Contains(w.Body.String(), "shared") {
 		t.Fatal("removed override not shown as inherited")
 	}
-	runner.Profile = "alpha"
-	w = post("/variables", url.Values{"name": {"X"}, "value": {"x"}, "action": {"save"}})
-	if w.Code != 503 {
-		t.Fatalf("alpha write allowed: %d", w.Code)
-	}
 }
 
 func TestVariablesAuthAndCSRF(t *testing.T) {

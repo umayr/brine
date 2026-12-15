@@ -56,7 +56,7 @@ func TestMetadataStartupDenialsReleaseArchive(t *testing.T) {
 				}
 				settings.RemoteRevealSeedPath = alias
 			case "missing-state":
-				settings.OperationStateDir = filepath.Join(filepath.Dir(cfg.DataDir), "absent")
+				settings.StagingSocket = filepath.Join(filepath.Dir(cfg.DataDir), "absent")
 			}
 			s.cfg = &settings
 			w := s.beginRestartMetadata(context.Background())

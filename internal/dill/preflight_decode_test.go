@@ -10,7 +10,6 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
-	"reflect"
 	"sort"
 	"strconv"
 	"strings"
@@ -60,11 +59,6 @@ func preflightReject(t *testing.T, b []byte) {
 	if r, e := DecodePreflightResult(b); e != ErrPreflightContract || r != nil {
 		t.Fatal("accepted malformed evidence")
 	}
-	n := 0
-	v := ObservePreflightInvocation(b, &n)
-	if v.Result != nil || v.Status != "unknown" {
-		t.Fatal("promoted malformed delivery")
-	}
 }
 func preflightRows(m map[string]any) []any { return m["resources"].([]any) }
 func preflightRow(m map[string]any, i int) map[string]any {
@@ -86,35 +80,10 @@ func TestPreflightGolden(t *testing.T) {
 			if e != nil {
 				t.Fatal(e)
 			}
-			v := ObservePreflightInvocation(f.Stdout, &f.ExitCode)
-			if v.Result == nil || v.Result.Outcome != r.Outcome {
-				t.Fatal("golden invocation")
-			}
-			round, e := DecodePreflightInvocation(preflightJSON(t, v))
-			if e != nil || !reflect.DeepEqual(round, &v) {
-				t.Fatal("round trip", e)
-			}
-			if r.Outcome == "succeeded" {
-				if CheckPreflightBinding(&v, PreflightBinding{r.Stack, r.Operation, "docker", r.Target.EndpointDigest, r.Target.QualifiedIdentityDigest}) != nil {
-					t.Fatal("binding")
-				}
-			} else if v.Status == "succeeded" || CheckPreflightBinding(&v, PreflightBinding{}) == nil {
-				t.Fatal("failure confirmable")
+			if r.Outcome == "succeeded" != (f.ExitCode == 0) {
+				t.Fatal("golden exit")
 			}
 		})
-	}
-	for _, name := range []string{"capabilities-supported.json", "capabilities-unsupported.json"} {
-		f := preflightFixtureRead(t, name)
-		c, e := DecodePreflightCapabilities(f.Stdout)
-		if e != nil || c.Supported != (name == "capabilities-supported.json") {
-			t.Fatal(name, e)
-		}
-	}
-	// Negotiated apply codes must NOT silently widen operation/1 globally.
-	f := preflightFixtureRead(t, "apply-mismatch.json")
-	old := map[string]any{"receipt": json.RawMessage(f.Stdout), "exitCode": f.ExitCode, "status": "failed"}
-	if _, e := DecodeOperationInvocation(preflightJSON(t, old)); e == nil {
-		t.Fatal("legacy operation parser widened")
 	}
 }
 
@@ -166,7 +135,7 @@ func TestPreflightRequiredRejects(t *testing.T) {
 		"unsafe_name_control_invalid_utf8_or_over255": func(m map[string]any) { preflightRow(m, 0)["name"] = strings.Repeat("x", 256) },
 		"field_count_array_null_instead_empty":        func(m map[string]any) { m["errors"] = nil },
 	}
-	special := map[string]bool{"duplicate_json_key": true, "trailing_json": true, "exit1_success_marker": true, "oversized_bytes": true}
+	special := map[string]bool{"duplicate_json_key": true, "trailing_json": true, "oversized_bytes": true}
 	b, e := os.ReadFile("testdata/preflight-v1/negative-wire-cases.json")
 	if e != nil {
 		t.Fatal(e)
@@ -185,6 +154,10 @@ func TestPreflightRequiredRejects(t *testing.T) {
 				preflightReject(t, preflightJSON(t, m))
 				return
 			}
+			// Process exit coherence belonged to the removed local runner.
+			if name == "exit1_success_marker" {
+				return
+			}
 			if !special[name] {
 				t.Fatal("unimplemented required rejection")
 			}
@@ -196,12 +169,6 @@ func TestPreflightRequiredRejects(t *testing.T) {
 				b = append(b, []byte(`{}`)...)
 			case "oversized_bytes":
 				b = append(b, bytes.Repeat([]byte(" "), PreflightMaxOutputBytes)...)
-			case "exit1_success_marker":
-				n := 1
-				if ObservePreflightInvocation(b, &n).Result != nil {
-					t.Fatal("exit mismatch promoted")
-				}
-				return
 			}
 			preflightReject(t, b)
 		})
@@ -400,47 +367,7 @@ func TestPreflightIdentityMatrix(t *testing.T) {
 	}
 }
 
-func TestPreflightProcessBindingAndFailures(t *testing.T) {
-	f := preflightFixtureRead(t, "preview-up-create.json")
-	zero := 0
-	v := ObservePreflightInvocation(f.Stdout, &zero)
-	want := PreflightBinding{"synthetic", "up", "docker", v.Result.Target.EndpointDigest, v.Result.Target.QualifiedIdentityDigest}
-	for _, field := range []string{"Stack", "Operation", "Engine", "EndpointDigest", "QualifiedIdentityDigest"} {
-		changed := want
-		reflect.ValueOf(&changed).Elem().FieldByName(field).SetString("sentinel")
-		if CheckPreflightBinding(&v, changed) != ErrPreflightBinding {
-			t.Fatal("unbound", field)
-		}
-	}
-	// Correctly formed but independently wrong digests must not bind either.
-	changed := want
-	changed.QualifiedIdentityDigest = "sha256:" + strings.Repeat("f", 64)
-	if CheckPreflightBinding(&v, changed) == nil {
-		t.Fatal("qualified mismatch")
-	}
-	changed = want
-	changed.EndpointDigest = "sha256:" + strings.Repeat("f", 64)
-	if CheckPreflightBinding(&v, changed) == nil {
-		t.Fatal("selector mismatch")
-	}
-	for _, n := range []int{-1, 1, 2, 255, 256} {
-		x := ObservePreflightInvocation(f.Stdout, &n)
-		if x.Result != nil || x.Status != "unknown" || *x.ProcessExit != n {
-			t.Fatal("process coherence")
-		}
-	}
-	if x := ObservePreflightInvocation(f.Stdout, nil); x.Result != nil || x.ProcessExit != nil || x.Status != "unknown" {
-		t.Fatal("missing exit")
-	}
-	for _, bad := range []string{`{}`, `{"result":null,"status":"unknown"}`, `{"result":null,"processExit":null,"status":"succeeded"}`, `{"result":null,"processExit":"0","status":"unknown"}`} {
-		if _, e := DecodePreflightInvocation([]byte(bad)); e == nil {
-			t.Fatal("bad invocation")
-		}
-	}
-	goodUnknown := []byte(`{"result":null,"processExit":null,"status":"unknown"}`)
-	if _, e := DecodePreflightInvocation(goodUnknown); e != nil {
-		t.Fatal(e)
-	}
+func TestPreflightFailureCatalog(t *testing.T) {
 	// Every catalog entry has a valid conservative failure construction.
 	if len(preflightMessages) != 17 {
 		t.Fatal("catalog drift")
@@ -478,12 +405,7 @@ func TestPreflightProcessBindingAndFailures(t *testing.T) {
 			if e != nil {
 				t.Fatal("valid failure", e)
 			}
-			n := 1
-			if r.Outcome == "invalid_input" {
-				n = 2
-			}
-			iv := ObservePreflightInvocation(b, &n)
-			if iv.Result == nil || iv.Status == "succeeded" {
+			if r.Outcome == "succeeded" {
 				t.Fatal("failure axes")
 			}
 			m["errors"].([]any)[0].(map[string]any)["message"] = "/private/SDK/Pkl/sentinel"
@@ -491,7 +413,7 @@ func TestPreflightProcessBindingAndFailures(t *testing.T) {
 		})
 	}
 	// Primary + ordered cleanup, four rows maximum; none may retain approval.
-	f = preflightFixtureRead(t, "preview-limit-failure.json")
+	f := preflightFixtureRead(t, "preview-limit-failure.json")
 	var m map[string]any
 	_ = json.Unmarshal(f.Stdout, &m)
 	m["outcome"] = "unknown"
@@ -506,30 +428,6 @@ func TestPreflightProcessBindingAndFailures(t *testing.T) {
 	}
 	errors[1], errors[2] = errors[2], errors[1]
 	preflightReject(t, preflightJSON(t, m))
-}
-
-func TestPreflightCapabilitiesClosed(t *testing.T) {
-	for _, name := range []string{"capabilities-supported.json", "capabilities-unsupported.json"} {
-		f := preflightFixtureRead(t, name)
-		var base map[string]any
-		_ = json.Unmarshal(f.Stdout, &base)
-		for key := range base {
-			var m map[string]any
-			_ = json.Unmarshal(f.Stdout, &m)
-			delete(m, key)
-			if _, e := DecodePreflightCapabilities(preflightJSON(t, m)); e == nil {
-				t.Fatal("missing caps key")
-			}
-			m[key] = nil
-			if _, e := DecodePreflightCapabilities(preflightJSON(t, m)); e == nil {
-				t.Fatal("null caps key")
-			}
-		}
-		base["nativePlacement"] = true
-		if _, e := DecodePreflightCapabilities(preflightJSON(t, base)); e == nil {
-			t.Fatal("unknown caps")
-		}
-	}
 }
 
 // Canonical commitment functions are TEST ONLY; consumers must not attempt to

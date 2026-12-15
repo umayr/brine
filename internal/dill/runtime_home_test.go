@@ -29,7 +29,6 @@ func TestRuntimeHomesArePrivateIsolatedAndRemoved(t *testing.T) {
 printf '%s\n' "$HOME" >> '` + log + `'
 touch "$HOME/previous"
 case " $* " in
- *" secret-capabilities "*) echo '{"contract":"dill.alpha-secrets/1","bindings":"dill.secret-bindings/1","policy":"dill.secret-policy/1","engines":["docker-host-file"]}' ;;
  *" validate "*) echo '{"valid":true}' ;;
  *" fmt "*) echo formatted ;;
  *" failure "*) exit 2 ;;
@@ -53,13 +52,6 @@ esac
 	if _, err := r.Fmt(ctx, "/synthetic/compose.pkl", "synthetic"); err != nil {
 		t.Fatal(err)
 	}
-	if err := r.CheckSecretCapabilities(ctx, "docker"); err != ErrSecretUnavailable {
-		t.Fatalf("disabled discovery: %v", err)
-	}
-	s := &SecretRunner{Runner: r, Policy: "/synthetic/policy"}
-	if _, _, err := s.capture(ctx, "other"); err != nil {
-		t.Fatal(err)
-	}
 	if _, err := r.capture(ctx, "failure"); err == nil {
 		t.Fatal("failure accepted")
 	}
@@ -68,8 +60,8 @@ esac
 		t.Fatal(err)
 	}
 	homes := strings.Fields(string(data))
-	if len(homes) != 5 {
-		t.Fatalf("expected 5 runtime homes, got %d", len(homes))
+	if len(homes) != 4 {
+		t.Fatalf("expected 4 runtime homes, got %d", len(homes))
 	}
 	seen := map[string]bool{}
 	for _, home := range homes {
@@ -151,36 +143,6 @@ func TestRuntimeHomeCreationFailureFailsClosed(t *testing.T) {
 	r := New("/usr/bin/true")
 	if _, err := r.capture(context.Background(), "test"); err == nil {
 		t.Fatal("runtime home creation failure ignored")
-	}
-	if err := r.CheckSecretCapabilities(context.Background(), "docker"); err != ErrSecretUnavailable {
-		t.Fatalf("capability failure: %v", err)
-	}
-	s := &SecretRunner{Runner: r, Policy: "/synthetic/policy"}
-	if _, _, err := s.capture(context.Background(), "test"); err != ErrSecretUnavailable {
-		t.Fatalf("secret failure: %v", err)
-	}
-}
-
-func TestSecretRunnerUsesExplicitPklOverrideWithoutDuplicateEnvironment(t *testing.T) {
-	r := New("/usr/bin/true")
-	r.PklBinary = "/synthetic/runner-pkl"
-	s := &SecretRunner{Runner: r, Policy: "/synthetic/policy", PklBinary: "/synthetic/secret-pkl"}
-	cmd, cleanup, err := s.command(context.Background())
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer cleanup()
-	count := 0
-	for _, entry := range cmd.Env {
-		if strings.HasPrefix(entry, "DILL_PKL_PATH=") {
-			count++
-			if entry != "DILL_PKL_PATH=/synthetic/secret-pkl" {
-				t.Fatal("incorrect Pkl path")
-			}
-		}
-	}
-	if count != 1 {
-		t.Fatal("duplicate or missing Pkl path")
 	}
 }
 

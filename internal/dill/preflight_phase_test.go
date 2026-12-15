@@ -106,29 +106,6 @@ func TestPreflightLiteralFailurePhaseCrossProduct(t *testing.T) {
 						} else {
 							rejected++
 						}
-						for _, exit := range []int{0, 1, 2} {
-							wantExit := 1
-							if outcome == "invalid_input" {
-								wantExit = 2
-							}
-							wantResult := want && exit == wantExit
-							inv := ObservePreflightInvocation(b, &exit)
-							if (inv.Result != nil) != wantResult || (!wantResult && inv.Status != "unknown") {
-								t.Fatalf("phase invocation mismatch %s exit=%d", label, exit)
-							}
-							if CheckPreflightBinding(&inv, preflightIdentityBinding()) == nil {
-								t.Fatalf("failure became confirmable %s", label)
-							}
-							status := "unknown"
-							if wantResult {
-								status = inv.Status
-							}
-							local := map[string]any{"result": json.RawMessage(b), "processExit": exit, "status": status}
-							decoded, err := DecodePreflightInvocation(preflightJSON(t, local))
-							if (err == nil && decoded != nil && decoded.Result != nil) != wantResult {
-								t.Fatalf("phase DTO mismatch %s exit=%d", label, exit)
-							}
-						}
 					}
 				}
 			}

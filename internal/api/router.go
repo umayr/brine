@@ -9,7 +9,6 @@ import (
 	"github.com/umayr/brine/internal/git"
 	"github.com/umayr/brine/internal/httpx"
 	"github.com/umayr/brine/internal/localattempts"
-	"github.com/umayr/brine/internal/operationhistory"
 	"github.com/umayr/brine/internal/store"
 )
 
@@ -18,17 +17,14 @@ import (
 type SourceSaveObserver func(*http.Request) (func(string) store.SourceCheckpointStatus, func())
 
 // Mount registers all /api/* routes on r.
-func Mount(r chi.Router, ag agent.Agent, st store.StackStore, rs store.RecipeStore, gr *git.Runner, runtimeEngine string, timeouts httpx.Timeouts, deployTimeout time.Duration, histories ...*operationhistory.Store) {
-	MountObservingSourceSaves(r, ag, st, rs, gr, runtimeEngine, timeouts, deployTimeout, nil, histories...)
+func Mount(r chi.Router, ag agent.Agent, st store.StackStore, rs store.RecipeStore, gr *git.Runner, runtimeEngine string, timeouts httpx.Timeouts, deployTimeout time.Duration) {
+	MountObservingSourceSaves(r, ag, st, rs, gr, runtimeEngine, timeouts, deployTimeout, nil)
 }
 
 // MountObservingSourceSaves returns a startup-only local history setter. Install
 // the opened store before serving requests; nil leaves recording disabled.
-func MountObservingSourceSaves(r chi.Router, ag agent.Agent, st store.StackStore, rs store.RecipeStore, gr *git.Runner, runtimeEngine string, timeouts httpx.Timeouts, deployTimeout time.Duration, observer SourceSaveObserver, histories ...*operationhistory.Store) func(*localattempts.Store) {
+func MountObservingSourceSaves(r chi.Router, ag agent.Agent, st store.StackStore, rs store.RecipeStore, gr *git.Runner, runtimeEngine string, timeouts httpx.Timeouts, deployTimeout time.Duration, observer SourceSaveObserver) func(*localattempts.Store) {
 	sh := &stackHandler{agent: ag, store: st, git: gr, runtimeEngine: runtimeEngine, deployTimeout: deployTimeout, observeSourceSave: observer}
-	if len(histories) > 0 {
-		sh.history = histories[0]
-	}
 	ch := &containerHandler{agent: ag, store: st, deployTimeout: deployTimeout}
 	ih := &imageHandler{agent: ag}
 	rh := &recipeHandler{store: rs}
@@ -65,8 +61,6 @@ func MountObservingSourceSaves(r chi.Router, ag agent.Agent, st store.StackStore
 		// Everything else is short-lived.
 		r.Group(func(r chi.Router) {
 			r.Use(httpx.Timeout(timeouts.Default))
-			r.Get("/operations/{id}", sh.operationGet)
-
 			// Stacks
 			r.Route("/stacks", func(r chi.Router) {
 				r.Get("/", sh.list)

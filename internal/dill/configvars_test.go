@@ -46,8 +46,4 @@ func TestScopedConfigurationEnvironment(t *testing.T) {
 	if !strings.Contains(joined, "BRINE_VAR_DOMAIN=local") {
 		t.Fatal("missing override")
 	}
-	r.Profile = "alpha"
-	if _, _, err := r.command(context.Background(), "-f", stack.PklPath, "validate"); err == nil {
-		t.Fatal("disabled Alpha command accepted")
-	}
 }

@@ -80,15 +80,13 @@ func TestTargetDillHelper(t *testing.T) {
 	os.Exit(0)
 }
 
-func TestTwoEndpointRoutesAndAlphaBypass(t *testing.T) {
-	for _, profile := range []string{"legacy"} {
-		for _, kind := range []string{"docker", "podman"} {
-			t.Run(profile+"/"+kind, func(t *testing.T) { testTargetRoutes(t, profile, kind) })
-		}
+func TestTwoEndpointRoutes(t *testing.T) {
+	for _, kind := range []string{"docker", "podman"} {
+		t.Run(kind, func(t *testing.T) { testTargetRoutes(t, kind) })
 	}
 }
 
-func testTargetRoutes(t *testing.T, profile, kind string) {
+func testTargetRoutes(t *testing.T, kind string) {
 	// Short socket paths also work on Darwin's sockaddr_un limit.
 	root, err := os.MkdirTemp("/tmp", "brine-target-")
 	if err != nil {
@@ -140,18 +138,7 @@ func testTargetRoutes(t *testing.T, profile, kind string) {
 	t.Setenv("PODMAN_SOCKET", sockets[0])
 	cfg := config.Default()
 	cfg.Engine = kind
-	cfg.Profile = profile
-	if profile == "alpha" && cfg.Validate() == nil {
-		t.Fatal("Alpha accepted ambient endpoint")
-	}
 	cfg.EngineSocket = sockets[1]
-	if profile == "alpha" {
-		cfg.NoAuth = true
-		if cfg.Validate() == nil {
-			t.Fatal("Alpha accepted unauthenticated startup")
-		}
-		cfg.NoAuth = false
-	}
 	if err = cfg.Validate(); err != nil {
 		t.Fatal(err)
 	}
@@ -172,7 +159,6 @@ func testTargetRoutes(t *testing.T, profile, kind string) {
 		t.Fatal(err)
 	}
 	runner := dill.New(script)
-	runner.Profile = profile
 	runner.Engine = kind
 	runner.Socket = strings.TrimPrefix(effectiveEngineHost(cfg), "unix://")
 	runner.ResolveStack = stackPathResolver(st)
@@ -201,8 +187,8 @@ func testTargetRoutes(t *testing.T, profile, kind string) {
 		router.ServeHTTP(&deadlineRecorder{w}, req)
 		return w
 	}
-	// Alpha cleanup is still a mutation and must not be accessible without
-	// authentication merely because it bypasses source/secret negotiation.
+	// Cleanup is still a mutation and must not be accessible without
+	// authentication merely because it needs no recipe.
 	for _, action := range []string{"stop", "down", "up"} {
 		w := httptest.NewRecorder()
 		router.ServeHTTP(&deadlineRecorder{w}, httptest.NewRequest("POST", "/api/stacks/demo/"+action, nil))
@@ -214,9 +200,6 @@ func testTargetRoutes(t *testing.T, profile, kind string) {
 		w := call("GET", path, "")
 		if w.Code != 200 || !strings.Contains(w.Body.String(), sockets[1]) || strings.Contains(w.Body.String(), sockets[0]) || !strings.Contains(w.Body.String(), "configured only") {
 			t.Fatalf("identity %s: %d %s", path, w.Code, w.Body.String())
-		}
-		if profile == "alpha" && !strings.Contains(w.Body.String(), "target/ownership contract unavailable") {
-			t.Fatalf("missing disabled reason: %s", path)
 		}
 		if path == "/stacks/demo" {
 			html := w.Body.String()
@@ -235,8 +218,7 @@ func testTargetRoutes(t *testing.T, profile, kind string) {
 					t.Fatalf("missing button %s", action)
 				}
 				button := html[start : at+end]
-				blocked := profile == "alpha" && action != "stop" && action != "down"
-				if strings.Contains(button, "disabled") != blocked {
+				if strings.Contains(button, "disabled") {
 					t.Fatalf("incorrect disabled state for %s: %s", action, button)
 				}
 			}
@@ -248,22 +230,13 @@ func testTargetRoutes(t *testing.T, profile, kind string) {
 			body = `{"confirm":"demo"}`
 		}
 		w := call("POST", "/api/stacks/demo/"+action, body)
-		blocked := profile == "alpha" && action != "stop" && action != "down"
-		if blocked {
-			if !strings.Contains(w.Body.String(), "[brine:error]") || !strings.Contains(w.Body.String(), "Alpha mutations unavailable") {
-				t.Fatalf("Alpha bypass %s: %d %s", action, w.Code, w.Body.String())
-			}
-		} else if w.Code != 200 || !strings.Contains(w.Body.String(), "[brine:done]") {
+		if w.Code != 200 || !strings.Contains(w.Body.String(), "[brine:done]") {
 			t.Fatalf("lifecycle %s: %d %s", action, w.Code, w.Body.String())
 		}
 	}
 	for _, p := range []string{"/api/stacks/demo/plan", "/web/stacks/demo/plan"} {
 		w := call("GET", p, "")
-		if profile == "alpha" {
-			if !strings.Contains(w.Body.String(), "Alpha mutations unavailable") {
-				t.Fatalf("plan bypass: %s", w.Body.String())
-			}
-		} else if w.Code != 200 {
+		if w.Code != 200 {
 			t.Fatalf("plan: %d %s", w.Code, w.Body.String())
 		}
 	}
@@ -278,21 +251,13 @@ func testTargetRoutes(t *testing.T, profile, kind string) {
 			method = "DELETE"
 		}
 		w := call(method, p, body)
-		if profile == "alpha" {
-			if !strings.Contains(w.Body.String(), "Alpha mutations unavailable") {
-				t.Fatalf("direct bypass %s: %d %s", p, w.Code, w.Body.String())
-			}
-		} else if w.Code >= 400 {
-			t.Fatalf("legacy direct %s: %d %s", p, w.Code, w.Body.String())
+		if w.Code >= 400 {
+			t.Fatalf("direct %s: %d %s", p, w.Code, w.Body.String())
 		}
 	}
 	for _, route := range []struct{ method, path, body string }{{"GET", "/api/stacks/demo/validate", ""}, {"POST", "/web/stacks/demo/validate", "pkl_content=synthetic"}, {"POST", "/web/stacks/demo/validate", ""}, {"GET", "/web/stacks/demo/containers", ""}, {"GET", "/api/containers", ""}, {"GET", "/api/images", ""}, {"GET", "/api/containers/ordinary/logs", ""}, {"GET", "/web/containers/ordinary/logs", ""}} {
 		w := call(route.method, route.path, route.body)
-		if profile == "alpha" && strings.Contains(route.path, "/validate") {
-			if w.Code != 200 || (!strings.Contains(w.Body.String(), "unsupported") && !strings.Contains(w.Body.String(), "contract") && !strings.Contains(w.Body.String(), "Alpha mutations unavailable") && !strings.Contains(w.Body.String(), "operation unavailable or incomplete")) {
-				t.Fatalf("unconfigured Alpha validation did not fail closed: %d %s", w.Code, w.Body.String())
-			}
-		} else if w.Code != 200 || strings.Contains(w.Body.String(), "validation failed") {
+		if w.Code != 200 || strings.Contains(w.Body.String(), "validation failed") {
 			t.Fatalf("read %s: %d %s", route.path, w.Code, w.Body.String())
 		}
 	}
@@ -304,24 +269,17 @@ func testTargetRoutes(t *testing.T, profile, kind string) {
 	counts := map[string]int{}
 	for _, c := range calls[1] {
 		counts[c]++
-		if profile == "alpha" && (strings.HasPrefix(c, "POST ") || strings.HasPrefix(c, "DELETE ")) && c != "POST /target/stop" && c != "POST /target/down" {
-			t.Fatalf("Alpha write: %s", c)
-		}
 	}
 	for _, c := range []string{"POST /target/stop", "POST /target/down"} {
 		if counts[c] == 0 {
 			t.Fatalf("selected operation absent %s: %v", c, calls[1])
 		}
 	}
-	wantValidations := 3
-	if profile == "alpha" {
-		wantValidations = 0
-	}
-	if counts["GET /target/validate"] != wantValidations {
+	if counts["GET /target/validate"] != 3 {
 		t.Fatalf("saved/stdin validation calls: %v", counts)
 	}
-	if profile == "legacy" && counts["POST /target/up"] != 1 {
-		t.Fatal("legacy deployment not exercised")
+	if counts["POST /target/up"] != 1 {
+		t.Fatal("deployment not exercised")
 	}
-	t.Logf("selected=%d wrong=0 requests; profile=%s", len(calls[1]), profile)
+	t.Logf("selected=%d wrong=0 requests", len(calls[1]))
 }

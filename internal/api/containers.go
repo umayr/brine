@@ -16,7 +16,6 @@ import (
 	"github.com/umayr/brine/internal/engine"
 	"github.com/umayr/brine/internal/httpx"
 	"github.com/umayr/brine/internal/store"
-	"github.com/umayr/brine/internal/target"
 )
 
 type containerHandler struct {
@@ -93,8 +92,6 @@ func (h *containerHandler) start(w http.ResponseWriter, r *http.Request) {
 		switch {
 		case errors.Is(err, engine.ErrCheckedUpRequired):
 			msg = engine.ErrCheckedUpRequired.Error()
-		case errors.Is(err, target.ErrNegotiationUnavailable):
-			msg = target.ErrNegotiationUnavailable.Error()
 		}
 		writeError(w, http.StatusInternalServerError, msg)
 		return
@@ -109,9 +106,6 @@ func (h *containerHandler) stop(w http.ResponseWriter, r *http.Request) {
 	}
 	if err := h.agent.Engine().StopContainer(r.Context(), id); err != nil {
 		msg := "Container stop failed; check the container state before retrying"
-		if errors.Is(err, target.ErrNegotiationUnavailable) {
-			msg = target.ErrNegotiationUnavailable.Error()
-		}
 		writeError(w, http.StatusInternalServerError, msg)
 		return
 	}

@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"encoding/json"
 	"flag"
+	"io"
 	"log"
 	"os"
 	"path/filepath"
@@ -13,20 +14,22 @@ import (
 	"github.com/umayr/brine/internal/config"
 )
 
-func TestOperationStateDirOptionRemainsDisabled(t *testing.T) {
-	for _, tc := range []struct{ name, value string }{
-		{"explicit empty", ""},
-		{"nonempty", filepath.Join(t.TempDir(), "history")},
-	} {
-		t.Run(tc.name, func(t *testing.T) {
+// Retired options must stop startup rather than be accepted and ignored.
+func TestRetiredOptionsAreUnknownFlags(t *testing.T) {
+	for _, name := range []string{"profile", "secret-target", "secret-policy", "secret-pkl", "operation-state-dir", "coordination-state-dir", "coordination-layout", "coordination-daemon-id"} {
+		t.Run(name, func(t *testing.T) {
 			oldFlags, oldArgs := flag.CommandLine, os.Args
 			t.Cleanup(func() { flag.CommandLine, os.Args = oldFlags, oldArgs })
 			flag.CommandLine = flag.NewFlagSet("brine", flag.ContinueOnError)
-			// An invalid bind prevents engine initialization even if the guard disappears.
-			os.Args = []string{"brine", "--bind=invalid", "--operation-state-dir=" + tc.value}
-			const want = "Alpha and strict secret options are disabled"
-			if err := run(); err == nil || err.Error() != want {
-				t.Fatalf("run() = %v, want %q", err, want)
+			flag.CommandLine.SetOutput(io.Discard)
+			// Parsed first: an invalid bind stops startup before engine initialization.
+			os.Args = []string{"brine", "--bind=invalid", "--" + name + "=synthetic"}
+			if err := run(); err == nil {
+				t.Fatal("startup continued")
+			}
+			want := "flag provided but not defined: -" + name
+			if err := flag.CommandLine.Parse(os.Args[1:]); err == nil || err.Error() != want {
+				t.Fatalf("Parse() = %v, want %q", err, want)
 			}
 		})
 	}

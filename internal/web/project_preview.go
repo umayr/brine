@@ -32,9 +32,6 @@ var projectPreviewTemplate = template.Must(template.New("preview").Parse(`
 </div>`))
 
 func (h *Handler) projectPreview(w http.ResponseWriter, r *http.Request) {
-	if !h.qualifiedReadAllowed(w, r) {
-		return
-	}
 	name := chi.URLParam(r, "name")
 	unlock, admitted := h.admitStack(w, r, name)
 	if !admitted {

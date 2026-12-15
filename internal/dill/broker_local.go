@@ -13,6 +13,22 @@ import (
 	"time"
 )
 
+type brokerOutput struct {
+	buf      bytes.Buffer
+	max      int
+	overflow bool
+	cancel   context.CancelFunc
+}
+
+func (o *brokerOutput) Write(p []byte) (int, error) {
+	if len(p) > o.max-o.buf.Len() {
+		o.overflow = true
+		o.cancel()
+		return 0, brokerwire.ErrUnavailable
+	}
+	return o.buf.Write(p)
+}
+
 type LocalBrokerConfig struct {
 	Binary, Pkl, Socket, DaemonID, CoordinationDir, RuntimeDir, HistoryDir, StagingRoot, CatalogRoot string
 	ProfilePath, Engine, TargetDigest, EndpointDigest                                                string
@@ -107,7 +123,7 @@ func (c *LocalBroker) call(ctx context.Context, action, stage, journal, id strin
 		return result, brokerwire.ErrUnavailable
 	}
 	defer cleanup()
-	output := operationOutput{max: brokerwire.MaxMetadata, cancel: cancel}
+	output := brokerOutput{max: brokerwire.MaxMetadata, cancel: cancel}
 	cmd.Stdout = &output
 	cmd.Stderr = io.Discard
 	cmd.Stdin = bytes.NewReader(body)

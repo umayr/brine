@@ -13,7 +13,6 @@ import (
 
 	"github.com/umayr/brine/internal/dill"
 	"github.com/umayr/brine/internal/store"
-	"github.com/umayr/brine/internal/target"
 )
 
 const Header = "X-Brine-Plan-Inputs"
@@ -28,7 +27,7 @@ func Tag(stack *store.Stack, runner *dill.Runner) (string, error) {
 		return "", ErrUnavailable
 	}
 	var values map[string]string
-	if runner.Profile != target.Alpha && runner.StrictActions == nil && runner.QualifiedOperation == nil && runner.Variables != nil {
+	if runner.Variables != nil {
 		var err error
 		values, err = runner.Variables.Effective(stack.Name)
 		if err != nil {
@@ -36,7 +35,7 @@ func Tag(stack *store.Stack, runner *dill.Runner) (string, error) {
 		}
 	}
 	mac := hmac.New(sha256.New, key[:])
-	if err := json.NewEncoder(mac).Encode([]any{stack, runner.Engine, runner.Socket, runner.Profile, values}); err != nil {
+	if err := json.NewEncoder(mac).Encode([]any{stack, runner.Engine, runner.Socket, values}); err != nil {
 		return "", err
 	}
 	return hex.EncodeToString(mac.Sum(nil)), nil
