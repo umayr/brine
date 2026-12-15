@@ -63,7 +63,7 @@ config { name = %q; engine = %q; services {
 	refuse := func(command string) {
 		t.Helper()
 		out, err := exec.Command(bin, "-f", file, "--timeout", testTimeout(), command).CombinedOutput()
-		if err == nil || !strings.Contains(string(out), `service "db"`) || !strings.Contains(string(out), "HEALTHCHECK") {
+		if err == nil || !strings.Contains(string(out), `service \"db\"`) || !strings.Contains(string(out), "HEALTHCHECK") {
 			t.Fatalf("missing image check not refused: %v\n%s", err, out)
 		}
 	}
