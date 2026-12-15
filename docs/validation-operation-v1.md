@@ -12,7 +12,9 @@ JSON object with `version` (`dill.validate/1`), `operation` (`validate`),
 `outcome` (`succeeded`, `invalid_input`, `failed`, or `cancelled`),
 `engineEffects` (`none`), and `stack` (resolved stack name on success, empty
 otherwise). Diagnostics and ordinary CLI errors go to stderr. The command
-retains the existing validate exit codes. A missing or incomplete result is
+retains the existing validate exit codes. `invalid_input` covers only
+configuration that evaluated; a Pkl type or constraint failure is `failed` (see
+[classifying evaluation failures](machine-output.md#classifying-evaluation-failures)). A missing or incomplete result is
 not success. The format intentionally contains no raw evaluator error, which
 may include configuration data.
 

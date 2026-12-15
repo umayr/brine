@@ -48,6 +48,28 @@ reliable distinction between drift and failure without checking the result.
 A child engine command's exit status is not passed through verbatim by these
 legacy wrappers: a child error is generally exit 1.
 
+## Classifying evaluation failures
+
+Exit 2 and `invalid_input` mean the configuration evaluated and Dill rejected it.
+Exit 1 with `evaluator_failure` means Pkl could not evaluate it, which is often
+still the author's mistake: a type or constraint failure in `dill.pkl`, a syntax
+error, a missing import or property, or a refused module or resource.
+
+Dill cannot split these. Pkl exits 1 for all of them and reports each as a text
+message only, both on the command line and through its server API, and Dill does
+not parse that text.
+
+Callers such as Brine and scripts should:
+
+- Branch on `kind` from `validate`, `plan` or `diff` with `--format json`.
+- Treat `evaluator_failure` as a configuration that needs attention. Show its
+  author the `error` text, which can be sensitive, and do not report an engine or
+  Dill failure.
+- Not retry unchanged configuration automatically. A failed remote import can be
+  transient, but cannot be told apart from the other causes.
+- Not read `failed` from `validate --format operation-v1` as ruling out bad
+  input. That format has no `kind`; run `validate --format json` for it.
+
 ## Explicitly versioned or specialized surfaces
 
 * `validate --format operation-v1`: one `dill.validate/1` object after argument

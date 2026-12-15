@@ -137,11 +137,17 @@ its existing shape. Diagnostics are written to stderr. JSON doctor retains its
 checks array but now exits nonzero if a check fails. These failure shapes are
 unversioned CLI output, not the experimental metadata-only operation protocol.
 Scripts that previously relied on successful JSON validation/doctor exits for failed checks
-must handle the new nonzero exit. A Pkl process failure is reported as
-`evaluator_failure` with exit 1: syntax, import, trust and other evaluator
-failures cannot be reliably distinguished without parsing Pkl's prose. This
-changes the earlier draft's exit 2 / `invalid_input` classification for these
-failures. Invalid rendered configuration still exits 2. Unknown configuration,
+must handle the new nonzero exit.
+
+Any failed Pkl evaluation is `evaluator_failure` with exit 1. That includes type
+and constraint failures from `dill.pkl`, such as `image = 42` or
+`name = "Bad Name"`, as well as syntax, import and trust failures: the pinned Pkl
+only tells them apart in its prose. Configuration that evaluates but fails Dill's
+own checks exits 2. Scripts should treat `evaluator_failure` as a configuration
+that needs its author's attention, not as an engine failure; see
+[classifying evaluation failures](docs/machine-output.md#classifying-evaluation-failures).
+
+Unknown configuration,
 service and nested schema-object properties and duplicate JSON keys are rejected;
 additional top-level Pkl module properties remain supported. Effective container
 names must be unique after applying stack-name overrides, including names derived

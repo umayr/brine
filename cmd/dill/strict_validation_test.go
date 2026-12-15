@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"reflect"
 	"strings"
 	"testing"
 
@@ -209,22 +210,63 @@ func TestPlanDiffInvalidTargetPortDiagnostic(t *testing.T) {
 	}
 }
 
+// Pkl reports type and constraint failures the same way as syntax, import and
+// trust failures (exit 1 and prose), so Dill classifies all of them as
+// evaluator_failure. See docs/machine-output.md before changing this.
 func TestEvaluatorFailureClassification(t *testing.T) {
-	path := filepath.Join(t.TempDir(), "broken.pkl")
-	if err := os.WriteFile(path, []byte("this is not pkl"), 0600); err != nil {
+	schema, err := filepath.Abs("../../dill.pkl")
+	if err != nil {
 		t.Fatal(err)
 	}
-	out, _, err := captureCommand(t, "", func() error { return run([]string{"-f", path, "validate", "--format", "json"}) })
-	var result map[string]any
-	if err == nil || exitCodeFor(err) != 1 || json.Unmarshal([]byte(out), &result) != nil || result["kind"] != "evaluator_failure" {
-		t.Fatalf("err=%v output=%s", err, out)
+	amends := "amends \"" + filepath.ToSlash(schema) + "\"\n"
+	cases := []struct {
+		// cause is text from Pkl's diagnostic, proving the fixture fails as intended.
+		name, content, cause string
+	}{
+		{"type", amends + `config { services { ["web"] { image = 42 } } }`, "Value: 42"},
+		{"constraint", amends + `config { name = "Bad Name" }`, `Value: "Bad Name"`},
+		{"syntax", "this is not pkl", "pkl eval failed"},
+		{"import", `amends "missing-import.pkl"`, "missing-import.pkl"},
+		{"trust", `x = read("untrusted:value")`, "allowed-resources"},
 	}
-	if err := os.WriteFile(path, []byte(`amends "missing-import.pkl"`), 0600); err != nil {
-		t.Fatal(err)
-	}
-	out, _, err = captureCommand(t, "", func() error { return run([]string{"-f", path, "plan", "--format", "json"}) })
-	result = nil
-	if err == nil || exitCodeFor(err) != 1 || json.Unmarshal([]byte(out), &result) != nil || result["kind"] != "evaluator_failure" {
-		t.Fatalf("import err=%v output=%s", err, out)
+	for _, tc := range cases {
+		path := filepath.Join(t.TempDir(), "compose.pkl")
+		if err := os.WriteFile(path, []byte(tc.content), 0600); err != nil {
+			t.Fatal(err)
+		}
+		for _, command := range []string{"validate", "plan"} {
+			formats := []string{"text", "json"}
+			if command == "validate" {
+				formats = append(formats, "operation-v1")
+			}
+			for _, format := range formats {
+				t.Run(tc.name+"/"+command+"/"+format, func(t *testing.T) {
+					out, _, err := captureCommand(t, "", func() error {
+						return run([]string{"-f", path, command, "--format", format})
+					})
+					if exitCodeFor(err) != 1 || !strings.Contains(err.Error(), tc.cause) {
+						t.Fatalf("unexpected result: exit %d, %v", exitCodeFor(err), err)
+					}
+					var want map[string]any
+					switch {
+					case format == "operation-v1":
+						want = map[string]any{"version": "dill.validate/1", "operation": "validate", "outcome": "failed", "engineEffects": "none", "stack": ""}
+					case format == "json" && command == "validate":
+						want = map[string]any{"valid": false, "kind": "evaluator_failure", "error": err.Error()}
+					case format == "json":
+						want = map[string]any{"kind": "evaluator_failure", "error": err.Error()}
+					default:
+						if out != "" {
+							t.Fatalf("unexpected output: %q", out)
+						}
+						return
+					}
+					var got map[string]any
+					if json.Unmarshal([]byte(out), &got) != nil || !reflect.DeepEqual(got, want) {
+						t.Fatalf("unexpected JSON failure: %q", out)
+					}
+				})
+			}
+		}
 	}
 }
