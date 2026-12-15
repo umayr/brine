@@ -40,7 +40,7 @@ against the embedded digests; the legacy unversioned cache is not reused.
 `DILL_PKL_SHA256`, its platform-specific variant, and
 `DILL_ALLOW_UNVERIFIED_PKL_DOWNLOAD` are no longer supported and cause an
 explicit error; unset them or use `DILL_PKL_PATH` for a separately managed binary.
-See [schema release and migration notes](docs/schema-release.md).
+See [schema release and migration notes](docs/schema-release.md). What the container config hash covers, how fields are added without recreating services and what counts as a breaking change: [config hash policy](docs/config-hash-policy.md).
 
 ## Usage
 
