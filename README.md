@@ -411,7 +411,7 @@ or use the [basic example](examples/basic/compose.pkl) from a Dill checkout
 without the package registry:
 
 ```pkl
-amends "package://pkg.ushd.ca/dill@0.21.0#/dill.pkl"
+amends "package://pkg.ushd.ca/dill@0.22.0#/dill.pkl"
 
 config {
   engine = "docker"
