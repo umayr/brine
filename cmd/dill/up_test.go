@@ -165,6 +165,7 @@ func TestRunUpConfigPreflight(t *testing.T) {
 	}{
 		{"cycle", map[string]*config.Service{"a": {Image: "a", PullPolicy: "always", DependsOn: []string{"b"}}, "b": {Image: "b", DependsOn: []string{"a"}}}, nil, false, false, true, false},
 		{"missing", map[string]*config.Service{"a": {Image: "a", PullPolicy: "always", DependsOn: []string{"missing"}}}, nil, false, false, true, false},
+		{"network owner cycle", map[string]*config.Service{"app": {Image: "a", PullPolicy: "always", NetworkOwner: "vpn", DependsOn: []string{"vpn"}, Policies: map[string]config.DependencyPolicy{"vpn": {OnReplace: "recreate"}}}, "vpn": {Image: "v", DependsOn: []string{"app"}}}, nil, false, false, true, false},
 		{"cycle dry run", map[string]*config.Service{"a": {Image: "a", DependsOn: []string{"a"}}}, nil, false, true, true, false},
 		{"bad duration", map[string]*config.Service{"a": {Image: "a", PullPolicy: "always", HealthCheck: &config.HealthCheck{Test: json.RawMessage(`["CMD","ok"]`), Interval: &badDuration}}}, nil, false, false, true, false},
 		{"unselected cycle", map[string]*config.Service{"a": {Image: "a"}, "b": {Image: "b", DependsOn: []string{"b"}}}, []string{"a"}, false, true, true, false},
