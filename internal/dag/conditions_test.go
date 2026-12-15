@@ -2,9 +2,11 @@ package dag
 
 import (
 	"context"
+	"errors"
 	"github.com/umayr/dill/internal/config"
 	"github.com/umayr/dill/internal/orchestrator"
 	"io"
+	"strings"
 	"testing"
 	"time"
 )
@@ -90,5 +92,29 @@ func TestDependencyGates(t *testing.T) {
 				}
 			}
 		})
+	}
+}
+
+func TestOptionalDependencyFailureIsReported(t *testing.T) {
+	e := &gateEngine{app: make(chan struct{}), checking: make(chan struct{}), release: make(chan struct{}), result: orchestrator.JobResult{Known: true, ExitCode: 3}}
+	close(e.release)
+	g, err := Build(map[string]*config.Service{
+		"dep": {PullPolicy: "never"},
+		"app": {PullPolicy: "never", DependsOn: []string{"dep"}, Conditions: map[string]config.DependencyCondition{"dep": config.Completed}, Policies: map[string]config.DependencyPolicy{"dep": {Optional: true}}},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	err = g.Run(context.Background(), e, "s", 2*time.Second, nil, nil, func(string) PullSink { return discardSink{io.Discard} })
+	if !errors.Is(err, orchestrator.ErrConditionFailed) || !strings.Contains(err.Error(), "partial deployment") {
+		t.Fatalf("soft failure hidden: %v", err)
+	}
+	select {
+	case <-e.app:
+	default:
+		t.Fatal("optional consumer did not run")
+	}
+	if len(e.removed) != 0 {
+		t.Fatalf("retained services removed: %v", e.removed)
 	}
 }

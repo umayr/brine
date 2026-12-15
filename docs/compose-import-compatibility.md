@@ -22,8 +22,10 @@ positive `interval`, `timeout`, `start_period` and positive decimal `retries`.
 It cannot verify image-only probes. Completion prerequisites must still use restart policy `"no"`. These are ordinary service edges, not lifecycle jobs or a new
 checked remote execution contract.
 
-With a valid project, ordinary `down`, `teardown`, `rm` and `stop` use
-dependent-first order among targeted containers. Naming services never adds
+With a valid project, ordinary `down`, `teardown`, `rm`, `stop` and the stop
+phase of `restart` use dependent-first order among targeted containers, matched
+by their configured names (`down`, `teardown` and `rm` also recognise renamed
+containers by their service label). Naming services never adds
 unselected services to the removal. A failed dependent blocks its selected
 prerequisites; unrelated branches may still be cleaned up. There are no known
 edges for undeclared inventory or for label-only cleanup without a project.

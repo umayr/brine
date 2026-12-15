@@ -126,9 +126,15 @@ func Build(services map[string]*config.Service) (*Graph, error) {
 // BeforeAction installs the deployment's pre-mutation job callback before Run.
 func (g *Graph) BeforeAction(f func(context.Context, string, Action) error) { g.before = f }
 
+// maxConcurrentStarts bounds how many services Run acts on at once (inspect,
+// pull, create, start). It does not cover waiting for dependencies, readiness or
+// exit: a service can need a later one to start before it becomes healthy, so
+// holding a slot across those waits could deadlock.
+const maxConcurrentStarts = 4
+
 // Run starts all services according to the provided action map. Services with
-// no shared dependencies start concurrently; each goroutine waits for its
-// dependencies to be ready before acting.
+// no dependency between them start concurrently, up to maxConcurrentStarts;
+// each goroutine waits for its dependencies to be ready before acting.
 //
 // If any service fails to become ready within timeout, the entire deployment
 // is aborted and all containers started during this run are torn down.
@@ -162,6 +168,7 @@ func (g *Graph) run(ctx context.Context, engine orchestrator.Engine, stackName s
 	var mu sync.Mutex
 	var started []string // immutable container IDs created during this run (for failure cleanup)
 	var failures []error
+	slots := make(chan struct{}, maxConcurrentStarts)
 
 	eg, egCtx := errgroup.WithContext(ctx)
 	recordFailure := func(n *node, run func() error) func() error {
@@ -220,6 +227,17 @@ func (g *Graph) run(ctx context.Context, engine orchestrator.Engine, stackName s
 				}
 			}
 			containerName := n.svc.EffectiveContainerName(stackName, n.name)
+
+			// Taken only now, so a waiting service never holds a slot. A failed
+			// action deliberately keeps it: the error cancels the run, and freeing
+			// the slot first would let a queued service start mutating.
+			select {
+			case slots <- struct{}{}:
+			case <-egCtx.Done():
+			}
+			if err := egCtx.Err(); err != nil {
+				return fmt.Errorf("service %q: waiting to start: %w", n.name, err)
+			}
 
 			emit := func(status string) {
 				if prog != nil {
@@ -288,6 +306,7 @@ func (g *Graph) run(ctx context.Context, engine orchestrator.Engine, stackName s
 						}
 						n.launchedID = containerID
 						close(n.launched)
+						<-slots
 						return waitSuccessfulExit(egCtx, engine, containerID, n)
 					}
 				}
@@ -346,6 +365,7 @@ func (g *Graph) run(ctx context.Context, engine orchestrator.Engine, stackName s
 
 			n.launchedID = containerID
 			close(n.launched)
+			<-slots
 			if n.waitCompletion && !n.waitReady {
 				return waitSuccessfulExit(egCtx, engine, containerID, n)
 			}
@@ -396,6 +416,8 @@ func (g *Graph) run(ctx context.Context, engine orchestrator.Engine, stackName s
 		logger.Warn("deployment failed, tearing down started services", "err", err)
 		teardownCtx, teardownCancel := context.WithTimeout(context.WithoutCancel(ctx), 60*time.Second)
 		defer teardownCancel()
+		// Creation order is prerequisite-first; remove dependents first.
+		slices.Reverse(started)
 		failures = append(failures, teardown(teardownCtx, engine, started, nil))
 		return errors.Join(failures...)
 	}
