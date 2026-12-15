@@ -747,6 +747,14 @@ func (d *DockerEngine) InspectConfig(ctx context.Context, name string) (*LiveCon
 	if info.Config.Healthcheck != nil {
 		healthTest = info.Config.Healthcheck.Test
 	}
+	// An undeclared check is inherited from the image. If the image cannot be
+	// inspected the inherited check stays unknown, so the caller sees a difference.
+	var imageHealthTest []string
+	if healthTest != nil {
+		if img, _, err := d.cli.ImageInspectWithRaw(ctx, info.Image); err == nil && img.Config != nil && img.Config.Healthcheck != nil {
+			imageHealthTest = img.Config.Healthcheck.Test
+		}
+	}
 
 	init := info.HostConfig.Init != nil && *info.HostConfig.Init
 
@@ -822,32 +830,33 @@ func (d *DockerEngine) InspectConfig(ctx context.Context, name string) (*LiveCon
 		LogOptions:      maps.Clone(info.HostConfig.LogConfig.Config),
 		Tmpfs:           tmpfs,
 		PIDMode:         string(info.HostConfig.PidMode), IPCMode: string(info.HostConfig.IpcMode), UTSMode: string(info.HostConfig.UTSMode), CgroupNSMode: string(info.HostConfig.CgroupnsMode),
-		HasDevices:     len(info.HostConfig.Devices) > 0 || len(info.HostConfig.DeviceRequests) > 0 || len(info.HostConfig.DeviceCgroupRules) > 0,
-		MountsKnown:    true,
-		UserNSMode:     string(info.HostConfig.UsernsMode),
-		ID:             info.ID,
-		InspectedName:  strings.TrimPrefix(info.Name, "/"),
-		Image:          info.Config.Image,
-		ImageID:        info.Image,
-		Env:            env,
-		Ports:          ports,
-		Volumes:        volumes,
-		RestartPolicy:  string(info.HostConfig.RestartPolicy.Name),
-		RestartRetries: info.HostConfig.RestartPolicy.MaximumRetryCount,
-		UserLabels:     userLabels,
-		SystemLabels:   systemLabels,
-		NetworkMode:    string(info.HostConfig.NetworkMode),
-		NetworksKnown:  networksKnown,
-		Networks:       networks,
-		Attachments:    attachmentsFromAliases(netAliases),
-		User:           info.Config.User,
-		HealthTest:     healthTest,
-		Entrypoint:     []string(info.Config.Entrypoint),
-		Command:        []string(info.Config.Cmd),
-		CapAdd:         normalizeCaps(info.HostConfig.CapAdd),
-		Init:           init,
-		Cpuset:         info.HostConfig.Resources.CpusetCpus,
-		Resources:      res,
+		HasDevices:      len(info.HostConfig.Devices) > 0 || len(info.HostConfig.DeviceRequests) > 0 || len(info.HostConfig.DeviceCgroupRules) > 0,
+		MountsKnown:     true,
+		UserNSMode:      string(info.HostConfig.UsernsMode),
+		ID:              info.ID,
+		InspectedName:   strings.TrimPrefix(info.Name, "/"),
+		Image:           info.Config.Image,
+		ImageID:         info.Image,
+		Env:             env,
+		Ports:           ports,
+		Volumes:         volumes,
+		RestartPolicy:   string(info.HostConfig.RestartPolicy.Name),
+		RestartRetries:  info.HostConfig.RestartPolicy.MaximumRetryCount,
+		UserLabels:      userLabels,
+		SystemLabels:    systemLabels,
+		NetworkMode:     string(info.HostConfig.NetworkMode),
+		NetworksKnown:   networksKnown,
+		Networks:        networks,
+		Attachments:     attachmentsFromAliases(netAliases),
+		User:            info.Config.User,
+		HealthTest:      healthTest,
+		ImageHealthTest: imageHealthTest,
+		Entrypoint:      []string(info.Config.Entrypoint),
+		Command:         []string(info.Config.Cmd),
+		CapAdd:          normalizeCaps(info.HostConfig.CapAdd),
+		Init:            init,
+		Cpuset:          info.HostConfig.Resources.CpusetCpus,
+		Resources:       res,
 	}, nil
 }
 

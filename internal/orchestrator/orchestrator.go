@@ -32,31 +32,32 @@ type LiveConfig struct {
 	UTSMode         string
 	CgroupNSMode    string
 
-	UserNSMode     string
-	UIDMap, GIDMap []string
-	MountsKnown    bool   // adapter exposes ordinary mount type/source/destination/RW metadata
-	ID             string // immutable engine container ID; use for mutations after ownership checks
-	Image          string
-	ImageID        string            // engine image ID the container was created from
-	Env            map[string]string // KEY → value; only user-set vars
-	Ports          []config.PortBinding
-	Volumes        []config.VolumeMount
-	RestartPolicy  string
-	RestartRetries int               // on-failure retry limit; 0 is unlimited
-	UserLabels     map[string]string // excludes dill.* system labels
-	SystemLabels   map[string]string // dill.* system labels
-	NetworkMode    string
-	NetworksKnown  bool                // adapter exposed attached-network metadata (not inferred from mode)
-	Networks       []string            // sorted exact engine network names; qualified callers reject unknown/extra attachments
-	Attachments    []NetworkAttachment `json:"-"` // per-network aliases sorted by network name; not part of serialized previews
-	User           string
-	HealthTest     []string
-	Entrypoint     []string
-	Command        []string
-	CapAdd         []string
-	Init           bool
-	Cpuset         string
-	Resources      config.ResourceLimits
+	UserNSMode      string
+	UIDMap, GIDMap  []string
+	MountsKnown     bool   // adapter exposes ordinary mount type/source/destination/RW metadata
+	ID              string // immutable engine container ID; use for mutations after ownership checks
+	Image           string
+	ImageID         string            // engine image ID the container was created from
+	Env             map[string]string // KEY → value; only user-set vars
+	Ports           []config.PortBinding
+	Volumes         []config.VolumeMount
+	RestartPolicy   string
+	RestartRetries  int               // on-failure retry limit; 0 is unlimited
+	UserLabels      map[string]string // excludes dill.* system labels
+	SystemLabels    map[string]string // dill.* system labels
+	NetworkMode     string
+	NetworksKnown   bool                // adapter exposed attached-network metadata (not inferred from mode)
+	Networks        []string            // sorted exact engine network names; qualified callers reject unknown/extra attachments
+	Attachments     []NetworkAttachment `json:"-"` // per-network aliases sorted by network name; not part of serialized previews
+	User            string
+	HealthTest      []string
+	ImageHealthTest []string // the HEALTHCHECK of the image the container was created from; nil when unknown or none
+	Entrypoint      []string
+	Command         []string
+	CapAdd          []string
+	Init            bool
+	Cpuset          string
+	Resources       config.ResourceLimits
 
 	// Process fields, as inspected. Zero values mean unset or unknown; the plan
 	// compares only the fields the desired service sets.

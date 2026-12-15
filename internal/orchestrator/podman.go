@@ -881,11 +881,17 @@ func (p *PodmanEngine) InspectConfig(ctx context.Context, name string) (*LiveCon
 		workingDir = data.Config.WorkingDir
 		hostname = data.Config.Hostname
 	}
+	var imageHealthTest []string
 	if data.Image != "" {
 		image, err := images.GetImage(p.operationContext(ctx), data.Image, nil)
 		switch {
 		case err == nil && image != nil && image.ImageData != nil:
 			platform = livePlatform(image.Os, image.Architecture, "", false)
+			// An undeclared check is inherited from the image; the live container
+			// check is compared against it.
+			if image.HealthCheck != nil && healthTest != nil {
+				imageHealthTest = image.HealthCheck.Test
+			}
 		case err != nil && !podmanNotFound(err):
 			return nil, err
 		}
@@ -911,30 +917,31 @@ func (p *PodmanEngine) InspectConfig(ctx context.Context, name string) (*LiveCon
 		HasTmpfs:        hasTmpfs,
 		PIDMode:         pidMode, IPCMode: ipcMode, UTSMode: utsMode, CgroupNSMode: cgroupNSMode,
 		UserNSMode: userNS, UIDMap: uidMap, GIDMap: gidMap,
-		MountsKnown:    data.Config != nil && data.HostConfig != nil,
-		ID:             data.ID,
-		InspectedName:  strings.TrimPrefix(data.Name, "/"),
-		Image:          data.ImageName,
-		ImageID:        data.Image,
-		Env:            env,
-		Ports:          ports,
-		Volumes:        volumes,
-		RestartPolicy:  restartPolicy,
-		RestartRetries: restartRetries,
-		UserLabels:     userLabels,
-		SystemLabels:   systemLabels,
-		NetworkMode:    networkMode,
-		NetworksKnown:  networksKnown,
-		Networks:       networks,
-		Attachments:    attachmentsFromAliases(netAliases),
-		User:           user,
-		HealthTest:     healthTest,
-		Entrypoint:     entrypoint,
-		Command:        command,
-		CapAdd:         capAdd,
-		Init:           init,
-		Cpuset:         cpuset,
-		Resources:      res,
+		MountsKnown:     data.Config != nil && data.HostConfig != nil,
+		ID:              data.ID,
+		InspectedName:   strings.TrimPrefix(data.Name, "/"),
+		Image:           data.ImageName,
+		ImageID:         data.Image,
+		Env:             env,
+		Ports:           ports,
+		Volumes:         volumes,
+		RestartPolicy:   restartPolicy,
+		RestartRetries:  restartRetries,
+		UserLabels:      userLabels,
+		SystemLabels:    systemLabels,
+		NetworkMode:     networkMode,
+		NetworksKnown:   networksKnown,
+		Networks:        networks,
+		Attachments:     attachmentsFromAliases(netAliases),
+		User:            user,
+		HealthTest:      healthTest,
+		ImageHealthTest: imageHealthTest,
+		Entrypoint:      entrypoint,
+		Command:         command,
+		CapAdd:          capAdd,
+		Init:            init,
+		Cpuset:          cpuset,
+		Resources:       res,
 	}
 	p.readRuntimeFields(data, live)
 	return live, nil
