@@ -67,6 +67,12 @@ func TestDillUnchangedStackIsIdempotent(t *testing.T) {
 		t.Log("logging maxFile and compress are skipped: the podman adapter does not support them")
 		logging = "logging = new JsonFileLogging { maxSize = 10.mib }"
 	}
+	// The Podman adapter cannot express an unpublished container port.
+	unpublished := `new Port { target = 83; protocol = "udp" }`
+	if env.engine == "podman" {
+		t.Log("unpublished container port is skipped: the podman adapter does not support it")
+		unpublished = ""
+	}
 	platform := ""
 	if p := hostPlatform(); p != "" {
 		platform = fmt.Sprintf("platform = %q", p)
@@ -80,6 +86,7 @@ func TestDillUnchangedStackIsIdempotent(t *testing.T) {
 		"@CPUSET@", cpuset,
 		"@INIT@", initField,
 		"@PLATFORM@", platform,
+		"@UNPUBLISHED@", unpublished,
 		"@LOGGING@", logging,
 		"@PORTA@", fmt.Sprint(freeHostPort(t)),
 		"@PORTB@", fmt.Sprint(freeHostPort(t)),
@@ -109,7 +116,7 @@ config {
         new Port { target = 80; published = @PORTA@; hostIp = "127.0.0.1" }
         new Port { target = 81; published = @PORTB@ }
         new Port { target = 82; published = 0 }
-        new Port { target = 83; protocol = "udp" }
+        @UNPUBLISHED@
       }
     }
     // Namespace consumer with a declared health check and a completed dependency.
