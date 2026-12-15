@@ -265,7 +265,8 @@ class Job {
 
 /// "ready": wait until the service is healthy if it has a healthcheck, otherwise
 /// until it is started. "started": wait until it is running. "healthy": wait until
-/// its healthcheck passes (the service must have an enabled healthcheck).
+/// its healthcheck passes: the declared one, or without one the image's HEALTHCHECK.
+/// Deployment refuses, before changing containers, if neither is enabled.
 /// "completed": wait until it exits successfully (the service needs `restart = "no"`).
 typealias DependencyCondition = "ready" | "started" | "healthy" | "completed"
 

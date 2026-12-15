@@ -71,6 +71,11 @@ func NormalizeVolumes(raw []json.RawMessage, baseDir string) ([]VolumeMount, err
 	return out, nil
 }
 
+// HealthCheckEnabled reports whether an engine health test runs a probe.
+func HealthCheckEnabled(test []string) bool {
+	return len(test) >= 2 && test[0] != "NONE"
+}
+
 // NormalizeHealthCheckTest validates the engine list form of a health test:
 // ["NONE"], ["CMD", executable, args...] or ["CMD-SHELL", script].
 func NormalizeHealthCheckTest(raw json.RawMessage) ([]string, error) {

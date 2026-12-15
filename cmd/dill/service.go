@@ -236,6 +236,15 @@ func runDirectStart(ctx context.Context, opts commandOptions, args []string, res
 		}
 		return nil
 	}
+	actions := map[string]dag.Action{}
+	for service := range selected {
+		actions[service] = dag.ActionStart
+	}
+	mkSink := dag.MakePullSink(func(service string) dag.PullSink { return &plainPullSink{service: service} })
+	// Refuse a missing health check before restart stops anything.
+	if err := g.PreflightHealth(ctx, engine, stack, opts.Timeout, actions, mkSink); err != nil {
+		return err
+	}
 	if restart {
 		if len(fs.Args()) > 0 {
 			// The dependency/stale-name census is a safety boundary, not the
@@ -272,11 +281,6 @@ func runDirectStart(ctx context.Context, opts commandOptions, args []string, res
 			return err
 		}
 	}
-	actions := map[string]dag.Action{}
-	for service := range selected {
-		actions[service] = dag.ActionStart
-	}
-	mkSink := dag.MakePullSink(func(service string) dag.PullSink { return &plainPullSink{service: service} })
 	if capture != nil {
 		return g.RunCaptured(ctx, engine, stack, opts.Timeout, actions, opts.progress(), mkSink, capture.serviceIDs)
 	}
