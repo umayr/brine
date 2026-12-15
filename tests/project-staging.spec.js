@@ -26,7 +26,7 @@ test('attended transfer reviews captured bytes before a separate confirmation', 
   const calls = await audit();
   expect(calls.length).toBe(before + 1);
   const file = calls.at(-1).files.find(f => f.path === 'compose.pkl');
-  expect(Buffer.from(file.bytes, 'base64').toString()).toBe('amends "package://pkg.ushd.ca/dill@0.21.0#/dill.pkl"\n\nconfig {\n  name = "homepage"\n  engine = "docker"\n}\n');
+  expect(Buffer.from(file.bytes, 'base64').toString()).toBe('amends "package://pkg.ushd.ca/dill@0.22.0#/dill.pkl"\n\nconfig {\n  name = "homepage"\n  engine = "docker"\n}\n');
   await expect(page.getByRole('tab', { name: 'Variables', exact: true })).toBeVisible();
   await page.getByRole('button', { name: 'Prepare local transfer review' }).click();
   await expect(review).toContainText('No bytes have been sent');

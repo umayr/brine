@@ -42,7 +42,7 @@ async function main(){
   await start(4,1048576);
   const api=(method,route,data)=>fetch(base+route,{method,headers:{Authorization:'Bearer synthetic-api-only','Content-Type':'application/json'},body:data===undefined?undefined:JSON.stringify(data)});
   const name='restore-demo',stack='/stacks/'+name,history='/web'+stack+'/history';
-  const src='amends "package://pkg.ushd.ca/dill@0.21.0#/dill.pkl"\nconfig { name = "restore-demo"; engine = "docker" }\n// checkpoint-A\n';
+  const src='amends "package://pkg.ushd.ca/dill@0.22.0#/dill.pkl"\nconfig { name = "restore-demo"; engine = "docker" }\n// checkpoint-A\n';
   const slot=local('data/stacks/'+name+'/compose.pkl');
   assert.equal((await api('POST','/api/stacks/',{name,pkl_content:src})).status,201);
   const original=fs.readFileSync(slot,'utf8');
