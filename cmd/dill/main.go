@@ -380,7 +380,7 @@ Flags:
 	case cmdConfig:
 		return runConfig(ctx, opts, commandArgs)
 	case "lock":
-		return runLock(ctx, commandArgs)
+		return runLock(ctx, opts, commandArgs)
 	case cmdInit:
 		return runInit(opts, commandArgs)
 	case cmdValidate:

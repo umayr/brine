@@ -61,10 +61,21 @@ legacy wrappers: a child error is generally exit 1.
   the whole configuration before opening an engine, including services that were
   not selected. So do `down`, `stop` and `rm` without `-p`. With `-p`, those
   three fall back to container labels when the configuration cannot be loaded.
-* Two exceptions exit 1 rather than 2: `diagnostics` reports any configuration
-  failure with one fixed message, and `up` rejects a setting that the selected
+* `-f -` is a usage error (exit 2): `-f` always names a file, and only
+  `validate --stdin` reads a configuration from stdin.
+* `lock` honors the global `-f`; `lock --file` remains an alias. Naming two
+  different files with both is a usage error.
+* `diagnostics` classifies a configuration failure like `validate`: exit 2 when
+  Dill rejects the configuration, exit 1 when Pkl evaluation fails. Its message
+  stays fixed (`diagnostics configuration unavailable`).
+* One exception exits 1 rather than 2: `up` rejects a setting that the selected
   engine adapter does not support (see [capabilities](capabilities.md)) before
-  opening it.
+  opening it. `validate` does not run that check.
+* Two services publishing the same host port and protocol on overlapping
+  addresses is invalid input, reported by every command that loads the
+  configuration. An unset, `0.0.0.0` or `::` address overlaps every address;
+  two different specific addresses do not. A published port of `0` (dynamic)
+  never conflicts.
 
 ## Classifying evaluation failures
 

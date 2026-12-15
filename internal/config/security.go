@@ -140,7 +140,10 @@ func ValidateRuntime(cfg *DillConfig) error {
 			}
 		}
 	}
-	return ValidateGraph(cfg.Services)
+	if err := ValidateGraph(cfg.Services); err != nil {
+		return err
+	}
+	return validatePublishedPorts(cfg.Services)
 }
 
 // EffectiveContainerName returns the engine name after applying the stack override.

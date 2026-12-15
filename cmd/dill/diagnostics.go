@@ -62,7 +62,12 @@ func runDiagnostics(ctx context.Context, opts commandOptions, args []string) err
 	defer cancel()
 	cfg, err := loadConfig(ctx, opts)
 	if err != nil {
-		return errors.New("diagnostics configuration unavailable")
+		// The message stays fixed so it cannot leak configuration content.
+		unavailable := errors.New("diagnostics configuration unavailable")
+		if failureKind(err) == "invalid_input" {
+			return &config.InvalidError{Err: unavailable}
+		}
+		return unavailable
 	}
 	if config.HasSecretDeclarations(cfg) {
 		return config.ErrSecretUnavailable

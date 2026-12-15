@@ -3,6 +3,7 @@ package main
 import (
 	"bufio"
 	"context"
+	"errors"
 	"flag"
 	"fmt"
 	"hash/fnv"
@@ -84,7 +85,14 @@ func addEngineSocketFlag(fs *flag.FlagSet, opts *commandOptions) {
 }
 
 func addConfigFileFlag(fs *flag.FlagSet, opts *commandOptions) {
-	fs.Func("f", "path to the .pkl config file", func(v string) error { opts.ConfigFile = v; opts.ConfigFileSet = true; return nil })
+	fs.Func("f", "path to the .pkl config file", func(v string) error {
+		if v == "-" {
+			return errors.New("stdin is not a configuration path; only validate --stdin reads a configuration from stdin")
+		}
+		opts.ConfigFile = v
+		opts.ConfigFileSet = true
+		return nil
+	})
 }
 
 // addConfigFlags registers the flags shared by every command that resolves a
