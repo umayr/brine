@@ -33,7 +33,7 @@ func runChild(t *testing.T, lifecycle string, expected operation.ManagedExpectat
 	if err := os.WriteFile(exe, []byte(script), 0700); err != nil {
 		t.Fatal(err)
 	}
-	status, owned := cliApplyFor(lifecycle, exe, "/pkl", "/run/docker.sock", "daemon", "/state")(context.Background(), entry, "demo", operation.Digest("selection"), strings.Repeat("e", 32), result.Target.QualifiedIdentityDigest, expected)
+	status, owned := cliApplyFor(lifecycle, exe, "/pkl", "/run/docker.sock", "daemon", "/state", nil)(context.Background(), entry, "demo", operation.Digest("selection"), strings.Repeat("e", 32), result.Target.QualifiedIdentityDigest, expected)
 	if owned != nil {
 		t.Fatal("failure released ownership")
 	}

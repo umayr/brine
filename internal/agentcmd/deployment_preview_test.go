@@ -144,10 +144,10 @@ cat <<'RESULT'
 		t.Fatal(err)
 	}
 	entry := filepath.Join(root, "main.pkl")
-	if _, err := cliPreview(exe, "/trusted/pkl", socket, "daemon", "/state")(context.Background(), entry, result.Stack); err != nil {
+	if _, err := cliPreview(exe, "/trusted/pkl", socket, "daemon", "/state", nil)(context.Background(), entry, result.Stack); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := cliPreview(exe, "/trusted/pkl", "unix:///run/other.sock", "daemon", "/state")(context.Background(), entry, result.Stack); err == nil {
+	if _, err := cliPreview(exe, "/trusted/pkl", "unix:///run/other.sock", "daemon", "/state", nil)(context.Background(), entry, result.Stack); err == nil {
 		t.Fatal("accepted receipt for another target")
 	}
 }

@@ -67,6 +67,10 @@ func (h previewEndpoint) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		result, err = h.preview(ctx, path, fields["stack"])
 		return err
 	})
+	if errors.Is(err, errEnvFile) {
+		http.Error(w, errEnvFile.Error(), http.StatusConflict)
+		return
+	}
 	if err != nil || ctx.Err() != nil {
 		http.Error(w, "deployment preview unavailable", http.StatusConflict)
 		return
@@ -106,15 +110,19 @@ func deploymentCLIArgs(action, path, stack, socket, daemon, state, selection str
 // cliPreview runs exactly Dill's existing target-checked named preview. No
 // project-selected engine/socket/process/flags are accepted. The executable is
 // the running combined Dill binary, not a command resolved via PATH.
-func cliPreview(executable, pkl, socket, daemon, state string) func(context.Context, string, string) (preflight.Result, error) {
-	return cliPreviewFor("up", executable, pkl, socket, daemon, state)
+func cliPreview(executable, pkl, socket, daemon, state string, envs *stackEnvs) func(context.Context, string, string) (preflight.Result, error) {
+	return cliPreviewFor("up", executable, pkl, socket, daemon, state, envs)
 }
 
-func cliPreviewFor(action, executable, pkl, socket, daemon, state string) func(context.Context, string, string) (preflight.Result, error) {
+func cliPreviewFor(action, executable, pkl, socket, daemon, state string, envs *stackEnvs) func(context.Context, string, string) (preflight.Result, error) {
 	return func(ctx context.Context, path, stack string) (preflight.Result, error) {
+		env, err := envs.child(stack, []string{"DILL_PKL_PATH=" + pkl})
+		if err != nil {
+			return preflight.Result{}, err
+		}
 		cmd := exec.CommandContext(ctx, executable, deploymentCLIArgs(action, path, stack, socket, daemon, state, "")...)
 		cmd.Dir = filepath.Dir(path)
-		cmd.Env = []string{"DILL_PKL_PATH=" + pkl}
+		cmd.Env = env
 		cmd.WaitDelay = 2 * time.Second
 		var out limitedPreviewOutput
 		cmd.Stdout = &out

@@ -66,7 +66,7 @@ func TestManagedReceiptBoundary(t *testing.T) {
 			if e := os.WriteFile(exe, []byte(script), 0700); e != nil {
 				t.Fatal(e)
 			}
-			status, got := cliApplyFor("stop", exe, "/pkl", socket, "daemon", "/state")(context.Background(), entry, "demo", operation.Digest("selection"), strings.Repeat("e", 32), qualified, expected)
+			status, got := cliApplyFor("stop", exe, "/pkl", socket, "daemon", "/state", nil)(context.Background(), entry, "demo", operation.Digest("selection"), strings.Repeat("e", 32), qualified, expected)
 			if status.State != tc.want || status.Effects != tc.effects {
 				t.Fatalf("state=%s effects=%s want=%s", status.State, status.Effects, tc.want)
 			}

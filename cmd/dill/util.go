@@ -14,6 +14,7 @@ import (
 
 	"github.com/umayr/dill/internal/config"
 	"github.com/umayr/dill/internal/dag"
+	"github.com/umayr/dill/internal/envfile"
 	"github.com/umayr/dill/internal/orchestrator"
 )
 
@@ -324,33 +325,16 @@ func loadEnvFile(path string) error {
 		return fmt.Errorf("opening env file: %w", err)
 	}
 	defer f.Close()
-
-	scanner := bufio.NewScanner(f)
-	for scanner.Scan() {
-		line := strings.TrimSpace(scanner.Text())
-		if line == "" || strings.HasPrefix(line, "#") {
-			continue
-		}
-		key, val, ok := strings.Cut(line, "=")
-		if !ok {
-			continue
-		}
-		key = strings.TrimSpace(key)
-		// An env file is project-adjacent input; it must not choose the
-		// evaluator executable or trusted operator policy.
-		if key == "DILL_PKL_PATH" || key == "DILL_SECRET_POLICY" {
-			return fmt.Errorf("env file may not set %s", key)
-		}
-		val = strings.TrimSpace(val)
-		if len(val) >= 2 && ((val[0] == '"' && val[len(val)-1] == '"') ||
-			(val[0] == '\'' && val[len(val)-1] == '\'')) {
-			val = val[1 : len(val)-1]
-		}
-		if _, exists := os.LookupEnv(key); !exists {
-			os.Setenv(key, val)
+	pairs, err := envfile.Parse(f)
+	if err != nil {
+		return err
+	}
+	for _, p := range pairs {
+		if _, exists := os.LookupEnv(p.Key); !exists {
+			os.Setenv(p.Key, p.Value)
 		}
 	}
-	return scanner.Err()
+	return nil
 }
 
 func addStackFlags(fs *flag.FlagSet, o *commandOptions) {

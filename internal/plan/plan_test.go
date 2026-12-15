@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"strings"
 	"testing"
 
 	"github.com/umayr/dill/internal/config"
@@ -438,5 +439,22 @@ func TestDiffConfigs_externalVolumeMatches(t *testing.T) {
 		if d.Field == "volume./data" {
 			t.Fatalf("external volume reported as a diff: %+v", d)
 		}
+	}
+}
+
+// A rotated environment value must produce an update even when the key is
+// sensitive and its diff is redacted; the diff never shows either value.
+func TestDiffConfigs_rotatedSensitiveEnvUpdatesWithoutValues(t *testing.T) {
+	svc := &config.Service{Image: "busybox:1.36", Environment: map[string]string{"APP_TOKEN": "fake-env-value-2"}}
+	live := &orchestrator.LiveConfig{Image: "busybox:1.36", Env: map[string]string{"APP_TOKEN": "fake-env-value-1"}}
+	diffs, err := diffConfigs("web", svc, live, "", "test-stack")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(diffs) != 1 || diffs[0].Field != "env.APP_TOKEN" {
+		t.Fatalf("rotation not detected: %+v", diffs)
+	}
+	if strings.Contains(diffs[0].Before+diffs[0].After, "fake-env-value") {
+		t.Fatalf("diff exposes a value: %+v", diffs[0])
 	}
 }

@@ -66,7 +66,7 @@ func TestPreparedAgentPinsToolchainAndGrantPolicy(t *testing.T) {
 	grants := httpsDeployGrants{"candidate-prepare": true, "status": true}
 	open := func(t *testing.T, grants httpsDeployGrants, generation uint64) *preparedApplier {
 		t.Helper()
-		a, err := openPreparedAgent(store, exe, pkl, "unix:///fixture.sock", "synthetic-daemon", root, "synthetic-agent", generation, grants, execute)
+		a, err := openPreparedAgent(store, exe, pkl, "unix:///fixture.sock", "synthetic-daemon", root, "synthetic-agent", generation, grants, execute, nil)
 		if err != nil {
 			t.Fatal(err)
 		}

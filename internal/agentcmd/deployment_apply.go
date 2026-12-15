@@ -100,6 +100,10 @@ func (h *applyEndpoint) review(w http.ResponseWriter, r *http.Request) {
 		result, err = preview(ctx, path, stack)
 		return err
 	})
+	if errors.Is(err, errEnvFile) {
+		http.Error(w, errEnvFile.Error(), 409)
+		return
+	}
 	if err != nil || ctx.Err() != nil {
 		http.Error(w, "deployment preview unavailable", 409)
 		return
@@ -306,10 +310,10 @@ func writeDeploymentStatus(w http.ResponseWriter, status deploymentStatus) {
 	_ = json.NewEncoder(w).Encode(status)
 }
 
-func cliApply(exe, pkl, socket, daemon, state string) func(context.Context, string, string, string, string, string, operation.ManagedExpectation) (deploymentStatus, []operation.ManagedResource) {
-	return cliApplyFor("", exe, pkl, socket, daemon, state)
+func cliApply(exe, pkl, socket, daemon, state string, envs *stackEnvs) func(context.Context, string, string, string, string, string, operation.ManagedExpectation) (deploymentStatus, []operation.ManagedResource) {
+	return cliApplyFor("", exe, pkl, socket, daemon, state, envs)
 }
-func cliApplyFor(lifecycle, exe, pkl, socket, daemon, state string) func(context.Context, string, string, string, string, string, operation.ManagedExpectation) (deploymentStatus, []operation.ManagedResource) {
+func cliApplyFor(lifecycle, exe, pkl, socket, daemon, state string, envs *stackEnvs) func(context.Context, string, string, string, string, string, operation.ManagedExpectation) (deploymentStatus, []operation.ManagedResource) {
 	return func(ctx context.Context, path, stack, selection, id, qualifiedTarget string, expected operation.ManagedExpectation) (deploymentStatus, []operation.ManagedResource) {
 		unknown := deploymentStatus{RequestID: id, Stack: stack, State: "unknown", Effects: "unknown"}
 		action := "up"
@@ -327,8 +331,14 @@ func cliApplyFor(lifecycle, exe, pkl, socket, daemon, state string) func(context
 		if err != nil || !expected.Valid() || !preflight.ValidDigest(selection) {
 			return unknown, nil
 		}
+		env, err := envs.child(stack, []string{"DILL_PKL_PATH=" + pkl})
+		if err != nil {
+			// Before any engine contact: nothing was attempted.
+			return deploymentStatus{RequestID: id, Stack: stack, Action: lifecycle, State: "failed", Effects: "none",
+				Errors: []statusError{{Code: "ENV_FILE_UNAVAILABLE", Message: "Operator environment file unavailable"}}}, nil
+		}
 		cmd := exec.CommandContext(ctx, exe, deploymentCLIArgs(action, path, stack, socket, daemon, state, selection)...)
-		cmd.Dir, cmd.Env, cmd.WaitDelay = filepath.Dir(path), []string{"DILL_PKL_PATH=" + pkl}, 2*time.Second
+		cmd.Dir, cmd.Env, cmd.WaitDelay = filepath.Dir(path), env, 2*time.Second
 		var out limitedPreviewOutput
 		cmd.Stdin, cmd.Stdout, cmd.Stderr = bytes.NewReader(input), &out, io.Discard
 		err = cmd.Run()

@@ -13,9 +13,13 @@ import (
 )
 
 func (c brokerCLI) requirements(ctx context.Context, path, stack string) (brokersecret.Requirements, error) {
+	env, err := c.envs.child(stack, []string{"DILL_PKL_PATH=" + c.pkl})
+	if err != nil {
+		return brokersecret.Requirements{}, brokersecret.ErrUnavailable
+	}
 	cmd := exec.CommandContext(ctx, c.exe, "broker-requirements", "--contract", brokersecret.Version, "-f", path, "-p", stack)
 	cmd.Dir = filepath.Dir(path)
-	cmd.Env = []string{"DILL_PKL_PATH=" + c.pkl}
+	cmd.Env = env
 	cmd.WaitDelay = 2 * time.Second
 	var out limitedPreviewOutput
 	cmd.Stdout = &out

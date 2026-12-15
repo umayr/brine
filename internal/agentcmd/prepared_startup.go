@@ -72,7 +72,7 @@ func preparedExecutableDigest(path string) (string, error) {
 	return "sha256:" + hex.EncodeToString(digest.Sum(nil)), nil
 }
 
-func openPreparedAgent(path, exe, pkl, socket, daemon, state, engineID string, generation uint64, grants httpsDeployGrants, execute PreparedExecutor) (*preparedApplier, error) {
+func openPreparedAgent(path, exe, pkl, socket, daemon, state, engineID string, generation uint64, grants httpsDeployGrants, execute PreparedExecutor, envs *stackEnvs) (*preparedApplier, error) {
 	if execute == nil {
 		return nil, prepared.ErrEvidence
 	}
@@ -102,7 +102,7 @@ func openPreparedAgent(path, exe, pkl, socket, daemon, state, engineID string, g
 	if err != nil {
 		return nil, err
 	}
-	return &preparedApplier{store: store, socket: socket, daemon: daemon, stateDir: state, execute: execute, capture: cliPreparedCapture(exe, pkl, socket, daemon, state),
+	return &preparedApplier{store: store, socket: socket, daemon: daemon, stateDir: state, execute: execute, capture: cliPreparedCapture(exe, pkl, socket, daemon, state, envs),
 		current: func() (preparedPolicy, error) {
 			if current, err := preparedExecutableDigest(pkl); err != nil || current != pklDigest {
 				return preparedPolicy{}, errors.New("prepared toolchain unavailable or changed")

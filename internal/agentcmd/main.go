@@ -186,6 +186,9 @@ func serveAgent(args []string, out, diagnostics io.Writer, combined bool, execut
 	httpsToken := fs.String("https-token-file", "", "owner-only HTTPS monitor token file")
 	httpsDeployToken := fs.String("https-deploy-token-file", "", "separately provisioned absolute owner-only HTTPS deploy token file; required for staging and deployment")
 	deployGrants := make(httpsDeployGrants)
+	envs := &stackEnvs{}
+	fs.Func("https-env-file", "absolute owner-only dotenv file supplying Pkl env values to every stack's deploy evaluation", envs.setDefault)
+	fs.Func("https-stack-env-file", "STACK=PATH owner-only dotenv file for one stack; replaces --https-env-file for it (repeatable)", envs.addStack)
 	fs.Func("https-deploy-grant", "enable one HTTPS deploy operation (repeatable; none by default)", deployGrants.add)
 	printPairing := fs.Bool("print-https-pairing", false, "print secret v1 HTTPS monitor pairing bundle to stdout and exit without listening")
 	stagingRoot := fs.String("https-staging-root", "", "opt-in private snapshot staging root (no deployment)")
@@ -219,6 +222,14 @@ func serveAgent(args []string, out, diagnostics io.Writer, combined bool, execut
 	}
 	if hasBrokerGrant && *brokerStore == "" {
 		return errors.New("broker grants require --https-broker-store")
+	}
+	if envs.configured() {
+		if previewState == nil || *previewState == "" {
+			return errors.New("operator environment files require deployment preview")
+		}
+		if err := envs.check(); err != nil {
+			return err
+		}
 	}
 	var previewExecutable string
 	if *previewState != "" || *previewPkl != "" {
@@ -366,7 +377,7 @@ func serveAgent(args []string, out, diagnostics io.Writer, combined bool, execut
 			staging = serve.API{Stager: stager}
 			if previewExecutable != "" {
 				socket := "unix://" + *engine
-				backend := previewEndpoint{stager, cliPreview(previewExecutable, *previewPkl, socket, *daemon, *previewState)}
+				backend := previewEndpoint{stager, cliPreview(previewExecutable, *previewPkl, socket, *daemon, *previewState, envs)}
 				preview = backend
 				if *applyState != "" {
 					history, err := openDeploymentHistory(*applyState, operation.Digest("dill-agent-deployment/1\x00"+socket+"\x00"+*daemon+"\x00"+*engineID), *brokerStore != "" || preparedReady)
@@ -375,20 +386,20 @@ func serveAgent(args []string, out, diagnostics io.Writer, combined bool, execut
 					}
 					defer history.dir.Close()
 					endpoint := &applyEndpoint{previewEndpoint: backend, history: history,
-						down:  cliPreviewFor("down", previewExecutable, *previewPkl, socket, *daemon, *previewState),
-						apply: cliApply(previewExecutable, *previewPkl, socket, *daemon, *previewState), slot: make(chan struct{}, 1)}
+						down:  cliPreviewFor("down", previewExecutable, *previewPkl, socket, *daemon, *previewState, envs),
+						apply: cliApply(previewExecutable, *previewPkl, socket, *daemon, *previewState, envs), slot: make(chan struct{}, 1)}
 					endpoint.lifecyclePreview = map[string]func(context.Context, string, string) (preflight.Result, error){}
 					endpoint.lifecycleApply = map[string]func(context.Context, string, string, string, string, string, operation.ManagedExpectation) (deploymentStatus, []operation.ManagedResource){}
 					for _, action := range []string{"start", "stop", "restart"} {
-						endpoint.lifecyclePreview[action] = cliPreviewFor(action, previewExecutable, *previewPkl, socket, *daemon, *previewState)
-						endpoint.lifecycleApply[action] = cliApplyFor(action, previewExecutable, *previewPkl, socket, *daemon, *previewState)
+						endpoint.lifecyclePreview[action] = cliPreviewFor(action, previewExecutable, *previewPkl, socket, *daemon, *previewState, envs)
+						endpoint.lifecycleApply[action] = cliApplyFor(action, previewExecutable, *previewPkl, socket, *daemon, *previewState, envs)
 					}
 					if *brokerStore != "" {
 						id, err := coordination.DockerIdentity(*daemon)
 						if err != nil {
 							return err
 						}
-						cli := brokerCLI{exe: previewExecutable, pkl: *previewPkl, socket: *engine, daemon: *daemon, state: *previewState, store: *brokerStore, profile: *brokerProfile, engine: "docker"}
+						cli := brokerCLI{exe: previewExecutable, pkl: *previewPkl, socket: *engine, daemon: *daemon, state: *previewState, store: *brokerStore, profile: *brokerProfile, engine: "docker", envs: envs}
 						endpoint.broker = &brokerEndpoint{stages: stager, history: history, slot: endpoint.slot, target: "sha256:" + id, endpoint: brokersecret.Digest([]byte(socket)), requirements: cli.requirements, prepare: cli.prepare, retire: cli.retire, review: cli.review, apply: cli.apply}
 						if *brokerProfile != "" {
 							endpoint.broker.target = brokerProfileTarget
@@ -399,7 +410,7 @@ func serveAgent(args []string, out, diagnostics io.Writer, combined bool, execut
 					if preparedReady {
 						// On Linux, exec the already-running binary via its retained
 						// proc link, even if the installed pathname was replaced.
-						prepared, err := openPreparedAgent(*preparedStore, "/proc/self/exe", *previewPkl, socket, *daemon, *previewState, *engineID, *generation, deployGrants, preparedExecutor)
+						prepared, err := openPreparedAgent(*preparedStore, "/proc/self/exe", *previewPkl, socket, *daemon, *previewState, *engineID, *generation, deployGrants, preparedExecutor, envs)
 						if err != nil {
 							return err
 						}

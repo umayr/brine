@@ -57,6 +57,13 @@ def main():
         # A second stack whose health check always fails: the engine reports it
         # unhealthy within about a second, so its apply fails fast (failed/partial).
         fail_stack = stack + "x"
+        # Stacks reading Pkl env values through an operator env file (and one
+        # whose variable the file does not define).
+        env_stack, missing_stack = stack + "v", stack + "m"
+        env_file = auth / "stack.env"
+        env_values = ["dill-qual-" + secrets.token_hex(12) for _ in range(3)]
+        env_extra = '; environment { ["APP_TOKEN"] = read("env:QUAL_TOKEN") }'
+        env_file.write_text(f"QUAL_TOKEN={env_values[0]}\n", encoding="ascii")
         agent = None
         monitor_dir = root / "monitor"
         subprocess.run([dill, "agent", "init-https", "--dir", str(monitor_dir)], env=clean_env,
@@ -78,7 +85,8 @@ def main():
         base = [dill, "agent", "--https-listen", f"127.0.0.1:{port}", "--https-dir", str(monitor_dir),
                 "--https-deploy-token-file", str(deploy_file), "--engine-socket", SOCKET, "--daemon-id", daemon,
                 "--engine-id", str(uuid.uuid4()), "--generation", "1", "--https-staging-root", str(stage),
-                "--https-staging-catalog", str(catalog), "--https-preview-state", str(coordination), "--https-preview-pkl", pkl]
+                "--https-staging-catalog", str(catalog), "--https-preview-state", str(coordination), "--https-preview-pkl", pkl,
+                "--https-stack-env-file", f"{env_stack}={env_file}"]
         ordinary = ["stage", "manifest", "preview", "journal", "status", "journal-apply"]
         prepared = ["stage", "manifest", "preview", "journal", "status", "candidate-prepare", "candidate-apply"]
 
@@ -171,6 +179,19 @@ def main():
             _, detail = expect("GET", "/v1/snapshots/" + row["stage_id"], deploy, 200)
             return {"stack": name, "stageId": row["stage_id"], "manifestSha256": detail["manifest_sha256"]}
 
+        def env_container():
+            out = docker("container", "inspect", "--format", "{{.Id}}\n{{range .Config.Env}}{{println .}}{{end}}", env_stack + "_web").splitlines()
+            require(out and IDS.fullmatch(out[0]), "missing env fixture container")
+            return out[0], [l for l in out[1:] if l.startswith("APP_TOKEN=")]
+
+        def raw(path, data, code, journal=None):
+            status, headers, body = request("POST", path, deploy, data, journal)
+            # Agent error bodies are fixed one-line messages without fixture values.
+            require(status == code, f"{path} gave {status}, expected {code}: " + (body[:120].decode("ascii", "replace").strip() if status >= 400 else ""))
+            for v in env_values:
+                require(v.encode() not in body and v.encode() not in json.dumps(dict(headers)).encode(), "environment value left the host")
+            return headers, body
+
         def container():
             got = docker("container", "inspect", "--format", "{{.Id}} {{.Image}}", name).split()
             require(len(got) == 2 and IDS.fullmatch(got[0]), "missing exact fixture container")
@@ -230,6 +251,50 @@ def main():
                     "failed apply carried no valid error codes")
             _, looked_up = expect("GET", "/v1/deploy/operations/" + failed_id, deploy, 200, journal=journal)
             require(looked_up == failed, "status lookup lost the failure reason")
+            print("prepared HTTPS phase: operator env file", flush=True)
+
+            def env_apply(src, view, confirm):
+                rid = secrets.token_hex(16)
+                _, body = raw("/v1/deploy/journal-apply", src | {"selectionDigest": view["selectionDigest"], "requestId": rid, "confirm": confirm}, 200, journal)
+                return json.loads(body)
+
+            def env_preview(src, mode):
+                headers, body = raw("/v1/deploy/preview", src, 200, journal)
+                require(headers.get("X-Dill-Deployment-Mode") == mode, "unexpected deployment mode")
+                return json.loads(body)
+
+            def env_action(view):
+                return {r["name"]: r["action"] for r in view["resources"] if r["kind"] == "container"}[env_stack + "_web"]
+
+            env_src = upload(old_ref, env_stack, env_extra)
+            view = env_preview(env_src, "create")
+            require(env_apply(env_src, view, "create")["state"] == "succeeded", "env stack create failed")
+            env_id, env_seen = env_container()
+            require(env_seen == ["APP_TOKEN=" + env_values[0]], "container did not receive the env file value")
+            # Unchanged value: nothing to recreate.
+            view = env_preview(env_src, "update")
+            require(env_action(view) == "ensure-started", "unchanged env value planned a recreate")
+            # Rotation: a changed value plans and performs a recreate.
+            env_file.write_text(f"QUAL_TOKEN={env_values[1]}\n", encoding="ascii")
+            stale = env_preview(env_src, "update")
+            require(env_action(stale) == "recreate" and stale["selectionDigest"] != view["selectionDigest"], "rotated env value did not change the plan")
+            # The file changing after the preview invalidates the reviewed digest.
+            env_file.write_text(f"QUAL_TOKEN={env_values[2]}\n", encoding="ascii")
+            raw("/v1/deploy/journal-apply", env_src | {"selectionDigest": stale["selectionDigest"], "requestId": secrets.token_hex(16), "confirm": "update"}, 409, journal)
+            require(env_container() == (env_id, ["APP_TOKEN=" + env_values[0]]), "refused apply changed the container")
+            fresh = env_preview(env_src, "update")
+            require(env_apply(env_src, fresh, "update")["state"] == "succeeded", "rotation apply failed")
+            new_env_id, env_seen = env_container()
+            require(new_env_id != env_id and env_seen == ["APP_TOKEN=" + env_values[2]], "rotation did not recreate the container with the new value")
+            # An unusable file (group-readable) fails before the engine is touched, with a fixed message.
+            env_file.chmod(0o640)
+            status, _, body = request("POST", "/v1/deploy/preview", deploy, env_src, journal)
+            require(status == 409 and body.strip() == b"operator environment file unavailable", "unusable env file was not refused with the fixed message")
+            env_file.chmod(0o600)
+            # A variable the file does not define fails evaluation and creates nothing.
+            missing_src = upload(old_ref, missing_stack, '; environment { ["APP_TOKEN"] = read("env:QUAL_NOT_DEFINED") }')
+            raw("/v1/deploy/preview", missing_src, 409, journal)
+            require(not docker("container", "ls", "--all", "--quiet", "--filter", "label=dill.stack=" + missing_stack), "missing variable created resources")
             stop()
             start(True)
             print("prepared HTTPS phase: capture and reviewed apply", flush=True)
@@ -270,7 +335,7 @@ def main():
             print("prepared HTTPS: reviewed exact digest, replaced pinned image, recovered original request after restart, refused replay and missing journal")
         finally:
             stop()
-            for owner in (stack, fail_stack):
+            for owner in (stack, fail_stack, env_stack, missing_stack):
                 for kind in ("container", "network"):
                     extra = ("--all",) if kind == "container" else ()
                     matches = docker(kind, "ls", *extra, "--quiet", "--no-trunc", "--filter", "label=dill.stack=" + owner)

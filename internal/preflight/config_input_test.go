@@ -1,6 +1,7 @@
 package preflight
 
 import (
+	"fmt"
 	"strings"
 	"testing"
 
@@ -80,5 +81,36 @@ func TestConfigInputEmptyAndUnsupported(t *testing.T) {
 	inv := Invocation{Source: "brine", Timeout: 123, NoPrune: true, Quiet: true}
 	if got := inv.EffectiveFlags(); got.TimeoutNanos != 123 || got.CallerSource != "brine" || got.EffectivePullPolicy != "never" || got.NoDeps {
 		t.Fatal("effective flags not source-duration bound")
+	}
+}
+
+// A rotated environment value (for example from an operator env file) must
+// change the input digest, so a preview taken before the rotation cannot be
+// applied after it, and the wire form must carry the digest only.
+func TestConfigInputBindsEnvironmentValuesWithoutCarryingThem(t *testing.T) {
+	const first, second = "fake-env-value-1", "fake-env-value-2"
+	prepared := map[string]string{"web": "sha256:" + strings.Repeat("a", 64), "db": "sha256:" + strings.Repeat("a", 64)}
+	flags := sampleInput(t).Flags
+	digestFor := func(value string) (string, string) {
+		cfg := inputConfigFixture()
+		cfg.Services["web"].Environment = map[string]string{"APP_TOKEN": value}
+		in, err := ConfigInput(cfg, "synthetic", "up", flags, prepared)
+		if err != nil {
+			t.Fatal(err)
+		}
+		d, err := in.Digest()
+		if err != nil {
+			t.Fatal(err)
+		}
+		return d, fmt.Sprintf("%+v", in)
+	}
+	d1, repr := digestFor(first)
+	d1b, _ := digestFor(first)
+	d2, _ := digestFor(second)
+	if d1 != d1b || d1 == d2 {
+		t.Fatal("environment value is not bound by the input digest")
+	}
+	if strings.Contains(repr, first) || strings.Contains(d1, first) {
+		t.Fatal("input carries the environment value")
 	}
 }

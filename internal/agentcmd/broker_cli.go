@@ -26,7 +26,10 @@ type brokerCLIReply struct {
 	Operation *operation.Result       `json:"operation,omitempty"`
 	Code      string                  `json:"code,omitempty"`
 }
-type brokerCLI struct{ exe, pkl, socket, daemon, state, store, profile, engine string }
+type brokerCLI struct {
+	exe, pkl, socket, daemon, state, store, profile, engine string
+	envs                                                    *stackEnvs
+}
 
 func (c brokerCLI) args(kind, path string, s brokersecret.Scope) []string {
 	args := []string{kind, "--contract", brokersecret.Version, "--broker-store", c.store, "-f", path, "-p", s.Stack, "--coordination-state-dir", c.state, "--source-digest", s.SourceDigest}
@@ -45,9 +48,13 @@ func (c brokerCLI) call(ctx context.Context, kind, path string, s brokersecret.S
 		return reply, brokersecret.ErrUnavailable
 	}
 	defer os.RemoveAll(home)
+	env, err := c.envs.child(s.Stack, []string{"DILL_PKL_PATH=" + c.pkl, "PATH=/usr/local/bin:/usr/bin:/bin", "LANG=C", "LC_ALL=C", "HOME=" + home, "XDG_CONFIG_HOME=" + filepath.Join(home, "config"), "XDG_CACHE_HOME=" + filepath.Join(home, "cache")})
+	if err != nil {
+		return reply, brokersecret.ErrUnavailable
+	}
 	cmd := exec.CommandContext(ctx, c.exe, c.args(kind, path, s)...)
 	cmd.Dir = filepath.Dir(path)
-	cmd.Env = []string{"DILL_PKL_PATH=" + c.pkl, "PATH=/usr/local/bin:/usr/bin:/bin", "LANG=C", "LC_ALL=C", "HOME=" + home, "XDG_CONFIG_HOME=" + filepath.Join(home, "config"), "XDG_CACHE_HOME=" + filepath.Join(home, "cache")}
+	cmd.Env = env
 	cmd.WaitDelay = 2 * time.Second
 	var out limitedPreviewOutput
 	cmd.Stdin = in

@@ -69,7 +69,7 @@ func TestPreparedCaptureChildIsBoundedAndCorrelated(t *testing.T) {
 			}
 			ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
 			defer cancel()
-			got, err := cliPreparedCapture(exe, pkl, socket, daemon, dir)(ctx, path, "demo", owned)
+			got, err := cliPreparedCapture(exe, pkl, socket, daemon, dir, nil)(ctx, path, "demo", owned)
 			if variant == "exact" {
 				if err != nil || !got.MatchesOwnership(owned) || got.Target != u.Target {
 					t.Fatal("exact child evidence not accepted", err)
