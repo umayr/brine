@@ -267,3 +267,27 @@ func TestEngineNameAndInternalChangesAreVisible(t *testing.T) {
 		t.Fatalf("render: %v %q", err, b.String())
 	}
 }
+
+// Docker lists a configured hostname as an alias on every network of the container.
+func TestHostnameAliasIsNotDrift(t *testing.T) {
+	for _, explicit := range []bool{false, true} {
+		cfg := netCfg(config.NetworkAttachment{Network: "back", Aliases: []string{"db"}})
+		cfg.Services["web"].Hostname = "box"
+		aliases := []string{"db", "box", "web", strings.Repeat("a", 12)}
+		if explicit {
+			cfg.Services["web"].Networks[0].Aliases = []string{"db", "box"}
+		}
+		live := liveFor(t, cfg, att("lab_back", aliases...))
+		live.Hostname = "box"
+		p := planFor(t, cfg, &networkEngine{live: live})
+		if p.Changes[0].Kind != KindNoop {
+			t.Errorf("explicit=%v: want noop, got %+v", explicit, p.Changes[0])
+		}
+	}
+	// A hostname alias the service never configured is still drift.
+	cfg := netCfg(config.NetworkAttachment{Network: "back"})
+	live := liveFor(t, cfg, att("lab_back", "web", "box"))
+	if p := planFor(t, cfg, &networkEngine{live: live}); p.Changes[0].Kind == KindNoop {
+		t.Errorf("unrelated alias ignored: %+v", p.Changes[0])
+	}
+}

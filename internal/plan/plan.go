@@ -641,14 +641,18 @@ func diffNetworks(name string, svc *config.Service, live *orchestrator.LiveConfi
 	}
 	// The service name is an implicit alias everywhere except on declared external networks.
 	external := map[string]bool{}
+	explicit := map[string][]string{}
 	for _, r := range resolved {
 		external[r.EngineName] = r.External
+		explicit[r.EngineName] = r.ExplicitAliases(name)
 	}
 	liveMap := map[string]string{}
 	for _, a := range live.Attachments {
 		var aliases []string
 		for _, alias := range a.Aliases {
-			if alias == live.ID || (len(live.ID) >= 12 && alias == live.ID[:12]) || alias == live.InspectedName || (alias == name && !external[a.Network]) {
+			if alias == live.ID || (len(live.ID) >= 12 && alias == live.ID[:12]) || alias == live.InspectedName || (alias == name && !external[a.Network]) ||
+				// Docker adds a configured hostname as an alias on every network.
+				(svc.Hostname != "" && alias == svc.Hostname && !slices.Contains(explicit[a.Network], alias)) {
 				continue
 			}
 			aliases = append(aliases, alias)
