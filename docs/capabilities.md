@@ -18,7 +18,7 @@ still performed by the existing full-config validator.
 | Current schema field | Docker / Podman adapter behavior | Evidence and limits |
 | --- | --- | --- |
 | image, pullPolicy, containerName | Both use image/name; pull handled by lifecycle | Registry auth and preparation are separate work; engine/host failures remain possible |
-| environment, labels, command, user, restart | Both forward values | Engine defaults and inherited image configuration can differ; inspect is not proof of all behavior |
+| environment, labels, command, user, restart, restartRetries | Both forward values; restart delay and backoff are engine behavior and are not promised to match | Engine defaults and inherited image configuration can differ; inspect is not proof of all behavior |
 | ports | Both support published mappings | Podman rejects target-only/unpublished ports before mutation; Docker supports them. Host availability is not preflighted |
 | mounts | Both map bind, declared named and tmpfs mounts | Host filesystem/permissions and volume-driver behavior are target-dependent |
 | networkMode | Empty uses stack bridge and service alias on both; `"bridge"`, `"host"` and `"none"` are the only accepted values, and host and none are rejected at load with `ports`, `networks` or `networkOwner` | Podman rejects `"bridge"` (it supports only host and none); Docker passes the mode to the engine. Use `networks` and `networkOwner` instead of `container:` modes |

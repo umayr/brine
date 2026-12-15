@@ -42,6 +42,7 @@ type LiveConfig struct {
 	Ports          []config.PortBinding
 	Volumes        []config.VolumeMount
 	RestartPolicy  string
+	RestartRetries int               // on-failure retry limit; 0 is unlimited
 	UserLabels     map[string]string // excludes dill.* system labels
 	SystemLabels   map[string]string // dill.* system labels
 	NetworkMode    string

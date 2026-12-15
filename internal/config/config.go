@@ -31,6 +31,7 @@ type Service struct {
 	Image          string                         `json:"image"`
 	ContainerName  string                         `json:"containerName"`
 	Restart        string                         `json:"restart"`
+	RestartRetries *int                           `json:"restartRetries"`
 	PullPolicy     string                         `json:"pullPolicy"`
 	Environment    map[string]string              `json:"environment"`
 	Mounts         []json.RawMessage              `json:"mounts"` // VolumeMount | BindMount | TmpfsMount objects

@@ -1,0 +1,79 @@
+package orchestrator
+
+import (
+	"context"
+	"errors"
+	"net/http"
+	"strings"
+	"testing"
+
+	"github.com/umayr/dill/internal/config"
+)
+
+// Wire-contract tests against faked engine endpoints; the integration suite
+// covers runtime behavior.
+
+func restartService(retries int) *config.Service {
+	svc := &config.Service{Image: "busybox", Restart: "on-failure"}
+	if retries >= 0 {
+		svc.RestartRetries = &retries
+	}
+	return svc
+}
+
+func TestRestartRetriesCreateRequest(t *testing.T) {
+	// -1 stands for an omitted count, which sends the same as 0.
+	for _, retries := range []int{-1, 0, 3} {
+		want := float64(max(retries, 0))
+		docker, _ := captureCreate(t, "docker", restartService(retries))
+		policy := docker["HostConfig"].(map[string]any)["RestartPolicy"].(map[string]any)
+		if policy["Name"] != "on-failure" || policy["MaximumRetryCount"] != want {
+			t.Errorf("docker retries=%d: RestartPolicy = %v", retries, policy)
+		}
+		podman, _ := captureCreate(t, "podman", restartService(retries))
+		got, sent := podman["restart_tries"]
+		if podman["restart_policy"] != "on-failure" || (retries > 0 && got != want) || (retries <= 0 && sent) {
+			t.Errorf("podman retries=%d: restart_policy=%v restart_tries=%v", retries, podman["restart_policy"], got)
+		}
+	}
+}
+
+func restartEngine(t *testing.T, adapter, body string) Engine {
+	t.Helper()
+	return guardrailAdapterRaw(t, adapter, contextTransport(func(r *http.Request) (*http.Response, error) {
+		if strings.HasSuffix(r.URL.Path, "/containers/app/json") {
+			return contextResponse(r, http.StatusOK, body), nil
+		}
+		return contextResponse(r, http.StatusNotFound, `{"message":"no such"}`), nil
+	}))
+}
+
+func TestInspectConfigReadsRestartRetries(t *testing.T) {
+	body := `{"Id":"abc","Name":"app","Config":{},"State":{},"NetworkSettings":{},"HostConfig":{"RestartPolicy":{"Name":"on-failure","MaximumRetryCount":3}}}`
+	for _, adapter := range []string{"docker", "podman"} {
+		live, err := restartEngine(t, adapter, body).InspectConfig(context.Background(), "app")
+		if err != nil {
+			t.Fatalf("%s: %v", adapter, err)
+		}
+		if live.RestartPolicy != "on-failure" || live.RestartRetries != 3 {
+			t.Errorf("%s: policy=%q retries=%d", adapter, live.RestartPolicy, live.RestartRetries)
+		}
+	}
+}
+
+// Readiness does not wait through the retry budget, including while the engine
+// reports a container that is between restarts as running.
+func TestIsReadyFailsFastOnRestart(t *testing.T) {
+	for name, state := range map[string]string{
+		"exited":     `{"Running":false,"ExitCode":1}`,
+		"restarting": `{"Running":true,"Restarting":true,"ExitCode":1}`,
+	} {
+		for _, adapter := range []string{"docker", "podman"} {
+			engine := restartEngine(t, adapter, `{"Id":"abc","RestartCount":1,"HostConfig":{},"State":`+state+`}`)
+			ready, err := engine.IsReady(context.Background(), "app", false)
+			if ready || !errors.Is(err, ErrConditionFailed) {
+				t.Errorf("%s %s: ready=%v err=%v", adapter, name, ready, err)
+			}
+		}
+	}
+}

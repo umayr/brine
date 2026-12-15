@@ -51,7 +51,7 @@ func TestConvertAndEvaluate(t *testing.T) {
     command: ["-c", "echo hello"]
     user: "1000:1000"
     labels: {purpose: fixture}
-    restart: on-failure
+    restart: on-failure:3
     depends_on:
       seed: {condition: service_completed_successfully, restart: false}
       worker: {condition: service_healthy, required: true}
@@ -113,6 +113,7 @@ volumes:
 				NetworkOwner        string
 				Entrypoint, Command []string
 				User, Restart       string
+				RestartRetries      int
 				Labels              map[string]string
 				DependsOn           []struct{ Service, Condition string } `json:"dependsOn"`
 				Healthcheck         *struct {
@@ -153,7 +154,7 @@ volumes:
 	if d := result.Config.Volumes["db"]; d.Name != "existing-db" || d.Ownership != "external" || len(seed.Mounts) != 1 || seed.Mounts[0].Type != "volume" || seed.Mounts[0].Volume != "db" || !seed.Mounts[0].ReadOnly {
 		t.Fatalf("incorrect external volume: %+v %+v", d, seed.Mounts)
 	}
-	if len(s.Command) != 2 || s.Command[1] != "echo hello" || len(s.Entrypoint) != 1 || s.Entrypoint[0] != "sh" || s.Restart != "on-failure" || s.Labels["purpose"] != "fixture" || s.User != "1000:1000" {
+	if len(s.Command) != 2 || s.Command[1] != "echo hello" || len(s.Entrypoint) != 1 || s.Entrypoint[0] != "sh" || s.Restart != "on-failure" || s.RestartRetries != 3 || s.Labels["purpose"] != "fixture" || s.User != "1000:1000" {
 		t.Fatalf("incorrect service fields: %+v", s)
 	}
 	if l := result.Config.Services["limits"]; l.MemLimit != 1536<<20 || l.Cpus != 6 || len(l.Cpuset) != 2 || l.Cpuset[0] != "8-15" || l.Cpuset[1] != 5.0 || l.PidsLimit != 256 || !l.Init || !l.Privileged ||
@@ -174,36 +175,39 @@ volumes:
 
 func TestRejectUnsupportedAndAmbiguous(t *testing.T) {
 	for name, input := range map[string]string{
-		"retry count":                   "services: {a: {image: nginx, restart: 'on-failure:3'}}",
-		"unsafe net owner":              "services: {a: {image: test, network_mode: 'container:not-managed'}}",
-		"optional namespace":            "services: {a: {image: test, network_mode: 'service:b', depends_on: {b: {required: false, condition: service_started}}}, b: {image: test}}",
-		"unknown root":                  "services: {}\nnetworks: {}\n",
-		"build":                         "services:\n  a:\n    image: nginx\n    build: .\n",
-		"duplicate":                     "services:\n  a:\n    image: a\n    image: b\n",
-		"alias":                         "services:\n  a: &x\n    image: nginx\n  b: *x\n",
-		"env inherited":                 "services:\n  a:\n    image: nginx\n    environment:\n      PASSWORD:\n",
-		"numeric env":                   "services:\n  a:\n    image: nginx\n    environment:\n      NUM: 4\n",
-		"named volume":                  "services:\n  a:\n    image: nginx\n    volumes: ['db:/data']\n",
-		"relative bind":                 "services:\n  a:\n    image: nginx\n    volumes:\n      - {type: bind, source: ./local, target: /data, bind: {create_host_path: false}}\n",
-		"implicit bind creation":        "services:\n  a:\n    image: nginx\n    volumes:\n      - {type: bind, source: /tmp/a, target: /data}\n",
-		"bind creation enabled":         "services:\n  a:\n    image: nginx\n    volumes:\n      - {type: bind, source: /tmp/a, target: /data, bind: {create_host_path: true}}\n",
-		"dependency cycle":              "services: {a: {image: nginx, depends_on: [b]}, b: {image: redis, depends_on: [a]}}",
-		"missing dependency":            "services: {a: {image: nginx, depends_on: [missing]}}",
-		"duplicate edge":                "services: {a: {image: nginx, depends_on: [b,b]}, b: {image: redis}}",
-		"unknown condition":             "services: {a: {image: nginx, depends_on: {b: {condition: alive}}}, b: {image: redis}}",
-		"disabled probe":                "services: {a: {image: nginx, healthcheck: {test: [NONE]}}}",
-		"unsupported check option":      "services: {a: {image: nginx, healthcheck: {test: echo, start_interval: 1s}}}",
-		"restarting completion":         "services: {a: {image: nginx, depends_on: {b: {condition: service_completed_successfully}}}, b: {image: redis, restart: always}}",
-		"missing condition":             "services: {a: {image: nginx, depends_on: {b: {}}}, b: {image: redis}}",
-		"dependency healthy":            "services: {a: {image: nginx, depends_on: {b: {condition: service_healthy}}}, b: {image: redis}}",
-		"malformed optional":            "services: {a: {image: nginx, depends_on: {b: {condition: service_started, required: 'false'}}}, b: {image: redis}}",
-		"restart on explicit operation": "services: {a: {image: nginx, depends_on: {b: {condition: service_started, restart: true}}}, b: {image: redis}}",
-		"malformed restart":             "services: {a: {image: nginx, depends_on: {b: {condition: service_started, restart: 'true'}}}, b: {image: redis}}",
-		"unknown nested bind":           "services: {a: {image: nginx, volumes: [{type: bind, source: /tmp/a, target: /data, bind: {create_host_path: false, selinux: z}}]}}",
-		"unknown root extension":        "services: {a: {image: nginx}}\nx-secret_value: value",
-		"unquoted port":                 "services:\n  a:\n    image: nginx\n    ports: [80]\n",
-		"dynamic port":                  "services:\n  a:\n    image: nginx\n    ports: ['80']\n",
-		"multiple documents":            "services: {a: {image: nginx}}\n---\nservices: {b: {image: redis}}\n",
+		"retry count without on-failure": "services: {a: {image: nginx, restart: 'always:3'}}",
+		"negative retry count":           "services: {a: {image: nginx, restart: 'on-failure:-1'}}",
+		"empty retry count":              "services: {a: {image: nginx, restart: 'on-failure:'}}",
+		"non-numeric retry count":        "services: {a: {image: nginx, restart: 'on-failure:many'}}",
+		"unsafe net owner":               "services: {a: {image: test, network_mode: 'container:not-managed'}}",
+		"optional namespace":             "services: {a: {image: test, network_mode: 'service:b', depends_on: {b: {required: false, condition: service_started}}}, b: {image: test}}",
+		"unknown root":                   "services: {}\nnetworks: {}\n",
+		"build":                          "services:\n  a:\n    image: nginx\n    build: .\n",
+		"duplicate":                      "services:\n  a:\n    image: a\n    image: b\n",
+		"alias":                          "services:\n  a: &x\n    image: nginx\n  b: *x\n",
+		"env inherited":                  "services:\n  a:\n    image: nginx\n    environment:\n      PASSWORD:\n",
+		"numeric env":                    "services:\n  a:\n    image: nginx\n    environment:\n      NUM: 4\n",
+		"named volume":                   "services:\n  a:\n    image: nginx\n    volumes: ['db:/data']\n",
+		"relative bind":                  "services:\n  a:\n    image: nginx\n    volumes:\n      - {type: bind, source: ./local, target: /data, bind: {create_host_path: false}}\n",
+		"implicit bind creation":         "services:\n  a:\n    image: nginx\n    volumes:\n      - {type: bind, source: /tmp/a, target: /data}\n",
+		"bind creation enabled":          "services:\n  a:\n    image: nginx\n    volumes:\n      - {type: bind, source: /tmp/a, target: /data, bind: {create_host_path: true}}\n",
+		"dependency cycle":               "services: {a: {image: nginx, depends_on: [b]}, b: {image: redis, depends_on: [a]}}",
+		"missing dependency":             "services: {a: {image: nginx, depends_on: [missing]}}",
+		"duplicate edge":                 "services: {a: {image: nginx, depends_on: [b,b]}, b: {image: redis}}",
+		"unknown condition":              "services: {a: {image: nginx, depends_on: {b: {condition: alive}}}, b: {image: redis}}",
+		"disabled probe":                 "services: {a: {image: nginx, healthcheck: {test: [NONE]}}}",
+		"unsupported check option":       "services: {a: {image: nginx, healthcheck: {test: echo, start_interval: 1s}}}",
+		"restarting completion":          "services: {a: {image: nginx, depends_on: {b: {condition: service_completed_successfully}}}, b: {image: redis, restart: always}}",
+		"missing condition":              "services: {a: {image: nginx, depends_on: {b: {}}}, b: {image: redis}}",
+		"dependency healthy":             "services: {a: {image: nginx, depends_on: {b: {condition: service_healthy}}}, b: {image: redis}}",
+		"malformed optional":             "services: {a: {image: nginx, depends_on: {b: {condition: service_started, required: 'false'}}}, b: {image: redis}}",
+		"restart on explicit operation":  "services: {a: {image: nginx, depends_on: {b: {condition: service_started, restart: true}}}, b: {image: redis}}",
+		"malformed restart":              "services: {a: {image: nginx, depends_on: {b: {condition: service_started, restart: 'true'}}}, b: {image: redis}}",
+		"unknown nested bind":            "services: {a: {image: nginx, volumes: [{type: bind, source: /tmp/a, target: /data, bind: {create_host_path: false, selinux: z}}]}}",
+		"unknown root extension":         "services: {a: {image: nginx}}\nx-secret_value: value",
+		"unquoted port":                  "services:\n  a:\n    image: nginx\n    ports: [80]\n",
+		"dynamic port":                   "services:\n  a:\n    image: nginx\n    ports: ['80']\n",
+		"multiple documents":             "services: {a: {image: nginx}}\n---\nservices: {b: {image: redis}}\n",
 	} {
 		t.Run(name, func(t *testing.T) {
 			out, err := Convert(strings.NewReader(input), "dill.pkl")

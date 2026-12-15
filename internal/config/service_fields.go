@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"math"
 	"slices"
 	"strconv"
 	"strings"
@@ -249,9 +250,26 @@ const (
 	maxCPUShares   = 262144
 )
 
-// ValidateServiceFields mirrors the Pkl constraints on capAdd, devices, cpuset
-// and the process fields for configurations that did not come through Pkl.
+// RetryLimit is the on-failure retry limit; 0 means no limit, which is also
+// what an omitted restartRetries means.
+func (s *Service) RetryLimit() int {
+	if s.RestartRetries == nil {
+		return 0
+	}
+	return *s.RestartRetries
+}
+
+// ValidateServiceFields mirrors the Pkl constraints on restartRetries, capAdd,
+// devices, cpuset and the process fields for configurations that did not come through Pkl.
 func ValidateServiceFields(svc *Service) error {
+	if svc.RestartRetries != nil {
+		if svc.Restart != "on-failure" {
+			return errors.New(`restartRetries requires restart = "on-failure"`)
+		}
+		if n := *svc.RestartRetries; n < 0 || n > math.MaxInt32 {
+			return fmt.Errorf("restartRetries must be between 0 and %d", math.MaxInt32)
+		}
+	}
 	if err := validateProcessFields(svc); err != nil {
 		return err
 	}

@@ -540,6 +540,28 @@ services {
 
 `ownership` is `"managed"` (default) or `"external"`. Managed networks use the bridge driver only, are created with Dill ownership labels and an existing one is reused only if those labels match. External networks must already exist (`engineName` defaults to `name`); a missing one fails `dill plan` and `dill up` before any container is created, and Dill never creates, modifies or deletes it. Managed networks may set `engineName` for a fixed engine name (still created and reused only with matching Dill labels) and `internal = true` (an existing network whose driver or internal flag differs is refused, never recreated). The reserved attachment `network = "default"` joins the implicit stack network (engine name `<stack>`, service name as alias) next to declared networks without declaring it. Services without `networks` keep the implicit stack network, so existing configs plan unchanged. A service attached to more than one network requires Docker or Podman 5+; on Podman 4 it is rejected in `plan`/`up` before any mutation, while a single attachment works. Attachments cannot be combined with `networkMode` or `networkOwner`, and `"host"`/`"none"` modes cannot publish ports. Unknown or duplicate names, non-bridge drivers and the built-in `bridge`, `host`, `none` networks are rejected during validation. IPAM, static addresses, `macvlan`/`ipvlan` and driver options are not supported. See [networks](docs/networks.md).
 
+### Restart policy
+
+`restart` is `"no"` (default), `"always"`, `"on-failure"` or `"unless-stopped"`.
+The working-tree schema also accepts a retry limit, only with `"on-failure"`:
+
+```pkl
+restart = "on-failure"
+restartRetries = 3
+```
+
+`restartRetries` is the number of restarts the engine attempts after non-zero
+exits. Omitted or `0` means no limit. Changing it recreates the container, and
+`plan` shows the change as `restart: on-failure:3` to `on-failure:5`. Docker and
+Podman receive the same policy and count, but the delay and backoff between
+attempts are engine behavior and are not promised to match.
+
+Readiness does not wait through the retry budget. While `up` or `wait` is
+waiting for a service, the first restart it observes after a non-zero exit fails
+it as crash-looping, even if retries remain; the engine keeps applying the
+policy to the container. A service that is observed ready before it first
+crashes is not reported by that command.
+
 ### Resource limits
 
 The working-tree schema supports per-service resource limits on Docker and

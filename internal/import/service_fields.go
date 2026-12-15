@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"slices"
 	"sort"
+	"strconv"
 	"strings"
 
 	"github.com/umayr/dill/internal/config"
@@ -14,6 +15,7 @@ type serviceFields struct {
 	command, entrypoint []string
 	labels              map[string]string
 	user, restart       string
+	restartRetries      *int
 	resources           resourceFields
 	process             processFields
 }
@@ -102,11 +104,24 @@ func parseServiceFields(m map[string]*yaml.Node) (serviceFields, error) {
 		if err != nil {
 			return f, err
 		}
-		switch v {
+		policy, count, counted := strings.Cut(v, ":")
+		switch policy {
 		case "no", "always", "on-failure", "unless-stopped":
-			f.restart = v
+			f.restart = policy
 		default:
 			return f, problem(n, "unsupported restart policy")
+		}
+		if counted {
+			if policy != "on-failure" {
+				return f, problem(n, "only on-failure accepts a retry count")
+			}
+			// Digits only: no sign, space or empty value.
+			parsed, err := strconv.ParseUint(count, 10, 31)
+			if err != nil {
+				return f, problem(n, "invalid restart retry count")
+			}
+			retries := int(parsed)
+			f.restartRetries = &retries
 		}
 	}
 	var err error
@@ -169,6 +184,7 @@ func (f serviceFields) apply(s *config.Service) {
 	s.Labels = f.labels
 	s.User = f.user
 	s.Restart = f.restart
+	s.RestartRetries = f.restartRetries
 	f.resources.apply(s)
 	f.process.apply(s)
 }
@@ -209,6 +225,9 @@ func (f serviceFields) render(b *strings.Builder) {
 		b.WriteString("      restart = ")
 		b.WriteString(pklString(f.restart))
 		b.WriteByte('\n')
+	}
+	if f.restartRetries != nil {
+		fmt.Fprintf(b, "      restartRetries = %d\n", *f.restartRetries)
 	}
 	f.resources.render(b)
 	f.process.render(b)

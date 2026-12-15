@@ -363,6 +363,10 @@ func (p *PodmanEngine) startService(ctx context.Context, name string, svc *confi
 	if svc.Restart != "" && svc.Restart != "no" {
 		s.RestartPolicy = svc.Restart
 	}
+	if n := svc.RetryLimit(); n > 0 {
+		retries := uint(n)
+		s.RestartRetries = &retries
+	}
 	if svc.User != "" {
 		s.User = svc.User
 	}
@@ -516,7 +520,7 @@ func (p *PodmanEngine) IsReady(ctx context.Context, name string, hasHealthCheck 
 	if err != nil {
 		return false, err
 	}
-	if data.State == nil || !data.State.Running {
+	if data.State == nil || !data.State.Running || data.State.Restarting {
 		if data.State != nil && data.State.ExitCode != 0 && data.RestartCount > 0 {
 			return false, fmt.Errorf("%w: container %s is crash-looping (exit %d, %d restart(s))", ErrConditionFailed,
 				name, data.State.ExitCode, data.RestartCount)
@@ -783,6 +787,7 @@ func (p *PodmanEngine) InspectConfig(ctx context.Context, name string) (*LiveCon
 	}
 
 	restartPolicy := ""
+	restartRetries := 0
 	networkMode := ""
 	capAdd := []string(nil)
 	cpuset := ""
@@ -790,6 +795,7 @@ func (p *PodmanEngine) InspectConfig(ctx context.Context, name string) (*LiveCon
 	if data.HostConfig != nil {
 		if data.HostConfig.RestartPolicy != nil {
 			restartPolicy = data.HostConfig.RestartPolicy.Name
+			restartRetries = int(data.HostConfig.RestartPolicy.MaximumRetryCount)
 		}
 		networkMode = data.HostConfig.NetworkMode
 		// Podman reports capabilities with a CAP_ prefix.
@@ -901,29 +907,30 @@ func (p *PodmanEngine) InspectConfig(ctx context.Context, name string) (*LiveCon
 		HasTmpfs:        hasTmpfs,
 		PIDMode:         pidMode, IPCMode: ipcMode, UTSMode: utsMode, CgroupNSMode: cgroupNSMode,
 		UserNSMode: userNS, UIDMap: uidMap, GIDMap: gidMap,
-		MountsKnown:   data.Config != nil && data.HostConfig != nil,
-		ID:            data.ID,
-		InspectedName: strings.TrimPrefix(data.Name, "/"),
-		Image:         data.ImageName,
-		ImageID:       data.Image,
-		Env:           env,
-		Ports:         ports,
-		Volumes:       volumes,
-		RestartPolicy: restartPolicy,
-		UserLabels:    userLabels,
-		SystemLabels:  systemLabels,
-		NetworkMode:   networkMode,
-		NetworksKnown: networksKnown,
-		Networks:      networks,
-		Attachments:   attachmentsFromAliases(netAliases),
-		User:          user,
-		HealthTest:    healthTest,
-		Entrypoint:    entrypoint,
-		Command:       command,
-		CapAdd:        capAdd,
-		Init:          init,
-		Cpuset:        cpuset,
-		Resources:     res,
+		MountsKnown:    data.Config != nil && data.HostConfig != nil,
+		ID:             data.ID,
+		InspectedName:  strings.TrimPrefix(data.Name, "/"),
+		Image:          data.ImageName,
+		ImageID:        data.Image,
+		Env:            env,
+		Ports:          ports,
+		Volumes:        volumes,
+		RestartPolicy:  restartPolicy,
+		RestartRetries: restartRetries,
+		UserLabels:     userLabels,
+		SystemLabels:   systemLabels,
+		NetworkMode:    networkMode,
+		NetworksKnown:  networksKnown,
+		Networks:       networks,
+		Attachments:    attachmentsFromAliases(netAliases),
+		User:           user,
+		HealthTest:     healthTest,
+		Entrypoint:     entrypoint,
+		Command:        command,
+		CapAdd:         capAdd,
+		Init:           init,
+		Cpuset:         cpuset,
+		Resources:      res,
 	}, nil
 }
 
