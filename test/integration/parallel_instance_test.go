@@ -59,20 +59,21 @@ func (in parallelInstance) env() []string {
 
 func (in parallelInstance) dill(t *testing.T, bin string, args ...string) string {
 	t.Helper()
-	out, err := in.run(bin, args...)
+	out, diag, err := in.run(bin, args...)
 	if err != nil {
-		t.Fatalf("dill %s (%s): %v\n%s", strings.Join(args, " "), in.stack, err, out)
+		t.Fatalf("dill %s (%s): %v\n%s", strings.Join(args, " "), in.stack, err, diag)
 	}
 	return out
 }
 
-func (in parallelInstance) run(bin string, args ...string) (string, error) {
+// run returns stdout, then stdout and stderr together for diagnostics.
+func (in parallelInstance) run(bin string, args ...string) (string, string, error) {
 	cmd := exec.Command(bin, append([]string{"-f", in.cfg, "-p", in.stack}, args...)...)
 	cmd.Env = in.env()
 	var stdout, stderr bytes.Buffer
 	cmd.Stdout, cmd.Stderr = &stdout, &stderr
 	err := cmd.Run()
-	return "stdout:\n" + stdout.String() + "stderr:\n" + stderr.String(), err
+	return stdout.String(), stdout.String() + stderr.String(), err
 }
 
 // parallelInventory is what an instance owns in the engine, by name and ID.
@@ -194,7 +195,7 @@ func TestDillParallelInstanceIsolation(t *testing.T) {
 	// Removing B leaves A as it was.
 	// down removes B's containers and, by design, retains the stack network
 	// (Docker and Podman cannot remove it identity-safely) and the volume.
-	down, err := b.run(bin, "--timeout", testTimeout(), "down")
+	_, down, err := b.run(bin, "--timeout", testTimeout(), "down")
 	if err == nil || !strings.Contains(down, "retained") {
 		t.Fatalf("B's down: want the retained-network error, got %v\n%s", err, down)
 	}
