@@ -80,7 +80,7 @@ func runStop(ctx context.Context, opts commandOptions, services []string) error 
 		}
 	}
 
-	order, err := ordinaryRemovalOrder(opts, st.Config, sn)
+	order, err := dag.NewRemovalOrder(st.Config, sn)
 	if err != nil {
 		return err
 	}
@@ -255,7 +255,7 @@ func runDirectStart(ctx context.Context, opts commandOptions, args []string, res
 			ids = requested
 		}
 		// Stop dependents first, in the same stable order as stop.
-		order, err := ordinaryRemovalOrder(opts, cfg, stack)
+		order, err := dag.NewRemovalOrder(cfg, stack)
 		if err != nil {
 			return err
 		}

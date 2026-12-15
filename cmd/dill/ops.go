@@ -15,6 +15,7 @@ import (
 
 	"github.com/umayr/dill/core"
 	"github.com/umayr/dill/internal/config"
+	"github.com/umayr/dill/internal/dag"
 	"github.com/umayr/dill/internal/loader"
 	"github.com/umayr/dill/internal/orchestrator"
 )
@@ -304,7 +305,7 @@ func runRm(ctx context.Context, opts commandOptions, args []string) error {
 	if err != nil {
 		return err
 	}
-	order, err := ordinaryRemovalOrder(opts, st.Config, sn)
+	order, err := dag.NewRemovalOrder(st.Config, sn)
 	if err != nil {
 		return err
 	}
