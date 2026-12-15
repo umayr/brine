@@ -414,7 +414,7 @@ func runWait(ctx context.Context, opts commandOptions, args []string) error {
 	for name, svc := range services {
 		containerName := svc.EffectiveContainerName(sn, name)
 		for {
-			ready, err := engine.IsReady(ctx, containerName, svc.HealthCheck != nil)
+			ready, err := engine.IsReady(ctx, containerName, svc.HasHealthCheck())
 			if err != nil {
 				return fmt.Errorf("service %q readiness check: %w", name, err)
 			}

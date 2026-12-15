@@ -179,6 +179,25 @@ func TestNormalizedVolumes_resolvesDeclarations(t *testing.T) {
 	}
 }
 
+func TestHasHealthCheck(t *testing.T) {
+	for _, tc := range []struct {
+		test string
+		want bool
+	}{
+		{`["CMD","true"]`, true},
+		{`["CMD-SHELL","true"]`, true},
+		{`["NONE"]`, false},
+	} {
+		svc := &Service{HealthCheck: &HealthCheck{Test: raw(tc.test)}}
+		if got := svc.HasHealthCheck(); got != tc.want {
+			t.Errorf("HasHealthCheck(%s) = %v, want %v", tc.test, got, tc.want)
+		}
+	}
+	if (&Service{}).HasHealthCheck() {
+		t.Error("service without healthcheck has one")
+	}
+}
+
 func TestNormalizeHealthCheckTest(t *testing.T) {
 	for _, tc := range []struct {
 		in    string
