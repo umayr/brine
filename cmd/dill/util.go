@@ -223,6 +223,9 @@ func loadConfig(ctx context.Context, opts commandOptions) (result *config.DillCo
 		}
 	}()
 
+	if err := validateEngineOverride(opts.Engine); err != nil {
+		return nil, err
+	}
 	if opts.EnvFile != "" {
 		if err := loadEnvFile(opts.EnvFile); err != nil {
 			return nil, fmt.Errorf("loading env file: %w", err)
@@ -281,6 +284,16 @@ func validateFormat(format string, allowed ...string) error {
 		}
 	}
 	return usageError{fmt.Sprintf("unknown format %q (supported: %s)", format, strings.Join(allowed, ", "))}
+}
+
+// validateEngineOverride rejects an unsupported --engine value before
+// evaluation, so commands that never open an engine reject it too.
+func validateEngineOverride(engine string) error {
+	switch engine {
+	case "", "docker", "podman":
+		return nil
+	}
+	return usageError{"unknown engine " + engine + " (supported: podman, docker)"}
 }
 
 func selectServices(all map[string]*config.Service, names []string, includeDeps bool) (map[string]*config.Service, error) {

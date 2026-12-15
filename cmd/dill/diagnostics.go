@@ -46,7 +46,7 @@ func runDiagnostics(ctx context.Context, opts commandOptions, args []string) err
 	fs.Func("include-logs", "include bounded raw application logs for this service (repeatable)", func(v string) error { selected[v] = true; return nil })
 	since := fs.Duration("since", 15*time.Minute, "maximum log lookback")
 	if err := fs.Parse(args); err != nil {
-		return err
+		return usageError{err.Error()}
 	}
 	if fs.NArg() != 0 || *out == "" || len(selected) > 8 || *since <= 0 || *since > 24*time.Hour {
 		return usageError{"expected --output PATH and at most 8 log selections, lookback <=24h"}

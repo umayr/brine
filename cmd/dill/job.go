@@ -2,7 +2,6 @@ package main
 
 import (
 	"context"
-	"errors"
 	"flag"
 	"github.com/umayr/dill/core"
 )
@@ -11,7 +10,7 @@ func runJob(ctx context.Context, o commandOptions, args []string) error {
 	fs := flag.NewFlagSet("job", flag.ContinueOnError)
 	addConfigFlags(fs, &o)
 	if err := fs.Parse(args); err != nil {
-		return err
+		return usageError{err.Error()}
 	}
 	if fs.NArg() != 1 || o.DryRun || o.operation != nil || o.secretMode() {
 		return usageError{"job requires exactly one job name and ordinary execution"}
@@ -25,7 +24,7 @@ func runJob(ctx context.Context, o commandOptions, args []string) error {
 	}
 	name := fs.Arg(0)
 	if cfg.Jobs[name] == nil {
-		return errors.New("unknown job")
+		return usageError{"unknown job"}
 	}
 	ctx, cancel := context.WithTimeout(ctx, o.Timeout)
 	defer cancel()
