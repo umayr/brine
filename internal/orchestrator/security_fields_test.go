@@ -196,7 +196,8 @@ func TestPodmanInspectNormalizesCapAdd(t *testing.T) {
 	}
 }
 
-// Payloads are trimmed rootless Podman 4.9.3 inspect output from CI.
+// "drop one default" and "drop ALL and add" are trimmed Podman inspect output
+// from TestDillCapabilityHostDrift in CI; the others follow Podman's source.
 func TestPodmanInspectCapabilitySets(t *testing.T) {
 	defaults := []string{"CHOWN", "DAC_OVERRIDE", "FOWNER", "FSETID", "KILL", "NET_BIND_SERVICE", "SETFCAP", "SETGID", "SETPCAP", "SETUID", "SYS_CHROOT"}
 	for name, tc := range map[string]struct {

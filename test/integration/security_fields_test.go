@@ -131,8 +131,9 @@ func TestDillCapabilityHostDrift(t *testing.T) {
 		f.write(t, tc.body)
 		runDill(t, true, bin, "-f", f.cfg, "--timeout", testTimeout(), "up")
 		assertNoopPlan(t, bin, f.cfg, 1)
-		// Recorded for the adapter's unit test payloads.
-		t.Logf("%s: %s", tc.body, inspect(`{"BoundingCaps":{{json .BoundingCaps}},"CapAdd":{{json .HostConfig.CapAdd}},"CapDrop":{{json .HostConfig.CapDrop}}}`))
+		if env.engine == "podman" { // the source of the adapter's unit test payloads
+			t.Logf("%s: %s", tc.body, inspect(`{"BoundingCaps":{{json .BoundingCaps}},"CapAdd":{{json .HostConfig.CapAdd}},"CapDrop":{{json .HostConfig.CapDrop}}}`))
+		}
 
 		var labels map[string]string
 		if err := json.Unmarshal([]byte(inspect("{{json .Config.Labels}}")), &labels); err != nil {
