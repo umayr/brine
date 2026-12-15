@@ -124,3 +124,23 @@ func TestInspectConfigReadsImageHealthTest(t *testing.T) {
 		}
 	}
 }
+
+// Podman reports its init binary as the entrypoint of an init container, and
+// the ports of the network owner on a container that shares its namespace.
+func TestPodmanInspectConfigHidesInitAndSharedPorts(t *testing.T) {
+	container := `{"Id":"abc","Name":"app","Image":"sha256:img","Config":{"Entrypoint":["/run/podman-init","--","sh","-c"],"Cmd":["true"]},"State":{},` +
+		`"NetworkSettings":{"Ports":{"80/tcp":[{"HostIp":"127.0.0.1","HostPort":"8080"}]}},"HostConfig":{"Init":true,"NetworkMode":"container:owner"}}`
+	engine := guardrailAdapterRaw(t, "podman", contextTransport(func(r *http.Request) (*http.Response, error) {
+		if strings.HasSuffix(r.URL.Path, "/containers/app/json") {
+			return contextResponse(r, http.StatusOK, container), nil
+		}
+		return contextResponse(r, http.StatusNotFound, `{"message":"no such image","cause":"no such image","response":404}`), nil
+	}))
+	live, err := engine.InspectConfig(context.Background(), "app")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := strings.Join(live.Entrypoint, " "); got != "sh -c" || len(live.Ports) != 0 {
+		t.Errorf("entrypoint=%q ports=%v", got, live.Ports)
+	}
+}

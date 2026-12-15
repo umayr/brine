@@ -716,8 +716,10 @@ func (p *PodmanEngine) InspectConfig(ctx context.Context, name string) (*LiveCon
 	}
 
 	// Ports: map["port/proto"][]InspectHostPort → []config.PortBinding.
+	// A container sharing another's network namespace reports that container's
+	// ports, but publishes none of its own.
 	var ports []config.PortBinding
-	if data.NetworkSettings != nil {
+	if data.NetworkSettings != nil && !(data.HostConfig != nil && strings.HasPrefix(data.HostConfig.NetworkMode, "container:")) {
 		for portProto, binds := range data.NetworkSettings.Ports {
 			target, proto, _ := strings.Cut(portProto, "/")
 			if len(binds) == 0 {
@@ -819,6 +821,10 @@ func (p *PodmanEngine) InspectConfig(ctx context.Context, name string) (*LiveCon
 			if n := len(argv) - len(command); n > 0 && slices.Equal(argv[n:], command) {
 				entrypoint = argv[:n]
 			}
+		}
+		// Podman prefixes the entrypoint of an init container with its own init binary.
+		if init && len(entrypoint) >= 2 && entrypoint[0] == "/run/podman-init" && entrypoint[1] == "--" {
+			entrypoint = entrypoint[2:]
 		}
 	}
 
