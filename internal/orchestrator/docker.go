@@ -809,7 +809,7 @@ func (d *DockerEngine) InspectConfig(ctx context.Context, name string) (*LiveCon
 		HealthTest:     healthTest,
 		Entrypoint:     []string(info.Config.Entrypoint),
 		Command:        []string(info.Config.Cmd),
-		CapAdd:         []string(info.HostConfig.CapAdd),
+		CapAdd:         normalizeCaps(info.HostConfig.CapAdd),
 		Init:           init,
 		Cpuset:         info.HostConfig.Resources.CpusetCpus,
 		Resources:      res,

@@ -93,7 +93,7 @@ func TestUnsetSecurityFieldsSendNothing(t *testing.T) {
 func TestSecurityFieldInspect(t *testing.T) {
 	for _, secOpt := range []string{`["no-new-privileges"]`, `["no-new-privileges:true"]`, `["no-new-privileges=true"]`} {
 		dockerContainer := `{"Id":"cid","Image":"sha256:img","Name":"/app","Config":{"Image":"busybox"},"NetworkSettings":{},
-		  "HostConfig":{"CapDrop":["CAP_NET_RAW","ALL"],"SecurityOpt":` + secOpt + `,"PidMode":"host"}}`
+		  "HostConfig":{"CapAdd":["CAP_CHOWN"],"CapDrop":["CAP_NET_RAW","ALL"],"SecurityOpt":` + secOpt + `,"PidMode":"host"}}`
 		engine := guardrailAdapterRaw(t, "docker", contextTransport(func(r *http.Request) (*http.Response, error) {
 			if strings.Contains(r.URL.Path, "/images/") {
 				return contextResponse(r, 200, `{"Id":"sha256:img","Os":"linux","Architecture":"amd64"}`), nil
@@ -104,7 +104,7 @@ func TestSecurityFieldInspect(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		if !reflect.DeepEqual(live.CapDrop, []string{"ALL", "NET_RAW"}) || !live.CapDropKnown || !live.NoNewPrivileges || live.PIDMode != "host" {
+		if !reflect.DeepEqual(live.CapAdd, []string{"CHOWN"}) || !reflect.DeepEqual(live.CapDrop, []string{"ALL", "NET_RAW"}) || !live.CapDropKnown || !live.NoNewPrivileges || live.PIDMode != "host" {
 			t.Errorf("docker %s: %+v", secOpt, live)
 		}
 	}
