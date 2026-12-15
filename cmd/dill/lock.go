@@ -21,10 +21,10 @@ func runLock(ctx context.Context, args []string) error {
 	file := flags.String("file", "compose.pkl", "configuration file")
 	update := flags.String("update", "", "service or job to refresh")
 	if err := flags.Parse(args); err != nil {
-		return err
+		return usageError{err.Error()}
 	}
 	if flags.NArg() != 0 {
-		return fmt.Errorf("unexpected arguments: %v", flags.Args())
+		return usageError{fmt.Sprintf("unexpected arguments: %v", flags.Args())}
 	}
 	cfg, err := config.LoadForImageLock(ctx, *file)
 	if err != nil {
@@ -40,7 +40,7 @@ func runLock(ctx context.Context, args []string) error {
 		_, service := services[*update]
 		_, job := jobs[*update]
 		if !service && !job {
-			return fmt.Errorf("unknown service or job %q", *update)
+			return usageError{fmt.Sprintf("unknown service or job %q", *update)}
 		}
 		if service {
 			selectedServices[*update] = true

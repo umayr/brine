@@ -48,6 +48,24 @@ reliable distinction between drift and failure without checking the result.
 A child engine command's exit status is not passed through verbatim by these
 legacy wrappers: a child error is generally exit 1.
 
+### Exit and output across modes
+
+* A usage error exits 2: an unknown command, flag, format, service, job or
+  `--engine` value, or an unexpected argument. Where JSON failures are supported,
+  `kind` is `invalid_input`.
+* A configuration or usage failure prints nothing to stdout in text or YAML mode.
+  `config` and `images` print nothing in JSON mode either.
+* Only `validate` reads a configuration from stdin (`--stdin`). It reports the
+  same exit code and JSON shape as for a file.
+* `up`, `start`, `restart`, `pull`, `teardown`, `job`, `plan` and `diff` check
+  the whole configuration before opening an engine, including services that were
+  not selected. So do `down`, `stop` and `rm` without `-p`. With `-p`, those
+  three fall back to container labels when the configuration cannot be loaded.
+* Two exceptions exit 1 rather than 2: `diagnostics` reports any configuration
+  failure with one fixed message, and `up` rejects a setting that the selected
+  engine adapter does not support (see [capabilities](capabilities.md)) before
+  opening it.
+
 ## Classifying evaluation failures
 
 Exit 2 and `invalid_input` mean the configuration evaluated and Dill rejected it.
