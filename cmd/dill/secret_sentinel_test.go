@@ -33,7 +33,10 @@ const sentinelPkl = `output {
       services = new Mapping {
         ["app"] = new Dynamic {
           image = "busybox"
-          environment = new Mapping { ["DB_PASSWORD"] = read("env:DILL_SENTINEL_DB_PASSWORD") }
+          environment = new Mapping {
+            ["DB_PASSWORD"] = read("env:DILL_SENTINEL_DB_PASSWORD")
+            ["DATABASE_URL"] = "postgres://app:" + read("env:DILL_SENTINEL_DB_PASSWORD") + "@db/app"
+          }
         }
       }
     }
@@ -55,7 +58,7 @@ func (e *sentinelEngine) InspectConfig(_ context.Context, name string) (*orchest
 	}
 	live.Image = "busybox"
 	live.SystemLabels["dill.stack"], live.SystemLabels["dill.service"] = "sentinel", "app"
-	live.Env = map[string]string{"DB_PASSWORD": e.oldValue}
+	live.Env = map[string]string{"DB_PASSWORD": e.oldValue, "DATABASE_URL": "postgres://app:" + e.oldValue + "@db/app"}
 	live.SystemLabels["dill.config-hash"] = strings.Repeat("0", 64)
 	return live, nil
 }
@@ -145,9 +148,11 @@ func TestSentinelPlanJSONShape(t *testing.T) {
 	if err := json.Unmarshal([]byte(out), &p); err != nil || len(p.Changes) != 1 {
 		t.Fatalf("plan json: %v\n%s", err, out)
 	}
+	seen := 0
 	for _, d := range p.Changes[0].Diffs {
 		switch d.Field {
-		case "env.DB_PASSWORD":
+		case "env.DB_PASSWORD", "env.DATABASE_URL":
+			seen++
 			if d.Before != "[redacted]" || d.After != "[redacted]" {
 				t.Errorf("env diff: %+v", d)
 			}
@@ -156,6 +161,9 @@ func TestSentinelPlanJSONShape(t *testing.T) {
 				t.Errorf("hash diff: %+v", d)
 			}
 		}
+	}
+	if seen != 2 {
+		t.Errorf("want redacted diffs for DB_PASSWORD and DATABASE_URL, saw %d:\n%s", seen, out)
 	}
 }
 

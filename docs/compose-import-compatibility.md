@@ -96,7 +96,7 @@ Differences from Compose:
 - Import-time validation uses a placeholder for each variable. A value that evaluates to something invalid (for example an empty image) fails when the configuration is evaluated and planned, not at import.
 - The restricted private and machine evaluation modes run Pkl without the process environment, so interpolated configurations need the ordinary evaluator.
 
-Exposure: values come from the evaluation environment, not the generated file. Evaluation errors name the missing variable and never print other variables' values. `dill plan` and `diff` redact environment values whose key name looks sensitive (`PASSWORD`, `SECRET`, `TOKEN`, `API_KEY` and similar); other keys, command arguments and labels are shown. Containers carry the resolved environment, so `inspect` shows it, as with Compose and Portainer. Dill adds no other redaction for interpolated values, so name secret-bearing environment keys accordingly.
+Exposure: values come from the evaluation environment, not the generated file. Evaluation errors name the missing variable and never print other variables' values. `dill plan` and `diff` never print environment values (every value shows as `[redacted]`); command arguments and labels are shown. Containers carry the resolved environment, so `inspect` shows it, as with Compose and Portainer. Dill adds no other redaction for interpolated values.
 
 ## Service fields
 

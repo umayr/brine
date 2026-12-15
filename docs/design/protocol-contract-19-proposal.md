@@ -147,7 +147,7 @@ Handle SIGINT/SIGTERM and the deadline without durable control. Before acceptanc
 
 ## Secret and artifact boundary
 
-Legacy `config` can emit plaintext env, the current hash includes raw env/other strings, and plan redaction matches selected key names only (`cmd/dill/config.go`, `internal/config/hash.go`, `internal/plan/plan.go`). These paths are **not taint-safe**. Do not wrap them as safe protocol records or certify them via sentinel tests. Do not introduce a plaintext-artifact bypass, hash raw secrets, execute redacted placeholders or strip values silently.
+Legacy `config` can emit plaintext env, the current hash includes raw env/other strings, and plan redacts env values but other fields are not covered (`cmd/dill/config.go`, `internal/config/hash.go`, `internal/plan/plan.go`). These paths are **not taint-safe**. Do not wrap them as safe protocol records or certify them via sentinel tests. Do not introduce a plaintext-artifact bypass, hash raw secrets, execute redacted placeholders or strip values silently.
 
 The foundation avoids this conflict by accepting no application payload, echoing no arbitrary input and accessing neither Pkl nor engines/providers. Unknown fields containing secrets must disappear into fixed errors, not logs. This limited boundary does not prove unrestricted Pkl/public strings or workload logs secret-free.
 

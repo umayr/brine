@@ -27,7 +27,7 @@ These are existing unversioned representations, not a common envelope.
 | `port` | array of published-port strings, or `null` | Optional container-port operand filters with string matching, not a structured port parser. |
 | `doctor` | array of `{name,ok,detail?}` | Detail may contain paths or diagnostics. Exit 1 if any check fails, even though JSON was successfully rendered. |
 | `validate` | `{"valid":true}` or `{valid:false,error,kind}` | `kind` is `invalid_input`, `evaluator_failure`, or `operational_failure`; error text can be sensitive. `--stdin` reads Pkl via a temporary file. |
-| `plan`, `diff` | `{changes,summary}` | `changes` is an array of `{service,kind,diffs}`; kind is `create`, `recreate`, `remove`, or `noop`; diffs may be null or an array of `{field,before,after}`. Summary has numeric `create`, `recreate`, `remove`, `noop`. Before/after can contain sensitive configuration. Selected-JSON failures use `{error,kind}` as for validate. `plan` exits 1 for drift; `diff` exits 0 for drift. |
+| `plan`, `diff` | `{changes,summary}` | `changes` is an array of `{service,kind,diffs}`; kind is `create`, `recreate`, `remove`, or `noop`; diffs may be null or an array of `{field,before,after}`. Summary has numeric `create`, `recreate`, `remove`, `noop`. Env diffs (`env.NAME`) never carry values: before/after are `[redacted]` (or `[unset]` for a key missing live), so only the key and change kind show; other fields can contain sensitive configuration. Selected-JSON failures use `{error,kind}` as for validate. `plan` exits 1 for drift; `diff` exits 0 for drift. |
 
 Legacy success JSON does **not** imply JSON errors. For `caps`, `config`,
 `images`, `volumes`, `ps`, `status`, `stacks`/`ls`, `port`, and `doctor`,

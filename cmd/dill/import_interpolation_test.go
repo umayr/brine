@@ -65,13 +65,15 @@ func TestPlanImportedComposeInterpolation(t *testing.T) {
 	if !errors.Is(err, errPlanHasChanges) {
 		t.Fatalf("expected plan changes, got %v\n%s", err, out)
 	}
-	for _, want := range []string{"alpha", "bravo", "dflt", "$X"} {
-		if !strings.Contains(out, want) {
-			t.Errorf("plan lacks %q:\n%s", want, out)
+	for _, key := range []string{"env.A_VAL", "env.B_VAL", "env.C_VAL", "env.D_VAL", "env.DB_PASSWORD"} {
+		if !strings.Contains(out, key) {
+			t.Errorf("plan lacks %q:\n%s", key, out)
 		}
 	}
-	if strings.Contains(out, "hunter2-secret") || !strings.Contains(out, "[redacted]") {
-		t.Errorf("sensitive key not redacted:\n%s", out)
+	for _, value := range []string{"alpha", "bravo", "dflt", "$X", "hunter2-secret"} {
+		if strings.Contains(out, value) {
+			t.Errorf("plan prints env value %q:\n%s", value, out)
+		}
 	}
 
 	// Missing B fails closed before any engine access, naming the variable.
