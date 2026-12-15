@@ -135,9 +135,15 @@ func TestDillParallelInstanceIsolation(t *testing.T) {
 	}
 	for _, in := range []parallelInstance{a, b} {
 		in := in
-		// Registered before cleanupStack, so the volume goes after the stack.
-		t.Cleanup(func() { _ = exec.Command(engineBinaryName(env.engine), "volume", "rm", "-f", in.stack+"_data").Run() })
-		cleanupStack(t, bin, in.cfg, in.stack)
+		// Disposable synthetic resources: remove them by label and name.
+		t.Cleanup(func() {
+			eng := engineBinaryName(env.engine)
+			if ids := strings.Fields(runEngineOrEmpty(eng, "ps", "-aq", "--filter", "label=dill.stack="+in.stack)); len(ids) > 0 {
+				_ = exec.Command(eng, append([]string{"rm", "-f"}, ids...)...).Run()
+			}
+			_ = exec.Command(eng, "network", "rm", in.stack).Run()
+			_ = exec.Command(eng, "volume", "rm", "-f", in.stack+"_data").Run()
+		})
 	}
 
 	a.dill(t, bin, "--timeout", testTimeout(), "up")
@@ -236,4 +242,9 @@ func TestDillParallelInstanceIsolation(t *testing.T) {
 			t.Fatalf("%s: unexpected files beside the configuration: %v %v", in.stack, entries, err)
 		}
 	}
+}
+
+func runEngineOrEmpty(eng string, args ...string) string {
+	out, _ := exec.Command(eng, args...).Output()
+	return string(out)
 }
