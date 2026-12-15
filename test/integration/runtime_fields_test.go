@@ -103,6 +103,9 @@ func TestDillRuntimeFields(t *testing.T) {
 	// Removing the fields replaces the container, and the result is stable.
 	f.write(t, "")
 	up()
-	inside("df -k /dev/shm | awk 'NR==2 {print $2}'", "65536")
+	// The default size differs between engines.
+	if got := strings.TrimSpace(f.exec(t, "df -k /dev/shm | awk 'NR==2 {print $2}'")); got == "16384" {
+		t.Errorf("/dev/shm kept the removed size: %s KiB", got)
+	}
 	unchanged()
 }

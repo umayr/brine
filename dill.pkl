@@ -431,22 +431,86 @@ class CpuRange {
 
 /// Signals accepted by `stopSignal`, in their one canonical spelling.
 typealias Signal =
-  "SIGHUP" | "SIGINT" | "SIGQUIT" | "SIGILL" | "SIGTRAP" | "SIGABRT" | "SIGBUS" | "SIGFPE"
-    | "SIGKILL" | "SIGUSR1" | "SIGSEGV" | "SIGUSR2" | "SIGPIPE" | "SIGALRM" | "SIGTERM"
-    | "SIGSTKFLT" | "SIGCHLD" | "SIGCONT" | "SIGSTOP" | "SIGTSTP" | "SIGTTIN" | "SIGTTOU"
-    | "SIGURG" | "SIGXCPU" | "SIGXFSZ" | "SIGVTALRM" | "SIGPROF" | "SIGWINCH" | "SIGIO"
-    | "SIGPWR" | "SIGSYS"
-    | "SIGRTMIN" | "SIGRTMIN+1" | "SIGRTMIN+2" | "SIGRTMIN+3" | "SIGRTMIN+4" | "SIGRTMIN+5"
-    | "SIGRTMIN+6" | "SIGRTMIN+7" | "SIGRTMIN+8" | "SIGRTMIN+9" | "SIGRTMIN+10"
-    | "SIGRTMIN+11" | "SIGRTMIN+12" | "SIGRTMIN+13" | "SIGRTMIN+14" | "SIGRTMIN+15"
-    | "SIGRTMAX-14" | "SIGRTMAX-13" | "SIGRTMAX-12" | "SIGRTMAX-11" | "SIGRTMAX-10"
-    | "SIGRTMAX-9" | "SIGRTMAX-8" | "SIGRTMAX-7" | "SIGRTMAX-6" | "SIGRTMAX-5"
-    | "SIGRTMAX-4" | "SIGRTMAX-3" | "SIGRTMAX-2" | "SIGRTMAX-1" | "SIGRTMAX"
+  "SIGHUP"
+    | "SIGINT"
+    | "SIGQUIT"
+    | "SIGILL"
+    | "SIGTRAP"
+    | "SIGABRT"
+    | "SIGBUS"
+    | "SIGFPE"
+    | "SIGKILL"
+    | "SIGUSR1"
+    | "SIGSEGV"
+    | "SIGUSR2"
+    | "SIGPIPE"
+    | "SIGALRM"
+    | "SIGTERM"
+    | "SIGSTKFLT"
+    | "SIGCHLD"
+    | "SIGCONT"
+    | "SIGSTOP"
+    | "SIGTSTP"
+    | "SIGTTIN"
+    | "SIGTTOU"
+    | "SIGURG"
+    | "SIGXCPU"
+    | "SIGXFSZ"
+    | "SIGVTALRM"
+    | "SIGPROF"
+    | "SIGWINCH"
+    | "SIGIO"
+    | "SIGPWR"
+    | "SIGSYS"
+    | "SIGRTMIN"
+    | "SIGRTMIN+1"
+    | "SIGRTMIN+2"
+    | "SIGRTMIN+3"
+    | "SIGRTMIN+4"
+    | "SIGRTMIN+5"
+    | "SIGRTMIN+6"
+    | "SIGRTMIN+7"
+    | "SIGRTMIN+8"
+    | "SIGRTMIN+9"
+    | "SIGRTMIN+10"
+    | "SIGRTMIN+11"
+    | "SIGRTMIN+12"
+    | "SIGRTMIN+13"
+    | "SIGRTMIN+14"
+    | "SIGRTMIN+15"
+    | "SIGRTMAX-14"
+    | "SIGRTMAX-13"
+    | "SIGRTMAX-12"
+    | "SIGRTMAX-11"
+    | "SIGRTMAX-10"
+    | "SIGRTMAX-9"
+    | "SIGRTMAX-8"
+    | "SIGRTMAX-7"
+    | "SIGRTMAX-6"
+    | "SIGRTMAX-5"
+    | "SIGRTMAX-4"
+    | "SIGRTMAX-3"
+    | "SIGRTMAX-2"
+    | "SIGRTMAX-1"
+    | "SIGRTMAX"
 
 /// Resource limits both engines accept by name.
 typealias UlimitName =
-  "core" | "cpu" | "data" | "fsize" | "locks" | "memlock" | "msgqueue" | "nice"
-    | "nofile" | "nproc" | "rss" | "rtprio" | "rttime" | "sigpending" | "stack"
+  "core"
+    | "cpu"
+    | "data"
+    | "fsize"
+    | "locks"
+    | "memlock"
+    | "msgqueue"
+    | "nice"
+    | "nofile"
+    | "nproc"
+    | "rss"
+    | "rtprio"
+    | "rttime"
+    | "sigpending"
+    | "stack"
 
 /// A soft and hard resource limit; -1 is unlimited.
 class Ulimit {
@@ -457,7 +521,11 @@ class Ulimit {
 /// Namespaced kernel parameters that engines accept for a container:
 /// `net.*`, `kernel.shm*`, `kernel.msg*`, `kernel.sem` and `fs.mqueue.*`.
 typealias SysctlName =
-  String(matches(Regex(#"net(\.[A-Za-z0-9_-]+)+|kernel\.(shm|msg)[a-z_]*|kernel\.sem|fs\.mqueue\.[a-z_]+"#)))
+  String(
+    matches(
+      Regex(#"net(\.[A-Za-z0-9_-]+)+|kernel\.(shm|msg)[a-z_]*|kernel\.sem|fs\.mqueue\.[a-z_]+"#),
+    ),
+  )
 
 /// A resolv.conf option such as "ndots:2".
 typealias DnsOption = String(matches(Regex(#"[^\s\x00]+"#)))
@@ -589,7 +657,8 @@ class Service {
   /// Namespaced kernel parameters. `net.*` cannot be set with
   /// `networkMode = "host"` or `networkOwner`, which share another network namespace.
   sysctls: Mapping<SysctlName, Arg(!isEmpty)>(
-    (networkMode != "host" && networkOwner == null) || toMap().keys.every((k) -> !k.startsWith("net.")),
+    (networkMode != "host" && networkOwner == null)
+      || toMap().keys.every((k) -> !k.startsWith("net.")),
   )?
 
   /// Allocate a pseudo-terminal.
