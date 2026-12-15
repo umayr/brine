@@ -5,6 +5,8 @@ import (
 	"errors"
 	"flag"
 	"fmt"
+	"maps"
+	"slices"
 	"sort"
 	"strings"
 
@@ -245,11 +247,24 @@ func runDirectStart(ctx context.Context, opts commandOptions, args []string, res
 			}
 			ids = requested
 		}
+		// Stop dependents first, in the same stable order as stop.
+		order, err := ordinaryRemovalOrder(opts, cfg, stack)
+		if err != nil {
+			return err
+		}
+		names := slices.Sorted(maps.Keys(ids))
+		order.SortNames(names)
 		// Use immutable IDs from the pre-mutation ownership/classification pass.
 		// Any stop failure aborts rather than proceeding with an uncertain restart.
 		var failures []error
-		for _, id := range ids {
-			if err := engine.StopService(ctx, id); err != nil {
+		for _, name := range names {
+			service := order.DeclaredService(name)
+			if err := order.Check(service); err != nil {
+				failures = append(failures, err)
+				continue
+			}
+			if err := engine.StopService(ctx, ids[name]); err != nil {
+				order.KeepPrerequisites(service)
 				failures = append(failures, err)
 			}
 		}

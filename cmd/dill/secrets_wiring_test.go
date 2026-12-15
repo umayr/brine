@@ -8,7 +8,6 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
-	"sort"
 	"strings"
 	"sync"
 	"testing"
@@ -24,6 +23,8 @@ type secretSpy struct {
 	mu     sync.Mutex
 	events []string
 	live   map[string]*orchestrator.LiveConfig
+
+	stopErr map[string]error
 }
 
 func newSecretSpy() *secretSpy {
@@ -46,7 +47,7 @@ func (s *secretSpy) StartExisting(_ context.Context, id string) error {
 }
 func (s *secretSpy) StopService(_ context.Context, id string) error {
 	s.event("stop " + id)
-	return nil
+	return s.stopErr[id]
 }
 func (s *secretSpy) RemoveService(_ context.Context, id string) error {
 	s.event("remove " + id)
@@ -174,7 +175,7 @@ func TestOrdinaryRestartStopsOnlyRequestedCurrentContainers(t *testing.T) {
 		{"subset", []string{"app"}, []string{"stop immutable-current-app"}},
 		{"explicit dependencies", []string{"app", "dep"}, []string{"stop immutable-current-app", "stop immutable-demo_dep"}},
 		{"no deps", []string{"--no-deps", "app"}, []string{"stop immutable-current-app"}},
-		{"full stack", nil, []string{"stop immutable-current-app", "stop immutable-demo_dep", "stop immutable-demo_other", "stop immutable-old-app", "stop immutable-orphan"}},
+		{"full stack", nil, []string{"stop immutable-demo_other", "stop immutable-current-app", "stop immutable-demo_dep", "stop immutable-old-app", "stop immutable-orphan"}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			s := newSecretSpy()
@@ -195,8 +196,7 @@ func TestOrdinaryRestartStopsOnlyRequestedCurrentContainers(t *testing.T) {
 					stops = append(stops, event)
 				}
 			}
-			sort.Strings(stops)
-			sort.Strings(tc.want)
+			// want is in stop order: dependents first, then by name.
 			if !reflect.DeepEqual(stops, tc.want) {
 				t.Fatalf("stop set = %v, want %v", stops, tc.want)
 			}
@@ -208,5 +208,22 @@ func TestOrdinaryRestartStopsOnlyRequestedCurrentContainers(t *testing.T) {
 				}
 			}
 		})
+	}
+}
+
+func TestOrdinaryRestartRetainsPrerequisiteOfFailedStop(t *testing.T) {
+	s := newSecretSpy()
+	cfg := &config.DillConfig{Name: "demo", Engine: "docker", Services: map[string]*config.Service{"app": {Image: "image", DependsOn: []string{"dep"}}, "dep": {Image: "image"}}}
+	s.owned("demo_app", "app")
+	s.owned("demo_dep", "dep")
+	s.stopErr = map[string]error{"immutable-demo_app": errors.New("stop denied")}
+	withTestRuntime(t, s, cfg, func() {
+		_, _, err := captureCommand(t, "", func() error { return runRestart(context.Background(), commandOptions{Timeout: time.Minute}, nil) })
+		if err == nil || !strings.Contains(err.Error(), `retaining prerequisite "dep"`) {
+			t.Fatalf("got %v", err)
+		}
+	})
+	if got := s.mutations(); !reflect.DeepEqual(got, []string{"stop immutable-demo_app"}) {
+		t.Fatalf("mutations=%v", got)
 	}
 }

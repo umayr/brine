@@ -1,6 +1,9 @@
 package config
 
-import "testing"
+import (
+	"strings"
+	"testing"
+)
 
 func TestManagedNamespaceHardEdges(t *testing.T) {
 	for _, tc := range []struct {
@@ -20,8 +23,15 @@ func TestManagedNamespaceHardEdges(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			c := &DillConfig{Engine: "docker", Services: map[string]*Service{"app": {Image: "app", NetworkOwner: "vpn"}, "vpn": {Image: "vpn"}}}
 			tc.mutate(c)
-			if BindNetworkOwners(c) == nil && ValidateRuntime(c) == nil {
+			err := BindNetworkOwners(c)
+			if err == nil {
+				err = ValidateRuntime(c)
+			}
+			if err == nil {
 				t.Fatal("accepted conflicting namespace graph")
+			}
+			if tc.name == "cycle" && !strings.Contains(err.Error(), "cycle detected") {
+				t.Fatalf("rejected for the wrong reason: %v", err)
 			}
 		})
 	}
