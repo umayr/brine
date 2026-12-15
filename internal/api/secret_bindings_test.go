@@ -20,7 +20,7 @@ import (
 	"github.com/umayr/brine/internal/store"
 )
 
-// A configured strict controller must not reactivate the disabled API. Auth,
+// The retired secret-binding API stays denied. Auth,
 // CSRF and persistent classification remain effective across attempted calls.
 func TestSecretBindingAPIDisabledPreservesAuthenticationAndState(t *testing.T) {
 	home, err := os.UserHomeDir()
@@ -58,8 +58,6 @@ func TestSecretBindingAPIDisabledPreservesAuthenticationAndState(t *testing.T) {
 		t.Fatal(err)
 	}
 	runner := dill.New(bin)
-	sr := &dill.SecretRunner{Runner: runner, State: state, Coordinator: &runner.Coordinator, Engine: "docker", Socket: "/tmp/synthetic.sock", Policy: "/tmp/policy", Target: "lab-a"}
-	runner.StrictActions = &dill.StrictController{Secret: sr}
 	ag := agent.NewLocalAgent(nil, runner)
 	a, err := auth.New(auth.Config{User: "admin", Password: "password", APIToken: "synthetic-token"})
 	if err != nil {

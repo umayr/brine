@@ -88,10 +88,3 @@ func TestConsoleStreamCancellationClosesAttachment(t *testing.T) {
 		t.Fatalf("read after cancellation = %v, want closed pipe", err)
 	}
 }
-
-func TestConsoleGuardDoesNotUnwrapAlpha(t *testing.T) {
-	g := &LifecycleGuard{Engine: &AlphaReadOnly{Engine: &DockerEngine{}}}
-	if _, err := g.OpenContainerConsole(context.Background(), strings.Repeat("a", 64)); err == nil {
-		t.Fatal("read-only wrapper must deny")
-	}
-}

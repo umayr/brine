@@ -33,7 +33,7 @@ func (h *stackHandler) observeLocalAttempt(ctx context.Context, r *http.Request,
 	}
 	actor := auth.Identity(r)
 	runner := h.agent.Dill()
-	if actor == "" || runner.Profile == "alpha" || runner.StrictActions != nil || runner.QualifiedOperation != nil || runner.RequireOperationObserver ||
+	if actor == "" ||
 		(runner.Engine != "docker" && runner.Engine != "podman") || h.runtimeEngine != runner.Engine ||
 		!filepath.IsAbs(runner.Socket) || filepath.Clean(runner.Socket) != runner.Socket {
 		return ctx, nil, errLocalAttemptUnavailable

@@ -114,7 +114,7 @@ func (h *Handler) stagingSender(name string) (*projectstaging.Sender, error) {
 		if stack.Git != nil {
 			sourceType = "Git repository"
 		}
-		c = projectreview.Current{Stack: name, Target: projectreview.Target{Kind: projectreview.Local, Socket: cfg.StagingSocket, Identity: cfg.StagingIdentity}, Variables: vars, Options: map[string]string{"engine": cfg.Engine, "stack-metadata": hex.EncodeToString(hash[:]), "source-root": filepath.Dir(stack.PklPath), "source-type": sourceType, "profile": h.agent.Dill().Profile, "variable-mode-disabled": fmt.Sprint(h.variableModeDisabled())}}
+		c = projectreview.Current{Stack: name, Target: projectreview.Target{Kind: projectreview.Local, Socket: cfg.StagingSocket, Identity: cfg.StagingIdentity}, Variables: vars, Options: map[string]string{"engine": cfg.Engine, "stack-metadata": hex.EncodeToString(hash[:]), "source-root": filepath.Dir(stack.PklPath), "source-type": sourceType, "variable-mode-disabled": fmt.Sprint(h.variableModeDisabled())}}
 		return c, ctx.Err()
 	})
 }

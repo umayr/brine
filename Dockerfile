@@ -10,7 +10,7 @@ COPY internal/web ./internal/web
 COPY internal/auth ./internal/auth
 RUN npm ci && npm run build:web \
  && grep -Fq '.flex{display:flex}' internal/web/static/vendor/app.css \
- && grep -Fq '.space-y-1>' internal/web/static/vendor/app.css
+ && grep -Fq '.space-y-2>' internal/web/static/vendor/app.css
 
 # --- brine binary -----------------------------------------------------------
 FROM --platform=$BUILDPLATFORM golang:1.26-alpine AS build

@@ -12,7 +12,7 @@ Brine owns workspaces and operator workflows. Dill owns the schema, engine opera
 
 ## Disabled, not merely unfinished
 
-- Brine rejects Alpha profile/options, qualified operations, operation-history options and strict-secret workflows. Dormant codecs, tests, synthetic fixtures and historical instructions do not activate them. Existing secret state and downgrade/unknown-history guards remain: **do not delete or bypass them**. See [startup](../cmd/brine/main.go), [secret gate](../cmd/brine/secret_gate.go), and [disabled-feature tests](../internal/dill/disabled_features_test.go).
+- Brine has no local Alpha execution profile, qualified-operation client, operation-history store or strict-secret workflow. Their startup options (`--profile`, `--coordination-*`, `--operation-state-dir`, `--secret-*`) are gone, so passing one stops startup with an unknown-flag error. Brine does not read or delete state an older build left in those directories. Existing secret state and downgrade/unknown-history guards remain: **do not delete or bypass them**. See [startup](../cmd/brine/main.go), [secret gate](../cmd/brine/secret_gate.go), and its [denial tests](../cmd/brine/secret_gate_test.go).
 - In the bundled Dill v0.21.0, Alpha disposable-volume and strict file-secret entrypoints are disabled; secret declarations fail closed and secret-history protections remain. Historical paired Alpha tests and releases are not evidence that these functions work at this revision. Ordinary operations must not bypass those protections.
 
 ## Evidence and unqualified paths

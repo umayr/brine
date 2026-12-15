@@ -3,36 +3,13 @@ package dill
 import "errors"
 
 const (
-	PreflightVersion             = "dill.preflight/1"
-	PreflightCapabilitiesVersion = "dill.preflight-capabilities/1"
-	PreflightMaxResources        = 256
-	PreflightMaxNameBytes        = 255
-	PreflightMaxOutputBytes      = 262144
+	PreflightVersion        = "dill.preflight/1"
+	PreflightMaxNameBytes   = 255
+	PreflightMaxOutputBytes = 262144
 )
 
-// These errors deliberately contain no provider output, field names or inputs.
-var (
-	ErrPreflightContract  = errors.New("Dill preflight evidence unavailable or invalid")
-	ErrPreflightBinding   = errors.New("Dill preflight evidence does not match trusted review context")
-	ErrPreflightArguments = errors.New("Dill preflight structural arguments unavailable or invalid")
-)
-
-// PreflightCapabilities is static discovery, never native placement or permission.
-type PreflightCapabilities struct {
-	Version       string           `json:"version"`
-	Supported     bool             `json:"supported"`
-	Contract      string           `json:"contract,omitempty"`
-	ApplyContract string           `json:"applyContract,omitempty"`
-	Operations    []string         `json:"operations,omitempty"`
-	Engines       []string         `json:"engines,omitempty"`
-	Layouts       []string         `json:"layouts,omitempty"`
-	Limits        *PreflightLimits `json:"limits,omitempty"`
-}
-type PreflightLimits struct {
-	MaxResources   int `json:"maxResources"`
-	MaxNameBytes   int `json:"maxNameBytes"`
-	MaxOutputBytes int `json:"maxOutputBytes"`
-}
+// ErrPreflightContract deliberately contains no provider output, field names or inputs.
+var ErrPreflightContract = errors.New("Dill preflight evidence unavailable or invalid")
 
 // PreflightTarget is a claim of actual retained qualification, not a selector.
 // Consumer syntax validation cannot establish the provenance of that claim.
@@ -81,34 +58,9 @@ type PreflightResult struct {
 	Errors              []OperationDiagnostic `json:"errors"`
 }
 
-// PreflightInvocation preserves independent process and result axes. An invalid
-// or missing process exit or invalid delivery always yields unknown + nil result.
-type PreflightInvocation struct {
-	Result      *PreflightResult `json:"result"`
-	ProcessExit *int             `json:"processExit"`
-	Status      string           `json:"status"`
-}
-
-type PreflightBinding struct {
-	Stack, Operation, Engine                string
-	EndpointDigest, QualifiedIdentityDigest string
-}
-
-// CheckPreflightBinding checks evidence against independently trusted expectations.
-// It grants no execution permission and does not authenticate caller-supplied data.
-func CheckPreflightBinding(v *PreflightInvocation, want PreflightBinding) error {
-	if v == nil || v.Result == nil || v.ProcessExit == nil || *v.ProcessExit != 0 || v.Status != "succeeded" ||
-		!operationStackPattern.MatchString(want.Stack) || !preflightAction(want.Operation) || want.Engine != "docker" ||
-		!operationDigestPattern.MatchString(want.EndpointDigest) || !operationDigestPattern.MatchString(want.QualifiedIdentityDigest) {
-		return ErrPreflightBinding
-	}
-	r := v.Result
-	// Revalidate exported/mutable DTOs rather than trusting previous decoding.
-	if !validPreflightResult(r) || r.Outcome != "succeeded" || r.Stack != want.Stack || r.Operation != want.Operation ||
-		r.Target == nil || r.Target.Engine != want.Engine || r.Target.EndpointDigest != want.EndpointDigest || r.Target.QualifiedIdentityDigest != want.QualifiedIdentityDigest {
-		return ErrPreflightBinding
-	}
-	return nil
+type OperationDiagnostic struct {
+	Code    string `json:"code"`
+	Message string `json:"message"`
 }
 
 func preflightAction(s string) bool { return oneOf(s, "up", "start", "restart", "stop", "down") }

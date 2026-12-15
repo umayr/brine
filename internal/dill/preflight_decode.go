@@ -8,6 +8,9 @@ import (
 	"unicode/utf8"
 )
 
+var operationIDPattern = regexp.MustCompile(`^op_[0-9a-f]{32}$`)
+var operationDigestPattern = regexp.MustCompile(`^sha256:[0-9a-f]{64}$`)
+var operationStackPattern = regexp.MustCompile(`^[a-z][a-z0-9-]{0,62}$`)
 var preflightNamePattern = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9_.-]{0,254}$`)
 var preflightIDPattern = regexp.MustCompile(`^[0-9a-f]{64}$`)
 var preflightMessages = map[string]string{
@@ -41,6 +44,15 @@ func preflightFrame(b []byte) bool {
 	}
 	return len(b) > 1 && b[0] == '{' && b[len(b)-1] == '}'
 }
+func oneOf(v string, values ...string) bool {
+	for _, s := range values {
+		if s == v {
+			return true
+		}
+	}
+	return false
+}
+
 func preflightObject(b []byte, keys []string, nullable ...string) (map[string]json.RawMessage, error) {
 	d := json.NewDecoder(bytes.NewReader(b))
 	t, e := d.Token()
@@ -74,33 +86,6 @@ func preflightArray(b []byte) ([]json.RawMessage, error) {
 		return nil, ErrPreflightContract
 	}
 	return a, nil
-}
-
-func DecodePreflightCapabilities(b []byte) (*PreflightCapabilities, error) {
-	if !preflightFrame(b) {
-		return nil, ErrPreflightContract
-	}
-	var c PreflightCapabilities
-	if json.Unmarshal(b, &c) != nil || c.Version != PreflightCapabilitiesVersion {
-		return nil, ErrPreflightContract
-	}
-	keys := []string{"version", "supported"}
-	if c.Supported {
-		keys = append(keys, "contract", "applyContract", "operations", "engines", "layouts", "limits")
-	}
-	m, e := preflightObject(b, keys)
-	if e != nil {
-		return nil, ErrPreflightContract
-	}
-	if c.Supported {
-		if c.Contract != PreflightVersion || c.ApplyContract != OperationVersion || !exactOperationSet(m["operations"], []string{"up", "start", "restart", "stop", "down"}) || !exactOperationSet(m["engines"], []string{"docker"}) || !exactOperationSet(m["layouts"], []string{"native-local-docker-v1"}) {
-			return nil, ErrPreflightContract
-		}
-		if _, e = preflightObject(m["limits"], []string{"maxResources", "maxNameBytes", "maxOutputBytes"}); e != nil || c.Limits == nil || *c.Limits != (PreflightLimits{256, 255, 262144}) {
-			return nil, ErrPreflightContract
-		}
-	}
-	return &c, nil
 }
 
 // DecodePreflightResult validates wire evidence only, without process or provenance.
@@ -164,7 +149,6 @@ func decodePreflightResultMode(b []byte, broker bool) (*PreflightResult, error) 
 	return &r, nil
 }
 
-func validPreflightResult(r *PreflightResult) bool { return validPreflightResultMode(r, false) }
 func validPreflightResultMode(r *PreflightResult, broker bool) bool {
 	if r == nil || r.Version != PreflightVersion || !operationIDPattern.MatchString(r.OperationID) {
 		return false
@@ -365,67 +349,4 @@ func validPreflightErrors(r *PreflightResult) bool {
 		return r.Outcome == "failed" && r.CoordinationEffects != "unknown"
 	}
 	return false
-}
-
-// ObservePreflightInvocation never promotes malformed delivery to a result.
-// processExit must come independently from the subprocess supervisor, not stdout.
-func ObservePreflightInvocation(b []byte, processExit *int) PreflightInvocation {
-	v := PreflightInvocation{Status: "unknown"}
-	if processExit == nil {
-		return v
-	}
-	n := *processExit
-	v.ProcessExit = &n
-	if n < 0 || n > 255 {
-		return v
-	}
-	r, e := DecodePreflightResult(b)
-	if e != nil {
-		return v
-	}
-	want := 1
-	if r.Outcome == "succeeded" {
-		want = 0
-	} else if r.Outcome == "invalid_input" {
-		want = 2
-	}
-	if n != want {
-		return v
-	}
-	v.Result = r
-	switch r.Outcome {
-	case "succeeded":
-		v.Status = "succeeded"
-	case "cancelled":
-		v.Status = "cancelled"
-	case "failed", "invalid_input":
-		v.Status = "failed"
-	}
-	return v
-}
-
-// DecodePreflightInvocation is a pure local DTO decoder, not a provenance gate.
-func DecodePreflightInvocation(b []byte) (*PreflightInvocation, error) {
-	if !preflightFrame(b) {
-		return nil, ErrPreflightContract
-	}
-	m, e := preflightObject(b, []string{"result", "processExit", "status"}, "result", "processExit")
-	if e != nil {
-		return nil, ErrPreflightContract
-	}
-	var v PreflightInvocation
-	if json.Unmarshal(b, &v) != nil || (v.ProcessExit != nil && (*v.ProcessExit < -1 || *v.ProcessExit > 255)) {
-		return nil, ErrPreflightContract
-	}
-	if v.Result == nil {
-		if v.Status != "unknown" {
-			return nil, ErrPreflightContract
-		}
-		return &v, nil
-	}
-	observed := ObservePreflightInvocation(m["result"], v.ProcessExit)
-	if observed.Result == nil || observed.Status != v.Status {
-		return nil, ErrPreflightContract
-	}
-	return &observed, nil
 }

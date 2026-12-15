@@ -74,78 +74,6 @@ func TestPreflightAdditionalCoherence(t *testing.T) {
 		m["errors"] = []any{map[string]any{"code": code, "message": "sentinel /private/path"}}
 		preflightReject(t, preflightJSON(t, m))
 	}
-	// Success/failure do not get conflated when subprocess exit disagrees.
-	for _, name := range []string{"preview-limit-failure.json", "preview-invalid-contract.json", "preview-metadata-unknown.json"} {
-		f := preflightFixtureRead(t, name)
-		for _, n := range []int{0, 1, 2} {
-			if n == f.ExitCode {
-				continue
-			}
-			v := ObservePreflightInvocation(f.Stdout, &n)
-			if v.Result != nil || v.Status != "unknown" {
-				t.Fatal("failure exit mismatch")
-			}
-		}
-	}
-	// Mutated local invocation DTOs are strictly rejected, not relabeled.
-	zero := 0
-	v := ObservePreflightInvocation(preflightFixtureRead(t, "preview-up-create.json").Stdout, &zero)
-	for _, bad := range []map[string]any{
-		{"result": v.Result, "processExit": nil, "status": "succeeded"},
-		{"result": v.Result, "processExit": 1, "status": "succeeded"},
-		{"result": v.Result, "processExit": 0, "status": "failed"},
-		{"result": nil, "processExit": 256, "status": "unknown"},
-		{"result": nil, "processExit": 0, "status": "unknown", "extra": true},
-	} {
-		if _, e := DecodePreflightInvocation(preflightJSON(t, bad)); e != ErrPreflightContract {
-			t.Fatal("invalid local invocation")
-		}
-	}
-}
-
-func TestPreflightCapabilityAdversarial(t *testing.T) {
-	f := preflightFixtureRead(t, "capabilities-supported.json")
-	baseline := f.Stdout
-	reject := func(t *testing.T, b []byte) {
-		t.Helper()
-		if _, e := DecodePreflightCapabilities(baseline); e != nil {
-			t.Fatal("invalid baseline")
-		}
-		if c, e := DecodePreflightCapabilities(b); e != ErrPreflightContract || c != nil {
-			t.Fatal("accepted caps")
-		}
-	}
-	for _, change := range []func(map[string]any){
-		func(m map[string]any) { m["version"] = "dill.operation/1" },
-		func(m map[string]any) { m["supported"] = "true" },
-		func(m map[string]any) { m["supported"] = false },
-		func(m map[string]any) { m["contract"] = "dill.preflight/2" },
-		func(m map[string]any) { m["applyContract"] = "dill.operation/2" },
-		func(m map[string]any) { m["operations"] = []any{"up", "up", "restart", "stop", "down"} },
-		func(m map[string]any) { m["engines"] = []any{"podman"} },
-		func(m map[string]any) { m["layouts"] = []any{"darwin"} },
-		func(m map[string]any) { m["limits"].(map[string]any)["maxResources"] = 257 },
-		func(m map[string]any) { m["limits"].(map[string]any)["maxNameBytes"] = 255.5 },
-		func(m map[string]any) { m["limits"].(map[string]any)["maxOutputBytes"] = "262144" },
-		func(m map[string]any) { m["limits"].(map[string]any)["unknown"] = true },
-		func(m map[string]any) { delete(m["limits"].(map[string]any), "maxResources") },
-	} {
-		var m map[string]any
-		_ = json.Unmarshal(baseline, &m)
-		change(m)
-		reject(t, preflightJSON(t, m))
-	}
-	compact := preflightJSON(t, json.RawMessage(baseline))
-	for _, b := range [][]byte{
-		append([]byte(`{"supported":true,`), compact[1:]...),
-		append(compact, []byte(`{}`)...),
-		append([]byte("\n"), compact...),
-		bytes.Replace(compact, []byte(`"maxResources":256`), []byte(`"maxResources":256,"maxResources":256`), 1),
-		bytes.Replace(compact, []byte(`"maxNameBytes":255`), []byte(`"maxNameBytes":null`), 1),
-		[]byte(`{"version":"dill.preflight-capabilities/1","supported":null}`),
-	} {
-		reject(t, b)
-	}
 }
 
 func TestPreflightSyntheticInputCommitmentSeparation(t *testing.T) {
@@ -216,18 +144,8 @@ func FuzzPreflightDecode(f *testing.F) {
 			}
 			return
 		}
-		n := 1
-		if r.Outcome == "succeeded" {
-			n = 0
-		} else if r.Outcome == "invalid_input" {
-			n = 2
-		}
-		v := ObservePreflightInvocation(b, &n)
-		if v.Result == nil {
-			t.Fatal("decode observation disagrees")
-		}
-		if _, e := DecodePreflightInvocation(preflightJSON(t, v)); e != nil {
-			t.Fatal("round trip", e)
+		if r == nil {
+			t.Fatal("missing result")
 		}
 	})
 }

@@ -114,13 +114,13 @@ jobs:
         run: node scripts/ci-cleanup-recovery.cjs
       - name: Packaged local attempt history after interruption in Chromium
         run: node scripts/ci-local-attempt-history.cjs
-      - name: Disabled Brine features
+      - name: Retired Brine features
         run: |
           for option in '--profile=alpha' '--secret-target=lab-a' '--secret-policy=/synthetic-policy.json' '--secret-pkl=/synthetic-pkl' '--coordination-layout=native-local-docker-v1' '--operation-state-dir=/synthetic-history'; do
-            if docker run --rm brine:ci "$option" > /tmp/brine-disabled-flag 2>&1; then
-              echo "Disabled option accepted: $option" >&2; exit 1
+            if docker run --rm brine:ci "$option" > /tmp/brine-retired-flag 2>&1; then
+              echo "Retired option accepted: $option" >&2; exit 1
             fi
-            grep -qi 'disabled' /tmp/brine-disabled-flag
+            grep -q 'flag provided but not defined' /tmp/brine-retired-flag
           done
           cid=$(docker run -d -p 127.0.0.1:18089:18089 brine:ci --port 18089 --bind 0.0.0.0 --api-token synthetic-ci-token)
           trap 'docker rm -f "$cid" >/dev/null' EXIT

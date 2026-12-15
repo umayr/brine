@@ -277,8 +277,7 @@ complete immutable project snapshot review, then separately confirm a one-shot
 transfer to the local Unix socket. The receiver must advertise the provisional
 snapshot-staging capability and match the selected stack and engine. Unix socket
 access control is the trust boundary; the asserted identity does not attest the
-receiver. Remote/SSH staging is unsupported. The Alpha attended web boundary
-continues to deny these POSTs.
+receiver. Remote/SSH staging is unsupported.
 
 Snapshots may contain sensitive files, including ignored files and keys; the file
 list is not a secret scanner. Only transfer occurs, never evaluation or deployment.

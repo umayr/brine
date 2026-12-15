@@ -73,34 +73,13 @@ func TestPreflightKnownAndEmptyActionAxis(t *testing.T) {
 				if (r != nil && e == nil) != want {
 					t.Fatalf("action-axis result gotValid=%t want=%t", r != nil && e == nil, want)
 				}
-				exit := 1
-				if s.outcome == "invalid_input" {
-					exit = 2
-				}
-				v := ObservePreflightInvocation(b, &exit)
-				if (v.Result != nil) != want || (!want && v.Status != "unknown") {
-					t.Fatal("action-axis observer")
-				}
-				status := "unknown"
-				if want {
-					status = v.Status
-				}
-				local := map[string]any{"result": json.RawMessage(b), "processExit": exit, "status": status}
-				decoded, e := DecodePreflightInvocation(preflightJSON(t, local))
-				if (decoded != nil && decoded.Result != nil && e == nil) != want {
-					t.Fatal("action-axis invocation DTO")
-				}
 				// Direct mutable DTO revalidation must reject the same invalid evidence.
 				var raw PreflightResult
 				if json.Unmarshal(b, &raw) != nil {
 					t.Fatal("DTO")
 				}
-				if validPreflightResult(&raw) != want {
+				if validPreflightResultMode(&raw, false) != want {
 					t.Fatal("shared mutable DTO action guard")
-				}
-				v.Result = &raw
-				if CheckPreflightBinding(&v, preflightIdentityBinding()) == nil {
-					t.Fatal("failure became confirmable")
 				}
 			})
 		}

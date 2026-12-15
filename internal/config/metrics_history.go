@@ -31,7 +31,7 @@ func (c *Config) MetricsHistoryStartupDir() (string, error) {
 	if err != nil || !rootInfo.IsDir() {
 		return "", ErrMetricsHistorySettings
 	}
-	for _, p := range []string{c.DataDir, c.RemoteRegistryDir, c.RemoteForwardDir, c.RemoteRevealAuditDir, c.RemoteRevealSeedPath, c.CoordinationStateDir, c.OperationStateDir, c.StagingSocket} {
+	for _, p := range []string{c.DataDir, c.RemoteRegistryDir, c.RemoteForwardDir, c.RemoteRevealAuditDir, c.RemoteRevealSeedPath, c.StagingSocket} {
 		if p == "" {
 			continue
 		}

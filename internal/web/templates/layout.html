@@ -52,7 +52,6 @@
           </summary>
           <div class="runtime-details-body">
             <div>Socket: <span class="font-mono">{{.Target.Socket}}</span></div>
-            {{if eq .Target.Profile "alpha"}}<div>Restricted operations</div>{{end}}
             {{if .Target.Status}}<div>{{.Target.Status}}</div>{{end}}
           </div>
         </details>
@@ -71,7 +70,6 @@
     </header>
 
     <main id="main-content" tabindex="-1" class="app-main flex-1 p-6 overflow-auto">
-      {{if eq .Target.Profile "alpha"}}<div class="ui-notice ui-notice-warning mb-4" role="status">Alpha: target is configured, not negotiated or readiness-checked. Deploy and direct container/image writes are disabled pending Dill's target/ownership contract. Use pinned stack stop/down for cleanup.</div>{{end}}
       {{block "content" .}}{{end}}
     </main>
   </div>
@@ -98,18 +96,6 @@
 </dialog>
 
 <script>
-  {{if eq .Target.Profile "alpha"}}
-  // Presentation only: server-side Runner and SDK boundaries enforce denial,
-  // including requests made without these controls or before a partial settles.
-  function disableAlphaWrites() {
-    document.querySelectorAll('[hx-post^="/web/containers/"], [hx-post="/web/images/pull"], [onclick*="removeImage("], [onclick*="pull-modal"]').forEach(el => {
-      const controls = el.matches('form') ? el.querySelectorAll('button, input') : [el];
-      controls.forEach(control => { control.disabled = true; control.title = 'Alpha: Dill target/ownership contract unavailable; use pinned stack stop/down for cleanup'; });
-    });
-  }
-  document.addEventListener('DOMContentLoaded', disableAlphaWrites);
-  document.addEventListener('htmx:afterSettle', disableAlphaWrites);
-  {{end}}
   // Relative timestamps: exact time on hover (title), focus and tap (sibling .exact-time).
   (() => {
     const timeSelector = 'time[data-relative][datetime]';

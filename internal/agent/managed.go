@@ -98,16 +98,5 @@ func (m *ManagedService) Run(ctx context.Context, ag Agent, action string) error
 // operation undetermined. Such errors must never be shown as success or as a
 // definite failure.
 func ManagedOutcomeUnknown(err error) bool {
-	var op *dill.OperationError
-	var hist *dill.OperationHistoryError
-	var deliver *dill.OperationDeliveryError
-	switch {
-	case errors.Is(err, dill.ErrProcessUnknown), errors.Is(err, context.Canceled), errors.Is(err, context.DeadlineExceeded):
-		return true
-	case errors.As(err, &hist), errors.As(err, &deliver):
-		return true
-	case errors.As(err, &op):
-		return op.Invocation.Status == "unknown"
-	}
-	return false
+	return errors.Is(err, dill.ErrProcessUnknown) || errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded)
 }

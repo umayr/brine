@@ -9,7 +9,7 @@ import (
 
 // A newly synced Git revision must invalidate a tag taken from the displayed plan.
 func TestTagChangesWithGitRevision(t *testing.T) {
-	run := &dill.Runner{Profile: "legacy"}
+	run := &dill.Runner{}
 	stack := &store.Stack{Name: "demo", Git: &store.GitSource{URL: "https://example.invalid/r.git", Branch: "main", LastCommit: "aaaaaaa"}}
 	before, err := Tag(stack, run)
 	if err != nil {

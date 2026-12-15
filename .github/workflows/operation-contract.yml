@@ -20,4 +20,4 @@ jobs:
       - name: Verify local endpoint routing, cleanup and secret-history downgrade gates
         run: >-
           go test ./cmd/brine -count=1
-          -run '^(TestTwoEndpointRoutesAndAlphaBypass|TestCleanupRoutesWithUnavailableOrMismatchedRecipe|TestLegacySecretGateBlocksMutationButNotCleanup|TestSecretRecordDeniesDowngradeAfterConfigurationRemoval|TestUnknownContainerHistoryDeniesLegacyExecution)$'
+          -run '^(TestTwoEndpointRoutes|TestCleanupRoutesWithUnavailableOrMismatchedRecipe|TestLegacySecretGateBlocksMutationButNotCleanup|TestSecretRecordDeniesDowngradeAfterConfigurationRemoval|TestUnknownContainerHistoryDeniesLegacyExecution)$'

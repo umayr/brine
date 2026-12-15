@@ -40,20 +40,15 @@ existing identities rather than introducing another competing execution journal.
 
 ## Retired paths
 
-Alpha, strict-secret options, Alpha coordination and operation-history options
-are rejected at startup. Direct strict runner/controller entrypoints are
-rejection-only compatibility boundaries. They cannot plan, discover, apply,
-activate a binding or fall through to ordinary execution.
+Local Alpha execution, qualified coordination, operation history and strict-secret
+execution have been removed, along with their startup options. Passing one of
+those options stops startup with an unknown-flag error. The retired
+secret-binding API still answers with a denial and changes nothing.
 
-Existing protection state is still opened and validated. Removing disabled
-startup wiring does not remove protected-state classification, unknown-history
+Existing protection state is still opened and validated. Removing the retired
+paths does not remove protected-state classification, unknown-history
 checks or downgrade denials. Never delete or recreate protected state to enable
 ordinary deployment. Missing/unreadable required state remains a denial.
-
-The remaining internal strict parser/process/admission helpers are retained for
-existing regression fixtures, not as a supported execution API. Removing those
-fixtures requires a separate dependency review; do not reactivate a historical
-contract merely to make an old test run.
 
 ## Unfinished infrastructure is not a supported feature
 

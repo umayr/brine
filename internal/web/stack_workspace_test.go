@@ -35,23 +35,21 @@ func TestProjectInspectionReachableWithoutPlanning(t *testing.T) {
 }
 func TestEndpointLabelsAndVariableFreePlanTags(t *testing.T) {
 	for _, tc := range []struct{ socket, label string }{{"/run/docker.sock", "Local"}, {"tcp://example.invalid:2376", "Network endpoint"}, {"", "Unconfirmed"}} {
-		if got := target.Configured("", "docker", tc.socket).Location(); got != tc.label {
+		if got := target.Configured("docker", tc.socket).Location(); got != tc.label {
 			t.Fatalf("selector %q: %s", tc.socket, got)
 		}
 	}
 	s := &store.Stack{Name: "demo", Entrypoint: "a.pkl"}
-	for _, profile := range []string{"legacy", "alpha"} {
-		run := &dill.Runner{Profile: profile}
-		tag, e := planstate.Tag(s, run)
-		if e != nil || len(tag) != 64 {
-			t.Fatal("missing tag without variable store")
-		}
-		other := *s
-		other.Entrypoint = "b.pkl"
-		next, e := planstate.Tag(&other, run)
-		if e != nil || next == tag {
-			t.Fatal("registration change did not invalidate tag")
-		}
+	run := &dill.Runner{}
+	tag, e := planstate.Tag(s, run)
+	if e != nil || len(tag) != 64 {
+		t.Fatal("missing tag without variable store")
+	}
+	other := *s
+	other.Entrypoint = "b.pkl"
+	next, e := planstate.Tag(&other, run)
+	if e != nil || next == tag {
+		t.Fatal("registration change did not invalidate tag")
 	}
 }
 

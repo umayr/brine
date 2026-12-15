@@ -33,11 +33,7 @@ type stackVariablesData struct {
 }
 
 func (h *Handler) variableModeDisabled() bool {
-	if h.agent == nil || h.agent.Dill() == nil {
-		return true
-	}
-	r := h.agent.Dill()
-	return r.Profile == "alpha" || r.StrictActions != nil || r.QualifiedOperation != nil
+	return h.agent == nil || h.agent.Dill() == nil
 }
 
 func (h *Handler) stackVariables(name, message string) stackVariablesData {

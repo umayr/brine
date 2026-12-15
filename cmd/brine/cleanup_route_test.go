@@ -64,8 +64,7 @@ func TestCleanupRoutesWithUnavailableOrMismatchedRecipe(t *testing.T) {
 			}
 			st := &recipeReadCounter{StackStore: fs}
 			runner := dill.New(binary)
-			// Legacy cleanup remains pinned when source inputs are unavailable.
-			runner.Profile = "legacy"
+			// Cleanup remains pinned when source inputs are unavailable.
 			runner.Engine = "docker"
 			runner.Socket = "/synthetic/engine.sock"
 			runner.ResolveStack = stackPathResolver(st)

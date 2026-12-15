@@ -2,7 +2,6 @@ package server
 
 import (
 	"context"
-	"github.com/umayr/brine/internal/dill"
 	"testing"
 )
 
@@ -20,8 +19,8 @@ func TestReceivedOutcomeSurvivesTerminalJournalFailure(t *testing.T) {
 		t.Fatal(err)
 	}
 	s.webhooks.Close()
-	observer.Finished(&dill.OperationError{Invocation: dill.OperationInvocation{Receipt: &dill.OperationReceipt{Outcome: "failure", Effects: "partial"}}})
-	if observer.result.Status != "unknown" || observer.result.Outcome != "failure" || observer.result.Reason != "operation_history_unavailable" {
+	observer.Finished(nil)
+	if observer.result.Status != "unknown" || observer.result.Outcome != "success" || observer.result.Reason != "operation_history_unavailable" {
 		t.Fatal("received fact overwritten", observer.result)
 	}
 }

@@ -16,19 +16,16 @@ import (
 
 	"github.com/go-chi/chi/v5"
 	"github.com/umayr/brine/internal/agent"
-	"github.com/umayr/brine/internal/auth"
 	"github.com/umayr/brine/internal/engine"
 	gitpkg "github.com/umayr/brine/internal/git"
 	"github.com/umayr/brine/internal/httpx"
 	"github.com/umayr/brine/internal/localattempts"
-	"github.com/umayr/brine/internal/operationhistory"
 	"github.com/umayr/brine/internal/pkl"
 	"github.com/umayr/brine/internal/planstate"
 	"github.com/umayr/brine/internal/store"
 )
 
 type stackHandler struct {
-	history           *operationhistory.Store
 	agent             agent.Agent
 	store             store.StackStore
 	git               *gitpkg.Runner
@@ -50,16 +47,10 @@ func (h *stackHandler) beginSourceSave(r *http.Request) (func(http.ResponseWrite
 	}, release
 }
 
-// Defense in depth for mounted API routers: a configured qualified client must
-// never run through an unauthenticated synthetic or development route.
-func (h *stackHandler) qualifiedActionAllowed(w http.ResponseWriter, r *http.Request) bool {
+// privateResponse keeps stack action results out of caches and content sniffing.
+func privateResponse(w http.ResponseWriter) {
 	w.Header().Set("Cache-Control", "no-store")
 	w.Header().Set("X-Content-Type-Options", "nosniff")
-	if h.agent != nil && h.agent.Dill() != nil && h.agent.Dill().QualifiedOperationConfigured() && !auth.Authenticated(r) {
-		writeError(w, http.StatusUnauthorized, "qualified operations require authentication")
-		return false
-	}
-	return true
 }
 
 type stackResponse struct {
@@ -226,10 +217,6 @@ func decodeStackActionOption[T bool | string](w http.ResponseWriter, r *http.Req
 }
 
 func (h *stackHandler) delete(w http.ResponseWriter, r *http.Request) {
-	if h.agent != nil && h.agent.Dill() != nil && h.agent.Dill().QualifiedOperationConfigured() {
-		writeError(w, http.StatusConflict, "qualified stack deletion is deferred: preserve source and operation recovery context; use explicit Down and inspect its receipt")
-		return
-	}
 	removeContainers, ok := decodeStackActionOption[bool](w, r, "remove_containers", maxStackActionOptionsBytes)
 	if !ok {
 		writeError(w, http.StatusBadRequest, "invalid request body")
@@ -273,9 +260,7 @@ func (h *stackHandler) delete(w http.ResponseWriter, r *http.Request) {
 // lifecycle centralizes the shared authorization, locking, history, and streaming
 // steps while keeping action-specific engine checks explicit at the call sites.
 func (h *stackHandler) lifecycle(w http.ResponseWriter, r *http.Request, action string, checkEngine bool, run func(context.Context, string, io.Writer) error) {
-	if !h.qualifiedActionAllowed(w, r) {
-		return
-	}
+	privateResponse(w)
 	name := chi.URLParam(r, "name")
 	unlock, admitted := h.admitStack(w, r, name)
 	if !admitted {
@@ -302,10 +287,6 @@ func (h *stackHandler) lifecycle(w http.ResponseWriter, r *http.Request, action 
 	}
 	ctx, cancel := httpx.Detached(r.Context(), h.deployTimeout)
 	defer cancel()
-	if h.history != nil {
-		writeError(w, http.StatusServiceUnavailable, "Alpha operation history is disabled")
-		return
-	}
 	ctx, attempt, err := h.observeLocalAttempt(ctx, r, stack, action, checkedTag)
 	if err != nil {
 		writeError(w, http.StatusServiceUnavailable, "Local attempt evidence unavailable; no operation started")
@@ -358,9 +339,7 @@ func (h *stackHandler) restart(w http.ResponseWriter, r *http.Request) {
 }
 
 func (h *stackHandler) teardown(w http.ResponseWriter, r *http.Request) {
-	if !h.qualifiedActionAllowed(w, r) {
-		return
-	}
+	privateResponse(w)
 	confirmation, ok := decodeStackActionOption[string](w, r, "confirm", maxStackActionOptionsBytes)
 	if !ok {
 		writeError(w, http.StatusBadRequest, "invalid request body")
@@ -409,9 +388,7 @@ func (h *stackHandler) teardown(w http.ResponseWriter, r *http.Request) {
 }
 
 func (h *stackHandler) plan(w http.ResponseWriter, r *http.Request) {
-	if !h.qualifiedActionAllowed(w, r) {
-		return
-	}
+	privateResponse(w)
 	name := chi.URLParam(r, "name")
 	unlock, admitted := h.admitStack(w, r, name)
 	if !admitted {
@@ -435,9 +412,7 @@ func (h *stackHandler) plan(w http.ResponseWriter, r *http.Request) {
 }
 
 func (h *stackHandler) validate(w http.ResponseWriter, r *http.Request) {
-	if !h.qualifiedActionAllowed(w, r) {
-		return
-	}
+	privateResponse(w)
 	name := chi.URLParam(r, "name")
 	unlock, admitted := h.admitStack(w, r, name)
 	if !admitted {

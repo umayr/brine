@@ -112,12 +112,6 @@ func TestLocalEngineAdmissionMatrixIsNotRuntimeQualification(t *testing.T) {
 					t.Fatal("ordinary local engine admission denied", engine, action, e)
 				}
 			}
-			r.Profile = "alpha"
-			for _, action := range webhooks.Actions {
-				if d.Validate(context.Background(), webhooks.Trigger{StackID: webhookStackID(st), TargetID: d.localTargetID(), Action: action}) == nil {
-					t.Fatal("retired mode became local fallback", engine, action)
-				}
-			}
 		})
 	}
 }

@@ -9,28 +9,7 @@ import (
 	"strings"
 	"testing"
 	"time"
-
-	"github.com/umayr/brine/internal/target"
 )
-
-func TestAlphaExecutionCannotBypassThroughStrictActions(t *testing.T) {
-	r := New("/must-not-run")
-	r.Profile = target.Alpha
-	// Nil source/strict implementation must not be consulted or panic.
-	r.CheckSource = func(string) error { t.Fatal("source consulted before Alpha boundary"); return nil }
-	ctx := context.Background()
-	for _, f := range []func() error{
-		func() error { return r.Up(ctx, "/synthetic/recipe", io.Discard) },
-		func() error { return r.Start(ctx, "/synthetic/recipe", io.Discard) },
-		func() error { return r.Restart(ctx, "/synthetic/recipe", io.Discard) },
-		func() error { return r.Teardown(ctx, "/synthetic/recipe", io.Discard) },
-		func() error { _, err := r.Plan(ctx, "/synthetic/recipe"); return err },
-	} {
-		if err := f(); !errors.Is(err, target.ErrNegotiationUnavailable) {
-			t.Fatalf("contract not enforced: %v", err)
-		}
-	}
-}
 
 func TestPinnedCleanupDeadlineFailsClosed(t *testing.T) {
 	root := t.TempDir()
@@ -40,7 +19,6 @@ func TestPinnedCleanupDeadlineFailsClosed(t *testing.T) {
 		t.Fatal(err)
 	}
 	r := New(binary)
-	r.Profile = target.Legacy
 	r.Engine = "docker"
 	r.Socket = "/synthetic/selected.sock"
 	r.ResolveStack = func(string) (string, error) { return "demo", nil }
