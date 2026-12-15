@@ -61,6 +61,12 @@ func TestDillUnchangedStackIsIdempotent(t *testing.T) {
 	cpuset := optional("cpuset", "cpuset { 0 }", "--cpuset-cpus", "0")
 	initField := optional("init", "init = true", "--init")
 
+	// The Podman adapter supports only the rotation size, and refuses maxFile and compress.
+	logging := "logging = new JsonFileLogging { maxSize = 10.mib; maxFile = 3; compress = true }"
+	if env.engine == "podman" {
+		t.Log("logging maxFile and compress are skipped: the podman adapter does not support them")
+		logging = "logging = new JsonFileLogging { maxSize = 10.mib }"
+	}
 	platform := ""
 	if p := hostPlatform(); p != "" {
 		platform = fmt.Sprintf("platform = %q", p)
@@ -74,6 +80,7 @@ func TestDillUnchangedStackIsIdempotent(t *testing.T) {
 		"@CPUSET@", cpuset,
 		"@INIT@", initField,
 		"@PLATFORM@", platform,
+		"@LOGGING@", logging,
 		"@PORTA@", fmt.Sprint(freeHostPort(t)),
 		"@PORTB@", fmt.Sprint(freeHostPort(t)),
 	).Replace(`amends "@SCHEMA@"
@@ -181,7 +188,7 @@ config {
       dns { "192.0.2.53" }
       dnsSearch { "example.test" }
       dnsOptions { "ndots:2" }
-      logging = new JsonFileLogging { maxSize = 10.mib; maxFile = 3 }
+      @LOGGING@
       memLimit = 64.mib
       memReservation = 32.mib
       cpus = 0.5
