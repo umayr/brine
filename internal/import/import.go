@@ -325,7 +325,8 @@ func parseService(n *yaml.Node, declarations map[string]config.VolumeDeclaration
 	var s service
 	m, err := mapping(n, "service", "image", "environment", "ports", "volumes", "depends_on", "healthcheck", "restart", "command", "entrypoint", "labels", "user", "network_mode", "networks", "container_name",
 		"mem_limit", "mem_reservation", "cpus", "cpu_shares", "cpuset", "pids_limit", "init", "privileged", "cap_add", "devices",
-		"read_only", "group_add", "platform", "working_dir", "extra_hosts", "logging", "tmpfs", "cap_drop", "security_opt", "pid", "hostname")
+		"read_only", "group_add", "platform", "working_dir", "extra_hosts", "logging", "tmpfs", "cap_drop", "security_opt", "pid", "hostname",
+		"stop_signal", "stop_grace_period", "ulimits", "sysctls", "tty", "stdin_open", "shm_size", "dns", "dns_search", "dns_opt")
 	if err != nil {
 		return s, err
 	}
@@ -435,6 +436,18 @@ func parseService(n *yaml.Node, declarations map[string]config.VolumeDeclaration
 		}
 		if m["hostname"] != nil && s.networkMode == "host" {
 			return s, problem(m["hostname"], "hostname cannot be combined with network_mode host")
+		}
+	}
+	if s.networkMode == "host" || s.networkOwner != "" {
+		for _, key := range []string{"dns", "dns_search", "dns_opt"} {
+			if m[key] != nil {
+				return s, problem(m[key], key+" cannot be combined with a host or service network_mode")
+			}
+		}
+		for name := range s.fields.runtime.sysctls {
+			if strings.HasPrefix(name, "net.") {
+				return s, problem(m["sysctls"], "net.* sysctls cannot be combined with a host or service network_mode")
+			}
 		}
 	}
 	if volumes := m["volumes"]; volumes != nil {

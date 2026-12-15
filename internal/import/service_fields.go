@@ -18,6 +18,7 @@ type serviceFields struct {
 	restartRetries      *int
 	resources           resourceFields
 	process             processFields
+	runtime             runtimeFields
 }
 
 func parseServiceFields(m map[string]*yaml.Node) (serviceFields, error) {
@@ -131,6 +132,9 @@ func parseServiceFields(m map[string]*yaml.Node) (serviceFields, error) {
 	if f.process, err = parseProcessFields(m); err != nil {
 		return f, err
 	}
+	if f.runtime, err = parseRuntimeFields(m); err != nil {
+		return f, err
+	}
 	for _, c := range f.process.capDrop {
 		if slices.Contains(f.resources.capAdd, c) {
 			return f, problem(m["cap_drop"], "a capability cannot be in both cap_add and cap_drop")
@@ -187,6 +191,7 @@ func (f serviceFields) apply(s *config.Service) {
 	s.RestartRetries = f.restartRetries
 	f.resources.apply(s)
 	f.process.apply(s)
+	f.runtime.apply(s)
 }
 
 func (f serviceFields) render(b *strings.Builder) {
@@ -231,6 +236,7 @@ func (f serviceFields) render(b *strings.Builder) {
 	}
 	f.resources.render(b)
 	f.process.render(b)
+	f.runtime.render(b)
 }
 
 func renderStringVector(b *strings.Builder, a []string) {

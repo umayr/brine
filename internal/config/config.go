@@ -72,6 +72,17 @@ type Service struct {
 
 	// Hostname is the container hostname; empty lets the engine choose.
 	Hostname string `json:"hostname"`
+
+	StopSignal      string            `json:"stopSignal"`
+	StopGracePeriod *GracePeriod      `json:"stopGracePeriod"`
+	Ulimits         map[string]Ulimit `json:"ulimits"`
+	Sysctls         map[string]string `json:"sysctls"`
+	TTY             bool              `json:"tty"`
+	StdinOpen       bool              `json:"stdinOpen"`
+	ShmSize         *int64            `json:"shmSize"` // bytes
+	DNS             []string          `json:"dns"`
+	DNSSearch       []string          `json:"dnsSearch"`
+	DNSOptions      []string          `json:"dnsOptions"`
 }
 
 // Port mirrors the Pkl Port class.

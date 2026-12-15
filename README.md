@@ -568,6 +568,30 @@ it as crash-looping, even if retries remain; the engine keeps applying the
 policy to the container. A service that is observed ready before it first
 crashes is not reported by that command.
 
+### Stop behavior, ulimits, sysctls, terminal, shared memory and DNS
+
+```pkl
+stopSignal = "SIGINT"
+stopGracePeriod = 1.min
+ulimits {
+  ["nofile"] = new Ulimit { soft = 1024; hard = 65535 }
+  ["memlock"] = -1
+}
+sysctls { ["net.core.somaxconn"] = "1024" }
+tty = true
+stdinOpen = true
+shmSize = 256.mib
+dns { "10.0.0.53" }
+dnsSearch { "lab.example" }
+dnsOptions { "ndots:2" }
+```
+
+`stopGracePeriod` is whole seconds; a single `ulimits` number sets the soft and
+hard limit, and `-1` is unlimited. Only namespaced sysctls are accepted, and DNS
+settings and `net.*` sysctls cannot be combined with `networkMode = "host"` or
+`networkOwner`. See [adapter capabilities](docs/capabilities.md) for what each
+engine reports to `plan`.
+
 ### Resource limits
 
 The working-tree schema supports per-service resource limits on Docker and

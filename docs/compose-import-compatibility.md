@@ -152,6 +152,22 @@ Tmpfs: the service-level `tmpfs:` (a string or a list) takes `/path[:options]`. 
 
 Shell-form `command`: a string is split into arguments the way Compose does, with no shell. Whitespace separates words, single quotes are literal, double quotes honour a backslash only before `"`, `\`, `$` and a backquote, and a backslash outside quotes escapes the next character. Unbalanced quotes, an unquoted `;`, `&`, `|`, `<`, `>`, `(`, `)` or backquote, a trailing backslash, an empty command and an empty first word are errors with a hint to use the list form. Compose interpolates before it splits, so `${VAR}` is accepted only inside quotes; an unquoted reference is an error because a value with spaces would become several arguments in Compose. Inside quotes the value is kept as one argument. `entrypoint` still takes only a list.
 
+## Stop behavior, ulimits, sysctls, terminal, shared memory and DNS
+
+These fields are typed in the schema, so values must be literal (`$` and interpolation are rejected).
+
+| Compose | Generated Dill |
+|---|---|
+| `stop_signal: SIGINT` or `int` | `stopSignal`; a Linux signal name, written as `SIG...` |
+| `stop_grace_period: 1m30s` | `stopGracePeriod = 90.s`; whole seconds only |
+| `ulimits: {nofile: {soft: 1024, hard: 2048}, nproc: 100}` | `ulimits`; `-1` is unlimited |
+| `sysctls: {net.core.somaxconn: 1024}` or `[key=value]` | `sysctls` with string values |
+| `tty`, `stdin_open` | `tty`, `stdinOpen` (`false` is omitted) |
+| `shm_size: 256m` | `shmSize = 256.mib`, with the same size units as `mem_limit` |
+| `dns`, `dns_search`, `dns_opt` (string or list) | `dns`, `dnsSearch`, `dnsOptions` |
+
+Rejected: unknown signal or ulimit names, a soft limit above the hard limit, sysctls outside `net.*`, `kernel.shm*`, `kernel.msg*`, `kernel.sem` and `fs.mqueue.*`, sub-second or negative grace periods, DNS servers that are not IP addresses, empty lists, duplicates, and DNS settings or `net.*` sysctls with `network_mode: host` or `service:`.
+
 ## Bind mounts
 
 Service `volumes` (emitted as `mounts`) accept the long form (`type: bind` with `bind: {create_host_path: false}`) and the short form `/host/path:/container/path[:ro|rw]`. Source and target must be canonical absolute paths, except that trailing slashes are removed first (`/var/lib/docker/` becomes `/var/lib/docker`; `/` stays); relative (`./x`, `../x`), `~` and `$` sources are errors. The short-form mode is `ro`, `rw`, a propagation mode (`private`, `rprivate`, `shared`, `rshared`, `slave` or `rslave`) or a comma list of one of each (`ro,rslave`), which maps to `readOnly` and `propagation`; the long form takes `bind.propagation`. `z`, `Z`, `nocopy`, other options, a repeated `ro`/`rw` or propagation and more than three `:`-separated parts are rejected as unsupported mount options. `shared` and `slave` modes need the host source on a shared mount; see [capabilities](capabilities.md). A source that is not absolute and names a declared volume is a named volume (see above).

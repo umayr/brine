@@ -260,7 +260,8 @@ func (s *Service) RetryLimit() int {
 }
 
 // ValidateServiceFields mirrors the Pkl constraints on restartRetries, capAdd,
-// devices, cpuset and the process fields for configurations that did not come through Pkl.
+// devices, cpuset and the process and runtime fields for configurations that did
+// not come through Pkl.
 func ValidateServiceFields(svc *Service) error {
 	if svc.RestartRetries != nil {
 		if svc.Restart != "on-failure" {
@@ -271,6 +272,9 @@ func ValidateServiceFields(svc *Service) error {
 		}
 	}
 	if err := validateProcessFields(svc); err != nil {
+		return err
+	}
+	if err := validateRuntimeFields(svc); err != nil {
 		return err
 	}
 	seen := map[string]bool{}

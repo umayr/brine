@@ -45,6 +45,17 @@ type liveLeaf struct {
 	Init            bool                  `json:"init"`
 	Cpuset          string                `json:"cpuset"`
 	Resources       config.ResourceLimits `json:"resources"`
+
+	StopSignal  string                   `json:"stopSignal,omitempty"`
+	StopTimeout *int                     `json:"stopTimeout,omitempty"`
+	Ulimits     map[string]config.Ulimit `json:"ulimits,omitempty"`
+	Sysctls     map[string]string        `json:"sysctls,omitempty"`
+	TTY         bool                     `json:"tty,omitempty"`
+	StdinOpen   bool                     `json:"stdinOpen,omitempty"`
+	ShmSize     int64                    `json:"shmSize,omitempty"`
+	DNS         []string                 `json:"dns,omitempty"`
+	DNSSearch   []string                 `json:"dnsSearch,omitempty"`
+	DNSOptions  []string                 `json:"dnsOptions,omitempty"`
 }
 
 // ContainerDigest requires authoritative actual-name/full-ID/known metadata,
@@ -82,6 +93,8 @@ func containerDigest(stack, service, requested string, live *orchestrator.LiveCo
 		MountsKnown: v.MountsKnown, ID: v.ID, ImageID: image, Environment: v.Env, Ports: v.Ports, Volumes: v.Volumes, RestartPolicy: v.RestartPolicy, RestartRetries: v.RestartRetries,
 		UserLabels: v.UserLabels, SystemLabels: v.SystemLabels, NetworkMode: v.NetworkMode, NetworksKnown: v.NetworksKnown, Networks: v.Networks,
 		User: v.User, HealthTest: v.HealthTest, Command: v.Command, CapAdd: v.CapAdd, Init: v.Init, Cpuset: v.Cpuset, Resources: v.Resources,
+		StopSignal: v.StopSignal, StopTimeout: v.StopTimeout, Ulimits: v.Ulimits, Sysctls: v.Sysctls, TTY: v.TTY, StdinOpen: v.StdinOpen,
+		ShmSize: v.ShmSize, DNS: v.DNS, DNSSearch: v.DNSSearch, DNSOptions: v.DNSOptions,
 	}
 	return digest("dill.named-live/1", leaf)
 }
