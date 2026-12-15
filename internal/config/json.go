@@ -90,7 +90,8 @@ func decodeStrictAt(data []byte, out any, path string) error {
 		for t.Kind() == reflect.Pointer {
 			t = t.Elem()
 		}
-		if t == rawMessageType {
+		// Ulimit is a number or an object; its UnmarshalJSON checks both.
+		if t == rawMessageType || t == reflect.TypeOf(Ulimit{}) {
 			return nil
 		}
 		switch t.Kind() {

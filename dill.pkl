@@ -429,6 +429,107 @@ class CpuRange {
   last: UInt(this >= first)
 }
 
+/// Signals accepted by `stopSignal`, in their one canonical spelling.
+typealias Signal =
+  "SIGHUP"
+    | "SIGINT"
+    | "SIGQUIT"
+    | "SIGILL"
+    | "SIGTRAP"
+    | "SIGABRT"
+    | "SIGBUS"
+    | "SIGFPE"
+    | "SIGKILL"
+    | "SIGUSR1"
+    | "SIGSEGV"
+    | "SIGUSR2"
+    | "SIGPIPE"
+    | "SIGALRM"
+    | "SIGTERM"
+    | "SIGSTKFLT"
+    | "SIGCHLD"
+    | "SIGCONT"
+    | "SIGSTOP"
+    | "SIGTSTP"
+    | "SIGTTIN"
+    | "SIGTTOU"
+    | "SIGURG"
+    | "SIGXCPU"
+    | "SIGXFSZ"
+    | "SIGVTALRM"
+    | "SIGPROF"
+    | "SIGWINCH"
+    | "SIGIO"
+    | "SIGPWR"
+    | "SIGSYS"
+    | "SIGRTMIN"
+    | "SIGRTMIN+1"
+    | "SIGRTMIN+2"
+    | "SIGRTMIN+3"
+    | "SIGRTMIN+4"
+    | "SIGRTMIN+5"
+    | "SIGRTMIN+6"
+    | "SIGRTMIN+7"
+    | "SIGRTMIN+8"
+    | "SIGRTMIN+9"
+    | "SIGRTMIN+10"
+    | "SIGRTMIN+11"
+    | "SIGRTMIN+12"
+    | "SIGRTMIN+13"
+    | "SIGRTMIN+14"
+    | "SIGRTMIN+15"
+    | "SIGRTMAX-14"
+    | "SIGRTMAX-13"
+    | "SIGRTMAX-12"
+    | "SIGRTMAX-11"
+    | "SIGRTMAX-10"
+    | "SIGRTMAX-9"
+    | "SIGRTMAX-8"
+    | "SIGRTMAX-7"
+    | "SIGRTMAX-6"
+    | "SIGRTMAX-5"
+    | "SIGRTMAX-4"
+    | "SIGRTMAX-3"
+    | "SIGRTMAX-2"
+    | "SIGRTMAX-1"
+    | "SIGRTMAX"
+
+/// Resource limits both engines accept by name.
+typealias UlimitName =
+  "core"
+    | "cpu"
+    | "data"
+    | "fsize"
+    | "locks"
+    | "memlock"
+    | "msgqueue"
+    | "nice"
+    | "nofile"
+    | "nproc"
+    | "rss"
+    | "rtprio"
+    | "rttime"
+    | "sigpending"
+    | "stack"
+
+/// A soft and hard resource limit; -1 is unlimited.
+class Ulimit {
+  soft: Int(this >= -1)
+  hard: Int(this >= -1, this == -1 || (soft != -1 && soft <= this))
+}
+
+/// Namespaced kernel parameters that engines accept for a container:
+/// `net.*`, `kernel.shm*`, `kernel.msg*`, `kernel.sem` and `fs.mqueue.*`.
+typealias SysctlName =
+  String(
+    matches(
+      Regex(#"net(\.[A-Za-z0-9_-]+)+|kernel\.(shm|msg)[a-z_]*|kernel\.sem|fs\.mqueue\.[a-z_]+"#),
+    ),
+  )
+
+/// A resolv.conf option such as "ndots:2".
+typealias DnsOption = String(matches(Regex(#"[^\s\x00]+"#)))
+
 class Service {
   hooks: LifecycleHooks?
   image: ImageReference
@@ -542,6 +643,42 @@ class Service {
 
   /// Extra /etc/hosts entries. "host-gateway" maps to the host's gateway address.
   extraHosts: Listing<ExtraHost>(isDistinctBy((h) -> Pair(h.hostname, h.address)))?
+
+  /// Signal that asks the container to stop. Omit for the image's signal, or SIGTERM.
+  stopSignal: Signal?
+
+  /// How long a stop waits after `stopSignal` before killing the container, in
+  /// whole seconds. Omit for the engine default (10 seconds).
+  stopGracePeriod: Duration(this >= 0.s, this <= 2147483647.s, this.toUnit("s").value % 1 == 0)?
+
+  /// Resource limits by name. A single number sets both the soft and hard limit.
+  ulimits: Mapping<UlimitName, Int(this >= -1) | Ulimit>?
+
+  /// Namespaced kernel parameters. `net.*` cannot be set with
+  /// `networkMode = "host"` or `networkOwner`, which share another network namespace.
+  sysctls: Mapping<SysctlName, Arg(!isEmpty)>(
+    (networkMode != "host" && networkOwner == null)
+      || toMap().keys.every((k) -> !k.startsWith("net.")),
+  )?
+
+  /// Allocate a pseudo-terminal.
+  tty: Boolean?
+
+  /// Keep standard input open.
+  stdinOpen: Boolean?
+
+  /// Size of /dev/shm, for example `256.mib`.
+  shmSize: DataSize(this >= 1.b)?
+
+  /// DNS servers. Like `dnsSearch` and `dnsOptions`, cannot be combined with
+  /// `networkMode = "host"` or `networkOwner`.
+  dns: Listing<IpAddress>(isDistinct, networkMode != "host", networkOwner == null)?
+
+  /// DNS search domains.
+  dnsSearch: Listing<Hostname>(isDistinct, networkMode != "host", networkOwner == null)?
+
+  /// resolv.conf options.
+  dnsOptions: Listing<DnsOption>(isDistinct, networkMode != "host", networkOwner == null)?
 
   /// Container log driver and rotation. Omit for the engine default.
   logging: Logging?

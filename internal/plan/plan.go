@@ -637,6 +637,7 @@ func diffConfigsChecked(name string, svc *config.Service, live *orchestrator.Liv
 	}
 
 	diffs = append(diffs, diffProcessFields(svc, live)...)
+	diffs = append(diffs, diffRuntimeFields(svc, live, gotHash == wantHash)...)
 
 	// user_labels — only check keys present in desired config.
 	// Live-only labels are skipped: they may be image-level labels baked into

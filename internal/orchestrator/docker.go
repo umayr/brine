@@ -14,7 +14,6 @@ import (
 	"strconv"
 	"strings"
 	"sync"
-	"time"
 
 	dockertypes "github.com/docker/docker/api/types"
 	"github.com/docker/docker/api/types/container"
@@ -426,6 +425,12 @@ func (d *DockerEngine) startService(ctx context.Context, name string, svc *confi
 	}
 	containerCfg.WorkingDir = svc.WorkingDir
 	containerCfg.Hostname = svc.NormalizedHostname()
+	containerCfg.StopSignal = svc.StopSignal
+	if g := svc.StopGracePeriod; g != nil {
+		seconds := int(*g)
+		containerCfg.StopTimeout = &seconds
+	}
+	containerCfg.Tty, containerCfg.OpenStdin = svc.TTY, svc.StdinOpen
 	if svc.HealthCheck != nil {
 		containerCfg.Healthcheck = toDockerHealthCheck(svc.HealthCheck)
 	}
@@ -443,6 +448,8 @@ func (d *DockerEngine) startService(ctx context.Context, name string, svc *confi
 		hostResources.PidsLimit = &pids
 	}
 
+	hostResources.Ulimits = dockerUlimits(svc)
+
 	hostCfg := &container.HostConfig{
 		Privileged:    svc.Privileged,
 		PortBindings:  portBindings,
@@ -458,6 +465,14 @@ func (d *DockerEngine) startService(ctx context.Context, name string, svc *confi
 		ReadonlyRootfs: svc.ReadOnlyRootFilesystem,
 		GroupAdd:       groupEntries(svc),
 		ExtraHosts:     extraHostEntries(svc),
+
+		Sysctls:    maps.Clone(svc.Sysctls),
+		DNS:        svc.NormalizedDNS(),
+		DNSSearch:  svc.DNSSearch,
+		DNSOptions: svc.DNSOptions,
+	}
+	if svc.ShmSize != nil {
+		hostCfg.ShmSize = *svc.ShmSize
 	}
 	if l := svc.Logging; l != nil {
 		hostCfg.LogConfig = container.LogConfig{Type: l.Driver, Config: l.Options()}
@@ -543,8 +558,9 @@ func (d *DockerEngine) startService(ctx context.Context, name string, svc *confi
 
 func (d *DockerEngine) StopService(ctx context.Context, name string) error {
 	logger.Debug("stopping service", "service", name)
-	timeout := int(10 * time.Second / time.Second)
-	err := d.cli.ContainerStop(ctx, name, container.StopOptions{Timeout: &timeout})
+	// No timeout: the engine waits for the container's own stop grace period
+	// (10 seconds when none was set).
+	err := d.cli.ContainerStop(ctx, name, container.StopOptions{})
 	if client.IsErrNotFound(err) || errdefs.IsNotModified(err) {
 		return nil
 	}
@@ -770,7 +786,26 @@ func (d *DockerEngine) InspectConfig(ctx context.Context, name string) (*LiveCon
 	}
 	sortedTmpfs(tmpfs)
 
+	ulimits := map[string]config.Ulimit{}
+	for _, u := range info.HostConfig.Resources.Ulimits {
+		if u != nil {
+			ulimits[u.Name] = config.Ulimit{Soft: u.Soft, Hard: u.Hard}
+		}
+	}
+
 	return &LiveConfig{
+		StopSignal:   info.Config.StopSignal,
+		StopTimeout:  info.Config.StopTimeout,
+		Ulimits:      ulimits,
+		Sysctls:      maps.Clone(info.HostConfig.Sysctls),
+		SysctlsKnown: true,
+		TTY:          info.Config.Tty,
+		StdinOpen:    info.Config.OpenStdin,
+		ShmSize:      info.HostConfig.ShmSize,
+		DNS:          slices.Clone(info.HostConfig.DNS),
+		DNSSearch:    slices.Clone(info.HostConfig.DNSSearch),
+		DNSOptions:   slices.Clone(info.HostConfig.DNSOptions),
+
 		HostConfigKnown: true,
 		Privileged:      info.HostConfig.Privileged,
 		HasTmpfs:        len(tmpfs) > 0,
@@ -874,6 +909,12 @@ func (d *DockerEngine) Logs(ctx context.Context, name string, opts LogOptions, w
 	if opts.Tail > 0 {
 		tailStr = strconv.Itoa(opts.Tail)
 	}
+	// A container with a TTY has one raw stream; without one the engine
+	// multiplexes stdout and stderr.
+	info, err := d.cli.ContainerInspect(ctx, name)
+	if err != nil {
+		return fmt.Errorf("logs %s: %w", name, err)
+	}
 	rc, err := d.cli.ContainerLogs(ctx, name, container.LogsOptions{
 		ShowStdout: true,
 		ShowStderr: true,
@@ -886,7 +927,11 @@ func (d *DockerEngine) Logs(ctx context.Context, name string, opts LogOptions, w
 		return fmt.Errorf("logs %s: %w", name, err)
 	}
 	defer rc.Close()
-	_, err = stdcopy.StdCopy(w, w, rc)
+	if info.Config != nil && info.Config.Tty {
+		_, err = io.Copy(w, rc)
+	} else {
+		_, err = stdcopy.StdCopy(w, w, rc)
+	}
 	return err
 }
 

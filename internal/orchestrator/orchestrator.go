@@ -74,6 +74,20 @@ type LiveConfig struct {
 	NoNewPrivileges bool              `json:",omitempty"` // no-new-privileges security option
 	Hostname        string            `json:",omitempty"` // as configured; engines report the ID prefix when none was set
 
+	// Runtime fields, as inspected. The plan compares them when the desired
+	// service sets them.
+	StopSignal   string                   `json:",omitempty"` // as reported; may come from the image
+	StopTimeout  *int                     `json:",omitempty"` // seconds
+	Ulimits      map[string]config.Ulimit `json:",omitempty"` // by lower-case name without RLIMIT_
+	Sysctls      map[string]string        `json:",omitempty"`
+	SysctlsKnown bool                     `json:",omitempty"` // Docker only: Podman's inspect does not report sysctls
+	TTY          bool                     `json:",omitempty"`
+	StdinOpen    bool                     `json:",omitempty"`
+	ShmSize      int64                    `json:",omitempty"` // bytes
+	DNS          []string                 `json:",omitempty"`
+	DNSSearch    []string                 `json:",omitempty"`
+	DNSOptions   []string                 `json:",omitempty"`
+
 	// InspectedName is authoritative SDK evidence, never the requested lookup.
 	// Keep legacy serialized preview/hash representations unchanged.
 	InspectedName string `json:"-"`

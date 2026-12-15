@@ -142,7 +142,13 @@ func TestAdapterLogSinceWire(t *testing.T) {
 		return contextResponse(r, 200, ""), nil
 	})
 	var dockerSince string
-	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { dockerSince = r.URL.Query().Get("since") }))
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if strings.HasSuffix(r.URL.Path, "/json") {
+			_, _ = io.WriteString(w, `{"Config":{}}`)
+			return
+		}
+		dockerSince = r.URL.Query().Get("since")
+	}))
 	defer server.Close()
 	cli, err := client.NewClientWithOpts(client.WithHost(server.URL), client.WithVersion("1.43"))
 	if err != nil {
