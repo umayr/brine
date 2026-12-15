@@ -3,6 +3,7 @@
 package integration
 
 import (
+	"encoding/json"
 	"fmt"
 	"os/exec"
 	"path/filepath"
@@ -56,13 +57,8 @@ func TestDillSecurityFields(t *testing.T) {
 	f.write(t, `
       capDrop { "NET_RAW"; "MKNOD" }
       noNewPrivileges = true`)
-	// Podman's inspect cannot be compared with capDrop, so only the config hash shows it there.
-	wantDrift := `"capDrop"`
-	if env.engine == "podman" {
-		wantDrift = `"config_hash"`
-	}
-	if out := plan(); !strings.Contains(out, wantDrift) {
-		t.Fatalf("expected %s drift: %s", wantDrift, out)
+	if out := plan(); !strings.Contains(out, `"capDrop"`) {
+		t.Fatalf("expected capDrop drift: %s", out)
 	}
 	runDill(t, true, bin, "-f", f.cfg, "--timeout", testTimeout(), "up")
 	second := f.containerID(t)
@@ -105,4 +101,61 @@ func TestDillSecurityFields(t *testing.T) {
 		t.Fatal("fields not removed")
 	}
 	assertNoopPlan(t, bin, f.cfg, 1)
+}
+
+// A container that keeps Dill's labels, config hash included, but was recreated
+// by hand with other capabilities shows field drift on both engines.
+func TestDillCapabilityHostDrift(t *testing.T) {
+	env := integrationEnv(t)
+	root := repoRoot(t)
+	bin := dillBinary(t, root)
+	f := processFixture{root: root, engine: env.engine, cfg: filepath.Join(t.TempDir(), "compose.pkl"),
+		stack: fmt.Sprintf("dill-it-%s-capdrift-%d", env.engine, time.Now().UnixNano())}
+	cleanupStack(t, bin, f.cfg, f.stack)
+	name := f.stack + "_app"
+	inspect := func(format string) string {
+		return runEngine(t, env.engine, "inspect", "--format", format, name)
+	}
+
+	for _, tc := range []struct {
+		body          string
+		same, changed []string // engine flags equivalent to body, and not
+		field         string
+	}{
+		{`capDrop { "CHOWN" }`, []string{"--cap-drop", "CHOWN"}, []string{"--cap-drop", "KILL"}, "capDrop"},
+		{`capDrop { "CHOWN" }`, []string{"--cap-drop", "CHOWN"}, nil, "capDrop"},
+		{`capDrop { "ALL" }; capAdd { "CHOWN"; "NET_ADMIN" }`,
+			[]string{"--cap-drop", "ALL", "--cap-add", "CHOWN", "--cap-add", "NET_ADMIN"},
+			[]string{"--cap-drop", "ALL", "--cap-add", "NET_ADMIN"}, "capAdd"},
+	} {
+		f.write(t, tc.body)
+		runDill(t, true, bin, "-f", f.cfg, "--timeout", testTimeout(), "up")
+		assertNoopPlan(t, bin, f.cfg, 1)
+		// Recorded for the adapter's unit test payloads.
+		t.Logf("%s: %s", tc.body, inspect(`{"BoundingCaps":{{json .BoundingCaps}},"CapAdd":{{json .HostConfig.CapAdd}},"CapDrop":{{json .HostConfig.CapDrop}}}`))
+
+		var labels map[string]string
+		if err := json.Unmarshal([]byte(inspect("{{json .Config.Labels}}")), &labels); err != nil {
+			t.Fatal(err)
+		}
+		recreate := func(flags []string) string {
+			runEngine(t, env.engine, "rm", "-f", name)
+			args := []string{"run", "-d", "--name", name, "--network", f.stack, "--network-alias", "app"}
+			for k, v := range labels {
+				args = append(args, "--label", k+"="+v)
+			}
+			args = append(append(args, flags...), "docker.io/library/busybox:1.36", "sleep", "300")
+			runEngine(t, env.engine, args...)
+			return runDill(t, false, bin, "-f", f.cfg, "plan", "--format", "json")
+		}
+		if out := recreate(tc.same); strings.Contains(out, `"capDrop"`) || strings.Contains(out, `"capAdd"`) {
+			t.Fatalf("%s: equivalent container reports capability drift: %s", tc.body, out)
+		}
+		out := recreate(tc.changed)
+		if !strings.Contains(out, `"`+tc.field+`"`) || strings.Contains(out, `"config_hash"`) {
+			t.Fatalf("%s: expected only inspected %s drift for %v: %s", tc.body, tc.field, tc.changed, out)
+		}
+		runDill(t, true, bin, "-f", f.cfg, "--timeout", testTimeout(), "up")
+		assertNoopPlan(t, bin, f.cfg, 1)
+	}
 }

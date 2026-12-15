@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"net/http"
 	"reflect"
+	"slices"
 	"strings"
 	"testing"
 
@@ -108,7 +109,7 @@ func TestSecurityFieldInspect(t *testing.T) {
 		}
 	}
 	podmanContainer := `{"Id":"cid","Image":"img","ImageName":"busybox","Name":"app","Config":{"Image":"busybox"},"NetworkSettings":{},
-	  "HostConfig":{"CapDrop":["ALL"],"SecurityOpt":["no-new-privileges"],"PidMode":"host"}}`
+	  "HostConfig":{"SecurityOpt":["no-new-privileges"],"PidMode":"host"}}`
 	podman := guardrailAdapterRaw(t, "podman", contextTransport(func(r *http.Request) (*http.Response, error) {
 		if strings.Contains(r.URL.Path, "/images/") {
 			return contextResponse(r, 200, `{"Id":"img","Os":"linux","Architecture":"amd64"}`), nil
@@ -119,7 +120,7 @@ func TestSecurityFieldInspect(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if live.CapDrop != nil || live.CapDropKnown || !live.NoNewPrivileges || live.PIDMode != "host" {
+	if !live.NoNewPrivileges || live.PIDMode != "host" {
 		t.Errorf("podman: %+v", live)
 	}
 	// Absent or other options are not no-new-privileges.
@@ -192,5 +193,58 @@ func TestPodmanInspectNormalizesCapAdd(t *testing.T) {
 	live, err := podman.InspectConfig(context.Background(), "app")
 	if err != nil || !reflect.DeepEqual(live.CapAdd, []string{"NET_ADMIN"}) {
 		t.Fatalf("CapAdd = %v, %v", live.CapAdd, err)
+	}
+}
+
+// Payloads are trimmed rootless Podman 4.9.3 inspect output from CI.
+func TestPodmanInspectCapabilitySets(t *testing.T) {
+	defaults := []string{"CHOWN", "DAC_OVERRIDE", "FOWNER", "FSETID", "KILL", "NET_BIND_SERVICE", "SETFCAP", "SETGID", "SETPCAP", "SETUID", "SYS_CHROOT"}
+	for name, tc := range map[string]struct {
+		fields   string
+		bounding []string // nil with unknown false means everything was dropped
+		unknown  bool
+	}{
+		"drop one default": {
+			fields:   `"BoundingCaps":["CAP_DAC_OVERRIDE","CAP_FOWNER","CAP_FSETID","CAP_KILL","CAP_NET_BIND_SERVICE","CAP_SETFCAP","CAP_SETGID","CAP_SETPCAP","CAP_SETUID","CAP_SYS_CHROOT"],"HostConfig":{"CapAdd":[],"CapDrop":["CAP_CHOWN"]}`,
+			bounding: defaults[1:],
+		},
+		"drop ALL and add": {
+			fields:   `"BoundingCaps":["CAP_CHOWN","CAP_NET_ADMIN"],"HostConfig":{"CapAdd":["CAP_NET_ADMIN"],"CapDrop":["CAP_DAC_OVERRIDE","CAP_FOWNER","CAP_FSETID","CAP_KILL","CAP_NET_BIND_SERVICE","CAP_SETFCAP","CAP_SETGID","CAP_SETPCAP","CAP_SETUID","CAP_SYS_CHROOT"]}`,
+			bounding: []string{"CHOWN", "NET_ADMIN"},
+		},
+		"drop ALL": {
+			fields: `"BoundingCaps":null,"HostConfig":{"CapAdd":[],"CapDrop":["CAP_CHOWN","CAP_DAC_OVERRIDE","CAP_FOWNER","CAP_FSETID","CAP_KILL","CAP_NET_BIND_SERVICE","CAP_SETFCAP","CAP_SETGID","CAP_SETPCAP","CAP_SETUID","CAP_SYS_CHROOT"]}`,
+		},
+		"privileged": {fields: `"BoundingCaps":["CAP_CHOWN"],"HostConfig":{"Privileged":true,"CapAdd":[],"CapDrop":[]}`, unknown: true},
+		"image capability label": {
+			fields:  `"BoundingCaps":["CAP_CHOWN"],"Config":{"Labels":{"io.containers.capabilities":"CHOWN"}},"HostConfig":{"CapAdd":[],"CapDrop":["CAP_KILL"]}`,
+			unknown: true,
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			body := `{"Id":"cid","Image":"img","ImageName":"busybox","Name":"app","NetworkSettings":{},`
+			if !strings.Contains(tc.fields, `"Config"`) {
+				body += `"Config":{"Image":"busybox"},`
+			}
+			engine := guardrailAdapterRaw(t, "podman", contextTransport(func(r *http.Request) (*http.Response, error) {
+				if strings.Contains(r.URL.Path, "/images/") {
+					return contextResponse(r, 200, `{"Id":"img","Os":"linux","Architecture":"amd64"}`), nil
+				}
+				return contextResponse(r, 200, body+tc.fields+`}`), nil
+			}))
+			live, err := engine.InspectConfig(context.Background(), "app")
+			if err != nil {
+				t.Fatal(err)
+			}
+			if tc.unknown {
+				if live.CapSets != nil || live.CapDrop != nil || live.CapDropKnown {
+					t.Fatalf("want unknown, got %+v %v %v", live.CapSets, live.CapDrop, live.CapDropKnown)
+				}
+				return
+			}
+			if !live.CapDropKnown || live.CapSets == nil || !slices.Equal(live.CapSets.Bounding, tc.bounding) || !slices.Equal(live.CapSets.Default, defaults) {
+				t.Fatalf("CapSets = %+v, CapDropKnown = %v", live.CapSets, live.CapDropKnown)
+			}
+		})
 	}
 }

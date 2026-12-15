@@ -427,6 +427,11 @@ func diffConfigs(name string, svc *config.Service, live *orchestrator.LiveConfig
 }
 func diffConfigsChecked(name string, svc *config.Service, live *orchestrator.LiveConfig, localImageID, stackName, target string, secrets []config.ResolvedSecret) ([]FieldDiff, error) {
 	var diffs []FieldDiff
+	if live.CapSets != nil {
+		restated := *live
+		restated.CapAdd, restated.CapDrop = podmanCapDiff(svc, live.CapSets)
+		live = &restated
+	}
 
 	wantHash, err := config.SecretServiceConfigHash(stackName, name, svc, target, secrets)
 	if err != nil {
@@ -1001,9 +1006,9 @@ func diffProcessFields(svc *config.Service, live *orchestrator.LiveConfig) []Fie
 	if want := svc.NormalizedGroups(); !stringSetsEqual(want, live.GroupAdd) {
 		diffs = append(diffs, FieldDiff{Field: "groupAdd", Before: strings.Join(sortedStrings(live.GroupAdd), ","), After: strings.Join(want, ",")})
 	}
-	// Docker reports the dropped capabilities as given; Podman does not (see
-	// CapDropKnown), so capDrop changes there are caught by config_hash. The
-	// security option and PID mode are reported as given by both.
+	// Docker reports the dropped capabilities as given; Podman's are restated by
+	// podmanCapDiff. CapDropKnown is false where neither is possible, leaving
+	// config_hash. The security option and PID mode are reported as given.
 	if want := svc.NormalizedCapDrop(); live.CapDropKnown && !slices.Equal(want, live.CapDrop) {
 		diffs = append(diffs, FieldDiff{Field: "capDrop", Before: strings.Join(live.CapDrop, ","), After: strings.Join(want, ",")})
 	}
