@@ -17,7 +17,7 @@ Legacy checksum and unverified-download environment variables now fail explicitl
 ## Published URLs and migration
 
 The README and `examples/remote/compose.pkl` reference
-`package://pkg.ushd.ca/dill@0.21.0#/dill.pkl`. 0.19.0 was the first package
+`package://pkg.ushd.ca/dill@0.22.0#/dill.pkl`. 0.19.0 was the first package
 with the object-only schema (older packages use the removed string forms);
 0.20.0 adds constraints on every identifier field. For the earlier 0.5.0 package, the public endpoint initially
 returned HTTP 404 for metadata and its checksum, even though the registry
