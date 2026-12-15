@@ -244,7 +244,7 @@ func TestNormalizeNetworkMode(t *testing.T) {
 	}
 }
 
-func TestDiffConfigs_redactsSensitiveEnv(t *testing.T) {
+func TestDiffConfigs_redactsEveryEnvValue(t *testing.T) {
 	svc := &config.Service{
 		Image: "busybox:1.36",
 		Environment: map[string]string{
@@ -274,8 +274,8 @@ func TestDiffConfigs_redactsSensitiveEnv(t *testing.T) {
 			}
 		case "env.PUBLIC":
 			seenPublic = true
-			if d.Before != "old-value" || d.After != "new-value" {
-				t.Fatalf("public diff unexpectedly changed: %+v", d)
+			if d.Before != "[redacted]" || d.After != "[redacted]" {
+				t.Fatalf("public diff not redacted: %+v", d)
 			}
 		}
 	}
@@ -442,8 +442,8 @@ func TestDiffConfigs_externalVolumeMatches(t *testing.T) {
 	}
 }
 
-// A rotated environment value must produce an update even when the key is
-// sensitive and its diff is redacted; the diff never shows either value.
+// A rotated environment value must produce an update even though its diff is
+// redacted; the diff never shows either value.
 func TestDiffConfigs_rotatedSensitiveEnvUpdatesWithoutValues(t *testing.T) {
 	svc := &config.Service{Image: "busybox:1.36", Environment: map[string]string{"APP_TOKEN": "fake-env-value-2"}}
 	live := &orchestrator.LiveConfig{Image: "busybox:1.36", Env: map[string]string{"APP_TOKEN": "fake-env-value-1"}}

@@ -56,10 +56,8 @@ func TestPlanTextAlignsLongFieldNames(t *testing.T) {
 		}
 		columns := make(map[string]int)
 		for _, line := range strings.Split(out, "\n") {
-			for field, value := range map[string]string{
-				"env.MODE": "short-value", "env.APPLICATION_LOG_LEVEL": "long-value",
-			} {
-				if strings.Contains(line, field+" ") && strings.HasSuffix(line, "[unset] → "+value) {
+			for _, field := range []string{"env.MODE", "env.APPLICATION_LOG_LEVEL"} {
+				if strings.Contains(line, field+" ") && strings.HasSuffix(line, "[unset] → [redacted]") {
 					columns[field] = strings.Index(line, "[unset]")
 				}
 			}
@@ -70,7 +68,7 @@ func TestPlanTextAlignsLongFieldNames(t *testing.T) {
 	})
 }
 
-func TestPlanDiffTextKeepsMultilineValuesOnOneLine(t *testing.T) {
+func TestPlanDiffTextRedactsMultilineEnvValues(t *testing.T) {
 	cfg := testConfig()
 	cfg.Services["web"].Environment = map[string]string{"MESSAGE": "first line\nsecond line"}
 	engine := newFakeEngine()
@@ -85,7 +83,7 @@ func TestPlanDiffTextKeepsMultilineValuesOnOneLine(t *testing.T) {
 				if exitCodeFor(err) != tc.exit {
 					t.Fatalf("got exit %d (%v), want %d", exitCodeFor(err), err, tc.exit)
 				}
-				if !strings.Contains(out, `"first line\nsecond line"`) || strings.Contains(out, "\nsecond line") ||
+				if !strings.Contains(out, "env.MESSAGE      [unset] → [redacted]") || strings.Contains(out, "second line") ||
 					!strings.Contains(out, "Plan: 0 to create, 1 to recreate, 0 to remove, 0 unchanged.\n") {
 					t.Fatalf("expected a single-line environment diff and one recreation, got:\n%s", out)
 				}

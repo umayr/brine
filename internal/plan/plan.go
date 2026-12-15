@@ -469,12 +469,10 @@ func diffConfigsChecked(name string, svc *config.Service, live *orchestrator.Liv
 	for k, want := range svc.Environment {
 		got, exists := live.Env[k]
 		if !exists || want != got {
-			before, after := got, want
+			// Values are never rendered: keys and change kind only.
+			before, after := redactValue(got), redactValue(want)
 			if !exists {
 				before = "[unset]"
-			}
-			if isSensitiveKey(k) {
-				before, after = redactValue(got), redactValue(want)
 			}
 			diffs = append(diffs, FieldDiff{Field: "env." + k, Before: before, After: after})
 		}
@@ -747,16 +745,6 @@ func formatResourceValue(field string, value int64) string {
 		return strings.TrimRight(strings.TrimRight(fmt.Sprintf("%d.%09d", value/1_000_000_000, value%1_000_000_000), "0"), ".")
 	}
 	return strconv.FormatInt(value, 10)
-}
-
-func isSensitiveKey(key string) bool {
-	k := strings.ToUpper(key)
-	for _, marker := range []string{"PASSWORD", "PASSWD", "SECRET", "TOKEN", "API_KEY", "ACCESS_KEY", "PRIVATE_KEY", "CREDENTIAL"} {
-		if strings.Contains(k, marker) {
-			return true
-		}
-	}
-	return false
 }
 
 func redactValue(v string) string {

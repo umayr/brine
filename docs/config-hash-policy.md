@@ -110,7 +110,7 @@ values. Sentinel tests: `cmd/dill/secret_sentinel_test.go`,
 | `dill.config-hash` label | `orchestrator/docker.go:395-403`, `podman.go:275-283` | no | **yes**: SHA-256 over the payload, which includes environment values |
 | `dill.down-hooks-sha256`, `dill.secret-enabled`, broker labels | same, `secrets.go:11`, `broker_secrets.go:13-15` | no | hooks digest covers hook commands, not env |
 | user `labels` | same (`svc.Labels`) | operator's own values, by design | in the config hash |
-| `plan`/`diff` text and JSON | `plan/plan.go:440-451`, `:470-482`, `plan/render.go` | env values shown for keys **not** matching `PASSWORD`, `PASSWD`, `SECRET`, `TOKEN`, `API_KEY`, `ACCESS_KEY`, `PRIVATE_KEY`, `CREDENTIAL`; those are `[redacted]` | `config_hash` diff prints the live label hash and the desired hash |
+| `plan`/`diff` text and JSON | `plan/plan.go` (`diffConfigs` env loop), `plan/render.go` | no: every env value is `[redacted]` (empty stays empty; a key missing live shows `[unset]`), whatever the key name | `config_hash` diff prints the live label hash and the desired hash |
 | `dill config` | `cmd/dill/config.go` | yes, evaluated environment as written (documented dump) | no |
 | `validate`, CLI errors | `cmd/dill/misc.go`, `config/loader.go` | Pkl type errors quote the offending value and source line | no |
 | debug logs (`-v`..`-vvv`) | `internal/log/log.go`; 36 call sites | only through error text, as above; keys are on a reviewed list | no |
