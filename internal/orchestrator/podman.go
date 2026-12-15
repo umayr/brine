@@ -17,6 +17,7 @@ import (
 
 	nettypes "github.com/containers/common/libnetwork/types"
 	"github.com/containers/image/v5/manifest"
+	"github.com/containers/podman/v5/libpod/define"
 	"github.com/containers/podman/v5/pkg/bindings"
 	"github.com/containers/podman/v5/pkg/bindings/containers"
 	"github.com/containers/podman/v5/pkg/bindings/images"
@@ -889,12 +890,13 @@ func (p *PodmanEngine) InspectConfig(ctx context.Context, name string) (*LiveCon
 			return nil, err
 		}
 	}
+	capSets, capDrop := podmanCapabilities(data)
 	live := &LiveConfig{
 		HostConfigKnown: data.Config != nil && data.HostConfig != nil,
 		ReadOnlyRootFS:  readOnly,
-		// CapDrop is left unset: Podman reports the default capabilities that
-		// end up dropped, not the request ("ALL" becomes a list, and dropping a
-		// capability that is not a default is not listed), so it is not comparable.
+		CapDrop:         capDrop,
+		CapDropKnown:    capSets != nil,
+		CapSets:         capSets,
 		NoNewPrivileges: noNewPrivileges,
 		Hostname:        hostname,
 		GroupAdd:        groupAdd,
@@ -936,6 +938,31 @@ func (p *PodmanEngine) InspectConfig(ctx context.Context, name string) (*LiveCon
 	}
 	p.readRuntimeFields(data, live)
 	return live, nil
+}
+
+// podmanCapabilities returns the sets behind Podman's reported CapAdd and
+// CapDrop, and the latter. Both are nil where the sets do not reflect the
+// request: a privileged container ignores capDrop, and an image with the
+// io.containers.capabilities label can replace the default set.
+func podmanCapabilities(data *define.InspectContainerData) (*CapabilitySets, []string) {
+	if data.Config == nil || data.HostConfig == nil || data.HostConfig.Privileged {
+		return nil, nil
+	}
+	if _, labelled := data.Config.Labels["io.containers.capabilities"]; labelled {
+		return nil, nil
+	}
+	bounding := normalizeCaps(data.BoundingCaps)
+	added, dropped := normalizeCaps(data.HostConfig.CapAdd), normalizeCaps(data.HostConfig.CapDrop)
+	// added = bounding - default and dropped = default - bounding, which gives
+	// back the default set the engine compared against (its containers.conf).
+	defaults := slices.Clone(dropped)
+	for _, c := range bounding {
+		if !slices.Contains(added, c) {
+			defaults = append(defaults, c)
+		}
+	}
+	slices.Sort(defaults)
+	return &CapabilitySets{Bounding: bounding, Default: defaults}, dropped
 }
 
 func (p *PodmanEngine) EnsureNetwork(ctx context.Context, name string) error {
