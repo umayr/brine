@@ -103,14 +103,21 @@ func replaceInOrder(ctx context.Context, engine orchestrator.Engine, services ma
 	if err != nil {
 		return ids, 0
 	}
-	for n := len(order) - 1; n >= 0; n-- {
-		replacement := saved.Replacements[order[n]]
-		if ctx.Err() != nil {
+	owned := func(replacement prepared.Replacement) bool {
+		live, err := orchestrator.OwnedID(ctx, engine, replacement.ContainerName, saved.Stack, replacement.Service)
+		return err == nil && live == replacement.OldID
+	}
+	// Check every identity before the first mutation, so a stale one found
+	// later cannot leave earlier replacements stopped and removed.
+	for _, replacement := range saved.Replacements {
+		if ctx.Err() != nil || !owned(replacement) {
 			return ids, 0
 		}
-		// Recheck identity immediately before touching the old immutable ID.
-		live, err := orchestrator.OwnedID(ctx, engine, replacement.ContainerName, saved.Stack, replacement.Service)
-		if err != nil || live != replacement.OldID {
+	}
+	for n := len(order) - 1; n >= 0; n-- {
+		replacement := saved.Replacements[order[n]]
+		// Recheck immediately before touching the old immutable ID.
+		if ctx.Err() != nil || !owned(replacement) {
 			return ids, 0
 		}
 		if engine.StopService(ctx, replacement.OldID) != nil || engine.RemoveService(ctx, replacement.OldID) != nil {

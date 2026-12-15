@@ -180,13 +180,13 @@ func TestSavedUpdateReplayStopsAtFirstFailureOrIdentityChange(t *testing.T) {
 		want   []string
 	}{
 		{"stop failure", func(e *orderEngine) { e.failStop["id-mid"] = true }, []string{"stop:id-app", "remove:id-app", "stop:id-mid"}},
-		{"replaced container", func(e *orderEngine) { e.live["app_mid"].ID = "other" }, []string{"stop:id-app", "remove:id-app"}},
+		{"stale second replacement, no stop or remove", func(e *orderEngine) { e.live["app_mid"].ID = "other" }, []string{}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			cfg, e, _ := chainFixture("up")
 			tc.mutate(e)
 			_, started := replaceInOrder(context.Background(), e, cfg.Services, savedChain())
-			if !reflect.DeepEqual(e.mutations, tc.want) || started != 0 {
+			if len(e.mutations) != len(tc.want) || (len(tc.want) > 0 && !reflect.DeepEqual(e.mutations, tc.want)) || started != 0 {
 				t.Fatalf("mutations = %v started=%d", e.mutations, started)
 			}
 		})
