@@ -73,6 +73,12 @@ func TestDillUnchangedStackIsIdempotent(t *testing.T) {
 		t.Log("unpublished container port is skipped: the podman adapter does not support it")
 		unpublished = ""
 	}
+	// Podman before 5 allows one network attachment per service.
+	defaultNet := `new NetworkAttachment { network = "default" }`
+	if env.engine == "podman" {
+		t.Log("the second network attachment is skipped: the CI Podman is older than 5")
+		defaultNet = ""
+	}
 	platform := ""
 	if p := hostPlatform(); p != "" {
 		platform = fmt.Sprintf("platform = %q", p)
@@ -86,6 +92,7 @@ func TestDillUnchangedStackIsIdempotent(t *testing.T) {
 		"@CPUSET@", cpuset,
 		"@INIT@", initField,
 		"@PLATFORM@", platform,
+		"@DEFAULTNET@", defaultNet,
 		"@UNPUBLISHED@", unpublished,
 		"@LOGGING@", logging,
 		"@PORTA@", fmt.Sprint(freeHostPort(t)),
@@ -109,7 +116,7 @@ config {
       restart = "unless-stopped"
       hostname = "vpn-host"
       networks {
-        new NetworkAttachment { network = "default" }
+        @DEFAULTNET@
         new NetworkAttachment { network = "back"; aliases { "vpn-alias"; "vpn-two" } }
       }
       ports {
