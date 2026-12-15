@@ -178,6 +178,24 @@ Create-host-path difference: Compose creates a missing host directory for the sh
 
 Use non-empty argument lists for `command` and `entrypoint`; an `entrypoint` without a `command` is accepted and runs with no arguments: Compose, Docker and Podman all reset the image `CMD` when the entrypoint is overridden, and Dill sends no command in that case. A shell-form `command` string is split into arguments (see above); a shell-form `entrypoint` and explicit empty overrides are not translated. String-to-string label mappings (or `key=value` lists), string `user`, and `restart` values `no`, `always`, `on-failure`, and `unless-stopped` are supported. `on-failure:N` with a non-negative integer `N` becomes `restart = "on-failure"` and `restartRetries = N`; a count on any other policy is an error (see [restart policy](../README.md#restart-policy)). The Swarm `deploy.restart_policy` block is not translated. Quote numeric user IDs and label values.
 
+## Rejected on purpose
+
+The importer fails, with the line (and the key, except for unknown keys: diagnostics never echo input text), instead of approximating these. `cmd/dill-import/rejections_test.go` pins each one, together with the neighbours that do import.
+
+| Compose | Why it fails | Imports instead |
+|---|---|---|
+| `network_mode: container:<name>`, or `service:<x>` where `x` is undeclared, the service itself, or itself a `service:` consumer | A namespace can only belong to one other service in this file, and Dill does not chain them | `network_mode: service:<x>` for a service `x` that owns its network (a VPN sidecar) becomes `networkOwner` |
+| `service:` consumer with `ports`, `networks`, `hostname`, `dns`, `dns_search` or `dns_opt` | The owner holds the namespace, so the consumer cannot set it | Publish ports and attach networks on the owner |
+| `service:` owner with `network_mode: host` or `none`, or privileged | Dill will not share those namespaces | An owner with `cap_add: [NET_ADMIN]` |
+| `service:` consumer that depends on its owner with `service_completed_successfully` or `required: false` | A namespace needs a running, required owner | `service_started` or `service_healthy` |
+| `service_completed_successfully` on a service with `restart` other than `no` | A job that restarts never completes | A prerequisite with `restart: "no"` (or none: Compose's default) |
+| `depends_on` `restart: true` | Dill has no restart propagation between services | `required: false` and every condition above |
+| `depends_on` an undeclared service or the service itself | | |
+| `deploy`, `scale`, `profiles` and other unknown service keys | There is no equivalent, so ignoring them would change what runs | |
+| `entrypoint: ""`, `[]` or `null`, or a shell-string `entrypoint` | Dill cannot reset an image entrypoint or split a string for it | A non-empty list. An entrypoint alone also resets the image `CMD` |
+| `command: ""` or `[]` | An empty command cannot be told apart from a reset | A non-empty list or a shell-form string |
+| Shell-form `command` with an operator, unbalanced quotes or an unquoted `${VAR}` | Compose runs no shell and splits after interpolation | The list form, or the variable inside quotes |
+
 Builds, YAML aliases and anchors, unknown fields and other unsupported syntax
 remain errors. Diagnostics intentionally omit input values; generated output
 can contain secrets and should be protected accordingly.

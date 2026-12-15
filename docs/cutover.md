@@ -50,6 +50,17 @@ stays in the existing volumes.
    containers find their data. Remove the Dill containers first with `dill down`
    if they hold ports the Compose stack needs.
 
+## Run a parallel copy before cutover
+
+A second Dill instance of the same stack can run beside the live one. For local operations Dill keeps no state, lock or journal file of its own: an instance is its project name plus what it owns in the engine. `test/integration/parallel_instance_test.go` runs one source as two projects on Docker and Podman and shows that containers, volumes and networks are disjoint, that `plan` and `down` of one never touch the other, and that Dill writes no file besides your own.
+
+1. **Use a different project name.** Pass `-p copy` (or `--project-name`) on every command, including `down`. Resources are named `<project>_...` and labelled with it.
+2. **Use different host ports.** Edit the copy's `published` ports (the importer rejects `$` in ports, but the Pkl accepts `read("env:PORT").toInt()`), or publish nothing.
+3. **Do not share storage by accident.** Run the copy without `--pin-volumes`: a pinned external volume is the live data, and both stacks would write to it. A managed volume is created empty as `<project>_<key>`; restore a backup into it if needed.
+4. **Do not share names.** A `containerName`, a fixed network `name` or an external network or volume is the same resource in both instances. Remove or rename fixed container names in the copy; share external networks only on purpose.
+5. **Run with its own directory** if you also use `dill lock`, since `dill.lock` sits beside the configuration file. The qualified coordination layout (Linux Docker, opt-in) keeps journals under `--coordination-state-dir`; give each instance its own.
+6. Run `dill -p copy -f copy.pkl plan`, `up`, test, then `dill -p copy -f copy.pkl down`. The live stack is not touched. Volumes of the copy are retained by `down`; remove them yourself.
+
 ## What the report checks
 
 | Kind | Status | Meaning and action |

@@ -9,6 +9,7 @@ import (
 
 type dependencyEdge struct {
 	service   string
+	node      *yaml.Node // the dependency name, for diagnostics
 	condition config.DependencyCondition
 	policy    config.DependencyPolicy
 }
@@ -25,7 +26,7 @@ func parseDependencies(n *yaml.Node) ([]dependencyEdge, error) {
 			return problem(node, "invalid or duplicate dependency name")
 		}
 		seen[name] = true
-		edges = append(edges, dependencyEdge{service: name, condition: condition})
+		edges = append(edges, dependencyEdge{service: name, node: node, condition: condition})
 		return nil
 	}
 	switch n.Kind {

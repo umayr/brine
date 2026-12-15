@@ -29,7 +29,8 @@ var envName = regexp.MustCompile(`^[a-zA-Z_][a-zA-Z0-9_]*$`)
 type service struct {
 	containerName string
 	networkOwner  string
-	networkMode   string // "host" or "none"
+	modeNode      *yaml.Node // the network_mode value, for diagnostics
+	networkMode   string     // "host" or "none"
 	networks      []attachment
 	deps          []dependencyEdge
 	health        *importedHealthcheck
@@ -162,6 +163,9 @@ func ConvertWithOptions(r io.Reader, schema string, opts Options) ([]byte, error
 			return nil, err
 		}
 		services[key.Value] = s
+	}
+	if err := checkReferences(services); err != nil {
+		return nil, err
 	}
 	if err := validateConverted(stack, services, declarations, networks); err != nil {
 		return nil, fmt.Errorf("compose: translated configuration failed Dill runtime validation")
@@ -352,10 +356,11 @@ func parseService(n *yaml.Node, declarations map[string]config.VolumeDeclaration
 		case e == nil && (mode == "host" || mode == "none"):
 			s.networkMode = mode
 		case e != nil || !ok || !serviceName.MatchString(owner):
-			return s, problem(v, "only host, none and same-project service network ownership are supported")
+			return s, problem(v, "network_mode: only host, none and service:<name> of a service in this file are supported")
 		default:
 			s.networkOwner = owner
 		}
+		s.modeNode = v
 	}
 	if s.networks, err = parseServiceNetworks(m["networks"], networks); err != nil {
 		return s, err
@@ -425,6 +430,13 @@ func parseService(n *yaml.Node, declarations map[string]config.VolumeDeclaration
 				return s, problem(p, "unsupported port mapping")
 			}
 			s.ports = append(s.ports, v)
+		}
+	}
+	if s.networkOwner != "" {
+		for _, key := range []string{"ports", "networks"} {
+			if m[key] != nil {
+				return s, problem(m[key], key+" cannot be combined with a service network_mode: the namespace belongs to the owner")
+			}
 		}
 	}
 	if s.networkMode != "" {
