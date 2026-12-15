@@ -521,8 +521,8 @@ func diffConfigsChecked(name string, svc *config.Service, live *orchestrator.Liv
 	// restart policy
 	wantRestart := normalizeRestart(svc.Restart)
 	gotRestart := normalizeRestart(live.RestartPolicy)
-	if wantRestart != gotRestart {
-		diffs = append(diffs, FieldDiff{Field: "restart", Before: live.RestartPolicy, After: svc.Restart})
+	if wantRestart != gotRestart || svc.RetryLimit() != live.RestartRetries {
+		diffs = append(diffs, FieldDiff{Field: "restart", Before: restartDisplay(live.RestartPolicy, live.RestartRetries), After: restartDisplay(svc.Restart, svc.RetryLimit())})
 	}
 
 	// networkMode — treat "", "bridge", "default" as equivalent.
@@ -758,6 +758,14 @@ func redactValue(v string) string {
 		return ""
 	}
 	return "[redacted]"
+}
+
+// restartDisplay renders a policy and its retry limit the way engines spell it.
+func restartDisplay(policy string, retries int) string {
+	if retries == 0 {
+		return policy
+	}
+	return fmt.Sprintf("%s:%d", policy, retries)
 }
 
 func normalizeRestart(r string) string {

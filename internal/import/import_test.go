@@ -51,7 +51,7 @@ func TestConvertAndEvaluate(t *testing.T) {
     command: ["-c", "echo hello"]
     user: "1000:1000"
     labels: {purpose: fixture}
-    restart: on-failure
+    restart: on-failure:3
     depends_on:
       seed: {condition: service_completed_successfully, restart: false}
       worker: {condition: service_healthy, required: true}
@@ -113,6 +113,7 @@ volumes:
 				NetworkOwner        string
 				Entrypoint, Command []string
 				User, Restart       string
+				RestartRetries      int
 				Labels              map[string]string
 				DependsOn           []struct{ Service, Condition string } `json:"dependsOn"`
 				Healthcheck         *struct {
@@ -153,7 +154,7 @@ volumes:
 	if d := result.Config.Volumes["db"]; d.Name != "existing-db" || d.Ownership != "external" || len(seed.Mounts) != 1 || seed.Mounts[0].Type != "volume" || seed.Mounts[0].Volume != "db" || !seed.Mounts[0].ReadOnly {
 		t.Fatalf("incorrect external volume: %+v %+v", d, seed.Mounts)
 	}
-	if len(s.Command) != 2 || s.Command[1] != "echo hello" || len(s.Entrypoint) != 1 || s.Entrypoint[0] != "sh" || s.Restart != "on-failure" || s.Labels["purpose"] != "fixture" || s.User != "1000:1000" {
+	if len(s.Command) != 2 || s.Command[1] != "echo hello" || len(s.Entrypoint) != 1 || s.Entrypoint[0] != "sh" || s.Restart != "on-failure" || s.RestartRetries != 3 || s.Labels["purpose"] != "fixture" || s.User != "1000:1000" {
 		t.Fatalf("incorrect service fields: %+v", s)
 	}
 	if l := result.Config.Services["limits"]; l.MemLimit != 1536<<20 || l.Cpus != 6 || len(l.Cpuset) != 2 || l.Cpuset[0] != "8-15" || l.Cpuset[1] != 5.0 || l.PidsLimit != 256 || !l.Init || !l.Privileged ||
@@ -174,7 +175,10 @@ volumes:
 
 func TestRejectUnsupportedAndAmbiguous(t *testing.T) {
 	for name, input := range map[string]string{
-		"retry count":                   "services: {a: {image: nginx, restart: 'on-failure:3'}}",
+		"retry count on always":         "services: {a: {image: nginx, restart: 'always:3'}}",
+		"negative retry count":          "services: {a: {image: nginx, restart: 'on-failure:-1'}}",
+		"empty retry count":             "services: {a: {image: nginx, restart: 'on-failure:'}}",
+		"non-numeric retry count":       "services: {a: {image: nginx, restart: 'on-failure:many'}}",
 		"unsafe net owner":              "services: {a: {image: test, network_mode: 'container:not-managed'}}",
 		"optional namespace":            "services: {a: {image: test, network_mode: 'service:b', depends_on: {b: {required: false, condition: service_started}}}, b: {image: test}}",
 		"unknown root":                  "services: {}\nnetworks: {}\n",

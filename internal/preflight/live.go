@@ -32,6 +32,7 @@ type liveLeaf struct {
 	Ports           []config.PortBinding  `json:"ports"`
 	Volumes         []config.VolumeMount  `json:"volumes"`
 	RestartPolicy   string                `json:"restartPolicy"`
+	RestartRetries  int                   `json:"restartRetries,omitempty"`
 	UserLabels      map[string]string     `json:"userLabels"`
 	SystemLabels    map[string]string     `json:"systemLabels"`
 	NetworkMode     string                `json:"networkMode"`
@@ -78,7 +79,7 @@ func containerDigest(stack, service, requested string, live *orchestrator.LiveCo
 	leaf := liveLeaf{
 		HostConfigKnown: v.HostConfigKnown, HasDevices: v.HasDevices, HasTmpfs: v.HasTmpfs, Privileged: v.Privileged,
 		PIDMode: v.PIDMode, IPCMode: v.IPCMode, UTSMode: v.UTSMode, CgroupNSMode: v.CgroupNSMode, UserNSMode: v.UserNSMode, UIDMap: v.UIDMap, GIDMap: v.GIDMap,
-		MountsKnown: v.MountsKnown, ID: v.ID, ImageID: image, Environment: v.Env, Ports: v.Ports, Volumes: v.Volumes, RestartPolicy: v.RestartPolicy,
+		MountsKnown: v.MountsKnown, ID: v.ID, ImageID: image, Environment: v.Env, Ports: v.Ports, Volumes: v.Volumes, RestartPolicy: v.RestartPolicy, RestartRetries: v.RestartRetries,
 		UserLabels: v.UserLabels, SystemLabels: v.SystemLabels, NetworkMode: v.NetworkMode, NetworksKnown: v.NetworksKnown, Networks: v.Networks,
 		User: v.User, HealthTest: v.HealthTest, Command: v.Command, CapAdd: v.CapAdd, Init: v.Init, Cpuset: v.Cpuset, Resources: v.Resources,
 	}

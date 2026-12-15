@@ -437,6 +437,10 @@ class Service {
   /// Fixed container name. Defaults to `<stack>_<service>`.
   containerName: EngineName?
   restart: "no" | "always" | "on-failure" | "unless-stopped" = "no"
+  /// Most times the engine restarts a container that exits non-zero. Requires
+  /// `restart = "on-failure"`. Omitted or 0 means no limit. Delay and backoff
+  /// between attempts are the engine's and differ between Docker and Podman.
+  restartRetries: Int(isBetween(0, 2147483647), restart == "on-failure")?
   pullPolicy: "always" | "missing" | "never" = "missing"
   environment: Mapping<EnvName, String>?
   /// Volume, bind and tmpfs mounts. Targets must be distinct. Volume mounts

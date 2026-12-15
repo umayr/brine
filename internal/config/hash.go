@@ -98,25 +98,27 @@ func serviceHashPayload(stackName, name string, svc *Service) ([]byte, error) {
 		Image         string
 		ContainerName string
 		Restart       string
-		Environment   map[string]string
-		Volumes       []hashVolume
-		Ports         []PortBinding
-		Labels        map[string]string
-		Entrypoint    []string `json:",omitempty"`
-		Command       []string
-		NetworkOwner  string `json:",omitempty"`
-		NetworkMode   string
-		Networks      []hashNetwork `json:",omitempty"`
-		HealthCheck   *HealthCheck
-		User          string
-		Init          *bool
-		Conditions    map[string]DependencyCondition `json:",omitempty"`
-		Policies      map[string]DependencyPolicy    `json:",omitempty"`
-		Privileged    bool                           `json:",omitempty"`
-		CapAdd        []string
-		Devices       []Device
-		Cpuset        string
-		Resources     *ResourceLimits `json:"resources,omitempty"`
+		// Omitted when unlimited so existing services keep their hash.
+		RestartRetries int `json:",omitempty"`
+		Environment    map[string]string
+		Volumes        []hashVolume
+		Ports          []PortBinding
+		Labels         map[string]string
+		Entrypoint     []string `json:",omitempty"`
+		Command        []string
+		NetworkOwner   string `json:",omitempty"`
+		NetworkMode    string
+		Networks       []hashNetwork `json:",omitempty"`
+		HealthCheck    *HealthCheck
+		User           string
+		Init           *bool
+		Conditions     map[string]DependencyCondition `json:",omitempty"`
+		Policies       map[string]DependencyPolicy    `json:",omitempty"`
+		Privileged     bool                           `json:",omitempty"`
+		CapAdd         []string
+		Devices        []Device
+		Cpuset         string
+		Resources      *ResourceLimits `json:"resources,omitempty"`
 
 		// Process fields are omitted when unset so existing services keep their hash.
 		ReadOnlyRootFilesystem bool        `json:",omitempty"`
@@ -132,29 +134,30 @@ func serviceHashPayload(stackName, name string, svc *Service) ([]byte, error) {
 
 		Hostname string `json:",omitempty"`
 	}{
-		Name:          name,
-		Image:         svc.Image,
-		ContainerName: svc.ContainerName,
-		Restart:       svc.Restart,
-		Environment:   svc.Environment,
-		Volumes:       hashVolumes,
-		Ports:         ports,
-		Labels:        svc.Labels,
-		Entrypoint:    svc.Entrypoint,
-		Command:       svc.Command,
-		NetworkOwner:  svc.NetworkOwner,
-		NetworkMode:   svc.NetworkMode,
-		Networks:      hashNetworks,
-		HealthCheck:   svc.HealthCheck,
-		User:          svc.User,
-		Init:          svc.Init,
-		Conditions:    svc.Conditions,
-		Policies:      svc.Policies,
-		Privileged:    svc.Privileged,
-		CapAdd:        hashCapAdd,
-		Devices:       hashDevices,
-		Cpuset:        string(svc.Cpuset),
-		Resources:     resourcePtr,
+		Name:           name,
+		Image:          svc.Image,
+		ContainerName:  svc.ContainerName,
+		Restart:        svc.Restart,
+		RestartRetries: svc.RetryLimit(),
+		Environment:    svc.Environment,
+		Volumes:        hashVolumes,
+		Ports:          ports,
+		Labels:         svc.Labels,
+		Entrypoint:     svc.Entrypoint,
+		Command:        svc.Command,
+		NetworkOwner:   svc.NetworkOwner,
+		NetworkMode:    svc.NetworkMode,
+		Networks:       hashNetworks,
+		HealthCheck:    svc.HealthCheck,
+		User:           svc.User,
+		Init:           svc.Init,
+		Conditions:     svc.Conditions,
+		Policies:       svc.Policies,
+		Privileged:     svc.Privileged,
+		CapAdd:         hashCapAdd,
+		Devices:        hashDevices,
+		Cpuset:         string(svc.Cpuset),
+		Resources:      resourcePtr,
 
 		ReadOnlyRootFilesystem: svc.ReadOnlyRootFilesystem,
 		GroupAdd:               svc.NormalizedGroups(),
