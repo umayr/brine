@@ -169,7 +169,7 @@ removing a retained network manually. See [lifecycle failures](docs/lifecycle-fa
 
 ### Pin images with `dill.lock`
 
-Run `dill lock --file compose.pkl` beside a trusted project, review the generated sibling `dill.lock`, and commit it with the configuration. Lock generation resolves service **and job** references to registry manifest digests (the index digest for multi-platform images), not engine-local image IDs. Repeating the command preserves matching entries. Use `dill lock --file compose.pkl --update web` to refresh the entry named `web`; review the diff before deploying. Neither command deploys anything. A failed generation leaves the previous lock in place.
+Run `dill -f compose.pkl lock` (`dill lock --file compose.pkl` also works) beside a trusted project, review the generated sibling `dill.lock`, and commit it with the configuration. Lock generation resolves service **and job** references to registry manifest digests (the index digest for multi-platform images), not engine-local image IDs. Repeating the command preserves matching entries. Use `dill -f compose.pkl lock --update web` to refresh the entry named `web`; review the diff before deploying. Neither command deploys anything. A failed generation leaves the previous lock in place.
 
 Configuration loading uses the lock when present and rejects stale, missing, or extra entries. A changed registry tag cannot silently change the selected image, even with `pullPolicy = "always"`. If the pinned digest disappears from the registry and is not available locally under the requested policy, deployment fails; update the lock deliberately rather than expecting a tag fallback. Projects without a lock retain tag-based behavior. Include the lock alongside the entrypoint in every deployment snapshot; deliberately omitting it selects unlocked behavior. A lock pins images, not external volumes, bind contents, or database state.
 
@@ -343,7 +343,7 @@ to normal OS scheduling. A broken/full output may prevent any final/diagnostic.
 |------|---------|
 | `0`  | Success (including `diff` with drift and `doctor` with no issues) |
 | `1`  | Operational failure, `plan`/`doctor` detected drift or issues |
-| `2`  | Invalid configuration or usage error (unknown command, bad flag, unknown service, invalid format) |
+| `2`  | Invalid configuration or usage error (unknown command, bad flag, unknown service, invalid format, `-f -`, duplicate published port). `diagnostics` follows the same split: 2 for rejected configuration, 1 for Pkl evaluation failure |
 
 ## Following an ordinary deployment
 
@@ -500,7 +500,7 @@ dependsOn {
 }
 ```
 
-`Port.target` is 1 to 65535; `published` is 0 to 65535 (0 requests a dynamic host port, omitted leaves the port unpublished); `hostIp` needs `published`. Health check durations are at least 1 ms and `retries` at least 1. The string forms (`"8080:80"`, `"data:/data:ro"`, `test = "cmd"`, string `dependsOn` entries) are not accepted. To reuse a pre-existing or shared volume (for example one Compose created as `<project>_pg-data`), declare it external and mount it by key:
+`Port.target` is 1 to 65535; `published` is 0 to 65535 (0 requests a dynamic host port, omitted leaves the port unpublished); `hostIp` needs `published`. Two services may not publish the same host port and protocol on overlapping addresses (an unset, `0.0.0.0` or `::` address overlaps every address); `validate`, `plan` and `up` reject this before any engine call. Health check durations are at least 1 ms and `retries` at least 1. The string forms (`"8080:80"`, `"data:/data:ro"`, `test = "cmd"`, string `dependsOn` entries) are not accepted. To reuse a pre-existing or shared volume (for example one Compose created as `<project>_pg-data`), declare it external and mount it by key:
 
 ```pkl
 volumes { ["pg-data"] { ownership = "external"; name = "myproject_pg-data" } }

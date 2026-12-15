@@ -16,9 +16,11 @@ import (
 // runLock reserves the output before reading the previous lock, so concurrent
 // updates cannot overwrite one another. A leftover reservation requires manual
 // inspection and removal; it is never assumed to belong to a dead process.
-func runLock(ctx context.Context, args []string) error {
+func runLock(ctx context.Context, opts commandOptions, args []string) error {
 	flags := flag.NewFlagSet("lock", flag.ContinueOnError)
-	file := flags.String("file", "compose.pkl", "configuration file")
+	addConfigFileFlag(flags, &opts)
+	alias := ""
+	flags.Func("file", "configuration file (alias for -f)", func(v string) error { alias = v; return nil })
 	update := flags.String("update", "", "service or job to refresh")
 	if err := flags.Parse(args); err != nil {
 		return usageError{err.Error()}
@@ -26,7 +28,14 @@ func runLock(ctx context.Context, args []string) error {
 	if flags.NArg() != 0 {
 		return usageError{fmt.Sprintf("unexpected arguments: %v", flags.Args())}
 	}
-	cfg, err := config.LoadForImageLock(ctx, *file)
+	file := opts.ConfigFile
+	if alias != "" {
+		if opts.ConfigFileSet && filepath.Clean(opts.ConfigFile) != filepath.Clean(alias) {
+			return usageError{fmt.Sprintf("-f %q and --file %q name different files", opts.ConfigFile, alias)}
+		}
+		file = alias
+	}
+	cfg, err := config.LoadForImageLock(ctx, file)
 	if err != nil {
 		return err
 	}
@@ -49,7 +58,7 @@ func runLock(ctx context.Context, args []string) error {
 			selectedJobs[*update] = true
 		}
 	}
-	path := filepath.Join(filepath.Dir(*file), "dill.lock")
+	path := filepath.Join(filepath.Dir(file), "dill.lock")
 	reservation := path + ".reservation"
 	f, err := os.OpenFile(reservation, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0600)
 	if err != nil {

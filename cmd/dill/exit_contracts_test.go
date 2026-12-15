@@ -43,6 +43,9 @@ var exitInvalidCases = []struct{ name, services, cause string }{
 		["b"] { IMAGE; containerName = "s_a" }`, "conflicts with service"},
 	{"ports-on-host-network", `["a"] { IMAGE }
 		["b"] { IMAGE; networkMode = "host"; ports { new Port { target = 80; published = 80 } } }`, "ports cannot be published"},
+	{"published-port-conflict", `["a"] { IMAGE }
+		["b"] { IMAGE; ports { new Port { target = 80; published = 8080 } } }
+		["c"] { IMAGE; ports { new Port { target = 81; published = 8080; hostIp = "127.0.0.1" } } }`, `services "b" and "c" both publish host port 8080/tcp`},
 }
 
 // forbidEngine fails the test if anything tries to open an engine. With no
@@ -256,7 +259,12 @@ func TestExitContractsUsageErrors(t *testing.T) {
 		{"job --bogus", "job", "", "-bogus"},
 		{"job", "job", "", "exactly one job name"},
 		{"job gone", "job", "", "unknown job"},
+		{"-f - validate", "validate", "", "only validate --stdin"},
+		{"validate -f - --format json", "validate", "", "only validate --stdin"},
+		{"up -f -", "up", "", "only validate --stdin"},
+		{"lock -f -", "lock", "", "only validate --stdin"},
 		{"lock --bogus", "lock", "", "-bogus"},
+		{"lock --file " + path + ".other", "lock", "", "name different files"},
 		{"lock extra", "lock", "", "unexpected arguments"},
 		{"lock --file " + path + " --update gone", "lock", "", "unknown service or job"},
 		{"diagnostics --bogus", "diagnostics", "", "-bogus"},
@@ -324,6 +332,37 @@ func TestValidGraphEngineCalls(t *testing.T) {
 			_, _, err := captureCommand(t, "", func() error { return run([]string{"-f", path, "--quiet", c.command}) })
 			if exitCodeFor(err) != c.exit || !slices.Equal(engine.events, c.want) {
 				t.Fatalf("exit %d, events %v, want %d %v: %v", exitCodeFor(err), engine.events, c.exit, c.want, err)
+			}
+		})
+	}
+}
+
+// lock and diagnostics honor the global -f, so a bad configuration there is
+// classified like any other command's. lock still accepts --file as an alias.
+func TestLockAndDiagnosticsConfigFailures(t *testing.T) {
+	out := filepath.Join(t.TempDir(), "report.tar.gz")
+	cases := []struct {
+		name, body, cause string
+		exit              int
+		args              func(path string) []string
+	}{
+		{"lock/-f/invalid", exitSource(t, exitInvalidCases[0].services), "Invalid configuration.", 2, func(p string) []string { return []string{"-f", p, "lock"} }},
+		{"lock/--file/invalid", exitSource(t, exitInvalidCases[0].services), "Invalid configuration.", 2, func(p string) []string { return []string{"lock", "--file", p} }},
+		{"lock/both-same/invalid", exitSource(t, exitInvalidCases[0].services), "Invalid configuration.", 2, func(p string) []string { return []string{"-f", p, "lock", "--file", p} }},
+		{"lock/evaluator", exitSource(t, `["a"] { image = 42 }`), "Configuration evaluator failed.", 1, func(p string) []string { return []string{"-f", p, "lock"} }},
+		{"diagnostics/invalid", exitSource(t, exitInvalidCases[0].services), "diagnostics configuration unavailable", 2, func(p string) []string { return []string{"-f", p, "diagnostics", "--output", out} }},
+		{"diagnostics/evaluator", exitSource(t, `["a"] { image = 42 }`), "diagnostics configuration unavailable", 1, func(p string) []string { return []string{"-f", p, "diagnostics", "--output", out} }},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			forbidEngine(t)
+			path := filepath.Join(t.TempDir(), "compose.pkl")
+			if err := os.WriteFile(path, []byte(c.body), 0600); err != nil {
+				t.Fatal(err)
+			}
+			_, _, err := captureCommand(t, "", func() error { return run(c.args(path)) })
+			if exitCodeFor(err) != c.exit || !strings.Contains(err.Error(), c.cause) {
+				t.Fatalf("exit %d, want %d with %q: %v", exitCodeFor(err), c.exit, c.cause, err)
 			}
 		})
 	}
