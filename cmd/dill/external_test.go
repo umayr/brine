@@ -36,7 +36,7 @@ func TestExternalCommandDispatch(t *testing.T) {
 	}
 }
 
-func TestExternalCommandCannotOverrideBuiltinsOrStrictMode(t *testing.T) {
+func TestExternalCommandCannotOverrideBuiltins(t *testing.T) {
 	dir := t.TempDir()
 	t.Setenv("PATH", dir)
 	for _, name := range []string{"dill-up", "dill-preflight", "dill-sample"} {
@@ -44,14 +44,10 @@ func TestExternalCommandCannotOverrideBuiltinsOrStrictMode(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	for _, args := range [][]string{{"up"}, {"preflight"}, {"sample", "--secret-target", "target"}, {"../sample"}, {"--engine", "sample"}} {
+	for _, args := range [][]string{{"up"}, {"preflight"}, {"../sample"}, {"--engine", "sample"}} {
 		if _, handled := runExternalCommand(args); handled {
 			t.Errorf("unexpected dispatch for %q", args)
 		}
-	}
-	t.Setenv("DILL_SECRET_POLICY", "configured")
-	if _, handled := runExternalCommand([]string{"sample"}); handled {
-		t.Fatal("strict secret mode dispatched external executable")
 	}
 }
 

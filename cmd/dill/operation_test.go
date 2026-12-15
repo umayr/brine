@@ -315,7 +315,7 @@ func TestOperationRejectsSecrets(t *testing.T) {
 			return nil, nil
 		}
 		result, code, _ := captureOperation(t, "", operationArgs("up", "docker", "--secret-target", "SENTINEL"))
-		if code != 1 || result.Errors[0].Code != "SECRET_UNAVAILABLE" || result.Target != nil || result.Stack != "" {
+		if code != 2 || result.Errors[0].Code != "INVALID_ARGUMENTS" || result.Target != nil || result.Stack != "" {
 			t.Fatalf("%+v code=%d", result, code)
 		}
 		configLoader = old

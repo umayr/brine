@@ -17,7 +17,4 @@ func TestNamedBindingIntentTokenAware(t *testing.T) {
 			t.Fatalf("intent %v got %v", tc.args, got)
 		}
 	}
-	if namedSecretIntent([]string{"up", "-f", "--secret-bindings"}) {
-		t.Fatal("flag-shaped filename became secret flag")
-	}
 }

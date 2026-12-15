@@ -10,31 +10,7 @@ import (
 	"github.com/umayr/dill/internal/orchestrator"
 )
 
-func TestDisabledEntryPointsNoEvaluation(t *testing.T) {
-	fixed := config.ErrSecretUnavailable.Error() + "\n"
-	for _, tc := range []struct {
-		args        []string
-		policy      bool
-		code        int
-		out, stderr string
-	}{
-		{[]string{"up", "--secret-target", "synthetic"}, false, 1, "", fixed},
-		{[]string{"plan", "--proof-file", "/synthetic"}, false, 1, "", fixed},
-		{[]string{"secrets", "check"}, false, 1, secretUnavailableJSON + "\n", ""},
-		{[]string{"up", "--alpha-disposable"}, false, 2, "", "dill: Alpha disposable profile is disabled\n"},
-		{[]string{"up", "--alpha-disposable=false"}, false, 2, "", "dill: Alpha disposable profile is disabled\n"},
-		{[]string{"secret-capabilities"}, false, 1, "", fixed},
-		{[]string{"up"}, true, 1, "", fixed},
-	} {
-		// The static helper panics if the evaluator or engine is accessed.
-		out, stderr, code := secretMain(t, "static", tc.policy, tc.args...)
-		if code != tc.code || out != tc.out || stderr != tc.stderr {
-			t.Fatalf("%v: code=%d out=%q stderr=%q", tc.args, code, out, stderr)
-		}
-	}
-}
-
-func TestDisabledOperationAlphaBeforeEngine(t *testing.T) {
+func TestRemovedOperationOptionsAreInvalidBeforeEngine(t *testing.T) {
 	oldLoader, oldFactory := configLoader, engineFactory
 	defer func() { configLoader, engineFactory = oldLoader, oldFactory }()
 	configLoader = func(context.Context, string) (*config.DillConfig, error) {
@@ -45,15 +21,11 @@ func TestDisabledOperationAlphaBeforeEngine(t *testing.T) {
 		t.Fatal("operation opened engine")
 		return nil, nil
 	}
-	for _, flag := range []string{"--alpha-disposable", "--alpha-disposable=false"} {
+	for _, flag := range []string{"--alpha-disposable", "--alpha-disposable=false", "--secret-target=synthetic", "--secret-bindings=/synthetic", "--proof-file=/synthetic"} {
 		result, code, stderr := captureOperation(t, "", operationArgs("up", "docker", "-p", "test", flag))
-		if code != 2 || result.Outcome != "invalid_input" || result.Effects != "none" || len(result.Errors) != 1 || result.Errors[0].Code != "UNSUPPORTED_OPTIONS" || stderr != "" {
+		if code != 2 || result.Outcome != "invalid_input" || result.Effects != "none" || len(result.Errors) != 1 || result.Errors[0].Code != "INVALID_ARGUMENTS" || stderr != "" {
 			t.Fatalf("%s: result=%+v code=%d stderr=%q", flag, result, code, stderr)
 		}
-	}
-	result, code, stderr := captureOperation(t, "", operationArgs("up", "docker", "-p", "test", "--secret-target", "synthetic"))
-	if code != 1 || result.Outcome != "failed" || result.Effects != "none" || len(result.Errors) != 1 || result.Errors[0].Code != "SECRET_UNAVAILABLE" || stderr != "" {
-		t.Fatalf("secret selector: result=%+v code=%d stderr=%q", result, code, stderr)
 	}
 }
 

@@ -155,8 +155,6 @@ func runRestart(ctx context.Context, opts commandOptions, args []string) error {
 }
 
 func runDirectStart(ctx context.Context, opts commandOptions, args []string, restart bool) (retErr error) {
-	opts, restore := secretCommandOptions(opts, args)
-	defer restore()
 	defer func() {
 		if opts.secretMode() {
 			retErr = fixedSecretError(retErr)

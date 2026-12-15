@@ -3,7 +3,6 @@ package orchestrator
 import (
 	"context"
 	"encoding/json"
-	"errors"
 	"fmt"
 	"io"
 	"maps"
@@ -30,7 +29,6 @@ import (
 	"github.com/umayr/dill/internal/config"
 	"github.com/umayr/dill/internal/coordination"
 	"github.com/umayr/dill/internal/log"
-	"github.com/umayr/dill/internal/secretfile"
 )
 
 type DockerEngine struct {
@@ -228,26 +226,6 @@ func (d *DockerEngine) StartService(ctx context.Context, name string, svc *confi
 		return "", config.ErrSecretUnavailable
 	}
 	return d.startService(ctx, name, svc, stackName, nil, "")
-}
-
-func (d *DockerEngine) StartServiceChecked(ctx context.Context, name string, svc *config.Service, stackName string, req secretfile.Request) (id string, retErr error) {
-	if err := ctx.Err(); err != nil {
-		return "", err
-	}
-	defer func() {
-		if retErr != nil {
-			if ctx.Err() != nil && errors.Is(retErr, ctx.Err()) {
-				retErr = ctx.Err()
-			} else {
-				retErr = config.ErrSecretUnavailable
-			}
-		}
-	}()
-	mounts, err := checkedSecretMounts(ctx, name, svc, stackName, "docker", d.cli.DaemonHost(), req)
-	if err != nil {
-		return "", err
-	}
-	return d.startService(ctx, name, svc, stackName, mounts, req.Target)
 }
 
 func (d *DockerEngine) startService(ctx context.Context, name string, svc *config.Service, stackName string, secrets []config.ResolvedSecret, target string) (string, error) {

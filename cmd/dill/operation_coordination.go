@@ -292,7 +292,7 @@ func (c *operationCoordination) prepare(ctx context.Context, opts commandOptions
 		}
 	}
 	// Shared #79 whole-resource read-only preflight MUST precede every handler,
-	// not merely volume creation or a caller-selected --alpha-disposable flag.
+	// not merely volume creation.
 	// Its wrapper also revalidates before network/container creation and its
 	// strict adapter pins the just-inspected immutable image for actual create.
 	var guarded orchestrator.Engine

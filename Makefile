@@ -49,7 +49,7 @@ integration-test:
 # The offline target must not inherit opt-ins for destructive engine fixtures.
 integration-test-offline:
 	DILL_TEST_ENGINE= DILL_ENGINE= DILL_TEST_ALPHA_COORDINATION= DILL_TEST_ALPHA_OPERATIONS= \
-	DILL_TEST_ALPHA_GUARDRAILS= DILL_TEST_ALPHA_SECRETS= $(INTEGRATION_TEST)
+	DILL_TEST_ALPHA_GUARDRAILS= $(INTEGRATION_TEST)
 
 vet:
 	go vet -tags $(TAGS) ./...

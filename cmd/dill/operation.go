@@ -96,7 +96,7 @@ func runOperationCapabilities(args []string) error {
 // operationOptionsAllowed is deliberately evaluated before config or engine
 // access. Keep this check side-effect free so the support matrix is testable.
 func operationOptionsAllowed(name string, opts commandOptions, noDeps bool, pull string, force bool) bool {
-	if opts.proofRequested() || opts.EnvFile != "" {
+	if opts.EnvFile != "" {
 		return false
 	}
 	if noDeps && name != "up" && name != "start" && name != "restart" {
@@ -192,10 +192,6 @@ func runOperationScoped(ctx context.Context, args []string, managed *operation.M
 	if broker != nil && (!bound || cfgInput == nil || managed == nil || !managed.Valid() || len(args) == 0 || args[0] != "up") {
 		return emit(2, "INVALID_ARGUMENTS", "Invalid broker operation.")
 	}
-	if (!bound && secretInvocation(args)) || (bound && namedSecretIntent(args)) {
-		result.Outcome = "failed"
-		return emit(1, "SECRET_UNAVAILABLE", "Secret configuration or source unavailable.")
-	}
 	var namedInvocation preflight.Invocation
 	if bound {
 		var reason string
@@ -222,7 +218,6 @@ func runOperationScoped(ctx context.Context, args []string, managed *operation.M
 	addTimeoutFlag(fs, &opts)
 	fs.BoolVar(&opts.ForceRecreate, "force-recreate", false, "force recreate containers")
 	fs.BoolVar(&opts.NoPrune, "no-prune", false, "retain omitted services during up")
-	fs.BoolVar(&opts.AlphaDisposable, "alpha-disposable", false, "restrict up to the disposable-volume Alpha profile")
 	contract := fs.String("contract", "", "required operation contract version")
 	format := fs.String("format", "json", "output format: json")
 	noDeps := fs.Bool("no-deps", false, "omit dependencies")
@@ -238,18 +233,12 @@ func runOperationScoped(ctx context.Context, args []string, managed *operation.M
 	if fs.Parse(args[1:]) != nil {
 		return emit(2, "INVALID_ARGUMENTS", "Invalid operation arguments.")
 	}
-	guardrailFlag, alphaRequested := false, false
+	guardrailFlag := false
 	fs.Visit(func(f *flag.Flag) {
-		if f.Name == "no-prune" || f.Name == "alpha-disposable" {
+		if f.Name == "no-prune" {
 			guardrailFlag = true
 		}
-		if f.Name == "alpha-disposable" {
-			alphaRequested = true
-		}
 	})
-	if alphaRequested {
-		return emit(2, "UNSUPPORTED_OPTIONS", "Alpha disposable profile is disabled.")
-	}
 	if guardrailFlag && name != "up" {
 		return emit(2, "INVALID_ARGUMENTS", "Unsupported options for this operation.")
 	}
@@ -258,10 +247,6 @@ func runOperationScoped(ctx context.Context, args []string, managed *operation.M
 	}
 	if *format != "json" {
 		return emit(2, "UNSUPPORTED_FORMAT", "Unsupported operation format.")
-	}
-	if opts.secretMode() {
-		result.Outcome = "failed"
-		return emit(1, "SECRET_UNAVAILABLE", "Secret configuration or source unavailable.")
 	}
 	if !operationOptionsAllowed(name, opts, *noDeps, *pull, *force) {
 		return emit(2, "INVALID_ARGUMENTS", "Unsupported options for this operation.")

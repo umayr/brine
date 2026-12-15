@@ -1,6 +1,6 @@
 # Dill
 
-**Availability:** the Alpha disposable profile and strict file-secret entrypoints are disabled. See [disabled features and retained protections](docs/disabled-alpha-secrets.md). Central static-secret delivery uses the separate, explicitly provisioned [broker contract](docs/broker-secrets.md), not those retired paths.
+**Availability:** the Alpha disposable profile and strict file-secret entrypoints were removed. See [retired entrypoints and retained protections](docs/retired-secret-entrypoints.md). Central static-secret delivery uses the separate, explicitly provisioned [broker contract](docs/broker-secrets.md), not those retired paths.
 
 See the [roadmap](ROADMAP.md) for the Dill/Brine vision, ownership boundaries,
 phased implementation tickets, and evaluated experimental Pkl design examples.
@@ -200,8 +200,7 @@ secret provider. Install extensions only from sources you trust.
 
 External dispatch requires the command as the first argument: Dill's global
 flags before an extension name are not forwarded. An extension defines its own
-options. External dispatch is disabled for secret/proof invocations and when
-`DILL_SECRET_POLICY` is set. No extensions are bundled or downloaded by Dill.
+options. No extensions are bundled or downloaded by Dill.
 
 #### Optional local status service
 
@@ -361,7 +360,7 @@ For a checked deployment, trace the [agent apply path](internal/agentcmd/deploym
 Start with `make build test vet validate` with the pinned Pkl on `PATH`. This
 checks the tagged Go build, unit tests, static analysis, and schema examples.
 Use `make integration-test-offline` for CLI subprocess and fixture tests. It
-ignores engine and Alpha qualification opt-ins; a green run is not evidence
+ignores engine and qualification opt-ins; a green run is not evidence
 that either adapter works against a live engine.
 
 For engine behavior, run the same integration suite on each disposable engine:
@@ -373,8 +372,8 @@ DILL_TEST_ENGINE=podman PODMAN_SOCKET=unix:///tmp/podman.sock make integration-t
 
 Run these against a disposable, isolated engine: the tests create and remove
 containers, networks, volumes, and images. `make integration-test` requires an
-explicit engine selection. Alpha tests still require their documented opt-ins
-even with an engine selected.
+explicit engine selection. Qualification tests (historically named `alpha`)
+still require their documented opt-ins even with an engine selected.
 
 Both Make targets build the CLI once per run and share it across test cases.
 Set `DILL_BINARY` to an absolute path to test an existing build instead.

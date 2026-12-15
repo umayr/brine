@@ -166,9 +166,6 @@ func runNamedPreviewInvocation(ctx context.Context, args []string, out io.Writer
 		}
 		return finalizeNamedPreview(out, r, state, code)
 	}
-	if namedSecretIntent(args) {
-		return fail(1, "failed", "SECRET_UNAVAILABLE")
-	}
 	profile, profileErr := scopedBrokerProfile(broker, profiles)
 	if profileErr != nil {
 		return fail(2, "invalid_input", "INVALID_TARGET")

@@ -1,12 +1,19 @@
 package config
 
 import (
+	"errors"
 	"path"
+	"regexp"
 	"strings"
 )
 
-// ValidateSecretStackName validates the Alpha trusted stack identifier without
-// evaluating a recipe or acquiring any policy/bindings/source availability.
+// ErrSecretUnavailable deliberately does not disclose input or policy details.
+var ErrSecretUnavailable = errors.New("Secret configuration or source unavailable.")
+
+var secretIdentifier = regexp.MustCompile(`^[a-z][a-z0-9-]{0,62}$`)
+
+// ValidateSecretStackName validates a stack identifier without evaluating a
+// recipe or acquiring any source availability.
 func ValidateSecretStackName(name string) error {
 	if !secretIdentifier.MatchString(name) {
 		return ErrSecretUnavailable
@@ -94,4 +101,12 @@ func RejectUncheckedSecretDelivery(cfg *DillConfig) error {
 		}
 	}
 	return nil
+}
+
+// ResolvedSecret is authorized metadata. Path must not be rendered in plans or labels.
+type ResolvedSecret struct {
+	Name, Source, Revision, Target string
+	UID, GID, Mode                 int64
+	HostPath                       string
+	HostUID, HostGID, HostMode     int64
 }

@@ -22,9 +22,6 @@ var errCutoverActionRequired = errors.New("cutover requires action")
 var composeProjectName = regexp.MustCompile(`^[a-z0-9][a-z0-9_-]*$`)
 
 func runCutover(ctx context.Context, opts commandOptions, args []string) (retErr error) {
-	opts, restore := secretCommandOptions(opts, args)
-	defer restore()
-
 	fs := flag.NewFlagSet("cutover", flag.ContinueOnError)
 	addConfigFlags(fs, &opts)
 	format := fs.String("format", "text", "output format: text or json")
@@ -51,14 +48,14 @@ func runCutover(ctx context.Context, opts commandOptions, args []string) (retErr
 	if *project != "" && !composeProjectName.MatchString(*project) {
 		return usageError{"cutover: --compose-project must be a Compose project name (lowercase letters, digits, '_' or '-', starting with a letter or digit)"}
 	}
-	if opts.proofRequested() || opts.secretMode() {
+	if opts.secretMode() {
 		return config.ErrSecretUnavailable
 	}
 	cfg, err := loadConfig(ctx, opts)
 	if err != nil {
 		return err
 	}
-	if requiresSecretPreflight(opts, cfg) {
+	if hasSecretGrants(cfg) {
 		return config.ErrSecretUnavailable
 	}
 	engine, err := openEngine(ctx, cfg, opts)

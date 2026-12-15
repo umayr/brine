@@ -148,17 +148,16 @@ inspectable IDs, and not confidentiality proofs for low-entropy secrets.
 
 ## Secret boundary and safety limits
 
-Secret-enabled operation mode is deliberately **unsupported**. Identifiable
-secret selectors/policy reject before evaluation. Decoded secret grants reject
-before engine access with fixed `SECRET_UNAVAILABLE` and no target/stack/resource
+Secret-enabled operation mode is deliberately **unsupported**. Removed secret
+selectors are unknown options and reject as `INVALID_ARGUMENTS` before
+evaluation. Decoded secret grants reject before engine access with fixed `SECRET_UNAVAILABLE` and no target/stack/resource
 metadata. Evaluation is private from the start of this machine path, not only
 after grants are discovered. Machine-private evaluation retains only closed,
 fixed typed invalid-input/evaluator-failure/cancellation categories; raw parser,
 filesystem, and subprocess errors are replaced, not wrapped. Existing secret
 private evaluation still masks all failure categories exactly as before.
-Do not use this path to bypass the existing Alpha
-secret authorization, preflight, or lifecycle restrictions; legacy secret-aware
-handlers remain independently supported and unchanged.
+Do not use this path to bypass the secret-history
+protections or lifecycle restrictions.
 
 Unqualified use of this adapter alone does not implement qualified daemon
 identity, cross-process coordination or a durable mutation journal/recovery.

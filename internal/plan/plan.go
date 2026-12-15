@@ -13,7 +13,6 @@ import (
 	"github.com/docker/go-units"
 	"github.com/umayr/dill/internal/config"
 	"github.com/umayr/dill/internal/orchestrator"
-	"github.com/umayr/dill/internal/secretfile"
 )
 
 type ChangeKind int
@@ -203,52 +202,6 @@ func planNetworks(ctx context.Context, cfg *config.DillConfig, engine Source, st
 		}
 	}
 	return out, nil
-}
-
-// ComputeChecked consumes opaque point-in-time evidence and only inspects the
-// requested closure. Orphan detection still uses the full declared config.
-func ComputeChecked(ctx context.Context, cfg *config.DillConfig, engine orchestrator.Engine, stackName string, req secretfile.Request, result *secretfile.Result) (p *Plan, retErr error) {
-	defer func() {
-		if retErr != nil {
-			retErr = config.ErrSecretUnavailable
-		}
-	}()
-	endpoint, ok := engine.(interface{ CLIEndpoint() string })
-	if req.Config != cfg || stackName != req.Stack || cfg == nil || cfg.Engine != req.Engine || !ok || endpoint.CLIEndpoint() != "unix://"+req.Socket {
-		return nil, config.ErrSecretUnavailable
-	}
-	for _, s := range cfg.Services {
-		if s == nil || len(s.Policies) != 0 {
-			return nil, config.ErrSecretUnavailable
-		}
-	}
-	mounts, err := result.Mounts(req)
-	if err != nil {
-		return nil, err
-	}
-	selected := map[string]bool{}
-	var add func(string)
-	add = func(name string) {
-		if selected[name] {
-			return
-		}
-		selected[name] = true
-		if !req.NoDeps {
-			for _, dep := range cfg.Services[name].DependsOn {
-				add(dep)
-			}
-		}
-	}
-	if len(req.Services) == 0 {
-		for name := range cfg.Services {
-			selected[name] = true
-		}
-	} else {
-		for _, name := range req.Services {
-			add(name)
-		}
-	}
-	return compute(ctx, cfg, engine, stackName, selected, mounts, req.Target)
 }
 
 func compute(ctx context.Context, cfg *config.DillConfig, engine Source, stackName string, selected map[string]bool, mounts map[string][]config.ResolvedSecret, target string) (*Plan, error) {

@@ -126,10 +126,9 @@ Callers such as Brine and scripts should:
   inspect or acknowledge offline state, not replay or repair it. Acknowledge
   changes local metadata and requires explicit inspection attestation. See
   [coordination design](local-mutation-coordination-design.md).
-* Strict-secret operation is disabled. `secret-capabilities` fails without
-  advertising a capability; `secrets check` emits the fixed unavailable JSON
-  and exits 1. Secret selectors and proof flags fail with the fixed secret error.
-  See [disabled features](disabled-alpha-secrets.md).
+* Strict-secret operation was removed. `secret-capabilities`, `secrets check`
+  and the secret selector and proof flags are ordinary unknown commands and
+  flags. See [retired entrypoints](retired-secret-entrypoints.md).
 * `protocol` and `protocol run` are a separate experimental bounded transport,
   not an execution API. `protocol` emits one newline-terminated discovery JSON
   record; `protocol run` reads one bounded JSON request through EOF and emits
