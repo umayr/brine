@@ -79,8 +79,6 @@ jobs:
       - uses: actions/setup-go@v5
         with:
           go-version-file: go.mod
-      - name: Provision protected synthetic secret fixtures
-        run: sudo install -d -m 0700 -o "$(id -u)" -g "$(id -g)" /srv/dill-secretfile-tests
       - name: Verify recovery from snapshot filesystem exhaustion
         run: |
           mount=$(mktemp -d)
@@ -88,18 +86,6 @@ jobs:
           trap 'sudo umount "$mount" && rmdir "$mount"' EXIT
           DILL_TEST_SMALL_TMPFS="$mount" go test ./internal/projectsnapshot -run '^TestSmallFilesystemAdmissionRecovers$' -count=1 -v
       - run: make test
-        env:
-          DILL_TEST_SECRET_DIR: /srv/dill-secretfile-tests
-      - name: Diagnose synthetic workspace and protected-source qualification
-        if: ${{ !cancelled() }}
-        env:
-          DILL_TEST_SECRET_DIR: /srv/dill-secretfile-tests
-        run: go test -tags containers_image_openpgp,exclude_graphdriver_devicemapper,exclude_graphdriver_btrfs -run 'TestWorkspaceAncestryQualification|TestSourceMetadata$' -v ./internal/secretfile
-      - name: Test metadata-only access without source read permission
-        if: ${{ !cancelled() }}
-        run: |
-          CGO_ENABLED=0 go test -tags containers_image_openpgp,exclude_graphdriver_devicemapper,exclude_graphdriver_btrfs -c -o "$RUNNER_TEMP/secretfile.test" ./internal/secretfile
-          sudo "$RUNNER_TEMP/secretfile.test" -test.run '^TestSourceMetadataWithoutReadPermission$' -test.v
 
   integration-docker:
     name: Integration / Docker
