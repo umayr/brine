@@ -15,7 +15,6 @@ import (
 
 	"github.com/umayr/dill/internal/config"
 	"github.com/umayr/dill/internal/orchestrator"
-	"github.com/umayr/dill/internal/secretfile"
 )
 
 type secretSpy struct {
@@ -89,7 +88,7 @@ func secretConfig() *config.DillConfig {
 	}}
 }
 func secretOptions() commandOptions {
-	return commandOptions{ConfigFile: "synthetic.pkl", Engine: "docker", EngineSocket: "/run/synthetic.sock", EngineSocketSet: true, StackName: "demo", SecretPolicy: "/synthetic/policy", SecretPolicyCaptured: true, SecretTarget: "lab", SecretBindings: "/synthetic/bindings", SecretBindingsSet: true, Timeout: time.Second, Quiet: true}
+	return commandOptions{ConfigFile: "synthetic.pkl", Engine: "docker", EngineSocket: "/run/synthetic.sock", EngineSocketSet: true, StackName: "demo", Timeout: time.Second, Quiet: true}
 }
 
 func TestSecretDirectStartRestartDenyBeforeAnyMutation(t *testing.T) {
@@ -121,12 +120,6 @@ func TestSecretCleanupDoesNotRequireAvailabilityOrDeleteSources(t *testing.T) {
 	s := newSecretSpy()
 	s.owned("demo_app", "app")
 	s.live["demo_app"].SystemLabels[orchestrator.SecretEnabledLabel] = "true"
-	oldPre := secretPreflight
-	secretPreflight = func(context.Context, secretfile.Request) (*secretfile.Result, error) {
-		t.Fatal("cleanup called availability preflight")
-		return nil, config.ErrSecretUnavailable
-	}
-	defer func() { secretPreflight = oldPre }()
 	oldLoader, oldEngine := configLoader, engineFactory
 	defer func() { configLoader, engineFactory = oldLoader, oldEngine }()
 	configLoader = func(context.Context, string) (*config.DillConfig, error) {

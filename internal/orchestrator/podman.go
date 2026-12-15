@@ -31,7 +31,6 @@ import (
 	"github.com/umayr/dill/internal/config"
 	"github.com/umayr/dill/internal/coordination"
 	"github.com/umayr/dill/internal/log"
-	"github.com/umayr/dill/internal/secretfile"
 )
 
 func podmanNotFound(err error) bool {
@@ -180,26 +179,6 @@ func (p *PodmanEngine) StartService(ctx context.Context, name string, svc *confi
 		return "", config.ErrSecretUnavailable
 	}
 	return p.startService(ctx, name, svc, stackName, nil, "")
-}
-
-func (p *PodmanEngine) StartServiceChecked(ctx context.Context, name string, svc *config.Service, stackName string, req secretfile.Request) (id string, retErr error) {
-	if err := ctx.Err(); err != nil {
-		return "", err
-	}
-	defer func() {
-		if retErr != nil {
-			if ctx.Err() != nil && errors.Is(retErr, ctx.Err()) {
-				retErr = ctx.Err()
-			} else {
-				retErr = config.ErrSecretUnavailable
-			}
-		}
-	}()
-	mounts, err := checkedSecretMounts(ctx, name, svc, stackName, "podman", p.socket, req)
-	if err != nil {
-		return "", err
-	}
-	return p.startService(ctx, name, svc, stackName, mounts, req.Target)
 }
 
 func (p *PodmanEngine) startService(ctx context.Context, name string, svc *config.Service, stackName string, secrets []config.ResolvedSecret, target string) (string, error) {

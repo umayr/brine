@@ -20,28 +20,24 @@ import (
 )
 
 type commandOptions struct {
-	allowPrivileged                                      bool
-	operation                                            *operationState
-	secretDiagnostics                                    *secretDiagnostics
-	SecretBindings, SecretPolicy, SecretTarget           string
-	SecretBindingsSet, SafeSecrets, SecretPolicyCaptured bool
-	StackNameSet                                         bool
-	ConfigFileSet                                        bool
-	ProofKeyFile, ProofFile                              string
-	ProofKeyFileSet, ProofFileSet                        bool
-	ConfigFile                                           string
-	Timeout                                              time.Duration
-	EnvFile                                              string
-	Engine                                               string
-	EngineSocket                                         string
-	EngineSocketSet                                      bool
-	StackName                                            string
-	Quiet                                                bool
-	DryRun                                               bool
-	Yes                                                  bool
-	ForceRecreate                                        bool
-	NoPrune                                              bool
-	AlphaDisposable                                      bool
+	allowPrivileged   bool
+	operation         *operationState
+	secretDiagnostics *secretDiagnostics
+	SafeSecrets       bool
+	StackNameSet      bool
+	ConfigFileSet     bool
+	ConfigFile        string
+	Timeout           time.Duration
+	EnvFile           string
+	Engine            string
+	EngineSocket      string
+	EngineSocketSet   bool
+	StackName         string
+	Quiet             bool
+	DryRun            bool
+	Yes               bool
+	ForceRecreate     bool
+	NoPrune           bool
 }
 
 // printProgress writes a clean, fixed-width progress line to stdout.
@@ -99,12 +95,9 @@ func addConfigFileFlag(fs *flag.FlagSet, opts *commandOptions) {
 // config file: the path itself, the stack/project name, the engine override,
 // and an optional env file.
 func addConfigFlags(fs *flag.FlagSet, opts *commandOptions) {
-	captureSecretPolicy(opts)
 	if opts.secretMode() {
 		fs.SetOutput(io.Discard)
 	}
-	addSecretBindingsFlag(fs, opts)
-	fs.StringVar(&opts.SecretTarget, "secret-target", opts.SecretTarget, "trusted secret target ID")
 	addFileFlag(fs, opts)
 	addStackFlags(fs, opts)
 	addEngineFlag(fs, opts)
@@ -220,7 +213,6 @@ func loadConfig(ctx context.Context, opts commandOptions) (result *config.DillCo
 		}
 		return opts.operation.config, nil
 	}
-	captureSecretPolicy(&opts)
 	if opts.secretMode() {
 		return nil, config.ErrSecretUnavailable
 	}

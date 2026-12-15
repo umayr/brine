@@ -5,7 +5,6 @@ import (
 	"errors"
 	"flag"
 	"fmt"
-	"io"
 	"os"
 	"time"
 
@@ -81,7 +80,7 @@ func main() {
 			os.Exit(exitCodeFor(run(strict)))
 		}
 	}
-	if isProtocolInvocation(os.Args[1:]) && !secretInvocation(os.Args[1:]) {
+	if isProtocolInvocation(os.Args[1:]) {
 		os.Exit(runProtocol(os.Args[1:]))
 	}
 	// External commands receive their arguments unchanged, including flags
@@ -172,32 +171,13 @@ func run(args []string) (retErr error) {
 	if len(args) > 0 && args[0] == "coordination" {
 		return runCoordination(context.Background(), args[1:])
 	}
-	safe := secretInvocation(args)
-	check := secretCheckInvocation(args)
 	diagnostics := &secretDiagnostics{}
-	if safe {
-		diagnostics.enable()
-	}
 	defer diagnostics.close()
 	defer func() {
 		if diagnostics.safe {
 			retErr = fixedSecretError(retErr)
 		}
-		if check {
-			if retErr != nil {
-				fmt.Fprintln(os.Stdout, secretUnavailableJSON)
-				retErr = protocolExit{1}
-			} else {
-				fmt.Fprintln(os.Stdout, secretAvailableJSON)
-			}
-		}
 	}()
-
-	// Strict-secret operation is disabled; retain fixed diagnostics and never
-	// evaluate input or reach an engine for an explicit secret invocation.
-	if safe {
-		return config.ErrSecretUnavailable
-	}
 
 	if isProtocolInvocation(args) {
 		if code := runProtocol(args); code != 0 {
@@ -206,14 +186,7 @@ func run(args []string) (retErr error) {
 		return nil
 	}
 	fs := flag.NewFlagSet("dill", flag.ContinueOnError)
-	opts := commandOptions{SafeSecrets: safe, secretDiagnostics: diagnostics}
-	captureSecretPolicy(&opts)
-	if safe {
-		fs.SetOutput(io.Discard)
-	}
-	addSecretBindingsFlag(fs, &opts)
-	addProofFlags(fs, &opts)
-	fs.StringVar(&opts.SecretTarget, "secret-target", "", "trusted secret target ID")
+	opts := commandOptions{secretDiagnostics: diagnostics}
 	opts.ConfigFile = "compose.pkl"
 	addConfigFileFlag(fs, &opts)
 	addStackFlags(fs, &opts)
@@ -227,9 +200,6 @@ func run(args []string) (retErr error) {
 	fs.BoolVar(&opts.Yes, "yes", false, "assume yes for destructive prompts")
 	fs.BoolVar(&opts.Yes, "y", false, "assume yes for destructive prompts")
 	fs.Usage = func() {
-		if safe {
-			return
-		}
 		fmt.Fprintf(os.Stderr, `Usage: dill [flags] <command>
 
 Commands:
@@ -256,8 +226,6 @@ Commands:
   doctor    Check local dill, Pkl, and engine readiness
   caps      Show known adapter limitations as JSON
   agent     Run the experimental host read and snapshot staging agent
-  secret-capabilities  Unavailable (strict-secret support is disabled)
-  secrets check        Unavailable (strict-secret support is disabled)
   operation-capabilities  Discover the bounded local operation contract
   operation Execute an attended local operation (--contract dill.operation/1)
   coordination Inspect/acknowledge qualified local crash state (offline)
@@ -288,18 +256,9 @@ Flags:
 		cmd = fs.Arg(0)
 	}
 
-	// These legacy commands do not implement the Alpha diagnostic contract.
-	// Reject before any local parser, env-file, evaluator or SDK access.
-	if safe {
-		switch cmd {
-		case "diagnostics", "lock", cmdInit, cmdFmt, cmdDoctor, cmdStacks, cmdLs:
-			return config.ErrSecretUnavailable
-		}
-	}
-
 	// These commands load their effective env file after parsing their own
 	// flags so setup errors use the selected output format.
-	if cmd != cmdSecretCapabilities && cmd != cmdValidate && cmd != cmdPlan && cmd != cmdDiff && cmd != cmdCutover && opts.EnvFile != "" {
+	if cmd != cmdValidate && cmd != cmdPlan && cmd != cmdDiff && cmd != cmdCutover && opts.EnvFile != "" {
 		if err := loadEnvFile(opts.EnvFile); err != nil {
 			return fmt.Errorf("loading env file: %w", err)
 		}
@@ -309,16 +268,9 @@ Flags:
 		commandArgs = commandArgs[1:]
 	}
 
-	if opts.proofRequested() && cmd != cmdPlan {
-		return config.ErrSecretUnavailable
-	}
 	ctx := context.Background()
 
 	switch cmd {
-	case cmdSecretCapabilities:
-		return runSecretCapabilities(commandArgs)
-	case cmdSecrets:
-		return runSecretsCheck(ctx, opts, commandArgs)
 	case cmdUp:
 		return runUp(ctx, opts, commandArgs)
 	case cmdDown:

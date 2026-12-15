@@ -1,6 +1,6 @@
 # Broker-delivered static secrets
 
-This contract is published in Dill v0.12.0 and Brine v0.5.0. Provider authentication and resolution belong to Brine, never Dill agents. It is separate from retired Alpha secret execution; never use ordinary or retired execution as fallback.
+This contract is published in Dill v0.12.0 and Brine v0.5.0. Provider authentication and resolution belong to Brine, never Dill agents. It is separate from the removed Alpha secret execution; never use ordinary execution as fallback.
 
 ## Boundaries and profile
 

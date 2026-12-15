@@ -2,40 +2,12 @@ package config
 
 import (
 	"encoding/json"
-	"errors"
 	"strings"
 	"testing"
 )
 
-const policyFixture = `{"version":"dill.secret-policy/1","targets":[{"id":"lab-a","engine":"docker","socket":"/run/docker.sock","stacks":[{"name":"demo","sources":[{"id":"db-prod","revision":"r2","kind":"hostFile","path":"/srv/secrets/db-r2","uid":1000,"gid":1000,"mode":256}]}]}]}`
-
-func secretFixture() (*DillConfig, *SecretBindings) {
-	return &DillConfig{Name: "demo", Secrets: []SecretRequirement{{Name: "db"}}, Services: map[string]*Service{"app": {Image: "img", Secrets: []SecretGrant{{Name: "db", Target: "/run/secrets/db", UID: 1000, GID: 1000, Mode: 256}}}}}, &SecretBindings{Version: "dill.secret-bindings/1", Target: "lab-a", Stack: "demo", Bindings: []SecretBinding{{Name: "db", Source: "db-prod", Revision: "r2"}}}
-}
-func TestSecretPolicyStrictAndAuthorize(t *testing.T) {
-	p, err := ParseSecretPolicy(strings.NewReader(policyFixture))
-	if err != nil {
-		t.Fatal(err)
-	}
-	cfg, b := secretFixture()
-	r, err := AuthorizeSecrets(cfg, b, p, "lab-a", "demo", "docker", "/run/docker.sock")
-	if err != nil || r["app"][0].HostPath != "/srv/secrets/db-r2" {
-		t.Fatalf("resolution: %#v %v", r, err)
-	}
-	for _, input := range []string{strings.Replace(policyFixture, `"id":"lab-a"`, `"id":"lab-a","bad":"sentinel"`, 1), strings.Replace(policyFixture, `"id":"lab-a"`, `"id":"lab-a","id":"lab-a"`, 1), strings.Replace(policyFixture, `"mode":256`, `"mode":null`, 1), policyFixture + ` {}`, strings.Replace(policyFixture, `"kind":"hostFile"`, `"kind":"native"`, 1)} {
-		if _, err := ParseSecretPolicy(strings.NewReader(input)); !errors.Is(err, ErrSecretUnavailable) {
-			t.Fatalf("accepted invalid policy: %v", err)
-		}
-	}
-	for _, tc := range []struct{ target, stack, engine, socket string }{{"lab-b", "demo", "docker", "/run/docker.sock"}, {"lab-a", "other", "docker", "/run/docker.sock"}, {"lab-a", "demo", "podman", "/run/docker.sock"}, {"lab-a", "demo", "docker", "/tmp/sock"}} {
-		if _, err := AuthorizeSecrets(cfg, b, p, tc.target, tc.stack, tc.engine, tc.socket); !errors.Is(err, ErrSecretUnavailable) {
-			t.Fatalf("cross scope accepted %+v", tc)
-		}
-	}
-	b.Bindings[0].Revision = "r3"
-	if _, err := AuthorizeSecrets(cfg, b, p, "lab-a", "demo", "docker", "/run/docker.sock"); err == nil {
-		t.Fatal("unauthorized revision")
-	}
+func secretFixture() *DillConfig {
+	return &DillConfig{Name: "demo", Secrets: []SecretRequirement{{Name: "db"}}, Services: map[string]*Service{"app": {Image: "img", Secrets: []SecretGrant{{Name: "db", Target: "/run/secrets/db", UID: 1000, GID: 1000, Mode: 256}}}}}
 }
 func TestValidateSecrets(t *testing.T) {
 	for _, tc := range []struct {
@@ -59,25 +31,21 @@ func TestValidateSecrets(t *testing.T) {
 		}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			c, _ := secretFixture()
+			c := secretFixture()
 			tc.change(c)
 			if err := ValidateSecrets(c); err == nil {
 				t.Fatal("accepted")
 			}
 		})
 	}
-	c, _ := secretFixture()
+	c := secretFixture()
 	if err := ValidateSecrets(c); err != nil {
 		t.Fatal(err)
 	}
 }
 func TestSecretServiceConfigHash(t *testing.T) {
-	c, b := secretFixture()
-	p, _ := ParseSecretPolicy(strings.NewReader(policyFixture))
-	r, err := AuthorizeSecrets(c, b, p, "lab-a", "demo", "docker", "/run/docker.sock")
-	if err != nil {
-		t.Fatal(err)
-	}
+	c := secretFixture()
+	r := map[string][]ResolvedSecret{"app": {{Name: "db", Source: "db-prod", Revision: "r2", Target: "/run/secrets/db", UID: 1000, GID: 1000, Mode: 256, HostPath: "/srv/secrets/db-r2", HostUID: 1000, HostGID: 1000, HostMode: 256}}}
 	svc := c.Services["app"]
 	h, err := SecretServiceConfigHash("demo", "app", svc, "lab-a", r["app"])
 	if err != nil {
@@ -107,7 +75,7 @@ func TestSecretServiceConfigHash(t *testing.T) {
 }
 
 func TestSecretHashOrderAndGrantChanges(t *testing.T) {
-	c, _ := secretFixture()
+	c := secretFixture()
 	svc := c.Services["app"]
 	svc.Secrets = append(svc.Secrets, SecretGrant{Name: "api", Target: "/run/secrets/api", UID: 1, GID: 2, Mode: 288})
 	refs := []ResolvedSecret{{Name: "db", Source: "s1", Revision: "r1", Target: "/run/secrets/db", UID: 1000, GID: 1000, Mode: 256}, {Name: "api", Source: "s2", Revision: "r2", Target: "/run/secrets/api", UID: 1, GID: 2, Mode: 288}}
@@ -157,22 +125,6 @@ func TestSecretJSONShape(t *testing.T) {
 		}
 		if err == nil {
 			t.Fatalf("accepted invalid shape %s", bad)
-		}
-	}
-}
-
-func TestSecretPolicyDuplicateScopes(t *testing.T) {
-	source := `{"id":"db-prod","revision":"r2","kind":"hostFile","path":"/srv/secrets/db-r2","uid":1000,"gid":1000,"mode":256}`
-	stack := `{"name":"demo","sources":[` + source + `]}`
-	target := `{"id":"lab-a","engine":"docker","socket":"/run/docker.sock","stacks":[` + stack + `]}`
-	docs := []string{
-		`{"version":"dill.secret-policy/1","targets":[` + target + `,` + target + `]}`,
-		`{"version":"dill.secret-policy/1","targets":[{"id":"lab-a","engine":"docker","socket":"/run/docker.sock","stacks":[` + stack + `,` + stack + `]}]}`,
-		`{"version":"dill.secret-policy/1","targets":[{"id":"lab-a","engine":"docker","socket":"/run/docker.sock","stacks":[{"name":"demo","sources":[` + source + `,` + source + `]}]}]}`,
-	}
-	for _, doc := range docs {
-		if _, err := ParseSecretPolicy(strings.NewReader(doc)); !errors.Is(err, ErrSecretUnavailable) {
-			t.Fatalf("duplicate scope accepted: %v", err)
 		}
 	}
 }

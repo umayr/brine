@@ -13,11 +13,9 @@ import (
 // are intentionally not supported for external commands: an extension owns its
 // own flags and must not receive silently altered core configuration.
 //
-// Extensions are trusted executable programs, not sandboxed providers. In
-// particular, the file-secret and proof workflows must never be handed off to
-// an unknown executable.
+// Extensions are trusted executable programs, not sandboxed providers.
 func runExternalCommand(args []string) (int, bool) {
-	if len(args) == 0 || !externalCommandName(args[0]) || secretInvocation(args) {
+	if len(args) == 0 || !externalCommandName(args[0]) {
 		return 0, false
 	}
 	for _, builtin := range allCommands {

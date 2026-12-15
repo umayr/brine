@@ -23,8 +23,6 @@ import (
 )
 
 func runUp(ctx context.Context, opts commandOptions, args []string) (retErr error) {
-	opts, restore := secretCommandOptions(opts, args)
-	defer restore()
 	defer func() {
 		if opts.secretMode() {
 			retErr = fixedSecretError(retErr)
@@ -39,7 +37,6 @@ func runUp(ctx context.Context, opts commandOptions, args []string) (retErr erro
 	fs.BoolVar(&opts.allowPrivileged, "allow-privileged", false, "authorize privileged services on an explicitly selected local rootful engine")
 	prune := fs.Bool("prune", false, "remove owned containers for omitted services during full-stack up")
 	retain := fs.Bool("no-prune", false, "retain omitted services (the default)")
-	fs.BoolVar(&opts.AlphaDisposable, "alpha-disposable", opts.AlphaDisposable, "restrict up to the isolated disposable-volume Alpha profile (implies no-prune)")
 	noDeps := fs.Bool("no-deps", false, "do not include service dependencies when selecting services")
 	pullPolicy := fs.String("pull", "", "temporarily override pull policy: always, missing, or never")
 	if err := fs.Parse(args); err != nil {
@@ -49,15 +46,6 @@ func runUp(ctx context.Context, opts commandOptions, args []string) (retErr erro
 		return usageError{"--prune conflicts with a retain-only invocation"}
 	}
 	opts.NoPrune = !*prune
-	alphaRequested := opts.AlphaDisposable
-	fs.Visit(func(f *flag.Flag) {
-		if f.Name == "alpha-disposable" {
-			alphaRequested = true
-		}
-	})
-	if alphaRequested {
-		return usageError{"Alpha disposable profile is disabled"}
-	}
 	if *pullPolicy != "" && *pullPolicy != "always" && *pullPolicy != "missing" && *pullPolicy != "never" {
 		return usageError{fmt.Sprintf("unknown pull policy %q (supported: always, missing, never)", *pullPolicy)}
 	}
@@ -90,11 +78,8 @@ func runUpConfig(ctx context.Context, opts commandOptions, cfg *config.DillConfi
 		}
 		brokerAllowed = true
 	}
-	if opts.secretMode() || (requiresSecretPreflight(opts, cfg) && !brokerAllowed) {
+	if opts.secretMode() || (hasSecretGrants(cfg) && !brokerAllowed) {
 		return config.ErrSecretUnavailable
-	}
-	if opts.AlphaDisposable {
-		return usageError{"Alpha disposable profile is disabled"}
 	}
 	if err := validateTrustedStack(opts, cfg); err != nil {
 		return err

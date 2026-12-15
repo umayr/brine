@@ -5,9 +5,6 @@ import (
 	"errors"
 	"net/http"
 	"testing"
-
-	"github.com/umayr/dill/internal/config"
-	"github.com/umayr/dill/internal/secretfile"
 )
 
 func TestGuardedOperationsPreserveCancellation(t *testing.T) {
@@ -19,10 +16,6 @@ func TestGuardedOperationsPreserveCancellation(t *testing.T) {
 			_, _, err := e.(DisposableImageInspector).DisposableImage(ctx, "image")
 			if !errors.Is(err, context.Canceled) {
 				t.Fatalf("image inspect: %v", err)
-			}
-			_, err = e.(CheckedSecretCreator).StartServiceChecked(ctx, "app", &config.Service{Image: "image"}, "demo", secretfile.Request{})
-			if !errors.Is(err, context.Canceled) {
-				t.Fatalf("checked start: %v", err)
 			}
 		})
 	}

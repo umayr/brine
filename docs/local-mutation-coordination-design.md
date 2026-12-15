@@ -90,9 +90,9 @@ Additional conservative restrictions:
   BEFORE any handler write; shared strict guardrails revalidate before create.
   The full inventory budget (at most 256 resource identities) is checked before
   opening a target or creating state metadata.
-  Dill rejects explicit use of `--alpha-disposable`, including `false`; the
-  coordinated operation's automatic guard remains in place. This does not replace
-  destructive intent enforcement or actual host qualification.
+  `--alpha-disposable` was removed; the coordinated operation's automatic guard
+  remains in place. This does not replace destructive intent enforcement or
+  actual host qualification.
 - The whole declared inventory is locked even for a subset operation. Live
   ownership/mount/network census runs while holding those same locks, before
   every handler. Actual attached-network metadata must be known and contain

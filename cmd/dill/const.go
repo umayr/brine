@@ -22,8 +22,6 @@ const (
 	cmdStatus                = "status"
 	cmdDoctor                = "doctor"
 	cmdCaps                  = "caps"
-	cmdSecretCapabilities    = "secret-capabilities"
-	cmdSecrets               = "secrets"
 	cmdProtocol              = "protocol"
 	cmdCoordination          = "coordination"
 	cmdOperation             = "operation"

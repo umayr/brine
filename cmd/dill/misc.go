@@ -44,9 +44,6 @@ func runInit(opts commandOptions, args []string) error {
 }
 
 func runValidate(ctx context.Context, opts commandOptions, args []string) (retErr error) {
-	opts, restore := secretCommandOptions(opts, args)
-	defer restore()
-
 	fs := flag.NewFlagSet("validate", flag.ContinueOnError)
 	addConfigFlags(fs, &opts)
 	format := fs.String("format", "text", "output format: text, json, or operation-v1")
@@ -146,8 +143,8 @@ func runValidate(ctx context.Context, opts commandOptions, args []string) (retEr
 		opts.secretDiagnostics.enable()
 		opts.SafeSecrets = true
 	}
-	if validateErr == nil && requiresSecretPreflight(opts, cfg) {
-		_, _, validateErr = prepareSecrets(ctx, opts, cfg, nil, false, true)
+	if validateErr == nil && hasSecretGrants(cfg) {
+		validateErr = config.ErrSecretUnavailable
 	}
 	if opts.secretMode() {
 		validateErr = fixedSecretError(validateErr)

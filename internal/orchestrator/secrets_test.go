@@ -9,7 +9,6 @@ import (
 
 	"github.com/docker/docker/client"
 	"github.com/umayr/dill/internal/config"
-	"github.com/umayr/dill/internal/secretfile"
 )
 
 func secretWireEngine(t *testing.T, name string, transport contextTransport) Engine {
@@ -108,7 +107,7 @@ func TestSecretAdapterRORequests(t *testing.T) {
 		})
 	}
 }
-func TestSecretAdapterUncheckedAndMismatchedRequestsFailBeforeSDK(t *testing.T) {
+func TestSecretAdapterUncheckedDeliveryFailsBeforeSDK(t *testing.T) {
 	for _, name := range []string{"docker", "podman"} {
 		t.Run(name, func(t *testing.T) {
 			calls := 0
@@ -119,9 +118,6 @@ func TestSecretAdapterUncheckedAndMismatchedRequestsFailBeforeSDK(t *testing.T) 
 			svc := &config.Service{Image: "image", Secrets: []config.SecretGrant{{Name: "db", Target: "/run/secrets/db", Mode: 256}}}
 			if _, err := e.StartService(context.Background(), "app", svc, "demo"); err != config.ErrSecretUnavailable {
 				t.Fatal("unchecked delivery allowed")
-			}
-			if _, err := e.(CheckedSecretCreator).StartServiceChecked(context.Background(), "app", svc, "demo", secretfile.Request{Engine: name, Socket: "/synthetic.sock", Stack: "demo"}); err != config.ErrSecretUnavailable {
-				t.Fatal("mismatched endpoint accepted")
 			}
 			svc.Secrets = nil
 			svc.Labels = map[string]string{SecretEnabledLabel: "true"}
