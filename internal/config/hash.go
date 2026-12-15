@@ -133,6 +133,18 @@ func serviceHashPayload(stackName, name string, svc *Service) ([]byte, error) {
 		PidMode         string   `json:",omitempty"`
 
 		Hostname string `json:",omitempty"`
+
+		// Runtime fields are omitted when unset so existing services keep their hash.
+		StopSignal      string            `json:",omitempty"`
+		StopGracePeriod *GracePeriod      `json:",omitempty"`
+		Ulimits         map[string]Ulimit `json:",omitempty"`
+		Sysctls         map[string]string `json:",omitempty"`
+		TTY             bool              `json:",omitempty"`
+		StdinOpen       bool              `json:",omitempty"`
+		ShmSize         *int64            `json:",omitempty"`
+		DNS             []string          `json:",omitempty"`
+		DNSSearch       []string          `json:",omitempty"`
+		DNSOptions      []string          `json:",omitempty"`
 	}{
 		Name:           name,
 		Image:          svc.Image,
@@ -171,6 +183,17 @@ func serviceHashPayload(stackName, name string, svc *Service) ([]byte, error) {
 		PidMode:         svc.PidMode,
 
 		Hostname: svc.NormalizedHostname(),
+
+		StopSignal:      svc.StopSignal,
+		StopGracePeriod: svc.StopGracePeriod,
+		Ulimits:         svc.Ulimits,
+		Sysctls:         svc.Sysctls,
+		TTY:             svc.TTY,
+		StdinOpen:       svc.StdinOpen,
+		ShmSize:         svc.ShmSize,
+		DNS:             svc.NormalizedDNS(),
+		DNSSearch:       svc.DNSSearch,
+		DNSOptions:      svc.DNSOptions,
 	}
 	b, err := json.Marshal(payload)
 	if err != nil {

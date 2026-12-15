@@ -358,6 +358,7 @@ func (p *PodmanEngine) startService(ctx context.Context, name string, svc *confi
 			s.LogConfiguration.Size = *l.MaxSize
 		}
 	}
+	applyRuntimeFields(s, svc)
 	if len(svc.Command) > 0 {
 		s.Command = svc.Command
 	}
@@ -498,8 +499,9 @@ func (p *PodmanEngine) startService(ctx context.Context, name string, svc *confi
 
 func (p *PodmanEngine) StopService(ctx context.Context, name string) error {
 	logger.Debug("stopping service", "service", name)
-	timeout := uint(10)
-	err := containers.Stop(p.operationContext(ctx), name, &containers.StopOptions{Timeout: &timeout})
+	// No timeout: Podman waits for the container's own stop grace period
+	// (10 seconds when none was set).
+	err := containers.Stop(p.operationContext(ctx), name, nil)
 	if podmanNotFound(err) {
 		return nil
 	}
@@ -889,7 +891,7 @@ func (p *PodmanEngine) InspectConfig(ctx context.Context, name string) (*LiveCon
 		}
 	}
 	capSets, capDrop := podmanCapabilities(data)
-	return &LiveConfig{
+	live := &LiveConfig{
 		HostConfigKnown: data.Config != nil && data.HostConfig != nil,
 		ReadOnlyRootFS:  readOnly,
 		CapDrop:         capDrop,
@@ -933,7 +935,9 @@ func (p *PodmanEngine) InspectConfig(ctx context.Context, name string) (*LiveCon
 		Init:           init,
 		Cpuset:         cpuset,
 		Resources:      res,
-	}, nil
+	}
+	p.readRuntimeFields(data, live)
+	return live, nil
 }
 
 // podmanCapabilities returns the sets behind Podman's reported CapAdd and
