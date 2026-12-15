@@ -550,7 +550,7 @@ func diffConfigsChecked(name string, svc *config.Service, live *orchestrator.Liv
 		diffs = append(diffs, FieldDiff{Field: "user", Before: live.User, After: svc.User})
 	}
 
-	// health_test
+	// health_test: a check the container inherited from its image is not drift.
 	if svc.HealthCheck != nil {
 		test, err := config.NormalizeHealthCheckTest(svc.HealthCheck.Test)
 		if err == nil {
@@ -560,7 +560,7 @@ func diffConfigsChecked(name string, svc *config.Service, live *orchestrator.Liv
 				diffs = append(diffs, FieldDiff{Field: "health_test", Before: gotHealth, After: wantHealth})
 			}
 		}
-	} else if len(live.HealthTest) > 0 {
+	} else if len(live.HealthTest) > 0 && !slices.Equal(live.HealthTest, live.ImageHealthTest) {
 		diffs = append(diffs, FieldDiff{Field: "health_test", Before: strings.Join(live.HealthTest, " "), After: ""})
 	}
 

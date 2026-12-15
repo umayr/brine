@@ -90,3 +90,37 @@ func TestIsReadyFailsFastOnRestart(t *testing.T) {
 		}
 	}
 }
+
+// InspectConfig reports the check of the image the container was created from,
+// so a caller can tell an inherited check from a declared one.
+func TestInspectConfigReadsImageHealthTest(t *testing.T) {
+	container := `{"Id":"abc","Name":"app","Image":"sha256:img","Config":{"Healthcheck":{"Test":["CMD-SHELL","true"]}},"State":{},"NetworkSettings":{},"HostConfig":{}}`
+	for _, adapter := range []string{"docker", "podman"} {
+		for name, image := range map[string]string{
+			"image check":    `{"Id":"sha256:img","Config":{"Healthcheck":{"Test":["CMD-SHELL","true"]}},"HealthCheck":{"Test":["CMD-SHELL","true"]}}`,
+			"no image check": `{"Id":"sha256:img","Config":{}}`,
+			"image missing":  "",
+		} {
+			engine := guardrailAdapterRaw(t, adapter, contextTransport(func(r *http.Request) (*http.Response, error) {
+				switch {
+				case strings.HasSuffix(r.URL.Path, "/containers/app/json"):
+					return contextResponse(r, http.StatusOK, container), nil
+				case strings.HasSuffix(r.URL.Path, "/images/sha256:img/json") && image != "":
+					return contextResponse(r, http.StatusOK, image), nil
+				}
+				return contextResponse(r, http.StatusNotFound, `{"message":"no such image","cause":"no such image","response":404}`), nil
+			}))
+			live, err := engine.InspectConfig(context.Background(), "app")
+			if err != nil {
+				t.Fatalf("%s %s: %v", adapter, name, err)
+			}
+			want := ""
+			if name == "image check" {
+				want = "CMD-SHELL true"
+			}
+			if got := strings.Join(live.ImageHealthTest, " "); got != want || strings.Join(live.HealthTest, " ") != "CMD-SHELL true" {
+				t.Errorf("%s %s: image=%q container=%q", adapter, name, got, live.HealthTest)
+			}
+		}
+	}
+}

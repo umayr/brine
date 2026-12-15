@@ -245,6 +245,51 @@ config {
 	}
 }
 
+// An image's own HEALTHCHECK is inherited by the container, so a service that
+// declares no check must not plan as drifted or be recreated by a second up.
+func TestDillInheritedImageHealthCheckIsNotDrift(t *testing.T) {
+	env := integrationEnv(t)
+	root := repoRoot(t)
+	bin := dillBinary(t, root)
+	stack := fmt.Sprintf("dill-it-%s-imagehealth-%d", env.engine, time.Now().UnixNano())
+	cfg := filepath.Join(t.TempDir(), "compose.pkl")
+	tag := "localhost/dill-it-imagehealth:latest"
+
+	runEngine(t, env.engine, "pull", "docker.io/library/busybox:1.36")
+	dir := t.TempDir()
+	dockerfile := "FROM docker.io/library/busybox:1.36\nHEALTHCHECK --interval=1s --timeout=1s CMD true\n"
+	if err := os.WriteFile(filepath.Join(dir, "Dockerfile"), []byte(dockerfile), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	build := []string{"build", "-t", tag, dir}
+	if env.engine == "podman" {
+		build = []string{"build", "--format", "docker", "-t", tag, dir}
+	}
+	runEngine(t, env.engine, build...)
+	t.Cleanup(func() {
+		_ = exec.Command(engineBinaryName(env.engine), "rmi", "-f", tag).Run()
+	})
+	writeImageConfig(t, cfg, root, env.engine, stack, tag)
+	cleanupStack(t, bin, cfg, stack)
+
+	runDill(t, true, bin, "-f", cfg, "--timeout", testTimeout(), "up")
+	before := runEngine(t, env.engine, "inspect", "--format", "{{.Id}}", stack+"_app")
+
+	planOut := runDill(t, false, bin, "-f", cfg, "plan", "--format", "json")
+	var p planOutput
+	if err := json.Unmarshal([]byte(planOut), &p); err != nil {
+		t.Fatalf("parsing plan JSON: %v\n%s", err, planOut)
+	}
+	if p.Summary.Noop != 1 || p.Summary.Recreate != 0 || strings.Contains(planOut, "health_test") {
+		t.Fatalf("inherited image health check planned as drift: %+v\n%s", p.Summary, planOut)
+	}
+
+	runDill(t, true, bin, "-f", cfg, "--timeout", testTimeout(), "up")
+	if after := runEngine(t, env.engine, "inspect", "--format", "{{.Id}}", stack+"_app"); after != before {
+		t.Fatalf("second up recreated the container: %s -> %s", before, after)
+	}
+}
+
 func TestDillPartialUpKeepsOtherServices(t *testing.T) {
 	env := integrationEnv(t)
 	root := repoRoot(t)
