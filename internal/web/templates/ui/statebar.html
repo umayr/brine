@@ -1,0 +1,2 @@
+{{/* ui/statebar: Parts ([]web.StatePart: Tone, Label, N), Legend (bool), Wide (bool). */ -}}
+{{define "ui/statebar"}}<span class="ui-statebar{{if .Wide}} ui-statebar-wide{{end}}" role="img" aria-label="{{statebarSummary .Parts}}">{{range .Parts}}{{if .N}}<span class="ui-seg-{{.Tone}}" style="flex:{{.N}}" title="{{.N}} {{.Label}}"></span>{{end}}{{end}}</span>{{if .Legend}}<span class="ui-statebar-legend">{{range .Parts}}{{if .N}}<span><i class="ui-sw ui-seg-{{.Tone}}"></i>{{.N}} {{.Label}}</span>{{end}}{{end}}</span>{{end}}{{end}}

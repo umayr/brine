@@ -1,0 +1,32 @@
+/* Toolbar, filter input, chips (filter toggles), segmented control, live indicator. */
+.ui-toolbar { --tb-gap: var(--space-2-5); display: flex; align-items: center; gap: var(--tb-gap); flex-wrap: wrap; margin-bottom: var(--space-3); }
+.ui-grow { flex: 1; }
+.ui-filter {
+  --flt-h: var(--control-height-sm); --flt-line: var(--line-strong); --flt-line-focus: var(--accent);
+  display: flex; align-items: center; gap: var(--space-2); height: var(--flt-h); padding: 0 var(--space-2);
+  border: var(--border-width) solid var(--flt-line); border-radius: var(--radius-control); min-width: 16.25rem; color: var(--text-dim);
+}
+.ui-filter:focus-within { border-color: var(--flt-line-focus); }
+.ui-filter input { flex: 1; border: 0; outline: 0; background: transparent; min-width: 0; color: var(--text-default); }
+.ui-filter input::placeholder { color: var(--text-dim); opacity: 1; }
+
+.ui-chips { display: flex; gap: var(--space-0-5); }
+.ui-chip { height: var(--control-height-sm); padding: 0 var(--space-2-5); border: 0; border-radius: var(--radius-control); background: transparent; color: var(--text-muted); font-size: var(--font-size-sm); }
+.ui-chip:hover { color: var(--text-default); }
+.ui-chip[aria-pressed="true"] { background: var(--surface-raised); color: var(--text-default); }
+.ui-chip-count { color: var(--text-dim); margin-left: var(--space-1); }
+
+.ui-seg { --seg-h: 1.5rem; display: inline-flex; border: var(--border-width) solid var(--line-strong); border-radius: var(--radius-control); padding: 2px; }
+.ui-seg button { height: var(--seg-h); padding: 0 var(--space-2-5); border: 0; border-radius: var(--radius-sm); background: transparent; color: var(--text-muted); font-size: var(--font-size-sm); }
+.ui-seg button[aria-pressed="true"] { background: var(--surface-raised); color: var(--text-default); }
+
+.ui-live { display: inline-flex; align-items: center; gap: var(--space-1-5); color: var(--text-dim); font-size: var(--font-size-sm); background: none; border: 0; padding: 0 var(--space-1); height: var(--control-height-sm); }
+.ui-live:hover { color: var(--text-default); }
+.ui-live-pulse { width: 6px; height: 6px; border-radius: 50%; background: var(--status-ok); }
+.ui-live[data-off] .ui-live-pulse { background: var(--text-dim); }
+@media (max-width: 680px) {
+  .ui-filter { min-width: 0; flex: 1 1 100%; order: -1; }
+  .ui-chips { overflow-x: auto; flex-wrap: nowrap; max-width: 100%; }
+  .ui-chip { white-space: nowrap; }
+  .ui-live .ui-label-collapse { display: none; }
+}

@@ -23,7 +23,7 @@ test('default text and semantic status palettes have readable contrast in both t
 test('editing the served theme file customizes every palette without regenerating components',async({page})=>{
   await page.route('**/static/theme.css',async route=>{
     const response=await route.fetch();
-    const body=(await response.text()).replace(/--color-accent\s*:[^;]+;/,'--color-accent: #267bd2;').replace(/--radius-control\s*:[^;]+;/,'--radius-control: 11px;');
+    const body=(await response.text()).replace(/--accent\s*:[^;]+;/,'--accent: #267bd2;').replace(/--radius-control\s*:[^;]+;/,'--radius-control: 11px;');
     await route.fulfill({response,body});
   });
   await page.goto(new URL('/settings',baseURL).href);

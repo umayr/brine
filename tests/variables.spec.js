@@ -39,13 +39,13 @@ test('shared variables have their own navigation and stack panel shows inheritan
 });
 
 test('stack panel uses the updated stylesheet even if the old URL is stale', async ({ page }) => {
-  await page.route('**/static/vendor/app.css*', async route => {
+  await page.route('**/static/vendor/brine.css*', async route => {
     const url = new URL(route.request().url());
     if (!url.search) return route.fulfill({ status: 200, contentType: 'text/css', body: '/* stale stylesheet */' });
     return route.continue();
   });
   await page.goto(`${base}/stacks/homepage?tab=variables`);
-  const href = await page.locator('link[rel="stylesheet"][href*="/static/vendor/app.css"]').getAttribute('href');
+  const href = await page.locator('link[rel="stylesheet"][href*="/static/vendor/brine.css"]').getAttribute('href');
   expect(new URL(href, base).search).not.toBe('');
   const panel = page.locator('#variables');
   const styles = await panel.locator('.variables-panel-header').evaluate(el => ({ padding: parseFloat(getComputedStyle(el).paddingLeft), display: getComputedStyle(el).display }));

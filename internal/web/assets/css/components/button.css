@@ -1,0 +1,45 @@
+/* Button. API unchanged: .ui-button + primary|secondary|ghost|danger|outline|link, sm|xs|icon. */
+.ui-button {
+  --btn-bg: var(--surface-panel);
+  --btn-bg-hover: var(--surface-raised);
+  --btn-fg: var(--text-default);
+  --btn-line: var(--line-default);
+  --btn-min-h: var(--control-height);
+  --btn-pad-y: var(--space-1-5);
+  --btn-pad-x: var(--control-padding-x);
+  --btn-font-size: var(--font-size-sm);
+  display: inline-flex; align-items: center; justify-content: center; gap: var(--space-2);
+  min-height: var(--btn-min-h); padding: var(--btn-pad-y) var(--btn-pad-x);
+  border: var(--border-width) solid var(--btn-line); border-radius: var(--radius-control);
+  background: var(--btn-bg); color: var(--btn-fg); font-size: var(--btn-font-size);
+  font-weight: var(--font-weight-medium); line-height: var(--line-height); text-decoration: none;
+  vertical-align: middle; max-width: 100%; flex-shrink: 0;
+}
+.ui-button:hover { background: var(--btn-bg-hover); text-decoration: none; }
+.ui-button svg { flex: none; }
+.ui-button .ui-kbd { margin-left: var(--space-0-5); }
+
+.ui-button-primary {
+  --btn-bg: var(--accent); --btn-line: var(--accent); --btn-fg: var(--text-on-accent);
+  --btn-bg-hover: color-mix(in srgb, var(--accent) var(--control-hover-mix), var(--surface-panel));
+}
+.ui-button-secondary { --btn-bg: var(--surface-raised); }
+.ui-button-ghost { --btn-bg: transparent; --btn-line: transparent; }
+.ui-button-outline { --btn-bg: transparent; }
+.ui-button-danger {
+  --btn-bg: var(--status-err); --btn-line: var(--status-err); --btn-fg: var(--text-on-solid);
+  --btn-bg-hover: color-mix(in srgb, var(--status-err) var(--control-hover-mix), var(--surface-panel));
+}
+.ui-button-outline.ui-button-danger {
+  --btn-bg: transparent; --btn-line: var(--status-err); --btn-fg: var(--status-err);
+  --btn-bg-hover: var(--status-err-fill);
+}
+.ui-button-link {
+  --btn-bg: transparent; --btn-bg-hover: transparent; --btn-line: transparent; --btn-fg: var(--accent);
+  --btn-min-h: 0; --btn-pad-y: 0; --btn-pad-x: var(--space-1);
+}
+.ui-button-link:hover { text-decoration: underline; }
+.ui-button-sm { --btn-min-h: var(--control-height-sm); --btn-pad-y: var(--space-1); --btn-pad-x: var(--space-3); }
+.ui-button-xs { --btn-min-h: var(--control-height-xs); --btn-pad-y: var(--space-0-5); --btn-pad-x: var(--space-2); --btn-font-size: var(--font-size-xs); }
+.ui-button-icon { --btn-pad-x: 0; width: var(--btn-min-h); }
+.ui-button[aria-disabled="true"], .ui-button:disabled { pointer-events: none; opacity: var(--disabled-opacity); }

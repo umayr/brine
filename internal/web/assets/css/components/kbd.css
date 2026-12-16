@@ -1,0 +1,7 @@
+/* Keyboard key cap. */
+.ui-kbd {
+  --kbd-fg: var(--text-dim); --kbd-line: var(--line-strong);
+  display: inline-grid; place-items: center; min-width: 1.125rem; height: 1.125rem; padding: 0 var(--space-1);
+  border: var(--border-width) solid var(--kbd-line); border-bottom-width: var(--border-emphasis); border-radius: var(--radius-sm);
+  font: var(--font-weight-medium) var(--font-size-2xs)/1 var(--font-family-code); color: var(--kbd-fg); background: transparent;
+}

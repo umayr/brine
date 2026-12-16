@@ -1,0 +1,2 @@
+{{/* ui/crumbs: Items ([]web.Crumb: Label, Href). The item without Href is the current page. */ -}}
+{{define "ui/crumbs"}}<nav class="ui-crumbs" aria-label="Breadcrumb">{{range $i, $c := .Items}}{{if $i}}<span aria-hidden="true">/</span>{{end}}{{if $c.Href}}<a href="{{$c.Href}}">{{$c.Label}}</a>{{else}}<span aria-current="page">{{$c.Label}}</span>{{end}}{{end}}</nav>{{end}}
