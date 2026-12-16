@@ -36,7 +36,7 @@ type Handler struct {
 	remoteTargets     RemoteTargetLister
 	localConsole      *localConsole
 	sourceHistory     *sourceHistoryAccess
-	localAttempts     *localattempts.Store
+	localAttempts     localattempts.Reader
 	webhooks          *webhooks.Service
 	webhookDispatcher webhooks.TriggerDispatcher
 	backup            BackupControl
@@ -87,7 +87,7 @@ func (h *Handler) SetBrokerExecutionObserver(observer brokerapp.ExecutionObserve
 func (h *Handler) EnableRemoteNavigation() { h.remoteEnabled = true }
 
 // EnableLocalAttemptHistory is startup-only; the caller owns the open store.
-func (h *Handler) EnableLocalAttemptHistory(s *localattempts.Store) { h.localAttempts = s }
+func (h *Handler) EnableLocalAttemptHistory(s localattempts.Reader) { h.localAttempts = s }
 
 // templates returns the parsed template set, using the cache unless in dev mode.
 func (h *Handler) templates() (*templateSet, error) {

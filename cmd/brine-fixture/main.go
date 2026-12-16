@@ -47,7 +47,11 @@ func main() {
 	syntheticBackup := flag.String("synthetic-backup", "", "synthetic Backup settings: ok, failing (runs answer busy, then failed) or unreadable; requires --auth; never touches a real destination")
 	bigStack := flag.Bool("synthetic-big-stack", false, "add a synthetic 46-container stack with failing containers and a failed single-container stack")
 	scenario := flag.String("scenario", "", "inventory scenario: clear, busy, unavailable or many (default: the standard four containers)")
+	syntheticDeployed := flag.Bool("synthetic-deployed", false, "serve synthetic deployed-revision markers and container restart counts; requires --auth; never deploys")
 	flag.Parse()
+	if *syntheticDeployed {
+		*withAuth = true
+	}
 	if *syntheticRemote {
 		*withAuth = true
 	}
@@ -77,6 +81,14 @@ func main() {
 			log.Fatal(err)
 		}
 	}
+	if *syntheticDeployed {
+		for _, name := range deployedStacks {
+			pkl := fmt.Sprintf("amends \"package://pkg.ushd.ca/dill@0.22.0#/dill.pkl\"\n\nconfig {\n  name = %q\n  engine = \"docker\"\n}\n", name)
+			if _, err := st.Create(name, pkl); err != nil {
+				log.Fatal(err)
+			}
+		}
+	}
 	var bigContainers []engine.ContainerInfo
 	if *bigStack {
 		for _, name := range []string{"ingest", "sandbox"} {
@@ -100,7 +112,7 @@ func main() {
 		log.Fatal(err)
 	}
 	fixtureStacks := &fixtureStore{StackStore: st, LocalEditorWorkspace: st}
-	eng := &fixtureEngine{scenario: *scenario, extra: bigContainers}
+	eng := &fixtureEngine{scenario: *scenario, extra: bigContainers, restarts: *syntheticDeployed}
 	// Serve one populated stack inventory through the real read-only handler.
 	// The stub cannot invoke Dill or contact an engine; all other invocations fail.
 	homepage, err := st.Get("homepage")
@@ -161,6 +173,12 @@ esac
 		}
 	}
 	runner.Variables = variables
+	if *syntheticDeployed {
+		// Admit source-history reads; nothing here can write.
+		runner.CheckSourceProtection = func(string) error { return nil }
+		runner.BeforeLegacyAction = func(context.Context, string) error { return nil }
+		runner.Coordinator.CheckAdmission = func(string) error { return nil }
+	}
 	if *syntheticStaging || *syntheticWebhooks || *syntheticBackup != "" {
 		*withAuth = true
 	}
@@ -275,6 +293,11 @@ esac
 		}
 		webHandler.EnableBackup(fb)
 	}
+	if *syntheticDeployed {
+		stacks := newFixtureDeployed()
+		webHandler.EnableLocalAttemptHistory(fixtureLedger{stacks: stacks, now: time.Now().UTC()})
+		webHandler.EnableSyntheticSourceHistory(fixtureSource{stacks: stacks}, fixtureSource{stacks: stacks})
+	}
 	api.Mount(r, ag, fixtureStacks, rs, gr, "docker", timeouts, 30*time.Second)
 	web.Mount(r, webHandler, timeouts)
 	listener, err := net.Listen("tcp", net.JoinHostPort("127.0.0.1", *port))
@@ -328,6 +351,7 @@ func (s *fixtureStore) List() ([]*store.Stack, error) {
 }
 
 type fixtureEngine struct {
+	restarts bool
 	scenario string
 	extra    []engine.ContainerInfo
 }

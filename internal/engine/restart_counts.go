@@ -1,0 +1,165 @@
+package engine
+
+import (
+	"context"
+	"encoding/json"
+	"sort"
+	"strings"
+	"sync"
+	"time"
+)
+
+// RestartCountReader is an optional read-only capability. The Docker list API
+// does not return restart counts, so each count costs one inspect call.
+type RestartCountReader interface {
+	// ReadRestartCounts returns counts keyed by container ID. A missing key
+	// means unknown; it never means zero.
+	ReadRestartCounts(ctx context.Context, containers []ContainerInfo) map[string]uint64
+}
+
+const (
+	restartCacheTTL       = 30 * time.Second // counts only change when a container restarts
+	restartMaxInspects    = 32               // uncached inspects per call; the rest stay unknown until a later call
+	restartInspectWorkers = 8
+	restartCallTimeout    = 2 * time.Second
+	restartMaxAge         = 5 * time.Minute // a last known count older than this is no longer shown
+	restartMaxEntries     = 2048
+)
+
+type restartSample struct {
+	count uint64
+	at    time.Time
+}
+
+// AttachRestartCounts sets RestartCount on the containers whose count the
+// engine could read. Engines without the capability (remote targets) leave
+// every count nil.
+func AttachRestartCounts(ctx context.Context, eng Engine, containers []ContainerInfo) {
+	reader, ok := eng.(RestartCountReader)
+	if !ok || len(containers) == 0 {
+		return
+	}
+	counts := reader.ReadRestartCounts(ctx, containers)
+	for i := range containers {
+		if n, ok := counts[containers[i].ID]; ok {
+			n := n
+			containers[i].RestartCount = &n
+		}
+	}
+}
+
+func (g *LifecycleGuard) ReadRestartCounts(ctx context.Context, containers []ContainerInfo) map[string]uint64 {
+	if g == nil {
+		return nil
+	}
+	if r, ok := g.Engine.(RestartCountReader); ok {
+		return r.ReadRestartCounts(ctx, containers)
+	}
+	return nil
+}
+
+func restarting(c ContainerInfo) bool {
+	return c.State == "restarting" || strings.HasPrefix(c.Status, "Restarting")
+}
+
+// ReadRestartCounts serves fresh counts from a short cache, always refreshes
+// restarting containers, and inspects at most restartMaxInspects containers per
+// call in parallel: restarting first, then never-read, then the oldest samples.
+// A container that could not be refreshed keeps its last known value until it
+// is older than restartMaxAge, so rows do not flicker to "not reported". The
+// cache is keyed by container and shared by every caller; it is trimmed by age
+// and size, never by which containers one caller asked about. It never fails
+// the caller: containers with no usable value are omitted.
+func (e *DockerEngine) ReadRestartCounts(ctx context.Context, containers []ContainerInfo) map[string]uint64 {
+	if e == nil || e.cli == nil {
+		return nil
+	}
+	now := time.Now()
+	out := make(map[string]uint64, len(containers))
+	type candidate struct {
+		id   string
+		rank int // 0 restarting, 1 never read, 2 stale
+		at   time.Time
+	}
+	var todo []candidate
+	e.restartMu.Lock()
+	if e.restartCache == nil {
+		e.restartCache = map[string]restartSample{}
+	}
+	for id, s := range e.restartCache {
+		if now.Sub(s.at) > restartMaxAge {
+			delete(e.restartCache, id)
+		}
+	}
+	for len(e.restartCache) > restartMaxEntries {
+		oldest, first := "", true
+		for id, s := range e.restartCache {
+			if first || s.at.Before(e.restartCache[oldest].at) {
+				oldest, first = id, false
+			}
+		}
+		delete(e.restartCache, oldest)
+	}
+	for _, c := range containers {
+		if c.ID == "" {
+			continue
+		}
+		s, cached := e.restartCache[c.ID]
+		if cached {
+			out[c.ID] = s.count // last known value, replaced below on a successful refresh
+		}
+		switch {
+		case restarting(c):
+			todo = append(todo, candidate{c.ID, 0, s.at})
+		case !cached:
+			todo = append(todo, candidate{c.ID, 1, time.Time{}})
+		case now.Sub(s.at) >= restartCacheTTL:
+			todo = append(todo, candidate{c.ID, 2, s.at})
+		}
+	}
+	e.restartMu.Unlock()
+	sort.SliceStable(todo, func(i, j int) bool {
+		if todo[i].rank != todo[j].rank {
+			return todo[i].rank < todo[j].rank
+		}
+		return todo[i].at.Before(todo[j].at)
+	})
+	if len(todo) > restartMaxInspects {
+		todo = todo[:restartMaxInspects]
+	}
+	ctx, cancel := context.WithTimeout(ctx, restartCallTimeout)
+	defer cancel()
+	var wg sync.WaitGroup
+	var mu sync.Mutex
+	ids := make(chan string)
+	for w := 0; w < min(restartInspectWorkers, len(todo)); w++ {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			for id := range ids {
+				inspected, raw, err := e.cli.ContainerInspectWithRaw(ctx, id, false)
+				if err != nil || inspected.ContainerJSONBase == nil || !strings.HasPrefix(inspected.ID, id) {
+					continue
+				}
+				var body struct {
+					Count *uint64 `json:"RestartCount"`
+				}
+				if json.Unmarshal(raw, &body) != nil || body.Count == nil {
+					continue
+				}
+				mu.Lock()
+				out[id] = *body.Count
+				mu.Unlock()
+				e.restartMu.Lock()
+				e.restartCache[id] = restartSample{count: *body.Count, at: time.Now()}
+				e.restartMu.Unlock()
+			}
+		}()
+	}
+	for _, c := range todo {
+		ids <- c.id
+	}
+	close(ids)
+	wg.Wait()
+	return out
+}

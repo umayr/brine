@@ -15,10 +15,15 @@
 .inv .ui-live { cursor: pointer; }
 .inv .ui-menu summary { cursor: pointer; }
 
+@media (min-width: 681px) { .inv-table [data-col="restarts"] { width: 1%; white-space: nowrap; text-align: right; font-variant-numeric: tabular-nums; } }
+.inv-table .ui-cell-name, .inv-table td[data-col="stack"] { overflow-wrap: normal; white-space: nowrap; }
+@media (max-width: 680px) { .inv-table .ui-cell-name, .inv-table td[data-col="stack"] { white-space: normal; } }
+
 /* optional columns: the table's data-hide lists the ones switched off in the Columns menu */
 .inv-table[data-hide~="stack"] [data-col="stack"],
 .inv-table[data-hide~="image"] [data-col="image"],
 .inv-table[data-hide~="status"] [data-col="status"],
+.inv-table[data-hide~="restarts"] [data-col="restarts"],
 .inv-table[data-hide~="ports"] [data-col="ports"],
 .inv-table[data-hide~="id"] [data-col="id"],
 .inv-table[data-hide~="health"] [data-col="health"] { display: none; }

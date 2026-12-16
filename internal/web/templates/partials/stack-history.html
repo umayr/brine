@@ -43,7 +43,7 @@
     <tbody>
     {{range $i, $row := .Rows}}
     <tr class="ui-row" data-row>
-      <td class="ui-cell-name"><span class="ui-history-rev">r{{.Number}}{{if .From}} ← r{{.From}}{{end}}</span>{{if and (eq $i 0) (eq $.Page 1)}} <span class="ui-history-mark" title="Newest retained revision. Edits that were never retained are not listed.">latest</span>{{end}}</td>
+      <td class="ui-cell-name"><span class="ui-history-rev">r{{.Number}}{{if .From}} ← r{{.From}}{{end}}</span>{{if and (eq $i 0) (eq $.Page 1)}} <span class="ui-history-mark" title="Newest retained revision. Edits that were never retained are not listed.">latest</span>{{end}}{{if .Deployed}} <span class="ui-history-mark ui-history-deployed" title="Dill returned without an error for a deploy of this revision.">deployed</span>{{end}}</td>
       <td data-l="">{{if .From}}Source restored{{else}}Checkpoint retained{{end}}</td>
       <td class="ui-cell-muted" data-l="">{{.Actor}}</td>
       <td class="ui-cell-muted" data-l="">{{.When}}</td>

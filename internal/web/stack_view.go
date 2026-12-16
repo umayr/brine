@@ -30,9 +30,11 @@ const (
 // State and Status are kept next to the derived tone and label.
 type containerView struct {
 	ID, Name, Service, Image, State, Status string
-	Ports                                   []string
-	Tone, Label                             string // statebar/badge tone and label
-	Running, Problem                        bool
+	// Restarts is the engine's restart count; empty means not reported.
+	Restarts         string
+	Ports            []string
+	Tone, Label      string // statebar/badge tone and label
+	Running, Problem bool
 }
 
 type serviceCount struct {
@@ -98,7 +100,7 @@ func newContainerView(c engine.ContainerInfo, stack string) containerView {
 	tone, label, running, problem := stackContainerState(c)
 	return containerView{
 		ID: c.ID, Name: c.Name, Service: serviceOf(c, stack), Image: c.Image, State: c.State, Status: c.Status,
-		Ports: c.Ports, Tone: tone, Label: label, Running: running, Problem: problem,
+		Ports: c.Ports, Restarts: restartCount(c.RestartCount), Tone: tone, Label: label, Running: running, Problem: problem,
 	}
 }
 

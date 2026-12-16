@@ -53,6 +53,15 @@ func (h *Handler) EnableSourceHistory(archive *snapshothistory.SourceArchive) er
 	return nil
 }
 
+// EnableSyntheticSourceHistory serves retained-revision views from supplied
+// fakes. It exists for disposable UI fixtures on platforms without the private
+// archive; production wiring uses EnableSourceHistory only.
+func (h *Handler) EnableSyntheticSourceHistory(ws store.RevisionWorkspace, archive revisionArchive) {
+	access := &sourceHistoryAccess{vault: archive, workspace: ws}
+	_, _ = rand.Read(access.reviews[:])
+	h.sourceHistory = access
+}
+
 // Browser-only authority. Middleware verifies CSRF on every POST; neither a
 // bearer token nor --no-auth grants archived-content or restore authority.
 func (h *Handler) historySession(w http.ResponseWriter, r *http.Request, submit bool) (*http.Request, func(), bool) {
@@ -85,6 +94,7 @@ type requestEvidence struct {
 type revisionRow struct {
 	Number, From, Count int
 	ID, Actor, When     string
+	Deployed            bool
 }
 type sourceDiff struct {
 	Path, Change, Unavailable string
@@ -225,6 +235,7 @@ func (h *Handler) stackHistory(w http.ResponseWriter, r *http.Request) {
 		} else if enabled {
 			p.AutoCheckpointStatus = "On"
 		}
+		deployed := h.deployedRevision(r.Context(), st)
 		for i := p.Total - 1 - 10*(p.Page-1); i >= max(0, p.Total-10*p.Page); i-- {
 			if r.Context().Err() != nil {
 				http.Error(w, "Session or request expired", 403)
@@ -237,7 +248,7 @@ func (h *Handler) stackHistory(w http.ResponseWriter, r *http.Request) {
 				p.Message = "Retained revision history could not be verified. No restore is available."
 				break
 			}
-			p.Rows = append(p.Rows, revisionRow{i + 1, slices.Index(view.Revisions, row.RestoredFrom) + 1, len(row.Files), view.Revisions[i], row.Actor, row.Created.UTC().Format("2006-01-02 15:04:05 UTC")})
+			p.Rows = append(p.Rows, revisionRow{i + 1, slices.Index(view.Revisions, row.RestoredFrom) + 1, len(row.Files), view.Revisions[i], row.Actor, row.Created.UTC().Format("2006-01-02 15:04:05 UTC"), deployed.ID != "" && deployed.ID == view.Revisions[i]})
 		}
 	}
 	if r.Context().Err() != nil {

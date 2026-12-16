@@ -50,6 +50,7 @@ func (h *Handler) containerRows(w http.ResponseWriter, r *http.Request) {
 		h.renderPartial(w, r, "container-list-error", err.Error())
 		return
 	}
+	engine.AttachRestartCounts(r.Context(), h.agent.Engine(), containers)
 	h.renderPartial(w, r, "container-rows", problemsFirst(containers))
 }
 
@@ -135,7 +136,9 @@ func (h *Handler) renderContainerRow(w http.ResponseWriter, r *http.Request, id 
 		return
 	}
 	// Render a single row as a slice of one
-	h.renderPartial(w, r, "container-rows", []engine.ContainerInfo{*c})
+	row := []engine.ContainerInfo{*c}
+	engine.AttachRestartCounts(r.Context(), h.agent.Engine(), row)
+	h.renderPartial(w, r, "container-rows", row)
 }
 
 // containerLogsSSE streams container logs as Server-Sent Events.
