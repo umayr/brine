@@ -5,6 +5,7 @@ import (
 	"context"
 	"crypto/sha256"
 	"encoding/json"
+	"errors"
 	"io/fs"
 	"os"
 	"path/filepath"
@@ -254,5 +255,34 @@ func TestStagingRegisteredJournals(t *testing.T) {
 	}
 	if result, diagnostics, code := runStagingCLI(t, "staging-reclaim", "--staging-root", root, "--no-journal"); code != 0 || result.Reclaimed.Trees != 1 {
 		t.Fatal(diagnostics, result)
+	}
+}
+
+// A fresh agent's journal must be registered when it is created, even though
+// another journal already is.
+func TestStagingKeepsTheFirstOperationOfANewJournal(t *testing.T) {
+	root, broker, state := historyDirectory(t), historyDirectory(t), historyDirectory(t)
+	writeJournalStatusFixture(t, broker, journalStatusFixture(t, 2, []deploymentRecord{}))
+	if err := registerJournal(root, broker); err != nil {
+		t.Fatal(err)
+	}
+	history, err := openRegisteredHistory(root, state, operation.Digest("test target"), false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	held := oldStage(t, root)
+	oldStage(t, root)
+	row := stagedRow(1, "demo", held, "succeeded", "complete")
+	pending := row
+	pending.State, pending.Effects, pending.OperationID, pending.Owned = "pending", "unknown", "", nil
+	if err := errors.Join(history.reserve(pending, ""), history.finish(row.deploymentStatus, row.Owned), history.dir.Close()); err != nil {
+		t.Fatal(err)
+	}
+	result, diagnostics, code := runStagingCLI(t, "staging-reclaim", "--staging-root", root)
+	if code != 0 || result.Reclaimed.Trees != 1 {
+		t.Fatal(diagnostics, result)
+	}
+	if got := stagedNames(t, root); !slices.Equal(got, []string{".journals", held}) {
+		t.Fatal(got)
 	}
 }

@@ -41,8 +41,9 @@ dill agent staging-reclaim   # same flags
 ### Journal registry
 
 The staging root records which journals may reference its trees, in the private
-file `.journals`. A combined agent adds its `--https-apply-state` before serving
-when `--https-staging-root` is set and the journal exists, and `broker-local`
+file `.journals`. A combined agent adds its `--https-apply-state` as soon as it
+opens or first creates the journal there, and at start when it has no deploy
+grants but the journal exists, always before serving. `broker-local`
 adds its `--history-dir` before it uses the root. Both commands open every
 registered journal; a missing or unreadable one blocks reclamation. Broker
 generation stores name no stage, so they are not registered.

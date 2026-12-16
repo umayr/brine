@@ -387,7 +387,7 @@ func serveAgent(args []string, out, diagnostics io.Writer, combined bool, execut
 				backend := previewEndpoint{stager, cliPreview(previewExecutable, *previewPkl, socket, *daemon, *previewState, envs)}
 				preview = backend
 				if *applyState != "" {
-					history, err := openDeploymentHistory(*applyState, operation.Digest("dill-agent-deployment/1\x00"+socket+"\x00"+*daemon+"\x00"+*engineID), *brokerStore != "" || preparedReady)
+					history, err := openRegisteredHistory(*stagingRoot, *applyState, operation.Digest("dill-agent-deployment/1\x00"+socket+"\x00"+*daemon+"\x00"+*engineID), *brokerStore != "" || preparedReady)
 					if err != nil {
 						return err
 					}
@@ -428,8 +428,8 @@ func serveAgent(args []string, out, diagnostics io.Writer, combined bool, execut
 				}
 			}
 		}
-		// Record the journal before serving, so reclamation cannot overlook it.
-		// One that was never created references nothing.
+		// Without deploy grants nothing opened the journal above, but an earlier
+		// run's journal may still reference stages. One never created does not.
 		if *stagingRoot != "" && *applyState != "" {
 			if _, err := os.Lstat(filepath.Join(*applyState, "operations.json")); !os.IsNotExist(err) {
 				if err := registerJournal(*stagingRoot, *applyState); err != nil {
@@ -452,6 +452,20 @@ func serveAgent(args []string, out, diagnostics io.Writer, combined bool, execut
 		return err
 	}
 	return (&http.Server{Handler: server, ReadHeaderTimeout: 5 * time.Second, ReadTimeout: 15 * time.Second, MaxHeaderBytes: 16 << 10}).Serve(newLimitedListener(l, 32))
+}
+
+// openRegisteredHistory opens the journal, creating it on first use, and
+// records it in the staging root before any operation can be admitted to it.
+func openRegisteredHistory(root, state, target string, requireExisting bool) (*deploymentHistory, error) {
+	history, err := openDeploymentHistory(state, target, requireExisting)
+	if err != nil {
+		return nil, err
+	}
+	if err := registerJournal(root, state); err != nil {
+		history.dir.Close()
+		return nil, fmt.Errorf("cannot register the deployment journal with the staging root: %w", err)
+	}
+	return history, nil
 }
 
 func registerJournal(root, state string) error {
