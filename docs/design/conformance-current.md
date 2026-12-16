@@ -11,12 +11,13 @@ Evidence for the current `dill.pkl` API. The Docker and Podman integration jobs 
 | Evaluation and schema | Pkl syntax, wrong type, unknown property, missing `read("env:…")` variable |
 | Semantic validation | cycle (full, selected and `--no-deps`), missing dependency, reserved label, `healthy` edge on a disabled health check, undeclared hook job, unknown selection |
 | Ownership and name conflicts | foreign container, managed volume and managed network; missing external volume and network |
+| Jobs (#24) | manual prerequisite without a success, hook job still running |
 | Image checks | `healthy` edge on an image without `HEALTHCHECK`, locked image not prepared |
 | Privilege (#41) | `privileged`, `pidMode = "host"`, a dangerous `capAdd` without `--allow-privileged` |
 | Protected storage (#39, #41) | no schema yet: a protection property on a volume is rejected |
 | Unsupported on Podman | devices, `networkMode = "bridge"`, unpublished port, `local` log driver, logging `maxFile`, two network attachments (before Podman 5) |
 
-The two image checks run after `pullPolicy = "always"` pulls, because they need image metadata, so such a failure can leave newly pulled images. `--dry-run` does not run them.
+The job and image checks run after `pullPolicy = "always"` pulls, because they need the image, so such a failure can leave newly pulled images. `--dry-run` does not run them.
 
 Unit tests with a recording fake engine cover the same ordering without an engine: `TestConformanceUpFailureBeforeMutation`, `TestConformanceCapabilityDiscoveryAndSelection`, `TestRunUpConfigPreflight`, `TestRunUpConfigOwnershipBeforePullAndCreate` and `TestMissingEnvVariableFailsBeforeEngine`.
 
@@ -37,7 +38,7 @@ These fail while Dill is already changing the engine. The stack network may have
 | VPN with namespace consumers | `TestNetworkOwnerRealEngine` (shared namespace, owner replacement, refused partial update), `TestDillUnchangedStackIsIdempotent` | |
 | Sized tmpfs | `TestDillProcessFields` reads size, mode and flags from `/proc/mounts` | |
 | TV worker with entrypoint and host-gateway | `TestServiceEntrypointOverride`, `TestDillUnchangedStackIsIdempotent` (both on one service), `TestDillProcessFields` (`/etc/hosts`) | `host-gateway` can be unavailable on Podman host or none networking |
-| Completed database job | `completed` edges and lifecycle hook tests | Durable job outcomes and manual prerequisites are #24 |
+| Completed database job | `TestManualJobOutcomeGatesConsumer`, `completed` edges, lifecycle hook tests | Checked operations refuse stacks with jobs (#42) |
 | Dashboard with secret refs | Secret-sentinel tests for command output, logs, previews and operation results | Secret references are #10; ordinary deploy rejects file secrets |
 | Protected storage | Rejected, see above | #39, #41 |
 | Privileged monitoring denied by policy | Rejected without `--allow-privileged`, see above | Operator policy is #41 |
@@ -61,11 +62,10 @@ A skip is logged with its reason and is not a pass.
 | Podman-only preflight cases | Docker | Docker supports the request |
 | Two network attachments rejection | Podman 5+ | Supported there |
 | `stale-reviewed-selection` | both | Needs qualified coordination; see the Docker-only row above |
-| `manual-job-prerequisite` | both | #24 |
 | `cpuset` | Podman CI | The rootless runner has no `cpuset` cgroup controller |
 | Unpublished port, logging `maxFile` and `compress`, second network attachment in the unchanged-stack test | Podman | Unsupported, or one attachment before Podman 5 |
 | `TestAlphaQualified…` coordination and managed-lifecycle tests | Podman | Docker-only profiles |
 
 ## Deferred
 
-Secret references (#10); durable job outcomes and manual prerequisites (#24); target preflight and unknowns (#40); protected storage and mount identity (#39, #41); operator policy (#41); durable unknown outcomes and locking (#42); approved and stale prepared plans (#43); versioned semantic IR and protocol (#38, #19); Brine-consumed golden contracts (brine#5). Existing legacy volume reuse and orphan deletion are not a migration guarantee for future protected bindings or deletion policy.
+Secret references (#10); checked job execution (#42); target preflight and unknowns (#40); protected storage and mount identity (#39, #41); operator policy (#41); durable unknown outcomes and locking (#42); approved and stale prepared plans (#43); versioned semantic IR and protocol (#38, #19); Brine-consumed golden contracts (brine#5). Existing legacy volume reuse and orphan deletion are not a migration guarantee for future protected bindings or deletion policy.

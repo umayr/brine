@@ -66,6 +66,7 @@ func assertZeroMutation(t *testing.T, engine, bin, diagnostic string, args ...st
 type preflightCase struct {
 	name, want                       string
 	volumes, networks, app, services string
+	jobs                             string
 	args                             []string // replaces `up --prune`
 	// afterPull marks checks that need an image, so they run after `always`
 	// pulls and `--dry-run` does not reach them.
@@ -89,6 +90,9 @@ config {
   networks { new Network { name = "newnet" }
 %s
   }
+  jobs {
+%s
+  }
   services {
     ["app"] {
       image = "docker.io/library/busybox:1.36"
@@ -105,8 +109,11 @@ config {
 %s
   }
 }
-`, filepath.ToSlash(filepath.Join(root, "dill.pkl")), stack, engine, tc.volumes, tc.networks, tc.app, preflightFreshImage, freshPull, tc.services)
+`, filepath.ToSlash(filepath.Join(root, "dill.pkl")), stack, engine, tc.volumes, tc.networks, tc.jobs, tc.app, preflightFreshImage, freshPull, tc.services)
 }
+
+// The job left running so that a later hook finds no outcome.
+const stuckCommand = `command = List("sleep", "900")`
 
 // preflightCases lists every failure Dill promises to report before it changes
 // anything.
@@ -118,6 +125,9 @@ func preflightCases(stack string) []preflightCase {
 	foreignVolume := fmt.Sprintf(`["foreign"] { name = %q }`, stack+"-foreignvol")
 	mountForeign := `mounts { new VolumeMount { volume = "foreign"; target = "/foreign" } }`
 	attach := `networks { new NetworkAttachment { network = "other" } }`
+	job := func(name, fields string) string {
+		return fmt.Sprintf(`["%s"] { image = "docker.io/library/busybox:1.36"; %s }`, name, fields)
+	}
 	return []preflightCase{
 		// Evaluation and schema.
 		{name: "pkl-syntax", app: `environment {`, want: "pkl"},
@@ -158,6 +168,12 @@ func preflightCases(stack string) []preflightCase {
 			services: service("quiet", ""), afterPull: true, want: "HEALTHCHECK"},
 		{name: "locked-image-not-prepared", services: fmt.Sprintf(`    ["locked"] { image = "docker.io/library/busybox@sha256:%s"; pullPolicy = "never" }`, strings.Repeat("0", 64)),
 			afterPull: true, want: "not prepared"},
+
+		// Jobs a hook cannot run (#24): never run, or still running.
+		{name: "manual-job-prerequisite", jobs: job("init", `trigger = "manual"; command = List("true")`),
+			app: `hooks { beforeUp { new { job = "init" } } }`, afterPull: true, want: "no successful run"},
+		{name: "unfinished-job", jobs: job("stuck", stuckCommand),
+			app: `hooks { beforeUp { new { job = "stuck" } } }`, afterPull: true, want: "still running"},
 
 		// Unsupported capabilities.
 		{name: "podman-devices", onlyOn: "podman", skip: "Docker supports device mappings",
@@ -207,12 +223,13 @@ func TestConformancePreflightFailuresMutateNothing(t *testing.T) {
 config {
   name = %q
   engine = %q
+  jobs { ["stuck"] { image = "docker.io/library/busybox:1.36"; %s } }
   services {
     ["app"] { image = "docker.io/library/busybox:1.36"; command = List("sleep", "300") }
     ["extra"] { image = "docker.io/library/busybox:1.36"; command = List("sleep", "300") }
   }
 }
-`, filepath.ToSlash(filepath.Join(root, "dill.pkl")), stack, env.engine)
+`, filepath.ToSlash(filepath.Join(root, "dill.pkl")), stack, env.engine, stuckCommand)
 	write := func(body string) {
 		t.Helper()
 		if err := os.WriteFile(cfg, []byte(body), 0o644); err != nil {
@@ -224,6 +241,11 @@ config {
 	runEngine(t, env.engine, "volume", "create", stack+"-foreignvol")
 	runEngine(t, env.engine, "network", "create", stack+"-foreignnet")
 	runEngine(t, env.engine, "run", "-d", "--stop-timeout", "1", "--name", stack+"-foreignctr", "docker.io/library/busybox:1.36", "sleep", "900")
+	// Cancelling Dill leaves the job running, with no recorded outcome.
+	out, err := exec.Command(bin, "-f", cfg, "--timeout", "20s", "job", "stuck").CombinedOutput()
+	if err == nil || !strings.Contains(string(out), "outcome unknown") {
+		t.Fatalf("job stuck: want an unknown outcome, got %v: %s", err, out)
+	}
 
 	for _, tc := range preflightCases(stack) {
 		t.Run(tc.name, func(t *testing.T) {
@@ -253,12 +275,8 @@ config {
 			}
 		})
 	}
-	// Both also need engine state Dill cannot produce here.
 	t.Run("stale-reviewed-selection", func(t *testing.T) {
 		t.Skip("needs qualified coordination, which only Docker offers; covered by the Docker job's TestAlphaQualified tests (PREFLIGHT_MISMATCH)")
-	})
-	t.Run("manual-job-prerequisite", func(t *testing.T) {
-		t.Skip("manual job prerequisites do not exist yet (#24)")
 	})
 
 	// Control: without a fault the same pending change does mutate.
