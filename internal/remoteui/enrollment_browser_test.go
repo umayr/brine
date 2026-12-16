@@ -1,6 +1,8 @@
 package remoteui
 
 import (
+	"net/http"
+	"net/http/httptest"
 	"os"
 	"testing"
 )
@@ -23,7 +25,10 @@ func TestEnrollmentBrowserFixture(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer f.Close()
-	if err = enrollmentView.Execute(f, enrollmentPage{CSRF: "fixture-csrf", Token: "fixture-token", Previous: displayEnrollmentFields(prior), Candidate: displayEnrollmentFields(candidate)}); err != nil {
+	// The standalone document, as served when no shell is configured.
+	rec := httptest.NewRecorder()
+	writePage(rec, nil, nil, http.StatusOK, "Enroll remote host", enrollmentView, enrollmentPage{CSRF: "fixture-csrf", Token: "fixture-token", Previous: displayEnrollmentFields(prior), Candidate: displayEnrollmentFields(candidate)})
+	if _, err = f.Write(rec.Body.Bytes()); err != nil {
 		t.Fatal(err)
 	}
 }

@@ -51,6 +51,23 @@ type Host struct {
 	HTTPS           bool
 }
 
+// Tone is the badge tone for the reported state. Only states that say so
+// are ok or err; anything else, including an empty state, stays unknown.
+func (h Host) Tone() string {
+	switch strings.ToLower(strings.TrimSpace(h.State)) {
+	case "reachable", "online", "available":
+		return "ok"
+	case "unreachable", "offline", "unavailable", "error", "failed":
+		return "err"
+	case "revoked", "disabled", "forgotten":
+		return "warn"
+	case "enrolled":
+		return "info"
+	default:
+		return "unknown"
+	}
+}
+
 type Container struct{ ID, Name, Stack, Service, State, Image string }
 
 // IDPrefix is a display hint only; requests always use the complete ID.
@@ -129,7 +146,12 @@ type Handler struct {
 	logDuration   func(bool) time.Duration // test-only override
 	readDuration  func() time.Duration     // test-only override
 	revealEnabled bool
+	shell         Shell
 }
+
+// SetShell renders pages inside Brine's shell. It is startup-only. Without it
+// pages render in a minimal standalone document.
+func (h *Handler) SetShell(s Shell) { h.shell = s }
 
 // New requires the same authenticator's authentication and CSRF middleware
 // around the handler. A lease serializes signing with logout and expires.
@@ -161,6 +183,7 @@ type page struct {
 	Containers                                        []Container
 	Inspection                                        *Inspection
 	Inventory, BackToInventory, RevealEnabled         bool
+	req                                               *http.Request
 }
 
 func (h *Handler) serve(w http.ResponseWriter, r *http.Request) {
@@ -186,7 +209,7 @@ func (h *Handler) serve(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
-	p := page{CSRF: h.auth.CSRFFor(r), Host: r.FormValue("host"), Container: r.FormValue("container"), RevealEnabled: h.revealEnabled}
+	p := page{CSRF: h.auth.CSRFFor(r), Host: r.FormValue("host"), Container: r.FormValue("container"), RevealEnabled: h.revealEnabled, req: r}
 	p.Inventory = r.URL.Path == "/remote/inventory" && r.Method == http.MethodGet && p.Host != ""
 	ctx, cancelSession, ok := h.auth.SessionContext(r)
 	if !ok {
@@ -626,11 +649,7 @@ func (h *Handler) render(w http.ResponseWriter, p page) {
 }
 
 func (h *Handler) renderStatus(w http.ResponseWriter, p page, status int) {
-	w.Header().Set("Content-Type", "text/html; charset=utf-8")
-	if status != http.StatusOK {
-		w.WriteHeader(status)
-	}
-	_ = view.Execute(w, p)
+	writePage(w, p.req, h.shell, status, "Remote hosts", view, p)
 }
 
 var view = template.Must(template.New("remote").Parse(pageHTML))

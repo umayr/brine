@@ -24,7 +24,7 @@ func TestRemoteNavigationRequiresEnablement(t *testing.T) {
 		return b.String()
 	}
 	disabled := render()
-	if strings.Contains(disabled, `href="/remote"`) || strings.Contains(disabled, "these counts do not summarize the fleet") {
+	if strings.Contains(disabled, `<a href="/targets"><b>Targets</b></a>`) || strings.Contains(disabled, "these counts do not summarize the fleet") {
 		t.Fatal("disabled remote navigation or fleet guidance visible")
 	}
 	if !strings.Contains(disabled, "Container and image counts are from the local engine.") {
@@ -32,7 +32,7 @@ func TestRemoteNavigationRequiresEnablement(t *testing.T) {
 	}
 	h.EnableRemoteNavigation()
 	enabled := render()
-	if !strings.Contains(enabled, `href="/remote"`) || !strings.Contains(enabled, "these counts do not summarize the fleet") {
+	if !strings.Contains(enabled, `<a href="/targets"><b>Targets</b></a>`) || !strings.Contains(enabled, "these counts do not summarize the fleet") {
 		t.Fatal("enabled remote navigation or fleet scope absent")
 	}
 }

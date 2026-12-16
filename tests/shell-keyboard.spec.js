@@ -95,11 +95,11 @@ test('g then s goes to Stacks and shows a chord hint', async ({ page }) => {
   await page.keyboard.press('g');
   await page.keyboard.press(',');
   await expect(page).toHaveURL(url('/settings'));
-  // Targets is not part of this install.
+  // Targets is always listed: the local engine is a target.
   await page.keyboard.press('g');
-  await expect(page.locator('#chord-hint')).not.toContainText('targets');
+  await expect(page.locator('#chord-hint')).toContainText('targets');
   await page.keyboard.press('t');
-  await expect(page).toHaveURL(url('/settings'));
+  await expect(page).toHaveURL(url('/targets'));
   await expect(page.locator('#chord-hint')).toBeHidden();
 });
 
@@ -160,7 +160,7 @@ test('? opens the shortcuts dialog and other keys stay quiet while it is open', 
   await expect(dialog).toBeVisible();
   await expect(dialog.getByRole('heading', { name: 'Keyboard shortcuts' })).toBeVisible();
   await expect(dialog).toContainText('Search or run');
-  await expect(dialog).not.toContainText('Targets');
+  await expect(dialog).toContainText('Targets');
   await page.keyboard.press('j');
   await page.keyboard.press('g');
   await expect(page.locator('[data-row][aria-selected="true"]')).toHaveCount(0);

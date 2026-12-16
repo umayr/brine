@@ -1,0 +1,61 @@
+/* Remote host pages (hosts, inventory, inspection, enrollment, deployment). Their markup
+   is produced by internal/remoteui and rendered inside the shared shell. */
+.rmt { min-width: 0; max-width: 70rem; }
+.rmt [hidden] { display: none !important; }
+.rmt h2, .rmt h3 { overflow-wrap: anywhere; }
+.rmt h3 { margin: var(--space-4) 0 var(--space-1-5); font-size: var(--font-size-sm); font-weight: var(--font-weight-semibold); }
+.rmt p { margin: 0 0 var(--space-3); overflow-wrap: anywhere; }
+.rmt bdi, .rmt dd, .rmt li { overflow-wrap: anywhere; }
+.rmt code { font-family: var(--font-family-code); font-size: var(--font-size-sm); overflow-wrap: anywhere; }
+.rmt-lead { color: var(--text-muted); }
+.rmt-sub { color: var(--text-muted); font-size: var(--font-size-sm); }
+.rmt-empty { color: var(--text-muted); padding: var(--space-5) 0; }
+.rmt .ui-notice { margin: 0 0 var(--space-3); color: var(--text-default); }
+
+.rmt-links, .rmt-actions { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); margin: 0 0 var(--space-4); }
+.rmt-actions { margin: var(--space-2) 0; }
+
+.rmt-card { padding: var(--space-4); margin: 0 0 var(--space-4); background: var(--surface-panel); border: var(--border-width) solid var(--line-default); border-radius: var(--radius-panel); }
+.rmt-host-head { display: flex; align-items: center; flex-wrap: wrap; gap: var(--space-3); margin-bottom: var(--space-1-5); }
+.rmt-host-head .ui-section-title { margin: 0; }
+.rmt-section { margin: var(--space-5) 0; }
+
+.rmt-form { display: flex; flex-direction: column; gap: var(--space-3); margin: var(--space-3) 0; max-width: 42.5rem; }
+.rmt-card > .rmt-form { margin-bottom: 0; }
+.rmt-form > .ui-button { align-self: flex-start; }
+.rmt-card > h3:first-child { margin-top: 0; }
+.rmt-danger { padding-top: var(--space-3); border-top: var(--border-width) solid var(--line-default); }
+.rmt-label { display: flex; flex-direction: column; gap: var(--space-1-5); font-size: var(--font-size-sm); color: var(--text-default); overflow-wrap: anywhere; }
+.rmt-check { display: flex; align-items: flex-start; gap: var(--space-2); font-size: var(--font-size-sm); overflow-wrap: anywhere; }
+.rmt-check .ui-checkbox { margin-top: var(--space-0-5); flex: none; }
+.rmt-fields { display: grid; grid-template-columns: repeat(auto-fill, minmax(16rem, 1fr)); max-width: none; }
+.rmt-fields .rmt-actions { grid-column: 1 / -1; }
+.rmt-form .ui-textarea { min-height: var(--space-28); }
+.rmt-reqfield { max-width: 42.5rem; margin-bottom: var(--space-2); }
+.rmt-reqid { font-family: var(--font-family-code); max-width: 100%; }
+
+.rmt-list { list-style: none; margin: 0 0 var(--space-4); padding: 0; }
+.rmt-list > li { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-1) var(--space-3); padding: var(--space-2) 0; border-top: var(--border-width) solid var(--line-default); }
+.rmt-id { color: var(--text-dim); }
+
+.rmt-dl { display: grid; grid-template-columns: minmax(9rem, max-content) minmax(0, 1fr); gap: var(--space-1-5) var(--space-5); margin: var(--space-2) 0 var(--space-4); }
+.rmt-dl dt { color: var(--text-dim); font-size: var(--font-size-xs); padding-top: var(--space-0-5); }
+.rmt-dl dd { margin: 0; min-width: 0; }
+.rmt-record { white-space: pre-wrap; }
+
+.rmt-details { margin: 0 0 var(--space-3); padding: var(--space-2) var(--space-3); background: var(--surface-panel); border: var(--border-width) solid var(--line-default); border-radius: var(--radius-panel); }
+.rmt-details > summary { cursor: pointer; font-weight: var(--font-weight-medium); }
+.rmt-details ul { margin: 0 0 var(--space-2); padding-left: var(--space-5); }
+
+.rmt-values, .rmt-log { max-height: 24rem; overflow: auto; white-space: pre-wrap; overflow-wrap: anywhere; margin: var(--space-2) 0; }
+.rmt-log:empty { display: none; }
+
+.rmt-status { display: flex; align-items: flex-start; gap: var(--space-2); margin: 0 0 var(--space-3); }
+.rmt-status .ui-step-icon { margin-top: var(--space-1-5); }
+.rmt-status p { margin: 0; color: var(--text-default); }
+
+@media (max-width: 680px) {
+  .rmt-dl { grid-template-columns: minmax(0, 1fr); gap: 0; }
+  .rmt-dl dd { margin-bottom: var(--space-2); }
+  .rmt-links .ui-button, .rmt-actions .ui-button { max-width: 100%; white-space: normal; text-align: left; }
+}

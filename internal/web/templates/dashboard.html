@@ -20,7 +20,7 @@
     <a href="/stacks">{{if .StacksUnavailable}}<b>—</b> stacks <span class="dash-unavailable">unavailable</span>{{else}}<b>{{.Stats.Stacks}}</b> {{if eq .Stats.Stacks 1}}stack{{else}}stacks{{end}}{{end}}</a>
     <a href="/containers">{{if .ContainersUnavailable}}<b>—</b> containers <span class="dash-unavailable">unavailable</span>{{else}}<b>{{.Stats.Running}}/{{.Stats.Containers}}</b> containers running{{end}}</a>
     <a href="/images">{{if .ImagesUnavailable}}<b>—</b> images <span class="dash-unavailable">unavailable</span>{{else}}<b>{{.Stats.Images}}</b> {{if eq .Stats.Images 1}}image{{else}}images{{end}}{{end}}</a>
-    {{if .RemoteEnabled}}<a href="/remote"><b>Targets</b></a>{{end}}
+    {{if .RemoteEnabled}}<a href="/targets"><b>Targets</b></a>{{end}}
   </nav>
   <p class="dash-note">Container and image counts are from the local engine.{{if .RemoteEnabled}} Open Remote hosts to read inventory from a selected target; these counts do not summarize the fleet.{{end}}</p>
 

@@ -10,6 +10,7 @@ import (
 	"github.com/umayr/brine/internal/remoteagent"
 	"github.com/umayr/brine/internal/remoteui"
 	"github.com/umayr/brine/internal/targetregistry"
+	"github.com/umayr/brine/internal/web"
 )
 
 // prepareRemote runs only after validated opt-in. The optional dependencies
@@ -51,6 +52,9 @@ func (s *Server) prepareRemote(provider remoteui.ReadLeaseProvider, observer rem
 	if err != nil {
 		return err
 	}
+	// The remote pages render inside the same shell as the rest of Brine.
+	reads.SetShell(s.web)
+	enrollment.SetShell(s.web)
 	var reveals []*remoteui.RevealHandler
 	if s.cfg.RemoteRevealEnabled {
 		reveal, err := remoteui.OpenRevealHandler(context.Background(), s.authn, registry, s.cfg.RemoteRevealAuditDir, s.cfg.RemoteRevealSeedPath, transport)
@@ -82,6 +86,7 @@ func (s *Server) prepareRemote(provider remoteui.ReadLeaseProvider, observer rem
 			}
 			s.remoteDeploy.SetDeploymentCredentials(credentials)
 		}
+		s.remoteDeploy.SetShell(s.web)
 		s.remoteDeploy.EnableGit(s.git)
 		deploy = s.remoteDeploy.Protected()
 	}
@@ -110,6 +115,13 @@ func (s *Server) prepareRemote(provider remoteui.ReadLeaseProvider, observer rem
 		}
 		local.ServeHTTP(w, r)
 	})
-	s.web.EnableRemoteNavigation()
+	s.web.EnableRemoteTargets(func(ctx context.Context) ([]web.RemoteTarget, error) {
+		hosts, err := backend.Hosts(ctx)
+		out := make([]web.RemoteTarget, 0, len(hosts))
+		for _, h := range hosts {
+			out = append(out, web.RemoteTarget{ID: h.ID, Name: h.Name, State: h.State, HTTPS: h.HTTPS})
+		}
+		return out, err
+	})
 	return nil
 }
