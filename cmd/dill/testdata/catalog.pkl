@@ -20,7 +20,9 @@ config {
         new { target = 9000 }
       }
       healthcheck {
-        test = new ExecTest { argv { "curl"; "-fu"; "monitor:not-in-the-catalog"; "http://localhost/health" } }
+        test = new ExecTest {
+          argv { "curl"; "-fu"; "monitor:not-in-the-catalog"; "http://localhost/health" }
+        }
         interval = 30.s
         timeout = 500.ms
         retries = 3
