@@ -11,7 +11,6 @@ import (
 	"os/exec"
 	"path/filepath"
 	"regexp"
-	"sort"
 	"strings"
 	"testing"
 	"time"
@@ -157,37 +156,6 @@ func TestAlphaGuardrailFixtureEvaluation(t *testing.T) {
 
 // Selected stable inspect fields avoid moving healthcheck timestamps. All raw
 // inspect data stays in memory in this exclusively synthetic fixture.
-func alphaResourceSnapshot(t *testing.T, engine string) string {
-	t.Helper()
-	rows := []string{}
-	for _, resource := range []struct {
-		kind, list string
-	}{
-		{"container", "ps"}, {"network", "network"}, {"volume", "volume"}, {"image", "images"},
-	} {
-		var output string
-		switch resource.kind {
-		case "container":
-			output = runEngine(t, engine, "ps", "-aq", "--no-trunc")
-		case "image":
-			output = runEngine(t, engine, "images", "-q", "--no-trunc")
-		default:
-			output = runEngine(t, engine, resource.list, "ls", "-q")
-		}
-		ids := strings.Fields(output)
-		sort.Strings(ids)
-		for _, id := range ids {
-			args := []string{resource.kind, "inspect", id}
-			if resource.kind == "container" {
-				args = []string{"inspect", "--format", "{{.Id}}|{{.State.Status}}|{{json .Config.Labels}}|{{json .Mounts}}", id}
-			}
-			rows = append(rows, resource.kind+"|"+id+"|"+runEngine(t, engine, args...))
-		}
-	}
-	sort.Strings(rows)
-	return strings.Join(rows, "\n")
-}
-
 func TestAlphaNoPruneBothEngines(t *testing.T) {
 	env := alphaGuardrailEnvironment(t)
 	root, bin := repoRoot(t), dillBinary(t, repoRoot(t))

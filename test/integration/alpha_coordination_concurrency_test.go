@@ -187,14 +187,14 @@ func alphaQualifiedContention(t *testing.T, aliases bool) {
 		}
 		extra = append(extra, "-f", cfgAlias, "--coordination-state-dir", stateAlias)
 	}
-	inventory := alphaResourceSnapshot(t, "docker")
+	inventory := engineSnapshot(t, "docker")
 	since := time.Now().UTC().Format(time.RFC3339Nano)
 	second, code := f.runAt(t, socket, "start", "brine", "", extra...)
 	until := time.Now().UTC().Format(time.RFC3339Nano)
 	if code != 1 || second.Outcome != "cancelled" || second.Effects != "none" || len(second.Errors) != 1 || second.Errors[0].Code != "CANCELLED" || second.Target == nil || second.Target.QualifiedIdentityDigest == "" {
 		t.Fatal("contending native caller did not cancel at the qualified lock without effects")
 	}
-	if events := runEngine(t, "docker", "events", "--since", since, "--until", until, "--format", "{{json .}}"); events != "" || alphaResourceSnapshot(t, "docker") != inventory {
+	if events := runEngine(t, "docker", "events", "--since", since, "--until", until, "--format", "{{json .}}"); events != "" || engineSnapshot(t, "docker") != inventory {
 		t.Fatal("contending caller mutated the daemon or stole the active lock")
 	}
 	first.assertWaiting(t)
@@ -307,11 +307,11 @@ func alphaInspectCoordination(t *testing.T, f *alphaQualifiedFixture) alphaCoord
 
 func alphaOfflineNoEngineEffects(t *testing.T, f *alphaQualifiedFixture, fn func()) {
 	t.Helper()
-	before := alphaResourceSnapshot(t, "docker")
+	before := engineSnapshot(t, "docker")
 	since := time.Now().UTC().Format(time.RFC3339Nano)
 	fn()
 	until := time.Now().UTC().Format(time.RFC3339Nano)
-	if events := runEngine(t, "docker", "events", "--since", since, "--until", until, "--format", "{{json .}}"); events != "" || alphaResourceSnapshot(t, "docker") != before {
+	if events := runEngine(t, "docker", "events", "--since", since, "--until", until, "--format", "{{json .}}"); events != "" || engineSnapshot(t, "docker") != before {
 		t.Fatal("offline inspect/acknowledge executed, replayed, or rolled back engine work")
 	}
 	f.assertForeign(t)
