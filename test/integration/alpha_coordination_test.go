@@ -194,7 +194,7 @@ func (f *alphaQualifiedFixture) seed(t *testing.T) {
 
 func (f *alphaQualifiedFixture) rejectNoWrites(t *testing.T, operation string, wantCode int, wantOutcome string, extra ...string) alphaOperationResult {
 	t.Helper()
-	before := alphaResourceSnapshot(t, "docker")
+	before := engineSnapshot(t, "docker")
 	since := time.Now().UTC().Format(time.RFC3339Nano)
 	result, code := f.run(t, operation, "cli", "", extra...)
 	until := time.Now().UTC().Format(time.RFC3339Nano)
@@ -204,7 +204,7 @@ func (f *alphaQualifiedFixture) rejectNoWrites(t *testing.T, operation string, w
 	if events := runEngine(t, "docker", "events", "--since", since, "--until", until, "--format", "{{json .}}"); events != "" {
 		t.Fatal("qualified rejection produced daemon mutation events")
 	}
-	if after := alphaResourceSnapshot(t, "docker"); after != before {
+	if after := engineSnapshot(t, "docker"); after != before {
 		t.Fatal("qualified rejection changed complete synthetic resource inventory/state")
 	}
 	f.assertForeign(t)
@@ -363,12 +363,12 @@ func TestAlphaQualifiedHandlers(t *testing.T) {
 		result, code := f.run(t, operation, "cli", "")
 		alphaQualifiedAxes(t, result, code, 0, "succeeded", "complete")
 	}
-	before := alphaResourceSnapshot(t, "docker")
+	before := engineSnapshot(t, "docker")
 	since := time.Now().UTC().Format(time.RFC3339Nano)
 	result, code := f.run(t, "rm", "cli", "n\n")
 	until := time.Now().UTC().Format(time.RFC3339Nano)
 	alphaQualifiedAxes(t, result, code, 0, "cancelled", "none")
-	if after := alphaResourceSnapshot(t, "docker"); after != before || runEngine(t, "docker", "events", "--since", since, "--until", until, "--format", "{{json .}}") != "" {
+	if after := engineSnapshot(t, "docker"); after != before || runEngine(t, "docker", "events", "--since", since, "--until", until, "--format", "{{json .}}") != "" {
 		t.Fatal("qualified declined confirmation wrote engine state")
 	}
 	result, code = f.run(t, "rm", "cli", "", "--yes")

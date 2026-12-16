@@ -165,7 +165,7 @@ func (f *alphaQualifiedFixture) namedAttemptPublicStack(t *testing.T, publicStac
 	t.Helper()
 	args := []string{"preflight", action, "--contract", "dill.preflight/1", "--format", "json", "--engine", "docker", "--engine-socket", f.socket, "-p", f.stack, "-f", f.cfg, "--coordination-state-dir", f.state, "--coordination-layout", "native-local-docker-v1", "--coordination-daemon-id", f.daemon, "--coordination-source", "cli", "--timeout", timeout}
 	args = append(args, extra...)
-	before := alphaResourceSnapshot(t, "docker")
+	before := engineSnapshot(t, "docker")
 	since := time.Now().UTC().Format(time.RFC3339Nano)
 	ctx, cancel := context.WithTimeout(context.Background(), 90*time.Second)
 	defer cancel()
@@ -187,7 +187,7 @@ func (f *alphaQualifiedFixture) namedAttemptPublicStack(t *testing.T, publicStac
 	if result.Target != nil && (result.Target.Engine != "docker" || result.Target.EndpointDigest != alphaDigest(f.socket) || result.Target.QualifiedIdentityDigest != alphaDigest("dill-local-docker-v1\x00"+f.daemon)) {
 		t.Fatal("named target differs from explicit independently provisioned target")
 	}
-	if events := runEngine(t, "docker", "events", "--since", since, "--until", until, "--format", "{{json .}}"); events != "" || alphaResourceSnapshot(t, "docker") != before {
+	if events := runEngine(t, "docker", "events", "--since", since, "--until", until, "--format", "{{json .}}"); events != "" || engineSnapshot(t, "docker") != before {
 		t.Fatal("preview wrote daemon events or changed full inventory")
 	}
 	f.assertForeign(t)

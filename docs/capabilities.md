@@ -45,7 +45,8 @@ planned, as `config_hash`, but a difference made outside Dill is not seen.
 | `sysctls` | nothing |
 
 **Deferred:** the versioned operation protocol (#19), target preflight (#40),
-full cross-engine field, no-op and failure conformance (#18), and durable
+the remaining cross-engine conformance (#18; see
+[current conformance](design/conformance-current.md)), and durable
 `unknown` outcomes for cancelled operations (#42). CI runs Podman 4.9 only, so
 behaviour that needs Podman 5 has unit tests but no real-engine run.
 
@@ -112,5 +113,5 @@ ignoring devices, or used unsupported network modes or unpublished ports, now
 fail early. Use a verified supported configuration or Docker where appropriate.
 A passing capability check is not a host check and does not certify an entire
 fixture. CI runs live Docker and Podman integration tests, but full cross-engine
-field/no-op/failure conformance remains #18; no support claim follows from Pkl
+field/no-op/failure conformance remains #18 ([current state](design/conformance-current.md)); no support claim follows from Pkl
 evaluation.

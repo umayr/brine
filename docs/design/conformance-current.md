@@ -1,15 +1,71 @@
 # Current-feature conformance and deferred acceptance
 
-This is evidence for the current `dill.pkl` API, not completion of #18. Both integration CI jobs run the same `test/integration` suite; capability contract integration depends on draft #15 and must be reviewed before use. No Brine repository consumes these tests or a golden protocol today.
+Evidence for the current `dill.pkl` API. The Docker and Podman integration jobs both run `make integration-test`, which is the whole `test/integration` package, so an assertion there is the same code on both engines. CI runs Docker and Podman 4.9; nothing here is a claim about Podman 5 or about a particular host.
 
-| Area | Existing evidence | Additional evidence / limit |
+## Preflight failures change nothing
+
+`TestConformancePreflightFailuresMutateNothing` runs one table against a real engine. Each case adds one fault to a pending change that would recreate a service, remove an orphan (`--prune`), pull a new image and create a volume and a network. It runs `up`, and `up --dry-run` where the dry run reaches the check, and requires the diagnostic and an identical engine inventory afterwards: container IDs, states, start times and labels, and every network, volume and image. A control applies the same change without a fault and requires the inventory to differ.
+
+| Class | Cases |
+|---|---|
+| Evaluation and schema | Pkl syntax, wrong type, unknown property, missing `read("env:…")` variable |
+| Semantic validation | cycle (full, selected and `--no-deps`), missing dependency, reserved label, `healthy` edge on a disabled health check, undeclared hook job, unknown selection |
+| Ownership and name conflicts | foreign container, managed volume and managed network; missing external volume and network |
+| Jobs (#24) | manual prerequisite without a success, hook job still running |
+| Image checks | `healthy` edge on an image without `HEALTHCHECK`, locked image not prepared |
+| Privilege (#41) | `privileged`, `pidMode = "host"`, a dangerous `capAdd` without `--allow-privileged` |
+| Protected storage (#39, #41) | no schema yet: a protection property on a volume is rejected |
+| Unsupported on Podman | devices, `networkMode = "bridge"`, unpublished port, `local` log driver, logging `maxFile`, two network attachments (before Podman 5) |
+
+The job and image checks run after `pullPolicy = "always"` pulls, because they need the image, so such a failure can leave newly pulled images. `--dry-run` does not run them.
+
+Unit tests with a recording fake engine cover the same ordering without an engine: `TestConformanceUpFailureBeforeMutation`, `TestConformanceCapabilityDiscoveryAndSelection`, `TestRunUpConfigPreflight`, `TestRunUpConfigOwnershipBeforePullAndCreate` and `TestMissingEnvVariableFailsBeforeEngine`.
+
+### Not preflighted
+
+These fail while Dill is already changing the engine. The stack network may have been created, and **on recreate the old container has already been removed, so that service stays down**. Containers the failed run created are removed; that does not restore the old one.
+
+| Failure | Status |
+|---|---|
+| Missing bind source | Pinned by `TestConformanceMissingBindSourceIsNotPreflighted`. The path is not created. #39 tracks "Missing mount fails before disrupting a running application". Check bind sources on the target before `up`. |
+| Image that cannot be pulled, with `pullPolicy` `missing` or `never` and not locked by digest | Found when the service is created. `always` pulls before any change. |
+| Host port in use, host device or path permissions, kernel limits, a command that cannot start | Only the engine can find these, at create or start. |
+
+## Fixtures
+
+| #18 fixture | Current evidence | Limit |
 |---|---|---|
-| Graph and preflight | `TestRunUpConfigPreflight` checks invalid whole graphs before engine open; `TestDillRealEngineUpPreflightPreservesOrphans` checks orphan identity and state. | `TestConformanceInvalidPartialSelectionPreservesStack` checks all three running container IDs/states and network ID for invalid unselected cycles in selected, no-deps and dry-run operations. This is not exhaustive mutation tracing on a real engine. |
-| Capability preflight | #15 provides static adapter discovery and pre-engine-open rejection. | Shared conformance checks Docker/Podman static expectations; on Podman selected unsupported device, network mode and unpublished-port intent fails before engine open and preserves real containers, network and volume. Static Docker acceptance is not runtime or host support. |
-| Ownership and failure | `TestDillForeignContainerOwnership`, `TestRunUpConfigOwnershipBeforePullAndCreate`, and `TestDillRealEngineFailedStartCleanup` cover ownership, ordering and failed-start cleanup. | Cleanup is not restoration of replaced containers or application data. |
-| Cancellation | `TestDillCancelledUpRollsBack` tests timeout and SIGTERM during readiness and absence of stack containers. | Does not establish durable outcomes or cross-process locking. |
-| Partial and no-op | `TestDillPartialUpKeepsOtherServices`, `TestDillOwnedContainerReconciles`, and lifecycle tests cover current selection and convergence. | `--no-deps` is current legacy behavior, not future hard namespace-edge semantics. |
-| Resource and storage | Resource drift/reconciliation and volume preservation/reuse integration tests cover existing limits and volumes. | Target-side mount identity, protected storage and missing host mount policy require #39/#40/#41. |
-| Redaction | `TestSensitiveEnvironmentRenderedConformance` checks old/new synthetic sentinels in text and JSON plan rendering for changed, added and cleared `DB_PASSWORD`. | Redaction is key-name heuristic for plan diffs, not general secret taint tracking. `config --show-env` output contains plaintext environment values; engine inspection and hashes also derive from legacy environment. Do not put secrets in legacy config expecting confidentiality. Secret references and late resolution require #10 and secret-safe hashing #16. |
+| VPN with namespace consumers | `TestNetworkOwnerRealEngine` (shared namespace, owner replacement, refused partial update), `TestDillUnchangedStackIsIdempotent` | |
+| Sized tmpfs | `TestDillProcessFields` reads size, mode and flags from `/proc/mounts` | |
+| TV worker with entrypoint and host-gateway | `TestServiceEntrypointOverride`, `TestDillUnchangedStackIsIdempotent` (both on one service), `TestDillProcessFields` (`/etc/hosts`) | `host-gateway` can be unavailable on Podman host or none networking |
+| Completed database job | `TestManualJobOutcomeGatesConsumer`, `completed` edges, lifecycle hook tests | Checked operations refuse stacks with jobs (#42) |
+| Dashboard with secret refs | Secret-sentinel tests for command output, logs, previews and operation results | Secret references are #10; ordinary deploy rejects file secrets |
+| Protected storage | Rejected, see above | #39, #41 |
+| Privileged monitoring denied by policy | Rejected without `--allow-privileged`, see above | Operator policy is #41 |
 
-Deferred: dashboard secret references (#10); VPN namespace consumers and owner replacement (#9/#11); completed database jobs (#24); worker entrypoint/host-gateway and sized tmpfs (#12 and relevant runtime contracts); protected storage (#39/#41); privileged monitoring denied by operator policy (#41); staged capability-aware preflight and unknowns (#15/#40); approved/stale prepared plans and recovery (#43); versioned semantic IR/protocol and Brine-consumed golden contracts (#38/#19, brine#5). These are not skips or passing runtime claims. Future cases must assert failure before mutation when unsupported, on both engines, once their prerequisites exist. Existing legacy volume reuse and orphan deletion behavior are not a migration guarantee for future protected bindings or deletion policy.
+## Other shared evidence
+
+| Area | Evidence | Limit |
+|---|---|---|
+| Ownership and failure | `TestDillForeignContainerOwnership`, `TestDillRealEngineFailedStartCleanup` | Cleanup is not restoration of replaced containers or application data |
+| Cancellation | `TestDillCancelledUpRollsBack`, `TestDillCancelledCommands` | No durable outcomes or cross-process locking (#42) |
+| Partial and no-op | `TestDillPartialUpKeepsOtherServices`, `TestDillOwnedContainerReconciles`, `TestDillUnchangedStackIsIdempotent` | |
+| Stale reviewed selection | `TestAlphaQualified…` tests (`PREFLIGHT_MISMATCH`), Docker only | Qualified coordination is not offered on Podman |
+| Redaction | `TestSensitiveEnvironmentRenderedConformance` and the sentinel tests | Plan-diff redaction is a key-name heuristic. `config --show-env` prints plaintext values, and engine inspection exposes them |
+
+## Skips
+
+A skip is logged with its reason and is not a pass.
+
+| Skip | Engine | Reason |
+|---|---|---|
+| Podman-only preflight cases | Docker | Docker supports the request |
+| Two network attachments rejection | Podman 5+ | Supported there |
+| `stale-reviewed-selection` | both | Needs qualified coordination; see the Docker-only row above |
+| `cpuset` | Podman CI | The rootless runner has no `cpuset` cgroup controller |
+| Unpublished port, logging `maxFile` and `compress`, second network attachment in the unchanged-stack test | Podman | Unsupported, or one attachment before Podman 5 |
+| `TestAlphaQualified…` coordination and managed-lifecycle tests | Podman | Docker-only profiles |
+
+## Deferred
+
+Secret references (#10); checked job execution (#42); target preflight and unknowns (#40); protected storage and mount identity (#39, #41); operator policy (#41); durable unknown outcomes and locking (#42); approved and stale prepared plans (#43); versioned semantic IR and protocol (#38, #19); Brine-consumed golden contracts (brine#5). Existing legacy volume reuse and orphan deletion are not a migration guarantee for future protected bindings or deletion policy.
