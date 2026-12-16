@@ -1,0 +1,51 @@
+{
+  "runtime": "second-stop-fails",
+  "args": [
+    "stop",
+    "--contract",
+    "dill.operation/1",
+    "--engine",
+    "docker",
+    "--engine-socket",
+    "/synthetic/engine.sock",
+    "-p",
+    "app",
+    "web",
+    "other"
+  ],
+  "expectedExit": 1,
+  "expected": {
+    "version": "dill.operation/1",
+    "operationId": "op_00000000000000000000000000000000",
+    "operation": "stop",
+    "target": {
+      "engine": "docker",
+      "endpointDigest": "sha256:58f08ef6ea5b5a9ffaba4a894cb18d3965a7148d8a903ebd9bda565b6eb3fef6"
+    },
+    "stack": "app",
+    "outcome": "unknown",
+    "effects": "unknown",
+    "changesDetected": false,
+    "resources": [
+      {
+        "kind": "container",
+        "identityDigest": "sha256:16faa83be3fece28b91b6c953ad208135eebd4c26a7a14208b8c9cce02b89924",
+        "action": "stop",
+        "effect": "complete"
+      },
+      {
+        "kind": "container",
+        "identityDigest": "sha256:493d3f78f0502310ff3dc5f55507270fd28c7f07de958fe80421e60e21954afe",
+        "action": "stop",
+        "effect": "unknown"
+      }
+    ],
+    "resourcesTruncated": false,
+    "errors": [
+      {
+        "code": "OPERATION_FAILED",
+        "message": "Operation failed. Inspect the target before retrying if effects are uncertain."
+      }
+    ]
+  }
+}

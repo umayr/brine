@@ -43,3 +43,24 @@ The test checks the reported version, not the asset digest. It imports a tempora
 ## Coverage and limits
 
 The suite uses the same runner methods as Brine for file validation, stdin validation, and formatting. It checks explicit socket selection using a nonexistent socket, rejection when no socket is configured, private runtime HOME, relative imports, invalid Pkl and schema types, and formatting without modifying the source file. For malformed Pkl, it also checks Dill's exit code `1` and JSON `evaluator_failure` separately from the diagnostic Brine returns. It does not test plan, lifecycle operations, or the web/API layers.
+
+## Vendored goldens
+
+`internal/dill/testdata/dill-<version>/` holds Dill's published fixtures for the release the `Dockerfile` bundles; its README names the tag and commit. These tests run in `go test ./...` without a Dill binary.
+
+- `preflight/` is the contract set: each `preview-*` result must decode with its reported values intact, keep its outcome, and be refused as a later contract version. Only a succeeded result is accepted as an agent deployment preview. A new fixture with no entry in the test fails by file name.
+- `operation/` is denial input only. Brine has no `dill.operation/1` decoder, so its Dill output decoders must refuse every result, including successful ones.
+- No vendored fixture, decoded preflight result or rendered preview may contain a `SENTINEL` secret marker.
+
+The goldens cover preflight only. Dill publishes none for `plan`, `ps` or `validate` JSON, agent deployment status, broker replies or container metrics, which Brine tests against hand-written samples.
+
+### Refresh on a Dill bump
+
+After changing `DILL_VERSION` in the `Dockerfile`, run:
+
+```sh
+make dill-goldens DILL=/path/to/dill
+go test ./...
+```
+
+The target reads the `v<version>` tag from that checkout, replaces the vendored directory and updates the test paths. If the preflight fixtures changed, review the difference and update the frozen corpus hash and expected outcomes in the tests.
