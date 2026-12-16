@@ -69,6 +69,7 @@ type disk struct {
 	Targets             []Record       // HTTPS targets only
 	Legacy              []LegacyTarget // old SSH entries, preserved verbatim
 	HistoryIncarnations map[string]string
+	order               []string // entry IDs in file order; entries not listed follow
 }
 
 type wireDisk struct {
@@ -78,18 +79,91 @@ type wireDisk struct {
 	HistoryIncarnations map[string]string `json:"history_incarnations,omitempty"`
 }
 
-// marshal writes legacy entries unchanged, then HTTPS records.
+// wireRecord is the on-disk shape of an HTTPS entry. Releases that supported SSH
+// targets wrote every SSH-era field even for HTTPS entries, as zero values. This
+// shape is read from and written to the file unchanged, so a registry stays
+// loadable by the previous release (rollback). On load every SSH-era field must
+// be zero or empty; a nonzero one fails closed.
+type wireRecord struct {
+	HTTPSAddress         string        `json:"https_address,omitempty"`
+	HTTPSPairing         PairingSecret `json:"https_pairing,omitempty"`
+	ID                   string        `json:"id"`
+	Revision             uint64        `json:"revision"`
+	Host                 string        `json:"host"`
+	Port                 uint16        `json:"port"`
+	User                 string        `json:"user"`
+	KeyPath              string        `json:"key_path"`
+	HostPublicKey        string        `json:"host_public_key"`
+	HostKeySHA256        string        `json:"host_key_sha256"`
+	AgentInstallationID  string        `json:"agent_installation_id"`
+	EngineID             string        `json:"engine_id"`
+	RemoteSocket         string        `json:"remote_socket"`
+	AgentPublicKey       string        `json:"agent_public_key"`
+	AgentFingerprint     string        `json:"agent_fingerprint"`
+	EngineKind           string        `json:"engine_kind"`
+	EngineSocket         string        `json:"engine_socket"`
+	DaemonID             string        `json:"daemon_id"`
+	Generation           uint64        `json:"generation"`
+	RevealKeyFingerprint string        `json:"reveal_key_fingerprint"`
+}
+
+func (w wireRecord) record() (Record, bool) {
+	rec := Record{HTTPSAddress: w.HTTPSAddress, HTTPSPairing: w.HTTPSPairing, ID: w.ID, Revision: w.Revision}
+	rest := w
+	rest.HTTPSAddress, rest.HTTPSPairing, rest.ID, rest.Revision = "", "", "", 0
+	return rec, rest == wireRecord{}
+}
+
+func wireOf(r Record) wireRecord {
+	return wireRecord{HTTPSAddress: r.HTTPSAddress, HTTPSPairing: r.HTTPSPairing, ID: r.ID, Revision: r.Revision}
+}
+
+// legacyKeys is the full key set every SSH-era entry carried.
+var legacyKeys = []string{"id", "revision", "host", "port", "user", "key_path", "host_public_key", "host_key_sha256", "agent_installation_id", "engine_id", "remote_socket", "agent_public_key", "agent_fingerprint", "engine_kind", "engine_socket", "daemon_id", "generation", "reveal_key_fingerprint"}
+
+// marshal writes entries in file order: legacy entries unchanged, HTTPS entries
+// in the shape described on wireRecord. Entries not seen on load come last.
 func (d disk) marshal() ([]byte, error) {
 	w := wireDisk{Version: d.Version, EventHead: d.EventHead, Targets: []json.RawMessage{}, HistoryIncarnations: d.HistoryIncarnations}
-	for _, l := range d.Legacy {
-		w.Targets = append(w.Targets, l.raw)
-	}
+	https := map[string]Record{}
 	for _, t := range d.Targets {
-		b, err := json.Marshal(t)
-		if err != nil {
+		https[t.ID] = t
+	}
+	legacy := map[string]LegacyTarget{}
+	for _, l := range d.Legacy {
+		legacy[l.ID] = l
+	}
+	done := map[string]bool{}
+	emit := func(id string) error {
+		if done[id] {
+			return nil
+		}
+		done[id] = true
+		if t, ok := https[id]; ok {
+			b, err := json.Marshal(wireOf(t))
+			if err != nil {
+				return err
+			}
+			w.Targets = append(w.Targets, b)
+		} else if l, ok := legacy[id]; ok {
+			w.Targets = append(w.Targets, l.raw)
+		}
+		return nil
+	}
+	for _, id := range d.order {
+		if err := emit(id); err != nil {
 			return nil, err
 		}
-		w.Targets = append(w.Targets, b)
+	}
+	for _, l := range d.Legacy {
+		if err := emit(l.ID); err != nil {
+			return nil, err
+		}
+	}
+	for _, t := range d.Targets {
+		if err := emit(t.ID); err != nil {
+			return nil, err
+		}
 	}
 	return json.MarshalIndent(w, "", "  ")
 }
@@ -338,33 +412,64 @@ func (r *Registry) load() (disk, error) {
 		_, hasAddress := keys["https_address"]
 		_, hasPairing := keys["https_pairing"]
 		if hasAddress || hasPairing {
-			var t Record
+			var wr wireRecord
 			td := json.NewDecoder(bytes.NewReader(raw))
 			td.DisallowUnknownFields()
-			if td.Decode(&t) != nil || t.Validate() != nil || seen[t.ID] {
+			t, zero := Record{}, false
+			if td.Decode(&wr) == nil {
+				t, zero = wr.record()
+			}
+			if !zero || t.Validate() != nil || seen[t.ID] {
 				return d, errors.New("invalid or duplicate target")
 			}
-			if canon, err := json.Marshal(t); err != nil || !bytes.Equal(canon, compactJSON(raw)) {
+			// Either the shape written by earlier releases or the compact shape.
+			compact := compactJSON(raw)
+			old, e1 := json.Marshal(wr)
+			cur, e2 := json.Marshal(t)
+			if e1 != nil || e2 != nil || (!bytes.Equal(old, compact) && !bytes.Equal(cur, compact)) {
 				return d, errors.New("noncanonical registry JSON")
 			}
 			seen[t.ID] = true
 			d.Targets = append(d.Targets, t)
+			d.order = append(d.order, t.ID)
 			continue
 		}
 		// Entry written by an older release with SSH targets. It is kept
-		// verbatim and never treated as a usable target.
-		var l LegacyTarget
-		var view struct {
-			ID   string `json:"id"`
-			Host string `json:"host"`
-			Port uint16 `json:"port"`
+		// verbatim and never treated as a usable target. It must carry the
+		// complete key set those releases wrote, with the right types.
+		for _, k := range legacyKeys {
+			if _, ok := keys[k]; !ok {
+				return d, errors.New("invalid or duplicate target")
+			}
 		}
-		if json.Unmarshal(raw, &view) != nil || !token.MatchString(view.ID) || seen[view.ID] {
+		var old struct {
+			ID         string `json:"id"`
+			Revision   uint64 `json:"revision"`
+			Host       string `json:"host"`
+			Port       uint16 `json:"port"`
+			User       string `json:"user"`
+			KeyPath    string `json:"key_path"`
+			HostKey    string `json:"host_public_key"`
+			HostSHA    string `json:"host_key_sha256"`
+			InstallID  string `json:"agent_installation_id"`
+			EngineID   string `json:"engine_id"`
+			Remote     string `json:"remote_socket"`
+			AgentKey   string `json:"agent_public_key"`
+			AgentFP    string `json:"agent_fingerprint"`
+			EngineKind string `json:"engine_kind"`
+			EngineSock string `json:"engine_socket"`
+			DaemonID   string `json:"daemon_id"`
+			Generation uint64 `json:"generation"`
+			RevealFP   string `json:"reveal_key_fingerprint"`
+		}
+		ld := json.NewDecoder(bytes.NewReader(raw))
+		ld.DisallowUnknownFields()
+		if ld.Decode(&old) != nil || !token.MatchString(old.ID) || old.Revision == 0 || old.Host == "" || old.Port == 0 || old.KeyPath == "" || seen[old.ID] {
 			return d, errors.New("invalid or duplicate target")
 		}
-		l = LegacyTarget{ID: view.ID, Host: view.Host, Port: view.Port, raw: append(json.RawMessage(nil), raw...)}
-		seen[l.ID] = true
-		d.Legacy = append(d.Legacy, l)
+		seen[old.ID] = true
+		d.Legacy = append(d.Legacy, LegacyTarget{ID: old.ID, Host: old.Host, Port: old.Port, raw: append(json.RawMessage(nil), raw...)})
+		d.order = append(d.order, old.ID)
 	}
 	if err := d.validateHistoryIncarnations(); err != nil {
 		return d, err

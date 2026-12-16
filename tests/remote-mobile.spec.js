@@ -16,8 +16,6 @@ test('mobile logs announce endings and no reveal control exists', async ({ page 
       if (url.endsWith('/remote/session')) {
         sessionChecks++;
         await route.fulfill(sessionChecks === 1 ? {contentType:'application/json',body:JSON.stringify({remainingMs:60000})} : {status:403,body:'denied'});
-      } else if (url.endsWith('/remote/reveal')) {
-        await route.fulfill({contentType:'application/json',body:JSON.stringify([{key:'TOKEN',value:'secret-value'}])});
       } else if (url.endsWith('/remote/logs')) {
         logCalls++;
         const end = logCalls === 1 ? {type:'end',reason:'byte_limit'} : {type:'error',reason:'incomplete'};
@@ -188,7 +186,6 @@ test('short session shows no reveal control', async ({page}) => {
     await page.route('http://remote.test/**',async route=>{
       const url=route.request().url();
       if(url.endsWith('/remote/session')) await route.fulfill({contentType:'application/json',body:JSON.stringify({remainingMs:1800})});
-      else if(url.endsWith('/remote/reveal')) await route.fulfill({contentType:'application/json',body:JSON.stringify([{key:'TOKEN',value:'secret-value'}])});
       else await route.fulfill({contentType:'text/html',body:html});
     });
     await page.goto('http://remote.test/remote/inspect');

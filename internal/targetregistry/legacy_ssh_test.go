@@ -7,6 +7,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 )
 
@@ -144,6 +145,10 @@ func TestLegacyEntryStillFailsClosedWhenMalformed(t *testing.T) {
 		"unknown key":   `{"id":"old","password":"secret"}`,
 		"half https":    `{"id":"old","https_address":"192.168.0.5:9443","host":"h"}`,
 		"duplicate key": `{"id":"old","id":"older"}`,
+		"id only":       `{"id":"x"}`,
+		"host only":     `{"id":"old","host":"h","port":22}`,
+		"wrong type":    strings.Replace(strings.TrimSpace(legacySSHEntry), `"port": 2222`, `"port": "2222"`, 1),
+		"missing key":   strings.Replace(strings.TrimSpace(legacySSHEntry), `"key_path": "/home/operator/.ssh/id_ed25519",`, ``, 1),
 	} {
 		t.Run(name, func(t *testing.T) {
 			r := registry(t)

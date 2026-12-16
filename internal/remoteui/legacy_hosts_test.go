@@ -27,7 +27,7 @@ func TestOldSSHRegistryEntryIsListedUnsupportedWithoutActions(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	old := "{\n  \"version\": 2,\n  \"targets\": [\n    {\n      \"id\": \"old-ssh\",\n      \"revision\": 1,\n      \"host\": \"host.example\",\n      \"port\": 22\n    },"
+	old := "{\n  \"version\": 2,\n  \"targets\": [\n    {\n      \"id\": \"old-ssh\",\n      \"revision\": 1,\n      \"host\": \"host.example\",\n      \"port\": 22,\n      \"user\": \"operator\",\n      \"key_path\": \"/home/operator/.ssh/id_ed25519\",\n      \"host_public_key\": \"fake\",\n      \"host_key_sha256\": \"fake\",\n      \"agent_installation_id\": \"fake\",\n      \"engine_id\": \"fake\",\n      \"remote_socket\": \"/run/agent.sock\",\n      \"agent_public_key\": \"fake\",\n      \"agent_fingerprint\": \"fake\",\n      \"engine_kind\": \"docker\",\n      \"engine_socket\": \"unix:///run/docker.sock\",\n      \"daemon_id\": \"fake\",\n      \"generation\": 1,\n      \"reveal_key_fingerprint\": \"fake\"\n    },"
 	body := strings.Replace(string(b), "{\n  \"version\": 2,\n  \"targets\": [", old, 1)
 	if body == string(b) {
 		t.Fatal("fixture substitution failed")

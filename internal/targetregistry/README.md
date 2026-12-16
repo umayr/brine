@@ -14,8 +14,9 @@ Earlier releases also stored SSH targets in the same `targets.json`. The SSH pat
 
 - Loading does not fail. An entry without `https_address` or `https_pairing` is kept as a `LegacyTarget` (ID, host and port for display) and is never returned by `List`, `Get` or `AcquireRead`, so it cannot be used as a target.
 - `ListLegacy` returns them so the UI can show "SSH target: no longer supported; pair over HTTPS". They have no actions, and `ForgetHTTPS` does not remove them.
-- The entry is preserved byte for byte. Reads never rewrite the file. A later `Add` or `ForgetHTTPS` rewrites it with old entries first and HTTPS targets after, with each old entry's content unchanged. An HTTPS target cannot reuse an old entry's ID.
-- An old entry that is malformed (invalid or duplicate ID, unknown or duplicate key, mixed HTTPS and SSH fields) still fails the whole load closed, like any other corrupt file.
+- The entry is preserved byte for byte. Reads never rewrite the file. A later `Add` or `ForgetHTTPS` rewrites the file keeping the entries in their file order (new targets last), with each old entry's content unchanged. An HTTPS target cannot reuse an old entry's ID.
+- HTTPS entries written by earlier releases carry every SSH-era key as a zero value (`"host": ""`, `"port": 0`, ...). They load unchanged, and Brine keeps writing HTTPS entries in that shape so a rollback to the previous release still reads the file. A nonzero SSH-era field on an HTTPS entry fails the load closed. `testdata/origin-main-mixed.json` is a registry written by that release's own `Add`.
+- An old entry must carry the full key set those releases wrote, with the right types. One that is malformed (missing key, invalid or duplicate ID, unknown or duplicate key, mixed HTTPS and SSH fields) still fails the whole load closed, like any other corrupt file.
 
 Remove old entries only out of band, with Brine stopped and the registry backed up.
 
