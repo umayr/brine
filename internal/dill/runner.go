@@ -95,7 +95,7 @@ type FieldDiff struct {
 // PlanChange is a single service change from `dill plan --format json`.
 type PlanChange struct {
 	Service string      `json:"service"`
-	Kind    string      `json:"kind"` // create | recreate | remove | noop
+	Kind    string      `json:"kind"` // create | recreate | restart | remove | noop
 	Diffs   []FieldDiff `json:"diffs"`
 }
 
@@ -103,6 +103,7 @@ type PlanChange struct {
 type PlanSummary struct {
 	Create   int `json:"create"`
 	Recreate int `json:"recreate"`
+	Restart  int `json:"restart"` // omitted by Dill when zero
 	Remove   int `json:"remove"`
 	Noop     int `json:"noop"`
 }
@@ -124,7 +125,7 @@ func (p *PlanResult) ChangeCount() int {
 	if p == nil {
 		return 0
 	}
-	return p.Summary.Create + p.Summary.Recreate + p.Summary.Remove
+	return p.Summary.Create + p.Summary.Recreate + p.Summary.Restart + p.Summary.Remove
 }
 
 // executable resolves bare binary names only against the fixed subprocess PATH,
