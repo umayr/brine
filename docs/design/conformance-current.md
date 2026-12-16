@@ -17,7 +17,7 @@ Evidence for the current `dill.pkl` API. The Docker and Podman integration jobs 
 | Protected storage (#39, #41) | no schema yet: a protection property on a volume is rejected |
 | Unsupported on Podman | devices, `networkMode = "bridge"`, unpublished port, `local` log driver, logging `maxFile`, two network attachments (before Podman 5) |
 
-The job and image checks run after `pullPolicy = "always"` pulls, because they need the image, so such a failure can leave newly pulled images. `--dry-run` does not run them.
+The job and image checks run after `pullPolicy = "always"` pulls, because they need the image, so such a failure can leave newly pulled images. The `HEALTHCHECK` check also runs after `missing` pulls of every changing service. `--dry-run` does not run them.
 
 Unit tests with a recording fake engine cover the same ordering without an engine: `TestConformanceUpFailureBeforeMutation`, `TestConformanceCapabilityDiscoveryAndSelection`, `TestRunUpConfigPreflight`, `TestRunUpConfigOwnershipBeforePullAndCreate` and `TestMissingEnvVariableFailsBeforeEngine`.
 

@@ -80,6 +80,9 @@ type preflightCase struct {
 	// afterPull marks checks that need an image, so they run after `always`
 	// pulls and `--dry-run` does not reach them.
 	afterPull bool
+	// resolvesImages marks a check that runs after up has resolved every
+	// changing service's image, so the pending image is already local.
+	resolvesImages bool
 	onlyOn    string // engine that rejects this; the other skips
 	skip      string // why onlyOn's counterpart, or both engines, skip
 }
@@ -174,7 +177,7 @@ func preflightCases(stack string) []preflightCase {
 
 		// Checks that need image metadata.
 		{name: "image-without-healthcheck", app: `dependsOn { new Dependency { service = "quiet"; condition = "healthy" } }`,
-			services: service("quiet", ""), afterPull: true, want: "HEALTHCHECK"},
+			services: service("quiet", ""), afterPull: true, resolvesImages: true, want: "HEALTHCHECK"},
 		{name: "locked-image-not-prepared", services: fmt.Sprintf(`    ["locked"] { image = "docker.io/library/busybox@sha256:%s"; pullPolicy = "never" }`, strings.Repeat("0", 64)),
 			afterPull: true, want: "not prepared"},
 
@@ -270,6 +273,10 @@ config {
 			freshPull := "always"
 			if tc.afterPull {
 				freshPull = "missing"
+			}
+			if tc.resolvesImages {
+				runEngine(t, env.engine, "pull", preflightFreshImage)
+				defer runEngine(t, env.engine, "rmi", preflightFreshImage)
 			}
 			write(preflightConfig(root, env.engine, stack, freshPull, tc))
 			args := tc.args
