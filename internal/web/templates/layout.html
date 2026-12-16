@@ -7,20 +7,19 @@
   <title>{{block "title" .}}Brine{{end}}</title>
   <script src="/static/theme.js"></script>
   <link href="/static/theme.css" rel="stylesheet">
-  <link href="/static/vendor/brine.css?v=shell-1" rel="stylesheet">
+  <link href="/static/vendor/brine.css?v=cleanup-1" rel="stylesheet">
   <script src="/static/inventory-view.js" defer></script>
   <script src="/static/attention.js" defer></script>
   <script src="/static/vendor/htmx.min.js"></script>
   <script src="/static/vendor/htmx-sse.js"></script>
-  <script src="/static/vendor/lucide.min.js"></script>
   <script src="/static/ui.js"></script>
   <script src="/static/vendor/app.js?v=shell-1" type="module" defer></script>
 
 </head>
-<body class="bg-canvas min-h-screen">
+<body class="ui-app-body">
 <a href="#main-content" class="skip-link">Skip to main content</a>
 
-<div class="app-shell ops-shell flex min-h-screen flex-col">
+<div class="ui-app">
   <header class="ui-shell">
     <a href="/" class="ui-shell-brand" aria-label="Brine home"><span class="ui-shell-mark" aria-hidden="true">b.</span><span>brine</span></a>
     <div class="ui-shell-navrow">
@@ -49,27 +48,27 @@
       {{if .AuthEnabled}}
       <form method="post" action="/logout" class="ui-shell-signout">
         <input type="hidden" name="_csrf" value="{{.CSRF}}">
-        <button type="submit" class="ui-button ui-button-ghost ui-button-sm gap-1.5" title="Sign out {{.User}}" aria-label="Sign out {{.User}}">
-          <i data-lucide="log-out" class="w-3.5 h-3.5" aria-hidden="true"></i>
+        <button type="submit" class="ui-button ui-button-ghost ui-button-sm ui-shell-signout-btn" title="Sign out {{.User}}" aria-label="Sign out {{.User}}">
+          {{icon "log-out"}}
           <span>Sign out</span>
-          <span class="ui-shell-signout-user text-xs">· {{.User}}</span>
+          <span class="ui-shell-signout-user">· {{.User}}</span>
         </button>
       </form>
       {{end}}
     </div>
   </header>
-  <div class="flex-1 flex flex-col min-w-0">
-    <header class="desk-context flex items-center justify-between">
-      <div class="desk-page-context">{{block "header" .}}{{end}}</div>
-      <div class="desk-target flex items-center gap-2">
+  <div class="ui-app-col">
+    <header class="ui-app-context">
+      <div class="ui-app-page-context">{{block "header" .}}{{end}}</div>
+      <div class="ui-app-target">
         <details class="runtime-details">
           <summary class="runtime-summary">
             <span class="runtime-label">ENGINE</span>
-            <span class="font-mono font-semibold text-foreground">{{.RuntimeEngine}}</span>
+            <span class="ui-app-engine">{{.RuntimeEngine}}</span>
             <span>· configured only</span>
           </summary>
           <div class="runtime-details-body">
-            <div>Socket: <span class="font-mono">{{.Target.Socket}}</span></div>
+            <div>Socket: <span class="ui-mono">{{.Target.Socket}}</span></div>
             {{if .Target.Status}}<div>{{.Target.Status}}</div>{{end}}
           </div>
         </details>
@@ -77,22 +76,22 @@
       </div>
     </header>
 
-    <main id="main-content" tabindex="-1" class="app-main flex-1 p-6 overflow-auto"{{with .ParentHref}} data-parent-href="{{.}}"{{end}}>
+    <main id="main-content" tabindex="-1" class="ui-app-main"{{with .ParentHref}} data-parent-href="{{.}}"{{end}}>
       {{block "content" .}}{{end}}
     </main>
   </div>
 </div>
 
-<div id="toasts" class="ui-toasts ui-toasts-top ui-toasts-end z-50" role="status" aria-live="polite" aria-atomic="false"></div>
+<div id="toasts" class="ui-toasts ui-toasts-top ui-toasts-end" role="status" aria-live="polite" aria-atomic="false"></div>
 
 <dialog id="confirm-modal" class="ui-dialog" aria-labelledby="modal-title" aria-describedby="modal-message">
   <div class="ui-dialog-panel">
-    <h3 class="font-semibold text-base mb-1" id="modal-title">Confirm</h3>
-    <p class="text-sm text-muted mb-4" id="modal-message"></p>
-    <div id="modal-checkbox-wrap" class="ui-field mb-4 hidden">
-      <label class="ui-label cursor-pointer justify-start gap-2 p-0">
+    <h3 class="ui-dialog-heading" id="modal-title">Confirm</h3>
+    <p class="ui-dialog-message" id="modal-message"></p>
+    <div id="modal-checkbox-wrap" class="ui-field ui-dialog-field" hidden>
+      <label class="ui-label ui-dialog-check">
         <input type="checkbox" id="modal-checkbox" class="ui-checkbox ui-checkbox-sm ui-checkbox-danger" checked>
-        <span class="ui-label-text text-sm" id="modal-checkbox-label"></span>
+        <span class="ui-label-text" id="modal-checkbox-label"></span>
       </label>
     </div>
     <div class="ui-dialog-actions">
@@ -176,7 +175,6 @@
       const detail = sibling(event.target);
       if (!detail) return;
       detail.hidden = !show;
-      detail.classList.toggle('hidden', !show);
     }
     document.addEventListener('focusin', event => reveal(event, true));
     document.addEventListener('focusout', event => reveal(event, false));
@@ -187,8 +185,6 @@
     document.addEventListener('htmx:afterSwap', event => formatTimes(event.detail.target));
     document.addEventListener('DOMContentLoaded', () => formatTimes(document));
   })();
-  document.addEventListener('DOMContentLoaded', () => lucide.createIcons());
-  document.addEventListener('htmx:afterSettle',  () => lucide.createIcons());
 
   const themeButton = document.querySelector('[data-desk-theme]');
   function labelTheme() {
@@ -230,7 +226,7 @@
 
   function showToast(msg, type = 'info') {
     const div = document.createElement('div');
-    div.className = `ui-notice ui-notice-${type} shadow-lg max-w-sm text-sm`;
+    div.className = `ui-notice ui-notice-${type}`;
     const span = document.createElement('span');
     span.textContent = msg; // never interpret server output as HTML
     div.appendChild(span);
@@ -246,9 +242,9 @@
     if (opts.checkbox) {
       document.getElementById('modal-checkbox-label').textContent = opts.checkbox;
       cb.checked = opts.checked !== false;
-      wrap.classList.remove('hidden');
+      wrap.hidden = false;
     } else {
-      wrap.classList.add('hidden');
+      wrap.hidden = true;
     }
     const btn = document.getElementById('modal-confirm-btn');
     btn.onclick = () => {

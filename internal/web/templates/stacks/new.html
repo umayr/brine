@@ -25,7 +25,7 @@
 
     <div class="ui-form">
       <label for="local-stack-name">Stack name</label>
-      <input id="local-stack-name" type="text" name="name" class="ui-input font-mono" placeholder="my-app" required pattern="[a-zA-Z0-9_-]+">
+      <input id="local-stack-name" type="text" name="name" class="ui-input ui-mono" placeholder="my-app" required pattern="[a-zA-Z0-9_-]+">
       <span class="ui-form-label">Runtime engine</span>
       <span class="nf-engine">{{template "ui/badge" (dict "Tone" "neutral" "Label" .RuntimeEngine "Plain" true)}}<span class="set-note">selected when Brine started</span></span>
     </div>
@@ -46,7 +46,7 @@
         </div>
 
         <div id="nf-add-row" class="nf-add-row" hidden onkeydown="if(event.key==='Escape'){event.preventDefault();nfCancelAdd()}">
-          <input aria-label="New filename" type="text" id="nf-new-name" class="ui-input ui-input-xs font-mono" placeholder="shared.pkl" onkeydown="if(event.key==='Enter'){event.preventDefault();nfConfirmAdd()}">
+          <input aria-label="New filename" type="text" id="nf-new-name" class="ui-input ui-input-xs ui-mono" placeholder="shared.pkl" onkeydown="if(event.key==='Enter'){event.preventDefault();nfConfirmAdd()}">
           <button type="button" onclick="nfConfirmAdd()" class="ui-button ui-button-primary ui-button-xs">Add</button>
           <button type="button" onclick="nfCancelAdd()" class="ui-button ui-button-ghost ui-button-xs">Cancel</button>
         </div>
@@ -54,7 +54,7 @@
         <div id="nf-panels" class="nf-panels">
           <div id="nf-panel-0" class="nf-panel" data-idx="0">
             <input type="hidden" name="filename" value="compose.pkl">
-            <textarea aria-label="Contents of compose.pkl" name="filecontent" class="ui-textarea font-mono nf-textarea" style="min-height: var(--editor-new-min-height);"
+            <textarea aria-label="Contents of compose.pkl" name="filecontent" class="ui-textarea ui-mono nf-textarea" style="min-height: var(--editor-new-min-height);"
               placeholder='amends "package://pkg.ushd.ca/dill@0.22.0#/dill.pkl"
 
 config {
@@ -121,18 +121,18 @@ config {
 
     <div class="ui-form">
       <label for="git-stack-name">Stack name</label>
-      <input id="git-stack-name" type="text" name="name" class="ui-input font-mono" placeholder="my-app" required pattern="[a-zA-Z0-9_-]+">
+      <input id="git-stack-name" type="text" name="name" class="ui-input ui-mono" placeholder="my-app" required pattern="[a-zA-Z0-9_-]+">
       <span class="ui-form-label">Runtime engine</span>
       <span class="nf-engine">{{template "ui/badge" (dict "Tone" "neutral" "Label" .RuntimeEngine "Plain" true)}}<span class="set-note">selected when Brine started</span></span>
       <label for="git-url">Git URL</label>
-      <input id="git-url" type="text" name="git_url" class="ui-input font-mono" placeholder="https://github.com/org/infra.git" required>
+      <input id="git-url" type="text" name="git_url" class="ui-input ui-mono" placeholder="https://github.com/org/infra.git" required>
       <label for="git-branch">Branch</label>
-      <input id="git-branch" type="text" name="git_branch" class="ui-input font-mono" value="main">
+      <input id="git-branch" type="text" name="git_branch" class="ui-input ui-mono" value="main">
       <label for="git-folder">Folder</label>
-      <input id="git-folder" type="text" name="git_folder" class="ui-input font-mono" placeholder="stacks/web-app">
+      <input id="git-folder" type="text" name="git_folder" class="ui-input ui-mono" placeholder="stacks/web-app">
       <p class="ui-form-hint">Optional, for mono-repos.</p>
       <label for="git-entrypoint">Entrypoint file</label>
-      <input id="git-entrypoint" type="text" name="git_entrypoint" class="ui-input font-mono" placeholder="compose.pkl">
+      <input id="git-entrypoint" type="text" name="git_entrypoint" class="ui-input ui-mono" placeholder="compose.pkl">
       <p class="ui-form-hint">Default: compose.pkl.</p>
     </div>
 
@@ -147,7 +147,7 @@ config {
       </div>
       <div id="poll-row" class="ui-field-row" hidden>
         <div><label for="git-poll" class="ui-field-row-label">Poll interval</label></div>
-        <input id="git-poll" type="text" name="git_poll_interval" class="ui-input ui-input-sm font-mono nf-poll" value="5m" placeholder="5m">
+        <input id="git-poll" type="text" name="git_poll_interval" class="ui-input ui-input-sm ui-mono nf-poll" value="5m" placeholder="5m">
       </div>
     </div>
 

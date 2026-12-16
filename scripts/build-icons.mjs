@@ -1,7 +1,7 @@
 // Collects the Lucide icon names Brine uses and writes the inline-SVG data the Go
 // `icon` template function embeds (internal/web/static/vendor/icons.json).
-// Names come from: icon "name" calls, "Icon" "name" dict entries, data-lucide="name"
-// attributes (legacy runtime icons) and EXTRA below. Unknown names fail the build.
+// Names come from: icon "name" calls, "Icon" "name" dict entries and EXTRA below.
+// Unknown names fail the build. Lucide is a build-time source only; nothing ships it.
 import { readFileSync, readdirSync, writeFileSync, existsSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
@@ -35,7 +35,6 @@ const sources = [
 const patterns = [
   /\bicon\s+"([a-z0-9-]+)"/g,
   /"Icon"\s+"([a-z0-9-]+)"/g,
-  /data-lucide=\\?["']([a-z0-9-]+)\\?["']/g,
 ];
 const names = new Set(EXTRA);
 for (const file of new Set(sources)) {

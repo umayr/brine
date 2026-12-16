@@ -1,6 +1,6 @@
 # Production UI components and theme
 
-Brine's production UI uses Go templates, HTMX, Tailwind utilities and Brine-owned component classes. DaisyUI is not a runtime or build dependency. Token tiers, adding themes and components: see `internal/web/assets/css/README.md`. Edit `internal/web/static/theme.css` to customize the served `/static/theme.css`; it loads before `/static/vendor/app.css`. Rebuild the web assets after changing the component CSS or Tailwind configuration.
+Brine's production UI uses Go templates, HTMX and Brine-owned component and page classes. Tailwind, DaisyUI and a runtime icon library are not dependencies. Token tiers, adding themes and components: see `internal/web/assets/css/README.md`. Edit `internal/web/static/theme.css` to customize the served `/static/theme.css`; it loads before `/static/vendor/brine.css`. Rebuild the web assets after changing the component CSS or Tailwind configuration.
 
 ## Appearance settings
 
@@ -21,27 +21,27 @@ The appearance control offers system, light and dark. `theme.js` applies `data-t
 
 Edit the plain CSS custom properties rather than generated vendor CSS:
 
-- Surfaces and text: `--color-bg`, `--color-panel`, `--color-raised`, `--color-line`, `--color-text`, `--color-muted`, `--color-dim`.
-- Accent: `--color-accent`, `--color-accent-contrast`. Semantic status colors `--status-success`, `--status-warning`, `--status-error`, `--status-info` are independent of accent.
+- Surfaces and text: `--surface-bg`, `--surface-panel`, `--surface-raised`, `--line-default`, `--text-default`, `--text-muted`, `--text-dim`.
+- Accent: `--accent`, `--text-on-accent`. Semantic status colors `--status-ok`, `--status-warn`, `--status-err`, `--status-info` are independent of accent.
 - Typography: `--font-family`, `--font-family-code`, `--font-size-root`, `--font-size-base`, `--font-size-sm`, `--font-size-xs`. Root size establishes the rem scale; body and editor use the base size without compounding it.
 - Shape and sizing: `--radius-control`, `--radius-panel`, `--radius-dialog`, `--control-height`, `--control-height-sm`, `--control-height-xs`, `--sidebar-width`, `--header-height`, `--content-padding`, and the `--space-*` scale.
-- Editor aliases: `--editor-bg`, `--editor-text`, `--editor-muted`, `--editor-border`, plus `--syntax-*` highlighting and `--editor-*-min-height` sizing.
+- Editor aliases: `--editor-bg`, `--editor-text`, `--editor-muted`, `--editor-border`, plus `--code-*` highlighting and `--editor-*-min-height` sizing.
 - Dialog and feedback: `--dialog-width`, `--dialog-padding`, `--toast-width`, `--toast-duration` (CSS time, e.g. `4s` or `4000ms`).
-- Icons: `--icon-stroke` controls inline Lucide outlines. Status masks are local SVG assets selected through `--symbol-*`; replace these URLs to change their shapes.
+- Icons: `--icon-stroke` controls inline SVG outlines (Lucide shapes inlined at build time). Status masks are local SVG assets selected through `--symbol-*`; replace these URLs to change their shapes.
 
-`--color-accent` normally references `--selected-accent`, which the six palette selectors set from `--accent-sage`, `--accent-glacier`, etc. Edit those palette values to retain the selector, or replace `--color-accent` with a fixed color to pin every palette to your own accent. Adjust `--color-accent-contrast` for readable button text. Light-theme overrides are in the same file.
+`--accent` normally references `--selected-accent`, which the six palette selectors set from `--accent-sage`, `--accent-glacier`, etc. Edit those palette values to retain the selector, or set `--pal-accent` to a fixed color to pin every palette to your own accent. Adjust `--n-on-accent` for readable button text. Light-theme overrides are in the same file.
 
-No Tailwind regeneration is needed for variable-only edits. Static assets are embedded in the Go binary, so shipping a changed file requires rebuilding/replacing the binary; this is not a runtime disk-theme loader.
+No rebuild of the stylesheet is needed for variable-only edits. Static assets are embedded in the Go binary, so shipping a changed file requires rebuilding/replacing the binary; this is not a runtime disk-theme loader.
 
 CSS media query breakpoints remain literal: custom properties cannot be used as media query conditions. Check both light and dark contrast when changing palettes.
 
 ## Class conventions
 
-Use `ui-panel` for a bordered surface (padding remains a structural utility). Use `ui-button` with `ui-button-primary`, `ui-button-secondary`, `ui-button-ghost`, `ui-button-outline` or `ui-button-danger`, and `ui-button-sm`/`ui-button-xs` where appropriate. Use `ui-status` with semantic variants such as `ui-status-success`, `ui-status-warning`, `ui-status-error`, `ui-status-info`, `ui-status-running`, `ui-status-unknown` and `ui-status-queued`; status icons are decorative CSS masks. Notices use `ui-notice` and a semantic variant.
+Use `ui-panel` for a bordered surface (padding comes from the page or component that contains it). Use `ui-button` with `ui-button-primary`, `ui-button-secondary`, `ui-button-ghost`, `ui-button-outline` or `ui-button-danger`, and `ui-button-sm`/`ui-button-xs` where appropriate. Use `ui-status` with semantic variants such as `ui-status-success`, `ui-status-warning`, `ui-status-error`, `ui-status-info`, `ui-status-running`, `ui-status-unknown` and `ui-status-queued`; status icons are decorative CSS masks. Notices use `ui-notice` and a semantic variant.
 
 Controls use `ui-input`, `ui-textarea`, `ui-select`, `ui-checkbox` and `ui-switch`; fields use `ui-field`, `ui-label`, `ui-label-text` and `ui-label-hint`. Tables use `ui-table`; loading indicators use `ui-spinner` while retaining `htmx-indicator` when HTMX controls visibility. Dialogs use native `<dialog>` with `ui-dialog`, `ui-dialog-panel`, `ui-dialog-actions` and `ui-dialog-backdrop`; preserve accessible title associations, native focus and close behavior. Toast containers use `ui-toasts` and their positional variants. These are class names, not replacements for native HTML elements.
 
-Use semantic Tailwind colors such as `bg-canvas`, `bg-panel`, `bg-raised`, `text-foreground`, `text-muted`, `text-dim`, `border-line` and `text-accent`. Do not use low-opacity foreground utilities for readable text; check muted/dim colors against both canvas and panel. Keep status meaning independent of the selected accent. Preserve existing form names, IDs, HTMX targets, CSRF handling and escaping when updating templates.
+Style with components and page classes that use the semantic tokens (`--surface-*`, `--text-*`, `--line-*`, `--accent`); there are no utility classes. Do not lower the opacity of foreground text; check muted/dim colors against both canvas and panel. Keep status meaning independent of the selected accent. Preserve existing form names, IDs, HTMX targets, CSRF handling and escaping when updating templates.
 
 ## Checks
 
@@ -55,7 +55,7 @@ go build ./...
 git diff --check
 ```
 
-`test:components` checks source/dependency contracts, the built component API, preference behavior in a small JavaScript VM harness, and shared UI helpers without an engine, Dill or network. It covers legacy/invalid values, system changes, persistence/reset, storage synchronization/failures, split stream markers and safe file-field creation. Tailwind keeps every authored `ui-*` selector, including variants dynamically interpolated by Go/HTMX; do not let an unused-looking success/error notice disappear from built CSS. CI runs these standalone checks after rebuilding assets.
+`test:components` checks source/dependency contracts, the built component API, preference behavior in a small JavaScript VM harness, and shared UI helpers without an engine, Dill or network. It covers legacy/invalid values, system changes, persistence/reset, storage synchronization/failures, split stream markers and safe file-field creation. The built stylesheet keeps every authored `ui-*` selector, including variants dynamically interpolated by Go/HTMX; do not let an unused-looking success/error notice disappear from built CSS. CI runs these standalone checks after rebuilding assets.
 
 Go tests cover template parsing/execution, engine-independent settings rendering, route authentication, embedded assets, unavailable dashboard data, and escaped sign-in/recipe fragments. These checks are not a complete accessibility audit, visual verification or real lifecycle integration test. Check keyboard interactions, responsive layouts and light/dark contrast manually when changing components.
 
@@ -82,4 +82,4 @@ accessibility audit. Screenshots remain in local `test-results/`.
 
 ## Dependency maintenance
 
-The frontend no longer depends on DaisyUI or CodeMirror's fixed One Dark theme. The direct esbuild range is `^0.28.2`; the lockfile also retains compatible security updates for PostCSS (8.5.32), postcss-selector-parser (6.1.6), nanoid (3.3.20), and source-map-js (1.2.2), retaining Tailwind 3. Run `npm audit --audit-level=low` alongside clean installs when updating dependencies. An audit is not a comprehensive application-security assessment.
+The frontend depends on neither DaisyUI, Tailwind/PostCSS nor CodeMirror's fixed One Dark theme. The direct esbuild range is `^0.28.2`; Lucide is a build-time source for inlined icons only. Run `npm audit --audit-level=low` alongside clean installs when updating dependencies. An audit is not a comprehensive application-security assessment.

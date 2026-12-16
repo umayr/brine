@@ -168,9 +168,22 @@ for (const colorScheme of ['light', 'dark']) {
 
 test('attention honours reduced motion and has no animation of its own', async ({ page }) => {
   await page.emulateMedia({ reducedMotion: 'reduce' });
+  // The header pill is swapped in after load by a lazy count fetch (attention.js). Read the styles only
+  // from the settled DOM, with the panel and the swapped-in pill present, so the check can neither run
+  // against a node about to be replaced nor pass over an empty selection.
+  const counted = page.waitForResponse(response => new URL(response.url()).pathname === '/web/attention/count');
   await page.goto(fixtures.urls.busy + '/');
-  const durations = await page.locator('.ui-attention, .ui-attention-item, .ui-attention-pill').evaluateAll(els => els.map(el => getComputedStyle(el).animationName));
-  expect(durations.every(name => name === 'none')).toBe(true);
+  await counted;
+  await expect(page.getByRole('region', { name: '8 need attention' })).toBeVisible();
+  const pill = page.locator('#attention-pill');
+  await expect(pill).toBeVisible();
+  await expect(pill).toHaveAttribute('data-count', '8');
+  await page.waitForLoadState('networkidle');
+  const names = await page.locator('.ui-attention, .ui-attention-item, .ui-attention-pill').evaluateAll(els =>
+    els.flatMap(el => ['', '::before', '::after'].map(pseudo => getComputedStyle(el, pseudo || null).animationName)));
+  // One panel, six rows and the pill, each checked on the element and both pseudo-elements.
+  expect(names).toHaveLength(8 * 3);
+  expect(names.every(name => name === 'none')).toBe(true);
 });
 
 // ---- Containers list on the busy inventory ----

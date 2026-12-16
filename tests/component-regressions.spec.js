@@ -12,8 +12,8 @@ test('default text and semantic status palettes have readable contrast in both t
       const luminance=rgb=>rgb.map(v=>v<=.04045?v/12.92:((v+.055)/1.055)**2.4).reduce((s,v,i)=>s+v*[.2126,.7152,.0722][i],0);
       const contrast=(a,b)=>{const x=luminance(a),y=luminance(b);return(Math.max(x,y)+.05)/(Math.min(x,y)+.05)};
       const out={};
-      for(const fg of ['--color-text','--color-muted','--color-dim'])for(const bg of ['--color-bg','--color-panel'])out[fg+' on '+bg]=contrast(channels(fg),channels(bg));
-      for(const name of ['success','warning','error','info']){const fg=channels('--status-'+name),panel=channels('--color-panel'),mix=parseFloat(css.getPropertyValue('--status-fill'))/100;out[name+' badge']=contrast(fg,fg.map((v,i)=>v*mix+panel[i]*(1-mix)));}
+      for(const fg of ['--text-default','--text-muted','--text-dim'])for(const bg of ['--surface-bg','--surface-panel'])out[fg+' on '+bg]=contrast(channels(fg),channels(bg));
+      for(const name of ['ok','warn','err','info']){const fg=channels('--status-'+name),panel=channels('--surface-panel'),mix=parseFloat(css.getPropertyValue('--status-fill'))/100;out[name+' badge']=contrast(fg,fg.map((v,i)=>v*mix+panel[i]*(1-mix)));}
       return out;
     });
     for(const[role,ratio]of Object.entries(ratios))expect(ratio,theme+' '+role).toBeGreaterThanOrEqual(4.5);

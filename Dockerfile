@@ -4,14 +4,14 @@
 # Built on the build platform (arch-independent), then copied into the Go build.
 FROM --platform=$BUILDPLATFORM node:22-bookworm-slim AS web
 WORKDIR /src
-COPY package.json package-lock.json tailwind.config.js ./
+COPY package.json package-lock.json ./
 COPY scripts/build-icons.mjs ./scripts/build-icons.mjs
-# The CSS and icon builds scan templates, UI scripts and Go fragments, not just assets.
+# The icon build scans templates, UI scripts and Go fragments, not just assets.
 COPY internal/web ./internal/web
 COPY internal/auth ./internal/auth
 # Fail the image if the stylesheet lost its layer order or the component layer.
 RUN npm ci && npm run build:web \
- && grep -Fq '@layer legacy,base,components,pages,utilities' internal/web/static/vendor/brine.css \
+ && grep -Fq '@layer base,components,pages' internal/web/static/vendor/brine.css \
  && grep -Fq '.ui-button{' internal/web/static/vendor/brine.css \
  && grep -Fq '.ui-statebar{' internal/web/static/vendor/brine.css
 

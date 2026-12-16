@@ -12,3 +12,10 @@
   .lib-table tr.ui-row > th { display: block; flex: 1 1 100%; padding: 0; border: 0; font-size: var(--font-size-base); }
 }
 .ui-table-cards .ui-cell-act { white-space: nowrap; }
+
+/* rows streamed by /web/recipes */
+.lib-group { background: var(--surface-bg); }
+.lib-group-cell { padding: var(--space-2) var(--space-4); color: var(--text-muted); font-size: var(--font-size-xs); font-weight: var(--font-weight-semibold); letter-spacing: var(--tracking-label); text-transform: uppercase; }
+.lib-cell-name, .lib-cell-desc { font-size: var(--font-size-sm); }
+.lib-cell-note { color: var(--text-muted); font-size: var(--font-size-xs); }
+.lib-cell-act { text-align: right; }
