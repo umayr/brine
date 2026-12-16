@@ -125,3 +125,12 @@ func (h *Handler) recipeRows(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 }
+
+// Count is the number of snippets across all categories, shown beside the page title.
+func (d *recipeListData) Count() int {
+	n := 0
+	for _, recipes := range d.ByCategory {
+		n += len(recipes)
+	}
+	return n
+}

@@ -23,6 +23,7 @@ type templateSet struct {
 
 var funcMap = template.FuncMap{
 	"dict":             dict,
+	"crumbs":           crumbs,
 	"icon":             icon,
 	"statebarSummary":  statebarSummary,
 	"formatBytes":      formatBytes,

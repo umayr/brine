@@ -28,7 +28,7 @@ for (const viewport of [
       await page.goto(new URL(route, baseURL).href);
       await expect(page.locator('main')).toBeVisible();
       await expect(page.locator('html')).toHaveAttribute('data-theme', theme === 'dark' ? 'dark' : 'light');
-      if (name === 'settings') await expect(page.locator('#theme-select')).toHaveValue(theme);
+      if (name === 'settings') await expect(page.locator(`[data-pref="theme:${theme}"]`)).toHaveAttribute('aria-pressed', 'true');
       if (name === 'new-stack') {
         const editor = page.locator('#nf-panels .cm-editor').first();
         await expect(editor).toBeVisible();
@@ -63,15 +63,15 @@ test('theme switching preserves editor contents and preference', async ({ browse
   // replaced. The production storage event must update its theme in place.
   const settings = await context.newPage();
   await settings.goto(new URL('/settings', baseURL).href);
-  await settings.locator('#theme-select').selectOption('light');
+  await settings.locator('[data-pref="theme:light"]').click();
   await expect(page.locator('html')).toHaveAttribute('data-theme', 'light');
   await expect(textarea).toHaveValue(before);
-  await settings.locator('#theme-select').selectOption('dark');
+  await settings.locator('[data-pref="theme:dark"]').click();
   await expect(page.locator('html')).toHaveAttribute('data-theme', 'dark');
   await expect(textarea).toHaveValue(before);
   await settings.reload();
-  await expect(settings.locator('#theme-select')).toHaveValue('dark');
-  await settings.locator('#theme-select').selectOption('system');
+  await expect(settings.locator('[data-pref="theme:dark"]')).toHaveAttribute('aria-pressed', 'true');
+  await settings.locator('[data-pref="theme:system"]').click();
   await expect(page.locator('html')).toHaveAttribute('data-theme', 'dark');
   await page.emulateMedia({ colorScheme: 'light' });
   await expect(page.locator('html')).toHaveAttribute('data-theme', 'light');

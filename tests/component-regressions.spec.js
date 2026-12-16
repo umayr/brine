@@ -5,7 +5,7 @@ test.skip(!baseURL,'Read-only fixture required');
 test('default text and semantic status palettes have readable contrast in both themes',async({page})=>{
   await page.goto(new URL('/settings',baseURL).href);
   for(const theme of ['dark','light']){
-    await page.selectOption('#theme-select',theme);
+    await page.locator(`[data-pref="theme:${theme}"]`).click();
     const ratios=await page.evaluate(()=>{
       const css=getComputedStyle(document.documentElement);
       const channels=name=>{const hex=css.getPropertyValue(name).trim();if(!/^#[0-9a-f]{6}$/i.test(hex))throw Error(name+': '+hex);return[1,3,5].map(i=>parseInt(hex.slice(i,i+2),16)/255);};

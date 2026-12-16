@@ -19,12 +19,12 @@ test('theme, system preference, migration and accents are independent', async ({
   });
   await openFixture(page, '/settings');
   await expect(page.locator('html')).toHaveAttribute('data-theme', 'dark');
-  await expect(page.locator('#theme-select')).toHaveValue('dark');
+  await expect(page.locator('[data-pref="theme:dark"]')).toHaveAttribute('aria-pressed', 'true');
   await page.evaluate(() => localStorage.setItem('theme', 'corporate'));
   await page.reload();
   await expect(page.locator('html')).toHaveAttribute('data-theme', 'light');
-  await expect(page.locator('#theme-select')).toHaveValue('light');
-  await page.locator('#theme-select').selectOption('system');
+  await expect(page.locator('[data-pref="theme:light"]')).toHaveAttribute('aria-pressed', 'true');
+  await page.locator('[data-pref="theme:system"]').click();
   await expect(page.locator('html')).toHaveAttribute('data-theme', 'dark');
   await page.emulateMedia({ colorScheme: 'light' });
   await expect(page.locator('html')).toHaveAttribute('data-theme', 'light');
@@ -33,7 +33,7 @@ test('theme, system preference, migration and accents are independent', async ({
     await expect(page.locator('html')).toHaveAttribute('data-accent', accent);
     await expect(page.locator('html')).toHaveAttribute('data-theme', 'light');
   }
-  await page.locator('#theme-select').selectOption('dark');
+  await page.locator('[data-pref="theme:dark"]').click();
   await expect(page.locator('html')).toHaveAttribute('data-theme', 'dark');
   await expect(page.locator('html')).toHaveAttribute('data-accent', 'graphite');
 });
