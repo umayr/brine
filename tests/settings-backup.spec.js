@@ -118,3 +118,15 @@ for (const theme of ['dark', 'light']) {
     expect(box.x + box.width).toBeLessThanOrEqual(390);
   });
 }
+
+test('Without JavaScript the submit redirects back with a one-shot result', async ({ browser }) => {
+  const context = await browser.newContext({ javaScriptEnabled: false });
+  const page = await context.newPage();
+  await open(page, ok);
+  await nowButton(page).click();
+  await page.waitForURL('**/settings/backup');
+  await expect(page.locator('#backup-outcome')).toContainText('Backup succeeded');
+  await page.reload();
+  await expect(page.locator('#backup-outcome')).toHaveCount(0);
+  await context.close();
+});

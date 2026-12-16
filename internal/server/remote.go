@@ -62,10 +62,10 @@ func (s *Server) prepareRemote(provider remoteui.ReadLeaseProvider) error {
 		s.remoteDeploy.EnableGit(s.git)
 		deploy = s.remoteDeploy.Protected()
 	}
-	local := s.router
+	local := s.base
 	lifetime, cancel := context.WithCancel(context.Background())
 	s.remoteCancel = cancel
-	s.router = http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	s.base = http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.URL.Path == "/remote" || strings.HasPrefix(r.URL.Path, "/remote/") {
 			if lifetime.Err() != nil {
 				http.Error(w, "Remote access shutting down", http.StatusServiceUnavailable)
@@ -87,6 +87,7 @@ func (s *Server) prepareRemote(provider remoteui.ReadLeaseProvider) error {
 		}
 		local.ServeHTTP(w, r)
 	})
+	s.installAudit()
 	s.web.EnableRemoteTargets(func(ctx context.Context) ([]web.RemoteTarget, error) {
 		hosts, err := backend.Hosts(ctx)
 		out := make([]web.RemoteTarget, 0, len(hosts))

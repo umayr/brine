@@ -178,7 +178,7 @@ func TestBackupRunDenialAndOutcomes(t *testing.T) {
 		t.Fatalf("denied requests started %d backups", fake.runs)
 	}
 	post := func() string {
-		w := hn.do("POST", "/settings/backup/run", "cookie", true)
+		w := hn.post("cookie", true, true, nil)
 		if w.Code != http.StatusOK {
 			t.Fatalf("run status %d", w.Code)
 		}
@@ -303,18 +303,46 @@ func (b *blockingBackup) Run(trigger string) (backup.Record, error) {
 	return b.fakeBackup.Run(trigger)
 }
 
-func TestBackupRunNonHTMXRendersFullPage(t *testing.T) {
+func TestBackupRunNonHTMXRedirectsWithOneShotOutcome(t *testing.T) {
 	fake := &fakeBackup{settings: BackupSettings{Destination: "/d", Keep: 1}, runRec: backup.Record{Result: backup.Failed, Reason: "disk full"}}
 	hn := newBackupHarness(t, fake)
-	body := hn.post("cookie", true, false, nil).Body.String()
-	for _, want := range []string{"<!DOCTYPE html>", "Backup failed", "disk full", `aria-current="page">Backup`} {
-		if !strings.Contains(body, want) {
-			t.Errorf("full page lacks %q", want)
+	w := hn.post("cookie", true, false, nil)
+	if w.Code != http.StatusSeeOther || w.Header().Get("Location") != "/settings/backup" {
+		t.Fatalf("plain submit: %d %q", w.Code, w.Header().Get("Location"))
+	}
+	if strings.Contains(w.Body.String(), "disk full") {
+		t.Error("redirect leaks the result in its body")
+	}
+	var result *http.Cookie
+	for _, c := range w.Result().Cookies() {
+		if c.Name == backupResultCookie {
+			result = c
 		}
+	}
+	if result == nil {
+		t.Fatal("no one-shot cookie")
+	}
+	get := func() string {
+		req := httptest.NewRequest("GET", "/settings/backup", nil)
+		for _, c := range append(append([]*http.Cookie{}, hn.cookies...), result) {
+			req.AddCookie(c)
+		}
+		rec := httptest.NewRecorder()
+		hn.router.ServeHTTP(rec, req)
+		return rec.Body.String()
+	}
+	if b := get(); !strings.Contains(b, "Backup failed") || !strings.Contains(b, "disk full") {
+		t.Errorf("first view lacks the outcome")
+	}
+	if b := get(); strings.Contains(b, "Backup failed") {
+		t.Error("outcome shown twice")
 	}
 	frag := hn.post("cookie", true, true, nil).Body.String()
 	if strings.Contains(frag, "<html") || strings.Contains(frag, `role="alert"`) {
 		t.Errorf("htmx fragment must be bare and not a nested alert: %s", frag)
+	}
+	if fake.runs != 2 {
+		t.Errorf("runs %d", fake.runs)
 	}
 }
 

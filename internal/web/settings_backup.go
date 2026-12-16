@@ -1,6 +1,8 @@
 package web
 
 import (
+	"crypto/rand"
+	"encoding/hex"
 	"errors"
 	"fmt"
 	"net/http"
@@ -137,7 +139,53 @@ func (h *Handler) backupPage(r *http.Request) *backupPageData {
 
 func (h *Handler) settingsBackup(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Cache-Control", "no-store")
-	h.render(w, r, "settings/backup.html", h.backupPage(r))
+	data := h.backupPage(r)
+	if c, err := r.Cookie(backupResultCookie); err == nil {
+		data.Outcome = h.takeBackupOutcome(c.Value)
+		http.SetCookie(w, &http.Cookie{Name: backupResultCookie, Path: "/settings/backup", MaxAge: -1, HttpOnly: true, SameSite: http.SameSiteStrictMode})
+	}
+	h.render(w, r, "settings/backup.html", data)
+}
+
+const backupResultCookie = "brine_backup_result"
+
+type stashedOutcome struct {
+	out *backupOutcome
+	at  time.Time
+}
+
+// stashBackupOutcome keeps one result for the redirect that follows a plain form
+// submit. Entries are single-use, expire after two minutes and are capped.
+func (h *Handler) stashBackupOutcome(out *backupOutcome) string {
+	buf := make([]byte, 16)
+	_, _ = rand.Read(buf)
+	token := hex.EncodeToString(buf)
+	h.backupMu.Lock()
+	defer h.backupMu.Unlock()
+	if h.backupOutcomes == nil {
+		h.backupOutcomes = map[string]stashedOutcome{}
+	}
+	for k, v := range h.backupOutcomes {
+		if time.Since(v.at) > 2*time.Minute {
+			delete(h.backupOutcomes, k)
+		}
+	}
+	if len(h.backupOutcomes) >= 16 {
+		h.backupOutcomes = map[string]stashedOutcome{}
+	}
+	h.backupOutcomes[token] = stashedOutcome{out, time.Now()}
+	return token
+}
+
+func (h *Handler) takeBackupOutcome(token string) *backupOutcome {
+	h.backupMu.Lock()
+	defer h.backupMu.Unlock()
+	v, ok := h.backupOutcomes[token]
+	delete(h.backupOutcomes, token)
+	if !ok || time.Since(v.at) > 2*time.Minute {
+		return nil
+	}
+	return v.out
 }
 
 // backupRun starts one manual snapshot. It needs an interactive, CSRF-checked
@@ -184,8 +232,8 @@ func (h *Handler) backupRun(w http.ResponseWriter, r *http.Request) {
 		h.renderPartial(w, r, "backup-result", out)
 		return
 	}
-	// A plain form submit gets the whole page with the result, never a bare fragment.
-	data := h.backupPage(r)
-	data.Outcome = out
-	h.render(w, r, "settings/backup.html", data)
+	// A plain form submit is redirected back with a one-shot result, so a refresh
+	// cannot resubmit it and no bare fragment is shown.
+	http.SetCookie(w, &http.Cookie{Name: backupResultCookie, Value: h.stashBackupOutcome(out), Path: "/settings/backup", MaxAge: 120, HttpOnly: true, SameSite: http.SameSiteStrictMode})
+	http.Redirect(w, r, "/settings/backup", http.StatusSeeOther)
 }

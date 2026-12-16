@@ -71,6 +71,8 @@ func Mount(r chi.Router, h *Handler, timeouts httpx.Timeouts) {
 		r.Get("/settings/general", h.settingsGeneral)
 		r.Post("/settings/general", h.settingsCredentials)
 		r.Get("/settings/live-updates", h.settingsLiveUpdates)
+		r.Get("/settings/audit", h.settingsAudit)
+		r.Get("/settings/audit/export", h.settingsAuditExport)
 		r.Get("/settings/source-history", h.settingsSourceHistory)
 		r.Get("/settings/backup", h.settingsBackup)
 		r.Post("/settings/source-history", h.saveSourceHistorySettings)

@@ -21,7 +21,7 @@ curl -H "Authorization: Bearer $BRINE_API_TOKEN" http://127.0.0.1:8080/api/backu
 
 ### Settings → Backup
 
-The same state is visible in the browser at **Settings → Backup** (also in the command palette). It shows the last run (result, relative time with the exact time on hover, manual or scheduled, snapshot name and the reported reason when it failed), the schedule, retention, the destination and the recorded history, newest first. **Back up now** starts one manual snapshot through the same runner as `POST /api/backup`; it needs an interactive owner browser session with a valid CSRF token, so API tokens, members and scoped keys cannot use it, and the button is disabled with a reason in those cases. A run that finds another one in progress is reported as busy and records nothing; a failed run shows its reason. Without `--backup-dir` the page says backups are off and names the flags. If the history file cannot be read, the page and the attention queue say it is unavailable instead of showing success or an empty list.
+The same state is visible in the browser at **Settings → Backup** (also in the command palette). It shows the last run (result, relative time with the exact time on hover, manual or scheduled, snapshot name and the reported reason when it failed), the schedule, retention, the destination and the recorded history, newest first. **Back up now** starts one manual snapshot through the same runner as `POST /api/backup`; it needs an interactive owner browser session with a valid CSRF token, so API tokens, members and scoped keys cannot use it, and the button is disabled with a reason in those cases. Each run is recorded in the audit log as `backup.run` (a started entry, then a result entry), like `POST /api/backup`. Without JavaScript the form submit redirects back to the page and shows the result once, so a refresh does not start another backup. A run that finds another one in progress is reported as busy and records nothing; a failed run shows its reason. Without `--backup-dir` the page says backups are off and names the flags. If the history file cannot be read, the page and the attention queue say it is unavailable instead of showing success or an empty list.
 
 The attention queue lists a scheduled run that failed and has not been followed by a success, a schedule whose newest successful snapshot is older than twice `--backup-interval`, and an unreadable history. Manual-only installs are never reported overdue. The restore drill is command-line only (below); the page shows no drill status.
 
@@ -33,6 +33,7 @@ Outcomes also go to the server log and to `history.json` in the backup directory
 |---|---|
 | `files/data` | The data directory: stacks (including Git clones), recipes, variables, credentials, members, scoped keys, protection, quarantine, deployment and broker state |
 | `files/registry` | Remote target registry, with its pairing credentials |
+| `files/data/audit/audit.jsonl` (or `files/audit`) | The audit log, copied under its own append lock so a request in flight cannot tear it |
 | `files/webhooks` | Webhook database and lock |
 | `files/source-history` | Encrypted source revision archive |
 | `files/local-attempts`, `files/restart-metadata` | Those directories, when configured |

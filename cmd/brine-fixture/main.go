@@ -47,6 +47,7 @@ func main() {
 	syntheticBackup := flag.String("synthetic-backup", "", "synthetic Backup settings: ok, failing (runs answer busy, then failed) or unreadable; requires --auth; never touches a real destination")
 	bigStack := flag.Bool("synthetic-big-stack", false, "add a synthetic 46-container stack with failing containers and a failed single-container stack")
 	scenario := flag.String("scenario", "", "inventory scenario: clear, busy, unavailable or many (default: the standard four containers)")
+	auditState := flag.String("audit-state", "ok", "synthetic audit log state: ok, near-full or unavailable (requires --auth)")
 	syntheticDeployed := flag.Bool("synthetic-deployed", false, "serve synthetic deployed-revision markers and container restart counts; requires --auth; never deploys")
 	flag.Parse()
 	if *syntheticDeployed {
@@ -292,6 +293,13 @@ esac
 			log.Fatal(err)
 		}
 		webHandler.EnableBackup(fb)
+	}
+	if *withAuth {
+		auditLog, err := seedFixtureAudit(dir, *auditState)
+		if err != nil {
+			log.Fatal(err)
+		}
+		webHandler.EnableAudit(auditLog)
 	}
 	if *syntheticDeployed {
 		stacks := newFixtureDeployed()

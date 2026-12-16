@@ -2,6 +2,8 @@ package auth
 
 import (
 	"net/http/httptest"
+	"path"
+	"strings"
 	"testing"
 )
 
@@ -18,6 +20,28 @@ func TestMemberPermissions(t *testing.T) {
 			}
 			if got := m.permits(httptest.NewRequest(tc.method, tc.path, nil)); got != want {
 				t.Errorf("%s: %s %s = %t; want %t", role, tc.method, tc.path, got, want)
+			}
+		}
+	}
+}
+
+// Probe: the allowlist reads the raw path while the router serves a cleaned one.
+// A member must never be admitted by a spelling that differs from the canonical path.
+func TestMemberAllowlistRefusesNonCanonicalSpellings(t *testing.T) {
+	canonical := []struct{ method, path string }{
+		{"GET", "/api/stacks/media/containers"}, {"POST", "/api/stacks/media/restart"}, {"POST", "/logout"}, {"GET", "/api/stacks"},
+	}
+	for _, c := range canonical {
+		i := strings.LastIndex(c.path, "/")
+		dir, base := c.path[:i], c.path[i+1:]
+		for _, p := range []string{"/" + c.path, dir + "//" + base, dir + "/./" + base, c.path + "/", "/static/.." + c.path, dir + "/x/../" + base, "/api/stacks/media/../media/" + base} {
+			for _, role := range []string{"viewer", "operator", "admin"} {
+				m := memberRecord{Role: role, Stacks: []string{"media"}}
+				req := httptest.NewRequest(c.method, "http://example.test/", nil)
+				req.URL.Path = p
+				if m.permits(req) && path.Clean(p) != p {
+					t.Errorf("%s admitted %s %q, whose cleaned form is %q", role, c.method, p, path.Clean(p))
+				}
 			}
 		}
 	}

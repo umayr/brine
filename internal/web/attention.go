@@ -8,6 +8,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/umayr/brine/internal/audit"
 	"github.com/umayr/brine/internal/auth"
 	"github.com/umayr/brine/internal/backup"
 	"github.com/umayr/brine/internal/engine"
@@ -103,6 +104,8 @@ type attentionInput struct {
 	Backups            []backup.Record
 	BackupInterval     time.Duration
 	BackupsUnavailable bool
+	// Audit is the audit log status; nil when it was not read (not the owner).
+	Audit *audit.Status
 }
 
 func stackHref(name string) string { return "/stacks/" + url.PathEscape(name) }
@@ -277,6 +280,19 @@ func buildAttention(in attentionInput) []attentionItem {
 			item.Reason = "No delivery detail was recorded."
 		}
 		add(item)
+	}
+	if a := in.Audit; a != nil {
+		if a.WriteFailed {
+			add(attentionItem{Sev: attentionErr, Title: "Audit log", Kind: "Cannot record", Reason: "The last attempt to write the audit log failed, so recent operations may not be recorded. Operations continue; check disk space and permissions on the host.", Href: "/settings/audit", Action: "Open", At: in.Now})
+		}
+		switch a.State {
+		case audit.StateUnavailable:
+			add(attentionItem{Sev: attentionUnknown, Title: "Audit log", Kind: "Unavailable", Reason: a.Reason + " Operations continue, but their records may be missing.", Href: "/settings/audit", Action: "Open", At: in.Now})
+		case audit.StateFull:
+			add(attentionItem{Sev: attentionErr, Title: "Audit log", Kind: "Full", Reason: "The audit log reached its size limit. New operations are not being recorded. Export it, then provision more space.", Href: "/settings/audit", Action: "Open", At: in.Now})
+		case audit.StateNearFull:
+			add(attentionItem{Sev: attentionWarn, Title: "Audit log", Kind: "Nearly full", Reason: fmt.Sprintf("The audit log is %d%% full. Recording stops at the limit; nothing is deleted.", a.Percent()), Href: "/settings/audit", Action: "Open", At: in.Now})
+		}
 	}
 	if in.HooksUnavailable {
 		add(attentionItem{Sev: attentionUnknown, Title: "Webhook delivery history", Kind: "Unavailable", Reason: "Recorded deliveries could not be read, so none can be assumed fine.", Href: "/settings/webhooks", Action: "Open", At: in.Now})
@@ -470,6 +486,10 @@ func (h *Handler) readAttention(r *http.Request) attentionSnapshot {
 		if err != nil {
 			in.Backups = nil
 		}
+	}
+	if h.audit != nil && auth.IsOwner(r) {
+		st := h.audit.Status()
+		in.Audit = &st
 	}
 	if h.webhooks != nil {
 		endpoints, err := h.webhooks.Endpoints(r.Context())
