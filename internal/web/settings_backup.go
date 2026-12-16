@@ -150,12 +150,15 @@ func (h *Handler) backupRun(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "Sign in with a browser session to start a backup", http.StatusForbidden)
 		return
 	}
+	// The lease only proves the session is still the one that submitted this form.
+	// A snapshot can take long and is bound to the server, so it is released before
+	// Run: holding it would block logout and every other submission meanwhile.
 	_, release, ok := h.auth.SubmissionLease(r)
 	if !ok {
 		http.Error(w, "Browser session changed; sign in again", http.StatusForbidden)
 		return
 	}
-	defer release()
+	release()
 	if h.backup == nil {
 		http.Error(w, "Backups are not configured", http.StatusServiceUnavailable)
 		return
@@ -177,5 +180,12 @@ func (h *Handler) backupRun(w http.ResponseWriter, r *http.Request) {
 			out.Tone, out.Text = "warn", out.Text+" Retention reported: "+record.Reason
 		}
 	}
-	h.renderPartial(w, r, "backup-result", out)
+	if r.Header.Get("HX-Request") == "true" {
+		h.renderPartial(w, r, "backup-result", out)
+		return
+	}
+	// A plain form submit gets the whole page with the result, never a bare fragment.
+	data := h.backupPage(r)
+	data.Outcome = out
+	h.render(w, r, "settings/backup.html", data)
 }

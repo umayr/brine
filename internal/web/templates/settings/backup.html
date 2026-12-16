@@ -11,7 +11,7 @@
   {{template "ui/empty" (dict "Title" "Backups are off" "Icon" "archive" "Text" "Start Brine with --backup-dir (an absolute private directory) and --backup-keep to enable snapshots. Add --backup-interval for a schedule; without it backups run only when started here or through the API.")}}
   {{else}}
   <dl class="bak-facts">
-    <div class="ui-field-row"><div><dt class="ui-field-row-label">Last backup</dt><dd class="ui-field-row-desc bak-dd">
+    <div class="ui-field-row"><div><dt class="ui-field-row-label">Latest attempt</dt><dd class="ui-field-row-desc bak-dd">
       {{if .Unavailable}}<span class="ui-badge ui-badge-unknown">Unavailable</span> The history could not be read. No result is assumed.
       {{else if .Last}}{{with .Last}}{{template "ui/badge" (dict "Tone" .Tone "Label" .Label)}} <span class="relative-time"><time data-relative datetime="{{.At.Format "2006-01-02T15:04:05Z07:00"}}">{{.At.UTC.Format "2006-01-02 15:04:05 UTC"}}</time><span class="exact-time" hidden>{{.At.UTC.Format "2006-01-02 15:04:05 UTC"}}</span></span> · {{.Trigger}}{{with .Snapshot}} · <code>{{.}}</code>{{end}}{{with .Reason}}<br><span class="bak-reason">{{.}}</span>{{end}}{{end}}
       {{else}}No backup has been recorded yet.{{end}}
@@ -25,7 +25,7 @@
     <button class="ui-button ui-button-outline" type="submit" data-palette-action="Back up now"{{if not .CanRun}} disabled aria-describedby="backup-disabled"{{end}}>{{icon "archive"}}<span>Back up now</span></button>
     {{if not .CanRun}}<span class="set-note" id="backup-disabled">{{.DisabledReason}}</span>{{end}}
   </form>
-  <div id="backup-result" role="status" aria-live="polite"></div>
+  <div id="backup-result" role="status" aria-live="polite">{{with .Outcome}}<div class="ui-notice ui-notice-{{.Tone}} ui-notice-flash" id="backup-outcome"><div><strong>{{.Title}}</strong><p class="ui-notice-text">{{.Text}}</p></div></div>{{end}}</div>
 
   <h3 class="set-subhead">History</h3>
   {{if .Unavailable}}

@@ -49,6 +49,7 @@ func newBackupHarness(t *testing.T, control BackupControl) *backupHarness {
 	r := chi.NewRouter()
 	r.Use(authn.Middleware)
 	r.Post("/login", authn.HandleLogin)
+	r.Post("/logout", authn.HandleLogout)
 	Mount(r, h, httpx.Timeouts{})
 	hn := &backupHarness{t: t, router: r}
 	login := httptest.NewRequest("POST", "/login", strings.NewReader(url.Values{"user": {"admin"}, "password": {"fixture-only-password"}}.Encode()))
@@ -114,7 +115,7 @@ func TestBackupPageStates(t *testing.T) {
 	t.Run("success lists newest first with schedule and retention", func(t *testing.T) {
 		hn := newBackupHarness(t, &fakeBackup{settings: settings, records: []backup.Record{older, good}})
 		body := hn.do("GET", "/settings/backup", "cookie", false).Body.String()
-		for _, want := range []string{"Succeeded", "Scheduled", "brine-snap-new", "Every day", "Keep 3 verified snapshots", "/srv/backups", "destination is not writable", "Back up now", "--restore-drill"} {
+		for _, want := range []string{"Succeeded", "Scheduled", "brine-snap-new", "Every day", "Keep 3 verified snapshots", "/srv/backups", "destination is not writable", "Back up now", "Latest attempt", "--restore-drill"} {
 			if !strings.Contains(body, want) {
 				t.Errorf("missing %q", want)
 			}
@@ -221,6 +222,10 @@ func TestBackupAttention(t *testing.T) {
 		{"older than twice the interval", attentionInput{Now: attentionNow, BackupInterval: day, Backups: []backup.Record{rec(49*time.Hour, "schedule", backup.Succeeded)}}, []string{"warn:Backups:Backup overdue"}},
 		{"scheduled failure", attentionInput{Now: attentionNow, BackupInterval: day, Backups: []backup.Record{rec(5*time.Hour, "schedule", backup.Succeeded), rec(time.Hour, "schedule", backup.Failed)}}, []string{"err:Scheduled backup:Backup failed"}},
 		{"later manual success clears a scheduled failure", attentionInput{Now: attentionNow, BackupInterval: day, Backups: []backup.Record{rec(2*time.Hour, "schedule", backup.Failed), rec(time.Hour, "manual", backup.Succeeded)}}, nil},
+		{"scheduled failure stays after a later manual failure", attentionInput{Now: attentionNow, BackupInterval: day, Backups: []backup.Record{rec(5*time.Hour, "schedule", backup.Failed), rec(time.Hour, "manual", backup.Failed)}}, []string{"err:Scheduled backup:Backup failed"}},
+		{"scheduled failure with no success at all", attentionInput{Now: attentionNow, BackupInterval: day, Backups: []backup.Record{rec(time.Hour, "schedule", backup.Failed)}}, []string{"err:Scheduled backup:Backup failed"}},
+		{"exactly twice the interval is not overdue", attentionInput{Now: attentionNow, BackupInterval: day, Backups: []backup.Record{rec(2*day, "schedule", backup.Succeeded)}}, nil},
+		{"one second past twice the interval is overdue", attentionInput{Now: attentionNow, BackupInterval: day, Backups: []backup.Record{rec(2*day+time.Second, "schedule", backup.Succeeded)}}, []string{"warn:Backups:Backup overdue"}},
 		{"manual failure is not a scheduled failure", attentionInput{Now: attentionNow, BackupInterval: day, Backups: []backup.Record{rec(2*time.Hour, "schedule", backup.Succeeded), rec(time.Hour, "manual", backup.Failed)}}, nil},
 		{"failed and overdue", attentionInput{Now: attentionNow, BackupInterval: day, Backups: []backup.Record{rec(60*time.Hour, "schedule", backup.Succeeded), rec(time.Hour, "schedule", backup.Failed)}}, []string{"err:Scheduled backup:Backup failed", "warn:Backups:Backup overdue"}},
 		{"unreadable history is unknown", attentionInput{Now: attentionNow, BackupInterval: day, BackupsUnavailable: true}, []string{"unknown:Backup history:Unavailable"}},
@@ -236,5 +241,133 @@ func TestBackupAttention(t *testing.T) {
 				}
 			}
 		})
+	}
+}
+
+func (hn *backupHarness) post(mode string, csrf bool, htmx bool, h *Handler) *httptest.ResponseRecorder {
+	req := httptest.NewRequest("POST", "/settings/backup/run", nil)
+	for _, c := range hn.cookies {
+		req.AddCookie(c)
+	}
+	if csrf {
+		req.Header.Set("X-CSRF-Token", hn.csrf)
+	}
+	if htmx {
+		req.Header.Set("HX-Request", "true")
+	}
+	w := httptest.NewRecorder()
+	hn.router.ServeHTTP(w, req)
+	return w
+}
+
+// A snapshot can run for a long time. It must not hold the session's submission
+// lease, or logout and every other submission would hang until it ends.
+func TestBackupRunDoesNotBlockLogout(t *testing.T) {
+	fake := &blockingBackup{fakeBackup: fakeBackup{settings: BackupSettings{Destination: "/d", Keep: 1}, runRec: backup.Record{Result: backup.Succeeded, Snapshot: "s"}},
+		entered: make(chan struct{}), release: make(chan struct{})}
+	hn := newBackupHarness(t, fake)
+	done := make(chan *httptest.ResponseRecorder, 1)
+	go func() { done <- hn.post("cookie", true, true, nil) }()
+	<-fake.entered
+	logout := make(chan int, 1)
+	go func() {
+		req := httptest.NewRequest("POST", "/logout", nil)
+		for _, c := range hn.cookies {
+			req.AddCookie(c)
+		}
+		req.Header.Set("X-CSRF-Token", hn.csrf)
+		w := httptest.NewRecorder()
+		hn.router.ServeHTTP(w, req)
+		logout <- w.Code
+	}()
+	select {
+	case code := <-logout:
+		if code >= 500 || code == http.StatusRequestTimeout {
+			t.Fatalf("logout during a run: %d", code)
+		}
+	case <-time.After(3 * time.Second):
+		t.Fatal("logout blocked while a backup runs")
+	}
+	close(fake.release)
+	<-done
+}
+
+type blockingBackup struct {
+	fakeBackup
+	entered, release chan struct{}
+}
+
+func (b *blockingBackup) Run(trigger string) (backup.Record, error) {
+	close(b.entered)
+	<-b.release
+	return b.fakeBackup.Run(trigger)
+}
+
+func TestBackupRunNonHTMXRendersFullPage(t *testing.T) {
+	fake := &fakeBackup{settings: BackupSettings{Destination: "/d", Keep: 1}, runRec: backup.Record{Result: backup.Failed, Reason: "disk full"}}
+	hn := newBackupHarness(t, fake)
+	body := hn.post("cookie", true, false, nil).Body.String()
+	for _, want := range []string{"<!DOCTYPE html>", "Backup failed", "disk full", `aria-current="page">Backup`} {
+		if !strings.Contains(body, want) {
+			t.Errorf("full page lacks %q", want)
+		}
+	}
+	frag := hn.post("cookie", true, true, nil).Body.String()
+	if strings.Contains(frag, "<html") || strings.Contains(frag, `role="alert"`) {
+		t.Errorf("htmx fragment must be bare and not a nested alert: %s", frag)
+	}
+}
+
+func TestBackupRunMoreDenials(t *testing.T) {
+	fake := &fakeBackup{settings: BackupSettings{Destination: "/d", Keep: 1}, runRec: backup.Record{Result: backup.Succeeded}}
+	hn := newBackupHarness(t, fake)
+	// A forged scoped-key token is not admitted and starts nothing.
+	req := httptest.NewRequest("POST", "/settings/backup/run", nil)
+	req.Header.Set("Authorization", "Bearer brine_sk_"+strings.Repeat("a", 43))
+	req.Header.Set("X-CSRF-Token", hn.csrf)
+	w := httptest.NewRecorder()
+	hn.router.ServeHTTP(w, req)
+	if w.Code != http.StatusUnauthorized && w.Code != http.StatusForbidden {
+		t.Errorf("scoped key: %d", w.Code)
+	}
+	// A session that was signed out is stale: its cookie and CSRF token no longer run anything.
+	logout := httptest.NewRequest("POST", "/logout", nil)
+	for _, c := range hn.cookies {
+		logout.AddCookie(c)
+	}
+	logout.Header.Set("X-CSRF-Token", hn.csrf)
+	hn.router.ServeHTTP(httptest.NewRecorder(), logout)
+	if w := hn.post("cookie", true, true, nil); w.Code != http.StatusUnauthorized && w.Code != http.StatusForbidden {
+		t.Errorf("stale session: %d", w.Code)
+	}
+	if fake.runs != 0 {
+		t.Fatalf("denied requests started %d backups", fake.runs)
+	}
+}
+
+func TestBackupNoAuthModeCannotRun(t *testing.T) {
+	authn, err := auth.New(auth.Config{NoAuth: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	fake := &fakeBackup{settings: BackupSettings{Destination: "/d", Keep: 1}}
+	h := &Handler{auth: authn}
+	h.EnableBackup(fake)
+	r := chi.NewRouter()
+	r.Use(authn.Middleware)
+	Mount(r, h, httpx.Timeouts{})
+	req := httptest.NewRequest("POST", "/settings/backup/run", nil)
+	req.Host = "localhost"
+	w := httptest.NewRecorder()
+	r.ServeHTTP(w, req)
+	if w.Code != http.StatusForbidden || fake.runs != 0 {
+		t.Fatalf("no-auth run: %d, runs %d", w.Code, fake.runs)
+	}
+	page := httptest.NewRequest("GET", "/settings/backup", nil)
+	page.Host = "localhost"
+	w = httptest.NewRecorder()
+	r.ServeHTTP(w, page)
+	if !strings.Contains(w.Body.String(), "disabled") || !strings.Contains(w.Body.String(), "Sign-in is not enabled") {
+		t.Error("no-auth page must disable the button with a reason")
 	}
 }

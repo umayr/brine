@@ -508,22 +508,24 @@ func backupAttention(in attentionInput) []attentionItem {
 		return []attentionItem{{Sev: attentionUnknown, Title: "Backup history", Kind: "Unavailable", Reason: "Recorded backups could not be read, so none can be assumed fine.", Href: href, Action: "Open", At: in.Now}}
 	}
 	var items []attentionItem
-	var newest, newestOK *backup.Record
+	var newestSched, newestOK *backup.Record
 	for i := range in.Backups {
 		rec := &in.Backups[i]
-		if newest == nil || rec.At.After(newest.At) {
-			newest = rec
+		if rec.Trigger == "schedule" && (newestSched == nil || rec.At.After(newestSched.At)) {
+			newestSched = rec
 		}
 		if rec.Result == backup.Succeeded && (newestOK == nil || rec.At.After(newestOK.At)) {
 			newestOK = rec
 		}
 	}
-	if newest != nil && newest.Trigger == "schedule" && newest.Result != backup.Succeeded {
-		reason := newest.Reason
+	// Alert while the newest scheduled run failed and no success (of any trigger) is
+	// newer than it. A later manual failure does not clear it.
+	if newestSched != nil && newestSched.Result != backup.Succeeded && (newestOK == nil || !newestOK.At.After(newestSched.At)) {
+		reason := newestSched.Reason
 		if reason == "" {
 			reason = "No reason was recorded."
 		}
-		items = append(items, attentionItem{Sev: attentionErr, Title: "Scheduled backup", Kind: "Backup failed", Reason: reason, Href: href, Action: "Open", At: newest.At})
+		items = append(items, attentionItem{Sev: attentionErr, Title: "Scheduled backup", Kind: "Backup failed", Reason: reason, Href: href, Action: "Open", At: newestSched.At})
 	}
 	if in.BackupInterval > 0 && newestOK != nil && in.Now.Sub(newestOK.At) > 2*in.BackupInterval {
 		items = append(items, attentionItem{Sev: attentionWarn, Title: "Backups", Kind: "Backup overdue",
