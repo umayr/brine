@@ -12,7 +12,8 @@
 .hooks-heading h2 { margin: 0; font-size: var(--font-size-lg); font-weight: var(--font-weight-semibold); letter-spacing: var(--tracking-title); }
 .hooks-heading p { margin: var(--space-1) 0 0; font-size: var(--font-size-sm); color: var(--text-muted); }
 .hooks-url { overflow-wrap: anywhere; }
-.hooks-name { min-width: 14rem; max-width: 28rem; }
+.hooks-name .hooks-url { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.hooks-name { min-width: 16rem; max-width: 26rem; }
 .hooks-name strong { display: block; font-weight: var(--font-weight-medium); }
 .hooks-actions { justify-content: flex-start; gap: var(--space-1); }
 .hooks-row-actions { text-align: right; width: 16rem; }
@@ -74,6 +75,7 @@
   .hooks-cards tr { padding: var(--space-2-5) var(--space-1); border-top: var(--border-width) solid var(--line-default); }
   .hooks-cards td { padding: var(--space-0-5) 0; border: 0; }
   .hooks-cards td[data-l]:not([data-l=""])::before { content: attr(data-l) " "; color: var(--text-dim); }
+  .hooks-name .hooks-url { white-space: normal; }
   .hooks-row-actions { text-align: left; }
   .hooks-row-actions .hooks-actions { justify-content: flex-start; margin-left: calc(var(--space-2) * -1); }
 }
