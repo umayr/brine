@@ -14,7 +14,7 @@
   {{if .Status.Dropped}}<p class="set-note" role="status">{{.Status.Dropped}} {{if eq .Status.Dropped 1}}request was{{else}}requests were{{end}} not recorded since this server started.</p>{{end}}
   {{if .Status.Throttled}}<p class="set-note" role="status">{{.Status.Throttled}} unauthenticated {{if eq .Status.Throttled 1}}request was{{else}}requests were{{end}} not recorded since this server started (rate limit).</p>{{end}}
   <form class="ui-toolbar" method="get" action="/settings/audit" role="search">
-    <label class="ui-filter">{{icon "search"}}<span class="sr-only">Filter audit log by actor, action or object</span><input type="search" name="q" value="{{.Filter}}" data-filter data-filter-rows="#audit-body" data-filter-empty="#audit-none" placeholder="Filter by actor, action or object" autocomplete="off" spellcheck="false">{{template "ui/kbd" "/"}}</label>
+    <label class="ui-filter">{{icon "search"}}<span class="sr-only">Filter audit log by actor, action or object</span><input type="search" name="q" value="{{.Filter}}" data-filter data-filter-rows="#audit-body" data-filter-empty="#audit-none" placeholder="Filter log" autocomplete="off" spellcheck="false">{{template "ui/kbd" "/"}}</label>
     <span class="ui-head-spacer"></span>
     <a class="ui-button ui-button-outline ui-button-sm" href="/settings/audit/export" download="brine-audit.jsonl" data-palette-action="Export audit log">{{icon "download"}}<span>Export</span></a>
   </form>

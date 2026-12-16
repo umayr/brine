@@ -6,15 +6,24 @@ const down = process.env.BRINE_AUDIT_DOWN_BASE_URL;
 const password = process.env.BRINE_VISUAL_PASSWORD;
 test.skip(!ok || !password, 'Requires disposable authenticated fixtures');
 
+// One sign-in per fixture: the login limiter is shared by every spec on that server.
+const sessions = {};
 async function open(browser, base, { width = 1440, theme = 'dark' } = {}) {
-  const context = await browser.newContext({ viewport: { width, height: 900 } });
+  if (!sessions[base]) {
+    const first = await browser.newContext();
+    const login = await first.newPage();
+    await login.goto(new URL('/login?next=%2Fsettings%2Faudit', base).href);
+    await login.getByLabel('Username').fill('admin');
+    await login.getByLabel('Password').fill(password);
+    await login.getByRole('button', { name: 'Sign in' }).click();
+    await login.waitForURL('**/settings/audit');
+    sessions[base] = await first.storageState();
+    await first.close();
+  }
+  const context = await browser.newContext({ viewport: { width, height: 900 }, storageState: sessions[base] });
   await context.addInitScript(value => localStorage.setItem('theme', value), theme);
   const page = await context.newPage();
-  await page.goto(new URL('/login?next=%2Fsettings%2Faudit', base).href);
-  await page.getByLabel('Username').fill('admin');
-  await page.getByLabel('Password').fill(password);
-  await page.getByRole('button', { name: 'Sign in' }).click();
-  await page.waitForURL('**/settings/audit');
+  await page.goto(new URL('/settings/audit', base).href);
   return { context, page };
 }
 
