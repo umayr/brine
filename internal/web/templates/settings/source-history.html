@@ -1,23 +1,20 @@
 {{template "layout.html" .}}
 {{define "title"}}Source History — Brine{{end}}
-{{define "header"}}Settings / Source History{{end}}
+{{define "header"}}{{end}}
 {{define "content"}}
+<div class="ui-head"><h1 class="ui-head-title">Settings</h1></div>
 <div class="ui-settings">{{template "ui/settings-nav" "source-history"}}<div class="ui-settings-body">
-<div class="appearance-page">
-  <div class="index-heading"><div><span class="section-code">CONTROL PLANE</span><h1>Source History</h1></div></div>
-  <div class="appearance-stack">
-    <section class="ui-panel appearance-panel space-y-4" aria-labelledby="default-checkpoint-heading">
-      <h2 id="default-checkpoint-heading">Default Auto-Checkpoint</h2>
-      {{if .Available}}
-        <p><strong>{{if .Enabled}}On{{else}}Off{{end}}</strong> by default for eligible stacks.</p>
-        <p class="text-sm text-muted">Stack overrides take precedence. Enabling this does not copy existing source; retention starts after the next eligible browser save. Enable only for source that may be retained.</p>
-        <form method="post" action="/settings/source-history">
-          <input type="hidden" name="_csrf" value="{{.CSRF}}">
-          <button class="ui-button ui-button-outline ui-button-sm" type="submit" name="enabled" value="{{if .Enabled}}no{{else}}yes{{end}}">{{if .Enabled}}Disable Auto-Checkpoint{{else}}Enable Auto-Checkpoint{{end}}</button>
-        </form>
-      {{else}}<p class="text-sm" role="status">{{.Message}}</p>{{end}}
-    </section>
-  </div>
-</div>
+  <h2 class="ui-section-title">Source History</h2>
+  <section class="set-section" aria-labelledby="default-checkpoint-heading">
+    <h3 id="default-checkpoint-heading" class="set-subhead">Default Auto-Checkpoint</h3>
+    {{if .Available}}
+      <p><strong>{{if .Enabled}}On{{else}}Off{{end}}</strong> by default for eligible stacks.</p>
+      <p class="set-lead">Stack overrides take precedence. Enabling this does not copy existing source; retention starts after the next eligible browser save. Enable only for source that may be retained.</p>
+      <form method="post" action="/settings/source-history">
+        <input type="hidden" name="_csrf" value="{{.CSRF}}">
+        <button class="ui-button ui-button-outline ui-button-sm" type="submit" name="enabled" value="{{if .Enabled}}no{{else}}yes{{end}}">{{if .Enabled}}Disable Auto-Checkpoint{{else}}Enable Auto-Checkpoint{{end}}</button>
+      </form>
+    {{else}}<p role="status">{{.Message}}</p>{{end}}
+  </section>
 </div></div>
 {{end}}

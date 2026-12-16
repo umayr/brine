@@ -33,8 +33,14 @@
 @import "./components/skeleton.css" layer(components);
 @import "./components/settings.css" layer(components);
 @import "./components/shell.css" layer(components);
+@import "./components/form.css" layer(components);
 
 /* Page-level compositions (one file per page) are imported into `pages` here. */
+@import "./pages/settings.css" layer(pages);
+@import "./pages/webhooks.css" layer(pages);
+@import "./pages/compose-editor.css" layer(pages);
+@import "./pages/library.css" layer(pages);
+@import "./pages/login.css" layer(pages);
 @import "./pages/dashboard.css" layer(pages);
 @import "./pages/inventory.css" layer(pages);
 @import "./pages/container.css" layer(pages);

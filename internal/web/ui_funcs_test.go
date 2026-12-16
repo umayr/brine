@@ -158,3 +158,13 @@ func TestTemplateIconNamesAreKnown(t *testing.T) {
 		t.Fatal(err)
 	}
 }
+
+func TestCrumbsHelper(t *testing.T) {
+	got, err := crumbs("Stacks", "/stacks", "New stack", "")
+	if err != nil || len(got) != 2 || got[0] != (Crumb{"Stacks", "/stacks"}) || got[1] != (Crumb{"New stack", ""}) {
+		t.Fatalf("crumbs = %#v, %v", got, err)
+	}
+	if _, err := crumbs("odd"); err == nil {
+		t.Fatal("an odd argument list must be an error")
+	}
+}

@@ -2,13 +2,7 @@
 
 {{define "title"}}{{if .Recipe}}Edit {{.Recipe.Name}}{{else}}New Snippet{{end}} — Brine{{end}}
 
-{{define "header"}}
-<div class="flex items-center gap-2">
-  <a href="/recipes" class="text-muted hover:text-foreground">Snippets</a>
-  <span class="text-dim">/</span>
-  <span>{{if .Recipe}}{{.Recipe.Name}}{{else}}New{{end}}</span>
-</div>
-{{end}}
+{{define "header"}}{{end}}
 
 {{define "content"}}
 <script type="module">
@@ -21,87 +15,52 @@ document.addEventListener('DOMContentLoaded', () => {
   view.contentDOM.setAttribute('aria-describedby', ta.getAttribute('aria-describedby'));
 });
 </script>
-<div class="max-w-3xl mx-auto space-y-5">
-  <div class="ui-panel p-6">
-    <form id="recipe-form"
-      {{if .Recipe}}
-        hx-put="/web/recipes/{{.Recipe.Slug}}"
-      {{else}}
-        hx-post="/web/recipes"
-      {{end}}
-      hx-target="#recipe-result"
-      hx-swap="innerHTML"
-      hx-sync="#recipe-form:drop"
-      hx-disabled-elt="#recipe-submit{{if .Recipe}}, #recipe-delete{{end}}"
-      hx-on::before-request="if (event.detail.elt === this) document.getElementById('recipe-result').textContent = 'Saving snippet…'"
-      hx-on::send-error="if (event.detail.elt === this) reportSnippetSaveUnconfirmed()"
-      hx-on::response-error="if (event.detail.elt === this) reportSnippetSaveUnconfirmed()"
-      class="space-y-5"
-    >
-      <div class="grid grid-cols-2 gap-4">
-        <div class="ui-field">
-          <label class="ui-label" for="recipe-name"><span class="ui-label-text">Name</span></label>
-          <input id="recipe-name" type="text" name="name" class="ui-input "
-            value="{{if .Recipe}}{{.Recipe.Name}}{{end}}"
-            placeholder="Simple Web Service" required />
-        </div>
-        <div class="ui-field">
-          <label class="ui-label" for="recipe-category"><span class="ui-label-text">Category</span></label>
-          <input id="recipe-category" type="text" name="category" class="ui-input "
-            value="{{if .Recipe}}{{.Recipe.Category}}{{end}}"
-            placeholder="Web, Database, Patterns..." />
-        </div>
-      </div>
+{{template "ui/crumbs" (dict "Items" (crumbs "Snippets" "/recipes" (or (and .Recipe .Recipe.Name) "New") ""))}}
+<div class="ui-head"><h1 class="ui-head-title">{{if .Recipe}}{{.Recipe.Name}}{{else}}New snippet{{end}}</h1></div>
+<form id="recipe-form" class="lib-form"
+  {{if .Recipe}}hx-put="/web/recipes/{{.Recipe.Slug}}"{{else}}hx-post="/web/recipes"{{end}}
+  hx-target="#recipe-result"
+  hx-swap="innerHTML"
+  hx-sync="#recipe-form:drop"
+  hx-disabled-elt="#recipe-submit{{if .Recipe}}, #recipe-delete{{end}}"
+  hx-on::before-request="if (event.detail.elt === this) document.getElementById('recipe-result').textContent = 'Saving snippet…'"
+  hx-on::send-error="if (event.detail.elt === this) reportSnippetSaveUnconfirmed()"
+  hx-on::response-error="if (event.detail.elt === this) reportSnippetSaveUnconfirmed()">
+  <div class="ui-form">
+    <label for="recipe-name">Name</label>
+    <input id="recipe-name" type="text" name="name" class="ui-input" value="{{if .Recipe}}{{.Recipe.Name}}{{end}}" placeholder="Simple Web Service" required>
+    <label for="recipe-category">Category</label>
+    <input id="recipe-category" type="text" name="category" class="ui-input" value="{{if .Recipe}}{{.Recipe.Category}}{{end}}" placeholder="Web, Database, Patterns...">
+    <label for="recipe-description">Description</label>
+    <input id="recipe-description" type="text" name="description" class="ui-input" value="{{if .Recipe}}{{.Recipe.Description}}{{end}}" placeholder="Short description of what this snippet does">
+  </div>
 
-      <div class="ui-field">
-        <label class="ui-label" for="recipe-description"><span class="ui-label-text">Description</span></label>
-        <input id="recipe-description" type="text" name="description" class="ui-input "
-          value="{{if .Recipe}}{{.Recipe.Description}}{{end}}"
-          placeholder="Short description of what this snippet does" />
-      </div>
-
-      <div class="ui-field">
-        <div class="ui-label">
-          <label for="recipe-body" class="ui-label-text">Pkl body</label>
-          <span id="recipe-body-hint" class="ui-label-hint text-muted">Fragment to insert into a stack</span>
-        </div>
-        <textarea
-          id="recipe-body"
-          aria-label="Pkl body"
-          aria-describedby="recipe-body-hint"
-          name="body"
-          class="ui-textarea font-mono text-sm h-72 resize-y"
-          placeholder='["web"] {
+  <div class="ui-field">
+    <div class="ui-label">
+      <label for="recipe-body" class="ui-label-text">Pkl body</label>
+      <span id="recipe-body-hint" class="ui-label-hint">Fragment to insert into a stack</span>
+    </div>
+    <textarea id="recipe-body" aria-label="Pkl body" aria-describedby="recipe-body-hint" name="body" class="ui-textarea font-mono nf-textarea"
+      placeholder='["web"] {
   image = "nginx:alpine"
   ports {
     new Port { target = 80; published = 8080 }
   }
-}'
-          required
-        >{{if .Recipe}}{{.Recipe.Body}}{{end}}</textarea>
-      </div>
-
-      <div class="flex items-center gap-3">
-        <button id="recipe-submit" type="submit" class="ui-button ui-button-primary">
-          {{if .Recipe}}Save{{else}}Create snippet{{end}}
-        </button>
-        {{if .Recipe}}
-        <button id="recipe-delete" type="button" class="ui-button ui-button-ghost ui-button-sm text-error"
-          hx-delete="/web/recipes/{{.Recipe.Slug}}"
-          hx-target="body"
-          onclick="return confirm('Delete snippet {{.Recipe.Name}}?')"
-        >
-          <i data-lucide="trash-2" class="w-3.5 h-3.5"></i>
-          Delete
-        </button>
-        {{end}}
-        <a href="/recipes" class="ui-button ui-button-ghost ml-auto">Cancel</a>
-      </div>
-
-      <div id="recipe-result" role="status"></div>
-    </form>
+}' required>{{if .Recipe}}{{.Recipe.Body}}{{end}}</textarea>
   </div>
-</div>
+
+  <div class="nf-actions">
+    <button id="recipe-submit" type="submit" class="ui-button ui-button-primary">{{if .Recipe}}Save{{else}}Create snippet{{end}}</button>
+    {{if .Recipe}}
+    <button id="recipe-delete" type="button" class="ui-button ui-button-ghost ui-button-sm lib-danger"
+      hx-delete="/web/recipes/{{.Recipe.Slug}}" hx-target="body"
+      onclick="return confirm('Delete snippet {{.Recipe.Name}}?')">{{icon "trash-2"}}<span>Delete</span></button>
+    {{end}}
+    <div class="nf-actions-end"><a href="/recipes" class="ui-button ui-button-ghost">Cancel</a></div>
+  </div>
+
+  <div id="recipe-result" role="status"></div>
+</form>
 <script>
 function reportSnippetSaveUnconfirmed() {
   document.getElementById('recipe-result').textContent = 'Snippet save could not be confirmed. Check the snippet list or reopen the saved snippet in another tab before retrying.';
