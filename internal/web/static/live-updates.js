@@ -129,7 +129,7 @@
         // Keep an existing error/retry control (and its focus) through a failed retry.
         if (!inventory.querySelector('[role="alert"]')) {
           const error = document.createElement('p');
-          error.setAttribute('role','alert'); error.className = 'px-5 py-4 text-error';
+          error.setAttribute('role','alert'); error.className = 'stack-inv-error';
           error.textContent = metrics ? 'Container metrics are unavailable. Use Refresh metrics to try again.' : 'Stack container inventory is unavailable. Use Refresh to read it again.';
           inventory.replaceChildren(error);
         }

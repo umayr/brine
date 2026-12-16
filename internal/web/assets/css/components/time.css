@@ -1,0 +1,6 @@
+/* Relative timestamps: <time data-relative> shows "3 minutes ago"; the exact time is the
+   sibling .exact-time, revealed on hover (title), focus and tap by the layout script. */
+time[data-relative] { cursor: help; text-decoration: underline dotted var(--text-muted); text-underline-offset: 3px; }
+.relative-time, :has(> time[data-relative] + .exact-time) { position: relative; }
+.relative-time { display: inline-block; }
+.exact-time { position: absolute; z-index: 3; right: 0; top: 100%; width: max-content; max-width: 16rem; padding: var(--space-2); background: var(--surface-panel); border: var(--border-width) solid var(--line-default); border-radius: var(--radius-panel); }

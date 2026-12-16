@@ -48,14 +48,15 @@ for (const theme of ['dark', 'light']) {
       expect(hrefs.indexOf('/static/vendor/brine.css')).toBeGreaterThan(hrefs.indexOf('/static/theme.css'));
       expect(hrefs).not.toContain('/static/vendor/app.css');
       const layers = await page.evaluate(() => [...document.styleSheets].flatMap(sheet => [...sheet.cssRules]).filter(rule => rule instanceof CSSLayerStatementRule).map(rule => rule.nameList.join(',')));
-      expect(layers).toContain('legacy,base,components,pages,utilities');
+      expect(layers).toContain('base,components,pages');
 
       // Semantic tokens resolve for this theme and differ between themes where they should.
-      const tokens = await page.evaluate(() => Object.fromEntries(['--surface-bg', '--surface-panel', '--text-default', '--accent', '--status-ok', '--status-err', '--color-bg', '--status-success'].map(name => [name, getComputedStyle(document.documentElement).getPropertyValue(name).trim()])));
+      const tokens = await page.evaluate(() => Object.fromEntries(['--surface-bg', '--surface-panel', '--text-default', '--accent', '--status-ok', '--status-err'].map(name => [name, getComputedStyle(document.documentElement).getPropertyValue(name).trim()])));
       for (const [name, value] of Object.entries(tokens)) expect(value, name).not.toBe('');
-      expect(tokens['--color-bg']).toBe(tokens['--surface-bg']);
-      expect(tokens['--status-success']).toBe(tokens['--status-ok']);
       expect(tokens['--surface-bg']).toBe(theme === 'dark' ? '#000000' : '#fafafa');
+      // The legacy aliases are gone; only the semantic names resolve.
+      const removed = await page.evaluate(() => ['--color-bg', '--color-text', '--status-success', '--layer-toast', '--backdrop'].map(name => getComputedStyle(document.documentElement).getPropertyValue(name).trim()));
+      expect(removed).toEqual(['', '', '', '', '']);
 
       await page.locator('main').evaluate((main, html) => main.insertAdjacentHTML('beforeend', html), sampler);
 
@@ -75,16 +76,17 @@ for (const theme of ['dark', 'light']) {
       expect(await computed(page, '#s-tab', 'color')).toBe(await resolve(page, 'color', 'var(--text-default)'));
       expect(await computed(page, '#s-banner', 'borderTopColor')).not.toBe('rgba(0, 0, 0, 0)');
 
-      // Existing templates are unaffected: a utility on a component still wins.
+      // The `hidden` attribute still beats a component's display (base layer, !important).
       expect(await page.evaluate(() => {
         const button = document.createElement('button');
-        button.className = 'ui-button gap-1.5 hidden';
+        button.className = 'ui-button';
         document.body.appendChild(button);
-        const style = getComputedStyle(button);
-        const result = [style.columnGap, style.display];
+        const shown = getComputedStyle(button).display;
+        button.hidden = true;
+        const result = [shown, getComputedStyle(button).display];
         button.remove();
         return result;
-      })).toEqual(['6px', 'none']);
+      })).toEqual(['inline-flex', 'none']);
     });
   }
 }

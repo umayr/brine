@@ -17,7 +17,7 @@
     <form method="post" action="/variables" class="set-var">
       <input type="hidden" name="_csrf" value="{{$.CSRF}}"><input type="hidden" name="name" value="{{$name}}">
       <div><span class="ui-form-label">Name</span><div><code>BRINE_VAR_{{$name}}</code></div></div>
-      <label class="ui-field"><span class="ui-form-label">Value</span><input class="ui-input ui-input-sm font-mono" aria-label="Value for {{$name}}" name="value" value="{{$value}}" {{if $.Disabled}}disabled{{end}}></label>
+      <label class="ui-field"><span class="ui-form-label">Value</span><input class="ui-input ui-input-sm ui-mono" aria-label="Value for {{$name}}" name="value" value="{{$value}}" {{if $.Disabled}}disabled{{end}}></label>
       <div class="set-actions-inline"><button class="ui-button ui-button-outline ui-button-sm" name="action" value="save" {{if $.Disabled}}disabled{{end}}>Save</button><button class="ui-button ui-button-ghost ui-button-sm" name="action" value="delete" aria-label="Delete {{$name}}" {{if $.Disabled}}disabled{{end}}>Delete</button></div>
     </form>
     {{else}}<div class="set-empty"><p>No shared variables yet.</p><p class="set-note">Add one below to make it available to your stacks.</p></div>{{end}}
@@ -28,8 +28,8 @@
     <p class="set-lead">Use uppercase letters, numbers and underscores.</p>
     <form method="post" action="/variables" class="set-var-add">
       <input type="hidden" name="_csrf" value="{{.CSRF}}">
-      <label class="ui-field"><span class="ui-label-text">Name</span><input class="ui-input font-mono" name="name" required pattern="[A-Z][A-Z0-9_]{0,63}" placeholder="APP_DOMAIN" {{if .Disabled}}disabled{{end}}><span class="ui-label-hint">Do not include the BRINE_VAR_ prefix.</span></label>
-      <label class="ui-field"><span class="ui-label-text">Value</span><input class="ui-input font-mono" name="value" placeholder="example.test" {{if .Disabled}}disabled{{end}}></label>
+      <label class="ui-field"><span class="ui-label-text">Name</span><input class="ui-input ui-mono" name="name" required pattern="[A-Z][A-Z0-9_]{0,63}" placeholder="APP_DOMAIN" {{if .Disabled}}disabled{{end}}><span class="ui-label-hint">Do not include the BRINE_VAR_ prefix.</span></label>
+      <label class="ui-field"><span class="ui-label-text">Value</span><input class="ui-input ui-mono" name="value" placeholder="example.test" {{if .Disabled}}disabled{{end}}></label>
       <button class="ui-button ui-button-primary" name="action" value="save" {{if .Disabled}}disabled{{end}}>Add variable</button>
     </form>
   </section>

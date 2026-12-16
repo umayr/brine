@@ -11,14 +11,11 @@
                         spacing, type, radius, control sizes, motion, z-index, shadows.
                         Defined once in :root, referencing primitives only, so it holds
                         for every theme.
-   LEGACY ALIASES       Old --color-*, --layer-*, --status-success... names mapped onto
-                        tier 2 so existing CSS keeps working. Removed in the last PR of
-                        the UI redesign; do not use them in new code.
    TIER 3  Component    Declared at the top of each component file under
                         internal/web/assets/css/components/ (e.g. .ui-badge { --badge-bg:
                         var(--status-ok-fill) }) and derived only from tier 2.
 
-   To re-theme: edit tier 1 in this file. data-theme / data-accent / data-density are set
+   To re-theme: edit tier 1 in this file (nothing else needs to change). data-theme / data-accent / data-density are set
    by theme.js; status colours never depend on the accent. Breakpoints live in the CSS
    because media queries cannot read custom properties. Fonts and SVGs are vendored. */
 
@@ -193,6 +190,15 @@
   --mix-tint: 4%;
   --mix-wash: 9%;
 
+  /* code */
+  --code-comment: var(--syntax-comment);
+  --code-keyword: var(--syntax-keyword);
+  --code-string: var(--syntax-string);
+  --code-number: var(--syntax-number);
+  --code-type: var(--syntax-type);
+  --code-annotation: var(--syntax-annotation);
+  --code-punctuation: var(--syntax-punctuation);
+
   /* diff */
   --diff-add: var(--status-ok-fill);
   --diff-del: var(--status-err-fill);
@@ -333,28 +339,3 @@
 
 /* Table spacing preference (data-density is set by theme.js). */
 :root[data-density="compact"] { --row-pad-y: var(--space-1-5); }
-
-/* ===================== LEGACY ALIASES (remove in the last redesign PR) ===================== */
-
-:root {
-  --color-bg: var(--surface-bg);
-  --color-panel: var(--surface-panel);
-  --color-raised: var(--surface-raised);
-  --color-line: var(--line-default);
-  --color-text: var(--text-default);
-  --color-muted: var(--text-muted);
-  --color-dim: var(--text-dim);
-  --color-accent: var(--accent);
-  --color-accent-contrast: var(--text-on-accent);
-  --status-success: var(--status-ok);
-  --status-warning: var(--status-warn);
-  --status-error: var(--status-err);
-  --symbol-success: var(--symbol-ok);
-  --symbol-warning: var(--symbol-warn);
-  --symbol-error: var(--symbol-err);
-  --symbol-running: var(--symbol-run);
-  --backdrop: var(--surface-scrim);
-  --layer-header: var(--z-header);
-  --layer-dialog: var(--z-dialog);
-  --layer-toast: var(--z-toast);
-}

@@ -106,15 +106,15 @@ func (h *Handler) recipeRows(w http.ResponseWriter, r *http.Request) {
 	}
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
 	for cat, recipes := range byCategory {
-		fmt.Fprintf(w, `<tr class="bg-canvas"><td colspan="4" class="py-2 px-4 text-xs font-semibold text-muted uppercase tracking-wider">%s</td></tr>`, htmlEscape(cat))
+		fmt.Fprintf(w, `<tr class="lib-group"><td colspan="4" class="lib-group-cell">%s</td></tr>`, htmlEscape(cat))
 		for _, recipe := range recipes {
 			fmt.Fprintf(w, `<tr id="recipe-%s">
-  <td class="font-mono text-sm">%s</td>
-  <td class="text-xs text-muted">%s</td>
-  <td class="text-sm">%s</td>
-  <td class="text-right">
+  <td class="ui-mono lib-cell-name">%s</td>
+  <td class="lib-cell-note">%s</td>
+  <td class="lib-cell-desc">%s</td>
+  <td class="lib-cell-act">
     <a href="/recipes/%s/edit" class="ui-button ui-button-ghost ui-button-xs">Edit</a>
-    <button class="ui-button ui-button-ghost ui-button-xs text-error"
+    <button class="ui-button ui-button-ghost ui-button-xs lib-danger"
       hx-delete="/web/recipes/%s"
       hx-target="#recipe-%s"
       hx-swap="outerHTML"

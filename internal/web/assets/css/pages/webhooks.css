@@ -79,3 +79,5 @@
   .hooks-row-actions { text-align: left; }
   .hooks-row-actions .hooks-actions { justify-content: flex-start; margin-left: calc(var(--space-2) * -1); }
 }
+.hooks-hint { color: var(--text-muted); font-size: var(--font-size-sm); }
+.hooks-check-row { margin-top: var(--space-4); }

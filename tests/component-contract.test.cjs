@@ -14,6 +14,11 @@ function files(dir, extensions) {
   });
 }
 
+const cssFiles = () => files('internal/web/assets/css', ['.css']).filter(file => !path.basename(file).startsWith('.'));
+// Every authored CSS file is held to the same rules: no legacy exclusions.
+const ownedCssFiles = cssFiles;
+const stripComments = css => css.replace(/\/\*[\s\S]*?\*\//g, '');
+
 // Match complete class tokens, not tag names, identifiers, IDs, or select-none.
 const oldClass = /^(?:btn(?:-(?:primary|ghost|outline|error|success|warning|sm|xs))?|badge(?:-(?:success|warning|error|info|primary|ghost|outline|sm|xs))?|alert(?:-(?:error|success|warning|info|sm))?|input(?:-(?:sm|xs|bordered))?|textarea(?:-bordered)?|select(?:-(?:sm|xs|bordered))?|checkbox(?:-(?:sm|error|warning|primary))?|toggle(?:-(?:xs|success))?|loading(?:-(?:sm|xs|spinner))?|table(?:-sm)?|form-control|label(?:-text(?:-alt)?)?|modal(?:-(?:box|action|backdrop))?|toast(?:-(?:top|end))?|divider|rounded-box|(?:bg|border(?:-b)?|divide)-base-(?:100|200|300)(?:\/\d+)?|text-base-content(?:\/\d+)?|(?:text|bg|border)-primary(?:\/\d+)?)$/;
 function checkTokens(file, value) {
@@ -24,12 +29,14 @@ function checkTokens(file, value) {
   }
 }
 
-test('production dependencies and Tailwind config do not load DaisyUI', () => {
+test('production dependencies do not load DaisyUI, Tailwind or PostCSS', () => {
   const pkg = JSON.parse(read('package.json'));
   assert.ok(!('daisyui' in { ...pkg.dependencies, ...pkg.devDependencies, ...pkg.optionalDependencies }));
   const lock = JSON.parse(read('package-lock.json'));
   assert.ok(!Object.keys(lock.packages || {}).some(key => /(?:^|\/)daisyui$/.test(key)));
-  assert.doesNotMatch(read('tailwind.config.js'), /\bdaisyui\b/i);
+  const deps = Object.keys({ ...pkg.dependencies, ...pkg.devDependencies, ...pkg.optionalDependencies });
+  for (const name of ['tailwindcss', 'postcss', 'autoprefixer']) assert.ok(!deps.includes(name), `${name} must not be a dependency`);
+  assert.ok(!Object.keys(lock.packages || {}).some(key => /(?:^|\/)(?:tailwindcss|postcss|autoprefixer)$/.test(key)), 'lockfile still resolves Tailwind or PostCSS');
 });
 
 test('production class-bearing strings do not use DaisyUI component or color classes', () => {
@@ -48,13 +55,15 @@ test('production class-bearing strings do not use DaisyUI component or color cla
 });
 
 test('source styles use Brine tokens and not DaisyUI selectors or theme variables', () => {
-  const css = read('internal/web/assets/app.css');
-  assert.doesNotMatch(css, /--(?:b1|b2|b3|bc|p|pc|su|wa|er|in)\b/);
-  for (const match of css.matchAll(/\.([a-z][a-z0-9-]*)(?=[\s:{.#>+~,\[])/g)) {
-    assert.ok(!oldClass.test(match[1]), `obsolete CSS selector .${match[1]}`);
+  for (const file of ownedCssFiles()) {
+    const css = stripComments(read(file));
+    assert.doesNotMatch(css, /--(?:b1|b2|b3|bc|p|pc|su|wa|er|in)\b/, file);
+    for (const match of css.matchAll(/\.([a-z][a-z0-9-]*)(?=[\s:{.#>+~,\[])/g)) {
+      assert.ok(!oldClass.test(match[1]), `${file}: obsolete CSS selector .${match[1]}`);
+    }
   }
   const theme = read('internal/web/static/theme.css');
-  for (const token of ['color-bg', 'color-panel', 'color-raised', 'color-line', 'color-text', 'color-muted', 'color-dim', 'color-accent', 'color-accent-contrast', 'status-success', 'status-warning', 'status-error', 'status-info', 'font-family', 'radius-control', 'control-height']) {
+  for (const token of ['surface-bg', 'surface-panel', 'surface-raised', 'line-default', 'text-default', 'text-muted', 'text-dim', 'accent', 'text-on-accent', 'status-ok', 'status-warn', 'status-err', 'status-info', 'font-family', 'radius-control', 'control-height']) {
     assert.match(theme, new RegExp(`--${token}\\s*:`), `missing --${token}`);
   }
   const layout = read('internal/web/templates/layout.html');
@@ -250,19 +259,15 @@ test('editor completions follow the Dill 0.22 schema', () => {
 
 test('built CSS retains every authored component variant for dynamic Go/HTMX fragments', () => {
   const built = read('internal/web/static/vendor/brine.css');
-  const sources = [read('internal/web/assets/app.css'), ...files('internal/web/assets/css', ['.css']).map(read)];
+  const sources = ownedCssFiles().map(read);
   for (const selector of new Set(sources.flatMap(source => source.match(/\.ui-[a-z][a-z0-9-]*/g) || []))) {
     assert.ok(built.includes(selector), `missing ${selector}: rebuild assets and keep the full owned component API`);
   }
-  assert.ok(built.startsWith('@layer legacy,base,components,pages,utilities;'), 'layer order must be declared first');
+  assert.ok(built.startsWith('@layer base,components,pages;'), 'layer order must be declared first');
 });
 
 // ---- UI foundation: CSS pipeline, tokens and component classes ----------------
 
-const cssFiles = () => files('internal/web/assets/css', ['.css']).filter(file => !path.basename(file).startsWith('.'));
-// legacy-* files are moved pre-redesign CSS; the strict rules below apply to new code.
-const ownedCssFiles = () => cssFiles().filter(file => !path.basename(file).startsWith('legacy-'));
-const stripComments = css => css.replace(/\/\*[\s\S]*?\*\//g, '');
 const declared = css => new Set([...stripComments(css).matchAll(/(--[a-z0-9-]+)\s*:/g)].map(match => match[1]));
 const NAMED_COLORS = ['aliceblue', 'antiquewhite', 'aqua', 'aquamarine', 'azure', 'beige', 'bisque', 'black', 'blanchedalmond', 'blue', 'blueviolet', 'brown', 'burlywood', 'cadetblue', 'chartreuse', 'chocolate', 'coral', 'cornflowerblue', 'cornsilk', 'crimson', 'cyan', 'darkblue', 'darkcyan', 'darkgoldenrod', 'darkgray', 'darkgreen', 'darkgrey', 'darkkhaki', 'darkmagenta', 'darkolivegreen', 'darkorange', 'darkorchid', 'darkred', 'darksalmon', 'darkseagreen', 'darkslateblue', 'darkslategray', 'darkslategrey', 'darkturquoise', 'darkviolet', 'deeppink', 'deepskyblue', 'dimgray', 'dimgrey', 'dodgerblue', 'firebrick', 'floralwhite', 'forestgreen', 'fuchsia', 'gainsboro', 'ghostwhite', 'gold', 'goldenrod', 'gray', 'green', 'greenyellow', 'grey', 'honeydew', 'hotpink', 'indianred', 'indigo', 'ivory', 'khaki', 'lavender', 'lavenderblush', 'lawngreen', 'lemonchiffon', 'lightblue', 'lightcoral', 'lightcyan', 'lightgoldenrodyellow', 'lightgray', 'lightgreen', 'lightgrey', 'lightpink', 'lightsalmon', 'lightseagreen', 'lightskyblue', 'lightslategray', 'lightslategrey', 'lightsteelblue', 'lightyellow', 'lime', 'limegreen', 'linen', 'magenta', 'maroon', 'mediumaquamarine', 'mediumblue', 'mediumorchid', 'mediumpurple', 'mediumseagreen', 'mediumslateblue', 'mediumspringgreen', 'mediumturquoise', 'mediumvioletred', 'midnightblue', 'mintcream', 'mistyrose', 'moccasin', 'navajowhite', 'navy', 'oldlace', 'olive', 'olivedrab', 'orange', 'orangered', 'orchid', 'palegoldenrod', 'palegreen', 'paleturquoise', 'palevioletred', 'papayawhip', 'peachpuff', 'peru', 'pink', 'plum', 'powderblue', 'purple', 'rebeccapurple', 'red', 'rosybrown', 'royalblue', 'saddlebrown', 'salmon', 'sandybrown', 'seagreen', 'seashell', 'sienna', 'silver', 'skyblue', 'slateblue', 'slategray', 'slategrey', 'snow', 'springgreen', 'steelblue', 'tan', 'teal', 'thistle', 'tomato', 'turquoise', 'violet', 'wheat', 'white', 'whitesmoke', 'yellow', 'yellowgreen'];
 
@@ -286,9 +291,9 @@ test('component CSS contains no raw colour literals; colours come from theme tok
 test('theme.css is tiered: both themes define the primitives; semantic tokens use only primitives', () => {
   const theme = read('internal/web/static/theme.css');
   const tier1 = theme.slice(theme.indexOf('TIER 1: PRIMITIVES'), theme.indexOf('TIER 2: SEMANTIC'));
-  const tier2 = theme.slice(theme.indexOf('TIER 2: SEMANTIC'), theme.indexOf('LEGACY ALIASES (remove'));
-  const aliases = theme.slice(theme.indexOf('LEGACY ALIASES (remove'));
-  assert.ok(tier1 && tier2 && aliases, 'theme.css must keep its tier markers');
+  const tier2 = theme.slice(theme.indexOf('TIER 2: SEMANTIC'));
+  assert.ok(tier1 && tier2, 'theme.css must keep its tier markers');
+  assert.ok(!/LEGACY ALIASES \(remove/.test(theme), 'legacy alias block must stay removed');
   const block = (selector) => {
     const start = tier1.indexOf(selector);
     assert.ok(start >= 0, `missing ${selector}`);
@@ -311,16 +316,11 @@ test('theme.css is tiered: both themes define the primitives; semantic tokens us
     assert.ok(semantic.has(token), `missing semantic token ${token}`);
   }
   const primitives = declared(tier1);
-  const aliasNames = declared(aliases);
   for (const ref of stripComments(tier2).matchAll(/var\((--[a-z0-9-]+)/g)) {
     assert.ok(primitives.has(ref[1]) || semantic.has(ref[1]), `semantic tier references ${ref[1]}, which is neither a primitive nor a semantic token`);
-    assert.ok(!aliasNames.has(ref[1]), `semantic tier must not reference legacy alias ${ref[1]}`);
-  }
-  for (const ref of stripComments(aliases).matchAll(/var\((--[a-z0-9-]+)/g)) {
-    assert.ok(semantic.has(ref[1]), `alias references ${ref[1]}, which is not a semantic token`);
   }
   // Raw colours live only in tier 1.
-  assert.doesNotMatch(stripComments(tier2) + stripComments(aliases), /#[0-9a-fA-F]{3,8}\b|\brgba?\(/);
+  assert.doesNotMatch(stripComments(tier2), /#[0-9a-fA-F]{3,8}\b|\brgba?\(/);
 });
 
 test('every custom property used by component CSS is declared in theme.css or the component', () => {
@@ -335,7 +335,7 @@ test('every custom property used by component CSS is declared in theme.css or th
 });
 
 test('every ui-* class used by templates, Go and JS is defined in the stylesheets', () => {
-  const definedIn = [read('internal/web/assets/app.css'), ...ownedCssFiles().map(read)].join('\n');
+  const definedIn = ownedCssFiles().map(read).join('\n');
   const defined = new Set(definedIn.match(/\.ui-[a-z][a-z0-9-]*/g).map(selector => selector.slice(1)));
   const sources = [
     ...files('internal/web/templates', ['.html']),
@@ -454,4 +454,85 @@ test('container log EventSource reports and closes terminal states', () => {
   incoming.elements['log-filter'].value = 'error';
   incoming.stream.onmessage({ data: 'all clear' });
   assert.equal(incoming.elements['log-container'].lastElementChild.hidden, true);
+});
+
+// ---- Cleanup contracts: one theme file, one stylesheet pipeline, no runtime icon library ----
+
+const ALIASES = /--(?:color-(?:bg|panel|raised|line|text|muted|dim|accent-contrast|accent)|status-(?:success|warning|error)|symbol-(?:success|warning|error|running)|backdrop|layer-(?:header|dialog|toast))(?![\w-])/;
+const TIER1 = /--(?:n-(?:\d+|on-accent|on-solid)|hue-[a-z]+|accent-(?:sage|glacier|lilac|sand|rose|graphite)|syntax-[a-z]+|pal-[a-z-]+|font-stack-mono|selected-accent)(?![\w-])/;
+
+// Source trees that can carry a CSS custom property reference. Third-party vendor bundles are skipped;
+// the built stylesheet and editor are checked because they ship the same references.
+function sourceFiles() {
+  const skip = new Set(['node_modules', '.git', '.worktree', '.local', 'test-results', 'playwright-report', 'bin']);
+  const out = [];
+  (function walk(dir) {
+    for (const entry of fs.readdirSync(path.join(root, dir), { withFileTypes: true })) {
+      const name = path.posix.join(dir, entry.name);
+      if (entry.isDirectory()) { if (!skip.has(entry.name)) walk(name); continue; }
+      if (/\.(css|html|js|cjs|mjs|go|md|json)$/.test(name) && !name.endsWith('package-lock.json') && !name.endsWith('icons.json')) out.push(name);
+    }
+  })('.');
+  return out.filter(file => !file.startsWith('internal/web/static/vendor/') || /\/(?:brine\.css|editor\.js)$/.test(file));
+}
+
+test('removed theme aliases are referenced nowhere, and theme.css no longer declares them', () => {
+  for (const file of sourceFiles()) {
+    if (file === 'tests/component-contract.test.cjs' || file === 'tests/ui-foundation.spec.js') continue; // these assert the aliases are absent
+    assert.doesNotMatch(read(file), ALIASES, `${file}: references a removed legacy theme alias; use the tier-2 semantic token`);
+  }
+});
+
+test('stylesheets use tier-2 semantic tokens, never tier-1 primitives', () => {
+  for (const file of ownedCssFiles()) {
+    assert.doesNotMatch(stripComments(read(file)), TIER1, `${file}: tier-1 primitive referenced; map it through a semantic token in theme.css`);
+  }
+  // Templates, Go and JS (inline styles, CodeMirror theme) follow the same rule. The Appearance
+  // page previews each accent palette, so it is the one place allowed to name the accent steps.
+  for (const file of sourceFiles().filter(f => /^internal\/.*\.(html|go|js)$/.test(f) && !f.includes('/static/vendor/') && !f.endsWith('_test.go') && f !== 'internal/web/templates/settings/appearance.html')) {
+    assert.doesNotMatch(read(file), TIER1, `${file}: tier-1 primitive referenced`);
+  }
+});
+
+test('Tailwind, runtime Lucide and the legacy stylesheets are gone', () => {
+  for (const gone of ['tailwind.config.js', 'internal/web/assets/app.css', 'internal/web/assets/tailwind-utilities.css', 'internal/web/static/vendor/lucide.min.js',
+    'internal/web/assets/css/legacy-pages.css', 'internal/web/assets/css/legacy-operations-desk.css']) {
+    assert.ok(!fs.existsSync(path.join(root, gone)), `${gone} must not exist`);
+  }
+  const pkg = JSON.parse(read('package.json'));
+  for (const [name, script] of Object.entries(pkg.scripts)) assert.doesNotMatch(script, /tailwind|lucide\.min|postcss/i, `package.json script ${name}`);
+  const index = read('internal/web/assets/css/index.css');
+  assert.doesNotMatch(index, /tailwind|legacy|utilities/i, 'index.css must import only owned files in base, components and pages');
+  assert.match(index, /^@layer base, components, pages;$/m);
+  assert.ok(read('Dockerfile').includes('@layer base,components,pages'), 'Dockerfile CSS check must match the layer order');
+  for (const file of [...files('internal/web/templates', ['.html']), ...files('internal/web/static', ['.js']).filter(f => !f.includes('/vendor/')), ...files('internal/web', ['.go']).filter(f => !f.includes('/assets/'))]) {
+    const source = read(file);
+    assert.doesNotMatch(source, /data-lucide|lucide\.(?:createIcons|min)|vendor\/lucide/, `${file}: runtime Lucide`);
+  }
+  assert.doesNotMatch(read('internal/web/assets/css/components/toast.css'), /lucide/);
+});
+
+// A Tailwind-style utility is any class that names a single CSS property value. Templates, Go
+// fragments and JS use Brine components or page classes instead.
+const utilityClass = /^(?:-?(?:m|p)[trblxy]?-(?:\d|px|auto)[\d.]*|gap(?:-[xy])?-[\d.]+|space-[xy]-[\d.]+|text-(?:xs|sm|base|lg|xl|[2-9]xl|left|right|center|justify|error|muted|dim|foreground|accent|success|warning|info)|font-(?:mono|sans|serif|thin|light|normal|medium|semibold|bold)|bg-(?:canvas|panel|raised|transparent|accent)|border-(?:line|t|b|l|r|x|y)|(?:w|h|size)-[\d./]+|(?:min|max)-[wh]-\S+|flex(?:-(?:1|auto|none|row|col|wrap|nowrap|grow|shrink))?|inline-flex|grid(?:-cols-\d+|-rows-\d+)?|col-span-\d+|items-\S+|justify-\S+|self-\S+|place-\S+|hidden|block|inline|inline-block|relative|absolute|fixed|sticky|static|z-\d+|overflow-\S+|truncate|whitespace-\S+|break-\S+|uppercase|lowercase|capitalize|tracking-\S+|leading-\S+|rounded(?:-\S+)?|shadow(?:-\S+)?|cursor-\S+|opacity-\d+|transition(?:-\S+)?|duration-\d+|underline|ring(?:-\S+)?|outline(?:-\S+)?|(?:sm|md|lg|xl|hover|focus|dark|group-hover):\S+)$/;
+test('templates, Go fragments and JS use no Tailwind utility classes', () => {
+  const sources = [
+    ...files('internal/web/templates', ['.html']),
+    ...files('internal/web', ['.go']).filter(file => !file.includes('/assets/')),
+    ...files('internal/web/static', ['.js']).filter(file => !file.includes('/vendor/')),
+    'internal/auth/auth.go', ...files('internal/remoteui', ['.go']),
+  ];
+  for (const file of sources) {
+    const source = read(file);
+    // Skip dynamic Go template actions inside the attribute; check the literal tokens around them.
+    const values = [
+      ...[...source.matchAll(/\bclass\s*=\s*\\?["']([^"'<>]*)/g)].map(match => match[1]),
+      ...[...source.matchAll(/(?:\.className\s*=|\.classList\.(?:add|remove|toggle|replace)\s*\()\s*(["'`])([^"'`]*)\1/g)].map(match => match[2]),
+    ];
+    for (const value of values) {
+      for (const token of value.replace(/\{\{[^}]*\}\}|\$\{[^}]*\}|%[sdv]/g, ' ').split(/\s+/).filter(Boolean)) {
+        assert.ok(!utilityClass.test(token), `${file}: Tailwind-style utility class "${token}"`);
+      }
+    }
+  }
 });

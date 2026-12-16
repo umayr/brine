@@ -30,7 +30,7 @@
         <thead><tr><th scope="col">Network</th><th scope="col">Driver / scope</th><th scope="col">Subnets</th><th scope="col">Observed containers</th><th scope="col">Usage signal</th></tr></thead>
         <tbody>{{range .Inventory.Networks}}
           <tr class="ui-row" data-row>
-            <th scope="row"><strong>{{.Name}}</strong><br><span class="font-mono ui-cell-sub" title="{{.ID}}">{{shortID .ID}}</span></th>
+            <th scope="row"><strong>{{.Name}}</strong><br><span class="ui-mono ui-cell-sub" title="{{.ID}}">{{shortID .ID}}</span></th>
             <td class="ui-cell-muted" data-l="">{{if .Driver}}{{.Driver}}{{else}}Not reported{{end}} / {{if .Scope}}{{.Scope}}{{else}}Not reported{{end}}</td>
             <td class="ui-cell-muted" data-l="Subnets">{{template "resource-observations" .Subnets}}</td>
             <td class="ui-cell-muted" data-l="Containers">{{template "resource-observations" .Containers}}</td>

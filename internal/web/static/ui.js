@@ -21,7 +21,7 @@
     input.value = name;
     const textarea = doc.createElement('textarea');
     textarea.name = 'filecontent';
-    textarea.className = 'ui-textarea font-mono nf-textarea';
+    textarea.className = 'ui-textarea ui-mono nf-textarea';
     textarea.style.minHeight = 'var(--editor-new-min-height)';
     textarea.placeholder = '// ' + name;
     textarea.setAttribute('aria-label', 'Contents of ' + name);

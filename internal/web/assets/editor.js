@@ -21,13 +21,13 @@ import { pkl } from 'codemirror-lang-pkl';
 import { tags } from '@lezer/highlight';
 
 const brineHighlight = HighlightStyle.define([
-  { tag: tags.comment, color: 'var(--syntax-comment)' },
-  { tag: [tags.keyword, tags.operator], color: 'var(--syntax-keyword)' },
-  { tag: tags.string, color: 'var(--syntax-string)' },
-  { tag: [tags.number, tags.bool, tags.null], color: 'var(--syntax-number)' },
-  { tag: [tags.typeName, tags.className], color: 'var(--syntax-type)' },
-  { tag: tags.annotation, color: 'var(--syntax-annotation)' },
-  { tag: tags.punctuation, color: 'var(--syntax-punctuation)' },
+  { tag: tags.comment, color: 'var(--code-comment)' },
+  { tag: [tags.keyword, tags.operator], color: 'var(--code-keyword)' },
+  { tag: tags.string, color: 'var(--code-string)' },
+  { tag: [tags.number, tags.bool, tags.null], color: 'var(--code-number)' },
+  { tag: [tags.typeName, tags.className], color: 'var(--code-type)' },
+  { tag: tags.annotation, color: 'var(--code-annotation)' },
+  { tag: tags.punctuation, color: 'var(--code-punctuation)' },
 ]);
 
 const pklTerms = [
@@ -138,7 +138,7 @@ export function createBrinePklEditor(textarea, options = {}) {
       backgroundColor: 'var(--editor-selection)',
     },
     '.cm-cursor, .cm-dropCursor': {
-      borderLeftColor: 'var(--color-accent)',
+      borderLeftColor: 'var(--accent)',
     },
     '.cm-content': {
       minHeight,
@@ -160,8 +160,8 @@ export function createBrinePklEditor(textarea, options = {}) {
       overflow: 'hidden',
     },
     '.cm-tooltip-autocomplete ul li[aria-selected]': {
-      backgroundColor: 'var(--color-accent)',
-      color: 'var(--color-accent-contrast)',
+      backgroundColor: 'var(--accent)',
+      color: 'var(--text-on-accent)',
     },
     '.cm-brine-snippet': {
       backgroundColor: 'var(--editor-snippet)',

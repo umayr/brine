@@ -177,16 +177,16 @@
       </div>
       <div id="git-source-panel">
         <div class="stack-facts git-source-grid">
-          <div><div class="field-label">URL</div><div class="stack-mono stack-break">{{.Stack.Git.URL}}</div></div>
-          <div><div class="field-label">Branch</div><div class="stack-mono">{{.Stack.Git.Branch}}</div></div>
-          {{if .Stack.Git.Folder}}<div><div class="field-label">Folder</div><div class="stack-mono">{{.Stack.Git.Folder}}</div></div>{{end}}
-          {{if .Stack.Git.AutoDeploy}}<div><div class="field-label">Saved interval (polling paused)</div><div class="stack-mono">{{if .Stack.Git.PollInterval}}{{.Stack.Git.PollInterval}}{{else}}5m{{end}}</div></div>{{end}}
+          <div><div class="ui-field-caption">URL</div><div class="stack-mono stack-break">{{.Stack.Git.URL}}</div></div>
+          <div><div class="ui-field-caption">Branch</div><div class="stack-mono">{{.Stack.Git.Branch}}</div></div>
+          {{if .Stack.Git.Folder}}<div><div class="ui-field-caption">Folder</div><div class="stack-mono">{{.Stack.Git.Folder}}</div></div>{{end}}
+          {{if .Stack.Git.AutoDeploy}}<div><div class="ui-field-caption">Saved interval (polling paused)</div><div class="stack-mono">{{if .Stack.Git.PollInterval}}{{.Stack.Git.PollInterval}}{{else}}5m{{end}}</div></div>{{end}}
           <div id="git-state-values" class="stack-contents" hx-get="/stacks/{{$name}}" hx-trigger="git-refresh from:body" hx-select="#git-state-values" hx-swap="outerHTML">
-            <div><div class="field-label">Current revision</div><div class="stack-mono">{{if .GitRevision}}{{.GitRevision}}{{else}}Unavailable{{end}}</div></div>
-            <div><div class="field-label">Working tree</div><div class="stack-mono" data-git-state>{{.GitState}}</div>{{if .GitStateDetail}}<details class="git-state-detail stack-help"><summary>Details</summary><pre class="ui-raw">{{.GitStateDetail}}</pre></details>{{end}}</div>
+            <div><div class="ui-field-caption">Current revision</div><div class="stack-mono">{{if .GitRevision}}{{.GitRevision}}{{else}}Unavailable{{end}}</div></div>
+            <div><div class="ui-field-caption">Working tree</div><div class="stack-mono" data-git-state>{{.GitState}}</div>{{if .GitStateDetail}}<details class="git-state-detail stack-help"><summary>Details</summary><pre class="ui-raw">{{.GitStateDetail}}</pre></details>{{end}}</div>
           </div>
-          {{if .Stack.Git.LastCommit}}<div><div class="field-label">Last synced commit</div><div class="stack-mono">{{.Stack.Git.LastCommit}}</div></div>{{end}}
-          {{if .Stack.Git.LastSyncAt}}<div><div class="field-label">Last synced</div><div class="stack-mono">{{.Stack.Git.LastSyncAt.Format "2006-01-02 15:04:05"}}</div></div>{{end}}
+          {{if .Stack.Git.LastCommit}}<div><div class="ui-field-caption">Last synced commit</div><div class="stack-mono">{{.Stack.Git.LastCommit}}</div></div>{{end}}
+          {{if .Stack.Git.LastSyncAt}}<div><div class="ui-field-caption">Last synced</div><div class="stack-mono">{{.Stack.Git.LastSyncAt.Format "2006-01-02 15:04:05"}}</div></div>{{end}}
         </div>
         {{if .Stack.Git.SyncError}}<div class="stack-pad"><div class="ui-notice ui-notice-error ui-notice-sm">{{.Stack.Git.SyncError}}</div></div>{{end}}
         <div id="git-result" class="stack-pad" role="status" aria-live="polite"></div>
@@ -207,15 +207,15 @@
             >
               <div class="ui-field">
                 <label class="ui-label" for="git-branch"><span class="ui-label-text">Branch</span></label>
-                <input id="git-branch" type="text" name="git_branch" class="ui-input ui-input-sm font-mono" value="{{.Stack.Git.Branch}}" />
+                <input id="git-branch" type="text" name="git_branch" class="ui-input ui-input-sm ui-mono" value="{{.Stack.Git.Branch}}" />
               </div>
               <div class="ui-field">
                 <label class="ui-label" for="git-folder"><span class="ui-label-text">Folder</span></label>
-                <input id="git-folder" type="text" name="git_folder" class="ui-input ui-input-sm font-mono" value="{{.Stack.Git.Folder}}" placeholder="optional" />
+                <input id="git-folder" type="text" name="git_folder" class="ui-input ui-input-sm ui-mono" value="{{.Stack.Git.Folder}}" placeholder="optional" />
               </div>
               <div class="ui-field">
                 <label class="ui-label" for="git-poll-interval"><span class="ui-label-text">Poll interval</span></label>
-                <input id="git-poll-interval" type="text" name="git_poll_interval" class="ui-input ui-input-sm font-mono" value="{{if .Stack.Git.PollInterval}}{{.Stack.Git.PollInterval}}{{else}}5m{{end}}" placeholder="5m" />
+                <input id="git-poll-interval" type="text" name="git_poll_interval" class="ui-input ui-input-sm ui-mono" value="{{if .Stack.Git.PollInterval}}{{.Stack.Git.PollInterval}}{{else}}5m{{end}}" placeholder="5m" />
               </div>
               <div class="stack-form-wide stack-flow">
                 <label class="stack-check"><input type="checkbox" name="git_read_only" class="ui-checkbox ui-checkbox-warning ui-checkbox-sm" {{if .Stack.Git.ReadOnly}}checked{{end}} /><span class="ui-label-text">Read-only — disable editor and push</span></label>
@@ -283,22 +283,22 @@
         {{if .Local}}
         <form method="post" action="/stacks/{{$.Stack.Name}}/variables" class="variables-row">
           <input type="hidden" name="_csrf" value="{{$.CSRF}}"><input type="hidden" name="name" value="{{.Name}}">
-          <div class="variables-name"><span class="field-label">{{if .HasShared}}Stack override{{else}}Stack variable{{end}}</span><code>BRINE_VAR_{{.Name}}</code>{{if .HasShared}}<span class="stack-help">Shared value: {{if .SharedValue}}{{.SharedValue}}{{else}}(empty){{end}}</span>{{end}}</div>
-          <label class="ui-field"><span class="field-label">Value</span><input class="ui-input ui-input-sm font-mono" aria-label="Value for {{.Name}}" name="value" value="{{.Value}}" {{if $.Variables.Disabled}}disabled{{end}}></label>
+          <div class="variables-name"><span class="ui-field-caption">{{if .HasShared}}Stack override{{else}}Stack variable{{end}}</span><code>BRINE_VAR_{{.Name}}</code>{{if .HasShared}}<span class="stack-help">Shared value: {{if .SharedValue}}{{.SharedValue}}{{else}}(empty){{end}}</span>{{end}}</div>
+          <label class="ui-field"><span class="ui-field-caption">Value</span><input class="ui-input ui-input-sm ui-mono" aria-label="Value for {{.Name}}" name="value" value="{{.Value}}" {{if $.Variables.Disabled}}disabled{{end}}></label>
           <div class="variables-actions"><button class="ui-button ui-button-outline ui-button-sm" name="action" value="save" {{if $.Variables.Disabled}}disabled{{end}}>Save</button><button class="ui-button ui-button-ghost ui-button-sm" name="action" value="delete" aria-label="Delete stack value for {{.Name}}" {{if .HasShared}}title="Delete this stack value and use the shared value"{{end}} {{if $.Variables.Disabled}}disabled{{end}}>Delete</button></div>
         </form>
         {{else}}
         <div class="variables-row">
-          <div class="variables-name"><span class="field-label">Inherited from shared</span><code>BRINE_VAR_{{.Name}}</code></div>
-          <label class="ui-field" title="Inherited value is disabled. Edit the shared variable or add a stack override."><span class="field-label">Value</span><input class="ui-input ui-input-sm font-mono" aria-label="Inherited value for {{.Name}}" value="{{.Value}}" title="Inherited value is disabled. Edit the shared variable or add a stack override." disabled></label>
+          <div class="variables-name"><span class="ui-field-caption">Inherited from shared</span><code>BRINE_VAR_{{.Name}}</code></div>
+          <label class="ui-field" title="Inherited value is disabled. Edit the shared variable or add a stack override."><span class="ui-field-caption">Value</span><input class="ui-input ui-input-sm ui-mono" aria-label="Inherited value for {{.Name}}" value="{{.Value}}" title="Inherited value is disabled. Edit the shared variable or add a stack override." disabled></label>
           <div class="variables-actions"><span class="ui-status ui-status-neutral">Shared</span></div>
         </div>
         {{end}}
       {{else}}<div class="variables-empty"><p>No variables for this stack yet.</p><p class="stack-help">Add a stack value below or create a shared variable.</p></div>{{end}}
       <form method="post" action="/stacks/{{.Stack.Name}}/variables" class="variables-add-form">
         <input type="hidden" name="_csrf" value="{{.CSRF}}">
-        <label class="ui-field"><span class="ui-label-text">Name</span><input class="ui-input font-mono" name="name" required pattern="[A-Z][A-Z0-9_]{0,63}" placeholder="APP_DOMAIN" {{if .Variables.Disabled}}disabled{{end}}><span class="ui-label-hint">Omit BRINE_VAR_; use a shared name to override it.</span></label>
-        <label class="ui-field"><span class="ui-label-text">Stack value</span><input class="ui-input font-mono" name="value" placeholder="example.test" {{if .Variables.Disabled}}disabled{{end}}></label>
+        <label class="ui-field"><span class="ui-label-text">Name</span><input class="ui-input ui-mono" name="name" required pattern="[A-Z][A-Z0-9_]{0,63}" placeholder="APP_DOMAIN" {{if .Variables.Disabled}}disabled{{end}}><span class="ui-label-hint">Omit BRINE_VAR_; use a shared name to override it.</span></label>
+        <label class="ui-field"><span class="ui-label-text">Stack value</span><input class="ui-input ui-mono" name="value" placeholder="example.test" {{if .Variables.Disabled}}disabled{{end}}></label>
         <button class="ui-button ui-button-primary" name="action" value="save" {{if .Variables.Disabled}}disabled{{end}}>Add stack variable</button>
       </form>
       <div class="variables-panel-footer stack-help"><strong>Non-secret values only.</strong> Use <code>read("env:BRINE_VAR_APP_DOMAIN")</code> in Pkl. Changes apply on the next operation; re-plan before deploying. Values may appear in plans, logs and container inspection.</div>
@@ -318,15 +318,15 @@
         <details><summary class="ui-button ui-button-outline ui-button-sm">Add or update a reference</summary>
           <form method="post" action="/stacks/{{$.Stack.Name}}/secrets" class="stack-pad stack-flow">
             <input type="hidden" name="_csrf" value="{{$.CSRF}}"><input type="hidden" name="registration" value="{{.Scope.RegistrationID}}"><input type="hidden" name="revision" value="{{.Revision}}">
-            <label class="ui-field"><span class="ui-label-text">Logical secret name</span><input class="ui-input font-mono" name="name" required maxlength="63" pattern="[a-z0-9][a-z0-9_.-]{0,62}" placeholder="database_password"></label>
+            <label class="ui-field"><span class="ui-label-text">Logical secret name</span><input class="ui-input ui-mono" name="name" required maxlength="63" pattern="[a-z0-9][a-z0-9_.-]{0,62}" placeholder="database_password"></label>
             <label class="ui-field"><span class="ui-label-text">Connection</span><select class="ui-input" name="connection" required>{{range .Connections}}<option value="{{.ID}}">{{.ID}} — {{.Kind}}</option>{{end}}</select></label>
             <p class="stack-help">Fill the reference fields for the selected provider only. No credential or value field is accepted.</p>
-            <label class="ui-field"><span class="ui-label-text">Vault relative path</span><input class="ui-input font-mono" name="vaultPath" placeholder="app/database"></label>
-            <label class="ui-field"><span class="ui-label-text">Vault property</span><input class="ui-input font-mono" name="property" placeholder="password"></label>
-            <label class="ui-field"><span class="ui-label-text">Infisical folder</span><input class="ui-input font-mono" name="folder" placeholder="/production"></label>
-            <label class="ui-field"><span class="ui-label-text">Infisical key</span><input class="ui-input font-mono" name="key" placeholder="DATABASE_PASSWORD"></label>
-            <label class="ui-field"><span class="ui-label-text">Version pin (Vault / Infisical)</span><input class="ui-input font-mono" name="version" inputmode="numeric" pattern="[0-9]*" placeholder="Current at next Plan"></label>
-            <label class="ui-field"><span class="ui-label-text">Allowlisted local file alias</span><input class="ui-input font-mono" name="alias" placeholder="database-password"></label>
+            <label class="ui-field"><span class="ui-label-text">Vault relative path</span><input class="ui-input ui-mono" name="vaultPath" placeholder="app/database"></label>
+            <label class="ui-field"><span class="ui-label-text">Vault property</span><input class="ui-input ui-mono" name="property" placeholder="password"></label>
+            <label class="ui-field"><span class="ui-label-text">Infisical folder</span><input class="ui-input ui-mono" name="folder" placeholder="/production"></label>
+            <label class="ui-field"><span class="ui-label-text">Infisical key</span><input class="ui-input ui-mono" name="key" placeholder="DATABASE_PASSWORD"></label>
+            <label class="ui-field"><span class="ui-label-text">Version pin (Vault / Infisical)</span><input class="ui-input ui-mono" name="version" inputmode="numeric" pattern="[0-9]*" placeholder="Current at next Plan"></label>
+            <label class="ui-field"><span class="ui-label-text">Allowlisted local file alias</span><input class="ui-input ui-mono" name="alias" placeholder="database-password"></label>
             <button class="ui-button ui-button-primary" name="action" value="save">Save reference</button>
           </form>
         </details>
@@ -350,7 +350,7 @@
   </section>
 
   <section id="panel-Plan" role="tabpanel" aria-labelledby="tab-Plan" tabindex="0" class="stack-section" hidden>
-    <div id="plan-tools" class="stack-section-head"><span class="field-label">Plan review</span><span class="ui-grow"></span><button type="button" id="dismiss-plan" class="ui-button ui-button-ghost ui-button-xs">Close plan</button></div>
+    <div id="plan-tools" class="stack-section-head"><span class="ui-field-caption">Plan review</span><span class="ui-grow"></span><button type="button" id="dismiss-plan" class="ui-button ui-button-ghost ui-button-xs">Close plan</button></div>
     <p id="plan-stale" class="ui-notice ui-notice-warning" role="status" hidden>Inputs changed. Run Plan again before deploying.</p>
     <div id="plan-result" role="status" aria-live="polite"></div>
   </section>
@@ -392,7 +392,7 @@
 <dialog id="push-modal" class="ui-dialog" aria-labelledby="push-modal-title">
   <div class="ui-dialog-panel">
     <h3 id="push-modal-title" class="ui-dialog-title">Push changes</h3>
-    <p class="stack-help">Commit only changes already staged outside Brine and push to <span class="font-mono">{{if .Stack.Git}}{{.Stack.Git.Branch}}{{end}}</span>. Unstaged and untracked files are not included. Review and stage files with Git before continuing.</p>
+    <p class="stack-help">Commit only changes already staged outside Brine and push to <span class="ui-mono">{{if .Stack.Git}}{{.Stack.Git.Branch}}{{end}}</span>. Unstaged and untracked files are not included. Review and stage files with Git before continuing.</p>
     <div class="ui-field">
       <label class="ui-label" for="push-message"><span class="ui-label-text">Commit message</span></label>
       <input type="text" id="push-message" class="ui-input" value="chore: update stack via brine" />

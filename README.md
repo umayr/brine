@@ -535,12 +535,12 @@ rerun `npm run build:web` after changing frontend sources in `internal/web/asset
 Use only a trusted local source tree: development file serving follows symlinks.
 Without `--dev`, templates and static assets remain embedded in the binary.
 
-The production component layer is Brine-owned; Tailwind supplies utilities, with no
-DaisyUI dependency. Customize the plain CSS variables in
-`internal/web/static/theme.css` (no Tailwind rebuild for variable-only edits).
+The production component layer is Brine-owned, with no Tailwind or DaisyUI dependency.
+Customize the plain CSS variables in `internal/web/static/theme.css` (no stylesheet
+rebuild for variable-only edits).
 Static assets are embedded in release binaries, so shipping theme changes requires
 rebuilding the Go binary. Rebuild web assets after changing
-`internal/web/assets/` or the Tailwind configuration. See
+`internal/web/assets/`. See
 [the component and theme contract](docs/ui-components.md) for classes, palettes,
 status semantics, editor variables and checks.
 

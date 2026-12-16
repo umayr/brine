@@ -81,7 +81,7 @@
 .git-source-actions { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); }
 .stack-facts { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--space-4) var(--space-8); padding: var(--space-4) var(--space-5); }
 .stack-facts > div { min-width: 0; overflow-wrap: anywhere; }
-.stack-facts .field-label { margin-bottom: var(--space-1); }
+.stack-facts .ui-field-caption { margin-bottom: var(--space-1); }
 .stack-settings > summary { display: inline-flex; align-items: center; gap: var(--space-1); color: var(--text-muted); font-size: var(--font-size-sm); cursor: pointer; list-style: none; }
 .stack-settings > summary::-webkit-details-marker { display: none; }
 .stack-settings > summary:hover { color: var(--text-default); }
@@ -106,13 +106,13 @@ details.stack-help .ui-raw { margin-top: var(--space-1-5); }
 .ui-filebar { flex-wrap: wrap; }
 .pk-panel { min-height: var(--space-16); white-space: pre; }
 .pk-panel code { font: inherit; color: var(--text-default); }
-.pk-panel .token.comment { color: var(--syntax-comment); }
-.pk-panel .token.string { color: var(--syntax-string); }
-.pk-panel .token.keyword, .pk-panel .token.boolean { color: var(--syntax-keyword); }
-.pk-panel .token.number { color: var(--syntax-number); }
-.pk-panel .token.class-name { color: var(--syntax-type); }
-.pk-panel .token.annotation { color: var(--syntax-annotation); }
-.pk-panel .token.punctuation, .pk-panel .token.operator { color: var(--syntax-punctuation); }
+.pk-panel .token.comment { color: var(--code-comment); }
+.pk-panel .token.string { color: var(--code-string); }
+.pk-panel .token.keyword, .pk-panel .token.operator { color: var(--code-keyword); }
+.pk-panel .token.number, .pk-panel .token.boolean { color: var(--code-number); }
+.pk-panel .token.class-name { color: var(--code-type); }
+.pk-panel .token.annotation { color: var(--code-annotation); }
+.pk-panel .token.punctuation { color: var(--code-punctuation); }
 .stack-diagnostic:empty { display: none; }
 .stack-diagnostic .ui-notice { margin: 0; }
 .stack-diagnostic pre { white-space: pre-wrap; overflow-wrap: anywhere; margin: 0; }
@@ -137,3 +137,9 @@ details.stack-help .ui-raw { margin-top: var(--space-1-5); }
 @media (max-width: 680px) {
   .stacks-table.ui-table-cards thead { display: block; position: absolute; inline-size: 1px; block-size: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
 }
+
+/* loading row and inline errors */
+.stack-loading { display: grid; grid-template-columns: 1rem minmax(0, 1fr); align-items: center; gap: var(--space-3); padding: var(--space-3) var(--space-5); margin: 0; font-size: var(--font-size-sm); }
+.stack-loading .ui-spinner { width: 1rem; height: 1rem; margin: 0; }
+@media (prefers-reduced-motion: reduce) { .stack-loading .ui-spinner { animation: none; } }
+.stack-inv-error { padding: var(--space-4) var(--space-5); color: var(--status-err); }

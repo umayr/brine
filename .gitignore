@@ -4,6 +4,3 @@ node_modules/
 test-results/
 playwright-report/
 .local/
-
-# Intermediate Tailwind output bundled into vendor/brine.css
-internal/web/assets/css/.tailwind.*.css

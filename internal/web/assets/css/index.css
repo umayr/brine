@@ -1,14 +1,13 @@
 /* Brine stylesheet entry point, bundled by esbuild into static/vendor/brine.css.
    Layer order is fixed here and nowhere else; later layers win regardless of
    specificity. Tokens come from /static/theme.css (loaded first), never from here. */
-@layer legacy, base, components, pages, utilities;
-
-/* Tailwind preflight plus the pre-redesign hand-written styles (built from ../app.css).
-   The lowest layer, so new components always win. Retired page by page. */
-@import "./.tailwind.legacy.css" layer(legacy);
+@layer base, components, pages;
 
 @import "./base.css" layer(base);
 
+@import "./components/field.css" layer(components);
+@import "./components/panel.css" layer(components);
+@import "./components/time.css" layer(components);
 @import "./components/button.css" layer(components);
 @import "./components/icon.css" layer(components);
 @import "./components/badge.css" layer(components);
@@ -39,6 +38,7 @@
 
 /* Page-level compositions (one file per page) are imported into `pages` here. */
 @import "./pages/stacks.css" layer(pages);
+@import "./pages/stack-variables.css" layer(pages);
 @import "./pages/settings.css" layer(pages);
 @import "./pages/webhooks.css" layer(pages);
 @import "./pages/compose-editor.css" layer(pages);
@@ -50,12 +50,5 @@
 @import "./pages/targets.css" layer(pages);
 @import "./pages/remote.css" layer(pages);
 
-/* Tailwind utilities, then the pre-redesign page CSS, in ONE layer and this order. Before
-   the layer split they shared the cascade (specificity, then source order), and old
-   templates depend on that: a utility on an element is an explicit override of a
-   component (gap-1.5, text-error, hidden on .ui-button, .ui-field, ...) and some page
-   rules lose to higher-specificity utilities (space-y-4). Delete page rules as pages
-   migrate; new page CSS goes in `pages` and must not fight these. */
-@import "./.tailwind.utilities.css" layer(utilities);
-@import "./legacy-pages.css" layer(utilities);
-@import "./legacy-operations-desk.css" layer(utilities);
+/* Application frame last: it overrides page rules, as the old frame styles did. */
+@import "./pages/app.css" layer(pages);

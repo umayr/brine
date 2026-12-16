@@ -1,6 +1,53 @@
-/* Element defaults for the redesign. The pre-redesign element defaults still live in
-   ../app.css (layer `legacy`) because a `base` rule would override legacy .ui-* rules;
-   they move here once those components are gone. Tokens only; no component classes. */
+/* Element defaults: a minimal reset, then Brine's own element styles. Tokens only; no
+   component classes (those live in components/ and pages/). */
+
+/* Reset: border-box sizing, no default margins or borders, inherited form fonts. */
+*, ::before, ::after { box-sizing: border-box; border: 0 solid var(--line-default); }
+html { -webkit-text-size-adjust: 100%; tab-size: 4; -webkit-tap-highlight-color: transparent; }
+body { margin: 0; line-height: inherit; }
+hr { height: 0; color: inherit; border-top-width: var(--border-width); }
+abbr:where([title]) { text-decoration: underline dotted; }
+h1, h2, h3, h4, h5, h6 { font-size: inherit; font-weight: inherit; }
+a { color: inherit; text-decoration: inherit; }
+b, strong { font-weight: bolder; }
+code, kbd, samp, pre { font-family: var(--font-family-code); font-size: 1em; }
+small { font-size: 80%; }
+sub, sup { font-size: 75%; line-height: 0; position: relative; vertical-align: baseline; }
+sub { bottom: -0.25em; }
+sup { top: -0.5em; }
+table { text-indent: 0; border-color: inherit; border-collapse: collapse; }
+button, input, optgroup, select, textarea { font-family: inherit; font-size: 100%; font-weight: inherit; line-height: inherit; letter-spacing: inherit; color: inherit; margin: 0; padding: 0; }
+button, select { text-transform: none; }
+button, input:where([type="button"], [type="reset"], [type="submit"]) { -webkit-appearance: button; background-color: transparent; background-image: none; }
+progress { vertical-align: baseline; }
+::-webkit-inner-spin-button, ::-webkit-outer-spin-button { height: auto; }
+[type="search"] { -webkit-appearance: textfield; outline-offset: -2px; }
+::-webkit-search-decoration { -webkit-appearance: none; }
+::-webkit-file-upload-button { -webkit-appearance: button; font: inherit; }
+summary { display: list-item; }
+blockquote, dl, dd, h1, h2, h3, h4, h5, h6, hr, figure, p, pre, fieldset { margin: 0; }
+fieldset, legend, dialog { padding: 0; }
+ol, ul, menu { list-style: none; margin: 0; padding: 0; }
+textarea { resize: vertical; }
+input::placeholder, textarea::placeholder { opacity: 1; color: var(--text-dim); }
+:disabled { cursor: default; }
+img, svg, video, canvas, audio, iframe, embed, object { display: block; vertical-align: middle; }
+img, video { max-width: 100%; height: auto; }
+
+/* Brine element defaults. */
+html { background: var(--surface-bg); color: var(--text-default); font: var(--font-size-root)/var(--line-height) var(--font-family); }
+body { min-width: 0; font-size: var(--font-size-base); }
+button, input, select, textarea { font: inherit; }
+button, a, input, select, textarea { touch-action: manipulation; }
+button, [role="button"] { cursor: pointer; }
+button:disabled, input:disabled, select:disabled, textarea:disabled { opacity: var(--disabled-opacity); cursor: not-allowed; }
+:where(button, a, input, select, textarea, [tabindex]):focus-visible { outline: var(--focus-width) solid var(--accent); outline-offset: var(--focus-offset); }
+a:hover { text-decoration: underline; }
+h1, h2, h3 { line-height: var(--line-height-heading); }
+code, pre, kbd, .ui-mono { font-family: var(--font-family-code); }
+[hidden] { display: none !important; }
+
+/* Skip link, relative-time underline, reduced motion and the screen-reader utility. */
 .skip-link { position: fixed; top: 0.75rem; left: -10000px; z-index: 1000; padding: 0.5rem 0.75rem; border: var(--border-width) solid var(--accent); border-radius: var(--radius-control); background: var(--surface-panel); color: var(--text-default); }
 .skip-link:focus { left: 0.75rem; outline: var(--focus-width) solid var(--focus-ring); outline-offset: 2px; }
 time[title] { text-decoration: underline dotted var(--line-strong); text-underline-offset: 3px; }

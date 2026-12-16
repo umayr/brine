@@ -865,7 +865,7 @@ func (h *Handler) stackGitUpdateSource(w http.ResponseWriter, r *http.Request) {
 // renderAlert writes a Brine notice fragment for HTMX swap targets.
 func (h *Handler) renderAlert(w http.ResponseWriter, alertType, msg string) {
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
-	fmt.Fprintf(w, `<div class="ui-notice ui-notice-%s mt-3"><pre class="whitespace-pre-wrap font-mono text-sm break-words">%s</pre></div>`,
+	fmt.Fprintf(w, `<div class="ui-notice ui-notice-%s ui-notice-flash"><pre class="ui-notice-text">%s</pre></div>`,
 		alertType, htmlEscape(msg))
 }
 

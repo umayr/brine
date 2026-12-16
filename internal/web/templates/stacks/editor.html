@@ -33,7 +33,7 @@
     <form id="editor-form" hx-put="/web/stacks/{{.Stack.Name}}" hx-target="#edit-result" hx-swap="innerHTML" hx-sync="this:drop" class="nf-form">
       <input type="hidden" name="active_file" value="{{.ActiveFile}}">
       <p class="ui-filebar">Pkl file contents: <b><bdi>{{.ActiveFile}}</bdi></b></p>
-      <textarea id="pkl-editor" aria-label="Pkl file contents: {{.ActiveFile}}" name="pkl_content" class="ui-textarea font-mono nf-textarea" style="min-height: var(--editor-edit-min-height);" required>{{.PklContent}}</textarea>
+      <textarea id="pkl-editor" aria-label="Pkl file contents: {{.ActiveFile}}" name="pkl_content" class="ui-textarea ui-mono nf-textarea" style="min-height: var(--editor-edit-min-height);" required>{{.PklContent}}</textarea>
 
       <div class="nf-actions">
         <span id="editor-dirty" class="nf-dirty" role="status" hidden>Unsaved changes</span>
@@ -110,7 +110,7 @@
     <form id="new-file-form" hx-post="/web/stacks/{{.Stack.Name}}/files" hx-target="#new-file-result" hx-swap="innerHTML">
       <div class="ui-field">
         <label class="ui-label" for="new-file-name"><span class="ui-label-text">Filename</span></label>
-        <input id="new-file-name" type="text" name="filename" class="ui-input font-mono" placeholder="shared.pkl" pattern="[a-zA-Z0-9_\-]+\.pkl" required>
+        <input id="new-file-name" type="text" name="filename" class="ui-input ui-mono" placeholder="shared.pkl" pattern="[a-zA-Z0-9_\-]+\.pkl" required>
         <label class="ui-label"><span class="ui-label-hint">Must end in .pkl</span></label>
       </div>
       <div id="new-file-result" role="status" aria-live="polite"></div>
