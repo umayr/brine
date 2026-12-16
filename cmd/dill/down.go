@@ -186,6 +186,13 @@ func runDown(ctx context.Context, opts commandOptions, args []string) error {
 			return err
 		}
 		order.SortNames(names)
+		if jobs, ok := engine.(orchestrator.JobEngine); ok {
+			retained, err := jobs.ListJobs(ctx, sn)
+			if err != nil {
+				return err
+			}
+			names = append(names, retained...)
+		}
 		for _, name := range names {
 			fmt.Fprintf(opts.output(), "would remove %s\n", name)
 		}
@@ -246,6 +253,15 @@ func runTeardown(ctx context.Context, opts commandOptions, args []string) error 
 		return err
 	}
 	order.SortResources(intent.Resources)
+	// Checked operations never run jobs and act only on their compared set.
+	var jobs []string
+	if opts.operation == nil {
+		if je, ok := any(engine).(orchestrator.JobEngine); ok {
+			if jobs, err = je.ListJobs(ctx, sn); err != nil {
+				return errors.Join(listErr, fmt.Errorf("listing job containers: %w", err))
+			}
+		}
+	}
 	imageIDs := map[string]string{}
 	var imageErrors []error
 	if !opts.DryRun || opts.operation != nil {
@@ -284,6 +300,9 @@ func runTeardown(ctx context.Context, opts commandOptions, args []string) error 
 	networkAction := "retain the network"
 	if !opts.DryRun {
 		msg := fmt.Sprintf("This will remove containers and images and %s for stack %s\nContainers: %s", networkAction, sn, removalSummary(intent))
+		if len(jobs) > 0 {
+			msg += fmt.Sprintf("\nJob containers and their recorded outcomes: %s", strings.Join(jobs, ", "))
+		}
 		for image, id := range imageIDs {
 			if id != "" {
 				msg += fmt.Sprintf("\nImage: %s (id %s)", image, id)
@@ -306,6 +325,9 @@ func runTeardown(ctx context.Context, opts commandOptions, args []string) error 
 
 	if opts.DryRun {
 		fmt.Fprintf(opts.output(), "would remove stack %s containers and images and %s\n", sn, networkAction)
+		if len(jobs) > 0 {
+			fmt.Fprintf(opts.output(), "would remove job containers: %s\n", strings.Join(jobs, ", "))
+		}
 		if len(vols) > 0 {
 			fmt.Fprintf(opts.output(), "would retain volumes: %s\n", strings.Join(vols, ", "))
 		}
@@ -314,6 +336,11 @@ func runTeardown(ctx context.Context, opts commandOptions, args []string) error 
 
 	errs := []error{listErr, dag.DownIntent(ctx, engine, intent, order, opts.downProgress(sn))}
 	errs = append(errs, imageErrors...)
+	// Before images: job containers still reference theirs.
+	if opts.operation == nil {
+		_, jobErr := orchestrator.RemoveJobs(ctx, engine, sn, true)
+		errs = append(errs, jobErr)
+	}
 
 	for _, name := range vols {
 		if !opts.Quiet {

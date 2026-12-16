@@ -3,9 +3,18 @@ amends "../../dill.pkl"
 config {
   name = "lifecycle-demo"
   jobs {
+    // Runs whenever "app" is created or replaced.
     ["check"] {
       image = "docker.io/library/busybox:1.36"
       command = List("sh", "-c", "echo checking candidate")
+      timeout = 1.min
+      attempts = 2
+    }
+    // Runs only through `dill job seed`; "app" deploys once it has succeeded.
+    ["seed"] {
+      image = "docker.io/library/busybox:1.36"
+      command = List("sh", "-c", "echo seeding")
+      trigger = "manual"
     }
   }
   services {
@@ -15,6 +24,7 @@ config {
       hooks {
         beforeUp {
           new { job = "check" }
+          new { job = "seed" }
         }
       }
     }

@@ -9,10 +9,19 @@ import (
 func runJob(ctx context.Context, o commandOptions, args []string) error {
 	fs := flag.NewFlagSet("job", flag.ContinueOnError)
 	addConfigFlags(fs, &o)
+	retry := fs.Bool("retry", false, "start a new attempt when the last one never reached a known exit")
 	if err := fs.Parse(args); err != nil {
 		return usageError{err.Error()}
 	}
-	if fs.NArg() != 1 || o.DryRun || o.operation != nil || o.secretMode() {
+	// The flag package stops at the job name; accept flags after it too.
+	var name string
+	if fs.NArg() > 0 {
+		name = fs.Arg(0)
+		if err := fs.Parse(fs.Args()[1:]); err != nil {
+			return usageError{err.Error()}
+		}
+	}
+	if name == "" || fs.NArg() != 0 || o.DryRun || o.operation != nil || o.secretMode() {
 		return usageError{"job requires exactly one job name and ordinary execution"}
 	}
 	cfg, err := loadConfig(ctx, o)
@@ -22,7 +31,6 @@ func runJob(ctx context.Context, o commandOptions, args []string) error {
 	if err = validateTrustedStack(o, cfg); err != nil {
 		return err
 	}
-	name := fs.Arg(0)
 	if cfg.Jobs[name] == nil {
 		return usageError{"unknown job"}
 	}
@@ -33,5 +41,5 @@ func runJob(ctx context.Context, o commandOptions, args []string) error {
 		return err
 	}
 	defer engine.Close()
-	return core.RunHookJobs(ctx, engine, resolveStackNameWithOptions(cfg, o), cfg, []string{name})
+	return core.RunJob(ctx, engine, resolveStackNameWithOptions(cfg, o), cfg, name, *retry)
 }

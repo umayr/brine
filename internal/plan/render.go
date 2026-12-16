@@ -76,7 +76,11 @@ func Render(p *Plan, w io.Writer) error {
 	}
 
 	for _, step := range p.Hooks {
-		fmt.Fprintf(w, "  hook %s %s: %s\n", step.Phase, step.Job, strings.Join(step.Services, ", "))
+		note := ""
+		if step.Manual {
+			note = " (manual: requires a successful run)"
+		}
+		fmt.Fprintf(w, "  hook %s %s%s: %s\n", step.Phase, step.Job, note, strings.Join(step.Services, ", "))
 	}
 	fmt.Fprintln(w)
 	if restarts > 0 {

@@ -2,6 +2,7 @@ package config
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 	"os"
 	"os/exec"
@@ -57,5 +58,59 @@ func TestOldBasicExampleActualPkl(t *testing.T) {
 	}
 	if _, err := Load(context.Background(), "../../examples/basic/compose.pkl"); err != nil {
 		t.Fatal(err)
+	}
+}
+
+func TestJobFieldsActualPkl(t *testing.T) {
+	if _, err := exec.LookPath("pkl"); err != nil {
+		t.Skip("pkl unavailable")
+	}
+	schema, err := filepath.Abs("../../dill.pkl")
+	if err != nil {
+		t.Fatal(err)
+	}
+	load := func(job, hooks string) (*DillConfig, error) {
+		source := fmt.Sprintf(`amends "file://%s"
+config {
+  jobs { ["prepare"] { image = "alpine"; command = List("true"); %s } }
+  services { ["web"] { image = "nginx"; hooks { %s { new { job = "prepare" } } } } }
+}
+`, schema, job, hooks)
+		path := filepath.Join(t.TempDir(), "compose.pkl")
+		if err := os.WriteFile(path, []byte(source), 0600); err != nil {
+			t.Fatal(err)
+		}
+		return Load(context.Background(), path)
+	}
+	// Rendered defaults stay out of the job and down-hook digests.
+	cfg, err := load("", "beforeDown")
+	if err != nil {
+		t.Fatal(err)
+	}
+	encoded, err := json.Marshal(cfg.Jobs["prepare"])
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, field := range []string{"trigger", "timeout", "successExitCodes", "attempts"} {
+		if strings.Contains(string(encoded), field) {
+			t.Fatalf("default %s encoded: %s", field, encoded)
+		}
+	}
+	cfg, err = load(`trigger = "manual"; timeout = 2.min; successExitCodes = new Listing { 2 }; attempts = 5`, "beforeUp")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if j := cfg.Jobs["prepare"]; !j.Manual() || j.Timeout == nil || *j.Timeout != 120 || j.Succeeded(0) || !j.Succeeded(2) || j.Attempts != 5 {
+		t.Fatalf("job: %+v", j)
+	}
+	for _, bad := range []string{`attempts = 0`, `attempts = 6`, `successExitCodes = new Listing {}`, `successExitCodes { 256 }`, `timeout = 0.s`, `timeout = 1500.ms`, `trigger = "never"`} {
+		if _, err := load(bad, "beforeUp"); err == nil {
+			t.Errorf("accepted %s", bad)
+		}
+	}
+	for _, phase := range []string{"afterUp", "beforeDown", "afterDown"} {
+		if _, err := load(`trigger = "manual"`, phase); err == nil || !strings.Contains(err.Error(), "beforeUp prerequisite") {
+			t.Errorf("manual %s: %v", phase, err)
+		}
 	}
 }
