@@ -173,3 +173,54 @@ func TestProtocolMismatch(t *testing.T) {
 		})
 	}
 }
+
+func TestSourceRevisionPersistsAndIsValidated(t *testing.T) {
+	p := testDir(t)
+	if e := Initialize(p); e != nil {
+		t.Fatal(e)
+	}
+	s, e := Open(p)
+	if e != nil {
+		t.Fatal(e)
+	}
+	defer s.Close()
+	now := time.Now().UTC()
+	in := input(now)
+	in.SourceRevision = strings.Repeat("b", 64)
+	id, e := s.Begin(in, now)
+	if e != nil {
+		t.Fatal(e)
+	}
+	if e = s.Finish(id, ReturnedOK, now); e != nil {
+		t.Fatal(e)
+	}
+	s.Close()
+	s, e = Open(p) // the canonical re-encode check must accept the new field
+	if e != nil {
+		t.Fatal(e)
+	}
+	defer s.Close()
+	rs, e := s.List("stack", now)
+	if e != nil || len(rs) != 1 || rs[0].Input.SourceRevision != in.SourceRevision {
+		t.Fatalf("revision lost: %v %v", rs, e)
+	}
+	for name, bad := range map[string]Input{
+		"short":      {SourceRevision: "abc"},
+		"upper":      {SourceRevision: strings.Repeat("B", 64)},
+		"non-deploy": {SourceRevision: strings.Repeat("b", 64), Action: "restart"},
+	} {
+		x := input(now)
+		x.SourceRevision = bad.SourceRevision
+		if bad.Action != "" {
+			x.Action = bad.Action
+		}
+		if _, e := s.Begin(x, now); e == nil {
+			t.Fatalf("%s accepted", name)
+		}
+	}
+	// An older ledger without the field stays readable.
+	in2 := input(now)
+	if _, e := s.Begin(in2, now); e != nil {
+		t.Fatal(e)
+	}
+}

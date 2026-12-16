@@ -35,7 +35,9 @@
   </div>
   <div class="ui-statusline" id="stack-statusline" role="group" aria-label="Stack status">
     <span class="stack-state" id="stack-state">{{template "ui/stack-state" .State}}</span>
+    {{with .Deployed}}{{if .Show}}<span class="ui-statusline-sep" aria-hidden="true">·</span><span class="ui-deployed ui-deployed-{{.State}}" id="stack-deployed" data-deployed="{{.State}}">{{if eq .State "unknown"}}{{template "ui/badge" (dict "Tone" "unknown" "Label" .Label)}}{{else if eq .State "progress"}}{{template "ui/badge" (dict "Tone" "run" "Label" .Label)}}{{else}}{{.Label}}{{end}}{{if and .Number (not .At.IsZero)}} <span class="relative-time"><time data-relative datetime="{{.At.Format "2006-01-02T15:04:05Z07:00"}}">{{.At.UTC.Format "2006-01-02 15:04:05 UTC"}}</time><span class="exact-time" hidden>{{.At.UTC.Format "2006-01-02 15:04:05 UTC"}}</span></span>{{end}}</span>{{with .Qualifier}} {{template "ui/badge" (dict "Tone" "err" "Label" .)}}{{end}}{{if .Ahead}}<span class="ui-statusline-sep" aria-hidden="true">·</span>{{if and (not $.Secrets.Scopes) $.EngineAlignment.Blocked}}<span id="stack-ahead" class="ui-deployed-ahead">{{.Ahead}}</span>{{else}}<a href="#plan-result" id="stack-ahead" class="ui-deployed-ahead" data-open-plan>{{.Ahead}}</a>{{end}}{{end}}{{end}}{{end}}
     {{with .LastAttempt}}<span class="ui-statusline-sep" aria-hidden="true">·</span><span>last {{.Action}}</span> {{template "ui/badge" (dict "Tone" .Tone "Label" .Label "Plain" true)}} <a href="/stacks/{{$name}}/attempts">Attempts</a>{{end}}
+    {{with .Deployed}}{{if .Show}}{{with .Note}}<span class="ui-statusline-note" id="stack-deployed-note">{{.}}</span>{{end}}{{end}}{{end}}
   </div>
 
   {{$deployReason := ""}}{{if .Secrets.Scopes}}{{$deployReason = "Use Plan to review source and secret delivery before deploying"}}{{else if .EngineAlignment.Blocked}}{{$deployReason = "Update config.engine before deploying"}}{{end}}
@@ -354,6 +356,14 @@
     <p id="plan-stale" class="ui-notice ui-notice-warning" role="status" hidden>Inputs changed. Run Plan again before deploying.</p>
     <div id="plan-result" role="status" aria-live="polite"></div>
   </section>
+  <script>
+  document.addEventListener('click', (event) => {
+    const link = event.target.closest('[data-open-plan]');
+    if (!link) return;
+    event.preventDefault();
+    document.getElementById('plan-button').click();
+  });
+  </script>
   <script>
   // Panels start expanded; collapsing is presentation-only and never cancels
   // an operation or prevents updates inside the panel.

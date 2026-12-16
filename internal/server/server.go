@@ -37,7 +37,7 @@ type Server struct {
 	git                *git.Runner
 	router             http.Handler
 	web                *web.Handler
-	setLocalAttempts   func(*localattempts.Store)
+	mount              *api.Startup
 	authn              *auth.Authenticator
 	remoteCancel       context.CancelFunc
 	remoteDeploy       *remoteui.Deployment
@@ -83,7 +83,7 @@ func New(cfg *config.Config, ag agent.Agent, st store.StackStore, rs store.Recip
 
 	// Web / HTMX routes and shared source-save policy for the API.
 	h := web.New(ag, st, rs, gr, cfg.Engine, cfg.Dev, authn, cfg.DeployTimeout)
-	setLocalAttempts := api.MountObservingSourceSaves(r, ag, st, rs, gr, cfg.Engine, timeouts, cfg.DeployTimeout, h.BeginSourceSave)
+	mount := api.MountObservingSourceSaves(r, ag, st, rs, gr, cfg.Engine, timeouts, cfg.DeployTimeout, h.BeginSourceSave)
 	if cfg.StagingSocket != "" && cfg.StagingIdentity != "" {
 		h.EnableLocalStaging(cfg)
 	}
@@ -92,7 +92,7 @@ func New(cfg *config.Config, ag agent.Agent, st store.StackStore, rs store.Recip
 	}
 	web.Mount(r, h, timeouts)
 
-	s := &Server{cfg: cfg, agent: ag, store: st, recipes: rs, git: gr, router: r, web: h, authn: authn, setLocalAttempts: setLocalAttempts}
+	s := &Server{cfg: cfg, agent: ag, store: st, recipes: rs, git: gr, router: r, web: h, authn: authn, mount: mount}
 	if cfg.BackupDir != "" {
 		r.Get("/api/backup", s.backupRoutes)
 		r.Post("/api/backup", s.backupRoutes)
@@ -124,7 +124,7 @@ func (s *Server) Run(ctx context.Context) (runErr error) {
 			return err
 		}
 		defer func() { runErr = errors.Join(runErr, attempts.Close()) }()
-		s.setLocalAttempts(attempts)
+		s.mount.SetLocalAttempts(attempts)
 		s.web.EnableLocalAttemptHistory(attempts)
 	}
 	broker, err := brokerapp.Open(s.cfg.DataDir, s.cfg.BrokerPolicy)
@@ -148,6 +148,7 @@ func (s *Server) Run(ctx context.Context) (runErr error) {
 		if err = s.web.EnableSourceHistory(archive); err != nil {
 			return err
 		}
+		s.mount.SetSourceRevision(s.web.RetainedRevisionOf)
 	}
 	if s.cfg.RemoteEnabled {
 		if err := s.prepareRemote(nil); err != nil {

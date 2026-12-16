@@ -8,6 +8,7 @@ import (
 	"os/exec"
 	"sort"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/docker/docker/api/types/container"
@@ -21,6 +22,9 @@ import (
 // DockerEngine implements Engine using the Docker SDK.
 type DockerEngine struct {
 	cli *client.Client
+
+	restartMu    sync.Mutex
+	restartCache map[string]restartSample
 }
 
 // NewDockerEngineWithHost creates a Docker-compatible Engine using an explicit

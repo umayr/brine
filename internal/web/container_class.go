@@ -100,3 +100,11 @@ func problemsFirst(list []engine.ContainerInfo) []engine.ContainerInfo {
 	})
 	return out
 }
+
+// restartCount formats a restart count. Nil (not reported) is "", never "0".
+func restartCount(n *uint64) string {
+	if n == nil {
+		return ""
+	}
+	return strconv.FormatUint(*n, 10)
+}
