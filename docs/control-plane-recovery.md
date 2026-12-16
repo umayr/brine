@@ -27,6 +27,7 @@ Outcomes also go to the server log and to `history.json` in the backup directory
 |---|---|
 | `files/data` | The data directory: stacks (including Git clones), recipes, variables, credentials, members, scoped keys, protection, quarantine, deployment and broker state |
 | `files/registry` | Remote target registry, with its pairing credentials |
+| `files/data/audit/audit.jsonl` (or `files/audit`) | The audit log, copied under its own append lock so a request in flight cannot tear it |
 | `files/webhooks` | Webhook database and lock |
 | `files/source-history` | Encrypted source revision archive |
 | `files/local-attempts`, `files/reveal-audit`, `files/restart-metadata` | Those directories, when configured |
