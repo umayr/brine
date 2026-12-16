@@ -7,6 +7,7 @@
       <div class="hidden md:flex items-center gap-2 font-mono text-xs">
         {{if .Summary.Create}}<span class="ui-status ui-status-success ui-status-sm">+{{.Summary.Create}} create</span>{{end}}
         {{if .Summary.Recreate}}<span class="ui-status ui-status-warning ui-status-sm">~{{.Summary.Recreate}} recreate</span>{{end}}
+        {{if .Summary.Restart}}<span class="ui-status ui-status-info ui-status-sm">~{{.Summary.Restart}} restart</span>{{end}}
         {{if .Summary.Remove}}<span class="ui-status ui-status-error ui-status-sm">-{{.Summary.Remove}} remove</span>{{end}}
         {{if .Summary.Noop}}<span class="ui-status ui-status-neutral ui-status-sm">{{.Summary.Noop}} unchanged</span>{{end}}
       </div>
@@ -28,6 +29,10 @@
         {{else if eq .Kind "recreate"}}
         <span class="ui-status ui-status-warning ui-status-sm gap-1 font-mono">
           <i data-lucide="refresh-cw" class="w-3 h-3"></i>recreate
+        </span>
+        {{else if eq .Kind "restart"}}
+        <span class="ui-status ui-status-info ui-status-sm gap-1 font-mono">
+          <i data-lucide="rotate-cw" class="w-3 h-3"></i>restart
         </span>
         {{else if eq .Kind "remove"}}
         <span class="ui-status ui-status-error ui-status-sm gap-1 font-mono">
@@ -92,6 +97,7 @@
   <div class="md:hidden px-5 py-3 border-t border-line font-mono text-xs text-muted flex gap-2 flex-wrap">
     {{if .Summary.Create}}<span class="text-success">+{{.Summary.Create}} create</span>{{end}}
     {{if .Summary.Recreate}}<span class="text-warning">~{{.Summary.Recreate}} recreate</span>{{end}}
+    {{if .Summary.Restart}}<span class="text-info">~{{.Summary.Restart}} restart</span>{{end}}
     {{if .Summary.Remove}}<span class="text-error">-{{.Summary.Remove}} remove</span>{{end}}
     {{if .Summary.Noop}}<span>{{.Summary.Noop}} unchanged</span>{{end}}
   </div>
