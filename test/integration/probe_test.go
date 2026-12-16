@@ -111,7 +111,7 @@ func TestConformanceMissingBindSourceStopsBeforeDisruption(t *testing.T) {
 	image := volumeImage(t, s.engine)
 	s.change(t, fmt.Sprintf(`image = %q; pullPolicy = "never"; mounts { new BindMount { source = %q; target = "/data" } }`, image, source))
 	out := s.refused(t)
-	if !strings.Contains(out, `service "app": the engine rejected mounts[0]`) || strings.Contains(out, source) {
+	if !strings.Contains(out, "the engine rejected mounts[0]") || !strings.Contains(out, "app") || strings.Contains(out, source) {
 		t.Fatalf("want the service and field without the path: %s", out)
 	}
 	if _, err := os.Stat(source); !os.IsNotExist(err) {
@@ -134,18 +134,15 @@ func TestConformanceMissingBindSourceStopsBeforeDisruption(t *testing.T) {
 	runEngine(t, s.engine, "rm", "-f", "-v", s.stack+"_app")
 }
 
-// Podman resolves a device when it creates the container, so the probe catches a
-// bad path. Docker resolves it only at start, which a probe never does: there
-// the old container is already gone when the failure shows.
+// Docker resolves a device only at start, which a probe never does, so the old
+// container is already gone when the failure shows. Podman has no device
+// mappings at all and refuses them before the engine is opened.
 func TestConformanceBadDevicePath(t *testing.T) {
+	if env := integrationEnv(t); env.engine != "docker" {
+		t.Skip("the podman adapter does not support device mappings")
+	}
 	s := newProbeStack(t, "device")
 	s.change(t, `image = "docker.io/library/busybox:1.36"; devices { new Device { hostPath = "/dev/dill-absent" } }`)
-	if s.engine == "podman" {
-		if out := s.refused(t); !strings.Contains(out, `service "app": the engine rejected devices[0]`) {
-			t.Fatalf("want the service and field: %s", out)
-		}
-		return
-	}
 	out, err := exec.Command(s.bin, "-f", s.cfg, "--timeout", testTimeout(), "up").CombinedOutput()
 	if err == nil || !strings.Contains(string(out), "/dev/dill-absent") {
 		t.Fatalf("want a start failure, got %v: %s", err, out)

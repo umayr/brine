@@ -23,7 +23,7 @@ Unit tests with a recording fake engine cover the same ordering without an engin
 
 ### Container spec probes
 
-A full or selected `up` probes each service it will create or recreate before it stops, removes or creates anything, so a create-time failure leaves running services alone; see [lifecycle failures](../lifecycle-failures.md#up-fails-before-it-disrupts). `probe_test.go` covers a missing bind source, a failed pull, a bad device path on Podman and leftover probes on both engines.
+A full or selected `up` probes each service it will create or recreate before it stops, removes or creates anything, so a create-time failure leaves running services alone; see [lifecycle failures](../lifecycle-failures.md#up-fails-before-it-disrupts). `probe_test.go` covers a missing bind source, a failed pull and leftover probes on both engines.
 
 ### Not preflighted
 
@@ -32,7 +32,7 @@ A probe is never started, so these fail while Dill is already changing the engin
 | Failure | Status |
 |---|---|
 | Host port in use, host device or path permissions, kernel limits, a command that cannot start, a service that never becomes ready | Only a start finds these. |
-| Missing host device on Docker | Docker resolves devices at start; Podman rejects them at create, so the probe catches them there. Pinned by `TestConformanceBadDevicePath`. |
+| Missing host device on Docker | Docker resolves devices only at start. Pinned by `TestConformanceBadDevicePath`. Podman has no device mappings and refuses them before anything changes. |
 
 ## Fixtures
 
