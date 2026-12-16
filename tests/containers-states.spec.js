@@ -50,7 +50,7 @@ test('container inventory loading, empty, request failure and retry', async ({ p
   await expect(page.locator('#containers-body')).toContainText('No containers found.');
   await expect(page.locator('#containers-body').getByRole('alert')).toContainText('Inventory is unavailable', { timeout: 8000 });
   await page.locator('#containers-body').getByRole('button', { name: 'Retry' }).click();
-  await expect(page.locator('#containers-body tr').first().locator('td')).toHaveCount(9);
+  await expect(page.locator('#containers-body tr').first().locator('td')).toHaveCount(10);
 });
 
 test('container inventory HTTP failure offers retry', async ({ page }) => {
@@ -59,7 +59,7 @@ test('container inventory HTTP failure offers retry', async ({ page }) => {
   await page.goto(new URL('/containers', baseURL).href);
   await expect(page.locator('#containers-body').getByRole('alert')).toContainText('Inventory is unavailable');
   await page.locator('#containers-body').getByRole('button', { name: 'Retry' }).click();
-  await expect(page.locator('#containers-body tr').first().locator('td')).toHaveCount(9);
+  await expect(page.locator('#containers-body tr').first().locator('td')).toHaveCount(10);
 });
 
 test('failed container action does not replace inventory with an inventory error', async ({ page }) => {
@@ -99,7 +99,7 @@ test('lost action response remains unconfirmed across an inventory refresh', asy
   await page.screenshot({ path: testInfo.outputPath('container-uncertain.png') });
   await page.keyboard.press('Enter');
   await expect(warning).toBeVisible();
-  await expect(body.locator('tr').first().locator('td')).toHaveCount(9);
+  await expect(body.locator('tr').first().locator('td')).toHaveCount(10);
   expect(requests).toBe(1);
 });
 
@@ -170,6 +170,6 @@ test('retry supersedes an in-flight poll instead of letting an older failure rep
   await body.getByRole('button', { name: 'Retry' }).click();
   expect(await page.evaluate(() => window.pollAborted)).toBe(true);
   releasePoll();
-  await expect(body.locator('tr').first().locator('td')).toHaveCount(9);
+  await expect(body.locator('tr').first().locator('td')).toHaveCount(10);
   await expect(body).not.toContainText('Inventory is unavailable');
 });

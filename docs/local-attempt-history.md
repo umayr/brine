@@ -11,3 +11,19 @@ Brine records the launch boundary before spawning Dill, then the observed return
 Actor is the authenticated Brine account (shared API-token use cannot identify an individual). The endpoint fingerprint labels configured connection settings, not an independently verified daemon identity. Source type and the workspace metadata timestamp are observations, not an immutable source revision. A matched input tag only records the existing Brine-managed input check; external edits and live state can still drift. Brine does not persist source bytes, plan bodies, credentials, command output or logs in this ledger.
 
 The private ledger is limited to **512 attempts** with no automatic deletion. An unavailable or full ledger refuses a new recorded launch; existing reads, and other routes outside recording scope, are independent. After uncertainty, preserve the original evidence and stop the writer before offline administration. Do not edit the ledger or initialize a replacement to bypass a decision. Include the configured directory in the [offline backup](control-plane-recovery.md); restoring Brine state does not resolve unknown runtime effects.
+
+## Deployed source revision
+
+When the local attempt history and the source-revision archive are both enabled, a workspace stack's status line says which retained revision was last deployed, and the History tab marks that revision. The marker is derived only from this ledger.
+
+- A deploy records the retained revision only if the workspace files exactly matched the newest retained revision when it launched. Unretained edits record nothing.
+- Only a deploy that Dill returned without an error advances the marker. A returned error keeps the earlier marker. An unknown, interrupted or lost-reply deploy (or Down or Teardown) shows "deployed revision unknown", with the reason on hover, until a later deploy succeeds. A successful Down or Teardown shows "not deployed (removed)".
+- "rN not deployed" (or "unretained edits not deployed") appears when the source is ahead of the marker and opens Plan.
+- Git stacks and remote targets show nothing: their revision is a commit or a remote request, not a retained revision.
+- Deploys started by a webhook are not recorded in this ledger, so the marker can lag them.
+- The ledger gains an optional `source_revision` field (opaque ID, deploy records only). An older Brine cannot read a ledger that contains it.
+- Attention is unchanged: a failed or unknown last attempt already raises its own item, so a separate "source ahead" item would only repeat it.
+
+## Restart counts
+
+The Containers table (global and per stack) shows the engine's restart count for local containers. The engine list does not return it, so Brine inspects each container, at most 32 per request in parallel, caching counts for 30 seconds (restarting containers are always re-read). A count that could not be read, or a target that does not report it, shows a dash, never 0. A restarting container's Attention reason includes its count when known.
