@@ -1,0 +1,28 @@
+[
+  {
+    "name": "app_web",
+    "id": "0123456789ab",
+    "state": "running",
+    "status": "Up 5 minutes (healthy)",
+    "image": "example/web:1",
+    "ports": [
+      "0.0.0.0:8080-\u003e80/tcp"
+    ]
+  },
+  {
+    "name": "app_worker",
+    "id": "",
+    "state": "error",
+    "status": "synthetic inspection failure",
+    "image": "",
+    "ports": null
+  },
+  {
+    "name": "app_db",
+    "id": "",
+    "state": "missing",
+    "status": "not created",
+    "image": "example/db:1",
+    "ports": null
+  }
+]

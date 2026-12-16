@@ -1,0 +1,1 @@
+{"stage_id":"11111111111111111111111111111111","manifest":{"schema":"dill.snapshot.manifest.v1","entrypoint":"compose.pkl","files":[{"path":"compose.pkl","length":13,"sha256":"ee432479e62cd2ec9ec444b88689cb712bccfdb62239ee6ad2da7154da88d060"}]},"manifest_sha256":"b48489121cb7d2c4ce3b742cfcb3cd768a9442828a924a46122cc8d5e4f42b2f"}
