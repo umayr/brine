@@ -24,9 +24,9 @@ func TestStackInventoryStates(t *testing.T) {
 		store inventoryStore
 		want  []string
 	}{
-		{"empty", inventoryStore{}, []string{"No stacks yet", "0 TOTAL", "New stack"}},
+		{"empty", inventoryStore{}, []string{"No stacks yet", "New stack"}},
 		{"error", inventoryStore{err: errors.New("store <offline>")}, []string{"Inventory is unavailable", "store &lt;offline&gt;", "Retry", "hx-sync=\"#stack-inventory:replace\""}},
-		{"populated", inventoryStore{stacks: []*store.Stack{{Name: "example"}}}, []string{"example", "1 TOTAL", "Deploy", "Edit", "Delete"}},
+		{"populated", inventoryStore{stacks: []*store.Stack{{Name: "example"}}}, []string{"example", "1 stack", "Deploy", "Edit", "Delete", "?</span>", "unavailable"}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			h := &Handler{store: tc.store}

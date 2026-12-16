@@ -42,7 +42,8 @@ func (p *pageData) setAuth(csrf, user string, enabled bool) {
 
 type stackListData struct {
 	pageData
-	Stacks []*store.Stack
+	Stacks               []*store.Stack
+	LocalAttemptsEnabled bool // the Last operation column and Attempts links need local attempt history
 }
 
 type stackNewData struct {
@@ -68,6 +69,12 @@ type stackDetailData struct {
 	ActiveFile           string
 	FileContents         map[string]string
 	EngineAlignment      engineAlignment
+	// State is what Brine observed about this stack's containers when the page was
+	// built; the Containers tab refreshes it. LastAttempt is the newest recorded local
+	// lifecycle attempt that did not return cleanly, and is nil when attempt history is
+	// unavailable or has none.
+	State       StackSummary
+	LastAttempt *localAttemptHistoryRow
 }
 
 type stackEditorData struct {

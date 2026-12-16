@@ -1,80 +1,85 @@
-<div class="index-heading"><div><span class="section-code">01 / CONFIGURATION</span><h1 id="stack-inventory-heading">Stacks</h1><p>Configured stacks and their observed container counts.</p></div><span class="index-count">{{len .Rows}} TOTAL</span></div>
-<div class="index-table">
-  {{if .Rows}}
-  <div id="stack-inventory-table" class="stack-table-scroll" role="region" aria-label="Stacks table" tabindex="0">
-    <table class="ui-table stack-table" aria-labelledby="stack-inventory-heading">
-      <thead>
-        <tr class="text-muted">
-          <th>Name</th>
-          <th>Source</th>
-          <th>Runtime</th>
-          <th>Containers</th>
-          <th>Updated</th>
-          <th class="text-right">Actions</th>
-        </tr>
-      </thead>
-      <tbody>
-        {{range .Rows}}
-        <tr class="ui-row hover:bg-raised/50 cursor-pointer" id="stack-row-{{.Name}}" data-row data-href="/stacks/{{.Name}}" onclick="if (!event.target.closest('time')) window.location='/stacks/{{.Name}}'">
-          <td data-label="Name">
-            <div class="flex flex-wrap items-center gap-2">
-              <a id="stack-inventory-open-{{.Name}}" href="/stacks/{{.Name}}" class="font-mono font-semibold stack-link">{{.Name}}</a>
-              {{if .Git}}
-                {{if .Git.AutoDeploy}}<span class="ui-status ui-status-info ui-status-xs" title="Saved preference only; local background auto-deploy is paused">auto-deploy paused</span>{{end}}
-              {{end}}
-            </div>
-          </td>
-          <td data-label="Source">
-            {{if .Git}}
-            <span class="ui-status ui-status-neutral ui-status-sm gap-1 font-normal">
-              <i data-lucide="git-branch" class="w-3 h-3"></i>
-              Git · {{.Git.Branch}}
-              {{if .Git.ReadOnly}}<span class="opacity-60">· ro</span>{{end}}
-            </span>
-            {{else}}
-            <span class="text-muted text-xs">Local</span>
+{{define "stack-time"}}<span class="relative-time"><time data-relative datetime="{{.Format "2006-01-02T15:04:05Z07:00"}}">{{.UTC.Format "2006-01-02 15:04:05 UTC"}}</time><span class="exact-time" hidden>{{.UTC.Format "2006-01-02 15:04:05 UTC"}}</span></span>{{end}}
+{{define "stack-services"}}{{if .Available}}{{if .Total}}{{template "ui/statebar" (dict "Parts" .Parts)}} {{end}}<span class="ui-cell-num">{{.Up}}/{{.Total}}</span>{{else}}<span class="ui-cell-muted" title="Container inventory unavailable. The state of this stack is unknown, not zero.">?</span> <span class="ui-cell-sub">unavailable</span>{{end}}{{end}}
+{{if .Rows}}
+<div id="stack-inventory-table" class="ui-table-wrap" role="region" aria-label="Stacks table" tabindex="0" data-stack-table data-total="{{.Counts.All}}" data-running="{{.Counts.Running}}" data-attention="{{.Counts.Attention}}" data-stopped="{{.Counts.Stopped}}">
+  <table class="ui-table ui-table-cards stacks-table" aria-label="Stacks">
+    <thead>
+      <tr>
+        <th class="ui-cell-chev"><span class="sr-only">Expand</span></th>
+        <th>Stack</th>
+        <th>State</th>
+        <th data-col="services">Services</th>
+        <th data-col="source">Source</th>
+        <th data-col="target">Target</th>
+        <th data-col="updated">Updated</th>
+        <th data-col="revision">Revision</th>
+        <th data-col="engine">Engine</th>
+        <th data-col="created">Created</th>
+        {{if $.LocalAttemptsEnabled}}<th data-col="lastop">Last operation</th>{{end}}
+        <th class="ui-cell-right"><span class="sr-only">Actions</span></th>
+      </tr>
+    </thead>
+    <tbody>
+      {{range .Rows}}
+      <tr class="ui-row" id="stack-row-{{.Name}}" data-row data-href="/stacks/{{.Name}}" data-expand-target="stack-exp-{{.Name}}" aria-expanded="false" data-stack-name="{{.Name}}" data-chip="{{.Chip}}" data-filter-text="{{.Name}} {{if .Git}}git {{.Git.Branch}}{{else}}workspace{{end}} {{$.Target}}">
+        <td class="ui-cell-chev"><button type="button" class="stacks-chev" data-expand-toggle aria-label="Show containers of {{.Name}}" aria-controls="stack-exp-{{.Name}}" aria-expanded="false">{{icon "chevron-right"}}</button></td>
+        <td class="ui-cell-name">
+          <a id="stack-inventory-open-{{.Name}}" href="/stacks/{{.Name}}">{{.Name}}</a>
+          {{if .Git}}{{if .Git.AutoDeploy}}<span class="ui-status ui-status-info ui-status-xs" title="Saved preference only; local background auto-deploy is paused">auto-deploy paused</span>{{end}}{{end}}
+        </td>
+        <td class="ui-cell-state">{{template "ui/badge" (dict "Tone" .Tone "Label" .Label)}}</td>
+        <td data-col="services" data-l="">{{template "stack-services" .StackSummary}}</td>
+        <td data-col="source" data-l="">{{if .Git}}Git <span class="ui-cell-sub">{{.Git.Branch}}{{if .Git.ReadOnly}} · ro{{end}}</span>{{else}}Workspace{{end}}</td>
+        <td data-col="target" class="ui-cell-muted" data-l="">{{$.Target}}</td>
+        <td data-col="updated" class="ui-cell-muted" data-l="updated">{{template "stack-time" .UpdatedAt}}</td>
+        <td data-col="revision" class="ui-cell-num" data-l="revision">{{if and .Git .Git.LastCommit}}{{.Git.LastCommit}}{{else}}<span class="ui-cell-muted" title="Workspace sources have no revision number outside source History">—</span>{{end}}</td>
+        <td data-col="engine" class="ui-cell-muted" data-l="engine">{{$.Engine}}</td>
+        <td data-col="created" class="ui-cell-muted" data-l="created">{{template "stack-time" .CreatedAt}}</td>
+        {{if $.LocalAttemptsEnabled}}<td data-col="lastop" data-l="last">{{if .LastOp}}{{.LastOp.Action}} {{template "ui/badge" (dict "Tone" .LastOp.Tone "Label" .LastOp.Label "Plain" true)}}{{else}}<span class="ui-cell-muted">—</span>{{end}}</td>{{end}}
+        <td class="ui-cell-act ui-cell-right">
+          <div class="ui-row-actions">
+            {{if $.LocalAttemptsEnabled}}<a class="ui-button ui-button-ghost ui-button-xs" href="/stacks/{{.Name}}/attempts" aria-label="Lifecycle attempts for {{.Name}}">Attempts</a>{{end}}
+            <button id="stack-inventory-deploy-{{.Name}}" aria-describedby="stack-inventory-open-{{.Name}}" class="ui-button ui-button-ghost ui-button-xs" data-stack-name="{{.Name}}" data-stack-action="deploy" onclick="deployStack('{{.Name}}', this)">{{icon "play"}}Deploy</button>
+            {{if not (and .Git .Git.ReadOnly)}}<a id="stack-inventory-edit-{{.Name}}" aria-describedby="stack-inventory-open-{{.Name}}" href="/stacks/{{.Name}}/edit" class="ui-button ui-button-ghost ui-button-xs">{{icon "pencil"}}Edit</a>{{end}}
+            <button id="stack-inventory-delete-{{.Name}}" aria-describedby="stack-inventory-open-{{.Name}}" class="ui-button ui-button-ghost ui-button-xs stacks-delete" data-stack-name="{{.Name}}" data-stack-action="delete" onclick="confirmAction('Delete stack', 'Remove {{.Name}} from Brine?', (remove) => deleteStack('{{.Name}}', remove), {checkbox: 'Stop and remove its containers first', checked: true})">{{icon "trash-2"}}Delete</button>
+          </div>
+        </td>
+      </tr>
+      <tr id="stack-exp-{{.Name}}" class="ui-row-expand" hidden>
+        <td colspan="12"><div class="ui-row-expand-inner">
+          {{if not .Available}}
+          <p class="stacks-note" role="status">{{.Reason}} Use Refresh to read it again.</p>
+          {{else if not .Total}}
+          <p class="stacks-note">No containers observed for this stack.</p>
+          {{else if .Big}}
+          <div class="stacks-big">
+            <div>{{template "ui/statebar" (dict "Parts" .Parts "Wide" true "Legend" true)}}</div>
+            {{if .Problems}}
+            <div class="ui-cell-sub">Problems · {{len .Problems}}</div>
+            <table class="ui-mini-table" aria-label="Problem containers of {{.Name}}"><tbody>
+              {{range .TopProblems}}<tr><td>{{.Name}}</td><td>{{template "ui/badge" (dict "Tone" .Tone "Label" .Label)}}</td><td class="ui-cell-muted">{{.Status}}</td></tr>{{end}}
+            </tbody></table>
+            {{if .MoreProblems}}<div class="ui-cell-sub">and {{.MoreProblems}} more</div>{{end}}
             {{end}}
-          </td>
-          <td data-label="Runtime">{{if not $.RuntimeAvailable}}<span class="ui-status ui-status-unknown ui-status-sm">unavailable</span>{{else if not .Total}}<span class="ui-status ui-status-neutral ui-status-sm">none observed</span>{{else if eq .Running .Total}}<span class="ui-status ui-status-running ui-status-sm">running</span>{{else if .Running}}<span class="ui-status ui-status-warning ui-status-sm">mixed</span>{{else}}<span class="ui-status ui-status-neutral ui-status-sm">not running</span>{{end}}</td>
-          <td data-label="Containers" class="text-xs text-muted">{{if $.RuntimeAvailable}}{{.Running}} of {{.Total}} running{{else}}—{{end}}</td>
-          <td data-label="Updated" class="stack-updated font-mono text-xs text-muted"><span class="relative-time"><time data-relative datetime="{{.UpdatedAt.Format "2006-01-02T15:04:05Z07:00"}}">{{.UpdatedAt.UTC.Format "2006-01-02 15:04:05 UTC"}}</time><span class="exact-time" hidden>{{.UpdatedAt.UTC.Format "2006-01-02 15:04:05 UTC"}}</span></span></td>
-          <td data-label="Actions" class="stack-row-actions text-right" onclick="event.stopPropagation()">
-            <div class="flex flex-wrap gap-1 justify-end">
-              {{if $.LocalAttemptsEnabled}}<a class="ui-button ui-button-ghost ui-button-xs" href="/stacks/{{.Name}}/attempts" aria-label="Lifecycle attempts for {{.Name}}">Attempts</a>{{end}}
-              <button id="stack-inventory-deploy-{{.Name}}" aria-describedby="stack-inventory-open-{{.Name}}" class="ui-button ui-button-ghost ui-button-xs gap-1" data-stack-name="{{.Name}}" data-stack-action="deploy"
-                onclick="deployStack('{{.Name}}', this)"
-              >
-                <i data-lucide="play" class="w-3 h-3"></i>
-                Deploy
-              </button>
-              {{if not (and .Git .Git.ReadOnly)}}
-              <a id="stack-inventory-edit-{{.Name}}" aria-describedby="stack-inventory-open-{{.Name}}" href="/stacks/{{.Name}}/edit" class="ui-button ui-button-ghost ui-button-xs gap-1">
-                <i data-lucide="pencil" class="w-3 h-3"></i>
-                Edit
-              </a>
-              {{end}}
-              <button id="stack-inventory-delete-{{.Name}}" aria-describedby="stack-inventory-open-{{.Name}}" class="ui-button ui-button-ghost ui-button-xs gap-1 text-error" data-stack-name="{{.Name}}" data-stack-action="delete"
-                onclick="confirmAction('Delete stack', 'Remove {{.Name}} from Brine?', (remove) => deleteStack('{{.Name}}', remove), {checkbox: 'Stop and remove its containers first', checked: true})"
-              >
-                <i data-lucide="trash-2" class="w-3 h-3"></i>
-                Delete
-              </button>
-            </div>
-          </td>
-        </tr>
-        {{end}}
-      </tbody>
-    </table>
-  </div>
-  {{else}}
-  <div class="py-20 text-center">
-    <i data-lucide="layers" class="w-12 h-12 mx-auto mb-4 text-dim"></i>
-    <p class="text-muted mb-5">No stacks yet. Create one to get started.</p>
-    <a id="stack-inventory-new" href="/stacks/new" class="ui-button ui-button-primary gap-1.5">
-      <i data-lucide="plus" class="w-4 h-4"></i>
-      New stack
-    </a>
-  </div>
-  {{end}}
-
+            <div class="stacks-rollup ui-cell-muted">{{range $i, $s := .Services}}{{if $i}} · {{end}}<b>{{$s.Name}}</b>{{if gt $s.N 1}} ×{{$s.N}}{{end}}{{end}}</div>
+            <div><a class="ui-button ui-button-outline ui-button-sm" href="/stacks/{{.Name}}?tab=containers">Open all {{.Total}} containers {{icon "arrow-right"}}</a></div>
+          </div>
+          {{else}}
+          {{if .Reason}}<p class="stacks-note">{{.Reason}}</p>{{end}}
+          <table class="ui-mini-table" aria-label="Containers of {{.Name}}"><tbody>
+            {{range .Containers}}<tr><td>{{.Name}}</td><td>{{template "ui/badge" (dict "Tone" .Tone "Label" .Label)}}</td><td class="ui-cell-muted">{{.Status}}</td><td class="ui-cell-muted">{{.Image}}</td><td class="ui-cell-muted">{{range .Ports}}{{.}} {{end}}</td></tr>{{end}}
+          </tbody></table>
+          {{end}}
+        </div></td>
+      </tr>
+      {{end}}
+      <tr class="ui-row-more" data-stack-nomatch hidden><td colspan="12" class="ui-table-empty">No stacks match the filter.</td></tr>
+    </tbody>
+  </table>
 </div>
+<p class="ui-table-foot" data-stack-summary>{{.Counts.All}} stack{{if ne .Counts.All 1}}s{{end}}</p>
+{{else}}
+<div data-stack-empty>
+  {{template "ui/empty" (dict "Icon" "layers" "Title" "No stacks yet" "Text" "A stack is a Pkl project deployed to this target." "ActionLabel" "New stack" "ActionHref" "/stacks/new")}}
+</div>
+{{end}}

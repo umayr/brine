@@ -1,25 +1,47 @@
 {{template "layout.html" .}}
 
 {{define "title"}}Stacks — Brine{{end}}
-{{define "header"}}Stacks{{end}}
-
-{{define "header-actions"}}
-<a href="/stacks/new" class="ui-button ui-button-primary ui-button-sm gap-1.5" data-palette-action="New stack">
-  <i data-lucide="plus" class="w-3.5 h-3.5"></i>
-  New stack
-</a>
-{{end}}
 
 {{define "content"}}
-<div class="index-page">
+<div class="stacks-page">
+  <div class="ui-head">
+    <h1 class="ui-head-title" id="stack-inventory-heading">Stacks<span class="ui-head-count" data-stack-count></span></h1>
+    <span class="ui-head-spacer"></span>
+    <a href="/stacks/new" class="ui-button ui-button-primary" data-palette-action="New stack" data-key="n">{{icon "plus"}}<span>New stack</span></a>
+  </div>
+  <div class="ui-toolbar" data-stack-toolbar hidden>
+    <label class="ui-filter">{{icon "search"}}<span class="sr-only">Filter stacks</span><input type="text" data-filter placeholder="Filter stacks" autocomplete="off" spellcheck="false">{{template "ui/kbd" "/"}}</label>
+    <div class="ui-chips" role="group" aria-label="Filter by state">
+      <button type="button" class="ui-chip" data-stack-chip="all" aria-pressed="true">All<span class="ui-chip-count" data-chip-count="all"></span></button>
+      <button type="button" class="ui-chip" data-stack-chip="running" aria-pressed="false">Running<span class="ui-chip-count" data-chip-count="running"></span></button>
+      <button type="button" class="ui-chip" data-stack-chip="attention" aria-pressed="false">Needs attention<span class="ui-chip-count" data-chip-count="attention"></span></button>
+      <button type="button" class="ui-chip" data-stack-chip="stopped" aria-pressed="false">Stopped<span class="ui-chip-count" data-chip-count="stopped"></span></button>
+    </div>
+    <span class="ui-grow"></span>
+    <button type="button" class="ui-live" id="stack-refresh" title="Read the stack list again">{{icon "refresh-cw"}}<span>Refresh</span></button>
+    <details class="ui-menu" data-stack-columns>
+      <summary class="ui-button ui-button-outline ui-button-sm" title="Choose columns">{{icon "columns-3"}}<span class="ui-label-collapse">Columns</span></summary>
+      <div class="ui-menu-pop">
+        <div class="ui-menu-title">Show columns</div>
+        <label class="ui-menu-item"><input type="checkbox" data-col-toggle="services" checked>Services</label>
+        <label class="ui-menu-item"><input type="checkbox" data-col-toggle="source" checked>Source</label>
+        <label class="ui-menu-item"><input type="checkbox" data-col-toggle="target" checked>Target</label>
+        <label class="ui-menu-item"><input type="checkbox" data-col-toggle="updated" checked>Updated</label>
+        <label class="ui-menu-item"><input type="checkbox" data-col-toggle="revision">Revision</label>
+        <label class="ui-menu-item"><input type="checkbox" data-col-toggle="engine">Engine</label>
+        <label class="ui-menu-item"><input type="checkbox" data-col-toggle="created">Created</label>
+        {{if .LocalAttemptsEnabled}}<label class="ui-menu-item"><input type="checkbox" data-col-toggle="lastop">Last operation</label>{{end}}
+      </div>
+    </details>
+  </div>
   <div id="stack-inventory" hx-get="/web/stacks" hx-trigger="load, every 5s, refresh-stacks" hx-swap="innerHTML" hx-sync="this:drop"
     hx-on::send-error="if (event.detail.elt === this) { this.innerHTML = document.getElementById('stacks-request-error').innerHTML; htmx.process(this.querySelector('button')); }"
     hx-on::response-error="if (event.detail.elt === this) { this.innerHTML = document.getElementById('stacks-request-error').innerHTML; htmx.process(this.querySelector('button')); }">
-    <div class="index-heading"><div><span class="section-code">01 / CONFIGURATION</span><h1>Stacks</h1></div></div>
-    <div class="index-table py-20 text-center"><span class="ui-spinner ui-spinner-sm" aria-hidden="true"></span> <span role="status">Loading stacks…</span></div>
+    <div class="stacks-state"><span class="ui-spinner ui-spinner-sm" aria-hidden="true"></span> <span role="status">Loading stacks…</span></div>
   </div>
-  <template id="stacks-request-error"><div class="index-heading"><div><span class="section-code">01 / CONFIGURATION</span><h1>Stacks</h1></div></div><div class="index-table py-20 text-center"><div role="alert" class="text-error">Stacks could not be loaded. Inventory is unavailable.</div><button class="ui-button ui-button-ghost ui-button-sm mt-2" hx-get="/web/stacks" hx-target="#stack-inventory" hx-swap="innerHTML" hx-sync="#stack-inventory:replace">Retry</button></div></template>
+  <template id="stacks-request-error"><div class="stacks-state" data-stack-error><div role="alert" class="stacks-state-title">Stacks could not be loaded. Inventory is unavailable.</div><button class="ui-button ui-button-outline ui-button-sm" hx-get="/web/stacks" hx-target="#stack-inventory" hx-swap="innerHTML" hx-sync="#stack-inventory:replace">Retry</button></div></template>
 </div>
+<script src="/static/stack-list.js" defer></script>
 
 <script>
 const stackActions = new Map();
@@ -73,7 +95,6 @@ async function deployStack(name, btn) {
   } finally {
     stackActions.delete(name);
     updateStackActions();
-    lucide.createIcons();
   }
 }
 
@@ -96,7 +117,7 @@ async function deleteStack(name, removeContainers) {
     }
     const inventory = document.getElementById('stack-inventory');
     htmx.trigger(inventory, 'htmx:abort');
-    inventory.innerHTML = '<div class="index-table py-20 text-center"><span role="status">Loading stacks…</span></div>';
+    inventory.innerHTML = '<div class="stacks-state"><span role="status">Loading stacks…</span></div>';
     htmx.trigger(inventory, 'refresh-stacks');
     showToast(removeContainers ? 'Stack and containers removed' : 'Stack deleted', 'success');
   } catch {
@@ -104,7 +125,6 @@ async function deleteStack(name, removeContainers) {
   } finally {
     stackActions.delete(name);
     updateStackActions();
-    lucide.createIcons();
   }
 }
 </script>

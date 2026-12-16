@@ -1,0 +1,38 @@
+/* Plan diff (service blocks with before/after values) and source diff text blocks. */
+.ui-diff {
+  --diff-pad-x: var(--space-4); --diff-add-bg: var(--diff-add); --diff-del-bg: var(--diff-del);
+  background: var(--surface-panel); border-radius: var(--radius-panel); padding: var(--space-1-5) 0;
+}
+.ui-diff-svc { display: grid; grid-template-columns: minmax(10rem, 14rem) minmax(0, 1fr); gap: var(--space-2) var(--space-4); align-items: start; padding: var(--space-2-5) var(--diff-pad-x); }
+.ui-diff-svc + .ui-diff-svc { border-top: var(--border-width) solid var(--line-default); }
+.ui-diff-quiet { color: var(--text-dim); }
+.ui-diff-head { display: flex; align-items: center; gap: var(--space-2); min-width: 0; flex-wrap: wrap; }
+.ui-diff-name { font-weight: var(--font-weight-semibold); overflow-wrap: anywhere; }
+.ui-diff-body { display: grid; gap: var(--space-2); min-width: 0; }
+.ui-diff-wide { grid-column: 1 / -1; }
+.ui-diff-field { display: grid; grid-template-columns: minmax(5rem, 8rem) minmax(0, 1fr); gap: var(--space-2); align-items: start; }
+.ui-diff-label { color: var(--text-dim); font-size: var(--font-size-xs); padding-top: var(--space-0-5); overflow-wrap: anywhere; }
+.ui-diff-lines { display: grid; gap: var(--space-1); min-width: 0; font-size: var(--font-size-sm); }
+.ui-diff-line { display: grid; grid-template-columns: 1.25rem minmax(0, 1fr); gap: var(--space-1); align-items: start; }
+.ui-diff-sign { color: var(--text-dim); text-align: center; user-select: none; }
+.ui-diff-v, .ui-diff-note { padding: var(--space-0-5) var(--space-2); border-radius: var(--radius-sm); overflow-wrap: anywhere; font-family: var(--font-family-code); }
+.ui-diff-note { font-family: inherit; }
+.ui-diff-del { background: var(--diff-del-bg); color: var(--status-err); }
+.ui-diff-add { background: var(--diff-add-bg); color: var(--status-ok); }
+@media (max-width: 680px) {
+  .ui-diff-svc { grid-template-columns: minmax(0, 1fr); }
+  .ui-diff-field { grid-template-columns: minmax(0, 1fr); gap: var(--space-0-5); }
+}
+
+/* Source diff: a pre block of per-line spans, + and - lines coloured and signed. */
+.ui-diff-src { margin: var(--space-2) 0 0; padding: var(--space-2); background: var(--surface-bg); border: var(--border-width) solid var(--line-default); border-radius: var(--radius-panel); font-family: var(--font-family-code); font-size: var(--font-size-sm); white-space: pre-wrap; overflow-wrap: anywhere; overflow-x: auto; }
+.ui-diff-src > span { display: block; }
+.ui-diff-src-add { background: var(--diff-add); color: var(--status-ok); }
+.ui-diff-src-remove { background: var(--diff-del); color: var(--status-err); }
+.ui-history-rev { white-space: nowrap; }
+.ui-history-mark { margin-left: var(--space-1-5); padding: 0 var(--space-1-5); border: var(--border-width) solid var(--line-strong); border-radius: var(--radius-sm); color: var(--accent); font-size: var(--font-size-xs); font-weight: var(--font-weight-normal); }
+
+/* Plan resource and hook rows (volumes, networks, hooks) share the service block rhythm. */
+.ui-diff-res { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); padding: var(--space-2-5) var(--diff-pad-x); }
+.ui-diff-res + .ui-diff-res, .ui-diff-res + .ui-diff-svc, .ui-diff-svc + .ui-diff-res { border-top: var(--border-width) solid var(--line-default); }
+.ui-diff-res-name { min-width: 0; overflow-wrap: anywhere; font-family: var(--font-family-code); font-size: var(--font-size-sm); }

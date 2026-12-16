@@ -84,6 +84,8 @@ async function main() {
   await expect(p).toHaveURL(base+destination);
  }
  const attemptPanel=p=>p.getByRole('region',{name:'Local lifecycle attempts'});
+const attemptRows=panel=>panel.locator('tbody tr.ui-row');
+async function expectAttempt(row,actor,outcome){await expect(row.locator('td').nth(1)).toContainText(outcome);await expect(row.locator('td').nth(2)).toHaveText(actor)}
   async function down(p){await p.getByRole('button',{name:'Down',exact:true}).click();await p.getByRole('dialog',{name:'Run down'}).getByRole('button',{name:'Confirm'}).click()}
   const ledgerPath=local('attempts/ledger.json');
   assert.equal((await api('POST','/api/stacks/',{name:planName,pkl_content:planSource})).status,201);
@@ -130,8 +132,8 @@ async function main() {
   await page.goto(base+stack);
   await down(page);await expect(page.locator('#action-status')).toHaveText('complete',{timeout:30000});
   await page.goto(base+stack+'?tab=history');
-  await expect(attemptPanel(page).locator('li')).toHaveCount(1);
-  await expect(attemptPanel(page).locator('li').first()).toContainText('operator · Returned without an error');
+  await expect(attemptRows(attemptPanel(page))).toHaveCount(1);
+  await expectAttempt(attemptRows(attemptPanel(page)).first(),'operator','Returned without an error');
   assert.equal((await page.request.post(base+'/api'+stack+'/down')).status(),403,'missing CSRF reached attempt admission');
   holdNext=true;await down(page);
   await expect.poll(()=>!!held,{timeout:30000}).toBe(true);
@@ -145,10 +147,10 @@ async function main() {
   assert.equal((await page.request.get(base+stack)).status(),503,'the interrupted workspace must remain fenced');
   await page.getByRole('link',{name:'Lifecycle attempts for '+name}).click();
   await expect(page).toHaveURL(base+stack+'/attempts');
-  const recovered=attemptPanel(page), rows=recovered.locator('li');
+  const recovered=attemptPanel(page), rows=attemptRows(recovered);
   await expect(rows).toHaveCount(2);
-  await expect(rows.nth(0)).toContainText('operator · Unknown — inspect the original target before retrying');
-  await expect(rows.nth(1)).toContainText('operator · Returned without an error');
+  await expectAttempt(rows.nth(0),'operator','Unknown — inspect the original target before retrying');
+  await expectAttempt(rows.nth(1),'operator','Returned without an error');
   await expect(recovered.getByRole('link',{name:/retry/i})).toHaveCount(0);
   await expect(recovered.locator('[hx-post]')).toHaveCount(0);
   assert.equal((await api('GET','/web'+stack+'/local-attempts')).status,403);
