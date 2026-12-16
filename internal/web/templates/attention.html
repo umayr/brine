@@ -1,0 +1,15 @@
+{{template "layout.html" .}}
+
+{{define "title"}}Needs attention — Brine{{end}}
+
+{{define "content"}}
+<div class="dash">
+  {{template "ui/crumbs" (dict "Items" .Crumbs)}}
+  <header class="ui-head"><h1 class="ui-head-title">Needs attention<span class="ui-head-count">{{len .Items}}</span></h1></header>
+  {{if .Items}}
+  {{template "ui/attention" (dict "Items" .Items "Summary" .Summary)}}
+  {{else}}
+  {{template "ui/attention-clear"}}
+  {{end}}
+</div>
+{{end}}

@@ -27,11 +27,11 @@ test('the Images pull dialog skips its invisible backdrop in the tab order', asy
   expect(pulls).toEqual([]);
 });
 
-test('image inventory table has a name independent of its scroll region', async ({ page }) => {
+test('image inventory table is named from its heading', async ({ page }) => {
   await page.goto(new URL('/images', baseURL).href);
-  const region = page.getByRole('region', { name: 'Images table, scroll horizontally for all columns and actions' });
-  await expect(region.getByRole('cell', { name: 'grafana/grafana:11.4', exact: true })).toBeVisible();
-  await expect(region.getByRole('table')).toHaveAccessibleName('Images');
+  const table = page.getByRole('table', { name: 'Images' });
+  await expect(table.getByRole('cell', { name: /^grafana\/grafana:11\.4/ })).toBeVisible();
+  await expect(table).toHaveAccessibleName('Images');
 });
 
 test('images inventory shows loading, empty and failed request states with retry', async ({ page }) => {
@@ -113,27 +113,20 @@ for (const failure of ['network', 'http']) {
   });
 }
 
-test('mobile image table supports keyboard scrolling and identifies removal target', async ({ page }, testInfo) => {
+test('mobile image cards identify their removal target without table scrolling', async ({ page }, testInfo) => {
   await page.setViewportSize({ width: 320, height: 850 });
   await page.goto(new URL('/images', baseURL).href);
-  const region = page.getByRole('region', { name: 'Images table, scroll horizontally for all columns and actions' });
-  await expect(page.getByText('Scroll horizontally to see all columns and actions.')).toBeVisible();
-  await expect(region).toContainText('grafana/grafana');
-  expect(await region.evaluate(el => el.scrollWidth > el.clientWidth)).toBe(true);
-  await region.focus();
-  for (let i = 0; i < 20; i++) await page.keyboard.press('ArrowRight');
-  await expect.poll(() => region.evaluate(el => el.scrollLeft)).toBeGreaterThan(0);
-  const row = region.locator('tbody tr').filter({ hasText: 'grafana/grafana' });
+  const row = page.locator('#images-body tr').filter({ hasText: 'grafana/grafana' });
+  await expect(row).toBeVisible();
+  await expect(page.locator('thead')).toBeHidden();
   const button = row.getByRole('button', { name: 'Remove' });
   await button.focus();
   await expect(button).toBeFocused();
   await expect.poll(async () => {
     const box = await button.boundingBox();
-    const view = await region.boundingBox();
-    return box.x >= view.x && box.x + box.width <= view.x + view.width + 1;
+    return box.x >= 0 && box.x + box.width <= 320;
   }).toBe(true);
-  await expect(button).toHaveAccessibleDescription(/.+/);
-  await expect(row.locator('.image-action-name')).toContainText('grafana/grafana');
+  await expect(button).toHaveAccessibleDescription(/grafana\/grafana/);
   await page.screenshot({ path: testInfo.outputPath('image-actions.png') });
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
 });

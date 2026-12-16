@@ -3,46 +3,48 @@
 {{define "title"}}Dashboard — Brine{{end}}
 
 {{define "content"}}
-<div class="desk-dashboard">
-  <header class="index-heading">
-    <div><span class="section-code">01 / WORKSPACE</span><h1>Dashboard</h1><p>What needs attention, what is running, and what changed.</p></div>
-    <a href="/stacks/new" class="ui-button ui-button-primary">New stack</a>
+<div class="dash">
+  <header class="ui-head">
+    <h1 class="ui-head-title">Dashboard</h1>
+    <span class="ui-head-spacer"></span>
+    <a href="/stacks/new" class="ui-button ui-button-primary ui-button-sm" data-palette-action="New stack">{{icon "plus"}}<span>New stack</span></a>
   </header>
 
-  <section class="desk-attention{{if not .Attention}} desk-attention-clear{{end}}" aria-labelledby="attention-heading">
-    <header><div><span class="section-code">OPERATOR QUEUE</span><h2 id="attention-heading">Needs attention</h2></div><strong>{{printf "%02d" (len .Attention)}} <small>open</small></strong></header>
-    {{if .Attention}}
-    <ul class="desk-dispatch">
-      {{range .Attention}}<li><span aria-hidden="true">◇</span><div><p class="desk-signal">{{.Label}}</p><strong>{{.Subject}}</strong><p>{{.Detail}}</p><a class="ui-button desk-alert-action" href="{{.URL}}" aria-label="{{.Action}}: {{.Subject}}">{{.Action}} <span aria-hidden="true">→</span></a></div></li>{{end}}
-    </ul>
-    {{else}}<p>No issues flagged by the current inventory checks. This is not a health check.</p>{{end}}
-  </section>
+  {{if .Attention}}
+  {{template "ui/attention" (dict "Items" .Attention "Summary" .Summary "Limit" .AttentionLimit "More" .AttentionMore "MoreHref" "/attention")}}
+  {{else}}
+  {{template "ui/attention-clear"}}
+  {{end}}
 
-  <section aria-labelledby="desk-inventory-heading">
-    <h2 id="desk-inventory-heading">Inventory</h2>
-    <p>Stacks are configured sources. Container and image counts are from the local engine.{{if .RemoteEnabled}} Open Remote hosts to read inventory from a selected target; these counts do not summarize the fleet.{{end}}</p>
-    <div class="desk-inventory">
-      <a href="/stacks"><span>Stacks</span><strong>{{if .StacksUnavailable}}—{{else}}{{printf "%02d" .Stats.Stacks}}{{end}}</strong><small>{{if .StacksUnavailable}}Unavailable{{else}}Configured{{end}}</small></a>
-      <a href="/containers"><span>Containers</span><strong>{{if .ContainersUnavailable}}—{{else}}{{printf "%02d / %02d" .Stats.Running .Stats.Containers}}{{end}}</strong><small>{{if .ContainersUnavailable}}Inventory unavailable{{else}}Running / total{{end}}</small></a>
-      <a href="/images"><span>Images</span><strong>{{if .ImagesUnavailable}}—{{else}}{{printf "%02d" .Stats.Images}}{{end}}</strong><small>{{if .ImagesUnavailable}}Inventory unavailable{{else}}Reported by engine{{end}}</small></a>
-      {{if .RemoteEnabled}}<a href="/remote"><span>Remote hosts</span><strong aria-hidden="true">↗</strong><small>Open host registry</small></a>{{end}}
-    </div>
-  </section>
+  <nav class="dash-summary" aria-label="Inventory summary">
+    <a href="/stacks">{{if .StacksUnavailable}}<b>—</b> stacks <span class="dash-unavailable">unavailable</span>{{else}}<b>{{.Stats.Stacks}}</b> {{if eq .Stats.Stacks 1}}stack{{else}}stacks{{end}}{{end}}</a>
+    <a href="/containers">{{if .ContainersUnavailable}}<b>—</b> containers <span class="dash-unavailable">unavailable</span>{{else}}<b>{{.Stats.Running}}/{{.Stats.Containers}}</b> containers running{{end}}</a>
+    <a href="/images">{{if .ImagesUnavailable}}<b>—</b> images <span class="dash-unavailable">unavailable</span>{{else}}<b>{{.Stats.Images}}</b> {{if eq .Stats.Images 1}}image{{else}}images{{end}}{{end}}</a>
+    {{if .RemoteEnabled}}<a href="/remote"><b>Targets</b></a>{{end}}
+  </nav>
+  <p class="dash-note">Container and image counts are from the local engine.{{if .RemoteEnabled}} Open Remote hosts to read inventory from a selected target; these counts do not summarize the fleet.{{end}}</p>
 
-  <section aria-labelledby="desk-operations-heading">
-    <h2 id="desk-operations-heading">Recent operations</h2>
-    <p>Operator requests and their recorded outcomes, not inventory refreshes or container events.</p>
-    <p class="desk-empty">An aggregate request history is not available for this workspace. Check operation results on the stack where the request was made. <a href="/stacks">Open stacks</a></p>
-  </section>
+  {{if and (not .StacksUnavailable) (not .Stats.Stacks)}}
+  {{template "ui/empty" (dict "Title" "No stacks yet" "Icon" "layers" "Text" "Create a stack from Pkl or a Git repository to see it here." "ActionLabel" "New stack" "ActionHref" "/stacks/new")}}
+  {{end}}
 
-  <section class="desk-observations" aria-labelledby="desk-observed-heading">
-    <h2 id="desk-observed-heading">Last observed</h2>
-    {{if .Observations}}
-    <dl><div><dt>Target</dt><dd>Local engine · {{.RuntimeEngine}}</dd></div>
-    {{range .Observations}}<div><dt>{{.Name}}</dt><dd><time data-relative datetime="{{.At.Format "2006-01-02T15:04:05Z07:00"}}">{{.At.UTC.Format "2006-01-02 15:04:05 UTC"}}</time><span class="exact-time" hidden>{{.At.UTC.Format "2006-01-02 15:04:05 UTC"}}</span></dd></div>{{end}}
-    </dl>
-    <p>Successful inventory reads on this page load, not a health check. Stacks are read from local configuration.</p>
-    {{else}}<p>No current observations. None of the inventory checks succeeded.</p>{{end}}
+  {{if .Recent}}
+  <section aria-labelledby="dash-recent-heading">
+    <h2 class="ui-section-title" id="dash-recent-heading">Recent lifecycle attempts</h2>
+    <table class="ui-table ui-table-cards" aria-labelledby="dash-recent-heading">
+      <thead><tr><th>When</th><th>Operation</th><th>Stack</th><th>By</th><th>Outcome</th></tr></thead>
+      <tbody>
+        {{range .Recent}}<tr class="ui-row" data-row data-href="/stacks/{{.Stack}}/attempts">
+          <td class="ui-cell-muted"><time data-relative datetime="{{.At.Format "2006-01-02T15:04:05Z07:00"}}">{{.At.UTC.Format "2006-01-02 15:04:05 UTC"}}</time><span class="exact-time" hidden>{{.At.UTC.Format "2006-01-02 15:04:05 UTC"}}</span></td>
+          <td class="ui-cell-name">{{.Action}}</td>
+          <td data-l="Stack"><a href="/stacks/{{.Stack}}">{{.Stack}}</a></td>
+          <td class="ui-cell-muted" data-l="By"><bdi>{{.Actor}}</bdi></td>
+          <td class="ui-cell-state">{{template "ui/badge" (dict "Tone" .Tone "Label" .Outcome)}}</td>
+        </tr>{{end}}
+      </tbody>
+    </table>
+    <p class="dash-note">Brine's observations of local launches, not Dill receipts or current target health.</p>
   </section>
+  {{end}}
 </div>
 {{end}}

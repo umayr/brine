@@ -1,0 +1,483 @@
+package web
+
+import (
+	"fmt"
+	"net/http"
+	"net/url"
+	"sort"
+	"strings"
+	"time"
+
+	"github.com/umayr/brine/internal/auth"
+	"github.com/umayr/brine/internal/engine"
+	"github.com/umayr/brine/internal/localattempts"
+	"github.com/umayr/brine/internal/store"
+	"github.com/umayr/brine/internal/webhooks"
+)
+
+// Attention severities. Unknown is its own severity: it is never counted as failed
+// and never as fine.
+const (
+	attentionErr     = "err"
+	attentionUnknown = "unknown"
+	attentionWarn    = "warn"
+)
+
+// attentionItem is one row of the "needs attention" queue. Reason is text the
+// system reported (engine status, sync error, delivery error), not Brine's guess.
+type attentionItem struct {
+	Sev, Title, Kind, Reason, Meta string
+	Href, Action                   string
+	At                             time.Time // zero when no event time was reported
+	AtLabel                        string    // prefix for At, e.g. "last sync"
+}
+
+func severityRank(sev string) int {
+	switch sev {
+	case attentionErr:
+		return 0
+	case attentionUnknown:
+		return 1
+	}
+	return 2
+}
+
+type attentionSummary struct{ Err, Unknown, Warn int }
+
+func summarizeAttention(items []attentionItem) attentionSummary {
+	var s attentionSummary
+	for _, item := range items {
+		switch item.Sev {
+		case attentionErr:
+			s.Err++
+		case attentionUnknown:
+			s.Unknown++
+		default:
+			s.Warn++
+		}
+	}
+	return s
+}
+
+// stackAttempt is one recorded local lifecycle attempt.
+type stackAttempt struct {
+	Stack  string
+	Record localattempts.Record
+}
+
+// secretOutcome is the newest recorded secret deployment or retirement of a stack.
+type secretOutcome struct {
+	Stack, Kind, Status string
+	At                  time.Time
+}
+
+// hookOutcome is one webhook delivery as persisted.
+type hookOutcome struct {
+	Endpoint, Status, ErrorCategory string
+	Attempts, HTTPStatus            int
+	At                              time.Time
+}
+
+// attentionInput is everything the queue is built from. Each source reports its own
+// unavailability so one unreadable source never hides, or fakes, another.
+type attentionInput struct {
+	Now time.Time
+
+	StacksUnavailable, ContainersUnavailable, ImagesUnavailable bool
+	Stacks                                                      []*store.Stack
+	Containers                                                  []engine.ContainerInfo
+
+	Attempts            []stackAttempt
+	AttemptsUnavailable bool
+	PendingAfter        time.Duration // an unfinished attempt older than this is an unknown outcome
+
+	Secrets            []secretOutcome
+	SecretsUnavailable bool
+
+	Hooks            []hookOutcome
+	HooksUnavailable bool
+}
+
+func stackHref(name string) string { return "/stacks/" + url.PathEscape(name) }
+
+// buildAttention turns the observed signals into the severity-ordered queue.
+func buildAttention(in attentionInput) []attentionItem {
+	var items []attentionItem
+	add := func(item attentionItem) { items = append(items, item) }
+
+	for _, src := range []struct {
+		unavailable bool
+		name, route string
+	}{{in.StacksUnavailable, "Stacks", "/stacks"}, {in.ContainersUnavailable, "Containers", "/containers"}, {in.ImagesUnavailable, "Images", "/images"}} {
+		if src.unavailable {
+			add(attentionItem{Sev: attentionErr, Title: src.name, Kind: "Inventory unavailable", Reason: "No current inventory was returned.",
+				Href: src.route, Action: "Open", At: in.Now})
+		}
+	}
+
+	if !in.ContainersUnavailable {
+		known := map[string]bool{}
+		for _, s := range in.Stacks {
+			known[s.Name] = true
+		}
+		type stackProblems struct {
+			problems     []containerProblem
+			running, all int
+		}
+		byStack := map[string]*stackProblems{}
+		var stackOrder []string
+		for _, c := range in.Containers {
+			managedKnown := c.Stack != "" && known[c.Stack]
+			if managedKnown {
+				sp := byStack[c.Stack]
+				if sp == nil {
+					sp = &stackProblems{}
+					byStack[c.Stack] = sp
+					stackOrder = append(stackOrder, c.Stack)
+				}
+				sp.all++
+				if c.State == "running" {
+					sp.running++
+				}
+			}
+			p, ok := problemOf(c)
+			if !ok {
+				continue
+			}
+			if managedKnown {
+				byStack[c.Stack].problems = append(byStack[c.Stack].problems, p)
+				continue
+			}
+			add(attentionItem{Sev: p.Sev, Title: c.Name, Kind: p.Kind, Reason: c.Status, Meta: c.Image,
+				Href: "/containers/" + url.PathEscape(c.ID), Action: "Inspect"})
+		}
+		for _, name := range stackOrder {
+			sp := byStack[name]
+			if len(sp.problems) == 0 {
+				continue
+			}
+			worst := sp.problems[0]
+			for _, p := range sp.problems[1:] {
+				if severityRank(p.Sev) < severityRank(worst.Sev) {
+					worst = p
+				}
+			}
+			reason := worst.Name + ": " + worst.Status
+			if n := len(sp.problems) - 1; n > 0 {
+				reason += fmt.Sprintf(" (+%d more)", n)
+			}
+			kind := "Degraded"
+			if sp.running == 0 {
+				kind = "Not running"
+			}
+			add(attentionItem{Sev: worst.Sev, Title: name, Kind: kind, Reason: reason,
+				Meta: fmt.Sprintf("%d/%d running", sp.running, sp.all), Href: stackHref(name), Action: "Open"})
+		}
+	}
+
+	for _, s := range in.Stacks {
+		if s.Git == nil || s.Git.SyncError == "" {
+			continue
+		}
+		item := attentionItem{Sev: attentionWarn, Title: s.Name, Kind: "Git sync failed", Reason: s.Git.SyncError, Href: stackHref(s.Name), Action: "Open"}
+		if s.Git.LastSyncAt != nil && !s.Git.LastSyncAt.IsZero() {
+			item.At, item.AtLabel = *s.Git.LastSyncAt, "last sync"
+		}
+		add(item)
+	}
+
+	latest := map[string]stackAttempt{}
+	for _, a := range in.Attempts {
+		if cur, ok := latest[a.Stack]; !ok || a.Record.StartedAt.After(cur.Record.StartedAt) {
+			latest[a.Stack] = a
+		}
+	}
+	for _, a := range latest {
+		r := a.Record
+		at := r.StartedAt
+		if !r.FinishedAt.IsZero() {
+			at = r.FinishedAt
+		}
+		item := attentionItem{Title: a.Stack, Href: stackHref(a.Stack) + "/attempts", Action: "Inspect", At: at,
+			Meta: capitalize(r.Input.Action) + " · " + r.Input.Actor}
+		switch r.State {
+		case localattempts.ReturnedError:
+			item.Sev, item.Kind, item.Reason = attentionErr, capitalize(r.Input.Action)+" returned an error", "The attempt returned an error. Effects may be partial; inspect the target before retrying."
+		case localattempts.Unknown:
+			item.Sev, item.Kind, item.Reason = attentionUnknown, capitalize(r.Input.Action)+" outcome unknown", "No terminal outcome was recorded. Inspect the target before retrying."
+		case localattempts.Pending:
+			if in.Now.Sub(r.StartedAt) <= in.PendingAfter {
+				continue // plausibly still running
+			}
+			item.Sev, item.Kind, item.Reason = attentionUnknown, capitalize(r.Input.Action)+" outcome unknown", "The attempt started but no outcome was recorded. Inspect the target before retrying."
+		default:
+			continue
+		}
+		add(item)
+	}
+	if in.AttemptsUnavailable {
+		add(attentionItem{Sev: attentionUnknown, Title: "Local attempt history", Kind: "Unavailable", Reason: "Recorded lifecycle outcomes could not be read, so none can be assumed fine.", Href: "/stacks", Action: "Open", At: in.Now})
+	}
+
+	newestSecret := map[string]secretOutcome{}
+	for _, o := range in.Secrets {
+		if cur, ok := newestSecret[o.Stack]; !ok || o.At.After(cur.At) {
+			newestSecret[o.Stack] = o
+		}
+	}
+	for stack, o := range newestSecret {
+		item := attentionItem{Title: stack, Href: "/settings/secrets", Action: "Inspect", At: o.At, Meta: o.Kind}
+		switch o.Status {
+		case "unknown":
+			item.Sev, item.Kind, item.Reason = attentionUnknown, o.Kind+" outcome unknown", "No terminal outcome was recorded. Inspect the target before retrying."
+		case "failed":
+			item.Sev, item.Kind, item.Reason = attentionErr, o.Kind+" failed", "The deployment reported a failure."
+		default:
+			continue
+		}
+		add(item)
+	}
+	if in.SecretsUnavailable {
+		add(attentionItem{Sev: attentionUnknown, Title: "Secret deployment history", Kind: "Unavailable", Reason: "Recorded secret outcomes could not be read, so none can be assumed fine.", Href: "/settings/secrets", Action: "Open", At: in.Now})
+	}
+
+	newestHook := map[string]hookOutcome{}
+	for _, o := range in.Hooks {
+		if cur, ok := newestHook[o.Endpoint]; !ok || o.At.After(cur.At) {
+			newestHook[o.Endpoint] = o
+		}
+	}
+	for endpoint, o := range newestHook {
+		reason := o.ErrorCategory
+		if o.HTTPStatus != 0 {
+			reason = fmt.Sprintf("HTTP %d", o.HTTPStatus)
+			if o.ErrorCategory != "" {
+				reason += " · " + o.ErrorCategory
+			}
+		}
+		item := attentionItem{Sev: attentionWarn, Title: endpoint, Reason: reason, Href: "/settings/webhooks", Action: "Open", At: o.At}
+		switch {
+		case o.Status == "exhausted":
+			item.Kind = "Webhook delivery failed"
+			item.Meta = fmt.Sprintf("%d attempts", o.Attempts)
+		case o.Status == "pending" && o.Attempts > 0 && reason != "":
+			item.Kind = "Webhook retrying"
+			item.Meta = fmt.Sprintf("attempt %d", o.Attempts)
+		default:
+			continue
+		}
+		if item.Reason == "" {
+			item.Reason = "No delivery detail was recorded."
+		}
+		add(item)
+	}
+	if in.HooksUnavailable {
+		add(attentionItem{Sev: attentionUnknown, Title: "Webhook delivery history", Kind: "Unavailable", Reason: "Recorded deliveries could not be read, so none can be assumed fine.", Href: "/settings/webhooks", Action: "Open", At: in.Now})
+	}
+
+	// Most severe first, then newest. Items without a reported time follow the dated
+	// ones of the same severity; ties keep a stable order.
+	sort.SliceStable(items, func(i, j int) bool {
+		a, b := items[i], items[j]
+		if ra, rb := severityRank(a.Sev), severityRank(b.Sev); ra != rb {
+			return ra < rb
+		}
+		if a.At.IsZero() != b.At.IsZero() {
+			return !a.At.IsZero()
+		}
+		if !a.At.Equal(b.At) {
+			return a.At.After(b.At)
+		}
+		return a.Title < b.Title
+	})
+	return items
+}
+
+type containerProblem struct {
+	Sev, Kind, Name, Status string
+}
+
+// problemOf reports whether a container belongs in the queue. An unmanaged container
+// that exited 0 is not a problem; a managed one that is not running is shown as an
+// observed state, not as a verdict.
+func problemOf(c engine.ContainerInfo) (containerProblem, bool) {
+	cl := classifyContainer(c)
+	p := containerProblem{Name: c.Name, Status: c.Status}
+	switch {
+	case cl.Class == "failed":
+		p.Sev, p.Kind = attentionErr, cl.Label
+	case cl.Class == "restarting" || cl.Class == "unhealthy":
+		p.Sev, p.Kind = attentionWarn, cl.Label
+	case c.State == "exited" && cl.Class == "unknown":
+		p.Sev, p.Kind = attentionUnknown, "Exit code unknown"
+	case c.State == "exited" && c.Stack != "":
+		p.Sev, p.Kind = attentionWarn, "Exited"
+	case cl.Class == "unknown" && (c.State == "unknown" || c.State == "unreachable"):
+		p.Sev, p.Kind = attentionUnknown, "State unknown"
+	default:
+		return p, false
+	}
+	return p, true
+}
+
+// recentAttempt is one row of the dashboard's recent section.
+type recentAttempt struct {
+	Stack, Action, Actor, Tone, Outcome string
+	At                                  time.Time
+}
+
+func recentAttempts(attempts []stackAttempt, now time.Time, pendingAfter time.Duration, limit int) []recentAttempt {
+	sorted := append([]stackAttempt(nil), attempts...)
+	sort.SliceStable(sorted, func(i, j int) bool { return sorted[i].Record.StartedAt.After(sorted[j].Record.StartedAt) })
+	var out []recentAttempt
+	for _, a := range sorted {
+		if len(out) == limit {
+			break
+		}
+		r := a.Record
+		row := recentAttempt{Stack: a.Stack, Action: capitalize(r.Input.Action), Actor: r.Input.Actor, At: r.StartedAt}
+		switch r.State {
+		case localattempts.ReturnedOK:
+			row.Tone, row.Outcome = "ok", "Returned without an error"
+		case localattempts.ReturnedError:
+			row.Tone, row.Outcome = "err", "Returned an error"
+		case localattempts.Pending:
+			if now.Sub(r.StartedAt) <= pendingAfter {
+				row.Tone, row.Outcome = "run", "In progress"
+			} else {
+				row.Tone, row.Outcome = "unknown", "Outcome unknown"
+			}
+		default:
+			row.Tone, row.Outcome = "unknown", "Outcome unknown"
+		}
+		out = append(out, row)
+	}
+	return out
+}
+
+// attentionSnapshot is one read of every source the dashboard and the header pill use.
+type attentionSnapshot struct {
+	Stacks     []*store.Stack
+	Containers []engine.ContainerInfo
+	Images     []engine.ImageInfo
+	Input      attentionInput
+	Items      []attentionItem
+	Recent     []recentAttempt
+}
+
+// readAttention reads the sources and builds the queue. Recorded outcomes need an
+// interactive browser session, as on their own pages; without one they are not read
+// and not reported.
+func (h *Handler) readAttention(r *http.Request) attentionSnapshot {
+	snap := attentionSnapshot{}
+	in := attentionInput{Now: time.Now().UTC(), PendingAfter: 15 * time.Minute}
+	if h.deployTimeout > 0 {
+		in.PendingAfter = h.deployTimeout + time.Minute
+	}
+	var err error
+	if h.store != nil {
+		snap.Stacks, err = h.store.List()
+		in.StacksUnavailable = err != nil
+	}
+	if h.agent != nil {
+		snap.Containers, err = h.agent.Engine().ListContainers(r.Context())
+		in.ContainersUnavailable = err != nil
+		snap.Images, err = h.agent.Engine().ListImages(r.Context())
+		in.ImagesUnavailable = err != nil
+	}
+	if in.StacksUnavailable {
+		snap.Stacks = nil
+	}
+	if in.ContainersUnavailable {
+		snap.Containers = nil
+	}
+	in.Stacks, in.Containers = snap.Stacks, snap.Containers
+
+	if h.auth != nil && auth.CookieAuthenticated(r) {
+		if _, release, ok := h.auth.SessionContext(r); ok {
+			defer release()
+			if h.localAttempts != nil && !in.StacksUnavailable {
+				for _, st := range snap.Stacks {
+					rows, err := h.localAttempts.List(st.Name, st.CreatedAt)
+					if err != nil {
+						in.AttemptsUnavailable = true
+						continue
+					}
+					for _, rec := range rows {
+						in.Attempts = append(in.Attempts, stackAttempt{Stack: st.Name, Record: rec})
+					}
+				}
+			}
+			if h.broker != nil && h.broker.Enabled() && h.broker.State != nil && !in.StacksUnavailable {
+				for _, st := range snap.Stacks {
+					rows, unavailable := h.brokerHistory(st.Name)
+					if unavailable {
+						in.SecretsUnavailable = true
+						continue
+					}
+					for _, row := range rows {
+						if strings.HasPrefix(row.Kind, "Secret ") {
+							in.Secrets = append(in.Secrets, secretOutcome{Stack: st.Name, Kind: row.Kind, Status: row.Status, At: row.At})
+						}
+					}
+				}
+			}
+		}
+	}
+	if h.webhooks != nil {
+		endpoints, err := h.webhooks.Endpoints(r.Context())
+		var deliveries []webhooks.Delivery
+		if err == nil {
+			deliveries, err = h.webhooks.Deliveries(r.Context(), "")
+		}
+		if err != nil {
+			in.HooksUnavailable = true
+		} else {
+			names := map[string]string{}
+			for _, ep := range endpoints {
+				names[ep.ID] = ep.Name
+			}
+			for _, d := range deliveries {
+				name, ok := names[d.EndpointID]
+				if !ok {
+					continue
+				}
+				in.Hooks = append(in.Hooks, hookOutcome{Endpoint: name, Status: d.Status, Attempts: d.Attempts, HTTPStatus: d.HTTPStatus, ErrorCategory: d.ErrorCategory, At: d.UpdatedAt})
+			}
+		}
+	}
+
+	snap.Input = in
+	snap.Items = buildAttention(in)
+	snap.Recent = recentAttempts(in.Attempts, in.Now, in.PendingAfter, 5)
+	return snap
+}
+
+type attentionPageData struct {
+	pageData
+	Crumbs  []Crumb
+	Items   []attentionItem
+	Summary attentionSummary
+}
+
+// attentionPage lists every item in the queue.
+func (h *Handler) attentionPage(w http.ResponseWriter, r *http.Request) {
+	snap := h.readAttention(r)
+	h.render(w, r, "attention.html", &attentionPageData{
+		pageData: pageData{Page: "dashboard", ParentHref: "/"},
+		Crumbs:   []Crumb{{Label: "Dashboard", Href: "/"}, {Label: "Needs attention"}},
+		Items:    snap.Items, Summary: summarizeAttention(snap.Items),
+	})
+}
+
+// attentionCount serves the header pill fragment. It is read lazily after page load so
+// no page render waits on it. A failed request leaves the previous pill in place; the
+// fragment never reports zero for a read that did not happen.
+func (h *Handler) attentionCount(w http.ResponseWriter, r *http.Request) {
+	w.Header().Set("Cache-Control", "no-store")
+	snap := h.readAttention(r)
+	h.renderPartial(w, r, "attention-pill", struct {
+		Count int
+		Err   bool
+	}{len(snap.Items), summarizeAttention(snap.Items).Err > 0})
+}

@@ -43,6 +43,7 @@ func main() {
 	syntheticStaging := flag.Bool("synthetic-staging", false, "enable disposable fake local snapshot staging fixture")
 	syntheticWebhooks := flag.Bool("synthetic-webhooks", false, "enable disposable webhook management fixture; never sends HTTP or runs actions")
 	syntheticSecrets := flag.Bool("synthetic-secrets", false, "enable reference-only broker UI fixtures; requires --auth; never acquires values or deploys")
+	scenario := flag.String("scenario", "", "inventory scenario: clear, busy, unavailable or many (default: the standard four containers)")
 	flag.Parse()
 	if *syntheticSecrets && !*withAuth {
 		log.Fatal("synthetic secrets requires --auth")
@@ -83,7 +84,7 @@ func main() {
 		log.Fatal(err)
 	}
 	fixtureStacks := &fixtureStore{StackStore: st, LocalEditorWorkspace: st}
-	eng := &fixtureEngine{}
+	eng := &fixtureEngine{scenario: *scenario}
 	// Serve one populated stack inventory through the real read-only handler.
 	// The stub cannot invoke Dill or contact an engine; all other invocations fail.
 	homepage, err := st.Get("homepage")
@@ -270,7 +271,7 @@ func (s *fixtureStore) List() ([]*store.Stack, error) {
 	return stacks, err
 }
 
-type fixtureEngine struct{}
+type fixtureEngine struct{ scenario string }
 
 var containers = []engine.ContainerInfo{
 	{ID: "a1111111111111111111111111111111", Name: "grafana", Image: "grafana/grafana:11.4", State: "running", Status: "Up 3 days", Ports: []string{"3000:3000"}, Stack: "observability", Labels: map[string]string{"dill.stack": "observability"}},
@@ -279,11 +280,61 @@ var containers = []engine.ContainerInfo{
 	{ID: "d4444444444444444444444444444444", Name: "homepage", Image: "ghcr.io/gethomepage/homepage:latest", State: "running", Status: "Up 1 day", Ports: []string{"8080:3000"}, Stack: "homepage", Labels: map[string]string{"dill.stack": "homepage"}},
 }
 
-func (*fixtureEngine) ListContainers(context.Context) ([]engine.ContainerInfo, error) {
-	return containers, nil
+// scenarioContainers returns the synthetic inventory for the dashboard and list
+// scenarios. The default keeps the standard four containers every other spec uses.
+func scenarioContainers(scenario string) []engine.ContainerInfo {
+	unhealthy := "unhealthy"
+	managed := func(id, name, stack, state, status string) engine.ContainerInfo {
+		return engine.ContainerInfo{ID: id + strings.Repeat("0", 32-len(id)), Name: name, Image: "example/" + name + ":1", State: state, Status: status, Stack: stack, Labels: map[string]string{"dill.stack": stack}}
+	}
+	loose := func(id, name, state, status string) engine.ContainerInfo {
+		return engine.ContainerInfo{ID: id + strings.Repeat("0", 32-len(id)), Name: name, Image: "example/" + name + ":1", State: state, Status: status}
+	}
+	switch scenario {
+	case "clear":
+		out := append([]engine.ContainerInfo(nil), containers...)
+		out[2].State, out[2].Status = "running", "Up 2 hours"
+		return out
+	case "busy":
+		loki := managed("e5", "loki", "observability", "running", "Up 3 days (unhealthy)")
+		loki.HealthStatus = &unhealthy
+		worker := loose("f6", "worker", "running", "Up 1 hour (unhealthy)")
+		worker.HealthStatus = &unhealthy
+		return []engine.ContainerInfo{
+			containers[0],
+			managed("b2", "prometheus", "observability", "exited", "Exited (137) 18 minutes ago"),
+			loki,
+			managed("c3", "jellyfin", "media", "exited", "Exited (0) 2 hours ago"),
+			managed("c4", "sonarr", "media", "restarting", "Restarting (1) 5 seconds ago"),
+			containers[3],
+			loose("a1", "adhoc-job", "exited", "Exited (0) 4 hours ago"),
+			loose("a2", "old-cron", "exited", "Exited (1) 3 days ago"),
+			loose("a3", "scratch", "dead", "Dead"),
+			loose("a4", "mystery", "exited", "Exited"),
+			loose("a5", "edge", "unknown", "Engine did not report a state"),
+			worker,
+			loose("a6", "queue", "restarting", "Restarting (2) 9 seconds ago"),
+		}
+	case "many":
+		out := make([]engine.ContainerInfo, 0, 60)
+		for i := 1; i <= 55; i++ {
+			out = append(out, loose(fmt.Sprintf("%02x", i), fmt.Sprintf("svc-%02d", i), "running", "Up 3 days"))
+		}
+		out = append(out, loose("c1", "job-a", "exited", "Exited (0) 1 hour ago"), loose("c2", "job-b", "exited", "Exited (0) 2 hours ago"),
+			loose("c3", "job-c", "exited", "Exited (0) 3 hours ago"), loose("d1", "crashed-a", "exited", "Exited (1) 1 hour ago"), loose("d2", "crashed-b", "exited", "Exited (2) 2 hours ago"))
+		return out
+	}
+	return containers
 }
-func (*fixtureEngine) InspectContainer(_ context.Context, id string) (*engine.ContainerInfo, error) {
-	for _, c := range containers {
+
+func (f *fixtureEngine) ListContainers(context.Context) ([]engine.ContainerInfo, error) {
+	if f.scenario == "unavailable" {
+		return nil, fmt.Errorf("fixture engine unavailable")
+	}
+	return scenarioContainers(f.scenario), nil
+}
+func (f *fixtureEngine) InspectContainer(_ context.Context, id string) (*engine.ContainerInfo, error) {
+	for _, c := range scenarioContainers(f.scenario) {
 		if c.ID == id || c.Name == id {
 			switch c.Name {
 			case "grafana":
@@ -312,7 +363,10 @@ func (*fixtureEngine) ReadResourceInventory(context.Context) engine.ResourceInve
 	}
 }
 
-func (*fixtureEngine) ListImages(context.Context) ([]engine.ImageInfo, error) {
+func (f *fixtureEngine) ListImages(context.Context) ([]engine.ImageInfo, error) {
+	if f.scenario == "unavailable" {
+		return nil, fmt.Errorf("fixture engine unavailable")
+	}
 	created := time.Date(2025, 1, 15, 12, 0, 0, 0, time.UTC)
 	return []engine.ImageInfo{{ID: "sha256:aaaaaaaaaaaaaaaa", Tags: []string{"grafana/grafana:11.4"}, Size: 425000000, Created: created}, {ID: "sha256:bbbbbbbbbbbbbbbb", Tags: []string{"prom/prometheus:v3.0"}, Size: 285000000, Created: created}, {ID: "sha256:cccccccccccccccc", Tags: []string{"jellyfin/jellyfin:10.10"}, Size: 510000000, Created: created}}, nil
 }

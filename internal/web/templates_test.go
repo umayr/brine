@@ -90,12 +90,12 @@ func TestImageRowsUntagged(t *testing.T) {
 	if err != nil {
 		t.Fatalf("parseTemplates: %v", err)
 	}
-	data := []engine.ImageInfo{{
+	data := imageRowsData{Images: []imageRow{{ImageInfo: engine.ImageInfo{
 		ID:      "abcdef123456",
 		Tags:    nil,
 		Size:    1024,
 		Created: time.Now(),
-	}}
+	}}}}
 	var buf bytes.Buffer
 	if err := ts.partials["image-rows"].Execute(&buf, data); err != nil {
 		t.Fatalf("image-rows with untagged image: %v", err)

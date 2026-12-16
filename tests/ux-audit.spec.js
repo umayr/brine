@@ -71,15 +71,6 @@ test('stack editor, new stack and snippets pages have a level-one heading', asyn
   }
 });
 
-test('dashboard observations use relative times with the exact time on focus', async ({ page }) => {
-  await page.goto(new URL('/', base).href);
-  const stamp = page.getByRole('region', { name: 'Last observed' }).locator('time[data-relative]').first();
-  await expect(stamp).toHaveText(/ago|in |just now/);
-  await expect(stamp).toHaveAttribute('title', /UTC/);
-  await stamp.focus();
-  await expect(stamp.locator('+ .exact-time')).toBeVisible();
-});
-
 test.describe('authenticated shell', () => {
   test.skip(!authBase || !password, 'Requires a disposable authenticated fixture');
   for (const width of [390, 1440]) {

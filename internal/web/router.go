@@ -63,6 +63,7 @@ func Mount(r chi.Router, h *Handler, timeouts httpx.Timeouts) {
 
 		// Full-page routes
 		r.Get("/", h.dashboard)
+		r.Get("/attention", h.attentionPage)
 		r.Get("/settings", h.settingsAppearance)
 		r.Get("/settings/secrets", h.brokerSettings)
 		r.Post("/stacks/{name}/secrets", h.saveSecretBinding)
@@ -95,6 +96,8 @@ func Mount(r chi.Router, h *Handler, timeouts httpx.Timeouts) {
 		r.Route("/web", func(r chi.Router) {
 			// Command palette data (read-only JSON)
 			r.Get("/palette", h.palette)
+			// Header attention pill (read-only fragment)
+			r.Get("/attention/count", h.attentionCount)
 
 			// Stack partials
 			r.Get("/stacks", h.stackInventory)

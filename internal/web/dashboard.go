@@ -1,44 +1,54 @@
 package web
 
-import (
-	"net/http"
-	"net/url"
-	"time"
-)
+import "net/http"
+
+type dashboardData struct {
+	pageData
+	Stats                 dashboardStats
+	Attention             []attentionItem
+	AttentionLimit        int
+	Summary               attentionSummary
+	Recent                []recentAttempt
+	StacksUnavailable     bool
+	ContainersUnavailable bool
+	ImagesUnavailable     bool
+}
+
+type dashboardStats struct {
+	Stacks     int
+	Containers int
+	Running    int
+	Images     int
+}
+
+// AttentionMore is how many queue items the panel leaves for the full list.
+func (d dashboardData) AttentionMore() int {
+	if n := len(d.Attention) - d.AttentionLimit; n > 0 {
+		return n
+	}
+	return 0
+}
+
+// attentionPanelLimit is how many items the dashboard shows before "show all".
+const attentionPanelLimit = 6
 
 func (h *Handler) dashboard(w http.ResponseWriter, r *http.Request) {
-	data := dashboardData{pageData: pageData{Page: "dashboard"}}
-	observe := func(name string, err error, route string) {
-		if err != nil {
-			data.Attention = append(data.Attention, dashboardAlert{"Inventory unavailable", name, "No current inventory was returned.", route, "Open " + name})
-			return
-		}
-		data.Observations = append(data.Observations, dashboardObservation{name, time.Now().UTC()})
+	snap := h.readAttention(r)
+	in := snap.Input
+	data := dashboardData{
+		pageData:              pageData{Page: "dashboard"},
+		Attention:             snap.Items,
+		AttentionLimit:        attentionPanelLimit,
+		Summary:               summarizeAttention(snap.Items),
+		Recent:                snap.Recent,
+		StacksUnavailable:     in.StacksUnavailable,
+		ContainersUnavailable: in.ContainersUnavailable,
+		ImagesUnavailable:     in.ImagesUnavailable,
+		Stats:                 dashboardStats{Stacks: len(snap.Stacks), Containers: len(snap.Containers), Images: len(snap.Images)},
 	}
-
-	stacks, stackErr := h.store.List()
-	observe("Stacks", stackErr, "/stacks")
-	containers, containerErr := h.agent.Engine().ListContainers(r.Context())
-	observe("Containers", containerErr, "/containers")
-	images, imageErr := h.agent.Engine().ListImages(r.Context())
-	observe("Images", imageErr, "/images")
-
-	data.StacksUnavailable = stackErr != nil
-	data.ContainersUnavailable = containerErr != nil
-	data.ImagesUnavailable = imageErr != nil
-	data.Stats = dashboardStats{Stacks: len(stacks), Containers: len(containers), Images: len(images)}
-	if containerErr == nil {
-		for _, c := range containers {
-			switch c.State {
-			case "running":
-				data.Stats.Running++
-			case "exited", "dead", "restarting":
-				// Report observed state, not service health or an unexpected exit.
-				// An unmanaged exited container may be an intentionally finished job.
-				if c.Stack != "" || c.State != "exited" {
-					data.Attention = append(data.Attention, dashboardAlert{"Container " + c.State, c.Name, c.Status, "/containers/" + url.PathEscape(c.ID), "Inspect container"})
-				}
-			}
+	for _, c := range snap.Containers {
+		if c.State == "running" {
+			data.Stats.Running++
 		}
 	}
 	h.render(w, r, "dashboard.html", &data)

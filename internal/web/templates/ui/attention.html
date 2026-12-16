@@ -1,0 +1,19 @@
+{{/* ui/attention: Items ([]web.attentionItem), Summary (web.attentionSummary), optional Limit (0 = all) and
+     MoreHref/More (the "N more · show all" link). Every row has an icon, kind, raw reason, where/when and one action. */ -}}
+{{define "ui/attention"}}<section class="ui-attention{{if .Summary.Err}} ui-attention-err{{end}}" aria-labelledby="attention-heading">
+  <header class="ui-attention-head">
+    <h2 id="attention-heading">{{len .Items}} {{if eq (len .Items) 1}}needs{{else}}need{{end}} attention</h2>
+    <span class="ui-attention-sum">{{if .Summary.Err}}<span class="ui-attention-sum-err"><b>{{.Summary.Err}}</b> failing</span>{{end}}{{if .Summary.Unknown}}<span><b>{{.Summary.Unknown}}</b> unknown</span>{{end}}{{if .Summary.Warn}}<span class="ui-attention-sum-warn"><b>{{.Summary.Warn}}</b> {{if eq .Summary.Warn 1}}warning{{else}}warnings{{end}}</span>{{end}}</span>
+  </header>
+  <ul class="ui-attention-list">
+    {{range $i, $item := .Items}}{{if or (not $.Limit) (lt $i $.Limit)}}<li class="ui-attention-item ui-attention-item-{{$item.Sev}}" data-row data-href="{{$item.Href}}">
+      <i class="ui-attention-icon" aria-hidden="true"></i>
+      <div><div class="ui-attention-title">{{$item.Title}}<span class="ui-attention-kind">{{$item.Kind}}</span></div><div class="ui-attention-reason">{{$item.Reason}}</div></div>
+      <span class="ui-attention-when">{{with $item.Meta}}{{.}}{{end}}{{if not $item.At.IsZero}}{{if $item.Meta}} · {{end}}{{with $item.AtLabel}}{{.}} {{end}}<time data-relative datetime="{{$item.At.Format "2006-01-02T15:04:05Z07:00"}}">{{$item.At.UTC.Format "2006-01-02 15:04:05 UTC"}}</time><span class="exact-time" hidden>{{$item.At.UTC.Format "2006-01-02 15:04:05 UTC"}}</span>{{end}}</span>
+      <a class="ui-button ui-button-sm ui-button-outline" href="{{$item.Href}}" aria-label="{{$item.Action}}: {{$item.Title}} {{$item.Kind}}">{{$item.Action}}</a>
+    </li>{{end}}{{end}}
+  </ul>
+  {{if .More}}<div class="ui-attention-more">{{.More}} more · <a class="ui-button ui-button-link" href="{{.MoreHref}}">show all</a></div>{{end}}
+</section>{{end}}
+{{/* ui/attention-clear: the calm line shown when the queue is empty. Text says what was checked. */ -}}
+{{define "ui/attention-clear"}}<div class="ui-attention-ok" role="status">{{template "ui/badge" (dict "Tone" "ok" "Label" "All clear")}}<span>Nothing is flagged by the current checks. This is not a health check.</span></div>{{end}}

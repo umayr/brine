@@ -9,28 +9,26 @@ for (const colorScheme of ['light', 'dark']) {
       await page.goto(base + '/');
       await expect(page.locator('html')).toHaveAttribute('data-theme', colorScheme);
       await expect(page.getByRole('heading', { name: 'Dashboard' })).toBeVisible();
-      const attention = page.getByRole('region', { name: 'Needs attention' });
-      const link = attention.getByRole('link', { name: 'Inspect container: jellyfin' });
+      // Needs attention is the first thing in the page content.
+      const attention = page.getByRole('region', { name: /need.* attention/ });
+      await expect(attention).toBeVisible();
+      const main = page.locator('main');
+      expect((await attention.boundingBox()).y).toBeLessThan((await page.getByRole('navigation', { name: 'Inventory summary' }).boundingBox()).y);
+      const link = attention.getByRole('link', { name: 'Open: media Not running' });
       await expect(link).toBeVisible();
+      await expect(attention).toContainText('jellyfin: Exited (0) 2 hours ago');
       await link.focus();
       await expect(link).toBeFocused();
       await expect(link).toHaveCSS('outline-style', 'solid');
-      expect(Math.abs((await link.boundingBox()).height - 36)).toBeLessThan(0.01);
-      expect(await link.evaluate(el => getComputedStyle(el).backgroundColor === getComputedStyle(el.closest('section')).borderInlineStartColor)).toBe(true);
-      const metrics = page.getByRole('region', { name: 'Inventory' });
-      await expect(metrics).toContainText('Container and image counts are from the local engine.');
-      await expect(metrics.getByRole('link', { name: /Containers/ })).toHaveAttribute('href', '/containers');
-      await expect(metrics.getByText('Reported by engine')).toBeVisible();
-      const operations = page.getByRole('region', { name: 'Recent operations' });
-      const observed = page.getByRole('region', { name: 'Last observed' });
-      await expect(operations).toContainText('aggregate request history is not available');
-      await expect(observed.locator('time')).toHaveCount(3);
-      expect((await observed.boundingBox()).y - ((await operations.boundingBox()).y + (await operations.boundingBox()).height)).toBeGreaterThan(24);
+      const summary = page.getByRole('navigation', { name: 'Inventory summary' });
+      await expect(summary.getByRole('link', { name: /containers running/ })).toHaveAttribute('href', '/containers');
+      await expect(summary.getByRole('link', { name: /stacks/ })).toHaveAttribute('href', '/stacks');
+      await expect(summary.getByRole('link', { name: /images/ })).toHaveAttribute('href', '/images');
+      await expect(main).toContainText('Container and image counts are from the local engine.');
       expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
       await page.screenshot({ path: testInfo.outputPath('dashboard.png'), fullPage: true });
       await page.keyboard.press('Enter');
-      await expect(page.getByRole('heading', { name: 'jellyfin', exact: true })).toBeVisible();
-      await expect(page.getByRole('navigation', { name: 'Breadcrumb' }).getByRole('link', { name: 'Containers' })).toHaveAttribute('href', '/containers');
+      await expect(page).toHaveURL(new URL('/stacks/media', base).href);
     });
   }
 }
