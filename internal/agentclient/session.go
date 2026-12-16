@@ -1,5 +1,5 @@
-// Package agentclient contains the transport-independent authentication primitives for
-// the proposed read-only agent protocol. SSH forwarding and enrollment are external.
+// Package agentclient contains the authentication primitives and HTTPS client
+// for the Dill agent protocol.
 package agentclient
 
 import (
@@ -30,7 +30,7 @@ const version = "brine.agent.read/1"
 
 var ErrProtocol = errors.New("agent protocol error")
 
-// Binding must be explicitly enrolled out of band, independently of SSH host keys.
+// Binding must be explicitly enrolled out of band.
 type Binding struct {
 	AgentPublicKey                     ed25519.PublicKey
 	EngineID                           string
@@ -161,9 +161,8 @@ func VerifyProof(b Binding, p Proof, nonce string) error {
 	return nil
 }
 
-// Client owns exactly one HTTP/1 connection for its lifetime. For SSH, the caller
-// must cancel the context immediately if the pinned tunnel fails. The client
-// does not enroll a target or authorize a Brine user.
+// Client owns exactly one HTTP/1 connection for its lifetime. The client does
+// not enroll a target or authorize a Brine user.
 type Client struct {
 	binding      Binding
 	http         *http.Client
@@ -176,28 +175,17 @@ type Client struct {
 	epoch        string
 	epochCtx     context.Context
 	epochCancel  context.CancelFunc
-	revealKey    ed25519.PublicKey
 	streams      chan struct{}
-	used         map[string]uint64
 	forward      context.Context
 	closeForward context.CancelFunc
 	dialed       bool
 	dead         bool
 }
 
-// New requires the lifetime of the externally owned pinned SSH forward. A lost
-// connection permanently closes this client: reconnect with a new client and proof.
-func New(forward context.Context, socket string, b Binding) (*Client, error) {
-	if forward == nil || forward.Err() != nil || !validSocket("unix://"+socket) || !validBinding(b) {
-		return nil, ErrProtocol
-	}
-	return newClient(forward, b, "http://unix", "", "unix", socket, &http.Transport{}), nil
-}
-
 func newClient(forward context.Context, b Binding, baseURL, bearer, network, address string, t *http.Transport) *Client {
 	b.AgentPublicKey = append(ed25519.PublicKey(nil), b.AgentPublicKey...)
 	forward, closeForward := context.WithCancel(forward)
-	c := &Client{binding: b, baseURL: baseURL, bearer: bearer, forward: forward, closeForward: closeForward, streams: make(chan struct{}, 2), used: make(map[string]uint64)}
+	c := &Client{binding: b, baseURL: baseURL, bearer: bearer, forward: forward, closeForward: closeForward, streams: make(chan struct{}, 2)}
 	t.MaxConnsPerHost, t.MaxIdleConnsPerHost = 1, 1
 	t.DialContext = func(ctx context.Context, _, _ string) (net.Conn, error) {
 		c.mu.Lock()
@@ -258,21 +246,8 @@ func (c *Client) fail() {
 // Close invalidates the proof, cancels active calls and permanently closes this client.
 func (c *Client) Close() error { c.fail(); c.closeForward(); c.http.CloseIdleConnections(); return nil }
 
-// NewWithRevealKey pins the authorized upstream reveal verification key.
-func NewWithRevealKey(forward context.Context, socket string, b Binding, revealKey ed25519.PublicKey) (*Client, error) {
-	if len(revealKey) != ed25519.PublicKeySize {
-		return nil, ErrProtocol
-	}
-	c, e := New(forward, socket, b)
-	if e != nil {
-		return nil, e
-	}
-	c.revealKey = append(ed25519.PublicKey(nil), revealKey...)
-	return c, nil
-}
-
 // Session authenticates the agent afresh with a random challenge. The returned
-// epoch is not proof of a user session and must not authorize reveal by itself.
+// epoch is not proof of a user session and must not authorize an interactive action by itself.
 func (c *Client) Session(ctx context.Context) (string, error) {
 	c.sessionMu.Lock()
 	defer c.sessionMu.Unlock()

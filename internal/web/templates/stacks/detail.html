@@ -19,7 +19,7 @@
       </details>
       <button type="button" class="ui-button ui-button-outline ui-button-sm" hx-get="/web/stacks/{{.Stack.Name}}/project-preview" hx-target="#project-preview-result" hx-swap="innerHTML" hx-on::response-error="document.getElementById('project-preview-result').textContent = 'Project preview unavailable. Check project files, file types and size limits, then retry.'">Preview project files</button>
       <div id="project-preview-result" aria-live="polite"></div>
-      {{if .StagingEnabled}}<div class="stack-flow"><p>Local transfer is opt-in and requires a separate review and confirmation. Remote/SSH staging is unsupported.</p><button type="button" class="ui-button ui-button-outline ui-button-sm" hx-post="/web/stacks/{{.Stack.Name}}/staging/prepare" hx-target="#staging-result" hx-swap="innerHTML" hx-on::response-error="document.getElementById('staging-result').textContent = event.detail.xhr.responseText">Prepare local transfer review</button><div id="staging-result" aria-live="polite"></div></div>{{end}}
+      {{if .StagingEnabled}}<div class="stack-flow"><p>Local transfer is opt-in and requires a separate review and confirmation. Remote staging is unsupported.</p><button type="button" class="ui-button ui-button-outline ui-button-sm" hx-post="/web/stacks/{{.Stack.Name}}/staging/prepare" hx-target="#staging-result" hx-swap="innerHTML" hx-on::response-error="document.getElementById('staging-result').textContent = event.detail.xhr.responseText">Prepare local transfer review</button><div id="staging-result" aria-live="polite"></div></div>{{end}}
     </div>
   </section>
 {{end}}

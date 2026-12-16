@@ -51,7 +51,7 @@ func (c *Config) RestartMetadataStartup() (snapshothistory.Options, []RestartMet
 		return empty, nil, ErrRestartMetadataSettings
 	}
 	// Reject obvious overlaps now. Filesystem alias checks remain mandatory at open.
-	for _, p := range []string{c.DataDir, c.RemoteRegistryDir, c.RemoteForwardDir, c.RemoteRevealAuditDir, c.RemoteRevealSeedPath, c.StagingSocket, c.MetricsHistoryDir} {
+	for _, p := range []string{c.DataDir, c.RemoteRegistryDir, c.StagingSocket, c.MetricsHistoryDir} {
 		if p == "" {
 			continue
 		}

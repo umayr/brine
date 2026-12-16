@@ -27,11 +27,8 @@ func TestReadLeaseStreamAndCancellation(t *testing.T) {
 		t.Fatalf("snapshot: %v %v", got, err)
 	}
 	cancel() // cancelling acquisition context must not release an established stream lease
-	next := old
-	next.Revision++
-	next.Host = "new.example"
 	done := make(chan error, 1)
-	go func() { done <- r.Update(old, next, ReviewedUpdate{old, next}) }()
+	go func() { done <- r.ForgetHTTPS(context.Background(), old.ID) }()
 	select {
 	case err := <-done:
 		t.Fatalf("writer passed stream: %v", err)
@@ -39,7 +36,7 @@ func TestReadLeaseStreamAndCancellation(t *testing.T) {
 	}
 	wait, stop := context.WithTimeout(context.Background(), 40*time.Millisecond)
 	defer stop()
-	if err := r.UpdateContext(wait, old, next, ReviewedUpdate{old, next}); !errors.Is(err, context.DeadlineExceeded) {
+	if err := r.ForgetHTTPS(wait, old.ID); !errors.Is(err, context.DeadlineExceeded) {
 		t.Fatalf("cancelled writer: %v", err)
 	}
 	if err := lease.Close(); err != nil {
@@ -56,14 +53,12 @@ func TestReadLeaseStreamAndCancellation(t *testing.T) {
 	case <-time.After(3 * time.Second):
 		t.Fatal("writer stuck")
 	}
-	if err := r.Update(old, next, ReviewedUpdate{old, next}); !errors.Is(err, ErrConflict) {
-		t.Fatalf("stale CAS: %v", err)
+	if err := r.ForgetHTTPS(context.Background(), old.ID); !errors.Is(err, ErrNotFound) {
+		t.Fatalf("stale forget: %v", err)
 	}
-	fresh, l, err := r.AcquireRead(context.Background(), old.ID)
-	if err != nil || fresh != next {
-		t.Fatalf("new snapshot: %v %v", fresh, err)
+	if _, l, err := r.AcquireRead(context.Background(), old.ID); !errors.Is(err, ErrNotFound) || l != nil {
+		t.Fatalf("forgotten target still readable: %v", err)
 	}
-	l.Close()
 }
 
 func TestLeaseProcessHelper(t *testing.T) {
@@ -118,12 +113,9 @@ func TestReadLeaseProcessCrash(t *testing.T) {
 	if err != nil || line != "locked\n" {
 		t.Fatalf("helper: %q %v", line, err)
 	}
-	next := old
-	next.Revision++
-	next.Host = "new.example"
 	ctx, cancel := context.WithTimeout(context.Background(), 60*time.Millisecond)
 	defer cancel()
-	if err = r.UpdateContext(ctx, old, next, ReviewedUpdate{old, next}); !errors.Is(err, context.DeadlineExceeded) {
+	if err = r.ForgetHTTPS(ctx, old.ID); !errors.Is(err, context.DeadlineExceeded) {
 		t.Fatalf("writer did not wait: %v", err)
 	}
 	if err = cmd.Process.Kill(); err != nil {
@@ -132,7 +124,7 @@ func TestReadLeaseProcessCrash(t *testing.T) {
 	cmd.Wait()
 	ctx2, cancel2 := context.WithTimeout(context.Background(), 3*time.Second)
 	defer cancel2()
-	if err = r.UpdateContext(ctx2, old, next, ReviewedUpdate{old, next}); err != nil {
+	if err = r.ForgetHTTPS(ctx2, old.ID); err != nil {
 		t.Fatalf("crash did not release: %v", err)
 	}
 }

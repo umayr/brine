@@ -4,7 +4,7 @@ const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
 
-test('mobile logs announce endings and reveal remains unavailable', async ({ page }) => {
+test('mobile logs announce endings and no reveal control exists', async ({ page }) => {
   await page.setViewportSize({width: 320, height: 640});
   const fixture = path.join(os.tmpdir(), `brine-mobile-${process.pid}.html`);
   try {
@@ -16,8 +16,6 @@ test('mobile logs announce endings and reveal remains unavailable', async ({ pag
       if (url.endsWith('/remote/session')) {
         sessionChecks++;
         await route.fulfill(sessionChecks === 1 ? {contentType:'application/json',body:JSON.stringify({remainingMs:60000})} : {status:403,body:'denied'});
-      } else if (url.endsWith('/remote/reveal')) {
-        await route.fulfill({contentType:'application/json',body:JSON.stringify([{key:'TOKEN',value:'secret-value'}])});
       } else if (url.endsWith('/remote/logs')) {
         logCalls++;
         const end = logCalls === 1 ? {type:'end',reason:'byte_limit'} : {type:'error',reason:'incomplete'};
@@ -180,7 +178,7 @@ test('remote metrics snapshots are manual and preserve exact readings on mobile'
   } finally {fs.rmSync(dir,{recursive:true,force:true});}
 });
 
-test('short session does not enable reveal', async ({page}) => {
+test('short session shows no reveal control', async ({page}) => {
   const fixture = path.join(os.tmpdir(), `brine-expiry-${process.pid}.html`);
   try {
     execFileSync('go',['test','./internal/remoteui','-run','^TestBrowserFixture$','-count=1'],{env:{...process.env,BRINE_REMOTE_FIXTURE:fixture}});
@@ -188,11 +186,10 @@ test('short session does not enable reveal', async ({page}) => {
     await page.route('http://remote.test/**',async route=>{
       const url=route.request().url();
       if(url.endsWith('/remote/session')) await route.fulfill({contentType:'application/json',body:JSON.stringify({remainingMs:1800})});
-      else if(url.endsWith('/remote/reveal')) await route.fulfill({contentType:'application/json',body:JSON.stringify([{key:'TOKEN',value:'secret-value'}])});
       else await route.fulfill({contentType:'text/html',body:html});
     });
     await page.goto('http://remote.test/remote/inspect');
     await expect(page.getByRole('button',{name:'Reveal values'})).toHaveCount(0);
-    await expect(page.locator('#values')).toBeEmpty();
+    await expect(page.locator('#values')).toHaveCount(0);
   } finally { if (fs.existsSync(fixture)) fs.unlinkSync(fixture); }
 });

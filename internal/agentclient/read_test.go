@@ -16,6 +16,14 @@ import (
 
 const testEpoch = "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA"
 
+// newUnixForTest connects to a synthetic Unix-socket agent; production clients use HTTPS.
+func newUnixForTest(forward context.Context, socket string, b Binding) (*Client, error) {
+	if forward == nil || forward.Err() != nil || !validSocket("unix://"+socket) || !validBinding(b) {
+		return nil, ErrProtocol
+	}
+	return newClient(forward, b, "http://unix", "", "unix", socket, &http.Transport{}), nil
+}
+
 func testClient(t *testing.T, h http.HandlerFunc) *Client {
 	return testClientWithForward(t, context.Background(), h)
 }
@@ -34,7 +42,7 @@ func testClientWithForward(t *testing.T, forward context.Context, h http.Handler
 	s := &http.Server{Handler: h}
 	go s.Serve(l)
 	t.Cleanup(func() { s.Close(); l.Close() })
-	c, e := New(forward, sock, Binding{AgentPublicKey: make(ed25519.PublicKey, 32), EngineID: "11111111-1111-4111-8111-111111111111", Generation: 1, EngineKind: "docker", EngineSocket: "unix:///run/docker.sock", DaemonID: "daemon"})
+	c, e := newUnixForTest(forward, sock, Binding{AgentPublicKey: make(ed25519.PublicKey, 32), EngineID: "11111111-1111-4111-8111-111111111111", Generation: 1, EngineKind: "docker", EngineSocket: "unix:///run/docker.sock", DaemonID: "daemon"})
 	if e != nil {
 		t.Fatal(e)
 	}

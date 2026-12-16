@@ -2,7 +2,6 @@ package remoteui
 
 import (
 	"context"
-	"errors"
 	"io"
 	"net/http/httptest"
 	"net/url"
@@ -11,31 +10,10 @@ import (
 	"time"
 )
 
-func TestRevealAuditFailClosed(t *testing.T) {
-	_, f, h, c, csrf := setup(t)
-	post := func() *httptest.ResponseRecorder {
-		v := url.Values{"_csrf": {csrf}, "host": {"h"}, "container": {testID}, "confirm": {"yes"}}
-		r := httptest.NewRequest("POST", "/remote/reveal", strings.NewReader(v.Encode()))
-		r.Header.Set("Content-Type", "application/x-www-form-urlencoded")
-		r.AddCookie(c)
-		w := httptest.NewRecorder()
-		h.ServeHTTP(w, r)
-		return w
-	}
-	f.beginErr = errors.New("audit failed")
-	if w := post(); w.Code != 503 || f.reveals != 0 || strings.Contains(w.Body.String(), "audit failed") {
-		t.Fatal("intent failure did not deny")
-	}
-	f.beginErr = nil
-	f.finishErr = errors.New("audit failed")
-	if w := post(); w.Code != 503 || f.reveals != 1 || strings.Contains(w.Body.String(), "secret-value") {
-		t.Fatal("outcome failure exposed values")
-	}
-}
 func TestPreAuthBodyLimit(t *testing.T) {
 	_, _, h, c, _ := setup(t)
 	reader := &countReader{r: strings.NewReader("_csrf=" + strings.Repeat("a", 1<<20))}
-	r := httptest.NewRequest("POST", "/remote/reveal", reader)
+	r := httptest.NewRequest("POST", "/remote/logs", reader)
 	r.Header.Set("Content-Type", "application/x-www-form-urlencoded")
 	r.AddCookie(c)
 	w := httptest.NewRecorder()
@@ -58,10 +36,10 @@ func TestCanonicalContainerIDRequiredBeforeBackend(t *testing.T) {
 		r.AddCookie(c)
 		w := httptest.NewRecorder()
 		h.ServeHTTP(w, r)
-		if w.Code != 400 || strings.Contains(w.Body.String(), "Reveal values") {
+		if w.Code != 400 {
 			t.Fatalf("inspect accepted %q", id)
 		}
-		for _, path := range []string{"/remote/reveal", "/remote/logs"} {
+		for _, path := range []string{"/remote/logs"} {
 			v := url.Values{"_csrf": {csrf}, "host": {"h"}, "container": {id}, "confirm": {"yes"}}
 			r = httptest.NewRequest("POST", path, strings.NewReader(v.Encode()))
 			r.Header.Set("Content-Type", "application/x-www-form-urlencoded")
@@ -73,7 +51,7 @@ func TestCanonicalContainerIDRequiredBeforeBackend(t *testing.T) {
 			}
 		}
 	}
-	if f.inspects != 0 || f.reveals != 0 || f.logCalls != 0 || len(f.audits) != 0 {
+	if f.inspects != 0 || f.logCalls != 0 || len(f.audits) != 0 {
 		t.Fatalf("backend invoked for invalid ID: %+v", f)
 	}
 }
@@ -84,7 +62,7 @@ func TestInspectIdentityAndUnsafeReview(t *testing.T) {
 	r.AddCookie(c)
 	w := httptest.NewRecorder()
 	h.ServeHTTP(w, r)
-	if !strings.Contains(w.Body.String(), "identity mismatch") || strings.Contains(w.Body.String(), "Reveal values") {
+	if !strings.Contains(w.Body.String(), "identity mismatch") {
 		t.Fatal("mismatched inspect shown")
 	}
 
