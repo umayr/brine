@@ -16,7 +16,7 @@ for (const width of [390, 1440]) {
     await expect(del).toHaveClass(/ui-button-danger/);
     const deploy = await actions.getByRole('button', { name: 'Deploy' }).evaluate(el => getComputedStyle(el).backgroundColor);
     expect(await del.evaluate(el => getComputedStyle(el).backgroundColor), 'Delete is not filled like Deploy').not.toBe(deploy);
-    const rule = actions.locator('.desk-danger-rule');
+    const rule = actions.locator('.ui-actions-rule');
     await expect(rule).toBeVisible();
     const [t, r, d] = await Promise.all([teardown.boundingBox(), rule.boundingBox(), del.boundingBox()]);
     expect(r.x).toBeGreaterThanOrEqual(t.x + t.width);

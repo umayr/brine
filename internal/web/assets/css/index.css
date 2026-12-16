@@ -33,8 +33,11 @@
 @import "./components/skeleton.css" layer(components);
 @import "./components/settings.css" layer(components);
 @import "./components/shell.css" layer(components);
+@import "./components/actions.css" layer(components);
+@import "./components/diff.css" layer(components);
 
 /* Page-level compositions (one file per page) are imported into `pages` here. */
+@import "./pages/stacks.css" layer(pages);
 
 /* Tailwind utilities, then the pre-redesign page CSS, in ONE layer and this order. Before
    the layer split they shared the cascade (specificity, then source order), and old

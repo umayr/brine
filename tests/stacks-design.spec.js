@@ -1,0 +1,144 @@
+const { test, expect } = require('@playwright/test');
+
+const base = process.env.BRINE_FIXTURE_BASE_URL;
+const big = process.env.BRINE_BIG_FIXTURE_BASE_URL;
+const down = process.env.BRINE_DOWN_FIXTURE_BASE_URL;
+
+for (const theme of ['dark', 'light']) {
+  test.describe(`stacks list (${theme})`, () => {
+    test.beforeEach(async ({ page }) => {
+      await page.addInitScript(value => localStorage.setItem('theme', value), theme);
+    });
+
+    test('chips filter by observed state and counts add up', async ({ page }) => {
+      await page.goto(`${big}/stacks`);
+      const table = page.getByRole('table', { name: 'Stacks' });
+      await expect(table.locator('tbody tr.ui-row')).toHaveCount(5);
+      const chip = name => page.getByRole('button', { name: new RegExp(`^${name}`) });
+      await expect(chip('All')).toContainText('5');
+      await chip('Needs attention').click();
+      await expect(table.locator('tbody tr.ui-row:visible')).toHaveCount(2);
+      await expect(table.locator('tbody tr.ui-row:visible').first()).toContainText('ingest');
+      await chip('Stopped').click();
+      await expect(table.locator('tbody tr.ui-row:visible')).toHaveCount(1);
+      await expect(table).toContainText('media');
+      await chip('All').click();
+      await page.getByPlaceholder('Filter stacks').fill('obs');
+      await expect(table.locator('tbody tr.ui-row:visible')).toHaveCount(1);
+      await page.getByPlaceholder('Filter stacks').fill('nothing-matches');
+      await expect(page.getByText('No stacks match the filter.')).toBeVisible();
+    });
+
+    test('expanding a big stack shows summary, problems first and a link to all containers', async ({ page }) => {
+      await page.goto(`${big}/stacks`);
+      const row = page.locator('#stack-row-ingest');
+      await row.getByRole('button', { name: /Show containers of ingest/ }).click();
+      await expect(row).toHaveAttribute('aria-expanded', 'true');
+      const expansion = page.locator('#stack-exp-ingest');
+      await expect(expansion).toBeVisible();
+      await expect(expansion).toContainText('exited (1)');
+      await expect(expansion).toContainText('worker ×30');
+      await expect(expansion.getByRole('link', { name: /Open all 46 containers/ })).toHaveAttribute('href', '/stacks/ingest?tab=containers');
+      await row.getByRole('button', { name: /Show containers of ingest/ }).click();
+      await expect(expansion).toBeHidden();
+    });
+
+    test('columns menu persists in the browser', async ({ page }) => {
+      await page.goto(`${big}/stacks`);
+      const table = page.getByRole('table', { name: 'Stacks' });
+      await expect(table.getByRole('columnheader', { name: 'Engine' })).toBeHidden();
+      await page.locator('[data-stack-columns] summary').click();
+      await page.getByLabel('Engine').check();
+      await expect(table.getByRole('columnheader', { name: 'Engine' })).toBeVisible();
+      await page.reload();
+      await expect(table.getByRole('columnheader', { name: 'Engine' })).toBeVisible();
+    });
+
+    test('an unreadable inventory is unavailable, never zero or running', async ({ page }) => {
+      await page.goto(`${down}/stacks`);
+      const row = page.locator('#stack-row-homepage');
+      await expect(row).toContainText('Unavailable');
+      await expect(row.locator('td[data-col="services"]')).toContainText('?');
+      await expect(row.locator('td[data-col="services"]')).not.toContainText('0');
+      await expect(row.getByText('Running', { exact: true })).toHaveCount(0);
+    });
+
+    test('rows open on Enter through the keyboard layer', async ({ page }) => {
+      await page.goto(`${base}/stacks`);
+      await page.locator('#stack-row-media .ui-cell-name a').focus();
+      await page.keyboard.press('Enter');
+      await expect(page).toHaveURL(/\/stacks\/media$/);
+    });
+  });
+
+  test.describe(`stack detail (${theme})`, () => {
+    test.beforeEach(async ({ page }) => {
+      await page.addInitScript(value => localStorage.setItem('theme', value), theme);
+    });
+
+    test('action bar is visible, Compose is the default tab, disabled controls say why', async ({ page }) => {
+      await page.goto(`${base}/stacks/media`);
+      const actions = page.getByRole('group', { name: 'Stack actions' });
+      for (const name of ['Deploy', 'Plan', 'Start', 'Stop', 'Restart', 'Down', 'Restore', 'Teardown', 'Delete']) {
+        await expect(actions.getByRole('button', { name: new RegExp(`^${name}( p)?$`) })).toBeVisible();
+      }
+      await expect(page.getByRole('tab', { name: 'Compose', exact: true })).toHaveAttribute('aria-selected', 'true');
+      await expect(actions.getByRole('button', { name: 'Restore' })).not.toContainText('…');
+      const disabled = actions.locator('button:disabled');
+      for (const button of await disabled.all()) {
+        expect((await button.getAttribute('title')) || '', 'disabled control explains itself').not.toBe('');
+      }
+    });
+
+    test('big stack Containers tab groups by service, problems first, with show more', async ({ page }) => {
+      await page.goto(`${big}/stacks/ingest?tab=containers`);
+      await expect(page.getByRole('tab', { name: 'Containers', exact: true })).toHaveAttribute('aria-selected', 'true');
+      const inventory = page.locator('#stack-containers');
+      const worker = inventory.locator('tr[data-ct-group-row][data-service="worker"]');
+      await expect(worker).toBeVisible();
+      await expect(worker).toHaveAttribute('aria-expanded', 'true');
+      await expect(inventory.locator('tr[data-ct-row][data-service="worker"]:visible').first()).toContainText('exited (1)');
+      await expect(inventory.locator('tr[data-ct-row][data-service="api"]:visible')).toHaveCount(0);
+      await inventory.locator('[data-ct-more="worker"] button').click();
+      await expect(inventory.locator('tr[data-ct-row][data-service="worker"]:visible')).toHaveCount(30);
+      const chips = page.locator('#stack-containers-controls');
+      await chips.getByRole('button', { name: /^Problems/ }).click();
+      await expect(inventory.locator('[data-ct-view="flat"] tr[data-ct-row]:visible')).toHaveCount(2);
+      await chips.getByRole('button', { name: /^All/ }).click();
+      await page.getByPlaceholder('Filter containers').fill('exporter');
+      await expect(inventory.locator('[data-ct-view="flat"] tr[data-ct-row]:visible')).toHaveCount(4);
+    });
+
+    test('unavailable inventory is shown as unknown on the stack page', async ({ page }) => {
+      await page.goto(`${down}/stacks/homepage`);
+      await expect(page.locator('#stack-state')).toContainText('Unavailable');
+      await expect(page.locator('#stack-state')).toContainText('state unknown');
+    });
+  });
+}
+
+test('phone stack list shows two-line cards with actions in reach', async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 850 });
+  await page.goto(`${big}/stacks`);
+  const row = page.locator('#stack-row-ingest');
+  await expect(row.getByRole('button', { name: 'Deploy' })).toBeInViewport();
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+});
+
+test('phone stack detail keeps lifecycle actions visible without overflow', async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 850 });
+  await page.goto(`${base}/stacks/media`);
+  for (const name of ['Deploy', 'Plan', 'Restore', 'Teardown', 'Delete']) {
+    const control = page.getByRole('group', { name: 'Stack actions' }).getByRole('button', { name: new RegExp(`^${name}( p)?$`) });
+    await control.scrollIntoViewIfNeeded();
+    await expect(control).toBeInViewport();
+  }
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+});
+
+test('Plan keyboard shortcut and palette actions exist; Deploy has no single key', async ({ page }) => {
+  await page.goto(`${base}/stacks/media`);
+  await expect(page.locator('#plan-button')).toHaveAttribute('data-key', 'p');
+  await expect(page.locator('#deploy-button')).not.toHaveAttribute('data-key', /.+/);
+  await expect(page.locator('#deploy-button')).toHaveAttribute('data-palette-action', 'Deploy');
+});

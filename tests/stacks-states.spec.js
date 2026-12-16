@@ -139,7 +139,7 @@ test('inventory refresh preserves focus on the same stack control', async ({ pag
   const ids = await inventory.locator('[id]').evaluateAll(elements => elements.map(element => element.id));
   expect(new Set(ids).size).toBe(ids.length);
 
-  for (const control of [row.locator('.stack-link'), row.getByRole('link', { name: 'Edit' }), row.getByRole('button', { name: 'Deploy' }), row.getByRole('button', { name: 'Delete' })]) {
+  for (const control of [row.locator('.ui-cell-name a'), row.getByRole('link', { name: 'Edit' }), row.getByRole('button', { name: 'Deploy' }), row.getByRole('button', { name: 'Delete' })]) {
     await control.focus();
     await expect(control).toBeFocused();
     await control.evaluate(element => element.dataset.beforeRefresh = 'yes');

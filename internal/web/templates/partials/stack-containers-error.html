@@ -1,7 +1,8 @@
-<div class="px-5 py-8 text-center">
-  <div role="alert" class="text-error">Stack container inventory is unavailable.</div>
-  <p class="text-muted text-sm mt-2">{{.Message}} No empty inventory has been confirmed.</p>
-  <button type="button" id="stack-containers-retry" class="ui-button ui-button-ghost ui-button-sm mt-2"
+<template data-inventory-statusline>{{template "ui/badge" (dict "Tone" "unknown" "Label" "Unavailable")}}<span data-observed>state unknown</span><span class="ui-statusline-sep" aria-hidden="true">·</span><span class="stack-reason">Container inventory unavailable; the last state is unknown.</span></template>
+<div class="stacks-state">
+  <div role="alert" class="stacks-state-title">Stack container inventory is unavailable.</div>
+  <p class="ui-cell-muted">{{.Message}} No empty inventory has been confirmed.</p>
+  <button type="button" id="stack-containers-retry" class="ui-button ui-button-outline ui-button-sm"
     hx-get="/web/stacks/{{.Name}}/containers"
     hx-target="#stack-containers"
     hx-swap="innerHTML"

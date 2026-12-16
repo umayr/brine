@@ -14,13 +14,13 @@ for (const width of [320, 390]) {
     await page.setViewportSize({ width, height: 850 });
     await page.goto(new URL('/stacks', baseURL).href);
     const region = page.getByRole('region', { name: 'Stacks table' });
-    const rows = region.locator('tbody tr[id]');
+    const rows = region.locator('tbody tr.ui-row');
     await expect(rows.first()).toBeVisible();
     expect(await region.evaluate(el => el.scrollWidth <= el.clientWidth + 1), 'no horizontal scrolling').toBe(true);
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
     for (const row of await rows.all()) {
-      for (const label of ['Name', 'Source', 'Runtime', 'Containers', 'Updated', 'Actions']) {
-        const cell = row.locator(`td[data-label="${label}"]`);
+      for (const selector of ['td.ui-cell-name', 'td.ui-cell-state', 'td[data-col="services"]', 'td[data-col="source"]', 'td[data-col="target"]', 'td[data-col="updated"]', 'td.ui-cell-act']) {
+        const cell = row.locator(selector);
         await expect(cell).toBeVisible();
         const box = await cell.boundingBox();
         expect(box.x).toBeGreaterThanOrEqual(0);
@@ -34,7 +34,7 @@ for (const width of [320, 390]) {
         expect(box.x + box.width).toBeLessThanOrEqual(width + 1);
         expect(box.height).toBeGreaterThanOrEqual(24);
       }
-      const link = row.locator('a.stack-link');
+      const link = row.locator('.ui-cell-name a');
       const box = await link.boundingBox();
       expect(box.height, 'stack name touch target').toBeGreaterThanOrEqual(24);
     }
@@ -48,7 +48,7 @@ for (const width of [320, 390]) {
     await page.evaluate(() => htmx.trigger('#stack-inventory', 'refresh-stacks'));
     await expect(region).not.toHaveAttribute('data-before-refresh', 'yes');
     await expect(region).toBeFocused();
-    await expect(region.locator('tbody tr[id]').first().locator('td[data-label="Updated"] time')).toHaveText(/ago|in |just now/);
+    await expect(region.locator('tbody tr.ui-row').first().locator('td[data-col="updated"] time')).toHaveText(/ago|in |just now/);
   });
 }
 
@@ -58,15 +58,15 @@ test('desktop keeps the native table with column labels and actions visible', as
   const region = page.getByRole('region', { name: 'Stacks table' });
   await expect(region.getByRole('columnheader', { name: 'Updated' })).toBeVisible();
   await expect(region.getByRole('button', { name: 'Delete' }).first()).toBeVisible();
-  expect(await region.locator('tbody tr[id]').first().evaluate(el => getComputedStyle(el).display)).toBe('table-row');
+  expect(await region.locator('tbody tr.ui-row').first().evaluate(el => getComputedStyle(el).display)).toBe('table-row');
 });
 
 test('stack updated time is relative with the exact time on focus', async ({ page }) => {
   await page.goto(new URL('/stacks', baseURL).href);
-  const stamp = page.locator('#stack-row-homepage td[data-label="Updated"] time');
+  const stamp = page.locator('#stack-row-homepage td[data-col="updated"] time');
   await expect(stamp).toHaveText(/ago|in |just now/);
   await expect(stamp).toHaveAttribute('title', /UTC/);
   await stamp.focus();
-  await expect(page.locator('#stack-row-homepage .exact-time')).toBeVisible();
+  await expect(page.locator('#stack-row-homepage td[data-col="updated"] .exact-time')).toBeVisible();
   await expect(page).toHaveURL(/\/stacks$/);
 });

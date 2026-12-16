@@ -112,8 +112,8 @@ test('inventory row and action heights, outlined states, and separate stack colu
   await expect(rows.first().locator('.ui-status')).toHaveCSS('border-top-style', 'solid');
   await page.goto(`${base}/stacks`);
   const table = page.getByRole('table', { name: 'Stacks' });
-  for (const name of ['Source', 'Runtime', 'Containers']) await expect(table.getByRole('columnheader', { name })).toBeVisible();
-  await expect(table.getByRole('row').filter({ hasText: 'observability' })).toContainText('2 of 2 running');
+  for (const name of ['Stack', 'State', 'Services', 'Source', 'Target', 'Updated']) await expect(table.getByRole('columnheader', { name })).toBeVisible();
+  await expect(table.getByRole('row').filter({ hasText: 'observability' })).toContainText('2/2');
 });
 
 test('keyboard focus in the container table survives background polling', async ({ page }) => {

@@ -75,6 +75,8 @@ func TestUIComponentsRender(t *testing.T) {
 		{"ui/kbd", "G", []string{`<kbd class="ui-kbd">G</kbd>`}},
 		{"ui/icon", map[string]any{"Icon": "search", "Class": "extra"}, []string{`class="ui-icon extra"`}},
 		{"ui/icon", map[string]any{"Icon": "search"}, []string{`class="ui-icon"`}},
+		{"ui/stack-state", StackSummary{Available: true, Total: 46, Up: 43, Tone: "warn", Label: "Degraded", Big: true, Reason: "2 of 46 containers need attention.", Parts: []StatePart{{Tone: "ok", Label: "running", N: 43}, {Tone: "err", Label: "exited", N: 3}}}, []string{"ui-badge-warn", "Degraded", "ui-statebar", "43 of 46 running", "2 of 46 containers need attention."}},
+		{"ui/stack-state", StackSummary{Tone: "unknown", Label: "Unavailable", Reason: "Container inventory unavailable."}, []string{"ui-badge-unknown", "state unknown", "Container inventory unavailable."}},
 		{"ui/empty", map[string]any{"Title": "No stacks", "Text": "Create one.", "Icon": "layers", "ActionLabel": "New stack", "ActionHref": "/stacks/new"}, []string{"ui-empty", "No stacks", "Create one.", `href="/stacks/new"`}},
 		{"ui/crumbs", map[string]any{"Items": []Crumb{{"Stacks", "/stacks"}, {"homepage", ""}}}, []string{`<a href="/stacks">Stacks</a>`, `aria-current="page">homepage`, `aria-label="Breadcrumb"`}},
 	}

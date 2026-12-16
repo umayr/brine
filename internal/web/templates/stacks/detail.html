@@ -1,26 +1,14 @@
 {{template "layout.html" .}}
 
 {{define "title"}}{{.Stack.Name}} — Brine{{end}}
-{{define "header"}}
-<nav class="desk-crumbs" aria-label="Breadcrumb"><ol><li><a href="/">Dashboard</a></li><li><a href="/stacks">Stacks</a></li><li aria-current="page">{{.Stack.Name}}</li></ol></nav>
-{{end}}
-
-{{define "header-actions"}}
-{{if not (and .Stack.Git .Stack.Git.ReadOnly)}}
-<a href="/stacks/{{.Stack.Name}}/edit" class="ui-button ui-button-ghost ui-button-sm gap-1.5" data-palette-action="Edit compose.pkl" data-key="e">
-  <i data-lucide="pencil" class="w-3.5 h-3.5"></i>
-  Edit
-</a>
-{{end}}
-{{end}}
 
 {{define "project-inspection"}}
-  <section id="project-preview" class="ui-panel p-5 space-y-3" aria-labelledby="project-preview-title">
-    <h2 id="project-preview-title" class="font-semibold"><button type="button" class="stack-panel-toggle" data-panel-toggle aria-expanded="false" aria-controls="project-preview-content">Project transfer <i data-lucide="chevron-down" class="w-4 h-4" aria-hidden="true"></i></button></h2>
-    <div id="project-preview-content" class="space-y-3" hidden>
+  <section id="project-preview" class="ui-panel stack-panel" aria-labelledby="project-preview-title">
+    <h2 id="project-preview-title" class="stack-panel-title"><button type="button" class="stack-panel-toggle" data-panel-toggle aria-expanded="false" aria-controls="project-preview-content">Project transfer {{icon "chevron-down"}}</button></h2>
+    <div id="project-preview-content" class="stack-flow" hidden>
       <p>Inspect files before preparing a local transfer. Hidden and ignored files may be included.</p>
-      <details class="text-sm text-muted">
-        <summary class="cursor-pointer">Preview scope and limits</summary>
+      <details class="stack-help">
+        <summary>Preview scope and limits</summary>
         <p>This read-only list is not an atomic snapshot and does not include file contents. It neither transfers files nor authorizes deployment.</p>
         <ul>
           <li>Local previews include Brine metadata. Git previews use the repository root; subfolders are not supported.</li>
@@ -31,357 +19,271 @@
       </details>
       <button type="button" class="ui-button ui-button-outline ui-button-sm" hx-get="/web/stacks/{{.Stack.Name}}/project-preview" hx-target="#project-preview-result" hx-swap="innerHTML" hx-on::response-error="document.getElementById('project-preview-result').textContent = 'Project preview unavailable. Check project files, file types and size limits, then retry.'">Preview project files</button>
       <div id="project-preview-result" aria-live="polite"></div>
-      {{if .StagingEnabled}}<div class="space-y-2"><p>Local transfer is opt-in and requires a separate review and confirmation. Remote/SSH staging is unsupported.</p><button type="button" class="ui-button ui-button-outline ui-button-sm" hx-post="/web/stacks/{{.Stack.Name}}/staging/prepare" hx-target="#staging-result" hx-swap="innerHTML" hx-on::response-error="document.getElementById('staging-result').textContent = event.detail.xhr.responseText">Prepare local transfer review</button><div id="staging-result" aria-live="polite"></div></div>{{end}}
+      {{if .StagingEnabled}}<div class="stack-flow"><p>Local transfer is opt-in and requires a separate review and confirmation. Remote/SSH staging is unsupported.</p><button type="button" class="ui-button ui-button-outline ui-button-sm" hx-post="/web/stacks/{{.Stack.Name}}/staging/prepare" hx-target="#staging-result" hx-swap="innerHTML" hx-on::response-error="document.getElementById('staging-result').textContent = event.detail.xhr.responseText">Prepare local transfer review</button><div id="staging-result" aria-live="polite"></div></div>{{end}}
     </div>
   </section>
 {{end}}
 
 {{define "content"}}
 {{if .CheckpointNotice}}<p class="ui-notice ui-notice-warning" role="status">{{.CheckpointNotice}}</p>{{end}}
-<div class="space-y-4">
-
-  <header class="index-heading"><div><span class="section-code">01 / STACK</span><h1>{{.Stack.Name}}</h1></div></header>
-  {{$deployReason := ""}}{{if .Secrets.Scopes}}{{$deployReason = "Use Plan to review source and secret delivery before deploying"}}{{else if .EngineAlignment.Blocked}}{{$deployReason = "Update config.engine before deploying"}}{{end}}
-  <div class="desk-stack-actions" role="group" aria-label="Stack actions">
-    <!-- Primary action -->
-    <button class="ui-button ui-button-primary ui-button-sm gap-1.5" data-stack-action id="deploy-button"
-      onclick="runAction('up', '{{.Stack.Name}}')"
-      {{if $deployReason}}disabled title="{{$deployReason}}" aria-describedby="deploy-disabled-reason"{{end}}
-    >
-      <i data-lucide="play" class="w-3.5 h-3.5"></i>
-      Deploy
-    </button>
-
-    <!-- Lifecycle -->
-    <div class="flex flex-wrap items-center gap-1">
-      <button class="ui-button ui-button-ghost ui-button-sm gap-1.5" data-stack-action title="Stop containers and remove them"
-        onclick="confirmAction('Run down', 'Stop and remove containers for {{.Stack.Name}}? Dill leaves existing stack networks in place and may report an error.', () => runAction('down', '{{.Stack.Name}}'))"
-      >
-        <i data-lucide="square" class="w-3.5 h-3.5"></i>
-        Down
-      </button>
-      <button class="ui-button ui-button-ghost ui-button-sm gap-1.5" data-stack-action title="Stop containers"
-        onclick="runAction('stop', '{{.Stack.Name}}')"
-      >
-        <i data-lucide="pause" class="w-3.5 h-3.5"></i>
-        Stop
-      </button>
-      <button class="ui-button ui-button-ghost ui-button-sm gap-1.5" data-stack-action title="Start stopped containers"
-        onclick="runAction('start', '{{.Stack.Name}}')"
-        {{if .EngineAlignment.Blocked}}disabled{{end}}
-      >
-        <i data-lucide="play" class="w-3.5 h-3.5"></i>
-        Start
-      </button>
-      <button class="ui-button ui-button-ghost ui-button-sm gap-1.5" data-stack-action
-        onclick="runAction('restart', '{{.Stack.Name}}')"
-        {{if .EngineAlignment.Blocked}}disabled{{end}}
-      >
-        <i data-lucide="rotate-ccw" class="w-3.5 h-3.5"></i>
-        Restart
-      </button>
-    </div>
-
-    <!-- Plan -->
-    <div class="flex flex-wrap gap-1">
-      <button id="plan-button" class="ui-button ui-button-ghost ui-button-sm gap-1.5" data-stack-action data-palette-action="Plan" data-key="p"
-        hx-get="/web/stacks/{{.Stack.Name}}/plan"
-        hx-target="#plan-result"
-        hx-swap="innerHTML"
-        hx-sync="this:replace"
-        hx-request='{"timeout":30000}'
-        {{if .Secrets.Scopes}}{{else if .EngineAlignment.Blocked}}disabled title="Update config.engine before planning"{{end}}
-      >
-        <i data-lucide="file-diff" class="w-3.5 h-3.5"></i>
-        Plan
-      </button>
-    </div>
-
-    <button type="button" class="ui-button ui-button-ghost ui-button-sm gap-1.5" data-stack-action data-open-history><i data-lucide="history" class="w-3.5 h-3.5" aria-hidden="true"></i>Restore</button>
-    <!-- Danger zone -->
-    <div class="desk-danger flex flex-wrap items-center gap-1.5">
-      <div id="action-status" role="status" aria-live="polite" class="hidden ui-status ui-status-neutral ui-status-sm font-mono mr-1">idle</div>
-      <button class="ui-button ui-button-sm ui-button-outline ui-button-danger gap-1.5" data-stack-action
-        onclick="confirmStackName('Teardown stack', 'Dill attempts to remove containers and images for {{.Stack.Name}}. It retains existing networks and named volumes and reports an error if it cannot remove resources.', '{{.Stack.Name}}', confirmed => runAction('teardown', '{{.Stack.Name}}', 'POST', JSON.stringify({confirm: confirmed}), 'application/json'))"
-      >
-        <i data-lucide="trash-2" class="w-3.5 h-3.5"></i>
-        Teardown
-      </button>
-      <span class="desk-danger-rule" aria-hidden="true"></span>
-      <button id="stack-delete-button" class="ui-button ui-button-sm ui-button-outline ui-button-danger gap-1.5" data-stack-action
-        onclick="confirmStackName('Delete stack', 'Remove {{.Stack.Name}} from Brine? Its containers will be stopped and removed.', '{{.Stack.Name}}', () => deleteStack('{{.Stack.Name}}', true))"
-      >
-        <i data-lucide="x" class="w-3.5 h-3.5"></i>
-        Delete
-      </button>
-    </div>
+<div class="stack-page">
+  {{$name := .Stack.Name}}
+  {{$readOnly := and .Stack.Git .Stack.Git.ReadOnly}}
+  <nav class="ui-crumbs" aria-label="Breadcrumb"><a href="/stacks">Stacks</a><span aria-hidden="true">/</span><span aria-current="page">{{$name}}</span></nav>
+  <div class="ui-head stack-head">
+    <h1 class="ui-head-title">{{$name}}</h1>
+  </div>
+  <div class="ui-statusline" id="stack-statusline" role="group" aria-label="Stack status">
+    <span class="stack-state" id="stack-state">{{template "ui/stack-state" .State}}</span>
+    {{with .LastAttempt}}<span class="ui-statusline-sep" aria-hidden="true">·</span><span>last {{.Action}}</span> {{template "ui/badge" (dict "Tone" .Tone "Label" .Label "Plain" true)}} <a href="/stacks/{{$name}}/attempts">Attempts</a>{{end}}
   </div>
 
-  {{if $deployReason}}<p id="deploy-disabled-reason" class="desk-action-note"><i data-lucide="info" class="w-3.5 h-3.5" aria-hidden="true"></i><span>Deploy unavailable: {{$deployReason}}.</span></p>{{end}}
-  <p id="stack-delete-result" role="status"></p>
-
-  <dl class="ui-panel stack-overview" aria-label="Stack overview">
-    <div><dt class="field-label">Engine</dt><dd class="font-mono text-sm">{{.EngineAlignment.RuntimeEngine}}</dd></div>
-    <div><dt class="field-label">Source</dt><dd class="font-mono text-sm">{{if .Stack.Git}}Git{{else}}Workspace{{end}}</dd></div>
-    <div><dt class="field-label">Target</dt><dd class="font-mono text-sm">{{.Target.Location}}</dd></div>
-    <div><dt class="field-label">Entrypoint</dt><dd class="font-mono text-sm">{{.Stack.EffectiveEntrypoint}}</dd></div>
-    <div><dt class="field-label">Created</dt><dd class="font-mono text-sm"><time data-relative datetime="{{.Stack.CreatedAt.Format "2006-01-02T15:04:05Z07:00"}}">{{.Stack.CreatedAt.UTC.Format "2006-01-02 15:04:05 UTC"}}</time><span class="exact-time" hidden>{{.Stack.CreatedAt.UTC.Format "2006-01-02 15:04:05 UTC"}}</span></dd></div>
-    <div><dt class="field-label">Updated</dt><dd class="font-mono text-sm"><time data-relative datetime="{{.Stack.UpdatedAt.Format "2006-01-02T15:04:05Z07:00"}}">{{.Stack.UpdatedAt.UTC.Format "2006-01-02 15:04:05 UTC"}}</time><span class="exact-time" hidden>{{.Stack.UpdatedAt.UTC.Format "2006-01-02 15:04:05 UTC"}}</span></dd></div>
-  </dl>
-  {{if .EngineAlignment.HasWarning}}
-  <div class="ui-notice ui-notice-warning rounded-panel shadow-sm items-start">
-    <div>
-      <div class="font-semibold">Engine mismatch</div>
-      <div class="text-sm">{{.EngineAlignment.Warning}} Deploy, start, restart and plan are disabled until the file matches the runtime engine.</div>
+  {{$deployReason := ""}}{{if .Secrets.Scopes}}{{$deployReason = "Use Plan to review source and secret delivery before deploying"}}{{else if .EngineAlignment.Blocked}}{{$deployReason = "Update config.engine before deploying"}}{{end}}
+  {{$engineReason := "Update config.engine to match the runtime engine first"}}
+  <div class="ui-actions" role="group" aria-label="Stack actions">
+    <button class="ui-button ui-button-primary" data-stack-action id="deploy-button" data-palette-action="Deploy" title="{{if $deployReason}}{{$deployReason}}{{else}}Deploy this stack{{end}}"
+      onclick="runAction('up', '{{$name}}')"
+      {{if $deployReason}}disabled aria-describedby="deploy-disabled-reason"{{end}}>{{icon "play"}}<span>Deploy</span></button>
+    <button id="plan-button" class="ui-button ui-button-outline" data-stack-action data-palette-action="Plan" data-key="p" title="{{if and (not .Secrets.Scopes) .EngineAlignment.Blocked}}Update config.engine before planning{{else}}Plan: show what a deploy would change (p){{end}}"
+      hx-get="/web/stacks/{{$name}}/plan"
+      hx-target="#plan-result"
+      hx-swap="innerHTML"
+      hx-sync="this:replace"
+      hx-request='{"timeout":30000}'
+      {{if .Secrets.Scopes}}{{else if .EngineAlignment.Blocked}}disabled aria-describedby="plan-disabled-reason"{{end}}>{{icon "file-diff"}}<span>Plan</span>{{template "ui/kbd" "p"}}</button>
+    <span class="ui-actions-gap" aria-hidden="true"></span>
+    <button class="ui-button ui-button-ghost" data-stack-action title="{{if .EngineAlignment.Blocked}}{{$engineReason}}{{else}}Start stopped containers{{end}}"
+      onclick="runAction('start', '{{$name}}')"
+      {{if .EngineAlignment.Blocked}}disabled aria-describedby="engine-disabled-reason"{{end}}>{{icon "play"}}<span>Start</span></button>
+    <button class="ui-button ui-button-ghost" data-stack-action title="Stop containers"
+      onclick="runAction('stop', '{{$name}}')">{{icon "pause"}}<span>Stop</span></button>
+    <button class="ui-button ui-button-ghost" data-stack-action title="{{if .EngineAlignment.Blocked}}{{$engineReason}}{{else}}Restart containers{{end}}"
+      onclick="runAction('restart', '{{$name}}')"
+      {{if .EngineAlignment.Blocked}}disabled aria-describedby="engine-disabled-reason"{{end}}>{{icon "rotate-ccw"}}<span>Restart</span></button>
+    <button class="ui-button ui-button-ghost" data-stack-action title="Stop containers and remove them"
+      onclick="confirmAction('Run down', 'Stop and remove containers for {{$name}}? Dill leaves existing stack networks in place and may report an error.', () => runAction('down', '{{$name}}'))">{{icon "square"}}<span>Down</span></button>
+    <button type="button" class="ui-button ui-button-ghost" data-stack-action data-open-history title="Review and restore a retained source revision. Source only; nothing is deployed.">{{icon "history"}}<span>Restore</span></button>
+    <span class="ui-grow"></span>
+    <div class="ui-actions-danger">
+      <div id="action-status" role="status" aria-live="polite" class="ui-status ui-status-neutral ui-status-sm" hidden>idle</div>
+      <button class="ui-button ui-button-outline ui-button-danger" data-stack-action title="Remove containers and images for this stack. Asks you to type the stack name."
+        onclick="confirmStackName('Teardown stack', 'Dill attempts to remove containers and images for {{$name}}. It retains existing networks and named volumes and reports an error if it cannot remove resources.', '{{$name}}', confirmed => runAction('teardown', '{{$name}}', 'POST', JSON.stringify({confirm: confirmed}), 'application/json'))">{{icon "trash-2"}}<span>Teardown</span></button>
+      <span class="ui-actions-rule" aria-hidden="true"></span>
+      <button id="stack-delete-button" class="ui-button ui-button-outline ui-button-danger" data-stack-action title="Remove this stack from Brine and stop its containers. Asks you to type the stack name."
+        onclick="confirmStackName('Delete stack', 'Remove {{$name}} from Brine? Its containers will be stopped and removed.', '{{$name}}', () => deleteStack('{{$name}}', true))">{{icon "x"}}<span>Delete</span></button>
     </div>
+  </div>
+  {{if $deployReason}}<p id="deploy-disabled-reason" class="ui-action-note">{{icon "info"}}<span>Deploy unavailable: {{$deployReason}}.</span></p>{{end}}
+  {{if and .EngineAlignment.Blocked (not .Secrets.Scopes)}}<span id="plan-disabled-reason" class="sr-only">Plan is unavailable: update config.engine before planning.</span>{{end}}
+  {{if .EngineAlignment.Blocked}}<span id="engine-disabled-reason" class="sr-only">Unavailable: update config.engine to match the runtime engine first.</span>{{end}}
+  <p id="stack-delete-result" role="status"></p>
+  {{if .EngineAlignment.HasWarning}}
+  <div class="ui-banner ui-banner-warn">
+    <span class="ui-banner-title">Engine mismatch</span>
+    <span class="ui-banner-text">{{.EngineAlignment.Warning}} Deploy, start, restart and plan are disabled until the file matches the runtime engine.</span>
   </div>
   {{end}}
 
-  <!-- Action output terminal -->
-  <div id="action-output" class="hidden rounded-panel overflow-hidden shadow-sm" style="border: var(--border-width) solid var(--editor-border);">
-    <div class="terminal-header flex items-center justify-between px-4 py-2">
-      <span id="action-title" class="font-mono text-xs">output</span>
-      <button aria-label="Close action output" onclick="document.getElementById('action-output').classList.add('hidden')"
-        class="text-xs text-muted hover:text-muted transition-colors">
-        <i data-lucide="x" class="w-3.5 h-3.5"></i>
-      </button>
+  <div class="ui-meta" role="group" aria-label="Stack overview">
+    <span><span class="ui-meta-l">Source</span>{{if .Stack.Git}}Git{{else}}Workspace{{end}}{{if .Stack.Git}} · {{.Stack.Git.Branch}}{{end}}</span>
+    <span><span class="ui-meta-l">Target</span>{{.Target.Location}}</span>
+    <span><span class="ui-meta-l">Engine</span>{{.EngineAlignment.RuntimeEngine}}</span>
+    <span><span class="ui-meta-l">Updated</span><span class="relative-time"><time data-relative datetime="{{.Stack.UpdatedAt.Format "2006-01-02T15:04:05Z07:00"}}">{{.Stack.UpdatedAt.UTC.Format "2006-01-02 15:04:05 UTC"}}</time><span class="exact-time" hidden>{{.Stack.UpdatedAt.UTC.Format "2006-01-02 15:04:05 UTC"}}</span></span></span>
+    <button type="button" class="ui-meta-toggle" data-details-toggle aria-expanded="false" aria-controls="stack-details">Details {{icon "chevron-down"}}</button>
+  </div>
+  <dl class="ui-details" id="stack-details" hidden>
+    {{if .Stack.Git}}
+    <div><dt>Repository</dt><dd>{{.Stack.Git.URL}}</dd></div>
+    <div><dt>Branch</dt><dd>{{.Stack.Git.Branch}}</dd></div>
+    {{if .Stack.Git.Folder}}<div><dt>Folder</dt><dd>{{.Stack.Git.Folder}}</dd></div>{{end}}
+    <div><dt>Current revision</dt><dd>{{if .GitRevision}}{{.GitRevision}}{{else}}Unavailable{{end}}</dd></div>
+    {{if .Stack.Git.LastCommit}}<div><dt>Last synced commit</dt><dd>{{.Stack.Git.LastCommit}}</dd></div>{{end}}
+    {{end}}
+    <div><dt>Entrypoint</dt><dd>{{.Stack.EffectiveEntrypoint}}</dd></div>
+    <div><dt>Created</dt><dd><span class="relative-time"><time data-relative datetime="{{.Stack.CreatedAt.Format "2006-01-02T15:04:05Z07:00"}}">{{.Stack.CreatedAt.UTC.Format "2006-01-02 15:04:05 UTC"}}</time><span class="exact-time" hidden>{{.Stack.CreatedAt.UTC.Format "2006-01-02 15:04:05 UTC"}}</span></span></dd></div>
+    <div><dt>Container state read</dt><dd>{{if .State.Available}}Brine engine inventory{{else}}Unavailable{{end}}</dd></div>
+  </dl>
+
+  <!-- Action output -->
+  <div id="action-output" class="stack-output" hidden>
+    <div class="stack-output-head">
+      <span id="action-title" class="stack-output-title">output</span>
+      <button type="button" class="ui-button ui-button-ghost ui-button-xs" aria-label="Close action output" onclick="document.getElementById('action-output').hidden = true">{{icon "x"}}</button>
     </div>
-    <div id="action-log" class="terminal h-64 overflow-y-auto whitespace-pre-wrap"></div>
+    <pre id="action-log" class="ui-log"></pre>
     <div id="cleanup-recovery" class="ui-notice ui-notice-warning" role="status" hidden>
       <div>
-        <div class="font-semibold">Cleanup may be partial</div>
+        <div class="stack-strong">Cleanup may be partial</div>
         <p>Containers may already be gone while the network or volumes remain. Verify the selected target and inspect resources before retrying. Do not prune or use source Restore to recover runtime data.</p>
-        <button type="button" class="ui-button ui-button-ghost ui-button-sm" onclick="document.getElementById('tab-Containers').click()">Inspect stack containers</button>
+        <button type="button" class="ui-button ui-button-outline ui-button-sm" onclick="document.getElementById('tab-Containers').click()">Inspect stack containers</button>
         <a href="https://github.com/umayr/dill/blob/v0.13.1/docs/lifecycle-failures.md" target="_blank" rel="noreferrer">Dill cleanup guidance (opens a new tab)</a>
       </div>
     </div>
   </div>
 
-  <div class="stack-tabs" role="tablist" aria-label="Stack sections" data-stack="{{.Stack.Name}}"{{if .Variables.Error}} data-initial-tab="variables"{{end}}>
-    <button type="button" id="tab-Compose" role="tab" aria-controls="panel-Compose" aria-selected="true" tabindex="0" data-stack-tab="Compose">Compose</button>
-    <button type="button" id="tab-Containers" role="tab" aria-controls="panel-Containers" aria-selected="false" tabindex="-1" data-stack-tab="Containers">Containers</button>
-    <button type="button" id="tab-Variables" role="tab" aria-controls="panel-Variables" aria-selected="false" tabindex="-1" data-stack-tab="Variables">Variables</button>
-    <button type="button" id="tab-History" role="tab" aria-controls="panel-History" aria-selected="false" tabindex="-1" data-stack-tab="History">History</button>
-    <button type="button" id="tab-Plan" role="tab" aria-controls="panel-Plan" aria-selected="false" tabindex="-1" data-stack-tab="Plan" hidden>Plan</button>
+  <div class="ui-tabs" role="tablist" aria-label="Stack sections" data-stack="{{$name}}"{{if .Variables.Error}} data-initial-tab="variables"{{end}}>
+    <button type="button" id="tab-Compose" role="tab" aria-controls="panel-Compose" aria-selected="true" tabindex="0" data-stack-tab="Compose" title="Compose (1)">Compose</button>
+    <button type="button" id="tab-Containers" role="tab" aria-controls="panel-Containers" aria-selected="false" tabindex="-1" data-stack-tab="Containers" title="Containers (2)">Containers<span class="ui-tab-count" id="tab-count-containers" aria-hidden="true">{{if .State.Available}}{{.State.Total}}{{end}}</span></button>
+    <button type="button" id="tab-Variables" role="tab" aria-controls="panel-Variables" aria-selected="false" tabindex="-1" data-stack-tab="Variables" title="Variables (3)">Variables{{if not .Variables.Unavailable}}<span class="ui-tab-count" aria-hidden="true">{{len .Variables.Rows}}</span>{{end}}</button>
+    <button type="button" id="tab-History" role="tab" aria-controls="panel-History" aria-selected="false" tabindex="-1" data-stack-tab="History" title="History (4)">History</button>
+    <button type="button" id="tab-Plan" role="tab" aria-controls="panel-Plan" aria-selected="false" tabindex="-1" data-stack-tab="Plan" title="Plan (5)" hidden>Plan</button>
   </div>
-  <section id="panel-Compose" role="tabpanel" aria-labelledby="tab-Compose" tabindex="0" class="space-y-4">
-  <!-- PKL source -->
-  <div class="rounded-panel overflow-hidden shadow-sm" style="border: var(--border-width) solid var(--editor-border);">
-    <div class="terminal-header flex items-center justify-between px-2 py-1.5">
-      <div class="flex items-center gap-0.5 overflow-x-auto">
-        {{range .Files}}
-        <button type="button"
-          class="pk-tab px-3 py-1 text-xs font-mono rounded transition-colors whitespace-nowrap"
-          data-file="{{.}}"
-          onclick="pkSwitchTab(this)"
-        >{{if eq . $.Stack.Entrypoint}}<span class="w-1.5 h-1.5 rounded-full bg-accent/70 inline-block mr-1 mb-0.5"></span>{{end}}{{.}}</button>
-        {{end}}
-      </div>
-      {{if not (and .Stack.Git .Stack.Git.ReadOnly)}}
-      <a href="/stacks/{{.Stack.Name}}/edit" class="touch-target shrink-0 text-xs text-muted hover:text-muted transition-colors flex items-center gap-1 ml-2">
-        <i data-lucide="pencil" class="w-3 h-3"></i> edit
-      </a>
-      {{end}}
+
+  <section id="panel-Compose" role="tabpanel" aria-labelledby="tab-Compose" tabindex="0" class="stack-section">
+    <div class="ui-filebar">
+      {{range .Files}}<button type="button" class="pk-tab" data-file="{{.}}" aria-pressed="false" onclick="pkSwitchTab(this)">{{.}}</button>{{end}}
+      {{if .GitRevision}}<span>{{.GitRevision}}</span><span aria-hidden="true">·</span>{{end}}
+      <span>saved <span class="relative-time"><time data-relative datetime="{{.Stack.UpdatedAt.Format "2006-01-02T15:04:05Z07:00"}}">{{.Stack.UpdatedAt.UTC.Format "2006-01-02 15:04:05 UTC"}}</time><span class="exact-time" hidden>{{.Stack.UpdatedAt.UTC.Format "2006-01-02 15:04:05 UTC"}}</span></span></span>
+      <span id="compose-diagnostic-badge" hidden>{{template "ui/badge" (dict "Tone" "err" "Label" "validation error")}}</span>
+      <span class="ui-grow"></span>
+      <button type="button" class="ui-button ui-button-outline ui-button-xs" id="compose-validate" hx-post="/web/stacks/{{$name}}/validate" hx-target="#compose-diagnostic" hx-swap="innerHTML" hx-sync="this:replace" hx-disabled-elt="this" title="Validate the saved entrypoint with Dill. Nothing is changed or deployed.">Validate</button>
+      {{if not $readOnly}}<a href="/stacks/{{$name}}/edit" class="ui-button ui-button-outline ui-button-xs" data-palette-action="Edit compose.pkl" data-key="e" title="Edit (e)">{{icon "pencil"}}<span>Edit</span></a>{{end}}
     </div>
     {{range .Files}}
-    <pre class="pk-panel terminal p-4 overflow-x-auto language-pkl {{if ne . $.ActiveFile}}hidden{{end}}" data-file="{{.}}" style="min-height: var(--space-16);"><code class="language-pkl">{{index $.FileContents .}}</code></pre>
+    <pre class="pk-panel ui-code language-pkl"{{if ne . $.ActiveFile}} hidden{{end}} data-file="{{.}}"><code class="language-pkl">{{index $.FileContents .}}</code></pre>
     {{end}}
-  </div>
+    <div id="compose-diagnostic" class="stack-diagnostic" role="status" aria-live="polite"></div>
 
-  <!-- Git source panel (shown only for git-backed stacks) -->
-  {{if .Stack.Git}}
-  <div class="ui-panel">
-    <div class="git-source-header flex items-center justify-between px-5 py-4 border-b border-line">
-      <div class="flex items-center gap-2">
-        <i data-lucide="git-branch" class="w-4 h-4 text-muted"></i>
-        <h2 class="font-semibold"><button type="button" class="stack-panel-toggle" data-panel-toggle aria-expanded="true" aria-controls="git-source-panel" data-panel-actions="git-source-actions">Git source <i data-lucide="chevron-down" class="w-4 h-4" aria-hidden="true"></i></button></h2>
-        {{if .Stack.Git.ReadOnly}}
-        <span class="ui-status ui-status-warning ui-status-sm">read-only</span>
-        {{end}}
-        {{if .Stack.Git.AutoDeploy}}
-        <span class="ui-status ui-status-info ui-status-sm">local auto-deploy paused</span>
-        {{end}}
+    {{if .Stack.Git}}
+    <div class="ui-panel stack-panel">
+      <div class="stack-panel-head git-source-header">
+        <div class="stack-panel-lead">
+          {{icon "git-branch"}}
+          <h2 class="stack-panel-title"><button type="button" class="stack-panel-toggle" data-panel-toggle aria-expanded="true" aria-controls="git-source-panel" data-panel-actions="git-source-actions">Git source {{icon "chevron-down"}}</button></h2>
+          {{if .Stack.Git.ReadOnly}}<span class="ui-status ui-status-warning ui-status-sm">read-only</span>{{end}}
+          {{if .Stack.Git.AutoDeploy}}<span class="ui-status ui-status-info ui-status-sm">local auto-deploy paused</span>{{end}}
+        </div>
+        <div id="git-source-actions"><div class="git-source-actions">
+          <button class="ui-button ui-button-ghost ui-button-xs"
+            hx-post="/web/stacks/{{$name}}/git/pull"
+            hx-target="#git-result"
+            hx-swap="innerHTML"
+            hx-indicator="#git-spinner"
+            hx-sync="this:drop"
+            hx-disabled-elt="this"
+            hx-on::before-request="document.getElementById('git-result').textContent = 'Pulling Git source…'"
+            hx-on::send-error="document.getElementById('git-result').textContent = 'Pull outcome could not be confirmed. Inspect the working tree and revision before retrying.'"
+            hx-on::response-error="document.getElementById('git-result').textContent = 'Pull outcome could not be confirmed. Inspect the working tree and revision before retrying.'"
+            hx-on::after-request="htmx.trigger(document.body, 'git-refresh')"
+          >
+            <span id="git-spinner" class="htmx-indicator ui-spinner ui-spinner-xs"></span>
+            {{icon "download"}}
+            Pull latest
+          </button>
+          {{if not .Stack.Git.ReadOnly}}
+          <button class="ui-button ui-button-ghost ui-button-xs" onclick="document.getElementById('push-modal').showModal()">{{icon "upload"}}Push staged changes</button>
+          {{end}}
+        </div></div>
       </div>
-      <div id="git-source-actions"><div class="git-source-actions flex items-center gap-2">
-        <button class="ui-button ui-button-ghost ui-button-xs gap-1.5"
-          hx-post="/web/stacks/{{.Stack.Name}}/git/pull"
-          hx-target="#git-result"
-          hx-swap="innerHTML"
-          hx-indicator="#git-spinner"
-          hx-sync="this:drop"
-          hx-disabled-elt="this"
-          hx-on::before-request="document.getElementById('git-result').textContent = 'Pulling Git source…'"
-          hx-on::send-error="document.getElementById('git-result').textContent = 'Pull outcome could not be confirmed. Inspect the working tree and revision before retrying.'"
-          hx-on::response-error="document.getElementById('git-result').textContent = 'Pull outcome could not be confirmed. Inspect the working tree and revision before retrying.'"
-          hx-on::after-request="htmx.trigger(document.body, 'git-refresh')"
-        >
-          <span id="git-spinner" class="htmx-indicator ui-spinner ui-spinner-xs"></span>
-          <i data-lucide="download" class="w-3.5 h-3.5"></i>
-          Pull latest
-        </button>
-        {{if not .Stack.Git.ReadOnly}}
-        <button class="ui-button ui-button-ghost ui-button-xs gap-1.5"
-          onclick="document.getElementById('push-modal').showModal()"
-        >
-          <i data-lucide="upload" class="w-3.5 h-3.5"></i>
-          Push staged changes
-        </button>
-        {{end}}
-      </div></div>
-    </div>
-    <div id="git-source-panel">
-    <div class="git-source-grid px-5 py-4 grid grid-cols-2 gap-x-8 gap-y-4">
-      <div>
-        <div class="field-label mb-1">URL</div>
-        <div class="font-mono text-xs truncate text-muted">{{.Stack.Git.URL}}</div>
-      </div>
-      <div>
-        <div class="field-label mb-1">Branch</div>
-        <div class="font-mono text-sm">{{.Stack.Git.Branch}}</div>
-      </div>
-      {{if .Stack.Git.Folder}}
-      <div>
-        <div class="field-label mb-1">Folder</div>
-        <div class="font-mono text-sm">{{.Stack.Git.Folder}}</div>
-      </div>
-      {{end}}
-      {{if .Stack.Git.AutoDeploy}}
-      <div>
-        <div class="field-label mb-1">Saved interval (polling paused)</div>
-        <div class="font-mono text-sm">{{if .Stack.Git.PollInterval}}{{.Stack.Git.PollInterval}}{{else}}5m{{end}}</div>
-      </div>
-      {{end}}
-      <div id="git-state-values" class="contents" hx-get="/stacks/{{.Stack.Name}}" hx-trigger="git-refresh from:body" hx-select="#git-state-values" hx-swap="outerHTML">
-      <div><div class="field-label mb-1">Current revision</div><div class="font-mono text-xs">{{if .GitRevision}}{{.GitRevision}}{{else}}Unavailable{{end}}</div></div>
-      <div><div class="field-label mb-1">Working tree</div><div class="font-mono text-xs" data-git-state>{{.GitState}}</div>{{if .GitStateDetail}}<details class="git-state-detail text-xs text-muted"><summary>Details</summary><pre class="font-mono whitespace-pre-wrap break-all">{{.GitStateDetail}}</pre></details>{{end}}</div>
-      </div>
-      {{if .Stack.Git.LastCommit}}
-      <div>
-        <div class="field-label mb-1">Last synced commit</div>
-        <div class="font-mono text-xs text-muted">{{.Stack.Git.LastCommit}}</div>
-      </div>
-      {{end}}
-      {{if .Stack.Git.LastSyncAt}}
-      <div>
-        <div class="field-label mb-1">Last synced</div>
-        <div class="font-mono text-xs text-muted">{{.Stack.Git.LastSyncAt.Format "2006-01-02 15:04:05"}}</div>
-      </div>
-      {{end}}
-    </div>
-    {{if .Stack.Git.SyncError}}
-    <div class="px-5 pb-4">
-      <div class="ui-notice ui-notice-error ui-notice-sm text-xs">
-        {{.Stack.Git.SyncError}}
+      <div id="git-source-panel">
+        <div class="stack-facts git-source-grid">
+          <div><div class="field-label">URL</div><div class="stack-mono stack-break">{{.Stack.Git.URL}}</div></div>
+          <div><div class="field-label">Branch</div><div class="stack-mono">{{.Stack.Git.Branch}}</div></div>
+          {{if .Stack.Git.Folder}}<div><div class="field-label">Folder</div><div class="stack-mono">{{.Stack.Git.Folder}}</div></div>{{end}}
+          {{if .Stack.Git.AutoDeploy}}<div><div class="field-label">Saved interval (polling paused)</div><div class="stack-mono">{{if .Stack.Git.PollInterval}}{{.Stack.Git.PollInterval}}{{else}}5m{{end}}</div></div>{{end}}
+          <div id="git-state-values" class="stack-contents" hx-get="/stacks/{{$name}}" hx-trigger="git-refresh from:body" hx-select="#git-state-values" hx-swap="outerHTML">
+            <div><div class="field-label">Current revision</div><div class="stack-mono">{{if .GitRevision}}{{.GitRevision}}{{else}}Unavailable{{end}}</div></div>
+            <div><div class="field-label">Working tree</div><div class="stack-mono" data-git-state>{{.GitState}}</div>{{if .GitStateDetail}}<details class="git-state-detail stack-help"><summary>Details</summary><pre class="ui-raw">{{.GitStateDetail}}</pre></details>{{end}}</div>
+          </div>
+          {{if .Stack.Git.LastCommit}}<div><div class="field-label">Last synced commit</div><div class="stack-mono">{{.Stack.Git.LastCommit}}</div></div>{{end}}
+          {{if .Stack.Git.LastSyncAt}}<div><div class="field-label">Last synced</div><div class="stack-mono">{{.Stack.Git.LastSyncAt.Format "2006-01-02 15:04:05"}}</div></div>{{end}}
+        </div>
+        {{if .Stack.Git.SyncError}}<div class="stack-pad"><div class="ui-notice ui-notice-error ui-notice-sm">{{.Stack.Git.SyncError}}</div></div>{{end}}
+        <div id="git-result" class="stack-pad" role="status" aria-live="polite"></div>
+
+        <div class="stack-pad stack-rule">
+          <details class="stack-settings">
+            <summary>{{icon "settings"}}Git settings {{icon "chevron-down"}}</summary>
+            <form
+              hx-put="/web/stacks/{{$name}}/git"
+              hx-target="#git-settings-result"
+              hx-swap="innerHTML"
+              hx-sync="this:drop"
+              hx-disabled-elt="#git-settings-save"
+              hx-on::before-request="document.getElementById('git-settings-result').textContent = 'Saving Git settings…'"
+              hx-on::send-error="reportGitSettingsUnconfirmed()"
+              hx-on::response-error="reportGitSettingsUnconfirmed()"
+              class="stack-form"
+            >
+              <div class="ui-field">
+                <label class="ui-label" for="git-branch"><span class="ui-label-text">Branch</span></label>
+                <input id="git-branch" type="text" name="git_branch" class="ui-input ui-input-sm font-mono" value="{{.Stack.Git.Branch}}" />
+              </div>
+              <div class="ui-field">
+                <label class="ui-label" for="git-folder"><span class="ui-label-text">Folder</span></label>
+                <input id="git-folder" type="text" name="git_folder" class="ui-input ui-input-sm font-mono" value="{{.Stack.Git.Folder}}" placeholder="optional" />
+              </div>
+              <div class="ui-field">
+                <label class="ui-label" for="git-poll-interval"><span class="ui-label-text">Poll interval</span></label>
+                <input id="git-poll-interval" type="text" name="git_poll_interval" class="ui-input ui-input-sm font-mono" value="{{if .Stack.Git.PollInterval}}{{.Stack.Git.PollInterval}}{{else}}5m{{end}}" placeholder="5m" />
+              </div>
+              <div class="stack-form-wide stack-flow">
+                <label class="stack-check"><input type="checkbox" name="git_read_only" class="ui-checkbox ui-checkbox-warning ui-checkbox-sm" {{if .Stack.Git.ReadOnly}}checked{{end}} /><span class="ui-label-text">Read-only — disable editor and push</span></label>
+                <label class="stack-check"><input type="checkbox" name="git_auto_deploy" class="ui-checkbox ui-checkbox-accent ui-checkbox-sm" {{if .Stack.Git.AutoDeploy}}checked{{end}} /><span class="ui-label-text">Save local auto-deploy preference (paused; deploy manually)</span></label>
+              </div>
+              <div class="stack-form-wide"><button id="git-settings-save" type="submit" class="ui-button ui-button-sm ui-button-primary">Save settings</button></div>
+              <div id="git-settings-result" class="stack-form-wide" role="status"></div>
+            </form>
+          </details>
+        </div>
       </div>
     </div>
     {{end}}
-    <div id="git-result" class="px-5 pb-4" role="status" aria-live="polite"></div>
-
-    <!-- Git settings form -->
-    <div class="border-t border-line px-5 py-4">
-      <details class="group">
-        <summary class="text-xs text-muted cursor-pointer hover:text-foreground list-none flex items-center gap-1">
-          <i data-lucide="settings" class="w-3 h-3"></i>
-          Git settings
-          <i data-lucide="chevron-down" class="w-3 h-3 group-open:rotate-180 transition-transform"></i>
-        </summary>
-        <form
-          hx-put="/web/stacks/{{.Stack.Name}}/git"
-          hx-target="#git-settings-result"
-          hx-swap="innerHTML"
-          hx-sync="this:drop"
-          hx-disabled-elt="#git-settings-save"
-          hx-on::before-request="document.getElementById('git-settings-result').textContent = 'Saving Git settings…'"
-          hx-on::send-error="reportGitSettingsUnconfirmed()"
-          hx-on::response-error="reportGitSettingsUnconfirmed()"
-          class="mt-4 grid grid-cols-2 gap-4"
-        >
-          <div class="ui-field">
-            <label class="ui-label" for="git-branch"><span class="ui-label-text text-xs">Branch</span></label>
-            <input id="git-branch" type="text" name="git_branch" class="ui-input ui-input-sm font-mono"
-              value="{{.Stack.Git.Branch}}" />
-          </div>
-          <div class="ui-field">
-            <label class="ui-label" for="git-folder"><span class="ui-label-text text-xs">Folder</span></label>
-            <input id="git-folder" type="text" name="git_folder" class="ui-input ui-input-sm font-mono"
-              value="{{.Stack.Git.Folder}}" placeholder="optional" />
-          </div>
-          <div class="ui-field">
-            <label class="ui-label" for="git-poll-interval"><span class="ui-label-text text-xs">Poll interval</span></label>
-            <input id="git-poll-interval" type="text" name="git_poll_interval" class="ui-input ui-input-sm font-mono"
-              value="{{if .Stack.Git.PollInterval}}{{.Stack.Git.PollInterval}}{{else}}5m{{end}}"
-              placeholder="5m" />
-          </div>
-          <div class="col-span-2 space-y-2">
-            <label class="flex items-center gap-2 cursor-pointer">
-              <input type="checkbox" name="git_read_only" class="ui-checkbox ui-checkbox-warning ui-checkbox-sm"
-                {{if .Stack.Git.ReadOnly}}checked{{end}} />
-              <span class="ui-label-text text-xs">Read-only — disable editor and push</span>
-            </label>
-            <label class="flex items-center gap-2 cursor-pointer">
-              <input type="checkbox" name="git_auto_deploy" class="ui-checkbox ui-checkbox-accent ui-checkbox-sm"
-                {{if .Stack.Git.AutoDeploy}}checked{{end}} />
-              <span class="ui-label-text text-xs">Save local auto-deploy preference (paused; deploy manually)</span>
-            </label>
-          </div>
-          <div class="col-span-2">
-            <button id="git-settings-save" type="submit" class="ui-button ui-button-sm ui-button-primary">Save settings</button>
-          </div>
-          <div id="git-settings-result" class="col-span-2" role="status"></div>
-        </form>
-      </details>
-    </div>
-    </div>
-  </div>
-  {{end}}
-  {{if .Stack.RemoteGit}}<p class="text-sm text-muted">Remote Git policy: {{.Stack.RemoteGit.Host}}. This does not select an execution target.</p>{{end}}
-  {{if .StagingEnabled}}{{template "project-inspection" .}}{{end}}
+    {{if .Stack.RemoteGit}}<p class="stack-help">Remote Git policy: {{.Stack.RemoteGit.Host}}. This does not select an execution target.</p>{{end}}
+    {{if .StagingEnabled}}{{template "project-inspection" .}}{{end}}
   </section>
-  <section id="panel-Containers" role="tabpanel" aria-labelledby="tab-Containers" tabindex="0" class="space-y-4" hidden>
-  <div id="stack-container-action-result" class="ui-notice ui-notice-warning" role="alert" hidden></div>
-  <!-- Containers in this stack -->
-  <div class="ui-panel">
-    <div class="flex items-center justify-between px-5 py-4 border-b border-line">
-      <h2 id="stack-containers-heading" class="font-semibold">Containers</h2>
-      <button
-        hx-get="/web/stacks/{{.Stack.Name}}/containers"
-        hx-target="#stack-containers"
-        hx-swap="innerHTML"
-        class="ui-button ui-button-ghost ui-button-xs gap-1.5"
-        id="stack-containers-refresh"
-      >
-        <i data-lucide="refresh-cw" class="w-3.5 h-3.5"></i>
-        Refresh
-      </button>
+
+  <section id="panel-Containers" role="tabpanel" aria-labelledby="tab-Containers" tabindex="0" class="stack-section" hidden>
+    <div id="stack-container-action-result" class="ui-notice ui-notice-warning" role="alert" hidden></div>
+    <div class="stack-section-head">
+      <h2 id="stack-containers-heading" class="ui-section-title">Containers</h2>
+      <span class="ui-section-count" id="stack-containers-count"></span>
+      <span class="ui-grow"></span>
+      <button type="button" hx-get="/web/stacks/{{$name}}/containers" hx-target="#stack-containers" hx-swap="innerHTML" class="ui-button ui-button-outline ui-button-sm" id="stack-containers-refresh">{{icon "refresh-cw"}}<span>Refresh</span></button>
+    </div>
+    <div class="ui-toolbar" id="stack-containers-controls" hidden>
+      <label class="ui-filter">{{icon "search"}}<span class="sr-only">Filter containers</span><input type="text" id="stack-containers-filter" placeholder="Filter containers" autocomplete="off" spellcheck="false"></label>
+      <div class="ui-chips" role="group" aria-label="Filter containers by state">
+        <button type="button" class="ui-chip" data-ct-chip="all" aria-pressed="true">All<span class="ui-chip-count" data-ct-count="all"></span></button>
+        <button type="button" class="ui-chip" data-ct-chip="problems" aria-pressed="false">Problems<span class="ui-chip-count" data-ct-count="problems"></span></button>
+        <button type="button" class="ui-chip" data-ct-chip="running" aria-pressed="false">Running<span class="ui-chip-count" data-ct-count="running"></span></button>
+        <button type="button" class="ui-chip" data-ct-chip="stopped" aria-pressed="false">Stopped<span class="ui-chip-count" data-ct-count="stopped"></span></button>
+      </div>
+      <span class="ui-grow"></span>
+      <span class="ui-cell-sub" id="stack-containers-group-label">Group</span>
+      <div class="ui-seg" role="group" aria-labelledby="stack-containers-group-label">
+        <button type="button" data-ct-group="service" aria-pressed="true">Service</button>
+        <button type="button" data-ct-group="none" aria-pressed="false">None</button>
+      </div>
     </div>
     <div id="stack-containers-panel">
-    <div id="stack-containers"
-      hx-get="/web/stacks/{{.Stack.Name}}/containers"
-      hx-trigger="stack-inventory" hx-request='{"timeout":10000}'
-      hx-swap="innerHTML"
-    >
-      <div role="status" class="stack-loading"><span class="ui-spinner" aria-hidden="true"></span>Loading containers…</div>
+      <div id="stack-containers"
+        hx-get="/web/stacks/{{$name}}/containers"
+        hx-trigger="stack-inventory" hx-request='{"timeout":10000}'
+        hx-swap="innerHTML"
+      >
+        <div role="status" class="stack-loading"><span class="ui-spinner" aria-hidden="true"></span>Loading containers…</div>
+      </div>
     </div>
-    </div>
-  </div>
   </section>
-  <section id="panel-Variables" role="tabpanel" aria-labelledby="tab-Variables" tabindex="0" class="space-y-4" hidden>
+
+  <section id="panel-Variables" role="tabpanel" aria-labelledby="tab-Variables" tabindex="0" class="stack-section" hidden>
   <section id="variables" class="ui-panel variables-panel" aria-labelledby="stack-variables-title">
     <div class="variables-panel-header">
-      <div><h2 id="stack-variables-title" class="font-semibold">Variables</h2><p class="text-sm text-muted">Effective configuration for this stack. Stack values override shared values.</p></div>
+      <div><h2 id="stack-variables-title" class="stack-panel-title">Variables</h2><p class="stack-help">Effective configuration for this stack. Stack values override shared values.</p></div>
       <a href="/variables" class="ui-button ui-button-ghost ui-button-sm">Manage shared variables</a>
     </div>
     <div id="stack-variables-content">
     {{if .Variables.Unavailable}}
     <div class="variables-empty" role="alert">Variables could not be loaded. No empty configuration has been confirmed.</div>
     {{else}}
-      {{if .Variables.Disabled}}<div class="ui-notice ui-notice-warning mx-5 mb-4" role="status"><span>Variables are unavailable for Alpha and strict secret operations; the saved values below are not supplied to those operations.</span></div>{{end}}
-      {{if .Variables.Error}}<div class="ui-notice ui-notice-error mx-5 mb-4" role="alert"><span>{{.Variables.Error}}</span></div>{{end}}
+      {{if .Variables.Disabled}}<div class="ui-notice ui-notice-warning stack-inset" role="status"><span>Variables are unavailable for Alpha and strict secret operations; the saved values below are not supplied to those operations.</span></div>{{end}}
+      {{if .Variables.Error}}<div class="ui-notice ui-notice-error stack-inset" role="alert"><span>{{.Variables.Error}}</span></div>{{end}}
       {{range .Variables.Rows}}
         {{if .Local}}
         <form method="post" action="/stacks/{{$.Stack.Name}}/variables" class="variables-row">
           <input type="hidden" name="_csrf" value="{{$.CSRF}}"><input type="hidden" name="name" value="{{.Name}}">
-          <div class="variables-name"><span class="field-label">{{if .HasShared}}Stack override{{else}}Stack variable{{end}}</span><code>BRINE_VAR_{{.Name}}</code>{{if .HasShared}}<span class="text-xs text-muted">Shared value: {{if .SharedValue}}{{.SharedValue}}{{else}}(empty){{end}}</span>{{end}}</div>
+          <div class="variables-name"><span class="field-label">{{if .HasShared}}Stack override{{else}}Stack variable{{end}}</span><code>BRINE_VAR_{{.Name}}</code>{{if .HasShared}}<span class="stack-help">Shared value: {{if .SharedValue}}{{.SharedValue}}{{else}}(empty){{end}}</span>{{end}}</div>
           <label class="ui-field"><span class="field-label">Value</span><input class="ui-input ui-input-sm font-mono" aria-label="Value for {{.Name}}" name="value" value="{{.Value}}" {{if $.Variables.Disabled}}disabled{{end}}></label>
           <div class="variables-actions"><button class="ui-button ui-button-outline ui-button-sm" name="action" value="save" {{if $.Variables.Disabled}}disabled{{end}}>Save</button><button class="ui-button ui-button-ghost ui-button-sm" name="action" value="delete" aria-label="Delete stack value for {{.Name}}" {{if .HasShared}}title="Delete this stack value and use the shared value"{{end}} {{if $.Variables.Disabled}}disabled{{end}}>Delete</button></div>
         </form>
@@ -392,33 +294,33 @@
           <div class="variables-actions"><span class="ui-status ui-status-neutral">Shared</span></div>
         </div>
         {{end}}
-      {{else}}<div class="variables-empty"><p>No variables for this stack yet.</p><p class="text-sm text-muted">Add a stack value below or create a shared variable.</p></div>{{end}}
+      {{else}}<div class="variables-empty"><p>No variables for this stack yet.</p><p class="stack-help">Add a stack value below or create a shared variable.</p></div>{{end}}
       <form method="post" action="/stacks/{{.Stack.Name}}/variables" class="variables-add-form">
         <input type="hidden" name="_csrf" value="{{.CSRF}}">
         <label class="ui-field"><span class="ui-label-text">Name</span><input class="ui-input font-mono" name="name" required pattern="[A-Z][A-Z0-9_]{0,63}" placeholder="APP_DOMAIN" {{if .Variables.Disabled}}disabled{{end}}><span class="ui-label-hint">Omit BRINE_VAR_; use a shared name to override it.</span></label>
         <label class="ui-field"><span class="ui-label-text">Stack value</span><input class="ui-input font-mono" name="value" placeholder="example.test" {{if .Variables.Disabled}}disabled{{end}}></label>
         <button class="ui-button ui-button-primary" name="action" value="save" {{if .Variables.Disabled}}disabled{{end}}>Add stack variable</button>
       </form>
-      <div class="variables-panel-footer text-sm text-muted"><strong>Non-secret values only.</strong> Use <code>read("env:BRINE_VAR_APP_DOMAIN")</code> in Pkl. Changes apply on the next operation; re-plan before deploying. Values may appear in plans, logs and container inspection.</div>
+      <div class="variables-panel-footer stack-help"><strong>Non-secret values only.</strong> Use <code>read("env:BRINE_VAR_APP_DOMAIN")</code> in Pkl. Changes apply on the next operation; re-plan before deploying. Values may appear in plans, logs and container inspection.</div>
     {{end}}
     </div>
   </section>
   <section class="ui-panel variables-panel" aria-labelledby="stack-secrets-title">
-    <div class="variables-panel-header"><div><h2 id="stack-secrets-title" class="font-semibold">Secrets</h2><p class="text-sm text-muted">Reference-only bindings. Values are never entered or revealed here.</p></div><a href="/settings/secrets" class="ui-button ui-button-ghost ui-button-sm">Provider connections</a></div>
+    <div class="variables-panel-header"><div><h2 id="stack-secrets-title" class="stack-panel-title">Secrets</h2><p class="stack-help">Reference-only bindings. Values are never entered or revealed here.</p></div><a href="/settings/secrets" class="ui-button ui-button-ghost ui-button-sm">Provider connections</a></div>
     {{if .Secrets.Unavailable}}<div class="variables-empty" role="alert">Secret bindings are unavailable. No empty configuration has been confirmed; existing protection remains.</div>
     {{else if not .Secrets.Available}}<div class="variables-empty" role="status">Configure the private operator policy and protected state to use secrets.</div>
     {{else}}
       {{range .Secrets.Scopes}}{{$scope := .}}
-      <div class="p-5 space-y-3">
-        <h3 class="font-semibold">Target: {{.Scope.TargetRegistration}}</h3><p class="text-sm text-muted">Binding revision {{.Revision}} · Source and target are reviewed independently.</p>
-        {{range .Bindings}}<div class="variables-row"><div class="variables-name"><code>{{.Name}}</code><span class="text-sm">{{.ConnectionID}}</span></div><div class="text-sm break-all">{{if eq .Kind "vault"}}Vault · {{.Vault.Path}} / {{.Vault.Property}}{{if .Vault.Version}} · version {{.Vault.Version}}{{else}} · current at next Plan{{end}}{{else if eq .Kind "infisical"}}Infisical · {{.Infisical.Folder}} / {{.Infisical.Key}}{{if .Infisical.Version}} · version {{.Infisical.Version}}{{else}} · current at next Plan{{end}}{{else}}Local alias · {{.LocalAlias}}{{end}}</div><form method="post" action="/stacks/{{$.Stack.Name}}/secrets"><input type="hidden" name="_csrf" value="{{$.CSRF}}"><input type="hidden" name="registration" value="{{$scope.Scope.RegistrationID}}"><input type="hidden" name="revision" value="{{$scope.Revision}}"><input type="hidden" name="name" value="{{.Name}}"><button class="ui-button ui-button-ghost ui-button-sm" name="action" value="delete">Remove reference</button></form></div>
-        {{else}}<p class="text-sm text-muted">No references saved for this target. Registration and protection remain in place.</p>{{end}}
+      <div class="stack-pad stack-flow">
+        <h3 class="stack-strong">Target: {{.Scope.TargetRegistration}}</h3><p class="stack-help">Binding revision {{.Revision}} · Source and target are reviewed independently.</p>
+        {{range .Bindings}}<div class="variables-row"><div class="variables-name"><code>{{.Name}}</code><span class="stack-help">{{.ConnectionID}}</span></div><div class="stack-break">{{if eq .Kind "vault"}}Vault · {{.Vault.Path}} / {{.Vault.Property}}{{if .Vault.Version}} · version {{.Vault.Version}}{{else}} · current at next Plan{{end}}{{else if eq .Kind "infisical"}}Infisical · {{.Infisical.Folder}} / {{.Infisical.Key}}{{if .Infisical.Version}} · version {{.Infisical.Version}}{{else}} · current at next Plan{{end}}{{else}}Local alias · {{.LocalAlias}}{{end}}</div><form method="post" action="/stacks/{{$.Stack.Name}}/secrets"><input type="hidden" name="_csrf" value="{{$.CSRF}}"><input type="hidden" name="registration" value="{{$scope.Scope.RegistrationID}}"><input type="hidden" name="revision" value="{{$scope.Revision}}"><input type="hidden" name="name" value="{{.Name}}"><button class="ui-button ui-button-ghost ui-button-sm" name="action" value="delete">Remove reference</button></form></div>
+        {{else}}<p class="stack-help">No references saved for this target. Registration and protection remain in place.</p>{{end}}
         <details><summary class="ui-button ui-button-outline ui-button-sm">Add or update a reference</summary>
-          <form method="post" action="/stacks/{{$.Stack.Name}}/secrets" class="p-5 space-y-3">
+          <form method="post" action="/stacks/{{$.Stack.Name}}/secrets" class="stack-pad stack-flow">
             <input type="hidden" name="_csrf" value="{{$.CSRF}}"><input type="hidden" name="registration" value="{{.Scope.RegistrationID}}"><input type="hidden" name="revision" value="{{.Revision}}">
             <label class="ui-field"><span class="ui-label-text">Logical secret name</span><input class="ui-input font-mono" name="name" required maxlength="63" pattern="[a-z0-9][a-z0-9_.-]{0,62}" placeholder="database_password"></label>
             <label class="ui-field"><span class="ui-label-text">Connection</span><select class="ui-input" name="connection" required>{{range .Connections}}<option value="{{.ID}}">{{.ID}} — {{.Kind}}</option>{{end}}</select></label>
-            <p class="text-sm text-muted">Fill the reference fields for the selected provider only. No credential or value field is accepted.</p>
+            <p class="stack-help">Fill the reference fields for the selected provider only. No credential or value field is accepted.</p>
             <label class="ui-field"><span class="ui-label-text">Vault relative path</span><input class="ui-input font-mono" name="vaultPath" placeholder="app/database"></label>
             <label class="ui-field"><span class="ui-label-text">Vault property</span><input class="ui-input font-mono" name="property" placeholder="password"></label>
             <label class="ui-field"><span class="ui-label-text">Infisical folder</span><input class="ui-input font-mono" name="folder" placeholder="/production"></label>
@@ -430,23 +332,25 @@
         </details>
       </div>
       {{else}}<div class="variables-empty" role="status">No execution target is approved for secret bindings on this stack.</div>{{end}}
-      <div class="variables-panel-footer text-sm text-muted">Reference edits invalidate review and never change running containers. Run a fresh Plan before deployment. Removing a reference does not erase protection or restore secrets.</div>
+      <div class="variables-panel-footer stack-help">Reference edits invalidate review and never change running containers. Run a fresh Plan before deployment. Removing a reference does not erase protection or restore secrets.</div>
     {{end}}
   </section>
   </section>
-  <section id="panel-History" role="tabpanel" aria-labelledby="tab-History" tabindex="0" class="space-y-4" hidden>
+
+  <section id="panel-History" role="tabpanel" aria-labelledby="tab-History" tabindex="0" class="stack-section" hidden>
     {{if .LocalAttemptsEnabled}}
-    <div id="stack-local-attempts" hx-get="/web/stacks/{{.Stack.Name}}/local-attempts" hx-trigger="load-history from:#stack-history-content" hx-swap="innerHTML" hx-sync="this:drop" hx-history="false" hx-request='{"timeout":15000}'
+    <div id="stack-local-attempts" hx-get="/web/stacks/{{$name}}/local-attempts" hx-trigger="load-history from:#stack-history-content" hx-swap="innerHTML" hx-sync="this:drop" hx-history="false" hx-request='{"timeout":15000}'
       hx-on::after-request="if (!event.detail.successful && event.detail.target === this) this.textContent = 'Local attempt history unavailable. Reload to try again.'">
       <div class="stack-loading" role="status">Loading local attempts…</div>
     </div>
     {{end}}
-    <div id="stack-history-content" hx-get="/web/stacks/{{.Stack.Name}}/history" hx-trigger="load-history" hx-swap="innerHTML" hx-sync="this:drop" hx-history="false" hx-request='{"timeout":15000}'>
+    <div id="stack-history-content" hx-get="/web/stacks/{{$name}}/history" hx-trigger="load-history" hx-swap="innerHTML" hx-sync="this:drop" hx-history="false" hx-request='{"timeout":15000}'>
       <div class="stack-loading" role="status"><span class="ui-spinner" aria-hidden="true"></span>Loading history…</div>
     </div>
   </section>
-  <section id="panel-Plan" role="tabpanel" aria-labelledby="tab-Plan" tabindex="0" class="space-y-4" hidden>
-    <div id="plan-tools" class="flex items-center justify-between"><span class="field-label">Plan review</span><button type="button" id="dismiss-plan" class="ui-button ui-button-ghost ui-button-xs">Close plan</button></div>
+
+  <section id="panel-Plan" role="tabpanel" aria-labelledby="tab-Plan" tabindex="0" class="stack-section" hidden>
+    <div id="plan-tools" class="stack-section-head"><span class="field-label">Plan review</span><span class="ui-grow"></span><button type="button" id="dismiss-plan" class="ui-button ui-button-ghost ui-button-xs">Close plan</button></div>
     <p id="plan-stale" class="ui-notice ui-notice-warning" role="status" hidden>Inputs changed. Run Plan again before deploying.</p>
     <div id="plan-result" role="status" aria-live="polite"></div>
   </section>
@@ -464,34 +368,34 @@
     const actions = document.getElementById(button.dataset.panelActions || '');
     if (actions) actions.hidden = expanded;
   });
+  document.addEventListener('click', (event) => {
+    const button = event.target.closest('[data-details-toggle]');
+    if (!button) return;
+    const panel = document.getElementById(button.getAttribute('aria-controls'));
+    const open = button.getAttribute('aria-expanded') !== 'true';
+    button.setAttribute('aria-expanded', String(open));
+    if (panel) panel.hidden = !open;
+  });
   function pkSwitchTab(btn) {
     const file = btn.dataset.file;
-    document.querySelectorAll('.pk-tab').forEach(t => {
-      const active = t.dataset.file === file;
-      t.classList.toggle('bg-foreground/5', active);
-      t.style.color = active ? 'var(--editor-text)' : 'var(--editor-muted)';
-    });
-    document.querySelectorAll('.pk-panel').forEach(p => {
-      p.classList.toggle('hidden', p.dataset.file !== file);
-    });
+    document.querySelectorAll('.pk-tab').forEach(t => t.setAttribute('aria-pressed', String(t.dataset.file === file)));
+    document.querySelectorAll('.pk-panel').forEach(p => { p.hidden = p.dataset.file !== file; });
   }
   document.addEventListener('DOMContentLoaded', () => {
     const active = document.querySelector('.pk-tab[data-file="{{.ActiveFile}}"]');
     if (active) pkSwitchTab(active);
   });
   </script>
-
 </div>
 
 <!-- Push modal -->
 <dialog id="push-modal" class="ui-dialog" aria-labelledby="push-modal-title">
   <div class="ui-dialog-panel">
-    <h3 id="push-modal-title" class="font-bold text-lg">Push changes</h3>
-    <p class="text-sm text-muted mt-1 mb-4">Commit only changes already staged outside Brine and push to <span class="font-mono">{{if .Stack.Git}}{{.Stack.Git.Branch}}{{end}}</span>. Unstaged and untracked files are not included. Review and stage files with Git before continuing.</p>
-    <div class="ui-field mb-4">
+    <h3 id="push-modal-title" class="ui-dialog-title">Push changes</h3>
+    <p class="stack-help">Commit only changes already staged outside Brine and push to <span class="font-mono">{{if .Stack.Git}}{{.Stack.Git.Branch}}{{end}}</span>. Unstaged and untracked files are not included. Review and stage files with Git before continuing.</p>
+    <div class="ui-field">
       <label class="ui-label" for="push-message"><span class="ui-label-text">Commit message</span></label>
-      <input type="text" id="push-message" class="ui-input "
-        value="chore: update stack via brine" />
+      <input type="text" id="push-message" class="ui-input" value="chore: update stack via brine" />
     </div>
     <div class="ui-dialog-actions">
       <button class="ui-button ui-button-ghost" onclick="document.getElementById('push-modal').close()">Cancel</button>
@@ -503,6 +407,7 @@
 
 <script src="/static/live-updates.js" defer></script>
 <script src="/static/stack-workspace.js" defer></script>
+<script src="/static/stack-containers-view.js" defer></script>
 <script>
 function reportGitSettingsUnconfirmed() {
   document.getElementById('git-settings-result').textContent = 'Git settings save could not be confirmed. Check the saved settings in another tab before retrying.';
@@ -578,7 +483,7 @@ async function runAction(action, name, method, body, contentType) {
     log.textContent += `\n${message}. ${guidance}.\n`;
     title.textContent = message;
     status.textContent = 'unknown';
-    status.className = 'ui-status ui-status-unknown ui-status-sm font-mono mr-1';
+    status.className = 'ui-status ui-status-unknown ui-status-sm';
     showToast(`${message}. ${guidance}.`, 'error');
   }
 
@@ -586,7 +491,7 @@ async function runAction(action, name, method, body, contentType) {
     const elapsed = ((Date.now() - started) / 1000).toFixed(1);
     title.textContent = `${action} complete in ${elapsed}s`;
     status.textContent = 'complete';
-    status.className = 'ui-status ui-status-success ui-status-sm font-mono mr-1';
+    status.className = 'ui-status ui-status-success ui-status-sm';
     showToast(`${action} complete`, 'success');
     const refresh = document.getElementById('stack-containers-refresh');
     if (refresh && !document.getElementById('panel-Containers').hidden) htmx.trigger(refresh, 'click');
@@ -599,13 +504,13 @@ async function runAction(action, name, method, body, contentType) {
     document.getElementById('plan-result').replaceChildren();
   }
 
-  output.classList.remove('hidden');
+  output.hidden = false;
   if (cleanupRecovery) cleanupRecovery.hidden = true;
   log.textContent = '';
   title.textContent = actionLabel(action) + ' ' + name + '...';
   status.textContent = 'running';
-  status.className = 'ui-status ui-status-progress ui-status-sm font-mono mr-1';
-  status.classList.remove('hidden');
+  status.className = 'ui-status ui-status-progress ui-status-sm';
+  status.hidden = false;
 
   try {
     const res = await fetch(`/api/stacks/${name}/${action}`, {
@@ -615,7 +520,7 @@ async function runAction(action, name, method, body, contentType) {
     });
     if (observed && res.status === 412 && res.headers.get('X-Brine-Plan-Stale') === 'true') {
       log.textContent = 'Inputs changed. No deployment was started. Run Plan again.';
-      title.textContent = 'Plan out of date'; status.textContent = 'not started'; status.className = 'ui-status ui-status-warning';
+      title.textContent = 'Plan out of date'; status.textContent = 'not started'; status.className = 'ui-status ui-status-warning ui-status-sm';
       document.dispatchEvent(new CustomEvent('brine:stale-plan')); return;
     }
     if (!res.ok) {
@@ -643,7 +548,7 @@ async function runAction(action, name, method, body, contentType) {
     } else if (stream.status.error || !stream.status.done) {
       title.textContent = `${action} failed after ${elapsed}s`;
       status.textContent = 'failed';
-      status.className = 'ui-status ui-status-error ui-status-sm font-mono mr-1';
+      status.className = 'ui-status ui-status-error ui-status-sm';
       showToast(`${action} failed`, 'error');
     } else {
       showCompletedAction();
@@ -657,7 +562,7 @@ async function runAction(action, name, method, body, contentType) {
       log.textContent += '\n[brine:error] ' + err.message + '\n';
       title.textContent = `${action} failed`;
       status.textContent = 'failed';
-      status.className = 'ui-status ui-status-error ui-status-sm font-mono mr-1';
+      status.className = 'ui-status ui-status-error ui-status-sm';
       showToast(`${action} failed`, 'error');
     }
   } finally {
@@ -668,17 +573,32 @@ async function runAction(action, name, method, body, contentType) {
 }
 
 // In-flight actions, plan staleness and server-rendered policy are independent.
+// While an action runs every control says why it is disabled.
 function holdStackActions() {
   const deploy = document.getElementById('deploy-button');
   if (deploy.dataset.actionBusy === 'true') return null;
   const policyDisabled = deploy.dataset.policyDisabled === undefined ? deploy.disabled : deploy.dataset.policyDisabled === 'true';
-  const controls = Array.from(document.querySelectorAll('[data-stack-action]'), btn => [btn, btn.disabled]);
+  const controls = Array.from(document.querySelectorAll('[data-stack-action]'), btn => [btn, btn.disabled, btn.title, btn.getAttribute('aria-describedby')]);
   deploy.dataset.actionBusy = 'true';
-  controls.forEach(([btn]) => { btn.disabled = true; });
+  controls.forEach(([btn, disabled]) => {
+    if (!disabled) {
+      btn.title = 'Another stack action is running. Wait for it to finish.';
+      btn.setAttribute('aria-describedby', 'stack-busy-reason');
+    }
+    btn.disabled = true;
+  });
   return () => {
     delete deploy.dataset.actionBusy;
-    controls.forEach(([btn, disabled]) => { btn.disabled = disabled; });
+    controls.forEach(([btn, disabled, title, described]) => {
+      btn.disabled = disabled;
+      btn.title = title;
+      if (described === null) btn.removeAttribute('aria-describedby'); else btn.setAttribute('aria-describedby', described);
+    });
     deploy.disabled = policyDisabled || deploy.dataset.needsPlan === 'true';
+    if (deploy.dataset.needsPlan === 'true') {
+      deploy.title = 'Inputs changed. Run Plan again before deploying.';
+      deploy.setAttribute('aria-describedby', 'plan-stale');
+    }
   };
 }
 
@@ -695,7 +615,9 @@ function actionLabel(action) {
   }
 }
 </script>
+<span id="stack-busy-reason" class="sr-only">Another stack action is running. Wait for it to finish.</span>
 
+<script>window.Prism = { manual: true };</script>
 <script src="/static/vendor/prism.js"></script>
 <script>
 Prism.languages.pkl = {
@@ -715,7 +637,11 @@ Prism.languages.pkl = {
   punctuation: /[{}[\](),.:<>?!|&]/,
   operator: /=|->|\.\.\./
 };
-Prism.highlightAll();
+// One span per line so the code block can number lines and mark a diagnostic line.
+document.querySelectorAll('pre.pk-panel > code').forEach(code => {
+  const lines = code.textContent.replace(/\n$/, '').split('\n');
+  code.innerHTML = lines.map(line => '<span class="ui-code-line">' + (Prism.highlight(line, Prism.languages.pkl, 'pkl') || ' ') + '</span>').join('');
+});
 </script>
 <script>
 // Container actions in this stack run through Dill and can take a while. Report

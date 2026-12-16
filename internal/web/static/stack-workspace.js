@@ -67,6 +67,17 @@
       const deploy = document.getElementById('deploy-button');
       const policyDisabled = deploy.disabled;
       deploy.dataset.policyDisabled = String(policyDisabled);
+      // A disabled Deploy always says why: the server-rendered policy reason, or a stale plan.
+      const policyTitle = deploy.title, policyDescribedBy = deploy.getAttribute('aria-describedby');
+      function explainDeploy(stalePlan) {
+        if (stalePlan) {
+          deploy.title = 'Inputs changed. Run Plan again before deploying.';
+          deploy.setAttribute('aria-describedby', 'plan-stale');
+        } else {
+          deploy.title = policyTitle;
+          if (policyDescribedBy === null) deploy.removeAttribute('aria-describedby'); else deploy.setAttribute('aria-describedby', policyDescribedBy);
+        }
+      }
       const stale = document.getElementById('plan-stale');
       const tools = document.getElementById('plan-tools');
       const empty = () => !result.childElementCount && !result.textContent.trim();
@@ -88,6 +99,7 @@
         stale.hidden = false;
         deploy.dataset.needsPlan = 'true';
         deploy.disabled = true;
+        explainDeploy(true);
       }
       document.addEventListener('brine:stale-plan', () => { markStale(true); select(planTab, true); });
       document.getElementById('dismiss-plan').addEventListener('click', dismiss);
@@ -137,6 +149,7 @@
             deploy.dataset.planInputs = tag;
             delete deploy.dataset.needsPlan;
             deploy.disabled = policyDisabled || deploy.dataset.actionBusy === 'true';
+            explainDeploy(false);
             stale.hidden = true;
           }
           result.removeAttribute('role');
@@ -157,7 +170,7 @@
     }
     function historyMessage(el, msg, loading = false) {
       const row = document.createElement('div');
-      row.className = loading ? 'stack-loading' : 'ui-panel p-5';
+      row.className = loading ? 'stack-loading' : 'ui-panel stack-pad';
       row.setAttribute('role', loading ? 'status' : 'alert');
       if (loading) {
         const spinner = document.createElement('span');

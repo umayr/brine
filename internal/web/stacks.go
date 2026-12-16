@@ -19,7 +19,7 @@ import (
 )
 
 func (h *Handler) stackList(w http.ResponseWriter, r *http.Request) {
-	h.render(w, r, "stacks/index.html", &stackListData{pageData: pageData{Page: "stacks"}})
+	h.render(w, r, "stacks/index.html", &stackListData{pageData: pageData{Page: "stacks"}, LocalAttemptsEnabled: h.localAttempts != nil && auth.CookieAuthenticated(r)})
 }
 
 func (h *Handler) stackInventory(w http.ResponseWriter, r *http.Request) {
@@ -30,30 +30,49 @@ func (h *Handler) stackInventory(w http.ResponseWriter, r *http.Request) {
 	}
 	type stackRow struct {
 		*store.Stack
-		Running, Total int
+		StackSummary
+		LastOp *localAttemptHistoryRow
 	}
+	type chipCounts struct{ All, Running, Attention, Stopped int }
 	data := struct {
 		Rows                 []stackRow
 		RuntimeAvailable     bool
 		LocalAttemptsEnabled bool
-	}{LocalAttemptsEnabled: h.localAttempts != nil && auth.CookieAuthenticated(r)}
-	byName := make(map[string]int, len(stacks))
-	for i, stack := range stacks {
-		byName[stack.Name] = i
-		data.Rows = append(data.Rows, stackRow{Stack: stack})
+		Target, Engine       string
+		Counts               chipCounts
+	}{LocalAttemptsEnabled: h.localAttempts != nil && auth.CookieAuthenticated(r), Target: "Unconfirmed", Engine: h.engine}
+	if data.Engine == "" {
+		data.Engine = "docker"
 	}
-	if h.agent != nil && len(data.Rows) > 0 {
-		containers, err := h.agent.Engine().ListContainers(r.Context())
+	if h.agent != nil && h.agent.Dill() != nil {
+		data.Target = h.agent.Dill().TargetIdentity().Location()
+	}
+	var observed []engine.ContainerInfo
+	if h.agent != nil && len(stacks) > 0 {
+		var err error
+		observed, err = h.agent.Engine().ListContainers(r.Context())
 		data.RuntimeAvailable = err == nil
-		if data.RuntimeAvailable {
-			for _, c := range containers {
-				if i, ok := byName[c.Stack]; ok {
-					data.Rows[i].Total++
-					if c.State == "running" {
-						data.Rows[i].Running++
-					}
-				}
+	}
+	byStack := make(map[string][]engine.ContainerInfo, len(stacks))
+	for _, c := range observed {
+		byStack[c.Stack] = append(byStack[c.Stack], c)
+	}
+	for _, stack := range stacks {
+		row := stackRow{Stack: stack, StackSummary: summarizeStack(stack.Name, byStack[stack.Name], data.RuntimeAvailable)}
+		if data.LocalAttemptsEnabled {
+			if rows, unavailable := h.readLocalAttempts(stack); !unavailable && len(rows) > 0 {
+				row.LastOp = &rows[0]
 			}
+		}
+		data.Rows = append(data.Rows, row)
+		data.Counts.All++
+		switch row.Chip {
+		case chipRunning:
+			data.Counts.Running++
+		case chipAttention:
+			data.Counts.Attention++
+		default:
+			data.Counts.Stopped++
 		}
 	}
 	h.renderPartial(w, r, "stack-inventory", data)
@@ -153,7 +172,20 @@ func (h *Handler) stackDetailWithVariableError(w http.ResponseWriter, r *http.Re
 			gitStateDetail = err.Error()
 		}
 	}
+	var lastAttempt *localAttemptHistoryRow
+	if h.localAttempts != nil && auth.CookieAuthenticated(r) {
+		if rows, unavailable := h.readLocalAttempts(stack); !unavailable {
+			for i := range rows {
+				if rows[i].Tone != "ok" {
+					lastAttempt = &rows[i]
+					break
+				}
+			}
+		}
+	}
 	h.render(w, r, "stacks/detail.html", &stackDetailData{
+		State:                h.observeStack(r, name),
+		LastAttempt:          lastAttempt,
 		StagingEnabled:       h.stagingStore != nil,
 		LocalAttemptsEnabled: h.localAttempts != nil && auth.CookieAuthenticated(r),
 		CheckpointNotice:     checkpointWarning(store.SourceCheckpointStatus(r.URL.Query().Get("checkpoint"))),
@@ -169,6 +201,25 @@ func (h *Handler) stackDetailWithVariableError(w http.ResponseWriter, r *http.Re
 		Variables:            h.stackVariables(name, variableError),
 		Secrets:              h.stackSecretBindings(name),
 	})
+}
+
+// observeStack reads the engine's container list for one stack. An unreadable
+// inventory is reported as unavailable, never as an empty stack.
+func (h *Handler) observeStack(r *http.Request, name string) StackSummary {
+	if h.agent == nil || h.agent.Engine() == nil {
+		return summarizeStack(name, nil, false)
+	}
+	all, err := h.agent.Engine().ListContainers(r.Context())
+	if err != nil {
+		return summarizeStack(name, nil, false)
+	}
+	var mine []engine.ContainerInfo
+	for _, c := range all {
+		if c.Stack == name {
+			mine = append(mine, c)
+		}
+	}
+	return summarizeStack(name, mine, true)
 }
 
 func (h *Handler) stackEditor(w http.ResponseWriter, r *http.Request) {
@@ -545,7 +596,47 @@ func (h *Handler) stackContainers(w http.ResponseWriter, r *http.Request) {
 			Stack:  name,
 		})
 	}
-	h.renderPartial(w, r, "stack-containers", containers)
+	if len(containers) > groupedContainersThreshold {
+		h.labelServices(r, containers)
+	}
+	summary := summarizeStack(name, containers, true)
+	view := stackContainersView{Name: name, Summary: summary, Rows: problemsFirst(summary.Containers)}
+	if len(containers) > groupedContainersThreshold {
+		view.Large = true
+		view.Groups = groupByService(summary.Containers)
+	}
+	h.renderPartial(w, r, "stack-containers", view)
+}
+
+// stackContainersView is the Containers tab inventory. Rows lists every container
+// with problems first; Groups (large stacks only) lists them by service.
+type stackContainersView struct {
+	Name    string
+	Summary StackSummary
+	Rows    []containerView
+	Groups  []containerGroup
+	Large   bool
+}
+
+// labelServices copies the engine's dill.service labels onto Dill's container list so
+// large stacks can be grouped by the reported service rather than by name. It is
+// best effort: without a readable engine the service is derived from the name.
+func (h *Handler) labelServices(r *http.Request, containers []engine.ContainerInfo) {
+	if h.agent == nil || h.agent.Engine() == nil {
+		return
+	}
+	all, err := h.agent.Engine().ListContainers(r.Context())
+	if err != nil {
+		return
+	}
+	for i := range containers {
+		for _, c := range all {
+			if c.ID != "" && containers[i].ID != "" && (strings.HasPrefix(c.ID, containers[i].ID) || strings.HasPrefix(containers[i].ID, c.ID)) {
+				containers[i].Labels = c.Labels
+				break
+			}
+		}
+	}
 }
 
 // --- Stack file HTMX partials ---
