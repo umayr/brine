@@ -261,6 +261,23 @@ class Job {
 
   /// Jobs that must finish first. Names of declared jobs; distinct.
   afterJobs: Listing<ResourceName>(isDistinct)?
+
+  /// "eachDeployment": hooks run the job whenever their service is created or
+  /// replaced. "manual": the job runs only through `dill job`. A `beforeUp` hook
+  /// or `afterJobs` entry naming it requires a successful run of the current
+  /// job spec and image.
+  trigger: "eachDeployment" | "manual" = "eachDeployment"
+
+  /// Longest one attempt may run, in whole seconds. A longer attempt is stopped
+  /// and counts as failed. Omit for no limit beyond the command's `--timeout`.
+  timeout: Duration(this >= 1.s, this <= 2147483647.s, this.toUnit("s").value % 1 == 0)?
+
+  /// Exit codes that count as success. Write `successExitCodes = new Listing { 2 }` to
+  /// replace the default; `successExitCodes { 2 }` adds to it.
+  successExitCodes: Listing<Int(isBetween(0, 255))>(!isEmpty, isDistinct) = new { 0 }
+
+  /// Attempts per run. Only a failed attempt is retried, never an unknown one.
+  attempts: Int(isBetween(1, 5)) = 1
 }
 
 /// "ready": wait until the service is healthy if it has an enabled healthcheck,

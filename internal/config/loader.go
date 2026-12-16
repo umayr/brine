@@ -144,6 +144,7 @@ func load(ctx context.Context, path string, applyLock bool) (result *DillConfig,
 	if err := decodeStrict(normalized, &cfg); err != nil {
 		return nil, &InvalidError{Err: fmt.Errorf("parsing pkl output: %w", err)}
 	}
+	normalizeJobDefaults(cfg.Jobs)
 	for name, conds := range conditions {
 		cfg.Services[name].Conditions = conds.conditions
 		cfg.Services[name].Policies = conds.policies

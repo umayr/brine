@@ -14,3 +14,32 @@ outcomes; automatic retry safety for ambiguous transport failures remains open.
 Docker and Podman network deletion is disabled: both engines can resolve an ID-shaped deletion target as a network name, so the inspected ID alone cannot ensure safe deletion after concurrent replacement. Existing networks are retained and reported as an error; absent networks remain idempotent. This changes full down and teardown behavior: after verifying ownership and preventing concurrent changes, operators must remove retained networks manually. Teardown resolves image IDs before deletion and reports image inspection failures or responses without an ID rather than treating the image as absent; `--force` remains destructive for shared images. Both engines retain existing named volumes and return an error, even with `--force`: their APIs identify volumes by reusable names and cannot condition deletion on immutable identity. This is a compatibility change: teardown no longer deletes stack-owned volumes, so operators must verify ownership and prevent concurrent changes before manually removing them. Already-absent volumes are treated as success; foreign or changed ownership and inspection failures are reported.
 
 These resource-scoped Go errors and human-readable diagnostics are internal, not a stable JSON protocol. Versioned machine-operation results, durable outcomes, general cross-process locking and full recovery remain separate work (#19, #42 and #43). Ordinary configured stop/removal now uses [dependent-first order](compose-import-compatibility.md#dependencies); that does not implement the entire #11 lifecycle contract. Independent cleanup does not imply a transactional deployment. Concurrent external modifications remain possible; image and volume resources have shared-engine semantics.
+
+## Job outcomes
+
+Dill reads a job's outcome from its retained container, so a job that exited
+successfully counts even if Dill was interrupted before seeing it. Nothing
+reruns a job whose last attempt never reached a known exit.
+
+A manual prerequisite needs a success for the current revision: the image ID,
+command, environment, user, network, `capDrop` and `noNewPrivileges`. Policy and
+ordering fields are not part of it. If the image was removed from the engine,
+Dill cannot check the revision and the prerequisite refuses until
+`dill job NAME` runs again.
+
+- **Still running** (after Ctrl-C, `--timeout` or a lost connection; the job is
+  left alone): wait for it to finish, or stop it with
+  `docker stop NAME` or `podman stop NAME`. A stopped job has failed and can be
+  run again.
+- **Created, not started** (the command could not start, or Dill was interrupted
+  in between) or **unknown**: check what the job may have changed, fix the cause,
+  then run `dill job NAME --retry`. This removes the old container.
+- **Timed out**: Dill stops the container and records a failure. If the stop
+  fails, the outcome is unknown.
+- **Removed by hand**, or by `down`, `rm` or `teardown`: the record is gone and
+  manual prerequisites refuse until the job runs again.
+
+A job container left by an earlier Dill version has no labels and reads as
+unknown. Two Dill processes are not locked against each other; the second one
+refuses while it sees the first one's container created or running. Checked
+operations, including Brine remote deploys, do not run jobs yet (#42).

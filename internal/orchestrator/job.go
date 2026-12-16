@@ -5,10 +5,14 @@ import (
 	"errors"
 	nettypes "github.com/containers/common/libnetwork/types"
 	"regexp"
+	"strings"
+	"time"
 
 	"github.com/containers/podman/v5/pkg/bindings/containers"
 	"github.com/containers/podman/v5/pkg/specgen"
 	"github.com/docker/docker/api/types/container"
+	"github.com/docker/docker/api/types/filters"
+	"github.com/docker/docker/client"
 )
 
 // JobSpec is deliberately independent of service configuration. Image must be
@@ -23,6 +27,28 @@ type JobSpec struct {
 
 	CapDrop         []string
 	NoNewPrivileges bool
+	Labels          map[string]string
+}
+
+// Job containers carry these labels instead of the dill.managed ones: they are
+// records of past runs, not services, so service commands never see them.
+const (
+	JobStackLabel    = "dill.job-stack"
+	JobNameLabel     = "dill.job-name"
+	JobRevisionLabel = "dill.job-revision"
+	JobStartedLabel  = "dill.job-started"
+	JobTimeoutLabel  = "dill.job-timeout" // the attempt's timeout in seconds, or empty
+)
+
+// JobState is the engine's record of a job container.
+type JobState struct {
+	ID     string
+	Labels map[string]string
+	// At most one of Created (never started), Running (including paused or
+	// stopping) and Exited is true. None is set for an unrecognised state.
+	Created, Running, Exited bool
+	ExitCode                 int
+	StartedAt, FinishedAt    time.Time
 }
 
 // JobResult is unknown unless Known is true. A known zero exit is success.
@@ -31,12 +57,57 @@ type JobResult struct {
 	ExitCode int64
 }
 
-// JobEngine creates anonymous, non-service containers and operates only on full IDs.
+// JobEngine creates non-service containers. It reads them by name or ID and
+// changes them only by full ID.
 type JobEngine interface {
 	CreateJob(context.Context, JobSpec) (string, error)
 	StartJob(context.Context, string) error
 	WaitJob(context.Context, string) (JobResult, error)
 	RemoveJob(context.Context, string) error
+	// InspectJob returns ErrNotFound when there is no such container.
+	InspectJob(context.Context, string) (JobState, error)
+	// ListJobs names the stack's job containers.
+	ListJobs(context.Context, string) ([]string, error)
+}
+
+// RemoveJobs removes the stack's job containers and with them the recorded
+// outcomes. Running jobs are stopped first if stopRunning, and otherwise kept.
+// Engines without job support have none. It returns the names it removed.
+func RemoveJobs(ctx context.Context, engine RemovalEngine, stack string, stopRunning bool) ([]string, error) {
+	jobs, ok := engine.(JobEngine)
+	if !ok {
+		return nil, nil
+	}
+	names, err := jobs.ListJobs(ctx, stack)
+	if err != nil {
+		return nil, &ResourceError{Operation: "list job containers", Resource: stack, Err: err}
+	}
+	var removed []string
+	var errs []error
+	for _, name := range names {
+		state, err := jobs.InspectJob(ctx, name)
+		if errors.Is(err, ErrNotFound) {
+			continue
+		}
+		if err == nil && state.Labels[JobStackLabel] != stack {
+			err = ErrOwnershipConflict
+		}
+		if err == nil && state.Running {
+			if !stopRunning {
+				continue
+			}
+			err = engine.StopService(ctx, state.ID)
+		}
+		if err == nil {
+			err = jobs.RemoveJob(ctx, state.ID)
+		}
+		if err != nil {
+			errs = append(errs, &ResourceError{Operation: "remove job container (resource may be retained)", Resource: name, Err: err})
+			continue
+		}
+		removed = append(removed, name)
+	}
+	return removed, errors.Join(errs...)
 }
 
 var errJob = errors.New("one-shot job operation failed")
@@ -49,7 +120,7 @@ func (d *DockerEngine) CreateJob(ctx context.Context, s JobSpec) (string, error)
 	if s.NoNewPrivileges {
 		securityOpt = []string{NoNewPrivilegesOption}
 	}
-	r, e := d.cli.ContainerCreate(ctx, &container.Config{Image: s.Image, User: s.User, Cmd: s.Command, Env: s.Env}, &container.HostConfig{NetworkMode: container.NetworkMode(s.Network), RestartPolicy: container.RestartPolicy{Name: container.RestartPolicyDisabled}, CapDrop: s.CapDrop, SecurityOpt: securityOpt}, nil, nil, s.Name)
+	r, e := d.cli.ContainerCreate(ctx, &container.Config{Image: s.Image, User: s.User, Cmd: s.Command, Env: s.Env, Labels: s.Labels}, &container.HostConfig{NetworkMode: container.NetworkMode(s.Network), RestartPolicy: container.RestartPolicy{Name: container.RestartPolicyDisabled}, CapDrop: s.CapDrop, SecurityOpt: securityOpt}, nil, nil, s.Name)
 	if e != nil || !validJobID(r.ID) {
 		return "", errJob
 	}
@@ -91,6 +162,76 @@ func (d *DockerEngine) RemoveJob(ctx context.Context, id string) error {
 	return nil
 }
 
+func (d *DockerEngine) InspectJob(ctx context.Context, name string) (JobState, error) {
+	info, err := d.cli.ContainerInspect(ctx, name)
+	if client.IsErrNotFound(err) {
+		return JobState{}, ErrNotFound
+	}
+	if err != nil || info.ContainerJSONBase == nil || info.State == nil || info.Config == nil || !validJobID(info.ID) {
+		return JobState{}, errJob
+	}
+	state := JobState{ID: info.ID, Labels: info.Config.Labels, ExitCode: info.State.ExitCode}
+	switch info.State.Status {
+	case "created":
+		state.Created = true
+	case "running", "paused", "restarting":
+		state.Running = true
+	case "exited":
+		state.Exited = true
+	}
+	// Unparsable or unset times stay zero.
+	state.StartedAt, _ = time.Parse(time.RFC3339Nano, info.State.StartedAt)
+	state.FinishedAt, _ = time.Parse(time.RFC3339Nano, info.State.FinishedAt)
+	return state, nil
+}
+func (d *DockerEngine) ListJobs(ctx context.Context, stack string) ([]string, error) {
+	list, err := d.cli.ContainerList(ctx, container.ListOptions{All: true, Filters: filters.NewArgs(filters.Arg("label", JobStackLabel+"="+stack))})
+	if err != nil {
+		return nil, errJob
+	}
+	var names []string
+	for _, c := range list {
+		if len(c.Names) > 0 {
+			names = append(names, strings.TrimPrefix(c.Names[0], "/"))
+		}
+	}
+	return names, nil
+}
+
+func (p *PodmanEngine) InspectJob(ctx context.Context, name string) (JobState, error) {
+	data, err := containers.Inspect(p.operationContext(ctx), name, nil)
+	if podmanNotFound(err) {
+		return JobState{}, ErrNotFound
+	}
+	if err != nil || data == nil || data.State == nil || data.Config == nil || !validJobID(data.ID) {
+		return JobState{}, errJob
+	}
+	state := JobState{ID: data.ID, Labels: data.Config.Labels, ExitCode: int(data.State.ExitCode), StartedAt: data.State.StartedAt, FinishedAt: data.State.FinishedAt}
+	switch data.State.Status {
+	case "created", "configured", "initialized":
+		state.Created = true
+	case "running", "paused", "stopping":
+		state.Running = true
+	case "exited", "stopped":
+		state.Exited = true
+	}
+	return state, nil
+}
+func (p *PodmanEngine) ListJobs(ctx context.Context, stack string) ([]string, error) {
+	all := true
+	list, err := containers.List(p.operationContext(ctx), &containers.ListOptions{All: &all, Filters: map[string][]string{"label": {JobStackLabel + "=" + stack}}})
+	if err != nil {
+		return nil, errJob
+	}
+	var names []string
+	for _, c := range list {
+		if len(c.Names) > 0 {
+			names = append(names, strings.TrimPrefix(c.Names[0], "/"))
+		}
+	}
+	return names, nil
+}
+
 func (p *PodmanEngine) CreateJob(ctx context.Context, s JobSpec) (string, error) {
 	image, err := p.LocalImageID(ctx, s.Image)
 	if err != nil || image == "" {
@@ -101,6 +242,7 @@ func (p *PodmanEngine) CreateJob(ctx context.Context, s JobSpec) (string, error)
 	spec.Command = s.Command
 	spec.User = s.User
 	spec.CapDrop = s.CapDrop
+	spec.Labels = s.Labels
 	if s.NoNewPrivileges {
 		yes := true
 		spec.NoNewPrivileges = &yes

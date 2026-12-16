@@ -12,7 +12,8 @@ import (
 	"time"
 )
 
-// GracePeriod is a stop grace period in whole seconds, decoded from a Pkl Duration.
+// GracePeriod is a period in whole seconds, decoded from a Pkl Duration: a stop
+// grace period or a job timeout.
 type GracePeriod int64
 
 // UnmarshalJSON accepts a Pkl Duration of a whole number of seconds.
@@ -20,10 +21,10 @@ func (g *GracePeriod) UnmarshalJSON(data []byte) error {
 	raw := json.RawMessage(data)
 	d, err := ParsePklDuration(&raw)
 	if err != nil {
-		return fmt.Errorf("stopGracePeriod: %w", err)
+		return fmt.Errorf("whole-second duration: %w", err)
 	}
 	if d%time.Second != 0 || d/time.Second > math.MaxInt32 {
-		return fmt.Errorf("stopGracePeriod must be a whole number of seconds up to %d", math.MaxInt32)
+		return fmt.Errorf("stopGracePeriod and job timeout must be whole seconds up to %d", math.MaxInt32)
 	}
 	*g = GracePeriod(d / time.Second)
 	return nil

@@ -569,6 +569,66 @@ it as crash-looping, even if retries remain; the engine keeps applying the
 policy to the container. A service that is observed ready before it first
 crashes is not reported by that command.
 
+### Jobs
+
+A job is a one-shot container declared in `DillConfig.jobs`. It runs from a
+service's `beforeUp`, `afterUp`, `beforeDown` or `afterDown` hook, or from
+`dill job NAME`. See [`examples/lifecycle`](examples/lifecycle/compose.pkl).
+
+```pkl
+jobs {
+  ["seed"] {
+    image = "docker.io/library/busybox:1.36"
+    command = List("sh", "-c", "echo seeding")
+    trigger = "manual"
+    timeout = 5.min
+    attempts = 2
+  }
+}
+```
+
+| Field | Default | Meaning |
+|---|---|---|
+| `trigger` | `"eachDeployment"` | Hooks run the job each time their service is created or replaced. `"manual"` jobs run only when named on `dill job`. |
+| `timeout` | none | Longest one attempt may run, in whole seconds. A longer attempt is stopped and has failed, whatever it exits with. |
+| `successExitCodes` | `0` | Replace with `= new Listing { 2 }`; `{ 2 }` adds to the default. |
+| `attempts` | `1` | 1 to 5. Only a failed attempt is retried. |
+
+A `beforeUp` or `afterJobs` reference to a manual job is a prerequisite: the job
+must have succeeded for its current revision, or the deployment refuses before
+changing anything and names `dill job NAME`. The revision covers what an attempt
+runs: the image ID, `command`, `environment`, `user`, the stack network,
+`capDrop` and `noNewPrivileges`. Changing `trigger`, `timeout`, `attempts`,
+`successExitCodes`, `pullPolicy`, `dependsOn` or `afterJobs` keeps it. A new
+`successExitCodes` list applies to the recorded exit code; a recorded timeout
+stays a failure. If the image is not present locally, the prerequisite is not met. Manual jobs cannot be used in
+other hooks. A manual job with `dependsOn` needs those services running first, so
+start them (`dill up db`), run the job, then deploy the rest. The image is the
+one the local tag points to; with `pullPolicy = "always"`, a newer remote image
+is noticed only after `dill job` pulls it.
+
+The engine keeps the record: each job's last container stays, stopped, under the
+name `dill-job-<sha256 of stack and job>` with `dill.job-*` labels. It is not a
+service, so `ps`, `logs` and `plan` do not list it. Read its output with
+`docker logs` or `podman logs`.
+
+| Last attempt | New attempt | Satisfies a manual prerequisite |
+|---|---|---|
+| succeeded | allowed | yes, for the same revision |
+| failed, or stale (finished on an older revision) | allowed | no |
+| unknown (no exit code or labels) or created but never started | only `dill job NAME --retry` | no |
+| running | refused | no |
+
+`down`, `rm` and `teardown` without service names remove job containers and their
+outcomes; `up` never does. See [job failures](docs/lifecycle-failures.md#job-outcomes).
+
+**Known limit:** jobs run only in ordinary CLI execution. Checked operations,
+including Brine remote deploys, refuse stacks that declare jobs until
+[#42](https://github.com/umayr/dill/issues/42). Also not supported: job mounts,
+command readiness probes, job history in machine results and triggers on a
+definition change. These fields need a `dill.pkl`
+newer than package 0.22.0.
+
 ### Stop behavior, ulimits, sysctls, terminal, shared memory and DNS
 
 ```pkl

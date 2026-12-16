@@ -290,6 +290,18 @@ func Deploy(ctx context.Context, cfg *Config, o DeployOptions) error {
 			actions[ch.Service] = dag.ActionNoop
 		}
 	}
+	// Refuse a job that cannot run while the stack is still untouched.
+	var hookJobs []string
+	for _, ch := range filtered.Changes {
+		if a, ok := actions[ch.Service]; ok && (a == dag.ActionCreate || a == dag.ActionRecreate) {
+			for _, phase := range []string{"beforeUp", "afterUp"} {
+				hookJobs = append(hookJobs, config.MatchedJobs(selected[ch.Service].Hooks, phase, hookChange(a))...)
+			}
+		}
+	}
+	if err := (&jobRun{cfg: cfg, engine: engine, stack: o.Stack}).preflight(ctx, hookJobs); err != nil {
+		return err
+	}
 	if err := graph.PreflightHealth(ctx, engine, o.Stack, o.Timeout, actions, sink); err != nil {
 		return err
 	}
