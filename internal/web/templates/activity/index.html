@@ -1,0 +1,71 @@
+{{template "layout.html" .}}
+
+{{define "title"}}Activity — Brine{{end}}
+{{define "header"}}Activity{{end}}
+
+{{define "content"}}
+<div class="inv activity" data-activity-view>
+  {{template "ui/crumbs" (dict "Items" .Crumbs)}}
+  <header class="ui-head"><h1 id="activity-heading" class="ui-head-title" tabindex="-1">Activity<span class="ui-head-count" aria-hidden="true">{{.Total}}</span></h1></header>
+  <p class="stack-help activity-lede">Recorded operations from every stack and target, newest first. These are Brine’s own records, not live state: nothing here is checked against a target, and an unknown outcome stays unknown.</p>
+  {{range .Problems}}
+  <div class="ui-banner ui-banner-warn" role="alert" data-activity-unavailable="{{.Key}}">
+    <span class="ui-banner-title">{{.Label}} unavailable</span>
+    <span class="ui-banner-text">{{.Reason}} Records from this source are missing from the list below, which is not the same as no activity.</span>
+  </div>
+  {{end}}
+  {{range .Notes}}
+  <div class="ui-banner ui-banner-info" role="status" data-activity-off="{{.Key}}">
+    <span class="ui-banner-title">{{.Label}} off</span>
+    <span class="ui-banner-text">{{.Reason}} Nothing is recorded for this source, so it does not appear below. This is not the same as no activity.</span>
+  </div>
+  {{end}}
+  <form class="ui-toolbar activity-toolbar" method="get" action="/activity" role="search" aria-label="Filter activity">
+    <label class="ui-filter">{{icon "search"}}<span class="sr-only">Filter activity</span><input type="search" name="q" value="{{.Filter.Q}}" data-filter data-activity-search placeholder="Filter by stack, target or action" title="Typing narrows this page. Press Enter to search every page." autocomplete="off" spellcheck="false">{{template "ui/kbd" "/"}}</label>
+    <label class="activity-select"><span class="sr-only">Stack</span><select name="stack" data-activity-select aria-label="Stack"><option value="">All stacks</option>{{range .Stacks}}<option value="{{.}}"{{if eq . $.Filter.Stack}} selected{{end}}>{{.}}</option>{{end}}</select></label>
+    <label class="activity-select"><span class="sr-only">Target</span><select name="target" data-activity-select aria-label="Target"><option value="">All targets</option>{{range .Targets}}<option value="{{.}}"{{if eq . $.Filter.Target}} selected{{end}}>{{.}}</option>{{end}}</select></label>
+    {{if .Filter.Outcome}}<input type="hidden" name="outcome" value="{{.Filter.Outcome}}">{{end}}
+    <button type="submit" class="ui-button ui-button-outline ui-button-sm">Filter</button>
+    {{if or .Filter.Q .Filter.Stack .Filter.Target .Filter.Outcome}}<a class="ui-button ui-button-ghost ui-button-sm" href="{{.ClearHref}}">Clear filters</a>{{end}}
+  </form>
+  <div class="ui-chips activity-chips" role="group" aria-label="Filter by outcome">
+    {{range .Chips}}<a class="ui-chip" href="{{.Href}}" data-chip="{{if .Key}}{{.Key}}{{else}}all{{end}}" aria-pressed="{{.Pressed}}">{{.Label}}<span class="ui-chip-count">{{.Count}}</span></a>{{end}}
+  </div>
+  {{if .Rows}}
+  <div class="ui-table-wrap">
+  <table class="ui-table ui-table-cards inv-table activity-table" aria-labelledby="activity-heading">
+    <thead><tr><th>When</th><th>Operation</th><th>Stack</th><th>Target</th><th>Source</th><th>By</th><th>Outcome</th></tr></thead>
+    <tbody>
+    {{range .Rows}}
+    <tr class="ui-row" data-row data-href="/activity/{{.ID}}" data-activity-row data-outcome="{{.Outcome}}">
+      <td class="ui-cell-muted" data-l="When">{{if .When.IsZero}}<span class="ui-cell-sub" title="This record keeps no time">Time not recorded</span>{{else}}<span class="relative-time"><time data-relative datetime="{{.When.Format "2006-01-02T15:04:05Z07:00"}}">{{.When.UTC.Format "2006-01-02 15:04:05 UTC"}}</time><span class="exact-time" hidden>{{.When.UTC.Format "2006-01-02 15:04:05 UTC"}}</span></span>{{end}}</td>
+      <td class="ui-cell-name"><a href="/activity/{{.ID}}">{{.Action}}</a> <span class="ui-cell-sub">{{.RecordKind}}</span></td>
+      <td data-l="Stack">{{.Stack}}</td>
+      <td class="ui-cell-muted" data-l="Target">{{.Target}}</td>
+      <td class="ui-cell-muted" data-l="Source">{{.Source}}</td>
+      <td class="ui-cell-muted" data-l="By">{{if .Actor}}<bdi>{{.Actor}}</bdi>{{else}}<span class="ui-cell-sub" title="No actor was recorded">Not recorded</span>{{end}}</td>
+      <td class="ui-cell-state" data-l="Outcome">{{template "ui/badge" (dict "Tone" .Tone "Label" .Label)}}</td>
+    </tr>
+    {{end}}
+    </tbody>
+  </table>
+  </div>
+  {{else}}
+  <div class="ui-table-wrap"><div class="ui-empty activity-empty" role="status" data-activity-empty>
+    {{if .Total}}<h3 class="ui-empty-title">No matching activity</h3><p>Nothing in the {{.Total}} recorded operations matches this filter. <a href="{{.ClearHref}}">Clear filters</a></p>
+    {{else if .Problems}}<h3 class="ui-empty-title">Activity could not be read</h3><p>The sources listed above are unavailable, so this list is incomplete. That is not the same as no activity.</p>
+    {{else}}<h3 class="ui-empty-title">No recorded activity</h3><p>The readable sources hold no operation records yet.</p>{{end}}
+  </div></div>
+  {{end}}
+  <div class="inv-foot">
+    <p role="status">{{if .Matching}}Showing {{.From}}–{{.To}} of {{.Matching}}{{if ne .Matching .Total}} matching ({{.Total}} recorded){{end}}{{else}}Showing 0 of {{.Total}} recorded{{end}}</p>
+    {{if .PrevHref}}<a class="ui-button ui-button-outline ui-button-sm" rel="prev" href="{{.PrevHref}}">Newer</a>{{end}}
+    {{if .NextHref}}<a class="ui-button ui-button-outline ui-button-sm" rel="next" href="{{.NextHref}}">Older</a>{{end}}
+  </div>
+  <details class="stack-help activity-sources"><summary>Sources read</summary>
+    <ul>{{range .Sources}}<li data-source="{{.Key}}" data-state="{{.State}}"><strong>{{.Label}}</strong>: {{if eq .State "ok"}}read{{else if eq .State "off"}}off ({{.Reason}}){{else}}unavailable ({{.Reason}}){{end}}</li>{{end}}</ul>
+    <p>Records without a stored time (remote requests and Git auto-deploy) are listed after the dated ones. Brine stores no result for them beyond what is shown.</p>
+  </details>
+</div>
+<script src="/static/activity.js" defer></script>
+{{end}}

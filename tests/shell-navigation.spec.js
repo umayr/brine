@@ -38,6 +38,8 @@ test('mobile overflow menu lists Snippets and Networks & volumes and closes with
   expect(box.x).toBeGreaterThanOrEqual(0);
   expect(box.x + box.width).toBeLessThanOrEqual(320);
   await focusNext(page, testInfo);
+  await expect(landmark.getByRole('link', { name: 'Activity', exact: true })).toBeFocused();
+  await focusNext(page, testInfo);
   await expect(snippets).toBeFocused();
   await page.keyboard.press('Escape');
   await expect(summary).toBeFocused();

@@ -325,3 +325,22 @@ func (d *webhookDispatcher) Execute(ctx context.Context, t webhooks.Trigger, req
 // Keep compilation tied to the existing Dill boundary; no alternative executor
 // or shell-command API is introduced by this adapter.
 var _ webhooks.TriggerDispatcher = (*webhookDispatcher)(nil)
+
+// ActivityNames resolves opaque webhook stack IDs and the local target ID for the
+// Activity list. It reads only the local stack inventory and never contacts a host.
+func (d *webhookDispatcher) ActivityNames() (map[string]string, string, error) {
+	if d.s.store == nil {
+		return nil, "", webhooks.ErrUnsupported
+	}
+	stacks, e := d.s.store.List()
+	if e != nil {
+		return nil, "", webhooks.ErrUnsupported
+	}
+	names := make(map[string]string, len(stacks))
+	for _, st := range stacks {
+		if id := webhookStackID(st); id != "" {
+			names[id] = st.Name
+		}
+	}
+	return names, d.localTargetID(), nil
+}
