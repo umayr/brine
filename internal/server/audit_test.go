@@ -294,7 +294,7 @@ func TestAuditWritesStartedBeforeOperationsAndResultAfter(t *testing.T) {
 	}
 }
 
-func TestAuditRecordsSignedWebhookIngressWithoutPayload(t *testing.T) {
+func TestAuditRecordsUnverifiedWebhookIngressAsAnonymousRefusedWithoutPayload(t *testing.T) {
 	s := auditServer(t)
 	id := "trg_" + strings.Repeat("a", 32)
 	const payload = `{"secret":"synthetic-hook-payload"}`
@@ -304,7 +304,7 @@ func TestAuditRecordsSignedWebhookIngressWithoutPayload(t *testing.T) {
 		t.Fatalf("payload or signature recorded: %s", b)
 	}
 	page, _ := s.audit.Read("", 0, 5)
-	if len(page.Entries) != 1 || page.Entries[0].Action != "webhook.ingress" || page.Entries[0].Object != id || page.Entries[0].Actor != "webhook" {
+	if len(page.Entries) != 1 || page.Entries[0].Action != "webhook.ingress" || page.Entries[0].Object != id || page.Entries[0].Actor != audit.Anonymous || page.Entries[0].Via != "" || page.Entries[0].Result != audit.ResultRefused {
 		t.Fatalf("%+v", page.Entries)
 	}
 }
