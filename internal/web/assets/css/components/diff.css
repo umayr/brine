@@ -29,6 +29,7 @@
 .ui-diff-src > span { display: block; }
 .ui-diff-src-add { background: var(--diff-add); color: var(--status-ok); }
 .ui-diff-src-remove { background: var(--diff-del); color: var(--status-err); }
+.ui-history-rev { white-space: nowrap; }
 .ui-history-mark { margin-left: var(--space-1-5); padding: 0 var(--space-1-5); border: var(--border-width) solid var(--line-strong); border-radius: var(--radius-sm); color: var(--accent); font-size: var(--font-size-xs); font-weight: var(--font-weight-normal); }
 
 /* Plan resource and hook rows (volumes, networks, hooks) share the service block rhythm. */
