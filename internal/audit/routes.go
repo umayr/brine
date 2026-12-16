@@ -108,8 +108,6 @@ var Routes = map[string]Rule{
 	"POST /api/webhooks/deliveries/{id}/redeliver": {"webhook.delivery.redeliver", []string{"id"}},
 
 	// Remote targets: served before chi routing, so keyed by literal path.
-	"POST /remote/enrollment/review":         {"target.enroll.review", nil},
-	"POST /remote/enrollment/approve":        {"target.enroll.approve", nil},
 	"POST /remote/deployment":                {"target.deploy.open", nil},
 	"POST /remote/archive/metadata":          {"target.archive.metadata", nil},
 	"POST /remote/forget":                    {"target.forget", nil},
@@ -117,8 +115,6 @@ var Routes = map[string]Rule{
 	"POST /remote/session":                   {"target.session", nil},
 	"POST /remote/logs":                      {"target.logs", nil},
 	"POST /remote/inspect":                   {"target.inspect", nil},
-	"POST /remote/reveal/review":             {"target.reveal.review", nil},
-	"POST /remote/reveal/approve":            {"target.reveal.approve", nil},
 	"POST /remote/deployment/create":         {"target.deploy.create", nil},
 	"POST /remote/deployment/stage":          {"target.deploy.stage", nil},
 	"POST /remote/deployment/prepare":        {"target.deploy.prepare", nil},

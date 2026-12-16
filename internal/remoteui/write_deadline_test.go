@@ -54,15 +54,14 @@ func TestReadDeadlineReleasesBlockedRegistryWriter(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			record := enrollmentRecord(t)
+			record := pairedRecord(t)
 			if err := reg.Add(record, record); err != nil {
 				t.Fatal(err)
 			}
 			backend, _ := NewReadBackend(reg, registryDeadlineProvider{reg})
 			reads, _ := New(backend, a)
 			reads.readDuration = func() time.Duration { return 200 * time.Millisecond }
-			enrollment, _ := NewEnrollmentHandler(a, reg, &enrollmentObserverFixture{})
-			routes, err := ProtectedRoutes(reads, enrollment)
+			routes, err := ProtectedRoutes(reads)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -112,8 +111,7 @@ func TestLogDeadlineInterruptsBlockedWriteAndReleasesLease(t *testing.T) {
 	backend, _ := NewReadBackend(reg, provider)
 	reads, _ := New(backend, a)
 	reads.logDuration = func(bool) time.Duration { return 75 * time.Millisecond }
-	enrollment, _ := NewEnrollmentHandler(a, reg, &enrollmentObserverFixture{})
-	routes, err := ProtectedRoutes(reads, enrollment)
+	routes, err := ProtectedRoutes(reads)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -148,8 +146,7 @@ func TestLogoutInterruptsBlockedResponseWriteAndReleasesLease(t *testing.T) {
 	provider := &fixtureLeaseProvider{}
 	backend, _ := NewReadBackend(reg, provider)
 	reads, _ := New(backend, a)
-	enrollment, _ := NewEnrollmentHandler(a, reg, &enrollmentObserverFixture{})
-	routes, err := ProtectedRoutes(reads, enrollment)
+	routes, err := ProtectedRoutes(reads)
 	if err != nil {
 		t.Fatal(err)
 	}

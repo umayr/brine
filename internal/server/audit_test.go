@@ -214,7 +214,6 @@ func remoteAuditServer(t *testing.T) *Server {
 	cfg.DataDir = t.TempDir()
 	cfg.RemoteEnabled = true
 	cfg.RemoteRegistryDir = privateTestDir(t)
-	cfg.RemoteForwardDir = privateTestDir(t)
 	cfg.RemoteTimeout = time.Second
 	if err := targetregistry.Init(cfg.RemoteRegistryDir); err != nil {
 		t.Fatal(err)
@@ -228,7 +227,7 @@ func remoteAuditServer(t *testing.T) *Server {
 		t.Fatal(err)
 	}
 	s := New(cfg, agent.NewLocalAgent(nil, dill.New("dill")), nil, nil, nil, authn)
-	if err := s.prepareRemote(testLease{reg}, testObserver{}); err != nil {
+	if err := s.prepareRemote(testLease{reg}); err != nil {
 		t.Fatal(err)
 	}
 	return s

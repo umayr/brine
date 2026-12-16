@@ -3,7 +3,6 @@ package remoteui
 import (
 	"net/http"
 	"net/http/httptest"
-	"path/filepath"
 	"strings"
 	"testing"
 	"time"
@@ -11,7 +10,6 @@ import (
 	"github.com/umayr/brine/internal/agentclient"
 	"github.com/umayr/brine/internal/auth"
 	"github.com/umayr/brine/internal/projectreview"
-	"github.com/umayr/brine/internal/targetregistry"
 	"github.com/umayr/brine/internal/web"
 )
 
@@ -50,14 +48,10 @@ var (
 		"Inspection metadata, including commands, paths and health tests, may contain secrets. Logs and environment values may also contain secrets; do not share your screen.",
 		"Select Refresh memory to read the current usage.", "Select Refresh metrics to take a snapshot.",
 		"Follow live logs (up to five minutes)", "Show last 100 log lines", "Stop logs",
-		`action="/remote/reveal/review"`, "Review environment reveal",
 	}
-	enrollmentSentences = []string{
-		"Independently obtain and verify every pin and identity out of band. Do not approve values learned only from this connection.",
-		"Remote inspection metadata and logs may contain secrets. Access to a container engine can grant host-level privileges; enroll only a trusted, isolated target.",
-		"I independently verified every field out of band", "Approve exact records",
-		"For uncertain outcomes, reconcile the registry before starting another review. A new review never repeats an approval automatically.",
-		`action="/remote/enrollment/approve"`, `name="confirm" value="yes" required`,
+	legacySentences = []string{
+		"SSH target: no longer supported. Pair this host over HTTPS. Brine keeps this registry entry unchanged and does not connect to it.",
+		"SSH, unsupported",
 	}
 	deploymentSentences = []string{
 		"Only transfer trusted projects. Staging may contain credentials; the configured target can evaluate Pkl with the agent account’s privileges. This is not a sandbox. Effective Brine variables are not transferred. No files have been sent yet.",
@@ -77,15 +71,14 @@ func TestRemotePagesRenderInsideShellWithExactSentences(t *testing.T) {
 		want        []string
 	}{
 		{"hosts", "Remote hosts", func(w http.ResponseWriter, s Shell) {
-			writePage(w, req, s, 200, "Remote hosts", view, page{CSRF: "c", Hosts: []Host{{ID: "h1", Name: "h1", State: "enrolled", HTTPS: true}}})
+			writePage(w, req, s, 200, "Remote hosts", view, page{CSRF: "c", Hosts: []Host{{ID: "h1", Name: "h1", State: "enrolled"}}})
 		}, hostsSentences},
 		{"inspect", "Remote hosts", func(w http.ResponseWriter, s Shell) {
-			writePage(w, req, s, 200, "Remote hosts", view, page{CSRF: "c", Host: "h1", Container: testID, Inspection: inspection, RevealEnabled: true})
+			writePage(w, req, s, 200, "Remote hosts", view, page{CSRF: "c", Host: "h1", Container: testID, Inspection: inspection})
 		}, inspectSentences},
-		{"enrollment", "Enroll remote host", func(w http.ResponseWriter, s Shell) {
-			rec := targetregistry.Record{ID: "h1", Revision: 1, Port: 22, Generation: 1}
-			writePage(w, req, s, 200, "Enroll remote host", enrollmentView, enrollmentPage{CSRF: "c", Token: "t", Candidate: displayEnrollmentFields(rec)})
-		}, enrollmentSentences},
+		{"legacy host", "Remote hosts", func(w http.ResponseWriter, s Shell) {
+			writePage(w, req, s, 200, "Remote hosts", view, page{CSRF: "c", Hosts: []Host{{ID: "old", Name: "old", State: "SSH, unsupported", Legacy: true}}})
+		}, legacySentences},
 		{"deployment", "Remote deployment", func(w http.ResponseWriter, s Shell) {
 			p := deploymentPage{CSRF: "c", Host: "h1", Stack: "app"}
 			p.Review = reviewPreview()
@@ -158,30 +151,4 @@ func TestHandlersUseTheShellWhenSet(t *testing.T) {
 		t.Fatalf("status %d cache %q", w.Code, w.Header().Get("Cache-Control"))
 	}
 	mustContainAll(t, "hosts", w.Body.String(), append(shellMarkers, "Read-only preview. Identity changes disable access. Logs and inspection metadata may contain secrets."))
-
-	reg, err := targetregistry.Open(filepath.Join(t.TempDir(), "targets"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	e, err := NewEnrollmentHandler(a, reg, &enrollmentObserverFixture{})
-	if err != nil {
-		t.Fatal(err)
-	}
-	e.SetShell(shell)
-	r = httptest.NewRequest("GET", "/remote/enrollment", nil)
-	r.AddCookie(cookie)
-	w = httptest.NewRecorder()
-	e.Protected().ServeHTTP(&enrollmentTestWriter{w}, r)
-	mustContainAll(t, "enrollment", w.Body.String(), append(shellMarkers, enrollmentSentences[:2]...))
-	if !strings.Contains(w.Body.String(), `name="_csrf"`) {
-		t.Error("enrollment form lost its CSRF field")
-	}
-	// An unauthenticated or bearer request is refused with the same page and 403.
-	r = httptest.NewRequest("GET", "/remote/enrollment", nil)
-	r.Header.Set("Authorization", "Bearer x")
-	w = httptest.NewRecorder()
-	e.serveEnrollment(w, r)
-	if w.Code != http.StatusForbidden || !strings.Contains(w.Body.String(), `role="alert">Interactive admin session required`) {
-		t.Fatalf("denial: %d %q", w.Code, w.Body.String())
-	}
 }

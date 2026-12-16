@@ -42,13 +42,11 @@ func (s *Server) backupSource(broker *brokerapp.Service) backup.Source {
 	}
 	dir("source-history", cfg.SourceHistoryDir)
 	dir("local-attempts", cfg.LocalAttemptHistoryDir)
-	dir("reveal-audit", cfg.RemoteRevealAuditDir)
 	if cfg.RestartMetadata.Enabled {
 		dir("restart-metadata", cfg.RestartMetadata.ArchiveDir)
 		key("restart metadata key", cfg.RestartMetadata.KeyFile)
 	}
 	key("source history key", cfg.SourceHistoryKey)
-	key("reveal signing seed", cfg.RemoteRevealSeedPath)
 	key("deployment credential index", cfg.RemoteDeployCredentials)
 	if cfg.WebhooksEnabled {
 		dir("webhooks", cfg.WebhooksDir)

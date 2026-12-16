@@ -9,20 +9,16 @@ test('remote inspect shows names without a reveal control', async ({ page }) => 
   try {
     execFileSync('go', ['test', './internal/remoteui', '-run', '^TestBrowserFixture$', '-count=1'], { env: { ...process.env, BRINE_REMOTE_FIXTURE: fixture } });
     const html = fs.readFileSync(fixture, 'utf8');
-    let reveals = 0;
     await page.route('http://remote.test/**', async route => {
       if (route.request().url().endsWith('/remote/session')) {
         await route.fulfill({ contentType: 'application/json', body: JSON.stringify({remainingMs: 60000}) });
-      } else if (route.request().url().endsWith('/remote/reveal')) {
-        reveals++;
-        await route.fulfill({ contentType: 'application/json', body: JSON.stringify([{key:'TOKEN',value:'secret-value'}]) });
       } else await route.fulfill({ contentType: 'text/html', body: html });
     });
     await page.goto('http://remote.test/remote/inspect');
     await page.getByText('Command and environment names').click();
     await expect(page.getByText('Environment names only')).toBeVisible();
-    await expect(page.locator('#values')).toBeEmpty();
+    await expect(page.locator('#values')).toHaveCount(0);
     await expect(page.getByRole('button', { name: 'Reveal values' })).toHaveCount(0);
-    expect(reveals).toBe(0);
+    await expect(page.getByRole('button', { name: 'Review environment reveal' })).toHaveCount(0);
   } finally { if (fs.existsSync(fixture)) fs.unlinkSync(fixture); }
 });

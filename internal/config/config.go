@@ -34,11 +34,7 @@ type Config struct {
 	RemoteEnabled           bool
 	RemoteRegistryDir       string
 	RemoteDeployCredentials string
-	RemoteForwardDir        string
 	RemoteTimeout           time.Duration
-	RemoteRevealEnabled     bool
-	RemoteRevealSeedPath    string
-	RemoteRevealAuditDir    string
 
 	// Restart-only metrics history settings. These are not write authorization.
 	MetricsHistoryEnabled  bool
@@ -121,11 +117,11 @@ func (c *Config) Validate() error {
 	if c.BrokerPolicy != "" && (c.NoAuth || !filepath.IsAbs(c.BrokerPolicy) || filepath.Clean(c.BrokerPolicy) != c.BrokerPolicy) {
 		return fmt.Errorf("central secret broker requires authentication and an absolute private operator policy")
 	}
-	validRevealPath := func(p string) bool {
+	validAbsPath := func(p string) bool {
 		return filepath.IsAbs(p) && filepath.Clean(p) == p && p != "/" && !strings.ContainsAny(p, "\x00\r\n")
 	}
 	if c.SourceHistoryDir != "" || c.SourceHistoryKey != "" {
-		if !validRevealPath(c.SourceHistoryDir) || !validRevealPath(c.SourceHistoryKey) || c.NoAuth || c.RemoteEnabled || c.StagingSocket != "" {
+		if !validAbsPath(c.SourceHistoryDir) || !validAbsPath(c.SourceHistoryKey) || c.NoAuth || c.RemoteEnabled || c.StagingSocket != "" {
 			return fmt.Errorf("source history requires explicit archive and key paths, authentication and a local-only manager without staging or remote workers")
 		}
 	}
@@ -137,15 +133,8 @@ func (c *Config) Validate() error {
 			return fmt.Errorf("source history limits: objects must be 1–%d and bytes 1–%d (0 uses the default)", snapshothistory.MaxSourceArchiveObjects, snapshothistory.MaxSourceArchiveBytes)
 		}
 	}
-	if c.RemoteRevealEnabled {
-		if !c.RemoteEnabled || c.NoAuth || !validRevealPath(c.RemoteRevealSeedPath) || !validRevealPath(c.RemoteRevealAuditDir) {
-			return fmt.Errorf("remote reveal requires authenticated remote access and explicit absolute seed and audit paths")
-		}
-	} else if c.RemoteRevealSeedPath != "" || c.RemoteRevealAuditDir != "" {
-		return fmt.Errorf("remote reveal settings require explicit enablement")
-	}
 	if !c.RemoteEnabled {
-		if c.RemoteRegistryDir != "" || c.RemoteForwardDir != "" || c.RemoteTimeout != 0 || c.RemoteDeployCredentials != "" {
+		if c.RemoteRegistryDir != "" || c.RemoteTimeout != 0 || c.RemoteDeployCredentials != "" {
 			return fmt.Errorf("remote settings require explicit enablement")
 		}
 	} else {
@@ -157,12 +146,6 @@ func (c *Config) Validate() error {
 		}
 		if c.NoAuth || !validPath(c.RemoteRegistryDir) || c.RemoteTimeout <= 0 {
 			return fmt.Errorf("remote access requires authentication, an absolute private registry and a positive timeout")
-		}
-		if c.RemoteForwardDir != "" && (!validPath(c.RemoteForwardDir) || c.RemoteRegistryDir == c.RemoteForwardDir) {
-			return fmt.Errorf("remote SSH forwarding directory must be absolute and distinct from the registry")
-		}
-		if c.RemoteRevealEnabled && c.RemoteForwardDir == "" {
-			return fmt.Errorf("remote reveal requires SSH forwarding")
 		}
 	}
 	if c.StagingSocket != "" || c.StagingIdentity != "" {

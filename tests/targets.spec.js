@@ -32,7 +32,7 @@ test.describe('local only', () => {
     await expect(rows.first()).toContainText('docker');
     await expect(rows.first().locator('.ui-badge')).toHaveText('Reachable');
     await expect(rows.first()).toContainText('Configured only; target negotiation and readiness not established');
-    await expect(page.getByRole('link', { name: 'Enroll target' })).toHaveCount(0);
+    await expect(page.getByRole('link', { name: 'Pair target' })).toHaveCount(0);
     await expect(page.getByText('Remote targets are not enabled on this Brine.')).toBeVisible();
   });
 
@@ -63,13 +63,19 @@ test.describe('with remote hosts', () => {
   test('shows each reported state distinctly and never invents reachability', async ({ page }) => {
     await signIn(page, remote);
     await page.goto(remote + '/targets');
-    await expect(page.locator('tr[data-row]')).toHaveCount(6);
+    await expect(page.locator('tr[data-row]')).toHaveCount(7);
     await expect(page.locator('tr[data-row]').first()).toHaveAttribute('id', 'target-local');
     const row = name => page.locator('tr[data-row]', { hasText: name });
     await expect(row('alpha-box').locator('.ui-badge')).toHaveText('enrolled');
     await expect(row('alpha-box')).toContainText('Read and deploy');
     await expect(row('alpha-box')).toContainText('Live availability is checked when inventory is opened.');
-    await expect(row('empty-box')).toContainText('Read-only');
+    await expect(row('empty-box')).toContainText('Read and deploy');
+    // An old SSH entry is read-only and has no actions, never a usable target.
+    const ssh = row('ssh-box');
+    await expect(ssh.locator('.ui-badge')).toHaveClass(/ui-badge-warn/);
+    await expect(ssh).toContainText('SSH target');
+    await expect(ssh).toContainText('Not supported');
+    await expect(ssh.getByRole('link')).toHaveCount(0);
     await expect(row('offline-box').locator('.ui-badge')).toHaveClass(/ui-badge-err/);
     await expect(row('retired-box').locator('.ui-badge')).toHaveClass(/ui-badge-warn/);
     await expect(row('mystery-box').locator('.ui-badge')).toHaveClass(/ui-badge-unknown/);
@@ -97,14 +103,25 @@ test.describe('with remote hosts', () => {
     await expect(page).toHaveURL(remote + '/targets');
   });
 
-  test('Enroll target opens the enrollment page with its warnings unchanged', async ({ page }) => {
+  test('Pair target opens the HTTPS pairing form and the SSH enrollment page is gone', async ({ page }) => {
     await signIn(page, remote);
     await page.goto(remote + '/targets');
-    await page.getByRole('link', { name: 'Enroll target' }).click();
-    await expect(page).toHaveURL(remote + '/remote/enrollment');
-    await expect(page.getByText('Independently obtain and verify every pin and identity out of band. Do not approve values learned only from this connection.')).toBeVisible();
-    await expect(page.getByText('enroll only a trusted, isolated target.', { exact: false })).toBeVisible();
-    await expect(page.locator('form[action="/remote/enrollment/review"] input[name="_csrf"]')).toHaveCount(1);
+    await page.getByRole('link', { name: 'Pair target' }).click();
+    await expect(page).toHaveURL(remote + '/remote');
+    await expect(page.locator('form[action="/remote/pair"] input[name="_csrf"]')).toHaveCount(1);
+    await expect(page.getByRole('link', { name: /Enroll/ })).toHaveCount(0);
+    for (const path of ['/remote/enrollment', '/remote/reveal/review']) {
+      expect((await page.request.get(remote + path)).status()).toBe(404);
+    }
+  });
+
+  test('an old SSH entry on the remote hosts page has no actions', async ({ page }) => {
+    await signIn(page, remote);
+    await page.goto(remote + '/remote');
+    const card = page.locator('.rmt-host', { hasText: 'ssh-box' });
+    await expect(card).toContainText('no longer supported');
+    await expect(card.getByRole('link')).toHaveCount(0);
+    await expect(card.getByRole('button')).toHaveCount(0);
   });
 
   test('remote pages work with JavaScript disabled and expose no reveal control', async ({ browser }) => {
@@ -125,7 +142,7 @@ test.describe('with remote hosts', () => {
         await context.addInitScript(value => localStorage.setItem('theme', value), theme);
         const page = await context.newPage();
         await signIn(page, remote);
-        for (const path of ['/targets', '/remote', '/remote/inventory?host=alpha-box', '/remote/inspect?host=alpha-box&container=' + container, '/remote/enrollment']) {
+        for (const path of ['/targets', '/remote', '/remote/inventory?host=alpha-box', '/remote/inspect?host=alpha-box&container=' + container]) {
           await page.goto(remote + path);
           await expect(page.locator('html')).toHaveAttribute('data-theme', theme);
           await noHorizontalOverflow(page);

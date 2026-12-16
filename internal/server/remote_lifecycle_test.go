@@ -21,21 +21,20 @@ func TestRemoteDisabledAndStartupFailClosed(t *testing.T) {
 	a, _ := auth.New(auth.Config{User: "admin", Password: "secret"})
 	cfg := config.Default()
 	s := New(cfg, agent.NewLocalAgent(nil, dill.New("dill")), nil, nil, nil, a)
-	if err := s.prepareRemote(nil, nil); err == nil {
+	if err := s.prepareRemote(nil); err == nil {
 		t.Fatal("enabled without opt in")
 	}
 	w := httptest.NewRecorder()
 	req := httptest.NewRequest("GET", "/remote", nil)
 	req.Header.Set("Accept", "application/json")
-	s.router.ServeHTTP(&enrollmentDeadlineRecorder{w}, req)
+	s.router.ServeHTTP(&remoteDeadlineRecorder{w}, req)
 	if w.Code == 200 {
 		t.Fatal("disabled route")
 	}
 	cfg.RemoteEnabled = true
 	cfg.RemoteRegistryDir = privateTestDir(t)
-	cfg.RemoteForwardDir = privateTestDir(t)
 	cfg.RemoteTimeout = time.Second
-	if err := s.prepareRemote(nil, nil); err == nil {
+	if err := s.prepareRemote(nil); err == nil {
 		t.Fatal("uninitialized registry accepted")
 	}
 	if _, err := os.Lstat(filepath.Join(cfg.RemoteRegistryDir, ".lock")); !os.IsNotExist(err) {
@@ -46,7 +45,7 @@ func TestRemoteDisabledAndStartupFailClosed(t *testing.T) {
 	}
 	noauth, _ := auth.New(auth.Config{NoAuth: true})
 	s2 := New(cfg, agent.NewLocalAgent(nil, dill.New("dill")), nil, nil, nil, noauth)
-	if err := s2.prepareRemote(nil, nil); err == nil {
+	if err := s2.prepareRemote(nil); err == nil {
 		t.Fatal("no-auth accepted")
 	}
 }
@@ -63,7 +62,6 @@ func TestRemoteMountLeavesLocalRoutingAndAuthUnchanged(t *testing.T) {
 	cfg := config.Default()
 	cfg.RemoteEnabled = true
 	cfg.RemoteRegistryDir = privateTestDir(t)
-	cfg.RemoteForwardDir = privateTestDir(t)
 	cfg.RemoteTimeout = time.Second
 	if err := targetregistry.Init(cfg.RemoteRegistryDir); err != nil {
 		t.Fatal(err)
@@ -74,11 +72,11 @@ func TestRemoteMountLeavesLocalRoutingAndAuthUnchanged(t *testing.T) {
 		req := httptest.NewRequest("GET", path, nil)
 		req.Header.Set("Accept", "application/json")
 		w := httptest.NewRecorder()
-		s.router.ServeHTTP(&enrollmentDeadlineRecorder{w}, req)
+		s.router.ServeHTTP(&remoteDeadlineRecorder{w}, req)
 		return w.Code
 	}
 	beforeHealth, beforeProtected, beforePrefix := check("/api/health"), check("/api/stacks"), check("/remoteish")
-	if err := s.prepareRemote(nil, nil); err != nil {
+	if err := s.prepareRemote(nil); err != nil {
 		t.Fatal(err)
 	}
 	if check("/api/health") != beforeHealth || check("/api/stacks") != beforeProtected || check("/remoteish") != beforePrefix {
@@ -90,14 +88,13 @@ func TestRemoteBodyLimitPrecedesGlobalAuthentication(t *testing.T) {
 	cfg := config.Default()
 	cfg.RemoteEnabled = true
 	cfg.RemoteRegistryDir = privateTestDir(t)
-	cfg.RemoteForwardDir = privateTestDir(t)
 	cfg.RemoteTimeout = time.Second
 	if err := targetregistry.Init(cfg.RemoteRegistryDir); err != nil {
 		t.Fatal(err)
 	}
 	a, _ := auth.New(auth.Config{User: "admin", Password: "secret"})
 	s := New(cfg, agent.NewLocalAgent(nil, dill.New("dill")), nil, nil, nil, a)
-	if err := s.prepareRemote(nil, nil); err != nil {
+	if err := s.prepareRemote(nil); err != nil {
 		t.Fatal(err)
 	}
 	login := httptest.NewRequest("POST", "/login", strings.NewReader("user=admin&password=secret"))
@@ -109,12 +106,12 @@ func TestRemoteBodyLimitPrecedesGlobalAuthentication(t *testing.T) {
 		t.Fatal("missing cookie")
 	}
 	body := &countingBody{r: strings.NewReader("padding=" + strings.Repeat("x", 100000))}
-	req := httptest.NewRequest("POST", "/remote/enrollment/review", nil)
+	req := httptest.NewRequest("POST", "/remote/logs", nil)
 	req.Body = body
 	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
 	req.AddCookie(cookies[0])
 	w := httptest.NewRecorder()
-	s.router.ServeHTTP(&enrollmentDeadlineRecorder{w}, req)
+	s.router.ServeHTTP(&remoteDeadlineRecorder{w}, req)
 	if w.Code < 400 || body.n > (32<<10)+1 {
 		t.Fatalf("status %d bytes read %d", w.Code, body.n)
 	}
@@ -124,14 +121,13 @@ func TestRemoteCookieExpires(t *testing.T) {
 	cfg := config.Default()
 	cfg.RemoteEnabled = true
 	cfg.RemoteRegistryDir = privateTestDir(t)
-	cfg.RemoteForwardDir = privateTestDir(t)
 	cfg.RemoteTimeout = time.Second
 	if err := targetregistry.Init(cfg.RemoteRegistryDir); err != nil {
 		t.Fatal(err)
 	}
 	a, _ := auth.New(auth.Config{User: "admin", Password: "secret", SessionTTL: 20 * time.Millisecond})
 	s := New(cfg, agent.NewLocalAgent(nil, dill.New("dill")), nil, nil, nil, a)
-	if err := s.prepareRemote(nil, nil); err != nil {
+	if err := s.prepareRemote(nil); err != nil {
 		t.Fatal(err)
 	}
 	ts := httptest.NewServer(s.router)
@@ -159,7 +155,7 @@ func TestRemoteCookieExpires(t *testing.T) {
 	}
 }
 
-type enrollmentDeadlineRecorder struct{ *httptest.ResponseRecorder }
+type remoteDeadlineRecorder struct{ *httptest.ResponseRecorder }
 
-func (*enrollmentDeadlineRecorder) SetWriteDeadline(time.Time) error { return nil }
-func (*enrollmentDeadlineRecorder) SetReadDeadline(time.Time) error  { return nil }
+func (*remoteDeadlineRecorder) SetWriteDeadline(time.Time) error { return nil }
+func (*remoteDeadlineRecorder) SetReadDeadline(time.Time) error  { return nil }

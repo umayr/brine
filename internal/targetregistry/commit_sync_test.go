@@ -33,10 +33,7 @@ func TestVisibleHeadCannotAcknowledgeUnsyncedRegistryPredecessor(t *testing.T) {
 	if e != nil || visible != row {
 		t.Fatal("fixture did not reproduce renamed but unconfirmed value", e)
 	}
-	next := row
-	next.Revision++
-	next.Host = "next.example"
-	if e = r.Update(row, next, ReviewedUpdate{Previous: row, Next: next}); !errors.Is(e, fault) {
+	if e = r.ForgetHTTPS(context.Background(), row.ID); !errors.Is(e, fault) {
 		t.Fatal(e)
 	}
 	if observed != 1 || confirmed != 0 {

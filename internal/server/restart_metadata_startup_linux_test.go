@@ -105,7 +105,7 @@ func metadataStartupFixture(t *testing.T) (*Server, *config.Config) {
 		t.Fatal(err)
 	}
 	s := New(cfg, agent.NewLocalAgent(nil, dill.New("dill")), nil, nil, nil, a)
-	if err := s.prepareRemote(testLease{reg}, testObserver{}); err != nil {
+	if err := s.prepareRemote(testLease{reg}); err != nil {
 		t.Fatal(err)
 	}
 	t.Cleanup(s.remoteCancel)

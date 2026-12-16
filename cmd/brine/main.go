@@ -62,6 +62,9 @@ func effectiveEngineHost(cfg *config.Config) string {
 }
 
 func run() error {
+	if err := rejectRetiredFlags(os.Args[1:]); err != nil {
+		return err
+	}
 	cfg := config.Default()
 
 	flag.StringVar(&cfg.Port, "port", cfg.Port, "HTTP listen port")
@@ -81,11 +84,7 @@ func run() error {
 	flag.BoolVar(&cfg.RemoteEnabled, "remote-enabled", false, "enable authenticated remote read-only UI")
 	flag.StringVar(&cfg.RemoteRegistryDir, "remote-registry-dir", "", "absolute private remote registry directory")
 	flag.StringVar(&cfg.RemoteDeployCredentials, "remote-deploy-credentials", "", "absolute private external target-bound deployment credential index")
-	flag.StringVar(&cfg.RemoteForwardDir, "remote-forward-dir", "", "existing private directory for remote Unix socket forwards")
 	flag.DurationVar(&cfg.RemoteTimeout, "remote-timeout", 0, "explicit remote connection and transport timeout")
-	flag.BoolVar(&cfg.RemoteRevealEnabled, "remote-reveal-enabled", false, "enable audited remote reveal (requires provisioned seed and initialized audit)")
-	flag.StringVar(&cfg.RemoteRevealSeedPath, "remote-reveal-seed-path", "", "absolute path to operator-provisioned reveal signing seed")
-	flag.StringVar(&cfg.RemoteRevealAuditDir, "remote-reveal-audit-dir", "", "absolute path to pre-initialized private reveal audit directory")
 	remoteDeployBinding := flag.String("remote-deploy-binding", "", "print non-secret deployment custody bindings for an existing HTTPS target and exit")
 	initRemoteRegistry := flag.Bool("init-remote-registry", false, "initialize a new remote registry in the existing private directory and exit")
 	flag.StringVar(&cfg.SourceHistoryDir, "source-history-dir", "", "pre-initialized private source-revision archive outside Brine data (opt-in)")
@@ -216,12 +215,12 @@ func run() error {
 
 	var emptyOption bool
 	flag.Visit(func(f *flag.Flag) {
-		if (strings.HasPrefix(f.Name, "staging-") || f.Name == "remote-reveal-seed-path" || f.Name == "remote-reveal-audit-dir") && f.Value.String() == "" {
+		if (strings.HasPrefix(f.Name, "staging-")) && f.Value.String() == "" {
 			emptyOption = true
 		}
 	})
 	if emptyOption {
-		return fmt.Errorf("staging and remote reveal options must not be explicitly empty")
+		return fmt.Errorf("staging options must not be explicitly empty")
 	}
 	if err := normalizeDataDir(cfg); err != nil {
 		return err
@@ -388,4 +387,30 @@ func buildAuth(cfg *config.Config) (*auth.Authenticator, error) {
 		}
 	}
 	return authn, nil
+}
+
+// retiredFlags were removed with the SSH remote path and remote reveal. Fail
+// with an explanation instead of the generic "flag provided but not defined".
+var retiredFlags = map[string]bool{
+	"remote-forward-dir":      true,
+	"remote-reveal-enabled":   true,
+	"remote-reveal-seed-path": true,
+	"remote-reveal-audit-dir": true,
+}
+
+func rejectRetiredFlags(args []string) error {
+	for _, arg := range args {
+		if arg == "--" {
+			return nil
+		}
+		name := strings.TrimLeft(arg, "-")
+		if len(name) == len(arg) || len(arg)-len(name) > 2 {
+			continue
+		}
+		name, _, _ = strings.Cut(name, "=")
+		if retiredFlags[name] {
+			return fmt.Errorf("-%s was removed: the SSH remote path and remote reveal are no longer supported; pair targets over HTTPS (existing registry and audit files are left untouched)", name)
+		}
+	}
+	return nil
 }

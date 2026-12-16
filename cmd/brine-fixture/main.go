@@ -283,7 +283,7 @@ esac
 	log.Printf("read-only UI fixtures at http://%s (temporary data: %s)", listener.Addr(), dir)
 	var root http.Handler = r
 	if *syntheticRemote {
-		root, err = enableFixtureRemote(dir, authn, webHandler, r)
+		root, err = enableFixtureRemote(authn, webHandler, r)
 		if err != nil {
 			log.Fatal(err)
 		}

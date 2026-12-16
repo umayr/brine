@@ -54,8 +54,7 @@ type Server struct {
 	metadata           *metadataWorker
 	backup             *backup.Runner
 	backupContext      context.Context
-	Version            string                                                                               // recorded in backup manifests
-	testRevealFactory  func(*auth.Authenticator, *targetregistry.Registry) (*remoteui.RevealHandler, error) // synthetic tests only
+	Version            string // recorded in backup manifests
 }
 
 // New wires up all dependencies and returns a ready-to-run server.
@@ -170,7 +169,7 @@ func (s *Server) Run(ctx context.Context) (runErr error) {
 		}
 	}
 	if s.cfg.RemoteEnabled {
-		if err := s.prepareRemote(nil, nil); err != nil {
+		if err := s.prepareRemote(nil); err != nil {
 			return err
 		}
 	}
