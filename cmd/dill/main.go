@@ -235,7 +235,7 @@ Commands:
   port      Print published ports for a service
   top       Show processes in a running container
   cp        Copy files between a container and the host
-  config    Print the resolved config (--format json|yaml)
+  config    Print the resolved config (--format json|yaml, env values redacted unless --show-env)
   init      Create a starter compose.pkl in the current directory
   validate  Check a .pkl config file for errors
   fmt       Format a .pkl config file in-place

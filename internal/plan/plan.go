@@ -423,7 +423,7 @@ func diffConfigsChecked(name string, svc *config.Service, live *orchestrator.Liv
 		got, exists := live.Env[k]
 		if !exists || want != got {
 			// Values are never rendered: keys and change kind only.
-			before, after := redactValue(got), redactValue(want)
+			before, after := RedactValue(got), RedactValue(want)
 			if !exists {
 				before = "[unset]"
 			}
@@ -704,7 +704,8 @@ func formatResourceValue(field string, value int64) string {
 	return strconv.FormatInt(value, 10)
 }
 
-func redactValue(v string) string {
+// RedactValue is what Dill renders in place of an environment value.
+func RedactValue(v string) string {
 	if v == "" {
 		return ""
 	}

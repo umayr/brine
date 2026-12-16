@@ -75,7 +75,7 @@ Commands:
   port      Print published ports for a service
   top       Show processes in a running container
   cp        Copy files between a container and the host
-  config    Print the resolved config
+  config    Print the resolved config (env values redacted)
   init      Create a starter compose.pkl
   validate  Check a .pkl config file for errors
   fmt       Format a .pkl config file in-place
@@ -117,6 +117,8 @@ To inspect and operate on a stack:
 
 For machine-readable output, `ps`, `status`, `plan`/`diff`, `stacks`,
 `doctor`, `images`, `config`, `validate`, `version`, and `port` support `--format` where applicable.
+`dill config` prints every environment value as `[redacted]`; pass `--show-env` to
+print them.
 Lifecycle commands accept service names as positional arguments, for example
 `dill up web`, `dill restart web`, or `dill down web`. Use `--no-deps` with
 `up`, `start`, or `restart` when you intentionally do not want dependency services
