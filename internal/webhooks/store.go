@@ -28,6 +28,7 @@ type Service struct {
 	lock              *os.File
 	crypt             cipher.AEAD
 	client            *http.Client
+	sink              sink
 	cfg               Config
 	now               func() time.Time
 	running           atomic.Bool
@@ -157,6 +158,7 @@ func Open(cfg Config) (*Service, error) {
 	crypt, _ := cipher.NewGCM(block)
 	cfg.EncryptionKey = nil // Do not retain an additional cleartext copy.
 	s := &Service{db: db, lock: lock, crypt: crypt, client: client, cfg: cfg, now: func() time.Time { return time.Now().UTC() }, incomingAdmission: make(chan struct{}, 1), incomingWaiters: make(chan struct{}, 64)}
+	s.sink = httpSink{s}
 	if _, e = db.Exec(schema + triggerSchema + operationSchema + metadataSchema + observationSchema); e != nil {
 		s.Close()
 		return nil, errStorage
