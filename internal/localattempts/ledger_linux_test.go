@@ -224,3 +224,30 @@ func TestSourceRevisionPersistsAndIsValidated(t *testing.T) {
 		t.Fatal(e)
 	}
 }
+
+func TestListAllReturnsEveryRecordNewestFirst(t *testing.T) {
+	p := testDir(t)
+	if e := Initialize(p); e != nil {
+		t.Fatal(e)
+	}
+	s, e := Open(p)
+	if e != nil {
+		t.Fatal(e)
+	}
+	defer s.Close()
+	now := time.Now().UTC().Truncate(time.Second)
+	a, e := s.Begin(input(now), now)
+	if e != nil {
+		t.Fatal(e)
+	}
+	other := input(now.Add(-time.Hour))
+	other.Stack = "other"
+	b, e := s.Begin(other, now.Add(time.Second))
+	if e != nil {
+		t.Fatal(e)
+	}
+	all, e := s.ListAll()
+	if e != nil || len(all) != 2 || all[0].ID != b || all[1].ID != a {
+		t.Fatalf("ListAll = %+v, %v", all, e)
+	}
+}

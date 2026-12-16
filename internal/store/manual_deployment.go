@@ -350,3 +350,36 @@ func (s *FSStore) ResolveManualIntent(expected ManualDeploymentIntent) error {
 		return ErrManualIntent
 	}, true)
 }
+
+// ErrManualBusy means a writer (or another process) holds the ledger right now.
+// It is not a read failure: try again.
+var ErrManualBusy = errors.New("manual deployment ledger busy")
+
+// ReadManualIntentsIfIdle is the read path for pages that must never disturb an
+// operation. It holds s.mu, so it excludes every in-process writer, and takes the
+// root flock only while holding it; writers take s.mu before the flock, so a reader
+// can never be the reason a writer's non-blocking lock attempt is refused. If a
+// writer holds either lock the read reports ErrManualBusy instead of waiting. It
+// does not provision the ledger.
+func (s *FSStore) ReadManualIntentsIfIdle() ([]ManualDeploymentIntent, error) {
+	if !s.mu.TryLock() {
+		return nil, ErrManualBusy
+	}
+	defer s.mu.Unlock()
+	dir, err := unix.Open(s.dataDir, unix.O_RDONLY|unix.O_DIRECTORY|unix.O_NOFOLLOW|unix.O_CLOEXEC, 0)
+	if err != nil {
+		return nil, ErrManualIntent
+	}
+	defer unix.Close(dir)
+	if err := unix.Flock(dir, unix.LOCK_EX|unix.LOCK_NB); err != nil {
+		if errors.Is(err, unix.EWOULDBLOCK) {
+			return nil, ErrManualBusy
+		}
+		return nil, ErrManualIntent
+	}
+	rows, err := existingManualIntentsLocked(dir)
+	if len(rows) == 0 {
+		return nil, err
+	}
+	return rows, err
+}

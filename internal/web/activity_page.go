@@ -2,6 +2,7 @@ package web
 
 import (
 	"context"
+	"errors"
 	"net/http"
 	"sort"
 	"strings"
@@ -9,6 +10,7 @@ import (
 
 	"github.com/go-chi/chi/v5"
 	"github.com/umayr/brine/internal/auth"
+	"github.com/umayr/brine/internal/localattempts"
 	"github.com/umayr/brine/internal/store"
 )
 
@@ -36,6 +38,8 @@ func (h *Handler) activitySession(w http.ResponseWriter, r *http.Request) (*http
 type activitySnapshot struct {
 	Records []activityRecord
 	Sources []activitySource
+	// Remarks are notes about a source that was read but is incomplete.
+	Remarks []activitySource
 }
 
 func (s activitySnapshot) source(key string) activitySource {
@@ -73,18 +77,7 @@ func (h *Handler) readActivity(ctx context.Context, now time.Time) activitySnaps
 	case stacksErr:
 		add(srcAttempts, "Local attempts", "unavailable", stackReason, nil)
 	default:
-		var attempts []stackAttempt
-		failed := false
-		for _, st := range stacks {
-			rows, err := h.localAttempts.List(st.Name, st.CreatedAt)
-			if err != nil {
-				failed = true
-				break
-			}
-			for _, rec := range rows {
-				attempts = append(attempts, stackAttempt{Stack: st.Name, Record: rec})
-			}
-		}
+		attempts, failed := h.groupAttempts(stacks)
 		if failed {
 			add(srcAttempts, "Local attempts", "unavailable", "The attempt ledger could not be read.", nil)
 		} else {
@@ -92,15 +85,30 @@ func (h *Handler) readActivity(ctx context.Context, now time.Time) activitySnaps
 		}
 	}
 
-	// Remote manual deployment and attended lifecycle requests. Never provisions the ledger.
-	if reader, ok := h.store.(interface {
+	// Remote manual deployment and attended lifecycle requests. Never provisions the
+	// ledger and never waits for, or takes the place of, an operation's lock: when a
+	// writer holds it the source is busy, which is not the same as unavailable.
+	var intents []store.ManualDeploymentIntent
+	var intentsErr error
+	switch reader := h.store.(type) {
+	case interface {
+		ReadManualIntentsIfIdle() ([]store.ManualDeploymentIntent, error)
+	}:
+		intents, intentsErr = reader.ReadManualIntentsIfIdle()
+	case interface {
 		ExistingManualIntents() ([]store.ManualDeploymentIntent, error)
-	}); !ok {
-		add(srcManual, "Remote requests", "unavailable", "This store cannot read the request ledger.", nil)
-	} else if rows, err := reader.ExistingManualIntents(); err != nil {
+	}:
+		intents, intentsErr = reader.ExistingManualIntents()
+	default:
+		intentsErr = store.ErrManualIntent
+	}
+	switch {
+	case errors.Is(intentsErr, store.ErrManualBusy):
+		add(srcManual, "Remote requests", "busy", "The request ledger is in use by another operation right now. Try again in a moment.", nil)
+	case intentsErr != nil:
 		add(srcManual, "Remote requests", "unavailable", "The request ledger could not be read.", nil)
-	} else {
-		add(srcManual, "Remote requests", "ok", "", manualRecords(rows, h.remoteEnabled))
+	default:
+		add(srcManual, "Remote requests", "ok", "", manualRecords(intents, h.remoteEnabled))
 	}
 
 	// Git auto-deploy policy stored with each stack.
@@ -116,15 +124,28 @@ func (h *Handler) readActivity(ctx context.Context, now time.Time) activitySnaps
 	} else if reqs, err := h.webhooks.Requests(ctx, ""); err != nil {
 		add(srcWebhooks, "Webhook requests", "unavailable", "The webhook request store could not be read.", nil)
 	} else {
-		var names activityNames
-		if resolver, ok := h.webhookDispatcher.(ActivityNameResolver); ok {
-			if s, local, err := resolver.ActivityNames(); err == nil {
-				names = activityNames{Stacks: s, LocalTarget: local}
+		names := activityNames{RemoteHosts: map[string]string{}}
+		for _, in := range intents {
+			names.RemoteHosts[in.Target] = in.Host
+		}
+		for _, st := range stacks {
+			if p := st.RemoteGit; p != nil && p.Target != "" && p.Host != "" {
+				names.RemoteHosts[p.Target] = p.Host
 			}
+		}
+		resolved := false
+		if resolver, ok := h.webhookDispatcher.(ActivityNameResolver); ok {
+			if sn, local, err := resolver.ActivityNames(); err == nil {
+				names.Stacks, names.LocalTarget, resolved = sn, local, true
+			}
+		}
+		if !resolved {
+			snap.Remarks = append(snap.Remarks, activitySource{"webhook-names", "Webhook stack names", "note", "Stack and target names for webhook requests could not be resolved, so those rows show an unknown stack or target and are left out of the stack filter."})
 		}
 		add(srcWebhooks, "Webhook requests", "ok", "", webhookRecords(reqs, names))
 	}
 	snap.Records = mergeActivity(snap.Records)
+	crossLinkWebhookAttempts(snap.Records)
 	return snap
 }
 
@@ -142,6 +163,7 @@ type activityPageData struct {
 	Chips                    []activityChip
 	Stacks, Targets          []string
 	Sources, Problems, Notes []activitySource
+	Remarks                  []activitySource
 	Total, Matching          int
 	From, To                 int
 	PageNo, Pages            int
@@ -235,10 +257,11 @@ func (h *Handler) activityList(w http.ResponseWriter, r *http.Request) {
 		switch s.State {
 		case "unavailable":
 			data.Problems = append(data.Problems, s)
-		case "off":
+		case "off", "busy":
 			data.Notes = append(data.Notes, s)
 		}
 	}
+	data.Remarks = snap.Remarks
 	if page > 1 {
 		data.PrevHref = "/activity" + f.query(page-1)
 	}
@@ -264,16 +287,16 @@ type activityMissingData struct {
 
 func (h *Handler) activityDetail(w http.ResponseWriter, r *http.Request) {
 	id := chi.URLParam(r, "id")
-	// Validate before any session work or lookup: only <kind>-<32 hex> is accepted.
-	if !validActivityID(id) {
-		http.NotFound(w, r)
-		return
-	}
 	r, release, ok := h.activitySession(w, r)
 	if !ok {
 		return
 	}
 	defer release()
+	// Only <kind>-<32 hex> is accepted; nothing else reaches a source.
+	if !validActivityID(id) {
+		http.NotFound(w, r)
+		return
+	}
 	snap := h.readActivity(r.Context(), time.Now().UTC())
 	if r.Context().Err() != nil {
 		return
@@ -291,7 +314,10 @@ func (h *Handler) activityDetail(w http.ResponseWriter, r *http.Request) {
 	}
 	// A record whose source could not be read is unavailable, not missing.
 	key := map[byte]string{'a': srcAttempts, 'm': srcManual, 'g': srcGit, 'w': srcWebhooks}[id[0]]
-	if src := snap.source(key); src.State == "unavailable" {
+	if src := snap.source(key); src.State == "unavailable" || src.State == "busy" {
+		if src.State == "busy" {
+			w.Header().Set("Retry-After", "2")
+		}
 		w.WriteHeader(http.StatusServiceUnavailable)
 		h.render(w, r, "activity/missing.html", &activityMissingData{
 			pageData: pageData{Page: "activity", ParentHref: "/activity"},
@@ -301,4 +327,38 @@ func (h *Handler) activityDetail(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	http.NotFound(w, r)
+}
+
+// groupAttempts reads the ledger once and groups it by the stacks that exist. A
+// record belongs to a stack only if it was registered at the stack's current
+// creation time, so a deleted and recreated stack does not inherit old rows. A
+// reader without ListAll (a test or fixture) falls back to one read per stack.
+func (h *Handler) groupAttempts(stacks []*store.Stack) ([]stackAttempt, bool) {
+	var out []stackAttempt
+	if lister, ok := h.localAttempts.(localattempts.Lister); ok {
+		all, err := lister.ListAll()
+		if err != nil {
+			return nil, true
+		}
+		byName := make(map[string]*store.Stack, len(stacks))
+		for _, st := range stacks {
+			byName[st.Name] = st
+		}
+		for _, rec := range all {
+			if st := byName[rec.Input.Stack]; st != nil && rec.Input.RegisteredAt.Equal(st.CreatedAt.UTC()) {
+				out = append(out, stackAttempt{Stack: st.Name, Record: rec})
+			}
+		}
+		return out, false
+	}
+	for _, st := range stacks {
+		rows, err := h.localAttempts.List(st.Name, st.CreatedAt)
+		if err != nil {
+			return nil, true
+		}
+		for _, rec := range rows {
+			out = append(out, stackAttempt{Stack: st.Name, Record: rec})
+		}
+	}
+	return out, false
 }

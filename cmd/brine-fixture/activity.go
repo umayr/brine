@@ -72,6 +72,20 @@ type activityLedger struct {
 
 func (a *activityFixture) ledger(now time.Time) activityLedger { return activityLedger{a, now} }
 
+// ListAll serves the whole ledger with one call, as the real store does.
+func (l activityLedger) ListAll() ([]localattempts.Record, error) {
+	registered := time.Date(2025, 1, 15, 12, 0, 0, 0, time.UTC)
+	var out []localattempts.Record
+	for _, stack := range []string{"observability", "media", "homepage"} {
+		rows, err := l.List(stack, registered)
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, rows...)
+	}
+	return out, nil
+}
+
 func (l activityLedger) List(stack string, registeredAt time.Time) ([]localattempts.Record, error) {
 	if l.a.mode == "unreadable" {
 		return nil, localattempts.ErrUnavailable

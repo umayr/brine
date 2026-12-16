@@ -50,7 +50,7 @@ func TestShellNavigation(t *testing.T) {
 			t.Errorf("old More menu remains: %q", gone)
 		}
 	}
-	if got := strings.Join(links(body, "Other pages"), "|"); got != "Activity /activity|Snippets /recipes|Networks &amp; volumes /resources" {
+	if got := strings.Join(links(body, "Other pages"), "|"); got != "Snippets /recipes|Networks &amp; volumes /resources" {
 		t.Errorf("overflow links %q", got)
 	}
 	for _, want := range []string{

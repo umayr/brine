@@ -332,7 +332,7 @@ func TestActivityPageMergesSourcesAndLinksRecovery(t *testing.T) {
 	if w.Code != 200 {
 		t.Fatalf("status %d: %s", w.Code, body)
 	}
-	for _, want := range []string{`data-outcome="failed"`, `data-outcome="unknown"`, "Local attempt", "Remote request", "Git auto-deploy record", `data-activity-off="webhooks"`, "alpha-box"} {
+	for _, want := range []string{`data-outcome="failed"`, `data-outcome="unknown"`, "Local attempt", "Remote request", "Git auto-deploy (latest attempt)", `data-activity-off="webhooks"`, "alpha-box"} {
 		if !strings.Contains(body, want) {
 			t.Errorf("page lacks %q", want)
 		}
@@ -381,7 +381,7 @@ func TestActivityOffAndUnreadableSourcesAreNotEmpty(t *testing.T) {
 		if !strings.Contains(body, `data-activity-unavailable="attempts"`) || !strings.Contains(body, "Local attempts unavailable") {
 			t.Error("unreadable ledger is not flagged")
 		}
-		if !strings.Contains(body, "Remote request") || !strings.Contains(body, "Git auto-deploy record") {
+		if !strings.Contains(body, "Remote request") || !strings.Contains(body, "Git auto-deploy (latest attempt)") {
 			t.Error("other sources must still render")
 		}
 	})
@@ -523,4 +523,167 @@ func TestActivityWebhookSourceStates(t *testing.T) {
 			t.Error("a closed webhook store must be flagged while other sources render")
 		}
 	})
+}
+
+type listAllLedger struct {
+	activityLedgerStub
+	all   []localattempts.Record
+	calls *int
+}
+
+func (l listAllLedger) ListAll() ([]localattempts.Record, error) {
+	*l.calls++
+	return l.all, l.err
+}
+
+func TestActivityLoadsLedgerOnceAndKeepsRegistrationBoundary(t *testing.T) {
+	a := newActivityHarness(t, nil)
+	stacks, err := a.handler.store.List()
+	if err != nil {
+		t.Fatal(err)
+	}
+	var alpha *store.Stack
+	for _, st := range stacks {
+		if st.Name == "alpha" {
+			alpha = st
+		}
+	}
+	rec := func(id string, registered time.Time) localattempts.Record {
+		return localattempts.Record{ID: id, State: localattempts.ReturnedOK, StartedAt: time.Now().Add(-time.Hour), FinishedAt: time.Now(), Input: localattempts.Input{Stack: "alpha", Actor: "admin", Action: "deploy", TargetDigest: hexOf("a", 64), RegisteredAt: registered}}
+	}
+	calls := 0
+	a.handler.localAttempts = listAllLedger{all: []localattempts.Record{
+		rec(hexOf("1", 32), alpha.CreatedAt.UTC()),
+		rec(hexOf("2", 32), alpha.CreatedAt.UTC().Add(-48*time.Hour)), // an earlier stack of the same name
+		{ID: hexOf("3", 32), Input: localattempts.Input{Stack: "gone", RegisteredAt: alpha.CreatedAt.UTC()}, State: localattempts.Unknown, StartedAt: time.Now(), FinishedAt: time.Now()},
+	}, calls: &calls}
+	snap := a.handler.readActivity(httptest.NewRequest("GET", "/", nil).Context(), time.Now())
+	n := 0
+	for _, r := range snap.Records {
+		if r.Kind == srcAttempts {
+			n++
+		}
+	}
+	if calls != 1 || n != 1 {
+		t.Fatalf("ledger loads %d (want 1), attempt rows %d (want 1: no inherited or orphan rows)", calls, n)
+	}
+}
+
+func TestActivityCrossLinksWebhookAttemptsWithoutGuessingAMerge(t *testing.T) {
+	req := webhooks.IncomingRequest{ID: "req_x", TriggerID: "trg_1", Status: "completed", Outcome: "success", CreatedAt: activityNow, UpdatedAt: activityNow.Add(5 * time.Second),
+		Binding: webhooks.Trigger{Name: "n", StackID: "s_1", TargetID: "t_local", Action: "deploy"}}
+	web := webhookRecords([]webhooks.IncomingRequest{req}, activityNames{Stacks: map[string]string{"s_1": "alpha"}, LocalTarget: "t_local"})
+	row := attemptRow("alpha", hexOf("1", 32), "deploy", "webhook", localattempts.ReturnedOK, -2*time.Second)
+	other := attemptRow("alpha", hexOf("2", 32), "deploy", "admin", localattempts.ReturnedOK, -2*time.Second)
+	early := attemptRow("alpha", hexOf("3", 32), "deploy", "webhook", localattempts.ReturnedOK, time.Hour)
+	recs := mergeActivity(attemptRecords([]stackAttempt{row, other, early}, activityNow, time.Hour), web)
+	crossLinkWebhookAttempts(recs)
+	if len(recs) != 4 {
+		t.Fatalf("rows were merged or dropped: %d", len(recs))
+	}
+	byID := map[string]activityRecord{}
+	for _, r := range recs {
+		byID[r.ID] = r
+	}
+	a, w := byID[hashID("a", hexOf("1", 32))], byID[hashID("w", "req_x")]
+	if a.RecordKind != "Local attempt (webhook)" {
+		t.Errorf("attempt %+v", a)
+	}
+	foundA, foundW := false, false
+	for _, l := range a.Links {
+		foundA = foundA || l.Href == "/activity/"+w.ID
+	}
+	for _, l := range w.Links {
+		foundW = foundW || l.Href == "/activity/"+a.ID
+	}
+	if !foundA || !foundW {
+		t.Errorf("links not both ways: %v %v", a.Links, w.Links)
+	}
+	for _, r := range recs {
+		if r.Source != "Webhook" && strings.Contains(fmt.Sprint(r.Links), "Possible") {
+			t.Errorf("an operator attempt was linked to a webhook request: %+v", r)
+		}
+	}
+	if early := byID[hashID("a", hexOf("3", 32))]; strings.Contains(fmt.Sprint(early.Links), "Possible webhook request") {
+		t.Errorf("an attempt that began before the request was linked")
+	}
+}
+
+func TestActivityWordingDoesNotOverclaim(t *testing.T) {
+	a := attemptRecords([]stackAttempt{attemptRow("a", hexOf("1", 32), "deploy", "admin", localattempts.ReturnedOK, time.Hour)}, activityNow, time.Hour)[0]
+	if a.Label != "Returned OK" {
+		t.Errorf("ledger label %q", a.Label)
+	}
+	req := webhooks.IncomingRequest{ID: "r", Status: "completed", Outcome: "success", Binding: webhooks.Trigger{Name: "n"}}
+	if w := webhookRecords([]webhooks.IncomingRequest{req}, activityNames{})[0]; w.Label != "Reported success" || w.Target != "Unknown target" {
+		t.Errorf("webhook %q target %q", w.Label, w.Target)
+	}
+	policy := func(phase, reason string) activityRecord {
+		return gitRecords([]*store.Stack{{Name: "g", RemoteGit: &store.RemoteGitPolicy{Host: "h", Commit: hexOf("c", 20), Phase: phase, Reason: reason}}}, false)[0]
+	}
+	if g := policy("succeeded", ""); g.Label != "Succeeded" || g.RecordKind != "Git auto-deploy (latest attempt)" {
+		t.Errorf("git %+v", g)
+	}
+	if g := policy("pending", "running"); g.Label != "In progress (as last seen)" {
+		t.Errorf("git running label %q", g.Label)
+	}
+	remote := webhooks.IncomingRequest{ID: "q", Status: "completed", Binding: webhooks.Trigger{TargetID: "remote_" + hexOf("a", 64)}}
+	if w := webhookRecords([]webhooks.IncomingRequest{remote}, activityNames{RemoteHosts: map[string]string{hexOf("a", 64): "alpha-box"}})[0]; w.Target != "alpha-box" {
+		t.Errorf("remote host not resolved from recorded fingerprint: %q", w.Target)
+	}
+}
+
+type failingNames struct{ webhooks.TriggerDispatcher }
+
+func (failingNames) ActivityNames() (map[string]string, string, error) {
+	return nil, "", errors.New("x")
+}
+
+func TestActivityBusyLedgerAndNameFailure(t *testing.T) {
+	svc, err := webhooks.Open(webhooks.Config{Directory: t.TempDir() + "/hooks", EncryptionKey: []byte(strings.Repeat("k", 32))})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer svc.Close()
+	a := newActivityHarness(t, func(h *Handler, s *activityTestStore) {
+		s.intentsErr = store.ErrManualBusy
+		h.webhooks = svc
+		h.webhookDispatcher = failingNames{}
+	})
+	body := a.session("/activity").Body.String()
+	if !strings.Contains(body, `data-activity-busy="manual"`) || strings.Contains(body, `data-activity-unavailable="manual"`) || !strings.Contains(body, "busy, try again") {
+		t.Error("a busy ledger must read as busy, not unavailable")
+	}
+	if !strings.Contains(body, `data-activity-note="webhook-names"`) {
+		t.Error("failed name resolution is not noted")
+	}
+	w := a.session("/activity/m-" + hexOf("0", 32))
+	if w.Code != http.StatusServiceUnavailable || w.Header().Get("Retry-After") == "" {
+		t.Errorf("busy detail %d", w.Code)
+	}
+}
+
+func TestActivityHiddenWithoutSignIn(t *testing.T) {
+	noAuth, _ := auth.New(auth.Config{NoAuth: true})
+	h := &Handler{auth: noAuth}
+	for _, p := range h.palettePages() {
+		if p.Label == "Activity" {
+			t.Error("palette offers Activity without sign-in")
+		}
+	}
+	a := newActivityHarness(t, nil)
+	found := false
+	for _, p := range a.handler.palettePages() {
+		found = found || p.Label == "Activity"
+	}
+	if !found {
+		t.Error("palette lacks Activity with sign-in")
+	}
+	// Session is checked before the ID shape: an anonymous caller learns nothing.
+	if w := a.get("/activity/not-an-id", nil); w.Code == http.StatusNotFound {
+		t.Errorf("anonymous bad ID got %d; the session check must come first", w.Code)
+	}
+	if w := a.session("/activity/not-an-id"); w.Code != http.StatusNotFound {
+		t.Errorf("signed-in bad ID got %d", w.Code)
+	}
 }

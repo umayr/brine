@@ -7,7 +7,7 @@
 <div class="inv activity" data-activity-view>
   {{template "ui/crumbs" (dict "Items" .Crumbs)}}
   <header class="ui-head"><h1 id="activity-heading" class="ui-head-title" tabindex="-1">Activity<span class="ui-head-count" aria-hidden="true">{{.Total}}</span></h1></header>
-  <p class="stack-help activity-lede">Recorded operations from every stack and target, newest first. These are Brine’s own records, not live state: nothing here is checked against a target, and an unknown outcome stays unknown.</p>
+  <p class="stack-help activity-lede">Recorded operations from every stack and target, newest first. These are Brine’s own records, not live state: nothing here is checked against a target, and an unknown outcome stays unknown. “Reported OK” means a source reported success; Brine did not verify it. Each source keeps a limited history: the local attempt ledger at most 512 records, webhook requests the newest 200, Git auto-deploy only the latest attempt per stack, and remote requests only what recovery still needs. Older operations are not listed.</p>
   {{range .Problems}}
   <div class="ui-banner ui-banner-warn" role="alert" data-activity-unavailable="{{.Key}}">
     <span class="ui-banner-title">{{.Label}} unavailable</span>
@@ -15,9 +15,16 @@
   </div>
   {{end}}
   {{range .Notes}}
-  <div class="ui-banner ui-banner-info" role="status" data-activity-off="{{.Key}}">
-    <span class="ui-banner-title">{{.Label}} off</span>
-    <span class="ui-banner-text">{{.Reason}} Nothing is recorded for this source, so it does not appear below. This is not the same as no activity.</span>
+  <div class="ui-banner ui-banner-info" role="status" data-activity-{{.State}}="{{.Key}}">
+    {{if eq .State "busy"}}<span class="ui-banner-title">{{.Label}} busy, try again</span>
+    <span class="ui-banner-text">{{.Reason}} Its records are missing from the list below for now. That is not the same as no activity.</span>
+    {{else}}<span class="ui-banner-title">{{.Label}} off</span>
+    <span class="ui-banner-text">{{.Reason}} Nothing is recorded for this source, so it does not appear below. This is not the same as no activity.</span>{{end}}
+  </div>
+  {{end}}
+  {{range .Remarks}}
+  <div class="ui-banner ui-banner-info" role="status" data-activity-note="{{.Key}}">
+    <span class="ui-banner-title">{{.Label}}</span><span class="ui-banner-text">{{.Reason}}</span>
   </div>
   {{end}}
   <form class="ui-toolbar activity-toolbar" method="get" action="/activity" role="search" aria-label="Filter activity">
@@ -63,7 +70,7 @@
     {{if .NextHref}}<a class="ui-button ui-button-outline ui-button-sm" rel="next" href="{{.NextHref}}">Older</a>{{end}}
   </div>
   <details class="stack-help activity-sources"><summary>Sources read</summary>
-    <ul>{{range .Sources}}<li data-source="{{.Key}}" data-state="{{.State}}"><strong>{{.Label}}</strong>: {{if eq .State "ok"}}read{{else if eq .State "off"}}off ({{.Reason}}){{else}}unavailable ({{.Reason}}){{end}}</li>{{end}}</ul>
+    <ul>{{range .Sources}}<li data-source="{{.Key}}" data-state="{{.State}}"><strong>{{.Label}}</strong>: {{if eq .State "ok"}}read{{else if eq .State "off"}}off ({{.Reason}}){{else if eq .State "busy"}}busy, try again ({{.Reason}}){{else}}unavailable ({{.Reason}}){{end}}</li>{{end}}</ul>
     <p>Records without a stored time (remote requests and Git auto-deploy) are listed after the dated ones. Brine stores no result for them beyond what is shown.</p>
   </details>
 </div>

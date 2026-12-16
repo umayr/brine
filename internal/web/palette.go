@@ -49,7 +49,6 @@ func (h *Handler) palettePages() []palettePage {
 	}
 	pages = append(pages,
 		palettePage{"Targets", "/targets", "Go to", []string{"g", "t"}},
-		palettePage{"Activity", "/activity", "Go to", []string{"g", "y"}},
 		palettePage{"New stack", "/stacks/new", "Go to", nil},
 		palettePage{"Snippets", "/recipes", "Go to", nil},
 		palettePage{"Networks & volumes", "/resources", "Go to", nil},
@@ -64,6 +63,16 @@ func (h *Handler) palettePages() []palettePage {
 		palettePage{"Backup", "/settings/backup", "Settings", nil},
 		palettePage{"Variables", "/variables", "Settings", nil},
 	)
+	// Activity needs an interactive session, so it is offered only when sign-in is on.
+	if h.auth != nil && h.auth.Enabled() {
+		at := 0
+		for i, p := range pages {
+			if p.Label == "Targets" {
+				at = i + 1
+			}
+		}
+		pages = append(pages[:at], append([]palettePage{{"Activity", "/activity", "Go to", []string{"g", "y"}}}, pages[at:]...)...)
+	}
 	return pages
 }
 

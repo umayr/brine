@@ -31,7 +31,7 @@ const (
 )
 
 var activityOutcomes = []struct{ Key, Label, Tone string }{
-	{outSucceeded, "Succeeded", "ok"},
+	{outSucceeded, "Reported OK", "ok"},
 	{outFailed, "Failed", "err"},
 	{outUnknown, "Unknown", "unknown"},
 	{outPending, "In progress", "run"},
@@ -56,6 +56,10 @@ const (
 )
 
 const activityPageSize = 50
+
+// unknownStack stands in for a webhook stack ID that could not be resolved. It is
+// never offered as a filter value.
+const unknownStack = "(unknown stack)"
 
 type activityField struct{ Label, Value string }
 
@@ -123,10 +127,11 @@ func attemptRecords(stacks []stackAttempt, now time.Time, pendingAfter time.Dura
 		}
 		if r.Input.Actor == "webhook" {
 			rec.Source = "Webhook"
+			rec.RecordKind = "Local attempt (webhook)"
 		}
 		switch r.State {
 		case localattempts.ReturnedOK:
-			rec.Outcome, rec.Label, rec.Note = outSucceeded, "Succeeded", "Returned without an error."
+			rec.Outcome, rec.Label, rec.Note = outSucceeded, "Returned OK", "Dill returned without an error. Brine did not check the target afterwards."
 		case localattempts.ReturnedError:
 			rec.Outcome, rec.Label, rec.Note = outFailed, "Failed", "Returned an error. Effects may be partial; inspect the target before retrying."
 		case localattempts.Pending:
@@ -238,7 +243,7 @@ func gitRecords(stacks []*store.Stack, remoteEnabled bool) []activityRecord {
 			continue
 		}
 		rec := activityRecord{
-			Kind: srcGit, RecordKind: "Git auto-deploy record", Action: "deploy", Stack: st.Name,
+			Kind: srcGit, RecordKind: "Git auto-deploy (latest attempt)", Action: "deploy", Stack: st.Name,
 			Target: p.Host, Source: "Git auto-deploy",
 		}
 		rec.ID = hashID("g", st.Name+"\x00"+p.Source+"\x00"+p.Commit)
@@ -248,7 +253,7 @@ func gitRecords(stacks []*store.Stack, remoteEnabled bool) []activityRecord {
 			rec.Outcome, rec.Label, rec.Note = outSucceeded, "Succeeded", "The latest attempted commit is recorded as applied."
 		case "pending":
 			if p.Reason == "running" {
-				rec.Outcome, rec.Label, rec.Note = outPending, "In progress", reason
+				rec.Outcome, rec.Label, rec.Note = outPending, "In progress (as last seen)", reason+" This record has no time, so it may be out of date."
 			} else {
 				rec.Outcome, rec.Label, rec.Note = outUnknown, "Unknown", reason
 				if reason == "" {
@@ -303,6 +308,9 @@ func gitRecords(stacks []*store.Stack, remoteEnabled bool) []activityRecord {
 type activityNames struct {
 	Stacks      map[string]string
 	LocalTarget string
+	// RemoteHosts maps a remote target fingerprint to the host name recorded with
+	// remote requests and Git policies; it is read from those records only.
+	RemoteHosts map[string]string
 }
 
 // ActivityNameResolver is implemented by the webhook dispatcher.
@@ -318,14 +326,17 @@ func webhookRecords(reqs []webhooks.IncomingRequest, names activityNames) []acti
 		b := r.Binding
 		stack := names.Stacks[b.StackID]
 		if stack == "" {
-			stack = "(unknown stack)"
+			stack = unknownStack
 		}
-		target := "Remote target"
+		target := "Unknown target"
 		switch {
 		case names.LocalTarget != "" && b.TargetID == names.LocalTarget:
 			target = "Local"
-		case !strings.HasPrefix(b.TargetID, "remote_"):
-			target = "Local"
+		case strings.HasPrefix(b.TargetID, "remote_"):
+			target = "Remote target"
+			if host := names.RemoteHosts[strings.TrimPrefix(b.TargetID, "remote_")]; host != "" {
+				target = host
+			}
 		}
 		rec := activityRecord{
 			ID: hashID("w", r.ID), Kind: srcWebhooks, RecordKind: "Webhook request",
@@ -340,7 +351,7 @@ func webhookRecords(reqs []webhooks.IncomingRequest, names activityNames) []acti
 		case "completed":
 			switch r.Outcome {
 			case "success":
-				rec.Outcome, rec.Label, rec.Note = outSucceeded, "Succeeded", "The request reported success."
+				rec.Outcome, rec.Label, rec.Note = outSucceeded, "Reported success", "The request reported success. Brine did not check the target afterwards."
 			case "failure":
 				rec.Outcome, rec.Label, rec.Note = outFailed, "Failed", "The request reported a failure. Effects may be partial."
 			default:
@@ -367,7 +378,7 @@ func webhookRecords(reqs []webhooks.IncomingRequest, names activityNames) []acti
 		addField(&rec.Fields, "Received", stamp(r.CreatedAt))
 		addField(&rec.Fields, "Last updated", stamp(r.UpdatedAt))
 		rec.Links = append(rec.Links, activityLink{"Webhook requests", "/settings/webhooks", "Requests that need review are resolved here."})
-		if stack != "(unknown stack)" {
+		if stack != unknownStack {
 			rec.Links = append(rec.Links, activityLink{"Open stack", stackHref(stack), ""})
 		}
 		out = append(out, rec)
@@ -477,4 +488,25 @@ func pageOf(total, want, size int) (start, end, page, pages int) {
 		end = total
 	}
 	return
+}
+
+// crossLinkWebhookAttempts links each local attempt launched by a webhook with the
+// webhook requests that could have started it, and back. The ledger records no
+// request reference, so this is a match on stack, action and time only; it is
+// offered as a possibility and never merges or hides a row.
+func crossLinkWebhookAttempts(recs []activityRecord) {
+	for i := range recs {
+		a := &recs[i]
+		if a.Kind != srcAttempts || a.Source != "Webhook" {
+			continue
+		}
+		for j := range recs {
+			w := &recs[j]
+			if w.Kind != srcWebhooks || w.Stack != a.Stack || w.Action != a.Action || w.Target != "Local" || w.When.IsZero() || a.When.Before(w.When) || a.When.After(w.Finished.Add(time.Minute)) {
+				continue
+			}
+			a.Links = append(a.Links, activityLink{"Possible webhook request", "/activity/" + w.ID, "Matched by stack, action and time only; the ledger records no request reference."})
+			w.Links = append(w.Links, activityLink{"Possible local attempt", "/activity/" + a.ID, "Matched by stack, action and time only; the ledger records no request reference."})
+		}
+	}
 }

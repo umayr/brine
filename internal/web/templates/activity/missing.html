@@ -7,7 +7,7 @@
 <div class="activity">
   {{template "ui/crumbs" (dict "Items" .Crumbs)}}
   <div class="ui-banner ui-banner-warn" role="alert" data-activity-unavailable="{{.Source.Key}}">
-    <span class="ui-banner-title">{{.Source.Label}} unavailable</span>
+    <span class="ui-banner-title">{{.Source.Label}} {{if eq .Source.State "busy"}}busy, try again{{else}}unavailable{{end}}</span>
     <span class="ui-banner-text">{{.Source.Reason}} This record may exist but cannot be read now. It is not reported as missing.</span>
   </div>
   <p><a href="/activity">Back to activity</a></p>
