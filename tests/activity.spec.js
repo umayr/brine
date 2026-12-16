@@ -226,3 +226,13 @@ for (const theme of ['dark', 'light']) {
     await context.close();
   });
 }
+
+test('the chord hint does not advertise Activity without sign-in', async ({ page }) => {
+  const plain = process.env.BRINE_FIXTURE_BASE_URL;
+  test.skip(!plain, 'No-auth fixture required');
+  await page.goto(plain + '/stacks');
+  await expect(page.locator('a[href="/activity"]')).toHaveCount(0);
+  await page.keyboard.press('g');
+  await expect(page.locator('#chord-hint')).toContainText('targets');
+  await expect(page.locator('#chord-hint')).not.toContainText('activity');
+});

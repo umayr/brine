@@ -300,7 +300,13 @@ func existingManualIntentsLocked(dir int) ([]ManualDeploymentIntent, error) {
 
 // ExistingManualIntents does not create a ledger merely because a History
 // tab is opened. Incomplete initialization or loss is not an empty history.
+//
+// It takes s.mu first, like every writer, so a read can never be the reason a
+// writer's non-blocking root lock attempt is refused. No caller holds s.mu: the
+// writers use existingManualIntentsLocked directly, and backup reads its own copy.
 func (s *FSStore) ExistingManualIntents() ([]ManualDeploymentIntent, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
 	dir, err := s.lockManualRoot()
 	if err != nil {
 		return nil, err

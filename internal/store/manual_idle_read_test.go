@@ -37,6 +37,11 @@ func TestReadManualIntentsIfIdleNeverRefusesWriters(t *testing.T) {
 				t.Errorf("read: %v", err)
 				return
 			}
+			// The History tab's read waits for writers instead of colliding with them.
+			if _, err := s.ExistingManualIntents(); err != nil {
+				t.Errorf("history-style read: %v", err)
+				return
+			}
 			reads++
 		}
 	}()
