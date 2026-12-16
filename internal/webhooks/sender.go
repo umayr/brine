@@ -131,6 +131,61 @@ func (s *Service) claim(ctx context.Context) (claimedDelivery, error) {
 	return c, nil
 }
 
+// sink is the EventSink contract: it reports only the transport result.
+// Claiming, signing-key custody, retry policy and storage stay in sendOne.
+// deliver must not retain the key, which is cleared when it returns. Only
+// package tests may replace the built-in sink.
+type sink interface {
+	deliver(ctx context.Context, r sinkRequest) sinkResult
+}
+
+type sinkRequest struct {
+	url, deliveryID string
+	payload, key    []byte
+}
+
+// category is empty on success. status is zero when no response was received.
+type sinkResult struct {
+	status     int
+	category   string
+	retry      bool
+	retryAfter time.Duration
+}
+
+// httpSink reads the service's client and clock at delivery time.
+type httpSink struct{ service *Service }
+
+func (h httpSink) deliver(ctx context.Context, r sinkRequest) sinkResult {
+	if ValidateDestination(r.url) != nil {
+		return sinkResult{category: "destination_denied"}
+	}
+	req, e := http.NewRequestWithContext(ctx, http.MethodPost, r.url, bytes.NewReader(r.payload))
+	if e != nil {
+		return sinkResult{category: "destination_denied"}
+	}
+	timestamp := strconv.FormatInt(h.service.now().Unix(), 10)
+	req.Header.Set("Content-Type", "application/json")
+	req.Header.Set("User-Agent", "Brine-Webhooks/1")
+	req.Header.Set("Brine-Event-ID", extractEventID(r.payload))
+	req.Header.Set("Brine-Delivery-ID", r.deliveryID)
+	req.Header.Set("Brine-Timestamp", timestamp)
+	req.Header.Set("Brine-Signature", Sign(r.key, timestamp, r.payload))
+	resp, err := h.service.client.Do(req)
+	if err != nil {
+		return sinkResult{category: "network_unavailable", retry: true}
+	}
+	result := sinkResult{status: resp.StatusCode}
+	// Bound bytes read; do not store or log any receiver body.
+	io.Copy(io.Discard, io.LimitReader(resp.Body, 4096))
+	resp.Body.Close()
+	result.retry = result.status == 408 || result.status == 429 || result.status >= 500
+	if result.status < 200 || result.status >= 300 {
+		result.category = "receiver_rejected"
+	}
+	result.retryAfter = parseRetryAfter(resp.Header.Get("Retry-After"), h.service.now())
+	return result
+}
+
 func (s *Service) sendOne(ctx context.Context) (bool, error) {
 	c, e := s.claim(ctx)
 	if errors.Is(e, errDeliveryExpired) {
@@ -143,45 +198,15 @@ func (s *Service) sendOne(ctx context.Context) (bool, error) {
 		return false, e
 	}
 	started := s.now()
-	status := 0
-	category := ""
-	retry := false
-	retryAfter := time.Duration(0)
+	var result sinkResult
 	key, e := s.unseal(c.secret)
 	if e != nil {
-		category = "signing_unavailable"
-	} else if ValidateDestination(c.url) != nil {
-		category = "destination_denied"
+		result.category = "signing_unavailable"
 	} else {
-		req, e := http.NewRequestWithContext(ctx, http.MethodPost, c.url, bytes.NewReader(c.payload))
-		if e != nil {
-			category = "destination_denied"
-		} else {
-			timestamp := strconv.FormatInt(s.now().Unix(), 10)
-			req.Header.Set("Content-Type", "application/json")
-			req.Header.Set("User-Agent", "Brine-Webhooks/1")
-			req.Header.Set("Brine-Event-ID", extractEventID(c.payload))
-			req.Header.Set("Brine-Delivery-ID", c.ID)
-			req.Header.Set("Brine-Timestamp", timestamp)
-			req.Header.Set("Brine-Signature", Sign(key, timestamp, c.payload))
-			resp, err := s.client.Do(req)
-			if err != nil {
-				category = "network_unavailable"
-				retry = true
-			} else {
-				status = resp.StatusCode
-				// Bound bytes read; do not store or log any receiver body.
-				io.Copy(io.Discard, io.LimitReader(resp.Body, 4096))
-				resp.Body.Close()
-				retry = status == 408 || status == 429 || status >= 500
-				if status < 200 || status >= 300 {
-					category = "receiver_rejected"
-				}
-				retryAfter = parseRetryAfter(resp.Header.Get("Retry-After"), s.now())
-			}
-		}
+		result = s.sink.deliver(ctx, sinkRequest{url: c.url, deliveryID: c.ID, payload: c.payload, key: key})
 	}
 	clear(key)
+	status, category, retry, retryAfter := result.status, result.category, result.retry, result.retryAfter
 	attempt := c.Attempts
 	at := s.now()
 	state := "exhausted"
