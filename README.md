@@ -64,6 +64,7 @@ Commands:
   pull      Pull service images without starting
   images    List images used by the config
   volumes   List stack-owned volumes
+  catalog   Print what the config exposes to other tools (JSON, no engine)
   exec      Execute a command in a running container
   plan      Show what would change if you ran up
   diff      Show desired vs live changes
@@ -116,7 +117,10 @@ To inspect and operate on a stack:
 ```
 
 For machine-readable output, `ps`, `status`, `plan`/`diff`, `stacks`,
-`doctor`, `images`, `config`, `validate`, `version`, and `port` support `--format` where applicable.
+`doctor`, `images`, `config`, `catalog`, `validate`, `version`, and `port` support `--format` where applicable.
+[`dill catalog`](docs/catalog.md) is the versioned, value-free list of services,
+published ports, names, health checks and `catalog.*` labels for reverse proxies,
+uptime monitors and DNS tooling.
 `dill config` prints every environment value as `[redacted]`; pass `--show-env` to
 print them.
 Lifecycle commands accept service names as positional arguments, for example

@@ -1,0 +1,69 @@
+{
+  "version": "dill.catalog/1",
+  "stack": "shop",
+  "services": [
+    {
+      "name": "dns",
+      "image": "coredns/coredns:1.12.0",
+      "ports": [
+        {
+          "published": 53,
+          "target": 53,
+          "protocol": "tcp"
+        },
+        {
+          "published": 53,
+          "target": 53,
+          "protocol": "udp"
+        }
+      ],
+      "healthcheck": {
+        "test": "shell",
+        "intervalSeconds": 120
+      }
+    },
+    {
+      "name": "web",
+      "image": "nginx:1.27",
+      "hostname": "shop.example.internal",
+      "networks": [
+        {
+          "network": "default"
+        },
+        {
+          "network": "proxy",
+          "aliases": [
+            "shop",
+            "shop-web"
+          ]
+        }
+      ],
+      "ports": [
+        {
+          "published": 8080,
+          "target": 80,
+          "protocol": "tcp"
+        },
+        {
+          "hostIp": "127.0.0.1",
+          "published": 8443,
+          "target": 443,
+          "protocol": "tcp"
+        }
+      ],
+      "healthcheck": {
+        "test": "exec",
+        "intervalSeconds": 30,
+        "timeoutSeconds": 0.5,
+        "retries": 3
+      },
+      "labels": {
+        "catalog.monitor.path": "/health"
+      }
+    },
+    {
+      "name": "worker",
+      "image": "busybox"
+    }
+  ]
+}

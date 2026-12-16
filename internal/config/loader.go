@@ -28,6 +28,12 @@ func (e *EvaluatorError) Unwrap() error { return e.Err }
 // The pkl binary is located automatically (see internal/pklbin).
 func Load(ctx context.Context, path string) (*DillConfig, error) { return load(ctx, path, true) }
 
+// LoadAsWritten is Load without applying dill.lock, so image references are the
+// ones the configuration declares.
+func LoadAsWritten(ctx context.Context, path string) (*DillConfig, error) {
+	return load(ctx, path, false)
+}
+
 // LoadForImageLock evaluates original references only for explicit lock generation.
 func LoadForImageLock(ctx context.Context, path string) (*DillConfig, error) {
 	return load(WithMachineEvaluation(ctx), path, false)

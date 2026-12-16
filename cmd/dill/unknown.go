@@ -4,7 +4,7 @@ var allCommands = []string{
 	cmdUp, cmdDown, cmdTeardown, cmdStop, cmdStart, cmdRestart,
 	cmdPs, cmdLogs, cmdPull, cmdImages, cmdExec, cmdPlan, cmdConfig,
 	"diagnostics", "lock", cmdInit, cmdValidate, cmdFmt, cmdVersion, cmdStatus, cmdDoctor, cmdCaps, cmdProtocol, cmdCoordination, cmdOperation, cmdOperationCapabilities,
-	cmdDiff, cmdStacks, cmdLs, cmdRm, cmdWait, cmdPort, cmdTop, cmdCp, cmdCutover,
+	cmdDiff, cmdStacks, cmdLs, cmdRm, cmdWait, cmdPort, cmdTop, cmdCp, cmdCutover, cmdCatalog,
 }
 
 // closestCommand returns the command name most similar to s, or "" if no

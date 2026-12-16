@@ -222,6 +222,7 @@ Commands:
   pull      Pull service images without starting
   images    List images used by the config
   volumes   List stack-owned volumes
+  catalog   Print what the config exposes to other tools (JSON, no engine)
   job       Run a named one-shot job (does not start missing prerequisites); --retry after an unknown outcome
   exec      Execute a command in a running container
   plan      Show what would change if you ran up
@@ -335,6 +336,8 @@ Flags:
 		return runTop(ctx, opts, commandArgs)
 	case cmdCp:
 		return runCp(ctx, opts, commandArgs)
+	case cmdCatalog:
+		return runCatalog(ctx, opts, commandArgs)
 	case cmdConfig:
 		return runConfig(ctx, opts, commandArgs)
 	case "lock":
