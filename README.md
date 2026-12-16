@@ -417,7 +417,7 @@ or use the [basic example](examples/basic/compose.pkl) from a Dill checkout
 without the package registry:
 
 ```pkl
-amends "package://pkg.ushd.ca/dill@0.22.0#/dill.pkl"
+amends "package://pkg.ushd.ca/dill@0.23.0#/dill.pkl"
 
 config {
   engine = "docker"
@@ -630,8 +630,8 @@ outcomes; `up` never does. See [job failures](docs/lifecycle-failures.md#job-out
 including Brine remote deploys, refuse stacks that declare jobs until
 [#42](https://github.com/umayr/dill/issues/42). Also not supported: job mounts,
 command readiness probes, job history in machine results and triggers on a
-definition change. These fields need a `dill.pkl`
-newer than package 0.22.0.
+definition change. `trigger`, `timeout`, `successExitCodes` and `attempts` need
+package 0.23.0 or newer.
 
 ### Stop behavior, ulimits, sysctls, terminal, shared memory and DNS
 
