@@ -73,7 +73,7 @@ For operator-managed backups of private Brine state and an isolated restore dril
 
 - Go 1.26+ to build from source
 - Node.js 22+ and npm to build the web assets (`make build` does this for you)
-- A `dill` binary (the image bundles v0.22.0) on `PATH`, or pass `--dill /path/to/dill`.
+- A `dill` binary (the image bundles v0.23.0) on `PATH`, or pass `--dill /path/to/dill`.
   Older binaries that cannot accept explicit stack/engine/socket flags are
   rejected for lifecycle and validation; Brine does not retry against defaults.
 - Pkl (Dill can download it with checksum verification, or set `DILL_PKL_PATH`)
@@ -112,7 +112,11 @@ rather than a floating `latest` tag. A new Brine image updates its bundled
 Dill CLI, not the Dill agents installed on remote hosts. See the
 [remote compatibility note](docs/remote-agent-https.md) before upgrading an agent.
 
-The image bundles Brine, Dill (v0.22.0), and Pkl (0.31.1). **Down** can remove containers, retain the existing stack network and report an error. **Teardown** also attempts image removal but retains existing networks and named volumes. Inspect the target before retrying; see the [cleanup recovery runbook](docs/control-plane-recovery.md#if-down-or-teardown-fails).
+Upgrading an agent to Dill v0.23.0 makes remote reviews opened before it stale:
+finish or discard them first. Downgrading needs a step too; see
+[agent upgrade and downgrade](docs/remote-agent-https.md#agent-upgrade-and-downgrade-dill-v0230).
+
+The image bundles Brine, Dill (v0.23.0), and Pkl (0.31.1). **Down** can remove containers, retain the existing stack network and report an error. **Teardown** also attempts image removal but retains existing networks and named volumes. Inspect the target before retrying; see the [cleanup recovery runbook](docs/control-plane-recovery.md#if-down-or-teardown-fails).
 
 ```sh
 docker build -t brine .
@@ -138,7 +142,7 @@ docker run -d --name brine \
   brine --bind 0.0.0.0 --engine podman --engine-socket unix:///run/podman/podman.sock
 ```
 
-Build args: `DILL_VERSION` (default `0.22.0`), `PKL_VERSION` (default `0.31.1`),
+Build args: `DILL_VERSION` (default `0.23.0`), `PKL_VERSION` (default `0.31.1`),
 `VERSION` (binary version string).
 
 The container runs as root because it needs the Docker socket. Treat access to the
@@ -364,7 +368,7 @@ password and API token; file-backed credential loading fails closed.
 Stacks amend the published Dill schema:
 
 ```pkl
-amends "package://pkg.ushd.ca/dill@0.22.0#/dill.pkl"
+amends "package://pkg.ushd.ca/dill@0.23.0#/dill.pkl"
 
 config {
   name = "my-app"
@@ -388,7 +392,7 @@ you type, and the server rewrites the placeholder on create if it was left as `m
 Dill 0.19 moved to a strictly typed schema with object forms only, and 0.20
 constrains every identifier field. Before running
 existing stacks with the new binary, point their import at
-`package://pkg.ushd.ca/dill@0.22.0#/dill.pkl` and rewrite:
+`package://pkg.ushd.ca/dill@0.23.0#/dill.pkl` and rewrite:
 
 - `ports = List("8080:80")` → `ports { new Port { target = 80; published = 8080 } }`
   (`protocol` and `hostIp` are fields of `Port`).
@@ -427,6 +431,9 @@ existing stacks with the new binary, point their import at
   `tty`, `stdinOpen`, `shmSize`, `dns`, `dnsSearch` and `dnsOptions`. `stop` and
   `down` now use the container's grace period instead of a fixed 10s, and plan
   diffs never show environment values.
+- From 0.23 (no breaking schema changes): `trigger`, `timeout`, `successExitCodes`
+  and `attempts` on `Job`. Dill keeps each job's last container as its outcome;
+  one left behind by an older Dill needs `dill job NAME --retry`.
 
 Brine does not rewrite existing stack files, recipes, or Git repositories.
 Validate the migrated project and review its plan before deploying. These Pkl

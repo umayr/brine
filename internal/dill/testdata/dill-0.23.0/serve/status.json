@@ -1,0 +1,1 @@
+{"stack":"demo","engine":"docker","containers":[{"name":"demo_web","id":"0123456789ab","state":"running","status":"Up 5 minutes","image":"example/web:1","ports":["0.0.0.0:8080-\u003e80/tcp"]},{"name":"demo_db","id":"","state":"error","status":"container status unavailable","image":"","ports":null}]}

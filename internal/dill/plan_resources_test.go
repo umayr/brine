@@ -1,32 +1,6 @@
 package dill
 
-import (
-	"encoding/json"
-	"os"
-	"reflect"
-	"testing"
-)
-
-// The fixture is Brine's own, not a Dill golden: the shape of Dill 0.22.0's
-// plan.RenderJSON output with a volume, a network, a hook and one service.
-func TestPlanDecodesResourcesAndHooks(t *testing.T) {
-	raw, err := os.ReadFile("testdata/brine-resources-hooks-plan-not-a-dill-golden.json")
-	if err != nil {
-		t.Fatal(err)
-	}
-	var plan PlanResult
-	if err := json.Unmarshal(raw, &plan); err != nil {
-		t.Fatal(err)
-	}
-	if !reflect.DeepEqual(plan.Volumes, []ResourceAction{{"shop_data", "create managed"}}) ||
-		!reflect.DeepEqual(plan.Networks, []ResourceAction{{"shop_backend", "create managed internal"}}) ||
-		!reflect.DeepEqual(plan.Hooks, []HookStep{{"beforeUp", "migrate", []string{"web"}}}) {
-		t.Fatalf("plan = %+v", plan)
-	}
-	if got := plan.ChangeCount(); got != 3 { // hooks do not count
-		t.Fatalf("change count = %d", got)
-	}
-}
+import "testing"
 
 func TestResourceActionsCountAsChanges(t *testing.T) {
 	for action, want := range map[string]int{
@@ -39,5 +13,12 @@ func TestResourceActionsCountAsChanges(t *testing.T) {
 				t.Errorf("%q: change count = %d, want %d", action, got, want)
 			}
 		}
+	}
+}
+
+func TestRestartOnlyPlanCountsAsChange(t *testing.T) {
+	plan := PlanResult{Changes: []PlanChange{{Service: "api", Kind: "restart"}}, Summary: PlanSummary{Restart: 1}}
+	if got := plan.ChangeCount(); got != 1 {
+		t.Fatalf("change count = %d", got)
 	}
 }

@@ -13,15 +13,22 @@ out="internal/dill/testdata/dill-$version"
 # Extract everything first so a missing file leaves the current copy untouched.
 tmp=$(mktemp -d)
 trap 'rm -rf "$tmp"' EXIT
-for set in preflight operation; do
+git -C "$dill" show "$commit:testdata/golden/manifest.json" >"$tmp/manifest.json"
+grep -q '"version": "dill.golden-manifest/1"' "$tmp/manifest.json" || { echo "unknown golden manifest at $tag" >&2; exit 1; }
+# The manifest lists one set per line.
+sets=$(sed -n 's/.*"name": "\([a-z-]*\)".*"path": "\([A-Za-z0-9/_-]*\)".*/\1 \2/p' "$tmp/manifest.json")
+[[ -n $sets ]] || { echo "no golden sets at $tag" >&2; exit 1; }
+while read -r set dir; do
   mkdir "$tmp/$set"
-  git -C "$dill" ls-tree --name-only "$commit" "internal/$set/testdata/" >"$tmp/$set.list"
+  git -C "$dill" ls-tree -r --name-only "$commit" "$dir/" >"$tmp/$set.list"
   [[ -s "$tmp/$set.list" ]] || { echo "no $set fixtures at $tag" >&2; exit 1; }
   while IFS= read -r path; do
-    git -C "$dill" show "$commit:$path" >"$tmp/$set/${path##*/}"
+    file="$tmp/$set/${path#"$dir/"}"
+    mkdir -p "${file%/*}"
+    git -C "$dill" show "$commit:$path" >"$file"
   done <"$tmp/$set.list"
   rm "$tmp/$set.list"
-done
+done <<<"$sets"
 
 cat >"$tmp/README.md" <<README
 # Dill golden fixtures
@@ -29,8 +36,9 @@ cat >"$tmp/README.md" <<README
 Byte-for-byte copies from Dill tag \`$tag\`, commit \`$commit\`.
 Do not edit them. Refresh with \`make dill-goldens DILL=<dill-checkout>\`.
 
-- \`preflight/\` (\`internal/preflight/testdata\`): the contract set. Brine decodes the \`preview-*\` results with its \`dill.preflight/1\` decoder.
-- \`operation/\` (\`internal/operation/testdata\`): denial inputs only. Brine has no \`dill.operation/1\` decoder, and every Dill-output decoder must refuse these.
+\`manifest.json\` is Dill's \`testdata/golden/manifest.json\`. Each set it names is a directory here, with its contract and source path.
+
+Brine has no \`dill.operation/1\` decoder: \`operation/\` holds denial inputs, and every Dill-output decoder must refuse them.
 
 The data is synthetic. It is not runtime output and does not qualify any target.
 README

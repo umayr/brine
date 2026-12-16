@@ -239,6 +239,8 @@ type BrokerLocalStatus struct {
 	State       string `json:"state"`
 	Effects     string `json:"effects"`
 	OperationID string `json:"operationId,omitempty"`
+	// Errors is optional and only valid on a failed state.
+	Errors []StatusError `json:"errors,omitempty"`
 }
 type BrokerLocalOutcome struct {
 	Contract  string                `json:"contract"`
@@ -254,6 +256,9 @@ func decodeLocalOutcome(raw []byte, id string, ref brokerwire.Reference, allowFe
 		return o, brokerwire.ErrUnavailable
 	}
 	s := o.Status
+	if s.Errors != nil && (s.State != "failed" || !ValidStatusErrors(s.Errors)) {
+		return o, brokerwire.ErrUnavailable
+	}
 	op := s.OperationID
 	if op != "" && (!strings.HasPrefix(op, "op_") || !brokerwire.ValidHandle(strings.TrimPrefix(op, "op_"))) {
 		return o, brokerwire.ErrUnavailable

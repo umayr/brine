@@ -21,7 +21,7 @@ func TestGoldensCarryNoSecretSentinels(t *testing.T) {
 		}
 	}
 	files, pages := 0, 0
-	err := filepath.WalkDir("../dill/testdata/dill-0.22.0", func(path string, d fs.DirEntry, err error) error {
+	err := filepath.WalkDir("../dill/testdata/dill-0.23.0", func(path string, d fs.DirEntry, err error) error {
 		if err != nil || d.IsDir() {
 			return err
 		}
