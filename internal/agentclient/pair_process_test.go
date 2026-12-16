@@ -254,7 +254,7 @@ func TestPairProcess(t *testing.T) {
 	}
 	_, denialErr := parseEnvelope(denial, responseID, resp.StatusCode)
 	var remoteErr *RemoteError
-	if !errors.As(denialErr, &remoteErr) || (remoteErr.Code != "INVALID" && remoteErr.Code != "UNAUTHORIZED") {
+	if !errors.As(denialErr, &remoteErr) || (remoteErr.Code != "INVALID_REQUEST" && remoteErr.Code != "UNAUTHORIZED") {
 		t.Fatalf("agent did not deny substituted header: status=%d err=%v", resp.StatusCode, denialErr)
 	}
 	result, err := c.Reveal(base, epoch, id, g)
