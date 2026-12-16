@@ -39,6 +39,7 @@ type Handler struct {
 	localAttempts     *localattempts.Store
 	webhooks          *webhooks.Service
 	webhookDispatcher webhooks.TriggerDispatcher
+	backup            BackupControl
 	broker            *brokerapp.Service
 	brokerController  *brokerapp.Controller
 	brokerTargets     brokerTargetOpener

@@ -9,6 +9,9 @@ if (managedAuth) {
   process.env.BRINE_STAGING_BASE_URL = 'http://127.0.0.1:18084';
   process.env.BRINE_WEBHOOK_FIXTURE_BASE_URL = 'http://127.0.0.1:18086';
   process.env.BRINE_REMOTE_FIXTURE_BASE_URL = 'http://127.0.0.1:18131';
+  process.env.BRINE_BACKUP_OK_BASE_URL = 'http://127.0.0.1:18090';
+  process.env.BRINE_BACKUP_FAILING_BASE_URL = 'http://127.0.0.1:18091';
+  process.env.BRINE_BACKUP_UNREADABLE_BASE_URL = 'http://127.0.0.1:18092';
 }
 process.env.BRINE_BIG_FIXTURE_BASE_URL ||= 'http://127.0.0.1:18087';
 process.env.BRINE_DOWN_FIXTURE_BASE_URL ||= 'http://127.0.0.1:18088';
@@ -22,7 +25,7 @@ module.exports = defineConfig({
     syntheticFixture('--scenario unavailable', 18088),
     ...(process.env.BRINE_CREDENTIAL_FIXTURE_DIR ? [{ command: 'bash scripts/credential-browser-fixture.sh', url: `http://127.0.0.1:${process.env.BRINE_CREDENTIAL_FIXTURE_PORT || 18085}/login`, reuseExistingServer: false, gracefulShutdown: { signal: 'SIGTERM', timeout: 5000 }, timeout: 120000 }] : []),
     ...(!externalFixture ? [{ command: 'go run ./cmd/brine-fixture --port 18082', url: 'http://127.0.0.1:18082', reuseExistingServer: false, gracefulShutdown: { signal: 'SIGTERM', timeout: 5000 }, timeout: 120000 }] : []),
-    ...(managedAuth ? [{ command: 'go run ./cmd/brine-fixture --synthetic-remote --port 18131', url: 'http://127.0.0.1:18131/login', reuseExistingServer: false, gracefulShutdown: { signal: 'SIGTERM', timeout: 5000 }, timeout: 120000 }, { command: 'go run ./cmd/brine-fixture --synthetic-webhooks --port 18086', url: 'http://127.0.0.1:18086/login', reuseExistingServer: false, gracefulShutdown: { signal: 'SIGTERM', timeout: 5000 }, timeout: 120000 }, { command: 'go run ./cmd/brine-fixture --auth --port 18083', url: 'http://127.0.0.1:18083/login', reuseExistingServer: false, gracefulShutdown: { signal: 'SIGTERM', timeout: 5000 }, timeout: 120000 }, { command: 'go run ./cmd/brine-fixture --synthetic-staging --port 18084', url: 'http://127.0.0.1:18084/login', reuseExistingServer: false, gracefulShutdown: { signal: 'SIGTERM', timeout: 5000 }, timeout: 120000 }] : []),
+    ...(managedAuth ? [...[['ok', 18090], ['failing', 18091], ['unreadable', 18092]].map(([mode, port]) => ({ command: `go run ./cmd/brine-fixture --synthetic-backup ${mode} --port ${port}`, url: `http://127.0.0.1:${port}/login`, reuseExistingServer: false, gracefulShutdown: { signal: 'SIGTERM', timeout: 5000 }, timeout: 120000 })), { command: 'go run ./cmd/brine-fixture --synthetic-remote --port 18131', url: 'http://127.0.0.1:18131/login', reuseExistingServer: false, gracefulShutdown: { signal: 'SIGTERM', timeout: 5000 }, timeout: 120000 }, { command: 'go run ./cmd/brine-fixture --synthetic-webhooks --port 18086', url: 'http://127.0.0.1:18086/login', reuseExistingServer: false, gracefulShutdown: { signal: 'SIGTERM', timeout: 5000 }, timeout: 120000 }, { command: 'go run ./cmd/brine-fixture --auth --port 18083', url: 'http://127.0.0.1:18083/login', reuseExistingServer: false, gracefulShutdown: { signal: 'SIGTERM', timeout: 5000 }, timeout: 120000 }, { command: 'go run ./cmd/brine-fixture --synthetic-staging --port 18084', url: 'http://127.0.0.1:18084/login', reuseExistingServer: false, gracefulShutdown: { signal: 'SIGTERM', timeout: 5000 }, timeout: 120000 }] : []),
   ],
   use: {
     browserName: 'chromium',

@@ -11,6 +11,7 @@ import (
 
 	"github.com/umayr/brine/internal/backup"
 	"github.com/umayr/brine/internal/brokerapp"
+	"github.com/umayr/brine/internal/web"
 )
 
 // backupSource lists the state this process owns and how to capture it.
@@ -140,6 +141,7 @@ func (s *Server) startBackups(ctx context.Context, broker *brokerapp.Service) fu
 	runner := backup.Runner{Destination: s.cfg.BackupDir, Keep: s.cfg.BackupKeep, Source: s.backupSource(broker)}
 	runner.Source.Version = s.Version
 	s.backup, s.backupContext = &runner, life
+	s.web.EnableBackup(webBackup{s: s})
 	done := make(chan struct{})
 	go func() {
 		defer close(done)
@@ -148,4 +150,16 @@ func (s *Server) startBackups(ctx context.Context, broker *brokerapp.Service) fu
 		}
 	}()
 	return func() { cancel(); <-done }
+}
+
+// webBackup lets the Backup settings page read and start snapshots through the
+// same runner and server-bound context as /api/backup.
+type webBackup struct{ s *Server }
+
+func (b webBackup) Settings() web.BackupSettings {
+	return web.BackupSettings{Destination: b.s.backup.Destination, Keep: b.s.backup.Keep, Interval: b.s.cfg.BackupInterval}
+}
+func (b webBackup) History() ([]backup.Record, error) { return backup.History(b.s.backup.Destination) }
+func (b webBackup) Run(trigger string) (backup.Record, error) {
+	return b.s.backup.Run(b.s.backupContext, trigger)
 }

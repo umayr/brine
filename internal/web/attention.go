@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/umayr/brine/internal/auth"
+	"github.com/umayr/brine/internal/backup"
 	"github.com/umayr/brine/internal/engine"
 	"github.com/umayr/brine/internal/localattempts"
 	"github.com/umayr/brine/internal/store"
@@ -96,6 +97,12 @@ type attentionInput struct {
 
 	Hooks            []hookOutcome
 	HooksUnavailable bool
+
+	// Backups is every recorded snapshot outcome; BackupInterval is the configured
+	// schedule (0: manual only, so nothing can be overdue).
+	Backups            []backup.Record
+	BackupInterval     time.Duration
+	BackupsUnavailable bool
 }
 
 func stackHref(name string) string { return "/stacks/" + url.PathEscape(name) }
@@ -275,6 +282,8 @@ func buildAttention(in attentionInput) []attentionItem {
 		add(attentionItem{Sev: attentionUnknown, Title: "Webhook delivery history", Kind: "Unavailable", Reason: "Recorded deliveries could not be read, so none can be assumed fine.", Href: "/settings/webhooks", Action: "Open", At: in.Now})
 	}
 
+	items = append(items, backupAttention(in)...)
+
 	// Most severe first, then newest. Items without a reported time follow the dated
 	// ones of the same severity; ties keep a stable order.
 	sort.SliceStable(items, func(i, j int) bool {
@@ -424,6 +433,14 @@ func (h *Handler) readAttention(r *http.Request) attentionSnapshot {
 			}
 		}
 	}
+	if h.backup != nil {
+		in.BackupInterval = h.backup.Settings().Interval
+		in.Backups, err = h.backup.History()
+		in.BackupsUnavailable = err != nil
+		if err != nil {
+			in.Backups = nil
+		}
+	}
 	if h.webhooks != nil {
 		endpoints, err := h.webhooks.Endpoints(r.Context())
 		var deliveries []webhooks.Delivery
@@ -480,4 +497,38 @@ func (h *Handler) attentionCount(w http.ResponseWriter, r *http.Request) {
 		Count int
 		Err   bool
 	}{len(snap.Items), summarizeAttention(snap.Items).Err > 0})
+}
+
+// backupAttention reports a scheduled run that failed and has not been followed by a
+// success, a schedule whose newest success is older than twice its interval, and an
+// unreadable history. Manual-only installs are never "overdue".
+func backupAttention(in attentionInput) []attentionItem {
+	const href = "/settings/backup"
+	if in.BackupsUnavailable {
+		return []attentionItem{{Sev: attentionUnknown, Title: "Backup history", Kind: "Unavailable", Reason: "Recorded backups could not be read, so none can be assumed fine.", Href: href, Action: "Open", At: in.Now}}
+	}
+	var items []attentionItem
+	var newest, newestOK *backup.Record
+	for i := range in.Backups {
+		rec := &in.Backups[i]
+		if newest == nil || rec.At.After(newest.At) {
+			newest = rec
+		}
+		if rec.Result == backup.Succeeded && (newestOK == nil || rec.At.After(newestOK.At)) {
+			newestOK = rec
+		}
+	}
+	if newest != nil && newest.Trigger == "schedule" && newest.Result != backup.Succeeded {
+		reason := newest.Reason
+		if reason == "" {
+			reason = "No reason was recorded."
+		}
+		items = append(items, attentionItem{Sev: attentionErr, Title: "Scheduled backup", Kind: "Backup failed", Reason: reason, Href: href, Action: "Open", At: newest.At})
+	}
+	if in.BackupInterval > 0 && newestOK != nil && in.Now.Sub(newestOK.At) > 2*in.BackupInterval {
+		items = append(items, attentionItem{Sev: attentionWarn, Title: "Backups", Kind: "Backup overdue",
+			Reason: "The newest successful snapshot is older than twice the schedule interval.", Meta: scheduleLabel(in.BackupInterval),
+			Href: href, Action: "Open", At: newestOK.At, AtLabel: "last success"})
+	}
+	return items
 }

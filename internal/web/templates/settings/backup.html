@@ -1,0 +1,54 @@
+{{template "layout.html" .}}
+{{define "title"}}Backup — Brine{{end}}
+{{define "header"}}{{end}}
+{{define "content"}}
+<div class="ui-head"><h1 class="ui-head-title">Settings</h1></div>
+<div class="ui-settings">{{template "ui/settings-nav" "backup"}}<div class="ui-settings-body">
+<div class="bak">
+  <h2 class="ui-section-title">Backup</h2>
+  <p class="set-lead">Snapshots of Brine's own state: stacks, history, targets and keys. Workloads, volumes and databases of your stacks are not included.</p>
+  {{if not .Configured}}
+  {{template "ui/empty" (dict "Title" "Backups are off" "Icon" "archive" "Text" "Start Brine with --backup-dir (an absolute private directory) and --backup-keep to enable snapshots. Add --backup-interval for a schedule; without it backups run only when started here or through the API.")}}
+  {{else}}
+  <dl class="bak-facts">
+    <div class="ui-field-row"><div><dt class="ui-field-row-label">Last backup</dt><dd class="ui-field-row-desc bak-dd">
+      {{if .Unavailable}}<span class="ui-badge ui-badge-unknown">Unavailable</span> The history could not be read. No result is assumed.
+      {{else if .Last}}{{with .Last}}{{template "ui/badge" (dict "Tone" .Tone "Label" .Label)}} <span class="relative-time"><time data-relative datetime="{{.At.Format "2006-01-02T15:04:05Z07:00"}}">{{.At.UTC.Format "2006-01-02 15:04:05 UTC"}}</time><span class="exact-time" hidden>{{.At.UTC.Format "2006-01-02 15:04:05 UTC"}}</span></span> · {{.Trigger}}{{with .Snapshot}} · <code>{{.}}</code>{{end}}{{with .Reason}}<br><span class="bak-reason">{{.}}</span>{{end}}{{end}}
+      {{else}}No backup has been recorded yet.{{end}}
+    </dd></div></div>
+    <div class="ui-field-row"><div><dt class="ui-field-row-label">Schedule</dt><dd class="ui-field-row-desc">{{.Schedule}}</dd></div></div>
+    <div class="ui-field-row"><div><dt class="ui-field-row-label">Retention</dt><dd class="ui-field-row-desc">Keep {{.Settings.Keep}} verified snapshot{{if ne .Settings.Keep 1}}s{{end}}</dd></div></div>
+    <div class="ui-field-row"><div><dt class="ui-field-row-label">Destination</dt><dd class="ui-field-row-desc bak-dd"><code>{{.Settings.Destination}}</code></dd></div></div>
+  </dl>
+  <form class="set-actions" method="post" action="/settings/backup/run" hx-post="/settings/backup/run" hx-target="#backup-result" hx-swap="innerHTML" hx-disabled-elt="find button">
+    <input type="hidden" name="_csrf" value="{{.CSRF}}">
+    <button class="ui-button ui-button-outline" type="submit" data-palette-action="Back up now"{{if not .CanRun}} disabled aria-describedby="backup-disabled"{{end}}>{{icon "archive"}}<span>Back up now</span></button>
+    {{if not .CanRun}}<span class="set-note" id="backup-disabled">{{.DisabledReason}}</span>{{end}}
+  </form>
+  <div id="backup-result" role="status" aria-live="polite"></div>
+
+  <h3 class="set-subhead">History</h3>
+  {{if .Unavailable}}
+  <div class="ui-banner ui-banner-warn" role="alert"><span class="ui-banner-title">History unavailable</span><span class="ui-banner-text">The recorded outcomes could not be read. Snapshots may exist at the destination; none is reported here.</span><a class="ui-button ui-button-outline ui-button-sm" href="/settings/backup">Retry</a></div>
+  {{else if not .Rows}}
+  {{template "ui/empty" (dict "Title" "No backups recorded" "Icon" "archive" "Text" "Use Back up now, or wait for the schedule, to take the first snapshot.")}}
+  {{else}}
+  <table class="ui-table ui-table-cards bak-table" aria-label="Backup history, newest first">
+    <thead><tr><th>When</th><th>Result</th><th>Trigger</th><th>Snapshot</th></tr></thead>
+    <tbody>
+    {{range .Rows}}
+      <tr class="ui-row" data-row>
+        <td class="ui-cell-name"><span class="relative-time"><time data-relative datetime="{{.At.Format "2006-01-02T15:04:05Z07:00"}}">{{.At.UTC.Format "2006-01-02 15:04:05 UTC"}}</time><span class="exact-time" hidden>{{.At.UTC.Format "2006-01-02 15:04:05 UTC"}}</span></span></td>
+        <td class="ui-cell-state">{{template "ui/badge" (dict "Tone" .Tone "Label" .Label)}}</td>
+        <td class="ui-cell-muted" data-l="Trigger">{{.Trigger}}</td>
+        <td class="ui-cell-muted bak-snap" data-l="">{{with .Snapshot}}<code>{{.}}</code>{{else}}No snapshot{{end}}{{with .Reason}}<div class="ui-cell-sub bak-reason">{{.}}</div>{{end}}</td>
+      </tr>
+    {{end}}
+    </tbody>
+  </table>
+  {{end}}
+  <p class="set-note bak-foot">Restore drill: run <code>brine --restore-drill &lt;snapshot&gt; --restore-drill-dir &lt;empty-dir&gt;</code> from the command line; it is not available in the browser. See <code>docs/control-plane-recovery.md</code>.</p>
+  {{end}}
+</div>
+</div></div>
+{{end}}

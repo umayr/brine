@@ -47,3 +47,14 @@
 }
 .set-secret { margin: var(--space-3) 0; padding: var(--space-3) var(--space-3-5); border: var(--border-width) solid var(--line-strong); border-radius: var(--radius-control); background: var(--surface-panel); overflow-wrap: anywhere; }
 .set-secret code { display: block; margin: var(--space-1-5) 0; }
+
+/* Settings / Backup */
+.bak { min-width: 0; }
+.bak-facts { margin: 0; }
+.bak-facts dt, .bak-facts dd { margin: 0; }
+.bak-dd { overflow-wrap: anywhere; }
+.bak-dd code, .bak-snap code { overflow-wrap: anywhere; }
+.bak-reason { color: var(--text-muted); overflow-wrap: anywhere; }
+.bak-table { margin-top: var(--space-2); }
+.bak-foot { margin-top: var(--space-5); }
+.bak .ui-banner { margin-top: var(--space-2); }
