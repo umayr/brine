@@ -5,6 +5,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"github.com/umayr/dill/internal/config"
+	"github.com/umayr/dill/internal/digestkey"
 	"sort"
 )
 
@@ -64,7 +65,7 @@ func Describe(cfg *config.DillConfig, stack string) (Requirements, error) {
 	if err != nil {
 		return Requirements{}, ErrInvalid
 	}
-	out.ConfigDigest = Digest(raw)
+	out.ConfigDigest = "sha256:" + digestkey.Sum(raw)
 	clear(raw)
 	return out, nil
 }

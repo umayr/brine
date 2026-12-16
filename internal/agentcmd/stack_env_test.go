@@ -8,6 +8,7 @@ import (
 	"testing"
 
 	"github.com/umayr/dill/internal/brokersecret"
+	"github.com/umayr/dill/internal/digestkey"
 	"github.com/umayr/dill/internal/operation"
 )
 
@@ -138,7 +139,7 @@ func TestStackEnvDeliveredOnEveryPath(t *testing.T) {
 	exe, capture := fakeChild(t, dir)
 	def := writeEnvFile(t, dir, "default.env", "SHARED=default-value\nONLY_DEFAULT=1\n", 0600)
 	web := writeEnvFile(t, dir, "web.env", "TOKEN='"+fakeValue+"'\n", 0600)
-	envs := &stackEnvs{def: def, stacks: map[string]string{"web": web}}
+	envs := &stackEnvs{def: def, stacks: map[string]string{"web": web}, digestKey: strings.Repeat("ab", digestkey.Size)}
 	entry, pkl, socket := filepath.Join(dir, "compose.pkl"), "/trusted/pkl", "unix:///run/example.sock"
 	ctx := context.Background()
 	expected := operation.ManagedExpectation{Mode: "update", Resources: []operation.ManagedResource{{Kind: "container", Name: "web_web", ID: strings.Repeat("c", 64)}, {Kind: "network", Name: "web", ID: strings.Repeat("d", 64)}}}
@@ -170,6 +171,9 @@ func TestStackEnvDeliveredOnEveryPath(t *testing.T) {
 			env := captured(t, capture)
 			if env["TOKEN"] != fakeValue || env["DILL_PKL_PATH"] != pkl {
 				t.Fatalf("stack file not delivered with agent entries intact: %v", env)
+			}
+			if env[digestkey.Env] != envs.digestKey {
+				t.Fatal("child did not receive the agent digest key")
 			}
 			if _, leaked := env["SHARED"]; leaked {
 				t.Fatal("per-stack file must replace, not merge with, the default")

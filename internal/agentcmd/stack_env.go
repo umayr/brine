@@ -7,6 +7,7 @@ import (
 	"path/filepath"
 	"strings"
 
+	"github.com/umayr/dill/internal/digestkey"
 	"github.com/umayr/dill/internal/envfile"
 )
 
@@ -26,6 +27,9 @@ var errEnvFile = errors.New("operator environment file unavailable")
 type stackEnvs struct {
 	def    string
 	stacks map[string]string
+	// digestKey is the agent's hex digest key, added to every child that
+	// evaluates a stack.
+	digestKey string
 }
 
 func (e *stackEnvs) setDefault(path string) error {
@@ -100,6 +104,9 @@ func mapValues(m map[string]string) []string {
 // keys are also rejected at read time, so no overlap is possible. A stack with
 // no file gets base unchanged. The file is read fresh on every call.
 func (e *stackEnvs) child(stack string, base []string) ([]string, error) {
+	if e != nil && e.digestKey != "" {
+		base = append(base, digestkey.Env+"="+e.digestKey)
+	}
 	p := e.path(stack)
 	if p == "" {
 		return base, nil

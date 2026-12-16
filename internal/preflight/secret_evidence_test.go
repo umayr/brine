@@ -1,18 +1,18 @@
 package preflight
 
 import (
+	"bytes"
 	"strings"
 	"testing"
 
 	"github.com/umayr/dill/internal/config"
+	"github.com/umayr/dill/internal/digestkey"
 )
 
-// Evidence for #16. The input and selection digests that previews return are
-// plain SHA-256 (domain-separated, not keyed) over data that includes
-// environment values: the original service config hash, and for a live
-// container its full environment. They never contain a value as text, but they
-// are testable offline for a low-entropy value. This records the fact; it does
-// not endorse it.
+// Evidence for #16. The preview digests cover environment values: the original
+// service config hash, and for a live container its full environment. Without a
+// key, as in the CLI, they are plain SHA-256 (domain-separated) and testable
+// offline for a low-entropy value. The host agent keys them.
 func TestPreviewDigestsHideValuesButAreUnkeyed(t *testing.T) {
 	const value = "SENTINEL-DIGEST-2b7f40c9e1a8"
 	live := syntheticLive()
@@ -56,11 +56,29 @@ func TestEffectiveInputDigestFollowsEnvironmentThroughConfigHash(t *testing.T) {
 		t.Fatal("a changed environment value did not change the input digest")
 	}
 	if _, again := digestFor("SENTINEL-INPUT-7c1d9e30"); again != a {
-		t.Fatal("input digest is not deterministic; it is not keyed per host")
+		t.Fatal("input digest is not deterministic")
 	}
 	for _, s := range in.Services {
 		if strings.Contains(s.DesiredConfigHash, "SENTINEL") || strings.Contains(a, "SENTINEL") {
 			t.Fatal("a value appears in the input")
 		}
+	}
+}
+
+func TestAgentKeyDefeatsOfflineGuessing(t *testing.T) {
+	t.Cleanup(func() { digestkey.Set(nil) })
+	live := syntheticLive()
+	live.Env = map[string]string{"DB_PASSWORD": "hunter2"}
+	digestFor := func() string {
+		d, err := ContainerDigest("synthetic", "web", "synthetic_web", live)
+		if err != nil || !ValidDigest(d) {
+			t.Fatal(err)
+		}
+		return d
+	}
+	guess := digestFor() // what anyone without the key can compute
+	digestkey.Set(bytes.Repeat([]byte{1}, digestkey.Size))
+	if digestFor() == guess {
+		t.Fatal("keyed live digest is reproducible without the key")
 	}
 }

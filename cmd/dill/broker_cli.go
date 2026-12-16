@@ -13,6 +13,7 @@ import (
 	"github.com/umayr/dill/internal/brokersecret"
 	"github.com/umayr/dill/internal/config"
 	"github.com/umayr/dill/internal/coordination"
+	"github.com/umayr/dill/internal/digestkey"
 	"github.com/umayr/dill/internal/operation"
 	"github.com/umayr/dill/internal/plan"
 	"github.com/umayr/dill/internal/preflight"
@@ -299,6 +300,7 @@ func executeBrokerCLI(ctx context.Context, kind string, o brokerCLIOptions, in i
 		}
 		reply.Preview = &result
 		if retErr == nil && result.Outcome == "succeeded" {
+			sealPlanHashes(p)
 			reply.Plan = p
 		}
 	} else {
@@ -310,6 +312,21 @@ func executeBrokerCLI(ctx context.Context, kind string, o brokerCLIOptions, in i
 		reply.Operation = &result
 	}
 	return reply, retErr
+}
+
+// sealPlanHashes keys the config hashes in a review plan: the plan leaves the
+// host, and the hashes cover environment values.
+func sealPlanHashes(p *plan.Plan) {
+	if p == nil {
+		return
+	}
+	for i := range p.Changes {
+		for j := range p.Changes[i].Diffs {
+			if d := &p.Changes[i].Diffs[j]; d.Field == "config_hash" {
+				d.Before, d.After = digestkey.Seal(d.Before), digestkey.Seal(d.After)
+			}
+		}
+	}
 }
 func runBrokerCLI(ctx context.Context, kind string, args []string, in io.Reader, out io.Writer) error {
 	restore := silenceSecretLogs()

@@ -379,6 +379,9 @@ func serveAgent(args []string, out, diagnostics io.Writer, combined bool, execut
 			defer stager.Close()
 			staging = serve.API{Stager: stager}
 			if previewExecutable != "" {
+				if envs.digestKey, err = agentDigestKey(*previewState); err != nil {
+					return err
+				}
 				socket := "unix://" + *engine
 				backend := previewEndpoint{stager, cliPreview(previewExecutable, *previewPkl, socket, *daemon, *previewState, envs)}
 				preview = backend
@@ -439,6 +442,23 @@ func serveAgent(args []string, out, diagnostics io.Writer, combined bool, execut
 		return err
 	}
 	return (&http.Server{Handler: server, ReadHeaderTimeout: 5 * time.Second, ReadTimeout: 15 * time.Second, MaxHeaderBytes: 16 << 10}).Serve(newLimitedListener(l, 32))
+}
+
+// agentDigestKey loads or creates the key in the coordination state directory.
+// The agent holds it for its lifetime, so a rotated key needs a restart.
+func agentDigestKey(dir string) (string, error) {
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	defer cancel()
+	state, err := coordination.Open(ctx, dir)
+	if err != nil {
+		return "", fmt.Errorf("agent digest key: %w", err)
+	}
+	defer state.Close()
+	key, err := state.AgentDigestKey(ctx)
+	if err != nil {
+		return "", err
+	}
+	return hex.EncodeToString(key), nil
 }
 
 // Main runs the agent CLI without changing process-wide flags or exiting.

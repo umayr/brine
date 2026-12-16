@@ -12,6 +12,8 @@ import (
 	"regexp"
 	"sort"
 	"unicode/utf8"
+
+	"github.com/umayr/dill/internal/digestkey"
 )
 
 var integerPattern = regexp.MustCompile(`^-?(0|[1-9][0-9]*)$`)
@@ -61,11 +63,7 @@ func digest(domain string, value any) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	h := sha256.New()
-	_, _ = io.WriteString(h, domain)
-	_, _ = h.Write([]byte{0})
-	_, _ = h.Write(b)
-	return "sha256:" + hex.EncodeToString(h.Sum(nil)), nil
+	return "sha256:" + digestkey.Sum(append([]byte(domain+"\x00"), b...)), nil
 }
 
 // StoreScope is PRIVATE. It binds the retained directory/key identity, never
