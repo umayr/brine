@@ -141,7 +141,7 @@ func TestJournalDeploymentStatusTransportTimeout(t *testing.T) {
 }
 
 func TestHTTPSPreviewVerifiesReceiptTarget(t *testing.T) {
-	golden, err := os.ReadFile("../dill/testdata/dill-0.22.0/preflight/preview-up-create.json")
+	golden, err := os.ReadFile("../dill/testdata/dill-0.23.0/preflight/preview-up-create.json")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -246,8 +246,8 @@ func TestDeploymentStatusErrors(t *testing.T) {
 		ok         bool
 	}{
 		{"old agent without errors", failed + `}`, nil, true},
-		{"failed with errors", failed + `,"errors":[` + good + `]}`, []StatusError{{"READINESS_TIMEOUT", "Service did not become ready."}}, true},
-		{"failed none effects", head + `"state":"failed","effects":"none","errors":[` + good + `]}`, []StatusError{{"READINESS_TIMEOUT", "Service did not become ready."}}, true},
+		{"failed with errors", failed + `,"errors":[` + good + `]}`, []StatusError{{Code: "READINESS_TIMEOUT", Message: "Service did not become ready."}}, true},
+		{"failed none effects", head + `"state":"failed","effects":"none","errors":[` + good + `]}`, []StatusError{{Code: "READINESS_TIMEOUT", Message: "Service did not become ready."}}, true},
 		{"eight entries", failed + `,"errors":[` + many(8) + `]}`, nil, true},
 		{"nine entries", failed + `,"errors":[` + many(9) + `]}`, nil, false},
 		{"empty list", failed + `,"errors":[]}`, nil, false},
@@ -295,9 +295,9 @@ func TestDecodeBrokerStatusErrors(t *testing.T) {
 		ok     bool
 	}{
 		{"absent", DeploymentStatus{RequestID: id, Stack: "synthetic", State: "failed", Effects: "none"}, true},
-		{"failed", DeploymentStatus{RequestID: id, Stack: "synthetic", State: "failed", Effects: "none", Errors: []StatusError{{"ENGINE_ERROR", "m"}}}, true},
-		{"succeeded", DeploymentStatus{RequestID: id, Stack: "synthetic", State: "succeeded", Effects: "complete", OperationID: "op_" + strings.Repeat("e", 32), Errors: []StatusError{{"ENGINE_ERROR", "m"}}}, false},
-		{"malformed", DeploymentStatus{RequestID: id, Stack: "synthetic", State: "failed", Effects: "none", Errors: []StatusError{{"bad", "m"}}}, false},
+		{"failed", DeploymentStatus{RequestID: id, Stack: "synthetic", State: "failed", Effects: "none", Errors: []StatusError{{Code: "ENGINE_ERROR", Message: "m"}}}, true},
+		{"succeeded", DeploymentStatus{RequestID: id, Stack: "synthetic", State: "succeeded", Effects: "complete", OperationID: "op_" + strings.Repeat("e", 32), Errors: []StatusError{{Code: "ENGINE_ERROR", Message: "m"}}}, false},
+		{"malformed", DeploymentStatus{RequestID: id, Stack: "synthetic", State: "failed", Effects: "none", Errors: []StatusError{{Code: "bad", Message: "m"}}}, false},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			raw, err := json.Marshal(BrokerStatusResult{Contract: brokerwire.Version, Status: tc.status, Reference: &ref})

@@ -48,6 +48,7 @@ const pklTerms = [
   'capDrop', 'noNewPrivileges', 'pidMode', 'propagation',
   'restartRetries', 'stopSignal', 'stopGracePeriod', 'ulimits', 'sysctls',
   'tty', 'stdinOpen', 'shmSize', 'dns', 'dnsSearch', 'dnsOptions',
+  'trigger', 'successExitCodes', 'attempts',
   'List', 'Mapping', 'Listing', 'new',
   'Port', 'VolumeMount', 'BindMount', 'TmpfsMount', 'Dependency', 'Ulimit',
   'ExecTest', 'ShellTest', 'NoTest', 'UpHook', 'DownHook', 'Device', 'CpuRange',
