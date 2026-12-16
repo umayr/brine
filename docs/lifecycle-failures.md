@@ -28,8 +28,7 @@ no flag to skip probing; `plan` and `--dry-run` do not probe.
 
 Images pulled for a failed run remain. Probes create and fill no named volume:
 an existing one is mounted without copying the image's files into it, and an
-anonymous volume stands in for a missing one. A missing volume that its driver
-cannot create is therefore found only when `up` creates it.
+anonymous volume stands in for a missing one.
 
 Probes are named `dill-probe-<random>` and labelled `dill.probe=<stack>`, never
 `dill.managed`, so `plan`, `ps` and pruning do not see them. If Dill is
@@ -37,7 +36,8 @@ interrupted, the next `up` of the stack removes what was left.
 
 A probe cannot find what only a start can: a busy host port, a command that
 cannot start, a service that never becomes ready, or, on Docker, a missing host
-device.
+device. Because it creates no named volume, it also misses a volume that its
+driver cannot create, which fails when `up` creates it.
 
 ## Job outcomes
 

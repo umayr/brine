@@ -33,6 +33,7 @@ A probe is never started, so these fail while Dill is already changing the engin
 |---|---|
 | Host port in use, host device or path permissions, kernel limits, a command that cannot start, a service that never becomes ready | Only a start finds these. |
 | Missing host device on Docker | Docker resolves devices only at start. Pinned by `TestConformanceBadDevicePath`. Podman has no device mappings and refuses them before anything changes. |
+| Missing named volume that its driver cannot create | A probe creates no named volume, so only `up` finds this. |
 
 ## Fixtures
 
