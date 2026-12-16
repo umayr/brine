@@ -7,7 +7,7 @@ import "context"
 type sourceArchive struct{}
 
 func initSource(string, string, string) error { return ErrUnavailable }
-func openSource(string, string, string, SourceArchiveLimits) (*sourceArchive, error) {
+func openSource(string, string, string, string, SourceArchiveLimits) (*sourceArchive, error) {
 	return nil, ErrUnavailable
 }
 func (*sourceArchive) usage(context.Context) (SourceArchiveUsage, error) {

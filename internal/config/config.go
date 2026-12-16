@@ -55,6 +55,11 @@ type Config struct {
 	WebhooksMaxPending        int
 	WebhooksRetention         time.Duration
 
+	// Control-plane snapshots. An empty directory disables them.
+	BackupDir      string
+	BackupInterval time.Duration // 0: manual only
+	BackupKeep     int
+
 	// Authentication. Password/APIToken may be empty, in which case
 	// credentials are loaded from {DataDir}/credentials.json or generated.
 	AuthUser      string
@@ -96,6 +101,9 @@ func (c *Config) Validate() error {
 		return err
 	}
 	if err := c.validateWebhooks(); err != nil {
+		return err
+	}
+	if err := c.validateBackup(); err != nil {
 		return err
 	}
 	if c.BrokerPolicy != "" && (c.NoAuth || !filepath.IsAbs(c.BrokerPolicy) || filepath.Clean(c.BrokerPolicy) != c.BrokerPolicy) {

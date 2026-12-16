@@ -16,6 +16,7 @@ import (
 
 	"github.com/umayr/brine/internal/agent"
 	"github.com/umayr/brine/internal/auth"
+	"github.com/umayr/brine/internal/backup"
 	"github.com/umayr/brine/internal/brokerapp"
 	"github.com/umayr/brine/internal/config"
 	"github.com/umayr/brine/internal/configvars"
@@ -116,6 +117,12 @@ func run() error {
 	flag.DurationVar(&cfg.RequestTimeout, "request-timeout", cfg.RequestTimeout, "timeout for ordinary HTTP handlers")
 	flag.DurationVar(&cfg.DeployTimeout, "deploy-timeout", cfg.DeployTimeout, "timeout for deploy/teardown/git commands")
 
+	flag.StringVar(&cfg.BackupDir, "backup-dir", "", "opt-in absolute private directory for snapshots of Brine's own state")
+	flag.DurationVar(&cfg.BackupInterval, "backup-interval", 0, "scheduled snapshot interval, at least 1m (0: manual only)")
+	flag.IntVar(&cfg.BackupKeep, "backup-keep", 0, "verified snapshots to retain; required with --backup-dir")
+	restoreDrill := flag.String("restore-drill", "", "restore this snapshot into --restore-drill-dir, load it, report what matched and exit")
+	restoreDrillDir := flag.String("restore-drill-dir", "", "new or empty private directory for --restore-drill")
+
 	quarantineAction := registerQuarantineFlags(flag.CommandLine, &cfg.DataDir, os.Stdout)
 	ver := flag.Bool("version", false, "print version and exit")
 	resetPassword := flag.Bool("reset-owner-password", false, "offline: replace only the existing file-backed owner password from redirected stdin, then exit")
@@ -127,6 +134,18 @@ func run() error {
 	if *ver {
 		fmt.Println(version)
 		return nil
+	}
+
+	if *restoreDrill != "" || *restoreDrillDir != "" {
+		if *restoreDrill == "" || *restoreDrillDir == "" {
+			return fmt.Errorf("--restore-drill and --restore-drill-dir are required together")
+		}
+		target, err := filepath.Abs(*restoreDrillDir)
+		if err != nil {
+			return fmt.Errorf("invalid restore drill directory")
+		}
+		keys := backup.Keys{Webhooks: cfg.WebhooksKeyFile, SourceHistory: cfg.SourceHistoryKey}
+		return backup.Drill(context.Background(), *restoreDrill, target, keys, os.Stdout)
 	}
 
 	if *initLocalAttempts {
@@ -293,6 +312,7 @@ func run() error {
 	defer stop()
 
 	srv := server.New(cfg, ag, st, rs, gr, authn)
+	srv.Version = version
 	return srv.Run(ctx)
 }
 

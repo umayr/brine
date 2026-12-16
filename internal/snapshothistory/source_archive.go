@@ -59,7 +59,22 @@ func OpenSourceArchive(dir, key, workspace string, limits SourceArchiveLimits) (
 	if err != nil {
 		return nil, err
 	}
-	s, e := openSource(dir, key, workspace, l)
+	s, e := openSource(dir, dir, key, workspace, l)
+	if e != nil {
+		return nil, e
+	}
+	return &SourceArchive{s}, nil
+}
+
+// OpenSourceArchiveCopy opens a restored copy, in dir, of the archive that was
+// created at original. It is for verifying a backup: the service itself must
+// run with the archive back at its original path.
+func OpenSourceArchiveCopy(dir, original, key, workspace string, limits SourceArchiveLimits) (*SourceArchive, error) {
+	l, err := limits.Resolve()
+	if err != nil {
+		return nil, err
+	}
+	s, e := openSource(dir, original, key, workspace, l)
 	if e != nil {
 		return nil, e
 	}
