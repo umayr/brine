@@ -171,6 +171,9 @@ func (a *Authenticator) serveMember(w http.ResponseWriter, r *http.Request, sess
 		}()
 	}
 	a.mu.Unlock()
+	if ok {
+		noteIdentity(r.Context(), "member", m.Login)
+	}
 	if !ok {
 		http.Error(w, "member access unavailable", http.StatusForbidden)
 		return

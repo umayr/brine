@@ -182,6 +182,9 @@ func (a *Authenticator) Middleware(next http.Handler) http.Handler {
 			if !valid && strings.HasPrefix(token, scopedPrefix) {
 				id, status := a.scopedIdentity(token, r)
 				if status != http.StatusOK {
+					if id != "" {
+						noteIdentity(r.Context(), "scoped", id)
+					}
 					writeJSONError(w, status, "scoped API key not admitted")
 					return
 				}
@@ -202,6 +205,7 @@ func (a *Authenticator) Middleware(next http.Handler) http.Handler {
 				r.Body = http.MaxBytesReader(w, r.Body, 4096)
 			}
 			if requiresCSRF(r.Method) && !a.checkCSRF(r, sess) {
+				noteIdentity(r.Context(), "cookie", sess.user)
 				writeJSONError(w, http.StatusForbidden, "invalid or missing CSRF token")
 				return
 			}
@@ -368,6 +372,8 @@ func (a *Authenticator) handleLoginPost(w http.ResponseWriter, r *http.Request) 
 		return
 	}
 
+	// Only a verified sign-in is attributed; a failed one never records the submitted name.
+	noteIdentity(r.Context(), "login", login.user)
 	sessID, err := a.createSession(login)
 	if err == errLoginChanged {
 		a.renderLogin(w, r, "Sign-in changed. Please try again.", http.StatusUnauthorized)
@@ -756,7 +762,76 @@ func clientIP(r *http.Request) string {
 }
 
 func withInfo(ctx context.Context, info requestInfo) context.Context {
+	if sink, ok := ctx.Value(sinkKey{}).(*IdentitySink); ok {
+		sink.set(info.method, info.user)
+		sink.admit()
+	}
 	return context.WithValue(ctx, ctxKey{}, info)
+}
+
+type sinkKey struct{}
+
+// noteIdentity reports a session identity for a request that is about to be refused.
+func noteIdentity(ctx context.Context, method, user string) {
+	if sink, ok := ctx.Value(sinkKey{}).(*IdentitySink); ok {
+		sink.set(method, user)
+	}
+}
+
+// IdentitySink lets a middleware placed before authentication learn who the
+// request was authenticated as. It carries only the method name and account
+// label, never credentials. A request that was refused before it was
+// identified leaves the sink empty.
+type IdentitySink struct {
+	mu           sync.Mutex
+	method, user string
+	onAdmit      func()
+}
+
+// OnAdmit registers a function called once, when authentication admits the
+// request (not when it refuses it), before the handler runs.
+func (s *IdentitySink) OnAdmit(f func()) {
+	s.mu.Lock()
+	s.onAdmit = f
+	s.mu.Unlock()
+}
+
+func (s *IdentitySink) admit() {
+	s.mu.Lock()
+	f := s.onAdmit
+	s.onAdmit = nil
+	s.mu.Unlock()
+	if f != nil {
+		f()
+	}
+}
+
+func (s *IdentitySink) set(method, user string) {
+	s.mu.Lock()
+	s.method, s.user = method, user
+	s.mu.Unlock()
+}
+
+// Get returns the authentication method (cookie, bearer, scoped, member or none)
+// and account label, or empty strings when the request was not identified.
+func (s *IdentitySink) Get() (method, user string) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.method, s.user
+}
+
+// WithIdentitySink returns a context that records the identity set by Middleware.
+func WithIdentitySink(ctx context.Context) (context.Context, *IdentitySink) {
+	sink := &IdentitySink{}
+	return context.WithValue(ctx, sinkKey{}, sink), sink
+}
+
+// IsOwner reports whether the request was authenticated as the owner account:
+// a browser session of the owner or the owner API token. Members, scoped keys
+// and unauthenticated development mode are not owners.
+func IsOwner(r *http.Request) bool {
+	info, ok := r.Context().Value(ctxKey{}).(requestInfo)
+	return ok && (info.method == "cookie" || info.method == "bearer")
 }
 
 func writeJSONError(w http.ResponseWriter, status int, msg string) {
