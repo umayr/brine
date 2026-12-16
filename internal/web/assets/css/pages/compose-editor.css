@@ -1,0 +1,56 @@
+/* New stack and the stack editor: file bar, editor column and snippets sidebar. */
+.nf-layout { display: grid; grid-template-columns: minmax(0, 1fr) 16rem; gap: var(--space-4); align-items: start; }
+.nf-editor { min-width: 0; border: var(--border-width) solid var(--line-default); border-radius: var(--radius-panel); background: var(--surface-panel); overflow: hidden; }
+.nf-flush { border-radius: 0; border-width: 0 0 var(--border-width); }
+.nf-bar { display: flex; align-items: center; gap: var(--space-1); padding: var(--space-2) var(--space-2) 0; border-bottom: var(--border-width) solid var(--line-default); background: var(--surface-bg); overflow-x: auto; }
+.nf-tabs { display: flex; align-items: center; gap: var(--space-1); }
+.nf-file { display: inline-flex; align-items: center; }
+.nf-tab { display: inline-flex; align-items: center; gap: var(--space-1-5); padding: var(--space-1-5) var(--space-3); border: var(--border-width) solid transparent; border-bottom: 0; border-radius: var(--radius-control) var(--radius-control) 0 0; background: none; color: var(--text-muted); font-family: var(--font-family-code); font-size: var(--font-size-sm); white-space: nowrap; }
+.nf-tab:hover { color: var(--text-default); text-decoration: none; background: var(--surface-raised); }
+.nf-tab:is([aria-pressed="true"], [aria-current="page"]) { color: var(--text-default); font-weight: var(--font-weight-semibold); background: var(--surface-panel); border-color: var(--line-default); margin-bottom: calc(var(--border-width) * -1); }
+.nf-entry { width: 0.25rem; height: 0.25rem; border-radius: 50%; background: var(--accent); }
+.nf-remove:hover { color: var(--status-err); }
+.nf-add-row { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); padding: var(--space-2) var(--space-3); border-bottom: var(--border-width) solid var(--line-default); background: var(--surface-bg); }
+.nf-add-row[hidden] { display: none; }
+.nf-add-row .ui-input { width: 10rem; }
+.nf-panels, .nf-form { display: grid; gap: var(--space-3); padding: var(--space-4); }
+.nf-panel[hidden] { display: none; }
+.nf-textarea { width: 100%; resize: vertical; font-size: var(--font-size-sm); }
+.nf-actions { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); }
+.nf-editor > .nf-actions { padding: 0 var(--space-4) var(--space-4); }
+.nf-actions-end { margin-left: auto; display: flex; align-items: center; gap: var(--space-2); }
+.nf-actions-rule { padding-top: var(--space-2); border-top: var(--border-width) solid var(--line-default); }
+.nf-dirty { color: var(--status-warn); font-size: var(--font-size-sm); }
+.nf-dirty[hidden] { display: none; }
+.nf-danger { color: var(--status-err); }
+.nf-entrypoint { display: inline-flex; align-items: center; gap: var(--space-1); }
+.nf-entrypoint svg { color: var(--accent); }
+.nf-engine { display: inline-flex; align-items: center; gap: var(--space-2); flex-wrap: wrap; }
+.nf-result { width: 100%; white-space: pre-wrap; overflow-wrap: anywhere; }
+.nf-result:empty { display: none; }
+/* Diagnostics returned by validate: raw Dill output keeps its line breaks in monospace. */
+.nf-result .ui-notice { margin: 0; }
+.nf-result .ui-notice pre { margin: 0; font-family: var(--font-family-code); font-size: var(--font-size-sm); white-space: pre-wrap; overflow-wrap: anywhere; }
+.nf-poll { width: 8rem; }
+.nf-options { margin-bottom: var(--space-5); }
+.nf-snippets { position: sticky; top: var(--space-4); border: var(--border-width) solid var(--line-default); border-radius: var(--radius-panel); background: var(--surface-panel); min-width: 0; }
+.nf-snippets-head { display: flex; align-items: center; justify-content: space-between; padding: var(--space-2-5) var(--space-3-5); border-bottom: var(--border-width) solid var(--line-default); }
+.nf-snippets-head .ui-section-title { margin: 0; }
+.nf-snippets-list { max-height: calc(100vh - 14rem); overflow-y: auto; }
+.nf-snippet-cat { padding: var(--space-2) var(--space-3-5); color: var(--text-dim); font-size: var(--font-size-xs); font-weight: var(--font-weight-semibold); text-transform: uppercase; letter-spacing: var(--tracking-label); }
+.nf-snippet { display: flex; align-items: flex-start; justify-content: space-between; gap: var(--space-2); padding: var(--space-2) var(--space-3-5); border-top: var(--border-width) solid var(--line-subtle); }
+.nf-snippet:hover { background: var(--surface-raised); }
+.nf-snippet-text { min-width: 0; }
+.nf-snippet-text > * { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.nf-snippet-empty { padding: var(--space-6) var(--space-3-5); text-align: center; }
+.nf-snippet-empty a { color: var(--accent); }
+@media (max-width: 1023px) {
+  .nf-layout { grid-template-columns: minmax(0, 1fr); }
+  .nf-snippets { position: static; }
+  .nf-snippets-list { max-height: 20rem; }
+}
+@media (max-width: 680px) {
+  .nf-panels, .nf-form { padding: var(--space-3); }
+  .nf-editor > .nf-actions { padding: 0 var(--space-3) var(--space-3); }
+  .nf-actions-end { margin-left: 0; }
+}

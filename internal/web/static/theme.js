@@ -41,10 +41,10 @@
     root.dataset.density = preferences.density;
     root.style.colorScheme = dark ? 'dark' : 'light';
 
-    const themeSelect = document.getElementById('theme-select');
-    const densitySelect = document.getElementById('density-select');
-    if (themeSelect) themeSelect.value = preferences.theme;
-    if (densitySelect) densitySelect.value = preferences.density;
+    document.querySelectorAll('[data-pref]').forEach(button => {
+      const [property, value] = button.dataset.pref.split(':');
+      button.setAttribute('aria-pressed', String(preferences[property] === value));
+    });
     document.querySelectorAll('input[name="brine-accent"]').forEach(input => {
       input.checked = input.value === preferences.accent;
     });
@@ -78,12 +78,15 @@
 
   document.addEventListener('change', event => {
     const target = event.target;
-    if (target.id === 'theme-select') window.setBrineTheme(target.value);
-    else if (target.id === 'density-select') window.setBrineDensity(target.value);
-    else if (target.matches('input[name="brine-accent"]')) window.setBrineAccent(target.value);
+    if (target.matches('input[name="brine-accent"]')) window.setBrineAccent(target.value);
   });
   document.addEventListener('click', event => {
     if (event.target.closest('[data-reset-appearance]')) window.resetBrinePreferences();
+    const choice = event.target.closest('button[data-pref]');
+    if (!choice) return;
+    const [property, value] = choice.dataset.pref.split(':');
+    if (property === 'theme') window.setBrineTheme(value);
+    else if (property === 'density') window.setBrineDensity(value);
   });
   media.addEventListener('change', () => {
     if (preferences.theme === 'system') apply();

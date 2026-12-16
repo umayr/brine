@@ -67,10 +67,14 @@ function themeHarness(initial = {}, { dark = false, failReads = false, failWrite
   const listeners = {};
   const docListeners = {};
   const controls = {
-    'theme-select': {}, 'density-select': {},
     'preference-storage-warning': {}, 'preference-feedback': {},
   };
   const radios = ['sage', 'glacier', 'lilac', 'sand', 'rose', 'graphite'].map(value => ({ value }));
+  const prefs = [['theme', 'system'], ['theme', 'light'], ['theme', 'dark'], ['density', 'comfortable'], ['density', 'compact']].map(([property, value]) => {
+    const button = { dataset: { pref: `${property}:${value}` }, pressed: 'false', setAttribute(name, next) { if (name === 'aria-pressed') button.pressed = next; } };
+    return button;
+  });
+  const pressed = property => prefs.filter(b => b.pressed === 'true' && b.dataset.pref.startsWith(property + ':')).map(b => b.dataset.pref.split(':')[1]);
   const root = { dataset: {}, style: {} };
   const storage = {
     getItem(key) { if (failReads) throw new Error('storage disabled'); return values.get(key) ?? null; },
@@ -88,14 +92,14 @@ function themeHarness(initial = {}, { dark = false, failReads = false, failWrite
   const document = {
     documentElement: root,
     getElementById: id => controls[id] || null,
-    querySelectorAll: () => radios,
+    querySelectorAll: selector => (selector === '[data-pref]' ? prefs : radios),
     addEventListener(type, callback) { docListeners[type] = callback; },
   };
   vm.runInNewContext(read('internal/web/static/theme.js'), {
     window, document, localStorage: storage,
     CustomEvent: class { constructor(type, options) { this.type = type; this.detail = options.detail; } },
   });
-  return { window, root, controls, radios, values, storage, listeners, docListeners, events, media,
+  return { window, root, controls, radios, prefs, pressed, values, storage, listeners, docListeners, events, media,
     systemChange(value) { media.matches = value; mediaChanged(); } };
 }
 
@@ -104,7 +108,7 @@ test('appearance migrates legacy themes and validates stored preferences', () =>
   assert.equal(themeHarness({ theme: 'corporate' }).root.dataset.theme, 'light');
   const h = themeHarness({ theme: 'invalid', 'brine-accent': 'invalid', 'brine-density': 'invalid' }, { dark: true });
   assert.deepEqual(h.root.dataset, { theme: 'dark', accent: 'sage', density: 'comfortable' });
-  assert.equal(h.controls['theme-select'].value, 'system');
+  assert.deepEqual(h.pressed('theme'), ['system']);
   h.systemChange(false);
   assert.equal(h.root.dataset.theme, 'light');
   h.window.setBrineTheme('dark');
@@ -118,8 +122,10 @@ test('appearance migrates legacy themes and validates stored preferences', () =>
 
 test('appearance updates controls, persists selections and resets only owned keys', () => {
   const h = themeHarness({ draft: 'unsaved source' });
-  h.docListeners.change({ target: { id: 'theme-select', value: 'light' } });
-  h.docListeners.change({ target: { id: 'density-select', value: 'compact' } });
+  const choose = pref => h.docListeners.click({ target: { closest: selector => (selector === 'button[data-pref]' ? h.prefs.find(b => b.dataset.pref === pref) : null) } });
+  choose('theme:light');
+  choose('density:compact');
+  assert.deepEqual([h.pressed('theme'), h.pressed('density')], [['light'], ['compact']]);
   h.docListeners.change({ target: { value: 'rose', matches: () => true } });
   assert.deepEqual(h.root.dataset, { theme: 'light', accent: 'rose', density: 'compact' });
   assert.equal(h.values.get('brine-accent'), 'rose');
@@ -128,7 +134,7 @@ test('appearance updates controls, persists selections and resets only owned key
   assert.deepEqual(h.radios.filter(r => r.checked).map(r => r.value), ['rose']);
   assert.equal(h.events.at(-1).type, 'brine:theme');
   assert.equal(h.events.at(-1).detail.density, 'compact');
-  h.docListeners.click({ target: { closest: () => true } });
+  h.docListeners.click({ target: { closest: selector => (selector === '[data-reset-appearance]' ? {} : null) } });
   assert.deepEqual([...h.values], [['draft', 'unsaved source']]);
   assert.deepEqual(h.root.dataset, { theme: 'light', accent: 'sage', density: 'comfortable' });
   assert.match(h.controls['preference-feedback'].textContent, /reset/);
@@ -148,7 +154,7 @@ test('appearance synchronizes local storage and system changes but ignores sessi
   h.listeners.storage({ key: null, storageArea: h.storage });
   h.systemChange(true);
   assert.deepEqual(h.root.dataset, { theme: 'dark', accent: 'sage', density: 'comfortable' });
-  assert.equal(h.controls['theme-select'].value, 'system');
+  assert.deepEqual(h.pressed('theme'), ['system']);
 });
 
 test('appearance still works in memory when storage reads or writes fail', () => {

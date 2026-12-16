@@ -95,6 +95,23 @@ document.addEventListener('htmx:afterSwap', () => {
   else selectedKey = '';
 });
 
+// Static lists (Snippets, Networks & volumes): <input data-filter data-filter-rows="#container"
+// data-filter-empty="#message"> hides the container's [data-row] rows that do not contain the text.
+for (const input of $$('input[data-filter][data-filter-rows]')) {
+  const scope = $(input.dataset.filterRows);
+  const empty = input.dataset.filterEmpty && $(input.dataset.filterEmpty);
+  if (!scope) continue;
+  input.addEventListener('input', () => {
+    const query = input.value.trim().toLowerCase();
+    let shown = 0;
+    for (const row of $$('[data-row]', scope)) {
+      row.hidden = Boolean(query) && !row.textContent.toLowerCase().includes(query);
+      if (!row.hidden) shown += 1;
+    }
+    if (empty) empty.hidden = !query || shown > 0;
+  });
+}
+
 // ---------------------------------------------------------------- page actions
 
 const enabled = el => !el.disabled && el.getAttribute('aria-disabled') !== 'true';

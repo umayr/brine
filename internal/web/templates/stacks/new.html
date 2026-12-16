@@ -1,95 +1,61 @@
 {{template "layout.html" .}}
 
 {{define "title"}}New Stack — Brine{{end}}
-{{define "header"}}New Stack{{end}}
+{{define "header"}}{{end}}
 
 {{define "content"}}
-  <header class="index-heading"><div><span class="section-code">01 / NEW STACK</span><h1>New stack</h1><p>Start from local Pkl files or a Git repository.</p></div></header>
+{{template "ui/crumbs" (dict "Items" (crumbs "Stacks" "/stacks" "New stack" ""))}}
+<div class="ui-head"><h1 class="ui-head-title">New stack</h1></div>
 
-  <!-- Source type selector -->
-  <div id="source-selector" class="ui-panel p-4 mb-4">
-    <div class="flex gap-2" role="group" aria-label="Stack source">
-      <button type="button" onclick="setSource('local')"
-        id="tab-local" aria-pressed="true" class="source-tab ui-button ui-button-sm ui-button-primary gap-1.5" data-source="local">
-        <i data-lucide="file-code" class="w-3.5 h-3.5"></i>
-        Local
-      </button>
-      <button type="button" onclick="setSource('git')"
-        id="tab-git" aria-pressed="false" class="source-tab ui-button ui-button-sm ui-button-ghost gap-1.5" data-source="git">
-        <i data-lucide="git-branch" class="w-3.5 h-3.5"></i>
-        Git
-      </button>
-    </div>
+<div id="source-selector" class="ui-form">
+  <span id="source-label" class="ui-form-label">Start from</span>
+  <div class="ui-seg" role="group" aria-labelledby="source-label">
+    <button type="button" onclick="setSource('local')" id="tab-local" aria-pressed="true" data-source="local">Local</button>
+    <button type="button" onclick="setSource('git')" id="tab-git" aria-pressed="false" data-source="git">Git</button>
   </div>
+  <p class="ui-form-hint" id="source-hint">Local files are written to a new workspace. Git clones a repository and keeps its files with the repository.</p>
+</div>
 
-  <!-- ── Local form (editor-style layout) ─────────────────────────── -->
-  <div id="form-local">
-    <form hx-post="/web/stacks" hx-target="#local-result" hx-swap="innerHTML" hx-sync="#source-selector:drop" hx-disabled-elt="[data-create-submit]"
-      hx-on::before-request="document.getElementById('local-result').textContent = 'Creating stack…'"
-      hx-on::send-error="document.getElementById('local-result').textContent = 'Creation could not be confirmed. Inspect stack inventory and any partial files before retrying.'"
-      hx-on::response-error="document.getElementById('local-result').textContent = 'Creation could not be confirmed. Inspect stack inventory and any partial files before retrying.'">
+<!-- Local form (editor-style layout) -->
+<div id="form-local">
+  <form hx-post="/web/stacks" hx-target="#local-result" hx-swap="innerHTML" hx-sync="#source-selector:drop" hx-disabled-elt="[data-create-submit]"
+    hx-on::before-request="document.getElementById('local-result').textContent = 'Creating stack…'"
+    hx-on::send-error="document.getElementById('local-result').textContent = 'Creation could not be confirmed. Inspect stack inventory and any partial files before retrying.'"
+    hx-on::response-error="document.getElementById('local-result').textContent = 'Creation could not be confirmed. Inspect stack inventory and any partial files before retrying.'">
 
-      <!-- Name + runtime bar -->
-      <div class="ui-panel p-4 mb-4">
-        <div class="grid grid-cols-1 sm:grid-cols-2 gap-4">
-          <div class="ui-field">
-            <label class="ui-label" for="local-stack-name"><span class="ui-label-text">Stack name</span></label>
-            <input id="local-stack-name" type="text" name="name" class="ui-input font-mono"
-              placeholder="my-app" required pattern="[a-zA-Z0-9_-]+" />
-          </div>
-          <div class="rounded-lg border border-line bg-canvas/40 px-4 py-3">
-            <div class="field-label mb-1">Runtime engine</div>
-            <div class="flex items-center gap-2">
-              <span class="ui-status ui-status-neutral ui-status-sm font-mono">{{.RuntimeEngine}}</span>
-              <span class="text-xs text-dim">selected when Brine started</span>
-            </div>
-          </div>
-        </div>
-        <div id="local-engine-warning" class="ui-notice ui-notice-warning mt-4 hidden items-start">
-          <div>
-            <div class="font-semibold">Engine mismatch</div>
-            <div class="text-sm" id="local-engine-warning-text"></div>
-          </div>
-        </div>
+    <div class="ui-form">
+      <label for="local-stack-name">Stack name</label>
+      <input id="local-stack-name" type="text" name="name" class="ui-input font-mono" placeholder="my-app" required pattern="[a-zA-Z0-9_-]+">
+      <span class="ui-form-label">Runtime engine</span>
+      <span class="nf-engine">{{template "ui/badge" (dict "Tone" "neutral" "Label" .RuntimeEngine "Plain" true)}}<span class="set-note">selected when Brine started</span></span>
+    </div>
+    <div id="local-engine-warning" class="ui-notice ui-notice-warning" hidden>
+      <div>
+        <strong>Engine mismatch</strong>
+        <div id="local-engine-warning-text"></div>
       </div>
+    </div>
 
-      <div class="editor-layout flex gap-4">
+    <div class="nf-layout">
+      <div class="nf-editor">
+        <div class="nf-bar">
+          <div id="nf-tabs" class="nf-tabs" role="group" aria-label="Stack files">
+            <button type="button" class="nf-tab" data-idx="0" aria-pressed="true" aria-controls="nf-panel-0" onclick="nfSwitchTab(0)">compose.pkl</button>
+          </div>
+          <button type="button" id="nf-add-file" class="ui-button ui-button-ghost ui-button-xs ui-button-icon" onclick="showNewFileInput()" title="Add file" aria-label="Add file" aria-expanded="false" aria-controls="nf-add-row">{{icon "plus"}}</button>
+        </div>
 
-        <!-- Editor panel -->
-        <div class="flex-1 min-w-0">
-          <div class="ui-panel overflow-hidden">
+        <div id="nf-add-row" class="nf-add-row" hidden onkeydown="if(event.key==='Escape'){event.preventDefault();nfCancelAdd()}">
+          <input aria-label="New filename" type="text" id="nf-new-name" class="ui-input ui-input-xs font-mono" placeholder="shared.pkl" onkeydown="if(event.key==='Enter'){event.preventDefault();nfConfirmAdd()}">
+          <button type="button" onclick="nfConfirmAdd()" class="ui-button ui-button-primary ui-button-xs">Add</button>
+          <button type="button" onclick="nfCancelAdd()" class="ui-button ui-button-ghost ui-button-xs">Cancel</button>
+        </div>
 
-            <!-- Tab strip -->
-            <div class="flex items-center bg-canvas/60 border-b border-line px-2 pt-2 gap-1 overflow-x-auto">
-              <div id="nf-tabs" class="flex items-center gap-1" role="group" aria-label="Stack files">
-                <button type="button" class="nf-tab px-3 py-1.5 text-xs font-mono rounded-t-md whitespace-nowrap transition-colors bg-panel text-foreground font-semibold border border-b-panel border-line" data-idx="0" aria-pressed="true" aria-controls="nf-panel-0" onclick="nfSwitchTab(0)">
-                  <span class="w-1 h-1 rounded-full bg-accent inline-block mr-1 mb-0.5"></span>compose.pkl
-                </button>
-              </div>
-              <button type="button" id="nf-add-file"
-                class="ml-0.5 px-2 py-1.5 text-dim hover:text-foreground rounded-t-md transition-colors"
-                onclick="showNewFileInput()"
-                title="Add file" aria-label="Add file" aria-expanded="false" aria-controls="nf-add-row"
-              ><i data-lucide="plus" class="w-3.5 h-3.5"></i></button>
-            </div>
-
-            <!-- Inline add-file input -->
-            <div id="nf-add-row" class="hidden flex flex-wrap items-center gap-2 px-3 py-2 border-b border-line bg-canvas/60"
-                onkeydown="if(event.key==='Escape'){event.preventDefault();nfCancelAdd()}">
-              <input aria-label="New filename" type="text" id="nf-new-name" class="ui-input ui-input-xs font-mono w-40"
-                placeholder="shared.pkl" onkeydown="if(event.key==='Enter'){event.preventDefault();nfConfirmAdd()}" />
-              <button type="button" onclick="nfConfirmAdd()" class="ui-button ui-button-primary ui-button-xs">Add</button>
-              <button type="button" onclick="nfCancelAdd()" class="ui-button ui-button-ghost ui-button-xs">Cancel</button>
-            </div>
-
-            <!-- File panels -->
-            <div id="nf-panels" class="p-4 space-y-3">
-              <div id="nf-panel-0" class="nf-panel" data-idx="0">
-                <input type="hidden" name="filename" value="compose.pkl" />
-                <textarea aria-label="Contents of compose.pkl" name="filecontent"
-                  class="ui-textarea font-mono text-sm w-full resize-y"
-                  style="min-height: var(--editor-new-min-height);"
-                  placeholder='amends "package://pkg.ushd.ca/dill@0.22.0#/dill.pkl"
+        <div id="nf-panels" class="nf-panels">
+          <div id="nf-panel-0" class="nf-panel" data-idx="0">
+            <input type="hidden" name="filename" value="compose.pkl">
+            <textarea aria-label="Contents of compose.pkl" name="filecontent" class="ui-textarea font-mono nf-textarea" style="min-height: var(--editor-new-min-height);"
+              placeholder='amends "package://pkg.ushd.ca/dill@0.22.0#/dill.pkl"
 
 config {
   name   = "my-app"
@@ -103,159 +69,95 @@ config {
     }
   }
 }' required>{{.DefaultPkl}}</textarea>
-              </div>
-            </div>
-
-            <!-- Toolbar -->
-            <div class="px-4 pb-4 flex flex-wrap items-center gap-2">
-              <button type="submit" data-create-submit class="ui-button ui-button-primary ui-button-sm gap-1.5">
-                <i data-lucide="layers" class="w-3.5 h-3.5"></i>
-                Create stack
-              </button>
-              <a href="/stacks" class="ui-button ui-button-ghost ui-button-sm">Cancel</a>
-              <div id="local-result" class="w-full" role="status" aria-live="polite"></div>
-            </div>
-
           </div>
         </div>
 
-        <!-- Snippet sidebar -->
-        <div class="editor-snippets w-64 shrink-0">
-          <div class="ui-panel sticky top-4">
-            <div class="flex items-center justify-between px-4 py-3 border-b border-line">
-              <h3 class="text-sm font-semibold">Snippets</h3>
-              <a href="/recipes/new" class="ui-button ui-button-ghost ui-button-xs" title="New snippet" aria-label="New snippet">
-                <i data-lucide="plus" class="w-3.5 h-3.5"></i>
-              </a>
-            </div>
-            <div class="divide-y divide-line max-h-[calc(100vh-16rem)] overflow-y-auto">
-              {{if .Snippets}}
-              {{range $cat, $snippets := .Snippets}}
-              <div>
-                <div class="px-4 py-2 text-xs font-semibold text-dim uppercase tracking-wider">{{$cat}}</div>
-                {{range $snippets}}
-                <div class="px-4 py-2.5 hover:bg-canvas/50 group cursor-default">
-                  <div class="flex items-start justify-between gap-2">
-                    <div class="min-w-0">
-                      <div class="text-sm font-medium truncate">{{.Name}}</div>
-                      {{if .Description}}<div class="text-xs text-dim truncate mt-0.5">{{.Description}}</div>{{end}}
-                    </div>
-                    <button
-                      type="button"
-                      class="ui-button ui-button-ghost ui-button-xs shrink-0"
-                      onclick="nfInsertSnippet('{{.Slug}}')"
-                      title="Insert at cursor" aria-label="Insert {{.Name}} at cursor"
-                    >
-                      <i data-lucide="corner-down-left" class="w-3.5 h-3.5"></i>
-                    </button>
-                  </div>
-                </div>
-                {{end}}
-              </div>
-              {{end}}
-              {{else}}
-              <div class="px-4 py-8 text-center">
-                <i data-lucide="braces" class="w-6 h-6 mx-auto mb-2 text-dim"></i>
-                <p class="text-xs text-dim">No snippets yet.</p>
-                <a href="/recipes/new" class="underline-offset-2 hover:underline text-xs mt-1 inline-block">Create one</a>
-              </div>
-              {{end}}
-            </div>
-          </div>
-        </div>
-
-      </div>
-    </form>
-  </div>
-
-  <!-- ── Git form ──────────────────────────────────────────────────── -->
-  <div id="form-git" class="hidden">
-    <div class="ui-panel p-6">
-      <form hx-post="/web/stacks/git" hx-target="#git-result" hx-swap="innerHTML" hx-sync="#source-selector:drop" hx-disabled-elt="[data-create-submit]" class="space-y-5"
-        hx-on::before-request="document.getElementById('git-result').textContent = 'Cloning and creating stack…'"
-        hx-on::send-error="document.getElementById('git-result').textContent = 'Creation could not be confirmed. Inspect stack inventory and any partial files before retrying.'"
-        hx-on::response-error="document.getElementById('git-result').textContent = 'Creation could not be confirmed. Inspect stack inventory and any partial files before retrying.'">
-
-        <div class="grid grid-cols-1 sm:grid-cols-2 gap-4">
-          <div class="ui-field">
-            <label class="ui-label" for="git-stack-name"><span class="ui-label-text">Stack name</span></label>
-            <input id="git-stack-name" type="text" name="name" class="ui-input font-mono"
-              placeholder="my-app" required pattern="[a-zA-Z0-9_-]+" />
-          </div>
-          <div class="rounded-lg border border-line bg-canvas/40 px-4 py-3">
-            <div class="field-label mb-1">Runtime engine</div>
-            <div class="flex items-center gap-2">
-              <span class="ui-status ui-status-neutral ui-status-sm font-mono">{{.RuntimeEngine}}</span>
-              <span class="text-xs text-dim">selected when Brine started</span>
-            </div>
-          </div>
-        </div>
-
-        <div class="ui-field">
-          <label class="ui-label" for="git-url"><span class="ui-label-text">Git URL</span></label>
-          <input id="git-url" type="text" name="git_url" class="ui-input font-mono"
-            placeholder="https://github.com/org/infra.git" required />
-        </div>
-        <div class="grid grid-cols-1 sm:grid-cols-2 gap-4">
-          <div class="ui-field">
-            <label class="ui-label" for="git-branch"><span class="ui-label-text">Branch</span></label>
-            <input id="git-branch" type="text" name="git_branch" class="ui-input font-mono" value="main" />
-          </div>
-          <div class="ui-field">
-            <label class="ui-label" for="git-folder">
-              <span class="ui-label-text">Folder</span>
-              <span class="ui-label-hint text-muted">optional — for mono-repos</span>
-            </label>
-            <input id="git-folder" type="text" name="git_folder" class="ui-input font-mono"
-              placeholder="stacks/web-app" />
-          </div>
-        </div>
-        <div class="ui-field">
-          <label class="ui-label" for="git-entrypoint">
-            <span class="ui-label-text">Entrypoint file</span>
-            <span class="ui-label-hint text-muted">default: compose.pkl</span>
-          </label>
-          <input id="git-entrypoint" type="text" name="git_entrypoint" class="ui-input font-mono"
-            placeholder="compose.pkl" />
-        </div>
-
-        <div class="ui-divider text-xs text-dim">Options</div>
-        <div class="space-y-3">
-          <label class="flex items-start gap-3 cursor-pointer">
-            <input type="checkbox" name="git_read_only" class="ui-checkbox ui-checkbox-accent mt-0.5" />
-            <div>
-              <div class="text-sm font-medium">Read-only</div>
-              <div class="text-xs text-muted">Brine will not allow editing files or pushing changes.</div>
-            </div>
-          </label>
-          <label class="flex items-start gap-3 cursor-pointer">
-            <input type="checkbox" name="git_auto_deploy" class="ui-checkbox ui-checkbox-accent mt-0.5"
-              onchange="document.getElementById('poll-row').classList.toggle('hidden', !this.checked)" />
-            <div>
-              <div class="text-sm font-medium">Auto-deploy</div>
-              <div class="text-xs text-muted">Save this preference for later. Local Git auto-deploy is paused; pull, review, and deploy manually.</div>
-            </div>
-          </label>
-          <div id="poll-row" class="pl-9 hidden">
-            <div class="ui-field max-w-xs">
-              <label class="ui-label" for="git-poll"><span class="ui-label-text text-xs">Poll interval</span></label>
-              <input id="git-poll" type="text" name="git_poll_interval" class="ui-input ui-input-sm font-mono"
-                value="5m" placeholder="5m" />
-            </div>
-          </div>
-        </div>
-
-        <div class="flex items-center gap-3 pt-2">
-          <button type="submit" data-create-submit class="ui-button ui-button-primary gap-1.5">
-            <i data-lucide="git-branch" class="w-3.5 h-3.5"></i>
-            Clone &amp; create
-          </button>
+        <div class="nf-actions">
+          <button type="submit" data-create-submit class="ui-button ui-button-primary">{{icon "layers"}}<span>Create stack</span></button>
           <a href="/stacks" class="ui-button ui-button-ghost">Cancel</a>
+          <div id="local-result" class="nf-result" role="status" aria-live="polite"></div>
         </div>
-        <div id="git-result" role="status" aria-live="polite"></div>
-      </form>
+      </div>
+
+      <aside class="nf-snippets" aria-label="Snippets">
+        <div class="nf-snippets-head">
+          <h2 class="ui-section-title">Snippets</h2>
+          <a href="/recipes/new" class="ui-button ui-button-ghost ui-button-xs ui-button-icon" title="New snippet" aria-label="New snippet">{{icon "plus"}}</a>
+        </div>
+        <div class="nf-snippets-list">
+          {{if .Snippets}}
+          {{range $cat, $snippets := .Snippets}}
+          <div class="nf-snippet-group">
+            <div class="nf-snippet-cat">{{$cat}}</div>
+            {{range $snippets}}
+            <div class="nf-snippet">
+              <div class="nf-snippet-text">
+                <div class="ui-cell-name">{{.Name}}</div>
+                {{if .Description}}<div class="ui-cell-sub">{{.Description}}</div>{{end}}
+              </div>
+              <button type="button" class="ui-button ui-button-ghost ui-button-xs ui-button-icon" onclick="nfInsertSnippet('{{.Slug}}')" title="Insert at cursor" aria-label="Insert {{.Name}} at cursor">{{icon "corner-down-left"}}</button>
+            </div>
+            {{end}}
+          </div>
+          {{end}}
+          {{else}}
+          <div class="nf-snippet-empty">
+            <p class="set-note">No snippets yet.</p>
+            <a href="/recipes/new">Create one</a>
+          </div>
+          {{end}}
+        </div>
+      </aside>
     </div>
-  </div>
+  </form>
+</div>
+
+<!-- Git form -->
+<div id="form-git" hidden>
+  <form hx-post="/web/stacks/git" hx-target="#git-result" hx-swap="innerHTML" hx-sync="#source-selector:drop" hx-disabled-elt="[data-create-submit]"
+    hx-on::before-request="document.getElementById('git-result').textContent = 'Cloning and creating stack…'"
+    hx-on::send-error="document.getElementById('git-result').textContent = 'Creation could not be confirmed. Inspect stack inventory and any partial files before retrying.'"
+    hx-on::response-error="document.getElementById('git-result').textContent = 'Creation could not be confirmed. Inspect stack inventory and any partial files before retrying.'">
+
+    <div class="ui-form">
+      <label for="git-stack-name">Stack name</label>
+      <input id="git-stack-name" type="text" name="name" class="ui-input font-mono" placeholder="my-app" required pattern="[a-zA-Z0-9_-]+">
+      <span class="ui-form-label">Runtime engine</span>
+      <span class="nf-engine">{{template "ui/badge" (dict "Tone" "neutral" "Label" .RuntimeEngine "Plain" true)}}<span class="set-note">selected when Brine started</span></span>
+      <label for="git-url">Git URL</label>
+      <input id="git-url" type="text" name="git_url" class="ui-input font-mono" placeholder="https://github.com/org/infra.git" required>
+      <label for="git-branch">Branch</label>
+      <input id="git-branch" type="text" name="git_branch" class="ui-input font-mono" value="main">
+      <label for="git-folder">Folder</label>
+      <input id="git-folder" type="text" name="git_folder" class="ui-input font-mono" placeholder="stacks/web-app">
+      <p class="ui-form-hint">Optional, for mono-repos.</p>
+      <label for="git-entrypoint">Entrypoint file</label>
+      <input id="git-entrypoint" type="text" name="git_entrypoint" class="ui-input font-mono" placeholder="compose.pkl">
+      <p class="ui-form-hint">Default: compose.pkl.</p>
+    </div>
+
+    <div class="nf-options">
+      <div class="ui-field-row">
+        <div><label for="git-read-only" class="ui-field-row-label">Read-only</label><div class="ui-field-row-desc">Brine will not allow editing files or pushing changes.</div></div>
+        <input type="checkbox" id="git-read-only" name="git_read_only" class="ui-switch">
+      </div>
+      <div class="ui-field-row">
+        <div><label for="git-auto-deploy" class="ui-field-row-label">Auto-deploy</label><div class="ui-field-row-desc">Save this preference for later. Local Git auto-deploy is paused; pull, review, and deploy manually.</div></div>
+        <input type="checkbox" id="git-auto-deploy" name="git_auto_deploy" class="ui-switch" onchange="document.getElementById('poll-row').hidden = !this.checked">
+      </div>
+      <div id="poll-row" class="ui-field-row" hidden>
+        <div><label for="git-poll" class="ui-field-row-label">Poll interval</label></div>
+        <input id="git-poll" type="text" name="git_poll_interval" class="ui-input ui-input-sm font-mono nf-poll" value="5m" placeholder="5m">
+      </div>
+    </div>
+
+    <div class="nf-actions">
+      <button type="submit" data-create-submit class="ui-button ui-button-primary">{{icon "git-branch"}}<span>Clone &amp; create</span></button>
+      <a href="/stacks" class="ui-button ui-button-ghost">Cancel</a>
+    </div>
+    <div id="git-result" role="status" aria-live="polite"></div>
+  </form>
+</div>
 
 <script type="module">
 import { createBrinePklEditor } from '/static/vendor/editor.js';
@@ -283,11 +185,8 @@ document.addEventListener('DOMContentLoaded', () => {
 <script>
 function setSource(src) {
   ['local', 'git'].forEach(s => {
-    document.getElementById('form-' + s).classList.toggle('hidden', s !== src);
-    const tab = document.getElementById('tab-' + s);
-    tab.setAttribute('aria-pressed', String(s === src));
-    tab.classList.toggle('ui-button-primary', s === src);
-    tab.classList.toggle('ui-button-ghost',   s !== src);
+    document.getElementById('form-' + s).hidden = s !== src;
+    document.getElementById('tab-' + s).setAttribute('aria-pressed', String(s === src));
   });
 }
 
@@ -364,9 +263,9 @@ function bindLocalEngineWarning() {
     const declared = declaredPklEngine(compose.value);
     if (declared && declared !== runtimeEngine) {
       warningText.textContent = `This Pkl declares ${declared}, but Brine is running against ${runtimeEngine}. Update config.engine before deploying.`;
-      warning.classList.remove('hidden');
+      warning.hidden = false;
     } else {
-      warning.classList.add('hidden');
+      warning.hidden = true;
     }
   };
 
@@ -379,24 +278,15 @@ function nfSwitchTab(idx) {
   document.querySelectorAll('.nf-tab').forEach(t => {
     const active = parseInt(t.dataset.idx) === idx;
     t.setAttribute('aria-pressed', String(active));
-    t.classList.toggle('bg-panel', active);
-    t.classList.toggle('text-foreground', active);
-    t.classList.toggle('font-semibold', active);
-    t.classList.toggle('border', active);
-    t.classList.toggle('border-b-panel', active);
-    t.classList.toggle('border-line', active);
-    t.classList.toggle('text-muted', !active);
-    t.classList.toggle('hover:text-foreground', !active);
-    t.classList.toggle('hover:bg-panel/50', !active);
   });
   document.querySelectorAll('.nf-panel').forEach(p => {
-    p.classList.toggle('hidden', parseInt(p.dataset.idx) !== idx);
+    p.hidden = parseInt(p.dataset.idx) !== idx;
   });
 }
 
 function showNewFileInput() {
   document.getElementById('nf-add-file').setAttribute('aria-expanded', 'true');
-  document.getElementById('nf-add-row').classList.remove('hidden');
+  document.getElementById('nf-add-row').hidden = false;
   document.getElementById('nf-new-name').focus();
 }
 
@@ -407,7 +297,7 @@ function nfCancelAdd() {
 
 function closeNewFileInput() {
   document.getElementById('nf-add-file').setAttribute('aria-expanded', 'false');
-  document.getElementById('nf-add-row').classList.add('hidden');
+  document.getElementById('nf-add-row').hidden = true;
   document.getElementById('nf-new-name').value = '';
 }
 
@@ -420,17 +310,18 @@ function nfConfirmAdd() {
 
   // Selecting and removing a file are separate keyboard actions.
   const controls = document.createElement('div');
-  controls.className = 'flex items-center';
+  controls.className = 'nf-file';
   const tab = document.createElement('button');
   tab.type = 'button';
-  tab.className = 'nf-tab px-3 py-1.5 text-xs font-mono rounded-t-md whitespace-nowrap transition-colors text-muted hover:text-foreground hover:bg-panel/50';
+  tab.className = 'nf-tab';
+  tab.setAttribute('aria-pressed', 'false');
   tab.dataset.idx = idx;
   tab.setAttribute('aria-controls', `nf-panel-${idx}`);
   tab.onclick = () => nfSwitchTab(idx);
   tab.textContent = name;
   const remove = document.createElement('button');
   remove.type = 'button';
-  remove.className = 'ui-button ui-button-ghost ui-button-xs text-muted hover:text-error';
+  remove.className = 'ui-button ui-button-ghost ui-button-xs nf-remove';
   remove.textContent = '×';
   remove.setAttribute('aria-label', `Remove ${name}`);
   remove.onclick = () => nfRemoveFile(idx, controls);
@@ -440,7 +331,8 @@ function nfConfirmAdd() {
   // Panel
   const panel = document.createElement('div');
   panel.id = `nf-panel-${idx}`;
-  panel.className = 'nf-panel hidden';
+  panel.className = 'nf-panel';
+  panel.hidden = true;
   panel.dataset.idx = idx;
   const fields = BrineUI.createFileFields(document, name);
   panel.append(fields.input, fields.textarea);

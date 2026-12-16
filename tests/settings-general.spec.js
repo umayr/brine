@@ -1,7 +1,7 @@
 const { test, expect } = require('@playwright/test');
 
 test.skip(!process.env.BRINE_CREDENTIAL_FIXTURE_DIR, 'Requires a disposable production credential fixture');
-const root = 'http://127.0.0.1:18085';
+const root = `http://127.0.0.1:${process.env.BRINE_CREDENTIAL_FIXTURE_PORT || 18085}`;
 const original = 'fixture-only-not-a-secret';
 const replacement = 'fixture-updated-password';
 const originalToken = 'fixture-only-token';
