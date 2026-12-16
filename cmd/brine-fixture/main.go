@@ -43,6 +43,7 @@ func main() {
 	syntheticStaging := flag.Bool("synthetic-staging", false, "enable disposable fake local snapshot staging fixture")
 	syntheticWebhooks := flag.Bool("synthetic-webhooks", false, "enable disposable webhook management fixture; never sends HTTP or runs actions")
 	syntheticSecrets := flag.Bool("synthetic-secrets", false, "enable reference-only broker UI fixtures; requires --auth; never acquires values or deploys")
+	bigStack := flag.Bool("synthetic-big-stack", false, "add a synthetic 46-container stack with failing containers and a failed single-container stack")
 	scenario := flag.String("scenario", "", "inventory scenario: clear, busy, unavailable or many (default: the standard four containers)")
 	flag.Parse()
 	if *syntheticSecrets && !*withAuth {
@@ -71,6 +72,16 @@ func main() {
 			log.Fatal(err)
 		}
 	}
+	var bigContainers []engine.ContainerInfo
+	if *bigStack {
+		for _, name := range []string{"ingest", "sandbox"} {
+			pkl := fmt.Sprintf("amends \"package://pkg.ushd.ca/dill@0.22.0#/dill.pkl\"\n\nconfig {\n  name = %q\n  engine = \"docker\"\n}\n", name)
+			if _, err := st.Create(name, pkl); err != nil {
+				log.Fatal(err)
+			}
+		}
+		bigContainers = syntheticBigStack()
+	}
 	// Existing local nested module for editor browsing checks.
 	moduleDir := filepath.Join(dir, "stacks", "observability", "modules")
 	if err := os.Mkdir(moduleDir, 0700); err != nil {
@@ -84,7 +95,7 @@ func main() {
 		log.Fatal(err)
 	}
 	fixtureStacks := &fixtureStore{StackStore: st, LocalEditorWorkspace: st}
-	eng := &fixtureEngine{scenario: *scenario}
+	eng := &fixtureEngine{scenario: *scenario, extra: bigContainers}
 	// Serve one populated stack inventory through the real read-only handler.
 	// The stub cannot invoke Dill or contact an engine; all other invocations fail.
 	homepage, err := st.Get("homepage")
@@ -92,9 +103,29 @@ func main() {
 		log.Fatal(err)
 	}
 	stub := filepath.Join(dir, "fixture-dill")
+	ingestJSON := filepath.Join(dir, "ingest-ps.json")
+	if *bigStack {
+		var ps []map[string]any
+		for _, c := range bigContainers {
+			if c.Stack == "ingest" {
+				ps = append(ps, map[string]any{"id": c.ID, "name": c.Name, "state": c.State, "status": c.Status, "image": c.Image, "ports": c.Ports})
+			}
+		}
+		raw, err := json.Marshal(ps)
+		if err != nil {
+			log.Fatal(err)
+		}
+		if err := os.WriteFile(ingestJSON, raw, 0600); err != nil {
+			log.Fatal(err)
+		}
+	}
 	if err := os.WriteFile(stub, []byte(`#!/bin/sh
-[ "$4" = homepage ] && [ "${9}" = ps ] || exit 1
-printf '%s\n' '[{"id":"fixture-web","name":"fixture-web","state":"running"},{"id":"fixture-worker","name":"fixture-worker","state":"exited"}]'
+[ "${9}" = ps ] || exit 1
+case "$4" in
+homepage) printf '%s\n' '[{"id":"fixture-web","name":"fixture-web","state":"running"},{"id":"fixture-worker","name":"fixture-worker","state":"exited"}]';;
+ingest) [ -f '`+ingestJSON+`' ] && cat '`+ingestJSON+`' || exit 1;;
+*) exit 1;;
+esac
 `), 0700); err != nil {
 		log.Fatal(err)
 	}
@@ -104,6 +135,11 @@ printf '%s\n' '[{"id":"fixture-web","name":"fixture-web","state":"running"},{"id
 	runner.ResolveStack = func(path string) (string, error) {
 		if path == homepage.PklPath {
 			return "homepage", nil
+		}
+		if *bigStack {
+			if ingest, err := st.Get("ingest"); err == nil && path == ingest.PklPath {
+				return "ingest", nil
+			}
 		}
 		return "", fmt.Errorf("no synthetic inventory for this stack")
 	}
@@ -271,7 +307,44 @@ func (s *fixtureStore) List() ([]*store.Stack, error) {
 	return stacks, err
 }
 
-type fixtureEngine struct{ scenario string }
+type fixtureEngine struct {
+	scenario string
+	extra    []engine.ContainerInfo
+}
+
+// syntheticBigStack returns a 46-container "ingest" stack (some failing) and a "sandbox"
+// stack whose only container exited with an error.
+func syntheticBigStack() []engine.ContainerInfo {
+	var out []engine.ContainerInfo
+	add := func(stack, service string, n int, image string, state, status string) {
+		for i := 1; i <= n; i++ {
+			name := fmt.Sprintf("%s-%s-%d", stack, service, i)
+			out = append(out, engine.ContainerInfo{
+				ID: fmt.Sprintf("%02x%030x", len(out)+16, len(out)+1), Name: name, Image: image, State: state, Status: status,
+				Stack: stack, Labels: map[string]string{"dill.stack": stack, "dill.service": service},
+			})
+		}
+	}
+	add("ingest", "worker", 28, "registry.example.test/worker:2.4", "running", "Up 3 hours")
+	add("ingest", "worker", 1, "registry.example.test/worker:2.4", "exited", "Exited (1) 12 minutes ago")
+	add("ingest", "worker", 1, "registry.example.test/worker:2.4", "restarting", "Restarting (137) 8 seconds ago")
+	add("ingest", "api", 6, "registry.example.test/api:2.4", "running", "Up 3 hours")
+	add("ingest", "scheduler", 1, "registry.example.test/scheduler:2.4", "running", "Up 3 hours")
+	add("ingest", "proxy", 2, "nginx:1.27", "running", "Up 3 hours")
+	add("ingest", "redis", 1, "redis:7", "running", "Up 3 hours")
+	add("ingest", "db", 1, "postgres:17", "running", "Up 3 hours")
+	add("ingest", "migrate", 1, "registry.example.test/api:2.4", "exited", "Exited (0) 3 hours ago")
+	add("ingest", "exporter", 4, "prom/node-exporter:v1.8", "running", "Up 3 hours")
+	add("sandbox", "db", 1, "postgres:17", "exited", "Exited (1) 40 minutes ago")
+	// Distinct, stable worker names after the exited/restarting copies above.
+	seen := map[string]int{}
+	for i := range out {
+		key := out[i].Stack + out[i].Labels["dill.service"]
+		seen[key]++
+		out[i].Name = fmt.Sprintf("%s-%s-%d", out[i].Stack, out[i].Labels["dill.service"], seen[key])
+	}
+	return out
+}
 
 var containers = []engine.ContainerInfo{
 	{ID: "a1111111111111111111111111111111", Name: "grafana", Image: "grafana/grafana:11.4", State: "running", Status: "Up 3 days", Ports: []string{"3000:3000"}, Stack: "observability", Labels: map[string]string{"dill.stack": "observability"}},
@@ -327,14 +400,19 @@ func scenarioContainers(scenario string) []engine.ContainerInfo {
 	return containers
 }
 
+// all is the scenario inventory plus any synthetic big-stack containers.
+func (f *fixtureEngine) all() []engine.ContainerInfo {
+	return append(append([]engine.ContainerInfo(nil), scenarioContainers(f.scenario)...), f.extra...)
+}
+
 func (f *fixtureEngine) ListContainers(context.Context) ([]engine.ContainerInfo, error) {
 	if f.scenario == "unavailable" {
 		return nil, fmt.Errorf("fixture engine unavailable")
 	}
-	return scenarioContainers(f.scenario), nil
+	return f.all(), nil
 }
 func (f *fixtureEngine) InspectContainer(_ context.Context, id string) (*engine.ContainerInfo, error) {
-	for _, c := range scenarioContainers(f.scenario) {
+	for _, c := range f.all() {
 		if c.ID == id || c.Name == id {
 			switch c.Name {
 			case "grafana":

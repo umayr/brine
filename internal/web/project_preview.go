@@ -24,7 +24,7 @@ type previewData struct {
 }
 
 var projectPreviewTemplate = template.Must(template.New("preview").Parse(`
-<div role="status" class="space-y-2">
+<div role="status" class="stack-flow">
   <p>Read-only preview: {{len .Files}} regular files, {{.Total}} bytes total. Entrypoint: <code>{{.Entrypoint}}</code>.</p>
   {{if .Unsupported}}<p role="alert">Transfer unsupported: this project is incompatible with the provisional Dill snapshot receiver. Rename or adjust incompatible files before any future review or transfer.</p>{{end}}
   <p>Dill staging compatibility is a versioned provisional contract, including the encoded upload size limit, and must be revalidated by the server. This preview does not authorize or transfer anything.</p>

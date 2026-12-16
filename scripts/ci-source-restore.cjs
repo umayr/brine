@@ -61,7 +61,7 @@ async function main(){
   assert.match(fs.readFileSync(slot,'utf8'),/edited-B/);
   await btn('Restore').click();await btn('Review restore from r1').click();
   await btn('Show diff').click();
-  await expect(page.locator('.source-diff .source-line-remove').filter({hasText:'edited-B'})).toBeVisible();
+  await expect(page.locator('.ui-diff-src .ui-diff-src-remove').filter({hasText:'edited-B'})).toBeVisible();
   const form=await page.locator('form[action$="/history/confirm"]').evaluate(f=>Object.fromEntries(new FormData(f)));
   const confirm=(fields)=>page.request.post(base+history+'/confirm',{form:fields,maxRedirects:0});
   assert.equal((await confirm({...form,_csrf:''})).status(),403);
@@ -85,7 +85,7 @@ async function main(){
   assert.equal(fs.readFileSync(slot,'utf8'),original);
   assert.equal((await confirm(second)).status(),409);
   await btn('View diff for r2').click();
-  await expect(page.locator('.source-diff .source-line-add').filter({hasText:'edited-C'})).toBeVisible();
+  await expect(page.locator('.ui-diff-src .ui-diff-src-add').filter({hasText:'edited-C'})).toBeVisible();
   await expect(page.locator('form[action$="/history/confirm"]')).toHaveCount(0);
   const objects=()=>fs.readdirSync(local('archive')).filter(n=>n.startsWith('source-object-')).length;
   assert.equal(objects(),3);
@@ -99,7 +99,7 @@ async function main(){
   await expect(page.getByText(/insufficient capacity/)).toBeVisible();
   await expect(btn('Restore as new revision')).toHaveCount(0);
   await btn('Show diff').click();
-  await expect(page.locator('.source-line-add').filter({hasText:'edited-C'})).toBeVisible();
+  await expect(page.locator('.ui-diff-src-add').filter({hasText:'edited-C'})).toBeVisible();
   assert.equal(objects(),3);assert.equal(fs.readFileSync(slot,'utf8'),original);
   stop();
   await start(105,1048576);
@@ -129,7 +129,7 @@ async function main(){
   await page.keyboard.insertText('\n// browser-auto-E');
   await btn('Update').click();await page.waitForURL(base+stack);
   await btn('Restore').click();await btn('View diff for r5').click();
-  await expect(page.locator('.source-diff .source-line-add').filter({hasText:'browser-auto-E'})).toBeVisible();
+  await expect(page.locator('.ui-diff-src .ui-diff-src-add').filter({hasText:'browser-auto-E'})).toBeVisible();
   const beforeWarning=fs.readFileSync(slot,'utf8');
   const result=await api('PUT','/api'+stack,{pkl_content:beforeWarning+'\n// token-no-history'});
   assert.equal(result.status,200);assert.equal(result.headers.get('X-Brine-Source-Checkpoint'),'not-retained');
@@ -172,7 +172,7 @@ async function main(){
   await page.goto(base+stack+'?tab=history');
   await expect(page.getByText('r3 ← r1',{exact:true})).toBeVisible();
   await btn('View diff for r5').click();
-  await expect(page.locator('.source-diff .source-line-add').filter({hasText:'browser-auto-E'})).toBeVisible();
+  await expect(page.locator('.ui-diff-src .ui-diff-src-add').filter({hasText:'browser-auto-E'})).toBeVisible();
   assert.deepEqual(fs.readFileSync(local('recovered/data/stacks/'+name+'/compose.pkl')),fs.readFileSync(slot));
   assert.equal(fs.readdirSync(local('recovered/archive')).filter(n=>n.startsWith('source-object-')).length,objects());
   assert.ok(reads>0);assert.equal(writes,0);assert.equal(mutating.length,0);

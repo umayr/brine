@@ -6,12 +6,14 @@ FROM --platform=$BUILDPLATFORM node:22-bookworm-slim AS web
 WORKDIR /src
 COPY package.json package-lock.json tailwind.config.js ./
 COPY scripts/build-icons.mjs ./scripts/build-icons.mjs
-# Tailwind scans templates, UI scripts and Go fragments, not just assets.
+# The CSS and icon builds scan templates, UI scripts and Go fragments, not just assets.
 COPY internal/web ./internal/web
 COPY internal/auth ./internal/auth
+# Fail the image if the stylesheet lost its layer order or the component layer.
 RUN npm ci && npm run build:web \
- && grep -Fq '.flex{display:flex}' internal/web/static/vendor/brine.css \
- && grep -Fq '.space-y-2>' internal/web/static/vendor/brine.css
+ && grep -Fq '@layer legacy,base,components,pages,utilities' internal/web/static/vendor/brine.css \
+ && grep -Fq '.ui-button{' internal/web/static/vendor/brine.css \
+ && grep -Fq '.ui-statebar{' internal/web/static/vendor/brine.css
 
 # --- brine binary -----------------------------------------------------------
 FROM --platform=$BUILDPLATFORM golang:1.26-alpine AS build

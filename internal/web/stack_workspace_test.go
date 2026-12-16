@@ -71,7 +71,7 @@ func TestDeployDisabledReasonIsVisibleAndDescribed(t *testing.T) {
 		"Update config.engine before deploying":                          {Stack: stack, EngineAlignment: engineAlignment{Blocked: true}},
 	} {
 		html := render(data)
-		if !strings.Contains(html, `aria-describedby="deploy-disabled-reason"`) || !strings.Contains(html, `<p id="deploy-disabled-reason" class="desk-action-note">`) || !strings.Contains(html, "Deploy unavailable: "+reason+".") {
+		if !strings.Contains(html, `aria-describedby="deploy-disabled-reason"`) || !strings.Contains(html, `<p id="deploy-disabled-reason" class="ui-action-note">`) || !strings.Contains(html, "Deploy unavailable: "+reason+".") {
 			t.Fatalf("reason %q is not visible helper text linked to Deploy", reason)
 		}
 	}
@@ -92,10 +92,10 @@ func TestGitWorkingTreeStateKeepsRawDetailBehindDisclosure(t *testing.T) {
 		t.Fatal(e)
 	}
 	html := out.String()
-	if !strings.Contains(html, `<div class="font-mono text-xs" data-git-state>Unavailable</div><details class="git-state-detail`) {
+	if !strings.Contains(html, `<div class="stack-mono" data-git-state>Unavailable</div><details class="git-state-detail`) {
 		t.Fatal("working tree headline must be the concise state")
 	}
-	if !strings.Contains(html, "<pre class=\"font-mono whitespace-pre-wrap break-all\">"+raw+"</pre>") {
+	if !strings.Contains(html, "<pre class=\"ui-raw\">"+raw+"</pre>") {
 		t.Fatal("raw git detail must be preserved behind the disclosure")
 	}
 }

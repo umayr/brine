@@ -14,6 +14,8 @@ type localAttemptHistoryRow struct {
 	ID, Action, Actor, Source, ConfiguredEndpoint, InputsTag string
 	Started, Returned, WorkspaceUpdated                      string
 	Outcome                                                  string
+	// Tone (ok|err|unknown) and Label are the short form of Outcome for status lines and tables.
+	Tone, Label string
 }
 
 func (h *Handler) localAttemptPage(w http.ResponseWriter, r *http.Request) {
@@ -71,12 +73,12 @@ func (h *Handler) readLocalAttempts(st *store.Stack) ([]localAttemptHistoryRow, 
 	}
 	out := make([]localAttemptHistoryRow, 0, len(rows))
 	for _, record := range rows {
-		outcome := "Unknown — inspect the original target before retrying"
+		outcome, tone, label := "Unknown — inspect the original target before retrying", "unknown", "outcome unknown"
 		switch record.State {
 		case localattempts.ReturnedOK:
-			outcome = "Returned without an error"
+			outcome, tone, label = "Returned without an error", "ok", "returned"
 		case localattempts.ReturnedError:
-			outcome = "Returned an error — effects may be partial"
+			outcome, tone, label = "Returned an error — effects may be partial", "err", "returned an error"
 		}
 		source := "Workspace"
 		if record.Input.Source == "git" {
@@ -84,7 +86,7 @@ func (h *Handler) readLocalAttempts(st *store.Stack) ([]localAttemptHistoryRow, 
 		}
 		row := localAttemptHistoryRow{
 			ID: record.ID, Action: record.Input.Action, Actor: record.Input.Actor, Source: source,
-			ConfiguredEndpoint: record.Input.TargetDigest, InputsTag: record.Input.InputsTag, Outcome: outcome,
+			ConfiguredEndpoint: record.Input.TargetDigest, InputsTag: record.Input.InputsTag, Outcome: outcome, Tone: tone, Label: label,
 			Started: record.StartedAt.Format(time.RFC3339Nano), WorkspaceUpdated: record.Input.SourceUpdatedAt.Format(time.RFC3339Nano),
 		}
 		if !record.FinishedAt.IsZero() {

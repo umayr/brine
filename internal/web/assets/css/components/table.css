@@ -43,6 +43,12 @@
 .ui-mini-table td { padding: var(--space-1) var(--space-4) var(--space-1) 0; border: 0; white-space: nowrap; }
 .ui-mini-table td:first-child { font-weight: var(--font-weight-medium); }
 
+/* scroll wrapper with a visible focus ring (keyboard scroll), footer line, "more" rows */
+.ui-table-wrap { position: relative; overflow-x: auto; }
+.ui-table-wrap:focus-visible { outline-offset: -2px; }
+.ui-table-foot { margin: var(--space-2) 0 0; color: var(--text-dim); font-size: var(--font-size-sm); }
+.ui-table tr.ui-row-more > td { text-align: center; color: var(--text-dim); }
+
 /* cell helpers */
 .ui-cell-name { font-weight: var(--font-weight-medium); }
 .ui-cell-sub { color: var(--text-dim); font-size: var(--font-size-sm); }

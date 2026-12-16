@@ -1,24 +1,38 @@
-<section class="ui-panel p-5 space-y-3" aria-labelledby="local-attempt-heading">
-  <div class="flex items-center justify-between gap-2">
-    <h2 id="local-attempt-heading" class="font-semibold">Local lifecycle attempts</h2>
-    <button type="button" class="ui-button ui-button-secondary ui-button-sm" hx-get="/web/stacks/{{.Stack}}/local-attempts" hx-target="#stack-local-attempts" hx-sync="#stack-local-attempts:drop">Refresh attempts</button>
+<section class="ui-panel stack-panel stack-flow" aria-labelledby="local-attempt-heading">
+  <div class="stack-section-head">
+    <h2 id="local-attempt-heading" class="stack-panel-title">Local lifecycle attempts</h2>
+    <span class="ui-grow"></span>
+    <button type="button" class="ui-button ui-button-outline ui-button-sm" hx-get="/web/stacks/{{.Stack}}/local-attempts" hx-target="#stack-local-attempts" hx-sync="#stack-local-attempts:drop">{{icon "refresh-cw"}}Refresh attempts</button>
   </div>
-  <p class="text-sm text-muted">Brine’s observations, not Dill receipts or current target health. A recorded input match is not a saved executable plan. A missing terminal observation leaves effects unknown; inspect the original target before retrying.</p>
+  <p class="stack-help">Brine’s observations, not Dill receipts or current target health. A recorded input match is not a saved executable plan. A missing terminal observation leaves effects unknown; inspect the original target before retrying.</p>
   {{if .Unavailable}}<p role="status">Local attempt history unavailable. No outcome can be inferred.</p>
   {{else if not .Rows}}<p>No local lifecycle attempts recorded for this workspace registration.</p>
-  {{else}}<ul class="source-file-list">
-    {{range .Rows}}<li class="py-2">
-      <div><strong>{{.Action}}</strong> · <bdi>{{.Actor}}</bdi> · {{.Outcome}}</div>
-      <div class="text-sm text-muted">{{.Source}} · Local Docker · <time data-relative datetime="{{.Started}}">{{.Started}}</time><span class="exact-time" hidden>{{.Started}}</span></div>
-      <details><summary>Attempt evidence</summary>
-        <dl class="text-sm break-all">
-          <dt>Attempt ID</dt><dd class="font-mono">{{.ID}}</dd>
-          <dt>Configured endpoint fingerprint</dt><dd class="font-mono">{{.ConfiguredEndpoint}}</dd>
-          <dt>Workspace metadata updated</dt><dd><time datetime="{{.WorkspaceUpdated}}">{{.WorkspaceUpdated}}</time></dd>
-          {{if .Returned}}<dt>Terminal observation</dt><dd><time datetime="{{.Returned}}">{{.Returned}}</time></dd>{{end}}
-          {{if .InputsTag}}<dt>Matched Brine-managed inputs</dt><dd class="font-mono">{{.InputsTag}}</dd>{{end}}
+  {{else}}
+  <div class="ui-table-wrap">
+  <table class="ui-table ui-table-cards" aria-label="Local lifecycle attempts">
+    <thead><tr><th>Action</th><th>Outcome</th><th>By</th><th>Source</th><th>Started</th></tr></thead>
+    <tbody>
+    {{range .Rows}}
+    <tr class="ui-row">
+      <td class="ui-cell-name">{{.Action}}</td>
+      <td data-l="">{{template "ui/badge" (dict "Tone" .Tone "Label" .Label)}} <span class="ui-cell-sub">{{.Outcome}}</span></td>
+      <td class="ui-cell-muted" data-l=""><bdi>{{.Actor}}</bdi></td>
+      <td class="ui-cell-muted" data-l="">{{.Source}} · Local Docker</td>
+      <td class="ui-cell-muted" data-l=""><time data-relative datetime="{{.Started}}">{{.Started}}</time><span class="exact-time" hidden>{{.Started}}</span></td>
+    </tr>
+    <tr class="ui-row-expand"><td colspan="5">
+      <details class="stack-help"><summary>Attempt evidence</summary>
+        <dl class="ui-details stack-evidence">
+          <div><dt>Attempt ID</dt><dd class="stack-mono">{{.ID}}</dd></div>
+          <div><dt>Configured endpoint fingerprint</dt><dd class="stack-mono">{{.ConfiguredEndpoint}}</dd></div>
+          <div><dt>Workspace metadata updated</dt><dd><time datetime="{{.WorkspaceUpdated}}">{{.WorkspaceUpdated}}</time></dd></div>
+          {{if .Returned}}<div><dt>Terminal observation</dt><dd><time datetime="{{.Returned}}">{{.Returned}}</time></dd></div>{{end}}
+          {{if .InputsTag}}<div><dt>Matched Brine-managed inputs</dt><dd class="stack-mono">{{.InputsTag}}</dd></div>{{end}}
         </dl>
       </details>
-    </li>{{end}}
-  </ul>{{end}}
+    </td></tr>
+    {{end}}
+    </tbody>
+  </table>
+  </div>{{end}}
 </section>

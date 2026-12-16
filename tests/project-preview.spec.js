@@ -5,8 +5,8 @@ const staging = process.env.BRINE_STAGING_BASE_URL;
 test('ordinary stacks do not show transfer or an empty remote-request panel', async ({ page }) => {
   await page.goto(base+'/stacks/media');
   await expect(page.locator('#project-preview')).toHaveCount(0);
-  await expect(page.locator('.stack-overview')).not.toContainText('Configured only');
-  await expect(page.locator('.stack-overview')).toContainText('Local');
+  await expect(page.locator('.ui-meta')).not.toContainText('Configured only');
+  await expect(page.locator('.ui-meta')).toContainText('Local');
   await page.getByRole('button', { name: 'Restore', exact: true }).click();
   await expect(page.locator('#stack-source-history')).toBeVisible();
   await expect(page.getByRole('heading', { name: 'Remote requests' })).toHaveCount(0);
