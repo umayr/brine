@@ -35,6 +35,7 @@ func (h *Handler) containerDetail(w http.ResponseWriter, r *http.Request) {
 	}
 	h.render(w, r, "containers/detail.html", &containerDetailData{
 		pageData:         pageData{Page: "containers", ParentHref: "/containers"},
+		Crumbs:           []Crumb{{Label: "Containers", Href: "/containers"}, {Label: c.Name}},
 		Container:        c,
 		MetricsAvailable: h.hasContainerMetrics(),
 		ConsoleAvailable: h.localConsole != nil && h.localConsole.ctx.Err() == nil && r.Host == h.localConsole.host && engine.ConsoleCandidate(c),
@@ -49,7 +50,7 @@ func (h *Handler) containerRows(w http.ResponseWriter, r *http.Request) {
 		h.renderPartial(w, r, "container-list-error", err.Error())
 		return
 	}
-	h.renderPartial(w, r, "container-rows", containers)
+	h.renderPartial(w, r, "container-rows", problemsFirst(containers))
 }
 
 // managedContainerAction routes a Dill-associated container's lifecycle action

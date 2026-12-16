@@ -18,34 +18,7 @@
 .desk-crumbs [aria-current] { color: var(--color-text); font-weight: 600; }
 .ops-shell .index-heading { flex-wrap: wrap; margin-block: 0 1.35rem; }
 .ops-shell .index-heading h1, .desk-object-title { font-size: clamp(2.3rem, 5.5vw, 4.75rem); font-weight: 600; letter-spacing: -.065em; line-height: 1.04; overflow-wrap: anywhere; }
-.ops-shell .index-heading p, .desk-dashboard section > p { color: var(--color-muted); font-size: var(--font-size-sm); margin-top: .5rem; }
-.desk-dashboard { display: grid; gap: 1.5rem; min-width: 0; }
-.desk-dashboard .index-heading { margin: 0; }
-.desk-dashboard h2 { font-size: 1.25rem; letter-spacing: -.04em; font-weight: 600; margin-block-end: .3rem; }
-.desk-attention { padding: clamp(12px, 2.2vw, 28px); border-inline-start: 4px solid var(--status-warning); background: var(--desk-wash); }
-.desk-attention-clear { background: var(--desk-surface); border-color: var(--color-accent); }
-.desk-attention header { display: flex; justify-content: space-between; align-items: end; flex-wrap: wrap; gap: 5px 12px; }
-.desk-attention h2 { font-size: clamp(1.45rem, 3vw, 2.5rem); line-height: 1.1; margin: 0; }
-.desk-attention .section-code { margin-bottom: 4px; }
-.desk-attention:not(.desk-attention-clear) .section-code, .desk-attention:not(.desk-attention-clear) header > strong, .desk-dispatch li > span, .desk-signal { color: var(--status-warning); }
-.desk-attention header > strong { font-size: 1.5rem; }
-.desk-attention header small { font-size: .68rem; }
-.desk-dispatch { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 15px clamp(15px, 3vw, 44px); margin: 16px 0 0; }
-.desk-dispatch li { display: grid; grid-template-columns: 16px minmax(0, 1fr); gap: 8px; overflow-wrap: anywhere; }
-.desk-dispatch p { color: var(--color-muted); font-size: var(--font-size-xs); }
-.desk-dispatch .desk-signal, .desk-inventory a > span { font-weight: 600; text-transform: uppercase; letter-spacing: .06em; }
-.ops-shell .desk-alert-action { margin-block-start: 8px; border-color: var(--status-warning); background: var(--status-warning); color: var(--color-bg); }
-.ops-shell .desk-alert-action:hover { text-decoration: underline; color: var(--color-bg); }
-.desk-inventory { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(8rem, 100%), 1fr)); background: var(--desk-surface); }
-.desk-inventory a { display: grid; padding: 12px clamp(8px, 2.4vw, 28px); min-width: 0; overflow-wrap: anywhere; }
-.desk-inventory a > span { color: var(--color-accent); font-size: var(--font-size-xs); }
-.desk-inventory a:hover { background: var(--color-raised); }
-.desk-inventory strong { font-size: clamp(1.35rem, 3.5vw, 2.65rem); letter-spacing: -.08em; }
-.desk-inventory small, .desk-observations dt { color: var(--color-muted); font-size: var(--font-size-xs); }
-.desk-empty { padding: .85rem; background: var(--color-panel); }
-.desk-empty a { color: var(--color-accent); }
-.desk-observations { margin-top: 1.25rem; }
-.desk-observations dl { display: flex; gap: 8px 28px; flex-wrap: wrap; }
+.ops-shell .index-heading p { color: var(--color-muted); font-size: var(--font-size-sm); margin-top: .5rem; }
 .ops-shell .index-table { border-top: 0; }
 .ops-shell .ui-table :is(th, td) { border-color: var(--desk-rule); }
 .ops-shell .index-table tr:has(> th), .ops-shell .index-table tr[id] { height: var(--desk-row); }
@@ -57,7 +30,6 @@
 .desk-object-nav { display: flex; flex-wrap: wrap; gap: 8px 16px; font-size: var(--font-size-sm); }
 .desk-object-nav a { color: var(--color-accent); text-decoration: none; }
 .desk-object-nav a:hover { text-decoration: underline; }
-.ops-shell .index-table .image-tag { display: inline-flex; }
 .desk-inventory-controls, .desk-inventory-footer { display: flex; flex-wrap: wrap; align-items: end; gap: 8px 12px; }
 .desk-inventory-controls { padding: 12px; background: var(--desk-surface); }
 .desk-inventory-controls label { display: grid; gap: 3px; color: var(--color-muted); font-size: var(--font-size-xs); }
@@ -66,7 +38,3 @@
 .desk-inventory-footer { align-items: center; margin-top: 8px; font-size: var(--font-size-xs); }
 .desk-inventory-footer nav { display: flex; flex-wrap: wrap; gap: 4px; }
 .desk-inventory-footer button[aria-disabled="true"] { opacity: .65; cursor: default; }
-@media (max-width: 640px) {
-  .desk-dispatch { grid-template-columns: 1fr; }
-  .desk-inventory { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-}

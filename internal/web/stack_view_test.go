@@ -10,7 +10,7 @@ func ci(name, service, state, status string) engine.ContainerInfo {
 	return engine.ContainerInfo{ID: name, Name: name, State: state, Status: status, Labels: map[string]string{"dill.service": service}}
 }
 
-func TestClassifyContainer(t *testing.T) {
+func TestStackContainerState(t *testing.T) {
 	for _, tc := range []struct {
 		state, status string
 		tone          string
@@ -20,9 +20,10 @@ func TestClassifyContainer(t *testing.T) {
 		{"exited", "Exited (0) 3 hours ago", "neutral", false, false},
 		{"exited", "Exited (1) 3 hours ago", "err", false, true},
 		{"restarting", "Restarting (1) 5 seconds ago", "warn", false, true},
+		{"exited", "Exited", "unknown", false, true},
 		{"", "", "unknown", false, true},
 	} {
-		tone, _, running, problem := classifyContainer(engine.ContainerInfo{State: tc.state, Status: tc.status})
+		tone, _, running, problem := stackContainerState(engine.ContainerInfo{State: tc.state, Status: tc.status})
 		if tone != tc.tone || running != tc.running || problem != tc.prob {
 			t.Errorf("%q %q = %s running=%v problem=%v, want %s %v %v", tc.state, tc.status, tone, running, problem, tc.tone, tc.running, tc.prob)
 		}
@@ -31,7 +32,7 @@ func TestClassifyContainer(t *testing.T) {
 
 func TestClassifyUnhealthyRunningIsAProblem(t *testing.T) {
 	unhealthy := "unhealthy"
-	tone, _, running, problem := classifyContainer(engine.ContainerInfo{State: "running", HealthStatus: &unhealthy})
+	tone, _, running, problem := stackContainerState(engine.ContainerInfo{State: "running", HealthStatus: &unhealthy})
 	if tone != "warn" || !running || !problem {
 		t.Fatalf("unhealthy = %s running=%v problem=%v", tone, running, problem)
 	}
@@ -89,7 +90,7 @@ func TestSummarizeBigStackTopProblemsAndGroups(t *testing.T) {
 	if !s.Big || len(s.TopProblems) != maxTopProblems || s.MoreProblems != 2 {
 		t.Fatalf("big summary: big=%v top=%d more=%d", s.Big, len(s.TopProblems), s.MoreProblems)
 	}
-	groups := groupByService(problemsFirst(s.Containers))
+	groups := groupByService(problemViewsFirst(s.Containers))
 	if len(groups) != 2 || groups[0].Name != "bad" {
 		t.Fatalf("problem group must come first: %+v", groups)
 	}

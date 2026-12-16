@@ -1,8 +1,6 @@
 package web
 
 import (
-	"time"
-
 	"github.com/umayr/brine/internal/engine"
 	"github.com/umayr/brine/internal/store"
 	"github.com/umayr/brine/internal/target"
@@ -40,32 +38,6 @@ func (p *pageData) setAuth(csrf, user string, enabled bool) {
 	p.CSRF = csrf
 	p.User = user
 	p.AuthEnabled = enabled
-}
-
-type dashboardData struct {
-	pageData
-	Stats                 dashboardStats
-	Attention             []dashboardAlert
-	Observations          []dashboardObservation
-	StacksUnavailable     bool
-	ContainersUnavailable bool
-	ImagesUnavailable     bool
-}
-
-type dashboardAlert struct {
-	Label, Subject, Detail, URL, Action string
-}
-
-type dashboardObservation struct {
-	Name string
-	At   time.Time
-}
-
-type dashboardStats struct {
-	Stacks     int
-	Containers int
-	Running    int
-	Images     int
 }
 
 type stackListData struct {
@@ -135,6 +107,7 @@ type containerListData struct {
 
 type containerDetailData struct {
 	pageData
+	Crumbs           []Crumb
 	Container        *engine.ContainerInfo
 	ConsoleAvailable bool
 	MetricsAvailable bool

@@ -1,4 +1,4 @@
-{{if .Changes}}
+{{if or .Changes .Volumes .Networks .Hooks}}
 <section class="stack-plan ui-panel" aria-label="Plan">
   <div class="stack-plan-head">
     <h2 class="ui-section-title">Plan</h2>
@@ -15,6 +15,8 @@
   </div>
   <p class="stack-help stack-plan-note">Plan is a snapshot. Port rows show only the bindings Dill reported; check the engine for additional bindings.</p>
   <div class="ui-diff">
+    {{range .Volumes}}{{template "plan-resource" (dict "Kind" "volume" "Resource" .)}}{{end}}
+    {{range .Networks}}{{template "plan-resource" (dict "Kind" "network" "Resource" .)}}{{end}}
     {{range .Changes}}
     <div class="ui-diff-svc{{if eq .Kind "noop"}} ui-diff-quiet{{end}}">
       <div class="ui-diff-head">
@@ -60,6 +62,12 @@
       </div>
     </div>
     {{end}}
+    {{range .Hooks}}
+    <div class="ui-diff-res">
+      <span class="ui-status ui-status-info ui-status-sm">hook</span>
+      <span class="ui-diff-res-name">{{.Phase}} {{.Job}}: {{range $i, $s := .Services}}{{if $i}}, {{end}}{{$s}}{{end}}</span>
+    </div>
+    {{end}}
   </div>
 </section>
 {{else}}
@@ -69,4 +77,10 @@
   <span class="ui-grow"></span>
   <button type="button" aria-label="Close plan" onclick="this.closest('.stack-plan').remove()" class="ui-button ui-button-ghost ui-button-xs">{{icon "x"}}</button>
 </section>
+{{end}}
+{{define "plan-resource"}}
+<div class="ui-diff-res{{if eq .Resource.Verb "reuse"}} ui-diff-quiet{{end}}">
+  <span class="ui-status ui-status-sm {{if eq .Resource.Verb "create"}}ui-status-success{{else if eq .Resource.Verb "remove"}}ui-status-error{{else if eq .Resource.Verb "reuse"}}ui-status-neutral{{else}}ui-status-unknown{{end}}">{{.Resource.Action}}</span>
+  <span class="ui-diff-res-name">{{.Kind}} <strong>{{.Resource.Name}}</strong></span>
+</div>
 {{end}}

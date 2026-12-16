@@ -9,6 +9,7 @@
   <link href="/static/theme.css" rel="stylesheet">
   <link href="/static/vendor/brine.css?v=shell-1" rel="stylesheet">
   <script src="/static/inventory-view.js" defer></script>
+  <script src="/static/attention.js" defer></script>
   <script src="/static/vendor/htmx.min.js"></script>
   <script src="/static/vendor/htmx-sse.js"></script>
   <script src="/static/vendor/lucide.min.js"></script>
@@ -40,7 +41,7 @@
       </details>
     </div>
     <div class="ui-shell-right">
-      <a id="attention-pill" class="ui-attention-pill" href="/" hidden></a>
+      <a id="attention-pill" class="ui-attention-pill" href="/attention" hidden></a>
       <button type="button" class="ui-shell-search" data-palette-open aria-label="Search or run a command" aria-keyshortcuts="Control+K Meta+K">
         {{icon "search"}}<span class="ui-shell-search-label">Search or run…</span>{{template "ui/kbd" "⌘K"}}
       </button>

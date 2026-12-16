@@ -1,0 +1,33 @@
+/* Containers and Images lists: filter toolbar, state chips, column menu, "show more" footer. */
+.inv { min-width: 0; }
+.inv .ui-banner { margin-bottom: var(--space-4); }
+.inv-table tr[hidden] { display: none; }
+.inv-table tr.ui-row:not([data-href]) { cursor: default; }
+.inv-table td { overflow-wrap: anywhere; }
+.inv-table .ui-cell-act { white-space: nowrap; }
+.inv-actions { display: inline-flex; align-items: center; gap: var(--space-1); }
+.inv-danger { --btn-fg: var(--status-err); }
+.inv-error { color: var(--status-err); margin-bottom: var(--space-2); }
+.inv .ui-table-empty { text-align: center; }
+.inv .ui-table-empty p { margin: var(--space-1-5) 0 var(--space-2); color: var(--text-muted); overflow-wrap: anywhere; }
+.inv-foot { display: flex; align-items: center; flex-wrap: wrap; gap: var(--space-3); margin-top: var(--space-3); color: var(--text-dim); font-size: var(--font-size-sm); }
+.inv-foot p { margin: 0; }
+.inv .ui-live { cursor: pointer; }
+.inv .ui-menu summary { cursor: pointer; }
+
+/* optional columns: the table's data-hide lists the ones switched off in the Columns menu */
+.inv-table[data-hide~="stack"] [data-col="stack"],
+.inv-table[data-hide~="image"] [data-col="image"],
+.inv-table[data-hide~="status"] [data-col="status"],
+.inv-table[data-hide~="ports"] [data-col="ports"],
+.inv-table[data-hide~="id"] [data-col="id"],
+.inv-table[data-hide~="health"] [data-col="health"] { display: none; }
+
+.inv-pull-creds { margin: var(--space-3) 0; }
+.inv-pull-creds summary { cursor: pointer; margin-bottom: var(--space-2); }
+.inv-pull-output { margin-top: var(--space-3); max-height: 10rem; overflow-y: auto; font-family: var(--font-family-code); font-size: var(--font-size-xs); }
+
+@media (max-width: 680px) {
+  .inv-table .ui-cell-act { white-space: normal; }
+}
+.inv .ui-filter { min-width: 20rem; }

@@ -59,36 +59,18 @@ type StackSummary struct {
 	Big          bool
 }
 
-var exitedCode = regexp.MustCompile(`(?i)^exited \((-?\d+)\)`)
 var replicaSuffix = regexp.MustCompile(`[-_]\d+$`)
 
-// classifyContainer maps a reported engine state to a display tone. Anything Brine
-// does not recognise is unknown and counts as a problem, never as running.
-func classifyContainer(c engine.ContainerInfo) (tone, label string, running, problem bool) {
-	state := strings.ToLower(strings.TrimSpace(c.State))
-	switch state {
-	case "running":
-		if c.HealthStatus != nil && strings.EqualFold(*c.HealthStatus, "unhealthy") {
-			return "warn", "unhealthy", true, true
-		}
-		return "ok", "running", true, false
-	case "exited":
-		if m := exitedCode.FindStringSubmatch(c.Status); m != nil && m[1] != "0" {
-			return "err", "exited (" + m[1] + ")", false, true
-		}
-		return "neutral", "exited", false, false
-	case "created":
-		return "neutral", "created", false, false
-	case "paused":
-		return "warn", "paused", false, true
-	case "restarting":
-		return "warn", "restarting", false, true
-	case "dead", "removing":
-		return "err", state, false, true
-	case "":
-		return "unknown", "unknown", false, true
+// stackContainerState reads a container through the shared classification, so the stack
+// pages agree with the containers list and the dashboard. Anything not recognised is
+// unknown and counts as a problem, never as running. The raw status text stays beside it.
+func stackContainerState(c engine.ContainerInfo) (tone, label string, running, problem bool) {
+	cl := classifyContainer(c)
+	label = strings.ToLower(cl.Label)
+	if cl.ExitCode != nil && *cl.ExitCode != 0 {
+		label = fmt.Sprintf("exited (%d)", *cl.ExitCode)
 	}
-	return "unknown", c.State, false, true
+	return cl.Tone, label, cl.Group == "running" || cl.Class == "unhealthy", cl.Problem() || cl.Group == "unknown"
 }
 
 // serviceOf names the service a container belongs to: the dill.service label when
@@ -113,7 +95,7 @@ func serviceOf(c engine.ContainerInfo, stack string) string {
 }
 
 func newContainerView(c engine.ContainerInfo, stack string) containerView {
-	tone, label, running, problem := classifyContainer(c)
+	tone, label, running, problem := stackContainerState(c)
 	return containerView{
 		ID: c.ID, Name: c.Name, Service: serviceOf(c, stack), Image: c.Image, State: c.State, Status: c.Status,
 		Ports: c.Ports, Tone: tone, Label: label, Running: running, Problem: problem,
@@ -203,9 +185,9 @@ func summarizeStack(stack string, containers []engine.ContainerInfo, available b
 	return s
 }
 
-// problemsFirst returns a copy ordered with problem containers first, otherwise
+// problemViewsFirst returns a copy ordered with problem containers first, otherwise
 // keeping the reported order.
-func problemsFirst(in []containerView) []containerView {
+func problemViewsFirst(in []containerView) []containerView {
 	out := make([]containerView, 0, len(in))
 	for _, v := range in {
 		if v.Problem {
@@ -245,7 +227,7 @@ func groupByService(in []containerView) []containerGroup {
 	}
 	for i := range groups {
 		g := &groups[i]
-		g.Members = problemsFirst(g.Members)
+		g.Members = problemViewsFirst(g.Members)
 		g.Parts = stateParts(g.Members)
 		for _, m := range g.Members {
 			if m.Running {

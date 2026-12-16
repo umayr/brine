@@ -600,7 +600,7 @@ func (h *Handler) stackContainers(w http.ResponseWriter, r *http.Request) {
 		h.labelServices(r, containers)
 	}
 	summary := summarizeStack(name, containers, true)
-	view := stackContainersView{Name: name, Summary: summary, Rows: problemsFirst(summary.Containers)}
+	view := stackContainersView{Name: name, Summary: summary, Rows: problemViewsFirst(summary.Containers)}
 	if len(containers) > groupedContainersThreshold {
 		view.Large = true
 		view.Groups = groupByService(summary.Containers)

@@ -78,6 +78,9 @@ func TestUIComponentsRender(t *testing.T) {
 		{"ui/stack-state", StackSummary{Available: true, Total: 46, Up: 43, Tone: "warn", Label: "Degraded", Big: true, Reason: "2 of 46 containers need attention.", Parts: []StatePart{{Tone: "ok", Label: "running", N: 43}, {Tone: "err", Label: "exited", N: 3}}}, []string{"ui-badge-warn", "Degraded", "ui-statebar", "43 of 46 running", "2 of 46 containers need attention."}},
 		{"ui/stack-state", StackSummary{Tone: "unknown", Label: "Unavailable", Reason: "Container inventory unavailable."}, []string{"ui-badge-unknown", "state unknown", "Container inventory unavailable."}},
 		{"ui/empty", map[string]any{"Title": "No stacks", "Text": "Create one.", "Icon": "layers", "ActionLabel": "New stack", "ActionHref": "/stacks/new"}, []string{"ui-empty", "No stacks", "Create one.", `href="/stacks/new"`}},
+		{"ui/attention", map[string]any{"Items": []attentionItem{{Sev: "err", Title: "media", Kind: "Degraded", Reason: "indexer exited", Href: "/stacks/media", Action: "Open"}, {Sev: "unknown", Title: "b", Href: "/b", Action: "Inspect"}}, "Summary": attentionSummary{Err: 1, Unknown: 1}, "Limit": 1, "More": 1, "MoreHref": "/attention"},
+			[]string{"2 need attention", "ui-attention ui-attention-err", "ui-attention-item-err", `<b>1</b> failing`, "indexer exited", `aria-label="Open: media Degraded"`, "1 more", `href="/attention"`}},
+		{"ui/attention-clear", nil, []string{"ui-attention-ok", "ui-badge-ok", "All clear"}},
 		{"ui/crumbs", map[string]any{"Items": []Crumb{{"Stacks", "/stacks"}, {"homepage", ""}}}, []string{`<a href="/stacks">Stacks</a>`, `aria-current="page">homepage`, `aria-label="Breadcrumb"`}},
 	}
 	for _, c := range cases {

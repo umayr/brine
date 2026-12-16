@@ -19,13 +19,55 @@ func (h *Handler) imageList(w http.ResponseWriter, r *http.Request) {
 
 // --- HTMX partials ---
 
+// imageRow is one image with the stacks or containers that use it.
+type imageRow struct {
+	engine.ImageInfo
+	UsedBy []string
+}
+
+type imageRowsData struct {
+	Images []imageRow
+	// UsedByUnavailable is set when the container list could not be read. "Unused"
+	// would then be a guess, so it is shown as unavailable instead.
+	UsedByUnavailable bool
+}
+
+// imageUsers maps containers onto images by tag or ID. Managed containers name their
+// stack; others name themselves.
+func imageUsers(images []engine.ImageInfo, containers []engine.ContainerInfo) []imageRow {
+	rows := make([]imageRow, len(images))
+	for i, img := range images {
+		rows[i].ImageInfo = img
+		seen := map[string]bool{}
+		for _, c := range containers {
+			matched := c.Image == img.ID
+			for _, tag := range img.Tags {
+				matched = matched || c.Image == tag
+			}
+			if !matched {
+				continue
+			}
+			who := c.Stack
+			if who == "" {
+				who = c.Name
+			}
+			if !seen[who] {
+				seen[who] = true
+				rows[i].UsedBy = append(rows[i].UsedBy, who)
+			}
+		}
+	}
+	return rows
+}
+
 func (h *Handler) imageRows(w http.ResponseWriter, r *http.Request) {
 	images, err := h.agent.Engine().ListImages(r.Context())
 	if err != nil {
 		h.renderPartial(w, r, "image-list-error", err.Error())
 		return
 	}
-	h.renderPartial(w, r, "image-rows", images)
+	containers, containerErr := h.agent.Engine().ListContainers(r.Context())
+	h.renderPartial(w, r, "image-rows", imageRowsData{Images: imageUsers(images, containers), UsedByUnavailable: containerErr != nil})
 }
 
 // imagePull sends one notice to the HTMX form after reading the engine response.
