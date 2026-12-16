@@ -51,7 +51,7 @@ test('live tokens affect controls without changing semantic status', async ({ pa
   const before = await status.evaluate(el => getComputedStyle(el).color);
   await page.evaluate(() => {
     const style = document.documentElement.style;
-    style.setProperty('--color-accent', 'rgb(17, 34, 51)');
+    style.setProperty('--accent', 'rgb(17, 34, 51)'); // semantic token; --color-accent is its legacy alias
     style.setProperty('--radius-control', '13px');
     style.setProperty('--control-height', '53px');
   });

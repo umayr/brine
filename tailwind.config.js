@@ -1,8 +1,9 @@
 // Brine owns the component styles and theme. Tailwind provides layout utilities.
 const fs = require('node:fs');
 const path = require('node:path');
-// Go/HTMX fragments interpolate variants. Keep the complete authored component
-// API, not just the class names Tailwind happens to find in current templates.
+// Only the legacy styles in assets/app.css pass through Tailwind (into the `legacy`
+// layer). Go/HTMX fragments interpolate variants, so keep that complete authored API.
+// Components in assets/css/ are bundled by esbuild directly and need no safelist.
 const components = [...new Set((fs.readFileSync(path.join(__dirname, 'internal/web/assets/app.css'), 'utf8')
   .match(/\.ui-[a-z][a-z0-9-]*/g) || []).map(selector => selector.slice(1)))];
 const color = token => ({ opacityValue }) => opacityValue === undefined

@@ -1,6 +1,6 @@
 # Production UI components and theme
 
-Brine's production UI uses Go templates, HTMX, Tailwind utilities and Brine-owned component classes. DaisyUI is not a runtime or build dependency. Edit `internal/web/static/theme.css` to customize the served `/static/theme.css`; it loads before `/static/vendor/app.css`. Rebuild the web assets after changing the component CSS or Tailwind configuration.
+Brine's production UI uses Go templates, HTMX, Tailwind utilities and Brine-owned component classes. DaisyUI is not a runtime or build dependency. Token tiers, adding themes and components: see `internal/web/assets/css/README.md`. Edit `internal/web/static/theme.css` to customize the served `/static/theme.css`; it loads before `/static/vendor/app.css`. Rebuild the web assets after changing the component CSS or Tailwind configuration.
 
 ## Appearance settings
 

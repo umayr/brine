@@ -1,0 +1,9 @@
+/* Loading placeholder; announce loading in text next to it, not through this element. */
+.ui-skeleton {
+  --sk-base: var(--surface-raised); --sk-glow: color-mix(in srgb, var(--surface-raised) 40%, var(--surface-panel));
+  display: block; height: 0.75rem; border-radius: var(--radius-sm);
+  background: linear-gradient(90deg, var(--sk-base), var(--sk-glow), var(--sk-base)); background-size: 200% 100%;
+  animation: ui-skeleton var(--motion-skeleton) ease-in-out infinite;
+}
+@keyframes ui-skeleton { to { background-position: -200% 0; } }
+@media (prefers-reduced-motion: reduce) { .ui-skeleton { animation: none; } }

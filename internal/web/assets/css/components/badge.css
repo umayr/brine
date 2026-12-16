@@ -1,0 +1,40 @@
+/* Badge (pill) and status (compact rectangle) share one tone system.
+   Tones: ok warn err info unknown neutral run, plus the legacy success warning error
+   running progress queued names. Icons are masks, so state never relies on colour alone. */
+.ui-badge, .ui-status {
+  --badge-tone: var(--status-neutral);
+  --badge-fill: var(--status-neutral-fill);
+  --badge-line: var(--status-neutral-line);
+  --badge-symbol: var(--symbol-neutral);
+  --badge-icon: var(--status-icon-size);
+  --badge-style: solid;
+  display: inline-flex; align-items: center; gap: var(--space-1-5); max-width: 100%; flex-shrink: 0;
+  border: var(--border-width) var(--badge-style) var(--badge-line); background: var(--badge-fill); color: var(--badge-tone);
+  font-size: var(--font-size-xs); line-height: var(--line-height); vertical-align: middle; overflow-wrap: anywhere;
+}
+.ui-status { border-radius: var(--radius-control); padding: var(--space-0-5) var(--space-1-5); }
+.ui-status-sm { padding-block: var(--space-0-5); } /* the default size, named for templates */
+.ui-status-xs { padding-block: 0; }
+.ui-badge { --badge-icon: 0.75rem; border-radius: var(--radius-pill); padding: 0 var(--space-2) 0 var(--space-1-5); height: 1.3125rem; font-weight: var(--font-weight-medium); white-space: nowrap; }
+.ui-status::before, .ui-badge::before {
+  content: ""; display: inline-block; flex: none; width: var(--badge-icon); height: var(--badge-icon);
+  background: currentColor; -webkit-mask: var(--badge-symbol) center / contain no-repeat; mask: var(--badge-symbol) center / contain no-repeat;
+}
+.ui-badge-plain { padding-inline: var(--space-2); }
+.ui-badge-plain::before { display: none; }
+
+:is(.ui-status-ok, .ui-status-success, .ui-badge-ok) { --badge-tone: var(--status-ok); --badge-fill: var(--status-ok-fill); --badge-line: var(--status-ok-line); --badge-symbol: var(--symbol-ok); }
+:is(.ui-status-warn, .ui-status-warning, .ui-badge-warn) { --badge-tone: var(--status-warn); --badge-fill: var(--status-warn-fill); --badge-line: var(--status-warn-line); --badge-symbol: var(--symbol-warn); }
+:is(.ui-status-err, .ui-status-error, .ui-badge-err) { --badge-tone: var(--status-err); --badge-fill: var(--status-err-fill); --badge-line: var(--status-err-line); --badge-symbol: var(--symbol-err); }
+:is(.ui-status-info, .ui-badge-info) { --badge-tone: var(--status-info); --badge-fill: var(--status-info-fill); --badge-line: var(--status-info-line); --badge-symbol: var(--symbol-info); }
+:is(.ui-status-run, .ui-status-running, .ui-status-progress, .ui-badge-run, .ui-badge-progress) { --badge-tone: var(--status-info); --badge-fill: var(--status-info-fill); --badge-line: var(--status-info-line); --badge-symbol: var(--symbol-run); }
+:is(.ui-status-progress, .ui-badge-progress) { --badge-symbol: var(--symbol-progress); }
+:is(.ui-status-unknown, .ui-badge-unknown) { --badge-tone: var(--status-unknown); --badge-fill: var(--status-unknown-fill); --badge-line: var(--status-unknown-line); --badge-symbol: var(--symbol-unknown); --badge-style: dashed; }
+:is(.ui-status-neutral, .ui-badge-neutral) { --badge-symbol: var(--symbol-neutral); }
+:is(.ui-status-queued, .ui-badge-queued) { --badge-symbol: var(--symbol-queued); }
+:is(.ui-badge-run, .ui-badge-progress)::before { animation: ui-spin var(--motion-skeleton) linear infinite; }
+@keyframes ui-spin { to { transform: rotate(360deg); } }
+.ui-spinner { display: inline-block; width: var(--space-4); height: var(--space-4); border: var(--border-emphasis) solid currentColor; border-right-color: transparent; border-radius: 50%; animation: ui-spin var(--spinner-duration) linear infinite; vertical-align: middle; flex: none; }
+.ui-spinner-xs { width: var(--space-3); height: var(--space-3); }
+.ui-spinner-sm { width: var(--space-4); height: var(--space-4); }
+@media (prefers-reduced-motion: reduce) { .ui-spinner, :is(.ui-badge-run, .ui-badge-progress)::before { animation: none; } }

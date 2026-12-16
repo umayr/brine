@@ -1,0 +1,10 @@
+/* Element defaults for the redesign. The pre-redesign element defaults still live in
+   ../app.css (layer `legacy`) because a `base` rule would override legacy .ui-* rules;
+   they move here once those components are gone. Tokens only; no component classes. */
+.skip-link { position: fixed; top: 0.75rem; left: -10000px; z-index: 1000; padding: 0.5rem 0.75rem; border: var(--border-width) solid var(--accent); border-radius: var(--radius-control); background: var(--surface-panel); color: var(--text-default); }
+.skip-link:focus { left: 0.75rem; outline: var(--focus-width) solid var(--focus-ring); outline-offset: 2px; }
+time[title] { text-decoration: underline dotted var(--line-strong); text-underline-offset: 3px; }
+
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after { animation-duration: 0.01ms !important; animation-iteration-count: 1 !important; transition-duration: 0.01ms !important; scroll-behavior: auto !important; }
+}

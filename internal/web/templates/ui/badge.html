@@ -1,0 +1,2 @@
+{{/* ui/badge: Tone (ok|warn|err|info|unknown|neutral|run), Label, Plain (bool, hides the icon). */ -}}
+{{define "ui/badge"}}<span class="ui-badge ui-badge-{{.Tone}}{{if .Plain}} ui-badge-plain{{end}}">{{.Label}}</span>{{end}}

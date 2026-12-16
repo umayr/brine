@@ -58,7 +58,7 @@ test('source styles use Brine tokens and not DaisyUI selectors or theme variable
     assert.match(theme, new RegExp(`--${token}\\s*:`), `missing --${token}`);
   }
   const layout = read('internal/web/templates/layout.html');
-  assert.ok(layout.indexOf('/static/theme.css') >= 0 && layout.indexOf('/static/theme.css') < layout.indexOf('/static/vendor/app.css'));
+  assert.ok(layout.indexOf('/static/theme.css') >= 0 && layout.indexOf('/static/theme.css') < layout.indexOf('/static/vendor/brine.css'));
 });
 
 // Exercise preference behavior without a browser, server or third-party DOM.
@@ -243,11 +243,113 @@ test('editor completions follow the Dill 0.22 schema', () => {
 });
 
 test('built CSS retains every authored component variant for dynamic Go/HTMX fragments', () => {
-  const source = read('internal/web/assets/app.css');
-  const built = read('internal/web/static/vendor/app.css');
-  for (const selector of new Set(source.match(/\.ui-[a-z][a-z0-9-]*/g))) {
+  const built = read('internal/web/static/vendor/brine.css');
+  const sources = [read('internal/web/assets/app.css'), ...files('internal/web/assets/css', ['.css']).map(read)];
+  for (const selector of new Set(sources.flatMap(source => source.match(/\.ui-[a-z][a-z0-9-]*/g) || []))) {
     assert.ok(built.includes(selector), `missing ${selector}: rebuild assets and keep the full owned component API`);
   }
+  assert.ok(built.startsWith('@layer legacy,base,components,pages,utilities;'), 'layer order must be declared first');
+});
+
+// ---- UI foundation: CSS pipeline, tokens and component classes ----------------
+
+const cssFiles = () => files('internal/web/assets/css', ['.css']).filter(file => !path.basename(file).startsWith('.'));
+// legacy-* files are moved pre-redesign CSS; the strict rules below apply to new code.
+const ownedCssFiles = () => cssFiles().filter(file => !path.basename(file).startsWith('legacy-'));
+const stripComments = css => css.replace(/\/\*[\s\S]*?\*\//g, '');
+const declared = css => new Set([...stripComments(css).matchAll(/(--[a-z0-9-]+)\s*:/g)].map(match => match[1]));
+const NAMED_COLORS = ['aliceblue', 'antiquewhite', 'aqua', 'aquamarine', 'azure', 'beige', 'bisque', 'black', 'blanchedalmond', 'blue', 'blueviolet', 'brown', 'burlywood', 'cadetblue', 'chartreuse', 'chocolate', 'coral', 'cornflowerblue', 'cornsilk', 'crimson', 'cyan', 'darkblue', 'darkcyan', 'darkgoldenrod', 'darkgray', 'darkgreen', 'darkgrey', 'darkkhaki', 'darkmagenta', 'darkolivegreen', 'darkorange', 'darkorchid', 'darkred', 'darksalmon', 'darkseagreen', 'darkslateblue', 'darkslategray', 'darkslategrey', 'darkturquoise', 'darkviolet', 'deeppink', 'deepskyblue', 'dimgray', 'dimgrey', 'dodgerblue', 'firebrick', 'floralwhite', 'forestgreen', 'fuchsia', 'gainsboro', 'ghostwhite', 'gold', 'goldenrod', 'gray', 'green', 'greenyellow', 'grey', 'honeydew', 'hotpink', 'indianred', 'indigo', 'ivory', 'khaki', 'lavender', 'lavenderblush', 'lawngreen', 'lemonchiffon', 'lightblue', 'lightcoral', 'lightcyan', 'lightgoldenrodyellow', 'lightgray', 'lightgreen', 'lightgrey', 'lightpink', 'lightsalmon', 'lightseagreen', 'lightskyblue', 'lightslategray', 'lightslategrey', 'lightsteelblue', 'lightyellow', 'lime', 'limegreen', 'linen', 'magenta', 'maroon', 'mediumaquamarine', 'mediumblue', 'mediumorchid', 'mediumpurple', 'mediumseagreen', 'mediumslateblue', 'mediumspringgreen', 'mediumturquoise', 'mediumvioletred', 'midnightblue', 'mintcream', 'mistyrose', 'moccasin', 'navajowhite', 'navy', 'oldlace', 'olive', 'olivedrab', 'orange', 'orangered', 'orchid', 'palegoldenrod', 'palegreen', 'paleturquoise', 'palevioletred', 'papayawhip', 'peachpuff', 'peru', 'pink', 'plum', 'powderblue', 'purple', 'rebeccapurple', 'red', 'rosybrown', 'royalblue', 'saddlebrown', 'salmon', 'sandybrown', 'seagreen', 'seashell', 'sienna', 'silver', 'skyblue', 'slateblue', 'slategray', 'slategrey', 'snow', 'springgreen', 'steelblue', 'tan', 'teal', 'thistle', 'tomato', 'turquoise', 'violet', 'wheat', 'white', 'whitesmoke', 'yellow', 'yellowgreen'];
+
+test('component CSS contains no raw colour literals; colours come from theme tokens', () => {
+  const files = ownedCssFiles();
+  assert.ok(files.length >= 20, 'expected the component files');
+  for (const file of files) {
+    // Drop comments, strings (url paths), custom property names and var() fallbacks' names, then selectors.
+    const css = stripComments(read(file)).replace(/"[^"]*"|'[^']*'/g, '""').replace(/--[a-z0-9-]+/g, '--x');
+    const values = [...css.matchAll(/(?:^|[;{\s])[a-z-]+\s*:\s*([^;{}]+)(?=[;}])/g)].map(match => match[1]);
+    for (const value of values) {
+      assert.doesNotMatch(value, /#[0-9a-fA-F]{3,8}\b/, `${file}: hex colour in "${value}"`);
+      assert.doesNotMatch(value, /\b(?:rgba?|hsla?|hwb|lab|lch|oklab|oklch|color)\(/, `${file}: colour function in "${value}"`);
+      for (const word of value.split(/[^a-zA-Z]+/)) {
+        assert.ok(!NAMED_COLORS.includes(word.toLowerCase()), `${file}: named colour "${word}" in "${value}"`);
+      }
+    }
+  }
+});
+
+test('theme.css is tiered: both themes define the primitives; semantic tokens use only primitives', () => {
+  const theme = read('internal/web/static/theme.css');
+  const tier1 = theme.slice(theme.indexOf('TIER 1: PRIMITIVES'), theme.indexOf('TIER 2: SEMANTIC'));
+  const tier2 = theme.slice(theme.indexOf('TIER 2: SEMANTIC'), theme.indexOf('LEGACY ALIASES (remove'));
+  const aliases = theme.slice(theme.indexOf('LEGACY ALIASES (remove'));
+  assert.ok(tier1 && tier2 && aliases, 'theme.css must keep its tier markers');
+  const block = (selector) => {
+    const start = tier1.indexOf(selector);
+    assert.ok(start >= 0, `missing ${selector}`);
+    return tier1.slice(start, tier1.indexOf('\n}', start));
+  };
+  const dark = declared(block(':root[data-theme="dark"] {'));
+  const light = declared(block(':root[data-theme="light"] {'));
+  for (const token of ['--n-0', '--n-1', '--n-9', '--n-on-accent', '--hue-ok', '--hue-warn', '--hue-err', '--hue-info', '--accent-sage', '--accent-graphite', '--syntax-keyword', '--pal-scrim']) {
+    assert.ok(dark.has(token), `dark theme missing ${token}`);
+    assert.ok(light.has(token), `light theme missing ${token}`);
+  }
+  for (const token of light) {
+    if (token === '--pal-shadow' || token === '--pal-shadow-strong' || token === '--pal-shadow-none') continue;
+    assert.ok(dark.has(token), `dark theme missing ${token} defined by light`);
+  }
+  const semantic = declared(tier2);
+  for (const token of ['--surface-bg', '--surface-panel', '--surface-raised', '--surface-overlay', '--text-default', '--text-muted', '--text-dim', '--text-on-accent', '--line-default', '--accent', '--focus-ring',
+    ...['ok', 'warn', 'err', 'info', 'unknown', 'neutral'].flatMap(tone => [`--status-${tone}`, `--status-${tone}-fill`, `--status-${tone}-line`]),
+    '--space-4', '--font-size-sm', '--font-weight-medium', '--radius-control', '--control-height', '--motion-fast', '--ease-standard', '--z-dialog', '--shadow-dialog']) {
+    assert.ok(semantic.has(token), `missing semantic token ${token}`);
+  }
+  const primitives = declared(tier1);
+  const aliasNames = declared(aliases);
+  for (const ref of stripComments(tier2).matchAll(/var\((--[a-z0-9-]+)/g)) {
+    assert.ok(primitives.has(ref[1]) || semantic.has(ref[1]), `semantic tier references ${ref[1]}, which is neither a primitive nor a semantic token`);
+    assert.ok(!aliasNames.has(ref[1]), `semantic tier must not reference legacy alias ${ref[1]}`);
+  }
+  for (const ref of stripComments(aliases).matchAll(/var\((--[a-z0-9-]+)/g)) {
+    assert.ok(semantic.has(ref[1]), `alias references ${ref[1]}, which is not a semantic token`);
+  }
+  // Raw colours live only in tier 1.
+  assert.doesNotMatch(stripComments(tier2) + stripComments(aliases), /#[0-9a-fA-F]{3,8}\b|\brgba?\(/);
+});
+
+test('every custom property used by component CSS is declared in theme.css or the component', () => {
+  const known = declared(read('internal/web/static/theme.css'));
+  for (const file of ownedCssFiles()) for (const token of declared(read(file))) known.add(token);
+  for (const file of ownedCssFiles()) {
+    for (const ref of stripComments(read(file)).matchAll(/var\((--[a-z0-9-]+)/g)) {
+      if (ref[1].startsWith('--tw-')) continue;
+      assert.ok(known.has(ref[1]), `${file}: ${ref[1]} is not defined`);
+    }
+  }
+});
+
+test('every ui-* class used by templates, Go and JS is defined in the stylesheets', () => {
+  const definedIn = [read('internal/web/assets/app.css'), ...ownedCssFiles().map(read)].join('\n');
+  const defined = new Set(definedIn.match(/\.ui-[a-z][a-z0-9-]*/g).map(selector => selector.slice(1)));
+  const sources = [
+    ...files('internal/web/templates', ['.html']),
+    ...files('internal/web', ['.go']).filter(file => !file.includes('/assets/')),
+    ...files('internal/web/static', ['.js']).filter(file => !file.includes('/vendor/')),
+    'internal/auth/auth.go',
+  ];
+  for (const file of sources) {
+    for (const match of read(file).matchAll(/(?<![\w/.-])(ui-[a-z][a-z0-9-]*)/g)) {
+      const name = match[1];
+      if (name.endsWith('-')) continue; // interpolated variant prefix, e.g. ui-notice-${type}
+      assert.ok(defined.has(name), `${file}: class ${name} is not defined in any stylesheet`);
+    }
+  }
+});
+
+test('layout loads theme tokens before the bundled stylesheet', () => {
+  const layout = read('internal/web/templates/layout.html');
+  assert.ok(layout.indexOf('/static/theme.css') < layout.indexOf('/static/vendor/brine.css'));
+  assert.doesNotMatch(layout, /vendor\/app\.css/);
 });
 
 test('git actions refresh revision state and streamed push failure remains failed', async () => {

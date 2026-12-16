@@ -1,0 +1,157 @@
+package web
+
+import (
+	"bytes"
+	"html/template"
+	"io/fs"
+	"regexp"
+	"strings"
+	"testing"
+)
+
+func TestDict(t *testing.T) {
+	m, err := dict("a", 1, "b", "two")
+	if err != nil || m["a"] != 1 || m["b"] != "two" || len(m) != 2 {
+		t.Fatalf("dict = %v, %v", m, err)
+	}
+	if m, err := dict(); err != nil || len(m) != 0 {
+		t.Fatalf("empty dict = %v, %v", m, err)
+	}
+	if _, err := dict("a"); err == nil || !strings.Contains(err.Error(), "odd") {
+		t.Fatalf("odd arguments error = %v", err)
+	}
+	if _, err := dict(1, "x"); err == nil || !strings.Contains(err.Error(), "string") {
+		t.Fatalf("non-string key error = %v", err)
+	}
+}
+
+func TestIcon(t *testing.T) {
+	out, err := icon("plus")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, want := range []string{`<svg class="ui-icon"`, `aria-hidden="true"`, `viewBox="0 0 24 24"`, `<path `} {
+		if !strings.Contains(string(out), want) {
+			t.Errorf("icon svg missing %q: %s", want, out)
+		}
+	}
+	out, err = icon("plus", `a" onload="x`)
+	if err != nil || strings.Contains(string(out), `" onload="`) {
+		t.Fatalf("class must be escaped: %v %s", err, out)
+	}
+	if _, err := icon("no-such-icon"); err == nil || !strings.Contains(err.Error(), "no-such-icon") {
+		t.Fatalf("unknown icon must be an error naming it, got %v", err)
+	}
+	if _, err := icon("plus", 3); err == nil {
+		t.Fatal("non-string class must be an error")
+	}
+}
+
+func TestUnknownIconFailsTemplateExecution(t *testing.T) {
+	tpl := template.Must(template.New("x").Funcs(funcMap).Parse(`{{icon "definitely-not-an-icon"}}`))
+	var buf bytes.Buffer
+	if err := tpl.Execute(&buf, nil); err == nil {
+		t.Fatalf("unknown icon rendered silently: %q", buf.String())
+	}
+}
+
+// Every ui/* component renders in every template set (pages and partials).
+func TestUIComponentsRender(t *testing.T) {
+	ts, err := parseTemplates()
+	if err != nil {
+		t.Fatal(err)
+	}
+	cases := []struct {
+		name string
+		data any
+		want []string
+	}{
+		{"ui/badge", map[string]any{"Tone": "ok", "Label": "Running"}, []string{`class="ui-badge ui-badge-ok"`, "Running"}},
+		{"ui/badge", map[string]any{"Tone": "unknown", "Label": "<b>x</b>", "Plain": true}, []string{"ui-badge-unknown ui-badge-plain", "&lt;b&gt;x&lt;/b&gt;"}},
+		{"ui/button", map[string]any{"Label": "Plan", "Variant": "primary", "Icon": "play", "Kbd": "P"}, []string{`<button type="button" class="ui-button ui-button-primary"`, "<svg", "<span>Plan</span>", `<kbd class="ui-kbd">P</kbd>`}},
+		{"ui/button", map[string]any{"Label": "Open", "Href": "/stacks", "Size": "sm"}, []string{`<a class="ui-button ui-button-sm" href="/stacks"`, "Open"}},
+		{"ui/button", map[string]any{"Label": "Go", "Type": "submit", "Disabled": true}, []string{`type="submit"`, " disabled>"}},
+		{"ui/statebar", map[string]any{"Legend": true, "Wide": true, "Parts": []StatePart{{Tone: "ok", Label: "running", N: 3}, {Tone: "err", Label: "failed", N: 1}, {Tone: "unknown", Label: "unknown"}}}, []string{"ui-statebar ui-statebar-wide", `aria-label="3 running, 1 failed of 4"`, `style="flex:3"`, "ui-statebar-legend", "ui-sw ui-seg-err"}},
+		{"ui/kbd", "G", []string{`<kbd class="ui-kbd">G</kbd>`}},
+		{"ui/icon", map[string]any{"Icon": "search", "Class": "extra"}, []string{`class="ui-icon extra"`}},
+		{"ui/icon", map[string]any{"Icon": "search"}, []string{`class="ui-icon"`}},
+		{"ui/empty", map[string]any{"Title": "No stacks", "Text": "Create one.", "Icon": "layers", "ActionLabel": "New stack", "ActionHref": "/stacks/new"}, []string{"ui-empty", "No stacks", "Create one.", `href="/stacks/new"`}},
+		{"ui/crumbs", map[string]any{"Items": []Crumb{{"Stacks", "/stacks"}, {"homepage", ""}}}, []string{`<a href="/stacks">Stacks</a>`, `aria-current="page">homepage`, `aria-label="Breadcrumb"`}},
+	}
+	for _, c := range cases {
+		sets := map[string]*template.Template{}
+		for name, tpl := range ts.pages {
+			sets["page:"+name] = tpl
+			break // one page is enough: every page set is built by the same loop
+		}
+		for name, tpl := range ts.partials {
+			sets["partial:"+name] = tpl
+			break
+		}
+		if len(sets) != 2 {
+			t.Fatalf("expected a page and a partial set, got %d", len(sets))
+		}
+		for label, set := range sets {
+			var buf bytes.Buffer
+			if err := set.ExecuteTemplate(&buf, c.name, c.data); err != nil {
+				t.Fatalf("%s in %s: %v", c.name, label, err)
+			}
+			for _, want := range c.want {
+				if !strings.Contains(buf.String(), want) {
+					t.Errorf("%s in %s: missing %q in %s", c.name, label, want, buf.String())
+				}
+			}
+		}
+	}
+}
+
+func TestUIComponentsAreNotPages(t *testing.T) {
+	ts, err := parseTemplates()
+	if err != nil {
+		t.Fatal(err)
+	}
+	for name := range ts.pages {
+		if strings.HasPrefix(name, "ui/") {
+			t.Errorf("%s was registered as a page", name)
+		}
+	}
+	if len(ts.pages) == 0 || len(ts.partials) == 0 {
+		t.Fatal("no templates parsed")
+	}
+}
+
+func TestStatebarSummary(t *testing.T) {
+	if got := statebarSummary(nil); got != "none" {
+		t.Errorf("empty = %q", got)
+	}
+	if got := statebarSummary([]StatePart{{Label: "a", N: 2}, {Label: "b"}}); got != "2 a of 2" {
+		t.Errorf("summary = %q", got)
+	}
+}
+
+// Every icon named in a template must exist in the generated icon data.
+func TestTemplateIconNamesAreKnown(t *testing.T) {
+	icons, err := loadIcons()
+	if err != nil {
+		t.Fatal(err)
+	}
+	re := regexp.MustCompile(`(?:\bicon\s+|"Icon"\s+)"([a-z0-9-]+)"`)
+	err = fs.WalkDir(templateFS, "templates", func(path string, d fs.DirEntry, err error) error {
+		if err != nil || d.IsDir() {
+			return err
+		}
+		data, err := fs.ReadFile(templateFS, path)
+		if err != nil {
+			return err
+		}
+		for _, m := range re.FindAllStringSubmatch(string(data), -1) {
+			if _, ok := icons[m[1]]; !ok {
+				t.Errorf("%s uses unknown icon %q; run npm run build:icons", path, m[1])
+			}
+		}
+		return nil
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+}

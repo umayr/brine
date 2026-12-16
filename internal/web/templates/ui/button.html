@@ -1,0 +1,4 @@
+{{/* ui/button: Label; optional Variant (primary|secondary|ghost|outline|danger|link), Size (sm|xs),
+     Icon, Href (renders a link), Type (button|submit), Title, Disabled, Kbd (hint key). */ -}}
+{{define "ui/button"}}{{if .Href}}<a class="ui-button{{with .Variant}} ui-button-{{.}}{{end}}{{with .Size}} ui-button-{{.}}{{end}}" href="{{.Href}}"{{with .Title}} title="{{.}}"{{end}}>{{template "ui/button-body" .}}</a>{{else}}<button type="{{or .Type "button"}}" class="ui-button{{with .Variant}} ui-button-{{.}}{{end}}{{with .Size}} ui-button-{{.}}{{end}}"{{with .Title}} title="{{.}}"{{end}}{{if .Disabled}} disabled{{end}}>{{template "ui/button-body" .}}</button>{{end}}{{end}}
+{{define "ui/button-body"}}{{with .Icon}}{{icon .}}{{end}}<span>{{.Label}}</span>{{with .Kbd}}{{template "ui/kbd" .}}{{end}}{{end}}

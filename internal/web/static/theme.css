@@ -1,56 +1,207 @@
-/* Brine theme — editable source of truth, loaded directly before component CSS.
-   Variable changes need no CSS build; rebuild Go to update embedded assets.
-   Dark/light and accent selectors
-   are set by theme.js; semantic status colors never refer to the accent.
-   Breakpoint conditions live in app.css/Tailwind because native media queries
-   cannot consume custom properties. Font/SVG paths are vendored local assets. */
-.skip-link { position: fixed; top: 0.75rem; left: -10000px; z-index: 1000; padding: 0.5rem 0.75rem; border: 1px solid var(--color-accent); border-radius: var(--radius-control); background: var(--color-panel); color: var(--color-text); }
-.skip-link:focus { left: 0.75rem; outline: 2px solid var(--color-accent); outline-offset: 2px; }
+/* Brine theme: the single, hand-edited source of every design token. Served as-is
+   (no build); rebuild Go only to refresh the embedded copy. Loaded before brine.css.
+
+   Three tiers, one direction of dependency (component -> semantic -> primitive):
+
+   TIER 1  Primitives   Raw values: the neutral ladder (--n-*), accent palettes
+                        (--accent-*), status hues (--hue-*), syntax colours, scrim and
+                        shadow colour. Defined once per theme: dark (default) and
+                        [data-theme="light"]. This is the ONLY place raw colours live.
+   TIER 2  Semantic     Meaning, not value: surfaces, text, line, accent, focus, status,
+                        spacing, type, radius, control sizes, motion, z-index, shadows.
+                        Defined once in :root, referencing primitives only, so it holds
+                        for every theme.
+   LEGACY ALIASES       Old --color-*, --layer-*, --status-success... names mapped onto
+                        tier 2 so existing CSS keeps working. Removed in the last PR of
+                        the UI redesign; do not use them in new code.
+   TIER 3  Component    Declared at the top of each component file under
+                        internal/web/assets/css/components/ (e.g. .ui-badge { --badge-bg:
+                        var(--status-ok-fill) }) and derived only from tier 2.
+
+   To re-theme: edit tier 1 in this file. data-theme / data-accent / data-density are set
+   by theme.js; status colours never depend on the accent. Breakpoints live in the CSS
+   because media queries cannot read custom properties. Fonts and SVGs are vendored. */
 
 @font-face { font-family: "IBM Plex Mono"; src: url("/static/fonts/IBMPlexMono-Regular.ttf") format("truetype"); font-weight: 400; font-display: swap; }
 @font-face { font-family: "IBM Plex Mono"; src: url("/static/fonts/IBMPlexMono-Medium.ttf") format("truetype"); font-weight: 500; font-display: swap; }
 @font-face { font-family: "IBM Plex Mono"; src: url("/static/fonts/IBMPlexMono-SemiBold.ttf") format("truetype"); font-weight: 600; font-display: swap; }
 
-:root {
+/* ===================== TIER 1: PRIMITIVES ===================== */
+
+/* Dark (default). Neutral ladder: 0 page, 1 panel, 2 overlay, 3 raised, 4/5/6 lines
+   (subtle/default/strong), 7 dim text, 8 muted text, 9 text, 10 strong text. */
+:root,
+:root[data-theme="dark"] {
   color-scheme: dark;
-  --color-bg: #000000;
-  --color-panel: #171717;
-  --color-raised: #222222;
-  --color-line: #333333;
-  --color-text: #ededed;
-  --color-muted: #a3a3a3;
-  --color-dim: #8a8a8a;
+  --n-0: #000000;
+  --n-1: #171717;
+  --n-2: #1c1c1c;
+  --n-3: #222222;
+  --n-4: #2a2a2a;
+  --n-5: #333333;
+  --n-6: #4a4a4a;
+  --n-7: #8a8a8a;
+  --n-8: #a3a3a3;
+  --n-9: #ededed;
+  --n-10: #ffffff;
+  --n-on-accent: #111111;
+  --n-on-solid: #000000;
+
   --accent-sage: #a8d5ac;
   --accent-glacier: #9cc9e3;
   --accent-lilac: #c5b5e4;
   --accent-sand: #dec69b;
   --accent-rose: #dbb0aa;
   --accent-graphite: #d2d8d4;
-  /* Set a fixed color here to override every palette, or keep this reference
-     so the appearance selector chooses among the palette variables below. */
-  --color-accent: var(--selected-accent, var(--accent-sage));
-  --color-accent-contrast: #111111;
-  --status-success: #a8d5ac;
-  --status-warning: #d7be84;
-  --status-error: #e6a49c;
-  --status-info: #b2bfd4;
-  --status-neutral: var(--color-muted);
+
+  --hue-ok: #a8d5ac;
+  --hue-warn: #d7be84;
+  --hue-err: #e6a49c;
+  --hue-info: #b2bfd4;
+
+  --syntax-comment: #8a8a8a;
+  --syntax-keyword: #c5b5e4;
+  --syntax-string: #a8d5ac;
+  --syntax-number: #dec69b;
+  --syntax-type: #9cc9e3;
+  --syntax-annotation: #dbb0aa;
+  --syntax-punctuation: #a3a3a3;
+
+  --pal-scrim: #000000bd;
+  --pal-shadow: #0006;
+  --pal-shadow-strong: #0008;
+  --pal-shadow-none: #0000;
+}
+
+:root[data-theme="light"] {
+  color-scheme: light;
+  --n-0: #fafafa;
+  --n-1: #ffffff;
+  --n-2: #ffffff;
+  --n-3: #f0f0f0;
+  --n-4: #e3e3e3;
+  --n-5: #d4d4d4;
+  --n-6: #b5b5b5;
+  --n-7: #616161;
+  --n-8: #525252;
+  --n-9: #171717;
+  --n-10: #000000;
+  --n-on-accent: #ffffff;
+  --n-on-solid: #fafafa;
+
+  --accent-sage: #28683c;
+  --accent-glacier: #1e6090;
+  --accent-lilac: #6950a0;
+  --accent-sand: #70551b;
+  --accent-rose: #943f54;
+  --accent-graphite: #44484b;
+
+  --hue-ok: #23683f;
+  --hue-warn: #805500;
+  --hue-err: #a93134;
+  --hue-info: #3b5575;
+
+  --syntax-comment: #616161;
+  --syntax-keyword: #6950a0;
+  --syntax-string: #28683c;
+  --syntax-number: #70551b;
+  --syntax-type: #1e6090;
+  --syntax-annotation: #943f54;
+  --syntax-punctuation: #525252;
+
+  --pal-scrim: #00000088;
+}
+
+/* Accent selection (theme.js sets data-accent). Set --pal-accent to a fixed colour to
+   override every palette. */
+:root { --pal-accent: var(--selected-accent, var(--accent-sage)); }
+:root[data-accent="sage"] { --selected-accent: var(--accent-sage); }
+:root[data-accent="glacier"] { --selected-accent: var(--accent-glacier); }
+:root[data-accent="lilac"] { --selected-accent: var(--accent-lilac); }
+:root[data-accent="sand"] { --selected-accent: var(--accent-sand); }
+:root[data-accent="rose"] { --selected-accent: var(--accent-rose); }
+:root[data-accent="graphite"] { --selected-accent: var(--accent-graphite); }
+
+/* Non-colour primitives: the raw scales. */
+:root {
+  --font-stack-mono: "IBM Plex Mono", ui-monospace, monospace;
+}
+
+/* ===================== TIER 2: SEMANTIC ===================== */
+
+:root {
+  /* surfaces */
+  --surface-bg: var(--n-0);
+  --surface-panel: var(--n-1);
+  --surface-overlay: var(--n-2);
+  --surface-raised: var(--n-3);
+  --surface-scrim: var(--pal-scrim);
+
+  /* text */
+  --text-default: var(--n-9);
+  --text-strong: var(--n-10);
+  --text-muted: var(--n-8);
+  --text-dim: var(--n-7);
+  --text-on-accent: var(--n-on-accent);
+  --text-on-solid: var(--n-on-solid);
+
+  /* line */
+  --line-subtle: var(--n-4);
+  --line-default: var(--n-5);
+  --line-strong: var(--n-6);
+
+  /* accent and focus */
+  --accent: var(--pal-accent);
+  --accent-fill: color-mix(in srgb, var(--pal-accent) 10%, transparent);
+  --accent-line: color-mix(in srgb, var(--pal-accent) 45%, transparent);
+  --focus-ring: var(--pal-accent);
+  --focus-width: 2px;
+  --focus-offset: 3px;
+
+  /* status: solid, translucent fill and outline per state. Never tied to the accent. */
   --status-fill: 10%;
   --status-outline: 45%;
+  --status-ok: var(--hue-ok);
+  --status-warn: var(--hue-warn);
+  --status-err: var(--hue-err);
+  --status-info: var(--hue-info);
+  --status-neutral: var(--n-8);
+  --status-unknown: var(--n-8);
+  --status-ok-fill: color-mix(in srgb, var(--hue-ok) 10%, transparent);
+  --status-warn-fill: color-mix(in srgb, var(--hue-warn) 10%, transparent);
+  --status-err-fill: color-mix(in srgb, var(--hue-err) 10%, transparent);
+  --status-info-fill: color-mix(in srgb, var(--hue-info) 10%, transparent);
+  --status-neutral-fill: color-mix(in srgb, var(--n-8) 10%, transparent);
+  --status-unknown-fill: color-mix(in srgb, var(--n-8) 10%, transparent);
+  --status-ok-line: color-mix(in srgb, var(--hue-ok) 45%, transparent);
+  --status-warn-line: color-mix(in srgb, var(--hue-warn) 45%, transparent);
+  --status-err-line: color-mix(in srgb, var(--hue-err) 45%, transparent);
+  --status-info-line: color-mix(in srgb, var(--hue-info) 45%, transparent);
+  --status-neutral-line: color-mix(in srgb, var(--n-8) 45%, transparent);
+  --status-unknown-line: color-mix(in srgb, var(--n-8) 45%, transparent);
   --status-icon-size: 0.875rem;
-  --symbol-success: url("/static/icons/circle-check.svg");
-  --symbol-warning: url("/static/icons/triangle-alert.svg");
-  --symbol-error: url("/static/icons/circle-x.svg");
+  --symbol-ok: url("/static/icons/circle-check.svg");
+  --symbol-warn: url("/static/icons/triangle-alert.svg");
+  --symbol-err: url("/static/icons/circle-x.svg");
   --symbol-info: url("/static/icons/info.svg");
   --symbol-neutral: url("/static/icons/circle-minus.svg");
   --symbol-unknown: url("/static/icons/circle-help.svg");
-  --symbol-running: url("/static/icons/circle-play.svg");
+  --symbol-run: url("/static/icons/circle-play.svg");
   --symbol-progress: url("/static/icons/loader-circle.svg");
   --symbol-queued: url("/static/icons/clock-3.svg");
+  --mix-hover: 60%;
+  --mix-tint: 4%;
+  --mix-wash: 9%;
 
-  --font-family: "IBM Plex Mono", ui-monospace, monospace;
+  /* diff */
+  --diff-add: var(--status-ok-fill);
+  --diff-del: var(--status-err-fill);
+
+  /* type */
+  --font-family: var(--font-stack-mono);
   --font-family-code: var(--font-family);
   --font-size-root: 16px;
+  --font-size-2xs: 0.65625rem;
   --font-size-xs: 0.6875rem;
   --font-size-sm: 0.75rem;
   --font-size-base: 0.8125rem;
@@ -64,8 +215,10 @@
   --line-height: 1.65;
   --line-height-heading: 1.35;
   --tracking-heading: -0.04em;
+  --tracking-title: -0.02em;
   --tracking-label: 0.05em;
 
+  /* spacing */
   --space-0-5: 0.125rem;
   --space-1: 0.25rem;
   --space-1-5: 0.375rem;
@@ -74,6 +227,7 @@
   --space-3: 0.75rem;
   --space-3-5: 0.875rem;
   --space-4: 1rem;
+  --space-4-5: 1.125rem;
   --space-5: 1.25rem;
   --space-6: 1.5rem;
   --space-7: 1.75rem;
@@ -97,6 +251,7 @@
   --space-80: 20rem;
   --space-96: 24rem;
 
+  /* radius, borders, controls */
   --radius-sm: 0.1875rem;
   --radius-control: 0.25rem;
   --radius-md: 0.25rem;
@@ -104,103 +259,102 @@
   --radius-xl: 0.4375rem;
   --radius-panel: 0.3125rem;
   --radius-dialog: 0.4375rem;
+  --radius-pill: 999px;
   --border-width: 1px;
   --border-emphasis: 2px;
-  --focus-width: 2px;
-  --focus-offset: 3px;
   --disabled-opacity: 0.45;
   --control-height: 2.25rem;
   --control-height-sm: 2rem;
   --control-height-xs: 1.75rem;
   --control-padding-x: var(--space-3-5);
+  --control-hover-mix: 88%;
   --icon-size: 1.125rem;
+  --icon-size-sm: 0.875rem;
   --icon-stroke: 1.6;
 
+  /* motion */
+  --motion-fast: 120ms;
+  --motion-base: 200ms;
+  --motion-skeleton: 1400ms;
+  --ease-standard: ease;
+  --spinner-duration: 900ms;
+  --toast-duration: 4000ms;
+
+  /* z-index */
+  --z-header: 20;
+  --z-menu: 30;
+  --z-dialog: 50;
+  --z-toast: 60;
+  --z-palette: 70;
+
+  /* shadows */
+  --shadow-panel: 0 0 var(--pal-shadow-none);
+  --shadow-menu: 0 12px 30px var(--pal-shadow);
+  --shadow-dialog: 0 24px 80px var(--pal-shadow-strong);
+  --shadow-toast: 0 12px 40px var(--pal-shadow);
+
+  /* layout and feature sizes */
   --sidebar-width: 13.625rem;
   --header-height: 4.375rem;
   --content-padding: var(--space-12);
   --content-padding-mobile: var(--space-4);
+  --row-pad-y: var(--space-2-5);
   --table-padding-x: var(--space-4);
   --table-padding-y: var(--space-4);
   --table-padding-y-sm: var(--space-2-5);
   --table-padding-y-compact: var(--space-2);
   --table-padding-y-sm-compact: var(--space-1-5);
+  --table-hover-fill: 3%;
   --appearance-accent-min-width: 9rem;
   --appearance-accent-min-height: 6.5rem;
   --appearance-swatch-size: 1.625rem;
   --appearance-preview-min-width: 12rem;
   --appearance-status-preview-width: 26rem;
-  --login-width: 25rem;
   --appearance-control-max-width: 9rem;
+  --login-width: 25rem;
   --toast-width: 28rem;
-  --control-hover-mix: 88%;
-  --table-hover-fill: 3%;
   --dialog-width: 32.5rem;
   --dialog-gutter: var(--space-8);
   --dialog-padding: var(--space-6);
-  --backdrop: #000000bd;
-  --shadow-panel: 0 0 #0000;
-  --shadow-dialog: 0 24px 80px #0008;
-  --shadow-toast: 0 12px 40px #0006;
-  --layer-header: 20;
-  --layer-dialog: 50;
-  --layer-toast: 60;
-  --spinner-duration: 900ms;
-  --toast-duration: 4000ms;
 
-  --editor-bg: var(--color-bg);
-  --editor-text: var(--color-text);
-  --editor-muted: var(--color-dim);
-  --editor-border: var(--color-line);
+  /* editor */
+  --editor-bg: var(--surface-bg);
+  --editor-text: var(--text-default);
+  --editor-muted: var(--text-dim);
+  --editor-border: var(--line-default);
   --editor-min-height: 28rem;
   --editor-new-min-height: 24rem;
   --editor-edit-min-height: 30rem;
   --editor-snippet-min-height: 18rem;
-  --editor-active-line: color-mix(in srgb, var(--color-text) 5%, transparent);
-  --editor-selection: color-mix(in srgb, var(--color-accent) 22%, transparent);
-  --editor-snippet: color-mix(in srgb, var(--color-accent) 8%, transparent);
-  --syntax-comment: #8a8a8a;
-  --syntax-keyword: #c5b5e4;
-  --syntax-string: #a8d5ac;
-  --syntax-number: #dec69b;
-  --syntax-type: #9cc9e3;
-  --syntax-annotation: #dbb0aa;
-  --syntax-punctuation: #a3a3a3;
+  --editor-active-line: color-mix(in srgb, var(--n-9) 5%, transparent);
+  --editor-selection: color-mix(in srgb, var(--pal-accent) 22%, transparent);
+  --editor-snippet: color-mix(in srgb, var(--pal-accent) 8%, transparent);
 }
 
-:root[data-theme="light"] {
-  color-scheme: light;
-  --color-bg: #fafafa;
-  --color-panel: #ffffff;
-  --color-raised: #f0f0f0;
-  --color-line: #d4d4d4;
-  --color-text: #171717;
-  --color-muted: #525252;
-  --color-dim: #616161;
-  --accent-sage: #28683c;
-  --accent-glacier: #1e6090;
-  --accent-lilac: #6950a0;
-  --accent-sand: #70551b;
-  --accent-rose: #943f54;
-  --accent-graphite: #44484b;
-  --color-accent-contrast: #ffffff;
-  --status-success: #23683f;
-  --status-warning: #805500;
-  --status-error: #a93134;
-  --status-info: #3b5575;
-  --backdrop: #00000088;
-  --syntax-comment: #616161;
-  --syntax-keyword: #6950a0;
-  --syntax-string: #28683c;
-  --syntax-number: #70551b;
-  --syntax-type: #1e6090;
-  --syntax-annotation: #943f54;
-  --syntax-punctuation: #525252;
-}
+/* Table spacing preference (data-density is set by theme.js). */
+:root[data-density="compact"] { --row-pad-y: var(--space-1-5); }
 
-:root[data-accent="sage"] { --selected-accent: var(--accent-sage); }
-:root[data-accent="glacier"] { --selected-accent: var(--accent-glacier); }
-:root[data-accent="lilac"] { --selected-accent: var(--accent-lilac); }
-:root[data-accent="sand"] { --selected-accent: var(--accent-sand); }
-:root[data-accent="rose"] { --selected-accent: var(--accent-rose); }
-:root[data-accent="graphite"] { --selected-accent: var(--accent-graphite); }
+/* ===================== LEGACY ALIASES (remove in the last redesign PR) ===================== */
+
+:root {
+  --color-bg: var(--surface-bg);
+  --color-panel: var(--surface-panel);
+  --color-raised: var(--surface-raised);
+  --color-line: var(--line-default);
+  --color-text: var(--text-default);
+  --color-muted: var(--text-muted);
+  --color-dim: var(--text-dim);
+  --color-accent: var(--accent);
+  --color-accent-contrast: var(--text-on-accent);
+  --status-success: var(--status-ok);
+  --status-warning: var(--status-warn);
+  --status-error: var(--status-err);
+  --symbol-success: var(--symbol-ok);
+  --symbol-warning: var(--symbol-warn);
+  --symbol-error: var(--symbol-err);
+  --symbol-running: var(--symbol-run);
+  --backdrop: var(--surface-scrim);
+  --layer-header: var(--z-header);
+  --layer-dialog: var(--z-dialog);
+  --layer-toast: var(--z-toast);
+}
