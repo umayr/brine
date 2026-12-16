@@ -465,6 +465,12 @@ func (r *Runner) Plan(ctx context.Context, pklPath string) (plan *PlanResult, re
 	if jsonErr := json.Unmarshal([]byte(out), &result); jsonErr != nil {
 		return nil, errors.Join(fmt.Errorf("dill plan: invalid JSON: %w", jsonErr), err)
 	}
+	// Dill always writes a changes array for a plan. Anything else, such as its
+	// {error,kind} failure object on exit 1, must not read as "no changes".
+	if result.Changes == nil {
+		out = strings.TrimSpace(out)
+		return nil, errors.Join(fmt.Errorf("dill plan: no plan result: %s", out), err)
+	}
 	return &result, nil
 }
 
