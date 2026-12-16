@@ -1,5 +1,5 @@
 {{range .}}
-<tr class="hover:bg-raised/50" id="image-{{.ID}}" data-inventory-row data-name="{{if .Tags}}{{index .Tags 0}}{{else}}{{.ID}}{{end}}" data-filter="{{if .Tags}}tagged{{else}}untagged{{end}}" data-newest="{{.Created.Unix}}" data-largest="{{.Size}}">
+<tr class="ui-row hover:bg-raised/50" id="image-{{.ID}}" data-row data-inventory-row data-name="{{if .Tags}}{{index .Tags 0}}{{else}}{{.ID}}{{end}}" data-filter="{{if .Tags}}tagged{{else}}untagged{{end}}" data-newest="{{.Created.Unix}}" data-largest="{{.Size}}">
   <td id="image-label-{{.ID}}" class="font-mono text-xs text-muted">{{.ID}}</td>
   <td>
     {{range .Tags}}

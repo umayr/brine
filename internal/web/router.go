@@ -93,6 +93,9 @@ func Mount(r chi.Router, h *Handler, timeouts httpx.Timeouts) {
 
 		// HTMX partial routes
 		r.Route("/web", func(r chi.Router) {
+			// Command palette data (read-only JSON)
+			r.Get("/palette", h.palette)
+
 			// Stack partials
 			r.Get("/stacks", h.stackInventory)
 			r.Post("/stacks", h.stackCreate)

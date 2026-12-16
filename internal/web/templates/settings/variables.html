@@ -2,6 +2,7 @@
 {{define "title"}}Variables — Brine{{end}}
 {{define "header"}}Variables{{end}}
 {{define "content"}}
+<div class="ui-settings">{{template "ui/settings-nav" "variables"}}<div class="ui-settings-body">
 <div class="variables-page">
   <div class="index-heading">
     <div>
@@ -43,4 +44,5 @@
     <p class="variables-help text-sm text-muted">Read a value in Pkl with <code>read("env:BRINE_VAR_APP_DOMAIN")</code>. Changes take effect on the next operation; re-plan before deploying.</p>
   </div>
 </div>
+</div></div>
 {{end}}

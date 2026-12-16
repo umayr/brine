@@ -34,7 +34,7 @@ func (h *Handler) containerDetail(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	h.render(w, r, "containers/detail.html", &containerDetailData{
-		pageData:         pageData{Page: "containers"},
+		pageData:         pageData{Page: "containers", ParentHref: "/containers"},
 		Container:        c,
 		MetricsAvailable: h.hasContainerMetrics(),
 		ConsoleAvailable: h.localConsole != nil && h.localConsole.ctx.Err() == nil && r.Host == h.localConsole.host && engine.ConsoleCandidate(c),

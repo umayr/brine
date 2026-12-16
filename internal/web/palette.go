@@ -1,0 +1,139 @@
+package web
+
+import (
+	"encoding/json"
+	"net/http"
+	"net/url"
+	"sort"
+)
+
+// paletteLimit bounds each list so a very large inventory cannot bloat the payload.
+const paletteLimit = 200
+
+type palettePage struct {
+	Label string   `json:"label"`
+	Href  string   `json:"href"`
+	Group string   `json:"group"`          // "Go to" or "Settings"
+	Keys  []string `json:"keys,omitempty"` // "g" chord, e.g. ["g","s"]
+}
+
+type paletteStack struct {
+	Name  string `json:"name"`
+	State string `json:"state"` // running, mixed, not running, none observed, unavailable
+	Href  string `json:"href"`
+}
+
+type paletteContainer struct {
+	Name  string `json:"name"`
+	Stack string `json:"stack"`
+	Href  string `json:"href"`
+}
+
+type paletteResponse struct {
+	Pages      []palettePage      `json:"pages"`
+	Stacks     []paletteStack     `json:"stacks"`
+	Containers []paletteContainer `json:"containers"`
+	// Unavailable names the lists that could not be read ("stacks", "containers").
+	// A list in it is empty because it is unknown, not because nothing exists.
+	Unavailable []string `json:"unavailable"`
+}
+
+// palettePages is the fixed navigation catalogue. Targets appears only when remote
+// targets are enabled, matching the header.
+func (h *Handler) palettePages() []palettePage {
+	pages := []palettePage{
+		{"Dashboard", "/", "Go to", []string{"g", "d"}},
+		{"Stacks", "/stacks", "Go to", []string{"g", "s"}},
+		{"Containers", "/containers", "Go to", []string{"g", "c"}},
+		{"Images", "/images", "Go to", []string{"g", "i"}},
+	}
+	if h.remoteEnabled {
+		pages = append(pages, palettePage{"Targets", "/remote", "Go to", []string{"g", "t"}})
+	}
+	pages = append(pages,
+		palettePage{"New stack", "/stacks/new", "Go to", nil},
+		palettePage{"Snippets", "/recipes", "Go to", nil},
+		palettePage{"Networks & volumes", "/resources", "Go to", nil},
+		palettePage{"Settings", "/settings", "Settings", []string{"g", ","}},
+		palettePage{"Appearance", "/settings", "Settings", nil},
+		palettePage{"Live Updates", "/settings/live-updates", "Settings", nil},
+		palettePage{"General", "/settings/general", "Settings", nil},
+		palettePage{"Secrets", "/settings/secrets", "Settings", nil},
+		palettePage{"Source History", "/settings/source-history", "Settings", nil},
+		palettePage{"Webhooks", "/settings/webhooks", "Settings", nil},
+		palettePage{"Variables", "/variables", "Settings", nil},
+	)
+	return pages
+}
+
+// palette serves the command palette's data. It reads only: stack names from the
+// store and container names from the engine listing. Either source failing marks
+// that list unavailable instead of failing the request.
+func (h *Handler) palette(w http.ResponseWriter, r *http.Request) {
+	out := paletteResponse{
+		Pages:       h.palettePages(),
+		Stacks:      []paletteStack{},
+		Containers:  []paletteContainer{},
+		Unavailable: []string{},
+	}
+
+	var containersErr error
+	type count struct{ running, total int }
+	counts := map[string]*count{}
+	if h.agent != nil {
+		containers, err := h.agent.Engine().ListContainers(r.Context())
+		containersErr = err
+		if err == nil {
+			for _, c := range containers {
+				if c.Stack != "" {
+					n := counts[c.Stack]
+					if n == nil {
+						n = &count{}
+						counts[c.Stack] = n
+					}
+					n.total++
+					if c.State == "running" {
+						n.running++
+					}
+				}
+				if len(out.Containers) < paletteLimit {
+					out.Containers = append(out.Containers, paletteContainer{Name: c.Name, Stack: c.Stack, Href: "/containers/" + url.PathEscape(c.ID)})
+				}
+			}
+		}
+	}
+	if h.agent == nil || containersErr != nil {
+		out.Unavailable = append(out.Unavailable, "containers")
+	}
+
+	if h.store == nil {
+		out.Unavailable = append(out.Unavailable, "stacks")
+	} else if stacks, err := h.store.List(); err != nil {
+		out.Unavailable = append(out.Unavailable, "stacks")
+	} else {
+		sort.Slice(stacks, func(i, j int) bool { return stacks[i].Name < stacks[j].Name })
+		for _, s := range stacks {
+			if len(out.Stacks) >= paletteLimit {
+				break
+			}
+			state := "unavailable"
+			if h.agent != nil && containersErr == nil {
+				switch n := counts[s.Name]; {
+				case n == nil || n.total == 0:
+					state = "none observed"
+				case n.running == n.total:
+					state = "running"
+				case n.running > 0:
+					state = "mixed"
+				default:
+					state = "not running"
+				}
+			}
+			out.Stacks = append(out.Stacks, paletteStack{Name: s.Name, State: state, Href: "/stacks/" + url.PathEscape(s.Name)})
+		}
+	}
+
+	w.Header().Set("Content-Type", "application/json")
+	w.Header().Set("Cache-Control", "no-store")
+	_ = json.NewEncoder(w).Encode(out)
+}

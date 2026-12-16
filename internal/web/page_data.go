@@ -10,6 +10,7 @@ import (
 
 type pageData struct {
 	Page          string
+	ParentHref    string // list page Esc returns to; rendered as <main data-parent-href>
 	RuntimeEngine string
 	Target        target.Identity
 	CSRF          string

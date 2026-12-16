@@ -2,17 +2,17 @@ package web
 
 import (
 	"bytes"
-	"html/template"
 	"net/http/httptest"
 	"strings"
 	"testing"
 )
 
 func TestRemoteNavigationRequiresEnablement(t *testing.T) {
-	tmpl, err := template.New("layout.html").ParseFS(templateFS, "templates/layout.html", "templates/dashboard.html")
+	set, err := parseTemplates()
 	if err != nil {
 		t.Fatal(err)
 	}
+	tmpl := set.pages["dashboard.html"]
 	h := &Handler{}
 	r := httptest.NewRequest("GET", "/", nil)
 	render := func() string {

@@ -9,19 +9,6 @@
 .ops-shell .desk-context, .ops-shell .app-main { padding-inline: clamp(13px, 3vw, 46px); }
 .ops-shell .app-main { padding-block: clamp(16px, 2.3vw, 36px); }
 .ops-shell .app-main [role="status"] { overflow-wrap: anywhere; }
-.desk-product { display: flex; flex-wrap: wrap; align-items: center; gap: 9px 22px; min-height: 62px; padding: 9px clamp(13px, 3vw, 46px); background: var(--color-panel); border-bottom: 1px solid var(--desk-rule); }
-.desk-product .brand-symbol { display: grid; place-items: center; width: 2rem; height: 2rem; background: var(--color-accent); color: var(--color-accent-contrast); }
-.desk-product > nav { display: flex; flex-wrap: wrap; align-items: center; gap: 3px 13px; font-size: var(--font-size-sm); }
-.desk-product > nav a { padding-block: 4px; border-bottom: 2px solid transparent; color: var(--color-muted); }
-.desk-product > nav a:hover, .desk-product > nav a[aria-current] { color: var(--color-accent); border-color: currentColor; text-decoration: none; }
-.desk-more { position: relative; margin-inline-start: auto; }
-.ops-shell .desk-theme { padding-inline: 6px; color: var(--color-accent); }
-.desk-more summary { cursor: pointer; list-style: none; }
-.desk-more summary::-webkit-details-marker { display: none; }
-.desk-more nav { position: absolute; z-index: var(--layer-header); right: 0; top: calc(100% + 5px); min-width: 11ch; background: var(--color-panel); border: 1px solid var(--color-line); padding: 4px; }
-.desk-more nav a { display: block; padding: 7px 10px; text-decoration: none; }
-.desk-more nav a:hover { text-decoration: underline; }
-.desk-more nav a[aria-current] { color: var(--color-accent); font-weight: 600; }
 .desk-context { flex-wrap: wrap; gap: 7px 18px; padding-block: 9px; font-size: var(--font-size-sm); color: var(--color-muted); }
 .desk-page-context { max-width: 100%; overflow-wrap: anywhere; }
 .desk-page-context:empty { display: none; }
@@ -85,7 +72,6 @@
 .desk-action-note { display: flex; align-items: flex-start; gap: 6px; color: var(--color-muted); font-size: var(--font-size-sm); }
 .desk-action-note svg { flex: none; margin-block-start: 3px; }
 @media (max-width: 640px) {
-  .desk-product > nav { order: 2; flex-basis: 100%; }
   .desk-dispatch { grid-template-columns: 1fr; }
   .desk-inventory { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .desk-stack-actions .desk-danger { margin-inline-start: 0; }

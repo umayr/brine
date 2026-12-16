@@ -7,7 +7,7 @@
 
 {{define "header-actions"}}
 {{if not (and .Stack.Git .Stack.Git.ReadOnly)}}
-<a href="/stacks/{{.Stack.Name}}/edit" class="ui-button ui-button-ghost ui-button-sm gap-1.5">
+<a href="/stacks/{{.Stack.Name}}/edit" class="ui-button ui-button-ghost ui-button-sm gap-1.5" data-palette-action="Edit compose.pkl" data-key="e">
   <i data-lucide="pencil" class="w-3.5 h-3.5"></i>
   Edit
 </a>
@@ -84,7 +84,7 @@
 
     <!-- Plan -->
     <div class="flex flex-wrap gap-1">
-      <button id="plan-button" class="ui-button ui-button-ghost ui-button-sm gap-1.5" data-stack-action
+      <button id="plan-button" class="ui-button ui-button-ghost ui-button-sm gap-1.5" data-stack-action data-palette-action="Plan" data-key="p"
         hx-get="/web/stacks/{{.Stack.Name}}/plan"
         hx-target="#plan-result"
         hx-swap="innerHTML"

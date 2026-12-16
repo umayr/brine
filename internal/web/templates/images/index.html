@@ -5,7 +5,7 @@
 
 {{define "content"}}
 <div class="index-page space-y-4" data-inventory-view>
-  <div class="index-heading"><div><span class="section-code">03 / RUNTIME</span><h1 id="image-inventory-title" tabindex="-1">Images</h1><p>Images available to the configured container engine.</p></div><button class="ui-button ui-button-primary" onclick="document.getElementById('pull-modal').showModal()">Pull image</button></div>
+  <div class="index-heading"><div><span class="section-code">03 / RUNTIME</span><h1 id="image-inventory-title" tabindex="-1">Images</h1><p>Images available to the configured container engine.</p></div><button class="ui-button ui-button-primary" data-palette-action="Pull image" onclick="document.getElementById('pull-modal').showModal()">Pull image</button></div>
 
   <!-- Pull modal -->
   <dialog id="pull-modal" class="ui-dialog" aria-labelledby="pull-modal-title" onclose="clearPullCredentials()">
@@ -63,7 +63,7 @@
   </div>
 
   <div class="desk-inventory-controls" data-inventory-controls="images-body" hidden>
-    <label>Search images<input class="ui-input" type="search" data-inventory-search placeholder="Search images"></label>
+    <label>Search images<input class="ui-input" type="search" data-inventory-search data-filter placeholder="Search images"></label>
     <label>Filter<select class="ui-input" data-inventory-filter><option value="">All</option><option value="tagged">Tagged</option><option value="untagged">Untagged</option></select></label>
     <label>Sort<select class="ui-input" data-inventory-sort><option value="">Engine order</option><option value="name">Name A–Z</option><option value="reverse">Name Z–A</option><option value="newest">Newest first</option><option value="largest">Largest first</option></select></label>
   </div>
