@@ -42,12 +42,13 @@ type sourceUsage struct {
 	links   map[string][2]string // authenticated parent and restore source for the requested scope
 }
 
-func lockSource(dir, key, workspace string) (*store, error) {
+// lockSource opens dir under the identity of the archive created at identity.
+func lockSource(dir, identity, key, workspace string) (*store, error) {
 	options := Options{
 		ArchiveDir:    dir,
 		KeyFile:       key,
 		WorkspaceDir:  workspace,
-		StoreID:       sha256.Sum256([]byte("brine.source-history/path/v1\x00" + filepath.Clean(dir))),
+		StoreID:       sha256.Sum256([]byte("brine.source-history/path/v1\x00" + filepath.Clean(identity))),
 		MaxBytes:      MaxSourceArchiveBytes,
 		MaxOperations: MaxSourceArchiveObjects,
 	}
@@ -64,7 +65,7 @@ func lockSource(dir, key, workspace string) (*store, error) {
 }
 
 func initSource(dir, key, workspace string) error {
-	s, err := lockSource(dir, key, workspace)
+	s, err := lockSource(dir, dir, key, workspace)
 	if err != nil {
 		return err
 	}
@@ -86,8 +87,8 @@ func initSource(dir, key, workspace string) error {
 	return writeNoClobber(s.root, sourceIdentityName, sealed)
 }
 
-func openSource(dir, key, workspace string, limits SourceArchiveLimits) (*sourceArchive, error) {
-	s, err := lockSource(dir, key, workspace)
+func openSource(dir, identity, key, workspace string, limits SourceArchiveLimits) (*sourceArchive, error) {
+	s, err := lockSource(dir, identity, key, workspace)
 	if err != nil {
 		return nil, err
 	}

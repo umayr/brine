@@ -24,6 +24,7 @@ it talks to the container engine directly for container and image views.
 - **Stack workspace**: Compose first, with Containers, Variables and History tabs. Plan opens Dill’s field-level diff of desired vs live state. A displayed plan is not a saved executable approval; Brine checks its managed input tag at deployment admission, not external dependencies or future live state.
 - **Source restore**: optionally retain private, encrypted checkpoints for eligible local stacks and restore a reviewed revision as a new revision without deploying. See [setup, limits and recovery](docs/source-history.md).
 - **Local attempt history**: optional Linux Docker evidence for explicit signed-in or API-token lifecycle requests. It records Brine’s observations, not a recoverable Dill receipt. See [setup and limits](docs/local-attempt-history.md).
+- **Self-backup**: opt-in consistent, hash-verified snapshots of Brine's own state, on demand or scheduled, with retention and a restore drill. See [setup, coverage and recovery](docs/control-plane-recovery.md).
 - **Multi-file stacks**: entrypoint selection and additional `.pkl` files.
 - **Git-backed stacks**: clone a repo/folder, pull, and push from writable workspaces. Local auto-deploy is paused.
 - **Containers**: list, inspect, start/stop/restart, and stream logs over SSE. For a Dill-managed container on a local stack, Start, Stop and Restart run the Dill operation for that one service of its owning stack (same lock, history and secret refusals as stack actions; Dill decides dependencies), and refuse if the stack, its identity or the service labels cannot be confirmed. A Dill outcome that cannot be confirmed is shown as unknown, not success. **Emergency stop** is the explicit exception: it stops that one managed container directly through the engine and is logged. Unmanaged containers are controlled directly through the engine. Turn off Follow and Reload for a bounded snapshot; the viewer filters and keeps at most 1,000 lines and 1 MiB of log text. A live attachment runs for up to five minutes; after a disconnect, reload explicitly to read a fresh tail. Local Docker details show live CPU, engine-reported memory, cumulative network bytes, health and restarts. Sampling respects browser Live Updates preferences or can be refreshed manually; no metrics are retained. An [opt-in local Docker console](docs/local-container-console.md) is available for individually labeled, eligible unmanaged containers.
@@ -248,6 +249,8 @@ local processes and non-browser clients can still control it.
 | `--dev` | | `false` | Re-parse templates on every request |
 | `--source-history-dir` / `--source-history-key` | | off | Existing private source archive and external key; [Linux setup](docs/source-history.md) |
 | `--source-history-max-objects` / `--source-history-max-bytes` | | 100 objects / 256 MiB | Restart-time source archive write limits shared across stacks; existing revisions stay readable after lowering |
+| `--backup-dir` / `--backup-interval` / `--backup-keep` | | off / manual / required | [Snapshots of Brine's own state](docs/control-plane-recovery.md); `POST /api/backup` takes one |
+| `--restore-drill` / `--restore-drill-dir` | | | Restore a snapshot into an empty directory, load it, report and exit |
 | `--init-source-history` | | `false` | Initialize that empty archive explicitly and exit |
 | `--version` | | | Print the version |
 
@@ -562,7 +565,7 @@ internal/web         HTMX handlers, templates, embedded assets
 - One engine per Brine process; no multi-environment agents yet.
 - No remote or Podman container stats, metrics history UI, or prune. The console is local Docker only and does not support Dill-managed containers.
 - No stored registry credentials or remote credentialed pulls. Dill deployments still rely on their existing registry authentication configuration.
-- No notifications or scheduled backups.
+- No notifications. Built-in [snapshots](docs/control-plane-recovery.md) cover Brine's own state only (not application data or remote agents), stay on the host unless you copy them, and are off by default.
 - File-managed owner with invite-only, stack-scoped member roles; not a general-purpose RBAC system.
 
 ### Git trust boundary

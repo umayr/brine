@@ -14,6 +14,7 @@ import (
 	"github.com/umayr/brine/internal/agent"
 	"github.com/umayr/brine/internal/api"
 	"github.com/umayr/brine/internal/auth"
+	"github.com/umayr/brine/internal/backup"
 	"github.com/umayr/brine/internal/brokerapp"
 	"github.com/umayr/brine/internal/config"
 	"github.com/umayr/brine/internal/git"
@@ -47,6 +48,9 @@ type Server struct {
 	webhooks           *webhooks.Service
 	webhookDispatcher  webhooks.TriggerDispatcher
 	metadata           *metadataWorker
+	backup             *backup.Runner
+	backupContext      context.Context
+	Version            string                                                                               // recorded in backup manifests
 	testRevealFactory  func(*auth.Authenticator, *targetregistry.Registry) (*remoteui.RevealHandler, error) // synthetic tests only
 }
 
@@ -90,6 +94,10 @@ func New(cfg *config.Config, ag agent.Agent, st store.StackStore, rs store.Recip
 	web.Mount(r, h, timeouts)
 
 	s := &Server{cfg: cfg, agent: ag, store: st, recipes: rs, git: gr, router: r, web: h, authn: authn, setLocalAttempts: setLocalAttempts}
+	if cfg.BackupDir != "" {
+		r.Get("/api/backup", s.backupRoutes)
+		r.Post("/api/backup", s.backupRoutes)
+	}
 	if cfg.WebhooksEnabled {
 		s.router = s.withWebhookIngress(r)
 	}
@@ -178,6 +186,8 @@ func (s *Server) Run(ctx context.Context) (runErr error) {
 			}
 		}
 	}()
+	// Stops before the webhook and broker stores it reads are closed.
+	defer s.startBackups(workerCtx, broker)()
 	// Local Git auto-deploy is paused until it can apply a reviewed candidate.
 	if s.remoteDeploy != nil {
 		go s.remoteDeploy.RunGit(workerCtx)

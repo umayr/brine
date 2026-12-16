@@ -1,0 +1,233 @@
+package backup
+
+import (
+	"context"
+	"errors"
+	"os"
+	"path/filepath"
+	"slices"
+	"strings"
+	"testing"
+	"time"
+)
+
+func must(t *testing.T, err error) {
+	t.Helper()
+	if err != nil {
+		t.Fatal(err)
+	}
+}
+
+func fixture(t *testing.T) (Source, string) {
+	t.Helper()
+	root, err := filepath.EvalSymlinks(t.TempDir())
+	must(t, err)
+	data := filepath.Join(root, "data")
+	must(t, os.MkdirAll(filepath.Join(data, "stacks", "demo", "repo"), 0700))
+	must(t, os.Mkdir(filepath.Join(data, "manual-deployments.initialized"), 0700))
+	must(t, os.WriteFile(filepath.Join(data, "stacks", "demo", "compose.pkl"), []byte("one"), 0600))
+	must(t, os.WriteFile(filepath.Join(data, "stacks", "demo", "repo", "run.sh"), []byte("#!/bin/sh"), 0755))
+	// A read-only object, as Git writes them, and a link and database in a clone.
+	must(t, os.WriteFile(filepath.Join(data, "stacks", "demo", "repo", "object"), []byte("x"), 0400))
+	must(t, os.WriteFile(filepath.Join(data, "stacks", "demo", "repo", "asset.db"), []byte("asset"), 0600))
+	must(t, os.Symlink("run.sh", filepath.Join(data, "stacks", "demo", "repo", "link")))
+	// Only Brine's own staging names are skipped.
+	must(t, os.WriteFile(filepath.Join(data, "stacks", "demo", "repo", ".meta-keep"), []byte("kept"), 0600))
+	must(t, os.WriteFile(filepath.Join(data, "stacks", "demo", ".meta-staging"), []byte("staging"), 0600))
+	return Source{Dirs: []Dir{{Role: "data", Path: data}}}, root
+}
+
+func published(t *testing.T, destination string) []string {
+	t.Helper()
+	names, err := snapshots(destination)
+	must(t, err)
+	return names
+}
+
+func TestRestoreKeepsContentModesLinksAndEmptyDirectories(t *testing.T) {
+	src, root := fixture(t)
+	destination := filepath.Join(root, "backups")
+	name, err := Take(context.Background(), destination, src)
+	must(t, err)
+	target := filepath.Join(root, "restored")
+	_, err = Restore(filepath.Join(destination, name), target)
+	must(t, err)
+	restored := filepath.Join(target, "data", "stacks", "demo", "repo")
+	info, err := os.Stat(filepath.Join(restored, "run.sh"))
+	must(t, err)
+	link, err := os.Readlink(filepath.Join(restored, "link"))
+	must(t, err)
+	if info.Mode().Perm() != 0755 || link != "run.sh" {
+		t.Fatal(info.Mode(), link)
+	}
+	if info, err = os.Stat(filepath.Join(target, "data", "manual-deployments.initialized")); err != nil || !info.IsDir() {
+		t.Fatal("empty marker directory lost", err)
+	}
+	if _, err := os.Stat(filepath.Join(restored, ".meta-keep")); err != nil {
+		t.Fatal("repository file dropped", err)
+	}
+	if _, err := os.Stat(filepath.Join(target, "data", "stacks", "demo", ".meta-staging")); !os.IsNotExist(err) {
+		t.Fatal("staging file captured", err)
+	}
+	if _, err := Restore(filepath.Join(destination, name), target); err == nil {
+		t.Fatal("restored over existing files")
+	}
+	must(t, os.WriteFile(filepath.Join(destination, name, "files", "data", "stacks", "demo", "compose.pkl"), []byte("two"), 0600))
+	if _, err := Restore(filepath.Join(destination, name), filepath.Join(root, "tampered")); err == nil {
+		t.Fatal("tampered snapshot restored")
+	}
+}
+
+func TestInterruptedSnapshotIsFailedAndNeverCounted(t *testing.T) {
+	src, root := fixture(t)
+	runner := Runner{Destination: filepath.Join(root, "backups"), Keep: 1, Source: src}
+	first, err := runner.Run(context.Background(), "manual")
+	must(t, err)
+
+	runner.Source.copied = func(string) error { return errors.New("injected write failure") }
+	failed, err := runner.Run(context.Background(), "manual")
+	must(t, err)
+	if first.Result != Succeeded || failed.Result != Failed || failed.Snapshot != "" || !strings.Contains(failed.Reason, "injected") {
+		t.Fatal(first, failed)
+	}
+	if got := published(t, runner.Destination); !slices.Equal(got, []string{first.Snapshot}) {
+		t.Fatal("partial snapshot published or retention ran", got)
+	}
+	// What a crash leaves behind: a staging directory, never a published name.
+	stale := filepath.Join(runner.Destination, ".partial-crashed")
+	must(t, os.MkdirAll(filepath.Join(stale, "files"), 0700))
+	_, _, err = Prune(runner.Destination, 1)
+	must(t, err)
+	if _, err := Verify(filepath.Join(runner.Destination, first.Snapshot)); err != nil {
+		t.Fatal("verified snapshot lost", err)
+	}
+	runner.Source.copied = nil
+	_, err = runner.Run(context.Background(), "manual")
+	must(t, err)
+	if _, err := os.Lstat(stale); !os.IsNotExist(err) {
+		t.Fatal("abandoned staging kept", err)
+	}
+	records, err := History(runner.Destination)
+	must(t, err)
+	if len(records) != 3 || records[1].Result != Failed {
+		t.Fatal(records)
+	}
+}
+
+func TestWritesDuringCaptureRetryThenFail(t *testing.T) {
+	src, root := fixture(t)
+	changing := filepath.Join(src.Dirs[0].Path, "stacks", "demo", "compose.pkl")
+	writes := 0
+	src.copied = func(name string) error {
+		if name == "data/stacks/demo/compose.pkl" && writes == 0 {
+			writes++
+			return os.WriteFile(changing, []byte("after"), 0600)
+		}
+		return nil
+	}
+	destination := filepath.Join(root, "backups")
+	name, err := Take(context.Background(), destination, src)
+	must(t, err)
+	got, err := os.ReadFile(filepath.Join(destination, name, "files", "data", "stacks", "demo", "compose.pkl"))
+	must(t, err)
+	if string(got) != "after" {
+		t.Fatalf("kept a stale copy: %s", got)
+	}
+	src.copied = func(name string) error {
+		if name == "data/stacks/demo/compose.pkl" {
+			writes++
+			return os.WriteFile(changing, []byte(strings.Repeat("x", writes)), 0600)
+		}
+		return nil
+	}
+	if _, err := Take(context.Background(), destination, src); !errors.Is(err, errChanged) {
+		t.Fatal("constantly changing state was published", err)
+	}
+	if len(published(t, destination)) != 1 {
+		t.Fatal("failed capture published")
+	}
+}
+
+func TestRetention(t *testing.T) {
+	src, root := fixture(t)
+	destination := filepath.Join(root, "backups")
+	var names []string
+	for range 4 {
+		name, err := Take(context.Background(), destination, src)
+		must(t, err)
+		names = append(names, name)
+	}
+	if _, _, err := Prune(destination, 0); err == nil {
+		t.Fatal("retention of zero accepted")
+	}
+	removed, _, err := Prune(destination, 9)
+	must(t, err)
+	if len(removed) != 0 {
+		t.Fatal(removed)
+	}
+	// The newest is damaged: it must not count, and the newest verified stays.
+	must(t, os.Remove(filepath.Join(destination, names[3], manifestName)))
+	removed, unverified, err := Prune(destination, 2)
+	must(t, err)
+	if !slices.Equal(removed, names[:1]) || !slices.Equal(unverified, names[3:]) {
+		t.Fatal(removed, unverified)
+	}
+	_, _, err = Prune(destination, 1)
+	must(t, err)
+	if got := published(t, destination); !slices.Equal(got, []string{names[3], names[2]}) {
+		t.Fatal(got)
+	}
+}
+
+func TestRefusesUnsafeState(t *testing.T) {
+	for name, prepare := range map[string]func(*Source, string) string{
+		"database without an online copy": func(src *Source, root string) string {
+			must(t, os.WriteFile(filepath.Join(src.Dirs[0].Path, "other.db"), []byte("db"), 0600))
+			return filepath.Join(root, "backups")
+		},
+		"key inside captured state": func(src *Source, root string) string {
+			key := filepath.Join(src.Dirs[0].Path, "archive.key")
+			must(t, os.WriteFile(key, []byte("key"), 0600))
+			src.Keys = []Key{{Name: "source history key", Path: key}}
+			return filepath.Join(root, "backups")
+		},
+		"destination inside state": func(src *Source, root string) string {
+			return filepath.Join(src.Dirs[0].Path, "backups")
+		},
+		"shared destination": func(src *Source, root string) string {
+			shared := filepath.Join(root, "shared")
+			must(t, os.Mkdir(shared, 0755))
+			return shared
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			src, root := fixture(t)
+			destination := prepare(&src, root)
+			if _, err := Take(context.Background(), destination, src); err == nil {
+				t.Fatal("accepted")
+			}
+			if names, _ := snapshots(destination); len(names) != 0 {
+				t.Fatal("published", names)
+			}
+		})
+	}
+}
+
+func TestScheduleFollowsNewestSnapshot(t *testing.T) {
+	src, root := fixture(t)
+	destination := filepath.Join(root, "backups")
+	if due(destination, time.Hour) != 0 {
+		t.Fatal("first run is not immediate")
+	}
+	_, err := Take(context.Background(), destination, src)
+	must(t, err)
+	if wait := due(destination, time.Hour); wait < 59*time.Minute || wait > time.Hour {
+		t.Fatal(wait)
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 500*time.Millisecond)
+	defer cancel()
+	Runner{Destination: destination, Keep: 9, Source: src}.Schedule(ctx, 100*time.Millisecond)
+	if len(published(t, destination)) < 2 {
+		t.Fatal("schedule did not run")
+	}
+}

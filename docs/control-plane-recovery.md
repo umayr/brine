@@ -1,8 +1,85 @@
-# Control-plane offline backup and recovery
+# Control-plane backup and recovery
 
-This runbook covers operator-managed backups of Brine's control-plane state. It is not a Brine backup feature and does not certify a backup or restore. Brine stores stack files and private control-plane data; Dill owns configuration and lifecycle (see [README](../README.md)). The container image bundles Dill v0.22.0 ([Dockerfile](../Dockerfile)). Adapt commands and storage handling to your deployment; untested steps below are operator procedures, not verified guarantees.
+Brine can snapshot its own state while it runs, on demand and on a schedule. It is not a backup storage engine: it writes to a directory you choose, and your own tooling must keep those files off-host. Brine stores stack files and private control-plane data; Dill owns configuration and lifecycle (see [README](../README.md)). The container image bundles Dill v0.22.0 ([Dockerfile](../Dockerfile)). The [offline runbook](#offline-fallback-scope-and-backup-checklist) remains the fallback.
 
-## Scope and backup checklist
+## Built-in snapshots
+
+Off by default. Enable with authentication on:
+
+| Flag | Meaning |
+|---|---|
+| `--backup-dir` | Absolute directory for snapshots, outside every state directory. Created 0700 if absent; an existing one must be 0700 and owned by the Brine user. |
+| `--backup-keep` | Required, at least 1: verified snapshots to retain. |
+| `--backup-interval` | Default 0 (manual only), otherwise at least `1m`, for example `24h`. The next run is one interval after the newest snapshot; an overdue one runs at startup. |
+
+Take one now with the owner's API token; members and scoped keys are refused. `GET` on the same path returns the outcome history.
+
+```sh
+curl -X POST -H "Authorization: Bearer $BRINE_API_TOKEN" http://127.0.0.1:8080/api/backup
+curl -H "Authorization: Bearer $BRINE_API_TOKEN" http://127.0.0.1:8080/api/backup
+```
+
+Outcomes also go to the server log and to `history.json` in the backup directory (newest 100). There are no notifications yet ([#11](https://github.com/umayr/brine/issues/11)), so check them.
+
+### What a snapshot holds
+
+| Directory in the snapshot | Source |
+|---|---|
+| `files/data` | The data directory: stacks (including Git clones), recipes, variables, credentials, members, scoped keys, protection, quarantine, deployment and broker state |
+| `files/registry` | Remote target registry, with its pairing credentials |
+| `files/webhooks` | Webhook database and lock |
+| `files/source-history` | Encrypted source revision archive |
+| `files/local-attempts`, `files/reveal-audit`, `files/restart-metadata` | Those directories, when configured |
+
+`manifest.json` lists every file, directory and link with its mode, size and SHA-256, plus the stacks, accounts, targets, webhooks and source history that Brine's loaders found.
+
+**A snapshot is secret material.** It contains the file-backed credentials, pairing tokens, stack source and Brine-generated keys inside the data directory (such as `secret-state`). Every directory is 0700 and every file 0600. Encrypt it before it leaves the host.
+
+**Externally provisioned keys are not copied.** The manifest records only the paths of the webhook key, source history key, restart metadata key, reveal seed and deployment credential index. Back those up separately (and the token files the index names); without the webhook or source history key the matching state cannot be opened. A key inside a captured directory makes the snapshot fail.
+
+### Consistency and refusals
+
+Brine holds each stack's operation lock while copying, so stack actions wait briefly. SQLite databases are copied online through the connection that owns them. Every other file is read a second time afterwards; if anything changed, the attempt is discarded and retried, up to three times. The result is staged, restored once to a scratch directory, loaded, and only then renamed to `brine-<UTC time>`. So keep free space for two copies of your state.
+
+A run fails, publishes nothing and leaves retention alone when a stack stays busy for 30 seconds, state keeps changing, a key or database cannot be captured safely, a file is unreadable or special (socket, device, pipe), or the loaders cannot open the copy. A crash can leave a `.partial-*` directory; it never counts and the next run removes it. Retention keeps the newest `--backup-keep` snapshots that still verify and never removes the newest one; a damaged snapshot is left for you to inspect.
+
+The check detects writes; it cannot see a multi-step change by a process outside Brine that pauses for the whole capture. Do not edit state directories by hand while Brine runs.
+
+The restore check inside each run needs safe ancestors: put `--backup-dir` somewhere without group- or world-writable parents (not under `/tmp`) and without extended ACLs.
+
+### Restore drill
+
+Run the same Brine version against a snapshot, with the keys provisioned:
+
+```sh
+brine --restore-drill /backups/brine-20260101T000000.000000000Z \
+  --restore-drill-dir /srv/brine-drill \
+  --webhooks-key-file /keys/webhooks.key \
+  --source-history-key /keys-history/source.key
+```
+
+It verifies the hashes, recreates each directory under the new, empty target, opens them with Brine's loaders, prints what matched and exits non-zero on any mismatch or missing key. It starts no server, so it cannot deploy, deliver webhooks or contact a target or engine, which a second Brine on another port could. Loaders may apply their normal startup recovery to the drill copy; the snapshot is not changed. Remove the target afterwards: it holds the same secrets.
+
+A drill proves the files load. It does not prove that your off-host copy, mounts or external keys can be recovered; restore those in the drill too.
+
+### Recovering from a snapshot
+
+1. Stop Brine. Keep the damaged state aside.
+2. Run `--restore-drill` into an empty directory on the target host as the Brine user. Require it to pass.
+3. Move each `<target>/<role>` directory to **its original path** (`sources` in the manifest). The source history archive is bound to its path and will not open elsewhere. Restore keys to their recorded paths. If webhooks lived inside the data directory, move `<target>/webhooks` back into it.
+4. Start the same Brine and Dill versions and check as in the synthetic drill below. Pending webhook requests and uncertain deployments stay unresolved: inspect the original target, never resubmit.
+
+### Not covered
+
+- Application data: containers, volumes and databases ([Dill #44](https://github.com/umayr/dill/issues/44)).
+- Remote agents' local state, including their deployment journals and staged projects, and any local Dill or broker coordination directories.
+- External keys, token files, operator policy files, secret providers, startup flags and environment (including credentials supplied that way), and Git remotes.
+- Metrics history (not yet written by any release).
+- Off-host copies, encryption of the snapshot and notifications.
+
+## Offline fallback: scope and backup checklist
+
+Use this when built-in snapshots are not enabled, refuse, or you also need ownership, ACLs or xattrs preserved; snapshots record file modes only.
 
 - [ ] Inventory the Brine version, image digest, bundled Dill version, service UID/GID, data directory, all bind/named mounts, configured external stores, and their mount paths. Record filesystem type and required ownership, modes, ACLs, xattrs, labels, and other platform constraints. Record key identities/locations, not key material in the inventory.
 - [ ] Schedule downtime. Stop admission of new work, then quiesce **all** writers: Brine processes, browser/API edits, automation, and any external process touching these files/stores. Confirm every process is stopped; one Brine process must own a data directory. Do not copy a live, changing tree and call it consistent.

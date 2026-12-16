@@ -1,0 +1,151 @@
+package server
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"net/http"
+	"path/filepath"
+	"slices"
+	"time"
+
+	"github.com/umayr/brine/internal/backup"
+	"github.com/umayr/brine/internal/brokerapp"
+)
+
+// backupSource lists the state this process owns and how to capture it.
+func (s *Server) backupSource(broker *brokerapp.Service) backup.Source {
+	cfg := s.cfg
+	source := backup.Source{Databases: map[string]func(context.Context, string) error{}, Lock: s.lockStacksForBackup}
+	dir := func(role, path string) {
+		if path != "" {
+			source.Dirs = append(source.Dirs, backup.Dir{Role: role, Path: path})
+		}
+	}
+	key := func(name, path string) {
+		if path != "" {
+			source.Keys = append(source.Keys, backup.Key{Name: name, Path: path})
+		}
+	}
+	dir("data", cfg.DataDir)
+	if cfg.RemoteEnabled {
+		dir("registry", cfg.RemoteRegistryDir)
+	}
+	dir("source-history", cfg.SourceHistoryDir)
+	dir("local-attempts", cfg.LocalAttemptHistoryDir)
+	dir("reveal-audit", cfg.RemoteRevealAuditDir)
+	if cfg.RestartMetadata.Enabled {
+		dir("restart-metadata", cfg.RestartMetadata.ArchiveDir)
+		key("restart metadata key", cfg.RestartMetadata.KeyFile)
+	}
+	key("source history key", cfg.SourceHistoryKey)
+	key("reveal signing seed", cfg.RemoteRevealSeedPath)
+	key("deployment credential index", cfg.RemoteDeployCredentials)
+	if cfg.WebhooksEnabled {
+		dir("webhooks", cfg.WebhooksDir)
+		key("webhook encryption key", cfg.WebhooksKeyFile)
+		if s.webhooks != nil {
+			source.Databases[filepath.Join(cfg.WebhooksDir, "webhooks.db")] = s.webhooks.BackupTo
+		}
+	}
+	if broker != nil {
+		source.Databases[filepath.Join(cfg.DataDir, "broker-state", "references.db")] = broker.State.BackupTo
+	}
+	keys := backup.Keys{Webhooks: cfg.WebhooksKeyFile, SourceHistory: cfg.SourceHistoryKey}
+	source.Inventory = func(ctx context.Context, manifest backup.Manifest, target string) (backup.Inventory, error) {
+		return backup.Load(ctx, manifest, target, keys)
+	}
+	return source
+}
+
+// lockStacksForBackup holds every stack's operation lock so no deploy, Git pull
+// or editor save is part-way through while state is captured.
+func (s *Server) lockStacksForBackup(ctx context.Context) (func(), error) {
+	stacks, err := s.store.List()
+	if err != nil {
+		return nil, errors.New("the stack inventory is unavailable")
+	}
+	names := make([]string, 0, len(stacks))
+	for _, stack := range stacks {
+		names = append(names, stack.Name)
+	}
+	slices.Sort(names)
+	var held []func()
+	release := func() {
+		for _, unlock := range held {
+			unlock()
+		}
+	}
+	runner := s.agent.Dill()
+	if runner == nil {
+		return release, nil
+	}
+	wait, cancel := context.WithTimeout(ctx, 30*time.Second)
+	defer cancel()
+	for _, name := range names {
+		unlock, err := runner.LockStackContext(wait, name)
+		if wait.Err() != nil {
+			release()
+			return nil, errors.New("stack " + name + " is busy; try again when its operation ends")
+		}
+		// A refused admission (quarantine) means no operation can start on it.
+		if err == nil {
+			held = append(held, unlock)
+		}
+	}
+	return release, nil
+}
+
+// backupRoutes exposes the manual trigger and outcome history to the owner.
+// Member sessions and scoped keys are refused by authentication middleware.
+func (s *Server) backupRoutes(w http.ResponseWriter, r *http.Request) {
+	w.Header().Set("Cache-Control", "no-store")
+	if s.backup == nil {
+		http.Error(w, "backup unavailable", http.StatusServiceUnavailable)
+		return
+	}
+	reply := func(status int, body any) {
+		w.Header().Set("Content-Type", "application/json")
+		w.WriteHeader(status)
+		_ = json.NewEncoder(w).Encode(body)
+	}
+	if r.Method == http.MethodGet {
+		records, err := backup.History(s.backup.Destination)
+		if err != nil {
+			http.Error(w, err.Error(), http.StatusInternalServerError)
+			return
+		}
+		reply(http.StatusOK, records)
+		return
+	}
+	// Bound to the server, not the request: a dropped client does not abort it.
+	record, err := s.backup.Run(s.backupContext, "manual")
+	switch {
+	case errors.Is(err, backup.ErrBusy):
+		reply(http.StatusConflict, record)
+	case record.Result != backup.Succeeded:
+		reply(http.StatusInternalServerError, record)
+	default:
+		reply(http.StatusOK, record)
+	}
+}
+
+// startBackups returns a function that stops scheduled and manual runs and
+// waits for the scheduler before the stores they read are closed.
+func (s *Server) startBackups(ctx context.Context, broker *brokerapp.Service) func() {
+	if s.cfg.BackupDir == "" {
+		return func() {}
+	}
+	life, cancel := context.WithCancel(ctx)
+	runner := backup.Runner{Destination: s.cfg.BackupDir, Keep: s.cfg.BackupKeep, Source: s.backupSource(broker)}
+	runner.Source.Version = s.Version
+	s.backup, s.backupContext = &runner, life
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		if s.cfg.BackupInterval > 0 {
+			runner.Schedule(life, s.cfg.BackupInterval)
+		}
+	}()
+	return func() { cancel(); <-done }
+}
