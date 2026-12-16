@@ -166,14 +166,14 @@ func TestConformanceProbeLeavesVolumesAlone(t *testing.T) {
 
 	// app is probed successfully, then dep is rejected.
 	s.write(t, image+"mounts { "+mounts+" }", "mounts { "+bad+" }", volumes)
-	if out := s.refused(t); !strings.Contains(out, `service "dep"`) {
+	if out := s.refused(t); !strings.Contains(out, `service \"dep\"`) {
 		t.Fatalf("want dep rejected: %s", out)
 	}
 	empty()
 
 	// app's own probe is rejected.
 	s.write(t, image+"mounts { "+mounts+"; "+bad+" }", "", volumes)
-	if out := s.refused(t); !strings.Contains(out, `service "app"`) {
+	if out := s.refused(t); !strings.Contains(out, `service \"app\"`) {
 		t.Fatalf("want app rejected: %s", out)
 	}
 	empty()
