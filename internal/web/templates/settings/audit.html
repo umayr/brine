@@ -11,8 +11,9 @@
   {{else}}
   {{if .Full}}<div class="ui-notice ui-notice-error" role="alert"><div><strong>Audit log full.</strong> It reached {{.MaxLabel}}. New requests are no longer recorded and nothing is deleted. Export the log, then move or archive the file on the host.</div></div>
   {{else if .NearFull}}<div class="ui-notice ui-notice-warning" role="status"><div><strong>Audit log nearly full.</strong> {{.Percent}}% of {{.MaxLabel}} used. Recording stops at the limit; nothing is deleted.</div></div>{{end}}
-  {{if .Status.Dropped}}<p class="set-note" role="status">{{.Status.Dropped}} {{if eq .Status.Dropped 1}}request was{{else}}requests were{{end}} not recorded since this server started.</p>{{end}}
-  {{if .Status.Throttled}}<p class="set-note" role="status">{{.Status.Throttled}} unauthenticated {{if eq .Status.Throttled 1}}request was{{else}}requests were{{end}} not recorded since this server started (rate limit).</p>{{end}}
+  {{if .Status.Recovered}}<p class="set-note" role="status">An entry torn by a crash or full disk was found and set aside; nothing was deleted.</p>{{end}}
+  {{if .Status.Dropped}}<p class="set-note" role="status">{{.Status.Dropped}} {{if eq .Status.Dropped 1}}request was{{else}}requests were{{end}} not recorded since this server started. This count is kept in memory and resets on restart.</p>{{end}}
+  {{if .Status.Throttled}}<p class="set-note" role="status">{{.Status.Throttled}} unauthenticated {{if eq .Status.Throttled 1}}request was{{else}}requests were{{end}} not recorded since this server started (rate limit). This count is kept in memory and resets on restart.</p>{{end}}
   <form class="ui-toolbar" method="get" action="/settings/audit" role="search">
     <label class="ui-filter">{{icon "search"}}<span class="sr-only">Filter audit log by actor, action or object</span><input type="search" name="q" value="{{.Filter}}" data-filter data-filter-rows="#audit-body" data-filter-empty="#audit-none" placeholder="Filter log" autocomplete="off" spellcheck="false">{{template "ui/kbd" "/"}}</label>
     <span class="ui-head-spacer"></span>

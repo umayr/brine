@@ -182,6 +182,9 @@ func (a *Authenticator) Middleware(next http.Handler) http.Handler {
 			if !valid && strings.HasPrefix(token, scopedPrefix) {
 				id, status := a.scopedIdentity(token, r)
 				if status != http.StatusOK {
+					if id != "" {
+						noteIdentity(r.Context(), "scoped", id)
+					}
 					writeJSONError(w, status, "scoped API key not admitted")
 					return
 				}
@@ -369,6 +372,8 @@ func (a *Authenticator) handleLoginPost(w http.ResponseWriter, r *http.Request) 
 		return
 	}
 
+	// Only a verified sign-in is attributed; a failed one never records the submitted name.
+	noteIdentity(r.Context(), "login", login.user)
 	sessID, err := a.createSession(login)
 	if err == errLoginChanged {
 		a.renderLogin(w, r, "Sign-in changed. Please try again.", http.StatusUnauthorized)
@@ -759,6 +764,7 @@ func clientIP(r *http.Request) string {
 func withInfo(ctx context.Context, info requestInfo) context.Context {
 	if sink, ok := ctx.Value(sinkKey{}).(*IdentitySink); ok {
 		sink.set(info.method, info.user)
+		sink.admit()
 	}
 	return context.WithValue(ctx, ctxKey{}, info)
 }
@@ -779,6 +785,25 @@ func noteIdentity(ctx context.Context, method, user string) {
 type IdentitySink struct {
 	mu           sync.Mutex
 	method, user string
+	onAdmit      func()
+}
+
+// OnAdmit registers a function called once, when authentication admits the
+// request (not when it refuses it), before the handler runs.
+func (s *IdentitySink) OnAdmit(f func()) {
+	s.mu.Lock()
+	s.onAdmit = f
+	s.mu.Unlock()
+}
+
+func (s *IdentitySink) admit() {
+	s.mu.Lock()
+	f := s.onAdmit
+	s.onAdmit = nil
+	s.mu.Unlock()
+	if f != nil {
+		f()
+	}
 }
 
 func (s *IdentitySink) set(method, user string) {

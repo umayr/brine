@@ -4,9 +4,13 @@ Brine records every state-changing request (POST, PUT, PATCH, DELETE) in a bound
 
 ## What is recorded
 
-One JSON line per request: `time`, `actor` (account name, or `anonymous`), `via` (cookie, bearer, scoped, member, none), `action` (a stable name such as `stack.deploy`), `object` (stack, container, snippet or webhook id from the route), `result`, `status`, `request_id` (only a short `X-Request-Id` token) and `remote` (peer address, not forwarded headers).
+One JSON line per request: `time`, `actor` (account name, or `anonymous`), `via` (cookie, bearer, scoped, member, none), `action` (a stable name such as `stack.deploy`), `object` (stack, container, snippet or webhook id from the route), `result`, `status`, `request_id` (only a short `X-Request-Id` token) and `remote` and, for operations that start work, `op`.
 
-`result` describes the HTTP outcome, not the operation: `accepted` (2xx/3xx), `refused` (401, 403, 429: sign-in, CSRF, role), `invalid` (other 4xx), `error` (5xx). An accepted deploy can still have failed; read the stack's own result. The entry is written when the request finishes.
+`remote` is the direct TCP peer, never a forwarded header. Behind a reverse proxy it is the proxy's address.
+
+`result` describes the HTTP outcome, not the operation: `accepted` (2xx/3xx), `refused` (401, 403, 429: sign-in, CSRF, role), `invalid` (other 4xx), `error` (5xx). An accepted deploy can still have failed; read the stack's own result. Entries are written when the request finishes. Requests that start an operation (stack deploy, down, stop, start, restart, teardown, delete, restore, Git pull and push, container start/stop/restart, backup run, remote deployment, fence and Git settings, webhook redelivery) also write a `started` entry, with the same `op`, as soon as the request is authenticated and before the handler runs, so a crash mid-operation still leaves a record. Refused requests write only the result entry.
+
+Also recorded: signed webhook deliveries as `webhook.ingress` (trigger id, result and peer only; never the payload, headers or signature), and exports of the log as `audit.export`.
 
 Never recorded: request bodies, form fields, variable values, secrets, tokens, cookies, query strings or file contents. A failed sign-in is recorded as `anonymous` without the submitted name.
 
@@ -14,14 +18,16 @@ Actions come from an explicit route table (`internal/audit/routes.go`). A test f
 
 ## Storage and limits
 
-`<data-dir>/audit/audit.jsonl`, mode 0600 in a 0700 directory (`--audit-dir` moves it). The default limit is 4 MiB (`--audit-max-bytes`, 64 KiB to 256 MiB). Each append is fsynced.
+`<data-dir>/audit/audit.jsonl`, mode 0600 in a 0700 directory (`--audit-dir` moves it). The default limit is 4 MiB (`--audit-max-bytes`, 64 KiB to 32 MiB). Each append is fsynced, so every state-changing request pays one disk flush; that is the price of not losing a record in a crash.
 
 - At 90% the Settings page and the Needs attention queue warn.
 - At the limit new entries are **not recorded**; requests are never blocked and nothing is deleted. Export the file, then archive or move it on the host.
-- Unauthenticated entries are rate limited and may use at most half the limit, so they cannot fill the log.
+- Entries with no authenticated actor (anonymous refusals, webhook deliveries) are rate limited and may use at most half the limit, so they cannot fill the log.
+- A final line cut off by a crash or a full disk is a torn tail. It does not stop recording: the next append terminates it, writes an `audit.recovered` entry and continues. The fragment stays in the file and is skipped when reading; nothing is deleted.
+- The dropped and rate-limited counts shown on the page are kept in memory and reset when Brine restarts.
 - A missing log is empty. An unreadable, non-private, damaged or half-written log is **unavailable**: the page says so, export is refused, the attention queue raises it, and Brine does not append to it. Operations continue.
 
-The log is copied into backups under its own lock.
+Reading, exporting and backing up read a snapshot of the append-only file and never block recording. The log is copied into backups as of one append boundary.
 
 ## Reading it
 

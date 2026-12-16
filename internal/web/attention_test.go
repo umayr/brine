@@ -1,7 +1,6 @@
 package web
 
 import (
-	"github.com/umayr/brine/internal/audit"
 	"net/http"
 	"net/http/httptest"
 	"reflect"
@@ -10,6 +9,7 @@ import (
 	"time"
 
 	"github.com/umayr/brine/internal/agent"
+	"github.com/umayr/brine/internal/audit"
 	"github.com/umayr/brine/internal/engine"
 	"github.com/umayr/brine/internal/localattempts"
 	"github.com/umayr/brine/internal/store"

@@ -27,6 +27,26 @@ func mutating(method string) bool {
 	return false
 }
 
+// StartsOperation reports whether a request with this action starts a long or
+// consequential operation. Those write a "started" entry before the handler
+// runs, so a crash mid-operation still leaves a record, and a result entry after.
+func StartsOperation(action string) bool {
+	switch action {
+	case "stack.deploy", "stack.down", "stack.stop", "stack.start", "stack.restart", "stack.teardown", "stack.delete",
+		"stack.restore.confirm", "stack.git.pull", "stack.git.push", "stack.git.source", "stack.staging.confirm",
+		"stack.secrets.confirm", "container.start", "container.stop", "container.restart", "backup.run",
+		"webhook.delivery.redeliver", "target.archive.metadata":
+		return true
+	}
+	return strings.HasPrefix(action, "target.deploy.")
+}
+
+// ingressAction is the action for signed webhook trigger deliveries.
+const ingressAction = "webhook.ingress"
+
+// ExportPath is the audit export route; it is a read, recorded as audit.export.
+const ExportPath = "/settings/audit/export"
+
 // Middleware records every state-changing request. Install it before the
 // authentication middleware so that refusals made by authentication itself
 // (missing CSRF token, role refusal, invalid token) are recorded too; the
@@ -39,13 +59,23 @@ func mutating(method string) bool {
 func Middleware(store *Store, routes chi.Routes) func(http.Handler) http.Handler {
 	return func(next http.Handler) http.Handler {
 		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-			if store == nil || !mutating(r.Method) || strings.HasPrefix(r.URL.Path, "/static/") {
+			if store == nil || strings.HasPrefix(r.URL.Path, "/static/") || !(mutating(r.Method) || (r.Method == http.MethodGet && r.URL.Path == ExportPath)) {
 				next.ServeHTTP(w, r)
 				return
 			}
 			started := time.Now()
 			ctx, sink := auth.WithIdentitySink(r.Context())
 			ww := middleware.NewWrapResponseWriter(w, r.ProtoMajor)
+			target := resolve(routes, r)
+			op := ""
+			if StartsOperation(target.rule.Action) {
+				sink.OnAdmit(func() {
+					op = NewOp() // set before the handler runs; read after it returns
+					e := entryFor(r, sink, target, 0, started)
+					e.Result, e.Op = ResultStarted, op
+					store.Record(e)
+				})
+			}
 			done := false
 			defer func() {
 				status := ww.Status()
@@ -54,7 +84,9 @@ func Middleware(store *Store, routes chi.Routes) func(http.Handler) http.Handler
 				} else if status == 0 {
 					status = http.StatusOK
 				}
-				store.Record(describe(routes, r, sink, status, started))
+				e := entryFor(r, sink, target, status, started)
+				e.Op = op
+				store.Record(e)
 			}()
 			next.ServeHTTP(ww, r.WithContext(ctx))
 			done = true
@@ -62,44 +94,69 @@ func Middleware(store *Store, routes chi.Routes) func(http.Handler) http.Handler
 	}
 }
 
-func describe(routes chi.Routes, r *http.Request, sink *auth.IdentitySink, status int, at time.Time) Entry {
-	method, user := sink.Get()
-	e := Entry{Time: at, Actor: Anonymous, Status: status, Result: resultOf(status), RequestID: requestID(r)}
-	if method != "" {
-		e.Via = method
-		if user != "" {
-			e.Actor = user
-		}
+type resolved struct {
+	rule   Rule
+	object string
+	// signed is a webhook delivery: authenticated by signature, not by an account.
+	signed bool
+}
+
+func resolve(routes chi.Routes, r *http.Request) resolved {
+	if r.Method == http.MethodGet {
+		return resolved{rule: Rule{Action: "audit.export"}}
 	}
-	if host, _, err := net.SplitHostPort(r.RemoteAddr); err == nil {
-		e.Remote = host
+	if r.Method == http.MethodPost && strings.HasPrefix(r.URL.Path, "/hooks/trg_") {
+		// The trigger id is an identifier, not a credential; the signature, headers
+		// and payload are never read here.
+		return resolved{rule: Rule{Action: ingressAction}, object: strings.TrimPrefix(r.URL.Path, "/hooks/"), signed: true}
 	}
 	rctx := chi.NewRouteContext()
 	if routes == nil || !routes.Match(rctx, r.Method, r.URL.Path) {
 		// Handled before routing (authentication, member and remote pages).
 		if rule, ok := Routes[r.Method+" "+r.URL.Path]; ok {
-			e.Action = rule.Action
-		} else if strings.HasPrefix(r.URL.Path, "/remote/") {
-			e.Action = remoteFallback
-		} else {
-			e.Action = Unmatched
+			return resolved{rule: rule}
 		}
-		return e
+		if strings.HasPrefix(r.URL.Path, "/remote/") {
+			return resolved{rule: Rule{Action: remoteFallback}}
+		}
+		return resolved{rule: Rule{Action: Unmatched}}
 	}
 	pattern := strings.TrimSuffix(rctx.RoutePattern(), "/")
 	rule, ok := Routes[r.Method+" "+pattern]
 	if !ok {
-		e.Action = Unmapped
-		return e
+		return resolved{rule: Rule{Action: Unmapped}}
 	}
-	e.Action = rule.Action
 	var parts []string
 	for _, key := range rule.Object {
 		if v := rctx.URLParam(key); v != "" {
 			parts = append(parts, v)
 		}
 	}
-	e.Object = strings.Join(parts, "/")
+	return resolved{rule: rule, object: strings.Join(parts, "/")}
+}
+
+func entryFor(r *http.Request, sink *auth.IdentitySink, t resolved, status int, at time.Time) Entry {
+	method, user := sink.Get()
+	e := Entry{Time: at, Actor: Anonymous, Untrusted: method == "", Action: t.rule.Action, Object: t.object, Status: status, RequestID: requestID(r)}
+	if status != 0 {
+		e.Result = resultOf(status)
+		// A redirect to the sign-in page answers an unauthenticated request; it is a refusal.
+		if method == "" && status >= 300 && status < 400 && t.rule.Action != "auth.login" && !t.signed {
+			e.Result = ResultRefused
+		}
+	}
+	if method != "" {
+		e.Via = method
+		if user != "" {
+			e.Actor = user
+		}
+	}
+	if t.signed {
+		e.Actor, e.Via, e.Untrusted = "webhook", "signature", true
+	}
+	if host, _, err := net.SplitHostPort(r.RemoteAddr); err == nil {
+		e.Remote = host
+	}
 	return e
 }
 

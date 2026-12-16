@@ -6,6 +6,7 @@ import (
 	"os"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/go-chi/chi/v5"
 
@@ -14,7 +15,9 @@ import (
 	"github.com/umayr/brine/internal/auth"
 	"github.com/umayr/brine/internal/config"
 	"github.com/umayr/brine/internal/dill"
+	"github.com/umayr/brine/internal/remoteui"
 	"github.com/umayr/brine/internal/store"
+	"github.com/umayr/brine/internal/targetregistry"
 )
 
 const auditToken = "synthetic-audit-token"
@@ -37,7 +40,7 @@ func auditServer(t *testing.T) *Server {
 
 // literalRoutes are audited by literal path because they are served before chi routing.
 func literalRoute(key string) bool {
-	return strings.Contains(key, " /remote/") || strings.HasSuffix(key, " /member/recovery")
+	return strings.HasSuffix(key, " /member/recovery") || strings.HasPrefix(key, "POST /remote/")
 }
 
 // A new state-changing route that is not in the audit table must fail here, so
@@ -45,7 +48,7 @@ func literalRoute(key string) bool {
 func TestEveryMutatingRouteIsAudited(t *testing.T) {
 	s := auditServer(t)
 	seen := map[string]bool{}
-	err := chi.Walk(s.router.(chi.Routes), func(method, route string, _ http.Handler, _ ...func(http.Handler) http.Handler) error {
+	err := chi.Walk(s.mux.(chi.Routes), func(method, route string, _ http.Handler, _ ...func(http.Handler) http.Handler) error {
 		switch method {
 		case http.MethodGet, http.MethodHead, http.MethodOptions, http.MethodConnect, http.MethodTrace:
 			return nil
@@ -62,6 +65,14 @@ func TestEveryMutatingRouteIsAudited(t *testing.T) {
 	})
 	if err != nil {
 		t.Fatal(err)
+	}
+	// Every state-changing /remote path is mapped by its own literal entry, not by
+	// the generic fallback.
+	for _, path := range remoteui.MutatingPaths {
+		rule, ok := audit.Routes["POST "+path]
+		if !ok || rule.Action == "" {
+			t.Errorf("remote path %q has no entry in audit.Routes", path)
+		}
 	}
 	// Entries for routes that no longer exist are stale.
 	for key := range audit.Routes {
@@ -105,7 +116,7 @@ func TestAuditRecordsRefusalsAndNeverSecrets(t *testing.T) {
 		t.Fatalf("the audit log contains request data:\n%s", log)
 	}
 	page, err := s.audit.Read("", 0, 10)
-	if err != nil || len(page.Entries) != 3 {
+	if err != nil || len(page.Entries) != 4 {
 		t.Fatalf("entries %d err %v:\n%s", len(page.Entries), err, log)
 	}
 	// Newest first: the authenticated stop request.
@@ -113,10 +124,10 @@ func TestAuditRecordsRefusalsAndNeverSecrets(t *testing.T) {
 	if got.Action != "stack.stop" || got.Object != "web" || got.Actor == audit.Anonymous || got.Via != "bearer" || got.RequestID != "req-42" || got.Remote != "192.0.2.7" {
 		t.Fatalf("authenticated entry: %+v", got)
 	}
-	if e := page.Entries[1]; e.Action != "stack.delete" || e.Result != audit.ResultRefused || e.Status != 401 || e.Actor != audit.Anonymous {
+	if e := page.Entries[2]; e.Action != "stack.delete" || e.Result != audit.ResultRefused || e.Status != 401 || e.Actor != audit.Anonymous {
 		t.Fatalf("bad token entry: %+v", e)
 	}
-	if e := page.Entries[2]; e.Action != "stack.deploy" || e.Result != audit.ResultRefused || e.Object != "web" {
+	if e := page.Entries[3]; e.Action != "stack.deploy" || e.Result != audit.ResultRefused || e.Object != "web" {
 		t.Fatalf("anonymous entry: %+v", e)
 	}
 }
@@ -147,9 +158,15 @@ func TestAuditRecordsCSRFRefusalWithSessionActor(t *testing.T) {
 	if strings.Contains(auditFile(t, s), "synthetic-password") {
 		t.Fatal("password recorded")
 	}
-	// The login attempt is anonymous and never records the submitted account name.
-	if e := page.Entries[1]; e.Action != "auth.login" || e.Actor != audit.Anonymous {
+	// A verified sign-in is attributed to the account.
+	if e := page.Entries[1]; e.Action != "auth.login" || e.Actor != "admin" || e.Result != audit.ResultAccepted {
 		t.Fatalf("login entry: %+v", e)
+	}
+	// A failed sign-in is anonymous and never records the submitted account name.
+	request(s, http.MethodPost, "/login", "user=someone-typo&password=wrong-password", map[string]string{"Content-Type": "application/x-www-form-urlencoded"})
+	page, _ = s.audit.Read("", 0, 10)
+	if e := page.Entries[0]; e.Action != "auth.login" || e.Actor != audit.Anonymous || e.Result != audit.ResultRefused || strings.Contains(auditFile(t, s), "someone-typo") {
+		t.Fatalf("failed login entry: %+v", e)
 	}
 }
 
@@ -188,5 +205,117 @@ func TestAuditBackupCapturesTheLog(t *testing.T) {
 	source := s.backupSource(nil)
 	if _, ok := source.Databases[s.audit.Path()]; !ok {
 		t.Fatal("audit log is not in the backup source")
+	}
+}
+
+func remoteAuditServer(t *testing.T) *Server {
+	t.Helper()
+	cfg := config.Default()
+	cfg.DataDir = t.TempDir()
+	cfg.RemoteEnabled = true
+	cfg.RemoteRegistryDir = privateTestDir(t)
+	cfg.RemoteForwardDir = privateTestDir(t)
+	cfg.RemoteTimeout = time.Second
+	if err := targetregistry.Init(cfg.RemoteRegistryDir); err != nil {
+		t.Fatal(err)
+	}
+	reg, err := targetregistry.OpenExisting(cfg.RemoteRegistryDir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	authn, err := auth.New(auth.Config{User: "admin", Password: "synthetic-password", APIToken: auditToken, SessionTTL: time.Hour})
+	if err != nil {
+		t.Fatal(err)
+	}
+	s := New(cfg, agent.NewLocalAgent(nil, dill.New("dill")), nil, nil, nil, authn)
+	if err := s.prepareRemote(testLease{reg}, testObserver{}); err != nil {
+		t.Fatal(err)
+	}
+	return s
+}
+
+func TestAuditRecordsRemoteRequestsWithTheirOwnActions(t *testing.T) {
+	s := remoteAuditServer(t)
+	const secret = "synthetic-remote-secret-xyz"
+	form := "host=example&password=" + secret
+	ct := map[string]string{"Content-Type": "application/x-www-form-urlencoded"}
+	if w := request(s, http.MethodPost, "/remote/deployment/create", form, ct); w.Code == http.StatusOK {
+		t.Fatalf("unauthenticated remote write served: %d", w.Code)
+	}
+	login := request(s, http.MethodPost, "/login", "user=admin&password=synthetic-password", ct)
+	var cookie string
+	for _, c := range login.Result().Cookies() {
+		cookie = c.Name + "=" + c.Value
+	}
+	request(s, http.MethodPost, "/remote/forget", form, map[string]string{"Content-Type": ct["Content-Type"], "Cookie": cookie})
+	page, err := s.audit.Read("", 0, 10)
+	if err != nil {
+		t.Fatal(err)
+	}
+	byAction := map[string]audit.Entry{}
+	for _, e := range page.Entries {
+		byAction[e.Action] = e
+	}
+	if e := byAction["target.deploy.create"]; e.Actor != audit.Anonymous || e.Result != audit.ResultRefused {
+		t.Fatalf("unauthenticated remote write: %+v (all: %+v)", e, page.Entries)
+	}
+	if e := byAction["target.forget"]; e.Actor != "admin" || e.Via != "cookie" || e.Result == "" {
+		t.Fatalf("authenticated remote write: %+v (all: %+v)", e, page.Entries)
+	}
+	if b := auditFile(t, s); strings.Contains(b, secret) || strings.Contains(b, "password") {
+		t.Fatalf("remote form values recorded: %s", b)
+	}
+	// Ordinary routes are still recorded exactly once.
+	request(s, http.MethodPost, "/api/stacks/web/stop", "", map[string]string{"Authorization": "Bearer " + auditToken})
+	n := 0
+	for _, e := range func() []audit.Entry { p, _ := s.audit.Read("stack.stop", 0, 10); return p.Entries }() {
+		if e.Result != audit.ResultStarted {
+			n++
+		}
+	}
+	if n != 1 {
+		t.Fatalf("stack.stop result entries: %d", n)
+	}
+}
+
+func TestAuditWritesStartedBeforeOperationsAndResultAfter(t *testing.T) {
+	s := auditServer(t)
+	request(s, http.MethodPost, "/api/stacks/web/up", "", map[string]string{"Authorization": "Bearer " + auditToken})
+	request(s, http.MethodPost, "/api/stacks/web/up", "", nil) // refused before admission: no started entry
+	page, _ := s.audit.Read("", 0, 10)
+	if len(page.Entries) != 3 {
+		t.Fatalf("%+v", page.Entries)
+	}
+	result, started := page.Entries[1], page.Entries[2]
+	if started.Result != audit.ResultStarted || started.Op == "" || result.Op != started.Op || result.Result == audit.ResultStarted || started.Action != "stack.deploy" || started.Actor == audit.Anonymous {
+		t.Fatalf("started %+v result %+v", started, result)
+	}
+	if page.Entries[0].Op != "" || page.Entries[0].Result != audit.ResultRefused {
+		t.Fatalf("refused request: %+v", page.Entries[0])
+	}
+}
+
+func TestAuditRecordsSignedWebhookIngressWithoutPayload(t *testing.T) {
+	s := auditServer(t)
+	id := "trg_" + strings.Repeat("a", 32)
+	const payload = `{"secret":"synthetic-hook-payload"}`
+	request(s, http.MethodPost, "/hooks/"+id, payload, map[string]string{"Content-Type": "application/json", "Brine-Signature": "v1=synthetic-signature", "Brine-Timestamp": "1"})
+	b := auditFile(t, s)
+	if strings.Contains(b, "synthetic-hook-payload") || strings.Contains(b, "synthetic-signature") {
+		t.Fatalf("payload or signature recorded: %s", b)
+	}
+	page, _ := s.audit.Read("", 0, 5)
+	if len(page.Entries) != 1 || page.Entries[0].Action != "webhook.ingress" || page.Entries[0].Object != id || page.Entries[0].Actor != "webhook" {
+		t.Fatalf("%+v", page.Entries)
+	}
+}
+
+func TestAuditRecordsExport(t *testing.T) {
+	s := auditServer(t)
+	request(s, http.MethodGet, "/settings/audit/export", "", map[string]string{"Authorization": "Bearer " + auditToken})
+	request(s, http.MethodGet, "/settings/audit/export", "", nil)
+	page, _ := s.audit.Read("audit.export", 0, 5)
+	if len(page.Entries) != 2 || page.Entries[0].Result != audit.ResultRefused || page.Entries[1].Result != audit.ResultAccepted || page.Entries[1].Actor == audit.Anonymous {
+		t.Fatalf("%+v", page.Entries)
 	}
 }

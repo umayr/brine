@@ -33,6 +33,8 @@ import (
 type Server struct {
 	cfg                *config.Config
 	audit              *audit.Store
+	mux                chi.Router   // the chi router, used to resolve route patterns for audit entries
+	base               http.Handler // everything that serves requests, before the audit wrapper
 	agent              agent.Agent
 	store              store.StackStore
 	recipes            store.RecipeStore
@@ -64,10 +66,10 @@ func New(cfg *config.Config, ag agent.Agent, st store.StackStore, rs store.Recip
 	r.Use(middleware.Recoverer)
 	r.Use(middleware.CleanPath)
 
-	// The audit log is always on. It sits before authentication so refusals
-	// made there are recorded too; it never blocks a request.
+	// The audit log is always on. It wraps the outermost handler (see
+	// installAudit), so it sees remote and webhook requests that never reach this
+	// router, and sits before authentication so refusals made there are recorded.
 	auditLog := audit.Open(cfg.EffectiveAuditDir(), cfg.AuditMaxBytes)
-	r.Use(audit.Middleware(auditLog, r))
 
 	// Authentication guards every route except the login page, static assets,
 	// and the health endpoint.
@@ -101,15 +103,24 @@ func New(cfg *config.Config, ag agent.Agent, st store.StackStore, rs store.Recip
 	h.EnableAudit(auditLog)
 	web.Mount(r, h, timeouts)
 
-	s := &Server{audit: auditLog, cfg: cfg, agent: ag, store: st, recipes: rs, git: gr, router: r, web: h, authn: authn, setLocalAttempts: setLocalAttempts}
+	s := &Server{audit: auditLog, mux: r, cfg: cfg, agent: ag, store: st, recipes: rs, git: gr, router: r, web: h, authn: authn, setLocalAttempts: setLocalAttempts}
 	if cfg.BackupDir != "" {
 		r.Get("/api/backup", s.backupRoutes)
 		r.Post("/api/backup", s.backupRoutes)
 	}
+	s.base = r
 	if cfg.WebhooksEnabled {
-		s.router = s.withWebhookIngress(r)
+		s.base = s.withWebhookIngress(r)
 	}
+	s.installAudit()
 	return s
+}
+
+// installAudit wraps base, the outermost handler, so every state-changing
+// request is recorded whichever branch serves it. Call it again whenever base
+// is replaced.
+func (s *Server) installAudit() {
+	s.router = audit.Middleware(s.audit, s.mux)(s.base)
 }
 
 // Run starts HTTP and any configured remote Git worker until ctx is cancelled.

@@ -3,6 +3,7 @@ package audit
 import (
 	"bytes"
 	"fmt"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -99,7 +100,7 @@ func TestAnonymousEntriesAreBoundedAndCannotFillTheLog(t *testing.T) {
 	for i := 0; i < 700; i++ {
 		clock = clock.Add(anonymousEvery)
 		e := entry(i)
-		e.Actor = Anonymous
+		e.Actor, e.Untrusted = Anonymous, true
 		s.Record(e)
 	}
 	st := s.Status()
@@ -117,7 +118,7 @@ func TestAnonymousEntriesAreBoundedAndCannotFillTheLog(t *testing.T) {
 	s2.now = func() time.Time { return clock }
 	for i := 0; i < 100; i++ {
 		e := entry(i)
-		e.Actor = Anonymous
+		e.Actor, e.Untrusted = Anonymous, true
 		s2.Record(e)
 	}
 	if st := s2.Status(); st.Entries != anonymousBurst || st.Throttled != 100-anonymousBurst {
@@ -140,10 +141,10 @@ func unavailable(t *testing.T, s *Store) {
 
 func TestCorruptLogIsUnavailableNotEmpty(t *testing.T) {
 	for name, content := range map[string]string{
-		"garbage":       "not json\n",
-		"torn tail":     `{"time":"2026-01-02T03:04:05Z","actor":"a","action":"x","result":"accepted","status":200}` + "\n" + `{"time":"2026`,
-		"unknown field": `{"time":"2026-01-02T03:04:05Z","actor":"a","action":"x","result":"accepted","status":200,"body":"x"}` + "\n",
-		"no action":     `{"time":"2026-01-02T03:04:05Z","actor":"a"}` + "\n",
+		"garbage":         "not json\n",
+		"bad then normal": "garbage\n" + `{"time":"2026-01-02T03:04:05Z","actor":"a","action":"x","result":"accepted","status":200}` + "\n",
+		"unknown field":   `{"time":"2026-01-02T03:04:05Z","actor":"a","action":"x","result":"accepted","status":200,"body":"x"}` + "\n",
+		"no action":       `{"time":"2026-01-02T03:04:05Z","actor":"a"}` + "\n",
 	} {
 		t.Run(name, func(t *testing.T) {
 			s := Open(t.TempDir(), 0)
@@ -287,5 +288,113 @@ func TestRequestIDMustBeAShortToken(t *testing.T) {
 		if got := requestID(r); got != want {
 			t.Errorf("%q: %q", id, got)
 		}
+	}
+}
+
+func TestTornTailIsTerminatedAndRecordingContinues(t *testing.T) {
+	s := Open(t.TempDir(), 0)
+	s.Record(entry(1))
+	f, err := os.OpenFile(s.Path(), os.O_APPEND|os.O_WRONLY, 0o600)
+	if err != nil {
+		t.Fatal(err)
+	}
+	f.WriteString(`{"time":"2026-01-02T03:04:05Z","actor":"ad`) // a crash or full disk mid-append
+	f.Close()
+	if st := s.Status(); st.State != StateOK || !st.Recovered {
+		t.Fatalf("a torn tail must not make the log unavailable: %+v", st)
+	}
+	before, _ := os.ReadFile(s.Path())
+	s.Record(entry(2))
+	after, _ := os.ReadFile(s.Path())
+	if !bytes.HasPrefix(after, before) {
+		t.Fatal("existing bytes were changed or deleted")
+	}
+	page, err := s.Read("", 0, 10)
+	if err != nil || page.Status.State != StateOK {
+		t.Fatalf("%+v %v", page, err)
+	}
+	var actions []string
+	for _, e := range page.Entries {
+		actions = append(actions, e.Action+"/"+e.Object)
+	}
+	if strings.Join(actions, ",") != "stack.deploy/stack-2,"+ActionRecovered+"/,stack.deploy/stack-1" {
+		t.Fatalf("%v", actions)
+	}
+	// A fresh process validates the same file and keeps recording.
+	again := Open(filepath.Dir(s.Path()), 0)
+	again.Record(entry(3))
+	if st := again.Status(); st.State != StateOK || st.Entries != 4 || !st.Recovered {
+		t.Fatalf("%+v", st)
+	}
+}
+
+func TestTornTailAfterAFailedWriteRecoversOnTheNextRecord(t *testing.T) {
+	s := Open(t.TempDir(), 0)
+	s.Record(entry(1))
+	// Simulate a failed write that left half an entry and cleared the cache.
+	f, _ := os.OpenFile(s.Path(), os.O_APPEND|os.O_WRONLY, 0o600)
+	f.WriteString(`{"time":"2026`)
+	f.Close()
+	s.mu.Lock()
+	s.last = cache{}
+	s.mu.Unlock()
+	s.Record(entry(2))
+	if st := s.Status(); st.State != StateOK || st.Entries != 3 || st.Dropped != 0 {
+		t.Fatalf("%+v", st)
+	}
+}
+
+func TestBackupCopiesAnAppendBoundaryAndRefusesSymlinks(t *testing.T) {
+	s := Open(t.TempDir(), 0)
+	s.Record(entry(1))
+	dst := filepath.Join(t.TempDir(), "x", "copy.jsonl")
+	if err := s.BackupTo(t.Context(), dst); err != nil {
+		t.Fatal(err)
+	}
+	a, _ := os.ReadFile(s.Path())
+	b, _ := os.ReadFile(dst)
+	if !bytes.Equal(a, b) {
+		t.Fatal("copy differs")
+	}
+	// A damaged log is still copied (evidence), but a symlink is never followed.
+	os.WriteFile(s.Path(), []byte("garbage\n"), 0o600)
+	if err := s.BackupTo(t.Context(), filepath.Join(t.TempDir(), "d.jsonl")); err != nil {
+		t.Fatalf("damaged log not backed up: %v", err)
+	}
+	target := filepath.Join(t.TempDir(), "real")
+	os.WriteFile(target, []byte("x\n"), 0o600)
+	os.Remove(s.Path())
+	if err := os.Symlink(target, s.Path()); err != nil {
+		t.Skip(err)
+	}
+	if err := s.BackupTo(t.Context(), filepath.Join(t.TempDir(), "e.jsonl")); err == nil {
+		t.Fatal("a symlinked log was backed up")
+	}
+	s.Record(entry(2))
+	if b, _ := os.ReadFile(target); string(b) != "x\n" {
+		t.Fatal("recording followed a symlink")
+	}
+}
+
+func TestReadsDoNotBlockAppends(t *testing.T) {
+	s := Open(t.TempDir(), 0)
+	for i := 0; i < 50; i++ {
+		s.Record(entry(i))
+	}
+	rc, err := s.Snapshot()
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer rc.Close()
+	done := make(chan struct{})
+	go func() { s.Record(entry(99)); close(done) }()
+	select {
+	case <-done:
+	case <-time.After(5 * time.Second):
+		t.Fatal("an open export blocked recording")
+	}
+	b, _ := io.ReadAll(rc)
+	if n := bytes.Count(b, []byte("\n")); n != 50 {
+		t.Fatalf("snapshot has %d entries, want the 50 present when it was taken", n)
 	}
 }

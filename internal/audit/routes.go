@@ -110,6 +110,8 @@ var Routes = map[string]Rule{
 	// Remote targets: served before chi routing, so keyed by literal path.
 	"POST /remote/enrollment/review":         {"target.enroll.review", nil},
 	"POST /remote/enrollment/approve":        {"target.enroll.approve", nil},
+	"POST /remote/deployment":                {"target.deploy.open", nil},
+	"POST /remote/archive/metadata":          {"target.archive.metadata", nil},
 	"POST /remote/forget":                    {"target.forget", nil},
 	"POST /remote/pair":                      {"target.pair", nil},
 	"POST /remote/session":                   {"target.session", nil},

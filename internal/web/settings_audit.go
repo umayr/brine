@@ -3,6 +3,7 @@ package web
 import (
 	"errors"
 	"fmt"
+	"io"
 	"net/http"
 	"net/url"
 	"strconv"
@@ -135,7 +136,7 @@ func (h *Handler) settingsAudit(w http.ResponseWriter, r *http.Request) {
 	h.render(w, r, "settings/audit.html", data)
 }
 
-// settingsAuditExport streams the raw JSON lines. An unreadable log is refused,
+// settingsAuditExport streams a snapshot of the raw JSON lines. An unreadable log is refused,
 // never exported as an empty file.
 func (h *Handler) settingsAuditExport(w http.ResponseWriter, r *http.Request) {
 	if !auditAllowed(w, r) {
@@ -145,18 +146,14 @@ func (h *Handler) settingsAuditExport(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "The audit log is unavailable", http.StatusServiceUnavailable)
 		return
 	}
-	var buf limitedBuffer
-	if err := h.audit.Export(&buf); err != nil {
+	rc, err := h.audit.Snapshot()
+	if err != nil {
 		http.Error(w, "The audit log is unavailable", http.StatusServiceUnavailable)
 		return
 	}
+	defer rc.Close()
 	w.Header().Set("Content-Type", "application/x-ndjson")
 	w.Header().Set("Content-Disposition", `attachment; filename="brine-audit.jsonl"`)
 	w.Header().Set("X-Content-Type-Options", "nosniff")
-	_, _ = w.Write(buf.b)
+	_, _ = io.Copy(w, rc)
 }
-
-// limitedBuffer holds the export so a failure part-way never sends a truncated file.
-type limitedBuffer struct{ b []byte }
-
-func (l *limitedBuffer) Write(p []byte) (int, error) { l.b = append(l.b, p...); return len(p), nil }

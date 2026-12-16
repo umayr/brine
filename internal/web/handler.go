@@ -1,13 +1,13 @@
 package web
 
 import (
-	"github.com/umayr/brine/internal/audit"
 	"io/fs"
 	"os"
 	"sync"
 	"time"
 
 	"github.com/umayr/brine/internal/agent"
+	"github.com/umayr/brine/internal/audit"
 	"github.com/umayr/brine/internal/auth"
 	"github.com/umayr/brine/internal/brokerapp"
 	"github.com/umayr/brine/internal/config"
