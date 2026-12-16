@@ -593,8 +593,13 @@ jobs {
 | `attempts` | `1` | 1 to 5. Only a failed attempt is retried. |
 
 A `beforeUp` or `afterJobs` reference to a manual job is a prerequisite: the job
-must have succeeded for its current spec and image, or the deployment refuses
-before changing anything and names `dill job NAME`. Manual jobs cannot be used in
+must have succeeded for its current revision, or the deployment refuses before
+changing anything and names `dill job NAME`. The revision covers what an attempt
+runs: the image ID, `command`, `environment`, `user`, the stack network,
+`capDrop` and `noNewPrivileges`. Changing `trigger`, `timeout`, `attempts`,
+`successExitCodes`, `pullPolicy`, `dependsOn` or `afterJobs` keeps it. A new
+`successExitCodes` list applies to the recorded exit code; a recorded timeout
+stays a failure. If the image is not present locally, the prerequisite is not met. Manual jobs cannot be used in
 other hooks. A manual job with `dependsOn` needs those services running first, so
 start them (`dill up db`), run the job, then deploy the rest. The image is the
 one the local tag points to; with `pullPolicy = "always"`, a newer remote image
@@ -607,8 +612,8 @@ service, so `ps`, `logs` and `plan` do not list it. Read its output with
 
 | Last attempt | New attempt | Satisfies a manual prerequisite |
 |---|---|---|
-| succeeded | allowed | yes, for the same spec and image |
-| failed, or stale (finished on an older spec or image) | allowed | no |
+| succeeded | allowed | yes, for the same revision |
+| failed, or stale (finished on an older revision) | allowed | no |
 | unknown (no exit code or labels) or created but never started | only `dill job NAME --retry` | no |
 | running | refused | no |
 

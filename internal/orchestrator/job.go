@@ -37,6 +37,7 @@ const (
 	JobNameLabel     = "dill.job-name"
 	JobRevisionLabel = "dill.job-revision"
 	JobStartedLabel  = "dill.job-started"
+	JobTimeoutLabel  = "dill.job-timeout" // the attempt's timeout in seconds, or empty
 )
 
 // JobState is the engine's record of a job container.

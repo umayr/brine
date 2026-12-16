@@ -26,7 +26,10 @@ type jobFake struct {
 	startErr error
 	hang     bool // Wait blocks until the context ends
 	lost     bool // the job exits, but Wait fails
+	noImage  bool
 }
+
+func (f *jobFake) ImageExists(context.Context, string) (bool, error) { return !f.noImage, nil }
 
 func newJobFake() *jobFake {
 	return &jobFake{jobs: map[string]orchestrator.JobState{}, image: "sha256:one"}
@@ -270,10 +273,14 @@ func TestJobTimeoutAndCancellation(t *testing.T) {
 	if err == nil || !strings.Contains(err.Error(), "timed out") {
 		t.Fatalf("timeout: %v", err)
 	}
-	// Exiting zero on the stop signal does not turn a timeout into success.
+	// Exiting zero on the stop signal does not turn a timeout into success, even
+	// after the configured timeout is raised.
+	hour := config.GracePeriod(3600)
+	cfg.Jobs["init"].Timeout = &hour
 	if err := runHook(f, cfg); err == nil || !strings.Contains(err.Error(), "failed") {
 		t.Fatalf("after timeout: %v", err)
 	}
+	cfg.Jobs["init"].Timeout = &second
 
 	f = newJobFake()
 	f.hang = true
@@ -354,5 +361,51 @@ func TestRemoveJobs(t *testing.T) {
 		if err != nil || !slices.Equal(removed, want) || f.jobs["other"].ID == "" {
 			t.Fatalf("stop=%v removed=%v err=%v left=%v", stopRunning, removed, err, f.jobs)
 		}
+	}
+}
+
+// The digest is stored on containers: changing it makes every recorded manual
+// success stale. It is the SHA-256 of the JSON in the comment.
+func TestJobRevisionStable(t *testing.T) {
+	// {"image":"sha256:one","command":["true"],"env":{"TOKEN":"synthetic-env-value"},"network":"stack","capDrop":["CHOWN","KILL"],"noNewPrivileges":true}
+	const want = "da73c3cf72b82c149ac33bf09ca23009c2735b178af3979c7e47d2c9c77fd31a"
+	f := newJobFake()
+	if err := runNamed(f, jobConfig(config.Job{Image: "img", Command: []string{"true"}, CapDrop: []string{"KILL", "CHOWN"}, NoNewPrivileges: true}), false); err != nil {
+		t.Fatal(err)
+	}
+	if _, s := f.only(t); s.Labels[orchestrator.JobRevisionLabel] != want {
+		t.Fatalf("revision = %s", s.Labels[orchestrator.JobRevisionLabel])
+	}
+}
+
+func TestJobRevisionCoversOnlyExecution(t *testing.T) {
+	cfg := jobConfig(config.Job{Trigger: "manual"})
+	f := newJobFake()
+	if err := runNamed(f, cfg, false); err != nil {
+		t.Fatal(err)
+	}
+	second := config.GracePeriod(1)
+	j := cfg.Jobs["init"]
+	j.Attempts, j.Timeout, j.SuccessExitCodes, j.PullPolicy = 3, &second, []int{0, 2}, "always"
+	if err := runHook(f, cfg); err != nil {
+		t.Fatalf("policy change: %v", err)
+	}
+	j.Environment["TOKEN"] = "other"
+	if err := runHook(f, cfg); err == nil || !strings.Contains(err.Error(), "stale") {
+		t.Fatalf("env change: %v", err)
+	}
+}
+
+// A pruned image may come back under the same tag as something else.
+func TestManualPrerequisiteNeedsImage(t *testing.T) {
+	cfg := jobConfig(config.Job{Trigger: "manual"})
+	f := newJobFake()
+	if err := runNamed(f, cfg, false); err != nil {
+		t.Fatal(err)
+	}
+	f.noImage = true
+	err := runHook(f, cfg)
+	if err == nil || !strings.Contains(err.Error(), "not present") || !strings.Contains(err.Error(), "dill job init") {
+		t.Fatalf("missing image: %v", err)
 	}
 }

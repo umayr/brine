@@ -21,6 +21,12 @@ Dill reads a job's outcome from its retained container, so a job that exited
 successfully counts even if Dill was interrupted before seeing it. Nothing
 reruns a job whose last attempt never reached a known exit.
 
+A manual prerequisite needs a success for the current revision: the image ID,
+command, environment, user, network, `capDrop` and `noNewPrivileges`. Policy and
+ordering fields are not part of it. If the image was removed from the engine,
+Dill cannot check the revision and the prerequisite refuses until
+`dill job NAME` runs again.
+
 - **Still running** (after Ctrl-C, `--timeout` or a lost connection; the job is
   left alone): wait for it to finish, or stop it with
   `docker stop NAME` or `podman stop NAME`. A stopped job has failed and can be

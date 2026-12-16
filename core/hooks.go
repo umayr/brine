@@ -11,7 +11,9 @@ import (
 	"github.com/umayr/dill/internal/log"
 	"github.com/umayr/dill/internal/orchestrator"
 	"io"
+	"slices"
 	"sort"
+	"strconv"
 	"sync"
 	"time"
 )
@@ -191,15 +193,18 @@ func (r *jobRun) requireSuccess(ctx context.Context, n string, j *config.Job) er
 	if err != nil {
 		return err
 	}
-	revision := ""
+	// Without the image there is no current revision to compare, and an older
+	// success must not count.
 	exists, err := r.engine.ImageExists(ctx, j.Image)
 	if err != nil {
 		return err
 	}
-	if exists {
-		if revision, err = r.revision(ctx, j); err != nil {
-			return err
-		}
+	if !exists {
+		return fmt.Errorf("manual job %q: image %s is not present, so its current revision cannot be checked: run `dill job %s` first", n, j.Image, n)
+	}
+	revision, err := r.revision(ctx, j)
+	if err != nil {
+		return err
 	}
 	last, err := r.read(ctx, e, n, j, revision)
 	if err != nil {
@@ -272,6 +277,10 @@ func (r *jobRun) execute(ctx context.Context, n string, j *config.Job) error {
 	sort.Strings(env)
 	name := jobContainerName(r.stack, n)
 	previous := last.id
+	timeout := ""
+	if j.Timeout != nil {
+		timeout = strconv.FormatInt(int64(*j.Timeout), 10)
+	}
 	for attempt := 1; ; attempt++ {
 		if previous != "" {
 			// Not forced: the engine refuses if the container started meanwhile.
@@ -284,6 +293,7 @@ func (r *jobRun) execute(ctx context.Context, n string, j *config.Job) error {
 			orchestrator.JobNameLabel:     n,
 			orchestrator.JobRevisionLabel: revision,
 			orchestrator.JobStartedLabel:  time.Now().UTC().Format(time.RFC3339Nano),
+			orchestrator.JobTimeoutLabel:  timeout,
 		}})
 		if err != nil {
 			return fmt.Errorf("create job %q: outcome unknown; inspect container name %s before retry: %w", n, name, err)
@@ -371,17 +381,28 @@ func jobContainerName(stack, job string) string {
 	return fmt.Sprintf("dill-job-%x", sha256.Sum256([]byte(stack+"\x00"+job)))
 }
 
-// revision identifies what a run executed: the evaluated job and its image.
-// Unkeyed like the dill.config-hash label, which the same readers can see.
+// jobExecution is what an attempt runs, and so what its revision covers. Policy
+// and ordering fields (trigger, timeout, attempts, successExitCodes, pullPolicy,
+// dependsOn, afterJobs) are left out: changing them must not force a rerun.
+// Field order and omitempty are part of the digest.
+type jobExecution struct {
+	Image           string            `json:"image"` // engine image ID
+	Command         []string          `json:"command"`
+	Env             map[string]string `json:"env,omitempty"`
+	User            string            `json:"user,omitempty"`
+	Network         string            `json:"network"`
+	CapDrop         []string          `json:"capDrop,omitempty"`
+	NoNewPrivileges bool              `json:"noNewPrivileges,omitempty"`
+}
+
+// revision identifies what a run executed. Unkeyed like the dill.config-hash
+// label, which the same readers can see.
 func (r *jobRun) revision(ctx context.Context, j *config.Job) (string, error) {
 	image, err := r.engine.LocalImageID(ctx, j.Image)
 	if err != nil || image == "" {
 		return "", fmt.Errorf("resolve job image %s: %w", j.Image, errors.Join(err, orchestrator.ErrNotFound))
 	}
-	data, err := json.Marshal(struct {
-		Job   *config.Job
-		Image string
-	}{j, image})
+	data, err := json.Marshal(jobExecution{image, j.Command, j.Environment, j.User, r.stack, slices.Sorted(slices.Values(j.CapDrop)), j.NoNewPrivileges})
 	if err != nil {
 		return "", err
 	}
@@ -416,7 +437,16 @@ func (r *jobRun) read(ctx context.Context, e orchestrator.JobEngine, n string, j
 	default:
 		// The engine's own times decide, so an overrun stays a failure even if
 		// the job exited zero on the stop signal or Dill never enforced it.
-		record.timedOut = j.Timeout != nil && !state.StartedAt.IsZero() && state.FinishedAt.Sub(state.StartedAt) >= time.Duration(*j.Timeout)*time.Second
+		// The timeout is the attempt's own, so raising it later cannot turn an
+		// overrun into success. Empty means it had none.
+		if limit := state.Labels[orchestrator.JobTimeoutLabel]; limit != "" {
+			seconds, err := strconv.ParseInt(limit, 10, 64)
+			if err != nil {
+				record.outcome = jobUnknown
+				break
+			}
+			record.timedOut = !state.StartedAt.IsZero() && state.FinishedAt.Sub(state.StartedAt) >= time.Duration(seconds)*time.Second
+		}
 		record.outcome = jobFailed
 		if !record.timedOut && j.Succeeded(state.ExitCode) {
 			record.outcome = jobSucceeded
