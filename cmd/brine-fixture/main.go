@@ -291,6 +291,7 @@ esac
 			log.Fatal(err)
 		}
 		webHandler.EnableAudit(auditLog)
+	}
 	if *syntheticDeployed {
 		stacks := newFixtureDeployed()
 		webHandler.EnableLocalAttemptHistory(fixtureLedger{stacks: stacks, now: time.Now().UTC()})
