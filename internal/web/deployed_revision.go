@@ -14,13 +14,19 @@ import (
 // source revision a local stack was last deployed from. It is derived from
 // Brine's own local attempt ledger, never from live containers or a receipt.
 type deployedRevision struct {
-	// State is deployed, unknown, never, removed or unavailable. Show is false
-	// when nothing can be said (no ledger, no source history, Git or remote).
+	// State is deployed, progress, unknown, never, removed or unavailable. Show
+	// is false when nothing can be said (no ledger, no source history, Git or remote).
 	State  string
 	Show   bool
-	Number int // deployed rN; 0 unless State is deployed
+	Number int // deployed rN; 0 unless a revision is known
 	// Label is the status-line text; Ahead is the optional "rM not deployed" text.
-	Label, Ahead, Detail string
+	Label, Ahead string
+	// Note is visible secondary text (the reason for unknown, or the previous
+	// revision while a deploy is in progress). Qualifier is a visible
+	// "last deploy failed" tag beside a deployed marker.
+	Note, Qualifier string
+	// At is when the deciding record finished; zero when not applicable.
+	At time.Time
 	// ID is the deployed revision ID, used to mark the History row.
 	ID string
 }
@@ -54,10 +60,16 @@ func (h *Handler) deployedRevision(ctx context.Context, st *store.Stack) deploye
 	if h.localAttempts == nil || h.sourceHistory == nil || st == nil || st.Git != nil || h.remoteEnabled {
 		return deployedRevision{}
 	}
+	// Secret-bound deploys run through the broker, which this ledger does not
+	// record, so no revision can be stated for them.
+	if sb := h.stackSecretBindings(st.Name); len(sb.Scopes) > 0 || (sb.Available && sb.Unavailable) {
+		return deployedRevision{State: "unknown", Show: true, Label: "deployed revision unknown",
+			Note: "This stack uses secret bindings; those deployments are not recorded in local attempt history."}
+	}
 	records, err := h.localAttempts.List(st.Name, st.CreatedAt)
 	if err != nil {
 		return deployedRevision{State: "unavailable", Show: true, Label: "deployed revision unavailable",
-			Detail: "Local attempt history could not be read. No deployed revision can be stated."}
+			Note: "Local attempt history could not be read. No deployed revision can be stated."}
 	}
 	d := localattempts.DeriveDeployed(records, time.Now().UTC(), h.pendingAfter())
 	// Current source: the retained head, and whether files changed since it.
@@ -72,22 +84,17 @@ func (h *Handler) deployedRevision(ctx context.Context, st *store.Stack) deploye
 			}
 		}
 	}
-	exact := d.At.UTC().Format(time.RFC3339)
-	out := deployedRevision{Show: true}
+	out := deployedRevision{Show: true, At: d.At}
 	switch d.State {
 	case localattempts.DeployedRevision:
 		n := slices.Index(lineage, d.Revision) + 1
 		if n == 0 {
-			out.State, out.Label = "unknown", "deployed revision unknown"
-			out.Detail = "The recorded deployed revision is not in this stack's retained history, or history could not be read."
-			return out
+			out.State, out.Label, out.At = "unknown", "deployed revision unknown", time.Time{}
+			out.Note = "The recorded deployed revision is not in this stack's retained history, or history could not be read."
+			break
 		}
 		out.State, out.Number, out.ID = "deployed", n, d.Revision
 		out.Label = fmt.Sprintf("deployed r%d", n)
-		out.Detail = fmt.Sprintf("Dill returned without an error for a deploy of r%d at %s.", n, exact)
-		if h.webhooks != nil {
-			out.Detail += " Webhook-started deploys are not recorded here."
-		}
 		switch {
 		case n != head:
 			out.Ahead = fmt.Sprintf("r%d not deployed", head)
@@ -95,13 +102,25 @@ func (h *Handler) deployedRevision(ctx context.Context, st *store.Stack) deploye
 			out.Ahead = "unretained edits not deployed"
 		}
 	case localattempts.DeployedUnknown:
-		out.State, out.Label, out.Detail = "unknown", "deployed revision unknown", d.Reason
+		out.State, out.Label, out.Note, out.At = "unknown", "deployed revision unknown", d.Reason, time.Time{}
 	case localattempts.DeployedRemoved:
 		out.State, out.Label = "removed", "not deployed (removed)"
-		out.Detail = fmt.Sprintf("The last Down or Teardown returned without an error at %s.", exact)
 	default:
 		out.State, out.Label = "never", "never deployed"
-		out.Detail = "No deploy from Brine has returned without an error for this stack."
+	}
+	switch {
+	case d.InProgress:
+		// The older record is history while a newer launch is running.
+		prev := ""
+		if out.Number > 0 {
+			prev = fmt.Sprintf("last deployed r%d", out.Number)
+		}
+		out = deployedRevision{Show: true, State: "progress", Label: d.InProgressAction + " in progress", Note: prev, At: d.InProgressAt}
+		if d.InProgressAction == "deploy" {
+			out.Label = "deploy in progress"
+		}
+	case d.LastFailed && (out.State == "deployed" || out.State == "never" || out.State == "removed"):
+		out.Qualifier = "last deploy failed"
 	}
 	return out
 }

@@ -302,7 +302,7 @@ type containerProblem struct {
 // observed state, not as a verdict.
 func problemOf(c engine.ContainerInfo) (containerProblem, bool) {
 	cl := classifyContainer(c)
-	p := containerProblem{Name: c.Name, Status: c.Status + restartNote(c, cl.Class == "restarting")}
+	p := containerProblem{Name: c.Name, Status: c.Status + restartNote(c)}
 	switch {
 	case cl.Class == "failed":
 		p.Sev, p.Kind = attentionErr, cl.Label
@@ -320,11 +320,10 @@ func problemOf(c engine.ContainerInfo) (containerProblem, bool) {
 	return p, true
 }
 
-// restartNote appends the engine's restart count when it was read. A known zero
-// is only worth saying for a container that is restarting right now; an unknown
-// count says nothing.
-func restartNote(c engine.ContainerInfo, restarting bool) string {
-	if c.RestartCount == nil || (*c.RestartCount == 0 && !restarting) {
+// restartNote appends the engine's restart count when it was read and is above
+// zero. An unknown or zero count says nothing.
+func restartNote(c engine.ContainerInfo) string {
+	if c.RestartCount == nil || *c.RestartCount == 0 {
 		return ""
 	}
 	if *c.RestartCount == 1 {

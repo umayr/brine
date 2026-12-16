@@ -86,3 +86,84 @@ func TestLocalAttemptInterruptedStaysPendingAcrossRestart(t *testing.T) {
 		t.Fatalf("interrupted attempt: %v %v", rs, err)
 	}
 }
+
+// The observer records the revision at Begin and maps Dill's result for the
+// deployed-revision marker: only a clean return advances it.
+func TestLocalAttemptRevisionAndMarkerOutcomes(t *testing.T) {
+	now := time.Now().UTC()
+	revNew, revOld := strings.Repeat("b", 64), strings.Repeat("a", 64)
+	for name, tc := range map[string]struct {
+		err      error
+		state    localattempts.State
+		deployed localattempts.DeployedState
+		revision string
+	}{
+		"returned ok":   {nil, localattempts.ReturnedOK, localattempts.DeployedRevision, revNew},
+		"returned err":  {errors.New("synthetic"), localattempts.ReturnedError, localattempts.DeployedRevision, revOld},
+		"unknown":       {dill.ErrProcessUnknown, localattempts.Unknown, localattempts.DeployedUnknown, ""},
+		"deadline lost": {context.DeadlineExceeded, localattempts.Unknown, localattempts.DeployedUnknown, ""},
+	} {
+		t.Run(name, func(t *testing.T) {
+			_, s := attemptStore(t)
+			defer s.Close()
+			in := localattempts.Input{Stack: "demo", Actor: "operator", Source: "workspace", Action: "deploy", TargetDigest: strings.Repeat("a", 64), RegisteredAt: now, SourceUpdatedAt: now, SourceRevision: revOld}
+			first := &localAttemptObserver{ctx: context.Background(), store: s, input: in}
+			if first.Started() != nil {
+				t.Fatal("start")
+			}
+			first.Finished(nil)
+			in.SourceRevision = revNew
+			o := &localAttemptObserver{ctx: context.Background(), store: s, input: in}
+			if err := o.Started(); err != nil {
+				t.Fatal(err)
+			}
+			rs, _ := s.List("demo", now)
+			if rs[0].Input.SourceRevision != revNew || rs[0].State != localattempts.Pending {
+				t.Fatalf("revision must be recorded at Begin: %+v", rs[0])
+			}
+			o.Finished(tc.err)
+			rs, _ = s.List("demo", now)
+			if rs[0].State != tc.state {
+				t.Fatalf("state %s, want %s", rs[0].State, tc.state)
+			}
+			got := localattempts.DeriveDeployed(rs, now.Add(time.Minute), 15*time.Minute)
+			if got.State != tc.deployed || got.Revision != tc.revision {
+				t.Fatalf("marker %+v, want %s %q", got, tc.deployed, tc.revision)
+			}
+		})
+	}
+}
+
+// At capacity the launch is refused and the marker stays where it was.
+func TestLocalAttemptAtCapacityDoesNotAdvanceMarker(t *testing.T) {
+	_, s := attemptStore(t)
+	defer s.Close()
+	now := time.Now().UTC()
+	rev := strings.Repeat("a", 64)
+	in := localattempts.Input{Stack: "demo", Actor: "operator", Source: "workspace", Action: "deploy", TargetDigest: strings.Repeat("a", 64), RegisteredAt: now, SourceUpdatedAt: now, SourceRevision: rev}
+	first := &localAttemptObserver{ctx: context.Background(), store: s, input: in}
+	if first.Started() != nil {
+		t.Fatal("start")
+	}
+	first.Finished(nil)
+	filler := in
+	filler.Stack, filler.Action, filler.SourceRevision = "other", "restart", ""
+	for {
+		if _, err := s.Begin(filler, now); err != nil {
+			if !errors.Is(err, localattempts.ErrCapacity) {
+				t.Fatal(err)
+			}
+			break
+		}
+	}
+	in.SourceRevision = strings.Repeat("b", 64)
+	o := &localAttemptObserver{ctx: context.Background(), store: s, input: in}
+	if err := o.Started(); !errors.Is(err, localattempts.ErrCapacity) {
+		t.Fatalf("Started = %v, want capacity refusal", err)
+	}
+	rs, _ := s.List("demo", now)
+	got := localattempts.DeriveDeployed(rs, now, 15*time.Minute)
+	if len(rs) != 1 || got.State != localattempts.DeployedRevision || got.Revision != rev {
+		t.Fatalf("marker moved: %d records, %+v", len(rs), got)
+	}
+}

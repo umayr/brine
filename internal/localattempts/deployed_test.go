@@ -35,7 +35,7 @@ func TestDeriveDeployed(t *testing.T) {
 		{"failure only is never", []Record{rec("deploy", ReturnedError, revB, time.Hour)}, DeployedNever, ""},
 		{"unknown does not advance", []Record{rec("deploy", Unknown, revB, time.Hour), rec("deploy", ReturnedOK, revA, 2*time.Hour)}, DeployedUnknown, ""},
 		{"stale pending is unknown", []Record{rec("deploy", Pending, revB, time.Hour), rec("deploy", ReturnedOK, revA, 2*time.Hour)}, DeployedUnknown, ""},
-		{"recent pending is in progress", []Record{rec("deploy", Pending, revB, time.Minute), rec("deploy", ReturnedOK, revA, 2*time.Hour)}, DeployedRevision, revA},
+		{"recent pending keeps the old revision as history", []Record{rec("deploy", Pending, revB, time.Minute), rec("deploy", ReturnedOK, revA, 2*time.Hour)}, DeployedRevision, revA},
 		{"later success resolves unknown", []Record{rec("deploy", ReturnedOK, revB, time.Hour), rec("deploy", Unknown, revA, 2*time.Hour)}, DeployedRevision, revB},
 		{"success without a retained revision is unknown", []Record{rec("deploy", ReturnedOK, "", time.Hour), rec("deploy", ReturnedOK, revA, 2*time.Hour)}, DeployedUnknown, ""},
 		{"other actions are ignored", []Record{rec("restart", Unknown, "", time.Minute), rec("stop", ReturnedOK, "", time.Minute), rec("deploy", ReturnedOK, revA, time.Hour)}, DeployedRevision, revA},
@@ -53,5 +53,25 @@ func TestDeriveDeployed(t *testing.T) {
 				t.Fatal("unknown must explain itself")
 			}
 		})
+	}
+}
+
+func TestDeriveDeployedFlags(t *testing.T) {
+	const pending = 15 * time.Minute
+	got := DeriveDeployed([]Record{rec("deploy", Pending, revB, time.Minute), rec("deploy", ReturnedOK, revA, 2*time.Hour)}, t0, pending)
+	if !got.InProgress || got.InProgressAction != "deploy" || got.Revision != revA {
+		t.Fatalf("in progress: %+v", got)
+	}
+	got = DeriveDeployed([]Record{rec("deploy", Pending, revB, time.Hour), rec("deploy", ReturnedOK, revA, 2*time.Hour)}, t0, pending)
+	if got.InProgress || got.State != DeployedUnknown {
+		t.Fatalf("a stale pending is unknown, not in progress: %+v", got)
+	}
+	got = DeriveDeployed([]Record{rec("deploy", ReturnedError, revB, time.Minute), rec("deploy", ReturnedOK, revA, 2*time.Hour)}, t0, pending)
+	if !got.LastFailed || got.Revision != revA || got.InProgress {
+		t.Fatalf("failed: %+v", got)
+	}
+	got = DeriveDeployed([]Record{rec("deploy", ReturnedOK, revB, time.Minute), rec("deploy", ReturnedError, revA, 2*time.Hour)}, t0, pending)
+	if got.LastFailed {
+		t.Fatalf("an older failure is not the last deploy: %+v", got)
 	}
 }

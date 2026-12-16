@@ -27,6 +27,16 @@ type Deployed struct {
 	Reason string
 	// At is when the deciding record finished (or started, when it never finished).
 	At time.Time
+	// InProgress: a deploy, down or teardown newer than the deciding record is
+	// still pending within the timeout. The deciding record is then history, not
+	// the current state.
+	InProgress       bool
+	InProgressAction string
+	InProgressAt     time.Time
+	// LastFailed: a newer deploy, down or teardown returned an error. The marker
+	// is unchanged, but the failure must stay visible beside it.
+	LastFailed   bool
+	LastFailedAt time.Time
 }
 
 // DeriveDeployed walks records (newest first, as List returns them) and decides
@@ -35,6 +45,12 @@ type Deployed struct {
 // pending deploy, down or teardown makes the marker unknown until a later
 // success. A recent pending record is in progress and is skipped.
 func DeriveDeployed(records []Record, now time.Time, pendingAfter time.Duration) Deployed {
+	var flags Deployed
+	done := func(d Deployed) Deployed {
+		d.InProgress, d.InProgressAction, d.InProgressAt = flags.InProgress, flags.InProgressAction, flags.InProgressAt
+		d.LastFailed, d.LastFailedAt = flags.LastFailed, flags.LastFailedAt
+		return d
+	}
 	for _, r := range records {
 		action := r.Input.Action
 		if action != "deploy" && action != "down" && action != "teardown" {
@@ -46,23 +62,29 @@ func DeriveDeployed(records []Record, now time.Time, pendingAfter time.Duration)
 		}
 		switch r.State {
 		case ReturnedError:
+			if action == "deploy" && !flags.LastFailed {
+				flags.LastFailed, flags.LastFailedAt = true, at
+			}
 			continue
 		case Pending:
 			if now.Sub(r.StartedAt) <= pendingAfter {
+				if !flags.InProgress {
+					flags.InProgress, flags.InProgressAction, flags.InProgressAt = true, action, r.StartedAt
+				}
 				continue
 			}
-			return Deployed{State: DeployedUnknown, At: at, Reason: "A " + action + " started but no outcome was recorded. Inspect the target."}
+			return done(Deployed{State: DeployedUnknown, At: at, Reason: "A " + action + " started but no outcome was recorded. Inspect the target."})
 		case Unknown:
-			return Deployed{State: DeployedUnknown, At: at, Reason: "The last " + action + " has an unknown outcome. Inspect the target."}
+			return done(Deployed{State: DeployedUnknown, At: at, Reason: "The last " + action + " has an unknown outcome. Inspect the target."})
 		case ReturnedOK:
 			if action != "deploy" {
-				return Deployed{State: DeployedRemoved, At: at}
+				return done(Deployed{State: DeployedRemoved, At: at})
 			}
 			if r.Input.SourceRevision == "" {
-				return Deployed{State: DeployedUnknown, At: at, Reason: "The last deploy that returned without an error did not use a retained source revision. Checkpoint the source before deploying to track it."}
+				return done(Deployed{State: DeployedUnknown, At: at, Reason: "The last deploy that returned without an error did not use a retained source revision. Checkpoint the source before deploying to track it."})
 			}
-			return Deployed{State: DeployedRevision, Revision: r.Input.SourceRevision, At: at}
+			return done(Deployed{State: DeployedRevision, Revision: r.Input.SourceRevision, At: at})
 		}
 	}
-	return Deployed{State: DeployedNever}
+	return done(Deployed{State: DeployedNever})
 }

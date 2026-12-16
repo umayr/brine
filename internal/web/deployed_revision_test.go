@@ -115,6 +115,8 @@ func TestDeployedRevisionStates(t *testing.T) {
 		{"never", newFakeSource(3, false), fakeLedger{}, "never", "never deployed", "", ""},
 		{"removed", newFakeSource(3, false), fakeLedger{records: []localattempts.Record{attempt("teardown", localattempts.ReturnedOK, "", time.Minute), ok(2, time.Hour)}}, "removed", "not deployed (removed)", "", ""},
 		{"deployed revision left the lineage", newFakeSource(1, false), fakeLedger{records: []localattempts.Record{ok(5, time.Hour)}}, "unknown", "deployed revision unknown", "", ""},
+		{"deploy in progress hides the old revision as current", newFakeSource(3, false), fakeLedger{records: []localattempts.Record{attempt("deploy", localattempts.Pending, revID(3), time.Minute), ok(2, time.Hour)}}, "progress", "deploy in progress", "", ""},
+		{"failed newest deploy is qualified", newFakeSource(2, false), fakeLedger{records: []localattempts.Record{attempt("deploy", localattempts.ReturnedError, revID(2), time.Minute), ok(2, time.Hour)}}, "deployed", "deployed r2", "", revID(2)},
 		{"ledger unreadable", newFakeSource(3, false), fakeLedger{err: errors.New("unreadable")}, "unavailable", "deployed revision unavailable", "", ""},
 		{"deploy of unretained source", newFakeSource(3, false), fakeLedger{records: []localattempts.Record{attempt("deploy", localattempts.ReturnedOK, "", time.Hour)}}, "unknown", "deployed revision unknown", "", ""},
 	} {
@@ -123,10 +125,23 @@ func TestDeployedRevisionStates(t *testing.T) {
 			if !got.Show || got.State != tc.state || got.Label != tc.label || got.Ahead != tc.ahead || got.ID != tc.id {
 				t.Fatalf("got %+v", got)
 			}
-			if got.Detail == "" {
-				t.Fatal("every state explains itself on hover")
+			if (got.State == "unknown" || got.State == "unavailable") && got.Note == "" {
+				t.Fatal("unknown and unavailable must show their reason as visible text")
 			}
 		})
+	}
+}
+
+func TestDeployedRevisionProgressAndFailureDetails(t *testing.T) {
+	stack := &store.Stack{Name: "demo", CreatedAt: time.Now()}
+	h := deployedHandler(newFakeSource(3, false), fakeLedger{records: []localattempts.Record{attempt("deploy", localattempts.Pending, revID(3), time.Minute), attempt("deploy", localattempts.ReturnedOK, revID(2), time.Hour)}})
+	got := h.deployedRevision(context.Background(), stack)
+	if got.Note != "last deployed r2" || got.Number != 0 || got.Qualifier != "" {
+		t.Fatalf("progress: %+v", got)
+	}
+	h = deployedHandler(newFakeSource(2, false), fakeLedger{records: []localattempts.Record{attempt("deploy", localattempts.ReturnedError, revID(2), time.Minute), attempt("deploy", localattempts.ReturnedOK, revID(1), time.Hour)}})
+	if got = h.deployedRevision(context.Background(), stack); got.Qualifier != "last deploy failed" || got.Label != "deployed r1" || got.Ahead != "r2 not deployed" {
+		t.Fatalf("failed: %+v", got)
 	}
 }
 
@@ -189,14 +204,14 @@ func renderDetail(t *testing.T, data *stackDetailData) string {
 
 func TestStatusLineDeployedMarkers(t *testing.T) {
 	stack := &store.Stack{Name: "demo"}
-	html := renderDetail(t, &stackDetailData{Stack: stack, Deployed: deployedRevision{Show: true, State: "deployed", Number: 2, Label: "deployed r2", Ahead: "r4 not deployed", Detail: "exact detail"}})
-	for _, want := range []string{`id="stack-deployed"`, "deployed r2", `title="exact detail"`, `href="#plan-result"`, "r4 not deployed"} {
+	html := renderDetail(t, &stackDetailData{Stack: stack, Deployed: deployedRevision{Show: true, State: "deployed", Number: 2, Label: "deployed r2", Ahead: "r4 not deployed", Qualifier: "last deploy failed", At: time.Date(2026, 1, 2, 3, 4, 5, 0, time.UTC)}})
+	for _, want := range []string{`id="stack-deployed"`, "deployed r2", `<time data-relative`, `class="exact-time"`, "2026-01-02 03:04:05 UTC", "last deploy failed", `href="#plan-result"`, "r4 not deployed"} {
 		if !strings.Contains(html, want) {
 			t.Errorf("missing %q", want)
 		}
 	}
-	html = renderDetail(t, &stackDetailData{Stack: stack, Deployed: deployedRevision{Show: true, State: "unknown", Label: "deployed revision unknown", Detail: "why it is unknown"}})
-	if !strings.Contains(html, "deployed revision unknown") || !strings.Contains(html, `title="why it is unknown"`) || strings.Contains(html, `href="#plan-result"`) {
+	html = renderDetail(t, &stackDetailData{Stack: stack, Deployed: deployedRevision{Show: true, State: "unknown", Label: "deployed revision unknown", Note: "why it is unknown"}})
+	if !strings.Contains(html, "deployed revision unknown") || !strings.Contains(html, `>why it is unknown</span>`) || strings.Contains(html, `href="#plan-result"`) {
 		t.Error("unknown state")
 	}
 	if html = renderDetail(t, &stackDetailData{Stack: stack}); strings.Contains(html, "stack-deployed") {
@@ -260,7 +275,7 @@ func TestAttentionReasonCarriesRestartCount(t *testing.T) {
 		want  string
 	}{
 		{nil, "Restarting (1) 5 seconds ago"},
-		{&zero, "Restarting (1) 5 seconds ago · restarted 0 times"},
+		{&zero, "Restarting (1) 5 seconds ago"},
 		{&one, "Restarting (1) 5 seconds ago · restarted 1 time"},
 		{&five, "Restarting (1) 5 seconds ago · restarted 5 times"},
 	} {

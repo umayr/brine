@@ -15,7 +15,7 @@ import (
 
 // Synthetic stacks for the deployed-revision markers. None of them exists on disk
 // beyond a registration; the revisions and attempts below are served from memory.
-var deployedStacks = []string{"mailer", "archive", "billing", "search"}
+var deployedStacks = []string{"mailer", "archive", "billing", "search", "rollout"}
 
 type fixtureDeployed struct {
 	revisions int
@@ -51,6 +51,10 @@ func newFixtureDeployed() map[string]fixtureDeployed {
 		}},
 		// never deployed from Brine
 		"archive": {2, false, func(time.Time) []localattempts.Record { return nil }},
+		// a deploy is running now; the older r2 record is history, not current
+		"rollout": {3, false, func(n time.Time) []localattempts.Record {
+			return []localattempts.Record{fixtureAttempt("deploy", localattempts.Pending, revisionID(3), 20*time.Second, n), fixtureAttempt("deploy", ok, revisionID(2), 6*time.Hour, n)}
+		}},
 		// the r2 deploy failed, so r1 stays the deployed marker
 		"billing": {2, false, func(n time.Time) []localattempts.Record {
 			return []localattempts.Record{fixtureAttempt("deploy", localattempts.ReturnedError, revisionID(2), 20*time.Minute, n), fixtureAttempt("deploy", ok, revisionID(1), 50*time.Hour, n)}

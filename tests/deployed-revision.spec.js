@@ -34,15 +34,17 @@ const ahead = page => page.locator('#stack-ahead');
 test.describe('deployed revision on the stack status line', () => {
   test('deployed and current: names the revision and nothing is ahead', async ({ page }) => {
     await page.goto(base + '/stacks/observability');
-    await expect(deployed(page)).toHaveText('deployed r3');
+    await expect(deployed(page)).toHaveText(/^deployed r3/);
     await expect(deployed(page)).toHaveAttribute('data-deployed', 'deployed');
-    await expect(deployed(page)).toHaveAttribute('title', /Dill returned without an error for a deploy of r3/);
+    await expect(deployed(page).locator('time[data-relative]')).toHaveText(/ago/);
+    await deployed(page).locator('time[data-relative]').focus();
+    await expect(deployed(page).locator('.exact-time')).toContainText('UTC');
     await expect(ahead(page)).toHaveCount(0);
   });
 
   test('source ahead of the deployed revision links to Plan', async ({ page }) => {
     await page.goto(base + '/stacks/homepage');
-    await expect(deployed(page)).toHaveText('deployed r2');
+    await expect(deployed(page)).toHaveText(/^deployed r2/);
     await expect(ahead(page)).toHaveText('r4 not deployed');
     await ahead(page).click();
     await expect(page.getByRole('tab', { name: 'Plan', exact: true })).toHaveAttribute('aria-selected', 'true');
@@ -60,7 +62,7 @@ test.describe('deployed revision on the stack status line', () => {
     await page.goto(base + '/stacks/mailer');
     await expect(deployed(page)).toHaveAttribute('data-deployed', 'unknown');
     await expect(deployed(page)).toContainText('deployed revision unknown');
-    await expect(deployed(page)).toHaveAttribute('title', /unknown outcome/);
+    await expect(page.locator('#stack-deployed-note')).toContainText('unknown outcome');
     await expect(deployed(page)).not.toContainText(/deployed r\d/);
     await expect(ahead(page)).toHaveCount(0);
   });
@@ -73,14 +75,22 @@ test.describe('deployed revision on the stack status line', () => {
 
   test('a failed deploy keeps the previous marker and the failure stays visible', async ({ page }) => {
     await page.goto(base + '/stacks/billing');
-    await expect(deployed(page)).toHaveText('deployed r1');
+    await expect(deployed(page)).toHaveText(/^deployed r1/);
     await expect(ahead(page)).toHaveText('r2 not deployed');
-    await expect(page.locator('#stack-statusline')).toContainText('returned an error');
+    await expect(page.locator('#stack-statusline')).toContainText('last deploy failed');
+  });
+
+  test('a running deploy is shown as in progress, with the old revision as secondary text', async ({ page }) => {
+    await page.goto(base + '/stacks/rollout');
+    await expect(deployed(page)).toHaveAttribute('data-deployed', 'progress');
+    await expect(deployed(page)).toContainText('deploy in progress');
+    await expect(deployed(page)).not.toContainText('deployed r2');
+    await expect(page.locator('#stack-deployed-note')).toHaveText('last deployed r2');
   });
 
   test('unretained edits after the deployed revision are not called deployed', async ({ page }) => {
     await page.goto(base + '/stacks/search');
-    await expect(deployed(page)).toHaveText('deployed r2');
+    await expect(deployed(page)).toHaveText(/^deployed r2/);
     await expect(ahead(page)).toHaveText('unretained edits not deployed');
   });
 

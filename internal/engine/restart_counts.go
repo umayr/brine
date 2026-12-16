@@ -3,6 +3,7 @@ package engine
 import (
 	"context"
 	"encoding/json"
+	"sort"
 	"strings"
 	"sync"
 	"time"
@@ -21,6 +22,8 @@ const (
 	restartMaxInspects    = 32               // uncached inspects per call; the rest stay unknown until a later call
 	restartInspectWorkers = 8
 	restartCallTimeout    = 2 * time.Second
+	restartMaxAge         = 5 * time.Minute // a last known count older than this is no longer shown
+	restartMaxEntries     = 2048
 )
 
 type restartSample struct {
@@ -59,40 +62,68 @@ func restarting(c ContainerInfo) bool {
 	return c.State == "restarting" || strings.HasPrefix(c.Status, "Restarting")
 }
 
-// ReadRestartCounts serves recent counts from a short cache, always refreshes
+// ReadRestartCounts serves fresh counts from a short cache, always refreshes
 // restarting containers, and inspects at most restartMaxInspects containers per
-// call in parallel. It never fails the caller: unread containers are omitted.
+// call in parallel: restarting first, then never-read, then the oldest samples.
+// A container that could not be refreshed keeps its last known value until it
+// is older than restartMaxAge, so rows do not flicker to "not reported". The
+// cache is keyed by container and shared by every caller; it is trimmed by age
+// and size, never by which containers one caller asked about. It never fails
+// the caller: containers with no usable value are omitted.
 func (e *DockerEngine) ReadRestartCounts(ctx context.Context, containers []ContainerInfo) map[string]uint64 {
 	if e == nil || e.cli == nil {
 		return nil
 	}
 	now := time.Now()
 	out := make(map[string]uint64, len(containers))
-	var todo []string
+	type candidate struct {
+		id   string
+		rank int // 0 restarting, 1 never read, 2 stale
+		at   time.Time
+	}
+	var todo []candidate
 	e.restartMu.Lock()
 	if e.restartCache == nil {
 		e.restartCache = map[string]restartSample{}
 	}
-	live := make(map[string]bool, len(containers))
-	for _, c := range containers {
-		live[c.ID] = true
-	}
-	for id := range e.restartCache {
-		if !live[id] {
+	for id, s := range e.restartCache {
+		if now.Sub(s.at) > restartMaxAge {
 			delete(e.restartCache, id)
 		}
+	}
+	for len(e.restartCache) > restartMaxEntries {
+		oldest, first := "", true
+		for id, s := range e.restartCache {
+			if first || s.at.Before(e.restartCache[oldest].at) {
+				oldest, first = id, false
+			}
+		}
+		delete(e.restartCache, oldest)
 	}
 	for _, c := range containers {
 		if c.ID == "" {
 			continue
 		}
-		if s, ok := e.restartCache[c.ID]; ok && !restarting(c) && now.Sub(s.at) < restartCacheTTL {
-			out[c.ID] = s.count
-			continue
+		s, cached := e.restartCache[c.ID]
+		if cached {
+			out[c.ID] = s.count // last known value, replaced below on a successful refresh
 		}
-		todo = append(todo, c.ID)
+		switch {
+		case restarting(c):
+			todo = append(todo, candidate{c.ID, 0, s.at})
+		case !cached:
+			todo = append(todo, candidate{c.ID, 1, time.Time{}})
+		case now.Sub(s.at) >= restartCacheTTL:
+			todo = append(todo, candidate{c.ID, 2, s.at})
+		}
 	}
 	e.restartMu.Unlock()
+	sort.SliceStable(todo, func(i, j int) bool {
+		if todo[i].rank != todo[j].rank {
+			return todo[i].rank < todo[j].rank
+		}
+		return todo[i].at.Before(todo[j].at)
+	})
 	if len(todo) > restartMaxInspects {
 		todo = todo[:restartMaxInspects]
 	}
@@ -125,8 +156,8 @@ func (e *DockerEngine) ReadRestartCounts(ctx context.Context, containers []Conta
 			}
 		}()
 	}
-	for _, id := range todo {
-		ids <- id
+	for _, c := range todo {
+		ids <- c.id
 	}
 	close(ids)
 	wg.Wait()

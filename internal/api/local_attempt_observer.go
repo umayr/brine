@@ -24,14 +24,26 @@ var errLocalAttemptUnavailable = errors.New("local attempt recording unavailable
 // launch boundary after protected admission. checkedTag must come from a
 // successful server-side planstate comparison, never directly from a request.
 func (h *stackHandler) observeLocalAttempt(ctx context.Context, r *http.Request, stack *store.Stack, action, checkedTag string) (context.Context, *localAttemptObserver, error) {
+	actor := ""
+	if r != nil {
+		actor = auth.Identity(r)
+	}
+	if h.localAttempts != nil && r == nil {
+		return ctx, nil, errLocalAttemptUnavailable
+	}
+	return h.observeLocal(ctx, actor, stack, action, checkedTag)
+}
+
+// observeLocal is the shared recorder for every local launch path: the HTTP API
+// and webhook-started actions. It must run under stack admission.
+func (h *stackHandler) observeLocal(ctx context.Context, actor string, stack *store.Stack, action, checkedTag string) (context.Context, *localAttemptObserver, error) {
 	attempts := h.localAttempts
 	if attempts == nil {
 		return ctx, nil, nil
 	}
-	if r == nil || stack == nil || stack.Name == "" || h.agent == nil || h.agent.Dill() == nil {
+	if stack == nil || stack.Name == "" || h.agent == nil || h.agent.Dill() == nil {
 		return ctx, nil, errLocalAttemptUnavailable
 	}
-	actor := auth.Identity(r)
 	runner := h.agent.Dill()
 	if actor == "" ||
 		(runner.Engine != "docker" && runner.Engine != "podman") || h.runtimeEngine != runner.Engine ||
@@ -41,7 +53,7 @@ func (h *stackHandler) observeLocalAttempt(ctx context.Context, r *http.Request,
 	switch action {
 	case "up":
 		action = "deploy"
-	case "start", "stop", "restart", "down", "teardown":
+	case "deploy", "start", "stop", "restart", "down", "teardown":
 	default:
 		return ctx, nil, errLocalAttemptUnavailable
 	}
@@ -77,6 +89,15 @@ func (h *stackHandler) deployRevision(ctx context.Context, stack *store.Stack, a
 		return ""
 	}
 	return h.sourceRevision(ctx, stack)
+}
+
+// ObserveLocalAttempt records a non-HTTP local launch (a webhook action) in the
+// same ledger and with the same source-revision lookup as the browser and API.
+// Call it under stack admission before launching. A nil ledger records nothing;
+// an error means no launch may start.
+func (s *Startup) ObserveLocalAttempt(ctx context.Context, actor string, stack *store.Stack, action string) (context.Context, error) {
+	ctx, _, err := s.sh.observeLocal(ctx, actor, stack, action, "")
+	return ctx, err
 }
 
 // Started records reaching the launch boundary, not admission by Dill.

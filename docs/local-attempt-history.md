@@ -14,16 +14,21 @@ The private ledger is limited to **512 attempts** with no automatic deletion. An
 
 ## Deployed source revision
 
-When the local attempt history and the source-revision archive are both enabled, a workspace stack's status line says which retained revision was last deployed, and the History tab marks that revision. The marker is derived only from this ledger.
+When the local attempt history and the source-revision archive are both enabled, a workspace stack's status line says which retained revision was last deployed (with a relative time, exact time on hover, focus and tap), and the History tab marks that revision. The marker is derived only from this ledger.
 
+- Every local launch path is recorded: browser and API actions, and webhook-started deploy, start, stop and restart (actor `webhook`). A webhook launch is refused if the ledger cannot record it.
 - A deploy records the retained revision only if the workspace files exactly matched the newest retained revision when it launched. Unretained edits record nothing.
-- Only a deploy that Dill returned without an error advances the marker. A returned error keeps the earlier marker. An unknown, interrupted or lost-reply deploy (or Down or Teardown) shows "deployed revision unknown", with the reason on hover, until a later deploy succeeds. A successful Down or Teardown shows "not deployed (removed)".
+- Only a deploy that Dill returned without an error advances the marker. A returned error keeps the earlier marker and adds a visible "last deploy failed" tag. An unknown, interrupted or lost-reply deploy (or Down or Teardown) shows "deployed revision unknown" with the reason in text, until a later deploy succeeds. A successful Down or Teardown shows "not deployed (removed)".
+- A deploy still pending within the timeout shows "deploy in progress" with the previous revision as secondary text. Past the timeout it is unknown.
 - "rN not deployed" (or "unretained edits not deployed") appears when the source is ahead of the marker and opens Plan.
+- Stacks with secret bindings deploy through the broker, which this ledger does not record, so they show "deployed revision unknown".
 - Git stacks and remote targets show nothing: their revision is a commit or a remote request, not a retained revision.
-- Deploys started by a webhook are not recorded in this ledger, so the marker can lag them.
-- The ledger gains an optional `source_revision` field (opaque ID, deploy records only). An older Brine cannot read a ledger that contains it.
-- Attention is unchanged: a failed or unknown last attempt already raises its own item, so a separate "source ahead" item would only repeat it.
+- Attention is unchanged: a failed or unknown last attempt already raises its own item.
+
+### Rollback warning
+
+The ledger gains an optional `source_revision` field on deploy records. A Brine version without this field refuses to read a ledger that contains it, and local launches are then blocked. Before rolling back to an older Brine, stop Brine and move or restore a pre-upgrade backup of the ledger directory, or disable local attempt history for the older version. Do not edit the ledger by hand.
 
 ## Restart counts
 
-The Containers table (global and per stack) shows the engine's restart count for local containers. The engine list does not return it, so Brine inspects each container, at most 32 per request in parallel, caching counts for 30 seconds (restarting containers are always re-read). A count that could not be read, or a target that does not report it, shows a dash, never 0. A restarting container's Attention reason includes its count when known.
+The Containers table (global and per stack) shows the engine's restart count for local containers. The engine list does not return it, so Brine inspects each container, at most 32 per request in parallel, caching counts for 30 seconds (restarting containers are always re-read). A count that could not be read, or a target that does not report it, shows a dash, never 0. Counts are cached for 30 seconds and shared by every page; when more than 32 are due, the oldest are refreshed first and the rest keep their last value for up to 5 minutes. A restarting container's Attention reason includes its count when known and above zero.

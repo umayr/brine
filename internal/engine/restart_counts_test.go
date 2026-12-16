@@ -8,6 +8,7 @@ import (
 	"strings"
 	"sync/atomic"
 	"testing"
+	"time"
 
 	"github.com/docker/docker/client"
 )
@@ -92,13 +93,62 @@ func TestReadRestartCountsCachesAndRefreshesRestarting(t *testing.T) {
 	if got["a"] != 2 || got["b"] != 2 {
 		t.Fatalf("cached count lost: %v", got)
 	}
-	// A container that left the inventory is forgotten.
-	e.ReadRestartCounts(context.Background(), list[:1])
-	e.restartMu.Lock()
-	_, kept := e.restartCache["b"]
-	e.restartMu.Unlock()
-	if kept {
-		t.Fatal("cache kept a container that is gone")
+}
+
+func TestReadRestartCountsCacheIsNotWipedByASubset(t *testing.T) {
+	e, inspects := restartEngine(t, func(id string) string {
+		return fmt.Sprintf(`{"Id":%q,"State":{"Status":"running"},"RestartCount":4}`, id)
+	})
+	a := []ContainerInfo{{ID: "a1", State: "running"}, {ID: "a2", State: "running"}}
+	b := []ContainerInfo{{ID: "b1", State: "running"}}
+	e.ReadRestartCounts(context.Background(), a)
+	e.ReadRestartCounts(context.Background(), b)
+	before := inspects.Load()
+	got := e.ReadRestartCounts(context.Background(), a)
+	if inspects.Load() != before || got["a1"] != 4 || got["a2"] != 4 {
+		t.Fatalf("subset B wiped subset A: %d new inspects, %v", inspects.Load()-before, got)
+	}
+}
+
+func TestReadRestartCountsTrimsByAgeAndSize(t *testing.T) {
+	e, _ := restartEngine(t, func(id string) string {
+		return fmt.Sprintf(`{"Id":%q,"State":{"Status":"running"},"RestartCount":1}`, id)
+	})
+	e.restartCache = map[string]restartSample{"old": {1, time.Now().Add(-2 * restartMaxAge)}}
+	e.ReadRestartCounts(context.Background(), []ContainerInfo{{ID: "x", State: "running"}})
+	if _, ok := e.restartCache["old"]; ok {
+		t.Fatal("an entry past the age limit must be dropped")
+	}
+	e.restartCache = map[string]restartSample{}
+	for i := 0; i < restartMaxEntries+10; i++ {
+		e.restartCache[fmt.Sprintf("c%d", i)] = restartSample{1, time.Now()}
+	}
+	e.ReadRestartCounts(context.Background(), nil)
+	if len(e.restartCache) > restartMaxEntries {
+		t.Fatalf("cache grew to %d", len(e.restartCache))
+	}
+}
+
+func TestReadRestartCountsServesLastKnownWhileRefreshingOldestFirst(t *testing.T) {
+	e, inspects := restartEngine(t, func(id string) string {
+		return fmt.Sprintf(`{"Id":%q,"State":{"Status":"running"},"RestartCount":9}`, id)
+	})
+	n := restartMaxInspects + 10
+	var list []ContainerInfo
+	e.restartCache = map[string]restartSample{}
+	for i := 0; i < n; i++ {
+		id := fmt.Sprintf("c%03d", i)
+		list = append(list, ContainerInfo{ID: id, State: "running"})
+		// Every value is past the TTL; c000 is the oldest.
+		e.restartCache[id] = restartSample{count: 3, at: time.Now().Add(-restartCacheTTL - time.Duration(n-i)*time.Second)}
+	}
+	got := e.ReadRestartCounts(context.Background(), list)
+	if len(got) != n {
+		t.Fatalf("rows flickered: %d of %d have a count", len(got), n)
+	}
+	last := fmt.Sprintf("c%03d", n-1)
+	if inspects.Load() != restartMaxInspects || got["c000"] != 9 || got[last] != 3 {
+		t.Fatalf("oldest must refresh first, newest keep the last known value: inspects=%d first=%d last=%d", inspects.Load(), got["c000"], got[last])
 	}
 }
 

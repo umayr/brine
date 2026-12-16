@@ -255,6 +255,19 @@ func (d *webhookDispatcher) Execute(ctx context.Context, t webhooks.Trigger, req
 	}
 	ctx = context.WithValue(ctx, webhookObservedOperationKey{}, true)
 	switch t.Action {
+	case "deploy", "start", "stop", "restart":
+		// Same ledger and revision lookup as browser deploys, under the same stack lock.
+		var attemptErr error
+		if d.s.mount != nil {
+			ctx, attemptErr = d.s.mount.ObserveLocalAttempt(ctx, "webhook", st, t.Action)
+		}
+		if attemptErr != nil {
+			finish("operation.rejected", "unavailable", "none", "attempt_history_unavailable")
+			result.Reason = "attempt_history_unavailable"
+			return result
+		}
+	}
+	switch t.Action {
 	case "plan":
 		_, e = runner.Plan(ctx, st.PklPath)
 	case "deploy":
