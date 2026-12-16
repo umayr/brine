@@ -68,11 +68,12 @@ func TestUIComponentsRender(t *testing.T) {
 	}{
 		{"ui/badge", map[string]any{"Tone": "ok", "Label": "Running"}, []string{`class="ui-badge ui-badge-ok"`, "Running"}},
 		{"ui/badge", map[string]any{"Tone": "unknown", "Label": "<b>x</b>", "Plain": true}, []string{"ui-badge-unknown ui-badge-plain", "&lt;b&gt;x&lt;/b&gt;"}},
-		{"ui/button", map[string]any{"Label": "Plan", "Variant": "primary", "Icon": "play", "Kbd": "P"}, []string{`<button type="button" class="ui-button ui-button-primary"`, "<svg", "<span>Plan</span>", `<kbd class="ui-kbd">P</kbd>`}},
+		{"ui/button", map[string]any{"Label": "Plan", "Variant": "primary", "Icon": "play", "Kbd": "P"}, []string{`<button type="button" class="ui-button ui-button-primary"`, "<svg", "<span>Plan</span>", `aria-keyshortcuts="P"`, `<kbd class="ui-kbd" aria-hidden="true">P</kbd>`}},
 		{"ui/button", map[string]any{"Label": "Open", "Href": "/stacks", "Size": "sm"}, []string{`<a class="ui-button ui-button-sm" href="/stacks"`, "Open"}},
 		{"ui/button", map[string]any{"Label": "Go", "Type": "submit", "Disabled": true}, []string{`type="submit"`, " disabled>"}},
 		{"ui/statebar", map[string]any{"Legend": true, "Wide": true, "Parts": []StatePart{{Tone: "ok", Label: "running", N: 3}, {Tone: "err", Label: "failed", N: 1}, {Tone: "unknown", Label: "unknown"}}}, []string{"ui-statebar ui-statebar-wide", `aria-label="3 running, 1 failed of 4"`, `style="flex:3"`, "ui-statebar-legend", "ui-sw ui-seg-err"}},
 		{"ui/kbd", "G", []string{`<kbd class="ui-kbd">G</kbd>`}},
+		{"ui/kbd-hint", "p", []string{`<kbd class="ui-kbd" aria-hidden="true">p</kbd>`}},
 		{"ui/icon", map[string]any{"Icon": "search", "Class": "extra"}, []string{`class="ui-icon extra"`}},
 		{"ui/icon", map[string]any{"Icon": "search"}, []string{`class="ui-icon"`}},
 		{"ui/stack-state", StackSummary{Available: true, Total: 46, Up: 43, Tone: "warn", Label: "Degraded", Big: true, Reason: "2 of 46 containers need attention.", Parts: []StatePart{{Tone: "ok", Label: "running", N: 43}, {Tone: "err", Label: "exited", N: 3}}}, []string{"ui-badge-warn", "Degraded", "ui-statebar", "43 of 46 running", "2 of 46 containers need attention."}},

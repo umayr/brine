@@ -139,6 +139,9 @@ test('phone stack detail keeps lifecycle actions visible without overflow', asyn
 test('Plan keyboard shortcut and palette actions exist; Deploy has no single key', async ({ page }) => {
   await page.goto(`${base}/stacks/media`);
   await expect(page.locator('#plan-button')).toHaveAttribute('data-key', 'p');
+  await expect(page.locator('#plan-button')).toHaveAttribute('aria-keyshortcuts', 'p');
+  // The visible key hint must not leak into the accessible name.
+  await expect(page.getByRole('button', { name: 'Plan', exact: true })).toHaveAttribute('id', 'plan-button');
   await expect(page.locator('#deploy-button')).not.toHaveAttribute('data-key', /.+/);
   await expect(page.locator('#deploy-button')).toHaveAttribute('data-palette-action', 'Deploy');
 });

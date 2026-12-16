@@ -1,2 +1,4 @@
 {{/* ui/kbd: the dot is the key label, e.g. {{template "ui/kbd" "G"}}. */ -}}
 {{define "ui/kbd"}}<kbd class="ui-kbd">{{.}}</kbd>{{end}}
+{{/* ui/kbd-hint: a shortcut hint inside a control. Hidden from assistive tech so the control keeps its name; give the control aria-keyshortcuts instead. */ -}}
+{{define "ui/kbd-hint"}}<kbd class="ui-kbd" aria-hidden="true">{{.}}</kbd>{{end}}

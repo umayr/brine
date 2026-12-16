@@ -44,13 +44,13 @@
     <button class="ui-button ui-button-primary" data-stack-action id="deploy-button" data-palette-action="Deploy" title="{{if $deployReason}}{{$deployReason}}{{else}}Deploy this stack{{end}}"
       onclick="runAction('up', '{{$name}}')"
       {{if $deployReason}}disabled aria-describedby="deploy-disabled-reason"{{end}}>{{icon "play"}}<span>Deploy</span></button>
-    <button id="plan-button" class="ui-button ui-button-outline" data-stack-action data-palette-action="Plan" data-key="p" title="{{if and (not .Secrets.Scopes) .EngineAlignment.Blocked}}Update config.engine before planning{{else}}Plan: show what a deploy would change (p){{end}}"
+    <button id="plan-button" class="ui-button ui-button-outline" data-stack-action data-palette-action="Plan" data-key="p" aria-keyshortcuts="p" title="{{if and (not .Secrets.Scopes) .EngineAlignment.Blocked}}Update config.engine before planning{{else}}Plan: show what a deploy would change (p){{end}}"
       hx-get="/web/stacks/{{$name}}/plan"
       hx-target="#plan-result"
       hx-swap="innerHTML"
       hx-sync="this:replace"
       hx-request='{"timeout":30000}'
-      {{if .Secrets.Scopes}}{{else if .EngineAlignment.Blocked}}disabled aria-describedby="plan-disabled-reason"{{end}}>{{icon "file-diff"}}<span>Plan</span>{{template "ui/kbd" "p"}}</button>
+      {{if .Secrets.Scopes}}{{else if .EngineAlignment.Blocked}}disabled aria-describedby="plan-disabled-reason"{{end}}>{{icon "file-diff"}}<span>Plan</span>{{template "ui/kbd-hint" "p"}}</button>
     <span class="ui-actions-gap" aria-hidden="true"></span>
     <button class="ui-button ui-button-ghost" data-stack-action title="{{if .EngineAlignment.Blocked}}{{$engineReason}}{{else}}Start stopped containers{{end}}"
       onclick="runAction('start', '{{$name}}')"
