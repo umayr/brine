@@ -115,11 +115,11 @@ func TestCLIGoldens(t *testing.T) {
 	}
 	run("validate-valid.json", idle, unchanged, nil, "validate", "--format", "json")
 
-	// One missing service only: --all appends missing services in map order.
+	// --all appends the missing services, cache and db, in name order.
 	status := &cliGoldenEngine{fakeEngine: newFakeEngine(), listed: []string{"app_web", "app_worker"}, inspect: map[string]*orchestrator.ContainerStatus{
 		"app_web": {Name: "app_web", ID: "0123456789ab", State: "running", Status: "Up 5 minutes (healthy)", Image: "example/web:1", Ports: []string{"0.0.0.0:8080->80/tcp"}},
 	}}
-	listed := &config.DillConfig{Name: "app", Engine: "docker", Services: map[string]*config.Service{"web": {Image: "example/web:1"}, "db": {Image: "example/db:1"}}}
+	listed := &config.DillConfig{Name: "app", Engine: "docker", Services: map[string]*config.Service{"web": {Image: "example/web:1"}, "db": {Image: "example/db:1"}, "cache": {Image: "example/cache:1"}}}
 	run("ps.json", status, listed, nil, "ps", "--format", "json", "--all")
 	run("ps-empty.json", idle, unchanged, nil, "ps", "--format", "json")
 }

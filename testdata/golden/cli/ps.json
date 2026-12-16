@@ -18,6 +18,14 @@
     "ports": null
   },
   {
+    "name": "app_cache",
+    "id": "",
+    "state": "missing",
+    "status": "not created",
+    "image": "example/cache:1",
+    "ports": null
+  },
+  {
     "name": "app_db",
     "id": "",
     "state": "missing",

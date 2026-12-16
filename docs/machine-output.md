@@ -58,7 +58,7 @@ These are existing unversioned representations, not a common envelope.
 | `config` | resolved configuration object | JSON is the default, `--format yaml` is also supported. JSON is indented and **has no appended newline**. Every env value is `[redacted]` (empty stays empty) in both formats unless `--show-env` is given. Other fields can contain sensitive configuration; protect stdout. |
 | `images` | array of `{service,image}` | Sorted by service; empty array is `[]`. Desired configuration, not an image inventory. |
 | `volumes` | array of volume name strings | Stack-owned volumes; empty array is `[]`. |
-| `ps` | array of `{name,id,state,status,image,ports}` | Empty array is `[]`; `--all` adds missing configured services. A per-container lookup failure is represented by `state: "error"` and its message in `status`, not necessarily a failing exit. `ports` can be null. |
+| `ps` | array of `{name,id,state,status,image,ports}` | Empty array is `[]`; `--all` appends missing configured services in service name order. A per-container lookup failure is represented by `state: "error"` and its message in `status`, not necessarily a failing exit. `ports` can be null. |
 | `status` | `{stack,engine,config_file,services,containers}` | Container elements have the `ps` fields; see implementation for empty/null behavior. |
 | `stacks`, `ls` | array of `{name,engine,containers,running,stopped}` | `ls` aliases `stacks`; empty array is `[]`. |
 | `port` | array of published-port strings, or `null` | Optional container-port operand filters with string matching, not a structured port parser. |
