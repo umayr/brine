@@ -318,3 +318,85 @@ func TestAuditRecordsExport(t *testing.T) {
 		t.Fatalf("%+v", page.Entries)
 	}
 }
+
+// variants spells a path the ways a client can send it that chi's CleanPath
+// treats as the same route.
+func variants(p string) []string {
+	i := strings.LastIndex(p, "/")
+	dir, base := p[:i], p[i+1:]
+	return []string{"/" + p, dir + "//" + base, dir + "/./" + base, p + "/", "/static/.." + p, dir + "/x/../" + base}
+}
+
+func rawRequest(s *Server, method, path, body string, headers map[string]string) *httptest.ResponseRecorder {
+	req := httptest.NewRequest(method, "http://example.test/", strings.NewReader(body))
+	req.URL.Path = path
+	req.RemoteAddr = "192.0.2.7:4242"
+	for k, v := range headers {
+		req.Header.Set(k, v)
+	}
+	w := httptest.NewRecorder()
+	s.router.ServeHTTP(w, req)
+	return w
+}
+
+func TestNonCanonicalSpellingsAreAuditedLikeTheCanonicalRoute(t *testing.T) {
+	s := auditServer(t)
+	bearer := map[string]string{"Authorization": "Bearer " + auditToken}
+	for _, p := range variants("/api/backup") {
+		rawRequest(s, http.MethodPost, p, "", bearer)
+	}
+	for _, p := range variants("/settings/audit/export") {
+		rawRequest(s, http.MethodGet, p, "", bearer)
+	}
+	for action, want := range map[string]int{"backup.run": 12, "audit.export": 6} { // backup.run writes a started and a result entry
+		page, _ := s.audit.Read(action, 0, 100)
+		if page.Total != want {
+			t.Errorf("%s: %d entries, want %d", action, page.Total, want)
+		}
+	}
+	if page, _ := s.audit.Read("request.", 0, 10); page.Total != 0 {
+		t.Errorf("requests recorded as unmatched or unmapped: %+v", page.Entries)
+	}
+}
+
+// Probe: the raw path differs from the one chi routes. None of these spellings
+// may skip authentication, CSRF or the remote wrapper's checks.
+func TestNonCanonicalSpellingsNeverBypassAuthentication(t *testing.T) {
+	s := remoteAuditServer(t)
+	ct := map[string]string{"Content-Type": "application/x-www-form-urlencoded"}
+	login := request(s, http.MethodPost, "/login", "user=admin&password=synthetic-password", ct)
+	var cookie string
+	for _, c := range login.Result().Cookies() {
+		cookie = c.Name + "=" + c.Value
+	}
+	paths := []string{"/api/stacks/web/up", "/api/backup", "/web/stacks", "/settings/general", "/variables", "/remote/forget", "/remote/deployment/create", "/remote/pair", "/remote/session"}
+	for _, base := range paths {
+		for _, p := range variants(base) {
+			for name, headers := range map[string]map[string]string{
+				"anonymous":           nil,
+				"bearer on remote":    {"Authorization": "Bearer " + auditToken},
+				"cookie, no CSRF":     {"Cookie": cookie},
+				"forged login prefix": nil,
+			} {
+				// A spelling may never be admitted where the canonical route refuses.
+				if canonical := rawRequest(s, http.MethodPost, base, "", headers); canonical.Code/100 == 2 {
+					continue
+				}
+				target := p
+				if name == "forged login prefix" {
+					target = "/login/.." + base
+				}
+				w := rawRequest(s, http.MethodPost, target, "", headers)
+				if w.Code/100 == 2 {
+					t.Errorf("%s POST %s served (%d)", name, target, w.Code)
+				}
+			}
+		}
+	}
+	// Static assets are public only in their canonical spelling.
+	for _, p := range []string{"/static/../api/stacks", "/static/../settings/general", "/static/..%2fapi/stacks"} {
+		if w := rawRequest(s, http.MethodGet, p, "", nil); w.Code == http.StatusOK && strings.Contains(w.Body.String(), "stacks") {
+			t.Errorf("GET %s served without authentication", p)
+		}
+	}
+}

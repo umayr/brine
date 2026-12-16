@@ -112,6 +112,10 @@ type Status struct {
 	Dropped int
 	// Throttled counts unauthenticated entries not recorded since this process started.
 	Throttled int
+	// WriteFailed is true when the latest attempt to record failed (not for a
+	// full log). The log itself may still be readable; recording will be retried
+	// with the next request.
+	WriteFailed bool
 	// Recovered is true when the log contains a torn entry that was terminated.
 	Recovered bool
 	Reason    string // a fixed, non-sensitive description when unavailable
@@ -149,6 +153,7 @@ type cache struct {
 	entries   int
 	recovered bool
 	torn      bool
+	tornValid bool // the unterminated tail parses as an entry
 }
 
 // Open returns a store rooted at dir with the given limit (0 uses the default).
@@ -282,7 +287,7 @@ func (s *Store) appendLocked(line []byte, untrusted bool) (err error) {
 			s.last = cache{}
 			return errors.New("audit log is damaged")
 		}
-		s.last = cache{size: info.Size(), mod: info.ModTime(), valid: true, entries: res.entries, recovered: res.recovered, torn: res.torn}
+		s.last = cache{size: info.Size(), mod: info.ModTime(), valid: true, entries: res.entries, recovered: res.recovered, torn: res.torn, tornValid: res.tornValid}
 	}
 	payload, added, recovered := line, 1, s.last.recovered
 	if s.last.torn {
@@ -294,6 +299,9 @@ func (s *Store) appendLocked(line []byte, untrusted bool) (err error) {
 		}
 		payload = append(append([]byte("\n"), marker...), line...)
 		added, recovered = 2, true
+		if s.last.tornValid {
+			added++ // the fragment was a complete entry missing only its newline
+		}
 	}
 	if n, err := f.Write(payload); err != nil || n != len(payload) {
 		s.last = cache{}
@@ -361,10 +369,8 @@ func (s *Store) snapshot(validate bool) (Status, int64, error) {
 	switch {
 	case failure != "":
 		return fail(failure)
-	case wrote:
-		return fail("The audit log cannot be written.")
 	case missing:
-		st.State = StateOK
+		st.State, st.WriteFailed = StateOK, wrote
 		return st, 0, nil
 	}
 	size := info.Size()
@@ -374,7 +380,7 @@ func (s *Store) snapshot(validate bool) (Status, int64, error) {
 		if err != nil {
 			s.last = cache{}
 		} else {
-			c = cache{size: size, mod: info.ModTime(), valid: true, entries: res.entries, recovered: res.recovered, torn: res.torn}
+			c = cache{size: size, mod: info.ModTime(), valid: true, entries: res.entries, recovered: res.recovered, torn: res.torn, tornValid: res.tornValid}
 			s.last = c
 		}
 		s.mu.Unlock()
@@ -382,7 +388,7 @@ func (s *Store) snapshot(validate bool) (Status, int64, error) {
 			return fail("The audit log is damaged or unreadable.")
 		}
 	}
-	st.Used, st.Entries, st.Recovered = size, c.entries, c.recovered || c.torn
+	st.Used, st.Entries, st.Recovered, st.WriteFailed = size, c.entries, c.recovered || c.torn, wrote
 	switch {
 	case st.Used+reserve > s.max:
 		st.State = StateFull
@@ -407,6 +413,7 @@ type scanResult struct {
 	entries   int
 	recovered bool // a torn line was terminated and marked earlier
 	torn      bool // the file ends in an unterminated line
+	tornValid bool // ...and that line parses as an entry (it is not counted)
 }
 
 func decode(line []byte) (Entry, bool) {
@@ -447,13 +454,7 @@ func scanFile(path string, size int64, each func(Entry) bool) (scanResult, error
 		}
 		e, ok := decode(line)
 		if rerr == io.EOF { // unterminated final line
-			res.torn = true
-			if ok {
-				res.entries++
-				if each != nil {
-					each(e)
-				}
-			}
+			res.torn, res.tornValid = true, ok // an unterminated tail is skipped, not counted
 			return res, nil
 		}
 		if !ok {
@@ -510,36 +511,26 @@ func (s *Store) Read(filter string, offset, limit int) (Page, error) {
 		return Page{Status: st}, ErrUnavailable
 	}
 	defer f.Close()
-	data, err := io.ReadAll(io.NewSectionReader(f, 0, size))
-	if err != nil || int64(len(data)) != size {
-		st.State, st.Reason = StateUnavailable, "The audit log cannot be read."
-		return Page{Status: st}, ErrUnavailable
-	}
 	filter = strings.ToLower(strings.TrimSpace(filter))
 	lower := []byte(filter)
-	end := len(data)
-	if data[end-1] != '\n' { // a torn tail is skipped, not shown
-		end = bytes.LastIndexByte(data, '\n') + 1
-	}
 	matched := 0
-	for end > 0 {
-		start := bytes.LastIndexByte(data[:end-1], '\n') + 1
-		line := data[start:end]
-		end = start
+	err = reverseLines(f, size, func(line []byte) bool {
 		if filter != "" && !bytes.Contains(bytes.ToLower(line), lower) {
-			continue // cheap pre-filter on the raw line
+			return true // cheap pre-filter on the raw line
 		}
 		e, ok := decode(line)
 		if !ok || (filter != "" && !e.matches(filter)) {
-			continue
+			return true
 		}
 		if matched >= offset && len(page.Entries) < limit {
 			page.Entries = append(page.Entries, e)
 		}
 		matched++
-		if filter == "" && len(page.Entries) >= limit {
-			break // the unfiltered total is known from the validated count
-		}
+		return filter != "" || len(page.Entries) < limit // unfiltered: the total is known
+	})
+	if err != nil {
+		st.State, st.Reason = StateUnavailable, "The audit log cannot be read."
+		return Page{Status: st}, ErrUnavailable
 	}
 	page.Total = matched
 	if filter == "" {
@@ -613,4 +604,47 @@ func (s *Store) BackupTo(ctx context.Context, destination string) error {
 		return errors.Join(err, out.Close())
 	}
 	return errors.Join(out.Sync(), out.Close())
+}
+
+// reverseLines calls fn for each complete line of the first size bytes, newest
+// first, reading the file backwards in chunks so a page of recent entries does
+// not load the whole log. A final unterminated line (a torn tail) is skipped.
+func reverseLines(f io.ReaderAt, size int64, fn func(line []byte) bool) error {
+	const chunk = 128 << 10
+	var buf []byte
+	pos := size
+	first := true // the segment after the last newline is the tail, empty unless torn
+	for {
+		for {
+			i := bytes.LastIndexByte(buf, '\n')
+			if i < 0 {
+				break
+			}
+			seg := buf[i+1:]
+			buf = buf[:i]
+			if first {
+				first = false
+				continue
+			}
+			if len(seg) > 0 && !fn(seg) {
+				return nil
+			}
+		}
+		if pos == 0 {
+			if !first && len(buf) > 0 {
+				fn(buf)
+			}
+			return nil
+		}
+		if len(buf) > 2*maxLine {
+			return errCorrupt
+		}
+		n := min(int64(chunk), pos)
+		next := make([]byte, n, n+int64(len(buf)))
+		if _, err := f.ReadAt(next, pos-n); err != nil {
+			return err
+		}
+		buf = append(next, buf...)
+		pos -= n
+	}
 }

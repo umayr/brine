@@ -276,6 +276,9 @@ func buildAttention(in attentionInput) []attentionItem {
 		add(item)
 	}
 	if a := in.Audit; a != nil {
+		if a.WriteFailed {
+			add(attentionItem{Sev: attentionErr, Title: "Audit log", Kind: "Cannot record", Reason: "The last attempt to write the audit log failed, so recent operations may not be recorded. Operations continue; check disk space and permissions on the host.", Href: "/settings/audit", Action: "Open", At: in.Now})
+		}
 		switch a.State {
 		case audit.StateUnavailable:
 			add(attentionItem{Sev: attentionUnknown, Title: "Audit log", Kind: "Unavailable", Reason: a.Reason + " Operations continue, but their records may be missing.", Href: "/settings/audit", Action: "Open", At: in.Now})

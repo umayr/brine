@@ -3,6 +3,7 @@ package audit
 import (
 	"net"
 	"net/http"
+	"path"
 	"strings"
 	"time"
 
@@ -59,14 +60,15 @@ const ExportPath = "/settings/audit/export"
 func Middleware(store *Store, routes chi.Routes) func(http.Handler) http.Handler {
 	return func(next http.Handler) http.Handler {
 		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-			if store == nil || strings.HasPrefix(r.URL.Path, "/static/") || !(mutating(r.Method) || (r.Method == http.MethodGet && r.URL.Path == ExportPath)) {
+			cp := canonicalPath(r.URL.Path)
+			if store == nil || !(mutating(r.Method) || (r.Method == http.MethodGet && cp == ExportPath)) {
 				next.ServeHTTP(w, r)
 				return
 			}
 			started := time.Now()
 			ctx, sink := auth.WithIdentitySink(r.Context())
 			ww := middleware.NewWrapResponseWriter(w, r.ProtoMajor)
-			target := resolve(routes, r)
+			target := resolve(routes, r, cp)
 			op := ""
 			if StartsOperation(target.rule.Action) {
 				sink.OnAdmit(func() {
@@ -101,27 +103,58 @@ type resolved struct {
 	signed bool
 }
 
-func resolve(routes chi.Routes, r *http.Request) resolved {
+// canonicalPath is the path the router will serve. chi's CleanPath middleware
+// cleans only its routing path, never r.URL.Path, so "//api/backup",
+// "/api/./backup", "/api/backup/" and "/static/../api/backup" all reach the same
+// handler. Every audit decision uses this one cleaned form.
+func canonicalPath(p string) string {
+	if p == "" {
+		return "/"
+	}
+	return path.Clean("/" + p)
+}
+
+// ingressShape reports the exact path the server's webhook ingress serves:
+// /hooks/trg_ plus 32 lowercase hex digits. It is checked on the raw path, as
+// the server does, so a spelling the ingress would not serve is not ingress.
+func ingressShape(p string) bool {
+	id, ok := strings.CutPrefix(p, "/hooks/trg_")
+	if !ok || len(id) != 32 {
+		return false
+	}
+	for _, c := range id {
+		if !(c >= '0' && c <= '9' || c >= 'a' && c <= 'f') {
+			return false
+		}
+	}
+	return true
+}
+
+func resolve(routes chi.Routes, r *http.Request, cp string) resolved {
 	if r.Method == http.MethodGet {
 		return resolved{rule: Rule{Action: "audit.export"}}
 	}
-	if r.Method == http.MethodPost && strings.HasPrefix(r.URL.Path, "/hooks/trg_") {
+	if r.Method == http.MethodPost && ingressShape(r.URL.Path) {
 		// The trigger id is an identifier, not a credential; the signature, headers
-		// and payload are never read here.
+		// and payload are never read here. Whether the delivery was verified is
+		// known only from the response (202).
 		return resolved{rule: Rule{Action: ingressAction}, object: strings.TrimPrefix(r.URL.Path, "/hooks/"), signed: true}
 	}
 	rctx := chi.NewRouteContext()
-	if routes == nil || !routes.Match(rctx, r.Method, r.URL.Path) {
+	if routes == nil || !routes.Match(rctx, r.Method, cp) {
 		// Handled before routing (authentication, member and remote pages).
-		if rule, ok := Routes[r.Method+" "+r.URL.Path]; ok {
+		if rule, ok := Routes[r.Method+" "+cp]; ok {
 			return resolved{rule: rule}
 		}
-		if strings.HasPrefix(r.URL.Path, "/remote/") {
+		if cp == "/remote" || strings.HasPrefix(cp, "/remote/") {
 			return resolved{rule: Rule{Action: remoteFallback}}
 		}
 		return resolved{rule: Rule{Action: Unmatched}}
 	}
 	pattern := strings.TrimSuffix(rctx.RoutePattern(), "/")
+	if pattern == "/static/*" {
+		return resolved{rule: Rule{Action: "static.request"}}
+	}
 	rule, ok := Routes[r.Method+" "+pattern]
 	if !ok {
 		return resolved{rule: Rule{Action: Unmapped}}
@@ -151,8 +184,11 @@ func entryFor(r *http.Request, sink *auth.IdentitySink, t resolved, status int, 
 			e.Actor = user
 		}
 	}
-	if t.signed {
-		e.Actor, e.Via, e.Untrusted = "webhook", "signature", true
+	// A delivery is attributed to its signature only when it was verified and
+	// accepted (202). A failed one stays anonymous and refused, and an identified
+	// operator is never overwritten.
+	if t.signed && method == "" && status == http.StatusAccepted {
+		e.Actor, e.Via, e.Untrusted = "webhook", "signature", false
 	}
 	if host, _, err := net.SplitHostPort(r.RemoteAddr); err == nil {
 		e.Remote = host

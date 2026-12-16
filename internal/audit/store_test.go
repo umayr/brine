@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/go-chi/chi/v5"
+	"github.com/go-chi/chi/v5/middleware"
 )
 
 func entry(i int) Entry {
@@ -198,8 +199,14 @@ func TestUnwritableDirectoryIsReported(t *testing.T) {
 		t.Skip("root ignores directory permissions")
 	}
 	s.Record(entry(1))
-	if st := s.Status(); st.State != StateUnavailable || st.Dropped != 1 {
+	// A failed write is its own warning; the log itself is not unreadable.
+	if st := s.Status(); st.State != StateOK || !st.WriteFailed || st.Dropped != 1 {
 		t.Fatalf("%+v", st)
+	}
+	os.Chmod(s.dir, 0o700)
+	s.Record(entry(2))
+	if st := s.Status(); st.WriteFailed || st.Entries != 1 {
+		t.Fatalf("recording did not recover: %+v", st)
 	}
 }
 
@@ -225,12 +232,12 @@ func TestValidateMax(t *testing.T) {
 
 // ----------------------------------------------------------------- middleware
 
-func TestMiddlewareSkipsReadsAndStatic(t *testing.T) {
+func TestMiddlewareSkipsReads(t *testing.T) {
 	s := Open(t.TempDir(), 0)
 	r := chi.NewRouter()
 	r.Use(Middleware(s, r))
 	r.HandleFunc("/*", func(w http.ResponseWriter, _ *http.Request) {})
-	for _, req := range []*http.Request{httptest.NewRequest("GET", "/api/stacks", nil), httptest.NewRequest("HEAD", "/x", nil), httptest.NewRequest("POST", "/static/x.js", nil)} {
+	for _, req := range []*http.Request{httptest.NewRequest("GET", "/api/stacks", nil), httptest.NewRequest("HEAD", "/x", nil)} {
 		r.ServeHTTP(httptest.NewRecorder(), req)
 	}
 	if st := s.Status(); st.Entries != 0 {
@@ -396,5 +403,124 @@ func TestReadsDoNotBlockAppends(t *testing.T) {
 	b, _ := io.ReadAll(rc)
 	if n := bytes.Count(b, []byte("\n")); n != 50 {
 		t.Fatalf("snapshot has %d entries, want the 50 present when it was taken", n)
+	}
+}
+
+func TestPagingReadsBackwardsAcrossChunksAndExcludesTheTornTail(t *testing.T) {
+	s := Open(t.TempDir(), MaxMaxBytes)
+	const n = 1500 // well over one 128 KiB read chunk
+	for i := 0; i < n; i++ {
+		s.Record(entry(i))
+	}
+	f, _ := os.OpenFile(s.Path(), os.O_APPEND|os.O_WRONLY, 0o600)
+	f.WriteString(`{"time":"2026-01-02T03:04:05Z","actor":"tor`)
+	f.Close()
+	if st := s.Status(); st.Entries != n || st.State != StateOK {
+		t.Fatalf("the torn tail was counted: %+v", st)
+	}
+	for _, c := range []struct{ offset, limit int }{{0, 3}, {0, 100}, {700, 50}, {n - 2, 10}} {
+		page, err := s.Read("", c.offset, c.limit)
+		if err != nil || page.Total != n {
+			t.Fatalf("%+v: total %d err %v", c, page.Total, err)
+		}
+		for i, e := range page.Entries {
+			if want := fmt.Sprintf("stack-%d", n-1-c.offset-i); e.Object != want {
+				t.Fatalf("%+v row %d: %s, want %s", c, i, e.Object, want)
+			}
+		}
+		if want := min(c.limit, n-c.offset); len(page.Entries) != want {
+			t.Fatalf("%+v: %d rows, want %d", c, len(page.Entries), want)
+		}
+	}
+	page, _ := s.Read("stack-7", 0, 1000)
+	if page.Total != 111 || len(page.Entries) != 111 { // 7, 70-79 and 700-799
+		t.Fatalf("filter total %d rows %d", page.Total, len(page.Entries))
+	}
+	if page, _ := s.Read("tor", 0, 10); len(page.Entries) != 0 {
+		t.Fatal("the torn tail was shown")
+	}
+}
+
+func probeRouter(t *testing.T, s *Store, status int) *chi.Mux {
+	r := chi.NewRouter()
+	r.Use(middleware.CleanPath)
+	r.Use(Middleware(s, r))
+	h := func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(status) }
+	r.Post("/api/backup", h)
+	r.Get("/settings/audit/export", h)
+	r.Handle("/static/*", http.HandlerFunc(h))
+	r.Post("/hooks/trg_{id}", h)
+	return r
+}
+
+func TestNonCanonicalPathsAreAuditedAsTheirCanonicalRoute(t *testing.T) {
+	for _, tc := range []struct{ method, path, action string }{
+		{"POST", "//api/backup", "backup.run"},
+		{"POST", "/api/./backup", "backup.run"},
+		{"POST", "/api/backup/", "backup.run"},
+		{"POST", "/api/x/../backup", "backup.run"},
+		{"POST", "/static/../api/backup", "backup.run"},
+		{"GET", "/static/../settings/audit/export", "audit.export"},
+		{"GET", "/settings//audit/export", "audit.export"},
+		{"GET", "/settings/./audit/export/", "audit.export"},
+		{"POST", "/static/app.js", "static.request"},
+	} {
+		s := Open(t.TempDir(), 0)
+		r := probeRouter(t, s, 200)
+		req := httptest.NewRequest(tc.method, "http://example.test/", nil)
+		req.URL.Path = tc.path
+		r.ServeHTTP(httptest.NewRecorder(), req)
+		page, _ := s.Read("", 0, 10)
+		var got []string
+		for _, e := range page.Entries {
+			got = append(got, e.Action+"/"+e.Result)
+		}
+		want := tc.action + "/" + ResultAccepted
+		if StartsOperation(tc.action) {
+			want = tc.action + "/" + ResultAccepted // the started entry needs authentication, which this router lacks
+		}
+		if len(got) != 1 || got[0] != want {
+			t.Errorf("%s %q: %v, want [%s]", tc.method, tc.path, got, want)
+		}
+	}
+}
+
+func TestIngressIsOnlyASignedDeliveryThatWasAccepted(t *testing.T) {
+	id := "trg_" + strings.Repeat("a", 32)
+	s := Open(t.TempDir(), 0)
+	r := probeRouter(t, s, 202)
+	for i := 0; i < 3*anonymousBurst; i++ { // verified deliveries are never throttled
+		r.ServeHTTP(httptest.NewRecorder(), httptest.NewRequest("POST", "/hooks/"+id, nil))
+	}
+	st := s.Status()
+	if st.Entries != 3*anonymousBurst || st.Throttled != 0 {
+		t.Fatalf("%+v", st)
+	}
+	page, _ := s.Read("", 0, 1)
+	if e := page.Entries[0]; e.Actor != "webhook" || e.Via != "signature" || e.Result != ResultAccepted || e.Object != id {
+		t.Fatalf("%+v", e)
+	}
+	// A failed delivery is anonymous, refused and throttled.
+	s2 := Open(t.TempDir(), 0)
+	r2 := probeRouter(t, s2, 401)
+	for i := 0; i < 3*anonymousBurst; i++ {
+		r2.ServeHTTP(httptest.NewRecorder(), httptest.NewRequest("POST", "/hooks/"+id, nil))
+	}
+	st = s2.Status()
+	page, _ = s2.Read("", 0, 1)
+	if st.Entries != anonymousBurst || st.Throttled != 2*anonymousBurst || page.Entries[0].Actor != Anonymous || page.Entries[0].Result != ResultRefused || page.Entries[0].Via != "" {
+		t.Fatalf("%+v %+v", st, page.Entries)
+	}
+	// A path that is not the exact trigger shape is not ingress, and gets no webhook identity.
+	for _, p := range []string{"/hooks/trg_short", "/hooks/trg_" + strings.Repeat("A", 32), "/hooks/trg_" + strings.Repeat("a", 33), "/hooks//trg_" + strings.Repeat("a", 32)} {
+		s3 := Open(t.TempDir(), 0)
+		r3 := probeRouter(t, s3, 202)
+		req := httptest.NewRequest("POST", "http://example.test/", nil)
+		req.URL.Path = p
+		r3.ServeHTTP(httptest.NewRecorder(), req)
+		page, _ := s3.Read("", 0, 1)
+		if len(page.Entries) != 1 || page.Entries[0].Action == ingressAction || page.Entries[0].Actor == "webhook" || page.Entries[0].Object != "" {
+			t.Errorf("%s: %+v", p, page.Entries)
+		}
 	}
 }
