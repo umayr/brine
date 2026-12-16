@@ -17,9 +17,9 @@ Legacy checksum and unverified-download environment variables now fail explicitl
 ## Published URLs and migration
 
 The README and `examples/remote/compose.pkl` reference
-`package://pkg.ushd.ca/dill@0.22.0#/dill.pkl`. 0.19.0 was the first package
+`package://pkg.ushd.ca/dill@0.23.0#/dill.pkl`. 0.19.0 was the first package
 with the object-only schema (older packages use the removed string forms);
-0.20.0 adds constraints on every identifier field. For the earlier 0.5.0 package, the public endpoint initially
+0.20.0 adds constraints on every identifier field; 0.23.0 adds the job `trigger`, `timeout`, `successExitCodes` and `attempts` fields. For the earlier 0.5.0 package, the public endpoint initially
 returned HTTP 404 for metadata and its checksum, even though the registry
 source metadata and GitHub archive matched their published checksums. On
 2026-11-19 at 02:46 UTC, a recheck with Pkl 0.31.1 verified HTTPS metadata,
