@@ -5,7 +5,9 @@ import (
 	"encoding/json"
 	"flag"
 	"fmt"
+	"maps"
 	"os"
+	"slices"
 	"strings"
 	"text/tabwriter"
 
@@ -49,7 +51,8 @@ func runPs(ctx context.Context, opts commandOptions, args []string) error {
 		for _, cs := range statuses {
 			seen[cs.Name] = true
 		}
-		for svcName, svc := range cfg.Services {
+		for _, svcName := range slices.Sorted(maps.Keys(cfg.Services)) {
+			svc := cfg.Services[svcName]
 			containerName := svc.EffectiveContainerName(sn, svcName)
 			if seen[containerName] {
 				continue
