@@ -303,8 +303,3 @@ config {
 		t.Fatal("the fault-free change mutated nothing, so the cases above prove nothing")
 	}
 }
-
-// Failures only the engine can find, when it creates the container, are not
-// preflight failures. A missing bind source is one: on recreate the old
-// container is already removed, so the service stays down. #39 ("Missing mount
-// fails before disrupting a running application") is the fix.
