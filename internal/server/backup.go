@@ -31,6 +31,15 @@ func (s *Server) backupSource(broker *brokerapp.Service) backup.Source {
 	if cfg.RemoteEnabled {
 		dir("registry", cfg.RemoteRegistryDir)
 	}
+	// The append-only audit log is copied under its own lock, never by the
+	// directory walk, so a concurrent append cannot make the snapshot inconsistent.
+	if s.audit != nil {
+		auditDir := cfg.EffectiveAuditDir()
+		if auditDir != filepath.Join(cfg.DataDir, "audit") {
+			dir("audit", auditDir)
+		}
+		source.Databases[s.audit.Path()] = s.audit.BackupTo
+	}
 	dir("source-history", cfg.SourceHistoryDir)
 	dir("local-attempts", cfg.LocalAttemptHistoryDir)
 	dir("reveal-audit", cfg.RemoteRevealAuditDir)

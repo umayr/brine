@@ -1,0 +1,291 @@
+package audit
+
+import (
+	"bytes"
+	"fmt"
+	"net/http"
+	"net/http/httptest"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/go-chi/chi/v5"
+)
+
+func entry(i int) Entry {
+	return Entry{Time: time.Date(2026, 1, 2, 3, 4, i%60, 0, time.UTC), Actor: "admin", Via: "cookie", Action: "stack.deploy", Object: fmt.Sprintf("stack-%d", i), Result: ResultAccepted, Status: 200}
+}
+
+func TestAppendAndReadNewestFirst(t *testing.T) {
+	s := Open(t.TempDir(), 0)
+	for i := 0; i < 5; i++ {
+		s.Record(entry(i))
+	}
+	page, err := s.Read("", 0, 3)
+	if err != nil || page.Total != 5 || len(page.Entries) != 3 || page.Entries[0].Object != "stack-4" {
+		t.Fatalf("%+v %v", page, err)
+	}
+	page, _ = s.Read("STACK-1", 0, 10)
+	if page.Total != 1 || page.Entries[0].Object != "stack-1" {
+		t.Fatalf("filter: %+v", page)
+	}
+	page, _ = s.Read("", 4, 10)
+	if len(page.Entries) != 1 || page.Entries[0].Object != "stack-0" {
+		t.Fatalf("offset: %+v", page)
+	}
+	info, _ := os.Stat(s.Path())
+	if info.Mode().Perm() != 0o600 {
+		t.Fatalf("mode %v", info.Mode())
+	}
+}
+
+func TestEmptyIsOKAndMissingDirectoryIsNotUnavailable(t *testing.T) {
+	s := Open(filepath.Join(t.TempDir(), "audit"), 0)
+	if st := s.Status(); st.State != StateOK || st.Entries != 0 {
+		t.Fatalf("%+v", st)
+	}
+	if page, err := s.Read("", 0, 10); err != nil || page.Total != 0 {
+		t.Fatalf("%+v %v", page, err)
+	}
+	var b bytes.Buffer
+	if err := s.Export(&b); err != nil || b.Len() != 0 {
+		t.Fatalf("%v", err)
+	}
+}
+
+func TestBoundNearFullAndFullStopsRecording(t *testing.T) {
+	s := Open(t.TempDir(), MinMaxBytes)
+	var state State
+	n := 0
+	for ; n < 2000 && state != StateFull; n++ {
+		s.Record(entry(n))
+		state = s.Status().State
+		if state == StateNearFull {
+			break
+		}
+	}
+	if state != StateNearFull {
+		t.Fatalf("never near full: %v after %d", state, n)
+	}
+	if st := s.Status(); st.Percent() < 90 {
+		t.Fatalf("near-full below 90%%: %+v", st)
+	}
+	for ; n < 2000 && s.Status().State != StateFull; n++ {
+		s.Record(entry(n))
+	}
+	st := s.Status()
+	if st.State != StateFull || st.Used > st.Max {
+		t.Fatalf("%+v", st)
+	}
+	before := st.Entries
+	s.Record(entry(9999))
+	after := s.Status()
+	if after.Entries != before || after.Dropped == 0 || after.Used > after.Max {
+		t.Fatalf("recorded past the limit: %+v -> %+v", st, after)
+	}
+	// Nothing was deleted: the oldest entry is still first.
+	page, err := s.Read("", before-1, 1)
+	if err != nil || page.Entries[0].Object != "stack-0" {
+		t.Fatalf("oldest entry lost: %+v %v", page, err)
+	}
+}
+
+func TestAnonymousEntriesAreBoundedAndCannotFillTheLog(t *testing.T) {
+	s := Open(t.TempDir(), MinMaxBytes)
+	clock := time.Now()
+	s.now = func() time.Time { return clock }
+	for i := 0; i < 700; i++ {
+		clock = clock.Add(anonymousEvery)
+		e := entry(i)
+		e.Actor = Anonymous
+		s.Record(e)
+	}
+	st := s.Status()
+	if st.State == StateFull || st.Used > st.Max/2 {
+		t.Fatalf("anonymous entries exhausted the log: %+v", st)
+	}
+	for i := 0; i < 5; i++ {
+		s.Record(entry(i))
+	}
+	if st := s.Status(); st.Entries == 0 || st.State == StateUnavailable {
+		t.Fatalf("%+v", st)
+	}
+	// A burst is limited without any time passing.
+	s2 := Open(t.TempDir(), 0)
+	s2.now = func() time.Time { return clock }
+	for i := 0; i < 100; i++ {
+		e := entry(i)
+		e.Actor = Anonymous
+		s2.Record(e)
+	}
+	if st := s2.Status(); st.Entries != anonymousBurst || st.Throttled != 100-anonymousBurst {
+		t.Fatalf("%+v", st)
+	}
+}
+
+func unavailable(t *testing.T, s *Store) {
+	t.Helper()
+	if st := s.Status(); st.State != StateUnavailable || st.Reason == "" {
+		t.Fatalf("want unavailable, got %+v", st)
+	}
+	if page, err := s.Read("", 0, 10); err != ErrUnavailable || len(page.Entries) != 0 {
+		t.Fatalf("read of an unavailable log: %+v %v", page, err)
+	}
+	if err := s.Export(&bytes.Buffer{}); err != ErrUnavailable {
+		t.Fatalf("export of an unavailable log: %v", err)
+	}
+}
+
+func TestCorruptLogIsUnavailableNotEmpty(t *testing.T) {
+	for name, content := range map[string]string{
+		"garbage":       "not json\n",
+		"torn tail":     `{"time":"2026-01-02T03:04:05Z","actor":"a","action":"x","result":"accepted","status":200}` + "\n" + `{"time":"2026`,
+		"unknown field": `{"time":"2026-01-02T03:04:05Z","actor":"a","action":"x","result":"accepted","status":200,"body":"x"}` + "\n",
+		"no action":     `{"time":"2026-01-02T03:04:05Z","actor":"a"}` + "\n",
+	} {
+		t.Run(name, func(t *testing.T) {
+			s := Open(t.TempDir(), 0)
+			if err := os.WriteFile(s.Path(), []byte(content), 0o600); err != nil {
+				t.Fatal(err)
+			}
+			unavailable(t, s)
+			// Recording must not extend a damaged file, and must not block.
+			s.Record(entry(1))
+			b, _ := os.ReadFile(s.Path())
+			if string(b) != content {
+				t.Fatal("a damaged log was modified")
+			}
+		})
+	}
+}
+
+func TestUnreadableOrNonPrivateLogIsUnavailable(t *testing.T) {
+	s := Open(t.TempDir(), 0)
+	s.Record(entry(1))
+	if err := os.Chmod(s.Path(), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	unavailable(t, s)
+	if err := os.Chmod(s.Path(), 0o000); err != nil {
+		t.Fatal(err)
+	}
+	unavailable(t, s)
+	_ = os.Chmod(s.Path(), 0o600)
+	if st := s.Status(); st.State != StateOK {
+		t.Fatalf("recovered log: %+v", st)
+	}
+}
+
+func TestLogThatIsADirectoryIsUnavailable(t *testing.T) {
+	s := Open(t.TempDir(), 0)
+	if err := os.Mkdir(s.Path(), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	unavailable(t, s)
+}
+
+func TestUnwritableDirectoryIsReported(t *testing.T) {
+	dir := t.TempDir()
+	s := Open(filepath.Join(dir, "audit"), 0)
+	if err := os.Chmod(s.dir, 0o500); err != nil {
+		t.Fatal(err)
+	}
+	defer os.Chmod(s.dir, 0o700)
+	if os.Geteuid() == 0 {
+		t.Skip("root ignores directory permissions")
+	}
+	s.Record(entry(1))
+	if st := s.Status(); st.State != StateUnavailable || st.Dropped != 1 {
+		t.Fatalf("%+v", st)
+	}
+}
+
+func TestFieldsAreBoundedAndCleaned(t *testing.T) {
+	s := Open(t.TempDir(), 0)
+	e := entry(1)
+	e.Object = strings.Repeat("x", 5000) + "\n"
+	e.Actor = "ad\nmin"
+	s.Record(e)
+	page, err := s.Read("", 0, 1)
+	if err != nil || len(page.Entries) != 1 || len(page.Entries[0].Object) > 160 || page.Entries[0].Actor != "admin" {
+		t.Fatalf("%+v %v", page, err)
+	}
+}
+
+func TestValidateMax(t *testing.T) {
+	for max, ok := range map[int64]bool{0: true, MinMaxBytes: true, MinMaxBytes - 1: false, MaxMaxBytes: true, MaxMaxBytes + 1: false, -1: false} {
+		if ValidateMax(max) != ok {
+			t.Errorf("ValidateMax(%d) != %v", max, ok)
+		}
+	}
+}
+
+// ----------------------------------------------------------------- middleware
+
+func TestMiddlewareSkipsReadsAndStatic(t *testing.T) {
+	s := Open(t.TempDir(), 0)
+	r := chi.NewRouter()
+	r.Use(Middleware(s, r))
+	r.HandleFunc("/*", func(w http.ResponseWriter, _ *http.Request) {})
+	for _, req := range []*http.Request{httptest.NewRequest("GET", "/api/stacks", nil), httptest.NewRequest("HEAD", "/x", nil), httptest.NewRequest("POST", "/static/x.js", nil)} {
+		r.ServeHTTP(httptest.NewRecorder(), req)
+	}
+	if st := s.Status(); st.Entries != 0 {
+		t.Fatalf("%+v", st)
+	}
+}
+
+func TestMiddlewareResultsAndUnmapped(t *testing.T) {
+	s := Open(t.TempDir(), 0)
+	r := chi.NewRouter()
+	r.Use(Middleware(s, r))
+	for path, status := range map[string]int{"/api/stacks/{name}/up": 200, "/api/stacks/{name}/stop": 403, "/api/stacks/{name}/down": 409, "/api/stacks/{name}/start": 500} {
+		status := status
+		r.Post(path, func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(status) })
+	}
+	r.Post("/brand-new-route", func(http.ResponseWriter, *http.Request) {})
+	for _, p := range []string{"/api/stacks/a/up", "/api/stacks/a/stop", "/api/stacks/a/down", "/api/stacks/a/start", "/brand-new-route", "/nowhere"} {
+		r.ServeHTTP(httptest.NewRecorder(), httptest.NewRequest("POST", p, nil))
+	}
+	page, _ := s.Read("", 0, 10)
+	want := []struct{ action, result string }{
+		{Unmatched, ResultInvalid}, {Unmapped, ResultAccepted}, {"stack.start", ResultError}, {"stack.down", ResultInvalid}, {"stack.stop", ResultRefused}, {"stack.deploy", ResultAccepted},
+	}
+	if len(page.Entries) != len(want) {
+		t.Fatalf("%+v", page.Entries)
+	}
+	for i, w := range want {
+		if e := page.Entries[i]; e.Action != w.action || e.Result != w.result {
+			t.Errorf("%d: %+v want %+v", i, e, w)
+		}
+	}
+}
+
+func TestMiddlewareRecordsAPanicAsAnError(t *testing.T) {
+	s := Open(t.TempDir(), 0)
+	r := chi.NewRouter()
+	r.Use(func(next http.Handler) http.Handler {
+		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			defer func() { _ = recover() }()
+			next.ServeHTTP(w, r)
+		})
+	})
+	r.Use(Middleware(s, r))
+	r.Post("/api/stacks/{name}/up", func(http.ResponseWriter, *http.Request) { panic("boom") })
+	r.ServeHTTP(httptest.NewRecorder(), httptest.NewRequest("POST", "/api/stacks/a/up", nil))
+	if page, _ := s.Read("", 0, 1); len(page.Entries) != 1 || page.Entries[0].Result != ResultError {
+		t.Fatalf("%+v", page)
+	}
+}
+
+func TestRequestIDMustBeAShortToken(t *testing.T) {
+	for id, want := range map[string]string{"req-1": "req-1", "a b": "", "x\ny": "", strings.Repeat("a", 65): ""} {
+		r := httptest.NewRequest("POST", "/", nil)
+		r.Header.Set("X-Request-Id", id)
+		if got := requestID(r); got != want {
+			t.Errorf("%q: %q", id, got)
+		}
+	}
+}

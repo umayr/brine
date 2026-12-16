@@ -1,6 +1,7 @@
 package web
 
 import (
+	"github.com/umayr/brine/internal/audit"
 	"io/fs"
 	"os"
 	"sync"
@@ -43,6 +44,7 @@ type Handler struct {
 	brokerController  *brokerapp.Controller
 	brokerTargets     brokerTargetOpener
 	brokerObserver    brokerapp.ExecutionObserver
+	audit             *audit.Store
 
 	mu sync.RWMutex
 	ts *templateSet // cached template set (nil in dev mode)
@@ -62,6 +64,9 @@ func New(ag agent.Agent, st store.StackStore, rs store.RecipeStore, gr *git.Runn
 		deployTimeout: deployTimeout,
 	}
 }
+
+// EnableAudit is startup-only, before requests are served.
+func (h *Handler) EnableAudit(store *audit.Store) { h.audit = store }
 
 // EnableBroker is startup-only, before requests are served.
 func (h *Handler) EnableBroker(service *brokerapp.Service) {

@@ -8,6 +8,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/umayr/brine/internal/audit"
 	"github.com/umayr/brine/internal/auth"
 	"github.com/umayr/brine/internal/engine"
 	"github.com/umayr/brine/internal/localattempts"
@@ -96,6 +97,9 @@ type attentionInput struct {
 
 	Hooks            []hookOutcome
 	HooksUnavailable bool
+
+	// Audit is the audit log status; nil when it was not read (not the owner).
+	Audit *audit.Status
 }
 
 func stackHref(name string) string { return "/stacks/" + url.PathEscape(name) }
@@ -271,6 +275,16 @@ func buildAttention(in attentionInput) []attentionItem {
 		}
 		add(item)
 	}
+	if a := in.Audit; a != nil {
+		switch a.State {
+		case audit.StateUnavailable:
+			add(attentionItem{Sev: attentionUnknown, Title: "Audit log", Kind: "Unavailable", Reason: a.Reason + " Operations continue, but their records may be missing.", Href: "/settings/audit", Action: "Open", At: in.Now})
+		case audit.StateFull:
+			add(attentionItem{Sev: attentionErr, Title: "Audit log", Kind: "Full", Reason: "The audit log reached its size limit. New operations are not being recorded. Export it, then provision more space.", Href: "/settings/audit", Action: "Open", At: in.Now})
+		case audit.StateNearFull:
+			add(attentionItem{Sev: attentionWarn, Title: "Audit log", Kind: "Nearly full", Reason: fmt.Sprintf("The audit log is %d%% full. Recording stops at the limit; nothing is deleted.", a.Percent()), Href: "/settings/audit", Action: "Open", At: in.Now})
+		}
+	}
 	if in.HooksUnavailable {
 		add(attentionItem{Sev: attentionUnknown, Title: "Webhook delivery history", Kind: "Unavailable", Reason: "Recorded deliveries could not be read, so none can be assumed fine.", Href: "/settings/webhooks", Action: "Open", At: in.Now})
 	}
@@ -423,6 +437,10 @@ func (h *Handler) readAttention(r *http.Request) attentionSnapshot {
 				}
 			}
 		}
+	}
+	if h.audit != nil && auth.IsOwner(r) {
+		st := h.audit.Status()
+		in.Audit = &st
 	}
 	if h.webhooks != nil {
 		endpoints, err := h.webhooks.Endpoints(r.Context())

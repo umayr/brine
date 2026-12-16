@@ -1,0 +1,130 @@
+package audit
+
+import (
+	"net"
+	"net/http"
+	"strings"
+	"time"
+
+	"github.com/go-chi/chi/v5"
+	"github.com/go-chi/chi/v5/middleware"
+
+	"github.com/umayr/brine/internal/auth"
+)
+
+// Unmapped is the action recorded for a state-changing route that has no entry
+// in the route table. A test fails when any registered route would use it.
+const Unmapped = "request.unmapped"
+
+// Unmatched is the action recorded for a state-changing request that matched no route.
+const Unmatched = "request.unmatched"
+
+func mutating(method string) bool {
+	switch method {
+	case http.MethodPost, http.MethodPut, http.MethodPatch, http.MethodDelete:
+		return true
+	}
+	return false
+}
+
+// Middleware records every state-changing request. Install it before the
+// authentication middleware so that refusals made by authentication itself
+// (missing CSRF token, role refusal, invalid token) are recorded too; the
+// identity is learned through an auth.IdentitySink, and the route is resolved
+// against routes, so no handler needs to know about auditing.
+//
+// It reads only the method, the route pattern, route parameters named in the
+// table, the request ID header, the peer address and the response status. It
+// never reads the body, query string, cookies or authorization headers.
+func Middleware(store *Store, routes chi.Routes) func(http.Handler) http.Handler {
+	return func(next http.Handler) http.Handler {
+		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			if store == nil || !mutating(r.Method) || strings.HasPrefix(r.URL.Path, "/static/") {
+				next.ServeHTTP(w, r)
+				return
+			}
+			started := time.Now()
+			ctx, sink := auth.WithIdentitySink(r.Context())
+			ww := middleware.NewWrapResponseWriter(w, r.ProtoMajor)
+			done := false
+			defer func() {
+				status := ww.Status()
+				if !done { // the handler panicked; the recoverer will answer 500
+					status = http.StatusInternalServerError
+				} else if status == 0 {
+					status = http.StatusOK
+				}
+				store.Record(describe(routes, r, sink, status, started))
+			}()
+			next.ServeHTTP(ww, r.WithContext(ctx))
+			done = true
+		})
+	}
+}
+
+func describe(routes chi.Routes, r *http.Request, sink *auth.IdentitySink, status int, at time.Time) Entry {
+	method, user := sink.Get()
+	e := Entry{Time: at, Actor: Anonymous, Status: status, Result: resultOf(status), RequestID: requestID(r)}
+	if method != "" {
+		e.Via = method
+		if user != "" {
+			e.Actor = user
+		}
+	}
+	if host, _, err := net.SplitHostPort(r.RemoteAddr); err == nil {
+		e.Remote = host
+	}
+	rctx := chi.NewRouteContext()
+	if routes == nil || !routes.Match(rctx, r.Method, r.URL.Path) {
+		// Handled before routing (authentication, member and remote pages).
+		if rule, ok := Routes[r.Method+" "+r.URL.Path]; ok {
+			e.Action = rule.Action
+		} else if strings.HasPrefix(r.URL.Path, "/remote/") {
+			e.Action = remoteFallback
+		} else {
+			e.Action = Unmatched
+		}
+		return e
+	}
+	pattern := strings.TrimSuffix(rctx.RoutePattern(), "/")
+	rule, ok := Routes[r.Method+" "+pattern]
+	if !ok {
+		e.Action = Unmapped
+		return e
+	}
+	e.Action = rule.Action
+	var parts []string
+	for _, key := range rule.Object {
+		if v := rctx.URLParam(key); v != "" {
+			parts = append(parts, v)
+		}
+	}
+	e.Object = strings.Join(parts, "/")
+	return e
+}
+
+func resultOf(status int) string {
+	switch {
+	case status == http.StatusUnauthorized, status == http.StatusForbidden, status == http.StatusTooManyRequests:
+		return ResultRefused
+	case status >= 500:
+		return ResultError
+	case status >= 400:
+		return ResultInvalid
+	}
+	return ResultAccepted
+}
+
+// requestID returns an inbound request ID only when it is a short token.
+func requestID(r *http.Request) string {
+	id := r.Header.Get("X-Request-Id")
+	if len(id) == 0 || len(id) > 64 {
+		return ""
+	}
+	for _, c := range id {
+		if !(c >= 'a' && c <= 'z' || c >= 'A' && c <= 'Z' || c >= '0' && c <= '9' || c == '-' || c == '_' || c == '.') {
+			return ""
+		}
+	}
+	return id
+}

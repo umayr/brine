@@ -13,6 +13,7 @@ import (
 
 	"github.com/umayr/brine/internal/agent"
 	"github.com/umayr/brine/internal/api"
+	"github.com/umayr/brine/internal/audit"
 	"github.com/umayr/brine/internal/auth"
 	"github.com/umayr/brine/internal/backup"
 	"github.com/umayr/brine/internal/brokerapp"
@@ -31,6 +32,7 @@ import (
 // Server is the brine HTTP server.
 type Server struct {
 	cfg                *config.Config
+	audit              *audit.Store
 	agent              agent.Agent
 	store              store.StackStore
 	recipes            store.RecipeStore
@@ -62,6 +64,11 @@ func New(cfg *config.Config, ag agent.Agent, st store.StackStore, rs store.Recip
 	r.Use(middleware.Recoverer)
 	r.Use(middleware.CleanPath)
 
+	// The audit log is always on. It sits before authentication so refusals
+	// made there are recorded too; it never blocks a request.
+	auditLog := audit.Open(cfg.EffectiveAuditDir(), cfg.AuditMaxBytes)
+	r.Use(audit.Middleware(auditLog, r))
+
 	// Authentication guards every route except the login page, static assets,
 	// and the health endpoint.
 	r.Use(authn.Middleware)
@@ -91,9 +98,10 @@ func New(cfg *config.Config, ag agent.Agent, st store.StackStore, rs store.Recip
 	if cfg.LocalConsoleOrigin != "" {
 		h.EnableLocalConsole(cfg.LocalConsoleOrigin)
 	}
+	h.EnableAudit(auditLog)
 	web.Mount(r, h, timeouts)
 
-	s := &Server{cfg: cfg, agent: ag, store: st, recipes: rs, git: gr, router: r, web: h, authn: authn, setLocalAttempts: setLocalAttempts}
+	s := &Server{audit: auditLog, cfg: cfg, agent: ag, store: st, recipes: rs, git: gr, router: r, web: h, authn: authn, setLocalAttempts: setLocalAttempts}
 	if cfg.BackupDir != "" {
 		r.Get("/api/backup", s.backupRoutes)
 		r.Post("/api/backup", s.backupRoutes)
