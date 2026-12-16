@@ -13,3 +13,4 @@ func (*Store) Close() error                             { return ErrUnavailable 
 func (*Store) Begin(Input, time.Time) (string, error)   { return "", ErrUnavailable }
 func (*Store) Finish(string, State, time.Time) error    { return ErrUnavailable }
 func (*Store) List(string, time.Time) ([]Record, error) { return nil, ErrUnavailable }
+func (*Store) ListAll() ([]Record, error)               { return nil, ErrUnavailable }

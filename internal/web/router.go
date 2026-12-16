@@ -65,6 +65,8 @@ func Mount(r chi.Router, h *Handler, timeouts httpx.Timeouts) {
 		// Full-page routes
 		r.Get("/", h.dashboard)
 		r.Get("/attention", h.attentionPage)
+		r.Get("/activity", h.activityList)
+		r.Get("/activity/{id}", h.activityDetail)
 		r.Get("/settings", h.settingsAppearance)
 		r.Get("/settings/secrets", h.brokerSettings)
 		r.Post("/stacks/{name}/secrets", h.saveSecretBinding)

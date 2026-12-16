@@ -49,7 +49,16 @@ func main() {
 	scenario := flag.String("scenario", "", "inventory scenario: clear, busy, unavailable or many (default: the standard four containers)")
 	auditState := flag.String("audit-state", "ok", "synthetic audit log state: ok, near-full or unavailable (requires --auth)")
 	syntheticDeployed := flag.Bool("synthetic-deployed", false, "serve synthetic deployed-revision markers and container restart counts; requires --auth; never deploys")
+	syntheticActivity := flag.Bool("synthetic-activity", false, "serve synthetic Activity records for every source; requires --auth; never contacts anything")
+	activityMode := flag.String("activity-mode", "full", "with --synthetic-activity: full, history-off (local attempt history off) or unreadable (ledger and request ledger unreadable)")
 	flag.Parse()
+	if *syntheticActivity {
+		*withAuth = true
+		*syntheticRemote = true
+		if *activityMode != "full" && *activityMode != "history-off" && *activityMode != "unreadable" {
+			log.Fatal("unknown --activity-mode")
+		}
+	}
 	if *syntheticDeployed {
 		*withAuth = true
 	}
@@ -90,6 +99,14 @@ func main() {
 			}
 		}
 	}
+	if *syntheticActivity {
+		for _, name := range activityStacks {
+			pkl := fmt.Sprintf("amends \"package://pkg.ushd.ca/dill@0.23.0#/dill.pkl\"\n\nconfig {\n  name = %q\n  engine = \"docker\"\n}\n", name)
+			if _, err := st.Create(name, pkl); err != nil {
+				log.Fatal(err)
+			}
+		}
+	}
 	var bigContainers []engine.ContainerInfo
 	if *bigStack {
 		for _, name := range []string{"ingest", "sandbox"} {
@@ -113,6 +130,9 @@ func main() {
 		log.Fatal(err)
 	}
 	fixtureStacks := &fixtureStore{StackStore: st, LocalEditorWorkspace: st}
+	if *syntheticActivity {
+		fixtureStacks.activity = newActivityFixture(*activityMode)
+	}
 	eng := &fixtureEngine{scenario: *scenario, extra: bigContainers, restarts: *syntheticDeployed}
 	// Serve one populated stack inventory through the real read-only handler.
 	// The stub cannot invoke Dill or contact an engine; all other invocations fail.
@@ -306,6 +326,16 @@ esac
 		webHandler.EnableLocalAttemptHistory(fixtureLedger{stacks: stacks, now: time.Now().UTC()})
 		webHandler.EnableSyntheticSourceHistory(fixtureSource{stacks: stacks}, fixtureSource{stacks: stacks})
 	}
+	if *syntheticActivity {
+		if *activityMode != "history-off" {
+			webHandler.EnableLocalAttemptHistory(fixtureStacks.activity.ledger(time.Now().UTC()))
+		}
+		stop, err := fixtureStacks.activity.enableWebhooks(webHandler, dir)
+		if err != nil {
+			log.Fatal(err)
+		}
+		defer stop()
+	}
 	api.Mount(r, ag, fixtureStacks, rs, gr, "docker", timeouts, 30*time.Second)
 	web.Mount(r, webHandler, timeouts)
 	listener, err := net.Listen("tcp", net.JoinHostPort("127.0.0.1", *port))
@@ -332,6 +362,7 @@ esac
 type fixtureStore struct {
 	store.StackStore
 	store.LocalEditorWorkspace
+	activity *activityFixture
 }
 
 func (*fixtureStore) timestamp(stack *store.Stack) *store.Stack {
@@ -348,12 +379,12 @@ func (s *fixtureStore) Get(name string) (*store.Stack, error) {
 	if name == "media" {
 		stack.Git = &store.GitSource{URL: "https://example.invalid/fixture.git", Branch: "main"}
 	}
-	return s.timestamp(stack), nil
+	return s.activity.policy(s.timestamp(stack)), nil
 }
 func (s *fixtureStore) List() ([]*store.Stack, error) {
 	stacks, err := s.StackStore.List()
 	for _, stack := range stacks {
-		s.timestamp(stack)
+		s.activity.policy(s.timestamp(stack))
 	}
 	return stacks, err
 }

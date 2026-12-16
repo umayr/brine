@@ -49,6 +49,14 @@ type Record struct {
 	FinishedAt time.Time `json:"finished_at"`
 }
 
+// MaxRecords is the most records the ledger keeps; at capacity it stops recording.
+const MaxRecords = 512
+
+// Lister loads the whole ledger with one read.
+type Lister interface {
+	ListAll() ([]Record, error)
+}
+
 // Reader is the read side the UI needs. Only the Linux Store implements it.
 type Reader interface {
 	List(stack string, registeredAt time.Time) ([]Record, error)

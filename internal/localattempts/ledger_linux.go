@@ -376,4 +376,20 @@ func (s *Store) List(stack string, registeredAt time.Time) ([]Record, error) {
 	return out, nil
 }
 
-const maxRecords = 512
+// ListAll loads and verifies the ledger once and returns every record, newest
+// first. Callers group by stack and registration themselves.
+func (s *Store) ListAll() ([]Record, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	d, e := s.load()
+	if e != nil {
+		return nil, errInvalid
+	}
+	out := make([]Record, 0, len(d.Records))
+	for j := len(d.Records) - 1; j >= 0; j-- {
+		out = append(out, d.Records[j])
+	}
+	return out, nil
+}
+
+const maxRecords = MaxRecords

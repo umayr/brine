@@ -130,8 +130,8 @@ $$('[data-keys-close]').forEach(button => button.addEventListener('click', () =>
 
 // ---------------------------------------------------------------- chords
 
-const CHORD_HINT = [['d', 'dashboard'], ['s', 'stacks'], ['c', 'containers'], ['i', 'images'], ['t', 'targets'], [',', 'settings']];
-const chordTargets = () => ({ d: '/', s: '/stacks', c: '/containers', i: '/images', t: targetsHref(), ',': '/settings' });
+const CHORD_HINT = [['d', 'dashboard'], ['s', 'stacks'], ['c', 'containers'], ['i', 'images'], ['t', 'targets'], ['y', 'activity'], [',', 'settings']];
+const chordTargets = () => ({ d: '/', s: '/stacks', c: '/containers', i: '/images', t: targetsHref(), y: $('a[href="/activity"]') ? '/activity' : undefined, ',': '/settings' });
 let chordTimer = 0;
 let chordActive = false;
 

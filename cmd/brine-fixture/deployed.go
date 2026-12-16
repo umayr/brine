@@ -135,7 +135,10 @@ func (fixtureSource) Usage(context.Context) (snapshothistory.SourceArchiveUsage,
 }
 
 // ExistingManualIntents reports an empty, readable request ledger.
-func (*fixtureStore) ExistingManualIntents() ([]store.ManualDeploymentIntent, error) {
+func (s *fixtureStore) ExistingManualIntents() ([]store.ManualDeploymentIntent, error) {
+	if s.activity != nil {
+		return s.activity.intents()
+	}
 	return []store.ManualDeploymentIntent{}, nil
 }
 
