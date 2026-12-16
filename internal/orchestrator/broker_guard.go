@@ -161,6 +161,10 @@ func (e *brokerGuard) StartService(ctx context.Context, name string, svc *config
 	}
 	return creator.StartServiceBroker(ctx, name, svc, stack, e.cfg, e.material)
 }
+func (e *brokerGuard) ProbeService(ctx context.Context, name string, svc *config.Service, stack string) error {
+	_, err := e.StartService(withProbe(ctx), name, svc, stack)
+	return err
+}
 func (e *brokerGuard) EnsureNetwork(ctx context.Context, stack string) error {
 	if stack != e.stack {
 		return brokersecret.ErrUnavailable

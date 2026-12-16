@@ -351,6 +351,7 @@ func (p *PodmanEngine) startService(ctx context.Context, name string, svc *confi
 	if svc.User != "" {
 		s.User = svc.User
 	}
+	probe := probing(ctx)
 	resolvedNets, err := svc.ResolveNetworks(stackName, name)
 	if err != nil {
 		return "", fmt.Errorf("service %s: %w", name, err)
@@ -362,14 +363,16 @@ func (p *PodmanEngine) startService(ctx context.Context, name string, svc *confi
 		if err := p.CheckNetworkAttachments(name, len(resolvedNets)); err != nil {
 			return "", err
 		}
-		p.networkMu.Lock()
-		err := ensureDeclaredNetworks(ctx, p, stackName, resolvedNets)
-		p.networkMu.Unlock()
-		if err != nil {
-			return "", fmt.Errorf("service %s: %w", name, err)
+		if probe == "" {
+			p.networkMu.Lock()
+			err := ensureDeclaredNetworks(ctx, p, stackName, resolvedNets)
+			p.networkMu.Unlock()
+			if err != nil {
+				return "", fmt.Errorf("service %s: %w", name, err)
+			}
 		}
 	}
-	if svc.NetworkOwner != "" {
+	if svc.NetworkOwner != "" && probe == "" {
 		if svc.NamespaceID == "" {
 			return "", fmt.Errorf("network namespace owner ID required")
 		}
@@ -459,6 +462,16 @@ func (p *PodmanEngine) startService(ctx context.Context, name string, svc *confi
 		}
 	}
 
+	if probe != "" {
+		// A probe joins no network, so network settings are left out.
+		s.Name = probe
+		s.Labels = map[string]string{ProbeLabel: stackName}
+		s.NetNS = specgen.Namespace{NSMode: specgen.NoNetwork}
+		s.Networks, s.PortMappings, s.HostAdd = nil, nil, nil
+		s.DNSServers, s.DNSSearch, s.DNSOptions = nil, nil, nil
+		_, err := containers.CreateWithSpec(p.operationContext(ctx), s, nil)
+		return "", finishProbe(ctx, name, svc, volumes, probe, err, p.removeProbe)
+	}
 	res, err := containers.CreateWithSpec(p.operationContext(ctx), s, nil)
 	if err != nil {
 		return "", propagationRejected(name, volumes, fmt.Errorf("create %s: outcome may be unknown; container %q may be retained: %w", name, containerName, err))

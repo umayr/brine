@@ -459,18 +459,21 @@ func (d *DockerEngine) startService(ctx context.Context, name string, svc *confi
 	if err != nil {
 		return "", fmt.Errorf("service %s: %w", name, err)
 	}
+	probe := probing(ctx)
 	if len(resolvedNets) > 0 {
 		if d.disposable || d.broker {
 			return "", ErrDisposableUnsupported
 		}
-		d.networkMu.Lock()
-		err := ensureDeclaredNetworks(ctx, d, stackName, resolvedNets)
-		d.networkMu.Unlock()
-		if err != nil {
-			return "", fmt.Errorf("service %s: %w", name, err)
+		if probe == "" {
+			d.networkMu.Lock()
+			err := ensureDeclaredNetworks(ctx, d, stackName, resolvedNets)
+			d.networkMu.Unlock()
+			if err != nil {
+				return "", fmt.Errorf("service %s: %w", name, err)
+			}
 		}
 	}
-	if svc.NetworkOwner != "" {
+	if svc.NetworkOwner != "" && probe == "" {
 		if svc.NamespaceID == "" {
 			return "", fmt.Errorf("network namespace owner ID required")
 		}
@@ -506,6 +509,16 @@ func (d *DockerEngine) startService(ctx context.Context, name string, svc *confi
 	if svc.Platform != "" {
 		os, arch, variant := config.SplitPlatform(svc.Platform)
 		platform = &ocispec.Platform{OS: os, Architecture: arch, Variant: variant}
+	}
+	if probe != "" {
+		// A probe joins no network, so network settings are left out.
+		containerCfg.Labels = map[string]string{ProbeLabel: stackName}
+		containerCfg.ExposedPorts = nil
+		hostCfg.NetworkMode = "none"
+		hostCfg.PortBindings, hostCfg.ExtraHosts = nil, nil
+		hostCfg.DNS, hostCfg.DNSSearch, hostCfg.DNSOptions = nil, nil, nil
+		_, err := d.cli.ContainerCreate(ctx, containerCfg, hostCfg, nil, platform, probe)
+		return "", finishProbe(ctx, name, svc, volumes, probe, err, d.removeProbe)
 	}
 	resp, err := d.cli.ContainerCreate(ctx, containerCfg, hostCfg, netCfg, platform, containerName)
 	if err != nil {

@@ -155,7 +155,8 @@ func (e *cancelPullEngine) StartService(ctx context.Context, name string, svc *c
 	return e.cancellationEngine.StartService(ctx, name, svc, stack)
 }
 
-func TestCancelDuringPullRollsBackPriorService(t *testing.T) {
+// Images are resolved before anything starts, so a canceled pull changes nothing.
+func TestCancelDuringPullStartsNothing(t *testing.T) {
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
 	e := &cancelPullEngine{cancellationEngine: &cancellationEngine{goodReady: make(chan struct{})}, cancel: cancel}
@@ -167,11 +168,8 @@ func TestCancelDuringPullRollsBackPriorService(t *testing.T) {
 		t.Fatal(err)
 	}
 	err = g.Run(ctx, e, "stack", time.Second, nil, nil, func(string) PullSink { return discardSink{io.Discard} })
-	if !errors.Is(err, context.Canceled) || e.pulls != 1 || len(e.starts) != 1 || e.starts[0] != "good" {
-		t.Fatalf("err=%v pulls=%d starts=%v", err, e.pulls, e.starts)
-	}
-	if len(e.cleanupErrors) != 0 || len(e.removed) != 1 || e.removed[0] != "good-id" {
-		t.Fatalf("cleanup errors=%v removed=%v", e.cleanupErrors, e.removed)
+	if !errors.Is(err, context.Canceled) || e.pulls != 1 || len(e.starts) != 0 || len(e.removed) != 0 {
+		t.Fatalf("err=%v pulls=%d starts=%v removed=%v", err, e.pulls, e.starts, e.removed)
 	}
 }
 
@@ -223,3 +221,13 @@ func TestRunCancellationAndIndependentRollback(t *testing.T) {
 		})
 	}
 }
+
+func (*cancellationEngine) ProbeService(context.Context, string, *config.Service, string) error {
+	return nil
+}
+func (*cancellationEngine) RemoveProbes(context.Context, string) error { return nil }
+
+func (*cancelReadyEngine) ProbeService(context.Context, string, *config.Service, string) error {
+	return nil
+}
+func (*cancelReadyEngine) RemoveProbes(context.Context, string) error { return nil }

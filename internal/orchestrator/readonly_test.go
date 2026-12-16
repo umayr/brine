@@ -17,6 +17,8 @@ func TestReadOnlyEngineDeniesEveryMutatorWithoutDelegate(t *testing.T) {
 	calls := map[string]func() error{
 		"PullImage":     func() error { return e.PullImage(ctx, "synthetic", io.Discard) },
 		"StartService":  func() error { _, err := e.StartService(ctx, "web", &config.Service{}, "synthetic"); return err },
+		"ProbeService":  func() error { return e.ProbeService(ctx, "web", &config.Service{}, "synthetic") },
+		"RemoveProbes":  func() error { return e.RemoveProbes(ctx, "synthetic") },
 		"StopService":   func() error { return e.StopService(ctx, "id") },
 		"StartExisting": func() error { return e.StartExisting(ctx, "id") },
 		"RemoveService": func() error { return e.RemoveService(ctx, "id") },

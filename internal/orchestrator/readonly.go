@@ -33,6 +33,10 @@ func (*readOnlyEngine) PullImage(context.Context, string, io.Writer) error { ret
 func (*readOnlyEngine) StartService(context.Context, string, *config.Service, string) (string, error) {
 	return "", ErrReadOnlyEngine
 }
+func (*readOnlyEngine) ProbeService(context.Context, string, *config.Service, string) error {
+	return ErrReadOnlyEngine
+}
+func (*readOnlyEngine) RemoveProbes(context.Context, string) error         { return ErrReadOnlyEngine }
 func (*readOnlyEngine) StopService(context.Context, string) error          { return ErrReadOnlyEngine }
 func (*readOnlyEngine) StartExisting(context.Context, string) error        { return ErrReadOnlyEngine }
 func (*readOnlyEngine) RemoveService(context.Context, string) error        { return ErrReadOnlyEngine }

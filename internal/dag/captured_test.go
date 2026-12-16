@@ -157,3 +157,8 @@ func TestRunCapturedEmptyStartStillEnsuresNetwork(t *testing.T) {
 		t.Fatal("empty-stack network ensure omitted", e.writes)
 	}
 }
+
+func (*capturedEngine) ProbeService(context.Context, string, *config.Service, string) error {
+	return nil
+}
+func (*capturedEngine) RemoveProbes(context.Context, string) error { return nil }

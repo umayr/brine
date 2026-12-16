@@ -14,12 +14,13 @@ import (
 	"github.com/umayr/dill/internal/config"
 	"github.com/umayr/dill/internal/coordination"
 	"github.com/umayr/dill/internal/operation"
+	"github.com/umayr/dill/internal/orchestrator"
 	"github.com/umayr/dill/internal/preflight"
 	"github.com/umayr/dill/internal/prepared"
 )
 
 func TestSavedUpdateExecutesOnlyAfterLockedAdmission(t *testing.T) {
-	for _, scenario := range []string{"exact", "uncertain admission", "stop response lost", "contradictory receipt", "terminal commit failed"} {
+	for _, scenario := range []string{"exact", "rejected probe", "uncertain admission", "stop response lost", "contradictory receipt", "terminal commit failed"} {
 		t.Run(scenario, func(t *testing.T) {
 			f := newCoordinatedDocker(t, true)
 			useSyntheticConfig(t, syntheticConfig())
@@ -33,6 +34,7 @@ func TestSavedUpdateExecutesOnlyAfterLockedAdmission(t *testing.T) {
 			f.preparedRepo, f.preparedNewID, f.preparedNetworkRead = ref, newID, func() {}
 			f.dropWrites = scenario == "stop response lost"
 			f.failTerminal = scenario == "terminal commit failed"
+			f.rejectProbe = scenario == "rejected probe"
 			if scenario == "contradictory receipt" {
 				f.preparedNewID = oldID
 			}
@@ -57,6 +59,9 @@ func TestSavedUpdateExecutesOnlyAfterLockedAdmission(t *testing.T) {
 				if f.writes != 0 || f.connections != 1 {
 					t.Error("write or redial before admission")
 				}
+				if !slices.Equal(f.probes, []string{"create", "remove"}) {
+					t.Error("replacement was not probed and cleaned before admission", f.probes)
+				}
 				files, e := filepath.Glob(filepath.Join(f.stateDir, "*.json"))
 				if e != nil || len(files) < 3 {
 					t.Error("admission outside an established coordination session")
@@ -77,13 +82,27 @@ func TestSavedUpdateExecutesOnlyAfterLockedAdmission(t *testing.T) {
 				saved.Replacements[0].OldID = strings.Repeat("9", 64)
 				return nil
 			})
-			if calls != 1 {
-				t.Fatal("expected one admission", calls, err)
+			// A rejected probe is never admitted to the journal.
+			wantCalls := 1
+			if scenario == "rejected probe" {
+				wantCalls = 0
+			}
+			if calls != wantCalls {
+				t.Fatal("unexpected admissions", calls, err)
 			}
 			f.mu.Lock()
 			defer f.mu.Unlock()
 			want := []string{"POST /containers/" + oldID + "/stop", "DELETE /containers/" + oldID, "POST /containers/create", "POST /containers/" + f.preparedNewID + "/start"}
 			switch scenario {
+			case "rejected probe":
+				var rejected *orchestrator.ProbeError
+				if !errors.As(err, &rejected) || rejected.Field != "its container options" && rejected.Field != "mounts" || result != nil {
+					t.Fatal("probe rejection was not reported", result, err)
+				}
+				if strings.Contains(err.Error(), "/private/synthetic") {
+					t.Fatal("probe error carries a value", err)
+				}
+				want = nil
 			case "uncertain admission":
 				if !errors.Is(err, uncertain) || result != nil {
 					t.Fatal("ambiguous admission was not preserved", err)

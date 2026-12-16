@@ -240,7 +240,7 @@ func runDirectStart(ctx context.Context, opts commandOptions, args []string, res
 	}
 	mkSink := dag.MakePullSink(func(service string) dag.PullSink { return &plainPullSink{service: service} })
 	// Refuse a missing health check before restart stops anything.
-	if err := g.PreflightHealth(ctx, engine, stack, opts.Timeout, actions, mkSink); err != nil {
+	if err := g.Preflight(ctx, engine, stack, opts.Timeout, actions, mkSink); err != nil {
 		return err
 	}
 	if restart {

@@ -159,6 +159,15 @@ type Engine interface {
 	// Returns the container ID on success.
 	StartService(ctx context.Context, name string, svc *config.Service, stackName string) (string, error)
 
+	// ProbeService creates, without starting, a throwaway container with svc's
+	// mounts, devices, image and options and no network, then removes it with its
+	// anonymous volumes. Named volumes svc uses are ensured as StartService
+	// does. A rejected create returns a *ProbeError.
+	ProbeService(ctx context.Context, name string, svc *config.Service, stackName string) error
+
+	// RemoveProbes removes probe containers an earlier run of the stack left.
+	RemoveProbes(ctx context.Context, stackName string) error
+
 	// StopService stops the running container identified by name or ID.
 	StopService(ctx context.Context, name string) error
 

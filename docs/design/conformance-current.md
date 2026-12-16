@@ -21,15 +21,18 @@ The job and image checks run after `pullPolicy = "always"` pulls, because they n
 
 Unit tests with a recording fake engine cover the same ordering without an engine: `TestConformanceUpFailureBeforeMutation`, `TestConformanceCapabilityDiscoveryAndSelection`, `TestRunUpConfigPreflight`, `TestRunUpConfigOwnershipBeforePullAndCreate` and `TestMissingEnvVariableFailsBeforeEngine`.
 
+### Container spec probes
+
+A full or selected `up` probes each service it will create or recreate before it stops, removes or creates anything, so a create-time failure leaves running services alone; see [lifecycle failures](../lifecycle-failures.md#up-fails-before-it-disrupts). `probe_test.go` covers a missing bind source, a failed pull, a bad device path on Podman and leftover probes on both engines.
+
 ### Not preflighted
 
-These fail while Dill is already changing the engine. The stack network may have been created, and **on recreate the old container has already been removed, so that service stays down**. Containers the failed run created are removed; that does not restore the old one.
+A probe is never started, so these fail while Dill is already changing the engine. The stack network may have been created, and **on recreate the old container has already been removed, so that service stays down**. Containers the failed run created are removed; that does not restore the old one.
 
 | Failure | Status |
 |---|---|
-| Missing bind source | Pinned by `TestConformanceMissingBindSourceIsNotPreflighted`. The path is not created. #39 tracks "Missing mount fails before disrupting a running application". Check bind sources on the target before `up`. |
-| Image that cannot be pulled, with `pullPolicy` `missing` or `never` and not locked by digest | Found when the service is created. `always` pulls before any change. |
-| Host port in use, host device or path permissions, kernel limits, a command that cannot start | Only the engine can find these, at create or start. |
+| Host port in use, host device or path permissions, kernel limits, a command that cannot start, a service that never becomes ready | Only a start finds these. |
+| Missing host device on Docker | Docker resolves devices at start; Podman rejects them at create, so the probe catches them there. Pinned by `TestConformanceBadDevicePath`. |
 
 ## Fixtures
 

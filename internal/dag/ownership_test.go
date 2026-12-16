@@ -142,3 +142,8 @@ func TestRollbackUsesCreatedContainerID(t *testing.T) {
 		t.Fatalf("rollback did not target created ID: %+v", engine)
 	}
 }
+
+func (*ownershipEngine) ProbeService(context.Context, string, *config.Service, string) error {
+	return nil
+}
+func (*ownershipEngine) RemoveProbes(context.Context, string) error { return nil }

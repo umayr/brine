@@ -200,3 +200,6 @@ func (e *healthEngine) snapshot() []string {
 	defer e.mu.Unlock()
 	return slices.Clone(e.calls)
 }
+
+func (*healthEngine) ProbeService(context.Context, string, *config.Service, string) error { return nil }
+func (*healthEngine) RemoveProbes(context.Context, string) error                          { return nil }

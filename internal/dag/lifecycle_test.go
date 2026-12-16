@@ -94,3 +94,13 @@ func TestRunReturnsOriginalAndCleanupErrors(t *testing.T) {
 		t.Fatalf("lost failure: %v", err)
 	}
 }
+
+func (*lifecycleEngine) ProbeService(context.Context, string, *config.Service, string) error {
+	return nil
+}
+func (*lifecycleEngine) RemoveProbes(context.Context, string) error { return nil }
+
+func (*concurrentFailures) ProbeService(context.Context, string, *config.Service, string) error {
+	return nil
+}
+func (*concurrentFailures) RemoveProbes(context.Context, string) error { return nil }

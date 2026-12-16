@@ -40,6 +40,8 @@ type coordinatedDockerFixture struct {
 	liveImageID, liveImageStatus, preparedImageID        string
 	liveContainerID                                      string
 	writes, connections                                  int
+	probes                                               []string
+	rejectProbe                                          bool
 	uncoordinatedWrite, failTerminal                     bool
 	redirectList, blockReads                             bool
 	blockWrite                                           bool
@@ -98,6 +100,23 @@ func (f *coordinatedDockerFixture) serve(w http.ResponseWriter, r *http.Request)
 	if path == "/_ping" {
 		w.Header().Set("API-Version", "1.44")
 		io.WriteString(w, "OK")
+		return
+	}
+	// Probe containers are throwaway: record them apart from real writes.
+	if r.Method == "POST" && path == "/containers/create" && strings.HasPrefix(r.URL.Query().Get("name"), "dill-probe-") {
+		f.probes = append(f.probes, "create")
+		if f.rejectProbe {
+			w.WriteHeader(400)
+			io.WriteString(w, `{"message":"invalid mount config: bind source path does not exist: /private/synthetic"}`)
+			return
+		}
+		w.WriteHeader(201)
+		io.WriteString(w, `{"Id":"probe","Warnings":[]}`)
+		return
+	}
+	if r.Method == "DELETE" && strings.HasPrefix(path, "/containers/dill-probe-") {
+		f.probes = append(f.probes, "remove")
+		w.WriteHeader(204)
 		return
 	}
 	if r.Method != "GET" && r.Method != "HEAD" {

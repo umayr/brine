@@ -139,3 +139,6 @@ func TestDeployOwnershipFailureAndPartialErrors(t *testing.T) {
 		})
 	}
 }
+
+func (*deployFake) ProbeService(context.Context, string, *core.Service, string) error { return nil }
+func (*deployFake) RemoveProbes(context.Context, string) error                        { return nil }

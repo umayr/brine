@@ -3,6 +3,7 @@
 package main
 
 import (
+	"slices"
 	"testing"
 )
 
@@ -51,5 +52,18 @@ func TestQualifiedSDKRejectsReplacedVolumeAtCreation(t *testing.T) {
 	f.mu.Unlock()
 	if code != 1 || result.Effects != "unknown" || writes != 0 || reads < 5 || stderr != "" {
 		t.Fatalf("result=%+v code=%d stderr=%q reads=%d writes=%d", result, code, stderr, reads, writes)
+	}
+}
+
+func TestQualifiedUpRejectedProbeChangesNothing(t *testing.T) {
+	f := newCoordinatedDocker(t, false)
+	f.rejectProbe = true
+	useSyntheticConfig(t, syntheticConfig())
+	result, code, stderr := captureOperation(t, "", f.args("up"))
+	f.mu.Lock()
+	writes, probes := f.writes, f.probes
+	f.mu.Unlock()
+	if code != 1 || result.Outcome != "failed" || result.Effects != "none" || writes != 0 || stderr != "" || !slices.Equal(probes, []string{"create", "remove"}) {
+		t.Fatalf("result=%+v code=%d stderr=%q writes=%d probes=%v", result, code, stderr, writes, probes)
 	}
 }
