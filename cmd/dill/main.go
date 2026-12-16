@@ -10,6 +10,7 @@ import (
 
 	"github.com/umayr/dill/internal/agentcmd"
 	"github.com/umayr/dill/internal/config"
+	"github.com/umayr/dill/internal/digestkey"
 	"github.com/umayr/dill/internal/log"
 )
 
@@ -40,6 +41,11 @@ type usageError struct{ msg string }
 func (e usageError) Error() string { return e.msg }
 
 func main() {
+	// Before any dispatch: the key must be out of the environment before Pkl runs.
+	if err := digestkey.FromEnv(); err != nil {
+		fmt.Fprintln(os.Stderr, "dill:", err)
+		os.Exit(2)
+	}
 	if len(os.Args) > 1 && os.Args[1] == "agent" {
 		os.Exit(agentcmd.Main(os.Args[2:], os.Stdout, os.Stderr, true, executeSavedUpdate))
 	}

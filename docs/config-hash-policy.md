@@ -99,13 +99,14 @@ and recreates again.
 ## Secret-safety evidence
 
 What can leave Dill, by surface, and whether it can carry (a) a plaintext secret
-value or (b) an unsalted hash over inputs that include environment or secret
+value or (b) an unkeyed hash over inputs that include environment or secret
 values. Sentinel tests: `cmd/dill/secret_sentinel_test.go`,
 `internal/config/hash_evidence_test.go`,
 `internal/preflight/secret_evidence_test.go`,
+`cmd/dill/named_digest_key_test.go`,
 `internal/log/callsites_test.go`.
 
-| Surface | Where | (a) plaintext | (b) unsalted hash incl. env/secret |
+| Surface | Where | (a) plaintext | (b) unkeyed hash incl. env/secret |
 | --- | --- | --- | --- |
 | `dill.config-hash` label | `orchestrator/docker.go:395-403`, `podman.go:275-283` | no | **yes**: SHA-256 over the payload, which includes environment values |
 | `dill.down-hooks-sha256`, `dill.secret-enabled`, broker labels | same, `secrets.go:11`, `broker_secrets.go:13-15` | no | hooks digest covers hook commands, not env |
@@ -114,18 +115,31 @@ values. Sentinel tests: `cmd/dill/secret_sentinel_test.go`,
 | `dill config` | `cmd/dill/config.go` | yes, evaluated environment as written (documented dump) | no |
 | `validate`, CLI errors | `cmd/dill/misc.go`, `config/loader.go` | Pkl type errors quote the offending value and source line | no |
 | debug logs (`-v`..`-vvv`) | `internal/log/log.go`; 36 call sites | only through error text, as above; keys are on a reviewed list | no |
-| preflight input digest | `preflight/config_input.go:37`, `canonical.go:159-165` | no | **yes**: carries each service's desired config hash |
-| preflight live container digest | `preflight/live.go:90-99` | no | **yes**: covers the live environment and user labels directly |
-| selection digest | `preflight/canonical.go:209-243` | no | yes, through the input digest |
-| HTTPS preview, status, journal | `agentcmd/deployment_preview.go`, `deployment_history.go:34-56`, `deployment_status_errors.go` | no: fixed messages, closed error vocabulary, no env | candidate and selection digests are the same class as above |
+| preflight input digest | `preflight/config_input.go`, `canonical.go` | no | CLI: yes, carries each service's desired config hash. Agent: keyed |
+| preflight live container digest | `preflight/live.go` | no | never published; covered by the selection digest |
+| selection digest | `preflight/canonical.go` | no | CLI: yes, through the input and live digests. Agent: keyed |
+| HTTPS preview, status, journal | `agentcmd/deployment_preview.go`, `deployment_history.go:34-56`, `deployment_status_errors.go` | no: fixed messages, closed error vocabulary, no env | candidate and selection digests are keyed by the agent |
+| HTTPS broker requirements and review | `brokersecret/requirements.go`, `cmd/dill/broker_cli.go` | no | keyed by the agent: `configDigest` and the plan's `config_hash` |
 | HTTPS inspect | `hostagent/inspect.go:60-80,176` | env **keys** only; `command` and mount sources are returned | no |
 | HTTPS reveal | `hostagent/reveal.go:148-164` | yes, by design: signed interactive `env.values` grant | no |
 | diagnostics bundle | `cmd/dill/diagnostics.go` | counts and states only; raw application logs only for services named with `--include-logs` | no |
 | rendered artifacts | `plan/render.go`, `config.go` | as `plan` and `config` above | as above |
 | file-secret content | `secretfile`, `config/hash.go:205-250` | never read by the commands above | no: references (name, source, revision) only |
 
-Class (b) means the hash is not a place to read a value, but anyone who can read
-the label (or a digest returned over the HTTPS API) and knows the rest of the
-service can confirm a guess offline. Keep environment values high-entropy;
-see also [host agent HTTPS](host-agent-https.md#operator-env-files-for-pkl-env-reads).
-Changing this changes every hash and is the owner's decision.
+Class (b) means the hash is not a place to read a value, but anyone who has it
+and knows the rest of the service can confirm a guess offline.
+
+**The container label stays unkeyed.** It can only be read by someone who can
+already read the container's environment in plaintext through the same engine
+inspect call. It must also match across every client that deploys to an engine
+(CLI, Brine, host agent): a key they did not all share would make them recreate
+each other's containers, and losing it would recreate everything.
+
+**Digests the host agent returns are keyed** with HMAC-SHA256 under a per-agent
+key, because they leave the host; see
+[agent digest key](host-agent-https.md#agent-digest-key). The CLI and
+`dill broker-local` compute plain SHA-256 for a caller on the same machine
+who supplies the configuration. Keep environment values high-entropy if you pass
+those digests, or the label, anywhere else.
+
+Keying or unkeying the label changes every hash and is the owner's decision.

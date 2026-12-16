@@ -1,8 +1,10 @@
 package brokersecret
 
 import (
+	"bytes"
 	"encoding/json"
 	"github.com/umayr/dill/internal/config"
+	"github.com/umayr/dill/internal/digestkey"
 	"strings"
 	"testing"
 )
@@ -25,5 +27,24 @@ func TestDescribeBoundedMetadataAndConfigIdentity(t *testing.T) {
 	cfg.Secrets = append(cfg.Secrets, config.SecretRequirement{Name: "unused"})
 	if _, err := Describe(cfg, "app"); err == nil {
 		t.Fatal("unused secret may be acquired")
+	}
+}
+
+func TestConfigDigestFollowsAgentKey(t *testing.T) {
+	t.Cleanup(func() { digestkey.Set(nil) })
+	cfg := &config.DillConfig{Engine: "docker", Services: map[string]*config.Service{"web": {Image: "synthetic:1", Environment: map[string]string{"DB_PASSWORD": "SENTINEL-CONFIG-44be"}}}}
+	describe := func(key byte) string {
+		digestkey.Set(nil)
+		if key != 0 {
+			digestkey.Set(bytes.Repeat([]byte{key}, digestkey.Size))
+		}
+		r, err := Describe(cfg, "demo")
+		if err != nil || !r.Valid() {
+			t.Fatal(err)
+		}
+		return r.ConfigDigest
+	}
+	if plain := describe(0); describe(1) == plain || describe(1) != describe(1) || describe(1) == describe(2) {
+		t.Fatal("config digest is not keyed per agent")
 	}
 }

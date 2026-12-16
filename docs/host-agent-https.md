@@ -49,6 +49,14 @@ With the combined `dill agent` entrypoint, supply `--https-preview-state` (the s
 
 Authenticated `POST /v1/deploy/preview` accepts exactly `stageId`, `manifestSha256` (the catalog's lowercase hex digest) and `stack`. The agent revalidates the published tree and runs its own binary's `dill preflight up` with the configured engine socket and daemon ID, shared coordination state, no-prune and already-present images (`pull never`). Client-supplied command, paths and overrides are not accepted. The successful response is the existing `dill.preflight/1` result. This preview may write coordination metadata but does not mutate Docker. It is not an approval. When checked deployment is enabled and permitted by the recorded ownership, the response advertises `X-Dill-Deployment-Mode: create` or `update`.
 
+## Agent digest key
+
+Previews, broker requirements and broker reviews return digests that cover evaluated configuration, environment values included: `inputDigest`, `selectionDigest` (which covers the live containers), the broker `configDigest` and the `config_hash` entries of a broker review plan. The agent computes them as HMAC-SHA256 under its own key, so someone who receives them, such as Brine, cannot test guesses for a value against them. They keep the same form and clients only store them and send them back. The `dill.config-hash` container label is not keyed.
+
+On the first start with deployment preview enabled the agent writes 32 random bytes to `agent-digest.key` in the `--https-preview-state` directory and reuses them afterwards. The file must be a regular file (not a symlink or hard link) owned by the agent's user with mode 0600; anything else stops the agent from starting. The key is never returned or logged. The agent passes it only to its own `dill` subprocesses, which remove it from their environment before evaluating Pkl.
+
+To rotate it, delete that file only and restart the agent. Open previews, prepared candidates and broker reviews become stale and are refused; review them again. Journal entries and status stay readable, and no container changes. The same applies once when upgrading from an agent that returned unkeyed digests. The `dill` CLI and `dill broker-local` do not use the key, so do not compare their digests with the agent's.
+
 ## Operator env files for Pkl `env:` reads
 
 Imported Compose stacks read their values with `read("env:NAME")` or `read?("env:NAME")`. The agent runs Dill with a clean environment, so give it dotenv files that it adds to that environment. Only agent flags choose a file; a staged project, Brine or any request cannot.
@@ -62,7 +70,7 @@ The format is dotenv, read by the same parser as `dill --env-file`: `KEY=VALUE` 
 
 An unreadable or invalid file fails the operation before any engine contact. The HTTPS client sees only the fixed message `operator environment file unavailable` (409 on previews) or the status error `ENV_FILE_UNAVAILABLE`; paths, keys and values are never returned or logged. A variable the file does not define and the Pkl does not default fails evaluation, so preview fails and nothing changes.
 
-Isolation is per file. A host-wide `--https-env-file` lets every stack's Pkl read every value in it, so put per-stack secrets in `--https-stack-env-file` files. Values reach containers (as with Compose) but not the HTTPS API: previews and statuses carry resource names, actions and digests, never environment values. The input and selection digests do cover the values, so changing a file after a preview makes the reviewed digest stale and the apply is refused, and a changed value plans a recreate. Digests are unsalted SHA-256 over the whole service configuration, so a low-entropy value could in principle be tested offline by someone who knows the rest of that configuration; keep env values high-entropy. See [config hash policy](config-hash-policy.md) for what each digest covers.
+Isolation is per file. A host-wide `--https-env-file` lets every stack's Pkl read every value in it, so put per-stack secrets in `--https-stack-env-file` files. Values reach containers (as with Compose) but not the HTTPS API: previews and statuses carry resource names, actions and digests, never environment values. The input and selection digests do cover the values, so changing a file after a preview makes the reviewed digest stale and the apply is refused, and a changed value plans a recreate. The returned digests are keyed with the [agent digest key](#agent-digest-key). See [config hash policy](config-hash-policy.md) for what each digest covers.
 
 ## Optional checked deployment, removal and status
 

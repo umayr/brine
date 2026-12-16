@@ -13,6 +13,7 @@ import (
 	"os"
 	"path/filepath"
 
+	"github.com/umayr/dill/internal/digestkey"
 	"github.com/umayr/dill/internal/stacklock"
 	"golang.org/x/sys/unix"
 )
@@ -83,6 +84,30 @@ func Open(ctx context.Context, path string) (*State, error) {
 	return s, nil
 }
 func (s *State) Close() error { return s.dir.Close() }
+
+const agentDigestKeyFile = "agent-digest.key"
+
+// AgentDigestKey returns the key for the digests the host agent returns,
+// generating it on first use. It is held to the same file checks as other
+// state. Deleting it rotates the key, which only makes open previews stale.
+func (s *State) AgentDigestKey(ctx context.Context) ([]byte, error) {
+	lock, err := stacklock.AcquireAt(ctx, s.dir, sha256.Sum256([]byte("dill-coordination-bootstrap-v1")))
+	if err != nil {
+		return nil, err
+	}
+	defer lock.Release()
+	key, err := s.readFile(agentDigestKeyFile, digestkey.Size)
+	if errors.Is(err, os.ErrNotExist) {
+		key = make([]byte, digestkey.Size)
+		if _, err = rand.Read(key); err == nil {
+			err = s.replace(agentDigestKeyFile, key)
+		}
+	}
+	if err != nil || len(key) != digestkey.Size {
+		return nil, errors.New("agent digest key " + agentDigestKeyFile + " in the coordination state directory is unusable; it must be a 32-byte owner-only (0600) regular file")
+	}
+	return key, nil
+}
 func (s *State) token(kind, value string) string {
 	h := hmac.New(sha256.New, s.key)
 	h.Write([]byte(kind))
