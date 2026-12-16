@@ -35,6 +35,7 @@ const (
 	cmdTop                   = "top"
 	cmdCp                    = "cp"
 	cmdCutover               = "cutover"
+	cmdCatalog               = "catalog"
 )
 
 const cmdProtocolRun = "run"

@@ -101,6 +101,10 @@ Callers such as Brine and scripts should:
 
 ## Explicitly versioned or specialized surfaces
 
+* `catalog [--format json]`: one `dill.catalog/1` object per stack, derived from
+  the evaluated configuration without opening an engine. JSON is the only
+  format. A failure prints nothing to stdout; exit 2 is invalid input or usage,
+  exit 1 an evaluator or operational failure. See [service catalog](catalog.md).
 * `validate --format operation-v1`: one `dill.validate/1` object after argument
   parsing and stdin setup, with `version`, `operation`, `outcome`,
   `engineEffects`, and `stack`; errors still go to stderr and earlier failures
