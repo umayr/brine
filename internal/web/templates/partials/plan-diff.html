@@ -1,4 +1,4 @@
-{{if .Changes}}
+{{if or .Changes .Volumes .Networks .Hooks}}
 <div class="bg-panel rounded-panel shadow-sm">
   <div class="flex items-center justify-between px-5 py-4 border-b border-line">
     <div class="flex items-center gap-3">
@@ -19,6 +19,8 @@
 
   <p class="px-5 py-2 text-xs text-muted">Plan is a snapshot. Port rows show only the bindings Dill reported; check the engine for additional bindings.</p>
   <div class="divide-y divide-line">
+    {{range .Volumes}}{{template "plan-resource" (dict "Kind" "volume" "Resource" .)}}{{end}}
+    {{range .Networks}}{{template "plan-resource" (dict "Kind" "network" "Resource" .)}}{{end}}
     {{range .Changes}}
     <div class="grid grid-cols-1 lg:grid-cols-[13rem_1fr] gap-4 px-5 py-4 {{if eq .Kind "noop"}}opacity-55{{end}}">
       <div class="flex lg:block items-center gap-3 min-w-0">
@@ -92,6 +94,12 @@
       </div>
     </div>
     {{end}}
+    {{range .Hooks}}
+    <div class="flex flex-wrap items-center gap-2 px-5 py-3">
+      <span class="ui-status ui-status-info ui-status-sm font-mono">hook</span>
+      <span class="min-w-0 break-all font-mono text-sm">{{.Phase}} {{.Job}}: {{range $i, $s := .Services}}{{if $i}}, {{end}}{{$s}}{{end}}</span>
+    </div>
+    {{end}}
   </div>
 
   <div class="md:hidden px-5 py-3 border-t border-line font-mono text-xs text-muted flex gap-2 flex-wrap">
@@ -109,5 +117,11 @@
   <button type="button" aria-label="Close plan" onclick="this.closest('.bg-panel').remove()" class="ui-button ui-button-ghost ui-button-xs ml-auto">
     <i data-lucide="x" class="w-3.5 h-3.5"></i>
   </button>
+</div>
+{{end}}
+{{define "plan-resource"}}
+<div class="flex flex-wrap items-center gap-2 px-5 py-3 {{if eq .Resource.Verb "reuse"}}opacity-55{{end}}">
+  <span class="ui-status ui-status-sm font-mono {{if eq .Resource.Verb "create"}}ui-status-success{{else if eq .Resource.Verb "remove"}}ui-status-error{{else if eq .Resource.Verb "reuse"}}ui-status-neutral{{else}}ui-status-unknown{{end}}">{{.Resource.Action}}</span>
+  <span class="min-w-0 break-all font-mono text-sm">{{.Kind}} <strong>{{.Resource.Name}}</strong></span>
 </div>
 {{end}}

@@ -108,24 +108,57 @@ type PlanSummary struct {
 	Noop     int `json:"noop"`
 }
 
+// ResourceAction is a volume or network step from `dill plan`. Action is Dill's
+// wording, such as "create managed" or "reuse external".
+type ResourceAction struct {
+	Name   string `json:"name"`
+	Action string `json:"action"`
+}
+
+// Verb is the first word of the action: create, reuse or remove.
+func (a ResourceAction) Verb() string {
+	verb, _, _ := strings.Cut(a.Action, " ")
+	return verb
+}
+
+// HookStep is a job Dill runs around the listed services' changes.
+type HookStep struct {
+	Phase    string   `json:"phase"`
+	Job      string   `json:"job"`
+	Services []string `json:"services"`
+}
+
 // ErrSecretUnavailable denies legacy execution of stacks whose secret history
 // is present, unknown or unreadable. Strict-secret execution is retired.
 var ErrSecretUnavailable = errors.New("strict secret functionality is disabled")
 
 // PlanResult is the structured output of `dill plan --format json`.
 type PlanResult struct {
-	Changes []PlanChange `json:"changes"`
-	Summary PlanSummary  `json:"summary"`
+	Volumes  []ResourceAction `json:"volumes"` // omitted by Dill when empty, as are networks and hooks
+	Networks []ResourceAction `json:"networks"`
+	Hooks    []HookStep       `json:"hooks"`
+	Changes  []PlanChange     `json:"changes"`
+	Summary  PlanSummary      `json:"summary"`
 }
 
-// ChangeCount returns the number of services that would actually change.
-// Noop services are excluded so the UI does not report "2 changes" for an
-// unchanged stack.
+// ChangeCount returns the number of services, volumes and networks that would
+// actually change. Noop services and reused resources are excluded so the UI does
+// not report "2 changes" for an unchanged stack. Any other resource action
+// counts, so an unrecognised one never reads as unchanged. Hooks only run with
+// service changes and are not counted.
 func (p *PlanResult) ChangeCount() int {
 	if p == nil {
 		return 0
 	}
-	return p.Summary.Create + p.Summary.Recreate + p.Summary.Restart + p.Summary.Remove
+	n := p.Summary.Create + p.Summary.Recreate + p.Summary.Restart + p.Summary.Remove
+	for _, resources := range [][]ResourceAction{p.Volumes, p.Networks} {
+		for _, a := range resources {
+			if a.Verb() != "reuse" {
+				n++
+			}
+		}
+	}
+	return n
 }
 
 // executable resolves bare binary names only against the fixed subprocess PATH,
