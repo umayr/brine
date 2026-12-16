@@ -1,0 +1,36 @@
+{
+  "volumes": [
+    {
+      "name": "shop_data",
+      "action": "create managed"
+    }
+  ],
+  "networks": [
+    {
+      "name": "shop_backend",
+      "action": "create managed internal"
+    }
+  ],
+  "hooks": [
+    {
+      "phase": "beforeUp",
+      "job": "migrate",
+      "services": [
+        "web"
+      ]
+    }
+  ],
+  "changes": [
+    {
+      "service": "web",
+      "kind": "create",
+      "diffs": []
+    }
+  ],
+  "summary": {
+    "create": 1,
+    "recreate": 0,
+    "remove": 0,
+    "noop": 0
+  }
+}

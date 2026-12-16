@@ -7,12 +7,9 @@ import (
 )
 
 type BrokerPlan struct {
-	Changes []PlanChange `json:"changes"`
-	Volumes []struct {
-		Name   string `json:"name"`
-		Action string `json:"action"`
-	} `json:"volumes,omitempty"`
-	Hooks []json.RawMessage `json:"hooks,omitempty"`
+	Changes []PlanChange      `json:"changes"`
+	Volumes []ResourceAction  `json:"volumes,omitempty"`
+	Hooks   []json.RawMessage `json:"hooks,omitempty"`
 }
 type BrokerCLIReply struct {
 	Contract  string                `json:"contract"`

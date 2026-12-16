@@ -1,0 +1,351 @@
+const { test, expect } = require('@playwright/test');
+const { startScenarios } = require('./helpers/scenario-fixture.cjs');
+const fixtureBase = process.env.BRINE_FIXTURE_BASE_URL;
+
+// Scenario fixtures (cmd/brine-fixture --scenario) on the ports assigned to this page group.
+let fixtures;
+test.describe.configure({ mode: 'serial' });
+test.beforeAll(async () => { fixtures = await startScenarios({ busy: 18112, clear: 18113, unavailable: 18114 }); });
+test.afterAll(() => fixtures?.stop());
+
+const item = (page, title) => page.locator('.ui-attention-item').filter({ has: page.locator('.ui-attention-title', { hasText: title }) });
+
+test('attention is ordered failing, then unknown, then warning, and capped at six with a show-all link', async ({ page }) => {
+  await page.goto(fixtures.urls.busy + '/');
+  const panel = page.getByRole('region', { name: '8 need attention' });
+  await expect(panel).toBeVisible();
+  await expect(panel.locator('.ui-attention-sum')).toHaveText(/3 failing\s*2 unknown\s*3 warnings/);
+  const rows = panel.locator('.ui-attention-item');
+  await expect(rows).toHaveCount(6);
+  const severities = await rows.evaluateAll(els => els.map(el => /ui-attention-item-(err|unknown|warn)/.exec(el.className)[1]));
+  expect(severities).toEqual(['err', 'err', 'err', 'unknown', 'unknown', 'warn']);
+  await expect(rows.locator('.ui-attention-title').first()).toContainText('observability');
+  await expect(item(page, 'observability')).toContainText('Degraded');
+  await expect(item(page, 'observability')).toContainText('prometheus: Exited (137) 18 minutes ago');
+  // Unknown is its own severity, with the reported text kept raw.
+  await expect(item(page, 'mystery')).toContainText('Exit code unknown');
+  await expect(item(page, 'edge')).toContainText('Engine did not report a state');
+  // An unmanaged container that exited 0 is a finished job, not a problem.
+  await expect(page.locator('.ui-attention')).not.toContainText('adhoc-job');
+  await expect(panel.locator('.ui-attention-more')).toContainText('2 more');
+  await panel.getByRole('link', { name: 'show all' }).click();
+  await expect(page).toHaveURL(fixtures.urls.busy + '/attention');
+  await expect(page.getByRole('heading', { name: 'Needs attention' })).toBeVisible();
+  await expect(page.locator('.ui-attention-item')).toHaveCount(8);
+  await expect(page.locator('.ui-attention-more')).toHaveCount(0);
+  await expect(page.getByRole('navigation', { name: 'Breadcrumb' })).toContainText('Dashboard');
+  // The dashboard stays the current section; Esc returns to it.
+  await expect(page.getByRole('navigation', { name: 'Main navigation' }).getByRole('link', { name: 'Dashboard' })).toHaveAttribute('aria-current', 'page');
+  await page.keyboard.press('Escape');
+  await expect(page).toHaveURL(fixtures.urls.busy + '/');
+});
+
+test('attention rows open from the keyboard and by click, with one named action each', async ({ page }) => {
+  await page.goto(fixtures.urls.busy + '/');
+  const rows = page.locator('.ui-attention-item');
+  await page.keyboard.press('j');
+  await expect(rows.first()).toHaveAttribute('aria-selected', 'true');
+  await page.keyboard.press('j');
+  await page.keyboard.press('Enter');
+  await expect(page).toHaveURL(/\/containers\/[^/]+$/);
+  await page.goBack();
+  await rows.filter({ hasText: 'scratch' }).locator('.ui-attention-reason').click();
+  await expect(page).toHaveURL(/\/containers\//);
+  await page.goBack();
+  await expect(page.getByRole('link', { name: 'Open: observability Degraded' })).toHaveAttribute('href', '/stacks/observability');
+  await expect(page.getByRole('link', { name: 'Inspect: old-cron Exited' })).toBeVisible();
+});
+
+test('the header pill shows the count, with error styling when anything failed', async ({ page }) => {
+  await page.goto(fixtures.urls.busy + '/');
+  const pill = page.locator('#attention-pill');
+  await expect(pill).toBeVisible();
+  await expect(pill).toContainText('8');
+  await expect(pill).toHaveClass(/ui-attention-pill-err/);
+  await expect(pill).toHaveAttribute('href', '/attention');
+  await expect(page).toHaveTitle(/^\(8\) Dashboard/);
+  // Every page gets it, loaded lazily.
+  await page.goto(fixtures.urls.busy + '/images');
+  await expect(page.locator('#attention-pill')).toContainText('8');
+  await expect(page).toHaveTitle(/^\(8\) Images/);
+});
+
+test('warnings alone keep the warning pill; a calm inventory shows All clear and no pill', async ({ page }) => {
+  await page.goto(fixtures.urls.clear + '/');
+  await expect(page.getByText('All clear')).toBeVisible();
+  await expect(page.locator('.ui-attention')).toHaveCount(0);
+  await expect(page.locator('#attention-pill')).toBeHidden();
+  await expect(page).toHaveTitle(/^Dashboard/);
+  await page.goto(fixtures.urls.clear + '/attention');
+  await expect(page.getByText('All clear')).toBeVisible();
+
+  await page.goto(fixtures.urls.default ?? fixtureBase + '/');
+  const pill = page.locator('#attention-pill');
+  await expect(pill).toContainText('1');
+  await expect(pill).not.toHaveClass(/ui-attention-pill-err/);
+});
+
+test('an unreadable inventory is an error with the time it was observed, never All clear', async ({ page }) => {
+  await page.goto(fixtures.urls.unavailable + '/');
+  await expect(page.getByText('All clear')).toHaveCount(0);
+  const panel = page.getByRole('region', { name: '2 need attention' });
+  await expect(panel.locator('.ui-attention-item-err')).toHaveCount(2);
+  await expect(panel).toContainText('Inventory unavailable');
+  const summary = page.getByRole('navigation', { name: 'Inventory summary' });
+  await expect(summary).toContainText('containers unavailable');
+  await expect(summary).toContainText('images unavailable');
+  await expect(summary).toContainText('3 stacks');
+  const stamp = panel.locator('time[data-relative]').first();
+  await expect(stamp).toHaveText(/ago|in |just now/);
+  await expect(stamp).toHaveAttribute('title', /UTC|\d{4}/);
+  await stamp.focus();
+  await expect(stamp.locator('+ .exact-time')).toBeVisible();
+});
+
+test('the pill count refreshes at the live-update cadence and pauses while hidden, in a dialog or when off', async ({ page }) => {
+  let counts = 0;
+  let next = 3;
+  await page.route('**/web/attention/count', route => {
+    counts++;
+    return route.fulfill({ contentType: 'text/html', body: `<a id="attention-pill" class="ui-attention-pill" href="/attention" data-count="${next}" aria-label="${next} need attention"><span>${next}</span></a>` });
+  });
+  await page.clock.install();
+  await page.goto(fixtureBase + '/containers');
+  await expect(page.locator('#attention-pill')).toContainText('3');
+  await expect(page).toHaveTitle(/^\(3\) /);
+  expect(counts).toBe(1);
+  next = 5;
+  await page.clock.fastForward(5200);
+  await expect(page.locator('#attention-pill')).toContainText('5');
+  await expect(page).toHaveTitle(/^\(5\) /);
+  expect(counts).toBe(2);
+  // A dialog under review suspends polling.
+  await page.evaluate(() => document.getElementById('keys-dialog').showModal());
+  next = 6;
+  await page.clock.fastForward(12000);
+  expect(counts).toBe(2);
+  await page.evaluate(() => document.getElementById('keys-dialog').close());
+  await page.clock.fastForward(5200);
+  await expect(page.locator('#attention-pill')).toContainText('6');
+  // Turning live updates off stops it; the title keeps the last value read.
+  await page.evaluate(() => { localStorage.setItem('brine-live-updates', JSON.stringify({ enabled: false, interval: 5 })); window.dispatchEvent(new StorageEvent('storage', { key: 'brine-live-updates' })); });
+  const seen = counts;
+  next = 9;
+  await page.clock.fastForward(30000);
+  expect(counts).toBe(seen);
+  await expect(page.locator('#attention-pill')).toContainText('6');
+});
+
+test('a failed count read keeps the previous pill instead of reporting zero', async ({ page }) => {
+  let fail = false;
+  await page.route('**/web/attention/count', route => fail
+    ? route.fulfill({ status: 503 })
+    : route.fulfill({ contentType: 'text/html', body: '<a id="attention-pill" class="ui-attention-pill ui-attention-pill-err" href="/attention" data-count="4"><span>4</span></a>' }));
+  await page.clock.install();
+  await page.goto(fixtureBase + '/');
+  await expect(page.locator('#attention-pill')).toContainText('4');
+  fail = true;
+  await page.clock.fastForward(5200);
+  await expect(page.locator('#attention-pill')).toContainText('4');
+  await expect(page.locator('#attention-pill')).toBeVisible();
+  await expect(page).toHaveTitle(/^\(4\) /);
+});
+
+for (const colorScheme of ['light', 'dark']) {
+  test(`attention panel on a phone keeps every action visible and does not overflow: ${colorScheme}`, async ({ page }, testInfo) => {
+    await page.setViewportSize({ width: 390, height: 844 });
+    await page.emulateMedia({ colorScheme });
+    await page.goto(fixtures.urls.busy + '/');
+    const rows = page.locator('.ui-attention-item');
+    await expect(rows).toHaveCount(6);
+    for (const action of await rows.locator('.ui-button').all()) {
+      await expect(action).toBeInViewport({ ratio: 1 });
+    }
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+    await page.screenshot({ path: testInfo.outputPath('attention-mobile.png'), fullPage: true });
+  });
+}
+
+test('attention honours reduced motion and has no animation of its own', async ({ page }) => {
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  await page.goto(fixtures.urls.busy + '/');
+  const durations = await page.locator('.ui-attention, .ui-attention-item, .ui-attention-pill').evaluateAll(els => els.map(el => getComputedStyle(el).animationName));
+  expect(durations.every(name => name === 'none')).toBe(true);
+});
+
+// ---- Containers list on the busy inventory ----
+
+const chip = (page, name) => page.locator('.ui-chip').filter({ hasText: name });
+const rowFor = (page, name) => page.locator('#containers-body tr[data-inventory-row]').filter({ has: page.getByRole('link', { name, exact: true }) });
+
+test('containers: problems come first, each state has one badge with the raw status beside it', async ({ page }) => {
+  await page.goto(fixtures.urls.busy + '/containers');
+  await expect(page.locator('[data-inventory-count]')).toHaveText('13');
+  const rows = page.locator('#containers-body tr[data-inventory-row]');
+  const groups = await rows.evaluateAll(els => els.map(el => el.dataset.group));
+  expect(groups.slice(0, 7)).toEqual(Array(7).fill('problems'));
+  expect(groups.slice(7)).not.toContain('problems');
+  const expected = {
+    prometheus: ['Exited', 'Exited (137) 18 minutes ago'],
+    loki: ['Unhealthy', 'Up 3 days (unhealthy)'],
+    sonarr: ['Restarting', 'Restarting (1) 5 seconds ago'],
+    scratch: ['Dead', 'Dead'],
+    jellyfin: ['Stopped', 'Exited (0) 2 hours ago'],
+    'adhoc-job': ['Completed', 'Exited (0) 4 hours ago'],
+    grafana: ['Running', 'Up 3 days'],
+    mystery: ['Exited, code unknown', 'Exited'],
+    edge: ['Unknown', 'Engine did not report a state'],
+  };
+  for (const [name, [badge, status]] of Object.entries(expected)) {
+    const row = rowFor(page, name);
+    await expect(row.locator('.ui-badge')).toHaveText(badge);
+    await expect(row.locator('[data-col="status"]')).toHaveText(status);
+  }
+  await expect(rowFor(page, 'prometheus').locator('.ui-badge')).toHaveClass(/ui-badge-err/);
+  await expect(rowFor(page, 'edge').locator('.ui-badge')).toHaveClass(/ui-badge-unknown/);
+});
+
+test('containers: chips count and filter, unknown is its own chip, and the text filter combines with them', async ({ page }) => {
+  await page.goto(fixtures.urls.busy + '/containers');
+  await expect(page.locator('[data-inventory-count]')).toHaveText('13');
+  for (const [name, n] of [['All', 13], ['Problems', 7], ['Running', 2], ['Stopped', 2], ['Unknown', 2]]) {
+    await expect(chip(page, name)).toContainText(String(n));
+  }
+  const visible = page.locator('#containers-body tr[data-inventory-row]:visible');
+  await chip(page, 'Unknown').click();
+  await expect(chip(page, 'Unknown')).toHaveAttribute('aria-pressed', 'true');
+  await expect(visible).toHaveCount(2);
+  await expect(page.locator('[data-inventory-summary]')).toHaveText('Showing 2 of 2');
+  await chip(page, 'Problems').click();
+  await expect(visible).toHaveCount(7);
+  await page.getByRole('searchbox', { name: 'Search containers' }).fill('worker');
+  await expect(visible).toHaveCount(1);
+  await expect(visible.first()).toContainText('worker');
+  await page.getByRole('searchbox', { name: 'Search containers' }).fill('media');
+  // The text matches the stack column too; the Problems chip keeps jellyfin (stopped) out.
+  await expect(visible).toHaveCount(1);
+  await expect(visible.first()).toContainText('sonarr');
+  await chip(page, 'All').click();
+  await expect(visible).toHaveCount(2);
+});
+
+test('containers: the Columns menu switches optional columns and remembers them in this browser', async ({ page }) => {
+  await page.goto(fixtures.urls.busy + '/containers');
+  const table = page.getByRole('table', { name: 'Containers' });
+  await expect(table.getByRole('columnheader', { name: 'Image' })).toBeVisible();
+  await expect(table.getByRole('columnheader', { name: 'ID' })).toBeHidden();
+  await expect(table.getByRole('columnheader', { name: 'Health' })).toBeHidden();
+  await page.getByText('Columns', { exact: true }).click();
+  await page.getByLabel('ID', { exact: true }).check();
+  await page.getByLabel('Health', { exact: true }).check();
+  await page.getByLabel('Image', { exact: true }).uncheck();
+  await expect(table.getByRole('columnheader', { name: 'ID' })).toBeVisible();
+  await expect(table.getByRole('columnheader', { name: 'Health' })).toBeVisible();
+  await expect(table.getByRole('columnheader', { name: 'Image' })).toBeHidden();
+  await expect(rowFor(page, 'loki').locator('[data-col="health"]')).toHaveText('unhealthy');
+  await expect(rowFor(page, 'grafana').locator('[data-col="health"]')).toHaveText('Not reported');
+  await page.keyboard.press('Escape');
+  await expect(page.locator('details[data-columns]')).not.toHaveAttribute('open', '');
+  await page.reload();
+  await expect(table.getByRole('columnheader', { name: 'ID' })).toBeVisible();
+  await expect(table.getByRole('columnheader', { name: 'Image' })).toBeHidden();
+});
+
+test('containers: the Live indicator follows the browser preference and Refresh works when it is off', async ({ page }) => {
+  await page.goto(fixtures.urls.busy + '/containers');
+  const live = page.locator('[data-live]');
+  await expect(live).toContainText('Live · 5s');
+  await page.evaluate(() => localStorage.setItem('brine-live-updates', JSON.stringify({ enabled: true, interval: 30 })));
+  await page.reload();
+  await expect(live).toContainText('Live · 30s');
+  await page.evaluate(() => localStorage.setItem('brine-live-updates', JSON.stringify({ enabled: false, interval: 5 })));
+  await page.reload();
+  await expect(live).toContainText('Refresh');
+  let reads = 0;
+  page.on('request', r => { if (new URL(r.url()).pathname === '/web/containers') reads++; });
+  await live.click();
+  await expect.poll(() => reads).toBe(1);
+});
+
+test('containers: j/k and Enter work on the rows, and clicking a row opens it', async ({ page }) => {
+  await page.goto(fixtures.urls.busy + '/containers');
+  await expect(page.locator('[data-inventory-count]')).toHaveText('13');
+  await page.keyboard.press('j');
+  const first = page.locator('#containers-body tr[data-row]:visible').first();
+  await expect(first).toHaveAttribute('aria-selected', 'true');
+  await page.keyboard.press('Enter');
+  await expect(page).toHaveURL(/\/containers\/[^/]+$/);
+  await page.keyboard.press('Escape');
+  await expect(page).toHaveURL(fixtures.urls.busy + '/containers');
+  await rowFor(page, 'grafana').locator('[data-col="image"]').click();
+  await expect(page).toHaveURL(/\/containers\/a1111/);
+});
+
+for (const colorScheme of ['light', 'dark']) {
+  test(`containers on a phone are cards with state, raw status and actions visible: ${colorScheme}`, async ({ page }, testInfo) => {
+    await page.setViewportSize({ width: 390, height: 844 });
+    await page.emulateMedia({ colorScheme });
+    await page.goto(fixtures.urls.busy + '/containers');
+    await expect(page.locator('#containers-body tr[data-inventory-row]').first()).toBeVisible();
+    await expect(page.locator('thead')).toBeHidden();
+    const card = rowFor(page, 'prometheus');
+    await expect(card.locator('.ui-badge')).toBeInViewport();
+    await expect(card.getByRole('button', { name: 'Start', exact: true })).toBeInViewport({ ratio: 1 });
+    await expect(card.getByRole('link', { name: 'Logs for prometheus' })).toBeInViewport({ ratio: 1 });
+    await expect(rowFor(page, 'grafana').getByRole('button', { name: 'Emergency stop' })).toBeVisible();
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+    await page.screenshot({ path: testInfo.outputPath('containers-mobile.png'), fullPage: true });
+  });
+}
+
+test('containers: loading, empty and error states keep their messages in both themes', async ({ page }) => {
+  for (const colorScheme of ['light', 'dark']) {
+    await page.emulateMedia({ colorScheme });
+    await page.route('**/web/containers', route => route.fulfill({ status: 503 }));
+    await page.goto(fixtures.urls.busy + '/containers');
+    await expect(page.locator('#containers-body').getByRole('alert')).toContainText('Inventory is unavailable');
+    await expect(page.locator('#containers-body .inv-error')).toHaveCSS('color', /rgb/);
+    await expect(page.locator('[data-inventory-controls]')).toBeHidden();
+    await page.unroute('**/web/containers');
+  }
+  await page.goto(fixtures.urls.unavailable + '/containers');
+  await expect(page.locator('#containers-body').getByRole('alert')).toContainText('Inventory is unavailable');
+});
+
+// ---- Container detail ----
+
+test('container detail: crumbs, status line, visible actions, meta strip and details', async ({ page }) => {
+  await page.goto(fixtures.urls.busy + '/containers/b2000000000000000000000000000000');
+  await expect(page.getByRole('heading', { level: 1 })).toHaveText('prometheus');
+  const crumbs = page.getByRole('navigation', { name: 'Breadcrumb' });
+  await expect(crumbs.getByRole('link', { name: 'Containers' })).toHaveAttribute('href', '/containers');
+  await expect(crumbs.locator('[aria-current="page"]')).toHaveText('prometheus');
+  await expect(page.locator('#container-state')).toContainText('Exited');
+  await expect(page.locator('#container-status')).toHaveText('Exited (137) 18 minutes ago');
+  const actions = page.getByRole('group', { name: 'Container actions' });
+  for (const name of ['Start', 'Emergency stop', 'Restart']) await expect(actions.getByRole('button', { name, exact: true })).toBeVisible();
+  const meta = page.locator('.ui-meta');
+  await expect(meta).toContainText('example/prometheus:1');
+  await expect(meta.getByRole('link', { name: 'observability' })).toHaveAttribute('href', '/stacks/observability');
+  const toggle = page.getByRole('button', { name: 'Details' });
+  await expect(toggle).toHaveAttribute('aria-expanded', 'false');
+  await expect(page.locator('#container-details')).toBeHidden();
+  await toggle.click();
+  await expect(toggle).toHaveAttribute('aria-expanded', 'true');
+  await expect(page.locator('#container-details')).toContainText('b2000000000000000000000000000000');
+  await expect(page.locator('#container-details')).toContainText('Exited (137) 18 minutes ago');
+});
+
+for (const colorScheme of ['light', 'dark']) {
+  test(`container detail on a phone keeps lifecycle actions, panels and logs usable: ${colorScheme}`, async ({ page }, testInfo) => {
+    await page.setViewportSize({ width: 390, height: 844 });
+    await page.emulateMedia({ colorScheme });
+    await page.goto(fixtures.urls.busy + '/containers/a1000000000000000000000000000000');
+    const actions = page.getByRole('group', { name: 'Container actions' });
+    for (const button of await actions.getByRole('button').all()) await expect(button).toBeInViewport({ ratio: 1 });
+    await expect(page.getByRole('heading', { name: 'Logs' })).toBeVisible();
+    await expect(page.getByRole('searchbox', { name: 'filter' })).toBeVisible();
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+    await page.screenshot({ path: testInfo.outputPath('container-mobile.png'), fullPage: true });
+  });
+}

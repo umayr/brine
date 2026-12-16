@@ -1,146 +1,113 @@
 {{template "layout.html" .}}
 
 {{define "title"}}{{.Container.Name}} — Brine{{end}}
-{{define "header"}}
-<nav class="desk-crumbs" aria-label="Breadcrumb"><ol><li><a href="/">Dashboard</a></li><li><a href="/containers">Containers</a></li><li aria-current="page">{{.Container.Name}}</li></ol></nav>
-{{end}}
+{{define "header"}}Containers{{end}}
 
 {{define "content"}}
-<div class="space-y-4">
-  <header class="index-heading"><div><span class="section-code">02 / CONTAINER</span><h1>{{.Container.Name}}</h1></div></header>
-
-  <!-- Meta + actions -->
-  <div class="ui-panel p-5">
-    <div class="grid grid-cols-2 lg:grid-cols-6 gap-x-8 gap-y-4 mb-5">
-      <div>
-        <div class="field-label mb-1">ID</div>
-        <div class="font-mono text-xs text-muted" title="{{.Container.ID}}">{{shortID .Container.ID}}</div>
-      </div>
-      <div>
-        <div class="field-label mb-1">Image</div>
-        <div class="font-mono text-xs text-muted truncate">{{.Container.Image}}</div>
-      </div>
-      <div>
-        <div class="field-label mb-1">State</div>
-        <div id="container-state" role="status">
-          {{template "container-state-badge" .Container}}
-        </div>
-      </div>
-      <div>
-        <div class="field-label mb-1">Status</div>
-        <div id="container-status" class="font-mono text-xs text-muted">{{.Container.Status}}</div>
-      </div>
-      {{if .Container.Stack}}
-      <div>
-        <div class="field-label mb-1">Stack</div>
-        <div><a href="/stacks/{{.Container.Stack}}" class="underline-offset-2 hover:underline font-mono text-sm">{{.Container.Stack}}</a></div>
-      </div>
-      {{end}}
-    </div>
-
-    <div id="container-detail-actions" class="flex flex-wrap gap-2">
-      <button class="ui-button ui-button-primary ui-button-sm gap-1.5"
+<div class="cd">
+  {{template "ui/crumbs" (dict "Items" .Crumbs)}}
+  <header class="ui-head">
+    <h1 class="ui-head-title">{{.Container.Name}}</h1>
+    <span class="ui-head-spacer"></span>
+    <div id="container-detail-actions" class="cd-actions" role="group" aria-label="Container actions">
+      <button type="button" class="ui-button ui-button-primary ui-button-sm"
         data-detail-action hx-disabled-elt="#container-detail-actions button" hx-sync="#container-detail-actions:drop"
         hx-post="/web/containers/{{.Container.ID}}/start?view=state"
         hx-target="#container-state"
         hx-swap="innerHTML"
-      >
-        <i data-lucide="play" class="w-3.5 h-3.5"></i>
-        Start
-      </button>
-      <button class="ui-button ui-button-secondary ui-button-sm gap-1.5"
+      >{{icon "play"}}<span>Start</span></button>
+      <button type="button" class="ui-button ui-button-outline ui-button-sm"
         data-detail-action hx-disabled-elt="#container-detail-actions button" hx-sync="#container-detail-actions:drop"
         hx-post="/web/containers/{{.Container.ID}}/stop?view=state"{{if .Container.Stack}}
         hx-vals='{"emergency":"1"}'{{end}}
         hx-target="#container-state"
         hx-swap="innerHTML"
-      >
-        <i data-lucide="square" class="w-3.5 h-3.5"></i>
-        {{if .Container.Stack}}Emergency stop{{else}}Stop{{end}}
-      </button>
-      <button class="ui-button ui-button-ghost ui-button-sm gap-1.5"
+      >{{icon "square"}}<span>{{if .Container.Stack}}Emergency stop{{else}}Stop{{end}}</span></button>
+      <button type="button" class="ui-button ui-button-outline ui-button-sm"
         data-detail-action hx-disabled-elt="#container-detail-actions button" hx-sync="#container-detail-actions:drop"
         hx-post="/web/containers/{{.Container.ID}}/restart?view=state"
         hx-target="#container-state"
         hx-swap="innerHTML"
-      >
-        <i data-lucide="rotate-ccw" class="w-3.5 h-3.5"></i>
-        Restart
-      </button>
+      >{{icon "rotate-ccw"}}<span>Restart</span></button>
       {{if and .ConsoleAvailable .CSRF}}
-      <button type="button" class="ui-button ui-button-secondary ui-button-sm" data-console-open>Console</button>
+      <button type="button" class="ui-button ui-button-outline ui-button-sm" data-console-open>{{icon "terminal"}}<span>Console</span></button>
       {{end}}
     </div>
-    <div id="container-detail-uncertain" class="ui-notice ui-notice-warning mt-4" role="alert" hidden>
-      <div>Container action could not be confirmed. The displayed state may be stale; inspect the container before retrying. <a href="/containers/{{.Container.ID}}" class="underline">Reload details</a>.</div>
-    </div>
+  </header>
+  {{$k := containerClass .Container}}
+  <div class="ui-statusline">
+    <span id="container-state" role="status">{{template "ui/badge" (dict "Tone" $k.Tone "Label" $k.Label)}}</span>
+    <span id="container-status">{{.Container.Status}}</span>
+  </div>
+  <div id="container-detail-uncertain" class="ui-banner ui-banner-warn" role="alert" hidden>
+    <span class="ui-banner-title">Not confirmed</span>
+    <span class="ui-banner-text">Container action could not be confirmed. The displayed state may be stale; inspect the container before retrying. <a href="/containers/{{.Container.ID}}">Reload details</a>.</span>
   </div>
 
-  <div class="grid grid-cols-1 lg:grid-cols-2 gap-4">
-    <div class="ui-panel">
-      <div class="px-5 py-4 border-b border-line flex items-center justify-between">
-        <h2 class="font-semibold">Ports</h2>
-        <span class="ui-status ui-status-neutral ui-status-sm font-mono">{{len .Container.Ports}}</span>
-      </div>
-      <div class="px-5 py-4">
+  <div class="ui-meta">
+    <span><span class="ui-meta-l">Image</span>{{.Container.Image}}</span>
+    <span><span class="ui-meta-l">ID</span><span title="{{.Container.ID}}">{{shortID .Container.ID}}</span></span>
+    {{if .Container.Stack}}<span><span class="ui-meta-l">Stack</span><a href="/stacks/{{.Container.Stack}}">{{.Container.Stack}}</a></span>{{end}}
+    <span><span class="ui-meta-l">Health</span>{{containerHealth .Container}}</span>
+    <button type="button" class="ui-meta-toggle" aria-expanded="false" aria-controls="container-details" data-details-toggle>Details {{icon "chevron-down"}}</button>
+  </div>
+  <dl id="container-details" class="ui-details" hidden>
+    <div><dt>Container ID</dt><dd>{{.Container.ID}}</dd></div>
+    <div><dt>Reported state</dt><dd>{{.Container.State}}</dd></div>
+    <div><dt>Reported status</dt><dd>{{.Container.Status}}</dd></div>
+    <div><dt>Image</dt><dd>{{.Container.Image}}</dd></div>
+  </dl>
+
+  <div class="cd-grid">
+    <section class="cd-panel" aria-labelledby="container-ports-heading">
+      <header class="cd-panel-head"><h2 id="container-ports-heading">Ports</h2><span class="ui-section-count">{{len .Container.Ports}}</span></header>
+      <div class="cd-panel-body">
         {{if .Container.Ports}}
-        <div class="space-y-2">
-          {{range .Container.Ports}}
-          <div class="font-mono text-xs rounded bg-canvas/70 px-3 py-2 break-all">{{.}}</div>
-          {{end}}
-        </div>
+        <ul class="cd-list">{{range .Container.Ports}}<li>{{.}}</li>{{end}}</ul>
         {{else}}
-        <div class="text-sm text-dim">No published ports.</div>
+        <p class="cd-empty">No published ports.</p>
         {{end}}
       </div>
-    </div>
-
-    <div class="ui-panel">
-      <div class="px-5 py-4 border-b border-line flex items-center justify-between">
-        <h2 class="font-semibold">Labels</h2>
-        <span class="ui-status ui-status-neutral ui-status-sm font-mono">{{len .Container.Labels}}</span>
-      </div>
-      <div class="px-5 py-4 max-h-56 overflow-y-auto">
-        {{if .Container.Labels}}
-        <div class="space-y-2">
-          {{range $key, $value := .Container.Labels}}
-          <div class="grid grid-cols-2 gap-3 font-mono text-xs">
-            <div class="text-dim break-all">{{$key}}</div>
-            <div class="text-muted break-all">{{$value}}</div>
-          </div>
-          {{end}}
-        </div>
-        {{else}}
-        <div class="text-sm text-dim">No labels.</div>
-        {{end}}
-      </div>
-    </div>
-  </div>
-
-  <div class="grid grid-cols-1 lg:grid-cols-2 gap-4">
-    <section class="ui-panel p-5" aria-labelledby="container-networks-heading">
-      <h2 id="container-networks-heading" class="font-semibold mb-3">Network attachments</h2>
-      {{if eq .Container.Networks nil}}
-      <p class="text-sm text-dim">Network attachments unavailable.</p>
-      {{else if .Container.Networks}}
-      <ul class="space-y-2 font-mono text-xs break-all">
-        {{range .Container.Networks}}
-        <li><strong>{{.Name}}</strong>{{if .IPv4}} · IPv4 {{.IPv4}}{{end}}{{if .IPv6}} · IPv6 {{.IPv6}}{{end}}{{if not (or .IPv4 .IPv6)}} · No address reported{{end}}</li>
-        {{end}}
-      </ul>
-      {{else}}<p class="text-sm text-dim">No network attachments reported.</p>{{end}}
     </section>
-    <section class="ui-panel p-5" aria-labelledby="container-mounts-heading">
-      <h2 id="container-mounts-heading" class="font-semibold mb-3">Mount attachments</h2>
-      {{if eq .Container.Mounts nil}}
-      <p class="text-sm text-dim">Mount attachments unavailable.</p>
-      {{else if .Container.Mounts}}
-      <ul class="space-y-2 font-mono text-xs break-all">
-        {{range .Container.Mounts}}
-        <li><strong>{{.Destination}}</strong>{{if .Type}} · {{.Type}}{{end}}{{if .Volume}} · {{.Volume}}{{end}} · {{if .Writable}}Read/write{{else}}Read-only{{end}}</li>
+
+    <section class="cd-panel" aria-labelledby="container-labels-heading">
+      <header class="cd-panel-head"><h2 id="container-labels-heading">Labels</h2><span class="ui-section-count">{{len .Container.Labels}}</span></header>
+      <div class="cd-panel-body cd-scroll">
+        {{if .Container.Labels}}
+        <dl class="cd-pairs">{{range $key, $value := .Container.Labels}}<div><dt>{{$key}}</dt><dd>{{$value}}</dd></div>{{end}}</dl>
+        {{else}}
+        <p class="cd-empty">No labels.</p>
         {{end}}
-      </ul>
-      {{else}}<p class="text-sm text-dim">No mount attachments reported.</p>{{end}}
+      </div>
+    </section>
+
+    <section class="cd-panel" aria-labelledby="container-networks-heading">
+      <header class="cd-panel-head"><h2 id="container-networks-heading">Network attachments</h2></header>
+      <div class="cd-panel-body">
+        {{if eq .Container.Networks nil}}
+        <p class="cd-empty">Network attachments unavailable.</p>
+        {{else if .Container.Networks}}
+        <ul class="cd-list">
+          {{range .Container.Networks}}
+          <li><strong>{{.Name}}</strong>{{if .IPv4}} · IPv4 {{.IPv4}}{{end}}{{if .IPv6}} · IPv6 {{.IPv6}}{{end}}{{if not (or .IPv4 .IPv6)}} · No address reported{{end}}</li>
+          {{end}}
+        </ul>
+        {{else}}<p class="cd-empty">No network attachments reported.</p>{{end}}
+      </div>
+    </section>
+    <section class="cd-panel" aria-labelledby="container-mounts-heading">
+      <header class="cd-panel-head"><h2 id="container-mounts-heading">Mount attachments</h2></header>
+      <div class="cd-panel-body">
+        {{if eq .Container.Mounts nil}}
+        <p class="cd-empty">Mount attachments unavailable.</p>
+        {{else if .Container.Mounts}}
+        <ul class="cd-list">
+          {{range .Container.Mounts}}
+          <li><strong>{{.Destination}}</strong>{{if .Type}} · {{.Type}}{{end}}{{if .Volume}} · {{.Volume}}{{end}} · {{if .Writable}}Read/write{{else}}Read-only{{end}}</li>
+          {{end}}
+        </ul>
+        {{else}}<p class="cd-empty">No mount attachments reported.</p>{{end}}
+      </div>
     </section>
   </div>
 
@@ -148,12 +115,12 @@
   <link rel="stylesheet" href="/static/vendor/container-console.css">
   <dialog class="ui-dialog" data-console-dialog data-console-url="/web/containers/{{.Container.ID}}/console" aria-labelledby="console-heading" aria-describedby="console-warning">
     <section class="ui-dialog-panel ui-console-panel">
-      <h2 id="console-heading" class="font-semibold">Console: {{.Container.Name}}</h2>
-      <p id="console-warning" class="ui-notice ui-notice-warning mt-3">This opens an interactive shell inside the container. Commands can change its state. Closing the attachment does not stop commands already running.</p>
-      <div data-console-terminal class="overflow-x-auto mt-3" aria-label="Container terminal"></div>
-      <p data-console-status class="text-sm text-muted mt-3" role="status"></p>
+      <h2 id="console-heading" class="ui-dialog-title">Console: {{.Container.Name}}</h2>
+      <p id="console-warning" class="ui-banner ui-banner-warn">This opens an interactive shell inside the container. Commands can change its state. Closing the attachment does not stop commands already running.</p>
+      <div data-console-terminal class="cd-console-term" aria-label="Container terminal"></div>
+      <p data-console-status class="ui-dialog-text" role="status"></p>
       <div class="ui-dialog-actions">
-        <button type="button" class="ui-button ui-button-secondary" data-console-close>Close console</button>
+        <button type="button" class="ui-button ui-button-outline" data-console-close>Close console</button>
         <button type="button" class="ui-button ui-button-primary" data-console-start>Start console</button>
       </div>
     </section>
@@ -162,54 +129,43 @@
   {{end}}
 
   {{if .MetricsAvailable}}
-  <section id="container-metrics-panel" class="ui-panel p-5 space-y-3" aria-labelledby="container-metrics-heading">
-    <div class="flex flex-wrap items-center justify-between gap-2">
-      <h2 id="container-metrics-heading" class="font-semibold">Live resource usage</h2>
-      <button id="container-metrics-refresh" type="button" class="ui-button ui-button-secondary ui-button-sm"
-        hx-get="/web/containers/{{.Container.ID}}/metrics" hx-target="#container-metrics" hx-sync="#container-metrics:replace">Refresh metrics</button>
-    </div>
-    <div id="container-metrics" hx-get="/web/containers/{{.Container.ID}}/metrics" hx-trigger="stack-inventory" hx-swap="innerHTML" hx-sync="this:drop" hx-history="false">
-      <p class="text-sm text-muted" role="status">Metrics load when visible, or choose Refresh metrics.</p>
+  <section id="container-metrics-panel" class="cd-panel cd-wide" aria-labelledby="container-metrics-heading">
+    <header class="cd-panel-head">
+      <h2 id="container-metrics-heading">Live resource usage</h2>
+      <span class="ui-head-spacer"></span>
+      <button id="container-metrics-refresh" type="button" class="ui-button ui-button-outline ui-button-sm"
+        hx-get="/web/containers/{{.Container.ID}}/metrics" hx-target="#container-metrics" hx-sync="#container-metrics:replace">{{icon "refresh-cw"}}<span>Refresh metrics</span></button>
+    </header>
+    <div id="container-metrics" class="cd-panel-body" hx-get="/web/containers/{{.Container.ID}}/metrics" hx-trigger="stack-inventory" hx-swap="innerHTML" hx-sync="this:drop" hx-history="false">
+      <p class="cd-empty" role="status">Metrics load when visible, or choose Refresh metrics.</p>
     </div>
   </section>
   <script src="/static/live-updates.js" defer></script>
   {{end}}
 
   <!-- Logs -->
-  <div class="rounded-panel overflow-hidden shadow-sm" style="border: var(--border-width) solid var(--editor-border);">
-    <div class="terminal-header flex flex-wrap items-center justify-between gap-2 px-4 py-2">
-      <div class="flex items-center gap-2">
-        <span class="font-mono text-xs">logs — {{.Container.Name}}</span>
-        <span id="log-status" class="ui-status ui-status-queued ui-status-xs font-mono" role="status">connecting</span>
-      </div>
-      <div class="flex flex-wrap items-center gap-3">
-        <label class="flex items-center gap-1.5">
-          <span class="text-xs text-muted">filter</span>
-          <input id="log-filter" type="search" class="ui-input ui-input-xs font-mono" placeholder="Filter logs">
-        </label>
-        <label class="flex items-center gap-1.5 cursor-pointer">
-          <span class="text-xs text-muted">tail</span>
-          <select id="tail-select" class="ui-select ui-select-xs font-mono">
+  <section class="cd-panel cd-wide cd-logs" aria-labelledby="container-logs-heading">
+    <header class="cd-panel-head cd-logs-head">
+      <h2 id="container-logs-heading">Logs</h2>
+      <span id="log-status" class="ui-status ui-status-queued ui-status-xs" role="status">connecting</span>
+      <span class="ui-head-spacer"></span>
+      <div class="cd-log-tools">
+        <label class="cd-log-field"><span>filter</span><input id="log-filter" type="search" class="ui-input" placeholder="Filter logs"></label>
+        <label class="cd-log-field"><span>tail</span>
+          <select id="tail-select" class="ui-select">
             <option value="100" selected>100</option>
             <option value="500">500</option>
             <option value="1000">1000</option>
           </select>
         </label>
-        <label class="flex items-center gap-1.5 cursor-pointer">
-          <span class="text-xs text-muted">follow</span>
-          <input type="checkbox" class="ui-switch ui-switch-xs ui-switch-accent" id="follow-toggle" checked>
-        </label>
-        <button type="button" onclick="restartLogs()" class="touch-target text-xs text-muted hover:text-muted transition-colors">reload</button>
-        <button type="button" onclick="clearLogs()" class="touch-target text-xs text-muted hover:text-muted transition-colors">clear</button>
+        <label class="cd-log-field"><span>follow</span><input type="checkbox" class="ui-switch ui-switch-accent" id="follow-toggle" checked></label>
+        <button type="button" onclick="restartLogs()" class="cd-log-button">reload</button>
+        <button type="button" onclick="clearLogs()" class="cd-log-button">clear</button>
       </div>
-    </div>
-    <p id="log-retention" class="px-4 py-2 text-xs text-muted" role="status" hidden>Showing the most recent lines within the viewer limit. Earlier text was discarded.</p>
-    <div
-      id="log-container"
-      class="terminal h-[32rem] overflow-y-auto"
-    ></div>
-  </div>
-
+    </header>
+    <p id="log-retention" class="cd-log-note" role="status" hidden>Showing the most recent lines within the viewer limit. Earlier text was discarded.</p>
+    <div id="log-container" class="cd-log-body" aria-label="Container logs for {{.Container.Name}}" role="region" tabindex="0"></div>
+  </section>
 </div>
 
 <script>
@@ -230,7 +186,7 @@ let logSource = null;
 
 function setLogStatus(text, cls) {
   logStatus.textContent = text;
-  logStatus.className = 'ui-status ui-status-xs font-mono ' + cls;
+  logStatus.className = 'ui-status ui-status-xs ' + cls;
 }
 
 function appendLog(html) {
@@ -320,17 +276,11 @@ document.getElementById('container-state').addEventListener('htmx:afterSwap', ev
     document.getElementById('container-detail-uncertain').hidden = true;
   }
 });
+document.querySelector('[data-details-toggle]').addEventListener('click', event => {
+  const toggle = event.currentTarget;
+  const open = toggle.getAttribute('aria-expanded') !== 'true';
+  toggle.setAttribute('aria-expanded', String(open));
+  document.getElementById(toggle.getAttribute('aria-controls')).hidden = !open;
+});
 </script>
-{{end}}
-
-{{define "container-state-badge"}}
-{{if eq .State "running"}}
-<span class="ui-status ui-status-running ui-status-sm font-mono">running</span>
-{{else if eq .State "exited"}}
-<span class="ui-status ui-status-neutral ui-status-sm font-mono">exited</span>
-{{else if eq .State "paused"}}
-<span class="ui-status ui-status-warning ui-status-sm font-mono">paused</span>
-{{else}}
-<span class="ui-status ui-status-sm {{if or (eq .State "unknown") (eq .State "unreachable")}}ui-status-unknown{{else if or (eq .State "queued") (eq .State "pending")}}ui-status-queued{{else if eq .State "started"}}ui-status-running{{else}}ui-status-neutral{{end}} font-mono">{{.State}}</span>
-{{end}}
 {{end}}

@@ -7,6 +7,7 @@ import (
 	"net/http/httptest"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/umayr/brine/internal/agent"
 	"github.com/umayr/brine/internal/engine"
@@ -14,8 +15,14 @@ import (
 
 type imageListEngine struct {
 	engine.Engine
-	images []engine.ImageInfo
-	err    error
+	images       []engine.ImageInfo
+	err          error
+	containers   []engine.ContainerInfo
+	containerErr error
+}
+
+func (e imageListEngine) ListContainers(context.Context) ([]engine.ContainerInfo, error) {
+	return e.containers, e.containerErr
 }
 
 func (e imageListEngine) ListImages(context.Context) ([]engine.ImageInfo, error) {
@@ -52,7 +59,7 @@ func TestImageInventoryStates(t *testing.T) {
 		data any
 		want []string
 	}{
-		{"image-rows", []engine.ImageInfo{}, []string{"No images found.", "configured engine returned no images"}},
+		{"image-rows", imageRowsData{}, []string{"No images found.", "configured engine returned no images"}},
 		{"image-list-error", "engine <offline>", []string{"Inventory is unavailable", "engine &lt;offline&gt;", "Retry", "colspan=\"5\"", `hx-sync="#images-body:replace"`}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
@@ -64,6 +71,49 @@ func TestImageInventoryStates(t *testing.T) {
 				if !strings.Contains(out.String(), want) {
 					t.Errorf("missing %q in %s", want, out.String())
 				}
+			}
+		})
+	}
+}
+
+func TestImageRowsUsedBy(t *testing.T) {
+	images := []engine.ImageInfo{
+		{ID: "sha256:aaa", Tags: []string{"example/app:1", "example/app:latest"}, Created: time.Unix(0, 0)},
+		{ID: "sha256:bbb", Tags: []string{"example/idle:1"}, Created: time.Unix(0, 0)},
+		{ID: "sha256:ccc", Created: time.Unix(0, 0)},
+	}
+	containers := []engine.ContainerInfo{
+		{ID: "1", Name: "web-1", Image: "example/app:1", Stack: "shop"},
+		{ID: "2", Name: "web-2", Image: "example/app:latest", Stack: "shop"},
+		{ID: "3", Name: "scratch", Image: "sha256:ccc"},
+	}
+	for _, tc := range []struct {
+		name       string
+		containers []engine.ContainerInfo
+		err        error
+		want       []string
+		notWanted  []string
+	}{
+		{"matched by tag or ID, stacks deduplicated", containers, nil, []string{">shop<", "scratch", "unused"}, []string{"Unavailable"}},
+		{"unreadable containers never mean unused", nil, errors.New("down"), []string{"Unavailable"}, []string{"unused"}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			h := &Handler{agent: agent.NewLocalAgent(imageListEngine{images: images, containers: tc.containers, containerErr: tc.err}, nil)}
+			w := httptest.NewRecorder()
+			h.imageRows(w, httptest.NewRequest("GET", "/web/images", nil))
+			body := w.Body.String()
+			for _, want := range tc.want {
+				if !strings.Contains(body, want) {
+					t.Errorf("missing %q in %s", want, body)
+				}
+			}
+			for _, unwanted := range tc.notWanted {
+				if strings.Contains(body, unwanted) {
+					t.Errorf("unexpected %q in %s", unwanted, body)
+				}
+			}
+			if tc.err == nil && strings.Count(body, "shop") != 1 {
+				t.Errorf("stack listed %d times, want once", strings.Count(body, "shop"))
 			}
 		})
 	}
