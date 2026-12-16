@@ -83,8 +83,8 @@ type preflightCase struct {
 	// resolvesImages marks a check that runs after up has resolved every
 	// changing service's image, so the pending image is already local.
 	resolvesImages bool
-	onlyOn    string // engine that rejects this; the other skips
-	skip      string // why onlyOn's counterpart, or both engines, skip
+	onlyOn         string // engine that rejects this; the other skips
+	skip           string // why onlyOn's counterpart, or both engines, skip
 }
 
 // The image of the pending new service. No other fixture uses it, so a pull
