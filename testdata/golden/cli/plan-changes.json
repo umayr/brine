@@ -1,0 +1,87 @@
+{
+  "volumes": [
+    {
+      "name": "app_data",
+      "action": "create managed"
+    }
+  ],
+  "networks": [
+    {
+      "name": "edge",
+      "action": "reuse external"
+    }
+  ],
+  "hooks": [
+    {
+      "phase": "beforeUp",
+      "job": "migrate",
+      "services": [
+        "db"
+      ]
+    },
+    {
+      "phase": "beforeUp",
+      "job": "seed",
+      "services": [
+        "db"
+      ],
+      "manual": true
+    }
+  ],
+  "changes": [
+    {
+      "service": "api",
+      "kind": "restart",
+      "diffs": [
+        {
+          "field": "reason",
+          "before": "",
+          "after": "dependency db replacement"
+        }
+      ]
+    },
+    {
+      "service": "app_legacy",
+      "kind": "remove",
+      "diffs": []
+    },
+    {
+      "service": "db",
+      "kind": "recreate",
+      "diffs": [
+        {
+          "field": "env.PASSWORD",
+          "before": "[redacted]",
+          "after": "[redacted]"
+        },
+        {
+          "field": "image",
+          "before": "example/db:1",
+          "after": "example/db:2"
+        },
+        {
+          "field": "volume./var/lib/db",
+          "before": "",
+          "after": "volume:app_data:/var/lib/db"
+        }
+      ]
+    },
+    {
+      "service": "web",
+      "kind": "noop",
+      "diffs": null
+    },
+    {
+      "service": "worker",
+      "kind": "create",
+      "diffs": []
+    }
+  ],
+  "summary": {
+    "create": 1,
+    "recreate": 1,
+    "restart": 1,
+    "remove": 1,
+    "noop": 1
+  }
+}

@@ -1,0 +1,1 @@
+{"version":"brine.agent.read/1","requestId":"00000000000000000000000000000001","data":{"items":[{"id":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","name":"demo_web","stack":"demo","service":"web","state":"running","image":"example/web:1"}],"nextCursor":"synthetic-cursor","observedAt":"2026-01-01T00:00:00Z"}}
