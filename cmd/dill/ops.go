@@ -8,7 +8,6 @@ import (
 	"fmt"
 	"io"
 	"os"
-	"os/exec"
 	"strings"
 	"text/tabwriter"
 	"time"
@@ -523,12 +522,7 @@ func runTop(ctx context.Context, opts commandOptions, args []string) error {
 		return err
 	}
 	cmdArgs := append([]string{"top", containerID}, args[1:]...)
-	binary, cmdArgs := engineCommand(engine, cmdArgs...)
-	c := exec.CommandContext(ctx, binary, cmdArgs...)
-	c.Env = engineEnvironment(engine)
-	c.Stdout = os.Stdout
-	c.Stderr = os.Stderr
-	return c.Run()
+	return runEngineCLI(ctx, engine, nil, cmdArgs...)
 }
 
 func runCp(ctx context.Context, opts commandOptions, args []string) error {
@@ -568,10 +562,5 @@ func runCp(ctx context.Context, opts commandOptions, args []string) error {
 		rewritten[i] = id + ":" + path
 	}
 	cmdArgs := append([]string{"cp"}, rewritten...)
-	binary, cmdArgs := engineCommand(engine, cmdArgs...)
-	c := exec.CommandContext(ctx, binary, cmdArgs...)
-	c.Env = engineEnvironment(engine)
-	c.Stdout = os.Stdout
-	c.Stderr = os.Stderr
-	return c.Run()
+	return runEngineCLI(ctx, engine, nil, cmdArgs...)
 }

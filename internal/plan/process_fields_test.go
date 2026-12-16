@@ -157,6 +157,41 @@ func TestProcessFieldDriftPodmanForms(t *testing.T) {
 	}
 }
 
+// Known Podman comparison limits: its API reports no image variant, a log size
+// rounded to four digits, and no capability change for a drop of a non-default
+// one. None of them may recreate an unchanged container, and a declared change
+// is still seen through config_hash.
+func TestPodmanComparisonLimits(t *testing.T) {
+	declared := func() *config.Service {
+		size := int64(10 << 20)
+		return &config.Service{Image: "app:1", BaseDir: "/b", Platform: "linux/arm/v7", Logging: &config.Logging{Driver: "json-file", MaxSize: &size}}
+	}
+	for name, change := range map[string]func(*config.Service){
+		"unchanged":               func(*config.Service) {},
+		"image variant":           func(s *config.Service) { s.Platform = "linux/arm/v6" },
+		"log size below rounding": func(s *config.Service) { *s.Logging.MaxSize++ },
+		"non-default capability":  func(s *config.Service) { s.CapDrop = []string{"NET_RAW"} },
+	} {
+		t.Run(name, func(t *testing.T) {
+			// The container was created from declared() and is inspected as
+			// Podman reports it.
+			live := matching(t, declared())
+			live.Platform, live.LogOptions, live.LogDriver = "linux/arm", nil, "k8s-file"
+			live.LogSizeText = units.HumanSize(float64(10 << 20))
+			live.CapDropKnown, live.CapSets = true, &orchestrator.CapabilitySets{Bounding: []string{"CHOWN"}, Default: []string{"CHOWN"}}
+			svc := declared()
+			change(svc)
+			want := "config_hash"
+			if name == "unchanged" {
+				want = ""
+			}
+			if diffs, err := diffConfigs("app", svc, live, "", "stack"); err != nil || fieldNames(diffs) != want {
+				t.Fatalf("diffs = %+v, %v; want %q", diffs, err, want)
+			}
+		})
+	}
+}
+
 func TestTmpfsNoLongerReportedAsVolumeDrift(t *testing.T) {
 	// Podman does not list tmpfs mounts among the inspected mounts.
 	svc := &config.Service{Image: "app:1", BaseDir: "/b", Mounts: []json.RawMessage{json.RawMessage(`{"type":"tmpfs","target":"/tmp"}`)}}

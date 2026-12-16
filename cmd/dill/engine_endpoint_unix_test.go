@@ -15,6 +15,7 @@ import (
 	"strings"
 	"sync"
 	"sync/atomic"
+	"syscall"
 	"testing"
 	"time"
 
@@ -224,6 +225,52 @@ printf '%s\n' "$@" > "$TEST_ARGS"
 				if !strings.Contains(allPaths, suffix) {
 					t.Fatalf("missing %s request in %s", suffix, allPaths)
 				}
+			}
+		})
+	}
+}
+
+func TestEngineCLIIsStoppedWithDill(t *testing.T) {
+	for _, engine := range []string{"docker", "podman"} {
+		t.Run(engine, func(t *testing.T) {
+			dir := t.TempDir()
+			ready, stopped := filepath.Join(dir, "ready"), filepath.Join(dir, "stopped")
+			// The fake records the SIGTERM that SIGKILL would not let it see.
+			script := "#!/bin/sh\ntrap 'echo > " + stopped + "; exit 0' TERM\necho > " + ready + "\nwhile :; do sleep 0.05; done\n"
+			if err := os.WriteFile(filepath.Join(dir, engine), []byte(script), 0755); err != nil {
+				t.Fatal(err)
+			}
+			t.Setenv("PATH", dir+":"+os.Getenv("PATH"))
+			selected := fakeUnixEngine(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				w.Header().Set("Content-Type", "application/json")
+				w.Header().Set("API-Version", "1.43")
+				w.Header().Set("Libpod-API-Version", "5.0.0")
+				if strings.HasSuffix(r.URL.Path, "/containers/custom/json") {
+					fmt.Fprint(w, `{"Id":"immutable-id","Name":"/custom","Config":{"Image":"image","Labels":{"dill.managed":"true","dill.stack":"stack","dill.service":"app"}},"State":{"Running":true,"Status":"running"},"HostConfig":{},"NetworkSettings":{"Ports":{}}}`)
+				}
+			}))
+			oldLoader := configLoader
+			defer func() { configLoader = oldLoader }()
+			configLoader = func(context.Context, string) (*config.DillConfig, error) {
+				return &config.DillConfig{Name: "stack", Engine: engine, Services: map[string]*config.Service{"app": {Image: "image", ContainerName: "custom"}}}, nil
+			}
+			go func() {
+				for range 200 {
+					if _, err := os.Stat(ready); err == nil {
+						_ = syscall.Kill(os.Getpid(), syscall.SIGTERM)
+						return
+					}
+					time.Sleep(25 * time.Millisecond)
+				}
+			}()
+			_, _, err := captureCommand(t, "", func() error {
+				return run([]string{"--engine-socket", selected, "exec", "app", "true"})
+			})
+			if err == nil {
+				t.Fatal("a terminated exec succeeded")
+			}
+			if _, statErr := os.Stat(stopped); statErr != nil {
+				t.Fatalf("engine client was not sent SIGTERM: %v (%v)", statErr, err)
 			}
 		})
 	}

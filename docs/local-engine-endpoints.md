@@ -91,7 +91,9 @@ endpoints**, subprocess environment excludes `DOCKER_HOST`, `DOCKER_CONTEXT`,
 `PODMAN_SOCKET`, `CONTAINER_HOST`, `CONTAINER_CONNECTION`, and `CONTAINER_SSHKEY`.
 Other environment, including registry configuration, is preserved. Legacy remote
 adapter endpoints retain their previous subprocess environment/TLS behavior.
-Logs use the already selected SDK client. This is endpoint pinning, not a promise
+Logs use the already selected SDK client. SIGINT or SIGTERM sent to Dill is
+passed to the exec/top/cp subprocess as SIGTERM; see
+[Cancellation](capabilities.md#cancellation). This is endpoint pinning, not a promise
 that all existing lifecycle/data-plane commands have future ownership, policy,
 cancellation or structured-outcome semantics.
 
@@ -149,6 +151,12 @@ to retry automatically.
 - Existing protocol boundary/codec tests continue to assert strict compatibility,
   redaction, ordering and failure handling, with new socket-flag negative cases.
 
-These are fake-backed contract tests, not real Docker/Podman conformance or Brine
-integration tests. Cross-process contention/crash-recovery tests belong with the
+- `TestEngineCLIIsStoppedWithDill`: SIGTERM reaches the engine subprocess.
+- `TestDillEndpointSelection` and `TestDillCancelledCommands` (real Docker and
+  Podman): an explicit socket is used over conflicting ambient selectors, a
+  missing one never falls back, and cancelled `exec`, `logs`, `stop` and
+  `restart` leave the documented state.
+
+The tests before the last two are fake-backed contract tests, not real
+Docker/Podman conformance, and none is a Brine integration test. Cross-process contention/crash-recovery tests belong with the
 unimplemented locking/durable-outcome slice, not this endpoint selection change.

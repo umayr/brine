@@ -70,7 +70,7 @@ func TestPodmanSDKCannotReplayAmbiguousMutation(t *testing.T) {
 	}
 }
 func TestPodmanMetadataAndIdentityDenials(t *testing.T) {
-	for _, scenario := range []string{"missing", "rootless", "host", "storage", "peer", "layout"} {
+	for _, scenario := range []string{"missing", "rootless", "host", "storage", "peer", "layout", "podman4"} {
 		t.Run(scenario, func(t *testing.T) {
 			q := podmanQ(t)
 			host, root, security := q.Hostname, q.GraphRoot, `{"rootless":false}`
@@ -89,13 +89,21 @@ func TestPodmanMetadataAndIdentityDenials(t *testing.T) {
 			case "layout":
 				q.Layout = NativeDockerLayout
 			}
+			info := podmanInfo(host, root, security)
+			if scenario == "podman4" {
+				// The qualified (broker and checked) paths need Podman 5.
+				info = strings.Replace(info, `"APIVersion":"5.0.0"`, `"APIVersion":"4.9.3"`, 1)
+			}
 			var calls atomic.Int32
-			podmanServer(t, q, podmanInfo(host, root, security), &calls)
+			podmanServer(t, q, info, &calls)
 			ctx, cancel := bounded()
 			defer cancel()
 			if target, err := qualifyPodman(ctx, q, verify); err == nil {
 				target.Close()
 				t.Fatal("unqualified Podman accepted")
+			}
+			if calls.Load() != 0 {
+				t.Fatalf("mutation requests before rejection: %d", calls.Load())
 			}
 		})
 	}

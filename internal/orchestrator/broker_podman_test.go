@@ -2,7 +2,9 @@ package orchestrator
 
 import (
 	"context"
+	"errors"
 	"github.com/containers/podman/v5/pkg/bindings"
+	"github.com/umayr/dill/internal/brokersecret"
 	"net"
 	"net/http"
 	"net/http/httptest"
@@ -73,3 +75,10 @@ func TestQualifiedPodmanSDKContextUsesOnlyBoundClientAfterPing(t *testing.T) {
 type roundTripFunc func(*http.Request) (*http.Response, error)
 
 func (f roundTripFunc) RoundTrip(r *http.Request) (*http.Response, error) { return f(r) }
+
+func TestBoundPodmanContextNeedsPodman5(t *testing.T) {
+	// Rejected from the qualified version alone, before any connection.
+	if _, err := boundPodmanContext(context.Background(), "unix:///nonexistent", nil, "4.9.3"); !errors.Is(err, brokersecret.ErrUnsupported) {
+		t.Fatalf("err = %v", err)
+	}
+}
