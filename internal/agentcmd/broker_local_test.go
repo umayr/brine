@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"github.com/umayr/dill/internal/brokersecret"
 	"os"
 	"path/filepath"
@@ -52,6 +53,16 @@ func TestBrokerLocalJournalAndFenceUseDurableSameRequests(t *testing.T) {
 	if err != nil || !bytes.Contains(reply.Body, []byte("not-admitted")) {
 		t.Fatal("lost fence after CLI reopen", err)
 	}
+	// Using the staging root records this history there for reclamation.
+	if err := errors.Join(os.Mkdir(o.root, 0700), os.Mkdir(o.catalog, 0700)); err != nil {
+		t.Fatal(err)
+	}
+	o.action, o.stage = "snapshot", strings.Repeat("2", 32)
+	_, _ = runLocalBroker(context.Background(), o, nil) // no such stage
+	if registry, err := os.ReadFile(filepath.Join(o.root, ".journals")); err != nil || !bytes.Contains(registry, []byte(o.history)) {
+		t.Fatal("history not registered", err)
+	}
+	o.action = "status"
 	o.journal = strings.Repeat("f", 32)
 	if _, err = runLocalBroker(context.Background(), o, nil); err == nil {
 		t.Fatal("journal mismatch accepted")

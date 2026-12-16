@@ -46,18 +46,13 @@ func admit(ctx context.Context, rootfd int, root unix.Stat_t, s Snapshot, budget
 		}
 		budget.bytes -= n
 	}
-	limits := MaximumLimits()
 	return scanAdmissionDir(ctx, rootfd, ".", root, func(fd int, name string) error {
-		id, ok := strings.CutPrefix(name, "snapshot-")
-		if !ok {
-			id, ok = strings.CutPrefix(name, ".in-progress-")
+		if ok, err := registryEntry(fd, name, root); ok {
+			return err
 		}
-		if !ok || !validID(id) {
-			return ErrStagingInventory
-		}
-		st, err := admissionStat(fd, name, root)
-		if err != nil || st.Mode&unix.S_IFMT != unix.S_IFDIR {
-			return ErrStagingInventory
+		_, st, err := stageEntry(fd, name, root)
+		if err != nil {
+			return err
 		}
 		if budget.stages == 0 {
 			return ErrStagingCapacity
@@ -66,38 +61,77 @@ func admit(ctx context.Context, rootfd int, root unix.Stat_t, s Snapshot, budget
 
 		// A crash can leave a partial tree. Charge its observed bytes and a
 		// whole stage slot, whether or not a catalog record exists.
-		files, dirs := 0, 0
-		var walk func(int, string, unix.Stat_t, int) error
-		walk = func(parent int, dir string, want unix.Stat_t, depth int) error {
-			dirs++
-			if dirs > limits.Directories || depth >= limits.Depth {
-				return ErrStagingInventory
+		return walkStage(ctx, fd, name, root, st, func(st unix.Stat_t) error {
+			if st.Mode&unix.S_IFMT != unix.S_IFREG {
+				return nil
 			}
-			return scanAdmissionDir(ctx, parent, dir, want, func(fd int, name string) error {
-				st, err := admissionStat(fd, name, root)
-				if err != nil {
-					return err
-				}
-				switch st.Mode & unix.S_IFMT {
-				case unix.S_IFDIR:
-					return walk(fd, name, st, depth+1)
-				case unix.S_IFREG:
-					files++
-					if files > limits.Files || st.Nlink != 1 || st.Size < 0 {
-						return ErrStagingInventory
-					}
-					if st.Size > budget.bytes {
-						return ErrStagingCapacity
-					}
-					budget.bytes -= st.Size
-					return nil
-				default:
+			if st.Size > budget.bytes {
+				return ErrStagingCapacity
+			}
+			budget.bytes -= st.Size
+			return nil
+		})
+	})
+}
+
+// Stage directory name prefixes. A reclaiming tree was unreferenced when
+// reclamation renamed it and still occupies its slot until removal finishes.
+const (
+	publishedPrefix  = "snapshot-"
+	incompletePrefix = ".in-progress-"
+	reclaimingPrefix = ".reclaim-"
+)
+
+// stageEntry accepts only a private stage directory under a canonical name.
+func stageEntry(rootfd int, name string, root unix.Stat_t) (prefix string, st unix.Stat_t, err error) {
+	for _, p := range []string{publishedPrefix, incompletePrefix, reclaimingPrefix} {
+		id, ok := strings.CutPrefix(name, p)
+		if !ok || !validID(id) {
+			continue
+		}
+		st, err = admissionStat(rootfd, name, root)
+		if err != nil || st.Mode&unix.S_IFMT != unix.S_IFDIR {
+			break
+		}
+		return p, st, nil
+	}
+	return "", st, ErrStagingInventory
+}
+
+// walkStage visits the stage directory and every entry below it, refusing
+// anything a receiver could not have written.
+func walkStage(ctx context.Context, rootfd int, name string, root, stage unix.Stat_t, visit func(unix.Stat_t) error) error {
+	limits := MaximumLimits()
+	files, dirs := 0, 0
+	var walk func(int, string, unix.Stat_t, int) error
+	walk = func(parent int, dir string, want unix.Stat_t, depth int) error {
+		dirs++
+		if dirs > limits.Directories || depth >= limits.Depth {
+			return ErrStagingInventory
+		}
+		if err := visit(want); err != nil {
+			return err
+		}
+		return scanAdmissionDir(ctx, parent, dir, want, func(fd int, name string) error {
+			st, err := admissionStat(fd, name, root)
+			if err != nil {
+				return err
+			}
+			switch st.Mode & unix.S_IFMT {
+			case unix.S_IFDIR:
+				return walk(fd, name, st, depth+1)
+			case unix.S_IFREG:
+				files++
+				if files > limits.Files || st.Nlink != 1 || st.Size < 0 {
 					return ErrStagingInventory
 				}
-			})
-		}
-		return walk(fd, name, st, 0)
-	})
+				return visit(st)
+			default:
+				return ErrStagingInventory
+			}
+		})
+	}
+	return walk(rootfd, name, stage, 0)
 }
 
 func admissionStat(fd int, name string, root unix.Stat_t) (unix.Stat_t, error) {

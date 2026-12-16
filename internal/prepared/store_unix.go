@@ -3,6 +3,7 @@
 package prepared
 
 import (
+	"encoding/json"
 	"errors"
 	"io"
 	"os"
@@ -166,6 +167,50 @@ func (s *Store) Publish(r Record, now time.Time) (string, error) {
 	return id, nil
 }
 
+// Unexpired returns the records that could still be applied, for maintenance
+// of the stages they name. Any unreadable or invalid record is an error, even
+// an expired one.
+func (s *Store) Unexpired(now time.Time) ([]Record, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if !s.current() {
+		return nil, ErrStore
+	}
+	if _, err := s.scan(); err != nil {
+		return nil, err
+	}
+	fd, err := unix.Openat(int(s.dir.Fd()), ".", unix.O_RDONLY|unix.O_DIRECTORY|unix.O_CLOEXEC, 0)
+	if err != nil {
+		return nil, ErrStore
+	}
+	d := os.NewFile(uintptr(fd), "candidate scan")
+	defer d.Close()
+	names, err := d.Readdirnames(-1)
+	if err != nil && !errors.Is(err, io.EOF) {
+		return nil, ErrStore
+	}
+	var records []Record
+	for _, name := range names {
+		id := "sha256:" + strings.TrimSuffix(name, ".json")
+		body, err := s.read(id)
+		if err != nil {
+			return nil, err
+		}
+		var r Record
+		if json.Unmarshal(body, &r) != nil {
+			return nil, ErrRecord
+		}
+		// Validate as of issue time: expiry is the caller's question.
+		if r, err = DecodeRecord(body, id, r.IssuedAt); err != nil {
+			return nil, err
+		}
+		if now.Before(r.ExpiresAt) {
+			records = append(records, r)
+		}
+	}
+	return records, nil
+}
+
 func (s *Store) Read(id string, now time.Time) (Record, error) {
 	if !preflight.ValidDigest(id) {
 		return Record{}, ErrRecord
@@ -175,22 +220,31 @@ func (s *Store) Read(id string, now time.Time) (Record, error) {
 	if !s.current() {
 		return Record{}, ErrStore
 	}
+	body, err := s.read(id)
+	if err != nil {
+		return Record{}, err
+	}
+	return DecodeRecord(body, id, now)
+}
+
+// read returns the exact stored bytes for a digest. The caller holds s.mu.
+func (s *Store) read(id string) ([]byte, error) {
 	fd, err := unix.Openat(int(s.dir.Fd()), filename(id), unix.O_RDONLY|unix.O_NOFOLLOW|unix.O_NONBLOCK|unix.O_CLOEXEC, 0)
 	if err != nil {
-		return Record{}, ErrStore
+		return nil, ErrStore
 	}
 	f := os.NewFile(uintptr(fd), "candidate record")
 	defer f.Close()
 	var st unix.Stat_t
 	if unix.Fstat(fd, &st) != nil || !privateCandidate(st) {
-		return Record{}, ErrStore
+		return nil, ErrStore
 	}
 	body, err := io.ReadAll(io.LimitReader(f, MaxRecordBytes+1))
 	if err != nil || int64(len(body)) != st.Size || !s.current() {
-		return Record{}, ErrStore
+		return nil, ErrStore
 	}
 	if operation.Digest(RecordVersion+"\x00"+string(body)) != id {
-		return Record{}, ErrStore
+		return nil, ErrStore
 	}
-	return DecodeRecord(body, id, now)
+	return body, nil
 }

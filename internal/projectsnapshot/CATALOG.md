@@ -7,7 +7,8 @@ a trusted receiver has successfully published and durably synced the exact
 snapshot. Never register directories discovered by scanning: unregistered
 canonical stage names are UNKNOWN. Handle `ErrCatalogUnknown` as an ambiguous
 result, without retrying or removing any stage, temporary file, or record. No
-catalog operation deletes anything.
+catalog operation deletes anything; only operator reclamation (`Maintain`)
+removes the record of an unreferenced stage it is deleting.
 
 The two roots must already exist, be private, owned by the effective UID and
 separate. Both roots, ancestors and all same-UID processes are operator-trusted.

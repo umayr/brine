@@ -97,36 +97,55 @@ func inspectJournalStatus(path string) (journalStatusSummary, error) {
 }
 
 // Do not use openDeploymentHistory here: it can initialize, upgrade, compact,
-// or sync journal state. Hold a shared lock on the existing directory inode so
-// a cooperating agent cannot start writing while we read and validate it.
+// or sync journal state.
 func readOfflineDeploymentJournal(path string) (deploymentHistoryFile, int, error) {
+	file, size, release, err := holdOfflineDeploymentJournal(path)
+	if err != nil {
+		return deploymentHistoryFile{}, 0, err
+	}
+	release()
+	return file, size, nil
+}
+
+// holdOfflineDeploymentJournal reads under a shared lock on the existing
+// directory inode, so a cooperating agent cannot start writing until release.
+func holdOfflineDeploymentJournal(path string) (deploymentHistoryFile, int, func(), error) {
+	fail := func(err error) (deploymentHistoryFile, int, func(), error) {
+		return deploymentHistoryFile{}, 0, nil, err
+	}
 	if !filepath.IsAbs(path) || filepath.Clean(path) != path {
-		return deploymentHistoryFile{}, 0, errJournalStatusDir
+		return fail(errJournalStatusDir)
 	}
 	fd, err := unix.Open(path, unix.O_RDONLY|unix.O_DIRECTORY|unix.O_NOFOLLOW|unix.O_CLOEXEC, 0)
 	if err != nil {
-		return deploymentHistoryFile{}, 0, errJournalStatusDir
+		return fail(errJournalStatusDir)
 	}
-	defer unix.Close(fd)
+	held := false
+	defer func() {
+		if !held {
+			unix.Close(fd)
+		}
+	}()
 	var dir unix.Stat_t
 	if unix.Fstat(fd, &dir) != nil || dir.Mode&077 != 0 || int(dir.Uid) != os.Geteuid() {
-		return deploymentHistoryFile{}, 0, errJournalStatusDir
+		return fail(errJournalStatusDir)
 	}
 	if err := unix.Flock(fd, unix.LOCK_SH|unix.LOCK_NB); err != nil {
 		if errors.Is(err, unix.EWOULDBLOCK) || errors.Is(err, unix.EAGAIN) {
-			return deploymentHistoryFile{}, 0, errJournalStatusBusy
+			return fail(errJournalStatusBusy)
 		}
-		return deploymentHistoryFile{}, 0, errJournalStatusLock
+		return fail(errJournalStatusLock)
 	}
 	raw, err := readOfflineDeploymentJournalFile(fd)
 	if err != nil {
-		return deploymentHistoryFile{}, 0, err
+		return fail(err)
 	}
 	file, err := parseOfflineDeploymentJournal(raw)
 	if err != nil {
-		return deploymentHistoryFile{}, 0, err
+		return fail(err)
 	}
-	return file, len(raw), nil
+	held = true
+	return file, len(raw), func() { unix.Close(fd) }, nil
 }
 
 func readOfflineDeploymentJournalFile(dir int) ([]byte, error) {
@@ -167,7 +186,7 @@ func parseOfflineDeploymentJournal(raw []byte) (deploymentHistoryFile, error) {
 	dec := json.NewDecoder(bytes.NewReader(raw))
 	dec.DisallowUnknownFields()
 	if dec.Decode(&file) != nil || dec.Decode(new(any)) != io.EOF || file.Rows == nil || !preflight.ValidDigest(file.Target) ||
-		(file.Version != 1 && file.Version != 2 && file.Version != 3) || (file.Version == 1 && len(file.Rows) > legacyHistoryLimit) ||
+		file.Version < 1 || file.Version > 4 || (file.Version == 1 && len(file.Rows) > legacyHistoryLimit) ||
 		((file.Version >= 2 || file.Journal != "") && !validApplyID(file.Journal)) {
 		return deploymentHistoryFile{}, errJournalStatusInvalid
 	}
@@ -178,7 +197,14 @@ func parseOfflineDeploymentJournal(raw []byte) (deploymentHistoryFile, error) {
 
 	seen := make(map[string]bool, len(file.Rows))
 	latest := make(map[string]deploymentRecord)
+	consumed := make(map[string]bool)
 	for _, r := range file.Rows {
+		if r.CandidateDigest != "" {
+			if file.Version != 4 || consumed[r.CandidateDigest] || r.CandidatePrior != latest[r.Stack].RequestID {
+				return deploymentHistoryFile{}, errJournalStatusInvalid
+			}
+			consumed[r.CandidateDigest] = true
+		}
 		if (r.Broker != nil && file.Version < 3) || seen[r.RequestID] || !(validDeploymentRecord(r) || file.Version >= 2 && validCompactRecord(r)) ||
 			(r.Mode != "fence" && !allowedDeploymentMode(recordNextMode(latest[r.Stack]), r.Mode)) {
 			return deploymentHistoryFile{}, errJournalStatusInvalid
@@ -187,6 +213,9 @@ func parseOfflineDeploymentJournal(raw []byte) (deploymentHistoryFile, error) {
 		if !ignoresOwnership(r) {
 			latest[r.Stack] = r
 		}
+	}
+	if file.Version == 4 && len(consumed) == 0 {
+		return deploymentHistoryFile{}, errJournalStatusInvalid
 	}
 	keep := ownershipPayloads(file.Rows)
 	for _, r := range file.Rows {

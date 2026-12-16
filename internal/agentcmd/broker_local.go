@@ -263,6 +263,9 @@ func runLocalBroker(ctx context.Context, o localBrokerOptions, in io.Reader) (re
 				return reply, brokersecret.ErrUnavailable
 			}
 			defer stager.Close()
+			if err := registerJournal(o.root, o.history); err != nil {
+				return reply, brokersecret.ErrUnavailable
+			}
 			if o.action == "stage" || o.action == "snapshot" {
 				serve.API{Stager: stager}.ServeHTTP(response, request)
 			} else {
