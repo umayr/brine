@@ -93,7 +93,7 @@ func defaultStackPkl(engine string) string {
 	if engine == "" {
 		engine = "docker"
 	}
-	return fmt.Sprintf(`amends "package://pkg.ushd.ca/dill@0.22.0#/dill.pkl"
+	return fmt.Sprintf(`amends "package://pkg.ushd.ca/dill@0.23.0#/dill.pkl"
 
 config {
   name = "my-app"
