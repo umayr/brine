@@ -111,8 +111,8 @@ values. Sentinel tests: `cmd/dill/secret_sentinel_test.go`,
 | `dill.down-hooks-sha256`, `dill.secret-enabled`, broker labels | same, `secrets.go:11`, `broker_secrets.go:13-15` | no | hooks digest covers hook commands, not env |
 | user `labels` | same (`svc.Labels`) | operator's own values, by design | in the config hash |
 | `plan`/`diff` text and JSON | `plan/plan.go` (`diffConfigs` env loop), `plan/render.go` | no: every env value is `[redacted]` (empty stays empty; a key missing live shows `[unset]`), whatever the key name | `config_hash` diff prints the live label hash and the desired hash |
-| `dill config` | `cmd/dill/config.go` | yes, evaluated environment as written (documented dump) | no |
-| `validate`, CLI errors | `cmd/dill/misc.go`, `config/loader.go` | Pkl type errors quote the offending value and source line | no |
+| `dill config` | `cmd/dill/config.go` | no: every env value is `[redacted]` unless `--show-env`; other fields are printed as written | no |
+| `validate`, CLI errors | `cmd/dill/misc.go`, `config/loader.go` | a local Pkl type error can quote the offending value and source line (the agent and `operation` results replace it with fixed text) | no |
 | debug logs (`-v`..`-vvv`) | `internal/log/log.go`; 36 call sites | only through error text, as above; keys are on a reviewed list | no |
 | preflight input digest | `preflight/config_input.go:37`, `canonical.go:159-165` | no | **yes**: carries each service's desired config hash |
 | preflight live container digest | `preflight/live.go:90-99` | no | **yes**: covers the live environment and user labels directly |

@@ -1,6 +1,7 @@
 package logger
 
 import (
+	"io"
 	"os"
 	"regexp"
 	"strconv"
@@ -57,6 +58,9 @@ func Init(verbosity int) {
 		l.SetReportTimestamp(true)
 	}
 }
+
+// SetOutput redirects log lines; tests use it to assert what is never logged.
+func SetOutput(w io.Writer) { l.SetOutput(w) }
 
 var suppressed atomic.Int32
 

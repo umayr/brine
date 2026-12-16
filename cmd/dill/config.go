@@ -7,6 +7,8 @@ import (
 	"fmt"
 	"os"
 
+	"github.com/umayr/dill/internal/config"
+	"github.com/umayr/dill/internal/plan"
 	"gopkg.in/yaml.v3"
 )
 
@@ -14,6 +16,7 @@ func runConfig(ctx context.Context, opts commandOptions, args []string) error {
 	cfs := flag.NewFlagSet("config", flag.ContinueOnError)
 	addConfigFlags(cfs, &opts)
 	format := cfs.String("format", "json", "output format: json or yaml")
+	showEnv := cfs.Bool("show-env", false, "print environment values instead of [redacted]")
 	if err := cfs.Parse(args); err != nil {
 		return usageError{err.Error()}
 	}
@@ -27,6 +30,10 @@ func runConfig(ctx context.Context, opts commandOptions, args []string) error {
 	cfg, err := loadConfig(ctx, opts)
 	if err != nil {
 		return err
+	}
+
+	if !*showEnv {
+		redactEnvironment(cfg)
 	}
 
 	out, err := json.MarshalIndent(cfg, "", "  ")
@@ -50,4 +57,23 @@ func runConfig(ctx context.Context, opts commandOptions, args []string) error {
 
 	_, err = os.Stdout.Write(out)
 	return err
+}
+
+// redactEnvironment replaces every environment value in place, keeping keys.
+func redactEnvironment(cfg *config.DillConfig) {
+	redact := func(env map[string]string) {
+		for k, v := range env {
+			env[k] = plan.RedactValue(v)
+		}
+	}
+	for _, svc := range cfg.Services {
+		if svc != nil {
+			redact(svc.Environment)
+		}
+	}
+	for _, job := range cfg.Jobs {
+		if job != nil {
+			redact(job.Environment)
+		}
+	}
 }

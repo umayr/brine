@@ -230,6 +230,9 @@ func serveAgent(args []string, out, diagnostics io.Writer, combined bool, execut
 		if err := envs.check(); err != nil {
 			return err
 		}
+		if envs.def != "" && len(envs.stacks) != 0 {
+			fmt.Fprintln(diagnostics, "dill-agent: warning: --https-env-file is shared by every stack without its own --https-stack-env-file; keep only non-secret settings in it")
+		}
 	}
 	var previewExecutable string
 	if *previewState != "" || *previewPkl != "" {

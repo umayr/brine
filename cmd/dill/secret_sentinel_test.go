@@ -1,14 +1,17 @@
 package main
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
 
 	"github.com/umayr/dill/internal/config"
+	logger "github.com/umayr/dill/internal/log"
 	"github.com/umayr/dill/internal/orchestrator"
 )
 
@@ -17,8 +20,7 @@ import (
 // way the host agent receives it) and in the content of a file secret. The
 // offline commands must never print it. Log call sites are covered by
 // TestLoggerCallSitesCarryNoConfigurationValues in internal/log.
-// `dill config` is the documented exception for environment values: it dumps
-// the evaluated configuration, see TestConfigCommandDumpsEvaluatedEnvironment.
+// `dill config --show-env` is the only deliberate way to print them.
 const (
 	sentinelEnv  = "SENTINEL-ENV-6f1c0e52a9b3d874"
 	sentinelFile = "SENTINEL-FILE-91d2b7a4c05e3f68"
@@ -97,7 +99,10 @@ func assertNoSentinel(t *testing.T, what string, texts ...string) {
 func TestSentinelNeverReachesOfflineCommandOutput(t *testing.T) {
 	pkl, envFile := sentinelFixture(t)
 	for _, format := range []string{"text", "json"} {
-		for _, command := range []string{"validate", "plan", "diff"} {
+		for _, command := range []string{"validate", "plan", "diff", "config"} {
+			if command == "config" && format == "text" {
+				continue
+			}
 			t.Run(command+"/"+format, func(t *testing.T) {
 				unsetEngineSocket(t)
 				oldFactory := engineFactory
@@ -109,7 +114,7 @@ func TestSentinelNeverReachesOfflineCommandOutput(t *testing.T) {
 				t.Cleanup(func() { engineFactory = oldFactory })
 				args := []string{"-f", pkl, "--env-file", envFile, command, "--format", format}
 				out, errOut, err := captureCommand(t, "", func() error { return run(args) })
-				if command != "validate" && !strings.Contains(out, "env.DB_PASSWORD") {
+				if (command == "plan" || command == "diff") && !strings.Contains(out, "env.DB_PASSWORD") {
 					t.Fatalf("fixture did not plan a rotation (err=%v):\n%s", err, out)
 				}
 				assertNoSentinel(t, command+" "+format, out, errOut, errString(err))
@@ -182,17 +187,153 @@ func TestSentinelFileSecretNeverReachesOfflineCommandOutput(t *testing.T) {
 	}
 }
 
-// `config` prints the evaluated configuration, including environment values.
-// This pins that scope so a change is deliberate; the sentinel above is the
-// reason it is not run over the env fixture.
-func TestConfigCommandDumpsEvaluatedEnvironment(t *testing.T) {
+// `config` redacts every environment value in both formats; --show-env is the
+// explicit opt-in that prints them.
+func TestSentinelConfigCommandRedactsEnvironment(t *testing.T) {
 	pkl, envFile := sentinelFixture(t)
-	out, _, err := captureCommand(t, "", func() error {
-		return run([]string{"-f", pkl, "--env-file", envFile, "config"})
-	})
-	if err != nil || !strings.Contains(out, sentinelEnv) {
-		t.Fatalf("config no longer dumps evaluated environment values (err=%v):\n%s", err, out)
+	for _, format := range []string{"json", "yaml"} {
+		config := func(extra ...string) string {
+			args := append([]string{"-f", pkl, "--env-file", envFile, "config", "--format", format}, extra...)
+			out, errOut, err := captureCommand(t, "", func() error { return run(args) })
+			if err != nil || errOut != "" {
+				t.Fatalf("config: %v %s", err, errOut)
+			}
+			return out
+		}
+		out := config()
+		assertNoSentinel(t, "config "+format, out)
+		if !strings.Contains(out, "DB_PASSWORD") || !strings.Contains(out, "DATABASE_URL") || strings.Count(out, "[redacted]") != 2 {
+			t.Errorf("%s: want both keys redacted:\n%s", format, out)
+		}
+		if out := config("--show-env"); !strings.Contains(out, sentinelEnv) || strings.Contains(out, "[redacted]") {
+			t.Errorf("%s: --show-env must print values:\n%s", format, out)
+		}
 	}
+}
+
+func TestConfigCommandRedactsJobEnvironment(t *testing.T) {
+	cfg := testConfig()
+	cfg.Jobs = map[string]*config.Job{"init": {Image: "busybox", Environment: map[string]string{"TOKEN": sentinelEnv, "EMPTY": ""}}}
+	withTestRuntime(t, newFakeEngine(), cfg, func() {
+		out, _, err := captureCommand(t, "", func() error { return run([]string{"config"}) })
+		if err != nil || !strings.Contains(out, `"TOKEN": "[redacted]"`) || !strings.Contains(out, `"EMPTY": ""`) {
+			t.Fatalf("job env: %v\n%s", err, out)
+		}
+		assertNoSentinel(t, "config jobs", out)
+	})
+}
+
+// Debug logging at full verbosity across deploy, plan and diff.
+func TestSentinelNeverReachesLogs(t *testing.T) {
+	pkl, envFile := sentinelFixture(t)
+	var logs bytes.Buffer
+	logger.SetOutput(&logs)
+	logger.Init(4)
+	t.Cleanup(func() { logger.SetOutput(os.Stderr); logger.Init(0) })
+	for _, command := range []string{"up", "plan", "diff"} {
+		unsetEngineSocket(t)
+		oldFactory := engineFactory
+		engineFactory = func(context.Context, string, string) (orchestrator.Engine, error) { return newFakeEngine(), nil }
+		out, errOut, err := captureCommand(t, "", func() error {
+			return run([]string{"-f", pkl, "--env-file", envFile, command})
+		})
+		engineFactory = oldFactory
+		assertNoSentinel(t, command, out, errOut, errString(err), logs.String())
+	}
+	if logs.Len() == 0 {
+		t.Fatal("no log lines captured")
+	}
+}
+
+// Operation results carry Dill's fixed text only, even when the engine or Pkl
+// error holds the value. captureOperation fails on any "SENTINEL" in its output.
+func TestSentinelNeverReachesOperationResults(t *testing.T) {
+	pkl, _ := sentinelFixture(t)
+	t.Setenv("DILL_SENTINEL_DB_PASSWORD", sentinelEnv)
+	mistyped := mistypedPkl(t)
+	for _, tc := range []struct{ command, file, outcome string }{
+		{"validate", pkl, "succeeded"},
+		{"plan", pkl, "changes"},
+		{"diff", pkl, "changes"},
+		{"up", pkl, "succeeded"},
+		{"validate", mistyped, "failed"},
+		{"up", mistyped, "failed"},
+	} {
+		unsetEngineSocket(t)
+		oldFactory := engineFactory
+		engineFactory = func(context.Context, string, string) (orchestrator.Engine, error) { return newFakeEngine(), nil }
+		result, _, stderr := captureOperation(t, "", operationArgs(tc.command, "docker", "-f", tc.file))
+		engineFactory = oldFactory
+		if result.Outcome != tc.outcome || stderr != "" {
+			t.Errorf("%s: %+v %q", tc.command, result, stderr)
+		}
+	}
+	engine := &failingLifecycleEngine{fakeEngine: newFakeEngine(), failure: errors.New("engine said " + sentinelEnv)}
+	engine.statuses["app_app"] = &orchestrator.ContainerStatus{Name: "app_app", State: "exited"}
+	unsetEngineSocket(t)
+	oldFactory := engineFactory
+	t.Cleanup(func() { engineFactory = oldFactory })
+	engineFactory = func(context.Context, string, string) (orchestrator.Engine, error) { return engine, nil }
+	if result, _, _ := captureOperation(t, "", operationArgs("stop", "docker", "-f", pkl)); len(result.Errors) == 0 {
+		t.Errorf("want a failed stop: %+v", result)
+	}
+}
+
+// The preview the agent returns over HTTPS is this document.
+func TestSentinelNeverReachesPreview(t *testing.T) {
+	for _, action := range []string{"up", "start", "restart", "stop", "down"} {
+		f := newCoordinatedDocker(t, true)
+		cfg := syntheticConfig()
+		cfg.Services["web"].Environment = map[string]string{"DB_PASSWORD": sentinelEnv}
+		useSyntheticConfig(t, cfg)
+		var out bytes.Buffer
+		if err := runNamedPreview(context.Background(), namedPreviewArgs(f, action), &out); err != nil {
+			t.Fatalf("%s: %v %s", action, err, out.String())
+		}
+		assertNoSentinel(t, "preview "+action, out.String())
+	}
+}
+
+// A variable the stack's env file does not define stops the command before an
+// engine is opened, and the error names the variable.
+func TestMissingEnvVariableFailsBeforeEngine(t *testing.T) {
+	pkl, envFile := sentinelFixture(t)
+	if err := os.WriteFile(envFile, []byte("OTHER="+sentinelEnv+"\n"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("OTHER", "")
+	unsetEngineSocket(t)
+	oldFactory := engineFactory
+	t.Cleanup(func() { engineFactory = oldFactory })
+	engineFactory = func(context.Context, string, string) (orchestrator.Engine, error) {
+		t.Fatal("engine opened with a missing variable")
+		return nil, nil
+	}
+	for _, command := range []string{"up", "plan", "diff"} {
+		out, errOut, err := captureCommand(t, "", func() error {
+			return run([]string{"-f", pkl, "--env-file", envFile, command})
+		})
+		if err == nil || !strings.Contains(err.Error(), "DILL_SENTINEL_DB_PASSWORD") {
+			t.Fatalf("%s: %v", command, err)
+		}
+		assertNoSentinel(t, command, out, errOut, err.Error())
+	}
+}
+
+// mistypedPkl puts the operator value into a field of the wrong type, so Pkl's
+// own diagnostic quotes it.
+func mistypedPkl(t *testing.T) string {
+	t.Helper()
+	schema, err := filepath.Abs("../../dill.pkl")
+	if err != nil {
+		t.Fatal(err)
+	}
+	pkl := filepath.Join(t.TempDir(), "compose.pkl")
+	body := "amends \"" + schema + "\"\nconfig {\n  name = \"x\"\n  engine = \"docker\"\n  services { [\"app\"] { image = \"busybox\"\n restart = read(\"env:DILL_SENTINEL_DB_PASSWORD\") } }\n}\n"
+	if err := os.WriteFile(pkl, []byte(body), 0600); err != nil {
+		t.Fatal(err)
+	}
+	return pkl
 }
 
 // Known limit (class a): a Pkl type error quotes the offending value and its
@@ -203,15 +344,7 @@ func TestConfigCommandDumpsEvaluatedEnvironment(t *testing.T) {
 // docs/config-hash-policy.md; flip this test if the evaluator error is redacted.
 func TestEvaluatorTypeErrorQuotesOffendingValue(t *testing.T) {
 	_, envFile := sentinelFixture(t)
-	schema, err := filepath.Abs("../../dill.pkl")
-	if err != nil {
-		t.Fatal(err)
-	}
-	pkl := filepath.Join(t.TempDir(), "compose.pkl")
-	body := "amends \"" + schema + "\"\nconfig {\n  name = \"x\"\n  engine = \"docker\"\n  services { [\"app\"] { image = \"busybox\"\n restart = read(\"env:DILL_SENTINEL_DB_PASSWORD\") } }\n}\n"
-	if err := os.WriteFile(pkl, []byte(body), 0600); err != nil {
-		t.Fatal(err)
-	}
+	pkl := mistypedPkl(t)
 	out, _, err := captureCommand(t, "", func() error {
 		return run([]string{"-f", pkl, "--env-file", envFile, "validate", "--format", "json"})
 	})
