@@ -1,107 +1,175 @@
-for (const view of document.querySelectorAll('[data-inventory-view]')) {
-  const controls = view.querySelector('[data-inventory-controls]');
-  const body = document.getElementById(controls.dataset.inventoryControls);
-  const footer = view.querySelector('[data-inventory-result]');
-  const summary = footer.querySelector('[data-inventory-summary]');
-  const search = controls.querySelector('[data-inventory-search]');
-  const filter = controls.querySelector('[data-inventory-filter]');
-  const sort = controls.querySelector('[data-inventory-sort]');
-  const prev = footer.querySelector('[data-inventory-prev]');
-  const next = footer.querySelector('[data-inventory-next]');
-  const pageSize = 10;
-  const primaryStates = ['running', 'exited', 'paused'];
-  const engineOrder = new Map();
-  let page = 1;
-  function setPageButtons(previous, following) {
-    prev.setAttribute('aria-disabled', String(!previous));
-    next.setAttribute('aria-disabled', String(!following));
+// Containers and Images lists: one filter box, state chips, a column menu, a Live
+// indicator that follows the browser's live-update preference, and "Show N more"
+// past 50 rows. Rows arrive as HTMX partials into the tbody; this script only
+// filters, hides and counts them, never rewrites them.
+(function () {
+  const LIMIT = 50;
+  const LIVE_KEY = 'brine-live-updates';
+  const LIVE_INTERVALS = [5, 10, 30, 60];
+
+  function livePrefs() {
+    try {
+      const v = JSON.parse(localStorage.getItem(LIVE_KEY));
+      return {
+        enabled: typeof v?.enabled === 'boolean' ? v.enabled : true,
+        interval: LIVE_INTERVALS.includes(v?.interval) ? v.interval : 5,
+      };
+    } catch (_) { return { enabled: true, interval: 5 }; }
   }
 
-  function render(refreshOrder = false) {
-    const rows = Array.from(body.querySelectorAll('[data-inventory-row]'));
-    if (refreshOrder) engineOrder.clear();
-    rows.forEach(row => {
-      if (!engineOrder.has(row.id)) engineOrder.set(row.id, engineOrder.size);
-    });
-    if (!rows.length) {
-      const focus = document.activeElement;
-      if (controls.contains(focus) || footer.contains(focus)) {
-        const fallback = body.querySelector('button[hx-get]') || view.querySelector('h1');
-        fallback.focus();
+  function init(view) {
+    const controls = view.querySelector('[data-inventory-controls]');
+    const body = document.getElementById(controls.dataset.inventoryControls);
+    const footer = view.querySelector('[data-inventory-result]');
+    const summary = footer.querySelector('[data-inventory-summary]');
+    const more = footer.querySelector('[data-inventory-more]');
+    const search = controls.querySelector('[data-inventory-search]');
+    const chips = Array.from(controls.querySelectorAll('[data-chip]'));
+    const count = view.querySelector('[data-inventory-count]');
+    const table = body.closest('table');
+    let chip = 'all';
+    let expanded = false;
+
+    function render() {
+      const rows = Array.from(body.querySelectorAll('[data-inventory-row]'));
+      if (!rows.length) {
+        const focus = document.activeElement;
+        if (controls.contains(focus) || footer.contains(focus)) {
+          (body.querySelector('button[hx-get]') || view.querySelector('h1')).focus();
+        }
+        controls.hidden = footer.hidden = true;
+        summary.textContent = '';
+        if (count) count.textContent = '';
+        return;
       }
-      controls.hidden = footer.hidden = true;
-      summary.textContent = '';
-      setPageButtons(false, false);
-      return;
+      controls.hidden = footer.hidden = false;
+      if (count) count.textContent = String(rows.length);
+      for (const button of chips) {
+        const n = button.dataset.chip === 'all' ? rows.length : rows.filter(row => row.dataset.group === button.dataset.chip).length;
+        const label = button.querySelector('[data-chip-count]');
+        if (label.textContent !== String(n)) label.textContent = String(n);
+      }
+      const query = search.value.trim().toLowerCase();
+      const matches = rows.filter(row => {
+        if (chip !== 'all' && row.dataset.group !== chip) return false;
+        if (!query) return true;
+        const text = Array.from(row.cells).slice(0, -1).map(cell => cell.textContent).join(' ');
+        return text.toLowerCase().includes(query);
+      });
+      const shown = new Set(expanded ? matches : matches.slice(0, LIMIT));
+      rows.forEach(row => { row.hidden = !shown.has(row); });
+      const text = matches.length
+        ? `Showing ${shown.size} of ${matches.length}`
+        : 'No matching results. Change the search or filter.';
+      if (summary.textContent !== text) summary.textContent = text;
+      const hiddenCount = matches.length - shown.size;
+      more.hidden = hiddenCount <= 0;
+      more.textContent = `Show ${hiddenCount} more`;
     }
-    controls.hidden = footer.hidden = false;
 
-    const query = search.value.trim().toLowerCase();
-    const mode = sort.value;
-    const ordered = [...rows].sort((a, b) => {
-      let difference = 0;
-      if (mode === 'name' || mode === 'reverse') difference = a.dataset.name.localeCompare(b.dataset.name) * (mode === 'reverse' ? -1 : 1);
-      if (mode === 'newest' || mode === 'largest') difference = Number(b.dataset[mode]) - Number(a.dataset[mode]);
-      return difference || engineOrder.get(a.id) - engineOrder.get(b.id);
-    });
-    // Move only out-of-order rows; retain the nodes and their HTMX bindings.
-    let cursor = body.firstElementChild;
-    for (const row of ordered) {
-      if (row !== cursor) body.insertBefore(row, cursor);
-      cursor = row.nextElementSibling;
+    search.addEventListener('input', () => { expanded = false; render(); });
+    for (const button of chips) {
+      button.addEventListener('click', () => {
+        chip = button.dataset.chip;
+        expanded = false;
+        chips.forEach(other => other.setAttribute('aria-pressed', String(other === button)));
+        render();
+      });
     }
-    const matches = ordered.filter(row => {
-      const state = row.dataset.filter;
-      const selected = !filter.value || (filter.value === 'other' ? !primaryStates.includes(state) : state === filter.value);
-      const searchable = Array.from(row.cells).slice(0, -1).map(cell => cell.textContent).join(' ');
-      return selected && (!query || row.id.toLowerCase().includes(query) || searchable.toLowerCase().includes(query));
-    });
-    const pages = Math.max(1, Math.ceil(matches.length / pageSize));
-    page = Math.min(page, pages);
-    const offset = (page - 1) * pageSize;
-    const visible = matches.slice(offset, offset + pageSize);
-    const visibleRows = new Set(visible);
-    ordered.forEach(row => { row.hidden = !visibleRows.has(row); });
-    const message = matches.length
-      ? `Showing ${offset + 1}–${offset + visible.length} of ${matches.length} · Page ${page} of ${pages}`
-      : 'No matching results. Change the search or filter.';
-    if (summary.textContent !== message) summary.textContent = message;
-    setPageButtons(page > 1, page < pages);
-  }
+    more.addEventListener('click', () => { expanded = true; render(); search.focus({ preventScroll: true }); });
 
-  function resetPage() { page = 1; render(); }
-  search.addEventListener('input', resetPage);
-  filter.addEventListener('change', resetPage);
-  sort.addEventListener('change', resetPage);
-  function turnPage(delta, trigger) {
-    if (trigger.getAttribute('aria-disabled') === 'true') return;
-    page += delta;
+    // Do not replace rows during background polling while someone is operating them
+    // with the keyboard. Explicit retries and actions still run normally.
+    body.addEventListener('htmx:beforeRequest', event => {
+      if (event.detail.elt === body && body.id === 'containers-body' && body.contains(document.activeElement)) event.preventDefault();
+    });
+    let actionFocus;
+    body.addEventListener('htmx:beforeSwap', event => {
+      const row = event.detail.target;
+      if (row === body && event.detail.requestConfig?.elt === body && body.contains(document.activeElement)) {
+        event.detail.shouldSwap = false;
+      } else if (row.matches('[data-inventory-row]') && row.contains(document.activeElement)) {
+        actionFocus = row.id;
+      }
+    });
+    document.body.addEventListener('htmx:afterSwap', event => {
+      if (!actionFocus || event.detail.target?.id !== actionFocus) return;
+      const row = document.getElementById(actionFocus);
+      actionFocus = undefined;
+      row?.cells[0]?.querySelector('a')?.focus({ preventScroll: true });
+    });
+    new MutationObserver(render).observe(body, { childList: true });
+    body.addEventListener('htmx:afterSwap', event => { if (event.detail.target === body) render(); });
+
+    // A row opens its detail page when clicked anywhere but on a control.
+    body.addEventListener('click', event => {
+      if (event.target.closest('a, button, input, label, summary, select')) return;
+      const href = event.target.closest('[data-href]')?.dataset.href;
+      if (href) location.assign(href);
+    });
+
+    initColumns(view, table);
+    initLive(view, body);
     render();
   }
-  prev.addEventListener('click', () => turnPage(-1, prev));
-  next.addEventListener('click', () => turnPage(1, next));
 
-  // Do not replace rows during background polling while someone is operating
-  // them with the keyboard. Explicit retries and actions still run normally.
-  body.addEventListener('htmx:beforeRequest', event => {
-    if (event.detail.elt === body && body.id === 'containers-body' && body.contains(document.activeElement)) event.preventDefault();
-  });
-  let actionFocus;
-  body.addEventListener('htmx:beforeSwap', event => {
-    const row = event.detail.target;
-    if (row === body && event.detail.requestConfig?.elt === body && body.contains(document.activeElement)) {
-      event.detail.shouldSwap = false;
-    } else if (row.matches('[data-inventory-row]') && row.contains(document.activeElement)) {
-      actionFocus = row.id;
+  function initColumns(view, table) {
+    const menu = view.querySelector('[data-columns]');
+    if (!menu) return;
+    const key = `brine-columns-${menu.dataset.columns}`;
+    const boxes = Array.from(menu.querySelectorAll('[data-col-toggle]'));
+    let saved = {};
+    try { saved = JSON.parse(localStorage.getItem(key)) || {}; } catch (_) { /* defaults */ }
+    for (const box of boxes) if (typeof saved[box.dataset.colToggle] === 'boolean') box.checked = saved[box.dataset.colToggle];
+    function apply() {
+      table.dataset.hide = boxes.filter(box => !box.checked).map(box => box.dataset.colToggle).join(' ');
     }
-  });
-  document.body.addEventListener('htmx:afterSwap', event => {
-    if (!actionFocus || event.detail.target?.id !== actionFocus) return;
-    const row = document.getElementById(actionFocus);
-    actionFocus = undefined;
-    row?.cells[0]?.querySelector('a')?.focus({ preventScroll: true });
-  });
-  new MutationObserver(() => render()).observe(body, { childList: true });
-  body.addEventListener('htmx:afterSwap', event => { if (event.detail.target === body) render(true); });
-  render(true);
-}
+    apply();
+    for (const box of boxes) {
+      box.addEventListener('change', () => {
+        apply();
+        try { localStorage.setItem(key, JSON.stringify(Object.fromEntries(boxes.map(b => [b.dataset.colToggle, b.checked])))); } catch (_) { /* this tab only */ }
+      });
+    }
+    menu.addEventListener('keydown', event => {
+      if (event.key === 'Escape' && menu.open) {
+        event.stopPropagation();
+        menu.open = false;
+        menu.querySelector('summary').focus();
+      }
+    });
+    document.addEventListener('click', event => { if (menu.open && !menu.contains(event.target)) menu.open = false; });
+  }
+
+  // The Live button shows the browser's preference and refreshes on request. Polling
+  // follows that preference and pauses while the tab is hidden, a dialog is open, or
+  // focus is inside the rows.
+  function initLive(view, body) {
+    const button = view.querySelector('[data-live]');
+    if (!button) return;
+    const label = button.querySelector('[data-live-label]');
+    let timer = 0;
+    function refresh() { window.htmx?.trigger(body, 'inventory-refresh'); }
+    function schedule() {
+      clearTimeout(timer);
+      timer = 0;
+      const prefs = livePrefs();
+      const text = prefs.enabled ? `Live · ${prefs.interval}s` : 'Refresh';
+      if (label.textContent !== text) label.textContent = text;
+      button.toggleAttribute('data-off', !prefs.enabled);
+      button.title = prefs.enabled ? `Refreshes every ${prefs.interval}s while visible. Refresh now` : 'Live updates are off (Settings). Refresh now';
+      if (!prefs.enabled) return;
+      timer = setTimeout(() => {
+        if (document.visibilityState === 'visible' && !document.querySelector('dialog[open]')) refresh();
+        schedule();
+      }, prefs.interval * 1000);
+    }
+    button.addEventListener('click', refresh);
+    window.addEventListener('storage', event => { if (event.key === LIVE_KEY || event.key === null) schedule(); });
+    schedule();
+  }
+
+  function start() { document.querySelectorAll('[data-inventory-view]').forEach(init); }
+  if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', start, { once: true });
+  else start();
+})();

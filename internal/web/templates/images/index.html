@@ -4,13 +4,17 @@
 {{define "header"}}Images{{end}}
 
 {{define "content"}}
-<div class="index-page space-y-4" data-inventory-view>
-  <div class="index-heading"><div><span class="section-code">03 / RUNTIME</span><h1 id="image-inventory-title" tabindex="-1">Images</h1><p>Images available to the configured container engine.</p></div><button class="ui-button ui-button-primary" data-palette-action="Pull image" onclick="document.getElementById('pull-modal').showModal()">Pull image</button></div>
+<div class="inv" data-inventory-view="images">
+  <header class="ui-head">
+    <h1 id="image-inventory-title" class="ui-head-title" tabindex="-1">Images<span class="ui-head-count" data-inventory-count aria-hidden="true"></span></h1>
+    <span class="ui-head-spacer"></span>
+    <button type="button" class="ui-button ui-button-outline" aria-label="Pull image" data-palette-action="Pull image" onclick="document.getElementById('pull-modal').showModal()">{{icon "download"}}<span>Pull</span></button>
+  </header>
 
   <!-- Pull modal -->
   <dialog id="pull-modal" class="ui-dialog" aria-labelledby="pull-modal-title" onclose="clearPullCredentials()">
     <div class="ui-dialog-panel">
-      <h3 id="pull-modal-title" class="font-bold text-lg mb-4">Pull image</h3>
+      <h3 id="pull-modal-title" class="ui-dialog-title">Pull image</h3>
       <form method="post" action="/web/images/pull" autocomplete="off"
         hx-post="/web/images/pull"
         hx-target="#pull-output"
@@ -26,15 +30,15 @@
       >
         <div class="ui-field">
           <label class="ui-label" for="pull-ref"><span class="ui-label-text">Image reference</span></label>
-          <input id="pull-ref" type="text" name="ref" class="ui-input font-mono" placeholder="nginx:alpine" required>
+          <input id="pull-ref" type="text" name="ref" class="ui-input" placeholder="nginx:alpine" required>
         </div>
         {{if .CSRF}}
-        <details class="my-3">
+        <details class="inv-pull-creds">
           <summary>Private registry credentials</summary>
-          <p class="text-sm text-muted mb-3">Optional, for this pull only. Use a trusted registry host matching the image reference. Credentials go to the configured engine and are not saved by Brine.</p>
+          <p class="ui-dialog-text">Optional, for this pull only. Use a trusted registry host matching the image reference. Credentials go to the configured engine and are not saved by Brine.</p>
           <div class="ui-field">
             <label class="ui-label" for="pull-registry"><span class="ui-label-text">Registry host</span></label>
-            <input id="pull-registry" type="text" name="registry" class="ui-input font-mono" placeholder="registry.example.com:443" maxlength="259" spellcheck="false">
+            <input id="pull-registry" type="text" name="registry" class="ui-input" placeholder="registry.example.com:443" maxlength="259" spellcheck="false">
           </div>
           <div class="ui-field">
             <label class="ui-label" for="pull-registry-user"><span class="ui-label-text">Registry username</span></label>
@@ -51,62 +55,53 @@
           <button id="pull-submit" type="submit" class="ui-button ui-button-primary">Pull</button>
         </div>
       </form>
-      <div id="pull-output" class="mt-3 font-mono text-xs max-h-40 overflow-y-auto" role="status"></div>
+      <div id="pull-output" class="inv-pull-output" role="status"></div>
     </div>
     <form method="dialog" class="ui-dialog-backdrop"><button tabindex="-1" aria-label="Close dialog">close</button></form>
   </dialog>
 
-  <div id="image-action-uncertain" class="ui-notice ui-notice-warning" role="alert" hidden>
-    <div>Image removal could not be confirmed. Inventory may be stale; refresh and inspect before retrying.
-      <button class="ui-button ui-button-ghost ui-button-sm" hx-get="/web/images" hx-target="#images-body" hx-swap="innerHTML" hx-sync="#images-body:replace">Refresh images</button>
-    </div>
+  <div id="image-action-uncertain" class="ui-banner ui-banner-warn" role="alert" hidden>
+    <span class="ui-banner-title">Not confirmed</span>
+    <span class="ui-banner-text">Image removal could not be confirmed. Inventory may be stale; refresh and inspect before retrying.</span>
+    <button type="button" class="ui-button ui-button-outline ui-button-sm" hx-get="/web/images" hx-target="#images-body" hx-swap="innerHTML" hx-sync="#images-body:replace">Refresh images</button>
   </div>
 
-  <div class="desk-inventory-controls" data-inventory-controls="images-body" hidden>
-    <label>Search images<input class="ui-input" type="search" data-inventory-search data-filter placeholder="Search images"></label>
-    <label>Filter<select class="ui-input" data-inventory-filter><option value="">All</option><option value="tagged">Tagged</option><option value="untagged">Untagged</option></select></label>
-    <label>Sort<select class="ui-input" data-inventory-sort><option value="">Engine order</option><option value="name">Name A–Z</option><option value="reverse">Name Z–A</option><option value="newest">Newest first</option><option value="largest">Largest first</option></select></label>
+  <div class="ui-toolbar" data-inventory-controls="images-body" hidden>
+    <label class="ui-filter">{{icon "search"}}<span class="sr-only">Search images</span><input type="search" data-inventory-search data-filter placeholder="Filter images" autocomplete="off">{{template "ui/kbd" "/"}}</label>
   </div>
-  <!-- Images table -->
-  <div class="index-table">
-    <p class="image-table-hint">Scroll horizontally to see all columns and actions.</p>
-    <div class="image-table-scroll" role="region" aria-label="Images table, scroll horizontally for all columns and actions" tabindex="0">
-      <table class="ui-table image-table" aria-labelledby="image-inventory-title">
-        <thead>
-          <tr>
-            <th>ID</th>
-            <th>Tags</th>
-            <th>Size</th>
-            <th>Created</th>
-            <th class="text-right">Actions</th>
-          </tr>
-        </thead>
-        <tbody
-          id="images-body"
-          hx-get="/web/images"
-          hx-trigger="load, refresh-images"
-          hx-swap="innerHTML"
-          hx-sync="#images-body:replace"
-          hx-on::send-error="this.innerHTML = document.getElementById('images-request-error').innerHTML; htmx.process(this.querySelector('button'))"
-          hx-on::response-error="this.innerHTML = document.getElementById('images-request-error').innerHTML; htmx.process(this.querySelector('button'))"
-        >
-          <tr>
-            <td colspan="5" class="text-center py-8 text-dim">
-              <span class="ui-spinner ui-spinner-sm" aria-hidden="true"></span>
-              <span role="status">Loading images…</span>
-            </td>
-          </tr>
-        </tbody>
-      </table>
-    </div>
-  </div>
-  <div class="desk-inventory-footer" data-inventory-result hidden>
+  <table class="ui-table ui-table-cards inv-table" aria-labelledby="image-inventory-title">
+    <thead>
+      <tr>
+        <th>Image</th>
+        <th>Used by</th>
+        <th>Size</th>
+        <th>Created</th>
+        <th class="ui-cell-right"><span class="sr-only">Actions</span></th>
+      </tr>
+    </thead>
+    <tbody
+      id="images-body"
+      hx-get="/web/images"
+      hx-trigger="load, refresh-images"
+      hx-swap="innerHTML"
+      hx-sync="#images-body:replace"
+      hx-on::send-error="this.innerHTML = document.getElementById('images-request-error').innerHTML; htmx.process(this.querySelector('button'))"
+      hx-on::response-error="this.innerHTML = document.getElementById('images-request-error').innerHTML; htmx.process(this.querySelector('button'))"
+    >
+      <tr>
+        <td colspan="5" class="ui-table-empty">
+          <span class="ui-spinner ui-spinner-sm" aria-hidden="true"></span>
+          <span role="status">Loading images…</span>
+        </td>
+      </tr>
+    </tbody>
+  </table>
+  <div class="inv-foot" data-inventory-result hidden>
     <p role="status" data-inventory-summary></p>
-    <nav aria-label="Image pagination"><button type="button" class="ui-button ui-button-outline" data-inventory-prev>Previous</button><button type="button" class="ui-button ui-button-outline" data-inventory-next>Next</button></nav>
+    <button type="button" class="ui-button ui-button-outline ui-button-sm" data-inventory-more hidden>Show more</button>
   </div>
-  <template id="images-loading"><tr><td colspan="5" class="text-center py-8 text-dim"><span class="ui-spinner ui-spinner-sm" aria-hidden="true"></span> <span role="status">Loading images…</span></td></tr></template>
-  <template id="images-request-error"><tr><td colspan="5" class="py-8 text-center"><div role="alert" class="text-error">Images could not be loaded. Inventory is unavailable.</div><button class="ui-button ui-button-ghost ui-button-sm mt-2" hx-get="/web/images" hx-target="#images-body" hx-swap="innerHTML" hx-sync="#images-body:replace">Retry</button></td></tr></template>
-
+  <template id="images-loading"><tr><td colspan="5" class="ui-table-empty"><span class="ui-spinner ui-spinner-sm" aria-hidden="true"></span> <span role="status">Loading images…</span></td></tr></template>
+  <template id="images-request-error"><tr><td colspan="5" class="ui-table-empty"><div role="alert" class="inv-error">Images could not be loaded. Inventory is unavailable.</div><button type="button" class="ui-button ui-button-outline ui-button-sm" hx-get="/web/images" hx-target="#images-body" hx-swap="innerHTML" hx-sync="#images-body:replace">Retry</button></td></tr></template>
 </div>
 <script>
 function clearPullCredentials() {

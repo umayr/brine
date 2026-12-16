@@ -17,7 +17,7 @@ for (const theme of ['light', 'dark']) {
         await expect(page.locator('main')).toBeVisible();
         if (name === 'overview') {
           await expect(page.getByRole('region', { name: 'Needs attention' })).toContainText('jellyfin');
-          await expect(page.getByRole('region', { name: 'Inventory' })).toContainText('03 / 04');
+          await expect(page.getByRole('navigation', { name: 'Inventory summary' })).toContainText('3/4 containers running');
         }
         if (name === 'containers') await expect(page.locator('#containers-body')).toContainText('grafana');
         if (name === 'images') await expect(page.locator('#images-body')).toContainText('grafana/grafana');

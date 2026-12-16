@@ -112,33 +112,33 @@ func TestDashboardAvailability(t *testing.T) {
 	}{
 		{
 			name:      "empty is not unavailable",
-			want:      []string{"No issues flagged", ">00</strong>", ">00 / 00</strong>", "Last observed", "<dt>Containers</dt>"},
-			notWanted: []string{"Inventory unavailable"},
+			want:      []string{"All clear", "<b>0</b> stacks", "<b>0/0</b> containers running", "<b>0</b> images", "No stacks yet"},
+			notWanted: []string{"Inventory unavailable", "need attention"},
 		},
 		{
 			name: "managed stopped container is shown as an observed state", populated: true,
-			want:      []string{"Container exited", "stopped-container", "/containers/stopped-id", ">00 / 01</strong>"},
-			notWanted: []string{"Inventory unavailable", "No issues flagged"},
+			want:      []string{"1 needs attention", "example-stack", "Not running", "stopped-container: Exited (0) 2 hours ago", `href="/stacks/example-stack"`, "<b>0/1</b> containers running"},
+			notWanted: []string{"Inventory unavailable", "All clear", "No stacks yet"},
 		},
 		{
 			name: "stack failure is independent", stackErr: unavailable,
-			want:      []string{"Open Stacks: Stacks", ">00 / 00</strong>", "<dt>Containers</dt>"},
-			notWanted: []string{"<dt>Stacks</dt>", "Open Containers: Containers"},
+			want:      []string{"Inventory unavailable", `aria-label="Open: Stacks Inventory unavailable"`, "<b>—</b> stacks", "<b>0/0</b> containers running"},
+			notWanted: []string{"All clear", "No stacks yet", "<b>—</b> containers", "<b>—</b> images"},
 		},
 		{
 			name: "container failure is independent", containerErr: unavailable,
-			want:      []string{"Open Containers: Containers", "<dt>Stacks</dt>", "<dt>Images</dt>"},
-			notWanted: []string{"<dt>Containers</dt>", ">00 / 00</strong>"},
+			want:      []string{`aria-label="Open: Containers Inventory unavailable"`, "<b>0</b> stacks", "<b>—</b> containers", "<b>0</b> images"},
+			notWanted: []string{"All clear", "<b>—</b> stacks", "<b>—</b> images"},
 		},
 		{
 			name: "image failure is independent", imageErr: unavailable,
-			want:      []string{"Open Images: Images", "<dt>Stacks</dt>", "<dt>Containers</dt>"},
-			notWanted: []string{"<dt>Images</dt>", "Open Containers: Containers"},
+			want:      []string{`aria-label="Open: Images Inventory unavailable"`, "<b>0</b> stacks", "<b>0/0</b> containers running", "<b>—</b> images"},
+			notWanted: []string{"All clear", "<b>—</b> stacks", "<b>—</b> containers"},
 		},
 		{
 			name: "all unavailable", stackErr: unavailable, containerErr: unavailable, imageErr: unavailable,
-			want:      []string{"No current observations", "Open Stacks: Stacks", "Open Containers: Containers", "Open Images: Images"},
-			notWanted: []string{"<time datetime=", ">00 / 00</strong>"},
+			want:      []string{"3 need attention", "<b>3</b> failing", "<b>—</b> stacks", "<b>—</b> containers", "<b>—</b> images"},
+			notWanted: []string{"All clear", "No stacks yet", "0/0"},
 		},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
@@ -146,7 +146,7 @@ func TestDashboardAvailability(t *testing.T) {
 			eng := dashboardEngine{containerErr: tc.containerErr, imageErr: tc.imageErr}
 			if tc.populated {
 				st.stacks = []*store.Stack{{Name: "example-stack"}}
-				eng.containers = []engine.ContainerInfo{{ID: "stopped-id", Name: "stopped-container", State: "exited", Stack: "example-stack"}}
+				eng.containers = []engine.ContainerInfo{{ID: "stopped-id", Name: "stopped-container", State: "exited", Status: "Exited (0) 2 hours ago", Stack: "example-stack"}}
 			}
 			h := &Handler{store: st, agent: agent.NewLocalAgent(eng, nil)}
 			response := httptest.NewRecorder()

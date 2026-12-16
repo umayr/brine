@@ -4,8 +4,7 @@ const baseURL = process.env.BRINE_FIXTURE_BASE_URL;
 test('the populated Containers inventory table is named from its heading', async ({ page }) => {
   await page.goto(new URL('/containers', baseURL).href);
   await expect(page.getByRole('heading', { name: 'Containers', exact: true })).toBeVisible();
-  const region = page.getByRole('region', { name: 'Containers table, scroll horizontally for all columns and actions' });
-  const table = region.getByRole('table');
+  const table = page.getByRole('table', { name: 'Containers' });
   await expect(table.getByRole('link', { name: 'grafana', exact: true })).toBeVisible();
   await expect(table).toHaveAccessibleName('Containers');
 });
@@ -40,7 +39,7 @@ test('container inventory loading, empty, request failure and retry', async ({ p
   await page.route('**/web/containers', async route => {
     if (++requests === 1) {
       await pending;
-      return route.fulfill({ status: 200, contentType: 'text/html', body: '<tr><td colspan="7">No containers found.</td></tr>' });
+      return route.fulfill({ status: 200, contentType: 'text/html', body: '<tr><td colspan="9">No containers found.</td></tr>' });
     }
     if (requests === 2) return route.abort();
     return route.continue();
@@ -51,7 +50,7 @@ test('container inventory loading, empty, request failure and retry', async ({ p
   await expect(page.locator('#containers-body')).toContainText('No containers found.');
   await expect(page.locator('#containers-body').getByRole('alert')).toContainText('Inventory is unavailable', { timeout: 8000 });
   await page.locator('#containers-body').getByRole('button', { name: 'Retry' }).click();
-  await expect(page.locator('#containers-body tr').first().locator('td')).toHaveCount(7);
+  await expect(page.locator('#containers-body tr').first().locator('td')).toHaveCount(9);
 });
 
 test('container inventory HTTP failure offers retry', async ({ page }) => {
@@ -60,7 +59,7 @@ test('container inventory HTTP failure offers retry', async ({ page }) => {
   await page.goto(new URL('/containers', baseURL).href);
   await expect(page.locator('#containers-body').getByRole('alert')).toContainText('Inventory is unavailable');
   await page.locator('#containers-body').getByRole('button', { name: 'Retry' }).click();
-  await expect(page.locator('#containers-body tr').first().locator('td')).toHaveCount(7);
+  await expect(page.locator('#containers-body tr').first().locator('td')).toHaveCount(9);
 });
 
 test('failed container action does not replace inventory with an inventory error', async ({ page }) => {
@@ -100,28 +99,24 @@ test('lost action response remains unconfirmed across an inventory refresh', asy
   await page.screenshot({ path: testInfo.outputPath('container-uncertain.png') });
   await page.keyboard.press('Enter');
   await expect(warning).toBeVisible();
-  await expect(body.locator('tr').first().locator('td')).toHaveCount(7);
+  await expect(body.locator('tr').first().locator('td')).toHaveCount(9);
   expect(requests).toBe(1);
 });
 
-test('mobile container actions retain their target and support keyboard scrolling', async ({ page }, testInfo) => {
+test('mobile container cards keep lifecycle actions visible with their target, without page or table scrolling', async ({ page }, testInfo) => {
   await page.setViewportSize({ width: 320, height: 850 });
   await page.goto(new URL('/containers', baseURL).href);
-  const region = page.getByRole('region', { name: 'Containers table, scroll horizontally for all columns and actions' });
-  await expect(page.getByText('Scroll horizontally to see all columns and actions.')).toBeVisible();
-  await expect(region.getByRole('button', { name: 'Emergency stop', exact: true }).first()).toBeVisible();
-  expect(await region.evaluate(el => el.scrollWidth > el.clientWidth)).toBe(true);
-  await region.focus();
-  for (let i = 0; i < 30; i++) await page.keyboard.press('ArrowRight');
-  const row = region.locator('tbody tr').first();
+  const row = page.locator('#containers-body tr[data-inventory-row]').first();
+  await expect(page.locator('thead')).toBeHidden();
   const stop = row.getByRole('button', { name: 'Emergency stop', exact: true });
+  await expect(stop).toBeVisible();
+  await expect(row.getByRole('link', { name: /^Logs for / })).toBeVisible();
   await stop.focus();
   await expect(stop).toBeFocused();
   await expect(stop).toHaveAccessibleDescription(/.+/);
-  await expect(row.locator('.container-action-name')).toBeVisible();
   await expect.poll(async () => {
-    const box = await stop.boundingBox(); const view = await region.boundingBox();
-    return box.x >= view.x && box.x + box.width <= view.x + view.width + 1;
+    const box = await stop.boundingBox();
+    return box.x >= 0 && box.x + box.width <= 320;
   }).toBe(true);
   await page.screenshot({ path: testInfo.outputPath('container-actions.png') });
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
@@ -175,6 +170,6 @@ test('retry supersedes an in-flight poll instead of letting an older failure rep
   await body.getByRole('button', { name: 'Retry' }).click();
   expect(await page.evaluate(() => window.pollAborted)).toBe(true);
   releasePoll();
-  await expect(body.locator('tr').first().locator('td')).toHaveCount(7);
+  await expect(body.locator('tr').first().locator('td')).toHaveCount(9);
   await expect(body).not.toContainText('Inventory is unavailable');
 });
