@@ -15,7 +15,8 @@ func TestPlanCaptureExitOne(t *testing.T) {
 		name, script    string
 		valid, overflow bool
 	}{
-		{"valid", `printf '{}'; printf 'warning' >&2; exit 1`, true, false},
+		{"valid", `printf '{"changes":[]}'; printf 'warning' >&2; exit 1`, true, false},
+		{"failure-object", `printf '{"error":"explain-failure","kind":"operational_failure"}'; exit 1`, false, false},
 		{"invalid", `printf 'invalid'; printf 'explain-failure' >&2; exit 1`, false, false},
 		{"empty", `printf 'explain-failure' >&2; exit 1`, false, false},
 		{"stdout-overflow", `printf 'explain-failure' >&2; head -c 5000000 /dev/zero; exit 1`, false, true},
