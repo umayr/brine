@@ -76,7 +76,7 @@ func TestProductionPagesExecute(t *testing.T) {
 				t.Fatalf("execute %s: %v", page, err)
 			}
 			body := out.String()
-			for _, want := range []string{"<!DOCTYPE html>", "/static/theme.css", "/static/vendor/app.css", `href="/settings"`} {
+			for _, want := range []string{"<!DOCTYPE html>", "/static/theme.css", "/static/vendor/brine.css", `href="/settings"`} {
 				if !strings.Contains(body, want) {
 					t.Errorf("page missing %q", want)
 				}

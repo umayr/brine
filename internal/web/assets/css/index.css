@@ -1,0 +1,46 @@
+/* Brine stylesheet entry point, bundled by esbuild into static/vendor/brine.css.
+   Layer order is fixed here and nowhere else; later layers win regardless of
+   specificity. Tokens come from /static/theme.css (loaded first), never from here. */
+@layer legacy, base, components, pages, utilities;
+
+/* Tailwind preflight plus the pre-redesign hand-written styles (built from ../app.css).
+   The lowest layer, so new components always win. Retired page by page. */
+@import "./.tailwind.legacy.css" layer(legacy);
+
+@import "./base.css" layer(base);
+
+@import "./components/button.css" layer(components);
+@import "./components/icon.css" layer(components);
+@import "./components/badge.css" layer(components);
+@import "./components/statebar.css" layer(components);
+@import "./components/table.css" layer(components);
+@import "./components/tabs.css" layer(components);
+@import "./components/toolbar.css" layer(components);
+@import "./components/menu.css" layer(components);
+@import "./components/meta.css" layer(components);
+@import "./components/statusline.css" layer(components);
+@import "./components/attention.css" layer(components);
+@import "./components/banner.css" layer(components);
+@import "./components/dialog.css" layer(components);
+@import "./components/palette.css" layer(components);
+@import "./components/kbd.css" layer(components);
+@import "./components/keys.css" layer(components);
+@import "./components/toast.css" layer(components);
+@import "./components/steps.css" layer(components);
+@import "./components/code.css" layer(components);
+@import "./components/chart.css" layer(components);
+@import "./components/empty.css" layer(components);
+@import "./components/skeleton.css" layer(components);
+@import "./components/settings.css" layer(components);
+
+/* Page-level compositions (one file per page) are imported into `pages` here. */
+
+/* Tailwind utilities, then the pre-redesign page CSS, in ONE layer and this order. Before
+   the layer split they shared the cascade (specificity, then source order), and old
+   templates depend on that: a utility on an element is an explicit override of a
+   component (gap-1.5, text-error, hidden on .ui-button, .ui-field, ...) and some page
+   rules lose to higher-specificity utilities (space-y-4). Delete page rules as pages
+   migrate; new page CSS goes in `pages` and must not fight these. */
+@import "./.tailwind.utilities.css" layer(utilities);
+@import "./legacy-pages.css" layer(utilities);
+@import "./legacy-operations-desk.css" layer(utilities);

@@ -1,0 +1,4 @@
+/* Inline SVG icon from the Go `icon` function / ui/icon (Lucide). Sized by font by
+   default so it follows the text; -md uses the control icon size. */
+.ui-icon { --icon-box: var(--icon-size-sm); width: var(--icon-box); height: var(--icon-box); flex: none; fill: none; stroke: currentColor; stroke-width: var(--icon-stroke); stroke-linecap: round; stroke-linejoin: round; vertical-align: middle; }
+.ui-icon-md { --icon-box: var(--icon-size); }

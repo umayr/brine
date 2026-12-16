@@ -1,0 +1,24 @@
+/* Dialog (native <dialog>). Structure unchanged: .ui-dialog > .ui-dialog-panel. */
+.ui-dialog {
+  --dlg-gutter: var(--dialog-gutter); --dlg-width: var(--dialog-width); --dlg-pad: var(--dialog-padding);
+  --dlg-bg: var(--surface-panel); --dlg-line: var(--line-default); --dlg-radius: var(--radius-dialog);
+  position: fixed; inset: 0; width: 100%; height: 100%; max-width: none; max-height: none; margin: 0; padding: var(--dlg-gutter);
+  background: transparent; border: none; color: var(--text-default); z-index: var(--z-dialog);
+}
+.ui-dialog[open] { display: grid; place-items: center; }
+.ui-dialog::backdrop { background: var(--surface-scrim); }
+.ui-dialog-panel {
+  position: relative; z-index: 1; width: min(100%, var(--dlg-width)); max-height: calc(100dvh - var(--dlg-gutter) * 2); overflow: auto; padding: var(--dlg-pad);
+  border: var(--border-width) solid var(--dlg-line); border-radius: var(--dlg-radius); background: var(--dlg-bg); box-shadow: var(--shadow-dialog);
+}
+.ui-console-panel { --dlg-width: 60rem; }
+.ui-dialog-title { margin: 0 0 var(--space-1); font-size: var(--font-size-lg); font-weight: var(--font-weight-semibold); letter-spacing: var(--tracking-title); }
+.ui-dialog-text { margin: 0 0 var(--space-3-5); color: var(--text-muted); }
+.ui-dialog-dl { display: grid; grid-template-columns: 6.875rem 1fr; gap: var(--space-1-5) var(--space-3-5); margin: 0 0 var(--space-3-5); }
+.ui-dialog-dl dt { color: var(--text-dim); }
+.ui-dialog-dl dd { margin: 0; overflow-wrap: anywhere; }
+.ui-dialog-actions { display: flex; justify-content: flex-end; align-items: center; gap: var(--space-3); margin-top: var(--space-6); flex-wrap: wrap; }
+.ui-dialog-hint { margin-right: auto; color: var(--text-dim); font-size: var(--font-size-sm); display: flex; gap: var(--space-1-5); align-items: center; }
+.ui-dialog-backdrop { position: absolute; inset: 0; z-index: 0; }
+.ui-dialog-backdrop button { width: 100%; height: 100%; cursor: default; font-size: 0; color: transparent; background: transparent; }
+@media (max-width: 680px) { .ui-dialog-hint { display: none; } }

@@ -30,7 +30,7 @@ func TestAuthenticatedAppearanceAndPublicAssets(t *testing.T) {
 	// files through the real static route and auth middleware, not disk reads.
 	for _, path := range []string{
 		"/static/theme.js", "/static/theme.css", "/static/ui.js",
-		"/static/vendor/app.css", "/static/vendor/editor.js",
+		"/static/vendor/brine.css", "/static/vendor/editor.js",
 		"/static/fonts/IBMPlexMono-Regular.ttf", "/static/fonts/IBMPlexMono-Medium.ttf",
 		"/static/fonts/IBMPlexMono-SemiBold.ttf", "/static/fonts/OFL.txt",
 		"/static/icons/circle-check.svg", "/static/icons/circle-x.svg",

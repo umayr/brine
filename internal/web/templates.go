@@ -22,6 +22,9 @@ type templateSet struct {
 }
 
 var funcMap = template.FuncMap{
+	"dict":             dict,
+	"icon":             icon,
+	"statebarSummary":  statebarSummary,
 	"formatBytes":      formatBytes,
 	"describePlanPort": describePlanPort,
 	"isPlanPort":       func(field string) bool { return strings.HasPrefix(field, "port.") },
@@ -105,11 +108,33 @@ func parseTemplatesFS(source fs.FS) (*templateSet, error) {
 		partialSrcs[name] = string(data)
 	}
 
+	// Shared ui/* components are available to every page and partial.
+	uiGlob, _ := fs.Glob(source, "templates/ui/*.html")
+	uiSrcs := map[string]string{}
+	for _, p := range uiGlob {
+		data, err := fs.ReadFile(source, p)
+		if err != nil {
+			return nil, fmt.Errorf("read ui component %s: %w", p, err)
+		}
+		uiSrcs[p] = string(data)
+	}
+	addUI := func(t *template.Template) error {
+		for p, src := range uiSrcs {
+			if _, err := t.New(p).Parse(src); err != nil {
+				return fmt.Errorf("parse ui component %s: %w", p, err)
+			}
+		}
+		return nil
+	}
+
 	// Parse partials as standalone templates
 	for name, src := range partialSrcs {
 		t, err := template.New(name).Funcs(funcMap).Parse(src)
 		if err != nil {
 			return nil, fmt.Errorf("parse partial %s: %w", name, err)
+		}
+		if err := addUI(t); err != nil {
+			return nil, err
 		}
 		ts.partials[name] = t
 	}
@@ -120,7 +145,7 @@ func parseTemplatesFS(source fs.FS) (*templateSet, error) {
 	pagePaths = append(pagePaths, rootPages...)
 
 	for _, p := range pagePaths {
-		if strings.Contains(p, "partials/") || p == "templates/layout.html" {
+		if strings.Contains(p, "partials/") || strings.HasPrefix(p, "templates/ui/") || p == "templates/layout.html" {
 			continue
 		}
 		data, err := fs.ReadFile(source, p)
@@ -132,6 +157,9 @@ func parseTemplatesFS(source fs.FS) (*templateSet, error) {
 		t, err := template.New("layout.html").Funcs(funcMap).Parse(string(layoutBytes))
 		if err != nil {
 			return nil, fmt.Errorf("parse layout for %s: %w", p, err)
+		}
+		if err := addUI(t); err != nil {
+			return nil, err
 		}
 		if _, err := t.New(p).Parse(string(data)); err != nil {
 			return nil, fmt.Errorf("parse page %s: %w", p, err)

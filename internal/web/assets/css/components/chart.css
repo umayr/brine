@@ -1,0 +1,23 @@
+/* Single-series charts and sparklines. One hue (accent), recessive grid.
+   SVG elements carry these classes; no colours live in the markup. */
+.ui-chart-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--space-4-5) var(--space-7); margin-bottom: var(--space-8); }
+.ui-chart-card h3 { margin: 0 0 var(--space-1); font-size: var(--font-size-sm); font-weight: var(--font-weight-normal); color: var(--text-dim); display: flex; align-items: baseline; gap: var(--space-2); }
+.ui-chart-card h3 b { font-size: var(--font-size-xl); font-weight: var(--font-weight-semibold); color: var(--text-default); letter-spacing: var(--tracking-title); }
+.ui-chart {
+  --chart-line: var(--accent); --chart-area: var(--accent-fill); --chart-grid: var(--line-default); --chart-hatch: var(--line-strong); --chart-axis: var(--text-dim);
+  position: relative; height: 8.25rem;
+}
+.ui-chart svg, .ui-spark { display: block; }
+.ui-chart:focus-visible { outline-offset: 4px; }
+.ui-chart-line { fill: none; stroke: var(--chart-line, var(--accent)); stroke-width: 2; stroke-linejoin: round; stroke-linecap: round; }
+.ui-spark .ui-chart-line { stroke-width: 1.5; }
+.ui-chart-area { fill: var(--chart-area, var(--accent-fill)); stroke: none; }
+.ui-chart-dot { fill: var(--chart-line, var(--accent)); stroke: var(--surface-bg); stroke-width: 2; }
+.ui-chart-gridline { stroke: var(--chart-grid, var(--line-default)); stroke-width: 1; }
+.ui-chart-cross { stroke: var(--text-dim); stroke-width: 1; }
+.ui-chart-hatch { stroke: var(--chart-hatch, var(--line-strong)); stroke-width: 1; }
+.ui-chart-axis { fill: var(--chart-axis, var(--text-dim)); font: var(--font-size-2xs) var(--font-family-code); }
+.ui-chart-tip { position: absolute; top: 0; padding: var(--space-1) var(--space-2); background: var(--surface-overlay); border: var(--border-width) solid var(--line-strong); border-radius: var(--radius-control); font-size: var(--font-size-xs); display: flex; flex-direction: column; pointer-events: none; white-space: nowrap; }
+.ui-chart-tip span { color: var(--text-dim); }
+.ui-chart-na { display: flex; align-items: center; gap: var(--space-2-5); padding: var(--space-4-5); border: var(--border-width) dashed var(--line-strong); border-radius: var(--radius-lg); color: var(--text-muted); margin-bottom: var(--space-7); }
+@media (max-width: 900px) { .ui-chart-grid { grid-template-columns: 1fr; } }

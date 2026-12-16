@@ -1,0 +1,71 @@
+/* Table. Plain .ui-table is unchanged. Interactive rows use tr.ui-row; selection and
+   expansion are ARIA state (aria-selected / aria-expanded), not classes.
+   Mobile: add .ui-table-cards for two-line cards labelled by td[data-l]. */
+.ui-table {
+  --tbl-pad-y: var(--table-padding-y); --tbl-pad-x: var(--table-padding-x);
+  --tbl-line: var(--line-default); --tbl-head: var(--text-dim);
+  --tbl-hover: color-mix(in srgb, var(--text-default) var(--table-hover-fill), transparent);
+  --tbl-row-hover: color-mix(in srgb, var(--surface-raised) var(--mix-hover), transparent);
+  --tbl-row-selected: var(--surface-raised);
+  --tbl-edge: var(--accent);
+  width: 100%; border-collapse: collapse; text-align: left; font-size: var(--font-size-sm);
+}
+.ui-table-sm { --tbl-pad-y: var(--table-padding-y-sm); }
+:where([data-density="compact"]) .ui-table { --tbl-pad-y: var(--table-padding-y-compact); }
+:where([data-density="compact"]) .ui-table-sm { --tbl-pad-y: var(--table-padding-y-sm-compact); }
+.ui-table th { color: var(--tbl-head); font-size: var(--font-size-xs); font-weight: var(--font-weight-medium); }
+.ui-table :where(th, td) { padding: var(--tbl-pad-y) var(--tbl-pad-x); border-bottom: var(--border-width) solid var(--tbl-line); vertical-align: middle; }
+.ui-table :where(th, td):first-child { padding-left: var(--space-3); }
+.ui-table :where(th, td):last-child { padding-right: var(--space-3); }
+.ui-table tbody tr:hover { background: var(--tbl-hover); }
+
+/* interactive rows */
+.ui-table tr.ui-row { cursor: pointer; }
+.ui-table tbody tr.ui-row:hover { background: transparent; }
+.ui-table tbody tr.ui-row:hover > td { background: var(--tbl-row-hover); }
+.ui-table tbody tr.ui-row[aria-selected="true"] > td { background: var(--tbl-row-selected); }
+.ui-table tbody tr.ui-row[aria-selected="true"] > td:first-child { box-shadow: inset var(--border-emphasis) 0 0 var(--tbl-edge); }
+.ui-cell-chev { width: var(--space-7); padding-right: 0; color: var(--text-dim); }
+.ui-cell-chev svg { transition: transform var(--motion-fast); }
+.ui-row[aria-expanded="true"] .ui-cell-chev svg { transform: rotate(90deg); }
+.ui-row-actions { opacity: 0.55; }
+.ui-row:hover .ui-row-actions, .ui-row[aria-selected="true"] .ui-row-actions, .ui-row:focus-within .ui-row-actions { opacity: 1; }
+@media (hover: none) { .ui-row-actions { opacity: 1; } }
+
+/* expanded detail row, group and member rows, "more" row */
+.ui-table tr.ui-row-expand > td { padding: 0 var(--space-3) var(--space-3-5) var(--space-10); border-top: 0; background: var(--surface-raised); white-space: normal; }
+.ui-row-expand-inner { padding-top: var(--space-1); }
+.ui-table tr.ui-row-group > td { background: color-mix(in srgb, var(--surface-panel) 70%, transparent); }
+.ui-table tr.ui-row-member > td { border-top-color: var(--line-subtle); }
+.ui-table tr.ui-row-member > td:nth-child(2) { padding-left: var(--space-7); }
+.ui-table tr.ui-row-more > td { text-align: center; color: var(--text-dim); }
+.ui-mini-table { width: auto; border-collapse: collapse; font-size: var(--font-size-sm); }
+.ui-mini-table td { padding: var(--space-1) var(--space-4) var(--space-1) 0; border: 0; white-space: nowrap; }
+.ui-mini-table td:first-child { font-weight: var(--font-weight-medium); }
+
+/* cell helpers */
+.ui-cell-name { font-weight: var(--font-weight-medium); }
+.ui-cell-sub { color: var(--text-dim); font-size: var(--font-size-sm); }
+.ui-cell-num { font-variant-numeric: tabular-nums; }
+.ui-cell-muted { color: var(--text-muted); }
+.ui-cell-right { text-align: right; }
+.ui-table-empty { padding: var(--space-7) var(--space-3); color: var(--text-muted); border-top: var(--border-width) solid var(--line-default); }
+
+@media (max-width: 680px) {
+  .ui-table-cards { --card-label: var(--text-dim); }
+  .ui-table-cards, .ui-table-cards tbody { display: block; }
+  .ui-table-cards thead { display: none; }
+  .ui-table-cards tr.ui-row { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-0-5) var(--space-3); padding: var(--space-2-5) var(--space-1); border-top: var(--border-width) solid var(--line-default); }
+  .ui-table-cards tr.ui-row > td { display: block; padding: 0; border: 0; background: none !important; box-shadow: none !important; font-size: var(--font-size-sm); color: var(--text-muted); }
+  .ui-table-cards tr.ui-row > td.ui-cell-name { flex: 1 1 calc(100% - 10rem); font-size: var(--font-size-base); color: var(--text-default); }
+  .ui-table-cards tr.ui-row > td.ui-cell-state { flex: none; margin-left: auto; }
+  .ui-table-cards tr.ui-row > td.ui-cell-chev { order: -1; flex: none; width: 1.125rem; }
+  .ui-table-cards tr.ui-row > td.ui-cell-act { flex: 1 1 100%; text-align: left; margin-left: calc(var(--space-2) * -1); }
+  .ui-table-cards tr.ui-row[aria-selected="true"] { background: var(--surface-raised); box-shadow: inset var(--border-emphasis) 0 0 var(--tbl-edge); }
+  .ui-table-cards td[data-l]:not([data-l=""])::before { content: attr(data-l) " "; color: var(--card-label); }
+  .ui-table-cards > tbody > tr.ui-row-expand { display: block; }
+  .ui-table-cards > tbody > tr.ui-row-expand > td { display: block; padding: var(--space-1) var(--space-3) var(--space-3); }
+  .ui-table-cards .ui-mini-table, .ui-table-cards .ui-mini-table tbody { display: block; }
+  .ui-table-cards .ui-mini-table tr { display: flex; flex-wrap: wrap; gap: 0 var(--space-2-5); padding: var(--space-1) 0; }
+  .ui-table-cards .ui-mini-table td { padding: 0; }
+}

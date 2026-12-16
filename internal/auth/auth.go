@@ -773,7 +773,7 @@ var loginTemplate = template.Must(template.New("login").Parse(`<!DOCTYPE html>
 <title>Sign in · Brine</title>
 <script src="/static/theme.js"></script>
 <link href="/static/theme.css" rel="stylesheet">
-<link href="/static/vendor/app.css" rel="stylesheet">
+<link href="/static/vendor/brine.css" rel="stylesheet">
 </head>
 <body class="login-page">
   <main class="login-card">

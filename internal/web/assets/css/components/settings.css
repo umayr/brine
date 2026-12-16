@@ -1,0 +1,29 @@
+/* Settings layout: side navigation + body of label/description rows with a control. */
+.ui-settings { --set-nav: 11.25rem; display: grid; grid-template-columns: var(--set-nav) minmax(0, 1fr); gap: var(--space-7); }
+.ui-settings-body { max-width: 62.5rem; min-width: 0; }
+.ui-settings-nav { display: flex; flex-direction: column; gap: var(--space-0-5); }
+.ui-settings-nav a { padding: var(--space-1-5) var(--space-2-5); border-radius: var(--radius-control); color: var(--text-muted); }
+.ui-settings-nav a:hover { color: var(--text-default); text-decoration: none; }
+.ui-settings-nav a[aria-current] { background: var(--surface-raised); color: var(--text-default); }
+.ui-field-row { display: flex; align-items: center; justify-content: space-between; gap: var(--space-5); padding: var(--space-3-5) 0; border-top: var(--border-width) solid var(--line-default); max-width: 42.5rem; }
+.ui-field-row:last-child { border-bottom: var(--border-width) solid var(--line-default); }
+.ui-field-row-label { font-weight: var(--font-weight-medium); }
+.ui-field-row-desc { color: var(--text-dim); font-size: var(--font-size-sm); }
+
+/* Switch: <input type=checkbox class=ui-switch> or <button role=switch aria-checked>. */
+.ui-switch {
+  --sw-w: var(--space-8); --sw-h: var(--space-5); --sw-pad: var(--space-0-5); --sw-bg: var(--surface-raised); --sw-line: var(--line-default);
+  --sw-knob: var(--text-muted); --sw-bg-on: var(--accent); --sw-knob-on: var(--text-on-accent);
+  appearance: none; width: var(--sw-w); height: var(--sw-h); border: var(--border-width) solid var(--sw-line); border-radius: var(--radius-pill);
+  background: var(--sw-bg); cursor: pointer; position: relative; flex: none; padding: 0;
+}
+.ui-switch::before, .ui-switch::after { content: none; }
+.ui-switch::before { content: ""; position: absolute; width: calc(var(--sw-h) - var(--space-1)); height: calc(var(--sw-h) - var(--space-1)); top: var(--sw-pad); left: var(--sw-pad); border-radius: 50%; background: var(--sw-knob); transition: transform var(--motion-fast); }
+.ui-switch:is(:checked, [aria-checked="true"]) { background: var(--sw-bg-on); border-color: var(--sw-bg-on); }
+.ui-switch:is(:checked, [aria-checked="true"])::before { transform: translateX(calc(var(--sw-w) - var(--sw-h))); background: var(--sw-knob-on); }
+.ui-switch-accent { --sw-bg-on: var(--accent); }
+.ui-switch-xs { --sw-w: var(--space-7); --sw-h: var(--space-4); }
+@media (max-width: 900px) {
+  .ui-settings { grid-template-columns: 1fr; }
+  .ui-settings-nav { flex-direction: row; overflow-x: auto; }
+}
