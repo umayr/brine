@@ -31,7 +31,7 @@ func TestAllRegisteredRoutesAreGuarded(t *testing.T) {
 	}
 	params := regexp.MustCompile(`\{[^}]+\}`)
 	count := 0
-	err = chi.Walk(s.router.(chi.Routes), func(method, route string, _ http.Handler, _ ...func(http.Handler) http.Handler) error {
+	err = chi.Walk(s.mux.(chi.Routes), func(method, route string, _ http.Handler, _ ...func(http.Handler) http.Handler) error {
 		if route == "/login" || route == "/api/health" || strings.HasPrefix(route, "/static/") {
 			return nil
 		}
