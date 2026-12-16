@@ -56,6 +56,8 @@ type HookStep struct {
 	Phase    string   `json:"phase"`
 	Job      string   `json:"job"`
 	Services []string `json:"services"`
+	// Manual marks a job the deployment requires but never runs.
+	Manual bool `json:"manual,omitempty"`
 }
 
 func (p *Plan) PopulateHooks(cfg *config.DillConfig) {
@@ -76,7 +78,7 @@ func (p *Plan) PopulateHooks(cfg *config.DillConfig) {
 				if !ok {
 					i = len(p.Hooks)
 					ids[j] = i
-					p.Hooks = append(p.Hooks, HookStep{Phase: phase, Job: j})
+					p.Hooks = append(p.Hooks, HookStep{Phase: phase, Job: j, Manual: cfg.Jobs[j] != nil && cfg.Jobs[j].Manual()})
 				}
 				p.Hooks[i].Services = append(p.Hooks[i].Services, ch.Service)
 			}

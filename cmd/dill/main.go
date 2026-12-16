@@ -216,7 +216,7 @@ Commands:
   pull      Pull service images without starting
   images    List images used by the config
   volumes   List stack-owned volumes
-  job       Run a named one-shot job (does not start missing prerequisites)
+  job       Run a named one-shot job (does not start missing prerequisites); --retry after an unknown outcome
   exec      Execute a command in a running container
   plan      Show what would change if you ran up
   cutover   Read-only report of what blocks moving a Compose stack to Dill (exit 3: action required)

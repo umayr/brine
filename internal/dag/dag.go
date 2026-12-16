@@ -524,7 +524,28 @@ func DownWithHookEvents(ctx context.Context, engine DownEngine, stackName string
 			after = nil
 		}
 	}
-	errs = append(errs, downIntentWithAfter(ctx, engine, intent, order, prog, event, after))
+	// Job records go only with a removal that fully succeeded, hooks included.
+	cleanup := func() error {
+		removed, err := orchestrator.RemoveJobs(ctx, engine, stackName, true)
+		for _, name := range removed {
+			if event != nil {
+				event("remove", name, nil)
+			}
+		}
+		return err
+	}
+	finish := func() error {
+		if after != nil {
+			if err := after(); err != nil {
+				return err
+			}
+		}
+		if len(errs) > 0 {
+			return nil
+		}
+		return cleanup()
+	}
+	errs = append(errs, downIntentWithAfter(ctx, engine, intent, order, prog, event, finish))
 	return errors.Join(errs...)
 }
 

@@ -283,7 +283,16 @@ func runRm(ctx context.Context, opts commandOptions, args []string) error {
 			return fmt.Errorf("listing stack: %w", err)
 		}
 	}
-	if len(names) == 0 {
+	// Only a whole-stack ordinary rm clears job records.
+	var jobs []string
+	if len(args) == 0 && opts.operation == nil {
+		if je, ok := any(engine).(orchestrator.JobEngine); ok {
+			if jobs, err = je.ListJobs(ctx, sn); err != nil {
+				return fmt.Errorf("listing job containers: %w", err)
+			}
+		}
+	}
+	if len(names) == 0 && len(jobs) == 0 {
 		if !opts.Quiet {
 			_, err := fmt.Printf("no containers found for stack %s\n", sn)
 			return err
@@ -314,7 +323,11 @@ func runRm(ctx context.Context, opts commandOptions, args []string) error {
 		return err
 	}
 	if !opts.DryRun {
-		ok, err := confirmDestructive(fmt.Sprintf("This will remove stopped containers for stack %s: %s", sn, removalSummary(intent)), opts)
+		msg := fmt.Sprintf("This will remove stopped containers for stack %s: %s", sn, removalSummary(intent))
+		if len(jobs) > 0 {
+			msg += fmt.Sprintf("\nStopped job containers and their recorded outcomes: %s", strings.Join(jobs, ", "))
+		}
+		ok, err := confirmDestructive(msg, opts)
 		if err != nil {
 			return fmt.Errorf("reading confirmation: %w", err)
 		}
@@ -381,6 +394,16 @@ func runRm(ctx context.Context, opts commandOptions, args []string) error {
 			order.KeepPrerequisites(resource.Service)
 			errs = append(errs, &orchestrator.ResourceError{Operation: "remove (resource may be retained)", Resource: name, ID: id, Err: err})
 		}
+	}
+	if opts.DryRun {
+		for _, name := range jobs {
+			if _, err := fmt.Fprintf(opts.output(), "would remove stopped job container %s\n", name); err != nil {
+				errs = append(errs, err)
+			}
+		}
+	} else if len(errs) == 0 && len(jobs) > 0 {
+		_, err := orchestrator.RemoveJobs(ctx, engine, sn, false)
+		errs = append(errs, err)
 	}
 	return errors.Join(errs...)
 }

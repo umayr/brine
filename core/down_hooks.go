@@ -49,6 +49,9 @@ func PrepareDownHooks(ctx context.Context, e DownEngine, intent *orchestrator.Re
 	if !ok {
 		return nil, fmt.Errorf("down job engine unavailable")
 	}
+	if err := (&jobRun{cfg: cfg, engine: eng, stack: intent.Stack}).preflight(ctx, append(append([]string(nil), before...), after...)); err != nil {
+		return nil, err
+	}
 	if err := RunHookJobs(ctx, eng, intent.Stack, cfg, before); err != nil {
 		return nil, err
 	}

@@ -3,6 +3,7 @@ package config
 import (
 	"encoding/json"
 	"fmt"
+	"slices"
 	"strings"
 )
 
@@ -18,8 +19,42 @@ type Job struct {
 	AfterJobs   []string          `json:"afterJobs"`
 
 	// Omitted from JSON when unset, so existing job and down-hook digests stay stable.
-	CapDrop         []string `json:"capDrop,omitempty"`
-	NoNewPrivileges bool     `json:"noNewPrivileges,omitempty"`
+	CapDrop          []string     `json:"capDrop,omitempty"`
+	NoNewPrivileges  bool         `json:"noNewPrivileges,omitempty"`
+	Trigger          string       `json:"trigger,omitempty"` // "" or "eachDeployment", or "manual"
+	Timeout          *GracePeriod `json:"timeout,omitempty"`
+	SuccessExitCodes []int        `json:"successExitCodes,omitempty"` // nil means [0]
+	Attempts         int          `json:"attempts,omitempty"`         // 0 means 1
+}
+
+// Manual reports whether the job runs only when named on `dill job`.
+func (j *Job) Manual() bool { return j.Trigger == "manual" }
+
+// Succeeded reports whether an exit code counts as success.
+func (j *Job) Succeeded(code int) bool {
+	if j.SuccessExitCodes == nil {
+		return code == 0
+	}
+	return slices.Contains(j.SuccessExitCodes, code)
+}
+
+// normalizeJobDefaults clears rendered defaults, so that job and down-hook
+// digests do not change for jobs that do not set the newer fields.
+func normalizeJobDefaults(jobs map[string]*Job) {
+	for _, j := range jobs {
+		if j == nil {
+			continue
+		}
+		if j.Trigger == "eachDeployment" {
+			j.Trigger = ""
+		}
+		if slices.Equal(j.SuccessExitCodes, []int{0}) {
+			j.SuccessExitCodes = nil
+		}
+		if j.Attempts == 1 {
+			j.Attempts = 0
+		}
+	}
 }
 
 // Hook names a job and optionally restricts an up event to a change kind.
@@ -81,6 +116,27 @@ func validateLifecycle(cfg *DillConfig) error {
 		if j.PullPolicy != "" && j.PullPolicy != "always" && j.PullPolicy != "missing" && j.PullPolicy != "never" {
 			return fmt.Errorf("job %q: invalid pullPolicy", name)
 		}
+		if j.Trigger != "" && j.Trigger != "eachDeployment" && j.Trigger != "manual" {
+			return fmt.Errorf("job %q: invalid trigger", name)
+		}
+		if j.Timeout != nil && *j.Timeout < 1 {
+			return fmt.Errorf("job %q: timeout must be at least 1s", name)
+		}
+		if j.Attempts < 0 || j.Attempts > 5 {
+			return fmt.Errorf("job %q: attempts must be from 1 to 5", name)
+		}
+		if j.SuccessExitCodes != nil {
+			seen := map[int]bool{}
+			for _, code := range j.SuccessExitCodes {
+				if code < 0 || code > 255 || seen[code] {
+					return fmt.Errorf("job %q: successExitCodes must be distinct codes from 0 to 255", name)
+				}
+				seen[code] = true
+			}
+			if len(seen) == 0 {
+				return fmt.Errorf("job %q: successExitCodes must not be empty", name)
+			}
+		}
 		if err := distinctNames(j.DependsOn); err != nil {
 			return fmt.Errorf("job %q dependsOn: %w", name, err)
 		}
@@ -120,6 +176,9 @@ func validateLifecycle(cfg *DillConfig) error {
 			for _, hook := range g.hooks {
 				if cfg.Jobs[hook.Job] == nil {
 					return fmt.Errorf("service %q %s: unknown job %q", name, g.name, hook.Job)
+				}
+				if g.name != "beforeUp" && cfg.Jobs[hook.Job].Manual() {
+					return fmt.Errorf("service %q %s: manual job %q can only be a beforeUp prerequisite", name, g.name, hook.Job)
 				}
 				if g.up {
 					if hook.OnChange != "" && hook.OnChange != "createOrReplace" && hook.OnChange != "create" && hook.OnChange != "replace" {
