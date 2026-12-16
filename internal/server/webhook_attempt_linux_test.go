@@ -80,10 +80,24 @@ func TestWebhookDeployRefusedWhenTheLedgerIsFull(t *testing.T) {
 	}
 	d := s.webhookDispatcher.(*webhookDispatcher)
 	result := d.Execute(context.Background(), webhooks.Trigger{StackID: webhookStackID(stack), TargetID: d.localTargetID(), Action: "deploy"}, webhooks.IncomingRequest{ID: "req_full"})
-	if result.Status == "completed" {
-		t.Fatalf("a deploy ran without ledger evidence: %+v", result)
+	if result.Status != "rejected" || result.Outcome == "unknown" || result.Reason != "attempt_history_unavailable" {
+		t.Fatalf("a full ledger must be a clean refusal, got %+v", result)
 	}
 	if _, e := os.Stat(logPath); !os.IsNotExist(e) {
 		t.Fatal("the runner was invoked")
+	}
+}
+
+// Without a configured ledger a webhook deploy still runs and completes.
+func TestWebhookDeployRunsWithoutALedger(t *testing.T) {
+	s, st, _, logPath := dispatcherServer(t)
+	d := s.webhookDispatcher.(*webhookDispatcher)
+	stack, _ := st.Get("example")
+	result := d.Execute(context.Background(), webhooks.Trigger{StackID: webhookStackID(stack), TargetID: d.localTargetID(), Action: "deploy"}, webhooks.IncomingRequest{ID: "req_no_ledger"})
+	if result.Status != "completed" || result.Outcome != "success" {
+		t.Fatalf("%+v", result)
+	}
+	if _, e := os.Stat(logPath); e != nil {
+		t.Fatal("runner not invoked")
 	}
 }

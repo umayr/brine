@@ -11,6 +11,7 @@ import (
 	"time"
 
 	gitpkg "github.com/umayr/brine/internal/git"
+	"github.com/umayr/brine/internal/localattempts"
 	"github.com/umayr/brine/internal/pkl"
 	"github.com/umayr/brine/internal/store"
 	"github.com/umayr/brine/internal/web"
@@ -300,6 +301,12 @@ func (d *webhookDispatcher) Execute(ctx context.Context, t webhooks.Trigger, req
 	effects := "unknown"
 	if t.Action == "plan" {
 		effects = "none"
+	}
+	if errors.Is(e, localattempts.ErrCapacity) {
+		// The ledger refused the launch at its boundary: nothing ran.
+		finish("operation.rejected", "unavailable", "none", "attempt_history_unavailable")
+		result.Reason = "attempt_history_unavailable"
+		return result
 	}
 	if e != nil {
 		result.Status = "unknown"
