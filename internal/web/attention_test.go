@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/umayr/brine/internal/agent"
+	"github.com/umayr/brine/internal/audit"
 	"github.com/umayr/brine/internal/engine"
 	"github.com/umayr/brine/internal/localattempts"
 	"github.com/umayr/brine/internal/store"
@@ -148,6 +149,26 @@ func TestBuildAttention(t *testing.T) {
 			name: "unreadable recorded outcomes are unknown, not silently fine",
 			in:   attentionInput{Now: attentionNow, AttemptsUnavailable: true, SecretsUnavailable: true, HooksUnavailable: true},
 			want: []string{"unknown:Local attempt history:Unavailable", "unknown:Secret deployment history:Unavailable", "unknown:Webhook delivery history:Unavailable"},
+		},
+		{
+			name: "a healthy audit log is not flagged",
+			in:   attentionInput{Now: attentionNow, Audit: &audit.Status{State: audit.StateOK, Used: 1, Max: 100}},
+			want: nil,
+		},
+		{
+			name: "audit log near full warns",
+			in:   attentionInput{Now: attentionNow, Audit: &audit.Status{State: audit.StateNearFull, Used: 92, Max: 100}},
+			want: []string{"warn:Audit log:Nearly full"},
+		},
+		{
+			name: "audit log full is an error",
+			in:   attentionInput{Now: attentionNow, Audit: &audit.Status{State: audit.StateFull, Used: 100, Max: 100}},
+			want: []string{"err:Audit log:Full"},
+		},
+		{
+			name: "audit log unreadable is unknown, not empty",
+			in:   attentionInput{Now: attentionNow, Audit: &audit.Status{State: audit.StateUnavailable, Reason: "The audit log is damaged or unreadable."}},
+			want: []string{"unknown:Audit log:Unavailable"},
 		},
 		{
 			name: "order is severity first, then newest",

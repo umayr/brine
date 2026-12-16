@@ -9,6 +9,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/umayr/brine/internal/audit"
 	"github.com/umayr/brine/internal/snapshothistory"
 )
 
@@ -56,6 +57,11 @@ type Config struct {
 	BackupInterval time.Duration // 0: manual only
 	BackupKeep     int
 
+	// Audit log. Always on; empty AuditDir means <DataDir>/audit, and a zero
+	// AuditMaxBytes means the default size limit.
+	AuditDir      string
+	AuditMaxBytes int64
+
 	// Authentication. Password/APIToken may be empty, in which case
 	// credentials are loaded from {DataDir}/credentials.json or generated.
 	AuthUser      string
@@ -90,6 +96,12 @@ func Default() *Config {
 
 // Validate rejects ambiguous binds and prevents unauthenticated non-loopback serving.
 func (c *Config) Validate() error {
+	if !audit.ValidateMax(c.AuditMaxBytes) {
+		return fmt.Errorf("audit log limit must be %d KiB to %d MiB", audit.MinMaxBytes>>10, audit.MaxMaxBytes>>20)
+	}
+	if c.AuditDir != "" && (!filepath.IsAbs(c.AuditDir) || filepath.Clean(c.AuditDir) != c.AuditDir || strings.ContainsAny(c.AuditDir, "\x00\r\n")) {
+		return fmt.Errorf("audit directory must be a clean absolute path")
+	}
 	if err := c.validateLocalAttemptHistory(); err != nil {
 		return err
 	}
@@ -149,4 +161,12 @@ func (c *Config) Validate() error {
 		return fmt.Errorf("--no-auth requires a loopback bind")
 	}
 	return nil
+}
+
+// EffectiveAuditDir is where the audit log lives.
+func (c *Config) EffectiveAuditDir() string {
+	if c.AuditDir != "" {
+		return c.AuditDir
+	}
+	return filepath.Join(c.DataDir, "audit")
 }

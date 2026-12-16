@@ -1,0 +1,51 @@
+{{template "layout.html" .}}
+{{define "title"}}Audit log — Brine{{end}}
+{{define "header"}}{{end}}
+{{define "content"}}
+<div class="ui-head"><h1 class="ui-head-title">Settings</h1></div>
+<div class="ui-settings">{{template "ui/settings-nav" "audit"}}<div class="ui-settings-body">
+  <h2 class="ui-section-title">Audit log</h2>
+  <p class="set-lead">Every state-changing request is recorded: who, what, on which object and the HTTP outcome. Request bodies, values and secrets are never recorded. “Accepted” means the request was accepted, not that the operation succeeded; check the operation's own result.</p>
+  {{if .Unavailable}}
+  <div class="ui-notice ui-notice-warning" role="alert"><div><strong>Audit log unavailable.</strong> {{.Status.Reason}} It is not empty; its state is unknown. Operations are not blocked, but they may not be recorded. Inspect the audit directory on the host; nothing was deleted.</div></div>
+  {{else}}
+  {{if .Status.WriteFailed}}<div class="ui-notice ui-notice-error" role="alert"><div><strong>Cannot record.</strong> The last attempt to write the audit log failed, so recent operations may be missing. Operations are not blocked. Check disk space and permissions on the host; recording is retried with the next request.</div></div>{{end}}
+  {{if .Full}}<div class="ui-notice ui-notice-error" role="alert"><div><strong>Audit log full.</strong> It reached {{.MaxLabel}}. New requests are no longer recorded and nothing is deleted. Export the log, then move or archive the file on the host.</div></div>
+  {{else if .NearFull}}<div class="ui-notice ui-notice-warning" role="status"><div><strong>Audit log nearly full.</strong> {{.Percent}}% of {{.MaxLabel}} used. Recording stops at the limit; nothing is deleted.</div></div>{{end}}
+  {{if .Status.Recovered}}<p class="set-note" role="status">An entry torn by a crash or full disk was found and set aside; nothing was deleted.</p>{{end}}
+  {{if .Status.Dropped}}<p class="set-note" role="status">{{.Status.Dropped}} {{if eq .Status.Dropped 1}}request was{{else}}requests were{{end}} not recorded since this server started. This count is kept in memory and resets on restart.</p>{{end}}
+  {{if .Status.Throttled}}<p class="set-note" role="status">{{.Status.Throttled}} unauthenticated {{if eq .Status.Throttled 1}}request was{{else}}requests were{{end}} not recorded since this server started (rate limit). This count is kept in memory and resets on restart.</p>{{end}}
+  <form class="ui-toolbar" method="get" action="/settings/audit" role="search">
+    <label class="ui-filter">{{icon "search"}}<span class="sr-only">Filter audit log by actor, action or object</span><input type="search" name="q" value="{{.Filter}}" data-filter data-filter-rows="#audit-body" data-filter-empty="#audit-none" placeholder="Filter log" autocomplete="off" spellcheck="false">{{template "ui/kbd" "/"}}</label>
+    <span class="ui-head-spacer"></span>
+    <a class="ui-button ui-button-outline ui-button-sm" href="/settings/audit/export" download="brine-audit.jsonl" data-palette-action="Export audit log">{{icon "download"}}<span>Export</span></a>
+  </form>
+  <p class="set-note" id="audit-meta">{{.Status.Entries}} {{if eq .Status.Entries 1}}entry{{else}}entries{{end}} · {{.UsedLabel}} of {{.MaxLabel}} used ({{.Percent}}%){{if .Filter}} · {{.Total}} match “{{.Filter}}”{{end}}</p>
+  {{if .Rows}}
+  <table class="ui-table ui-table-cards" aria-label="Audit log, newest first">
+    <thead><tr><th scope="col">When</th><th scope="col">Actor</th><th scope="col">Action</th><th scope="col">Object</th><th scope="col">Result</th><th scope="col">From</th></tr></thead>
+    <tbody id="audit-body">{{range .Rows}}
+      <tr class="ui-row" data-row>
+        <td class="ui-cell-muted" data-l="When"><span class="relative-time"><time data-relative datetime="{{.ISO}}">{{.Exact}}</time><span class="exact-time" hidden>{{.Exact}}</span></span></td>
+        <td class="ui-cell-name" data-l="Actor"><bdi>{{.Actor}}</bdi>{{if .Via}}<div class="ui-cell-sub">{{.Via}}</div>{{end}}</td>
+        <td class="ui-mono" data-l="Action">{{.Action}}</td>
+        <td data-l="Object">{{if .Object}}<bdi>{{.Object}}</bdi>{{else}}<span class="ui-cell-muted">None</span>{{end}}</td>
+        <td class="ui-cell-state" data-l="Result">{{template "ui/badge" (dict "Tone" .Tone "Label" .Label)}}<div class="ui-cell-sub">HTTP {{.Status}}</div></td>
+        <td class="ui-cell-muted ui-mono" data-l="From">{{if .Remote}}{{.Remote}}{{else}}Not reported{{end}}{{if .RequestID}}<div class="ui-cell-sub">{{.RequestID}}</div>{{end}}</td>
+      </tr>{{end}}
+    </tbody>
+  </table>
+  <p id="audit-none" class="ui-table-empty" role="status" hidden>No entries on this page match the filter. Press Enter to search the whole log.</p>
+  <nav class="set-actions" aria-label="Audit log pages">
+    <span class="set-note">Showing {{.From}}–{{.To}} of {{.Total}}</span>
+    {{if .PrevHref}}<a class="ui-button ui-button-outline ui-button-sm" href="{{.PrevHref}}" rel="prev">Newer</a>{{end}}
+    {{if .NextHref}}<a class="ui-button ui-button-outline ui-button-sm" href="{{.NextHref}}" rel="next">Older</a>{{end}}
+  </nav>
+  {{else if .Filter}}
+  <p class="set-empty" role="status">No entries match “{{.Filter}}”.</p>
+  {{else}}
+  <p class="set-empty" role="status">No requests have been recorded yet.</p>
+  {{end}}
+  {{end}}
+</div></div>
+{{end}}

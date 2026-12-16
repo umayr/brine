@@ -200,7 +200,7 @@ func (a *Authenticator) scopedIdentity(token string, r *http.Request) (id string
 			if r.Method == http.MethodGet && r.URL.RawPath == "" && !r.URL.ForceQuery && r.URL.RawQuery == "" && r.URL.Path == k.Subject.path() {
 				return "key:" + k.ID, http.StatusOK
 			}
-			return "", http.StatusForbidden
+			return "key:" + k.ID, http.StatusForbidden // the id is reported for refusal auditing only
 		}
 		if r.Method == http.MethodGet && r.URL.RawPath == "" && r.URL.RawQuery == "" {
 			path := strings.TrimSuffix(r.URL.Path, "/")
@@ -210,7 +210,7 @@ func (a *Authenticator) scopedIdentity(token string, r *http.Request) (id string
 				}
 			}
 		}
-		return "", http.StatusForbidden
+		return "key:" + k.ID, http.StatusForbidden
 	}
 	return "", http.StatusUnauthorized
 }

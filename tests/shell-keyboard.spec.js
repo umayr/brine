@@ -204,7 +204,7 @@ test('the code editor and console keep their own keys', async ({ page }) => {
 test('settings pages share a side navigation that includes Variables', async ({ page }) => {
   await open(page, '/settings');
   const nav = page.getByRole('navigation', { name: 'Settings sections' });
-  await expect(nav.getByRole('link')).toHaveText(['Appearance', 'Live Updates', 'General', 'Secrets', 'Source History', 'Webhooks', 'Variables']);
+  await expect(nav.getByRole('link')).toHaveText(['Appearance', 'Live Updates', 'General', 'Secrets', 'Source History', 'Webhooks', 'Audit log', 'Variables']);
   await expect(nav.getByRole('link', { name: 'Appearance', exact: true })).toHaveAttribute('aria-current', 'page');
   await nav.getByRole('link', { name: 'Variables', exact: true }).click();
   await expect(page).toHaveURL(url('/variables'));
