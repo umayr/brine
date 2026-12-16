@@ -84,7 +84,7 @@ exits `0` without inspecting state.
 | Field | Meaning |
 | --- | --- |
 | `version` | Output schema: `dill.agent-journal-status/1`. |
-| `journalVersion` | On-disk format: `1` (legacy) or `2`. |
+| `journalVersion` | On-disk format: `1` (legacy), `2`, `3` (broker) or `4` (prepared updates). |
 | `bytesUsed`, `byteLimit` | Exact bytes read and the configured 16 MiB journal size limit. |
 | `lowCapacity` | True at `floor(byteLimit * 9 / 10)` bytes or above, matching the live warning threshold. |
 | `admissionByteCeiling` | The journal size limit less the writer's `outcomeReserveBytes`; admission and fencing must stay within this ceiling after appending a record. |

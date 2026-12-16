@@ -10,8 +10,8 @@ upload data to disk.
 - **Bytes:** the sum of existing regular-file lengths (`stat` size, including
   holes in sparse files), plus the decoded lengths of the candidate files. This
   is not allocated-block, metadata, memory, or free-disk-space accounting.
-- **Count:** each `snapshot-<id>` and `.in-progress-<id>` directory consumes one
-  slot, even when it has no files. IDs are 32 lowercase hexadecimal characters.
+- **Count:** each `snapshot-<id>`, `.in-progress-<id>` and `.reclaim-<id>`
+  directory consumes one slot, even when it has no files. IDs are 32 lowercase hexadecimal characters.
   Uncatalogued, partially written, and publication-unknown trees all count;
   partial trees are charged for the data currently present. Catalog records and
   record remnants live separately and are **not** included in this budget.
@@ -42,6 +42,7 @@ the existing sanitized **500** (`staging_failed`). None publishes a stage. A
 lost response still has unknown outcome; do not automatically retry it. Data
 already present is not deleted, quarantined, or rewritten, even if the root is
 already over budget. This is not a filesystem quota, retention policy,
-active-use tracker, or garbage collector. Continue to monitor free space. Any
-reconciliation or reclamation is an explicit operator action; stop writers and
-verify that material is not in use before changing it.
+or background garbage collector. Continue to monitor free space. Reclamation is
+an explicit operator action; use the
+[maintenance commands](snapshot-staging.md#usage-report-and-reclamation), which
+check references under this same lock.

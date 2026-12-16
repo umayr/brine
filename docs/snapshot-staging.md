@@ -2,7 +2,7 @@
 
 Opt in with `--staging-root /absolute/private/root`, an existing directory owned by the effective user with no group or other permissions. The root and **all its ancestors** must be trusted and protected from modification by untrusted users. Same-user processes are trusted. The private Unix socket is the sole authentication and authorization boundary: any process able to access it can stage files. This is a trusted local single-operator interface, **not proof of human review**. Brine must show the exact file list and obtain explicit confirmation before sending any bytes; this service cannot verify that consent. No evaluation, planning, deployment, secret delivery, remote execution, or other runtime action follows an upload.
 
-Optionally add `--staging-catalog /absolute/private/catalog`, an existing distinct operator-owned private directory, to durably register each newly received stage's exact manifest before reporting success. Both roots, their ancestors, the filesystem and same-user processes must be trusted. A catalog registration error occurs after stage publication and is therefore UNKNOWN; the stage and any partial record are retained. Existing uncatalogued stages are not adopted. This option does not enable deployment, inventory, or cleanup. Without it, staging remains available but successful stages have no service-owned catalog record.
+Optionally add `--staging-catalog /absolute/private/catalog`, an existing distinct operator-owned private directory, to durably register each newly received stage's exact manifest before reporting success. Both roots, their ancestors, the filesystem and same-user processes must be trusted. A catalog registration error occurs after stage publication and is therefore UNKNOWN; the stage and any partial record are retained. Existing uncatalogued stages are not adopted. This option does not enable deployment. Without it, staging remains available but successful stages have no service-owned catalog record.
 
 With a catalog, `GET /v1/snapshots/{stage_id}` revalidates its record and full stage, then returns `stage_id`, `manifest`, and `manifest_sha256`: the SHA-256 of the exact compact JSON bytes of the emitted `manifest` object, including field order. The metadata contains relative paths, lengths and content hashes, not file contents. Received files always use mode 0600 and directories mode 0700; modes are not part of the manifest. Health advertises `snapshot-manifest` only when configured. The endpoint shares staging's admission slot, caps its response at 4 MiB to accommodate the maximum escaped manifest, and returns unavailable rather than unverified data. Metadata and content hashes can themselves be sensitive and are available to socket-authorized clients. It neither evaluates the project nor authorizes deployment; external imports and target identity are not attested by the manifest.
 
@@ -16,4 +16,103 @@ Files are an exact ordered array. Paths are slash-separated portable relative pa
 
 **A timeout, disconnect or lost response has UNKNOWN outcome:** publication may already have succeeded even if the caller did not receive a response. Do not automatically retry. Operator inspection and reconciliation are required; this experimental manual interface provides no reconciliation API or idempotency guarantee, and the identifier is available only after a successful response. A retry can create another retained copy. A cancelled request receives a non-success response when still writable; cleanup failures also produce a fixed sanitized operator diagnostic even if the client disconnected.
 
-Stages are private directories. An `.in-progress-` directory is incomplete; a `snapshot-` directory has been published with no-replace rename after validation, file syncing and bottom-up directory syncing. The publication parent is synced before success is returned. Durability depends on the operating system and filesystem honoring sync operations; this is not an atomic source snapshot. A crash can leave incomplete material, and a failed parent sync after publication is an unknown outcome: the entire published stage is retained for operator inspection, never automatically retried or cleaned up. Failures may require manual inspection if cleanup cannot finish. The [staging admission budget](snapshot-admission-budget.md) limits logical file bytes and stage count per root; it is not a filesystem quota or a free-space guarantee. No successful stage is automatically deleted, and there is no active-use tracking, inventory endpoint, or cleanup endpoint. The operator must monitor disk consumption and manually identify and clean up old or incomplete material only after ensuring it is not in use; deletion is not secure erasure. Stages may contain secrets and must remain protected. See [receiver details](project-snapshot-receiver.md).
+Stages are private directories. An `.in-progress-` directory is incomplete; a `snapshot-` directory has been published with no-replace rename after validation, file syncing and bottom-up directory syncing. The publication parent is synced before success is returned. Durability depends on the operating system and filesystem honoring sync operations; this is not an atomic source snapshot. A crash can leave incomplete material, and a failed parent sync after publication is an unknown outcome: the entire published stage is retained for operator inspection, never automatically retried or cleaned up. Failures may require manual inspection if cleanup cannot finish. The [staging admission budget](snapshot-admission-budget.md) limits logical file bytes and stage count per root; it is not a filesystem quota or a free-space guarantee. No stage is automatically deleted and there is no inventory or cleanup endpoint. An operator sees usage and removes unused trees with the [maintenance commands](#usage-report-and-reclamation); deletion is not secure erasure. Stages may contain secrets and must remain protected. See [receiver details](project-snapshot-receiver.md).
+
+## Usage report and reclamation
+
+Two commands of the host agent (also in the standalone `dill-agent`) work
+offline on the private state. Run them on the agent host as its user:
+
+```sh
+dill agent staging-report \
+  --staging-root /private/stages --staging-catalog /private/catalog \
+  --state-dir /private/operations
+dill agent staging-reclaim   # same flags
+```
+
+| Flag | Meaning |
+| --- | --- |
+| `--staging-root` | Required. |
+| `--staging-catalog` | The catalog the writers use. Records of reclaimed trees are removed; omit it only for an uncatalogued root. |
+| `--state-dir` | A deployment journal directory: `--https-apply-state`, or the `broker-local` `--history-dir`. Repeat it for **every** journal whose writer uses this root. |
+| `--no-journal` | Instead of `--state-dir`, for a root that no deployment journal has ever used, such as a `dill-serve` one. |
+| `--prepared-store` | The `--https-prepared-store` directory. Pass it whenever prepared updates have been enabled. |
+| `--min-age` | Default `24h`, at least `1h`. Age is the newest modification time in the tree. |
+
+**Naming every reference source is the operator's responsibility.** A journal
+that is left out protects nothing, and reclaiming its live stage breaks later
+lifecycle and removal requests and any relative bind mount into that tree. A
+journal that does not match the root is caught: its referenced trees are
+missing, which blocks.
+
+Stop the agent (and any `broker-local` run) first. It holds its journal and
+prepared store exclusively; both commands then report them as in use and remove
+nothing. Both commands also take the receiver's admission lock, shared to report
+and exclusive to reclaim, and read the references after taking it. A concurrent
+upload, for example from `dill-serve`, receives **429** instead of running during
+reclamation, and the command fails with `snapshot staging is busy` while an
+upload is running. Nothing runs in the background.
+
+### Report
+
+Both commands print one JSON object (`version: "dill.agent-staging/1"`) with
+`total`, `referenced`, `reclaimable` and `reclaimed` counts of trees, logical
+bytes and inodes; `limitBytes`, `limitTrees` and `filesystemFreeBytes`; one
+`trees` entry per directory with its `stageId`, `state` (`published`,
+`incomplete` or `reclaiming`), size, `modifiedAt`, `references`, `reclaimable`
+and, after removal, `reclaimed`; and `blocked` with any reasons nothing can be
+reclaimed. The report changes no staged data.
+
+Admission headroom is the two limits minus `total`. It does not reserve disk
+space: keep `filesystemFreeBytes` above the admission headroom you need, plus
+room for the journal and catalog.
+
+### What is never reclaimed
+
+| Reference | Source |
+| --- | --- |
+| `live-deployment` | The last successful deployment of each stack, used by later lifecycle and removal requests. |
+| `unresolved-operation` | A journal row recorded as `pending` or `unknown`. |
+| `recovery` | A stage the journal still retains for another reason, such as partial effects. |
+| `prepared-candidate` | A prepared candidate that has not expired. An expired one can never be applied. |
+
+Broker deployments are covered through their journal rows. Trees younger than
+`--min-age` are also kept, so an upload survives until it is first used.
+Everything else is reclaimable, including uncatalogued and incomplete trees and
+the stages of superseded or removed deployments. A client holding such a stage
+ID, such as a review left for longer than the minimum age or a redeploy of an
+older stage, must upload again.
+
+Reclamation removes **nothing** and exits `1` when references are uncertain:
+
+- a journal or the prepared store is missing, unsafe, corrupt, unsupported or in use;
+- any named journal has a `pending` or `unknown` operation. No command resolves
+  one today, so reclamation on that journal stays blocked;
+- a referenced tree is missing from the root;
+- an unexpired candidate belongs to a journal that was not named;
+- the root holds an entry the receiver could not have written.
+
+The journal cannot prove it is current. Never point these commands at a restored
+or older copy.
+
+### Interrupted reclamation
+
+Each tree is first renamed to `.reclaim-<id>`, then its catalog record and
+contents are removed, so a partly removed tree can never be deployed. After an
+interruption or a crash, run `staging-reclaim` again: it finishes `reclaiming`
+trees regardless of age. Until then they count against admission. No manual
+repair is needed. Agents older than this command treat a `.reclaim-` entry as
+unaccountable and refuse uploads, so finish reclamation before downgrading.
+
+## Release gate (#142)
+
+| Requirement | Status |
+| --- | --- |
+| Enforceable admission limits; fail before publishing incomplete snapshots | Met: [admission budget](snapshot-admission-budget.md) and disk-pressure qualification. |
+| Disk headroom | Limits are enforced and the report shows free space. Free space is not reserved; a full disk fails the upload before publication. |
+| Read-only usage report | Met: `staging-report`. |
+| Cleanup cannot collect live deployment, unresolved operation or recovery references, including concurrent admission | Met within the trust boundary above, provided every journal is named. |
+| Exhaustion and interruption on disposable state | Covered by tests in `internal/projectsnapshot` and `internal/agentcmd`. |
+
+Application backup (#44) and journal coordination (#42) are separate; no journal
+format changes. These commands have not been exercised on a deployed host.
