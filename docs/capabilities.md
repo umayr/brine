@@ -15,6 +15,55 @@ pulls, orphan removals, networks, volumes, or containers; the Podman adapter
 also checks direct `StartService` calls. Validation of an unselected service is
 still performed by the existing full-config validator.
 
+## Engine parity
+
+A declared field behaves the same on both engines, is rejected before any
+mutation, or has a comparison limit listed here. Details are in the
+[field table](#field-table).
+
+**Supported on both:** everything in the field table that is not listed in the
+next two groups.
+
+**Rejected before mutation:**
+
+| Request | Rejected on |
+| --- | --- |
+| `devices`, unpublished ports, `networkMode = "bridge"` | Podman |
+| `local` log driver, logging `maxFile` and `compress` | Podman |
+| more than one network attachment on one service | Podman before 5 (at `plan` and `up`) |
+| broker targets on Podman | any major version other than 5 |
+
+**Known comparison limits (Podman).** Its API does not report these. An
+unchanged container stays a no-op; a change in the configuration is still
+planned, as `config_hash`, but a difference made outside Dill is not seen.
+
+| Value | What Podman reports |
+| --- | --- |
+| `platform` variant (`linux/arm/v6`, `v7`) | image OS and architecture only. `pullPolicy = "missing"` also accepts a local image of another ARM variant |
+| `logging` `maxSize` | the size rounded to four digits (`10.49MB`); a change above the rounding is shown as `logging` |
+| `capDrop` | effective capability sets: a drop of a non-default capability changes nothing, and privileged containers or images labelled `io.containers.capabilities` cannot be compared |
+| `sysctls` | nothing |
+
+**Deferred:** the versioned operation protocol (#19), target preflight (#40),
+full cross-engine field, no-op and failure conformance (#18), and durable
+`unknown` outcomes for cancelled operations (#42). CI runs Podman 4.9 only, so
+behaviour that needs Podman 5 has unit tests but no real-engine run.
+
+## Cancellation
+
+For the ordinary commands; checked `operation` requests report their own
+outcomes.
+
+| Command | Deadline | SIGINT or SIGTERM sent to Dill | What is left |
+| --- | --- | --- | --- |
+| `up` | `--timeout` | handled | exit 1; containers this run created are removed |
+| `start`, `restart` | `--timeout` (starting and readiness; not the stop before a restart) | ends Dill | existing containers are kept; a `restart` can leave them stopped. Run `start` |
+| `stop`, `down` and other removals | none | ends Dill | unknown: the engine may finish the request already sent. Check `ps`; running the command again is safe |
+| `exec`, `top`, `cp` | none | passed to the engine client; exit 1 | no client process is left. A process started in the container may keep running, and a `cp` may be partial |
+| `logs` | none | ends Dill | read-only |
+
+## Field table
+
 | Current schema field | Docker / Podman adapter behavior | Evidence and limits |
 | --- | --- | --- |
 | image, pullPolicy, containerName | Both use image/name; pull handled by lifecycle | Registry auth and preparation are separate work; engine/host failures remain possible |
@@ -37,7 +86,7 @@ still performed by the existing full-config validator.
 | tty, stdinOpen | Docker `Config.Tty`, `OpenStdin`; Podman `Terminal`, `Stdin` | Inspect and `plan` compare both. A terminal container's log output is one stream; `dill logs` reads it as such. Dill does not attach to the container |
 | shmSize | Docker `HostConfig.ShmSize`; Podman `ShmSize` | Inspect and `plan` compare it when set; unset keeps the engine default (64 MiB) |
 | dns, dnsSearch, dnsOptions | Docker `HostConfig.DNS`, `DNSSearch`, `DNSOptions`; Podman `DNSServers`, `DNSSearch`, `DNSOptions`. All rejected with `networkMode = "host"` and `networkOwner` | Inspect and `plan` compare the lists that are set (options as a set). On a Dill network Docker keeps its embedded resolver and uses `dns` as its upstream; Podman's resolver setup differs by version, and custom servers can replace name resolution between services. Disposable and broker profiles reject these fields and the other runtime fields above |
-| platform | Docker pulls with the platform and creates with it; Podman pulls with OS, architecture and variant and creates with the same image selection | A local image of another platform does not satisfy `pullPolicy = "missing"`. `plan` compares the image's OS and architecture, and the variant where the engine reports it: Docker does; Podman 5.0 does not, so a variant change is detected only through the configuration hash |
+| platform | Docker pulls with the platform and creates with it; Podman pulls with OS, architecture and variant and creates with the same image selection | A local image of another platform does not satisfy `pullPolicy = "missing"`. `plan` compares the image's OS and architecture, and the variant where the engine reports it: Docker does; Podman (4.x and 5.x) does not, so a variant change is detected only through the configuration hash |
 | extraHosts | Docker `ExtraHosts` and Podman `HostAdd`, as `host:address` (IPv6 unbracketed); host names are lower-cased | `host-gateway` resolves to the host's gateway address on Docker and to Podman's `host.containers.internal` address, which can be unavailable on host or none networking or when containers.conf sets it to `none`: Podman then fails at container start. Compared in order |
 | logging | Docker `LogConfig` with `max-size` in bytes, `max-file` and `compress`; Podman `LogConfiguration` driver and maximum size | Podman has no `local` driver, `maxFile` or `compress`: rejected before mutation. Podman reports the log size rounded, so `plan` compares the rounded value. Only options the service sets are compared |
 | tmpfs `size`, `mode`, `noexec`, `nosuid`, `nodev` | Docker uses the mount API, or `HostConfig.Tmpfs` where it cannot express the options (a flag turned off, or mode 0); Podman sets mount options | Docker mounts tmpfs `noexec`, `nosuid` and `nodev` by default, Podman only `nosuid` and `nodev`, so Dill sends every flag explicitly (the schema defaults are all true; an existing Podman tmpfs without the flag is replaced once). Podman tmpfs mounts are absent from its inspected mounts, so `plan` reads them from the host config. Disposable and broker profiles reject all of these fields |
