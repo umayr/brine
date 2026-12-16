@@ -302,10 +302,10 @@ func Deploy(ctx context.Context, cfg *Config, o DeployOptions) error {
 	if err := (&jobRun{cfg: cfg, engine: engine, stack: o.Stack}).preflight(ctx, hookJobs); err != nil {
 		return err
 	}
-	if err := graph.PreflightHealth(ctx, engine, o.Stack, o.Timeout, actions, sink); err != nil {
+	if err := graph.Preflight(ctx, engine, o.Stack, o.Timeout, actions, sink); err != nil {
 		return err
 	}
-	detach, owners, err := prepareNamespaceReplacement(ctx, engine, o.Stack, &copyCfg, filtered, sink)
+	detach, owners, err := prepareNamespaceReplacement(ctx, engine, o.Stack, &copyCfg, filtered)
 	if err != nil {
 		return err
 	}

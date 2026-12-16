@@ -44,14 +44,22 @@ func (s *pinnedImageHTTPState) serve(t *testing.T, w http.ResponseWriter, r *htt
 		fmt.Fprint(w, `[{"Id":"network-id","Name":"stack","Driver":"bridge","Labels":{"dill.managed":"true","dill.stack":"stack"}}]`)
 	case strings.HasSuffix(r.URL.Path, "/networks/stack/json"), strings.HasSuffix(r.URL.Path, "/networks/stack"):
 		fmt.Fprint(w, `{"Id":"network-id","Name":"stack","Driver":"bridge","Labels":{"dill.managed":"true","dill.stack":"stack"}}`)
+	case strings.Contains(r.URL.Path, "/containers/dill-probe-") && r.Method == http.MethodDelete:
+		fmt.Fprint(w, `[]`)
 	case strings.HasSuffix(r.URL.Path, "/containers/create") && r.Method == http.MethodPost:
 		var body struct {
-			Image, User string
-			Labels      map[string]string
+			Name, Image, User string
+			Labels            map[string]string
 		}
 		if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
 			t.Error(err)
 			w.WriteHeader(400)
+			return
+		}
+		// Docker names the container in the query, Podman in the body.
+		if strings.HasPrefix(r.URL.Query().Get("name")+body.Name, "dill-probe-") {
+			w.WriteHeader(201)
+			fmt.Fprint(w, `{"Id":"probe"}`)
 			return
 		}
 		s.creates++

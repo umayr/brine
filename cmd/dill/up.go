@@ -276,7 +276,7 @@ func runUpConfig(ctx context.Context, opts commandOptions, cfg *config.DillConfi
 		if err := plan.CheckPreparedImages(ctx, p, selected, engine); err != nil {
 			return err
 		}
-		if err := g.PreflightHealth(ctx, engine, sn, opts.Timeout, actions, mkSink); err != nil {
+		if err := g.Preflight(ctx, engine, sn, opts.Timeout, actions, mkSink); err != nil {
 			return err
 		}
 	}

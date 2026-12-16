@@ -204,19 +204,32 @@ func (e *disposableEngine) EnsureNetwork(ctx context.Context, stack string) erro
 }
 
 func (e *disposableEngine) StartService(ctx context.Context, name string, svc *config.Service, stack string) (string, error) {
+	if err := e.checkCreate(ctx, name, svc, stack); err != nil {
+		return "", err
+	}
+	return e.Engine.StartService(ctx, name, svc, stack)
+}
+
+// ProbeService creates a container, and missing volumes, so it is checked like
+// StartService.
+func (e *disposableEngine) ProbeService(ctx context.Context, name string, svc *config.Service, stack string) error {
+	if err := e.checkCreate(ctx, name, svc, stack); err != nil {
+		return err
+	}
+	return e.Engine.ProbeService(ctx, name, svc, stack)
+}
+
+func (e *disposableEngine) checkCreate(ctx context.Context, name string, svc *config.Service, stack string) error {
 	if stack != e.stack || e.cfg.Services[name] == nil {
-		return "", ErrDisposableOwnership
+		return ErrDisposableOwnership
 	}
 	// --no-deps supplies service copies, so pointer identity is not authority.
 	// Validate the actual creation intent as well as the original full config.
 	candidate := &config.DillConfig{Services: map[string]*config.Service{name: svc}}
 	if err := PreflightDisposableResources(ctx, e.Engine, candidate, stack); err != nil {
-		return "", err
+		return err
 	}
-	if err := PreflightDisposableResources(ctx, e.Engine, e.cfg, stack); err != nil {
-		return "", err
-	}
-	return e.Engine.StartService(ctx, name, svc, stack)
+	return PreflightDisposableResources(ctx, e.Engine, e.cfg, stack)
 }
 
 func (e *disposableEngine) PullImage(context.Context, string, io.Writer) error {

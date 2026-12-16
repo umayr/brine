@@ -302,11 +302,16 @@ func (d *DockerEngine) startService(ctx context.Context, name string, svc *confi
 	// labels; external volumes are mounted as-is.
 	mounts := make([]mount.Mount, 0, len(volumes))
 	var tmpfsMap map[string]string
+	probe := probing(ctx)
 	for _, v := range volumes {
 		source := v.Source
 		if v.Type == "volume" {
 			source = v.EngineName(stackName)
-			if v.Declaration != nil {
+			if probe != "" {
+				if source, err = probeVolume(ctx, d, v, source, stackName); err != nil {
+					return "", fmt.Errorf("service %s: %w", name, err)
+				}
+			} else if v.Declaration != nil {
 				if _, err := declared(ctx, d, source, stackName, *v.Declaration, true); err != nil {
 					return "", err
 				}
@@ -349,6 +354,12 @@ func (d *DockerEngine) startService(ctx context.Context, name string, svc *confi
 			Source:   source,
 			Target:   v.Target,
 			ReadOnly: v.ReadOnly,
+		}
+		if probe != "" && v.Type == "volume" {
+			// Never let a probe fill an empty volume from the image.
+			m.VolumeOptions = &mount.VolumeOptions{NoCopy: true}
+			// Docker refuses a read-only anonymous volume.
+			m.ReadOnly = m.ReadOnly && source != ""
 		}
 		if v.Propagation != "" {
 			m.BindOptions = &mount.BindOptions{Propagation: mount.Propagation(v.Propagation)}
@@ -463,14 +474,16 @@ func (d *DockerEngine) startService(ctx context.Context, name string, svc *confi
 		if d.disposable || d.broker {
 			return "", ErrDisposableUnsupported
 		}
-		d.networkMu.Lock()
-		err := ensureDeclaredNetworks(ctx, d, stackName, resolvedNets)
-		d.networkMu.Unlock()
-		if err != nil {
-			return "", fmt.Errorf("service %s: %w", name, err)
+		if probe == "" {
+			d.networkMu.Lock()
+			err := ensureDeclaredNetworks(ctx, d, stackName, resolvedNets)
+			d.networkMu.Unlock()
+			if err != nil {
+				return "", fmt.Errorf("service %s: %w", name, err)
+			}
 		}
 	}
-	if svc.NetworkOwner != "" {
+	if svc.NetworkOwner != "" && probe == "" {
 		if svc.NamespaceID == "" {
 			return "", fmt.Errorf("network namespace owner ID required")
 		}
@@ -506,6 +519,16 @@ func (d *DockerEngine) startService(ctx context.Context, name string, svc *confi
 	if svc.Platform != "" {
 		os, arch, variant := config.SplitPlatform(svc.Platform)
 		platform = &ocispec.Platform{OS: os, Architecture: arch, Variant: variant}
+	}
+	if probe != "" {
+		// A probe joins no network, so network settings are left out.
+		containerCfg.Labels = map[string]string{ProbeLabel: stackName}
+		containerCfg.ExposedPorts = nil
+		hostCfg.NetworkMode = "none"
+		hostCfg.PortBindings, hostCfg.ExtraHosts = nil, nil
+		hostCfg.DNS, hostCfg.DNSSearch, hostCfg.DNSOptions = nil, nil, nil
+		_, err := d.cli.ContainerCreate(ctx, containerCfg, hostCfg, nil, platform, probe)
+		return "", finishProbe(ctx, name, svc, volumes, probe, err, d.removeProbe)
 	}
 	resp, err := d.cli.ContainerCreate(ctx, containerCfg, hostCfg, netCfg, platform, containerName)
 	if err != nil {

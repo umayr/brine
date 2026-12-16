@@ -402,24 +402,39 @@ func (e *coordinatedEngine) PullImage(context.Context, string, io.Writer) error 
 func (e *coordinatedEngine) RemoveImage(context.Context, string, bool) error {
 	return errors.New("qualified operations cannot delete images")
 }
-func (e *coordinatedEngine) StartService(ctx context.Context, name string, svc *config.Service, stack string) (string, error) {
+
+// allowedService limits what may be created, as a service or as its probe, to
+// the qualified inventory.
+func (e *coordinatedEngine) allowedService(name string, svc *config.Service, stack string) error {
 	if err := e.active(); err != nil {
-		return "", err
+		return err
 	}
 	if stack != e.stack || svc == nil || !e.containers[svc.EffectiveContainerName(stack, name)] || svc.NetworkMode != "" {
-		return "", errors.New("service is outside qualified inventory")
+		return errors.New("service is outside qualified inventory")
 	}
 	mounts, err := svc.NormalizedVolumes()
 	if err != nil {
-		return "", errors.New("storage is outside qualified inventory")
+		return errors.New("storage is outside qualified inventory")
 	}
 	for _, mount := range mounts {
 		if mount.Type == "tmpfs" {
 			continue
 		}
 		if mount.Type != "volume" || mount.External || !e.volumes[mount.EngineName(stack)] {
-			return "", errors.New("storage is outside qualified inventory")
+			return errors.New("storage is outside qualified inventory")
 		}
+	}
+	return nil
+}
+func (e *coordinatedEngine) ProbeService(ctx context.Context, name string, svc *config.Service, stack string) error {
+	if err := e.allowedService(name, svc, stack); err != nil {
+		return err
+	}
+	return e.Engine.ProbeService(ctx, name, svc, stack)
+}
+func (e *coordinatedEngine) StartService(ctx context.Context, name string, svc *config.Service, stack string) (string, error) {
+	if err := e.allowedService(name, svc, stack); err != nil {
+		return "", err
 	}
 	id, err := e.Engine.StartService(ctx, name, svc, stack)
 	if id != "" {

@@ -37,6 +37,10 @@ func executeSavedUpdate(verify, execute context.Context, socket, daemon, stateDi
 	if err := errors.Join(verify.Err(), execute.Err()); err != nil {
 		return nil, errors.Join(err, finalizeSavedUpdate(state, "cancelled", "none"))
 	}
+	// Probe the exact replacement specs before the request is journaled.
+	if err := probeReplacements(execute, state.engine, state.config.Services, saved); err != nil {
+		return nil, errors.Join(err, finalizeSavedUpdate(state, "failed", "none"))
+	}
 	if err := admit(); err != nil {
 		return nil, errors.Join(err, finalizeSavedUpdate(state, "failed", "none"))
 	}
@@ -64,6 +68,23 @@ func executeSavedUpdate(verify, execute context.Context, socket, daemon, stateDi
 		result.Errors = []operation.Error{{Code: "PREPARED_UPDATE_INCOMPLETE", Message: "Prepared update could not be confirmed; inspect the original request."}}
 	}
 	return result, nil
+}
+
+func probeReplacements(ctx context.Context, engine orchestrator.Engine, services map[string]*config.Service, saved prepared.BoundUpdate) error {
+	if err := engine.RemoveProbes(ctx, saved.Stack); err != nil {
+		return err
+	}
+	order, err := replacementOrder(services, saved.Replacements)
+	if err != nil {
+		return err
+	}
+	for _, i := range order {
+		service := saved.Replacements[i].Service
+		if err := engine.ProbeService(ctx, service, services[service], saved.Stack); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 // replacementOrder returns indexes into replacements, prerequisites first.

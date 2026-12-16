@@ -17,19 +17,23 @@ Evidence for the current `dill.pkl` API. The Docker and Podman integration jobs 
 | Protected storage (#39, #41) | no schema yet: a protection property on a volume is rejected |
 | Unsupported on Podman | devices, `networkMode = "bridge"`, unpublished port, `local` log driver, logging `maxFile`, two network attachments (before Podman 5) |
 
-The job and image checks run after `pullPolicy = "always"` pulls, because they need the image, so such a failure can leave newly pulled images. `--dry-run` does not run them.
+The job and image checks run after `pullPolicy = "always"` pulls, because they need the image, so such a failure can leave newly pulled images. The `HEALTHCHECK` check also runs after `missing` pulls of every changing service. `--dry-run` does not run them.
 
 Unit tests with a recording fake engine cover the same ordering without an engine: `TestConformanceUpFailureBeforeMutation`, `TestConformanceCapabilityDiscoveryAndSelection`, `TestRunUpConfigPreflight`, `TestRunUpConfigOwnershipBeforePullAndCreate` and `TestMissingEnvVariableFailsBeforeEngine`.
 
+### Container spec probes
+
+A full or selected `up` probes each service it will create or recreate before it stops, removes or creates anything, so a create-time failure leaves running services alone; see [lifecycle failures](../lifecycle-failures.md#up-fails-before-it-disrupts). `probe_test.go` covers a missing bind source, a failed pull and leftover probes on both engines.
+
 ### Not preflighted
 
-These fail while Dill is already changing the engine. The stack network may have been created, and **on recreate the old container has already been removed, so that service stays down**. Containers the failed run created are removed; that does not restore the old one.
+A probe is never started, so these fail while Dill is already changing the engine. The stack network may have been created, and **on recreate the old container has already been removed, so that service stays down**. Containers the failed run created are removed; that does not restore the old one.
 
 | Failure | Status |
 |---|---|
-| Missing bind source | Pinned by `TestConformanceMissingBindSourceIsNotPreflighted`. The path is not created. #39 tracks "Missing mount fails before disrupting a running application". Check bind sources on the target before `up`. |
-| Image that cannot be pulled, with `pullPolicy` `missing` or `never` and not locked by digest | Found when the service is created. `always` pulls before any change. |
-| Host port in use, host device or path permissions, kernel limits, a command that cannot start | Only the engine can find these, at create or start. |
+| Host port in use, host device or path permissions, kernel limits, a command that cannot start, a service that never becomes ready | Only a start finds these. |
+| Missing host device on Docker | Docker resolves devices only at start. Pinned by `TestConformanceBadDevicePath`. Podman has no device mappings and refuses them before anything changes. |
+| Missing named volume that its driver cannot create | A probe creates no named volume, so only `up` finds this. |
 
 ## Fixtures
 

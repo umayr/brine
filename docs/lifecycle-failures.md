@@ -15,6 +15,30 @@ Docker and Podman network deletion is disabled: both engines can resolve an ID-s
 
 These resource-scoped Go errors and human-readable diagnostics are internal, not a stable JSON protocol. Versioned machine-operation results, durable outcomes, general cross-process locking and full recovery remain separate work (#19, #42 and #43). Ordinary configured stop/removal now uses [dependent-first order](compose-import-compatibility.md#dependencies); that does not implement the entire #11 lifecycle contract. Independent cleanup does not imply a transactional deployment. Concurrent external modifications remain possible; image and volume resources have shared-engine semantics.
 
+## `up` fails before it disrupts
+
+Before the first stop, remove or create, `up` resolves the images of the
+services it will create or recreate, per `pullPolicy`, then creates one probe
+container for each without starting it. A probe has the service's mounts,
+devices, image and options, joins no network, and is removed at once with its
+anonymous volumes. If a pull or a probe fails, the run stops there: no
+container or network has changed. A probe error names the service and the field
+the engine rejected, such as `mounts[0].source`, and never its value. There is
+no flag to skip probing; `plan` and `--dry-run` do not probe.
+
+Images pulled for a failed run remain. Probes create and fill no named volume:
+an existing one is mounted without copying the image's files into it, and an
+anonymous volume stands in for a missing one.
+
+Probes are named `dill-probe-<random>` and labelled `dill.probe=<stack>`, never
+`dill.managed`, so `plan`, `ps` and pruning do not see them. If Dill is
+interrupted, the next `up` of the stack removes what was left.
+
+A probe cannot find what only a start can: a busy host port, a command that
+cannot start, a service that never becomes ready, or, on Docker, a missing host
+device. Because it creates no named volume, it also misses a volume that its
+driver cannot create, which fails when `up` creates it.
+
 ## Job outcomes
 
 Dill reads a job's outcome from its retained container, so a job that exited

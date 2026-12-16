@@ -606,3 +606,6 @@ func (f *fakeEngine) RemoveNetwork(context.Context, string) error {
 func (f *fakeEngine) RemoveImage(context.Context, string, bool) error          { return nil }
 func (f *fakeEngine) RemoveVolume(context.Context, string, string, bool) error { return nil }
 func (f *fakeEngine) Close() error                                             { return nil }
+
+func (*fakeEngine) ProbeService(context.Context, string, *config.Service, string) error { return nil }
+func (*fakeEngine) RemoveProbes(context.Context, string) error                          { return nil }

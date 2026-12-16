@@ -285,11 +285,19 @@ func (p *PodmanEngine) startService(ctx context.Context, name string, svc *confi
 	// real volume path; the raw Mounts list is reserved for host paths.
 	// Previously named volumes were added to Mounts, which made crun treat
 	// the volume name as a host path and fail with "mount ... No such device".
+	probe := probing(ctx)
 	for _, vm := range volumes {
 		switch vm.Type {
 		case "volume":
 			name := vm.EngineName(stackName)
-			if vm.Declaration != nil {
+			options := volumeOptions(vm)
+			if probe != "" {
+				if name, err = probeVolume(ctx, p, vm, name, stackName); err != nil {
+					return "", fmt.Errorf("service %s: %w", s.Labels["dill.service"], err)
+				}
+				// Never let a probe fill an empty volume from the image.
+				options = append(options, "nocopy")
+			} else if vm.Declaration != nil {
 				if _, err := declared(ctx, p, name, stackName, *vm.Declaration, true); err != nil {
 					return "", err
 				}
@@ -299,9 +307,9 @@ func (p *PodmanEngine) startService(ctx context.Context, name string, svc *confi
 				}
 			}
 			s.Volumes = append(s.Volumes, &specgen.NamedVolume{
-				Name:    name,
+				Name:    name, // "" creates an anonymous volume
 				Dest:    vm.Target,
-				Options: volumeOptions(vm),
+				Options: options,
 			})
 		default:
 			options := volumeOptions(vm)
@@ -362,14 +370,16 @@ func (p *PodmanEngine) startService(ctx context.Context, name string, svc *confi
 		if err := p.CheckNetworkAttachments(name, len(resolvedNets)); err != nil {
 			return "", err
 		}
-		p.networkMu.Lock()
-		err := ensureDeclaredNetworks(ctx, p, stackName, resolvedNets)
-		p.networkMu.Unlock()
-		if err != nil {
-			return "", fmt.Errorf("service %s: %w", name, err)
+		if probe == "" {
+			p.networkMu.Lock()
+			err := ensureDeclaredNetworks(ctx, p, stackName, resolvedNets)
+			p.networkMu.Unlock()
+			if err != nil {
+				return "", fmt.Errorf("service %s: %w", name, err)
+			}
 		}
 	}
-	if svc.NetworkOwner != "" {
+	if svc.NetworkOwner != "" && probe == "" {
 		if svc.NamespaceID == "" {
 			return "", fmt.Errorf("network namespace owner ID required")
 		}
@@ -459,6 +469,16 @@ func (p *PodmanEngine) startService(ctx context.Context, name string, svc *confi
 		}
 	}
 
+	if probe != "" {
+		// A probe joins no network, so network settings are left out.
+		s.Name = probe
+		s.Labels = map[string]string{ProbeLabel: stackName}
+		s.NetNS = specgen.Namespace{NSMode: specgen.NoNetwork}
+		s.Networks, s.PortMappings, s.HostAdd = nil, nil, nil
+		s.DNSServers, s.DNSSearch, s.DNSOptions = nil, nil, nil
+		_, err := containers.CreateWithSpec(p.operationContext(ctx), s, nil)
+		return "", finishProbe(ctx, name, svc, volumes, probe, err, p.removeProbe)
+	}
 	res, err := containers.CreateWithSpec(p.operationContext(ctx), s, nil)
 	if err != nil {
 		return "", propagationRejected(name, volumes, fmt.Errorf("create %s: outcome may be unknown; container %q may be retained: %w", name, containerName, err))

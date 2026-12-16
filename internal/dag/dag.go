@@ -64,7 +64,7 @@ type node struct {
 func (g *Graph) PinNamespaceOwners(ids map[string]string) { g.namespaceOwners = ids }
 
 type Graph struct {
-	healthChecked   bool // PreflightHealth passed
+	preflighted     bool // Preflight passed
 	namespaceOwners map[string]string
 	nodes           []*node
 	index           map[string]*node
@@ -168,8 +168,8 @@ func (g *Graph) run(ctx context.Context, engine orchestrator.Engine, stackName s
 			}
 		}
 	}
-	if !g.healthChecked {
-		if err := g.PreflightHealth(ctx, engine, stackName, timeout, actions, mkSink); err != nil {
+	if !g.preflighted {
+		if err := g.Preflight(ctx, engine, stackName, timeout, actions, mkSink); err != nil {
 			return err
 		}
 	}
@@ -349,9 +349,6 @@ func (g *Graph) run(ctx context.Context, engine orchestrator.Engine, stackName s
 				if err := engine.RemoveService(egCtx, containerID); err != nil {
 					return fmt.Errorf("service %q: remove before recreate: %w", n.name, err)
 				}
-				if err := maybePull(egCtx, engine, n.svc, mkSink(n.name)); err != nil {
-					return fmt.Errorf("service %q: %w", n.name, err)
-				}
 				emit("recreating")
 				id, err := engine.StartService(egCtx, n.name, desired, stackName)
 				if err != nil {
@@ -363,9 +360,6 @@ func (g *Graph) run(ctx context.Context, engine orchestrator.Engine, stackName s
 				containerID = id
 
 			default: // ActionCreate
-				if err := maybePull(egCtx, engine, n.svc, mkSink(n.name)); err != nil {
-					return fmt.Errorf("service %q: %w", n.name, err)
-				}
 				emit("creating")
 				id, err := engine.StartService(egCtx, n.name, desired, stackName)
 				if err != nil {

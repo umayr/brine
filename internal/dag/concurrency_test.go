@@ -248,3 +248,6 @@ func TestRunFailureCleanupRemovesDependentsFirst(t *testing.T) {
 		t.Fatalf("removed=%v", e.removed)
 	}
 }
+
+func (*startEngine) ProbeService(context.Context, string, *config.Service, string) error { return nil }
+func (*startEngine) RemoveProbes(context.Context, string) error                          { return nil }

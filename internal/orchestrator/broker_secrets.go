@@ -59,6 +59,10 @@ func (e *brokerEngine) EngineName() string { return e.cfg.Engine }
 func (e *brokerEngine) StartService(ctx context.Context, name string, svc *config.Service, stack string) (string, error) {
 	return e.Engine.(BrokerCreator).StartServiceBroker(ctx, name, svc, stack, e.cfg, e.material)
 }
+func (e *brokerEngine) ProbeService(ctx context.Context, name string, svc *config.Service, stack string) error {
+	_, err := e.Engine.(BrokerCreator).StartServiceBroker(withProbe(ctx), name, svc, stack, e.cfg, e.material)
+	return err
+}
 func brokerEndpointMatches(e any, cfg *config.DillConfig, m *brokersecret.Materialized) bool {
 	target, ok := e.(interface {
 		CLIEndpoint() string

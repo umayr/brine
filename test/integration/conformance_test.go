@@ -80,8 +80,11 @@ type preflightCase struct {
 	// afterPull marks checks that need an image, so they run after `always`
 	// pulls and `--dry-run` does not reach them.
 	afterPull bool
-	onlyOn    string // engine that rejects this; the other skips
-	skip      string // why onlyOn's counterpart, or both engines, skip
+	// resolvesImages marks a check that runs after up has resolved every
+	// changing service's image, so the pending image is already local.
+	resolvesImages bool
+	onlyOn         string // engine that rejects this; the other skips
+	skip           string // why onlyOn's counterpart, or both engines, skip
 }
 
 // The image of the pending new service. No other fixture uses it, so a pull
@@ -174,7 +177,7 @@ func preflightCases(stack string) []preflightCase {
 
 		// Checks that need image metadata.
 		{name: "image-without-healthcheck", app: `dependsOn { new Dependency { service = "quiet"; condition = "healthy" } }`,
-			services: service("quiet", ""), afterPull: true, want: "HEALTHCHECK"},
+			services: service("quiet", ""), afterPull: true, resolvesImages: true, want: "HEALTHCHECK"},
 		{name: "locked-image-not-prepared", services: fmt.Sprintf(`    ["locked"] { image = "docker.io/library/busybox@sha256:%s"; pullPolicy = "never" }`, strings.Repeat("0", 64)),
 			afterPull: true, want: "not prepared"},
 
@@ -271,6 +274,10 @@ config {
 			if tc.afterPull {
 				freshPull = "missing"
 			}
+			if tc.resolvesImages {
+				runEngine(t, env.engine, "pull", preflightFreshImage)
+				defer runEngine(t, env.engine, "rmi", preflightFreshImage)
+			}
 			write(preflightConfig(root, env.engine, stack, freshPull, tc))
 			args := tc.args
 			if args == nil {
@@ -294,55 +301,5 @@ config {
 	runDill(t, true, bin, "-f", cfg, "--timeout", testTimeout(), "up", "--prune")
 	if engineSnapshot(t, env.engine) == before {
 		t.Fatal("the fault-free change mutated nothing, so the cases above prove nothing")
-	}
-}
-
-// Failures only the engine can find, when it creates the container, are not
-// preflight failures. A missing bind source is one: on recreate the old
-// container is already removed, so the service stays down. #39 ("Missing mount
-// fails before disrupting a running application") is the fix.
-func TestConformanceMissingBindSourceIsNotPreflighted(t *testing.T) {
-	env := integrationEnv(t)
-	root := repoRoot(t)
-	bin := dillBinary(t, root)
-	stack := fmt.Sprintf("dill-nobind-%s-%d", env.engine, time.Now().UnixNano())
-	dir := t.TempDir()
-	cfg := filepath.Join(dir, "compose.pkl")
-	writePartialConfig(t, cfg, root, env.engine, stack, false)
-	cleanupStack(t, bin, cfg, stack)
-	runDill(t, true, bin, "-f", cfg, "--timeout", testTimeout(), "up")
-	dep := runEngine(t, env.engine, "inspect", "--format", "{{.Id}}", stack+"_dep")
-
-	source := filepath.Join(dir, "absent")
-	body := fmt.Sprintf(`amends %q
-config {
-  name = %q
-  engine = %q
-  services {
-    ["dep"] { image = "docker.io/library/busybox:1.36"; command = List("sleep", "300") }
-    ["app"] {
-      image = "docker.io/library/busybox:1.36"
-      command = List("sleep", "300")
-      dependsOn { new Dependency { service = "dep" } }
-      mounts { new BindMount { source = %q; target = "/data" } }
-    }
-  }
-}
-`, filepath.ToSlash(filepath.Join(root, "dill.pkl")), stack, env.engine, source)
-	if err := os.WriteFile(cfg, []byte(body), 0o644); err != nil {
-		t.Fatal(err)
-	}
-	out, err := exec.Command(bin, "-f", cfg, "--timeout", testTimeout(), "up").CombinedOutput()
-	if err == nil || !strings.Contains(string(out), source) {
-		t.Fatalf("want failure naming %s, got %v: %s", source, err, out)
-	}
-	if _, err := os.Stat(source); !os.IsNotExist(err) {
-		t.Fatalf("the missing bind source was created: %v", err)
-	}
-	if got := runEngine(t, env.engine, "ps", "-aq", "--no-trunc", "--filter", "label=dill.stack="+stack); got != dep {
-		t.Fatalf("containers after failed recreate = %q, want only dep %q", got, dep)
-	}
-	if state := containerState(t, env.engine, dep); state != "running" {
-		t.Fatalf("dep state = %s", state)
 	}
 }

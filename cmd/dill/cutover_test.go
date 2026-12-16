@@ -53,6 +53,12 @@ func (p *readOnlyProbe) PullImage(_ context.Context, image string, _ io.Writer) 
 func (p *readOnlyProbe) StartService(_ context.Context, name string, _ *config.Service, _ string) (string, error) {
 	return "", p.mutated("StartService " + name)
 }
+func (p *readOnlyProbe) ProbeService(_ context.Context, name string, _ *config.Service, _ string) error {
+	return p.mutated("ProbeService " + name)
+}
+func (p *readOnlyProbe) RemoveProbes(_ context.Context, stack string) error {
+	return p.mutated("RemoveProbes " + stack)
+}
 func (p *readOnlyProbe) StopService(_ context.Context, name string) error {
 	return p.mutated("StopService " + name)
 }
