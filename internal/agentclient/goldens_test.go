@@ -11,6 +11,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -46,27 +47,27 @@ func TestGoldenOperationResultsRefusedFromAgent(t *testing.T) {
 
 	id := strings.Repeat("a", 32)
 	for name, body := range inputs {
-		calls := 0
-		c := testClient(t, func(w http.ResponseWriter, r *http.Request) {
-			calls++
-			w.Header().Set("Content-Type", "application/json")
-			w.Write(body)
-		})
-		c.bearer, c.deployBearer, c.epochCtx = "monitor", "deploy", context.Background()
 		ctx := context.Background()
-		for route, call := range map[string]func() error{
-			"deployment status":  func() error { _, err := c.DeploymentStatus(ctx, testEpoch, id); return err },
-			"deployment journal": func() error { _, err := c.DeploymentJournal(ctx, testEpoch); return err },
-			"deployment preview": func() error { _, err := c.PreviewDeployment(ctx, testEpoch, id, id+id, "app"); return err },
-			"removal preview":    func() error { _, err := c.PreviewRemoval(ctx, testEpoch, "app"); return err },
-			"snapshot catalog":   func() error { _, err := c.Snapshot(ctx, testEpoch, id); return err },
-			"capabilities":       func() error { _, err := c.Capabilities(ctx, testEpoch); return err },
+		for route, call := range map[string]func(*Client) error{
+			"deployment status":  func(c *Client) error { _, err := c.DeploymentStatus(ctx, testEpoch, id); return err },
+			"deployment journal": func(c *Client) error { _, err := c.DeploymentJournal(ctx, testEpoch); return err },
+			"deployment preview": func(c *Client) error { _, err := c.PreviewDeployment(ctx, testEpoch, id, id+id, "app"); return err },
+			"removal preview":    func(c *Client) error { _, err := c.PreviewRemoval(ctx, testEpoch, "app"); return err },
+			"snapshot catalog":   func(c *Client) error { _, err := c.Snapshot(ctx, testEpoch, id); return err },
+			"capabilities":       func(c *Client) error { _, err := c.Capabilities(ctx, testEpoch); return err },
 		} {
-			before := calls
-			if err := call(); err == nil {
+			// A client owns a single connection, so each route gets its own.
+			var calls atomic.Int32
+			c := testClient(t, func(w http.ResponseWriter, r *http.Request) {
+				calls.Add(1)
+				w.Header().Set("Content-Type", "application/json")
+				w.Write(body)
+			})
+			c.bearer, c.deployBearer, c.epochCtx = "monitor", "deploy", ctx
+			if err := call(c); err == nil {
 				t.Error(name, "accepted as", route)
 			}
-			if calls != before+1 {
+			if calls.Load() != 1 {
 				t.Error(name, route, "never reached the agent")
 			}
 		}
