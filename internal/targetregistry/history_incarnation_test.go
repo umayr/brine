@@ -159,7 +159,7 @@ func TestLegacyIncarnationAssignmentIsExplicitAndAtomic(t *testing.T) {
 func TestHistoryIncarnationMetadataRejectsMalformedSnapshots(t *testing.T) {
 	id := strings.Repeat("ab", 16)
 	for name, invalid := range map[string]map[string]string{
-		"unknown": {"missing": id}, "ssh": {record().ID: id}, "duplicate": {"a": id, "b": id},
+		"unknown": {"missing": id}, "ssh": {"old-ssh": id}, "duplicate": {"a": id, "b": id},
 		"empty": {"a": ""}, "noncanonical": {"a": strings.ToUpper(id)}, "zero": {"a": strings.Repeat("0", 32)},
 	} {
 		t.Run(name, func(t *testing.T) {
@@ -167,7 +167,7 @@ func TestHistoryIncarnationMetadataRejectsMalformedSnapshots(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			d := disk{Version: 2, Targets: []Record{syntheticHistoryTarget("a"), syntheticHistoryTarget("b"), record()}, HistoryIncarnations: invalid}
+			d := disk{Version: 2, Targets: []Record{syntheticHistoryTarget("a"), syntheticHistoryTarget("b"), record()}, Legacy: []LegacyTarget{{ID: "old-ssh", raw: json.RawMessage(`{"id":"old-ssh"}`)}}, HistoryIncarnations: invalid}
 			if err := r.save(context.Background(), d); err != nil {
 				t.Fatal(err)
 			}

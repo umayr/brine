@@ -18,17 +18,17 @@ type ownedFixture struct {
 }
 
 func (s *ownedFixture) Close() error { close(s.closed); return s.err }
-func TestRegistryLeaseProviderBlocksUpdatesUntilSessionClosed(t *testing.T) {
+func TestRegistryLeaseProviderBlocksWritersUntilSessionClosed(t *testing.T) {
 	r, err := targetregistry.Open(filepath.Join(t.TempDir(), "registry"))
 	if err != nil {
 		t.Fatal(err)
 	}
-	rec := enrollmentRecord(t)
+	rec := pairedRecord(t)
 	if err = r.Add(rec, rec); err != nil {
 		t.Fatal(err)
 	}
 	session := &ownedFixture{closed: make(chan struct{}), err: errors.New("synthetic cleanup")}
-	p, err := NewRegistryLeaseProvider(r, remoteagent.Config{LocalDir: "/tmp/private", Timeout: time.Second})
+	p, err := NewRegistryLeaseProvider(r, remoteagent.Config{Timeout: time.Second})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -42,13 +42,8 @@ func TestRegistryLeaseProviderBlocksUpdatesUntilSessionClosed(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	next := rec
-	next.Revision++
-	next.Host = "next.example"
 	done := make(chan error, 1)
-	go func() {
-		done <- r.UpdateContext(context.Background(), rec, next, targetregistry.ReviewedUpdate{Previous: rec, Next: next})
-	}()
+	go func() { done <- r.ForgetHTTPS(context.Background(), rec.ID) }()
 	select {
 	case err := <-done:
 		t.Fatal("writer bypassed lease", err)

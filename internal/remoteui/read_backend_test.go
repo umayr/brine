@@ -220,7 +220,4 @@ func TestReadBackendRequiresBoundLease(t *testing.T) {
 	if p.active {
 		t.Fatal("lease not released")
 	}
-	if _, err = b.Reveal(ctx, "host", testID, Confirmation{}); err == nil {
-		t.Fatal("reveal accepted")
-	}
 }

@@ -1,9 +1,9 @@
 package remoteui
 
 const pageHTML = `<div class="rmt"><header class="ui-head"><h1 class="ui-head-title">Remote hosts</h1></header><p class="rmt-lead">Read-only preview. Identity changes disable access. Logs and inspection metadata may contain secrets.</p>
-<nav class="rmt-links" aria-label="Remote pages">{{if .BackToInventory}}<a class="ui-button ui-button-outline ui-button-sm" href="/remote/inventory?host={{.Host | urlquery}}">Back to inventory</a>{{end}}<a class="ui-button ui-button-outline ui-button-sm" href="/remote">All hosts</a><a class="ui-button ui-button-outline ui-button-sm" href="/remote/enrollment">Enroll or update a host</a><a class="ui-button ui-button-ghost ui-button-sm" href="/">Brine dashboard</a></nav>{{if .Error}}<p class="ui-notice ui-notice-err" role="alert">{{.Error}}</p>{{end}}{{if .Notice}}<p class="ui-notice ui-notice-info" role="status">{{.Notice}}</p>{{end}}
+<nav class="rmt-links" aria-label="Remote pages">{{if .BackToInventory}}<a class="ui-button ui-button-outline ui-button-sm" href="/remote/inventory?host={{.Host | urlquery}}">Back to inventory</a>{{end}}<a class="ui-button ui-button-outline ui-button-sm" href="/remote">All hosts</a><a class="ui-button ui-button-ghost ui-button-sm" href="/">Brine dashboard</a></nav>{{if .Error}}<p class="ui-notice ui-notice-err" role="alert">{{.Error}}</p>{{end}}{{if .Notice}}<p class="ui-notice ui-notice-info" role="status">{{.Notice}}</p>{{end}}
 {{if not .Host}}<form class="rmt-form rmt-card" method="post" action="/remote/pair" autocomplete="off"><input type="hidden" name="_csrf" value="{{.CSRF}}"><div class="ui-field"><label class="rmt-label">Target ID <input class="ui-input" name="id" required></label></div><div class="ui-field"><label class="rmt-label">Private IP and port <input class="ui-input" name="address" required></label></div><div class="ui-field"><label class="rmt-label">Pairing bundle <textarea class="ui-textarea" name="bundle" required autocomplete="off"></textarea></label></div><div class="rmt-actions"><button class="ui-button ui-button-primary" type="submit">Pair HTTPS target</button></div></form>{{end}}
-{{range .Hosts}}<section class="rmt-card rmt-host"><div class="rmt-host-head"><h2 class="ui-section-title">{{.Name}}</h2><span class="ui-badge ui-badge-{{.Tone}}">{{with .State}}{{.}}{{else}}Not reported{{end}}</span></div><p class="rmt-sub">Enrollment state: {{.State}}. Live availability is checked when inventory is opened.</p><div class="rmt-actions"><a class="ui-button ui-button-outline ui-button-sm" aria-label="Dill inventory on {{.Name}}, target {{.ID}}" href="/remote/inventory?host={{.ID | urlquery}}">Dill inventory</a>{{if .HTTPS}} <a class="ui-button ui-button-outline ui-button-sm" href="/remote/deployment?host={{.ID | urlquery}}">Deploy a project</a>{{end}}</div>{{if .HTTPS}}<form class="rmt-form rmt-danger" method="post" action="/remote/forget"><input type="hidden" name="_csrf" value="{{$.CSRF}}"><input type="hidden" name="id" value="{{.ID}}"><label class="rmt-check"><input class="ui-checkbox" type="checkbox" name="confirm" value="yes" required> Forget this target in Brine (does not revoke the host token)</label><button class="ui-button ui-button-outline ui-button-danger ui-button-sm">Forget</button></form>{{end}}</section>{{else}}{{if not .Host}}<p class="rmt-empty">No hosts available.</p>{{end}}{{end}}
+{{range .Hosts}}<section class="rmt-card rmt-host"><div class="rmt-host-head"><h2 class="ui-section-title">{{.Name}}</h2><span class="ui-badge ui-badge-{{.Tone}}">{{with .State}}{{.}}{{else}}Not reported{{end}}</span></div>{{if .Legacy}}<p class="rmt-sub">SSH target: no longer supported. Pair this host over HTTPS. Brine keeps this registry entry unchanged and does not connect to it.</p></section>{{else}}<p class="rmt-sub">Enrollment state: {{.State}}. Live availability is checked when inventory is opened.</p><div class="rmt-actions"><a class="ui-button ui-button-outline ui-button-sm" aria-label="Dill inventory on {{.Name}}, target {{.ID}}" href="/remote/inventory?host={{.ID | urlquery}}">Dill inventory</a><a class="ui-button ui-button-outline ui-button-sm" href="/remote/deployment?host={{.ID | urlquery}}">Deploy a project</a></div><form class="rmt-form rmt-danger" method="post" action="/remote/forget"><input type="hidden" name="_csrf" value="{{$.CSRF}}"><input type="hidden" name="id" value="{{.ID}}"><label class="rmt-check"><input class="ui-checkbox" type="checkbox" name="confirm" value="yes" required> Forget this target in Brine (does not revoke the host token)</label><button class="ui-button ui-button-outline ui-button-danger ui-button-sm">Forget</button></form></section>{{end}}{{else}}{{if not .Host}}<p class="rmt-empty">No hosts available.</p>{{end}}{{end}}
 {{if .Inventory}}<section class="rmt-section"><h2 class="ui-section-title">Dill-managed containers on <bdi>{{.Host}}</bdi></h2>
 <p class="rmt-actions"><a class="ui-button ui-button-outline ui-button-sm" href="/remote/inventory?host={{.Host | urlquery}}">Refresh inventory</a></p>
 {{if not .Error}}{{if .Containers}}<ul class="rmt-list">{{range .Containers}}<li>{{.Stack}} / {{.Service}} — {{.Name}} ({{.State}}; {{.Image}}) <span class="sr-only">Full container ID: {{.ID}}</span><code class="rmt-id" aria-hidden="true" title="Full container ID: {{.ID}}">{{.IDPrefix}}</code> <a class="ui-button ui-button-ghost ui-button-sm" aria-label="Inspect {{.Name}}, full container ID {{.ID}}" href="/remote/inspect?host={{$.Host | urlquery}}&amp;container={{.ID | urlquery}}">Inspect</a></li>{{end}}</ul>{{else}}<p class="rmt-empty">Verified inventory returned no Dill-managed containers.</p>{{end}}{{end}}</section>{{end}}
@@ -23,13 +23,12 @@ const pageHTML = `<div class="rmt"><header class="ui-head"><h1 class="ui-head-ti
 <dl class="rmt-dl" id="metrics-sample" hidden><dt>CPU (100% = one logical core)</dt><dd id="metrics-cpu"></dd><dt>Reported memory usage</dt><dd id="metrics-memory"></dd><dt>Network received (cumulative)</dt><dd id="metrics-rx"></dd><dt>Network sent (cumulative)</dt><dd id="metrics-tx"></dd><dt>Observed by Docker</dt><dd><time id="metrics-observed"></time></dd></dl></section>
 <details class="rmt-details"><summary>Resources and security</summary><dl class="rmt-dl"><dt>Memory bytes</dt><dd>{{with .Resources.MemoryBytes}}{{.}}{{else}}Unavailable{{end}}</dd><dt>CPU nano</dt><dd>{{with .Resources.CPUNano}}{{.}}{{else}}Unavailable{{end}}</dd><dt>PID limit</dt><dd>{{with .Resources.PidsLimit}}{{.}}{{else}}Unavailable{{end}}</dd><dt>Privileged</dt><dd>{{with .Security.Privileged}}{{.}}{{else}}Unavailable{{end}}</dd><dt>Network mode</dt><dd>{{with .Security.NetworkMode}}<bdi>{{.}}</bdi>{{else}}Unavailable{{end}}</dd><dt>PID mode</dt><dd>{{with .Security.PIDMode}}<bdi>{{.}}</bdi>{{else}}Unavailable{{end}}</dd><dt>IPC mode</dt><dd>{{with .Security.IPCMode}}<bdi>{{.}}</bdi>{{else}}Unavailable{{end}}</dd></dl><h3>Added capabilities</h3><ul>{{range .Security.CapAdd}}<li><bdi>{{.}}</bdi></li>{{else}}<li>None reported.</li>{{end}}</ul></details>
 <details class="rmt-details"><summary>Ownership labels</summary><dl class="rmt-dl">{{range $key, $value := .Labels}}<dt><bdi>{{$key}}</bdi></dt><dd><bdi>{{$value}}</bdi></dd>{{else}}<dt>Labels</dt><dd>None reported.</dd>{{end}}</dl></details>
-{{if $.RevealEnabled}}<form class="rmt-form" method="post" action="/remote/reveal/review"><input type="hidden" name="_csrf" value="{{$.CSRF}}"><input type="hidden" name="host" value="{{$.Host}}"><input type="hidden" name="container" value="{{.ID}}"><button class="ui-button ui-button-outline ui-button-sm" type="submit">Review environment reveal</button></form>{{end}}
-<div id="reveal" data-csrf="{{$.CSRF}}" data-host="{{$.Host}}" data-container="{{$.Container}}"></div><pre class="ui-raw rmt-values" id="values" hidden></pre><button class="ui-button ui-button-outline ui-button-sm" type="button" id="clear" hidden>Clear values</button>
+<div id="remote-context" data-csrf="{{$.CSRF}}" data-host="{{$.Host}}" data-container="{{$.Container}}"></div>
 <section class="rmt-card"><h3 class="ui-section-title">Logs</h3><div id="logs" class="rmt-actions"><label class="rmt-check"><input class="ui-checkbox" type="checkbox" id="follow"> Follow live logs (up to five minutes)</label><button class="ui-button ui-button-outline ui-button-sm" type="button" id="logs-button">Show last 100 log lines</button><button class="ui-button ui-button-ghost ui-button-sm" type="button" id="stop">Stop logs</button></div><pre class="ui-log rmt-log" id="log-output" aria-label="Container logs"></pre><p class="rmt-sub" id="status" role="status"></p></section></section>{{end}}</div>
 <script>
 (()=>{
- const form=document.getElementById('reveal'); if(!form)return;
- const values=document.getElementById('values'), logs=document.getElementById('log-output'), status=document.getElementById('status');
+ const form=document.getElementById('remote-context'); if(!form)return;
+ const logs=document.getElementById('log-output'), status=document.getElementById('status');
  const memoryButton=document.getElementById('memory-refresh'), memoryStatus=document.getElementById('memory-status');
  const memorySample=document.getElementById('memory-sample'), memoryValue=document.getElementById('memory-value'), memoryObserved=document.getElementById('memory-observed');
  let memoryRequest, memoryExpiry;
@@ -95,19 +94,14 @@ const pageHTML = `<div class="rmt"><header class="ui-head"><h1 class="ui-head-ti
   const current=metricsRequest;metricsRequest=null;current?.abort();resetMetrics();
   metricsButton.disabled=false;metricsStatus.textContent='Select Refresh metrics to take a snapshot.';
  });
- let timer, poll, controller, revealController, generation=0, displayUntil=0;
- function clear(){generation++;values.textContent='';clearTimeout(timer);clearTimeout(poll);if(revealController)revealController.abort()}
- async function session(){const started=performance.now();const r=await fetch('/remote/session',{cache:'no-store',redirect:'error',headers:{Accept:'application/json'}});if(!r.ok)throw Error();const d=await r.json();const ms=d.remainingMs-(performance.now()-started)-1000;if(!Number.isFinite(ms)||ms<=0)throw Error();return ms}
- async function monitor(g){try{const ms=await session();if(g!==generation)return;const remaining=Math.min(ms,displayUntil-performance.now());if(remaining<=0){clear();status.textContent='Values cleared';return}clearTimeout(timer);timer=setTimeout(()=>{clear();status.textContent='Session expired or display timed out; values cleared'},remaining);poll=setTimeout(()=>monitor(g),Math.min(remaining,2000))}catch(_){if(g===generation){clear();status.textContent='Session unavailable; values cleared'}}}
- document.getElementById('clear').onclick=clear;
+ let controller;
  function stopLogs() {
   const current=controller;
   controller=null;
   if(current) current.abort();
   return !!current;
  }
- window.addEventListener('pagehide',()=>{clear();stopLogs();logs.textContent='';status.textContent=''});
- document.addEventListener('visibilitychange',()=>{if(document.hidden)clear()});
+ window.addEventListener('pagehide',()=>{stopLogs();logs.textContent='';status.textContent=''});
  document.getElementById('stop').onclick=()=>{
   if(stopLogs()) status.textContent='Logs stopped; stream incomplete';
  };
@@ -122,7 +116,7 @@ const pageHTML = `<div class="rmt"><header class="ui-head"><h1 class="ui-head-ti
    if(document.getElementById('follow').checked) body.set('follow','yes');
    const r=await fetch('/remote/logs',{method:'POST',body,cache:'no-store',redirect:'error',signal:current.signal});
    if(controller!==current) return;
-   if(!r.ok){clear();throw Error()}
+   if(!r.ok)throw Error()
    const reader=r.body.getReader(), decoder=new TextDecoder(), logDecoder=new TextDecoder();
    let buffer='', terminal='';
    while(true) {

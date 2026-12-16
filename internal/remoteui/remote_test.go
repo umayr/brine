@@ -20,14 +20,13 @@ const testID = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
 const otherID = "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
 
 type fake struct {
-	reveals, enrolls, inspects, logCalls int
-	audits                               []string
-	beginErr, finishErr                  error
-	inspectID                            string
-	inspection                           *Inspection
-	inventory                            []Container
-	acquireErr, inventoryErr             error
-	inventoryCalls                       int
+	inspects, logCalls       int
+	audits                   []string
+	inspectID                string
+	inspection               *Inspection
+	inventory                []Container
+	acquireErr, inventoryErr error
+	inventoryCalls           int
 }
 
 func (f *fake) AcquireRead(ctx context.Context, _ string) (context.Context, func() error, error) {
@@ -83,19 +82,7 @@ func (f *fake) Logs(context.Context, string, string, int, bool) (LogStream, erro
 	f.logCalls++
 	return &fakeStream{events: []LogEvent{{Type: "chunk", Stream: "stdout", Bytes: []byte("log")}, {Type: "end", Reason: "complete"}}}, nil
 }
-func (f *fake) Reveal(context.Context, string, string, Confirmation) ([]Env, error) {
-	f.reveals++
-	return []Env{{"TOKEN", "secret-value"}}, nil
-}
 func (f *fake) Audit(_ context.Context, op string, _ bool) { f.audits = append(f.audits, op) }
-func (f *fake) BeginRevealAudit(context.Context, RevealIntent) (string, error) {
-	f.audits = append(f.audits, "intent")
-	return "audit", f.beginErr
-}
-func (f *fake) FinishRevealAudit(context.Context, string, bool) error {
-	f.audits = append(f.audits, "outcome")
-	return f.finishErr
-}
 func setup(t *testing.T) (*auth.Authenticator, *fake, http.Handler, *http.Cookie, string) {
 	t.Helper()
 	a, e := auth.New(auth.Config{User: "admin", Password: "secret", APIToken: "token"})
@@ -124,11 +111,11 @@ func setup(t *testing.T) (*auth.Authenticator, *fake, http.Handler, *http.Cookie
 	f.inspects = 0 // discard the setup inspection used to obtain the CSRF token
 	return a, f, handler, cookie, m[1]
 }
-func TestRevealAuthorizationAndNoStore(t *testing.T) {
+func TestLogsRequireInteractiveSessionAndCSRF(t *testing.T) {
 	_, f, h, c, csrf := setup(t)
-	post := func(cookie *http.Cookie, token, confirmation string) *httptest.ResponseRecorder {
-		v := url.Values{"host": {"h"}, "container": {testID}, "confirm": {confirmation}, "_csrf": {csrf}}
-		r := httptest.NewRequest("POST", "/remote/reveal", strings.NewReader(v.Encode()))
+	post := func(cookie *http.Cookie, token, csrf string) *httptest.ResponseRecorder {
+		v := url.Values{"host": {"h"}, "container": {testID}, "_csrf": {csrf}}
+		r := httptest.NewRequest("POST", "/remote/logs", strings.NewReader(v.Encode()))
 		r.Header.Set("Content-Type", "application/x-www-form-urlencoded")
 		if cookie != nil {
 			r.AddCookie(cookie)
@@ -140,21 +127,18 @@ func TestRevealAuthorizationAndNoStore(t *testing.T) {
 		h.ServeHTTP(w, r)
 		return w
 	}
-	if w := post(nil, "token", "yes"); w.Code != 403 || f.reveals != 0 {
-		t.Fatalf("bearer reveal: %d", w.Code)
+	if w := post(nil, "token", csrf); w.Code != 403 || f.logCalls != 0 {
+		t.Fatalf("bearer logs: %d", w.Code)
 	}
-	if w := post(c, "", "no"); w.Code != 400 || f.reveals != 0 {
-		t.Fatalf("unconfirmed: %d", w.Code)
+	if w := post(c, "", ""); w.Code != 403 || f.logCalls != 0 {
+		t.Fatalf("missing CSRF: %d", w.Code)
 	}
-	w := post(c, "", "yes")
-	if w.Code != 200 || w.Header().Get("Cache-Control") != "no-store" || !strings.Contains(w.Body.String(), "secret-value") || f.reveals != 1 {
-		t.Fatalf("reveal: %d %s", w.Code, w.Body.String())
-	}
-	if len(f.audits) != 2 || f.audits[0] != "intent" || f.audits[1] != "outcome" {
-		t.Fatal(f.audits)
+	w := post(c, "", csrf)
+	if w.Code != 200 || w.Header().Get("Cache-Control") != "no-store" || f.logCalls != 1 {
+		t.Fatalf("logs: %d", w.Code)
 	}
 	noauth, _ := auth.New(auth.Config{NoAuth: true})
-	if _, err := New(f, noauth); err == nil || f.reveals != 1 {
+	if _, err := New(f, noauth); err == nil {
 		t.Fatal("no-auth configuration accepted")
 	}
 }
@@ -257,17 +241,17 @@ func TestViewsAndCSRF(t *testing.T) {
 			t.Fatalf("%s: %d", path, w.Code)
 		}
 	}
-	r := httptest.NewRequest("POST", "/remote/enroll", strings.NewReader("host=h&confirm=yes"))
+	r := httptest.NewRequest("POST", "/remote/logs", strings.NewReader("host=h&container="+testID))
 	r.Header.Set("Content-Type", "application/x-www-form-urlencoded")
 	r.AddCookie(c)
 	w := httptest.NewRecorder()
 	h.ServeHTTP(w, r)
-	if w.Code != 403 || f.enrolls != 0 {
+	if w.Code != 403 || f.logCalls != 0 {
 		t.Fatalf("CSRF: %d", w.Code)
 	}
 }
 
-func TestRevokedAfterMiddlewareCannotReveal(t *testing.T) {
+func TestRevokedAfterMiddlewareCannotReadLogs(t *testing.T) {
 	a, f, _, cookie, csrf := setup(t)
 	h, _ := New(f, a)
 	wrapped := a.Middleware(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -276,14 +260,14 @@ func TestRevokedAfterMiddlewareCannotReveal(t *testing.T) {
 		a.HandleLogout(httptest.NewRecorder(), logout)
 		h.serve(w, r)
 	}))
-	form := url.Values{"host": {"h"}, "container": {testID}, "confirm": {"yes"}, "_csrf": {csrf}}
-	req := httptest.NewRequest("POST", "/remote/reveal", strings.NewReader(form.Encode()))
+	form := url.Values{"host": {"h"}, "container": {testID}, "_csrf": {csrf}}
+	req := httptest.NewRequest("POST", "/remote/logs", strings.NewReader(form.Encode()))
 	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
 	req.AddCookie(cookie)
 	w := httptest.NewRecorder()
 	wrapped.ServeHTTP(w, req)
-	if w.Code != http.StatusForbidden || f.reveals != 0 {
-		t.Fatalf("revoked session: %d, calls %d", w.Code, f.reveals)
+	if w.Code != http.StatusForbidden || f.logCalls != 0 {
+		t.Fatalf("revoked session: %d, calls %d", w.Code, f.logCalls)
 	}
 }
 func TestLogTerminalStates(t *testing.T) {

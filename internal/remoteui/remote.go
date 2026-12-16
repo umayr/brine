@@ -20,22 +20,14 @@ import (
 
 // Backend must enforce the authoritative agent protocol, identity pinning,
 // ownership and all limits independently of this presentation layer.
-// Implementations must not retain reveal values or log sensitive content.
+// Implementations must not log sensitive content.
 type Backend interface {
 	Hosts(context.Context) ([]Host, error)
 	Inventory(context.Context, string) ([]Container, error)
 	Inspect(context.Context, string, string) (Inspection, error)
 	Logs(context.Context, string, string, int, bool) (LogStream, error)
-	// Reveal must create a fresh signed, one-use grant only after this explicit
-	// foreground confirmation, and must never retry it. The agent verifies the grant.
-	Reveal(context.Context, string, string, Confirmation) ([]Env, error)
 	// Audit receives only an operation and outcome, never identifiers or values.
 	Audit(context.Context, string, bool)
-	// BeginRevealAudit must durably record intent before signing and return an
-	// opaque correlation ID. It must fail if durability cannot be guaranteed.
-	BeginRevealAudit(context.Context, RevealIntent) (string, error)
-	// FinishRevealAudit durably records outcome, without values or grant data.
-	FinishRevealAudit(context.Context, string, bool) error
 }
 
 // ReadLeaseBackend pins the complete registry record for a request. Its lease
@@ -48,12 +40,17 @@ type ReadLeaseBackend interface {
 
 type Host struct {
 	ID, Name, State string
-	HTTPS           bool
+	// Legacy marks an entry from an older release that supported SSH targets.
+	// It is shown read-only and has no actions.
+	Legacy bool
 }
 
 // Tone is the badge tone for the reported state. Only states that say so
 // are ok or err; anything else, including an empty state, stays unknown.
 func (h Host) Tone() string {
+	if h.Legacy {
+		return "warn"
+	}
 	switch strings.ToLower(strings.TrimSpace(h.State)) {
 	case "reachable", "online", "available":
 		return "ok"
@@ -114,19 +111,6 @@ type InspectionSecurity struct {
 	NetworkMode, PIDMode, IPCMode *string
 }
 
-// Confirmation is created only after cookie authentication, CSRF middleware,
-// and the explicit per-container confirmation. The adapter must revalidate the
-// foreground session before signing a one-use agent grant.
-type Confirmation struct{ Admin string }
-
-// RevealIntent contains identifiers only, never environment values or grants.
-type RevealIntent struct{ Admin, HostID, ContainerID string }
-
-type Env struct {
-	Key   string `json:"key"`
-	Value string `json:"value"`
-}
-
 // LogStream must translate and validate agent frames without inventing an end.
 // Next must unblock when ctx is cancelled; EOF without end means incomplete.
 type LogStream interface {
@@ -141,12 +125,11 @@ type LogEvent struct {
 }
 
 type Handler struct {
-	backend       Backend
-	auth          *auth.Authenticator
-	logDuration   func(bool) time.Duration // test-only override
-	readDuration  func() time.Duration     // test-only override
-	revealEnabled bool
-	shell         Shell
+	backend      Backend
+	auth         *auth.Authenticator
+	logDuration  func(bool) time.Duration // test-only override
+	readDuration func() time.Duration     // test-only override
+	shell        Shell
 }
 
 // SetShell renders pages inside Brine's shell. It is startup-only. Without it
@@ -182,7 +165,7 @@ type page struct {
 	Hosts                                             []Host
 	Containers                                        []Container
 	Inspection                                        *Inspection
-	Inventory, BackToInventory, RevealEnabled         bool
+	Inventory, BackToInventory                        bool
 	req                                               *http.Request
 }
 
@@ -209,7 +192,7 @@ func (h *Handler) serve(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
-	p := page{CSRF: h.auth.CSRFFor(r), Host: r.FormValue("host"), Container: r.FormValue("container"), RevealEnabled: h.revealEnabled, req: r}
+	p := page{CSRF: h.auth.CSRFFor(r), Host: r.FormValue("host"), Container: r.FormValue("container"), req: r}
 	p.Inventory = r.URL.Path == "/remote/inventory" && r.Method == http.MethodGet && p.Host != ""
 	ctx, cancelSession, ok := h.auth.SessionContext(r)
 	if !ok {
@@ -442,43 +425,6 @@ func (h *Handler) serve(w http.ResponseWriter, r *http.Request) {
 		defer stream.Close()
 		w.Header().Set("Content-Type", "application/x-ndjson")
 		writeLogStream(ctx, w, stream)
-		return
-	case "/remote/reveal":
-		if r.Method != http.MethodPost || !safeText(p.Host) || !fullID(p.Container) || r.PostForm.Get("confirm") != "yes" {
-			break
-		}
-		lease, release, ok := h.auth.SubmissionLease(r)
-		if !ok {
-			http.Error(w, "Session expired", http.StatusForbidden)
-			return
-		}
-		defer release()
-		if lease.Err() != nil {
-			http.Error(w, "Session expired", http.StatusForbidden)
-			return
-		}
-		auditID, auditErr := h.backend.BeginRevealAudit(lease, RevealIntent{Admin: auth.Identity(r), HostID: p.Host, ContainerID: p.Container})
-		if auditErr != nil || auditID == "" || lease.Err() != nil {
-			http.Error(w, "Reveal unavailable", http.StatusServiceUnavailable)
-			return
-		}
-		values, err := h.backend.Reveal(lease, p.Host, p.Container, Confirmation{Admin: auth.Identity(r)})
-		data, marshalErr := json.Marshal(values)
-		success := err == nil && lease.Err() == nil && marshalErr == nil && len(values) <= 256 && len(data) <= 512<<10
-		// Attempt the durable outcome even after disconnect, without retaining values.
-		auditCtx, cancelAudit := context.WithTimeout(context.WithoutCancel(ctx), 3*time.Second)
-		outcomeErr := h.backend.FinishRevealAudit(auditCtx, auditID, success)
-		cancelAudit()
-		if outcomeErr != nil || !success {
-			http.Error(w, "Reveal unavailable", http.StatusServiceUnavailable)
-			return
-		}
-		if lease.Err() != nil {
-			http.Error(w, "Session expired", http.StatusForbidden)
-			return
-		}
-		w.Header().Set("Content-Type", "application/json")
-		_, _ = w.Write(data)
 		return
 	}
 	http.Error(w, "Invalid request", http.StatusBadRequest)

@@ -47,7 +47,7 @@ func TestTargetsLocalOnly(t *testing.T) {
 			t.Errorf("missing %q", want)
 		}
 	}
-	for _, unwanted := range []string{"Enroll target", "/remote/", "No remote hosts enrolled", "Last seen"} {
+	for _, unwanted := range []string{"Enroll target", "/remote/", "No remote hosts paired", "Last seen"} {
 		if strings.Contains(body, unwanted) {
 			t.Errorf("local-only page shows %q", unwanted)
 		}
@@ -76,7 +76,8 @@ func TestTargetsRemoteMixedStates(t *testing.T) {
 			{ID: "up", Name: "up", State: "reachable"},
 			{ID: "down", Name: "down", State: "unreachable"},
 			{ID: "old & gone", Name: "old & gone", State: "revoked"},
-			{ID: "plain", Name: "plain", State: "enrolled", HTTPS: true},
+			{ID: "plain", Name: "plain", State: "enrolled"},
+			{ID: "old-ssh", Name: "old-ssh", State: "SSH, unsupported", Legacy: true},
 		}, nil
 	})
 	body := targetsBody(t, h)
@@ -92,10 +93,26 @@ func TestTargetsRemoteMixedStates(t *testing.T) {
 			t.Errorf("plain row missing %q: %s", want, plain)
 		}
 	}
-	if up := rowOf(body, "host=up"); !strings.Contains(up, "Read-only") || strings.Contains(up, "/remote/deployment") {
-		t.Errorf("read-only host row: %s", up)
+	legacy := ""
+	for _, chunk := range strings.Split(body, "<tr") {
+		if strings.Contains(chunk, "old-ssh") {
+			legacy = chunk
+		}
 	}
-	for _, want := range []string{`href="/remote/enrollment"`, "Enroll target", "Remote hosts are not contacted here"} {
+	for _, want := range []string{"ui-badge-warn", "Not supported", "SSH target", "left unchanged"} {
+		if !strings.Contains(legacy, want) {
+			t.Errorf("legacy row missing %q: %s", want, legacy)
+		}
+	}
+	for _, banned := range []string{"/remote/inventory", "/remote/deployment", "data-href"} {
+		if strings.Contains(legacy, banned) {
+			t.Errorf("legacy SSH row offers %q: %s", banned, legacy)
+		}
+	}
+	if strings.Contains(body, "/remote/enrollment") || strings.Contains(body, "Enroll target") {
+		t.Error("enrollment link still offered")
+	}
+	for _, want := range []string{`href="/remote"`, "Pair target", "Remote hosts are not contacted here"} {
 		if !strings.Contains(body, want) {
 			t.Errorf("missing %q", want)
 		}
@@ -103,8 +120,8 @@ func TestTargetsRemoteMixedStates(t *testing.T) {
 	if strings.Contains(body, "Last seen") {
 		t.Error("Last seen shown although no host reports one")
 	}
-	if got := strings.Count(body, `data-row`); got != 5 {
-		t.Errorf("%d rows, want local + 4 remote", got)
+	if got := strings.Count(body, `data-row`); got != 6 {
+		t.Errorf("%d rows, want local + 5 remote", got)
 	}
 	if strings.Index(body, `id="target-local"`) > strings.Index(body, "host=up") {
 		t.Error("local target is not first")
@@ -135,12 +152,12 @@ func TestTargetsRemoteListFailureIsNotEmpty(t *testing.T) {
 	h := targetsHandler(containerListEngine{})
 	h.EnableRemoteTargets(func(context.Context) ([]RemoteTarget, error) { return nil, errors.New("private registry detail") })
 	body := targetsBody(t, h)
-	if !strings.Contains(body, "Remote hosts unavailable") || !strings.Contains(body, "remote hosts are unknown") || strings.Contains(body, "No remote hosts enrolled") || strings.Contains(body, "private registry detail") {
+	if !strings.Contains(body, "Remote hosts unavailable") || !strings.Contains(body, "remote hosts are unknown") || strings.Contains(body, "No remote hosts paired") || strings.Contains(body, "private registry detail") {
 		t.Fatal("registry failure must read as unknown, not empty")
 	}
 	h.EnableRemoteTargets(func(context.Context) ([]RemoteTarget, error) { return nil, nil })
 	body = targetsBody(t, h)
-	if !strings.Contains(body, "No remote hosts enrolled") || strings.Contains(body, "Remote hosts unavailable") {
+	if !strings.Contains(body, "No remote hosts paired") || strings.Contains(body, "Remote hosts unavailable") {
 		t.Fatal("empty registry")
 	}
 }

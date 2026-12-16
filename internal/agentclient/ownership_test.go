@@ -51,7 +51,7 @@ func TestSocketReplacementCannotDivert(t *testing.T) {
 	defer srv.Close()
 	forward, cancel := context.WithCancel(context.Background())
 	defer cancel()
-	c, e := New(forward, sock, Binding{pub, fixtureEngine, 1, "docker", "unix:///run/docker.sock", "daemon"})
+	c, e := newUnixForTest(forward, sock, Binding{pub, fixtureEngine, 1, "docker", "unix:///run/docker.sock", "daemon"})
 	if e != nil {
 		t.Fatal(e)
 	}
@@ -104,7 +104,7 @@ func TestForwardLossCancelsAndJoinsSink(t *testing.T) {
 	go server.Serve(l)
 	defer server.Close()
 	f, cancel := context.WithCancel(context.Background())
-	c, e := New(f, sock, Binding{make(ed25519.PublicKey, 32), fixtureEngine, 1, "docker", "unix:///run/docker.sock", "daemon"})
+	c, e := newUnixForTest(f, sock, Binding{make(ed25519.PublicKey, 32), fixtureEngine, 1, "docker", "unix:///run/docker.sock", "daemon"})
 	if e != nil {
 		t.Fatal(e)
 	}

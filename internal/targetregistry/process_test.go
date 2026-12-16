@@ -1,6 +1,7 @@
 package targetregistry
 
 import (
+	"context"
 	"errors"
 	"os"
 	"os/exec"
@@ -17,15 +18,11 @@ func TestProcessCASHelper(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	old := record()
-	next := old
-	next.Revision++
-	next.Host = os.Getenv("BRINE_REGISTRY_CAS_HOST")
-	err = r.Update(old, next, ReviewedUpdate{old, next})
+	err = r.ForgetHTTPS(context.Background(), record().ID)
 	if err == nil {
 		return
 	}
-	if errors.Is(err, ErrConflict) {
+	if errors.Is(err, ErrNotFound) {
 		os.Exit(3)
 	}
 	t.Fatal(err)
@@ -41,9 +38,9 @@ func TestProcessCAS(t *testing.T) {
 		t.Fatal(err)
 	}
 	cmds := make([]*exec.Cmd, 2)
-	for i, host := range []string{"one.example", "two.example"} {
+	for i := range cmds {
 		c := exec.Command(os.Args[0], "-test.run=^TestProcessCASHelper$")
-		c.Env = append(os.Environ(), "BRINE_REGISTRY_CAS_HELPER="+dir, "BRINE_REGISTRY_CAS_HOST="+host)
+		c.Env = append(os.Environ(), "BRINE_REGISTRY_CAS_HELPER="+dir)
 		cmds[i] = c
 		if err = c.Start(); err != nil {
 			t.Fatal(err)

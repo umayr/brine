@@ -85,7 +85,7 @@ func (r *Registry) InitializeHistoryIncarnation(ctx context.Context, target, rev
 	if target != reviewed {
 		return ErrUnconfirmed
 	}
-	if target.HTTPSAddress == "" || target.Validate() != nil {
+	if target.Validate() != nil {
 		return ErrMismatch
 	}
 	return r.lockedContext(ctx, func() error {

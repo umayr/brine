@@ -49,7 +49,6 @@ func TestRemoteShutdownCancelsAndDrainsActiveLease(t *testing.T) {
 	cfg := config.Default()
 	cfg.RemoteEnabled = true
 	cfg.RemoteRegistryDir = privateTestDir(t)
-	cfg.RemoteForwardDir = privateTestDir(t)
 	cfg.RemoteTimeout = time.Second
 	if err := targetregistry.Init(cfg.RemoteRegistryDir); err != nil {
 		t.Fatal(err)
@@ -66,7 +65,7 @@ func TestRemoteShutdownCancelsAndDrainsActiveLease(t *testing.T) {
 	s := New(cfg, agent.NewLocalAgent(nil, dill.New("dill")), nil, nil, nil, a)
 	session := blockingSession{entered: make(chan struct{}), proceed: make(chan struct{})}
 	released := make(chan struct{})
-	if err := s.prepareRemote(blockingLease{reg, session, released}, testObserver{}); err != nil {
+	if err := s.prepareRemote(blockingLease{reg, session, released}); err != nil {
 		t.Fatal(err)
 	}
 	ts := httptest.NewServer(s.router)

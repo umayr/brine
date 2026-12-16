@@ -47,16 +47,6 @@ func TestChangedHTTPSEnrollmentCannotReadPreviousHistory(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	// At revision 1 the candidate is valid but not a successor. Using the
-	// required successor revision makes the candidate an invalid HTTPS record.
-	if err := r.UpdateContext(ctx, old, replacement, ReviewedUpdate{old, replacement}); !errors.Is(err, ErrConflict) {
-		t.Fatalf("in-place HTTPS update at revision 1: %v", err)
-	}
-	next := replacement
-	next.Revision++
-	if err := r.UpdateContext(ctx, old, next, ReviewedUpdate{old, next}); err == nil {
-		t.Fatal("in-place HTTPS update at revision 2 admitted")
-	}
 	after, lease := acquire(old)
 	if err := lease.Close(); err != nil || after != id1 {
 		t.Fatal("rejected update changed current history association")
