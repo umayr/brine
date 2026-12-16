@@ -44,6 +44,7 @@ func main() {
 	syntheticWebhooks := flag.Bool("synthetic-webhooks", false, "enable disposable webhook management fixture; never sends HTTP or runs actions")
 	syntheticSecrets := flag.Bool("synthetic-secrets", false, "enable reference-only broker UI fixtures; requires --auth; never acquires values or deploys")
 	syntheticRemote := flag.Bool("synthetic-remote", false, "enable the remote host pages over synthetic hosts; requires --auth; GET only, never connects anywhere")
+	syntheticBackup := flag.String("synthetic-backup", "", "synthetic Backup settings: ok, failing (runs answer busy, then failed) or unreadable; requires --auth; never touches a real destination")
 	bigStack := flag.Bool("synthetic-big-stack", false, "add a synthetic 46-container stack with failing containers and a failed single-container stack")
 	scenario := flag.String("scenario", "", "inventory scenario: clear, busy, unavailable or many (default: the standard four containers)")
 	auditState := flag.String("audit-state", "ok", "synthetic audit log state: ok, near-full or unavailable (requires --auth)")
@@ -199,7 +200,7 @@ esac
 		runner.BeforeLegacyAction = func(context.Context, string) error { return nil }
 		runner.Coordinator.CheckAdmission = func(string) error { return nil }
 	}
-	if *syntheticStaging || *syntheticWebhooks {
+	if *syntheticStaging || *syntheticWebhooks || *syntheticBackup != "" {
 		*withAuth = true
 	}
 	ag := agent.NewLocalAgent(eng, runner)
@@ -244,8 +245,9 @@ esac
 			loginOnly := *withAuth && r.Method == http.MethodPost && (r.URL.Path == "/login" || r.URL.Path == "/logout")
 			stagingOnly := *syntheticStaging && r.Method == http.MethodPost && (r.URL.Path == "/web/stacks/homepage/staging/prepare" || r.URL.Path == "/web/stacks/homepage/staging/confirm")
 			hooksOnly := *syntheticWebhooks && strings.HasPrefix(r.URL.Path, "/api/webhooks/")
+			backupOnly := *syntheticBackup != "" && r.Method == http.MethodPost && r.URL.Path == "/settings/backup/run"
 			referencesOnly := *syntheticSecrets && r.Method == http.MethodPost && r.URL.Path == "/stacks/homepage/secrets"
-			if r.Method != http.MethodGet && r.Method != http.MethodHead && !loginOnly && !stagingOnly && !referencesOnly && !hooksOnly {
+			if r.Method != http.MethodGet && r.Method != http.MethodHead && !loginOnly && !stagingOnly && !referencesOnly && !hooksOnly && !backupOnly {
 				http.Error(w, "fixture is read-only", http.StatusMethodNotAllowed)
 				return
 			}
@@ -304,6 +306,13 @@ esac
 			log.Fatal(err)
 		}
 		defer svc.Close()
+	}
+	if *syntheticBackup != "" {
+		fb, err := newFixtureBackup(*syntheticBackup)
+		if err != nil {
+			log.Fatal(err)
+		}
+		webHandler.EnableBackup(fb)
 	}
 	if *withAuth {
 		auditLog, err := seedFixtureAudit(dir, *auditState)

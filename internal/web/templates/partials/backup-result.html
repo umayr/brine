@@ -1,0 +1,1 @@
+<div class="ui-notice ui-notice-{{.Tone}} ui-notice-flash" id="backup-outcome"><div><strong>{{.Title}}</strong><p class="ui-notice-text">{{.Text}}</p>{{if or (eq .Tone "ok") (eq .Tone "warn")}}<p><a href="/settings/backup">Reload to see it in history</a></p>{{end}}</div></div>

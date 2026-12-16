@@ -46,6 +46,7 @@ func Mount(r chi.Router, h *Handler, timeouts httpx.Timeouts) {
 	r.Group(func(r chi.Router) {
 		r.Use(httpx.Timeout(timeouts.Lifecycle))
 		r.Post("/web/stacks/{name}/git/pull", h.stackGitPull)
+		r.Post("/settings/backup/run", h.backupRun)
 		r.Post("/web/stacks/{name}/broker/prepare", h.brokerPrepare)
 		r.Post("/web/stacks/{name}/broker/confirm", h.brokerConfirmPlan)
 		r.Post("/web/stacks/{name}/broker/status", h.brokerReconcile)
@@ -75,6 +76,7 @@ func Mount(r chi.Router, h *Handler, timeouts httpx.Timeouts) {
 		r.Get("/settings/audit", h.settingsAudit)
 		r.Get("/settings/audit/export", h.settingsAuditExport)
 		r.Get("/settings/source-history", h.settingsSourceHistory)
+		r.Get("/settings/backup", h.settingsBackup)
 		r.Post("/settings/source-history", h.saveSourceHistorySettings)
 		r.Get("/variables", h.variablesPage)
 		r.Post("/variables", h.variablesSave)

@@ -253,7 +253,7 @@ local processes and non-browser clients can still control it.
 | `--audit-dir` / `--audit-max-bytes` | | `<data-dir>/audit` / 4 MiB | Audit log location and size limit (64 KiB to 32 MiB); [Audit log](docs/audit-log.md) |
 | `--source-history-dir` / `--source-history-key` | | off | Existing private source archive and external key; [Linux setup](docs/source-history.md) |
 | `--source-history-max-objects` / `--source-history-max-bytes` | | 100 objects / 256 MiB | Restart-time source archive write limits shared across stacks; existing revisions stay readable after lowering |
-| `--backup-dir` / `--backup-interval` / `--backup-keep` | | off / manual / required | [Snapshots of Brine's own state](docs/control-plane-recovery.md); `POST /api/backup` takes one |
+| `--backup-dir` / `--backup-interval` / `--backup-keep` | | off / manual / required | [Snapshots of Brine's own state](docs/control-plane-recovery.md); `POST /api/backup` or Settings → Backup takes one |
 | `--restore-drill` / `--restore-drill-dir` | | | Restore a snapshot into an empty directory, load it, report and exit |
 | `--init-source-history` | | `false` | Initialize that empty archive explicitly and exit |
 | `--version` | | | Print the version |

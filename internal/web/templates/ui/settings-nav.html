@@ -1,4 +1,4 @@
-{{/* ui/settings-nav: the dot is the current section: appearance, live-updates, general, secrets, source-history, webhooks, audit or variables. */ -}}
+{{/* ui/settings-nav: the dot is the current section: appearance, live-updates, general, secrets, source-history, webhooks, backup, audit or variables. */ -}}
 {{define "ui/settings-nav"}}<nav class="ui-settings-nav" aria-label="Settings sections">
   <a href="/settings"{{if eq . "appearance"}} aria-current="page"{{end}}>Appearance</a>
   <a href="/settings/live-updates"{{if eq . "live-updates"}} aria-current="page"{{end}}>Live Updates</a>
@@ -7,5 +7,6 @@
   <a href="/settings/source-history"{{if eq . "source-history"}} aria-current="page"{{end}}>Source History</a>
   <a href="/settings/webhooks"{{if eq . "webhooks"}} aria-current="page"{{end}}>Webhooks</a>
   <a href="/settings/audit"{{if eq . "audit"}} aria-current="page"{{end}}>Audit log</a>
+  <a href="/settings/backup"{{if eq . "backup"}} aria-current="page"{{end}}>Backup</a>
   <a href="/variables"{{if eq . "variables"}} aria-current="page"{{end}}>Variables</a>
 </nav>{{end}}
