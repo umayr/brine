@@ -302,11 +302,16 @@ func (d *DockerEngine) startService(ctx context.Context, name string, svc *confi
 	// labels; external volumes are mounted as-is.
 	mounts := make([]mount.Mount, 0, len(volumes))
 	var tmpfsMap map[string]string
+	probe := probing(ctx)
 	for _, v := range volumes {
 		source := v.Source
 		if v.Type == "volume" {
 			source = v.EngineName(stackName)
-			if v.Declaration != nil {
+			if probe != "" {
+				if source, err = probeVolume(ctx, d, v, source, stackName); err != nil {
+					return "", fmt.Errorf("service %s: %w", name, err)
+				}
+			} else if v.Declaration != nil {
 				if _, err := declared(ctx, d, source, stackName, *v.Declaration, true); err != nil {
 					return "", err
 				}
@@ -349,6 +354,12 @@ func (d *DockerEngine) startService(ctx context.Context, name string, svc *confi
 			Source:   source,
 			Target:   v.Target,
 			ReadOnly: v.ReadOnly,
+		}
+		if probe != "" && v.Type == "volume" {
+			// Never let a probe fill an empty volume from the image.
+			m.VolumeOptions = &mount.VolumeOptions{NoCopy: true}
+			// Docker refuses a read-only anonymous volume.
+			m.ReadOnly = m.ReadOnly && source != ""
 		}
 		if v.Propagation != "" {
 			m.BindOptions = &mount.BindOptions{Propagation: mount.Propagation(v.Propagation)}
@@ -459,7 +470,6 @@ func (d *DockerEngine) startService(ctx context.Context, name string, svc *confi
 	if err != nil {
 		return "", fmt.Errorf("service %s: %w", name, err)
 	}
-	probe := probing(ctx)
 	if len(resolvedNets) > 0 {
 		if d.disposable || d.broker {
 			return "", ErrDisposableUnsupported

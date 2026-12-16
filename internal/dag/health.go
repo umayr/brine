@@ -18,9 +18,9 @@ import (
 // It resolves the images of services about to be created, per their pull
 // policy, verifies that every "healthy" dependency without a declared
 // healthcheck gets an enabled one from its image (the existing container's when
-// it stays), and then probes each new container spec. It changes no
-// existing container or network; probing creates missing named volumes. Run
-// calls it; callers that mutate before Run must call it first.
+// it stays), and then probes each new container spec. Apart from pulled images
+// it leaves the engine as it found it. Run calls it; callers that mutate before
+// Run must call it first.
 func (g *Graph) Preflight(ctx context.Context, engine orchestrator.Engine, stackName string, timeout time.Duration, actions map[string]Action, mkSink MakePullSink) error {
 	ctx, cancel := context.WithTimeout(ctx, timeout)
 	defer cancel()
@@ -33,7 +33,10 @@ func (g *Graph) Preflight(ctx context.Context, engine orchestrator.Engine, stack
 	}
 	nodes := slices.Clone(g.nodes)
 	slices.SortFunc(nodes, func(a, b *node) int { return strings.Compare(a.name, b.name) })
-	changing := changingNodes(nodes, actions)
+	changing := slices.DeleteFunc(slices.Clone(nodes), func(n *node) bool {
+		a := actions[n.name]
+		return a != ActionCreate && a != ActionRecreate
+	})
 	if err := resolveImages(ctx, engine, changing, mkSink); err != nil {
 		return err
 	}
@@ -64,37 +67,12 @@ func (g *Graph) Preflight(ctx context.Context, engine orchestrator.Engine, stack
 			return fmt.Errorf("service %q: a dependency requires it to be healthy, but it declares no healthcheck and its image defines no enabled HEALTHCHECK", n.name)
 		}
 	}
-	// Probes come last: they create missing named volumes, so every check that
-	// does not need a container must already have passed.
+	// Probes come last: every check that does not need a container goes first.
 	if err := probeSpecs(ctx, engine, stackName, changing); err != nil {
 		return err
 	}
 	g.preflighted = true
 	return nil
-}
-
-// changingNodes returns the services about to be created or recreated,
-// prerequisites first.
-func changingNodes(nodes []*node, actions map[string]Action) []*node {
-	var changing []*node
-	seen := map[*node]bool{}
-	var visit func(*node)
-	visit = func(n *node) {
-		if seen[n] {
-			return
-		}
-		seen[n] = true
-		for _, dep := range n.deps {
-			visit(dep)
-		}
-		if a := actions[n.name]; a == ActionCreate || a == ActionRecreate {
-			changing = append(changing, n)
-		}
-	}
-	for _, n := range nodes {
-		visit(n)
-	}
-	return changing
 }
 
 func resolveImages(ctx context.Context, engine orchestrator.Engine, changing []*node, mkSink MakePullSink) error {
@@ -112,8 +90,6 @@ func resolveImages(ctx context.Context, engine orchestrator.Engine, changing []*
 	return pulls.Wait()
 }
 
-// probeSpecs probes the changing services in order: an engine fills an empty
-// named volume from the first container that mounts it.
 func probeSpecs(ctx context.Context, engine orchestrator.Engine, stackName string, changing []*node) error {
 	for _, n := range changing {
 		if err := engine.ProbeService(ctx, n.name, n.svc, stackName); err != nil {

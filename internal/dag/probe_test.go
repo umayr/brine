@@ -36,7 +36,7 @@ func (e *probeEngine) ProbeService(_ context.Context, name string, _ *config.Ser
 
 func (e *probeEngine) ImageHealthTest(context.Context, string) ([]string, error) { return nil, nil }
 
-// A probe can create named volumes, so the health check must refuse first.
+// The health check is cheaper than a probe, so it refuses first.
 func TestPreflightRefusesMissingHealthCheckBeforeProbing(t *testing.T) {
 	g, err := Build(map[string]*config.Service{
 		"app": {Image: "app", PullPolicy: "never", DependsOn: []string{"db"}, Conditions: map[string]config.DependencyCondition{"db": config.Healthy}},
@@ -65,7 +65,7 @@ func TestRunProbesBeforeAnyChange(t *testing.T) {
 		engine *probeEngine
 		want   []string
 	}{
-		"probe": {&probeEngine{probeErr: failure}, []string{"cleanup", "pull app", "probe db"}},
+		"probe": {&probeEngine{probeErr: failure}, []string{"cleanup", "pull app", "probe app"}},
 		"pull":  {&probeEngine{pullErr: failure}, []string{"cleanup", "pull app"}},
 	} {
 		t.Run(name, func(t *testing.T) {

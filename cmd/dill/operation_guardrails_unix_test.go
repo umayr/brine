@@ -3,6 +3,8 @@
 package main
 
 import (
+	"encoding/json"
+	"github.com/umayr/dill/internal/config"
 	"slices"
 	"testing"
 )
@@ -42,7 +44,7 @@ func TestQualifiedSDKAcceptsKnownEmptyImage(t *testing.T) {
 func TestQualifiedSDKRejectsReplacedVolumeAtCreation(t *testing.T) {
 	f := newCoordinatedDocker(t, false)
 	f.networkExists = true
-	f.replaceVolumeAt = 5
+	f.replaceVolumeAt = 6 // the first read after the probe's two
 	cfg := syntheticConfig()
 	mountDataVolume(cfg, "web")
 	useSyntheticConfig(t, cfg)
@@ -57,12 +59,17 @@ func TestQualifiedSDKRejectsReplacedVolumeAtCreation(t *testing.T) {
 
 func TestQualifiedUpRejectedProbeChangesNothing(t *testing.T) {
 	f := newCoordinatedDocker(t, false)
-	f.rejectProbe = true
-	useSyntheticConfig(t, syntheticConfig())
+	f.rejectProbe, f.missingVolume = true, true
+	cfg := syntheticConfig()
+	decl := map[string]config.VolumeDeclaration{"data": {Ownership: config.VolumeManaged}}
+	cfg.Volumes, cfg.Services["web"].DeclaredVolumes = decl, decl
+	cfg.Services["web"].Mounts = []json.RawMessage{json.RawMessage(`{"type":"volume","volume":"data","target":"/data"}`)}
+	useSyntheticConfig(t, cfg)
 	result, code, stderr := captureOperation(t, "", f.args("up"))
 	f.mu.Lock()
 	writes, probes := f.writes, f.probes
 	f.mu.Unlock()
+	// writes == 0 also means the missing owned volume was not created.
 	if code != 1 || result.Outcome != "failed" || result.Effects != "none" || writes != 0 || stderr != "" || !slices.Equal(probes, []string{"create", "remove"}) {
 		t.Fatalf("result=%+v code=%d stderr=%q writes=%d probes=%v", result, code, stderr, writes, probes)
 	}

@@ -36,12 +36,21 @@ func newProbeStack(t *testing.T, label string) probeStack {
 // change rewrites the config so that app has the given extra properties.
 func (s probeStack) change(t *testing.T, app string) {
 	t.Helper()
+	s.write(t, app, "", "")
+}
+
+func (s probeStack) write(t *testing.T, app, dep, top string) {
+	t.Helper()
 	body := fmt.Sprintf(`amends %q
 config {
   name = %q
   engine = %q
+  %s
   services {
-    ["dep"] { image = "docker.io/library/busybox:1.36"; pullPolicy = "missing"; command = List("sleep", "300") }
+    ["dep"] {
+      image = "docker.io/library/busybox:1.36"; pullPolicy = "missing"; command = List("sleep", "300")
+      %s
+    }
     ["app"] {
       command = List("sleep", "300")
       dependsOn { new Dependency { service = "dep" } }
@@ -49,7 +58,7 @@ config {
     }
   }
 }
-`, filepath.ToSlash(filepath.Join(s.root, "dill.pkl")), s.stack, s.engine, app)
+`, filepath.ToSlash(filepath.Join(s.root, "dill.pkl")), s.stack, s.engine, top, dep, app)
 	if err := os.WriteFile(s.cfg, []byte(body), 0o644); err != nil {
 		t.Fatal(err)
 	}
@@ -132,6 +141,46 @@ func TestConformanceMissingBindSourceStopsBeforeDisruption(t *testing.T) {
 		t.Fatalf("volumes = %d, want %d", got, volumes+1)
 	}
 	runEngine(t, s.engine, "rm", "-f", "-v", s.stack+"_app")
+}
+
+// A probe neither creates a missing named volume nor fills an empty one from
+// the image, whether it is accepted or rejected.
+func TestConformanceProbeLeavesVolumesAlone(t *testing.T) {
+	s := newProbeStack(t, "volumes")
+	kept := s.stack + "_kept"
+	runEngine(t, s.engine, "volume", "create", "--label", "dill.managed=true", "--label", "dill.stack="+s.stack, kept)
+	t.Cleanup(func() {
+		_ = exec.Command(engineBinaryName(s.engine), "volume", "rm", "-f", kept, s.stack+"_fresh").Run()
+	})
+	empty := func() {
+		t.Helper()
+		if got := runEngine(t, s.engine, "run", "--rm", "--network", "none", "-v", kept+":/probe-check", "docker.io/library/busybox:1.36", "ls", "-A", "/probe-check"); got != "" {
+			t.Fatalf("the probe filled the volume: %s", got)
+		}
+	}
+	const volumes = `volumes { ["kept"] {}; ["fresh"] {} }`
+	// /etc has content in the image, which a create would copy into an empty volume.
+	const mounts = `new VolumeMount { volume = "kept"; target = "/etc" }; new VolumeMount { volume = "fresh"; target = "/fresh"; readOnly = true }`
+	const image = `image = "docker.io/library/busybox:1.36"; `
+	bad := fmt.Sprintf(`new BindMount { source = %q; target = "/absent" }`, filepath.Join(s.dir, "absent"))
+
+	// app is probed successfully, then dep is rejected.
+	s.write(t, image+"mounts { "+mounts+" }", "mounts { "+bad+" }", volumes)
+	if out := s.refused(t); !strings.Contains(out, `service "dep"`) {
+		t.Fatalf("want dep rejected: %s", out)
+	}
+	empty()
+
+	// app's own probe is rejected.
+	s.write(t, image+"mounts { "+mounts+"; "+bad+" }", "", volumes)
+	if out := s.refused(t); !strings.Contains(out, `service "app"`) {
+		t.Fatalf("want app rejected: %s", out)
+	}
+	empty()
+
+	// The same volumes apply once nothing is wrong.
+	s.write(t, image+"mounts { "+mounts+" }", "", volumes)
+	runDill(t, true, s.bin, "-f", s.cfg, "--timeout", testTimeout(), "up")
 }
 
 // Docker resolves a device only at start, which a probe never does, so the old

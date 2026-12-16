@@ -26,9 +26,10 @@ container or network has changed. A probe error names the service and the field
 the engine rejected, such as `mounts[0].source`, and never its value. There is
 no flag to skip probing; `plan` and `--dry-run` do not probe.
 
-Images pulled and named volumes created for a failed run remain. An empty named
-volume is filled from the image when the probe mounts it, as it would be by the
-service's container.
+Images pulled for a failed run remain. Probes create and fill no named volume:
+an existing one is mounted without copying the image's files into it, and an
+anonymous volume stands in for a missing one. A missing volume that its driver
+cannot create is therefore found only when `up` creates it.
 
 Probes are named `dill-probe-<random>` and labelled `dill.probe=<stack>`, never
 `dill.managed`, so `plan`, `ps` and pruning do not see them. If Dill is

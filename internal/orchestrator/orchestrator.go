@@ -161,8 +161,9 @@ type Engine interface {
 
 	// ProbeService creates, without starting, a throwaway container with svc's
 	// mounts, devices, image and options and no network, then removes it with its
-	// anonymous volumes. Named volumes svc uses are ensured as StartService
-	// does. A rejected create returns a *ProbeError.
+	// anonymous volumes. It creates and fills no named volume: a missing one
+	// is stood in for by an anonymous volume. A rejected create returns a
+	// *ProbeError.
 	ProbeService(ctx context.Context, name string, svc *config.Service, stackName string) error
 
 	// RemoveProbes removes probe containers an earlier run of the stack left.

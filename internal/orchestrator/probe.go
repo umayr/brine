@@ -38,6 +38,37 @@ func withProbe(ctx context.Context) context.Context {
 	return context.WithValue(ctx, probeKey{}, probePrefix+hex.EncodeToString(b))
 }
 
+// probeVolume returns what a probe mounts for the named volume source: the
+// volume itself, after the checks StartService makes of an existing one, or ""
+// for an anonymous stand-in when it does not exist yet. It creates nothing.
+func probeVolume(ctx context.Context, e interface {
+	declarationAPI
+	EnsureVolume(context.Context, string, string) error
+}, v config.VolumeMount, source, stack string) (string, error) {
+	if source == "" {
+		return "", nil
+	}
+	if v.Declaration != nil {
+		// Also refuses a missing external volume and a differing managed one.
+		action, err := declared(ctx, e, source, stack, *v.Declaration, false)
+		if err != nil || action == "create managed" {
+			return "", err
+		}
+		return source, nil
+	}
+	live, err := e.inspectDeclaration(ctx, source)
+	if err != nil {
+		return "", fmt.Errorf("cannot inspect volume %q", source)
+	}
+	if live == nil {
+		return "", nil
+	}
+	if !v.External {
+		err = e.EnsureVolume(ctx, source, stack) // only checks an existing volume
+	}
+	return source, err
+}
+
 // ProbeError reports the service and the field the engine rejected when it was
 // asked to create the service's probe. Its message carries no configured value;
 // the engine's own error is only reachable through Unwrap.

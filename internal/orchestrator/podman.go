@@ -285,11 +285,19 @@ func (p *PodmanEngine) startService(ctx context.Context, name string, svc *confi
 	// real volume path; the raw Mounts list is reserved for host paths.
 	// Previously named volumes were added to Mounts, which made crun treat
 	// the volume name as a host path and fail with "mount ... No such device".
+	probe := probing(ctx)
 	for _, vm := range volumes {
 		switch vm.Type {
 		case "volume":
 			name := vm.EngineName(stackName)
-			if vm.Declaration != nil {
+			options := volumeOptions(vm)
+			if probe != "" {
+				if name, err = probeVolume(ctx, p, vm, name, stackName); err != nil {
+					return "", fmt.Errorf("service %s: %w", s.Labels["dill.service"], err)
+				}
+				// Never let a probe fill an empty volume from the image.
+				options = append(options, "nocopy")
+			} else if vm.Declaration != nil {
 				if _, err := declared(ctx, p, name, stackName, *vm.Declaration, true); err != nil {
 					return "", err
 				}
@@ -299,9 +307,9 @@ func (p *PodmanEngine) startService(ctx context.Context, name string, svc *confi
 				}
 			}
 			s.Volumes = append(s.Volumes, &specgen.NamedVolume{
-				Name:    name,
+				Name:    name, // "" creates an anonymous volume
 				Dest:    vm.Target,
-				Options: volumeOptions(vm),
+				Options: options,
 			})
 		default:
 			options := volumeOptions(vm)
@@ -351,7 +359,6 @@ func (p *PodmanEngine) startService(ctx context.Context, name string, svc *confi
 	if svc.User != "" {
 		s.User = svc.User
 	}
-	probe := probing(ctx)
 	resolvedNets, err := svc.ResolveNetworks(stackName, name)
 	if err != nil {
 		return "", fmt.Errorf("service %s: %w", name, err)
