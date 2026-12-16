@@ -89,6 +89,19 @@ type Crumb struct {
 	Href  string
 }
 
+// crumbs builds breadcrumbs from label/href pairs for static pages:
+// {{template "ui/crumbs" (dict "Items" (crumbs "Stacks" "/stacks" "New stack" ""))}}.
+func crumbs(pairs ...string) ([]Crumb, error) {
+	if len(pairs)%2 != 0 {
+		return nil, fmt.Errorf("crumbs: odd number of arguments (%d)", len(pairs))
+	}
+	items := make([]Crumb, 0, len(pairs)/2)
+	for i := 0; i < len(pairs); i += 2 {
+		items = append(items, Crumb{Label: pairs[i], Href: pairs[i+1]})
+	}
+	return items, nil
+}
+
 // statebarSummary is the accessible name of a state bar: "2 running, 1 failed of 3".
 func statebarSummary(parts []StatePart) string {
 	total := 0

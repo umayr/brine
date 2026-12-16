@@ -1,71 +1,51 @@
 {{template "layout.html" .}}
 
 {{define "title"}}Snippets — Brine{{end}}
-{{define "header"}}Snippets{{end}}
-
-{{define "header-actions"}}
-<a href="/recipes/new" class="ui-button ui-button-primary ui-button-sm gap-1.5" data-palette-action="New snippet">
-  <i data-lucide="plus" class="w-3.5 h-3.5"></i>
-  New snippet
-</a>
-{{end}}
+{{define "header"}}{{end}}
 
 {{define "content"}}
-<header class="index-heading"><div><span class="section-code">LIBRARY</span><h1>Snippets</h1><p>Reusable Pkl fragments for the stack editor.</p></div></header>
-<div class="ui-panel">
-  {{if .ByCategory}}
-  <div class="overflow-x-auto">
-    <table class="ui-table" aria-label="Snippets">
-      <thead>
-        <tr class="text-muted">
-          <th>Name</th>
-          <th>Category</th>
-          <th>Description</th>
-          <th>Updated</th>
-          <th class="text-right">Actions</th>
-        </tr>
-      </thead>
-      <tbody>
-        {{range $cat, $recipes := .ByCategory}}
-        {{range $recipes}}
-        <tr class="hover:bg-raised/50 cursor-pointer" id="recipe-{{.Slug}}" onclick="window.location='/recipes/{{.Slug}}/edit'">
-          <td class="font-mono font-semibold">{{.Name}}</td>
-          <td><span class="ui-status ui-status-neutral ui-status-sm">{{.Category}}</span></td>
-          <td class="text-sm text-muted">{{.Description}}</td>
-          <td class="font-mono text-xs text-muted">{{.UpdatedAt.Format "2006-01-02 15:04"}}</td>
-          <td class="text-right" onclick="event.stopPropagation()">
-            <div class="flex gap-1 justify-end">
-              <a href="/recipes/{{.Slug}}/edit" aria-label="Edit {{.Name}}" class="ui-button ui-button-ghost ui-button-xs gap-1">
-                <i data-lucide="pencil" class="w-3 h-3"></i>
-                Edit
-              </a>
-              <button class="ui-button ui-button-ghost ui-button-xs gap-1 text-error"
-                onclick="confirmAction('Delete snippet', 'Remove {{.Name}} from your library?', () => deleteRecipe('{{.Slug}}'))"
-              >
-                <i data-lucide="trash-2" class="w-3 h-3"></i>
-                Delete
-              </button>
-            </div>
-          </td>
-        </tr>
-        {{end}}
-        {{end}}
-      </tbody>
-    </table>
-  </div>
-  {{else}}
-  <div class="py-20 text-center">
-    <i data-lucide="braces" class="w-12 h-12 mx-auto mb-4 text-dim"></i>
-    <p class="text-muted mb-5">No snippets yet. Create one to get started.</p>
-    <a href="/recipes/new" class="ui-button ui-button-primary gap-1.5">
-      <i data-lucide="plus" class="w-4 h-4"></i>
-      New snippet
-    </a>
-  </div>
-  {{end}}
+<div class="ui-head">
+  <h1 class="ui-head-title">Snippets</h1>{{if .ByCategory}}<span class="ui-head-count">{{.Count}}</span>{{end}}
+  <span class="ui-head-spacer"></span>
+  <a href="/recipes/new" class="ui-button ui-button-primary" data-palette-action="New snippet">{{icon "plus"}}<span>New snippet</span></a>
 </div>
+<p class="set-lead">Reusable Pkl fragments for the stack editor.</p>
+{{if .ByCategory}}
+<div class="ui-toolbar">
+  <label class="ui-filter">{{icon "search"}}<input type="search" data-filter data-filter-rows="#recipes-body" data-filter-empty="#recipes-none" aria-label="Filter snippets" placeholder="Filter snippets"></label>
+</div>
+<table class="ui-table ui-table-cards" aria-label="Snippets">
+  <thead>
+    <tr><th scope="col">Name</th><th scope="col">Category</th><th scope="col">Description</th><th scope="col">Updated</th><th scope="col"><span class="sr-only">Actions</span></th></tr>
+  </thead>
+  <tbody id="recipes-body">
+    {{range $cat, $recipes := .ByCategory}}
+    {{range $recipes}}
+    <tr class="ui-row" id="recipe-{{.Slug}}" data-row data-href="/recipes/{{.Slug}}/edit">
+      <td class="ui-cell-name font-mono">{{.Name}}</td>
+      <td data-l="">{{template "ui/badge" (dict "Tone" "neutral" "Label" .Category "Plain" true)}}</td>
+      <td class="ui-cell-muted" data-l="">{{.Description}}</td>
+      <td class="ui-cell-muted font-mono" data-l="Updated">{{.UpdatedAt.Format "2006-01-02 15:04"}}</td>
+      <td class="ui-cell-right ui-cell-act">
+        <a href="/recipes/{{.Slug}}/edit" aria-label="Edit {{.Name}}" class="ui-button ui-button-ghost ui-button-xs">{{icon "pencil"}}<span>Edit</span></a>
+        <button type="button" class="ui-button ui-button-ghost ui-button-xs lib-danger" aria-label="Delete {{.Name}}"
+          onclick="confirmAction('Delete snippet', 'Remove {{.Name}} from your library?', () => deleteRecipe('{{.Slug}}'))">{{icon "trash-2"}}<span>Delete</span></button>
+      </td>
+    </tr>
+    {{end}}
+    {{end}}
+  </tbody>
+</table>
+<p id="recipes-none" class="ui-table-empty" role="status" hidden>No snippets match the filter.</p>
+{{else}}
+{{template "ui/empty" (dict "Icon" "braces" "Title" "No snippets yet" "Text" "Create one to get started." "ActionLabel" "New snippet" "ActionHref" "/recipes/new")}}
+{{end}}
 
 <script>
+document.getElementById('recipes-body')?.addEventListener('click', event => {
+  const row = event.target.closest('tr[data-href]');
+  if (row && !event.target.closest('a, button')) window.location = row.dataset.href;
+});
 function deleteRecipe(slug) {
   fetch(`/web/recipes/${slug}`, { method: 'DELETE', headers: brineHeaders() })
     .then(res => {

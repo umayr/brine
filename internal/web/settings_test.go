@@ -24,9 +24,9 @@ func TestAppearanceSettingsRoute(t *testing.T) {
 	}
 	body := response.Body.String()
 	for _, want := range []string{
-		"Appearance — Brine", "Settings / Appearance", "podman",
+		"Appearance — Brine", `<h2 class="ui-section-title">Appearance</h2>`, "podman",
 		`href="/settings" aria-current="page"`,
-		`id="theme-select"`, `id="density-select"`,
+		`data-pref="theme:dark"`, `data-pref="density:compact"`, `class="ui-seg"`,
 		`data-reset-appearance`, `role="status"`,
 		"examples, not live observations",
 	} {
@@ -61,7 +61,7 @@ func TestAppearanceSettingsRequiresAuthentication(t *testing.T) {
 	if response.Code != http.StatusFound || !strings.HasPrefix(response.Header().Get("Location"), "/login?") {
 		t.Fatalf("unauthenticated settings: status %d, location %q", response.Code, response.Header().Get("Location"))
 	}
-	if strings.Contains(response.Body.String(), `id="theme-select"`) {
+	if strings.Contains(response.Body.String(), `data-pref="theme:dark"`) {
 		t.Fatal("settings leaked through the auth guard")
 	}
 }

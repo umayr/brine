@@ -1,0 +1,16 @@
+/* Sign-in page (rendered from internal/auth/auth.go). One centred card, same tokens and type. */
+.login-page { min-height: 100vh; display: grid; place-items: center; padding: var(--space-6); background: var(--surface-bg); color: var(--text-default); }
+.login-card { width: 100%; max-width: var(--login-width); padding: var(--space-8); border: var(--border-width) solid var(--line-default); border-radius: var(--radius-xl); background: var(--surface-panel); }
+.login-brand { display: flex; align-items: center; gap: var(--space-3); margin-bottom: var(--space-7); color: var(--text-muted); font-size: var(--font-size-sm); }
+.login-dot { display: grid; place-items: center; width: var(--space-8); height: var(--space-8); border-radius: var(--radius-control); background: var(--accent); color: var(--text-on-accent); font-weight: var(--font-weight-semibold); }
+.login-card h1 { margin: 0; font-size: var(--font-size-xl); font-weight: var(--font-weight-semibold); line-height: var(--line-height-heading); letter-spacing: var(--tracking-title); }
+.login-intro { margin: var(--space-2) 0 var(--space-6); color: var(--text-muted); }
+.login-card form { display: grid; gap: var(--space-1-5); }
+.login-card label { font-size: var(--font-size-sm); color: var(--text-muted); }
+.login-card input:not([type=hidden]) { width: 100%; min-height: var(--control-height); padding: var(--space-2) var(--space-3); margin-bottom: var(--space-3); border: var(--border-width) solid var(--line-strong); border-radius: var(--radius-control); background: var(--surface-bg); color: var(--text-default); font: inherit; }
+.login-card button { width: 100%; min-height: var(--control-height); padding: var(--space-2) var(--space-3); border: var(--border-width) solid var(--accent); border-radius: var(--radius-control); background: var(--accent); color: var(--text-on-accent); font: inherit; font-weight: var(--font-weight-medium); cursor: pointer; }
+.login-card button:hover { filter: brightness(1.08); }
+.login-card :is(input, button, a):focus-visible { outline: var(--focus-width) solid var(--accent); outline-offset: var(--focus-offset); }
+.login-error { margin: 0 0 var(--space-3); padding: var(--space-2-5) var(--space-3); border: var(--border-width) solid var(--status-err-line); border-left: var(--border-emphasis) solid var(--status-err); border-radius: var(--radius-control); background: var(--status-err-fill); color: var(--status-err); font-size: var(--font-size-sm); }
+.login-hint { margin: var(--space-5) 0 0; font-size: var(--font-size-xs); color: var(--text-dim); }
+.login-card a { color: var(--accent); }

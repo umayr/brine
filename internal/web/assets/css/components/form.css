@@ -1,0 +1,13 @@
+/* Form grid: a label column and a control column (New stack, Add variable, credentials).
+   Controls keep their existing .ui-input / .ui-select styles. */
+.ui-form { --form-label: 10rem; --form-control: 26.25rem; display: grid; grid-template-columns: var(--form-label) minmax(0, var(--form-control)); gap: var(--space-3) var(--space-5); align-items: center; margin-bottom: var(--space-6); }
+.ui-form > label, .ui-form-label { color: var(--text-muted); }
+.ui-form > .ui-seg { justify-self: start; }
+.ui-form-wide { grid-column: 1 / -1; }
+.ui-form-hint { grid-column: 2; margin: calc(var(--space-1) * -1) 0 0; color: var(--text-dim); font-size: var(--font-size-sm); }
+.ui-form-actions { grid-column: 2; display: flex; align-items: center; gap: var(--space-2); flex-wrap: wrap; }
+@media (max-width: 680px) {
+  .ui-form { grid-template-columns: minmax(0, 1fr); gap: var(--space-1-5); }
+  .ui-form > label, .ui-form-label { margin-top: var(--space-2); }
+  .ui-form-hint, .ui-form-actions { grid-column: 1; }
+}
