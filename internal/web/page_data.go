@@ -75,6 +75,7 @@ type stackDetailData struct {
 	// unavailable or has none.
 	State       StackSummary
 	LastAttempt *localAttemptHistoryRow
+	Deployed    deployedRevision
 }
 
 type stackEditorData struct {

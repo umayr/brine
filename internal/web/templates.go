@@ -33,6 +33,7 @@ var funcMap = template.FuncMap{
 	"shortID":          shortID,
 	"containerClass":   classifyContainer,
 	"containerHealth":  containerHealth,
+	"restartCount":     restartCount,
 	"toJSON":           toJSON,
 }
 

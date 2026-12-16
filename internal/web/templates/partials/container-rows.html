@@ -5,6 +5,7 @@
   <td data-col="stack" data-l="Stack">{{if .Stack}}<a href="/stacks/{{.Stack}}">{{.Stack}}</a>{{else}}<span class="ui-cell-sub">—</span>{{end}}</td>
   <td data-col="image" class="ui-cell-muted" data-l="Image">{{.Image}}</td>
   <td data-col="status" class="ui-cell-muted">{{.Status}}</td>
+  <td data-col="restarts" class="ui-cell-muted" data-l="Restarts">{{with restartCount .RestartCount}}{{.}}{{else}}<span class="ui-cell-sub" title="Restart count not reported">—</span>{{end}}</td>
   <td data-col="ports" class="ui-cell-muted" data-l="Ports">{{range $i, $port := .Ports}}{{if $i}} · {{end}}{{$port}}{{else}}—{{end}}</td>
   <td data-col="id" class="ui-cell-muted" data-l="ID" title="{{.ID}}">{{shortID .ID}}</td>
   <td data-col="health" class="ui-cell-muted" data-l="Health">{{containerHealth .}}</td>
@@ -37,5 +38,5 @@
   </td>
 </tr>
 {{else}}
-<tr><td colspan="9" class="ui-table-empty"><strong>No containers found.</strong><br>The configured engine returned no containers.</td></tr>
+<tr><td colspan="10" class="ui-table-empty"><strong>No containers found.</strong><br>The configured engine returned no containers.</td></tr>
 {{end}}

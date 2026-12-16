@@ -8,18 +8,21 @@ import (
 
 // ContainerInfo holds runtime information about a container.
 type ContainerInfo struct {
-	HealthStatus     *string             `json:"health_status,omitempty"`
-	HealthConfigured *bool               `json:"health_configured,omitempty"`
-	ID               string              `json:"id"`
-	Name             string              `json:"name"`
-	Image            string              `json:"image"`
-	State            string              `json:"state"`  // running, exited, paused, created
-	Status           string              `json:"status"` // "Up 2 hours", "Exited (0) 3 minutes ago"
-	Ports            []string            `json:"ports"`
-	Labels           map[string]string   `json:"labels"`
-	Stack            string              `json:"stack"` // dill.stack label value, empty if not managed
-	Networks         []NetworkAttachment `json:"-"`     // nil when unavailable
-	Mounts           []MountAttachment   `json:"-"`     // nil when unavailable
+	HealthStatus     *string           `json:"health_status,omitempty"`
+	HealthConfigured *bool             `json:"health_configured,omitempty"`
+	ID               string            `json:"id"`
+	Name             string            `json:"name"`
+	Image            string            `json:"image"`
+	State            string            `json:"state"`  // running, exited, paused, created
+	Status           string            `json:"status"` // "Up 2 hours", "Exited (0) 3 minutes ago"
+	Ports            []string          `json:"ports"`
+	Labels           map[string]string `json:"labels"`
+	Stack            string            `json:"stack"` // dill.stack label value, empty if not managed
+	// RestartCount is the engine's restart counter. Nil means unknown (not
+	// read, unavailable, or a target that does not report it), never zero.
+	RestartCount *uint64             `json:"restart_count,omitempty"`
+	Networks     []NetworkAttachment `json:"-"` // nil when unavailable
+	Mounts       []MountAttachment   `json:"-"` // nil when unavailable
 }
 
 type NetworkAttachment struct {

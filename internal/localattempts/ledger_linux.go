@@ -181,7 +181,7 @@ func timestamp(t time.Time) bool {
 	return !t.IsZero() && t.Year() >= 1 && t.Year() <= 9999 && t.Location() == time.UTC
 }
 func validInput(i Input) bool {
-	if !text(i.Stack) || !text(i.Actor) || !hexstr(i.TargetDigest, 64) || (i.InputsTag != "" && !hexstr(i.InputsTag, 64)) || !timestamp(i.RegisteredAt) || !timestamp(i.SourceUpdatedAt) {
+	if !text(i.Stack) || !text(i.Actor) || !hexstr(i.TargetDigest, 64) || (i.InputsTag != "" && !hexstr(i.InputsTag, 64)) || (i.SourceRevision != "" && (i.Action != "deploy" || !hexstr(i.SourceRevision, 64))) || !timestamp(i.RegisteredAt) || !timestamp(i.SourceUpdatedAt) {
 		return false
 	}
 	if i.Source != "workspace" && i.Source != "git" {
