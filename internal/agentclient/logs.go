@@ -182,7 +182,7 @@ func (c *Client) Logs(ctx context.Context, epoch, id string, opts LogOptions, em
 			if (requireFields(data, reflect.TypeOf(x)) != nil || decodeStrict(data, &x) != nil) || statusCodes[x.Code] == 0 {
 				return ErrProtocol
 			}
-			err := &RemoteError{Code: x.Code, Retryable: x.Code == "ENGINE_UNAVAILABLE" || x.Code == "DEADLINE"}
+			err := &RemoteError{Code: x.Code, Retryable: retryableCode(x.Code)}
 			c.invalidateOnBindingChange(epoch, err)
 			return err
 		default:

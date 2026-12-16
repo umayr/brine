@@ -24,7 +24,7 @@ type RemoteError struct {
 func (e *RemoteError) Error() string { return "agent: " + e.Code }
 
 var ErrIncompleteStream = errors.New("agent stream incomplete")
-var statusCodes = map[string]int{"INVALID": 400, "UNAUTHORIZED": 403, "REPLAY": 403, "NOT_FOUND": 404, "BINDING_CHANGED": 409, "UNSUPPORTED_VERSION": 426, "LIMIT_EXCEEDED": 413, "UNSUPPORTED": 501, "ENGINE_UNAVAILABLE": 503, "DEADLINE": 504, "INTERNAL": 500}
+var statusCodes = map[string]int{"INVALID_REQUEST": 400, "BUSY": 429, "UNAUTHORIZED": 403, "REPLAY": 403, "NOT_FOUND": 404, "BINDING_CHANGED": 409, "UNSUPPORTED_VERSION": 426, "LIMIT_EXCEEDED": 413, "UNSUPPORTED": 501, "ENGINE_UNAVAILABLE": 503, "DEADLINE": 504, "INTERNAL": 500}
 
 func decodeStrict(raw []byte, v any) error {
 	if !utf8.Valid(raw) || checkJSON(raw) != nil {
@@ -131,6 +131,11 @@ type cancelBody struct {
 
 func (b *cancelBody) Close() error { e := b.ReadCloser.Close(); b.cancel(); return e }
 
+// retryableCode matches the retryable flag Dill sends with each code.
+func retryableCode(code string) bool {
+	return code == "BUSY" || code == "ENGINE_UNAVAILABLE" || code == "DEADLINE"
+}
+
 type envelope struct {
 	Version   string          `json:"version"`
 	RequestID string          `json:"requestId"`
@@ -158,7 +163,7 @@ func parseEnvelope(raw []byte, rid string, status int) (json.RawMessage, error) 
 		return e.Data, nil
 	}
 	var fields map[string]json.RawMessage
-	if json.Unmarshal(raw, &fields) != nil || e.Error == nil || requireFields(fields["error"], reflect.TypeOf(e.Error)) != nil || len(e.Data) != 0 || statusCodes[e.Error.Code] != status || e.Error.Retryable != (e.Error.Code == "ENGINE_UNAVAILABLE" || e.Error.Code == "DEADLINE") {
+	if json.Unmarshal(raw, &fields) != nil || e.Error == nil || requireFields(fields["error"], reflect.TypeOf(e.Error)) != nil || len(e.Data) != 0 || statusCodes[e.Error.Code] != status || e.Error.Retryable != retryableCode(e.Error.Code) {
 		return nil, ErrProtocol
 	}
 	return nil, &RemoteError{e.Error.Code, e.Error.Retryable}

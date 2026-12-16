@@ -126,6 +126,7 @@ type HookStep struct {
 	Phase    string   `json:"phase"`
 	Job      string   `json:"job"`
 	Services []string `json:"services"`
+	Manual   bool     `json:"manual"` // omitted by Dill unless the job is manual
 }
 
 // ErrSecretUnavailable denies legacy execution of stacks whose secret history
