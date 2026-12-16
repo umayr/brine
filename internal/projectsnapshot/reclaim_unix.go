@@ -29,8 +29,9 @@ type Maintenance struct {
 	Catalog string // optional; records of reclaimed trees are removed
 	MinAge  time.Duration
 	Reclaim bool
-	// References is called once, after the admission lock is held.
-	References func(context.Context) References
+	// References is called once, after the admission lock is held, with the
+	// journals registered for the root.
+	References func(context.Context, []string) References
 
 	checkpoint func(string) error // test fault injection
 }
@@ -112,11 +113,15 @@ func Maintain(ctx context.Context, m Maintenance) (Usage, error) {
 		return usage, ErrStagingInventory
 	}
 
-	references := m.References(ctx)
+	registered, registryErr := readRegistry(rootfd, root)
+	references := m.References(ctx, registered)
 	if references.Release != nil {
 		defer references.Release()
 	}
 	usage.Blocked = references.Blocked
+	if registryErr != nil {
+		usage.Blocked = append(usage.Blocked, registryErr.Error())
+	}
 	trees, err := inventory(ctx, rootfd, root)
 	if err != nil {
 		return usage, err
@@ -170,6 +175,9 @@ func Maintain(ctx context.Context, m Maintenance) (Usage, error) {
 func inventory(ctx context.Context, rootfd int, root unix.Stat_t) ([]Tree, error) {
 	trees := []Tree{}
 	err := scanAdmissionDir(ctx, rootfd, ".", root, func(fd int, name string) error {
+		if ok, err := registryEntry(fd, name, root); ok {
+			return err
+		}
 		prefix, st, err := stageEntry(fd, name, root)
 		if err != nil {
 			return err

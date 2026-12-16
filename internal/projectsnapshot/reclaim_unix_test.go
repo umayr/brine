@@ -20,7 +20,7 @@ func reclaimRequest(root string, held ...string) Maintenance {
 	for _, id := range held {
 		refs[id] = []string{"test"}
 	}
-	return Maintenance{Root: root, MinAge: time.Hour, Reclaim: true, References: func(context.Context) References {
+	return Maintenance{Root: root, MinAge: time.Hour, Reclaim: true, References: func(context.Context, []string) References {
 		return References{Stages: refs}
 	}}
 }
@@ -92,7 +92,7 @@ func TestReclaimFailsClosed(t *testing.T) {
 		want    error
 	}{
 		"uncertain references": {func(_ *testing.T, _ string, m *Maintenance) {
-			m.References = func(context.Context) References { return References{Blocked: []string{"journal unreadable"}} }
+			m.References = func(context.Context, []string) References { return References{Blocked: []string{"journal unreadable"}} }
 		}, ErrReclaimBlocked},
 		"referenced tree missing": {func(_ *testing.T, root string, m *Maintenance) {
 			*m = reclaimRequest(root, strings.Repeat("f", 32))
@@ -158,7 +158,7 @@ func TestReclaimAndAdmissionShareOneLock(t *testing.T) {
 		budget := admissionBudget{bytes: 1 << 20, stages: 8}
 		p, err := receiveForAdmission(ctx, root, reclaimSnapshot, budget, func(fromfd int, from string, tofd int, to string) error {
 			m := reclaimRequest(root)
-			m.References = func(context.Context) References {
+			m.References = func(context.Context, []string) References {
 				t.Error("references read without the lock")
 				return References{}
 			}

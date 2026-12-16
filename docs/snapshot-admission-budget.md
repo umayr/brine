@@ -10,6 +10,8 @@ upload data to disk.
 - **Bytes:** the sum of existing regular-file lengths (`stat` size, including
   holes in sparse files), plus the decoded lengths of the candidate files. This
   is not allocated-block, metadata, memory, or free-disk-space accounting.
+- **Registry:** the root's `.journals` file (and its replacement file) is
+  accepted and not counted; see [journal registry](snapshot-staging.md#journal-registry).
 - **Count:** each `snapshot-<id>`, `.in-progress-<id>` and `.reclaim-<id>`
   directory consumes one slot, even when it has no files. IDs are 32 lowercase hexadecimal characters.
   Uncatalogued, partially written, and publication-unknown trees all count;

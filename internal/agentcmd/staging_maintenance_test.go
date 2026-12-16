@@ -131,16 +131,14 @@ func TestStagingReclaimKeepsEveryReferenceKind(t *testing.T) {
 }
 
 func TestStagingReclaimBlocksOnUncertainReferences(t *testing.T) {
-	for _, name := range []string{"pending operation", "unknown operation", "missing journal", "corrupt journal", "agent running", "unnamed candidate journal", "pending candidate"} {
+	for _, name := range []string{"unresolved row without a stage", "no journal named", "missing journal", "corrupt journal", "agent running", "unnamed candidate journal", "pending candidate"} {
 		t.Run(name, func(t *testing.T) {
 			root, state, store := historyDirectory(t), historyDirectory(t), historyDirectory(t)
 			held, unused := oldStage(t, root), oldStage(t, root)
 			rows := []deploymentRecord{stagedRow(1, "live", held, "succeeded", "complete")}
 			switch name {
-			case "pending operation":
-				rows[0] = stagedRow(1, "live", held, "pending", "unknown")
-			case "unknown operation":
-				rows[0] = stagedRow(1, "live", held, "unknown", "unknown")
+			case "unresolved row without a stage":
+				rows[0] = stagedRow(1, "live", "", "unknown", "unknown")
 			}
 			if name != "missing journal" {
 				raw := journalStatusFixture(t, 2, rows)
@@ -151,6 +149,8 @@ func TestStagingReclaimBlocksOnUncertainReferences(t *testing.T) {
 			}
 			args := []string{"--staging-root", root, "--state-dir", state, "--prepared-store", store}
 			switch name {
+			case "no journal named":
+				args = []string{"--staging-root", root}
 			case "agent running":
 				history, err := openDeploymentHistory(state, operation.Digest("test target"), true)
 				if err != nil {
@@ -197,5 +197,62 @@ func TestStagingCommandArguments(t *testing.T) {
 	}
 	if result, diagnostics, code := runStagingCLI(t, "staging-reclaim", "--staging-root", root, "--no-journal"); code != 0 || result.Reclaimed.Trees != 1 {
 		t.Fatal(diagnostics)
+	}
+}
+
+func TestStagingUnresolvedRowProtectsOnlyItsStage(t *testing.T) {
+	for _, outcome := range []string{"pending", "unknown"} {
+		root, state := historyDirectory(t), historyDirectory(t)
+		held, unused := oldStage(t, root), oldStage(t, root)
+		writeJournalStatusFixture(t, state, journalStatusFixture(t, 2, []deploymentRecord{stagedRow(1, "demo", held, outcome, "unknown")}))
+		result, diagnostics, code := runStagingCLI(t, "staging-reclaim", "--staging-root", root, "--state-dir", state)
+		if code != 0 || result.Reclaimed.Trees != 1 {
+			t.Fatal(outcome, diagnostics, result)
+		}
+		if got := stagedNames(t, root); !slices.Equal(got, []string{held}) || held == unused {
+			t.Fatal(outcome, got)
+		}
+	}
+}
+
+func TestStagingRegisteredJournals(t *testing.T) {
+	root, state := historyDirectory(t), historyDirectory(t)
+	held := oldStage(t, root)
+	oldStage(t, root)
+	journal := writeJournalStatusFixture(t, state, journalStatusFixture(t, 2, []deploymentRecord{stagedRow(1, "demo", held, "succeeded", "complete")}))
+	for range 2 {
+		if err := registerJournal(root, state); err != nil {
+			t.Fatal(err)
+		}
+	}
+	// A receiver accepts the registry.
+	fresh := oldStage(t, root)
+
+	if _, _, code := runStagingCLI(t, "staging-reclaim", "--staging-root", root, "--no-journal"); code != 1 || len(stagedNames(t, root)) != 4 {
+		t.Fatal("--no-journal overrode the registry")
+	}
+	if result, diagnostics, code := runStagingCLI(t, "staging-reclaim", "--staging-root", root); code != 0 || result.Reclaimed.Trees != 2 {
+		t.Fatal(diagnostics, result)
+	}
+	if got := stagedNames(t, root); !slices.Equal(got, []string{".journals", held}) || held == fresh {
+		t.Fatal(got)
+	}
+
+	forget := []string{"--staging-root", root, "--forget-journal", state}
+	if _, diagnostics, code := runStagingCLI(t, "staging-reclaim", forget...); code != 1 || !strings.Contains(diagnostics, "still exists") {
+		t.Fatal("forgot a readable journal", diagnostics)
+	}
+	if err := os.Remove(journal); err != nil {
+		t.Fatal(err)
+	}
+	result, _, code := runStagingCLI(t, "staging-reclaim", "--staging-root", root)
+	if code != 1 || len(result.Blocked) == 0 || !strings.Contains(result.Blocked[0], "--forget-journal") || len(stagedNames(t, root)) != 2 {
+		t.Fatal("reclaimed despite a missing registered journal", result.Blocked)
+	}
+	if _, diagnostics, code := runStagingCLI(t, "staging-reclaim", forget...); code != 0 {
+		t.Fatal(diagnostics)
+	}
+	if result, diagnostics, code := runStagingCLI(t, "staging-reclaim", "--staging-root", root, "--no-journal"); code != 0 || result.Reclaimed.Trees != 1 {
+		t.Fatal(diagnostics, result)
 	}
 }

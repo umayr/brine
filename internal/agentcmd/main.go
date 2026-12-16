@@ -24,6 +24,7 @@ import (
 	"github.com/umayr/dill/internal/hostagent"
 	"github.com/umayr/dill/internal/operation"
 	"github.com/umayr/dill/internal/preflight"
+	"github.com/umayr/dill/internal/projectsnapshot"
 	"github.com/umayr/dill/internal/serve"
 )
 
@@ -427,6 +428,15 @@ func serveAgent(args []string, out, diagnostics io.Writer, combined bool, execut
 				}
 			}
 		}
+		// Record the journal before serving, so reclamation cannot overlook it.
+		// One that was never created references nothing.
+		if *stagingRoot != "" && *applyState != "" {
+			if _, err := os.Lstat(filepath.Join(*applyState, "operations.json")); !os.IsNotExist(err) {
+				if err := registerJournal(*stagingRoot, *applyState); err != nil {
+					return fmt.Errorf("cannot register the deployment journal with the staging root: %w", err)
+				}
+			}
+		}
 		return serveHTTPS(*httpsListen, cert, authenticatedHTTPS(server, staging, preview, apply, monitorToken, deployToken, deployGrants))
 	}
 	// Never remove an existing path, including a stale socket or symlink.
@@ -442,6 +452,12 @@ func serveAgent(args []string, out, diagnostics io.Writer, combined bool, execut
 		return err
 	}
 	return (&http.Server{Handler: server, ReadHeaderTimeout: 5 * time.Second, ReadTimeout: 15 * time.Second, MaxHeaderBytes: 16 << 10}).Serve(newLimitedListener(l, 32))
+}
+
+func registerJournal(root, state string) error {
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	defer cancel()
+	return projectsnapshot.RegisterJournal(ctx, root, state)
 }
 
 // agentDigestKey loads or creates the key in the coordination state directory.

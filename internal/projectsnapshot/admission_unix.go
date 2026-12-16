@@ -47,6 +47,9 @@ func admit(ctx context.Context, rootfd int, root unix.Stat_t, s Snapshot, budget
 		budget.bytes -= n
 	}
 	return scanAdmissionDir(ctx, rootfd, ".", root, func(fd int, name string) error {
+		if ok, err := registryEntry(fd, name, root); ok {
+			return err
+		}
 		_, st, err := stageEntry(fd, name, root)
 		if err != nil {
 			return err

@@ -25,8 +25,7 @@ offline on the private state. Run them on the agent host as its user:
 
 ```sh
 dill agent staging-report \
-  --staging-root /private/stages --staging-catalog /private/catalog \
-  --state-dir /private/operations
+  --staging-root /private/stages --staging-catalog /private/catalog
 dill agent staging-reclaim   # same flags
 ```
 
@@ -34,16 +33,40 @@ dill agent staging-reclaim   # same flags
 | --- | --- |
 | `--staging-root` | Required. |
 | `--staging-catalog` | The catalog the writers use. Records of reclaimed trees are removed; omit it only for an uncatalogued root. |
-| `--state-dir` | A deployment journal directory: `--https-apply-state`, or the `broker-local` `--history-dir`. Repeat it for **every** journal whose writer uses this root. |
-| `--no-journal` | Instead of `--state-dir`, for a root that no deployment journal has ever used, such as a `dill-serve` one. |
+| `--state-dir` | Optional, repeatable: a journal directory to read **in addition** to the registered ones. |
+| `--no-journal` | For a root that no deployment journal has ever used, such as a `dill-serve` one. Refused when any journal is registered. |
 | `--prepared-store` | The `--https-prepared-store` directory. Pass it whenever prepared updates have been enabled. |
 | `--min-age` | Default `24h`, at least `1h`. Age is the newest modification time in the tree. |
 
-**Naming every reference source is the operator's responsibility.** A journal
-that is left out protects nothing, and reclaiming its live stage breaks later
-lifecycle and removal requests and any relative bind mount into that tree. A
-journal that does not match the root is caught: its referenced trees are
-missing, which blocks.
+### Journal registry
+
+The staging root records which journals may reference its trees, in the private
+file `.journals`. A combined agent adds its `--https-apply-state` before serving
+when `--https-staging-root` is set and the journal exists, and `broker-local`
+adds its `--history-dir` before it uses the root. Both commands open every
+registered journal; a missing or unreadable one blocks reclamation. Broker
+generation stores name no stage, so they are not registered.
+
+**An agent or `broker-local` from before this change has registered nothing.**
+Restart the agent on the new version before reclaiming, or name its journal with
+`--state-dir`. A journal that is neither registered nor named protects nothing.
+The prepared store is not registered: pass `--prepared-store` yourself.
+
+If a registered journal is gone for good, for example because its directory
+moved and the agent registered the new path, remove the stale entry:
+
+```sh
+dill agent staging-reclaim --staging-root /private/stages \
+  --forget-journal /private/old-operations
+```
+
+This only forgets the entry; it reclaims nothing. It refuses while that
+journal's file can still be read or its directory is in use. Forgetting a
+journal whose deployments still run leaves their stages unprotected.
+
+Do not downgrade while `.journals` exists: earlier agents treat it as
+unaccountable and refuse uploads. Remove the file first; the next start on a
+new version registers again.
 
 Stop the agent (and any `broker-local` run) first. It holds its journal and
 prepared store exclusively; both commands then report them as in use and remove
@@ -72,7 +95,7 @@ room for the journal and catalog.
 | Reference | Source |
 | --- | --- |
 | `live-deployment` | The last successful deployment of each stack, used by later lifecycle and removal requests. |
-| `unresolved-operation` | A journal row recorded as `pending` or `unknown`. |
+| `unresolved-operation` | A journal row recorded as `pending` or `unknown`. It protects the stage it names and does not block other reclamation; a row whose stage cannot be read makes the journal invalid, which blocks. |
 | `recovery` | A stage the journal still retains for another reason, such as partial effects. |
 | `prepared-candidate` | A prepared candidate that has not expired. An expired one can never be applied. |
 
@@ -86,8 +109,8 @@ older stage, must upload again.
 Reclamation removes **nothing** and exits `1` when references are uncertain:
 
 - a journal or the prepared store is missing, unsafe, corrupt, unsupported or in use;
-- any named journal has a `pending` or `unknown` operation. No command resolves
-  one today, so reclamation on that journal stays blocked;
+- the registry is corrupt, or no journal is registered or named and
+  `--no-journal` is missing;
 - a referenced tree is missing from the root;
 - an unexpired candidate belongs to a journal that was not named;
 - the root holds an entry the receiver could not have written.
@@ -101,8 +124,9 @@ Each tree is first renamed to `.reclaim-<id>`, then its catalog record and
 contents are removed, so a partly removed tree can never be deployed. After an
 interruption or a crash, run `staging-reclaim` again: it finishes `reclaiming`
 trees regardless of age. Until then they count against admission. No manual
-repair is needed. Agents older than this command treat a `.reclaim-` entry as
-unaccountable and refuse uploads, so finish reclamation before downgrading.
+repair is needed. Earlier agents treat a `.reclaim-` entry as unaccountable and
+refuse uploads, so after an interrupted run, rerun reclaim to finish it before
+an older agent can upload again.
 
 ## Release gate (#142)
 
@@ -111,7 +135,7 @@ unaccountable and refuse uploads, so finish reclamation before downgrading.
 | Enforceable admission limits; fail before publishing incomplete snapshots | Met: [admission budget](snapshot-admission-budget.md) and disk-pressure qualification. |
 | Disk headroom | Limits are enforced and the report shows free space. Free space is not reserved; a full disk fails the upload before publication. |
 | Read-only usage report | Met: `staging-report`. |
-| Cleanup cannot collect live deployment, unresolved operation or recovery references, including concurrent admission | Met within the trust boundary above, provided every journal is named. |
+| Cleanup cannot collect live deployment, unresolved operation or recovery references, including concurrent admission | Met within the trust boundary above, provided every journal is registered or named. |
 | Exhaustion and interruption on disposable state | Covered by tests in `internal/projectsnapshot` and `internal/agentcmd`. |
 
 Application backup (#44) and journal coordination (#42) are separate; no journal
