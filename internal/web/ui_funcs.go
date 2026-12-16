@@ -55,7 +55,7 @@ func icon(name string, class ...any) (template.HTML, error) {
 	}
 	// inner is generated from the vendored Lucide package at build time.
 	return template.HTML(`<svg class="` + html.EscapeString(strings.Join(classes, " ")) +
-		`" xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor"` +
+		`" data-icon="` + html.EscapeString(name) + `" xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor"` +
 		` stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false">` + inner + `</svg>`), nil
 }
 

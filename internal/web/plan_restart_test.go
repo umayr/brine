@@ -28,7 +28,7 @@ func TestPlanDiffListsRestartAsItsOwnKind(t *testing.T) {
 		t.Fatal(err)
 	}
 	body := buf.String()
-	for _, want := range []string{"1 change<", "~1 restart", `class="ui-icon"`, "dependency db replacement"} {
+	for _, want := range []string{"1 change<", "~1 restart", `data-icon="rotate-cw"`, "dependency db replacement"} {
 		if !strings.Contains(body, want) {
 			t.Errorf("plan is missing %q", want)
 		}
