@@ -1,5 +1,5 @@
 {{range .}}
-<tr class="hover:bg-raised/50" id="container-{{.ID}}" data-inventory-row data-name="{{.Name}}" data-filter="{{.State}}">
+<tr class="ui-row hover:bg-raised/50" id="container-{{.ID}}" data-row data-href="/containers/{{.ID}}" data-inventory-row data-name="{{.Name}}" data-filter="{{.State}}">
   <td>
     <a id="container-name-{{.ID}}" href="/containers/{{.ID}}" class="underline-offset-2 hover:underline font-mono text-sm">{{.Name}}</a>
     <div class="font-mono text-xs text-dim mt-0.5" title="{{.ID}}">{{shortID .ID}}</div>

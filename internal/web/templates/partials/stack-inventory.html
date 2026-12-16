@@ -15,7 +15,7 @@
       </thead>
       <tbody>
         {{range .Rows}}
-        <tr class="hover:bg-raised/50 cursor-pointer" id="stack-row-{{.Name}}" onclick="if (!event.target.closest('time')) window.location='/stacks/{{.Name}}'">
+        <tr class="ui-row hover:bg-raised/50 cursor-pointer" id="stack-row-{{.Name}}" data-row data-href="/stacks/{{.Name}}" onclick="if (!event.target.closest('time')) window.location='/stacks/{{.Name}}'">
           <td data-label="Name">
             <div class="flex flex-wrap items-center gap-2">
               <a id="stack-inventory-open-{{.Name}}" href="/stacks/{{.Name}}" class="font-mono font-semibold stack-link">{{.Name}}</a>

@@ -1,0 +1,258 @@
+const { test, expect } = require('@playwright/test');
+
+const base = process.env.BRINE_FIXTURE_BASE_URL;
+test.skip(!base, 'Read-only fixture required');
+const url = route => new URL(route, base).href;
+const palette = page => page.locator('#palette');
+const paletteInput = page => page.locator('#palette-input');
+
+async function open(page, route, theme = 'dark') {
+  await page.addInitScript(value => localStorage.setItem('theme', value), theme);
+  await page.goto(url(route));
+  await expect(page.locator('html')).toHaveAttribute('data-theme', theme);
+}
+
+async function openPalette(page) {
+  await page.keyboard.press('ControlOrMeta+k');
+  await expect(palette(page)).toBeVisible();
+  await expect(paletteInput(page)).toBeFocused();
+}
+
+test('Ctrl/Cmd+K toggles the palette, typing filters and Enter navigates', async ({ page }) => {
+  await open(page, '/');
+  await expect(palette(page)).toBeHidden();
+  await openPalette(page);
+  // Grouped results with the navigation entries.
+  await expect(palette(page).getByRole('option', { name: /Containers/ }).first()).toBeVisible();
+  await expect(palette(page).locator('.ui-palette-group', { hasText: 'Go to' })).toBeVisible();
+  await paletteInput(page).fill('media');
+  await expect(palette(page).locator('.ui-palette-group', { hasText: 'Stacks' })).toBeVisible();
+  // The stack comes first; its containers (filtered by stack name) follow.
+  await expect(palette(page).getByRole('option').first()).toContainText('media');
+  await expect(palette(page).getByRole('option').first()).toHaveAttribute('aria-selected', 'true');
+  await page.keyboard.press('Enter');
+  await expect(page).toHaveURL(url('/stacks/media'));
+  // Toggle closed with the same shortcut.
+  await openPalette(page);
+  await page.keyboard.press('ControlOrMeta+k');
+  await expect(palette(page)).toBeHidden();
+  await openPalette(page);
+  await page.keyboard.press('Escape');
+  await expect(palette(page)).toBeHidden();
+});
+
+test('the palette loads on open, not on page load, and arrows move the selection', async ({ page }) => {
+  const requests = [];
+  page.on('request', request => { if (new URL(request.url()).pathname === '/web/palette') requests.push(request.method()); });
+  await open(page, '/stacks');
+  await page.waitForTimeout(300);
+  expect(requests).toEqual([]);
+  await openPalette(page);
+  await expect(palette(page).getByRole('option', { name: /homepage/ }).first()).toBeVisible();
+  expect(requests).toEqual(['GET']);
+  await paletteInput(page).fill('o');
+  const options = palette(page).getByRole('option');
+  await expect(options.first()).toHaveAttribute('aria-selected', 'true');
+  await page.keyboard.press('ArrowDown');
+  await expect(options.nth(1)).toHaveAttribute('aria-selected', 'true');
+  await expect(paletteInput(page)).toHaveAttribute('aria-activedescendant', 'palette-option-1');
+  await page.keyboard.press('ArrowUp');
+  await expect(options.first()).toHaveAttribute('aria-selected', 'true');
+});
+
+test('page actions come from the DOM: only enabled data-palette-action elements', async ({ page }) => {
+  await open(page, '/stacks');
+  await openPalette(page);
+  const group = palette(page).locator('.ui-palette-group', { hasText: 'Actions on this page' });
+  await expect(group).toBeVisible();
+  await paletteInput(page).fill('new stack');
+  await expect(palette(page).getByRole('option')).toHaveCount(1);
+  await page.keyboard.press('Enter');
+  await expect(page).toHaveURL(url('/stacks/new'));
+
+  await open(page, '/stacks/homepage');
+  await page.evaluate(() => { document.getElementById('plan-button').disabled = true; });
+  await openPalette(page);
+  await paletteInput(page).fill('plan');
+  await expect(palette(page).getByRole('option', { name: /Plan/ })).toHaveCount(0);
+  await page.keyboard.press('Escape');
+  await page.evaluate(() => { document.getElementById('plan-button').disabled = false; });
+  await openPalette(page);
+  await paletteInput(page).fill('plan');
+  await expect(palette(page).getByRole('option', { name: /Plan/ })).toHaveCount(1);
+});
+
+test('g then s goes to Stacks and shows a chord hint', async ({ page }) => {
+  await open(page, '/');
+  await page.keyboard.press('g');
+  await expect(page.locator('#chord-hint')).toBeVisible();
+  await expect(page.locator('#chord-hint')).toContainText('stacks');
+  await page.keyboard.press('s');
+  await expect(page).toHaveURL(url('/stacks'));
+  await page.keyboard.press('g');
+  await page.keyboard.press('c');
+  await expect(page).toHaveURL(url('/containers'));
+  await page.keyboard.press('g');
+  await page.keyboard.press(',');
+  await expect(page).toHaveURL(url('/settings'));
+  // Targets is not part of this install.
+  await page.keyboard.press('g');
+  await expect(page.locator('#chord-hint')).not.toContainText('targets');
+  await page.keyboard.press('t');
+  await expect(page).toHaveURL(url('/settings'));
+  await expect(page.locator('#chord-hint')).toBeHidden();
+});
+
+test('j/k move the row selection and Enter opens the row', async ({ page }) => {
+  await open(page, '/stacks');
+  const rows = page.locator('[data-row]');
+  await expect(rows).toHaveCount(3);
+  await page.keyboard.press('j');
+  await expect(rows.nth(0)).toHaveAttribute('aria-selected', 'true');
+  await page.keyboard.press('ArrowDown');
+  await expect(rows.nth(1)).toHaveAttribute('aria-selected', 'true');
+  await expect(rows.nth(0)).not.toHaveAttribute('aria-selected', 'true');
+  await page.keyboard.press('j');
+  await page.keyboard.press('j'); // stays on the last row
+  await expect(rows.nth(2)).toHaveAttribute('aria-selected', 'true');
+  await page.keyboard.press('k');
+  await expect(rows.nth(1)).toHaveAttribute('aria-selected', 'true');
+  const name = await rows.nth(1).getAttribute('data-href');
+  await page.keyboard.press('Enter');
+  await expect(page).toHaveURL(url(name));
+  // Esc returns to the parent list declared by the page.
+  await page.keyboard.press('Escape');
+  await expect(page).toHaveURL(url('/stacks'));
+});
+
+test('selection survives a list refresh', async ({ page }) => {
+  await open(page, '/containers');
+  const rows = page.locator('[data-row]');
+  await expect(rows.first()).toBeVisible();
+  await page.keyboard.press('j');
+  await page.keyboard.press('j');
+  const id = await rows.nth(1).getAttribute('id');
+  await expect(page.locator(`#${id}`)).toHaveAttribute('aria-selected', 'true');
+  await page.locator('#containers-body').evaluate(body => htmx.trigger(body, 'htmx:abort'));
+  await page.evaluate(() => htmx.ajax('GET', '/web/containers', { target: '#containers-body', swap: 'innerHTML' }));
+  await expect(page.locator(`#${id}`)).toHaveAttribute('aria-selected', 'true');
+});
+
+test('/ focuses the filter and keys are ignored while typing', async ({ page }) => {
+  await open(page, '/containers');
+  const filter = page.locator('input[data-filter]');
+  await expect(filter).toBeVisible();
+  await page.keyboard.press('/');
+  await expect(filter).toBeFocused();
+  await page.keyboard.type('jk?g/s');
+  await expect(filter).toHaveValue('jk?g/s');
+  await expect(page).toHaveURL(url('/containers'));
+  await expect(page.locator('#keys-dialog')).toBeHidden();
+  await expect(page.locator('[data-row][aria-selected="true"]')).toHaveCount(0);
+  await expect(page.locator('#chord-hint')).toBeHidden();
+});
+
+test('? opens the shortcuts dialog and other keys stay quiet while it is open', async ({ page }) => {
+  await open(page, '/stacks');
+  await expect(page.locator('[data-row]')).toHaveCount(3);
+  await page.keyboard.press('?');
+  const dialog = page.locator('#keys-dialog');
+  await expect(dialog).toBeVisible();
+  await expect(dialog.getByRole('heading', { name: 'Keyboard shortcuts' })).toBeVisible();
+  await expect(dialog).toContainText('Search or run');
+  await expect(dialog).not.toContainText('Targets');
+  await page.keyboard.press('j');
+  await page.keyboard.press('g');
+  await expect(page.locator('[data-row][aria-selected="true"]')).toHaveCount(0);
+  await expect(page.locator('#chord-hint')).toBeHidden();
+  await page.keyboard.press('Escape');
+  await expect(dialog).toBeHidden();
+  // Cmd/Ctrl+K does not stack over another open dialog.
+  await open(page, '/images');
+  await page.getByRole('button', { name: 'Pull image' }).click();
+  await expect(page.locator('#pull-modal')).toBeVisible();
+  await page.keyboard.press('ControlOrMeta+k');
+  await expect(palette(page)).toBeHidden();
+});
+
+test('number keys select stack tabs and leave tab arrow keys to the workspace', async ({ page }) => {
+  await open(page, '/stacks/homepage');
+  const tabs = page.getByRole('tablist', { name: 'Stack sections' }).getByRole('tab');
+  await expect(tabs.nth(0)).toHaveAttribute('aria-selected', 'true');
+  await page.keyboard.press('2');
+  await expect(tabs.nth(1)).toHaveAttribute('aria-selected', 'true');
+  await page.keyboard.press('1');
+  await expect(tabs.nth(0)).toHaveAttribute('aria-selected', 'true');
+  await tabs.nth(0).focus();
+  await page.keyboard.press('ArrowRight');
+  await expect(tabs.nth(1)).toBeFocused();
+  await expect(tabs.nth(1)).toHaveAttribute('aria-selected', 'true');
+  await expect(tabs.nth(2)).toHaveAttribute('aria-selected', 'false');
+});
+
+test('the code editor and console keep their own keys', async ({ page }) => {
+  await open(page, '/stacks/homepage/edit');
+  const editor = page.locator('.cm-content').first();
+  await expect(editor).toBeVisible();
+  await editor.click();
+  await page.keyboard.type('jk/?g');
+  await expect(page.locator('#keys-dialog')).toBeHidden();
+  await page.keyboard.press('ControlOrMeta+k');
+  await expect(palette(page)).toBeVisible();
+});
+
+test('settings pages share a side navigation that includes Variables', async ({ page }) => {
+  await open(page, '/settings');
+  const nav = page.getByRole('navigation', { name: 'Settings sections' });
+  await expect(nav.getByRole('link')).toHaveText(['Appearance', 'Live Updates', 'General', 'Secrets', 'Source History', 'Webhooks', 'Variables']);
+  await expect(nav.getByRole('link', { name: 'Appearance', exact: true })).toHaveAttribute('aria-current', 'page');
+  await nav.getByRole('link', { name: 'Variables', exact: true }).click();
+  await expect(page).toHaveURL(url('/variables'));
+  await expect(page.getByRole('heading', { name: 'Variables', exact: true })).toBeVisible();
+  await expect(page.getByRole('navigation', { name: 'Settings sections' }).getByRole('link', { name: 'Variables', exact: true })).toHaveAttribute('aria-current', 'page');
+  await expect(page.getByRole('navigation', { name: 'More navigation' })).toHaveCount(0);
+  await expect(page.locator('.desk-more')).toHaveCount(0);
+});
+
+for (const theme of ['dark', 'light']) {
+  test(`header and palette are usable at 390px in ${theme}`, async ({ page }) => {
+    await page.setViewportSize({ width: 390, height: 844 });
+    await open(page, '/stacks', theme);
+    const header = page.locator('header.ui-shell');
+    await expect(header).toBeVisible();
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+    // Brand and icons share the first line; the navigation sits beneath.
+    const brand = await page.locator('.ui-shell-brand').boundingBox();
+    const trigger = page.getByRole('button', { name: 'Search or run a command' });
+    const theme_ = page.locator('[data-desk-theme]');
+    const nav = await page.getByRole('navigation', { name: 'Main navigation' }).boundingBox();
+    for (const control of [await trigger.boundingBox(), await theme_.boundingBox()]) {
+      expect(Math.abs((control.y + control.height / 2) - (brand.y + brand.height / 2))).toBeLessThan(brand.height);
+      expect(control.x + control.width).toBeLessThanOrEqual(390);
+    }
+    expect(nav.y).toBeGreaterThanOrEqual(brand.y + brand.height - 1);
+    // Palette opens from the trigger and fits the viewport.
+    await trigger.click();
+    await expect(palette(page)).toBeVisible();
+    const panel = await palette(page).locator('.ui-palette').boundingBox();
+    expect(panel.x).toBeGreaterThanOrEqual(0);
+    expect(panel.x + panel.width).toBeLessThanOrEqual(390);
+    await paletteInput(page).fill('observ');
+    await page.keyboard.press('Enter');
+    await expect(page).toHaveURL(url('/stacks/observability'));
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+  });
+
+  test(`palette renders readable text and the focused option in ${theme} at 1440px`, async ({ page }) => {
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await open(page, '/', theme);
+    await openPalette(page);
+    await expect(palette(page).getByRole('option', { name: /homepage/ }).first()).toBeVisible();
+    const selected = palette(page).locator('.ui-palette-item[aria-selected="true"]');
+    const style = await selected.evaluate(el => ({ fg: getComputedStyle(el).color, bg: getComputedStyle(el).backgroundColor, panel: getComputedStyle(el.closest('.ui-palette')).backgroundColor }));
+    expect(style.fg).not.toBe('');
+    expect(style.bg).not.toBe(style.panel);
+    expect(style.fg).not.toBe(style.panel);
+    await expect(palette(page).locator('.ui-palette-item[aria-selected="true"]')).toHaveCount(1);
+  });
+}

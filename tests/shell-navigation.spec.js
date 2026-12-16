@@ -3,24 +3,44 @@ const { focusNext } = require('./focus-traversal');
 const base = process.env.BRINE_FIXTURE_BASE_URL;
 test.skip(!base, 'Read-only fixture required');
 
-test('mobile Settings is discoverable through a named navigation landmark', async ({ page }, testInfo) => {
+test('mobile Settings is discoverable in the named main navigation landmark', async ({ page }, testInfo) => {
   await page.setViewportSize({ width: 320, height: 850 });
   await page.goto(base + '/settings');
-  const more = page.locator('.desk-more summary');
-  for (let i = 0; i < 7; i++) await focusNext(page, testInfo);
-  await expect(more).toBeFocused();
-  await page.keyboard.press('Enter');
-  const landmark = page.getByRole('navigation', { name: 'More navigation', exact: true });
+  const landmark = page.getByRole('navigation', { name: 'Main navigation', exact: true });
   const settings = landmark.getByRole('link', { name: 'Settings', exact: true });
   await expect(settings).toBeVisible();
   await expect(settings).toHaveAttribute('aria-current', 'page');
   await expect(settings).toHaveAttribute('href', '/settings');
-  await focusNext(page, testInfo);
-  await focusNext(page, testInfo);
-  await focusNext(page, testInfo);
+  // skip link, brand, Dashboard, Stacks, Containers, Images, Settings
+  for (let i = 0; i < 7; i++) await focusNext(page, testInfo);
   await expect(settings).toBeFocused();
+  const bar = await landmark.boundingBox();
+  const box = await settings.boundingBox();
+  expect(box.x).toBeGreaterThanOrEqual(bar.x - 1);
+  expect(box.x + box.width).toBeLessThanOrEqual(bar.x + bar.width + 1);
+});
+
+test('mobile overflow menu lists Snippets and Networks & volumes and closes with Escape', async ({ page }, testInfo) => {
+  await page.setViewportSize({ width: 320, height: 850 });
+  await page.goto(base + '/recipes');
+  const summary = page.locator('.ui-shell-more summary');
+  await expect(page.getByRole('navigation', { name: 'More navigation' })).toHaveCount(0);
+  const landmark = page.getByRole('navigation', { name: 'Other pages', exact: true });
+  await expect(landmark).toBeHidden();
+  await summary.focus();
+  await page.keyboard.press('Enter');
+  const snippets = landmark.getByRole('link', { name: 'Snippets', exact: true });
+  await expect(snippets).toBeVisible();
+  await expect(snippets).toHaveAttribute('aria-current', 'page');
+  await expect(snippets).toHaveAttribute('href', '/recipes');
+  await expect(landmark.getByRole('link', { name: 'Networks & volumes', exact: true })).toHaveAttribute('href', '/resources');
+  const box = await landmark.boundingBox();
+  expect(box.x).toBeGreaterThanOrEqual(0);
+  expect(box.x + box.width).toBeLessThanOrEqual(320);
+  await focusNext(page, testInfo);
+  await expect(snippets).toBeFocused();
   await page.keyboard.press('Escape');
-  await expect(more).toBeFocused();
+  await expect(summary).toBeFocused();
   await expect(landmark).toBeHidden();
 });
 

@@ -7,37 +7,55 @@
   <title>{{block "title" .}}Brine{{end}}</title>
   <script src="/static/theme.js"></script>
   <link href="/static/theme.css" rel="stylesheet">
-  <link href="/static/vendor/brine.css?v=foundation-1" rel="stylesheet">
+  <link href="/static/vendor/brine.css?v=shell-1" rel="stylesheet">
   <script src="/static/inventory-view.js" defer></script>
   <script src="/static/vendor/htmx.min.js"></script>
   <script src="/static/vendor/htmx-sse.js"></script>
   <script src="/static/vendor/lucide.min.js"></script>
   <script src="/static/ui.js"></script>
+  <script src="/static/vendor/app.js?v=shell-1" type="module" defer></script>
 
 </head>
 <body class="bg-canvas min-h-screen">
 <a href="#main-content" class="skip-link">Skip to main content</a>
 
 <div class="app-shell ops-shell flex min-h-screen flex-col">
-  <header class="desk-product">
-    <a href="/" class="brand-mark" aria-label="Brine home"><span class="brand-symbol" aria-hidden="true">b.</span><span>brine</span></a>
-    <nav aria-label="Main navigation">
-      <a href="/" {{if eq .Page "dashboard"}}aria-current="page"{{end}}>Dashboard</a>
-      <a href="/stacks" {{if eq .Page "stacks"}}aria-current="page"{{end}}>Stacks</a>
-      <a href="/containers" {{if eq .Page "containers"}}aria-current="page"{{end}}>Containers</a>
-      <a href="/images" {{if eq .Page "images"}}aria-current="page"{{end}}>Images</a>
-      {{if .RemoteEnabled}}<a href="/remote">Remote hosts</a>{{end}}
-    </nav>
-    <details class="desk-more">
-      <summary class="ui-button ui-button-outline">More{{if eq .Page "settings"}} · Settings{{else if eq .Page "variables"}} · Variables{{else if eq .Page "recipes"}} · Snippets{{else if eq .Page "resources"}} · Networks &amp; volumes{{end}}</summary>
-      <nav aria-label="More navigation">
-        <a href="/variables" {{if eq .Page "variables"}}aria-current="page"{{end}}>Variables</a>
-        <a href="/recipes" {{if eq .Page "recipes"}}aria-current="page"{{end}}>Snippets</a>
-        <a href="/settings" {{if eq .Page "settings"}}aria-current="page"{{end}}>Settings</a>
-        <a href="/resources" {{if eq .Page "resources"}}aria-current="page"{{end}}>Networks &amp; volumes</a>
+  <header class="ui-shell">
+    <a href="/" class="ui-shell-brand" aria-label="Brine home"><span class="ui-shell-mark" aria-hidden="true">b.</span><span>brine</span></a>
+    <div class="ui-shell-navrow">
+      <nav class="ui-shell-nav" aria-label="Main navigation">
+        <a href="/" title="Dashboard (g d)" {{if eq .Page "dashboard"}}aria-current="page"{{end}}>Dashboard</a>
+        <a href="/stacks" title="Stacks (g s)" {{if eq .Page "stacks"}}aria-current="page"{{end}}>Stacks</a>
+        <a href="/containers" title="Containers (g c)" {{if eq .Page "containers"}}aria-current="page"{{end}}>Containers</a>
+        <a href="/images" title="Images (g i)" {{if eq .Page "images"}}aria-current="page"{{end}}>Images</a>
+        {{if .RemoteEnabled}}<a href="/remote" title="Targets (g t)">Targets</a>{{end}}
+        <a href="/settings" title="Settings (g ,)" {{if or (eq .Page "settings") (eq .Page "variables")}}aria-current="page"{{end}}>Settings</a>
       </nav>
-    </details>
-    <button type="button" class="ui-button ui-button-ghost desk-theme" data-desk-theme>Toggle color scheme</button>
+      <details class="ui-menu ui-shell-more" data-shell-more>
+        <summary class="ui-button ui-button-ghost ui-button-icon" aria-label="Other pages" title="Other pages">{{icon "ellipsis"}}</summary>
+        <nav class="ui-menu-pop" aria-label="Other pages">
+          <a class="ui-menu-item" href="/recipes" {{if eq .Page "recipes"}}aria-current="page"{{end}}>Snippets</a>
+          <a class="ui-menu-item" href="/resources" {{if eq .Page "resources"}}aria-current="page"{{end}}>Networks &amp; volumes</a>
+        </nav>
+      </details>
+    </div>
+    <div class="ui-shell-right">
+      <a id="attention-pill" class="ui-attention-pill" href="/" hidden></a>
+      <button type="button" class="ui-shell-search" data-palette-open aria-label="Search or run a command" aria-keyshortcuts="Control+K Meta+K">
+        {{icon "search"}}<span class="ui-shell-search-label">Search or run…</span>{{template "ui/kbd" "⌘K"}}
+      </button>
+      <button type="button" class="ui-button ui-button-ghost ui-button-icon ui-shell-theme" data-desk-theme aria-label="Toggle color scheme" title="Toggle color scheme">{{icon "sun" "ui-icon-sun"}}{{icon "moon" "ui-icon-moon"}}</button>
+      {{if .AuthEnabled}}
+      <form method="post" action="/logout" class="ui-shell-signout">
+        <input type="hidden" name="_csrf" value="{{.CSRF}}">
+        <button type="submit" class="ui-button ui-button-ghost ui-button-sm gap-1.5" title="Sign out {{.User}}" aria-label="Sign out {{.User}}">
+          <i data-lucide="log-out" class="w-3.5 h-3.5" aria-hidden="true"></i>
+          <span>Sign out</span>
+          <span class="ui-shell-signout-user text-xs">· {{.User}}</span>
+        </button>
+      </form>
+      {{end}}
+    </div>
   </header>
   <div class="flex-1 flex flex-col min-w-0">
     <header class="desk-context flex items-center justify-between">
@@ -55,20 +73,10 @@
           </div>
         </details>
         {{block "header-actions" .}}{{end}}
-        {{if .AuthEnabled}}
-        <form method="post" action="/logout" class="inline-flex">
-          <input type="hidden" name="_csrf" value="{{.CSRF}}">
-          <button type="submit" class="ui-button ui-button-ghost ui-button-sm gap-1.5" title="Sign out {{.User}}" aria-label="Sign out {{.User}}">
-            <i data-lucide="log-out" class="w-3.5 h-3.5" aria-hidden="true"></i>
-            <span>Sign out</span>
-            <span class="text-xs text-muted font-normal">· {{.User}}</span>
-          </button>
-        </form>
-        {{end}}
       </div>
     </header>
 
-    <main id="main-content" tabindex="-1" class="app-main flex-1 p-6 overflow-auto">
+    <main id="main-content" tabindex="-1" class="app-main flex-1 p-6 overflow-auto"{{with .ParentHref}} data-parent-href="{{.}}"{{end}}>
       {{block "content" .}}{{end}}
     </main>
   </div>
@@ -93,6 +101,52 @@
   </div>
   <form method="dialog" class="ui-dialog-backdrop"><button aria-label="Close dialog">close</button></form>
 </dialog>
+
+<dialog id="palette" class="ui-dialog" aria-label="Command palette">
+  <div class="ui-dialog-panel ui-palette">
+    <div class="ui-palette-query">
+      {{icon "search"}}
+      <input id="palette-input" type="text" role="combobox" aria-expanded="true" aria-controls="palette-list" aria-autocomplete="list" aria-label="Search or run a command" placeholder="Search stacks, containers, actions…" autocomplete="off" spellcheck="false">
+    </div>
+    <ul id="palette-list" class="ui-palette-list" role="listbox" aria-label="Results"></ul>
+    <p id="palette-status" class="sr-only" role="status" aria-live="polite"></p>
+    <div class="ui-palette-foot">
+      <span>{{template "ui/kbd" "↑"}}{{template "ui/kbd" "↓"}} move</span>
+      <span>{{template "ui/kbd" "↵"}} run</span>
+      <span>{{template "ui/kbd" "esc"}} close</span>
+    </div>
+  </div>
+  <form method="dialog" class="ui-dialog-backdrop"><button tabindex="-1" aria-label="Close dialog">close</button></form>
+</dialog>
+
+<dialog id="keys-dialog" class="ui-dialog" aria-labelledby="keys-title">
+  <div class="ui-dialog-panel ui-keys">
+    <h3 class="ui-dialog-title" id="keys-title">Keyboard shortcuts</h3>
+    <div class="ui-keys-cols">
+      <h4 class="ui-keys-group">Anywhere</h4>
+      <div class="ui-keys-row"><span>Search or run</span><span>{{template "ui/kbd" "⌘"}}{{template "ui/kbd" "K"}}</span></div>
+      <div class="ui-keys-row"><span>Shortcuts</span><span>{{template "ui/kbd" "?"}}</span></div>
+      <div class="ui-keys-row"><span>Filter this list</span><span>{{template "ui/kbd" "/"}}</span></div>
+      <div class="ui-keys-row"><span>Dashboard</span><span>{{template "ui/kbd" "g"}}{{template "ui/kbd" "d"}}</span></div>
+      <div class="ui-keys-row"><span>Stacks</span><span>{{template "ui/kbd" "g"}}{{template "ui/kbd" "s"}}</span></div>
+      <div class="ui-keys-row"><span>Containers</span><span>{{template "ui/kbd" "g"}}{{template "ui/kbd" "c"}}</span></div>
+      <div class="ui-keys-row"><span>Images</span><span>{{template "ui/kbd" "g"}}{{template "ui/kbd" "i"}}</span></div>
+      {{if .RemoteEnabled}}<div class="ui-keys-row"><span>Targets</span><span>{{template "ui/kbd" "g"}}{{template "ui/kbd" "t"}}</span></div>{{end}}
+      <div class="ui-keys-row"><span>Settings</span><span>{{template "ui/kbd" "g"}}{{template "ui/kbd" ","}}</span></div>
+      <h4 class="ui-keys-group">Lists</h4>
+      <div class="ui-keys-row"><span>Next / previous row</span><span>{{template "ui/kbd" "j"}}{{template "ui/kbd" "k"}}</span></div>
+      <div class="ui-keys-row"><span>Open row</span><span>{{template "ui/kbd" "↵"}}</span></div>
+      <div class="ui-keys-row"><span>Expand / collapse</span><span>{{template "ui/kbd" "space"}}</span></div>
+      <div class="ui-keys-row"><span>Collapse, then back</span><span>{{template "ui/kbd" "esc"}}</span></div>
+      <h4 class="ui-keys-group">Stack</h4>
+      <div class="ui-keys-row"><span>Switch tab</span><span>{{template "ui/kbd" "1"}}{{template "ui/kbd" "–"}}{{template "ui/kbd" "5"}}</span></div>
+    </div>
+    <div class="ui-dialog-actions"><button type="button" class="ui-button ui-button-ghost ui-button-sm" data-keys-close>Close</button></div>
+  </div>
+  <form method="dialog" class="ui-dialog-backdrop"><button tabindex="-1" aria-label="Close dialog">close</button></form>
+</dialog>
+
+<div id="chord-hint" class="ui-chord" role="status" aria-live="polite" hidden></div>
 
 <script>
   // Relative timestamps: exact time on hover (title), focus and tap (sibling .exact-time).
@@ -137,14 +191,16 @@
 
   const themeButton = document.querySelector('[data-desk-theme]');
   function labelTheme() {
-    themeButton.textContent = document.documentElement.dataset.theme === 'dark' ? 'Light mode' : 'Dark mode';
+    const next = document.documentElement.dataset.theme === 'dark' ? 'light' : 'dark';
+    themeButton.setAttribute('aria-label', 'Switch to ' + next + ' mode');
+    themeButton.title = 'Switch to ' + next + ' mode';
   }
   labelTheme();
   window.addEventListener('brine:theme', labelTheme);
   themeButton.addEventListener('click', () =>
     setBrineTheme(document.documentElement.dataset.theme === 'dark' ? 'light' : 'dark'));
 
-  const more = document.querySelector('.desk-more');
+  const more = document.querySelector('[data-shell-more]');
   more.addEventListener('keydown', event => {
     if (event.key === 'Escape' && more.open) {
       more.open = false;

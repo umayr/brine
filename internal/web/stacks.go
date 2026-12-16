@@ -4,6 +4,7 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
+	"net/url"
 	"path/filepath"
 	"strings"
 
@@ -61,7 +62,7 @@ func (h *Handler) stackInventory(w http.ResponseWriter, r *http.Request) {
 func (h *Handler) stackNew(w http.ResponseWriter, r *http.Request) {
 	byCategory, _ := h.recipes.ListByCategory()
 	h.render(w, r, "stacks/new.html", &stackNewData{
-		pageData:           pageData{Page: "stacks"},
+		pageData:           pageData{Page: "stacks", ParentHref: "/stacks"},
 		DefaultPkl:         defaultStackPkl(h.engine),
 		Source:             r.URL.Query().Get("source"), // "local" | "git" | "gitops"
 		Snippets:           byCategory,
@@ -159,7 +160,7 @@ func (h *Handler) stackDetailWithVariableError(w http.ResponseWriter, r *http.Re
 		GitRevision:          revision,
 		GitState:             gitState,
 		GitStateDetail:       gitStateDetail,
-		pageData:             pageData{Page: "stacks"},
+		pageData:             pageData{Page: "stacks", ParentHref: "/stacks"},
 		Stack:                stack,
 		Files:                files,
 		ActiveFile:           activeFile,
@@ -228,7 +229,7 @@ func (h *Handler) stackEditor(w http.ResponseWriter, r *http.Request) {
 	byCategory, _ := h.recipes.ListByCategory()
 
 	h.render(w, r, "stacks/editor.html", &stackEditorData{
-		pageData:           pageData{Page: "stacks"},
+		pageData:           pageData{Page: "stacks", ParentHref: "/stacks/" + url.PathEscape(name)},
 		Stack:              stack,
 		ActiveFile:         activeFile,
 		NestedFile:         strings.Contains(activeFile, "/"),

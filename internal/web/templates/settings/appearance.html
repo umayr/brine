@@ -3,6 +3,7 @@
 {{define "title"}}Appearance — Brine{{end}}
 {{define "header"}}Settings / Appearance{{end}}
 {{define "content"}}
+<div class="ui-settings">{{template "ui/settings-nav" "appearance"}}<div class="ui-settings-body">
 <div class="appearance-page">
   <div class="index-heading">
     <div>
@@ -12,14 +13,6 @@
     </div>
   </div>
 
-  <nav class="appearance-tabs" aria-label="Settings sections">
-    <a href="/settings/general">General</a>
-    <a href="/settings" aria-current="page">Appearance</a>
-    <a href="/settings/live-updates">Live Updates</a>
-    <a href="/settings/source-history">Source History</a>
-    <a href="/settings/webhooks">Webhooks</a>
-    <a href="/settings/secrets">Secrets</a>
-  </nav>
 
   <div class="appearance-stack">
     <noscript><div class="ui-notice ui-notice-info">Appearance controls require JavaScript. No server settings are changed by this page.</div></noscript>
@@ -140,4 +133,5 @@
     <p id="preference-feedback" class="appearance-feedback text-muted" role="status" aria-live="polite" aria-atomic="true">Changes apply immediately. No server settings are changed.</p>
   </div>
 </div>
+</div></div>
 {{end}}

@@ -25,5 +25,7 @@
 .ui-switch-xs { --sw-w: var(--space-7); --sw-h: var(--space-4); }
 @media (max-width: 900px) {
   .ui-settings { grid-template-columns: 1fr; }
-  .ui-settings-nav { flex-direction: row; overflow-x: auto; }
+  /* Wrap onto full rows rather than scroll: every section stays visible and unclipped. */
+  .ui-settings-nav { flex-direction: row; flex-wrap: wrap; gap: var(--space-0-5) var(--space-1); }
+  .ui-settings-nav a { white-space: nowrap; }
 }
