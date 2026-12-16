@@ -33,6 +33,7 @@ type Handler struct {
 	stagingAdmission  chan struct{}
 	stagingLifecycle  *stagingLifecycle
 	remoteEnabled     bool
+	remoteTargets     RemoteTargetLister
 	localConsole      *localConsole
 	sourceHistory     *sourceHistoryAccess
 	localAttempts     *localattempts.Store

@@ -1,6 +1,8 @@
 package remoteui
 
 import (
+	"net/http"
+	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"strings"
@@ -40,7 +42,9 @@ func TestDeploymentStatusBrowserFixture(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		renderErr := deploymentView.Execute(f, page)
+		rec := httptest.NewRecorder()
+		writePage(rec, nil, nil, http.StatusOK, "Remote deployment", deploymentView, page)
+		_, renderErr := f.Write(rec.Body.Bytes())
 		closeErr := f.Close()
 		if renderErr != nil || closeErr != nil {
 			t.Fatalf("write fixture: render %v, close %v", renderErr, closeErr)

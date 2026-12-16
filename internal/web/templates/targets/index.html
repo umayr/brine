@@ -1,0 +1,62 @@
+{{template "layout.html" .}}
+
+{{define "title"}}Targets — Brine{{end}}
+{{define "header"}}Targets{{end}}
+
+{{define "content"}}
+<div class="tgt">
+  <header class="ui-head">
+    <h1 id="targets-heading" class="ui-head-title" tabindex="-1">Targets</h1>
+    <span class="ui-head-spacer"></span>
+    {{if .RemoteEnabled}}<a href="/remote/enrollment" class="ui-button ui-button-outline ui-button-sm" data-palette-action="Enroll target">{{icon "plus"}}<span>Enroll target</span></a>{{end}}
+  </header>
+
+  <table class="ui-table ui-table-cards tgt-table" aria-labelledby="targets-heading">
+    <thead>
+      <tr>
+        <th>Target</th>
+        <th>State</th>
+        <th>Engine</th>
+        <th>Mode</th>
+        {{if .ShowLastSeen}}<th>Last seen</th>{{end}}
+        <th class="ui-cell-right"><span class="sr-only">Open</span></th>
+      </tr>
+    </thead>
+    <tbody>
+      <tr class="ui-row" data-row data-href="/containers" id="target-local">
+        <td class="ui-cell-name">Local<div class="ui-cell-sub">Local engine{{if and .Local.Location (ne .Local.Location "Local")}} · {{.Local.Location}}{{end}}</div></td>
+        <td class="ui-cell-state">{{template "ui/badge" (dict "Tone" .Local.StateTone "Label" .Local.StateLabel)}}<div class="ui-cell-sub tgt-note">{{.Local.StateNote}}</div></td>
+        <td data-l="Engine"><span class="tgt-mono">{{.Local.Engine}}</span>{{with .Local.Socket}}<div class="ui-cell-sub tgt-mono">{{.}}</div>{{end}}{{with .Local.Status}}<div class="ui-cell-sub">{{.}}</div>{{end}}</td>
+        <td class="ui-cell-muted" data-l="Mode">Not reported</td>
+        {{if .ShowLastSeen}}<td class="ui-cell-muted" data-l="Last seen">Not reported</td>{{end}}
+        <td class="ui-cell-act ui-cell-right"><span class="inv-actions"><a class="ui-button ui-button-ghost ui-button-sm" href="/containers" aria-label="Open local containers">{{icon "arrow-right"}}<span>Containers</span></a></span></td>
+      </tr>
+      {{range .Remote}}
+      <tr class="ui-row" data-row data-href="{{.InventoryHref}}">
+        <td class="ui-cell-name"><bdi>{{.Name}}</bdi><div class="ui-cell-sub">Remote host{{if ne .Name .ID}} · <bdi class="tgt-mono">{{.ID}}</bdi>{{end}}</div></td>
+        <td class="ui-cell-state">{{template "ui/badge" (dict "Tone" .StateTone "Label" .State)}}{{if eq .StateTone "info"}}<div class="ui-cell-sub tgt-note">Live availability is checked when inventory is opened.</div>{{else if eq .StateTone "unknown"}}<div class="ui-cell-sub tgt-note">Not confirmed by the registry.</div>{{end}}</td>
+        <td class="ui-cell-muted" data-l="Engine">Not reported</td>
+        <td data-l="Mode">{{.Mode}}</td>
+        {{if $.ShowLastSeen}}<td class="ui-cell-muted" data-l="Last seen">{{if .LastSeenISO}}<time data-relative datetime="{{.LastSeenISO}}">{{.LastSeen}}</time><span class="exact-time" hidden>{{.LastSeen}}</span>{{else}}Not reported{{end}}</td>{{end}}
+        <td class="ui-cell-act ui-cell-right"><span class="inv-actions">
+          <a class="ui-button ui-button-ghost ui-button-sm" href="{{.InventoryHref}}" aria-label="Dill inventory on {{.Name}}, target {{.ID}}">{{icon "arrow-right"}}<span>Inventory</span></a>
+          {{if .DeployHref}}<a class="ui-button ui-button-ghost ui-button-sm" href="{{.DeployHref}}" aria-label="Deploy a project to {{.Name}}">{{icon "upload"}}<span>Deploy</span></a>{{end}}
+        </span></td>
+      </tr>
+      {{end}}
+    </tbody>
+  </table>
+
+  {{if .RemoteError}}
+  <div class="ui-banner ui-banner-warn" role="alert">
+    <span class="ui-banner-title">Remote hosts unavailable</span>
+    <span class="ui-banner-text">Brine could not read the enrolled host list, so remote hosts are unknown. Local is shown above.</span>
+    <a class="ui-button ui-button-outline ui-button-sm" href="/targets">Retry</a>
+  </div>
+  {{else if and .RemoteEnabled (not .Remote)}}
+  {{template "ui/empty" (dict "Title" "No remote hosts enrolled" "Icon" "layers" "Text" "Enroll a host to read its inventory from here." "ActionLabel" "Enroll target" "ActionHref" "/remote/enrollment")}}
+  {{end}}
+
+  <p class="tgt-foot">The engine state comes from one container listing made when this page loads. {{if .RemoteEnabled}}Remote hosts are not contacted here; their availability is checked when you open inventory.{{else}}Remote targets are not enabled on this Brine.{{end}}</p>
+</div>
+{{end}}

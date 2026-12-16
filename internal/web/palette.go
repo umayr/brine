@@ -38,8 +38,8 @@ type paletteResponse struct {
 	Unavailable []string `json:"unavailable"`
 }
 
-// palettePages is the fixed navigation catalogue. Targets appears only when remote
-// targets are enabled, matching the header.
+// palettePages is the fixed navigation catalogue. Targets is always listed: the
+// local engine is a target.
 func (h *Handler) palettePages() []palettePage {
 	pages := []palettePage{
 		{"Dashboard", "/", "Go to", []string{"g", "d"}},
@@ -47,10 +47,8 @@ func (h *Handler) palettePages() []palettePage {
 		{"Containers", "/containers", "Go to", []string{"g", "c"}},
 		{"Images", "/images", "Go to", []string{"g", "i"}},
 	}
-	if h.remoteEnabled {
-		pages = append(pages, palettePage{"Targets", "/remote", "Go to", []string{"g", "t"}})
-	}
 	pages = append(pages,
+		palettePage{"Targets", "/targets", "Go to", []string{"g", "t"}},
 		palettePage{"New stack", "/stacks/new", "Go to", nil},
 		palettePage{"Snippets", "/recipes", "Go to", nil},
 		palettePage{"Networks & volumes", "/resources", "Go to", nil},

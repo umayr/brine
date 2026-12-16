@@ -30,7 +30,11 @@ type EnrollmentHandler struct {
 	beforeCommit    func()                                                                 // test-only synchronization hook
 	approvalContext func(context.Context, time.Time) (context.Context, context.CancelFunc) // test-only cancellation control
 	requestDuration func() time.Duration                                                   // test-only override
+	shell           Shell
 }
+
+// SetShell renders pages inside Brine's shell. It is startup-only.
+func (h *EnrollmentHandler) SetShell(s Shell) { h.shell = s }
 
 // NewEnrollmentHandler constructs an unmounted handler. The registry and
 // observer must remain available for the lifetime of the handler.
@@ -142,9 +146,7 @@ func (h *EnrollmentHandler) serveEnrollment(w http.ResponseWriter, r *http.Reque
 	w.Header().Set("X-Content-Type-Options", "nosniff")
 	w.Header().Set("Referrer-Policy", "no-referrer")
 	fail := func(message string, status int) {
-		w.Header().Set("Content-Type", "text/html; charset=utf-8")
-		w.WriteHeader(status)
-		_ = enrollmentView.Execute(w, enrollmentPage{Error: message})
+		writePage(w, r, h.shell, status, "Enroll remote host", enrollmentView, enrollmentPage{Error: message})
 	}
 	if !auth.Authenticated(r) || !auth.CookieAuthenticated(r) || strings.HasPrefix(strings.ToLower(r.Header.Get("Authorization")), "bearer ") {
 		fail("Interactive admin session required", http.StatusForbidden)
@@ -152,8 +154,7 @@ func (h *EnrollmentHandler) serveEnrollment(w http.ResponseWriter, r *http.Reque
 	}
 	page := enrollmentPage{CSRF: h.auth.CSRFFor(r)}
 	render := func() {
-		w.Header().Set("Content-Type", "text/html; charset=utf-8")
-		_ = enrollmentView.Execute(w, page)
+		writePage(w, r, h.shell, http.StatusOK, "Enroll remote host", enrollmentView, page)
 	}
 	if r.URL.Path == "/remote/enrollment" && r.Method == http.MethodGet {
 		page.Fields = enrollmentFields(targetregistry.Record{Revision: 1, Port: 22, Generation: 1})
@@ -257,4 +258,4 @@ func (h *EnrollmentHandler) serveEnrollment(w http.ResponseWriter, r *http.Reque
 	}
 }
 
-var enrollmentView = template.Must(template.New("enrollment").Parse(`<!doctype html><html><head><title>Enroll remote host</title></head><body><main><h1>Enroll remote host</h1><p>Independently obtain and verify every pin and identity out of band. Do not approve values learned only from this connection.</p><p>Remote inspection metadata and logs may contain secrets. Access to a container engine can grant host-level privileges; enroll only a trusted, isolated target.</p>{{if .Error}}<p role="alert">{{.Error}}</p>{{end}}{{if .Notice}}<p>{{.Notice}}</p>{{end}}{{if .Fields}}<form method="post" action="/remote/enrollment/review"><input type="hidden" name="_csrf" value="{{.CSRF}}">{{range .Fields}}<label>{{.Name}} <input name="{{.Name}}" value="{{.Value}}" required></label><br>{{end}}<button>Review candidate</button></form>{{end}}{{if .Candidate}}{{if .Previous}}<h2>Previous record</h2><dl>{{range .Previous}}<dt>{{.Name}}</dt><dd><code style="white-space:pre-wrap;overflow-wrap:anywhere"><bdi>{{.Value}}</bdi></code></dd>{{end}}</dl>{{else}}<h2>New enrollment</h2>{{end}}<h2>Complete candidate</h2><dl>{{range .Candidate}}<dt>{{.Name}}</dt><dd><code style="white-space:pre-wrap;overflow-wrap:anywhere"><bdi>{{.Value}}</bdi></code></dd>{{end}}</dl><form method="post" action="/remote/enrollment/approve"><input type="hidden" name="_csrf" value="{{.CSRF}}"><input type="hidden" name="token" value="{{.Token}}"><label><input type="checkbox" name="confirm" value="yes" required> I independently verified every field out of band</label><button>Approve exact records</button></form>{{end}}<nav><a href="/remote">Return to hosts</a> · <a href="/remote/enrollment">Start a new review (re-enter candidate)</a></nav><p>For uncertain outcomes, reconcile the registry before starting another review. A new review never repeats an approval automatically.</p></main></body></html>`))
+var enrollmentView = template.Must(template.New("enrollment").Parse(`<div class="rmt"><header class="ui-head"><h1 class="ui-head-title">Enroll remote host</h1></header><p class="ui-notice ui-notice-warn">Independently obtain and verify every pin and identity out of band. Do not approve values learned only from this connection.</p><p class="ui-notice ui-notice-warn">Remote inspection metadata and logs may contain secrets. Access to a container engine can grant host-level privileges; enroll only a trusted, isolated target.</p>{{if .Error}}<p class="ui-notice ui-notice-err" role="alert">{{.Error}}</p>{{end}}{{if .Notice}}<p class="ui-notice ui-notice-ok">{{.Notice}}</p>{{end}}{{if .Fields}}<form class="rmt-form rmt-card rmt-fields" method="post" action="/remote/enrollment/review"><input type="hidden" name="_csrf" value="{{.CSRF}}">{{range .Fields}}<label class="rmt-label">{{.Name}} <input class="ui-input" name="{{.Name}}" value="{{.Value}}" required></label>{{end}}<div class="rmt-actions"><button class="ui-button ui-button-primary">Review candidate</button></div></form>{{end}}{{if .Candidate}}{{if .Previous}}<section class="rmt-section"><h2 class="ui-section-title">Previous record</h2><dl class="rmt-dl">{{range .Previous}}<dt>{{.Name}}</dt><dd><code class="rmt-record"><bdi>{{.Value}}</bdi></code></dd>{{end}}</dl></section>{{else}}<h2 class="ui-section-title">New enrollment</h2>{{end}}<section class="rmt-section"><h2 class="ui-section-title">Complete candidate</h2><dl class="rmt-dl">{{range .Candidate}}<dt>{{.Name}}</dt><dd><code class="rmt-record"><bdi>{{.Value}}</bdi></code></dd>{{end}}</dl></section><form class="rmt-form rmt-card" method="post" action="/remote/enrollment/approve"><input type="hidden" name="_csrf" value="{{.CSRF}}"><input type="hidden" name="token" value="{{.Token}}"><label class="rmt-check"><input class="ui-checkbox" type="checkbox" name="confirm" value="yes" required> I independently verified every field out of band</label><div class="rmt-actions"><button class="ui-button ui-button-primary">Approve exact records</button></div></form>{{end}}<nav class="rmt-links"><a class="ui-button ui-button-outline ui-button-sm" href="/remote">Return to hosts</a><a class="ui-button ui-button-outline ui-button-sm" href="/remote/enrollment">Start a new review (re-enter candidate)</a></nav><p class="rmt-sub">For uncertain outcomes, reconcile the registry before starting another review. A new review never repeats an approval automatically.</p></div>`))

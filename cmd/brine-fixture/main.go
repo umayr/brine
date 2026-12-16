@@ -43,8 +43,12 @@ func main() {
 	syntheticStaging := flag.Bool("synthetic-staging", false, "enable disposable fake local snapshot staging fixture")
 	syntheticWebhooks := flag.Bool("synthetic-webhooks", false, "enable disposable webhook management fixture; never sends HTTP or runs actions")
 	syntheticSecrets := flag.Bool("synthetic-secrets", false, "enable reference-only broker UI fixtures; requires --auth; never acquires values or deploys")
+	syntheticRemote := flag.Bool("synthetic-remote", false, "enable the remote host pages over synthetic hosts; requires --auth; GET only, never connects anywhere")
 	scenario := flag.String("scenario", "", "inventory scenario: clear, busy, unavailable or many (default: the standard four containers)")
 	flag.Parse()
+	if *syntheticRemote {
+		*withAuth = true
+	}
 	if *syntheticSecrets && !*withAuth {
 		log.Fatal("synthetic secrets requires --auth")
 	}
@@ -233,7 +237,14 @@ printf '%s\n' '[{"id":"fixture-web","name":"fixture-web","state":"running"},{"id
 		log.Fatal(err)
 	}
 	log.Printf("read-only UI fixtures at http://%s (temporary data: %s)", listener.Addr(), dir)
-	server := &http.Server{Handler: r, ReadHeaderTimeout: 10 * time.Second}
+	var root http.Handler = r
+	if *syntheticRemote {
+		root, err = enableFixtureRemote(dir, authn, webHandler, r)
+		if err != nil {
+			log.Fatal(err)
+		}
+	}
+	server := &http.Server{Handler: root, ReadHeaderTimeout: 10 * time.Second}
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
 	go func() { <-ctx.Done(); _ = server.Close() }()

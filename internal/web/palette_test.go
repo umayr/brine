@@ -137,20 +137,20 @@ func TestPaletteShape(t *testing.T) {
 			t.Errorf("missing page %q", want)
 		}
 	}
-	if _, ok := labels["Targets"]; ok {
-		t.Error("Targets listed although remote targets are not enabled")
+	if labels["Targets"].Href != "/targets" || strings.Join(labels["Targets"].Keys, " ") != "g t" {
+		t.Errorf("Targets entry %+v: local is a target, so it is listed without remote", labels["Targets"])
 	}
 	if labels["Variables"].Href != "/variables" || labels["Variables"].Group != "Settings" {
 		t.Errorf("Variables entry %+v", labels["Variables"])
 	}
 }
 
-func TestPaletteListsTargetsOnlyWhenEnabled(t *testing.T) {
+func TestPaletteTargetsPointsAtTargetsPage(t *testing.T) {
 	h := newPaletteHandler(containerListEngine{}, inventoryStore{})
 	h.EnableRemoteNavigation()
 	out := decodePalette(t, getPalette(t, paletteRouter(t, h), bearer))
 	for _, p := range out.Pages {
-		if p.Label == "Targets" && p.Href == "/remote" {
+		if p.Label == "Targets" && p.Href == "/targets" {
 			return
 		}
 	}

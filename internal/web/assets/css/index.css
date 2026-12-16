@@ -38,6 +38,8 @@
 @import "./pages/dashboard.css" layer(pages);
 @import "./pages/inventory.css" layer(pages);
 @import "./pages/container.css" layer(pages);
+@import "./pages/targets.css" layer(pages);
+@import "./pages/remote.css" layer(pages);
 
 /* Tailwind utilities, then the pre-redesign page CSS, in ONE layer and this order. Before
    the layer split they shared the cascade (specificity, then source order), and old

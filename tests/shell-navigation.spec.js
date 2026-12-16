@@ -11,8 +11,8 @@ test('mobile Settings is discoverable in the named main navigation landmark', as
   await expect(settings).toBeVisible();
   await expect(settings).toHaveAttribute('aria-current', 'page');
   await expect(settings).toHaveAttribute('href', '/settings');
-  // skip link, brand, Dashboard, Stacks, Containers, Images, Settings
-  for (let i = 0; i < 7; i++) await focusNext(page, testInfo);
+  // skip link, brand, Dashboard, Stacks, Containers, Images, Targets, Settings
+  for (let i = 0; i < 8; i++) await focusNext(page, testInfo);
   await expect(settings).toBeFocused();
   const bar = await landmark.boundingBox();
   const box = await settings.boundingBox();
