@@ -60,7 +60,7 @@
 @media (max-width: 680px) {
   .ui-table-cards { --card-label: var(--text-dim); }
   .ui-table-cards, .ui-table-cards tbody { display: block; }
-  .ui-table-cards thead { position: absolute; inline-size: 1px; block-size: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+  .ui-table-cards thead { display: none; }
   .ui-table-cards tr.ui-row { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-0-5) var(--space-3); padding: var(--space-2-5) var(--space-1); border-top: var(--border-width) solid var(--line-default); }
   .ui-table-cards tr.ui-row > td { display: block; padding: 0; border: 0; background: none !important; box-shadow: none !important; font-size: var(--font-size-sm); color: var(--text-muted); }
   .ui-table-cards tr.ui-row > td.ui-cell-name { flex: 1 1 calc(100% - 10rem); font-size: var(--font-size-base); color: var(--text-default); }

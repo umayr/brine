@@ -20,7 +20,7 @@
       <div class="ui-diff-head">
         {{if eq .Kind "create"}}<span class="ui-status ui-status-success ui-status-sm">create</span>
         {{else if eq .Kind "recreate"}}<span class="ui-status ui-status-warning ui-status-sm">recreate</span>
-        {{else if eq .Kind "restart"}}<span class="ui-status ui-status-info ui-status-sm">restart</span>
+        {{else if eq .Kind "restart"}}<span class="ui-status ui-status-info ui-status-sm">{{icon "rotate-cw"}}restart</span>
         {{else if eq .Kind "remove"}}<span class="ui-status ui-status-error ui-status-sm">remove</span>
         {{else if eq .Kind "noop"}}<span class="ui-status ui-status-neutral ui-status-sm">noop</span>
         {{else}}<span class="ui-status ui-status-neutral ui-status-sm">{{.Kind}}</span>{{end}}

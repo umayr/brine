@@ -132,3 +132,8 @@ details.stack-help .ui-raw { margin-top: var(--space-1-5); }
 #stack-containers .ui-table tr.ui-row-member > td:first-child { padding-left: var(--space-7); }
 #stack-containers .stacks-state { padding-block: var(--space-8); }
 .stack-wrap { white-space: pre-wrap; overflow-wrap: anywhere; }
+
+/* On phones the stack table keeps its column headers in the accessibility tree. */
+@media (max-width: 680px) {
+  .stacks-table.ui-table-cards thead { display: block; position: absolute; inline-size: 1px; block-size: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+}
