@@ -12,7 +12,6 @@ func TestRemoteConfigurationFailsClosedUntilIntegration(t *testing.T) {
 	}{
 		{"enabled", func(c *Config) { c.RemoteEnabled = true }},
 		{"registry", func(c *Config) { c.RemoteRegistryDir = "/tmp/registry" }},
-		{"forward", func(c *Config) { c.RemoteForwardDir = "/tmp/forward" }},
 		{"timeout", func(c *Config) { c.RemoteTimeout = time.Second }},
 		{"no auth", func(c *Config) { c.NoAuth = true; c.RemoteEnabled = true }},
 	}

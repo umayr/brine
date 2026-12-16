@@ -60,7 +60,7 @@ type pinnedOpener func(context.Context, targetregistry.Record, remoteagent.Confi
 // RegistryLeaseProvider holds the registry shared flock for the entire lifetime
 // of the verified session, blocking all cooperating registry writers. Registry
 // ancestors, filesystem semantics and same-user writers remain trusted as
-// described by targetregistry and agenttransport.
+// described by targetregistry.
 type RegistryLeaseProvider struct {
 	registry *targetregistry.Registry
 	config   remoteagent.Config
@@ -90,9 +90,6 @@ func (p *RegistryLeaseProvider) Acquire(ctx context.Context, id string) (context
 	session, err := p.open(lifetime, record, p.config)
 	if err != nil {
 		cancel()
-		if errors.Is(err, remoteagent.ErrCleanup) {
-			err = errors.Join(ErrReadCleanup, err)
-		}
 		return nil, nil, nil, errors.Join(err, cleanupFailure(lease.Close()))
 	}
 	if lifetime.Err() != nil {

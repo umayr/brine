@@ -84,3 +84,17 @@ func TestGeneratedCredentialsNotLogged(t *testing.T) {
 		}
 	}
 }
+
+func TestRetiredSSHAndRevealFlagsFailWithExplanation(t *testing.T) {
+	for _, arg := range []string{"-remote-forward-dir", "--remote-forward-dir=/x", "--remote-reveal-enabled", "-remote-reveal-seed-path=/s", "--remote-reveal-audit-dir"} {
+		err := rejectRetiredFlags([]string{"--port", "1", arg})
+		if err == nil || !strings.Contains(err.Error(), "was removed") || !strings.Contains(err.Error(), "HTTPS") {
+			t.Fatalf("%s: %v", arg, err)
+		}
+	}
+	for _, args := range [][]string{{"--remote-enabled", "--remote-registry-dir=/r"}, {"--", "--remote-forward-dir"}, {"/remote-forward-dir"}, {"x=-remote-forward-dir"}} {
+		if err := rejectRetiredFlags(args); err != nil {
+			t.Fatalf("%v: %v", args, err)
+		}
+	}
+}

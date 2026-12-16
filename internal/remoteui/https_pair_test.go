@@ -70,7 +70,7 @@ func TestHTTPSPairAndInventory(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	provider, err := NewRegistryLeaseProvider(reg, remoteagent.Config{LocalDir: t.TempDir(), Timeout: time.Second})
+	provider, err := NewRegistryLeaseProvider(reg, remoteagent.Config{Timeout: time.Second})
 	if err != nil {
 		t.Fatal(err)
 	}

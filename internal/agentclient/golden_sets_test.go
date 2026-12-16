@@ -140,12 +140,9 @@ func TestGoldenAgentRead(t *testing.T) {
 				t.Error(name, got)
 			}
 		case name == "reveal.json":
-			// Grant verification is covered elsewhere; this is the reply shape.
-			var got RevealResult
-			err = goldenClient(t, 200, raw, nil).call(ctx, "/v1/reveal", testEpoch, struct{}{}, &got)
-			if got.ContainerID != container || len(got.Env) != 2 {
-				t.Error(name, "not decoded")
-			}
+			// Not consumed: Brine removed environment reveal. It returns only if
+			// Dill's reveal is added over HTTPS and Brine gains a client for it.
+			continue
 		case name == "logs.ndjson", name == "logs-error.ndjson":
 			var events []string
 			err = goldenClient(t, 200, raw, nil).Logs(ctx, testEpoch, container, LogOptions{Tail: 10}, func(_ context.Context, e LogEvent) error {

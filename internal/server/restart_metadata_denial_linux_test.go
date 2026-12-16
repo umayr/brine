@@ -54,7 +54,7 @@ func TestMetadataStartupDenialsReleaseArchive(t *testing.T) {
 				if err := os.Link(options.KeyFile, alias); err != nil {
 					t.Fatal(err)
 				}
-				settings.RemoteRevealSeedPath = alias
+				settings.MetricsHistoryDir = alias
 			case "missing-state":
 				settings.StagingSocket = filepath.Join(filepath.Dir(cfg.DataDir), "absent")
 			}
@@ -80,7 +80,7 @@ func TestMetadataStartupDenialsReleaseArchive(t *testing.T) {
 				}
 			}
 			if mode == "key-alias" {
-				if err := os.Remove(settings.RemoteRevealSeedPath); err != nil {
+				if err := os.Remove(settings.MetricsHistoryDir); err != nil {
 					t.Fatal(err)
 				}
 			}

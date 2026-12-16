@@ -30,10 +30,7 @@ func TestAcquireReadCancelledWaitLeavesNoLock(t *testing.T) {
 	f.Close()
 	ctx2, cancel2 := context.WithTimeout(context.Background(), time.Second)
 	defer cancel2()
-	next := old
-	next.Revision++
-	next.Host = "next.example"
-	if err := r.UpdateContext(ctx2, old, next, ReviewedUpdate{old, next}); err != nil {
+	if err := r.ForgetHTTPS(ctx2, old.ID); err != nil {
 		t.Fatalf("stale lock: %v", err)
 	}
 }
