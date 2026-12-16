@@ -4,40 +4,12 @@ import (
 	"bufio"
 	"bytes"
 	"context"
-	"crypto/sha256"
 	"encoding/base64"
-	"encoding/hex"
 	"encoding/json"
 	"io"
 	"reflect"
 	"time"
 )
-
-func shaAgent(key []byte) string { h := sha256.Sum256(key); return hex.EncodeToString(h[:]) }
-func (c *Client) consume(g Grant) bool {
-	c.mu.Lock()
-	defer c.mu.Unlock()
-	now := time.Now().Unix()
-	if now < 0 {
-		return false
-	}
-	for k, v := range c.used {
-		if v+5 < uint64(now) {
-			delete(c.used, k)
-		}
-	}
-	k := "nonce:" + g.Epoch + ":" + g.Nonce
-	id := "request:" + g.RequestID
-	if _, ok := c.used[k]; ok {
-		return false
-	}
-	if _, ok := c.used[id]; ok || len(c.used) > 9998 {
-		return false
-	}
-	c.used[k] = g.ExpiresAt
-	c.used[id] = g.ExpiresAt
-	return true
-}
 
 type LogOptions struct {
 	Tail       int

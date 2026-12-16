@@ -87,15 +87,14 @@ func TestSuccessfulLogStreamFinalFlushRetainsLeaseUntilDeadline(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	rec := enrollmentRecord(t)
+	rec := pairedRecord(t)
 	if err := reg.Add(rec, rec); err != nil {
 		t.Fatal(err)
 	}
 	backend, _ := NewReadBackend(reg, registryDeadlineProvider{reg})
 	reads, _ := New(backend, a)
 	reads.logDuration = func(bool) time.Duration { return 250 * time.Millisecond }
-	enrollment, _ := NewEnrollmentHandler(a, reg, &enrollmentObserverFixture{})
-	routes, err := ProtectedRoutes(reads, enrollment)
+	routes, err := ProtectedRoutes(reads)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -153,15 +152,14 @@ func TestBufferedLogsBackendErrorFlushUsesOperationDeadline(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	rec := enrollmentRecord(t)
+	rec := pairedRecord(t)
 	if err := reg.Add(rec, rec); err != nil {
 		t.Fatal(err)
 	}
 	backend, _ := NewReadBackend(reg, registryDeadlineProvider{reg})
 	reads, _ := New(failingLogsBackend{backend}, a)
 	reads.logDuration = func(bool) time.Duration { return 250 * time.Millisecond }
-	enrollment, _ := NewEnrollmentHandler(a, reg, &enrollmentObserverFixture{})
-	routes, err := ProtectedRoutes(reads, enrollment)
+	routes, err := ProtectedRoutes(reads)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -221,15 +219,14 @@ func TestBufferedResponseFlushRetainsLeaseUntilDeadline(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			rec := enrollmentRecord(t)
+			rec := pairedRecord(t)
 			if err := reg.Add(rec, rec); err != nil {
 				t.Fatal(err)
 			}
 			backend, _ := NewReadBackend(reg, registryDeadlineProvider{reg})
 			reads, _ := New(backend, a)
 			reads.readDuration = func() time.Duration { return 250 * time.Millisecond }
-			enrollment, _ := NewEnrollmentHandler(a, reg, &enrollmentObserverFixture{})
-			routes, err := ProtectedRoutes(reads, enrollment)
+			routes, err := ProtectedRoutes(reads)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -287,14 +284,13 @@ func TestBufferedFlushFailureSanitizedAndConnectionDeadlineRetained(t *testing.T
 	if err != nil {
 		t.Fatal(err)
 	}
-	rec := enrollmentRecord(t)
+	rec := pairedRecord(t)
 	if err := reg.Add(rec, rec); err != nil {
 		t.Fatal(err)
 	}
 	backend, _ := NewReadBackend(reg, registryDeadlineProvider{reg})
 	reads, _ := New(backend, a)
-	enrollment, _ := NewEnrollmentHandler(a, reg, &enrollmentObserverFixture{})
-	routes, _ := ProtectedRoutes(reads, enrollment)
+	routes, _ := ProtectedRoutes(reads)
 	req := httptest.NewRequest("GET", "/remote/inventory?host=server", nil)
 	req.AddCookie(cookie)
 	w := &bufferedFlushWriter{header: make(http.Header), flushing: make(chan struct{}), deadline: make(chan struct{}), immediate: true}

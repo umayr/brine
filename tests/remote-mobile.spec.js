@@ -4,7 +4,7 @@ const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
 
-test('mobile logs announce endings and reveal remains unavailable', async ({ page }) => {
+test('mobile logs announce endings and no reveal control exists', async ({ page }) => {
   await page.setViewportSize({width: 320, height: 640});
   const fixture = path.join(os.tmpdir(), `brine-mobile-${process.pid}.html`);
   try {
@@ -180,7 +180,7 @@ test('remote metrics snapshots are manual and preserve exact readings on mobile'
   } finally {fs.rmSync(dir,{recursive:true,force:true});}
 });
 
-test('short session does not enable reveal', async ({page}) => {
+test('short session shows no reveal control', async ({page}) => {
   const fixture = path.join(os.tmpdir(), `brine-expiry-${process.pid}.html`);
   try {
     execFileSync('go',['test','./internal/remoteui','-run','^TestBrowserFixture$','-count=1'],{env:{...process.env,BRINE_REMOTE_FIXTURE:fixture}});
@@ -193,6 +193,6 @@ test('short session does not enable reveal', async ({page}) => {
     });
     await page.goto('http://remote.test/remote/inspect');
     await expect(page.getByRole('button',{name:'Reveal values'})).toHaveCount(0);
-    await expect(page.locator('#values')).toBeEmpty();
+    await expect(page.locator('#values')).toHaveCount(0);
   } finally { if (fs.existsSync(fixture)) fs.unlinkSync(fixture); }
 });

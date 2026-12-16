@@ -116,9 +116,16 @@ func (b *ReadBackend) Hosts(ctx context.Context) ([]Host, error) {
 	if err != nil {
 		return nil, err
 	}
-	out := make([]Host, 0, len(records))
+	legacy, err := b.registry.ListLegacy(ctx)
+	if err != nil {
+		return nil, err
+	}
+	out := make([]Host, 0, len(records)+len(legacy))
 	for _, r := range records {
-		out = append(out, Host{ID: r.ID, Name: r.ID, State: "enrolled", HTTPS: r.HTTPSAddress != ""})
+		out = append(out, Host{ID: r.ID, Name: r.ID, State: "enrolled"})
+	}
+	for _, l := range legacy {
+		out = append(out, Host{ID: l.ID, Name: l.ID, State: "SSH, unsupported", Legacy: true})
 	}
 	return out, ctx.Err()
 }
@@ -201,14 +208,5 @@ func (s *readLogStream) Next(ctx context.Context) (LogEvent, error) {
 		return LogEvent{}, io.EOF
 	}
 }
-func (s *readLogStream) Close() error { s.once.Do(s.cancel); <-s.done; return nil }
-func (*ReadBackend) Reveal(context.Context, string, string, Confirmation) ([]Env, error) {
-	return nil, errors.New("reveal disabled")
-}
+func (s *readLogStream) Close() error                    { s.once.Do(s.cancel); <-s.done; return nil }
 func (*ReadBackend) Audit(context.Context, string, bool) {}
-func (*ReadBackend) BeginRevealAudit(context.Context, RevealIntent) (string, error) {
-	return "", errors.New("reveal disabled")
-}
-func (*ReadBackend) FinishRevealAudit(context.Context, string, bool) error {
-	return errors.New("reveal disabled")
-}

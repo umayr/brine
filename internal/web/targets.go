@@ -14,8 +14,9 @@ import (
 // shown as reported. Zero LastSeen means the registry does not report one.
 type RemoteTarget struct {
 	ID, Name, State string
-	HTTPS           bool
-	LastSeen        time.Time
+	// Legacy marks an old SSH entry: shown read-only, with no actions.
+	Legacy   bool
+	LastSeen time.Time
 }
 
 // RemoteTargetLister lists the enrolled hosts. It must not contact the hosts.
@@ -44,6 +45,7 @@ type localTargetView struct {
 type remoteTargetView struct {
 	Name, ID, StateTone, State, Mode string
 	InventoryHref, DeployHref        string
+	Legacy                           bool
 	LastSeen, LastSeenISO            string
 }
 
@@ -76,7 +78,8 @@ func (h *Handler) targetsPage(w http.ResponseWriter, r *http.Request) {
 			v := remoteTargetView{
 				Name: host.Name, ID: host.ID, State: host.State, StateTone: remoteStateTone(host.State),
 				InventoryHref: "/remote/inventory?host=" + url.QueryEscape(host.ID),
-				Mode:          "Read-only",
+				Mode:          "Read and deploy",
+				DeployHref:    "/remote/deployment?host=" + url.QueryEscape(host.ID),
 			}
 			if v.Name == "" {
 				v.Name = host.ID
@@ -84,9 +87,8 @@ func (h *Handler) targetsPage(w http.ResponseWriter, r *http.Request) {
 			if v.State == "" {
 				v.State = "Not reported"
 			}
-			if host.HTTPS {
-				v.Mode = "Read and deploy"
-				v.DeployHref = "/remote/deployment?host=" + url.QueryEscape(host.ID)
+			if host.Legacy {
+				v.Legacy, v.Mode, v.StateTone, v.InventoryHref, v.DeployHref = true, "Not supported", "warn", "", ""
 			}
 			if !host.LastSeen.IsZero() {
 				data.ShowLastSeen = true

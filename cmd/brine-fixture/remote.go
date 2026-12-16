@@ -4,12 +4,10 @@ import (
 	"context"
 	"errors"
 	"net/http"
-	"path/filepath"
 	"strings"
 
 	"github.com/umayr/brine/internal/auth"
 	"github.com/umayr/brine/internal/remoteui"
-	"github.com/umayr/brine/internal/targetregistry"
 	"github.com/umayr/brine/internal/web"
 )
 
@@ -28,11 +26,12 @@ func (fixtureRemote) AcquireRead(ctx context.Context, host string) (context.Cont
 }
 func (fixtureRemote) Hosts(context.Context) ([]remoteui.Host, error) {
 	return []remoteui.Host{
-		{ID: "alpha-box", Name: "alpha-box", State: "enrolled", HTTPS: true},
+		{ID: "alpha-box", Name: "alpha-box", State: "enrolled"},
 		{ID: "empty-box", Name: "empty-box", State: "enrolled"},
 		{ID: "offline-box", Name: "offline-box", State: "unreachable"},
 		{ID: "retired-box", Name: "retired-box", State: "revoked"},
 		{ID: "mystery-box", Name: "mystery-box", State: ""},
+		{ID: "ssh-box", Name: "ssh-box", State: "SSH, unsupported", Legacy: true},
 	}, nil
 }
 func (fixtureRemote) Inventory(_ context.Context, host string) ([]remoteui.Container, error) {
@@ -61,43 +60,19 @@ func (fixtureRemote) Inspect(_ context.Context, _, id string) (remoteui.Inspecti
 func (fixtureRemote) Logs(context.Context, string, string, int, bool) (remoteui.LogStream, error) {
 	return nil, errors.New("synthetic fixture has no logs")
 }
-func (fixtureRemote) Reveal(context.Context, string, string, remoteui.Confirmation) ([]remoteui.Env, error) {
-	return nil, errors.New("reveal unavailable")
-}
 func (fixtureRemote) Audit(context.Context, string, bool) {}
-func (fixtureRemote) BeginRevealAudit(context.Context, remoteui.RevealIntent) (string, error) {
-	return "", errors.New("reveal unavailable")
-}
-func (fixtureRemote) FinishRevealAudit(context.Context, string, bool) error {
-	return errors.New("reveal unavailable")
-}
-
-type fixtureObserver struct{}
-
-func (fixtureObserver) Observe(context.Context, targetregistry.Record) (targetregistry.Record, error) {
-	return targetregistry.Record{}, errors.New("synthetic observer never connects")
-}
 
 // enableFixtureRemote mounts the real remote pages over synthetic data. Only GET
-// reaches them: the fixture stays read-only, so no enrollment, pairing, forget or
+// reaches them: the fixture stays read-only, so no pairing, forget or
 // deployment request can run.
-func enableFixtureRemote(dir string, authn *auth.Authenticator, webHandler *web.Handler, local http.Handler) (http.Handler, error) {
-	registry, err := targetregistry.Open(filepath.Join(dir, "targets"))
-	if err != nil {
-		return nil, err
-	}
+func enableFixtureRemote(authn *auth.Authenticator, webHandler *web.Handler, local http.Handler) (http.Handler, error) {
 	backend := fixtureRemote{}
 	reads, err := remoteui.New(backend, authn)
 	if err != nil {
 		return nil, err
 	}
-	enrollment, err := remoteui.NewEnrollmentHandler(authn, registry, fixtureObserver{})
-	if err != nil {
-		return nil, err
-	}
 	reads.SetShell(webHandler)
-	enrollment.SetShell(webHandler)
-	routes, err := remoteui.ProtectedRoutes(reads, enrollment)
+	routes, err := remoteui.ProtectedRoutes(reads)
 	if err != nil {
 		return nil, err
 	}
@@ -105,7 +80,7 @@ func enableFixtureRemote(dir string, authn *auth.Authenticator, webHandler *web.
 		hosts, err := backend.Hosts(ctx)
 		out := make([]web.RemoteTarget, 0, len(hosts))
 		for _, h := range hosts {
-			out = append(out, web.RemoteTarget{ID: h.ID, Name: h.Name, State: h.State, HTTPS: h.HTTPS})
+			out = append(out, web.RemoteTarget{ID: h.ID, Name: h.Name, State: h.State, Legacy: h.Legacy})
 		}
 		return out, err
 	})

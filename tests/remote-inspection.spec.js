@@ -13,7 +13,7 @@ test('mobile inspection discloses details safely with keyboard', async ({page}) 
     await page.route('http://remote.test/**', route=>route.fulfill({contentType:'text/html',body:html}));
     await page.goto('http://remote.test/remote/inspect');
     await expect(page.getByText('image:tag')).toBeVisible();
-    await expect(page.locator('#values')).toBeEmpty();
+    await expect(page.locator('#values')).toHaveCount(0);
     await expect(page.locator('img')).toHaveCount(0);
     for (const title of ['Command and environment names','Ports, mounts and networks','Restart and health','Resources and security','Ownership labels']) {
       const summary=page.getByText(title,{exact:true});

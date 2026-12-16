@@ -1,11 +1,9 @@
 package server
 
 import (
+	"bytes"
 	"context"
-	"crypto/ed25519"
-	"crypto/sha256"
 	"encoding/base64"
-	"encoding/hex"
 	"fmt"
 	"io"
 	"net/http"
@@ -13,7 +11,6 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
-	"reflect"
 	"regexp"
 	"strings"
 	"testing"
@@ -26,14 +23,7 @@ import (
 	"github.com/umayr/brine/internal/dill"
 	"github.com/umayr/brine/internal/remoteui"
 	"github.com/umayr/brine/internal/targetregistry"
-	"golang.org/x/crypto/ssh"
 )
-
-type testObserver struct{}
-
-func (testObserver) Observe(_ context.Context, r targetregistry.Record) (targetregistry.Record, error) {
-	return r, nil
-}
 
 type testLease struct{ r *targetregistry.Registry }
 
@@ -57,11 +47,9 @@ func (testSession) Logs(context.Context, string, agentclient.LogOptions, func(co
 	return fmt.Errorf("unused")
 }
 func syntheticRecord() targetregistry.Record {
-	key := ed25519.NewKeyFromSeed(make([]byte, 32)).Public().(ed25519.PublicKey)
-	hash := sha256.Sum256(key)
-	sshkey, _ := ssh.NewPublicKey(key)
-	pin := ssh.FingerprintSHA256(sshkey)
-	return targetregistry.Record{Revision: 1, RemoteSocket: "/run/brine.sock", AgentPublicKey: base64.RawURLEncoding.EncodeToString(key), AgentFingerprint: "SHA256:" + base64.RawStdEncoding.EncodeToString(hash[:]), EngineKind: "docker", EngineSocket: "unix:///run/docker.sock", DaemonID: "daemon", Generation: 1, RevealKeyFingerprint: pin, ID: "example", Host: "host.example", Port: 22, User: "operator", KeyPath: "/private/key", HostPublicKey: strings.TrimSuffix(string(ssh.MarshalAuthorizedKey(sshkey)), "\n"), HostKeySHA256: pin, AgentInstallationID: hex.EncodeToString(hash[:]), EngineID: "11111111-1111-4111-8111-111111111111"}
+	return targetregistry.Record{ID: "example", Revision: 1, HTTPSAddress: "192.168.0.5:9443", HTTPSPairing: targetregistry.PairingSecret(fmt.Sprintf(
+		`{"version":1,"certificateSha256":%q,"token":%q,"agentPublicKey":%q,"engineId":"11111111-1111-4111-8111-111111111111","generation":1,"engineKind":"docker","engineSocket":"unix:///run/docker.sock","daemonId":"synthetic"}`,
+		strings.Repeat("11", 32), base64.RawURLEncoding.EncodeToString(bytes.Repeat([]byte{2}, 32)), strings.Repeat("33", 32)))}
 }
 func privateTestDir(t *testing.T) string {
 	t.Helper()
@@ -71,11 +59,10 @@ func privateTestDir(t *testing.T) string {
 	}
 	return p
 }
-func TestRemoteRealServerEnrollmentAndSecurity(t *testing.T) {
+func TestRemoteRealServerPairedTargetAndSecurity(t *testing.T) {
 	cfg := config.Default()
 	cfg.RemoteEnabled = true
 	cfg.RemoteRegistryDir = privateTestDir(t)
-	cfg.RemoteForwardDir = privateTestDir(t)
 	cfg.RemoteTimeout = time.Second
 	if err := targetregistry.Init(cfg.RemoteRegistryDir); err != nil {
 		t.Fatal(err)
@@ -84,12 +71,17 @@ func TestRemoteRealServerEnrollmentAndSecurity(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	if record := syntheticRecord(); true {
+		if err := reg.Add(record, record); err != nil {
+			t.Fatal(err)
+		}
+	}
 	a, err := auth.New(auth.Config{User: "admin", Password: "secret", APIToken: "token", SessionTTL: time.Hour})
 	if err != nil {
 		t.Fatal(err)
 	}
 	s := New(cfg, agent.NewLocalAgent(nil, dill.New("dill")), nil, nil, nil, a)
-	if err := s.prepareRemote(testLease{reg}, testObserver{}); err != nil {
+	if err := s.prepareRemote(testLease{reg}); err != nil {
 		t.Fatal(err)
 	}
 	ts := httptest.NewServer(s.router)
@@ -136,43 +128,28 @@ func TestRemoteRealServerEnrollmentAndSecurity(t *testing.T) {
 		t.Fatal("no cookie")
 	}
 	cookie := cookies[0]
-	status, body, _ := request("GET", "/remote/enrollment", nil, cookie, false)
-	if status != 200 {
-		t.Fatalf("enrollment %d %s", status, body)
-	}
+	status, body, _ := request("GET", "/remote", nil, cookie, false)
 	csrf := regexp.MustCompile(`name="_csrf" value="([^"]+)"`).FindStringSubmatch(body)
-	if len(csrf) != 2 {
-		t.Fatal("missing csrf")
+	if status != 200 || len(csrf) != 2 {
+		t.Fatalf("hosts page %d, csrf found: %v", status, len(csrf) == 2)
 	}
-	status, _, _ = request("POST", "/remote/enrollment/review", url.Values{"_csrf": {"bad"}}, cookie, false)
-	if status != http.StatusForbidden {
-		t.Fatalf("csrf: %d", status)
-	}
-	status, _, _ = request("POST", "/remote/enrollment/review", url.Values{"_csrf": {csrf[1]}, "padding": {strings.Repeat("x", 33000)}}, cookie, false)
-	if status == 200 {
-		t.Fatal("oversized form accepted")
-	}
-	v := syntheticRecord()
-	fields := reflect.ValueOf(v)
-	typ := fields.Type()
-	form := url.Values{"_csrf": {csrf[1]}}
-	for i := 0; i < fields.NumField(); i++ {
-		name := typ.Field(i).Tag.Get("json")
-		if !strings.Contains(name, ",") {
-			form.Set(name, fmt.Sprint(fields.Field(i).Interface()))
+	for _, path := range []string{"/remote/pair", "/remote/forget"} {
+		status, _, _ = request("POST", path, url.Values{"_csrf": {"bad"}}, cookie, false)
+		if status != http.StatusForbidden {
+			t.Fatalf("%s csrf: %d", path, status)
+		}
+		status, _, _ = request("POST", path, url.Values{"_csrf": {csrf[1]}, "padding": {strings.Repeat("x", 33000)}}, cookie, false)
+		if status == 200 {
+			t.Fatalf("%s accepted an oversized form", path)
 		}
 	}
-	status, body, _ = request("POST", "/remote/enrollment/review", form, cookie, false)
-	if status != 200 {
-		t.Fatalf("review %d %s", status, body)
+	// Forgetting needs explicit confirmation and never touches an unconfirmed target.
+	status, _, _ = request("POST", "/remote/forget", url.Values{"_csrf": {csrf[1]}, "id": {"example"}}, cookie, false)
+	if status == 200 {
+		t.Fatal("unconfirmed forget accepted")
 	}
-	token := regexp.MustCompile(`name="token" value="([^"]+)"`).FindStringSubmatch(body)
-	if len(token) != 2 {
-		t.Fatalf("review missing token: %s", body)
-	}
-	status, body, _ = request("POST", "/remote/enrollment/approve", url.Values{"_csrf": {csrf[1]}, "token": {token[1]}, "confirm": {"yes"}}, cookie, false)
-	if status != 200 || !strings.Contains(body, "Enrollment approved") {
-		t.Fatalf("approve %d %s", status, body)
+	if _, err := reg.Get("example"); err != nil {
+		t.Fatal("unconfirmed forget removed the target", err)
 	}
 	status, body, _ = request("GET", "/remote", nil, cookie, false)
 	if status != 200 || !strings.Contains(body, "example") {
@@ -182,16 +159,18 @@ func TestRemoteRealServerEnrollmentAndSecurity(t *testing.T) {
 	if status != 200 || !strings.Contains(body, "synthetic-container") {
 		t.Fatalf("inventory %d %s", status, body)
 	}
-	for _, path := range []string{"/remote/reveal", "/remote/unknown", "/remote/deploy"} {
+	for _, path := range []string{"/remote/reveal", "/remote/reveal/review", "/remote/enrollment", "/remote/enrollment/review", "/remote/unknown", "/remote/deploy"} {
 		status, _, _ = request("GET", path, nil, cookie, false)
 		if status < 400 {
 			t.Errorf("%s: %d", path, status)
 		}
-		if path == "/remote/reveal" && status != http.StatusNotFound {
-			t.Errorf("reveal: %d", status)
+		if strings.HasPrefix(path, "/remote/reveal") || strings.HasPrefix(path, "/remote/enrollment") {
+			if status != http.StatusNotFound {
+				t.Errorf("%s: %d", path, status)
+			}
 		}
 	}
-	// A fresh server and authenticator must reopen persisted enrollment, but not
+	// A fresh server and authenticator must reopen the persisted target, but not
 	// accept the prior process's in-memory session.
 	restartedAuth, err := auth.New(auth.Config{User: "admin", Password: "secret"})
 	if err != nil {
@@ -202,7 +181,7 @@ func TestRemoteRealServerEnrollmentAndSecurity(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := restarted.prepareRemote(testLease{reopened}, testObserver{}); err != nil {
+	if err := restarted.prepareRemote(testLease{reopened}); err != nil {
 		t.Fatal(err)
 	}
 	rw := httptest.NewRecorder()

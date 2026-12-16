@@ -21,8 +21,9 @@ test('remote inspect shows names without a reveal control', async ({ page }) => 
     await page.goto('http://remote.test/remote/inspect');
     await page.getByText('Command and environment names').click();
     await expect(page.getByText('Environment names only')).toBeVisible();
-    await expect(page.locator('#values')).toBeEmpty();
+    await expect(page.locator('#values')).toHaveCount(0);
     await expect(page.getByRole('button', { name: 'Reveal values' })).toHaveCount(0);
+    await expect(page.getByRole('button', { name: 'Review environment reveal' })).toHaveCount(0);
     expect(reveals).toBe(0);
   } finally { if (fs.existsSync(fixture)) fs.unlinkSync(fixture); }
 });

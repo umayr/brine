@@ -82,11 +82,8 @@ func TestSharedReadersAndDoubleClose(t *testing.T) {
 			}
 		}
 	}()
-	next := old
-	next.Revision++
-	next.Host = "next.example"
 	done := make(chan error, 1)
-	go func() { done <- r.Update(old, next, ReviewedUpdate{old, next}) }()
+	go func() { done <- r.ForgetHTTPS(context.Background(), old.ID) }()
 	blocked := func() {
 		t.Helper()
 		select {
@@ -115,7 +112,7 @@ func TestSharedReadersAndDoubleClose(t *testing.T) {
 	case <-time.After(3 * time.Second):
 		t.Fatal("writer stuck")
 	}
-	if err := r.Update(old, next, ReviewedUpdate{old, next}); !errors.Is(err, ErrConflict) {
-		t.Fatalf("stale CAS: %v", err)
+	if err := r.ForgetHTTPS(context.Background(), old.ID); !errors.Is(err, ErrNotFound) {
+		t.Fatalf("stale forget: %v", err)
 	}
 }

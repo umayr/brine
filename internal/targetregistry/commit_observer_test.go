@@ -6,7 +6,7 @@ import (
 	"testing"
 )
 
-func TestRegistryCommitObserverFollowsReviewedCAS(t *testing.T) {
+func TestRegistryCommitObserverFollowsReviewedAddAndForget(t *testing.T) {
 	r := registry(t)
 	ctx := context.Background()
 	calls, done := 0, 0
@@ -18,8 +18,8 @@ func TestRegistryCommitObserverFollowsReviewedCAS(t *testing.T) {
 		if calls == 1 && (head != "" || c[0].Before != nil || c[0].After.ID != "server") {
 			t.Fatal("wrong enrollment change")
 		}
-		if calls == 2 && (head != "meta_one" || c[0].Before.Revision != 1 || c[0].After.Revision != 2) {
-			t.Fatal("wrong reviewed update")
+		if calls == 2 && (head != "meta_one" || c[0].Before == nil || c[0].After != nil) {
+			t.Fatal("wrong removal")
 		}
 		return CommitReceipt{ID: "meta_one", Done: func(e error) {
 			if e != nil {
@@ -42,10 +42,7 @@ func TestRegistryCommitObserverFollowsReviewedCAS(t *testing.T) {
 	if e != nil || head != "meta_one" {
 		t.Fatal(head, e)
 	}
-	next := row
-	next.Revision++
-	next.Host = "changed.example"
-	if e = r.Update(row, next, ReviewedUpdate{Previous: row, Next: next}); e != nil {
+	if e = r.ForgetHTTPS(ctx, row.ID); e != nil {
 		t.Fatal(e)
 	}
 	if calls != 2 || done != 2 {

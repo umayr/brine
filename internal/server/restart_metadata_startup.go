@@ -17,7 +17,7 @@ import (
 // descriptor by snapshothistory.Open. No path is created or repaired here.
 func validateMetadataPaths(cfg *config.Config) error {
 	resolved := *cfg
-	paths := []*string{&resolved.DataDir, &resolved.RemoteRegistryDir, &resolved.RemoteForwardDir, &resolved.RemoteRevealAuditDir, &resolved.RemoteRevealSeedPath, &resolved.StagingSocket, &resolved.MetricsHistoryDir, &resolved.RestartMetadata.ArchiveDir, &resolved.RestartMetadata.KeyFile}
+	paths := []*string{&resolved.DataDir, &resolved.RemoteRegistryDir, &resolved.StagingSocket, &resolved.MetricsHistoryDir, &resolved.RestartMetadata.ArchiveDir, &resolved.RestartMetadata.KeyFile}
 	infos := make([]os.FileInfo, len(paths))
 	for i, p := range paths {
 		if *p == "" {
