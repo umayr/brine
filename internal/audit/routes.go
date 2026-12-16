@@ -25,7 +25,8 @@ var Routes = map[string]Rule{
 	"POST /settings/general":  {"credentials.update", nil},
 
 	// Backup.
-	"POST /api/backup": {"backup.run", nil},
+	"POST /api/backup":          {"backup.run", nil},
+	"POST /settings/backup/run": {"backup.run", nil},
 
 	// Stacks: REST API.
 	"POST /api/stacks":                                {"stack.create", nil},

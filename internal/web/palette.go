@@ -60,6 +60,7 @@ func (h *Handler) palettePages() []palettePage {
 		palettePage{"Source History", "/settings/source-history", "Settings", nil},
 		palettePage{"Webhooks", "/settings/webhooks", "Settings", nil},
 		palettePage{"Audit log", "/settings/audit", "Settings", nil},
+		palettePage{"Backup", "/settings/backup", "Settings", nil},
 		palettePage{"Variables", "/variables", "Settings", nil},
 	)
 	return pages
