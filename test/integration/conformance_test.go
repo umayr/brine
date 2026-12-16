@@ -12,11 +12,14 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"regexp"
 	"sort"
 	"strings"
 	"testing"
 	"time"
 )
+
+var createdField = regexp.MustCompile(`"created": "[^"]*",`)
 
 // engineSnapshot is the engine's complete container, network, volume and image
 // inventory. Equal snapshots mean nothing was created, removed, replaced,
@@ -40,7 +43,13 @@ func engineSnapshot(t *testing.T, engine string) string {
 			if resource.kind == "container" {
 				args = []string{"inspect", "--format", "{{.Id}}|{{.State.Status}}|{{.State.StartedAt}}|{{json .Config.Labels}}", id}
 			}
-			rows = append(rows, resource.kind+"|"+id+"|"+runEngine(t, engine, args...))
+			state := runEngine(t, engine, args...)
+			// Podman synthesizes its built-in network on every read, with a new
+			// creation time each time.
+			if resource.kind == "network" && strings.Contains(state, `"name": "podman",`) {
+				state = createdField.ReplaceAllString(state, "")
+			}
+			rows = append(rows, resource.kind+"|"+id+"|"+state)
 		}
 	}
 	sort.Strings(rows)
