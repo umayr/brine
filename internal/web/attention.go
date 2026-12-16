@@ -148,7 +148,7 @@ func buildAttention(in attentionInput) []attentionItem {
 				byStack[c.Stack].problems = append(byStack[c.Stack].problems, p)
 				continue
 			}
-			add(attentionItem{Sev: p.Sev, Title: c.Name, Kind: p.Kind, Reason: c.Status, Meta: c.Image,
+			add(attentionItem{Sev: p.Sev, Title: c.Name, Kind: p.Kind, Reason: p.Status, Meta: c.Image,
 				Href: "/containers/" + url.PathEscape(c.ID), Action: "Inspect"})
 		}
 		for _, name := range stackOrder {
@@ -302,7 +302,7 @@ type containerProblem struct {
 // observed state, not as a verdict.
 func problemOf(c engine.ContainerInfo) (containerProblem, bool) {
 	cl := classifyContainer(c)
-	p := containerProblem{Name: c.Name, Status: c.Status}
+	p := containerProblem{Name: c.Name, Status: c.Status + restartNote(c, cl.Class == "restarting")}
 	switch {
 	case cl.Class == "failed":
 		p.Sev, p.Kind = attentionErr, cl.Label
@@ -318,6 +318,19 @@ func problemOf(c engine.ContainerInfo) (containerProblem, bool) {
 		return p, false
 	}
 	return p, true
+}
+
+// restartNote appends the engine's restart count when it was read. A known zero
+// is only worth saying for a container that is restarting right now; an unknown
+// count says nothing.
+func restartNote(c engine.ContainerInfo, restarting bool) string {
+	if c.RestartCount == nil || (*c.RestartCount == 0 && !restarting) {
+		return ""
+	}
+	if *c.RestartCount == 1 {
+		return " · restarted 1 time"
+	}
+	return fmt.Sprintf(" · restarted %d times", *c.RestartCount)
 }
 
 // recentAttempt is one row of the dashboard's recent section.
@@ -382,6 +395,24 @@ func (h *Handler) readAttention(r *http.Request) attentionSnapshot {
 	if h.agent != nil {
 		snap.Containers, err = h.agent.Engine().ListContainers(r.Context())
 		in.ContainersUnavailable = err != nil
+		// A restart count costs one inspect per container, so read it only for the
+		// containers that are restarting right now (the cache cap bounds the rest).
+		var looping []int
+		for i, c := range snap.Containers {
+			if classifyContainer(c).Class == "restarting" {
+				looping = append(looping, i)
+			}
+		}
+		if len(looping) > 0 {
+			subset := make([]engine.ContainerInfo, len(looping))
+			for j, i := range looping {
+				subset[j] = snap.Containers[i]
+			}
+			engine.AttachRestartCounts(r.Context(), h.agent.Engine(), subset)
+			for j, i := range looping {
+				snap.Containers[i].RestartCount = subset[j].RestartCount
+			}
+		}
 		snap.Images, err = h.agent.Engine().ListImages(r.Context())
 		in.ImagesUnavailable = err != nil
 	}

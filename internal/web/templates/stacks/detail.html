@@ -35,6 +35,7 @@
   </div>
   <div class="ui-statusline" id="stack-statusline" role="group" aria-label="Stack status">
     <span class="stack-state" id="stack-state">{{template "ui/stack-state" .State}}</span>
+    {{with .Deployed}}{{if .Show}}<span class="ui-statusline-sep" aria-hidden="true">·</span><span class="ui-deployed ui-deployed-{{.State}}" id="stack-deployed" data-deployed="{{.State}}" tabindex="0" title="{{.Detail}}" aria-label="{{.Label}}. {{.Detail}}">{{if eq .State "unknown"}}{{template "ui/badge" (dict "Tone" "unknown" "Label" .Label)}}{{else}}{{.Label}}{{end}}</span>{{if .Ahead}}<span class="ui-statusline-sep" aria-hidden="true">·</span>{{if and (not $.Secrets.Scopes) $.EngineAlignment.Blocked}}<span id="stack-ahead" class="ui-deployed-ahead">{{.Ahead}}</span>{{else}}<a href="#plan-result" id="stack-ahead" class="ui-deployed-ahead" data-open-plan title="The source is ahead of what was deployed. Plan shows what a deploy would change.">{{.Ahead}}</a>{{end}}{{end}}{{end}}{{end}}
     {{with .LastAttempt}}<span class="ui-statusline-sep" aria-hidden="true">·</span><span>last {{.Action}}</span> {{template "ui/badge" (dict "Tone" .Tone "Label" .Label "Plain" true)}} <a href="/stacks/{{$name}}/attempts">Attempts</a>{{end}}
   </div>
 
@@ -354,6 +355,14 @@
     <p id="plan-stale" class="ui-notice ui-notice-warning" role="status" hidden>Inputs changed. Run Plan again before deploying.</p>
     <div id="plan-result" role="status" aria-live="polite"></div>
   </section>
+  <script>
+  document.addEventListener('click', (event) => {
+    const link = event.target.closest('[data-open-plan]');
+    if (!link) return;
+    event.preventDefault();
+    document.getElementById('plan-button').click();
+  });
+  </script>
   <script>
   // Panels start expanded; collapsing is presentation-only and never cancels
   // an operation or prevents updates inside the panel.

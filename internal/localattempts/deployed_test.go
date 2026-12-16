@@ -1,0 +1,57 @@
+package localattempts
+
+import (
+	"strings"
+	"testing"
+	"time"
+)
+
+var (
+	t0   = time.Date(2026, 1, 2, 3, 4, 5, 0, time.UTC)
+	revA = strings.Repeat("a", 64)
+	revB = strings.Repeat("b", 64)
+)
+
+func rec(action string, state State, rev string, age time.Duration) Record {
+	started := t0.Add(-age)
+	r := Record{ID: strings.Repeat("0", 32), Input: Input{Action: action, SourceRevision: rev}, State: state, StartedAt: started}
+	if state != Pending {
+		r.FinishedAt = started.Add(time.Second)
+	}
+	return r
+}
+
+func TestDeriveDeployed(t *testing.T) {
+	const pending = 15 * time.Minute
+	tests := []struct {
+		name    string
+		records []Record // newest first
+		state   DeployedState
+		rev     string
+	}{
+		{"no records", nil, DeployedNever, ""},
+		{"success advances", []Record{rec("deploy", ReturnedOK, revB, time.Hour), rec("deploy", ReturnedOK, revA, 2*time.Hour)}, DeployedRevision, revB},
+		{"failure keeps previous", []Record{rec("deploy", ReturnedError, revB, time.Hour), rec("deploy", ReturnedOK, revA, 2*time.Hour)}, DeployedRevision, revA},
+		{"failure only is never", []Record{rec("deploy", ReturnedError, revB, time.Hour)}, DeployedNever, ""},
+		{"unknown does not advance", []Record{rec("deploy", Unknown, revB, time.Hour), rec("deploy", ReturnedOK, revA, 2*time.Hour)}, DeployedUnknown, ""},
+		{"stale pending is unknown", []Record{rec("deploy", Pending, revB, time.Hour), rec("deploy", ReturnedOK, revA, 2*time.Hour)}, DeployedUnknown, ""},
+		{"recent pending is in progress", []Record{rec("deploy", Pending, revB, time.Minute), rec("deploy", ReturnedOK, revA, 2*time.Hour)}, DeployedRevision, revA},
+		{"later success resolves unknown", []Record{rec("deploy", ReturnedOK, revB, time.Hour), rec("deploy", Unknown, revA, 2*time.Hour)}, DeployedRevision, revB},
+		{"success without a retained revision is unknown", []Record{rec("deploy", ReturnedOK, "", time.Hour), rec("deploy", ReturnedOK, revA, 2*time.Hour)}, DeployedUnknown, ""},
+		{"other actions are ignored", []Record{rec("restart", Unknown, "", time.Minute), rec("stop", ReturnedOK, "", time.Minute), rec("deploy", ReturnedOK, revA, time.Hour)}, DeployedRevision, revA},
+		{"teardown removes", []Record{rec("teardown", ReturnedOK, "", time.Hour), rec("deploy", ReturnedOK, revA, 2*time.Hour)}, DeployedRemoved, ""},
+		{"down unknown is unknown", []Record{rec("down", Unknown, "", time.Hour), rec("deploy", ReturnedOK, revA, 2*time.Hour)}, DeployedUnknown, ""},
+		{"failed teardown keeps marker", []Record{rec("teardown", ReturnedError, "", time.Hour), rec("deploy", ReturnedOK, revA, 2*time.Hour)}, DeployedRevision, revA},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			got := DeriveDeployed(tc.records, t0, pending)
+			if got.State != tc.state || got.Revision != tc.rev {
+				t.Fatalf("got %+v, want state %s revision %q", got, tc.state, tc.rev)
+			}
+			if got.State == DeployedUnknown && got.Reason == "" {
+				t.Fatal("unknown must explain itself")
+			}
+		})
+	}
+}

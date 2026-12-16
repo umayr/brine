@@ -49,6 +49,7 @@ func (h *stackHandler) observeLocalAttempt(ctx context.Context, r *http.Request,
 	if stack.Git != nil {
 		source = "git"
 	}
+	revision := h.deployRevision(ctx, stack, action)
 	// Length-delimited JSON prevents ambiguous concatenations; the stack scope
 	// prevents correlation of the same endpoint across different stacks.
 	encoded, err := json.Marshal([]string{"brine/local-attempt-target/v1", stack.Name, runner.Engine, runner.Socket})
@@ -61,11 +62,21 @@ func (h *stackHandler) observeLocalAttempt(ctx context.Context, r *http.Request,
 		store: attempts,
 		input: localattempts.Input{
 			Stack: stack.Name, Actor: actor, Source: source, Action: action,
-			TargetDigest: hex.EncodeToString(digest[:]), InputsTag: checkedTag,
+			TargetDigest: hex.EncodeToString(digest[:]), InputsTag: checkedTag, SourceRevision: revision,
 			RegisteredAt: stack.CreatedAt, SourceUpdatedAt: stack.UpdatedAt,
 		},
 	}
 	return dill.WithLifecycleObserver(ctx, observer), observer, nil
+}
+
+// deployRevision names the retained source revision only for a workspace
+// deploy, looked up before launch while the caller holds stack admission. It is
+// never derived later from the result or from the running containers.
+func (h *stackHandler) deployRevision(ctx context.Context, stack *store.Stack, action string) string {
+	if action != "deploy" || stack == nil || stack.Git != nil || h.sourceRevision == nil {
+		return ""
+	}
+	return h.sourceRevision(ctx, stack)
 }
 
 // Started records reaching the launch boundary, not admission by Dill.

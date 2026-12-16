@@ -39,7 +39,7 @@ test('container inventory loading, empty, request failure and retry', async ({ p
   await page.route('**/web/containers', async route => {
     if (++requests === 1) {
       await pending;
-      return route.fulfill({ status: 200, contentType: 'text/html', body: '<tr><td colspan="9">No containers found.</td></tr>' });
+      return route.fulfill({ status: 200, contentType: 'text/html', body: '<tr><td colspan="10">No containers found.</td></tr>' });
     }
     if (requests === 2) return route.abort();
     return route.continue();

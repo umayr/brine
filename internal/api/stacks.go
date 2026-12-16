@@ -33,6 +33,7 @@ type stackHandler struct {
 	deployTimeout     time.Duration
 	observeSourceSave SourceSaveObserver
 	localAttempts     *localattempts.Store
+	sourceRevision    func(context.Context, *store.Stack) string
 }
 
 func (h *stackHandler) beginSourceSave(r *http.Request) (func(http.ResponseWriter, string), func()) {

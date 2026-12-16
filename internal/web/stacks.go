@@ -183,8 +183,13 @@ func (h *Handler) stackDetailWithVariableError(w http.ResponseWriter, r *http.Re
 			}
 		}
 	}
+	var deployed deployedRevision
+	if auth.CookieAuthenticated(r) {
+		deployed = h.deployedRevision(r.Context(), stack)
+	}
 	h.render(w, r, "stacks/detail.html", &stackDetailData{
 		State:                h.observeStack(r, name),
+		Deployed:             deployed,
 		LastAttempt:          lastAttempt,
 		StagingEnabled:       h.stagingStore != nil,
 		LocalAttemptsEnabled: h.localAttempts != nil && auth.CookieAuthenticated(r),
@@ -598,6 +603,9 @@ func (h *Handler) stackContainers(w http.ResponseWriter, r *http.Request) {
 	}
 	if len(containers) > groupedContainersThreshold {
 		h.labelServices(r, containers)
+	}
+	if h.agent != nil && h.agent.Engine() != nil {
+		engine.AttachRestartCounts(r.Context(), h.agent.Engine(), containers)
 	}
 	summary := summarizeStack(name, containers, true)
 	view := stackContainersView{Name: name, Summary: summary, Rows: problemViewsFirst(summary.Containers)}
