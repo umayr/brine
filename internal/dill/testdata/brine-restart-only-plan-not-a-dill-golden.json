@@ -1,0 +1,22 @@
+{
+  "changes": [
+    {
+      "service": "web",
+      "kind": "restart",
+      "diffs": [
+        {
+          "field": "reason",
+          "before": "",
+          "after": "dependency db replacement"
+        }
+      ]
+    }
+  ],
+  "summary": {
+    "create": 0,
+    "recreate": 0,
+    "restart": 1,
+    "remove": 0,
+    "noop": 0
+  }
+}
