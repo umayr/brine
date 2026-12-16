@@ -202,6 +202,22 @@ type InfisicalSelector struct {
 
 type FileSelector struct{ Source string }
 
+// provider is the SecretSource contract: one configured connection of one
+// kind. It stays unexported, and transports are injectable only by package
+// tests. Every built-in implementation must hold these invariants, which
+// contract_test.go checks through Registry:
+//
+//   - capabilities reports the configured connection's kind.
+//   - A canceled context yields ErrCanceled, an exceeded deadline ErrDeadline.
+//   - A value larger than MaxValueBytes yields ErrTooLarge.
+//   - Every error is an Error, so it carries no endpoint URL, file path,
+//     credential or secret value, and no plaintext accompanies it.
+//   - A Value cannot be marshaled to JSON.
+//   - A selector of another kind yields ErrInvalidSelector.
+//   - An unknown connection name yields ErrDenied.
+//
+// Where the secure file reader is unavailable, acquisition that needs a file
+// fails closed with ErrUnavailable before any request is sent.
 type provider interface {
 	capabilities() Capabilities
 	acquire(context.Context, Selector) (Value, error)
