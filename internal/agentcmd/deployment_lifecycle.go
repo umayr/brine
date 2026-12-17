@@ -76,7 +76,7 @@ func (h *applyEndpoint) serveLifecycle(w http.ResponseWriter, r *http.Request, a
 	case h.slot <- struct{}{}:
 		defer func() { <-h.slot }()
 	default:
-		refuseNotAdmitted(w, 409, "BUSY")
+		http.Error(w, "deployment busy", 409)
 		return
 	}
 	id := fields["requestId"]

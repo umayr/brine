@@ -114,7 +114,7 @@ func TestApplyCodedRefusalsAreNotAdmitted(t *testing.T) {
 		wantRefusal(t, post(path, id, "update"), "NOT_ELIGIBLE")
 		noTrace(id)
 		h.slot <- struct{}{}
-		wantRefusal(t, post(path, id, "create"), "BUSY")
+		wantUncoded(t, post(path, id, "create"))
 		<-h.slot
 		noTrace(id)
 		// Failure after the review passed is no longer provably pre-admission.
@@ -149,12 +149,17 @@ func TestApplyCodedRefusalsAreNotAdmitted(t *testing.T) {
 }
 
 func TestLifecycleCodedRefusalsAreNotAdmitted(t *testing.T) {
+	for _, action := range []string{"start", "stop", "restart"} {
+		t.Run(action, func(t *testing.T) { lifecycleRefusals(t, action) })
+	}
+}
+
+func lifecycleRefusals(t *testing.T, action string) {
 	history, e := openDeploymentHistory(historyDirectory(t), operation.Digest("target"))
 	if e != nil {
 		t.Fatal(e)
 	}
 	defer history.dir.Close()
-	const action = "stop"
 	previous, id := strings.Repeat("1", 32), strings.Repeat("2", 32)
 	owned := []operation.ManagedResource{{Kind: "container", Name: "demo-web", ID: strings.Repeat("a", 64)}, {Kind: "network", Name: "demo", ID: strings.Repeat("b", 64)}}
 	history.reserve(deploymentRecord{deploymentStatus: deploymentStatus{RequestID: previous, Stack: "demo", State: "pending", Effects: "unknown"}, Mode: "create", StageID: previous, Manifest: strings.Repeat("a", 64)}, "")
@@ -203,7 +208,7 @@ func TestLifecycleCodedRefusalsAreNotAdmitted(t *testing.T) {
 	check()
 	previewErr = nil
 	endpoint.slot <- struct{}{}
-	wantRefusal(t, post(id, previous), "BUSY")
+	wantUncoded(t, post(id, previous))
 	<-endpoint.slot
 	check()
 	// Wrong prior request and other pre-checks are not coded.
@@ -273,8 +278,11 @@ func TestRemoveCodedRefusalsAreNotAdmitted(t *testing.T) {
 	check()
 	previewErr = nil
 	endpoint.slot <- struct{}{}
-	wantRefusal(t, post("demo", previous), "BUSY")
+	wantUncoded(t, post("demo", previous))
 	<-endpoint.slot
+	check()
+	// A prior request ID that is not the stack's current one is a stale review.
+	wantRefusal(t, post("demo", strings.Repeat("9", 32)), "STALE_REVIEW")
 	check()
 	// An unmanaged stack is not eligible for removal.
 	wantRefusal(t, post("other", previous), "NOT_ELIGIBLE")
@@ -289,4 +297,125 @@ func TestRemoveCodedRefusalsAreNotAdmitted(t *testing.T) {
 		t.Fatal(w.Code, w.Body.String())
 	}
 	check()
+}
+
+// A same-ID retry must never be told "nothing was started" while the slot is
+// busy: the first request may be admitted, finished or still running detached.
+func TestBusyIsNeverCodedForSameRequestID(t *testing.T) {
+	history, err := openDeploymentHistory(historyDirectory(t), operation.Digest("busy engine"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer history.dir.Close()
+	stage, manifest := strings.Repeat("1", 32), strings.Repeat("4", 64)
+	selection := "sha256:" + strings.Repeat("a", 64)
+	id := strings.Repeat("3", 32)
+	entered, release := make(chan struct{}), make(chan struct{})
+	h := &applyEndpoint{
+		previewEndpoint: previewEndpoint{
+			stages: stageGate(func(_ context.Context, _, _ string, use func(string) error) error {
+				return use("/stages/sample/main.pkl")
+			}),
+			preview: func(context.Context, string, string) (preflight.Result, error) {
+				return preflight.Result{Target: &preflight.Target{}, SelectionDigest: &selection, Resources: []preflight.Resource{{Presence: "absent"}}}, nil
+			},
+		},
+		history: history,
+		apply: func(_ context.Context, _, stack, _, request, _ string, _ operation.ManagedExpectation) (deploymentStatus, []operation.ManagedResource) {
+			close(entered)
+			<-release
+			return deploymentStatus{RequestID: request, Stack: stack, State: "succeeded", Effects: "complete", OperationID: "op_" + request}, nil
+		},
+		slot: make(chan struct{}, 1),
+	}
+	routes := authenticatedHTTPS(nil, nil, nil, h, "synthetic-monitor", "tok", httpsDeployGrants{"apply": true})
+	post := func() *httptest.ResponseRecorder {
+		doc := fmt.Sprintf(`{"stageId":%q,"manifestSha256":%q,"stack":"demo","selectionDigest":%q,"requestId":%q,"confirm":"create"}`, stage, manifest, selection, id)
+		r := httptest.NewRequest("POST", "https://agent/v1/deploy/apply", strings.NewReader(doc))
+		r.Header.Set("Authorization", "Bearer tok")
+		r.Header.Set("Content-Type", "application/json")
+		w := httptest.NewRecorder()
+		routes.ServeHTTP(w, r)
+		return w
+	}
+	done := make(chan *httptest.ResponseRecorder, 1)
+	go func() { done <- post() }()
+	<-entered
+	// Same ID in flight and holding the slot.
+	wantUncoded(t, post())
+	close(release)
+	if w := <-done; w.Code != 200 {
+		t.Fatal(w.Code, w.Body.String())
+	}
+	// Same ID already recorded while the slot is also full.
+	h.slot <- struct{}{}
+	wantUncoded(t, post())
+	<-h.slot
+}
+
+func TestCheckedApplyCodedRefusalsAreNotAdmitted(t *testing.T) {
+	history, e := openDeploymentHistory(historyDirectory(t), operation.Digest("target"))
+	if e != nil {
+		t.Fatal(e)
+	}
+	defer history.dir.Close()
+	previous, id := strings.Repeat("1", 32), strings.Repeat("2", 32)
+	stage, manifest := strings.Repeat("3", 32), strings.Repeat("4", 64)
+	owned := []operation.ManagedResource{{Kind: "container", Name: "demo-web", ID: strings.Repeat("a", 64)}, {Kind: "network", Name: "demo", ID: strings.Repeat("b", 64)}}
+	history.reserve(deploymentRecord{deploymentStatus: deploymentStatus{RequestID: previous, Stack: "demo", State: "pending", Effects: "unknown"}, Mode: "create", StageID: previous, Manifest: strings.Repeat("a", 64)}, "")
+	if e = history.finish(deploymentStatus{RequestID: previous, Stack: "demo", State: "succeeded", Effects: "complete", OperationID: "op_" + previous}, owned); e != nil {
+		t.Fatal(e)
+	}
+	selection := "sha256:" + strings.Repeat("c", 64)
+	live := selection
+	resources := []preflight.Resource{}
+	for _, r := range owned {
+		resources = append(resources, preflight.Resource{Kind: r.Kind, Name: r.Name, Identity: r.ID, IdentityKind: "immutable-id", Presence: "present"})
+	}
+	var previewErr error
+	applies := 0
+	endpoint := &applyEndpoint{
+		previewEndpoint: previewEndpoint{
+			stages: stageGate(func(_ context.Context, _, _ string, f func(string) error) error { return f("/stage/main.pkl") }),
+			preview: func(context.Context, string, string) (preflight.Result, error) {
+				return preflight.Result{Target: &preflight.Target{}, SelectionDigest: &live, Resources: resources}, previewErr
+			},
+		},
+		history: history, slot: make(chan struct{}, 1),
+		apply: func(_ context.Context, _, stack, _, request, _ string, _ operation.ManagedExpectation) (deploymentStatus, []operation.ManagedResource) {
+			applies++
+			return deploymentStatus{RequestID: request, Stack: stack, State: "succeeded", Effects: "complete", OperationID: "op_" + request}, nil
+		},
+	}
+	handler := authenticatedHTTPS(nil, nil, nil, endpoint, "monitor", "deployer", httpsDeployGrants{"checked-apply": true})
+	post := func(prior, confirm string) *httptest.ResponseRecorder {
+		body := fmt.Sprintf(`{"stageId":%q,"manifestSha256":%q,"stack":"demo","selectionDigest":%q,"requestId":%q,"confirm":%q,"priorRequestId":%q}`, stage, manifest, selection, id, confirm, prior)
+		r := httptest.NewRequest("POST", "https://target/v1/deploy/checked-apply", strings.NewReader(body))
+		r.Header.Set("Authorization", "Bearer deployer")
+		r.Header.Set("Content-Type", "application/json")
+		r.Header.Set(journalHeader, history.journal)
+		w := httptest.NewRecorder()
+		handler.ServeHTTP(w, r)
+		return w
+	}
+	check := func() {
+		t.Helper()
+		if _, exists := history.status(id); exists || applies != 0 {
+			t.Fatal("refusal recorded a row or reached the executor")
+		}
+	}
+	live = "sha256:" + strings.Repeat("d", 64)
+	wantRefusal(t, post(previous, "update"), "STALE_REVIEW")
+	check()
+	live, previewErr = selection, errors.New("synthetic")
+	wantRefusal(t, post(previous, "update"), "REVIEW_UNAVAILABLE")
+	check()
+	previewErr = nil
+	wantRefusal(t, post(strings.Repeat("9", 32), "update"), "STALE_REVIEW")
+	check()
+	// A recorded request ID is ambiguous: uncoded.
+	if w := post(previous, "update"); w.Code != 200 || applies != 1 {
+		t.Fatal(w.Code, w.Body.String())
+	}
+	wantUncoded(t, post(previous, "update"))
 }

@@ -10,7 +10,6 @@ import (
 // nothing started and nothing was recorded for that ID. Every other non-200
 // reply stays uncoded and clients must treat it as unknown.
 var refusalMessages = map[string]string{
-	"BUSY":               "another deployment operation is in progress",
 	"STALE_REVIEW":       "the reviewed selection no longer matches the target",
 	"REVIEW_UNAVAILABLE": "the review could not be reproduced before admission",
 	"NOT_ELIGIBLE":       "the stack is not eligible for this operation",

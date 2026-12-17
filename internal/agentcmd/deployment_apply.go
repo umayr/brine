@@ -237,7 +237,7 @@ func (h *applyEndpoint) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	case h.slot <- struct{}{}:
 		defer func() { <-h.slot }()
 	default:
-		refuseNotAdmitted(w, 409, "BUSY")
+		http.Error(w, "deployment busy", 409)
 		return
 	}
 	id, stack := fields["requestId"], fields["stack"]
@@ -253,6 +253,12 @@ func (h *applyEndpoint) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	stage, manifest, preview := fields["stageId"], fields["manifestSha256"], h.preview
 	if remove && mode == "update" && previous.RequestID == fields["priorRequestId"] {
 		mode, stage, manifest, preview = "remove", previous.StageID, previous.Manifest, h.down
+	}
+	// A prior request ID that is no longer the stack's current one means the
+	// review was taken against an older state. Both checks precede reservation.
+	if checked && previous.RequestID != fields["priorRequestId"] || remove && mode == "update" && previous.RequestID != fields["priorRequestId"] {
+		refuseNotAdmitted(w, 409, "STALE_REVIEW")
+		return
 	}
 	if preview == nil || mode != fields["confirm"] || (checked && previous.RequestID != fields["priorRequestId"]) {
 		refuseNotAdmitted(w, 409, "NOT_ELIGIBLE")
