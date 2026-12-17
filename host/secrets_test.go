@@ -9,8 +9,10 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/umayr/dill/host"
+	"github.com/umayr/dill/internal/coordination"
 )
 
 // openHost opens a Host on new folders. The engine is not contacted.
@@ -162,4 +164,41 @@ func TestSecretRequirements(t *testing.T) {
 	refusedWith(t, err, host.ReasonInvalidConfig)
 	_, err = requirements("app", "broken.pkl")
 	refusedWith(t, err, host.ReasonEvaluationFailed)
+}
+
+// While something holds a stack's secrets lock, writing and removing are
+// refused at once and change nothing.
+func TestSecretWriteWhileLocked(t *testing.T) {
+	ctx := context.Background()
+	h, options := openHost(t)
+	grant := host.SecretGrant{Name: "db", UID: int64(os.Getuid()), GID: int64(os.Getgid()), Mode: 0o400}
+	if err := h.WriteSecret(ctx, "app", grant, []byte("first")); err != nil {
+		t.Fatal(err)
+	}
+	lockCtx, cancel := context.WithTimeout(ctx, 10*time.Second)
+	defer cancel()
+	state, err := coordination.Open(lockCtx, options.StateDir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer state.Close()
+	release, err := state.LockSecrets("app")
+	if err != nil {
+		t.Fatal(err)
+	}
+	refusedWith(t, h.WriteSecret(ctx, "app", grant, []byte("second")), host.ReasonStackBusy)
+	_, err = h.RemoveSecret(ctx, "app", "db")
+	refusedWith(t, err, host.ReasonStackBusy)
+	file := filepath.Join(options.SecretsDir, "app", "db")
+	if got, err := os.ReadFile(file); err != nil || string(got) != "first" {
+		t.Fatal("changed under the lock", err)
+	}
+	// Another stack is not held up.
+	if err := h.WriteSecret(ctx, "other", grant, []byte("x")); err != nil {
+		t.Fatal(err)
+	}
+	release()
+	if err := h.WriteSecret(ctx, "app", grant, []byte("second")); err != nil {
+		t.Fatal(err)
+	}
 }
