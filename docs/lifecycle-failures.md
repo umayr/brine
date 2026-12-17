@@ -39,6 +39,19 @@ cannot start, a service that never becomes ready, or, on Docker, a missing host
 device. Because it creates no named volume, it also misses a volume that its
 driver cannot create, which fails when `up` creates it.
 
+## Readiness waits
+
+`up` and `wait` fail at once, without waiting for `--timeout`, when a
+container is unhealthy, is crash-looping, or has exited and its restart policy
+will not start it again: `no` with any exit code, or `on-failure` with exit
+code 0 or a used-up retry limit. Run one-shot work as a job, or make its
+dependents wait on it with the `completed` condition. A container that exits
+after a readiness check has seen it running is not caught; a health check
+keeps it from counting as ready before then.
+`up` reads the exit of a service with a `completed` dependent instead of
+waiting for readiness. If it also has a `ready` or `healthy` dependent, it
+waits for readiness first and fails at once if the service exits before that.
+
 ## Job outcomes
 
 Dill reads a job's outcome from its retained container, so a job that exited

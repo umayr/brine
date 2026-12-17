@@ -537,6 +537,9 @@ func (p *PodmanEngine) IsReady(ctx context.Context, name string, hasHealthCheck 
 			return false, fmt.Errorf("%w: container %s is crash-looping (exit %d, %d restart(s))", ErrConditionFailed,
 				name, data.State.ExitCode, data.RestartCount)
 		}
+		if data.State != nil && data.HostConfig != nil && data.HostConfig.RestartPolicy != nil {
+			return false, exitedForGood(name, data.State.Status, data.HostConfig.RestartPolicy.Name, int(data.State.ExitCode))
+		}
 		return false, nil
 	}
 	if hasHealthCheck {

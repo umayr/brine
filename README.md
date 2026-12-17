@@ -575,6 +575,10 @@ it as crash-looping, even if retries remain; the engine keeps applying the
 policy to the container. A service that is observed ready before it first
 crashes is not reported by that command.
 
+A service that has exited and that its restart policy will not start again
+(`no`, or `on-failure` after a zero exit) also fails at once. See
+[readiness waits](docs/lifecycle-failures.md#readiness-waits).
+
 ### Jobs
 
 A job is a one-shot container declared in `DillConfig.jobs`. It runs from a
