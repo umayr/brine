@@ -323,7 +323,14 @@ func TestHostPlanUp(t *testing.T) {
 
 	// A crash-looping service moves between states by itself: the same plan,
 	// with the same digest, while it does. A change to it is one too.
-	write("loop.pkl", "amends \"main.pkl\"\nconfig { services { [\"loop\"] { image = \""+image+"\"; pullPolicy = \"missing\"; command = List(\"sh\", \"-c\", \"sleep 1; exit 1\"); restart = \"always\" } } }\n")
+	// Podman has no unpublished ports.
+	unpublished := "new { target = 81 }"
+	if env.engine == "podman" {
+		unpublished = ""
+	}
+	write("loop.pkl", "amends \"main.pkl\"\nconfig { networks { new Network { name = \"back\" } }; services { [\"loop\"] { image = \""+image+"\"; pullPolicy = \"missing\"; command = List(\"sh\", \"-c\", \"sleep 1; exit 1\"); restart = \"always\"; "+
+		"ports { new { published = 0; target = 80 }; new { published = 0; target = 53; protocol = \"udp\" }; "+unpublished+" }; networks = new Listing { new NetworkAttachment { network = \"back\"; aliases { \"looper\" } } } } } }\n")
+	t.Cleanup(func() { _, _ = runEngineRaw(t, env.engine, "network", "rm", stack+"_back") })
 	write("mended.pkl", "amends \"loop.pkl\"\nconfig { services { [\"loop\"] { command = List(\"sleep\", \"300\") } } }\n")
 	looping := request()
 	looping.Recipe.Entrypoint = "loop.pkl"

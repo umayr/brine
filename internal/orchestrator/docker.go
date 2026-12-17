@@ -690,24 +690,7 @@ func (d *DockerEngine) InspectConfig(ctx context.Context, name string) (*LiveCon
 		}
 	}
 
-	// Ports: nat.PortMap → []config.PortBinding.
-	var ports []config.PortBinding
-	for containerPort, bindings := range info.NetworkSettings.Ports {
-		target := containerPort.Port()
-		proto := containerPort.Proto()
-		if len(bindings) == 0 {
-			ports = append(ports, config.PortBinding{Target: target, Protocol: proto})
-			continue
-		}
-		for _, b := range bindings {
-			ports = append(ports, config.PortBinding{
-				HostIP:    b.HostIP,
-				Published: b.HostPort,
-				Target:    target,
-				Protocol:  proto,
-			})
-		}
-	}
+	ports := dockerPorts(info.HostConfig.NetworkMode, info.HostConfig.PortBindings, info.Config.ExposedPorts)
 
 	var networks []string
 	networksKnown := info.NetworkSettings.Networks != nil
@@ -743,6 +726,7 @@ func (d *DockerEngine) InspectConfig(ctx context.Context, name string) (*LiveCon
 		}
 		volumes = append(volumes, vm)
 	}
+	sortMounts(volumes)
 
 	// Labels: strip dill.* system labels.
 	userLabels := make(map[string]string)
@@ -911,13 +895,18 @@ func (d *DockerEngine) ServiceStatus(ctx context.Context, name string) (*Contain
 	if len(c.Names) > 0 {
 		cname = strings.TrimPrefix(c.Names[0], "/")
 	}
+	startedAt := ""
+	if inspected.ContainerJSONBase != nil && inspected.State != nil {
+		startedAt = inspected.State.StartedAt
+	}
 	return &ContainerStatus{
-		Name:   cname,
-		ID:     id,
-		State:  c.State,
-		Status: c.Status,
-		Image:  c.Image,
-		Ports:  ports,
+		StartedAt: startedAt,
+		Name:      cname,
+		ID:        id,
+		State:     c.State,
+		Status:    c.Status,
+		Image:     c.Image,
+		Ports:     ports,
 	}, nil
 }
 

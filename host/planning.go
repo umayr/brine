@@ -464,16 +464,13 @@ func changes(cfg *config.DillConfig, stack string, p *plan.Plan, found observed)
 }
 
 // stopped reports a container up would start. One the engine is about to
-// restart is not: Docker calls that restarting, and Podman calls it stopped,
-// where one a user stopped ends up exited.
+// restart is not, see [orchestrator.RestartPending].
 func stopped(c liveState) bool {
-	switch c.State {
-	case "", "running", "restarting":
-		return false
-	case "stopped":
-		return c.Live == nil || c.Live.RestartPolicy == "" || c.Live.RestartPolicy == "no"
+	policy := ""
+	if c.Live != nil {
+		policy = c.Live.RestartPolicy
 	}
-	return true
+	return c.State != "" && c.State != "running" && !orchestrator.RestartPending(c.State, policy)
 }
 
 // ranToCompletion reports a one-shot service that up leaves as it is: another
