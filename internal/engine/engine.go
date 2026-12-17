@@ -23,6 +23,9 @@ type ContainerInfo struct {
 	RestartCount *uint64             `json:"restart_count,omitempty"`
 	Networks     []NetworkAttachment `json:"-"` // nil when unavailable
 	Mounts       []MountAttachment   `json:"-"` // nil when unavailable
+	Created      time.Time           `json:"-"` // zero when unavailable
+	// ImageID is the full ID of the image the container was made from.
+	ImageID string `json:"-"`
 }
 
 type NetworkAttachment struct {
@@ -36,7 +39,9 @@ type MountAttachment struct {
 
 // ImageInfo holds information about a local image.
 type ImageInfo struct {
-	ID      string    `json:"id"`
+	ID string `json:"id"`
+	// FullID is the whole image ID; ID is shortened for display.
+	FullID  string    `json:"-"`
 	Tags    []string  `json:"tags"`
 	Size    int64     `json:"size"`
 	Created time.Time `json:"created"`
