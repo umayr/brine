@@ -3,8 +3,8 @@
 // would change, applies exactly that, and keeps a journal that answers what
 // happened after the caller, or this process, has gone away.
 //
-// This version declares the API only. Every operation returns
-// [ErrNotImplemented].
+// The implementation is arriving in parts. [Open], [Host.Status], [Host.Fence]
+// and [Host.Acknowledge] work; other operations return [ErrNotImplemented].
 //
 // # Review, then apply
 //
@@ -54,8 +54,11 @@
 // An operation ends as succeeded, declined, cancelled, failed or unknown, see
 // [Outcome]. An unknown outcome blocks its stack with [ReasonStackBlocked]
 // until someone inspects the target and calls [Host.Acknowledge]. Dill never
-// retries or replays an operation by itself. An operation found still recorded
-// as running, with its lock free, was interrupted and is reported as unknown.
+// retries or replays an operation by itself.
+//
+// An operation whose process ended is interrupted. If it had reached its first
+// change it is reported as unknown; before that, nothing was changed and it is
+// reported as declined. Both carry [ReasonInterrupted].
 //
 // # Cancelling
 //
