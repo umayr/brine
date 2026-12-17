@@ -12,6 +12,8 @@ type dashboardData struct {
 	StacksUnavailable     bool
 	ContainersUnavailable bool
 	ImagesUnavailable     bool
+	// HostsOn is whether the owner sees paired hosts, whose counts load apart.
+	HostsOn bool
 }
 
 type dashboardStats struct {
@@ -51,5 +53,6 @@ func (h *Handler) dashboard(w http.ResponseWriter, r *http.Request) {
 			data.Stats.Running++
 		}
 	}
+	data.HostsOn = h.fleetOn(r)
 	h.render(w, r, "dashboard.html", &data)
 }

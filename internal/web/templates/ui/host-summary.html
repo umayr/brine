@@ -1,0 +1,5 @@
+{{/* ui/host-summary: three links with counts for a host. Data: web.hostSummary. A dash is a count that was not read. */ -}}
+{{define "ui/host-summary"}}<a class="hosts-summary-link" href="/containers?host={{.ID}}"><span class="ui-meta-l">Containers</span><span{{if not .ContainersKnown}} title="Not read"{{end}}>{{.Containers}}</span></a>
+<a class="hosts-summary-link" href="/images?host={{.ID}}"><span class="ui-meta-l">Images</span><span{{if not .ImagesKnown}} title="Not read"{{end}}>{{.Images}}</span></a>
+<a class="hosts-summary-link" href="/resources?host={{.ID}}"><span class="ui-meta-l">Networks &amp; volumes</span><span{{if not .ResKnown}} title="Not read"{{end}}>{{.Resources}}</span></a>
+{{with .Note}}<p class="hosts-note-line hosts-summary-note" role="status">{{.}}</p>{{end}}{{end}}

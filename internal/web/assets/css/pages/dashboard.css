@@ -5,6 +5,7 @@
 .dash-summary a { color: var(--text-muted); }
 .dash-summary a:hover { color: var(--text-default); text-decoration: underline; }
 .dash-summary b { color: var(--text-default); font-weight: var(--font-weight-semibold); }
+.dash-hosts { color: var(--text-dim); }
 .dash-unavailable { color: var(--status-unknown); }
 .dash-note { margin: var(--space-1-5) 0 var(--space-8); color: var(--text-dim); font-size: var(--font-size-sm); }
 .dash section { margin-bottom: var(--space-8); }

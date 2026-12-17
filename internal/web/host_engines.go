@@ -2,6 +2,7 @@ package web
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"sync"
 	"time"
@@ -39,10 +40,6 @@ const (
 	textUnknown = "Access unknown"
 )
 
-func textReadOnly(host string) string {
-	return host + "'s agent is read-only. To allow changes, open Hosts → " + host + " → Edit and run the new command with deploy access."
-}
-
 // hostEngines maps a host to its container engine, remembers what it last
 // read, and builds the group each host shows.
 type hostEngines struct {
@@ -52,22 +49,50 @@ type hostEngines struct {
 	open    func(id string) engine.Engine
 
 	mu     sync.Mutex
-	last   map[string]*hostRead
-	known  map[string]string // the engine ID last seen for a host
-	flight map[string]*readCall
+	last   map[string]*hostRead // by host and kind
+	known  map[string]string    // the engine ID last seen for a host
+	flight map[string]*readCall // by host and kind
 }
+
+// What a host can be asked to list. Each is read on its own, once at a time.
+const (
+	kindContainers = "containers"
+	kindImages     = "images"
+	kindResources  = "resources"
+)
+
+var inventoryKinds = []string{kindContainers, kindImages, kindResources}
+
+// kindNoun is what a kind is called where it is said that it can't be read.
+var kindNoun = map[string]string{kindContainers: "Containers", kindImages: "Images", kindResources: "Networks & volumes"}
+
+func flightKey(id, kind string) string { return id + "/" + kind }
 
 // hostRead is the last read that worked, by Brine's clock.
 type hostRead struct {
-	rows []engine.ContainerInfo
-	at   time.Time
+	val any
+	at  time.Time
 }
 
 type readCall struct {
 	done chan struct{}
-	rows []engine.ContainerInfo
+	val  any
 	err  error
 }
+
+// imagesRead is what an image read gives: the images, and whether the
+// containers that use them could be read too.
+type imagesRead struct {
+	images     []engine.ImageInfo
+	containers []engine.ContainerInfo
+	usedByDown bool
+}
+
+// recentRead is how fresh a list of containers must be to be used again by the
+// read that needs it for something else, instead of asking the host twice.
+const recentRead = 2 * time.Second
+
+var errUnreadable = errors.New("the host did not give this inventory")
 
 func newHostEngines(dir hosts.Directory) *hostEngines {
 	return &hostEngines{
@@ -82,67 +107,84 @@ func newHostEngines(dir hosts.Directory) *hostEngines {
 // Engine is the host's engine.
 func (e *hostEngines) Engine(id string) engine.Engine { return e.open(id) }
 
-// hostAccess is what Brine last heard of a host's access.
-type hostAccess struct {
-	Known    bool
-	Deploy   bool
-	ReadOnly bool
+// read lists one kind of a host's inventory, once at a time for each host and
+// kind. A read that arrives while another is running shares its answer. The
+// read ends after the timeout whatever the caller does.
+func (e *hostEngines) read(ctx context.Context, id, kind string) (any, error) {
+	return e.readWithin(ctx, id, kind, 0)
 }
 
-func accessOf(host hosts.Host) hostAccess {
-	switch host.Description.GetAccess() {
-	case agentapi.Access_ACCESS_DEPLOY:
-		return hostAccess{Known: true, Deploy: true}
-	case agentapi.Access_ACCESS_READ_ONLY:
-		return hostAccess{Known: true, ReadOnly: true}
-	}
-	return hostAccess{}
-}
-
-// changeRefusal is why Brine will not send a change to this host, or "" if it
-// will. It is only what Brine last heard: the agent's answer decides.
-func changeRefusal(host hosts.Host) string {
-	switch a := accessOf(host); {
-	case a.ReadOnly:
-		return textReadOnly(host.Name)
-	case !a.Known:
-		return textUnknown
-	}
-	return ""
-}
-
-// read lists a host's containers, once at a time for each host. A read that
-// arrives while another is running shares its answer. The read ends after the
-// timeout whatever the caller does.
-func (e *hostEngines) read(ctx context.Context, id string) ([]engine.ContainerInfo, error) {
+// readWithin is read, except that a result newer than age is used as it is. The
+// check for one and for a read in flight are made together, so a read that ends
+// in between cannot cause a second one.
+func (e *hostEngines) readWithin(ctx context.Context, id, kind string, age time.Duration) (any, error) {
+	key := flightKey(id, kind)
 	e.mu.Lock()
-	call, running := e.flight[id]
+	if last := e.last[key]; age > 0 && last != nil && e.now().Sub(last.at) < age {
+		val := last.val
+		e.mu.Unlock()
+		return val, nil
+	}
+	call, running := e.flight[key]
 	if !running {
 		call = &readCall{done: make(chan struct{})}
-		e.flight[id] = call
-		go e.run(id, call)
+		e.flight[key] = call
+		go e.run(id, kind, call)
 	}
 	e.mu.Unlock()
 	select {
 	case <-call.done:
-		return call.rows, call.err
+		return call.val, call.err
 	case <-ctx.Done():
 		return nil, ctx.Err()
 	}
 }
 
-func (e *hostEngines) run(id string, call *readCall) {
+func (e *hostEngines) run(id, kind string, call *readCall) {
 	ctx, cancel := context.WithTimeout(context.Background(), e.timeout)
 	defer cancel()
-	rows, err := e.open(id).ListContainers(ctx)
+	val, err := e.fetch(ctx, id, kind)
 	e.mu.Lock()
 	if err == nil {
-		e.last[id] = &hostRead{rows: rows, at: e.now()}
+		e.last[flightKey(id, kind)] = &hostRead{val: val, at: e.now()}
 	}
-	delete(e.flight, id)
+	delete(e.flight, flightKey(id, kind))
 	e.mu.Unlock()
-	call.rows, call.err = rows, err
+	call.val, call.err = val, err
 	close(call.done)
+}
+
+func (e *hostEngines) fetch(ctx context.Context, id, kind string) (any, error) {
+	eng := e.open(id)
+	switch kind {
+	case kindImages:
+		images, err := eng.ListImages(ctx)
+		if err != nil {
+			return nil, err
+		}
+		out := imagesRead{images: images}
+		// Who uses an image is the containers' list, shared with that page's reads.
+		if rows, err := e.readWithin(ctx, id, kindContainers, recentRead); err == nil {
+			out.containers = rows.([]engine.ContainerInfo)
+		} else {
+			out.usedByDown = true
+		}
+		return out, nil
+	case kindResources:
+		if !engine.Offers[engine.ResourceInventoryReader](eng) {
+			return nil, errUnreadable
+		}
+		inv := eng.(engine.ResourceInventoryReader).ReadResourceInventory(ctx)
+		if inv.Networks == nil && inv.Volumes == nil {
+			// Neither list came, so this is a failed read, not an empty one.
+			if ctx.Err() != nil {
+				return nil, ctx.Err()
+			}
+			return nil, errUnreadable
+		}
+		return inv, nil
+	}
+	return eng.ListContainers(ctx)
 }
 
 // groupRowView is a container in a group, with what its buttons may do.
@@ -164,12 +206,17 @@ type rowAction struct {
 	Icon        string
 }
 
-// hostGroup is what one host shows on the Containers page.
+// hostGroup is what one host shows on the Containers, Images or Networks &
+// volumes page.
 type hostGroup struct {
 	ID, Name   string
 	Local      bool
+	Kind       string // containers, images or resources
+	Noun       string // what the page lists: "Containers"
 	State      string
 	Rows       []groupRowView
+	Images     imageRowsData // the images page's rows
+	Resources  engine.ResourceInventory
 	Count      string // "—" when the host cannot be counted
 	ReadAt     hostStamp
 	HasReadAt  bool
@@ -185,18 +232,35 @@ type hostGroup struct {
 	Timeout    int
 }
 
+// Label is what the group lists, for its messages.
+func (g hostGroup) Label() string {
+	if g.Noun == "" {
+		return kindNoun[kindContainers]
+	}
+	return g.Noun
+}
+
+// URL is where the group reads itself.
+func (g hostGroup) URL() string {
+	u := "/web/host-groups/" + g.ID
+	if g.Kind != "" && g.Kind != kindContainers {
+		u += "?kind=" + g.Kind
+	}
+	return u
+}
+
 // skeleton is a group before its first read.
-func (e *hostEngines) skeleton(host hosts.Host) hostGroup {
-	return hostGroup{ID: host.ID, Name: host.Name, State: groupLoading, Count: "—", Poll: true, Timeout: int(e.timeout / time.Second)}
+func (e *hostEngines) skeleton(host hosts.Host, kind string) hostGroup {
+	return hostGroup{ID: host.ID, Name: host.Name, Kind: kind, Noun: kindNoun[kind], State: groupLoading, Count: "—", Poll: true, Timeout: int(e.timeout / time.Second)}
 }
 
-func localSkeleton() hostGroup {
-	return hostGroup{ID: localGroupID, Name: "This host", Local: true, State: groupLoading, Count: "—", Poll: true}
+func localSkeleton(kind string) hostGroup {
+	return hostGroup{ID: localGroupID, Name: "This host", Kind: kind, Noun: kindNoun[kind], Local: true, State: groupLoading, Count: "—", Poll: true}
 }
 
-// group reads one paired host and says what to show.
-func (e *hostEngines) group(ctx context.Context, host hosts.Host) hostGroup {
-	g := hostGroup{ID: host.ID, Name: host.Name, Count: "—", Timeout: int(e.timeout / time.Second)}
+// groupOf reads one kind of a paired host's inventory and says what to show.
+func (e *hostEngines) groupOf(ctx context.Context, host hosts.Host, kind string) hostGroup {
+	g := hostGroup{ID: host.ID, Name: host.Name, Kind: kind, Noun: kindNoun[kind], Count: "—", Timeout: int(e.timeout / time.Second)}
 	g.LastSeen, g.HasSeen = hostStampOf(host.LastSeen)
 	access := accessOf(host)
 	g.ReadOnly = access.ReadOnly
@@ -220,7 +284,9 @@ func (e *hostEngines) group(ctx context.Context, host hosts.Host) hostGroup {
 		e.known[host.ID] = engineID
 	}
 	if changed {
-		delete(e.last, host.ID)
+		for _, k := range inventoryKinds {
+			delete(e.last, flightKey(host.ID, k))
+		}
 	}
 	e.mu.Unlock()
 	if changed {
@@ -228,15 +294,14 @@ func (e *hostEngines) group(ctx context.Context, host hosts.Host) hostGroup {
 		return g
 	}
 
-	rows, err := e.read(ctx, host.ID)
+	val, err := e.read(ctx, host.ID, kind)
 	if err != nil {
 		e.mu.Lock()
-		last := e.last[host.ID]
+		last := e.last[flightKey(host.ID, kind)]
 		e.mu.Unlock()
 		if last != nil {
 			g.State = groupStale
-			g.Rows = e.rows(host, last.rows, why)
-			g.Count = fmt.Sprint(len(g.Rows))
+			e.fill(&g, host, last.val, why)
 			g.ReadAt, g.HasReadAt = hostStampOf(last.at)
 			g.StaleSince = last.at.Local().Format("15:04")
 			return g
@@ -246,16 +311,41 @@ func (e *hostEngines) group(ctx context.Context, host hosts.Host) hostGroup {
 			g.State = groupTimeout
 		case agentapi.ReasonOf(err) == agentapi.ReasonEngineUnavailable:
 			g.State = groupUnavailable
+		case errors.Is(err, errUnreadable):
+			g.State = groupFailed
 		default:
 			g.State, g.Message = groupFailed, err.Error() // fixed words, never the agent's own text
 		}
 		return g
 	}
 	g.State = groupRows
-	g.Rows = e.rows(host, problemsFirst(rows), why)
-	g.Count = fmt.Sprint(len(g.Rows))
+	e.fill(&g, host, val, why)
 	g.ReadAt, g.HasReadAt = hostStampOf(e.now())
 	return g
+}
+
+// fill puts what was read into the group.
+func (e *hostEngines) fill(g *hostGroup, host hosts.Host, val any, why string) {
+	switch v := val.(type) {
+	case []engine.ContainerInfo:
+		g.Rows = e.rows(host, problemsFirst(v), why)
+		g.Count = fmt.Sprint(len(g.Rows))
+	case imagesRead:
+		g.Images = imageRowsData{Images: imageUsers(v.images, v.containers), UsedByUnavailable: v.usedByDown, Host: host.ID, HostName: host.Name, Remote: true, Why: why}
+		g.Count = fmt.Sprint(len(v.images))
+	case engine.ResourceInventory:
+		g.Resources = v
+		g.Count = resourceCount(v)
+	}
+}
+
+// resourceCount is networks and volumes together, or unknown when either list
+// could not be read.
+func resourceCount(inv engine.ResourceInventory) string {
+	if inv.Networks == nil || inv.Volumes == nil {
+		return "—"
+	}
+	return fmt.Sprint(len(inv.Networks) + len(inv.Volumes))
 }
 
 // rows turns a host's containers into what a group shows.
@@ -325,24 +415,48 @@ func localRow(c engine.ContainerInfo) groupRowView {
 	return row
 }
 
-// localGroup reads this host's engine as the list always has.
-func (h *Handler) localGroup(ctx context.Context) hostGroup {
-	g := hostGroup{ID: localGroupID, Name: "This host", Local: true, Count: "—"}
+// localGroupOf reads this host's engine for one kind of inventory.
+func (h *Handler) localGroupOf(ctx context.Context, kind string) hostGroup {
+	g := hostGroup{ID: localGroupID, Name: "This host", Local: true, Kind: kind, Noun: kindNoun[kind], Count: "—"}
 	if h.agent == nil {
 		g.State = groupUnavailable
 		return g
 	}
-	rows, err := h.agent.Engine().ListContainers(ctx)
-	if err != nil {
-		g.State, g.Message = groupFailed, "This host's engine could not be read."
-		return g
+	eng := h.agent.Engine()
+	switch kind {
+	case kindImages:
+		images, err := eng.ListImages(ctx)
+		if err != nil {
+			g.State, g.Message = groupFailed, "This host's engine could not be read."
+			return g
+		}
+		containers, cerr := eng.ListContainers(ctx)
+		g.Images = imageRowsData{Images: imageUsers(images, containers), UsedByUnavailable: cerr != nil}
+		g.Count = fmt.Sprint(len(images))
+	case kindResources:
+		if !engine.Offers[engine.ResourceInventoryReader](eng) {
+			g.State, g.Message = groupFailed, "This host's engine does not report networks and volumes."
+			return g
+		}
+		inv := eng.(engine.ResourceInventoryReader).ReadResourceInventory(ctx)
+		if inv.Networks == nil && inv.Volumes == nil {
+			g.State, g.Message = groupFailed, "This host's engine could not be read."
+			return g
+		}
+		g.Resources, g.Count = inv, resourceCount(inv)
+	default:
+		rows, err := eng.ListContainers(ctx)
+		if err != nil {
+			g.State, g.Message = groupFailed, "This host's engine could not be read."
+			return g
+		}
+		engine.AttachRestartCounts(ctx, eng, rows)
+		for _, c := range problemsFirst(rows) {
+			g.Rows = append(g.Rows, localRow(c))
+		}
+		g.Count = fmt.Sprint(len(g.Rows))
 	}
-	engine.AttachRestartCounts(ctx, h.agent.Engine(), rows)
 	g.State = groupRows
-	for _, c := range problemsFirst(rows) {
-		g.Rows = append(g.Rows, localRow(c))
-	}
-	g.Count = fmt.Sprint(len(g.Rows))
 	g.ReadAt, g.HasReadAt = hostStampOf(time.Now())
 	return g
 }

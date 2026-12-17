@@ -37,6 +37,12 @@
     </div>
   </div>
 
+  <nav class="hosts-summary" id="host-summary" aria-label="What {{$h.Name}} holds" hx-get="/web/hosts/{{$h.ID}}/summary" hx-trigger="load" hx-swap="innerHTML">
+    <span class="hosts-summary-link"><span class="ui-meta-l">Containers</span><span title="Reading">—</span></span>
+    <span class="hosts-summary-link"><span class="ui-meta-l">Images</span><span title="Reading">—</span></span>
+    <span class="hosts-summary-link"><span class="ui-meta-l">Networks &amp; volumes</span><span title="Reading">—</span></span>
+  </nav>
+
   <div class="ui-tabs hosts-tabs">
     <span class="hosts-tabs-title">Metrics</span>
     <div class="ui-tabs-tools">

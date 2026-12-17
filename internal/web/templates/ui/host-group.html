@@ -1,7 +1,7 @@
 {{/* ui/host-group: one host's containers on the Containers page. Data: web.hostGroup.
      The section reads itself again (outerHTML) and is replaced by the same markup. */ -}}
 {{define "ui/host-group"}}<section class="ui-host-group" id="hg-{{.ID}}" data-host-group="{{.ID}}" data-host-state="{{.State}}" aria-labelledby="hg-{{.ID}}-name"
-  hx-get="/web/host-groups/{{.ID}}" hx-trigger="{{if .Poll}}load, {{end}}{{if .Reload}}load delay:1s, {{end}}inventory-refresh" hx-swap="outerHTML" hx-sync="this:drop"{{if eq .State "loading"}} aria-busy="true"{{end}}>
+  hx-get="{{.URL}}" hx-trigger="{{if .Poll}}load, {{end}}{{if .Reload}}load delay:1s, {{end}}inventory-refresh" hx-swap="outerHTML" hx-sync="this:drop"{{if eq .State "loading"}} aria-busy="true"{{end}}>
   <header class="ui-host-group-head">
     <h2 id="hg-{{.ID}}-name" class="ui-host-group-name">{{.Name}}</h2>
     {{if eq .State "disconnected"}}{{template "ui/badge" (dict "Tone" "unknown" "Label" "Disconnected")}}
@@ -19,9 +19,9 @@
   <div class="ui-host-group-body" role="status"><span class="sr-only">Reading {{.Name}}…</span>
     <span class="ui-skeleton ui-host-group-skeleton"></span><span class="ui-skeleton ui-host-group-skeleton"></span><span class="ui-skeleton ui-host-group-skeleton"></span></div>
   {{else if eq .State "disconnected"}}
-  <p class="ui-host-group-state" role="status">{{.Name}} is disconnected · {{if .HasSeen}}last seen <time data-relative datetime="{{.LastSeen.ISO}}">{{.LastSeen.Exact}}</time><span class="exact-time" hidden>{{.LastSeen.Exact}}</span>{{else}}{{.Message}}{{end}}. Containers can't be read.</p>
+  <p class="ui-host-group-state" role="status">{{.Name}} is disconnected · {{if .HasSeen}}last seen <time data-relative datetime="{{.LastSeen.ISO}}">{{.LastSeen.Exact}}</time><span class="exact-time" hidden>{{.LastSeen.Exact}}</span>{{else}}{{.Message}}{{end}}. {{.Label}} can't be read.</p>
   {{else if eq .State "unavailable"}}
-  <div class="ui-host-group-state" role="status"><p>{{if .Local}}This host's container engine isn't available.{{else}}{{.Name}}'s container engine isn't answering.{{end}} Containers can't be read.</p>{{template "ui/host-group-retry" .}}</div>
+  <div class="ui-host-group-state" role="status"><p>{{if .Local}}This host's container engine isn't available.{{else}}{{.Name}}'s container engine isn't answering.{{end}} {{.Label}} can't be read.</p>{{template "ui/host-group-retry" .}}</div>
   {{else if eq .State "timeout"}}
   <div class="ui-host-group-state" role="status"><p>{{.Name}} didn't answer in {{.Timeout}} s.</p>{{template "ui/host-group-retry" .}}</div>
   {{else if eq .State "changed"}}
@@ -31,6 +31,9 @@
   {{else}}
   {{if eq .State "stale"}}<p class="ui-host-group-note" role="status">Not updated since {{.StaleSince}}. {{.Name}} did not answer the latest read, so these may be out of date. {{template "ui/host-group-retry" .}}</p>{{end}}
   <div class="ui-host-group-body{{if eq .State "stale"}} ui-host-group-dim{{end}}">
+  {{if eq .Kind "images"}}{{template "ui/host-group-images" .}}
+  {{else if eq .Kind "resources"}}{{template "ui/host-group-resources" .}}
+  {{else}}
   {{if .Rows}}
   <table class="ui-table ui-table-cards inv-table" aria-labelledby="hg-{{.ID}}-name">
     <thead>
@@ -52,9 +55,10 @@
   {{else}}<p class="ui-host-group-state">No containers on {{.Name}}.</p>{{end}}
   </div>
   {{end}}
+  {{end}}
 </section>{{end}}
 
-{{define "ui/host-group-retry"}}<button type="button" class="ui-button ui-button-outline ui-button-sm" hx-get="/web/host-groups/{{.ID}}" hx-target="#hg-{{.ID}}" hx-swap="outerHTML" hx-sync="#hg-{{.ID}}:drop">Retry</button>{{end}}
+{{define "ui/host-group-retry"}}<button type="button" class="ui-button ui-button-outline ui-button-sm" hx-get="{{.URL}}" hx-target="#hg-{{.ID}}" hx-swap="outerHTML" hx-sync="#hg-{{.ID}}:drop">Retry</button>{{end}}
 
 {{/* ui/host-group-row: one container. Data: web.groupRowView. A button that is off has no request. */ -}}
 {{define "ui/host-group-row"}}{{$k := containerClass .ContainerInfo}}
@@ -83,4 +87,69 @@
     </span>
   </td>
 </tr>
+{{end}}
+
+{{/* ui/host-group-images: one host's images. Data: web.hostGroup. The same image on
+     several hosts is a row in each, with that host's size. */ -}}
+{{define "ui/host-group-images"}}{{$g := .}}{{$d := .Images}}
+  {{if $d.Images}}
+  <table class="ui-table ui-table-cards inv-table" aria-labelledby="hg-{{.ID}}-name">
+    <thead><tr><th>Image</th><th>Used by</th><th>Size</th><th>Created</th><th class="ui-cell-right"><span class="sr-only">Actions</span></th></tr></thead>
+    <tbody>{{range $d.Images}}{{$name := imageName .}}
+      <tr class="ui-row" id="img-{{$g.ID}}-{{.ID}}" data-row data-inventory-row data-name="{{$name}}">
+        <td class="ui-cell-name" id="img-{{$g.ID}}-{{.ID}}-label">
+          {{if .Tags}}{{index .Tags 0}}{{range $i, $tag := .Tags}}{{if $i}}<div class="ui-cell-sub">{{$tag}}</div>{{end}}{{end}}{{else}}<span class="ui-cell-muted">untagged</span>{{end}}
+          <div class="ui-cell-sub">{{.ID}}</div>
+        </td>
+        <td data-l="Used by">{{if $d.UsedByUnavailable}}<span class="ui-cell-muted" title="The containers could not be read, so this is not known">Unavailable</span>{{else if .UsedBy}}{{range $i, $who := .UsedBy}}{{if $i}}, {{end}}{{$who}}{{end}}{{else}}<span class="ui-cell-muted">unused</span>{{end}}</td>
+        <td class="ui-cell-muted ui-cell-num" data-l="">{{formatBytes .Size}}</td>
+        <td class="ui-cell-muted" data-l="Created">{{if .Created.IsZero}}<span title="Not reported">—</span>{{else}}<time data-relative datetime="{{.Created.Format "2006-01-02T15:04:05Z07:00"}}">{{.Created.UTC.Format "2006-01-02 15:04:05 UTC"}}</time><span class="exact-time" hidden>{{.Created.UTC.Format "2006-01-02 15:04:05 UTC"}}</span>{{end}}</td>
+        <td class="ui-cell-right ui-cell-act"><span class="ui-row-actions">
+          {{if $d.Remote}}{{if $d.Why}}<button type="button" class="ui-button ui-button-ghost ui-button-xs" aria-disabled="true" aria-describedby="img-{{$g.ID}}-{{.ID}}-why" title="{{$d.Why}}">Remove</button><span id="img-{{$g.ID}}-{{.ID}}-why" class="sr-only">{{$d.Why}}</span>
+          {{else}}<button type="button" class="ui-button ui-button-ghost ui-button-xs inv-danger" data-image-remove data-url="/web/hosts/{{$g.ID}}/images/{{.ID}}/remove" data-method="POST" data-label="{{$name}}" data-host="{{$g.Name}}" aria-describedby="img-{{$g.ID}}-{{.ID}}-label">Remove</button>{{end}}
+          {{else}}<button type="button" class="ui-button ui-button-ghost ui-button-xs inv-danger" data-image-remove data-url="/api/images/{{.ID}}" data-method="DELETE" data-label="{{$name}}" aria-describedby="img-{{$g.ID}}-{{.ID}}-label">Remove</button>{{end}}
+        </span></td>
+      </tr>{{end}}
+    </tbody>
+  </table>
+  {{else}}<p class="ui-host-group-state">No images on {{.Name}}.</p>{{end}}
+{{end}}
+
+{{/* ui/host-group-resources: one host's networks and volumes. A list the host did
+     not give is unavailable, which is not the same as empty. */ -}}
+{{define "ui/host-group-resources"}}{{$g := .}}{{$inv := .Resources}}
+  {{if not $inv.AttachmentsComplete}}<p class="ui-host-group-note" role="status">Container attachments may be incomplete.</p>{{end}}
+  <section class="ui-host-group-sub" aria-labelledby="hg-{{.ID}}-networks">
+    <h3 id="hg-{{.ID}}-networks" class="ui-host-group-subtitle">Networks{{if $inv.Networks}}<span class="ui-section-count">{{len $inv.Networks}}</span>{{end}}</h3>
+    {{if eq $inv.Networks nil}}<p class="ui-host-group-state" role="status">Network inventory unavailable.</p>
+    {{else if not $inv.Networks}}<p class="ui-host-group-state">No networks reported.</p>
+    {{else}}<table class="ui-table ui-table-cards inv-table" aria-labelledby="hg-{{.ID}}-networks">
+      <thead><tr><th scope="col">Network</th><th scope="col">Driver / scope</th><th scope="col">Subnets</th><th scope="col">Observed containers</th><th scope="col">Usage signal</th></tr></thead>
+      <tbody>{{range $inv.Networks}}
+        <tr class="ui-row" data-row data-inventory-row>
+          <th scope="row"><strong>{{.Name}}</strong><br><span class="ui-mono ui-cell-sub" title="{{.ID}}">{{shortID .ID}}</span></th>
+          <td class="ui-cell-muted" data-l="">{{if .Driver}}{{.Driver}}{{else}}Not reported{{end}} / {{if .Scope}}{{.Scope}}{{else}}Not reported{{end}}</td>
+          <td class="ui-cell-muted" data-l="Subnets">{{template "resource-observations" .Subnets}}</td>
+          <td class="ui-cell-muted" data-l="Containers">{{template "resource-observations" .Containers}}{{if not $inv.AttachmentsComplete}} <span class="ui-cell-sub">may be incomplete</span>{{end}}</td>
+          <td class="ui-cell-state">{{template "resource-usage" .UsageSignal}}</td>
+        </tr>{{end}}
+      </tbody>
+    </table>{{end}}
+  </section>
+  <section class="ui-host-group-sub" aria-labelledby="hg-{{.ID}}-volumes">
+    <h3 id="hg-{{.ID}}-volumes" class="ui-host-group-subtitle">Volumes{{if $inv.Volumes}}<span class="ui-section-count">{{len $inv.Volumes}}</span>{{end}}</h3>
+    {{if eq $inv.Volumes nil}}<p class="ui-host-group-state" role="status">Volume inventory unavailable.</p>
+    {{else if not $inv.Volumes}}<p class="ui-host-group-state">No volumes reported.</p>
+    {{else}}<table class="ui-table ui-table-cards inv-table" aria-labelledby="hg-{{.ID}}-volumes">
+      <thead><tr><th scope="col">Volume</th><th scope="col">Driver / scope</th><th scope="col">Observed containers</th><th scope="col">Usage signal</th></tr></thead>
+      <tbody>{{range $inv.Volumes}}
+        <tr class="ui-row" data-row data-inventory-row>
+          <th scope="row">{{.Name}}</th>
+          <td class="ui-cell-muted" data-l="">{{if .Driver}}{{.Driver}}{{else}}Not reported{{end}} / {{if .Scope}}{{.Scope}}{{else}}Not reported{{end}}</td>
+          <td class="ui-cell-muted" data-l="Containers">{{template "resource-observations" .Containers}}{{if not $inv.AttachmentsComplete}} <span class="ui-cell-sub">may be incomplete</span>{{end}}</td>
+          <td class="ui-cell-state">{{template "resource-usage" .UsageSignal}}</td>
+        </tr>{{end}}
+      </tbody>
+    </table>{{end}}
+  </section>
 {{end}}

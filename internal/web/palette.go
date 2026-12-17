@@ -95,6 +95,9 @@ func (h *Handler) palette(w http.ResponseWriter, r *http.Request) {
 		Containers:  []paletteContainer{},
 		Unavailable: []string{},
 	}
+	if h.fleetOn(r) {
+		out.Pages = append(out.Pages, h.hostPalette()...)
+	}
 
 	var containersErr error
 	type count struct{ running, total int }

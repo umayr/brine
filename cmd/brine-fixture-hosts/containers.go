@@ -137,6 +137,7 @@ func enableFixtureContainers(handler *web.Handler) (func(), *fixtureControl, err
 			return fail(fmt.Errorf("pair %s: %w", h.name, err))
 		}
 		control.engines[h.name], control.agents[h.name] = h.eng, agent
+		addInventory(h.name, h.eng)
 		if h.stop {
 			agent.Stop()
 		}
@@ -145,4 +146,52 @@ func enableFixtureContainers(handler *web.Handler) (func(), *fixtureControl, err
 	control.engines["slow"].SetListDelay(8 * time.Second)
 	handler.EnableHosts(lab.Manager(), lab.Manager())
 	return cleanup, control, nil
+}
+
+func img(tag string, mb int64) engine.ImageInfo {
+	return engine.ImageInfo{Tags: []string{tag}, Size: mb << 20, Created: time.Now().Add(-72 * time.Hour)}
+}
+
+// addInventory gives a host synthetic images, networks and volumes. The same
+// image is on several hosts, with a size of its own on each.
+func addInventory(name string, eng *hosttest.Engine) {
+	unused := true
+	used := false
+	switch name {
+	case "local":
+		eng.AddImage(img("caddy:2", 45))
+		eng.AddImage(img("nginx:1.27", 192))
+		eng.SetResources(engine.ResourceInventory{Networks: []engine.NetworkResource{{ID: "cccccccccccc1111", Name: "bridge", Driver: "bridge", Scope: "local", Subnets: []string{"172.17.0.0/16"}, Containers: []string{"local-proxy"}, UnusedCandidate: &used}}, Volumes: []engine.VolumeResource{{Name: "caddy-data", Driver: "local", Scope: "local", Containers: []string{"local-proxy"}, UnusedCandidate: &used}}, AttachmentsComplete: true})
+	case "alpha":
+		for _, i := range []engine.ImageInfo{img("nginx:1.27", 192), img("alpine:3.20", 8), img("grafana/grafana:11", 410)} {
+			eng.AddImage(i)
+		}
+		eng.SetResources(engine.ResourceInventory{
+			Networks: []engine.NetworkResource{
+				{ID: "aaaaaaaaaaaa1111", Name: "bridge", Driver: "bridge", Scope: "local", Subnets: []string{"172.17.0.0/16"}, Containers: []string{"web", "api"}, UnusedCandidate: &used},
+				{ID: "aaaaaaaaaaaa2222", Name: "observability", Driver: "bridge", Scope: "local", Subnets: []string{"172.20.0.0/16"}, Containers: []string{"grafana", "tempo"}, UnusedCandidate: &used},
+				{ID: "aaaaaaaaaaaa3333", Name: "leftover", Driver: "bridge", Scope: "local", Subnets: []string{}, Containers: []string{}, UnusedCandidate: &unused},
+			},
+			Volumes:             []engine.VolumeResource{{Name: "grafana-data", Driver: "local", Scope: "local", Containers: []string{"grafana"}, UnusedCandidate: &used}, {Name: "old-cache", Driver: "local", Scope: "local", Containers: []string{}, UnusedCandidate: &unused}},
+			AttachmentsComplete: true,
+		})
+	case "beta":
+		for _, i := range []engine.ImageInfo{img("nginx:1.27", 188), img("postgres:16", 430), img("redis:7", 117)} {
+			eng.AddImage(i)
+		}
+		// The volumes could not be read: unknown, not empty.
+		eng.SetResources(engine.ResourceInventory{
+			Networks: []engine.NetworkResource{{ID: "bbbbbbbbbbbb1111", Name: "bridge", Driver: "bridge", Scope: "local", Subnets: []string{"172.17.0.0/16"}, Containers: []string{"db", "queue"}, UnusedCandidate: &used}},
+		})
+	case "ephemeral":
+		eng.AddImage(img("alpine:3.20", 8))
+		eng.SetResources(engine.ResourceInventory{Networks: []engine.NetworkResource{}, Volumes: []engine.VolumeResource{}, AttachmentsComplete: true})
+	case "slow":
+		eng.AddImage(img("example/app:1", 55))
+	case "gone":
+		eng.AddImage(img("nginx:1.27", 192))
+	case unicodeHost:
+		eng.AddImage(img("alpine:3.20", 8))
+		eng.SetResources(engine.ResourceInventory{Networks: []engine.NetworkResource{}, Volumes: []engine.VolumeResource{}, AttachmentsComplete: false})
+	}
 }

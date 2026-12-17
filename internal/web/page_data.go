@@ -134,4 +134,16 @@ type imageListData struct {
 	pageData
 	// RegistryCredentials is whether the engine can pull with them.
 	RegistryCredentials bool
+	// Groups is empty unless hosts are paired; the page is then the plain list.
+	Groups      []hostGroup
+	HostChoices []hostChoice
+	// PullHosts is the Host select of the pull dialog, only when groups are on.
+	PullHosts []pullHost
+}
+
+// pullHost is a host the pull dialog offers. A host that cannot pull is listed
+// with the reason and is disabled.
+type pullHost struct {
+	ID, Name, Why string
+	Selected      bool
 }

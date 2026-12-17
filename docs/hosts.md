@@ -103,8 +103,33 @@ needs the owner's browser session and CSRF; API tokens and members are refused,
 and every change is audited as `container.start`, `container.stop` or
 `container.restart` with the host and container as its object.
 
-The API (`/api/...`) still covers this host only. Images, networks and volumes
-of other hosts are not shown yet.
+## Images, networks and volumes across hosts
+
+**Images** and **Networks & volumes** are grouped by host like Containers: this
+host first, `?host=` for one, one read at a time for each host, and the same
+states (disconnected, engine unavailable, timed out, stale, read-only). The same
+image on several hosts is a row in each group with that host's size. A list the
+host could not give is "unavailable", which is not the same as empty; "may be
+incomplete" marks container attachments the engine did not fully report. Unused
+candidates are hints only, and nothing here deletes a network or volume.
+
+**Pull** has a Host select. Hosts that are read-only, not connected or of unknown
+access are disabled with the reason, and the server refuses a forced request the
+same way. Private-registry credentials are for this host only and are never sent
+to another host. A pull whose stream breaks has an unknown result: Brine reads the
+images again and never retries. **Remove** on a host's image works the same way: it needs a confirmation, is
+refused early on read-only or unknown access, and an unknown result is read again
+and never retried. The pull and the remove need the owner's browser session and
+CSRF and are audited as `image.pull` and `image.remove` with the host.
+
+A host's page shows links with counts (containers running, stopped and unhealthy;
+images; networks and volumes), read once when the page opens. A dash means the
+host could not be read, not zero. The Dashboard counts include paired hosts, shows
+hosts that did not answer as "N hosts not answering", and Attention lists each host
+that is disconnected, has an unavailable engine or did not answer. The command
+palette lists Containers, Images and Networks & volumes for each host.
+
+The API (`/api/...`) still covers this host only.
 
 ## Remove a host
 

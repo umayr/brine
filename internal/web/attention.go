@@ -12,6 +12,7 @@ import (
 	"github.com/umayr/brine/internal/auth"
 	"github.com/umayr/brine/internal/backup"
 	"github.com/umayr/brine/internal/engine"
+	"github.com/umayr/brine/internal/hosts"
 	"github.com/umayr/brine/internal/localattempts"
 	"github.com/umayr/brine/internal/store"
 	"github.com/umayr/brine/internal/webhooks"
@@ -88,6 +89,9 @@ type attentionInput struct {
 	StacksUnavailable, ContainersUnavailable, ImagesUnavailable bool
 	Stacks                                                      []*store.Stack
 	Containers                                                  []engine.ContainerInfo
+
+	// Hosts are the paired hosts, for the owner only, as the directory knows them.
+	Hosts []hosts.Host
 
 	Attempts            []stackAttempt
 	AttemptsUnavailable bool
@@ -305,6 +309,7 @@ func buildAttention(in attentionInput) []attentionItem {
 	}
 
 	items = append(items, backupAttention(in)...)
+	items = append(items, hostAttention(in)...)
 
 	// Most severe first, then newest. Items without a reported time follow the dated
 	// ones of the same severity; ties keep a stable order.
@@ -453,6 +458,9 @@ func (h *Handler) readAttention(r *http.Request) attentionSnapshot {
 		snap.Containers = nil
 	}
 	in.Stacks, in.Containers = snap.Stacks, snap.Containers
+	if h.fleetOn(r) {
+		in.Hosts = h.hosts.dir.List()
+	}
 
 	if h.auth != nil && auth.CookieAuthenticated(r) {
 		if _, release, ok := h.auth.SessionContext(r); ok {

@@ -22,19 +22,29 @@ type templateSet struct {
 }
 
 var funcMap = template.FuncMap{
-	"dict":             dict,
-	"crumbs":           crumbs,
-	"icon":             icon,
-	"statebarSummary":  statebarSummary,
-	"formatBytes":      formatBytes,
-	"describePlanPort": describePlanPort,
-	"isPlanPort":       func(field string) bool { return strings.HasPrefix(field, "port.") },
-	"rawJSON":          rawJSON,
-	"shortID":          shortID,
-	"containerClass":   classifyContainer,
-	"containerHealth":  containerHealth,
-	"restartCount":     restartCount,
-	"toJSON":           toJSON,
+	"dict":              dict,
+	"crumbs":            crumbs,
+	"icon":              icon,
+	"statebarSummary":   statebarSummary,
+	"formatBytes":       formatBytes,
+	"describePlanPort":  describePlanPort,
+	"isPlanPort":        func(field string) bool { return strings.HasPrefix(field, "port.") },
+	"rawJSON":           rawJSON,
+	"shortID":           shortID,
+	"containerClass":    classifyContainer,
+	"containerHealth":   containerHealth,
+	"restartCount":      restartCount,
+	"toJSON":            toJSON,
+	"imageName":         imageName,
+	"hostsNotAnswering": hostsNotAnswering,
+}
+
+// imageName is what an image is called in a list: its first tag, else its ID.
+func imageName(img imageRow) string {
+	if len(img.Tags) > 0 {
+		return img.Tags[0]
+	}
+	return img.ID
 }
 
 func shortID(id string) string {
