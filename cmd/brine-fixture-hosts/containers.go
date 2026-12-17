@@ -172,7 +172,7 @@ func addInventory(name string, eng *hosttest.Engine) {
 				{ID: "aaaaaaaaaaaa2222", Name: "observability", Driver: "bridge", Scope: "local", Subnets: []string{"172.20.0.0/16"}, Containers: []string{"grafana", "tempo"}, UnusedCandidate: &used},
 				{ID: "aaaaaaaaaaaa3333", Name: "leftover", Driver: "bridge", Scope: "local", Subnets: []string{}, Containers: []string{}, UnusedCandidate: &unused},
 			},
-			Volumes: []engine.VolumeResource{{Name: "grafana-data", Driver: "local", Scope: "local", Containers: []string{"grafana"}, UnusedCandidate: &used}, {Name: "old-cache", Driver: "local", Scope: "local", Containers: []string{}, UnusedCandidate: &unused}},
+			Volumes:             []engine.VolumeResource{{Name: "grafana-data", Driver: "local", Scope: "local", Containers: []string{"grafana"}, UnusedCandidate: &used}, {Name: "old-cache", Driver: "local", Scope: "local", Containers: []string{}, UnusedCandidate: &unused}},
 			AttachmentsComplete: true,
 		})
 	case "beta":
