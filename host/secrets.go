@@ -74,14 +74,12 @@ func (h *Host) RemoveSecret(ctx context.Context, stack, name string) (removed bo
 }
 
 // SecretRequirements lists the files the services of a recipe need, sorted by
-// name. It takes no lock. It refuses one name granted with different ownership
-// or mode, with [ReasonInvalidConfig] (dill secrets says invalid_request), and
-// a recipe that names another stack.
+// name. It takes no lock. A recipe whose services are granted no secret needs
+// none, whatever the stack is called. Otherwise it refuses a stack name that
+// cannot have secret files and a recipe that names another stack, with
+// [ReasonInvalidRequest], and one secret granted with different ownership or
+// mode, with [ReasonInvalidConfig] (dill secrets says invalid_request).
 func (h *Host) SecretRequirements(ctx context.Context, stack string, recipe Recipe) ([]SecretGrant, error) {
-	invalid := &Error{Reason: ReasonInvalidRequest}
-	if _, err := h.secrets.Path(stack, "a"); err != nil {
-		return nil, invalid
-	}
 	evaluator, path, err := prepare(h.pkl, recipe)
 	if err != nil {
 		return nil, err
@@ -94,11 +92,19 @@ func (h *Host) SecretRequirements(ctx context.Context, stack string, recipe Reci
 		}
 		return nil, &Error{Reason: found.Reason, Detail: found.Detail, Diagnostics: found.Diagnostics}
 	}
+	needs := secretfiles.Requirements(cfg)
+	// A stack without secrets has no files, whatever it is called.
+	if len(needs) == 0 {
+		return []SecretGrant{}, nil
+	}
+	if _, err := h.secrets.Path(stack, "a"); err != nil {
+		return nil, &Error{Reason: ReasonInvalidRequest, Detail: "a stack with secrets is named with a lowercase letter followed by up to 62 lowercase letters, digits or '-'"}
+	}
 	if cfg.Name != "" && cfg.Name != stack {
 		return nil, &Error{Reason: ReasonInvalidRequest, Detail: "the recipe names another stack"}
 	}
 	grants := []SecretGrant{}
-	for _, need := range secretfiles.Requirements(cfg) {
+	for _, need := range needs {
 		if need.Conflict {
 			return nil, &Error{Reason: ReasonInvalidConfig, Detail: "secret " + need.Name + " is granted with different ownership or mode"}
 		}
@@ -108,11 +114,15 @@ func (h *Host) SecretRequirements(ctx context.Context, stack string, recipe Reci
 }
 
 // SecretStatus checks the file of each grant, in order. It evaluates nothing,
-// so it also serves a stack whose recipe is gone. Names must be unique. A file
+// so it also serves a stack whose recipe is gone. No grants is no files,
+// whatever the stack is called. Names must be unique. A file
 // that cannot be checked has [SecretUnavailable]; the others are still
 // reported.
 func (h *Host) SecretStatus(ctx context.Context, stack string, grants []SecretGrant) ([]SecretState, error) {
 	invalid := &Error{Reason: ReasonInvalidRequest}
+	if len(grants) == 0 {
+		return []SecretState{}, nil
+	}
 	// A name that is valid with any stack is valid; this checks the stack.
 	if _, err := h.secrets.Path(stack, "a"); err != nil {
 		return nil, invalid

@@ -93,8 +93,11 @@ func TestSecretWriteStatusRemove(t *testing.T) {
 	}
 	_, err = h.SecretStatus(ctx, "app", []host.SecretGrant{grant, grant})
 	refusedWith(t, err, host.ReasonInvalidRequest)
-	_, err = h.SecretStatus(ctx, "App", nil)
+	_, err = h.SecretStatus(ctx, "App", []host.SecretGrant{grant})
 	refusedWith(t, err, host.ReasonInvalidRequest)
+	if got, err := h.SecretStatus(ctx, "Media_2", nil); err != nil || got == nil || len(got) != 0 {
+		t.Fatal(got, err)
+	}
 
 	if removed, err := h.RemoveSecret(ctx, "app", "db"); err != nil || !removed {
 		t.Fatal(removed, err)
@@ -144,7 +147,10 @@ func TestSecretRequirements(t *testing.T) {
 	conflict := strings.Replace(stack, "  services {\n", `  services {
     ["other"] { image = "busybox"; secrets { new { name = "db"; target = "/run/secrets/db" } } }
 `, 1)
-	root := project(t, map[string]string{"main.pkl": amends + stack, "conflict.pkl": amends + conflict, "broken.pkl": amends + "config { name = 1 }"})
+	const plain = `config { name = "app"; engine = "docker"; services { ["web"] { image = "busybox" } } }`
+	// Declared but granted to no service.
+	const ungranted = `config { name = "app"; engine = "docker"; secrets { new { name = "db" } }; services { ["web"] { image = "busybox" } } }`
+	root := project(t, map[string]string{"main.pkl": amends + stack, "conflict.pkl": amends + conflict, "broken.pkl": amends + "config { name = 1 }", "plain.pkl": amends + plain, "ungranted.pkl": amends + ungranted})
 	requirements := func(name, file string) ([]host.SecretGrant, error) {
 		entrypoint, err := filepath.Rel("/", filepath.Join(root, file))
 		if err != nil {
@@ -156,6 +162,16 @@ func TestSecretRequirements(t *testing.T) {
 	if err != nil || len(got) != 2 || got[0].Name != "db" || got[0].UID != 10 || got[0].GID != 11 || got[0].Mode != 0o440 || got[1].Name != "zz" {
 		t.Fatal(got, err)
 	}
+	// Without secrets neither the stack's name nor the recipe's matters.
+	for _, file := range []string{"plain.pkl", "ungranted.pkl"} {
+		for _, name := range []string{"app", "Media_2", "7days", "another"} {
+			if got, err := requirements(name, file); err != nil || got == nil || len(got) != 0 {
+				t.Fatal(file, name, got, err)
+			}
+		}
+	}
+	_, err = requirements("Media_2", "main.pkl")
+	refusedWith(t, err, host.ReasonInvalidRequest)
 	_, err = requirements("another", "main.pkl")
 	refusedWith(t, err, host.ReasonInvalidRequest)
 	_, err = requirements("App", "main.pkl")
