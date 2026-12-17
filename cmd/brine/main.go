@@ -10,6 +10,7 @@ import (
 	"os"
 	"os/signal"
 	"path/filepath"
+	"regexp"
 	"strings"
 	"syscall"
 	"time"
@@ -23,6 +24,7 @@ import (
 	"github.com/umayr/brine/internal/dill"
 	"github.com/umayr/brine/internal/engine"
 	"github.com/umayr/brine/internal/git"
+	"github.com/umayr/brine/internal/hosts"
 	"github.com/umayr/brine/internal/localattempts"
 	"github.com/umayr/brine/internal/recoverymail"
 	"github.com/umayr/brine/internal/secretbindings"
@@ -62,6 +64,9 @@ func effectiveEngineHost(cfg *config.Config) string {
 }
 
 func run() error {
+	if len(os.Args) > 1 && os.Args[1] == "agent" {
+		return runAgent(os.Args[2:])
+	}
 	if err := rejectRetiredFlags(os.Args[1:]); err != nil {
 		return err
 	}
@@ -82,6 +87,8 @@ func run() error {
 	flag.StringVar(&cfg.SecretsDir, "secrets-dir", cfg.SecretsDir, "directory on this host where Dill reads secret files")
 	initBrokerState := flag.Bool("init-broker-state", false, "explicitly initialize a NEW data-dir/broker-state directory and exit; never recover/reset used state")
 	flag.BoolVar(&cfg.Dev, "dev", false, "dev mode: serve templates and static files from the repository (run from repo root)")
+	flag.BoolVar(&cfg.AgentsEnabled, "agents-enabled", false, "let other hosts connect to this Brine with their own agent")
+	flag.StringVar(&cfg.AgentImage, "agent-image", "", "Brine image that other hosts run as their agent (default: this version's published image)")
 	flag.BoolVar(&cfg.RemoteEnabled, "remote-enabled", false, "enable authenticated remote read-only UI")
 	flag.StringVar(&cfg.RemoteRegistryDir, "remote-registry-dir", "", "absolute private remote registry directory")
 	flag.StringVar(&cfg.RemoteDeployCredentials, "remote-deploy-credentials", "", "absolute private external target-bound deployment credential index")
@@ -315,7 +322,36 @@ func run() error {
 
 	srv := server.New(cfg, ag, st, rs, gr, authn)
 	srv.Version = version
+	if cfg.AgentsEnabled {
+		paired, err := openHosts(cfg)
+		if err != nil {
+			return err
+		}
+		defer paired.Close()
+		// Agents' connections outlive HTTP shutdown unless they are closed.
+		defer context.AfterFunc(ctx, paired.Close)()
+		srv.AcceptAgents(paired)
+	}
 	return srv.Run(ctx)
+}
+
+var releaseVersion = regexp.MustCompile(`^v[0-9]+\.[0-9]+\.[0-9]+$`)
+
+// openHosts opens the paired hosts. They are kept below the data directory, so
+// that Brine's backups include them and the key that agents know Brine by.
+func openHosts(cfg *config.Config) (*hosts.Manager, error) {
+	image := cfg.AgentImage
+	if image == "" {
+		if !releaseVersion.MatchString(version) {
+			return nil, fmt.Errorf("Brine %s is not a release, so it has no published image for other hosts; set --agent-image", version)
+		}
+		image = "ghcr.io/umayr/brine:" + version
+	}
+	paired, err := hosts.Open(filepath.Join(cfg.DataDir, "hosts"), image, log.Printf)
+	if err != nil {
+		return nil, fmt.Errorf("open paired hosts: %w", err)
+	}
+	return paired, nil
 }
 
 // openSecretState keeps known-secret restrictions even if strict mode is later

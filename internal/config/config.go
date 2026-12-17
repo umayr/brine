@@ -32,6 +32,11 @@ type Config struct {
 	LocalAttemptHistoryDir string // explicitly provisioned private Linux local attempt evidence
 
 	// Remote read-only access is opt-in; paths must be operator-controlled.
+	// AgentsEnabled lets other hosts connect with their own agent. AgentImage is
+	// the image they run; empty means the published image of this version.
+	AgentsEnabled bool
+	AgentImage    string
+
 	RemoteEnabled           bool
 	RemoteRegistryDir       string
 	RemoteDeployCredentials string
@@ -96,6 +101,10 @@ func Default() *Config {
 	}
 }
 
+// imageReference allows only characters that need no quoting in a shell,
+// because the image becomes part of a command that the owner runs.
+var imageReference = regexp.MustCompile(`^([a-z0-9][A-Za-z0-9._:/@-]*)?$`)
+
 // Validate rejects ambiguous binds and prevents unauthenticated non-loopback serving.
 func (c *Config) Validate() error {
 	if !audit.ValidateMax(c.AuditMaxBytes) {
@@ -103,6 +112,12 @@ func (c *Config) Validate() error {
 	}
 	if c.AuditDir != "" && (!filepath.IsAbs(c.AuditDir) || filepath.Clean(c.AuditDir) != c.AuditDir || strings.ContainsAny(c.AuditDir, "\x00\r\n")) {
 		return fmt.Errorf("audit directory must be a clean absolute path")
+	}
+	if c.AgentsEnabled && c.NoAuth {
+		return fmt.Errorf("connecting other hosts requires authentication")
+	}
+	if !imageReference.MatchString(c.AgentImage) {
+		return fmt.Errorf("agent image must be an image reference such as ghcr.io/umayr/brine:v1.2.3")
 	}
 	if err := c.validateLocalAttemptHistory(); err != nil {
 		return err
