@@ -5,12 +5,12 @@ import (
 	"fmt"
 	"sort"
 
-	nettypes "github.com/containers/common/libnetwork/types"
 	"github.com/containers/podman/v5/pkg/bindings"
 	podmannetwork "github.com/containers/podman/v5/pkg/bindings/network"
-	dockertypes "github.com/docker/docker/api/types"
+	dockertypes "github.com/docker/docker/api/types/network"
 	"github.com/docker/docker/client"
 	"github.com/umayr/dill/internal/config"
+	nettypes "go.podman.io/common/libnetwork/types"
 )
 
 // NetworkAttachment is one live attachment of a container to an engine network.
@@ -89,7 +89,7 @@ func declaredNetwork(ctx context.Context, e networkAPI, stack string, r config.R
 }
 
 func (d *DockerEngine) inspectDeclaredNetwork(ctx context.Context, name string) (*networkEvidence, error) {
-	n, err := d.cli.NetworkInspect(ctx, name, dockertypes.NetworkInspectOptions{})
+	n, err := d.cli.NetworkInspect(ctx, name, dockertypes.InspectOptions{})
 	if client.IsErrNotFound(err) {
 		return nil, nil
 	}
@@ -100,7 +100,7 @@ func (d *DockerEngine) inspectDeclaredNetwork(ctx context.Context, name string) 
 }
 
 func (d *DockerEngine) createDeclaredNetwork(ctx context.Context, name string, labels map[string]string, internal bool) error {
-	_, err := d.cli.NetworkCreate(ctx, name, dockertypes.NetworkCreate{Driver: "bridge", Internal: internal, Labels: labels})
+	_, err := d.cli.NetworkCreate(ctx, name, dockertypes.CreateOptions{Driver: "bridge", Internal: internal, Labels: labels})
 	return err
 }
 

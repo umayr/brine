@@ -2,7 +2,7 @@
 set -euo pipefail
 
 instance="${LIMA_INSTANCE:-dill-podman}"
-go_version="${GO_VERSION:-1.25.0}"
+go_version="${GO_VERSION:-1.26.0}"
 podman_socket="${PODMAN_SOCKET:-unix:///tmp/dill-podman-${USER:-user}.sock}"
 repo="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 

@@ -9,7 +9,7 @@ import (
 	"testing"
 	"time"
 
-	nettypes "github.com/containers/common/libnetwork/types"
+	nettypes "go.podman.io/common/libnetwork/types"
 )
 
 func TestPreviewResourceStableWireParity(t *testing.T) {
