@@ -50,6 +50,7 @@ class DiagnosticMarker extends GutterMarker {
     const el = document.createElement('span');
     el.className = 'cm-brine-diag-mark';
     el.textContent = '!';
+    el.setAttribute('aria-hidden', 'true');
     el.title = 'Dill reported a problem on this line';
     return el;
   }
