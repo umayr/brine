@@ -83,7 +83,7 @@ func (h *Handler) hostImagePull(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	for _, f := range []string{"registry", "registry_user", "registry_password"} {
-		if r.PostForm.Has(f) || r.URL.Query().Has(f) {
+		if r.PostForm.Get(f) != "" || r.URL.Query().Has(f) {
 			h.alertRefuse(w, http.StatusBadRequest, "error", "Registry credentials are for this host only. They are not sent to "+host.Name+".")
 			return
 		}

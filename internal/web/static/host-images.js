@@ -9,9 +9,7 @@
   const select = document.getElementById('pull-host');
   function target() {
     const remote = select && select.value !== 'local';
-    form.setAttribute('hx-post', remote ? `/web/hosts/${select.value}/images/pull` : '/web/images/pull');
-    form.setAttribute('action', form.getAttribute('hx-post'));
-    window.htmx?.process(form);
+    form.setAttribute('action', remote ? `/web/hosts/${select.value}/images/pull` : '/web/images/pull');
     const creds = form.querySelector('[data-pull-creds]');
     if (creds) {
       creds.hidden = remote;
@@ -21,19 +19,24 @@
     if (note) note.hidden = !remote;
   }
   if (form && select) {
+    // htmx fixed the path when it processed the form: say where this one goes.
+    form.addEventListener('htmx:configRequest', event => {
+      if (event.target === form) event.detail.path = form.getAttribute('action');
+    });
     select.addEventListener('change', target);
     target();
     // A refusal is shown in the dialog like any other answer.
-    form.addEventListener('htmx:beforeSwap', event => {
+    document.body.addEventListener('htmx:beforeSwap', event => {
       const xhr = event.detail.xhr;
-      if (xhr.status >= 400 && xhr.status < 500 && xhr.getResponseHeader('X-Brine-Alert')) {
+      if (event.detail.requestConfig?.elt === form && xhr.status >= 400 && xhr.status < 500 && xhr.getResponseHeader('X-Brine-Alert')) {
         event.detail.shouldSwap = true;
         event.detail.isError = false;
       }
     });
     // Whatever the answer, the images are read again: a pull that broke has an
     // unknown result, and the lists show what is there.
-    form.addEventListener('htmx:afterRequest', () => {
+    form.addEventListener('htmx:afterRequest', event => {
+      if (event.target !== form) return;
       document.querySelectorAll('[data-host-group]').forEach(group => window.htmx?.trigger(group, 'inventory-refresh'));
     });
   }

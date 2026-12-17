@@ -60,6 +60,7 @@ func main() {
 			log.Fatal(err)
 		}
 		local := hosttest.NewEngine("local-engine", localContainers()...)
+		addInventory("local", local)
 		handler = web.New(agent.NewLocalAgent(local, nil), stacks, nil, nil, "docker", false, authn, 30*time.Second)
 	} else {
 		handler = web.New(nil, nil, nil, nil, "docker", false, authn, 30*time.Second)
