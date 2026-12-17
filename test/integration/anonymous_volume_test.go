@@ -51,7 +51,7 @@ func TestAnonymousVolumesSurviveRecreation(t *testing.T) {
 		}
 	})
 
-	type recipe struct{ value, port, health, owner, mount, job string }
+	type recipe struct{ value, port, health, owner, mount, job, old string }
 	write := func(r recipe) string {
 		db := fmt.Sprintf(`image = %q; pullPolicy = "never"; command = List("sleep", "300"); environment { ["K"] = %q }`, image, r.value)
 		if r.port != "" {
@@ -64,6 +64,10 @@ func TestAnonymousVolumesSurviveRecreation(t *testing.T) {
 		if r.mount != "" {
 			db += `; mounts { new VolumeMount { volume = "kept"; target = "/data" } }`
 			declared = `volumes { ["kept"] {} }`
+		}
+		if r.old != "" {
+			db += `; mounts { new VolumeMount { volume = "old"; target = "/data" } }`
+			declared = fmt.Sprintf(`volumes { ["old"] { ownership = "external"; name = %q } }`, r.old)
 		}
 		if r.owner != "" {
 			db += `; networkOwner = "vpn"`
@@ -196,6 +200,20 @@ func TestAnonymousVolumesSurviveRecreation(t *testing.T) {
 	runEngine(t, env.engine, "exec", db, "sh", "-c", "echo kept > /data/marker")
 	up(changed)
 	holds("left the owner")
+
+	// Docker before 23 did not label the volumes it named, and still does not.
+	if env.engine == "docker" {
+		old := fmt.Sprintf("%064x", time.Now().UnixNano())
+		runEngine(t, env.engine, "volume", "create", old)
+		runEngine(t, env.engine, "run", "--rm", "-v", old+":/data", image, "sh", "-c", "echo old > /data/marker")
+		// Gets it mounted in the service's container, then forgets it.
+		up(recipe{value: "two", old: old})
+		up(changed, "--force-recreate")
+		if got := runEngine(t, env.engine, "exec", db, "cat", "/data/marker"); got != "old" {
+			t.Fatal("unlabelled volume not carried", got)
+		}
+		runEngine(t, env.engine, "exec", db, "sh", "-c", "echo kept > /data/marker")
+	}
 
 	// Jobs leave nothing behind, and a declared volume takes the path over.
 	count := len(volumes())

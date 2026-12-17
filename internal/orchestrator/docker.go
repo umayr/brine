@@ -748,7 +748,7 @@ func (d *DockerEngine) InspectConfig(ctx context.Context, name string) (*LiveCon
 			case err != nil:
 				unread = true
 			default:
-				if _, ok := volume.Labels[dockerAnonymousLabel]; ok {
+				if dockerAnonymous(m.Name, volume.Labels) {
 					anonymous = append(anonymous, vm)
 				}
 			}

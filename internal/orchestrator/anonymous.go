@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"path"
+	"strings"
 
 	"github.com/umayr/dill/internal/config"
 	logger "github.com/umayr/dill/internal/log"
@@ -22,6 +23,16 @@ var ErrVolumesUnread = errors.New("cannot tell which of the container's volumes 
 
 // Docker labels the volumes it names itself with this.
 const dockerAnonymousLabel = "com.docker.volume.anonymous"
+
+// dockerAnonymous reports a volume Docker named itself. Docker before 23 set no
+// label and a later one never adds it, so such a volume is known by its name:
+// 64 hex digits. Carrying a volume a recipe once gave such a name is harmless.
+func dockerAnonymous(name string, labels map[string]string) bool {
+	if _, ok := labels[dockerAnonymousLabel]; ok {
+		return true
+	}
+	return len(name) == 64 && strings.Trim(name, "0123456789abcdef") == ""
+}
 
 // CarriedVolumes returns the anonymous volumes of the live container that its
 // replacement mounts by name: those the service mounts nothing over.
