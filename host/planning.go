@@ -459,6 +459,14 @@ func changes(cfg *config.DillConfig, stack string, p *plan.Plan, found observed)
 				Redacted: diff.Before == redactedValue || diff.After == redactedValue})
 		}
 		out = append(out, item)
+		if item.Verb != VerbRecreate {
+			continue
+		}
+		// The new container mounts the anonymous volumes of the old one.
+		for _, v := range change.Kept {
+			out = append(out, Change{Resource: Resource{Kind: Volume, Name: v.Name, Service: change.Service}, Verb: VerbKeep,
+				Fields: []Field{{Name: "target", Before: v.Target, After: v.Target}}})
+		}
 	}
 	return append(out, found.kept...)
 }

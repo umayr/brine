@@ -34,6 +34,11 @@ func (e *probeEngine) ProbeService(_ context.Context, name string, _ *config.Ser
 	return e.probeErr
 }
 
+// Nothing is there yet, so nothing is carried over.
+func (e *probeEngine) InspectConfig(context.Context, string) (*orchestrator.LiveConfig, error) {
+	return nil, orchestrator.ErrNotFound
+}
+
 func (e *probeEngine) ImageHealthTest(context.Context, string) ([]string, error) { return nil, nil }
 
 // The health check is cheaper than a probe, so it refuses first.
