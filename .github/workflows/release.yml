@@ -33,6 +33,15 @@ jobs:
           make validate
           PKL=pkl python3 scripts/package-schema.py --version "${GITHUB_REF_NAME#v}" --output .out
           make dist VERSION="$GITHUB_REF_NAME"
+      - name: Require the go.mod toolchain in every built program
+        run: |
+          want=$(awk '$1 == "toolchain" {print $2}' go.mod)
+          test -n "$want"
+          for program in dist/bin/*; do
+            got=$(go version "$program" | awk '{print $2}')
+            echo "$program: $got (want $want)"
+            test "$got" = "$want"
+          done
       - name: Checkout registry
         uses: actions/checkout@v4
         with:
