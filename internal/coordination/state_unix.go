@@ -60,15 +60,8 @@ func Open(ctx context.Context, path string) (*State, error) {
 		// A lost key changes EVERY stack/resource lookup. Re-keying populated
 		// state would hide unresolved operations, so bootstrap only a proven
 		// fresh directory containing our one known bootstrap lock.
-		entries, scanErr := dir.ReadDir(2)
-		fresh := scanErr == nil || errors.Is(scanErr, io.EOF)
 		bootstrapName := hex.EncodeToString(bootstrap[:]) + ".lock"
-		for _, entry := range entries {
-			if entry.Name() != bootstrapName {
-				fresh = false
-			}
-		}
-		if !fresh || len(entries) != 1 {
+		if !onlyEntry(dir, bootstrapName) {
 			dir.Close()
 			return nil, errors.New("state identity missing from populated directory; inspection required")
 		}
@@ -83,6 +76,21 @@ func Open(ctx context.Context, path string) (*State, error) {
 	}
 	return s, nil
 }
+
+// onlyEntry reports whether dir holds name and nothing else. It scans through
+// its own descriptor: btrfs lists only what existed when a descriptor was
+// opened, and dir was opened before the bootstrap lock was created.
+func onlyEntry(dir *os.File, name string) bool {
+	fd, err := unix.Openat(int(dir.Fd()), ".", unix.O_RDONLY|unix.O_DIRECTORY|unix.O_CLOEXEC, 0)
+	if err != nil {
+		return false
+	}
+	scan := os.NewFile(uintptr(fd), "coordination state")
+	defer scan.Close()
+	entries, err := scan.ReadDir(2)
+	return (err == nil || errors.Is(err, io.EOF)) && len(entries) == 1 && entries[0].Name() == name
+}
+
 func (s *State) Close() error { return s.dir.Close() }
 
 const agentDigestKeyFile = "agent-digest.key"
@@ -129,7 +137,9 @@ func (s *State) readFile(name string, limit int64) ([]byte, error) {
 	f := os.NewFile(uintptr(fd), name)
 	defer f.Close()
 	var st unix.Stat_t
-	if err = unix.Fstat(fd, &st); err != nil || st.Mode&unix.S_IFMT != unix.S_IFREG || st.Mode&0777 != 0600 || st.Uid != uint32(os.Geteuid()) || st.Nlink != 1 || st.Size > limit {
+	// No links means a writer replaced the file after it was opened; what was
+	// opened is still a complete earlier version.
+	if err = unix.Fstat(fd, &st); err != nil || st.Mode&unix.S_IFMT != unix.S_IFREG || st.Mode&0777 != 0600 || st.Uid != uint32(os.Geteuid()) || st.Nlink > 1 || st.Size > limit {
 		return nil, errors.New("unsafe state file")
 	}
 	data, err := io.ReadAll(io.LimitReader(f, limit+1))
