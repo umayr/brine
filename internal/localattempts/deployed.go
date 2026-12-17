@@ -62,10 +62,11 @@ func DeriveDeployed(records []Record, now time.Time, pendingAfter time.Duration)
 		}
 		switch r.State {
 		case ReturnedError:
-			// Dill reported that the target changed before the failure: the
-			// earlier marker no longer describes it.
-			if r.Operation != nil && r.Operation.Effects == "partial" {
-				return done(Deployed{State: DeployedUnknown, At: at, Reason: "The last " + action + " failed after partly changing the target. Inspect the target."})
+			// Dill reported that the target changed (complete or partial effects)
+			// although the operation did not succeed: the earlier marker no
+			// longer describes it.
+			if r.Operation != nil && r.Operation.Effects != "none" {
+				return done(Deployed{State: DeployedUnknown, At: at, Reason: "The last " + action + " did not succeed but changed the target (effects " + r.Operation.Effects + "). Inspect the target."})
 			}
 			if action == "deploy" && !flags.LastFailed {
 				flags.LastFailed, flags.LastFailedAt = true, at

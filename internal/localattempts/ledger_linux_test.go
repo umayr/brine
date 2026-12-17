@@ -309,3 +309,42 @@ func TestOperationEvidenceIsAdditiveAndValidated(t *testing.T) {
 		t.Fatalf("only attempts with a result carry the optional field: %v", e)
 	}
 }
+
+func TestOperationMustMatchTheRecordedState(t *testing.T) {
+	p := testDir(t)
+	if e := Initialize(p); e != nil {
+		t.Fatal(e)
+	}
+	s, e := Open(p)
+	if e != nil {
+		t.Fatal(e)
+	}
+	defer s.Close()
+	now := time.Now().UTC()
+	for name, c := range map[string]struct {
+		state State
+		op    Operation
+		ok    bool
+	}{
+		"ok with a failure":            {ReturnedOK, Operation{Outcome: "failed", Effects: "none"}, false},
+		"ok with partial effects":      {ReturnedOK, Operation{Outcome: "succeeded", Effects: "partial"}, false},
+		"ok with a clean success":      {ReturnedOK, Operation{Outcome: "succeeded", Effects: "complete"}, true},
+		"error with a success":         {ReturnedError, Operation{Outcome: "succeeded", Effects: "complete"}, false},
+		"error with unknown":           {ReturnedError, Operation{Outcome: "failed", Effects: "unknown"}, false},
+		"error with partial":           {ReturnedError, Operation{Outcome: "failed", Effects: "partial"}, true},
+		"unknown with a contradiction": {Unknown, Operation{Outcome: "succeeded", Effects: "complete"}, true},
+	} {
+		id, e := s.Begin(input(now), now)
+		if e != nil {
+			t.Fatal(e)
+		}
+		op := c.op
+		if e = s.FinishOperation(id, c.state, now.Add(time.Second), &op); (e == nil) != c.ok {
+			t.Errorf("%s: %v", name, e)
+		}
+		if e != nil {
+			// Leave the record pending for a later state; it is not reused.
+			continue
+		}
+	}
+}

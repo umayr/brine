@@ -29,12 +29,14 @@ When the local attempt history and the source-revision archive are both enabled,
 
 Local Start, Restart, Teardown and service-scoped Stop call Dill's `dill.operation/1` adapter, so an attempt can carry what Dill reported: the operation ID, the `outcome` (succeeded, changes, invalid_input, failed, cancelled, unknown) and the independent `effects` (none, complete, partial, unknown). The History page, Activity and Attention show these verbatim in the attempt evidence and in plain words; a failed attempt with `partial` effects is never presented as "nothing happened".
 
-- **Success** is `succeeded`, a zero exit status and no reported errors. Anything else is not success.
-- **Unknown** covers an unknown outcome or effects, no valid terminal document (missing, malformed, truncated, oversized, a future version, or one that answers a different stack, operation or endpoint), and a success contradicted by the exit status or a fixed error. It never advances the deployed revision.
-- A failed Teardown with `partial` effects (and, once Deploy reports results, a failed deploy) makes the deployed revision unknown, because the target no longer matches the earlier marker. A failure with effects `none` keeps it.
+- **Success** is `succeeded`, effects `none` or `complete`, a zero exit status and no reported errors. Anything else is not success.
+- **Unknown** covers an unknown outcome or effects, no valid terminal document (missing, malformed, truncated, oversized, a future version, or one that answers a different stack, operation or endpoint), a `succeeded` result with effects other than `none` or `complete`, a success contradicted by the exit status or a fixed error, and any other non-success that exits 0 (only a declined confirmation, `cancelled` with effects `none`, legitimately does). The text then says Dill's report is contradicted rather than repeating it. Unknown never advances the deployed revision.
+- For a deploy, Down or Teardown, any operation that did not succeed but whose effects are not `none` (`complete` as well as `partial`) makes the deployed revision unknown, because the target no longer matches the earlier marker. A failure or cancellation with effects `none` keeps it.
+- **Teardown on Dill v0.23.0** of a stack with a network or named volume ends `failed` with effects `partial`: containers and images are removed, retention of the network and volumes is reported as an error (the legacy `dill teardown` exits 1 for the same reason), and the deployed marker becomes unknown. Brine shows it as failed with the recovery guidance.
+- Stacks that declare secret grants are refused by the operation adapter (`SECRET_UNAVAILABLE`, failed, no effects). Legacy Dill v0.23.0 refuses Start, Restart, Stop and Teardown for them too, so nothing changes.
 - Deploy, whole-stack Stop and Down use Dill's legacy commands, so those attempts carry no operation result. Dill v0.23.0's operation `up` refuses stacks with jobs, dependency policies, declared volumes or privileged services, so Deploy cannot move to the contract yet; Stop and Down use label-only cleanup (no recipe, no protected-state admission).
 - Webhook-started actions are recorded the same way.
-- The result has no progress stream; Dill's own text is not shown.
+- The result has no progress stream; Brine shows a summary of the reported outcome, effects and Dill's fixed error messages. Dill's stderr is never forwarded.
 
 ### Rollback warning: operation results
 

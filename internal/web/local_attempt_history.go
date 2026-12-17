@@ -84,7 +84,7 @@ func (h *Handler) readLocalAttempts(st *store.Stack) ([]localAttemptHistoryRow, 
 			outcome, tone, label = "Returned an error — effects may be partial", "err", "returned an error"
 		}
 		if op := record.Operation; op != nil {
-			outcome = op.Summary()
+			outcome = op.Summary(record.State)
 		}
 		source := "Workspace"
 		if record.Input.Source == "git" {
@@ -96,7 +96,7 @@ func (h *Handler) readLocalAttempts(st *store.Stack) ([]localAttemptHistoryRow, 
 			Started: record.StartedAt.Format(time.RFC3339Nano), WorkspaceUpdated: record.Input.SourceUpdatedAt.Format(time.RFC3339Nano),
 		}
 		if op := record.Operation; op != nil {
-			row.DillOperation, row.DillOutcome, row.DillEffects, row.DillSummary = op.ID, op.Outcome, op.Effects, op.Summary()
+			row.DillOperation, row.DillOutcome, row.DillEffects, row.DillSummary = op.ID, op.Outcome, op.Effects, op.Summary(record.State)
 		}
 		if !record.FinishedAt.IsZero() {
 			row.Returned = record.FinishedAt.Format(time.RFC3339Nano)

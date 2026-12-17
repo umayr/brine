@@ -373,17 +373,21 @@ func (r *Runner) runOperation(ctx context.Context, w io.Writer, path, op string,
 	}
 	writeOperationSummary(w, result)
 	clean := runErr == nil && len(result.Errors) == 0
-	if result.Outcome == OutcomeSucceeded && clean && result.Effects != EffectsUnknown {
+	if result.Outcome == OutcomeSucceeded && clean && (result.Effects == EffectsComplete || result.Effects == EffectsNone) {
 		recordOperation(ctx, ev)
 		return nil
 	}
 	oe := &OperationError{Evidence: ev, Codes: codes}
 	switch {
 	case result.Outcome == OutcomeSucceeded:
-		// Exit status, fixed errors or unknown effects contradict the success.
-		// The reported axes stay as reported; the attempt is recorded unknown.
+		// Exit status, fixed errors or effects other than none/complete contradict
+		// the success. The reported axes stay as reported; the attempt is unknown.
 		oe.Detail = "Dill's exit status, errors or effects contradict the reported success; inspect the target"
-		oe.unknown = true
+		oe.unknown, oe.Evidence.Contradicted = true, true
+	case runErr == nil && !(result.Outcome == OutcomeCancelled && result.Effects == EffectsNone):
+		// Only a declined confirmation legitimately exits 0 without success.
+		oe.Detail = "Dill exited 0 for a result that was not a success; inspect the target"
+		oe.unknown, oe.Evidence.Contradicted = true, true
 	case result.Outcome == OutcomeCancelled && result.Effects == EffectsNone:
 		oe.Detail = "nothing was started"
 	case result.Outcome == OutcomeUnknown || result.Effects == EffectsUnknown:

@@ -76,9 +76,16 @@ type Reader interface {
 
 // Summary is Dill's reported outcome and effects in words, for the operator.
 // Effects are reported independently of the outcome and never inferred from it.
-func (o *Operation) Summary() string {
+//
+// state is the recorded attempt state. An Unknown attempt whose reported outcome
+// and effects are both known was contradicted by the exit status or a fixed
+// error, and the text says so instead of repeating the contradicted claim.
+func (o *Operation) Summary(state State) string {
 	if o == nil {
 		return ""
+	}
+	if state == Unknown && o.Outcome != "unknown" && o.Effects != "unknown" {
+		return "Dill reported " + o.Outcome + " (effects " + o.Effects + "), but the exit status or a reported error contradicts it; the outcome is unknown."
 	}
 	var effects string
 	switch o.Effects {

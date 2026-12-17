@@ -160,7 +160,7 @@ func localAttemptState(ctx context.Context, err error, ev *dill.OperationEvidenc
 			op.ID, op.Outcome, op.Effects = "", dill.OutcomeUnknown, dill.EffectsUnknown
 		}
 		switch {
-		case !ev.Reported || ev.Outcome == dill.OutcomeUnknown || ev.Effects == dill.EffectsUnknown:
+		case !ev.Reported || ev.Contradicted || ev.Outcome == dill.OutcomeUnknown || ev.Effects == dill.EffectsUnknown:
 			return localattempts.Unknown, op
 		case ev.Outcome == dill.OutcomeSucceeded && err == nil && (ev.Effects == dill.EffectsComplete || ev.Effects == dill.EffectsNone):
 			return localattempts.ReturnedOK, op

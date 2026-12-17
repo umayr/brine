@@ -199,6 +199,9 @@ type OperationEvidence struct {
 	Operation   string
 	Outcome     string
 	Effects     string
+	// Contradicted means the process result or a fixed error disagrees with the
+	// reported outcome, so the attempt is unknown whatever Dill reported.
+	Contradicted bool
 }
 
 // OperationObserver may be implemented by a LifecycleObserver to receive the

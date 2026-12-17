@@ -206,9 +206,26 @@ func member(v string, set []string) bool {
 	return false
 }
 
-func validOperation(o *Operation) bool {
+// validOperation also ties the recorded state to what Dill reported: a clean
+// success is ReturnedOK only, a reported failure is ReturnedError only when
+// its effects are known, and anything else is Unknown.
+func validOperation(o *Operation, state State) bool {
 	if o == nil {
 		return true
+	}
+	known := o.Outcome != "unknown" && o.Effects != "unknown"
+	clean := o.Outcome == "succeeded" && (o.Effects == "none" || o.Effects == "complete")
+	switch state {
+	case ReturnedOK:
+		if !clean {
+			return false
+		}
+	case ReturnedError:
+		if !known || o.Outcome == "succeeded" {
+			return false
+		}
+	case Pending:
+		return false
 	}
 	if o.ID != "" && !(len(o.ID) == 35 && strings.HasPrefix(o.ID, "op_") && hexstr(o.ID[3:], 32)) {
 		return false
@@ -225,7 +242,7 @@ func validDoc(d document) bool {
 			return false
 		}
 		ids[r.ID] = true
-		if !validOperation(r.Operation) || (r.Operation != nil && r.State == Pending) {
+		if !validOperation(r.Operation, r.State) {
 			return false
 		}
 		switch r.State {
@@ -365,7 +382,7 @@ func (s *Store) FinishOperation(id string, state State, now time.Time, op *Opera
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	now = now.UTC()
-	if !hexstr(id, 32) || !timestamp(now) || (state != ReturnedOK && state != ReturnedError && state != Unknown) || !validOperation(op) {
+	if !hexstr(id, 32) || !timestamp(now) || (state != ReturnedOK && state != ReturnedError && state != Unknown) || !validOperation(op, state) {
 		return errInvalid
 	}
 	d, e := s.load()
