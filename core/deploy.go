@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"io"
 	"reflect"
+	"slices"
 	"sort"
 	"strings"
 	"time"
@@ -40,7 +41,35 @@ type DeployOptions struct {
 	Progress                               func(string, string)
 	PullSink                               func(string) PullSink
 	Planned                                func(*Plan)
+
+	// The rest serve a caller that journals a deployment. Left at their zero
+	// values, Deploy behaves as dill up does.
+
+	// Gate sees the plan as it stands before any pull. An error ends the
+	// deployment with nothing pulled or changed. A dry run does not call it.
+	Gate func(context.Context, *Plan) error
+	// BeforeChange is called once, after every pull and check, immediately
+	// before the first change to the engine's stack, probes included. An error
+	// ends the deployment unchanged. With it set, images are pulled and checked
+	// before leftover probes are removed.
+	BeforeChange func(context.Context) error
+	// Wrap replaces the engine the deployment acts through, after privilege has
+	// been authorized on the one Open returned, which Deploy still closes.
+	Wrap func(DeployEngine) DeployEngine
+	// KeepOnCancel leaves the containers a cancelled deployment created. Other
+	// failures still remove them.
+	KeepOnCancel bool
+	// RecoverPanics returns a panic in a goroutine Deploy starts as a
+	// [PanicError].
+	RecoverPanics bool
 }
+
+// PanicError is a panic recovered from a deployment goroutine. Its text does
+// not include the panic value.
+type PanicError = dag.PanicError
+
+// TeardownError is a failed removal of containers a failed deployment created.
+type TeardownError = dag.TeardownError
 
 type discardSink struct{}
 
@@ -178,6 +207,9 @@ func Deploy(ctx context.Context, cfg *Config, o DeployOptions) error {
 			break
 		}
 	}
+	if o.Wrap != nil {
+		engine = o.Wrap(engine)
+	}
 	sink := dag.MakePullSink(func(n string) dag.PullSink {
 		if o.PullSink != nil {
 			if s := o.PullSink(n); s != nil {
@@ -204,6 +236,50 @@ func Deploy(ctx context.Context, cfg *Config, o DeployOptions) error {
 			return err
 		}
 	}
+	// finalize applies the request to a computed plan, leaving it untouched.
+	finalize := func(source *plan.Plan) (*plan.Plan, error) {
+		computed := new(plan.Plan)
+		*computed = *source
+		computed.Changes = slices.Clone(source.Changes)
+		for i := range computed.Changes {
+			computed.Changes[i].Diffs = slices.Clone(computed.Changes[i].Diffs)
+		}
+		chosen := map[string]bool{}
+		for n := range selected {
+			chosen[n] = true
+		}
+		for i, ch := range computed.Changes {
+			if chosen[ch.Service] && o.ForceRecreate && ch.Kind == plan.KindNoop {
+				computed.Changes[i].Kind = plan.KindRecreate
+			}
+		}
+		if err := plan.PropagateReplacements(computed, cfg.Services, chosen); err != nil {
+			return nil, err
+		}
+		filtered := &plan.Plan{Volumes: computed.Volumes, Networks: computed.Networks, Changes: make([]plan.Change, 0, len(computed.Changes))}
+		for _, ch := range computed.Changes {
+			if ch.Kind == plan.KindRemove {
+				if len(o.Services) == 0 && !o.NoPrune {
+					filtered.Changes = append(filtered.Changes, ch)
+				}
+				continue
+			}
+			if _, ok := selected[ch.Service]; ok {
+				filtered.Changes = append(filtered.Changes, ch)
+			}
+		}
+		filtered.PopulateHooks(cfg)
+		return filtered, nil
+	}
+	if o.Gate != nil && !o.DryRun {
+		preview, err := finalize(p)
+		if err != nil {
+			return err
+		}
+		if err := o.Gate(ctx, preview); err != nil {
+			return err
+		}
+	}
 	if !o.DryRun {
 		hasAlways := false
 		for _, s := range selected {
@@ -219,7 +295,10 @@ func Deploy(ctx context.Context, cfg *Config, o DeployOptions) error {
 					continue
 				}
 				n, s := n, s
-				group.Go(func() error {
+				group.Go(func() (err error) {
+					if o.RecoverPanics {
+						defer dag.Recover(&err)
+					}
 					out := sink(n)
 					out.Begin()
 					defer out.Done()
@@ -243,31 +322,10 @@ func Deploy(ctx context.Context, cfg *Config, o DeployOptions) error {
 			}
 		}
 	}
-	chosen := map[string]bool{}
-	for n := range selected {
-		chosen[n] = true
-	}
-	for i, ch := range p.Changes {
-		if chosen[ch.Service] && o.ForceRecreate && ch.Kind == plan.KindNoop {
-			p.Changes[i].Kind = plan.KindRecreate
-		}
-	}
-	if err := plan.PropagateReplacements(p, cfg.Services, chosen); err != nil {
+	filtered, err := finalize(p)
+	if err != nil {
 		return err
 	}
-	filtered := &plan.Plan{Volumes: p.Volumes, Networks: p.Networks, Changes: make([]plan.Change, 0, len(p.Changes))}
-	for _, ch := range p.Changes {
-		if ch.Kind == plan.KindRemove {
-			if len(o.Services) == 0 && !o.NoPrune {
-				filtered.Changes = append(filtered.Changes, ch)
-			}
-			continue
-		}
-		if _, ok := selected[ch.Service]; ok {
-			filtered.Changes = append(filtered.Changes, ch)
-		}
-	}
-	filtered.PopulateHooks(cfg)
 	if o.Planned != nil {
 		o.Planned(filtered)
 	}
@@ -302,6 +360,9 @@ func Deploy(ctx context.Context, cfg *Config, o DeployOptions) error {
 	if err := (&jobRun{cfg: cfg, engine: engine, stack: o.Stack}).preflight(ctx, hookJobs); err != nil {
 		return err
 	}
+	graph.BeforeChange(o.BeforeChange)
+	graph.KeepOnCancel(o.KeepOnCancel)
+	graph.RecoverPanics(o.RecoverPanics)
 	if err := graph.Preflight(ctx, engine, o.Stack, o.Timeout, actions, sink); err != nil {
 		return err
 	}
