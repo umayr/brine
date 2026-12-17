@@ -5,6 +5,8 @@ package integration
 import (
 	"encoding/json"
 	"fmt"
+	"os"
+	"os/exec"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -72,5 +74,44 @@ func TestDillRestartRetries(t *testing.T) {
 	up()
 	if got := f.containerID(t); got != id {
 		t.Fatalf("unlimited retries replaced the container: %s -> %s", id, got)
+	}
+}
+
+// A service that exits for good fails `up` at once. The check never passes, so
+// the service cannot be seen as ready before it exits.
+func TestDillUpFailsFastOnExitedService(t *testing.T) {
+	env := integrationEnv(t)
+	root := repoRoot(t)
+	bin := dillBinary(t, root)
+	for _, exit := range []int{0, 7} {
+		stack := fmt.Sprintf("dill-it-%s-exited-%d", env.engine, time.Now().UnixNano())
+		cfg := filepath.Join(t.TempDir(), "compose.pkl")
+		body := fmt.Sprintf(`amends "%s"
+config {
+  name = %q
+  engine = %q
+  services {
+    ["once"] {
+      image = "docker.io/library/busybox:1.36"
+      restart = "no"
+      command = List("sh", "-c", "sleep 2; exit %d")
+      healthCheck { test = new ShellTest { script = "false" }; interval = 300.s }
+    }
+  }
+}
+`, filepath.Join(root, "dill.pkl"), stack, env.engine, exit)
+		if err := os.WriteFile(cfg, []byte(body), 0600); err != nil {
+			t.Fatal(err)
+		}
+		cleanupStack(t, bin, cfg, stack)
+		started := time.Now()
+		out, err := exec.Command(bin, "-f", cfg, "--timeout", "3m", "up").CombinedOutput()
+		if took := time.Since(started); took > 90*time.Second {
+			t.Fatalf("exit %d: up took %s:\n%s", exit, took, out)
+		}
+		want := fmt.Sprintf("exited with status %d", exit)
+		if err == nil || !strings.Contains(string(out), `service "once"`) || !strings.Contains(string(out), want) {
+			t.Fatalf("exit %d: up = %v, want service and %q:\n%s", exit, err, want, out)
+		}
 	}
 }

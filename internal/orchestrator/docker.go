@@ -597,6 +597,9 @@ func (d *DockerEngine) IsReady(ctx context.Context, name string, hasHealthCheck 
 			return false, fmt.Errorf("%w: container %s is crash-looping (exit %d, %d restart(s))", ErrConditionFailed,
 				name, info.State.ExitCode, info.RestartCount)
 		}
+		if info.HostConfig != nil {
+			return false, exitedForGood(name, info.State.Status, string(info.HostConfig.RestartPolicy.Name), info.State.ExitCode)
+		}
 		return false, nil
 	}
 	if hasHealthCheck {

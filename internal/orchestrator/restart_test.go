@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"net/http"
 	"strings"
 	"testing"
@@ -86,6 +87,52 @@ func TestIsReadyFailsFastOnRestart(t *testing.T) {
 			ready, err := engine.IsReady(context.Background(), "app", false)
 			if ready || !errors.Is(err, ErrConditionFailed) {
 				t.Errorf("%s %s: ready=%v err=%v", adapter, name, ready, err)
+			}
+		}
+	}
+}
+
+// Readiness fails at once only for an exit that the container's own restart
+// policy will not undo.
+func TestIsReadyOnStoppedContainer(t *testing.T) {
+	const wait, forGood, crashLoop = "", "will not start it again", "crash-looping"
+	for _, tc := range []struct {
+		status, policy          string
+		retries, exit, restarts int
+		want                    string
+	}{
+		{"exited", "no", 0, 0, 0, forGood},
+		{"exited", "no", 0, 1, 0, forGood},
+		{"exited", "", 0, 0, 0, forGood},
+		{"dead", "no", 0, 1, 0, forGood},
+		{"exited", "on-failure", 0, 0, 0, forGood},
+		{"exited", "on-failure", 0, 1, 0, wait},
+		{"exited", "on-failure", 3, 0, 3, forGood},
+		{"exited", "on-failure", 3, 1, 3, crashLoop},
+		{"exited", "always", 0, 0, 0, wait},
+		{"exited", "always", 0, 1, 0, wait},
+		{"exited", "unless-stopped", 0, 0, 0, wait},
+		{"exited", "unless-stopped", 0, 1, 0, wait},
+		{"created", "no", 0, 0, 0, wait},
+		{"restarting", "always", 0, 0, 1, wait},
+		{"restarting", "on-failure", 0, 0, 0, wait},
+	} {
+		body := fmt.Sprintf(`{"Id":"abc","RestartCount":%d,"HostConfig":{"RestartPolicy":{"Name":%q,"MaximumRetryCount":%d}},`+
+			`"State":{"Status":%q,"Running":%t,"Restarting":%t,"ExitCode":%d}}`,
+			tc.restarts, tc.policy, tc.retries, tc.status, tc.status == "restarting", tc.status == "restarting", tc.exit)
+		for _, adapter := range []string{"docker", "podman"} {
+			ready, err := restartEngine(t, adapter, body).IsReady(context.Background(), "app", false)
+			name := fmt.Sprintf("%s %s policy=%q retries=%d exit=%d", adapter, tc.status, tc.policy, tc.retries, tc.exit)
+			switch {
+			case ready:
+				t.Errorf("%s: ready", name)
+			case tc.want == wait:
+				if err != nil {
+					t.Errorf("%s: err=%v, want to keep waiting", name, err)
+				}
+			case !errors.Is(err, ErrConditionFailed) || !strings.Contains(err.Error(), tc.want) ||
+				!strings.Contains(err.Error(), "container app ") || !strings.Contains(err.Error(), fmt.Sprintf("%d", tc.exit)):
+				t.Errorf("%s: err=%v, want %q", name, err, tc.want)
 			}
 		}
 	}
