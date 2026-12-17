@@ -1,4 +1,4 @@
-import { Compartment, EditorState } from '@codemirror/state';
+import { Compartment, EditorState, RangeSet, StateEffect, StateField } from '@codemirror/state';
 import { defaultKeymap, history, historyKeymap, indentLess, indentMore } from '@codemirror/commands';
 import { autocompletion, closeBrackets, closeBracketsKeymap, completionKeymap } from '@codemirror/autocomplete';
 import { bracketMatching, HighlightStyle, foldGutter, foldKeymap, indentOnInput, syntaxHighlighting } from '@codemirror/language';
@@ -6,6 +6,8 @@ import { highlightSelectionMatches, searchKeymap } from '@codemirror/search';
 import {
   EditorView,
   Decoration,
+  GutterMarker,
+  gutter,
   ViewPlugin,
   crosshairCursor,
   drawSelection,
@@ -29,6 +31,71 @@ const brineHighlight = HighlightStyle.define([
   { tag: tags.annotation, color: 'var(--code-annotation)' },
   { tag: tags.punctuation, color: 'var(--code-punctuation)' },
 ]);
+
+// Dill validation diagnostics: 1-based line numbers shown as a line highlight
+// and a gutter marker. They describe the draft that was validated, so any edit
+// clears them.
+const setDiagnosticLines = StateEffect.define();
+
+const diagnosticLines = StateField.define({
+  create: () => [],
+  update(lines, tr) {
+    for (const effect of tr.effects) if (effect.is(setDiagnosticLines)) return effect.value;
+    return tr.docChanged ? [] : lines;
+  },
+});
+
+class DiagnosticMarker extends GutterMarker {
+  toDOM() {
+    const el = document.createElement('span');
+    el.className = 'cm-brine-diag-mark';
+    el.textContent = '!';
+    el.setAttribute('aria-hidden', 'true');
+    el.title = 'Dill reported a problem on this line';
+    return el;
+  }
+}
+const diagnosticMarker = new DiagnosticMarker();
+
+const diagnosticExtension = [
+  diagnosticLines,
+  EditorView.decorations.compute([diagnosticLines], state =>
+    Decoration.set(state.field(diagnosticLines).map(n => Decoration.line({ class: 'cm-brine-diag-line' }).range(state.doc.line(n).from)), true)),
+  gutter({
+    class: 'cm-brine-diag-gutter',
+    markers: view => RangeSet.of(view.state.field(diagnosticLines).map(n => diagnosticMarker.range(view.state.doc.line(n).from)), true),
+  }),
+];
+
+function currentLine(view) {
+  return view.state.doc.lineAt(view.state.selection.main.head).number;
+}
+
+// Replace the marked lines. Out-of-range lines are ignored.
+export function setEditorDiagnostics(view, lines) {
+  const max = view.state.doc.lines;
+  const unique = [...new Set(lines)].filter(n => Number.isInteger(n) && n >= 1 && n <= max).sort((a, b) => a - b);
+  view.dispatch({ effects: setDiagnosticLines.of(unique) });
+  return unique;
+}
+
+export function jumpToEditorLine(view, line, column) {
+  if (!Number.isInteger(line) || line < 1 || line > view.state.doc.lines) return false;
+  const info = view.state.doc.line(line);
+  const col = Number.isInteger(column) && column > 0 ? Math.min(column - 1, info.length) : 0;
+  view.dispatch({ selection: { anchor: info.from + col }, effects: EditorView.scrollIntoView(info.from + col, { y: 'center' }), scrollIntoView: true });
+  view.focus();
+  return true;
+}
+
+// Move the caret to the next (or previous) marked line, wrapping around.
+function stepDiagnostic(view, dir) {
+  const lines = view.state.field(diagnosticLines);
+  if (!lines.length) return false;
+  const here = currentLine(view);
+  const target = dir > 0 ? (lines.find(n => n > here) ?? lines[0]) : ([...lines].reverse().find(n => n < here) ?? lines[lines.length - 1]);
+  return jumpToEditorLine(view, target);
+}
 
 const pklTerms = [
   'amends', 'import', 'config', 'engine', 'services', 'image', 'command',
@@ -164,6 +231,15 @@ export function createBrinePklEditor(textarea, options = {}) {
       backgroundColor: 'var(--accent)',
       color: 'var(--text-on-accent)',
     },
+    '.cm-brine-diag-line': {
+      backgroundColor: 'var(--editor-diag-line)',
+      boxShadow: 'inset 0.1875rem 0 0 var(--status-err)',
+    },
+    '.cm-brine-diag-gutter': { width: '1rem' },
+    '.cm-brine-diag-mark': {
+      color: 'var(--status-err)',
+      fontWeight: 'var(--font-weight-semibold)',
+    },
     '.cm-brine-snippet': {
       backgroundColor: 'var(--editor-snippet)',
       outline: 'var(--border-width) solid var(--editor-selection)',
@@ -192,7 +268,10 @@ export function createBrinePklEditor(textarea, options = {}) {
         crosshairCursor(),
         highlightActiveLine(),
         highlightSelectionMatches(),
+        diagnosticExtension,
         keymap.of([
+          { key: 'F8', run: view => stepDiagnostic(view, 1), preventDefault: true },
+          { key: 'Shift-F8', run: view => stepDiagnostic(view, -1), preventDefault: true },
           { key: 'Tab', run: indentMore },
           { key: 'Shift-Tab', run: indentLess },
           ...closeBracketsKeymap,

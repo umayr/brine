@@ -3,13 +3,16 @@ package web
 import (
 	"errors"
 	"fmt"
+	"io"
 	"net/http"
 	"net/url"
 	"path/filepath"
+	"strconv"
 	"strings"
 
 	"github.com/go-chi/chi/v5"
 	"github.com/umayr/brine/internal/auth"
+	"github.com/umayr/brine/internal/dill"
 	"github.com/umayr/brine/internal/engine"
 	gitpkg "github.com/umayr/brine/internal/git"
 	"github.com/umayr/brine/internal/httpx"
@@ -456,14 +459,14 @@ func (h *Handler) stackValidate(w http.ResponseWriter, r *http.Request) {
 			path = filepath.Join(filepath.Dir(stack.PklPath), filename)
 		}
 		if err := h.agent.Dill().ValidateContent(r.Context(), path, content[0]); err != nil {
-			h.renderAlert(w, "error", "Draft validation failed:\n"+err.Error())
+			h.renderValidationFailure(w, "Draft validation failed:\n", err, filepath.Base(path), true)
 			return
 		}
 		h.renderAlert(w, "success", "Draft validated. Changes are not saved by validation.")
 		return
 	}
 	if err := h.agent.Dill().Validate(r.Context(), stack.PklPath); err != nil {
-		h.renderAlert(w, "error", "Saved entrypoint validation failed:\n"+err.Error())
+		h.renderValidationFailure(w, "Saved entrypoint validation failed:\n", err, "", false)
 		return
 	}
 	h.renderAlert(w, "success", "Saved entrypoint validated.")
@@ -876,6 +879,46 @@ func (h *Handler) renderAlert(w http.ResponseWriter, alertType, msg string) {
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
 	fmt.Fprintf(w, `<div class="ui-notice ui-notice-%s ui-notice-flash"><pre class="ui-notice-text">%s</pre></div>`,
 		alertType, htmlEscape(msg))
+}
+
+// renderValidationFailure renders a validation error. When Dill reported
+// per-line diagnostics they follow as a list; entries for editorFile (the file
+// open in the draft editor) are buttons that move the editor caret, all others
+// are plain text with their file name. Everything is escaped.
+func (h *Handler) renderValidationFailure(w http.ResponseWriter, prefix string, err error, editorFile string, draft bool) {
+	var ev *dill.EvaluatorError
+	if !errors.As(err, &ev) || len(ev.Diagnostics) == 0 {
+		h.renderAlert(w, "error", prefix+err.Error())
+		return
+	}
+	var b strings.Builder
+	b.WriteString(`<div class="ui-notice ui-notice-error ui-notice-flash"><div class="ui-diag"><pre class="ui-notice-text">`)
+	b.WriteString(htmlEscape(prefix + ev.Message))
+	b.WriteString(`</pre><p class="ui-diag-title">Locations reported by Dill`)
+	if draft {
+		for _, d := range ev.Diagnostics {
+			if d.File == editorFile {
+				b.WriteString(`. F8 in the editor jumps to the next marked line`)
+				break
+			}
+		}
+	}
+	b.WriteString(`</p><ol class="ui-diag-list" data-diagnostics>`)
+	for _, d := range ev.Diagnostics {
+		loc := d.File + ":" + strconv.Itoa(d.Line)
+		if d.Column > 0 {
+			loc += ":" + strconv.Itoa(d.Column)
+		}
+		text := `<code class="ui-diag-loc">` + htmlEscape(loc) + `</code> <span class="ui-diag-msg">` + htmlEscape(d.Message) + `</span>`
+		if draft && d.File == editorFile {
+			fmt.Fprintf(&b, `<li><button type="button" class="ui-diag-item" data-diag-line="%d" data-diag-col="%d">%s</button></li>`, d.Line, d.Column, text)
+		} else {
+			b.WriteString(`<li class="ui-diag-item">` + text + `</li>`)
+		}
+	}
+	b.WriteString(`</ol></div></div>`)
+	w.Header().Set("Content-Type", "text/html; charset=utf-8")
+	_, _ = io.WriteString(w, b.String())
 }
 
 func htmlEscape(s string) string {

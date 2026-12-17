@@ -171,6 +171,11 @@ if [ "${9}" = plan ] && [ "$4" = homepage ]; then
 printf '%s\n' '{"hooks":[{"phase":"beforeUp","job":"migrate","services":["fixture-web"]},{"phase":"beforeUp","job":"seed","services":["fixture-web"],"manual":true}],"changes":[{"service":"fixture-web","kind":"recreate","diffs":[{"field":"image","before":"example/web:1","after":"example/web:2"}]}]}'
 exit 0
 fi
+if [ "${9}" = validate ] && [ "$4" = homepage ]; then
+# Synthetic evaluator failure with the optional per-line diagnostics (Dill after umayr/dill#250).
+printf '%s\n' '{"valid":false,"kind":"evaluator_failure","error":"Type mismatch: expected String, got Int <b>not markup</b>","diagnostics":[{"file":"compose.pkl","line":5,"message":"Type mismatch on `+"`engine`"+`"},{"file":"compose.pkl","line":3,"message":"referenced from here: config"},{"file":"modules/shared.pkl","line":2,"message":"referenced from here: <img src=x onerror=window.injected=true>"}]}'
+exit 0
+fi
 [ "${9}" = ps ] || exit 1
 case "$4" in
 homepage) printf '%s\n' '[{"id":"fixture-web","name":"fixture-web","state":"running"},{"id":"fixture-worker","name":"fixture-worker","state":"exited"}]';;
@@ -261,7 +266,9 @@ esac
 			backupOnly := *syntheticBackup != "" && r.Method == http.MethodPost && r.URL.Path == "/settings/backup/run"
 			referencesOnly := *syntheticSecrets && r.Method == http.MethodPost && r.URL.Path == "/stacks/homepage/secrets"
 			bindingsOnly := *syntheticManaged && r.Method == http.MethodPost && r.URL.Path == "/stacks/homepage/managed-secrets"
-			if r.Method != http.MethodGet && r.Method != http.MethodHead && !loginOnly && !stagingOnly && !referencesOnly && !bindingsOnly && !hooksOnly && !backupOnly {
+			// Validation changes nothing; the synthetic Dill stub reports diagnostics for homepage.
+			validateOnly := r.Method == http.MethodPost && r.URL.Path == "/web/stacks/homepage/validate"
+			if r.Method != http.MethodGet && r.Method != http.MethodHead && !validateOnly && !loginOnly && !stagingOnly && !referencesOnly && !bindingsOnly && !hooksOnly && !backupOnly {
 				http.Error(w, "fixture is read-only", http.StatusMethodNotAllowed)
 				return
 			}
