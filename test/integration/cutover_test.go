@@ -61,6 +61,12 @@ config {
 		"--label", "com.docker.compose.project="+project, "--label", "com.docker.compose.service=app",
 		"-v", composeVolume+":/data", image, "sleep", "300")
 	originalID := runEngine(t, env.engine, "inspect", "--format", "{{.Id}}", container)
+	// Under Compose's default name, with no port: only the project label shows it.
+	worker := project + "-worker-1"
+	t.Cleanup(func() { _, _ = runEngineRaw(t, env.engine, "rm", "-f", worker) })
+	runEngine(t, env.engine, "run", "-d", "--name", worker,
+		"--label", "com.docker.compose.project="+project, "--label", "com.docker.compose.service=worker",
+		"-v", composeVolume+":/data", image, "sleep", "300")
 
 	cutover := func(file string) ([]cutoverItem, bool, int) {
 		t.Helper()
@@ -137,6 +143,11 @@ config {
 
 	// The cutover window: the stack's owner removes the container; the volume stays.
 	runEngine(t, env.engine, "rm", "-f", container)
+	items, ready, code = cutover(pinned)
+	if code != 3 || ready || !has(items, "compose-container", worker) {
+		t.Fatalf("worker still running: exit %d ready %v items %+v", code, ready, items)
+	}
+	runEngine(t, env.engine, "rm", "-f", worker)
 	items, ready, code = cutover(pinned)
 	if code != 0 || !ready {
 		t.Fatalf("pinned, container removed: exit %d ready %v items %+v", code, ready, items)
