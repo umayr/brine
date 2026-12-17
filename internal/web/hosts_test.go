@@ -354,8 +354,7 @@ func TestHostStreamSamplesAndStates(t *testing.T) {
 		t.Fatalf("headers: %v", resp.Header)
 	}
 	samples := 0
-	var got []sseEvent
-	got = readEvents(t, resp, func(e sseEvent) bool {
+	got := readEvents(t, resp, func(e sseEvent) bool {
 		if e.Kind == "sample" {
 			samples++
 		}
