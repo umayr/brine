@@ -47,14 +47,18 @@ type Options struct {
 // Host runs operations against one engine. It is safe for concurrent use.
 type Host struct {
 	state   *coordination.State
-	secrets secretfiles.Root
+	kind    EngineKind
+	socket  string
 	pkl     ValidateOptions
+	secrets secretfiles.Root
 }
 
 // Open checks the options and connects to the engine. It changes nothing on
 // the engine. The caller must call [Host.Close].
 //
-// This version opens the state folder only and does not contact the engine.
+// An engine that cannot be reached or does not say which it is fails with
+// [ReasonEngineUnavailable]. That includes one that does not answer within 10
+// seconds, so a program that starts before its engine retries Open itself.
 func Open(ctx context.Context, options Options) (*Host, error) {
 	socket, isUnix := strings.CutPrefix(options.Socket, "unix://")
 	paths := []string{socket, options.StateDir, options.SecretsDir, options.PklPath, options.PklCacheDir}
@@ -66,7 +70,8 @@ func Open(ctx context.Context, options Options) (*Host, error) {
 	if !isUnix || options.Engine != Docker && options.Engine != Podman {
 		return nil, &Error{Reason: ReasonInvalidRequest}
 	}
-	// Opening waits briefly for another process that is creating the folder.
+	// Opening waits briefly for another process that is creating the folder,
+	// and for the engine to answer.
 	ctx, cancel := context.WithTimeout(ctx, 10*time.Second)
 	defer cancel()
 	secrets, err := secretfiles.NewRoot(options.SecretsDir)
@@ -77,7 +82,13 @@ func Open(ctx context.Context, options Options) (*Host, error) {
 	if err != nil {
 		return nil, journalError(err)
 	}
-	return &Host{state: state, secrets: secrets, pkl: ValidateOptions{PklPath: options.PklPath, PklCacheDir: options.PklCacheDir}}, nil
+	h := &Host{state: state, kind: options.Engine, socket: options.Socket, secrets: secrets,
+		pkl: ValidateOptions{PklPath: options.PklPath, PklCacheDir: options.PklCacheDir}}
+	if _, err := h.Info(ctx); err != nil {
+		state.Close()
+		return nil, err
+	}
+	return h, nil
 }
 
 // Close releases the state folder. It does not cancel operations: cancel their
@@ -99,11 +110,9 @@ type Info struct {
 	// podman system reset, and two machines set up alike share it. Without a
 	// daemon ID or graph root, Info fails with [ReasonEngineUnavailable].
 	EngineID string
-	Actions  []Action
+	// Actions are those [Host.Apply] runs.
+	Actions []Action
 	// SecretFiles reports whether this engine can run stacks with secret
 	// files. Rootless and user-namespace engines cannot.
 	SecretFiles bool
 }
-
-// Info reports the version and what this host supports.
-func (h *Host) Info(ctx context.Context) (Info, error) { return Info{}, ErrNotImplemented }

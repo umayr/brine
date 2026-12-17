@@ -26,7 +26,7 @@ func openHost(t *testing.T) (*host.Host, host.Options) {
 	if err := os.Mkdir(state, 0o700); err != nil {
 		t.Fatal(err)
 	}
-	options := host.Options{Engine: host.Docker, Socket: "unix:///run/none.sock", StateDir: state, SecretsDir: filepath.Join(dir, "secrets"), PklPath: "/usr/bin/pkl", PklCacheDir: "/var/cache/pkl"}
+	options := host.Options{Engine: host.Docker, Socket: newFakeEngine(t).Socket, StateDir: state, SecretsDir: filepath.Join(dir, "secrets"), PklPath: "/usr/bin/pkl", PklCacheDir: "/var/cache/pkl"}
 	h, err := host.Open(context.Background(), options)
 	if err != nil {
 		t.Fatal(err)
@@ -120,7 +120,7 @@ func TestSecretRequirements(t *testing.T) {
 	if err := os.Chmod(dir, 0o700); err != nil {
 		t.Fatal(err)
 	}
-	h, err := host.Open(ctx, host.Options{Engine: host.Docker, Socket: "unix:///run/none.sock", StateDir: dir, SecretsDir: "/run/dill/secrets", PklPath: options.PklPath, PklCacheDir: options.PklCacheDir})
+	h, err := host.Open(ctx, host.Options{Engine: host.Docker, Socket: newFakeEngine(t).Socket, StateDir: dir, SecretsDir: "/run/dill/secrets", PklPath: options.PklPath, PklCacheDir: options.PklCacheDir})
 	if err != nil {
 		t.Fatal(err)
 	}
