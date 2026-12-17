@@ -31,18 +31,20 @@ func TestCrashLoopingNetworkOwner(t *testing.T) {
 	const image = "docker.io/library/busybox:1.36"
 	// The owner crashes on every start once it has been told to.
 	const owner = `"sh", "-c", "if [ -f /crash ]; then sleep 1; exit 1; fi; exec sleep 300"`
+	published := freePort(t)
 	recipe := func(name, ownerCommand, value, extra string) string {
 		body := fmt.Sprintf(`amends %q
 config {
   name = %q
   engine = %q
+  networks { new Network { name = "back" } }
   services {
-    ["vpn"] { image = %q; command = List(%s); restart = "always" }
+    ["vpn"] { image = %q; command = List(%s); restart = "always"; ports { new { published = %d; target = 80; hostIp = "127.0.0.1" }; new { published = 0; target = 81 } }; networks = new Listing { new NetworkAttachment { network = "back"; aliases { "gateway" } } } }
     ["web"] { image = %q; command = List("sleep", "300"); networkOwner = "vpn"; environment { ["K"] = %q } }
     %s
   }
 }
-`, filepath.Join(repo, "dill.pkl"), stack, env.engine, image, ownerCommand, image, value, extra)
+`, filepath.Join(repo, "dill.pkl"), stack, env.engine, image, ownerCommand, published, image, value, extra)
 		path := filepath.Join(root, name)
 		if err := os.WriteFile(path, []byte(body), 0o600); err != nil {
 			t.Fatal(err)
@@ -65,6 +67,7 @@ config {
 		t.Helper()
 		return runEngine(t, env.engine, "inspect", "--format", "{{.Id}}", stack+"_"+service)
 	}
+	t.Cleanup(func() { _, _ = runEngineRaw(t, env.engine, "network", "rm", stack+"_back") })
 	cleanupStack(t, bin, "", stack)
 	main := recipe("main.pkl", owner, "one", "")
 	// Down with the recipe removes consumers before their owner.
