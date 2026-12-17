@@ -47,6 +47,10 @@ jobs:
             echo "$unformatted"
             exit 1
           fi
+      - name: Check generated agent API
+        run: |
+          make proto
+          git diff --exit-code -- internal/agentapi go.mod go.sum
       - name: Vet
         run: go vet ./...
       - name: Staticcheck

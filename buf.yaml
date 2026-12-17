@@ -1,0 +1,9 @@
+version: v2
+modules:
+  - path: .
+    includes: [internal/agentapi]
+lint:
+  use: [STANDARD]
+  except: [PACKAGE_DIRECTORY_MATCH]
+breaking:
+  use: [WIRE]

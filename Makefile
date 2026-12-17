@@ -5,8 +5,9 @@ CMD     := ./cmd/brine
 VERSION := $(shell git describe --tags --always --dirty 2>/dev/null || echo dev)
 LDFLAGS := -ldflags "-X main.version=$(VERSION) -s -w"
 BUILD_TAGS := containers_image_openpgp
+BUF_VERSION := v1.76.0
 
-.PHONY: all build clean run web test test-race vet dill-goldens docker help
+.PHONY: all build clean run web test test-race vet proto dill-goldens docker help
 
 all: build
 
@@ -36,6 +37,11 @@ test-race:
 ## vet: run go vet
 vet:
 	go vet ./...
+
+## proto: regenerate the agent API from internal/agentapi/agent.proto
+proto:
+	go run github.com/bufbuild/buf/cmd/buf@$(BUF_VERSION) lint
+	go run github.com/bufbuild/buf/cmd/buf@$(BUF_VERSION) generate
 
 ## dill-goldens: vendor Dill's golden fixtures for the pinned release (DILL=<dill checkout>)
 dill-goldens:
