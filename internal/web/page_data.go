@@ -15,6 +15,11 @@ type pageData struct {
 	User          string
 	AuthEnabled   bool
 	RemoteEnabled bool
+	// HostsEnabled shows the Hosts entry in the navigation; HostsLabel and
+	// HostsPath name it (see hosts.go).
+	HostsEnabled bool
+	HostsLabel   string
+	HostsPath    string
 }
 
 type runtimePageData interface {
@@ -23,12 +28,17 @@ type runtimePageData interface {
 	setRemoteEnabled(bool)
 }
 
-func (p *pageData) setRemoteEnabled(configured bool)   { p.RemoteEnabled = configured }
+func (p *pageData) setRemoteEnabled(configured bool) { p.RemoteEnabled = configured }
+func (p *pageData) setHosts(on bool) {
+	p.HostsEnabled, p.HostsLabel, p.HostsPath = on, hostsLabel, hostsPath
+}
 func (p *pageData) setTarget(identity target.Identity) { p.Target = identity }
 
 func (p *pageData) setRuntimeEngine(engine string) {
 	p.RuntimeEngine = engine
 }
+
+type hostsPageData interface{ setHosts(bool) }
 
 type authPageData interface {
 	setAuth(csrf, user string, enabled bool)

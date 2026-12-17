@@ -82,6 +82,8 @@ func TestUIComponentsRender(t *testing.T) {
 		{"ui/attention", map[string]any{"Items": []attentionItem{{Sev: "err", Title: "media", Kind: "Degraded", Reason: "indexer exited", Href: "/stacks/media", Action: "Open"}, {Sev: "unknown", Title: "b", Href: "/b", Action: "Inspect"}}, "Summary": attentionSummary{Err: 1, Unknown: 1}, "Limit": 1, "More": 1, "MoreHref": "/attention"},
 			[]string{"2 need attention", "ui-attention ui-attention-err", "ui-attention-item-err", `<b>1</b> failing`, "indexer exited", `aria-label="Open: media Degraded"`, "1 more", `href="/attention"`}},
 		{"ui/attention-clear", nil, []string{"ui-attention-ok", "ui-badge-ok", "All clear"}},
+		{"ui/hosts-table", map[string]any{"Compact": true, "Hosts": []hostView{{ID: "h1", Name: "media", Href: "/hosts/h1", Tone: "ok", Label: "Connected", Metrics: "live", HasPaired: true}}}, []string{`data-host="h1"`, `data-spark="cpu"`, "Connected", "Last seen"}},
+		{"ui/host-dialog", map[string]any{"Mode": "edit", "Name": "media", "Access": "deploy", "Engine": "podman"}, []string{"Edit host", `value="media"`, "update", `value="deploy" checked`, `value="podman" selected`, "close to root"}},
 		{"ui/crumbs", map[string]any{"Items": []Crumb{{"Stacks", "/stacks"}, {"homepage", ""}}}, []string{`<a href="/stacks">Stacks</a>`, `aria-current="page">homepage`, `aria-label="Breadcrumb"`}},
 	}
 	for _, c := range cases {

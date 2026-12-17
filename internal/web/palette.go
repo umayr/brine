@@ -63,6 +63,15 @@ func (h *Handler) palettePages() []palettePage {
 		palettePage{"Backup", "/settings/backup", "Settings", nil},
 		palettePage{"Variables", "/variables", "Settings", nil},
 	)
+	if h.hostsOn() {
+		at := 0
+		for i, p := range pages {
+			if p.Label == "Targets" {
+				at = i + 1
+			}
+		}
+		pages = append(pages[:at], append([]palettePage{{hostsLabel, hostsPath, "Go to", []string{"g", "h"}}}, pages[at:]...)...)
+	}
 	// Activity needs an interactive session, so it is offered only when sign-in is on.
 	if h.auth != nil && h.auth.Enabled() {
 		at := 0

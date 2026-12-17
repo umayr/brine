@@ -36,6 +36,7 @@ type Handler struct {
 	stagingLifecycle  *stagingLifecycle
 	remoteEnabled     bool
 	remoteTargets     RemoteTargetLister
+	hosts             *hostsAccess
 	localConsole      *localConsole
 	sourceHistory     *sourceHistoryAccess
 	localAttempts     localattempts.Reader
