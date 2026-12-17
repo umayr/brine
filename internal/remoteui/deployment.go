@@ -279,6 +279,9 @@ func (h *Deployment) serveAdmitted(w http.ResponseWriter, r *http.Request, lease
 		if review.Mode != "remove" {
 			required, err = h.prepareSecrets(ctx, record.ID, c, epoch, review.Stack, reviewedRequirements(review.Secrets))
 			if err == nil {
+				if required == nil {
+					required = review.Secrets
+				}
 				err = h.secretsSubmitted(review.Stack, record.ID, p.ID, required)
 			}
 			if err != nil {
@@ -492,7 +495,7 @@ func (h *Deployment) serveAdmitted(w http.ResponseWriter, r *http.Request, lease
 			defer c.Close()
 			stager, epoch, direct = c, e, c
 			prepare = func(ctx context.Context, stageID, manifest string) (err error) {
-				p.secrets, err = h.prepareSecrets(ctx, record.ID, c, e, p.Stack, targetRequirements(c, e, p.Stack, stageID, manifest))
+				p.secrets, err = h.prepareStaged(ctx, record.ID, c, e, p.Stack, stageID, manifest)
 				return err
 			}
 		}
@@ -512,7 +515,7 @@ func (h *Deployment) serveAdmitted(w http.ResponseWriter, r *http.Request, lease
 			// A preview refusal carries no code, so this is only a pointer.
 			if problems := h.secretProblems(ctx, direct, epoch, p.Stack, p.secrets, stage, manifest); problems != "" {
 				p.Error += " " + problems
-			} else if p.secrets != nil {
+			} else if len(p.secrets) > 0 {
 				p.Error += " If a secret file on the target is missing or invalid, run `dill secrets status` on the target."
 			}
 			p.ID = ""

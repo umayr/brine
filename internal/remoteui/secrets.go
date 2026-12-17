@@ -38,6 +38,38 @@ func targetRequirements(c *agentclient.Client, epoch, stack, stageID, manifest s
 	}
 }
 
+// prepareStaged writes what a staged source needs and returns its grants, to
+// be recorded if it is deployed.
+func (h *Deployment) prepareStaged(ctx context.Context, record string, c *agentclient.Client, epoch, stack, stageID, manifest string) ([]secretfiles.Requirement, error) {
+	required, err := h.prepareSecrets(ctx, record, c, epoch, stack, targetRequirements(c, epoch, stack, stageID, manifest))
+	if err != nil || required != nil {
+		return required, err
+	}
+	return h.stagedGrants(ctx, c, epoch, stack, stageID, manifest), nil
+}
+
+// stagedGrants asks for the grants of a source Brine writes nothing for, so a
+// later start or restart can still name bad files. It is best effort: nil
+// records nothing and blocks nothing.
+func (h *Deployment) stagedGrants(ctx context.Context, c *agentclient.Client, epoch, stack, stageID, manifest string) []secretfiles.Requirement {
+	if h.secrets == nil {
+		return nil
+	}
+	if protected, err := h.secrets.IsProtected(stack); err != nil || protected {
+		return nil
+	}
+	ctx, cancel := context.WithTimeout(ctx, 15*time.Second)
+	defer cancel()
+	if supported, err := c.SecretFilesSupported(ctx, epoch); err != nil || !supported {
+		return nil
+	}
+	required, err := secretfiles.RemoteRequirements(ctx, c, epoch, stack, stageID, manifest)
+	if err != nil {
+		return nil
+	}
+	return required
+}
+
 // secretProblems explains a failed remote operation. required holds the grants
 // already known; without them a staged source is asked, when there is one.
 func (h *Deployment) secretProblems(ctx context.Context, c *agentclient.Client, epoch, stack string, required []secretfiles.Requirement, stageID, manifest string) string {
@@ -82,6 +114,10 @@ func (h *Deployment) secretsSubmitted(stack, record, request string, required []
 		return nil
 	}
 	if err := h.secrets.Store.Submitted(stack, secretfiles.RemoteTarget(record), request, required); err != nil {
+		// With nothing to write, the record only serves later diagnostics.
+		if work, workErr := h.secretsWork(stack, record); workErr == nil && !work {
+			return nil
+		}
 		return errors.New("secret records unavailable; no operation was started")
 	}
 	return nil

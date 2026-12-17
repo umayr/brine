@@ -73,7 +73,7 @@ func RemoteRequirements(ctx context.Context, c *agentclient.Client, epoch, stack
 	for i, e := range entries {
 		required[i] = Requirement{Name: e.Name, UID: e.UID, GID: e.GID, Mode: e.Mode}
 	}
-	return required, nil
+	return normalize(required)
 }
 
 func (r remote) Write(ctx context.Context, stack string, req Requirement, value []byte) error {

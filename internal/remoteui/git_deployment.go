@@ -323,7 +323,7 @@ func (h *Deployment) runGitAdmitted(ctx context.Context, name string, s *store.S
 	var required []secretfiles.Requirement
 	stage, manifest, plan, err := h.observePlan(stageCtx, ExecutionMetadata{Host: record.ID, Target: targetDigest(record), Stack: name}, c, epoch, name, snap,
 		func(ctx context.Context, stageID, digest string) (err error) {
-			required, err = h.prepareSecrets(ctx, record.ID, c, epoch, name, targetRequirements(c, epoch, name, stageID, digest))
+			required, err = h.prepareStaged(ctx, record.ID, c, epoch, name, stageID, digest)
 			return err
 		})
 	stopStage()

@@ -85,7 +85,8 @@ After a failed preview, deploy, start or restart, Brine asks the target about
 the files and names those it cannot use, for example `db-password (missing)`.
 Manual preview and deploy show it on the page; Git and webhook runs, which
 include every remote start and restart, write it to Brine's log. Start and
-restart need the grants recorded by a deploy of a stack with bindings. When
+restart use the grants recorded by the last successful deploy to that host,
+which Brine records for every stack when the host has the `secrets` grant. When
 Brine cannot name a file, for instance with an older agent, run
 `dill secrets status` on the target. The Secrets panel shows remote file status
 as unknown.

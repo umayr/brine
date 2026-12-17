@@ -53,6 +53,7 @@ type secretAgent struct {
 	none      bool
 	// Failure injection: the preview or apply fails, and what status reports.
 	failPreview, failApply bool
+	failRequirements       bool
 	files                  string // secrets status entries; empty means the route is missing
 }
 
@@ -163,6 +164,11 @@ func TestRemoteOperationsWriteSecretsFirst(t *testing.T) {
 			json.NewDecoder(r.Body).Decode(&body)
 			if len(body) != 3 || body["stack"] != "synthetic" || body["stageId"] != stageID || len(body["manifestSha256"]) != 64 {
 				t.Error("requirements body", body)
+			}
+			if agentState.failRequirements {
+				w.WriteHeader(http.StatusServiceUnavailable)
+				fmt.Fprint(w, `{"error":"unavailable"}`)
+				return
 			}
 			agentState.mu.Lock()
 			none := agentState.none
@@ -359,6 +365,43 @@ func TestRemoteOperationsWriteSecretsFirst(t *testing.T) {
 		}
 	}
 	agentState.take()
+
+	// Deploys of a stack without bindings record the grants too, when the target
+	// can say; when it cannot, the deploy goes ahead all the same.
+	redeploy := func() []string {
+		t.Helper()
+		review := stage()
+		if created := send("POST", "/remote/deployment/create", url.Values{"id": {field(review, "id")}, "confirm": {"create"}}); !strings.Contains(created, "succeeded") {
+			t.Fatal(created)
+		}
+		for _, intent := range mustIntents(t, fs) {
+			if err := fs.ResolveManualIntent(intent); err != nil {
+				t.Fatal(err)
+			}
+		}
+		routes := agentState.take()
+		if slices.Contains(routes, "/v1/secrets/write") {
+			t.Fatal("unbound stack wrote secrets", routes)
+		}
+		return routes
+	}
+	recorded := func() error {
+		_, err := manager.Store.Applied("synthetic", secretfiles.RemoteTarget("demo"))
+		return err
+	}
+	agentState.failRequirements = true
+	if routes := redeploy(); !slices.Contains(routes, "/v1/secrets/requirements") || recorded() == nil {
+		t.Fatal("failed requirements were recorded", routes)
+	}
+	agentState.failRequirements, agentState.supported = false, false
+	if routes := redeploy(); slices.Contains(routes, "/v1/secrets/requirements") || recorded() == nil {
+		t.Fatal("target without the grant was asked", routes)
+	}
+	agentState.supported = true
+	redeploy()
+	if required, err := manager.Store.Applied("synthetic", secretfiles.RemoteTarget("demo")); err != nil || len(required) != 1 || required[0].UID != 7 {
+		t.Fatal("unbound deploy not recorded", required, err)
+	}
 
 	if err = manager.Store.Set("synthetic", "db-password", 0, "admin", &secretfiles.Binding{Connection: "vault", Kind: secrets.KindVault, Path: "app/db", Key: "password"}); err != nil {
 		t.Fatal(err)
