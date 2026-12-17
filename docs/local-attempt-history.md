@@ -25,7 +25,22 @@ When the local attempt history and the source-revision archive are both enabled,
 - Git stacks and remote targets show nothing: their revision is a commit or a remote request, not a retained revision.
 - Attention is unchanged: a failed or unknown last attempt already raises its own item.
 
-### Rollback warning
+## Dill operation results
+
+Local Deploy, Start, Restart, Teardown and service-scoped Stop call Dill's `dill.operation/1` adapter, so an attempt can carry what Dill reported: the operation ID, the `outcome` (succeeded, changes, invalid_input, failed, cancelled, unknown) and the independent `effects` (none, complete, partial, unknown). The History page, Activity and Attention show these verbatim in the attempt evidence and in plain words; a failed attempt with `partial` effects is never presented as "nothing happened".
+
+- **Success** is `succeeded`, a zero exit status and no reported errors. Anything else is not success.
+- **Unknown** covers an unknown outcome or effects, no valid terminal document (missing, malformed, truncated, oversized, a future version, or one that answers a different stack, operation or endpoint), and a success contradicted by the exit status or a fixed error. It never advances the deployed revision.
+- A failed deploy, Down or Teardown with `partial` effects makes the deployed revision unknown, because the target no longer matches the earlier marker. A failure with effects `none` keeps it.
+- Whole-stack Stop and Down use Dill's label-only cleanup (no recipe, no protected-state admission), so those attempts carry no operation result.
+- Webhook-started actions are recorded the same way.
+- The result has no progress stream; Dill's own text is not shown.
+
+### Rollback warning: operation results
+
+The ledger also gains an optional `operation` field (ID, outcome, effects) on attempts that Dill answered through the operation contract. Like `source_revision`, it makes the ledger unreadable to an older Brine from the first such attempt, and that Brine then blocks local launches. The same remedy applies: stop Brine and restore a pre-upgrade copy of the ledger directory before rolling back. Brine never removes the field itself.
+
+### Rollback warning: source revision
 
 The ledger gains an optional `source_revision` field on deploy records. A Brine version without this field refuses to read a ledger that contains it, and local launches are then blocked. Before rolling back to an older Brine, stop Brine and move or restore a pre-upgrade backup of the ledger directory, or disable local attempt history for the older version. Do not edit the ledger by hand.
 

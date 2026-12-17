@@ -14,6 +14,9 @@ type localAttemptHistoryRow struct {
 	ID, Action, Actor, Source, ConfiguredEndpoint, InputsTag string
 	Started, Returned, WorkspaceUpdated                      string
 	Outcome                                                  string
+	// DillOperation, DillOutcome and DillEffects are Dill's reported dill.operation/1
+	// values, kept verbatim. They are empty for attempts that carry none.
+	DillOperation, DillOutcome, DillEffects, DillSummary string
 	// Tone (ok|err|unknown) and Label are the short form of Outcome for status lines and tables.
 	Tone, Label string
 }
@@ -80,6 +83,9 @@ func (h *Handler) readLocalAttempts(st *store.Stack) ([]localAttemptHistoryRow, 
 		case localattempts.ReturnedError:
 			outcome, tone, label = "Returned an error — effects may be partial", "err", "returned an error"
 		}
+		if op := record.Operation; op != nil {
+			outcome = op.Summary()
+		}
 		source := "Workspace"
 		if record.Input.Source == "git" {
 			source = "Git"
@@ -88,6 +94,9 @@ func (h *Handler) readLocalAttempts(st *store.Stack) ([]localAttemptHistoryRow, 
 			ID: record.ID, Action: record.Input.Action, Actor: record.Input.Actor, Source: source,
 			ConfiguredEndpoint: record.Input.TargetDigest, InputsTag: record.Input.InputsTag, Outcome: outcome, Tone: tone, Label: label,
 			Started: record.StartedAt.Format(time.RFC3339Nano), WorkspaceUpdated: record.Input.SourceUpdatedAt.Format(time.RFC3339Nano),
+		}
+		if op := record.Operation; op != nil {
+			row.DillOperation, row.DillOutcome, row.DillEffects, row.DillSummary = op.ID, op.Outcome, op.Effects, op.Summary()
 		}
 		if !record.FinishedAt.IsZero() {
 			row.Returned = record.FinishedAt.Format(time.RFC3339Nano)

@@ -143,6 +143,12 @@ func attemptRecords(stacks []stackAttempt, now time.Time, pendingAfter time.Dura
 		default:
 			rec.Outcome, rec.Label, rec.Note = outUnknown, "Unknown", "No terminal outcome was recorded. Inspect the target before retrying."
 		}
+		if op := r.Operation; op != nil {
+			rec.Note = op.Summary()
+			addField(&rec.Fields, "Dill outcome", op.Outcome)
+			addField(&rec.Fields, "Dill effects", op.Effects)
+			addField(&rec.Fields, "Dill operation ID", op.ID)
+		}
 		addField(&rec.Fields, "Attempt ID", r.ID)
 		addField(&rec.Fields, "Recorded state", string(r.State))
 		addField(&rec.Fields, "Started", stamp(r.StartedAt))

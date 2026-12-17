@@ -27,6 +27,9 @@
           <div><dt>Configured endpoint fingerprint</dt><dd class="stack-mono">{{.ConfiguredEndpoint}}</dd></div>
           <div><dt>Workspace metadata updated</dt><dd><time datetime="{{.WorkspaceUpdated}}">{{.WorkspaceUpdated}}</time></dd></div>
           {{if .Returned}}<div><dt>Terminal observation</dt><dd><time datetime="{{.Returned}}">{{.Returned}}</time></dd></div>{{end}}
+          {{if .DillOutcome}}<div><dt>Dill outcome</dt><dd class="stack-mono">{{.DillOutcome}}</dd></div>
+          <div><dt>Dill effects</dt><dd class="stack-mono">{{.DillEffects}}</dd></div>{{end}}
+          {{if .DillOperation}}<div><dt>Dill operation ID</dt><dd class="stack-mono">{{.DillOperation}}</dd></div>{{end}}
           {{if .InputsTag}}<div><dt>Matched Brine-managed inputs</dt><dd class="stack-mono">{{.InputsTag}}</dd></div>{{end}}
         </dl>
       </details>

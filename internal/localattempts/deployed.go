@@ -41,7 +41,7 @@ type Deployed struct {
 
 // DeriveDeployed walks records (newest first, as List returns them) and decides
 // the deployed marker. Only a deploy that returned without an error can set a
-// revision. A returned error keeps the earlier marker. An unknown or stale
+// revision. A returned error keeps the earlier marker unless Dill reported partial effects. An unknown or stale
 // pending deploy, down or teardown makes the marker unknown until a later
 // success. A recent pending record is in progress and is skipped.
 func DeriveDeployed(records []Record, now time.Time, pendingAfter time.Duration) Deployed {
@@ -62,6 +62,11 @@ func DeriveDeployed(records []Record, now time.Time, pendingAfter time.Duration)
 		}
 		switch r.State {
 		case ReturnedError:
+			// Dill reported that the target changed before the failure: the
+			// earlier marker no longer describes it.
+			if r.Operation != nil && r.Operation.Effects == "partial" {
+				return done(Deployed{State: DeployedUnknown, At: at, Reason: "The last " + action + " failed after partly changing the target. Inspect the target."})
+			}
 			if action == "deploy" && !flags.LastFailed {
 				flags.LastFailed, flags.LastFailedAt = true, at
 			}
@@ -77,6 +82,9 @@ func DeriveDeployed(records []Record, now time.Time, pendingAfter time.Duration)
 		case Unknown:
 			return done(Deployed{State: DeployedUnknown, At: at, Reason: "The last " + action + " has an unknown outcome. Inspect the target."})
 		case ReturnedOK:
+			if r.Operation != nil && (r.Operation.Outcome != "succeeded" || (r.Operation.Effects != "complete" && r.Operation.Effects != "none")) {
+				return done(Deployed{State: DeployedUnknown, At: at, Reason: "The last " + action + " was not recorded as a clean success. Inspect the target."})
+			}
 			if action != "deploy" {
 				return done(Deployed{State: DeployedRemoved, At: at})
 			}

@@ -111,6 +111,14 @@ type localAttemptObserver struct {
 	startErr  error
 	finished  bool
 	finishErr error
+	evidence  *dill.OperationEvidence
+}
+
+// Operation keeps Dill's reported outcome and effects for Finished.
+func (o *localAttemptObserver) Operation(ev dill.OperationEvidence) {
+	o.mu.Lock()
+	defer o.mu.Unlock()
+	o.evidence = &ev
 }
 
 func (o *localAttemptObserver) Started() error {
@@ -137,13 +145,37 @@ func (o *localAttemptObserver) Finished(err error) {
 		return
 	}
 	o.finished = true
+	state, op := localAttemptState(o.ctx, err, o.evidence)
+	o.finishErr = o.store.FinishOperation(o.id, state, time.Now(), op)
+}
+
+// localAttemptState prefers Dill's reported outcome and effects. Without a
+// result, the old rule applies: an interrupted or unconfirmed run is unknown.
+// Unknown outcome or effects, or a success contradicted by the process result,
+// are unknown. A reported failure with effects none or partial returned an error.
+func localAttemptState(ctx context.Context, err error, ev *dill.OperationEvidence) (localattempts.State, *localattempts.Operation) {
+	if ev != nil {
+		op := &localattempts.Operation{ID: ev.OperationID, Outcome: ev.Outcome, Effects: ev.Effects}
+		if !ev.Reported {
+			op.ID, op.Outcome, op.Effects = "", dill.OutcomeUnknown, dill.EffectsUnknown
+		}
+		switch {
+		case !ev.Reported || ev.Outcome == dill.OutcomeUnknown || ev.Effects == dill.EffectsUnknown:
+			return localattempts.Unknown, op
+		case ev.Outcome == dill.OutcomeSucceeded && err == nil && (ev.Effects == dill.EffectsComplete || ev.Effects == dill.EffectsNone):
+			return localattempts.ReturnedOK, op
+		case ev.Outcome == dill.OutcomeSucceeded:
+			return localattempts.Unknown, op
+		}
+		return localattempts.ReturnedError, op
+	}
 	state := localattempts.ReturnedOK
-	if o.ctx.Err() != nil || errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded) || errors.Is(err, dill.ErrProcessUnknown) {
+	if ctx.Err() != nil || errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded) || errors.Is(err, dill.ErrProcessUnknown) {
 		state = localattempts.Unknown
 	} else if err != nil {
 		state = localattempts.ReturnedError
 	}
-	o.finishErr = o.store.Finish(o.id, state, time.Now())
+	return state, nil
 }
 
 func (o *localAttemptObserver) writeWarning(w io.Writer) {

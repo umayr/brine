@@ -70,7 +70,7 @@ func TestRecipeCannotRedirectAliasToMarkedStackWithOldDill(t *testing.T) {
 	var out bytes.Buffer
 	ctx := context.Background()
 	for _, f := range []func() error{func() error { return r.Up(ctx, alias.PklPath, &out) }, func() error { return r.Start(ctx, alias.PklPath, &out) }, func() error { return r.Restart(ctx, alias.PklPath, &out) }} {
-		if e = f(); e == nil || !strings.Contains(e.Error(), "endpoint-pinning") {
+		if e = f(); e == nil || !strings.Contains(e.Error(), "dill.operation/1") {
 			t.Fatalf("old binary should fail closed: %v", e)
 		}
 	}

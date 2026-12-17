@@ -41,12 +41,24 @@ type Input struct {
 	SourceUpdatedAt time.Time `json:"source_updated_at"`
 }
 
+// Operation is what Dill's dill.operation/1 result reported for the attempt.
+// Outcome and Effects are independent and kept verbatim. An empty ID with
+// outcome and effects "unknown" means Dill returned no valid terminal result.
+type Operation struct {
+	ID      string `json:"id,omitempty"`
+	Outcome string `json:"outcome"`
+	Effects string `json:"effects"`
+}
+
 type Record struct {
 	ID         string    `json:"id"`
 	Input      Input     `json:"input"`
 	State      State     `json:"state"`
 	StartedAt  time.Time `json:"started_at"`
 	FinishedAt time.Time `json:"finished_at"`
+	// Operation is optional: absent on attempts that predate operation results
+	// and on legacy-path actions. Older Brine refuses a ledger that holds it.
+	Operation *Operation `json:"operation,omitempty"`
 }
 
 // MaxRecords is the most records the ledger keeps; at capacity it stops recording.
@@ -60,4 +72,27 @@ type Lister interface {
 // Reader is the read side the UI needs. Only the Linux Store implements it.
 type Reader interface {
 	List(stack string, registeredAt time.Time) ([]Record, error)
+}
+
+// Summary is Dill's reported outcome and effects in words, for the operator.
+// Effects are reported independently of the outcome and never inferred from it.
+func (o *Operation) Summary() string {
+	if o == nil {
+		return ""
+	}
+	var effects string
+	switch o.Effects {
+	case "none":
+		effects = "no change to the target was attempted"
+	case "complete":
+		effects = "every attempted change was acknowledged"
+	case "partial":
+		effects = "some changes were applied before it stopped; nothing was rolled back"
+	default:
+		effects = "the effects on the target are unknown"
+	}
+	if o.ID == "" && o.Outcome == "unknown" {
+		return "Dill returned no valid result: the outcome is unknown and " + effects + "."
+	}
+	return "Dill reported " + o.Outcome + ": " + effects + "."
 }

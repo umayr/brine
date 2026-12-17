@@ -248,6 +248,46 @@ config {
 			t.Fatalf("schema type diagnostic: %v", err)
 		}
 	})
+	// The released Dill answers an operation for an unreachable engine with one
+	// valid terminal result. Nothing is contacted, so it must be a refusal that
+	// reports no effects, never a success, and the capabilities must list what
+	// Brine switches.
+	t.Run("OperationAgainstUnreachableEngine", func(t *testing.T) {
+		caps, err := exec.CommandContext(ctx, binary, "operation-capabilities", "--format", "json").Output()
+		if err != nil {
+			t.Fatal(err)
+		}
+		var advertised struct {
+			Version    string   `json:"version"`
+			Operations []string `json:"operations"`
+			Engines    []string `json:"engines"`
+		}
+		if err := json.Unmarshal(caps, &advertised); err != nil || advertised.Version != OperationVersion {
+			t.Fatalf("capabilities %q: %v", caps, err)
+		}
+		for _, need := range []string{"up", "stop", "start", "restart", "teardown"} {
+			if !oneOf(need, advertised.Operations...) {
+				t.Errorf("the bundled Dill does not advertise %s", need)
+			}
+		}
+		for name, run := range map[string]func(*Runner, *observed) error{
+			"up":       func(r *Runner, o *observed) error { return r.Up(WithLifecycleObserver(ctx, o), path, nil) },
+			"start":    func(r *Runner, o *observed) error { return r.Start(WithLifecycleObserver(ctx, o), path, nil, "web") },
+			"stop":     func(r *Runner, o *observed) error { return r.Stop(WithLifecycleObserver(ctx, o), path, nil, "web") },
+			"restart":  func(r *Runner, o *observed) error { return r.Restart(WithLifecycleObserver(ctx, o), path, nil) },
+			"teardown": func(r *Runner, o *observed) error { return r.Teardown(WithLifecycleObserver(ctx, o), path, nil) },
+		} {
+			o := &observed{}
+			err := run(runner, o)
+			if err == nil || len(o.evidence) != 1 {
+				t.Fatalf("%s: %v, evidence %+v", name, err, o.evidence)
+			}
+			ev := o.evidence[0]
+			if !ev.Reported || ev.Outcome == OutcomeSucceeded || ev.Effects != EffectsNone || !operationIDPattern.MatchString(ev.OperationID) {
+				t.Errorf("%s: unexpected evidence %+v (%v)", name, ev, err)
+			}
+		}
+	})
 	t.Run("Fmt", func(t *testing.T) {
 		formatted, err := runner.Fmt(ctx, path, "x=1\n")
 		if err != nil || formatted != "x = 1\n" {
@@ -266,3 +306,9 @@ config {
 		}
 	})
 }
+
+type observed struct{ evidence []OperationEvidence }
+
+func (o *observed) Started() error                 { return nil }
+func (o *observed) Finished(error)                 {}
+func (o *observed) Operation(ev OperationEvidence) { o.evidence = append(o.evidence, ev) }

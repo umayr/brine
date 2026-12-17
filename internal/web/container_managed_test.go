@@ -15,6 +15,7 @@ import (
 	"github.com/go-chi/chi/v5"
 	"github.com/umayr/brine/internal/agent"
 	"github.com/umayr/brine/internal/dill"
+	"github.com/umayr/brine/internal/dill/dilltest"
 	"github.com/umayr/brine/internal/engine"
 	"github.com/umayr/brine/internal/store"
 )
@@ -46,7 +47,10 @@ func managedWebHandler(t *testing.T, script string) (*Handler, *managedWebEngine
 	}
 	log := filepath.Join(dir, "calls")
 	bin := filepath.Join(dir, "dill")
-	if err = os.WriteFile(bin, []byte("#!/bin/sh\nprintf '%s\\n' \"$*\" >> '"+log+"'\n"+script+"\n"), 0700); err != nil {
+	if script == "" {
+		script = `[ "$1" = operation ] && op_result succeeded complete`
+	}
+	if err = os.WriteFile(bin, []byte("#!/bin/sh\nprintf '%s\\n' \"$*\" >> '"+log+"'\n"+dilltest.Operation+"\n"+script+"\n"), 0700); err != nil {
 		t.Fatal(err)
 	}
 	runner := dill.New(bin)
@@ -84,7 +88,7 @@ func TestManagedContainerActionsUseDillUnlessEmergency(t *testing.T) {
 	}
 	data, _ := os.ReadFile(log)
 	lines := strings.Split(strings.TrimSpace(string(data)), "\n")
-	if eng.directs != 0 || len(lines) != 3 || !strings.HasSuffix(lines[0], " start web") || !strings.HasSuffix(lines[1], " stop web") || !strings.HasSuffix(lines[2], " restart web") {
+	if eng.directs != 0 || len(lines) != 3 || !strings.HasPrefix(lines[0], "operation start ") || !strings.HasSuffix(lines[0], " web") || !strings.HasPrefix(lines[1], "operation stop ") || !strings.HasSuffix(lines[1], " web") || !strings.HasPrefix(lines[2], "operation restart ") || !strings.HasSuffix(lines[2], " web") {
 		t.Fatalf("direct=%d calls=%q", eng.directs, lines)
 	}
 	if w := webPost(h.containerStop, url.Values{"emergency": {"1"}}.Encode()); w.Code != http.StatusOK || eng.directs != 1 {
@@ -104,7 +108,7 @@ func TestManagedContainerWebRefusalAndUnknown(t *testing.T) {
 	if _, err := os.Stat(log); !os.IsNotExist(err) {
 		t.Fatal("refused action ran Dill")
 	}
-	h, _, _ = managedWebHandler(t, "echo PRIVATE >&2; exit 1")
+	h, _, _ = managedWebHandler(t, `echo PRIVATE >&2; op_result failed none '{"code":"OPERATION_FAILED","message":"Operation failed."}'; exit 1`)
 	if w := webPost(h.containerRestart, ""); w.Code != http.StatusBadGateway || strings.Contains(w.Body.String(), "PRIVATE") {
 		t.Fatalf("failure: %d %s", w.Code, w.Body)
 	}

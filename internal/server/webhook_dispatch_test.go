@@ -12,6 +12,7 @@ import (
 
 	"github.com/umayr/brine/internal/agent"
 	"github.com/umayr/brine/internal/dill"
+	"github.com/umayr/brine/internal/dill/dilltest"
 	"github.com/umayr/brine/internal/git"
 	"github.com/umayr/brine/internal/store"
 	"github.com/umayr/brine/internal/webhooks"
@@ -32,7 +33,7 @@ func dispatcherServer(t *testing.T) (*Server, *store.FSStore, *dill.Runner, stri
 		t.Fatal(e)
 	}
 	stub := filepath.Join(t.TempDir(), "synthetic-dill")
-	if e = os.WriteFile(stub, []byte("#!/bin/sh\nprintf '%s\\n' \"$*\" >> \"$0.calls\"\ncase \" $* \" in *' plan --format json '*) printf '%s\\n' '{\"changes\":[]}' ;; esac\n"), 0700); e != nil {
+	if e = os.WriteFile(stub, []byte("#!/bin/sh\nprintf '%s\\n' \"$*\" >> \"$0.calls\"\n"+dilltest.Operation+"\n[ \"$1\" = operation ] && op_result succeeded complete\ncase \" $* \" in *' plan --format json '*) printf '%s\\n' '{\"changes\":[]}' ;; esac\n"), 0700); e != nil {
 		t.Fatal(e)
 	}
 	runner := dill.New(stub)

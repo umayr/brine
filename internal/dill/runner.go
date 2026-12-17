@@ -201,12 +201,12 @@ func (r *Runner) command(ctx context.Context, args ...string) (*exec.Cmd, func()
 		cmd.Env = append(cmd.Env, "DILL_PKL_PATH="+r.PklBinary)
 	}
 	// Only stack-scoped invocations receive variables.
-	if r.Variables != nil && len(args) >= 2 && args[0] == "-f" {
+	if configPath := configArg(args); r.Variables != nil && configPath != "" {
 		if r.ResolveStack == nil {
 			cleanup()
 			return nil, nil, errors.New("variable stack identity unavailable")
 		}
-		stack, err := r.ResolveStack(args[1])
+		stack, err := r.ResolveStack(configPath)
 		if err != nil {
 			cleanup()
 			return nil, nil, errors.New("variable stack identity unavailable")
@@ -271,21 +271,131 @@ func (r *Runner) lifecycleArgs(path string, args ...string) ([]string, error) {
 	}
 	return append([]string{"-f", path, "-p", name, "--engine", r.Engine, "--engine-socket", r.Socket}, args...), nil
 }
-func (r *Runner) runLifecycle(ctx context.Context, w io.Writer, path string, args ...string) error {
-	argv, err := r.lifecycleArgs(path, args...)
+
+// configArg returns the stack file of a stack-scoped invocation: the legacy
+// leading -f, or the -f flag of an operation invocation.
+func configArg(args []string) string {
+	if len(args) >= 2 && args[0] == "-f" {
+		return args[1]
+	}
+	if len(args) > 2 && args[0] == "operation" {
+		for i := 2; i+1 < len(args); i++ {
+			if args[i] == "-f" {
+				return args[i+1]
+			}
+		}
+	}
+	return ""
+}
+
+// operationArgs binds an operation to Brine's trusted deployment identity and
+// the explicit local engine endpoint. Flags precede service selections.
+func (r *Runner) operationArgs(path, op string, flags, services []string) ([]string, string, error) {
+	argv, err := r.lifecycleArgs(path)
+	if err != nil {
+		return nil, "", err
+	}
+	head := []string{"operation", op, "--contract", OperationVersion, "--format", "json"}
+	return append(append(append(head, argv...), flags...), services...), argv[3], nil
+}
+
+// runOperation runs one dill.operation/1 invocation. Dill's stdout is parsed on
+// its own; it is never merged with stderr, which is bounded and not forwarded.
+// Only a valid result with outcome succeeded, no errors and a zero exit is
+// success. Anything else, including missing, malformed, truncated or
+// mismatched output, is an *OperationError and never success.
+func (r *Runner) runOperation(ctx context.Context, w io.Writer, path, op string, flags []string, services ...string) error {
+	argv, name, err := r.operationArgs(path, op, flags, services)
 	if err != nil {
 		return err
 	}
 	if err = markLifecycleStarted(ctx); err != nil {
 		return err
 	}
-	if err = r.run(ctx, w, argv...); err != nil {
-		if errors.Is(err, ErrProcessUnknown) {
-			return err
-		}
-		return errors.New("Dill lifecycle failed; an endpoint-pinning compatible Dill may be required")
+	out := captureBuffer{limit: operationMaxOutputBytes + 1}
+	diagnostics := captureBuffer{limit: 64 << 10}
+	cmd, cleanup, err := r.command(ctx, argv...)
+	if err != nil {
+		return err
 	}
-	return nil
+	defer cleanup()
+	cmd.Stdout = &out
+	cmd.Stderr = &diagnostics
+	runErr := r.runTracked(ctx, cmd)
+	unknown := &OperationError{Evidence: OperationEvidence{Operation: op, Outcome: OutcomeUnknown, Effects: EffectsUnknown}, unknown: true}
+	fail := func(oe *OperationError) error {
+		recordOperation(ctx, oe.Evidence)
+		return oe
+	}
+	if errors.Is(runErr, ErrProcessUnknown) {
+		unknown.Detail = "the Dill process could not be confirmed stopped"
+		return fail(unknown)
+	}
+	if out.overflow {
+		unknown.Detail = "the result exceeded its size limit"
+		return fail(unknown)
+	}
+	result, decodeErr := DecodeOperationResult(out.buf.Bytes())
+	if decodeErr != nil {
+		unknown.Detail = "the terminal output was missing or malformed; a Dill that supports dill.operation/1 may be required"
+		return fail(unknown)
+	}
+	// The result must answer exactly this request.
+	if result.Operation != op || result.Stack != name || result.Target == nil ||
+		result.Target.Engine != r.Engine || result.Target.EndpointDigest != operationEndpointDigest(r.Socket) {
+		unknown.Detail = "the result did not match the request"
+		return fail(unknown)
+	}
+	ev := OperationEvidence{Reported: true, OperationID: result.OperationID, Operation: op, Outcome: result.Outcome, Effects: result.Effects}
+	codes := make([]string, 0, len(result.Errors))
+	for _, e := range result.Errors {
+		codes = append(codes, e.Code)
+	}
+	writeOperationSummary(w, result)
+	clean := runErr == nil && len(result.Errors) == 0
+	if result.Outcome == OutcomeSucceeded && clean && result.Effects != EffectsUnknown {
+		recordOperation(ctx, ev)
+		return nil
+	}
+	oe := &OperationError{Evidence: ev, Codes: codes}
+	switch {
+	case result.Outcome == OutcomeSucceeded:
+		// Exit status, fixed errors or unknown effects contradict the success.
+		// The reported axes stay as reported; the attempt is recorded unknown.
+		oe.Detail = "Dill's exit status, errors or effects contradict the reported success; inspect the target"
+		oe.unknown = true
+	case result.Outcome == OutcomeCancelled && result.Effects == EffectsNone:
+		oe.Detail = "nothing was started"
+	case result.Outcome == OutcomeUnknown || result.Effects == EffectsUnknown:
+		oe.unknown = true
+	}
+	return fail(oe)
+}
+
+// writeOperationSummary tells the operator what Dill reported. The operation
+// adapter has no progress stream, so this is the whole machine-reported result.
+func writeOperationSummary(w io.Writer, res *OperationResult) {
+	if w == nil {
+		return
+	}
+	fmt.Fprintf(w, "Dill operation %s %s: outcome %s, effects %s\n", res.OperationID, res.Operation, res.Outcome, res.Effects)
+	for _, e := range res.Errors {
+		fmt.Fprintf(w, "  %s: %s\n", e.Code, e.Message)
+	}
+	shown := 0
+	for _, x := range res.Resources {
+		if x.Effect == EffectsNone {
+			continue
+		}
+		if shown++; shown > 32 {
+			fmt.Fprintf(w, "  ... more resources in Dill's result\n")
+			break
+		}
+		fmt.Fprintf(w, "  %s %s: %s\n", x.Kind, x.Action, x.Effect)
+	}
+	if res.ResourcesTruncated {
+		fmt.Fprintf(w, "  resource list truncated by Dill\n")
+	}
 }
 
 // checkSource rejects unsafe recipe paths before source-consuming commands.
@@ -361,7 +471,7 @@ func (r *Runner) Up(ctx context.Context, pklPath string, w io.Writer) (resultErr
 	if err := r.checkOrdinaryAction(ctx, pklPath); err != nil {
 		return err
 	}
-	return r.runLifecycle(ctx, w, pklPath, "up")
+	return r.runOperation(ctx, w, pklPath, "up", nil)
 }
 
 // Down stops and removes all containers in the stack.
@@ -393,7 +503,7 @@ func (r *Runner) Stop(ctx context.Context, pklPath string, w io.Writer, services
 		if err := r.checkOrdinaryAction(ctx, pklPath); err != nil {
 			return err
 		}
-		return r.runLifecycle(ctx, w, pklPath, append([]string{"stop"}, services...)...)
+		return r.runOperation(ctx, w, pklPath, "stop", nil, services...)
 	}
 	defer r.lockPath(pklPath)()
 	return r.runLabelCleanup(ctx, w, pklPath, "stop")
@@ -413,7 +523,7 @@ func (r *Runner) Start(ctx context.Context, pklPath string, w io.Writer, service
 	if err := r.checkOrdinaryAction(ctx, pklPath); err != nil {
 		return err
 	}
-	return r.runLifecycle(ctx, w, pklPath, append([]string{"start"}, services...)...)
+	return r.runOperation(ctx, w, pklPath, "start", nil, services...)
 }
 
 // Restart stops then starts all containers, optionally only the named services.
@@ -430,7 +540,7 @@ func (r *Runner) Restart(ctx context.Context, pklPath string, w io.Writer, servi
 	if err := r.checkOrdinaryAction(ctx, pklPath); err != nil {
 		return err
 	}
-	return r.runLifecycle(ctx, w, pklPath, append([]string{"restart"}, services...)...)
+	return r.runOperation(ctx, w, pklPath, "restart", nil, services...)
 }
 
 // Teardown runs the non-force Dill removal after the caller has explicitly
@@ -445,7 +555,7 @@ func (r *Runner) Teardown(ctx context.Context, pklPath string, w io.Writer) (res
 	if err := r.checkOrdinaryAction(ctx, pklPath); err != nil {
 		return errors.New("teardown requires readable, unprotected stack state; no operation started")
 	}
-	return r.runLifecycle(ctx, w, pklPath, "teardown", "--yes")
+	return r.runOperation(ctx, w, pklPath, "teardown", []string{"--yes"})
 }
 
 // PS lists containers in the stack using `dill ps --format json`.
