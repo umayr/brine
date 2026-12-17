@@ -31,11 +31,11 @@ func carryVolumes(ctx context.Context, engine orchestrator.Engine, stackName str
 		if err != nil {
 			return fmt.Errorf("service %q: %w", n.name, err)
 		}
-		// A warning, so that it is printed: it is how the data is found if
-		// this process dies before the replacement has it.
 		if said {
 			continue
 		}
+		// A warning, so that it is printed: it is how the data is found if
+		// this process dies before the replacement has it.
 		for _, v := range n.carried {
 			logger.Warn("carrying data volume to the new container", "service", n.name, "name", v.Source, "path", v.Target)
 		}
