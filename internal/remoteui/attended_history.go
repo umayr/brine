@@ -214,7 +214,14 @@ func (h *Deployment) submitAttended(ctx context.Context, w http.ResponseWriter, 
 	}
 	p.ID = a.requestID
 	status, err := h.observeTarget(ctx, ExecutionMetadata{Host: r.Host, Target: r.TargetDigest, Stack: r.Stack, Action: "deploy", Request: a.requestID}, func() (agentclient.DeploymentStatus, error) {
-		return c.client.ApplyJournalDeployment(ctx, c.epoch, r.StageID, r.Manifest, r.Stack, r.Selection, a.requestID, r.Mode, a.journal)
+		st, err := c.client.ApplyJournalDeployment(ctx, c.epoch, r.StageID, r.Manifest, r.Stack, r.Selection, a.requestID, r.Mode, a.journal)
+		if _, refused := refusalFrom(err); refused {
+			// Local history already holds the pre-send unknown-delivery marker and
+			// cannot record a not-admitted result, so this path stays unknown for
+			// both the page and Activity.
+			return st, agentclient.ErrDeploymentUnknown
+		}
+		return st, err
 	})
 	if err != nil || status.RequestID != a.requestID || status.Stack != r.Stack {
 		p.Error = "Operation not confirmed. No retry was sent. Do not retry based on this result."

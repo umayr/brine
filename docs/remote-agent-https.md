@@ -13,9 +13,9 @@ Dill v0.24.0 and later agents answer a stale or ineligible `apply`, `journal-app
 
 - `STALE_REVIEW`: "Review is out of date. Nothing was started. Review again."
 - `REVIEW_UNAVAILABLE`: "The agent could not reproduce the review. Nothing was started. Review again."
-- `NOT_ELIGIBLE`: "This stack is not eligible for that operation on the target. Nothing was started."
+- `NOT_ELIGIBLE`: "This stack is not eligible for that operation on the target. Nothing was started. Review again."
 
-Brine closes that attempt's local recovery record (the record is kept) so a fresh review can proceed, and never reuses the request ID. Activity records the attempt as rejected, not unknown. For Git auto-deploy, a refusal blocks automation like a verified fence: the pending request is cleared, automation is disabled and the commit is not resubmitted. Any other `409` (including `deployment busy`), a missing or malformed body, another status or code, a wrong content type, or any v0.23.0 reply stays an unknown outcome as before. The attended-history flow and the prepared-update flow keep treating a refusal as unknown, because their local history has no not-admitted record.
+Brine closes that attempt's local recovery record (the record is kept) so a fresh review can proceed, and never reuses the request ID. Activity records the attempt as rejected, not unknown. For Git auto-deploy, a refusal blocks automation like a verified fence: the pending request is cleared, automation is disabled and the commit is not resubmitted. Any other `409` (including `deployment busy`), a missing or malformed body, another status or code, a wrong content type, or any v0.23.0 reply stays an unknown outcome as before. The attended-history flow (local history enabled) and the prepared-update flow keep treating a refusal as unknown on the page and in Activity, because their local history has no not-admitted record. A refusal is trusted only on journal-bound requests; the unbound legacy apply and remove stay unknown. The status link and request ID are hidden after a refusal, because Dill holds no record of that ID. Activity lists such a manual request as Refused, nothing started.
 
 ## Manual deployment and removal
 

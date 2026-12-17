@@ -1020,7 +1020,7 @@ func TestRemoteDeploymentReviewStageCreateStatus(t *testing.T) {
 		confirm := url.Values{"_csrf": {csrf}, "id": {id}, "confirm": {"remove"}}
 		w = invoke(http.MethodPost, deployPath+"/create", confirm)
 		body := w.Body.String()
-		if w.Code != 200 || removeCalls.Load() != before+1 || !strings.Contains(body, "This stack is not eligible for that operation on the target. Nothing was started.") || !strings.Contains(body, `data-not-admitted="NOT_ELIGIBLE"`) {
+		if w.Code != 200 || removeCalls.Load() != before+1 || !strings.Contains(body, "This stack is not eligible for that operation on the target. Nothing was started. Review again.") || !strings.Contains(body, `data-not-admitted="NOT_ELIGIBLE"`) {
 			t.Fatalf("refusal not shown: HTTP %d %s", w.Code, body)
 		}
 		if strings.Contains(body, "No retry was sent") || strings.Contains(body, "Operation not confirmed") || strings.Contains(body, "State succeeded") {

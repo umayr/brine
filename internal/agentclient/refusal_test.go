@@ -130,3 +130,20 @@ func TestCodedRefusalOnLifecycleRemoveAndChecked(t *testing.T) {
 		t.Fatalf("fence coded: %v", err)
 	}
 }
+
+func TestCodedRefusalNeedsBoundJournal(t *testing.T) {
+	cl := refusalClient(t, func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		w.WriteHeader(409)
+		_, _ = w.Write([]byte(refusalBody("STALE_REVIEW", "none")))
+	})
+	_, err := cl.ApplyDeployment(context.Background(), testEpoch, strings.Repeat("d", 32), strings.Repeat("e", 64), "demo", "sha256:"+strings.Repeat("f", 64), strings.Repeat("a", 32), "update")
+	var na *NotAdmittedError
+	if errors.As(err, &na) || !errors.Is(err, ErrDeploymentUnknown) {
+		t.Fatalf("unbound apply trusted a refusal: %v", err)
+	}
+	_, err = cl.RemoveDeployment(context.Background(), testEpoch, "demo", "sha256:"+strings.Repeat("f", 64), strings.Repeat("a", 32), strings.Repeat("b", 32))
+	if errors.As(err, &na) || !errors.Is(err, ErrDeploymentUnknown) {
+		t.Fatalf("unbound remove trusted a refusal: %v", err)
+	}
+}

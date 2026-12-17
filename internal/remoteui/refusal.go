@@ -25,7 +25,7 @@ func refusalMessage(code string) string {
 	case agentclient.RefusalReviewUnavailable:
 		return "The agent could not reproduce the review. Nothing was started. Review again."
 	case agentclient.RefusalNotEligible:
-		return "This stack is not eligible for that operation on the target. Nothing was started."
+		return "This stack is not eligible for that operation on the target. Nothing was started. Review again."
 	}
 	return ""
 }
@@ -37,6 +37,7 @@ func notAdmittedStatus(request, stack string) agentclient.DeploymentStatus {
 
 // closeRefusedIntent records the refused attempt as settled so a fresh review
 // is allowed. The record is kept; the old request ID is never reused.
-func closeRefusedIntent(intents store.ManualDeploymentStore, intent store.ManualDeploymentIntent) bool {
+func closeRefusedIntent(intents store.ManualDeploymentStore, intent store.ManualDeploymentIntent, code string) bool {
+	intent.Refusal = code
 	return intents.ResolveManualIntent(intent) == nil
 }

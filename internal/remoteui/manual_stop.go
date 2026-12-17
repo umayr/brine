@@ -146,7 +146,7 @@ func (h *Deployment) submitManualStop(lease context.Context, w http.ResponseWrit
 	})
 	if code, refused := refusalFrom(err); refused {
 		p.Refused, p.Error = code, refusalMessage(code)
-		if !closeRefusedIntent(intents, intent) {
+		if !closeRefusedIntent(intents, intent, code) {
 			p.Error += " Recovery storage could not be updated; the stack remains blocked."
 		}
 	} else if err == nil && status.Action == "stop" {

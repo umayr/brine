@@ -179,7 +179,10 @@ func manualRecords(rows []store.ManualDeploymentIntent, remoteEnabled bool) []ac
 			ID: hashID("m", row.Request), Kind: srcManual, RecordKind: "Remote request",
 			Action: action, Stack: row.Stack, Target: row.Host, Source: "UI",
 		}
-		if row.Resolved {
+		if row.Resolved && row.Refusal != "" {
+			rec.Outcome, rec.Label = outRefused, "Refused"
+			rec.Note = "Refused, nothing started: Dill refused this request before admitting it (" + row.Refusal + "). Review again to try once more."
+		} else if row.Resolved {
 			rec.Outcome, rec.Label = outUnknown, "Unknown"
 			rec.Note = "A verified terminal result closed this request, but Brine did not store what the result was."
 		} else {
@@ -201,8 +204,9 @@ func manualRecords(rows []store.ManualDeploymentIntent, remoteEnabled bool) []ac
 		addField(&rec.Fields, "Manifest", row.Manifest)
 		addField(&rec.Fields, "Candidate digest", row.CandidateDigest)
 		addField(&rec.Fields, "Resolved", resolved)
+		addField(&rec.Fields, "Refusal", row.Refusal)
 		addField(&rec.Fields, "Time", "not recorded")
-		if remoteEnabled {
+		if remoteEnabled && row.Refusal == "" { // Dill holds no record of a refused ID
 			note := "Looks up the original request without resubmitting it."
 			if !row.Resolved {
 				note = "Open the request page to look it up or check and fence it. Looking it up does not retry."

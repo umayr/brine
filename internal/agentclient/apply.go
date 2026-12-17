@@ -249,7 +249,7 @@ func (c *Client) deploymentStatus(ctx context.Context, epoch, id, stack, postPat
 	if body != nil && resp.StatusCode == http.StatusInsufficientStorage && resp.Header.Get(journalCapacityHeader) == "low" {
 		return empty, ErrJournalCapacity
 	}
-	if body != nil && resp.StatusCode == http.StatusConflict && refusalPaths[postPath] && resp.Header.Get("Content-Type") == "application/json" {
+	if body != nil && journal != "" && resp.StatusCode == http.StatusConflict && refusalPaths[postPath] && resp.Header.Get("Content-Type") == "application/json" {
 		if code, ok := decodeRefusal(resp.Body); ok && ctx.Err() == nil && session.Err() == nil {
 			return empty, &NotAdmittedError{Code: code}
 		}

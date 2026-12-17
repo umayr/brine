@@ -25,7 +25,7 @@ func TestRefusalFromAndMessages(t *testing.T) {
 	for code, want := range map[string]string{
 		agentclient.RefusalStaleReview:       "Review is out of date. Nothing was started. Review again.",
 		agentclient.RefusalReviewUnavailable: "The agent could not reproduce the review. Nothing was started. Review again.",
-		agentclient.RefusalNotEligible:       "This stack is not eligible for that operation on the target. Nothing was started.",
+		agentclient.RefusalNotEligible:       "This stack is not eligible for that operation on the target. Nothing was started. Review again.",
 	} {
 		if refusalMessage(code) != want {
 			t.Fatalf("%s: %q", code, refusalMessage(code))
@@ -42,7 +42,7 @@ func TestManualStopCodedRefusalClosesIntentAndAllowsFreshReview(t *testing.T) {
 	for code, want := range map[string]string{
 		"STALE_REVIEW":       "Review is out of date. Nothing was started. Review again.",
 		"REVIEW_UNAVAILABLE": "The agent could not reproduce the review. Nothing was started. Review again.",
-		"NOT_ELIGIBLE":       "This stack is not eligible for that operation on the target. Nothing was started.",
+		"NOT_ELIGIBLE":       "This stack is not eligible for that operation on the target. Nothing was started. Review again.",
 	} {
 		t.Run(code, func(t *testing.T) {
 			f := newManualStopFixture(t)
@@ -58,8 +58,11 @@ func TestManualStopCodedRefusalClosesIntentAndAllowsFreshReview(t *testing.T) {
 				t.Fatal("refusal shown as unknown or success")
 			}
 			intent, err := f.fs.GetManualIntent(id)
-			if err != nil || !intent.Resolved {
-				t.Fatalf("intent not closed: %+v %v", intent, err)
+			if err != nil || !intent.Resolved || intent.Refusal != code {
+				t.Fatalf("intent not closed with refusal: %+v %v", intent, err)
+			}
+			if strings.Contains(body, "Refresh status") || strings.Contains(body, "deployment-request-id") {
+				t.Fatal("refused result offers a status link for an ID Dill never recorded")
 			}
 			if w := f.submit(id); w.Code != 409 || f.sends.Load() != 1 {
 				t.Fatal("refused request ID was reused")

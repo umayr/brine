@@ -8,7 +8,7 @@ const path = require('path');
 const cases = [
   ['refused-stale', 'STALE_REVIEW', 'Review is out of date. Nothing was started. Review again.'],
   ['refused-unavailable', 'REVIEW_UNAVAILABLE', 'The agent could not reproduce the review. Nothing was started. Review again.'],
-  ['refused-ineligible', 'NOT_ELIGIBLE', 'This stack is not eligible for that operation on the target. Nothing was started.'],
+  ['refused-ineligible', 'NOT_ELIGIBLE', 'This stack is not eligible for that operation on the target. Nothing was started. Review again.'],
 ];
 
 test('coded refusals read as not admitted at 390px in both themes', async ({ page }) => {
