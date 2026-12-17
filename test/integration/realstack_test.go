@@ -1396,6 +1396,13 @@ func realStackUpgrade(t *testing.T, s *realStack) {
 		t.Fatal(err)
 	}
 
+	if s.engine.name == "podman" && s.engine.major < 5 {
+		// The current build refuses two attachments on Podman 4, as v0.24.0
+		// did, before anything is created. The upgrade then runs on one network.
+		s.refuse(stackRequest{action: "up"}, fmt.Sprintf(`service "app": 2 network attachments need Podman 5 or newer for name resolution across networks (server is Podman %s)`, s.engineRun("version", "--format", "{{.Server.Version}}")))
+		s.vars["RS_ONE_NETWORK"] = "yes"
+	}
+
 	s.runner = released
 	s.engineRun("pull", "docker.io/library/postgres:17-alpine")
 	// Only for the released binary: it cannot start as root where Podman's
