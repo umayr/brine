@@ -1,0 +1,20 @@
+–– Pkl Error ––
+Operator `+` is not defined for operand types `Int` and `String`.
+Left operand : 5
+Right operand: "a"
+
+1 | image = 5 + "a"
+            ^^^^^^^
+at mod#image (file://@ROOT@/proj/mod.pkl, line 1)
+
+7 | services { ["web"] { image = mod.image } }
+                                 ^^^^^^^^^
+at imported#config.services["web"].image (file://@ROOT@/proj/imported.pkl, line 7)
+
+132 | renderer.renderDocument(value)
+      ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+at pkl.base#Module.output.text (https://github.com/apple/pkl/blob/0.31.1/stdlib/base.pkl#L132)
+
+136 | if (renderer is BytesRenderer) renderer.renderDocument(value) else text.encodeToBytes("UTF-8")
+                                                                         ^^^^
+at pkl.base#Module.output.bytes (https://github.com/apple/pkl/blob/0.31.1/stdlib/base.pkl#L136)

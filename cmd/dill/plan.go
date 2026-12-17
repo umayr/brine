@@ -34,7 +34,7 @@ func runPlanNamed(ctx context.Context, opts commandOptions, args []string, name 
 			retErr = fixedSecretError(retErr)
 		}
 		if *format == "json" && retErr != nil && !errors.Is(retErr, errPlanHasChanges) {
-			if err := json.NewEncoder(os.Stdout).Encode(map[string]any{"error": retErr.Error(), "kind": failureKind(retErr)}); err != nil {
+			if err := json.NewEncoder(os.Stdout).Encode(failureObject(retErr, nil)); err != nil {
 				retErr = fmt.Errorf("rendering failure: %w", err)
 			}
 		}
@@ -106,6 +106,20 @@ func runPlanNamed(ctx context.Context, opts commandOptions, args []string, name 
 		}
 	}
 	return nil
+}
+
+// failureObject is the JSON failure document: error and kind always, valid when
+// given, and diagnostics only for evaluator failures that yielded locations.
+func failureObject(err error, valid *bool) map[string]any {
+	out := map[string]any{"error": err.Error(), "kind": failureKind(err)}
+	if valid != nil {
+		out["valid"] = *valid
+	}
+	var evaluator *config.EvaluatorError
+	if errors.As(err, &evaluator) && len(evaluator.Diagnostics) > 0 {
+		out["diagnostics"] = evaluator.Diagnostics
+	}
+	return out
 }
 
 func failureKind(err error) string {

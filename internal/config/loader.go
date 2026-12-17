@@ -19,7 +19,11 @@ func (e *InvalidError) Error() string { return e.Err.Error() }
 func (e *InvalidError) Unwrap() error { return e.Err }
 
 // EvaluatorError is a Pkl process failure whose cause cannot be reliably classified.
-type EvaluatorError struct{ Err error }
+type EvaluatorError struct {
+	Err error
+	// Diagnostics are best-effort source locations parsed from Pkl's report.
+	Diagnostics []Diagnostic
+}
 
 func (e *EvaluatorError) Error() string { return e.Err.Error() }
 func (e *EvaluatorError) Unwrap() error { return e.Err }
@@ -126,7 +130,7 @@ func load(ctx context.Context, path string, applyLock bool) (result *DillConfig,
 			}
 			var exitErr *exec.ExitError
 			if errors.As(err, &exitErr) {
-				return nil, &EvaluatorError{Err: fmt.Errorf("pkl eval failed:\n%s", exitErr.Stderr)}
+				return nil, &EvaluatorError{Err: fmt.Errorf("pkl eval failed:\n%s", exitErr.Stderr), Diagnostics: ParsePklDiagnostics(exitErr.Stderr, filepath.Dir(path))}
 			}
 			return nil, fmt.Errorf("pkl eval: %w", err)
 		}

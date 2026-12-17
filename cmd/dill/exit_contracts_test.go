@@ -122,6 +122,37 @@ func operationValidation(outcome, stack string) map[string]any {
 }
 
 // wantFailure pins stdout for a failed command in each output mode.
+// stripDiagnostics checks and removes the optional evaluator diagnostics so the
+// remaining object can be compared exactly.
+func stripDiagnostics(t *testing.T, stdout, kind string) string {
+	t.Helper()
+	var got map[string]any
+	if json.Unmarshal([]byte(stdout), &got) != nil {
+		return stdout
+	}
+	diags, present := got["diagnostics"]
+	if kind != "evaluator_failure" {
+		if present {
+			t.Fatalf("diagnostics on %s: %s", kind, stdout)
+		}
+		return stdout
+	}
+	list, _ := diags.([]any)
+	first, _ := func() (map[string]any, bool) {
+		if len(list) == 0 {
+			return nil, false
+		}
+		m, ok := list[0].(map[string]any)
+		return m, ok
+	}()
+	if first == nil || first["file"] != "compose.pkl" || first["line"] != float64(2) {
+		t.Fatalf("diagnostics = %v, want compose.pkl line 2 first", diags)
+	}
+	delete(got, "diagnostics")
+	out, _ := json.Marshal(got)
+	return string(out)
+}
+
 func wantFailure(t *testing.T, command, format, stdout, kind string, err error) {
 	t.Helper()
 	switch {
@@ -132,9 +163,9 @@ func wantFailure(t *testing.T, command, format, stdout, kind string, err error) 
 		}
 		wantJSON(t, stdout, operationValidation(outcome, ""))
 	case format == "json" && command == "validate":
-		wantJSON(t, stdout, map[string]any{"valid": false, "error": err.Error(), "kind": kind})
+		wantJSON(t, stripDiagnostics(t, stdout, kind), map[string]any{"valid": false, "error": err.Error(), "kind": kind})
 	case format == "json" && (command == "plan" || command == "diff"):
-		wantJSON(t, stdout, map[string]any{"error": err.Error(), "kind": kind})
+		wantJSON(t, stripDiagnostics(t, stdout, kind), map[string]any{"error": err.Error(), "kind": kind})
 	default:
 		// Text and YAML modes, and config and images JSON, report on stderr only.
 		if stdout != "" {

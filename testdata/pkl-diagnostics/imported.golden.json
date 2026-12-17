@@ -1,0 +1,12 @@
+[
+  {
+    "file": "mod.pkl",
+    "line": 1,
+    "message": "Operator `+` is not defined for operand types `Int` and `String`."
+  },
+  {
+    "file": "imported.pkl",
+    "line": 7,
+    "message": "referenced from here: Operator `+` is not defined for operand types `Int` and `String`."
+  }
+]

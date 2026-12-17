@@ -1,0 +1,7 @@
+[
+  {
+    "file": "property.pkl",
+    "line": 5,
+    "message": "Cannot find property `bogus` in object of type `dill#Service`."
+  }
+]
