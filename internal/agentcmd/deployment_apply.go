@@ -254,8 +254,14 @@ func (h *applyEndpoint) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	if remove && mode == "update" && previous.RequestID == fields["priorRequestId"] {
 		mode, stage, manifest, preview = "remove", previous.StageID, previous.Manifest, h.down
 	}
+	// A prior request ID that is no longer the stack's current one means the
+	// review was taken against an older state. Both checks precede reservation.
+	if checked && previous.RequestID != fields["priorRequestId"] || remove && mode == "update" && previous.RequestID != fields["priorRequestId"] {
+		refuseNotAdmitted(w, 409, "STALE_REVIEW")
+		return
+	}
 	if preview == nil || mode != fields["confirm"] || (checked && previous.RequestID != fields["priorRequestId"]) {
-		http.Error(w, "deployment not eligible; check operation status", 409)
+		refuseNotAdmitted(w, 409, "NOT_ELIGIBLE")
 		return
 	}
 	expected := ownership(mode, previous)
@@ -263,17 +269,22 @@ func (h *applyEndpoint) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	// Revalidate before durable admission and detach only after admission.
 	verifyCtx, cancel := context.WithTimeout(r.Context(), 30*time.Second)
 	defer cancel()
-	var reserved bool
+	var reserved, stale, reviewed bool
 	var qualifiedTarget string
 	err := h.stages.WithVerifiedEntrypoint(verifyCtx, stage, manifest, func(path string) error {
 		plan, err := preview(verifyCtx, path, stack)
-		if err != nil || plan.SelectionDigest == nil || *plan.SelectionDigest != fields["selectionDigest"] || plan.Target == nil || !expected.Matches(plan.Resources) || verifyCtx.Err() != nil {
+		if err != nil || plan.SelectionDigest == nil || plan.Target == nil || verifyCtx.Err() != nil {
+			return errOperationConflict
+		}
+		if *plan.SelectionDigest != fields["selectionDigest"] || !expected.Matches(plan.Resources) {
+			stale = true
 			return errOperationConflict
 		}
 		qualifiedTarget = plan.Target.QualifiedIdentityDigest
 		return nil
 	})
 	if err == nil {
+		reviewed = true
 		err = h.stages.WithVerifiedEntrypoint(verifyCtx, stage, manifest, func(path string) error {
 			if err := verifyCtx.Err(); err != nil {
 				return err
@@ -294,7 +305,17 @@ func (h *applyEndpoint) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if err != nil && !reserved {
-		http.Error(w, "deployment not admitted; review the target and check operation status", 409)
+		// Only a failure of the review phase precedes any reservation attempt.
+		// Once reservation was attempted a failed save may have published the
+		// pending row, so that path stays uncoded (unknown).
+		switch {
+		case reviewed:
+			http.Error(w, "deployment not admitted; review the target and check operation status", 409)
+		case stale:
+			refuseNotAdmitted(w, 409, "STALE_REVIEW")
+		default:
+			refuseNotAdmitted(w, 409, "REVIEW_UNAVAILABLE")
+		}
 		return
 	}
 	status, ok := h.history.status(id)
@@ -331,7 +352,7 @@ func cliApplyFor(lifecycle, exe, pkl, socket, daemon, state string, envs *stackE
 		if err != nil || !expected.Valid() || !preflight.ValidDigest(selection) {
 			return unknown, nil
 		}
-		env, err := envs.child(stack, []string{"DILL_PKL_PATH=" + pkl})
+		env, err := envs.child(stack, pklEnv(pkl, path))
 		if err != nil {
 			// Before any engine contact: nothing was attempted.
 			return deploymentStatus{RequestID: id, Stack: stack, Action: lifecycle, State: "failed", Effects: "none",

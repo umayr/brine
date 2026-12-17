@@ -112,7 +112,7 @@ func (c *operationCoordination) prepare(ctx context.Context, opts commandOptions
 		effective.Services[service] = &copy
 	}
 	if c.broker == nil {
-		if err := orchestrator.ValidateDisposableConfig(&effective); err != nil {
+		if err := orchestrator.ValidateDisposableProfile(ctx, &effective); err != nil {
 			return usageError{"unsupported qualified disposable configuration"}
 		}
 	} else {
@@ -282,6 +282,9 @@ func (c *operationCoordination) prepare(ctx context.Context, opts commandOptions
 			if c.broker != nil && mount.Type == "bind" {
 				continue
 			} // Checked against authenticated active-generation files above.
+			if ownSecretFile(ctx, live, mount) {
+				continue
+			}
 			if mount.Type != "volume" || !volumes[mount.Source] {
 				return usageError{"live storage is outside qualified inventory"}
 			}

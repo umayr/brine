@@ -222,10 +222,16 @@ func (d *DockerEngine) DisposableImage(ctx context.Context, image string) (strin
 }
 
 func (d *DockerEngine) StartService(ctx context.Context, name string, svc *config.Service, stackName string) (string, error) {
-	if svc == nil || len(svc.Secrets) > 0 {
-		return "", config.ErrSecretUnavailable
+	secrets, target, err := secretMounts(ctx, name, svc)
+	if err != nil {
+		return "", err
 	}
-	return d.startService(ctx, name, svc, stackName, nil, "")
+	if len(secrets) > 0 {
+		if err := d.secretFilesSupported(ctx); err != nil {
+			return "", err
+		}
+	}
+	return d.startService(ctx, name, svc, stackName, secrets, target)
 }
 
 func (d *DockerEngine) startService(ctx context.Context, name string, svc *config.Service, stackName string, secrets []config.ResolvedSecret, target string) (string, error) {
@@ -242,7 +248,7 @@ func (d *DockerEngine) startService(ctx context.Context, name string, svc *confi
 		if d.broker {
 			profileErr = validateBrokerService(svc)
 		} else {
-			profileErr = ValidateDisposableConfig(&config.DillConfig{Services: map[string]*config.Service{name: svc}})
+			profileErr = ValidateDisposableProfile(ctx, &config.DillConfig{Services: map[string]*config.Service{name: svc}})
 		}
 		if err := profileErr; err != nil {
 			return "", err
@@ -391,7 +397,9 @@ func (d *DockerEngine) startService(ctx context.Context, name string, svc *confi
 			labels["dill.down-hooks-sha256"] = svc.DownHookDigest
 		}
 	}
-	if len(secrets) > 0 {
+	if target == config.SecretFileTarget {
+		labels[SecretFilesLabel] = "1"
+	} else if len(secrets) > 0 {
 		labels[SecretEnabledLabel] = "true"
 	}
 	applyBrokerLabels(ctx, labels)

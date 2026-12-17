@@ -175,10 +175,16 @@ func (p *PodmanEngine) DisposableImage(ctx context.Context, image string) (strin
 }
 
 func (p *PodmanEngine) StartService(ctx context.Context, name string, svc *config.Service, stackName string) (string, error) {
-	if svc == nil || len(svc.Secrets) > 0 {
-		return "", config.ErrSecretUnavailable
+	secrets, target, err := secretMounts(ctx, name, svc)
+	if err != nil {
+		return "", err
 	}
-	return p.startService(ctx, name, svc, stackName, nil, "")
+	if len(secrets) > 0 {
+		if err := p.secretFilesSupported(ctx); err != nil {
+			return "", err
+		}
+	}
+	return p.startService(ctx, name, svc, stackName, secrets, target)
 }
 
 func (p *PodmanEngine) startService(ctx context.Context, name string, svc *config.Service, stackName string, secrets []config.ResolvedSecret, target string) (string, error) {
@@ -194,7 +200,7 @@ func (p *PodmanEngine) startService(ctx context.Context, name string, svc *confi
 		if p.broker {
 			profileErr = validateBrokerService(svc)
 		} else {
-			profileErr = ValidateDisposableConfig(&config.DillConfig{Services: map[string]*config.Service{name: svc}})
+			profileErr = ValidateDisposableProfile(ctx, &config.DillConfig{Services: map[string]*config.Service{name: svc}})
 		}
 		if err := profileErr; err != nil {
 			return "", err
@@ -261,7 +267,11 @@ func (p *PodmanEngine) startService(ctx context.Context, name string, svc *confi
 			s.Labels["dill.down-hooks-sha256"] = svc.DownHookDigest
 		}
 	}
-	if len(secrets) > 0 {
+	if target == config.SecretFileTarget {
+		s.Labels[SecretFilesLabel] = "1"
+		// containers.conf may default to a remapped namespace.
+		s.UserNS = specgen.Namespace{NSMode: specgen.Host}
+	} else if len(secrets) > 0 {
 		s.Labels[SecretEnabledLabel] = "true"
 	}
 	applyBrokerLabels(ctx, s.Labels)

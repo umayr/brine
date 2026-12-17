@@ -35,6 +35,10 @@ func (f *fakeSource) InspectVolume(_ context.Context, name string) (*orchestrato
 func (f *fakeSource) InspectNetwork(_ context.Context, name string) (*orchestrator.NetworkInfo, error) {
 	return f.networks[name], nil
 }
+func (f *fakeSource) ListComposeContainers(context.Context, string) ([]orchestrator.ProjectContainer, error) {
+	return nil, nil
+}
+
 func (f *fakeSource) ListPublishedPorts(context.Context) ([]orchestrator.PublishedPort, error) {
 	return f.ports, nil
 }

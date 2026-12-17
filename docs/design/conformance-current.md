@@ -4,7 +4,7 @@ Evidence for the current `dill.pkl` API. The Docker and Podman integration jobs 
 
 ## Preflight failures change nothing
 
-`TestConformancePreflightFailuresMutateNothing` runs one table against a real engine. Each case adds one fault to a pending change that would recreate a service, remove an orphan (`--prune`), pull a new image and create a volume and a network. It runs `up`, and `up --dry-run` where the dry run reaches the check, and requires the diagnostic and an identical engine inventory afterwards: container IDs, states, start times and labels, and every network, volume and image. A control applies the same change without a fault and requires the inventory to differ.
+`TestConformancePreflightFailuresMutateNothing` runs one table against a real engine. Each case adds one fault to a pending change that would recreate a service, remove an orphan (`--prune`), pull a new image and create a volume and a network. It runs `up`, and `up --dry-run` where the dry run reaches the check, and requires the diagnostic and an identical engine inventory afterwards: container IDs, states, start times and labels, and every network, volume and image. A control then runs `validate`, `plan`, `diff` and `up --dry-run` on the same change without a fault, requires the same inventory, applies it and requires the inventory to differ.
 
 | Class | Cases |
 |---|---|
@@ -23,7 +23,7 @@ Unit tests with a recording fake engine cover the same ordering without an engin
 
 ### Container spec probes
 
-A full or selected `up` probes each service it will create or recreate before it stops, removes or creates anything, so a create-time failure leaves running services alone; see [lifecycle failures](../lifecycle-failures.md#up-fails-before-it-disrupts). `probe_test.go` covers a missing bind source, a failed pull and leftover probes on both engines.
+A full or selected `up` probes each service it will create or recreate before it stops, removes or creates anything, so a create-time failure leaves running services alone; see [lifecycle failures](../lifecycle-failures.md#up-fails-before-it-disrupts). `probe_test.go` covers a missing bind source, a failed pull and leftover probes on both engines, and requires the same inventory after a refused `up`.
 
 ### Not preflighted
 
@@ -34,6 +34,17 @@ A probe is never started, so these fail while Dill is already changing the engin
 | Host port in use, host device or path permissions, kernel limits, a command that cannot start, a service that never becomes ready | Only a start finds these. |
 | Missing host device on Docker | Docker resolves devices only at start. Pinned by `TestConformanceBadDevicePath`. Podman has no device mappings and refuses them before anything changes. |
 | Missing named volume that its driver cannot create | A probe creates no named volume, so only `up` finds this. |
+
+## Target checks and what is deferred
+
+Target preflight (#40) is partial:
+
+- Ordinary `up` checks ownership, external volumes and networks, image metadata and job outcomes, then probes each changing container spec. It does not repeat the other checks immediately before each disruptive action.
+- Checked operations compare a reviewed selection again before the first write; see [named preflight](../named-preflight-v1.md). Local Docker only.
+- Dill does not look at bind sources on the client's filesystem: the engine may be on another host. `TestUpLeavesBindSourcesToTheEngine` covers this.
+- Artifact preparation is separate only when asked for: `dill pull`, or [digest preparation](../private-image-preparation.md), then `up --pull never`. Ordinary `up` pulls per `pullPolicy`, `missing` by default.
+- Readiness is checked after start, never predicted.
+- Not implemented: PASS/FAIL/UNKNOWN/DEFERRED results with check IDs and an operator policy for unknowns; a typed capability error (`dill operation` reports `OPERATION_FAILED`, and `validate` and `plan` do not check adapter capabilities); host port, permission, size and mount-identity checks.
 
 ## Fixtures
 
@@ -70,6 +81,10 @@ A skip is logged with its reason and is not a pass.
 | Unpublished port, logging `maxFile` and `compress`, second network attachment in the unchanged-stack test | Podman | Unsupported, or one attachment before Podman 5 |
 | `TestAlphaQualified…` coordination and managed-lifecycle tests | Podman | Docker-only profiles |
 
+## Golden contracts
+
+`testdata/golden/manifest.json` lists the machine outputs consumers decode. Each fixture is produced and compared by a Dill test, and `TestManifest` fails on a fixture holding a planted `SENTINEL` secret. Brine vendors every set for the Dill release it bundles and runs its decoders against them (umayr/brine#330).
+
 ## Deferred
 
-Secret references (#10); checked job execution (#42); target preflight and unknowns (#40); protected storage and mount identity (#39, #41); operator policy (#41); durable unknown outcomes and locking (#42); approved and stale prepared plans (#43); versioned semantic IR and protocol (#38, #19); Brine-consumed golden contracts (brine#5). Existing legacy volume reuse and orphan deletion are not a migration guarantee for future protected bindings or deletion policy.
+Secret references (#10); checked job execution (#42); target preflight and unknowns (#40); protected storage and mount identity (#39, #41); operator policy (#41); durable unknown outcomes and locking (#42); approved and stale prepared plans (#43); versioned semantic IR and protocol (#38, #19). Existing legacy volume reuse and orphan deletion are not a migration guarantee for future protected bindings or deletion policy.

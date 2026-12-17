@@ -161,7 +161,7 @@ func TestAgentCapabilitiesGoldens(t *testing.T) {
 			}}}
 	for name, handler := range map[string]http.Handler{
 		"monitor-only.json": authenticatedHTTPS(backend, nil, nil, nil, "monitor", "", nil),
-		"all-grants.json":   authenticatedHTTPS(monitor, backend, backend, apply, "monitor", "deploy", grants),
+		"all-grants.json":   authenticatedHTTPS(monitor, backend, backend, apply, "monitor", "deploy", grants, backend),
 	} {
 		r := httptest.NewRequest(http.MethodGet, "https://agent/v1/capabilities", nil)
 		r.Header.Set("Authorization", "Bearer monitor")

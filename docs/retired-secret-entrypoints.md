@@ -10,8 +10,8 @@ The Alpha disposable-volume profile and strict file-secret operations were remov
 
 The protections for secret history remain and fail closed:
 
-- A configuration declaring secret requirements or grants is rejected after evaluation, before engine access, including public core load, plan and deploy APIs. It is not treated as an ordinary stack.
-- Containers carrying the `dill.secret-enabled` label, whatever its value, and unreadable or unknown stack members block direct start, restart, ordinary `up` and pruning. These checks read labels written by older builds; Dill never deletes that state.
+- A configuration declaring secret requirements or grants is delivered only from [target secret files](secrets.md), and only after every granted file has been checked. Public core load, plan and deploy APIs, `diagnostics`, `lock`, `cutover` and `catalog` still reject it after evaluation. It is never treated as an ordinary stack.
+- Containers carrying the `dill.secret-enabled` label, whatever its value, and unreadable or unknown stack members block direct start, restart, ordinary `up` and pruning. A configuration that declares secrets is refused for such a stack by every command. These checks read labels written by older builds and the broker; Dill never deletes that state.
 - Removing the entrypoints does not remove containers, secret sources, or coordination state. Previously created resources require an independently authorized recovery procedure; this change does not provide one.
 
 Central static-secret delivery uses the separate [broker contract](broker-secrets.md). Never use ordinary execution as a fallback for it.

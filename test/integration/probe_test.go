@@ -64,11 +64,6 @@ config {
 	}
 }
 
-func (s probeStack) ids(t *testing.T) string {
-	t.Helper()
-	return runEngine(t, s.engine, "inspect", "--format", "{{.Id}} {{.State.Status}}", s.stack+"_dep", s.stack+"_app")
-}
-
 func (s probeStack) probes(t *testing.T) string {
 	t.Helper()
 	return runEngine(t, s.engine, "ps", "-aq", "--filter", "label=dill.probe="+s.stack)
@@ -93,23 +88,20 @@ func volumeImage(t *testing.T, engine string) string {
 	return image
 }
 
-// refused runs an `up` that must fail without stopping, removing or creating
-// anything, and returns its output.
+// refused runs an `up` that must fail and leave the engine's containers,
+// networks, volumes and images as they were, and returns its output.
 func (s probeStack) refused(t *testing.T) string {
 	t.Helper()
-	before, volumes := s.ids(t), volumeCount(t, s.engine)
+	before := engineSnapshot(t, s.engine)
 	out, err := exec.Command(s.bin, "-f", s.cfg, "--timeout", testTimeout(), "up").CombinedOutput()
 	if err == nil {
 		t.Fatalf("up succeeded: %s", out)
 	}
-	if after := s.ids(t); after != before {
-		t.Fatalf("containers changed: %q, want %q\n%s", after, before, out)
+	if after := engineSnapshot(t, s.engine); after != before {
+		t.Fatalf("up changed the engine\nbefore:\n%s\nafter:\n%s\n%s", before, after, out)
 	}
 	if got := s.probes(t); got != "" {
 		t.Fatalf("probes left behind: %s", got)
-	}
-	if got := volumeCount(t, s.engine); got != volumes {
-		t.Fatalf("volumes = %d, want %d", got, volumes)
 	}
 	return string(out)
 }
@@ -118,7 +110,9 @@ func TestConformanceMissingBindSourceStopsBeforeDisruption(t *testing.T) {
 	s := newProbeStack(t, "bind")
 	source := filepath.Join(s.dir, "absent")
 	image := volumeImage(t, s.engine)
-	s.change(t, fmt.Sprintf(`image = %q; pullPolicy = "never"; mounts { new BindMount { source = %q; target = "/data" } }`, image, source))
+	// The change also needs a new network, which a refused up must not create.
+	s.write(t, fmt.Sprintf(`image = %q; pullPolicy = "never"; mounts { new BindMount { source = %q; target = "/data" } }; networks { new NetworkAttachment { network = "newnet" } }`, image, source),
+		"", `networks { new Network { name = "newnet" } }`)
 	out := s.refused(t)
 	if !strings.Contains(out, "the engine rejected mounts[0]") || !strings.Contains(out, "app") || strings.Contains(out, source) {
 		t.Fatalf("want the service and field without the path: %s", out)
@@ -141,6 +135,7 @@ func TestConformanceMissingBindSourceStopsBeforeDisruption(t *testing.T) {
 		t.Fatalf("volumes = %d, want %d", got, volumes+1)
 	}
 	runEngine(t, s.engine, "rm", "-f", "-v", s.stack+"_app")
+	runEngine(t, s.engine, "network", "rm", s.stack+"_newnet")
 }
 
 // A probe neither creates a missing named volume nor fills an empty one from

@@ -28,7 +28,7 @@ dill operation up --contract dill.operation/1 --format json \
 The digest includes `sha256:`. Use the same action, config, target, stack,
 source, duration and effective flags for the review and apply. Binding flags
 must be supplied together. Both commands reject service operands, dry-run,
-secrets, env files, `--no-deps`, confirmation flags and unsupported options;
+secret selectors, env files, `--no-deps`, confirmation flags and unsupported options;
 `--force-recreate`, `--no-prune`, and `--pull` apply only to `up`. The supported
 pull policy is `never`; images must already be local, identifiable and free of
 image `VOLUME` declarations. Up rejects undeclared orphans before writes even
@@ -59,7 +59,9 @@ Down preserves the existing conservative behavior: a retained existing network
 can make apply fail after removing containers (failed/partial, inspection
 required), or fail with no container effects for an empty stack. A successful
 preview does not change this behavior. This profile does not support binds,
-external/anonymous/custom storage, secrets, privileged/special namespace or
+external/anonymous/custom storage, broker secrets, privileged/special namespace or
 capability settings, image pulls, arbitrary inventory, Podman, Docker Desktop,
 remote proxies or a VM-hosted daemon. The operator must use synthetic disposable
 data and must not treat hashes as permission to expose secret material.
+
+[Target secret files](secrets.md) are supported: their content is bound into the input digest through each service's config hash, and a missing or mismatching file fails the review with `SECRET_UNAVAILABLE`.

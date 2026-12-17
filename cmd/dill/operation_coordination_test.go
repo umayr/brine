@@ -56,6 +56,8 @@ type coordinatedDockerFixture struct {
 	preparedNetworkRead                                  func()
 	preparedNewID                                        string
 	preparedWrites                                       []string
+	securityOptions                                      []string
+	bindMounts                                           []any
 }
 
 func newCoordinatedDocker(t *testing.T, exists bool) *coordinatedDockerFixture {
@@ -94,7 +96,8 @@ func (f *coordinatedDockerFixture) serve(w http.ResponseWriter, r *http.Request)
 	path := apiPrefix.ReplaceAllString(r.URL.Path, "")
 	w.Header().Set("Content-Type", "application/json")
 	if path == "/info" {
-		fmt.Fprintf(w, `{"ID":%q,"OSType":"linux"}`, syntheticDaemon)
+		options, _ := json.Marshal(f.securityOptions)
+		fmt.Fprintf(w, `{"ID":%q,"OSType":"linux","SecurityOptions":%s}`, syntheticDaemon, options)
 		return
 	}
 	if path == "/_ping" {
@@ -244,6 +247,7 @@ func (f *coordinatedDockerFixture) serve(w http.ResponseWriter, r *http.Request)
 		if f.liveMountType != "" {
 			mounts = append(mounts, map[string]any{"Type": f.liveMountType, "Destination": "/private/scratch", "RW": true})
 		}
+		mounts = append(mounts, f.bindMounts...)
 		var hostConfig any = host
 		if f.unknownLiveHost {
 			hostConfig = nil
@@ -291,10 +295,22 @@ func (f *coordinatedDockerFixture) serve(w http.ResponseWriter, r *http.Request)
 		json.NewEncoder(w).Encode(map[string]any{"Name": "app_data", "Driver": "local", "Options": map[string]string{}, "Labels": map[string]string{"dill.managed": "true", "dill.stack": owner}})
 	case path == "/containers/create":
 		var request struct {
-			Labels map[string]string
-			Image  string
+			Labels     map[string]string
+			Image      string
+			HostConfig struct {
+				Mounts []struct {
+					Type, Source, Target string
+					ReadOnly             bool
+				}
+			}
 		}
 		json.NewDecoder(r.Body).Decode(&request)
+		f.bindMounts = nil
+		for _, m := range request.HostConfig.Mounts {
+			if m.Type == "bind" {
+				f.bindMounts = append(f.bindMounts, map[string]any{"Type": "bind", "Source": m.Source, "Destination": m.Target, "RW": !m.ReadOnly})
+			}
+		}
 		f.labels = request.Labels
 		f.image = request.Image
 		f.liveImageID = request.Image

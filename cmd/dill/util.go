@@ -23,6 +23,8 @@ type commandOptions struct {
 	allowPrivileged   bool
 	operation         *operationState
 	secretDiagnostics *secretDiagnostics
+	secretFiles       *secretFileState
+	SecretsDir        string
 	SafeSecrets       bool
 	StackNameSet      bool
 	ConfigFileSet     bool
@@ -103,6 +105,11 @@ func addConfigFlags(fs *flag.FlagSet, opts *commandOptions) {
 	addEngineFlag(fs, opts)
 	addEngineSocketFlag(fs, opts)
 	fs.StringVar(&opts.EnvFile, "env-file", opts.EnvFile, "path to an env file to load before running")
+}
+
+// addSecretsDirFlag registers the root of the target secret files.
+func addSecretsDirFlag(fs *flag.FlagSet, opts *commandOptions) {
+	fs.StringVar(&opts.SecretsDir, "secrets-dir", opts.SecretsDir, "root of target secret files (default $DILL_SECRETS_DIR or /run/dill/secrets)")
 }
 
 // addActionFlags registers the flags shared by commands that mutate state:
@@ -208,6 +215,8 @@ func loadConfig(ctx context.Context, opts commandOptions) (result *config.DillCo
 			if _, _, err := opts.operation.broker.References(opts.operation.config, false); err != nil {
 				return nil, err
 			}
+		} else if opts.acceptsSecretFiles() {
+			opts.secretFilesLoaded(opts.operation.config)
 		} else if hasSecretGrants(opts.operation.config) {
 			return nil, config.ErrSecretUnavailable
 		}
@@ -218,7 +227,7 @@ func loadConfig(ctx context.Context, opts commandOptions) (result *config.DillCo
 	}
 	discovered := false
 	defer func() {
-		if opts.secretMode() || discovered || hasSecretGrants(result) {
+		if opts.secretMode() || discovered || (!opts.acceptsSecretFiles() && hasSecretGrants(result)) {
 			retErr = fixedSecretError(retErr)
 		}
 	}()
@@ -238,7 +247,7 @@ func loadConfig(ctx context.Context, opts commandOptions) (result *config.DillCo
 	}
 	cfg, err := configLoader(ctx, opts.ConfigFile)
 	result = cfg
-	discovered = hasSecretGrants(cfg)
+	discovered = !opts.acceptsSecretFiles() && hasSecretGrants(cfg)
 	if discovered {
 		opts.secretDiagnostics.enable()
 	}
@@ -256,6 +265,9 @@ func loadConfig(ctx context.Context, opts commandOptions) (result *config.DillCo
 	}
 	if err := config.ValidateContainerNames(cfg.Services, resolveStackNameWithOptions(cfg, opts)); err != nil {
 		return nil, &config.InvalidError{Err: err}
+	}
+	if opts.acceptsSecretFiles() {
+		opts.secretFilesLoaded(cfg)
 	}
 	return cfg, nil
 }

@@ -122,7 +122,7 @@ func load(ctx context.Context, path string, applyLock bool) (result *DillConfig,
 			return nil, ErrSecretUnavailable
 		}
 	} else {
-		cmd := exec.CommandContext(ctx, pkl, "eval", path)
+		cmd := exec.CommandContext(ctx, pkl, loader.EvalArgs(path)...)
 		out, err = cmd.Output()
 		if err != nil {
 			if ctx.Err() != nil {

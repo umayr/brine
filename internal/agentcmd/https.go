@@ -17,6 +17,7 @@ import (
 	"time"
 
 	"github.com/umayr/dill/internal/hostagent"
+	"github.com/umayr/dill/internal/secretfiles"
 )
 
 type httpsBackend uint8
@@ -26,6 +27,7 @@ const (
 	httpsStaging
 	httpsPreview
 	httpsApply
+	httpsSecrets
 )
 
 const monitorGrant = "monitor"
@@ -70,6 +72,10 @@ var httpsRoutes = [...]struct {
 	{http.MethodPost, "/v1/deploy/restart-preview", "restart-preview", httpsApply},
 	{http.MethodPost, "/v1/deploy/restart", "restart", httpsApply},
 	{http.MethodGet, "/v1/deploy/operations/", "status", httpsApply},
+	{http.MethodPost, secretsWritePath, "secrets", httpsSecrets},
+	{http.MethodPost, secretsRemovePath, "secrets", httpsSecrets},
+	{http.MethodPost, secretsRequirementsPath, "secrets", httpsSecrets},
+	{http.MethodPost, secretsStatusPath, "secrets", httpsSecrets},
 }
 
 type httpsDeployGrants map[string]bool
@@ -84,12 +90,15 @@ func (g httpsDeployGrants) add(name string) error {
 	return errors.New("unknown HTTPS deploy grant")
 }
 
-func authenticatedHTTPS(monitor, staging, preview, apply http.Handler, monitorToken, deployToken string, deployGrants httpsDeployGrants) http.Handler {
+func authenticatedHTTPS(monitor, staging, preview, apply http.Handler, monitorToken, deployToken string, deployGrants httpsDeployGrants, secrets ...http.Handler) http.Handler {
 	if apply != nil {
 		// Managed preview must continue through the journal-aware handler.
 		preview = apply
 	}
-	backends := [...]http.Handler{httpsMonitor: monitor, httpsStaging: staging, httpsPreview: preview, httpsApply: apply}
+	backends := [...]http.Handler{httpsMonitor: monitor, httpsStaging: staging, httpsPreview: preview, httpsApply: apply, httpsSecrets: nil}
+	if len(secrets) == 1 {
+		backends[httpsSecrets] = secrets[0]
+	}
 	monitorHash := sha256.Sum256([]byte("Bearer " + monitorToken))
 	deployHash := sha256.Sum256([]byte("Bearer " + deployToken))
 	// Startup rejects duplicate credentials. Also fail closed at dispatch if
@@ -115,6 +124,12 @@ func authenticatedHTTPS(monitor, staging, preview, apply http.Handler, monitorTo
 					continue
 				}
 				handler := backends[route.backend]
+				// A granted secrets route without its backend says so, in the
+				// shape its callers read.
+				if handler == nil && route.backend == httpsSecrets && isDeploy && deployGrants[route.grant] {
+					secretsRefuse(w, secretfiles.Unavailable)
+					return
+				}
 				if handler == nil || route.backend != httpsMonitor && !deployEnabled {
 					break
 				}

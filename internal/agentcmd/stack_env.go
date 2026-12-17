@@ -9,6 +9,7 @@ import (
 
 	"github.com/umayr/dill/internal/digestkey"
 	"github.com/umayr/dill/internal/envfile"
+	"github.com/umayr/dill/internal/secretfiles"
 )
 
 const (
@@ -30,6 +31,8 @@ type stackEnvs struct {
 	// digestKey is the agent's hex digest key, added to every child that
 	// evaluates a stack.
 	digestKey string
+	// secretsDir is where every child finds the target's secret files.
+	secretsDir string
 }
 
 func (e *stackEnvs) setDefault(path string) error {
@@ -106,6 +109,9 @@ func mapValues(m map[string]string) []string {
 func (e *stackEnvs) child(stack string, base []string) ([]string, error) {
 	if e != nil && e.digestKey != "" {
 		base = append(base, digestkey.Env+"="+e.digestKey)
+	}
+	if e != nil && e.secretsDir != "" {
+		base = append(base, secretfiles.RootEnv+"="+e.secretsDir)
 	}
 	p := e.path(stack)
 	if p == "" {

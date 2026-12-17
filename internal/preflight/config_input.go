@@ -13,8 +13,14 @@ import (
 // services whose containers are absent. This helper does not inspect or pull,
 // qualify a target, or replace whole-profile/ownership/storage validation.
 func ConfigInput(cfg *config.DillConfig, stack, operation string, flags EffectiveFlags, prepared map[string]string) (Input, error) {
+	return SecretFilesConfigInput(cfg, stack, operation, flags, prepared, config.SecretFiles{})
+}
+
+// SecretFilesConfigInput is ConfigInput for a configuration whose secret files
+// were resolved: their content is bound through each service's config hash.
+func SecretFilesConfigInput(cfg *config.DillConfig, stack, operation string, flags EffectiveFlags, prepared map[string]string, files config.SecretFiles) (Input, error) {
 	bad := errors.New("complete effective input unavailable")
-	if cfg == nil || cfg.Engine != "docker" || len(cfg.Secrets) != 0 || len(prepared) != len(cfg.Services) {
+	if cfg == nil || cfg.Engine != "docker" || (len(cfg.Secrets) != 0 && files.Dir == "") || len(prepared) != len(cfg.Services) {
 		return Input{}, bad
 	}
 	if err := config.ValidateRuntime(cfg); err != nil {
@@ -22,7 +28,7 @@ func ConfigInput(cfg *config.DillConfig, stack, operation string, flags Effectiv
 	}
 	v := Input{LogicalContract: Version, Engine: cfg.Engine, Stack: stack, Operation: operation, Flags: flags, Services: []ServiceInput{}}
 	for name, svc := range cfg.Services {
-		if svc == nil || len(svc.Secrets) != 0 || svc.PullPolicy != "never" {
+		if svc == nil || len(files.Mounts[name]) != len(svc.Secrets) || svc.PullPolicy != "never" {
 			return Input{}, bad
 		}
 		image, ok := prepared[name]
@@ -34,7 +40,7 @@ func ConfigInput(cfg *config.DillConfig, stack, operation string, flags Effectiv
 			return Input{}, bad
 		}
 		// Deliberately do NOT replace svc.Image with image before hashing.
-		original, err := config.ServiceConfigHash(stack, name, svc)
+		original, err := config.SecretServiceConfigHash(stack, name, svc, config.SecretFileTarget, files.Mounts[name])
 		if err != nil {
 			return Input{}, bad
 		}

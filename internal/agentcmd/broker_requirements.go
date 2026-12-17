@@ -13,7 +13,7 @@ import (
 )
 
 func (c brokerCLI) requirements(ctx context.Context, path, stack string) (brokersecret.Requirements, error) {
-	env, err := c.envs.child(stack, []string{"DILL_PKL_PATH=" + c.pkl})
+	env, err := c.envs.child(stack, pklEnv(c.pkl, path))
 	if err != nil {
 		return brokersecret.Requirements{}, brokersecret.ErrUnavailable
 	}
