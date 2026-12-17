@@ -45,11 +45,13 @@ if (metricsPilot) {
   assert.notEqual(process.env.PILOT_PREPARED, 'true');
   assert.match(name, /^brine-pilot-[a-f0-9]{12}-manual$/);
 }
+// The service must stay running: Dill's `up` waits until it times out for a
+// container that exits before its first readiness check.
 const preparedProject = image => `amends "dill.pkl"
 config {
   name = "${name}"
   engine = "docker"
-  services { ["web"] { image = "${image}"; pullPolicy = "never" } }
+  services { ["web"] { image = "${image}"; pullPolicy = "never"; command = List("sleep", "3600") } }
 }
 `;
 
