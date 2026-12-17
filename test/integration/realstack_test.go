@@ -1243,24 +1243,10 @@ func (s *realStack) stoppedPublisher() {
 	s.t.Helper()
 	before := s.inspect("web", "{{.Id}}")
 	s.do(stackRequest{action: "stop", services: []string{"web"}})
-	if s.engine.name == "docker" {
-		// Known gap: Docker reports no ports for a container that is not
-		// running, which plan reads as a changed port, so up replaces it and
-		// loses what was in the old container. Fixed, this is Podman's case.
-		plan := s.expectPlan(all("recreate", "web"))
-		if fields := plan.fields["web"]; !slices.Equal(fields, []string{"port.8080/tcp"}) {
-			s.t.Fatalf("stopped web differs in %v, want only the port", fields)
-		}
-		s.up()
-		if s.inspect("web", "{{.Id}}") == before {
-			s.t.Fatal("up now keeps a stopped service that publishes a port")
-		}
-		return
-	}
 	s.expectPlan(nil)
 	s.up()
 	if s.inspect("web", "{{.Id}}") != before {
-		s.t.Fatal("up replaced a stopped service")
+		s.t.Fatal("up replaced a stopped service that publishes a port")
 	}
 	if state := s.inspect("web", "{{.State.Status}}"); state != "running" {
 		s.t.Fatalf("web is %s after up", state)
@@ -1383,6 +1369,8 @@ func realStackUpgrade(t *testing.T, s *realStack) {
 	released.bin = releasedDill(t)
 	port := freeHostPort(t)
 	s.vars["RS_PORT"] = strconv.Itoa(port)
+	s.vars["RS_PORT_ALL"] = strconv.Itoa(freeHostPort(t))
+	s.vars["RS_PORT_UDP"] = strconv.Itoa(freeHostPort(t))
 	s.vars["RS_VERSION"] = "one"
 	for dir, mode := range map[string]os.FileMode{"config": 0o777, "www": 0o755} {
 		path := filepath.Join(s.dir, dir)

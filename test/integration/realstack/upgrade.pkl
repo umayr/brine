@@ -112,6 +112,18 @@ config {
       capAdd { "NET_ADMIN" }
       ports {
         new Port { target = 8080; published = read("env:RS_PORT").toInt(); hostIp = "127.0.0.1" }
+        // Every other kind: all addresses, chosen by the engine, udp and, on
+        // Docker, not published at all.
+        new Port { target = 8081; published = read("env:RS_PORT_ALL").toInt() }
+        new Port { target = 8082; published = 0; hostIp = "127.0.0.1" }
+        new Port {
+          target = 5353
+          published = read("env:RS_PORT_UDP").toInt()
+          protocol = "udp"
+          hostIp = "127.0.0.1"
+        }
+        // Podman refuses a port that is not published.
+        when (stackEngine == "docker") { new Port { target = 9000 } }
       }
       mounts { new BindMount { source = "./www"; target = "/srv"; readOnly = true } }
       sysctls { ["net.ipv4.ip_forward"] = "1" }
