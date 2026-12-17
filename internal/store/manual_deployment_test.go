@@ -137,3 +137,27 @@ func TestManualIntentCorruptStateFailsClosed(t *testing.T) {
 		})
 	}
 }
+
+func TestManualIntentResolveRecordsRefusal(t *testing.T) {
+	s, err := NewFSStore(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	i := ManualDeploymentIntent{Host: "demo", Target: strings.Repeat("a", 64), Stack: "demo", Mode: "stop", Request: strings.Repeat("1", 32), PriorRequest: strings.Repeat("2", 32), Journal: strings.Repeat("3", 32), Selection: "sha256:" + strings.Repeat("4", 64)}
+	if err := s.SaveManualIntent(i); err != nil {
+		t.Fatal(err)
+	}
+	bad := i
+	bad.Refusal = "OTHER"
+	if s.ResolveManualIntent(bad) == nil {
+		t.Fatal("unknown refusal code accepted")
+	}
+	i.Refusal = "NOT_ELIGIBLE"
+	if err := s.ResolveManualIntent(i); err != nil {
+		t.Fatal(err)
+	}
+	got, err := s.GetManualIntent(i.Request)
+	if err != nil || !got.Resolved || got.Refusal != "NOT_ELIGIBLE" {
+		t.Fatalf("%+v %v", got, err)
+	}
+}

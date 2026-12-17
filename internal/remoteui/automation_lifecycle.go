@@ -189,7 +189,17 @@ func (h *Deployment) runLifecycleAdmitted(ctx context.Context, stack, binding, a
 	}
 	out.Submitted = true
 	out.Status, e = c.ApplyLifecycle(ctx, epoch, stack, action, *p.SelectionDigest, request, p.PriorRequestID, journal)
-	if e != nil || out.Status.State == "failed" {
+	if code, refused := refusalFrom(e); refused {
+		// Dill proved nothing was admitted or reserved. Close this attempt so a
+		// fresh review can run; the same request ID is never reused or retried.
+		if !closeRefusedIntent(intents, intent, code) {
+			return out, ErrAutomationRecovery
+		}
+		out.Status, e = notAdmittedStatus(request, stack), nil
+		return out, nil
+	}
+	// A coded refusal above started nothing and is not a secrets failure.
+	if e != nil || (out.Status.State == "failed" && !refusedWithoutEffects(out.Status)) {
 		explain()
 	}
 	if e != nil {

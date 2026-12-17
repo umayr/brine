@@ -54,6 +54,7 @@ type secretAgent struct {
 	// Failure injection: the preview or apply fails, and what status reports.
 	failPreview, failApply bool
 	failRequirements       bool
+	refusedCode            string // the apply is refused with this code
 	files                  string // secrets status entries; empty means the route is missing
 }
 
@@ -243,6 +244,11 @@ func TestRemoteOperationsWriteSecretsFirst(t *testing.T) {
 			var f map[string]string
 			json.NewDecoder(r.Body).Decode(&f)
 			w.Header().Set("X-Dill-Journal-Id", journal)
+			if agentState.refusedCode != "" {
+				w.WriteHeader(http.StatusConflict)
+				fmt.Fprintf(w, `{"refused":{"code":%q,"message":"refused","effects":"none"}}`, agentState.refusedCode)
+				return
+			}
 			if agentState.failApply {
 				fmt.Fprintf(w, `{"requestId":%q,"stack":"synthetic","state":"failed","effects":"none","operationId":%q}`, f["requestId"], "op_"+f["requestId"])
 				return
@@ -361,7 +367,30 @@ func TestRemoteOperationsWriteSecretsFirst(t *testing.T) {
 	if failed := send("POST", "/remote/deployment/create", url.Values{"id": {field(review, "id")}, "confirm": {"create"}}); !strings.Contains(failed, named) {
 		t.Fatal("apply failure not explained", failed)
 	}
-	agentState.failApply, agentState.files = false, ""
+	// A coded refusal started nothing and is not a secrets failure.
+	agentState.failApply, agentState.refusedCode = false, agentclient.RefusalStaleReview
+	for _, intent := range mustIntents(t, fs) {
+		if err = fs.ResolveManualIntent(intent); err != nil {
+			t.Fatal(err)
+		}
+	}
+	review = stage()
+	agentState.take()
+	if refused := send("POST", "/remote/deployment/create", url.Values{"id": {field(review, "id")}, "confirm": {"create"}}); !strings.Contains(refused, "Nothing was started") || strings.Contains(refused, "Secret files on the target") {
+		t.Fatal("refusal explained as a secrets failure", refused)
+	}
+	if routes := agentState.take(); slices.Contains(routes, "/v1/secrets/status") {
+		t.Fatal("status asked after a refusal", routes)
+	}
+	for _, code := range []string{"BUSY", "STALE_REVIEW"} {
+		if !refusedWithoutEffects(agentclient.DeploymentStatus{Effects: "none", Errors: []agentclient.StatusError{{Code: code}}}) {
+			t.Fatal(code)
+		}
+	}
+	if refusedWithoutEffects(agentclient.DeploymentStatus{Effects: "none"}) || refusedWithoutEffects(agentclient.DeploymentStatus{Effects: "none", Errors: []agentclient.StatusError{{Code: "SECRET_UNAVAILABLE"}}}) {
+		t.Fatal("secret failure treated as a refusal")
+	}
+	agentState.refusedCode, agentState.files = "", ""
 	for _, intent := range mustIntents(t, fs) {
 		if err = fs.ResolveManualIntent(intent); err != nil {
 			t.Fatal(err)
