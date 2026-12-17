@@ -19,6 +19,9 @@ config {
     ["web"] {
       image = busybox
       command = forever
+      ports {
+        new Port { target = 8080; published = read("env:RS_PORT").toInt(); hostIp = "127.0.0.1" }
+      }
       environment { ["WEB_VERSION"] = read?("env:RS_VERSION") ?? "one" }
       dependsOn { new Dependency { service = "api" } }
     }

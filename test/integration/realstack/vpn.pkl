@@ -13,6 +13,9 @@ local function consumer(script: String): Service = new {
   // As PID 1 these ignore SIGTERM.
   stopGracePeriod = 1.s
   dependsOn { new Dependency { service = "vpn"; condition = "healthy" } }
+  when (read?("env:RS_CONSUMER_VALUE") != null) {
+    environment { ["VALUE"] = read("env:RS_CONSUMER_VALUE") }
+  }
 }
 
 config {

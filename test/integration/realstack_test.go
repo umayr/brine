@@ -13,6 +13,7 @@ package integration
 
 import (
 	"bytes"
+	"cmp"
 	"crypto/sha256"
 	"encoding/json"
 	"errors"
@@ -40,6 +41,7 @@ type stackRequest struct {
 	forceRecreate bool
 	pull          string
 	job           string
+	timeout       string // the test timeout when empty
 	// noRecipe acts on a whole stack by its ownership labels alone.
 	noRecipe bool
 }
@@ -81,7 +83,7 @@ func (r cliRunner) args(request stackRequest) []string {
 	if request.noRecipe {
 		args = []string{"--engine", r.engine, "-p", r.stack}
 	}
-	args = append(args, "--timeout", testTimeout(), request.action)
+	args = append(args, "--timeout", cmp.Or(request.timeout, testTimeout()), request.action)
 	if request.noDeps {
 		args = append(args, "--no-deps")
 	}
@@ -720,25 +722,36 @@ func (s *realStack) crashingOwner() {
 		"httpd -p 8080 -h /www; while [ ! -f /tmp/crash ]; do sleep 1; done; exit 1"
 	s.up()
 	s.exec("vpn", "touch /tmp/crash")
-	// Known gap: what plan makes of an owner between restarts depends on when it
-	// looks, though nothing in the recipe changed. On Docker it fails, and so
-	// does up. Podman reports the owner stopped, so the plan replaces it and
-	// every consumer. A plan that catches the owner running shows neither, so
-	// this asks until one does.
-	s.eventually("plan mistakes the crash-looping owner", func() error {
-		plan, err := s.runner.Plan(s.vars, false)
-		if s.engine.name == "docker" {
-			const refusal = `network owner "vpn" is not available for reconciliation`
-			if err == nil || !strings.Contains(strings.ReplaceAll(err.Error(), `\"`, `"`), refusal) {
-				return fmt.Errorf("plan = %v, %v", plan.changes, err)
-			}
-		} else if err != nil || fmt.Sprint(plan.changes) != fmt.Sprint(all("recreate", "downloader", "indexer", "vpn")) {
-			return fmt.Errorf("plan = %v, %v", plan.changes, err)
+	// Nothing in the recipe changed, so there is nothing to do, whether plan
+	// looks while the owner runs or between two restarts.
+	for n, started := 0, time.Now(); n < 10 || time.Since(started) < 12*time.Second; n++ {
+		s.expectPlan(nil)
+	}
+
+	// A consumer that must be replaced cannot join the owner, so it stays.
+	consumers := []string{"downloader", "indexer"}
+	before := map[string]string{}
+	for _, service := range consumers {
+		before[service] = s.inspect(service, "{{.Id}}")
+	}
+	s.vars["RS_CONSUMER_VALUE"] = "changed"
+	out, err := s.runner.Do(s.vars, stackRequest{action: "up", timeout: "20s"})
+	// The consumers wait for a healthy owner, so that is what refuses.
+	if err == nil || !strings.Contains(out, `service "vpn" readiness check`) {
+		s.t.Fatalf("up with a crash-looping owner: want a refusal naming it, got %v\n%s", err, out)
+	}
+	for _, service := range consumers {
+		if id := s.inspect(service, "{{.Id}}"); id != before[service] {
+			s.t.Fatalf("%s was replaced under a crash-looping owner\n%s", service, out)
 		}
-		return nil
-	})
-	s.down()
+	}
+
+	// Repairing the owner is enough.
 	delete(s.vars, "RS_OWNER_COMMAND")
+	s.up()
+	s.expectPlan(nil)
+	s.down()
+	delete(s.vars, "RS_CONSUMER_VALUE")
 
 	// A deploy whose owner crash-loops from the start says so.
 	s.vars["RS_OWNER_COMMAND"] = "exit 1"
@@ -1183,6 +1196,7 @@ func realStackDrop(t *testing.T, s *realStack) {
 }
 
 func realStackServices(t *testing.T, s *realStack) {
+	s.vars["RS_PORT"] = strconv.Itoa(freeHostPort(t))
 	s.run(lifecycle{
 		services: []string{"api", "db", "web"},
 		markers:  []marker{{"db", "/data"}},
@@ -1218,7 +1232,39 @@ func realStackServices(t *testing.T, s *realStack) {
 		t.Fatal("up web --no-deps did not recreate web")
 	}
 	s.assertSame(others)
+	s.stoppedPublisher()
+	s.assertSame(others)
 	s.down()
+}
+
+// stoppedPublisher stops web, which publishes a port, and deploys again. A
+// stopped service is only to be started.
+func (s *realStack) stoppedPublisher() {
+	s.t.Helper()
+	before := s.inspect("web", "{{.Id}}")
+	s.do(stackRequest{action: "stop", services: []string{"web"}})
+	if s.engine.name == "docker" {
+		// Known gap: Docker reports no ports for a container that is not
+		// running, which plan reads as a changed port, so up replaces it and
+		// loses what was in the old container. Fixed, this is Podman's case.
+		plan := s.expectPlan(all("recreate", "web"))
+		if fields := plan.fields["web"]; !slices.Equal(fields, []string{"port.8080/tcp"}) {
+			s.t.Fatalf("stopped web differs in %v, want only the port", fields)
+		}
+		s.up()
+		if s.inspect("web", "{{.Id}}") == before {
+			s.t.Fatal("up now keeps a stopped service that publishes a port")
+		}
+		return
+	}
+	s.expectPlan(nil)
+	s.up()
+	if s.inspect("web", "{{.Id}}") != before {
+		s.t.Fatal("up replaced a stopped service")
+	}
+	if state := s.inspect("web", "{{.State.Status}}"); state != "running" {
+		s.t.Fatalf("web is %s after up", state)
+	}
 }
 
 func realStackTakeover(t *testing.T, s *realStack) {
