@@ -818,6 +818,7 @@ func (p *PodmanEngine) InspectConfig(ctx context.Context, name string) (*LiveCon
 		}
 	}
 	sortMounts(volumes)
+	sortMounts(anonymous)
 
 	// Labels: strip dill.* system labels.
 	userLabels := make(map[string]string)
