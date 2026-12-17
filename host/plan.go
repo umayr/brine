@@ -32,6 +32,7 @@ const (
 	VerbRemove   Verb = "remove"
 	VerbRun      Verb = "run"
 	VerbKeep     Verb = "keep" // retained on purpose
+	VerbPull     Verb = "pull" // of an image
 )
 
 // Field is one difference between a live resource and the configuration.
@@ -48,6 +49,12 @@ type Change struct {
 	Resource Resource
 	Verb     Verb
 	Fields   []Field
+	// External marks a network or volume that exists outside Dill and is only
+	// used.
+	External bool
+	// Services and Jobs are those that run the image of a [VerbPull].
+	Services []string
+	Jobs     []string
 }
 
 // Hook is a job that Up would run, or require to have succeeded, around the
@@ -56,7 +63,10 @@ type Hook struct {
 	Phase    string // "beforeUp" or "afterUp"
 	Job      string
 	Services []string
-	Manual   bool // required, never run by Up
+	// Manual jobs are required and never run by Up. Plan does not check that one
+	// has succeeded; Apply declines with [ReasonJobRequired] before any change
+	// if it has not.
+	Manual bool
 }
 
 // Plan is what a request would do now.

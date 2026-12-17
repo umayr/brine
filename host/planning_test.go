@@ -1,0 +1,74 @@
+//go:build linux || darwin
+
+package host_test
+
+import (
+	"context"
+	"errors"
+	"os"
+	"path/filepath"
+	"testing"
+
+	"github.com/umayr/dill/host"
+)
+
+// What Plan refuses before it asks the engine anything.
+func TestPlanRefusals(t *testing.T) {
+	ctx := context.Background()
+	pkl := pklOptions(t)
+	options := engineOptions(t, host.Docker, newFakeEngine(t).Socket)
+	options.PklPath, options.PklCacheDir = pkl.PklPath, pkl.PklCacheDir
+	options.SecretsDir = filepath.Join(t.TempDir(), "secrets")
+	h, err := host.Open(ctx, options)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer h.Close()
+	schema, err := filepath.Abs("../dill.pkl")
+	if err != nil {
+		t.Fatal(err)
+	}
+	contents, err := os.ReadFile(schema)
+	if err != nil {
+		t.Fatal(err)
+	}
+	amends := "amends \"dill.pkl\"\n"
+	root := project(t, map[string]string{
+		"dill.pkl":    string(contents),
+		"main.pkl":    amends + `config { engine = "docker"; services { ["web"] { image = "busybox" } } }`,
+		"broken.pkl":  amends + `config { name = 1 }`,
+		"secrets.pkl": amends + `config { name = "app"; engine = "docker"; secrets { new { name = "db" } }; services { ["web"] { image = "busybox"; secrets { new { name = "db"; target = "/run/secrets/db" } } } } }`,
+	})
+	recipe := func(file string) *host.Recipe { return &host.Recipe{Root: root, Entrypoint: file} }
+	up := func(change func(*host.Request)) host.Request {
+		r := host.Request{Action: host.Up, Stack: "app", Recipe: recipe("main.pkl")}
+		change(&r)
+		return r
+	}
+	for name, test := range map[string]struct {
+		request host.Request
+		reason  host.Reason
+	}{
+		"other action":    {up(func(r *host.Request) { r.Action = host.Down }), host.ReasonUnsupported},
+		"no action":       {up(func(r *host.Request) { r.Action = "" }), host.ReasonInvalidRequest},
+		"no recipe":       {up(func(r *host.Request) { r.Recipe = nil }), host.ReasonInvalidRequest},
+		"job field":       {up(func(r *host.Request) { r.JobName = "x" }), host.ReasonInvalidRequest},
+		"prune selection": {up(func(r *host.Request) { r.Prune, r.Services = true, []string{"web"} }), host.ReasonInvalidRequest},
+		"no-deps alone":   {up(func(r *host.Request) { r.NoDeps = true }), host.ReasonInvalidRequest},
+		"pull":            {up(func(r *host.Request) { r.Pull = "sometimes" }), host.ReasonInvalidRequest},
+		"service":         {up(func(r *host.Request) { r.Services = []string{"absent"} }), host.ReasonInvalidRequest},
+		"recipe":          {up(func(r *host.Request) { r.Recipe = recipe("broken.pkl") }), host.ReasonEvaluationFailed},
+		"secret stack":    {up(func(r *host.Request) { r.Recipe, r.Stack = recipe("secrets.pkl"), "Media_2" }), host.ReasonInvalidRequest},
+		"missing secret":  {up(func(r *host.Request) { r.Recipe = recipe("secrets.pkl") }), host.ReasonSecretFileUnavailable},
+	} {
+		_, err := h.Plan(ctx, test.request)
+		var failure *host.Error
+		if !errors.As(err, &failure) || failure.Reason != test.reason {
+			t.Error(name, err)
+			continue
+		}
+		if name == "missing secret" && (len(failure.Secrets) != 1 || failure.Secrets[0].Name != "db" || failure.Secrets[0].Status != host.SecretMissing) {
+			t.Error(name, failure.Secrets)
+		}
+	}
+}
