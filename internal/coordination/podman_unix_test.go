@@ -9,6 +9,7 @@ import (
 	"io"
 	"net"
 	"net/http"
+	"net/url"
 	"path/filepath"
 	"strings"
 	"sync/atomic"
@@ -56,7 +57,7 @@ func TestPodmanSDKCannotReplayAmbiguousMutation(t *testing.T) {
 	}
 	defer target.Close()
 	// This is the actual pinned SDK retry loop, not a model of its behavior.
-	sdk := bindings.Connection{Client: target.Client()}
+	sdk := bindings.Connection{URI: &url.URL{Scheme: "unix", Path: q.Socket}, Client: target.Client()}
 	_, err = sdk.DoRequest(ctx, nil, http.MethodPost, "/containers/create", nil, nil)
 	if err == nil || calls.Load() != 1 {
 		t.Fatalf("SDK retried uncertain mutation: calls=%d", calls.Load())

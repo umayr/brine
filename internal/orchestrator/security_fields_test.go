@@ -19,7 +19,8 @@ func securityService() *config.Service {
 func TestDockerSecurityFieldCreateRequest(t *testing.T) {
 	body, _ := captureCreate(t, "docker", securityService())
 	host := body["HostConfig"].(map[string]any)
-	if !reflect.DeepEqual(host["CapDrop"], []any{"ALL", "NET_RAW"}) || !reflect.DeepEqual(host["CapAdd"], []any{"NET_BIND_SERVICE"}) {
+	// The Docker SDK sends every capability but ALL with the CAP_ prefix.
+	if !reflect.DeepEqual(host["CapDrop"], []any{"ALL", "CAP_NET_RAW"}) || !reflect.DeepEqual(host["CapAdd"], []any{"CAP_NET_BIND_SERVICE"}) {
 		t.Errorf("caps = %v / %v", host["CapDrop"], host["CapAdd"])
 	}
 	if !reflect.DeepEqual(host["SecurityOpt"], []any{"no-new-privileges"}) {
@@ -27,6 +28,25 @@ func TestDockerSecurityFieldCreateRequest(t *testing.T) {
 	}
 	if host["PidMode"] != "" && host["PidMode"] != nil {
 		t.Errorf("PidMode = %v", host["PidMode"])
+	}
+}
+
+// Plan compares the inspected names with the configured ones, so both spellings
+// an engine can report must read back without the prefix: CAP_ from containers
+// this SDK created, bare names from earlier Dill releases.
+func TestDockerCapabilitiesReadBackAsConfigured(t *testing.T) {
+	for _, prefix := range []string{"CAP_", ""} {
+		host := `{"CapAdd":["` + prefix + `NET_BIND_SERVICE"],"CapDrop":["ALL","` + prefix + `NET_RAW"]}`
+		engine := guardrailAdapterRaw(t, "docker", contextTransport(func(r *http.Request) (*http.Response, error) {
+			return contextResponse(r, http.StatusOK, `{"Id":"id","Name":"/app","Config":{},"State":{},"NetworkSettings":{},"HostConfig":`+host+`}`), nil
+		}))
+		live, err := engine.InspectConfig(context.Background(), "app")
+		if err != nil {
+			t.Fatal(err)
+		}
+		if !reflect.DeepEqual(live.CapAdd, []string{"NET_BIND_SERVICE"}) || !reflect.DeepEqual(live.CapDrop, []string{"ALL", "NET_RAW"}) {
+			t.Errorf("prefix %q: caps = %v / %v", prefix, live.CapDrop, live.CapAdd)
+		}
 	}
 }
 

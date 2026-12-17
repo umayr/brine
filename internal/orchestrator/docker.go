@@ -14,9 +14,9 @@ import (
 	"strings"
 	"sync"
 
-	dockertypes "github.com/docker/docker/api/types"
 	"github.com/docker/docker/api/types/container"
 	"github.com/docker/docker/api/types/filters"
+	imagetypes "github.com/docker/docker/api/types/image"
 	"github.com/docker/docker/api/types/mount"
 	"github.com/docker/docker/api/types/network"
 	"github.com/docker/docker/api/types/strslice"
@@ -101,7 +101,7 @@ func (d *DockerEngine) PullImage(ctx context.Context, img string, w io.Writer) e
 		return ErrDisposableUnsupported
 	}
 	logger.Debug("pulling image", "image", img)
-	rc, err := d.cli.ImagePull(ctx, img, dockertypes.ImagePullOptions{Platform: PlatformFrom(ctx)})
+	rc, err := d.cli.ImagePull(ctx, img, imagetypes.PullOptions{Platform: PlatformFrom(ctx)})
 	if err != nil {
 		return fmt.Errorf("pull %s: %w", img, err)
 	}
@@ -954,7 +954,7 @@ func (d *DockerEngine) Logs(ctx context.Context, name string, opts LogOptions, w
 }
 
 func (d *DockerEngine) EnsureNetwork(ctx context.Context, name string) error {
-	list, err := d.cli.NetworkList(ctx, dockertypes.NetworkListOptions{
+	list, err := d.cli.NetworkList(ctx, network.ListOptions{
 		Filters: filters.NewArgs(filters.Arg("name", name)),
 	})
 	if err != nil {
@@ -966,7 +966,7 @@ func (d *DockerEngine) EnsureNetwork(ctx context.Context, name string) error {
 			return nil
 		}
 	}
-	_, err = d.cli.NetworkCreate(ctx, name, dockertypes.NetworkCreate{
+	_, err = d.cli.NetworkCreate(ctx, name, network.CreateOptions{
 		Driver: "bridge",
 		Labels: map[string]string{
 			"dill.managed": "true",
@@ -981,7 +981,7 @@ func (d *DockerEngine) EnsureNetwork(ctx context.Context, name string) error {
 }
 
 func (d *DockerEngine) RemoveNetwork(ctx context.Context, name string) error {
-	live, err := d.cli.NetworkInspect(ctx, name, dockertypes.NetworkInspectOptions{})
+	live, err := d.cli.NetworkInspect(ctx, name, network.InspectOptions{})
 	if client.IsErrNotFound(err) {
 		return nil
 	}
@@ -995,7 +995,7 @@ func (d *DockerEngine) RemoveNetwork(ctx context.Context, name string) error {
 }
 
 func (d *DockerEngine) RemoveImage(ctx context.Context, image string, force bool) error {
-	_, err := d.cli.ImageRemove(ctx, image, dockertypes.ImageRemoveOptions{Force: force})
+	_, err := d.cli.ImageRemove(ctx, image, imagetypes.RemoveOptions{Force: force})
 	if err != nil {
 		if client.IsErrNotFound(err) {
 			return nil
@@ -1126,7 +1126,7 @@ func toDockerHealthCheck(hc *config.HealthCheck) *container.HealthConfig {
 
 func (d *DockerEngine) PreviewResources(ctx context.Context, stack string, names []string) ([]PreviewResource, error) {
 	out := []PreviewResource{}
-	n, err := d.cli.NetworkInspect(ctx, stack, dockertypes.NetworkInspectOptions{})
+	n, err := d.cli.NetworkInspect(ctx, stack, network.InspectOptions{})
 	if err != nil && !client.IsErrNotFound(err) {
 		return nil, err
 	}
