@@ -148,10 +148,11 @@ inspectable IDs, and not confidentiality proofs for low-entropy secrets.
 
 ## Secret boundary and safety limits
 
-Secret-enabled operation mode is deliberately **unsupported**. Removed secret
-selectors are unknown options and reject as `INVALID_ARGUMENTS` before
-evaluation. Decoded secret grants reject before engine access with fixed `SECRET_UNAVAILABLE` and no target/stack/resource
-metadata. Evaluation is private from the start of this machine path, not only
+Secret grants are delivered only from [target secret files](secrets.md). Removed
+secret selectors are unknown options and reject as `INVALID_ARGUMENTS` before
+evaluation. A grant whose file is missing or does not match, or an invalid secret
+configuration, rejects before engine access with fixed `SECRET_UNAVAILABLE` and
+no target/stack/resource metadata. Evaluation is private from the start of this machine path, not only
 after grants are discovered. Machine-private evaluation retains only closed,
 fixed typed invalid-input/evaluator-failure/cancellation categories; raw parser,
 filesystem, and subprocess errors are replaced, not wrapped. Existing secret

@@ -18,8 +18,8 @@ func DirectStartIDs(ctx context.Context, e Engine, stack string, services map[st
 		}
 	}
 	fail := func() (map[string]string, error) { return nil, config.ErrSecretUnavailable }
-	for _, svc := range services {
-		if svc == nil || len(svc.Secrets) > 0 {
+	for name, svc := range services {
+		if _, _, err := secretMounts(ctx, name, svc); err != nil {
 			return fail()
 		}
 	}

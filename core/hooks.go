@@ -41,7 +41,7 @@ func runJobs(ctx context.Context, engine orchestrator.Engine, stack string, cfg 
 	if err := config.ValidateRuntime(cfg); err != nil {
 		return err
 	}
-	if config.RejectUncheckedSecretDelivery(cfg) != nil {
+	if config.RejectUnresolvedSecretDelivery(ctx, cfg) != nil {
 		return ErrSecretDeployUnsupported
 	}
 	if err := engine.EnsureNetwork(ctx, stack); err != nil {

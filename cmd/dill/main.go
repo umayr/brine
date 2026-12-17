@@ -271,6 +271,9 @@ Flags:
 			return fmt.Errorf("loading env file: %w", err)
 		}
 	}
+	if secretFileCommands[cmd] {
+		opts.secretFiles = &secretFileState{}
+	}
 	commandArgs := fs.Args()
 	if len(commandArgs) > 0 {
 		commandArgs = commandArgs[1:]

@@ -121,16 +121,17 @@ func (e *cleanupRecordingEngine) Close() error {
 	return os.WriteFile(os.Getenv("DILL_TEST_CLEANUP_EVENTS"), []byte(strings.Join(e.events, "\n")), 0600)
 }
 
-func TestUncheckedPullRejectsGrantsBeforeEngine(t *testing.T) {
+// pull creates no containers, so it neither needs nor reads the secret files.
+func TestPullAcceptsGrantsWithoutFiles(t *testing.T) {
 	oldLoad, oldEngine := configLoader, engineFactory
 	defer func() { configLoader, engineFactory = oldLoad, oldEngine }()
 	configLoader = func(context.Context, string) (*config.DillConfig, error) { return secretConfig(), nil }
+	opened := errors.New("engine reached")
 	engineFactory = func(context.Context, string, string) (orchestrator.Engine, error) {
-		t.Fatal("unchecked pull opened engine")
-		return nil, nil
+		return nil, opened
 	}
-	if err := run([]string{"pull"}); err != config.ErrSecretUnavailable {
-		t.Fatalf("unchecked pull accepted grants: %v", err)
+	if err := run([]string{"pull"}); !errors.Is(err, opened) {
+		t.Fatalf("pull stopped before the engine: %v", err)
 	}
 }
 

@@ -33,6 +33,7 @@ func runUp(ctx context.Context, opts commandOptions, args []string) (retErr erro
 	addConfigFlags(fs, &opts)
 	addActionFlags(fs, &opts)
 	addTimeoutFlag(fs, &opts)
+	addSecretsDirFlag(fs, &opts)
 	fs.BoolVar(&opts.ForceRecreate, "force-recreate", opts.ForceRecreate, "force recreate containers even if nothing changed")
 	fs.BoolVar(&opts.allowPrivileged, "allow-privileged", false, "authorize privileged services on an explicitly selected local rootful engine")
 	prune := fs.Bool("prune", false, "remove owned containers for omitted services during full-stack up")
@@ -78,7 +79,7 @@ func runUpConfig(ctx context.Context, opts commandOptions, cfg *config.DillConfi
 		}
 		brokerAllowed = true
 	}
-	if opts.secretMode() || (hasSecretGrants(cfg) && !brokerAllowed) {
+	if opts.secretMode() || (hasSecretGrants(cfg) && !brokerAllowed && !opts.acceptsSecretFiles()) {
 		return config.ErrSecretUnavailable
 	}
 	if err := validateTrustedStack(opts, cfg); err != nil {
@@ -86,6 +87,12 @@ func runUpConfig(ctx context.Context, opts commandOptions, cfg *config.DillConfi
 	}
 	if err := config.ValidateRuntime(cfg); err != nil {
 		return err
+	}
+	if !brokerAllowed {
+		var err error
+		if ctx, err = resolveSecretFiles(ctx, opts, cfg); err != nil {
+			return err
+		}
 	}
 	capture, captureErr := opts.checkedCapture("up", resolveStackNameWithOptions(cfg, opts))
 	if captureErr != nil {

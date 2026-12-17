@@ -10,6 +10,7 @@ func runJob(ctx context.Context, o commandOptions, args []string) error {
 	fs := flag.NewFlagSet("job", flag.ContinueOnError)
 	addConfigFlags(fs, &o)
 	retry := fs.Bool("retry", false, "start a new attempt when the last one never reached a known exit")
+	addSecretsDirFlag(fs, &o)
 	if err := fs.Parse(args); err != nil {
 		return usageError{err.Error()}
 	}
@@ -36,6 +37,9 @@ func runJob(ctx context.Context, o commandOptions, args []string) error {
 	}
 	ctx, cancel := context.WithTimeout(ctx, o.Timeout)
 	defer cancel()
+	if ctx, err = resolveSecretFiles(ctx, o, cfg); err != nil {
+		return err
+	}
 	engine, err := openEngine(ctx, cfg, o)
 	if err != nil {
 		return err

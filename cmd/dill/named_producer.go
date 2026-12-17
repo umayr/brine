@@ -27,7 +27,8 @@ func produceCapture(ctx context.Context, inv preflight.Invocation, cfg *config.D
 	if err != nil {
 		return nil, zero, err
 	}
-	input, err := preflight.ConfigInput(cfg, inv.Stack, inv.Operation, inv.EffectiveFlags(), n.prepared)
+	files, _ := config.SecretFilesFrom(ctx)
+	input, err := preflight.SecretFilesConfigInput(cfg, inv.Stack, inv.Operation, inv.EffectiveFlags(), n.prepared, files)
 	if broker != nil {
 		if inv.Operation != "up" {
 			return nil, zero, bad
@@ -112,6 +113,9 @@ func produceCapture(ctx context.Context, inv preflight.Invocation, cfg *config.D
 				if broker != nil && mount.Type == "bind" {
 					continue
 				} // BrokerContainerDigest authenticated these exact files.
+				if ownSecretFile(ctx, live, mount) {
+					continue
+				}
 				resource, exists := n.resources["volume\x00"+mount.Source]
 				if !exists || !resource.Exists {
 					return nil, zero, bad

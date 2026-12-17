@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"io/fs"
+	"strings"
 	"testing"
 
 	"github.com/umayr/dill/internal/config"
@@ -31,12 +32,17 @@ func TestRemovedOperationOptionsAreInvalidBeforeEngine(t *testing.T) {
 
 func TestDisabledDeclaredSecretsBeforeEngine(t *testing.T) {
 	for _, mode := range []string{"disabled-grants", "disabled-requirement"} {
-		for _, command := range []string{"up", "plan", "down", "stop", "teardown", "validate", "doctor"} {
-			// The helper evaluates a declaration and panics if an engine is opened.
-			out, stderr, code := secretMain(t, mode, false, "-p", "demo", "--engine", "docker", command)
-			if code != 1 || out != "" || stderr != config.ErrSecretUnavailable.Error()+"\n" {
-				t.Fatalf("%s/%s: code=%d out=%q stderr=%q", mode, command, code, out, stderr)
-			}
+		// The helper evaluates a declaration and panics if an engine is opened.
+		out, stderr, code := secretMain(t, mode, false, "-p", "demo", "--engine", "docker", "doctor")
+		if code != 1 || out != "" || stderr != config.ErrSecretUnavailable.Error()+"\n" {
+			t.Fatalf("%s/doctor: code=%d out=%q stderr=%q", mode, code, out, stderr)
+		}
+	}
+	// A granted secret without its file stops deployment before an engine.
+	for _, command := range []string{"up", "plan", "start", "restart"} {
+		out, stderr, code := secretMain(t, "disabled-grants", false, "-p", "demo", "--engine", "docker", command)
+		if code != 1 || out != "" || !strings.Contains(stderr, "SECRET_FILE_UNAVAILABLE: Secret files unavailable: db (missing).") {
+			t.Fatalf("%s: code=%d out=%q stderr=%q", command, code, out, stderr)
 		}
 	}
 }
