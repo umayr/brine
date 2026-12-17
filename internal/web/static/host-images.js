@@ -59,7 +59,12 @@
           }
         })
         .catch(() => notice('Not confirmed', 'The result is unknown. Brine did not get an answer; read the images again before trying again.', 'warn'))
-        .finally(() => { if (group) window.htmx?.trigger(group, 'inventory-refresh'); });
+        .finally(() => {
+          if (!group) return;
+          // A refresh waits while focus is inside the rows; the removed row held it.
+          if (group.contains(document.activeElement)) document.activeElement.blur();
+          window.htmx?.trigger(group, 'inventory-refresh');
+        });
     });
   });
 })();
