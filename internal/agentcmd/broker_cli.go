@@ -48,7 +48,7 @@ func (c brokerCLI) call(ctx context.Context, kind, path string, s brokersecret.S
 		return reply, brokersecret.ErrUnavailable
 	}
 	defer os.RemoveAll(home)
-	env, err := c.envs.child(s.Stack, []string{"DILL_PKL_PATH=" + c.pkl, "PATH=/usr/local/bin:/usr/bin:/bin", "LANG=C", "LC_ALL=C", "HOME=" + home, "XDG_CONFIG_HOME=" + filepath.Join(home, "config"), "XDG_CACHE_HOME=" + filepath.Join(home, "cache")})
+	env, err := c.envs.child(s.Stack, append(pklEnv(c.pkl, path), "PATH=/usr/local/bin:/usr/bin:/bin", "LANG=C", "LC_ALL=C", "HOME="+home, "XDG_CONFIG_HOME="+filepath.Join(home, "config"), "XDG_CACHE_HOME="+filepath.Join(home, "cache")))
 	if err != nil {
 		return reply, brokersecret.ErrUnavailable
 	}

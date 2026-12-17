@@ -116,7 +116,7 @@ func cliPreview(executable, pkl, socket, daemon, state string, envs *stackEnvs) 
 
 func cliPreviewFor(action, executable, pkl, socket, daemon, state string, envs *stackEnvs) func(context.Context, string, string) (preflight.Result, error) {
 	return func(ctx context.Context, path, stack string) (preflight.Result, error) {
-		env, err := envs.child(stack, []string{"DILL_PKL_PATH=" + pkl})
+		env, err := envs.child(stack, pklEnv(pkl, path))
 		if err != nil {
 			return preflight.Result{}, err
 		}

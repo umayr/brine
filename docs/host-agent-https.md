@@ -30,6 +30,7 @@ Provision an independent random 32-byte deploy credential out of band. Never rep
 | Deploy | `journal` | `GET /v1/deploy/journal` (read-only current opaque journal ID) |
 | Deploy | `status` | `GET /v1/deploy/operations/{requestId}` |
 | Deploy | `fence` | `POST /v1/deploy/fence` |
+| Deploy | `secrets` | `POST /v1/secrets/write`, `/v1/secrets/remove`, `/v1/secrets/requirements` ([secret files](#secret-files)) |
 
 Clients send exactly one `Authorization: Bearer` header using the designated credential. Neither credential falls back to the other. In particular, status does not grant manifest access, fencing or any other operation. These names configure a local policy; there is no new bundle or session format. A client that sends the old monitor bearer for deployment requests cannot deploy through this listener.
 
@@ -48,6 +49,10 @@ Both `--https-staging-root` and `--https-staging-catalog` must point to distinct
 With the combined `dill agent` entrypoint, supply `--https-preview-state` (the same private coordination directory used by the qualified CLI) and `--https-preview-pkl` (an absolute operator-managed Pkl executable), in addition to the staging configuration and `--https-deploy-grant preview`. Only enable this for **trusted projects and a trusted Brine instance**: preview evaluates Pkl with the agent account's privileges. This is not a sandbox. Do not expose deployment preview from a network where the bearer credential is not adequately protected.
 
 Authenticated `POST /v1/deploy/preview` accepts exactly `stageId`, `manifestSha256` (the catalog's lowercase hex digest) and `stack`. The agent revalidates the published tree and runs its own binary's `dill preflight up` with the configured engine socket and daemon ID, shared coordination state, no-prune and already-present images (`pull never`). Client-supplied command, paths and overrides are not accepted. The successful response is the existing `dill.preflight/1` result. This preview may write coordination metadata but does not mutate Docker. It is not an approval. When checked deployment is enabled and permitted by the recorded ownership, the response advertises `X-Dill-Deployment-Mode: create` or `update`.
+
+### Staged project confinement
+
+Every Pkl evaluation the agent starts for a staged project, for preview, apply, requirements and the broker operations, runs with `--root-dir` set to that snapshot and with `--omit-project-settings`. A project can import and read files inside its own snapshot and use `package:` dependencies. It cannot read or import anything else on the host, including the agent's credentials, and a symlink does not get around this. A `PklProject` cannot change these limits or start an external reader; its other evaluator settings are ignored too. `env:` reads still see the [operator env files](#operator-env-files-for-pkl-env-reads). This limits file access, not what a deployment may do, so the trust rule above still applies.
 
 ## Agent digest key
 
@@ -141,6 +146,32 @@ The body is returned only where the refusal happens strictly before the request 
 | `NOT_ELIGIBLE` | The stack's recorded mode does not allow this apply or remove (apply, journal-apply, checked-apply and remove only). |
 
 The absence of a `refused` body means unknown, not "not admitted". Every other non-200 reply is unchanged and carries no code, including `deployment busy` (the slot may be held by an earlier attempt of the same request ID, so it proves nothing), `request already recorded`, `broker deployment required`, `deployment journal does not match`, `request could not be fenced`, any failure after reservation was attempted (a failed journal save may already have published the pending row), `507` and `503`. Clients must treat those as an unknown outcome and look up the request ID. Old clients ignore the body and keep treating `409` as unknown, which stays safe. New codes may be added; treat an unrecognized code as unknown.
+
+## Secret files
+
+`--secrets-dir` (or `DILL_SECRETS_DIR`, default `/run/dill/secrets`) names the directory of target secret files. The agent passes it to every Dill process that evaluates a stack. The `secrets` grant needs the same backends as `preview`, and is listed in `deployment_grants` when enabled; the capabilities document has no other field for it.
+
+Every route takes `Content-Type: application/json` and only the deploy bearer. A body has exactly the listed fields.
+
+| Route | Body | Success |
+| --- | --- | --- |
+| `POST /v1/secrets/write` | `stack`, `name`, `uid`, `gid` (numbers), `mode` (`"0400"` or `"0440"`), `value` (base64, 1 to 65536 decoded bytes); at most 96 KiB | `{"status":"written"}` |
+| `POST /v1/secrets/remove` | `stack`, `name` | `{"status":"removed"}` or `{"status":"absent"}` |
+| `POST /v1/secrets/requirements` | `stack`, `stageId`, `manifestSha256` | the JSON of `dill secrets requirements` for the verified staged snapshot |
+
+A refusal is `{"error":...}`: `409` `external` (a file Dill did not write is never overwritten or removed), `400` `invalid_request`, or `503` `unavailable`. Values are not logged, journaled or returned.
+
+### Running under systemd
+
+The packaged [unit](../packaging/systemd/dill-agent.service) runs as `dillagent` and cannot write under `/run`. When you enable the `secrets` grant, also install [dill-agent-secrets.conf](../packaging/systemd/dill-agent-secrets.conf) as a drop-in; see [the install guide](host-agent-systemd.md#secret-files-drop-in). It creates `/run/dill/secrets`, which is the same host path the Docker daemon reads, keeps it across restarts, and lets the agent write and check files owned by any user.
+
+Without the capabilities the agent can handle only secrets whose `uid` and `gid` are its own: a grant for another user, including the default `0`, is `unavailable` on write, and another user's 0400 file is `unreadable` at deploy time.
+
+The capabilities are `CAP_CHOWN`, `CAP_FOWNER` and `CAP_DAC_READ_SEARCH`. They serve Dill's own file checks and writes, and the engine. Child processes inherit them, including Pkl, but [evaluation of a staged project is confined to its snapshot](#staged-project-confinement), so a project cannot use them to read host files. The agent also refuses to start with the `secrets` grant unless a deploying grant (`apply`, `journal-apply`, `checked-apply` or `candidate-apply`) is enabled.
+
+### Upgrade Brine first
+
+Brine releases older than the one that bundles this support cannot read the capabilities of an agent that enables **every** grant including `secrets`: they accept at most 32 entries. Upgrade Brine before enabling the grant.
 
 ## Credential lifecycle
 

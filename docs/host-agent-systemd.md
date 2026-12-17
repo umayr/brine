@@ -106,4 +106,22 @@ sudo systemctl is-active dill-agent.service
 
 Repeat the fresh session and inventory check with the existing Brine enrollment. A fresh process has a new session epoch; the TLS pin, signing identity and engine binding should be unchanged. Investigate a daemon ID or pin mismatch rather than accepting it automatically. Coordinate certificate renewal, credential rotation or any binding change separately; removing a target from Brine does not revoke a copied token.
 
+## Secret files drop-in
+
+Install this only when you enable the [`secrets` grant](host-agent-https.md#secret-files):
+
+```sh
+sudo install -d -o root -g root -m 0755 /etc/systemd/system/dill-agent.service.d
+sudo install -o root -g root -m 0644 packaging/systemd/dill-agent-secrets.conf \
+  /etc/systemd/system/dill-agent.service.d/secrets.conf
+sudo systemctl daemon-reload
+sudo systemctl restart dill-agent.service
+```
+
+- It creates `/run/dill/secrets`, owned by `dillagent`, and keeps it when the service stops or restarts. `/run` is emptied on reboot, so the files must then be written again. The Docker daemon sees the same path.
+- It grants `CAP_CHOWN`, `CAP_FOWNER` and `CAP_DAC_READ_SEARCH`, so that secrets can be owned by the users the containers run as. Child processes inherit the capabilities; evaluation of staged projects is [confined to the snapshot](host-agent-https.md#staged-project-confinement), so projects cannot use them to read host files. The agent refuses the `secrets` grant without a deploying grant.
+- Without the capabilities the agent can handle only secrets whose `uid` and `gid` are its own.
+- If `/run/dill/secrets` already exists and belongs to another user, for example because `dill secrets write` was run as root, systemd gives it and every file in it to `dillagent`, which breaks their declared ownership. Remove it before the first start and write the secrets again.
+- A `dill` command run by another user on this host, root included, refuses the agent's directory.
+
 See [Direct HTTPS host agent](host-agent-https.md) for separate feature opt-ins. This service example does not provision writable snapshot, coordination, or history directories. If you operate a separate write-enabled deployment, preserve its durable state across restarts; an admitted operation may become `unknown` and is not automatically replayed.
