@@ -30,6 +30,7 @@
 @import "./components/chart.css" layer(components);
 @import "./components/empty.css" layer(components);
 @import "./components/skeleton.css" layer(components);
+@import "./components/host-group.css" layer(components);
 @import "./components/settings.css" layer(components);
 @import "./components/shell.css" layer(components);
 @import "./components/actions.css" layer(components);

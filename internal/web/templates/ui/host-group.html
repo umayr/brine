@@ -1,0 +1,86 @@
+{{/* ui/host-group: one host's containers on the Containers page. Data: web.hostGroup.
+     The section reads itself again (outerHTML) and is replaced by the same markup. */ -}}
+{{define "ui/host-group"}}<section class="ui-host-group" id="hg-{{.ID}}" data-host-group="{{.ID}}" data-host-state="{{.State}}" aria-labelledby="hg-{{.ID}}-name"
+  hx-get="/web/host-groups/{{.ID}}" hx-trigger="{{if .Poll}}load, {{end}}{{if .Reload}}load delay:1s, {{end}}inventory-refresh" hx-swap="outerHTML" hx-sync="this:drop"{{if eq .State "loading"}} aria-busy="true"{{end}}>
+  <header class="ui-host-group-head">
+    <h2 id="hg-{{.ID}}-name" class="ui-host-group-name">{{.Name}}</h2>
+    {{if eq .State "disconnected"}}{{template "ui/badge" (dict "Tone" "unknown" "Label" "Disconnected")}}
+    {{else if eq .State "unavailable"}}{{template "ui/badge" (dict "Tone" "err" "Label" "Engine unavailable")}}
+    {{else if eq .State "timeout"}}{{template "ui/badge" (dict "Tone" "warn" "Label" "Not answering")}}
+    {{else if eq .State "stale"}}{{template "ui/badge" (dict "Tone" "warn" "Label" "Stale")}}
+    {{else if eq .State "changed"}}{{template "ui/badge" (dict "Tone" "warn" "Label" "Engine changed")}}
+    {{else if eq .State "failed"}}{{template "ui/badge" (dict "Tone" "err" "Label" "Unavailable")}}
+    {{else if eq .State "loading"}}{{template "ui/badge" (dict "Tone" "neutral" "Label" "Reading")}}{{end}}
+    {{if .ReadOnly}}<span class="ui-badge ui-badge-warn" title="This host's agent is read-only">Read-only</span>{{end}}
+    <span class="ui-host-group-count"{{if eq .Count "—"}} aria-label="unknown" title="Not counted"{{end}}>{{.Count}}</span>
+    {{if .HasReadAt}}<span class="ui-host-group-read">read <time data-relative datetime="{{.ReadAt.ISO}}">{{.ReadAt.Exact}}</time><span class="exact-time" hidden>{{.ReadAt.Exact}}</span></span>{{end}}
+  </header>
+  {{if eq .State "loading"}}
+  <div class="ui-host-group-body" role="status"><span class="sr-only">Reading {{.Name}}…</span>
+    <span class="ui-skeleton ui-host-group-skeleton"></span><span class="ui-skeleton ui-host-group-skeleton"></span><span class="ui-skeleton ui-host-group-skeleton"></span></div>
+  {{else if eq .State "disconnected"}}
+  <p class="ui-host-group-state" role="status">{{.Name}} is disconnected · {{if .HasSeen}}last seen <time data-relative datetime="{{.LastSeen.ISO}}">{{.LastSeen.Exact}}</time><span class="exact-time" hidden>{{.LastSeen.Exact}}</span>{{else}}{{.Message}}{{end}}. Containers can't be read.</p>
+  {{else if eq .State "unavailable"}}
+  <div class="ui-host-group-state" role="status"><p>{{if .Local}}This host's container engine isn't available.{{else}}{{.Name}}'s container engine isn't answering.{{end}} Containers can't be read.</p>{{template "ui/host-group-retry" .}}</div>
+  {{else if eq .State "timeout"}}
+  <div class="ui-host-group-state" role="status"><p>{{.Name}} didn't answer in {{.Timeout}} s.</p>{{template "ui/host-group-retry" .}}</div>
+  {{else if eq .State "changed"}}
+  <p class="ui-host-group-state" role="status">A different engine answered; reloading</p>
+  {{else if eq .State "failed"}}
+  <div class="ui-host-group-state" role="alert"><p>{{.Name}} could not be read{{if .Message}}: {{.Message}}{{end}}.</p>{{template "ui/host-group-retry" .}}</div>
+  {{else}}
+  {{if eq .State "stale"}}<p class="ui-host-group-note" role="status">Not updated since {{.StaleSince}}. {{.Name}} did not answer the latest read, so these may be out of date. {{template "ui/host-group-retry" .}}</p>{{end}}
+  <div class="ui-host-group-body{{if eq .State "stale"}} ui-host-group-dim{{end}}">
+  {{if .Rows}}
+  <table class="ui-table ui-table-cards inv-table" aria-labelledby="hg-{{.ID}}-name">
+    <thead>
+      <tr>
+        <th>Container</th>
+        <th>State</th>
+        <th data-col="stack">Stack</th>
+        <th data-col="image">Image</th>
+        <th data-col="status">Status</th>
+        <th data-col="restarts">Restarts</th>
+        <th data-col="ports">Ports</th>
+        <th data-col="id">ID</th>
+        <th data-col="health">Health</th>
+        <th class="ui-cell-right"><span class="sr-only">Actions</span></th>
+      </tr>
+    </thead>
+    <tbody>{{range .Rows}}{{template "ui/host-group-row" .}}{{end}}</tbody>
+  </table>
+  {{else}}<p class="ui-host-group-state">No containers on {{.Name}}.</p>{{end}}
+  </div>
+  {{end}}
+</section>{{end}}
+
+{{define "ui/host-group-retry"}}<button type="button" class="ui-button ui-button-outline ui-button-sm" hx-get="/web/host-groups/{{.ID}}" hx-target="#hg-{{.ID}}" hx-swap="outerHTML" hx-sync="#hg-{{.ID}}:drop">Retry</button>{{end}}
+
+{{/* ui/host-group-row: one container. Data: web.groupRowView. A button that is off has no request. */ -}}
+{{define "ui/host-group-row"}}{{$k := containerClass .ContainerInfo}}
+<tr class="ui-row" id="{{.RowID}}" data-row data-href="{{.Href}}" data-inventory-row data-name="{{.Name}}" data-group="{{$k.Group}}">
+  <td class="ui-cell-name"><a id="{{.RowID}}-name" href="{{.Href}}">{{.Name}}</a></td>
+  <td class="ui-cell-state">{{template "ui/badge" (dict "Tone" $k.Tone "Label" $k.Label)}}</td>
+  <td data-col="stack" data-l="Stack">{{if .Stack}}{{if .Remote}}{{.Stack}}{{else}}<a href="/stacks/{{.Stack}}">{{.Stack}}</a>{{end}}{{else}}<span class="ui-cell-sub">—</span>{{end}}</td>
+  <td data-col="image" class="ui-cell-muted" data-l="Image">{{.Image}}</td>
+  <td data-col="status" class="ui-cell-muted">{{.Status}}</td>
+  <td data-col="restarts" class="ui-cell-muted" data-l="Restarts">{{with restartCount .RestartCount}}{{.}}{{else}}<span class="ui-cell-sub" title="Restart count not reported">—</span>{{end}}</td>
+  <td data-col="ports" class="ui-cell-muted" data-l="Ports">{{range $i, $port := .Ports}}{{if $i}} · {{end}}{{$port}}{{else}}—{{end}}</td>
+  <td data-col="id" class="ui-cell-muted" data-l="ID" title="{{.ID}}">{{shortID .ID}}</td>
+  <td data-col="health" class="ui-cell-muted" data-l="Health">{{containerHealth .ContainerInfo}}</td>
+  <td class="ui-cell-right ui-cell-act">
+    <span class="ui-row-actions inv-actions">
+      {{- $row := .}}{{range .Actions}}
+      {{if .Off}}<button type="button" class="ui-button ui-button-ghost ui-button-xs" aria-disabled="true" aria-describedby="{{$row.RowID}}-{{.Verb}}-why" title="{{.Why}}">{{.Label}}</button><span id="{{$row.RowID}}-{{.Verb}}-why" class="sr-only">{{.Why}}</span>
+      {{else}}<button type="button" class="ui-button ui-button-ghost ui-button-xs"
+        {{if $row.Remote}}data-host-action{{else}}data-container-action{{end}} hx-disabled-elt="this" aria-describedby="{{$row.RowID}}-name"
+        hx-post="{{$row.Base}}/{{.Verb}}"{{if .Emergency}}
+        hx-vals='{"emergency":"1"}'{{end}}
+        hx-target="#{{$row.RowID}}"
+        hx-swap="outerHTML"
+      >{{.Label}}</button>{{end}}{{end}}
+      <a href="{{.Href}}" class="ui-button ui-button-ghost ui-button-xs" aria-label="Logs for {{.Name}}">{{icon "scroll-text"}}<span>Logs</span></a>
+    </span>
+  </td>
+</tr>
+{{end}}

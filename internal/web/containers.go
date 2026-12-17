@@ -21,9 +21,11 @@ import (
 )
 
 func (h *Handler) containerList(w http.ResponseWriter, r *http.Request) {
-	h.render(w, r, "containers/index.html", &containerListData{
-		pageData: pageData{Page: "containers"},
-	})
+	data := &containerListData{pageData: pageData{Page: "containers"}}
+	if h.groupsOn(r) && !h.containerGroupsPage(w, r, data) {
+		return
+	}
+	h.render(w, r, "containers/index.html", data)
 }
 
 func (h *Handler) containerDetail(w http.ResponseWriter, r *http.Request) {
@@ -143,8 +145,13 @@ func (h *Handler) renderContainerRow(w http.ResponseWriter, r *http.Request, id 
 
 // containerLogsSSE streams container logs as Server-Sent Events.
 func (h *Handler) containerLogsSSE(w http.ResponseWriter, r *http.Request) {
-	id := chi.URLParam(r, "id")
+	h.streamContainerLogs(w, r, func() engine.Engine { return h.agent.Engine() }, chi.URLParam(r, "id"))
+}
 
+// streamContainerLogs streams one container's logs from an engine, this host's
+// or a paired host's. The tail is 1 to 1000 for both: a paired host's agent
+// refuses "all of it".
+func (h *Handler) streamContainerLogs(w http.ResponseWriter, r *http.Request, eng func() engine.Engine, id string) {
 	query, err := url.ParseQuery(r.URL.RawQuery)
 	if err != nil {
 		http.Error(w, "invalid log options", http.StatusBadRequest)
@@ -188,7 +195,7 @@ func (h *Handler) containerLogsSSE(w http.ResponseWriter, r *http.Request) {
 	}
 	ctx, cancel := context.WithTimeout(ctx, limit)
 	defer cancel()
-	rc, err := h.agent.Engine().ContainerLogs(ctx, id, follow, tail)
+	rc, err := eng().ContainerLogs(ctx, id, follow, tail)
 	if err != nil {
 		http.Error(w, "Container logs unavailable", http.StatusBadGateway)
 		return

@@ -33,6 +33,7 @@ type hostsAccess struct {
 	dir     hosts.Directory
 	pairing hosts.Pairing
 	now     func() time.Time
+	engines *hostEngines
 }
 
 // EnableHosts is startup-only. It turns on the Hosts pages, which list the
@@ -43,7 +44,7 @@ func (h *Handler) EnableHosts(dir hosts.Directory, pairing hosts.Pairing) {
 		h.hosts = nil
 		return
 	}
-	h.hosts = &hostsAccess{dir: dir, pairing: pairing, now: time.Now}
+	h.hosts = &hostsAccess{dir: dir, pairing: pairing, now: time.Now, engines: newHostEngines(dir)}
 }
 
 func (h *Handler) hostsOn() bool { return h.hosts != nil }
@@ -54,12 +55,16 @@ func (h *Handler) hostsOn() bool { return h.hosts != nil }
 func (h *Handler) mountHosts(r chi.Router, timeouts httpx.Timeouts) {
 	// The stream must not be cut by a request timeout.
 	r.Get("/web/hosts/stream", h.hostsStream)
+	r.Get("/web/hosts/{host}/containers/{id}/logs", h.hostContainerLogs)
 	r.Group(func(r chi.Router) {
 		r.Use(httpx.Timeout(timeouts.Default))
 		r.Get(hostsPath, h.hostsList)
 		r.Get(hostsPath+"/{id}", h.hostDetail)
 		r.Post(hostsPath+"/join", h.hostsJoin)
 		r.Post(hostsPath+"/{id}/revoke", h.hostRevoke)
+		r.Get(hostsPath+"/{id}/containers/{cid}", h.hostContainerDetail)
+		r.Get("/web/host-groups/{host}", h.containerGroup)
+		r.Get("/web/hosts/{host}/containers/{id}/metrics", h.hostContainerMetrics)
 	})
 }
 

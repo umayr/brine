@@ -1,0 +1,295 @@
+package hosttest
+
+import (
+	"context"
+	"crypto/sha256"
+	"encoding/hex"
+	"errors"
+	"fmt"
+	"io"
+	"strings"
+	"sync"
+	"time"
+
+	cerrdefs "github.com/containerd/errdefs"
+
+	"github.com/umayr/brine/internal/agenthost"
+	"github.com/umayr/brine/internal/engine"
+)
+
+// ContainerID is the full ID a synthetic container gets from its name.
+func ContainerID(name string) string {
+	sum := sha256.Sum256([]byte("hosttest/" + name))
+	return hex.EncodeToString(sum[:])
+}
+
+// Engine is a synthetic container engine behind an agent. The agent in front of
+// it is the real one, so access, the managed-container guard and the agent's own
+// container behave as on a host. The zero value has no containers.
+type Engine struct {
+	agenthost.Engine // calls it does not define are not used
+
+	mu         sync.Mutex
+	containers []engine.ContainerInfo
+	changes    []string
+	lists      int
+	logTails   []int
+
+	// DaemonID is the engine's identity.
+	DaemonID string
+	// ListDelay holds back every list, as a slow host does. It ends when the
+	// call's context does.
+	ListDelay time.Duration
+	// Down makes every read fail as an engine that is not answering.
+	Down bool
+	// OnChange runs when a change arrives, before it takes effect, and with no
+	// lock held. A test can drop the connection here.
+	OnChange func(change, id string)
+	// ChangeDelay holds back a change.
+	ChangeDelay time.Duration
+}
+
+// NewEngine returns an engine with these containers. A container with no ID gets
+// one from its name.
+func NewEngine(daemonID string, containers ...engine.ContainerInfo) *Engine {
+	e := &Engine{DaemonID: daemonID}
+	for _, c := range containers {
+		e.Add(c)
+	}
+	return e
+}
+
+// Add puts a container on the engine.
+func (e *Engine) Add(c engine.ContainerInfo) {
+	if c.ID == "" {
+		c.ID = ContainerID(c.Name)
+	}
+	if c.Ports == nil {
+		c.Ports = []string{}
+	}
+	if c.Labels == nil {
+		c.Labels = map[string]string{}
+	}
+	if c.Stack == "" {
+		c.Stack = c.Labels["dill.stack"]
+	}
+	e.mu.Lock()
+	e.containers = append(e.containers, c)
+	e.mu.Unlock()
+}
+
+// SetDown turns the engine off and on.
+func (e *Engine) SetDown(down bool) { e.mu.Lock(); e.Down = down; e.mu.Unlock() }
+
+// SetListDelay changes how long a list is held back.
+func (e *Engine) SetListDelay(d time.Duration) { e.mu.Lock(); e.ListDelay = d; e.mu.Unlock() }
+
+// Changes lists what the engine was asked to do, as "start id", "stop id" and
+// "restart id".
+func (e *Engine) Changes() []string {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	return append([]string(nil), e.changes...)
+}
+
+// Lists is how many times the engine was asked for its containers.
+func (e *Engine) Lists() int { e.mu.Lock(); defer e.mu.Unlock(); return e.lists }
+
+// LogTails lists the tail of every log request the engine got.
+func (e *Engine) LogTails() []int {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	return append([]int(nil), e.logTails...)
+}
+
+// Container returns a copy of one container by ID or name.
+func (e *Engine) Container(ref string) (engine.ContainerInfo, bool) {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	if i := e.find(ref); i >= 0 {
+		return e.containers[i], true
+	}
+	return engine.ContainerInfo{}, false
+}
+
+func (e *Engine) find(ref string) int {
+	for i, c := range e.containers {
+		if c.ID == ref || c.Name == ref {
+			return i
+		}
+	}
+	return -1
+}
+
+var errDown = fmt.Errorf("the engine is not answering: %w", cerrdefs.ErrUnavailable)
+
+func (e *Engine) ListContainers(ctx context.Context) ([]engine.ContainerInfo, error) {
+	e.mu.Lock()
+	e.lists++
+	down, delay := e.Down, e.ListDelay
+	e.mu.Unlock()
+	if delay > 0 {
+		select {
+		case <-time.After(delay):
+		case <-ctx.Done():
+			return nil, ctx.Err()
+		}
+	}
+	if down {
+		return nil, errDown
+	}
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	return append([]engine.ContainerInfo(nil), e.containers...), nil
+}
+
+func (e *Engine) InspectContainer(_ context.Context, ref string) (*engine.ContainerInfo, error) {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	if e.Down {
+		return nil, errDown
+	}
+	i := e.find(ref)
+	if i < 0 {
+		return nil, cerrdefs.ErrNotFound
+	}
+	c := e.containers[i]
+	return &c, nil
+}
+
+func (e *Engine) ReadContainerDetail(ctx context.Context, ref string) (engine.ContainerDetail, error) {
+	c, err := e.InspectContainer(ctx, ref)
+	if err != nil {
+		return engine.ContainerDetail{}, err
+	}
+	c.Networks = []engine.NetworkAttachment{{Name: "bridge", IPv4: "172.17.0.2"}}
+	c.Mounts = []engine.MountAttachment{}
+	return engine.ContainerDetail{ContainerInfo: *c}, nil
+}
+
+func (e *Engine) change(ctx context.Context, verb, ref string) error {
+	e.mu.Lock()
+	down, delay, hook := e.Down, e.ChangeDelay, e.OnChange
+	i := e.find(ref)
+	e.mu.Unlock()
+	if down {
+		return errDown
+	}
+	if i < 0 {
+		return cerrdefs.ErrNotFound
+	}
+	if hook != nil {
+		hook(verb, ref)
+	}
+	if delay > 0 {
+		select {
+		case <-time.After(delay):
+		case <-ctx.Done():
+			return ctx.Err()
+		}
+	}
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	e.changes = append(e.changes, verb+" "+ref)
+	c := &e.containers[e.find(ref)]
+	if verb == "stop" {
+		c.State, c.Status = "exited", "Exited (0) 1 second ago"
+	} else {
+		c.State, c.Status = "running", "Up 1 second"
+	}
+	return nil
+}
+
+func (e *Engine) StartContainer(ctx context.Context, id string) error {
+	return e.change(ctx, "start", id)
+}
+func (e *Engine) StopContainer(ctx context.Context, id string) error {
+	return e.change(ctx, "stop", id)
+}
+func (e *Engine) RestartContainer(ctx context.Context, id string) error {
+	return e.change(ctx, "restart", id)
+}
+
+// ContainerLogs gives a few lines, and with follow one more every 200 ms.
+func (e *Engine) ContainerLogs(ctx context.Context, ref string, follow bool, tail int) (io.ReadCloser, error) {
+	e.mu.Lock()
+	e.logTails = append(e.logTails, tail)
+	i := e.find(ref)
+	var name string
+	if i >= 0 {
+		name = e.containers[i].Name
+	}
+	e.mu.Unlock()
+	if i < 0 {
+		return nil, cerrdefs.ErrNotFound
+	}
+	var lines strings.Builder
+	for n := 1; n <= 3; n++ {
+		fmt.Fprintf(&lines, "synthetic log line %d from %s\n", n, name)
+	}
+	reader, writer := io.Pipe()
+	go func() {
+		_, _ = io.WriteString(writer, lines.String())
+		if !follow {
+			_ = writer.Close()
+			return
+		}
+		tick := time.NewTicker(200 * time.Millisecond)
+		defer tick.Stop()
+		for n := 4; ; n++ {
+			select {
+			case <-ctx.Done():
+				_ = writer.CloseWithError(ctx.Err())
+				return
+			case <-tick.C:
+				if _, err := fmt.Fprintf(writer, "synthetic log line %d from %s\n", n, name); err != nil {
+					return
+				}
+			}
+		}
+	}()
+	return reader, nil
+}
+
+func (e *Engine) ReadHostDetails(context.Context) (engine.HostDetails, error) {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	if e.Down {
+		return engine.HostDetails{}, errDown
+	}
+	return engine.HostDetails{ID: e.DaemonID, Version: "27.3.1", Hostname: "synthetic", OperatingSystem: "Debian 12", Architecture: "amd64", CPUCount: 2, MemoryTotal: 4 << 30}, nil
+}
+
+func (e *Engine) ReadRestartCounts(_ context.Context, containers []engine.ContainerInfo) map[string]uint64 {
+	out := map[string]uint64{}
+	for _, c := range containers {
+		out[c.ID] = 0
+	}
+	return out
+}
+
+func (e *Engine) ReadContainerMetrics(_ context.Context, ref string) (engine.ContainerMetrics, error) {
+	c, ok := e.Container(ref)
+	if !ok {
+		return engine.ContainerMetrics{}, errors.New("not found")
+	}
+	cpu, used, limit, rx, tx := 1.5, uint64(64<<20), uint64(512<<20), uint64(1024), uint64(2048)
+	return engine.ContainerMetrics{ID: c.ID, State: c.State, SampleAt: time.Now(), SampleAvailable: true,
+		CPUPercent: &cpu, MemoryUsage: &used, MemoryLimit: &limit, NetworkRX: &rx, NetworkTX: &tx}, nil
+}
+
+func (e *Engine) Close() error { return nil }
+
+// Images and resources: the synthetic engine has none.
+func (e *Engine) ListImages(context.Context) ([]engine.ImageInfo, error) {
+	return []engine.ImageInfo{}, nil
+}
+func (e *Engine) PullImage(context.Context, string) (io.ReadCloser, error) {
+	return nil, errors.New("the synthetic engine does not pull")
+}
+func (e *Engine) RemoveImage(context.Context, string, bool) error {
+	return errors.New("the synthetic engine does not remove images")
+}
+func (e *Engine) ReadResourceInventory(context.Context) engine.ResourceInventory {
+	return engine.ResourceInventory{}
+}

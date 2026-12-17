@@ -185,6 +185,7 @@
       if (event.target.matches?.(timeSelector) && sibling(event.target)) event.target.focus({ preventScroll: true });
       reveal(event, true);
     });
+    window.brineFormatTimes = formatTimes;
     document.addEventListener('htmx:afterSwap', event => formatTimes(event.detail.target));
     document.addEventListener('DOMContentLoaded', () => formatTimes(document));
   })();

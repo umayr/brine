@@ -26,13 +26,15 @@
     const search = controls.querySelector('[data-inventory-search]');
     const chips = Array.from(controls.querySelectorAll('[data-chip]'));
     const count = view.querySelector('[data-inventory-count]');
-    const table = body.closest('table');
+    // The grouped list (paired hosts) keeps one table in each host's group.
+    const grouped = body.hasAttribute('data-groups');
+    const table = grouped ? body : body.closest('table');
     let chip = 'all';
     let expanded = false;
 
     function render() {
       const rows = Array.from(body.querySelectorAll('[data-inventory-row]'));
-      if (!rows.length) {
+      if (!rows.length && !grouped) {
         const focus = document.activeElement;
         if (controls.contains(focus) || footer.contains(focus)) {
           (body.querySelector('button[hx-get]') || view.querySelector('h1')).focus();
@@ -42,7 +44,8 @@
         if (count) count.textContent = '';
         return;
       }
-      controls.hidden = footer.hidden = false;
+      controls.hidden = false;
+      footer.hidden = !rows.length;
       if (count) count.textContent = String(rows.length);
       for (const button of chips) {
         const n = button.dataset.chip === 'all' ? rows.length : rows.filter(row => row.dataset.group === button.dataset.chip).length;
@@ -56,7 +59,21 @@
         const text = Array.from(row.cells).slice(0, -1).map(cell => cell.textContent).join(' ');
         return text.toLowerCase().includes(query);
       });
-      const shown = new Set(expanded ? matches : matches.slice(0, LIMIT));
+      const shown = new Set();
+      if (grouped) {
+        // Each group shows its own first rows. A group that has rows and no match
+        // hides; one that is offline, loading or timed out stays, because nobody
+        // knows whether it would match.
+        const filtering = chip !== 'all' || query !== '';
+        for (const group of body.querySelectorAll('[data-host-group]')) {
+          const own = matches.filter(row => group.contains(row));
+          (expanded ? own : own.slice(0, LIMIT)).forEach(row => shown.add(row));
+          const holdsRows = group.dataset.hostState === 'rows' || group.dataset.hostState === 'stale';
+          group.hidden = filtering && holdsRows && own.length === 0;
+        }
+      } else {
+        (expanded ? matches : matches.slice(0, LIMIT)).forEach(row => shown.add(row));
+      }
       rows.forEach(row => { row.hidden = !shown.has(row); });
       const text = matches.length
         ? `Showing ${shown.size} of ${matches.length}`
@@ -81,12 +98,16 @@
     // Do not replace rows during background polling while someone is operating them
     // with the keyboard. Explicit retries and actions still run normally.
     body.addEventListener('htmx:beforeRequest', event => {
-      if (event.detail.elt === body && body.id === 'containers-body' && body.contains(document.activeElement)) event.preventDefault();
+      const elt = event.detail.elt;
+      if (grouped ? elt.matches('[data-host-group]') && elt.contains(document.activeElement)
+        : elt === body && body.id === 'containers-body' && body.contains(document.activeElement)) event.preventDefault();
     });
     let actionFocus;
     body.addEventListener('htmx:beforeSwap', event => {
       const row = event.detail.target;
-      if (row === body && event.detail.requestConfig?.elt === body && body.contains(document.activeElement)) {
+      if (grouped && row.matches('[data-host-group]') && event.detail.requestConfig?.elt === row && row.contains(document.activeElement)) {
+        event.detail.shouldSwap = false;
+      } else if (row === body && event.detail.requestConfig?.elt === body && body.contains(document.activeElement)) {
         event.detail.shouldSwap = false;
       } else if (row.matches('[data-inventory-row]') && row.contains(document.activeElement)) {
         actionFocus = row.id;
@@ -148,8 +169,26 @@
     const button = view.querySelector('[data-live]');
     if (!button) return;
     const label = button.querySelector('[data-live-label]');
+    const grouped = body.hasAttribute('data-groups');
     let timer = 0;
-    function refresh() { window.htmx?.trigger(body, 'inventory-refresh'); }
+    // Grouped: only the groups on screen are read by the timer, each one at a time.
+    // A manual refresh asks every group.
+    const visible = new Set();
+    const watcher = grouped && 'IntersectionObserver' in window ? new IntersectionObserver(entries => {
+      for (const entry of entries) { if (entry.isIntersecting) visible.add(entry.target); else visible.delete(entry.target); }
+    }) : null;
+    function watch() {
+      if (!watcher) return;
+      body.querySelectorAll('[data-host-group]').forEach(group => watcher.observe(group));
+      for (const group of visible) if (!group.isConnected) visible.delete(group);
+    }
+    if (grouped) { watch(); new MutationObserver(watch).observe(body, { childList: true }); }
+    function refresh(manual = true) {
+      if (!grouped) { window.htmx?.trigger(body, 'inventory-refresh'); return; }
+      for (const group of body.querySelectorAll('[data-host-group]')) {
+        if (manual || !watcher || visible.has(group)) window.htmx?.trigger(group, 'inventory-refresh');
+      }
+    }
     function schedule() {
       clearTimeout(timer);
       timer = 0;
@@ -160,11 +199,11 @@
       button.title = prefs.enabled ? `Refreshes every ${prefs.interval}s while visible. Refresh now` : 'Live updates are off (Settings). Refresh now';
       if (!prefs.enabled) return;
       timer = setTimeout(() => {
-        if (document.visibilityState === 'visible' && !document.querySelector('dialog[open]')) refresh();
+        if (document.visibilityState === 'visible' && !document.querySelector('dialog[open]')) refresh(false);
         schedule();
       }, prefs.interval * 1000);
     }
-    button.addEventListener('click', refresh);
+    button.addEventListener('click', () => refresh(true));
     window.addEventListener('storage', event => { if (event.key === LIVE_KEY || event.key === null) schedule(); });
     schedule();
   }

@@ -4,6 +4,7 @@
 {{define "header"}}Containers{{end}}
 
 {{define "content"}}
+{{if .Groups}}{{template "containers-grouped" .}}{{else}}
 <div class="inv" data-inventory-view="containers">
   <header class="ui-head"><h1 id="containers-heading" class="ui-head-title" tabindex="-1">Containers<span class="ui-head-count" data-inventory-count aria-hidden="true"></span></h1></header>
   <div id="container-action-uncertain" class="ui-banner ui-banner-warn" role="alert" hidden>
@@ -73,6 +74,67 @@
   </div>
   <template id="containers-request-error"><tr><td colspan="10" class="ui-table-empty"><div role="alert" class="inv-error">Containers could not be loaded. Inventory is unavailable.</div><button type="button" class="ui-button ui-button-outline ui-button-sm" hx-get="/web/containers" hx-target="#containers-body" hx-swap="innerHTML" hx-sync="#containers-body:replace">Retry</button></td></tr></template>
 </div>
+<script>
+document.body.addEventListener('htmx:beforeRequest', event => {
+  if (!event.detail.elt.matches('[data-container-action]')) return;
+  const xhr = event.detail.xhr;
+  xhr.addEventListener('loadend', () => {
+    if (xhr.status === 0 || xhr.status >= 400) document.getElementById('container-action-uncertain').hidden = false;
+  }, { once: true });
+});
+</script>
+{{end}}
+{{end}}
+
+{{define "containers-grouped"}}
+<div class="inv" data-inventory-view="containers">
+  <header class="ui-head"><h1 id="containers-heading" class="ui-head-title" tabindex="-1">Containers<span class="ui-head-count" data-inventory-count aria-hidden="true"></span></h1></header>
+  <div id="host-action-notice" class="ui-banner ui-banner-warn" role="alert" hidden>
+    <span class="ui-banner-title" data-notice-title></span>
+    <span class="ui-banner-text" data-notice-text></span>
+  </div>
+  <div id="container-action-uncertain" class="ui-banner ui-banner-warn" role="alert" hidden>
+    <span class="ui-banner-title">Not confirmed</span>
+    <span class="ui-banner-text">A container action could not be confirmed. Inventory may be stale; inspect the container before retrying.</span>
+  </div>
+  <div class="ui-toolbar" data-inventory-controls="containers-groups">
+    <label class="ui-filter">{{icon "search"}}<span class="sr-only">Search containers</span><input type="search" data-inventory-search data-filter placeholder="Filter by name, image or stack" autocomplete="off">{{template "ui/kbd" "/"}}</label>
+    <div class="ui-chips" role="group" aria-label="Filter by state">
+      <button type="button" class="ui-chip" data-chip="all" aria-pressed="true">All<span class="ui-chip-count" data-chip-count>0</span></button>
+      <button type="button" class="ui-chip" data-chip="problems" aria-pressed="false">Problems<span class="ui-chip-count" data-chip-count>0</span></button>
+      <button type="button" class="ui-chip" data-chip="running" aria-pressed="false">Running<span class="ui-chip-count" data-chip-count>0</span></button>
+      <button type="button" class="ui-chip" data-chip="stopped" aria-pressed="false">Stopped<span class="ui-chip-count" data-chip-count>0</span></button>
+      <button type="button" class="ui-chip" data-chip="unknown" aria-pressed="false">Unknown<span class="ui-chip-count" data-chip-count>0</span></button>
+    </div>
+    <form method="get" action="/containers" class="ui-host-select">
+      <select class="ui-select" name="host" aria-label="Host" onchange="this.form.submit()">{{range .HostChoices}}<option value="{{.ID}}"{{if .Selected}} selected{{end}}>{{.Name}}</option>{{end}}</select>
+      <noscript><button type="submit" class="ui-button ui-button-outline ui-button-sm">Show</button></noscript>
+    </form>
+    <span class="ui-grow"></span>
+    <button type="button" class="ui-live" data-live title="Refresh now"><span class="ui-live-pulse" aria-hidden="true"></span><span data-live-label>Live</span></button>
+    <details class="ui-menu" data-columns="containers">
+      <summary class="ui-button ui-button-outline ui-button-sm" title="Choose columns">{{icon "columns-3"}}<span class="ui-label-collapse">Columns</span></summary>
+      <div class="ui-menu-pop">
+        <div class="ui-menu-title">Show columns</div>
+        <label class="ui-menu-item"><input type="checkbox" data-col-toggle="stack" checked>Stack</label>
+        <label class="ui-menu-item"><input type="checkbox" data-col-toggle="image" checked>Image</label>
+        <label class="ui-menu-item"><input type="checkbox" data-col-toggle="status" checked>Status</label>
+        <label class="ui-menu-item"><input type="checkbox" data-col-toggle="restarts" checked>Restarts</label>
+        <label class="ui-menu-item"><input type="checkbox" data-col-toggle="ports" checked>Ports</label>
+        <label class="ui-menu-item"><input type="checkbox" data-col-toggle="id">ID</label>
+        <label class="ui-menu-item"><input type="checkbox" data-col-toggle="health">Health</label>
+      </div>
+    </details>
+  </div>
+  <div id="containers-groups" class="inv-groups" data-groups data-hide="id health">
+    {{range .Groups}}{{template "ui/host-group" .}}{{end}}
+  </div>
+  <div class="inv-foot" data-inventory-result hidden>
+    <p role="status" data-inventory-summary></p>
+    <button type="button" class="ui-button ui-button-outline ui-button-sm" data-inventory-more hidden>Show more</button>
+  </div>
+</div>
+<script src="/static/host-containers.js" defer></script>
 <script>
 document.body.addEventListener('htmx:beforeRequest', event => {
   if (!event.detail.elt.matches('[data-container-action]')) return;

@@ -115,6 +115,9 @@ type recipeEditorData struct {
 
 type containerListData struct {
 	pageData
+	// Groups is empty unless hosts are paired; the page is then the plain list.
+	Groups      []hostGroup
+	HostChoices []hostChoice
 }
 
 type containerDetailData struct {
@@ -123,6 +126,8 @@ type containerDetailData struct {
 	Container        *engine.ContainerInfo
 	ConsoleAvailable bool
 	MetricsAvailable bool
+	// Remote is set for a container of a paired host.
+	Remote *remoteContainer
 }
 
 type imageListData struct {

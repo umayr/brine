@@ -18,9 +18,12 @@ import (
 
 	"github.com/go-chi/chi/v5"
 
+	"github.com/umayr/brine/internal/agent"
 	"github.com/umayr/brine/internal/audit"
 	"github.com/umayr/brine/internal/auth"
+	"github.com/umayr/brine/internal/hosttest"
 	"github.com/umayr/brine/internal/httpx"
+	"github.com/umayr/brine/internal/store"
 	"github.com/umayr/brine/internal/web"
 )
 
@@ -28,6 +31,7 @@ const fixturePassword = "fixture-only-not-a-secret"
 
 func main() {
 	port := flag.String("port", "18260", "localhost port")
+	containers := flag.Bool("containers", false, "pair hosts that serve synthetic containers, for the Containers page")
 	flag.Parse()
 
 	dir, err := os.MkdirTemp("", "brine-fixture-hosts-")
@@ -46,10 +50,28 @@ func main() {
 	r.Get("/login", authn.HandleLogin)
 	r.Post("/login", authn.HandleLogin)
 	r.Post("/logout", authn.HandleLogout)
-	handler := web.New(nil, nil, nil, nil, "docker", false, authn, 30*time.Second)
+	var (
+		handler *web.Handler
+		control *fixtureControl
+	)
+	if *containers {
+		stacks, err := store.NewFSStore(dir)
+		if err != nil {
+			log.Fatal(err)
+		}
+		local := hosttest.NewEngine("local-engine", localContainers()...)
+		handler = web.New(agent.NewLocalAgent(local, nil), stacks, nil, nil, "docker", false, authn, 30*time.Second)
+	} else {
+		handler = web.New(nil, nil, nil, nil, "docker", false, authn, 30*time.Second)
+	}
 	handler.EnableAudit(auditLog)
 	web.Mount(r, handler, httpx.Timeouts{Default: 30 * time.Second, Lifecycle: 30 * time.Second})
-	stop, err := enableFixtureHosts(handler)
+	var stop func()
+	if *containers {
+		stop, control, err = enableFixtureContainers(handler)
+	} else {
+		stop, err = enableFixtureHosts(handler)
+	}
 	if err != nil {
 		log.Fatal(err)
 	}
@@ -60,7 +82,11 @@ func main() {
 		log.Fatal(err)
 	}
 	log.Printf("synthetic hosts at http://%s (temporary data: %s)", listener.Addr(), dir)
-	server := &http.Server{Handler: audit.Middleware(auditLog, r)(r), ReadHeaderTimeout: 10 * time.Second}
+	var root http.Handler = audit.Middleware(auditLog, r)(r)
+	if control != nil {
+		root = control.wrap(root)
+	}
+	server := &http.Server{Handler: root, ReadHeaderTimeout: 10 * time.Second}
 	ctx, cancel := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer cancel()
 	go func() { <-ctx.Done(); _ = server.Close() }()
