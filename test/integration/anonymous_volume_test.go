@@ -13,6 +13,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/umayr/dill/host"
 )
 
 // The data a service keeps in a volume its image declares, and its recipe does
@@ -22,7 +24,17 @@ func TestAnonymousVolumesSurviveRecreation(t *testing.T) {
 	repo := repoRoot(t)
 	bin := dillBinary(t, repo)
 	stack := fmt.Sprintf("dill-it-anon-%d", time.Now().UnixNano())
-	root := t.TempDir()
+	root, err := filepath.EvalSymlinks(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	schema, err := os.ReadFile(filepath.Join(repo, "dill.pkl"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(root, "dill.pkl"), schema, 0o600); err != nil {
+		t.Fatal(err)
+	}
 	image := "localhost/dill-it-volume:" + stack
 	if err := os.WriteFile(filepath.Join(root, "Dockerfile"), []byte("FROM docker.io/library/busybox:1.36\nVOLUME /data\n"), 0o600); err != nil {
 		t.Fatal(err)
@@ -55,14 +67,18 @@ func TestAnonymousVolumesSurviveRecreation(t *testing.T) {
 		}
 		if r.owner != "" {
 			db += `; networkOwner = "vpn"`
-			extra = fmt.Sprintf(`["vpn"] { image = "docker.io/library/busybox:1.36"; command = List("sleep", "300"); environment { ["K"] = %q } }`, r.owner)
+			command := "sleep"
+			if r.owner == "broken" {
+				command = "/nonexistent"
+			}
+			extra = fmt.Sprintf(`["vpn"] { image = "docker.io/library/busybox:1.36"; command = List(%q, "300"); environment { ["K"] = %q } }`, command, r.owner)
 		}
 		jobs := ""
 		if r.job != "" {
 			jobs = fmt.Sprintf(`jobs { ["init"] { image = %q; pullPolicy = "never"; command = List("true") } }`, image)
 		}
-		body := fmt.Sprintf("amends %q\nconfig { name = %q; engine = %q\n%s\n%s\nservices {\n[\"db\"] { %s }\n%s\n} }\n",
-			filepath.Join(repo, "dill.pkl"), stack, env.engine, declared, jobs, db, extra)
+		body := fmt.Sprintf("amends \"dill.pkl\"\nconfig { name = %q; engine = %q\n%s\n%s\nservices {\n[\"db\"] { %s }\n%s\n} }\n",
+			stack, env.engine, declared, jobs, db, extra)
 		path := filepath.Join(root, "main.pkl")
 		if err := os.WriteFile(path, []byte(body), 0o600); err != nil {
 			t.Fatal(err)
@@ -119,6 +135,7 @@ func TestAnonymousVolumesSurviveRecreation(t *testing.T) {
 	if out, _ := run(changed, "plan"); !strings.Contains(out, "keeps data volume") {
 		t.Fatal(out)
 	}
+	hostKeeps(t, ctx, env.engine, root, write(changed), stack, db)
 	up(changed)
 	holds("second recreate")
 	// Carrying changes nothing about what is compared.
@@ -171,6 +188,12 @@ func TestAnonymousVolumesSurviveRecreation(t *testing.T) {
 		t.Fatal("consumer was not replaced")
 	}
 	holds("recreated network owner")
+
+	// Its consumers are gone before a replacement owner starts. If that fails,
+	// the error says where their data is.
+	fails(recipe{value: "two", owner: "broken"}, "data volume", "is not attached to any container")
+	up(recipe{value: "two", owner: "two"})
+	runEngine(t, env.engine, "exec", db, "sh", "-c", "echo kept > /data/marker")
 	up(changed)
 	holds("left the owner")
 
@@ -182,9 +205,8 @@ func TestAnonymousVolumesSurviveRecreation(t *testing.T) {
 			t.Fatal(err, out)
 		}
 	}
-	if out, err := run(job, "down"); err != nil {
-		t.Log("down retained something", err, out)
-	}
+	// The network is retained on purpose, which down reports as a failure.
+	_, _ = run(job, "down")
 	if len(volumes()) != count {
 		t.Fatal("job volumes left behind", volumes())
 	}
@@ -197,4 +219,45 @@ func TestAnonymousVolumesSurviveRecreation(t *testing.T) {
 	if out := runEngine(t, env.engine, "inspect", "--format", "{{range .Mounts}}{{.Name}}{{end}}", db); out != stack+"_kept" {
 		t.Fatal("declared volume not mounted", out)
 	}
+}
+
+// host.Plan says which volume a recreate keeps.
+func hostKeeps(t *testing.T, ctx context.Context, engine, root, recipe, stack, container string) {
+	t.Helper()
+	socket := hostSocket(engine)
+	if !strings.HasPrefix(socket, "unix:///") {
+		return
+	}
+	pkl := os.Getenv("DILL_PKL_PATH")
+	if pkl == "" {
+		var err error
+		if pkl, err = exec.LookPath("pkl"); err != nil {
+			t.Fatal("pinned Pkl required")
+		}
+	}
+	pkl, err := filepath.Abs(pkl)
+	if err != nil {
+		t.Fatal(err)
+	}
+	state := t.TempDir()
+	if err := os.Chmod(state, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	h, err := host.Open(ctx, host.Options{Engine: host.EngineKind(engine), Socket: socket, StateDir: state,
+		SecretsDir: "/run/dill/secrets", PklPath: pkl, PklCacheDir: t.TempDir()})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer h.Close()
+	plan, err := h.Plan(ctx, host.Request{Action: host.Up, Stack: stack, Recipe: &host.Recipe{Root: root, Entrypoint: filepath.Base(recipe)}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	mounted := runEngine(t, engine, "inspect", "--format", "{{range .Mounts}}{{.Name}}{{end}}", container)
+	for _, change := range plan.Changes {
+		if change.Resource.Kind == host.Volume && change.Verb == host.VerbKeep && change.Resource.Name == mounted {
+			return
+		}
+	}
+	t.Fatal("kept volume not listed", plan.Changes)
 }

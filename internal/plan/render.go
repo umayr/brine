@@ -65,7 +65,7 @@ func Render(p *Plan, w io.Writer) error {
 				renderDiff(w, d, fieldWidth, colour)
 			}
 			for _, v := range ch.Kept {
-				fmt.Fprintf(w, "      keeps data volume %s at %s\n", v.Source, v.Target)
+				fmt.Fprintf(w, "      keeps data volume %s at %s\n", v.Name, v.Target)
 			}
 		case KindRemove:
 			removes++

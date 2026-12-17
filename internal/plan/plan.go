@@ -52,7 +52,13 @@ type Change struct {
 	Diffs   []FieldDiff `json:"diffs"`
 	// Kept are the anonymous volumes a replacement of this service's container
 	// mounts. It says nothing unless the service is recreated.
-	Kept []config.VolumeMount `json:"keptVolumes,omitempty"`
+	Kept []KeptVolume `json:"keptVolumes,omitempty"`
+}
+
+// KeptVolume is an anonymous volume that outlives the container holding it.
+type KeptVolume struct {
+	Name   string `json:"name"`
+	Target string `json:"target"`
 }
 
 type HookStep struct {
@@ -309,9 +315,13 @@ func computeMode(ctx context.Context, cfg *config.DillConfig, engine Source, sta
 			diffs = append(diffs, FieldDiff{Field: "downHooks", Before: "previous definition", After: "changed definition"})
 		}
 		// An unreadable volume refuses a replacement, not an unchanged service.
-		kept, err := orchestrator.CarriedVolumes(svc, live)
+		carried, err := orchestrator.CarriedVolumes(svc, live)
 		if err != nil && len(diffs) > 0 {
 			return nil, fmt.Errorf("service %q: %w", name, err)
+		}
+		var kept []KeptVolume
+		for _, v := range carried {
+			kept = append(kept, KeptVolume{Name: v.Source, Target: v.Target})
 		}
 		if len(diffs) == 0 {
 			changes = append(changes, Change{Service: name, Kind: KindNoop, Kept: kept})
