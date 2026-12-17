@@ -69,20 +69,21 @@ type Result struct {
 // the request will never arrive; use [Host.Fence] for that. Events are not
 // replayed.
 func (h *Host) Status(ctx context.Context, requestID string) (Result, error) {
-	return Result{}, ErrNotImplemented
+	return result(h.state.Lookup(ctx, requestID))
 }
 
 // Fence records an unseen request ID as declined with [ReasonFenced], so that
 // it can never run, and returns that record. For an ID already recorded it
 // changes nothing and returns the existing record. It does not cancel.
 func (h *Host) Fence(ctx context.Context, requestID string) (Result, error) {
-	return Result{}, ErrNotImplemented
+	return result(h.state.Fence(ctx, requestID))
 }
 
 // Acknowledge unblocks a stack after an operation with an unknown outcome, once
 // someone has inspected the target. It records the operator's word: the outcome
 // stays unknown, nothing is retried or replayed, and Dill does not check the
-// engine. It refuses an operation that is still running or does not block.
+// engine. An operation still running is refused with [ReasonStackBusy], and one
+// that does not block with [ReasonInvalidRequest].
 func (h *Host) Acknowledge(ctx context.Context, requestID string) (Result, error) {
-	return Result{}, ErrNotImplemented
+	return result(h.state.Accept(ctx, requestID))
 }

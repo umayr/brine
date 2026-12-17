@@ -38,7 +38,7 @@ func Acquire(ctx context.Context, dir string, key [32]byte) (*Lock, error) {
 	}
 	return acquire(ctx, func(name string) (int, error) {
 		return unix.Open(filepath.Join(dir, name), unix.O_CREAT|unix.O_RDWR|unix.O_CLOEXEC|unix.O_NOFOLLOW|unix.O_NONBLOCK, 0600)
-	}, key)
+	}, key, true)
 }
 
 // AcquireAt is Acquire relative to an already opened, trusted directory. The
@@ -56,10 +56,10 @@ func AcquireAt(ctx context.Context, dir *os.File, key [32]byte) (*Lock, error) {
 	}
 	return acquire(ctx, func(name string) (int, error) {
 		return unix.Openat(int(dir.Fd()), name, unix.O_CREAT|unix.O_RDWR|unix.O_CLOEXEC|unix.O_NOFOLLOW|unix.O_NONBLOCK, 0600)
-	}, key)
+	}, key, true)
 }
 
-func acquire(ctx context.Context, open func(string) (int, error), key [32]byte) (*Lock, error) {
+func acquire(ctx context.Context, open func(string) (int, error), key [32]byte, wait bool) (*Lock, error) {
 	name := hex.EncodeToString(key[:]) + ".lock"
 	fd, err := open(name)
 	if err != nil {
@@ -94,6 +94,10 @@ func acquire(ctx context.Context, open func(string) (int, error), key [32]byte) 
 			f.Close()
 			return nil, fmt.Errorf("acquire stack lock: %w", err)
 		}
+		if !wait && err != unix.EINTR {
+			f.Close()
+			return nil, ErrBusy
+		}
 		timer := time.NewTimer(20 * time.Millisecond)
 		select {
 		case <-ctx.Done():
@@ -103,6 +107,19 @@ func acquire(ctx context.Context, open func(string) (int, error), key [32]byte) 
 		case <-timer.C:
 		}
 	}
+}
+
+// ErrBusy means another holder has the lock.
+var ErrBusy = errors.New("stack lock is held")
+
+// TryAcquireAt is AcquireAt without waiting: a held lock is ErrBusy.
+func TryAcquireAt(dir *os.File, key [32]byte) (*Lock, error) {
+	if dir == nil {
+		return nil, errors.New("missing lock directory")
+	}
+	return acquire(context.Background(), func(name string) (int, error) {
+		return unix.Openat(int(dir.Fd()), name, unix.O_CREAT|unix.O_RDWR|unix.O_CLOEXEC|unix.O_NOFOLLOW|unix.O_NONBLOCK, 0600)
+	}, key, false)
 }
 
 // Release unlocks without removing the persistent lock file. Do not call
