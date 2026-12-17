@@ -48,6 +48,16 @@ Upgrade the Dill agent before deploying new Git commits: journal-bound submissio
 
 From a verified target’s container inspection, **Show last 100 log lines** requests a bounded tail from the agent. Select **Follow live logs** before requesting the tail to also follow new output, for at most five minutes. Stop or leave the page to close the read. If the connection fails, any displayed output is incomplete. Start a new read explicitly after the target is reachable. It replaces the old view with a fresh tail; it does not resume from a cursor or prove there were no gaps. Brine does not archive remote container logs. Older output depends on the target’s logging driver and retention.
 
+## Remote restart counts
+
+The remote inventory shows each container's engine restart counter as `Restarts: N`. This needs a Dill agent that includes [umayr/dill#249](https://github.com/umayr/dill/pull/249) (the release after v0.24.0; no released Dill has it yet, and the bundled Dill does not). Brine asks for the count on every inventory page by adding `"restartCount": true` to the request. There is no capability string; support is found by trying.
+
+- `Restarts: 3` is a measured count and `Restarts: 0` is a measured zero.
+- `Restarts: unknown` means the agent answered `null` for that container (the engine did not report a valid value). It is never shown as 0.
+- `Restarts: not reported by this agent` means the agent did not report counts: an older agent (it rejects the unknown request member with 400), an agent whose backend cannot report them (501), or a page that was too large with the member (413) and was repeated without it. This is different from unknown and from 0.
+
+An agent that rejects the member is remembered as unsupported for its session epoch, so Brine stops sending the member to it until the agent restarts or is upgraded. A 413 is not remembered; the next refresh asks again. Each page is repeated at most once. An agent that already rejected the member receives exactly the request an older Brine sent. Counts are point-in-time engine values, not a health verdict, and a recreated container starts again from its own count.
+
 ## Remote container metrics
 
 On a Linux Docker HTTPS monitor agent advertising `container-memory-v1` (including Dill v0.15.0), **Refresh memory** requests one snapshot for the selected managed container. It shows raw Docker memory usage in bytes and the engine observation time. Older agents report unsupported. Brine does not poll or retain remote samples beyond the current page. Resource limits in inspection are not usage measurements.

@@ -111,6 +111,24 @@ func (s *Session) fail(err error) error {
 // Inventory returns all pages or an error, never a partial result. maxPages is
 // an explicit resource bound; a further cursor or repeated cursor fails closed.
 func (s *Session) Inventory(ctx context.Context, maxPages int) ([]agentclient.InventoryItem, error) {
+	return s.inventory(ctx, maxPages, false)
+}
+
+type restartInventoryClient interface {
+	InventoryWithRestartCounts(context.Context, string, *string, int) (agentclient.InventoryPage, error)
+}
+
+// InventoryWithRestartCounts is Inventory with the restart-count opt-in. Items
+// carry RestartReported only when the agent honoured it for their page. A client
+// without the capability, an unsupported agent or an oversized page falls back
+// to plain pages; no count is then reported, and none is ever invented.
+func (s *Session) InventoryWithRestartCounts(ctx context.Context, maxPages int) ([]agentclient.InventoryItem, error) {
+	return s.inventory(ctx, maxPages, true)
+}
+
+func (s *Session) inventory(ctx context.Context, maxPages int, restarts bool) ([]agentclient.InventoryItem, error) {
+	rc, canRestarts := s.client.(restartInventoryClient)
+	restarts = restarts && canRestarts
 	if maxPages < 1 || maxPages > 1000 {
 		return nil, s.fail(errors.New("remoteagent: invalid page bound"))
 	}
@@ -119,7 +137,16 @@ func (s *Session) Inventory(ctx context.Context, maxPages int) ([]agentclient.In
 	seen := map[string]bool{}
 	lastID := ""
 	for i := 0; i < maxPages; i++ {
-		p, err := s.client.Inventory(ctx, s.epoch, cursor, 100)
+		var p agentclient.InventoryPage
+		var err error
+		if restarts {
+			p, err = rc.InventoryWithRestartCounts(ctx, s.epoch, cursor, 100)
+			if p.RestartFallback != "" {
+				restarts = false // one fallback per poll; later pages stay plain
+			}
+		} else {
+			p, err = s.client.Inventory(ctx, s.epoch, cursor, 100)
+		}
 		if err != nil {
 			return nil, s.fail(err)
 		}

@@ -59,3 +59,5 @@
   .rmt-dl dd { margin-bottom: var(--space-2); }
   .rmt-links .ui-button, .rmt-actions .ui-button { max-width: 100%; white-space: normal; text-align: left; }
 }
+.rmt-restarts { color: var(--text-dim); }
+.rmt-restarts[data-restarts="known"] { color: var(--text-default); }

@@ -10,6 +10,7 @@ import (
 	"io"
 	"log"
 	"net/http"
+	"strconv"
 	"strings"
 	"time"
 	"unicode"
@@ -65,7 +66,40 @@ func (h Host) Tone() string {
 	}
 }
 
-type Container struct{ ID, Name, Stack, Service, State, Image string }
+type Container struct {
+	ID, Name, Stack, Service, State, Image string
+	// RestartReported is true only when the agent reported restart counts for
+	// this container's page. Then a nil RestartCount means the agent said it is
+	// unavailable (unknown). When false the agent did not report it at all.
+	RestartReported bool
+	RestartCount    *uint64
+}
+
+// RestartState separates a measured count (including zero) from a count the
+// agent reported as unavailable and from an agent that does not report counts.
+func (c Container) RestartState() string {
+	switch {
+	case !c.RestartReported:
+		return "not-reported"
+	case c.RestartCount == nil:
+		return "unknown"
+	default:
+		return "known"
+	}
+}
+
+// RestartText is the raw reported count, "unknown" or the not-reported note.
+// It never shows an absent value as 0.
+func (c Container) RestartText() string {
+	switch c.RestartState() {
+	case "known":
+		return "Restarts: " + strconv.FormatUint(*c.RestartCount, 10)
+	case "unknown":
+		return "Restarts: unknown"
+	default:
+		return "Restarts: not reported by this agent"
+	}
+}
 
 // IDPrefix is a display hint only; requests always use the complete ID.
 func (c Container) IDPrefix() string {

@@ -103,6 +103,18 @@ test.describe('with remote hosts', () => {
     await expect(page).toHaveURL(remote + '/targets');
   });
 
+  test('remote inventory separates a count, zero, unknown and not reported', async ({ page }) => {
+    await signIn(page, remote);
+    await page.goto(remote + '/remote/inventory?host=alpha-box');
+    const item = name => page.locator('.rmt-list > li', { hasText: name });
+    await expect(item('web-1').locator('.rmt-restarts')).toHaveText('Restarts: 3');
+    await expect(item('cron-1').locator('.rmt-restarts')).toHaveText('Restarts: 0');
+    await expect(item('worker-1').locator('.rmt-restarts')).toHaveText('Restarts: unknown');
+    await expect(item('worker-1').locator('.rmt-restarts')).toHaveAttribute('data-restarts', 'unknown');
+    await expect(item('legacy-1').locator('.rmt-restarts')).toHaveText('Restarts: not reported by this agent');
+    await expect(item('legacy-1').locator('.rmt-restarts')).toHaveAttribute('data-restarts', 'not-reported');
+  });
+
   test('Pair target opens the HTTPS pairing form and the SSH enrollment page is gone', async ({ page }) => {
     await signIn(page, remote);
     await page.goto(remote + '/targets');
