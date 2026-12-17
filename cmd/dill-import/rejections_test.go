@@ -29,6 +29,9 @@ func TestImportRejectsUnrepresentableSemantics(t *testing.T) {
 		{"consumer that sets dns", vpn + "  app:\n    image: a\n    network_mode: service:vpn\n    dns: [1.1.1.1]\n", 6, "dns"},
 		{"consumer that waits for the owner to exit", vpn + "  app:\n    image: a\n    network_mode: service:vpn\n    depends_on:\n      vpn: {condition: service_completed_successfully}\n", 7, "prerequisite"},
 		{"consumer with an optional owner", vpn + "  app:\n    image: a\n    network_mode: service:vpn\n    depends_on:\n      vpn: {condition: service_started, required: false}\n", 7, "prerequisite"},
+		{"consumer that sets extra_hosts", vpn + "  app:\n    image: a\n    network_mode: service:vpn\n    extra_hosts: ['db:10.0.0.1']\n", 6, "extra_hosts"},
+		{"consumer that is privileged", vpn + "  app:\n    image: a\n    network_mode: service:vpn\n    privileged: true\n", 5, "network_mode"},
+		{"consumer with a dangerous capability", vpn + "  app:\n    image: a\n    network_mode: service:vpn\n    cap_add: [SYS_ADMIN]\n", 5, "network_mode"},
 		// One-shot jobs and dependency semantics.
 		{"completion gate on a restarting service", "services:\n  job: {image: j, restart: always}\n  app:\n    image: a\n    depends_on:\n      job: {condition: service_completed_successfully}\n", 6, "restart"},
 		{"completion gate on a retrying service", "services:\n  job: {image: j, restart: 'on-failure:3'}\n  app:\n    image: a\n    depends_on:\n      job: {condition: service_completed_successfully}\n", 6, "restart"},
@@ -73,6 +76,7 @@ func TestImportAcceptsRepresentableNeighbours(t *testing.T) {
 	for _, tc := range []struct{ name, input, want string }{
 		{"VPN sidecar namespace", "services:\n  vpn: {image: v, cap_add: [NET_ADMIN], ports: ['8080:80']}\n  app: {image: a, network_mode: 'service:vpn'}\n", `networkOwner = "vpn"`},
 		{"namespace consumer waiting for a healthy owner", "services:\n  vpn: {image: v, healthcheck: {test: [CMD, 'true']}}\n  app:\n    image: a\n    network_mode: service:vpn\n    depends_on:\n      vpn: {condition: service_healthy}\n", `networkOwner = "vpn"`},
+		{"extra_hosts on the namespace owner", "services:\n  vpn: {image: v, extra_hosts: ['db:10.0.0.1']}\n  app: {image: a, network_mode: 'service:vpn', cap_add: [NET_ADMIN]}\n", `networkOwner = "vpn"`},
 		{"completion gate on a one-shot job", "services:\n  job: {image: j, restart: 'no'}\n  app:\n    image: a\n    depends_on:\n      job: {condition: service_completed_successfully}\n", "completed"},
 		{"completion gate on a job with the Compose default restart", "services:\n  job: {image: j}\n  app:\n    image: a\n    depends_on:\n      job: {condition: service_completed_successfully}\n", "completed"},
 		{"optional dependency", "services:\n  db: {image: d}\n  app:\n    image: a\n    depends_on:\n      db: {condition: service_started, required: false}\n", "required = false"},
