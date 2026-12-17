@@ -2,6 +2,7 @@ package host
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"os"
 	"path/filepath"
@@ -51,6 +52,10 @@ type Validation struct {
 // the text to a temporary dill-validate-*.pkl beside it and removes that before
 // returning, so the directory must be writable.
 //
+// For a recipe that evaluates and declares secrets, an invalid result has a
+// fixed Detail and no diagnostics. One that does not evaluate cannot be known to
+// declare any, and is reported like any other, as dill validate does.
+//
 // An invalid recipe is not an error: the error is an [*Error] for a check that
 // could not run.
 func Validate(ctx context.Context, options ValidateOptions, recipe Recipe, entrypointText *string) (Validation, error) {
@@ -93,6 +98,10 @@ func Validate(ctx context.Context, options ValidateOptions, recipe Recipe, entry
 	switch {
 	case ctx.Err() != nil:
 		return Validation{}, contextError(ctx)
+	// Once a recipe is known to declare secrets, why it is invalid is not
+	// repeated, as config.Load does for the command.
+	case errors.Is(err, config.ErrSecretUnavailable) || declaresSecrets(evaluator.Output):
+		return Validation{Reason: ReasonInvalidConfig, Detail: config.ErrSecretUnavailable.Error()}, nil
 	case errors.As(err, &evaluation):
 		return Validation{
 			Reason:      ReasonEvaluationFailed,
@@ -103,6 +112,25 @@ func Validate(ctx context.Context, options ValidateOptions, recipe Recipe, entry
 		return Validation{Reason: ReasonInvalidConfig, Detail: detail(invalid.Error(), values)}, nil
 	}
 	return Validation{}, &Error{Reason: ReasonInternal, Detail: detail(err.Error(), values)}
+}
+
+// declaresSecrets reports whether an evaluated configuration declares or grants
+// a secret.
+func declaresSecrets(evaluated []byte) bool {
+	var out struct {
+		Config struct {
+			Secrets  []json.RawMessage
+			Services map[string]struct{ Secrets []json.RawMessage }
+		}
+	}
+	// A shape that does not decode still fills what it can.
+	_ = json.Unmarshal(evaluated, &out)
+	for _, service := range out.Config.Services {
+		if len(service.Secrets) > 0 {
+			return true
+		}
+	}
+	return len(out.Config.Secrets) > 0
 }
 
 // Format returns text formatted as Pkl source. It reads no file.

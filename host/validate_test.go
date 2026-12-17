@@ -268,3 +268,60 @@ func TestValidateProjectStaysInsideRoot(t *testing.T) {
 		t.Fatal("symlinked PklProject was read", got)
 	}
 }
+
+// The command says only that a configuration with secrets is unavailable.
+// Validate reports it invalid with the same fixed text and nothing else.
+func TestValidateSecretRecipeIsMasked(t *testing.T) {
+	schema, err := filepath.Abs("../dill.pkl")
+	if err != nil {
+		t.Fatal(err)
+	}
+	amends := "amends \"" + schema + "\"\n"
+	const declared = `  secrets { new { name = "db" } }
+`
+	const granted = `secrets { new { name = "db"; target = "/run/secrets/db" } }`
+	for name, body := range map[string]string{
+		// Rejected by the loader, after decoding.
+		"dependency": `config {
+  name = "x"
+  engine = "docker"
+` + declared + `  services { ["planted-service"] { image = "planted-image"; environment { ["K"] = "planted-value" }; dependsOn { new { service = "planted-missing" } }; ` + granted + ` } }
+}`,
+		// Only granted, never declared.
+		"undeclared": `config {
+  name = "x"
+  engine = "docker"
+  services { ["planted-service"] { image = "planted-image"; dependsOn { new { service = "planted-missing" } }; ` + granted + ` } }
+}`,
+	} {
+		t.Run(name, func(t *testing.T) {
+			root := project(t, map[string]string{"main.pkl": amends + body})
+			entrypoint, err := filepath.Rel("/", filepath.Join(root, "main.pkl"))
+			if err != nil {
+				t.Fatal(err)
+			}
+			got := validate(t, "/", entrypoint, map[string]string{"TOKEN": "planted-variable"}, nil)
+			if got.Valid || got.Reason != host.ReasonInvalidConfig || got.Detail != "Secret configuration or source unavailable." || len(got.Diagnostics) != 0 {
+				t.Fatal(got)
+			}
+		})
+	}
+}
+
+// The planted type error of the masking tests. Without secrets it is reported in
+// full; the values they plant are the variables', which never appear.
+func TestValidateMaskingFixture(t *testing.T) {
+	schema, err := filepath.Abs("../dill.pkl")
+	if err != nil {
+		t.Fatal(err)
+	}
+	root := project(t, map[string]string{"compose.pkl": "amends \"" + schema + "\"\nconfig { name = \"s\"; services { [\"a\"] { image = 42 } } }\n"})
+	entrypoint, err := filepath.Rel("/", filepath.Join(root, "compose.pkl"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	got := validate(t, "/", entrypoint, nil, nil)
+	if got.Valid || got.Reason != host.ReasonEvaluationFailed || len(got.Diagnostics) == 0 {
+		t.Fatal(got)
+	}
+}
