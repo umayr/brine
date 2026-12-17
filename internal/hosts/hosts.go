@@ -1,0 +1,76 @@
+// Package hosts describes the hosts that run a Brine agent. Pages and services
+// use these interfaces; the agent connection implements them.
+package hosts
+
+import (
+	"context"
+	"errors"
+	"time"
+
+	"github.com/umayr/brine/internal/agentapi"
+)
+
+var (
+	// ErrNotConnected means the host has no live connection right now. It says
+	// nothing about the state of the host or its containers.
+	ErrNotConnected = errors.New("host is not connected")
+	// ErrNotFound means no such host is paired.
+	ErrNotFound = errors.New("host not found")
+)
+
+// Host is one paired host as Brine sees it. All times are from Brine's clock.
+type Host struct {
+	ID   string
+	Name string
+
+	Connected bool
+	// ConnectedAt is when the current connection began, or zero.
+	ConnectedAt time.Time
+	// LastSeen is when Brine last heard from the agent, or zero if never.
+	LastSeen time.Time
+	// RemoteAddr is where the current or last connection came from. A proxy in
+	// front of Brine can make this the proxy's address.
+	RemoteAddr string
+
+	// Description is what the agent last reported, or nil if it never
+	// connected. While the host is disconnected it is only the last known
+	// state. Treat it as read-only.
+	Description *agentapi.DescribeResponse
+	DescribedAt time.Time
+}
+
+// Directory lists the paired hosts and reaches the connected ones. It is safe
+// for concurrent use.
+type Directory interface {
+	// List returns every paired host, sorted by name.
+	List() []Host
+	Get(id string) (Host, bool)
+	// Client returns a client for the host's current connection, or
+	// ErrNotConnected or ErrNotFound. Get a new one for each task: calls on a
+	// client fail once its connection ends, and it never reconnects by itself.
+	Client(id string) (agentapi.HostServiceClient, error)
+}
+
+// JoinRequest asks for a command that pairs a new host.
+type JoinRequest struct {
+	Name string
+	// Access is what running the command will allow. Running it on the host is
+	// the host's approval; Brine cannot raise it later.
+	Access agentapi.Access
+}
+
+// Join is a command to run on the new host. It contains a one-time secret:
+// show it once, and never log, store or audit it.
+type Join struct {
+	Command   string
+	ExpiresAt time.Time
+}
+
+// Pairing adds and removes hosts. Callers must first check for an interactive
+// owner session.
+type Pairing interface {
+	CreateJoin(context.Context, JoinRequest) (Join, error)
+	// Revoke removes the host's key and ends its connection. It does not touch
+	// the agent or any container on the host.
+	Revoke(ctx context.Context, id string) error
+}
