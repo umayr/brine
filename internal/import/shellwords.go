@@ -71,9 +71,6 @@ func splitShellCommand(s string) ([]string, error) {
 			switch {
 			case c == '"':
 				quote = 0
-			case c == '\\' && i+1 < len(s) && strings.IndexByte("\"\\`", s[i+1]) >= 0:
-				i++
-				lit(s[i])
 			case c == '\\' && i+1 < len(s) && s[i+1] == '$':
 				// Compose interpolates before splitting, so \$NAME would still expand.
 				if i+2 < len(s) && (isNameStart(s[i+2]) || s[i+2] == '{' || s[i+2] == '$') {
@@ -81,6 +78,9 @@ func splitShellCommand(s string) ([]string, error) {
 				}
 				i++
 				lit('$')
+			case c == '\\' && i+1 < len(s):
+				i++
+				lit(unescape(s[i]))
 			default:
 				lit(c)
 			}
@@ -99,7 +99,7 @@ func splitShellCommand(s string) ([]string, error) {
 				if s[i] == '$' && i+1 < len(s) && (isNameStart(s[i+1]) || s[i+1] == '{' || s[i+1] == '$') {
 					return nil, errors.New("an escaped $ before a name is ambiguous in a shell-form command; use the list form")
 				}
-				lit(s[i])
+				lit(unescape(s[i]))
 				inWord = true
 			case strings.IndexByte(";&|<>()`", c) >= 0:
 				return nil, errors.New("shell-form command contains a shell operator; Compose does not run a shell here, so use the list form")
@@ -117,6 +117,19 @@ func splitShellCommand(s string) ([]string, error) {
 		return nil, errors.New("command must not be empty")
 	}
 	return words, nil
+}
+
+// unescape is the character a backslash escape stands for outside single
+// quotes. Compose's splitter turns \n and \t into a newline and a tab and keeps
+// every other escaped character as it is.
+func unescape(c byte) byte {
+	switch c {
+	case 'n':
+		return '\n'
+	case 't':
+		return '\t'
+	}
+	return c
 }
 
 // interpolationEnd returns the index just past the $NAME or ${...} reference at s[start].

@@ -27,6 +27,7 @@ type readOnlyProbe struct {
 	volumes    map[string]*orchestrator.VolumeInfo
 	networks   map[string]*orchestrator.NetworkInfo
 	ports      []orchestrator.PublishedPort
+	project    []orchestrator.ProjectContainer
 }
 
 func newProbe() *readOnlyProbe {
@@ -97,6 +98,10 @@ func (p *readOnlyProbe) InspectNetwork(_ context.Context, name string) (*orchest
 }
 func (p *readOnlyProbe) ListPublishedPorts(context.Context) ([]orchestrator.PublishedPort, error) {
 	return p.ports, nil
+}
+
+func (p *readOnlyProbe) ListComposeContainers(context.Context, string) ([]orchestrator.ProjectContainer, error) {
+	return p.project, nil
 }
 
 // TestProbeCoversEveryMutator keeps the no-mutation evidence honest: any new
@@ -223,6 +228,31 @@ func TestCutoverReadyExitsZeroAfterPinAndRemoval(t *testing.T) {
 	}
 	if len(probe.mutations) != 0 {
 		t.Fatalf("mutations: %v", probe.mutations)
+	}
+}
+
+// Compose's default names (shop-db-1) never collide with Dill's, so the
+// project's containers are listed even when they hold no name or port.
+func TestCutoverReportsRemainingProjectContainers(t *testing.T) {
+	probe := newProbe()
+	probe.volumes["app_data"] = &orchestrator.VolumeInfo{Name: "app_data"}
+	probe.project = []orchestrator.ProjectContainer{{Name: "shop-db-1", Service: "db", Active: true}, {Name: "shop-init-1", Service: "init"}}
+	res, code, out := runCutoverJSON(t, probe, cutoverConfig(t), "--compose-project", "shop")
+	status := map[string]string{}
+	for _, it := range res.Items {
+		if it.Kind == cutover.KindComposeContainer {
+			status[it.Resource] = it.Status
+		}
+	}
+	if code != 3 || res.Ready || status["shop-db-1"] != cutover.StatusAction || status["shop-init-1"] != cutover.StatusInfo {
+		t.Fatalf("code=%d %s", code, out)
+	}
+	probe.project = probe.project[1:]
+	if res, code, out = runCutoverJSON(t, probe, cutoverConfig(t), "--compose-project", "shop"); code != 0 || !res.Ready {
+		t.Fatalf("a stopped container alone must not block: code=%d %s", code, out)
+	}
+	if len(probe.mutations) != 0 {
+		t.Fatalf("cutover mutated: %v", probe.mutations)
 	}
 }
 

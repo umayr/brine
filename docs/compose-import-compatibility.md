@@ -22,6 +22,11 @@ positive `interval`, `timeout`, `start_period` and positive decimal `retries`.
 It cannot verify image-only probes: a `service_healthy` edge to a service without a healthcheck imports, and `up` refuses it if the image defines none. Completion prerequisites must still use restart policy `"no"`. These are ordinary service edges, not lifecycle jobs or a new
 checked remote execution contract.
 
+One-shot jobs differ on repeat deployments. `docker compose up` starts an exited
+job again every time; `dill up` does not rerun a completed job whose
+configuration is unchanged. If a job must run on each deployment (a migration
+for a mutable image tag, a permissions fix), the import alone does not do that.
+
 With a valid project, ordinary `down`, `teardown`, `rm`, `stop` and the stop
 phase of `restart` use dependent-first order among targeted containers, matched
 by their configured names (`down`, `teardown` and `rm` also recognise renamed
@@ -152,7 +157,7 @@ Logging: `driver` is required and must be `json-file`, `local`, `journald` or `n
 
 Tmpfs: the service-level `tmpfs:` (a string or a list) takes `/path[:options]`. Options are `rw` (the default), `noexec`, `nosuid`, `nodev`, `exec`, `suid`, `dev`, `size=N` (bytes, or a `k`, `m` or `g` suffix with binary units) and `mode=OCTAL` (at most 7777). Both engines mount tmpfs `noexec`, `nosuid` and `nodev` unless told otherwise, so the schema flags default to true and `exec`, `suid` and `dev` turn them off. `ro`, unknown options, repeated or conflicting options, and a target that collides with another mount are errors.
 
-Shell-form `command`: a string is split into arguments the way Compose does, with no shell. Whitespace separates words, single quotes are literal, double quotes honour a backslash only before `"`, `\`, `$` and a backquote, and a backslash outside quotes escapes the next character. Unbalanced quotes, an unquoted `;`, `&`, `|`, `<`, `>`, `(`, `)` or backquote, a trailing backslash, an empty command and an empty first word are errors with a hint to use the list form. Compose interpolates before it splits, so `${VAR}` is accepted only inside quotes; an unquoted reference is an error because a value with spaces would become several arguments in Compose. Inside quotes the value is kept as one argument. `entrypoint` still takes only a list.
+Shell-form `command`: a string is split into arguments the way Compose does, with no shell. Whitespace separates words and single quotes are literal. Outside single quotes, including inside double quotes, a backslash escapes the next character: `\n` is a newline, `\t` is a tab, and any other character stands for itself (`\q` is `q`). Unbalanced quotes, an unquoted `;`, `&`, `|`, `<`, `>`, `(`, `)` or backquote, a trailing backslash, an empty command and an empty first word are errors with a hint to use the list form. Compose interpolates before it splits, so `${VAR}` is accepted only inside quotes; an unquoted reference is an error because a value with spaces would become several arguments in Compose. Inside quotes the value is kept as one argument; Compose splits the substituted text, so a value that contains quotes or backslashes differs (see [Deferred](#deferred)). `entrypoint` still takes only a list.
 
 ## Stop behavior, ulimits, sysctls, terminal, shared memory and DNS
 
@@ -185,7 +190,8 @@ The importer fails, with the line (and the key, except for unknown keys: diagnos
 | Compose | Why it fails | Imports instead |
 |---|---|---|
 | `network_mode: container:<name>`, or `service:<x>` where `x` is undeclared, the service itself, or itself a `service:` consumer | A namespace can only belong to one other service in this file, and Dill does not chain them | `network_mode: service:<x>` for a service `x` that owns its network (a VPN sidecar) becomes `networkOwner` |
-| `service:` consumer with `ports`, `networks`, `hostname`, `dns`, `dns_search` or `dns_opt` | The owner holds the namespace, so the consumer cannot set it | Publish ports and attach networks on the owner |
+| `service:` consumer with `ports`, `networks`, `hostname`, `extra_hosts`, `dns`, `dns_search` or `dns_opt` | The owner holds the namespace, so the consumer cannot set it | Set these on the owner |
+| `service:` consumer that is privileged or adds a dangerous capability | Dill will not run one in another service's namespace | `cap_add: [NET_ADMIN]` |
 | `service:` owner with `network_mode: host` or `none`, or privileged | Dill will not share those namespaces | An owner with `cap_add: [NET_ADMIN]` |
 | `service:` consumer that depends on its owner with `service_completed_successfully` or `required: false` | A namespace needs a running, required owner | `service_started` or `service_healthy` |
 | `service_completed_successfully` on a service with `restart` other than `no` | A job that restarts never completes | A prerequisite with `restart: "no"` (or none: Compose's default) |
@@ -199,3 +205,24 @@ The importer fails, with the line (and the key, except for unknown keys: diagnos
 Builds, YAML aliases and anchors, unknown fields and other unsupported syntax
 remain errors. Diagnostics intentionally omit input values; generated output
 can contain secrets and should be protected accordingly.
+
+## Deferred
+
+Not translated yet. All of these fail the import unless noted:
+
+- `build`, `env_file`, `secrets`, `configs`, `extends`, `include`, `x-` fields,
+  YAML anchors, aliases and merges.
+- `profiles`, `deploy`, `scale`, `post_start`, `pre_stop`.
+- `expose`, `links`, `volumes_from`, `mac_address`.
+- Port ranges, unpublished (`"80"`) and IPv6 host ports; static addresses and
+  other per-network options.
+- A shell-string `entrypoint`, resetting an image `entrypoint` or `command`, and
+  `healthcheck.disable` or `start_interval`.
+
+Two differences import without an error:
+
+- A completed one-shot job is not rerun by a later `dill up` (see
+  [Dependencies](#dependencies)).
+- An interpolated value inside a quoted shell-form `command` stays one argument.
+  Compose splits after substituting, so a value containing quotes or backslashes
+  gives different arguments there.

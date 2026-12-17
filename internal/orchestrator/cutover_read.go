@@ -7,6 +7,7 @@ import (
 
 	"github.com/containers/podman/v5/pkg/bindings/containers"
 	"github.com/docker/docker/api/types/container"
+	"github.com/docker/docker/api/types/filters"
 	"github.com/umayr/dill/internal/config"
 )
 
@@ -32,6 +33,62 @@ type PublishedPort struct {
 	HostIP    string
 	Port      int
 	Protocol  string
+}
+
+// ProjectContainer is one container of a Compose project, running or not.
+type ProjectContainer struct {
+	Name, Service string
+	// Active is false only for a container that is not executing: created,
+	// exited or dead. Paused and restarting containers are active.
+	Active bool
+}
+
+const (
+	composeProjectLabel = "com.docker.compose.project"
+	composeServiceLabel = "com.docker.compose.service"
+)
+
+func projectContainer(id string, names []string, labels map[string]string, state string) ProjectContainer {
+	c := ProjectContainer{Name: id, Service: labels[composeServiceLabel], Active: true}
+	if len(names) > 0 {
+		c.Name = strings.TrimPrefix(names[0], "/")
+	}
+	switch state {
+	case "created", "configured", "initialized", "exited", "stopped", "dead":
+		c.Active = false
+	}
+	return c
+}
+
+// ListComposeContainers lists every container labelled with the Compose
+// project. Read-only.
+func (d *DockerEngine) ListComposeContainers(ctx context.Context, project string) ([]ProjectContainer, error) {
+	cs, err := d.cli.ContainerList(ctx, container.ListOptions{All: true, Filters: filters.NewArgs(filters.Arg("label", composeProjectLabel+"="+project))})
+	if err != nil {
+		return nil, err
+	}
+	out := make([]ProjectContainer, 0, len(cs))
+	for _, c := range cs {
+		out = append(out, projectContainer(c.ID, c.Names, c.Labels, c.State))
+	}
+	sort.Slice(out, func(i, j int) bool { return out[i].Name < out[j].Name })
+	return out, nil
+}
+
+// ListComposeContainers lists every container labelled with the Compose
+// project. Read-only.
+func (p *PodmanEngine) ListComposeContainers(ctx context.Context, project string) ([]ProjectContainer, error) {
+	all := true
+	list, err := containers.List(p.operationContext(ctx), &containers.ListOptions{All: &all, Filters: map[string][]string{"label": {composeProjectLabel + "=" + project}}})
+	if err != nil {
+		return nil, err
+	}
+	out := make([]ProjectContainer, 0, len(list))
+	for _, c := range list {
+		out = append(out, projectContainer(c.ID, c.Names, c.Labels, c.State))
+	}
+	sort.Slice(out, func(i, j int) bool { return out[i].Name < out[j].Name })
+	return out, nil
 }
 
 // CheckManagedVolume applies the rules a managed custom declaration enforces
