@@ -1,6 +1,6 @@
 package agentcmd
 
-// The secrets routes write and remove managed secret files in process, and ask
+// The secrets routes write, remove and check secret files in process, and ask
 // Dill what a staged project needs. A value is never logged, journaled or
 // repeated in a response.
 
@@ -24,6 +24,9 @@ const (
 	secretsWritePath        = "/v1/secrets/write"
 	secretsRemovePath       = "/v1/secrets/remove"
 	secretsRequirementsPath = "/v1/secrets/requirements"
+	secretsStatusPath       = "/v1/secrets/status"
+
+	secretsStatusLimit = 256
 
 	// Room for a 64 KiB value in base64 with its JSON envelope.
 	secretsBodyLimit = 96 << 10
@@ -46,6 +49,8 @@ func (h *secretsEndpoint) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		h.remove(w, r)
 	case secretsRequirementsPath:
 		h.serveRequirements(w, r)
+	case secretsStatusPath:
+		h.status(w, r)
 	default:
 		http.NotFound(w, r)
 	}
@@ -122,12 +127,7 @@ func (h *secretsEndpoint) write(w http.ResponseWriter, r *http.Request) {
 		secretsRefuse(w, secretfiles.InvalidRequest)
 		return
 	}
-	switch mode {
-	case "0400":
-		grant.Mode = 0400
-	case "0440":
-		grant.Mode = 0440
-	}
+	grant.Mode = secretMode(mode)
 	value, err := base64.StdEncoding.Strict().DecodeString(encoded)
 	defer clear(value)
 	if err != nil {
@@ -158,6 +158,77 @@ func (h *secretsEndpoint) remove(w http.ResponseWriter, r *http.Request) {
 	default:
 		secretsReply(w, http.StatusOK, "status", "absent")
 	}
+}
+
+// status checks the files of the grants the caller names. It evaluates
+// nothing, so it also answers for operations that have no staged source.
+func (h *secretsEndpoint) status(w http.ResponseWriter, r *http.Request) {
+	type entry struct {
+		Name    string `json:"name"`
+		UID     *int64 `json:"uid"`
+		GID     *int64 `json:"gid"`
+		Mode    string `json:"mode"`
+		Managed bool   `json:"managed"`
+		Status  string `json:"status"`
+	}
+	var stack string
+	var raw []json.RawMessage
+	fields, ok := secretsFields(w, r, "stack", "secrets")
+	if !ok || !decodeFields(fields, map[string]any{"stack": &stack, "secrets": &raw}) || len(raw) > secretsStatusLimit || !validSecretStack(h.root, stack) {
+		secretsRefuse(w, secretfiles.InvalidRequest)
+		return
+	}
+	entries := make([]entry, len(raw))
+	seen := map[string]bool{}
+	for i, item := range raw {
+		var requested struct {
+			Name string `json:"name"`
+			UID  *int64 `json:"uid"`
+			GID  *int64 `json:"gid"`
+			Mode string `json:"mode"`
+		}
+		dec := json.NewDecoder(bytes.NewReader(item))
+		dec.DisallowUnknownFields()
+		if dec.Decode(&requested) != nil || requested.UID == nil || requested.GID == nil || seen[requested.Name] {
+			secretsRefuse(w, secretfiles.InvalidRequest)
+			return
+		}
+		seen[requested.Name] = true
+		grant := secretfiles.Grant{UID: *requested.UID, GID: *requested.GID, Mode: secretMode(requested.Mode)}
+		// Inspect validates the names and the grant.
+		managed, err := h.root.Inspect(stack, requested.Name, grant)
+		status := "present"
+		if err != nil {
+			var reason secretfiles.Error
+			if !errors.As(err, &reason) {
+				reason = secretfiles.Unavailable
+			}
+			if reason == secretfiles.InvalidRequest {
+				secretsRefuse(w, reason)
+				return
+			}
+			status = string(reason)
+		}
+		entries[i] = entry{requested.Name, requested.UID, requested.GID, requested.Mode, managed, status}
+	}
+	w.Header().Set("Content-Type", "application/json")
+	_ = json.NewEncoder(w).Encode(map[string]any{"contract": secretfiles.Contract, "secrets": entries})
+}
+
+func validSecretStack(root secretfiles.Root, stack string) bool {
+	_, err := root.Path(stack, "a")
+	return err == nil
+}
+
+// secretMode is zero, which no grant allows, for anything but the two modes.
+func secretMode(mode string) int64 {
+	switch mode {
+	case "0400":
+		return 0400
+	case "0440":
+		return 0440
+	}
+	return 0
 }
 
 func (h *secretsEndpoint) serveRequirements(w http.ResponseWriter, r *http.Request) {

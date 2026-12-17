@@ -52,7 +52,7 @@ func writeBody(value string) string {
 func TestSecretsRoutesAuthority(t *testing.T) {
 	e := &secretsEndpoint{}
 	do, base := secretsFixture(t, e, httpsDeployGrants{"preview": true})
-	for _, path := range []string{secretsWritePath, secretsRemovePath, secretsRequirementsPath} {
+	for _, path := range []string{secretsWritePath, secretsRemovePath, secretsRequirementsPath, secretsStatusPath} {
 		for token, want := range map[string]int{"deploy": 403, "monitor": 403, "other": 401} {
 			if code, _ := do(token, path, writeBody(secretSentinel)); code != want {
 				t.Fatal(path, token, code)
@@ -194,7 +194,7 @@ func TestAgentChildrenGetSecretsDir(t *testing.T) {
 // The grant without preview and staging must answer, not reach a nil handler.
 func TestSecretsRoutesWithoutBackend(t *testing.T) {
 	handler := authenticatedHTTPS(nil, nil, nil, nil, "monitor", "deploy", httpsDeployGrants{"secrets": true})
-	for _, path := range []string{secretsWritePath, secretsRemovePath, secretsRequirementsPath} {
+	for _, path := range []string{secretsWritePath, secretsRemovePath, secretsRequirementsPath, secretsStatusPath} {
 		for token, want := range map[string]int{"deploy": 503, "monitor": 404} {
 			r := httptest.NewRequest(http.MethodPost, "https://agent"+path, strings.NewReader(writeBody("v")))
 			r.Header.Set("Authorization", "Bearer "+token)
@@ -228,6 +228,68 @@ func TestSecretsGrantNeedsADeployingGrant(t *testing.T) {
 	for _, deploying := range []string{"apply", "journal-apply", "checked-apply", "candidate-apply"} {
 		if got := start(deploying); strings.Contains(got, rule) {
 			t.Fatal(deploying, got)
+		}
+	}
+}
+
+func TestSecretsStatus(t *testing.T) {
+	// No requirements function, stage or free slot: status needs none of them.
+	e := &secretsEndpoint{}
+	do, base := secretsFixture(t, e, httpsDeployGrants{"secrets": true})
+	e.slot <- struct{}{}
+	grant := func(name string) string {
+		return fmt.Sprintf(`{"name":%q,"uid":%d,"gid":%d,"mode":"0400"}`, name, os.Geteuid(), os.Getegid())
+	}
+	body := func(entries ...string) string {
+		return `{"stack":"app","secrets":[` + strings.Join(entries, ",") + `]}`
+	}
+	if code, _ := do("deploy", secretsWritePath, writeBody(secretSentinel)); code != 200 {
+		t.Fatal(code)
+	}
+	for name, mode := range map[string]os.FileMode{"loose": 0444, "open": 0666} {
+		path := filepath.Join(base, "app", name)
+		if err := os.WriteFile(path, []byte(secretSentinel), 0400); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.Chmod(path, mode); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := os.Symlink("db", filepath.Join(base, "app", "link")); err != nil {
+		t.Fatal(err)
+	}
+	// The fixture rejects any reply that holds the value.
+	code, got := do("deploy", secretsStatusPath, body(grant("db"), grant("gone"), grant("loose"), grant("open"), grant("link")))
+	row := func(name string, managed bool, status string) string {
+		return fmt.Sprintf(`{"name":%q,"uid":%d,"gid":%d,"mode":"0400","managed":%t,"status":%q}`, name, os.Geteuid(), os.Getegid(), managed, status)
+	}
+	want := `{"contract":"dill.secrets/1","secrets":[` + strings.Join([]string{row("db", true, "present"), row("gone", false, "missing"), row("loose", false, "mode_mismatch"), row("open", false, "unsafe_mode"), row("link", false, "symlink")}, ",") + `]}`
+	if code != 200 || got != want {
+		t.Fatal(code, got)
+	}
+	if code, got := do("deploy", secretsStatusPath, body()); code != 200 || got != `{"contract":"dill.secrets/1","secrets":[]}` {
+		t.Fatal(code, got)
+	}
+	many := make([]string, secretsStatusLimit+1)
+	for i := range many {
+		many[i] = grant(fmt.Sprintf("s%d", i))
+	}
+	if code, _ := do("deploy", secretsStatusPath, body(many[:secretsStatusLimit]...)); code != 200 {
+		t.Fatal("limit refused", code)
+	}
+	for name, bad := range map[string]string{
+		"too many":    body(many...),
+		"duplicate":   body(grant("db"), grant("db")),
+		"name":        body(grant("../db")),
+		"stack":       `{"stack":"../app","secrets":[]}`,
+		"mode":        body(`{"name":"db","uid":0,"gid":0,"mode":"0644"}`),
+		"missing uid": body(`{"name":"db","gid":0,"mode":"0400"}`),
+		"extra field": body(`{"name":"db","uid":0,"gid":0,"mode":"0400","value":"x"}`),
+		"not a list":  `{"stack":"app","secrets":{}}`,
+		"staged form": `{"stack":"app","stageId":"x","manifestSha256":"y"}`,
+	} {
+		if code, got := do("deploy", secretsStatusPath, bad); code != 400 || got != `{"error":"invalid_request"}` {
+			t.Fatal(name, code, got)
 		}
 	}
 }
