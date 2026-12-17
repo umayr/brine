@@ -1,6 +1,11 @@
 package host
 
-import "context"
+import (
+	"context"
+	"errors"
+
+	"github.com/umayr/dill/internal/secretfiles"
+)
 
 // Secret files have the semantics of the dill secrets command, contract
 // dill.secrets/1: <SecretsDir>/<stack>/<name>, and a marker for each file Dill
@@ -43,13 +48,24 @@ type SecretState struct {
 // bytes. It never overwrites a file Dill did not write. Unlike the command, it
 // takes the stack's lock, so that a file cannot change under a running Apply.
 func (h *Host) WriteSecret(ctx context.Context, stack string, grant SecretGrant, value []byte) error {
-	return ErrNotImplemented
+	release, err := h.lockSecrets(ctx, stack, grant.Name)
+	if err != nil {
+		return err
+	}
+	defer release()
+	return secretError(h.secrets.Write(stack, grant.Name, fileGrant(grant), value))
 }
 
 // RemoveSecret removes a managed file and reports whether there was one. It
 // takes the stack's lock.
 func (h *Host) RemoveSecret(ctx context.Context, stack, name string) (removed bool, err error) {
-	return false, ErrNotImplemented
+	release, err := h.lockSecrets(ctx, stack, name)
+	if err != nil {
+		return false, err
+	}
+	defer release()
+	removed, err = h.secrets.Remove(stack, name)
+	return removed, secretError(err)
 }
 
 // SecretRequirements lists the files the services of a recipe need, sorted by
@@ -61,5 +77,65 @@ func (h *Host) SecretRequirements(ctx context.Context, stack string, recipe Reci
 // SecretStatus checks the file of each grant, in order. It evaluates nothing,
 // so it also serves a stack whose recipe is gone. Names must be unique.
 func (h *Host) SecretStatus(ctx context.Context, stack string, grants []SecretGrant) ([]SecretState, error) {
-	return nil, ErrNotImplemented
+	invalid := &Error{Reason: ReasonInvalidRequest}
+	// A name that is valid with any stack is valid; this checks the stack.
+	if _, err := h.secrets.Path(stack, "a"); err != nil {
+		return nil, invalid
+	}
+	states := make([]SecretState, 0, len(grants))
+	seen := map[string]bool{}
+	for _, grant := range grants {
+		if err := ctx.Err(); err != nil {
+			return nil, contextError(ctx)
+		}
+		if seen[grant.Name] {
+			return nil, invalid
+		}
+		seen[grant.Name] = true
+		state := SecretState{SecretGrant: grant, Status: SecretPresent}
+		managed, err := h.secrets.Inspect(stack, grant.Name, fileGrant(grant))
+		if err != nil {
+			var reason secretfiles.Error
+			if !errors.As(err, &reason) || reason == secretfiles.InvalidRequest || reason == secretfiles.Unavailable {
+				return nil, secretError(err)
+			}
+			state.Status = SecretFileStatus(reason)
+		}
+		state.Managed = managed
+		states = append(states, state)
+	}
+	return states, nil
+}
+
+// lockSecrets checks the names before anything is locked or created.
+func (h *Host) lockSecrets(ctx context.Context, stack, name string) (func(), error) {
+	if ctx.Err() != nil {
+		return nil, contextError(ctx)
+	}
+	if _, err := h.secrets.Path(stack, name); err != nil {
+		return nil, &Error{Reason: ReasonInvalidRequest}
+	}
+	release, err := h.state.LockSecrets(stack)
+	if err != nil {
+		return nil, journalError(err)
+	}
+	return release, nil
+}
+
+func fileGrant(grant SecretGrant) secretfiles.Grant {
+	return secretfiles.Grant{UID: grant.UID, GID: grant.GID, Mode: int64(grant.Mode)}
+}
+
+// secretError turns a refusal to write, remove or read a file into an Error.
+func secretError(err error) error {
+	var reason secretfiles.Error
+	switch {
+	case err == nil:
+		return nil
+	case errors.As(err, &reason) && reason == secretfiles.External:
+		return &Error{Reason: ReasonSecretFileExternal}
+	case errors.As(err, &reason) && reason == secretfiles.InvalidRequest:
+		return &Error{Reason: ReasonInvalidRequest}
+	}
+	return &Error{Reason: ReasonSecretFileUnavailable}
 }

@@ -1,0 +1,109 @@
+//go:build linux || darwin
+
+package host_test
+
+import (
+	"context"
+	"errors"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+
+	"github.com/umayr/dill/host"
+)
+
+// openHost opens a Host on new folders. The engine is not contacted.
+func openHost(t *testing.T) (*host.Host, host.Options) {
+	t.Helper()
+	dir, err := filepath.EvalSymlinks(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	state := filepath.Join(dir, "state")
+	if err := os.Mkdir(state, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	options := host.Options{Engine: host.Docker, Socket: "unix:///run/none.sock", StateDir: state, SecretsDir: filepath.Join(dir, "secrets"), PklPath: "/usr/bin/pkl", PklCacheDir: "/var/cache/pkl"}
+	h, err := host.Open(context.Background(), options)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { h.Close() })
+	return h, options
+}
+
+func refusedWith(t *testing.T, err error, reason host.Reason) {
+	t.Helper()
+	var failure *host.Error
+	if !errors.As(err, &failure) || failure.Reason != reason {
+		t.Fatal(err, "want", reason)
+	}
+}
+
+func TestSecretWriteStatusRemove(t *testing.T) {
+	ctx := context.Background()
+	h, options := openHost(t)
+	grant := host.SecretGrant{Name: "db", UID: int64(os.Getuid()), GID: int64(os.Getgid()), Mode: 0o400}
+	status := func(want host.SecretFileStatus, managed bool, grants ...host.SecretGrant) {
+		t.Helper()
+		got, err := h.SecretStatus(ctx, "app", grants)
+		if err != nil || len(got) != len(grants) || got[0].Status != want || got[0].Managed != managed || got[0].SecretGrant != grants[0] {
+			t.Fatal(got, err, "want", want, managed)
+		}
+	}
+	status(host.SecretMissing, false, grant)
+	const value = "planted-secret-value"
+	if err := h.WriteSecret(ctx, "app", grant, []byte(value)); err != nil {
+		t.Fatal(err)
+	}
+	status(host.SecretPresent, true, grant)
+	other := grant
+	other.Mode = 0o440
+	status(host.SecretModeMismatch, true, other)
+
+	// A file Dill did not write is left alone.
+	external := filepath.Join(options.SecretsDir, "app", "mine")
+	if err := os.WriteFile(external, []byte(value), 0o400); err != nil {
+		t.Fatal(err)
+	}
+	mine := grant
+	mine.Name = "mine"
+	err := h.WriteSecret(ctx, "app", mine, []byte("new"))
+	refusedWith(t, err, host.ReasonSecretFileExternal)
+	_, err = h.RemoveSecret(ctx, "app", "mine")
+	refusedWith(t, err, host.ReasonSecretFileExternal)
+
+	for name, err := range map[string]error{
+		"empty":     h.WriteSecret(ctx, "app", grant, nil),
+		"too large": h.WriteSecret(ctx, "app", grant, make([]byte, 65537)),
+		"mode":      h.WriteSecret(ctx, "app", host.SecretGrant{Name: "db", Mode: 0o644}, []byte("x")),
+		"stack":     h.WriteSecret(ctx, "../app", grant, []byte("x")),
+		"name":      h.WriteSecret(ctx, "app", host.SecretGrant{Name: "A", Mode: 0o400}, []byte("x")),
+	} {
+		var failure *host.Error
+		if !errors.As(err, &failure) || failure.Reason != host.ReasonInvalidRequest {
+			t.Error(name, err)
+		}
+		if err != nil && strings.Contains(err.Error(), value) {
+			t.Error(name, "value in error")
+		}
+	}
+	_, err = h.SecretStatus(ctx, "app", []host.SecretGrant{grant, grant})
+	refusedWith(t, err, host.ReasonInvalidRequest)
+	_, err = h.SecretStatus(ctx, "App", nil)
+	refusedWith(t, err, host.ReasonInvalidRequest)
+
+	if removed, err := h.RemoveSecret(ctx, "app", "db"); err != nil || !removed {
+		t.Fatal(removed, err)
+	}
+	if removed, err := h.RemoveSecret(ctx, "app", "db"); err != nil || removed {
+		t.Fatal(removed, err)
+	}
+	status(host.SecretMissing, false, grant)
+
+	cancelled, cancel := context.WithCancel(ctx)
+	cancel()
+	refusedWith(t, h.WriteSecret(cancelled, "app", grant, []byte("x")), host.ReasonCancelled)
+	status(host.SecretMissing, false, grant)
+}
