@@ -1,0 +1,144 @@
+package main
+
+import (
+	"fmt"
+	"net/http"
+	"os"
+	"strconv"
+	"time"
+
+	"github.com/umayr/brine/internal/agentapi"
+	"github.com/umayr/brine/internal/engine"
+	"github.com/umayr/brine/internal/hosttest"
+	"github.com/umayr/brine/internal/web"
+)
+
+func ctr(name, image, state, status string, ports ...string) engine.ContainerInfo {
+	return engine.ContainerInfo{Name: name, Image: image, State: state, Status: status, Ports: ports}
+}
+
+func managed(c engine.ContainerInfo, stack, service string) engine.ContainerInfo {
+	c.Labels = map[string]string{"dill.managed": "true", "dill.stack": stack, "dill.service": service}
+	return c
+}
+
+// localContainers are this host's synthetic containers.
+func localContainers() []engine.ContainerInfo {
+	return []engine.ContainerInfo{
+		ctr("local-proxy", "caddy:2", "running", "Up 3 hours", "443/tcp"),
+		ctr("local-cron", "alpine:3.20", "exited", "Exited (0) 2 hours ago"),
+	}
+}
+
+// fixtureControl lets a browser test turn a synthetic host's engine down, slow
+// or away. It is not part of Brine.
+type fixtureControl struct {
+	engines map[string]*hosttest.Engine
+	agents  map[string]*hosttest.Agent
+}
+
+func (c *fixtureControl) wrap(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		const prefix = "/__fixture/"
+		if len(r.URL.Path) <= len(prefix) || r.URL.Path[:len(prefix)] != prefix || r.Method != http.MethodPost {
+			next.ServeHTTP(w, r)
+			return
+		}
+		name := r.URL.Query().Get("host")
+		eng, agent := c.engines[name], c.agents[name]
+		switch r.URL.Path[len(prefix):] {
+		case "down":
+			eng.SetDown(r.URL.Query().Get("on") == "1")
+		case "delay":
+			ms, _ := strconv.Atoi(r.URL.Query().Get("ms"))
+			eng.SetListDelay(time.Duration(ms) * time.Millisecond)
+		case "stop-agent":
+			agent.Stop()
+		case "state":
+			c, ok := eng.Container(r.URL.Query().Get("name"))
+			if !ok {
+				http.NotFound(w, r)
+				return
+			}
+			fmt.Fprintf(w, "%s %v", c.State, eng.Changes())
+			return
+		default:
+			http.NotFound(w, r)
+			return
+		}
+		w.WriteHeader(http.StatusNoContent)
+	})
+}
+
+// enableFixtureContainers pairs hosts that serve containers through the real
+// agent over synthetic engines, and turns on the Hosts pages.
+func enableFixtureContainers(handler *web.Handler) (func(), *fixtureControl, error) {
+	root, err := os.MkdirTemp("", "brine-fixture-containers-")
+	if err != nil {
+		return nil, nil, err
+	}
+	lab, err := hosttest.NewLab(root)
+	if err != nil {
+		return nil, nil, err
+	}
+	cleanup := func() { lab.Close(); _ = os.RemoveAll(root) }
+	fail := func(err error) (func(), *fixtureControl, error) { cleanup(); return nil, nil, err }
+	control := &fixtureControl{engines: map[string]*hosttest.Engine{}, agents: map[string]*hosttest.Agent{}}
+
+	// Paired before Brine restarted and not back yet: never seen.
+	never, err := lab.Pair("never", deploy, &hosttest.Service{Description: describe("Debian 12", 2, 4*gib, engDocker, "27.3.1", "eng-never", false)})
+	if err != nil {
+		return fail(err)
+	}
+	never.Stop()
+	if err := lab.Restart(); err != nil {
+		return fail(err)
+	}
+
+	crash := ctr("crashloop", "example/worker:1", "restarting", "Restarting (1) 4 seconds ago")
+	sick := ctr("api", "example/api:2", "running", "Up 5 minutes (unhealthy)", "8080/tcp")
+	unhealthy := "unhealthy"
+	sick.HealthStatus = &unhealthy
+	agentBox := ctr("brine-agent", "example/brine:synthetic", "running", "Up 9 days")
+	hostsToPair := []struct {
+		name   string
+		access agentapi.Access
+		eng    *hosttest.Engine
+		self   string
+		noEng  bool
+		stop   bool
+	}{
+		{name: "alpha", access: deploy, self: hosttest.ContainerID("brine-agent"), eng: hosttest.NewEngine("docker-alpha",
+			ctr("web", "nginx:1.27", "running", "Up 2 hours", "80/tcp"), sick, crash,
+			ctr("worker", "example/worker:1", "exited", "Exited (0) 1 hour ago"),
+			managed(ctr("grafana", "grafana/grafana:11", "running", "Up 4 days", "3000/tcp"), "observability", "grafana"),
+			managed(ctr("tempo", "grafana/tempo:2", "running", "Up 4 days", "3200/tcp"), "observability", "tempo"),
+			managed(ctr("loki", "grafana/loki:3", "exited", "Exited (0) 2 days ago"), "observability", "loki"),
+			agentBox)},
+		{name: "beta", access: readOnly, eng: hosttest.NewEngine("docker-beta",
+			ctr("db", "postgres:16", "running", "Up 6 days", "5432/tcp"), ctr("queue", "redis:7", "running", "Up 6 days"))},
+		{name: "ephemeral", access: deploy, eng: hosttest.NewEngine("docker-ephemeral", ctr("scratch", "alpine:3.20", "running", "Up 10 minutes"))},
+		{name: "slow", access: deploy, eng: hosttest.NewEngine("docker-slow", ctr("slow-app", "example/app:1", "running", "Up 1 hour"))},
+		{name: "gone", access: deploy, eng: hosttest.NewEngine("docker-gone", ctr("old-web", "nginx:1.27", "running", "Up 1 hour")), stop: true},
+		{name: "noengine", access: readOnly, eng: hosttest.NewEngine("none"), noEng: true},
+	}
+	for _, h := range hostsToPair {
+		d := describe("Debian 12", 4, 8*gib, engDocker, "27.3.1", "docker-"+h.name, false)
+		if h.noEng {
+			d.Engine = nil
+		}
+		d.Features = append(d.Features, agentapi.Feature_FEATURE_CONTAINER_STATS)
+		agent, err := lab.Pair(h.name, h.access, &hosttest.Service{Description: d, Engine: h.eng, Self: h.self})
+		if err != nil {
+			return fail(fmt.Errorf("pair %s: %w", h.name, err))
+		}
+		control.engines[h.name], control.agents[h.name] = h.eng, agent
+		if h.stop {
+			agent.Stop()
+		}
+	}
+	// The slow host answers after more than the read deadline.
+	control.engines["slow"].SetListDelay(8 * time.Second)
+	handler.EnableHosts(lab.Manager(), lab.Manager())
+	return cleanup, control, nil
+}

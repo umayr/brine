@@ -70,6 +70,42 @@ The proxy must:
 - limit how often one address can connect. Brine sees every agent as coming from
   the proxy, and allows 64 unfinished connections per address.
 
+## Containers across hosts
+
+Once a host is paired, **Containers** shows one group for each host, this host
+first. Each group has the host's name, a state badge, its container count and
+when Brine read it. Use the host select to show one host only; Brine then reads
+only that host. The filter and chips work inside each group. A group with no
+match is hidden, except one Brine could not read (disconnected, still loading,
+not answering, engine unavailable), because nobody knows whether it would match.
+With no paired host the page is the one it has always been.
+
+A group says what is true: **Disconnected** (last seen, or "Not seen since Brine
+started"; the count is "—", never 0), **Engine unavailable**, **Read timed out**
+("didn't answer in 5 s", with Retry), **Stale** (a later read failed, so the last
+rows stay dimmed with "Not updated since HH:MM", by Brine's clock), **Engine
+changed** (the old rows are dropped and the host is read again) and **Read-only**.
+Reads end after 5 seconds. Brine never reads one host twice at once, and polls
+only the groups on screen, following the Live updates preference.
+
+Open a container to see its details and logs (tail 1 to 1000, never "all") and,
+when the host reports them and its engine is Docker, its live usage.
+Start, Stop and Restart work on containers Dill does not manage, where the host
+allows deploy; they use the lifecycle timeout, and if the connection drops or
+the time runs out the page says the result is unknown, reads the container again,
+and never retries. On a read-only host the buttons stay visible but off, with the
+reason, and Brine refuses the request before sending it. The agent's own answer
+decides when Brine's picture of the access is out of date. A container Dill
+manages offers only the emergency stop, as on this host; start and restart come
+with deploys through the agent. The agent's own container can't be stopped or
+restarted from here. The console is for this host only. Changing a container
+needs the owner's browser session and CSRF; API tokens and members are refused,
+and every change is audited as `container.start`, `container.stop` or
+`container.restart` with the host and container as its object.
+
+The API (`/api/...`) still covers this host only. Images, networks and volumes
+of other hosts are not shown yet.
+
 ## Remove a host
 
 Removing a host in Brine ends its connection and its key stops working. It

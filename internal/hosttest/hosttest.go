@@ -16,6 +16,7 @@ import (
 	"time"
 
 	"github.com/umayr/brine/internal/agentapi"
+	"github.com/umayr/brine/internal/agenthost"
 	"github.com/umayr/brine/internal/agentlink"
 	"github.com/umayr/brine/internal/hosts"
 	"google.golang.org/protobuf/types/known/timestamppb"
@@ -41,6 +42,13 @@ type Service struct {
 	// StallAfter stops sending after this many live samples but keeps the stream
 	// open, as a host that went quiet does. Zero never stalls.
 	StallAfter int
+
+	// Engine gives the host containers. The agent that serves them is the real
+	// one (agenthost), with the access the host was paired with. Describe and
+	// the metrics stay what Description and Sample say.
+	Engine *Engine
+	// Self is the ID of the agent's own container on Engine, if it has one.
+	Self string
 
 	access func() agentapi.Access
 }
@@ -97,6 +105,21 @@ func (s *Service) StreamHostMetrics(req *agentapi.StreamHostMetricsRequest, stre
 		case <-tick.C:
 		}
 	}
+}
+
+// withContainers answers the container calls as a real agent does, and the rest
+// as the synthetic service says.
+type withContainers struct {
+	*agenthost.Service
+	described *Service
+}
+
+func (w *withContainers) Describe(ctx context.Context, r *agentapi.DescribeRequest) (*agentapi.DescribeResponse, error) {
+	return w.described.Describe(ctx, r)
+}
+
+func (w *withContainers) StreamHostMetrics(r *agentapi.StreamHostMetricsRequest, s agentapi.HostService_StreamHostMetricsServer) error {
+	return w.described.StreamHostMetrics(r, s)
 }
 
 // Wave is a smooth, repeatable reading around base, with swing amp, in 0 to 1.
@@ -218,7 +241,15 @@ func (l *Lab) Pair(name string, access agentapi.Access, service *Service) (*Agen
 	service.access = a.Access
 	ctx, cancel := context.WithCancel(context.Background())
 	agent := &Agent{cancel: cancel, ended: make(chan struct{})}
-	go func() { defer close(agent.ended); _ = a.Run(ctx, service) }()
+	var server agentapi.HostServiceServer = service
+	if service.Engine != nil {
+		kind := agentapi.EngineKind_ENGINE_KIND_DOCKER
+		if d := service.Description; d != nil && d.Engine != nil && d.Engine.Kind == agentapi.EngineKind_ENGINE_KIND_PODMAN {
+			kind = d.Engine.Kind
+		}
+		server = &withContainers{Service: &agenthost.Service{Version: "test", Access: a.Access, Engine: service.Engine, Kind: kind, Self: service.Self}, described: service}
+	}
+	go func() { defer close(agent.ended); _ = a.Run(ctx, server) }()
 	l.mu.Lock()
 	l.agents = append(l.agents, agent)
 	l.mu.Unlock()

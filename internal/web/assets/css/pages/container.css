@@ -41,3 +41,5 @@
   .cd-log-field:has(.ui-input) { flex: 1 1 100%; }
   .cd-pairs > div { grid-template-columns: minmax(0, 1fr); gap: 0; }
 }
+
+.cd-note { margin: 0 0 var(--space-3); color: var(--text-muted); }

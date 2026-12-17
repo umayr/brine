@@ -9,6 +9,19 @@
   <header class="ui-head">
     <h1 class="ui-head-title">{{.Container.Name}}</h1>
     <span class="ui-head-spacer"></span>
+{{if .Remote}}
+    <div id="container-detail-actions" class="cd-actions" role="group" aria-label="Container actions">
+      {{$row := .Remote.Row}}{{range .Remote.Actions}}
+      {{if .Off}}<button type="button" class="ui-button {{if eq .Verb "start"}}ui-button-primary{{else}}ui-button-outline{{end}} ui-button-sm" aria-disabled="true" aria-describedby="detail-{{.Verb}}-why" title="{{.Why}}">{{if eq .Verb "start"}}{{icon "play"}}{{else if eq .Verb "stop"}}{{icon "square"}}{{else}}{{icon "rotate-ccw"}}{{end}}<span>{{.Label}}</span></button><span id="detail-{{.Verb}}-why" class="sr-only">{{.Why}}</span>
+      {{else}}<button type="button" class="ui-button {{if eq .Verb "start"}}ui-button-primary{{else}}ui-button-outline{{end}} ui-button-sm"
+        data-host-action hx-disabled-elt="#container-detail-actions button" hx-sync="#container-detail-actions:drop"
+        hx-post="{{$row.Base}}/{{.Verb}}?view=state"{{if .Emergency}}
+        hx-vals='{"emergency":"1"}'{{end}}
+        hx-target="#container-state"
+        hx-swap="innerHTML"
+      >{{if eq .Verb "start"}}{{icon "play"}}{{else if eq .Verb "stop"}}{{icon "square"}}{{else}}{{icon "rotate-ccw"}}{{end}}<span>{{.Label}}</span></button>{{end}}{{end}}
+    </div>
+{{else}}
     <div id="container-detail-actions" class="cd-actions" role="group" aria-label="Container actions">
       <button type="button" class="ui-button ui-button-primary ui-button-sm"
         data-detail-action hx-disabled-elt="#container-detail-actions button" hx-sync="#container-detail-actions:drop"
@@ -33,6 +46,7 @@
       <button type="button" class="ui-button ui-button-outline ui-button-sm" data-console-open>{{icon "terminal"}}<span>Console</span></button>
       {{end}}
     </div>
+{{end}}
   </header>
   {{$k := containerClass .Container}}
   <div class="ui-statusline">
@@ -41,13 +55,21 @@
   </div>
   <div id="container-detail-uncertain" class="ui-banner ui-banner-warn" role="alert" hidden>
     <span class="ui-banner-title">Not confirmed</span>
-    <span class="ui-banner-text">Container action could not be confirmed. The displayed state may be stale; inspect the container before retrying. <a href="/containers/{{.Container.ID}}">Reload details</a>.</span>
+    <span class="ui-banner-text">Container action could not be confirmed. The displayed state may be stale; inspect the container before retrying. <a href="{{if .Remote}}{{.Remote.Row.Href}}{{else}}/containers/{{.Container.ID}}{{end}}">Reload details</a>.</span>
   </div>
 
+  {{if .Remote}}
+  <div id="host-action-notice" class="ui-banner ui-banner-warn" role="alert" hidden>
+    <span class="ui-banner-title" data-notice-title></span>
+    <span class="ui-banner-text" data-notice-text></span>
+  </div>
+  {{if .Remote.Why}}<p class="cd-note" id="detail-why">{{.Remote.Why}}</p>{{end}}
+  {{end}}
   <div class="ui-meta">
+    {{if .Remote}}<span><span class="ui-meta-l">Host</span>{{.Remote.HostName}}</span>{{end}}
     <span><span class="ui-meta-l">Image</span>{{.Container.Image}}</span>
     <span><span class="ui-meta-l">ID</span><span title="{{.Container.ID}}">{{shortID .Container.ID}}</span></span>
-    {{if .Container.Stack}}<span><span class="ui-meta-l">Stack</span><a href="/stacks/{{.Container.Stack}}">{{.Container.Stack}}</a></span>{{end}}
+    {{if .Container.Stack}}<span><span class="ui-meta-l">Stack</span>{{if .Remote}}{{.Container.Stack}}{{else}}<a href="/stacks/{{.Container.Stack}}">{{.Container.Stack}}</a>{{end}}</span>{{end}}
     <span><span class="ui-meta-l">Health</span>{{containerHealth .Container}}</span>
     <button type="button" class="ui-meta-toggle" aria-expanded="false" aria-controls="container-details" data-details-toggle>Details {{icon "chevron-down"}}</button>
   </div>
@@ -111,6 +133,9 @@
     </section>
   </div>
 
+  {{if .Remote}}<p class="cd-note" id="console-remote-note">Console is available for this host only.</p>
+  <script src="/static/host-containers.js" defer></script>{{end}}
+
   {{if and .ConsoleAvailable .CSRF}}
   <link rel="stylesheet" href="/static/vendor/container-console.css">
   <dialog class="ui-dialog" data-console-dialog data-console-url="/web/containers/{{.Container.ID}}/console" aria-labelledby="console-heading" aria-describedby="console-warning">
@@ -134,9 +159,9 @@
       <h2 id="container-metrics-heading">Live resource usage</h2>
       <span class="ui-head-spacer"></span>
       <button id="container-metrics-refresh" type="button" class="ui-button ui-button-outline ui-button-sm"
-        hx-get="/web/containers/{{.Container.ID}}/metrics" hx-target="#container-metrics" hx-sync="#container-metrics:replace">{{icon "refresh-cw"}}<span>Refresh metrics</span></button>
+        hx-get="{{if .Remote}}{{.Remote.MetricsURL}}{{else}}/web/containers/{{.Container.ID}}/metrics{{end}}" hx-target="#container-metrics" hx-sync="#container-metrics:replace">{{icon "refresh-cw"}}<span>Refresh metrics</span></button>
     </header>
-    <div id="container-metrics" class="cd-panel-body" hx-get="/web/containers/{{.Container.ID}}/metrics" hx-trigger="stack-inventory" hx-swap="innerHTML" hx-sync="this:drop" hx-history="false">
+    <div id="container-metrics" class="cd-panel-body" hx-get="{{if .Remote}}{{.Remote.MetricsURL}}{{else}}/web/containers/{{.Container.ID}}/metrics{{end}}" hx-trigger="stack-inventory" hx-swap="innerHTML" hx-sync="this:drop" hx-history="false">
       <p class="cd-empty" role="status">Metrics load when visible, or choose Refresh metrics.</p>
     </div>
   </section>
@@ -217,7 +242,7 @@ function connectLogs() {
   const follow = followToggle.checked;
   setLogStatus(follow ? 'connecting' : 'loading snapshot', 'ui-status-queued');
   const tail = encodeURIComponent(tailSelect.value || '100');
-  const source = new EventSource('/web/containers/{{.Container.ID}}/logs?tail=' + tail + '&follow=' + (follow ? '1' : '0'));
+  const source = new EventSource('{{if .Remote}}{{.Remote.LogsURL}}{{else}}/web/containers/{{.Container.ID}}/logs{{end}}?tail=' + tail + '&follow=' + (follow ? '1' : '0'));
   logSource = source;
   const finish = (status, cls) => {
     if (logSource !== source) return;
