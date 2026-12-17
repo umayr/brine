@@ -33,43 +33,61 @@ type hostChoice struct {
 // paired hosts by name. A group that has not been read yet is a skeleton, which
 // reads itself when it is on screen.
 func (h *Handler) containerGroupsPage(w http.ResponseWriter, r *http.Request, data *containerListData) bool {
+	groups, choices, ok := h.groupsPage(w, r, kindContainers)
+	data.Groups, data.HostChoices = groups, choices
+	return ok
+}
+
+// groupsPage is the skeletons of a page that lists one kind of inventory by host,
+// and the host select that narrows it with ?host=.
+func (h *Handler) groupsPage(w http.ResponseWriter, r *http.Request, kind string) (groups []hostGroup, choices []hostChoice, ok bool) {
 	want := r.URL.Query().Get("host")
 	all := h.hosts.dir.List()
 	if want != "" && want != localGroupID {
-		if _, ok := h.hosts.dir.Get(want); !ok {
+		if _, found := h.hosts.dir.Get(want); !found {
 			http.Error(w, "Host not found", http.StatusNotFound)
-			return false
+			return nil, nil, false
 		}
 	}
-	data.HostChoices = []hostChoice{{ID: "", Name: "All hosts", Selected: want == ""}, {ID: localGroupID, Name: "This host", Selected: want == localGroupID}}
+	choices = []hostChoice{{ID: "", Name: "All hosts", Selected: want == ""}, {ID: localGroupID, Name: "This host", Selected: want == localGroupID}}
 	if want == "" || want == localGroupID {
-		data.Groups = append(data.Groups, localSkeleton())
+		groups = append(groups, localSkeleton(kind))
 	}
 	for _, host := range all {
-		data.HostChoices = append(data.HostChoices, hostChoice{ID: host.ID, Name: host.Name, Selected: want == host.ID})
+		choices = append(choices, hostChoice{ID: host.ID, Name: host.Name, Selected: want == host.ID})
 		if want == "" || want == host.ID {
-			data.Groups = append(data.Groups, h.hosts.engines.skeleton(host))
+			groups = append(groups, h.hosts.engines.skeleton(host, kind))
 		}
 	}
-	return true
+	return groups, choices, true
 }
 
-// containerGroup is one host's group, read now.
+// containerGroup is one host's group, read now. ?kind= says what to list; it is
+// the containers when absent.
 func (h *Handler) containerGroup(w http.ResponseWriter, r *http.Request) {
 	if !h.hostsReadAllowed(w, r) {
+		return
+	}
+	kind := r.URL.Query().Get("kind")
+	switch kind {
+	case "":
+		kind = kindContainers
+	case kindContainers, kindImages, kindResources:
+	default:
+		http.Error(w, "Unknown inventory", http.StatusBadRequest)
 		return
 	}
 	id := chi.URLParam(r, "host")
 	var g hostGroup
 	if id == localGroupID {
-		g = h.localGroup(r.Context())
+		g = h.localGroupOf(r.Context(), kind)
 	} else {
 		host, ok := h.hosts.dir.Get(id)
 		if !ok {
 			http.Error(w, "Host not found", http.StatusNotFound)
 			return
 		}
-		g = h.hosts.engines.group(r.Context(), host)
+		g = h.hosts.engines.groupOf(r.Context(), host, kind)
 	}
 	h.renderPartial(w, r, "container-group", g)
 }

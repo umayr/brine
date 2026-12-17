@@ -67,13 +67,3 @@
   <p id="resources-none" class="ui-table-empty" role="status" hidden>No networks or volumes match the filter.</p>
 </div>
 {{end}}
-
-{{define "resource-observations"}}
-{{if .}}{{range $index, $value := .}}{{if $index}}, {{end}}{{$value}}{{end}}{{else}}<span class="ui-cell-muted">None reported</span>{{end}}
-{{end}}
-
-{{define "resource-usage"}}
-{{if eq . "unavailable"}}{{template "ui/badge" (dict "Tone" "unknown" "Label" "Unavailable")}}
-{{else if eq . "unused-candidate"}}{{template "ui/badge" (dict "Tone" "warn" "Label" "Unused candidate")}}
-{{else}}{{template "ui/badge" (dict "Tone" "neutral" "Label" "Not flagged")}}{{end}}
-{{end}}

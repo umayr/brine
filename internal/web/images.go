@@ -27,7 +27,12 @@ type imageRow struct {
 }
 
 type imageRowsData struct {
-	Images []imageRow
+	// Host is a paired host's ID, set only for the rows of that host.
+	Host, HostName string
+	Remote         bool
+	// Why says why a change is off for the whole host, or "".
+	Why string
+	Images         []imageRow
 	// UsedByUnavailable is set when the container list could not be read. "Unused"
 	// would then be a guess, so it is shown as unavailable instead.
 	UsedByUnavailable bool

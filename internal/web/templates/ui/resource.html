@@ -1,0 +1,10 @@
+{{/* Shared by Networks & volumes, local and grouped. */ -}}
+{{define "resource-observations"}}
+{{if .}}{{range $index, $value := .}}{{if $index}}, {{end}}{{$value}}{{end}}{{else}}<span class="ui-cell-muted">None reported</span>{{end}}
+{{end}}
+
+{{define "resource-usage"}}
+{{if eq . "unavailable"}}{{template "ui/badge" (dict "Tone" "unknown" "Label" "Unavailable")}}
+{{else if eq . "unused-candidate"}}{{template "ui/badge" (dict "Tone" "warn" "Label" "Unused candidate")}}
+{{else}}{{template "ui/badge" (dict "Tone" "neutral" "Label" "Not flagged")}}{{end}}
+{{end}}

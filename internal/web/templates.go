@@ -35,6 +35,15 @@ var funcMap = template.FuncMap{
 	"containerHealth":  containerHealth,
 	"restartCount":     restartCount,
 	"toJSON":           toJSON,
+	"imageName":        imageName,
+}
+
+// imageName is what an image is called in a list: its first tag, else its ID.
+func imageName(img imageRow) string {
+	if len(img.Tags) > 0 {
+		return img.Tags[0]
+	}
+	return img.ID
 }
 
 func shortID(id string) string {
