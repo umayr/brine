@@ -373,6 +373,12 @@ func (d *DockerEngine) startService(ctx context.Context, name string, svc *confi
 		mounts = append(mounts, m)
 	}
 
+	if probe == "" {
+		for _, v := range svc.CarriedVolumes {
+			mounts = append(mounts, mount.Mount{Type: mount.TypeVolume, Source: v.Source, Target: v.Target, ReadOnly: v.ReadOnly})
+		}
+	}
+
 	for _, secret := range secrets {
 		mounts = append(mounts, mount.Mount{Type: mount.TypeBind, Source: secret.HostPath, Target: secret.Target, ReadOnly: true})
 	}
@@ -403,6 +409,9 @@ func (d *DockerEngine) startService(ctx context.Context, name string, svc *confi
 		labels[SecretEnabledLabel] = "true"
 	}
 	applyBrokerLabels(ctx, labels)
+	if len(svc.CarriedVolumes) > 0 {
+		labels[CarriedVolumesLabel] = "1"
+	}
 	for k, v := range svc.Labels {
 		labels[k] = v
 	}
@@ -553,11 +562,19 @@ func (d *DockerEngine) startService(ctx context.Context, name string, svc *confi
 		}
 		removeFailed = nil
 	}
+	keep := len(svc.CarriedVolumes) > 0
+	if keep {
+		removeFailed = nil
+	}
 	if err := startCreated(ctx, ctx, name, containerName, resp.ID, func() error {
 		return propagationRejected(name, volumes, d.cli.ContainerStart(ctx, resp.ID, container.StartOptions{}))
 	}, removeFailed); err != nil {
 		if retainOnFailure {
 			return resp.ID, err
+		}
+		if keep {
+			stopKept(ctx, func(ctx context.Context) error { return d.StopService(ctx, resp.ID) })
+			return "", &KeptError{err}
 		}
 		return "", err
 	}
@@ -709,7 +726,8 @@ func (d *DockerEngine) InspectConfig(ctx context.Context, name string) (*LiveCon
 	// For named volumes Docker resolves Source to the host path
 	// (/var/lib/docker/volumes/<name>/_data). Use the Name field instead so
 	// comparisons against the desired config (which uses the volume name) work.
-	var volumes []config.VolumeMount
+	var volumes, anonymous []config.VolumeMount
+	unread := false
 	for _, m := range info.Mounts {
 		source := m.Source
 		if m.Type == "volume" && m.Name != "" {
@@ -725,6 +743,16 @@ func (d *DockerEngine) InspectConfig(ctx context.Context, name string) (*LiveCon
 			vm.Propagation = string(m.Propagation)
 		}
 		volumes = append(volumes, vm)
+		if m.Type == mount.TypeVolume && m.Name != "" {
+			switch volume, err := d.cli.VolumeInspect(ctx, m.Name); {
+			case err != nil:
+				unread = true
+			default:
+				if _, ok := volume.Labels[dockerAnonymousLabel]; ok {
+					anonymous = append(anonymous, vm)
+				}
+			}
+		}
 	}
 	sortMounts(volumes)
 
@@ -826,33 +854,35 @@ func (d *DockerEngine) InspectConfig(ctx context.Context, name string) (*LiveCon
 		LogOptions:      maps.Clone(info.HostConfig.LogConfig.Config),
 		Tmpfs:           tmpfs,
 		PIDMode:         string(info.HostConfig.PidMode), IPCMode: string(info.HostConfig.IpcMode), UTSMode: string(info.HostConfig.UTSMode), CgroupNSMode: string(info.HostConfig.CgroupnsMode),
-		HasDevices:      len(info.HostConfig.Devices) > 0 || len(info.HostConfig.DeviceRequests) > 0 || len(info.HostConfig.DeviceCgroupRules) > 0,
-		MountsKnown:     true,
-		UserNSMode:      string(info.HostConfig.UsernsMode),
-		ID:              info.ID,
-		InspectedName:   strings.TrimPrefix(info.Name, "/"),
-		Image:           info.Config.Image,
-		ImageID:         info.Image,
-		Env:             env,
-		Ports:           ports,
-		Volumes:         volumes,
-		RestartPolicy:   string(info.HostConfig.RestartPolicy.Name),
-		RestartRetries:  info.HostConfig.RestartPolicy.MaximumRetryCount,
-		UserLabels:      userLabels,
-		SystemLabels:    systemLabels,
-		NetworkMode:     string(info.HostConfig.NetworkMode),
-		NetworksKnown:   networksKnown,
-		Networks:        networks,
-		Attachments:     attachmentsFromAliases(netAliases),
-		User:            info.Config.User,
-		HealthTest:      healthTest,
-		ImageHealthTest: imageHealthTest,
-		Entrypoint:      []string(info.Config.Entrypoint),
-		Command:         []string(info.Config.Cmd),
-		CapAdd:          normalizeCaps(info.HostConfig.CapAdd),
-		Init:            init,
-		Cpuset:          info.HostConfig.Resources.CpusetCpus,
-		Resources:       res,
+		HasDevices:       len(info.HostConfig.Devices) > 0 || len(info.HostConfig.DeviceRequests) > 0 || len(info.HostConfig.DeviceCgroupRules) > 0,
+		MountsKnown:      true,
+		UserNSMode:       string(info.HostConfig.UsernsMode),
+		ID:               info.ID,
+		InspectedName:    strings.TrimPrefix(info.Name, "/"),
+		Image:            info.Config.Image,
+		ImageID:          info.Image,
+		Env:              env,
+		Ports:            ports,
+		Volumes:          volumes,
+		AnonymousVolumes: anonymous,
+		VolumesUnread:    unread,
+		RestartPolicy:    string(info.HostConfig.RestartPolicy.Name),
+		RestartRetries:   info.HostConfig.RestartPolicy.MaximumRetryCount,
+		UserLabels:       userLabels,
+		SystemLabels:     systemLabels,
+		NetworkMode:      string(info.HostConfig.NetworkMode),
+		NetworksKnown:    networksKnown,
+		Networks:         networks,
+		Attachments:      attachmentsFromAliases(netAliases),
+		User:             info.Config.User,
+		HealthTest:       healthTest,
+		ImageHealthTest:  imageHealthTest,
+		Entrypoint:       []string(info.Config.Entrypoint),
+		Command:          []string(info.Config.Cmd),
+		CapAdd:           normalizeCaps(info.HostConfig.CapAdd),
+		Init:             init,
+		Cpuset:           info.HostConfig.Resources.CpusetCpus,
+		Resources:        res,
 	}, nil
 }
 

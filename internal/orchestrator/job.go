@@ -156,7 +156,9 @@ func (d *DockerEngine) RemoveJob(ctx context.Context, id string) error {
 	if !validJobID(id) {
 		return errJob
 	}
-	if d.cli.ContainerRemove(ctx, id, container.RemoveOptions{}) != nil {
+	// RemoveVolumes takes only the anonymous volumes made for this container.
+	// A job mounts none of anyone else's.
+	if d.cli.ContainerRemove(ctx, id, container.RemoveOptions{RemoveVolumes: true}) != nil {
 		return errJob
 	}
 	return nil
@@ -289,7 +291,10 @@ func (p *PodmanEngine) RemoveJob(ctx context.Context, id string) error {
 	if !validJobID(id) {
 		return errJob
 	}
-	reports, e := containers.Remove(p.operationContext(ctx), id, nil)
+	// Volumes takes the container's anonymous volumes, and a job mounts none
+	// but the ones made for it.
+	withVolumes := true
+	reports, e := containers.Remove(p.operationContext(ctx), id, &containers.RemoveOptions{Volumes: &withVolumes})
 	if e != nil || len(reports) != 1 || reports[0] == nil || reports[0].Err != nil {
 		return errJob
 	}

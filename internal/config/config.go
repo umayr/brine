@@ -43,6 +43,7 @@ type Service struct {
 	Command        []string                       `json:"command"`
 	NetworkOwner   string                         `json:"networkOwner,omitempty"`
 	NamespaceID    string                         `json:"-"` // runtime-only inspected owner ID; not part of source or hash
+	CarriedVolumes []VolumeMount                  `json:"-"` // runtime-only anonymous volumes of the replaced container
 	NetworkMode    string                         `json:"networkMode"`
 	Networks       []NetworkAttachment            `json:"networks,omitempty"`
 	HealthCheck    *HealthCheck                   `json:"healthcheck"`

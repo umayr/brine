@@ -275,6 +275,9 @@ func (p *PodmanEngine) startService(ctx context.Context, name string, svc *confi
 		s.Labels[SecretEnabledLabel] = "true"
 	}
 	applyBrokerLabels(ctx, s.Labels)
+	if len(svc.CarriedVolumes) > 0 {
+		s.Labels[CarriedVolumesLabel] = "1"
+	}
 	for k, v := range svc.Labels {
 		s.Labels[k] = v
 	}
@@ -332,6 +335,16 @@ func (p *PodmanEngine) startService(ctx context.Context, name string, svc *confi
 				Destination: vm.Target,
 				Options:     options,
 			})
+		}
+	}
+
+	if probe == "" {
+		for _, v := range svc.CarriedVolumes {
+			mode := "rw"
+			if v.ReadOnly {
+				mode = "ro"
+			}
+			s.Volumes = append(s.Volumes, &specgen.NamedVolume{Name: v.Source, Dest: v.Target, Options: []string{mode}})
 		}
 	}
 
@@ -493,13 +506,22 @@ func (p *PodmanEngine) startService(ctx context.Context, name string, svc *confi
 	if err != nil {
 		return "", propagationRejected(name, volumes, fmt.Errorf("create %s: outcome may be unknown; container %q may be retained: %w", name, containerName, err))
 	}
-	if err := startCreated(ctx, ctx, name, containerName, res.ID, func() error {
-		return propagationRejected(name, volumes, containers.Start(p.operationContext(ctx), res.ID, nil))
-	}, func(cleanupCtx context.Context, id string) error {
+	removeFailed := func(cleanupCtx context.Context, id string) error {
 		force := true
 		result, err := containers.Remove(p.operationContext(cleanupCtx), id, &containers.RemoveOptions{Force: &force})
 		return errors.Join(err, errors.Join(reports.RmReportsErrs(result)...))
-	}); err != nil {
+	}
+	keep := len(svc.CarriedVolumes) > 0
+	if keep {
+		removeFailed = nil
+	}
+	if err := startCreated(ctx, ctx, name, containerName, res.ID, func() error {
+		return propagationRejected(name, volumes, containers.Start(p.operationContext(ctx), res.ID, nil))
+	}, removeFailed); err != nil {
+		if keep {
+			stopKept(ctx, func(ctx context.Context) error { return p.StopService(ctx, res.ID) })
+			return "", &KeptError{err}
+		}
 		return "", err
 	}
 	logger.Debug("container started", "service", name, "id", res.ID[:12])
@@ -769,7 +791,8 @@ func (p *PodmanEngine) InspectConfig(ctx context.Context, name string) (*LiveCon
 	// Mounts → []config.VolumeMount.
 	// Same normalisation as Docker: use Name for named volumes so comparisons
 	// against the desired config (volume name) work correctly.
-	var volumes []config.VolumeMount
+	var volumes, anonymous []config.VolumeMount
+	unread := false
 	for _, m := range data.Mounts {
 		source := m.Source
 		if m.Type == "volume" && m.Name != "" {
@@ -785,6 +808,14 @@ func (p *PodmanEngine) InspectConfig(ctx context.Context, name string) (*LiveCon
 			vm.Propagation = m.Propagation
 		}
 		volumes = append(volumes, vm)
+		if m.Type == "volume" && m.Name != "" {
+			switch volume, err := podmanvolumes.Inspect(p.operationContext(ctx), m.Name, nil); {
+			case err != nil:
+				unread = true
+			case volume.Anonymous:
+				anonymous = append(anonymous, vm)
+			}
+		}
 	}
 	sortMounts(volumes)
 
@@ -938,31 +969,33 @@ func (p *PodmanEngine) InspectConfig(ctx context.Context, name string) (*LiveCon
 		HasTmpfs:        hasTmpfs,
 		PIDMode:         pidMode, IPCMode: ipcMode, UTSMode: utsMode, CgroupNSMode: cgroupNSMode,
 		UserNSMode: userNS, UIDMap: uidMap, GIDMap: gidMap,
-		MountsKnown:     data.Config != nil && data.HostConfig != nil,
-		ID:              data.ID,
-		InspectedName:   strings.TrimPrefix(data.Name, "/"),
-		Image:           data.ImageName,
-		ImageID:         data.Image,
-		Env:             env,
-		Ports:           ports,
-		Volumes:         volumes,
-		RestartPolicy:   restartPolicy,
-		RestartRetries:  restartRetries,
-		UserLabels:      userLabels,
-		SystemLabels:    systemLabels,
-		NetworkMode:     networkMode,
-		NetworksKnown:   networksKnown,
-		Networks:        networks,
-		Attachments:     attachmentsFromAliases(netAliases),
-		User:            user,
-		HealthTest:      healthTest,
-		ImageHealthTest: imageHealthTest,
-		Entrypoint:      entrypoint,
-		Command:         command,
-		CapAdd:          capAdd,
-		Init:            init,
-		Cpuset:          cpuset,
-		Resources:       res,
+		MountsKnown:      data.Config != nil && data.HostConfig != nil,
+		ID:               data.ID,
+		InspectedName:    strings.TrimPrefix(data.Name, "/"),
+		Image:            data.ImageName,
+		ImageID:          data.Image,
+		Env:              env,
+		Ports:            ports,
+		Volumes:          volumes,
+		AnonymousVolumes: anonymous,
+		VolumesUnread:    unread,
+		RestartPolicy:    restartPolicy,
+		RestartRetries:   restartRetries,
+		UserLabels:       userLabels,
+		SystemLabels:     systemLabels,
+		NetworkMode:      networkMode,
+		NetworksKnown:    networksKnown,
+		Networks:         networks,
+		Attachments:      attachmentsFromAliases(netAliases),
+		User:             user,
+		HealthTest:       healthTest,
+		ImageHealthTest:  imageHealthTest,
+		Entrypoint:       entrypoint,
+		Command:          command,
+		CapAdd:           capAdd,
+		Init:             init,
+		Cpuset:           cpuset,
+		Resources:        res,
 	}
 	p.readRuntimeFields(data, live)
 	return live, nil
