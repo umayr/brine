@@ -1,10 +1,14 @@
 package agentapi
 
 import (
+	"errors"
 	"fmt"
 	"strings"
 	"testing"
 
+	"google.golang.org/genproto/googleapis/rpc/errdetails"
+	"google.golang.org/grpc/codes"
+	"google.golang.org/grpc/status"
 	"google.golang.org/protobuf/proto"
 	"google.golang.org/protobuf/reflect/protoreflect"
 )
@@ -98,6 +102,38 @@ func TestNoEnvironmentValues(t *testing.T) {
 			if strings.Contains(string(f.Name()), "env") && (f.Name() != "environment_names" || f.Kind() != protoreflect.StringKind || f.IsMap()) {
 				t.Errorf("%s may carry environment values", f.FullName())
 			}
+		}
+	}
+}
+
+func TestReasonsSurviveTheWire(t *testing.T) {
+	for reason, code := range reasonCodes {
+		err := status.FromProto(status.Convert(NewError(reason, "detail for logs")).Proto()).Err()
+		if got := ReasonOf(err); got != reason || status.Code(err) != code {
+			t.Errorf("%s arrived as %s with %s", reason, got, status.Code(err))
+		}
+	}
+}
+
+// Brine must not act on a reason it does not know, or on one from elsewhere.
+func TestUnrecognisedErrorsHaveNoReason(t *testing.T) {
+	foreign := func(domain, reason string) error {
+		st, err := status.New(codes.NotFound, "x").WithDetails(&errdetails.ErrorInfo{Domain: domain, Reason: reason})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return st.Err()
+	}
+	for name, err := range map[string]error{
+		"nil":            nil,
+		"plain":          errors.New("connection reset"),
+		"no details":     status.Error(codes.NotFound, "x"),
+		"new reason":     foreign(errorDomain, "FROM_A_NEWER_AGENT"),
+		"another domain": foreign("example.test", string(ReasonNotFound)),
+		"made up here":   NewError("NOT_DEFINED", "x"),
+	} {
+		if got := ReasonOf(err); got != ReasonUnknown {
+			t.Errorf("%s: reason = %q", name, got)
 		}
 	}
 }

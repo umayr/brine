@@ -6,9 +6,14 @@ syntax = "proto3";
 // Rules that hold for every message:
 //   - An unset optional field means "unknown". It never means zero, empty or
 //     healthy. Show it as unavailable.
-//   - A failed call returns a gRPC status with a google.rpc.ErrorInfo whose
-//     domain is "brine.agent" and whose reason is a fixed code. The status
-//     message is for logs and is never shown as fact about the host.
+//   - A failed call returns a gRPC status with a google.rpc.ErrorInfo holding
+//     one of the reasons in errors.go. The status message is for logs and is
+//     never shown as fact about the host.
+//   - Times come from the host's clock, which can be wrong. Brine decides what
+//     is stale from when it received a message, and uses these times only to
+//     show when something happened and to space points on a chart.
+//   - engine_id says which engine installation answered. If it differs from the
+//     last one Brine saw, earlier records do not describe this engine.
 //   - Environment values never appear in any message.
 //   - The agent decides what Brine may do. Brine cannot raise its own access
 //     over this connection. See access.go for what each call needs.
@@ -76,6 +81,8 @@ message DescribeResponse {
 
 message HostInfo {
   string hostname = 1;
+  // operating_system is the distribution's own name, such as "Debian 13", not
+  // the kernel or Go platform.
   string operating_system = 2;
   string architecture = 3;
   optional uint32 cpu_count = 4;
@@ -85,8 +92,7 @@ message HostInfo {
 message EngineInfo {
   EngineKind kind = 1;
   string version = 2;
-  // id identifies this engine installation. A changed id means a different
-  // engine answered, and Brine must not treat old records as describing it.
+  // id is the engine_id used in other messages.
   string id = 3;
 }
 
@@ -95,6 +101,7 @@ message ListContainersRequest {}
 message ListContainersResponse {
   google.protobuf.Timestamp observed_at = 1;
   repeated Container containers = 2;
+  string engine_id = 3;
 }
 
 message Container {
@@ -106,12 +113,15 @@ message Container {
   // status is the engine's own text, such as "Up 2 hours".
   string status = 5;
   repeated string ports = 6;
+  // labels are complete and unchanged, including Dill's service and job labels.
   map<string, string> labels = 7;
   // stack is the dill.stack label, or empty when Dill does not manage it.
   string stack = 8;
   optional string health_status = 9;
   optional bool health_configured = 10;
   optional uint64 restart_count = 11;
+  // created_at is unset when the engine did not report it.
+  google.protobuf.Timestamp created_at = 12;
 }
 
 message InspectContainerRequest {
@@ -248,6 +258,7 @@ message ListResourcesResponse {
   Volumes volumes = 3;
   // attachments_complete is false when the container lists below may miss some.
   bool attachments_complete = 4;
+  string engine_id = 5;
 }
 
 message Networks {
@@ -296,6 +307,9 @@ message StreamHostMetricsResponse {
   // engine_disk is the filesystem holding the engine's images and volumes. It
   // may not be the host's root filesystem, so label it accordingly.
   DiskUsage engine_disk = 6;
+  // engine_id is unset when the agent could not reach its engine for this
+  // sample. The host readings above are still valid.
+  optional string engine_id = 7;
 }
 
 message DiskUsage {

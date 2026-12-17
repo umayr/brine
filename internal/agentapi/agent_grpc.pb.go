@@ -10,9 +10,14 @@
 // Rules that hold for every message:
 //   - An unset optional field means "unknown". It never means zero, empty or
 //     healthy. Show it as unavailable.
-//   - A failed call returns a gRPC status with a google.rpc.ErrorInfo whose
-//     domain is "brine.agent" and whose reason is a fixed code. The status
-//     message is for logs and is never shown as fact about the host.
+//   - A failed call returns a gRPC status with a google.rpc.ErrorInfo holding
+//     one of the reasons in errors.go. The status message is for logs and is
+//     never shown as fact about the host.
+//   - Times come from the host's clock, which can be wrong. Brine decides what
+//     is stale from when it received a message, and uses these times only to
+//     show when something happened and to space points on a chart.
+//   - engine_id says which engine installation answered. If it differs from the
+//     last one Brine saw, earlier records do not describe this engine.
 //   - Environment values never appear in any message.
 //   - The agent decides what Brine may do. Brine cannot raise its own access
 //     over this connection. See access.go for what each call needs.

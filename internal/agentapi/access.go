@@ -2,8 +2,9 @@
 // in *.pb.go is generated from agent.proto by "make proto".
 package agentapi
 
-// ErrorDomain is the google.rpc.ErrorInfo domain of every agent error.
-const ErrorDomain = "brine.agent"
+// MaxMessageBytes is the largest single message either side accepts. Set it as
+// the send and receive limit of both the gRPC client and server.
+const MaxMessageBytes = 16 << 20
 
 // requiredAccess lists every call and the access it needs. A call that is
 // missing here is refused, so a new one cannot be exposed by accident.

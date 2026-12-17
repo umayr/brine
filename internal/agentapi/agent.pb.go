@@ -10,9 +10,14 @@
 // Rules that hold for every message:
 //   - An unset optional field means "unknown". It never means zero, empty or
 //     healthy. Show it as unavailable.
-//   - A failed call returns a gRPC status with a google.rpc.ErrorInfo whose
-//     domain is "brine.agent" and whose reason is a fixed code. The status
-//     message is for logs and is never shown as fact about the host.
+//   - A failed call returns a gRPC status with a google.rpc.ErrorInfo holding
+//     one of the reasons in errors.go. The status message is for logs and is
+//     never shown as fact about the host.
+//   - Times come from the host's clock, which can be wrong. Brine decides what
+//     is stale from when it received a message, and uses these times only to
+//     show when something happened and to space points on a chart.
+//   - engine_id says which engine installation answered. If it differs from the
+//     last one Brine saw, earlier records do not describe this engine.
 //   - Environment values never appear in any message.
 //   - The agent decides what Brine may do. Brine cannot raise its own access
 //     over this connection. See access.go for what each call needs.
@@ -365,12 +370,14 @@ func (x *DescribeResponse) GetEngine() *EngineInfo {
 }
 
 type HostInfo struct {
-	state            protoimpl.MessageState `protogen:"open.v1"`
-	Hostname         string                 `protobuf:"bytes,1,opt,name=hostname,proto3" json:"hostname,omitempty"`
-	OperatingSystem  string                 `protobuf:"bytes,2,opt,name=operating_system,json=operatingSystem,proto3" json:"operating_system,omitempty"`
-	Architecture     string                 `protobuf:"bytes,3,opt,name=architecture,proto3" json:"architecture,omitempty"`
-	CpuCount         *uint32                `protobuf:"varint,4,opt,name=cpu_count,json=cpuCount,proto3,oneof" json:"cpu_count,omitempty"`
-	MemoryTotalBytes *uint64                `protobuf:"varint,5,opt,name=memory_total_bytes,json=memoryTotalBytes,proto3,oneof" json:"memory_total_bytes,omitempty"`
+	state    protoimpl.MessageState `protogen:"open.v1"`
+	Hostname string                 `protobuf:"bytes,1,opt,name=hostname,proto3" json:"hostname,omitempty"`
+	// operating_system is the distribution's own name, such as "Debian 13", not
+	// the kernel or Go platform.
+	OperatingSystem  string  `protobuf:"bytes,2,opt,name=operating_system,json=operatingSystem,proto3" json:"operating_system,omitempty"`
+	Architecture     string  `protobuf:"bytes,3,opt,name=architecture,proto3" json:"architecture,omitempty"`
+	CpuCount         *uint32 `protobuf:"varint,4,opt,name=cpu_count,json=cpuCount,proto3,oneof" json:"cpu_count,omitempty"`
+	MemoryTotalBytes *uint64 `protobuf:"varint,5,opt,name=memory_total_bytes,json=memoryTotalBytes,proto3,oneof" json:"memory_total_bytes,omitempty"`
 	unknownFields    protoimpl.UnknownFields
 	sizeCache        protoimpl.SizeCache
 }
@@ -444,8 +451,7 @@ type EngineInfo struct {
 	state   protoimpl.MessageState `protogen:"open.v1"`
 	Kind    EngineKind             `protobuf:"varint,1,opt,name=kind,proto3,enum=brine.agent.v1.EngineKind" json:"kind,omitempty"`
 	Version string                 `protobuf:"bytes,2,opt,name=version,proto3" json:"version,omitempty"`
-	// id identifies this engine installation. A changed id means a different
-	// engine answered, and Brine must not treat old records as describing it.
+	// id is the engine_id used in other messages.
 	Id            string `protobuf:"bytes,3,opt,name=id,proto3" json:"id,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
@@ -542,6 +548,7 @@ type ListContainersResponse struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
 	ObservedAt    *timestamppb.Timestamp `protobuf:"bytes,1,opt,name=observed_at,json=observedAt,proto3" json:"observed_at,omitempty"`
 	Containers    []*Container           `protobuf:"bytes,2,rep,name=containers,proto3" json:"containers,omitempty"`
+	EngineId      string                 `protobuf:"bytes,3,opt,name=engine_id,json=engineId,proto3" json:"engine_id,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -590,6 +597,13 @@ func (x *ListContainersResponse) GetContainers() []*Container {
 	return nil
 }
 
+func (x *ListContainersResponse) GetEngineId() string {
+	if x != nil {
+		return x.EngineId
+	}
+	return ""
+}
+
 type Container struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
 	Id    string                 `protobuf:"bytes,1,opt,name=id,proto3" json:"id,omitempty"`
@@ -598,16 +612,19 @@ type Container struct {
 	// state is the engine's own word, such as running, exited or paused.
 	State string `protobuf:"bytes,4,opt,name=state,proto3" json:"state,omitempty"`
 	// status is the engine's own text, such as "Up 2 hours".
-	Status string            `protobuf:"bytes,5,opt,name=status,proto3" json:"status,omitempty"`
-	Ports  []string          `protobuf:"bytes,6,rep,name=ports,proto3" json:"ports,omitempty"`
+	Status string   `protobuf:"bytes,5,opt,name=status,proto3" json:"status,omitempty"`
+	Ports  []string `protobuf:"bytes,6,rep,name=ports,proto3" json:"ports,omitempty"`
+	// labels are complete and unchanged, including Dill's service and job labels.
 	Labels map[string]string `protobuf:"bytes,7,rep,name=labels,proto3" json:"labels,omitempty" protobuf_key:"bytes,1,opt,name=key" protobuf_val:"bytes,2,opt,name=value"`
 	// stack is the dill.stack label, or empty when Dill does not manage it.
 	Stack            string  `protobuf:"bytes,8,opt,name=stack,proto3" json:"stack,omitempty"`
 	HealthStatus     *string `protobuf:"bytes,9,opt,name=health_status,json=healthStatus,proto3,oneof" json:"health_status,omitempty"`
 	HealthConfigured *bool   `protobuf:"varint,10,opt,name=health_configured,json=healthConfigured,proto3,oneof" json:"health_configured,omitempty"`
 	RestartCount     *uint64 `protobuf:"varint,11,opt,name=restart_count,json=restartCount,proto3,oneof" json:"restart_count,omitempty"`
-	unknownFields    protoimpl.UnknownFields
-	sizeCache        protoimpl.SizeCache
+	// created_at is unset when the engine did not report it.
+	CreatedAt     *timestamppb.Timestamp `protobuf:"bytes,12,opt,name=created_at,json=createdAt,proto3" json:"created_at,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
 }
 
 func (x *Container) Reset() {
@@ -715,6 +732,13 @@ func (x *Container) GetRestartCount() uint64 {
 		return *x.RestartCount
 	}
 	return 0
+}
+
+func (x *Container) GetCreatedAt() *timestamppb.Timestamp {
+	if x != nil {
+		return x.CreatedAt
+	}
+	return nil
 }
 
 type InspectContainerRequest struct {
@@ -1849,7 +1873,8 @@ type ListResourcesResponse struct {
 	Networks *Networks `protobuf:"bytes,2,opt,name=networks,proto3" json:"networks,omitempty"`
 	Volumes  *Volumes  `protobuf:"bytes,3,opt,name=volumes,proto3" json:"volumes,omitempty"`
 	// attachments_complete is false when the container lists below may miss some.
-	AttachmentsComplete bool `protobuf:"varint,4,opt,name=attachments_complete,json=attachmentsComplete,proto3" json:"attachments_complete,omitempty"`
+	AttachmentsComplete bool   `protobuf:"varint,4,opt,name=attachments_complete,json=attachmentsComplete,proto3" json:"attachments_complete,omitempty"`
+	EngineId            string `protobuf:"bytes,5,opt,name=engine_id,json=engineId,proto3" json:"engine_id,omitempty"`
 	unknownFields       protoimpl.UnknownFields
 	sizeCache           protoimpl.SizeCache
 }
@@ -1910,6 +1935,13 @@ func (x *ListResourcesResponse) GetAttachmentsComplete() bool {
 		return x.AttachmentsComplete
 	}
 	return false
+}
+
+func (x *ListResourcesResponse) GetEngineId() string {
+	if x != nil {
+		return x.EngineId
+	}
+	return ""
 }
 
 type Networks struct {
@@ -2228,7 +2260,10 @@ type StreamHostMetricsResponse struct {
 	LoadPerCore *float64 `protobuf:"fixed64,5,opt,name=load_per_core,json=loadPerCore,proto3,oneof" json:"load_per_core,omitempty"`
 	// engine_disk is the filesystem holding the engine's images and volumes. It
 	// may not be the host's root filesystem, so label it accordingly.
-	EngineDisk    *DiskUsage `protobuf:"bytes,6,opt,name=engine_disk,json=engineDisk,proto3" json:"engine_disk,omitempty"`
+	EngineDisk *DiskUsage `protobuf:"bytes,6,opt,name=engine_disk,json=engineDisk,proto3" json:"engine_disk,omitempty"`
+	// engine_id is unset when the agent could not reach its engine for this
+	// sample. The host readings above are still valid.
+	EngineId      *string `protobuf:"bytes,7,opt,name=engine_id,json=engineId,proto3,oneof" json:"engine_id,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -2303,6 +2338,13 @@ func (x *StreamHostMetricsResponse) GetEngineDisk() *DiskUsage {
 		return x.EngineDisk
 	}
 	return nil
+}
+
+func (x *StreamHostMetricsResponse) GetEngineId() string {
+	if x != nil && x.EngineId != nil {
+		return *x.EngineId
+	}
+	return ""
 }
 
 type DiskUsage struct {
@@ -2384,13 +2426,14 @@ const file_internal_agentapi_agent_proto_rawDesc = "" +
 	"\x04kind\x18\x01 \x01(\x0e2\x1a.brine.agent.v1.EngineKindR\x04kind\x12\x18\n" +
 	"\aversion\x18\x02 \x01(\tR\aversion\x12\x0e\n" +
 	"\x02id\x18\x03 \x01(\tR\x02id\"\x17\n" +
-	"\x15ListContainersRequest\"\x90\x01\n" +
+	"\x15ListContainersRequest\"\xad\x01\n" +
 	"\x16ListContainersResponse\x12;\n" +
 	"\vobserved_at\x18\x01 \x01(\v2\x1a.google.protobuf.TimestampR\n" +
 	"observedAt\x129\n" +
 	"\n" +
 	"containers\x18\x02 \x03(\v2\x19.brine.agent.v1.ContainerR\n" +
-	"containers\"\xd9\x03\n" +
+	"containers\x12\x1b\n" +
+	"\tengine_id\x18\x03 \x01(\tR\bengineId\"\x94\x04\n" +
 	"\tContainer\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12\x12\n" +
 	"\x04name\x18\x02 \x01(\tR\x04name\x12\x14\n" +
@@ -2403,7 +2446,9 @@ const file_internal_agentapi_agent_proto_rawDesc = "" +
 	"\rhealth_status\x18\t \x01(\tH\x00R\fhealthStatus\x88\x01\x01\x120\n" +
 	"\x11health_configured\x18\n" +
 	" \x01(\bH\x01R\x10healthConfigured\x88\x01\x01\x12(\n" +
-	"\rrestart_count\x18\v \x01(\x04H\x02R\frestartCount\x88\x01\x01\x1a9\n" +
+	"\rrestart_count\x18\v \x01(\x04H\x02R\frestartCount\x88\x01\x01\x129\n" +
+	"\n" +
+	"created_at\x18\f \x01(\v2\x1a.google.protobuf.TimestampR\tcreatedAt\x1a9\n" +
 	"\vLabelsEntry\x12\x10\n" +
 	"\x03key\x18\x01 \x01(\tR\x03key\x12\x14\n" +
 	"\x05value\x18\x02 \x01(\tR\x05value:\x028\x01B\x10\n" +
@@ -2485,13 +2530,14 @@ const file_internal_agentapi_agent_proto_rawDesc = "" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12\x14\n" +
 	"\x05force\x18\x02 \x01(\bR\x05force\"\x15\n" +
 	"\x13RemoveImageResponse\"\x16\n" +
-	"\x14ListResourcesRequest\"\xf0\x01\n" +
+	"\x14ListResourcesRequest\"\x8d\x02\n" +
 	"\x15ListResourcesResponse\x12;\n" +
 	"\vobserved_at\x18\x01 \x01(\v2\x1a.google.protobuf.TimestampR\n" +
 	"observedAt\x124\n" +
 	"\bnetworks\x18\x02 \x01(\v2\x18.brine.agent.v1.NetworksR\bnetworks\x121\n" +
 	"\avolumes\x18\x03 \x01(\v2\x17.brine.agent.v1.VolumesR\avolumes\x121\n" +
-	"\x14attachments_complete\x18\x04 \x01(\bR\x13attachmentsComplete\"9\n" +
+	"\x14attachments_complete\x18\x04 \x01(\bR\x13attachmentsComplete\x12\x1b\n" +
+	"\tengine_id\x18\x05 \x01(\tR\bengineId\"9\n" +
 	"\bNetworks\x12-\n" +
 	"\x05items\x18\x01 \x03(\v2\x17.brine.agent.v1.NetworkR\x05items\"\xda\x01\n" +
 	"\aNetwork\x12\x0e\n" +
@@ -2517,7 +2563,7 @@ const file_internal_agentapi_agent_proto_rawDesc = "" +
 	"\x10unused_candidate\x18\x05 \x01(\bH\x00R\x0funusedCandidate\x88\x01\x01B\x13\n" +
 	"\x11_unused_candidate\"E\n" +
 	"\x18StreamHostMetricsRequest\x12)\n" +
-	"\x10interval_seconds\x18\x01 \x01(\rR\x0fintervalSeconds\"\xab\x03\n" +
+	"\x10interval_seconds\x18\x01 \x01(\rR\x0fintervalSeconds\"\xdb\x03\n" +
 	"\x19StreamHostMetricsResponse\x129\n" +
 	"\n" +
 	"sampled_at\x18\x01 \x01(\v2\x1a.google.protobuf.TimestampR\tsampledAt\x12)\n" +
@@ -2526,11 +2572,14 @@ const file_internal_agentapi_agent_proto_rawDesc = "" +
 	"\x16memory_available_bytes\x18\x04 \x01(\x04H\x02R\x14memoryAvailableBytes\x88\x01\x01\x12'\n" +
 	"\rload_per_core\x18\x05 \x01(\x01H\x03R\vloadPerCore\x88\x01\x01\x12:\n" +
 	"\vengine_disk\x18\x06 \x01(\v2\x19.brine.agent.v1.DiskUsageR\n" +
-	"engineDiskB\x11\n" +
+	"engineDisk\x12 \n" +
+	"\tengine_id\x18\a \x01(\tH\x04R\bengineId\x88\x01\x01B\x11\n" +
 	"\x0f_cpu_used_ratioB\x15\n" +
 	"\x13_memory_total_bytesB\x19\n" +
 	"\x17_memory_available_bytesB\x10\n" +
-	"\x0e_load_per_core\"U\n" +
+	"\x0e_load_per_coreB\f\n" +
+	"\n" +
+	"_engine_id\"U\n" +
 	"\tDiskUsage\x12\x1f\n" +
 	"\vtotal_bytes\x18\x01 \x01(\x04R\n" +
 	"totalBytes\x12'\n" +
@@ -2636,52 +2685,53 @@ var file_internal_agentapi_agent_proto_depIdxs = []int32{
 	41, // 5: brine.agent.v1.ListContainersResponse.observed_at:type_name -> google.protobuf.Timestamp
 	10, // 6: brine.agent.v1.ListContainersResponse.containers:type_name -> brine.agent.v1.Container
 	40, // 7: brine.agent.v1.Container.labels:type_name -> brine.agent.v1.Container.LabelsEntry
-	41, // 8: brine.agent.v1.InspectContainerResponse.observed_at:type_name -> google.protobuf.Timestamp
-	10, // 9: brine.agent.v1.InspectContainerResponse.container:type_name -> brine.agent.v1.Container
-	13, // 10: brine.agent.v1.InspectContainerResponse.networks:type_name -> brine.agent.v1.NetworkAttachments
-	15, // 11: brine.agent.v1.InspectContainerResponse.mounts:type_name -> brine.agent.v1.MountAttachments
-	14, // 12: brine.agent.v1.NetworkAttachments.items:type_name -> brine.agent.v1.NetworkAttachment
-	16, // 13: brine.agent.v1.MountAttachments.items:type_name -> brine.agent.v1.MountAttachment
-	41, // 14: brine.agent.v1.GetContainerStatsResponse.sampled_at:type_name -> google.protobuf.Timestamp
-	3,  // 15: brine.agent.v1.ChangeContainerStateRequest.change:type_name -> brine.agent.v1.ContainerChange
-	41, // 16: brine.agent.v1.ListImagesResponse.observed_at:type_name -> google.protobuf.Timestamp
-	25, // 17: brine.agent.v1.ListImagesResponse.images:type_name -> brine.agent.v1.Image
-	41, // 18: brine.agent.v1.Image.created_at:type_name -> google.protobuf.Timestamp
-	27, // 19: brine.agent.v1.PullImageRequest.credentials:type_name -> brine.agent.v1.RegistryCredentials
-	41, // 20: brine.agent.v1.ListResourcesResponse.observed_at:type_name -> google.protobuf.Timestamp
-	33, // 21: brine.agent.v1.ListResourcesResponse.networks:type_name -> brine.agent.v1.Networks
-	35, // 22: brine.agent.v1.ListResourcesResponse.volumes:type_name -> brine.agent.v1.Volumes
-	34, // 23: brine.agent.v1.Networks.items:type_name -> brine.agent.v1.Network
-	36, // 24: brine.agent.v1.Volumes.items:type_name -> brine.agent.v1.Volume
-	41, // 25: brine.agent.v1.StreamHostMetricsResponse.sampled_at:type_name -> google.protobuf.Timestamp
-	39, // 26: brine.agent.v1.StreamHostMetricsResponse.engine_disk:type_name -> brine.agent.v1.DiskUsage
-	4,  // 27: brine.agent.v1.HostService.Describe:input_type -> brine.agent.v1.DescribeRequest
-	8,  // 28: brine.agent.v1.HostService.ListContainers:input_type -> brine.agent.v1.ListContainersRequest
-	11, // 29: brine.agent.v1.HostService.InspectContainer:input_type -> brine.agent.v1.InspectContainerRequest
-	17, // 30: brine.agent.v1.HostService.StreamContainerLogs:input_type -> brine.agent.v1.StreamContainerLogsRequest
-	19, // 31: brine.agent.v1.HostService.GetContainerStats:input_type -> brine.agent.v1.GetContainerStatsRequest
-	21, // 32: brine.agent.v1.HostService.ChangeContainerState:input_type -> brine.agent.v1.ChangeContainerStateRequest
-	23, // 33: brine.agent.v1.HostService.ListImages:input_type -> brine.agent.v1.ListImagesRequest
-	26, // 34: brine.agent.v1.HostService.PullImage:input_type -> brine.agent.v1.PullImageRequest
-	29, // 35: brine.agent.v1.HostService.RemoveImage:input_type -> brine.agent.v1.RemoveImageRequest
-	31, // 36: brine.agent.v1.HostService.ListResources:input_type -> brine.agent.v1.ListResourcesRequest
-	37, // 37: brine.agent.v1.HostService.StreamHostMetrics:input_type -> brine.agent.v1.StreamHostMetricsRequest
-	5,  // 38: brine.agent.v1.HostService.Describe:output_type -> brine.agent.v1.DescribeResponse
-	9,  // 39: brine.agent.v1.HostService.ListContainers:output_type -> brine.agent.v1.ListContainersResponse
-	12, // 40: brine.agent.v1.HostService.InspectContainer:output_type -> brine.agent.v1.InspectContainerResponse
-	18, // 41: brine.agent.v1.HostService.StreamContainerLogs:output_type -> brine.agent.v1.StreamContainerLogsResponse
-	20, // 42: brine.agent.v1.HostService.GetContainerStats:output_type -> brine.agent.v1.GetContainerStatsResponse
-	22, // 43: brine.agent.v1.HostService.ChangeContainerState:output_type -> brine.agent.v1.ChangeContainerStateResponse
-	24, // 44: brine.agent.v1.HostService.ListImages:output_type -> brine.agent.v1.ListImagesResponse
-	28, // 45: brine.agent.v1.HostService.PullImage:output_type -> brine.agent.v1.PullImageResponse
-	30, // 46: brine.agent.v1.HostService.RemoveImage:output_type -> brine.agent.v1.RemoveImageResponse
-	32, // 47: brine.agent.v1.HostService.ListResources:output_type -> brine.agent.v1.ListResourcesResponse
-	38, // 48: brine.agent.v1.HostService.StreamHostMetrics:output_type -> brine.agent.v1.StreamHostMetricsResponse
-	38, // [38:49] is the sub-list for method output_type
-	27, // [27:38] is the sub-list for method input_type
-	27, // [27:27] is the sub-list for extension type_name
-	27, // [27:27] is the sub-list for extension extendee
-	0,  // [0:27] is the sub-list for field type_name
+	41, // 8: brine.agent.v1.Container.created_at:type_name -> google.protobuf.Timestamp
+	41, // 9: brine.agent.v1.InspectContainerResponse.observed_at:type_name -> google.protobuf.Timestamp
+	10, // 10: brine.agent.v1.InspectContainerResponse.container:type_name -> brine.agent.v1.Container
+	13, // 11: brine.agent.v1.InspectContainerResponse.networks:type_name -> brine.agent.v1.NetworkAttachments
+	15, // 12: brine.agent.v1.InspectContainerResponse.mounts:type_name -> brine.agent.v1.MountAttachments
+	14, // 13: brine.agent.v1.NetworkAttachments.items:type_name -> brine.agent.v1.NetworkAttachment
+	16, // 14: brine.agent.v1.MountAttachments.items:type_name -> brine.agent.v1.MountAttachment
+	41, // 15: brine.agent.v1.GetContainerStatsResponse.sampled_at:type_name -> google.protobuf.Timestamp
+	3,  // 16: brine.agent.v1.ChangeContainerStateRequest.change:type_name -> brine.agent.v1.ContainerChange
+	41, // 17: brine.agent.v1.ListImagesResponse.observed_at:type_name -> google.protobuf.Timestamp
+	25, // 18: brine.agent.v1.ListImagesResponse.images:type_name -> brine.agent.v1.Image
+	41, // 19: brine.agent.v1.Image.created_at:type_name -> google.protobuf.Timestamp
+	27, // 20: brine.agent.v1.PullImageRequest.credentials:type_name -> brine.agent.v1.RegistryCredentials
+	41, // 21: brine.agent.v1.ListResourcesResponse.observed_at:type_name -> google.protobuf.Timestamp
+	33, // 22: brine.agent.v1.ListResourcesResponse.networks:type_name -> brine.agent.v1.Networks
+	35, // 23: brine.agent.v1.ListResourcesResponse.volumes:type_name -> brine.agent.v1.Volumes
+	34, // 24: brine.agent.v1.Networks.items:type_name -> brine.agent.v1.Network
+	36, // 25: brine.agent.v1.Volumes.items:type_name -> brine.agent.v1.Volume
+	41, // 26: brine.agent.v1.StreamHostMetricsResponse.sampled_at:type_name -> google.protobuf.Timestamp
+	39, // 27: brine.agent.v1.StreamHostMetricsResponse.engine_disk:type_name -> brine.agent.v1.DiskUsage
+	4,  // 28: brine.agent.v1.HostService.Describe:input_type -> brine.agent.v1.DescribeRequest
+	8,  // 29: brine.agent.v1.HostService.ListContainers:input_type -> brine.agent.v1.ListContainersRequest
+	11, // 30: brine.agent.v1.HostService.InspectContainer:input_type -> brine.agent.v1.InspectContainerRequest
+	17, // 31: brine.agent.v1.HostService.StreamContainerLogs:input_type -> brine.agent.v1.StreamContainerLogsRequest
+	19, // 32: brine.agent.v1.HostService.GetContainerStats:input_type -> brine.agent.v1.GetContainerStatsRequest
+	21, // 33: brine.agent.v1.HostService.ChangeContainerState:input_type -> brine.agent.v1.ChangeContainerStateRequest
+	23, // 34: brine.agent.v1.HostService.ListImages:input_type -> brine.agent.v1.ListImagesRequest
+	26, // 35: brine.agent.v1.HostService.PullImage:input_type -> brine.agent.v1.PullImageRequest
+	29, // 36: brine.agent.v1.HostService.RemoveImage:input_type -> brine.agent.v1.RemoveImageRequest
+	31, // 37: brine.agent.v1.HostService.ListResources:input_type -> brine.agent.v1.ListResourcesRequest
+	37, // 38: brine.agent.v1.HostService.StreamHostMetrics:input_type -> brine.agent.v1.StreamHostMetricsRequest
+	5,  // 39: brine.agent.v1.HostService.Describe:output_type -> brine.agent.v1.DescribeResponse
+	9,  // 40: brine.agent.v1.HostService.ListContainers:output_type -> brine.agent.v1.ListContainersResponse
+	12, // 41: brine.agent.v1.HostService.InspectContainer:output_type -> brine.agent.v1.InspectContainerResponse
+	18, // 42: brine.agent.v1.HostService.StreamContainerLogs:output_type -> brine.agent.v1.StreamContainerLogsResponse
+	20, // 43: brine.agent.v1.HostService.GetContainerStats:output_type -> brine.agent.v1.GetContainerStatsResponse
+	22, // 44: brine.agent.v1.HostService.ChangeContainerState:output_type -> brine.agent.v1.ChangeContainerStateResponse
+	24, // 45: brine.agent.v1.HostService.ListImages:output_type -> brine.agent.v1.ListImagesResponse
+	28, // 46: brine.agent.v1.HostService.PullImage:output_type -> brine.agent.v1.PullImageResponse
+	30, // 47: brine.agent.v1.HostService.RemoveImage:output_type -> brine.agent.v1.RemoveImageResponse
+	32, // 48: brine.agent.v1.HostService.ListResources:output_type -> brine.agent.v1.ListResourcesResponse
+	38, // 49: brine.agent.v1.HostService.StreamHostMetrics:output_type -> brine.agent.v1.StreamHostMetricsResponse
+	39, // [39:50] is the sub-list for method output_type
+	28, // [28:39] is the sub-list for method input_type
+	28, // [28:28] is the sub-list for extension type_name
+	28, // [28:28] is the sub-list for extension extendee
+	0,  // [0:28] is the sub-list for field type_name
 }
 
 func init() { file_internal_agentapi_agent_proto_init() }
