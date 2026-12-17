@@ -1,6 +1,7 @@
 package agentlink
 
 import (
+	"bytes"
 	"context"
 	"crypto/sha256"
 	"crypto/tls"
@@ -14,6 +15,7 @@ import (
 	"os"
 	"path/filepath"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/coder/websocket"
@@ -30,15 +32,28 @@ const (
 	healthyAfter = time.Minute
 )
 
-// agentState is what an agent remembers between runs, in agent.json.
-type agentState struct {
+// pairing is one Brine this agent belongs to, or is trying to join.
+type pairing struct {
 	URL      string          `json:"url"`
 	BrineKey []byte          `json:"brine_key"`
 	Access   agentapi.Access `json:"access"`
-	// JoinSecret is dropped once Brine has accepted the agent.
+	// JoinSecret is set until Brine has accepted the agent.
 	JoinSecret []byte `json:"join_secret,omitempty"`
-	// CodeHash recognises the join code this state came from. The code stays in
-	// the container's command, so it is passed again on every start.
+}
+
+func (p *pairing) valid() bool {
+	return p == nil || len(p.BrineKey) == len(Fingerprint{}) && (p.Access == agentapi.Access_ACCESS_READ_ONLY || p.Access == agentapi.Access_ACCESS_DEPLOY)
+}
+
+// agentState is what an agent remembers between runs, in agent.json.
+type agentState struct {
+	// Current is the pairing Brine has accepted.
+	Current *pairing `json:"current,omitempty"`
+	// Next comes from a new join code. It replaces Current only once Brine
+	// accepts it, so an old or mistyped command cannot break a working host.
+	Next *pairing `json:"next,omitempty"`
+	// CodeHash recognises the last join code. The code stays in the container's
+	// environment, so it is passed again on every start.
 	CodeHash []byte `json:"code_hash"`
 }
 
@@ -46,49 +61,56 @@ type agentState struct {
 type Agent struct {
 	dir      string
 	identity *Identity
-	state    agentState
+	state    agentState // used by OpenAgent and then only by Run
+	access   atomic.Int32
 	logf     func(format string, args ...any)
 }
 
 // OpenAgent loads the agent in dir, a private directory. A joinCode it has not
-// used before replaces the Brine it belongs to and the access it allows, so
+// seen before can change the Brine it belongs to and the access it allows, so
 // running a command from Brine is always how the host's owner changes either.
 func OpenAgent(dir, joinCode string, logf func(format string, args ...any)) (*Agent, error) {
 	if err := os.MkdirAll(dir, 0o700); err != nil {
 		return nil, fmt.Errorf("agent folder: %w", err)
 	}
 	a := &Agent{dir: dir, logf: logf}
-	data, err := os.ReadFile(a.statePath())
+	data, err := ReadFile(a.statePath())
+	isNew := errors.Is(err, fs.ErrNotExist)
 	switch {
 	case err == nil:
-		if err := json.Unmarshal(data, &a.state); err != nil || len(a.state.BrineKey) != len(Fingerprint{}) {
+		if err := json.Unmarshal(data, &a.state); err != nil || !a.state.Current.valid() || !a.state.Next.valid() {
 			return nil, fmt.Errorf("%s is damaged", a.statePath())
 		}
-	case !errors.Is(err, fs.ErrNotExist):
+	case !isNew:
 		return nil, err
-	case joinCode == "":
+	}
+	if joinCode != "" {
+		code, err := DecodeJoinCode(joinCode)
+		if err != nil && a.state.Current == nil {
+			return nil, err
+		}
+		if err != nil {
+			logf("ignoring the new join code: %v", err)
+		} else if hash := sha256.Sum256(code.Secret); !bytes.Equal(hash[:], a.state.CodeHash) {
+			a.state.Next = &pairing{URL: code.Url, BrineKey: code.BrineKey, Access: code.Access, JoinSecret: code.Secret}
+			a.state.CodeHash = hash[:]
+		}
+	}
+	if a.state.Current == nil && a.state.Next == nil {
 		return nil, errors.New("this agent is not paired; create a command in Brine and run it on this host")
 	}
-	if a.identity, err = LoadOrCreateIdentity(filepath.Join(dir, "agent.key")); err != nil {
+	if a.state.Current != nil {
+		a.access.Store(int32(a.state.Current.Access))
+	}
+	if a.identity, err = LoadIdentity(filepath.Join(dir, "agent.key"), isNew); err != nil {
 		return nil, err
 	}
-	if joinCode == "" {
-		return a, nil
-	}
-	code, err := DecodeJoinCode(joinCode)
-	if err != nil {
-		return nil, err
-	}
-	hash := sha256.Sum256(code.Secret)
-	if string(hash[:]) == string(a.state.CodeHash) {
-		return a, nil
-	}
-	a.state = agentState{URL: code.Url, BrineKey: code.BrineKey, Access: code.Access, JoinSecret: code.Secret, CodeHash: hash[:]}
 	return a, a.save()
 }
 
-// Access is what this host allows Brine to do.
-func (a *Agent) Access() agentapi.Access { return a.state.Access }
+// Access is what this host allows Brine to do now. It is unspecified, which
+// allows nothing, until Brine has accepted the agent.
+func (a *Agent) Access() agentapi.Access { return agentapi.Access(a.access.Load()) }
 
 func (a *Agent) statePath() string { return filepath.Join(a.dir, "agent.json") }
 
@@ -129,7 +151,7 @@ func (a *Agent) Run(ctx context.Context, service agentapi.HostServiceServer) err
 		started := time.Now()
 		conn, err := a.connect(ctx)
 		if err == nil {
-			a.logf("connected to %s", a.state.URL)
+			a.logf("connected to %s", a.state.Current.URL)
 			select {
 			case listener.conns <- conn:
 			case <-ctx.Done():
@@ -163,13 +185,41 @@ func (a *Agent) Run(ctx context.Context, service agentapi.HostServiceServer) err
 	}
 }
 
-// connect dials Brine, checks its key and introduces this agent.
+// connect opens a connection to Brine, preferring a new pairing over the
+// current one.
 func (a *Agent) connect(ctx context.Context) (*watchedConn, error) {
-	address, err := connectURL(a.state.URL)
+	if next := a.state.Next; next != nil {
+		conn, err := a.dial(ctx, next)
+		if err == nil {
+			a.state.Current, a.state.Next = &pairing{URL: next.URL, BrineKey: next.BrineKey, Access: next.Access}, nil
+			a.access.Store(int32(next.Access))
+			if err := a.save(); err != nil {
+				_ = conn.Close()
+				return nil, err
+			}
+			return conn, nil
+		}
+		if a.state.Current == nil {
+			return nil, err
+		}
+		a.logf("the new join code did not work: %v; keeping the current pairing with %s", err, a.state.Current.URL)
+		if errors.Is(err, ErrNotPaired) { // it never will
+			a.state.Next = nil
+			if err := a.save(); err != nil {
+				return nil, err
+			}
+		}
+	}
+	return a.dial(ctx, a.state.Current)
+}
+
+// dial connects to the Brine in p, checks its key and introduces this agent.
+func (a *Agent) dial(ctx context.Context, p *pairing) (*watchedConn, error) {
+	address, err := connectURL(p.URL)
 	if err != nil {
 		return nil, err
 	}
-	dialCtx, cancel := context.WithTimeout(ctx, handshakeTimeout)
+	ctx, cancel := context.WithTimeout(ctx, handshakeTimeout)
 	defer cancel()
 	transport := http.DefaultTransport.(*http.Transport).Clone()
 	// Nothing secret is sent before the inner TLS session, which checks Brine's
@@ -177,33 +227,29 @@ func (a *Agent) connect(ctx context.Context) (*watchedConn, error) {
 	// self-signed setups fail.
 	transport.TLSClientConfig = &tls.Config{MinVersion: tls.VersionTLS12, InsecureSkipVerify: true}
 	transport.ForceAttemptHTTP2 = false // a WebSocket needs HTTP/1.1
-	ws, response, err := websocket.Dial(dialCtx, address, &websocket.DialOptions{
+	ws, response, err := websocket.Dial(ctx, address, &websocket.DialOptions{
 		HTTPClient:   &http.Client{Transport: transport},
 		Subprotocols: []string{subprotocol},
 	})
 	if err != nil {
 		if response != nil {
-			return nil, fmt.Errorf("%s does not accept agents (HTTP %d)", a.state.URL, response.StatusCode)
+			return nil, fmt.Errorf("%s does not accept agents now (HTTP %d)", p.URL, response.StatusCode)
 		}
-		return nil, fmt.Errorf("cannot reach %s: %w", a.state.URL, err)
+		return nil, fmt.Errorf("cannot reach %s: %w", p.URL, err)
 	}
 	raw := netConn(ws)
 	_ = raw.SetDeadline(time.Now().Add(handshakeTimeout))
-	secure := tls.Server(raw, a.identity.agentTLS(Fingerprint(a.state.BrineKey)))
+	secure := tls.Server(raw, a.identity.agentTLS(Fingerprint(p.BrineKey)))
 	reply := &agentapi.BrineHello{}
-	err = secure.HandshakeContext(dialCtx)
+	err = secure.HandshakeContext(ctx)
 	if err == nil {
-		err = writeHello(secure, &agentapi.AgentHello{JoinSecret: a.state.JoinSecret})
+		err = writeHello(secure, &agentapi.AgentHello{JoinSecret: p.JoinSecret})
 	}
 	if err == nil {
 		err = readHello(secure, reply)
 	}
 	if err == nil && reply.Result != agentapi.BrineHello_RESULT_ACCEPTED {
 		err = ErrNotPaired
-	}
-	if err == nil && a.state.JoinSecret != nil {
-		a.state.JoinSecret = nil
-		err = a.save()
 	}
 	if err == nil {
 		err = raw.SetDeadline(time.Time{})
@@ -239,7 +285,7 @@ func (a *Agent) guardStream(service any, stream grpc.ServerStream, info *grpc.St
 }
 
 func (a *Agent) check(method string) error {
-	if !agentapi.Allowed(a.state.Access, method) {
+	if !agentapi.Allowed(a.Access(), method) {
 		return agentapi.NewError(agentapi.ReasonAccessDenied, "this host does not allow that")
 	}
 	return nil

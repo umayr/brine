@@ -10,6 +10,7 @@ import (
 	"encoding/pem"
 	"errors"
 	"fmt"
+	"io"
 	"io/fs"
 	"math/big"
 	"os"
@@ -30,12 +31,16 @@ type Identity struct {
 // Fingerprint returns the fingerprint of the identity's public key.
 func (i *Identity) Fingerprint() Fingerprint { return i.fingerprint }
 
-// LoadOrCreateIdentity reads the key at path. If there is no file it creates
-// one, readable only by this user. A file it cannot use is an error and is
-// never replaced, because a new key would break every pairing.
-func LoadOrCreateIdentity(path string) (*Identity, error) {
-	data, err := os.ReadFile(path)
+// LoadIdentity reads the key at path. A missing key is created only if create
+// is set, which callers do only when nothing is paired yet. A new key would
+// break every pairing, so a key that is missing later, or cannot be used, is an
+// error.
+func LoadIdentity(path string, create bool) (*Identity, error) {
+	data, err := ReadFile(path)
 	if errors.Is(err, fs.ErrNotExist) {
+		if !create {
+			return nil, fmt.Errorf("%s is missing, and the existing pairings need it; restore it from a backup, or remove the folder to pair again", path)
+		}
 		_, key, err := ed25519.GenerateKey(rand.Reader)
 		if err != nil {
 			return nil, err
@@ -127,6 +132,23 @@ func (i *Identity) agentTLS(brine Fingerprint) *tls.Config {
 			return nil
 		},
 	}
+}
+
+// ReadFile reads a file that only this user may read or change.
+func ReadFile(path string) ([]byte, error) {
+	f, err := os.Open(path)
+	if err != nil {
+		return nil, err
+	}
+	defer f.Close()
+	info, err := f.Stat()
+	if err != nil {
+		return nil, err
+	}
+	if !info.Mode().IsRegular() || info.Mode().Perm()&0o077 != 0 {
+		return nil, fmt.Errorf("%s must be a file that only its owner can access (mode 0600)", path)
+	}
+	return io.ReadAll(f)
 }
 
 // WriteFile replaces path with data in one step and syncs it, so that a crash

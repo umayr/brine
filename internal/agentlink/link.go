@@ -38,11 +38,17 @@ const (
 	// Path is where Brine accepts agents.
 	Path = "/agent/connect"
 
+	// JoinVariable is the environment variable that gives an agent its join
+	// code.
+	JoinVariable = "BRINE_JOIN"
+
 	subprotocol      = "brine.agent.v1"
 	codePrefix       = "brine1."
 	secretBytes      = 32
 	maxHelloBytes    = 1 << 10
 	handshakeTimeout = 15 * time.Second
+	// Brine waits less, because anyone can open a connection and say nothing.
+	greetingTimeout = 5 * time.Second
 	// A connection that has been silent for pingEvery is checked, and closed if
 	// the other side does not answer within pingTimeout.
 	pingEvery   = 20 * time.Second
@@ -179,7 +185,7 @@ func Accept(ctx context.Context, conn net.Conn, identity *Identity, decide func(
 			_ = watched.Close()
 		}
 	}()
-	if err := conn.SetDeadline(time.Now().Add(handshakeTimeout)); err != nil {
+	if err := conn.SetDeadline(time.Now().Add(greetingTimeout)); err != nil {
 		return nil, nil, err
 	}
 	secure := tls.Client(watched, identity.brineTLS())

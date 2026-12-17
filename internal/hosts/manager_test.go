@@ -15,8 +15,11 @@ import (
 	"testing"
 	"time"
 
+	"github.com/coder/websocket"
 	"github.com/umayr/brine/internal/agentapi"
 	"github.com/umayr/brine/internal/agentlink"
+	"google.golang.org/grpc"
+	"google.golang.org/grpc/credentials/insecure"
 )
 
 const (
@@ -27,13 +30,13 @@ const (
 // fakeHost is the service behind a test agent.
 type fakeHost struct {
 	agentapi.UnimplementedHostServiceServer
-	access  agentapi.Access
+	access  func() agentapi.Access
 	mu      sync.Mutex
 	changes int
 }
 
 func (f *fakeHost) Describe(context.Context, *agentapi.DescribeRequest) (*agentapi.DescribeResponse, error) {
-	return &agentapi.DescribeResponse{AgentVersion: "test", Access: f.access}, nil
+	return &agentapi.DescribeResponse{AgentVersion: "test", Access: f.access()}, nil
 }
 
 func (f *fakeHost) ChangeContainerState(context.Context, *agentapi.ChangeContainerStateRequest) (*agentapi.ChangeContainerStateResponse, error) {
@@ -109,7 +112,7 @@ func (s *swapServer) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	h.ServeHTTP(w, r)
 }
 
-var joinArg = regexp.MustCompile(`--join (\S+)$`)
+var joinArg = regexp.MustCompile(`^BRINE_JOIN=(\S+) docker run `)
 
 func join(t *testing.T, m *Manager, brineURL, name string, access agentapi.Access) string {
 	t.Helper()
@@ -118,8 +121,8 @@ func join(t *testing.T, m *Manager, brineURL, name string, access agentapi.Acces
 		t.Fatal(err)
 	}
 	found := joinArg.FindStringSubmatch(j.Command)
-	if found == nil {
-		t.Fatalf("no join code at the end of %q", j.Command)
+	if found == nil || strings.Count(j.Command, found[1]) != 1 {
+		t.Fatalf("no join code at the start of %q", j.Command)
 	}
 	return found[1]
 }
@@ -132,7 +135,7 @@ func startAgent(t *testing.T, dir, code string) (host *fakeHost, log *testLog, s
 	if err != nil {
 		t.Fatal(err)
 	}
-	host = &fakeHost{access: a.Access()}
+	host = &fakeHost{access: a.Access}
 	ctx, cancel := context.WithCancel(context.Background())
 	ended := make(chan struct{})
 	go func() { defer close(ended); _ = a.Run(ctx, host) }()
@@ -404,6 +407,190 @@ func TestNewConnectionReplacesTheOldOne(t *testing.T) {
 		_, err = client.Describe(t.Context(), &agentapi.DescribeRequest{})
 		return err == nil
 	})
+}
+
+// An old, used or mistyped command must not break a host that works.
+func TestBadSecondCommandKeepsThePairing(t *testing.T) {
+	m := openManager(t, t.TempDir())
+	ts := httptest.NewServer(m)
+	defer ts.Close()
+	agentDir := t.TempDir()
+	_, _, stop := startAgent(t, agentDir, join(t, m, ts.URL, "nas", readOnly))
+	eventually(t, "the host is described", described(m, "nas"))
+	stop()
+
+	stale := join(t, m, ts.URL, "stale", deploy)
+	m.mu.Lock()
+	clear(m.joins)
+	m.mu.Unlock()
+	elsewhere := join(t, openManager(t, t.TempDir()), ts.URL, "elsewhere", deploy)
+	for _, code := range []string{stale, elsewhere, "brine1.damaged"} {
+		eventually(t, "the host is disconnected", func() bool { return !m.List()[0].Connected })
+		_, log, stop := startAgent(t, agentDir, code)
+		eventually(t, "the host is back", func() bool { return m.List()[0].Connected })
+		client, err := m.Client(m.List()[0].ID)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := client.ChangeContainerState(t.Context(), &agentapi.ChangeContainerStateRequest{}); agentapi.ReasonOf(err) != agentapi.ReasonAccessDenied {
+			t.Errorf("a refused code changed the access: %v", err)
+		}
+		if !strings.Contains(log.text(), "join code") {
+			t.Error("the agent did not say that the code failed")
+		}
+		stop()
+	}
+	if hosts := m.List(); len(hosts) != 1 || hosts[0].Name != "nas" {
+		t.Errorf("hosts: %+v", hosts)
+	}
+}
+
+// Brine accepted the host, but the agent never heard it and asks again.
+func TestLostAcceptanceCanBeRepeated(t *testing.T) {
+	m := openManager(t, t.TempDir())
+	code, err := agentlink.DecodeJoinCode(join(t, m, "http://brine.test", "nas", readOnly))
+	if err != nil {
+		t.Fatal(err)
+	}
+	key, other := agentlink.Fingerprint{1}, agentlink.Fingerprint{2}
+	id, ok, err := m.admit(key, code.Secret)
+	if !ok || err != nil {
+		t.Fatalf("first: %v %v", ok, err)
+	}
+	if again, ok, err := m.admit(key, code.Secret); !ok || err != nil || again != id {
+		t.Errorf("repeated: %q %v %v", again, ok, err)
+	}
+	if _, ok, _ := m.admit(other, code.Secret); ok {
+		t.Error("another key used the same secret")
+	}
+	if _, ok, _ := m.admit(key, []byte("never issued")); ok {
+		t.Error("a paired host used a secret that Brine never issued")
+	}
+	if _, ok, _ := m.admit(key, nil); !ok {
+		t.Error("a paired host was refused")
+	}
+}
+
+// Anyone can open connections and say nothing. That must not use up every
+// place, or fill the log.
+func TestSilentConnectionsAreLimited(t *testing.T) {
+	log := &testLog{t: t}
+	m, err := Open(t.TempDir(), "x", log.logf)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for range maxAddressHandshakes {
+		if !m.beginHandshake("192.0.2.1") {
+			t.Fatal("refused too early")
+		}
+	}
+	if m.beginHandshake("192.0.2.1") {
+		t.Error("no limit for one address")
+	}
+	if !m.beginHandshake("192.0.2.2") {
+		t.Error("one address blocks another")
+	}
+	for range maxAddressHandshakes {
+		m.endHandshake("192.0.2.1", errors.New("silent"))
+	}
+	m.endHandshake("192.0.2.2", nil)
+	if m.handshaking != 0 || len(m.handshakes) != 0 {
+		t.Errorf("%d places still taken: %v", m.handshaking, m.handshakes)
+	}
+	if lines := len(log.lines); lines != 1 {
+		t.Errorf("%d log lines", lines)
+	}
+
+	ts := httptest.NewServer(m)
+	defer ts.Close()
+	started := time.Now()
+	ws, _, err := websocket.Dial(t.Context(), ts.URL+agentlink.Path, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer ws.CloseNow()
+	for err == nil { // until Brine hangs up
+		_, _, err = ws.Read(t.Context())
+	}
+	if waited := time.Since(started); waited > 8*time.Second {
+		t.Errorf("a silent connection was kept for %s", waited)
+	}
+}
+
+func TestReplacingALiveConnectionFromElsewhereIsLogged(t *testing.T) {
+	log := &testLog{t: t}
+	m, err := Open(t.TempDir(), "x", log.logf)
+	if err != nil {
+		t.Fatal(err)
+	}
+	m.saved = []savedHost{{ID: "h", Name: "nas"}}
+	newSession := func() *session {
+		client, err := grpc.NewClient("passthrough:///x", grpc.WithTransportCredentials(insecure.NewCredentials()))
+		if err != nil {
+			t.Fatal(err)
+		}
+		return &session{client: client}
+	}
+	m.attach("h", newSession(), "192.0.2.1")
+	m.attach("h", newSession(), "192.0.2.1")
+	if log.text() != "" {
+		t.Errorf("logged a normal reconnect: %s", log.text())
+	}
+	m.attach("h", newSession(), "192.0.2.2")
+	if !strings.Contains(log.text(), "replacing its live connection") {
+		t.Errorf("log: %q", log.text())
+	}
+}
+
+func TestLostOrExposedKeysAreRefused(t *testing.T) {
+	dir, agentDir := t.TempDir(), t.TempDir()
+	m := openManager(t, dir)
+	code := join(t, m, "http://brine.test", "nas", readOnly)
+	if _, err := agentlink.OpenAgent(agentDir, code, t.Logf); err != nil {
+		t.Fatal(err)
+	}
+	open := map[string]func() error{
+		filepath.Join(dir, "brine.key"):      func() error { _, err := Open(dir, "x", t.Logf); return err },
+		filepath.Join(agentDir, "agent.key"): func() error { _, err := agentlink.OpenAgent(agentDir, code, t.Logf); return err },
+	}
+	for path, try := range open {
+		if err := try(); err != nil {
+			t.Fatalf("%s: %v", path, err)
+		}
+		if err := os.Chmod(path, 0o644); err != nil {
+			t.Fatal(err)
+		}
+		if try() == nil {
+			t.Errorf("%s: accepted while others can read it", path)
+		}
+		if err := os.Remove(path); err != nil {
+			t.Fatal(err)
+		}
+		if try() == nil {
+			t.Errorf("%s: a lost key was replaced", path)
+		}
+		if _, err := os.Stat(path); !errors.Is(err, os.ErrNotExist) {
+			t.Errorf("%s was created again", path)
+		}
+	}
+}
+
+func TestInvalidHostsAreRefused(t *testing.T) {
+	a, b := strings.Repeat("a", 64), strings.Repeat("b", 64)
+	for name, hosts := range map[string][]savedHost{
+		"same ID":   {{ID: "1", Key: a}, {ID: "1", Key: b}},
+		"same key":  {{ID: "1", Key: a}, {ID: "2", Key: a}},
+		"short key": {{ID: "1", Key: "aa"}},
+		"upper key": {{ID: "1", Key: strings.ToUpper(a)}},
+		"no ID":     {{Key: a}},
+	} {
+		if (savedHosts{Version: 1, Hosts: hosts}).valid() {
+			t.Errorf("%s: accepted", name)
+		}
+	}
+	if !(savedHosts{Version: 1, Hosts: []savedHost{{ID: "1", Key: a}, {ID: "2", Key: b}}}).valid() {
+		t.Error("good hosts refused")
+	}
 }
 
 func TestDamagedFilesAreKept(t *testing.T) {
