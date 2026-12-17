@@ -13,6 +13,9 @@ import (
 	"github.com/umayr/brine/internal/web"
 )
 
+// unicodeHost is a host whose name is not ASCII, as notices must carry it.
+const unicodeHost = "nås-ü 🚀"
+
 func ctr(name, image, state, status string, ports ...string) engine.ContainerInfo {
 	return engine.ContainerInfo{Name: name, Image: image, State: state, Status: status, Ports: ports}
 }
@@ -120,6 +123,7 @@ func enableFixtureContainers(handler *web.Handler) (func(), *fixtureControl, err
 		{name: "ephemeral", access: deploy, eng: hosttest.NewEngine("docker-ephemeral", ctr("scratch", "alpine:3.20", "running", "Up 10 minutes"))},
 		{name: "slow", access: deploy, eng: hosttest.NewEngine("docker-slow", ctr("slow-app", "example/app:1", "running", "Up 1 hour"))},
 		{name: "gone", access: deploy, eng: hosttest.NewEngine("docker-gone", ctr("old-web", "nginx:1.27", "running", "Up 1 hour")), stop: true},
+		{name: unicodeHost, access: readOnly, eng: hosttest.NewEngine("docker-unicode", ctr("box", "alpine:3.20", "running", "Up 3 minutes"))},
 		{name: "noengine", access: readOnly, eng: hosttest.NewEngine("none"), noEng: true},
 	}
 	for _, h := range hostsToPair {

@@ -2,13 +2,9 @@ package web
 
 import (
 	"context"
-	"errors"
 	"fmt"
 	"sync"
 	"time"
-
-	"google.golang.org/grpc/codes"
-	"google.golang.org/grpc/status"
 
 	"github.com/umayr/brine/internal/agentapi"
 	"github.com/umayr/brine/internal/engine"
@@ -246,7 +242,7 @@ func (e *hostEngines) group(ctx context.Context, host hosts.Host) hostGroup {
 			return g
 		}
 		switch {
-		case errors.Is(err, context.DeadlineExceeded) || status.Code(err) == codes.DeadlineExceeded:
+		case isReadTimeout(err):
 			g.State = groupTimeout
 		case agentapi.ReasonOf(err) == agentapi.ReasonEngineUnavailable:
 			g.State = groupUnavailable

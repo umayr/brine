@@ -4,13 +4,18 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"log/slog"
 	"net/http"
+	"strconv"
 	"strings"
 	"time"
+	"unicode/utf16"
 
 	cerrdefs "github.com/containerd/errdefs"
 	"github.com/go-chi/chi/v5"
+	"google.golang.org/grpc/codes"
+	"google.golang.org/grpc/status"
 
 	"github.com/umayr/brine/internal/agentapi"
 	"github.com/umayr/brine/internal/auth"
@@ -118,7 +123,7 @@ func (h *Handler) hostContainerDetail(w http.ResponseWriter, r *http.Request) {
 	case errors.Is(err, cerrdefs.ErrNotFound):
 		http.Error(w, "Container not found", http.StatusNotFound)
 		return
-	case errors.Is(err, context.DeadlineExceeded):
+	case isReadTimeout(err):
 		http.Error(w, host.Name+" didn't answer in "+timeoutText(h.hosts.engines.timeout)+".", http.StatusGatewayTimeout)
 		return
 	default:
@@ -141,8 +146,15 @@ func (h *Handler) hostContainerDetail(w http.ResponseWriter, r *http.Request) {
 	h.render(w, r, "containers/detail.html", data)
 }
 
+// timeoutText is a deadline in whole seconds, as the group says it: "5 s".
 func timeoutText(d time.Duration) string {
-	return strings.TrimSuffix(d.Round(time.Second).String(), "0s") + "s"
+	return strconv.Itoa(int(d.Round(time.Second)/time.Second)) + " s"
+}
+
+// isReadTimeout is whether a read ended because its deadline passed, whichever
+// side noticed first: this process's context or the agent link's gRPC status.
+func isReadTimeout(err error) bool {
+	return errors.Is(err, context.DeadlineExceeded) || status.Code(err) == codes.DeadlineExceeded
 }
 
 // remoteMetrics is whether a host reports a container's readings: its engine is
@@ -202,7 +214,26 @@ type hostNotice struct {
 
 func setNotice(w http.ResponseWriter, n hostNotice) {
 	b, _ := json.Marshal(map[string]hostNotice{"brine-host-notice": n})
-	w.Header().Set("HX-Trigger", string(b))
+	w.Header().Set("HX-Trigger", asciiJSON(b))
+}
+
+// asciiJSON escapes every non-ASCII rune as \uXXXX (a surrogate pair above
+// U+FFFF). Browsers read header values as Latin-1, so raw UTF-8 in a header such
+// as HX-Trigger arrives garbled; the JSON parser undoes the escapes.
+func asciiJSON(b []byte) string {
+	var sb strings.Builder
+	for _, r := range string(b) {
+		switch {
+		case r < 0x80:
+			sb.WriteRune(r)
+		case r > 0xFFFF:
+			r1, r2 := utf16.EncodeRune(r)
+			fmt.Fprintf(&sb, `\u%04x\u%04x`, r1, r2)
+		default:
+			fmt.Fprintf(&sb, `\u%04x`, r)
+		}
+	}
+	return sb.String()
 }
 
 func refuse(w http.ResponseWriter, status int, title, text string) {

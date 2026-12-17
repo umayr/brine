@@ -47,7 +47,7 @@ async function snap(page, name) { if (shots) { fs.mkdirSync(shots, { recursive: 
 test('the list is one group for each host, this host first, with no Host column', async ({ browser }) => {
   const { page, context } = await open(browser, '/containers', { prefs: off });
   const order = await page.locator('[data-host-group] .ui-host-group-name').allTextContents();
-  expect(order).toEqual(['This host', 'alpha', 'beta', 'ephemeral', 'gone', 'never', 'noengine', 'slow']);
+  expect(order).toEqual(['This host', 'alpha', 'beta', 'ephemeral', 'gone', 'never', 'noengine', 'nås-ü 🚀', 'slow']);
   await expect(page.getByRole('columnheader', { name: 'Host' })).toHaveCount(0);
   await settled(page, 'This host', 'rows');
   await settled(page, 'alpha', 'rows');
@@ -274,5 +274,22 @@ test('light theme at 1440', async ({ browser }) => {
   await group(page, 'alpha').getByRole('link', { name: 'web', exact: true }).click();
   await expect(page.locator('#log-container')).toContainText('synthetic log line', { timeout: 10000 });
   await snap(page, 'detail-light-1440');
+  await context.close();
+});
+
+test('a notice names a host with a non-ASCII name without garbling it', async ({ browser }) => {
+  const name = 'nås-ü 🚀';
+  const { page, context } = await open(browser, '/containers', { prefs: off });
+  await settled(page, name, 'rows');
+  await group(page, name).getByRole('link', { name: 'box', exact: true }).click();
+  await expect(page.getByRole('heading', { name: 'box', level: 1 })).toBeVisible();
+  // The buttons are off on a read-only host, so ask the server the way a button would.
+  await page.evaluate(() => {
+    const url = location.pathname.replace('/hosts/', '/web/hosts/') + '/stop';
+    window.htmx.ajax('POST', url, { target: '#host-action-notice', swap: 'none' });
+  });
+  const notice = page.locator('#host-action-notice');
+  await expect(notice).toBeVisible();
+  await expect(notice).toContainText(`${name}'s agent is read-only. To allow changes, open Hosts → ${name} → Edit and run the new command with deploy access.`);
   await context.close();
 });

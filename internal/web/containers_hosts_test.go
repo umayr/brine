@@ -3,11 +3,14 @@ package web
 import (
 	"bytes"
 	"context"
+	"encoding/json"
+	"errors"
 	"html"
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
+	"strconv"
 	"strings"
 	"sync"
 	"testing"
@@ -15,6 +18,8 @@ import (
 
 	cerrdefs "github.com/containerd/errdefs"
 
+	"google.golang.org/grpc/codes"
+	"google.golang.org/grpc/status"
 	"google.golang.org/protobuf/proto"
 
 	"github.com/umayr/brine/internal/agent"
@@ -657,5 +662,58 @@ func TestRemoteLogsAndMetrics(t *testing.T) {
 	}
 	if body := rig.get("/hosts/" + plain + "/containers/" + web).Body.String(); strings.Contains(body, "container-metrics-panel") {
 		t.Error("the page offers metrics the host does not report")
+	}
+}
+
+func TestTimeoutTextIsWholeSeconds(t *testing.T) {
+	for d, want := range map[time.Duration]string{5 * time.Second: "5 s", 10 * time.Second: "10 s", time.Minute: "60 s"} {
+		if got := timeoutText(d); got != want {
+			t.Errorf("%v: %q, want %q", d, got, want)
+		}
+	}
+}
+
+// deadlineEngine answers every inspect with the status gRPC gives when its own
+// deadline passes first, which is not context.DeadlineExceeded.
+type deadlineEngine struct{ engine.Engine }
+
+func (deadlineEngine) InspectContainer(context.Context, string) (*engine.ContainerInfo, error) {
+	return nil, status.Error(codes.DeadlineExceeded, "context deadline exceeded")
+}
+
+func TestDetailTimeoutIsAnswerNotReadFailureWhateverSideNoticedFirst(t *testing.T) {
+	if !isReadTimeout(status.Error(codes.DeadlineExceeded, "x")) || !isReadTimeout(context.DeadlineExceeded) || isReadTimeout(errors.New("x")) || isReadTimeout(status.Error(codes.Unavailable, "x")) {
+		t.Fatal("isReadTimeout does not classify both deadlines")
+	}
+	for _, d := range []time.Duration{5 * time.Second, 10 * time.Second, time.Minute} {
+		rig := newGroupsRig(t)
+		id, _ := rig.pair("alpha", agentapi.Access_ACCESS_DEPLOY, hosttest.NewEngine("e", running("web")))
+		rig.handler.hosts.engines.timeout = d
+		rig.handler.hosts.engines.open = func(string) engine.Engine { return deadlineEngine{} }
+		w := rig.get("/hosts/" + id + "/containers/" + hosttest.ContainerID("web"))
+		want := "alpha didn't answer in " + strconv.Itoa(int(d/time.Second)) + " s."
+		if w.Code != http.StatusGatewayTimeout || !strings.Contains(w.Body.String(), want) {
+			t.Errorf("%v: %d %q, want %q", d, w.Code, w.Body, want)
+		}
+	}
+}
+
+func TestNoticeHeaderIsASCIIAndRoundTrips(t *testing.T) {
+	for _, text := range []string{"open Hosts → nas → Edit", "nås-ü host", "rocket 🚀 <b>&</b>", "plain"} {
+		w := httptest.NewRecorder()
+		setNotice(w, hostNotice{Title: text, Text: text, Tone: "warn"})
+		raw := w.Header().Get("HX-Trigger")
+		for i := 0; i < len(raw); i++ {
+			if raw[i] >= 0x80 || raw[i] < 0x20 {
+				t.Fatalf("%q: header byte %#x is not printable ASCII: %s", text, raw[i], raw)
+			}
+		}
+		var got map[string]hostNotice
+		if err := json.Unmarshal([]byte(raw), &got); err != nil {
+			t.Fatal(err)
+		}
+		if n := got["brine-host-notice"]; n.Title != text || n.Text != text || n.Tone != "warn" {
+			t.Errorf("round trip of %q: %+v", text, n)
+		}
 	}
 }
