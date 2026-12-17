@@ -146,6 +146,8 @@ docker run -d --name brine \
 Build args: `DILL_VERSION` (default `0.24.0`), `PKL_VERSION` (default `0.31.1`),
 `VERSION` (binary version string).
 
+To connect other hosts with their own agent, see [connecting other hosts](docs/hosts.md).
+
 The container runs as root because it needs the Docker socket. Treat access to the
 socket as root access to the host.
 

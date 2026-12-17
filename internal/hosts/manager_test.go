@@ -204,6 +204,9 @@ func TestPairCallAndReconnect(t *testing.T) {
 				t.Fatalf("hosts after a restart: %+v", got)
 			}
 
+			if info, err := os.Stat(agentDir); err != nil || info.Mode().Perm() != 0o700 {
+				t.Errorf("agent folder: %v %v", info.Mode(), err)
+			}
 			state, err := os.ReadFile(filepath.Join(agentDir, "agent.json"))
 			if err != nil || strings.Contains(string(state), "join_secret") {
 				t.Fatalf("used secret is still saved (%v)", err)
@@ -631,6 +634,18 @@ func TestDamagedFilesAreKept(t *testing.T) {
 		}
 		if data, _ := os.ReadFile(path); string(data) != "damaged" {
 			t.Errorf("%s was replaced", name)
+		}
+	}
+}
+
+// These exact commands were run on Docker 29 and rootful Podman 6.2.
+func TestJoinCommands(t *testing.T) {
+	for engine, want := range map[agentapi.EngineKind]string{
+		agentapi.EngineKind_ENGINE_KIND_DOCKER: "BRINE_JOIN=CODE docker run -d --name brine-agent --restart unless-stopped --no-healthcheck -e BRINE_JOIN -v /var/run/docker.sock:/var/run/docker.sock -v /var/lib/brine-agent:/var/lib/brine-agent --entrypoint brine IMAGE agent",
+		agentapi.EngineKind_ENGINE_KIND_PODMAN: "mkdir -p /var/lib/brine-agent && BRINE_JOIN=CODE podman run --security-opt label=disable -d --name brine-agent --restart unless-stopped --no-healthcheck -e BRINE_JOIN -v /run/podman/podman.sock:/run/podman/podman.sock -v /var/lib/brine-agent:/var/lib/brine-agent --entrypoint brine IMAGE agent",
+	} {
+		if got, err := joinCommand(engine, "IMAGE", "CODE"); err != nil || got != want {
+			t.Errorf("%s: %v\n got %s\nwant %s", engine, err, got, want)
 		}
 	}
 }
