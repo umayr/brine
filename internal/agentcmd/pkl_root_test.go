@@ -3,6 +3,7 @@ package agentcmd
 import (
 	"context"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -96,5 +97,54 @@ evaluatorSettings {
 	}
 	if _, err := os.Stat(marker); !os.IsNotExist(err) {
 		t.Fatal("staged project started a process", err)
+	}
+}
+
+// Snapshots carry PklProject files, so dependency imports must keep working
+// under the confinement. Remote packages need a network; a local one does not.
+func TestStagedProjectDependencies(t *testing.T) {
+	base, err := filepath.EvalSymlinks(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	stage := filepath.Join(base, "snapshot-"+strings.Repeat("c", 32))
+	app := filepath.Join(stage, "app")
+	for path, body := range map[string]string{
+		"lib/PklProject": `amends "pkl:Project"
+package { name = "lib"; version = "1.0.0"; baseUri = "package://example.com/lib"; packageZipUrl = "https://example.com/lib.zip" }
+`,
+		"lib/flags.pkl":  `image = "busybox"`,
+		"app/PklProject": "amends \"pkl:Project\"\ndependencies { [\"lib\"] = import(\"../lib/PklProject\") }\n",
+		"app/compose.pkl": `import "@lib/flags.pkl"
+output { renderer = new JsonRenderer {} }
+config = new Dynamic {
+  name = "app"
+  engine = "docker"
+  services = new Mapping { ["web"] = new Dynamic { image = flags.image } }
+}
+`,
+	} {
+		path = filepath.Join(stage, path)
+		if err := os.MkdirAll(filepath.Dir(path), 0700); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(path, []byte(body), 0600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	pkl, err := loader.FindPkl(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	resolve := exec.Command(pkl, "project", "resolve")
+	resolve.Dir = app
+	if out, err := resolve.CombinedOutput(); err != nil {
+		t.Fatal(err, string(out))
+	}
+	t.Setenv(loader.RootDirEnv, stage)
+	t.Chdir(app)
+	cfg, err := config.Load(context.Background(), filepath.Join(app, "compose.pkl"))
+	if err != nil || cfg.Services["web"].Image != "busybox" {
+		t.Fatal(err)
 	}
 }
