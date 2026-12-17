@@ -139,18 +139,13 @@ Every route takes `Content-Type: application/json` and only the deploy bearer. A
 
 A refusal is `{"error":...}`: `409` `external` (a file Dill did not write is never overwritten or removed), `400` `invalid_request`, or `503` `unavailable`. Values are not logged, journaled or returned.
 
-### Running as a non-root user
+### Running under systemd
 
-The packaged [systemd unit](../packaging/systemd/dill-agent.service) cannot write under `/run`. This drop-in gives it the default directory and keeps it across restarts:
+The packaged [unit](../packaging/systemd/dill-agent.service) runs as `dillagent` and cannot write under `/run`. When you enable the `secrets` grant, also install [dill-agent-secrets.conf](../packaging/systemd/dill-agent-secrets.conf) as a drop-in; see [the install guide](host-agent-systemd.md#secret-files-drop-in). It creates `/run/dill/secrets`, which is the same host path the Docker daemon reads, keeps it across restarts, and lets the agent write and check files owned by any user.
 
-```
-[Service]
-RuntimeDirectory=dill/secrets
-RuntimeDirectoryMode=0711
-RuntimeDirectoryPreserve=yes
-```
+Without the capabilities the agent can handle only secrets whose `uid` and `gid` are its own: a grant for another user, including the default `0`, is `unavailable` on write, and another user's 0400 file is `unreadable` at deploy time.
 
-The agent can then handle only secrets whose `uid` and `gid` are its own. A grant for another user, including the default `0`, is `unavailable` on write, and a file another user owns with mode 0400 is `unreadable` at deploy time. Handling other owners needs the agent to run as root or to hold capabilities such as `CAP_CHOWN`, `CAP_FOWNER` and `CAP_DAC_READ_SEARCH`. Both also apply to the Pkl evaluation of staged projects, so decide that deliberately.
+The capabilities are `CAP_CHOWN`, `CAP_FOWNER` and `CAP_DAC_READ_SEARCH`. A deploying agent already has the Docker socket, which is host-root-equivalent, so for the agent itself they add no effective privilege. Its child processes inherit them, **including the Pkl evaluation of staged projects**: a staged project can then read any file on the host, for example with `read("file:...")`, already at preview. That is consistent with the rule to enable preview only for trusted projects and a trusted Brine instance, but it is more than preview could read before.
 
 ### Upgrade Brine first
 

@@ -188,3 +188,19 @@ func TestAgentChildrenGetSecretsDir(t *testing.T) {
 		t.Fatal(env, err)
 	}
 }
+
+// The grant without preview and staging must answer, not reach a nil handler.
+func TestSecretsRoutesWithoutBackend(t *testing.T) {
+	handler := authenticatedHTTPS(nil, nil, nil, nil, "monitor", "deploy", httpsDeployGrants{"secrets": true})
+	for _, path := range []string{secretsWritePath, secretsRemovePath, secretsRequirementsPath} {
+		for token, want := range map[string]int{"deploy": 503, "monitor": 404} {
+			r := httptest.NewRequest(http.MethodPost, "https://agent"+path, strings.NewReader(writeBody("v")))
+			r.Header.Set("Authorization", "Bearer "+token)
+			w := httptest.NewRecorder()
+			handler.ServeHTTP(w, r)
+			if w.Code != want || want == 503 && strings.TrimSpace(w.Body.String()) != `{"error":"unavailable"}` {
+				t.Fatal(path, token, w.Code, w.Body.String())
+			}
+		}
+	}
+}

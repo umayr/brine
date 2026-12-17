@@ -17,6 +17,7 @@ import (
 	"time"
 
 	"github.com/umayr/dill/internal/hostagent"
+	"github.com/umayr/dill/internal/secretfiles"
 )
 
 type httpsBackend uint8
@@ -122,6 +123,12 @@ func authenticatedHTTPS(monitor, staging, preview, apply http.Handler, monitorTo
 					continue
 				}
 				handler := backends[route.backend]
+				// A granted secrets route without its backend says so, in the
+				// shape its callers read.
+				if handler == nil && route.backend == httpsSecrets && isDeploy && deployGrants[route.grant] {
+					secretsRefuse(w, secretfiles.Unavailable)
+					return
+				}
 				if handler == nil || route.backend != httpsMonitor && !deployEnabled {
 					break
 				}
