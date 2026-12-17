@@ -911,13 +911,18 @@ func (d *DockerEngine) ServiceStatus(ctx context.Context, name string) (*Contain
 	if len(c.Names) > 0 {
 		cname = strings.TrimPrefix(c.Names[0], "/")
 	}
+	startedAt := ""
+	if inspected.ContainerJSONBase != nil && inspected.State != nil {
+		startedAt = inspected.State.StartedAt
+	}
 	return &ContainerStatus{
-		Name:   cname,
-		ID:     id,
-		State:  c.State,
-		Status: c.Status,
-		Image:  c.Image,
-		Ports:  ports,
+		StartedAt: startedAt,
+		Name:      cname,
+		ID:        id,
+		State:     c.State,
+		Status:    c.Status,
+		Image:     c.Image,
+		Ports:     ports,
 	}, nil
 }
 

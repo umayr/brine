@@ -635,9 +635,9 @@ func (p *PodmanEngine) ServiceStatus(ctx context.Context, name string) (*Contain
 	if len(id) > 12 {
 		id = id[:12]
 	}
-	state := ""
+	state, startedAt := "", ""
 	if data.State != nil {
-		state = data.State.Status
+		state, startedAt = data.State.Status, data.State.StartedAt.Format(time.RFC3339Nano)
 	}
 	var ports []string
 	if data.NetworkSettings != nil {
@@ -651,12 +651,13 @@ func (p *PodmanEngine) ServiceStatus(ctx context.Context, name string) (*Contain
 	}
 	sort.Strings(ports)
 	return &ContainerStatus{
-		Name:   strings.TrimPrefix(data.Name, "/"),
-		ID:     id,
-		State:  state,
-		Status: state,
-		Image:  data.ImageName,
-		Ports:  ports,
+		StartedAt: startedAt,
+		Name:      strings.TrimPrefix(data.Name, "/"),
+		ID:        id,
+		State:     state,
+		Status:    state,
+		Image:     data.ImageName,
+		Ports:     ports,
 	}, nil
 }
 

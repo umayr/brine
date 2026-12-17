@@ -281,9 +281,11 @@ func computeMode(ctx context.Context, cfg *config.DillConfig, engine Source, sta
 				if st == nil {
 					return nil, fmt.Errorf("network owner state unknown")
 				}
-				switch st.State {
-				case "running":
-				case "exited", "stopped", "configured", "created":
+				// An owner between two restarts counts as running: replacing
+				// its consumers would not stop it crashing.
+				switch {
+				case st.State == "running", orchestrator.RestartPending(st.State, parent.RestartPolicy):
+				case st.State == "exited", st.State == "stopped", st.State == "configured", st.State == "created":
 					stoppedOwners[owner] = true
 				default:
 					return nil, fmt.Errorf("network owner %q is not available for reconciliation", owner)

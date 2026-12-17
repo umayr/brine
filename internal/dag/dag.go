@@ -301,6 +301,11 @@ func (g *Graph) run(ctx context.Context, engine orchestrator.Engine, stackName s
 						return fmt.Errorf("service %q: stale network owner; reconcile with up", n.name)
 					}
 				}
+				if a := actions[n.name]; a == ActionCreate || a == ActionRecreate {
+					if err := waitOwner(egCtx, engine, ownerID, owner, parent.svc.Restart); err != nil {
+						return fmt.Errorf("service %q: %w", n.name, err)
+					}
+				}
 				cp := *n.svc
 				cp.NamespaceID = ownerID
 				desired = &cp
