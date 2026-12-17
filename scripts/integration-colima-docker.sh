@@ -21,6 +21,7 @@ fi
 if ! colima status --profile "$profile" >/dev/null 2>&1; then
   colima start \
     --profile "$profile" \
+    --activate=false \
     --runtime docker \
     --cpu "$cpu" \
     --memory "$memory" \
