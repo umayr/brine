@@ -24,3 +24,4 @@
    (title, aria-describedby). It does nothing, and the row does not open under it. */
 .ui-host-group .ui-button[aria-disabled="true"], .cd-actions .ui-button[aria-disabled="true"] { pointer-events: auto; cursor: not-allowed; }
 p.ui-host-group-state { display: block; }
+.ui-host-group-subtitle .ui-section-count { margin-left: var(--space-2); }
