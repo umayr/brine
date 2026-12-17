@@ -86,3 +86,13 @@ type Engine interface {
 	// Close releases any resources held by the engine client.
 	Close() error
 }
+
+// Offers reports whether e has the optional interface T. LifecycleGuard
+// forwards every one of them, so what matters is the engine behind it.
+func Offers[T any](e Engine) bool {
+	if guard, ok := e.(*LifecycleGuard); ok && guard != nil {
+		e = guard.Engine
+	}
+	_, ok := e.(T)
+	return ok
+}

@@ -75,6 +75,9 @@ func (s *Service) PullImage(request *agentapi.PullImageRequest, stream grpc.Serv
 		return pullError(err)
 	}
 	defer progress.Close()
+	if err := stream.SendHeader(nil); err != nil {
+		return err
+	}
 	decoder := json.NewDecoder(progress)
 	for {
 		var line json.RawMessage

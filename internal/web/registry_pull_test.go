@@ -8,6 +8,7 @@ import (
 	"net/url"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/go-chi/chi/v5"
 	"github.com/umayr/brine/internal/agent"
@@ -126,5 +127,36 @@ func TestWebRegistryPullRequiresSessionAndCSRFHeader(t *testing.T) {
 				t.Fatal("authorized request did not pass the credential once or report a sanitized error")
 			}
 		})
+	}
+}
+
+// An engine that cannot pull with credentials, such as another host's, must not
+// be offered them. The lifecycle guard around it claims that it can.
+func TestImagesPageAsksForCredentialsOnlyWhereTheyWork(t *testing.T) {
+	a, err := auth.New(auth.Config{User: "admin", Password: "synthetic-login-only", APIToken: "synthetic-api-only"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, c := range []struct {
+		engine engine.Engine
+		want   bool
+	}{{&registryWebEngine{}, true}, {struct{ engine.Engine }{}, false}} {
+		r := chi.NewRouter()
+		r.Use(a.Middleware)
+		r.Post("/login", a.HandleLogin)
+		Mount(r, New(agent.NewLocalAgent(c.engine, nil), nil, nil, nil, "docker", false, a, time.Second), httpx.Timeouts{Default: time.Second, Lifecycle: time.Second})
+		login := httptest.NewRequest(http.MethodPost, "/login", strings.NewReader("user=admin&password=synthetic-login-only"))
+		login.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+		signedIn := httptest.NewRecorder()
+		r.ServeHTTP(signedIn, login)
+		page := httptest.NewRequest(http.MethodGet, "/images", nil)
+		for _, cookie := range signedIn.Result().Cookies() {
+			page.AddCookie(cookie)
+		}
+		w := httptest.NewRecorder()
+		r.ServeHTTP(w, page)
+		if w.Code != http.StatusOK || strings.Contains(w.Body.String(), `name="registry_password"`) != c.want {
+			t.Errorf("%T: status %d, want the fields %v", c.engine, w.Code, c.want)
+		}
 	}
 }

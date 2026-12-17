@@ -44,7 +44,6 @@ func (e *DockerEngine) ReadHostDetails(ctx context.Context) (HostDetails, error)
 // environment names and never their values.
 type ContainerDetail struct {
 	ContainerInfo
-	ImageID          string
 	Command          []string
 	EnvironmentNames []string
 }
@@ -58,7 +57,7 @@ func (e *DockerEngine) ReadContainerDetail(ctx context.Context, id string) (Cont
 	if info.ID != id {
 		return ContainerDetail{}, errors.New("container inspection did not match the request")
 	}
-	detail := ContainerDetail{ContainerInfo: *info, ImageID: resp.Image}
+	detail := ContainerDetail{ContainerInfo: *info}
 	if resp.Path != "" {
 		detail.Command = append([]string{resp.Path}, resp.Args...)
 	}

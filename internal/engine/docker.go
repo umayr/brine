@@ -108,14 +108,15 @@ func (e *DockerEngine) inspect(ctx context.Context, id string) (*ContainerInfo, 
 		return nil, resp, fmt.Errorf("container inspection unavailable")
 	}
 	info := &ContainerInfo{
-		ID:     resp.ID,
-		Name:   strings.TrimPrefix(resp.Name, "/"),
-		Image:  resp.Config.Image,
-		State:  resp.State.Status,
-		Status: resp.State.Status,
-		Ports:  inspectPorts(resp.NetworkSettings.Ports),
-		Labels: resp.Config.Labels,
-		Stack:  resp.Config.Labels["dill.stack"],
+		ImageID: resp.Image,
+		ID:      resp.ID,
+		Name:    strings.TrimPrefix(resp.Name, "/"),
+		Image:   resp.Config.Image,
+		State:   resp.State.Status,
+		Status:  resp.State.Status,
+		Ports:   inspectPorts(resp.NetworkSettings.Ports),
+		Labels:  resp.Config.Labels,
+		Stack:   resp.Config.Labels["dill.stack"],
 	}
 	if created, err := time.Parse(time.RFC3339Nano, resp.Created); err == nil {
 		info.Created = created

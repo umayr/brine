@@ -3,17 +3,13 @@ package agenthost
 import (
 	"context"
 	"encoding/base64"
-	"encoding/binary"
 	"encoding/json"
 	"io"
 	"net"
-	"net/http"
 	"net/http/httptest"
 	"os"
 	"path/filepath"
-	"regexp"
 	"strings"
-	"sync"
 	"testing"
 	"time"
 
@@ -25,146 +21,21 @@ import (
 
 	"github.com/umayr/brine/internal/agentapi"
 	"github.com/umayr/brine/internal/engine"
+	"github.com/umayr/brine/internal/enginefake"
 )
 
 var (
-	containerID = strings.Repeat("a", 64)
-	managedID   = strings.Repeat("b", 64)
-	imageID     = "sha256:" + strings.Repeat("c", 64)
+	containerID = enginefake.ContainerID
+	managedID   = enginefake.ManagedID
+	imageID     = enginefake.ImageID
 )
 
-const planted = "PLANTED-SECRET-VALUE"
-
-var versionPrefix = regexp.MustCompile(`^/v[0-9.]+`)
-
-// fakeEngine speaks enough of the Docker API for the agent's calls.
-type fakeEngine struct {
-	mu        sync.Mutex
-	down      bool
-	id        string
-	changes   []string
-	pull      string
-	pullAuth  string
-	images    int
-	following chan struct{} // closed when a followed log stream is abandoned
-	rootless  bool
-	uid       uint32
-	noUser    bool // the uidmap has no entry for container ID 0
-	hung      bool // the engine accepts requests and never answers
-}
-
-func (f *fakeEngine) set(change func(*fakeEngine)) {
-	f.mu.Lock()
-	defer f.mu.Unlock()
-	change(f)
-}
-
-func (f *fakeEngine) ServeHTTP(w http.ResponseWriter, r *http.Request) {
-	f.mu.Lock()
-	down, id, images, pull := f.down, f.id, f.images, f.pull
-	rootless, uid, noUser := f.rootless, f.uid, f.noUser
-	hung := f.hung
-	f.mu.Unlock()
-	if hung {
-		<-r.Context().Done()
-		return
-	}
-	if down {
-		if connection, _, err := w.(http.Hijacker).Hijack(); err == nil {
-			connection.Close()
-		}
-		return
-	}
-	path := versionPrefix.ReplaceAllString(r.URL.Path, "")
-	reply := func(v any) {
-		w.Header().Set("Content-Type", "application/json")
-		_ = json.NewEncoder(w).Encode(v)
-	}
-	missing := func() {
-		w.WriteHeader(http.StatusNotFound)
-		reply(map[string]string{"message": "no such thing " + planted})
-	}
-	labels := map[string]string{}
-	if strings.Contains(path, managedID) {
-		labels = map[string]string{"dill.managed": "true", "dill.stack": "app", "dill.service": "web"}
-	}
-	switch {
-	case path == "/_ping":
-		w.Header().Set("Api-Version", "1.47")
-	case path == "/info":
-		reply(map[string]any{"ID": id, "Name": "nas", "OperatingSystem": "Debian 13", "OSVersion": "13", "Architecture": "x86_64", "NCPU": 4, "MemTotal": 8 << 30, "DockerRootDir": "/var/lib/docker"})
-	case path == "/libpod/info":
-		zero := 0
-		if noUser {
-			zero = 2
-		}
-		reply(map[string]any{"store": map[string]any{"graphRoot": "/var/lib/containers/storage"}, "host": map[string]any{
-			"security":   map[string]any{"rootless": rootless},
-			"idMappings": map[string]any{"uidmap": []map[string]any{{"container_id": 1, "host_id": 100000}, {"container_id": zero, "host_id": uid}}}}})
-	case path == "/version":
-		reply(map[string]any{"Version": "29.0.0"})
-	case path == "/containers/json":
-		reply([]map[string]any{{"Id": containerID, "Names": []string{"/web"}, "Image": "nginx", "ImageID": imageID, "State": "running", "Status": "Up 1 second", "Created": 1700000000, "Labels": map[string]string{"app": "x"}}})
-	case strings.HasSuffix(path, "/logs"):
-		frame := func(text string) {
-			header := make([]byte, 8)
-			header[0] = 1
-			binary.BigEndian.PutUint32(header[4:], uint32(len(text)))
-			_, _ = w.Write(append(header, text...))
-			w.(http.Flusher).Flush()
-		}
-		frame("hello\n")
-		if r.URL.Query().Get("follow") == "1" {
-			<-r.Context().Done()
-			close(f.following)
-		}
-	case strings.HasSuffix(path, "/stats"):
-		reply(map[string]any{"read": "2026-01-02T03:04:05Z",
-			"cpu_stats":    map[string]any{"cpu_usage": map[string]any{"total_usage": 200}, "system_cpu_usage": 2000, "online_cpus": 4},
-			"precpu_stats": map[string]any{"cpu_usage": map[string]any{"total_usage": 100}, "system_cpu_usage": 1000},
-			"memory_stats": map[string]any{"usage": 1024, "limit": 4096},
-			"networks":     map[string]any{"eth0": map[string]any{"rx_bytes": 5, "tx_bytes": 7}}})
-	case strings.HasSuffix(path, "/json") && strings.HasPrefix(path, "/containers/"):
-		asked := strings.TrimSuffix(strings.TrimPrefix(path, "/containers/"), "/json")
-		if asked != containerID && asked != managedID {
-			missing()
-			return
-		}
-		reply(map[string]any{"Id": asked, "Name": "/web", "Image": imageID, "Created": "2026-01-02T03:04:05Z", "RestartCount": 3,
-			"Path": "nginx", "Args": []string{"-g", "daemon off;"},
-			"State":           map[string]any{"Status": "running", "Running": true},
-			"Config":          map[string]any{"Image": "nginx", "Labels": labels, "Env": []string{"TOKEN=" + planted, "A=" + planted + "=more", "BARE", "TOKEN=again"}},
-			"NetworkSettings": map[string]any{"Ports": map[string]any{}, "Networks": map[string]any{}},
-			"Mounts":          []any{}})
-	case strings.HasPrefix(path, "/containers/") && r.Method == http.MethodPost:
-		f.set(func(f *fakeEngine) { f.changes = append(f.changes, path[strings.LastIndex(path, "/")+1:]) })
-		w.WriteHeader(http.StatusNoContent)
-	case path == "/images/json":
-		list := make([]map[string]any, max(images, 1))
-		for i := range list {
-			list[i] = map[string]any{"Id": imageID, "RepoTags": []string{"<none>:<none>", "nginx:" + strings.Repeat("t", 100)}, "Size": 10, "Created": 1700000000}
-		}
-		reply(list)
-	case path == "/images/create":
-		f.set(func(f *fakeEngine) { f.pullAuth = r.Header.Get("X-Registry-Auth") })
-		_, _ = io.WriteString(w, pull)
-	case path == "/images/"+imageID && r.Method == http.MethodDelete:
-		w.WriteHeader(http.StatusConflict)
-		reply(map[string]string{"message": "in use " + planted})
-	case path == "/networks":
-		reply([]map[string]any{{"Id": "n1", "Name": "bridge", "Driver": "bridge", "Scope": "local"}})
-	case path == "/volumes":
-		w.WriteHeader(http.StatusInternalServerError)
-		reply(map[string]string{"message": planted})
-	default:
-		missing()
-	}
-}
+const planted = enginefake.Planted
 
 // connect serves a Service on the fake engine over a real gRPC connection.
-func connect(t *testing.T, adjust ...func(*Service)) (agentapi.HostServiceClient, *fakeEngine, *Service) {
+func connect(t *testing.T, adjust ...func(*Service)) (agentapi.HostServiceClient, *enginefake.Engine, *Service) {
 	t.Helper()
-	fake := &fakeEngine{id: "ENGINE-ONE", pull: `{"status":"Pulling"}` + "\r\n" + `{"status":"Done"}` + "\r\n", following: make(chan struct{})}
+	fake := enginefake.New()
 	api := httptest.NewServer(fake)
 	t.Cleanup(api.Close)
 	eng, err := engine.NewDockerEngineWithHost("tcp://" + strings.TrimPrefix(api.URL, "http://"))
@@ -217,7 +88,7 @@ func wantReason(t *testing.T, err error, reason agentapi.Reason) {
 func TestEngineDownAndBack(t *testing.T) {
 	c, fake, _ := connect(t)
 	ctx := t.Context()
-	fake.set(func(f *fakeEngine) { f.down = true })
+	fake.Set(func(f *enginefake.Engine) { f.Down = true })
 	described, err := c.Describe(ctx, &agentapi.DescribeRequest{})
 	if err != nil || described.GetEngine() != nil || described.GetHost().GetHostname() != "" || described.GetHost().CpuCount != nil {
 		t.Fatalf("down: %v %v", described, err)
@@ -236,7 +107,7 @@ func TestEngineDownAndBack(t *testing.T) {
 	_, err = c.ChangeContainerState(ctx, &agentapi.ChangeContainerStateRequest{ContainerId: containerID, Change: agentapi.ContainerChange_CONTAINER_CHANGE_STOP})
 	wantReason(t, err, agentapi.ReasonEngineUnavailable)
 
-	fake.set(func(f *fakeEngine) { f.down = false })
+	fake.Set(func(f *enginefake.Engine) { f.Down = false })
 	described, err = c.Describe(ctx, &agentapi.DescribeRequest{})
 	if err != nil || described.GetEngine().GetId() != "docker:ENGINE-ONE" || described.GetEngine().GetVersion() != "29.0.0" ||
 		described.GetHost().GetHostname() != "nas" || described.GetHost().GetOperatingSystem() != "Debian 13" || described.GetHost().GetCpuCount() != 4 {
@@ -253,7 +124,7 @@ func TestEngineDownAndBack(t *testing.T) {
 // that long to be reported.
 func TestHungEngineIsStillDescribed(t *testing.T) {
 	c, fake, _ := connect(t)
-	fake.set(func(f *fakeEngine) { f.hung = true })
+	fake.Set(func(f *enginefake.Engine) { f.Hung = true })
 	ctx, cancel := context.WithTimeout(t.Context(), 8*time.Second)
 	defer cancel()
 	described, err := c.Describe(ctx, &agentapi.DescribeRequest{})
@@ -268,13 +139,13 @@ func TestReplacedEngineHasANewID(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	fake.set(func(f *fakeEngine) { f.id = "ENGINE-TWO" })
+	fake.Set(func(f *enginefake.Engine) { f.ID = "ENGINE-TWO" })
 	second, err := c.ListContainers(t.Context(), &agentapi.ListContainersRequest{})
 	if err != nil || first.EngineId == second.EngineId || second.EngineId != "docker:ENGINE-TWO" {
 		t.Fatal(first.EngineId, second.GetEngineId(), err)
 	}
 	// An engine that reports no ID is unavailable, never given a made-up one.
-	fake.set(func(f *fakeEngine) { f.id = "" })
+	fake.Set(func(f *enginefake.Engine) { f.ID = "" })
 	_, err = c.ListContainers(t.Context(), &agentapi.ListContainersRequest{})
 	wantReason(t, err, agentapi.ReasonEngineUnavailable)
 }
@@ -310,7 +181,7 @@ func TestEngineIdentityGoldenValues(t *testing.T) {
 func TestPodmanEngineID(t *testing.T) {
 	c, fake, _ := connect(t, func(s *Service) { s.Kind = agentapi.EngineKind_ENGINE_KIND_PODMAN })
 	id := func(rootless bool, uid uint32) string {
-		fake.set(func(f *fakeEngine) { f.rootless, f.uid, f.id = rootless, uid, "random-"+time.Now().String() })
+		fake.Set(func(f *enginefake.Engine) { f.Rootless, f.UID, f.ID = rootless, uid, "random-"+time.Now().String() })
 		described, err := c.Describe(t.Context(), &agentapi.DescribeRequest{})
 		if err != nil {
 			t.Fatal(err)
@@ -329,7 +200,7 @@ func TestPodmanEngineID(t *testing.T) {
 		t.Fatal("rootless", got, want)
 	}
 	// Without its user a rootless engine is unavailable, never taken as uid 0.
-	fake.set(func(f *fakeEngine) { f.noUser = true })
+	fake.Set(func(f *enginefake.Engine) { f.NoUser = true })
 	if got := id(true, 1000); got != "" {
 		t.Fatal("guessed a user", got)
 	}
@@ -386,7 +257,7 @@ func TestLimits(t *testing.T) {
 		wantReason(t, err, agentapi.ReasonInvalidArgument)
 	}
 	// Each image carries over 160 bytes, so this is past the message limit.
-	fake.set(func(f *fakeEngine) { f.images = agentapi.MaxMessageBytes / 160 })
+	fake.Set(func(f *enginefake.Engine) { f.Images = agentapi.MaxMessageBytes / 160 })
 	_, err := c.ListImages(t.Context(), &agentapi.ListImagesRequest{})
 	wantReason(t, err, agentapi.ReasonLimitExceeded)
 	for range maxLogStreams {
@@ -412,7 +283,7 @@ func TestCancelledLogStreamStops(t *testing.T) {
 	}
 	cancel()
 	select {
-	case <-fake.following:
+	case <-fake.Following:
 	case <-time.After(5 * time.Second):
 		t.Fatal("the engine's log stream was not closed")
 	}
@@ -480,7 +351,7 @@ func TestHostMetricsAreSharedAndStopWithTheLastStream(t *testing.T) {
 	if sample, err = first.Recv(); err != nil || sample.GetCpuUsedRatio() != 0.75 {
 		t.Fatalf("second sample: %v %v", sample, err)
 	}
-	fake.set(func(f *fakeEngine) { f.down = true })
+	fake.Set(func(f *enginefake.Engine) { f.Down = true })
 	stopFirst()
 	for {
 		if sample, err = second.Recv(); err != nil {
@@ -506,8 +377,8 @@ func TestStartAndRestartLeaveDillContainersAlone(t *testing.T) {
 	for _, what := range []agentapi.ContainerChange{agentapi.ContainerChange_CONTAINER_CHANGE_START, agentapi.ContainerChange_CONTAINER_CHANGE_RESTART} {
 		wantReason(t, change(managedID, what), agentapi.ReasonUnsupported)
 	}
-	if len(fake.changes) != 0 {
-		t.Fatal("changed a Dill container", fake.changes)
+	if len(fake.Changes) != 0 {
+		t.Fatal("changed a Dill container", fake.Changes)
 	}
 	for _, step := range []struct {
 		id   string
@@ -521,8 +392,8 @@ func TestStartAndRestartLeaveDillContainersAlone(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	if strings.Join(fake.changes, ",") != "stop,start,restart" {
-		t.Fatal(fake.changes)
+	if strings.Join(fake.Changes, ",") != "stop,start,restart" {
+		t.Fatal(fake.Changes)
 	}
 	wantReason(t, change(containerID, 0), agentapi.ReasonInvalidArgument)
 	service.changing.Store(containerID, struct{}{})
@@ -558,11 +429,11 @@ func TestPull(t *testing.T) {
 	if progress, err = pull(&agentapi.PullImageRequest{Reference: "registry.example.com/app:1", Credentials: credentials}); err != nil || strings.Contains(progress, planted) {
 		t.Fatal(progress, err)
 	}
-	if auth, _ := base64.URLEncoding.DecodeString(fake.pullAuth); !strings.Contains(string(auth), planted) {
+	if auth, _ := base64.URLEncoding.DecodeString(fake.PullAuth); !strings.Contains(string(auth), planted) {
 		t.Fatal("credentials did not reach the engine")
 	}
-	fake.set(func(f *fakeEngine) {
-		f.pull = `{"status":"Pulling"}` + "\n" + `{"errorDetail":{"message":"` + planted + `"},"error":"` + planted + `"}`
+	fake.Set(func(f *enginefake.Engine) {
+		f.Pull = `{"status":"Pulling"}` + "\n" + `{"errorDetail":{"message":"` + planted + `"},"error":"` + planted + `"}`
 	})
 	progress, err = pull(&agentapi.PullImageRequest{Reference: "nginx"})
 	wantReason(t, err, agentapi.ReasonInternal)
@@ -610,8 +481,8 @@ func TestTheAgentDoesNotStopItself(t *testing.T) {
 		_, err := c.ChangeContainerState(t.Context(), &agentapi.ChangeContainerStateRequest{ContainerId: containerID, Change: what})
 		wantReason(t, err, agentapi.ReasonUnsupported)
 	}
-	if len(fake.changes) != 0 {
-		t.Fatal(fake.changes)
+	if len(fake.Changes) != 0 {
+		t.Fatal(fake.Changes)
 	}
 }
 

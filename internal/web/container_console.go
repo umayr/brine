@@ -36,7 +36,7 @@ func (h *Handler) EnableLocalConsole(origin string) {
 	if err != nil || u.Host == "" || h.engine != "docker" || h.auth == nil || !h.auth.Enabled() || h.agent == nil {
 		return
 	}
-	if _, ok := h.agent.Engine().(engine.ContainerConsoleOpener); !ok {
+	if !engine.Offers[engine.ContainerConsoleOpener](h.agent.Engine()) {
 		return
 	}
 	ctx, cancel := context.WithCancel(context.Background())

@@ -13,7 +13,8 @@ import (
 
 func (h *Handler) imageList(w http.ResponseWriter, r *http.Request) {
 	h.render(w, r, "images/index.html", &imageListData{
-		pageData: pageData{Page: "images"},
+		pageData:            pageData{Page: "images"},
+		RegistryCredentials: h.agent != nil && engine.Offers[engine.RegistryCredentialPuller](h.agent.Engine()),
 	})
 }
 

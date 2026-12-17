@@ -127,4 +127,6 @@ type containerDetailData struct {
 
 type imageListData struct {
 	pageData
+	// RegistryCredentials is whether the engine can pull with them.
+	RegistryCredentials bool
 }
