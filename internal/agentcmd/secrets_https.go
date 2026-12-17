@@ -1,7 +1,7 @@
 package agentcmd
 
-// The secrets routes write and remove managed secret files in process, and ask
-// Dill what a staged project needs and whether its files are usable. A value is never logged, journaled or
+// The secrets routes write, remove and check secret files in process, and ask
+// Dill what a staged project needs. A value is never logged, journaled or
 // repeated in a response.
 
 import (
@@ -26,21 +26,19 @@ const (
 	secretsRequirementsPath = "/v1/secrets/requirements"
 	secretsStatusPath       = "/v1/secrets/status"
 
+	secretsStatusLimit = 256
+
 	// Room for a 64 KiB value in base64 with its JSON envelope.
 	secretsBodyLimit = 96 << 10
 )
-
-type secretsReport func(ctx context.Context, path, stack string) ([]byte, error)
 
 type secretsEndpoint struct {
 	root   secretfiles.Root
 	stages verifiedStage
 	// requirements returns the JSON of `dill secrets requirements`, or the
 	// secretfiles.Error it refused with.
-	requirements secretsReport
-	// status is the same for `dill secrets status`, without the paths.
-	status secretsReport
-	slot   chan struct{}
+	requirements func(ctx context.Context, path, stack string) ([]byte, error)
+	slot         chan struct{}
 }
 
 func (h *secretsEndpoint) ServeHTTP(w http.ResponseWriter, r *http.Request) {
@@ -50,9 +48,9 @@ func (h *secretsEndpoint) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	case secretsRemovePath:
 		h.remove(w, r)
 	case secretsRequirementsPath:
-		h.serveReport(w, r, h.requirements)
+		h.serveRequirements(w, r)
 	case secretsStatusPath:
-		h.serveReport(w, r, h.status)
+		h.status(w, r)
 	default:
 		http.NotFound(w, r)
 	}
@@ -129,12 +127,7 @@ func (h *secretsEndpoint) write(w http.ResponseWriter, r *http.Request) {
 		secretsRefuse(w, secretfiles.InvalidRequest)
 		return
 	}
-	switch mode {
-	case "0400":
-		grant.Mode = 0400
-	case "0440":
-		grant.Mode = 0440
-	}
+	grant.Mode = secretMode(mode)
 	value, err := base64.StdEncoding.Strict().DecodeString(encoded)
 	defer clear(value)
 	if err != nil {
@@ -167,8 +160,78 @@ func (h *secretsEndpoint) remove(w http.ResponseWriter, r *http.Request) {
 	}
 }
 
-// serveReport answers a question about a verified staged snapshot.
-func (h *secretsEndpoint) serveReport(w http.ResponseWriter, r *http.Request, report secretsReport) {
+// status checks the files of the grants the caller names. It evaluates
+// nothing, so it also answers for operations that have no staged source.
+func (h *secretsEndpoint) status(w http.ResponseWriter, r *http.Request) {
+	type entry struct {
+		Name    string `json:"name"`
+		UID     *int64 `json:"uid"`
+		GID     *int64 `json:"gid"`
+		Mode    string `json:"mode"`
+		Managed bool   `json:"managed"`
+		Status  string `json:"status"`
+	}
+	var stack string
+	var raw []json.RawMessage
+	fields, ok := secretsFields(w, r, "stack", "secrets")
+	if !ok || !decodeFields(fields, map[string]any{"stack": &stack, "secrets": &raw}) || len(raw) > secretsStatusLimit || !validSecretStack(h.root, stack) {
+		secretsRefuse(w, secretfiles.InvalidRequest)
+		return
+	}
+	entries := make([]entry, len(raw))
+	seen := map[string]bool{}
+	for i, item := range raw {
+		var requested struct {
+			Name string `json:"name"`
+			UID  *int64 `json:"uid"`
+			GID  *int64 `json:"gid"`
+			Mode string `json:"mode"`
+		}
+		dec := json.NewDecoder(bytes.NewReader(item))
+		dec.DisallowUnknownFields()
+		if dec.Decode(&requested) != nil || requested.UID == nil || requested.GID == nil || seen[requested.Name] {
+			secretsRefuse(w, secretfiles.InvalidRequest)
+			return
+		}
+		seen[requested.Name] = true
+		grant := secretfiles.Grant{UID: *requested.UID, GID: *requested.GID, Mode: secretMode(requested.Mode)}
+		// Inspect validates the names and the grant.
+		managed, err := h.root.Inspect(stack, requested.Name, grant)
+		status := "present"
+		if err != nil {
+			var reason secretfiles.Error
+			if !errors.As(err, &reason) {
+				reason = secretfiles.Unavailable
+			}
+			if reason == secretfiles.InvalidRequest {
+				secretsRefuse(w, reason)
+				return
+			}
+			status = string(reason)
+		}
+		entries[i] = entry{requested.Name, requested.UID, requested.GID, requested.Mode, managed, status}
+	}
+	w.Header().Set("Content-Type", "application/json")
+	_ = json.NewEncoder(w).Encode(map[string]any{"contract": secretfiles.Contract, "secrets": entries})
+}
+
+func validSecretStack(root secretfiles.Root, stack string) bool {
+	_, err := root.Path(stack, "a")
+	return err == nil
+}
+
+// secretMode is zero, which no grant allows, for anything but the two modes.
+func secretMode(mode string) int64 {
+	switch mode {
+	case "0400":
+		return 0400
+	case "0440":
+		return 0440
+	}
+	return 0
+}
+
+func (h *secretsEndpoint) serveRequirements(w http.ResponseWriter, r *http.Request) {
 	fields, ok := deploymentFields(w, r, "stack", "stageId", "manifestSha256")
 	if !ok || !validApplyID(fields["stageId"]) || !preflight.ValidDigest("sha256:"+fields["manifestSha256"]) || !validDeployStack(fields["stack"]) {
 		secretsRefuse(w, secretfiles.InvalidRequest)
@@ -186,7 +249,7 @@ func (h *secretsEndpoint) serveReport(w http.ResponseWriter, r *http.Request, re
 	var result []byte
 	err := h.stages.WithVerifiedEntrypoint(ctx, fields["stageId"], fields["manifestSha256"], func(path string) error {
 		var err error
-		result, err = report(ctx, path, fields["stack"])
+		result, err = h.requirements(ctx, path, fields["stack"])
 		return err
 	})
 	if err != nil || ctx.Err() != nil {
@@ -197,22 +260,8 @@ func (h *secretsEndpoint) serveReport(w http.ResponseWriter, r *http.Request, re
 	_, _ = w.Write(result)
 }
 
-// secretEntry is one secret in a report. Managed and Status are only set by
-// `dill secrets status`, whose Path is read and not passed on.
-type secretEntry struct {
-	Name    string `json:"name"`
-	UID     int64  `json:"uid"`
-	GID     int64  `json:"gid"`
-	Mode    string `json:"mode"`
-	Path    string `json:"path,omitempty"`
-	Managed *bool  `json:"managed,omitempty"`
-	Status  string `json:"status,omitempty"`
-}
-
-// cliSecretReport runs `dill secrets requirements` or `status` on a staged
-// project.
-func cliSecretReport(command, executable, pkl string, envs *stackEnvs) secretsReport {
-	// Neither computes a digest, so their evaluation gets no key.
+func cliSecretRequirements(executable, pkl string, envs *stackEnvs) func(context.Context, string, string) ([]byte, error) {
+	// Listing requirements computes no digest, so its evaluation gets no key.
 	var keyless stackEnvs
 	if envs != nil {
 		keyless = *envs
@@ -223,7 +272,7 @@ func cliSecretReport(command, executable, pkl string, envs *stackEnvs) secretsRe
 		if err != nil {
 			return nil, secretfiles.Unavailable
 		}
-		cmd := exec.CommandContext(ctx, executable, "secrets", command, "-f", path, "-p", stack)
+		cmd := exec.CommandContext(ctx, executable, "secrets", "requirements", "-f", path, "-p", stack)
 		cmd.Dir = filepath.Dir(path)
 		cmd.Env = env
 		cmd.WaitDelay = 2 * time.Second
@@ -231,12 +280,11 @@ func cliSecretReport(command, executable, pkl string, envs *stackEnvs) secretsRe
 		cmd.Stdout = &out
 		cmd.Stderr = io.Discard
 		runErr := cmd.Run()
-		type reply struct {
-			Contract string            `json:"contract"`
-			Secrets  *[]secretEntry    `json:"secrets,omitempty"`
-			Error    secretfiles.Error `json:"error,omitempty"`
+		var result struct {
+			Contract string             `json:"contract"`
+			Secrets  *[]json.RawMessage `json:"secrets"`
+			Error    secretfiles.Error  `json:"error"`
 		}
-		var result reply
 		dec := json.NewDecoder(bytes.NewReader(out.buf.Bytes()))
 		dec.DisallowUnknownFields()
 		if dec.Decode(&result) != nil || dec.Decode(new(any)) != io.EOF || result.Contract != secretfiles.Contract {
@@ -248,13 +296,6 @@ func cliSecretReport(command, executable, pkl string, envs *stackEnvs) secretsRe
 		if runErr != nil || result.Error != "" || result.Secrets == nil {
 			return nil, secretfiles.Unavailable
 		}
-		for i := range *result.Secrets {
-			(*result.Secrets)[i].Path = ""
-		}
-		body, err := json.Marshal(result)
-		if err != nil {
-			return nil, secretfiles.Unavailable
-		}
-		return append(body, '\n'), nil
+		return out.buf.Bytes(), nil
 	}
 }

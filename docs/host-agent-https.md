@@ -140,11 +140,11 @@ Every route takes `Content-Type: application/json` and only the deploy bearer. A
 | `POST /v1/secrets/write` | `stack`, `name`, `uid`, `gid` (numbers), `mode` (`"0400"` or `"0440"`), `value` (base64, 1 to 65536 decoded bytes); at most 96 KiB | `{"status":"written"}` |
 | `POST /v1/secrets/remove` | `stack`, `name` | `{"status":"removed"}` or `{"status":"absent"}` |
 | `POST /v1/secrets/requirements` | `stack`, `stageId`, `manifestSha256` | the JSON of `dill secrets requirements` for the verified staged snapshot |
-| `POST /v1/secrets/status` | `stack`, `stageId`, `manifestSha256` | `{"contract":"dill.secrets/1","secrets":[{"name","uid","gid","mode","managed","status"}]}` for that snapshot: `status` is `present`, or why the file cannot be used ([reasons](secrets.md#a-valid-file)). No paths, no values |
+| `POST /v1/secrets/status` | `stack`, `secrets`: up to 256 objects with exactly `name`, `uid`, `gid` and `mode`, names unique | `{"contract":"dill.secrets/1","secrets":[{"name","uid","gid","mode","managed","status"}]}`, in request order: `status` is `present`, or why the file cannot be used ([reasons](secrets.md#a-valid-file)). No paths, no values |
 
 A refusal is `{"error":...}`: `409` `external` (a file Dill did not write is never overwritten or removed), `400` `invalid_request`, or `503` `unavailable`. Values are not logged, journaled or returned.
 
-Remote preview and deployment failures do not name the secret at fault. Ask `/v1/secrets/status` after one. It reads the files at the time of the request, so it can differ from what the failed attempt saw.
+Remote preview and deployment failures do not name the secret at fault. Ask `/v1/secrets/status` after one, with the grants from `/v1/secrets/requirements`; keep them to ask after a start or restart, which stages nothing. It evaluates no project and reads the files at the time of the request, so it can differ from what the failed attempt saw.
 
 ### Running under systemd
 

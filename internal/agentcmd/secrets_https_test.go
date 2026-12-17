@@ -165,7 +165,7 @@ func TestCLISecretRequirements(t *testing.T) {
 		if err := os.WriteFile(exe, []byte("#!/bin/sh\n"+script+"\n"), 0o700); err != nil {
 			t.Fatal(err)
 		}
-		return cliSecretReport("requirements", exe, "/pkl", envs)(context.Background(), filepath.Join(dir, "compose.pkl"), "app")
+		return cliSecretRequirements(exe, "/pkl", envs)(context.Background(), filepath.Join(dir, "compose.pkl"), "app")
 	}
 	const good = `{"contract":"dill.secrets/1","secrets":[{"name":"db","uid":0,"gid":0,"mode":"0400"}]}`
 	envs := &stackEnvs{digestKey: "k", secretsDir: "/run/dill/secrets"}
@@ -232,47 +232,64 @@ func TestSecretsGrantNeedsADeployingGrant(t *testing.T) {
 	}
 }
 
-func TestSecretsStatusRoute(t *testing.T) {
-	calls := ""
-	report := func(name string) secretsReport {
-		return func(_ context.Context, p, stack string) ([]byte, error) {
-			calls += name + " " + p + " " + stack
-			return []byte(`{"contract":"dill.secrets/1","secrets":[]}`), nil
-		}
+func TestSecretsStatus(t *testing.T) {
+	// No requirements function, stage or free slot: status needs none of them.
+	e := &secretsEndpoint{}
+	do, base := secretsFixture(t, e, httpsDeployGrants{"secrets": true})
+	e.slot <- struct{}{}
+	grant := func(name string) string {
+		return fmt.Sprintf(`{"name":%q,"uid":%d,"gid":%d,"mode":"0400"}`, name, os.Geteuid(), os.Getegid())
 	}
-	e := &secretsEndpoint{
-		stages:       stageGate(func(_ context.Context, _, _ string, use func(string) error) error { return use("/stage/compose.pkl") }),
-		requirements: report("requirements"),
-		status:       report("status"),
+	body := func(entries ...string) string {
+		return `{"stack":"app","secrets":[` + strings.Join(entries, ",") + `]}`
 	}
-	do, _ := secretsFixture(t, e, httpsDeployGrants{"secrets": true})
-	body := fmt.Sprintf(`{"stack":"app","stageId":%q,"manifestSha256":%q}`, strings.Repeat("1", 32), strings.Repeat("a", 64))
-	if code, _ := do("deploy", secretsStatusPath, body); code != 200 || calls != "status /stage/compose.pkl app" {
-		t.Fatal(code, calls)
+	if code, _ := do("deploy", secretsWritePath, writeBody(secretSentinel)); code != 200 {
+		t.Fatal(code)
 	}
-	if code, got := do("deploy", secretsStatusPath, `{"stack":"app"}`); code != 400 || got != `{"error":"invalid_request"}` {
-		t.Fatal(code, got)
-	}
-}
-
-func TestCLISecretStatusDropsPaths(t *testing.T) {
-	dir := t.TempDir()
-	exe := filepath.Join(dir, "dill")
-	run := func(script string) (string, error) {
-		if err := os.WriteFile(exe, []byte("#!/bin/sh\n"+script), 0700); err != nil {
+	for name, mode := range map[string]os.FileMode{"loose": 0444, "open": 0666} {
+		path := filepath.Join(base, "app", name)
+		if err := os.WriteFile(path, []byte(secretSentinel), 0400); err != nil {
 			t.Fatal(err)
 		}
-		out, err := cliSecretReport("status", exe, "/pkl", &stackEnvs{secretsDir: "/srv/secrets"})(context.Background(), filepath.Join(dir, "compose.pkl"), "app")
-		return strings.TrimSpace(string(out)), err
+		if err := os.Chmod(path, mode); err != nil {
+			t.Fatal(err)
+		}
 	}
-	got, err := run(`[ "$2" = status ] && [ "$DILL_SECRETS_DIR" = /srv/secrets ] || exit 9
-echo '{"contract":"dill.secrets/1","secrets":[{"name":"db","uid":0,"gid":0,"mode":"0400","path":"/srv/secrets/app/db","managed":false,"status":"missing"}]}'
-`)
-	if want := `{"contract":"dill.secrets/1","secrets":[{"name":"db","uid":0,"gid":0,"mode":"0400","managed":false,"status":"missing"}]}`; err != nil || got != want {
-		t.Fatal(got, err)
+	if err := os.Symlink("db", filepath.Join(base, "app", "link")); err != nil {
+		t.Fatal(err)
 	}
-	if got, err := run(`echo '{"contract":"dill.secrets/1","secrets":[{"name":"db","value":"x"}]}'
-`); got != "" || !errors.Is(err, secretfiles.Unavailable) {
-		t.Fatal("unknown field passed on", got, err)
+	// The fixture rejects any reply that holds the value.
+	code, got := do("deploy", secretsStatusPath, body(grant("db"), grant("gone"), grant("loose"), grant("open"), grant("link")))
+	row := func(name string, managed bool, status string) string {
+		return fmt.Sprintf(`{"name":%q,"uid":%d,"gid":%d,"mode":"0400","managed":%t,"status":%q}`, name, os.Geteuid(), os.Getegid(), managed, status)
+	}
+	want := `{"contract":"dill.secrets/1","secrets":[` + strings.Join([]string{row("db", true, "present"), row("gone", false, "missing"), row("loose", false, "mode_mismatch"), row("open", false, "unsafe_mode"), row("link", false, "symlink")}, ",") + `]}`
+	if code != 200 || got != want {
+		t.Fatal(code, got)
+	}
+	if code, got := do("deploy", secretsStatusPath, body()); code != 200 || got != `{"contract":"dill.secrets/1","secrets":[]}` {
+		t.Fatal(code, got)
+	}
+	many := make([]string, secretsStatusLimit+1)
+	for i := range many {
+		many[i] = grant(fmt.Sprintf("s%d", i))
+	}
+	if code, _ := do("deploy", secretsStatusPath, body(many[:secretsStatusLimit]...)); code != 200 {
+		t.Fatal("limit refused", code)
+	}
+	for name, bad := range map[string]string{
+		"too many":    body(many...),
+		"duplicate":   body(grant("db"), grant("db")),
+		"name":        body(grant("../db")),
+		"stack":       `{"stack":"../app","secrets":[]}`,
+		"mode":        body(`{"name":"db","uid":0,"gid":0,"mode":"0644"}`),
+		"missing uid": body(`{"name":"db","gid":0,"mode":"0400"}`),
+		"extra field": body(`{"name":"db","uid":0,"gid":0,"mode":"0400","value":"x"}`),
+		"not a list":  `{"stack":"app","secrets":{}}`,
+		"staged form": `{"stack":"app","stageId":"x","manifestSha256":"y"}`,
+	} {
+		if code, got := do("deploy", secretsStatusPath, bad); code != 400 || got != `{"error":"invalid_request"}` {
+			t.Fatal(name, code, got)
+		}
 	}
 }
