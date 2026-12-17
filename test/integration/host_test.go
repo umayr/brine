@@ -313,6 +313,56 @@ func TestHostPlanUp(t *testing.T) {
 	agrees(pruning)
 	agrees(request())
 
+	// A declared secret nobody is granted plans without config.name, as up does.
+	write("ungranted.pkl", "amends \"main.pkl\"\nconfig { secrets { new { name = \"db\" } } }\n")
+	ungranted := request()
+	ungranted.Recipe.Entrypoint = "ungranted.pkl"
+	expect(plan(ungranted), "old:keep", "web:start")
+	ungranted.Stack = "Media_2"
+	expect(plan(ungranted), "web:create")
+
+	// A crash-looping service moves between states by itself: the same plan,
+	// with the same digest, while it does. A change to it is one too.
+	write("loop.pkl", "amends \"main.pkl\"\nconfig { services { [\"loop\"] { image = \""+image+"\"; pullPolicy = \"missing\"; command = List(\"sh\", \"-c\", \"sleep 1; exit 1\"); restart = \"always\" } } }\n")
+	write("mended.pkl", "amends \"loop.pkl\"\nconfig { services { [\"loop\"] { command = List(\"sleep\", \"300\") } } }\n")
+	looping := request()
+	looping.Recipe.Entrypoint = "loop.pkl"
+	start := exec.CommandContext(ctx, bin, "--engine", env.engine, "-p", stack, "-f", filepath.Join(root, "loop.pkl"), "up")
+	start.Env = append(os.Environ(), "VALUE="+value, "DILL_PKL_PATH="+pkl)
+	if out, err := start.CombinedOutput(); err != nil {
+		t.Fatal(err, string(out))
+	}
+	mended := request()
+	mended.Recipe.Entrypoint = "mended.pkl"
+	for _, r := range []host.Request{looping, mended} {
+		seen := map[string]int{}
+		for range 150 {
+			p := plan(r)
+			verb := ""
+			for _, c := range p.Changes {
+				if c.Resource.Service == "loop" {
+					verb = string(c.Verb)
+				}
+			}
+			seen[verb+" "+p.Digest[:8]]++
+			time.Sleep(100 * time.Millisecond)
+		}
+		if len(seen) != 1 {
+			t.Error(r.Recipe.Entrypoint, seen)
+		}
+	}
+	// Another container of the same name and configuration is another review.
+	before := plan(looping).Digest
+	replace := exec.CommandContext(ctx, bin, "--engine", env.engine, "-p", stack, "-f", filepath.Join(root, "loop.pkl"), "up", "--force-recreate", "loop")
+	replace.Env = start.Env
+	if out, err := replace.CombinedOutput(); err != nil {
+		t.Fatal(err, string(out))
+	}
+	if plan(looping).Digest == before {
+		t.Fatal("digest ignored a replaced container")
+	}
+	runEngine(t, env.engine, "rm", "-f", stack+"_loop")
+
 	// Declared and external resources, a dependency that replaces its
 	// dependant, and hooks.
 	outside := stack + "-outside"

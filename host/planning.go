@@ -75,14 +75,20 @@ func (h *Host) prepareUp(ctx context.Context, request Request) (*preparedUp, err
 	}
 	stack := request.Stack
 	declaresFiles := config.HasSecretDeclarations(cfg)
-	if declaresFiles && cfg.Name != "" && cfg.Name != stack {
+	// As with up, only a service that is granted a secret ties the files to
+	// the configuration's own name.
+	granted := false
+	for _, service := range cfg.Services {
+		granted = granted || len(service.Secrets) > 0
+	}
+	if granted && cfg.Name != "" && cfg.Name != stack {
 		return nil, &Error{Reason: ReasonInvalidRequest, Detail: "a recipe with secrets cannot be given another stack name"}
 	}
 	values := knownValues(recipe.Variables, marshal(cfg))
 	if err := config.ValidateContainerNames(cfg.Services, stack); err != nil {
 		return nil, &Error{Reason: ReasonInvalidConfig, Detail: detail(err.Error(), values)}
 	}
-	if declaresFiles && cfg.Name == "" {
+	if granted && cfg.Name == "" {
 		return nil, &Error{Reason: ReasonInvalidConfig, Detail: "config.name is missing: a recipe with secrets must name its stack"}
 	}
 	if err := config.ValidateSecrets(cfg); err != nil {
@@ -158,8 +164,9 @@ func (h *Host) prepareUp(ctx context.Context, request Request) (*preparedUp, err
 		result.Hooks = append(result.Hooks, Hook{Phase: hook.Phase, Job: hook.Job, Services: hook.Services, Manual: hook.Manual})
 	}
 	// Everything a reviewer's answer depends on. The keyed hash keeps the
-	// values in it from being guessed. Kept containers are left out: Apply does
-	// not touch them.
+	// values in it from being guessed. It holds what Plan would do, not the
+	// state a container is in: a crash-looping one moves between states by
+	// itself. Kept containers are left out: Apply does not touch them.
 	review := marshal(struct {
 		Request Request
 		Stack   string
@@ -168,8 +175,8 @@ func (h *Host) prepareUp(ctx context.Context, request Request) (*preparedUp, err
 		Files   any
 		Plan    *core.Plan
 		Live    []liveState
-		Pulls   []Change
-	}{request, stack, engineID, marshal(cfg), files.Mounts, computed, found.live, found.pulls})
+		Changes []Change
+	}{request, stack, engineID, marshal(cfg), files.Mounts, computed, found.live, result.Changes[:len(result.Changes)-len(found.kept)]})
 	if review == nil {
 		return nil, &Error{Reason: ReasonInternal}
 	}
@@ -229,9 +236,11 @@ func (h *Host) unavailableFiles(ctx context.Context, stack string, cfg *config.D
 }
 
 // liveState is what the engine had for one container when the plan was made.
+// Name and Live go into the digest, so nothing that changes when a container
+// restarts may be encoded here or in [orchestrator.LiveConfig].
 type liveState struct {
 	Name  string
-	State string
+	State string `json:"-"` // decides a verb, which the digest does hold
 	Live  *orchestrator.LiveConfig
 }
 
@@ -441,7 +450,7 @@ func changes(cfg *config.DillConfig, stack string, p *plan.Plan, found observed)
 				item.Resource.Service = live[i].Live.SystemLabels["dill.service"]
 			}
 		case plan.KindNoop:
-			if stopped(live[i].State) && !ranToCompletion(cfg, change.Service, live[i].State) {
+			if stopped(live[i]) && !ranToCompletion(cfg, change.Service, live[i].State) {
 				item.Verb = VerbStart
 			}
 		}
@@ -454,7 +463,18 @@ func changes(cfg *config.DillConfig, stack string, p *plan.Plan, found observed)
 	return append(out, found.kept...)
 }
 
-func stopped(state string) bool { return state != "" && state != "running" }
+// stopped reports a container up would start. One the engine is about to
+// restart is not: Docker calls that restarting, and Podman calls it stopped,
+// where one a user stopped ends up exited.
+func stopped(c liveState) bool {
+	switch c.State {
+	case "", "running", "restarting":
+		return false
+	case "stopped":
+		return c.Live == nil || c.Live.RestartPolicy == "" || c.Live.RestartPolicy == "no"
+	}
+	return true
+}
 
 // ranToCompletion reports a one-shot service that up leaves as it is: another
 // waits for it to complete, and it has exited.

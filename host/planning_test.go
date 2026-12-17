@@ -39,16 +39,24 @@ func TestPlanRefusals(t *testing.T) {
 	}
 	amends := "amends \"dill.pkl\"\n"
 	root := project(t, map[string]string{
-		"dill.pkl":    string(contents),
-		"main.pkl":    amends + `config { engine = "docker"; services { ["web"] { image = "busybox" } } }`,
-		"broken.pkl":  amends + `config { name = 1 }`,
-		"secrets.pkl": amends + `config { name = "app"; engine = "docker"; secrets { new { name = "db" } }; services { ["web"] { image = "busybox"; secrets { new { name = "db"; target = "/run/secrets/db" } } } } }`,
+		"dill.pkl":      string(contents),
+		"main.pkl":      amends + `config { engine = "docker"; services { ["web"] { image = "busybox" } } }`,
+		"broken.pkl":    amends + `config { name = 1 }`,
+		"ungranted.pkl": amends + `config { engine = "docker"; secrets { new { name = "db" } }; services { ["web"] { image = "busybox" } } }`,
+		"secrets.pkl":   amends + `config { name = "app"; engine = "docker"; secrets { new { name = "db" } }; services { ["web"] { image = "busybox"; secrets { new { name = "db"; target = "/run/secrets/db" } } } } }`,
 	})
 	recipe := func(file string) *host.Recipe { return &host.Recipe{Root: root, Entrypoint: file} }
 	up := func(change func(*host.Request)) host.Request {
 		r := host.Request{Action: host.Up, Stack: "app", Recipe: recipe("main.pkl")}
 		change(&r)
 		return r
+	}
+	// A declared secret no service is granted ties nothing to the stack's name,
+	// as with up: whatever the fake engine then fails at, it is not a refusal.
+	_, err = h.Plan(ctx, up(func(r *host.Request) { r.Recipe, r.Stack = recipe("ungranted.pkl"), "Media_2" }))
+	var refusal *host.Error
+	if errors.As(err, &refusal) && (refusal.Reason == host.ReasonInvalidConfig || refusal.Reason == host.ReasonInvalidRequest) {
+		t.Fatal(refusal.Reason, refusal.Detail)
 	}
 	for name, test := range map[string]struct {
 		request host.Request

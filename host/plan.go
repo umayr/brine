@@ -74,7 +74,8 @@ type Plan struct {
 	Stack  string
 	Action Action
 	// Digest is passed to Apply. See the package documentation for what it
-	// covers.
+	// covers. It covers every field of the [Request], Timeout included, so
+	// Apply must be sent the identical Request.
 	Digest string
 	// Changes includes resources that are kept, such as the networks and
 	// volumes of a teardown.

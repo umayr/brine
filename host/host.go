@@ -57,7 +57,8 @@ type Host struct {
 // the engine. The caller must call [Host.Close].
 //
 // An engine that cannot be reached or does not say which it is fails with
-// [ReasonEngineUnavailable].
+// [ReasonEngineUnavailable]. That includes one that does not answer within 10
+// seconds, so a program that starts before its engine retries Open itself.
 func Open(ctx context.Context, options Options) (*Host, error) {
 	socket, isUnix := strings.CutPrefix(options.Socket, "unix://")
 	paths := []string{socket, options.StateDir, options.SecretsDir, options.PklPath, options.PklCacheDir}
