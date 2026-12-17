@@ -26,8 +26,15 @@ func (g *Graph) Preflight(ctx context.Context, engine orchestrator.Engine, stack
 	defer cancel()
 
 	// Only an up leaves probes to clean; start and restart change no spec.
-	if slices.ContainsFunc(g.nodes, func(n *node) bool { a := actions[n.name]; return a != ActionStart && a != ActionRestart }) {
-		if err := engine.RemoveProbes(ctx, stackName); err != nil {
+	removeProbes := func() error {
+		if slices.ContainsFunc(g.nodes, func(n *node) bool { a := actions[n.name]; return a != ActionStart && a != ActionRestart }) {
+			return engine.RemoveProbes(ctx, stackName)
+		}
+		return nil
+	}
+	// A caller that journals its first change pulls before it.
+	if g.beforeChange == nil {
+		if err := removeProbes(); err != nil {
 			return err
 		}
 	}
@@ -37,7 +44,7 @@ func (g *Graph) Preflight(ctx context.Context, engine orchestrator.Engine, stack
 		a := actions[n.name]
 		return a != ActionCreate && a != ActionRecreate
 	})
-	if err := resolveImages(ctx, engine, changing, mkSink); err != nil {
+	if err := resolveImages(ctx, engine, changing, mkSink, g.recoverPanics); err != nil {
 		return err
 	}
 	for _, n := range nodes {
@@ -68,6 +75,14 @@ func (g *Graph) Preflight(ctx context.Context, engine orchestrator.Engine, stack
 		}
 	}
 	// Probes come last: every check that does not need a container goes first.
+	if g.beforeChange != nil {
+		if err := g.beforeChange(ctx); err != nil {
+			return err
+		}
+		if err := removeProbes(); err != nil {
+			return err
+		}
+	}
 	if err := probeSpecs(ctx, engine, stackName, changing); err != nil {
 		return err
 	}
@@ -75,12 +90,15 @@ func (g *Graph) Preflight(ctx context.Context, engine orchestrator.Engine, stack
 	return nil
 }
 
-func resolveImages(ctx context.Context, engine orchestrator.Engine, changing []*node, mkSink MakePullSink) error {
+func resolveImages(ctx context.Context, engine orchestrator.Engine, changing []*node, mkSink MakePullSink, recoverPanics bool) error {
 	pulls, pullCtx := errgroup.WithContext(ctx)
 	pulls.SetLimit(maxConcurrentStarts)
 	for _, n := range changing {
 		n := n
-		pulls.Go(func() error {
+		pulls.Go(func() (err error) {
+			if recoverPanics {
+				defer Recover(&err)
+			}
 			if err := maybePull(pullCtx, engine, n.svc, mkSink(n.name)); err != nil {
 				return fmt.Errorf("service %q: %w", n.name, err)
 			}
