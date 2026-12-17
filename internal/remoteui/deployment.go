@@ -24,6 +24,7 @@ import (
 	"github.com/umayr/brine/internal/git"
 	"github.com/umayr/brine/internal/projectreview"
 	"github.com/umayr/brine/internal/projectsnapshot"
+	"github.com/umayr/brine/internal/secretfiles"
 	"github.com/umayr/brine/internal/store"
 	"github.com/umayr/brine/internal/targetregistry"
 )
@@ -50,6 +51,7 @@ type Deployment struct {
 	gitStore         store.RemoteGitStore
 	gitAdmission     deploymentAdmission
 	legacyGuard      func(context.Context, string, func()) error
+	secrets          *secretfiles.Manager
 }
 
 type deploymentReview struct {
@@ -61,6 +63,8 @@ type deploymentReview struct {
 	Attended                                                                  *attendedReview
 	PreparedTarget                                                            string
 	Prepared                                                                  *agentclient.PreparedReview
+	// Secrets holds the reviewed source's secret owners and modes, never values.
+	Secrets []secretfiles.Requirement
 }
 
 const deploymentStatusUnavailable = "Status unavailable. Brine could not verify this request. This does not mean the deployment had no effect. Check the original target and its journal, and inspect the target before taking further action; do not retry based on this result."
@@ -92,6 +96,7 @@ type deploymentPage struct {
 	Attended                       bool
 	Evidence                       string
 	req                            *http.Request
+	secrets                        []secretfiles.Requirement
 }
 
 func NewDeployment(a *auth.Authenticator, registry *targetregistry.Registry, stacks store.StackStore) (*Deployment, error) {
@@ -251,6 +256,12 @@ func (h *Deployment) serveAdmitted(w http.ResponseWriter, r *http.Request, lease
 		}
 		defer releaseRecord.Close()
 		ctx = context.WithValue(ctx, deploymentEnrollmentKey{}, enrollment)
+		if historyRequired {
+			if work, err := h.secretsWork(p.Stack, record.ID); err != nil || work {
+				http.Error(w, "Managed secrets are not supported with attended history; no creation sent", http.StatusConflict)
+				return
+			}
+		}
 		if targetDigest(record) != review.TargetDigest || (!historyRequired && h.deploymentCredentialRevision(ctx, record) != review.CredentialRevision) {
 			http.Error(w, "Target was re-paired; no creation sent", 409)
 			return
@@ -265,6 +276,21 @@ func (h *Deployment) serveAdmitted(w http.ResponseWriter, r *http.Request, lease
 			return
 		}
 		defer c.Close()
+		var required []secretfiles.Requirement
+		if review.Mode != "remove" {
+			required, err = h.prepareSecrets(ctx, record.ID, c, epoch, review.Stack, reviewedRequirements(review.Secrets))
+			if err == nil {
+				if required == nil {
+					required = review.Secrets
+				}
+				err = h.secretsSubmitted(review.Stack, record.ID, p.ID, required)
+			}
+			if err != nil {
+				p.ID, p.Error = "", err.Error()
+				h.render(w, p)
+				return
+			}
+		}
 		intents, ok := h.stacks.(store.ManualDeploymentStore)
 		intent := store.ManualDeploymentIntent{Host: review.Host, Target: review.TargetDigest, Stack: review.Stack, Mode: review.Mode, Request: p.ID, PriorRequest: review.PriorRequestID, Journal: review.Journal, Selection: review.Selection, Stage: review.StageID, Manifest: review.Manifest}
 		if !ok || intents.SaveManualIntent(intent) != nil {
@@ -286,10 +312,21 @@ func (h *Deployment) serveAdmitted(w http.ResponseWriter, r *http.Request, lease
 			}
 		} else if err == nil {
 			p.Status = &status
+			if status.State == "succeeded" {
+				h.secretsSucceeded(review.Stack, record.ID, p.ID)
+			}
+			if status.State == "failed" && review.Mode != "remove" && !refusedWithoutEffects(status) {
+				p.Error = h.secretProblems(ctx, record, review.Stack, review.Secrets, review.StageID, review.Manifest)
+			}
 		} else {
 			p.Error = "Operation not confirmed. Look up this exact request before taking further action. No retry was sent."
 			if err == agentclient.ErrJournalCapacity {
 				p.JournalCapacityLow = true
+			}
+			if review.Mode != "remove" {
+				if problems := h.secretProblems(ctx, record, review.Stack, review.Secrets, review.StageID, review.Manifest); problems != "" {
+					p.Error += " " + problems
+				}
 			}
 		}
 		h.render(w, p)
@@ -353,6 +390,9 @@ func (h *Deployment) serveAdmitted(w http.ResponseWriter, r *http.Request, lease
 				}
 				if err == nil {
 					p.Status = &status
+					if status.State == "succeeded" {
+						h.secretsSucceeded(saved.Stack, record.ID, saved.Request)
+					}
 				}
 			} else {
 				status, err = c.DeploymentStatus(ctx, epoch, p.ID)
@@ -426,9 +466,23 @@ func (h *Deployment) serveAdmitted(w http.ResponseWriter, r *http.Request, lease
 			return
 		}
 		credentialRevision := transferRevision
+		work, err := h.secretsWork(p.Stack, record.ID)
+		if err != nil || (work && h.history != nil) {
+			http.Error(w, "Managed secrets unavailable for this review; no transfer sent", http.StatusConflict)
+			return
+		}
+		if work {
+			release, admitted := h.gitAdmission.try(p.Stack)
+			if !admitted {
+				http.Error(w, "Remote automation busy; review again", http.StatusConflict)
+				return
+			}
+			defer release()
+		}
 		var stager deploymentStager
 		var epoch string
 		var binding attendedBinding
+		var prepare stagePrepare
 		if h.history != nil {
 			c, err := h.history.connection(ctx, record, current.Target.Identity, enrollment)
 			if err != nil {
@@ -445,14 +499,34 @@ func (h *Deployment) serveAdmitted(w http.ResponseWriter, r *http.Request, lease
 			}
 			defer c.Close()
 			stager, epoch = c, e
+			prepare = func(ctx context.Context, stageID, manifest string) (err error) {
+				p.secrets, err = h.prepareStaged(ctx, record, c, e, p.Stack, stageID, manifest)
+				return err
+			}
 		}
 		if prior := intent.PriorDeployment; prior != nil && (!restoreBindingMatches(prior, binding, "") || !h.history.authorizeRestore(ctx, session, current, prior.ObjectID) || !h.history.localRestoreIdle(ctx, binding.scope, current.Stack)) {
 			http.Error(w, "Archived configuration is not authorized for review; no transfer sent", http.StatusConflict)
 			return
 		}
-		stage, manifest, plan, err := h.observePlan(ctx, ExecutionMetadata{Host: record.ID, Target: targetDigest(record), Stack: p.Stack}, stager, epoch, p.Stack, intent.Snapshot)
+		stage, manifest, plan, err := h.observePlan(ctx, ExecutionMetadata{Host: record.ID, Target: targetDigest(record), Stack: p.Stack}, stager, epoch, p.Stack, intent.Snapshot, prepare)
+		var secretsErr *secretfiles.Error
+		if errors.As(err, &secretsErr) {
+			p.ID, p.Error = "", secretsErr.Error()
+			h.render(w, p)
+			return
+		}
 		if err != nil || (h.history == nil && (credentialRevision == "" || h.deploymentCredentialRevision(ctx, record) != credentialRevision)) {
 			p.Error = "Staging or preview could not be confirmed. Inspect the receiver before preparing another transfer. No retry was sent."
+			// A preview refusal carries no code, so this is only a pointer.
+			var problems string
+			if h.history == nil { // managed secrets do not cover attended history
+				problems = h.secretProblems(ctx, record, p.Stack, p.secrets, stage, manifest)
+			}
+			if problems != "" {
+				p.Error += " " + problems
+			} else if len(p.secrets) > 0 {
+				p.Error += " If a secret file on the target is missing or invalid, run `dill secrets status` on the target."
+			}
 			p.ID = ""
 			h.render(w, p)
 			return
@@ -515,7 +589,7 @@ func (h *Deployment) renderPlan(p *deploymentPage, session, target, stage, manif
 			}
 		}
 	}
-	review := deploymentReview{Session: session, Host: p.Host, Stack: p.Stack, StageID: stage, Manifest: manifest, Selection: *plan.SelectionDigest, Mode: plan.Mode, PriorRequestID: plan.PriorRequestID, TargetDigest: target, CredentialRevision: credentialRevision, Journal: plan.JournalID, Expiry: time.Now().Add(5 * time.Minute), Attended: attended}
+	review := deploymentReview{Session: session, Host: p.Host, Stack: p.Stack, StageID: stage, Manifest: manifest, Selection: *plan.SelectionDigest, Mode: plan.Mode, PriorRequestID: plan.PriorRequestID, TargetDigest: target, CredentialRevision: credentialRevision, Journal: plan.JournalID, Expiry: time.Now().Add(5 * time.Minute), Attended: attended, Secrets: p.secrets}
 	if h.history == nil && attended == nil && plan.Target != nil && plan.Target.Engine == "docker" && plan.Mode == "update" && plan.JournalID != "" && plan.PriorRequestID != "" {
 		review.PreparedTarget = plan.Target.QualifiedIdentityDigest
 	}
@@ -561,7 +635,10 @@ func (h *Deployment) openDeploymentSession(ctx context.Context, r targetregistry
 	})
 }
 
-func stageAndPreview(ctx context.Context, c deploymentStager, epoch, stack string, snap projectsnapshot.Snapshot) (string, string, *agentclient.DeploymentPreview, error) {
+// stagePrepare runs on a verified stage before the target previews it.
+type stagePrepare func(ctx context.Context, stageID, manifestSHA256 string) error
+
+func stageAndPreview(ctx context.Context, c deploymentStager, epoch, stack string, snap projectsnapshot.Snapshot, prepare stagePrepare) (string, string, *agentclient.DeploymentPreview, error) {
 	expected, err := dillserve.SnapshotManifestDigest(ctx, snap)
 	if err != nil {
 		return "", "", nil, err
@@ -597,6 +674,11 @@ func stageAndPreview(ctx context.Context, c deploymentStager, epoch, stack strin
 		return id, "", nil, agentclient.ErrProtocol
 	}
 	digest := fmt.Sprintf("%x", expected)
+	if prepare != nil {
+		if err := prepare(ctx, id, digest); err != nil {
+			return id, digest, nil, err
+		}
+	}
 	plan, err := c.PreviewDeployment(ctx, epoch, id, digest, stack)
 	return id, digest, plan, err
 }
@@ -689,7 +771,7 @@ var deploymentView = template.Must(template.New("deployment").Parse(`<div class=
 {{if and .ID (not .Review) (not .Refused) (or (not .Attended) (not .Plan))}}<div class="ui-field rmt-reqfield"><label for="deployment-request-id">Request ID</label><input class="ui-input rmt-reqid" type="text" id="deployment-request-id" value="{{.ID}}" readonly size="34" aria-describedby="deployment-request-help"></div>
 <p class="rmt-sub" id="deployment-request-help">Select and copy the full request ID, or save the status link to return after a disconnect.</p>
 {{if not .Attended}}<p><a href="/remote/deployment?host={{.Host|urlquery}}&amp;id={{.ID|urlquery}}">{{if or .Plan .Prepared}}Open status link{{else}}Refresh status{{end}}</a> · {{if .Prepared}}Save this link before applying. The result is unavailable until Dill records this request.{{else}}Checks this request without resubmitting it.{{end}}</p>{{end}}{{end}}
-{{if .Evidence}}<p class="ui-notice ui-notice-info" role="status">{{.Evidence}}</p>{{end}}{{if .Status}}<div class="rmt-status ui-st-{{if eq .Status.State "succeeded"}}ok{{else if eq .Status.State "failed"}}failed{{else if eq .Status.State "running"}}running{{else}}unknown{{end}}"><span class="ui-step-icon" aria-hidden="true"></span><p>Stack {{.Status.Stack}} · State {{.Status.State}} · Effects {{.Status.Effects}}{{if .Status.OperationID}} · Dill operation <code>{{.Status.OperationID}}</code>{{end}}</p></div>{{if .Status.Errors}}<p>Reason reported by Dill:</p><ul>{{range .Status.Errors}}<li><code>{{.Code}}</code>: {{.Message}}</li>{{end}}</ul>{{end}}{{if eq .Status.State "unknown"}}<p class="ui-notice ui-notice-err" role="alert">Outcome unknown. Dill recorded this request but could not determine its outcome. Inspect the target before taking further action; do not retry based on this result.</p>{{else if and (eq .Status.State "failed") (eq .Status.Effects "partial")}}<p class="ui-notice ui-notice-err" role="alert">The operation failed after partially changing the target. Inspect the target and the recorded Dill operation before taking further action; do not retry based on this result.</p>{{end}}{{end}}
+{{if .Evidence}}<p class="ui-notice ui-notice-info" role="status">{{.Evidence}}</p>{{end}}{{if .Status}}<div class="rmt-status ui-st-{{if eq .Status.State "succeeded"}}ok{{else if eq .Status.State "failed"}}failed{{else if eq .Status.State "running"}}running{{else}}unknown{{end}}"><span class="ui-step-icon" aria-hidden="true"></span><p>Stack {{.Status.Stack}} · State {{.Status.State}} · Effects {{.Status.Effects}}{{if .Status.OperationID}} · Dill operation <code>{{.Status.OperationID}}</code>{{end}}</p></div>{{if .Status.Errors}}<p>Reason reported by Dill:</p><ul>{{range .Status.Errors}}<li><code>{{.Code}}</code>: {{.Message}}{{if eq .Code "SECRET_UNAVAILABLE"}} A secret file on the target is missing or invalid; run <code>dill secrets status</code> on the target.{{end}}</li>{{end}}</ul>{{end}}{{if eq .Status.State "unknown"}}<p class="ui-notice ui-notice-err" role="alert">Outcome unknown. Dill recorded this request but could not determine its outcome. Inspect the target before taking further action; do not retry based on this result.</p>{{else if and (eq .Status.State "failed") (eq .Status.Effects "partial")}}<p class="ui-notice ui-notice-err" role="alert">The operation failed after partially changing the target. Inspect the target and the recorded Dill operation before taking further action; do not retry based on this result.</p>{{end}}{{end}}
 {{if .Review}}<h2 class="ui-section-title">Review captured files</h2><p>Only transfer trusted projects. Staging may contain credentials; the configured target can evaluate Pkl with the agent account’s privileges. This is not a sandbox. Effective Brine variables are not transferred. No files have been sent yet.</p><p>Entrypoint: <code>{{.Review.Entrypoint}}</code></p><ul>{{range .Review.Files}}<li>{{.Path}} · {{.Size}} bytes · <code>{{printf "%x" .SHA256}}</code></li>{{end}}</ul>
 <form class="rmt-form" method="post" action="/remote/deployment/stage"><input type="hidden" name="_csrf" value="{{.CSRF}}"><input type="hidden" name="host" value="{{.Host}}"><input type="hidden" name="stack" value="{{.Stack}}"><input type="hidden" name="id" value="{{.Review.ID}}"><label class="rmt-check"><input class="ui-checkbox" type="checkbox" name="confirm" value="transfer" required> Send these exact files and request a preview</label><button class="ui-button ui-button-primary">Stage and preview</button></form>
 {{else if .Prepared}}<h2 class="ui-section-title">Prepared update for <bdi>{{.Stack}}</bdi></h2><p>Dill prepared these exact replacements. No update was submitted.</p><ul>{{range .Prepared.Actions}}<li><bdi>{{.Service}}</bdi> · {{.Action}} · <code>{{.Image}}</code></li>{{end}}</ul><p>Candidate: <code>{{.Prepared.CandidateDigest}}</code> · Expires <time>{{.Prepared.ExpiresAt.UTC.Format "2006-01-02 15:04:05 UTC"}}</time></p>

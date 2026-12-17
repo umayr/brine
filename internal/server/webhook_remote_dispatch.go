@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"github.com/umayr/brine/internal/remoteui"
+	"github.com/umayr/brine/internal/secretfiles"
 	"github.com/umayr/brine/internal/web"
 	"github.com/umayr/brine/internal/webhooks"
 	"slices"
@@ -96,6 +97,10 @@ func remoteLifecycleResult(id string, out remoteui.LifecycleResult, e error) (we
 	if !out.Submitted && errors.Is(e, remoteui.ErrAutomationRecovery) {
 		result.Status, result.Outcome, result.Reason = "unknown", "unknown", "recovery_storage_unavailable"
 		kind, outcome, effects, reason = "operation.outcome_unknown", "unknown", "none", result.Reason
+	}
+	var secretsErr *secretfiles.Error
+	if !out.Submitted && errors.As(e, &secretsErr) {
+		result.Outcome, result.Reason, reason = "unavailable", "secrets_unavailable", "secrets_unavailable"
 	}
 	if out.Submitted {
 		result.Status = "unknown"

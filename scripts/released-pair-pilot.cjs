@@ -45,6 +45,9 @@ if (metricsPilot) {
   assert.notEqual(process.env.PILOT_PREPARED, 'true');
   assert.match(name, /^brine-pilot-[a-f0-9]{12}-manual$/);
 }
+// The image must keep running by itself: Dill's `up` times out on a container
+// that exits before its first readiness check, and a saved update accepts no
+// service setting that could keep one alive.
 const preparedProject = image => `amends "dill.pkl"
 config {
   name = "${name}"
@@ -57,7 +60,7 @@ async function run() {
   if (preparedPhase) {
     assert.ok(process.env.PILOT_PREPARED === 'true' && process.env.PILOT_CANDIDATE === 'true');
     assert.match(name, /^brine-pilot-[a-f0-9]{12}-manual$/);
-    for (const image of [process.env.PILOT_OLD_IMAGE, process.env.PILOT_NEW_IMAGE]) assert.match(image, /^docker\.io\/library\/alpine@sha256:[a-f0-9]{64}$/);
+    for (const image of [process.env.PILOT_OLD_IMAGE, process.env.PILOT_NEW_IMAGE]) assert.match(image, /^docker\.io\/library\/nginx@sha256:[a-f0-9]{64}$/);
     if (preparedPhase === '--prepared-seed') await createWorkspace(preparedProject(process.env.PILOT_OLD_IMAGE));
   } else if (managedStopPhase) {
     assert.equal(process.env.PILOT_STOP, 'true');

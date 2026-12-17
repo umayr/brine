@@ -208,6 +208,7 @@ func (h *Handler) stackDetailWithVariableError(w http.ResponseWriter, r *http.Re
 		EngineAlignment:      h.engineAlignmentFor(stack, fileContents),
 		Variables:            h.stackVariables(name, variableError),
 		Secrets:              h.stackSecretBindings(name),
+		ManagedSecrets:       h.usesManagedSecrets(name),
 	})
 }
 

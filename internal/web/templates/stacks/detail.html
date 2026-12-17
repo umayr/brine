@@ -308,6 +308,12 @@
     {{end}}
     </div>
   </section>
+  {{if .ManagedSecrets}}
+  <section class="ui-panel variables-panel" aria-labelledby="stack-secrets-title">
+    <div class="variables-panel-header"><div><h2 id="stack-secrets-title" class="stack-panel-title">Secrets</h2><p class="stack-help">Bindings only. Values are never entered or shown here.</p></div><a href="/settings/secrets" class="ui-button ui-button-ghost ui-button-sm">Provider connections</a></div>
+    <div hx-get="/web/stacks/{{.Stack.Name}}/managed-secrets" hx-trigger="intersect once" hx-swap="innerHTML" hx-history="false" hx-request='{"timeout":30000}'><div class="variables-empty" role="status">Loading secrets…</div></div>
+  </section>
+  {{else}}
   <section class="ui-panel variables-panel" aria-labelledby="stack-secrets-title">
     <div class="variables-panel-header"><div><h2 id="stack-secrets-title" class="stack-panel-title">Secrets</h2><p class="stack-help">Reference-only bindings. Values are never entered or revealed here.</p></div><a href="/settings/secrets" class="ui-button ui-button-ghost ui-button-sm">Provider connections</a></div>
     {{if .Secrets.Unavailable}}<div class="variables-empty" role="alert">Secret bindings are unavailable. No empty configuration has been confirmed; existing protection remains.</div>
@@ -338,6 +344,7 @@
       <div class="variables-panel-footer stack-help">Reference edits invalidate review and never change running containers. Run a fresh Plan before deployment. Removing a reference does not erase protection or restore secrets.</div>
     {{end}}
   </section>
+  {{end}}
   </section>
 
   <section id="panel-History" role="tabpanel" aria-labelledby="tab-History" tabindex="0" class="stack-section" hidden>

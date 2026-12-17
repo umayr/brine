@@ -23,6 +23,7 @@ type Config struct {
 	StagingSocket          string // opt-in local dill-serve Unix socket
 	StagingIdentity        string // operator-asserted stable target identifier
 	BrokerPolicy           string // optional central broker operator policy; fixed private state under data-dir
+	SecretsDir             string // where Dill reads secret files on this host
 	SourceHistoryDir       string // existing separately initialized private source-revision archive
 	SourceHistoryKey       string // pre-existing 32-byte key in a separate private directory
 	SourceHistoryLimits    snapshothistory.SourceArchiveLimits
@@ -91,6 +92,7 @@ func Default() *Config {
 		SessionTTL:     12 * time.Hour,
 		RequestTimeout: 30 * time.Second,
 		DeployTimeout:  30 * time.Minute,
+		SecretsDir:     "/run/dill/secrets",
 	}
 }
 
@@ -113,6 +115,9 @@ func (c *Config) Validate() error {
 	}
 	if err := c.validateBackup(); err != nil {
 		return err
+	}
+	if c.SecretsDir != "" && (!filepath.IsAbs(c.SecretsDir) || filepath.Clean(c.SecretsDir) != c.SecretsDir || c.SecretsDir == "/" || strings.ContainsAny(c.SecretsDir, "\x00\r\n")) {
+		return fmt.Errorf("secrets directory must be a clean absolute path")
 	}
 	if c.BrokerPolicy != "" && (c.NoAuth || !filepath.IsAbs(c.BrokerPolicy) || filepath.Clean(c.BrokerPolicy) != c.BrokerPolicy) {
 		return fmt.Errorf("central secret broker requires authentication and an absolute private operator policy")

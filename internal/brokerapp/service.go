@@ -212,8 +212,11 @@ func (s *Service) Connections() []Connection {
 	if !s.Enabled() {
 		return nil
 	}
+	return connectionRows(s.policy.Providers)
+}
+func connectionRows(providers secrets.Config) []Connection {
 	out := []Connection{}
-	for id, c := range s.policy.Providers.Connections {
+	for id, c := range providers.Connections {
 		row := Connection{ID: id}
 		switch {
 		case c.Vault != nil:

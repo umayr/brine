@@ -80,8 +80,8 @@ dill_sha=e27c4e6597f5b8fd12518a82d2f3e59d87ca59625f43bbdda6cc47fa85943cc0
 pkl_sha=618f13955d755cafbfe8c9cba1d27635848cd49dbc6abffd398d2751db1231bf
 agent_version=0.8.1
 schema_sha=47a8dbdc127e947238308cb7a863122e6de128ee6d2e893c677d3117f36f0948
-candidate_version=0.23.0
-candidate_sha=8e4d792fb3f1b279dc43cb7ee93df804cbb3ace3fd790453fa03f2217e061121
+candidate_version=0.24.0
+candidate_sha=cb77d58984bef5d9ac9c6d6b4567b57a1ff66a8ebbcac66de0386fce7469037d
 if [[ ${PILOT_CANDIDATE:-} == true ]]; then
   agent_version=$candidate_version
   dill_sha=$candidate_sha
@@ -126,11 +126,12 @@ if [[ ${PILOT_STOP:-} == true ]]; then
   d pull --platform linux/amd64 "$PILOT_STOP_IMAGE"
 else d pull docker.io/library/alpine:3.22; fi
 if [[ ${PILOT_PREPARED:-} == true ]]; then
-  d pull docker.io/library/alpine:3.19
-  old_repo=$(d image inspect --format '{{index .RepoDigests 0}}' docker.io/library/alpine:3.19)
-  new_repo=$(d image inspect --format '{{index .RepoDigests 0}}' docker.io/library/alpine:3.22)
-  export PILOT_OLD_IMAGE="docker.io/library/alpine@${old_repo#*@}"
-  export PILOT_NEW_IMAGE="docker.io/library/alpine@${new_repo#*@}"
+  d pull docker.io/library/nginx:1.26-alpine
+  d pull docker.io/library/nginx:1.27-alpine
+  old_repo=$(d image inspect --format '{{index .RepoDigests 0}}' docker.io/library/nginx:1.26-alpine)
+  new_repo=$(d image inspect --format '{{index .RepoDigests 0}}' docker.io/library/nginx:1.27-alpine)
+  export PILOT_OLD_IMAGE="docker.io/library/nginx@${old_repo#*@}"
+  export PILOT_NEW_IMAGE="docker.io/library/nginx@${new_repo#*@}"
   [[ $PILOT_OLD_IMAGE =~ @sha256:[a-f0-9]{64}$ && $PILOT_NEW_IMAGE =~ @sha256:[a-f0-9]{64}$ && $PILOT_OLD_IMAGE != "$PILOT_NEW_IMAGE" ]]
 fi
 mkdir -m 700 "$root"/{stages,catalog,coordination,operations}

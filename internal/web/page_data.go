@@ -61,6 +61,7 @@ type stackDetailData struct {
 	CheckpointNotice     string
 	Variables            stackVariablesData
 	Secrets              brokerBindingsData
+	ManagedSecrets       bool
 	GitRevision          string
 	GitState             string
 	GitStateDetail       string

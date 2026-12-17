@@ -43,7 +43,7 @@ func parseCapabilities(body []byte) ([]string, error) {
 		Monitor    []string `json:"monitor"`
 		Deployment []string `json:"deployment_grants"`
 	}
-	if decodeStrict(body, &doc) != nil || doc.Schema != "dill.agent.capabilities.v1" || doc.Monitor == nil || doc.Deployment == nil || len(doc.Monitor)+len(doc.Deployment) > 32 {
+	if decodeStrict(body, &doc) != nil || doc.Schema != "dill.agent.capabilities.v1" || doc.Monitor == nil || doc.Deployment == nil || len(doc.Monitor)+len(doc.Deployment) > 64 {
 		return nil, ErrProtocol
 	}
 	out := []string{}
