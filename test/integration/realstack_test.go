@@ -50,6 +50,7 @@ type stackRequest struct {
 type stackPlan struct {
 	changes map[string]string   // service: create, recreate or remove
 	fields  map[string][]string // service: the fields that differ
+	kept    map[string][]string // service: the anonymous volumes a replacement keeps
 }
 
 // stackRunner drives one stack. The recipes and checks know only this, so a
@@ -130,12 +131,15 @@ func (r cliRunner) Plan(vars map[string]string, prune bool) (stackPlan, error) {
 			Diffs   []struct {
 				Field string `json:"field"`
 			} `json:"diffs"`
+			Kept []struct {
+				Name string `json:"name"`
+			} `json:"keptVolumes"`
 		} `json:"changes"`
 	}
 	if err := json.Unmarshal(stdout.Bytes(), &result); err != nil || result.Error != "" {
 		return stackPlan{}, fmt.Errorf("dill plan: %v: %s%s", runErr, stdout.String(), stderr.String())
 	}
-	plan := stackPlan{changes: map[string]string{}, fields: map[string][]string{}}
+	plan := stackPlan{changes: map[string]string{}, fields: map[string][]string{}, kept: map[string][]string{}}
 	for _, change := range result.Changes {
 		if change.Kind == "noop" {
 			continue
@@ -143,6 +147,9 @@ func (r cliRunner) Plan(vars map[string]string, prune bool) (stackPlan, error) {
 		plan.changes[change.Service] = change.Kind
 		for _, diff := range change.Diffs {
 			plan.fields[change.Service] = append(plan.fields[change.Service], diff.Field)
+		}
+		for _, volume := range change.Kept {
+			plan.kept[change.Service] = append(plan.kept[change.Service], volume.Name)
 		}
 	}
 	return plan, nil
@@ -824,21 +831,18 @@ func realStackAppDB(t *testing.T, s *realStack) {
 		return nil
 	})
 
-	// Known gap: a job's container is removed without the anonymous volume its
-	// image declares, so every run of a postgres job leaves one behind.
+	// A job's container is removed together with its own anonymous volumes,
+	// so job runs leave none behind.
 	leaked := len(s.anonymousVolumes())
 	for range 2 {
 		s.do(stackRequest{action: "job", job: "migrate"})
 	}
-	if got := len(s.anonymousVolumes()) - leaked; got != 2 {
-		t.Fatalf("two job runs left %d anonymous volumes; the gap leaves 2", got)
+	if got := len(s.anonymousVolumes()) - leaked; got != 0 {
+		t.Fatalf("two job runs left %d anonymous volumes", got)
 	}
 	s.assertMarkers(markers)
 	s.down()
-	if got := len(s.anonymousVolumes()) - leaked; got < 2 {
-		t.Fatalf("down now removes the volumes job runs leave behind (%d left)", got)
-	}
-	// A fix must remove no more than the job's own volumes.
+	// Removing a job's volumes removes no others.
 	for _, volume := range []string{s.name + "_pgdata", s.name + "-appdata"} {
 		if got := s.volumeFile(volume, "marker"); got != s.name {
 			t.Fatalf("volume %s lost its marker: %q", volume, got)
@@ -858,55 +862,61 @@ func realStackAnonymousVolume(t *testing.T, s *realStack) {
 			return err
 		})
 	}
+	// survived requires the replacement to mount the same anonymous volume, and
+	// the row in it to be readable.
+	survived := func(what, old string) {
+		t.Helper()
+		ready()
+		if got := volume(); got != old {
+			t.Fatalf("%s: the service mounts %s, not its old anonymous volume %s", what, got, old)
+		}
+		if out, err := query("select body from kept"); err != nil || out != s.name {
+			t.Fatalf("%s: data was lost: %v %q", what, err, out)
+		}
+	}
 	recreate := stackRequest{action: "up", forceRecreate: true}
 	s.up()
+	ready()
+	if out, err := query("create table kept (body text); insert into kept values ('" + s.name + "')"); err != nil {
+		t.Fatalf("%v %s", err, out)
+	}
+	old := volume()
+	t.Cleanup(func() { _, _ = runEngineRaw(t, s.engine.name, "volume", "rm", old) })
 
-	for _, c := range []struct {
-		name     string
-		recreate func()
-	}{
-		{"recreate", func() { s.do(recreate) }},
-		{"second recreate", func() {
-			s.do(recreate)
-			s.do(recreate)
-		}},
-		{"recreate that fails to start", func() {
-			s.vars["RS_BROKEN"] = "yes"
-			if out, err := s.runner.Do(s.vars, recreate); err == nil {
-				t.Fatalf("the broken service deployed:\n%s", out)
-			}
-			delete(s.vars, "RS_BROKEN")
-			s.up()
-		}},
-	} {
-		ready()
-		if out, err := query("create table if not exists kept (body text)"); err != nil {
-			t.Fatalf("%s: %v %s", c.name, err, out)
-		}
-		old := volume()
-		t.Cleanup(func() { _, _ = runEngineRaw(t, s.engine.name, "volume", "rm", old) })
-		c.recreate()
-		ready()
+	// The plan names the volume a replacement keeps.
+	s.vars["RS_BROKEN"] = "yes"
+	if plan := s.expectPlan(all("recreate", "db")); !slices.Equal(plan.kept["db"], []string{old}) {
+		t.Fatalf("plan keeps %v, want the anonymous volume %s", plan.kept["db"], old)
+	}
+	delete(s.vars, "RS_BROKEN")
 
-		// Known gap: a recreate gives the service a new anonymous volume, so it
-		// starts empty without a word. The old one is orphaned, not deleted.
-		//
-		// Once the volume is carried over, invert these three:
-		//   1. volume() == old is required, not a failure.
-		//   2. select count(*) from kept must succeed, with 0 rows.
-		//   3. For the recreate that fails to start, the data must be there
-		//      both after the failed recreate and after the following up: check
-		//      that old still exists after the former, too.
-		// The last assert stays: the old volume must never be deleted.
-		if volume() == old {
-			t.Fatalf("%s: the anonymous volume is now carried over", c.name)
-		}
-		if out, err := query("select count(*) from kept"); err == nil || !strings.Contains(out, `relation "kept" does not exist`) {
-			t.Fatalf("%s: the data now survives: %v %s", c.name, err, out)
-		}
-		if !volumeExists(t, s.engine.name, old) {
-			t.Fatalf("%s: the old anonymous volume, and with it the data, was deleted", c.name)
-		}
+	s.do(recreate)
+	survived("recreate", old)
+	s.do(recreate)
+	s.do(recreate)
+	survived("second recreate", old)
+
+	// A replacement that fails to start is stopped and kept with the data, and
+	// the next up continues from it.
+	s.vars["RS_BROKEN"] = "yes"
+	out, err := s.runner.Do(s.vars, recreate)
+	if err == nil || !strings.Contains(out, "the container was kept because it holds data") {
+		t.Fatalf("a replacement that fails to start: want it kept, got %v\n%s", err, out)
+	}
+	if got := volume(); got != old {
+		t.Fatalf("the kept container mounts %s, not %s", got, old)
+	}
+	if state := s.inspect("db", "{{.State.Status}}"); state == "running" || state == "restarting" {
+		t.Fatalf("the kept container is %s, want it stopped", state)
+	}
+	if !volumeExists(t, s.engine.name, old) {
+		t.Fatal("the anonymous volume, and with it the data, was deleted")
+	}
+	delete(s.vars, "RS_BROKEN")
+	s.up()
+	survived("up after a failed replacement", old)
+	if !volumeExists(t, s.engine.name, old) {
+		t.Fatal("the anonymous volume, and with it the data, was deleted")
 	}
 	s.down()
 }
@@ -1403,9 +1413,9 @@ func realStackUpgrade(t *testing.T, s *realStack) {
 	}
 	s.migrateUp()
 	s.query("insert into notes values ('" + s.name + "')")
-	markers := []marker{{"app", "/data"}, {"app", "/config"}}
+	markers := []marker{{"app", "/data"}, {"app", "/config"}, {"legacy", "/var/lib/postgresql/data"}}
 	s.mark(markers)
-	services := []string{"app", "db", "downloader", "vpn"}
+	services := []string{"app", "db", "downloader", "legacy", "vpn"}
 	before := s.identities(services...)
 	check := func() {
 		t.Helper()
@@ -1430,6 +1440,24 @@ func realStackUpgrade(t *testing.T, s *realStack) {
 	s.expectPlan(nil)
 	check()
 
+	// The current build replaces a container v0.24.0 created and keeps the
+	// anonymous volume the image declares.
+	legacyVolume := s.inspect("legacy", "{{(index .Mounts 0).Name}}")
+	s.vars["RS_LEGACY_VERSION"] = "two"
+	delete(before, "legacy")
+	if plan := s.expectPlan(all("recreate", "legacy")); !slices.Equal(plan.kept["legacy"], []string{legacyVolume}) {
+		t.Fatalf("plan keeps %v, want %s", plan.kept["legacy"], legacyVolume)
+	}
+	s.up()
+	s.assertSame(before)
+	if got := s.inspect("legacy", "{{(index .Mounts 0).Name}}"); got != legacyVolume {
+		t.Fatalf("legacy mounts %s, not its old anonymous volume %s", got, legacyVolume)
+	}
+	s.expectPlan(nil)
+	check()
+
+	// down then up starts with empty anonymous volumes, as with Compose.
+	markers = markers[:2]
 	s.down()
 	s.migrateUp()
 	check()

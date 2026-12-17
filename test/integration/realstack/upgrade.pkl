@@ -144,5 +144,12 @@ config {
       networkOwner = "vpn"
       dependsOn { new Dependency { service = "vpn"; condition = "healthy" } }
     }
+    // The image declares VOLUME /var/lib/postgresql/data and nothing is
+    // mounted there, so its data lives in an anonymous volume.
+    ["legacy"] {
+      image = postgres
+      command = List("sh", "-c", "trap 'exit 0' TERM; while true; do sleep 1; done")
+      environment { ["LEGACY_VERSION"] = read?("env:RS_LEGACY_VERSION") ?? "one" }
+    }
   }
 }
