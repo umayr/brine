@@ -48,6 +48,11 @@ func (h *Deployment) observeTarget(ctx context.Context, meta ExecutionMetadata, 
 		return agentclient.DeploymentStatus{}, e
 	}
 	status, e := run()
+	if _, refused := refusalFrom(e); refused {
+		// Verified refusal before admission: record as not admitted, not unknown.
+		o.Finished(notAdmittedStatus(meta.Request, meta.Stack), nil, true)
+		return status, e
+	}
 	o.Finished(status, e, true)
 	return status, e
 }

@@ -41,6 +41,8 @@ type manualStopFixture struct {
 	sends, previews, gets, fences                                               atomic.Int32
 	unsupported, capacity, wrongPrior, wrongAction, ambiguous, unknown, partial atomic.Bool
 	request                                                                     atomic.Value
+	refusal                                                                     atomic.Value // string: raw 409 body; empty means none
+	refusalType                                                                 atomic.Value // string: Content-Type for the refusal
 }
 
 const stopJournal = "dddddddddddddddddddddddddddddddd"
@@ -146,6 +148,14 @@ func newManualStopFixture(t *testing.T) *manualStopFixture {
 				t.Error("Stop sent before durable exact intent")
 			}
 			f.request.Store(q["requestId"])
+			if body, _ := f.refusal.Load().(string); body != "" {
+				ct, _ := f.refusalType.Load().(string)
+				w.Header().Set("X-Dill-Journal-Id", stopJournal)
+				w.Header().Set("Content-Type", ct)
+				w.WriteHeader(409)
+				fmt.Fprint(w, body)
+				return
+			}
 			if f.ambiguous.Load() {
 				w.WriteHeader(502)
 				return

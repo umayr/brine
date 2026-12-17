@@ -144,7 +144,12 @@ func (h *Deployment) submitManualStop(lease context.Context, w http.ResponseWrit
 	status, err := h.observeTarget(ctx, ExecutionMetadata{Host: record.ID, Target: targetDigest(record), Stack: p.Stack, Action: "stop", Request: p.ID, RuntimeOnly: true}, func() (agentclient.DeploymentStatus, error) {
 		return c.ApplyLifecycle(ctx, epoch, p.Stack, "stop", review.Selection, p.ID, review.PriorRequestID, review.Journal)
 	})
-	if err == nil && status.Action == "stop" {
+	if code, refused := refusalFrom(err); refused {
+		p.Refused, p.Error = code, refusalMessage(code)
+		if !closeRefusedIntent(intents, intent) {
+			p.Error += " Recovery storage could not be updated; the stack remains blocked."
+		}
+	} else if err == nil && status.Action == "stop" {
 		p.Status = &status
 	} else {
 		p.Error = "Stop not confirmed. Look up this exact request before taking further action. No retry was sent."

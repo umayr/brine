@@ -20,6 +20,55 @@ const (
 var ErrDeploymentUnknown = errors.New("deployment delivery unknown; look up the same request ID before taking further action")
 var ErrJournalCapacity = errors.New("deployment journal capacity reached; preserve the journal and inspect agent state")
 
+// NotAdmittedError is a coded refusal from Dill (v0.24.0 and later) sent
+// strictly before the request ID was reserved or any engine mutation. Nothing
+// was started for that request ID; a retry needs a fresh review and a new ID.
+type NotAdmittedError struct{ Code string }
+
+func (e *NotAdmittedError) Error() string {
+	return "request not admitted (" + e.Code + "); nothing was started; review again with a new request ID"
+}
+
+// Refusal codes accepted from Dill. Anything else is an unknown outcome.
+const (
+	RefusalStaleReview       = "STALE_REVIEW"
+	RefusalReviewUnavailable = "REVIEW_UNAVAILABLE"
+	RefusalNotEligible       = "NOT_ELIGIBLE"
+)
+
+var refusalPaths = map[string]bool{
+	"/v1/deploy/apply": true, "/v1/deploy/journal-apply": true, "/v1/deploy/checked-apply": true, "/v1/deploy/remove": true,
+	"/v1/deploy/start": true, "/v1/deploy/stop": true, "/v1/deploy/restart": true,
+}
+
+// decodeRefusal strictly decodes {"refused":{"code","message","effects":"none"}}.
+func decodeRefusal(r io.Reader) (string, bool) {
+	b, err := io.ReadAll(io.LimitReader(r, 1025))
+	if err != nil || len(b) > 1024 || checkJSON(b) != nil {
+		return "", false
+	}
+	var top map[string]json.RawMessage
+	if json.Unmarshal(b, &top) != nil || len(top) != 1 || top["refused"] == nil {
+		return "", false
+	}
+	var inner map[string]json.RawMessage
+	if json.Unmarshal(top["refused"], &inner) != nil || len(inner) != 3 {
+		return "", false
+	}
+	var code, message, effects string
+	if json.Unmarshal(inner["code"], &code) != nil || json.Unmarshal(inner["message"], &message) != nil || json.Unmarshal(inner["effects"], &effects) != nil {
+		return "", false
+	}
+	if effects != "none" || message == "" || len(message) > 256 {
+		return "", false
+	}
+	switch code {
+	case RefusalStaleReview, RefusalReviewUnavailable, RefusalNotEligible:
+		return code, true
+	}
+	return "", false
+}
+
 type DeploymentStatus struct {
 	RequestID   string `json:"requestId"`
 	Action      string `json:"action,omitempty"`
@@ -199,6 +248,12 @@ func (c *Client) deploymentStatus(ctx context.Context, epoch, id, stack, postPat
 	}
 	if body != nil && resp.StatusCode == http.StatusInsufficientStorage && resp.Header.Get(journalCapacityHeader) == "low" {
 		return empty, ErrJournalCapacity
+	}
+	if body != nil && resp.StatusCode == http.StatusConflict && refusalPaths[postPath] && resp.Header.Get("Content-Type") == "application/json" {
+		if code, ok := decodeRefusal(resp.Body); ok && ctx.Err() == nil && session.Err() == nil {
+			return empty, &NotAdmittedError{Code: code}
+		}
+		return empty, failure
 	}
 	if resp.StatusCode != http.StatusOK || resp.Header.Get("Content-Type") != "application/json" {
 		return empty, failure

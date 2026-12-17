@@ -227,7 +227,7 @@ var gitReasons = map[string]string{
 	"staging-or-preview":      "Staging or preview did not complete. Inspect the receiver before taking further action.",
 	"journal-capacity":        "Dill reports that its journal is near capacity. No apply was sent.",
 	"no-journal":              "The agent does not advertise a recoverable journal. No apply was sent.",
-	"not-admitted":            "Dill fenced the request without admitting it. Automation is disabled and the same commit will not be resubmitted.",
+	"not-admitted":            "Dill fenced or refused the request without admitting it. Nothing was started. Automation is disabled and the same commit will not be resubmitted.",
 	"failed":                  "Dill reported a failure. Inspect the target before re-enabling automation.",
 	"source-sync-unconfirmed": "A source sync could not be confirmed.",
 }
