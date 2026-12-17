@@ -413,6 +413,9 @@ existing stacks with the new binary, point their import at
 - Hooks `beforeCreate`, `afterCreate`, `beforeUpdate` and `afterUpdate` are removed:
   use `beforeUp` / `afterUp` (`UpHook`, with `onChange`) and `beforeDown` /
   `afterDown` (`DownHook`).
+- A Plan marks a hook whose job is manual (Dill v0.23.0 reports `manual: true`) as
+  a manual hook: the deployment does not run it and needs an earlier successful
+  `dill job` run.
 - Resource fields are typed: `memLimit = 512.mib`, `cpus = 0.5`,
   `cpuset { 0; new CpuRange { first = 2; last = 5 } }`, `capAdd { "NET_ADMIN" }`,
   `devices { new Device { hostPath = "/dev/dri" } }`, `pidsLimit` of -1 or above 0,

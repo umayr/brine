@@ -63,9 +63,10 @@
     </div>
     {{end}}
     {{range .Hooks}}
-    <div class="ui-diff-res">
-      <span class="ui-status ui-status-info ui-status-sm">hook</span>
+    <div class="ui-diff-res"{{if .Manual}} data-hook-manual{{end}}>
+      {{if .Manual}}<span class="ui-status ui-status-warning ui-status-sm">manual hook</span>{{else}}<span class="ui-status ui-status-info ui-status-sm">hook</span>{{end}}
       <span class="ui-diff-res-name">{{.Phase}} {{.Job}}: {{range $i, $s := .Services}}{{if $i}}, {{end}}{{$s}}{{end}}</span>
+      {{if .Manual}}<span class="ui-cell-sub">Manual job: the deployment does not run it and needs an earlier successful <code>dill job</code> run.</span>{{end}}
     </div>
     {{end}}
   </div>
