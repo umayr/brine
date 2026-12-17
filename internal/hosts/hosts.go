@@ -25,6 +25,9 @@ type Host struct {
 	// PairedAt is when the host first connected. A host exists only from then
 	// on, so there is no host that never connected.
 	PairedAt time.Time
+	// JoinedAt is when the host last used a join command, or zero if it has not
+	// since Brine started. Only a new command changes it, not a reconnect.
+	JoinedAt time.Time
 
 	Connected bool
 	// ConnectedAt is when the current connection began, or zero.
@@ -77,6 +80,9 @@ type JoinRequest struct {
 type Join struct {
 	Command   string
 	ExpiresAt time.Time
+	// CreatedAt is on the same clock as Host.JoinedAt, so a host that joined
+	// since then has used this command or a later one.
+	CreatedAt time.Time
 }
 
 // Pairing adds and removes hosts. Callers must first check for an interactive

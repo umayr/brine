@@ -705,3 +705,41 @@ func TestCreateJoinChecksItsInput(t *testing.T) {
 		t.Error("no limit on unused commands")
 	}
 }
+
+// The pages wait for JoinedAt to know a command was run, so a second command
+// with the same name and access must move it and a reconnect must not.
+func TestOnlyACommandMovesJoinedAt(t *testing.T) {
+	m := openManager(t, t.TempDir())
+	ts := httptest.NewServer(m)
+	defer ts.Close()
+	agentDir := t.TempDir()
+	_, _, stop := startAgent(t, agentDir, join(t, m, ts.URL, "nas", deploy))
+	eventually(t, "the host is described", described(m, "nas"))
+	first := m.List()[0]
+	if first.JoinedAt.IsZero() {
+		t.Fatal("no join time")
+	}
+	stop()
+
+	// The same agent comes back, as after a network blip.
+	_, _, stop = startAgent(t, agentDir, "")
+	eventually(t, "the host is back", func() bool {
+		h, _ := m.Get(first.ID)
+		return h.Connected && h.ConnectedAt.After(first.ConnectedAt)
+	})
+	if h, _ := m.Get(first.ID); !h.JoinedAt.Equal(first.JoinedAt) {
+		t.Fatal("a reconnect counted as joining", first.JoinedAt, h.JoinedAt)
+	}
+	stop()
+
+	command, err := m.CreateJoin(t.Context(), JoinRequest{Name: "nas", Access: deploy, Engine: agentapi.EngineKind_ENGINE_KIND_DOCKER, BrineURL: ts.URL, Replace: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	found := regexp.MustCompile(`BRINE_JOIN=(\S+) `).FindStringSubmatch(command.Command)
+	startAgent(t, agentDir, found[1])
+	eventually(t, "the new command is used", func() bool {
+		h, _ := m.Get(first.ID)
+		return h.Connected && !h.JoinedAt.Before(command.CreatedAt)
+	})
+}

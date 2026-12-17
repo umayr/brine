@@ -158,8 +158,11 @@ type hostView struct {
 	LastSeen    hostStamp
 	HasLastSeen bool
 	Paired      hostStamp
-	HasPaired   bool
-	RemoteAddr  fact
+	// Joined is when the host last used a join command, for the dialog that
+	// waits for one to be run.
+	Joined     string
+	HasPaired  bool
+	RemoteAddr fact
 
 	// EditAccess and EditEngine prefill the dialog that changes the host. They
 	// fall back to the safe choices when the host has not said.
@@ -218,6 +221,9 @@ func buildHostView(host hosts.Host) hostView {
 	v.LastSeen, v.HasLastSeen = hostStampOf(host.LastSeen)
 	v.Paired, v.HasPaired = hostStampOf(host.PairedAt)
 	v.RemoteAddr = known(host.RemoteAddr)
+	if !host.JoinedAt.IsZero() {
+		v.Joined = host.JoinedAt.UTC().Format(time.RFC3339Nano)
+	}
 
 	v.Access, v.AccessTone, v.AccessKnown = "Unknown", "", false
 	v.EditAccess, v.EditEngine = "read-only", "docker"
@@ -379,6 +385,7 @@ func (h *Handler) hostsJoin(w http.ResponseWriter, r *http.Request) {
 	}
 	writeHostJSON(w, http.StatusOK, map[string]any{
 		"command":    join.Command,
+		"created_at": join.CreatedAt.UTC().Format(time.RFC3339Nano),
 		"expires_at": join.ExpiresAt.UTC().Format(time.RFC3339),
 		"name":       req.Name,
 	})

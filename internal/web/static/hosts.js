@@ -455,42 +455,30 @@
       clearInterval(watchTimer);
     }
     // Brine is not told when the command has been run, so the page looks for its
-    // effect, against what the page showed when the command was created: a host
-    // (id and name) that was not listed, or this host connected and showing a
-    // changed name or access. Anything that was already true does not count.
+    // effect: a host of this name that used a join command since this one was
+    // created, so a reconnect of the old agent does not count. Both times are
+    // Brine's. An edit also waits for this host to be connected and showing the
+    // name and access asked for.
     const accessOf = bar => /Deploy enabled/.test(bar) ? 'deploy' : /Read-only/.test(bar) ? 'read-only' : '';
     const pageOf = async path => {
       const response = await fetch(path, { credentials: 'same-origin', cache: 'no-store', headers: { Accept: 'text/html' } });
       if (!response.ok) throw new Error('unavailable');
       return new DOMParser().parseFromString(await response.text(), 'text/html');
     };
-    const listed = doc => $$('tr[data-host]', doc).map(row => row.dataset.host + '\n' + ($('.hosts-name', row)?.textContent.trim() || ''));
-    const shown = doc => {
+    const applied = (doc, edit, created, name, access) => {
+      const joined = node => Date.parse(node?.dataset.joined || '') >= created;
+      if (!edit) return $$('tr[data-host]', doc).some(row => joined(row) && $('.hosts-name', row)?.textContent.trim() === name);
       const bar = $('.ui-statusline', doc)?.textContent || '';
-      return { name: $('h1', doc)?.textContent.trim() || '', access: accessOf(bar), live: !!bar && !/Disconnected|\(last known\)/.test(bar) };
+      return joined($('[data-hosts-page]', doc)) && !!bar && !/Disconnected|\(last known\)/.test(bar)
+        && $('h1', doc)?.textContent.trim() === name && accessOf(bar) === access;
     };
-    async function snapshot() {
-      try {
-        const edit = dialog.dataset.mode === 'edit';
-        const doc = await pageOf(edit ? location.pathname : '/hosts');
-        return edit ? shown(doc) : new Set(listed(doc));
-      } catch (_) { return null; }
-    }
-    function watch(before, name, access) {
-      if (!before) return; // cannot tell what is new: keep saying it is waiting
+    function watch(created, name, access) {
       const edit = dialog.dataset.mode === 'edit', mine = generation;
       watchTimer = setInterval(async () => {
         try {
           const doc = await pageOf(edit ? location.pathname : '/hosts');
           if (mine !== generation || !dialog.open) return;
-          let done;
-          if (edit) {
-            const now = shown(doc);
-            done = now.live && now.name === name && now.access === access && (name !== before.name || access !== before.access);
-          } else {
-            done = listed(doc).some(key => !before.has(key) && key.split('\n')[1] === name);
-          }
-          if (!done) return;
+          if (!applied(doc, edit, created, name, access)) return;
           clearInterval(watchTimer);
           $('[data-result-status]', dialog).textContent = `${edit ? 'Updated' : 'Paired'} ${name}.`;
         } catch (_) { /* try again */ }
@@ -518,8 +506,6 @@
       event.preventDefault();
       errorLine.hidden = true; submit.disabled = true;
       const mine = generation;
-      const before = await snapshot();
-      if (mine !== generation) return;
       let response, body = {};
       try {
         response = await fetch(form.action, {
@@ -551,7 +537,7 @@
         preview.textContent = 'This command has expired. Create another one.';
         $('[data-result-status]', dialog).textContent = 'Expired.';
       }, Math.max(0, expires - Date.now()));
-      watch(before, form.elements.name.value.trim(), form.elements.access.value);
+      watch(Date.parse(body.created_at), form.elements.name.value.trim(), form.elements.access.value);
       $('[data-command]', dialog).focus();
     });
 

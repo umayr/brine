@@ -308,7 +308,7 @@ test.describe('add host', () => {
 async function stubJoin(page) {
   await page.route('**/hosts/join', route => route.fulfill({
     status: 200, contentType: 'application/json', headers: { 'Cache-Control': 'no-store' },
-    body: JSON.stringify({ command: 'BRINE_JOIN=synthetic-not-a-command', expires_at: new Date(Date.now() + 600000).toISOString(), name: 'x' }),
+    body: JSON.stringify({ command: 'BRINE_JOIN=synthetic-not-a-command', created_at: new Date().toISOString(), expires_at: new Date(Date.now() + 600000).toISOString(), name: 'x' }),
   }));
 }
 async function changePolled(page, pattern, change) {
@@ -322,14 +322,17 @@ async function changePolled(page, pattern, change) {
   return () => { on = true; };
 }
 const waiting = page => page.locator('#host-dialog [data-result-status]');
+// The polled page as it looks once the host has used a command made just before.
+const joinedNow = html => html.replace(/data-joined="[^"]*"/g, () => `data-joined="${new Date().toISOString()}"`);
+const newRow = (id, name) => `<tr data-row class="ui-row" data-host="${id}" data-joined="${new Date().toISOString()}"><td class="ui-cell-name"><a class="hosts-name" href="/hosts/${id}">${name}</a></td></tr></tbody>`;
 
 test.describe('the dialog reports what it has seen', () => {
-  test('add: a second host with an existing name is not "Paired" until a new host is listed', async ({ browser }) => {
+  test('add: a host of that name is not "Paired" until it has joined since the command', async ({ browser }) => {
     test.setTimeout(40000);
     const { page, context } = await open(browser, '/hosts');
     await stubJoin(page);
     const appear = await changePolled(page, '**/hosts', html =>
-      html.replace('</tbody>', '<tr data-row class="ui-row" data-host="b3-new-id"><td class="ui-cell-name"><a class="hosts-name" href="/hosts/b3-new-id">nas</a></td></tr></tbody>'));
+      html.replace('</tbody>', newRow('b3-new-id', 'nas')));
     await page.locator('[data-host-open]').click();
     const dialog = page.locator('#host-dialog');
     await dialog.getByLabel('Name').fill('nas');
@@ -349,7 +352,7 @@ test.describe('the dialog reports what it has seen', () => {
     const { page, context } = await open(browser, '/hosts');
     await stubJoin(page);
     const appear = await changePolled(page, '**/hosts', html =>
-      html.replace('</tbody>', '<tr data-row class="ui-row" data-host="b3-first-id"><td class="ui-cell-name"><a class="hosts-name" href="/hosts/b3-first-id">first</a></td></tr></tbody>'));
+      html.replace('</tbody>', newRow('b3-first-id', 'first')));
     const create = async name => {
       await page.locator('[data-host-open]').click();
       const dialog = page.locator('#host-dialog');
@@ -379,7 +382,7 @@ test.describe('the dialog reports what it has seen', () => {
       if (route.request().headers().accept !== 'text/html' || !hold) return route.continue();
       held++;
       const response = await route.fetch();
-      const html = (await response.text()).replace('</tbody>', '<tr data-row class="ui-row" data-host="b3-late-id"><td class="ui-cell-name"><a class="hosts-name" href="/hosts/b3-late-id">late</a></td></tr></tbody>');
+      const html = (await response.text()).replace('</tbody>', newRow('b3-late-id', 'late'));
       await gate;
       await route.fulfill({ response, body: html });
     });
@@ -404,7 +407,7 @@ test.describe('the dialog reports what it has seen', () => {
     await context.close();
   });
 
-  test('edit: changing neither name nor access is never "Updated"; a change on a live host is', async ({ browser }) => {
+  test('edit: "Updated" needs a join since the command, even with the same name and access', async ({ browser }) => {
     test.setTimeout(40000);
     const { page, context } = await open(browser, '/hosts');
     const id = await hostId(page, 'node-b');
@@ -420,16 +423,20 @@ test.describe('the dialog reports what it has seen', () => {
       await expect(waiting(page)).toContainText('Waiting for the command to be run');
       return dialog;
     };
-    // Only the engine could have changed: the page can see nothing change.
+    // The old agent is still connected, under the same name and access.
+    const rejoined = await changePolled(page, '**/hosts/' + id, joinedNow);
     const dialog = await edit('node-b', 'deploy');
     await page.waitForTimeout(7500);
     await expect(waiting(page)).toContainText('Waiting for the command to be run');
     await expect(waiting(page)).not.toContainText('Updated');
+    rejoined();
+    await expect(waiting(page)).toHaveText('Updated node-b.', { timeout: 10000 });
     await dialog.getByRole('button', { name: 'Done' }).click();
+    await page.unroute('**/hosts/' + id);
 
     // A new name and access, shown by a connected host.
     const changed = await changePolled(page, '**/hosts/' + id, html =>
-      html.replace(/<bdi>node-b<\/bdi>/, '<bdi>node-b2</bdi>').replace('Deploy enabled', 'Read-only agent'));
+      joinedNow(html).replace(/<bdi>node-b<\/bdi>/, '<bdi>node-b2</bdi>').replace('Deploy enabled', 'Read-only agent'));
     await edit('node-b2', 'read-only');
     await page.waitForTimeout(4000);
     await expect(waiting(page)).not.toContainText('Updated');
@@ -444,7 +451,7 @@ test.describe('the dialog reports what it has seen', () => {
     const id = await hostId(page, 'node-c');
     await page.goto(new URL('/hosts/' + id, base).href);
     await stubJoin(page);
-    const changed = await changePolled(page, '**/hosts/' + id, html => html.replace(/<bdi>node-c<\/bdi>/, '<bdi>node-c2</bdi>'));
+    const changed = await changePolled(page, '**/hosts/' + id, html => joinedNow(html).replace(/<bdi>node-c<\/bdi>/, '<bdi>node-c2</bdi>'));
     await page.getByRole('button', { name: 'Edit' }).click();
     const dialog = page.locator('#host-dialog');
     await dialog.getByLabel('Name').fill('node-c2');
