@@ -161,6 +161,10 @@ func (s *Service) ChangeContainerState(ctx context.Context, request *agentapi.Ch
 	default:
 		return nil, agentapi.NewError(agentapi.ReasonInvalidArgument, "unknown change")
 	}
+	// Stopping or restarting the agent would cut this host off from Brine.
+	if id == s.Self && request.GetChange() != agentapi.ContainerChange_CONTAINER_CHANGE_START {
+		return nil, agentapi.NewError(agentapi.ReasonUnsupported, "this is the Brine agent itself; stop or restart it on the host")
+	}
 	if _, running := s.changing.LoadOrStore(id, struct{}{}); running {
 		return nil, agentapi.NewError(agentapi.ReasonBusy, "this container is already being changed")
 	}

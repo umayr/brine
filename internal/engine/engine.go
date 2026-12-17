@@ -24,6 +24,8 @@ type ContainerInfo struct {
 	Networks     []NetworkAttachment `json:"-"` // nil when unavailable
 	Mounts       []MountAttachment   `json:"-"` // nil when unavailable
 	Created      time.Time           `json:"-"` // zero when unavailable
+	// ImageID is the full ID of the image the container was made from.
+	ImageID string `json:"-"`
 }
 
 type NetworkAttachment struct {

@@ -8,6 +8,7 @@ import (
 	"io"
 	"regexp"
 	"slices"
+	"strings"
 
 	"github.com/distribution/reference"
 	"google.golang.org/grpc"
@@ -120,8 +121,33 @@ func (s *Service) RemoveImage(ctx context.Context, request *agentapi.RemoveImage
 	if _, err := s.identify(ctx); err != nil {
 		return nil, err
 	}
+	// Forced removal on Podman also deletes the stopped containers that use the
+	// image. Brine never removes containers this way.
+	if request.GetForce() && s.Kind == agentapi.EngineKind_ENGINE_KIND_PODMAN {
+		if err := s.checkImageUnused(ctx, request.GetId()); err != nil {
+			return nil, err
+		}
+	}
 	if err := s.Engine.RemoveImage(ctx, request.GetId(), request.GetForce()); err != nil {
 		return nil, changeError(err)
 	}
 	return &agentapi.RemoveImageResponse{}, nil
+}
+
+// checkImageUnused refuses if any container, running or not, uses the image.
+func (s *Service) checkImageUnused(ctx context.Context, id string) error {
+	containers, err := s.Engine.ListContainers(ctx)
+	if err != nil {
+		return engineError(err)
+	}
+	id = strings.TrimPrefix(id, "sha256:")
+	for _, c := range containers {
+		switch strings.TrimPrefix(c.ImageID, "sha256:") {
+		case id:
+			return agentapi.NewError(agentapi.ReasonBusy, "a container uses this image; remove the container first")
+		case "":
+			return agentapi.NewError(agentapi.ReasonInternal, "the engine did not report every container's image")
+		}
+	}
+	return nil
 }

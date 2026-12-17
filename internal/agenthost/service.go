@@ -11,6 +11,7 @@ import (
 	"regexp"
 	"strconv"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	cerrdefs "github.com/containerd/errdefs"
@@ -57,6 +58,10 @@ type Service struct {
 	// any time.
 	Engine Engine
 	Kind   agentapi.EngineKind
+	// Self is the ID of the agent's own container, or "" if unknown.
+	Self string
+	// memoryTotal is the engine's last answer for its host's memory.
+	memoryTotal atomic.Int64
 
 	logStreams, metricStreams, pulls counter
 	changing                         sync.Map // container ID while a change runs
@@ -101,7 +106,7 @@ func (s *Service) Describe(ctx context.Context, _ *agentapi.DescribeRequest) (*a
 	if s.Engine == nil {
 		return out, nil
 	}
-	details, err := s.Engine.ReadHostDetails(ctx)
+	details, err := s.hostDetails(ctx)
 	if err != nil {
 		return out, nil
 	}
@@ -119,6 +124,15 @@ func (s *Service) Describe(ctx context.Context, _ *agentapi.DescribeRequest) (*a
 		out.Engine = &agentapi.EngineInfo{Kind: s.Kind, Version: details.Version, Id: id}
 	}
 	return out, nil
+}
+
+// hostDetails asks the engine about its host, remembering the memory figure.
+func (s *Service) hostDetails(ctx context.Context) (engine.HostDetails, error) {
+	details, err := s.Engine.ReadHostDetails(ctx)
+	if err == nil {
+		s.memoryTotal.Store(details.MemoryTotal)
+	}
+	return details, err
 }
 
 // engineID names the engine installation that answered, or "" if it cannot.
@@ -150,7 +164,7 @@ func engineIdentity(kind agentapi.EngineKind, daemonID, graphRoot string, uid ui
 
 // identify returns the ID of the engine answering now.
 func (s *Service) identify(ctx context.Context) (string, error) {
-	details, err := s.Engine.ReadHostDetails(ctx)
+	details, err := s.hostDetails(ctx)
 	if err != nil {
 		return "", engineError(err)
 	}

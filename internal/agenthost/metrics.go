@@ -2,6 +2,7 @@ package agenthost
 
 import (
 	"context"
+	"math"
 	"os"
 	"strconv"
 	"strings"
@@ -206,7 +207,7 @@ func (s *Service) readHost(ctx context.Context) hostSample {
 	ctx, cancel := context.WithTimeout(ctx, 3*time.Second)
 	defer cancel()
 	dataRoot := ""
-	if details, err := s.Engine.ReadHostDetails(ctx); err == nil {
+	if details, err := s.hostDetails(ctx); err == nil {
 		dataRoot = details.DataRoot
 		if id, err := s.engineID(ctx, details); err == nil && id != "" {
 			sample.engineID = &id
@@ -217,7 +218,21 @@ func (s *Service) readHost(ctx context.Context) hostSample {
 		path = engineDiskPath
 	}
 	sample.disk = diskUsage(path(dataRoot))
+	// Inside LXC, /proc can show the physical machine rather than the limits
+	// the engine works within. Then none of its host figures are this host's.
+	if !sameMemory(sample.memoryTotal, s.memoryTotal.Load()) {
+		sample.hasCPU, sample.memoryTotal, sample.memFree, sample.loadPerCore = false, nil, nil, nil
+	}
 	return sample
+}
+
+// sameMemory reports whether /proc and the engine see the same memory, to
+// within 1%.
+func sameMemory(proc *uint64, engine int64) bool {
+	if proc == nil || engine <= 0 {
+		return false
+	}
+	return math.Abs(float64(*proc)-float64(engine)) <= float64(engine)/100
 }
 
 // cpuTimes adds up a /proc/stat line. Idle and waiting for disk are not busy,

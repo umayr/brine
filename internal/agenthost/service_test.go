@@ -98,7 +98,7 @@ func (f *fakeEngine) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	case path == "/version":
 		reply(map[string]any{"Version": "29.0.0"})
 	case path == "/containers/json":
-		reply([]map[string]any{{"Id": containerID, "Names": []string{"/web"}, "Image": "nginx", "State": "running", "Status": "Up 1 second", "Created": 1700000000, "Labels": map[string]string{"app": "x"}}})
+		reply([]map[string]any{{"Id": containerID, "Names": []string{"/web"}, "Image": "nginx", "ImageID": imageID, "State": "running", "Status": "Up 1 second", "Created": 1700000000, "Labels": map[string]string{"app": "x"}}})
 	case strings.HasSuffix(path, "/logs"):
 		frame := func(text string) {
 			header := make([]byte, 8)
@@ -424,7 +424,7 @@ func TestHostMetricsAreSharedAndStopWithTheLastStream(t *testing.T) {
 		write("stat", "cpu  "+busy+" 0 0 "+idle+" 0 0 0 0 5 5\ncpu0 1 0 0 1\ncpu1 1 0 0 1\nintr 1\n")
 	}
 	stat("100", "100")
-	write("meminfo", "MemTotal:       2048 kB\nMemAvailable:    1024 kB\n")
+	write("meminfo", "MemTotal:       8388608 kB\nMemAvailable:    1024 kB\n")
 	write("loadavg", "1.00 0.5 0.2 1/100 4\n")
 	c, fake, service := connect(t, func(s *Service) {
 		s.metrics.procRoot, s.metrics.minInterval = proc, 20*time.Millisecond
@@ -448,7 +448,7 @@ func TestHostMetricsAreSharedAndStopWithTheLastStream(t *testing.T) {
 	}
 	first, stopFirst := open()
 	sample, err := first.Recv()
-	if err != nil || sample.CpuUsedRatio != nil || sample.GetMemoryTotalBytes() != 2048<<10 || sample.GetMemoryAvailableBytes() != 1024<<10 ||
+	if err != nil || sample.CpuUsedRatio != nil || sample.GetMemoryTotalBytes() != 8<<30 || sample.GetMemoryAvailableBytes() != 1024<<10 ||
 		sample.GetLoadPerCore() != 0.5 || sample.GetEngineDisk().GetTotalBytes() == 0 || sample.GetEngineId() != "docker:ENGINE-ONE" {
 		t.Fatalf("first sample: %v %v", sample, err)
 	}
@@ -552,4 +552,75 @@ func TestPull(t *testing.T) {
 	}
 	_, err = pull(&agentapi.PullImageRequest{Reference: "Not A Reference"})
 	wantReason(t, err, agentapi.ReasonInvalidArgument)
+}
+
+// /proc inside LXC can show the physical machine instead of the host.
+func TestHostFiguresThatAreNotTheHostsStayUnset(t *testing.T) {
+	proc := t.TempDir()
+	for name, text := range map[string]string{"stat": "cpu  1 0 0 1\ncpu0 1 0 0 1\n", "meminfo": "MemTotal: 67108864 kB\nMemAvailable: 1024 kB\n", "loadavg": "1.00 1 1 1/1 1\n"} {
+		if err := os.WriteFile(filepath.Join(proc, name), []byte(text), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	c, _, _ := connect(t, func(s *Service) {
+		s.metrics.procRoot = proc
+		s.metrics.diskPath = func(string) string { return proc }
+	})
+	stream, err := c.StreamHostMetrics(t.Context(), &agentapi.StreamHostMetricsRequest{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	sample, err := stream.Recv()
+	if err != nil || sample.CpuUsedRatio != nil || sample.MemoryTotalBytes != nil || sample.MemoryAvailableBytes != nil || sample.LoadPerCore != nil || sample.EngineDisk == nil {
+		t.Fatal(sample, err)
+	}
+	for _, c := range []struct {
+		proc   uint64
+		engine int64
+		want   bool
+	}{{1000, 1000, true}, {1009, 1000, true}, {1011, 1000, false}, {980, 1000, false}, {1000, 0, false}} {
+		if sameMemory(&c.proc, c.engine) != c.want {
+			t.Error(c)
+		}
+	}
+}
+
+func TestTheAgentDoesNotStopItself(t *testing.T) {
+	c, fake, _ := connect(t, func(s *Service) { s.Self = containerID })
+	for _, what := range []agentapi.ContainerChange{agentapi.ContainerChange_CONTAINER_CHANGE_STOP, agentapi.ContainerChange_CONTAINER_CHANGE_RESTART} {
+		_, err := c.ChangeContainerState(t.Context(), &agentapi.ChangeContainerStateRequest{ContainerId: containerID, Change: what})
+		wantReason(t, err, agentapi.ReasonUnsupported)
+	}
+	if len(fake.changes) != 0 {
+		t.Fatal(fake.changes)
+	}
+}
+
+func TestOwnContainerID(t *testing.T) {
+	id, volume := strings.Repeat("e", 64), strings.Repeat("f", 64)
+	for name, c := range map[string]struct{ mountinfo, want string }{
+		"docker":        {"1 2 0:1 /var/lib/docker/containers/" + id + "/resolv.conf /etc/resolv.conf rw - ext4 /dev/a rw", id},
+		"docker nested": {"1 2 0:1 /var/lib/docker/volumes/" + volume + "/_data/containers/" + id + "/hostname /etc/hostname rw - ext4 /dev/a rw", id},
+		"podman":        {"1 2 0:1 /containers/storage/overlay-containers/" + id + "/userdata/hostname /etc/hostname rw - tmpfs tmpfs rw", id},
+		"not ours":      {"1 2 0:1 /var/lib/docker/containers/" + id + "/mounts/shm /dev/shm rw - tmpfs shm rw", ""},
+		"a host":        {"1 2 0:1 / / rw - ext4 /dev/a rw", ""},
+	} {
+		path := filepath.Join(t.TempDir(), "mountinfo")
+		if err := os.WriteFile(path, []byte(c.mountinfo+"\n"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		if got := OwnContainerID(path); got != c.want {
+			t.Errorf("%s: %q, want %q", name, got, c.want)
+		}
+	}
+}
+
+// Forced removal on Podman would take the containers with the image.
+func TestPodmanNeverRemovesContainersWithAnImage(t *testing.T) {
+	c, _, _ := connect(t, func(s *Service) { s.Kind = agentapi.EngineKind_ENGINE_KIND_PODMAN })
+	_, err := c.RemoveImage(t.Context(), &agentapi.RemoveImageRequest{Id: imageID, Force: true})
+	wantReason(t, err, agentapi.ReasonBusy)
+	if !strings.Contains(err.Error(), "container uses this image") {
+		t.Fatal("the engine was asked to remove it", err)
+	}
 }

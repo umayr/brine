@@ -44,6 +44,12 @@ needs no new command.
   sent as they are.
 - Start and restart are refused for containers that Dill manages; their stack
   has to be deployed instead. Stop is allowed.
+- Stop and restart are refused for the agent's own container, which would cut
+  the host off. Do that on the host.
+- Brine never removes containers by removing an image: on Podman, forced removal
+  of an image that any container uses is refused.
+- If `/proc` and the engine disagree about the host's memory, as they can inside
+  LXC, CPU, memory and load are left out. Disk figures stay.
 - Host CPU, memory and load come from the host's `/proc`, read only while a
   chart is open. The disk figures are for the filesystem holding the agent
   container, which is where the engine keeps its images and volumes.

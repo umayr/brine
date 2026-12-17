@@ -661,7 +661,7 @@ func TestDamagedFilesAreKept(t *testing.T) {
 func TestJoinCommands(t *testing.T) {
 	for engine, want := range map[agentapi.EngineKind]string{
 		agentapi.EngineKind_ENGINE_KIND_DOCKER: "BRINE_JOIN=CODE docker run -d --name brine-agent --restart unless-stopped --no-healthcheck -e BRINE_JOIN -v /var/run/docker.sock:/var/run/docker.sock -v /var/lib/brine-agent:/var/lib/brine-agent --entrypoint brine IMAGE agent",
-		agentapi.EngineKind_ENGINE_KIND_PODMAN: "mkdir -p /var/lib/brine-agent && BRINE_JOIN=CODE podman run --security-opt label=disable -d --name brine-agent --restart unless-stopped --no-healthcheck -e BRINE_JOIN -v /run/podman/podman.sock:/run/podman/podman.sock -v /var/lib/brine-agent:/var/lib/brine-agent --entrypoint brine IMAGE agent --engine podman",
+		agentapi.EngineKind_ENGINE_KIND_PODMAN: "mkdir -p /var/lib/brine-agent && BRINE_JOIN=CODE podman run --security-opt label=disable -d --name brine-agent --restart unless-stopped --no-healthcheck -e BRINE_JOIN -v /run/podman:/run/podman -v /var/lib/brine-agent:/var/lib/brine-agent --entrypoint brine IMAGE agent --engine podman",
 	} {
 		if got, err := joinCommand(engine, "IMAGE", "CODE"); err != nil || got != want {
 			t.Errorf("%s: %v\n got %s\nwant %s", engine, err, got, want)

@@ -252,6 +252,7 @@ func toContainerInfo(c container.Summary) ContainerInfo {
 	}
 	return ContainerInfo{
 		Created: created,
+		ImageID: c.ImageID,
 		ID:      c.ID,
 		Name:    name,
 		Image:   c.Image,

@@ -73,7 +73,7 @@ func runAgent(args []string) error {
 	defer stop()
 	log.Printf("brine agent %s", version)
 	err = agent.Run(ctx, &agenthost.Service{
-		Version: version, DillVersion: dillVersion(ctx), Access: agent.Access,
+		Version: version, DillVersion: dillVersion(ctx), Self: agenthost.OwnContainerID("/proc/self/mountinfo"), Access: agent.Access,
 		Engine: containers, Kind: kind,
 	})
 	if errors.Is(err, context.Canceled) {
