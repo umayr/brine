@@ -46,6 +46,13 @@
 // the journal live in [Options.StateDir]. A Dill CLI on the same machine shares
 // them only if it uses the same folder.
 //
+// Apply also holds the stack's secrets lock, taken last, from before it reads
+// the secret files until its last change to the engine, whether or not the
+// stack declares secrets. Writing and removing secret files take only that
+// lock. It names no engine, so two engines cannot deploy the same stack name
+// from one state folder at the same time; the second is declined with
+// [ReasonStackBusy].
+//
 // A state folder opened against a different engine keeps its records readable
 // by ID. An unknown outcome still blocks its stack on the engine it happened
 // on, which [Result.EngineID] names.

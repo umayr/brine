@@ -47,7 +47,10 @@ type SecretState struct {
 
 // WriteSecret creates or replaces a managed file from a value of 1 to 65536
 // bytes. It never overwrites a file Dill did not write. Unlike the command, it
-// takes the stack's lock, so that a file cannot change under a running Apply.
+// takes the stack's secrets lock, which a running Apply holds, so a file cannot
+// change under it. It does not wait: a held lock is [ReasonStackBusy] and
+// nothing changes. It is one lock per stack in this state folder, whichever
+// engine mounts the files.
 func (h *Host) WriteSecret(ctx context.Context, stack string, grant SecretGrant, value []byte) error {
 	release, err := h.lockSecrets(ctx, stack, grant.Name)
 	if err != nil {
@@ -58,7 +61,7 @@ func (h *Host) WriteSecret(ctx context.Context, stack string, grant SecretGrant,
 }
 
 // RemoveSecret removes a managed file and reports whether there was one. It
-// takes the stack's lock.
+// takes the stack's secrets lock, as [Host.WriteSecret] does.
 func (h *Host) RemoveSecret(ctx context.Context, stack, name string) (removed bool, err error) {
 	release, err := h.lockSecrets(ctx, stack, name)
 	if err != nil {
