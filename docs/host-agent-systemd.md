@@ -119,7 +119,7 @@ sudo systemctl restart dill-agent.service
 ```
 
 - It creates `/run/dill/secrets`, owned by `dillagent`, and keeps it when the service stops or restarts. `/run` is emptied on reboot, so the files must then be written again. The Docker daemon sees the same path.
-- It grants `CAP_CHOWN`, `CAP_FOWNER` and `CAP_DAC_READ_SEARCH`, so that secrets can be owned by the users the containers run as. Child processes inherit the capabilities, including Pkl evaluation of staged projects, which can then read any host file: see [what this allows](host-agent-https.md#secret-files) before installing it. The agent refuses the `secrets` grant without a deploying grant.
+- It grants `CAP_CHOWN`, `CAP_FOWNER` and `CAP_DAC_READ_SEARCH`, so that secrets can be owned by the users the containers run as. Child processes inherit the capabilities; evaluation of staged projects is [confined to the snapshot](host-agent-https.md#staged-project-confinement), so projects cannot use them to read host files. The agent refuses the `secrets` grant without a deploying grant.
 - Without the capabilities the agent can handle only secrets whose `uid` and `gid` are its own.
 - If `/run/dill/secrets` already exists and belongs to another user, for example because `dill secrets write` was run as root, systemd gives it and every file in it to `dillagent`, which breaks their declared ownership. Remove it before the first start and write the secrets again.
 - A `dill` command run by another user on this host, root included, refuses the agent's directory.

@@ -50,6 +50,10 @@ With the combined `dill agent` entrypoint, supply `--https-preview-state` (the s
 
 Authenticated `POST /v1/deploy/preview` accepts exactly `stageId`, `manifestSha256` (the catalog's lowercase hex digest) and `stack`. The agent revalidates the published tree and runs its own binary's `dill preflight up` with the configured engine socket and daemon ID, shared coordination state, no-prune and already-present images (`pull never`). Client-supplied command, paths and overrides are not accepted. The successful response is the existing `dill.preflight/1` result. This preview may write coordination metadata but does not mutate Docker. It is not an approval. When checked deployment is enabled and permitted by the recorded ownership, the response advertises `X-Dill-Deployment-Mode: create` or `update`.
 
+### Staged project confinement
+
+Every Pkl evaluation the agent starts for a staged project, for preview, apply, requirements and the broker operations, runs with `--root-dir` set to that snapshot and with `--omit-project-settings`. A project can import and read files inside its own snapshot and use `package:` dependencies. It cannot read or import anything else on the host, including the agent's credentials, and a symlink does not get around this. A `PklProject` cannot change these limits or start an external reader; its other evaluator settings are ignored too. `env:` reads still see the [operator env files](#operator-env-files-for-pkl-env-reads). This limits file access, not what a deployment may do, so the trust rule above still applies.
+
 ## Agent digest key
 
 Previews, broker requirements and broker reviews return digests that cover evaluated configuration, environment values included: `inputDigest`, `selectionDigest` (which covers the live containers), the broker `configDigest` and the `config_hash` entries of a broker review plan. The agent computes them as HMAC-SHA256 under its own key, so someone who receives them, such as Brine, cannot test guesses for a value against them. They keep the same form and clients only store them and send them back. The `dill.config-hash` container label is not keyed.
@@ -145,9 +149,7 @@ The packaged [unit](../packaging/systemd/dill-agent.service) runs as `dillagent`
 
 Without the capabilities the agent can handle only secrets whose `uid` and `gid` are its own: a grant for another user, including the default `0`, is `unavailable` on write, and another user's 0400 file is `unreadable` at deploy time.
 
-The capabilities are `CAP_CHOWN`, `CAP_FOWNER` and `CAP_DAC_READ_SEARCH`. Child processes inherit them, **including the Pkl evaluation of staged projects**: a staged project can then read any file on the host, for example with `read("file:...")`, already at preview. The agent therefore refuses to start with the `secrets` grant unless a deploying grant (`apply`, `journal-apply`, `checked-apply` or `candidate-apply`) is enabled too.
-
-That rule does not make the reads harmless. Agent deployments refuse host bind mounts and privileged settings, so the deploy token alone is not root-equivalent, while a staged project could copy a file it read into a container it deploys. Install the drop-in only where you trust every staged project and the deploy token holder with any file on the host.
+The capabilities are `CAP_CHOWN`, `CAP_FOWNER` and `CAP_DAC_READ_SEARCH`. They serve Dill's own file checks and writes, and the engine. Child processes inherit them, including Pkl, but [evaluation of a staged project is confined to its snapshot](#staged-project-confinement), so a project cannot use them to read host files. The agent also refuses to start with the `secrets` grant unless a deploying grant (`apply`, `journal-apply`, `checked-apply` or `candidate-apply`) is enabled.
 
 ### Upgrade Brine first
 
