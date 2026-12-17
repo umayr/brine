@@ -26,14 +26,15 @@ type Host struct {
 	Connected bool
 	// ConnectedAt is when the current connection began, or zero.
 	ConnectedAt time.Time
-	// LastSeen is when Brine last heard from the agent, or zero if never.
+	// LastSeen is when the agent last answered, or zero if it has not since
+	// Brine started.
 	LastSeen time.Time
 	// RemoteAddr is where the current or last connection came from. A proxy in
 	// front of Brine can make this the proxy's address.
 	RemoteAddr string
 
-	// Description is what the agent last reported, or nil if it never
-	// connected. While the host is disconnected it is only the last known
+	// Description is what the agent last reported, or nil if it has not since
+	// Brine started. While the host is disconnected it is only the last known
 	// state. Treat it as read-only.
 	Description *agentapi.DescribeResponse
 	DescribedAt time.Time
@@ -57,6 +58,11 @@ type JoinRequest struct {
 	// Access is what running the command will allow. Running it on the host is
 	// the host's approval; Brine cannot raise it later.
 	Access agentapi.Access
+	// Engine is the container engine on that host.
+	Engine agentapi.EngineKind
+	// BrineURL is the address the host will use to reach Brine, such as the
+	// one the owner's browser is using.
+	BrineURL string
 }
 
 // Join is a command to run on the new host. It contains a one-time secret:
