@@ -202,3 +202,22 @@ func TestSecretWriteWhileLocked(t *testing.T) {
 		t.Fatal(err)
 	}
 }
+
+// One file that cannot be checked does not hide the others.
+func TestSecretStatusUnavailable(t *testing.T) {
+	_, options := openHost(t)
+	if err := os.MkdirAll(options.SecretsDir, 0o711); err != nil {
+		t.Fatal(err)
+	}
+	// No filesystem can look up a name this long.
+	options.SecretsDir = filepath.Join(options.SecretsDir, strings.Repeat("n", 300))
+	h, err := host.Open(context.Background(), options)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer h.Close()
+	got, err := h.SecretStatus(context.Background(), "app", []host.SecretGrant{{Name: "db", Mode: 0o400}, {Name: "api", Mode: 0o440}})
+	if err != nil || len(got) != 2 || got[0].Status != host.SecretUnavailable || got[1].Status != host.SecretUnavailable || got[1].Name != "api" {
+		t.Fatal(got, err)
+	}
+}

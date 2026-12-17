@@ -53,6 +53,11 @@
 // from one state folder at the same time; the second is declined with
 // [ReasonStackBusy].
 //
+// The secrets lock coordinates only those that share the state folder, so use
+// one state folder for one SecretsDir. The dill secrets command and other
+// writers do not take it. Docker and Podman stacks of the same name on one
+// machine share their secret files.
+//
 // A state folder opened against a different engine keeps its records readable
 // by ID. An unknown outcome still blocks its stack on the engine it happened
 // on, which [Result.EngineID] names.

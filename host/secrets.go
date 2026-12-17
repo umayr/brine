@@ -36,6 +36,7 @@ const (
 	SecretUnreadable        SecretFileStatus = "unreadable"
 	SecretConflictingGrants SecretFileStatus = "conflicting_grants"
 	SecretUnsafeDirectory   SecretFileStatus = "unsafe_directory"
+	SecretUnavailable       SecretFileStatus = "unavailable" // could not be checked
 )
 
 // SecretState is one secret file.
@@ -74,7 +75,8 @@ func (h *Host) RemoveSecret(ctx context.Context, stack, name string) (removed bo
 
 // SecretRequirements lists the files the services of a recipe need, sorted by
 // name. It takes no lock. It refuses one name granted with different ownership
-// or mode, with [ReasonInvalidConfig], and a recipe that names another stack.
+// or mode, with [ReasonInvalidConfig] (dill secrets says invalid_request), and
+// a recipe that names another stack.
 func (h *Host) SecretRequirements(ctx context.Context, stack string, recipe Recipe) ([]SecretGrant, error) {
 	invalid := &Error{Reason: ReasonInvalidRequest}
 	if _, err := h.secrets.Path(stack, "a"); err != nil {
@@ -106,7 +108,9 @@ func (h *Host) SecretRequirements(ctx context.Context, stack string, recipe Reci
 }
 
 // SecretStatus checks the file of each grant, in order. It evaluates nothing,
-// so it also serves a stack whose recipe is gone. Names must be unique.
+// so it also serves a stack whose recipe is gone. Names must be unique. A file
+// that cannot be checked has [SecretUnavailable]; the others are still
+// reported.
 func (h *Host) SecretStatus(ctx context.Context, stack string, grants []SecretGrant) ([]SecretState, error) {
 	invalid := &Error{Reason: ReasonInvalidRequest}
 	// A name that is valid with any stack is valid; this checks the stack.
@@ -127,8 +131,11 @@ func (h *Host) SecretStatus(ctx context.Context, stack string, grants []SecretGr
 		managed, err := h.secrets.Inspect(stack, grant.Name, fileGrant(grant))
 		if err != nil {
 			var reason secretfiles.Error
-			if !errors.As(err, &reason) || reason == secretfiles.InvalidRequest || reason == secretfiles.Unavailable {
-				return nil, secretError(err)
+			if !errors.As(err, &reason) {
+				reason = secretfiles.Unavailable
+			}
+			if reason == secretfiles.InvalidRequest {
+				return nil, invalid
 			}
 			state.Status = SecretFileStatus(reason)
 		}
