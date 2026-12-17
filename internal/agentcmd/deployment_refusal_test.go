@@ -280,7 +280,7 @@ func TestRemoveCodedRefusalsAreNotAdmitted(t *testing.T) {
 	wantRefusal(t, post("other", previous), "NOT_ELIGIBLE")
 	check()
 	// A failure after the review passed is not provably pre-admission.
-	stageCalls, failSecondStage = 1, true
+	stageCalls, failSecondStage = 0, true
 	wantUncoded(t, post("demo", previous))
 	check()
 	failSecondStage = false
