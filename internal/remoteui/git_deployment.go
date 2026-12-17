@@ -343,7 +343,7 @@ func (h *Deployment) runGitAdmitted(ctx context.Context, name string, s *store.S
 	}
 	staged = attempted
 	explain := func() {
-		if problems := h.secretProblems(ctx, c, epoch, name, stage, manifest); problems != "" {
+		if problems := h.secretProblems(ctx, c, epoch, name, required, stage, manifest); problems != "" {
 			log.Printf("remote git: %s: %s", name, problems)
 		}
 	}

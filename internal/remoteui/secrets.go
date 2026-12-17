@@ -38,9 +38,10 @@ func targetRequirements(c *agentclient.Client, epoch, stack, stageID, manifest s
 	}
 }
 
-// secretProblems explains a failed remote preview or apply of a staged source.
-func (h *Deployment) secretProblems(ctx context.Context, c *agentclient.Client, epoch, stack, stageID, manifest string) string {
-	if h.secrets == nil || c == nil || stageID == "" || manifest == "" {
+// secretProblems explains a failed remote operation. required holds the grants
+// already known; without them a staged source is asked, when there is one.
+func (h *Deployment) secretProblems(ctx context.Context, c *agentclient.Client, epoch, stack string, required []secretfiles.Requirement, stageID, manifest string) string {
+	if h.secrets == nil || c == nil {
 		return ""
 	}
 	if protected, err := h.secrets.IsProtected(stack); err != nil || protected {
@@ -49,7 +50,19 @@ func (h *Deployment) secretProblems(ctx context.Context, c *agentclient.Client, 
 	// The failure may have used up the operation's deadline.
 	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 30*time.Second)
 	defer cancel()
-	return secretfiles.RemoteProblems(ctx, c, epoch, stack, stageID, manifest)
+	if required == nil {
+		if stageID == "" || manifest == "" {
+			return ""
+		}
+		if supported, err := c.SecretFilesSupported(ctx, epoch); err != nil || !supported {
+			return ""
+		}
+		var err error
+		if required, err = secretfiles.RemoteRequirements(ctx, c, epoch, stack, stageID, manifest); err != nil {
+			return ""
+		}
+	}
+	return secretfiles.RemoteProblems(ctx, c, epoch, stack, required)
 }
 
 // reviewedRequirements reuses those of the source the operator reviewed.

@@ -9,6 +9,7 @@ import (
 	"github.com/umayr/brine/internal/secretfiles"
 	"github.com/umayr/brine/internal/store"
 	"github.com/umayr/brine/internal/targetregistry"
+	"log"
 	"slices"
 	"time"
 )
@@ -146,11 +147,28 @@ func (h *Deployment) runLifecycleAdmitted(ctx context.Context, stack, binding, a
 			return out, fmt.Errorf("%w: %w", ErrAutomationAdmission, e)
 		}
 	}
+	// No source is staged here: a failure is explained from the grants of the
+	// last successful deploy, when those were recorded.
+	explain := func() {
+		if action == "stop" || h.secrets == nil {
+			return
+		}
+		required, err := h.secrets.Store.Applied(stack, secretfiles.RemoteTarget(r.ID))
+		if err != nil {
+			return
+		}
+		if problems := h.secretProblems(ctx, c, epoch, stack, required, "", ""); problems != "" {
+			log.Printf("remote %s: %s: %s", action, stack, problems)
+		}
+	}
 	journal, e := c.DeploymentJournal(ctx, epoch)
 	if e != nil {
 		return out, ErrAutomationAdmission
 	}
 	p, e := c.PreviewLifecycle(ctx, epoch, stack, action, journal)
+	if e != nil {
+		explain()
+	}
 	if e != nil || p == nil || p.SelectionDigest == nil || p.JournalCapacityLow || journal != s.RemoteGit.DeploymentJournal || p.PriorRequestID != s.RemoteGit.DeploymentRequest {
 		return out, ErrAutomationAdmission
 	}
@@ -171,6 +189,9 @@ func (h *Deployment) runLifecycleAdmitted(ctx context.Context, stack, binding, a
 	}
 	out.Submitted = true
 	out.Status, e = c.ApplyLifecycle(ctx, epoch, stack, action, *p.SelectionDigest, request, p.PriorRequestID, journal)
+	if e != nil || out.Status.State == "failed" {
+		explain()
+	}
 	if e != nil {
 		return out, e
 	}

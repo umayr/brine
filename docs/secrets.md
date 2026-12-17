@@ -81,11 +81,14 @@ that host or until you remove them.
 
 ## When a remote operation fails
 
-After a failed preview or deploy, Brine asks the target about the staged source
-and names the files it cannot use, for example `db-password (missing)`. A Git or
-webhook run writes the same line to Brine's log. An older agent cannot answer,
-and a failed start or restart has no staged source: run `dill secrets status` on
-the target. The Secrets panel shows remote file status as unknown.
+After a failed preview, deploy, start or restart, Brine asks the target about
+the files and names those it cannot use, for example `db-password (missing)`.
+Manual preview and deploy show it on the page; Git and webhook runs, which
+include every remote start and restart, write it to Brine's log. Start and
+restart need the grants recorded by a deploy of a stack with bindings. When
+Brine cannot name a file, for instance with an older agent, run
+`dill secrets status` on the target. The Secrets panel shows remote file status
+as unknown.
 
 Prepared updates carry only images, so Brine refuses to prepare one for a stack
 with bindings. Deploy the reviewed configuration instead.

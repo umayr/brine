@@ -307,7 +307,7 @@ func (h *Deployment) serveAdmitted(w http.ResponseWriter, r *http.Request, lease
 				h.secretsSucceeded(review.Stack, record.ID, p.ID)
 			}
 			if status.State == "failed" && review.Mode != "remove" {
-				p.Error = h.secretProblems(ctx, c, epoch, review.Stack, review.StageID, review.Manifest)
+				p.Error = h.secretProblems(ctx, c, epoch, review.Stack, review.Secrets, review.StageID, review.Manifest)
 			}
 		} else {
 			p.Error = "Operation not confirmed. Look up this exact request before taking further action. No retry was sent."
@@ -315,7 +315,7 @@ func (h *Deployment) serveAdmitted(w http.ResponseWriter, r *http.Request, lease
 				p.JournalCapacityLow = true
 			}
 			if review.Mode != "remove" {
-				if problems := h.secretProblems(ctx, c, epoch, review.Stack, review.StageID, review.Manifest); problems != "" {
+				if problems := h.secretProblems(ctx, c, epoch, review.Stack, review.Secrets, review.StageID, review.Manifest); problems != "" {
 					p.Error += " " + problems
 				}
 			}
@@ -510,7 +510,7 @@ func (h *Deployment) serveAdmitted(w http.ResponseWriter, r *http.Request, lease
 		if err != nil || (h.history == nil && (credentialRevision == "" || h.deploymentCredentialRevision(ctx, record) != credentialRevision)) {
 			p.Error = "Staging or preview could not be confirmed. Inspect the receiver before preparing another transfer. No retry was sent."
 			// A preview refusal carries no code, so this is only a pointer.
-			if problems := h.secretProblems(ctx, direct, epoch, p.Stack, stage, manifest); problems != "" {
+			if problems := h.secretProblems(ctx, direct, epoch, p.Stack, p.secrets, stage, manifest); problems != "" {
 				p.Error += " " + problems
 			} else if p.secrets != nil {
 				p.Error += " If a secret file on the target is missing or invalid, run `dill secrets status` on the target."

@@ -29,14 +29,22 @@ func NewRemote(ctx context.Context, c *agentclient.Client, epoch string) (Writer
 
 var reasonCode = regexp.MustCompile(`^[a-z_]{1,32}$`)
 
-// RemoteProblems names the secret files the target cannot use for a staged
-// snapshot. It is empty when every file is present, and whenever the target
+// RemoteProblems names the secret files the target cannot use for the given
+// grants. It is empty when every file is present, and whenever the target
 // cannot say, so callers keep their generic message.
-func RemoteProblems(ctx context.Context, c *agentclient.Client, epoch, stack, stageID, manifestSHA256 string) string {
+func RemoteProblems(ctx context.Context, c *agentclient.Client, epoch, stack string, required []Requirement) string {
+	required, err := normalize(required)
+	if err != nil || len(required) == 0 {
+		return ""
+	}
 	if supported, err := c.SecretFilesSupported(ctx, epoch); err != nil || !supported {
 		return ""
 	}
-	entries, err := c.SecretFileStatus(ctx, epoch, Contract, stack, stageID, manifestSHA256)
+	grants := make([]agentclient.SecretRequirement, len(required))
+	for i, r := range required {
+		grants[i] = agentclient.SecretRequirement{Name: r.Name, UID: r.UID, GID: r.GID, Mode: r.Mode}
+	}
+	entries, err := c.SecretFileStatus(ctx, epoch, Contract, stack, grants)
 	if err != nil || len(entries) > maxStackSecret {
 		return ""
 	}

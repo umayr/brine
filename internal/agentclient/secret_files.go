@@ -96,10 +96,13 @@ type SecretStatus struct {
 	Status string `json:"status"` // "present" or a reason code
 }
 
-// SecretFileStatus asks the target about the files a staged snapshot reads.
+// SecretFileStatus asks the target to inspect files against the given grants.
 // An agent without the route answers with an error.
-func (c *Client) SecretFileStatus(ctx context.Context, epoch, contract, stack, stageID, manifestSHA256 string) ([]SecretStatus, error) {
-	body, err := json.Marshal(map[string]string{"stack": stack, "stageId": stageID, "manifestSha256": manifestSHA256})
+func (c *Client) SecretFileStatus(ctx context.Context, epoch, contract, stack string, grants []SecretRequirement) ([]SecretStatus, error) {
+	body, err := json.Marshal(struct {
+		Stack   string              `json:"stack"`
+		Secrets []SecretRequirement `json:"secrets"`
+	}{stack, grants})
 	if err != nil {
 		return nil, ErrProtocol
 	}

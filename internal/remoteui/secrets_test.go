@@ -11,6 +11,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
+	"log"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
@@ -174,10 +175,11 @@ func TestRemoteOperationsWriteSecretsFirst(t *testing.T) {
 			}
 			fmt.Fprint(w, `{"contract":"dill.secrets/1","secrets":[{"name":"db-password","uid":7,"gid":8,"mode":"0440"}]}`)
 		case "/v1/secrets/status":
-			var body map[string]string
+			var body map[string]json.RawMessage
 			json.NewDecoder(r.Body).Decode(&body)
-			if len(body) != 3 || body["stack"] != "synthetic" || body["stageId"] != stageID || len(body["manifestSha256"]) != 64 {
-				t.Error("status body", body)
+			// Grants only: no stage, so nothing is evaluated.
+			if len(body) != 2 || string(body["stack"]) != `"synthetic"` || string(body["secrets"]) != `[{"name":"db-password","uid":7,"gid":8,"mode":"0440"}]` {
+				t.Error("status body", string(body["stack"]), string(body["secrets"]))
 			}
 			if agentState.files == "" {
 				http.NotFound(w, r)
@@ -440,6 +442,25 @@ func TestRemoteOperationsWriteSecretsFirst(t *testing.T) {
 	agentState.take()
 	restart()
 	before(agentState.take(), "/v1/deploy/restart-preview")
+	// A failed remote restart names the files from the last deploy's grants.
+	logged := &bytes.Buffer{}
+	log.SetOutput(logged)
+	agentState.files = `{"name":"db-password","status":"missing"}`
+	agentState.take()
+	restart()
+	agentState.files = ""
+	log.SetOutput(os.Stderr)
+	if routes := agentState.take(); !slices.Contains(routes, "/v1/secrets/status") || slices.Contains(routes, "/v1/secrets/requirements") {
+		t.Fatal("restart did not ask with recorded grants", routes)
+	}
+	if !strings.Contains(logged.String(), "remote restart: synthetic: Secret files on the target: db-password (missing)") {
+		t.Fatal("restart failure not explained", logged.String())
+	}
+	for _, intent := range mustIntents(t, fs) {
+		if err = fs.ResolveManualIntent(intent); err != nil {
+			t.Fatal(err)
+		}
+	}
 	agentState.refuse = true
 	out, err := restart()
 	if err == nil || out.Submitted || !strings.Contains(err.Error(), "db-password") {
