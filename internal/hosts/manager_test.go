@@ -435,6 +435,9 @@ func TestBadSecondCommandKeepsThePairing(t *testing.T) {
 		if _, err := client.ChangeContainerState(t.Context(), &agentapi.ChangeContainerStateRequest{}); agentapi.ReasonOf(err) != agentapi.ReasonAccessDenied {
 			t.Errorf("a refused code changed the access: %v", err)
 		}
+		if state, err := os.ReadFile(filepath.Join(agentDir, "agent.json")); err != nil || strings.Contains(string(state), `"next"`) {
+			t.Errorf("the failed code would be tried on every reconnect (%v)", err)
+		}
 		if !strings.Contains(log.text(), "join code") {
 			t.Error("the agent did not say that the code failed")
 		}
@@ -443,6 +446,29 @@ func TestBadSecondCommandKeepsThePairing(t *testing.T) {
 	if hosts := m.List(); len(hosts) != 1 || hosts[0].Name != "nas" {
 		t.Errorf("hosts: %+v", hosts)
 	}
+}
+
+// While nothing answers, the agent cannot tell whether a new code is bad, so it
+// must not lose the code.
+func TestNewCodeSurvivesAnOutage(t *testing.T) {
+	m := openManager(t, t.TempDir())
+	down := http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { http.Error(w, "down", http.StatusBadGateway) })
+	server := &swapServer{h: m}
+	ts := httptest.NewServer(server)
+	defer ts.Close()
+	agentDir := t.TempDir()
+	_, _, stop := startAgent(t, agentDir, join(t, m, ts.URL, "nas", readOnly))
+	eventually(t, "the host is described", described(m, "nas"))
+	stop()
+
+	server.set(down)
+	_, log, _ := startAgent(t, agentDir, join(t, m, ts.URL, "renamed", deploy))
+	eventually(t, "the agent has tried", func() bool { return strings.Contains(log.text(), "trying again") })
+	server.set(m)
+	eventually(t, "the new code is used", func() bool {
+		hosts := m.List()
+		return hosts[0].Name == "renamed" && hosts[0].Description.GetAccess() == deploy
+	})
 }
 
 // Brine accepted the host, but the agent never heard it and asks again.

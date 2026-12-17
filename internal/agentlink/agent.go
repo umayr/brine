@@ -186,31 +186,45 @@ func (a *Agent) Run(ctx context.Context, service agentapi.HostServiceServer) err
 }
 
 // connect opens a connection to Brine, preferring a new pairing over the
-// current one.
+// current one. It gives up on the new one once Brine refused it, or once the
+// current one works and the new one does not.
 func (a *Agent) connect(ctx context.Context) (*watchedConn, error) {
-	if next := a.state.Next; next != nil {
-		conn, err := a.dial(ctx, next)
-		if err == nil {
-			a.state.Current, a.state.Next = &pairing{URL: next.URL, BrineKey: next.BrineKey, Access: next.Access}, nil
-			a.access.Store(int32(next.Access))
-			if err := a.save(); err != nil {
-				_ = conn.Close()
-				return nil, err
-			}
-			return conn, nil
-		}
-		if a.state.Current == nil {
-			return nil, err
-		}
-		a.logf("the new join code did not work: %v; keeping the current pairing with %s", err, a.state.Current.URL)
-		if errors.Is(err, ErrNotPaired) { // it never will
-			a.state.Next = nil
-			if err := a.save(); err != nil {
-				return nil, err
-			}
-		}
+	next := a.state.Next
+	if next == nil {
+		return a.dial(ctx, a.state.Current)
 	}
-	return a.dial(ctx, a.state.Current)
+	conn, nextErr := a.dial(ctx, next)
+	if nextErr == nil {
+		a.state.Current, a.state.Next = &pairing{URL: next.URL, BrineKey: next.BrineKey, Access: next.Access}, nil
+		a.access.Store(int32(next.Access))
+		return a.saved(conn)
+	}
+	if a.state.Current == nil {
+		return nil, nextErr
+	}
+	a.logf("the new join code did not work: %v; keeping the current pairing with %s", nextErr, a.state.Current.URL)
+	conn, err := a.dial(ctx, a.state.Current)
+	refused := errors.Is(nextErr, ErrNotPaired)
+	if err != nil && !refused {
+		return nil, err // perhaps only the network is down, so keep both
+	}
+	a.state.Next = nil
+	if !refused {
+		a.state.CodeHash = nil // the code may still be good: try it on the next start
+	}
+	if err != nil {
+		return nil, errors.Join(err, a.save())
+	}
+	return a.saved(conn)
+}
+
+// saved saves the state that conn depends on, or closes conn.
+func (a *Agent) saved(conn *watchedConn) (*watchedConn, error) {
+	if err := a.save(); err != nil {
+		_ = conn.Close()
+		return nil, err
+	}
+	return conn, nil
 }
 
 // dial connects to the Brine in p, checks its key and introduces this agent.
