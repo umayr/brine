@@ -124,7 +124,7 @@
 </dialog>
 
 <script type="module">
-import { createBrinePklEditor } from '/static/vendor/editor.js';
+import { createBrinePklEditor, setEditorDiagnostics, jumpToEditorLine } from '/static/vendor/editor.js';
 
 const ta = document.getElementById('pkl-editor');
 const view = createBrinePklEditor(ta, {
@@ -132,6 +132,16 @@ const view = createBrinePklEditor(ta, {
   snippets: {{toJSON .SnippetCompletions}},
 });
 window._pklView = view;
+// Dill's reported lines for the validated draft: marked in the editor and
+// reachable from the list in the result area. Any edit clears the marks.
+window._pklDiagnostics = {
+  set: lines => setEditorDiagnostics(view, lines),
+  jump: (line, col) => jumpToEditorLine(view, line, col),
+};
+document.getElementById('edit-result').addEventListener('click', event => {
+  const item = event.target.closest('button[data-diag-line]');
+  if (item) window._pklDiagnostics.jump(Number(item.dataset.diagLine), Number(item.dataset.diagCol));
+});
 </script>
 
 <script>
@@ -237,6 +247,7 @@ for (const [id, label] of [['validate-btn', 'Validating'], ['fmt-btn', 'Formatti
   let requestedContent;
   button.addEventListener('htmx:beforeRequest', () => {
     requestedContent = editorTextarea.value;
+    if (window._pklDiagnostics) window._pklDiagnostics.set([]);
     button.disabled = true;
     document.getElementById('edit-result').textContent = label + ' draft…';
   });
@@ -256,6 +267,10 @@ for (const [id, label] of [['validate-btn', 'Validating'], ['fmt-btn', 'Formatti
       result.dataset.diagnostic = editorTextarea.value === requestedContent ? 'true' : 'stale';
       if (editorTextarea.value !== requestedContent) result.textContent = 'Draft changed during validation. Validate again for current results.';
       else if (!event.detail.successful) result.textContent = 'Validation request failed. No validation result is available.';
+      else if (window._pklDiagnostics) {
+        const lines = [...result.querySelectorAll('button[data-diag-line]')].map(item => Number(item.dataset.diagLine));
+        if (lines.length) window._pklDiagnostics.set(lines);
+      }
       return;
     }
     if (event.detail.xhr.status < 200 || event.detail.xhr.status >= 300) {

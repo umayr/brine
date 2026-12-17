@@ -13,6 +13,7 @@ import (
 	"strings"
 	"sync"
 	"time"
+	"unicode/utf8"
 
 	"github.com/umayr/brine/internal/configvars"
 	"github.com/umayr/brine/internal/secretbindings"
@@ -618,21 +619,107 @@ func (r *Runner) Fmt(ctx context.Context, pklPath, content string) (string, erro
 	return stdout.String(), nil
 }
 
+// Diagnostic is one Pkl source location reported by Dill for an evaluator
+// failure. File is relative to the config file's directory with "/" separators.
+type Diagnostic struct {
+	File    string
+	Line    int
+	Column  int // 0 when Dill did not report one
+	Message string
+}
+
+// EvaluatorError is a validation failure that carries Dill's per-line
+// diagnostics. Error is the unchanged Dill message.
+type EvaluatorError struct {
+	Message     string
+	Diagnostics []Diagnostic
+}
+
+func (e *EvaluatorError) Error() string { return e.Message }
+
+const (
+	maxDiagnostics       = 32
+	maxDiagnosticMessage = 300
+	maxDiagnosticFile    = 512
+	maxDiagnosticLine    = 10_000_000
+)
+
+// decodeDiagnostics validates Dill's optional diagnostics array. It returns nil
+// when the array is absent, empty or has any malformed entry: a wrong location
+// is worse than none.
+func decodeDiagnostics(raw json.RawMessage) []Diagnostic {
+	if len(raw) == 0 {
+		return nil
+	}
+	var entries []struct {
+		File    *string `json:"file"`
+		Line    *int    `json:"line"`
+		Column  *int    `json:"column"`
+		Message *string `json:"message"`
+	}
+	if err := json.Unmarshal(raw, &entries); err != nil || len(entries) == 0 || len(entries) > maxDiagnostics {
+		return nil
+	}
+	out := make([]Diagnostic, 0, len(entries))
+	for _, e := range entries {
+		if e.File == nil || e.Line == nil || e.Message == nil || !validDiagnosticFile(*e.File) ||
+			*e.Line < 1 || *e.Line > maxDiagnosticLine || len(*e.Message) == 0 || len(*e.Message) > maxDiagnosticMessage ||
+			!utf8.ValidString(*e.Message) || strings.ContainsAny(*e.Message, "\r\n\x00") {
+			return nil
+		}
+		d := Diagnostic{File: *e.File, Line: *e.Line, Message: *e.Message}
+		if e.Column != nil {
+			if *e.Column < 1 || *e.Column > maxDiagnosticLine {
+				return nil
+			}
+			d.Column = *e.Column
+		}
+		out = append(out, d)
+	}
+	return out
+}
+
+func validDiagnosticFile(f string) bool {
+	if f == "" || len(f) > maxDiagnosticFile || !utf8.ValidString(f) || strings.HasPrefix(f, "/") || strings.ContainsAny(f, "\\\x00") {
+		return false
+	}
+	for _, r := range f {
+		if r < 0x20 || r == 0x7f {
+			return false
+		}
+	}
+	for _, part := range strings.Split(f, "/") {
+		if part == "" || part == "." || part == ".." {
+			return false
+		}
+	}
+	return len(f) < 2 || f[1] != ':'
+}
+
 // parseValidateJSON parses the JSON output of `dill validate --format json`.
 // Returns nil if valid, or an error with the dill-reported message if invalid.
+// An evaluator failure with well-formed diagnostics is an *EvaluatorError.
 func parseValidateJSON(out string) error {
 	var resp struct {
-		Valid bool   `json:"valid"`
-		Error string `json:"error"`
+		Valid       bool            `json:"valid"`
+		Error       string          `json:"error"`
+		Kind        string          `json:"kind"`
+		Diagnostics json.RawMessage `json:"diagnostics"`
 	}
 	if err := json.Unmarshal([]byte(strings.TrimSpace(out)), &resp); err != nil {
 		return fmt.Errorf("dill validate: invalid JSON: %w", err)
 	}
 	if !resp.Valid {
-		if resp.Error != "" {
-			return fmt.Errorf("%s", resp.Error)
+		msg := resp.Error
+		if msg == "" {
+			msg = "invalid configuration"
 		}
-		return fmt.Errorf("invalid configuration")
+		if resp.Kind == "evaluator_failure" {
+			if diags := decodeDiagnostics(resp.Diagnostics); diags != nil {
+				return &EvaluatorError{Message: msg, Diagnostics: diags}
+			}
+		}
+		return fmt.Errorf("%s", msg)
 	}
 	return nil
 }
