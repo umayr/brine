@@ -164,7 +164,7 @@ func ComputePlan(ctx context.Context, cfg *Config, source PlanSource, stack stri
 	if cfg == nil || source == nil {
 		return nil, errors.New("config and plan source are required")
 	}
-	if config.RejectUncheckedSecretDelivery(cfg) != nil {
+	if config.RejectUnresolvedSecretDelivery(ctx, cfg) != nil {
 		return nil, ErrSecretPlanningUnsupported
 	}
 	if err := config.ValidateRuntime(cfg); err != nil {

@@ -24,6 +24,13 @@ func newEngine(ctx context.Context, engineName string, opts commandOptions) (orc
 		return opts.operation.engine, nil
 	}
 	var engine orchestrator.Engine
+	// Checked before the engine is wrapped, which hides the adapter.
+	checkFiles := func(engine orchestrator.Engine) error {
+		if files, ok := config.SecretFilesFrom(ctx); ok && !files.Unread && len(files.Mounts) > 0 {
+			return orchestrator.CheckSecretFilesSupported(ctx, engine)
+		}
+		return nil
+	}
 	if opts.operation != nil && opts.operation.coordination != nil {
 		coord := opts.operation.coordination
 		if coord.target == nil || coord.guard == nil || engineName != coord.target.Engine() || (coord.broker == nil && engineName != "docker") {
@@ -37,6 +44,9 @@ func newEngine(ctx context.Context, engineName string, opts commandOptions) (orc
 			engine, err = orchestrator.NewBrokerDockerEngine(coord.target, opts.operation.config, coord.broker)
 		}
 		if err == nil {
+			if err = checkFiles(engine); err != nil {
+				return nil, err
+			}
 			if coord.namedReadOnly {
 				engine = orchestrator.DenyMutations(engine)
 			}
@@ -45,9 +55,22 @@ func newEngine(ctx context.Context, engineName string, opts commandOptions) (orc
 		}
 	} else {
 		engine, err = engineFactory(ctx, engineName, endpoint)
+		if err == nil {
+			if err = checkFiles(engine); err != nil {
+				_ = engine.Close()
+			}
+		}
 	}
 	if err != nil {
 		return nil, err
+	}
+	if s := opts.secretFiles; s != nil && s.stack != "" {
+		if err := orchestrator.RejectBrokerStack(ctx, engine, s.stack); err != nil {
+			if opts.operation == nil {
+				_ = engine.Close()
+			}
+			return nil, err
+		}
 	}
 	if opts.operation != nil {
 		opts.operation.engine = &operation.Engine{Engine: engine, Recorder: opts.operation.recorder, Adapter: engineName, Borrowed: true}

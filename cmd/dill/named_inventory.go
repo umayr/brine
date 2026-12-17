@@ -180,6 +180,9 @@ func (n *namedInventory) completeMode(ctx context.Context, engine orchestrator.E
 			if broker != nil && mount.Type == "bind" {
 				continue
 			} // Exact active secret binds were checked in BrokerContainerDigest.
+			if ownSecretFile(ctx, live, mount) {
+				continue
+			}
 			volume, exists := n.resources["volume\x00"+mount.Source]
 			if !exists || !volume.Exists {
 				return bad

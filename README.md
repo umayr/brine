@@ -1,6 +1,6 @@
 # Dill
 
-**Availability:** the Alpha disposable profile and strict file-secret entrypoints were removed. See [retired entrypoints and retained protections](docs/retired-secret-entrypoints.md). Central static-secret delivery uses the separate, explicitly provisioned [broker contract](docs/broker-secrets.md), not those retired paths.
+**Secrets:** services can mount [secret files that live on the target](docs/secrets.md). Central static-secret delivery uses the separate, explicitly provisioned [broker contract](docs/broker-secrets.md). The Alpha disposable profile and strict file-secret entrypoints were removed; see [retired entrypoints and retained protections](docs/retired-secret-entrypoints.md).
 
 See the [roadmap](ROADMAP.md) for the Dill/Brine vision, ownership boundaries,
 phased implementation tickets, and evaluated experimental Pkl design examples.
@@ -65,6 +65,7 @@ Commands:
   images    List images used by the config
   volumes   List stack-owned volumes
   catalog   Print what the config exposes to other tools (JSON, no engine)
+  secrets   requirements|status|write|remove target secret files (JSON)
   exec      Execute a command in a running container
   plan      Show what would change if you ran up
   diff      Show desired vs live changes
@@ -250,7 +251,7 @@ before applying; conversion does not guarantee equivalent runtime behavior.
 The Go package `github.com/umayr/dill/core` exposes status, ordinary read-only
 planning, stack-wide down, and ordinary unqualified deployment. `Status` reports
 individual inspection failures in its snapshot; `ComputePlan` and `Deploy`
-reject file-secret grants, and `Down` reports partial cleanup attempts. `Deploy`
+reject [secret grants](docs/secrets.md), and `Down` reports partial cleanup attempts. `Deploy`
 shares ordinary CLI orchestration, including ownership checks, pull and replan,
 orphan removal and dependency ordering. A deployment error can follow successful
 mutations; it is not a transactional receipt or rollback guarantee.
