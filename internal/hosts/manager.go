@@ -1,0 +1,478 @@
+package hosts
+
+import (
+	"cmp"
+	"context"
+	"crypto/rand"
+	"crypto/sha256"
+	"encoding/hex"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io/fs"
+	"net"
+	"net/http"
+	"os"
+	"path/filepath"
+	"slices"
+	"strings"
+	"sync"
+	"time"
+	"unicode"
+
+	"github.com/umayr/brine/internal/agentapi"
+	"github.com/umayr/brine/internal/agentlink"
+	"google.golang.org/grpc"
+)
+
+const (
+	joinLifetime    = 15 * time.Minute
+	maxPendingJoins = 32
+	// Limits on connections that have not proved who they are. Agents behind
+	// one proxy or router share an address, so that limit cannot be small.
+	maxHandshakes        = 256
+	maxAddressHandshakes = 64
+	logRefusedEvery      = 10 * time.Second
+
+	describeEvery   = 30 * time.Second
+	describeTimeout = 10 * time.Second
+)
+
+// ErrInvalidJoin means a [JoinRequest] cannot be used as it is. Its text can be
+// shown to the owner.
+type ErrInvalidJoin string
+
+func (e ErrInvalidJoin) Error() string { return string(e) }
+
+// savedHost is a paired host in hosts.json.
+type savedHost struct {
+	ID       string    `json:"id"`
+	Name     string    `json:"name"`
+	Key      string    `json:"key"` // hex fingerprint of the agent's public key
+	PairedAt time.Time `json:"paired_at"`
+	// Join is the hash of the last join secret this host used. If Brine's
+	// answer to it got lost, the agent sends it again.
+	Join string `json:"join"`
+}
+
+type savedHosts struct {
+	Version int         `json:"version"`
+	Hosts   []savedHost `json:"hosts"`
+}
+
+type pendingJoin struct {
+	name    string
+	expires time.Time
+}
+
+func (s savedHosts) valid() bool {
+	if s.Version != 1 {
+		return false
+	}
+	seen := map[string]bool{}
+	for _, h := range s.Hosts {
+		key, err := hex.DecodeString(h.Key)
+		if err != nil || len(key) != len(agentlink.Fingerprint{}) || h.Key != strings.ToLower(h.Key) || h.ID == "" || h.ID == h.Key || seen[h.ID] || seen[h.Key] {
+			return false
+		}
+		seen[h.ID], seen[h.Key] = true, true
+	}
+	return true
+}
+
+// session is one live connection.
+type session struct {
+	client *grpc.ClientConn
+}
+
+// Manager keeps the paired hosts and their connections. It implements
+// [Directory] and [Pairing], and serves [agentlink.Path].
+type Manager struct {
+	dir      string
+	image    string
+	identity *agentlink.Identity
+	logf     func(format string, args ...any)
+	now      func() time.Time
+
+	mu sync.Mutex
+	// handshakes counts unproven connections by address.
+	handshakes  map[string]int
+	handshaking int
+	refused     int // since the last log line about one
+	refusedLog  time.Time
+
+	saved  []savedHost
+	status map[string]Host // by ID; the part of Host that is not saved
+	live   map[string]*session
+	// joins are keyed by the hash of their secret. They are not saved, so
+	// restarting Brine cancels them.
+	joins  map[[sha256.Size]byte]pendingJoin
+	closed bool
+}
+
+var (
+	_ Directory = (*Manager)(nil)
+	_ Pairing   = (*Manager)(nil)
+)
+
+// Open loads the paired hosts from dir, a private directory. It also holds the
+// key that agents know Brine by: if that is lost, every host must be paired
+// again. image is the Brine image that join commands run.
+func Open(dir, image string, logf func(format string, args ...any)) (*Manager, error) {
+	if err := os.MkdirAll(dir, 0o700); err != nil {
+		return nil, fmt.Errorf("hosts folder: %w", err)
+	}
+	m := &Manager{
+		dir: dir, image: image, logf: logf, now: time.Now,
+		handshakes: map[string]int{},
+		status:     map[string]Host{},
+		live:       map[string]*session{},
+		joins:      map[[sha256.Size]byte]pendingJoin{},
+	}
+	data, err := agentlink.ReadFile(m.path())
+	isNew := errors.Is(err, fs.ErrNotExist)
+	if err == nil {
+		var saved savedHosts
+		if err := json.Unmarshal(data, &saved); err != nil || !saved.valid() {
+			return nil, fmt.Errorf("%s is damaged or from a newer Brine", m.path())
+		}
+		m.saved = saved.Hosts
+	} else if !isNew {
+		return nil, err
+	}
+	m.identity, err = agentlink.LoadIdentity(filepath.Join(dir, "brine.key"), isNew)
+	if err != nil {
+		return nil, err
+	}
+	if isNew {
+		// From here on, a missing key means it was lost.
+		if err := m.save(nil); err != nil {
+			return nil, err
+		}
+	}
+	return m, nil
+}
+
+// Close ends every connection and refuses new ones.
+func (m *Manager) Close() {
+	m.mu.Lock()
+	m.closed = true
+	live := m.live
+	m.live = map[string]*session{}
+	m.mu.Unlock()
+	for _, s := range live {
+		_ = s.client.Close()
+	}
+}
+
+func (m *Manager) path() string { return filepath.Join(m.dir, "hosts.json") }
+
+// save writes hosts and, only if that worked, starts using them.
+func (m *Manager) save(hosts []savedHost) error {
+	data, err := json.MarshalIndent(savedHosts{Version: 1, Hosts: hosts}, "", "  ")
+	if err != nil {
+		return err
+	}
+	if err := agentlink.WriteFile(m.path(), data); err != nil {
+		return fmt.Errorf("save hosts: %w", err)
+	}
+	m.saved = hosts
+	return nil
+}
+
+func (m *Manager) host(saved savedHost) Host {
+	host := m.status[saved.ID]
+	host.ID, host.Name, host.PairedAt = saved.ID, saved.Name, saved.PairedAt
+	_, host.Connected = m.live[saved.ID]
+	return host
+}
+
+func (m *Manager) List() []Host {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	hosts := make([]Host, 0, len(m.saved))
+	for _, saved := range m.saved {
+		hosts = append(hosts, m.host(saved))
+	}
+	slices.SortFunc(hosts, func(a, b Host) int {
+		return cmp.Or(cmp.Compare(strings.ToLower(a.Name), strings.ToLower(b.Name)), cmp.Compare(a.ID, b.ID))
+	})
+	return hosts
+}
+
+func (m *Manager) Get(id string) (Host, bool) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	i := m.index(id)
+	if i < 0 {
+		return Host{}, false
+	}
+	return m.host(m.saved[i]), true
+}
+
+func (m *Manager) index(id string) int {
+	return slices.IndexFunc(m.saved, func(h savedHost) bool { return h.ID == id })
+}
+
+func (m *Manager) Client(id string) (agentapi.HostServiceClient, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if m.index(id) < 0 {
+		return nil, ErrNotFound
+	}
+	s, ok := m.live[id]
+	if !ok {
+		return nil, ErrNotConnected
+	}
+	return agentapi.NewHostServiceClient(s.client), nil
+}
+
+func (m *Manager) CreateJoin(_ context.Context, request JoinRequest) (Join, error) {
+	name := strings.TrimSpace(request.Name)
+	if name == "" || len(name) > 64 || strings.ContainsFunc(name, func(r rune) bool { return !unicode.IsPrint(r) }) {
+		return Join{}, ErrInvalidJoin("Give the host a name of up to 64 characters.")
+	}
+	secret := make([]byte, sha256.Size)
+	_, _ = rand.Read(secret) // never fails
+	key := m.identity.Fingerprint()
+	code, err := agentlink.EncodeJoinCode(&agentapi.JoinCode{Url: request.BrineURL, BrineKey: key[:], Secret: secret, Access: request.Access})
+	if err != nil {
+		return Join{}, ErrInvalidJoin("Choose an access level, and an address for Brine like https://brine.example.com.")
+	}
+	command, err := joinCommand(request.Engine, m.image, code)
+	if err != nil {
+		return Join{}, err
+	}
+
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	now := m.now()
+	for hash, join := range m.joins {
+		if !now.Before(join.expires) {
+			delete(m.joins, hash)
+		}
+	}
+	if len(m.joins) >= maxPendingJoins {
+		return Join{}, ErrInvalidJoin("Too many unused commands. Wait for one to expire.")
+	}
+	expires := now.Add(joinLifetime)
+	m.joins[sha256.Sum256(secret)] = pendingJoin{name: name, expires: expires}
+	return Join{Command: command, ExpiresAt: expires}, nil
+}
+
+// joinCommand is what the owner runs on the host. The agent's folder has the
+// same path inside and outside the container, so that the engine can find files
+// the agent puts there.
+//
+// The code is set as an environment variable of the command, because any user
+// of the host can read the arguments of a running program.
+func joinCommand(engine agentapi.EngineKind, image, code string) (string, error) {
+	const state = "/var/lib/brine-agent"
+	var run, name string
+	switch engine {
+	case agentapi.EngineKind_ENGINE_KIND_DOCKER:
+		run, name = "docker run -v /var/run/docker.sock:/var/run/docker.sock", "docker"
+	case agentapi.EngineKind_ENGINE_KIND_PODMAN:
+		run, name = "podman run --security-opt label=disable -v /run/podman/podman.sock:/var/run/docker.sock", "podman"
+	default:
+		return "", ErrInvalidJoin("Choose Docker or Podman.")
+	}
+	return fmt.Sprintf("%s=%s %s -d --name brine-agent --restart unless-stopped -e %s -v %s:%s --entrypoint brine %s agent --engine %s --state-dir %s",
+		agentlink.JoinVariable, code, run, agentlink.JoinVariable, state, state, image, name, state), nil
+}
+
+func (m *Manager) Revoke(_ context.Context, id string) error {
+	m.mu.Lock()
+	i := m.index(id)
+	if i < 0 {
+		m.mu.Unlock()
+		return ErrNotFound
+	}
+	if err := m.save(slices.Delete(slices.Clone(m.saved), i, i+1)); err != nil {
+		m.mu.Unlock()
+		return err
+	}
+	s := m.live[id]
+	delete(m.live, id)
+	delete(m.status, id)
+	m.mu.Unlock()
+	if s != nil {
+		_ = s.client.Close()
+	}
+	return nil
+}
+
+// admit decides whether the holder of key is a paired host, pairing it if its
+// secret is good. A host that is already paired can use a new secret too, which
+// is how its owner changes its name or access. A bad secret is refused even from
+// a paired host, because the agent takes acceptance as a yes to the access that
+// came with the secret.
+func (m *Manager) admit(key agentlink.Fingerprint, secret []byte) (id string, ok bool, err error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if m.closed {
+		return "", false, errors.New("Brine is stopping")
+	}
+	hexKey := hex.EncodeToString(key[:])
+	i := slices.IndexFunc(m.saved, func(h savedHost) bool { return h.Key == hexKey })
+	hash := sha256.Sum256(secret)
+	join, invited := m.joins[hash]
+	invited = invited && m.now().Before(join.expires)
+	joinHash := hex.EncodeToString(hash[:])
+	if !invited {
+		if i < 0 || len(secret) != 0 && m.saved[i].Join != joinHash {
+			return "", false, nil
+		}
+		return m.saved[i].ID, true, nil
+	}
+	hosts := slices.Clone(m.saved)
+	if i < 0 {
+		raw := make([]byte, 8)
+		_, _ = rand.Read(raw)
+		i = len(hosts)
+		hosts = append(hosts, savedHost{ID: hex.EncodeToString(raw), Key: hexKey, PairedAt: m.now().UTC()})
+	}
+	hosts[i].Name, hosts[i].Join = join.name, joinHash
+	if err := m.save(hosts); err != nil {
+		return "", false, err // the secret still works for another try
+	}
+	delete(m.joins, hash)
+	return hosts[i].ID, true, nil
+}
+
+// ServeHTTP accepts a connection from an agent and holds it until it ends. The
+// agent proves who it is inside the connection, so no session is needed here.
+func (m *Manager) ServeHTTP(w http.ResponseWriter, r *http.Request) {
+	address := r.RemoteAddr
+	if host, _, err := net.SplitHostPort(address); err == nil {
+		address = host
+	}
+	if !m.beginHandshake(address) {
+		http.Error(w, "busy", http.StatusServiceUnavailable)
+		return
+	}
+	id, s, done, err := m.handshake(w, r, address)
+	m.endHandshake(address, err)
+	if err != nil {
+		return
+	}
+	defer m.drop(id, s)
+	m.follow(id, s, done)
+}
+
+func (m *Manager) beginHandshake(address string) bool {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if m.handshaking >= maxHandshakes || m.handshakes[address] >= maxAddressHandshakes {
+		return false
+	}
+	m.handshaking++
+	m.handshakes[address]++
+	return true
+}
+
+// endHandshake also logs a failure, but not each one: anyone can cause them.
+func (m *Manager) endHandshake(address string, err error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	m.handshaking--
+	if m.handshakes[address]--; m.handshakes[address] == 0 {
+		delete(m.handshakes, address)
+	}
+	if err == nil {
+		return
+	}
+	m.refused++
+	if now := m.now(); now.Sub(m.refusedLog) >= logRefusedEvery {
+		m.logf("agent connections refused: %d; the last from %s: %v", m.refused, address, err)
+		m.refused, m.refusedLog = 0, now
+	}
+}
+
+func (m *Manager) handshake(w http.ResponseWriter, r *http.Request, address string) (string, *session, <-chan struct{}, error) {
+	conn, err := agentlink.Upgrade(w, r)
+	if err != nil {
+		return "", nil, nil, err
+	}
+	var id string
+	client, done, err := agentlink.Accept(r.Context(), conn, m.identity, func(key agentlink.Fingerprint, secret []byte) (ok bool, err error) {
+		id, ok, err = m.admit(key, secret)
+		return ok, err
+	})
+	if err != nil {
+		return "", nil, nil, err
+	}
+	s := &session{client: client}
+	if !m.attach(id, s, address) {
+		_ = client.Close()
+		return "", nil, nil, errors.New("host was removed while it connected")
+	}
+	return id, s, done, nil
+}
+
+// attach makes s the host's connection. It replaces an older one, because an
+// agent that comes back after losing its network is the more recent truth.
+func (m *Manager) attach(id string, s *session, address string) bool {
+	m.mu.Lock()
+	if m.closed || m.index(id) < 0 {
+		m.mu.Unlock()
+		return false
+	}
+	old := m.live[id]
+	m.live[id] = s
+	status := m.status[id]
+	status.ConnectedAt = m.now()
+	status.LastSeen = status.ConnectedAt
+	// Two machines with a copy of the same key would take turns here.
+	if old != nil && status.RemoteAddr != address {
+		m.logf("host %s is now connected from %s, replacing its live connection from %s", id, address, status.RemoteAddr)
+	}
+	status.RemoteAddr = address
+	m.status[id] = status
+	m.mu.Unlock()
+	if old != nil {
+		_ = old.client.Close()
+	}
+	return true
+}
+
+func (m *Manager) drop(id string, s *session) {
+	_ = s.client.Close()
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if m.live[id] != s {
+		return
+	}
+	delete(m.live, id)
+	status := m.status[id]
+	status.ConnectedAt = time.Time{}
+	m.status[id] = status
+}
+
+// follow asks the agent to describe itself now and then, until the connection
+// ends.
+func (m *Manager) follow(id string, s *session, done <-chan struct{}) {
+	service := agentapi.NewHostServiceClient(s.client)
+	tick := time.NewTicker(describeEvery)
+	defer tick.Stop()
+	for {
+		ctx, cancel := context.WithTimeout(context.Background(), describeTimeout)
+		description, err := service.Describe(ctx, &agentapi.DescribeRequest{})
+		cancel()
+		if err == nil {
+			m.mu.Lock()
+			if m.live[id] == s {
+				status := m.status[id]
+				status.Description, status.DescribedAt = description, m.now()
+				status.LastSeen = status.DescribedAt
+				m.status[id] = status
+			}
+			m.mu.Unlock()
+		}
+		select {
+		case <-done:
+			return
+		case <-tick.C:
+		}
+	}
+}

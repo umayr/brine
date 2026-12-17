@@ -1,0 +1,40 @@
+syntax = "proto3";
+
+package brine.agent.v1;
+
+import "internal/agentapi/agent.proto";
+
+option go_package = "github.com/umayr/brine/internal/agentapi";
+
+// These messages set up a connection. They are not gRPC calls: the two sides
+// exchange one AgentHello and one BrineHello after their TLS handshake, and
+// gRPC starts only if Brine accepted the agent.
+
+// JoinCode is the content of the code in the command that pairs a host.
+message JoinCode {
+  // url is the address of Brine, such as "https://brine.example.com".
+  string url = 1;
+  // brine_key is the SHA-256 of Brine's public key. The agent connects to
+  // nothing else.
+  bytes brine_key = 2;
+  // secret is accepted once, until it expires.
+  bytes secret = 3;
+  // access is what running the command allows. Only the agent enforces it.
+  Access access = 4;
+}
+
+message AgentHello {
+  // join_secret is set until Brine has accepted the agent once.
+  bytes join_secret = 1;
+}
+
+message BrineHello {
+  enum Result {
+    RESULT_UNSPECIFIED = 0;
+    RESULT_ACCEPTED = 1;
+    // RESULT_NOT_PAIRED: Brine does not know this agent's key, and there was no
+    // join secret or it is wrong, used or expired.
+    RESULT_NOT_PAIRED = 2;
+  }
+  Result result = 1;
+}
