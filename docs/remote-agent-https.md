@@ -4,8 +4,18 @@ A paired target is read-only by default. The bundled and qualified version is [D
 
 ## Agent upgrade and downgrade (Dill v0.23.0)
 
-- **Upgrade:** finish or discard open remote reviews first. A v0.23.0 agent keys its digests, so it refuses a review made before the upgrade. Brine cannot yet tell that refusal from a lost reply and reports the operation as not confirmed. Use **Check and fence request** on the original request, then review again. Upgrading recreates no container, and journal entries stay readable.
+- **Upgrade:** finish or discard open remote reviews first. A v0.23.0 agent keys its digests, so it refuses a review made before the upgrade. Brine bundles v0.23.0, which never reports why it refused; Brine cannot tell that refusal from a lost reply and reports the operation as not confirmed (see [Coded refusal before admission](#coded-refusal-before-admission)). Use **Check and fence request** on the original request, then review again. Upgrading recreates no container, and journal entries stay readable.
 - **Downgrade:** the agent and `dill broker-local` record their journal in a `.journals` file in the staging root. An older Dill refuses uploads while that file exists, so remove it before downgrading an agent, or the Dill used by a local broker. If `dill agent staging-reclaim` was interrupted, rerun it first. See Dill's [snapshot staging guide](https://github.com/umayr/dill/blob/v0.23.0/docs/snapshot-staging.md).
+
+## Coded refusal before admission
+
+Dill v0.24.0 and later agents answer a stale or ineligible `apply`, `journal-apply`, `checked-apply`, `remove`, `start`, `stop` or `restart` with HTTP 409 and a small JSON body naming a fixed code, sent before the request ID is reserved and before any engine change. Brine accepts only the exact body (`STALE_REVIEW`, `REVIEW_UNAVAILABLE` or `NOT_ELIGIBLE`, effects `none`, `application/json`, bounded size, no extra keys) and then shows it as **not admitted**, not as unknown or successful:
+
+- `STALE_REVIEW`: "Review is out of date. Nothing was started. Review again."
+- `REVIEW_UNAVAILABLE`: "The agent could not reproduce the review. Nothing was started. Review again."
+- `NOT_ELIGIBLE`: "This stack is not eligible for that operation on the target. Nothing was started. Review again."
+
+Brine closes that attempt's local recovery record (the record is kept) so a fresh review can proceed, and never reuses the request ID. Activity records the attempt as rejected, not unknown. For Git auto-deploy, a refusal blocks automation like a verified fence: the pending request is cleared, automation is disabled and the commit is not resubmitted. Any other `409` (including `deployment busy`), a missing or malformed body, another status or code, a wrong content type, or any v0.23.0 reply stays an unknown outcome as before. The attended-history flow (local history enabled) and the prepared-update flow keep treating a refusal as unknown on the page and in Activity, because their local history has no not-admitted record. A refusal is trusted only on journal-bound requests; the unbound legacy apply and remove stay unknown. The status link and request ID are hidden after a refusal, because Dill holds no record of that ID. Activity lists such a manual request as Refused, nothing started.
 
 ## Manual deployment and removal
 

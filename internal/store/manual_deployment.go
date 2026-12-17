@@ -19,6 +19,9 @@ type ManualDeploymentIntent struct {
 	Host, Target, Stack, Mode, Request, PriorRequest, Journal, Selection, Stage, Manifest string
 	Resolved                                                                              bool
 	CandidateDigest                                                                       string `json:",omitempty"`
+	// Refusal is set only when the intent was closed by a coded Dill refusal
+	// before admission (nothing started). Empty means a verified terminal result.
+	Refusal string `json:",omitempty"`
 }
 
 // ManualPreparedUpdate is intentionally not an ordinary update: recovery must
@@ -52,6 +55,12 @@ func (i ManualDeploymentIntent) valid() bool {
 	if i.Mode != ManualPreparedUpdate && i.CandidateDigest != "" {
 		return false
 	}
+	switch i.Refusal {
+	case "", "STALE_REVIEW", "REVIEW_UNAVAILABLE", "NOT_ELIGIBLE":
+	default:
+		return false
+	}
+
 	switch i.Mode {
 	case ManualPreparedUpdate:
 		return remoteGitHex(i.PriorRequest, 16) && i.PriorRequest != i.Request &&
@@ -346,10 +355,13 @@ func (s *FSStore) ResolveManualIntent(expected ManualDeploymentIntent) error {
 	return s.manualTransaction(func(rows *[]ManualDeploymentIntent) error {
 		for n, r := range *rows {
 			if r.Request == expected.Request {
-				if r != expected {
+				marked := expected
+				marked.Refusal = ""
+				if r != marked {
 					return ErrManualIntent
 				}
 				(*rows)[n].Resolved = true
+				(*rows)[n].Refusal = expected.Refusal
 				return nil
 			}
 		}

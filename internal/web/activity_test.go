@@ -687,3 +687,16 @@ func TestActivityHiddenWithoutSignIn(t *testing.T) {
 		t.Errorf("signed-in bad ID got %d", w.Code)
 	}
 }
+
+func TestActivityRefusedManualRequestIsNotUnknown(t *testing.T) {
+	rows := []store.ManualDeploymentIntent{{Host: "alpha", Stack: "s1", Mode: "stop", Request: hexOf("1", 16), Journal: hexOf("2", 16), Resolved: true, Refusal: "STALE_REVIEW"}}
+	got := manualRecords(rows, true)
+	if got[0].Outcome != outRefused || !strings.Contains(got[0].Note, "Refused, nothing started") {
+		t.Fatalf("refusal shown as %q: %q", got[0].Outcome, got[0].Note)
+	}
+	for _, l := range got[0].Links {
+		if strings.HasPrefix(l.Href, "/remote/deployment") {
+			t.Fatal("status link offered for an ID Dill never recorded")
+		}
+	}
+}

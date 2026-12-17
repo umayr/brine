@@ -29,8 +29,11 @@ func TestDeploymentStatusBrowserFixture(t *testing.T) {
 			CandidateDigest: "sha256:" + strings.Repeat("c", 64), ExpiresAt: time.Date(2030, 1, 2, 3, 4, 5, 0, time.UTC),
 			Actions: []agentclient.PreparedReviewAction{{Service: "web", Action: "recreate", Image: "docker.io/library/alpine@sha256:" + strings.Repeat("f", 64)}},
 		}},
-		"unverified":  unverified,
-		"unavailable": {Host: "demo", ID: id, Error: deploymentStatusUnavailable},
+		"refused-stale":       {Host: "demo", Stack: "synthetic", ID: id, Refused: agentclient.RefusalStaleReview, Error: refusalMessage(agentclient.RefusalStaleReview)},
+		"refused-unavailable": {Host: "demo", Stack: "synthetic", ID: id, Refused: agentclient.RefusalReviewUnavailable, Error: refusalMessage(agentclient.RefusalReviewUnavailable)},
+		"refused-ineligible":  {Host: "demo", Stack: "synthetic", ID: id, Refused: agentclient.RefusalNotEligible, Error: refusalMessage(agentclient.RefusalNotEligible)},
+		"unverified":          unverified,
+		"unavailable":         {Host: "demo", ID: id, Error: deploymentStatusUnavailable},
 		"partial": {Host: "demo", ID: id, Status: &agentclient.DeploymentStatus{
 			RequestID: id, Stack: "synthetic", State: "failed", Effects: "partial", OperationID: "op_" + id,
 		}},

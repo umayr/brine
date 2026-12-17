@@ -54,6 +54,7 @@ func TestAutomationLifecycleBindsReviewedHeadAndPreservesRecovery(t *testing.T) 
 	replaceOnPreview := 0
 	var sourceOnlyCaps atomic.Bool
 	unknown := false
+	refuse := ""
 	var capsUnavailable atomic.Bool
 	raw, e := os.ReadFile("../dill/testdata/dill-0.23.0/preflight/preview-up-config-noop.json")
 	if e != nil {
@@ -120,6 +121,11 @@ func TestAutomationLifecycleBindsReviewedHeadAndPreservesRecovery(t *testing.T) 
 			var body map[string]string
 			json.NewDecoder(r.Body).Decode(&body)
 			w.Header().Set("X-Dill-Journal-Id", journal)
+			if refuse != "" {
+				w.WriteHeader(409)
+				fmt.Fprintf(w, `{"refused":{"code":%q,"message":"fixed text","effects":"none"}}`, refuse)
+				return
+			}
 			if unknown {
 				fmt.Fprintf(w, `{"requestId":%q,"stack":"demo","action":"stop","state":"unknown","effects":"unknown"}`, body["requestId"])
 			} else {
@@ -325,13 +331,28 @@ func TestAutomationLifecycleBindsReviewedHeadAndPreservesRecovery(t *testing.T) 
 	if fresh.RemoteGit.DeploymentRequest != head || !h.manualClear("demo") {
 		t.Fatal("lost head or terminal recovery")
 	}
+	// A coded refusal is a verified not-admitted result: the attempt is closed,
+	// the reviewed head is unchanged, and nothing is retried.
+	refuse = "STALE_REVIEW"
+	headBefore := head
+	out, e = h.RunLifecycle(ctx, "demo", id, "stop", strings.Repeat("9", 32), func() bool { return true })
+	if e != nil || !out.Submitted || out.Status.State != "not-admitted" || out.Status.Effects != "none" || out.Status.RequestID != strings.Repeat("9", 32) || calls != 2 || !h.manualClear("demo") {
+		t.Fatal("coded refusal not closed as not admitted", out, e, calls)
+	}
+	if kept, err := fs.GetManualIntent(strings.Repeat("9", 32)); err != nil || !kept.Resolved {
+		t.Fatal("refused attempt record missing or open", kept, err)
+	}
+	if fresh, _ = fs.Get("demo"); fresh.RemoteGit.DeploymentRequest != headBefore {
+		t.Fatal("refusal moved the reviewed head")
+	}
+	refuse = ""
 	unknown = true
 	out, e = h.RunLifecycle(ctx, "demo", id, "stop", strings.Repeat("f", 32), func() bool { return true })
 	if e != nil || !out.Submitted || out.Status.State != "unknown" || h.manualClear("demo") {
 		t.Fatal("unknown did not retain cross-path block", out, e)
 	}
 	out, e = h.RunLifecycle(ctx, "demo", id, "stop", strings.Repeat("1", 32), func() bool { return true })
-	if e == nil || out.Submitted || calls != 2 {
+	if e == nil || out.Submitted || calls != 3 {
 		t.Fatal("unknown action replayed")
 	}
 	intent, e := fs.GetManualIntent(strings.Repeat("f", 32))
