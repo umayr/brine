@@ -1,0 +1,7 @@
+[
+  {
+    "file": "constraint.pkl",
+    "line": 9,
+    "message": "Expected value of type `Number`, but got type `String`."
+  }
+]

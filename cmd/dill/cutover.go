@@ -31,7 +31,7 @@ func runCutover(ctx context.Context, opts commandOptions, args []string) (retErr
 			retErr = fixedSecretError(retErr)
 		}
 		if *format == "json" && retErr != nil && !errors.Is(retErr, errCutoverActionRequired) {
-			if err := json.NewEncoder(os.Stdout).Encode(map[string]any{"error": retErr.Error(), "kind": failureKind(retErr)}); err != nil {
+			if err := json.NewEncoder(os.Stdout).Encode(failureObject(retErr, nil)); err != nil {
 				retErr = fmt.Errorf("rendering failure: %w", err)
 			}
 		}

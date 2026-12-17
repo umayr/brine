@@ -49,6 +49,7 @@ func runValidate(ctx context.Context, opts commandOptions, args []string) (retEr
 	format := fs.String("format", "text", "output format: text, json, or operation-v1")
 	stdin := fs.Bool("stdin", false, "read config from stdin instead of file")
 	stack := ""
+	stdinFile := ""
 	defer func() {
 		if opts.secretMode() {
 			retErr = fixedSecretError(retErr)
@@ -75,7 +76,17 @@ func runValidate(ctx context.Context, opts commandOptions, args []string) (retEr
 			}
 		}
 		if *format == "json" && retErr != nil {
-			if err := json.NewEncoder(os.Stdout).Encode(map[string]any{"valid": false, "error": retErr.Error(), "kind": failureKind(retErr)}); err != nil {
+			invalid := false
+			var evaluator *config.EvaluatorError
+			if stdinFile != "" && errors.As(retErr, &evaluator) {
+				// Report the configured name, not the private temp file.
+				for i := range evaluator.Diagnostics {
+					if evaluator.Diagnostics[i].File == stdinFile {
+						evaluator.Diagnostics[i].File = filepath.Base(opts.ConfigFile)
+					}
+				}
+			}
+			if err := json.NewEncoder(os.Stdout).Encode(failureObject(retErr, &invalid)); err != nil {
 				retErr = fmt.Errorf("rendering failure: %w", err)
 			}
 		}
@@ -116,6 +127,7 @@ func runValidate(ctx context.Context, opts commandOptions, args []string) (retEr
 		}
 		tmp.Close()
 		target = tmp.Name()
+		stdinFile = filepath.Base(target)
 	}
 
 	if opts.secretMode() {

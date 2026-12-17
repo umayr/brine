@@ -1,0 +1,18 @@
+–– Pkl Error ––
+Cannot find module `file://@ROOT@/proj/missing.pkl`.
+
+2 | import "missing.pkl"
+    ^^^^^^^^^^^^^^^^^^^^
+at missing-import#missing (file://@ROOT@/proj/missing-import.pkl, line 2)
+
+7 | services { ["web"] { image = missing.image } }
+                                 ^^^^^^^
+at missing-import#config.services["web"].image (file://@ROOT@/proj/missing-import.pkl, line 7)
+
+132 | renderer.renderDocument(value)
+      ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+at pkl.base#Module.output.text (https://github.com/apple/pkl/blob/0.31.1/stdlib/base.pkl#L132)
+
+136 | if (renderer is BytesRenderer) renderer.renderDocument(value) else text.encodeToBytes("UTF-8")
+                                                                         ^^^^
+at pkl.base#Module.output.bytes (https://github.com/apple/pkl/blob/0.31.1/stdlib/base.pkl#L136)
