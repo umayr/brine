@@ -16,7 +16,7 @@
   </thead>
   <tbody id="hosts-body">
     {{range .Hosts}}
-    <tr class="ui-row" data-row data-href="{{.Href}}" data-host="{{.ID}}" data-host-metrics="{{.Metrics}}" id="host-{{.ID}}">
+    <tr class="ui-row" data-row data-href="{{.Href}}" data-host="{{.ID}}" data-host-metrics="{{.Metrics}}" data-joined="{{.Joined}}" id="host-{{.ID}}">
       <td class="ui-cell-name"><a class="hosts-name" href="{{.Href}}"><bdi>{{.Name}}</bdi></a>{{if .RemoteAddr.Known}}<div class="ui-cell-sub hosts-addr" title="Where Brine's last connection from this host came from. A proxy in front of Brine can change it.">{{.RemoteAddr.Text}}</div>{{end}}</td>
       <td class="ui-cell-state">{{template "ui/badge" (dict "Tone" .Tone "Label" .Label)}}{{with .Note}}<div class="ui-cell-sub hosts-note">{{.}}</div>{{end}}<div class="ui-cell-sub hosts-live-note" data-live-note hidden></div></td>
       <td class="hosts-metric" data-l="CPU">{{template "hosts-metric" (dict "Host" . "Key" "cpu")}}</td>

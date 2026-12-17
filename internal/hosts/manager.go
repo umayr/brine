@@ -257,7 +257,7 @@ func (m *Manager) CreateJoin(_ context.Context, request JoinRequest) (Join, erro
 	}
 	expires := now.Add(joinLifetime)
 	m.joins[sha256.Sum256(secret)] = pendingJoin{name: name, expires: expires}
-	return Join{Command: command, ExpiresAt: expires}, nil
+	return Join{Command: command, CreatedAt: now, ExpiresAt: expires}, nil
 }
 
 // joinCommand is what the owner runs on the host. The agent's folder has the
@@ -348,6 +348,9 @@ func (m *Manager) admit(key agentlink.Fingerprint, secret []byte) (id string, ok
 		return "", false, err // the secret still works for another try
 	}
 	delete(m.joins, hash)
+	status := m.status[hosts[i].ID]
+	status.JoinedAt = m.now()
+	m.status[hosts[i].ID] = status
 	return hosts[i].ID, true, nil
 }
 

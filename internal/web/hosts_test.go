@@ -213,7 +213,7 @@ func TestHostsPagesShowEveryState(t *testing.T) {
 		t.Fatalf("rows: %v", rows)
 	}
 	want := map[string][]string{
-		"live":        {`ui-badge-ok`, "Connected", `data-host-metrics="live"`, `data-spark="cpu"`, `data-live="disk"`, "Deploy", "Docker 27.4"},
+		"live":        {`ui-badge-ok`, "Connected", `data-host-metrics="live"`, `data-joined="20`, `data-spark="cpu"`, `data-live="disk"`, "Deploy", "Docker 27.4"},
 		"metrics-off": {`ui-badge-ok`, `data-host-metrics="off"`, ">off<", "Read-only", "does not report metrics"},
 		"no-engine":   {`ui-badge-err`, "Engine unavailable", "Unavailable", "cannot reach its container engine"},
 		"gone":        {`ui-badge-unknown`, "Disconnected", "last known", "Docker 27.4", "Deploy"},
@@ -451,7 +451,7 @@ func (f *fakePairing) CreateJoin(_ context.Context, r hosts.JoinRequest) (hosts.
 	if f.err != nil {
 		return hosts.Join{}, f.err
 	}
-	return hosts.Join{Command: "BRINE_JOIN=synthetic-secret-code docker run example", ExpiresAt: time.Now().Add(15 * time.Minute)}, nil
+	return hosts.Join{Command: "BRINE_JOIN=synthetic-secret-code docker run example", CreatedAt: time.Now(), ExpiresAt: time.Now().Add(15 * time.Minute)}, nil
 }
 
 func (f *fakePairing) Revoke(_ context.Context, id string) error {
@@ -494,7 +494,7 @@ func TestJoinNeedsTheOwnersBrowserSession(t *testing.T) {
 		t.Errorf("headers: %v", w.Header())
 	}
 	var body map[string]string
-	if err := json.Unmarshal(w.Body.Bytes(), &body); err != nil || !strings.HasPrefix(body["command"], "BRINE_JOIN=") || body["expires_at"] == "" || body["name"] != "media" {
+	if err := json.Unmarshal(w.Body.Bytes(), &body); err != nil || !strings.HasPrefix(body["command"], "BRINE_JOIN=") || body["created_at"] == "" || body["expires_at"] == "" || body["name"] != "media" {
 		t.Fatalf("body: %s", w.Body)
 	}
 	if fake.req.Access != agentapi.Access_ACCESS_READ_ONLY || fake.req.Engine != agentapi.EngineKind_ENGINE_KIND_DOCKER || fake.req.BrineURL != "https://brine.example.test" || fake.req.Name != "media" {
