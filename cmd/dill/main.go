@@ -232,6 +232,7 @@ Commands:
   stacks    List dill-managed stacks (alias: ls)
   doctor    Check local dill, Pkl, and engine readiness
   caps      Show known adapter limitations as JSON
+  secrets   requirements|status|write|remove target secret files (JSON)
   agent     Run the experimental host read and snapshot staging agent
   operation-capabilities  Discover the bounded local operation contract
   operation Execute an attended local operation (--contract dill.operation/1)
@@ -350,6 +351,8 @@ Flags:
 		return runFmt(ctx, opts, commandArgs)
 	case cmdVersion:
 		return runVersion(commandArgs)
+	case cmdSecretFiles:
+		return runSecretFiles(ctx, opts, commandArgs, os.Stdin, os.Stdout)
 	default:
 		msg := fmt.Sprintf("unknown command %q", cmd)
 		if s := closestCommand(cmd); s != "" {
