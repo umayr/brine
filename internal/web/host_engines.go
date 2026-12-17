@@ -39,10 +39,6 @@ const (
 	textUnknown = "Access unknown"
 )
 
-func textReadOnly(host string) string {
-	return host + "'s agent is read-only. To allow changes, open Hosts → " + host + " → Edit and run the new command with deploy access."
-}
-
 // hostEngines maps a host to its container engine, remembers what it last
 // read, and builds the group each host shows.
 type hostEngines struct {
@@ -81,35 +77,6 @@ func newHostEngines(dir hosts.Directory) *hostEngines {
 
 // Engine is the host's engine.
 func (e *hostEngines) Engine(id string) engine.Engine { return e.open(id) }
-
-// hostAccess is what Brine last heard of a host's access.
-type hostAccess struct {
-	Known    bool
-	Deploy   bool
-	ReadOnly bool
-}
-
-func accessOf(host hosts.Host) hostAccess {
-	switch host.Description.GetAccess() {
-	case agentapi.Access_ACCESS_DEPLOY:
-		return hostAccess{Known: true, Deploy: true}
-	case agentapi.Access_ACCESS_READ_ONLY:
-		return hostAccess{Known: true, ReadOnly: true}
-	}
-	return hostAccess{}
-}
-
-// changeRefusal is why Brine will not send a change to this host, or "" if it
-// will. It is only what Brine last heard: the agent's answer decides.
-func changeRefusal(host hosts.Host) string {
-	switch a := accessOf(host); {
-	case a.ReadOnly:
-		return textReadOnly(host.Name)
-	case !a.Known:
-		return textUnknown
-	}
-	return ""
-}
 
 // read lists a host's containers, once at a time for each host. A read that
 // arrives while another is running shares its answer. The read ends after the

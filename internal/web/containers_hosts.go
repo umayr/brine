@@ -2,20 +2,13 @@ package web
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
-	"fmt"
 	"log/slog"
 	"net/http"
-	"strconv"
-	"strings"
 	"time"
-	"unicode/utf16"
 
 	cerrdefs "github.com/containerd/errdefs"
 	"github.com/go-chi/chi/v5"
-	"google.golang.org/grpc/codes"
-	"google.golang.org/grpc/status"
 
 	"github.com/umayr/brine/internal/agentapi"
 	"github.com/umayr/brine/internal/auth"
@@ -146,17 +139,6 @@ func (h *Handler) hostContainerDetail(w http.ResponseWriter, r *http.Request) {
 	h.render(w, r, "containers/detail.html", data)
 }
 
-// timeoutText is a deadline in whole seconds, as the group says it: "5 s".
-func timeoutText(d time.Duration) string {
-	return strconv.Itoa(int(d.Round(time.Second)/time.Second)) + " s"
-}
-
-// isReadTimeout is whether a read ended because its deadline passed, whichever
-// side noticed first: this process's context or the agent link's gRPC status.
-func isReadTimeout(err error) bool {
-	return errors.Is(err, context.DeadlineExceeded) || status.Code(err) == codes.DeadlineExceeded
-}
-
 // remoteMetrics is whether a host reports a container's readings: its engine is
 // Docker, as for this host, and its agent offers them.
 func remoteMetrics(host hosts.Host, e engine.Engine) bool {
@@ -203,44 +185,6 @@ func (h *Handler) hostContainerLogs(w http.ResponseWriter, r *http.Request) {
 }
 
 // ---------------------------------------------------------------- changes
-
-// hostNotice is what a change tells the page, over a header so that the row can
-// be swapped as it always is.
-type hostNotice struct {
-	Title string `json:"title"`
-	Text  string `json:"text"`
-	Tone  string `json:"tone,omitempty"`
-}
-
-func setNotice(w http.ResponseWriter, n hostNotice) {
-	b, _ := json.Marshal(map[string]hostNotice{"brine-host-notice": n})
-	w.Header().Set("HX-Trigger", asciiJSON(b))
-}
-
-// asciiJSON escapes every non-ASCII rune as \uXXXX (a surrogate pair above
-// U+FFFF). Browsers read header values as Latin-1, so raw UTF-8 in a header such
-// as HX-Trigger arrives garbled; the JSON parser undoes the escapes.
-func asciiJSON(b []byte) string {
-	var sb strings.Builder
-	for _, r := range string(b) {
-		switch {
-		case r < 0x80:
-			sb.WriteRune(r)
-		case r > 0xFFFF:
-			r1, r2 := utf16.EncodeRune(r)
-			fmt.Fprintf(&sb, `\u%04x\u%04x`, r1, r2)
-		default:
-			fmt.Fprintf(&sb, `\u%04x`, r)
-		}
-	}
-	return sb.String()
-}
-
-func refuse(w http.ResponseWriter, status int, title, text string) {
-	setNotice(w, hostNotice{Title: title, Text: text})
-	w.Header().Set("Cache-Control", "no-store")
-	http.Error(w, text, status)
-}
 
 // hostContainerChange asks a paired host's agent to start, stop or restart a
 // container. Only an owner's browser session may. The page's own idea of the
