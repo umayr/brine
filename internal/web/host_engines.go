@@ -88,6 +88,10 @@ type imagesRead struct {
 	usedByDown bool
 }
 
+// recentRead is how fresh a list of containers must be to be used again by the
+// read that needs it for something else, instead of asking the host twice.
+const recentRead = 2 * time.Second
+
 var errUnreadable = errors.New("the host did not give this inventory")
 
 func newHostEngines(dir hosts.Directory) *hostEngines {
@@ -148,7 +152,12 @@ func (e *hostEngines) fetch(ctx context.Context, id, kind string) (any, error) {
 		}
 		out := imagesRead{images: images}
 		// Who uses an image is the containers' list, shared with that page's reads.
-		if rows, err := e.read(ctx, id, kindContainers); err == nil {
+		e.mu.Lock()
+		recent := e.last[flightKey(id, kindContainers)]
+		e.mu.Unlock()
+		if recent != nil && e.now().Sub(recent.at) < recentRead {
+			out.containers = recent.val.([]engine.ContainerInfo)
+		} else if rows, err := e.read(ctx, id, kindContainers); err == nil {
 			out.containers = rows.([]engine.ContainerInfo)
 		} else {
 			out.usedByDown = true

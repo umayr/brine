@@ -89,6 +89,9 @@ type attentionInput struct {
 	Stacks                                                      []*store.Stack
 	Containers                                                  []engine.ContainerInfo
 
+	// Fleet is what paired hosts reported, for the owner only.
+	Fleet []fleetHost
+
 	Attempts            []stackAttempt
 	AttemptsUnavailable bool
 	PendingAfter        time.Duration // an unfinished attempt older than this is an unknown outcome
@@ -305,6 +308,7 @@ func buildAttention(in attentionInput) []attentionItem {
 	}
 
 	items = append(items, backupAttention(in)...)
+	items = append(items, hostAttention(in)...)
 
 	// Most severe first, then newest. Items without a reported time follow the dated
 	// ones of the same severity; ties keep a stable order.
@@ -404,6 +408,7 @@ type attentionSnapshot struct {
 	Containers []engine.ContainerInfo
 	Images     []engine.ImageInfo
 	Input      attentionInput
+	Fleet      []fleetHost
 	Items      []attentionItem
 	Recent     []recentAttempt
 }
@@ -453,6 +458,10 @@ func (h *Handler) readAttention(r *http.Request) attentionSnapshot {
 		snap.Containers = nil
 	}
 	in.Stacks, in.Containers = snap.Stacks, snap.Containers
+	if h.fleetOn(r) {
+		snap.Fleet = h.readFleet(r.Context())
+		in.Fleet = snap.Fleet
+	}
 
 	if h.auth != nil && auth.CookieAuthenticated(r) {
 		if _, release, ok := h.auth.SessionContext(r); ok {
