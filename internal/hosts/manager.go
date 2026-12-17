@@ -268,7 +268,7 @@ func (m *Manager) CreateJoin(_ context.Context, request JoinRequest) (Join, erro
 // of the host can read the arguments of a running program.
 func joinCommand(engine agentapi.EngineKind, image, code string) (string, error) {
 	const state = "/var/lib/brine-agent"
-	var prepare, run, socket string
+	var prepare, run, socket, flags string
 	switch engine {
 	case agentapi.EngineKind_ENGINE_KIND_DOCKER:
 		run, socket = "docker run", "/var/run/docker.sock"
@@ -276,11 +276,12 @@ func joinCommand(engine agentapi.EngineKind, image, code string) (string, error)
 		// Unlike Docker, Podman does not create a folder that it mounts.
 		prepare = "mkdir -p " + state + " && "
 		run, socket = "podman run --security-opt label=disable", "/run/podman/podman.sock"
+		flags = " --engine podman"
 	default:
 		return "", ErrInvalidJoin("Choose Docker or Podman.")
 	}
-	return prepare + fmt.Sprintf("%s=%s %s -d --name brine-agent --restart unless-stopped --no-healthcheck -e %s -v %s:%s -v %s:%s --entrypoint brine %s agent",
-		agentlink.JoinVariable, code, run, agentlink.JoinVariable, socket, socket, state, state, image), nil
+	return prepare + fmt.Sprintf("%s=%s %s -d --name brine-agent --restart unless-stopped --no-healthcheck -e %s -v %s:%s -v %s:%s --entrypoint brine %s agent%s",
+		agentlink.JoinVariable, code, run, agentlink.JoinVariable, socket, socket, state, state, image, flags), nil
 }
 
 func (m *Manager) Revoke(_ context.Context, id string) error {

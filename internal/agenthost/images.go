@@ -1,0 +1,127 @@
+package agenthost
+
+import (
+	"bytes"
+	"context"
+	"encoding/json"
+	"errors"
+	"io"
+	"regexp"
+	"slices"
+
+	"github.com/distribution/reference"
+	"google.golang.org/grpc"
+	"google.golang.org/protobuf/types/known/timestamppb"
+
+	"github.com/umayr/brine/internal/agentapi"
+	"github.com/umayr/brine/internal/engine"
+)
+
+var imageIDPattern = regexp.MustCompile(`^(sha256:)?[0-9a-f]{64}$`)
+
+func (s *Service) ListImages(ctx context.Context, _ *agentapi.ListImagesRequest) (*agentapi.ListImagesResponse, error) {
+	ctx, cancel := context.WithTimeout(ctx, readTimeout)
+	defer cancel()
+	observed := timestamppb.Now()
+	images, err := s.Engine.ListImages(ctx)
+	if err != nil {
+		return nil, engineError(err)
+	}
+	out := &agentapi.ListImagesResponse{ObservedAt: observed}
+	for _, image := range images {
+		tags := slices.DeleteFunc(slices.Clone(image.Tags), func(tag string) bool { return tag == "<none>:<none>" })
+		message := &agentapi.Image{Id: image.FullID, Tags: tags, SizeBytes: image.Size}
+		if image.Created.Unix() > 0 {
+			message.CreatedAt = timestamp(image.Created)
+		}
+		out.Images = append(out.Images, message)
+	}
+	return fit(out)
+}
+
+func (s *Service) PullImage(request *agentapi.PullImageRequest, stream grpc.ServerStreamingServer[agentapi.PullImageResponse]) error {
+	ref := request.GetReference()
+	if _, err := reference.ParseNormalizedNamed(ref); err != nil {
+		return agentapi.NewError(agentapi.ReasonInvalidArgument, "not an image reference")
+	}
+	var credentials *engine.RegistryPullCredentials
+	if c := request.GetCredentials(); c != nil {
+		credentials = &engine.RegistryPullCredentials{Registry: c.GetRegistry(), Username: c.GetUsername(), Password: c.GetPassword()}
+		if !engine.ValidRegistryPull(ref, *credentials) {
+			return agentapi.NewError(agentapi.ReasonInvalidArgument, "the credentials are not for this image's registry")
+		}
+	}
+	release, ok := s.pulls.take(maxPulls)
+	if !ok {
+		return agentapi.NewError(agentapi.ReasonBusy, "too many pulls are running")
+	}
+	defer release()
+	ctx, cancel := context.WithCancel(stream.Context())
+	defer cancel()
+	// Tells a silent engine from a failed pull: with credentials, the pull's
+	// own error says nothing.
+	if _, err := s.identify(ctx); err != nil {
+		return err
+	}
+	var progress io.ReadCloser
+	var err error
+	if credentials != nil {
+		progress, err = s.Engine.PullImageWithRegistryCredentials(ctx, ref, *credentials)
+	} else {
+		progress, err = s.Engine.PullImage(ctx, ref)
+	}
+	if err != nil {
+		return pullError(err)
+	}
+	defer progress.Close()
+	decoder := json.NewDecoder(progress)
+	for {
+		var line json.RawMessage
+		if err := decoder.Decode(&line); errors.Is(err, io.EOF) {
+			return ctx.Err()
+		} else if err != nil {
+			return pullError(err)
+		}
+		// The engine reports a failed pull inside a successful response. Its
+		// text is not passed on: a registry can put anything in it.
+		var message struct {
+			Error       string          `json:"error"`
+			ErrorDetail json.RawMessage `json:"errorDetail"`
+		}
+		if json.Unmarshal(line, &message) != nil || message.Error != "" || message.ErrorDetail != nil {
+			return agentapi.NewError(agentapi.ReasonInternal, "the engine could not pull the image")
+		}
+		var compact bytes.Buffer
+		if err := json.Compact(&compact, line); err != nil {
+			return pullError(err)
+		}
+		compact.WriteByte('\n')
+		if err := stream.Send(&agentapi.PullImageResponse{Progress: compact.Bytes()}); err != nil {
+			return err
+		}
+	}
+}
+
+// pullError never says a pull was not started: the engine may still be at it.
+func pullError(err error) error {
+	reason := agentapi.ReasonOf(engineError(err))
+	if reason != agentapi.ReasonNotFound {
+		reason = agentapi.ReasonInternal
+	}
+	return agentapi.NewError(reason, "the engine could not pull the image")
+}
+
+func (s *Service) RemoveImage(ctx context.Context, request *agentapi.RemoveImageRequest) (*agentapi.RemoveImageResponse, error) {
+	if !imageIDPattern.MatchString(request.GetId()) {
+		return nil, agentapi.NewError(agentapi.ReasonInvalidArgument, "a full image ID is required")
+	}
+	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), changeTimeout)
+	defer cancel()
+	if _, err := s.identify(ctx); err != nil {
+		return nil, err
+	}
+	if err := s.Engine.RemoveImage(ctx, request.GetId(), request.GetForce()); err != nil {
+		return nil, changeError(err)
+	}
+	return &agentapi.RemoveImageResponse{}, nil
+}

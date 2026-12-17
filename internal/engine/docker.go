@@ -95,12 +95,17 @@ func (e *DockerEngine) ListContainers(ctx context.Context) ([]ContainerInfo, err
 }
 
 func (e *DockerEngine) InspectContainer(ctx context.Context, id string) (*ContainerInfo, error) {
+	info, _, err := e.inspect(ctx, id)
+	return info, err
+}
+
+func (e *DockerEngine) inspect(ctx context.Context, id string) (*ContainerInfo, container.InspectResponse, error) {
 	resp, err := e.cli.ContainerInspect(ctx, id)
 	if err != nil {
-		return nil, fmt.Errorf("inspect container %s: %w", id, err)
+		return nil, resp, fmt.Errorf("inspect container %s: %w", id, err)
 	}
-	if resp.Config == nil || resp.State == nil || resp.NetworkSettings == nil {
-		return nil, fmt.Errorf("container inspection unavailable")
+	if resp.ContainerJSONBase == nil || resp.Config == nil || resp.State == nil || resp.NetworkSettings == nil {
+		return nil, resp, fmt.Errorf("container inspection unavailable")
 	}
 	info := &ContainerInfo{
 		ID:     resp.ID,
@@ -111,6 +116,9 @@ func (e *DockerEngine) InspectContainer(ctx context.Context, id string) (*Contai
 		Ports:  inspectPorts(resp.NetworkSettings.Ports),
 		Labels: resp.Config.Labels,
 		Stack:  resp.Config.Labels["dill.stack"],
+	}
+	if created, err := time.Parse(time.RFC3339Nano, resp.Created); err == nil {
+		info.Created = created
 	}
 	if networks := resp.NetworkSettings.Networks; networks != nil {
 		info.Networks = make([]NetworkAttachment, 0, len(networks))
@@ -139,7 +147,7 @@ func (e *DockerEngine) InspectContainer(ctx context.Context, id string) (*Contai
 		status := resp.State.Health.Status
 		info.HealthStatus = &status
 	}
-	return info, nil
+	return info, resp, nil
 }
 
 func (e *DockerEngine) StartContainer(ctx context.Context, id string) error {
@@ -198,12 +206,13 @@ func (e *DockerEngine) ListImages(ctx context.Context) ([]ImageInfo, error) {
 	}
 	out := make([]ImageInfo, 0, len(list))
 	for _, img := range list {
-		id := img.ID
+		id, full := img.ID, img.ID
 		if strings.HasPrefix(id, "sha256:") {
 			id = id[7:min(19, len(id))]
 		}
 		out = append(out, ImageInfo{
 			ID:      id,
+			FullID:  full,
 			Tags:    img.RepoTags,
 			Size:    img.Size,
 			Created: time.Unix(img.Created, 0),
@@ -237,15 +246,20 @@ func toContainerInfo(c container.Summary) ContainerInfo {
 			ports = append(ports, fmt.Sprintf("%s:%d->%d/%s", p.IP, p.PublicPort, p.PrivatePort, p.Type))
 		}
 	}
+	var created time.Time
+	if c.Created > 0 {
+		created = time.Unix(c.Created, 0)
+	}
 	return ContainerInfo{
-		ID:     c.ID,
-		Name:   name,
-		Image:  c.Image,
-		State:  c.State,
-		Status: c.Status,
-		Ports:  ports,
-		Labels: c.Labels,
-		Stack:  c.Labels["dill.stack"],
+		Created: created,
+		ID:      c.ID,
+		Name:    name,
+		Image:   c.Image,
+		State:   c.State,
+		Status:  c.Status,
+		Ports:   ports,
+		Labels:  c.Labels,
+		Stack:   c.Labels["dill.stack"],
 	}
 }
 

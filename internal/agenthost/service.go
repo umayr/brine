@@ -3,20 +3,200 @@ package agenthost
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
+	"errors"
+	"fmt"
+	"io"
+	"regexp"
+	"strconv"
+	"sync"
+	"time"
+
+	cerrdefs "github.com/containerd/errdefs"
+	"github.com/docker/docker/client"
+	"google.golang.org/protobuf/proto"
+	"google.golang.org/protobuf/types/known/timestamppb"
 
 	"github.com/umayr/brine/internal/agentapi"
+	"github.com/umayr/brine/internal/engine"
 )
 
-// Service answers Brine's calls. Calls it does not implement fail as
-// unsupported.
-type Service struct {
-	agentapi.UnimplementedHostServiceServer
-	// Version is the agent's own version.
-	Version string
-	// Access returns what the host allows now.
-	Access func() agentapi.Access
+const (
+	readTimeout   = 30 * time.Second
+	changeTimeout = 2 * time.Minute
+
+	maxLogStreams    = 32
+	maxMetricStreams = 16
+	maxPulls         = 3
+)
+
+// Engine is what the agent needs from the host's container engine.
+type Engine interface {
+	engine.Engine
+	engine.ContainerMetricsReader
+	engine.ResourceInventoryReader
+	engine.RestartCountReader
+	engine.RegistryCredentialPuller
+	ReadHostDetails(context.Context) (engine.HostDetails, error)
+	ReadContainerDetail(context.Context, string) (engine.ContainerDetail, error)
+	ReadPodmanStorage(context.Context) (graphRoot string, uid uint32, err error)
 }
 
-func (s *Service) Describe(context.Context, *agentapi.DescribeRequest) (*agentapi.DescribeResponse, error) {
-	return &agentapi.DescribeResponse{AgentVersion: s.Version, Access: s.Access()}, nil
+// Service answers Brine's calls. Calls it does not implement fail as
+// unsupported. What each call needs from Brine is enforced by the link, before
+// it gets here.
+type Service struct {
+	agentapi.UnimplementedHostServiceServer
+	// Version is the agent's own version and DillVersion that of the Dill
+	// beside it, empty if unknown.
+	Version, DillVersion string
+	// Access returns what the host allows now.
+	Access func() agentapi.Access
+	// Engine is the container engine of this kind. It may be unreachable at
+	// any time.
+	Engine Engine
+	Kind   agentapi.EngineKind
+
+	logStreams, metricStreams, pulls counter
+	changing                         sync.Map // container ID while a change runs
+	metrics                          metricsHub
+}
+
+// counter limits how many of one long call run at once.
+type counter struct {
+	mu sync.Mutex
+	n  int
+}
+
+func (c *counter) take(limit int) (release func(), ok bool) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if c.n >= limit {
+		return nil, false
+	}
+	c.n++
+	return func() {
+		c.mu.Lock()
+		c.n--
+		c.mu.Unlock()
+	}, true
+}
+
+func (s *Service) Describe(ctx context.Context, _ *agentapi.DescribeRequest) (*agentapi.DescribeResponse, error) {
+	ctx, cancel := context.WithTimeout(ctx, readTimeout)
+	defer cancel()
+	out := &agentapi.DescribeResponse{
+		AgentVersion: s.Version,
+		DillVersion:  s.DillVersion,
+		Access:       s.Access(),
+		Features: []agentapi.Feature{
+			agentapi.Feature_FEATURE_HOST_METRICS,
+			agentapi.Feature_FEATURE_CONTAINER_STATS,
+			agentapi.Feature_FEATURE_RESOURCES,
+			agentapi.Feature_FEATURE_REGISTRY_CREDENTIALS,
+		},
+		Host: &agentapi.HostInfo{},
+	}
+	if s.Engine == nil {
+		return out, nil
+	}
+	details, err := s.Engine.ReadHostDetails(ctx)
+	if err != nil {
+		return out, nil
+	}
+	out.Host.Hostname, out.Host.OperatingSystem, out.Host.Architecture = details.Hostname, details.OperatingSystem, details.Architecture
+	if s.Kind == agentapi.EngineKind_ENGINE_KIND_PODMAN && details.OperatingSystem != "" && details.OSVersion != "" {
+		out.Host.OperatingSystem += " " + details.OSVersion
+	}
+	if details.CPUCount > 0 {
+		out.Host.CpuCount = proto.Uint32(uint32(details.CPUCount))
+	}
+	if details.MemoryTotal > 0 {
+		out.Host.MemoryTotalBytes = proto.Uint64(uint64(details.MemoryTotal))
+	}
+	if id, err := s.engineID(ctx, details); err == nil && id != "" {
+		out.Engine = &agentapi.EngineInfo{Kind: s.Kind, Version: details.Version, Id: id}
+	}
+	return out, nil
+}
+
+// engineID names the engine installation that answered, or "" if it cannot.
+func (s *Service) engineID(ctx context.Context, details engine.HostDetails) (string, error) {
+	if s.Kind != agentapi.EngineKind_ENGINE_KIND_PODMAN {
+		return engineIdentity(s.Kind, details.ID, "", 0), nil
+	}
+	graphRoot, uid, err := s.Engine.ReadPodmanStorage(ctx)
+	if err != nil {
+		return "", err
+	}
+	return engineIdentity(s.Kind, "", graphRoot, uid), nil
+}
+
+// engineIdentity is the engine_id rule shared with Dill's host package. Podman
+// reports a random daemon ID on every call, so its ID comes from its storage:
+// machines set up alike share one, so it tells the engines of one host apart
+// and is never a host's identity. An empty input gives no ID.
+func engineIdentity(kind agentapi.EngineKind, daemonID, graphRoot string, uid uint32) string {
+	switch {
+	case kind == agentapi.EngineKind_ENGINE_KIND_DOCKER && daemonID != "":
+		return "docker:" + daemonID
+	case kind == agentapi.EngineKind_ENGINE_KIND_PODMAN && graphRoot != "":
+		sum := sha256.Sum256([]byte("dill.podman-engine/1\x00" + graphRoot + "\x00" + strconv.FormatUint(uint64(uid), 10)))
+		return "podman:" + hex.EncodeToString(sum[:])
+	}
+	return ""
+}
+
+// identify returns the ID of the engine answering now.
+func (s *Service) identify(ctx context.Context) (string, error) {
+	details, err := s.Engine.ReadHostDetails(ctx)
+	if err != nil {
+		return "", engineError(err)
+	}
+	id, err := s.engineID(ctx, details)
+	if err != nil || id == "" {
+		return "", agentapi.NewError(agentapi.ReasonEngineUnavailable, "the container engine could not be identified")
+	}
+	return id, nil
+}
+
+// engineError turns a failed read into a fixed reason. The engine's own text
+// is dropped: it can quote configuration.
+func engineError(err error) error {
+	switch {
+	case cerrdefs.IsNotFound(err):
+		return agentapi.NewError(agentapi.ReasonNotFound, "not found on this host")
+	case client.IsErrConnectionFailed(err), errors.Is(err, context.DeadlineExceeded), errors.Is(err, io.ErrUnexpectedEOF), cerrdefs.IsUnavailable(err):
+		return agentapi.NewError(agentapi.ReasonEngineUnavailable, "the container engine is not answering")
+	case cerrdefs.IsConflict(err):
+		return agentapi.NewError(agentapi.ReasonBusy, "the engine reports a conflict")
+	default:
+		return agentapi.NewError(agentapi.ReasonInternal, "the agent could not complete this")
+	}
+}
+
+var containerIDPattern = regexp.MustCompile(`^[0-9a-f]{64}$`)
+
+func checkContainerID(id string) error {
+	if !containerIDPattern.MatchString(id) {
+		return agentapi.NewError(agentapi.ReasonInvalidArgument, "a full container ID is required")
+	}
+	return nil
+}
+
+// fit refuses an answer too large to send.
+func fit[T proto.Message](message T) (T, error) {
+	if size := proto.Size(message); size > agentapi.MaxMessageBytes {
+		var none T
+		return none, agentapi.NewError(agentapi.ReasonLimitExceeded, fmt.Sprintf("the answer is %d bytes, over the limit", size))
+	}
+	return message, nil
+}
+
+func timestamp(t time.Time) *timestamppb.Timestamp {
+	if t.IsZero() {
+		return nil
+	}
+	return timestamppb.New(t)
 }

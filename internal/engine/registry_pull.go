@@ -108,3 +108,7 @@ func (g *LifecycleGuard) PullImageWithRegistryCredentials(ctx context.Context, r
 	}
 	return stream, nil
 }
+
+// ValidRegistryPull reports whether the credentials may be used to pull ref:
+// their registry must be the one ref names.
+func ValidRegistryPull(ref string, c RegistryPullCredentials) bool { return validRegistryPull(ref, c) }

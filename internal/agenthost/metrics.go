@@ -1,0 +1,261 @@
+package agenthost
+
+import (
+	"context"
+	"os"
+	"strconv"
+	"strings"
+	"sync"
+	"syscall"
+	"time"
+
+	"google.golang.org/grpc"
+	"google.golang.org/protobuf/proto"
+	"google.golang.org/protobuf/types/known/timestamppb"
+
+	"github.com/umayr/brine/internal/agentapi"
+)
+
+const (
+	defaultMetricsInterval = 5 * time.Second
+	minMetricsInterval     = 2 * time.Second
+	maxMetricsInterval     = 5 * time.Minute
+)
+
+// hostSample is one reading of the host. The CPU figures are running totals;
+// each stream works out its own share from the last one it sent.
+type hostSample struct {
+	at                   time.Time
+	cpuBusy, cpuTotal    uint64
+	hasCPU               bool
+	memoryTotal, memFree *uint64
+	loadPerCore          *float64
+	disk                 *agentapi.DiskUsage
+	engineID             *string
+}
+
+// metricsHub samples the host while any stream is open, once for all of them.
+type metricsHub struct {
+	mu      sync.Mutex
+	streams map[chan hostSample]time.Duration
+	wake    chan struct{}
+	stop    context.CancelFunc
+
+	// Set by tests; zero values mean the real host.
+	procRoot    string
+	diskPath    func(dataRoot string) string
+	minInterval time.Duration
+}
+
+func (h *metricsHub) join(interval time.Duration, read func(context.Context) hostSample) (<-chan hostSample, func()) {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	samples := make(chan hostSample, 1)
+	if h.streams == nil {
+		h.streams = map[chan hostSample]time.Duration{}
+	}
+	h.streams[samples] = interval
+	if h.stop == nil {
+		ctx, stop := context.WithCancel(context.Background())
+		h.stop, h.wake = stop, make(chan struct{}, 1)
+		go h.run(ctx, h.wake, read)
+	}
+	// A new stream gets a reading at once.
+	select {
+	case h.wake <- struct{}{}:
+	default:
+	}
+	return samples, func() {
+		h.mu.Lock()
+		defer h.mu.Unlock()
+		delete(h.streams, samples)
+		if len(h.streams) == 0 {
+			h.stop()
+			h.stop = nil
+		}
+	}
+}
+
+func (h *metricsHub) run(ctx context.Context, wake <-chan struct{}, read func(context.Context) hostSample) {
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case <-wake:
+		default:
+		}
+		sample := read(ctx)
+		h.mu.Lock()
+		if ctx.Err() != nil {
+			h.mu.Unlock()
+			return
+		}
+		next := maxMetricsInterval
+		for samples, interval := range h.streams {
+			next = min(next, interval)
+			// A slow stream keeps only the newest reading.
+			select {
+			case <-samples:
+			default:
+			}
+			samples <- sample
+		}
+		h.mu.Unlock()
+		timer := time.NewTimer(next)
+		select {
+		case <-ctx.Done():
+			timer.Stop()
+			return
+		case <-wake:
+			timer.Stop()
+		case <-timer.C:
+		}
+	}
+}
+
+func (s *Service) StreamHostMetrics(request *agentapi.StreamHostMetricsRequest, stream grpc.ServerStreamingServer[agentapi.StreamHostMetricsResponse]) error {
+	release, ok := s.metricStreams.take(maxMetricStreams)
+	if !ok {
+		return agentapi.NewError(agentapi.ReasonBusy, "too many metric streams are open")
+	}
+	defer release()
+	floor := minMetricsInterval
+	if s.metrics.minInterval > 0 {
+		floor = s.metrics.minInterval
+	}
+	interval := time.Duration(request.GetIntervalSeconds()) * time.Second
+	if interval == 0 {
+		interval = defaultMetricsInterval
+	}
+	interval = min(max(interval, floor), maxMetricsInterval)
+	samples, leave := s.metrics.join(interval, s.readHost)
+	defer leave()
+	var last hostSample
+	for {
+		select {
+		case <-stream.Context().Done():
+			return stream.Context().Err()
+		case sample := <-samples:
+			// Another stream may sample more often than this one asked.
+			if !last.at.IsZero() && sample.at.Sub(last.at) < interval*9/10 {
+				continue
+			}
+			out := &agentapi.StreamHostMetricsResponse{
+				SampledAt: timestamppb.New(sample.at), MemoryTotalBytes: sample.memoryTotal, MemoryAvailableBytes: sample.memFree,
+				LoadPerCore: sample.loadPerCore, EngineDisk: sample.disk, EngineId: sample.engineID,
+			}
+			if sample.hasCPU && last.hasCPU && sample.cpuTotal > last.cpuTotal && sample.cpuBusy >= last.cpuBusy {
+				out.CpuUsedRatio = proto.Float64(min(1, float64(sample.cpuBusy-last.cpuBusy)/float64(sample.cpuTotal-last.cpuTotal)))
+			}
+			if err := stream.Send(out); err != nil {
+				return err
+			}
+			last = sample
+		}
+	}
+}
+
+// readHost reads /proc, which shows the host's CPU, memory and load from
+// inside a container too.
+func (s *Service) readHost(ctx context.Context) hostSample {
+	root := s.metrics.procRoot
+	if root == "" {
+		root = "/proc"
+	}
+	sample := hostSample{at: time.Now()}
+	cores := 0
+	if data, err := os.ReadFile(root + "/stat"); err == nil {
+		for _, line := range strings.Split(string(data), "\n") {
+			fields := strings.Fields(line)
+			if len(fields) == 0 || !strings.HasPrefix(fields[0], "cpu") {
+				continue
+			}
+			if fields[0] != "cpu" {
+				cores++
+				continue
+			}
+			sample.cpuBusy, sample.cpuTotal, sample.hasCPU = cpuTimes(fields[1:])
+		}
+	}
+	if data, err := os.ReadFile(root + "/meminfo"); err == nil {
+		for _, line := range strings.Split(string(data), "\n") {
+			fields := strings.Fields(line)
+			if len(fields) != 3 || fields[2] != "kB" {
+				continue
+			}
+			value, err := strconv.ParseUint(fields[1], 10, 64)
+			if err != nil {
+				continue
+			}
+			value *= 1024
+			switch fields[0] {
+			case "MemTotal:":
+				sample.memoryTotal = &value
+			case "MemAvailable:":
+				sample.memFree = &value
+			}
+		}
+	}
+	if data, err := os.ReadFile(root + "/loadavg"); err == nil && cores > 0 {
+		if fields := strings.Fields(string(data)); len(fields) > 0 {
+			if load, err := strconv.ParseFloat(fields[0], 64); err == nil && load >= 0 {
+				sample.loadPerCore = proto.Float64(load / float64(cores))
+			}
+		}
+	}
+	ctx, cancel := context.WithTimeout(ctx, 3*time.Second)
+	defer cancel()
+	dataRoot := ""
+	if details, err := s.Engine.ReadHostDetails(ctx); err == nil {
+		dataRoot = details.DataRoot
+		if id, err := s.engineID(ctx, details); err == nil && id != "" {
+			sample.engineID = &id
+		}
+	}
+	path := s.metrics.diskPath
+	if path == nil {
+		path = engineDiskPath
+	}
+	sample.disk = diskUsage(path(dataRoot))
+	return sample
+}
+
+// cpuTimes adds up a /proc/stat line. Idle and waiting for disk are not busy,
+// and guest time is already part of user time.
+func cpuTimes(fields []string) (busy, total uint64, ok bool) {
+	if len(fields) < 5 {
+		return 0, 0, false
+	}
+	for i, field := range fields[:min(len(fields), 8)] {
+		value, err := strconv.ParseUint(field, 10, 64)
+		if err != nil {
+			return 0, 0, false
+		}
+		total += value
+		if i != 3 && i != 4 {
+			busy += value
+		}
+	}
+	return busy, total, true
+}
+
+// engineDiskPath is a path on the filesystem that holds the engine's data. In a
+// container that is the container's own root, which the engine keeps beside its
+// images and volumes, so nothing extra has to be mounted.
+func engineDiskPath(dataRoot string) string {
+	for _, marker := range []string{"/.dockerenv", "/run/.containerenv"} {
+		if _, err := os.Stat(marker); err == nil {
+			return "/"
+		}
+	}
+	return dataRoot
+}
+
+func diskUsage(path string) *agentapi.DiskUsage {
+	var stat syscall.Statfs_t
+	if path == "" || syscall.Statfs(path, &stat) != nil || stat.Blocks == 0 {
+		return nil
+	}
+	size := uint64(stat.Bsize)
+	return &agentapi.DiskUsage{TotalBytes: uint64(stat.Blocks) * size, AvailableBytes: uint64(stat.Bavail) * size}
+}

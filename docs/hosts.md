@@ -3,9 +3,10 @@
 A host connects to Brine with a Brine agent: the same image, started with
 `brine agent`. The agent connects out to Brine, so the host needs no open port.
 
-This is new and incomplete. A host can be paired and shows as connected, but
-Brine can't read or deploy anything through it yet. The existing
-[HTTPS agent](remote-agent-https.md) is separate and works as before.
+This is new and incomplete. The agent answers reads about its host and can
+start, stop and restart containers and pull and remove images, but it can't
+deploy stacks yet. The existing [HTTPS agent](remote-agent-https.md) is separate
+and works as before.
 
 ## Turn it on
 
@@ -34,6 +35,21 @@ On Podman, the command needs rootful Podman with its API socket running
 Keep `/var/lib/brine-agent` on the host: it holds the agent's key. To upgrade
 the agent, replace its container with a newer image and the same folders; it
 needs no new command.
+
+## What the agent reads
+
+- It talks to the engine through its socket: `brine agent --engine docker` (the
+  default) or `--engine podman`, with `--engine-socket` for another path.
+- Environment values never leave the host, only their names. Container logs are
+  sent as they are.
+- Start and restart are refused for containers that Dill manages; their stack
+  has to be deployed instead. Stop is allowed.
+- Host CPU, memory and load come from the host's `/proc`, read only while a
+  chart is open. The disk figures are for the filesystem holding the agent
+  container, which is where the engine keeps its images and volumes.
+- A reading that isn't available is left out, never shown as zero. A Podman
+  engine that runs containers without cgroups reports no container stats.
+- Podman's Docker-compatible API calls its default `podman` network `bridge`.
 
 ## Behind a proxy
 
