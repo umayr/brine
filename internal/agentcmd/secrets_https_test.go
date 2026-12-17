@@ -1,10 +1,12 @@
 package agentcmd
 
 import (
+	"bytes"
 	"context"
 	"encoding/base64"
 	"errors"
 	"fmt"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -201,6 +203,31 @@ func TestSecretsRoutesWithoutBackend(t *testing.T) {
 			if w.Code != want || want == 503 && strings.TrimSpace(w.Body.String()) != `{"error":"unavailable"}` {
 				t.Fatal(path, token, w.Code, w.Body.String())
 			}
+		}
+	}
+}
+
+func TestSecretsGrantNeedsADeployingGrant(t *testing.T) {
+	start := func(grants ...string) string {
+		args := []string{"--https-listen", "127.0.0.1:8443", "--https-staging-root", "/staging", "--https-staging-catalog", "/catalog", "--https-deploy-grant", "secrets"}
+		for _, g := range grants {
+			args = append(args, "--https-deploy-grant", g)
+		}
+		var diagnostics bytes.Buffer
+		if Main(args, io.Discard, &diagnostics, true) == 0 {
+			t.Fatal("incomplete configuration started")
+		}
+		return diagnostics.String()
+	}
+	const rule = "secrets grant requires apply"
+	for _, grants := range [][]string{nil, {"preview"}, {"preview", "remove", "start", "restart", "candidate-prepare"}} {
+		if got := start(grants...); !strings.Contains(got, rule) {
+			t.Fatal(grants, got)
+		}
+	}
+	for _, deploying := range []string{"apply", "journal-apply", "checked-apply", "candidate-apply"} {
+		if got := start(deploying); strings.Contains(got, rule) {
+			t.Fatal(deploying, got)
 		}
 	}
 }

@@ -29,6 +29,20 @@ func checkDeployGrantBackends(grants httpsDeployGrants, staging, preview, apply,
 	return nil
 }
 
+// A preview-only agent must not get the secrets grant: its drop-in lets staged
+// projects read host files while they are evaluated.
+func checkSecretsGrant(grants httpsDeployGrants) error {
+	if !grants["secrets"] {
+		return nil
+	}
+	for _, deploying := range []string{"apply", "journal-apply", "checked-apply", "candidate-apply"} {
+		if grants[deploying] {
+			return nil
+		}
+	}
+	return errors.New("the secrets grant requires apply, journal-apply, checked-apply or candidate-apply")
+}
+
 // Spellings, symlink aliases and bind aliases must not collapse journal history
 // into coordination, staging, catalog or credentials. Existing backend openers
 // still perform their own no-follow/private-directory validation afterward.

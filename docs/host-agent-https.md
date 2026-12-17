@@ -145,7 +145,9 @@ The packaged [unit](../packaging/systemd/dill-agent.service) runs as `dillagent`
 
 Without the capabilities the agent can handle only secrets whose `uid` and `gid` are its own: a grant for another user, including the default `0`, is `unavailable` on write, and another user's 0400 file is `unreadable` at deploy time.
 
-The capabilities are `CAP_CHOWN`, `CAP_FOWNER` and `CAP_DAC_READ_SEARCH`. A deploying agent already has the Docker socket, which is host-root-equivalent, so for the agent itself they add no effective privilege. Its child processes inherit them, **including the Pkl evaluation of staged projects**: a staged project can then read any file on the host, for example with `read("file:...")`, already at preview. That is consistent with the rule to enable preview only for trusted projects and a trusted Brine instance, but it is more than preview could read before.
+The capabilities are `CAP_CHOWN`, `CAP_FOWNER` and `CAP_DAC_READ_SEARCH`. Child processes inherit them, **including the Pkl evaluation of staged projects**: a staged project can then read any file on the host, for example with `read("file:...")`, already at preview. The agent therefore refuses to start with the `secrets` grant unless a deploying grant (`apply`, `journal-apply`, `checked-apply` or `candidate-apply`) is enabled too.
+
+That rule does not make the reads harmless. Agent deployments refuse host bind mounts and privileged settings, so the deploy token alone is not root-equivalent, while a staged project could copy a file it read into a container it deploys. Install the drop-in only where you trust every staged project and the deploy token holder with any file on the host.
 
 ### Upgrade Brine first
 

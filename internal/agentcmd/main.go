@@ -237,6 +237,9 @@ func serveAgent(args []string, out, diagnostics io.Writer, combined bool, execut
 	if hasBrokerGrant && *brokerStore == "" {
 		return errors.New("broker grants require --https-broker-store")
 	}
+	if err := checkSecretsGrant(deployGrants); err != nil {
+		return err
+	}
 	if envs.configured() {
 		if previewState == nil || *previewState == "" {
 			return errors.New("operator environment files require deployment preview")
