@@ -12,10 +12,19 @@ import (
 )
 
 func (h *Handler) imageList(w http.ResponseWriter, r *http.Request) {
-	h.render(w, r, "images/index.html", &imageListData{
+	data := &imageListData{
 		pageData:            pageData{Page: "images"},
 		RegistryCredentials: h.agent != nil && engine.Offers[engine.RegistryCredentialPuller](h.agent.Engine()),
-	})
+	}
+	if h.groupsOn(r) {
+		groups, choices, ok := h.groupsPage(w, r, kindImages)
+		if !ok {
+			return
+		}
+		data.Groups, data.HostChoices = groups, choices
+		data.PullHosts = h.pullHosts(r.URL.Query().Get("host"))
+	}
+	h.render(w, r, "images/index.html", data)
 }
 
 // --- HTMX partials ---
@@ -31,8 +40,8 @@ type imageRowsData struct {
 	Host, HostName string
 	Remote         bool
 	// Why says why a change is off for the whole host, or "".
-	Why string
-	Images         []imageRow
+	Why    string
+	Images []imageRow
 	// UsedByUnavailable is set when the container list could not be read. "Unused"
 	// would then be a guess, so it is shown as unavailable instead.
 	UsedByUnavailable bool

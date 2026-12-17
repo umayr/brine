@@ -1,0 +1,265 @@
+package web
+
+import (
+	"net/http"
+	"net/url"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/umayr/brine/internal/agent"
+	"github.com/umayr/brine/internal/agentapi"
+	"github.com/umayr/brine/internal/engine"
+	"github.com/umayr/brine/internal/hosttest"
+)
+
+func image(tag string, size int64) engine.ImageInfo {
+	return engine.ImageInfo{Tags: []string{tag}, Size: size, Created: time.Now().Add(-time.Hour)}
+}
+
+func TestImagesAndResourcesPagesAreUnchangedWithoutPairedHosts(t *testing.T) {
+	rig := newGroupsRig(t)
+	for path, want := range map[string]string{"/images": `id="images-body"`, "/resources": "Read-only inventory from the configured local engine"} {
+		page := rig.get(path).Body.String()
+		if !strings.Contains(page, want) || strings.Contains(page, "data-host-group") || strings.Contains(page, "ui-host-select") || strings.Contains(page, "pull-host") {
+			t.Errorf("%s changed without paired hosts", path)
+		}
+	}
+	// A page for an owner with hosts off, and a signed-out request, is the same.
+	h := &Handler{agent: agent.NewLocalAgent(hosttest.NewEngine("e"), nil)}
+	if h.groupsOn(nil) {
+		t.Error("groups on without hosts")
+	}
+}
+
+func TestImagesPageGroupsByHostAndOffersPullHosts(t *testing.T) {
+	rig := newGroupsRig(t)
+	a, _ := rig.pair("alpha", agentapi.Access_ACCESS_DEPLOY, hosttest.NewEngine("ea"))
+	b, _ := rig.pair("beta", agentapi.Access_ACCESS_READ_ONLY, hosttest.NewEngine("eb"))
+	page := rig.get("/images").Body.String()
+	iLocal, iA, iB := strings.Index(page, `data-host-group="local"`), strings.Index(page, `data-host-group="`+a+`"`), strings.Index(page, `data-host-group="`+b+`"`)
+	if iLocal < 0 || iA < iLocal || iB < iA || !strings.Contains(page, `hx-get="/web/host-groups/`+a+`?kind=images"`) {
+		t.Fatalf("groups: %d %d %d", iLocal, iA, iB)
+	}
+	if !strings.Contains(page, `<option value="`+b+`" disabled>beta · read-only agent</option>`) || !strings.Contains(page, `<option value="`+a+`">alpha</option>`) {
+		t.Errorf("the pull host select: %s", page)
+	}
+	only := rig.get("/images?host=" + b).Body.String()
+	if strings.Contains(only, `data-host-group="`+a+`"`) || !strings.Contains(only, `data-host-group="`+b+`"`) {
+		t.Error("?host= did not narrow the page")
+	}
+	// A read-only host is not the default.
+	if strings.Contains(only, `value="`+b+`" selected disabled`) {
+		t.Error("a read-only host was preselected")
+	}
+	if w := rig.get("/images?host=nope"); w.Code != http.StatusNotFound {
+		t.Errorf("unknown host: %d", w.Code)
+	}
+	if rig.get("/web/host-groups/"+a+"?kind=nope").Code != http.StatusBadRequest {
+		t.Error("an unknown kind was accepted")
+	}
+}
+
+func TestImageGroupRowsAndStates(t *testing.T) {
+	rig := newGroupsRig(t)
+	same := image("nginx:1", 11<<20)
+	other := image("nginx:1", 22<<20)
+	ea, eb := hosttest.NewEngine("ea", running("web")), hosttest.NewEngine("eb")
+	ea.AddImage(same)
+	eb.AddImage(other)
+	rig.local.AddImage(image("nginx:1", 33<<20))
+	a, _ := rig.pair("alpha", agentapi.Access_ACCESS_DEPLOY, ea)
+	b, _ := rig.pair("beta", agentapi.Access_ACCESS_READ_ONLY, eb)
+	get := func(id string) string { return rig.get("/web/host-groups/" + id + "?kind=images").Body.String() }
+
+	ga, gb, gl := get(a), get(b), get("local")
+	for _, tc := range []struct{ name, body, size string }{{"alpha", ga, "11.0 MB"}, {"beta", gb, "22.0 MB"}, {"local", gl, "33.0 MB"}} {
+		if !strings.Contains(tc.body, `data-host-state="rows"`) || !strings.Contains(tc.body, "nginx:1") || !strings.Contains(tc.body, tc.size) {
+			t.Errorf("%s: %s", tc.name, tc.body)
+		}
+	}
+	// ea's image is used by its container; the container has the image name.
+	if !strings.Contains(gb, "Read-only") || !strings.Contains(gb, `aria-disabled="true"`) || strings.Contains(gb, "data-image-remove") {
+		t.Errorf("read-only host offers removal: %s", gb)
+	}
+	if !strings.Contains(ga, `data-url="/web/hosts/`+a+`/images/`) || !strings.Contains(gl, `data-url="/api/images/`) {
+		t.Errorf("remove urls: %s", ga)
+	}
+	if !strings.Contains(ga, "web") {
+		t.Errorf("used by: %s", ga)
+	}
+
+	// Empty is empty, not unavailable.
+	empty, _ := rig.pair("empty", agentapi.Access_ACCESS_DEPLOY, hosttest.NewEngine("ee"))
+	if g := get(empty); !strings.Contains(g, "No images on empty.") || !strings.Contains(g, ">0<") {
+		t.Errorf("empty: %s", g)
+	}
+	// The engine is down: stale after a good read, unavailable before one.
+	ea.SetDown(true)
+	if g := get(a); !strings.Contains(g, `data-host-state="stale"`) || !strings.Contains(g, "nginx:1") {
+		t.Errorf("stale: %s", g)
+	}
+	down, _ := rig.pair("down", agentapi.Access_ACCESS_DEPLOY, func() *hosttest.Engine { e := hosttest.NewEngine("ed"); e.SetDown(true); return e }())
+	if g := get(down); !strings.Contains(g, `data-host-state="unavailable"`) || !strings.Contains(g, "Images can't be read.") || strings.Contains(g, ">0<") {
+		t.Errorf("unavailable: %s", g)
+	}
+	// Slow: the read ends at its deadline.
+	rig.handler.hosts.engines.timeout = 100 * time.Millisecond
+	slow := hosttest.NewEngine("es")
+	slow.SetListDelay(2 * time.Second)
+	sid, _ := rig.pair("slow", agentapi.Access_ACCESS_DEPLOY, slow)
+	if g := get(sid); !strings.Contains(g, `data-host-state="timeout"`) || !strings.Contains(g, "Retry") {
+		t.Errorf("timeout: %s", g)
+	}
+}
+
+func TestResourceGroupKeepsUnreadableApartFromEmpty(t *testing.T) {
+	rig := newGroupsRig(t)
+	yes := true
+	eng := hosttest.NewEngine("e")
+	eng.SetResources(engine.ResourceInventory{
+		Networks:            []engine.NetworkResource{{ID: "abcdef0123456789", Name: "appnet", Driver: "bridge", Scope: "local", Subnets: []string{"10.1.0.0/24"}, Containers: []string{"web"}, UnusedCandidate: &yes}},
+		Volumes:             nil, // could not be read
+		AttachmentsComplete: false,
+	})
+	id, _ := rig.pair("alpha", agentapi.Access_ACCESS_DEPLOY, eng)
+	g := rig.get("/web/host-groups/" + id + "?kind=resources").Body.String()
+	for _, want := range []string{`data-host-state="rows"`, "appnet", "Volume inventory unavailable.", "may be incomplete", "Unused candidate"} {
+		if !strings.Contains(g, want) {
+			t.Errorf("missing %q in %s", want, g)
+		}
+	}
+	if strings.Contains(g, "No volumes reported.") || strings.Contains(g, "delete") || strings.Contains(g, "Remove") {
+		t.Errorf("an unreadable list is shown as empty, or there is an action: %s", g)
+	}
+	if !strings.Contains(g, `aria-label="unknown"`) {
+		t.Errorf("a count with an unreadable list is unknown: %s", g)
+	}
+	// Both empty lists are empty.
+	eng.SetResources(engine.ResourceInventory{Networks: []engine.NetworkResource{}, Volumes: []engine.VolumeResource{}, AttachmentsComplete: true})
+	e2 := rig.get("/web/host-groups/" + id + "?kind=resources").Body.String()
+	if !strings.Contains(e2, "No networks reported.") || !strings.Contains(e2, "No volumes reported.") || strings.Contains(e2, "may be incomplete") {
+		t.Errorf("empty: %s", e2)
+	}
+	// Neither list read: the read failed.
+	eng.SetResources(engine.ResourceInventory{})
+	if f := rig.get("/web/host-groups/" + id + "?kind=resources").Body.String(); !strings.Contains(f, "could not be read") && !strings.Contains(f, "stale") {
+		t.Errorf("both unset: %s", f)
+	}
+}
+
+func pull(id string) string { return "/web/hosts/" + id + "/images/pull" }
+
+func TestHostImagePullDenials(t *testing.T) {
+	rig := newGroupsRig(t)
+	eng := hosttest.NewEngine("e")
+	id, _ := rig.pair("alpha", agentapi.Access_ACCESS_DEPLOY, eng)
+	form := url.Values{"ref": {"alpine"}}
+	if w := rig.do("POST", pull(id), nil, form); w.Code != http.StatusUnauthorized {
+		t.Errorf("anonymous: %d", w.Code)
+	}
+	if w := rig.do("POST", pull(id), map[string]string{"Cookie": rig.session["Cookie"]}, form); w.Code != http.StatusForbidden {
+		t.Errorf("no CSRF: %d", w.Code)
+	}
+	if w := rig.do("POST", pull(id), hostsBearer(), form); w.Code != http.StatusForbidden {
+		t.Errorf("API token: %d", w.Code)
+	}
+	if w := rig.do("GET", pull(id), rig.session, nil); w.Code == http.StatusOK {
+		t.Errorf("GET: %d", w.Code)
+	}
+	if len(eng.Pulls()) != 0 {
+		t.Fatalf("a refused request pulled: %v", eng.Pulls())
+	}
+	rig.handler.EnableHosts(nil, nil)
+	if w := rig.post(pull(id), form); w.Code != http.StatusNotFound {
+		t.Errorf("hosts off: %d", w.Code)
+	}
+}
+
+func TestHostImagePullRefusals(t *testing.T) {
+	rig := newGroupsRig(t)
+	ro := hosttest.NewEngine("ero")
+	rid, _ := rig.pair("ro", agentapi.Access_ACCESS_READ_ONLY, ro)
+	w := rig.post(pull(rid), url.Values{"ref": {"alpine"}})
+	if w.Code != http.StatusForbidden || !strings.Contains(w.Body.String(), "ro's agent is read-only. To allow changes") || len(ro.Pulls()) != 0 {
+		t.Errorf("read-only early refusal: %d %s %v", w.Code, w.Body, ro.Pulls())
+	}
+	if w.Header().Get("X-Brine-Alert") == "" {
+		t.Error("the refusal is not shown in the dialog")
+	}
+	// The agent decides when Brine thought deploy.
+	rig.handler.EnableHosts(thinksDeploy{rig.lab.Manager()}, rig.lab.Manager())
+	w = rig.post(pull(rid), url.Values{"ref": {"alpine"}})
+	if w.Code != http.StatusForbidden || !strings.Contains(w.Body.String(), "read-only. To allow changes") || len(ro.Pulls()) != 0 {
+		t.Errorf("agent refusal: %d %s", w.Code, w.Body)
+	}
+	// Unknown access does not allow.
+	rig.handler.EnableHosts(unknownAccess{rig.lab.Manager()}, rig.lab.Manager())
+	w = rig.post(pull(rid), url.Values{"ref": {"alpine"}})
+	if w.Code != http.StatusForbidden || !strings.Contains(w.Body.String(), "Access unknown") {
+		t.Errorf("unknown access: %d %s", w.Code, w.Body)
+	}
+}
+
+func TestHostImagePullOutcomes(t *testing.T) {
+	rig := newGroupsRig(t)
+	eng := hosttest.NewEngine("e")
+	id, _ := rig.pair("alpha", agentapi.Access_ACCESS_DEPLOY, eng)
+
+	w := rig.post(pull(id), url.Values{"ref": {"alpine"}})
+	if w.Code != http.StatusOK || !strings.Contains(w.Body.String(), "ui-notice-info") || len(eng.Pulls()) != 1 {
+		t.Fatalf("pull: %d %s %v", w.Code, w.Body, eng.Pulls())
+	}
+	if g := rig.get("/web/host-groups/" + id + "?kind=images").Body.String(); !strings.Contains(g, "alpine") {
+		t.Errorf("the pulled image is not listed: %s", g)
+	}
+	// Registry credentials are for this host only.
+	w = rig.post(pull(id), url.Values{"ref": {"alpine"}, "registry": {"r.example"}, "registry_user": {"u"}, "registry_password": {"p"}})
+	if w.Code != http.StatusBadRequest || len(eng.Pulls()) != 1 || strings.Contains(w.Body.String(), "p</") {
+		t.Errorf("credentials: %d %s", w.Code, w.Body)
+	}
+	// A stream that breaks is unknown, and is asked once.
+	eng.BreakPulls(true)
+	w = rig.post(pull(id), url.Values{"ref": {"redis"}})
+	if !strings.Contains(w.Body.String(), "ui-notice-warning") || !strings.Contains(w.Body.String(), "could not be confirmed") || strings.Contains(w.Body.String(), "ui-notice-info") {
+		t.Errorf("broken stream: %s", w.Body)
+	}
+	if n := len(eng.Pulls()); n != 2 {
+		t.Errorf("the broken pull was retried: %v", eng.Pulls())
+	}
+	if w := rig.post(pull(id), url.Values{}); w.Code != http.StatusBadRequest {
+		t.Errorf("no reference: %d", w.Code)
+	}
+}
+
+func TestHostImageRemove(t *testing.T) {
+	rig := newGroupsRig(t)
+	eng := hosttest.NewEngine("e")
+	img := image("nginx:1", 1<<20)
+	eng.AddImage(img)
+	id, _ := rig.pair("alpha", agentapi.Access_ACCESS_DEPLOY, eng)
+	ro, _ := rig.pair("ro", agentapi.Access_ACCESS_READ_ONLY, hosttest.NewEngine("er"))
+	full := hosttest.ImageID("nginx:1")
+	path := "/web/hosts/" + id + "/images/" + full + "/remove"
+	if w := rig.do("POST", path, nil, nil); w.Code != http.StatusUnauthorized {
+		t.Errorf("anonymous: %d", w.Code)
+	}
+	if w := rig.do("POST", path, map[string]string{"Cookie": rig.session["Cookie"]}, nil); w.Code != http.StatusForbidden {
+		t.Errorf("no CSRF: %d", w.Code)
+	}
+	if w := rig.do("POST", path, hostsBearer(), nil); w.Code != http.StatusForbidden {
+		t.Errorf("API token: %d", w.Code)
+	}
+	if w := rig.post("/web/hosts/"+ro+"/images/"+full+"/remove", nil); w.Code != http.StatusForbidden || !strings.Contains(w.Body.String(), "read-only") {
+		t.Errorf("read-only: %d %s", w.Code, w.Body)
+	}
+	if len(eng.Removed()) != 0 {
+		t.Fatal("a refused request removed an image")
+	}
+	if w := rig.post(path, nil); w.Code != http.StatusNoContent || len(eng.Removed()) != 1 {
+		t.Errorf("remove: %d %v", w.Code, eng.Removed())
+	}
+	if w := rig.post(path, nil); w.Code != http.StatusNotFound {
+		t.Errorf("gone: %d", w.Code)
+	}
+}

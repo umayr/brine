@@ -4,7 +4,7 @@
 (function () {
   // A group replaces itself, so the swap's target is gone: format what replaced it.
   document.body.addEventListener('htmx:afterSettle', () => {
-    const groups = document.getElementById('containers-groups');
+    const groups = document.querySelector('[data-groups]');
     if (groups) window.brineFormatTimes?.(groups);
   });
   document.body.addEventListener('brine-host-notice', event => {

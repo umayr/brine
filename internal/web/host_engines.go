@@ -216,6 +216,14 @@ type hostGroup struct {
 	Timeout    int
 }
 
+// Label is what the group lists, for its messages.
+func (g hostGroup) Label() string {
+	if g.Noun == "" {
+		return kindNoun[kindContainers]
+	}
+	return g.Noun
+}
+
 // URL is where the group reads itself.
 func (g hostGroup) URL() string {
 	u := "/web/host-groups/" + g.ID
@@ -397,7 +405,9 @@ func localRow(c engine.ContainerInfo) groupRowView {
 }
 
 // localGroup reads this host's containers as the list always has.
-func (h *Handler) localGroup(ctx context.Context) hostGroup { return h.localGroupOf(ctx, kindContainers) }
+func (h *Handler) localGroup(ctx context.Context) hostGroup {
+	return h.localGroupOf(ctx, kindContainers)
+}
 
 // localGroupOf reads this host's engine for one kind of inventory.
 func (h *Handler) localGroupOf(ctx context.Context, kind string) hostGroup {

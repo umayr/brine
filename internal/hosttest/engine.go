@@ -34,6 +34,11 @@ type Engine struct {
 	changes    []string
 	lists      int
 	logTails   []int
+	images     []engine.ImageInfo
+	resources  engine.ResourceInventory
+	pulls      []string
+	removed    []string
+	breakPulls bool
 
 	// DaemonID is the engine's identity.
 	DaemonID string
@@ -280,16 +285,114 @@ func (e *Engine) ReadContainerMetrics(_ context.Context, ref string) (engine.Con
 
 func (e *Engine) Close() error { return nil }
 
-// Images and resources: the synthetic engine has none.
-func (e *Engine) ListImages(context.Context) ([]engine.ImageInfo, error) {
-	return []engine.ImageInfo{}, nil
+// ImageID is the full ID a synthetic image gets from its name.
+func ImageID(name string) string {
+	sum := sha256.Sum256([]byte("hosttest/image/" + name))
+	return "sha256:" + hex.EncodeToString(sum[:])
 }
-func (e *Engine) PullImage(context.Context, string) (io.ReadCloser, error) {
-	return nil, errors.New("the synthetic engine does not pull")
+
+// AddImage puts an image on the engine. An image with no IDs gets them from its
+// first tag.
+func (e *Engine) AddImage(img engine.ImageInfo) {
+	if img.FullID == "" && len(img.Tags) > 0 {
+		img.FullID = ImageID(img.Tags[0])
+	}
+	if img.ID == "" {
+		img.ID = strings.TrimPrefix(img.FullID, "sha256:")[:12]
+	}
+	if img.Tags == nil {
+		img.Tags = []string{}
+	}
+	e.mu.Lock()
+	e.images = append(e.images, img)
+	e.mu.Unlock()
 }
-func (e *Engine) RemoveImage(context.Context, string, bool) error {
-	return errors.New("the synthetic engine does not remove images")
+
+// SetResources sets what the engine reports as its networks and volumes. A nil
+// list is one it could not read.
+func (e *Engine) SetResources(inv engine.ResourceInventory) {
+	e.mu.Lock()
+	e.resources = inv
+	e.mu.Unlock()
 }
+
+// Pulls lists the references the engine was asked to pull.
+func (e *Engine) Pulls() []string {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	return append([]string(nil), e.pulls...)
+}
+
+// Removed lists the image IDs the engine was asked to remove.
+func (e *Engine) Removed() []string {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	return append([]string(nil), e.removed...)
+}
+
+// BreakPulls makes a pull's progress stream fail after its first line, as a
+// connection that drops does.
+func (e *Engine) BreakPulls(on bool) { e.mu.Lock(); e.breakPulls = on; e.mu.Unlock() }
+
+func (e *Engine) ListImages(ctx context.Context) ([]engine.ImageInfo, error) {
+	e.mu.Lock()
+	delay, down := e.ListDelay, e.Down
+	e.mu.Unlock()
+	if delay > 0 {
+		select {
+		case <-time.After(delay):
+		case <-ctx.Done():
+			return nil, ctx.Err()
+		}
+	}
+	if down {
+		return nil, errDown
+	}
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	return append([]engine.ImageInfo{}, e.images...), nil
+}
+
+func (e *Engine) PullImage(_ context.Context, ref string) (io.ReadCloser, error) {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	if e.Down {
+		return nil, errDown
+	}
+	e.pulls = append(e.pulls, ref)
+	if e.breakPulls {
+		reader, writer := io.Pipe()
+		go func() {
+			_, _ = io.WriteString(writer, "{\"status\":\"Pulling from synthetic\"}\n")
+			_ = writer.CloseWithError(errors.New("connection lost"))
+		}()
+		return reader, nil
+	}
+	e.images = append(e.images, engine.ImageInfo{ID: strings.TrimPrefix(ImageID(ref), "sha256:")[:12], FullID: ImageID(ref), Tags: []string{ref}, Size: 7 << 20, Created: time.Now()})
+	return io.NopCloser(strings.NewReader("{\"status\":\"Pulling from synthetic\"}\n{\"status\":\"Download complete\"}\n")), nil
+}
+
+func (e *Engine) RemoveImage(_ context.Context, ref string, _ bool) error {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	if e.Down {
+		return errDown
+	}
+	for i, img := range e.images {
+		if img.FullID == ref || img.ID == ref {
+			e.removed = append(e.removed, img.FullID)
+			e.images = append(e.images[:i], e.images[i+1:]...)
+			return nil
+		}
+	}
+	return cerrdefs.ErrNotFound
+}
+
 func (e *Engine) ReadResourceInventory(context.Context) engine.ResourceInventory {
-	return engine.ResourceInventory{}
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	if e.Down {
+		return engine.ResourceInventory{}
+	}
+	return e.resources
 }

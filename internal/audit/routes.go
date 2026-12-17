@@ -88,6 +88,8 @@ var Routes = map[string]Rule{
 	"POST /web/hosts/{host}/containers/{id}/start":    {"container.start", []string{"host", "id"}},
 	"POST /web/hosts/{host}/containers/{id}/stop":     {"container.stop", []string{"host", "id"}},
 	"POST /web/hosts/{host}/containers/{id}/restart":  {"container.restart", []string{"host", "id"}},
+	"POST /web/hosts/{host}/images/pull":              {"image.pull", []string{"host"}},
+	"POST /web/hosts/{host}/images/{id}/remove":       {"image.remove", []string{"host", "id"}},
 	"POST /web/images/pull":                           {"image.pull", nil},
 	"POST /web/recipes":                               {"snippet.create", nil},
 	"PUT /web/recipes/{slug}":                         {"snippet.update", []string{"slug"}},
