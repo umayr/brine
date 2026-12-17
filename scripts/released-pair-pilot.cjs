@@ -45,13 +45,14 @@ if (metricsPilot) {
   assert.notEqual(process.env.PILOT_PREPARED, 'true');
   assert.match(name, /^brine-pilot-[a-f0-9]{12}-manual$/);
 }
-// The service must stay running: Dill's `up` waits until it times out for a
-// container that exits before its first readiness check.
+// The image must keep running by itself: Dill's `up` times out on a container
+// that exits before its first readiness check, and a saved update accepts no
+// service setting that could keep one alive.
 const preparedProject = image => `amends "dill.pkl"
 config {
   name = "${name}"
   engine = "docker"
-  services { ["web"] { image = "${image}"; pullPolicy = "never"; command = List("sleep", "3600") } }
+  services { ["web"] { image = "${image}"; pullPolicy = "never" } }
 }
 `;
 
@@ -59,7 +60,7 @@ async function run() {
   if (preparedPhase) {
     assert.ok(process.env.PILOT_PREPARED === 'true' && process.env.PILOT_CANDIDATE === 'true');
     assert.match(name, /^brine-pilot-[a-f0-9]{12}-manual$/);
-    for (const image of [process.env.PILOT_OLD_IMAGE, process.env.PILOT_NEW_IMAGE]) assert.match(image, /^docker\.io\/library\/alpine@sha256:[a-f0-9]{64}$/);
+    for (const image of [process.env.PILOT_OLD_IMAGE, process.env.PILOT_NEW_IMAGE]) assert.match(image, /^docker\.io\/library\/nginx@sha256:[a-f0-9]{64}$/);
     if (preparedPhase === '--prepared-seed') await createWorkspace(preparedProject(process.env.PILOT_OLD_IMAGE));
   } else if (managedStopPhase) {
     assert.equal(process.env.PILOT_STOP, 'true');
@@ -398,13 +399,7 @@ async function exercise(page) {
         assert.deepEqual(container(), saved.old);
         await stagePreview();
         await clickPilotStep(page.getByRole('button', {name: 'Prepare exact update'}), 'prepare exact update');
-        try {
-          await page.getByRole('heading', {name: `Prepared update for ${name}`}).waitFor();
-        } catch (error) {
-          console.log('TEMP page text:', (await page.locator('body').innerText()).replace(/\n+/g, ' | ').slice(0, 3000));
-          console.log('TEMP containers:', docker('ps', '-a', '--filter', `label=dill.stack=${name}`, '--format', '{{.Names}} {{.Status}}'));
-          throw error;
-        }
+        await page.getByRole('heading', {name: `Prepared update for ${name}`}).waitFor();
         await page.getByText(process.env.PILOT_NEW_IMAGE, {exact:true}).waitFor();
         assert.deepEqual(container(), saved.old, 'preparation changed the container');
         assert.equal(await page.locator('form[action="/remote/deployment/create"]').count(), 0);

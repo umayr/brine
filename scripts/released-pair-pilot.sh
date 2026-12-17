@@ -126,11 +126,12 @@ if [[ ${PILOT_STOP:-} == true ]]; then
   d pull --platform linux/amd64 "$PILOT_STOP_IMAGE"
 else d pull docker.io/library/alpine:3.22; fi
 if [[ ${PILOT_PREPARED:-} == true ]]; then
-  d pull docker.io/library/alpine:3.19
-  old_repo=$(d image inspect --format '{{index .RepoDigests 0}}' docker.io/library/alpine:3.19)
-  new_repo=$(d image inspect --format '{{index .RepoDigests 0}}' docker.io/library/alpine:3.22)
-  export PILOT_OLD_IMAGE="docker.io/library/alpine@${old_repo#*@}"
-  export PILOT_NEW_IMAGE="docker.io/library/alpine@${new_repo#*@}"
+  d pull docker.io/library/nginx:1.26-alpine
+  d pull docker.io/library/nginx:1.27-alpine
+  old_repo=$(d image inspect --format '{{index .RepoDigests 0}}' docker.io/library/nginx:1.26-alpine)
+  new_repo=$(d image inspect --format '{{index .RepoDigests 0}}' docker.io/library/nginx:1.27-alpine)
+  export PILOT_OLD_IMAGE="docker.io/library/nginx@${old_repo#*@}"
+  export PILOT_NEW_IMAGE="docker.io/library/nginx@${new_repo#*@}"
   [[ $PILOT_OLD_IMAGE =~ @sha256:[a-f0-9]{64}$ && $PILOT_NEW_IMAGE =~ @sha256:[a-f0-9]{64}$ && $PILOT_OLD_IMAGE != "$PILOT_NEW_IMAGE" ]]
 fi
 mkdir -m 700 "$root"/{stages,catalog,coordination,operations}
