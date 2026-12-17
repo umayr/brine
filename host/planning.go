@@ -6,7 +6,6 @@ import (
 	"encoding/json"
 	"errors"
 	"maps"
-	"path/filepath"
 	"slices"
 	"strings"
 
@@ -75,12 +74,6 @@ func (h *Host) prepareUp(ctx context.Context, request Request) (*preparedUp, err
 		}
 	}
 	stack := request.Stack
-	if stack == "" {
-		stack = cfg.Name
-	}
-	if stack == "" {
-		stack = config.DerivedStackName(filepath.Join(recipe.Root, recipe.Entrypoint))
-	}
 	declaresFiles := config.HasSecretDeclarations(cfg)
 	if declaresFiles && cfg.Name != "" && cfg.Name != stack {
 		return nil, &Error{Reason: ReasonInvalidRequest, Detail: "a recipe with secrets cannot be given another stack name"}
@@ -194,6 +187,8 @@ func checkUp(r Request) error {
 		return refuse("unknown action")
 	case r.Recipe == nil:
 		return refuse("up needs a recipe")
+	case r.Stack == "":
+		return refuse("Stack is required")
 	case r.JobName != "" || r.RetryJob || r.ForceImageRemoval:
 		return refuse("a field does not apply to up")
 	case r.NoDeps && len(r.Services) == 0:

@@ -57,6 +57,7 @@ func TestPlanRefusals(t *testing.T) {
 		"other action":    {up(func(r *host.Request) { r.Action = host.Down }), host.ReasonUnsupported},
 		"no action":       {up(func(r *host.Request) { r.Action = "" }), host.ReasonInvalidRequest},
 		"no recipe":       {up(func(r *host.Request) { r.Recipe = nil }), host.ReasonInvalidRequest},
+		"no stack":        {up(func(r *host.Request) { r.Stack = "" }), host.ReasonInvalidRequest},
 		"job field":       {up(func(r *host.Request) { r.JobName = "x" }), host.ReasonInvalidRequest},
 		"prune selection": {up(func(r *host.Request) { r.Prune, r.Services = true, []string{"web"} }), host.ReasonInvalidRequest},
 		"no-deps alone":   {up(func(r *host.Request) { r.NoDeps = true }), host.ReasonInvalidRequest},
