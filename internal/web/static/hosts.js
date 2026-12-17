@@ -426,12 +426,13 @@
   // ------------------------------------------------------------ add and edit dialog
 
   const dialog = $('[data-host-dialog]');
-  let command = '', expiryTimer = 0, watchTimer = 0;
+  let command = '', expiryTimer = 0, watchTimer = 0, generation = 0;
   if (dialog) {
     const form = $('[data-host-form]', dialog), steps = { form: $('[data-step="form"]', dialog), result: $('[data-step="result"]', dialog) };
     const errorLine = $('[data-host-error]', dialog), submit = $('[data-host-submit]', dialog);
     const urlInput = $('#host-brine-url', dialog), urlWarning = $('[data-url-warning]', dialog), deployWarning = $('[data-deploy-warning]', dialog);
     const preview = $('[data-command]', dialog);
+    const status = $('[data-result-status]', dialog), waitingText = status.textContent;
 
     const unreachable = value => {
       try {
@@ -447,6 +448,7 @@
     form.addEventListener('change', refreshWarnings);
 
     function clearCommand() {
+      generation++; // answers and timers of the previous command are ignored
       command = '';
       preview.textContent = '';
       clearTimeout(expiryTimer);
@@ -476,10 +478,11 @@
     }
     function watch(before, name, access) {
       if (!before) return; // cannot tell what is new: keep saying it is waiting
-      const edit = dialog.dataset.mode === 'edit';
+      const edit = dialog.dataset.mode === 'edit', mine = generation;
       watchTimer = setInterval(async () => {
         try {
           const doc = await pageOf(edit ? location.pathname : '/hosts');
+          if (mine !== generation || !dialog.open) return;
           let done;
           if (edit) {
             const now = shown(doc);
@@ -497,6 +500,7 @@
       clearCommand();
       steps.form.hidden = false; steps.result.hidden = true;
       errorLine.hidden = true; submit.disabled = false;
+      status.textContent = waitingText;
       const copy = $('[data-host-copy] span', dialog); if (copy) copy.textContent = 'Copy command';
     }
     function open() {
@@ -513,7 +517,9 @@
     form.addEventListener('submit', async event => {
       event.preventDefault();
       errorLine.hidden = true; submit.disabled = true;
+      const mine = generation;
       const before = await snapshot();
+      if (mine !== generation) return;
       let response, body = {};
       try {
         response = await fetch(form.action, {
@@ -522,7 +528,9 @@
           body: new URLSearchParams(new FormData(form)),
         });
         body = await response.json();
+        if (mine !== generation) return; // the dialog was closed meanwhile
       } catch (_) {
+        if (mine !== generation) return;
         errorLine.textContent = "Couldn't create the command. Try again.";
         errorLine.hidden = false; submit.disabled = false;
         return;

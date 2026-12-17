@@ -344,6 +344,66 @@ test.describe('the dialog reports what it has seen', () => {
     await context.close();
   });
 
+  test('a second command does not show the first one\'s status', async ({ browser }) => {
+    test.setTimeout(40000);
+    const { page, context } = await open(browser, '/hosts');
+    await stubJoin(page);
+    const appear = await changePolled(page, '**/hosts', html =>
+      html.replace('</tbody>', '<tr data-row class="ui-row" data-host="b3-first-id"><td class="ui-cell-name"><a class="hosts-name" href="/hosts/b3-first-id">first</a></td></tr></tbody>'));
+    const create = async name => {
+      await page.locator('[data-host-open]').click();
+      const dialog = page.locator('#host-dialog');
+      await dialog.getByLabel('Name').fill(name);
+      await dialog.locator('#host-brine-url').fill('https://brine.example.test');
+      await dialog.getByRole('button', { name: 'Create command' }).click();
+      return dialog;
+    };
+    const first = await create('first');
+    await expect(waiting(page)).toContainText('Waiting for the command to be run'); // the snapshot is taken
+    appear();
+    await expect(waiting(page)).toHaveText('Paired first.', { timeout: 10000 });
+    await first.getByRole('button', { name: 'Done' }).click();
+    await create('second');
+    await expect(waiting(page)).toContainText('Waiting for the command to be run');
+    await expect(waiting(page)).not.toContainText('Paired first');
+    await context.close();
+  });
+
+  test('an answer that arrives after the dialog was closed is ignored', async ({ browser }) => {
+    test.setTimeout(40000);
+    const { page, context } = await open(browser, '/hosts');
+    await stubJoin(page);
+    let hold = false, release, held = 0;
+    const gate = new Promise(resolve => { release = resolve; });
+    await page.route('**/hosts', async route => {
+      if (route.request().headers().accept !== 'text/html' || !hold) return route.continue();
+      held++;
+      const response = await route.fetch();
+      const html = (await response.text()).replace('</tbody>', '<tr data-row class="ui-row" data-host="b3-late-id"><td class="ui-cell-name"><a class="hosts-name" href="/hosts/b3-late-id">late</a></td></tr></tbody>');
+      await gate;
+      await route.fulfill({ response, body: html });
+    });
+    const create = async name => {
+      await page.locator('[data-host-open]').click();
+      const dialog = page.locator('#host-dialog');
+      await dialog.getByLabel('Name').fill(name);
+      await dialog.locator('#host-brine-url').fill('https://brine.example.test');
+      await dialog.getByRole('button', { name: 'Create command' }).click();
+      return dialog;
+    };
+    const first = await create('late');
+    hold = true;
+    await expect.poll(() => held, { timeout: 10000 }).toBeGreaterThan(0); // an answer is now in flight
+    await first.getByRole('button', { name: 'Done' }).click();
+    hold = false;
+    await create('late');
+    release();
+    await page.waitForTimeout(1500);
+    await expect(waiting(page)).toContainText('Waiting for the command to be run');
+    await expect(waiting(page)).not.toContainText('Paired');
+    await context.close();
+  });
+
   test('edit: changing neither name nor access is never "Updated"; a change on a live host is', async ({ browser }) => {
     test.setTimeout(40000);
     const { page, context } = await open(browser, '/hosts');
