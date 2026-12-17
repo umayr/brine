@@ -5,6 +5,7 @@ package main
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"flag"
 	"fmt"
 	"io"
@@ -574,6 +575,12 @@ func (*fixtureEngine) RestartContainer(context.Context, string) error {
 }
 func (*fixtureEngine) PullImage(context.Context, string) (io.ReadCloser, error) {
 	return nil, fmt.Errorf("fixture is read-only")
+}
+
+// The fixture offers registry credentials, as the local engine does. The browser
+// test answers the pull itself, so nothing is ever pulled.
+func (*fixtureEngine) PullImageWithRegistryCredentials(context.Context, string, engine.RegistryPullCredentials) (io.ReadCloser, error) {
+	return nil, errors.New("the fixture pulls nothing")
 }
 func (*fixtureEngine) RemoveImage(context.Context, string, bool) error {
 	return fmt.Errorf("fixture is read-only")
