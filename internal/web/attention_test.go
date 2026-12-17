@@ -303,3 +303,13 @@ func TestDashboardAttentionLimitAndAllClear(t *testing.T) {
 		t.Errorf("empty attention page: %s", body)
 	}
 }
+
+func TestAttentionStatesReportedEffectsOfAFailedAttempt(t *testing.T) {
+	r := localattempts.Record{State: localattempts.ReturnedError, StartedAt: attentionNow.Add(-time.Hour), FinishedAt: attentionNow.Add(-59 * time.Minute),
+		Input:     localattempts.Input{Stack: "app", Action: "deploy", Actor: "admin"},
+		Operation: &localattempts.Operation{Outcome: "failed", Effects: "partial"}}
+	items := buildAttention(attentionInput{Now: attentionNow, PendingAfter: time.Minute, Attempts: []stackAttempt{{Stack: "app", Record: r}}})
+	if len(items) != 1 || !strings.Contains(items[0].Reason, "some changes were applied") {
+		t.Fatalf("partial effects not stated: %+v", items)
+	}
+}

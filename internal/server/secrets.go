@@ -24,6 +24,18 @@ func (s *Server) installSecrets() {
 	}
 	runner.SecretsDir = dir
 	s.localSecrets = secretfiles.Local{Runner: runner, Dir: dir}
+	runner.ExplainSecrets = func(ctx context.Context, path string) string {
+		if runner.ResolveStack == nil {
+			return ""
+		}
+		name, err := runner.ResolveStack(path)
+		if err != nil || name == "" {
+			return ""
+		}
+		ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 30*time.Second)
+		defer cancel()
+		return s.localSecrets.Problems(ctx, name, path)
+	}
 	runner.PrepareSecrets = func(ctx context.Context, path string) error {
 		// Without an identity the bindings are unknown, so nothing may start.
 		if runner.ResolveStack == nil {

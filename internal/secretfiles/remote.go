@@ -45,22 +45,36 @@ func RemoteProblems(ctx context.Context, c *agentclient.Client, epoch, stack str
 		grants[i] = agentclient.SecretRequirement{Name: r.Name, UID: r.UID, GID: r.GID, Mode: r.Mode}
 	}
 	entries, err := c.SecretFileStatus(ctx, epoch, Contract, stack, grants)
-	if err != nil || len(entries) > maxStackSecret {
+	if err != nil {
+		return ""
+	}
+	states := make([][2]string, len(entries))
+	for i, e := range entries {
+		states[i] = [2]string{e.Name, e.Status}
+	}
+	return problems("the target", states)
+}
+
+// problems formats name and status pairs. Anything that is not a plain name and
+// reason code is not shown.
+func problems(where string, states [][2]string) string {
+	if len(states) > maxStackSecret {
 		return ""
 	}
 	var bad []string
-	for _, e := range entries {
-		if !ValidName(e.Name) || !reasonCode.MatchString(e.Status) {
+	for _, state := range states {
+		name, status := state[0], state[1]
+		if !ValidName(name) || !reasonCode.MatchString(status) {
 			return ""
 		}
-		if e.Status != "present" {
-			bad = append(bad, e.Name+" ("+e.Status+")")
+		if status != "present" {
+			bad = append(bad, name+" ("+status+")")
 		}
 	}
 	if len(bad) == 0 {
 		return ""
 	}
-	return "Secret files on the target: " + strings.Join(bad, ", ")
+	return "Secret files on " + where + ": " + strings.Join(bad, ", ")
 }
 
 // RemoteRequirements asks the target about a snapshot it has staged.

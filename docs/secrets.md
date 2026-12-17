@@ -79,7 +79,14 @@ them or the name is reused, when the next operation removes those Brine wrote
 that the new stack does not bind. Remote files stay until the next operation on
 that host or until you remove them.
 
-## When a remote operation fails
+## When an operation fails
+
+Dill names bad files itself for a local Plan or Deploy. A local Start or Restart
+reports only `SECRET_UNAVAILABLE`, so Brine asks Dill for the file status and
+adds the names to the error. The attempt history records the outcome and effects,
+not the names.
+
+### Remote hosts
 
 After a failed preview, deploy, start or restart, Brine asks the target about
 the files and names those it cannot use, for example `db-password (missing)`.

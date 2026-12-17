@@ -7,6 +7,8 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/umayr/brine/internal/dill/dilltest"
 )
 
 func serviceRunner(t *testing.T) (*Runner, string) {
@@ -14,7 +16,7 @@ func serviceRunner(t *testing.T) (*Runner, string) {
 	dir := t.TempDir()
 	bin := filepath.Join(dir, "dill")
 	log := filepath.Join(dir, "calls")
-	if err := os.WriteFile(bin, []byte("#!/bin/sh\nprintf '%s\\n' \"$*\" >> '"+log+"'\n"), 0700); err != nil {
+	if err := os.WriteFile(bin, []byte("#!/bin/sh\nprintf '%s\\n' \"$*\" >> '"+log+"'\n"+dilltest.Operation+"\n[ \"$1\" = operation ] && op_result succeeded complete\nexit 0\n"), 0700); err != nil {
 		t.Fatal(err)
 	}
 	r := New(bin)
@@ -43,7 +45,7 @@ func TestLifecycleServiceSelection(t *testing.T) {
 		t.Fatalf("calls: %q", lines)
 	}
 	for i, action := range []string{"start", "restart", "stop"} {
-		if !strings.HasSuffix(lines[i], " "+action+" web") || strings.Contains(lines[i], "--no-deps") || !strings.Contains(lines[i], "-p alias") {
+		if !strings.HasPrefix(lines[i], "operation "+action+" ") || !strings.HasSuffix(lines[i], " web") || strings.Contains(lines[i], "--no-deps") || !strings.Contains(lines[i], "-p alias") {
 			t.Fatalf("%s argv: %q", action, lines[i])
 		}
 	}
@@ -51,7 +53,7 @@ func TestLifecycleServiceSelection(t *testing.T) {
 	if !strings.Contains(lines[2], "-f "+path+" ") || strings.Contains(lines[2], "unavailable-config") {
 		t.Fatalf("scoped stop must evaluate the stack config: %q", lines[2])
 	}
-	if !strings.HasSuffix(lines[3], " start") {
+	if !strings.HasPrefix(lines[3], "operation start ") || strings.Contains(lines[3], " web") {
 		t.Fatalf("whole-stack start changed: %q", lines[3])
 	}
 }

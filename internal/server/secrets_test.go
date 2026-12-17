@@ -18,6 +18,7 @@ import (
 	"github.com/umayr/brine/internal/auth"
 	"github.com/umayr/brine/internal/brokerapp"
 	"github.com/umayr/brine/internal/dill"
+	"github.com/umayr/brine/internal/dill/dilltest"
 	"github.com/umayr/brine/internal/secretfiles"
 	"github.com/umayr/brine/internal/secrets"
 	"github.com/umayr/brine/internal/store"
@@ -39,8 +40,14 @@ func (p *fakeProviders) ManagedConnections() []brokerapp.Connection {
 }
 
 // secretDill records argv and stdin separately, and can refuse writes.
-const secretDill = `#!/bin/sh
-printf '%s\n' "$*" >> "$0.calls"
+const secretDill = "#!/bin/sh\nprintf '%s\\n' \"$*\" >> \"$0.calls\"\n" + dilltest.Operation + `
+if [ -f "$0.deny" ]; then
+case " $* " in
+' operation '*) printf '{"version":"dill.operation/1","operationId":"op_0123456789abcdef0123456789abcdef","operation":"%s","target":null,"stack":"","outcome":"failed","effects":"none","changesDetected":false,"resources":[],"resourcesTruncated":false,"errors":[{"code":"SECRET_UNAVAILABLE","message":"Secret configuration or source unavailable."}]}\n' "$2"; exit 1 ;;
+*' secrets status '*) printf '{"contract":"dill.secrets/1","secrets":[{"name":"api-key","uid":0,"gid":0,"mode":"0400","status":"missing","managed":false}]}\n'; exit 0 ;;
+esac
+fi
+[ "$1" = operation ] && { op_result succeeded complete; exit 0; }
 case " $* " in
 *' secrets requirements '*|*' secrets status '*)
   printf '{"contract":"dill.secrets/1","secrets":[{"name":"db-password","uid":7,"gid":8,"mode":"0440","status":"present","managed":true}]}\n' ;;
@@ -118,7 +125,7 @@ func assertOrder(t *testing.T, calls, verb string) {
 	run := -1
 	for offset, line := 0, ""; offset < len(calls); offset += len(line) + 1 {
 		line, _, _ = strings.Cut(calls[offset:], "\n")
-		if strings.HasPrefix(line, "-f ") && strings.Contains(line, " "+verb) {
+		if (strings.HasPrefix(line, "-f ") && strings.Contains(line, " "+verb)) || strings.HasPrefix(line, "operation "+verb+" ") {
 			run = offset
 			break
 		}
@@ -171,6 +178,20 @@ func TestSecretsAreWrittenBeforeEveryLocalOperation(t *testing.T) {
 	}
 }
 
+// A file Brine does not manage is still named when Dill refuses a local start.
+func TestRefusedLocalOperationNamesTheSecretFile(t *testing.T) {
+	f := secretsServer(t)
+	if err := os.WriteFile(strings.TrimSuffix(f.calls, ".calls")+".deny", nil, 0600); err != nil {
+		t.Fatal(err)
+	}
+	for _, verb := range []string{"start", "restart"} {
+		_, body := operate(t, f.s, verb)
+		if !strings.Contains(body, "[brine:error]") || strings.Contains(body, "[brine:unknown]") || !strings.Contains(body, "Secret files on this host: api-key (missing)") {
+			t.Fatalf("%s: %s", verb, body)
+		}
+	}
+}
+
 func TestStacksWithoutBindingsNeverRunSecretCommands(t *testing.T) {
 	f := secretsServer(t)
 	for _, verb := range []string{"up", "start", "restart", "plan"} {
@@ -210,7 +231,7 @@ func TestFailedSecretPreparationStartsNothing(t *testing.T) {
 				}
 			}
 			for _, line := range strings.Split(f.log(t), "\n") {
-				if strings.HasPrefix(line, "-f ") {
+				if strings.HasPrefix(line, "-f ") || strings.HasPrefix(line, "operation ") {
 					t.Fatalf("operation started: %s", line)
 				}
 			}

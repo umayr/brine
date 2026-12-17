@@ -61,3 +61,18 @@ func markLifecycleStarted(ctx context.Context) error {
 	}
 	return nil
 }
+
+// Operation forwards evidence to observers that want it.
+func (o lifecycleObservers) Operation(ev OperationEvidence) {
+	for _, observer := range o {
+		if recorder, ok := observer.(OperationObserver); ok {
+			recorder.Operation(ev)
+		}
+	}
+}
+
+func recordOperation(ctx context.Context, ev OperationEvidence) {
+	if observer, ok := ctx.Value(lifecycleObserverContextKey{}).(OperationObserver); ok {
+		observer.Operation(ev)
+	}
+}

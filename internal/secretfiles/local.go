@@ -70,6 +70,20 @@ func (l Local) Requirements(ctx context.Context, stack, pklPath string) ([]Requi
 	return normalize(required)
 }
 
+// Problems names the declared secret files this host cannot use, or returns ""
+// when every file is present or Dill cannot say.
+func (l Local) Problems(ctx context.Context, stack, pklPath string) string {
+	entries, err := l.Status(ctx, stack, pklPath)
+	if err != nil {
+		return ""
+	}
+	states := make([][2]string, len(entries))
+	for i, e := range entries {
+		states[i] = [2]string{e.Name, e.Status}
+	}
+	return problems("this host", states)
+}
+
 // Status reports the declared secrets and their files on this host.
 func (l Local) Status(ctx context.Context, stack, pklPath string) ([]Status, error) {
 	out, err := l.run(ctx, nil, stack, "secrets", "status", "-f", pklPath, "-p", stack, "--secrets-dir", l.Dir)
