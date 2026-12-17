@@ -7,6 +7,7 @@ import (
 
 	"github.com/umayr/brine/internal/agentclient"
 	"github.com/umayr/brine/internal/secretfiles"
+	"github.com/umayr/brine/internal/targetregistry"
 )
 
 // EnableSecrets is startup-only.
@@ -40,18 +41,32 @@ func targetRequirements(c *agentclient.Client, epoch, stack, stageID, manifest s
 
 // prepareStaged writes what a staged source needs and returns its grants, to
 // be recorded if it is deployed.
-func (h *Deployment) prepareStaged(ctx context.Context, record string, c *agentclient.Client, epoch, stack, stageID, manifest string) ([]secretfiles.Requirement, error) {
-	required, err := h.prepareSecrets(ctx, record, c, epoch, stack, targetRequirements(c, epoch, stack, stageID, manifest))
+func (h *Deployment) prepareStaged(ctx context.Context, record targetregistry.Record, c *agentclient.Client, epoch, stack, stageID, manifest string) ([]secretfiles.Requirement, error) {
+	required, err := h.prepareSecrets(ctx, record.ID, c, epoch, stack, targetRequirements(c, epoch, stack, stageID, manifest))
 	if err != nil || required != nil {
 		return required, err
 	}
-	return h.stagedGrants(ctx, c, epoch, stack, stageID, manifest), nil
+	return h.stagedGrants(ctx, record, stack, stageID, manifest), nil
+}
+
+// sideSession is for questions that must not affect the operation: a failed or
+// slow request can close the connection, which ends the session it ran on.
+func (h *Deployment) sideSession(ctx context.Context, record targetregistry.Record) (*agentclient.Client, string, bool) {
+	c, epoch, err := h.openDeploymentSession(ctx, record, h.deploymentCredentialRevision(ctx, record))
+	if err != nil {
+		return nil, "", false
+	}
+	if supported, err := c.SecretFilesSupported(ctx, epoch); err != nil || !supported {
+		c.Close()
+		return nil, "", false
+	}
+	return c, epoch, true
 }
 
 // stagedGrants asks for the grants of a source Brine writes nothing for, so a
 // later start or restart can still name bad files. It is best effort: nil
 // records nothing and blocks nothing.
-func (h *Deployment) stagedGrants(ctx context.Context, c *agentclient.Client, epoch, stack, stageID, manifest string) []secretfiles.Requirement {
+func (h *Deployment) stagedGrants(ctx context.Context, record targetregistry.Record, stack, stageID, manifest string) []secretfiles.Requirement {
 	if h.secrets == nil {
 		return nil
 	}
@@ -60,9 +75,11 @@ func (h *Deployment) stagedGrants(ctx context.Context, c *agentclient.Client, ep
 	}
 	ctx, cancel := context.WithTimeout(ctx, 15*time.Second)
 	defer cancel()
-	if supported, err := c.SecretFilesSupported(ctx, epoch); err != nil || !supported {
+	c, epoch, ok := h.sideSession(ctx, record)
+	if !ok {
 		return nil
 	}
+	defer c.Close()
 	required, err := secretfiles.RemoteRequirements(ctx, c, epoch, stack, stageID, manifest)
 	if err != nil {
 		return nil
@@ -72,8 +89,8 @@ func (h *Deployment) stagedGrants(ctx context.Context, c *agentclient.Client, ep
 
 // secretProblems explains a failed remote operation. required holds the grants
 // already known; without them a staged source is asked, when there is one.
-func (h *Deployment) secretProblems(ctx context.Context, c *agentclient.Client, epoch, stack string, required []secretfiles.Requirement, stageID, manifest string) string {
-	if h.secrets == nil || c == nil {
+func (h *Deployment) secretProblems(ctx context.Context, record targetregistry.Record, stack string, required []secretfiles.Requirement, stageID, manifest string) string {
+	if h.secrets == nil || (required == nil && (stageID == "" || manifest == "")) {
 		return ""
 	}
 	if protected, err := h.secrets.IsProtected(stack); err != nil || protected {
@@ -82,13 +99,12 @@ func (h *Deployment) secretProblems(ctx context.Context, c *agentclient.Client, 
 	// The failure may have used up the operation's deadline.
 	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 30*time.Second)
 	defer cancel()
+	c, epoch, ok := h.sideSession(ctx, record)
+	if !ok {
+		return ""
+	}
+	defer c.Close()
 	if required == nil {
-		if stageID == "" || manifest == "" {
-			return ""
-		}
-		if supported, err := c.SecretFilesSupported(ctx, epoch); err != nil || !supported {
-			return ""
-		}
 		var err error
 		if required, err = secretfiles.RemoteRequirements(ctx, c, epoch, stack, stageID, manifest); err != nil {
 			return ""

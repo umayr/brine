@@ -310,7 +310,7 @@ func (h *Deployment) serveAdmitted(w http.ResponseWriter, r *http.Request, lease
 				h.secretsSucceeded(review.Stack, record.ID, p.ID)
 			}
 			if status.State == "failed" && review.Mode != "remove" {
-				p.Error = h.secretProblems(ctx, c, epoch, review.Stack, review.Secrets, review.StageID, review.Manifest)
+				p.Error = h.secretProblems(ctx, record, review.Stack, review.Secrets, review.StageID, review.Manifest)
 			}
 		} else {
 			p.Error = "Operation not confirmed. Look up this exact request before taking further action. No retry was sent."
@@ -318,7 +318,7 @@ func (h *Deployment) serveAdmitted(w http.ResponseWriter, r *http.Request, lease
 				p.JournalCapacityLow = true
 			}
 			if review.Mode != "remove" {
-				if problems := h.secretProblems(ctx, c, epoch, review.Stack, review.Secrets, review.StageID, review.Manifest); problems != "" {
+				if problems := h.secretProblems(ctx, record, review.Stack, review.Secrets, review.StageID, review.Manifest); problems != "" {
 					p.Error += " " + problems
 				}
 			}
@@ -477,7 +477,6 @@ func (h *Deployment) serveAdmitted(w http.ResponseWriter, r *http.Request, lease
 		var epoch string
 		var binding attendedBinding
 		var prepare stagePrepare
-		var direct *agentclient.Client // nil for attended history
 		if h.history != nil {
 			c, err := h.history.connection(ctx, record, current.Target.Identity, enrollment)
 			if err != nil {
@@ -493,9 +492,9 @@ func (h *Deployment) serveAdmitted(w http.ResponseWriter, r *http.Request, lease
 				return
 			}
 			defer c.Close()
-			stager, epoch, direct = c, e, c
+			stager, epoch = c, e
 			prepare = func(ctx context.Context, stageID, manifest string) (err error) {
-				p.secrets, err = h.prepareStaged(ctx, record.ID, c, e, p.Stack, stageID, manifest)
+				p.secrets, err = h.prepareStaged(ctx, record, c, e, p.Stack, stageID, manifest)
 				return err
 			}
 		}
@@ -513,7 +512,11 @@ func (h *Deployment) serveAdmitted(w http.ResponseWriter, r *http.Request, lease
 		if err != nil || (h.history == nil && (credentialRevision == "" || h.deploymentCredentialRevision(ctx, record) != credentialRevision)) {
 			p.Error = "Staging or preview could not be confirmed. Inspect the receiver before preparing another transfer. No retry was sent."
 			// A preview refusal carries no code, so this is only a pointer.
-			if problems := h.secretProblems(ctx, direct, epoch, p.Stack, p.secrets, stage, manifest); problems != "" {
+			var problems string
+			if h.history == nil { // managed secrets do not cover attended history
+				problems = h.secretProblems(ctx, record, p.Stack, p.secrets, stage, manifest)
+			}
+			if problems != "" {
 				p.Error += " " + problems
 			} else if len(p.secrets) > 0 {
 				p.Error += " If a secret file on the target is missing or invalid, run `dill secrets status` on the target."

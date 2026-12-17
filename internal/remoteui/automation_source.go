@@ -167,7 +167,7 @@ func (h *Deployment) runSourceAdmitted(ctx context.Context, stack, binding, acti
 		return SourceResult{}, fmt.Errorf("%w: %w", ErrAutomationAdmission, secretsErr)
 	}
 	if e != nil {
-		if problems := h.secretProblems(ctx, c, epoch, stack, required, stageID, digest); problems != "" {
+		if problems := h.secretProblems(ctx, r, stack, required, stageID, digest); problems != "" {
 			log.Printf("remote plan: %s: %s", stack, problems)
 		}
 		return out, e

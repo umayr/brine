@@ -323,7 +323,7 @@ func (h *Deployment) runGitAdmitted(ctx context.Context, name string, s *store.S
 	var required []secretfiles.Requirement
 	stage, manifest, plan, err := h.observePlan(stageCtx, ExecutionMetadata{Host: record.ID, Target: targetDigest(record), Stack: name}, c, epoch, name, snap,
 		func(ctx context.Context, stageID, digest string) (err error) {
-			required, err = h.prepareStaged(ctx, record.ID, c, epoch, name, stageID, digest)
+			required, err = h.prepareStaged(ctx, record, c, epoch, name, stageID, digest)
 			return err
 		})
 	stopStage()
@@ -343,7 +343,7 @@ func (h *Deployment) runGitAdmitted(ctx context.Context, name string, s *store.S
 	}
 	staged = attempted
 	explain := func() {
-		if problems := h.secretProblems(ctx, c, epoch, name, required, stage, manifest); problems != "" {
+		if problems := h.secretProblems(ctx, record, name, required, stage, manifest); problems != "" {
 			log.Printf("remote git: %s: %s", name, problems)
 		}
 	}

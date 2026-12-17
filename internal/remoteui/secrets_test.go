@@ -166,6 +166,7 @@ func TestRemoteOperationsWriteSecretsFirst(t *testing.T) {
 				t.Error("requirements body", body)
 			}
 			if agentState.failRequirements {
+				w.Header().Set("Connection", "close")
 				w.WriteHeader(http.StatusServiceUnavailable)
 				fmt.Fprint(w, `{"error":"unavailable"}`)
 				return
@@ -230,6 +231,8 @@ func TestRemoteOperationsWriteSecretsFirst(t *testing.T) {
 			json.NewEncoder(w).Encode(owner.Stdout)
 		case "/v1/deploy/preview":
 			if agentState.failPreview {
+				// A closed connection ends the client's session.
+				w.Header().Set("Connection", "close")
 				http.Error(w, "deployment preview unavailable", http.StatusConflict)
 				return
 			}

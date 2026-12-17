@@ -157,7 +157,7 @@ func (h *Deployment) runLifecycleAdmitted(ctx context.Context, stack, binding, a
 		if err != nil {
 			return
 		}
-		if problems := h.secretProblems(ctx, c, epoch, stack, required, "", ""); problems != "" {
+		if problems := h.secretProblems(ctx, r, stack, required, "", ""); problems != "" {
 			log.Printf("remote %s: %s: %s", action, stack, problems)
 		}
 	}
