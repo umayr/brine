@@ -79,11 +79,8 @@ func TestImageGroupRowsAndStates(t *testing.T) {
 		}
 	}
 	// ea's image is used by its container; the container has the image name.
-	if !strings.Contains(gb, "Read-only") || !strings.Contains(gb, `aria-disabled="true"`) || strings.Contains(gb, "data-image-remove") {
-		t.Errorf("read-only host offers removal: %s", gb)
-	}
-	if !strings.Contains(ga, `data-url="/web/hosts/`+a+`/images/`) || !strings.Contains(gl, `data-url="/api/images/`) {
-		t.Errorf("remove urls: %s", ga)
+	if !strings.Contains(gb, "Read-only") || strings.Contains(gb, "data-image-remove") || strings.Contains(ga, "data-image-remove") || strings.Contains(ga, "/images/") && strings.Contains(ga, "remove") {
+		t.Errorf("a paired host's image offers removal: %s", gb)
 	}
 	if !strings.Contains(ga, "web") {
 		t.Errorf("used by: %s", ga)
@@ -229,37 +226,5 @@ func TestHostImagePullOutcomes(t *testing.T) {
 	}
 	if w := rig.post(pull(id), url.Values{}); w.Code != http.StatusBadRequest {
 		t.Errorf("no reference: %d", w.Code)
-	}
-}
-
-func TestHostImageRemove(t *testing.T) {
-	rig := newGroupsRig(t)
-	eng := hosttest.NewEngine("e")
-	img := image("nginx:1", 1<<20)
-	eng.AddImage(img)
-	id, _ := rig.pair("alpha", agentapi.Access_ACCESS_DEPLOY, eng)
-	ro, _ := rig.pair("ro", agentapi.Access_ACCESS_READ_ONLY, hosttest.NewEngine("er"))
-	full := hosttest.ImageID("nginx:1")
-	path := "/web/hosts/" + id + "/images/" + full + "/remove"
-	if w := rig.do("POST", path, nil, nil); w.Code != http.StatusUnauthorized {
-		t.Errorf("anonymous: %d", w.Code)
-	}
-	if w := rig.do("POST", path, map[string]string{"Cookie": rig.session["Cookie"]}, nil); w.Code != http.StatusForbidden {
-		t.Errorf("no CSRF: %d", w.Code)
-	}
-	if w := rig.do("POST", path, hostsBearer(), nil); w.Code != http.StatusForbidden {
-		t.Errorf("API token: %d", w.Code)
-	}
-	if w := rig.post("/web/hosts/"+ro+"/images/"+full+"/remove", nil); w.Code != http.StatusForbidden || !strings.Contains(w.Body.String(), "read-only") {
-		t.Errorf("read-only: %d %s", w.Code, w.Body)
-	}
-	if len(eng.Removed()) != 0 {
-		t.Fatal("a refused request removed an image")
-	}
-	if w := rig.post(path, nil); w.Code != http.StatusNoContent || len(eng.Removed()) != 1 {
-		t.Errorf("remove: %d %v", w.Code, eng.Removed())
-	}
-	if w := rig.post(path, nil); w.Code != http.StatusNotFound {
-		t.Errorf("gone: %d", w.Code)
 	}
 }

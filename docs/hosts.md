@@ -117,9 +117,9 @@ candidates are hints only, and nothing here deletes a network or volume.
 access are disabled with the reason, and the server refuses a forced request the
 same way. Private-registry credentials are for this host only and are never sent
 to another host. A pull whose stream breaks has an unknown result: Brine reads the
-images again and never retries. **Remove** on a host's image works the same way.
-Both need the owner's browser session and CSRF and are audited as `image.pull`
-and `image.remove` with the host.
+images again and never retries. The pull needs the owner's browser session and
+CSRF and is audited as `image.pull` with the host. Images on paired hosts have no
+Remove button; removing an image is an API call for this host only.
 
 A host's page shows links with counts (containers running, stopped and unhealthy;
 images; networks and volumes), read once when the page opens. A dash means the
