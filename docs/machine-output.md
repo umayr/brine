@@ -145,10 +145,12 @@ classify that text, but it does read source locations from it (below).
   indentation, so its caret offset is not a source column.
 - `message`: the first line of Pkl's message, at most 300 bytes. Entries for
   files reached through another file carry `referenced from here: ` before it.
-  If that line would expose a `file:` or `package:` URI or the home directory,
-  no diagnostics are emitted at all.
-- Entries run innermost frame first (the file where the failure arose, then the
-  user files that led to it) and number at most 32.
+  If that line would still expose a `file:` or `package:` URI, the home
+  directory or any absolute path after project paths are made relative, no
+  diagnostics are emitted at all.
+- Entries run innermost project frame first (frames outside the project, such
+  as the dill package or the Pkl standard library, are skipped), then the
+  project files that led to it, at most 32.
 - The parser targets the pinned Pkl report layout. Text that does not match it
   gives no `diagnostics` field. Dill's own post-evaluation validation
   (`invalid_input`) carries none.

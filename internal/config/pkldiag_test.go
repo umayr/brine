@@ -2,6 +2,7 @@ package config
 
 import (
 	"encoding/json"
+	"net/url"
 	"os"
 	"path/filepath"
 	"strings"
@@ -72,5 +73,40 @@ func TestParsePklDiagnosticsBounds(t *testing.T) {
 	}
 	if got := ParsePklDiagnostics([]byte("–– Pkl Error ––\nx\n\nat m (file://"+root+"/m.pkl, line 0)\n"), root); got != nil {
 		t.Fatalf("line 0 accepted: %+v", got)
+	}
+}
+
+func TestParsePklDiagnosticsAbsolutePathsAndEscapedRoots(t *testing.T) {
+	root := filepath.Join(t.TempDir(), "my project")
+	if err := os.Mkdir(root, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	report := func(msg string) []byte {
+		return []byte("–– Pkl Error ––\n" + msg + "\n\n1 | x\n    ^\nat m#x (file://" + (&url.URL{Path: root}).EscapedPath() + "/m.pkl, line 1)\n")
+	}
+	for _, msg := range []string{
+		"Cannot find resource `/etc/nonexistent-zz`.",
+		"Cannot find resource `/srv/data`.",
+		"Cannot read \"/opt/x\".",
+		"Failed (/tmp/x).",
+		"/var/log is missing",
+		"See /tmp/y for details",
+	} {
+		if got := ParsePklDiagnostics(report(msg), root); got != nil {
+			t.Errorf("%q: diagnostics emitted: %+v", msg, got)
+		}
+	}
+	// Relative project paths, escaped roots, URLs and prose slashes are fine.
+	escaped := "file://" + (&url.URL{Path: root}).EscapedPath() + "/sub/a.pkl"
+	for msg, want := range map[string]string{
+		"Cannot find module `" + escaped + "`.":               "Cannot find module `sub/a.pkl`.",
+		"Cannot find module `file://" + root + "/b.pkl`.":     "Cannot find module `b.pkl`.",
+		"Request failed: GET https://example.com/a and/or b.": "Request failed: GET https://example.com/a and/or b.",
+		"Value a / b is invalid.":                             "Value a / b is invalid.",
+	} {
+		got := ParsePklDiagnostics(report(msg), root)
+		if len(got) != 1 || got[0].Message != want || got[0].File != "m.pkl" {
+			t.Errorf("%q: got %+v, want message %q", msg, got, want)
+		}
 	}
 }

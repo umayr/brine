@@ -28,7 +28,10 @@ const (
 )
 
 var (
-	pklFrameRE = regexp.MustCompile(`^at .* \((file://\S+), line ([0-9]+)\)$`)
+	// A "/" opening a token (line start, space, quote, backtick or parenthesis)
+	// and followed by a non-space is treated as an absolute path.
+	absolutePathRE = regexp.MustCompile("(^|[ `'\"(])/[^ ]")
+	pklFrameRE     = regexp.MustCompile(`^at .* \((file://\S+), line ([0-9]+)\)$`)
 )
 
 // ParsePklDiagnostics extracts source locations from the text report of the
@@ -52,14 +55,10 @@ func ParsePklDiagnostics(stderr []byte, dir string) []Diagnostic {
 	if len(roots) == 0 {
 		return nil
 	}
-	summary := ""
 	body := lines[start+1:]
-	for _, l := range body {
-		if strings.TrimSpace(l) == "" {
-			break
-		}
-		summary = l
-		break
+	summary := ""
+	if strings.TrimSpace(body[0]) != "" {
+		summary = body[0]
 	}
 	summary = diagnosticMessage(summary, roots)
 	if summary == "" {
@@ -131,12 +130,17 @@ func relativeProjectFile(uri string, roots []string) (string, bool) {
 func diagnosticMessage(s string, roots []string) string {
 	s = strings.TrimSpace(s)
 	for _, r := range roots {
-		s = strings.ReplaceAll(s, "file://"+r+"/", "")
-		s = strings.ReplaceAll(s, r+"/", "")
+		escaped := (&url.URL{Path: r}).EscapedPath()
+		for _, v := range []string{"file://" + escaped + "/", "file://" + r + "/", escaped + "/", r + "/"} {
+			s = strings.ReplaceAll(s, v, "")
+		}
 	}
 	home, _ := os.UserHomeDir()
 	if strings.Contains(s, "file:") || strings.Contains(s, "package:") || strings.Contains(s, "projectpackage:") ||
 		(home != "" && home != "/" && strings.Contains(s, home)) {
+		return ""
+	}
+	if absolutePathRE.MatchString(s) {
 		return ""
 	}
 	s = strings.Map(func(r rune) rune {

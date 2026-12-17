@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"path/filepath"
 	"strings"
 	"testing"
 
@@ -24,20 +25,14 @@ func TestFailureDiagnosticsInJSON(t *testing.T) {
 		{"operational", errors.New("boom"), false},
 	}
 	for _, c := range cases {
-		for _, cmd := range []string{"validate", "plan", "diff"} {
+		for _, cmd := range []string{"validate", "plan", "diff", "cutover"} {
 			t.Run(c.name+"/"+cmd, func(t *testing.T) {
 				withTestRuntime(t, newFakeEngine(), testConfig(), func() {
 					old := configLoader
 					configLoader = func(context.Context, string) (*config.DillConfig, error) { return nil, c.err }
 					defer func() { configLoader = old }()
-					run := runValidate
-					if cmd != "validate" {
-						run = func(ctx context.Context, o commandOptions, a []string) error {
-							return runPlanNamed(ctx, o, a, cmd)
-						}
-					}
 					stdout, _, err := captureCommand(t, "", func() error {
-						return run(context.Background(), commandOptions{ConfigFile: "compose.pkl"}, []string{"--format", "json"})
+						return run([]string{"-f", "compose.pkl", cmd, "--format", "json"})
 					})
 					if err == nil {
 						t.Fatal("want failure")
@@ -89,7 +84,7 @@ func TestStdinDiagnosticsUseConfiguredName(t *testing.T) {
 		old := configLoader
 		configLoader = func(_ context.Context, path string) (*config.DillConfig, error) {
 			return nil, &config.EvaluatorError{Err: errors.New("x"), Diagnostics: []config.Diagnostic{
-				{File: baseName(path), Line: 3, Message: "m"}, {File: "other.pkl", Line: 1, Message: "n"}}}
+				{File: filepath.Base(path), Line: 3, Message: "m"}, {File: "other.pkl", Line: 1, Message: "n"}}}
 		}
 		defer func() { configLoader = old }()
 		stdout, _, _ := captureCommand(t, "x = 1\n", func() error {
@@ -100,5 +95,3 @@ func TestStdinDiagnosticsUseConfiguredName(t *testing.T) {
 		}
 	})
 }
-
-func baseName(p string) string { return p[strings.LastIndex(p, "/")+1:] }
