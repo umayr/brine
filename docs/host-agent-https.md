@@ -30,7 +30,7 @@ Provision an independent random 32-byte deploy credential out of band. Never rep
 | Deploy | `journal` | `GET /v1/deploy/journal` (read-only current opaque journal ID) |
 | Deploy | `status` | `GET /v1/deploy/operations/{requestId}` |
 | Deploy | `fence` | `POST /v1/deploy/fence` |
-| Deploy | `secrets` | `POST /v1/secrets/write`, `/v1/secrets/remove`, `/v1/secrets/requirements` ([secret files](#secret-files)) |
+| Deploy | `secrets` | `POST /v1/secrets/write`, `/v1/secrets/remove`, `/v1/secrets/requirements`, `/v1/secrets/status` ([secret files](#secret-files)) |
 
 Clients send exactly one `Authorization: Bearer` header using the designated credential. Neither credential falls back to the other. In particular, status does not grant manifest access, fencing or any other operation. These names configure a local policy; there is no new bundle or session format. A client that sends the old monitor bearer for deployment requests cannot deploy through this listener.
 
@@ -140,8 +140,11 @@ Every route takes `Content-Type: application/json` and only the deploy bearer. A
 | `POST /v1/secrets/write` | `stack`, `name`, `uid`, `gid` (numbers), `mode` (`"0400"` or `"0440"`), `value` (base64, 1 to 65536 decoded bytes); at most 96 KiB | `{"status":"written"}` |
 | `POST /v1/secrets/remove` | `stack`, `name` | `{"status":"removed"}` or `{"status":"absent"}` |
 | `POST /v1/secrets/requirements` | `stack`, `stageId`, `manifestSha256` | the JSON of `dill secrets requirements` for the verified staged snapshot |
+| `POST /v1/secrets/status` | `stack`, `stageId`, `manifestSha256` | `{"contract":"dill.secrets/1","secrets":[{"name","uid","gid","mode","managed","status"}]}` for that snapshot: `status` is `present`, or why the file cannot be used ([reasons](secrets.md#a-valid-file)). No paths, no values |
 
 A refusal is `{"error":...}`: `409` `external` (a file Dill did not write is never overwritten or removed), `400` `invalid_request`, or `503` `unavailable`. Values are not logged, journaled or returned.
+
+Remote preview and deployment failures do not name the secret at fault. Ask `/v1/secrets/status` after one. It reads the files at the time of the request, so it can differ from what the failed attempt saw.
 
 ### Running under systemd
 

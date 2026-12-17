@@ -402,7 +402,7 @@ func serveAgent(args []string, out, diagnostics io.Writer, combined bool, execut
 				socket := "unix://" + *engine
 				backend := previewEndpoint{stager, cliPreview(previewExecutable, *previewPkl, socket, *daemon, *previewState, envs)}
 				preview = backend
-				secrets = &secretsEndpoint{root: secretRoot, stages: stager, requirements: cliSecretRequirements(previewExecutable, *previewPkl, envs), slot: make(chan struct{}, 1)}
+				secrets = &secretsEndpoint{root: secretRoot, stages: stager, requirements: cliSecretReport("requirements", previewExecutable, *previewPkl, envs), status: cliSecretReport("status", previewExecutable, *previewPkl, envs), slot: make(chan struct{}, 1)}
 				if *applyState != "" {
 					history, err := openRegisteredHistory(*stagingRoot, *applyState, operation.Digest("dill-agent-deployment/1\x00"+socket+"\x00"+*daemon+"\x00"+*engineID), *brokerStore != "" || preparedReady)
 					if err != nil {

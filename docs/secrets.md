@@ -72,7 +72,7 @@ Containers with secret files carry the label `dill.secret-files=1`.
 
 - The engine must be rootful and must not remap user namespaces. Otherwise deployment fails with `SECRET_FILES_UNSUPPORTED`.
 - Stacks managed by the [broker](broker-secrets.md) keep using it. The CLI recognises them by their containers' `dill.secret-enabled` and `dill.broker-*` labels and refuses them here. The host agent also refuses them from its deployment history.
-- Machine reports of the `operation` and `preflight` contracts say only `SECRET_UNAVAILABLE`, because their error catalogs are frozen. To see which file is wrong, run `dill secrets status -f compose.pkl -p app` on the target.
+- Machine reports of the `operation` and `preflight` contracts say only `SECRET_UNAVAILABLE`, because their error catalogs are frozen. To see which file is wrong, run `dill secrets status -f compose.pkl -p app` on the target, or ask the host agent with [`POST /v1/secrets/status`](host-agent-https.md#secret-files).
 - A plan shows `secret_files` only when no other difference explains why the service is recreated.
-- Saved prepared updates refuse a configuration that declares secrets, with `SECRET_UNAVAILABLE`, when the update is captured and before anything changes.
+- Saved prepared updates carry only images. Like any other setting beyond that, a configuration that declares secrets is refused (`SECRET_UNAVAILABLE`) when the update is captured and before anything changes; deploy it normally.
 - `diagnostics`, `lock`, `cutover` and `catalog` do not accept configurations that declare secrets, and neither does the public Go `core` package.

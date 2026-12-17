@@ -52,7 +52,7 @@ func writeBody(value string) string {
 func TestSecretsRoutesAuthority(t *testing.T) {
 	e := &secretsEndpoint{}
 	do, base := secretsFixture(t, e, httpsDeployGrants{"preview": true})
-	for _, path := range []string{secretsWritePath, secretsRemovePath, secretsRequirementsPath} {
+	for _, path := range []string{secretsWritePath, secretsRemovePath, secretsRequirementsPath, secretsStatusPath} {
 		for token, want := range map[string]int{"deploy": 403, "monitor": 403, "other": 401} {
 			if code, _ := do(token, path, writeBody(secretSentinel)); code != want {
 				t.Fatal(path, token, code)
@@ -165,7 +165,7 @@ func TestCLISecretRequirements(t *testing.T) {
 		if err := os.WriteFile(exe, []byte("#!/bin/sh\n"+script+"\n"), 0o700); err != nil {
 			t.Fatal(err)
 		}
-		return cliSecretRequirements(exe, "/pkl", envs)(context.Background(), filepath.Join(dir, "compose.pkl"), "app")
+		return cliSecretReport("requirements", exe, "/pkl", envs)(context.Background(), filepath.Join(dir, "compose.pkl"), "app")
 	}
 	const good = `{"contract":"dill.secrets/1","secrets":[{"name":"db","uid":0,"gid":0,"mode":"0400"}]}`
 	envs := &stackEnvs{digestKey: "k", secretsDir: "/run/dill/secrets"}
@@ -194,7 +194,7 @@ func TestAgentChildrenGetSecretsDir(t *testing.T) {
 // The grant without preview and staging must answer, not reach a nil handler.
 func TestSecretsRoutesWithoutBackend(t *testing.T) {
 	handler := authenticatedHTTPS(nil, nil, nil, nil, "monitor", "deploy", httpsDeployGrants{"secrets": true})
-	for _, path := range []string{secretsWritePath, secretsRemovePath, secretsRequirementsPath} {
+	for _, path := range []string{secretsWritePath, secretsRemovePath, secretsRequirementsPath, secretsStatusPath} {
 		for token, want := range map[string]int{"deploy": 503, "monitor": 404} {
 			r := httptest.NewRequest(http.MethodPost, "https://agent"+path, strings.NewReader(writeBody("v")))
 			r.Header.Set("Authorization", "Bearer "+token)
@@ -229,5 +229,50 @@ func TestSecretsGrantNeedsADeployingGrant(t *testing.T) {
 		if got := start(deploying); strings.Contains(got, rule) {
 			t.Fatal(deploying, got)
 		}
+	}
+}
+
+func TestSecretsStatusRoute(t *testing.T) {
+	calls := ""
+	report := func(name string) secretsReport {
+		return func(_ context.Context, p, stack string) ([]byte, error) {
+			calls += name + " " + p + " " + stack
+			return []byte(`{"contract":"dill.secrets/1","secrets":[]}`), nil
+		}
+	}
+	e := &secretsEndpoint{
+		stages:       stageGate(func(_ context.Context, _, _ string, use func(string) error) error { return use("/stage/compose.pkl") }),
+		requirements: report("requirements"),
+		status:       report("status"),
+	}
+	do, _ := secretsFixture(t, e, httpsDeployGrants{"secrets": true})
+	body := fmt.Sprintf(`{"stack":"app","stageId":%q,"manifestSha256":%q}`, strings.Repeat("1", 32), strings.Repeat("a", 64))
+	if code, _ := do("deploy", secretsStatusPath, body); code != 200 || calls != "status /stage/compose.pkl app" {
+		t.Fatal(code, calls)
+	}
+	if code, got := do("deploy", secretsStatusPath, `{"stack":"app"}`); code != 400 || got != `{"error":"invalid_request"}` {
+		t.Fatal(code, got)
+	}
+}
+
+func TestCLISecretStatusDropsPaths(t *testing.T) {
+	dir := t.TempDir()
+	exe := filepath.Join(dir, "dill")
+	run := func(script string) (string, error) {
+		if err := os.WriteFile(exe, []byte("#!/bin/sh\n"+script), 0700); err != nil {
+			t.Fatal(err)
+		}
+		out, err := cliSecretReport("status", exe, "/pkl", &stackEnvs{secretsDir: "/srv/secrets"})(context.Background(), filepath.Join(dir, "compose.pkl"), "app")
+		return strings.TrimSpace(string(out)), err
+	}
+	got, err := run(`[ "$2" = status ] && [ "$DILL_SECRETS_DIR" = /srv/secrets ] || exit 9
+echo '{"contract":"dill.secrets/1","secrets":[{"name":"db","uid":0,"gid":0,"mode":"0400","path":"/srv/secrets/app/db","managed":false,"status":"missing"}]}'
+`)
+	if want := `{"contract":"dill.secrets/1","secrets":[{"name":"db","uid":0,"gid":0,"mode":"0400","managed":false,"status":"missing"}]}`; err != nil || got != want {
+		t.Fatal(got, err)
+	}
+	if got, err := run(`echo '{"contract":"dill.secrets/1","secrets":[{"name":"db","value":"x"}]}'
+`); got != "" || !errors.Is(err, secretfiles.Unavailable) {
+		t.Fatal("unknown field passed on", got, err)
 	}
 }

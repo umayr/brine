@@ -1,7 +1,7 @@
 package agentcmd
 
 // The secrets routes write and remove managed secret files in process, and ask
-// Dill what a staged project needs. A value is never logged, journaled or
+// Dill what a staged project needs and whether its files are usable. A value is never logged, journaled or
 // repeated in a response.
 
 import (
@@ -24,18 +24,23 @@ const (
 	secretsWritePath        = "/v1/secrets/write"
 	secretsRemovePath       = "/v1/secrets/remove"
 	secretsRequirementsPath = "/v1/secrets/requirements"
+	secretsStatusPath       = "/v1/secrets/status"
 
 	// Room for a 64 KiB value in base64 with its JSON envelope.
 	secretsBodyLimit = 96 << 10
 )
+
+type secretsReport func(ctx context.Context, path, stack string) ([]byte, error)
 
 type secretsEndpoint struct {
 	root   secretfiles.Root
 	stages verifiedStage
 	// requirements returns the JSON of `dill secrets requirements`, or the
 	// secretfiles.Error it refused with.
-	requirements func(ctx context.Context, path, stack string) ([]byte, error)
-	slot         chan struct{}
+	requirements secretsReport
+	// status is the same for `dill secrets status`, without the paths.
+	status secretsReport
+	slot   chan struct{}
 }
 
 func (h *secretsEndpoint) ServeHTTP(w http.ResponseWriter, r *http.Request) {
@@ -45,7 +50,9 @@ func (h *secretsEndpoint) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	case secretsRemovePath:
 		h.remove(w, r)
 	case secretsRequirementsPath:
-		h.serveRequirements(w, r)
+		h.serveReport(w, r, h.requirements)
+	case secretsStatusPath:
+		h.serveReport(w, r, h.status)
 	default:
 		http.NotFound(w, r)
 	}
@@ -160,7 +167,8 @@ func (h *secretsEndpoint) remove(w http.ResponseWriter, r *http.Request) {
 	}
 }
 
-func (h *secretsEndpoint) serveRequirements(w http.ResponseWriter, r *http.Request) {
+// serveReport answers a question about a verified staged snapshot.
+func (h *secretsEndpoint) serveReport(w http.ResponseWriter, r *http.Request, report secretsReport) {
 	fields, ok := deploymentFields(w, r, "stack", "stageId", "manifestSha256")
 	if !ok || !validApplyID(fields["stageId"]) || !preflight.ValidDigest("sha256:"+fields["manifestSha256"]) || !validDeployStack(fields["stack"]) {
 		secretsRefuse(w, secretfiles.InvalidRequest)
@@ -178,7 +186,7 @@ func (h *secretsEndpoint) serveRequirements(w http.ResponseWriter, r *http.Reque
 	var result []byte
 	err := h.stages.WithVerifiedEntrypoint(ctx, fields["stageId"], fields["manifestSha256"], func(path string) error {
 		var err error
-		result, err = h.requirements(ctx, path, fields["stack"])
+		result, err = report(ctx, path, fields["stack"])
 		return err
 	})
 	if err != nil || ctx.Err() != nil {
@@ -189,8 +197,22 @@ func (h *secretsEndpoint) serveRequirements(w http.ResponseWriter, r *http.Reque
 	_, _ = w.Write(result)
 }
 
-func cliSecretRequirements(executable, pkl string, envs *stackEnvs) func(context.Context, string, string) ([]byte, error) {
-	// Listing requirements computes no digest, so its evaluation gets no key.
+// secretEntry is one secret in a report. Managed and Status are only set by
+// `dill secrets status`, whose Path is read and not passed on.
+type secretEntry struct {
+	Name    string `json:"name"`
+	UID     int64  `json:"uid"`
+	GID     int64  `json:"gid"`
+	Mode    string `json:"mode"`
+	Path    string `json:"path,omitempty"`
+	Managed *bool  `json:"managed,omitempty"`
+	Status  string `json:"status,omitempty"`
+}
+
+// cliSecretReport runs `dill secrets requirements` or `status` on a staged
+// project.
+func cliSecretReport(command, executable, pkl string, envs *stackEnvs) secretsReport {
+	// Neither computes a digest, so their evaluation gets no key.
 	var keyless stackEnvs
 	if envs != nil {
 		keyless = *envs
@@ -201,7 +223,7 @@ func cliSecretRequirements(executable, pkl string, envs *stackEnvs) func(context
 		if err != nil {
 			return nil, secretfiles.Unavailable
 		}
-		cmd := exec.CommandContext(ctx, executable, "secrets", "requirements", "-f", path, "-p", stack)
+		cmd := exec.CommandContext(ctx, executable, "secrets", command, "-f", path, "-p", stack)
 		cmd.Dir = filepath.Dir(path)
 		cmd.Env = env
 		cmd.WaitDelay = 2 * time.Second
@@ -209,11 +231,12 @@ func cliSecretRequirements(executable, pkl string, envs *stackEnvs) func(context
 		cmd.Stdout = &out
 		cmd.Stderr = io.Discard
 		runErr := cmd.Run()
-		var result struct {
-			Contract string             `json:"contract"`
-			Secrets  *[]json.RawMessage `json:"secrets"`
-			Error    secretfiles.Error  `json:"error"`
+		type reply struct {
+			Contract string            `json:"contract"`
+			Secrets  *[]secretEntry    `json:"secrets,omitempty"`
+			Error    secretfiles.Error `json:"error,omitempty"`
 		}
+		var result reply
 		dec := json.NewDecoder(bytes.NewReader(out.buf.Bytes()))
 		dec.DisallowUnknownFields()
 		if dec.Decode(&result) != nil || dec.Decode(new(any)) != io.EOF || result.Contract != secretfiles.Contract {
@@ -225,6 +248,13 @@ func cliSecretRequirements(executable, pkl string, envs *stackEnvs) func(context
 		if runErr != nil || result.Error != "" || result.Secrets == nil {
 			return nil, secretfiles.Unavailable
 		}
-		return out.buf.Bytes(), nil
+		for i := range *result.Secrets {
+			(*result.Secrets)[i].Path = ""
+		}
+		body, err := json.Marshal(result)
+		if err != nil {
+			return nil, secretfiles.Unavailable
+		}
+		return append(body, '\n'), nil
 	}
 }
