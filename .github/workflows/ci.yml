@@ -266,6 +266,61 @@ jobs:
           podman volume ls || true
           podman network ls || true
 
+  realstack-docker:
+    name: Real stacks / Docker
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+      - name: Install Pkl
+        run: |
+          python3 scripts/install-pkl.py "$RUNNER_TEMP/pkl"
+          echo "$RUNNER_TEMP" >> "$GITHUB_PATH"
+          "$RUNNER_TEMP/pkl" --version
+      - name: Run real stacks
+        env:
+          DILL_TEST_ENGINE: docker
+          DOCKER_HOST: unix:///var/run/docker.sock
+          DILL_TEST_TIMEOUT: 2m
+        run: make realstack-test
+
+  realstack-podman:
+    name: Real stacks / Podman
+    # The same rootless baseline as the Podman integration job.
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+      - name: Install Pkl and Podman
+        run: |
+          python3 scripts/install-pkl.py "$RUNNER_TEMP/pkl"
+          echo "$RUNNER_TEMP" >> "$GITHUB_PATH"
+          "$RUNNER_TEMP/pkl" --version
+          sudo apt-get update
+          sudo apt-get install -y podman
+          podman version
+      - name: Start Podman API socket
+        run: |
+          podman system service --time=0 unix:///tmp/dill-podman.sock &
+          for i in $(seq 1 30); do
+            [ -S /tmp/dill-podman.sock ] && exit 0
+            sleep 1
+          done
+          echo "Podman socket did not appear" >&2
+          exit 1
+      - name: Run real stacks
+        env:
+          DILL_TEST_ENGINE: podman
+          PODMAN_SOCKET: unix:///tmp/dill-podman.sock
+          DILL_TEST_TIMEOUT: 2m
+        run: make realstack-test
+
   schema:
     name: Validate Schema
     runs-on: ubuntu-latest

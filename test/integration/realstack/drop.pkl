@@ -1,0 +1,32 @@
+amends "dill.pkl"
+
+local stack = read("env:RS_STACK")
+local stackEngine = read("env:RS_ENGINE") as "docker" | "podman"
+local busybox = "docker.io/library/busybox:1.36"
+local forever = List("sh", "-c", "trap 'exit 0' TERM; while true; do sleep 1; done")
+
+local dropped = read?("env:RS_DROP") == "yes"
+
+config {
+  name = stack
+  engine = stackEngine
+  volumes {
+    ["data"] {}
+    when (!dropped) { ["history"] {} }
+  }
+  services {
+    ["web"] {
+      image = busybox
+      command = forever
+      mounts { new VolumeMount { volume = "data"; target = "/data" } }
+    }
+    ["worker"] { image = busybox; command = forever }
+    when (!dropped) {
+      ["recorder"] {
+        image = busybox
+        command = forever
+        mounts { new VolumeMount { volume = "history"; target = "/history" } }
+      }
+    }
+  }
+}

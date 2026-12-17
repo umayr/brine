@@ -382,6 +382,18 @@ containers, networks, volumes, and images. `make integration-test` requires an
 explicit engine selection. Qualification tests (historically named `alpha`)
 still require their documented opt-ins even with an engine selected.
 
+Real stacks, shaped like the ones on a homelab host, have their own target and
+CI jobs:
+
+```
+DILL_TEST_ENGINE=docker make realstack-test                  # the short set
+DILL_TEST_ENGINE=docker DILL_REALSTACK=full make realstack-test
+```
+
+The full set also needs `DILL_REALSTACK_ENGINE_RESTART`, the command that
+restarts the disposable engine, and downloads the released binary it upgrades
+from. The recipes are in `test/integration/realstack/`.
+
 Both Make targets build the CLI once per run and share it across test cases.
 Set `DILL_BINARY` to an absolute path to test an existing build instead.
 
