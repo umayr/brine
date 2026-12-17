@@ -8,6 +8,9 @@ local stack = read("env:RS_STACK")
 local stackEngine = read("env:RS_ENGINE") as "docker" | "podman"
 local postgres = "docker.io/library/postgres:17-alpine"
 local busybox = "docker.io/library/busybox:1.36"
+// Podman before 5 cannot resolve names across networks, so there every
+// service gets the default network alone.
+local twoNetworks = read?("env:RS_ONE_NETWORK") == null
 
 local function sql(statement: String): List<String> =
   List(
@@ -24,7 +27,7 @@ config {
     ["appdata"] {}
   }
   networks {
-    new { name = "back"; internal = true }
+    when (twoNetworks) { new { name = "back"; internal = true } }
   }
   jobs {
     ["init"] {
@@ -51,7 +54,7 @@ config {
       mounts { new VolumeMount { volume = "pgdata"; target = "/var/lib/postgresql/data" } }
       networks {
         new { network = "default" }
-        new { network = "back"; aliases { "database" } }
+        when (twoNetworks) { new { network = "back"; aliases { "database" } } }
       }
       shmSize = 96.mib
       stopSignal = "SIGINT"
@@ -81,7 +84,7 @@ config {
       hooks { beforeUp { new { job = "init" }; new { job = "migrate" } } }
       networks {
         new { network = "default" }
-        new { network = "back" }
+        when (twoNetworks) { new { network = "back" } }
       }
       restart = "unless-stopped"
       memLimit = 128.mib
