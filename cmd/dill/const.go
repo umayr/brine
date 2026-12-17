@@ -36,6 +36,7 @@ const (
 	cmdCp                    = "cp"
 	cmdCutover               = "cutover"
 	cmdCatalog               = "catalog"
+	cmdSecretFiles           = "secrets"
 )
 
 const cmdProtocolRun = "run"
