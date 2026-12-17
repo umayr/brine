@@ -90,7 +90,7 @@ func (h *Host) prepareUp(ctx context.Context, request Request) (*preparedUp, err
 		return nil, &Error{Reason: ReasonInvalidConfig, Detail: detail(err.Error(), values)}
 	}
 	if declaresFiles && cfg.Name == "" {
-		return nil, &Error{Reason: ReasonInvalidConfig, Detail: "a recipe with secrets must name its stack"}
+		return nil, &Error{Reason: ReasonInvalidConfig, Detail: "config.name is missing: a recipe with secrets must name its stack"}
 	}
 	if err := config.ValidateSecrets(cfg); err != nil {
 		return nil, &Error{Reason: ReasonInvalidConfig, Detail: config.ErrSecretUnavailable.Error()}
