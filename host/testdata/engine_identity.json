@@ -1,0 +1,26 @@
+[
+  {
+    "name": "docker",
+    "kind": "docker",
+    "daemonId": "7TRN:IPZB:QYBB:VPBQ",
+    "graphRoot": "",
+    "rootlessUid": 0,
+    "want": "docker:7TRN:IPZB:QYBB:VPBQ"
+  },
+  {
+    "name": "rootful podman",
+    "kind": "podman",
+    "daemonId": "",
+    "graphRoot": "/var/lib/containers/storage",
+    "rootlessUid": 0,
+    "want": "podman:621a16deb8bce22471f0a27f117cb75002a4ef22837421b7f744091f0ed05e1c"
+  },
+  {
+    "name": "rootless podman, same graph root",
+    "kind": "podman",
+    "daemonId": "",
+    "graphRoot": "/var/lib/containers/storage",
+    "rootlessUid": 1000,
+    "want": "podman:2342395625adf6ab4917d2493225241801b259207c6345efb972468936a1bbab"
+  }
+]
