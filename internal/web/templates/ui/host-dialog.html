@@ -6,8 +6,9 @@
   <div class="ui-dialog-panel hosts-dialog">
     <h3 id="host-dialog-title" class="ui-dialog-title">{{if eq .Mode "edit"}}Edit host{{else}}Add host{{end}}</h3>
     <div data-step="form">
-      <p class="ui-dialog-text">{{if eq .Mode "edit"}}Brine cannot change a host from here. Making this change creates a new command: run it on the host and it updates this same host. The command is not run for you.{{else}}Brine creates a command to run on the new host. It starts the agent, which connects back to Brine. Nothing is added until the command has run.{{end}}</p>
+      <p class="ui-dialog-text">{{if eq .Mode "edit"}}Brine cannot change a host from here. Making this change creates a new command: run it on the host and it updates this same host. The running agent on the host is replaced: the command removes the <code>brine-agent</code> container first, and the host keeps its identity. The command is not run for you.{{else}}Brine creates a command to run on the new host. It starts the agent, which connects back to Brine. Nothing is added until the command has run.{{end}}</p>
       <form method="post" action="/hosts/join" autocomplete="off" data-host-form>
+        {{if eq .Mode "edit"}}<input type="hidden" name="replace" value="1">{{end}}
         <div class="ui-field ui-dialog-field">
           <label class="ui-label" for="host-name"><span class="ui-label-text">Name</span></label>
           <input id="host-name" name="name" type="text" class="ui-input" maxlength="64" required spellcheck="false" value="{{.Name}}" placeholder="media-server">

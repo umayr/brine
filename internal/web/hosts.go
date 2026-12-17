@@ -76,7 +76,7 @@ func (h *Handler) hostsReadAllowed(w http.ResponseWriter, r *http.Request) bool 
 		return false
 	}
 	if !auth.IsOwner(r) {
-		http.Error(w, "Hosts are available to administrators only", http.StatusForbidden)
+		http.Error(w, "Only the owner can open Hosts", http.StatusForbidden)
 		return false
 	}
 	return true
@@ -344,6 +344,8 @@ func (h *Handler) hostsJoin(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	req := hosts.JoinRequest{Name: strings.TrimSpace(r.PostFormValue("name")), BrineURL: strings.TrimSpace(r.PostFormValue("brine_url"))}
+	// Only the edit dialog replaces a running agent.
+	req.Replace = r.PostFormValue("replace") == "1"
 	switch r.PostFormValue("access") {
 	case "read-only":
 		req.Access = agentapi.Access_ACCESS_READ_ONLY

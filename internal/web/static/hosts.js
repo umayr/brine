@@ -426,7 +426,7 @@
   // ------------------------------------------------------------ add and edit dialog
 
   const dialog = $('[data-host-dialog]');
-  let command = '', expiryTimer = 0;
+  let command = '', expiryTimer = 0, watchTimer = 0;
   if (dialog) {
     const form = $('[data-host-form]', dialog), steps = { form: $('[data-step="form"]', dialog), result: $('[data-step="result"]', dialog) };
     const errorLine = $('[data-host-error]', dialog), submit = $('[data-host-submit]', dialog);
@@ -450,6 +450,25 @@
       command = '';
       preview.textContent = '';
       clearTimeout(expiryTimer);
+      clearInterval(watchTimer);
+    }
+    // Brine is not told when the command has been run, so the page looks for its
+    // effect: a new host in the list, or this host with the new name and access.
+    function watch(name, access) {
+      const edit = dialog.dataset.mode === 'edit';
+      watchTimer = setInterval(async () => {
+        try {
+          const response = await fetch(edit ? location.pathname : '/hosts', { credentials: 'same-origin', cache: 'no-store', headers: { Accept: 'text/html' } });
+          if (!response.ok) return;
+          const doc = new DOMParser().parseFromString(await response.text(), 'text/html');
+          const done = edit
+            ? $('h1', doc)?.textContent.trim() === name && $('.ui-statusline', doc)?.textContent.includes(access === 'deploy' ? 'Deploy enabled' : 'Read-only')
+            : $$('.hosts-name', doc).some(link => link.textContent.trim() === name);
+          if (!done) return;
+          clearInterval(watchTimer);
+          $('[data-result-status]', dialog).textContent = `${edit ? 'Updated' : 'Paired'} ${name}.`;
+        } catch (_) { /* try again */ }
+      }, 3000);
     }
     function reset() {
       clearCommand();
@@ -500,6 +519,7 @@
         preview.textContent = 'This command has expired. Create another one.';
         $('[data-result-status]', dialog).textContent = 'Expired.';
       }, Math.max(0, expires - Date.now()));
+      watch(form.elements.name.value.trim(), form.elements.access.value);
       $('[data-command]', dialog).focus();
     });
 

@@ -66,6 +66,10 @@ type JoinRequest struct {
 	// BrineURL is the address the host will use to reach Brine, such as the
 	// one the owner's browser is using.
 	BrineURL string
+	// Replace makes the command remove the host's existing brine-agent
+	// container first. Only editing a paired host sets it: a host that is paired
+	// with another Brine must never be taken over by adding it.
+	Replace bool
 }
 
 // Join is a command to run on the new host. It contains a one-time secret:

@@ -331,6 +331,7 @@ func run() error {
 		// Agents' connections outlive HTTP shutdown unless they are closed.
 		defer context.AfterFunc(ctx, paired.Close)()
 		srv.AcceptAgents(paired)
+		srv.EnableHosts(paired, paired)
 	}
 	return srv.Run(ctx)
 }

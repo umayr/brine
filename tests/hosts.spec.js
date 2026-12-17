@@ -232,6 +232,7 @@ test.describe('add host', () => {
     await expect(dialog.locator('[data-deploy-warning]')).toContainText('close to root on that host');
     await expect(dialog.getByLabel('Container engine on the host')).toHaveValue('docker');
     // The fixture is served from 127.0.0.1, which another host cannot reach.
+    await expect(dialog.locator('input[name=replace]')).toHaveCount(0);
     await expect(dialog.locator('#host-brine-url')).toHaveValue(new URL(base).origin);
     await expect(dialog.locator('[data-url-warning]')).toBeVisible();
     await dialog.locator('#host-brine-url').fill('https://brine.example.test');
@@ -294,6 +295,8 @@ test.describe('add host', () => {
     await page.getByRole('button', { name: 'Edit' }).click();
     const dialog = page.locator('#host-dialog');
     await expect(dialog).toContainText('run it on the host and it updates this same host');
+    await expect(dialog).toContainText('running agent on the host is replaced');
+    await expect(dialog.locator('input[name=replace]')).toHaveValue('1');
     await expect(dialog.getByLabel('Name')).toHaveValue('node-b');
     await expect(dialog.getByLabel('Deploy')).toBeChecked();
     await context.close();

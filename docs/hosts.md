@@ -15,7 +15,7 @@ built Brine yourself, set `--agent-image` to an image the hosts can pull.
 
 ## Pair a host
 
-Brine shows the owner one command. Run it in a root shell on the host. Putting
+In Brine, open Hosts and choose **Add host** to get one command. Run it in a root shell on the host. Putting
 `sudo` in front isn't enough for Podman, whose command has two parts.
 
 - The command works once, for 15 minutes, until Brine restarts.
@@ -24,9 +24,11 @@ Brine shows the owner one command. Run it in a root shell on the host. Putting
 - It sets what the host allows: **read-only** or **deploy**. The host keeps that
   setting and enforces it; Brine can't raise it. Deploy access is close to root
   on that host.
-- To change the name or access, create another command and run it on the host
-  after removing the old `brine-agent` container. If Brine refuses the new
-  command, the host keeps its old pairing.
+- To change the name or access, open the host and choose **Edit**. Its command
+  first removes the running `brine-agent` container, then starts the new one; the
+  host keeps its key and identity. **Add host** never removes a container, so a
+  host that is paired with another Brine is not taken over. If Brine refuses the
+  new command, the host keeps its old pairing.
 
 On Podman, the command needs rootful Podman with its API socket running
 (`systemctl enable --now podman.socket`). Rootless Podman isn't supported yet.
