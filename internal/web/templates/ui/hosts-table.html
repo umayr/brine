@@ -1,0 +1,34 @@
+{{/* ui/hosts-table: Hosts ([]web.hostView); optional Compact (bool, leaves out Access and Engine). */ -}}
+{{define "ui/hosts-table"}}
+<div class="ui-table-wrap hosts-wrap">
+<table class="ui-table ui-table-cards hosts-table" id="hosts-table" aria-label="Hosts">
+  <thead>
+    <tr>
+      <th>Host</th>
+      <th>State</th>
+      <th>CPU</th>
+      <th>Memory</th>
+      <th><span title="The filesystem that holds the engine's images and volumes">Engine disk</span></th>
+      {{if not .Compact}}<th>Access</th>
+      <th>Engine</th>{{end}}
+      <th>Last seen</th>
+    </tr>
+  </thead>
+  <tbody id="hosts-body">
+    {{range .Hosts}}
+    <tr class="ui-row" data-row data-href="{{.Href}}" data-host="{{.ID}}" data-host-metrics="{{.Metrics}}" id="host-{{.ID}}">
+      <td class="ui-cell-name"><a class="hosts-name" href="{{.Href}}"><bdi>{{.Name}}</bdi></a>{{if .RemoteAddr.Known}}<div class="ui-cell-sub hosts-addr" title="Where Brine's last connection from this host came from. A proxy in front of Brine can change it.">{{.RemoteAddr.Text}}</div>{{end}}</td>
+      <td class="ui-cell-state">{{template "ui/badge" (dict "Tone" .Tone "Label" .Label)}}{{with .Note}}<div class="ui-cell-sub hosts-note">{{.}}</div>{{end}}<div class="ui-cell-sub hosts-live-note" data-live-note hidden></div></td>
+      <td class="hosts-metric" data-l="CPU">{{template "hosts-metric" (dict "Host" . "Key" "cpu")}}</td>
+      <td class="hosts-metric" data-l="Memory">{{template "hosts-metric" (dict "Host" . "Key" "mem")}}</td>
+      <td class="ui-cell-num hosts-disk" data-l="Disk">{{if eq .Metrics "live"}}<span data-live="disk"><span class="hosts-unknown" title="Waiting for the first sample">—</span></span>{{else if eq .Metrics "off"}}<span class="ui-cell-muted" title="{{.MetricsNote}}">off</span>{{else}}<span class="hosts-unknown" title="{{.MetricsNote}}">—</span>{{end}}</td>
+      {{if not $.Compact}}<td data-l="Access">{{if .AccessKnown}}<span{{if eq .AccessTone "warn"}} class="hosts-readonly"{{end}}>{{.Access}}</span>{{else}}<span class="hosts-unknown" title="not reported">Unknown</span>{{end}}{{if and .LastKnown .AccessKnown}}<div class="ui-cell-sub">last known</div>{{end}}</td>
+      <td data-l="Engine">{{if .EngineKnown}}<span class="ui-cell-muted">{{.Engine}}</span>{{if .LastKnown}}<div class="ui-cell-sub">last known</div>{{end}}{{else if .EngineDown}}<span class="hosts-engine-down" title="{{.EngineNote}}">Unavailable</span>{{else}}<span class="hosts-unknown" title="not reported">—</span>{{end}}</td>{{end}}
+      <td class="ui-cell-muted hosts-seen" data-l="Last seen">{{if .HasLastSeen}}<time data-relative datetime="{{.LastSeen.ISO}}">{{.LastSeen.Exact}}</time><span class="exact-time" hidden>{{.LastSeen.Exact}}</span>{{else}}Not seen since Brine started{{if .HasPaired}}<div class="ui-cell-sub">Paired <time data-relative datetime="{{.Paired.ISO}}">{{.Paired.Exact}}</time><span class="exact-time" hidden>{{.Paired.Exact}}</span></div>{{end}}{{end}}</td>
+    </tr>
+    {{end}}
+  </tbody>
+</table>
+</div>
+{{end}}
+{{define "hosts-metric"}}{{if eq .Host.Metrics "live"}}<span class="hosts-spark" data-spark="{{.Key}}"><span class="hosts-unknown" title="Waiting for the first sample">—</span></span>{{else if eq .Host.Metrics "off"}}<span class="ui-cell-muted" title="{{.Host.MetricsNote}}">off</span>{{else}}<span class="hosts-unknown" title="{{.Host.MetricsNote}}">—</span>{{end}}{{end}}

@@ -10,6 +10,8 @@ One JSON line per request: `time`, `actor` (account name, or `anonymous`), `via`
 
 `result` describes the HTTP outcome, not the operation: `accepted` (2xx/3xx), `refused` (401, 403, 429: sign-in, CSRF, role), `invalid` (other 4xx), `error` (5xx). An accepted deploy can still have failed; read the stack's own result. Entries are written when the request finishes. Requests that start an operation (stack deploy, down, stop, start, restart, teardown, delete, restore, Git pull and push, container start/stop/restart, backup run, remote deployment, fence and Git settings, webhook redelivery) also write a `started` entry, with the same `op`, as soon as the request is authenticated and before the handler runs, so a crash mid-operation still leaves a record. Refused requests write only the result entry.
 
+Host changes are recorded as `host.join.create` (object: the host name the owner typed; never the command, its code or the address given) and `host.revoke` (object: the host id). Their routes are listed in `internal/audit/routes_hosts.go`. A handler can name an object that no route parameter carries with `audit.NoteObject`; it is for values safe to keep in the log.
+
 Also recorded: webhook trigger deliveries as `webhook.ingress` (trigger id, result and peer only; never the payload, headers or signature). Only a delivery that was verified and accepted (202) is attributed to `webhook` and never throttled; a failed one is anonymous, refused and rate limited, and exports of the log as `audit.export`.
 
 Never recorded: request bodies, form fields, variable values, secrets, tokens, cookies, query strings or file contents. A failed sign-in is recorded as `anonymous` without the submitted name.

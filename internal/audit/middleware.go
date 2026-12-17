@@ -1,10 +1,12 @@
 package audit
 
 import (
+	"context"
 	"net"
 	"net/http"
 	"path"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/go-chi/chi/v5"
@@ -67,6 +69,8 @@ func Middleware(store *Store, routes chi.Routes) func(http.Handler) http.Handler
 			}
 			started := time.Now()
 			ctx, sink := auth.WithIdentitySink(r.Context())
+			note := &objectNote{}
+			ctx = context.WithValue(ctx, objectNoteKey{}, note)
 			ww := middleware.NewWrapResponseWriter(w, r.ProtoMajor)
 			target := resolve(routes, r, cp)
 			op := ""
@@ -88,12 +92,51 @@ func Middleware(store *Store, routes chi.Routes) func(http.Handler) http.Handler
 				}
 				e := entryFor(r, sink, target, status, started)
 				e.Op = op
+				if e.Object == "" {
+					e.Object = note.get()
+				}
 				store.Record(e)
 			}()
 			next.ServeHTTP(ww, r.WithContext(ctx))
 			done = true
 		})
 	}
+}
+
+type objectNoteKey struct{}
+
+type objectNote struct {
+	mu     sync.Mutex
+	object string
+}
+
+func (n *objectNote) get() string {
+	n.mu.Lock()
+	defer n.mu.Unlock()
+	return n.object
+}
+
+// NoteObject names the object of the request being audited when no route
+// parameter does, such as a name sent in the body. Only call it with a value that
+// is safe to keep in the log: never a secret. It is cut at 128 characters and
+// loses control characters. Outside an audited request it does nothing.
+func NoteObject(ctx context.Context, object string) {
+	n, ok := ctx.Value(objectNoteKey{}).(*objectNote)
+	if !ok {
+		return
+	}
+	object = strings.Map(func(r rune) rune {
+		if r < ' ' || r == 0x7f {
+			return -1
+		}
+		return r
+	}, object)
+	if r := []rune(object); len(r) > 128 {
+		object = string(r[:128])
+	}
+	n.mu.Lock()
+	n.object = object
+	n.mu.Unlock()
 }
 
 type resolved struct {

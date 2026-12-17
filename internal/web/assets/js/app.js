@@ -24,6 +24,10 @@ const anyDialogOpen = () => Boolean($('dialog[open]'));
 // Controls keep their native Enter/Space behaviour.
 const onControl = target => Boolean(target?.closest?.('a[href], button, summary, [role="tab"], [role="button"], label'));
 
+function hostsHref() {
+  return $('.ui-shell-nav a[data-nav="hosts"]')?.getAttribute('href') || '';
+}
+
 function targetsHref() {
   return $('.ui-shell-nav a[href="/targets"]')?.getAttribute('href') || '';
 }
@@ -130,8 +134,8 @@ $$('[data-keys-close]').forEach(button => button.addEventListener('click', () =>
 
 // ---------------------------------------------------------------- chords
 
-const CHORD_HINT = [['d', 'dashboard'], ['s', 'stacks'], ['c', 'containers'], ['i', 'images'], ['t', 'targets'], ['y', 'activity'], [',', 'settings']];
-const chordTargets = () => ({ d: '/', s: '/stacks', c: '/containers', i: '/images', t: targetsHref(), y: $('a[href="/activity"]') ? '/activity' : undefined, ',': '/settings' });
+const CHORD_HINT = [['d', 'dashboard'], ['s', 'stacks'], ['c', 'containers'], ['i', 'images'], ['t', 'targets'], ['h', 'hosts'], ['y', 'activity'], [',', 'settings']];
+const chordTargets = () => ({ d: '/', s: '/stacks', c: '/containers', i: '/images', t: targetsHref(), h: hostsHref() || undefined, y: $('a[href="/activity"]') ? '/activity' : undefined, ',': '/settings' });
 let chordTimer = 0;
 let chordActive = false;
 

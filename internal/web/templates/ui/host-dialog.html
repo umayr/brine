@@ -1,0 +1,55 @@
+{{/* ui/host-dialog: the dialog that creates a join command. Mode (add|edit); for edit also
+     Name, Access (read-only|deploy) and Engine (docker|podman) to prefill. The command is
+     shown in the dialog once and removed when it closes: it is a secret. */ -}}
+{{define "ui/host-dialog"}}
+<dialog id="host-dialog" class="ui-dialog" aria-labelledby="host-dialog-title" data-host-dialog data-mode="{{.Mode}}">
+  <div class="ui-dialog-panel hosts-dialog">
+    <h3 id="host-dialog-title" class="ui-dialog-title">{{if eq .Mode "edit"}}Edit host{{else}}Add host{{end}}</h3>
+    <div data-step="form">
+      <p class="ui-dialog-text">{{if eq .Mode "edit"}}Brine cannot change a host from here. Making this change creates a new command: run it on the host and it updates this same host. The command is not run for you.{{else}}Brine creates a command to run on the new host. It starts the agent, which connects back to Brine. Nothing is added until the command has run.{{end}}</p>
+      <form method="post" action="/hosts/join" autocomplete="off" data-host-form>
+        <div class="ui-field ui-dialog-field">
+          <label class="ui-label" for="host-name"><span class="ui-label-text">Name</span></label>
+          <input id="host-name" name="name" type="text" class="ui-input" maxlength="64" required spellcheck="false" value="{{.Name}}" placeholder="media-server">
+        </div>
+        <fieldset class="ui-field ui-dialog-field hosts-fieldset">
+          <legend class="ui-label-text">Access</legend>
+          <label class="ui-label hosts-choice"><input type="radio" class="ui-checkbox" name="access" value="read-only"{{if ne .Access "deploy"}} checked{{end}}><span class="ui-label-text">Read-only</span><span class="ui-label-hint">See containers, logs and metrics. Change nothing.</span></label>
+          <label class="ui-label hosts-choice"><input type="radio" class="ui-checkbox" name="access" value="deploy"{{if eq .Access "deploy"}} checked{{end}}><span class="ui-label-text">Deploy</span><span class="ui-label-hint">Also start, stop, pull and deploy.</span></label>
+          <p class="hosts-warning" data-deploy-warning role="note" hidden>Deploy access is close to root on that host. Anyone who controls Brine can run any container there, including ones that mount the host's files. Use it only for a host you want Brine to manage.</p>
+        </fieldset>
+        <div class="ui-field ui-dialog-field">
+          <label class="ui-label" for="host-engine"><span class="ui-label-text">Container engine on the host</span></label>
+          <select id="host-engine" name="engine" class="ui-select">
+            <option value="docker"{{if ne .Engine "podman"}} selected{{end}}>Docker</option>
+            <option value="podman"{{if eq .Engine "podman"}} selected{{end}}>Podman</option>
+          </select>
+        </div>
+        <div class="ui-field ui-dialog-field">
+          <label class="ui-label" for="host-brine-url"><span class="ui-label-text">Address of Brine, as the host reaches it</span></label>
+          <input id="host-brine-url" name="brine_url" type="url" class="ui-input" required spellcheck="false" placeholder="https://brine.example.com" aria-describedby="host-url-warning">
+          <p id="host-url-warning" class="hosts-warning" data-url-warning role="note" hidden>This address points at this computer. Another host cannot reach it. Use an address the host can reach, such as Brine's name on your network.</p>
+        </div>
+        <p class="hosts-error" data-host-error role="alert" hidden></p>
+        <div class="ui-dialog-actions">
+          <button type="button" class="ui-button ui-button-ghost" data-host-close>Cancel</button>
+          <button type="submit" class="ui-button ui-button-primary" data-host-submit>Create command</button>
+        </div>
+      </form>
+    </div>
+    <div data-step="result" hidden>
+      <p class="ui-dialog-text">Run this on <strong data-result-name></strong> now. It works once and stops working <span data-result-expiry>in 15 minutes</span>, whether or not it has been run.</p>
+      <div class="hosts-command-wrap">
+        <pre class="hosts-command" data-command tabindex="0" aria-label="Command to run on the host"></pre>
+      </div>
+      <p class="ui-dialog-text hosts-hint">It is shown only here and only now. It contains a secret: do not paste it into chat or tickets. If you close this dialog, create another command.</p>
+      <p class="ui-dialog-text" data-result-status role="status">Waiting for the command to be run. {{if eq .Mode "edit"}}When it has, this host is updated with the new name and access.{{else}}The host appears in the list once it connects. If this machine is already paired, it is renamed and its access changed instead.{{end}}</p>
+      <div class="ui-dialog-actions">
+        <button type="button" class="ui-button ui-button-outline" data-host-copy>{{icon "copy"}}<span>Copy command</span></button>
+        <button type="button" class="ui-button ui-button-primary" data-host-close>Done</button>
+      </div>
+    </div>
+  </div>
+  <form method="dialog" class="ui-dialog-backdrop"><button tabindex="-1" aria-label="Close dialog">close</button></form>
+</dialog>
+{{end}}
