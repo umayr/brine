@@ -80,6 +80,7 @@ var Routes = map[string]Rule{
 	"POST /web/stacks/{name}/broker/confirm":          {"stack.secrets.confirm", []string{"name"}},
 	"POST /web/stacks/{name}/broker/status":           {"stack.secrets.status", []string{"name"}},
 	"POST /stacks/{name}/secrets":                     {"stack.secrets.bind", []string{"name"}},
+	"POST /stacks/{name}/managed-secrets":             {"stack.managed-secrets.bind", []string{"name"}},
 	"POST /web/containers/{id}/start":                 {"container.start", []string{"id"}},
 	"POST /web/containers/{id}/stop":                  {"container.stop", []string{"id"}},
 	"POST /web/containers/{id}/restart":               {"container.restart", []string{"id"}},

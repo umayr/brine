@@ -13,6 +13,7 @@ import (
 	gitpkg "github.com/umayr/brine/internal/git"
 	"github.com/umayr/brine/internal/localattempts"
 	"github.com/umayr/brine/internal/pkl"
+	"github.com/umayr/brine/internal/secretfiles"
 	"github.com/umayr/brine/internal/store"
 	"github.com/umayr/brine/internal/web"
 	"github.com/umayr/brine/internal/webhooks"
@@ -301,6 +302,13 @@ func (d *webhookDispatcher) Execute(ctx context.Context, t webhooks.Trigger, req
 	effects := "unknown"
 	if t.Action == "plan" {
 		effects = "none"
+	}
+	var secretsErr *secretfiles.Error
+	if errors.As(e, &secretsErr) {
+		// Secret preparation failed before Dill was launched.
+		finish("operation.rejected", "unavailable", "none", "secrets_unavailable")
+		result.Reason = "secrets_unavailable"
+		return result
 	}
 	if errors.Is(e, localattempts.ErrCapacity) {
 		// The ledger refused the launch at its boundary: nothing ran.

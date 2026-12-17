@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"github.com/umayr/brine/internal/remoteui"
+	"github.com/umayr/brine/internal/secretfiles"
 	"github.com/umayr/brine/internal/webhooks"
 	"time"
 )
@@ -21,6 +22,10 @@ func (d *webhookDispatcher) executeRemoteSource(ctx context.Context, t webhooks.
 	if !out.Attempted && errors.Is(e, remoteui.ErrAutomationRecovery) {
 		result.Status, result.Outcome, result.Reason = "unknown", "unknown", "recovery_storage_unavailable"
 		kind, outcome, effects = "operation.outcome_unknown", "unknown", "none"
+	}
+	var secretsErr *secretfiles.Error
+	if !out.Attempted && errors.As(e, &secretsErr) {
+		result.Outcome, result.Reason = "unavailable", "secrets_unavailable"
 	}
 	if out.Attempted {
 		result.Status, result.Outcome, result.Reason = "unknown", "unknown", "execution_unconfirmed"

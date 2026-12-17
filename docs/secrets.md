@@ -1,0 +1,93 @@
+# Managed secrets
+
+Brine can write the files that ordinary Dill deployments read as secrets. It
+implements the `dill.secrets/1` contract.
+
+> **Requires a Dill release with `dill.secrets/1`. That release is still
+> pending**, and the Dill bundled in the image does not have it. Until Brine
+> bundles one, stacks without bindings behave as before; binding a secret makes
+> that stack's operations fail closed.
+
+Stacks registered with the [central secret broker](broker-secrets.md) keep the
+broker path. Brine writes no files for them and refuses new bindings.
+
+## Operator model
+
+Dill reads secret files on the target and never contacts a secret provider.
+Each granted secret is one file:
+
+```
+/run/dill/secrets/<stack>/<name>
+```
+
+A file is **managed** when Dill's writer created it, and **external** otherwise.
+Brine binds a secret name to a provider reference and writes that file. A name
+without a binding is external: Brine never writes, replaces or removes it.
+
+### Providers
+
+Bindings use the Vault KV v2 and Infisical connections under `providers` in the
+operator policy passed with `--broker-policy`
+([format](broker-operator-policy.md)). Local file sources are not offered,
+because Dill reads files directly. A policy with providers and an empty
+`registrations` list needs no broker state. Providers need authentication, and
+their credential files can only be read on Linux.
+
+### Bind a secret
+
+Open the stack's **Variables** tab. The **Secrets** panel lists the secrets the
+current source grants to services, whether Brine manages each, and the file
+status Dill reports on this host. Add a binding with a connection and a
+reference; values are never entered. Secret and stack names must match
+`^[a-z][a-z0-9-]{0,62}$`.
+
+### When files are written
+
+Before Plan, Deploy, Start and Restart, including Git and webhook triggers,
+Brine acquires every binding and then writes it. If an acquisition or write
+fails, the operation does not start, and the error names only the secret and a
+fixed reason. Removing a binding removes the managed file before the next
+operation on each target that received it.
+
+- **Owner and mode** come from the grant in the source. All grants of one name
+  must agree on `uid`, `gid` and `mode` (`0400` or `0440`; the Pkl defaults are
+  `0`, `0`, `0400`). Dill refuses a file whose owner or mode differs.
+- **Remote hosts** must enable the agent's `secrets` grant, which needs the
+  deployment credential. Brine evaluates the captured source locally, without
+  Brine variables, and sends values over the pinned HTTPS session.
+- **Remote start and restart** from a webhook reuse the owners and modes of the
+  last successful deploy to that host. Without one they are refused.
+- **Startup** rewrites managed files for local stacks, because `/run` is
+  usually cleared on reboot. It never starts containers, so a container the
+  engine restarts on boot can come up before its file exists. Remote hosts are
+  rewritten at their next operation.
+
+Brine stores references, names, owners and modes in
+`<data-dir>/managed-secrets/`, never values.
+
+## External writers
+
+Anything may write the files, as long as each is a regular file of 1 to 65536
+bytes, not a symlink, with no group or other write bits and the owner and mode
+of its grant. Do not bind a name that another writer owns: Dill refuses to
+overwrite an external file, so the operation is blocked.
+
+- Infisical Agent: set a template's `destination-path` to
+  `/run/dill/secrets/<stack>/<name>`.
+- Vault Agent: set a template's `destination` to the same path, and `perms`,
+  `user` and `group` to match the grant.
+
+## Directory and Docker
+
+`--secrets-dir` (default `/run/dill/secrets`) sets the directory on the Brine
+host. Brine passes it to local Dill. A remote agent has its own setting.
+
+The container engine resolves bind sources on the host, so Dill, Brine and the
+engine must see the same path. When Brine runs in a container, mount it at the
+same location:
+
+```sh
+docker run ... -v /run/dill/secrets:/run/dill/secrets ...
+```
+
+Only rootful Docker and rootful Podman are supported by this contract.

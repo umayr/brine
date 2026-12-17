@@ -1,0 +1,416 @@
+package remoteui
+
+import (
+	"context"
+	"crypto/ed25519"
+	"crypto/rand"
+	"crypto/sha256"
+	"encoding/base64"
+	"encoding/hex"
+	"encoding/json"
+	"fmt"
+	"io"
+	"net/http"
+	"net/http/httptest"
+	"net/url"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"regexp"
+	"slices"
+	"strings"
+	"sync"
+	"testing"
+
+	"github.com/umayr/brine/internal/agentclient"
+	"github.com/umayr/brine/internal/auth"
+	"github.com/umayr/brine/internal/brokerapp"
+	"github.com/umayr/brine/internal/dill"
+	gitpkg "github.com/umayr/brine/internal/git"
+	"github.com/umayr/brine/internal/secretfiles"
+	"github.com/umayr/brine/internal/secrets"
+	"github.com/umayr/brine/internal/store"
+	"github.com/umayr/brine/internal/targetregistry"
+)
+
+const remoteSentinel = "SENTINEL-remote-value-91c2"
+
+type remoteProviders struct{}
+
+func (remoteProviders) Acquire(context.Context, secrets.Selector) (secrets.Value, error) {
+	return secrets.NewValue([]byte(remoteSentinel))
+}
+func (remoteProviders) ManagedConnections() []brokerapp.Connection { return nil }
+
+// secretAgent is a pinned HTTPS agent that records routes in arrival order.
+type secretAgent struct {
+	mu        sync.Mutex
+	routes    []string
+	writes    []map[string]any
+	supported bool
+	refuse    bool
+}
+
+func (a *secretAgent) take() []string {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	out := a.routes
+	a.routes = nil
+	return out
+}
+
+func TestRemoteOperationsWriteSecretsFirst(t *testing.T) {
+	ctx := context.Background()
+	pub, key, _ := ed25519.GenerateKey(rand.Reader)
+	monitor := base64.RawURLEncoding.EncodeToString([]byte(strings.Repeat("m", 32)))
+	deploy := base64.RawURLEncoding.EncodeToString(make([]byte, 32))
+	const socket = "unix:///run/docker.sock"
+	const engine = "11111111-1111-4111-8111-111111111111"
+	journal, stageID := strings.Repeat("a", 32), strings.Repeat("1", 32)
+	raw, err := os.ReadFile("../dill/testdata/dill-0.23.0/preflight/preview-up-create.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var golden struct{ Stdout json.RawMessage }
+	if json.Unmarshal(raw, &golden) != nil {
+		t.Fatal("fixture")
+	}
+	plan := []byte(strings.ReplaceAll(string(golden.Stdout), "sha256:"+strings.Repeat("1", 64), fmt.Sprintf("sha256:%x", sha256.Sum256([]byte(socket)))))
+	// The read-only ownership probe automation performs before a source action.
+	raw, err = os.ReadFile("../dill/testdata/dill-0.23.0/preflight/preview-up-config-noop.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var owner struct{ Stdout map[string]any }
+	if json.Unmarshal(raw, &owner) != nil {
+		t.Fatal("owner fixture")
+	}
+	owner.Stdout["operation"], owner.Stdout["stack"] = "stop", "synthetic"
+	owner.Stdout["target"].(map[string]any)["endpointDigest"] = fmt.Sprintf("sha256:%x", sha256.Sum256([]byte(socket)))
+	for _, v := range owner.Stdout["resources"].([]any) {
+		row := v.(map[string]any)
+		row["action"] = "retain"
+		if row["kind"] == "container" {
+			row["action"] = "stop"
+		}
+	}
+	agentState := &secretAgent{supported: true}
+	var catalog string
+	server := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		expected := deploy
+		if r.URL.Path == "/v1/session" || r.URL.Path == "/v1/capabilities" {
+			expected = monitor
+		}
+		if r.Header.Get("Authorization") != "Bearer "+expected {
+			t.Error("credential crossing on " + r.URL.Path)
+			w.WriteHeader(403)
+			return
+		}
+		if r.URL.Path != "/v1/session" && r.URL.Path != "/v1/capabilities" {
+			agentState.mu.Lock()
+			agentState.routes = append(agentState.routes, r.URL.Path)
+			agentState.mu.Unlock()
+		}
+		w.Header().Set("Content-Type", "application/json")
+		switch r.URL.Path {
+		case "/v1/session":
+			var q struct{ Nonce string }
+			json.NewDecoder(r.Body).Decode(&q)
+			p := agentclient.Proof{AgentID: fmt.Sprintf("%x", sha256.Sum256(pub)), AgentPublicKey: base64.RawURLEncoding.EncodeToString(pub), EngineID: engine, Generation: 1, EngineKind: "docker", EngineSocket: socket, DaemonID: "daemon", Epoch: "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA", Nonce: q.Nonce}
+			msg, _ := agentclient.SessionBytes(p)
+			p.Signature = base64.RawURLEncoding.EncodeToString(ed25519.Sign(key, msg))
+			b, _ := json.Marshal(p)
+			fmt.Fprintf(w, `{"version":"brine.agent.read/1","requestId":%q,"data":%s}`, r.Header.Get("X-Request-Id"), b)
+		case "/v1/capabilities":
+			extra := ""
+			agentState.mu.Lock()
+			if agentState.supported {
+				extra = `,"secrets":"dill.secrets/1"`
+			}
+			agentState.mu.Unlock()
+			fmt.Fprintf(w, `{"schema":"dill.agent.capabilities.v1","monitor":["session","capabilities"],"deployment_grants":["journal","stop-preview","stage","manifest","preview","restart-preview","restart"]%s}`, extra)
+		case "/v1/secrets/write":
+			var body map[string]any
+			if json.NewDecoder(r.Body).Decode(&body) != nil {
+				t.Error("write body")
+			}
+			agentState.mu.Lock()
+			agentState.writes = append(agentState.writes, body)
+			refuse := agentState.refuse
+			agentState.mu.Unlock()
+			if refuse {
+				w.WriteHeader(http.StatusConflict)
+				fmt.Fprint(w, `{"error":"external"}`)
+				return
+			}
+			fmt.Fprint(w, `{"status":"written"}`)
+		case "/v1/snapshots":
+			var q struct {
+				Entrypoint string
+				Files      []struct {
+					Path  string
+					Bytes []byte
+				}
+			}
+			json.NewDecoder(r.Body).Decode(&q)
+			type file struct {
+				Path   string `json:"path"`
+				Length int    `json:"length"`
+				SHA256 string `json:"sha256"`
+			}
+			files := []file{}
+			for _, f := range q.Files {
+				files = append(files, file{f.Path, len(f.Bytes), fmt.Sprintf("%x", sha256.Sum256(f.Bytes))})
+			}
+			manifest, _ := json.Marshal(struct {
+				Schema     string `json:"schema"`
+				Entrypoint string `json:"entrypoint"`
+				Files      []file `json:"files"`
+			}{"dill.snapshot.manifest.v1", q.Entrypoint, files})
+			catalog = fmt.Sprintf(`{"stage_id":%q,"manifest":%s,"manifest_sha256":"%x"}`, stageID, manifest, sha256.Sum256(manifest))
+			w.WriteHeader(http.StatusCreated)
+			fmt.Fprintf(w, `{"status":"staged","stage_id":%q}`, stageID)
+		case "/v1/snapshots/" + stageID:
+			fmt.Fprint(w, catalog)
+		case "/v1/deploy/journal":
+			w.Header().Set("X-Dill-Journal-Id", journal)
+			fmt.Fprintf(w, `{"journalId":%q}`, journal)
+		case "/v1/deploy/stop-preview":
+			w.Header().Set("X-Dill-Journal-Id", journal)
+			w.Header().Set("X-Dill-Deployment-Mode", "stop")
+			w.Header().Set("X-Dill-Prior-Request", strings.Repeat("b", 32))
+			json.NewEncoder(w).Encode(owner.Stdout)
+		case "/v1/deploy/preview":
+			w.Header().Set("X-Dill-Journal-Id", journal)
+			w.Header().Set("X-Dill-Create-Enabled", "1")
+			w.Write(plan)
+		case "/v1/deploy/journal-apply":
+			var f map[string]string
+			json.NewDecoder(r.Body).Decode(&f)
+			w.Header().Set("X-Dill-Journal-Id", journal)
+			fmt.Fprintf(w, `{"requestId":%q,"stack":"synthetic","state":"succeeded","effects":"complete","operationId":%q}`, f["requestId"], "op_"+f["requestId"])
+		default:
+			w.WriteHeader(http.StatusNotFound)
+		}
+	}))
+	defer server.Close()
+	pin := sha256.Sum256(server.Certificate().Raw)
+	bundle := fmt.Sprintf(`{"version":1,"certificateSha256":%q,"token":%q,"agentPublicKey":%q,"engineId":%q,"generation":1,"engineKind":"docker","engineSocket":%q,"daemonId":"daemon"}`, hex.EncodeToString(pin[:]), monitor, hex.EncodeToString(pub), engine, socket)
+	reg, err := targetregistry.Open(filepath.Join(t.TempDir(), "targets"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	record := targetregistry.Record{ID: "demo", Revision: 1, HTTPSAddress: strings.TrimPrefix(server.URL, "https://"), HTTPSPairing: targetregistry.PairingSecret(bundle)}
+	if err = reg.AddContext(ctx, record, record); err != nil {
+		t.Fatal(err)
+	}
+	data := t.TempDir()
+	repository := filepath.Join(data, "stacks", "synthetic", "repo")
+	os.MkdirAll(repository, 0700)
+	os.WriteFile(filepath.Join(repository, "compose.pkl"), []byte("value = 42\n"), 0600)
+	for _, args := range [][]string{{"init", "--initial-branch=main"}, {"add", "compose.pkl"}, {"-c", "user.name=Fixture", "-c", "user.email=fixture@example.invalid", "commit", "-m", "synthetic"}} {
+		cmd := exec.Command("git", args...)
+		cmd.Dir = repository
+		if out, err := cmd.CombinedOutput(); err != nil {
+			t.Fatalf("fixture git %v: %s", err, out)
+		}
+	}
+	fs, err := store.NewFSStore(data)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err = fs.CreateFromGit("synthetic", &store.GitSource{URL: repository, Branch: "main"}, "compose.pkl"); err != nil {
+		t.Fatal(err)
+	}
+	dillStub := filepath.Join(t.TempDir(), "dill")
+	os.WriteFile(dillStub, []byte("#!/bin/sh\nprintf '%s\\n' \"$*\" >> \"$0.calls\"\nprintf '{\"contract\":\"dill.secrets/1\",\"secrets\":[{\"name\":\"db-password\",\"uid\":7,\"gid\":8,\"mode\":\"0440\"}]}\\n'\n"), 0700)
+	manager := secretfiles.NewManager(secretfiles.NewStore(data, fs))
+	manager.Providers = remoteProviders{}
+	a, _ := auth.New(auth.Config{User: "admin", Password: "secret"})
+	h, err := NewDeployment(a, reg, fs)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer h.Close()
+	h.SetDeploymentCredentials(testDeploymentCredentials(deploy))
+	h.EnableSecrets(manager, secretfiles.Local{Runner: dill.New(dillStub)})
+	h.EnableGit(gitpkg.New())
+
+	login := httptest.NewRequest("POST", "/login", strings.NewReader("user=admin&password=secret"))
+	login.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+	loggedIn := httptest.NewRecorder()
+	a.HandleLogin(loggedIn, login)
+	cookie := loggedIn.Result().Cookies()[0]
+	var csrf string
+	send := func(method, path string, form url.Values) string {
+		t.Helper()
+		var body io.Reader
+		if form != nil {
+			form.Set("_csrf", csrf)
+			body = strings.NewReader(form.Encode())
+		}
+		r := httptest.NewRequest(method, path, body)
+		r.AddCookie(cookie)
+		if form != nil {
+			r.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+		}
+		w := httptest.NewRecorder()
+		h.Protected().ServeHTTP(w, r)
+		if w.Code != http.StatusOK {
+			t.Fatalf("%s %s: %d %s", method, path, w.Code, w.Body)
+		}
+		if strings.Contains(w.Body.String(), remoteSentinel) {
+			t.Fatal("value rendered")
+		}
+		return w.Body.String()
+	}
+	field := func(page, name string) string {
+		t.Helper()
+		m := regexp.MustCompile(`name="` + name + `" value="([^"]+)"`).FindStringSubmatch(page)
+		if m == nil {
+			t.Fatalf("no %s in %s", name, page)
+		}
+		return m[1]
+	}
+	csrf = field(send("GET", "/remote/deployment", nil), "_csrf")
+	stage := func() string {
+		page := send("POST", "/remote/deployment/review", url.Values{"host": {"demo"}, "stack": {"synthetic"}})
+		return send("POST", "/remote/deployment/stage", url.Values{"host": {"demo"}, "stack": {"synthetic"}, "id": {field(page, "id")}, "confirm": {"transfer"}})
+	}
+
+	// Without bindings the target sees no secret routes.
+	stage()
+	if routes := agentState.take(); slices.Contains(routes, "/v1/secrets/write") {
+		t.Fatal("unbound stack wrote secrets", routes)
+	}
+	if _, err := os.Stat(dillStub + ".calls"); !os.IsNotExist(err) {
+		t.Fatal("unbound stack ran dill")
+	}
+
+	if err = manager.Store.Set("synthetic", "db-password", 0, "admin", &secretfiles.Binding{Connection: "vault", Kind: secrets.KindVault, Path: "app/db", Key: "password"}); err != nil {
+		t.Fatal(err)
+	}
+	before := func(routes []string, operation string) {
+		t.Helper()
+		write, run := slices.Index(routes, "/v1/secrets/write"), slices.Index(routes, operation)
+		if write < 0 || run < write {
+			t.Fatalf("secrets not written before %s: %v", operation, routes)
+		}
+	}
+
+	// A target without the capability is refused before anything is sent.
+	agentState.supported = false
+	if page := stage(); !strings.Contains(page, "target does not support managed secrets") {
+		t.Fatal(page)
+	}
+	if routes := agentState.take(); len(routes) != 0 {
+		t.Fatal("unsupported target received requests", routes)
+	}
+	agentState.supported, agentState.refuse = true, true
+	if page := stage(); !strings.Contains(page, "db-password (write failed: an external file already exists at this path)") {
+		t.Fatal(page)
+	}
+	if routes := agentState.take(); slices.Contains(routes, "/v1/snapshots") {
+		t.Fatal("failed write still staged", routes)
+	}
+	agentState.refuse = false
+	agentState.writes = nil
+
+	page := stage()
+	before(agentState.take(), "/v1/snapshots")
+	body := agentState.writes[0]
+	if len(body) != 6 || body["stack"] != "synthetic" || body["name"] != "db-password" || body["uid"] != float64(7) || body["gid"] != float64(8) || body["mode"] != "0440" || body["value"] != base64.StdEncoding.EncodeToString([]byte(remoteSentinel)) {
+		t.Fatalf("write body: %v", body)
+	}
+	created := send("POST", "/remote/deployment/create", url.Values{"id": {field(page, "id")}, "confirm": {"create"}})
+	before(agentState.take(), "/v1/deploy/journal-apply")
+	if !strings.Contains(created, "succeeded") {
+		t.Fatal(created)
+	}
+	required, err := manager.Store.Applied("synthetic", secretfiles.RemoteTarget("demo"))
+	if err != nil || len(required) != 1 || required[0].UID != 7 {
+		t.Fatal("deploy not recorded", required, err)
+	}
+
+	// Settle the manual request so automation may own the stack.
+	rows, err := fs.ListManualIntents()
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, intent := range rows {
+		if !intent.Resolved {
+			if err = fs.ResolveManualIntent(intent); err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
+
+	// Start and restart reuse the recorded owners and modes.
+	stack, _ := fs.Get("synthetic")
+	policy := &store.RemoteGitPolicy{Enabled: true, Host: "demo", Target: targetDigest(record), Source: stack.RemoteGitSource(), Phase: "succeeded", Commit: strings.Repeat("c", 40), Seen: strings.Repeat("c", 40), DeploymentRequest: strings.Repeat("b", 32), DeploymentJournal: journal}
+	if err = fs.SwapRemoteGit("synthetic", policy.Source, nil, policy); err != nil {
+		t.Fatal(err)
+	}
+	targets, err := h.LifecycleTargets(ctx, "synthetic")
+	if err != nil || len(targets) != 1 {
+		t.Fatal(targets, err)
+	}
+	restart := func() (LifecycleResult, error) {
+		return h.RunLifecycle(ctx, "synthetic", targets[0].ID, "restart", strings.Repeat("e", 32), func() bool { return true })
+	}
+	agentState.take()
+	restart()
+	before(agentState.take(), "/v1/deploy/restart-preview")
+	agentState.refuse = true
+	out, err := restart()
+	if err == nil || out.Submitted || !strings.Contains(err.Error(), "db-password") {
+		t.Fatal("failed write did not block restart", out, err)
+	}
+	if routes := agentState.take(); slices.Contains(routes, "/v1/deploy/restart-preview") {
+		t.Fatal(routes)
+	}
+	// A webhook Plan previews the captured branch, so it writes first too.
+	agentState.refuse = true
+	source, err := h.RunSourceAction(ctx, "synthetic", targets[0].ID, "plan", func() bool { t.Error("dispatched without secrets"); return false })
+	routes := agentState.take()
+	if err == nil || !strings.Contains(err.Error(), "db-password") || source.Attempted || slices.Contains(routes, "/v1/snapshots") {
+		t.Fatal("failed write did not block a remote plan", source, err, routes)
+	}
+	agentState.refuse = false
+	h.RunSourceAction(ctx, "synthetic", targets[0].ID, "plan", func() bool { return true })
+	before(agentState.take(), "/v1/snapshots")
+
+	// The Git worker writes the captured commit's secrets before staging it.
+	next := *policy
+	next.Phase = "ready"
+	if err = fs.SwapRemoteGit("synthetic", policy.Source, policy, &next); err != nil {
+		t.Fatal(err)
+	}
+	h.pollGitStack(ctx, "synthetic")
+	before(agentState.take(), "/v1/snapshots")
+
+	// Nothing recorded for the target: a start is refused rather than guessed.
+	other := secretfiles.NewManager(secretfiles.NewStore(t.TempDir(), fs))
+	other.Providers = remoteProviders{}
+	if err = other.Store.Set("synthetic", "db-password", 0, "admin", &secretfiles.Binding{Connection: "vault", Kind: secrets.KindVault, Path: "app/db", Key: "password"}); err != nil {
+		t.Fatal(err)
+	}
+	h.EnableSecrets(other, secretfiles.Local{Runner: dill.New(dillStub)})
+	fresh, _ := fs.Get("synthetic")
+	ready := *fresh.RemoteGit
+	ready.Phase, ready.Request, ready.DeploymentRequest, ready.DeploymentJournal = "succeeded", "", policy.DeploymentRequest, journal
+	if err = fs.SwapRemoteGit("synthetic", ready.Source, fresh.RemoteGit, &ready); err != nil {
+		t.Fatal(err)
+	}
+	targets, err = h.LifecycleTargets(ctx, "synthetic")
+	if err != nil || len(targets) != 1 {
+		t.Fatal(targets, err)
+	}
+	if _, err = restart(); err == nil || !strings.Contains(err.Error(), "no successful deploy to this target is recorded") {
+		t.Fatal(err)
+	}
+	stored, err := os.ReadFile(filepath.Join(data, "managed-secrets", "bindings.json"))
+	if err != nil || strings.Contains(string(stored), remoteSentinel) {
+		t.Fatal("value persisted", err)
+	}
+}

@@ -31,6 +31,8 @@ func (h *Handler) brokerSettings(w http.ResponseWriter, r *http.Request) {
 	d := brokerSettingsData{pageData: pageData{Page: "settings"}, Available: h.broker.Enabled()}
 	if d.Available {
 		d.Connections = h.broker.Connections()
+	} else if h.secrets != nil && h.secrets.Providers != nil {
+		d.Available, d.Connections = true, h.secrets.Providers.ManagedConnections()
 	}
 	h.render(w, r, "settings/secrets.html", &d)
 }

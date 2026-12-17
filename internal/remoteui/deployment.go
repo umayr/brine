@@ -24,6 +24,7 @@ import (
 	"github.com/umayr/brine/internal/git"
 	"github.com/umayr/brine/internal/projectreview"
 	"github.com/umayr/brine/internal/projectsnapshot"
+	"github.com/umayr/brine/internal/secretfiles"
 	"github.com/umayr/brine/internal/store"
 	"github.com/umayr/brine/internal/targetregistry"
 )
@@ -50,6 +51,8 @@ type Deployment struct {
 	gitStore         store.RemoteGitStore
 	gitAdmission     deploymentAdmission
 	legacyGuard      func(context.Context, string, func()) error
+	secrets          *secretfiles.Manager
+	localSecrets     secretfiles.Local
 }
 
 type deploymentReview struct {
@@ -61,6 +64,8 @@ type deploymentReview struct {
 	Attended                                                                  *attendedReview
 	PreparedTarget                                                            string
 	Prepared                                                                  *agentclient.PreparedReview
+	// Secrets holds the reviewed source's secret owners and modes, never values.
+	Secrets []secretfiles.Requirement
 }
 
 const deploymentStatusUnavailable = "Status unavailable. Brine could not verify this request. This does not mean the deployment had no effect. Check the original target and its journal, and inspect the target before taking further action; do not retry based on this result."
@@ -91,6 +96,7 @@ type deploymentPage struct {
 	Attended                       bool
 	Evidence                       string
 	req                            *http.Request
+	secrets                        []secretfiles.Requirement
 }
 
 func NewDeployment(a *auth.Authenticator, registry *targetregistry.Registry, stacks store.StackStore) (*Deployment, error) {
@@ -250,6 +256,12 @@ func (h *Deployment) serveAdmitted(w http.ResponseWriter, r *http.Request, lease
 		}
 		defer releaseRecord.Close()
 		ctx = context.WithValue(ctx, deploymentEnrollmentKey{}, enrollment)
+		if historyRequired {
+			if work, err := h.secretsWork(p.Stack, record.ID); err != nil || work {
+				http.Error(w, "Managed secrets are not supported with attended history; no creation sent", http.StatusConflict)
+				return
+			}
+		}
 		if targetDigest(record) != review.TargetDigest || (!historyRequired && h.deploymentCredentialRevision(ctx, record) != review.CredentialRevision) {
 			http.Error(w, "Target was re-paired; no creation sent", 409)
 			return
@@ -264,6 +276,18 @@ func (h *Deployment) serveAdmitted(w http.ResponseWriter, r *http.Request, lease
 			return
 		}
 		defer c.Close()
+		var required []secretfiles.Requirement
+		if review.Mode != "remove" {
+			required, err = h.prepareSecrets(ctx, record.ID, c, epoch, review.Stack, reviewedRequirements(review.Secrets))
+			if err == nil {
+				err = h.secretsSubmitted(review.Stack, record.ID, p.ID, required)
+			}
+			if err != nil {
+				p.ID, p.Error = "", err.Error()
+				h.render(w, p)
+				return
+			}
+		}
 		intents, ok := h.stacks.(store.ManualDeploymentStore)
 		intent := store.ManualDeploymentIntent{Host: review.Host, Target: review.TargetDigest, Stack: review.Stack, Mode: review.Mode, Request: p.ID, PriorRequest: review.PriorRequestID, Journal: review.Journal, Selection: review.Selection, Stage: review.StageID, Manifest: review.Manifest}
 		if !ok || intents.SaveManualIntent(intent) != nil {
@@ -280,6 +304,9 @@ func (h *Deployment) serveAdmitted(w http.ResponseWriter, r *http.Request, lease
 		})
 		if err == nil {
 			p.Status = &status
+			if status.State == "succeeded" {
+				h.secretsSucceeded(review.Stack, record.ID, p.ID)
+			}
 		} else {
 			p.Error = "Operation not confirmed. Look up this exact request before taking further action. No retry was sent."
 			if err == agentclient.ErrJournalCapacity {
@@ -347,6 +374,9 @@ func (h *Deployment) serveAdmitted(w http.ResponseWriter, r *http.Request, lease
 				}
 				if err == nil {
 					p.Status = &status
+					if status.State == "succeeded" {
+						h.secretsSucceeded(saved.Stack, record.ID, saved.Request)
+					}
 				}
 			} else {
 				status, err = c.DeploymentStatus(ctx, epoch, p.ID)
@@ -420,6 +450,19 @@ func (h *Deployment) serveAdmitted(w http.ResponseWriter, r *http.Request, lease
 			return
 		}
 		credentialRevision := transferRevision
+		work, err := h.secretsWork(p.Stack, record.ID)
+		if err != nil || (work && h.history != nil) {
+			http.Error(w, "Managed secrets unavailable for this review; no transfer sent", http.StatusConflict)
+			return
+		}
+		if work {
+			release, admitted := h.gitAdmission.try(p.Stack)
+			if !admitted {
+				http.Error(w, "Remote automation busy; review again", http.StatusConflict)
+				return
+			}
+			defer release()
+		}
 		var stager deploymentStager
 		var epoch string
 		var binding attendedBinding
@@ -439,6 +482,12 @@ func (h *Deployment) serveAdmitted(w http.ResponseWriter, r *http.Request, lease
 			}
 			defer c.Close()
 			stager, epoch = c, e
+			p.secrets, err = h.prepareSecrets(ctx, record.ID, c, e, p.Stack, h.capturedRequirements(p.Stack, intent.Snapshot))
+			if err != nil {
+				p.ID, p.Error = "", err.Error()+" No files were transferred."
+				h.render(w, p)
+				return
+			}
 		}
 		if prior := intent.PriorDeployment; prior != nil && (!restoreBindingMatches(prior, binding, "") || !h.history.authorizeRestore(ctx, session, current, prior.ObjectID) || !h.history.localRestoreIdle(ctx, binding.scope, current.Stack)) {
 			http.Error(w, "Archived configuration is not authorized for review; no transfer sent", http.StatusConflict)
@@ -509,7 +558,7 @@ func (h *Deployment) renderPlan(p *deploymentPage, session, target, stage, manif
 			}
 		}
 	}
-	review := deploymentReview{Session: session, Host: p.Host, Stack: p.Stack, StageID: stage, Manifest: manifest, Selection: *plan.SelectionDigest, Mode: plan.Mode, PriorRequestID: plan.PriorRequestID, TargetDigest: target, CredentialRevision: credentialRevision, Journal: plan.JournalID, Expiry: time.Now().Add(5 * time.Minute), Attended: attended}
+	review := deploymentReview{Session: session, Host: p.Host, Stack: p.Stack, StageID: stage, Manifest: manifest, Selection: *plan.SelectionDigest, Mode: plan.Mode, PriorRequestID: plan.PriorRequestID, TargetDigest: target, CredentialRevision: credentialRevision, Journal: plan.JournalID, Expiry: time.Now().Add(5 * time.Minute), Attended: attended, Secrets: p.secrets}
 	if h.history == nil && attended == nil && plan.Target != nil && plan.Target.Engine == "docker" && plan.Mode == "update" && plan.JournalID != "" && plan.PriorRequestID != "" {
 		review.PreparedTarget = plan.Target.QualifiedIdentityDigest
 	}

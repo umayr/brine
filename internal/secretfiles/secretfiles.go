@@ -1,0 +1,258 @@
+// Package secretfiles keeps Brine's managed secret-file bindings and writes
+// their values to targets through Dill (contract dill.secrets/1). Values
+// pass through memory only: they are never stored, logged or returned.
+package secretfiles
+
+import (
+	"context"
+	"errors"
+	"regexp"
+	"slices"
+	"strings"
+
+	"github.com/umayr/brine/internal/brokerapp"
+	"github.com/umayr/brine/internal/secrets"
+)
+
+const (
+	Contract       = "dill.secrets/1"
+	DefaultDir     = "/run/dill/secrets"
+	LocalTarget    = "local"
+	maxStackSecret = 256
+)
+
+// RemoteTarget names a paired host in the store's per-target records.
+func RemoteTarget(host string) string { return "remote:" + host }
+
+var identifier = regexp.MustCompile(`^[a-z][a-z0-9-]{0,62}$`)
+
+// ValidName reports whether s is usable as a secret-file stack or secret name.
+func ValidName(s string) bool { return identifier.MatchString(s) }
+
+// Requirement is what Dill says one declared secret file must look like.
+type Requirement struct {
+	Name string `json:"name"`
+	UID  uint32 `json:"uid"`
+	GID  uint32 `json:"gid"`
+	Mode string `json:"mode"`
+}
+
+// Writer writes and removes managed files on one target.
+type Writer interface {
+	Write(ctx context.Context, stack string, r Requirement, value []byte) error
+	Remove(ctx context.Context, stack, name string) error
+}
+
+var (
+	// ErrExternal means the file at the path was not written by Dill's writer.
+	ErrExternal    = errors.New("an external file already exists at this path")
+	ErrInvalid     = errors.New("Dill refused the request")
+	ErrUnavailable = errors.New("the secret writer is unavailable")
+)
+
+// Error is safe to show: a secret name and a fixed reason, never a value.
+type Error struct{ Name, Reason string }
+
+func (e *Error) Error() string {
+	subject := ""
+	if e.Name != "" {
+		subject = e.Name + " "
+	}
+	return "Secrets unavailable: " + subject + "(" + e.Reason + "). No operation was started."
+}
+
+const (
+	reasonStore         = "binding store unavailable"
+	reasonRequirements  = "secret requirements unavailable; check the source and its grants, and that Dill supports " + Contract
+	reasonNoProviders   = "secret providers not configured"
+	ReasonUnsupported   = "target does not support managed secrets"
+	ReasonNoRecord      = "no successful deploy to this target is recorded; deploy the stack first"
+	ReasonReviewChanged = "bindings changed since the review; review again"
+)
+
+// Providers acquires values from operator-configured connections.
+type Providers interface {
+	Acquire(context.Context, secrets.Selector) (secrets.Value, error)
+	// ManagedConnections lists the connections a binding may use.
+	ManagedConnections() []brokerapp.Connection
+}
+
+// Manager applies managed bindings before operations.
+type Manager struct {
+	Store *Store
+	// Providers and Protected are set at startup, before requests are served.
+	Providers Providers
+	// Protected reports stacks registered with the secret broker. Those keep the
+	// broker path: Brine writes no files for them.
+	Protected func(stack string) (bool, error)
+}
+
+func NewManager(store *Store) *Manager { return &Manager{Store: store} }
+
+// IsProtected reports whether the broker path owns this stack.
+func (m *Manager) IsProtected(stack string) (bool, error) {
+	if m.Protected == nil {
+		return false, nil
+	}
+	return m.Protected(stack)
+}
+
+// HasWork reports whether an operation on target has files to write or remove.
+func (m *Manager) HasWork(stack, target string) (bool, error) {
+	if m == nil {
+		return false, nil
+	}
+	protected, err := m.IsProtected(stack)
+	if err != nil {
+		return false, &Error{Reason: reasonStore}
+	}
+	if protected {
+		return false, nil
+	}
+	bindings, written, err := m.Store.work(stack, target)
+	if err != nil {
+		return false, &Error{Reason: reasonStore}
+	}
+	return len(bindings) > 0 || len(written) > 0, nil
+}
+
+// Prepare writes every managed binding of the stack and removes managed files
+// whose binding was deleted. open and requirements are only called when there
+// is something to do, so stacks without bindings never reach Dill. It returns
+// the requirements it used, or nil when requirements were not needed. The
+// caller holds the stack's operation lock.
+func (m *Manager) Prepare(ctx context.Context, stack, target string, open func(context.Context) (Writer, error), requirements func(context.Context) ([]Requirement, error)) ([]Requirement, error) {
+	if work, err := m.HasWork(stack, target); err != nil || !work {
+		return nil, err
+	}
+	bindings, written, err := m.Store.work(stack, target)
+	if err != nil {
+		return nil, &Error{Reason: reasonStore}
+	}
+	if !ValidName(stack) {
+		return nil, &Error{Reason: "stack name is not valid for managed secrets"}
+	}
+	writer, err := open(ctx)
+	if err != nil {
+		var safe *Error
+		if errors.As(err, &safe) {
+			return nil, safe
+		}
+		return nil, &Error{Reason: ErrUnavailable.Error()}
+	}
+	var required []Requirement
+	if len(bindings) > 0 {
+		if required, err = requirements(ctx); err != nil {
+			var safe *Error
+			if errors.As(err, &safe) {
+				return nil, safe
+			}
+			return nil, &Error{Reason: reasonRequirements}
+		}
+		if required, err = normalize(required); err != nil {
+			return nil, err
+		}
+		if err = m.write(ctx, stack, target, writer, bindings, required); err != nil {
+			return nil, err
+		}
+	}
+	for _, name := range written {
+		if _, bound := bindings[name]; bound {
+			continue
+		}
+		// A file Dill no longer considers managed is not Brine's to remove.
+		if err := writer.Remove(ctx, stack, name); err != nil && !errors.Is(err, ErrExternal) {
+			return nil, &Error{name, "removal failed: " + writerReason(err)}
+		}
+		if err := m.Store.forget(stack, target, name); err != nil {
+			return nil, &Error{name, reasonStore}
+		}
+	}
+	return required, nil
+}
+
+func (m *Manager) write(ctx context.Context, stack, target string, writer Writer, bindings map[string]Binding, required []Requirement) error {
+	// A binding no service is granted has no owner or mode to write with.
+	var pending []Requirement
+	for _, r := range required {
+		if _, ok := bindings[r.Name]; ok {
+			pending = append(pending, r)
+		}
+	}
+	if len(pending) == 0 {
+		return nil
+	}
+	if m.Providers == nil {
+		return &Error{pending[0].Name, reasonNoProviders}
+	}
+	values := make([]secrets.Value, 0, len(pending))
+	defer func() {
+		for _, v := range values {
+			v.Close()
+		}
+	}()
+	// Acquire everything before writing anything.
+	for _, r := range pending {
+		value, err := m.Providers.Acquire(ctx, bindings[r.Name].Selector())
+		if err != nil {
+			var safe secrets.Error
+			if !errors.As(err, &safe) {
+				safe = secrets.ErrUnavailable
+			}
+			return &Error{r.Name, safe.Error()}
+		}
+		values = append(values, value)
+	}
+	for i, r := range pending {
+		data := values[i].Bytes()
+		if len(data) == 0 {
+			return &Error{r.Name, "empty value"}
+		}
+		// Recorded first, so an interrupted write is still cleaned up later.
+		if err := m.Store.markWritten(stack, target, r.Name); err != nil {
+			clear(data)
+			return &Error{r.Name, reasonStore}
+		}
+		err := writer.Write(ctx, stack, r, data)
+		clear(data)
+		values[i].Close()
+		if err != nil {
+			return &Error{r.Name, "write failed: " + writerReason(err)}
+		}
+	}
+	return nil
+}
+
+// writerReason maps writer failures to fixed text; anything else is opaque.
+func writerReason(err error) string {
+	for _, known := range []error{ErrExternal, ErrInvalid} {
+		if errors.Is(err, known) {
+			return known.Error()
+		}
+	}
+	return ErrUnavailable.Error()
+}
+
+// normalize validates Dill's requirements and returns them in name order.
+func normalize(in []Requirement) ([]Requirement, error) {
+	if len(in) > maxStackSecret {
+		return nil, &Error{Reason: reasonRequirements}
+	}
+	out := append([]Requirement{}, in...)
+	slices.SortFunc(out, func(a, b Requirement) int { return strings.Compare(a.Name, b.Name) })
+	n := 0
+	for _, r := range out {
+		if !ValidName(r.Name) || (r.Mode != "0400" && r.Mode != "0440") {
+			return nil, &Error{Reason: reasonRequirements}
+		}
+		if n > 0 && out[n-1].Name == r.Name {
+			if out[n-1] != r {
+				return nil, &Error{r.Name, "conflicting_grants"}
+			}
+			continue
+		}
+		out[n] = r
+		n++
+	}
+	return out[:n], nil
+}

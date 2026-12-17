@@ -102,6 +102,9 @@ func (h *Deployment) recoverManual(ctx context.Context, w http.ResponseWriter, r
 		return
 	}
 	p.Status = &result
+	if result.State == "succeeded" {
+		h.secretsSucceeded(intent.Stack, record.ID, intent.Request)
+	}
 	if !intent.Resolved && (result.State == "succeeded" || result.State == "failed" || result.State == "not-admitted") {
 		if !h.reconcileLifecycleIntent(intent, result) {
 			p.Error = "Verified target result, but the reviewed deployment head could not be reconciled. The stack remains blocked."

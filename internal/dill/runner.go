@@ -33,6 +33,11 @@ type Runner struct {
 	// BeforeLegacyAction is configured at startup to prohibit downgrade of known secret deployments.
 	BeforeLegacyAction   func(context.Context, string) error
 	BeforeLegacyValidate func(context.Context, string) error
+	// PrepareSecrets writes managed secret files before an operation that can
+	// start containers. Configured at startup.
+	PrepareSecrets func(context.Context, string) error
+	// SecretsDir, when set, is where Dill reads secret files.
+	SecretsDir string
 	// Source retention additionally requires affirmative, current protection-state classification.
 	CheckSourceProtection func(string) error
 
@@ -199,6 +204,9 @@ func (r *Runner) command(ctx context.Context, args ...string) (*exec.Cmd, func()
 	if r.PklBinary != "" {
 		cmd.Env = append(cmd.Env, "DILL_PKL_PATH="+r.PklBinary)
 	}
+	if r.SecretsDir != "" {
+		cmd.Env = append(cmd.Env, "DILL_SECRETS_DIR="+r.SecretsDir)
+	}
 	// Only stack-scoped invocations receive variables.
 	if r.Variables != nil && len(args) >= 2 && args[0] == "-f" {
 		if r.ResolveStack == nil {
@@ -349,6 +357,14 @@ func (r *Runner) checkOrdinaryAction(ctx context.Context, pklPath string) error 
 	return nil
 }
 
+// prepareSecrets runs after ordinary admission and before anything is launched.
+func (r *Runner) prepareSecrets(ctx context.Context, pklPath string) error {
+	if r.PrepareSecrets == nil {
+		return nil
+	}
+	return r.PrepareSecrets(ctx, pklPath)
+}
+
 // Up deploys a stack by running `dill -f <pklPath> up`, streaming output to w.
 func (r *Runner) Up(ctx context.Context, pklPath string, w io.Writer) (resultErr error) {
 	ctx, finish, beginErr := r.observeLifecycle(ctx, pklPath, "deploy")
@@ -358,6 +374,9 @@ func (r *Runner) Up(ctx context.Context, pklPath string, w io.Writer) (resultErr
 	defer func() { finish(resultErr) }()
 	defer r.lockPath(pklPath)()
 	if err := r.checkOrdinaryAction(ctx, pklPath); err != nil {
+		return err
+	}
+	if err := r.prepareSecrets(ctx, pklPath); err != nil {
 		return err
 	}
 	return r.runLifecycle(ctx, w, pklPath, "up")
@@ -412,6 +431,9 @@ func (r *Runner) Start(ctx context.Context, pklPath string, w io.Writer, service
 	if err := r.checkOrdinaryAction(ctx, pklPath); err != nil {
 		return err
 	}
+	if err := r.prepareSecrets(ctx, pklPath); err != nil {
+		return err
+	}
 	return r.runLifecycle(ctx, w, pklPath, append([]string{"start"}, services...)...)
 }
 
@@ -427,6 +449,9 @@ func (r *Runner) Restart(ctx context.Context, pklPath string, w io.Writer, servi
 	defer func() { finish(resultErr) }()
 	defer r.lockPath(pklPath)()
 	if err := r.checkOrdinaryAction(ctx, pklPath); err != nil {
+		return err
+	}
+	if err := r.prepareSecrets(ctx, pklPath); err != nil {
 		return err
 	}
 	return r.runLifecycle(ctx, w, pklPath, append([]string{"restart"}, services...)...)
@@ -477,6 +502,9 @@ func (r *Runner) Plan(ctx context.Context, pklPath string) (plan *PlanResult, re
 	}
 	defer func() { finish(resultErr) }()
 	if err := r.checkOrdinaryAction(ctx, pklPath); err != nil {
+		return nil, err
+	}
+	if err := r.prepareSecrets(ctx, pklPath); err != nil {
 		return nil, err
 	}
 	args, err := r.lifecycleArgs(pklPath, "plan", "--format", "json")

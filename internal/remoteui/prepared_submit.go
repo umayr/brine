@@ -55,6 +55,15 @@ func (h *Deployment) submitPrepared(lease context.Context, w http.ResponseWriter
 		return
 	}
 	defer c.Close()
+	required, err := h.prepareSecrets(ctx, record.ID, c, epoch, review.Stack, reviewedRequirements(review.Secrets))
+	if err == nil {
+		err = h.secretsSubmitted(review.Stack, record.ID, p.ID, required)
+	}
+	if err != nil {
+		p.ID, p.Error = "", err.Error()
+		h.render(w, p)
+		return
+	}
 	intent := store.ManualDeploymentIntent{Host: review.Host, Target: review.TargetDigest, Stack: review.Stack, Mode: store.ManualPreparedUpdate,
 		Request: p.ID, PriorRequest: review.PriorRequestID, Journal: review.Journal, Selection: review.Selection, Stage: review.StageID,
 		Manifest: review.Manifest, CandidateDigest: candidate.CandidateDigest}
@@ -71,6 +80,9 @@ func (h *Deployment) submitPrepared(lease context.Context, w http.ResponseWriter
 		p.JournalCapacityLow = err == agentclient.ErrJournalCapacity
 	} else {
 		p.Status = &status
+		if status.State == "succeeded" {
+			h.secretsSucceeded(review.Stack, record.ID, intent.Request)
+		}
 		if preparedStatusSettled(status) {
 			if intents.ResolveManualIntent(intent) != nil {
 				p.Error = "Verified terminal result, but recovery storage could not be updated. The stack remains blocked."

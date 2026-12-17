@@ -52,6 +52,11 @@ func (h *Deployment) reviewPrepared(lease context.Context, w http.ResponseWriter
 		return
 	}
 	defer c.Close()
+	if _, err := h.prepareSecrets(ctx, record.ID, c, epoch, review.Stack, reviewedRequirements(review.Secrets)); err != nil {
+		p.Error = err.Error()
+		h.render(w, p)
+		return
+	}
 	candidate, err := c.PrepareCandidate(ctx, epoch, agentclient.PreparedSelection{
 		StageID: review.StageID, ManifestSHA256: review.Manifest, Stack: review.Stack,
 		SelectionDigest: review.Selection, PriorRequestID: review.PriorRequestID,

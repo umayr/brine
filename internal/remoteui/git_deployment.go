@@ -4,6 +4,7 @@ import (
 	"context"
 	"crypto/rand"
 	"encoding/hex"
+	"log"
 	"net/http"
 	"slices"
 	"strings"
@@ -304,6 +305,14 @@ func (h *Deployment) runGitAdmitted(ctx context.Context, name string, s *store.S
 		out.Unchanged = true
 		return
 	}
+	// Secrets are written before anything is staged, so a failure leaves the
+	// commit unattempted and the next poll or delivery retries it.
+	required, err := h.prepareSecrets(ctx, record.ID, c, epoch, name, h.capturedRequirements(name, snap))
+	if err != nil {
+		log.Printf("remote git: %s: %s", name, err)
+		out.Error = err
+		return
+	}
 	// Remember that staging was attempted, including any ambiguous upload.
 	staged := *p
 	staged.Commit, staged.Phase, staged.Seen = commit, "blocked", strings.Join(append(seen, commit), " ")
@@ -343,6 +352,11 @@ func (h *Deployment) runGitAdmitted(ctx context.Context, name string, s *store.S
 	}
 	if h.gitStore.SwapRemoteGit(name, p.Source, &staged, &pending) != nil {
 		return
+	}
+	if err := h.secretsSubmitted(name, record.ID, pending.Request, required); err != nil {
+		// The deploy itself is unaffected; a later start or restart of it is
+		// refused until another deploy records its owners and modes.
+		log.Printf("remote git: %s: %s", name, err)
 	}
 	var result agentclient.DeploymentStatus
 	if grant != nil {
@@ -409,6 +423,9 @@ func gitOutcome(s *store.Stack, p *store.RemoteGitPolicy, result agentclient.Dep
 
 func (h *Deployment) finishGit(s *store.Stack, p *store.RemoteGitPolicy, result agentclient.DeploymentStatus) error {
 	next := gitOutcome(s, p, result)
+	if next.Phase == "succeeded" {
+		h.secretsSucceeded(s.Name, p.Host, p.Request)
+	}
 	if next != *p {
 		return h.gitStore.SwapRemoteGit(s.Name, p.Source, p, &next)
 	}

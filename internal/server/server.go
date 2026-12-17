@@ -16,12 +16,12 @@ import (
 	"github.com/umayr/brine/internal/audit"
 	"github.com/umayr/brine/internal/auth"
 	"github.com/umayr/brine/internal/backup"
-	"github.com/umayr/brine/internal/brokerapp"
 	"github.com/umayr/brine/internal/config"
 	"github.com/umayr/brine/internal/git"
 	"github.com/umayr/brine/internal/httpx"
 	"github.com/umayr/brine/internal/localattempts"
 	"github.com/umayr/brine/internal/remoteui"
+	"github.com/umayr/brine/internal/secretfiles"
 	"github.com/umayr/brine/internal/snapshothistory"
 	"github.com/umayr/brine/internal/store"
 	"github.com/umayr/brine/internal/targetregistry"
@@ -55,6 +55,8 @@ type Server struct {
 	backup             *backup.Runner
 	backupContext      context.Context
 	Version            string // recorded in backup manifests
+	secrets            *secretfiles.Manager
+	localSecrets       secretfiles.Local
 }
 
 // New wires up all dependencies and returns a ready-to-run server.
@@ -100,9 +102,11 @@ func New(cfg *config.Config, ag agent.Agent, st store.StackStore, rs store.Recip
 		h.EnableLocalConsole(cfg.LocalConsoleOrigin)
 	}
 	h.EnableAudit(auditLog)
+	s := &Server{audit: auditLog, mux: r, cfg: cfg, agent: ag, store: st, recipes: rs, git: gr, router: r, web: h, authn: authn, mount: mount}
+	s.installSecrets()
+	h.EnableSecrets(s.secrets, s.localSecrets)
 	web.Mount(r, h, timeouts)
 
-	s := &Server{audit: auditLog, mux: r, cfg: cfg, agent: ag, store: st, recipes: rs, git: gr, router: r, web: h, authn: authn, mount: mount}
 	if cfg.BackupDir != "" {
 		r.Get("/api/backup", s.backupRoutes)
 		r.Post("/api/backup", s.backupRoutes)
@@ -146,9 +150,9 @@ func (s *Server) Run(ctx context.Context) (runErr error) {
 		s.mount.SetLocalAttempts(attempts)
 		s.web.EnableLocalAttemptHistory(attempts)
 	}
-	broker, err := brokerapp.Open(s.cfg.DataDir, s.cfg.BrokerPolicy)
+	broker, err := s.openSecretSources()
 	if err != nil {
-		return brokerapp.ErrUnavailable
+		return err
 	}
 	if broker != nil {
 		defer broker.Close()
@@ -207,6 +211,12 @@ func (s *Server) Run(ctx context.Context) (runErr error) {
 	}()
 	// Stops before the webhook and broker stores it reads are closed.
 	defer s.startBackups(workerCtx, broker)()
+	if s.agent != nil && s.agent.Dill() != nil {
+		rewritten := make(chan struct{})
+		go func() { defer close(rewritten); s.rewriteSecrets(workerCtx) }()
+		// Runs before the stores the rewrite reads are closed.
+		defer func() { stopWorkers(); <-rewritten }()
+	}
 	// Local Git auto-deploy is paused until it can apply a reviewed candidate.
 	if s.remoteDeploy != nil {
 		go s.remoteDeploy.RunGit(workerCtx)

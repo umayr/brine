@@ -48,6 +48,8 @@ func deploymentRoute(r *http.Request) bool {
 	path := r.URL.Path
 	if r.Method == http.MethodPost {
 		switch path {
+		case secretsPrefix + "write", secretsPrefix + "remove":
+			return true
 		case preparedCandidatesPath, preparedApplyPath:
 			journal := r.Header.Values(journalHeader)
 			return len(journal) == 1 && canonicalHex(journal[0], 16)
@@ -68,5 +70,5 @@ func deploymentRoute(r *http.Request) bool {
 	return false
 }
 func requiresDeploymentCredential(r *http.Request) bool {
-	return r.URL.Path == "/v1/snapshots" || strings.HasPrefix(r.URL.Path, "/v1/snapshots/") || strings.HasPrefix(r.URL.Path, "/v1/deploy/")
+	return r.URL.Path == "/v1/snapshots" || strings.HasPrefix(r.URL.Path, "/v1/snapshots/") || strings.HasPrefix(r.URL.Path, "/v1/deploy/") || strings.HasPrefix(r.URL.Path, secretsPrefix)
 }

@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"github.com/umayr/brine/internal/agentclient"
+	"github.com/umayr/brine/internal/secretfiles"
 	"github.com/umayr/brine/internal/store"
 	"github.com/umayr/brine/internal/targetregistry"
 	"slices"
@@ -136,6 +137,15 @@ func (h *Deployment) runLifecycleAdmitted(ctx context.Context, stack, binding, a
 		return out, ErrAutomationAdmission
 	}
 	defer c.Close()
+	if action != "stop" {
+		// No source is captured here: reuse the owners and modes of the last
+		// successful deploy to this target.
+		if _, e = h.prepareSecrets(ctx, r.ID, c, epoch, stack, func(context.Context) ([]secretfiles.Requirement, error) {
+			return h.secrets.Store.Applied(stack, secretfiles.RemoteTarget(r.ID))
+		}); e != nil {
+			return out, fmt.Errorf("%w: %w", ErrAutomationAdmission, e)
+		}
+	}
 	journal, e := c.DeploymentJournal(ctx, epoch)
 	if e != nil {
 		return out, ErrAutomationAdmission

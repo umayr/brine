@@ -136,3 +136,7 @@ func validHost(host string) bool {
 	}
 	return true
 }
+
+// ValidSelector reports whether a reference is well formed, without contacting
+// any provider or checking that its connection exists.
+func ValidSelector(s Selector) bool { return validSelector(s) }

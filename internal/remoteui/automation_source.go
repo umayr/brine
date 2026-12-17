@@ -4,6 +4,7 @@ import (
 	"context"
 	"crypto/rand"
 	"encoding/hex"
+	"fmt"
 	"github.com/umayr/brine/internal/agentclient"
 	gitpkg "github.com/umayr/brine/internal/git"
 	"github.com/umayr/brine/internal/store"
@@ -141,7 +142,15 @@ func (h *Deployment) runSourceAdmitted(ctx context.Context, stack, binding, acti
 	if e != nil || !current() {
 		return out, ErrAutomationAdmission
 	}
-	if !ownerCurrent() || !beforeDispatch() {
+	if !ownerCurrent() {
+		return out, ErrAutomationAdmission
+	}
+	// The preview evaluates the captured source on the target, so its secret
+	// files have to be there first.
+	if _, e = h.prepareSecrets(ctx, r.ID, c, epoch, stack, h.capturedRequirements(stack, snap)); e != nil {
+		return out, fmt.Errorf("%w: %w", ErrAutomationAdmission, e)
+	}
+	if !beforeDispatch() {
 		return out, ErrAutomationAdmission
 	}
 	out.Attempted = true
