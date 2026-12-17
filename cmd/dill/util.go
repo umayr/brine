@@ -6,10 +6,8 @@ import (
 	"errors"
 	"flag"
 	"fmt"
-	"hash/fnv"
 	"io"
 	"os"
-	"path/filepath"
 	"strings"
 	"time"
 
@@ -167,36 +165,13 @@ func downProgress(stackName string) dag.Progress {
 	}
 }
 
-var stackAdjectives = []string{
-	"autumn", "bold", "brave", "bright", "calm", "clever", "cold", "cool",
-	"crisp", "dark", "deft", "eager", "early", "faint", "fast", "firm",
-	"fleet", "glad", "golden", "grand", "happy", "hardy", "heavy", "hidden",
-	"icy", "idle", "keen", "kind", "lofty", "loud", "lucky", "merry",
-	"mild", "misty", "neat", "noble", "odd", "pale", "plain", "proud",
-	"quick", "quiet", "rapid", "rare", "rough", "round", "royal", "rusty",
-	"sandy", "sharp", "shiny", "silent", "silver", "slim", "smart", "snowy",
-	"soft", "solid", "speedy", "stout", "strong", "sunny", "swift", "tall",
-	"tame", "tiny", "tough", "true", "vast", "warm", "wild", "wise",
-}
-
-var stackAnimals = []string{
-	"ant", "ape", "bear", "bee", "bird", "boar", "buck", "bull",
-	"cat", "clam", "crab", "crow", "deer", "dog", "dove", "duck",
-	"eagle", "elk", "fish", "flea", "fly", "frog", "gnu", "goat",
-	"hawk", "hen", "hog", "ibis", "jay", "kite", "lamb", "lark",
-	"lion", "lynx", "mink", "mole", "moth", "mule", "newt", "owl",
-	"ox", "pike", "pony", "puma", "quail", "ram", "rat", "rook",
-	"seal", "shrew", "slug", "snail", "snake", "stag", "swan", "toad",
-	"trout", "vole", "wasp", "wolf", "worm", "wren", "yak", "zebra",
-}
-
 // resolveStackName returns cfg.Name when set, otherwise derives a deterministic
 // adjective-animal name from the absolute path of the config file.
 func resolveStackName(cfg *config.DillConfig, configFile string) string {
 	if cfg.Name != "" {
 		return cfg.Name
 	}
-	return derivedStackName(configFile)
+	return config.DerivedStackName(configFile)
 }
 
 func resolveStackNameWithOptions(cfg *config.DillConfig, opts commandOptions) string {
@@ -325,19 +300,6 @@ func selectServices(all map[string]*config.Service, names []string, includeDeps 
 		out[name] = all[name]
 	}
 	return out, nil
-}
-
-func derivedStackName(configFile string) string {
-	abs, err := filepath.Abs(configFile)
-	if err != nil {
-		abs = configFile
-	}
-	h := fnv.New32a()
-	h.Write([]byte(abs))
-	sum := h.Sum32()
-	adj := stackAdjectives[sum%uint32(len(stackAdjectives))]
-	ani := stackAnimals[(sum/uint32(len(stackAdjectives)))%uint32(len(stackAnimals))]
-	return adj + "-" + ani
 }
 
 // loadEnvFile reads KEY=VALUE pairs from path and sets them as environment
