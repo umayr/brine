@@ -24,8 +24,11 @@ import (
 )
 
 const (
-	readTimeout   = 30 * time.Second
-	changeTimeout = 2 * time.Minute
+	// describeTimeout is well under the time Brine waits for Describe, so a hung
+	// engine is reported as unavailable instead of as no answer at all.
+	describeTimeout = 5 * time.Second
+	readTimeout     = 30 * time.Second
+	changeTimeout   = 2 * time.Minute
 
 	maxLogStreams    = 32
 	maxMetricStreams = 16
@@ -89,7 +92,7 @@ func (c *counter) take(limit int) (release func(), ok bool) {
 }
 
 func (s *Service) Describe(ctx context.Context, _ *agentapi.DescribeRequest) (*agentapi.DescribeResponse, error) {
-	ctx, cancel := context.WithTimeout(ctx, readTimeout)
+	ctx, cancel := context.WithTimeout(ctx, describeTimeout)
 	defer cancel()
 	out := &agentapi.DescribeResponse{
 		AgentVersion: s.Version,

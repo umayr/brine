@@ -50,6 +50,7 @@ type fakeEngine struct {
 	rootless  bool
 	uid       uint32
 	noUser    bool // the uidmap has no entry for container ID 0
+	hung      bool // the engine accepts requests and never answers
 }
 
 func (f *fakeEngine) set(change func(*fakeEngine)) {
@@ -62,7 +63,12 @@ func (f *fakeEngine) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	f.mu.Lock()
 	down, id, images, pull := f.down, f.id, f.images, f.pull
 	rootless, uid, noUser := f.rootless, f.uid, f.noUser
+	hung := f.hung
 	f.mu.Unlock()
+	if hung {
+		<-r.Context().Done()
+		return
+	}
 	if down {
 		if connection, _, err := w.(http.Hijacker).Hijack(); err == nil {
 			connection.Close()
@@ -240,6 +246,19 @@ func TestEngineDownAndBack(t *testing.T) {
 	if err != nil || len(listed.Containers) != 1 || listed.EngineId != "docker:ENGINE-ONE" || listed.Containers[0].GetRestartCount() != 3 ||
 		listed.Containers[0].GetCreatedAt().GetSeconds() != 1700000000 || listed.Containers[0].HealthStatus != nil {
 		t.Fatalf("listed: %v %v", listed, err)
+	}
+}
+
+// Brine gives up on Describe after 10 seconds, so a hung engine must not take
+// that long to be reported.
+func TestHungEngineIsStillDescribed(t *testing.T) {
+	c, fake, _ := connect(t)
+	fake.set(func(f *fakeEngine) { f.hung = true })
+	ctx, cancel := context.WithTimeout(t.Context(), 8*time.Second)
+	defer cancel()
+	described, err := c.Describe(ctx, &agentapi.DescribeRequest{})
+	if err != nil || described.GetEngine() != nil {
+		t.Fatal(described, err)
 	}
 }
 
