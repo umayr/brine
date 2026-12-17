@@ -12,6 +12,7 @@ import (
 	"math/rand/v2"
 	"net"
 	"net/http"
+	"net/url"
 	"os"
 	"path/filepath"
 	"sync"
@@ -71,6 +72,10 @@ type Agent struct {
 // running a command from Brine is always how the host's owner changes either.
 func OpenAgent(dir, joinCode string, logf func(format string, args ...any)) (*Agent, error) {
 	if err := os.MkdirAll(dir, 0o700); err != nil {
+		return nil, fmt.Errorf("agent folder: %w", err)
+	}
+	// A container engine that creates the folder for a mount leaves it open.
+	if err := os.Chmod(dir, 0o700); err != nil {
 		return nil, fmt.Errorf("agent folder: %w", err)
 	}
 	a := &Agent{dir: dir, logf: logf}
@@ -248,6 +253,10 @@ func (a *Agent) dial(ctx context.Context, p *pairing) (*watchedConn, error) {
 	if err != nil {
 		if response != nil {
 			return nil, fmt.Errorf("%s does not accept agents now (HTTP %d)", p.URL, response.StatusCode)
+		}
+		var request *url.Error
+		if errors.As(err, &request) { // the rest only repeats the address
+			err = request.Err
 		}
 		return nil, fmt.Errorf("cannot reach %s: %w", p.URL, err)
 	}

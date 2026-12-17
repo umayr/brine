@@ -262,23 +262,25 @@ func (m *Manager) CreateJoin(_ context.Context, request JoinRequest) (Join, erro
 
 // joinCommand is what the owner runs on the host. The agent's folder has the
 // same path inside and outside the container, so that the engine can find files
-// the agent puts there.
+// the agent puts there. The image's health check is for the server.
 //
 // The code is set as an environment variable of the command, because any user
 // of the host can read the arguments of a running program.
 func joinCommand(engine agentapi.EngineKind, image, code string) (string, error) {
 	const state = "/var/lib/brine-agent"
-	var run, name string
+	var prepare, run, socket string
 	switch engine {
 	case agentapi.EngineKind_ENGINE_KIND_DOCKER:
-		run, name = "docker run -v /var/run/docker.sock:/var/run/docker.sock", "docker"
+		run, socket = "docker run", "/var/run/docker.sock"
 	case agentapi.EngineKind_ENGINE_KIND_PODMAN:
-		run, name = "podman run --security-opt label=disable -v /run/podman/podman.sock:/var/run/docker.sock", "podman"
+		// Unlike Docker, Podman does not create a folder that it mounts.
+		prepare = "mkdir -p " + state + " && "
+		run, socket = "podman run --security-opt label=disable", "/run/podman/podman.sock"
 	default:
 		return "", ErrInvalidJoin("Choose Docker or Podman.")
 	}
-	return fmt.Sprintf("%s=%s %s -d --name brine-agent --restart unless-stopped -e %s -v %s:%s --entrypoint brine %s agent --engine %s --state-dir %s",
-		agentlink.JoinVariable, code, run, agentlink.JoinVariable, state, state, image, name, state), nil
+	return prepare + fmt.Sprintf("%s=%s %s -d --name brine-agent --restart unless-stopped --no-healthcheck -e %s -v %s:%s -v %s:%s --entrypoint brine %s agent",
+		agentlink.JoinVariable, code, run, agentlink.JoinVariable, socket, socket, state, state, image), nil
 }
 
 func (m *Manager) Revoke(_ context.Context, id string) error {
@@ -351,8 +353,10 @@ func (m *Manager) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "busy", http.StatusServiceUnavailable)
 		return
 	}
-	id, s, done, err := m.handshake(w, r, address)
-	m.endHandshake(address, err)
+	id, s, done, err := func() (id string, s *session, done <-chan struct{}, err error) {
+		defer func() { m.endHandshake(address, err) }() // after a panic too, or its place is lost
+		return m.handshake(w, r, address)
+	}()
 	if err != nil {
 		return
 	}
