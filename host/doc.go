@@ -3,8 +3,9 @@
 // would change, applies exactly that, and keeps a journal that answers what
 // happened after the caller, or this process, has gone away.
 //
-// The implementation is arriving in parts. [Open], [Host.Status], [Host.Fence]
-// and [Host.Acknowledge] work; other operations return [ErrNotImplemented].
+// The implementation is arriving in parts. [Open], [Host.Status], [Host.Fence],
+// [Host.Acknowledge], [Validate] and [Format] work; other operations return
+// [ErrNotImplemented].
 //
 // # Review, then apply
 //
