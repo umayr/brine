@@ -335,6 +335,7 @@
   --editor-active-line: color-mix(in srgb, var(--n-9) 5%, transparent);
   --editor-selection: color-mix(in srgb, var(--pal-accent) 22%, transparent);
   --editor-snippet: color-mix(in srgb, var(--pal-accent) 8%, transparent);
+  --editor-diag-line: color-mix(in srgb, var(--status-err) 12%, transparent);
 }
 
 /* Table spacing preference (data-density is set by theme.js). */

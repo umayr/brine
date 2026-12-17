@@ -28,6 +28,15 @@
 .nf-engine { display: inline-flex; align-items: center; gap: var(--space-2); flex-wrap: wrap; }
 .nf-result { width: 100%; white-space: pre-wrap; overflow-wrap: anywhere; }
 .nf-result:empty { display: none; }
+/* Dill locations from a failed validation: one list item per reported frame. */
+.ui-diag { display: grid; gap: var(--space-2); }
+.ui-diag-title { margin: 0; color: var(--text-muted); font-size: var(--font-size-xs); font-weight: var(--font-weight-semibold); text-transform: uppercase; letter-spacing: var(--tracking-label); }
+.ui-diag-list { display: grid; gap: var(--space-1); margin: 0; padding: 0; list-style: none; }
+.ui-diag-item { display: block; width: 100%; padding: var(--space-1) var(--space-2); border: var(--border-width) solid transparent; border-radius: var(--radius-control); background: none; color: inherit; font: inherit; font-size: var(--font-size-sm); text-align: left; overflow-wrap: anywhere; }
+button.ui-diag-item { cursor: pointer; }
+button.ui-diag-item:hover, button.ui-diag-item:focus-visible { border-color: var(--line-strong); background: var(--surface-raised); }
+.ui-diag-loc { font-family: var(--font-family-code); font-weight: var(--font-weight-semibold); }
+.ui-diag-msg { color: var(--text-default); }
 /* Diagnostics returned by validate: raw Dill output keeps its line breaks in monospace. */
 .nf-result .ui-notice { margin: 0; }
 .nf-result .ui-notice pre { margin: 0; font-family: var(--font-family-code); font-size: var(--font-size-sm); white-space: pre-wrap; overflow-wrap: anywhere; }
