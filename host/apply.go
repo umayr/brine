@@ -19,16 +19,18 @@ type ApplyRequest struct {
 type EventKind string
 
 const (
-	EventOperationStarted  EventKind = "operation_started" // lock held, review confirmed
-	EventResourceStarted   EventKind = "resource_started"
-	EventResourceFinished  EventKind = "resource_finished"
-	EventResourceFailed    EventKind = "resource_failed"
-	EventResourceWaiting   EventKind = "resource_waiting" // for health or a job
+	EventOperationStarted EventKind = "operation_started" // lock held, review confirmed
+	EventResourceStarted  EventKind = "resource_started"
+	EventResourceFinished EventKind = "resource_finished"
+	EventResourceFailed   EventKind = "resource_failed"
+	EventResourceWaiting  EventKind = "resource_waiting" // for health or a job
+	// EventResourceProgress reports a long step, such as a pull. These may be
+	// rate-limited or dropped.
+	EventResourceProgress  EventKind = "resource_progress"
 	EventOperationFinished EventKind = "operation_finished"
 )
 
-// Event reports progress. It carries names and fixed codes only, never engine
-// or job output.
+// Event reports progress. It never carries job or container output.
 type Event struct {
 	// Seq starts at 1 and increases by one for each event of a request.
 	Seq       uint64
@@ -38,6 +40,9 @@ type Event struct {
 	Resource  *Resource // nil for operation events
 	Verb      Verb
 	Reason    Reason // set on EventResourceFailed
+	// Detail is short engine text, set on EventResourceFailed and
+	// EventResourceProgress only. At most [MaxDetailBytes].
+	Detail string
 }
 
 // Apply runs a reviewed request and returns when it has ended.

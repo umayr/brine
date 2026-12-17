@@ -38,6 +38,12 @@ type ResourceResult struct {
 	Verb     Verb
 	State    ResourceState
 	Reason   Reason // set when State is failed or unknown
+	// Detail is engine text about a failed or unknown resource, at most
+	// [MaxDetailBytes].
+	Detail string
+	// ContainerID and ImageID are what the engine ran, when known.
+	ContainerID string
+	ImageID     string
 }
 
 // Result is the record of one request.
@@ -45,6 +51,9 @@ type Result struct {
 	RequestID string
 	Stack     string
 	Action    Action
+	// EngineID is the engine the request ran against. It is empty for a fenced
+	// ID.
+	EngineID  string
 	Outcome   Outcome
 	Reason    Reason // empty when running or succeeded
 	Resources []ResourceResult
@@ -54,7 +63,8 @@ type Result struct {
 	Acknowledged bool
 }
 
-// Status returns the record of a request, including after a restart. An ID
+// Status returns the record of a request, including after a restart. While the
+// request runs, the record holds the resource results so far. An ID
 // Dill has not seen is an [*Error] with [ReasonNotFound]. That does not prove
 // the request will never arrive; use [Host.Fence] for that. Events are not
 // replayed.

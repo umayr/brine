@@ -57,7 +57,9 @@ type Info struct {
 	API     string     // APIVersion
 	Version string     // Dill module version this program was built with
 	Engine  EngineKind // as opened
-	Actions []Action
+	// EngineID is the ID the engine reports for itself.
+	EngineID string
+	Actions  []Action
 	// SecretFiles reports whether this engine can run stacks with secret
 	// files. Rootless and user-namespace engines cannot.
 	SecretFiles bool

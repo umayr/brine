@@ -41,23 +41,23 @@ const (
 	ReasonInternal          Reason = "internal"
 )
 
-// Error is the error of every failed call. It holds codes and names, never
-// values or the text of an engine or evaluator message.
+// MaxDetailBytes bounds every Detail field. Longer text is cut.
+const MaxDetailBytes = 4096
+
+// Error is the error of every failed call. Callers branch on Reason only.
 type Error struct {
 	Reason Reason
+	// Detail is engine or evaluator text, at most [MaxDetailBytes]. See the
+	// package documentation for what is removed from it.
+	Detail string
 	// BlockingRequestID is the unknown operation behind ReasonStackBlocked.
 	BlockingRequestID string
 	// Secrets lists the files behind ReasonSecretFileUnavailable.
 	Secrets []SecretState
-	// Locations are where evaluating the recipe failed, when Pkl said.
-	Locations []Location
+	// Diagnostics are where evaluating the recipe failed, when Pkl said.
+	Diagnostics []Diagnostic
 }
 
-// Location is a line of a file, relative to Recipe.Root.
-type Location struct {
-	File string
-	Line int
-}
-
-// Error returns a fixed text naming the reason.
+// Error returns a fixed text naming the reason, without Detail, so that logging
+// an error does not log configuration values.
 func (e *Error) Error() string { return "dill host: " + string(e.Reason) }

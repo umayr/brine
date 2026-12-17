@@ -21,8 +21,12 @@
 // request mounts, and the live state of the resources it would touch. It is
 // opaque and only comparable on the state folder that produced it.
 //
+// The digest includes the engine's ID, so a review of one engine cannot be
+// applied to another.
+//
 // It does not cover what a pull brings in. Plan never pulls; when Apply pulls
-// an image whose tag has moved, it deploys the new image.
+// an image whose tag has moved, it deploys the new image. The record shows
+// which image ran: see [ResourceResult.ImageID].
 //
 // # Request IDs and the journal
 //
@@ -40,6 +44,10 @@
 // does not wait: a held lock is declined with [ReasonStackBusy]. The lock and
 // the journal live in [Options.StateDir]. A Dill CLI on the same machine shares
 // them only if it uses the same folder.
+//
+// A state folder opened against a different engine keeps its records readable
+// by ID. An unknown outcome still blocks its stack on the engine it happened
+// on, which [Result.EngineID] names.
 //
 // # Outcomes
 //
@@ -72,9 +80,21 @@
 // environment: every path is a field of [Options], and Pkl receives only the
 // variables of the request.
 //
-// Variable values and secret values never appear in logs, events, errors or the
-// journal. A [Plan] is the exception for variables only: it shows configuration
-// values as the dill plan command does, with environment values redacted, so a
-// variable used elsewhere, such as in an image tag, is visible there to the
-// reviewer. No API returns the content of a secret file or a hash of it.
+// Dill writes no variable value or secret value to logs. No API returns the
+// content of a secret file or a hash of it.
+//
+// A [Plan] shows configuration values as the dill plan command does, with
+// environment values redacted, so a variable used elsewhere, such as in an
+// image tag, is visible there to the reviewer.
+//
+// # Detail text
+//
+// Fields named Detail, and [Diagnostic.Message], carry text from the engine or
+// the evaluator. It is for people to read; only a [Reason] is meant to be
+// branched on. It can contain configuration values. Before it leaves this
+// package or reaches the journal, Dill removes every value it knows of each
+// variable, container environment entry and mounted secret file. The
+// implementation is to be tested with planted values. This cannot catch a value
+// that was encoded or cut before it was printed, so treat the text as
+// sensitive.
 package host
