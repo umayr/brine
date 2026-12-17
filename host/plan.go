@@ -1,7 +1,5 @@
 package host
 
-import "context"
-
 // ResourceKind is a kind of engine resource.
 type ResourceKind string
 
@@ -72,10 +70,4 @@ type Plan struct {
 	// volumes of a teardown.
 	Changes []Change
 	Hooks   []Hook
-}
-
-// Plan evaluates the recipe and compares it with the engine. It changes
-// nothing, takes no lock and records nothing. Failures are an [*Error].
-func (h *Host) Plan(ctx context.Context, request Request) (Plan, error) {
-	return Plan{}, ErrNotImplemented
 }
