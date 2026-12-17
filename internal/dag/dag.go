@@ -68,7 +68,10 @@ type Graph struct {
 	namespaceOwners map[string]string
 	nodes           []*node
 	index           map[string]*node
-	before          func(context.Context, string, Action) error
+
+	beforeChange                func(context.Context) error
+	keepOnCancel, recoverPanics bool
+	before                      func(context.Context, string, Action) error
 }
 
 // Build constructs a Graph from the services map.
@@ -133,6 +136,34 @@ func Build(services map[string]*config.Service) (*Graph, error) {
 // BeforeAction installs the deployment's pre-mutation job callback before Run.
 func (g *Graph) BeforeAction(f func(context.Context, string, Action) error) { g.before = f }
 
+// BeforeChange installs a callback Preflight calls after its pulls and checks,
+// immediately before its first change to the stack.
+func (g *Graph) BeforeChange(f func(context.Context) error) { g.beforeChange = f }
+
+// KeepOnCancel leaves the containers Run created if its context is cancelled.
+func (g *Graph) KeepOnCancel(keep bool) { g.keepOnCancel = keep }
+
+// RecoverPanics makes a panic in a goroutine of Preflight or Run its error.
+func (g *Graph) RecoverPanics(recover bool) { g.recoverPanics = recover }
+
+// PanicError is a recovered panic. The value is left out of its text.
+type PanicError struct{ Value any }
+
+func (*PanicError) Error() string { return "internal panic" }
+
+// Recover turns a panic into *err. It is for deferring in a goroutine.
+func Recover(err *error) {
+	if value := recover(); value != nil {
+		*err = &PanicError{value}
+	}
+}
+
+// TeardownError is a failed removal of containers a failed run created.
+type TeardownError struct{ Err error }
+
+func (e *TeardownError) Error() string { return e.Err.Error() }
+func (e *TeardownError) Unwrap() error { return e.Err }
+
 // maxConcurrentStarts bounds how many services Run acts on at once (inspect,
 // pull, create, start). It does not cover waiting for dependencies, readiness or
 // exit: a service can need a later one to start before it becomes healthy, so
@@ -150,6 +181,7 @@ func (g *Graph) Run(ctx context.Context, engine orchestrator.Engine, stackName s
 }
 
 func (g *Graph) run(ctx context.Context, engine orchestrator.Engine, stackName string, timeout time.Duration, actions map[string]Action, prog Progress, mkSink MakePullSink, capturedIDs map[string]string) error {
+	caller := ctx
 	ctx, cancel := context.WithTimeout(ctx, timeout)
 	defer cancel()
 
@@ -185,7 +217,12 @@ func (g *Graph) run(ctx context.Context, engine orchestrator.Engine, stackName s
 	eg, egCtx := errgroup.WithContext(ctx)
 	recordFailure := func(n *node, run func() error) func() error {
 		return func() error {
-			err := run()
+			err := func() (err error) {
+				if g.recoverPanics {
+					defer Recover(&err)
+				}
+				return run()
+			}()
 			if err != nil {
 				mu.Lock()
 				failures = append(failures, err)
@@ -409,13 +446,18 @@ func (g *Graph) run(ctx context.Context, engine orchestrator.Engine, stackName s
 		err = fmt.Errorf("deployment canceled after readiness: %w", ctx.Err())
 		failures = append(failures, err)
 	}
+	if err != nil && g.keepOnCancel && errors.Is(caller.Err(), context.Canceled) {
+		return errors.Join(failures...)
+	}
 	if err != nil {
 		logger.Warn("deployment failed, tearing down started services", "err", err)
 		teardownCtx, teardownCancel := context.WithTimeout(context.WithoutCancel(ctx), 60*time.Second)
 		defer teardownCancel()
 		// Creation order is prerequisite-first; remove dependents first.
 		slices.Reverse(started)
-		failures = append(failures, teardown(teardownCtx, engine, started, nil))
+		if err := teardown(teardownCtx, engine, started, nil); err != nil {
+			failures = append(failures, &TeardownError{err})
+		}
 		return errors.Join(failures...)
 	}
 	if err := errors.Join(failures...); err != nil {

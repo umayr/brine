@@ -9,6 +9,12 @@ import (
 
 const failedStartCleanupTimeout = 60 * time.Second
 
+// CleanupError is a failed removal of a container that did not start.
+type CleanupError struct{ Err error }
+
+func (e *CleanupError) Error() string { return e.Err.Error() }
+func (e *CleanupError) Unwrap() error { return e.Err }
+
 // startCreated removes only the ID returned by a successful create if starting
 // fails. Cleanup uses an independent deadline even if deployment is canceled.
 func startCreated(ctx, cleanupBase context.Context, name, containerName, id string, start func() error, remove func(context.Context, string) error) error {
@@ -33,7 +39,7 @@ func startCreated(ctx, cleanupBase context.Context, name, containerName, id stri
 	cleanupCtx, cancel := context.WithTimeout(context.WithoutCancel(cleanupBase), failedStartCleanupTimeout)
 	defer cancel()
 	if cleanupErr := remove(cleanupCtx, id); cleanupErr != nil {
-		return errors.Join(err, fmt.Errorf("remove failed-start container %s: %w", id, cleanupErr))
+		return errors.Join(err, &CleanupError{fmt.Errorf("remove failed-start container %s: %w", id, cleanupErr)})
 	}
 	return err
 }
