@@ -1,7 +1,5 @@
 package host
 
-import "context"
-
 // ResourceKind is a kind of engine resource.
 type ResourceKind string
 
@@ -34,6 +32,7 @@ const (
 	VerbRemove   Verb = "remove"
 	VerbRun      Verb = "run"
 	VerbKeep     Verb = "keep" // retained on purpose
+	VerbPull     Verb = "pull" // of an image
 )
 
 // Field is one difference between a live resource and the configuration.
@@ -50,6 +49,12 @@ type Change struct {
 	Resource Resource
 	Verb     Verb
 	Fields   []Field
+	// External marks a network or volume that exists outside Dill and is only
+	// used.
+	External bool
+	// Services and Jobs are those that run the image of a [VerbPull].
+	Services []string
+	Jobs     []string
 }
 
 // Hook is a job that Up would run, or require to have succeeded, around the
@@ -58,7 +63,10 @@ type Hook struct {
 	Phase    string // "beforeUp" or "afterUp"
 	Job      string
 	Services []string
-	Manual   bool // required, never run by Up
+	// Manual jobs are required and never run by Up. Plan does not check that one
+	// has succeeded; Apply declines with [ReasonJobRequired] before any change
+	// if it has not.
+	Manual bool
 }
 
 // Plan is what a request would do now.
@@ -66,16 +74,11 @@ type Plan struct {
 	Stack  string
 	Action Action
 	// Digest is passed to Apply. See the package documentation for what it
-	// covers.
+	// covers. It covers every field of the [Request], Timeout included, so
+	// Apply must be sent the identical Request.
 	Digest string
 	// Changes includes resources that are kept, such as the networks and
 	// volumes of a teardown.
 	Changes []Change
 	Hooks   []Hook
-}
-
-// Plan evaluates the recipe and compares it with the engine. It changes
-// nothing, takes no lock and records nothing. Failures are an [*Error].
-func (h *Host) Plan(ctx context.Context, request Request) (Plan, error) {
-	return Plan{}, ErrNotImplemented
 }

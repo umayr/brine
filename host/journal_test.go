@@ -18,7 +18,7 @@ func TestStatusFenceAcknowledge(t *testing.T) {
 	if err := os.Chmod(state, 0700); err != nil {
 		t.Fatal(err)
 	}
-	options := host.Options{Engine: host.Docker, Socket: "unix:///run/none.sock", StateDir: state, SecretsDir: "/run/dill/secrets", PklPath: "/usr/bin/pkl", PklCacheDir: "/var/cache/pkl"}
+	options := host.Options{Engine: host.Docker, Socket: newFakeEngine(t).Socket, StateDir: state, SecretsDir: "/run/dill/secrets", PklPath: "/usr/bin/pkl", PklCacheDir: "/var/cache/pkl"}
 	open := func() *host.Host {
 		h, err := host.Open(ctx, options)
 		if err != nil {

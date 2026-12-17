@@ -116,6 +116,9 @@ type ContainerStatus struct {
 	Status string   `json:"status"` // human-readable, e.g. "Up 2 hours"
 	Image  string   `json:"image"`  // image name
 	Ports  []string `json:"ports"`  // e.g. ["0.0.0.0:8080->80/tcp"]
+	// StartedAt changes each time the container starts. It is only for telling
+	// whether it stayed up, and is not part of any output.
+	StartedAt string `json:"-"`
 }
 
 // StackStatus summarises a Dill-managed stack discovered from container labels.

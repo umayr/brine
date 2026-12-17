@@ -1,0 +1,518 @@
+package host
+
+import (
+	"cmp"
+	"context"
+	"encoding/json"
+	"errors"
+	"maps"
+	"slices"
+	"strings"
+
+	"github.com/umayr/dill/core"
+	"github.com/umayr/dill/internal/config"
+	"github.com/umayr/dill/internal/orchestrator"
+	"github.com/umayr/dill/internal/plan"
+	"github.com/umayr/dill/internal/secretfiles"
+)
+
+const redactedValue = "[redacted]"
+
+// Plan evaluates the recipe and compares it with the engine. It changes
+// nothing, takes no lock and records nothing. Failures are an [*Error].
+//
+// It computes what dill up --dry-run would, and never pulls. It refuses what
+// Apply would refuse before its first change: privileged services without
+// AllowPrivileged, secret files that cannot be mounted, an image that is missing
+// and may never be pulled, and a stack a broker manages. A manual job that has
+// not succeeded is not refused here.
+//
+// Changes lists the declared networks and volumes, the images Apply would pull,
+// the containers, and on a whole-stack Up without Prune the containers kept of
+// services the recipe no longer has. Two plans of the same state list the same
+// changes in the same order. An image that always pulls is compared as it is
+// here now, so a service with [VerbNone] is recreated if Apply pulls a newer
+// one.
+//
+// This version plans [Up] only.
+func (h *Host) Plan(ctx context.Context, request Request) (Plan, error) {
+	prepared, err := h.prepareUp(ctx, request)
+	if err != nil {
+		return Plan{}, err
+	}
+	return prepared.plan, nil
+}
+
+// preparedUp is a reviewed deployment: what to run and what it would do.
+type preparedUp struct {
+	plan     Plan
+	engineID string
+}
+
+func (h *Host) prepareUp(ctx context.Context, request Request) (*preparedUp, error) {
+	if err := checkUp(request); err != nil {
+		return nil, err
+	}
+	recipe := *request.Recipe
+	evaluator, path, err := prepare(h.pkl, recipe)
+	if err != nil {
+		return nil, err
+	}
+	cfg, err := config.Load(config.WithConfinedEvaluation(ctx, evaluator), path)
+	if err != nil {
+		found, err := invalidity(ctx, err, recipe, evaluator)
+		if err != nil {
+			return nil, err
+		}
+		return nil, &Error{Reason: found.Reason, Detail: found.Detail, Diagnostics: found.Diagnostics}
+	}
+	// As with --engine, the engine here wins over the recipe's.
+	cfg.Engine = string(h.kind)
+	for _, name := range request.Services {
+		if cfg.Services[name] == nil {
+			return nil, &Error{Reason: ReasonInvalidRequest, Detail: "the recipe has no service " + name}
+		}
+	}
+	stack := request.Stack
+	declaresFiles := config.HasSecretDeclarations(cfg)
+	// As with up, only a service that is granted a secret ties the files to
+	// the configuration's own name.
+	granted := false
+	for _, service := range cfg.Services {
+		granted = granted || len(service.Secrets) > 0
+	}
+	if granted && cfg.Name != "" && cfg.Name != stack {
+		return nil, &Error{Reason: ReasonInvalidRequest, Detail: "a recipe with secrets cannot be given another stack name"}
+	}
+	values := knownValues(recipe.Variables, marshal(cfg))
+	if err := config.ValidateContainerNames(cfg.Services, stack); err != nil {
+		return nil, &Error{Reason: ReasonInvalidConfig, Detail: detail(err.Error(), values)}
+	}
+	if granted && cfg.Name == "" {
+		return nil, &Error{Reason: ReasonInvalidConfig, Detail: "config.name is missing: a recipe with secrets must name its stack"}
+	}
+	if err := config.ValidateSecrets(cfg); err != nil {
+		return nil, &Error{Reason: ReasonInvalidConfig, Detail: config.ErrSecretUnavailable.Error()}
+	}
+	files, err := h.secrets.Resolve(stack, cfg)
+	if err != nil {
+		return nil, h.unavailableFiles(ctx, stack, cfg)
+	}
+	ctx = config.WithSecretFiles(ctx, files)
+
+	var (
+		engine   orchestrator.Engine
+		engineID string
+		computed *plan.Plan
+		found    observed
+		foundErr error
+	)
+	err = core.Deploy(ctx, cfg, core.DeployOptions{
+		Stack:           stack,
+		Services:        request.Services,
+		NoDeps:          request.NoDeps,
+		NoPrune:         !request.Prune,
+		ForceRecreate:   request.ForceRecreate,
+		PullPolicy:      string(request.Pull),
+		AllowPrivileged: request.AllowPrivileged,
+		DryRun:          true,
+		// Deploy closes the engine it is given.
+		Open: func(ctx context.Context, _ *core.Config) (core.DeployEngine, error) {
+			opened, err := h.connect(ctx)
+			if err != nil {
+				return nil, err
+			}
+			check := func() error {
+				var err error
+				if engineID, err = h.identify(ctx, opened); err != nil {
+					return err
+				}
+				if len(files.Mounts) > 0 {
+					if err := orchestrator.CheckSecretFilesSupported(ctx, opened); err != nil {
+						return err
+					}
+				}
+				if declaresFiles {
+					return orchestrator.RejectBrokerStack(ctx, opened, stack)
+				}
+				return nil
+			}
+			if err := check(); err != nil {
+				opened.Close()
+				return nil, err
+			}
+			engine = opened
+			return opened, nil
+		},
+		Planned: func(p *core.Plan) {
+			computed = p
+			found, foundErr = observe(ctx, engine, cfg, stack, request, p)
+		},
+	})
+	if err = cmp.Or(err, foundErr); err != nil {
+		if errors.Is(err, orchestrator.ErrPrivilegeDenied) && !request.AllowPrivileged {
+			return nil, &Error{Reason: ReasonPrivilegeRequired, Detail: detail(privileged(cfg, request), values)}
+		}
+		return nil, planError(ctx, err, values)
+	}
+	if computed == nil {
+		return nil, &Error{Reason: ReasonInternal}
+	}
+
+	result := Plan{Stack: stack, Action: Up, Changes: changes(cfg, stack, computed, found), Hooks: []Hook{}}
+	for _, hook := range computed.Hooks {
+		result.Hooks = append(result.Hooks, Hook{Phase: hook.Phase, Job: hook.Job, Services: hook.Services, Manual: hook.Manual})
+	}
+	// Everything a reviewer's answer depends on. The keyed hash keeps the
+	// values in it from being guessed. It holds what Plan would do, not the
+	// state a container is in: a crash-looping one moves between states by
+	// itself. Kept containers are left out: Apply does not touch them.
+	review := marshal(struct {
+		Request Request
+		Stack   string
+		Engine  string
+		Config  json.RawMessage
+		Files   any
+		Plan    *core.Plan
+		Live    []liveState
+		Changes []Change
+	}{request, stack, engineID, marshal(cfg), files.Mounts, computed, found.live, result.Changes[:len(result.Changes)-len(found.kept)]})
+	if review == nil {
+		return nil, &Error{Reason: ReasonInternal}
+	}
+	result.Digest = h.state.Sign(review)
+	return &preparedUp{plan: result, engineID: engineID}, nil
+}
+
+// checkUp refuses fields that up does not have.
+func checkUp(r Request) error {
+	refuse := func(why string) error { return &Error{Reason: ReasonInvalidRequest, Detail: why} }
+	switch {
+	case r.Action == Stop || r.Action == Start || r.Action == Restart || r.Action == Down || r.Action == Remove || r.Action == Teardown || r.Action == Job:
+		return &Error{Reason: ReasonUnsupported, Detail: "this version plans up only"}
+	case r.Action != Up:
+		return refuse("unknown action")
+	case r.Recipe == nil:
+		return refuse("up needs a recipe")
+	case r.Stack == "":
+		return refuse("Stack is required")
+	case r.JobName != "" || r.RetryJob || r.ForceImageRemoval:
+		return refuse("a field does not apply to up")
+	case r.NoDeps && len(r.Services) == 0:
+		return refuse("NoDeps needs Services")
+	case r.Prune && len(r.Services) > 0:
+		return refuse("Prune needs the whole stack")
+	case r.Pull != PullAsConfigured && r.Pull != PullAlways && r.Pull != PullMissing && r.Pull != PullNever:
+		return refuse("unknown pull policy")
+	case r.Timeout < 0:
+		return refuse("negative timeout")
+	}
+	return nil
+}
+
+// unavailableFiles reports the files a stack needs and cannot use.
+func (h *Host) unavailableFiles(ctx context.Context, stack string, cfg *config.DillConfig) error {
+	failure := &Error{Reason: ReasonSecretFileUnavailable}
+	var grants []SecretGrant
+	for _, need := range secretfiles.Requirements(cfg) {
+		grant := SecretGrant{Name: need.Name, UID: need.Grant.UID, GID: need.Grant.GID, Mode: uint32(need.Grant.Mode)}
+		if need.Conflict {
+			failure.Secrets = append(failure.Secrets, SecretState{SecretGrant: grant, Status: SecretConflictingGrants})
+			continue
+		}
+		grants = append(grants, grant)
+	}
+	states, err := h.SecretStatus(ctx, stack, grants)
+	if err != nil {
+		failure.Detail = "a stack with secrets is named with a lowercase letter followed by up to 62 lowercase letters, digits or '-'"
+		return failure
+	}
+	for _, state := range states {
+		if state.Status != SecretPresent {
+			failure.Secrets = append(failure.Secrets, state)
+		}
+	}
+	return failure
+}
+
+// liveState is what the engine had for one container when the plan was made.
+// Name and Live go into the digest, so nothing that changes when a container
+// restarts may be encoded here or in [orchestrator.LiveConfig].
+type liveState struct {
+	Name  string
+	State string `json:"-"` // decides a verb, which the digest does hold
+	Live  *orchestrator.LiveConfig
+}
+
+// observed is what the plan needs from the engine besides the comparison.
+type observed struct {
+	live  []liveState // one for each change of the comparison, in order
+	pulls []Change
+	kept  []Change
+}
+
+func observe(ctx context.Context, engine orchestrator.Engine, cfg *config.DillConfig, stack string, request Request, p *plan.Plan) (observed, error) {
+	var out observed
+	var err error
+	if out.live, err = containers(ctx, engine, cfg, stack, p); err != nil {
+		return out, err
+	}
+	if out.pulls, err = pulls(ctx, engine, cfg, request, p); err != nil {
+		return out, err
+	}
+	if len(request.Services) == 0 && !request.Prune {
+		out.kept, err = kept(ctx, engine, cfg, stack)
+	}
+	return out, err
+}
+
+// containers reads every container the plan speaks of.
+func containers(ctx context.Context, engine orchestrator.Engine, cfg *config.DillConfig, stack string, p *plan.Plan) ([]liveState, error) {
+	out := make([]liveState, 0, len(p.Changes))
+	for _, change := range p.Changes {
+		item := liveState{Name: containerName(cfg, stack, change)}
+		live, err := engine.InspectConfig(ctx, item.Name)
+		if errors.Is(err, orchestrator.ErrNotFound) {
+			out = append(out, item)
+			continue
+		}
+		if err != nil {
+			return nil, err
+		}
+		status, err := engine.ServiceStatus(ctx, item.Name)
+		if err != nil {
+			return nil, err
+		}
+		if status != nil {
+			item.State = status.State
+		}
+		item.Live = live
+		out = append(out, item)
+	}
+	return out, nil
+}
+
+// pulls lists the images Apply would pull, as up does: every selected service
+// that always pulls, and the missing images of what is created or run.
+func pulls(ctx context.Context, engine orchestrator.Engine, cfg *config.DillConfig, request Request, p *plan.Plan) ([]Change, error) {
+	found := map[string]*Change{}
+	need := func(image, platform, policy string, creates bool, service, job string) error {
+		if policy != "always" {
+			if !creates {
+				return nil
+			}
+			exists, err := engine.ImageExists(orchestrator.WithPlatform(ctx, platform), image)
+			if err != nil {
+				return err
+			}
+			if exists {
+				return nil
+			}
+			if policy == "never" {
+				return &Error{Reason: ReasonImageUnavailable, Detail: "image " + image + " is not here and may not be pulled"}
+			}
+		}
+		change := found[image]
+		if change == nil {
+			change = &Change{Resource: Resource{Kind: Image, Name: image}, Verb: VerbPull}
+			found[image] = change
+		}
+		if service != "" {
+			change.Services = append(change.Services, service)
+		}
+		if job != "" {
+			change.Jobs = append(change.Jobs, job)
+		}
+		return nil
+	}
+	for _, change := range p.Changes {
+		if change.Kind == plan.KindRemove {
+			continue
+		}
+		service := cfg.Services[change.Service]
+		creates := change.Kind == plan.KindCreate || change.Kind == plan.KindRecreate
+		policy := cmp.Or(string(request.Pull), service.PullPolicy)
+		if err := need(service.Image, service.Platform, policy, creates, change.Service, ""); err != nil {
+			return nil, err
+		}
+	}
+	for _, hook := range p.Hooks {
+		if job := cfg.Jobs[hook.Job]; job != nil && !hook.Manual {
+			if err := need(job.Image, "", job.PullPolicy, true, "", hook.Job); err != nil {
+				return nil, err
+			}
+		}
+	}
+	out := make([]Change, 0, len(found))
+	for _, image := range slices.Sorted(maps.Keys(found)) {
+		change := *found[image]
+		slices.Sort(change.Services)
+		slices.Sort(change.Jobs)
+		change.Jobs = slices.Compact(change.Jobs)
+		out = append(out, change)
+	}
+	return out, nil
+}
+
+// kept lists the stack's containers of services the recipe does not have.
+func kept(ctx context.Context, engine orchestrator.Engine, cfg *config.DillConfig, stack string) ([]Change, error) {
+	wanted := map[string]bool{}
+	for name, service := range cfg.Services {
+		wanted[service.EffectiveContainerName(stack, name)] = true
+	}
+	names, err := engine.ListStack(ctx, stack)
+	if err != nil {
+		return nil, err
+	}
+	slices.Sort(names)
+	var out []Change
+	for _, name := range names {
+		if wanted[name] {
+			continue
+		}
+		live, err := engine.InspectConfig(ctx, name)
+		if errors.Is(err, orchestrator.ErrNotFound) {
+			continue
+		}
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, Change{Resource: Resource{Kind: Container, Name: name, Service: live.SystemLabels["dill.service"]}, Verb: VerbKeep})
+	}
+	return out, nil
+}
+
+// privileged says which of the services up would run need authorization.
+func privileged(cfg *config.DillConfig, request Request) string {
+	chosen := map[string]bool{}
+	var choose func(string)
+	choose = func(name string) {
+		if chosen[name] || cfg.Services[name] == nil {
+			return
+		}
+		chosen[name] = true
+		if !request.NoDeps {
+			for _, dependency := range cfg.Services[name].DependsOn {
+				choose(dependency)
+			}
+		}
+	}
+	for _, name := range request.Services {
+		choose(name)
+	}
+	var out []string
+	for _, name := range slices.Sorted(maps.Keys(cfg.Services)) {
+		if (len(request.Services) == 0 || chosen[name]) && cfg.Services[name].RequiresPrivilege() {
+			out = append(out, name+" ("+cfg.Services[name].PrivilegeReason()+")")
+		}
+	}
+	return "services need AllowPrivileged: " + strings.Join(out, ", ")
+}
+
+// containerName is the engine name of a change. A removal is of a container the
+// recipe no longer has, and names it.
+func containerName(cfg *config.DillConfig, stack string, change plan.Change) string {
+	if change.Kind == plan.KindRemove {
+		return change.Service
+	}
+	return cfg.Services[change.Service].EffectiveContainerName(stack, change.Service)
+}
+
+func changes(cfg *config.DillConfig, stack string, p *plan.Plan, found observed) []Change {
+	live := found.live
+	out := []Change{}
+	declared := func(kind ResourceKind, name, action string) {
+		verb := VerbNone
+		if strings.HasPrefix(action, "create") {
+			verb = VerbCreate
+		}
+		out = append(out, Change{Resource: Resource{Kind: kind, Name: name}, Verb: verb, External: action == "reuse external"})
+	}
+	for _, network := range p.Networks {
+		declared(Network, network.Name, network.Action)
+	}
+	for _, volume := range p.Volumes {
+		declared(Volume, volume.Name, volume.Action)
+	}
+	out = append(out, found.pulls...)
+	for i, change := range p.Changes {
+		item := Change{Resource: Resource{Kind: Container, Name: live[i].Name, Service: change.Service}, Verb: VerbNone}
+		switch change.Kind {
+		case plan.KindCreate:
+			item.Verb = VerbCreate
+		case plan.KindRecreate:
+			item.Verb = VerbRecreate
+		case plan.KindRestart:
+			item.Verb = VerbRestart
+		case plan.KindRemove:
+			item.Verb, item.Resource.Service = VerbRemove, ""
+			if live[i].Live != nil {
+				item.Resource.Service = live[i].Live.SystemLabels["dill.service"]
+			}
+		case plan.KindNoop:
+			if stopped(live[i]) && !ranToCompletion(cfg, change.Service, live[i].State) {
+				item.Verb = VerbStart
+			}
+		}
+		for _, diff := range change.Diffs {
+			item.Fields = append(item.Fields, Field{Name: diff.Field, Before: diff.Before, After: diff.After,
+				Redacted: diff.Before == redactedValue || diff.After == redactedValue})
+		}
+		out = append(out, item)
+	}
+	return append(out, found.kept...)
+}
+
+// stopped reports a container up would start. One the engine is about to
+// restart is not, see [orchestrator.RestartPending].
+func stopped(c liveState) bool {
+	policy := ""
+	if c.Live != nil {
+		policy = c.Live.RestartPolicy
+	}
+	return c.State != "" && c.State != "running" && !orchestrator.RestartPending(c.State, policy)
+}
+
+// ranToCompletion reports a one-shot service that up leaves as it is: another
+// waits for it to complete, and it has exited.
+func ranToCompletion(cfg *config.DillConfig, service, state string) bool {
+	if state != "exited" && state != "stopped" {
+		return false
+	}
+	for _, other := range cfg.Services {
+		if slices.Contains(other.DependsOn, service) && other.Conditions[service] == config.Completed {
+			return true
+		}
+	}
+	return false
+}
+
+// planError gives a failure met while planning its reason.
+func planError(ctx context.Context, err error, values []string) error {
+	var failure *Error
+	switch {
+	case ctx.Err() != nil:
+		return contextError(ctx)
+	case errors.As(err, &failure):
+		return failure
+	case errors.Is(err, orchestrator.ErrPrivilegeDenied):
+		return &Error{Reason: ReasonPrivilegeRequired, Detail: detail(err.Error(), values)}
+	case errors.Is(err, orchestrator.ErrOwnershipConflict):
+		return &Error{Reason: ReasonOwnershipConflict, Detail: detail(err.Error(), values)}
+	case errors.Is(err, orchestrator.ErrSecretFilesUnsupported):
+		return &Error{Reason: ReasonSecretFilesUnsupported}
+	// Compute and the broker check say only this of a stack a broker manages.
+	case errors.Is(err, config.ErrSecretUnavailable):
+		return &Error{Reason: ReasonBrokerManaged}
+	}
+	return &Error{Reason: ReasonEngineError, Detail: detail(err.Error(), values)}
+}
+
+// marshal returns nil for what cannot be encoded.
+func marshal(v any) []byte {
+	data, err := json.Marshal(v)
+	if err != nil {
+		return nil
+	}
+	return data
+}
