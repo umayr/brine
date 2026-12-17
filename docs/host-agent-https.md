@@ -124,6 +124,24 @@ For recoverable submissions, capture `X-Dill-Journal-Id` from the managed previe
 
 An authorized client may explicitly `POST /v1/deploy/fence` with the original journal header and exactly `requestId`, `stack`, and `confirm: "fence-if-unadmitted"`. If the request already exists, Dill returns its status without changing it. Otherwise Dill durably records `state: "not-admitted", effects: "none"` before responding. The same request ID can never subsequently be admitted, including an apply that already entered preflight. Fencing never cancels or rolls back an admitted operation. A missing status, failed fence, or mismatched journal is not proof that no write occurred. Each fence consumes a small permanent journal record.
 
+### Coded refusal before admission
+
+`POST /v1/deploy/apply`, `/v1/deploy/journal-apply`, `/v1/deploy/checked-apply`, `/v1/deploy/remove`, `/v1/deploy/start`, `/v1/deploy/stop` and `/v1/deploy/restart` may refuse a request with HTTP `409` and `Content-Type: application/json`:
+
+```json
+{"refused":{"code":"STALE_REVIEW","message":"the reviewed selection no longer matches the target","effects":"none"}}
+```
+
+The body is returned only where the refusal happens strictly before the request ID is durably reserved in the journal and before any engine mutation. Guarantee: nothing was admitted or reserved for that request ID and nothing was started. (A concurrent explicit fence can still write its own `not-admitted` row for that ID.) Retry requires a fresh review and a new request ID; never resubmit the old review. `effects` is always `"none"` and `message` is fixed text per code.
+
+| Code | Meaning |
+| --- | --- |
+| `STALE_REVIEW` | The reviewed selection digest or managed ownership no longer matches what Dill evaluates now, or (checked-apply, remove) `priorRequestId` is no longer the stack's current request. |
+| `REVIEW_UNAVAILABLE` | The review could not be reproduced (evaluation or stage verification failed) before admission. |
+| `NOT_ELIGIBLE` | The stack's recorded mode does not allow this apply or remove (apply, journal-apply, checked-apply and remove only). |
+
+The absence of a `refused` body means unknown, not "not admitted". Every other non-200 reply is unchanged and carries no code, including `deployment busy` (the slot may be held by an earlier attempt of the same request ID, so it proves nothing), `request already recorded`, `broker deployment required`, `deployment journal does not match`, `request could not be fenced`, any failure after reservation was attempted (a failed journal save may already have published the pending row), `507` and `503`. Clients must treat those as an unknown outcome and look up the request ID. Old clients ignore the body and keep treating `409` as unknown, which stays safe. New codes may be added; treat an unrecognized code as unknown.
+
 ## Credential lifecycle
 
 TLS uses an independently shared SHA-256 pin of the leaf certificate. The signed monitor protocol still uses its own persistent signing key. To invalidate a bearer, replace its token file through an authorized host operation and restart; the other token is unaffected. Removing the target from Brine alone does not invalidate a copied monitor bearer. Re-pair monitor clients separately. Deploy credential replacement does not rotate the journal, add an authority generation to confirmations, or establish that an existing pending request may safely resume. The generated certificate is valid for five years; renewing it changes the pin and requires re-pairing. Protect the daemon socket separately; the agent's network credentials are not Docker credentials.

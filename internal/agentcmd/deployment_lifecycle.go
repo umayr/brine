@@ -85,19 +85,24 @@ func (h *applyEndpoint) serveLifecycle(w http.ResponseWriter, r *http.Request, a
 		return
 	}
 	row := deploymentRecord{deploymentStatus: deploymentStatus{RequestID: id, Stack: stack, Action: action, State: "pending", Effects: "unknown"}, Mode: "update", StageID: previous.StageID, Manifest: previous.Manifest}
-	reserved := false
+	reserved, stale, reviewed := false, false, false
 	var qualified string
 	verify, cancel := context.WithTimeout(r.Context(), 30*time.Second)
 	defer cancel()
 	err := h.stages.WithVerifiedEntrypoint(verify, previous.StageID, previous.Manifest, func(path string) error {
 		result, e := preview(verify, path, stack)
-		if e != nil || result.Operation != action || result.SelectionDigest == nil || *result.SelectionDigest != fields["selectionDigest"] || result.Target == nil || !expected.Matches(result.Resources) || verify.Err() != nil {
+		if e != nil || result.Operation != action || result.SelectionDigest == nil || result.Target == nil || verify.Err() != nil {
+			return errOperationConflict
+		}
+		if *result.SelectionDigest != fields["selectionDigest"] || !expected.Matches(result.Resources) {
+			stale = true
 			return errOperationConflict
 		}
 		qualified = result.Target.QualifiedIdentityDigest
 		return nil
 	})
 	if err == nil {
+		reviewed = true
 		err = h.stages.WithVerifiedEntrypoint(verify, previous.StageID, previous.Manifest, func(path string) error {
 			if verify.Err() != nil {
 				return verify.Err()
@@ -116,8 +121,12 @@ func (h *applyEndpoint) serveLifecycle(w http.ResponseWriter, r *http.Request, a
 	if !reserved {
 		if errors.Is(err, errHistoryCapacity) {
 			http.Error(w, "journal capacity reached", 507)
-		} else {
+		} else if reviewed {
 			http.Error(w, "lifecycle not admitted; inspect status", 409)
+		} else if stale {
+			refuseNotAdmitted(w, 409, "STALE_REVIEW")
+		} else {
+			refuseNotAdmitted(w, 409, "REVIEW_UNAVAILABLE")
 		}
 		return
 	}
