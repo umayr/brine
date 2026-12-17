@@ -262,7 +262,22 @@ func TestEvaluatorFailureClassification(t *testing.T) {
 						return
 					}
 					var got map[string]any
-					if json.Unmarshal([]byte(out), &got) != nil || !reflect.DeepEqual(got, want) {
+					if json.Unmarshal([]byte(out), &got) == nil && format == "json" {
+						// Real Pkl failures locate the user file; the rest is exact.
+						list, _ := got["diagnostics"].([]any)
+						first, _ := func() (map[string]any, bool) {
+							if len(list) == 0 {
+								return nil, false
+							}
+							m, ok := list[0].(map[string]any)
+							return m, ok
+						}()
+						if first == nil || first["file"] != "compose.pkl" || first["line"] == nil || first["line"].(float64) < 1 {
+							t.Fatalf("missing diagnostics: %q", out)
+						}
+						delete(got, "diagnostics")
+					}
+					if !reflect.DeepEqual(got, want) {
 						t.Fatalf("unexpected JSON failure: %q", out)
 					}
 				})

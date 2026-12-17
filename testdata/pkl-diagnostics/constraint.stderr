@@ -1,0 +1,19 @@
+–– Pkl Error ––
+Expected value of type `Number`, but got type `String`.
+Value: "lots"
+
+643 | cpus: Number(this >= 0.01)?
+            ^^^^^^
+at dill#Service.cpus (file://@ROOT@/dill.pkl, line 643)
+
+9 | cpus = "lots"
+           ^^^^^^
+at constraint#config.services["web"].cpus (file://@ROOT@/proj/constraint.pkl, line 9)
+
+132 | renderer.renderDocument(value)
+      ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+at pkl.base#Module.output.text (https://github.com/apple/pkl/blob/0.31.1/stdlib/base.pkl#L132)
+
+136 | if (renderer is BytesRenderer) renderer.renderDocument(value) else text.encodeToBytes("UTF-8")
+                                                                         ^^^^
+at pkl.base#Module.output.bytes (https://github.com/apple/pkl/blob/0.31.1/stdlib/base.pkl#L136)
