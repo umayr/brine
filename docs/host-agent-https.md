@@ -30,6 +30,7 @@ Provision an independent random 32-byte deploy credential out of band. Never rep
 | Deploy | `journal` | `GET /v1/deploy/journal` (read-only current opaque journal ID) |
 | Deploy | `status` | `GET /v1/deploy/operations/{requestId}` |
 | Deploy | `fence` | `POST /v1/deploy/fence` |
+| Deploy | `secrets` | `POST /v1/secrets/write`, `/v1/secrets/remove`, `/v1/secrets/requirements` ([secret files](#secret-files)) |
 
 Clients send exactly one `Authorization: Bearer` header using the designated credential. Neither credential falls back to the other. In particular, status does not grant manifest access, fencing or any other operation. These names configure a local policy; there is no new bundle or session format. A client that sends the old monitor bearer for deployment requests cannot deploy through this listener.
 
@@ -123,6 +124,37 @@ The check uses the Docker API rather than requiring a separate Docker CLI, asser
 For recoverable submissions, capture `X-Dill-Journal-Id` from the managed preview, then send the same header on `POST /v1/deploy/journal-apply` (same body as apply), status lookups, and fencing. The journal-bound apply route rejects absent or mismatched IDs. Keep the ID with the pending request. A new journal gets a different ID; never restore an older copy of a live journal as a way to recover a write.
 
 An authorized client may explicitly `POST /v1/deploy/fence` with the original journal header and exactly `requestId`, `stack`, and `confirm: "fence-if-unadmitted"`. If the request already exists, Dill returns its status without changing it. Otherwise Dill durably records `state: "not-admitted", effects: "none"` before responding. The same request ID can never subsequently be admitted, including an apply that already entered preflight. Fencing never cancels or rolls back an admitted operation. A missing status, failed fence, or mismatched journal is not proof that no write occurred. Each fence consumes a small permanent journal record.
+
+## Secret files
+
+`--secrets-dir` (or `DILL_SECRETS_DIR`, default `/run/dill/secrets`) names the directory of target secret files. The agent passes it to every Dill process that evaluates a stack. The `secrets` grant needs the same backends as `preview`, and is listed in `deployment_grants` when enabled; the capabilities document has no other field for it.
+
+Every route takes `Content-Type: application/json` and only the deploy bearer. A body has exactly the listed fields.
+
+| Route | Body | Success |
+| --- | --- | --- |
+| `POST /v1/secrets/write` | `stack`, `name`, `uid`, `gid` (numbers), `mode` (`"0400"` or `"0440"`), `value` (base64, 1 to 65536 decoded bytes); at most 96 KiB | `{"status":"written"}` |
+| `POST /v1/secrets/remove` | `stack`, `name` | `{"status":"removed"}` or `{"status":"absent"}` |
+| `POST /v1/secrets/requirements` | `stack`, `stageId`, `manifestSha256` | the JSON of `dill secrets requirements` for the verified staged snapshot |
+
+A refusal is `{"error":...}`: `409` `external` (a file Dill did not write is never overwritten or removed), `400` `invalid_request`, or `503` `unavailable`. Values are not logged, journaled or returned.
+
+### Running as a non-root user
+
+The packaged [systemd unit](../packaging/systemd/dill-agent.service) cannot write under `/run`. This drop-in gives it the default directory and keeps it across restarts:
+
+```
+[Service]
+RuntimeDirectory=dill/secrets
+RuntimeDirectoryMode=0711
+RuntimeDirectoryPreserve=yes
+```
+
+The agent can then handle only secrets whose `uid` and `gid` are its own. A grant for another user, including the default `0`, is `unavailable` on write, and a file another user owns with mode 0400 is `unreadable` at deploy time. Handling other owners needs the agent to run as root or to hold capabilities such as `CAP_CHOWN`, `CAP_FOWNER` and `CAP_DAC_READ_SEARCH`. Both also apply to the Pkl evaluation of staged projects, so decide that deliberately.
+
+### Upgrade Brine first
+
+Brine releases older than the one that bundles this support cannot read the capabilities of an agent that enables **every** grant including `secrets`: they accept at most 32 entries. Upgrade Brine before enabling the grant.
 
 ## Credential lifecycle
 

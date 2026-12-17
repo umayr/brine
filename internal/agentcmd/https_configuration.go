@@ -17,7 +17,7 @@ func checkDeployGrantBackends(grants httpsDeployGrants, staging, preview, apply,
 				continue
 			}
 			found = true
-			ready := route.backend == httpsStaging && staging || route.backend == httpsPreview && preview || route.backend == httpsApply && apply
+			ready := route.backend == httpsStaging && staging || (route.backend == httpsPreview || route.backend == httpsSecrets) && preview || route.backend == httpsApply && apply
 			if !ready || preparedPath(route.path) && !prepared {
 				return errors.New("HTTPS deploy grant requires its configured backend")
 			}

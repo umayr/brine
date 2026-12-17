@@ -25,6 +25,7 @@ import (
 	"github.com/umayr/dill/internal/operation"
 	"github.com/umayr/dill/internal/preflight"
 	"github.com/umayr/dill/internal/projectsnapshot"
+	"github.com/umayr/dill/internal/secretfiles"
 	"github.com/umayr/dill/internal/serve"
 )
 
@@ -191,6 +192,7 @@ func serveAgent(args []string, out, diagnostics io.Writer, combined bool, execut
 	fs.Func("https-env-file", "absolute owner-only dotenv file supplying Pkl env values to every stack's deploy evaluation", envs.setDefault)
 	fs.Func("https-stack-env-file", "STACK=PATH owner-only dotenv file for one stack; replaces --https-env-file for it (repeatable)", envs.addStack)
 	fs.Func("https-deploy-grant", "enable one HTTPS deploy operation (repeatable; none by default)", deployGrants.add)
+	secretsDir := fs.String("secrets-dir", os.Getenv(secretfiles.RootEnv), "absolute directory of target secret files (default "+secretfiles.DefaultRoot+")")
 	printPairing := fs.Bool("print-https-pairing", false, "print secret v1 HTTPS monitor pairing bundle to stdout and exit without listening")
 	stagingRoot := fs.String("https-staging-root", "", "opt-in private snapshot staging root (no deployment)")
 	stagingCatalog := fs.String("https-staging-catalog", "", "private snapshot catalog root; required with staging")
@@ -211,6 +213,17 @@ func serveAgent(args []string, out, diagnostics io.Writer, combined bool, execut
 	}
 	if (*stagingRoot == "") != (*stagingCatalog == "") || (*stagingRoot != "" && *httpsListen == "") {
 		return errors.New("snapshot staging requires HTTPS and both private staging and catalog roots")
+	}
+	if *secretsDir == "" {
+		*secretsDir = secretfiles.DefaultRoot
+	}
+	var secretRoot secretfiles.Root
+	if *httpsListen != "" {
+		var err error
+		if secretRoot, err = secretfiles.NewRoot(*secretsDir); err != nil {
+			return errors.New("--secrets-dir must be an absolute, clean path")
+		}
+		envs.secretsDir = *secretsDir
 	}
 	if len(deployGrants) != 0 && *stagingRoot == "" {
 		return errors.New("HTTPS deploy grants require HTTPS staging configuration")
@@ -371,7 +384,7 @@ func serveAgent(args []string, out, diagnostics io.Writer, combined bool, execut
 		if err != nil {
 			return err
 		}
-		var staging, preview, apply http.Handler
+		var staging, preview, apply, secrets http.Handler
 		if len(deployGrants) != 0 {
 			stager, err := serve.NewCataloguedStager(*stagingRoot, *stagingCatalog)
 			if err != nil {
@@ -386,6 +399,7 @@ func serveAgent(args []string, out, diagnostics io.Writer, combined bool, execut
 				socket := "unix://" + *engine
 				backend := previewEndpoint{stager, cliPreview(previewExecutable, *previewPkl, socket, *daemon, *previewState, envs)}
 				preview = backend
+				secrets = &secretsEndpoint{root: secretRoot, stages: stager, requirements: cliSecretRequirements(previewExecutable, *previewPkl, envs), slot: make(chan struct{}, 1)}
 				if *applyState != "" {
 					history, err := openRegisteredHistory(*stagingRoot, *applyState, operation.Digest("dill-agent-deployment/1\x00"+socket+"\x00"+*daemon+"\x00"+*engineID), *brokerStore != "" || preparedReady)
 					if err != nil {
@@ -437,7 +451,7 @@ func serveAgent(args []string, out, diagnostics io.Writer, combined bool, execut
 				}
 			}
 		}
-		return serveHTTPS(*httpsListen, cert, authenticatedHTTPS(server, staging, preview, apply, monitorToken, deployToken, deployGrants))
+		return serveHTTPS(*httpsListen, cert, authenticatedHTTPS(server, staging, preview, apply, monitorToken, deployToken, deployGrants, secrets))
 	}
 	// Never remove an existing path, including a stale socket or symlink.
 	if _, err = os.Lstat(*listen); !os.IsNotExist(err) {

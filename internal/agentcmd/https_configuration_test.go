@@ -25,7 +25,7 @@ func TestDeployGrantsRequireConfiguredBackend(t *testing.T) {
 			if checkDeployGrantBackends(grants, true, true, false, false) == nil && route.backend == httpsApply {
 				t.Fatal("preview expanded apply authority")
 			}
-			minimumPreview := route.backend == httpsPreview || route.backend == httpsApply
+			minimumPreview := route.backend == httpsPreview || route.backend == httpsApply || route.backend == httpsSecrets
 			minimumApply := route.backend == httpsApply
 			if preparedPath(route.path) && checkDeployGrantBackends(grants, true, true, true, false) == nil {
 				t.Fatal("ordinary backend activated prepared grant")
