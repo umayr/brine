@@ -4,8 +4,8 @@
 // happened after the caller, or this process, has gone away.
 //
 // The implementation is arriving in parts. [Open], [Host.Status], [Host.Fence],
-// [Host.Acknowledge], [Validate] and [Format] work; other operations return
-// [ErrNotImplemented].
+// [Host.Acknowledge], [Validate], [Format], [Host.Info], the secret file methods and [Host.Plan] for
+// [Up] work; other operations return [ErrNotImplemented].
 //
 // # Review, then apply
 //
@@ -45,6 +45,18 @@
 // does not wait: a held lock is declined with [ReasonStackBusy]. The lock and
 // the journal live in [Options.StateDir]. A Dill CLI on the same machine shares
 // them only if it uses the same folder.
+//
+// Apply also holds the stack's secrets lock, taken last, from before it reads
+// the secret files until its last change to the engine, whether or not the
+// stack declares secrets. Writing and removing secret files take only that
+// lock. It names no engine, so two engines cannot deploy the same stack name
+// from one state folder at the same time; the second is declined with
+// [ReasonStackBusy].
+//
+// The secrets lock coordinates only those that share the state folder, so use
+// one state folder for one SecretsDir. The dill secrets command and other
+// writers do not take it. Docker and Podman stacks of the same name on one
+// machine share their secret files.
 //
 // A state folder opened against a different engine keeps its records readable
 // by ID. An unknown outcome still blocks its stack on the engine it happened

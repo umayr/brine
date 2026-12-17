@@ -66,19 +66,11 @@ func TestInfoIdentifiesTheEngine(t *testing.T) {
 			}
 			engine.set(func() { engine.daemonID, engine.graphRoot = "", "" })
 			_, err = h.Info(ctx)
-			refused(t, err, host.ReasonEngineUnavailable)
+			refusedWith(t, err, host.ReasonEngineUnavailable)
 			_, err = host.Open(ctx, engineOptions(t, kind, engine.Socket))
-			refused(t, err, host.ReasonEngineUnavailable)
+			refusedWith(t, err, host.ReasonEngineUnavailable)
 			_, err = host.Open(ctx, engineOptions(t, kind, "unix:///nowhere/engine.sock"))
-			refused(t, err, host.ReasonEngineUnavailable)
+			refusedWith(t, err, host.ReasonEngineUnavailable)
 		})
-	}
-}
-
-func refused(t *testing.T, err error, reason host.Reason) {
-	t.Helper()
-	var failure *host.Error
-	if !errors.As(err, &failure) || failure.Reason != reason {
-		t.Fatal(err, "want", reason)
 	}
 }

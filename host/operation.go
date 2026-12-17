@@ -68,6 +68,9 @@ type Result struct {
 // Dill has not seen is an [*Error] with [ReasonNotFound]. That does not prove
 // the request will never arrive; use [Host.Fence] for that. Events are not
 // replayed.
+//
+// An operation is running from the moment it is recorded, which is before it
+// has changed anything. Records are kept for the life of the state folder.
 func (h *Host) Status(ctx context.Context, requestID string) (Result, error) {
 	return result(h.state.Lookup(ctx, requestID))
 }
