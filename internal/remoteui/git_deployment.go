@@ -364,6 +364,12 @@ func (h *Deployment) runGitAdmitted(ctx context.Context, name string, s *store.S
 			return c.ApplyJournalDeployment(ctx, epoch, stage, manifest, name, *plan.SelectionDigest, pending.Request, plan.Mode, pending.Journal)
 		})
 	}
+	if _, refused := refusalFrom(err); refused {
+		// Verified refusal before admission: nothing started. Record it like a
+		// fenced request, which blocks and disables automation; the commit is
+		// not resubmitted and nothing retries with the same request ID.
+		result, err = notAdmittedStatus(pending.Request, name), nil
+	}
 	out.Error = err
 	if err == nil {
 		out.Status = result
