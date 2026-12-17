@@ -58,6 +58,7 @@ func Mount(r chi.Router, h *Handler, timeouts httpx.Timeouts) {
 		r.Post("/web/hosts/{host}/containers/{id}/stop", h.hostContainerChange("stop"))
 		r.Post("/web/hosts/{host}/containers/{id}/restart", h.hostContainerChange("restart"))
 		r.Post("/web/hosts/{host}/images/pull", h.hostImagePull)
+		r.Post("/web/hosts/{host}/images/{id}/remove", h.hostImageRemove)
 	})
 
 	// Git creation supplies its own bounded request-cancellable deadline.
