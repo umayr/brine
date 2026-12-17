@@ -98,6 +98,10 @@ func (s *Service) StreamContainerLogs(request *agentapi.StreamContainerLogsReque
 		return engineError(err)
 	}
 	defer logs.Close()
+	// Brine waits for these to know the logs opened, even a quiet follow.
+	if err := stream.SendHeader(nil); err != nil {
+		return err
+	}
 	buffer := make([]byte, logChunk)
 	for {
 		n, err := logs.Read(buffer)

@@ -32,7 +32,7 @@
           <label class="ui-label" for="pull-ref"><span class="ui-label-text">Image reference</span></label>
           <input id="pull-ref" type="text" name="ref" class="ui-input" placeholder="nginx:alpine" required>
         </div>
-        {{if .CSRF}}
+        {{if and .CSRF .RegistryCredentials}}
         <details class="inv-pull-creds">
           <summary>Private registry credentials</summary>
           <p class="ui-dialog-text">Optional, for this pull only. Use a trusted registry host matching the image reference. Credentials go to the configured engine and are not saved by Brine.</p>
