@@ -88,13 +88,21 @@ func load(ctx context.Context, path string, applyLock bool) (result *DillConfig,
 		}
 	}()
 
-	pkl, err := loader.FindPkl(ctx)
-	if err != nil {
-		return nil, err
+	confined, _ := ctx.Value(confinedKey{}).(*Confined)
+	var pkl string
+	var err error
+	if confined == nil {
+		if pkl, err = loader.FindPkl(ctx); err != nil {
+			return nil, err
+		}
 	}
 
 	var out []byte
-	if private {
+	if confined != nil {
+		if out, err = confined.eval(ctx, path); err != nil {
+			return nil, err
+		}
+	} else if private {
 		env, scoped := ctx.Value(scopedEnvironmentKey{}).([]string)
 		if scoped && !secretPrivate {
 			// Resolve before assigning the restricted child environment. Discovery

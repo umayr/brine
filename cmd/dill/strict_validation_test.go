@@ -11,6 +11,8 @@ import (
 	"testing"
 
 	"github.com/umayr/dill/internal/orchestrator"
+
+	"github.com/umayr/dill/internal/config"
 )
 
 func TestUntrustedPklOutputRejectedBeforeEngine(t *testing.T) {
@@ -109,7 +111,7 @@ func TestEffectiveContainerNameCollision(t *testing.T) {
 			path := filepath.Join(t.TempDir(), "compose.pkl")
 			container := tc.container
 			if tc.name == "derived" {
-				container = derivedStackName(path) + "_web"
+				container = config.DerivedStackName(path) + "_web"
 			}
 			name := ""
 			if tc.configName != "" {
