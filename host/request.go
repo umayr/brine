@@ -1,0 +1,81 @@
+package host
+
+import "time"
+
+// Action is what a request does to a stack. Each behaves as the dill command of
+// the same name.
+type Action string
+
+const (
+	Up       Action = "up"
+	Stop     Action = "stop"
+	Start    Action = "start"
+	Restart  Action = "restart"
+	Down     Action = "down"
+	Remove   Action = "rm"
+	Teardown Action = "teardown" // keeps networks and volumes
+	Job      Action = "job"      // runs one job
+)
+
+// PullPolicy overrides when Up pulls images.
+type PullPolicy string
+
+const (
+	PullAsConfigured PullPolicy = ""
+	PullAlways       PullPolicy = "always"
+	PullMissing      PullPolicy = "missing"
+	PullNever        PullPolicy = "never"
+)
+
+// Recipe is a project on this machine and the values to evaluate it with.
+type Recipe struct {
+	// Root is the absolute directory of the project. Evaluation is always
+	// confined to it: nothing outside can be imported or read, a PklProject's
+	// evaluatorSettings are ignored, and no external reader starts.
+	//
+	// Relative bind mounts resolve against the files' own directories, so the
+	// engine must see Root at the same path.
+	Root string
+	// Entrypoint is the configuration file, relative to Root.
+	Entrypoint string
+	// Variables are the only environment the configuration can read with
+	// read("env:NAME"). Names starting with DILL_ are refused.
+	Variables map[string]string
+}
+
+// Request says what to do. A field that does not apply to the action must be
+// left at its zero value, or the request is refused with
+// [ReasonInvalidRequest].
+type Request struct {
+	Action Action
+	// Stack names the stack. It overrides a name in the configuration, as
+	// --stack-name does.
+	Stack string
+	// Recipe may be nil only for Stop and Down of a whole stack. Dill then
+	// finds the stack's containers by their ownership labels, for when the
+	// project is missing or does not evaluate. It still locks and journals.
+	// Without a recipe no hooks run and no dependency order is known.
+	Recipe *Recipe
+	// Services limits Up, Stop, Start, Restart, Down and Remove to the named
+	// services. Empty means the whole stack.
+	Services []string
+	// NoDeps leaves out the dependencies of Services for Up, Start and Restart.
+	NoDeps bool
+
+	// JobName is the job that Job runs. RetryJob allows a new attempt when the
+	// last one never reached a known exit and is not running.
+	JobName  string
+	RetryJob bool
+
+	// Prune removes containers of services the recipe no longer has, on a
+	// whole-stack Up.
+	Prune           bool
+	ForceRecreate   bool       // Up
+	Pull            PullPolicy // Up
+	AllowPrivileged bool       // Up
+	// ForceImageRemoval lets Teardown remove images other containers reference.
+	ForceImageRemoval bool
+
+	// Timeout bounds waiting for health and jobs. Zero means the CLI's default.
+	Timeout time.Duration
+}
