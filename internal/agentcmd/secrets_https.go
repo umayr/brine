@@ -197,7 +197,7 @@ func cliSecretRequirements(executable, pkl string, envs *stackEnvs) func(context
 		keyless.digestKey = ""
 	}
 	return func(ctx context.Context, path, stack string) ([]byte, error) {
-		env, err := keyless.child(stack, []string{"DILL_PKL_PATH=" + pkl})
+		env, err := keyless.child(stack, pklEnv(pkl, path))
 		if err != nil {
 			return nil, secretfiles.Unavailable
 		}

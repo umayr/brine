@@ -200,7 +200,7 @@ func TestStackWithoutEnvFileUnchanged(t *testing.T) {
 	for _, envs := range []*stackEnvs{nil, {}, {stacks: map[string]string{"web": "/unused"}}} {
 		_, _ = cliPreview(exe, "/trusted/pkl", "unix:///run/example.sock", "daemon", "/state", envs)(context.Background(), filepath.Join(dir, "compose.pkl"), "api")
 		env := captured(t, capture)
-		if len(env) != 1 || env["DILL_PKL_PATH"] != "/trusted/pkl" {
+		if len(env) != 2 || env["DILL_PKL_PATH"] != "/trusted/pkl" || env["DILL_PKL_ROOT_DIR"] != dir {
 			t.Fatalf("child environment changed for a stack without a file: %v", env)
 		}
 	}

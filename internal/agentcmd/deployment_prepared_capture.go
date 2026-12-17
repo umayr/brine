@@ -44,7 +44,7 @@ func cliPreparedCapture(exe, pkl, socket, daemon, state string, envs *stackEnvs)
 		// Preserve the checked preview's effective flags and selection digest.
 		// Only actions already requiring recreation can produce evidence.
 		args[0] = "_prepared-capture"
-		env, err := envs.child(stack, []string{"DILL_PKL_PATH=" + pkl})
+		env, err := envs.child(stack, pklEnv(pkl, path))
 		if err != nil {
 			return prepared.BoundUpdate{}, prepared.ErrEvidence
 		}

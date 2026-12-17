@@ -331,7 +331,7 @@ func cliApplyFor(lifecycle, exe, pkl, socket, daemon, state string, envs *stackE
 		if err != nil || !expected.Valid() || !preflight.ValidDigest(selection) {
 			return unknown, nil
 		}
-		env, err := envs.child(stack, []string{"DILL_PKL_PATH=" + pkl})
+		env, err := envs.child(stack, pklEnv(pkl, path))
 		if err != nil {
 			// Before any engine contact: nothing was attempted.
 			return deploymentStatus{RequestID: id, Stack: stack, Action: lifecycle, State: "failed", Effects: "none",
