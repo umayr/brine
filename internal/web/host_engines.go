@@ -251,11 +251,6 @@ func localSkeleton(kind string) hostGroup {
 	return hostGroup{ID: localGroupID, Name: "This host", Kind: kind, Noun: kindNoun[kind], Local: true, State: groupLoading, Count: "—", Poll: true}
 }
 
-// group reads one paired host's containers and says what to show.
-func (e *hostEngines) group(ctx context.Context, host hosts.Host) hostGroup {
-	return e.groupOf(ctx, host, kindContainers)
-}
-
 // groupOf reads one kind of a paired host's inventory and says what to show.
 func (e *hostEngines) groupOf(ctx context.Context, host hosts.Host, kind string) hostGroup {
 	g := hostGroup{ID: host.ID, Name: host.Name, Kind: kind, Noun: kindNoun[kind], Count: "—", Timeout: int(e.timeout / time.Second)}
@@ -411,11 +406,6 @@ func localRow(c engine.ContainerInfo) groupRowView {
 		row.Actions = []rowAction{{Label: "Start", Verb: "start"}}
 	}
 	return row
-}
-
-// localGroup reads this host's containers as the list always has.
-func (h *Handler) localGroup(ctx context.Context) hostGroup {
-	return h.localGroupOf(ctx, kindContainers)
 }
 
 // localGroupOf reads this host's engine for one kind of inventory.
