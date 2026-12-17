@@ -290,7 +290,12 @@ func runOperationScoped(ctx context.Context, args []string, managed *operation.M
 	}
 	cfg, err := loadConfig(ctx, opts)
 	if err == nil && broker == nil {
-		ctx, err = resolveSecretFiles(ctx, opts, cfg)
+		switch name {
+		case "up", "start", "restart", "plan", "diff":
+			ctx, err = resolveSecretFiles(ctx, opts, cfg)
+		default:
+			ctx = opts.filelessContext(ctx, cfg)
+		}
 	}
 	// No identifying metadata from this path is returned on failure.
 	if errors.Is(err, config.ErrSecretUnavailable) || secretFilesUnavailable(err) {

@@ -55,11 +55,37 @@ func (r Root) Resolve(stack string, cfg *config.DillConfig) (config.SecretFiles,
 	if len(bad) > 0 {
 		return config.SecretFiles{}, &UnavailableError{bad}
 	}
+	if err := r.addMounts(&files, stack, cfg, revisions); err != nil {
+		return config.SecretFiles{}, err
+	}
+	return files, nil
+}
+
+// Unread names the files a configuration grants without opening them, so that a
+// stack can be stopped and removed after its files are gone.
+func (r Root) Unread(stack string, cfg *config.DillConfig) config.SecretFiles {
+	files := config.SecretFiles{Unread: true, Mounts: map[string][]config.ResolvedSecret{}}
+	if !identifier.MatchString(stack) {
+		return files
+	}
+	files.Dir = filepath.Join(r.path, stack)
+	// A fixed revision: nothing compares it, and reviews must be repeatable.
+	revisions := map[string]string{}
+	for _, req := range Requirements(cfg) {
+		revisions[req.Name] = "f" + strings.Repeat("0", 40)
+	}
+	if err := r.addMounts(&files, stack, cfg, revisions); err != nil {
+		return config.SecretFiles{Unread: true}
+	}
+	return files
+}
+
+func (r Root) addMounts(files *config.SecretFiles, stack string, cfg *config.DillConfig, revisions map[string]string) error {
 	for name, svc := range cfg.Services {
 		for _, g := range svc.Secrets {
 			path, err := r.Path(stack, g.Name)
 			if err != nil {
-				return config.SecretFiles{}, err
+				return err
 			}
 			files.Mounts[name] = append(files.Mounts[name], config.ResolvedSecret{
 				Name: g.Name, Source: config.SecretFileTarget, Revision: revisions[g.Name], Target: g.Target,
@@ -68,5 +94,5 @@ func (r Root) Resolve(stack string, cfg *config.DillConfig) (config.SecretFiles,
 			})
 		}
 	}
-	return files, nil
+	return nil
 }

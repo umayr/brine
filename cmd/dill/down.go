@@ -46,7 +46,7 @@ func runDown(ctx context.Context, opts commandOptions, args []string) error {
 	if err := config.CheckNamespaceSelection(st.Config, args); err != nil {
 		return err
 	}
-	ctx = opts.removalContext(ctx, st.Config)
+	ctx = opts.filelessContext(ctx, st.Config)
 	sn := st.Name
 	capture, captureErr := opts.checkedCapture("down", sn)
 	if captureErr != nil {

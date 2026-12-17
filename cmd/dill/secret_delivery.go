@@ -32,27 +32,34 @@ func (o commandOptions) secretFilesLoaded(cfg *config.DillConfig) {
 	}
 }
 
-// removalContext lets down hooks run for a stack with file secrets without
-// reading any file. No service can start on it: none has resolved mounts.
-func (o commandOptions) removalContext(ctx context.Context, cfg *config.DillConfig) context.Context {
+// filelessContext serves operations that create and start no service: stopping
+// and removing a stack must work after its secret files are gone.
+func (o commandOptions) filelessContext(ctx context.Context, cfg *config.DillConfig) context.Context {
 	if cfg == nil || !o.acceptsSecretFiles() || !config.HasSecretDeclarations(cfg) {
 		return ctx
 	}
-	return config.WithSecretFiles(ctx, config.SecretFiles{})
+	files := config.SecretFiles{Unread: true}
+	if root, err := secretfiles.NewRoot(o.secretsRoot()); err == nil {
+		files = root.Unread(resolveStackNameWithOptions(cfg, o), cfg)
+	}
+	return config.WithSecretFiles(ctx, files)
+}
+
+func (o commandOptions) secretsRoot() string {
+	if o.SecretsDir != "" {
+		return o.SecretsDir
+	}
+	if dir := os.Getenv(secretfiles.RootEnv); dir != "" {
+		return dir
+	}
+	return secretfiles.DefaultRoot
 }
 
 // resolveSecretFiles validates the file of every granted secret and returns a
 // context that lets the engine adapters mount them. Only commands that create
 // or start containers, or plan doing so, need it.
 func resolveSecretFiles(ctx context.Context, opts commandOptions, cfg *config.DillConfig) (context.Context, error) {
-	dir := opts.SecretsDir
-	if dir == "" {
-		dir = os.Getenv(secretfiles.RootEnv)
-	}
-	if dir == "" {
-		dir = secretfiles.DefaultRoot
-	}
-	root, err := secretfiles.NewRoot(dir)
+	root, err := secretfiles.NewRoot(opts.secretsRoot())
 	if err != nil {
 		if config.HasSecretDeclarations(cfg) {
 			return ctx, usageError{"the secrets directory must be an absolute, clean path"}

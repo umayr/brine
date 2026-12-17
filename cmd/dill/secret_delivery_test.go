@@ -178,6 +178,43 @@ func TestCheckedPathDeliversSecretFiles(t *testing.T) {
 	if code != 1 || len(result.Errors) != 1 || result.Errors[0].Code != "PREFLIGHT_MISMATCH" || f.writes != writes {
 		t.Fatalf("stale review: code %d %+v", code, result)
 	}
+
+	// Stopping and removing must work after a reboot has emptied the directory.
+	recreate := func() {
+		t.Helper()
+		store("four")
+		up, err := review("up")
+		if err != nil {
+			t.Fatal(err, up.Errors)
+		}
+		apply("up", up)
+		if err := os.RemoveAll(filepath.Join(base, "app")); err != nil {
+			t.Fatal(err)
+		}
+	}
+	recreate()
+	if result, code, stderr := captureOperation(t, "", f.args("stop")); code != 0 || result.Outcome != "succeeded" || f.running {
+		t.Fatalf("unbound stop: code %d %s %+v", code, stderr, result)
+	}
+	stop, err := review("stop")
+	if err != nil {
+		t.Fatal(err, stop.Errors)
+	}
+	apply("stop", stop)
+	if result, code, stderr := captureOperation(t, "", f.args("rm", "--yes")); code != 0 || f.exists {
+		t.Fatalf("unbound rm: code %d %s %+v", code, stderr, result)
+	}
+	recreate()
+	down, err := review("down")
+	if err != nil {
+		t.Fatal(err, down.Errors)
+	}
+	removal := namedPreviewArgs(f, "down")
+	removal[2] = "dill.operation/1"
+	// Down keeps the network, so this profile reports a partial outcome.
+	if result, _, _ := captureOperation(t, "", append(removal, "--preflight-contract", preflight.Version, "--expect-preflight", *down.SelectionDigest)); result.Effects != "partial" || f.exists {
+		t.Fatalf("down: %+v", result)
+	}
 }
 
 // Only a stack that asks for secrets needs a name that can own secret files.

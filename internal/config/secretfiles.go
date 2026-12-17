@@ -15,6 +15,9 @@ const SecretFileTarget = "file"
 type SecretFiles struct {
 	Dir    string // <root>/<stack>
 	Mounts map[string][]ResolvedSecret
+	// Unread marks mounts that only name the granted files, for operations that
+	// create and start nothing. No service can be started from them.
+	Unread bool
 }
 
 type secretFilesKey struct{}

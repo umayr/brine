@@ -59,7 +59,7 @@ func secretMounts(ctx context.Context, name string, svc *config.Service) ([]conf
 		return nil, "", nil
 	}
 	files, ok := config.SecretFilesFrom(ctx)
-	if !ok || len(files.Mounts[name]) != len(svc.Secrets) {
+	if !ok || files.Unread || len(files.Mounts[name]) != len(svc.Secrets) {
 		return nil, "", config.ErrSecretUnavailable
 	}
 	return files.Mounts[name], config.SecretFileTarget, nil

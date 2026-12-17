@@ -64,13 +64,15 @@ Machine reports of the `operation` and `preflight` contracts say `SECRET_UNAVAIL
 
 A changed file recreates the services that grant it. `plan` shows the difference as `secret_files`, without any value or digest. Adding or removing a grant is a mount change like any other.
 
-`stop`, `down`, `rm`, `teardown`, `ps`, `status`, `logs`, `exec` and the other commands that create no container work without the files.
+`stop`, `down`, `rm`, `teardown`, `ps`, `status`, `logs`, `exec` and the other commands that create no container work without the files, as do the agent's stop and remove operations.
 
 Containers with secret files carry the label `dill.secret-files=1`.
 
 ## Limits
 
 - The engine must be rootful and must not remap user namespaces. Otherwise deployment fails with `SECRET_FILES_UNSUPPORTED`.
-- Stacks managed by the [broker](broker-secrets.md) keep using it. A stack with a container labelled `dill.secret-enabled` or `dill.broker-*` is refused here.
+- Stacks managed by the [broker](broker-secrets.md) keep using it. The CLI recognises them by their containers' `dill.secret-enabled` and `dill.broker-*` labels and refuses them here. The host agent also refuses them from its deployment history.
+- Machine reports of the `operation` and `preflight` contracts say only `SECRET_UNAVAILABLE`, because their error catalogs are frozen. To see which file is wrong, run `dill secrets status -f compose.pkl -p app` on the target.
+- A plan shows `secret_files` only when no other difference explains why the service is recreated.
+- Saved prepared updates refuse a configuration that declares secrets, with `SECRET_UNAVAILABLE`, when the update is captured and before anything changes.
 - `diagnostics`, `lock`, `cutover` and `catalog` do not accept configurations that declare secrets, and neither does the public Go `core` package.
-- Saved prepared updates support stacks without mounts only.

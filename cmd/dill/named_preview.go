@@ -217,7 +217,9 @@ func runNamedPreviewInvocation(ctx context.Context, args []string, out io.Writer
 		return fail(2, "invalid_input", "CONFIG_INVALID")
 	}
 	if broker == nil {
-		if ctx, err = resolveSecretFiles(ctx, opts, cfg); err != nil {
+		if inv.Operation == "stop" || inv.Operation == "down" {
+			ctx = opts.filelessContext(ctx, cfg)
+		} else if ctx, err = resolveSecretFiles(ctx, opts, cfg); err != nil {
 			return fail(1, "failed", "SECRET_UNAVAILABLE")
 		}
 		state.ctx = ctx
