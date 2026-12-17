@@ -210,3 +210,83 @@ func TestLifecycleCodedRefusalsAreNotAdmitted(t *testing.T) {
 	wantUncoded(t, post(id, strings.Repeat("9", 32)))
 	check()
 }
+
+func TestRemoveCodedRefusalsAreNotAdmitted(t *testing.T) {
+	history, e := openDeploymentHistory(historyDirectory(t), operation.Digest("target"))
+	if e != nil {
+		t.Fatal(e)
+	}
+	defer history.dir.Close()
+	previous, id := strings.Repeat("1", 32), strings.Repeat("2", 32)
+	owned := []operation.ManagedResource{{Kind: "container", Name: "demo-web", ID: strings.Repeat("a", 64)}, {Kind: "network", Name: "demo", ID: strings.Repeat("b", 64)}}
+	history.reserve(deploymentRecord{deploymentStatus: deploymentStatus{RequestID: previous, Stack: "demo", State: "pending", Effects: "unknown"}, Mode: "create", StageID: previous, Manifest: strings.Repeat("a", 64)}, "")
+	if e = history.finish(deploymentStatus{RequestID: previous, Stack: "demo", State: "succeeded", Effects: "complete", OperationID: "op_" + previous}, owned); e != nil {
+		t.Fatal(e)
+	}
+	selection := "sha256:" + strings.Repeat("c", 64)
+	live := selection
+	resources := []preflight.Resource{}
+	for _, r := range owned {
+		resources = append(resources, preflight.Resource{Kind: r.Kind, Name: r.Name, Identity: r.ID, IdentityKind: "immutable-id", Presence: "present"})
+	}
+	var previewErr error
+	stageCalls, applies := 0, 0
+	failSecondStage := false
+	endpoint := &applyEndpoint{
+		previewEndpoint: previewEndpoint{stages: stageGate(func(_ context.Context, _, _ string, f func(string) error) error {
+			stageCalls++
+			if failSecondStage && stageCalls%2 == 0 {
+				return errors.New("synthetic stage failure")
+			}
+			return f("/retained/main.pkl")
+		})},
+		history: history, slot: make(chan struct{}, 1),
+		down: func(context.Context, string, string) (preflight.Result, error) {
+			return preflight.Result{Target: &preflight.Target{}, SelectionDigest: &live, Resources: resources}, previewErr
+		},
+		apply: func(_ context.Context, _, stack, _, request, _ string, _ operation.ManagedExpectation) (deploymentStatus, []operation.ManagedResource) {
+			applies++
+			return deploymentStatus{RequestID: request, Stack: stack, State: "succeeded", Effects: "complete", OperationID: "op_" + request}, nil
+		},
+	}
+	handler := authenticatedHTTPS(nil, nil, nil, endpoint, "monitor", "deployer", httpsDeployGrants{"remove": true})
+	post := func(stack, prior string) *httptest.ResponseRecorder {
+		body := fmt.Sprintf(`{"stack":%q,"selectionDigest":%q,"requestId":%q,"priorRequestId":%q,"confirm":"remove"}`, stack, selection, id, prior)
+		r := httptest.NewRequest("POST", "https://target/v1/deploy/remove", strings.NewReader(body))
+		r.Header.Set("Authorization", "Bearer deployer")
+		r.Header.Set("Content-Type", "application/json")
+		w := httptest.NewRecorder()
+		handler.ServeHTTP(w, r)
+		return w
+	}
+	check := func() {
+		t.Helper()
+		if _, exists := history.status(id); exists || applies != 0 {
+			t.Fatal("refusal recorded a row or reached the executor")
+		}
+	}
+	live = "sha256:" + strings.Repeat("d", 64)
+	wantRefusal(t, post("demo", previous), "STALE_REVIEW")
+	check()
+	live, previewErr = selection, errors.New("synthetic")
+	wantRefusal(t, post("demo", previous), "REVIEW_UNAVAILABLE")
+	check()
+	previewErr = nil
+	endpoint.slot <- struct{}{}
+	wantRefusal(t, post("demo", previous), "BUSY")
+	<-endpoint.slot
+	check()
+	// An unmanaged stack is not eligible for removal.
+	wantRefusal(t, post("other", previous), "NOT_ELIGIBLE")
+	check()
+	// A failure after the review passed is not provably pre-admission.
+	stageCalls, failSecondStage = 1, true
+	wantUncoded(t, post("demo", previous))
+	check()
+	failSecondStage = false
+	// An invalid prior request ID is rejected before the route and carries no code.
+	if w := post("demo", "bad"); w.Code != 400 || strings.Contains(w.Body.String(), "refused") {
+		t.Fatal(w.Code, w.Body.String())
+	}
+	check()
+}
