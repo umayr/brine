@@ -48,6 +48,7 @@ type Options struct {
 type Host struct {
 	state   *coordination.State
 	secrets secretfiles.Root
+	pkl     ValidateOptions
 }
 
 // Open checks the options and connects to the engine. It changes nothing on
@@ -76,7 +77,7 @@ func Open(ctx context.Context, options Options) (*Host, error) {
 	if err != nil {
 		return nil, journalError(err)
 	}
-	return &Host{state: state, secrets: secrets}, nil
+	return &Host{state: state, secrets: secrets, pkl: ValidateOptions{PklPath: options.PklPath, PklCacheDir: options.PklCacheDir}}, nil
 }
 
 // Close releases the state folder. It does not cancel operations: cancel their

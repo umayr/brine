@@ -4,8 +4,8 @@
 // happened after the caller, or this process, has gone away.
 //
 // The implementation is arriving in parts. [Open], [Host.Status], [Host.Fence],
-// [Host.Acknowledge], [Validate] and [Format] work; other operations return
-// [ErrNotImplemented].
+// [Host.Acknowledge], [Validate], [Format] and the secret file methods work;
+// other operations return [ErrNotImplemented].
 //
 // # Review, then apply
 //

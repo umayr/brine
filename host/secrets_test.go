@@ -107,3 +107,59 @@ func TestSecretWriteStatusRemove(t *testing.T) {
 	refusedWith(t, h.WriteSecret(cancelled, "app", grant, []byte("x")), host.ReasonCancelled)
 	status(host.SecretMissing, false, grant)
 }
+
+func TestSecretRequirements(t *testing.T) {
+	options := pklOptions(t)
+	ctx := context.Background()
+	dir := t.TempDir()
+	if err := os.Chmod(dir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	h, err := host.Open(ctx, host.Options{Engine: host.Docker, Socket: "unix:///run/none.sock", StateDir: dir, SecretsDir: "/run/dill/secrets", PklPath: options.PklPath, PklCacheDir: options.PklCacheDir})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer h.Close()
+	schema, err := filepath.Abs("../dill.pkl")
+	if err != nil {
+		t.Fatal(err)
+	}
+	amends := "amends \"" + schema + "\"\n"
+	const stack = `config {
+  name = "app"
+  engine = "docker"
+  secrets { new { name = "zz" }; new { name = "db" }; new { name = "unused" } }
+  services {
+    ["web"] {
+      image = "busybox"
+      secrets {
+        new { name = "zz"; target = "/run/secrets/zz" }
+        new { name = "db"; target = "/run/secrets/db"; uid = 10; gid = 11; mode = 288 }
+      }
+    }
+  }
+}`
+	conflict := strings.Replace(stack, "  services {\n", `  services {
+    ["other"] { image = "busybox"; secrets { new { name = "db"; target = "/run/secrets/db" } } }
+`, 1)
+	root := project(t, map[string]string{"main.pkl": amends + stack, "conflict.pkl": amends + conflict, "broken.pkl": amends + "config { name = 1 }"})
+	requirements := func(name, file string) ([]host.SecretGrant, error) {
+		entrypoint, err := filepath.Rel("/", filepath.Join(root, file))
+		if err != nil {
+			t.Fatal(err)
+		}
+		return h.SecretRequirements(ctx, name, host.Recipe{Root: "/", Entrypoint: entrypoint})
+	}
+	got, err := requirements("app", "main.pkl")
+	if err != nil || len(got) != 2 || got[0].Name != "db" || got[0].UID != 10 || got[0].GID != 11 || got[0].Mode != 0o440 || got[1].Name != "zz" {
+		t.Fatal(got, err)
+	}
+	_, err = requirements("another", "main.pkl")
+	refusedWith(t, err, host.ReasonInvalidRequest)
+	_, err = requirements("App", "main.pkl")
+	refusedWith(t, err, host.ReasonInvalidRequest)
+	_, err = requirements("app", "conflict.pkl")
+	refusedWith(t, err, host.ReasonInvalidConfig)
+	_, err = requirements("app", "broken.pkl")
+	refusedWith(t, err, host.ReasonEvaluationFailed)
+}

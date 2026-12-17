@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 
+	"github.com/umayr/dill/internal/config"
 	"github.com/umayr/dill/internal/secretfiles"
 )
 
@@ -69,9 +70,36 @@ func (h *Host) RemoveSecret(ctx context.Context, stack, name string) (removed bo
 }
 
 // SecretRequirements lists the files the services of a recipe need, sorted by
-// name. It refuses one name granted with different ownership or mode.
+// name. It takes no lock. It refuses one name granted with different ownership
+// or mode, with [ReasonInvalidConfig], and a recipe that names another stack.
 func (h *Host) SecretRequirements(ctx context.Context, stack string, recipe Recipe) ([]SecretGrant, error) {
-	return nil, ErrNotImplemented
+	invalid := &Error{Reason: ReasonInvalidRequest}
+	if _, err := h.secrets.Path(stack, "a"); err != nil {
+		return nil, invalid
+	}
+	evaluator, path, err := prepare(h.pkl, recipe)
+	if err != nil {
+		return nil, err
+	}
+	cfg, err := config.Load(config.WithConfinedEvaluation(ctx, evaluator), path)
+	if err != nil {
+		found, err := invalidity(ctx, err, recipe, evaluator)
+		if err != nil {
+			return nil, err
+		}
+		return nil, &Error{Reason: found.Reason, Detail: found.Detail, Diagnostics: found.Diagnostics}
+	}
+	if cfg.Name != "" && cfg.Name != stack {
+		return nil, &Error{Reason: ReasonInvalidRequest, Detail: "the recipe names another stack"}
+	}
+	grants := []SecretGrant{}
+	for _, need := range secretfiles.Requirements(cfg) {
+		if need.Conflict {
+			return nil, &Error{Reason: ReasonInvalidConfig, Detail: "secret " + need.Name + " is granted with different ownership or mode"}
+		}
+		grants = append(grants, SecretGrant{Name: need.Name, UID: need.Grant.UID, GID: need.Grant.GID, Mode: uint32(need.Grant.Mode)})
+	}
+	return grants, nil
 }
 
 // SecretStatus checks the file of each grant, in order. It evaluates nothing,

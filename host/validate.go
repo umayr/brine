@@ -92,6 +92,12 @@ func Validate(ctx context.Context, options ValidateOptions, recipe Recipe, entry
 		return Validation{Valid: true}, nil
 	}
 
+	return invalidity(ctx, err, recipe, evaluator)
+}
+
+// invalidity says why loading a recipe failed: an invalid recipe is a
+// Validation, and a check that could not run is an error.
+func invalidity(ctx context.Context, err error, recipe Recipe, evaluator *config.Confined) (Validation, error) {
 	values := knownValues(recipe.Variables, evaluator.Output)
 	var evaluation *config.EvaluatorError
 	var invalid *config.InvalidError
