@@ -95,7 +95,7 @@ config {
       image = "docker.io/library/busybox:1.36"
       restart = "no"
       command = List("sh", "-c", "sleep 2; exit %d")
-      healthCheck { test = new ShellTest { script = "false" }; interval = 300.s }
+      healthcheck { test = new ShellTest { script = "false" }; interval = 300.s; startPeriod = 300.s }
     }
   }
 }
@@ -110,8 +110,46 @@ config {
 			t.Fatalf("exit %d: up took %s:\n%s", exit, took, out)
 		}
 		want := fmt.Sprintf("exited with status %d", exit)
-		if err == nil || !strings.Contains(string(out), `service "once"`) || !strings.Contains(string(out), want) {
+		// The log line quotes the error, escaping the quotes around the name.
+		got := strings.ReplaceAll(string(out), `\"`, `"`)
+		if err == nil || !strings.Contains(got, `service "once"`) || !strings.Contains(got, want) {
 			t.Fatalf("exit %d: up = %v, want service and %q:\n%s", exit, err, want, out)
 		}
+	}
+}
+
+// A `completed` dependency that exits at once is read from its exit, never
+// from readiness.
+func TestDillCompletedDependencyExitsAtOnce(t *testing.T) {
+	env := integrationEnv(t)
+	root := repoRoot(t)
+	bin := dillBinary(t, root)
+	stack := fmt.Sprintf("dill-it-%s-prep-%d", env.engine, time.Now().UnixNano())
+	cfg := filepath.Join(t.TempDir(), "compose.pkl")
+	body := fmt.Sprintf(`amends "%s"
+config {
+  name = %q
+  engine = %q
+  services {
+    ["prep"] {
+      image = "docker.io/library/busybox:1.36"
+      restart = "no"
+      command = List("true")
+    }
+    ["app"] {
+      image = "docker.io/library/busybox:1.36"
+      command = List("sleep", "300")
+      dependsOn { new Dependency { service = "prep"; condition = "completed" } }
+    }
+  }
+}
+`, filepath.Join(root, "dill.pkl"), stack, env.engine)
+	if err := os.WriteFile(cfg, []byte(body), 0600); err != nil {
+		t.Fatal(err)
+	}
+	cleanupStack(t, bin, cfg, stack)
+	runDill(t, true, bin, "-f", cfg, "--timeout", testTimeout(), "up")
+	if state := containerState(t, env.engine, stack+"_app"); state != "running" {
+		t.Fatalf("app is %s", state)
 	}
 }

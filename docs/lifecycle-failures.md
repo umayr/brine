@@ -48,6 +48,9 @@ code 0 or a used-up retry limit. Run one-shot work as a job, or make its
 dependents wait on it with the `completed` condition. A container that exits
 after a readiness check has seen it running is not caught; a health check
 keeps it from counting as ready before then.
+`up` reads the exit of a service with a `completed` dependent instead of
+waiting for readiness. If it also has a `ready` or `healthy` dependent, it
+waits for readiness first and fails at once if the service exits before that.
 
 ## Job outcomes
 
