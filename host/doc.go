@@ -3,8 +3,9 @@
 // would change, applies exactly that, and keeps a journal that answers what
 // happened after the caller, or this process, has gone away.
 //
-// The implementation is arriving in parts. [Open], [Host.Status], [Host.Fence]
-// and [Host.Acknowledge] work; other operations return [ErrNotImplemented].
+// The implementation is arriving in parts. [Open], [Host.Status], [Host.Fence],
+// [Host.Acknowledge], [Validate] and [Format] work; other operations return
+// [ErrNotImplemented].
 //
 // # Review, then apply
 //
@@ -96,7 +97,8 @@
 // the evaluator. It is for people to read; only a [Reason] is meant to be
 // branched on. It can contain configuration values. Before it leaves this
 // package or reaches the journal, Dill removes every value it knows of each
-// variable, container environment entry and mounted secret file. The
+// variable, container environment entry and mounted secret file, except values
+// shorter than four bytes. The
 // implementation is to be tested with planted values. This cannot catch a value
 // that was encoded or cut before it was printed, so treat the text as
 // sensitive.
