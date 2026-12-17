@@ -24,7 +24,7 @@ type preflightFixture struct {
 
 func preflightFixtureRead(t *testing.T, name string) preflightFixture {
 	t.Helper()
-	b, e := os.ReadFile(filepath.Join("testdata/dill-0.23.0/preflight", name))
+	b, e := os.ReadFile(filepath.Join("testdata/dill-0.24.0/preflight", name))
 	if e != nil {
 		t.Fatal(e)
 	}
@@ -69,7 +69,7 @@ func preflightScope(m map[string]any, k string) map[string]any {
 }
 
 func TestPreflightGolden(t *testing.T) {
-	files, e := filepath.Glob("testdata/dill-0.23.0/preflight/preview-*.json")
+	files, e := filepath.Glob("testdata/dill-0.24.0/preflight/preview-*.json")
 	if e != nil || len(files) != 8 {
 		t.Fatal("fixture list")
 	}
@@ -136,7 +136,7 @@ func TestPreflightRequiredRejects(t *testing.T) {
 		"field_count_array_null_instead_empty":        func(m map[string]any) { m["errors"] = nil },
 	}
 	special := map[string]bool{"duplicate_json_key": true, "trailing_json": true, "oversized_bytes": true}
-	b, e := os.ReadFile("testdata/dill-0.23.0/preflight/negative-wire-cases.json")
+	b, e := os.ReadFile("testdata/dill-0.24.0/preflight/negative-wire-cases.json")
 	if e != nil {
 		t.Fatal(e)
 	}
@@ -433,7 +433,7 @@ func TestPreflightFailureCatalog(t *testing.T) {
 // Canonical commitment functions are TEST ONLY; consumers must not attempt to
 // recompute provider-private input, live facts or store scope from public rows.
 func TestPreflightFrozenProvenanceAndCanonicalVectors(t *testing.T) {
-	files, e := filepath.Glob("testdata/dill-0.23.0/preflight/*.json")
+	files, e := filepath.Glob("testdata/dill-0.24.0/preflight/*.json")
 	if e != nil || len(files) != 15 {
 		t.Fatal("corpus")
 	}
@@ -450,7 +450,7 @@ func TestPreflightFrozenProvenanceAndCanonicalVectors(t *testing.T) {
 	if hex.EncodeToString(h.Sum(nil)) != "37291da8284dbae80e118f740a356f00488232031a78feb658542594135363d6" {
 		t.Fatal("frozen corpus changed")
 	}
-	b, e := os.ReadFile("testdata/dill-0.23.0/preflight/canonical-vectors.json")
+	b, e := os.ReadFile("testdata/dill-0.24.0/preflight/canonical-vectors.json")
 	if e != nil {
 		t.Fatal(e)
 	}

@@ -34,7 +34,7 @@ it talks to the container engine directly for container and image views.
 - **Appearance settings**: browser-local theme, accent and table density, with live previews
   and reset under Settings → Appearance (`/settings`). The sibling Live Updates tab sets visible stack inventory polling (on by default, every 5 seconds; 5/10/30/60 seconds or manual).
 - **Central secret broker**: operator-provisioned Vault KV v2, Infisical and allowlisted files, reference-only Variables, native reviewed Plan and shared History. Requires explicit private state and a matching engine/executor view; see [setup](docs/broker-secrets.md) and [scoped qualification](docs/broker-runtime-qualification.md).
-- **Managed secrets**: bind a stack's Dill secrets to Vault or Infisical references; Brine writes the files before Plan, Deploy, Start and Restart. Needs a Dill release with `dill.secrets/1`, which is still pending. See [setup and limits](docs/secrets.md).
+- **Managed secrets**: bind a stack's Dill secrets to Vault or Infisical references; Brine writes the files before Plan, Deploy, Start and Restart. Needs Dill 0.24.0 or later, which the image bundles. See [setup and limits](docs/secrets.md).
 - **Auth**: owner and invited member sessions, CSRF protection, stack-scoped member roles, and bearer credentials for API clients.
 - **Engine alignment**: refuses lifecycle actions when a stack declares a different engine
   than the one Brine is connected to.
@@ -74,7 +74,7 @@ For operator-managed backups of private Brine state and an isolated restore dril
 
 - Go 1.26+ to build from source
 - Node.js 22+ and npm to build the web assets (`make build` does this for you)
-- A `dill` binary (the image bundles v0.23.0) on `PATH`, or pass `--dill /path/to/dill`.
+- A `dill` binary (the image bundles v0.24.0) on `PATH`, or pass `--dill /path/to/dill`.
   Older binaries that cannot accept explicit stack/engine/socket flags are
   rejected for lifecycle and validation; Brine does not retry against defaults.
 - Pkl (Dill can download it with checksum verification, or set `DILL_PKL_PATH`)
@@ -113,11 +113,11 @@ rather than a floating `latest` tag. A new Brine image updates its bundled
 Dill CLI, not the Dill agents installed on remote hosts. See the
 [remote compatibility note](docs/remote-agent-https.md) before upgrading an agent.
 
-Upgrading an agent to Dill v0.23.0 makes remote reviews opened before it stale:
+Upgrading an agent from before Dill v0.23.0 makes remote reviews opened before it stale:
 finish or discard them first. Downgrading needs a step too; see
 [agent upgrade and downgrade](docs/remote-agent-https.md#agent-upgrade-and-downgrade-dill-v0230).
 
-The image bundles Brine, Dill (v0.23.0), and Pkl (0.31.1). **Down** can remove containers, retain the existing stack network and report an error. **Teardown** also attempts image removal but retains existing networks and named volumes. Inspect the target before retrying; see the [cleanup recovery runbook](docs/control-plane-recovery.md#if-down-or-teardown-fails).
+The image bundles Brine, Dill (v0.24.0), and Pkl (0.31.1). **Down** can remove containers, retain the existing stack network and report an error. **Teardown** also attempts image removal but retains existing networks and named volumes. Inspect the target before retrying; see the [cleanup recovery runbook](docs/control-plane-recovery.md#if-down-or-teardown-fails).
 
 ```sh
 docker build -t brine .
@@ -143,7 +143,7 @@ docker run -d --name brine \
   brine --bind 0.0.0.0 --engine podman --engine-socket unix:///run/podman/podman.sock
 ```
 
-Build args: `DILL_VERSION` (default `0.23.0`), `PKL_VERSION` (default `0.31.1`),
+Build args: `DILL_VERSION` (default `0.24.0`), `PKL_VERSION` (default `0.31.1`),
 `VERSION` (binary version string).
 
 The container runs as root because it needs the Docker socket. Treat access to the

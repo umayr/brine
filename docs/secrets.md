@@ -3,10 +3,9 @@
 Brine can write the files that ordinary Dill deployments read as secrets. It
 implements the `dill.secrets/1` contract.
 
-> **Requires a Dill release with `dill.secrets/1`. That release is still
-> pending**, and the Dill bundled in the image does not have it. Until Brine
-> bundles one, stacks without bindings behave as before; binding a secret makes
-> that stack's operations fail closed.
+> **Requires Dill 0.24.0 or later**, which the Brine image bundles. Remote
+> hosts need an agent of that version too. With an older Dill, stacks without
+> bindings behave as before and a bound stack's operations fail closed.
 
 Stacks registered with the [central secret broker](broker-secrets.md) keep the
 broker path. Brine writes no files for them and refuses new bindings.
