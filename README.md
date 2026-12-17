@@ -486,6 +486,8 @@ Reference these in a service with `mounts`, for example `mounts { new VolumeMoun
 
 An image can declare `VOLUME` paths. Where the recipe mounts nothing over such a path, the engine gives each container an anonymous volume. When `dill up` replaces the container, it mounts the old one's anonymous volumes in the new one, at the same paths. `plan` lists them, and `up` prints each volume's name and path before it removes the old container.
 
+Docker says which volumes are anonymous from version 23 on. A volume made by an older Docker is not carried: the new container gets an empty one.
+
 This lasts only as long as a container holds the volume. `dill down` followed by `up` starts with empty volumes, as with Compose, and so does an `up` after the container was removed by hand. **Declare a volume for any data you care about.**
 
 If a container that carries such a volume fails to start or to become healthy, Dill stops it and keeps it instead of removing it, and the next `up` continues from it. Docker starts a stopped container with restart policy `always` again when its daemon restarts, so a kept one comes back then.

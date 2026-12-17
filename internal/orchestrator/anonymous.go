@@ -11,7 +11,9 @@ import (
 )
 
 // CarriedVolumesLabel marks a container holding the data of the container it
-// replaced. No cleanup removes such a container.
+// replaced. An engine that creates one does not remove it if it fails to
+// start, and up's teardown keeps it too. The label is there for people: nothing
+// reads it.
 const CarriedVolumesLabel = config.SystemLabelPrefix + "carried-volumes"
 
 // ErrVolumesUnread refuses to replace a container whose volumes the engine did
