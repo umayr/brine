@@ -148,7 +148,14 @@ exit 2
 				t.Fatal("unauthorized request reached producer")
 			}
 			w = request(true)
-			if row.producer == "dill" {
+			operationBacked := strings.HasSuffix(row.path, "/start") || strings.HasSuffix(row.path, "/restart") || strings.HasSuffix(row.path, "/teardown")
+			if row.producer == "dill" && operationBacked {
+				// The operation contract has one terminal document. Free text on
+				// either stream is never forwarded, and unusable output is unknown.
+				if !strings.Contains(w.Body.String(), "no valid operation result") || strings.Contains(w.Body.String(), "synthetic-deployment") {
+					t.Fatalf("operation output was not refused as unknown without Dill text: status=%d %q", w.Code, w.Body.String())
+				}
+			} else if row.producer == "dill" {
 				if !strings.Contains(w.Body.String(), "synthetic-deployment-dill-stdout") || !strings.Contains(w.Body.String(), "synthetic-deployment-dill-stderr") {
 					t.Fatalf("authenticated Dill diagnostics not exercised: status=%d", w.Code)
 				}

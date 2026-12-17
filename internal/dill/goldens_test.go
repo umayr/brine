@@ -117,9 +117,9 @@ func TestGoldenPreflightContract(t *testing.T) {
 	}
 }
 
-// Brine has no dill.operation/1 decoder. Every Dill output decoder here must
-// refuse those results, including the successful ones and a future version.
-func TestGoldenOperationResultsRefused(t *testing.T) {
+// Operation results are not any other Dill output. Every other decoder here
+// must refuse them, including the successful ones and a future version.
+func TestGoldenOperationResultsRefusedByOtherDecoders(t *testing.T) {
 	type input struct {
 		body []byte
 		exit int

@@ -213,8 +213,14 @@ func buildAttention(in attentionInput) []attentionItem {
 		switch r.State {
 		case localattempts.ReturnedError:
 			item.Sev, item.Kind, item.Reason = attentionErr, capitalize(r.Input.Action)+" returned an error", "The attempt returned an error. Effects may be partial; inspect the target before retrying."
+			if r.Operation != nil {
+				item.Reason = r.Operation.Summary(r.State) + " Inspect the target before retrying."
+			}
 		case localattempts.Unknown:
 			item.Sev, item.Kind, item.Reason = attentionUnknown, capitalize(r.Input.Action)+" outcome unknown", "No terminal outcome was recorded. Inspect the target before retrying."
+			if r.Operation != nil {
+				item.Reason = r.Operation.Summary(r.State) + " Inspect the target before retrying."
+			}
 		case localattempts.Pending:
 			if in.Now.Sub(r.StartedAt) <= in.PendingAfter {
 				continue // plausibly still running

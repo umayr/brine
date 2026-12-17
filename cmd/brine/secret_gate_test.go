@@ -9,6 +9,7 @@ import (
 	"testing"
 
 	"github.com/umayr/brine/internal/dill"
+	"github.com/umayr/brine/internal/dill/dilltest"
 	"github.com/umayr/brine/internal/engine"
 	"github.com/umayr/brine/internal/secretbindings"
 	"github.com/umayr/brine/internal/store"
@@ -66,7 +67,7 @@ func fakeGateRunner(t *testing.T, st store.StackStore) (*dill.Runner, string) {
 	t.Helper()
 	dir := t.TempDir()
 	marker, binary := filepath.Join(dir, "calls"), filepath.Join(dir, "dill")
-	script := "#!/bin/sh\nprintf '%s\\n' \"$*\" >> '" + marker + "'\necho '{\"valid\":true}'\n"
+	script := "#!/bin/sh\nprintf '%s\\n' \"$*\" >> '" + marker + "'\n" + dilltest.Operation + "\nif [ \"$1\" = operation ]; then op_result succeeded complete; exit 0; fi\necho '{\"valid\":true}'\n"
 	if err := os.WriteFile(binary, []byte(script), 0700); err != nil {
 		t.Fatal(err)
 	}

@@ -10,13 +10,15 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/umayr/brine/internal/dill/dilltest"
 )
 
 func TestLifecycleUsesTrustedStackAndConfiguredEndpoint(t *testing.T) {
 	dir := t.TempDir()
 	bin := filepath.Join(dir, "dill")
 	log := filepath.Join(dir, "calls")
-	script := "#!/bin/sh\nprintf '%s\\n' \"$*\" >> '" + log + "'\ncase \" $* \" in *\" -p alias --engine docker --engine-socket /synthetic/target.sock \"*) exit 0;; esac\nexit 1\n"
+	script := "#!/bin/sh\nprintf '%s\\n' \"$*\" >> '" + log + "'\n" + dilltest.Operation + "\ncase \" $* \" in *\" -p alias --engine docker --engine-socket /synthetic/target.sock \"*) [ \"$1\" = operation ] && op_result succeeded complete; exit 0;; esac\nexit 1\n"
 	if err := os.WriteFile(bin, []byte(script), 0700); err != nil {
 		t.Fatal(err)
 	}

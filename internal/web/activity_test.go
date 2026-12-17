@@ -688,6 +688,30 @@ func TestActivityHiddenWithoutSignIn(t *testing.T) {
 	}
 }
 
+func TestActivityAttemptShowsReportedOperationEvidence(t *testing.T) {
+	id := "op_0123456789abcdef0123456789abcdef"
+	row := attemptRow("a", hexOf("1", 32), "deploy", "admin", localattempts.ReturnedError, time.Hour)
+	row.Record.Operation = &localattempts.Operation{ID: id, Outcome: "failed", Effects: "partial"}
+	got := attemptRecords([]stackAttempt{row}, activityNow, 15*time.Minute)[0]
+	if got.Outcome != outFailed || !strings.Contains(got.Note, "some changes were applied") {
+		t.Errorf("partial effects not stated: %q %q", got.Outcome, got.Note)
+	}
+	fields := map[string]string{}
+	for _, f := range got.Fields {
+		fields[f.Label] = f.Value
+	}
+	if fields["Dill outcome"] != "failed" || fields["Dill effects"] != "partial" || fields["Dill operation ID"] != id {
+		t.Errorf("reported values not kept verbatim: %v", fields)
+	}
+	// An attempt without a result carries no Dill fields.
+	plain := attemptRecords([]stackAttempt{attemptRow("a", hexOf("2", 32), "deploy", "admin", localattempts.ReturnedOK, time.Hour)}, activityNow, 15*time.Minute)[0]
+	for _, f := range plain.Fields {
+		if strings.HasPrefix(f.Label, "Dill ") {
+			t.Errorf("unexpected %q", f.Label)
+		}
+	}
+}
+
 func TestActivityRefusedManualRequestIsNotUnknown(t *testing.T) {
 	rows := []store.ManualDeploymentIntent{{Host: "alpha", Stack: "s1", Mode: "stop", Request: hexOf("1", 16), Journal: hexOf("2", 16), Resolved: true, Refusal: "STALE_REVIEW"}}
 	got := manualRecords(rows, true)

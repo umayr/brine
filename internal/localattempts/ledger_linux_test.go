@@ -251,3 +251,100 @@ func TestListAllReturnsEveryRecordNewestFirst(t *testing.T) {
 		t.Fatalf("ListAll = %+v, %v", all, e)
 	}
 }
+
+func TestOperationEvidenceIsAdditiveAndValidated(t *testing.T) {
+	p := testDir(t)
+	if e := Initialize(p); e != nil {
+		t.Fatal(e)
+	}
+	s, e := Open(p)
+	if e != nil {
+		t.Fatal(e)
+	}
+	now := time.Now().UTC()
+	plain, _ := s.Begin(input(now), now)
+	withOp, _ := s.Begin(input(now), now)
+	bad, _ := s.Begin(input(now), now)
+	for name, op := range map[string]*Operation{
+		"bad id":                {ID: "op_1", Outcome: "succeeded", Effects: "complete"},
+		"bad outcome":           {Outcome: "ok", Effects: "complete"},
+		"bad effects":           {Outcome: "failed", Effects: "mostly"},
+		"unknown needs unknown": {Outcome: "unknown", Effects: "none"},
+		"id with uppercase":     {ID: "op_0123456789ABCDEF0123456789abcdef", Outcome: "failed", Effects: "none"},
+	} {
+		if e = s.FinishOperation(bad, ReturnedError, now.Add(time.Second), op); e == nil {
+			t.Fatal(name, "accepted")
+		}
+	}
+	id := "op_0123456789abcdef0123456789abcdef"
+	if e = s.FinishOperation(withOp, ReturnedError, now.Add(time.Second), &Operation{ID: id, Outcome: "failed", Effects: "partial"}); e != nil {
+		t.Fatal(e)
+	}
+	if e = s.Finish(plain, ReturnedOK, now.Add(time.Second)); e != nil {
+		t.Fatal(e)
+	}
+	// Dill returned nothing usable: no ID, unknown outcome and effects.
+	if e = s.FinishOperation(bad, Unknown, now.Add(time.Second), &Operation{Outcome: "unknown", Effects: "unknown"}); e != nil {
+		t.Fatal(e)
+	}
+	s.Close()
+	s, e = Open(p)
+	if e != nil {
+		t.Fatal(e)
+	}
+	defer s.Close()
+	rs, e := s.List("stack", now)
+	if e != nil || len(rs) != 3 {
+		t.Fatal(rs, e)
+	}
+	byID := map[string]Record{}
+	for _, r := range rs {
+		byID[r.ID] = r
+	}
+	if byID[plain].Operation != nil || byID[withOp].Operation == nil || byID[withOp].Operation.ID != id || byID[withOp].Operation.Effects != "partial" || byID[bad].Operation == nil || byID[bad].Operation.ID != "" {
+		t.Fatalf("operation evidence: %+v", byID)
+	}
+	raw, e := os.ReadFile(filepath.Join(p, dataFile))
+	if e != nil || strings.Count(string(raw), `"operation"`) != 2 {
+		t.Fatalf("only attempts with a result carry the optional field: %v", e)
+	}
+}
+
+func TestOperationMustMatchTheRecordedState(t *testing.T) {
+	p := testDir(t)
+	if e := Initialize(p); e != nil {
+		t.Fatal(e)
+	}
+	s, e := Open(p)
+	if e != nil {
+		t.Fatal(e)
+	}
+	defer s.Close()
+	now := time.Now().UTC()
+	for name, c := range map[string]struct {
+		state State
+		op    Operation
+		ok    bool
+	}{
+		"ok with a failure":            {ReturnedOK, Operation{Outcome: "failed", Effects: "none"}, false},
+		"ok with partial effects":      {ReturnedOK, Operation{Outcome: "succeeded", Effects: "partial"}, false},
+		"ok with a clean success":      {ReturnedOK, Operation{Outcome: "succeeded", Effects: "complete"}, true},
+		"error with a success":         {ReturnedError, Operation{Outcome: "succeeded", Effects: "complete"}, false},
+		"error with unknown":           {ReturnedError, Operation{Outcome: "failed", Effects: "unknown"}, false},
+		"error with partial":           {ReturnedError, Operation{Outcome: "failed", Effects: "partial"}, true},
+		"unknown with a contradiction": {Unknown, Operation{Outcome: "succeeded", Effects: "complete"}, true},
+	} {
+		id, e := s.Begin(input(now), now)
+		if e != nil {
+			t.Fatal(e)
+		}
+		op := c.op
+		if e = s.FinishOperation(id, c.state, now.Add(time.Second), &op); (e == nil) != c.ok {
+			t.Errorf("%s: %v", name, e)
+		}
+		if e != nil {
+			// Leave the record pending for a later state; it is not reused.
+			continue
+		}
+	}
+}

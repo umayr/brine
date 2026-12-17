@@ -16,6 +16,7 @@ import (
 
 	"github.com/go-chi/chi/v5"
 	"github.com/umayr/brine/internal/agent"
+	"github.com/umayr/brine/internal/dill"
 	"github.com/umayr/brine/internal/engine"
 	gitpkg "github.com/umayr/brine/internal/git"
 	"github.com/umayr/brine/internal/httpx"
@@ -700,6 +701,13 @@ func (h *stackHandler) gitPush(w http.ResponseWriter, r *http.Request) {
 }
 
 func writeActionStatus(w http.ResponseWriter, action string, err error) {
+	// An operation whose outcome or effects Dill could not establish ends with
+	// neither terminal marker, so the browser reports it as unknown, not failed.
+	var operationErr *dill.OperationError
+	if errors.As(err, &operationErr) && errors.Is(err, dill.ErrProcessUnknown) {
+		fmt.Fprintf(w, "\n[brine:unknown] %s outcome unknown: %s\n", action, err)
+		return
+	}
 	if err != nil {
 		fmt.Fprintf(w, "\n[brine:error] %s failed: %s\n", action, err)
 		return

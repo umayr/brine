@@ -75,3 +75,55 @@ func TestDeriveDeployedFlags(t *testing.T) {
 		t.Fatalf("an older failure is not the last deploy: %+v", got)
 	}
 }
+
+func TestDeployedUsesReportedEffects(t *testing.T) {
+	now := time.Now()
+	deploy := func(state State, op *Operation) Record {
+		return Record{Input: Input{Action: "deploy", SourceRevision: strings.Repeat("a", 64)}, State: state, StartedAt: now, FinishedAt: now, Operation: op}
+	}
+	prior := deploy(ReturnedOK, &Operation{Outcome: "succeeded", Effects: "complete"})
+	prior.Input.SourceRevision = strings.Repeat("b", 64)
+	// A failure before any change keeps the earlier marker; one after a partial
+	// change does not, because the target no longer matches it.
+	got := DeriveDeployed([]Record{deploy(ReturnedError, &Operation{Outcome: "failed", Effects: "none"}), prior}, now, time.Hour)
+	if got.State != DeployedRevision || got.Revision != prior.Input.SourceRevision || !got.LastFailed {
+		t.Fatalf("failed before changes: %+v", got)
+	}
+	got = DeriveDeployed([]Record{deploy(ReturnedError, &Operation{Outcome: "failed", Effects: "partial"}), prior}, now, time.Hour)
+	if got.State != DeployedUnknown {
+		t.Fatalf("failed after partial changes: %+v", got)
+	}
+	for _, op := range []*Operation{{Outcome: "failed", Effects: "complete"}, {Outcome: "cancelled", Effects: "complete"}, {Outcome: "cancelled", Effects: "partial"}} {
+		got = DeriveDeployed([]Record{deploy(ReturnedError, op), prior}, now, time.Hour)
+		if got.State != DeployedUnknown {
+			t.Fatalf("%s with effects %s kept the marker: %+v", op.Outcome, op.Effects, got)
+		}
+	}
+	got = DeriveDeployed([]Record{deploy(ReturnedError, &Operation{Outcome: "cancelled", Effects: "none"}), prior}, now, time.Hour)
+	if got.State != DeployedRevision {
+		t.Fatalf("cancelled before changes: %+v", got)
+	}
+	// A success that was not recorded as clean never advances the marker.
+	got = DeriveDeployed([]Record{deploy(ReturnedOK, &Operation{Outcome: "succeeded", Effects: "partial"}), prior}, now, time.Hour)
+	if got.State != DeployedUnknown {
+		t.Fatalf("contradictory success: %+v", got)
+	}
+	got = DeriveDeployed([]Record{deploy(ReturnedOK, &Operation{Outcome: "succeeded", Effects: "none"}), prior}, now, time.Hour)
+	if got.State != DeployedRevision || got.Revision != strings.Repeat("a", 64) {
+		t.Fatalf("clean success: %+v", got)
+	}
+}
+
+func TestOperationSummaryNamesAContradiction(t *testing.T) {
+	op := &Operation{Outcome: "succeeded", Effects: "complete"}
+	if got := op.Summary(ReturnedOK); !strings.Contains(got, "every attempted change") {
+		t.Errorf("clean success: %q", got)
+	}
+	got := op.Summary(Unknown)
+	if !strings.Contains(got, "contradicts it") || !strings.Contains(got, "unknown") || strings.Contains(got, "every attempted change") {
+		t.Errorf("contradicted success: %q", got)
+	}
+	if got := (&Operation{Outcome: "unknown", Effects: "unknown"}).Summary(Unknown); strings.Contains(got, "contradicts") {
+		t.Errorf("a reported unknown is not a contradiction: %q", got)
+	}
+}

@@ -16,15 +16,21 @@ import (
 	"github.com/go-chi/chi/v5"
 	"github.com/umayr/brine/internal/agent"
 	"github.com/umayr/brine/internal/dill"
+	"github.com/umayr/brine/internal/dill/dilltest"
 	"github.com/umayr/brine/internal/httpx"
 )
 
 func TestStackActionsPreserveExplicitOptions(t *testing.T) {
 	bin := filepath.Join(t.TempDir(), "fake-dill")
-	const script = `#!/bin/sh
+	script := "#!/bin/sh\n" + dilltest.Operation + `
+if [ "$1" = operation ]; then
+    case "$*" in
+        'operation teardown '*' --yes') op_result succeeded complete; exit 0;;
+        *) op_result invalid_input none; exit 2;;
+    esac
+fi
 shift 8
 case "$*" in
-    'teardown --yes') echo 'synthetic confirmed teardown';;
     'down') echo 'synthetic down'; exit 1;;
     *) exit 2;;
 esac
@@ -42,7 +48,7 @@ esac
 		method, path, body, marker string
 		status                     int
 	}{
-		{http.MethodPost, "/api/stacks/demo/teardown", `{"confirm":"demo"}`, "synthetic confirmed teardown", http.StatusOK},
+		{http.MethodPost, "/api/stacks/demo/teardown", `{"confirm":"demo"}`, "teardown: outcome succeeded, effects complete", http.StatusOK},
 		{http.MethodDelete, "/api/stacks/demo", `{"remove_containers":true}`, "synthetic down", http.StatusBadGateway},
 	} {
 		w := &deadlineRecorder{httptest.NewRecorder()}
@@ -55,7 +61,7 @@ esac
 	w := &deadlineRecorder{httptest.NewRecorder()}
 	router.ServeHTTP(w, httptest.NewRequest(http.MethodPost, "/api/stacks/demo/teardown", strings.NewReader(`{"confirm":"demo"}`)))
 	body := w.Body.String()
-	if !strings.Contains(body, "unprotected stack state; no operation started") || strings.Contains(body, "synthetic confirmed teardown") || strings.Contains(body, "synthetic-private-protection-state") {
+	if !strings.Contains(body, "unprotected stack state; no operation started") || strings.Contains(body, "outcome succeeded") || strings.Contains(body, "synthetic-private-protection-state") {
 		t.Fatal("confirmation bypassed or disclosed protection state")
 	}
 }

@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"crypto/sha256"
 	"fmt"
 	"io"
 	"net"
@@ -71,6 +72,16 @@ func TestTargetDillHelper(t *testing.T) {
 	res, err := (&http.Client{Transport: tr, Timeout: 5 * time.Second}).Do(req)
 	if err != nil {
 		os.Exit(2)
+	}
+	if len(args) > 2 && args[1] == "operation" {
+		// The operation contract answers with one result document, not the engine reply.
+		_ = res.Body.Close()
+		if res.StatusCode != 200 {
+			os.Exit(2)
+		}
+		sum := sha256.Sum256([]byte("unix://" + socket))
+		fmt.Printf(`{"version":"dill.operation/1","operationId":"op_0123456789abcdef0123456789abcdef","operation":%q,"target":{"engine":%q,"endpointDigest":"sha256:%x"},"stack":%q,"outcome":"succeeded","effects":"complete","changesDetected":false,"resources":[],"resourcesTruncated":false,"errors":[]}`+"\n", args[2], kind, sum, stack)
+		os.Exit(0)
 	}
 	_, _ = io.Copy(os.Stdout, res.Body)
 	_ = res.Body.Close()
