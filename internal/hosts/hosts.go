@@ -22,6 +22,9 @@ var (
 type Host struct {
 	ID   string
 	Name string
+	// PairedAt is when the host first connected. A host exists only from then
+	// on, so there is no host that never connected.
+	PairedAt time.Time
 
 	Connected bool
 	// ConnectedAt is when the current connection began, or zero.

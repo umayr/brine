@@ -197,7 +197,7 @@ func TestPairCallAndReconnect(t *testing.T) {
 			m2 := openManager(t, dir)
 			server.set(m2)
 			eventually(t, "the host is back", described(m2, "media"))
-			if got := m2.List(); len(got) != 1 || got[0].ID != id {
+			if got := m2.List(); len(got) != 1 || got[0].ID != id || got[0].PairedAt.IsZero() {
 				t.Fatalf("hosts after a restart: %+v", got)
 			}
 

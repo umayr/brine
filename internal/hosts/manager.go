@@ -147,7 +147,7 @@ func (m *Manager) save(hosts []savedHost) error {
 
 func (m *Manager) host(saved savedHost) Host {
 	host := m.status[saved.ID]
-	host.ID, host.Name = saved.ID, saved.Name
+	host.ID, host.Name, host.PairedAt = saved.ID, saved.Name, saved.PairedAt
 	_, host.Connected = m.live[saved.ID]
 	return host
 }
