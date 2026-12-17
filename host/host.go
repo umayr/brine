@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/umayr/dill/internal/coordination"
+	"github.com/umayr/dill/internal/secretfiles"
 )
 
 // ErrNotImplemented is returned by operations this version does not have yet.
@@ -44,7 +45,11 @@ type Options struct {
 }
 
 // Host runs operations against one engine. It is safe for concurrent use.
-type Host struct{ state *coordination.State }
+type Host struct {
+	state   *coordination.State
+	secrets secretfiles.Root
+	pkl     ValidateOptions
+}
 
 // Open checks the options and connects to the engine. It changes nothing on
 // the engine. The caller must call [Host.Close].
@@ -64,11 +69,15 @@ func Open(ctx context.Context, options Options) (*Host, error) {
 	// Opening waits briefly for another process that is creating the folder.
 	ctx, cancel := context.WithTimeout(ctx, 10*time.Second)
 	defer cancel()
+	secrets, err := secretfiles.NewRoot(options.SecretsDir)
+	if err != nil {
+		return nil, &Error{Reason: ReasonInvalidRequest}
+	}
 	state, err := coordination.Open(ctx, options.StateDir)
 	if err != nil {
 		return nil, journalError(err)
 	}
-	return &Host{state}, nil
+	return &Host{state: state, secrets: secrets, pkl: ValidateOptions{PklPath: options.PklPath, PklCacheDir: options.PklCacheDir}}, nil
 }
 
 // Close releases the state folder. It does not cancel operations: cancel their
