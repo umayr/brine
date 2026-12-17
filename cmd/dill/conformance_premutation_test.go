@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"os"
 	"strings"
 	"testing"
 	"time"
@@ -116,6 +117,36 @@ func TestConformanceUpFailureBeforeMutation(t *testing.T) {
 			}
 		})
 	}
+}
+
+// The client may not share a filesystem with the engine, so a bind source it
+// cannot see is neither refused nor rewritten: it is the engine's to check.
+func TestUpLeavesBindSourcesToTheEngine(t *testing.T) {
+	const source = "/mnt/dill-only-on-the-engine-host"
+	if _, err := os.Lstat(source); !os.IsNotExist(err) {
+		t.Fatalf("fixture path must not exist here: %v", err)
+	}
+	mount := `{"type":"bind","source":"` + source + `","target":"/data"}`
+	for _, engine := range []string{"docker", "podman"} {
+		t.Run(engine, func(t *testing.T) {
+			e := &startedMountsEngine{fakeEngine: newFakeEngine()}
+			cfg := &config.DillConfig{Name: "test", Engine: engine, Services: map[string]*config.Service{"app": {Image: "app", PullPolicy: "never", Mounts: []json.RawMessage{json.RawMessage(mount)}}}}
+			err := runUpConfig(context.Background(), commandOptions{Quiet: true, Timeout: time.Second}, cfg, nil, false, "", func(context.Context, *config.DillConfig) (orchestrator.Engine, error) { return e, nil })
+			if err != nil || len(e.mounts) != 1 || string(e.mounts[0]) != mount {
+				t.Fatalf("error=%v mounts=%s", err, e.mounts)
+			}
+		})
+	}
+}
+
+type startedMountsEngine struct {
+	*fakeEngine
+	mounts []json.RawMessage
+}
+
+func (e *startedMountsEngine) StartService(_ context.Context, _ string, svc *config.Service, _ string) (string, error) {
+	e.mounts = svc.Mounts
+	return "id", nil
 }
 
 func ownedPreMutationOrphan() *orchestrator.LiveConfig {

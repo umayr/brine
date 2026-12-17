@@ -76,13 +76,14 @@ type Source interface {
 	InspectVolume(context.Context, string) (*orchestrator.VolumeInfo, error)
 	InspectNetwork(context.Context, string) (*orchestrator.NetworkInfo, error)
 	ListPublishedPorts(context.Context) ([]orchestrator.PublishedPort, error)
+	ListComposeContainers(context.Context, string) ([]orchestrator.ProjectContainer, error)
 }
 
 // Options tune the report.
 type Options struct {
 	// ComposeProject is the Compose project the stack was deployed under. When
-	// set, Compose volumes <project>_<key> that the configuration would not
-	// reference are reported.
+	// set, the project's remaining containers and the Compose volumes
+	// <project>_<key> that the configuration would not reference are reported.
 	ComposeProject string
 }
 
@@ -105,6 +106,9 @@ func Build(ctx context.Context, cfg *config.DillConfig, stack string, src Source
 	sort.Strings(names)
 
 	if err := b.containers(ctx, cfg, stack, names, src); err != nil {
+		return nil, err
+	}
+	if err := b.project(ctx, src, opts); err != nil {
 		return nil, err
 	}
 	if err := b.volumes(ctx, cfg, stack, names, src, opts); err != nil {
@@ -149,6 +153,42 @@ func (b *builder) containers(ctx context.Context, cfg *config.DillConfig, stack 
 		b.add(KindForeignContainer, cn, StatusAction,
 			fmt.Sprintf("service %s: a container that is neither managed by this stack nor labelled by Compose occupies the name", name),
 			fmt.Sprintf("foreign container occupies the name %s; verify its owner, then remove it or choose another containerName", cn))
+	}
+	return nil
+}
+
+// project reports the Compose project's containers that do not hold a name
+// Dill wants. Compose's default names never collide with Dill's, so without
+// this a running service with no published port, such as a database writing to
+// a pinned volume, would go unnoticed.
+func (b *builder) project(ctx context.Context, src Source, opts Options) error {
+	if opts.ComposeProject == "" {
+		return nil
+	}
+	live, err := src.ListComposeContainers(ctx, opts.ComposeProject)
+	if err != nil {
+		return fmt.Errorf("listing Compose project containers: %w", err)
+	}
+	reported := map[string]bool{}
+	for _, it := range b.items {
+		if it.Kind == KindComposeContainer {
+			reported[it.Resource] = true
+		}
+	}
+	for _, c := range live {
+		if reported[c.Name] {
+			continue
+		}
+		who := fmt.Sprintf("project %s, service %s", opts.ComposeProject, c.Service)
+		if c.Active {
+			b.add(KindComposeContainer, c.Name, StatusAction,
+				fmt.Sprintf("a Compose container is still running (%s)", who),
+				fmt.Sprintf("stop and remove the Compose container %s (%s) during the cutover window; it may be using the same data", c.Name, who))
+			continue
+		}
+		b.add(KindComposeContainer, c.Name, StatusInfo,
+			fmt.Sprintf("a stopped Compose container remains (%s)", who),
+			fmt.Sprintf("remove %s so that it cannot be started again beside the Dill stack", c.Name))
 	}
 	return nil
 }

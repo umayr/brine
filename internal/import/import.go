@@ -365,8 +365,11 @@ func parseService(n *yaml.Node, declarations map[string]config.VolumeDeclaration
 	if s.networks, err = parseServiceNetworks(m["networks"], networks); err != nil {
 		return s, err
 	}
-	if m["hostname"] != nil && s.networkOwner != "" {
-		return s, problem(m["hostname"], "hostname cannot be combined with a service network_mode")
+	// The engine refuses these on a container that joins another's namespace.
+	for _, key := range []string{"hostname", "extra_hosts"} {
+		if m[key] != nil && s.networkOwner != "" {
+			return s, problem(m[key], key+" cannot be combined with a service network_mode")
+		}
 	}
 	s.fields, err = parseServiceFields(m)
 	if err != nil {

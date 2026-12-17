@@ -298,6 +298,21 @@ config {
 	// Control: without a fault the same pending change does mutate.
 	before := engineSnapshot(t, env.engine)
 	write(preflightConfig(root, env.engine, stack, "always", preflightCase{}))
+	// The read-only commands report it without pulling the new image or
+	// creating anything. plan exits 1 for drift.
+	for _, readOnly := range []struct {
+		exit int
+		args []string
+	}{{0, []string{"validate"}}, {1, []string{"plan", "--prune"}}, {0, []string{"diff"}}, {0, []string{"up", "--dry-run", "--prune"}}} {
+		cmd := exec.Command(bin, append([]string{"-f", cfg, "--timeout", testTimeout()}, readOnly.args...)...)
+		out, err := cmd.CombinedOutput()
+		if cmd.ProcessState == nil || cmd.ProcessState.ExitCode() != readOnly.exit {
+			t.Fatalf("dill %v: want exit %d, got %v:\n%s", readOnly.args, readOnly.exit, err, out)
+		}
+		if after := engineSnapshot(t, env.engine); after != before {
+			t.Fatalf("dill %v changed the engine\nbefore:\n%s\nafter:\n%s", readOnly.args, before, after)
+		}
+	}
 	runDill(t, true, bin, "-f", cfg, "--timeout", testTimeout(), "up", "--prune")
 	if engineSnapshot(t, env.engine) == before {
 		t.Fatal("the fault-free change mutated nothing, so the cases above prove nothing")

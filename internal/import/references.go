@@ -45,6 +45,11 @@ func checkReferences(services map[string]service) error {
 		if cfg.RequiresPrivilege() {
 			return problem(s.modeNode, "network_mode service: owner is privileged; Dill does not share its namespace")
 		}
+		var consumer config.Service
+		s.fields.apply(&consumer)
+		if consumer.RequiresPrivilege() {
+			return problem(s.modeNode, "network_mode service: a privileged service or one with dangerous cap_add cannot share a namespace in Dill")
+		}
 		for _, e := range s.deps {
 			if e.service == s.networkOwner && (e.policy.Optional || e.condition == config.Completed) {
 				return problem(e.node, "a service sharing the owner's network namespace needs a running, required prerequisite")

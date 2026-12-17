@@ -24,7 +24,9 @@ stays in the existing volumes.
    with an empty one. `driver`, `driver_opts` and `labels` cannot be set on an
    external volume; they are dropped and the comment above the declaration says
    so. The names come from Compose's naming rule, not from the engine, so confirm
-   them in the next step. Review the file and select the engine and stack name.
+   them in the next step. Review the file and select the engine and stack name:
+   the file names no engine, and Dill uses Podman unless you set `config.engine`
+   or pass `--engine docker`.
 
 2. **Report.** Run the report against the engine that hosts the stack:
 
@@ -34,7 +36,10 @@ stays in the existing volumes.
    ```
 
    Accepts the usual `-f`, `-p/--project-name`, `--engine`, `--engine-socket`
-   and `--env-file` flags. Repeat it until it ends with `Ready for cutover`.
+   and `--env-file` flags. Always pass `--compose-project`: without it the report
+   does not list the Compose containers that hold neither a wanted name nor a
+   wanted port. Before the window it reports the running stack as actions; inside
+   the window, repeat it until it ends with `Ready for cutover`.
 
 3. **Back up** the volumes and bind-mounted paths. Dill does not back up data.
 
@@ -45,10 +50,12 @@ stays in the existing volumes.
 5. **Deploy.** Run `dill plan`, then `dill up`, and verify the application and
    its data.
 
-6. **Rollback.** Redeploy the Compose stack from its owner. The volumes were
-   never modified or removed (Dill retains external volumes), so the Compose
-   containers find their data. Remove the Dill containers first with `dill down`
-   if they hold ports the Compose stack needs.
+6. **Rollback.** Remove the Dill containers with `dill down`, so that two stacks
+   never write to the same data, then redeploy the Compose stack from its owner.
+   Dill never modifies or removes an external volume, so the Compose containers
+   find their data, including what was written while Dill ran. `dill down` keeps
+   the stack network and exits non-zero saying so; this does not block the
+   rollback, and you can remove the network after checking it.
 
 ## Run a parallel copy before cutover
 
@@ -56,17 +63,17 @@ A second Dill instance of the same stack can run beside the live one. For local 
 
 1. **Use a different project name.** Pass `-p copy` (or `--project-name`) on every command, including `down`. Resources are named `<project>_...` and labelled with it.
 2. **Use different host ports.** Edit the copy's `published` ports (the importer rejects `$` in ports, but the Pkl accepts `read("env:PORT").toInt()`), or publish nothing.
-3. **Do not share storage by accident.** Run the copy without `--pin-volumes`: a pinned external volume is the live data, and both stacks would write to it. A managed volume is created empty as `<project>_<key>`; restore a backup into it if needed.
+3. **Do not share storage by accident.** Run the copy without `--pin-volumes`: a pinned external volume is the live data, and both stacks would write to it. A managed volume is created empty as `<project>_<key>`; restore a backup into it if needed. A bind mount is the same host directory in both instances, so change its `source` in the copy.
 4. **Do not share names.** A `containerName`, a fixed network `name` or an external network or volume is the same resource in both instances. Remove or rename fixed container names in the copy; share external networks only on purpose.
 5. **Run with its own directory** if you also use `dill lock`, since `dill.lock` sits beside the configuration file. The qualified coordination layout (Linux Docker, opt-in) keeps journals under `--coordination-state-dir`; give each instance its own.
-6. Run `dill -p copy -f copy.pkl plan`, `up`, test, then `dill -p copy -f copy.pkl down`. The live stack is not touched. Volumes of the copy are retained by `down`; remove them yourself.
+6. Run `dill -p copy -f copy.pkl plan`, `up`, test, then `dill -p copy -f copy.pkl down`. The live stack is not touched. `down` retains the copy's volumes and network and exits non-zero for the network; remove them yourself.
 
 ## What the report checks
 
 | Kind | Status | Meaning and action |
 |---|---|---|
 | `container` | ok | The effective container name (`containerName` or `<stack>_<service>`) is free or already managed by this stack and service. |
-| `compose-container` | action | A container with a `com.docker.compose.project` label holds the name. Stop and remove it during the window; Dill will not adopt it. |
+| `compose-container` | action or info | A container with a `com.docker.compose.project` label holds the name, or, with `--compose-project P`, is any other container of `P`. Running, paused and restarting containers need action: stop and remove them during the window; Dill will not adopt them. A stopped one is `info`; remove it too. |
 | `foreign-container` | action | Another container, not managed by this stack and not labelled by Compose, holds the name. |
 | `volume` | ok or info | Present and usable, or will be created empty. An unlabelled existing volume under a plain declaration is reused as-is, as `dill up` does. |
 | `missing-external-volume` | action | An external volume does not exist. Dill never creates it. |
@@ -94,8 +101,8 @@ environment values, label values or secrets.
 ## Limits
 
 The report is a point-in-time read; containers and volumes can change before
-the window. Re-run it immediately before `dill up`. It lists running
-containers' published ports only, cannot check bind paths, and does not inspect
+the window. Re-run it immediately before `dill up`. It checks published ports of
+running containers only, cannot check bind paths, and does not inspect
 images. Podman and Docker are both supported. Compose-created networks are not
 referenced by name by the importer; check network names in `dill plan`.
 See also the [importer compatibility notes](compose-import-compatibility.md#named-volumes).
