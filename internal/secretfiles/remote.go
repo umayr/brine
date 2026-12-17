@@ -12,10 +12,10 @@ type remote struct {
 	epoch  string
 }
 
-// NewRemote writes through a deployment session, only if the target advertises
-// the contract.
+// NewRemote writes through a deployment session, only if the target has the
+// secrets grant.
 func NewRemote(ctx context.Context, c *agentclient.Client, epoch string) (Writer, error) {
-	supported, err := c.SecretFilesSupported(ctx, epoch, Contract)
+	supported, err := c.SecretFilesSupported(ctx, epoch)
 	if err != nil {
 		return nil, &Error{Reason: "target capabilities unavailable"}
 	}

@@ -11,13 +11,6 @@ import (
 // session. Deployment-prefixed entries require a different credential and
 // explicit host grants; they never authorize this monitor client to execute.
 func (c *Client) Capabilities(ctx context.Context, epoch string) ([]string, error) {
-	body, e := c.capabilityDocument(ctx, epoch)
-	if e != nil {
-		return nil, e
-	}
-	return parseCapabilities(body)
-}
-func (c *Client) capabilityDocument(ctx context.Context, epoch string) ([]byte, error) {
 	session, e := c.httpsSession(epoch)
 	if ctx == nil || e != nil {
 		return nil, ErrProtocol
@@ -42,17 +35,15 @@ func (c *Client) capabilityDocument(ctx context.Context, epoch string) ([]byte, 
 	if e != nil || len(body) > 32768 || ctx.Err() != nil || session.Err() != nil {
 		return nil, ErrProtocol
 	}
-	return body, nil
+	return parseCapabilities(body)
 }
 func parseCapabilities(body []byte) ([]string, error) {
 	var doc struct {
 		Schema     string   `json:"schema"`
 		Monitor    []string `json:"monitor"`
 		Deployment []string `json:"deployment_grants"`
-		// Optional: present only when the host enables the secrets grant.
-		SecretFiles string `json:"secrets"`
 	}
-	if decodeStrict(body, &doc) != nil || doc.Schema != "dill.agent.capabilities.v1" || doc.Monitor == nil || doc.Deployment == nil || len(doc.Monitor)+len(doc.Deployment) > 32 {
+	if decodeStrict(body, &doc) != nil || doc.Schema != "dill.agent.capabilities.v1" || doc.Monitor == nil || doc.Deployment == nil || len(doc.Monitor)+len(doc.Deployment) > 64 {
 		return nil, ErrProtocol
 	}
 	out := []string{}

@@ -135,10 +135,10 @@ func TestRemoteOperationsWriteSecretsFirst(t *testing.T) {
 			extra := ""
 			agentState.mu.Lock()
 			if agentState.supported {
-				extra = `,"secrets":"dill.secrets/1"`
+				extra = `,"secrets"`
 			}
 			agentState.mu.Unlock()
-			fmt.Fprintf(w, `{"schema":"dill.agent.capabilities.v1","monitor":["session","capabilities"],"deployment_grants":["journal","stop-preview","stage","manifest","preview","restart-preview","restart"]%s}`, extra)
+			fmt.Fprintf(w, `{"schema":"dill.agent.capabilities.v1","monitor":["session","capabilities"],"deployment_grants":["journal","stop-preview","stage","manifest","preview","restart-preview","restart"%s]}`, extra)
 		case "/v1/secrets/write":
 			var body map[string]any
 			if json.NewDecoder(r.Body).Decode(&body) != nil {

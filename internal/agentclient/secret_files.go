@@ -8,6 +8,7 @@ import (
 	"io"
 	"mime"
 	"net/http"
+	"slices"
 	"time"
 )
 
@@ -18,22 +19,13 @@ var (
 	ErrSecretFileInvalid  = errors.New("target refused the secret file request")
 )
 
-// SecretFilesSupported reports whether the target advertises the contract.
-func (c *Client) SecretFilesSupported(ctx context.Context, epoch, contract string) (bool, error) {
-	body, err := c.capabilityDocument(ctx, epoch)
+// SecretFilesSupported reports whether the target's secrets grant is enabled.
+func (c *Client) SecretFilesSupported(ctx context.Context, epoch string) (bool, error) {
+	grants, err := c.Capabilities(ctx, epoch)
 	if err != nil {
 		return false, err
 	}
-	if _, err := parseCapabilities(body); err != nil {
-		return false, err
-	}
-	var doc struct {
-		SecretFiles string `json:"secrets"`
-	}
-	if json.Unmarshal(body, &doc) != nil {
-		return false, ErrProtocol
-	}
-	return doc.SecretFiles == contract, nil
+	return slices.Contains(grants, "deployment.secrets"), nil
 }
 
 // WriteSecretFile sends one value to the target's secret file writer.

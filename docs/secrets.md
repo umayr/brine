@@ -60,6 +60,9 @@ operation on each target that received it.
   owners and modes, Brine writes the values over the pinned HTTPS session, and
   only then is the preview or apply requested. Brine never evaluates remote
   source on its own host.
+- **Upgrade Brine before enabling the `secrets` grant.** Older Brine releases
+  cannot read the capabilities of an agent with every grant enabled including
+  `secrets`.
 - **Remote start and restart** from a webhook reuse the owners and modes of the
   last successful deploy to that host. Without one they are refused.
 - **Startup** rewrites the files Brine had written for local stacks, because
