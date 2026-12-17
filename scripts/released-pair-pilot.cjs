@@ -398,7 +398,13 @@ async function exercise(page) {
         assert.deepEqual(container(), saved.old);
         await stagePreview();
         await clickPilotStep(page.getByRole('button', {name: 'Prepare exact update'}), 'prepare exact update');
-        await page.getByRole('heading', {name: `Prepared update for ${name}`}).waitFor();
+        try {
+          await page.getByRole('heading', {name: `Prepared update for ${name}`}).waitFor();
+        } catch (error) {
+          console.log('TEMP page text:', (await page.locator('body').innerText()).replace(/\n+/g, ' | ').slice(0, 3000));
+          console.log('TEMP containers:', docker('ps', '-a', '--filter', `label=dill.stack=${name}`, '--format', '{{.Names}} {{.Status}}'));
+          throw error;
+        }
         await page.getByText(process.env.PILOT_NEW_IMAGE, {exact:true}).waitFor();
         assert.deepEqual(container(), saved.old, 'preparation changed the container');
         assert.equal(await page.locator('form[action="/remote/deployment/create"]').count(), 0);
