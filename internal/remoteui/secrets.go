@@ -5,14 +5,11 @@ import (
 	"errors"
 
 	"github.com/umayr/brine/internal/agentclient"
-	"github.com/umayr/brine/internal/projectsnapshot"
 	"github.com/umayr/brine/internal/secretfiles"
 )
 
 // EnableSecrets is startup-only.
-func (h *Deployment) EnableSecrets(manager *secretfiles.Manager, local secretfiles.Local) {
-	h.secrets, h.localSecrets = manager, local
-}
+func (h *Deployment) EnableSecrets(manager *secretfiles.Manager) { h.secrets = manager }
 
 type requirementsFunc = func(context.Context) ([]secretfiles.Requirement, error)
 
@@ -33,13 +30,10 @@ func (h *Deployment) prepareSecrets(ctx context.Context, record string, c *agent
 		func(ctx context.Context) (secretfiles.Writer, error) { return secretfiles.NewRemote(ctx, c, epoch) }, requirements)
 }
 
-// capturedRequirements evaluates exactly the source being sent to the target.
-func (h *Deployment) capturedRequirements(stack string, snap projectsnapshot.Snapshot) requirementsFunc {
+// targetRequirements asks the target to evaluate the source it has staged.
+func targetRequirements(c *agentclient.Client, epoch, stack, stageID, manifest string) requirementsFunc {
 	return func(ctx context.Context) ([]secretfiles.Requirement, error) {
-		if h.localSecrets.Runner == nil {
-			return nil, secretfiles.ErrUnavailable
-		}
-		return h.localSecrets.SnapshotRequirements(ctx, stack, snap)
+		return secretfiles.RemoteRequirements(ctx, c, epoch, stack, stageID, manifest)
 	}
 }
 
@@ -71,4 +65,23 @@ func (h *Deployment) secretsSucceeded(stack, record, request string) {
 	if h.secrets != nil {
 		_ = h.secrets.Store.Succeeded(stack, secretfiles.RemoteTarget(record), request)
 	}
+}
+
+// refusePreparedSecrets rejects a prepared update of a stack with managed
+// bindings: Dill's prepared updates do not support secrets.
+func (h *Deployment) refusePreparedSecrets(stack string) error {
+	if h.secrets == nil {
+		return nil
+	}
+	protected, err := h.secrets.IsProtected(stack)
+	if err == nil && !protected {
+		var snapshot secretfiles.Snapshot
+		if snapshot, err = h.secrets.Store.Load(stack); err == nil && len(snapshot.Bindings) > 0 {
+			return errors.New("prepared updates do not support stacks with managed secrets; no update was submitted. Deploy the reviewed configuration instead")
+		}
+	}
+	if err != nil {
+		return errors.New("secret bindings unavailable; no update was submitted")
+	}
+	return nil
 }

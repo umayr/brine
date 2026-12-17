@@ -55,11 +55,7 @@ func (h *Deployment) submitPrepared(lease context.Context, w http.ResponseWriter
 		return
 	}
 	defer c.Close()
-	required, err := h.prepareSecrets(ctx, record.ID, c, epoch, review.Stack, reviewedRequirements(review.Secrets))
-	if err == nil {
-		err = h.secretsSubmitted(review.Stack, record.ID, p.ID, required)
-	}
-	if err != nil {
+	if err := h.refusePreparedSecrets(review.Stack); err != nil {
 		p.ID, p.Error = "", err.Error()
 		h.render(w, p)
 		return

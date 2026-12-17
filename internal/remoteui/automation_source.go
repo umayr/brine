@@ -4,9 +4,11 @@ import (
 	"context"
 	"crypto/rand"
 	"encoding/hex"
+	"errors"
 	"fmt"
 	"github.com/umayr/brine/internal/agentclient"
 	gitpkg "github.com/umayr/brine/internal/git"
+	"github.com/umayr/brine/internal/secretfiles"
 	"github.com/umayr/brine/internal/store"
 	"time"
 )
@@ -145,17 +147,22 @@ func (h *Deployment) runSourceAdmitted(ctx context.Context, stack, binding, acti
 	if !ownerCurrent() {
 		return out, ErrAutomationAdmission
 	}
-	// The preview evaluates the captured source on the target, so its secret
-	// files have to be there first.
-	if _, e = h.prepareSecrets(ctx, r.ID, c, epoch, stack, h.capturedRequirements(stack, snap)); e != nil {
-		return out, fmt.Errorf("%w: %w", ErrAutomationAdmission, e)
-	}
 	if !beforeDispatch() {
 		return out, ErrAutomationAdmission
 	}
 	out.Attempted = true
 	out.Outcome, out.Effects = "unknown", "none"
-	_, _, p, e := stageAndPreview(ctx, c, epoch, stack, snap)
+	// The preview evaluates the staged source, so its secret files have to be
+	// there first.
+	_, _, p, e := stageAndPreview(ctx, c, epoch, stack, snap, func(ctx context.Context, stageID, manifest string) error {
+		_, err := h.prepareSecrets(ctx, r.ID, c, epoch, stack, targetRequirements(c, epoch, stack, stageID, manifest))
+		return err
+	})
+	var secretsErr *secretfiles.Error
+	if errors.As(e, &secretsErr) {
+		// Only a stage was transferred; no preview or action was requested.
+		return SourceResult{}, fmt.Errorf("%w: %w", ErrAutomationAdmission, secretsErr)
+	}
 	if e != nil {
 		return out, e
 	}

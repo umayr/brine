@@ -60,7 +60,7 @@ func (s *Server) prepareRemote(provider remoteui.ReadLeaseProvider) error {
 		}
 		s.remoteDeploy.SetShell(s.web)
 		s.remoteDeploy.EnableGit(s.git)
-		s.remoteDeploy.EnableSecrets(s.secrets, s.localSecrets)
+		s.remoteDeploy.EnableSecrets(s.secrets)
 		deploy = s.remoteDeploy.Protected()
 	}
 	local := s.base

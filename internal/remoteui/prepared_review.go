@@ -52,7 +52,7 @@ func (h *Deployment) reviewPrepared(lease context.Context, w http.ResponseWriter
 		return
 	}
 	defer c.Close()
-	if _, err := h.prepareSecrets(ctx, record.ID, c, epoch, review.Stack, reviewedRequirements(review.Secrets)); err != nil {
+	if err := h.refusePreparedSecrets(review.Stack); err != nil {
 		p.Error = err.Error()
 		h.render(w, p)
 		return
@@ -65,7 +65,7 @@ func (h *Deployment) reviewPrepared(lease context.Context, w http.ResponseWriter
 	if errors.Is(err, agentclient.ErrPreparedUnsupported) {
 		p.Error = "This target does not support prepared updates with original-request recovery. No update was submitted."
 	} else if err != nil || ctx.Err() != nil || h.deploymentCredentialRevision(ctx, record) != review.CredentialRevision || !time.Now().Before(review.Expiry) {
-		p.Error = "Prepared review could not be verified. No update was submitted."
+		p.Error = "Prepared review could not be verified. No update was submitted. Prepared updates do not support stacks that declare secrets."
 	} else {
 		review.Mode, review.Prepared = store.ManualPreparedUpdate, &candidate
 		if candidate.ExpiresAt.Before(review.Expiry) {

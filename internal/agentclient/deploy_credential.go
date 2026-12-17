@@ -48,7 +48,7 @@ func deploymentRoute(r *http.Request) bool {
 	path := r.URL.Path
 	if r.Method == http.MethodPost {
 		switch path {
-		case secretsPrefix + "write", secretsPrefix + "remove":
+		case secretsPrefix + "requirements", secretsPrefix + "write", secretsPrefix + "remove":
 			return true
 		case preparedCandidatesPath, preparedApplyPath:
 			journal := r.Header.Values(journalHeader)

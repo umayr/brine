@@ -3,6 +3,7 @@ package server
 import (
 	"bytes"
 	"context"
+	"errors"
 	"io"
 	"log"
 	"net/http"
@@ -245,6 +246,13 @@ func TestStartupRewriteWritesFilesOnly(t *testing.T) {
 	f := secretsServer(t)
 	logs := captureLog(t)
 	f.bind(t)
+	// Nothing was written yet, so there is nothing to restore.
+	f.s.rewriteSecrets(context.Background())
+	if calls := f.log(t); calls != "" {
+		t.Fatalf("unwritten binding rewritten:\n%s", calls)
+	}
+	f.webhook(t, "deploy", "req_startup")
+	f.log(t)
 	f.s.rewriteSecrets(context.Background())
 	calls := f.log(t)
 	if !strings.Contains(calls, "secrets write") || strings.Contains(calls, "\n-f ") {
@@ -252,6 +260,57 @@ func TestStartupRewriteWritesFilesOnly(t *testing.T) {
 	}
 	if !strings.Contains(logs.String(), "rewrote managed files for 1 stacks; 0 failed") || strings.Contains(logs.String(), "db-password") || strings.Contains(logs.String(), sentinel) {
 		t.Fatalf("log: %s", logs)
+	}
+}
+
+func TestStartupRewriteSkipsRemoteAndProtectedStacks(t *testing.T) {
+	f := secretsServer(t)
+	captureLog(t)
+	f.bind(t)
+	f.webhook(t, "deploy", "req_written")
+	f.log(t)
+
+	gate := f.runner.BeforeLegacyAction
+	f.runner.BeforeLegacyAction = func(context.Context, string) error { return errors.New("protected deployment") }
+	f.s.rewriteSecrets(context.Background())
+	if calls := f.log(t); calls != "" {
+		t.Fatalf("protected stack written:\n%s", calls)
+	}
+	f.runner.BeforeLegacyAction = gate
+
+	stack, err := f.st.Get("example")
+	if err != nil {
+		t.Fatal(err)
+	}
+	remote := *stack
+	remote.RemoteGit = &store.RemoteGitPolicy{Enabled: true}
+	f.s.store = fixedStore{f.st, &remote}
+	f.s.rewriteSecrets(context.Background())
+	if calls := f.log(t); calls != "" {
+		t.Fatalf("remote stack written locally:\n%s", calls)
+	}
+}
+
+type fixedStore struct {
+	store.StackStore
+	stack *store.Stack
+}
+
+func (s fixedStore) Get(string) (*store.Stack, error) { return s.stack, nil }
+
+func TestUnidentifiedStackStartsNothing(t *testing.T) {
+	f := secretsServer(t)
+	for name, resolve := range map[string]func(string) (string, error){
+		"error":   func(string) (string, error) { return "", errors.New("unknown") },
+		"empty":   func(string) (string, error) { return "", nil },
+		"missing": nil,
+	} {
+		f.runner.ResolveStack = resolve
+		err := f.runner.PrepareSecrets(context.Background(), "/anywhere/compose.pkl")
+		var safe *secretfiles.Error
+		if !errors.As(err, &safe) {
+			t.Fatalf("%s identity allowed an operation: %v", name, err)
+		}
 	}
 }
 

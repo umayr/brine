@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"io"
+	"mime"
 	"net/http"
 	"time"
 )
@@ -61,35 +62,84 @@ func (c *Client) RemoveSecretFile(ctx context.Context, epoch, stack, name string
 	return c.secretFile(ctx, epoch, "remove", body, "removed", "absent")
 }
 
-func (c *Client) secretFile(ctx context.Context, epoch, action string, body []byte, accepted ...string) error {
+// SecretRequirement is how the target says one declared secret file must look.
+type SecretRequirement struct {
+	Name string `json:"name"`
+	UID  uint32 `json:"uid"`
+	GID  uint32 `json:"gid"`
+	Mode string `json:"mode"`
+}
+
+// SecretRequirements asks the target to evaluate a staged snapshot, so remote
+// source is never evaluated on this host.
+func (c *Client) SecretRequirements(ctx context.Context, epoch, contract, stack, stageID, manifestSHA256 string) ([]SecretRequirement, error) {
+	body, err := json.Marshal(map[string]string{"stack": stack, "stageId": stageID, "manifestSha256": manifestSHA256})
+	if err != nil {
+		return nil, ErrProtocol
+	}
+	code, raw, err := c.secretCall(ctx, epoch, "requirements", body, 1<<20, time.Minute)
+	if err != nil {
+		return nil, err
+	}
+	var reply struct {
+		Contract string              `json:"contract"`
+		Secrets  []SecretRequirement `json:"secrets"`
+		Error    string              `json:"error"`
+	}
+	if json.Unmarshal(raw, &reply) != nil {
+		return nil, ErrProtocol
+	}
+	if code == http.StatusBadRequest && reply.Error == "invalid_request" {
+		return nil, ErrSecretFileInvalid
+	}
+	if code != http.StatusOK || reply.Contract != contract || reply.Secrets == nil {
+		return nil, ErrProtocol
+	}
+	return reply.Secrets, nil
+}
+
+// secretCall posts one JSON request and returns a bounded JSON reply.
+func (c *Client) secretCall(ctx context.Context, epoch, action string, body []byte, limit int64, timeout time.Duration) (int, []byte, error) {
 	session, err := c.httpsSession(epoch)
 	if ctx == nil || err != nil {
-		return ErrProtocol
+		return 0, nil, ErrProtocol
 	}
-	ctx, cancel := context.WithTimeout(ctx, 30*time.Second)
+	ctx, cancel := context.WithTimeout(ctx, timeout)
 	defer cancel()
 	stop := context.AfterFunc(session, cancel)
 	defer stop()
 	req, err := http.NewRequestWithContext(ctx, http.MethodPost, c.baseURL+secretsPrefix+action, bytes.NewReader(body))
 	if err != nil {
-		return ErrProtocol
+		return 0, nil, ErrProtocol
 	}
 	req.Header.Set("Content-Type", "application/json")
 	req.GetBody = nil
 	resp, err := c.do(req)
 	if err != nil {
-		return ErrProtocol
+		return 0, nil, ErrProtocol
 	}
 	defer resp.Body.Close()
-	raw, err := io.ReadAll(io.LimitReader(resp.Body, 4097))
+	raw, err := io.ReadAll(io.LimitReader(resp.Body, limit+1))
+	media, _, mediaErr := mime.ParseMediaType(resp.Header.Get("Content-Type"))
+	if err != nil || int64(len(raw)) > limit || mediaErr != nil || media != "application/json" {
+		return 0, nil, ErrProtocol
+	}
+	return resp.StatusCode, raw, nil
+}
+
+func (c *Client) secretFile(ctx context.Context, epoch, action string, body []byte, accepted ...string) error {
+	code, raw, err := c.secretCall(ctx, epoch, action, body, 4096, 30*time.Second)
+	if err != nil {
+		return err
+	}
 	var reply struct {
 		Status string `json:"status"`
 		Error  string `json:"error"`
 	}
-	if err != nil || len(raw) > 4096 || resp.Header.Get("Content-Type") != "application/json" || json.Unmarshal(raw, &reply) != nil {
+	if json.Unmarshal(raw, &reply) != nil {
 		return ErrProtocol
 	}
-	if resp.StatusCode == http.StatusOK {
+	if code == http.StatusOK {
 		for _, status := range accepted {
 			if reply.Status == status {
 				return nil
@@ -98,9 +148,9 @@ func (c *Client) secretFile(ctx context.Context, epoch, action string, body []by
 		return ErrProtocol
 	}
 	switch {
-	case resp.StatusCode == http.StatusConflict && reply.Error == "external":
+	case code == http.StatusConflict && reply.Error == "external":
 		return ErrSecretFileExternal
-	case resp.StatusCode == http.StatusBadRequest && reply.Error == "invalid_request":
+	case code == http.StatusBadRequest && reply.Error == "invalid_request":
 		return ErrSecretFileInvalid
 	}
 	return ErrProtocol

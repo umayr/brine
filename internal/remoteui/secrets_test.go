@@ -1,6 +1,7 @@
 package remoteui
 
 import (
+	"bytes"
 	"context"
 	"crypto/ed25519"
 	"crypto/rand"
@@ -25,7 +26,6 @@ import (
 	"github.com/umayr/brine/internal/agentclient"
 	"github.com/umayr/brine/internal/auth"
 	"github.com/umayr/brine/internal/brokerapp"
-	"github.com/umayr/brine/internal/dill"
 	gitpkg "github.com/umayr/brine/internal/git"
 	"github.com/umayr/brine/internal/secretfiles"
 	"github.com/umayr/brine/internal/secrets"
@@ -49,6 +49,7 @@ type secretAgent struct {
 	writes    []map[string]any
 	supported bool
 	refuse    bool
+	none      bool
 }
 
 func (a *secretAgent) take() []string {
@@ -57,6 +58,15 @@ func (a *secretAgent) take() []string {
 	out := a.routes
 	a.routes = nil
 	return out
+}
+
+func mustIntents(t *testing.T, fs *store.FSStore) []store.ManualDeploymentIntent {
+	t.Helper()
+	rows, err := fs.ListManualIntents()
+	if err != nil {
+		t.Fatal(err)
+	}
+	return slices.DeleteFunc(rows, func(i store.ManualDeploymentIntent) bool { return i.Resolved })
 }
 
 func TestRemoteOperationsWriteSecretsFirst(t *testing.T) {
@@ -144,6 +154,22 @@ func TestRemoteOperationsWriteSecretsFirst(t *testing.T) {
 				return
 			}
 			fmt.Fprint(w, `{"status":"written"}`)
+		case "/v1/secrets/requirements":
+			var body map[string]string
+			json.NewDecoder(r.Body).Decode(&body)
+			if len(body) != 3 || body["stack"] != "synthetic" || body["stageId"] != stageID || len(body["manifestSha256"]) != 64 {
+				t.Error("requirements body", body)
+			}
+			agentState.mu.Lock()
+			none := agentState.none
+			agentState.mu.Unlock()
+			// The charset parameter is legitimate and must be accepted.
+			w.Header().Set("Content-Type", "application/json; charset=utf-8")
+			if none {
+				fmt.Fprint(w, `{"contract":"dill.secrets/1","secrets":[]}`)
+				return
+			}
+			fmt.Fprint(w, `{"contract":"dill.secrets/1","secrets":[{"name":"db-password","uid":7,"gid":8,"mode":"0440"}]}`)
 		case "/v1/snapshots":
 			var q struct {
 				Entrypoint string
@@ -222,8 +248,6 @@ func TestRemoteOperationsWriteSecretsFirst(t *testing.T) {
 	if _, err = fs.CreateFromGit("synthetic", &store.GitSource{URL: repository, Branch: "main"}, "compose.pkl"); err != nil {
 		t.Fatal(err)
 	}
-	dillStub := filepath.Join(t.TempDir(), "dill")
-	os.WriteFile(dillStub, []byte("#!/bin/sh\nprintf '%s\\n' \"$*\" >> \"$0.calls\"\nprintf '{\"contract\":\"dill.secrets/1\",\"secrets\":[{\"name\":\"db-password\",\"uid\":7,\"gid\":8,\"mode\":\"0440\"}]}\\n'\n"), 0700)
 	manager := secretfiles.NewManager(secretfiles.NewStore(data, fs))
 	manager.Providers = remoteProviders{}
 	a, _ := auth.New(auth.Config{User: "admin", Password: "secret"})
@@ -233,7 +257,7 @@ func TestRemoteOperationsWriteSecretsFirst(t *testing.T) {
 	}
 	defer h.Close()
 	h.SetDeploymentCredentials(testDeploymentCredentials(deploy))
-	h.EnableSecrets(manager, secretfiles.Local{Runner: dill.New(dillStub)})
+	h.EnableSecrets(manager)
 	h.EnableGit(gitpkg.New())
 
 	login := httptest.NewRequest("POST", "/login", strings.NewReader("user=admin&password=secret"))
@@ -283,13 +307,12 @@ func TestRemoteOperationsWriteSecretsFirst(t *testing.T) {
 	if routes := agentState.take(); slices.Contains(routes, "/v1/secrets/write") {
 		t.Fatal("unbound stack wrote secrets", routes)
 	}
-	if _, err := os.Stat(dillStub + ".calls"); !os.IsNotExist(err) {
-		t.Fatal("unbound stack ran dill")
-	}
 
 	if err = manager.Store.Set("synthetic", "db-password", 0, "admin", &secretfiles.Binding{Connection: "vault", Kind: secrets.KindVault, Path: "app/db", Key: "password"}); err != nil {
 		t.Fatal(err)
 	}
+	// Remote source is never evaluated here: the target is asked about its
+	// verified stage, and nothing is previewed until the files are written.
 	before := func(routes []string, operation string) {
 		t.Helper()
 		write, run := slices.Index(routes, "/v1/secrets/write"), slices.Index(routes, operation)
@@ -298,26 +321,32 @@ func TestRemoteOperationsWriteSecretsFirst(t *testing.T) {
 		}
 	}
 
-	// A target without the capability is refused before anything is sent.
+	// A target without the capability is refused: only its source is staged.
 	agentState.supported = false
 	if page := stage(); !strings.Contains(page, "target does not support managed secrets") {
 		t.Fatal(page)
 	}
-	if routes := agentState.take(); len(routes) != 0 {
-		t.Fatal("unsupported target received requests", routes)
+	if routes := agentState.take(); slices.ContainsFunc(routes, func(route string) bool {
+		return strings.HasPrefix(route, "/v1/secrets/") || route == "/v1/deploy/preview"
+	}) {
+		t.Fatal("unsupported target received a secret or preview request", routes)
 	}
 	agentState.supported, agentState.refuse = true, true
 	if page := stage(); !strings.Contains(page, "db-password (write failed: an external file already exists at this path)") {
 		t.Fatal(page)
 	}
-	if routes := agentState.take(); slices.Contains(routes, "/v1/snapshots") {
-		t.Fatal("failed write still staged", routes)
+	if routes := agentState.take(); slices.Contains(routes, "/v1/deploy/preview") {
+		t.Fatal("failed write still previewed", routes)
 	}
 	agentState.refuse = false
 	agentState.writes = nil
 
 	page := stage()
-	before(agentState.take(), "/v1/snapshots")
+	routes := agentState.take()
+	order := []string{"/v1/snapshots", "/v1/snapshots/" + stageID, "/v1/secrets/requirements", "/v1/secrets/write", "/v1/deploy/preview"}
+	if !slices.Equal(routes, order) {
+		t.Fatal("remote order", routes)
+	}
 	body := agentState.writes[0]
 	if len(body) != 6 || body["stack"] != "synthetic" || body["name"] != "db-password" || body["uid"] != float64(7) || body["gid"] != float64(8) || body["mode"] != "0440" || body["value"] != base64.StdEncoding.EncodeToString([]byte(remoteSentinel)) {
 		t.Fatalf("write body: %v", body)
@@ -371,23 +400,89 @@ func TestRemoteOperationsWriteSecretsFirst(t *testing.T) {
 	}
 	// A webhook Plan previews the captured branch, so it writes first too.
 	agentState.refuse = true
-	source, err := h.RunSourceAction(ctx, "synthetic", targets[0].ID, "plan", func() bool { t.Error("dispatched without secrets"); return false })
-	routes := agentState.take()
-	if err == nil || !strings.Contains(err.Error(), "db-password") || source.Attempted || slices.Contains(routes, "/v1/snapshots") {
+	source, err := h.RunSourceAction(ctx, "synthetic", targets[0].ID, "plan", func() bool { return true })
+	routes = agentState.take()
+	if err == nil || !strings.Contains(err.Error(), "db-password") || source.Attempted || slices.Contains(routes, "/v1/deploy/preview") {
 		t.Fatal("failed write did not block a remote plan", source, err, routes)
 	}
 	agentState.refuse = false
 	h.RunSourceAction(ctx, "synthetic", targets[0].ID, "plan", func() bool { return true })
-	before(agentState.take(), "/v1/snapshots")
+	before(agentState.take(), "/v1/deploy/preview")
 
-	// The Git worker writes the captured commit's secrets before staging it.
+	// The Git worker writes the captured commit's secrets before previewing it,
+	// and leaves a commit whose write failed unattempted.
 	next := *policy
 	next.Phase = "ready"
 	if err = fs.SwapRemoteGit("synthetic", policy.Source, policy, &next); err != nil {
 		t.Fatal(err)
 	}
+	agentState.refuse = true
 	h.pollGitStack(ctx, "synthetic")
-	before(agentState.take(), "/v1/snapshots")
+	if after, _ := fs.Get("synthetic"); *after.RemoteGit != next {
+		t.Fatalf("failed write consumed the commit: %+v", after.RemoteGit)
+	}
+	if routes = agentState.take(); slices.Contains(routes, "/v1/deploy/preview") {
+		t.Fatal(routes)
+	}
+	agentState.refuse = false
+	h.pollGitStack(ctx, "synthetic")
+	before(agentState.take(), "/v1/deploy/preview")
+
+	// A deploy whose source grants no secrets is still a record to restart from.
+	agentState.none = true
+	for _, intent := range mustIntents(t, fs) {
+		if err = fs.ResolveManualIntent(intent); err != nil {
+			t.Fatal(err)
+		}
+	}
+	current, _ := fs.Get("synthetic")
+	settled := *current.RemoteGit
+	settled.Phase, settled.Enabled = "disabled", false
+	if err = fs.SwapRemoteGit("synthetic", settled.Source, current.RemoteGit, &settled); err != nil {
+		t.Fatal(err)
+	}
+	page = stage()
+	if created := send("POST", "/remote/deployment/create", url.Values{"id": {field(page, "id")}, "confirm": {"create"}}); !strings.Contains(created, "succeeded") {
+		t.Fatal(created)
+	}
+	if required, err = manager.Store.Applied("synthetic", secretfiles.RemoteTarget("demo")); err != nil || required == nil || len(required) != 0 {
+		t.Fatal("empty deploy not recorded", required, err)
+	}
+	for _, intent := range mustIntents(t, fs) {
+		if err = fs.ResolveManualIntent(intent); err != nil {
+			t.Fatal(err)
+		}
+	}
+	current, _ = fs.Get("synthetic")
+	deployed := *policy
+	deployed.Seen, deployed.Commit = current.RemoteGit.Seen, current.RemoteGit.Commit
+	if err = fs.SwapRemoteGit("synthetic", policy.Source, current.RemoteGit, &deployed); err != nil {
+		t.Fatal(err)
+	}
+	if targets, err = h.LifecycleTargets(ctx, "synthetic"); err != nil || len(targets) != 1 {
+		t.Fatal(targets, err)
+	}
+	agentState.take()
+	restart()
+	if routes = agentState.take(); !slices.Contains(routes, "/v1/deploy/restart-preview") {
+		t.Fatal("restart refused after a deploy without secrets", routes)
+	}
+	agentState.none = false
+
+	// Prepared updates do not support secrets; the refusal is explicit.
+	if err = h.refusePreparedSecrets("synthetic"); err == nil || !strings.Contains(err.Error(), "do not support stacks with managed secrets") {
+		t.Fatal("prepared update allowed", err)
+	}
+	if err = h.refusePreparedSecrets("unbound"); err != nil && !strings.Contains(err.Error(), "bindings unavailable") {
+		t.Fatal(err)
+	}
+	var page2 bytes.Buffer
+	if err = deploymentView.Execute(&page2, deploymentPage{Status: &agentclient.DeploymentStatus{Stack: "synthetic", State: "failed", Effects: "none", Errors: []agentclient.StatusError{{Code: "SECRET_UNAVAILABLE", Message: "Secret configuration or source unavailable."}}}}); err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(page2.String(), "run <code>dill secrets status</code> on the target") {
+		t.Fatal("secret refusal not explained")
+	}
 
 	// Nothing recorded for the target: a start is refused rather than guessed.
 	other := secretfiles.NewManager(secretfiles.NewStore(t.TempDir(), fs))
@@ -395,7 +490,7 @@ func TestRemoteOperationsWriteSecretsFirst(t *testing.T) {
 	if err = other.Store.Set("synthetic", "db-password", 0, "admin", &secretfiles.Binding{Connection: "vault", Kind: secrets.KindVault, Path: "app/db", Key: "password"}); err != nil {
 		t.Fatal(err)
 	}
-	h.EnableSecrets(other, secretfiles.Local{Runner: dill.New(dillStub)})
+	h.EnableSecrets(other)
 	fresh, _ := fs.Get("synthetic")
 	ready := *fresh.RemoteGit
 	ready.Phase, ready.Request, ready.DeploymentRequest, ready.DeploymentJournal = "succeeded", "", policy.DeploymentRequest, journal

@@ -25,13 +25,13 @@ func (s *Server) installSecrets() {
 	runner.SecretsDir = dir
 	s.localSecrets = secretfiles.Local{Runner: runner, Dir: dir}
 	runner.PrepareSecrets = func(ctx context.Context, path string) error {
-		// Without a deployment identity the lifecycle itself refuses to run.
+		// Without an identity the bindings are unknown, so nothing may start.
 		if runner.ResolveStack == nil {
-			return nil
+			return secretfiles.IdentityError()
 		}
 		name, err := runner.ResolveStack(path)
 		if err != nil || name == "" {
-			return nil
+			return secretfiles.IdentityError()
 		}
 		return s.secrets.PrepareLocal(ctx, s.localSecrets, name, path)
 	}
@@ -64,8 +64,8 @@ func (s *Server) openSecretSources() (*brokerapp.Service, error) {
 	return broker, nil
 }
 
-// rewriteSecrets restores managed files for local stacks, which a reboot clears.
-// It only writes files and never starts containers.
+// rewriteSecrets restores managed files Brine has written for local stacks,
+// which a reboot clears. It only writes files and never starts containers.
 func (s *Server) rewriteSecrets(ctx context.Context) {
 	runner := s.agent.Dill()
 	names, err := s.secrets.Store.Stacks()
@@ -80,6 +80,14 @@ func (s *Server) rewriteSecrets(ctx context.Context) {
 		}
 		stack, err := s.store.Get(name)
 		if err != nil || stack.RemoteGit != nil {
+			continue
+		}
+		written, err := s.secrets.Store.Written(name, secretfiles.LocalTarget)
+		if err != nil {
+			failed++
+			continue
+		}
+		if len(written) == 0 {
 			continue
 		}
 		if s.rewriteStack(ctx, runner, name, stack.PklPath) != nil {
@@ -103,6 +111,13 @@ func (s *Server) rewriteStack(ctx context.Context, runner *dill.Runner, name, pa
 	defer unlock()
 	if runner.CheckSource != nil {
 		if err := runner.CheckSource(path); err != nil {
+			return err
+		}
+	}
+	// The same gate as an ordinary lifecycle action: a protected stack is never
+	// written.
+	if runner.BeforeLegacyAction != nil {
+		if err := runner.BeforeLegacyAction(ctx, path); err != nil {
 			return err
 		}
 	}

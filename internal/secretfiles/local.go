@@ -4,12 +4,9 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
-	"os"
-	"path/filepath"
 	"strconv"
 
 	"github.com/umayr/brine/internal/dill"
-	"github.com/umayr/brine/internal/projectsnapshot"
 )
 
 // Local runs `dill secrets` on this host.
@@ -56,13 +53,10 @@ func (l Local) run(ctx context.Context, stdin []byte, variableStack string, args
 	return out, nil
 }
 
-// Requirements evaluates the stack's workspace source with its variables.
+// Requirements evaluates the stack's workspace source with its variables. Only
+// for local stacks: remote source is evaluated on its target.
 func (l Local) Requirements(ctx context.Context, stack, pklPath string) ([]Requirement, error) {
-	return l.requirements(ctx, stack, stack, pklPath)
-}
-
-func (l Local) requirements(ctx context.Context, stack, variableStack, pklPath string) ([]Requirement, error) {
-	out, err := l.run(ctx, nil, variableStack, "secrets", "requirements", "-f", pklPath, "-p", stack)
+	out, err := l.run(ctx, nil, stack, "secrets", "requirements", "-f", pklPath, "-p", stack)
 	if err != nil {
 		return nil, err
 	}
@@ -74,29 +68,6 @@ func (l Local) requirements(ctx context.Context, stack, variableStack, pklPath s
 		required[i] = s.Requirement
 	}
 	return normalize(required)
-}
-
-// SnapshotRequirements evaluates exactly the captured files sent to a remote
-// target. Brine variables are not transferred, so none are applied here.
-func (l Local) SnapshotRequirements(ctx context.Context, stack string, snap projectsnapshot.Snapshot) ([]Requirement, error) {
-	dir, err := os.MkdirTemp("", "brine-secret-source-")
-	if err != nil {
-		return nil, ErrUnavailable
-	}
-	defer os.RemoveAll(dir)
-	for _, f := range snap.Files {
-		if !filepath.IsLocal(f.Path) {
-			return nil, ErrUnavailable
-		}
-		path := filepath.Join(dir, f.Path)
-		if os.MkdirAll(filepath.Dir(path), 0700) != nil || os.WriteFile(path, f.Content, 0600) != nil {
-			return nil, ErrUnavailable
-		}
-	}
-	if !filepath.IsLocal(snap.Entrypoint) {
-		return nil, ErrUnavailable
-	}
-	return l.requirements(ctx, stack, "", filepath.Join(dir, snap.Entrypoint))
 }
 
 // Status reports the declared secrets and their files on this host.

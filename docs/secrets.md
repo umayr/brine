@@ -33,6 +33,9 @@ because Dill reads files directly. A policy with providers and an empty
 `registrations` list needs no broker state. Providers need authentication, and
 their credential files can only be read on Linux.
 
+A managed binding may use any connection in the policy except a local file one.
+The per-registration connection allowlist applies only to broker scopes.
+
 ### Bind a secret
 
 Open the stack's **Variables** tab. The **Secrets** panel lists the secrets the
@@ -53,17 +56,34 @@ operation on each target that received it.
   must agree on `uid`, `gid` and `mode` (`0400` or `0440`; the Pkl defaults are
   `0`, `0`, `0400`). Dill refuses a file whose owner or mode differs.
 - **Remote hosts** must enable the agent's `secrets` grant, which needs the
-  deployment credential. Brine evaluates the captured source locally, without
-  Brine variables, and sends values over the pinned HTTPS session.
+  deployment credential. Brine stages the source, the target evaluates it for
+  owners and modes, Brine writes the values over the pinned HTTPS session, and
+  only then is the preview or apply requested. Brine never evaluates remote
+  source on its own host.
 - **Remote start and restart** from a webhook reuse the owners and modes of the
   last successful deploy to that host. Without one they are refused.
-- **Startup** rewrites managed files for local stacks, because `/run` is
-  usually cleared on reboot. It never starts containers, so a container the
+- **Startup** rewrites the files Brine had written for local stacks, because
+  `/run` is usually cleared on reboot. It skips protected stacks and never
+  starts containers, so a container the
   engine restarts on boot can come up before its file exists. Remote hosts are
   rewritten at their next operation.
 
 Brine stores references, names, owners and modes in
 `<data-dir>/managed-secrets/`, never values.
+
+Deleting a stack does not delete its files. Local ones stay until you remove
+them or the name is reused, when the next operation removes those Brine wrote
+that the new stack does not bind. Remote files stay until the next operation on
+that host or until you remove them.
+
+## Limits with Dill v1
+
+- **Prepared updates** do not support stacks that declare secrets. Brine refuses
+  to prepare one for a stack with bindings; Dill refuses the others. Deploy the
+  reviewed configuration instead. Git automation does not use prepared updates.
+- **Remote failures carry no secret names.** A failed remote operation reports
+  `SECRET_UNAVAILABLE`, and a refused preview reports no reason at all. Run
+  `dill secrets status` on the target to find the file.
 
 ## External writers
 

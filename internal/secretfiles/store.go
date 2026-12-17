@@ -71,7 +71,7 @@ type targetRecord struct {
 	CreatedAt string        `json:"created_at,omitempty"`
 	Applied   []Requirement `json:"applied"`
 	Request   string        `json:"request,omitempty"`
-	Pending   []Requirement `json:"pending,omitempty"`
+	Pending   []Requirement `json:"pending"`
 }
 
 type document struct {
@@ -264,6 +264,12 @@ func (s *Store) Stacks() ([]string, error) {
 	}
 	sort.Strings(out)
 	return out, nil
+}
+
+// Written lists the files Brine has recorded writing to target.
+func (s *Store) Written(stack, target string) ([]string, error) {
+	_, written, err := s.work(stack, target)
+	return written, err
 }
 
 // work returns the bindings to write and the names previously written to target.

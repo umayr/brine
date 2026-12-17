@@ -4,6 +4,7 @@ import (
 	"context"
 	"crypto/rand"
 	"encoding/hex"
+	"errors"
 	"log"
 	"net/http"
 	"slices"
@@ -13,6 +14,7 @@ import (
 
 	"github.com/umayr/brine/internal/agentclient"
 	"github.com/umayr/brine/internal/git"
+	"github.com/umayr/brine/internal/secretfiles"
 	"github.com/umayr/brine/internal/store"
 	"github.com/umayr/brine/internal/targetregistry"
 )
@@ -305,17 +307,11 @@ func (h *Deployment) runGitAdmitted(ctx context.Context, name string, s *store.S
 		out.Unchanged = true
 		return
 	}
-	// Secrets are written before anything is staged, so a failure leaves the
-	// commit unattempted and the next poll or delivery retries it.
-	required, err := h.prepareSecrets(ctx, record.ID, c, epoch, name, h.capturedRequirements(name, snap))
-	if err != nil {
-		log.Printf("remote git: %s: %s", name, err)
-		out.Error = err
-		return
-	}
-	// Remember that staging was attempted, including any ambiguous upload.
+	// Block while staging, but record the commit as attempted only once its
+	// secrets are written, so a secrets failure is retried. A policy cannot name
+	// a commit it has not recorded as attempted.
 	staged := *p
-	staged.Commit, staged.Phase, staged.Seen = commit, "blocked", strings.Join(append(seen, commit), " ")
+	staged.Phase = "blocked"
 	staged.Reason = "staging-or-preview"
 	if h.gitStore.SwapRemoteGit(name, p.Source, p, &staged) != nil {
 		return
@@ -324,8 +320,28 @@ func (h *Deployment) runGitAdmitted(ctx context.Context, name string, s *store.S
 		return
 	}
 	stageCtx, stopStage := context.WithTimeout(ctx, 75*time.Second)
-	stage, manifest, plan, err := h.observePlan(stageCtx, ExecutionMetadata{Host: record.ID, Target: targetDigest(record), Stack: name}, c, epoch, name, snap)
+	var required []secretfiles.Requirement
+	stage, manifest, plan, err := h.observePlan(stageCtx, ExecutionMetadata{Host: record.ID, Target: targetDigest(record), Stack: name}, c, epoch, name, snap,
+		func(ctx context.Context, stageID, digest string) (err error) {
+			required, err = h.prepareSecrets(ctx, record.ID, c, epoch, name, targetRequirements(c, epoch, name, stageID, digest))
+			return err
+		})
 	stopStage()
+	var secretsErr *secretfiles.Error
+	if errors.As(err, &secretsErr) {
+		log.Printf("remote git: %s: %s", name, secretsErr)
+		out.Error = secretsErr
+		_ = h.gitStore.SwapRemoteGit(name, p.Source, &staged, p)
+		return
+	}
+	// Remember that staging was attempted, including any ambiguous upload.
+	attempted := staged
+	attempted.Commit = commit
+	attempted.Seen = strings.Join(append(seen, commit), " ")
+	if h.gitStore.SwapRemoteGit(name, p.Source, &staged, &attempted) != nil {
+		return
+	}
+	staged = attempted
 	if err != nil || plan.SelectionDigest == nil || (plan.Mode != "create" && plan.Mode != "update") {
 		return
 	}

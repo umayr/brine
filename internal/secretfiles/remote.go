@@ -25,6 +25,19 @@ func NewRemote(ctx context.Context, c *agentclient.Client, epoch string) (Writer
 	return remote{c, epoch}, nil
 }
 
+// RemoteRequirements asks the target about a snapshot it has staged.
+func RemoteRequirements(ctx context.Context, c *agentclient.Client, epoch, stack, stageID, manifestSHA256 string) ([]Requirement, error) {
+	entries, err := c.SecretRequirements(ctx, epoch, Contract, stack, stageID, manifestSHA256)
+	if err != nil {
+		return nil, remoteError(err)
+	}
+	required := make([]Requirement, len(entries))
+	for i, e := range entries {
+		required[i] = Requirement{Name: e.Name, UID: e.UID, GID: e.GID, Mode: e.Mode}
+	}
+	return required, nil
+}
+
 func (r remote) Write(ctx context.Context, stack string, req Requirement, value []byte) error {
 	return remoteError(r.client.WriteSecretFile(ctx, r.epoch, stack, req.Name, req.UID, req.GID, req.Mode, value))
 }
