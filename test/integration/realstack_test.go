@@ -877,7 +877,14 @@ func realStackAnonymousVolume(t *testing.T, s *realStack) {
 
 		// Known gap: a recreate gives the service a new anonymous volume, so it
 		// starts empty without a word. The old one is orphaned, not deleted.
-		// Fixed, the volume and the table are the same as before.
+		//
+		// Once the volume is carried over, invert these three:
+		//   1. volume() == old is required, not a failure.
+		//   2. select count(*) from kept must succeed, with 0 rows.
+		//   3. For the recreate that fails to start, the data must be there
+		//      both after the failed recreate and after the following up: check
+		//      that old still exists after the former, too.
+		// The last assert stays: the old volume must never be deleted.
 		if volume() == old {
 			t.Fatalf("%s: the anonymous volume is now carried over", c.name)
 		}
@@ -1460,10 +1467,17 @@ func realStackEngineRestart(t *testing.T, s *realStack) {
 		_, err := runEngineRaw(t, s.engine.name, "info")
 		return err
 	})
-	// Restart policies bring the containers back on their own, or not.
-	time.Sleep(20 * time.Second)
+	// The restart policies bring every container back on its own.
 	for _, stack := range []*realStack{s, database} {
-		t.Log(stack.engineRun("ps", "-a", "--filter", "label=dill.stack="+stack.name, "--format", "{{.Names}} {{.Status}}"))
+		stack.eventually("all containers running", func() error {
+			for _, name := range stack.stackContainers() {
+				state, err := runEngineRaw(t, s.engine.name, "inspect", "--format", "{{.State.Status}}", name)
+				if err != nil || state != "running" {
+					return fmt.Errorf("%s: %v %s", name, err, state)
+				}
+			}
+			return nil
+		})
 		stack.expectPlan(nil)
 	}
 	s.vpnUp(port)
