@@ -121,6 +121,7 @@ func TestRemoteDeploymentReviewStageCreateStatus(t *testing.T) {
 	prior := strings.Repeat("c", 32)
 	var removePreviews, removeCalls, removeGETs atomic.Int32
 	var removalRequest atomic.Value
+	var removeRefusal atomic.Value // string: coded refusal for the next remove
 	var calls atomic.Int32
 	var checkedMode atomic.Bool
 	var outsideOwner atomic.Bool
@@ -382,6 +383,13 @@ func TestRemoteDeploymentReviewStageCreateStatus(t *testing.T) {
 				return
 			}
 			removalRequest.Store(f["requestId"])
+			if code, _ := removeRefusal.Load().(string); code != "" {
+				w.Header().Set("X-Dill-Journal-Id", journal)
+				w.Header().Set("Content-Type", "application/json")
+				w.WriteHeader(http.StatusConflict)
+				fmt.Fprintf(w, `{"refused":{"code":%q,"message":"fixed text","effects":"none"}}`, code)
+				return
+			}
 			// An ambiguous 502: only this synthetic provider records seeing the request.
 			w.WriteHeader(http.StatusBadGateway)
 		case "/v1/deploy/fence":
@@ -1003,6 +1011,33 @@ func TestRemoteDeploymentReviewStageCreateStatus(t *testing.T) {
 		}
 	})
 	resolveManual(removalRequest.Load().(string))
+	t.Run("coded refusal closes a removal as not admitted and unblocks a fresh review", func(t *testing.T) {
+		removeRefusal.Store("NOT_ELIGIBLE")
+		defer removeRefusal.Store("")
+		w := invoke(http.MethodPost, deployPath+"/remove-preview", url.Values{"_csrf": {csrf}, "host": {"demo"}, "stack": {"synthetic"}})
+		id := field(w, "id")
+		before := removeCalls.Load()
+		confirm := url.Values{"_csrf": {csrf}, "id": {id}, "confirm": {"remove"}}
+		w = invoke(http.MethodPost, deployPath+"/create", confirm)
+		body := w.Body.String()
+		if w.Code != 200 || removeCalls.Load() != before+1 || !strings.Contains(body, "This stack is not eligible for that operation on the target. Nothing was started. Review again.") || !strings.Contains(body, `data-not-admitted="NOT_ELIGIBLE"`) {
+			t.Fatalf("refusal not shown: HTTP %d %s", w.Code, body)
+		}
+		if strings.Contains(body, "No retry was sent") || strings.Contains(body, "Operation not confirmed") || strings.Contains(body, "State succeeded") {
+			t.Fatal("refusal shown as unknown or success")
+		}
+		saved, err := fs.GetManualIntent(id)
+		if err != nil || !saved.Resolved {
+			t.Fatalf("refused removal left a pending intent: %+v %v", saved, err)
+		}
+		if w := invoke(http.MethodPost, deployPath+"/create", confirm); w.Code != http.StatusConflict || removeCalls.Load() != before+1 {
+			t.Fatal("refused request ID was reused")
+		}
+		w = invoke(http.MethodPost, deployPath+"/remove-preview", url.Values{"_csrf": {csrf}, "host": {"demo"}, "stack": {"synthetic"}})
+		if w.Code != 200 || field(w, "id") == id {
+			t.Fatalf("fresh review blocked or reused ID: HTTP %d", w.Code)
+		}
+	})
 	if _, err := fs.Create("synthetic", "original-reviewed-project"); err != nil {
 		t.Fatal(err)
 	}

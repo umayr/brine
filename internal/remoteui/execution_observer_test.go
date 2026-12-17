@@ -49,3 +49,24 @@ func TestRemoteExecutionObservationDoesNotGrantReplayOrRewriteResults(t *testing
 		t.Fatal("incoming observation duplicated")
 	}
 }
+
+func TestObserverRecordsCodedRefusalAsNotAdmitted(t *testing.T) {
+	h := &Deployment{}
+	o := &executionFixture{}
+	h.SetExecutionObserver(func(context.Context, ExecutionMetadata) (ExecutionObservation, error) { return o, nil })
+	refusal := &agentclient.NotAdmittedError{Code: agentclient.RefusalStaleReview}
+	_, e := h.observeTarget(context.Background(), ExecutionMetadata{Request: "req", Stack: "demo"}, func() (agentclient.DeploymentStatus, error) {
+		return agentclient.DeploymentStatus{}, refusal
+	})
+	if e != refusal || !o.sent || o.got.State != "not-admitted" || o.got.Effects != "none" || o.got.RequestID != "req" || o.got.Stack != "demo" {
+		t.Fatal("refusal not recorded as not admitted", o.got, e)
+	}
+	// An ambiguous failure is still unknown: no status is recorded.
+	o.got = agentclient.DeploymentStatus{}
+	h.observeTarget(context.Background(), ExecutionMetadata{Request: "req", Stack: "demo"}, func() (agentclient.DeploymentStatus, error) {
+		return agentclient.DeploymentStatus{}, agentclient.ErrDeploymentUnknown
+	})
+	if o.got.State != "" {
+		t.Fatal("ambiguous failure recorded a status")
+	}
+}
