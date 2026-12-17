@@ -75,6 +75,7 @@ var httpsRoutes = [...]struct {
 	{http.MethodPost, secretsWritePath, "secrets", httpsSecrets},
 	{http.MethodPost, secretsRemovePath, "secrets", httpsSecrets},
 	{http.MethodPost, secretsRequirementsPath, "secrets", httpsSecrets},
+	{http.MethodPost, secretsStatusPath, "secrets", httpsSecrets},
 }
 
 type httpsDeployGrants map[string]bool
