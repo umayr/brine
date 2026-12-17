@@ -3,6 +3,7 @@ package remoteui
 import (
 	"context"
 	"errors"
+	"time"
 
 	"github.com/umayr/brine/internal/agentclient"
 	"github.com/umayr/brine/internal/secretfiles"
@@ -35,6 +36,20 @@ func targetRequirements(c *agentclient.Client, epoch, stack, stageID, manifest s
 	return func(ctx context.Context) ([]secretfiles.Requirement, error) {
 		return secretfiles.RemoteRequirements(ctx, c, epoch, stack, stageID, manifest)
 	}
+}
+
+// secretProblems explains a failed remote preview or apply of a staged source.
+func (h *Deployment) secretProblems(ctx context.Context, c *agentclient.Client, epoch, stack, stageID, manifest string) string {
+	if h.secrets == nil || c == nil || stageID == "" || manifest == "" {
+		return ""
+	}
+	if protected, err := h.secrets.IsProtected(stack); err != nil || protected {
+		return ""
+	}
+	// The failure may have used up the operation's deadline.
+	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 30*time.Second)
+	defer cancel()
+	return secretfiles.RemoteProblems(ctx, c, epoch, stack, stageID, manifest)
 }
 
 // reviewedRequirements reuses those of the source the operator reviewed.

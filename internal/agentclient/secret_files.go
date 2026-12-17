@@ -90,6 +90,33 @@ func (c *Client) SecretRequirements(ctx context.Context, epoch, contract, stack,
 	return reply.Secrets, nil
 }
 
+// SecretStatus is the target's report on one declared secret file.
+type SecretStatus struct {
+	Name   string `json:"name"`
+	Status string `json:"status"` // "present" or a reason code
+}
+
+// SecretFileStatus asks the target about the files a staged snapshot reads.
+// An agent without the route answers with an error.
+func (c *Client) SecretFileStatus(ctx context.Context, epoch, contract, stack, stageID, manifestSHA256 string) ([]SecretStatus, error) {
+	body, err := json.Marshal(map[string]string{"stack": stack, "stageId": stageID, "manifestSha256": manifestSHA256})
+	if err != nil {
+		return nil, ErrProtocol
+	}
+	code, raw, err := c.secretCall(ctx, epoch, "status", body, 1<<20, 30*time.Second)
+	if err != nil {
+		return nil, err
+	}
+	var reply struct {
+		Contract string         `json:"contract"`
+		Secrets  []SecretStatus `json:"secrets"`
+	}
+	if code != http.StatusOK || json.Unmarshal(raw, &reply) != nil || reply.Contract != contract || reply.Secrets == nil {
+		return nil, ErrProtocol
+	}
+	return reply.Secrets, nil
+}
+
 // secretCall posts one JSON request and returns a bounded JSON reply.
 func (c *Client) secretCall(ctx context.Context, epoch, action string, body []byte, limit int64, timeout time.Duration) (int, []byte, error) {
 	session, err := c.httpsSession(epoch)

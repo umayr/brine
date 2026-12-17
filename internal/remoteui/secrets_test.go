@@ -50,6 +50,9 @@ type secretAgent struct {
 	supported bool
 	refuse    bool
 	none      bool
+	// Failure injection: the preview or apply fails, and what status reports.
+	failPreview, failApply bool
+	files                  string // secrets status entries; empty means the route is missing
 }
 
 func (a *secretAgent) take() []string {
@@ -170,6 +173,17 @@ func TestRemoteOperationsWriteSecretsFirst(t *testing.T) {
 				return
 			}
 			fmt.Fprint(w, `{"contract":"dill.secrets/1","secrets":[{"name":"db-password","uid":7,"gid":8,"mode":"0440"}]}`)
+		case "/v1/secrets/status":
+			var body map[string]string
+			json.NewDecoder(r.Body).Decode(&body)
+			if len(body) != 3 || body["stack"] != "synthetic" || body["stageId"] != stageID || len(body["manifestSha256"]) != 64 {
+				t.Error("status body", body)
+			}
+			if agentState.files == "" {
+				http.NotFound(w, r)
+				return
+			}
+			fmt.Fprintf(w, `{"contract":"dill.secrets/1","secrets":[%s]}`, agentState.files)
 		case "/v1/snapshots":
 			var q struct {
 				Entrypoint string
@@ -207,6 +221,10 @@ func TestRemoteOperationsWriteSecretsFirst(t *testing.T) {
 			w.Header().Set("X-Dill-Prior-Request", strings.Repeat("b", 32))
 			json.NewEncoder(w).Encode(owner.Stdout)
 		case "/v1/deploy/preview":
+			if agentState.failPreview {
+				http.Error(w, "deployment preview unavailable", http.StatusConflict)
+				return
+			}
 			w.Header().Set("X-Dill-Journal-Id", journal)
 			w.Header().Set("X-Dill-Create-Enabled", "1")
 			w.Write(plan)
@@ -214,6 +232,10 @@ func TestRemoteOperationsWriteSecretsFirst(t *testing.T) {
 			var f map[string]string
 			json.NewDecoder(r.Body).Decode(&f)
 			w.Header().Set("X-Dill-Journal-Id", journal)
+			if agentState.failApply {
+				fmt.Fprintf(w, `{"requestId":%q,"stack":"synthetic","state":"failed","effects":"none","operationId":%q}`, f["requestId"], "op_"+f["requestId"])
+				return
+			}
 			fmt.Fprintf(w, `{"requestId":%q,"stack":"synthetic","state":"succeeded","effects":"complete","operationId":%q}`, f["requestId"], "op_"+f["requestId"])
 		default:
 			w.WriteHeader(http.StatusNotFound)
@@ -307,6 +329,34 @@ func TestRemoteOperationsWriteSecretsFirst(t *testing.T) {
 	if routes := agentState.take(); slices.Contains(routes, "/v1/secrets/write") {
 		t.Fatal("unbound stack wrote secrets", routes)
 	}
+
+	// A failed preview or apply names the files the target cannot use, also
+	// for secrets Brine does not manage.
+	const bad = `{"name":"db-password","uid":0,"gid":0,"mode":"0400","managed":false,"status":"missing"},{"name":"api-key","uid":0,"gid":0,"mode":"0400","managed":false,"status":"owner_mismatch"}`
+	const named = "Secret files on the target: db-password (missing), api-key (owner_mismatch)"
+	agentState.failPreview = true
+	for files, want := range map[string]bool{bad: true, `{"name":"db-password","status":"present"}`: false, "": false} {
+		agentState.files = files
+		page := stage()
+		if strings.Contains(page, named) != want || strings.Contains(page, "Secret files on the target") != want || !strings.Contains(page, "Staging or preview could not be confirmed") {
+			t.Fatalf("preview failure with %q: %s", files, page)
+		}
+		if routes := agentState.take(); !slices.Contains(routes, "/v1/secrets/status") || slices.Contains(routes, "/v1/secrets/write") {
+			t.Fatal("status not asked", routes)
+		}
+	}
+	agentState.failPreview, agentState.failApply, agentState.files = false, true, bad
+	review := stage()
+	if failed := send("POST", "/remote/deployment/create", url.Values{"id": {field(review, "id")}, "confirm": {"create"}}); !strings.Contains(failed, named) {
+		t.Fatal("apply failure not explained", failed)
+	}
+	agentState.failApply, agentState.files = false, ""
+	for _, intent := range mustIntents(t, fs) {
+		if err = fs.ResolveManualIntent(intent); err != nil {
+			t.Fatal(err)
+		}
+	}
+	agentState.take()
 
 	if err = manager.Store.Set("synthetic", "db-password", 0, "admin", &secretfiles.Binding{Connection: "vault", Kind: secrets.KindVault, Path: "app/db", Key: "password"}); err != nil {
 		t.Fatal(err)

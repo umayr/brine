@@ -306,10 +306,18 @@ func (h *Deployment) serveAdmitted(w http.ResponseWriter, r *http.Request, lease
 			if status.State == "succeeded" {
 				h.secretsSucceeded(review.Stack, record.ID, p.ID)
 			}
+			if status.State == "failed" && review.Mode != "remove" {
+				p.Error = h.secretProblems(ctx, c, epoch, review.Stack, review.StageID, review.Manifest)
+			}
 		} else {
 			p.Error = "Operation not confirmed. Look up this exact request before taking further action. No retry was sent."
 			if err == agentclient.ErrJournalCapacity {
 				p.JournalCapacityLow = true
+			}
+			if review.Mode != "remove" {
+				if problems := h.secretProblems(ctx, c, epoch, review.Stack, review.StageID, review.Manifest); problems != "" {
+					p.Error += " " + problems
+				}
 			}
 		}
 		h.render(w, p)
@@ -466,6 +474,7 @@ func (h *Deployment) serveAdmitted(w http.ResponseWriter, r *http.Request, lease
 		var epoch string
 		var binding attendedBinding
 		var prepare stagePrepare
+		var direct *agentclient.Client // nil for attended history
 		if h.history != nil {
 			c, err := h.history.connection(ctx, record, current.Target.Identity, enrollment)
 			if err != nil {
@@ -481,7 +490,7 @@ func (h *Deployment) serveAdmitted(w http.ResponseWriter, r *http.Request, lease
 				return
 			}
 			defer c.Close()
-			stager, epoch = c, e
+			stager, epoch, direct = c, e, c
 			prepare = func(ctx context.Context, stageID, manifest string) (err error) {
 				p.secrets, err = h.prepareSecrets(ctx, record.ID, c, e, p.Stack, targetRequirements(c, e, p.Stack, stageID, manifest))
 				return err
@@ -501,7 +510,9 @@ func (h *Deployment) serveAdmitted(w http.ResponseWriter, r *http.Request, lease
 		if err != nil || (h.history == nil && (credentialRevision == "" || h.deploymentCredentialRevision(ctx, record) != credentialRevision)) {
 			p.Error = "Staging or preview could not be confirmed. Inspect the receiver before preparing another transfer. No retry was sent."
 			// A preview refusal carries no code, so this is only a pointer.
-			if p.secrets != nil {
+			if problems := h.secretProblems(ctx, direct, epoch, p.Stack, stage, manifest); problems != "" {
+				p.Error += " " + problems
+			} else if p.secrets != nil {
 				p.Error += " If a secret file on the target is missing or invalid, run `dill secrets status` on the target."
 			}
 			p.ID = ""

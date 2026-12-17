@@ -79,14 +79,16 @@ them or the name is reused, when the next operation removes those Brine wrote
 that the new stack does not bind. Remote files stay until the next operation on
 that host or until you remove them.
 
-## Limits with Dill v1
+## When a remote operation fails
 
-- **Prepared updates** do not support stacks that declare secrets. Brine refuses
-  to prepare one for a stack with bindings; Dill refuses the others. Deploy the
-  reviewed configuration instead. Git automation does not use prepared updates.
-- **Remote failures carry no secret names.** A failed remote operation reports
-  `SECRET_UNAVAILABLE`, and a refused preview reports no reason at all. Run
-  `dill secrets status` on the target to find the file.
+After a failed preview or deploy, Brine asks the target about the staged source
+and names the files it cannot use, for example `db-password (missing)`. A Git or
+webhook run writes the same line to Brine's log. An older agent cannot answer,
+and a failed start or restart has no staged source: run `dill secrets status` on
+the target. The Secrets panel shows remote file status as unknown.
+
+Prepared updates carry only images, so Brine refuses to prepare one for a stack
+with bindings. Deploy the reviewed configuration instead.
 
 ## External writers
 

@@ -342,6 +342,14 @@ func (h *Deployment) runGitAdmitted(ctx context.Context, name string, s *store.S
 		return
 	}
 	staged = attempted
+	explain := func() {
+		if problems := h.secretProblems(ctx, c, epoch, name, stage, manifest); problems != "" {
+			log.Printf("remote git: %s: %s", name, problems)
+		}
+	}
+	if err != nil {
+		explain()
+	}
 	if err != nil || plan.SelectionDigest == nil || (plan.Mode != "create" && plan.Mode != "update") {
 		return
 	}
@@ -395,6 +403,9 @@ func (h *Deployment) runGitAdmitted(ctx context.Context, name string, s *store.S
 		})
 	}
 	out.Error = err
+	if err != nil || result.State == "failed" {
+		explain()
+	}
 	if err == nil {
 		out.Status = result
 		out.Error = h.finishGit(s, &pending, result)
