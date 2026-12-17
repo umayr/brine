@@ -265,13 +265,12 @@ config {
 		if err := json.Unmarshal(caps, &advertised); err != nil || advertised.Version != OperationVersion {
 			t.Fatalf("capabilities %q: %v", caps, err)
 		}
-		for _, need := range []string{"up", "stop", "start", "restart", "teardown"} {
+		for _, need := range []string{"stop", "start", "restart", "teardown"} {
 			if !oneOf(need, advertised.Operations...) {
 				t.Errorf("the bundled Dill does not advertise %s", need)
 			}
 		}
 		for name, run := range map[string]func(*Runner, *observed) error{
-			"up":       func(r *Runner, o *observed) error { return r.Up(WithLifecycleObserver(ctx, o), path, nil) },
 			"start":    func(r *Runner, o *observed) error { return r.Start(WithLifecycleObserver(ctx, o), path, nil, "web") },
 			"stop":     func(r *Runner, o *observed) error { return r.Stop(WithLifecycleObserver(ctx, o), path, nil, "web") },
 			"restart":  func(r *Runner, o *observed) error { return r.Restart(WithLifecycleObserver(ctx, o), path, nil) },

@@ -33,20 +33,20 @@ const noOverflow = async page => expect(await page.evaluate(() => document.docum
 // Each attempt keeps what Dill reported: outcome and effects are separate values,
 // never merged into one word and never inferred from the Brine-side state.
 const cases = [
-  { stack: 'billing', badge: /returned an error/i, summary: 'no change to the target was attempted', outcome: 'failed', effects: 'none' },
-  { stack: 'mailer', badge: /outcome unknown/i, summary: 'the effects on the target are unknown', outcome: 'unknown', effects: 'unknown' },
-  { stack: 'observability', badge: /returned/i, summary: 'every attempted change was acknowledged', outcome: 'succeeded', effects: 'complete' },
+  { stack: 'billing', action: 'restart', badge: /returned an error/i, summary: 'some changes were applied before it stopped', outcome: 'failed', effects: 'partial' },
+  { stack: 'mailer', action: 'stop', badge: /outcome unknown/i, summary: 'the effects on the target are unknown', outcome: 'unknown', effects: 'unknown' },
+  { stack: 'observability', action: 'restart', badge: /returned/i, summary: 'every attempted change was acknowledged', outcome: 'succeeded', effects: 'complete' },
 ];
 
 for (const theme of ['dark', 'light']) {
   for (const width of [1440, 390]) {
     for (const c of cases) {
-      test(`${c.stack} attempt shows Dill's outcome ${c.outcome} and effects ${c.effects} (${theme}, ${width}px)`, async ({ browser }) => {
+      test(`${c.stack} ${c.action} attempt shows Dill's outcome ${c.outcome} and effects ${c.effects} (${theme}, ${width}px)`, async ({ browser }) => {
         const { page, context } = await open(browser, `/stacks/${c.stack}/attempts`, { theme, width });
-        const row = page.locator('tr.ui-row').first();
+        const row = page.locator('tr.ui-row', { hasText: c.action }).first();
         await expect(row).toContainText(c.badge);
         await expect(row).toContainText(c.summary);
-        const evidence = page.locator('details', { hasText: 'Attempt evidence' }).first();
+        const evidence = row.locator('xpath=following-sibling::tr[1]').locator('details');
         await evidence.locator('summary').click();
         await expect(evidence.locator('dt', { hasText: 'Dill outcome' }).locator('xpath=following-sibling::dd')).toHaveText(c.outcome);
         await expect(evidence.locator('dt', { hasText: 'Dill effects' }).locator('xpath=following-sibling::dd')).toHaveText(c.effects);

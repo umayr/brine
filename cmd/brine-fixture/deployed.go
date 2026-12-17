@@ -34,7 +34,9 @@ func fixtureAttempt(action string, state localattempts.State, rev string, ago ti
 	return r
 }
 
-// withOperation attaches the dill.operation/1 evidence Dill reported for a synthetic attempt.
+// withOperation attaches the dill.operation/1 evidence Dill reported for a synthetic
+// attempt. The oldest record of a few stacks carries it, so the deployed-revision
+// states above are unchanged.
 func withOperation(r localattempts.Record, outcome, effects string) localattempts.Record {
 	r.Operation = &localattempts.Operation{ID: "op_" + r.ID, Outcome: outcome, Effects: effects}
 	return r
@@ -45,7 +47,7 @@ func newFixtureDeployed() map[string]fixtureDeployed {
 	return map[string]fixtureDeployed{
 		// deployed r3 and nothing newer
 		"observability": {3, false, func(n time.Time) []localattempts.Record {
-			return []localattempts.Record{withOperation(fixtureAttempt("deploy", ok, revisionID(3), 3*time.Hour, n), "succeeded", "complete")}
+			return []localattempts.Record{fixtureAttempt("deploy", ok, revisionID(3), 3*time.Hour, n), withOperation(fixtureAttempt("restart", ok, "", 100*time.Hour, n), "succeeded", "complete")}
 		}},
 		// deployed r2, source is at r4
 		"homepage": {4, false, func(n time.Time) []localattempts.Record {
@@ -53,7 +55,7 @@ func newFixtureDeployed() map[string]fixtureDeployed {
 		}},
 		// the newest deploy has an unknown outcome, so nothing is claimed
 		"mailer": {2, false, func(n time.Time) []localattempts.Record {
-			return []localattempts.Record{withOperation(fixtureAttempt("deploy", localattempts.Unknown, revisionID(2), 40*time.Minute, n), "unknown", "unknown"), fixtureAttempt("deploy", ok, revisionID(1), 30*time.Hour, n)}
+			return []localattempts.Record{fixtureAttempt("deploy", localattempts.Unknown, revisionID(2), 40*time.Minute, n), fixtureAttempt("deploy", ok, revisionID(1), 30*time.Hour, n), withOperation(fixtureAttempt("stop", localattempts.Unknown, "", 100*time.Hour, n), "unknown", "unknown")}
 		}},
 		// never deployed from Brine
 		"archive": {2, false, func(time.Time) []localattempts.Record { return nil }},
@@ -63,7 +65,7 @@ func newFixtureDeployed() map[string]fixtureDeployed {
 		}},
 		// the r2 deploy failed, so r1 stays the deployed marker
 		"billing": {2, false, func(n time.Time) []localattempts.Record {
-			return []localattempts.Record{withOperation(fixtureAttempt("deploy", localattempts.ReturnedError, revisionID(2), 20*time.Minute, n), "failed", "none"), fixtureAttempt("deploy", ok, revisionID(1), 50*time.Hour, n)}
+			return []localattempts.Record{fixtureAttempt("deploy", localattempts.ReturnedError, revisionID(2), 20*time.Minute, n), fixtureAttempt("deploy", ok, revisionID(1), 50*time.Hour, n), withOperation(fixtureAttempt("restart", localattempts.ReturnedError, "", 100*time.Hour, n), "failed", "partial")}
 		}},
 		// deployed r2 = newest retained revision, but the files were edited since
 		"search": {2, true, func(n time.Time) []localattempts.Record {

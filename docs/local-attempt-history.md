@@ -27,12 +27,12 @@ When the local attempt history and the source-revision archive are both enabled,
 
 ## Dill operation results
 
-Local Deploy, Start, Restart, Teardown and service-scoped Stop call Dill's `dill.operation/1` adapter, so an attempt can carry what Dill reported: the operation ID, the `outcome` (succeeded, changes, invalid_input, failed, cancelled, unknown) and the independent `effects` (none, complete, partial, unknown). The History page, Activity and Attention show these verbatim in the attempt evidence and in plain words; a failed attempt with `partial` effects is never presented as "nothing happened".
+Local Start, Restart, Teardown and service-scoped Stop call Dill's `dill.operation/1` adapter, so an attempt can carry what Dill reported: the operation ID, the `outcome` (succeeded, changes, invalid_input, failed, cancelled, unknown) and the independent `effects` (none, complete, partial, unknown). The History page, Activity and Attention show these verbatim in the attempt evidence and in plain words; a failed attempt with `partial` effects is never presented as "nothing happened".
 
 - **Success** is `succeeded`, a zero exit status and no reported errors. Anything else is not success.
 - **Unknown** covers an unknown outcome or effects, no valid terminal document (missing, malformed, truncated, oversized, a future version, or one that answers a different stack, operation or endpoint), and a success contradicted by the exit status or a fixed error. It never advances the deployed revision.
-- A failed deploy, Down or Teardown with `partial` effects makes the deployed revision unknown, because the target no longer matches the earlier marker. A failure with effects `none` keeps it.
-- Whole-stack Stop and Down use Dill's label-only cleanup (no recipe, no protected-state admission), so those attempts carry no operation result.
+- A failed Teardown with `partial` effects (and, once Deploy reports results, a failed deploy) makes the deployed revision unknown, because the target no longer matches the earlier marker. A failure with effects `none` keeps it.
+- Deploy, whole-stack Stop and Down use Dill's legacy commands, so those attempts carry no operation result. Dill v0.23.0's operation `up` refuses stacks with jobs, dependency policies, declared volumes or privileged services, so Deploy cannot move to the contract yet; Stop and Down use label-only cleanup (no recipe, no protected-state admission).
 - Webhook-started actions are recorded the same way.
 - The result has no progress stream; Dill's own text is not shown.
 

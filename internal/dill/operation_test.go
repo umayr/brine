@@ -297,13 +297,13 @@ func TestRunOperationInterpretsEveryResult(t *testing.T) {
 func TestRunOperationBoundsAndSeparatesStreams(t *testing.T) {
 	// A flood on stderr and stdout is bounded and never parsed as a result.
 	r, _ := operationRunner(t, `head -c 3000000 /dev/zero | tr '\0' x >&2; head -c 3000000 /dev/zero | tr '\0' x`)
-	if err := r.Up(context.Background(), "/workspace/alias.pkl", nil); !errors.Is(err, ErrProcessUnknown) {
+	if err := r.Restart(context.Background(), "/workspace/alias.pkl", nil); !errors.Is(err, ErrProcessUnknown) {
 		t.Fatalf("oversized output: %v", err)
 	}
 	// Stderr before a valid result never corrupts it.
 	r, _ = operationRunner(t, `echo 'prompt text' >&2; op_result succeeded complete`)
 	var out bytes.Buffer
-	if err := r.Up(context.Background(), "/workspace/alias.pkl", &out); err != nil || strings.Contains(out.String(), "prompt text") {
+	if err := r.Restart(context.Background(), "/workspace/alias.pkl", &out); err != nil || strings.Contains(out.String(), "prompt text") {
 		t.Fatalf("stderr merged: %v %q", err, out.String())
 	}
 }
@@ -312,7 +312,6 @@ func TestOperationArgvIsExplicitAndTeardownConfirmsNonInteractively(t *testing.T
 	r, log := operationRunner(t, `op_result succeeded complete`)
 	ctx, path := context.Background(), "/workspace/alias.pkl"
 	for _, f := range []func() error{
-		func() error { return r.Up(ctx, path, nil) },
 		func() error { return r.Stop(ctx, path, nil, "web") },
 		func() error { return r.Start(ctx, path, nil) },
 		func() error { return r.Restart(ctx, path, nil, "web", "db") },
@@ -325,7 +324,7 @@ func TestOperationArgvIsExplicitAndTeardownConfirmsNonInteractively(t *testing.T
 	data, _ := os.ReadFile(log)
 	lines := strings.Split(strings.TrimSpace(string(data)), "\n")
 	prefix := " --contract dill.operation/1 --format json -f " + path + " -p alias --engine docker --engine-socket /synthetic/target.sock"
-	for i, want := range []string{"operation up" + prefix, "operation stop" + prefix + " web", "operation start" + prefix, "operation restart" + prefix + " web db", "operation teardown" + prefix + " --yes"} {
+	for i, want := range []string{"operation stop" + prefix + " web", "operation start" + prefix, "operation restart" + prefix + " web db", "operation teardown" + prefix + " --yes"} {
 		if lines[i] != want {
 			t.Errorf("call %d:\n got %q\nwant %q", i, lines[i], want)
 		}
@@ -337,7 +336,6 @@ func TestOperationRefusalsStartNothing(t *testing.T) {
 	r, log := operationRunner(t, `op_result succeeded complete`)
 	r.BeforeLegacyAction = func(context.Context, string) error { return ErrSecretUnavailable }
 	for name, f := range map[string]func() error{
-		"up":       func() error { return r.Up(context.Background(), "/w/alias.pkl", nil) },
 		"start":    func() error { return r.Start(context.Background(), "/w/alias.pkl", nil) },
 		"restart":  func() error { return r.Restart(context.Background(), "/w/alias.pkl", nil) },
 		"scoped":   func() error { return r.Stop(context.Background(), "/w/alias.pkl", nil, "web") },
@@ -349,7 +347,7 @@ func TestOperationRefusalsStartNothing(t *testing.T) {
 	}
 	r.BeforeLegacyAction = nil
 	r.Engine, r.Socket = "", ""
-	if err := r.Up(context.Background(), "/w/alias.pkl", nil); err == nil {
+	if err := r.Restart(context.Background(), "/w/alias.pkl", nil); err == nil {
 		t.Error("missing explicit engine accepted")
 	}
 	r.Engine, r.Socket = "docker", "relative.sock"

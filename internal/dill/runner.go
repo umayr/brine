@@ -223,6 +223,22 @@ func (r *Runner) command(ctx context.Context, args ...string) (*exec.Cmd, func()
 	return cmd, cleanup, nil
 }
 
+// run executes the dill binary with the given arguments, streaming combined
+// stdout+stderr to w. Returns an error if the process exits non-zero.
+func (r *Runner) run(ctx context.Context, w io.Writer, args ...string) error {
+	cmd, cleanup, err := r.command(ctx, args...)
+	if err != nil {
+		return err
+	}
+	defer cleanup()
+	cmd.Stdout = w
+	cmd.Stderr = w
+	if err := r.runTracked(ctx, cmd); err != nil {
+		return fmt.Errorf("dill %v: %w", args, err)
+	}
+	return nil
+}
+
 // capture keeps machine-readable stdout separate from bounded diagnostics.
 func (r *Runner) capture(ctx context.Context, args ...string) (string, error) {
 	out := captureBuffer{limit: 4 << 20}
@@ -270,6 +286,26 @@ func configArg(args []string) string {
 		}
 	}
 	return ""
+}
+
+// runLifecycle runs the legacy text command. Only Deploy still uses it: Dill's
+// operation adapter refuses `up` for stacks with jobs, dependency policies,
+// declared volumes or privileged services, which Brine deploys today.
+func (r *Runner) runLifecycle(ctx context.Context, w io.Writer, path string, args ...string) error {
+	argv, err := r.lifecycleArgs(path, args...)
+	if err != nil {
+		return err
+	}
+	if err = markLifecycleStarted(ctx); err != nil {
+		return err
+	}
+	if err = r.run(ctx, w, argv...); err != nil {
+		if errors.Is(err, ErrProcessUnknown) {
+			return err
+		}
+		return errors.New("Dill lifecycle failed; an endpoint-pinning compatible Dill may be required")
+	}
+	return nil
 }
 
 // operationArgs binds an operation to Brine's trusted deployment identity and
@@ -445,6 +481,7 @@ func (r *Runner) checkOrdinaryAction(ctx context.Context, pklPath string) error 
 }
 
 // Up deploys a stack by running `dill -f <pklPath> up`, streaming output to w.
+// It stays on the legacy command: see runLifecycle.
 func (r *Runner) Up(ctx context.Context, pklPath string, w io.Writer) (resultErr error) {
 	ctx, finish, beginErr := r.observeLifecycle(ctx, pklPath, "deploy")
 	if beginErr != nil {
@@ -455,7 +492,7 @@ func (r *Runner) Up(ctx context.Context, pklPath string, w io.Writer) (resultErr
 	if err := r.checkOrdinaryAction(ctx, pklPath); err != nil {
 		return err
 	}
-	return r.runOperation(ctx, w, pklPath, "up", nil)
+	return r.runLifecycle(ctx, w, pklPath, "up")
 }
 
 // Down stops and removes all containers in the stack.

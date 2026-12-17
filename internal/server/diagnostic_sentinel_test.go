@@ -148,7 +148,7 @@ exit 2
 				t.Fatal("unauthorized request reached producer")
 			}
 			w = request(true)
-			operationBacked := strings.HasSuffix(row.path, "/up") || strings.HasSuffix(row.path, "/start") || strings.HasSuffix(row.path, "/restart") || strings.HasSuffix(row.path, "/teardown")
+			operationBacked := strings.HasSuffix(row.path, "/start") || strings.HasSuffix(row.path, "/restart") || strings.HasSuffix(row.path, "/teardown")
 			if row.producer == "dill" && operationBacked {
 				// The operation contract has one terminal document. Free text on
 				// either stream is never forwarded, and unusable output is unknown.

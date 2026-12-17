@@ -69,8 +69,16 @@ func TestRecipeCannotRedirectAliasToMarkedStackWithOldDill(t *testing.T) {
 	r.BeforeLegacyAction = legacySecretGate(st, eng, nil)
 	var out bytes.Buffer
 	ctx := context.Background()
-	for _, f := range []func() error{func() error { return r.Up(ctx, alias.PklPath, &out) }, func() error { return r.Start(ctx, alias.PklPath, &out) }, func() error { return r.Restart(ctx, alias.PklPath, &out) }} {
-		if e = f(); e == nil || !strings.Contains(e.Error(), "dill.operation/1") {
+	// Deploy still uses the legacy command; the rest use the operation contract.
+	for _, f := range []struct {
+		run  func() error
+		want string
+	}{
+		{func() error { return r.Up(ctx, alias.PklPath, &out) }, "endpoint-pinning"},
+		{func() error { return r.Start(ctx, alias.PklPath, &out) }, "dill.operation/1"},
+		{func() error { return r.Restart(ctx, alias.PklPath, &out) }, "dill.operation/1"},
+	} {
+		if e = f.run(); e == nil || !strings.Contains(e.Error(), f.want) {
 			t.Fatalf("old binary should fail closed: %v", e)
 		}
 	}

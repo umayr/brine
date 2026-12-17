@@ -9,7 +9,7 @@ need verification. See [current state](CURRENT-STATE.md) for recorded evidence.
 
 | Path | Execution / scope | Admission and recovery |
 |---|---|---|
-| Ordinary local Workspace | Dill subprocess (Deploy, Start, Restart, Teardown and service Stop use `dill.operation/1`); explicit Docker or Podman endpoint | Source check, protected-state/downgrade gates and operation-specific coordination. Plan is a point-in-time diff, not a saved executable approval. |
+| Ordinary local Workspace | Dill subprocess (Start, Restart, Teardown and service Stop use `dill.operation/1`; Deploy and whole-stack Stop/Down use legacy commands); explicit Docker or Podman endpoint | Source check, protected-state/downgrade gates and operation-specific coordination. Plan is a point-in-time diff, not a saved executable approval. |
 | Ordinary local Git | Same local execution; Git source does not imply a remote target | Same admission as Workspace. Pull/push are source operations. Local auto-deploy is paused. |
 | Paired HTTPS target | Read-only by default; checked managed writes require explicit target-local opt-in and custody | Reviewed source, target capabilities/identity, ownership and request recovery. Inspect the original request after an unknown outcome; never automatically replay. Docker-scoped qualification, not remote Podman support. |
 | Central secret broker | Separately provisioned providers and reviewed delivery | Native broker admission and recovery, not the retired strict-secret runner. Provider/engine qualification is scoped; see the broker guide. |
