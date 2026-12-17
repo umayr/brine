@@ -10,6 +10,7 @@ import (
 	"os"
 	"os/signal"
 	"path/filepath"
+	"regexp"
 	"strings"
 	"syscall"
 	"time"
@@ -334,11 +335,16 @@ func run() error {
 	return srv.Run(ctx)
 }
 
+var releaseVersion = regexp.MustCompile(`^v[0-9]+\.[0-9]+\.[0-9]+$`)
+
 // openHosts opens the paired hosts. They are kept below the data directory, so
 // that Brine's backups include them and the key that agents know Brine by.
 func openHosts(cfg *config.Config) (*hosts.Manager, error) {
 	image := cfg.AgentImage
 	if image == "" {
+		if !releaseVersion.MatchString(version) {
+			return nil, fmt.Errorf("Brine %s is not a release, so it has no published image for other hosts; set --agent-image", version)
+		}
 		image = "ghcr.io/umayr/brine:" + version
 	}
 	paired, err := hosts.Open(filepath.Join(cfg.DataDir, "hosts"), image, log.Printf)

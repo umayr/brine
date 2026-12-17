@@ -546,6 +546,25 @@ func TestSilentConnectionsAreLimited(t *testing.T) {
 	}
 }
 
+type panickingWriter struct{ http.ResponseWriter }
+
+func (panickingWriter) Header() http.Header { panic("synthetic") }
+
+func TestPanicFreesItsPlace(t *testing.T) {
+	m := openManager(t, t.TempDir())
+	func() {
+		defer func() {
+			if recover() == nil {
+				t.Error("no panic")
+			}
+		}()
+		m.ServeHTTP(panickingWriter{}, httptest.NewRequest(http.MethodGet, agentlink.Path, nil))
+	}()
+	if m.handshaking != 0 || len(m.handshakes) != 0 {
+		t.Errorf("%d places still taken: %v", m.handshaking, m.handshakes)
+	}
+}
+
 func TestReplacingALiveConnectionFromElsewhereIsLogged(t *testing.T) {
 	log := &testLog{t: t}
 	m, err := Open(t.TempDir(), "x", log.logf)

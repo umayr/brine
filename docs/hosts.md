@@ -10,12 +10,13 @@ Brine can't read or deploy anything through it yet. The existing
 ## Turn it on
 
 Start Brine with `--agents-enabled`. It needs sign-in, so it can't be combined
-with `--no-auth`. Hosts run the published image of the same Brine version; use
-`--agent-image` for another one, such as an image you built yourself.
+with `--no-auth`. Hosts run the published image of the same Brine version. If you
+built Brine yourself, set `--agent-image` to an image the hosts can pull.
 
 ## Pair a host
 
-Brine shows the owner one command. Run it as root on the host.
+Brine shows the owner one command. Run it in a root shell on the host. Putting
+`sudo` in front isn't enough for Podman, whose command has two parts.
 
 - The command works once, for 15 minutes, until Brine restarts.
 - It contains a secret, so don't share or save it. If you put `sudo` in front,

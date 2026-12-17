@@ -353,8 +353,10 @@ func (m *Manager) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "busy", http.StatusServiceUnavailable)
 		return
 	}
-	id, s, done, err := m.handshake(w, r, address)
-	m.endHandshake(address, err)
+	id, s, done, err := func() (id string, s *session, done <-chan struct{}, err error) {
+		defer func() { m.endHandshake(address, err) }() // after a panic too, or its place is lost
+		return m.handshake(w, r, address)
+	}()
 	if err != nil {
 		return
 	}

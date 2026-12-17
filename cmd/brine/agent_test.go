@@ -1,0 +1,51 @@
+package main
+
+import (
+	"strings"
+	"testing"
+
+	"github.com/umayr/brine/internal/agentapi"
+	"github.com/umayr/brine/internal/config"
+	"github.com/umayr/brine/internal/hosts"
+)
+
+// The image ends up in a command that the owner runs, so it must exist.
+func TestPairingCommandNamesAnImageThatExists(t *testing.T) {
+	defer func(v string) { version = v }(version)
+	for _, test := range []struct{ version, image, want string }{
+		{"v1.2.3", "", "ghcr.io/umayr/brine:v1.2.3"},
+		{"v1.2.3", "registry.test/brine:mine", "registry.test/brine:mine"},
+		{"dev", "registry.test/brine:mine", "registry.test/brine:mine"},
+		{"dev", "", ""},
+		{"v1.2.3-4-gabcdef-dirty", "", ""},
+	} {
+		version = test.version
+		cfg := config.Default()
+		cfg.DataDir, cfg.AgentImage = t.TempDir(), test.image
+		paired, err := openHosts(cfg)
+		if test.want == "" {
+			if err == nil || !strings.Contains(err.Error(), "--agent-image") {
+				t.Errorf("%+v: %v", test, err)
+			}
+			continue
+		}
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer paired.Close()
+		join, err := paired.CreateJoin(t.Context(), hosts.JoinRequest{Name: "nas", Access: agentapi.Access_ACCESS_READ_ONLY, Engine: agentapi.EngineKind_ENGINE_KIND_DOCKER, BrineURL: "https://brine.test"})
+		if err != nil || !strings.Contains(join.Command, " "+test.want+" agent") {
+			t.Errorf("%+v: %v", test, err)
+		}
+	}
+}
+
+func TestAgentImageCannotCarryShellSyntax(t *testing.T) {
+	for _, image := range []string{"x;reboot", "x y", "$(id)", "-v", "x`id`", "x\nid", "x&&id"} {
+		cfg := config.Default()
+		cfg.AgentImage = image
+		if cfg.Validate() == nil {
+			t.Errorf("%q was accepted", image)
+		}
+	}
+}
