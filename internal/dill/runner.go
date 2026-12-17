@@ -223,22 +223,6 @@ func (r *Runner) command(ctx context.Context, args ...string) (*exec.Cmd, func()
 	return cmd, cleanup, nil
 }
 
-// run executes the dill binary with the given arguments, streaming combined
-// stdout+stderr to w. Returns an error if the process exits non-zero.
-func (r *Runner) run(ctx context.Context, w io.Writer, args ...string) error {
-	cmd, cleanup, err := r.command(ctx, args...)
-	if err != nil {
-		return err
-	}
-	defer cleanup()
-	cmd.Stdout = w
-	cmd.Stderr = w
-	if err := r.runTracked(ctx, cmd); err != nil {
-		return fmt.Errorf("dill %v: %w", args, err)
-	}
-	return nil
-}
-
 // capture keeps machine-readable stdout separate from bounded diagnostics.
 func (r *Runner) capture(ctx context.Context, args ...string) (string, error) {
 	out := captureBuffer{limit: 4 << 20}
