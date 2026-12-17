@@ -47,7 +47,6 @@ type ContainerDetail struct {
 	ImageID          string
 	Command          []string
 	EnvironmentNames []string
-	RestartCount     *uint64
 }
 
 // ReadContainerDetail inspects one container by its full ID.
