@@ -6,6 +6,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/umayr/dill/internal/config"
 	"github.com/umayr/dill/internal/orchestrator"
 )
 
@@ -47,5 +48,49 @@ func TestWaitOwner(t *testing.T) {
 				t.Fatal(err)
 			}
 		})
+	}
+}
+
+// runEngine has a vpn and a web on its network, both already there.
+type runEngine struct {
+	orchestrator.Engine
+	asked *int
+}
+
+func (runEngine) InspectConfig(_ context.Context, name string) (*orchestrator.LiveConfig, error) {
+	service := strings.TrimPrefix(name, "stack_")
+	service = strings.TrimPrefix(service, "id-")
+	live := &orchestrator.LiveConfig{ID: "id-" + service, SystemLabels: map[string]string{"dill.managed": "true", "dill.stack": "stack", "dill.service": service}}
+	if service == "web" {
+		live.NetworkMode = "container:id-vpn"
+	}
+	return live, nil
+}
+func (e runEngine) ServiceStatus(context.Context, string) (*orchestrator.ContainerStatus, error) {
+	*e.asked++
+	return &orchestrator.ContainerStatus{State: "running"}, nil
+}
+func (runEngine) EnsureNetwork(context.Context, string) error         { return nil }
+func (runEngine) RemoveProbes(context.Context, string) error          { return nil }
+func (runEngine) StartExisting(context.Context, string) error         { return nil }
+func (runEngine) IsReady(context.Context, string, bool) (bool, error) { return true, nil }
+
+// An up that replaces nothing on an owner's network does not wait for it.
+func TestUnchangedConsumerDoesNotWaitForItsOwner(t *testing.T) {
+	graph, err := Build(map[string]*config.Service{
+		"vpn": {Restart: "always"},
+		"web": {NetworkOwner: "vpn", DependsOn: []string{"vpn"}},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	asked := 0
+	started := time.Now()
+	actions := map[string]Action{"vpn": ActionNoop, "web": ActionNoop}
+	if err := graph.Run(context.Background(), runEngine{asked: &asked}, "stack", time.Minute, actions, nil, func(string) PullSink { return nil }); err != nil {
+		t.Fatal(err)
+	}
+	if asked != 0 || time.Since(started) >= ownerSettle {
+		t.Fatal("waited for the owner", asked, time.Since(started))
 	}
 }
