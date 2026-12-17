@@ -1,0 +1,318 @@
+syntax = "proto3";
+
+// The connection between Brine and its agents. The agent dials Brine, then
+// serves these calls back over that connection, so Brine is the gRPC client.
+//
+// Rules that hold for every message:
+//   - An unset optional field means "unknown". It never means zero, empty or
+//     healthy. Show it as unavailable.
+//   - A failed call returns a gRPC status with a google.rpc.ErrorInfo holding
+//     one of the reasons in errors.go. The status message is for logs and is
+//     never shown as fact about the host.
+//   - Times come from the host's clock, which can be wrong. Brine decides what
+//     is stale from when it received a message, and uses these times only to
+//     show when something happened and to space points on a chart.
+//   - engine_id says which engine installation answered. If it differs from the
+//     last one Brine saw, earlier records do not describe this engine.
+//   - Environment values never appear in any message.
+//   - The agent decides what Brine may do. Brine cannot raise its own access
+//     over this connection. See access.go for what each call needs.
+package brine.agent.v1;
+
+import "google/protobuf/timestamp.proto";
+
+option go_package = "github.com/umayr/brine/internal/agentapi";
+
+service HostService {
+  // Describe reports what the agent is and what it allows. Brine calls it once
+  // after each connection, before anything else.
+  rpc Describe(DescribeRequest) returns (DescribeResponse);
+
+  rpc ListContainers(ListContainersRequest) returns (ListContainersResponse);
+  rpc InspectContainer(InspectContainerRequest) returns (InspectContainerResponse);
+  rpc StreamContainerLogs(StreamContainerLogsRequest) returns (stream StreamContainerLogsResponse);
+  rpc GetContainerStats(GetContainerStatsRequest) returns (GetContainerStatsResponse);
+  rpc ChangeContainerState(ChangeContainerStateRequest) returns (ChangeContainerStateResponse);
+
+  rpc ListImages(ListImagesRequest) returns (ListImagesResponse);
+  rpc PullImage(PullImageRequest) returns (stream PullImageResponse);
+  rpc RemoveImage(RemoveImageRequest) returns (RemoveImageResponse);
+
+  rpc ListResources(ListResourcesRequest) returns (ListResourcesResponse);
+
+  // StreamHostMetrics samples the host only while the call is open.
+  rpc StreamHostMetrics(StreamHostMetricsRequest) returns (stream StreamHostMetricsResponse);
+}
+
+enum Access {
+  ACCESS_UNSPECIFIED = 0;
+  ACCESS_READ_ONLY = 1;
+  ACCESS_DEPLOY = 2;
+}
+
+enum EngineKind {
+  ENGINE_KIND_UNSPECIFIED = 0;
+  ENGINE_KIND_DOCKER = 1;
+  ENGINE_KIND_PODMAN = 2;
+}
+
+// Feature names an optional part of this API. Brine offers only what the agent
+// lists, and treats a value it does not know as absent.
+enum Feature {
+  FEATURE_UNSPECIFIED = 0;
+  FEATURE_HOST_METRICS = 1;
+  FEATURE_CONTAINER_STATS = 2;
+  FEATURE_RESOURCES = 3;
+  FEATURE_REGISTRY_CREDENTIALS = 4;
+}
+
+message DescribeRequest {}
+
+message DescribeResponse {
+  string agent_version = 1;
+  string dill_version = 2;
+  // access is the level someone on the host allowed.
+  Access access = 3;
+  repeated Feature features = 4;
+  HostInfo host = 5;
+  // engine is unset when the agent cannot reach its container engine.
+  EngineInfo engine = 6;
+}
+
+message HostInfo {
+  string hostname = 1;
+  // operating_system is the distribution's own name, such as "Debian 13", not
+  // the kernel or Go platform.
+  string operating_system = 2;
+  string architecture = 3;
+  optional uint32 cpu_count = 4;
+  optional uint64 memory_total_bytes = 5;
+}
+
+message EngineInfo {
+  EngineKind kind = 1;
+  string version = 2;
+  // id is the engine_id used in other messages.
+  string id = 3;
+}
+
+message ListContainersRequest {}
+
+message ListContainersResponse {
+  google.protobuf.Timestamp observed_at = 1;
+  repeated Container containers = 2;
+  string engine_id = 3;
+}
+
+message Container {
+  string id = 1;
+  string name = 2;
+  string image = 3;
+  // state is the engine's own word, such as running, exited or paused.
+  string state = 4;
+  // status is the engine's own text, such as "Up 2 hours".
+  string status = 5;
+  repeated string ports = 6;
+  // labels are complete and unchanged, including Dill's service and job labels.
+  map<string, string> labels = 7;
+  // stack is the dill.stack label, or empty when Dill does not manage it.
+  string stack = 8;
+  optional string health_status = 9;
+  optional bool health_configured = 10;
+  optional uint64 restart_count = 11;
+  // created_at is unset when the engine did not report it.
+  google.protobuf.Timestamp created_at = 12;
+}
+
+message InspectContainerRequest {
+  // id is the full container ID.
+  string id = 1;
+}
+
+message InspectContainerResponse {
+  google.protobuf.Timestamp observed_at = 1;
+  Container container = 2;
+  string image_id = 3;
+  repeated string command = 4;
+  // environment_names lists names only, sorted.
+  repeated string environment_names = 5;
+  // networks and mounts are unset when the engine did not report them, which
+  // differs from a list that is present and empty.
+  NetworkAttachments networks = 6;
+  MountAttachments mounts = 7;
+}
+
+message NetworkAttachments {
+  repeated NetworkAttachment items = 1;
+}
+
+message NetworkAttachment {
+  string name = 1;
+  string ipv4 = 2;
+  string ipv6 = 3;
+}
+
+message MountAttachments {
+  repeated MountAttachment items = 1;
+}
+
+message MountAttachment {
+  string destination = 1;
+  // type is the engine's own word, such as bind, volume or tmpfs.
+  string type = 2;
+  string volume = 3;
+  bool writable = 4;
+}
+
+message StreamContainerLogsRequest {
+  string container_id = 1;
+  // tail is how many recent lines to send first. The agent refuses 0 and
+  // anything above its limit instead of silently changing it.
+  uint32 tail = 2;
+  bool follow = 3;
+}
+
+message StreamContainerLogsResponse {
+  // data is raw log output. It can contain anything the container printed,
+  // secrets included, and can split a line or a character.
+  bytes data = 1;
+}
+
+message GetContainerStatsRequest {
+  string container_id = 1;
+}
+
+message GetContainerStatsResponse {
+  google.protobuf.Timestamp sampled_at = 1;
+  // cpu_percent is 100 per fully used core, like "docker stats".
+  optional double cpu_percent = 2;
+  optional uint64 memory_usage_bytes = 3;
+  optional uint64 memory_limit_bytes = 4;
+  optional uint64 network_received_bytes = 5;
+  optional uint64 network_sent_bytes = 6;
+}
+
+enum ContainerChange {
+  CONTAINER_CHANGE_UNSPECIFIED = 0;
+  CONTAINER_CHANGE_START = 1;
+  CONTAINER_CHANGE_STOP = 2;
+  CONTAINER_CHANGE_RESTART = 3;
+}
+
+message ChangeContainerStateRequest {
+  string container_id = 1;
+  ContainerChange change = 2;
+}
+
+// ChangeContainerStateResponse means the engine confirmed the change. If the
+// connection drops first, the result is unknown: read the container again and
+// never repeat the call automatically.
+message ChangeContainerStateResponse {}
+
+message ListImagesRequest {}
+
+message ListImagesResponse {
+  google.protobuf.Timestamp observed_at = 1;
+  repeated Image images = 2;
+}
+
+message Image {
+  string id = 1;
+  repeated string tags = 2;
+  int64 size_bytes = 3;
+  google.protobuf.Timestamp created_at = 4;
+}
+
+message PullImageRequest {
+  string reference = 1;
+  // credentials are used for this pull only. The agent must not store or log
+  // them, and refuses them unless registry matches the one in reference.
+  RegistryCredentials credentials = 2;
+}
+
+message RegistryCredentials {
+  string registry = 1;
+  string username = 2;
+  string password = 3 [debug_redact = true];
+}
+
+message PullImageResponse {
+  // progress is the engine's own progress output. The pull succeeded only if
+  // the stream ends without an error.
+  bytes progress = 1;
+}
+
+message RemoveImageRequest {
+  string id = 1;
+  bool force = 2;
+}
+
+message RemoveImageResponse {}
+
+message ListResourcesRequest {}
+
+message ListResourcesResponse {
+  google.protobuf.Timestamp observed_at = 1;
+  // networks and volumes are unset when that list could not be read.
+  Networks networks = 2;
+  Volumes volumes = 3;
+  // attachments_complete is false when the container lists below may miss some.
+  bool attachments_complete = 4;
+  string engine_id = 5;
+}
+
+message Networks {
+  repeated Network items = 1;
+}
+
+message Network {
+  string id = 1;
+  string name = 2;
+  string driver = 3;
+  string scope = 4;
+  repeated string subnets = 5;
+  repeated string containers = 6;
+  // unused_candidate is the engine's hint, not permission to delete.
+  optional bool unused_candidate = 7;
+}
+
+message Volumes {
+  repeated Volume items = 1;
+}
+
+message Volume {
+  string name = 1;
+  string driver = 2;
+  string scope = 3;
+  repeated string containers = 4;
+  // unused_candidate is the engine's hint, not permission to delete.
+  optional bool unused_candidate = 5;
+}
+
+message StreamHostMetricsRequest {
+  // interval_seconds is how often Brine wants a sample. The agent may sample
+  // less often, so use sampled_at for the time axis.
+  uint32 interval_seconds = 1;
+}
+
+message StreamHostMetricsResponse {
+  google.protobuf.Timestamp sampled_at = 1;
+  // cpu_used_ratio is the share of all cores in use since the last sample,
+  // from 0 to 1. The first sample of a stream has none.
+  optional double cpu_used_ratio = 2;
+  optional uint64 memory_total_bytes = 3;
+  optional uint64 memory_available_bytes = 4;
+  // load_per_core is the 1-minute load average divided by the core count.
+  optional double load_per_core = 5;
+  // engine_disk is the filesystem holding the engine's images and volumes. It
+  // may not be the host's root filesystem, so label it accordingly.
+  DiskUsage engine_disk = 6;
+  // engine_id is unset when the agent could not reach its engine for this
+  // sample. The host readings above are still valid.
+  optional string engine_id = 7;
+}
+
+message DiskUsage {
+  uint64 total_bytes = 1;
+  uint64 available_bytes = 2;
+}

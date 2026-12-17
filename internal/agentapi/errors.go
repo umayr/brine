@@ -1,0 +1,69 @@
+package agentapi
+
+import (
+	"google.golang.org/genproto/googleapis/rpc/errdetails"
+	"google.golang.org/grpc/codes"
+	"google.golang.org/grpc/status"
+)
+
+const errorDomain = "brine.agent"
+
+// Reason is the fixed code an agent gives for a failed call.
+type Reason string
+
+const (
+	// ReasonUnknown means there is no recognised reason: the connection broke,
+	// or a newer agent sent a code this build does not know. For a call that
+	// changes something, the result is unknown too.
+	ReasonUnknown Reason = ""
+
+	ReasonInvalidArgument   Reason = "INVALID_ARGUMENT"
+	ReasonAccessDenied      Reason = "ACCESS_DENIED"
+	ReasonNotFound          Reason = "NOT_FOUND"
+	ReasonBusy              Reason = "BUSY"
+	ReasonLimitExceeded     Reason = "LIMIT_EXCEEDED"
+	ReasonUnsupported       Reason = "UNSUPPORTED"
+	ReasonEngineUnavailable Reason = "ENGINE_UNAVAILABLE"
+	// ReasonInternal means the agent failed. It does not say whether a change
+	// took effect.
+	ReasonInternal Reason = "INTERNAL"
+)
+
+var reasonCodes = map[Reason]codes.Code{
+	ReasonInvalidArgument:   codes.InvalidArgument,
+	ReasonAccessDenied:      codes.PermissionDenied,
+	ReasonNotFound:          codes.NotFound,
+	ReasonBusy:              codes.Aborted,
+	ReasonLimitExceeded:     codes.ResourceExhausted,
+	ReasonUnsupported:       codes.Unimplemented,
+	ReasonEngineUnavailable: codes.Unavailable,
+	ReasonInternal:          codes.Internal,
+}
+
+// NewError returns a gRPC error carrying reason. The message is sent to Brine
+// and logged there, so it must not contain secrets or container output.
+func NewError(reason Reason, message string) error {
+	code, ok := reasonCodes[reason]
+	if !ok {
+		return status.Error(codes.Internal, message)
+	}
+	st, err := status.New(code, message).WithDetails(&errdetails.ErrorInfo{Domain: errorDomain, Reason: string(reason)})
+	if err != nil {
+		return status.Error(code, message)
+	}
+	return st.Err()
+}
+
+// ReasonOf returns the agent's reason for err, or ReasonUnknown.
+func ReasonOf(err error) Reason {
+	for _, detail := range status.Convert(err).Details() {
+		info, ok := detail.(*errdetails.ErrorInfo)
+		if !ok || info.GetDomain() != errorDomain {
+			continue
+		}
+		if reason := Reason(info.GetReason()); reasonCodes[reason] != codes.OK {
+			return reason
+		}
+	}
+	return ReasonUnknown
+}
