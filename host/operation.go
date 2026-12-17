@@ -1,0 +1,78 @@
+package host
+
+import "context"
+
+// Outcome is how an operation ended.
+type Outcome string
+
+const (
+	OutcomeRunning Outcome = "running" // not ended yet
+	// OutcomeSucceeded: everything the review listed was done.
+	OutcomeSucceeded Outcome = "succeeded"
+	// OutcomeDeclined: Dill refused before any change.
+	OutcomeDeclined Outcome = "declined"
+	// OutcomeCancelled: the context ended, and the result of every started
+	// step is known.
+	OutcomeCancelled Outcome = "cancelled"
+	// OutcomeFailed: a step failed, and the result of every started step is
+	// known. Some changes may have been made.
+	OutcomeFailed Outcome = "failed"
+	// OutcomeUnknown: Dill cannot tell what the engine did. Inspect the target.
+	OutcomeUnknown Outcome = "unknown"
+)
+
+// ResourceState is what happened to one resource.
+type ResourceState string
+
+const (
+	ResourceDone         ResourceState = "done"
+	ResourceFailed       ResourceState = "failed"
+	ResourceUnknown      ResourceState = "unknown"
+	ResourceNotAttempted ResourceState = "not_attempted"
+	ResourceKept         ResourceState = "kept" // retained on purpose, not a failure
+)
+
+// ResourceResult is one resource of an operation.
+type ResourceResult struct {
+	Resource Resource
+	Verb     Verb
+	State    ResourceState
+	Reason   Reason // set when State is failed or unknown
+}
+
+// Result is the record of one request.
+type Result struct {
+	RequestID string
+	Stack     string
+	Action    Action
+	Outcome   Outcome
+	Reason    Reason // empty when running or succeeded
+	Resources []ResourceResult
+	// Events is the Seq of the last event so far.
+	Events uint64
+	// Acknowledged means an operator accepted an unknown outcome.
+	Acknowledged bool
+}
+
+// Status returns the record of a request, including after a restart. An ID
+// Dill has not seen is an [*Error] with [ReasonNotFound]. That does not prove
+// the request will never arrive; use [Host.Fence] for that. Events are not
+// replayed.
+func (h *Host) Status(ctx context.Context, requestID string) (Result, error) {
+	return Result{}, ErrNotImplemented
+}
+
+// Fence records an unseen request ID as declined with [ReasonFenced], so that
+// it can never run, and returns that record. For an ID already recorded it
+// changes nothing and returns the existing record. It does not cancel.
+func (h *Host) Fence(ctx context.Context, requestID string) (Result, error) {
+	return Result{}, ErrNotImplemented
+}
+
+// Acknowledge unblocks a stack after an operation with an unknown outcome, once
+// someone has inspected the target. It records the operator's word: the outcome
+// stays unknown, nothing is retried or replayed, and Dill does not check the
+// engine. It refuses an operation that is still running or does not block.
+func (h *Host) Acknowledge(ctx context.Context, requestID string) (Result, error) {
+	return Result{}, ErrNotImplemented
+}
