@@ -82,14 +82,13 @@ type Info struct {
 	Version string     // Dill module version this program was built with
 	Engine  EngineKind // as opened
 	// EngineID tells engines apart. It decides which stack an unknown outcome
-	// blocks, and the review digest includes it.
+	// blocks, and the review digest includes it. It is [EngineIdentity] of what
+	// the engine reports.
 	//
-	// For Docker it is the daemon's ID. Podman reports no stable ID, so it is
-	// derived by Dill from Podman's storage, the graph root and rootless user
-	// ID, and identifies that storage rather than a running engine. It survives
-	// a renamed host, a moved run root and podman system reset, and two machines
-	// set up alike share it. Without a graph root, Info fails with
-	// [ReasonEngineUnavailable].
+	// For Docker it names the daemon. For Podman it identifies Podman's storage
+	// and not a running engine: it survives a renamed host, a moved run root and
+	// podman system reset, and two machines set up alike share it. Without a
+	// daemon ID or graph root, Info fails with [ReasonEngineUnavailable].
 	EngineID string
 	Actions  []Action
 	// SecretFiles reports whether this engine can run stacks with secret
