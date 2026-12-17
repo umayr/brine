@@ -40,7 +40,7 @@ test:
 ifeq ($(DILL_BINARY),)
 integration-test integration-test-offline realstack-test: build
 endif
-INTEGRATION_TEST = DILL_BINARY="$${DILL_BINARY:-$(CURDIR)/$(BINARY)}" go test -tags "$(TAGS),integration" ./test/integration -count=1 -timeout $${DILL_TEST_SUITE_TIMEOUT:-30m} -v $(if $(DILL_TEST_RUN),-run '$(DILL_TEST_RUN)')
+INTEGRATION_TEST = DILL_BINARY="$${DILL_BINARY:-$(CURDIR)/$(BINARY)}" go test -tags "$(TAGS),integration" ./test/integration -count=1 -timeout $${DILL_TEST_SUITE_TIMEOUT:-45m} -v $(if $(DILL_TEST_RUN),-run '$(DILL_TEST_RUN)')
 
 integration-test:
 	@case "$${DILL_TEST_ENGINE:-$${DILL_ENGINE:-}}" in docker|podman) ;; *) echo 'Set DILL_TEST_ENGINE=docker or podman for engine integration tests' >&2; exit 1;; esac

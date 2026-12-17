@@ -74,6 +74,10 @@ func (g *Graph) Preflight(ctx context.Context, engine orchestrator.Engine, stack
 			return fmt.Errorf("service %q: a dependency requires it to be healthy, but it declares no healthcheck and its image defines no enabled HEALTHCHECK", n.name)
 		}
 	}
+	// What a replacement carries is read before anything is removed.
+	if err := carryVolumes(ctx, engine, stackName, nodes, actions); err != nil {
+		return err
+	}
 	// Probes come last: every check that does not need a container goes first.
 	if g.beforeChange != nil {
 		if err := g.beforeChange(ctx); err != nil {

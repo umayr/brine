@@ -494,6 +494,20 @@ volumes {
 
 Reference these in a service with `mounts`, for example `mounts { new VolumeMount { volume = "db-data"; target = "/var/lib/postgresql/data" }; new VolumeMount { volume = "cache"; target = "/cache" } }`. A `VolumeMount.volume` must name a declaration; undeclared and anonymous volumes are not accepted. Managed declarations accept an optional engine `name`, `driver`, `driverOptions`, and `labels`. Support for a given driver depends on the target; do not store credentials in driver options. Existing managed volumes must match ownership and creation settings. External declarations require an exact name and forbid creation settings. A missing external volume blocks ordinary deployment before creation; do not concurrently remove volumes during deployment. `dill plan` shows the creation/reuse decision for referenced declarations with custom settings. Neither declaration grants permission to delete volume data. This is an ordinary CLI feature, not a checked remote volume-provisioning contract. A declaration with no `name`, `driver`, `driverOptions` or `labels` behaves exactly like the stack-scoped volume Dill created before declarations were required, including in the checked profiles that refuse customised volumes.
 
+#### Volumes an image declares
+
+An image can declare `VOLUME` paths. Where the recipe mounts nothing over such a path, the engine gives each container an anonymous volume. When `dill up` replaces the container, it mounts the old one's anonymous volumes in the new one, at the same paths. `plan` lists them, and `up` prints each volume's name and path before it removes the old container.
+
+Which volumes are anonymous comes from the engine. Docker before 23 did not record it, and a later Docker does not add the record to older volumes, so on Docker any volume named with 64 hex digits counts too: the name Docker gives a volume it was not asked to name.
+
+This lasts only as long as a container holds the volume. `dill down` followed by `up` starts with empty volumes, as with Compose, and so does an `up` after the container was removed by hand. **Declare a volume for any data you care about.**
+
+If a container that carries such a volume fails to start or to become healthy, Dill stops it and keeps it instead of removing it, and the next `up` continues from it. Docker starts a stopped container with restart policy `always` again when its daemon restarts, so a kept one comes back then.
+
+If the new container cannot be created at all, or the process is killed between removing the old container and creating the new one, no container holds the volume. The data is still on the engine under the printed name; mount it by declaring it `external`. The same is true of a network owner's consumers, which are removed before the owner is replaced: if the replacement owner fails, their volumes are named in the error.
+
+A job's container is removed together with its own anonymous volumes.
+
 ### Mounts, ports and health checks
 
 `mounts` is a `Listing` of `VolumeMount`, `BindMount` and `TmpfsMount` objects (targets must be distinct absolute container paths other than `/`):

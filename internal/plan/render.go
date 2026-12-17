@@ -64,6 +64,9 @@ func Render(p *Plan, w io.Writer) error {
 			for _, d := range ch.Diffs {
 				renderDiff(w, d, fieldWidth, colour)
 			}
+			for _, v := range ch.Kept {
+				fmt.Fprintf(w, "      keeps data volume %s at %s\n", v.Name, v.Target)
+			}
 		case KindRemove:
 			removes++
 			fmt.Fprintf(w, "  %s %-20s will be removed\n",
@@ -165,9 +168,11 @@ func RenderJSON(p *Plan, w io.Writer) error {
 		}
 	}
 
-	changes := p.Changes
-	if changes == nil {
-		changes = []Change{}
+	changes := append([]Change{}, p.Changes...)
+	for i := range changes {
+		if changes[i].Kind != KindRecreate {
+			changes[i].Kept = nil
+		}
 	}
 
 	enc := json.NewEncoder(w)

@@ -61,20 +61,25 @@ type LiveConfig struct {
 
 	// Process fields, as inspected. Zero values mean unset or unknown; the plan
 	// compares only the fields the desired service sets.
-	ReadOnlyRootFS  bool              `json:",omitempty"`
-	GroupAdd        []string          `json:",omitempty"`
-	Platform        string            `json:",omitempty"` // os/arch[/variant] of the image the container runs
-	WorkingDir      string            `json:",omitempty"`
-	ExtraHosts      []string          `json:",omitempty"` // "host:address", as configured
-	LogDriver       string            `json:",omitempty"`
-	LogOptions      map[string]string `json:",omitempty"` // Docker: configured log options, max-size as written
-	LogSizeText     string            `json:",omitempty"` // Podman: the rounded max log size it reports
-	Tmpfs           []LiveTmpfs       `json:",omitempty"` // explicit tmpfs mounts
-	CapDrop         []string          `json:",omitempty"` // capability names without the CAP_ prefix
-	CapDropKnown    bool              `json:",omitempty"` // CapDrop can be compared: as configured (Docker), or through CapSets (Podman)
-	CapSets         *CapabilitySets   `json:",omitempty"` // Podman only: CapAdd and CapDrop are differences between these
-	NoNewPrivileges bool              `json:",omitempty"` // no-new-privileges security option
-	Hostname        string            `json:",omitempty"` // as configured; engines report the ID prefix when none was set
+	ReadOnlyRootFS bool              `json:",omitempty"`
+	GroupAdd       []string          `json:",omitempty"`
+	Platform       string            `json:",omitempty"` // os/arch[/variant] of the image the container runs
+	WorkingDir     string            `json:",omitempty"`
+	ExtraHosts     []string          `json:",omitempty"` // "host:address", as configured
+	LogDriver      string            `json:",omitempty"`
+	LogOptions     map[string]string `json:",omitempty"` // Docker: configured log options, max-size as written
+	LogSizeText    string            `json:",omitempty"` // Podman: the rounded max log size it reports
+	Tmpfs          []LiveTmpfs       `json:",omitempty"` // explicit tmpfs mounts
+	CapDrop        []string          `json:",omitempty"` // capability names without the CAP_ prefix
+	CapDropKnown   bool              `json:",omitempty"` // CapDrop can be compared: as configured (Docker), or through CapSets (Podman)
+	CapSets        *CapabilitySets   `json:",omitempty"` // Podman only: CapAdd and CapDrop are differences between these
+
+	// AnonymousVolumes are the volume mounts, also in Volumes, that the engine
+	// made without a name. VolumesUnread means it did not say which are.
+	AnonymousVolumes []config.VolumeMount `json:",omitempty"`
+	VolumesUnread    bool                 `json:",omitempty"`
+	NoNewPrivileges  bool                 `json:",omitempty"` // no-new-privileges security option
+	Hostname         string               `json:",omitempty"` // as configured; engines report the ID prefix when none was set
 
 	// Runtime fields, as inspected. The plan compares them when the desired
 	// service sets them.

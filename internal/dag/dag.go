@@ -58,6 +58,9 @@ type node struct {
 	done                      chan struct{} // closed once the container is confirmed UP
 	imageHealth               bool          // a "healthy" edge relies on the image's HEALTHCHECK
 	healthy                   chan struct{} // closed once "healthy" edges may proceed
+
+	carried  []config.VolumeMount // anonymous volumes of the replaced container
+	unmoored bool                 // no container holds them now
 }
 
 // Graph is a validated dependency graph of services.
@@ -210,9 +213,15 @@ func (g *Graph) run(ctx context.Context, engine orchestrator.Engine, stackName s
 	}
 
 	var mu sync.Mutex
-	var started []string // immutable container IDs created during this run (for failure cleanup)
+	var started []string         // immutable container IDs created during this run (for failure cleanup)
+	holds := map[string]string{} // of those, the service of each that holds carried data
 	var failures []error
 	slots := make(chan struct{}, maxConcurrentStarts)
+
+	// A detached consumer is created anew; until then nothing holds its data.
+	for _, n := range g.nodes {
+		n.unmoored = actions[n.name] == ActionCreate && len(n.carried) > 0
+	}
 
 	eg, egCtx := errgroup.WithContext(ctx)
 	recordFailure := func(n *node, run func() error) func() error {
@@ -347,6 +356,11 @@ func (g *Graph) run(ctx context.Context, engine orchestrator.Engine, stackName s
 				cp.NamespaceID = ownerID
 				desired = &cp
 			}
+			if len(n.carried) > 0 {
+				cp := *desired
+				cp.CarriedVolumes = n.carried
+				desired = &cp
+			}
 
 			switch actions[n.name] {
 			case ActionNoop:
@@ -391,13 +405,20 @@ func (g *Graph) run(ctx context.Context, engine orchestrator.Engine, stackName s
 				if err := engine.RemoveService(egCtx, containerID); err != nil {
 					return fmt.Errorf("service %q: remove before recreate: %w", n.name, err)
 				}
+				n.unmoored = len(n.carried) > 0
 				emit("recreating")
 				id, err := engine.StartService(egCtx, n.name, desired, stackName)
 				if err != nil {
+					var kept *orchestrator.KeptError
+					n.unmoored = n.unmoored && !errors.As(err, &kept)
 					return fmt.Errorf("service %q: %w", n.name, err)
 				}
+				n.unmoored = false
 				mu.Lock()
 				started = append(started, id)
+				if len(n.carried) > 0 {
+					holds[id] = n.name
+				}
 				mu.Unlock()
 				containerID = id
 
@@ -405,10 +426,16 @@ func (g *Graph) run(ctx context.Context, engine orchestrator.Engine, stackName s
 				emit("creating")
 				id, err := engine.StartService(egCtx, n.name, desired, stackName)
 				if err != nil {
+					var kept *orchestrator.KeptError
+					n.unmoored = n.unmoored && !errors.As(err, &kept)
 					return fmt.Errorf("service %q: %w", n.name, err)
 				}
+				n.unmoored = false
 				mu.Lock()
 				started = append(started, id)
+				if len(n.carried) > 0 {
+					holds[id] = n.name
+				}
 				mu.Unlock()
 				containerID = id
 			}
@@ -446,6 +473,11 @@ func (g *Graph) run(ctx context.Context, engine orchestrator.Engine, stackName s
 		err = fmt.Errorf("deployment canceled after readiness: %w", ctx.Err())
 		failures = append(failures, err)
 	}
+	for _, n := range g.nodes {
+		if err != nil && n.unmoored {
+			failures = append(failures, fmt.Errorf("service %q: %s is not attached to any container", n.name, orchestrator.DescribeVolumes(n.carried)))
+		}
+	}
 	if err != nil && g.keepOnCancel && errors.Is(caller.Err(), context.Canceled) {
 		return errors.Join(failures...)
 	}
@@ -455,7 +487,21 @@ func (g *Graph) run(ctx context.Context, engine orchestrator.Engine, stackName s
 		defer teardownCancel()
 		// Creation order is prerequisite-first; remove dependents first.
 		slices.Reverse(started)
-		if err := teardown(teardownCtx, engine, started, nil); err != nil {
+		var removable []string
+		var errs []error
+		for _, id := range started {
+			service, keep := holds[id]
+			if !keep {
+				removable = append(removable, id)
+				continue
+			}
+			if err := engine.StopService(teardownCtx, id); err != nil {
+				errs = append(errs, err)
+			}
+			failures = append(failures, fmt.Errorf("service %q: %s", service, orchestrator.KeptMessage))
+		}
+		errs = append(errs, teardown(teardownCtx, engine, removable, nil))
+		if err := errors.Join(errs...); err != nil {
 			failures = append(failures, &TeardownError{err})
 		}
 		return errors.Join(failures...)
