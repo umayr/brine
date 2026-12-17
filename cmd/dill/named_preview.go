@@ -195,8 +195,12 @@ func runNamedPreviewInvocation(ctx context.Context, args []string, out io.Writer
 	if ctx.Err() != nil {
 		return fail(1, "cancelled", "CANCELLED")
 	}
+	if broker == nil {
+		opts.secretFiles = &secretFileState{}
+	}
 	cfg, err := loadConfig(ctx, opts)
-	if errors.Is(err, config.ErrSecretUnavailable) || (broker == nil && (hasSecretGrants(cfg) || (cfg != nil && len(cfg.Secrets) != 0))) {
+	// Saved updates support mount-free stacks only.
+	if errors.Is(err, config.ErrSecretUnavailable) || (capture != nil && config.HasSecretDeclarations(cfg)) {
 		return fail(1, "failed", "SECRET_UNAVAILABLE")
 	}
 	if err != nil {
@@ -211,6 +215,12 @@ func runNamedPreviewInvocation(ctx context.Context, args []string, out io.Writer
 	}
 	if err = config.ValidateRuntime(cfg); err != nil {
 		return fail(2, "invalid_input", "CONFIG_INVALID")
+	}
+	if broker == nil {
+		if ctx, err = resolveSecretFiles(ctx, opts, cfg); err != nil {
+			return fail(1, "failed", "SECRET_UNAVAILABLE")
+		}
+		state.ctx = ctx
 	}
 	if namedDeclaredLimitExceeded(cfg, inv.Stack) {
 		r.ResourcesTruncated = true
@@ -238,7 +248,7 @@ func runNamedPreviewInvocation(ctx context.Context, args []string, out io.Writer
 		effective.Services[name] = &copy
 	}
 	if broker == nil {
-		err = orchestrator.ValidateDisposableConfig(&effective)
+		err = orchestrator.ValidateDisposableProfile(ctx, &effective)
 	} else {
 		err = orchestrator.ValidateBrokerConfig(&effective, broker)
 	}

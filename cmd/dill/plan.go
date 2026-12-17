@@ -24,6 +24,7 @@ func runDiff(ctx context.Context, opts commandOptions, args []string) error {
 func runPlanNamed(ctx context.Context, opts commandOptions, args []string, name string) (retErr error) {
 	fs := flag.NewFlagSet(name, flag.ContinueOnError)
 	addConfigFlags(fs, &opts)
+	addSecretsDirFlag(fs, &opts)
 	prune := fs.Bool("prune", false, "include owned containers for omitted services in the removal plan")
 	format := fs.String("format", "text", "output format: text or json")
 	// Once JSON mode is selected, failures before rendering still produce one
@@ -57,8 +58,11 @@ func runPlanNamed(ctx context.Context, opts commandOptions, args []string, name 
 		return err
 	}
 
-	if hasSecretGrants(cfg) {
+	if hasSecretGrants(cfg) && !opts.acceptsSecretFiles() {
 		return config.ErrSecretUnavailable
+	}
+	if ctx, err = resolveSecretFiles(ctx, opts, cfg); err != nil {
+		return err
 	}
 	engine, err := openEngine(ctx, cfg, opts)
 	if err != nil {

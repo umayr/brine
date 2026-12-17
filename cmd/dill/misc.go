@@ -139,11 +139,12 @@ func runValidate(ctx context.Context, opts commandOptions, args []string) (retEr
 			validateErr = &config.InvalidError{Err: err}
 		}
 	}
-	if hasSecretGrants(cfg) {
+	rejectSecrets := hasSecretGrants(cfg) && !opts.acceptsSecretFiles()
+	if rejectSecrets {
 		opts.secretDiagnostics.enable()
 		opts.SafeSecrets = true
 	}
-	if validateErr == nil && hasSecretGrants(cfg) {
+	if validateErr == nil && rejectSecrets {
 		validateErr = config.ErrSecretUnavailable
 	}
 	if opts.secretMode() {

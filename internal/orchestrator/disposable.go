@@ -42,8 +42,8 @@ func ValidateDisposableConfig(cfg *config.DillConfig) error {
 	return nil
 }
 
-func disposableVolumes(cfg *config.DillConfig, stack string) ([]string, error) {
-	if err := ValidateDisposableConfig(cfg); err != nil {
+func disposableVolumes(ctx context.Context, cfg *config.DillConfig, stack string) ([]string, error) {
+	if err := ValidateDisposableProfile(ctx, cfg); err != nil {
 		return nil, err
 	}
 	names := map[string]bool{}
@@ -108,7 +108,7 @@ func checkDisposableImages(ctx context.Context, engine Engine, cfg *config.DillC
 // network, volume or image. Missing or malformed evidence fails closed. A local
 // volume driver without options is a bounded check, not NAS/mount identity proof.
 func PreflightDisposableResources(ctx context.Context, engine Engine, cfg *config.DillConfig, stack string) error {
-	names, err := disposableVolumes(cfg, stack)
+	names, err := disposableVolumes(ctx, cfg, stack)
 	if err != nil {
 		return err
 	}

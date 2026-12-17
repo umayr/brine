@@ -169,6 +169,7 @@ func runDirectStart(ctx context.Context, opts commandOptions, args []string, res
 	addActionFlags(fs, &opts)
 	addTimeoutFlag(fs, &opts)
 	noDeps := fs.Bool("no-deps", false, "do not include service dependencies")
+	addSecretsDirFlag(fs, &opts)
 	if err := fs.Parse(args); err != nil {
 		return usageError{err.Error()}
 	}
@@ -176,17 +177,15 @@ func runDirectStart(ctx context.Context, opts commandOptions, args []string, res
 	if err != nil {
 		return err
 	}
-	if hasSecretGrants(cfg) {
-		opts.SafeSecrets = true
+	if hasSecretGrants(cfg) && !opts.acceptsSecretFiles() {
+		return config.ErrSecretUnavailable
+	}
+	if ctx, err = resolveSecretFiles(ctx, opts, cfg); err != nil {
+		return err
 	}
 	selected, err := selectServices(cfg.Services, fs.Args(), !*noDeps)
 	if err != nil {
 		return err
-	}
-	for _, svc := range selected {
-		if len(svc.Secrets) > 0 {
-			return config.ErrSecretUnavailable
-		}
 	}
 	for n, s := range cfg.Services {
 		if s.NetworkOwner != "" && (selected[n] != nil || selected[s.NetworkOwner] != nil) {

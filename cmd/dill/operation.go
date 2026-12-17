@@ -285,10 +285,15 @@ func runOperationScoped(ctx context.Context, args []string, managed *operation.M
 		result.Outcome = "cancelled"
 		return emit(1, "CANCELLED", "Operation cancelled or deadline exceeded.")
 	}
+	if broker == nil {
+		opts.secretFiles = &secretFileState{}
+	}
 	cfg, err := loadConfig(ctx, opts)
-	// Decoded secret grants are deliberately unsupported in this new adapter.
+	if err == nil && broker == nil {
+		ctx, err = resolveSecretFiles(ctx, opts, cfg)
+	}
 	// No identifying metadata from this path is returned on failure.
-	if (broker == nil && (hasSecretGrants(cfg) || (bound && cfg != nil && len(cfg.Secrets) != 0))) || errors.Is(err, config.ErrSecretUnavailable) {
+	if errors.Is(err, config.ErrSecretUnavailable) || secretFilesUnavailable(err) {
 		result.Target = nil
 		result.Stack = ""
 		result.Outcome = "failed"
@@ -372,6 +377,12 @@ func runOperationScoped(ctx context.Context, args []string, managed *operation.M
 		}
 		result.Outcome = "succeeded"
 		return emit(0, "", "")
+	// A file changed between the check above and the handler.
+	case secretFilesUnavailable(err):
+		result.Target = nil
+		result.Stack = ""
+		result.Outcome = "failed"
+		return emit(1, "SECRET_UNAVAILABLE", "Secret configuration or source unavailable.")
 	case errors.Is(err, errPlanHasChanges):
 		result.Outcome = "changes"
 		if name == "diff" {

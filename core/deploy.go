@@ -61,7 +61,7 @@ func Deploy(ctx context.Context, cfg *Config, o DeployOptions) error {
 	if ctx == nil || cfg == nil {
 		return errors.New("context and config are required")
 	}
-	if config.RejectUncheckedSecretDelivery(cfg) != nil {
+	if config.RejectUnresolvedSecretDelivery(ctx, cfg) != nil {
 		return ErrSecretDeployUnsupported
 	}
 	if o.Stack == "" || o.Open == nil {

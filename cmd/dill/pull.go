@@ -30,7 +30,7 @@ func runPull(ctx context.Context, opts commandOptions, args []string) error {
 		return err
 	}
 
-	if hasSecretGrants(cfg) {
+	if hasSecretGrants(cfg) && !opts.acceptsSecretFiles() {
 		return config.ErrSecretUnavailable
 	}
 

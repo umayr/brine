@@ -112,10 +112,15 @@ type Source interface {
 }
 
 func Compute(ctx context.Context, cfg *config.DillConfig, engine Source, stackName string) (*Plan, error) {
-	if config.RejectUncheckedSecretDelivery(cfg) != nil {
+	if config.RejectUnresolvedSecretDelivery(ctx, cfg) != nil {
 		return nil, config.ErrSecretUnavailable
 	}
-	p, err := compute(ctx, cfg, engine, stackName, nil, nil, "")
+	var mounts map[string][]config.ResolvedSecret
+	target := ""
+	if files, ok := config.SecretFilesFrom(ctx); ok {
+		mounts, target = files.Mounts, config.SecretFileTarget
+	}
+	p, err := compute(ctx, cfg, engine, stackName, nil, mounts, target)
 	if err != nil {
 		return nil, err
 	}
@@ -388,13 +393,21 @@ func diffConfigsChecked(name string, svc *config.Service, live *orchestrator.Liv
 		live = &restated
 	}
 
+	// Target files, as opposed to broker delivery.
+	fileMode := target == config.SecretFileTarget
+	_, hadFiles := live.SystemLabels[orchestrator.SecretFilesLabel]
 	wantHash, err := config.SecretServiceConfigHash(stackName, name, svc, target, secrets)
 	if err != nil {
 		return nil, fmt.Errorf("hashing desired config: %w", err)
 	}
 	gotHash := live.SystemLabels["dill.config-hash"]
+	// A hash over secret file content is never rendered; it is reported as
+	// secret_files below unless another difference already explains it.
+	filesChanged := false
 	if (gotHash != "" || len(svc.Secrets) > 0) && gotHash != wantHash {
-		if len(svc.Secrets) > 0 {
+		if hadFiles || (fileMode && len(svc.Secrets) > 0) {
+			filesChanged = true
+		} else if len(svc.Secrets) > 0 {
 			diffs = append(diffs, FieldDiff{Field: "secret_references", Before: "previous", After: "changed"})
 			for _, r := range secrets {
 				diffs = append(diffs, FieldDiff{Field: "secret." + r.Name, Before: "previous", After: r.Revision})
@@ -448,13 +461,17 @@ func diffConfigsChecked(name string, svc *config.Service, live *orchestrator.Liv
 	desiredVols = config.ResolveVolumes(desiredVols, stackName)
 	liveVolumes := live.Volumes
 	_, marked := live.SystemLabels[orchestrator.SecretEnabledLabel]
-	if len(svc.Secrets) > 0 || marked {
+	if len(svc.Secrets) > 0 || marked || hadFiles {
 		if !live.MountsKnown || (live.UserNSMode != "" && live.UserNSMode != "host") || len(live.UIDMap) > 0 || len(live.GIDMap) > 0 {
 			return nil, config.ErrSecretUnavailable
 		}
 		ordinary, changed := secretMountDrift(secrets, desiredVols, live.Volumes)
 		liveVolumes = ordinary
-		if changed || (len(svc.Secrets) > 0 && live.SystemLabels[orchestrator.SecretEnabledLabel] != "true") || (len(svc.Secrets) == 0 && marked) {
+		labelled := live.SystemLabels[orchestrator.SecretEnabledLabel] == "true"
+		if fileMode {
+			labelled = hadFiles && !marked
+		}
+		if changed || (len(svc.Secrets) > 0 && !labelled) || (len(svc.Secrets) == 0 && (marked || hadFiles)) {
 			diffs = append(diffs, FieldDiff{Field: "secret_mounts", Before: "previous", After: "checked configuration"})
 		}
 	}
@@ -462,7 +479,7 @@ func diffConfigsChecked(name string, svc *config.Service, live *orchestrator.Liv
 	// does not list them among the mounts at all.
 	volumeDiffs := diffVolumes(withoutTmpfs(desiredVols), withoutTmpfs(liveVolumes))
 	volumeDiffs = append(volumeDiffs, diffTmpfs(desiredVols, live)...)
-	if len(svc.Secrets) > 0 || marked {
+	if len(svc.Secrets) > 0 || marked || hadFiles {
 		// A stale/moved secret bind can occupy an ordinary target. Never render
 		// any live mount source inventory from a secret-marked service.
 		for i := range volumeDiffs {
@@ -609,6 +626,10 @@ func diffConfigsChecked(name string, svc *config.Service, live *orchestrator.Liv
 		} else if want != got {
 			diffs = append(diffs, FieldDiff{Field: "label." + k, Before: got, After: want})
 		}
+	}
+
+	if filesChanged && len(diffs) == 0 {
+		diffs = append(diffs, FieldDiff{Field: "secret_files", Before: "previous", After: "changed"})
 	}
 
 	// Sort diffs for deterministic output.

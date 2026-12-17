@@ -41,28 +41,36 @@ func AuthorizePrivileged(ctx context.Context, engine Engine) (context.Context, e
 		if e.disposable || !strings.HasPrefix(e.socket, "unix:///") {
 			return ctx, ErrPrivilegeDenied
 		}
-		cctx := e.operationContext(ctx)
-		c, err := bindings.GetClient(cctx)
-		if err != nil {
-			return ctx, ErrPrivilegeDenied
-		}
-		r, err := c.DoRequest(cctx, nil, http.MethodGet, "/info", nil, nil)
-		if err != nil {
-			return ctx, ErrPrivilegeDenied
-		}
-		defer r.Body.Close()
-		var info struct {
-			Host struct {
-				Security struct {
-					Rootless *bool `json:"rootless"`
-				} `json:"security"`
-			} `json:"host"`
-		}
-		if r.Process(&info) != nil || info.Host.Security.Rootless == nil || *info.Host.Security.Rootless {
+		if rootless, err := e.rootless(ctx); err != nil || rootless {
 			return ctx, ErrPrivilegeDenied
 		}
 	default:
 		return ctx, ErrPrivilegeDenied
 	}
 	return context.WithValue(ctx, privilegedKey{}, engine), nil
+}
+
+// rootless reads the engine's own report; an unstated value is an error.
+func (p *PodmanEngine) rootless(ctx context.Context) (bool, error) {
+	cctx := p.operationContext(ctx)
+	c, err := bindings.GetClient(cctx)
+	if err != nil {
+		return false, err
+	}
+	r, err := c.DoRequest(cctx, nil, http.MethodGet, "/info", nil, nil)
+	if err != nil {
+		return false, err
+	}
+	defer r.Body.Close()
+	var info struct {
+		Host struct {
+			Security struct {
+				Rootless *bool `json:"rootless"`
+			} `json:"security"`
+		} `json:"host"`
+	}
+	if r.Process(&info) != nil || info.Host.Security.Rootless == nil {
+		return false, errors.New("cannot tell whether the engine is rootless")
+	}
+	return *info.Host.Security.Rootless, nil
 }
