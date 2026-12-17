@@ -10,6 +10,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -34,6 +35,14 @@ type Runner struct {
 	// BeforeLegacyAction is configured at startup to prohibit downgrade of known secret deployments.
 	BeforeLegacyAction   func(context.Context, string) error
 	BeforeLegacyValidate func(context.Context, string) error
+	// PrepareSecrets writes managed secret files before an operation that can
+	// start containers. Configured at startup.
+	PrepareSecrets func(context.Context, string) error
+	// ExplainSecrets names the secret files an operation could not use, or
+	// returns "". Configured at startup.
+	ExplainSecrets func(context.Context, string) string
+	// SecretsDir, when set, is where Dill reads secret files.
+	SecretsDir string
 	// Source retention additionally requires affirmative, current protection-state classification.
 	CheckSourceProtection func(string) error
 
@@ -200,6 +209,9 @@ func (r *Runner) command(ctx context.Context, args ...string) (*exec.Cmd, func()
 	if r.PklBinary != "" {
 		cmd.Env = append(cmd.Env, "DILL_PKL_PATH="+r.PklBinary)
 	}
+	if r.SecretsDir != "" {
+		cmd.Env = append(cmd.Env, "DILL_SECRETS_DIR="+r.SecretsDir)
+	}
 	// Only stack-scoped invocations receive variables.
 	if configPath := configArg(args); r.Variables != nil && configPath != "" {
 		if r.ResolveStack == nil {
@@ -319,6 +331,8 @@ func (r *Runner) operationArgs(path, op string, flags, services []string) ([]str
 	return append(append(append(head, argv...), flags...), services...), argv[3], nil
 }
 
+const secretUnavailableCode = "SECRET_UNAVAILABLE"
+
 // runOperation runs one dill.operation/1 invocation. Dill's stdout is parsed on
 // its own; it is never merged with stderr, which is bounded and not forwarded.
 // Only a valid result with outcome succeeded, no errors and a zero exit is
@@ -360,9 +374,12 @@ func (r *Runner) runOperation(ctx context.Context, w io.Writer, path, op string,
 		unknown.Detail = "the terminal output was missing or malformed; a Dill that supports dill.operation/1 may be required"
 		return fail(unknown)
 	}
-	// The result must answer exactly this request.
-	if result.Operation != op || result.Stack != name || result.Target == nil ||
-		result.Target.Engine != r.Engine || result.Target.EndpointDigest != operationEndpointDigest(r.Socket) {
+	// The result must answer exactly this request. The one exception is a
+	// secret refusal, from which Dill removes the stack and target.
+	secretRefusal := result.Outcome == OutcomeFailed && result.Stack == "" && result.Target == nil &&
+		len(result.Errors) == 1 && result.Errors[0].Code == secretUnavailableCode && runErr != nil
+	if result.Operation != op || (!secretRefusal && (result.Stack != name || result.Target == nil ||
+		result.Target.Engine != r.Engine || result.Target.EndpointDigest != operationEndpointDigest(r.Socket))) {
 		unknown.Detail = "the result did not match the request"
 		return fail(unknown)
 	}
@@ -378,6 +395,12 @@ func (r *Runner) runOperation(ctx context.Context, w io.Writer, path, op string,
 		return nil
 	}
 	oe := &OperationError{Evidence: ev, Codes: codes}
+	defer func() {
+		// Dill's operation reports carry no file names, so ask for them.
+		if oe.Detail == "" && slices.Contains(codes, secretUnavailableCode) && r.ExplainSecrets != nil {
+			oe.Detail = r.ExplainSecrets(ctx, path)
+		}
+	}()
 	switch {
 	case result.Outcome == OutcomeSucceeded:
 		// Exit status, fixed errors or effects other than none/complete contradict
@@ -484,6 +507,14 @@ func (r *Runner) checkOrdinaryAction(ctx context.Context, pklPath string) error 
 	return nil
 }
 
+// prepareSecrets runs after ordinary admission and before anything is launched.
+func (r *Runner) prepareSecrets(ctx context.Context, pklPath string) error {
+	if r.PrepareSecrets == nil {
+		return nil
+	}
+	return r.PrepareSecrets(ctx, pklPath)
+}
+
 // Up deploys a stack by running `dill -f <pklPath> up`, streaming output to w.
 // It stays on the legacy command: see runLifecycle.
 func (r *Runner) Up(ctx context.Context, pklPath string, w io.Writer) (resultErr error) {
@@ -494,6 +525,9 @@ func (r *Runner) Up(ctx context.Context, pklPath string, w io.Writer) (resultErr
 	defer func() { finish(resultErr) }()
 	defer r.lockPath(pklPath)()
 	if err := r.checkOrdinaryAction(ctx, pklPath); err != nil {
+		return err
+	}
+	if err := r.prepareSecrets(ctx, pklPath); err != nil {
 		return err
 	}
 	return r.runLifecycle(ctx, w, pklPath, "up")
@@ -548,6 +582,9 @@ func (r *Runner) Start(ctx context.Context, pklPath string, w io.Writer, service
 	if err := r.checkOrdinaryAction(ctx, pklPath); err != nil {
 		return err
 	}
+	if err := r.prepareSecrets(ctx, pklPath); err != nil {
+		return err
+	}
 	return r.runOperation(ctx, w, pklPath, "start", nil, services...)
 }
 
@@ -563,6 +600,9 @@ func (r *Runner) Restart(ctx context.Context, pklPath string, w io.Writer, servi
 	defer func() { finish(resultErr) }()
 	defer r.lockPath(pklPath)()
 	if err := r.checkOrdinaryAction(ctx, pklPath); err != nil {
+		return err
+	}
+	if err := r.prepareSecrets(ctx, pklPath); err != nil {
 		return err
 	}
 	return r.runOperation(ctx, w, pklPath, "restart", nil, services...)
@@ -613,6 +653,9 @@ func (r *Runner) Plan(ctx context.Context, pklPath string) (plan *PlanResult, re
 	}
 	defer func() { finish(resultErr) }()
 	if err := r.checkOrdinaryAction(ctx, pklPath); err != nil {
+		return nil, err
+	}
+	if err := r.prepareSecrets(ctx, pklPath); err != nil {
 		return nil, err
 	}
 	args, err := r.lifecycleArgs(pklPath, "plan", "--format", "json")

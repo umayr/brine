@@ -1,0 +1,232 @@
+package web
+
+import (
+	"context"
+	"errors"
+	"net/http"
+	"slices"
+	"strconv"
+	"strings"
+
+	"github.com/go-chi/chi/v5"
+	"github.com/umayr/brine/internal/auth"
+	"github.com/umayr/brine/internal/brokerapp"
+	"github.com/umayr/brine/internal/secretfiles"
+	"github.com/umayr/brine/internal/secrets"
+)
+
+// EnableSecrets is startup-only.
+func (h *Handler) EnableSecrets(manager *secretfiles.Manager, local secretfiles.Local) {
+	h.secrets, h.localSecrets = manager, local
+}
+
+// usesManagedSecrets is false for broker-registered stacks, and when that
+// cannot be determined, so those keep the broker panel.
+func (h *Handler) usesManagedSecrets(stack string) bool {
+	if h.secrets == nil {
+		return false
+	}
+	protected, err := h.secrets.IsProtected(stack)
+	return err == nil && !protected
+}
+
+type managedSecretRow struct {
+	Name, Connection, Reference, Status string
+	Declared, Managed                   bool
+}
+
+type managedSecretsData struct {
+	Name, CSRF  string
+	Revision    int64
+	Rows        []managedSecretRow
+	Connections []brokerapp.Connection
+	// Unavailable means the bindings themselves could not be read.
+	Unavailable, DeclaredUnavailable bool
+}
+
+func (h *Handler) managedSecrets(w http.ResponseWriter, r *http.Request) {
+	w.Header().Set("Cache-Control", "no-store")
+	name := chi.URLParam(r, "name")
+	unlock, ok := h.admitStack(w, r, name)
+	if !ok {
+		return
+	}
+	defer unlock()
+	stack, err := h.store.Get(name)
+	if err != nil || !h.usesManagedSecrets(name) {
+		http.Error(w, "Stack unavailable", http.StatusNotFound)
+		return
+	}
+	d := managedSecretsData{Name: name}
+	if h.auth != nil {
+		d.CSRF = h.auth.CSRFFor(r)
+	}
+	if h.secrets.Providers != nil {
+		d.Connections = h.secrets.Providers.ManagedConnections()
+	}
+	snapshot, err := h.secrets.Store.Load(name)
+	if err != nil {
+		d.Unavailable = true
+		h.renderPartial(w, r, "managed-secrets", d)
+		return
+	}
+	d.Revision = snapshot.Revision
+	declared, err := h.declaredSecrets(r.Context(), name, stack.PklPath, stack.RemoteGit == nil)
+	d.DeclaredUnavailable = err != nil
+	rows := map[string]*managedSecretRow{}
+	for _, s := range declared {
+		rows[s.Name] = &managedSecretRow{Name: s.Name, Declared: true, Status: s.Status}
+	}
+	for secret, b := range snapshot.Bindings {
+		row := rows[secret]
+		if row == nil {
+			row = &managedSecretRow{Name: secret}
+			rows[secret] = row
+		}
+		row.Managed, row.Connection, row.Reference = true, b.Connection, bindingReference(b)
+	}
+	for _, row := range rows {
+		d.Rows = append(d.Rows, *row)
+	}
+	slices.SortFunc(d.Rows, func(a, b managedSecretRow) int { return strings.Compare(a.Name, b.Name) })
+	h.renderPartial(w, r, "managed-secrets", d)
+}
+
+// declaredSecrets evaluates the current workspace source. A status is reported
+// only when Dill reports one for this host; otherwise it stays empty (unknown).
+func (h *Handler) declaredSecrets(ctx context.Context, name, path string, local bool) ([]secretfiles.Status, error) {
+	runner := h.localSecrets.Runner
+	if runner == nil {
+		return nil, secretfiles.ErrUnavailable
+	}
+	if runner.CheckSource != nil {
+		if err := runner.CheckSource(path); err != nil {
+			return nil, err
+		}
+	}
+	if runner.BeforeLegacyValidate != nil {
+		if err := runner.BeforeLegacyValidate(ctx, path); err != nil {
+			return nil, err
+		}
+	}
+	if local {
+		if status, err := h.localSecrets.Status(ctx, name, path); err == nil {
+			return status, nil
+		}
+	}
+	required, err := h.localSecrets.Requirements(ctx, name, path)
+	if err != nil {
+		return nil, err
+	}
+	out := make([]secretfiles.Status, len(required))
+	for i, r := range required {
+		out[i].Requirement = r
+	}
+	return out, nil
+}
+
+func bindingReference(b secretfiles.Binding) string {
+	var text string
+	if b.Kind == secrets.KindVault {
+		text = "Vault · " + b.Path + " / " + b.Key
+	} else {
+		folder := b.Folder
+		if folder == "" {
+			folder = "(configured folder)"
+		}
+		text = "Infisical · " + folder + " / " + b.Key
+	}
+	if b.Revision != 0 {
+		return text + " · version " + strconv.FormatUint(b.Revision, 10)
+	}
+	return text + " · current version"
+}
+
+func (h *Handler) saveManagedSecret(w http.ResponseWriter, r *http.Request) {
+	w.Header().Set("Cache-Control", "no-store")
+	if h.secrets == nil || h.auth == nil || !auth.CookieAuthenticated(r) {
+		http.Error(w, "Browser authentication required", http.StatusForbidden)
+		return
+	}
+	name := chi.URLParam(r, "name")
+	unlock, ok := h.admitStack(w, r, name)
+	if !ok {
+		return
+	}
+	defer unlock()
+	if _, err := h.store.Get(name); err != nil {
+		http.Error(w, "Stack unavailable", http.StatusNotFound)
+		return
+	}
+	if !h.usesManagedSecrets(name) {
+		http.Error(w, "This stack uses the secret broker; managed secrets are not available", http.StatusForbidden)
+		return
+	}
+	r.Body = http.MaxBytesReader(w, r.Body, 8192)
+	if r.URL.RawQuery != "" || r.ParseForm() != nil {
+		http.Error(w, "Invalid reference", http.StatusBadRequest)
+		return
+	}
+	allowed := map[string]bool{"_csrf": true, "revision": true, "action": true, "name": true, "connection": true, "vaultPath": true, "property": true, "folder": true, "key": true, "version": true}
+	for k, v := range r.PostForm {
+		if !allowed[k] || len(v) != 1 {
+			http.Error(w, "Invalid reference fields", http.StatusBadRequest)
+			return
+		}
+	}
+	form := r.PostForm
+	revision, err := strconv.ParseInt(form.Get("revision"), 10, 64)
+	if err != nil || revision < 0 {
+		http.Error(w, "Invalid revision", http.StatusBadRequest)
+		return
+	}
+	var binding *secretfiles.Binding
+	switch form.Get("action") {
+	case "delete":
+	case "save":
+		binding = &secretfiles.Binding{Connection: form.Get("connection")}
+		var connections []brokerapp.Connection
+		if h.secrets.Providers != nil {
+			connections = h.secrets.Providers.ManagedConnections()
+		}
+		i := slices.IndexFunc(connections, func(c brokerapp.Connection) bool { return c.ID == binding.Connection })
+		if i < 0 {
+			http.Error(w, "Connection unavailable", http.StatusBadRequest)
+			return
+		}
+		if v := form.Get("version"); v != "" {
+			if binding.Revision, err = strconv.ParseUint(v, 10, 64); err != nil {
+				http.Error(w, "Invalid provider version", http.StatusBadRequest)
+				return
+			}
+		}
+		if connections[i].Kind == "Vault KV v2" {
+			binding.Kind, binding.Path, binding.Key = secrets.KindVault, form.Get("vaultPath"), form.Get("property")
+		} else {
+			binding.Kind, binding.Folder, binding.Key = secrets.KindInfisical, form.Get("folder"), form.Get("key")
+		}
+	default:
+		http.Error(w, "Invalid action", http.StatusBadRequest)
+		return
+	}
+	ctx, release, ok := h.auth.SubmissionLease(r)
+	if !ok {
+		http.Error(w, "Session unavailable", http.StatusForbidden)
+		return
+	}
+	defer release()
+	if ctx.Err() != nil {
+		http.Error(w, "Session unavailable", http.StatusForbidden)
+		return
+	}
+	switch err := h.secrets.Store.Set(name, form.Get("name"), revision, h.auth.User(r), binding); {
+	case errors.Is(err, secretfiles.ErrBadBinding):
+		http.Error(w, "Invalid reference. Secret and stack names use lowercase letters, digits and hyphens, starting with a letter.", http.StatusBadRequest)
+	case errors.Is(err, secretfiles.ErrRevision), errors.Is(err, secretfiles.ErrNoSuchEntry):
+		http.Error(w, "Bindings changed; reload before saving", http.StatusConflict)
+	case err != nil:
+		http.Error(w, "Reference not saved; binding storage is unavailable", http.StatusConflict)
+	default:
+		http.Redirect(w, r, "/stacks/"+name+"#variables", http.StatusSeeOther)
+	}
+}

@@ -41,3 +41,19 @@ func closeRefusedIntent(intents store.ManualDeploymentStore, intent store.Manual
 	intent.Refusal = code
 	return intents.ResolveManualIntent(intent) == nil
 }
+
+// refusedWithoutEffects reports a failed status that only says Dill would not
+// run the request, which says nothing about secret files.
+func refusedWithoutEffects(status agentclient.DeploymentStatus) bool {
+	if status.Effects != "none" || len(status.Errors) == 0 {
+		return false
+	}
+	for _, e := range status.Errors {
+		switch e.Code {
+		case agentclient.RefusalStaleReview, agentclient.RefusalReviewUnavailable, agentclient.RefusalNotEligible, "BUSY":
+		default:
+			return false
+		}
+	}
+	return true
+}

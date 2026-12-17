@@ -1,0 +1,398 @@
+package secretfiles
+
+import (
+	"encoding/json"
+	"errors"
+	"io"
+	"os"
+	"path/filepath"
+	"slices"
+	"sort"
+	"sync"
+	"time"
+
+	"github.com/umayr/brine/internal/secrets"
+	"github.com/umayr/brine/internal/store"
+	"golang.org/x/sys/unix"
+)
+
+const maxStoreSize = 4 << 20
+
+var (
+	ErrStore       = errors.New("secret bindings unavailable")
+	ErrRevision    = errors.New("bindings changed; reload before saving")
+	ErrBadBinding  = errors.New("invalid secret binding")
+	ErrNoSuchEntry = errors.New("binding no longer exists")
+)
+
+// Binding is a provider reference for one secret name. It holds no value.
+type Binding struct {
+	Connection string       `json:"connection"`
+	Kind       secrets.Kind `json:"kind"`
+	Path       string       `json:"path,omitempty"`   // Vault
+	Folder     string       `json:"folder,omitempty"` // Infisical
+	Key        string       `json:"key"`
+	Revision   uint64       `json:"revision,omitempty"` // zero selects the current version
+	Actor      string       `json:"actor"`
+	UpdatedAt  time.Time    `json:"updated_at"`
+}
+
+// Selector builds the provider reference. An unknown kind yields an invalid one.
+func (b Binding) Selector() secrets.Selector {
+	s := secrets.Selector{Version: secrets.SchemaVersion, Connection: b.Connection}
+	switch b.Kind {
+	case secrets.KindVault:
+		s.Vault = &secrets.VaultSelector{Path: b.Path, Key: b.Key, Revision: b.Revision}
+	case secrets.KindInfisical:
+		s.Infisical = &secrets.InfisicalSelector{Folder: b.Folder, Key: b.Key, Revision: b.Revision}
+	}
+	return s
+}
+
+// Snapshot is one stack's bindings at a revision.
+type Snapshot struct {
+	Revision int64
+	Bindings map[string]Binding
+}
+
+type stackEntry struct {
+	CreatedAt string             `json:"created_at"`
+	Revision  int64              `json:"revision"`
+	Actor     string             `json:"actor"`
+	UpdatedAt time.Time          `json:"updated_at"`
+	Bindings  map[string]Binding `json:"bindings"`
+}
+
+// targetRecord remembers what Brine put on one target. It outlives the stack's
+// bindings so deleted ones can still be removed. Names, owners and modes only.
+type targetRecord struct {
+	Written []string `json:"written,omitempty"`
+	// CreatedAt scopes the requirements to one incarnation of the stack.
+	CreatedAt string        `json:"created_at,omitempty"`
+	Applied   []Requirement `json:"applied"`
+	Request   string        `json:"request,omitempty"`
+	Pending   []Requirement `json:"pending"`
+}
+
+type document struct {
+	Stacks  map[string]stackEntry               `json:"stacks"`
+	Targets map[string]map[string]*targetRecord `json:"targets"`
+}
+
+// Store persists bindings privately under the data directory. A single Brine
+// process must own it. Nothing is created until the first write.
+type Store struct {
+	mu     sync.Mutex
+	dir    string
+	stacks store.StackStore
+}
+
+func NewStore(dataDir string, stacks store.StackStore) *Store {
+	return &Store{dir: filepath.Join(dataDir, "managed-secrets"), stacks: stacks}
+}
+
+func (s *Store) read() (document, error) {
+	d := document{Stacks: map[string]stackEntry{}, Targets: map[string]map[string]*targetRecord{}}
+	info, err := os.Lstat(s.dir)
+	if errors.Is(err, os.ErrNotExist) {
+		return d, nil
+	}
+	if err != nil || !info.IsDir() || info.Mode().Perm()&0077 != 0 {
+		return d, ErrStore
+	}
+	fd, err := unix.Open(filepath.Join(s.dir, "bindings.json"), unix.O_RDONLY|unix.O_CLOEXEC|unix.O_NOFOLLOW|unix.O_NONBLOCK, 0)
+	if errors.Is(err, unix.ENOENT) {
+		return d, nil
+	}
+	if err != nil {
+		return d, ErrStore
+	}
+	f := os.NewFile(uintptr(fd), "bindings.json")
+	defer f.Close()
+	info, err = f.Stat()
+	if err != nil || !info.Mode().IsRegular() || info.Mode().Perm()&0077 != 0 || info.Size() > maxStoreSize {
+		return d, ErrStore
+	}
+	b, err := io.ReadAll(io.LimitReader(f, maxStoreSize+1))
+	if err != nil || len(b) > maxStoreSize || json.Unmarshal(b, &d) != nil || d.Stacks == nil || d.Targets == nil {
+		return d, ErrStore
+	}
+	return d, nil
+}
+
+func (s *Store) save(d document) error {
+	b, err := json.Marshal(d)
+	if err != nil || len(b) > maxStoreSize {
+		return ErrStore
+	}
+	if err := os.Mkdir(s.dir, 0700); err != nil && !errors.Is(err, os.ErrExist) {
+		return ErrStore
+	}
+	f, err := os.CreateTemp(s.dir, ".bindings-*")
+	if err != nil {
+		return ErrStore
+	}
+	name := f.Name()
+	defer os.Remove(name)
+	if _, err = f.Write(b); err == nil {
+		err = f.Sync()
+	}
+	if closeErr := f.Close(); err == nil {
+		err = closeErr
+	}
+	if err != nil || os.Rename(name, filepath.Join(s.dir, "bindings.json")) != nil {
+		return ErrStore
+	}
+	dir, err := os.Open(s.dir)
+	if err != nil {
+		return ErrStore
+	}
+	defer dir.Close()
+	if dir.Sync() != nil {
+		return ErrStore
+	}
+	return nil
+}
+
+func (s *Store) identity(stack string) (string, error) {
+	if s.stacks == nil {
+		return "", ErrStore
+	}
+	item, err := s.stacks.Get(stack)
+	if err != nil || item == nil || item.CreatedAt.IsZero() {
+		return "", ErrStore
+	}
+	return item.CreatedAt.UTC().Format(time.RFC3339Nano), nil
+}
+
+// current returns the entry for this incarnation of the stack. A recreated
+// stack keeps the revision counter but never inherits bindings.
+func (s *Store) current(d document, stack string) (stackEntry, error) {
+	entry, ok := d.Stacks[stack]
+	if !ok {
+		return stackEntry{}, nil
+	}
+	id, err := s.identity(stack)
+	if err != nil {
+		return stackEntry{}, err
+	}
+	if entry.CreatedAt != id {
+		entry = stackEntry{Revision: entry.Revision}
+	}
+	return entry, nil
+}
+
+// Load returns a copy of the stack's bindings.
+func (s *Store) Load(stack string) (Snapshot, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	d, err := s.read()
+	if err != nil {
+		return Snapshot{}, err
+	}
+	entry, err := s.current(d, stack)
+	if err != nil {
+		return Snapshot{}, err
+	}
+	out := Snapshot{Revision: entry.Revision, Bindings: map[string]Binding{}}
+	for name, b := range entry.Bindings {
+		out.Bindings[name] = b
+	}
+	return out, nil
+}
+
+// Set saves (or with nil removes) one binding if expected is still current.
+func (s *Store) Set(stack, name string, expected int64, actor string, binding *Binding) error {
+	if store.ValidateStackName(stack) != nil || !ValidName(stack) || !ValidName(name) {
+		return ErrBadBinding
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	d, err := s.read()
+	if err != nil {
+		return err
+	}
+	id, err := s.identity(stack)
+	if err != nil {
+		return err
+	}
+	entry, err := s.current(d, stack)
+	if err != nil {
+		return err
+	}
+	if entry.Revision != expected {
+		return ErrRevision
+	}
+	if entry.Bindings == nil {
+		entry.Bindings = map[string]Binding{}
+	}
+	now := time.Now().UTC()
+	if binding == nil {
+		if _, ok := entry.Bindings[name]; !ok {
+			return ErrNoSuchEntry
+		}
+		delete(entry.Bindings, name)
+	} else {
+		b := *binding
+		if (b.Kind != secrets.KindVault && b.Kind != secrets.KindInfisical) || !secrets.ValidSelector(b.Selector()) {
+			return ErrBadBinding
+		}
+		b.Actor, b.UpdatedAt = actor, now
+		entry.Bindings[name] = b
+		if len(entry.Bindings) > maxStackSecret {
+			return ErrBadBinding
+		}
+	}
+	entry.CreatedAt, entry.Revision, entry.Actor, entry.UpdatedAt = id, entry.Revision+1, actor, now
+	d.Stacks[stack] = entry
+	return s.save(d)
+}
+
+// Stacks lists the stacks that currently have bindings.
+func (s *Store) Stacks() ([]string, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	d, err := s.read()
+	if err != nil {
+		return nil, err
+	}
+	var out []string
+	for name, entry := range d.Stacks {
+		if len(entry.Bindings) > 0 {
+			out = append(out, name)
+		}
+	}
+	sort.Strings(out)
+	return out, nil
+}
+
+// Written lists the files Brine has recorded writing to target.
+func (s *Store) Written(stack, target string) ([]string, error) {
+	_, written, err := s.work(stack, target)
+	return written, err
+}
+
+// work returns the bindings to write and the names previously written to target.
+func (s *Store) work(stack, target string) (map[string]Binding, []string, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	d, err := s.read()
+	if err != nil {
+		return nil, nil, err
+	}
+	// Bindings of a removed stack are not this operation's concern.
+	var bindings map[string]Binding
+	if len(d.Stacks[stack].Bindings) > 0 {
+		entry, err := s.current(d, stack)
+		if err != nil {
+			return nil, nil, err
+		}
+		bindings = entry.Bindings
+	}
+	var written []string
+	if r := d.Targets[stack][target]; r != nil {
+		written = slices.Clone(r.Written)
+	}
+	return bindings, written, nil
+}
+
+func (s *Store) update(stack, target string, change func(*targetRecord) bool) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	d, err := s.read()
+	if err != nil {
+		return err
+	}
+	if d.Targets[stack] == nil {
+		d.Targets[stack] = map[string]*targetRecord{}
+	}
+	r := d.Targets[stack][target]
+	if r == nil {
+		r = &targetRecord{}
+		d.Targets[stack][target] = r
+	}
+	if !change(r) {
+		return nil
+	}
+	return s.save(d)
+}
+
+func (s *Store) markWritten(stack, target, name string) error {
+	return s.update(stack, target, func(r *targetRecord) bool {
+		if slices.Contains(r.Written, name) {
+			return false
+		}
+		r.Written = append(r.Written, name)
+		sort.Strings(r.Written)
+		return true
+	})
+}
+
+func (s *Store) forget(stack, target, name string) error {
+	return s.update(stack, target, func(r *targetRecord) bool {
+		i := slices.Index(r.Written, name)
+		if i < 0 {
+			return false
+		}
+		r.Written = slices.Delete(r.Written, i, i+1)
+		return true
+	})
+}
+
+// Submitted holds the requirements of a deploy until its outcome is known.
+// A nil slice (no requirements were needed) records nothing.
+func (s *Store) Submitted(stack, target, request string, required []Requirement) error {
+	if required == nil {
+		return nil
+	}
+	id, err := s.identity(stack)
+	if err != nil {
+		return err
+	}
+	return s.update(stack, target, func(r *targetRecord) bool {
+		if r.CreatedAt != id {
+			r.CreatedAt, r.Applied = id, nil
+		}
+		r.Request, r.Pending = request, required
+		return true
+	})
+}
+
+// Succeeded promotes the requirements of a deploy the target reported done.
+func (s *Store) Succeeded(stack, target, request string) error {
+	s.mu.Lock()
+	d, err := s.read()
+	s.mu.Unlock()
+	if err != nil {
+		return err
+	}
+	if r := d.Targets[stack][target]; r == nil || request == "" || r.Request != request {
+		return nil
+	}
+	return s.update(stack, target, func(r *targetRecord) bool {
+		if r.Request != request {
+			return false
+		}
+		r.Applied, r.Request, r.Pending = r.Pending, "", nil
+		return true
+	})
+}
+
+// Applied returns the requirements of the last successful deploy to target.
+func (s *Store) Applied(stack, target string) ([]Requirement, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	d, err := s.read()
+	if err != nil {
+		return nil, &Error{Reason: reasonStore}
+	}
+	id, err := s.identity(stack)
+	if err != nil {
+		return nil, &Error{Reason: reasonStore}
+	}
+	r := d.Targets[stack][target]
+	if r == nil || r.CreatedAt != id || r.Applied == nil {
+		return nil, &Error{Reason: ReasonNoRecord}
+	}
+	return slices.Clone(r.Applied), nil
+}

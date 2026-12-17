@@ -14,6 +14,7 @@ import (
 	"github.com/umayr/brine/internal/git"
 	"github.com/umayr/brine/internal/localattempts"
 	"github.com/umayr/brine/internal/projectreview"
+	"github.com/umayr/brine/internal/secretfiles"
 	"github.com/umayr/brine/internal/store"
 	"github.com/umayr/brine/internal/webhooks"
 )
@@ -45,6 +46,8 @@ type Handler struct {
 	backupMu          sync.Mutex
 	backupOutcomes    map[string]stashedOutcome
 	broker            *brokerapp.Service
+	secrets           *secretfiles.Manager
+	localSecrets      secretfiles.Local
 	brokerController  *brokerapp.Controller
 	brokerTargets     brokerTargetOpener
 	brokerObserver    brokerapp.ExecutionObserver

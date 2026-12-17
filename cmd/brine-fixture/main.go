@@ -32,6 +32,7 @@ import (
 	"github.com/umayr/brine/internal/git"
 	"github.com/umayr/brine/internal/httpx"
 	"github.com/umayr/brine/internal/secretbroker"
+	"github.com/umayr/brine/internal/secretfiles"
 	"github.com/umayr/brine/internal/secrets"
 	"github.com/umayr/brine/internal/store"
 	"github.com/umayr/brine/internal/web"
@@ -43,6 +44,7 @@ func main() {
 	syntheticStaging := flag.Bool("synthetic-staging", false, "enable disposable fake local snapshot staging fixture")
 	syntheticWebhooks := flag.Bool("synthetic-webhooks", false, "enable disposable webhook management fixture; never sends HTTP or runs actions")
 	syntheticSecrets := flag.Bool("synthetic-secrets", false, "enable reference-only broker UI fixtures; requires --auth; never acquires values or deploys")
+	syntheticManaged := flag.Bool("synthetic-managed-secrets", false, "enable the managed secrets panel over a fixed Dill reply; requires --auth; never acquires values or deploys")
 	syntheticRemote := flag.Bool("synthetic-remote", false, "enable the remote host pages over synthetic hosts; requires --auth; GET only, never connects anywhere")
 	syntheticBackup := flag.String("synthetic-backup", "", "synthetic Backup settings: ok, failing (runs answer busy, then failed) or unreadable; requires --auth; never touches a real destination")
 	bigStack := flag.Bool("synthetic-big-stack", false, "add a synthetic 46-container stack with failing containers and a failed single-container stack")
@@ -63,6 +65,9 @@ func main() {
 		*withAuth = true
 	}
 	if *syntheticRemote {
+		*withAuth = true
+	}
+	if *syntheticManaged {
 		*withAuth = true
 	}
 	if *syntheticSecrets && !*withAuth {
@@ -158,6 +163,10 @@ func main() {
 		}
 	}
 	if err := os.WriteFile(stub, []byte(`#!/bin/sh
+if [ "$1" = secrets ]; then
+printf '%s\n' '{"contract":"dill.secrets/1","secrets":[{"name":"api-token","uid":0,"gid":0,"mode":"0400","status":"missing","managed":false},{"name":"db-password","uid":0,"gid":0,"mode":"0400","status":"present","managed":true}]}'
+exit 0
+fi
 if [ "${9}" = plan ] && [ "$4" = homepage ]; then
 printf '%s\n' '{"hooks":[{"phase":"beforeUp","job":"migrate","services":["fixture-web"]},{"phase":"beforeUp","job":"seed","services":["fixture-web"],"manual":true}],"changes":[{"service":"fixture-web","kind":"recreate","diffs":[{"field":"image","before":"example/web:1","after":"example/web:2"}]}]}'
 exit 0
@@ -256,9 +265,10 @@ esac
 			hooksOnly := *syntheticWebhooks && strings.HasPrefix(r.URL.Path, "/api/webhooks/")
 			backupOnly := *syntheticBackup != "" && r.Method == http.MethodPost && r.URL.Path == "/settings/backup/run"
 			referencesOnly := *syntheticSecrets && r.Method == http.MethodPost && r.URL.Path == "/stacks/homepage/secrets"
+			bindingsOnly := *syntheticManaged && r.Method == http.MethodPost && r.URL.Path == "/stacks/homepage/managed-secrets"
 			// Validation changes nothing; the synthetic Dill stub reports diagnostics for homepage.
 			validateOnly := r.Method == http.MethodPost && r.URL.Path == "/web/stacks/homepage/validate"
-			if r.Method != http.MethodGet && r.Method != http.MethodHead && !validateOnly && !loginOnly && !stagingOnly && !referencesOnly && !hooksOnly && !backupOnly {
+			if r.Method != http.MethodGet && r.Method != http.MethodHead && !validateOnly && !loginOnly && !stagingOnly && !referencesOnly && !bindingsOnly && !hooksOnly && !backupOnly {
 				http.Error(w, "fixture is read-only", http.StatusMethodNotAllowed)
 				return
 			}
@@ -303,6 +313,14 @@ esac
 		}
 		defer service.Close()
 		webHandler.EnableBroker(service)
+	}
+	if *syntheticManaged {
+		manager := secretfiles.NewManager(secretfiles.NewStore(dir, fixtureStacks))
+		manager.Providers = fixtureProviders{}
+		if err := manager.Store.Set("homepage", "db-password", 0, "admin", &secretfiles.Binding{Connection: "vault", Kind: secrets.KindVault, Path: "apps/homepage", Key: "password"}); err != nil {
+			log.Fatal(err)
+		}
+		webHandler.EnableSecrets(manager, secretfiles.Local{Runner: runner, Dir: secretfiles.DefaultDir})
 	}
 	if *syntheticStaging {
 		cfg := config.Default()

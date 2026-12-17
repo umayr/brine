@@ -362,3 +362,65 @@ func TestOperationRefusalsStartNothing(t *testing.T) {
 		t.Fatal("Dill ran for a refused request")
 	}
 }
+
+// Secrets are written before Start and Restart on the operation path, with the
+// same secrets directory the subprocess reads. Stop and Teardown need neither.
+func TestOperationsWriteSecretsFirstOnlyWhenTheyStartContainers(t *testing.T) {
+	r, log := operationRunner(t, `printf 'env %s\n' "$DILL_SECRETS_DIR" >> "$0.env"; op_result succeeded complete`)
+	r.SecretsDir = "/synthetic/secrets"
+	var prepared int
+	r.PrepareSecrets = func(context.Context, string) error {
+		if data, _ := os.ReadFile(log); strings.Count(string(data), "\n") != prepared {
+			t.Error("secrets prepared after the operation was launched")
+		}
+		prepared++
+		return nil
+	}
+	ctx, path := context.Background(), "/workspace/alias.pkl"
+	for _, f := range []func() error{
+		func() error { return r.Start(ctx, path, nil) },
+		func() error { return r.Restart(ctx, path, nil, "web") },
+	} {
+		if err := f(); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if prepared != 2 {
+		t.Fatal("start and restart did not both prepare", prepared)
+	}
+	if env, _ := os.ReadFile(r.Binary + ".env"); string(env) != "env /synthetic/secrets\nenv /synthetic/secrets\n" {
+		t.Fatalf("secrets directory not passed: %q", env)
+	}
+	r.PrepareSecrets = func(context.Context, string) error { return errors.New("no secrets") }
+	before, _ := os.ReadFile(log)
+	if r.Start(ctx, path, nil) == nil || r.Restart(ctx, path, nil) == nil {
+		t.Fatal("failed preparation did not block")
+	}
+	if after, _ := os.ReadFile(log); !bytes.Equal(before, after) {
+		t.Fatal("operation launched without secrets")
+	}
+	if err := r.Stop(ctx, path, nil, "web"); err != nil {
+		t.Fatal(err)
+	}
+	if err := r.Teardown(ctx, path, nil); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// Dill strips the stack and target from a secret refusal and names no file. It
+// is still a known failure, and the files are named from their status.
+func TestOperationSecretRefusalIsNamedNotUnknown(t *testing.T) {
+	r, _ := operationRunner(t, `printf '{"version":"dill.operation/1","operationId":"op_00000000000000000000000000000001","operation":"start","target":null,"stack":"","outcome":"failed","effects":"none","changesDetected":false,"resources":[],"resourcesTruncated":false,"errors":[{"code":"SECRET_UNAVAILABLE","message":"Secret configuration or source unavailable."}]}\n'; exit 1`)
+	r.ExplainSecrets = func(context.Context, string) string { return "Secret files on this host: db-password (missing)" }
+	observer := &recordingObserver{}
+	err := r.Start(WithLifecycleObserver(context.Background(), observer), "/workspace/alias.pkl", nil)
+	if err == nil || errors.Is(err, ErrProcessUnknown) || !strings.Contains(err.Error(), "db-password (missing)") {
+		t.Fatal(err)
+	}
+	if len(observer.evidence) != 1 {
+		t.Fatal("no evidence")
+	}
+	if ev := observer.evidence[0]; !ev.Reported || ev.Contradicted || ev.Outcome != OutcomeFailed || ev.Effects != EffectsNone {
+		t.Fatalf("evidence %+v", ev)
+	}
+}

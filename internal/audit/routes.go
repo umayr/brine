@@ -80,6 +80,7 @@ var Routes = map[string]Rule{
 	"POST /web/stacks/{name}/broker/confirm":          {"stack.secrets.confirm", []string{"name"}},
 	"POST /web/stacks/{name}/broker/status":           {"stack.secrets.status", []string{"name"}},
 	"POST /stacks/{name}/secrets":                     {"stack.secrets.bind", []string{"name"}},
+	"POST /stacks/{name}/managed-secrets":             {"stack.managed-secrets.bind", []string{"name"}},
 	"POST /web/containers/{id}/start":                 {"container.start", []string{"id"}},
 	"POST /web/containers/{id}/stop":                  {"container.stop", []string{"id"}},
 	"POST /web/containers/{id}/restart":               {"container.restart", []string{"id"}},
@@ -107,6 +108,10 @@ var Routes = map[string]Rule{
 	"POST /api/webhooks/triggers/{id}/rotate":      {"webhook.trigger.rotate", []string{"id"}},
 	"POST /api/webhooks/requests/{id}/resolve":     {"webhook.request.resolve", []string{"id"}},
 	"POST /api/webhooks/deliveries/{id}/redeliver": {"webhook.delivery.redeliver", []string{"id"}},
+
+	// Hosts (agent connection).
+	"POST /hosts/join":        {"host.join.create", nil},
+	"POST /hosts/{id}/revoke": {"host.revoke", []string{"id"}},
 
 	// Remote targets: served before chi routing, so keyed by literal path.
 	"POST /remote/deployment":                {"target.deploy.open", nil},
