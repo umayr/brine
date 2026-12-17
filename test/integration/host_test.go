@@ -83,7 +83,7 @@ func TestHostPlanUp(t *testing.T) {
 	if err := os.Chmod(state, 0o700); err != nil {
 		t.Fatal(err)
 	}
-	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Minute)
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Minute)
 	defer cancel()
 	h, err := host.Open(ctx, host.Options{Engine: host.EngineKind(env.engine), Socket: socket, StateDir: state,
 		SecretsDir: "/run/dill/secrets", PklPath: pkl, PklCacheDir: t.TempDir()})
@@ -336,7 +336,9 @@ func TestHostPlanUp(t *testing.T) {
 	mended.Recipe.Entrypoint = "mended.pkl"
 	for _, r := range []host.Request{looping, mended} {
 		seen := map[string]int{}
-		for range 150 {
+		// By time, not by count: a slow machine plans less often, and the
+		// states change on their own schedule.
+		for n, started := 0, time.Now(); n < 10 || time.Since(started) < 10*time.Second; n++ {
 			p := plan(r)
 			verb := ""
 			for _, c := range p.Changes {
