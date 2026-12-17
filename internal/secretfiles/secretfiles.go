@@ -38,6 +38,7 @@ const (
 	ModeMismatch      Error = "mode_mismatch"
 	Unreadable        Error = "unreadable"
 	ConflictingGrants Error = "conflicting_grants"
+	UnsafeDirectory   Error = "unsafe_directory"
 )
 
 // Reasons a write or remove is refused.
@@ -58,7 +59,7 @@ func (g Grant) valid() bool {
 	return g.UID >= 0 && g.UID <= 2147483647 && g.GID >= 0 && g.GID <= 2147483647 && (g.Mode == 0400 || g.Mode == 0440)
 }
 
-// Requirement is one declared secret. Conflict marks services that grant the
+// Requirement is one granted secret. Conflict marks services that grant the
 // name with different ownership or mode; Grant is then the first of them.
 type Requirement struct {
 	Name     string
@@ -66,8 +67,8 @@ type Requirement struct {
 	Conflict bool
 }
 
-// Requirements lists the declared secrets of a validated configuration, sorted
-// by name. A declared secret nothing grants gets the schema defaults.
+// Requirements lists the secrets that services of a validated configuration
+// grant, sorted by name. A declared secret nothing grants needs no file.
 func Requirements(cfg *config.DillConfig) []Requirement {
 	services := make([]string, 0, len(cfg.Services))
 	for name := range cfg.Services {
@@ -76,7 +77,7 @@ func Requirements(cfg *config.DillConfig) []Requirement {
 	slices.Sort(services)
 	out := make([]Requirement, 0, len(cfg.Secrets))
 	for _, declared := range cfg.Secrets {
-		req := Requirement{Name: declared.Name, Grant: Grant{Mode: 0400}}
+		req := Requirement{Name: declared.Name}
 		granted := false
 		for _, service := range services {
 			for _, g := range cfg.Services[service].Secrets {
@@ -91,7 +92,9 @@ func Requirements(cfg *config.DillConfig) []Requirement {
 				}
 			}
 		}
-		out = append(out, req)
+		if granted {
+			out = append(out, req)
+		}
 	}
 	slices.SortFunc(out, func(a, b Requirement) int { return strings.Compare(a.Name, b.Name) })
 	return out

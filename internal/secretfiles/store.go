@@ -91,6 +91,22 @@ func syncDir(dir int) error {
 	return unix.Fsync(fd)
 }
 
+// safeDir reports whether only root and euid can change what a directory holds.
+func safeDir(st unix.Stat_t, euid int) bool {
+	return uint32(st.Mode)&0022 == 0 && (st.Uid == 0 || int(st.Uid) == euid)
+}
+
+func checkDir(fd int) error {
+	var st unix.Stat_t
+	if unix.Fstat(fd, &st) != nil {
+		return Unavailable
+	}
+	if !safeDir(st, os.Geteuid()) {
+		return UnsafeDirectory
+	}
+	return nil
+}
+
 // stack opens <root>/<stack>.
 func (r Root) stack(stack string, create bool) (int, error) {
 	fd, err := unix.Open(string(os.PathSeparator), searchFlags, 0)
@@ -98,25 +114,37 @@ func (r Root) stack(stack string, create bool) (int, error) {
 		return -1, Unavailable
 	}
 	parts := append(strings.Split(strings.TrimPrefix(r.path, "/"), "/"), stack)
-	for _, part := range parts {
+	for i, part := range parts {
 		next, err := child(fd, part, dirMode, create)
 		unix.Close(fd)
 		if err != nil {
 			return -1, err
 		}
 		fd = next
+		// The directories above the root are the operator's to protect.
+		if i >= len(parts)-2 {
+			if err := checkDir(fd); err != nil {
+				unix.Close(fd)
+				return -1, err
+			}
+		}
 	}
 	return fd, nil
 }
 
-func marked(stack int, name string) bool {
+// marked reports whether name has a marker. It fails only for a marker
+// directory that others can change.
+func marked(stack int, name string) (bool, error) {
 	dir, err := child(stack, markerDir, markerMode, false)
 	if err != nil {
-		return false
+		return false, nil
 	}
 	defer unix.Close(dir)
+	if err := checkDir(dir); err != nil {
+		return false, err
+	}
 	st, err := stat(dir, name)
-	return err == nil && kind(st) == unix.S_IFREG
+	return err == nil && kind(st) == unix.S_IFREG, nil
 }
 
 // Inspect reports whether a secret carries the managed marker and, when its
@@ -142,7 +170,10 @@ func (r Root) read(stack, name string, grant Grant) ([]byte, string, bool, error
 		return nil, "", false, err
 	}
 	defer unix.Close(dir)
-	managed := marked(dir, name)
+	managed, err := marked(dir, name)
+	if err != nil {
+		return nil, "", false, err
+	}
 	data, err := readFile(dir, name, grant)
 	if err != nil {
 		return nil, "", managed, err
@@ -209,6 +240,9 @@ func lock(stack int, create bool) (int, error) {
 		return -1, err
 	}
 	defer unix.Close(dir)
+	if err := checkDir(dir); err != nil {
+		return -1, err
+	}
 	fd, err := readable(dir, ".")
 	if err != nil {
 		return -1, Unavailable
@@ -268,8 +302,14 @@ func (r Root) Write(stack, name string, grant Grant, value []byte) error {
 	if err != nil && !errors.Is(err, unix.ENOENT) {
 		return Unavailable
 	}
-	if exists && (kind(existing) != unix.S_IFREG || !marked(dir, name)) {
-		return External
+	if exists {
+		managed, err := marked(dir, name)
+		if err != nil {
+			return Unavailable
+		}
+		if kind(existing) != unix.S_IFREG || !managed {
+			return External
+		}
 	}
 
 	temp := tempPrefix + rand.Text()
@@ -350,7 +390,11 @@ func (r Root) Remove(stack, name string) (bool, error) {
 		return false, Unavailable
 	}
 	if exists {
-		if kind(existing) != unix.S_IFREG || !marked(dir, name) {
+		managed, err := marked(dir, name)
+		if err != nil {
+			return false, Unavailable
+		}
+		if kind(existing) != unix.S_IFREG || !managed {
 			return false, External
 		}
 		if unix.Unlinkat(dir, name, 0) != nil || syncDir(dir) != nil {

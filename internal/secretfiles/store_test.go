@@ -259,6 +259,53 @@ func TestSymlinkAnywhereInPath(t *testing.T) {
 	}
 }
 
+func TestUnsafeDirectories(t *testing.T) {
+	for _, level := range []string{"root", "stack", "markers"} {
+		for _, bit := range []os.FileMode{0020, 0002} {
+			t.Run(level+"/"+bit.String(), func(t *testing.T) {
+				root, grant := testRoot(t)
+				must(t, root.Write("app", "db", grant, []byte(sentinel)))
+				dir := map[string]string{
+					"root":    root.path,
+					"stack":   filepath.Join(root.path, "app"),
+					"markers": filepath.Dir(markerPath(root, "db")),
+				}[level]
+				must(t, os.Chmod(dir, 0700|bit))
+				if _, _, err := root.Read("app", "db", grant); !errors.Is(err, UnsafeDirectory) {
+					t.Fatal(err)
+				}
+				if _, err := root.Inspect("app", "db", grant); !errors.Is(err, UnsafeDirectory) {
+					t.Fatal(err)
+				}
+				if err := root.Write("app", "db", grant, []byte("mine")); !errors.Is(err, Unavailable) {
+					t.Fatal(err)
+				}
+				if _, err := root.Remove("app", "db"); !errors.Is(err, Unavailable) {
+					t.Fatal(err)
+				}
+				data, err := os.ReadFile(path(t, root, "db"))
+				must(t, err)
+				if string(data) != sentinel {
+					t.Fatal("changed a file in an unsafe directory")
+				}
+			})
+		}
+	}
+}
+
+func TestSafeDirectoryOwner(t *testing.T) {
+	for _, tc := range []struct {
+		uid  uint32
+		want bool
+	}{{0, true}, {1000, true}, {1001, false}} {
+		var st unix.Stat_t
+		st.Mode, st.Uid = unix.S_IFDIR|0755, tc.uid
+		if safeDir(st, 1000) != tc.want {
+			t.Fatal(tc.uid)
+		}
+	}
+}
+
 // Swapping the name between a good file and a symlink must never yield the
 // link target.
 func TestReadNeverFollowsAReplacedFile(t *testing.T) {
@@ -337,7 +384,6 @@ func TestRequirements(t *testing.T) {
 	want := []Requirement{
 		{Name: "api", Grant: Grant{7, 8, 0440}},
 		{Name: "shared", Grant: Grant{1, 0, 0400}, Conflict: true},
-		{Name: "unused", Grant: Grant{Mode: 0400}},
 	}
 	got := Requirements(cfg)
 	if len(got) != len(want) {
