@@ -1,0 +1,53 @@
+amends "dill.pkl"
+
+local stack = read("env:RS_STACK")
+local stackEngine = read("env:RS_ENGINE") as "docker" | "podman"
+local busybox = "docker.io/library/busybox:1.36"
+local forever = List("sh", "-c", "trap 'exit 0' TERM; while true; do sleep 1; done")
+
+config {
+  name = stack
+  engine = stackEngine
+  volumes { ["data"] {} }
+  services {
+    ["prep"] {
+      image = busybox
+      command = List("sh", "-c", "sleep 2; echo prepared > /data/prepared")
+      mounts { new VolumeMount { volume = "data"; target = "/data" } }
+    }
+    ["db"] {
+      image = busybox
+      command =
+        List(
+          "sh",
+          "-c",
+          "sleep 3; touch /tmp/ready; trap 'exit 0' TERM; while true; do sleep 1; done",
+        )
+      healthcheck {
+        test = new ShellTest { script = "test -f /tmp/ready" }
+        interval = 1.s
+        timeout = 1.s
+        retries = 30
+      }
+    }
+    ["cache"] {
+      image = busybox
+      command = forever
+    }
+    ["app"] {
+      image = busybox
+      entrypoint = List("sh", "-c")
+      command =
+        List(
+          "test -f /data/prepared && echo \(read?("env:RS_VERSION") ?? "one") > /tmp/version; trap 'exit 0' TERM; while true; do sleep 1; done",
+        )
+      mounts { new VolumeMount { volume = "data"; target = "/data" } }
+      dependsOn {
+        new Dependency { service = "db"; condition = "healthy" }
+        new Dependency { service = "prep"; condition = "completed" }
+        new Dependency { service = "cache"; condition = "started" }
+        new Dependency { service = "absent"; required = false }
+      }
+    }
+  }
+}

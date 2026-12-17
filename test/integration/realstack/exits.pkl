@@ -1,0 +1,25 @@
+amends "dill.pkl"
+
+local stack = read("env:RS_STACK")
+local stackEngine = read("env:RS_ENGINE") as "docker" | "podman"
+local busybox = "docker.io/library/busybox:1.36"
+local forever = List("sh", "-c", "trap 'exit 0' TERM; while true; do sleep 1; done")
+
+config {
+  name = stack
+  engine = stackEngine
+  services {
+    ["oneshot"] {
+      image = busybox
+      command = List("sh", "-c", "sleep 1; exit \(read("env:RS_EXIT"))")
+      restart = read("env:RS_RESTART") as "no" | "on-failure"
+      // A check that never passes keeps `up` waiting until the exit is seen.
+      healthcheck {
+        test = new ShellTest { script = "false" }
+        interval = 1.s
+        timeout = 1.s
+        retries = 600
+      }
+    }
+  }
+}

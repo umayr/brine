@@ -1,0 +1,26 @@
+amends "dill.pkl"
+
+local stack = read("env:RS_STACK")
+local stackEngine = read("env:RS_ENGINE") as "docker" | "podman"
+local busybox = "docker.io/library/busybox:1.36"
+local forever = List("sh", "-c", "trap 'exit 0' TERM; while true; do sleep 1; done")
+
+config {
+  name = stack
+  engine = stackEngine
+  volumes { ["data"] {} }
+  services {
+    ["db"] {
+      image = busybox
+      command = forever
+      mounts { new VolumeMount { volume = "data"; target = "/data" } }
+    }
+    ["api"] { image = busybox; command = forever }
+    ["web"] {
+      image = busybox
+      command = forever
+      environment { ["WEB_VERSION"] = read?("env:RS_VERSION") ?? "one" }
+      dependsOn { new Dependency { service = "api" } }
+    }
+  }
+}

@@ -7,7 +7,7 @@ PKL     ?= pkl
 VERSION ?= $(shell git describe --tags --always --dirty 2>/dev/null || echo "dev")
 LDFLAGS := -ldflags "-X main.version=$(VERSION)"
 
-.PHONY: build build-import build-serve build-agent install clean test integration-test integration-test-offline vet tidy fmt validate dist
+.PHONY: build build-import build-serve build-agent install clean test integration-test integration-test-offline realstack-test vet tidy fmt validate dist
 
 build:
 	@mkdir -p bin
@@ -38,13 +38,19 @@ test:
 # The engine suites take close to Go's default 10m test timeout, so set one
 # explicitly (override with DILL_TEST_SUITE_TIMEOUT).
 ifeq ($(DILL_BINARY),)
-integration-test integration-test-offline: build
+integration-test integration-test-offline realstack-test: build
 endif
 INTEGRATION_TEST = DILL_BINARY="$${DILL_BINARY:-$(CURDIR)/$(BINARY)}" go test -tags "$(TAGS),integration" ./test/integration -count=1 -timeout $${DILL_TEST_SUITE_TIMEOUT:-30m} -v $(if $(DILL_TEST_RUN),-run '$(DILL_TEST_RUN)')
 
 integration-test:
 	@case "$${DILL_TEST_ENGINE:-$${DILL_ENGINE:-}}" in docker|podman) ;; *) echo 'Set DILL_TEST_ENGINE=docker or podman for engine integration tests' >&2; exit 1;; esac
 	$(INTEGRATION_TEST)
+
+# Real stacks have their own target and CI jobs, to keep them out of the time
+# limit of the engine suites. DILL_REALSTACK=full runs all of them.
+realstack-test:
+	@case "$${DILL_TEST_ENGINE:-$${DILL_ENGINE:-}}" in docker|podman) ;; *) echo 'Set DILL_TEST_ENGINE=docker or podman for real stack tests' >&2; exit 1;; esac
+	DILL_REALSTACK="$${DILL_REALSTACK:-short}" $(INTEGRATION_TEST) -run '^TestRealStacks$$'
 
 # The offline target must not inherit opt-ins for destructive engine fixtures.
 integration-test-offline:
