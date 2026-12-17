@@ -12,6 +12,7 @@ import (
 	"github.com/umayr/brine/internal/auth"
 	"github.com/umayr/brine/internal/backup"
 	"github.com/umayr/brine/internal/engine"
+	"github.com/umayr/brine/internal/hosts"
 	"github.com/umayr/brine/internal/localattempts"
 	"github.com/umayr/brine/internal/store"
 	"github.com/umayr/brine/internal/webhooks"
@@ -89,8 +90,8 @@ type attentionInput struct {
 	Stacks                                                      []*store.Stack
 	Containers                                                  []engine.ContainerInfo
 
-	// Fleet is what paired hosts reported, for the owner only.
-	Fleet []fleetHost
+	// Hosts are the paired hosts, for the owner only, as the directory knows them.
+	Hosts []hosts.Host
 
 	Attempts            []stackAttempt
 	AttemptsUnavailable bool
@@ -408,7 +409,6 @@ type attentionSnapshot struct {
 	Containers []engine.ContainerInfo
 	Images     []engine.ImageInfo
 	Input      attentionInput
-	Fleet      []fleetHost
 	Items      []attentionItem
 	Recent     []recentAttempt
 }
@@ -459,8 +459,7 @@ func (h *Handler) readAttention(r *http.Request) attentionSnapshot {
 	}
 	in.Stacks, in.Containers = snap.Stacks, snap.Containers
 	if h.fleetOn(r) {
-		snap.Fleet = h.readFleet(r.Context())
-		in.Fleet = snap.Fleet
+		in.Hosts = h.hosts.dir.List()
 	}
 
 	if h.auth != nil && auth.CookieAuthenticated(r) {

@@ -89,15 +89,22 @@ func (e *hostEngines) snapshot(ctx context.Context, host hosts.Host) fleetHost {
 
 // fleetTotals is what the dashboard adds up across paired hosts.
 type fleetTotals struct {
-	On                          bool
+	Hosts                       int
 	Running, Containers, Images int
-	// Silent is how many hosts did not give each count.
-	ContainersSilent, ImagesSilent int
+	// Silent is how many hosts did not give every count. Their counts are not
+	// part of the totals, and they are not counted as zero.
+	Silent int
 }
 
+// Answered is how many hosts gave every count.
+func (t fleetTotals) Answered() int { return t.Hosts - t.Silent }
+
 func totalFleet(fleet []fleetHost) fleetTotals {
-	t := fleetTotals{On: len(fleet) > 0}
+	t := fleetTotals{Hosts: len(fleet)}
 	for _, f := range fleet {
+		if !f.HasContainers || !f.HasImages {
+			t.Silent++
+		}
 		if f.HasContainers {
 			t.Containers += len(f.Containers)
 			for _, c := range f.Containers {
@@ -105,13 +112,9 @@ func totalFleet(fleet []fleetHost) fleetTotals {
 					t.Running++
 				}
 			}
-		} else {
-			t.ContainersSilent++
 		}
 		if f.HasImages {
 			t.Images += f.Images
-		} else {
-			t.ImagesSilent++
 		}
 	}
 	return t
@@ -125,31 +128,37 @@ func hostsNotAnswering(n int) string {
 	return strconv.Itoa(n) + " hosts not answering"
 }
 
-// hostAttention is one item for each host that is disconnected, has an engine
-// that is not answering, or did not answer in time. A host that answered has none.
+// hostAttention is one item for each host that is disconnected, or connected
+// with no engine. It uses only what the directory already knows: nothing here
+// asks a host anything, so the pill and the lists never wait on one.
 func hostAttention(in attentionInput) []attentionItem {
 	var items []attentionItem
-	for _, f := range in.Fleet {
-		item := attentionItem{Title: f.Host.Name, Href: "/hosts/" + f.Host.ID, Action: "Open", At: f.Host.LastSeen}
-		switch f.State {
-		case groupDisconnected:
+	for _, host := range in.Hosts {
+		item := attentionItem{Title: host.Name, Href: "/hosts/" + host.ID, Action: "Open", At: host.LastSeen}
+		switch {
+		case !host.Connected:
 			item.Sev, item.Kind = attentionUnknown, "Host disconnected"
 			item.Reason = "Brine has no connection to this host's agent, so its containers and images are not known."
 			item.AtLabel = "last seen"
-		case groupUnavailable:
+		case host.Description != nil && host.Description.GetEngine().GetId() == "":
 			item.Sev, item.Kind = attentionErr, "Engine unavailable"
 			item.Reason = "The agent is connected but its container engine is not answering."
 			item.AtLabel = "last answered"
-		case groupTimeout, groupFailed:
-			item.Sev, item.Kind = attentionUnknown, "Not answering"
-			item.Reason = "The host did not answer the latest read, so its state is not known."
-			item.At = in.Now
 		default:
 			continue
 		}
 		items = append(items, item)
 	}
 	return items
+}
+
+// dashboardHosts is the Dashboard's counts for paired hosts. It is read apart
+// from the page, which never waits on a host.
+func (h *Handler) dashboardHosts(w http.ResponseWriter, r *http.Request) {
+	if !h.hostsReadAllowed(w, r) {
+		return
+	}
+	h.renderPartial(w, r, "dashboard-hosts", totalFleet(h.readFleet(r.Context())))
 }
 
 // ---------------------------------------------------------------- host summary

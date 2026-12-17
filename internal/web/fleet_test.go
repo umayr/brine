@@ -64,11 +64,11 @@ func TestHostSummaryCountsAreReadOnceAndNeverZeroWhenUnread(t *testing.T) {
 	}
 }
 
-func TestDashboardAndAttentionIncludeHostsAndShowSilentOnesAsUnknown(t *testing.T) {
+func TestDashboardHostCountsLoadApartAndSilentHostsAreUnknown(t *testing.T) {
 	rig := newGroupsRig(t)
 	ea := hosttest.NewEngine("ea", running("a1"), running("a2"))
 	ea.AddImage(image("nginx:1", 1<<20))
-	a, _ := rig.pair("alpha", agentapi.Access_ACCESS_DEPLOY, ea)
+	rig.pair("alpha", agentapi.Access_ACCESS_DEPLOY, ea)
 	down := hosttest.NewEngine("ed", running("d1"))
 	down.SetDown(true)
 	d, _ := rig.pair("beta", agentapi.Access_ACCESS_DEPLOY, down)
@@ -79,38 +79,63 @@ func TestDashboardAndAttentionIncludeHostsAndShowSilentOnesAsUnknown(t *testing.
 			break
 		}
 	}
+	// The page says it is reading, and shows no host counts of its own.
 	page := rig.get("/").Body.String()
-	for _, want := range []string{"+ <b>2/2</b> on hosts", "2 hosts not answering", "+ <b>1</b> on hosts"} {
-		if !strings.Contains(page, want) {
-			t.Errorf("dashboard: missing %q", want)
+	if !strings.Contains(page, `hx-get="/web/dashboard/hosts" hx-trigger="load"`) || !strings.Contains(page, "Reading the hosts") || strings.Contains(page, "not answering") {
+		t.Errorf("dashboard: %s", page)
+	}
+	part := rig.get("/web/dashboard/hosts").Body.String()
+	for _, want := range []string{"<b>2/2</b> containers running", "<b>1</b> image on hosts", "2 hosts not answering"} {
+		if !strings.Contains(part, want) {
+			t.Errorf("partial: missing %q in %s", want, part)
 		}
 	}
+	// Every host silent: no counts at all, not zero.
+	ea.SetDown(true)
+	if all := rig.get("/web/dashboard/hosts").Body.String(); strings.Contains(all, "containers running") || strings.Contains(all, ">0<") || !strings.Contains(all, "3 hosts not answering") {
+		t.Errorf("all silent: %s", all)
+	}
 	att := rig.get("/attention").Body.String()
-	for _, want := range []string{`href="/hosts/` + d + `"`, `href="/hosts/` + off + `"`, "Host disconnected", "Engine unavailable"} {
+	for _, want := range []string{`href="/hosts/` + off + `"`, "Host disconnected"} {
 		if !strings.Contains(att, want) {
 			t.Errorf("attention: missing %q in %s", want, att)
 		}
 	}
-	if strings.Contains(att, `href="/hosts/`+a+`"`) {
-		t.Error("a host that answered has an attention item")
+	if strings.Contains(att, "Not answering") || strings.Contains(att, `href="/hosts/`+d+`"`) {
+		t.Error("attention reads hosts: a host whose engine is down has an item")
 	}
-	// The header pill counts them.
-	pill := rig.get("/web/attention/count").Body.String()
-	if !strings.Contains(pill, `data-count="2"`) {
-		t.Errorf("pill: %s", pill)
+	if !strings.Contains(rig.get("/web/attention/count").Body.String(), `data-count="1"`) {
+		t.Error("the pill does not count the disconnected host")
+	}
+}
+
+func TestPillAttentionAndDashboardNeverAskAHost(t *testing.T) {
+	rig := newGroupsRig(t)
+	e1, e2 := hosttest.NewEngine("e1", running("x")), hosttest.NewEngine("e2", running("y"))
+	e1.AddImage(image("nginx:1", 1<<20))
+	rig.pair("alpha", agentapi.Access_ACCESS_DEPLOY, e1)
+	rig.pair("beta", agentapi.Access_ACCESS_DEPLOY, e2)
+	before := e1.Calls() + e2.Calls()
+	for _, p := range []string{"/web/attention/count", "/attention", "/"} {
+		if w := rig.get(p); w.Code != http.StatusOK {
+			t.Fatalf("%s: %d", p, w.Code)
+		}
+	}
+	if n := e1.Calls() + e2.Calls() - before; n != 0 {
+		t.Errorf("the pill, Attention and the Dashboard made %d engine calls to paired hosts", n)
 	}
 }
 
 func TestDashboardIsUnchangedWithoutPairedHostsOrForNonOwners(t *testing.T) {
 	rig := newGroupsRig(t)
 	page := rig.get("/").Body.String()
-	if strings.Contains(page, "on hosts") || strings.Contains(page, "not answering") || !strings.Contains(page, "counts are from the local engine") {
+	if strings.Contains(page, "on hosts") || strings.Contains(page, "not answering") || strings.Contains(page, "dash-hosts") || !strings.Contains(page, "counts are from the local engine") {
 		t.Errorf("the dashboard changed with no hosts: %s", page)
 	}
 	rig.pair("alpha", agentapi.Access_ACCESS_DEPLOY, hosttest.NewEngine("e", running("x")))
 	// An API token is not the owner's browser session, but it is the owner: it
 	// sees hosts. A signed-out request sees nothing of them.
-	if w := rig.do("GET", "/", nil, nil); strings.Contains(w.Body.String(), "on hosts") {
+	if w := rig.do("GET", "/", nil, nil); strings.Contains(w.Body.String(), "dash-hosts") {
 		t.Error("an anonymous request saw hosts")
 	}
 }
@@ -148,7 +173,7 @@ func TestFleetReadsAHostOncePerRefresh(t *testing.T) {
 	eng := hosttest.NewEngine("e", running("x"))
 	rig.pair("alpha", agentapi.Access_ACCESS_DEPLOY, eng)
 	before := eng.Lists()
-	rig.get("/")
+	rig.get("/web/dashboard/hosts")
 	if n := eng.Lists() - before; n != 1 {
 		t.Errorf("a refresh listed containers %d times", n)
 	}

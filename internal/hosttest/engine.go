@@ -33,6 +33,7 @@ type Engine struct {
 	containers []engine.ContainerInfo
 	changes    []string
 	lists      int
+	calls      int
 	logTails   []int
 	images     []engine.ImageInfo
 	resources  engine.ResourceInventory
@@ -97,6 +98,9 @@ func (e *Engine) Changes() []string {
 	return append([]string(nil), e.changes...)
 }
 
+// Calls is how many reads of containers, images and resources the engine got.
+func (e *Engine) Calls() int { e.mu.Lock(); defer e.mu.Unlock(); return e.calls }
+
 // Lists is how many times the engine was asked for its containers.
 func (e *Engine) Lists() int { e.mu.Lock(); defer e.mu.Unlock(); return e.lists }
 
@@ -131,6 +135,7 @@ var errDown = fmt.Errorf("the engine is not answering: %w", cerrdefs.ErrUnavaila
 func (e *Engine) ListContainers(ctx context.Context) ([]engine.ContainerInfo, error) {
 	e.mu.Lock()
 	e.lists++
+	e.calls++
 	down, delay := e.Down, e.ListDelay
 	e.mu.Unlock()
 	if delay > 0 {
@@ -151,6 +156,7 @@ func (e *Engine) ListContainers(ctx context.Context) ([]engine.ContainerInfo, er
 func (e *Engine) InspectContainer(_ context.Context, ref string) (*engine.ContainerInfo, error) {
 	e.mu.Lock()
 	defer e.mu.Unlock()
+	e.calls++
 	if e.Down {
 		return nil, errDown
 	}
@@ -336,6 +342,7 @@ func (e *Engine) BreakPulls(on bool) { e.mu.Lock(); e.breakPulls = on; e.mu.Unlo
 
 func (e *Engine) ListImages(ctx context.Context) ([]engine.ImageInfo, error) {
 	e.mu.Lock()
+	e.calls++
 	delay, down := e.ListDelay, e.Down
 	e.mu.Unlock()
 	if delay > 0 {
@@ -391,6 +398,7 @@ func (e *Engine) RemoveImage(_ context.Context, ref string, _ bool) error {
 func (e *Engine) ReadResourceInventory(context.Context) engine.ResourceInventory {
 	e.mu.Lock()
 	defer e.mu.Unlock()
+	e.calls++
 	if e.Down {
 		return engine.ResourceInventory{}
 	}

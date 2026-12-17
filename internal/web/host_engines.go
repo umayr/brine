@@ -111,8 +111,20 @@ func (e *hostEngines) Engine(id string) engine.Engine { return e.open(id) }
 // kind. A read that arrives while another is running shares its answer. The
 // read ends after the timeout whatever the caller does.
 func (e *hostEngines) read(ctx context.Context, id, kind string) (any, error) {
+	return e.readWithin(ctx, id, kind, 0)
+}
+
+// readWithin is read, except that a result newer than age is used as it is. The
+// check for one and for a read in flight are made together, so a read that ends
+// in between cannot cause a second one.
+func (e *hostEngines) readWithin(ctx context.Context, id, kind string, age time.Duration) (any, error) {
 	key := flightKey(id, kind)
 	e.mu.Lock()
+	if last := e.last[key]; age > 0 && last != nil && e.now().Sub(last.at) < age {
+		val := last.val
+		e.mu.Unlock()
+		return val, nil
+	}
 	call, running := e.flight[key]
 	if !running {
 		call = &readCall{done: make(chan struct{})}
@@ -152,12 +164,7 @@ func (e *hostEngines) fetch(ctx context.Context, id, kind string) (any, error) {
 		}
 		out := imagesRead{images: images}
 		// Who uses an image is the containers' list, shared with that page's reads.
-		e.mu.Lock()
-		recent := e.last[flightKey(id, kindContainers)]
-		e.mu.Unlock()
-		if recent != nil && e.now().Sub(recent.at) < recentRead {
-			out.containers = recent.val.([]engine.ContainerInfo)
-		} else if rows, err := e.read(ctx, id, kindContainers); err == nil {
+		if rows, err := e.readWithin(ctx, id, kindContainers, recentRead); err == nil {
 			out.containers = rows.([]engine.ContainerInfo)
 		} else {
 			out.usedByDown = true

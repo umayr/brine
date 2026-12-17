@@ -12,7 +12,8 @@ type dashboardData struct {
 	StacksUnavailable     bool
 	ContainersUnavailable bool
 	ImagesUnavailable     bool
-	Fleet                 fleetTotals
+	// HostsOn is whether the owner sees paired hosts, whose counts load apart.
+	HostsOn bool
 }
 
 type dashboardStats struct {
@@ -52,8 +53,6 @@ func (h *Handler) dashboard(w http.ResponseWriter, r *http.Request) {
 			data.Stats.Running++
 		}
 	}
-	if len(snap.Fleet) > 0 {
-		data.Fleet = totalFleet(snap.Fleet)
-	}
+	data.HostsOn = h.fleetOn(r)
 	h.render(w, r, "dashboard.html", &data)
 }
