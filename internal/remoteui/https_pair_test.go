@@ -8,6 +8,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"fmt"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
@@ -25,6 +26,25 @@ import (
 )
 
 func TestHTTPSPairAndInventory(t *testing.T) {
+	testHTTPSPairAndInventory(t, "old", "Restarts: not reported by this agent")
+}
+
+func TestHTTPSPairAndInventoryRestartCounts(t *testing.T) {
+	testHTTPSPairAndInventory(t, "counts", "Restarts: 2")
+}
+
+func TestHTTPSPairAndInventoryRestartCountUnsupported(t *testing.T) {
+	testHTTPSPairAndInventory(t, "unsupported", "Restarts: not reported by this agent")
+}
+
+func TestHTTPSPairAndInventoryRestartCountNull(t *testing.T) {
+	testHTTPSPairAndInventory(t, "null", "Restarts: unknown")
+}
+
+// mode "old" answers an opted-in inventory request like an agent before the
+// restartCount member: 400. "unsupported" answers 501. "counts" and "null"
+// honour it with 2 and null.
+func testHTTPSPairAndInventory(t *testing.T, mode, wantRestarts string) {
 	priv := ed25519.NewKeyFromSeed(bytes.Repeat([]byte{7}, 32))
 	pub := priv.Public().(ed25519.PublicKey)
 	token := base64.RawURLEncoding.EncodeToString(bytes.Repeat([]byte{2}, 32))
@@ -54,7 +74,25 @@ func TestHTTPSPairAndInventory(t *testing.T) {
 			b, _ := json.Marshal(proof)
 			data = string(b)
 		case "/v1/inventory":
-			data = `{"items":[{"id":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","name":"demo","stack":"s","service":"v","state":"running","image":"i"}],"nextCursor":null,"observedAt":"2025-01-01T00:00:00Z"}`
+			body, _ := io.ReadAll(r.Body)
+			member := ""
+			if strings.Contains(string(body), `"restartCount":true`) {
+				switch mode {
+				case "old":
+					w.WriteHeader(400)
+					fmt.Fprintf(w, `{"version":"brine.agent.read/1","requestId":%q,"error":{"code":"INVALID_REQUEST","message":"x","retryable":false}}`, r.Header.Get("X-Request-Id"))
+					return
+				case "unsupported":
+					w.WriteHeader(501)
+					fmt.Fprintf(w, `{"version":"brine.agent.read/1","requestId":%q,"error":{"code":"UNSUPPORTED","message":"x","retryable":false}}`, r.Header.Get("X-Request-Id"))
+					return
+				case "counts":
+					member = `,"restartCount":2`
+				case "null":
+					member = `,"restartCount":null`
+				}
+			}
+			data = `{"items":[{"id":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","name":"demo","stack":"s","service":"v","state":"running","image":"i"` + member + `}],"nextCursor":null,"observedAt":"2025-01-01T00:00:00Z"}`
 		default:
 			t.Error("unexpected path")
 			w.WriteHeader(404)
@@ -119,7 +157,7 @@ func TestHTTPSPairAndInventory(t *testing.T) {
 	if w := get("/remote"); !strings.Contains(w.Body.String(), "test") || strings.Contains(w.Body.String(), token) {
 		t.Fatal("bad list")
 	}
-	if w := get("/remote/inventory?host=test"); !strings.Contains(w.Body.String(), "demo") || strings.Contains(w.Body.String(), token) {
+	if w := get("/remote/inventory?host=test"); !strings.Contains(w.Body.String(), "demo") || !strings.Contains(w.Body.String(), wantRestarts) || strings.Contains(w.Body.String(), token) {
 		t.Fatalf("bad inventory: %s", w.Body.String())
 	}
 	st, err := os.Stat(filepath.Join(dir, "targets.json"))

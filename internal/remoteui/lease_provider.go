@@ -35,6 +35,15 @@ func (s observationReadSession) Capabilities(ctx context.Context) ([]string, err
 	return c.Capabilities(ctx)
 }
 
+func (s observationReadSession) InventoryWithRestartCounts(ctx context.Context, maxPages int) ([]agentclient.InventoryItem, error) {
+	if r, ok := s.ReadSession.(interface {
+		InventoryWithRestartCounts(context.Context, int) ([]agentclient.InventoryItem, error)
+	}); ok {
+		return r.InventoryWithRestartCounts(ctx, maxPages)
+	}
+	return s.ReadSession.Inventory(ctx, maxPages)
+}
+
 func (s observationReadSession) ContainerMemory(ctx context.Context, id string) (agentclient.ContainerMemory, error) {
 	reader, ok := s.ReadSession.(containerMemorySession)
 	if !ok || s.binding == "" {

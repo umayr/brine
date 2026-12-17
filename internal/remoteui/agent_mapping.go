@@ -12,7 +12,7 @@ import (
 func mapInventory(items []agentclient.InventoryItem) []Container {
 	out := make([]Container, 0, len(items))
 	for _, x := range items {
-		out = append(out, Container{ID: x.ID, Name: x.Name, Stack: x.Stack, Service: x.Service, State: x.State, Image: x.Image})
+		out = append(out, Container{ID: x.ID, Name: x.Name, Stack: x.Stack, Service: x.Service, State: x.State, Image: x.Image, RestartReported: x.RestartReported, RestartCount: x.RestartCount})
 	}
 	return out
 }

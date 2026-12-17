@@ -30,3 +30,20 @@ func TestAgentMappingInspectionAndInventory(t *testing.T) {
 		t.Fatal("mismatched ID accepted")
 	}
 }
+
+func TestRestartTextSeparatesZeroUnknownAndNotReported(t *testing.T) {
+	zero, three := uint64(0), uint64(3)
+	got := mapInventory([]agentclient.InventoryItem{
+		{ID: testID, RestartReported: true, RestartCount: &zero},
+		{ID: testID, RestartReported: true, RestartCount: &three},
+		{ID: testID, RestartReported: true},
+		{ID: testID},
+	})
+	want := []string{"Restarts: 0", "Restarts: 3", "Restarts: unknown", "Restarts: not reported by this agent"}
+	state := []string{"known", "known", "unknown", "not-reported"}
+	for i, c := range got {
+		if c.RestartText() != want[i] || c.RestartState() != state[i] {
+			t.Fatalf("%d: %q %q", i, c.RestartText(), c.RestartState())
+		}
+	}
+}

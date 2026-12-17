@@ -3,6 +3,7 @@ package agentclient
 import (
 	"bytes"
 	"context"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -11,6 +12,7 @@ import (
 	"reflect"
 	"sort"
 	"strings"
+	"sync"
 	"time"
 	"unicode/utf8"
 )
@@ -42,6 +44,13 @@ func (c *Client) request(ctx context.Context, activeCtx context.Context, path, e
 }
 
 func (c *Client) requestWithID(ctx context.Context, activeCtx context.Context, path, epoch string, body any, rid string) (*http.Response, string, error) {
+	return c.requestCore(ctx, activeCtx, path, epoch, body, rid, nil)
+}
+
+// requestCore retires the proof on every non-200 status unless keep reports that
+// the caller will validate that exact status itself and retire the proof on
+// anything it does not expect.
+func (c *Client) requestCore(ctx context.Context, activeCtx context.Context, path, epoch string, body any, rid string, keep func(int) bool) (*http.Response, string, error) {
 	if rid != "" && !validRequestID(rid) {
 		return nil, "", ErrProtocol
 	}
@@ -104,7 +113,7 @@ func (c *Client) requestWithID(ctx context.Context, activeCtx context.Context, p
 	}
 	// Retire the proof before inspecting any error headers or body. Detach this
 	// response from the epoch cancellation so a bounded error body may be parsed.
-	if res.StatusCode != http.StatusOK {
+	if res.StatusCode != http.StatusOK && (keep == nil || !keep(res.StatusCode)) {
 		stop()
 		stopActive()
 		c.fail()
@@ -199,6 +208,51 @@ func (c *Client) callWithID(ctx context.Context, path, epoch string, body, out a
 	return decodeStrict(data, out)
 }
 
+// callKeeping is call, except that a valid error envelope whose status and code
+// match keep leaves the proof intact so the caller can repeat the read. Any
+// other non-200 outcome, or a malformed keep response, retires the proof as usual.
+func (c *Client) callKeeping(ctx context.Context, path, epoch string, body, out any, keep map[int]string) error {
+	ctx, cancel := context.WithTimeout(ctx, 15*time.Second)
+	defer cancel()
+	res, id, e := c.requestCore(ctx, nil, path, epoch, body, "", func(status int) bool { _, ok := keep[status]; return ok })
+	if e != nil {
+		return e
+	}
+	defer res.Body.Close()
+	kept := false
+	if res.StatusCode != http.StatusOK {
+		_, kept = keep[res.StatusCode]
+	}
+	retire := func() {
+		if kept {
+			c.fail()
+		}
+	}
+	if res.Header.Get("Content-Type") != "application/json" {
+		retire()
+		return ErrProtocol
+	}
+	raw, e := io.ReadAll(io.LimitReader(res.Body, 512*1024+1))
+	if e != nil || len(raw) > 512*1024 {
+		c.fail()
+		return ErrProtocol
+	}
+	data, e := parseEnvelope(raw, id, res.StatusCode)
+	if e != nil {
+		var re *RemoteError
+		if kept && errors.As(e, &re) && keep[res.StatusCode] == re.Code {
+			return e
+		}
+		retire()
+		c.invalidateOnBindingChange(epoch, e)
+		return e
+	}
+	if e := requireFields(data, reflect.TypeOf(out)); e != nil {
+		return e
+	}
+	return decodeStrict(data, out)
+}
+
 func (c *Client) invalidateOnBindingChange(epoch string, err error) {
 	var re *RemoteError
 	if !errors.As(err, &re) || re.Code != "BINDING_CHANGED" {
@@ -283,11 +337,20 @@ type InventoryItem struct {
 	Service string `json:"service"`
 	State   string `json:"state"`
 	Image   string `json:"image"`
+	// RestartReported is true only when the agent honoured the restart-count
+	// opt-in for this item's page. Then a nil RestartCount means the agent said
+	// null (unavailable). When false, the count was not reported at all.
+	RestartReported bool    `json:"-"`
+	RestartCount    *uint64 `json:"-"`
 }
 type InventoryPage struct {
 	Items      []InventoryItem `json:"items"`
 	NextCursor *string         `json:"nextCursor"`
 	ObservedAt string          `json:"observedAt"`
+	// RestartFallback is set when an opted-in request was answered by repeating
+	// the page without the opt-in: "unsupported" (400/501, remembered for the
+	// agent epoch) or "limit" (413, this poll only).
+	RestartFallback string `json:"-"`
 }
 
 func (c *Client) Inventory(ctx context.Context, epoch string, cursor *string, limit int) (InventoryPage, error) {
@@ -302,6 +365,10 @@ func (c *Client) Inventory(ctx context.Context, epoch string, cursor *string, li
 	if e != nil {
 		return p, e
 	}
+	return checkInventory(p, limit)
+}
+
+func checkInventory(p InventoryPage, limit int) (InventoryPage, error) {
 	if p.Items == nil || len(p.Items) > limit || !timestamp(p.ObservedAt) {
 		return InventoryPage{}, ErrProtocol
 	}
@@ -314,6 +381,106 @@ func (c *Client) Inventory(ctx context.Context, epoch string, cursor *string, li
 	}
 	return p, nil
 }
+
+// maxSafeRestartCount is 2^53-1, the largest count an agent may report.
+const maxSafeRestartCount = 1<<53 - 1
+
+// Wire shape of an opted-in page: every item must carry restartCount (an
+// integer or null). It is never used for a page that was not requested, so an
+// unrequested member is rejected by the ordinary strict decoder.
+type inventoryItemWithRestarts struct {
+	ID           string  `json:"id"`
+	Name         string  `json:"name"`
+	Stack        string  `json:"stack"`
+	Service      string  `json:"service"`
+	State        string  `json:"state"`
+	Image        string  `json:"image"`
+	RestartCount *uint64 `json:"restartCount"`
+}
+type inventoryPageWithRestarts struct {
+	Items      []inventoryItemWithRestarts `json:"items"`
+	NextCursor *string                     `json:"nextCursor"`
+	ObservedAt string                      `json:"observedAt"`
+}
+
+// restartSupport remembers, per agent identity and session epoch, that an agent
+// does not honour the restart-count opt-in. A new epoch (agent restart or
+// upgrade) is a new key, so the cache resets with it. Bounded; cleared when full.
+var restartSupport = struct {
+	sync.Mutex
+	unsupported map[string]bool
+}{unsupported: map[string]bool{}}
+
+const restartSupportMax = 1024
+
+func (c *Client) restartKey(epoch string) string {
+	return c.baseURL + "\x00" + hex.EncodeToString(c.binding.AgentPublicKey) + "\x00" + epoch
+}
+func (c *Client) restartUnsupported(epoch string) bool {
+	restartSupport.Lock()
+	defer restartSupport.Unlock()
+	return restartSupport.unsupported[c.restartKey(epoch)]
+}
+func (c *Client) markRestartUnsupported(epoch string) {
+	restartSupport.Lock()
+	defer restartSupport.Unlock()
+	if len(restartSupport.unsupported) >= restartSupportMax {
+		restartSupport.unsupported = map[string]bool{}
+	}
+	restartSupport.unsupported[c.restartKey(epoch)] = true
+}
+
+// InventoryWithRestartCounts requests one page with the restart-count opt-in.
+// An agent that rejects the unknown member (400) or cannot report counts (501)
+// is remembered as unsupported for this epoch and the same page is repeated
+// once without the opt-in. A 413 on the opted-in page repeats it once without
+// the opt-in for this call only. The request for an agent already known to be
+// unsupported is byte-identical to Inventory.
+func (c *Client) InventoryWithRestartCounts(ctx context.Context, epoch string, cursor *string, limit int) (InventoryPage, error) {
+	if limit < 1 || limit > 100 {
+		return InventoryPage{}, ErrProtocol
+	}
+	if c.restartUnsupported(epoch) {
+		return c.Inventory(ctx, epoch, cursor, limit)
+	}
+	var wire inventoryPageWithRestarts
+	e := c.callKeeping(ctx, "/v1/inventory", epoch, struct {
+		Cursor       *string `json:"cursor"`
+		Limit        int     `json:"limit"`
+		RestartCount bool    `json:"restartCount"`
+	}{cursor, limit, true}, &wire, map[int]string{400: "INVALID_REQUEST", 413: "LIMIT_EXCEEDED", 501: "UNSUPPORTED"})
+	if e != nil {
+		var re *RemoteError
+		if !errors.As(e, &re) {
+			return InventoryPage{}, e
+		}
+		fallback := ""
+		switch re.Code {
+		case "INVALID_REQUEST", "UNSUPPORTED":
+			c.markRestartUnsupported(epoch)
+			fallback = "unsupported"
+		case "LIMIT_EXCEEDED":
+			fallback = "limit"
+		default:
+			return InventoryPage{}, e
+		}
+		p, err := c.Inventory(ctx, epoch, cursor, limit)
+		p.RestartFallback = fallback
+		return p, err
+	}
+	p := InventoryPage{Items: nil, NextCursor: wire.NextCursor, ObservedAt: wire.ObservedAt}
+	if wire.Items != nil {
+		p.Items = make([]InventoryItem, 0, len(wire.Items))
+	}
+	for _, x := range wire.Items {
+		if x.RestartCount != nil && *x.RestartCount > maxSafeRestartCount {
+			return InventoryPage{}, ErrProtocol
+		}
+		p.Items = append(p.Items, InventoryItem{ID: x.ID, Name: x.Name, Stack: x.Stack, Service: x.Service, State: x.State, Image: x.Image, RestartReported: true, RestartCount: x.RestartCount})
+	}
+	return checkInventory(p, limit)
+}
+
 func timestamp(s string) bool { _, e := time.Parse(time.RFC3339, s); return e == nil }
 func stringsOK(ss ...string) bool {
 	for _, s := range ss {

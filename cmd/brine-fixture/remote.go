@@ -38,9 +38,15 @@ func (fixtureRemote) Inventory(_ context.Context, host string) ([]remoteui.Conta
 	if host == "empty-box" {
 		return []remoteui.Container{}, nil
 	}
+	// Synthetic restart reporting: a measured count, a measured zero, a count the
+	// agent reported as unavailable, and a container from a page the agent did not
+	// report counts for (an unsupported agent, or a 413 fallback in the same poll).
+	three, zero := uint64(3), uint64(0)
 	return []remoteui.Container{
-		{ID: fixtureContainer, Name: "web-1", Stack: "homepage", Service: "web", State: "running", Image: "nginx:alpine"},
-		{ID: strings.Repeat("b", 64), Name: "worker-1", Stack: "homepage", Service: "worker", State: "exited", Image: "busybox:latest"},
+		{ID: fixtureContainer, Name: "web-1", Stack: "homepage", Service: "web", State: "running", Image: "nginx:alpine", RestartReported: true, RestartCount: &three},
+		{ID: strings.Repeat("b", 64), Name: "worker-1", Stack: "homepage", Service: "worker", State: "exited", Image: "busybox:latest", RestartReported: true},
+		{ID: strings.Repeat("c", 64), Name: "cron-1", Stack: "homepage", Service: "cron", State: "running", Image: "busybox:latest", RestartReported: true, RestartCount: &zero},
+		{ID: strings.Repeat("d", 64), Name: "legacy-1", Stack: "homepage", Service: "legacy", State: "running", Image: "busybox:latest"},
 	}, nil
 }
 func (fixtureRemote) Inspect(_ context.Context, _, id string) (remoteui.Inspection, error) {

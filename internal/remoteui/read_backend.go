@@ -134,7 +134,14 @@ func (*ReadBackend) Inventory(ctx context.Context, id string) ([]Container, erro
 	if err != nil {
 		return nil, err
 	}
-	v, err := s.Inventory(ctx, 100)
+	var v []agentclient.InventoryItem
+	if r, ok := s.(interface {
+		InventoryWithRestartCounts(context.Context, int) ([]agentclient.InventoryItem, error)
+	}); ok {
+		v, err = r.InventoryWithRestartCounts(ctx, 100)
+	} else {
+		v, err = s.Inventory(ctx, 100)
+	}
 	if err != nil {
 		return nil, err
 	}
