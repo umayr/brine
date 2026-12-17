@@ -1,0 +1,103 @@
+{{template "layout.html" .}}
+
+{{define "title"}}{{.Host.Name}} — {{.HostsLabel}} — Brine{{end}}
+{{define "header"}}{{.HostsLabel}}{{end}}
+
+{{define "content"}}
+{{$h := .Host}}
+<div class="hosts" data-hosts-page="detail" data-host="{{$h.ID}}" data-host-name="{{$h.Name}}" data-host-metrics="{{$h.Metrics}}">
+  {{template "ui/crumbs" (dict "Items" .Crumbs)}}
+  <div id="host-head">
+    <header class="ui-head">
+      <div>
+        <h1 class="ui-head-title"><bdi>{{$h.Name}}</bdi></h1>
+        <div class="ui-statusline">
+          {{template "ui/badge" (dict "Tone" $h.Tone "Label" $h.Label)}}
+          {{if $h.HasLastSeen}}<span>{{if $h.Connected}}last answered{{else}}last seen{{end}} <time data-relative datetime="{{$h.LastSeen.ISO}}">{{$h.LastSeen.Exact}}</time><span class="exact-time" hidden>{{$h.LastSeen.Exact}}</span></span>
+          {{else}}<span>Not seen since Brine started</span>{{end}}
+          {{if $h.HasPaired}}<span class="ui-statusline-sep">·</span><span>Paired <time data-relative datetime="{{$h.Paired.ISO}}">{{$h.Paired.Exact}}</time><span class="exact-time" hidden>{{$h.Paired.Exact}}</span></span>{{end}}
+          <span class="ui-statusline-sep">·</span>
+          {{if $h.AccessKnown}}<span{{if eq $h.AccessTone "warn"}} class="hosts-readonly"{{end}}>{{$h.Access}}{{if eq $h.AccessTone "warn"}} agent{{else}} enabled{{end}}{{if $h.LastKnown}} (last known){{end}}</span>{{else}}<span class="hosts-unknown" title="not reported">Access unknown</span>{{end}}
+        </div>
+      </div>
+      <span class="ui-head-spacer"></span>
+      {{if .CSRF}}
+      <button type="button" class="ui-button ui-button-outline ui-button-sm" data-host-open data-palette-action="Edit host">Edit</button>
+      <button type="button" class="ui-button ui-button-outline ui-button-danger ui-button-sm" data-host-revoke-open data-palette-action="Revoke host">Revoke</button>
+      {{end}}
+    </header>
+    {{with $h.Note}}<p class="hosts-note-line">{{.}}</p>{{end}}
+    <p class="hosts-note-line hosts-live-note" data-live-note hidden></p>
+    {{if $h.LastKnown}}<p class="hosts-note-line">This host is not connected. Its details below are the last it reported, not its current state.</p>{{end}}
+    <div class="ui-meta hosts-meta">
+      <span><span class="ui-meta-l">Address</span><span title="Where Brine's last connection from this host came from. A proxy in front of Brine can change it.">{{$h.RemoteAddr.Render}}</span></span>
+      <span><span class="ui-meta-l">Engine</span>{{if $h.EngineKnown}}{{$h.Engine}}{{else if $h.EngineDown}}<span class="hosts-engine-down" title="{{$h.EngineNote}}">Unavailable</span>{{else}}<span class="hosts-unknown" title="not reported">—</span>{{end}}</span>
+      <span><span class="ui-meta-l">Host</span>{{$h.OS.Render}} · {{$h.CPUs.Render}} · {{$h.Memory.Render}}</span>
+      <span><span class="ui-meta-l">Agent</span>{{$h.AgentVersion.Render}} · dill {{$h.DillVersion.Render}}</span>
+    </div>
+  </div>
+
+  <div class="ui-tabs hosts-tabs">
+    <span class="hosts-tabs-title">Metrics</span>
+    <div class="ui-tabs-tools">
+      <button type="button" class="ui-button ui-button-ghost ui-button-sm" data-hosts-refresh title="Read this host again now">{{icon "refresh-cw"}}<span>Refresh</span></button>
+      <div class="ui-seg" role="group" aria-label="Time range">
+        <button type="button" aria-pressed="true">Live · 15 min</button>
+        <button type="button" aria-pressed="false" disabled title="Brine keeps no history yet">24 h</button>
+        <button type="button" aria-pressed="false" disabled title="Brine keeps no history yet">7 d</button>
+      </div>
+    </div>
+  </div>
+  <p class="hosts-foot hosts-history">24 h and 7 d need history, which Brine does not keep yet. Live shows samples received while this page is open.</p>
+  <p class="hosts-live" data-hosts-live role="status"></p>
+
+  {{if eq $h.Metrics "live"}}
+  <p class="hosts-chart-notice" data-chart-notice role="status" hidden></p>
+  <div class="ui-chart-grid" data-charts>
+    {{template "host-chart" (dict "Key" "cpu" "Label" "CPU" "Hint" "Share of all cores in use")}}
+    {{template "host-chart" (dict "Key" "mem" "Label" "Memory" "Hint" "Share of memory in use")}}
+    {{template "host-chart" (dict "Key" "disk" "Label" "Engine data disk" "Hint" "The filesystem that holds the engine's images and volumes. It may not be the root filesystem.")}}
+    {{template "host-chart" (dict "Key" "load" "Label" "Load per core" "Hint" "1-minute load average divided by the core count")}}
+  </div>
+  {{else}}
+  <div class="ui-chart-na" role="status">{{icon "gauge"}}<div>
+    {{if eq $h.Metrics "off"}}<b>Metrics are off on {{$h.Name}}.</b><div class="hosts-note-line">The agent on this host does not offer host metrics.</div>
+    {{else if eq $h.Metrics "waiting"}}<b>Waiting for the agent.</b><div class="hosts-note-line">The host is connected but has not described itself yet, so Brine does not know whether it reports metrics.</div>
+    {{else}}<b>No live connection.</b><div class="hosts-note-line">Charts need a live connection and show only what the host reports while this page is open. Nothing is stored, so there is nothing to show for the time it was away.</div>{{end}}
+  </div></div>
+  {{end}}
+</div>
+
+{{if .CSRF}}
+{{template "ui/host-dialog" (dict "Mode" "edit" "Name" $h.Name "Access" $h.EditAccess "Engine" $h.EditEngine)}}
+<dialog id="host-revoke-dialog" class="ui-dialog" aria-labelledby="host-revoke-title" data-revoke-dialog data-host-id="{{$h.ID}}" data-host-name="{{$h.Name}}">
+  <div class="ui-dialog-panel hosts-dialog">
+    <h3 id="host-revoke-title" class="ui-dialog-title">Revoke {{$h.Name}}</h3>
+    <p class="ui-dialog-text">Brine forgets this host and drops its connection. The agent and its containers keep running on the host; nothing there is touched. To use the host again, pair it again.</p>
+    <p class="ui-dialog-text">Commands already created for adding or updating hosts are not cancelled. They stop working when they expire, within 15 minutes.</p>
+    <form method="post" action="/hosts/{{$h.ID}}/revoke" autocomplete="off" data-revoke-form>
+      <div class="ui-field ui-dialog-field">
+        <label class="ui-label" for="host-revoke-confirm"><span class="ui-label-text">Type <strong><bdi>{{$h.Name}}</bdi></strong> to confirm</span></label>
+        <input id="host-revoke-confirm" name="confirm" type="text" class="ui-input" spellcheck="false" required>
+      </div>
+      <p class="hosts-error" data-revoke-error role="alert" hidden></p>
+      <div class="ui-dialog-actions">
+        <button type="button" class="ui-button ui-button-ghost" data-revoke-close>Cancel</button>
+        <button type="submit" class="ui-button ui-button-outline ui-button-danger" data-revoke-submit disabled>Revoke</button>
+      </div>
+    </form>
+  </div>
+  <form method="dialog" class="ui-dialog-backdrop"><button tabindex="-1" aria-label="Close dialog">close</button></form>
+</dialog>
+{{end}}
+<script src="/static/hosts.js" defer></script>
+{{end}}
+
+{{define "host-chart"}}
+<div class="ui-chart-card" data-chart-card="{{.Key}}">
+  <h3>{{.Label}} <b data-value>—</b><span data-sub></span></h3>
+  <div class="ui-chart" data-chart="{{.Key}}" tabindex="0" role="img" aria-label="{{.Label}}, last 15 minutes. Use the left and right arrow keys to read values."></div>
+  <p class="hosts-chart-hint">{{.Hint}}</p>
+  <details class="hosts-values"><summary>Values</summary><div data-values><p class="hosts-chart-hint">No samples yet.</p></div></details>
+</div>
+{{end}}

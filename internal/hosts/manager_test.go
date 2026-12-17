@@ -663,8 +663,16 @@ func TestJoinCommands(t *testing.T) {
 		agentapi.EngineKind_ENGINE_KIND_DOCKER: "BRINE_JOIN=CODE docker run -d --name brine-agent --restart unless-stopped --no-healthcheck -e BRINE_JOIN -v /var/run/docker.sock:/var/run/docker.sock -v /var/lib/brine-agent:/var/lib/brine-agent --entrypoint brine IMAGE agent",
 		agentapi.EngineKind_ENGINE_KIND_PODMAN: "mkdir -p /var/lib/brine-agent && BRINE_JOIN=CODE podman run --security-opt label=disable -d --name brine-agent --restart unless-stopped --no-healthcheck -e BRINE_JOIN -v /run/podman/podman.sock:/run/podman/podman.sock -v /var/lib/brine-agent:/var/lib/brine-agent --entrypoint brine IMAGE agent",
 	} {
-		if got, err := joinCommand(engine, "IMAGE", "CODE"); err != nil || got != want {
+		if got, err := joinCommand(engine, "IMAGE", "CODE", false); err != nil || got != want {
 			t.Errorf("%s: %v\n got %s\nwant %s", engine, err, got, want)
+		}
+		// Editing a host first removes its running agent; the folder keeps its key.
+		remove := map[agentapi.EngineKind]string{
+			agentapi.EngineKind_ENGINE_KIND_DOCKER: "docker rm -f brine-agent && ",
+			agentapi.EngineKind_ENGINE_KIND_PODMAN: "podman rm -f --ignore brine-agent && ",
+		}[engine]
+		if got, err := joinCommand(engine, "IMAGE", "CODE", true); err != nil || got != remove+want {
+			t.Errorf("%s replace: %v\n got %s\nwant %s", engine, err, got, remove+want)
 		}
 	}
 }

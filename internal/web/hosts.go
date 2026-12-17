@@ -1,0 +1,417 @@
+package web
+
+import (
+	"encoding/json"
+	"errors"
+	"fmt"
+	"html/template"
+	"log"
+	"net/http"
+	"slices"
+	"strings"
+	"time"
+
+	"github.com/go-chi/chi/v5"
+
+	"github.com/umayr/brine/internal/agentapi"
+	"github.com/umayr/brine/internal/audit"
+	"github.com/umayr/brine/internal/auth"
+	"github.com/umayr/brine/internal/hosts"
+	"github.com/umayr/brine/internal/httpx"
+)
+
+// The navigation label and base path of the hosts pages are defined here and
+// nowhere else. Templates, the palette and the keyboard layer read them from
+// the page, so renaming the section is one edit.
+const (
+	hostsLabel = "Hosts"
+	hostsPath  = "/hosts"
+)
+
+// hostsAccess is what the pages need from the agent connection.
+type hostsAccess struct {
+	dir     hosts.Directory
+	pairing hosts.Pairing
+	now     func() time.Time
+}
+
+// EnableHosts is startup-only. It turns on the Hosts pages, which list the
+// paired hosts and add or remove them. Until it is called, with both values,
+// the pages answer 404 and the navigation has no Hosts entry.
+func (h *Handler) EnableHosts(dir hosts.Directory, pairing hosts.Pairing) {
+	if dir == nil || pairing == nil {
+		h.hosts = nil
+		return
+	}
+	h.hosts = &hostsAccess{dir: dir, pairing: pairing, now: time.Now}
+}
+
+func (h *Handler) hostsOn() bool { return h.hosts != nil }
+
+// mountHosts registers the routes. They are always registered so that the audit
+// table is the same whether or not hosts are enabled; a handler answers 404
+// while they are off.
+func (h *Handler) mountHosts(r chi.Router, timeouts httpx.Timeouts) {
+	// The stream must not be cut by a request timeout.
+	r.Get("/web/hosts/stream", h.hostsStream)
+	r.Group(func(r chi.Router) {
+		r.Use(httpx.Timeout(timeouts.Default))
+		r.Get(hostsPath, h.hostsList)
+		r.Get(hostsPath+"/{id}", h.hostDetail)
+		r.Post(hostsPath+"/join", h.hostsJoin)
+		r.Post(hostsPath+"/{id}/revoke", h.hostRevoke)
+	})
+}
+
+// hostsReadAllowed lets only the owner read host pages. They show addresses and
+// versions of machines that run Brine's agent.
+func (h *Handler) hostsReadAllowed(w http.ResponseWriter, r *http.Request) bool {
+	w.Header().Set("Cache-Control", "no-store")
+	if h.hosts == nil {
+		http.NotFound(w, r)
+		return false
+	}
+	if !auth.Authenticated(r) {
+		http.Error(w, "Authentication is required", http.StatusUnauthorized)
+		return false
+	}
+	if !auth.IsOwner(r) {
+		http.Error(w, "Only the owner can open Hosts", http.StatusForbidden)
+		return false
+	}
+	return true
+}
+
+// hostsWriteAllowed is for changes: an interactive owner session, which has
+// passed the CSRF check. API tokens, members and scoped keys are refused.
+func (h *Handler) hostsWriteAllowed(w http.ResponseWriter, r *http.Request) bool {
+	w.Header().Set("Cache-Control", "no-store")
+	if h.hosts == nil {
+		http.NotFound(w, r)
+		return false
+	}
+	if !auth.CookieAuthenticated(r) {
+		writeHostJSON(w, http.StatusForbidden, map[string]any{"error": "Adding and removing hosts needs the owner signed in with a browser session."})
+		return false
+	}
+	return true
+}
+
+// ---------------------------------------------------------------- view models
+
+// fact is one reported value. An unset value is unknown, never zero or empty.
+type fact struct {
+	Text  string
+	Known bool
+}
+
+func known(text string) fact { return fact{Text: text, Known: text != ""} }
+
+// Render shows the value, or a dash that says it was not reported.
+func (f fact) Render() template.HTML {
+	if f.Known {
+		return template.HTML(template.HTMLEscapeString(f.Text))
+	}
+	return `<span class="hosts-unknown" title="not reported">—</span>`
+}
+
+// hostStamp is a time shown relative, with the exact time on hover and focus.
+type hostStamp struct {
+	ISO, Exact string
+}
+
+func hostStampOf(t time.Time) (hostStamp, bool) {
+	if t.IsZero() {
+		return hostStamp{}, false
+	}
+	return hostStamp{ISO: t.UTC().Format(time.RFC3339), Exact: t.UTC().Format("2006-01-02 15:04:05 UTC")}, true
+}
+
+// Hosts page state labels. Each is a different situation and keeps its own tone.
+const (
+	hostConnected    = "Connected"
+	hostEngineDown   = "Engine unavailable"
+	hostDisconnected = "Disconnected"
+)
+
+type hostView struct {
+	ID, Name, Href string
+
+	Tone, Label, Note string
+	Connected         bool
+	Described         bool
+	// LastKnown marks details read from an earlier connection.
+	LastKnown bool
+
+	Access, AccessTone string // "" tone is normal text
+	AccessKnown        bool
+
+	Engine, EngineNote string
+	EngineKnown        bool
+	EngineDown         bool
+
+	// Metrics says what the CPU, Memory and Disk cells can show: live, off,
+	// waiting or none.
+	Metrics     string
+	MetricsNote string
+
+	LastSeen    hostStamp
+	HasLastSeen bool
+	Paired      hostStamp
+	HasPaired   bool
+	RemoteAddr  fact
+
+	// EditAccess and EditEngine prefill the dialog that changes the host. They
+	// fall back to the safe choices when the host has not said.
+	EditAccess, EditEngine string
+
+	AgentVersion, DillVersion fact
+	OS                        fact
+	CPUs, Memory              fact
+}
+
+func accessView(a agentapi.Access) (label, tone string, ok bool) {
+	switch a {
+	case agentapi.Access_ACCESS_DEPLOY:
+		return "Deploy", "", true
+	case agentapi.Access_ACCESS_READ_ONLY:
+		return "Read-only", "warn", true
+	}
+	return "Unknown", "", false
+}
+
+func engineName(kind agentapi.EngineKind) string {
+	switch kind {
+	case agentapi.EngineKind_ENGINE_KIND_DOCKER:
+		return "Docker"
+	case agentapi.EngineKind_ENGINE_KIND_PODMAN:
+		return "Podman"
+	}
+	return "Engine"
+}
+
+func hostBytes(n uint64) string {
+	const gib = 1 << 30
+	const mib = 1 << 20
+	switch {
+	case n >= gib:
+		v := float64(n) / gib
+		if v >= 100 || v == float64(uint64(v)) {
+			return fmt.Sprintf("%.0f GiB", v)
+		}
+		return fmt.Sprintf("%.1f GiB", v)
+	case n >= mib:
+		return fmt.Sprintf("%.0f MiB", float64(n)/mib)
+	}
+	return fmt.Sprintf("%d B", n)
+}
+
+func hasFeature(d *agentapi.DescribeResponse, f agentapi.Feature) bool {
+	return d != nil && slices.Contains(d.GetFeatures(), f)
+}
+
+func buildHostView(host hosts.Host) hostView {
+	v := hostView{ID: host.ID, Name: host.Name, Href: hostsPath + "/" + host.ID, Connected: host.Connected}
+	d := host.Description
+	v.Described = d != nil
+	v.LastKnown = d != nil && !host.Connected
+	v.LastSeen, v.HasLastSeen = hostStampOf(host.LastSeen)
+	v.Paired, v.HasPaired = hostStampOf(host.PairedAt)
+	v.RemoteAddr = known(host.RemoteAddr)
+
+	v.Access, v.AccessTone, v.AccessKnown = "Unknown", "", false
+	v.EditAccess, v.EditEngine = "read-only", "docker"
+	if d != nil {
+		v.Access, v.AccessTone, v.AccessKnown = accessView(d.GetAccess())
+		if d.GetAccess() == agentapi.Access_ACCESS_DEPLOY {
+			v.EditAccess = "deploy"
+		}
+		if d.GetEngine().GetKind() == agentapi.EngineKind_ENGINE_KIND_PODMAN {
+			v.EditEngine = "podman"
+		}
+		v.AgentVersion, v.DillVersion = known(d.GetAgentVersion()), known(d.GetDillVersion())
+		info := d.GetHost()
+		v.OS = known(info.GetOperatingSystem())
+		if info != nil && info.CpuCount != nil {
+			v.CPUs = known(fmt.Sprintf("%d CPUs", info.GetCpuCount()))
+			if info.GetCpuCount() == 1 {
+				v.CPUs.Text = "1 CPU"
+			}
+		}
+		if info != nil && info.MemoryTotalBytes != nil {
+			v.Memory = known(hostBytes(info.GetMemoryTotalBytes()))
+		}
+		if e := d.GetEngine(); e != nil {
+			v.EngineKnown = true
+			v.Engine = engineName(e.GetKind())
+			if e.GetVersion() != "" {
+				v.Engine += " " + e.GetVersion()
+			}
+		} else {
+			v.EngineDown = true
+			v.Engine, v.EngineNote = "Unavailable", "The agent could not reach its container engine."
+		}
+	}
+
+	switch {
+	case !host.Connected:
+		v.Tone, v.Label = "unknown", hostDisconnected
+		if host.LastSeen.IsZero() {
+			v.Note = "Not seen since Brine started."
+		}
+		v.Metrics, v.MetricsNote = "none", "Not connected"
+	case d == nil:
+		v.Tone, v.Label, v.Note = "unknown", hostConnected, "Waiting for the agent to describe itself."
+		v.Metrics, v.MetricsNote = "waiting", "Not reported yet"
+	case v.EngineDown:
+		v.Tone, v.Label, v.Note = "err", hostEngineDown, "The agent is connected but cannot reach its container engine."
+	default:
+		v.Tone, v.Label = "ok", hostConnected
+	}
+	if host.Connected && d != nil {
+		if hasFeature(d, agentapi.Feature_FEATURE_HOST_METRICS) {
+			v.Metrics = "live"
+		} else {
+			v.Metrics, v.MetricsNote = "off", "This host's agent does not report metrics"
+		}
+	}
+	return v
+}
+
+// ---------------------------------------------------------------- pages
+
+type hostsListData struct {
+	pageData
+	Hosts []hostView
+	// Compact leaves out Access and Engine, for reuse on the dashboard.
+	Compact bool
+	Label   string
+}
+
+func (h *Handler) hostsList(w http.ResponseWriter, r *http.Request) {
+	if !h.hostsReadAllowed(w, r) {
+		return
+	}
+	data := &hostsListData{pageData: pageData{Page: "hosts"}}
+	for _, host := range h.hosts.dir.List() {
+		data.Hosts = append(data.Hosts, buildHostView(host))
+	}
+	h.render(w, r, "hosts/index.html", data)
+}
+
+type hostDetailData struct {
+	pageData
+	Host   hostView
+	Crumbs []Crumb
+}
+
+func (h *Handler) hostDetail(w http.ResponseWriter, r *http.Request) {
+	if !h.hostsReadAllowed(w, r) {
+		return
+	}
+	host, ok := h.hosts.dir.Get(chi.URLParam(r, "id"))
+	if !ok {
+		w.WriteHeader(http.StatusNotFound)
+		h.render(w, r, "hosts/missing.html", &hostsListData{pageData: pageData{Page: "hosts"}})
+		return
+	}
+	data := &hostDetailData{pageData: pageData{Page: "hosts"}, Host: buildHostView(host)}
+	data.Crumbs = []Crumb{{Label: hostsLabel, Href: hostsPath}, {Label: host.Name}}
+	h.render(w, r, "hosts/detail.html", data)
+}
+
+// ---------------------------------------------------------------- changes
+
+func writeHostJSON(w http.ResponseWriter, status int, body map[string]any) {
+	w.Header().Set("Content-Type", "application/json")
+	w.Header().Set("Cache-Control", "no-store")
+	w.WriteHeader(status)
+	_ = json.NewEncoder(w).Encode(body)
+}
+
+const maxHostForm = 8 << 10
+
+// hostsJoin creates a join command. The command holds a one-time secret: it is
+// in this response only, which is never cached, and it is never logged, audited
+// or put in a URL.
+func (h *Handler) hostsJoin(w http.ResponseWriter, r *http.Request) {
+	if !h.hostsWriteAllowed(w, r) {
+		return
+	}
+	r.Body = http.MaxBytesReader(w, r.Body, maxHostForm)
+	if err := r.ParseForm(); err != nil {
+		writeHostJSON(w, http.StatusBadRequest, map[string]any{"error": "The request could not be read."})
+		return
+	}
+	req := hosts.JoinRequest{Name: strings.TrimSpace(r.PostFormValue("name")), BrineURL: strings.TrimSpace(r.PostFormValue("brine_url"))}
+	// Only the edit dialog replaces a running agent.
+	req.Replace = r.PostFormValue("replace") == "1"
+	switch r.PostFormValue("access") {
+	case "read-only":
+		req.Access = agentapi.Access_ACCESS_READ_ONLY
+	case "deploy":
+		req.Access = agentapi.Access_ACCESS_DEPLOY
+	default:
+		writeHostJSON(w, http.StatusBadRequest, map[string]any{"error": "Choose read-only or deploy access."})
+		return
+	}
+	switch r.PostFormValue("engine") {
+	case "docker":
+		req.Engine = agentapi.EngineKind_ENGINE_KIND_DOCKER
+	case "podman":
+		req.Engine = agentapi.EngineKind_ENGINE_KIND_PODMAN
+	default:
+		writeHostJSON(w, http.StatusBadRequest, map[string]any{"error": "Choose Docker or Podman."})
+		return
+	}
+	// The name is not secret, and it is what the owner asked for.
+	audit.NoteObject(r.Context(), req.Name)
+	join, err := h.hosts.pairing.CreateJoin(r.Context(), req)
+	if err != nil {
+		var invalid hosts.ErrInvalidJoin
+		if errors.As(err, &invalid) {
+			writeHostJSON(w, http.StatusBadRequest, map[string]any{"error": invalid.Error()})
+			return
+		}
+		log.Printf("hosts: could not create a join command: %v", err)
+		writeHostJSON(w, http.StatusInternalServerError, map[string]any{"error": "Couldn't create the command. Try again."})
+		return
+	}
+	writeHostJSON(w, http.StatusOK, map[string]any{
+		"command":    join.Command,
+		"expires_at": join.ExpiresAt.UTC().Format(time.RFC3339),
+		"name":       req.Name,
+	})
+}
+
+// hostRevoke removes a host after the owner typed its name.
+func (h *Handler) hostRevoke(w http.ResponseWriter, r *http.Request) {
+	if !h.hostsWriteAllowed(w, r) {
+		return
+	}
+	r.Body = http.MaxBytesReader(w, r.Body, maxHostForm)
+	if err := r.ParseForm(); err != nil {
+		writeHostJSON(w, http.StatusBadRequest, map[string]any{"error": "The request could not be read."})
+		return
+	}
+	id := chi.URLParam(r, "id")
+	host, ok := h.hosts.dir.Get(id)
+	if !ok {
+		writeHostJSON(w, http.StatusNotFound, map[string]any{"error": "This host is no longer paired."})
+		return
+	}
+	if r.PostFormValue("confirm") != host.Name {
+		writeHostJSON(w, http.StatusBadRequest, map[string]any{"error": "Type the host's name exactly to remove it."})
+		return
+	}
+	if err := h.hosts.pairing.Revoke(r.Context(), id); err != nil {
+		if errors.Is(err, hosts.ErrNotFound) {
+			writeHostJSON(w, http.StatusNotFound, map[string]any{"error": "This host is no longer paired."})
+			return
+		}
+		log.Printf("hosts: could not remove host %s: %v", id, err)
+		writeHostJSON(w, http.StatusInternalServerError, map[string]any{"error": "Couldn't remove the host. Check the list before trying again."})
+		return
+	}
+	writeHostJSON(w, http.StatusOK, map[string]any{"ok": true, "redirect": hostsPath})
+}

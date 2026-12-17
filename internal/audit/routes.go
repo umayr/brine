@@ -109,6 +109,10 @@ var Routes = map[string]Rule{
 	"POST /api/webhooks/requests/{id}/resolve":     {"webhook.request.resolve", []string{"id"}},
 	"POST /api/webhooks/deliveries/{id}/redeliver": {"webhook.delivery.redeliver", []string{"id"}},
 
+	// Hosts (agent connection).
+	"POST /hosts/join":        {"host.join.create", nil},
+	"POST /hosts/{id}/revoke": {"host.revoke", []string{"id"}},
+
 	// Remote targets: served before chi routing, so keyed by literal path.
 	"POST /remote/deployment":                {"target.deploy.open", nil},
 	"POST /remote/archive/metadata":          {"target.archive.metadata", nil},

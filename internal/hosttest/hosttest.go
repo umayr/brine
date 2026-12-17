@@ -1,0 +1,234 @@
+// Package hosttest runs the real host manager with in-process agents that serve
+// synthetic data. Tests and the browser fixture use it, so that the Hosts pages
+// are exercised over the real connection and never reach a real host.
+package hosttest
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"math"
+	"net/http"
+	"net/http/httptest"
+	"path/filepath"
+	"regexp"
+	"sync"
+	"time"
+
+	"github.com/umayr/brine/internal/agentapi"
+	"github.com/umayr/brine/internal/agentlink"
+	"github.com/umayr/brine/internal/hosts"
+	"google.golang.org/protobuf/types/known/timestamppb"
+)
+
+// Service is a synthetic host behind an agent. The zero value describes nothing.
+type Service struct {
+	agentapi.UnimplementedHostServiceServer
+
+	// Description is what Describe returns. Access is replaced by the agent's
+	// own access level, as a real host would report it.
+	Description *agentapi.DescribeResponse
+
+	// Sample builds the n-th sample, counted from the start of a stream. Backfill
+	// samples come first, as if they had been taken Step apart in the past, so
+	// that a chart is full as soon as a page opens. A real agent does not do this.
+	Sample   func(n int) *agentapi.StreamHostMetricsResponse
+	Backfill int
+	Step     time.Duration
+	// Every is the pause between live samples. Zero uses the interval Brine asked
+	// for.
+	Every time.Duration
+	// StallAfter stops sending after this many live samples but keeps the stream
+	// open, as a host that went quiet does. Zero never stalls.
+	StallAfter int
+
+	access func() agentapi.Access
+}
+
+func (s *Service) Describe(context.Context, *agentapi.DescribeRequest) (*agentapi.DescribeResponse, error) {
+	d := &agentapi.DescribeResponse{}
+	if s.Description != nil {
+		d.AgentVersion, d.DillVersion = s.Description.AgentVersion, s.Description.DillVersion
+		d.Features, d.Host, d.Engine = s.Description.Features, s.Description.Host, s.Description.Engine
+	}
+	if s.access != nil {
+		d.Access = s.access()
+	}
+	return d, nil
+}
+
+func (s *Service) StreamHostMetrics(req *agentapi.StreamHostMetricsRequest, stream agentapi.HostService_StreamHostMetricsServer) error {
+	if s.Sample == nil {
+		return agentapi.NewError(agentapi.ReasonUnsupported, "no metrics")
+	}
+	now := time.Now()
+	n := 0
+	for i := s.Backfill; i > 0; i-- {
+		m := s.Sample(n)
+		n++
+		m.SampledAt = timestamppb.New(now.Add(-time.Duration(i) * s.Step))
+		if err := stream.Send(m); err != nil {
+			return err
+		}
+	}
+	every := s.Every
+	if every == 0 {
+		every = time.Duration(req.GetIntervalSeconds()) * time.Second
+	}
+	if every <= 0 {
+		every = 5 * time.Second
+	}
+	tick := time.NewTicker(every)
+	defer tick.Stop()
+	for live := 0; ; live++ {
+		if s.StallAfter > 0 && live >= s.StallAfter {
+			<-stream.Context().Done()
+			return nil
+		}
+		m := s.Sample(n)
+		n++
+		m.SampledAt = timestamppb.Now()
+		if err := stream.Send(m); err != nil {
+			return err
+		}
+		select {
+		case <-stream.Context().Done():
+			return nil
+		case <-tick.C:
+		}
+	}
+}
+
+// Wave is a smooth, repeatable reading around base, with swing amp, in 0 to 1.
+func Wave(seed, base, amp float64, n int) float64 {
+	v := base + amp*math.Sin(float64(n)/9+seed) + amp/3*math.Sin(float64(n)/3.1+seed*2)
+	return math.Min(1, math.Max(0, v))
+}
+
+// Lab is a real manager with agents that run in this process.
+type Lab struct {
+	root, dir string
+
+	mu      sync.Mutex
+	manager *hosts.Manager
+	server  *httptest.Server
+	agents  []*Agent
+	logs    []string
+}
+
+// NewLab opens a manager under root, a private folder that also holds the
+// agents' folders, and serves it on a loopback address.
+func NewLab(root string) (*Lab, error) {
+	l := &Lab{root: root, dir: filepath.Join(root, "hosts")}
+	m, err := hosts.Open(l.dir, "example/brine:synthetic", l.logf)
+	if err != nil {
+		return nil, err
+	}
+	l.manager = m
+	l.server = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		l.mu.Lock()
+		m := l.manager
+		l.mu.Unlock()
+		if r.URL.Path != agentlink.Path {
+			http.NotFound(w, r)
+			return
+		}
+		m.ServeHTTP(w, r)
+	}))
+	return l, nil
+}
+
+func (l *Lab) logf(format string, args ...any) {
+	l.mu.Lock()
+	l.logs = append(l.logs, fmt.Sprintf(format, args...))
+	l.mu.Unlock()
+}
+
+// Manager is the current manager.
+func (l *Lab) Manager() *hosts.Manager {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	return l.manager
+}
+
+// Restart opens a new manager on the same folder, as when Brine restarts. Hosts
+// stay paired but are unseen until their agent connects again.
+func (l *Lab) Restart() error {
+	l.mu.Lock()
+	old := l.manager
+	l.mu.Unlock()
+	old.Close()
+	m, err := hosts.Open(l.dir, "example/brine:synthetic", l.logf)
+	if err != nil {
+		return err
+	}
+	l.mu.Lock()
+	l.manager = m
+	l.mu.Unlock()
+	return nil
+}
+
+// Close stops every agent, the manager and the server.
+func (l *Lab) Close() {
+	l.mu.Lock()
+	agents := l.agents
+	l.agents = nil
+	l.mu.Unlock()
+	for _, a := range agents {
+		a.Stop()
+	}
+	l.Manager().Close()
+	l.server.Close()
+}
+
+// Agent is one running synthetic host.
+type Agent struct {
+	cancel context.CancelFunc
+	ended  chan struct{}
+	once   sync.Once
+}
+
+// Stop disconnects the host and keeps it from connecting again.
+func (a *Agent) Stop() {
+	a.once.Do(func() { a.cancel(); <-a.ended })
+}
+
+var joinArg = regexp.MustCompile(`^BRINE_JOIN=(\S+) `)
+
+// Pair pairs a new synthetic host through a join command, as an owner would, and
+// waits until Brine has its description.
+func (l *Lab) Pair(name string, access agentapi.Access, service *Service) (*Agent, error) {
+	m := l.Manager()
+	join, err := m.CreateJoin(context.Background(), hosts.JoinRequest{Name: name, Access: access, Engine: agentapi.EngineKind_ENGINE_KIND_DOCKER, BrineURL: l.server.URL})
+	if err != nil {
+		return nil, err
+	}
+	found := joinArg.FindStringSubmatch(join.Command)
+	if found == nil {
+		return nil, errors.New("no join code in the command")
+	}
+	agentDir, err := tempDir(l.root, name)
+	if err != nil {
+		return nil, err
+	}
+	a, err := agentlink.OpenAgent(agentDir, found[1], l.logf)
+	if err != nil {
+		return nil, err
+	}
+	service.access = a.Access
+	ctx, cancel := context.WithCancel(context.Background())
+	agent := &Agent{cancel: cancel, ended: make(chan struct{})}
+	go func() { defer close(agent.ended); _ = a.Run(ctx, service) }()
+	l.mu.Lock()
+	l.agents = append(l.agents, agent)
+	l.mu.Unlock()
+	for deadline := time.Now().Add(15 * time.Second); time.Now().Before(deadline); time.Sleep(20 * time.Millisecond) {
+		for _, h := range m.List() {
+			if h.Name == name && h.Connected && h.Description != nil {
+				return agent, nil
+			}
+		}
+	}
+	agent.Stop()
+	return nil, fmt.Errorf("host %q did not connect", name)
+}

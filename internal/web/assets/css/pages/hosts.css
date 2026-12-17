@@ -1,0 +1,60 @@
+/* Hosts pages: the list, one host's detail and the dialog that pairs a host. */
+.hosts { min-width: 0; }
+.hosts .ui-empty { margin-top: var(--space-4); }
+.hosts-unknown { color: var(--text-dim); }
+.hosts-readonly { color: var(--status-warn); }
+.hosts-engine-down { color: var(--status-err); }
+.hosts-live { margin: 0 0 var(--space-2); min-height: 1.25em; color: var(--text-muted); font-size: var(--font-size-sm); }
+.hosts-live:empty { display: none; }
+.hosts-live-note { color: var(--status-err); }
+.hosts-note { margin-top: var(--space-1); }
+.hosts-foot { margin: var(--space-4) 0 0; color: var(--text-dim); font-size: var(--font-size-sm); }
+.hosts-note-line { margin: var(--space-1) 0 0; color: var(--text-muted); font-size: var(--font-size-sm); }
+.hosts-history { margin: calc(var(--space-2) * -1) 0 var(--space-4); }
+.hosts-chart-notice { margin: 0 0 var(--space-3); padding: var(--space-2) var(--space-3); border: var(--border-width) solid var(--line-strong); border-radius: var(--radius-control); color: var(--text-muted); font-size: var(--font-size-sm); }
+.hosts-chart-notice[hidden] { display: none; }
+
+/* list */
+.hosts-wrap { margin-top: var(--space-2); }
+.hosts-table td { vertical-align: middle; }
+.hosts-table .ui-cell-name { min-width: 8rem; overflow-wrap: break-word; }
+.hosts-name { color: var(--text-default); }
+.hosts-name:hover { text-decoration: underline; }
+.hosts-addr { font-family: var(--font-family-code); font-weight: var(--font-weight-normal); }
+.hosts-metric { width: 7rem; }
+.hosts-disk { white-space: nowrap; }
+.hosts-spark { display: inline-block; line-height: 0; }
+.hosts-spark .ui-spark { overflow: visible; }
+.hosts-seen { white-space: nowrap; }
+.hosts-live-note[hidden] { display: none; }
+@media (max-width: 680px) {
+  .hosts-metric, .hosts-disk, .hosts-seen { white-space: normal; width: auto; }
+  .hosts-table.ui-table-cards tr.ui-row > td.hosts-metric { display: inline-flex; align-items: center; gap: var(--space-1-5); }
+  .hosts-table.ui-table-cards tr.ui-row > td.ui-cell-state { flex: none; margin-left: auto; text-align: right; }
+  .hosts-table.ui-table-cards tr.ui-row > td.ui-cell-state:has(.ui-cell-sub:not([hidden])) { flex: 1 1 100%; margin-left: 0; text-align: left; order: 1; }
+}
+
+/* detail */
+.hosts-meta { padding-bottom: var(--space-3); }
+.hosts-tabs { margin-bottom: var(--space-3); }
+.hosts-tabs-title { font-weight: var(--font-weight-semibold); height: var(--tab-h); display: inline-flex; align-items: center; }
+.hosts-chart-hint { margin: var(--space-1) 0 0; color: var(--text-dim); font-size: var(--font-size-xs); }
+.hosts-values { margin-top: var(--space-1); font-size: var(--font-size-sm); color: var(--text-muted); }
+.hosts-values summary { cursor: pointer; color: var(--text-dim); }
+.hosts-values summary:hover { color: var(--text-default); }
+.hosts-values .ui-mini-table td { padding-block: var(--space-0-5); }
+.hosts-stale { color: var(--status-warn); font-size: var(--font-size-sm); }
+.ui-seg button:disabled { opacity: 0.5; cursor: not-allowed; }
+
+/* dialog */
+.hosts-dialog { --dlg-width: 34rem; }
+.hosts-fieldset { border: 0; padding: 0; margin: 0 0 var(--space-4); min-width: 0; }
+.hosts-fieldset legend { padding: 0 0 var(--space-1); }
+.hosts-choice { justify-content: flex-start; gap: var(--space-2); flex-wrap: wrap; cursor: pointer; }
+.hosts-choice .ui-label-hint { flex-basis: 100%; margin-left: calc(var(--space-4) + var(--space-2)); }
+.hosts-warning { margin: var(--space-2) 0 0; padding: var(--space-2) var(--space-3); border: var(--border-width) solid color-mix(in srgb, var(--status-warn) 45%, transparent); border-radius: var(--radius-control); background: color-mix(in srgb, var(--status-warn) var(--mix-wash), transparent); color: var(--text-default); font-size: var(--font-size-sm); }
+.hosts-warning[hidden], .hosts-error[hidden] { display: none; }
+.hosts-error { margin: 0 0 var(--space-2); color: var(--status-err); font-size: var(--font-size-sm); }
+.hosts-command-wrap { margin-bottom: var(--space-2); }
+.hosts-command { margin: 0; padding: var(--space-3); max-height: 12rem; overflow: auto; background: var(--surface-bg); border: var(--border-width) solid var(--line-default); border-radius: var(--radius-control); font: var(--font-size-sm) var(--font-family-code); white-space: pre-wrap; overflow-wrap: anywhere; user-select: all; }
+.hosts-hint { font-size: var(--font-size-sm); }

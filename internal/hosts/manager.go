@@ -239,7 +239,7 @@ func (m *Manager) CreateJoin(_ context.Context, request JoinRequest) (Join, erro
 	if err != nil {
 		return Join{}, ErrInvalidJoin("Choose an access level, and an address for Brine like https://brine.example.com.")
 	}
-	command, err := joinCommand(request.Engine, m.image, code)
+	command, err := joinCommand(request.Engine, m.image, code, request.Replace)
 	if err != nil {
 		return Join{}, err
 	}
@@ -266,15 +266,21 @@ func (m *Manager) CreateJoin(_ context.Context, request JoinRequest) (Join, erro
 //
 // The code is set as an environment variable of the command, because any user
 // of the host can read the arguments of a running program.
-func joinCommand(engine agentapi.EngineKind, image, code string) (string, error) {
+func joinCommand(engine agentapi.EngineKind, image, code string, replace bool) (string, error) {
 	const state = "/var/lib/brine-agent"
 	var prepare, run, socket string
 	switch engine {
 	case agentapi.EngineKind_ENGINE_KIND_DOCKER:
 		run, socket = "docker run", "/var/run/docker.sock"
+		if replace {
+			prepare = "docker rm -f brine-agent && "
+		}
 	case agentapi.EngineKind_ENGINE_KIND_PODMAN:
 		// Unlike Docker, Podman does not create a folder that it mounts.
-		prepare = "mkdir -p " + state + " && "
+		if replace {
+			prepare = "podman rm -f --ignore brine-agent && "
+		}
+		prepare += "mkdir -p " + state + " && "
 		run, socket = "podman run --security-opt label=disable", "/run/podman/podman.sock"
 	default:
 		return "", ErrInvalidJoin("Choose Docker or Podman.")
