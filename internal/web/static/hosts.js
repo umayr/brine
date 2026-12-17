@@ -453,17 +453,40 @@
       clearInterval(watchTimer);
     }
     // Brine is not told when the command has been run, so the page looks for its
-    // effect: a new host in the list, or this host with the new name and access.
-    function watch(name, access) {
+    // effect, against what the page showed when the command was created: a host
+    // (id and name) that was not listed, or this host connected and showing a
+    // changed name or access. Anything that was already true does not count.
+    const accessOf = bar => /Deploy enabled/.test(bar) ? 'deploy' : /Read-only/.test(bar) ? 'read-only' : '';
+    const pageOf = async path => {
+      const response = await fetch(path, { credentials: 'same-origin', cache: 'no-store', headers: { Accept: 'text/html' } });
+      if (!response.ok) throw new Error('unavailable');
+      return new DOMParser().parseFromString(await response.text(), 'text/html');
+    };
+    const listed = doc => $$('tr[data-host]', doc).map(row => row.dataset.host + '\n' + ($('.hosts-name', row)?.textContent.trim() || ''));
+    const shown = doc => {
+      const bar = $('.ui-statusline', doc)?.textContent || '';
+      return { name: $('h1', doc)?.textContent.trim() || '', access: accessOf(bar), live: !!bar && !/Disconnected|\(last known\)/.test(bar) };
+    };
+    async function snapshot() {
+      try {
+        const edit = dialog.dataset.mode === 'edit';
+        const doc = await pageOf(edit ? location.pathname : '/hosts');
+        return edit ? shown(doc) : new Set(listed(doc));
+      } catch (_) { return null; }
+    }
+    function watch(before, name, access) {
+      if (!before) return; // cannot tell what is new: keep saying it is waiting
       const edit = dialog.dataset.mode === 'edit';
       watchTimer = setInterval(async () => {
         try {
-          const response = await fetch(edit ? location.pathname : '/hosts', { credentials: 'same-origin', cache: 'no-store', headers: { Accept: 'text/html' } });
-          if (!response.ok) return;
-          const doc = new DOMParser().parseFromString(await response.text(), 'text/html');
-          const done = edit
-            ? $('h1', doc)?.textContent.trim() === name && $('.ui-statusline', doc)?.textContent.includes(access === 'deploy' ? 'Deploy enabled' : 'Read-only')
-            : $$('.hosts-name', doc).some(link => link.textContent.trim() === name);
+          const doc = await pageOf(edit ? location.pathname : '/hosts');
+          let done;
+          if (edit) {
+            const now = shown(doc);
+            done = now.live && now.name === name && now.access === access && (name !== before.name || access !== before.access);
+          } else {
+            done = listed(doc).some(key => !before.has(key) && key.split('\n')[1] === name);
+          }
           if (!done) return;
           clearInterval(watchTimer);
           $('[data-result-status]', dialog).textContent = `${edit ? 'Updated' : 'Paired'} ${name}.`;
@@ -490,6 +513,7 @@
     form.addEventListener('submit', async event => {
       event.preventDefault();
       errorLine.hidden = true; submit.disabled = true;
+      const before = await snapshot();
       let response, body = {};
       try {
         response = await fetch(form.action, {
@@ -519,7 +543,7 @@
         preview.textContent = 'This command has expired. Create another one.';
         $('[data-result-status]', dialog).textContent = 'Expired.';
       }, Math.max(0, expires - Date.now()));
-      watch(form.elements.name.value.trim(), form.elements.access.value);
+      watch(before, form.elements.name.value.trim(), form.elements.access.value);
       $('[data-command]', dialog).focus();
     });
 

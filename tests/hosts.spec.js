@@ -303,6 +303,100 @@ test.describe('add host', () => {
   });
 });
 
+// The dialog says Paired/Updated only for what changed after the command was created.
+// The join response is invented; the polled pages are the real ones, changed on request.
+async function stubJoin(page) {
+  await page.route('**/hosts/join', route => route.fulfill({
+    status: 200, contentType: 'application/json', headers: { 'Cache-Control': 'no-store' },
+    body: JSON.stringify({ command: 'BRINE_JOIN=synthetic-not-a-command', expires_at: new Date(Date.now() + 600000).toISOString(), name: 'x' }),
+  }));
+}
+async function changePolled(page, pattern, change) {
+  let on = false;
+  await page.route(pattern, async route => {
+    const request = route.request();
+    if (request.headers().accept !== 'text/html') return route.continue();
+    const response = await route.fetch();
+    await route.fulfill({ response, body: on ? change(await response.text()) : await response.text() });
+  });
+  return () => { on = true; };
+}
+const waiting = page => page.locator('#host-dialog [data-result-status]');
+
+test.describe('the dialog reports what it has seen', () => {
+  test('add: a second host with an existing name is not "Paired" until a new host is listed', async ({ browser }) => {
+    test.setTimeout(40000);
+    const { page, context } = await open(browser, '/hosts');
+    await stubJoin(page);
+    const appear = await changePolled(page, '**/hosts', html =>
+      html.replace('</tbody>', '<tr data-row class="ui-row" data-host="b3-new-id"><td class="ui-cell-name"><a class="hosts-name" href="/hosts/b3-new-id">nas</a></td></tr></tbody>'));
+    await page.locator('[data-host-open]').click();
+    const dialog = page.locator('#host-dialog');
+    await dialog.getByLabel('Name').fill('nas');
+    await dialog.locator('#host-brine-url').fill('https://brine.example.test');
+    await dialog.getByRole('button', { name: 'Create command' }).click();
+    await expect(waiting(page)).toContainText('Waiting for the command to be run');
+    await page.waitForTimeout(7500);
+    await expect(waiting(page)).toContainText('Waiting for the command to be run');
+    await expect(waiting(page)).not.toContainText('Paired');
+    appear();
+    await expect(waiting(page)).toHaveText('Paired nas.', { timeout: 10000 });
+    await context.close();
+  });
+
+  test('edit: changing neither name nor access is never "Updated"; a change on a live host is', async ({ browser }) => {
+    test.setTimeout(40000);
+    const { page, context } = await open(browser, '/hosts');
+    const id = await hostId(page, 'node-b');
+    await page.goto(new URL('/hosts/' + id, base).href);
+    await stubJoin(page);
+    const edit = async (name, access) => {
+      await page.getByRole('button', { name: 'Edit' }).click();
+      const dialog = page.locator('#host-dialog');
+      await dialog.getByLabel('Name').fill(name);
+      await dialog.getByLabel(access === 'deploy' ? 'Deploy' : 'Read-only').check();
+      await dialog.locator('#host-brine-url').fill('https://brine.example.test');
+      await dialog.getByRole('button', { name: 'Create command' }).click();
+      await expect(waiting(page)).toContainText('Waiting for the command to be run');
+      return dialog;
+    };
+    // Only the engine could have changed: the page can see nothing change.
+    const dialog = await edit('node-b', 'deploy');
+    await page.waitForTimeout(7500);
+    await expect(waiting(page)).toContainText('Waiting for the command to be run');
+    await expect(waiting(page)).not.toContainText('Updated');
+    await dialog.getByRole('button', { name: 'Done' }).click();
+
+    // A new name and access, shown by a connected host.
+    const changed = await changePolled(page, '**/hosts/' + id, html =>
+      html.replace(/<bdi>node-b<\/bdi>/, '<bdi>node-b2</bdi>').replace('Deploy enabled', 'Read-only agent'));
+    await edit('node-b2', 'read-only');
+    await page.waitForTimeout(4000);
+    await expect(waiting(page)).not.toContainText('Updated');
+    changed();
+    await expect(waiting(page)).toHaveText('Updated node-b2.', { timeout: 10000 });
+    await context.close();
+  });
+
+  test('edit: a disconnected host showing last known values is not "Updated"', async ({ browser }) => {
+    test.setTimeout(40000);
+    const { page, context } = await open(browser, '/hosts');
+    const id = await hostId(page, 'node-c');
+    await page.goto(new URL('/hosts/' + id, base).href);
+    await stubJoin(page);
+    const changed = await changePolled(page, '**/hosts/' + id, html => html.replace(/<bdi>node-c<\/bdi>/, '<bdi>node-c2</bdi>'));
+    await page.getByRole('button', { name: 'Edit' }).click();
+    const dialog = page.locator('#host-dialog');
+    await dialog.getByLabel('Name').fill('node-c2');
+    await dialog.locator('#host-brine-url').fill('https://brine.example.test');
+    await dialog.getByRole('button', { name: 'Create command' }).click();
+    changed();
+    await page.waitForTimeout(7500);
+    await expect(waiting(page)).not.toContainText('Updated');
+    await context.close();
+  });
+});
+
 test('revoke needs the typed name and says what it does not cancel', async ({ browser }) => {
   const { page, context } = await open(browser, '/hosts');
   const id = await hostId(page, 'disposable');
