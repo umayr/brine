@@ -63,8 +63,8 @@ These are existing unversioned representations, not a common envelope.
 | `stacks`, `ls` | array of `{name,engine,containers,running,stopped}` | `ls` aliases `stacks`; empty array is `[]`. |
 | `port` | array of published-port strings, or `null` | Optional container-port operand filters with string matching, not a structured port parser. |
 | `doctor` | array of `{name,ok,detail?}` | Detail may contain paths or diagnostics. Exit 1 if any check fails, even though JSON was successfully rendered. |
-| `validate` | `{"valid":true}` or `{valid:false,error,kind}` | `kind` is `invalid_input`, `evaluator_failure`, or `operational_failure`; error text can be sensitive. `--stdin` reads Pkl via a temporary file. |
-| `plan`, `diff` | `{changes,summary}` | `changes` is an array of `{service,kind,diffs}`; kind is `create`, `recreate`, `remove`, or `noop`; diffs may be null or an array of `{field,before,after}`. Summary has numeric `create`, `recreate`, `remove`, `noop`. Env diffs (`env.NAME`) never carry values: before/after are `[redacted]` (or `[unset]` for a key missing live), so only the key and change kind show; other fields can contain sensitive configuration. Selected-JSON failures use `{error,kind}` as for validate. `plan` exits 1 for drift; `diff` exits 0 for drift. |
+| `validate` | `{"valid":true}` or `{valid:false,error,kind[,diagnostics]}` | `kind` is `invalid_input`, `evaluator_failure`, or `operational_failure`; error text can be sensitive. `--stdin` reads Pkl via a temporary file. |
+| `plan`, `diff` | `{changes,summary}` | `changes` is an array of `{service,kind,diffs}`; kind is `create`, `recreate`, `remove`, or `noop`; diffs may be null or an array of `{field,before,after}`. Summary has numeric `create`, `recreate`, `remove`, `noop`. Env diffs (`env.NAME`) never carry values: before/after are `[redacted]` (or `[unset]` for a key missing live), so only the key and change kind show; other fields can contain sensitive configuration. Selected-JSON failures use `{error,kind[,diagnostics]}` as for validate. `plan` exits 1 for drift; `diff` exits 0 for drift. |
 
 Legacy success JSON does **not** imply JSON errors. For `caps`, `config`,
 `images`, `volumes`, `ps`, `status`, `stacks`/`ls`, `port`, and `doctor`,
@@ -122,14 +122,49 @@ still the author's mistake: a type or constraint failure in `dill.pkl`, a syntax
 error, a missing import or property, or a refused module or resource.
 
 Dill cannot split these. Pkl exits 1 for all of them and reports each as a text
-message only, both on the command line and through its server API, and Dill does
-not parse that text.
+message only, both on the command line and through its server API. Dill does not
+classify that text, but it does read source locations from it (below).
+
+### Diagnostics
+
+`validate`, `plan`, `diff` and `cutover` with `--format json` may add an optional
+`diagnostics` array to an `evaluator_failure` object, beside the unchanged
+`error` and `kind`:
+
+```json
+{"valid":false,"error":"...","kind":"evaluator_failure",
+ "diagnostics":[{"file":"mod.pkl","line":1,"message":"Operator `+` is not defined for operand types `Int` and `String`."}]}
+```
+
+- `file`: path relative to the directory of the configuration file, with `/`
+  separators. Only files inside that directory are reported. Absolute paths,
+  `package://` modules, the Pkl standard library, home directories and files
+  outside the directory are never emitted. For `validate --stdin` the configured
+  `-f` name replaces the private temporary file.
+- `line`: 1-based. `column` is reserved and not emitted: Pkl trims the excerpt
+  indentation, so its caret offset is not a source column.
+- `message`: the first line of Pkl's message, at most 300 bytes. Entries for
+  files reached through another file carry `referenced from here: ` before it.
+  If that line would still expose a `file:` or `package:` URI, the home
+  directory or any absolute path after project paths are made relative, no
+  diagnostics are emitted at all.
+- Entries run innermost project frame first (frames outside the project, such
+  as the dill package or the Pkl standard library, are skipped), then the
+  project files that led to it, at most 32.
+- The parser targets the pinned Pkl report layout. Text that does not match it
+  gives no `diagnostics` field. Dill's own post-evaluation validation
+  (`invalid_input`) carries none.
+
+Absence is not success and does not mean the failure has no location; presence
+is best effort. A line can be the use site rather than the cause. Treat entries
+as editor hints and always show `error`. `--format operation-v1` is unchanged
+and carries no evaluator text or diagnostics.
 
 Callers such as Brine and scripts should:
 
 - Branch on `kind` from `validate`, `plan` or `diff` with `--format json`.
 - Treat `evaluator_failure` as a configuration that needs attention. Show its
-  author the `error` text, which can be sensitive, and do not report an engine or
+  author the `error` text (and `diagnostics`, when present, as hints), which can be sensitive, and do not report an engine or
   Dill failure.
 - Not retry unchanged configuration automatically. A failed remote import can be
   transient, but cannot be told apart from the other causes.

@@ -1,0 +1,65 @@
+–– Pkl Error ––
+Cannot find property `bogus` in object of type `dill#Service`.
+
+5 | services { ["web"] { image = "a"; bogus = 1 } }
+                                      ^^^^^
+at property#config.services["web"] (file://@ROOT@/proj/property.pkl, line 5)
+
+Available properties:
+capAdd
+capDrop
+command
+containerName
+cpuShares
+cpus
+cpuset
+dependsOn
+devices
+dns
+dnsOptions
+dnsSearch
+entrypoint
+environment
+extraHosts
+groupAdd
+healthcheck
+hooks
+hostname
+image
+init
+labels
+logging
+memLimit
+memReservation
+mounts
+networkMode
+networkOwner
+networks
+noNewPrivileges
+pidMode
+pidsLimit
+platform
+ports
+privileged
+pullPolicy
+readOnlyRootFilesystem
+restart
+restartRetries
+secrets
+shmSize
+stdinOpen
+stopGracePeriod
+stopSignal
+sysctls
+tty
+ulimits
+user
+workingDir
+
+132 | renderer.renderDocument(value)
+      ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+at pkl.base#Module.output.text (https://github.com/apple/pkl/blob/0.31.1/stdlib/base.pkl#L132)
+
+136 | if (renderer is BytesRenderer) renderer.renderDocument(value) else text.encodeToBytes("UTF-8")
+                                                                         ^^^^
+at pkl.base#Module.output.bytes (https://github.com/apple/pkl/blob/0.31.1/stdlib/base.pkl#L136)
