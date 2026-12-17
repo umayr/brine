@@ -3,9 +3,14 @@ package host
 import (
 	"context"
 	"errors"
+	"path/filepath"
+	"strings"
+	"time"
+
+	"github.com/umayr/dill/internal/coordination"
 )
 
-// ErrNotImplemented is returned by every operation of this API-only version.
+// ErrNotImplemented is returned by operations this version does not have yet.
 var ErrNotImplemented = errors.New("dill host: not implemented")
 
 // APIVersion names the contract of this package. It changes when a caller
@@ -39,17 +44,36 @@ type Options struct {
 }
 
 // Host runs operations against one engine. It is safe for concurrent use.
-type Host struct{}
+type Host struct{ state *coordination.State }
 
 // Open checks the options and connects to the engine. It changes nothing on
 // the engine. The caller must call [Host.Close].
+//
+// This version opens the state folder only and does not contact the engine.
 func Open(ctx context.Context, options Options) (*Host, error) {
-	return nil, ErrNotImplemented
+	socket, isUnix := strings.CutPrefix(options.Socket, "unix://")
+	paths := []string{socket, options.StateDir, options.SecretsDir, options.PklPath, options.PklCacheDir}
+	for _, path := range paths {
+		if !filepath.IsAbs(path) || filepath.Clean(path) != path {
+			return nil, &Error{Reason: ReasonInvalidRequest}
+		}
+	}
+	if !isUnix || options.Engine != Docker && options.Engine != Podman {
+		return nil, &Error{Reason: ReasonInvalidRequest}
+	}
+	// Opening waits briefly for another process that is creating the folder.
+	ctx, cancel := context.WithTimeout(ctx, 10*time.Second)
+	defer cancel()
+	state, err := coordination.Open(ctx, options.StateDir)
+	if err != nil {
+		return nil, journalError(err)
+	}
+	return &Host{state}, nil
 }
 
-// Close releases the engine connection. It does not cancel operations: cancel
-// their contexts and wait for Apply to return first.
-func (h *Host) Close() error { return ErrNotImplemented }
+// Close releases the state folder. It does not cancel operations: cancel their
+// contexts and wait for Apply to return first.
+func (h *Host) Close() error { return h.state.Close() }
 
 // Info is what a Host can do. Callers check it instead of guessing from how an
 // operation fails.
@@ -57,7 +81,15 @@ type Info struct {
 	API     string     // APIVersion
 	Version string     // Dill module version this program was built with
 	Engine  EngineKind // as opened
-	// EngineID is the ID the engine reports for itself.
+	// EngineID tells engines apart. It decides which stack an unknown outcome
+	// blocks, and the review digest includes it.
+	//
+	// For Docker it is the daemon's ID. Podman reports no stable ID, so it is
+	// derived by Dill from Podman's storage, the graph root and rootless user
+	// ID, and identifies that storage rather than a running engine. It survives
+	// a renamed host, a moved run root and podman system reset, and two machines
+	// set up alike share it. Without a graph root, Info fails with
+	// [ReasonEngineUnavailable].
 	EngineID string
 	Actions  []Action
 	// SecretFiles reports whether this engine can run stacks with secret
