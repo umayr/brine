@@ -65,3 +65,13 @@ func TestPlanDiffVolumeOnlyPlanIsNotNoChanges(t *testing.T) {
 		t.Fatalf("volume-only plan: %s", body)
 	}
 }
+
+func TestPlanDiffMarksManualHooks(t *testing.T) {
+	body := renderPlanText(t, goldenPlan(t))
+	if !strings.Contains(body, "manual hook beforeUp seed: db Manual job: the deployment does not run it and needs an earlier successful dill job run.") {
+		t.Fatalf("manual hook is not marked: %s", body)
+	}
+	if strings.Contains(body, "hook beforeUp migrate: db Manual") || strings.Count(body, "Manual job") != 1 {
+		t.Fatalf("an ordinary hook was marked manual: %s", body)
+	}
+}

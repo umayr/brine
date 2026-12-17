@@ -158,6 +158,10 @@ func main() {
 		}
 	}
 	if err := os.WriteFile(stub, []byte(`#!/bin/sh
+if [ "${9}" = plan ] && [ "$4" = homepage ]; then
+printf '%s\n' '{"hooks":[{"phase":"beforeUp","job":"migrate","services":["fixture-web"]},{"phase":"beforeUp","job":"seed","services":["fixture-web"],"manual":true}],"changes":[{"service":"fixture-web","kind":"recreate","diffs":[{"field":"image","before":"example/web:1","after":"example/web:2"}]}]}'
+exit 0
+fi
 [ "${9}" = ps ] || exit 1
 case "$4" in
 homepage) printf '%s\n' '[{"id":"fixture-web","name":"fixture-web","state":"running"},{"id":"fixture-worker","name":"fixture-worker","state":"exited"}]';;
