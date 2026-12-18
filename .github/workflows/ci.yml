@@ -8,6 +8,11 @@ on:
 permissions:
   contents: read
 
+# Dill's host package links the engine libraries, which need these build tags
+# on Linux, as Dill builds with them.
+env:
+  GOFLAGS: -tags=containers_image_openpgp,exclude_graphdriver_devicemapper,exclude_graphdriver_btrfs
+
 jobs:
   test:
     name: Build and test

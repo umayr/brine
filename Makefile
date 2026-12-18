@@ -4,7 +4,9 @@ CMD     := ./cmd/brine
 
 VERSION := $(shell git describe --tags --always --dirty 2>/dev/null || echo dev)
 LDFLAGS := -ldflags "-X main.version=$(VERSION) -s -w"
-BUILD_TAGS := containers_image_openpgp
+# Dill's host package links the engine libraries, which need these build tags.
+BUILD_TAGS := containers_image_openpgp,exclude_graphdriver_devicemapper,exclude_graphdriver_btrfs
+export GOFLAGS := -tags=$(BUILD_TAGS)
 BUF_VERSION := v1.76.0
 
 .PHONY: all build clean run web test test-race vet proto dill-goldens docker help
