@@ -60,7 +60,10 @@ func (e *dockerRecorded) StartService(ctx context.Context, name string, svc *con
 	return e.a.create(ctx, e.DockerEngine, name, svc, func(c context.Context) (string, error) { return e.DockerEngine.StartService(c, name, svc, stack) })
 }
 func (e *dockerRecorded) CreateJob(ctx context.Context, spec orchestrator.JobSpec) (string, error) {
-	return e.a.createJob(spec, func() (string, error) { return e.DockerEngine.CreateJob(ctx, spec) })
+	return e.a.createJob(ctx, spec, func(c context.Context) (string, error) { return e.DockerEngine.CreateJob(c, spec) })
+}
+func (e *dockerRecorded) StartJob(ctx context.Context, id string) error {
+	return e.a.startJob(ctx, id, func(c context.Context) error { return e.DockerEngine.StartJob(c, id) })
 }
 func (e *dockerRecorded) WaitJob(ctx context.Context, id string) (orchestrator.JobResult, error) {
 	return e.a.waitJob(ctx, id, func() (orchestrator.JobResult, error) { return e.DockerEngine.WaitJob(ctx, id) })
@@ -97,7 +100,10 @@ func (e *podmanRecorded) StartService(ctx context.Context, name string, svc *con
 	return e.a.create(ctx, e.PodmanEngine, name, svc, func(c context.Context) (string, error) { return e.PodmanEngine.StartService(c, name, svc, stack) })
 }
 func (e *podmanRecorded) CreateJob(ctx context.Context, spec orchestrator.JobSpec) (string, error) {
-	return e.a.createJob(spec, func() (string, error) { return e.PodmanEngine.CreateJob(ctx, spec) })
+	return e.a.createJob(ctx, spec, func(c context.Context) (string, error) { return e.PodmanEngine.CreateJob(c, spec) })
+}
+func (e *podmanRecorded) StartJob(ctx context.Context, id string) error {
+	return e.a.startJob(ctx, id, func(c context.Context) error { return e.PodmanEngine.StartJob(c, id) })
 }
 func (e *podmanRecorded) WaitJob(ctx context.Context, id string) (orchestrator.JobResult, error) {
 	return e.a.waitJob(ctx, id, func() (orchestrator.JobResult, error) { return e.PodmanEngine.WaitJob(ctx, id) })
@@ -250,11 +256,11 @@ func (a *applyRun) step(ctx context.Context, inner orchestrator.Engine, id, what
 			// No answer, an answer that cannot be checked, or the cleanup of a
 			// failed deployment that did not work: what is there is not known.
 			if seen != "" {
-				err = fmt.Errorf("%w (%s)", err, seen)
+				err = fmt.Errorf("%w (the container is %s)", err, seen)
 			}
 			a.unsure(it, ReasonEngineUnavailable, err)
 		default:
-			a.fail(it, ReasonEngineError, fmt.Errorf("%w (%s)", err, seen))
+			a.fail(it, ReasonEngineError, fmt.Errorf("%w (the container is %s)", err, seen))
 		}
 	})
 	return err
@@ -266,7 +272,7 @@ func (a *applyRun) look(inner orchestrator.Engine, id string) (string, error) {
 	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
 	defer cancel()
 	if _, err := inner.InspectConfig(ctx, id); errors.Is(err, orchestrator.ErrNotFound) {
-		return "the container is gone", nil
+		return "gone", nil
 	} else if err != nil {
 		return "", err
 	}
@@ -274,7 +280,7 @@ func (a *applyRun) look(inner orchestrator.Engine, id string) (string, error) {
 	if err != nil || status == nil {
 		return "", errors.Join(err, errors.New("no status"))
 	}
-	return "the container is " + status.State, nil
+	return status.State, nil
 }
 
 // removed notes that a container is gone. One this run created was removed
@@ -389,7 +395,7 @@ func (a *applyRun) create(ctx context.Context, inner orchestrator.Engine, servic
 			a.reason = ReasonReviewChanged
 			a.fail(it, ReasonReviewChanged, err)
 		case err != nil && answered(err) && lookErr == nil:
-			a.fail(it, ReasonEngineError, fmt.Errorf("%w (%s)", err, seen))
+			a.fail(it, ReasonEngineError, fmt.Errorf("%w (a container named %s is %s)", err, it.nameOr(service), seen))
 		case err != nil:
 			a.unsure(it, ReasonEngineUnavailable, err)
 		case id != "" && it != nil && (inspectErr != nil || imageID == ""):
@@ -407,14 +413,19 @@ func (it *item) nameOr(service string) string {
 	return service
 }
 
-func (a *applyRun) createJob(spec orchestrator.JobSpec, do func() (string, error)) (string, error) {
+func (a *applyRun) createJob(ctx context.Context, spec orchestrator.JobSpec, do func(context.Context) (string, error)) (string, error) {
+	if err := ctx.Err(); err != nil {
+		return "", err
+	}
 	name := spec.Labels[orchestrator.JobNameLabel]
 	var it *item
 	a.with(func() {
 		it = a.byKey[key(JobRun, name)]
 		a.begin(it)
 	})
-	id, err := do()
+	c, cancel := detached(ctx, changeDeadline)
+	defer cancel()
+	id, err := do(c)
 	a.with(func() {
 		if err != nil {
 			// A create the engine failed may still have left the container.
@@ -424,6 +435,24 @@ func (a *applyRun) createJob(spec orchestrator.JobSpec, do func() (string, error
 		a.jobIDs[id] = name
 	})
 	return id, err
+}
+
+// startJob starts a job container. It is a change like any other: not begun
+// after a cancel, seen through once begun, and with no answer unknown.
+func (a *applyRun) startJob(ctx context.Context, id string, do func(context.Context) error) error {
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+	c, cancel := detached(ctx, changeDeadline)
+	defer cancel()
+	err := do(c)
+	if err != nil {
+		a.with(func() {
+			// core itself calls a failed start "outcome unknown".
+			a.unsure(a.byKey[key(JobRun, a.jobIDs[id])], ReasonEngineUnavailable, fmt.Errorf("start job: %w", err))
+		})
+	}
+	return err
 }
 
 func (a *applyRun) waitJob(ctx context.Context, id string, do func() (orchestrator.JobResult, error)) (orchestrator.JobResult, error) {

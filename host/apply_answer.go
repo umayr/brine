@@ -44,7 +44,7 @@ func answered(err error) bool {
 func retried[T any](a *applyRun, ctx context.Context, read func() (T, error)) (T, error) {
 	for {
 		v, err := read()
-		if err == nil || !transport(err) || ctx.Err() != nil || !a.running() {
+		if err == nil || !transport(err) || ctx.Err() != nil || !a.mayRetry() {
 			return v, err
 		}
 		select {
@@ -55,8 +55,11 @@ func retried[T any](a *applyRun, ctx context.Context, read func() (T, error)) (T
 	}
 }
 
-func (a *applyRun) running() bool {
-	var started bool
-	a.with(func() { started = a.started })
-	return started
+// mayRetry says whether a read that was not answered may be tried again: only
+// once the request runs, and only until the request's timeout has passed since
+// it started, whatever context the read was made on.
+func (a *applyRun) mayRetry() bool {
+	var ok bool
+	a.with(func() { ok = a.started && time.Now().Before(a.readUntil) })
+	return ok
 }

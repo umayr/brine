@@ -56,10 +56,12 @@ type DeployOptions struct {
 	// Wrap replaces the engine the deployment acts through, after privilege has
 	// been authorized on the one Open returned, which Deploy still closes.
 	Wrap func(DeployEngine) DeployEngine
-	// KeepOnCancel leaves the containers a cancelled deployment created. Other
-	// failures still remove them. A container that was created and not started
-	// is removed whenever its start fails, unless it carries volumes: those
-	// are kept stopped, as for any failed start.
+	// KeepOnCancel leaves the containers a deployment created when the context
+	// Deploy was given ends, by cancellation or by its deadline. Other failures
+	// still remove them, Timeout's included: that is Deploy's own limit, not the
+	// caller's. A container that was created and not started is removed whenever
+	// its start fails, unless it carries volumes: those are kept stopped, as for
+	// any failed start.
 	KeepOnCancel bool
 	// RecoverPanics returns a panic in a goroutine Deploy starts as a
 	// [PanicError].
@@ -364,6 +366,7 @@ func Deploy(ctx context.Context, cfg *Config, o DeployOptions) error {
 	}
 	graph.BeforeChange(o.BeforeChange)
 	graph.KeepOnCancel(o.KeepOnCancel)
+	graph.KeepContext(ctx)
 	graph.RecoverPanics(o.RecoverPanics)
 	if err := graph.Preflight(ctx, engine, o.Stack, o.Timeout, actions, sink); err != nil {
 		return err

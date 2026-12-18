@@ -137,6 +137,8 @@ type applyRun struct {
 	resolved      map[string]string // image reference to the ID it had after the pulls
 	failure       error             // the first failure of an engine call
 	jobFailed     bool
+	readUntil     time.Time // reads are repeated until then
+	timeout       time.Duration
 	unknown       bool // a step ended in a way the engine did not answer
 	unknownReason Reason
 	reason        Reason // overrides the reason of a failed outcome
@@ -217,6 +219,7 @@ func (a *applyRun) run(ctx context.Context) (Result, error) {
 	if timeout == 0 {
 		timeout = defaultTimeout
 	}
+	a.timeout = timeout
 	err = core.Deploy(ctx, ev.cfg, core.DeployOptions{
 		Stack:           a.stack,
 		Services:        r.Services,
@@ -289,7 +292,10 @@ func (a *applyRun) beforeChange(ctx context.Context) error {
 	if err := a.pending.Start(); err != nil {
 		return journalError(err)
 	}
-	a.with(func() { a.started = true })
+	a.with(func() {
+		a.started = true
+		a.readUntil = time.Now().Add(a.timeout)
+	})
 	a.out.emit(EventOperationStarted, nil, "", "", "")
 	a.with(a.save)
 	if applyHook != nil {

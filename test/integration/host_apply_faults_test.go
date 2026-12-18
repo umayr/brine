@@ -646,3 +646,51 @@ func TestHostApplySecretChanged(t *testing.T) {
 		t.Fatal("the declined request changed the stack:", names)
 	}
 }
+
+// The caller's deadline is a cancel: nothing is removed. Dill's own timeout for
+// health is a failure, and removes what the request created (see
+// TestHostApplyFailures).
+func TestHostApplyCallerDeadline(t *testing.T) {
+	f := newApplyFixture(t)
+	f.recipe(map[string]string{"web": sleeper(`healthcheck { test = new ExecTest { argv { "false" } }; interval = 1.s; retries = 100 }`)})
+	r := f.request()
+	r.Recipe.Variables = map[string]string{"VALUE": "x"}
+	r.Timeout = time.Minute
+	p := f.plan(r)
+	ctx, cancel := context.WithTimeout(f.ctx, 6*time.Second)
+	defer cancel()
+	res, err := f.h.Apply(ctx, host.ApplyRequest{RequestID: f.id(), Request: r, Digest: p.Digest}, nil)
+	if reasonOf(t, err) != host.ReasonTimeout || res.Outcome != host.OutcomeCancelled {
+		t.Fatal("caller deadline:", err, res)
+	}
+	web := serviceResult(res, "web")
+	if web == nil || web.Detail != "started, health not checked" || web.ContainerID == "" {
+		t.Fatal("web", web)
+	}
+	if state := containerState(t, f.env, web.ContainerID); state != "running" {
+		t.Fatal("the deadline removed the container:", state)
+	}
+}
+
+// A job whose start the engine does not answer may be running: unknown.
+func TestHostApplyJobStartCut(t *testing.T) {
+	f, proxy := proxied(t)
+	jobs := `jobs { ["seed"] { image = "` + applyImage + `"; command = List("true") } }`
+	f.recipeWith(jobs, map[string]string{"web": sleeper(`hooks { afterUp { new { job = "seed" } } }`)})
+	r := f.request()
+	r.Recipe.Variables = map[string]string{"VALUE": "x"}
+	p := f.plan(r)
+	start := proxy.add(call(http.MethodPost, `/containers/[^/]+/start$`), true, 0)
+	arm := func(e host.Event) {
+		if e.Kind == host.EventResourceStarted && e.Resource != nil && e.Resource.Kind == host.JobRun {
+			start.armed.Store(true)
+		}
+	}
+	res, err := f.h.Apply(f.ctx, host.ApplyRequest{RequestID: f.id(), Request: r, Digest: p.Digest}, arm)
+	if res.Outcome != host.OutcomeUnknown || reasonOf(t, err) == host.ReasonJobFailed || start.hits.Load() == 0 {
+		t.Fatal(err, res, start.hits.Load())
+	}
+	if job := resultOf(res, host.JobRun, "seed"); job == nil || job.State != host.ResourceUnknown {
+		t.Fatal("job", job)
+	}
+}
