@@ -43,7 +43,7 @@ func connect(t *testing.T, adjust ...func(*Service)) (agentapi.HostServiceClient
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { eng.Close() })
-	service := &Service{Version: "v1", DillVersion: "v0.24.0", Engine: eng, Kind: agentapi.EngineKind_ENGINE_KIND_DOCKER, Access: func() agentapi.Access { return agentapi.Access_ACCESS_DEPLOY }}
+	service := &Service{Version: "v1", DillVersion: "v0.25.0", Engine: eng, Kind: agentapi.EngineKind_ENGINE_KIND_DOCKER, Access: func() agentapi.Access { return agentapi.Access_ACCESS_DEPLOY }}
 	for _, f := range adjust {
 		f(service)
 	}

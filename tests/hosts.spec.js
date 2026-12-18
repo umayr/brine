@@ -116,7 +116,7 @@ test('detail page: facts, four live charts, tooltip and keyboard reading', async
   await expect(page.locator('.ui-statusline')).toContainText('Deploy enabled');
   await expect(page.locator('.hosts-meta')).toContainText('Docker 27.3.1');
   await expect(page.locator('.hosts-meta')).toContainText('Ubuntu 24.04 · 16 CPUs · 64 GiB');
-  await expect(page.locator('.hosts-meta')).toContainText('dill 0.24.0');
+  await expect(page.locator('.hosts-meta')).toContainText('dill 0.25.0');
   await expect(page.getByRole('button', { name: '24 h' })).toBeDisabled();
   await expect(page.getByRole('button', { name: '7 d' })).toBeDisabled();
   await expect(page.getByText('need history')).toBeVisible();

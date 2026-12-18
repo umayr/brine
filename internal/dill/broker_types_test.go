@@ -9,7 +9,7 @@ import (
 )
 
 func TestBrokerReviewPreservesNativePlanAndRejectsScopeSubstitution(t *testing.T) {
-	raw, err := os.ReadFile("testdata/dill-0.24.0/preflight/preview-up-create.json")
+	raw, err := os.ReadFile("testdata/dill-0.25.0/preflight/preview-up-create.json")
 	if err != nil {
 		t.Fatal(err)
 	}
