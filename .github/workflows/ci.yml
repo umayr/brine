@@ -64,10 +64,25 @@ jobs:
         # GO-2026-7067 (Moby encrypted Swarm overlay frame injection) has no fixed
         # release and concerns the daemon's Swarm networking, which Brine does not
         # run; Brine only uses the Docker client. Drop this ID once a fix ships.
+        #
+        # Dill's host package, which the agent uses to deploy, links Podman's
+        # client libraries. Three advisories with no fix come with them, reached
+        # only through package initialisation, not through any code Brine runs.
+        # Dill's own binary, which the Brine image ships, has the same exposure.
+        # - GO-2026-5932 (x/crypto/openpgp is unmaintained): linked by
+        #   containers/image for signature checks. Brine and Dill never verify
+        #   image signatures. Drop this ID once containers/image stops using it.
+        # - GO-2026-5116 (buildah build breakout through a malicious Containerfile
+        #   or Git server): only buildah's constants are linked, for Podman's
+        #   client types. Dill's recipes cannot build an image, only pull one, only
+        #   trusted projects are deployed (see the trusted projects decision), and
+        #   the agent never builds from a Git URL. Drop this ID once a fix ships.
+        # - GO-2024-3042 (Podman memory denial of service): concerns Podman's
+        #   server; Brine uses its client only. Drop this ID once a fix ships.
         # Every other reachable (called) vulnerability still fails the build.
         run: |
           go run golang.org/x/vuln/cmd/govulncheck@v1.10.0 -format json ./... > govulncheck.json
-          ignored='["GO-2026-7067"]'
+          ignored='["GO-2026-7067","GO-2026-5932","GO-2026-5116","GO-2024-3042"]'
           jq -r --argjson ignored "$ignored" '
             select(.finding != null and .finding.trace[0].function != null)
             | .finding.osv | select(IN($ignored[]) | not)' govulncheck.json | sort -u > reachable.txt
