@@ -28,7 +28,7 @@ func disk(used float64, total uint64) *agentapi.DiskUsage {
 
 func describe(os string, cpus uint32, mem uint64, kind agentapi.EngineKind, version, id string, metrics bool) *agentapi.DescribeResponse {
 	d := &agentapi.DescribeResponse{
-		AgentVersion: "0.1.0", DillVersion: "0.24.0",
+		AgentVersion: "0.1.0", DillVersion: "0.25.0",
 		Host: &agentapi.HostInfo{Hostname: "synthetic", OperatingSystem: os, Architecture: "amd64", CpuCount: u32(cpus), MemoryTotalBytes: u64(mem)},
 	}
 	if id != "" {

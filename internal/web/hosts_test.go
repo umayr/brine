@@ -98,7 +98,7 @@ func (r *hostsRig) session() map[string]string {
 
 func service(access func(int) *string, metrics bool) *hosttest.Service {
 	d := &agentapi.DescribeResponse{
-		AgentVersion: "1.2.3", DillVersion: "0.24.0",
+		AgentVersion: "1.2.3", DillVersion: "0.25.0",
 		Host:   &agentapi.HostInfo{OperatingSystem: "Debian 13", CpuCount: hu32(8), MemoryTotalBytes: hu64(32 << 30)},
 		Engine: &agentapi.EngineInfo{Kind: agentapi.EngineKind_ENGINE_KIND_DOCKER, Version: "27.4", Id: "eng-1"},
 	}
@@ -242,7 +242,7 @@ func TestHostsPagesShowEveryState(t *testing.T) {
 		}
 		switch h.Name {
 		case "live":
-			for _, part := range []string{`data-chart="cpu"`, `data-chart="mem"`, `data-chart="disk"`, `data-chart="load"`, "Engine data disk", "Load per core", "Docker 27.4", "Debian 13", "8 CPUs", "32 GiB", "1.2.3", "dill 0.24.0", "Deploy enabled", "Live · 15 min", `title="Brine keeps no history yet"`} {
+			for _, part := range []string{`data-chart="cpu"`, `data-chart="mem"`, `data-chart="disk"`, `data-chart="load"`, "Engine data disk", "Load per core", "Docker 27.4", "Debian 13", "8 CPUs", "32 GiB", "1.2.3", "dill 0.25.0", "Deploy enabled", "Live · 15 min", `title="Brine keeps no history yet"`} {
 				if !strings.Contains(body, part) {
 					t.Errorf("live detail lacks %q", part)
 				}

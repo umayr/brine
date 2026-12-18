@@ -32,11 +32,11 @@ jobs:
         with:
           path: brine
           persist-credentials: false
-      - name: Checkout Dill v0.24.0 toolchain definition (not a binary build)
+      - name: Checkout Dill v0.25.0 toolchain definition (not a binary build)
         uses: actions/checkout@v4
         with:
           repository: umayr/dill
-          ref: 5844d328b0ca51530442f73ad9f9a88c54ef9054
+          ref: 66227c2c2b99f2c4bba541ea6ca3ce3fe339905f
           path: dill
           persist-credentials: false
       - uses: actions/setup-go@v5
@@ -53,18 +53,18 @@ jobs:
       - name: Install pinned Pkl and verified released Dill
         working-directory: dill
         run: |
-          grep -qx 'ARG DILL_VERSION=0.24.0' ../brine/Dockerfile
+          grep -qx 'ARG DILL_VERSION=0.25.0' ../brine/Dockerfile
           python3 scripts/install-pkl.py "$RUNNER_TEMP/pkl"
           mkdir -p bin
-          curl -fsSL --retry 3 https://github.com/umayr/dill/releases/download/v0.24.0/dill-linux-amd64 -o bin/dill
-          curl -fsSL --retry 3 'https://github.com/umayr/dill/releases/download/v0.24.0/dill%400.24.0.zip' -o schema.zip
-          echo 'cb77d58984bef5d9ac9c6d6b4567b57a1ff66a8ebbcac66de0386fce7469037d  bin/dill' | sha256sum -c
+          curl -fsSL --retry 3 https://github.com/umayr/dill/releases/download/v0.25.0/dill-linux-amd64 -o bin/dill
+          curl -fsSL --retry 3 'https://github.com/umayr/dill/releases/download/v0.25.0/dill%400.25.0.zip' -o schema.zip
+          echo '11df0e6a1540b4dbc49e392c7fc86a2ae444c1be64e9c5dbe36208b82f328977  bin/dill' | sha256sum -c
           echo '660c3800ec9b13d23f3f2a072a3d15b33328668be4c4d88b86567bba729d9b5e  schema.zip' | sha256sum -c
           test "$(unzip -Z1 schema.zip)" = dill.pkl
           unzip -p schema.zip dill.pkl > released-dill.pkl
           cmp dill.pkl released-dill.pkl
           chmod 0700 bin/dill
-          test "$(bin/dill version)" = v0.24.0
+          test "$(bin/dill version)" = v0.25.0
       - name: Build web assets and browser tooling
         working-directory: brine
         run: |
