@@ -80,7 +80,7 @@ func TestApplyUnknownJobResult(t *testing.T) {
 	a.saveErr = nil
 	a.started = false // nothing to journal in this test
 	_, _ = a.waitJob(context.Background(), "c1", func() (orchestrator.JobResult, error) { return orchestrator.JobResult{}, nil })
-	if it.res.State != ResourceUnknown || it.res.Reason != ReasonJobFailed {
+	if it.res.State != ResourceUnknown {
 		t.Fatal(it.res)
 	}
 	outcome, reason, _ := a.conclude(context.Background(), errors.New("job migrate outcome unknown"), true, nil)

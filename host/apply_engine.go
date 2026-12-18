@@ -343,7 +343,7 @@ func (a *applyRun) create(ctx context.Context, inner orchestrator.Engine, servic
 	// The image the container is created from must be the reviewed one before
 	// anything runs. The check is made between the create and the start.
 	check := func(c context.Context, id string) error {
-		live, err := inner.InspectConfig(c, id)
+		live, err := retried(a, c, func() (*orchestrator.LiveConfig, error) { return inner.InspectConfig(c, id) })
 		if err != nil {
 			return err
 		}
@@ -363,7 +363,8 @@ func (a *applyRun) create(ctx context.Context, inner orchestrator.Engine, servic
 		// The image ID is what the container runs, whatever the tag does later.
 		inspectCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 10*time.Second)
 		var live *orchestrator.LiveConfig
-		if live, inspectErr = inner.InspectConfig(inspectCtx, id); inspectErr == nil {
+		live, inspectErr = retried(a, inspectCtx, func() (*orchestrator.LiveConfig, error) { return inner.InspectConfig(inspectCtx, id) })
+		if inspectErr == nil {
 			imageID = live.ImageID
 		}
 		cancel()

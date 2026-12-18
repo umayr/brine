@@ -1,6 +1,7 @@
 package host
 
 import (
+	"cmp"
 	"context"
 	"errors"
 
@@ -116,6 +117,13 @@ func (a *applyRun) fail(it *item, reason Reason, err error) {
 // unsure notes a step whose result the engine did not give, so that what it
 // did is not known. The outcome of the request is then unknown. a.mu is held.
 func (a *applyRun) unsure(it *item, reason Reason, err error) {
+	if !a.unknown {
+		// A job that did not fail is not job_failed: its result is not known.
+		a.unknownReason = reason
+		if reason == ReasonJobFailed {
+			a.unknownReason = ReasonEngineUnavailable
+		}
+	}
 	a.unknown = true
 	if it == nil {
 		return
@@ -203,6 +211,12 @@ func (a *applyRun) finish(ctx context.Context, err error) (Result, error) {
 	if outcome == OutcomeSucceeded {
 		return res, nil
 	}
+	// A refusal keeps what it says: the blocking request, the files, the
+	// diagnostics.
+	var refusal *Error
+	if errors.As(err, &refusal) && refusal.Reason == reason {
+		return res, refusal
+	}
 	return res, &Error{Reason: reason, Detail: text}
 }
 
@@ -255,7 +269,7 @@ func (a *applyRun) conclude(ctx context.Context, err error, started bool, saveEr
 		switch {
 		case a.unknown:
 			// A step's result is not known: not job_failed, not unhealthy.
-			outcome, reason = OutcomeUnknown, ReasonEngineError
+			outcome, reason = OutcomeUnknown, cmp.Or(a.unknownReason, ReasonEngineError)
 		case a.reason != "":
 			reason = a.reason
 		case a.jobFailed:

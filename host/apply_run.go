@@ -124,23 +124,24 @@ type applyRun struct {
 	final *core.Plan
 	live  []liveState
 
-	mu        sync.Mutex
-	started   bool // the journal says running: the first change may be made
-	stop      context.CancelFunc
-	saveErr   error
-	items     []*item
-	byKey     map[string]*item
-	byService map[string]*item
-	known     map[string]string // container ID to name: what step 6 read and what Apply created
-	jobIDs    map[string]string // job container ID to job name
-	pulled    map[string]error  // before the items exist
-	resolved  map[string]string // image reference to the ID it had after the pulls
-	failure   error             // the first failure of an engine call
-	jobFailed bool
-	unknown   bool   // a step ended in a way the engine did not answer
-	reason    Reason // overrides the reason of a failed outcome
-	created   map[string]bool
-	wrapErr   error
+	mu            sync.Mutex
+	started       bool // the journal says running: the first change may be made
+	stop          context.CancelFunc
+	saveErr       error
+	items         []*item
+	byKey         map[string]*item
+	byService     map[string]*item
+	known         map[string]string // container ID to name: what step 6 read and what Apply created
+	jobIDs        map[string]string // job container ID to job name
+	pulled        map[string]error  // before the items exist
+	resolved      map[string]string // image reference to the ID it had after the pulls
+	failure       error             // the first failure of an engine call
+	jobFailed     bool
+	unknown       bool // a step ended in a way the engine did not answer
+	unknownReason Reason
+	reason        Reason // overrides the reason of a failed outcome
+	created       map[string]bool
+	wrapErr       error
 }
 
 // with runs f holding the lock. It is the only way to hold it, so that a panic
