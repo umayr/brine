@@ -23,7 +23,11 @@ func Mount(r chi.Router, ag agent.Agent, st store.StackStore, rs store.RecipeSto
 }
 
 // Startup installs optional recorders before serving requests.
-type Startup struct{ sh *stackHandler }
+type Startup struct {
+	sh *stackHandler
+	ch *containerHandler
+	ih *imageHandler
+}
 
 // SetLocalAttempts installs the opened store; nil leaves recording disabled.
 func (s *Startup) SetLocalAttempts(history *localattempts.Store) { s.sh.localAttempts = history }
@@ -132,5 +136,5 @@ func MountObservingSourceSaves(r chi.Router, ag agent.Agent, st store.StackStore
 			})
 		})
 	})
-	return &Startup{sh: sh}
+	return &Startup{sh: sh, ch: ch, ih: ih}
 }

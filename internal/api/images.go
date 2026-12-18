@@ -4,6 +4,7 @@ import (
 	"bufio"
 	"encoding/json"
 	"fmt"
+	"io"
 	"net/http"
 
 	"github.com/go-chi/chi/v5"
@@ -12,9 +13,18 @@ import (
 
 type imageHandler struct {
 	agent agent.Agent
+	hosts *pairedHosts
 }
 
 func (h *imageHandler) list(w http.ResponseWriter, r *http.Request) {
+	rm, ok := h.hosts.pairedHost(w, r)
+	if !ok {
+		return
+	}
+	if rm != nil {
+		h.hosts.listImages(w, r, rm)
+		return
+	}
 	images, err := h.agent.Engine().ListImages(r.Context())
 	if err != nil {
 		writeError(w, http.StatusInternalServerError, "Image inventory unavailable; check the local container engine and retry")
@@ -35,12 +45,26 @@ func (h *imageHandler) pull(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	rm, ok := h.hosts.pairedHost(w, r)
+	if !ok {
+		return
+	}
+	if rm != nil {
+		h.hosts.pullImage(w, r, rm, req.Ref)
+		return
+	}
 	rc, err := h.agent.Engine().PullImage(r.Context(), req.Ref)
 	if err != nil {
 		writeError(w, http.StatusInternalServerError, "Image pull unavailable; check the image reference and local container engine")
 		return
 	}
 	defer rc.Close()
+	streamPull(w, rc, "Image pull progress stream failed; check the local container engine for the pull outcome.")
+}
+
+// streamPull sends the pull's progress as events, then a done event, or a
+// stream-error event when the progress broke off.
+func streamPull(w http.ResponseWriter, rc io.Reader, broken string) {
 
 	w.Header().Set("Content-Type", "text/event-stream")
 	w.Header().Set("Cache-Control", "no-cache")
@@ -59,7 +83,7 @@ func (h *imageHandler) pull(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	if scanner.Err() != nil {
-		fmt.Fprint(w, "event: stream-error\ndata: Image pull progress stream failed; check the local container engine for the pull outcome.\n\n")
+		fmt.Fprintf(w, "event: stream-error\ndata: %s\n\n", broken)
 	} else {
 		fmt.Fprint(w, "event: done\ndata: pull complete\n\n")
 	}
@@ -71,6 +95,14 @@ func (h *imageHandler) pull(w http.ResponseWriter, r *http.Request) {
 func (h *imageHandler) remove(w http.ResponseWriter, r *http.Request) {
 	id := chi.URLParam(r, "id")
 	force := r.URL.Query().Get("force") == "true"
+	rm, ok := h.hosts.pairedHost(w, r)
+	if !ok {
+		return
+	}
+	if rm != nil {
+		h.hosts.removeImage(w, r, rm, id, force)
+		return
+	}
 	if err := h.agent.Engine().RemoveImage(r.Context(), id, force); err != nil {
 		writeError(w, http.StatusInternalServerError, "Image removal failed; check whether the image is in use and whether the local container engine is available")
 		return

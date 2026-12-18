@@ -138,5 +138,15 @@ var Routes = map[string]Rule{
 	"POST /remote/deployment/stop-preview":   {"target.deploy.stop-preview", nil},
 }
 
+// hostQuery are the routes that act on a paired host when ?host=<id> names one.
+// The host then comes first in the object, as on the host pages' own routes.
+var hostQuery = map[string]bool{
+	"POST /api/containers/{id}/start":   true,
+	"POST /api/containers/{id}/stop":    true,
+	"POST /api/containers/{id}/restart": true,
+	"POST /api/images/pull":             true,
+	"DELETE /api/images/{id}":           true,
+}
+
 // remoteFallback is recorded for any other state-changing request under /remote.
 const remoteFallback = "target.request"

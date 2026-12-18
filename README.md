@@ -482,6 +482,12 @@ All routes are under `/api` and require authentication (except `/api/health`).
 
 Git push uses `chore: update stack via brine` for an omitted, whitespace-only, or empty object body, or an empty `message`. Otherwise the body must contain exactly one string `message` and fit within 64 KiB. Invalid bodies return `400` before Git runs on an otherwise eligible stack.
 
+The container and image routes act on Brine's own host. Add `?host=<id>`, a paired host's ID from **Hosts**, to act on that host instead; without it the answers are unchanged. Only the owner may name a host, with a browser session or the owner API token. Members and scoped keys are refused (`403`), and an unknown host is `404`.
+- **Reads** wait at most 5 s. A host that doesn't answer in time is `504`, a disconnected one `503`, and an engine that isn't answering `502`.
+- **Changes** go only to a connected host whose agent has deploy access. A read-only host, or one whose access is unknown, is refused with `403`, and a disconnected one with `503`, with nothing sent. The agent's answer decides in the end.
+- A Dill-managed container gets only `POST …/stop?host=<id>&emergency=true`; start, restart and a plain stop are `409`. A change whose result Brine can't confirm is `202` with `"status":"unknown"`. Check the host before retrying; Brine never retries it.
+- Registry credentials are never sent to a paired host. Changes are recorded in the audit log with the host and object, as on the pages.
+
 For local stacks, deleting a stack accepts `{"remove_containers": true}` to run `dill down` first; an omitted or empty body does not remove containers. **Teardown** requires `{"confirm":"exact-stack-name"}` matching the URL's stack name. Missing or mismatched confirmation returns `409` without starting Dill. Brine does not support force-removing shared images. Invalid bodies (including unknown or duplicate keys) return `400` without changing the stack.
 
 ## Development
