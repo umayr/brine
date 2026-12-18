@@ -52,10 +52,14 @@ service HostService {
 
   // UploadProject stores a project on the host as a snapshot. Needs deploy.
   rpc UploadProject(stream UploadProjectRequest) returns (UploadProjectResponse);
-  // Plan changes nothing. Needs read.
+  // Plan changes nothing on the engine, but it evaluates the project on the
+  // host, and Pkl can read files and the network. Needs deploy.
   rpc Plan(PlanRequest) returns (PlanResponse);
   // Apply runs a plan. Needs deploy. Brine never repeats it by itself.
   rpc Apply(ApplyRequest) returns (stream ApplyResponse);
+  // Cancel stops a running Apply by request ID. Closing the Apply stream never
+  // does, because a lost connection looks the same. Needs deploy.
+  rpc Cancel(CancelRequest) returns (CancelResponse);
   // Status looks up a request by ID, also after the agent restarted. Needs read.
   rpc Status(StatusRequest) returns (StatusResponse);
   // Fence makes sure a request ID Dill has not seen can never run. Needs deploy.
@@ -63,6 +67,10 @@ service HostService {
   // Acknowledge records that someone inspected the target after an unknown
   // outcome, which unblocks the stack. Needs deploy.
   rpc Acknowledge(AcknowledgeRequest) returns (AcknowledgeResponse);
+
+  // Snapshots are never removed automatically.
+  rpc ListSnapshots(ListSnapshotsRequest) returns (ListSnapshotsResponse);
+  rpc RemoveSnapshot(RemoveSnapshotRequest) returns (RemoveSnapshotResponse);
 
   // Secret files, for stacks that declare them. All need deploy, because they
   // evaluate recipes and reveal what is stored on the host.
@@ -402,9 +410,13 @@ message UploadEnd {
 
 // The chunks are a tar archive of the project, with paths relative to its root.
 // The agent unpacks it into a new folder of its own that only root can read,
-// and never writes outside that folder. It refuses an archive with an absolute
-// or parent path, a link, a device or any entry that is not a regular file or
-// folder (INVALID_ARGUMENT). File modes are kept and every file belongs to root.
+// through os.Root, so nothing is written outside that folder, not even through a
+// link in the archive. It refuses an archive with an absolute or parent path, a
+// hard link, a device or any entry that is not a regular file, folder or
+// symbolic link (INVALID_ARGUMENT). A symbolic link must be relative, and after
+// unpacking every link is resolved: the upload is refused if one points outside
+// the snapshot, at something missing, or in a loop. File modes are kept and
+// every file belongs to root.
 //
 // The folder has the same path inside the agent's container as on the host, so a
 // relative bind mount in the recipe is the same path for the engine. Brine never
@@ -737,4 +749,51 @@ message RemoveSecretResponse {
   // a refusal.
   bool removed = 1;
   Refusal refusal = 2;
+}
+
+// ---- Snapshots and cancelling ----
+
+message ListSnapshotsRequest {
+  // stack limits the list to the snapshots uploaded for it.
+  string stack = 1;
+}
+
+message ListSnapshotsResponse {
+  repeated Snapshot snapshots = 1;
+}
+
+message Snapshot {
+  string snapshot_id = 1;
+  string stack = 2;
+  string digest = 3;
+  uint32 file_count = 4;
+  uint64 size_bytes = 5;
+  google.protobuf.Timestamp uploaded_at = 6;
+  // current is whether the stack's last deploy that changed anything used it.
+  // Dill's record is what decides, not the agent's memory of uploads.
+  bool current = 7;
+  // in_use_by lists the request IDs of running Applies that use it.
+  repeated string in_use_by = 8;
+}
+
+// RemoveSnapshotRequest removes one snapshot. The agent refuses a current one
+// and one a running request uses with BUSY, and never removes any by itself.
+message RemoveSnapshotRequest {
+  string snapshot_id = 1;
+}
+
+message RemoveSnapshotResponse {}
+
+// CancelRequest asks the agent to cancel a running Apply with Dill's cancel
+// rules: before the first change nothing is changed; after it nothing is rolled
+// back and the outcome is cancelled or unknown.
+message CancelRequest {
+  string request_id = 1;
+}
+
+// CancelResponse is the record as Status gives it after the cancel was asked
+// for, which may still be running, or a refusal "not_found" for a request that
+// is not running on this agent.
+message CancelResponse {
+  RecordAnswer answer = 1;
 }
