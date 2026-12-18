@@ -1,0 +1,644 @@
+package agenthost
+
+import (
+	"archive/tar"
+	"bytes"
+	"context"
+	"crypto/sha256"
+	"errors"
+	"io"
+	"os"
+	"path/filepath"
+	"strings"
+	"sync"
+	"sync/atomic"
+	"testing"
+	"time"
+
+	"github.com/umayr/dill/host"
+
+	"github.com/umayr/brine/internal/agentapi"
+)
+
+// fakeDeployer stands in for Dill's host package. Apply starts, then waits for
+// release or for its context to end.
+type fakeDeployer struct {
+	mu        sync.Mutex
+	info      host.Info
+	infoErr   error
+	planErr   error
+	requests  []host.Request
+	results   map[string]host.Result
+	started   chan string
+	release   chan host.Result
+	cancelled atomic.Bool
+	refuse    error // Apply refuses with this before it records anything
+}
+
+func newFakeDeployer() *fakeDeployer {
+	return &fakeDeployer{
+		info:    host.Info{API: host.APIVersion, Engine: host.Docker, EngineID: "docker:ENGINE-ONE", Actions: []host.Action{host.Up}},
+		results: map[string]host.Result{}, started: make(chan string, 8), release: make(chan host.Result, 1),
+	}
+}
+
+func (f *fakeDeployer) Info(context.Context) (host.Info, error) { return f.info, f.infoErr }
+
+func (f *fakeDeployer) Plan(_ context.Context, r host.Request) (host.Plan, error) {
+	f.mu.Lock()
+	f.requests = append(f.requests, r)
+	f.mu.Unlock()
+	if f.planErr != nil {
+		return host.Plan{}, f.planErr
+	}
+	return host.Plan{Stack: r.Stack, Action: r.Action, Digest: "digest-1"}, nil
+}
+
+func (f *fakeDeployer) Apply(ctx context.Context, r host.ApplyRequest, events func(host.Event)) (host.Result, error) {
+	if f.refuse != nil {
+		return host.Result{}, f.refuse
+	}
+	f.mu.Lock()
+	f.requests = append(f.requests, r.Request)
+	f.results[r.RequestID] = host.Result{RequestID: r.RequestID, Stack: r.Request.Stack, Outcome: host.OutcomeRunning}
+	f.mu.Unlock()
+	events(host.Event{Seq: 1, RequestID: r.RequestID, Kind: host.EventOperationStarted, Time: time.Now()})
+	f.started <- r.RequestID
+	var result host.Result
+	select {
+	case result = <-f.release:
+	case <-ctx.Done():
+		f.cancelled.Store(true)
+		result = host.Result{Outcome: host.OutcomeCancelled, Reason: host.ReasonCancelled}
+	}
+	result.RequestID, result.Stack, result.Action = r.RequestID, r.Request.Stack, r.Request.Action
+	f.mu.Lock()
+	f.results[r.RequestID] = result
+	f.mu.Unlock()
+	if result.Outcome != host.OutcomeSucceeded {
+		return result, &host.Error{Reason: result.Reason}
+	}
+	return result, nil
+}
+
+func (f *fakeDeployer) record(id string) (host.Result, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if r, ok := f.results[id]; ok {
+		return r, nil
+	}
+	return host.Result{}, &host.Error{Reason: host.ReasonNotFound}
+}
+
+func (f *fakeDeployer) Status(_ context.Context, id string) (host.Result, error) { return f.record(id) }
+func (f *fakeDeployer) Fence(_ context.Context, id string) (host.Result, error) {
+	if r, err := f.record(id); err == nil {
+		return r, nil
+	}
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.results[id] = host.Result{RequestID: id, Outcome: host.OutcomeDeclined, Reason: host.ReasonFenced}
+	return f.results[id], nil
+}
+func (f *fakeDeployer) Acknowledge(_ context.Context, id string) (host.Result, error) {
+	return host.Result{}, &host.Error{Reason: host.ReasonInvalidRequest}
+}
+func (f *fakeDeployer) SecretRequirements(context.Context, string, host.Recipe) ([]host.SecretGrant, error) {
+	return []host.SecretGrant{{Name: "token", Mode: 0o400}}, nil
+}
+func (f *fakeDeployer) SecretStatus(_ context.Context, _ string, g []host.SecretGrant) ([]host.SecretState, error) {
+	return []host.SecretState{{SecretGrant: g[0], Status: host.SecretMissing}}, nil
+}
+func (f *fakeDeployer) WriteSecret(context.Context, string, host.SecretGrant, []byte) error {
+	return &host.Error{Reason: host.ReasonStackBusy}
+}
+func (f *fakeDeployer) RemoveSecret(context.Context, string, string) (bool, error) { return true, nil }
+
+// deploying connects a Service that can deploy with fake in a new folder.
+func deploying(t *testing.T) (agentapi.HostServiceClient, *fakeDeployer, *Service, string) {
+	t.Helper()
+	c, _, service := connect(t)
+	fake, dir := newFakeDeployer(), t.TempDir()
+	service.EnableDeploy(&Deploying{Deployer: fake, Snapshots: dir})
+	return c, fake, service, dir
+}
+
+// archive makes a tar of the files, in order. A name ending in / is a folder, a
+// value starting with "->" a symbolic link.
+func archive(t *testing.T, entries ...[2]string) []byte {
+	t.Helper()
+	var out bytes.Buffer
+	w := tar.NewWriter(&out)
+	for _, e := range entries {
+		h := &tar.Header{Name: e[0], Mode: 0o644, Typeflag: tar.TypeReg, Size: int64(len(e[1]))}
+		switch {
+		case strings.HasSuffix(e[0], "/"):
+			h.Typeflag, h.Mode, h.Size = tar.TypeDir, 0o755, 0
+		case strings.HasPrefix(e[1], "->"):
+			h.Typeflag, h.Linkname, h.Size = tar.TypeSymlink, strings.TrimPrefix(e[1], "->"), 0
+		case strings.HasPrefix(e[1], "hard:"):
+			h.Typeflag, h.Linkname, h.Size = tar.TypeLink, strings.TrimPrefix(e[1], "hard:"), 0
+		case e[1] == "device":
+			h.Typeflag, h.Size = tar.TypeChar, 0
+		}
+		if err := w.WriteHeader(h); err != nil {
+			t.Fatal(err)
+		}
+		if h.Typeflag == tar.TypeReg {
+			if _, err := w.Write([]byte(e[1])); err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
+	if err := w.Close(); err != nil {
+		t.Fatal(err)
+	}
+	return out.Bytes()
+}
+
+// uploadSummed sends a project in chunks, then the digest of what it sent.
+func uploadSummed(t *testing.T, c agentapi.HostServiceClient, stack string, data []byte) (*agentapi.UploadProjectResponse, error) {
+	t.Helper()
+	sum := sha256.Sum256(data)
+	stream, err := c.UploadProject(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	send := func(m *agentapi.UploadProjectRequest) {
+		if err := stream.Send(m); err != nil && !errors.Is(err, io.EOF) {
+			t.Fatal(err)
+		}
+	}
+	send(&agentapi.UploadProjectRequest{Part: &agentapi.UploadProjectRequest_Begin{Begin: &agentapi.UploadBegin{Stack: stack}}})
+	for rest := data; len(rest) > 0; {
+		n := min(len(rest), 700)
+		send(&agentapi.UploadProjectRequest{Part: &agentapi.UploadProjectRequest_Chunk{Chunk: rest[:n]}})
+		rest = rest[n:]
+	}
+	send(&agentapi.UploadProjectRequest{Part: &agentapi.UploadProjectRequest_End{End: &agentapi.UploadEnd{Sha256: sum[:]}}})
+	return stream.CloseAndRecv()
+}
+
+func TestDescribeSaysDeployOnlyOnceDillIsOpen(t *testing.T) {
+	c, _, service := connect(t)
+	described, err := c.Describe(t.Context(), &agentapi.DescribeRequest{})
+	if err != nil || described.GetDeploy() != nil {
+		t.Fatalf("before: %v %v", described, err)
+	}
+	for _, f := range described.GetFeatures() {
+		if f == agentapi.Feature_FEATURE_DEPLOY {
+			t.Fatal("deploy listed before Dill opened")
+		}
+	}
+	_, err = c.Status(t.Context(), &agentapi.StatusRequest{RequestId: "x"})
+	wantReason(t, err, agentapi.ReasonEngineUnavailable)
+
+	fake := newFakeDeployer()
+	service.EnableDeploy(&Deploying{Deployer: fake, Snapshots: t.TempDir()})
+	described, err = c.Describe(t.Context(), &agentapi.DescribeRequest{})
+	if err != nil || described.GetDeploy().GetApi() != host.APIVersion || len(described.GetDeploy().GetActions()) != 1 || described.GetEngine().GetId() != "docker:ENGINE-ONE" {
+		t.Fatalf("after: %v %v", described, err)
+	}
+	listed := false
+	for _, f := range described.GetFeatures() {
+		listed = listed || f == agentapi.Feature_FEATURE_DEPLOY
+	}
+	if !listed {
+		t.Fatal("deploy not listed")
+	}
+
+	// A read-only agent offers nothing to deploy with, whatever opened.
+	service.Access = func() agentapi.Access { return agentapi.Access_ACCESS_READ_ONLY }
+	described, err = c.Describe(t.Context(), &agentapi.DescribeRequest{})
+	if err != nil || described.GetDeploy() != nil {
+		t.Fatalf("read-only: %v %v", described, err)
+	}
+	// Dill failing to answer is no deploy, and not an error of Describe.
+	service.Access = func() agentapi.Access { return agentapi.Access_ACCESS_DEPLOY }
+	fake.infoErr = &host.Error{Reason: host.ReasonEngineUnavailable}
+	described, err = c.Describe(t.Context(), &agentapi.DescribeRequest{})
+	if err != nil || described.GetDeploy() != nil {
+		t.Fatalf("Dill down: %v %v", described, err)
+	}
+}
+
+func TestOurEngineIDIsDills(t *testing.T) {
+	for _, c := range []struct {
+		kind      host.EngineKind
+		agentKind agentapi.EngineKind
+		daemon    string
+		root      string
+		uid       uint32
+	}{
+		{host.Docker, agentapi.EngineKind_ENGINE_KIND_DOCKER, "ABCD:EFGH", "", 0},
+		{host.Podman, agentapi.EngineKind_ENGINE_KIND_PODMAN, "", "/var/lib/containers/storage", 0},
+		{host.Podman, agentapi.EngineKind_ENGINE_KIND_PODMAN, "", "/home/a/.local/share/containers/storage", 1000},
+	} {
+		want, err := host.EngineIdentity(c.kind, c.daemon, c.root, c.uid)
+		if err != nil || engineIdentity(c.agentKind, c.daemon, c.root, c.uid) != want {
+			t.Errorf("%s: %q, want %q (%v)", c.kind, engineIdentity(c.agentKind, c.daemon, c.root, c.uid), want, err)
+		}
+	}
+}
+
+func TestRefusalsAreValuesAndOtherFailuresAreErrors(t *testing.T) {
+	c, fake, _, dir := deploying(t)
+	good := mustUpload(t, c, "app", archive(t, [2]string{"main.pkl", "x"}))
+	request := func() *agentapi.PlanRequest {
+		return &agentapi.PlanRequest{Request: &agentapi.DeployRequest{
+			Action: agentapi.DeployAction_DEPLOY_ACTION_UP, Stack: "app",
+			Recipe: &agentapi.DeployRecipe{SnapshotId: good, Entrypoint: "main.pkl", Variables: map[string]string{"A": "b"}},
+		}}
+	}
+	planned, err := c.Plan(t.Context(), request())
+	if err != nil || planned.GetPlan().GetDigest() != "digest-1" {
+		t.Fatalf("plan: %v %v", planned, err)
+	}
+	if got := fake.requests[0].Recipe.Root; got != filepath.Join(dir, "app", good) || fake.requests[0].Recipe.Variables["A"] != "b" {
+		t.Errorf("root %q", got)
+	}
+
+	fake.planErr = &host.Error{Reason: host.ReasonEvaluationFailed, Detail: "line 3", Diagnostics: []host.Diagnostic{{File: "main.pkl", Line: 3, Message: "bad"}}}
+	planned, err = c.Plan(t.Context(), request())
+	if err != nil || planned.GetRefusal().GetReason() != "evaluation_failed" || planned.GetRefusal().GetDiagnostics()[0].GetLine() != 3 {
+		t.Fatalf("refusal: %v %v", planned, err)
+	}
+	// Something that is not Dill's answer is a failed call, never an answer.
+	fake.planErr = errors.New("disk on fire")
+	_, err = c.Plan(t.Context(), request())
+	wantReason(t, err, agentapi.ReasonInternal)
+
+	// A snapshot of another stack, or none, or an unknown action.
+	bad := request()
+	bad.Request.Stack = "other"
+	_, err = c.Plan(t.Context(), bad)
+	wantReason(t, err, agentapi.ReasonNotFound)
+	bad = request()
+	bad.Request.Recipe.SnapshotId = strings.Repeat("0", 32)
+	_, err = c.Plan(t.Context(), bad)
+	wantReason(t, err, agentapi.ReasonNotFound)
+	bad = request()
+	bad.Request.Recipe.SnapshotId = "../../etc"
+	_, err = c.Plan(t.Context(), bad)
+	wantReason(t, err, agentapi.ReasonInvalidArgument)
+	bad = request()
+	bad.Request.Action = agentapi.DeployAction_DEPLOY_ACTION_UNSPECIFIED
+	_, err = c.Plan(t.Context(), bad)
+	wantReason(t, err, agentapi.ReasonInvalidArgument)
+}
+
+func mustUpload(t *testing.T, c agentapi.HostServiceClient, stack string, data []byte) string {
+	t.Helper()
+	response, err := uploadSummed(t, c, stack, data)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return response.GetSnapshotId()
+}
+
+func applyRequest(snapshot, id string) *agentapi.ApplyRequest {
+	return &agentapi.ApplyRequest{RequestId: id, Digest: "digest-1", Request: &agentapi.DeployRequest{
+		Action: agentapi.DeployAction_DEPLOY_ACTION_UP, Stack: "app",
+		Recipe: &agentapi.DeployRecipe{SnapshotId: snapshot, Entrypoint: "main.pkl"},
+	}}
+}
+
+const requestID = "0123456789abcdef0123456789abcdef"
+
+func TestDroppedApplyStreamDoesNotCancelAndCancelDoes(t *testing.T) {
+	c, fake, _, _ := deploying(t)
+	snapshot := mustUpload(t, c, "app", archive(t, [2]string{"main.pkl", "x"}))
+
+	ctx, drop := context.WithCancel(t.Context())
+	stream, err := c.Apply(ctx, applyRequest(snapshot, requestID))
+	if err != nil {
+		t.Fatal(err)
+	}
+	first, err := stream.Recv()
+	if err != nil || first.GetEvent().GetKind() != "operation_started" {
+		t.Fatalf("first: %v %v", first, err)
+	}
+	<-fake.started
+	drop()
+	time.Sleep(300 * time.Millisecond)
+	if fake.cancelled.Load() {
+		t.Fatal("closing the stream cancelled the operation")
+	}
+	status, err := c.Status(t.Context(), &agentapi.StatusRequest{RequestId: requestID})
+	if err != nil || status.GetAnswer().GetResult().GetOutcome() != "running" {
+		t.Fatalf("status after the drop: %v %v", status, err)
+	}
+	// The same request ID does not start a second run while one is going.
+	again, err := c.Apply(t.Context(), applyRequest(snapshot, requestID))
+	if err == nil {
+		_, err = again.Recv()
+	}
+	wantReason(t, err, agentapi.ReasonBusy)
+
+	cancelled, err := c.Cancel(t.Context(), &agentapi.CancelRequest{RequestId: requestID})
+	if err != nil || cancelled.GetAnswer().GetResult().GetOutcome() != "cancelled" || !fake.cancelled.Load() {
+		t.Fatalf("cancel: %v %v", cancelled, err)
+	}
+	gone, err := c.Cancel(t.Context(), &agentapi.CancelRequest{RequestId: requestID})
+	if err != nil || gone.GetAnswer().GetRefusal().GetReason() != "not_found" {
+		t.Fatalf("cancel again: %v %v", gone, err)
+	}
+}
+
+func TestApplyStreamsEventsThenTheResult(t *testing.T) {
+	c, fake, _, _ := deploying(t)
+	snapshot := mustUpload(t, c, "app", archive(t, [2]string{"main.pkl", "x"}))
+	stream, err := c.Apply(t.Context(), applyRequest(snapshot, requestID))
+	if err != nil {
+		t.Fatal(err)
+	}
+	<-fake.started
+	fake.release <- host.Result{Outcome: host.OutcomeSucceeded, Resources: []host.ResourceResult{
+		{Resource: host.Resource{Kind: host.Container, Name: "app-web"}, Verb: host.VerbCreate, State: host.ResourceDone},
+	}}
+	var kinds []string
+	for {
+		m, err := stream.Recv()
+		if errors.Is(err, io.EOF) {
+			break
+		}
+		if err != nil {
+			t.Fatal(err)
+		}
+		switch {
+		case m.GetEvent() != nil:
+			kinds = append(kinds, "event")
+		case m.GetResult() != nil:
+			kinds = append(kinds, m.GetResult().GetOutcome())
+		default:
+			t.Fatalf("unexpected %v", m)
+		}
+	}
+	if strings.Join(kinds, ",") != "event,succeeded" {
+		t.Fatalf("stream: %v", kinds)
+	}
+}
+
+// A request Dill refuses before it recorded anything is a refusal, not a result.
+func TestApplyRefusedBeforeItWasRecorded(t *testing.T) {
+	c, fake, _, _ := deploying(t)
+	fake.refuse = &host.Error{Reason: host.ReasonInvalidRequest, Detail: "RequestID is 32 lowercase hexadecimal characters"}
+	stream, err := c.Apply(t.Context(), &agentapi.ApplyRequest{RequestId: "bad", Request: &agentapi.DeployRequest{Action: agentapi.DeployAction_DEPLOY_ACTION_STOP, Stack: "app"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	m, err := stream.Recv()
+	if err != nil || m.GetRefusal().GetReason() != "invalid_request" {
+		t.Fatalf("refusal: %v %v", m, err)
+	}
+	if _, err := stream.Recv(); !errors.Is(err, io.EOF) {
+		t.Fatalf("after the refusal: %v", err)
+	}
+}
+
+func TestFenceAndAcknowledgeKeepDillsAnswers(t *testing.T) {
+	c, _, _, _ := deploying(t)
+	fenced, err := c.Fence(t.Context(), &agentapi.FenceRequest{RequestId: requestID})
+	if err != nil || fenced.GetAnswer().GetResult().GetOutcome() != "declined" || fenced.GetAnswer().GetResult().GetReason() != "fenced" {
+		t.Fatalf("fence: %v %v", fenced, err)
+	}
+	acknowledged, err := c.Acknowledge(t.Context(), &agentapi.AcknowledgeRequest{RequestId: requestID})
+	if err != nil || acknowledged.GetAnswer().GetRefusal().GetReason() != "invalid_request" {
+		t.Fatalf("acknowledge: %v %v", acknowledged, err)
+	}
+	missing, err := c.Status(t.Context(), &agentapi.StatusRequest{RequestId: strings.Repeat("a", 32)})
+	if err != nil || missing.GetAnswer().GetRefusal().GetReason() != "not_found" {
+		t.Fatalf("status: %v %v", missing, err)
+	}
+}
+
+func TestSecretCallsKeepDillsAnswers(t *testing.T) {
+	c, _, _, _ := deploying(t)
+	snapshot := mustUpload(t, c, "app", archive(t, [2]string{"main.pkl", "x"}))
+	needs, err := c.SecretRequirements(t.Context(), &agentapi.SecretRequirementsRequest{Stack: "app", Recipe: &agentapi.DeployRecipe{SnapshotId: snapshot, Entrypoint: "main.pkl"}})
+	if err != nil || needs.GetGrants().GetItems()[0].GetName() != "token" {
+		t.Fatalf("requirements: %v %v", needs, err)
+	}
+	states, err := c.SecretStatus(t.Context(), &agentapi.SecretStatusRequest{Stack: "app", Grants: needs.GetGrants().GetItems()})
+	if err != nil || states.GetStates().GetItems()[0].GetStatus() != "missing" {
+		t.Fatalf("status: %v %v", states, err)
+	}
+	written, err := c.WriteSecret(t.Context(), &agentapi.WriteSecretRequest{Stack: "app", Grant: needs.GetGrants().GetItems()[0], Value: []byte("synthetic")})
+	if err != nil || written.GetRefusal().GetReason() != "stack_busy" {
+		t.Fatalf("write: %v %v", written, err)
+	}
+	removed, err := c.RemoveSecret(t.Context(), &agentapi.RemoveSecretRequest{Stack: "app", Name: "token"})
+	if err != nil || !removed.GetRemoved() || removed.GetRefusal() != nil {
+		t.Fatalf("remove: %v %v", removed, err)
+	}
+}
+
+func TestSnapshotsAreKeptWhileTheyAreUsed(t *testing.T) {
+	c, fake, _, dir := deploying(t)
+	one := mustUpload(t, c, "app", archive(t, [2]string{"main.pkl", "one"}))
+	again := mustUpload(t, c, "app", archive(t, [2]string{"main.pkl", "one"}))
+	two := mustUpload(t, c, "app", archive(t, [2]string{"main.pkl", "two"}))
+	if one != again || one == two {
+		t.Fatalf("ids %s %s %s", one, again, two)
+	}
+	// The same bytes under another stack are another snapshot.
+	if other := mustUpload(t, c, "web", archive(t, [2]string{"main.pkl", "one"})); other == one {
+		t.Fatal("snapshots of two stacks share an ID")
+	}
+	listed, err := c.ListSnapshots(t.Context(), &agentapi.ListSnapshotsRequest{Stack: "app"})
+	if err != nil || len(listed.GetSnapshots()) != 2 {
+		t.Fatalf("list: %v %v", listed, err)
+	}
+	for _, s := range listed.GetSnapshots() {
+		if s.GetCurrent() || len(s.GetInUseBy()) != 0 {
+			t.Fatalf("nothing deployed yet: %v", s)
+		}
+	}
+
+	// A running request uses its snapshot: it cannot be removed.
+	stream, err := c.Apply(t.Context(), applyRequest(one, requestID))
+	if err != nil {
+		t.Fatal(err)
+	}
+	<-fake.started
+	listed, _ = c.ListSnapshots(t.Context(), &agentapi.ListSnapshotsRequest{Stack: "app"})
+	for _, s := range listed.GetSnapshots() {
+		if (s.GetSnapshotId() == one) != (len(s.GetInUseBy()) == 1) {
+			t.Fatalf("in use: %v", s)
+		}
+	}
+	_, err = c.RemoveSnapshot(t.Context(), &agentapi.RemoveSnapshotRequest{SnapshotId: one})
+	wantReason(t, err, agentapi.ReasonBusy)
+
+	// It changed something, so it is the stack's current one.
+	fake.release <- host.Result{Outcome: host.OutcomeSucceeded, Resources: []host.ResourceResult{
+		{Resource: host.Resource{Kind: host.Container, Name: "app-web"}, Verb: host.VerbCreate, State: host.ResourceDone},
+	}}
+	for {
+		if _, err := stream.Recv(); err != nil {
+			break
+		}
+	}
+	listed, _ = c.ListSnapshots(t.Context(), &agentapi.ListSnapshotsRequest{Stack: "app"})
+	for _, s := range listed.GetSnapshots() {
+		if s.GetCurrent() != (s.GetSnapshotId() == one) || len(s.GetInUseBy()) != 0 {
+			t.Fatalf("current: %v", s)
+		}
+	}
+	_, err = c.RemoveSnapshot(t.Context(), &agentapi.RemoveSnapshotRequest{SnapshotId: one})
+	wantReason(t, err, agentapi.ReasonBusy)
+
+	// A request that changed nothing leaves the current snapshot alone.
+	second := "fedcba9876543210fedcba9876543210"
+	stream, err = c.Apply(t.Context(), applyRequest(two, second))
+	if err != nil {
+		t.Fatal(err)
+	}
+	<-fake.started
+	fake.release <- host.Result{Outcome: host.OutcomeSucceeded, Resources: []host.ResourceResult{
+		{Resource: host.Resource{Kind: host.Container, Name: "app-web"}, Verb: host.VerbNone, State: host.ResourceDone},
+	}}
+	for {
+		if _, err := stream.Recv(); err != nil {
+			break
+		}
+	}
+	if _, err := c.RemoveSnapshot(t.Context(), &agentapi.RemoveSnapshotRequest{SnapshotId: two}); err != nil {
+		t.Fatalf("removing an unused snapshot: %v", err)
+	}
+	if _, err := os.Stat(filepath.Join(dir, "app", two)); !os.IsNotExist(err) {
+		t.Errorf("the folder is still there: %v", err)
+	}
+	_, err = c.RemoveSnapshot(t.Context(), &agentapi.RemoveSnapshotRequest{SnapshotId: two})
+	wantReason(t, err, agentapi.ReasonNotFound)
+	_, err = c.Plan(t.Context(), &agentapi.PlanRequest{Request: applyRequest(two, "").GetRequest()})
+	wantReason(t, err, agentapi.ReasonNotFound)
+}
+
+func TestUploadRefusesWhatDoesNotMatch(t *testing.T) {
+	c, _, _, dir := deploying(t)
+	data := archive(t, [2]string{"main.pkl", "x"})
+	// No digest, a wrong digest and a bad stack.
+	stream, _ := c.UploadProject(t.Context())
+	_ = stream.Send(&agentapi.UploadProjectRequest{Part: &agentapi.UploadProjectRequest_Begin{Begin: &agentapi.UploadBegin{Stack: "app"}}})
+	_ = stream.Send(&agentapi.UploadProjectRequest{Part: &agentapi.UploadProjectRequest_Chunk{Chunk: data}})
+	_, err := stream.CloseAndRecv()
+	wantReason(t, err, agentapi.ReasonInvalidArgument)
+
+	stream, _ = c.UploadProject(t.Context())
+	_ = stream.Send(&agentapi.UploadProjectRequest{Part: &agentapi.UploadProjectRequest_Begin{Begin: &agentapi.UploadBegin{Stack: "app"}}})
+	_ = stream.Send(&agentapi.UploadProjectRequest{Part: &agentapi.UploadProjectRequest_Chunk{Chunk: data}})
+	_ = stream.Send(&agentapi.UploadProjectRequest{Part: &agentapi.UploadProjectRequest_End{End: &agentapi.UploadEnd{Sha256: make([]byte, 32)}}})
+	_, err = stream.CloseAndRecv()
+	wantReason(t, err, agentapi.ReasonInvalidArgument)
+
+	for _, stack := range []string{"", "../x", "a/b", "A"} {
+		_, err = uploadSummed(t, c, stack, data)
+		wantReason(t, err, agentapi.ReasonInvalidArgument)
+	}
+	entries, _ := os.ReadDir(dir)
+	for _, e := range entries {
+		if e.Name() != ".incoming" {
+			t.Errorf("a refused upload left %s", e.Name())
+		}
+	}
+	left, _ := os.ReadDir(filepath.Join(dir, ".incoming"))
+	if len(left) != 0 {
+		t.Errorf("a refused upload left %d files in the staging folder", len(left))
+	}
+}
+
+func TestUnpack(t *testing.T) {
+	outside := t.TempDir()
+	if err := os.WriteFile(filepath.Join(outside, "secret"), []byte("outside"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	refused := map[string][][2]string{
+		"parent path":            {{"../x", "y"}},
+		"deep parent path":       {{"a/../../x", "y"}},
+		"absolute path":          {{"/etc/x", "y"}},
+		"hard link":              {{"a", "x"}, {"b", "hard:a"}},
+		"device":                 {{"d", "device"}},
+		"absolute link":          {{"l", "->/etc/passwd"}},
+		"link out":               {{"l", "->../x"}},
+		"link out through dir":   {{"d/", ""}, {"d/l", "->../../x"}},
+		"link to a folder above": {{"l", "->.."}},
+		"chained out":            {{"a", "->b"}, {"b", "->../x"}},
+		"link to nothing":        {{"l", "->missing"}},
+		"loop":                   {{"a", "->b"}, {"b", "->a"}},
+		"self":                   {{"a", "->a"}},
+		"empty link":             {{"l", "->"}},
+		"twice":                  {{"a", "1"}, {"a", "2"}},
+	}
+	for name, entries := range refused {
+		dest := t.TempDir()
+		_, _, err := unpack(bytes.NewReader(archive(t, entries...)), dest)
+		if agentapi.ReasonOf(err) != agentapi.ReasonInvalidArgument {
+			t.Errorf("%s: %v", name, err)
+		}
+	}
+	// A link pointing out, and a file written through it, must not reach outside.
+	dest := t.TempDir()
+	link := outside
+	_, _, err := unpack(bytes.NewReader(archive(t, [2]string{"l", "->" + link}, [2]string{"l/secret", "changed"})), dest)
+	if agentapi.ReasonOf(err) != agentapi.ReasonInvalidArgument {
+		t.Errorf("absolute link and a write through it: %v", err)
+	}
+	// A relative way out, then a write through it.
+	dest = filepath.Join(t.TempDir(), "x", "y")
+	if err := os.MkdirAll(dest, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	_, _, err = unpack(bytes.NewReader(archive(t, [2]string{"l", "->../.."}, [2]string{"l/escaped", "changed"})), dest)
+	if agentapi.ReasonOf(err) != agentapi.ReasonInvalidArgument {
+		t.Errorf("a write through a link out: %v", err)
+	}
+	for _, path := range []string{filepath.Join(outside, "secret"), filepath.Join(filepath.Dir(filepath.Dir(dest)), "escaped"), filepath.Join(filepath.Dir(dest), "escaped")} {
+		if data, err := os.ReadFile(path); err == nil && string(data) == "changed" {
+			t.Errorf("%s was written through a link", path)
+		}
+	}
+
+	// What is fine: files, folders, links that stay inside, in any order.
+	dest = t.TempDir()
+	files, size, err := unpack(bytes.NewReader(archive(t,
+		[2]string{"./", ""}, [2]string{"app/", ""}, [2]string{"app/main.pkl", "main"},
+		[2]string{"current", "->app"}, [2]string{"app/up", "->../current/main.pkl"}, [2]string{"deep/er/file", "x"},
+		[2]string{"dir-link", "->deep/er"},
+	)), dest)
+	if err != nil || files != 2 || size != 5 {
+		t.Fatalf("unpack: %d %d %v", files, size, err)
+	}
+	if data, err := os.ReadFile(filepath.Join(dest, "dir-link", "file")); err != nil || string(data) != "x" {
+		t.Errorf("link: %q %v", data, err)
+	}
+	if info, err := os.Lstat(filepath.Join(dest, "app", "main.pkl")); err != nil || info.Mode().Perm() != 0o644 {
+		t.Errorf("mode: %v %v", info, err)
+	}
+}
+
+func TestKeepOpenRetriesUntilItOpens(t *testing.T) {
+	old := openRetry
+	openRetry = 5 * time.Millisecond
+	defer func() { openRetry = old }()
+	c, _, service := connect(t)
+	var tries atomic.Int32
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		KeepOpen(t.Context(), service, func(context.Context) (*Deploying, error) {
+			if tries.Add(1) < 3 {
+				return nil, &host.Error{Reason: host.ReasonEngineUnavailable}
+			}
+			return &Deploying{Deployer: newFakeDeployer(), Snapshots: t.TempDir()}, nil
+		}, t.Logf)
+	}()
+	<-done
+	if tries.Load() != 3 {
+		t.Fatalf("%d tries", tries.Load())
+	}
+	described, err := c.Describe(t.Context(), &agentapi.DescribeRequest{})
+	if err != nil || described.GetDeploy() == nil {
+		t.Fatalf("after open: %v %v", described, err)
+	}
+}

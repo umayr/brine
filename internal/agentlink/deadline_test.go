@@ -69,3 +69,36 @@ func TestACallThatFailsPastItsDeadlineSaysSo(t *testing.T) {
 		t.Errorf("read-only past the deadline: %v", err)
 	}
 }
+
+// A read-only host refuses every deploying call before the service sees it,
+// Plan included: it evaluates a project, and Pkl can read files and the network.
+func TestReadOnlyHostRefusesDeployingCalls(t *testing.T) {
+	a := &Agent{logf: func(string, ...any) {}}
+	a.access.Store(int32(agentapi.Access_ACCESS_READ_ONLY))
+	reached := false
+	for _, method := range []string{
+		agentapi.HostService_Plan_FullMethodName, agentapi.HostService_Apply_FullMethodName,
+		agentapi.HostService_UploadProject_FullMethodName, agentapi.HostService_Cancel_FullMethodName,
+		agentapi.HostService_Fence_FullMethodName, agentapi.HostService_Acknowledge_FullMethodName,
+		agentapi.HostService_RemoveSnapshot_FullMethodName, agentapi.HostService_SecretRequirements_FullMethodName,
+		agentapi.HostService_SecretStatus_FullMethodName, agentapi.HostService_WriteSecret_FullMethodName,
+		agentapi.HostService_RemoveSecret_FullMethodName,
+	} {
+		_, err := a.guardUnary(t.Context(), nil, &grpc.UnaryServerInfo{FullMethod: method}, func(context.Context, any) (any, error) { reached = true; return nil, nil })
+		if agentapi.ReasonOf(err) != agentapi.ReasonAccessDenied {
+			t.Errorf("%s: %v", method, err)
+		}
+		err = a.guardStream(nil, deadlineStream{ctx: t.Context()}, &grpc.StreamServerInfo{FullMethod: method}, func(any, grpc.ServerStream) error { reached = true; return nil })
+		if agentapi.ReasonOf(err) != agentapi.ReasonAccessDenied {
+			t.Errorf("stream %s: %v", method, err)
+		}
+	}
+	if reached {
+		t.Error("a refused call reached its handler")
+	}
+	for _, method := range []string{agentapi.HostService_Status_FullMethodName, agentapi.HostService_ListSnapshots_FullMethodName} {
+		if _, err := a.guardUnary(t.Context(), nil, &grpc.UnaryServerInfo{FullMethod: method}, func(context.Context, any) (any, error) { return nil, nil }); err != nil {
+			t.Errorf("%s: %v", method, err)
+		}
+	}
+}

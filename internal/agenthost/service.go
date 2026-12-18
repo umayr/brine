@@ -69,6 +69,7 @@ type Service struct {
 	logStreams, metricStreams, pulls counter
 	changing                         sync.Map // container ID while a change runs
 	metrics                          metricsHub
+	deploying                        deployState
 }
 
 // counter limits how many of one long call run at once.
@@ -126,6 +127,7 @@ func (s *Service) Describe(ctx context.Context, _ *agentapi.DescribeRequest) (*a
 	if id, err := s.engineID(ctx, details); err == nil && id != "" {
 		out.Engine = &agentapi.EngineInfo{Kind: s.Kind, Version: details.Version, Id: id}
 	}
+	s.describeDeploy(ctx, out)
 	return out, nil
 }
 

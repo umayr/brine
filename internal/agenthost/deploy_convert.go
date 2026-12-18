@@ -1,0 +1,122 @@
+package agenthost
+
+import (
+	"github.com/umayr/dill/host"
+	"google.golang.org/protobuf/types/known/timestamppb"
+
+	"github.com/umayr/brine/internal/agentapi"
+)
+
+var actions = map[agentapi.DeployAction]host.Action{
+	agentapi.DeployAction_DEPLOY_ACTION_UP:       host.Up,
+	agentapi.DeployAction_DEPLOY_ACTION_STOP:     host.Stop,
+	agentapi.DeployAction_DEPLOY_ACTION_START:    host.Start,
+	agentapi.DeployAction_DEPLOY_ACTION_RESTART:  host.Restart,
+	agentapi.DeployAction_DEPLOY_ACTION_DOWN:     host.Down,
+	agentapi.DeployAction_DEPLOY_ACTION_REMOVE:   host.Remove,
+	agentapi.DeployAction_DEPLOY_ACTION_TEARDOWN: host.Teardown,
+	agentapi.DeployAction_DEPLOY_ACTION_JOB:      host.Job,
+}
+
+var pulls = map[agentapi.PullPolicy]host.PullPolicy{
+	agentapi.PullPolicy_PULL_POLICY_UNSPECIFIED: host.PullAsConfigured,
+	agentapi.PullPolicy_PULL_POLICY_ALWAYS:      host.PullAlways,
+	agentapi.PullPolicy_PULL_POLICY_MISSING:     host.PullMissing,
+	agentapi.PullPolicy_PULL_POLICY_NEVER:       host.PullNever,
+}
+
+// hostRequest is Dill's request for a message. The project is a snapshot of
+// this host that belongs to the request's stack: Brine never names a path.
+func (s *Service) hostRequest(d *Deploying, in *agentapi.DeployRequest) (host.Request, error) {
+	action, ok := actions[in.GetAction()]
+	pull, pullOK := pulls[in.GetPull()]
+	if in == nil || !ok || !pullOK {
+		return host.Request{}, agentapi.NewError(agentapi.ReasonInvalidArgument, "the request has no known action")
+	}
+	if in.GetTimeout() != nil && in.GetTimeout().CheckValid() != nil {
+		return host.Request{}, agentapi.NewError(agentapi.ReasonInvalidArgument, "the timeout is not valid")
+	}
+	request := host.Request{
+		Action: action, Stack: in.GetStack(), Services: in.GetServices(), NoDeps: in.GetNoDeps(),
+		JobName: in.GetJobName(), RetryJob: in.GetRetryJob(), Prune: in.GetPrune(), ForceRecreate: in.GetForceRecreate(),
+		Pull: pull, AllowPrivileged: in.GetAllowPrivileged(), ForceImageRemoval: in.GetForceImageRemoval(),
+	}
+	if in.GetTimeout() != nil {
+		request.Timeout = in.GetTimeout().AsDuration()
+	}
+	if in.GetRecipe() != nil {
+		recipe, err := d.recipe(in.GetStack(), in.GetRecipe())
+		if err != nil {
+			return host.Request{}, err
+		}
+		request.Recipe = &recipe
+	}
+	return request, nil
+}
+
+// recipe is Dill's recipe for a message.
+func (d *Deploying) recipe(stack string, in *agentapi.DeployRecipe) (host.Recipe, error) {
+	root, err := d.snapshotPath(stack, in.GetSnapshotId())
+	if err != nil {
+		return host.Recipe{}, err
+	}
+	return host.Recipe{Root: root, Entrypoint: in.GetEntrypoint(), Variables: in.GetVariables()}, nil
+}
+
+func resourceMessage(r host.Resource) *agentapi.DeployResource {
+	return &agentapi.DeployResource{Kind: string(r.Kind), Name: r.Name, Service: r.Service}
+}
+
+func planMessage(p host.Plan) *agentapi.DeployPlan {
+	out := &agentapi.DeployPlan{Stack: p.Stack, Action: string(p.Action), Digest: p.Digest}
+	for _, c := range p.Changes {
+		change := &agentapi.PlannedChange{
+			Resource: resourceMessage(c.Resource), Verb: string(c.Verb), External: c.External, Services: c.Services, Jobs: c.Jobs,
+		}
+		for _, f := range c.Fields {
+			change.Fields = append(change.Fields, &agentapi.PlannedField{Name: f.Name, Before: f.Before, After: f.After, Redacted: f.Redacted})
+		}
+		out.Changes = append(out.Changes, change)
+	}
+	for _, h := range p.Hooks {
+		out.Hooks = append(out.Hooks, &agentapi.PlannedHook{Phase: h.Phase, Job: h.Job, Services: h.Services, Manual: h.Manual})
+	}
+	return out
+}
+
+func eventMessage(e host.Event) *agentapi.DeployEvent {
+	out := &agentapi.DeployEvent{
+		Seq: e.Seq, RequestId: e.RequestID, Time: timestamppb.New(e.Time), Kind: string(e.Kind),
+		Verb: string(e.Verb), Reason: string(e.Reason), Detail: e.Detail,
+	}
+	if e.Resource != nil {
+		out.Resource = resourceMessage(*e.Resource)
+	}
+	return out
+}
+
+func resultMessage(r host.Result) *agentapi.DeployResult {
+	out := &agentapi.DeployResult{
+		RequestId: r.RequestID, Stack: r.Stack, Action: string(r.Action), EngineId: r.EngineID,
+		Outcome: string(r.Outcome), Reason: string(r.Reason), Events: r.Events, Acknowledged: r.Acknowledged,
+	}
+	for _, item := range r.Resources {
+		out.Resources = append(out.Resources, &agentapi.ResourceResult{
+			Resource: resourceMessage(item.Resource), Verb: string(item.Verb), State: string(item.State),
+			Reason: string(item.Reason), Detail: item.Detail, ContainerId: item.ContainerID, ImageId: item.ImageID,
+		})
+	}
+	return out
+}
+
+func secretStateMessage(s host.SecretState) *agentapi.SecretState {
+	return &agentapi.SecretState{Grant: grantMessage(s.SecretGrant), Managed: s.Managed, Status: string(s.Status)}
+}
+
+func grantMessage(g host.SecretGrant) *agentapi.SecretGrant {
+	return &agentapi.SecretGrant{Name: g.Name, Uid: g.UID, Gid: g.GID, Mode: g.Mode}
+}
+
+func hostGrant(g *agentapi.SecretGrant) host.SecretGrant {
+	return host.SecretGrant{Name: g.GetName(), UID: g.GetUid(), GID: g.GetGid(), Mode: g.GetMode()}
+}

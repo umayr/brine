@@ -1,0 +1,382 @@
+package agenthost_test
+
+import (
+	"archive/tar"
+	"bytes"
+	"context"
+	"crypto/sha256"
+	"errors"
+	"fmt"
+	"io"
+	"net"
+	"net/http/httptest"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"regexp"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/docker/docker/api/types/container"
+	"github.com/docker/docker/api/types/filters"
+	"github.com/docker/docker/api/types/network"
+	"github.com/docker/docker/api/types/volume"
+	"github.com/docker/docker/client"
+	"github.com/umayr/dill/host"
+
+	"github.com/umayr/brine/internal/agentapi"
+	"github.com/umayr/brine/internal/agenthost"
+	"github.com/umayr/brine/internal/agentlink"
+	"github.com/umayr/brine/internal/engine"
+	"github.com/umayr/brine/internal/hosts"
+)
+
+// TestPairedHostDeploys runs a deploy from Brine's side of a paired host, with
+// Dill's host package on a real engine: upload, plan, apply, status, a dropped
+// stream, cancel, fence and acknowledge.
+//
+// It needs a throwaway engine. Set BRINE_DEPLOY_TEST_HOST to its API address
+// (such as tcp://127.0.0.1:2375) and BRINE_DEPLOY_TEST_KIND to docker or
+// podman, and have pkl on the path. The test deploys alpine:3.22 under stacks
+// named b4a-<random> and removes what it made.
+func TestPairedHostDeploys(t *testing.T) {
+	address, kindName := os.Getenv("BRINE_DEPLOY_TEST_HOST"), os.Getenv("BRINE_DEPLOY_TEST_KIND")
+	if address == "" {
+		t.Skip("set BRINE_DEPLOY_TEST_HOST to a throwaway engine")
+	}
+	pkl, err := exec.LookPath("pkl")
+	if err != nil {
+		t.Skip("pkl is not installed")
+	}
+	kind, hostKind := agentapi.EngineKind_ENGINE_KIND_DOCKER, host.Docker
+	if kindName == "podman" {
+		kind, hostKind = agentapi.EngineKind_ENGINE_KIND_PODMAN, host.Podman
+	}
+
+	// Dill talks to the engine over a unix socket, so give it one.
+	short, err := os.MkdirTemp("", "b4a")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = os.RemoveAll(short) })
+	socket := unixProxy(t, filepath.Join(short, "e.sock"), strings.TrimPrefix(address, "tcp://"))
+	folders := map[string]string{}
+	for _, name := range []string{"state", "secrets", "pkl", "snapshots"} {
+		folders[name] = filepath.Join(short, name)
+		if err := os.Mkdir(folders[name], 0o700); err != nil {
+			t.Fatal(err)
+		}
+	}
+	opened, err := host.Open(t.Context(), host.Options{
+		Engine: hostKind, Socket: "unix://" + socket, StateDir: folders["state"], SecretsDir: folders["secrets"],
+		PklPath: pkl, PklCacheDir: folders["pkl"],
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = opened.Close() })
+
+	manager, err := hosts.Open(t.TempDir(), "image", t.Logf)
+	if err != nil {
+		t.Fatal(err)
+	}
+	brine := httptest.NewServer(manager)
+	t.Cleanup(brine.Close)
+	t.Cleanup(manager.Close)
+	join, err := manager.CreateJoin(t.Context(), hosts.JoinRequest{Name: "host", Access: agentapi.Access_ACCESS_DEPLOY, Engine: kind, BrineURL: brine.URL})
+	if err != nil {
+		t.Fatal(err)
+	}
+	agent, err := agentlink.OpenAgent(t.TempDir(), regexp.MustCompile(`BRINE_JOIN=(\S+)`).FindStringSubmatch(join.Command)[1], t.Logf)
+	if err != nil {
+		t.Fatal(err)
+	}
+	local, err := engine.NewDockerEngineWithHost(address)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { local.Close() })
+	service := &agenthost.Service{Version: "test", Engine: local, Kind: kind, Access: agent.Access}
+	service.EnableDeploy(&agenthost.Deploying{Deployer: opened, Snapshots: folders["snapshots"]})
+	ctx, stop := context.WithCancel(context.Background())
+	ended := make(chan struct{})
+	go func() { defer close(ended); _ = agent.Run(ctx, service) }()
+	t.Cleanup(func() { stop(); <-ended })
+	var id string
+	for deadline := time.Now().Add(20 * time.Second); id == ""; time.Sleep(50 * time.Millisecond) {
+		if l := manager.List(); len(l) == 1 && l[0].Connected {
+			id = l[0].ID
+		} else if time.Now().After(deadline) {
+			t.Fatal("the host did not connect")
+		}
+	}
+	c, err := manager.Client(id)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	described, err := c.Describe(t.Context(), &agentapi.DescribeRequest{})
+	if err != nil || described.GetDeploy().GetApi() != host.APIVersion || described.GetEngine().GetId() == "" {
+		t.Fatalf("describe: %v %v", described, err)
+	}
+	if want, _ := opened.Info(t.Context()); described.GetEngine().GetId() != want.EngineID {
+		t.Errorf("engine ID %q, Dill says %q", described.GetEngine().GetId(), want.EngineID)
+	}
+
+	suffix := fmt.Sprintf("%d", time.Now().UnixNano()%1_000_000)
+	steady, waiting := "b4a-steady-"+suffix, "b4a-wait-"+suffix
+	t.Cleanup(func() { removeStacks(t, address, steady, waiting) })
+
+	schema, err := os.ReadFile(filepath.Join(dillDir(t), "dill.pkl"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	project := func(service string) []byte {
+		return tarOf(t, map[string]string{
+			"dill.pkl": string(schema),
+			"main.pkl": fmt.Sprintf("amends \"dill.pkl\"\nconfig {\n  engine = %q\n  services {\n    [\"web\"] {\n      image = \"docker.io/library/alpine:3.22\"\n      command = List(\"sleep\", \"3600\")\n      %s\n    }\n  }\n}\n", kindName, service),
+		})
+	}
+	recipe := func(snapshot string) *agentapi.DeployRecipe {
+		return &agentapi.DeployRecipe{SnapshotId: snapshot, Entrypoint: "main.pkl"}
+	}
+	deploy := func(stack, snapshot string) *agentapi.DeployRequest {
+		return &agentapi.DeployRequest{Action: agentapi.DeployAction_DEPLOY_ACTION_UP, Stack: stack, Recipe: recipe(snapshot)}
+	}
+
+	// A project that settles at once.
+	snapshot := upload(t, c, steady, project(""))
+	if again := upload(t, c, steady, project("")); again != snapshot {
+		t.Errorf("the same project is a new snapshot: %s %s", snapshot, again)
+	}
+	planned, err := c.Plan(t.Context(), &agentapi.PlanRequest{Request: deploy(steady, snapshot)})
+	if err != nil || planned.GetPlan().GetDigest() == "" {
+		t.Fatalf("plan: %v %v", planned, err)
+	}
+	creates := 0
+	for _, change := range planned.GetPlan().GetChanges() {
+		if change.GetResource().GetKind() == "container" && change.GetVerb() == "create" {
+			creates++
+		}
+	}
+	if creates != 1 {
+		t.Errorf("the plan creates %d containers: %v", creates, planned.GetPlan())
+	}
+	first := "00000000000000000000000000" + fmt.Sprintf("%06s", suffix)[:6]
+	result := applyAndWait(t, c, &agentapi.ApplyRequest{RequestId: first, Request: deploy(steady, snapshot), Digest: planned.GetPlan().GetDigest()})
+	if result.GetOutcome() != "succeeded" {
+		t.Fatalf("apply: %v", result)
+	}
+	status, err := c.Status(t.Context(), &agentapi.StatusRequest{RequestId: first})
+	if err != nil || status.GetAnswer().GetResult().GetOutcome() != "succeeded" || status.GetAnswer().GetResult().GetEngineId() != described.GetEngine().GetId() {
+		t.Fatalf("status: %v %v", status, err)
+	}
+	listed, err := c.ListSnapshots(t.Context(), &agentapi.ListSnapshotsRequest{Stack: steady})
+	if err != nil || len(listed.GetSnapshots()) != 1 || !listed.GetSnapshots()[0].GetCurrent() {
+		t.Fatalf("snapshots: %v %v", listed, err)
+	}
+	if _, err := c.RemoveSnapshot(t.Context(), &agentapi.RemoveSnapshotRequest{SnapshotId: snapshot}); agentapi.ReasonOf(err) != agentapi.ReasonBusy {
+		t.Errorf("removing the current snapshot: %v", err)
+	}
+	// A reviewed plan that changed is refused with Dill's reason, in a result.
+	stale := "11111111111111111111111111" + fmt.Sprintf("%06s", suffix)[:6]
+	refused := applyAndWait(t, c, &agentapi.ApplyRequest{RequestId: stale, Request: deploy(steady, snapshot), Digest: "not-the-digest"})
+	if refused.GetOutcome() != "declined" || refused.GetReason() != "review_changed" {
+		t.Errorf("a wrong digest: %v", refused)
+	}
+
+	// A project that never becomes healthy keeps Apply waiting.
+	waits := upload(t, c, waiting, project("healthcheck {\n        test = new ExecTest { argv { \"false\" } }\n        interval = 1.s\n        retries = 1000\n      }"))
+	plan, err := c.Plan(t.Context(), &agentapi.PlanRequest{Request: deploy(waiting, waits)})
+	if err != nil {
+		t.Fatal(err)
+	}
+	second := "22222222222222222222222222" + fmt.Sprintf("%06s", suffix)[:6]
+	apply, drop := context.WithCancel(t.Context())
+	stream, err := c.Apply(apply, &agentapi.ApplyRequest{RequestId: second, Request: deploy(waiting, waits), Digest: plan.GetPlan().GetDigest()})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for started := false; !started; {
+		m, err := stream.Recv()
+		if err != nil {
+			t.Fatalf("before the first change: %v", err)
+		}
+		started = m.GetEvent().GetKind() == "resource_waiting" || m.GetEvent().GetKind() == "resource_started"
+	}
+	// The connection for the stream is lost: the operation goes on.
+	drop()
+	time.Sleep(2 * time.Second)
+	running, err := c.Status(t.Context(), &agentapi.StatusRequest{RequestId: second})
+	if err != nil || running.GetAnswer().GetResult().GetOutcome() != "running" {
+		t.Fatalf("after a dropped stream: %v %v", running, err)
+	}
+	cancelled, err := c.Cancel(t.Context(), &agentapi.CancelRequest{RequestId: second})
+	if err != nil {
+		t.Fatal(err)
+	}
+	outcome := cancelled.GetAnswer().GetResult().GetOutcome()
+	if outcome != "cancelled" && outcome != "unknown" {
+		t.Fatalf("cancel: %v", cancelled)
+	}
+	t.Logf("cancelled while waiting: %s", outcome)
+	ack, err := c.Acknowledge(t.Context(), &agentapi.AcknowledgeRequest{RequestId: second})
+	if err != nil {
+		t.Fatal(err)
+	}
+	switch {
+	case outcome == "unknown" && (!ack.GetAnswer().GetResult().GetAcknowledged() || ack.GetAnswer().GetResult().GetOutcome() != "unknown"):
+		t.Errorf("acknowledging an unknown outcome: %v", ack)
+	case outcome != "unknown" && ack.GetAnswer().GetRefusal().GetReason() != "invalid_request":
+		t.Errorf("acknowledging an outcome that blocks nothing: %v", ack)
+	}
+	if gone, err := c.Cancel(t.Context(), &agentapi.CancelRequest{RequestId: second}); err != nil || gone.GetAnswer().GetRefusal().GetReason() != "not_found" {
+		t.Errorf("cancel of a finished request: %v %v", gone, err)
+	}
+
+	// An ID Dill has not seen can be shut out for good.
+	unseen := "33333333333333333333333333" + fmt.Sprintf("%06s", suffix)[:6]
+	if fenced, err := c.Fence(t.Context(), &agentapi.FenceRequest{RequestId: unseen}); err != nil || fenced.GetAnswer().GetResult().GetReason() != "fenced" {
+		t.Errorf("fence: %v %v", fenced, err)
+	}
+	late := applyAndWait(t, c, &agentapi.ApplyRequest{RequestId: unseen, Request: deploy(steady, snapshot), Digest: planned.GetPlan().GetDigest()})
+	if late.GetOutcome() != "declined" {
+		t.Errorf("a fenced ID ran: %v", late)
+	}
+}
+
+// applyAndWait runs a request to its end and returns the result it ends with.
+func applyAndWait(t *testing.T, c agentapi.HostServiceClient, request *agentapi.ApplyRequest) *agentapi.DeployResult {
+	t.Helper()
+	stream, err := c.Apply(t.Context(), request)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var result *agentapi.DeployResult
+	for {
+		m, err := stream.Recv()
+		if errors.Is(err, io.EOF) {
+			break
+		}
+		if err != nil {
+			t.Fatalf("apply stream: %v", err)
+		}
+		if m.GetRefusal() != nil {
+			t.Fatalf("refused before it was recorded: %v", m.GetRefusal())
+		}
+		if m.GetResult() != nil {
+			result = m.GetResult()
+		}
+	}
+	if result == nil {
+		t.Fatal("the stream ended without a result")
+	}
+	return result
+}
+
+func upload(t *testing.T, c agentapi.HostServiceClient, stack string, data []byte) string {
+	t.Helper()
+	sum := sha256.Sum256(data)
+	stream, err := c.UploadProject(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	send := func(m *agentapi.UploadProjectRequest) {
+		if err := stream.Send(m); err != nil {
+			t.Fatal(err)
+		}
+	}
+	send(&agentapi.UploadProjectRequest{Part: &agentapi.UploadProjectRequest_Begin{Begin: &agentapi.UploadBegin{Stack: stack}}})
+	for rest := data; len(rest) > 0; {
+		n := min(len(rest), 4096)
+		send(&agentapi.UploadProjectRequest{Part: &agentapi.UploadProjectRequest_Chunk{Chunk: rest[:n]}})
+		rest = rest[n:]
+	}
+	send(&agentapi.UploadProjectRequest{Part: &agentapi.UploadProjectRequest_End{End: &agentapi.UploadEnd{Sha256: sum[:]}}})
+	response, err := stream.CloseAndRecv()
+	if err != nil {
+		t.Fatal(err)
+	}
+	return response.GetSnapshotId()
+}
+
+func tarOf(t *testing.T, files map[string]string) []byte {
+	t.Helper()
+	var out bytes.Buffer
+	w := tar.NewWriter(&out)
+	for name, content := range files {
+		if err := w.WriteHeader(&tar.Header{Name: name, Mode: 0o644, Size: int64(len(content)), Typeflag: tar.TypeReg}); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := w.Write([]byte(content)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := w.Close(); err != nil {
+		t.Fatal(err)
+	}
+	return out.Bytes()
+}
+
+// dillDir is the folder of the Dill module this build uses.
+func dillDir(t *testing.T) string {
+	t.Helper()
+	out, err := exec.Command("go", "list", "-m", "-f", "{{.Dir}}", "github.com/umayr/dill").Output()
+	if err != nil {
+		t.Fatal(err)
+	}
+	return strings.TrimSpace(string(out))
+}
+
+// unixProxy serves a unix socket that passes each connection to a TCP address.
+func unixProxy(t *testing.T, socket, to string) string {
+	t.Helper()
+	listener, err := net.Listen("unix", socket)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { listener.Close() })
+	go func() {
+		for {
+			in, err := listener.Accept()
+			if err != nil {
+				return
+			}
+			out, err := net.Dial("tcp", to)
+			if err != nil {
+				in.Close()
+				continue
+			}
+			go func() { _, _ = io.Copy(out, in); out.Close() }()
+			go func() { _, _ = io.Copy(in, out); in.Close() }()
+		}
+	}()
+	return socket
+}
+
+// removeStacks removes what the stacks of this test made and nothing else.
+func removeStacks(t *testing.T, address string, stacks ...string) {
+	docker, err := client.NewClientWithOpts(client.WithHost(address), client.WithAPIVersionNegotiation())
+	if err != nil {
+		t.Logf("cleanup: %v", err)
+		return
+	}
+	defer docker.Close()
+	ctx := context.Background()
+	for _, stack := range stacks {
+		match := filters.NewArgs(filters.Arg("label", "dill.stack="+stack))
+		containers, _ := docker.ContainerList(ctx, container.ListOptions{All: true, Filters: match})
+		for _, c := range containers {
+			_ = docker.ContainerRemove(ctx, c.ID, container.RemoveOptions{Force: true, RemoveVolumes: true})
+		}
+		networks, _ := docker.NetworkList(ctx, network.ListOptions{Filters: match})
+		for _, n := range networks {
+			_ = docker.NetworkRemove(ctx, n.ID)
+		}
+		volumes, _ := docker.VolumeList(ctx, volume.ListOptions{Filters: match})
+		for _, v := range volumes.Volumes {
+			_ = docker.VolumeRemove(ctx, v.Name, true)
+		}
+	}
+}

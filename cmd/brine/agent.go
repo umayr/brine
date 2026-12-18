@@ -12,8 +12,11 @@ import (
 	"path/filepath"
 	"regexp"
 	"strings"
+	"sync"
 	"syscall"
 	"time"
+
+	"github.com/umayr/dill/host"
 
 	"github.com/umayr/brine/internal/agentapi"
 	"github.com/umayr/brine/internal/agenthost"
@@ -28,6 +31,8 @@ func runAgent(args []string) error {
 	dir := flags.String("state-dir", "/var/lib/brine-agent", "absolute private directory for this agent's key and pairing")
 	engineName := flags.String("engine", "docker", "container engine on this host: docker or podman")
 	socket := flags.String("engine-socket", "", "absolute path of the engine's API socket (default: the engine's usual path)")
+	deployDir := flags.String("deploy-dir", "", "absolute directory for deploying: Dill's state, secret files and uploaded projects. Mount it at the same path inside the agent's container and on the host (default: deploy inside --state-dir)")
+	pklName := flags.String("pkl", "pkl", "the Pkl program Dill evaluates projects with")
 	if err := flags.Parse(args); err != nil {
 		if errors.Is(err, flag.ErrHelp) {
 			return nil
@@ -72,10 +77,22 @@ func runAgent(args []string) error {
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
 	log.Printf("brine agent %s", version)
-	err = agent.Run(ctx, &agenthost.Service{
+	service := &agenthost.Service{
 		Version: version, DillVersion: dillVersion(ctx), Self: agenthost.OwnContainerID("/proc/self/mountinfo"), Access: agent.Access,
 		Engine: containers, Kind: kind,
-	})
+	}
+	if *deployDir == "" {
+		*deployDir = filepath.Join(*dir, "deploy")
+	}
+	open, closeDeploy, err := deployOpener(*deployDir, *pklName, *engineName, path)
+	if err != nil {
+		// An agent that cannot deploy can still read.
+		log.Printf("deploying is off: %v", err)
+	} else {
+		defer closeDeploy()
+		go agenthost.KeepOpen(ctx, service, open, log.Printf)
+	}
+	err = agent.Run(ctx, service)
 	if errors.Is(err, context.Canceled) {
 		return nil
 	}
@@ -93,4 +110,57 @@ func dillVersion(ctx context.Context) string {
 		return v
 	}
 	return ""
+}
+
+// deployOpener says how to open Dill's host package for this engine. The
+// folders it needs are made here; the engine must see the secret files and the
+// uploaded projects at the paths the agent sees them at.
+func deployOpener(dir, pkl, engineName, socket string) (open func(context.Context) (*agenthost.Deploying, error), closeAll func(), err error) {
+	if !filepath.IsAbs(dir) {
+		return nil, nil, errors.New("--deploy-dir must be an absolute path")
+	}
+	pklPath, err := exec.LookPath(pkl)
+	if err != nil {
+		return nil, nil, fmt.Errorf("--pkl: %w", err)
+	}
+	if pklPath, err = filepath.Abs(pklPath); err != nil {
+		return nil, nil, err
+	}
+	folders := map[string]string{}
+	for _, name := range []string{"state", "secrets", "pkl-cache", "snapshots"} {
+		folders[name] = filepath.Join(dir, name)
+		if err := os.MkdirAll(folders[name], 0o700); err != nil {
+			return nil, nil, err
+		}
+		// A container engine that creates a folder for a mount leaves it open.
+		if err := os.Chmod(folders[name], 0o700); err != nil {
+			return nil, nil, err
+		}
+	}
+	kind := host.Docker
+	if engineName == "podman" {
+		kind = host.Podman
+	}
+	var mu sync.Mutex
+	var opened *host.Host
+	open = func(ctx context.Context) (*agenthost.Deploying, error) {
+		h, err := host.Open(ctx, host.Options{
+			Engine: kind, Socket: "unix://" + socket, StateDir: folders["state"], SecretsDir: folders["secrets"],
+			PklPath: pklPath, PklCacheDir: folders["pkl-cache"],
+		})
+		if err != nil {
+			return nil, err
+		}
+		mu.Lock()
+		opened = h
+		mu.Unlock()
+		return &agenthost.Deploying{Deployer: h, Snapshots: folders["snapshots"]}, nil
+	}
+	return open, func() {
+		mu.Lock()
+		defer mu.Unlock()
+		if opened != nil {
+			_ = opened.Close()
+		}
+	}, nil
 }

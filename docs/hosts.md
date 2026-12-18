@@ -59,6 +59,28 @@ needs no new command.
   engine that runs containers without cgroups reports no container stats.
 - Podman's Docker-compatible API calls its default `podman` network `bridge`.
 
+## What the agent deploys
+
+An agent with deploy access opens Dill's `host` package for its engine and
+offers deploying. It keeps trying while the engine doesn't answer, and stays
+connected meanwhile, so Brine shows the host as read-only until it works.
+
+- `--deploy-dir` (default: `deploy` inside `--state-dir`) holds Dill's state,
+  secret files, Pkl's cache and the uploaded projects. **Mount it at the same
+  path inside the agent's container and on the host**, so a relative bind mount in
+  a project means the same thing to the engine. `--pkl` names the Pkl program
+  (the image has one).
+- A project is uploaded as a snapshot, unpacked into a folder only root can
+  read. Links in it must be relative and stay inside it. Snapshots can hold
+  credentials. The one a stack's last deploy used, and those of running requests,
+  are kept; nothing is removed unless an operator removes it.
+- Planning needs deploy access, because Pkl can read files and the network on the
+  host. Closing a deploy's connection never stops it: cancel it, or read its
+  status by its request ID.
+- Dill's refusals and outcomes reach Brine unchanged. An unknown outcome is not a
+  failure, and the stack stays blocked until someone has inspected the host and
+  acknowledged it.
+
 ## Behind a proxy
 
 The agent and Brine check each other's keys inside the connection, so a
