@@ -27,7 +27,9 @@ func TestACallThatFailsPastItsDeadlineSaysSo(t *testing.T) {
 	a.access.Store(int32(agentapi.Access_ACCESS_DEPLOY))
 	unary := &grpc.UnaryServerInfo{FullMethod: agentapi.HostService_ListContainers_FullMethodName}
 	stream := &grpc.StreamServerInfo{FullMethod: agentapi.HostService_StreamContainerLogs_FullMethodName}
-	down := func() error { return agentapi.NewError(agentapi.ReasonEngineUnavailable, "the container engine is not answering") }
+	down := func() error {
+		return agentapi.NewError(agentapi.ReasonEngineUnavailable, "the container engine is not answering")
+	}
 
 	expired, cancel := context.WithDeadline(context.Background(), time.Now().Add(-time.Second))
 	defer cancel()
