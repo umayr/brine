@@ -59,6 +59,8 @@ type fakeHost struct {
 	ack        *agentapi.RecordAnswer
 	fence      *agentapi.RecordAnswer
 	cancel     *agentapi.RecordAnswer
+	writes     []*agentapi.Refusal // answered in turn, then accepted
+	written    int
 	applies    int
 	onApply    func()
 	lastReq    *agentapi.ApplyRequest
@@ -92,6 +94,15 @@ func (f *fakeHost) Acknowledge(context.Context, *agentapi.AcknowledgeRequest, ..
 }
 func (f *fakeHost) Cancel(context.Context, *agentapi.CancelRequest, ...grpc.CallOption) (*agentapi.CancelResponse, error) {
 	return &agentapi.CancelResponse{Answer: f.cancel}, nil
+}
+func (f *fakeHost) WriteSecret(context.Context, *agentapi.WriteSecretRequest, ...grpc.CallOption) (*agentapi.WriteSecretResponse, error) {
+	f.written++
+	if len(f.writes) > 0 {
+		ref := f.writes[0]
+		f.writes = f.writes[1:]
+		return &agentapi.WriteSecretResponse{Refusal: ref}, nil
+	}
+	return &agentapi.WriteSecretResponse{}, nil
 }
 func (f *fakeHost) Fence(context.Context, *agentapi.FenceRequest, ...grpc.CallOption) (*agentapi.FenceResponse, error) {
 	return &agentapi.FenceResponse{Answer: f.fence}, nil
@@ -544,5 +555,27 @@ func TestAPlanThatCannotBeReadSendsNothing(t *testing.T) {
 	got, _ := s.Store.Load("web", rec.RequestID)
 	if f.applies != 0 || got.State != StateReviewed {
 		t.Fatalf("applies=%d state=%s", f.applies, got.State)
+	}
+}
+
+// Dill answers stack_busy while another request of the stack runs; the write is
+// tried again a few times and then given up as unavailable, never as success.
+func TestSecretWriteRetriesWhileTheStackIsBusy(t *testing.T) {
+	old := busyWait
+	busyWait = time.Millisecond
+	defer func() { busyWait = old }()
+	busy := &agentapi.Refusal{Reason: "stack_busy"}
+	f := newFake()
+	f.writes = []*agentapi.Refusal{busy, busy}
+	req := secretfiles.Requirement{Name: "db", Mode: "0400"}
+	if err := (hostWriter{f}).Write(context.Background(), "web", req, []byte("v")); err != nil || f.written != 3 {
+		t.Fatalf("write: %v after %d tries", err, f.written)
+	}
+	f = newFake()
+	for i := 0; i < 20; i++ {
+		f.writes = append(f.writes, busy)
+	}
+	if err := (hostWriter{f}).Write(context.Background(), "web", req, []byte("v")); !errors.Is(err, secretfiles.ErrUnavailable) || f.written != busyRetries+1 {
+		t.Fatalf("write: %v after %d tries", err, f.written)
 	}
 }

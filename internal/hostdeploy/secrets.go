@@ -79,20 +79,22 @@ func (w hostWriter) Remove(ctx context.Context, stack, name string) error {
 	return secretfiles.ErrUnavailable
 }
 
-// prepareSecrets writes the stack's managed secret files to the host before the
-// request is sent. Values go only to the host and are never stored.
-func (s *Service) prepareSecrets(ctx context.Context, c agentapi.HostServiceClient, desc *agentapi.DescribeResponse, rec *Record, req *agentapi.DeployRequest) error {
+// writeSecrets writes the stack's managed secret files to the host and returns
+// the requirements they were written for. Dill reads the files while it plans,
+// so this runs before a review as well as before the request is sent. Values go
+// only to the host and are never stored.
+func (s *Service) writeSecrets(ctx context.Context, c agentapi.HostServiceClient, desc *agentapi.DescribeResponse, stack, host string, recipe *agentapi.DeployRecipe) ([]secretfiles.Requirement, error) {
 	if s.Secrets == nil {
-		return nil
+		return nil, nil
 	}
-	protected, err := s.Secrets.IsProtected(rec.Stack)
+	protected, err := s.Secrets.IsProtected(stack)
 	if err != nil {
-		return err
+		return nil, err
 	}
 	if protected {
-		return ErrBroker
+		return nil, ErrBroker
 	}
-	target := secretfiles.RemoteTarget(rec.Host)
+	target := secretfiles.RemoteTarget(host)
 	open := func(context.Context) (secretfiles.Writer, error) {
 		if !desc.GetDeploy().GetSecretFiles() {
 			return nil, &secretfiles.Error{Reason: secretfiles.ReasonUnsupported}
@@ -100,7 +102,7 @@ func (s *Service) prepareSecrets(ctx context.Context, c agentapi.HostServiceClie
 		return hostWriter{c}, nil
 	}
 	requirements := func(ctx context.Context) ([]secretfiles.Requirement, error) {
-		resp, err := c.SecretRequirements(ctx, &agentapi.SecretRequirementsRequest{Stack: rec.Stack, Recipe: req.GetRecipe()})
+		resp, err := c.SecretRequirements(ctx, &agentapi.SecretRequirementsRequest{Stack: stack, Recipe: recipe})
 		if err != nil {
 			return nil, err
 		}
@@ -113,11 +115,20 @@ func (s *Service) prepareSecrets(ctx context.Context, c agentapi.HostServiceClie
 		}
 		return out, nil
 	}
-	required, err := s.Secrets.Prepare(ctx, rec.Stack, target, open, requirements)
+	return s.Secrets.Prepare(ctx, stack, target, open, requirements)
+}
+
+// prepareSecrets writes the files again just before the request is sent, so the
+// values are current, and holds their requirements until the outcome is known.
+func (s *Service) prepareSecrets(ctx context.Context, c agentapi.HostServiceClient, desc *agentapi.DescribeResponse, rec *Record, req *agentapi.DeployRequest) error {
+	if s.Secrets == nil {
+		return nil
+	}
+	required, err := s.writeSecrets(ctx, c, desc, rec.Stack, rec.Host, req.GetRecipe())
 	if err != nil {
 		return err
 	}
-	return s.Secrets.Store.Submitted(rec.Stack, target, rec.RequestID, required)
+	return s.Secrets.Store.Submitted(rec.Stack, secretfiles.RemoteTarget(rec.Host), rec.RequestID, required)
 }
 
 // settleSecrets promotes the requirements of a deploy the host reported done.

@@ -177,6 +177,11 @@ func (s *Service) Plan(ctx context.Context, in PlanInput) (*Record, error) {
 	req := request(&in, upload.GetSnapshotId())
 	withVars := proto.Clone(req).(*agentapi.DeployRequest)
 	withVars.Recipe.Variables = in.Variables
+	// Dill reads the secret files while it plans, so they are written first, as
+	// they are for a local plan.
+	if _, err := s.writeSecrets(ctx, client, desc, in.Stack, in.Host, withVars.Recipe); err != nil {
+		return nil, err
+	}
 	answer, err := client.Plan(ctx, &agentapi.PlanRequest{Request: withVars})
 	if err != nil {
 		return nil, err

@@ -29,15 +29,15 @@ import (
 	"github.com/umayr/brine/internal/hosts"
 )
 
-// TestPairedHostFlow drives Brine's deploy service against a real agent and
-// Dill's host package on a throwaway engine: review, apply, status, a variable
-// that changed since the review, taking over a stack Brine did not deploy, and
-// cancel.
-//
-// Set BRINE_DEPLOY_TEST_HOST to the engine's API address (tcp://127.0.0.1:2375)
-// and BRINE_DEPLOY_TEST_KIND to docker or podman, and have pkl on the path. It
-// deploys alpine:3.22 under stacks named b4b-<random> and removes what it made.
-func TestPairedHostFlow(t *testing.T) {
+// pairedRig is a real agent and Dill host package on a throwaway engine, paired
+// with a Brine host manager.
+type pairedRig struct {
+	address, kindName, hostID string
+	manager                   *hosts.Manager
+	secrets                   string // the host's secret files folder
+}
+
+func startPaired(t *testing.T) *pairedRig {
 	address, kindName := os.Getenv("BRINE_DEPLOY_TEST_HOST"), os.Getenv("BRINE_DEPLOY_TEST_KIND")
 	if address == "" {
 		t.Skip("set BRINE_DEPLOY_TEST_HOST to a throwaway engine")
@@ -106,7 +106,20 @@ func TestPairedHostFlow(t *testing.T) {
 			t.Fatal("the host did not connect")
 		}
 	}
+	return &pairedRig{address: address, kindName: kindName, hostID: hostID, manager: manager, secrets: folders["secrets"]}
+}
 
+// TestPairedHostFlow drives Brine's deploy service against a real agent and
+// Dill's host package on a throwaway engine: review, apply, status, a variable
+// that changed since the review, taking over a stack Brine did not deploy, and
+// cancel.
+//
+// Set BRINE_DEPLOY_TEST_HOST to the engine's API address (tcp://127.0.0.1:2375)
+// and BRINE_DEPLOY_TEST_KIND to docker or podman, and have pkl on the path. It
+// deploys alpine:3.22 under stacks named b4b-<random> and removes what it made.
+func TestPairedHostFlow(t *testing.T) {
+	rig := startPaired(t)
+	address, kindName, hostID, manager := rig.address, rig.kindName, rig.hostID, rig.manager
 	suffix := fmt.Sprintf("%d", time.Now().UnixNano()%1_000_000)
 	brineStack, outside, waiting := "b4b-brine-"+suffix, "b4b-out-"+suffix, "b4b-wait-"+suffix
 	t.Cleanup(func() { removeStacks(t, address, brineStack, outside, waiting) })
@@ -264,6 +277,11 @@ func mustDigest(t *testing.T, r *hostdeploy.Record) string {
 
 func dillDir(t *testing.T) string {
 	t.Helper()
+	// Where the module cache is not available (the test runs on the engine's own
+	// machine), BRINE_DEPLOY_TEST_DILL_DIR holds a copy of dill.pkl.
+	if dir := os.Getenv("BRINE_DEPLOY_TEST_DILL_DIR"); dir != "" {
+		return dir
+	}
 	out, err := exec.Command("go", "list", "-m", "-f", "{{.Dir}}", "github.com/umayr/dill").Output()
 	if err != nil {
 		t.Fatal(err)
