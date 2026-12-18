@@ -87,7 +87,7 @@ func TestPublishedPortsInEveryState(t *testing.T) {
 	if unseen == nil && !rootless {
 		stopped = append(stopped, "keeper")
 		declared = `secrets { new { name = "api" } }`
-		keeper = fmt.Sprintf(`["keeper"] { image = %q; command = List("sleep", "300"); secrets { new { name = "api"; target = "/run/secrets/api"; uid = %d; gid = %d } } }`,
+		keeper = fmt.Sprintf(`["keeper"] { image = %q; command = List("sh", "-c", "trap 'exit 0' TERM; while true; do sleep 1; done"); secrets { new { name = "api"; target = "/run/secrets/api"; uid = %d; gid = %d } } }`,
 			image, os.Getuid(), os.Getgid())
 	} else {
 		t.Log("secret mount not covered", rootless, unseen)
@@ -102,7 +102,7 @@ config {
   services {
     %s
     ["web"] {
-      image = %q; command = List("sleep", "300"); %s
+      image = %q; command = List("sh", "-c", "trap 'exit 0' TERM; while true; do sleep 1; done"); %s
       ports { %s }
       mounts { new VolumeMount { volume = "data"; target = "/data" }; new BindMount { source = "/etc/hostname"; target = "/mounted" }; new TmpfsMount { target = "/a" }; new TmpfsMount { target = "/b" } }
     }

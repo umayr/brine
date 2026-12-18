@@ -30,7 +30,7 @@ func TestCrashLoopingNetworkOwner(t *testing.T) {
 	}
 	const image = "docker.io/library/busybox:1.36"
 	// The owner crashes on every start once it has been told to.
-	const owner = `"sh", "-c", "if [ -f /crash ]; then sleep 1; exit 1; fi; exec sleep 300"`
+	const owner = `"sh", "-c", "if [ -f /crash ]; then sleep 1; exit 1; fi; trap 'exit 0' TERM; while true; do sleep 1; done"`
 	published := freePort(t)
 	recipe := func(name, ownerCommand, value, extra string) string {
 		body := fmt.Sprintf(`amends %q
@@ -40,7 +40,7 @@ config {
   networks { new Network { name = "back" } }
   services {
     ["vpn"] { image = %q; command = List(%s); restart = "always"; ports { new { published = %d; target = 80; hostIp = "127.0.0.1" }; new { published = 0; target = 81 } }; networks = new Listing { new NetworkAttachment { network = "back"; aliases { "gateway" } } } }
-    ["web"] { image = %q; command = List("sleep", "300"); networkOwner = "vpn"; environment { ["K"] = %q } }
+    ["web"] { image = %q; command = List("sh", "-c", "trap 'exit 0' TERM; while true; do sleep 1; done"); networkOwner = "vpn"; environment { ["K"] = %q } }
     %s
   }
 }
@@ -152,7 +152,7 @@ config {
 	for name, path := range map[string]string{
 		"recreate": recipe("changed.pkl", owner, "two", ""),
 		"create": recipe("added.pkl", owner, "one",
-			fmt.Sprintf(`["more"] { image = %q; command = List("sleep", "300"); networkOwner = "vpn" }`, image)),
+			fmt.Sprintf(`["more"] { image = %q; command = List("sh", "-c", "trap 'exit 0' TERM; while true; do sleep 1; done"); networkOwner = "vpn" }`, image)),
 	} {
 		out, err := run(path, "--timeout", "20s", "up")
 		if err == nil || !strings.Contains(out, "vpn") {
@@ -165,7 +165,7 @@ config {
 	}
 
 	// A recipe that repairs the owner succeeds.
-	mended := recipe("mended.pkl", `"sleep", "300"`, "two", "")
+	mended := recipe("mended.pkl", `"sh", "-c", "trap 'exit 0' TERM; while true; do sleep 1; done; :"`, "two", "")
 	must(mended, "up")
 
 	// A stopped owner is started and its consumer replaced, as before.

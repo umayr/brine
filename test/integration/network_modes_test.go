@@ -60,28 +60,28 @@ config {
   services {
     ["hostsvc"] {
       image = "docker.io/library/busybox:1.36"
-      command = List("sleep", "300")
+      command = List("sh", "-c", "trap 'exit 0' TERM; while true; do sleep 1; done")
       networkMode = "host"
     }
     ["app"] {
       image = "docker.io/library/busybox:1.36"
-      command = List("sleep", "300")
+      command = List("sh", "-c", "trap 'exit 0' TERM; while true; do sleep 1; done")
       networks = new Listing {
         %s
       }
     }
     ["peer"] {
       image = "docker.io/library/busybox:1.36"
-      command = List("sleep", "300")
+      command = List("sh", "-c", "trap 'exit 0' TERM; while true; do sleep 1; done")
     }
     ["solo"] {
       image = "docker.io/library/busybox:1.36"
-      command = List("sleep", "300")
+      command = List("sh", "-c", "trap 'exit 0' TERM; while true; do sleep 1; done")
       networks = new Listing { new NetworkAttachment { network = "fixed" } }
     }
     ["iso"] {
       image = "docker.io/library/busybox:1.36"
-      command = List("sleep", "300")
+      command = List("sh", "-c", "trap 'exit 0' TERM; while true; do sleep 1; done")
       networks = new Listing { new NetworkAttachment { network = "isolated" } }
     }
   }

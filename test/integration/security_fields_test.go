@@ -145,7 +145,7 @@ func TestDillCapabilityHostDrift(t *testing.T) {
 			for k, v := range labels {
 				args = append(args, "--label", k+"="+v)
 			}
-			args = append(append(args, flags...), "docker.io/library/busybox:1.36", "sleep", "300")
+			args = append(append(args, flags...), "--stop-timeout", "1", "docker.io/library/busybox:1.36", "sleep", "300")
 			runEngine(t, env.engine, args...)
 			return runDill(t, false, bin, "-f", f.cfg, "plan", "--format", "json")
 		}
