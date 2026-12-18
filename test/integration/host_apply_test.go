@@ -272,12 +272,13 @@ func TestHostApplyFailures(t *testing.T) {
 	if !errors.As(err, &failure) || res.Outcome != host.OutcomeFailed || res.Reason != failure.Reason {
 		t.Fatal("unhealthy:", err, res)
 	}
-	sick := serviceResult(res, "sick")
-	if sick == nil || sick.State != host.ResourceFailed || sick.ContainerID == "" || sick.ImageID == "" {
-		t.Fatal("sick", sick, res)
-	}
-	if web := serviceResult(res, "web"); web == nil || web.State != host.ResourceDone && web.State != host.ResourceFailed {
-		t.Fatal("web", web)
+	// The failure removed what this run created, and the result says so: no
+	// service is done with a container that is gone.
+	for _, service := range []string{"web", "sick"} {
+		got := serviceResult(res, service)
+		if got == nil || got.State != host.ResourceFailed || got.ContainerID != "" || got.ImageID == "" || !strings.Contains(got.Detail, "removed after the deployment failed") {
+			t.Fatal(service, got)
+		}
 	}
 	if failure.Reason != host.ReasonUnhealthy && failure.Reason != host.ReasonEngineError {
 		t.Fatal(failure.Reason, failure.Detail)

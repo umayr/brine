@@ -24,6 +24,10 @@ func (a *applyRun) build() {
 	a.byService = map[string]*item{}
 	a.known = map[string]string{}
 	a.jobIDs = map[string]string{}
+	a.created = map[string]bool{}
+	if applyHook != nil {
+		applyHook("build")
+	}
 	add := func(res Resource, verb Verb, state ResourceState) *item {
 		it := &item{res: ResourceResult{Resource: res, Verb: verb, State: state}}
 		a.items = append(a.items, it)
@@ -82,7 +86,9 @@ func (a *applyRun) begin(it *item) {
 
 // done notes that the resource has what was asked of it. a.mu is held.
 func (a *applyRun) done(it *item) {
-	if it == nil || it.res.State == ResourceDone || it.res.State == ResourceKept {
+	// Only a resource that has no result yet gets one: a failed or unknown one
+	// does not become done because a later step went well.
+	if it == nil || it.res.State != ResourceNotAttempted {
 		return
 	}
 	a.begin(it)
@@ -102,6 +108,20 @@ func (a *applyRun) fail(it *item, reason Reason, err error) {
 	a.begin(it)
 	text := a.text(err)
 	it.res.State, it.res.Reason, it.res.Detail = ResourceFailed, reason, text
+	a.out.emit(EventResourceFailed, a.resource(it), it.res.Verb, reason, text)
+	a.save()
+}
+
+// unsure notes a step whose result the engine did not give, so that what it
+// did is not known. The outcome of the request is then unknown. a.mu is held.
+func (a *applyRun) unsure(it *item, reason Reason, err error) {
+	a.unknown = true
+	if it == nil {
+		return
+	}
+	a.begin(it)
+	text := a.text(err)
+	it.res.State, it.res.Reason, it.res.Detail = ResourceUnknown, reason, text
 	a.out.emit(EventResourceFailed, a.resource(it), it.res.Verb, reason, text)
 	a.save()
 }
@@ -140,26 +160,26 @@ func (a *applyRun) progress(service, status string) {
 	if status != "ready" {
 		return
 	}
-	a.mu.Lock()
-	defer a.mu.Unlock()
-	if it := a.byService[service]; it != nil {
-		a.done(it)
-	}
+	a.with(func() {
+		if it := a.byService[service]; it != nil {
+			a.done(it)
+		}
+	})
 }
 
 // finish records how the request ended and returns its result. err is what
 // Deploy returned, or the reason a request was declined before it ran.
 func (a *applyRun) finish(ctx context.Context, err error) (Result, error) {
-	a.mu.Lock()
-	started, saveErr := a.started, a.saveErr
-	a.mu.Unlock()
+	var started bool
+	var saveErr error
+	a.with(func() { started, saveErr = a.started, a.saveErr })
 	outcome, reason, text := a.conclude(ctx, err, started, saveErr)
 	var records []coordination.RequestResource
 	if started {
-		a.mu.Lock()
-		a.settle(err, outcome, reason, text)
-		records = a.records()
-		a.mu.Unlock()
+		a.with(func() {
+			a.settle(err, outcome, reason, text)
+			records = a.records()
+		})
 	}
 	a.out.emit(EventOperationFinished, nil, "", reason, text)
 	rec, ferr := a.pending.Finish(string(outcome), string(reason), records, a.out.last())
@@ -203,12 +223,12 @@ func (a *applyRun) conclude(ctx context.Context, err error, started bool, saveEr
 		case errors.Is(err, core.ErrManualJobRequired):
 			return OutcomeDeclined, ReasonJobRequired, a.text(err)
 		}
-		a.mu.Lock()
 		pullFailed := false
-		for _, pullErr := range a.pulled {
-			pullFailed = pullFailed || pullErr != nil
-		}
-		a.mu.Unlock()
+		a.with(func() {
+			for _, pullErr := range a.pulled {
+				pullFailed = pullFailed || pullErr != nil
+			}
+		})
 		if pullFailed && ctx.Err() == nil {
 			return OutcomeDeclined, ReasonImageUnavailable, a.text(err)
 		}
@@ -227,17 +247,24 @@ func (a *applyRun) conclude(ctx context.Context, err error, started bool, saveEr
 		// Refined with cancellation.
 		return OutcomeUnknown, contextError(ctx).(*Error).Reason, ""
 	}
-	a.mu.Lock()
-	defer a.mu.Unlock()
-	switch {
-	case a.jobFailed:
-		return OutcomeFailed, ReasonJobFailed, a.text(err)
-	case a.failure != nil:
-		return OutcomeFailed, ReasonEngineError, a.text(err)
-	case errors.Is(err, context.DeadlineExceeded):
-		return OutcomeFailed, ReasonUnhealthy, a.text(err)
-	}
-	return OutcomeFailed, ReasonEngineError, a.text(err)
+	var outcome Outcome
+	var reason Reason
+	a.with(func() {
+		outcome, reason = OutcomeFailed, ReasonEngineError
+		switch {
+		case a.unknown:
+			// A step's result is not known: not job_failed, not unhealthy.
+			outcome, reason = OutcomeUnknown, ReasonEngineError
+		case a.reason != "":
+			reason = a.reason
+		case a.jobFailed:
+			reason = ReasonJobFailed
+		case a.failure != nil:
+		case errors.Is(err, context.DeadlineExceeded):
+			reason = ReasonUnhealthy
+		}
+	})
+	return outcome, reason, a.text(err)
 }
 
 // refusal is how a request ended that changed nothing.

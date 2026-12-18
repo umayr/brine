@@ -133,6 +133,18 @@ type applyRun struct {
 	resolved  map[string]string // image reference to the ID it had after the pulls
 	failure   error             // the first failure of an engine call
 	jobFailed bool
+	unknown   bool   // a step ended in a way the engine did not answer
+	reason    Reason // overrides the reason of a failed outcome
+	created   map[string]bool
+	wrapErr   error
+}
+
+// with runs f holding the lock. It is the only way to hold it, so that a panic
+// can never leave it held.
+func (a *applyRun) with(f func()) {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	f()
 }
 
 func (a *applyRun) text(err error) string {
@@ -220,6 +232,9 @@ func (a *applyRun) run(ctx context.Context) (Result, error) {
 // gate is step 4: the plan under the locks must be the one reviewed. It is
 // compared before anything is pulled, so a review that changed costs nothing.
 func (a *applyRun) gate(ctx context.Context, p *core.Plan) error {
+	if a.wrapErr != nil {
+		return a.wrapErr
+	}
 	found, err := observe(ctx, a.engine, a.ev.cfg, a.stack, a.ev.request, p)
 	if err != nil {
 		return err
@@ -253,20 +268,16 @@ func (a *applyRun) beforeChange(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
-	a.mu.Lock()
-	a.resolved = resolved
-	a.build()
-	a.mu.Unlock()
+	a.with(func() {
+		a.resolved = resolved
+		a.build()
+	})
 	if err := a.pending.Start(); err != nil {
 		return journalError(err)
 	}
-	a.mu.Lock()
-	a.started = true
-	a.mu.Unlock()
+	a.with(func() { a.started = true })
 	a.out.emit(EventOperationStarted, nil, "", "", "")
-	a.mu.Lock()
-	defer a.mu.Unlock()
-	a.save()
+	a.with(a.save)
 	return nil
 }
 
@@ -294,7 +305,8 @@ func (a *applyRun) resolveImages(ctx context.Context) (map[string]string, error)
 			continue
 		}
 		service := a.ev.cfg.Services[change.Service]
-		if _, done := out[service.Image]; done {
+		k := imageKey(service.Image, service.Platform)
+		if _, done := out[k]; done {
 			continue
 		}
 		id, err := a.engine.LocalImageID(orchestrator.WithPlatform(ctx, service.Platform), service.Image)
@@ -304,7 +316,7 @@ func (a *applyRun) resolveImages(ctx context.Context) (map[string]string, error)
 		if id == "" {
 			return nil, &Error{Reason: ReasonImageUnavailable, Detail: "image " + service.Image + " is not here"}
 		}
-		out[service.Image] = id
+		out[k] = id
 	}
 	return out, nil
 }
