@@ -69,7 +69,7 @@ func TestHostPlanUp(t *testing.T) {
 	}
 	write("dill.pkl", string(schema))
 	const image = "docker.io/library/busybox:1.36"
-	service := `["%s"] { image = "` + image + `"; pullPolicy = "missing"; command = List("sleep", "300"); environment { ["K"] = read("env:VALUE") } }`
+	service := `["%s"] { image = "` + image + `"; pullPolicy = "missing"; command = List("sh", "-c", "trap 'exit 0' TERM; while true; do sleep 1; done"); environment { ["K"] = read("env:VALUE") } }`
 	configure := func(names ...string) {
 		var services []string
 		for _, name := range names {
@@ -331,7 +331,7 @@ func TestHostPlanUp(t *testing.T) {
 	write("loop.pkl", "amends \"main.pkl\"\nconfig { networks { new Network { name = \"back\" } }; services { [\"loop\"] { image = \""+image+"\"; pullPolicy = \"missing\"; command = List(\"sh\", \"-c\", \"sleep 1; exit 1\"); restart = \"always\"; "+
 		"ports { new { published = 0; target = 80 }; new { published = 0; target = 53; protocol = \"udp\" }; "+unpublished+" }; networks = new Listing { new NetworkAttachment { network = \"back\"; aliases { \"looper\" } } } } } }\n")
 	t.Cleanup(func() { _, _ = runEngineRaw(t, env.engine, "network", "rm", stack+"_back") })
-	write("mended.pkl", "amends \"loop.pkl\"\nconfig { services { [\"loop\"] { command = List(\"sleep\", \"300\") } } }\n")
+	write("mended.pkl", "amends \"loop.pkl\"\nconfig { services { [\"loop\"] { command = List(\"sh\", \"-c\", \"trap 'exit 0' TERM; while true; do sleep 1; done\") } } }\n")
 	looping := request()
 	looping.Recipe.Entrypoint = "loop.pkl"
 	start := exec.CommandContext(ctx, bin, "--engine", env.engine, "-p", stack, "-f", filepath.Join(root, "loop.pkl"), "up")
@@ -390,14 +390,14 @@ config {
   services {
     ["web"] {
       image = "`+image+`"
-      command = List("sleep", "300")
+      command = List("sh", "-c", "trap 'exit 0' TERM; while true; do sleep 1; done")
       environment { ["K"] = "`+value+`" }
       mounts { new VolumeMount { volume = "data"; target = "/data" } }
       networks { new { network = "outside" } }
     }
     ["app"] {
       image = "`+image+`"
-      command = List("sleep", "300")
+      command = List("sh", "-c", "trap 'exit 0' TERM; while true; do sleep 1; done")
       networks { new { network = "outside" } }
       dependsOn { new Dependency { service = "web"; onReplace = "recreate" } }
       hooks { beforeUp { new { job = "migrate" }; new { job = "seed" } } }

@@ -55,7 +55,7 @@ func TestNetworkAttachmentsRealEngine(t *testing.T) {
 		store := ""
 		if !layout {
 			appBack, peerBack = "", ""
-			store = `["store"] { image = "docker.io/library/busybox:1.36"; command = List("sleep", "300"); networks = new Listing { new NetworkAttachment { network = "back"; aliases { "app-back" } } } }`
+			store = `["store"] { image = "docker.io/library/busybox:1.36"; command = List("sh", "-c", "trap 'exit 0' TERM; while true; do sleep 1; done"); networks = new Listing { new NetworkAttachment { network = "back"; aliases { "app-back" } } } }`
 		}
 		body := fmt.Sprintf(`amends %q
 config {
@@ -68,7 +68,7 @@ config {
   services {
     ["app"] {
       image = "docker.io/library/busybox:1.36"
-      command = List("sleep", "300")
+      command = List("sh", "-c", "trap 'exit 0' TERM; while true; do sleep 1; done")
       networks = new Listing {
         %s
         new NetworkAttachment { network = "shared"; aliases { %s } }
@@ -76,7 +76,7 @@ config {
     }
     ["peer"] {
       image = "docker.io/library/busybox:1.36"
-      command = List("sleep", "300")
+      command = List("sh", "-c", "trap 'exit 0' TERM; while true; do sleep 1; done")
       networks = new Listing {
         %s
         new NetworkAttachment { network = "shared" }
@@ -85,7 +85,7 @@ config {
     %s
     ["legacy"] {
       image = "docker.io/library/busybox:1.36"
-      command = List("sleep", "300")
+      command = List("sh", "-c", "trap 'exit 0' TERM; while true; do sleep 1; done")
     }
   }
 }
@@ -219,7 +219,7 @@ config {
 		names = []string{"svc"}
 		// The managed-network alias resolves from a foreign container on that network.
 		managedPeer := stack + "-managedpeer"
-		runEngine(t, env.engine, "run", "-d", "--name", managedPeer, "--network", managed, "docker.io/library/busybox:1.36", "sleep", "300")
+		runEngine(t, env.engine, "run", "-d", "--stop-timeout", "1", "--name", managedPeer, "--network", managed, "docker.io/library/busybox:1.36", "sleep", "300")
 		t.Cleanup(func() { runEngineRaw(t, env.engine, "rm", "-f", managedPeer) })
 		if !resolvesEventually(managedPeer, "app-back") || !resolvesEventually(managedPeer, "store") {
 			t.Fatal("managed network alias or service name does not resolve")
@@ -235,7 +235,7 @@ config {
 	}
 	// A foreign container on the external network resolves the alias too.
 	outsider := stack + "-outsider"
-	runEngine(t, env.engine, "run", "-d", "--name", outsider, "--network", external, "docker.io/library/busybox:1.36", "sleep", "300")
+	runEngine(t, env.engine, "run", "-d", "--stop-timeout", "1", "--name", outsider, "--network", external, "docker.io/library/busybox:1.36", "sleep", "300")
 	t.Cleanup(func() { runEngineRaw(t, env.engine, "rm", "-f", outsider) })
 	if !resolvesEventually(outsider, "svc") {
 		t.Fatal("external-network container cannot resolve alias")

@@ -112,7 +112,7 @@ config {
     // Network namespace owner: declared networks, aliases, ports, hostname.
     ["vpn"] {
       image = "docker.io/library/busybox:1.36"
-      command = List("sleep", "300")
+      command = List("sh", "-c", "trap 'exit 0' TERM; while true; do sleep 1; done")
       restart = "unless-stopped"
       hostname = "vpn-host"
       networks {
@@ -129,7 +129,7 @@ config {
     // Namespace consumer with a declared health check and a completed dependency.
     ["web"] {
       image = "docker.io/library/busybox:1.36"
-      command = List("sleep", "300")
+      command = List("sh", "-c", "trap 'exit 0' TERM; while true; do sleep 1; done")
       networkOwner = "vpn"
       dependsOn {
         new Dependency { service = "vpn" }
@@ -149,13 +149,13 @@ config {
     ["inherit"] {
       image = "@IMG@"
       pullPolicy = "never"
-      command = List("sleep", "300")
+      command = List("sh", "-c", "trap 'exit 0' TERM; while true; do sleep 1; done")
     }
     // The image's HEALTHCHECK, disabled.
     ["notest"] {
       image = "@IMG@"
       pullPolicy = "never"
-      command = List("sleep", "300")
+      command = List("sh", "-c", "trap 'exit 0' TERM; while true; do sleep 1; done")
       healthcheck { test = new NoTest {} }
     }
     // Everything else.

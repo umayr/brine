@@ -39,7 +39,7 @@ config {
   services {
     ["app"] {
       image = "docker.io/library/busybox:1.36"
-      command = List("sleep", "300")%s
+      command = List("sh", "-c", "trap 'exit 0' TERM; while true; do sleep 1; done")%s
     }
   }
 }
@@ -128,7 +128,7 @@ awk '$1 == "nr_throttled" {print $2}' /sys/fs/cgroup/cpu.stat`)
 	for key, value := range labels {
 		args = append(args, "--label", key+"="+value)
 	}
-	args = append(args, "docker.io/library/busybox:1.36", "sleep", "300")
+	args = append(args, "--stop-timeout", "1", "docker.io/library/busybox:1.36", "sleep", "300")
 	runEngine(t, env.engine, args...)
 	out := runDill(t, false, bin, "-f", cfg, "plan", "--format", "json")
 	if !strings.Contains(out, `"memLimit"`) {
