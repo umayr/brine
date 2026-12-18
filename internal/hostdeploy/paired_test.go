@@ -181,7 +181,7 @@ func TestPairedHostFlow(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	var req = *mustRequest(t, outsideRec, map[string]string{"BRINE_VAR_SECS": "3600"})
+	var req = *mustRequest(t, svc, outsideRec, map[string]string{"BRINE_VAR_SECS": "3600"})
 	stream, err := c.Apply(t.Context(), &agentapi.ApplyRequest{RequestId: strings.Repeat("c", 26) + fmt.Sprintf("%06s", suffix)[:6], Request: &req, Digest: mustDigest(t, outsideRec)})
 	if err != nil {
 		t.Fatal(err)
@@ -244,9 +244,9 @@ func TestPairedHostFlow(t *testing.T) {
 	_ = run
 }
 
-func mustRequest(t *testing.T, r *hostdeploy.Record, vars map[string]string) *agentapi.DeployRequest {
+func mustRequest(t *testing.T, svc *hostdeploy.Service, r *hostdeploy.Record, vars map[string]string) *agentapi.DeployRequest {
 	t.Helper()
-	req, err := hostdeploy.Request(r, vars)
+	req, err := svc.Request(r, vars)
 	if err != nil {
 		t.Fatal(err)
 	}

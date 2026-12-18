@@ -6,7 +6,6 @@ import (
 	"fmt"
 	"io"
 	"net/http"
-	"path/filepath"
 	"strings"
 	"time"
 
@@ -293,8 +292,7 @@ func (h *Handler) hostSource(r *http.Request, stack *store.Stack) (hostdeploy.So
 		return hostdeploy.Source{}, err
 	}
 	rev, _ := h.git.ShortRef(r.Context(), repo)
-	root := filepath.Join(repo, stack.Git.Folder)
-	return hostdeploy.Source{Kind: "git", Revision: rev, Archive: func() (io.ReadCloser, error) { return hostdeploy.ArchiveDir(root) }}, nil
+	return hostdeploy.Source{Kind: "git", Revision: rev, Archive: func() (io.ReadCloser, error) { return hostdeploy.ArchiveDir(repo, stack.Git.Folder) }}, nil
 }
 
 func (h *Handler) hostPlan(w http.ResponseWriter, r *http.Request) {
@@ -392,7 +390,7 @@ func (h *Handler) hostOutput(w http.ResponseWriter, r *http.Request) {
 	}
 	w.Header().Set("Content-Type", "text/plain; charset=utf-8")
 	w.Header().Set("X-Content-Type-Options", "nosniff")
-	run := h.hostDeploy.Follow(r.URL.Query().Get("request"))
+	run := h.hostDeploy.Follow(chi.URLParam(r, "name"), r.URL.Query().Get("request"))
 	if run == nil {
 		fmt.Fprintln(w, "[brine] not-running")
 		return
@@ -620,11 +618,24 @@ func (h *Handler) hostSetTarget(w http.ResponseWriter, r *http.Request) {
 	}
 	ctx, cancel := httpx.Detached(r.Context(), 30*time.Second)
 	defer cancel()
-	if why := h.hostTargetRefusal(ctx, stack, to); why != "" {
+	// The checks and the change happen while no request can start on the stack.
+	why := ""
+	err := h.hostDeploy.SetTarget(stack.Name, func() error {
+		if why = h.hostTargetRefusal(ctx, stack, to); why != "" {
+			return nil
+		}
+		return h.store.SetHost(stack.Name, to)
+	})
+	if why != "" {
 		h.hostNotice(w, r, hostNoticeData{Tone: "warn", Title: "The target was not changed", Text: why})
 		return
 	}
-	if err := h.store.SetHost(stack.Name, to); err != nil {
+	if err != nil {
+		var blocked *hostdeploy.BlockedError
+		if errors.As(err, &blocked) {
+			h.hostNotice(w, r, hostNoticeData{Tone: "warn", Title: "The target was not changed", Text: "An earlier deploy request on this stack is not resolved."})
+			return
+		}
 		h.hostNotice(w, r, hostNoticeData{Tone: "err", Title: "The target was not changed", Text: safeError(err)})
 		return
 	}

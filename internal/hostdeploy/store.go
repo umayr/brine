@@ -8,7 +8,9 @@
 package hostdeploy
 
 import (
+	"crypto/hmac"
 	"crypto/rand"
+	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
 	"errors"
@@ -17,6 +19,8 @@ import (
 	"path/filepath"
 	"regexp"
 	"sort"
+	"strings"
+	"sync"
 	"time"
 
 	"github.com/umayr/brine/internal/store"
@@ -106,6 +110,12 @@ type Record struct {
 	CancelRequestedAt *time.Time `json:"cancel_requested_at,omitempty"`
 }
 
+// Final reports whether Dill gave an outcome that is not running. Such a record
+// is never put back to running by a late answer.
+func (r *Record) Final() bool {
+	return r.State == StateRecorded && r.Outcome != OutcomeRunning && r.Outcome != ""
+}
+
 // Unresolved reports whether the record blocks the stack. A reviewed record
 // does not: nothing was sent.
 func (r *Record) Unresolved() bool {
@@ -126,12 +136,77 @@ func (r *Record) Unresolved() bool {
 
 // Store keeps the records under <dir>/<stack>/<request id>.json.
 type Store struct {
-	dir string
-	now func() time.Time
+	dir   string
+	keyMu sync.Mutex
+	now   func() time.Time
 }
 
 // NewStore returns a store rooted at dir, which is created on first use.
 func NewStore(dir string) *Store { return &Store{dir: dir, now: time.Now} }
+
+// Digest is a keyed digest of variable values, so what is saved beside a request
+// cannot be used to guess short values. The key is made on first use and lives in
+// the store, so it is backed up and restored with the requests it belongs to.
+func (s *Store) Digest(v map[string]string) (string, error) {
+	key, err := s.digestKey()
+	if err != nil {
+		return "", err
+	}
+	keys := make([]string, 0, len(v))
+	for k := range v {
+		keys = append(keys, k)
+	}
+	sort.Strings(keys)
+	h := hmac.New(sha256.New, key)
+	for _, k := range keys {
+		fmt.Fprintf(h, "%d:%s%d:%s", len(k), k, len(v[k]), v[k])
+	}
+	return hex.EncodeToString(h.Sum(nil)), nil
+}
+
+func (s *Store) digestKey() ([]byte, error) {
+	s.keyMu.Lock()
+	defer s.keyMu.Unlock()
+	path := filepath.Join(s.dir, ".digest-key")
+	if key, err := os.ReadFile(path); err == nil {
+		if len(key) != 32 {
+			return nil, ErrUnreadable
+		}
+		return key, nil
+	} else if !errors.Is(err, os.ErrNotExist) {
+		return nil, fmt.Errorf("%w: %v", ErrUnreadable, err)
+	}
+	// A request that was reviewed with an earlier key cannot be checked without
+	// it, so a missing key beside records means they are unreadable.
+	if entries, err := os.ReadDir(s.dir); err == nil && len(entries) > 0 {
+		return nil, ErrUnreadable
+	}
+	key := make([]byte, 32)
+	if _, err := rand.Read(key); err != nil {
+		return nil, err
+	}
+	if err := os.MkdirAll(s.dir, 0o700); err != nil {
+		return nil, err
+	}
+	tmp, err := os.CreateTemp(s.dir, ".key-*")
+	if err != nil {
+		return nil, err
+	}
+	defer os.Remove(tmp.Name())
+	if _, err = tmp.Write(key); err == nil {
+		err = tmp.Sync()
+	}
+	if cerr := tmp.Close(); err == nil {
+		err = cerr
+	}
+	if err == nil {
+		err = os.Rename(tmp.Name(), path)
+	}
+	if err == nil {
+		err = syncDir(s.dir)
+	}
+	return key, err
+}
 
 func (s *Store) stackDir(stack string) (string, error) {
 	if err := store.ValidateStackName(stack); err != nil {
@@ -306,6 +381,9 @@ func (s *Store) Summary() (map[string][2]int, error) {
 	}
 	out := map[string][2]int{}
 	for _, e := range entries {
+		if strings.HasPrefix(e.Name(), ".") {
+			continue // the digest key
+		}
 		if !e.IsDir() || store.ValidateStackName(e.Name()) != nil {
 			return nil, ErrUnreadable
 		}

@@ -12,6 +12,8 @@ import (
 	"google.golang.org/grpc"
 
 	"github.com/umayr/brine/internal/agentapi"
+	"github.com/umayr/brine/internal/secretfiles"
+	"github.com/umayr/brine/internal/store"
 )
 
 type upStream struct {
@@ -56,6 +58,7 @@ type fakeHost struct {
 	status     *agentapi.RecordAnswer
 	ack        *agentapi.RecordAnswer
 	fence      *agentapi.RecordAnswer
+	cancel     *agentapi.RecordAnswer
 	applies    int
 	onApply    func()
 	lastReq    *agentapi.ApplyRequest
@@ -86,6 +89,9 @@ func (f *fakeHost) Status(context.Context, *agentapi.StatusRequest, ...grpc.Call
 }
 func (f *fakeHost) Acknowledge(context.Context, *agentapi.AcknowledgeRequest, ...grpc.CallOption) (*agentapi.AcknowledgeResponse, error) {
 	return &agentapi.AcknowledgeResponse{Answer: f.ack}, nil
+}
+func (f *fakeHost) Cancel(context.Context, *agentapi.CancelRequest, ...grpc.CallOption) (*agentapi.CancelResponse, error) {
+	return &agentapi.CancelResponse{Answer: f.cancel}, nil
 }
 func (f *fakeHost) Fence(context.Context, *agentapi.FenceRequest, ...grpc.CallOption) (*agentapi.FenceResponse, error) {
 	return &agentapi.FenceResponse{Answer: f.fence}, nil
@@ -390,5 +396,153 @@ func TestSummaryCountsAndFailsOnDamage(t *testing.T) {
 	writeFile(s.Store.dir+"/web/"+rec.RequestID+".json", "damaged")
 	if _, err := s.Store.Summary(); !errors.Is(err, ErrUnreadable) {
 		t.Fatalf("err = %v", err)
+	}
+}
+
+// A late answer that says running never undoes a final outcome, and the cancel
+// request Brine recorded survives the result.
+func TestAFinalOutcomeIsNeverPutBackToRunning(t *testing.T) {
+	f := newFake()
+	s, in := setup(t, f)
+	rec, _ := s.Plan(context.Background(), in)
+	f.apply = &applyStream{end: errors.New("lost")}
+	run, _ := s.Apply(context.Background(), applyIn(rec, in))
+	wait(t, run)
+	f.cancel = result(OutcomeRunning, "")
+	if _, err := s.Cancel(context.Background(), "web", rec.RequestID); err != nil {
+		t.Fatal(err)
+	}
+	f.status = result(OutcomeSucceeded, "")
+	if _, _, err := s.Refresh(context.Background(), "web", rec.RequestID, "h1"); err != nil {
+		t.Fatal(err)
+	}
+	// A Refresh that read "running" before the result arrived saves afterwards.
+	f.status = result(OutcomeRunning, "")
+	got, _, err := s.Refresh(context.Background(), "web", rec.RequestID, "h1")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got.Outcome != OutcomeSucceeded || got.Unresolved() || got.CancelRequestedAt == nil {
+		t.Fatalf("record: %+v", got)
+	}
+	disk, _ := s.Store.Load("web", rec.RequestID)
+	if disk.Outcome != OutcomeSucceeded || disk.CancelRequestedAt == nil {
+		t.Fatalf("on disk: %+v", disk)
+	}
+}
+
+// The result arriving on the stream is applied to the record as it is on disk,
+// so a cancel saved meanwhile is kept.
+func TestStreamResultKeepsACancelSavedMeanwhile(t *testing.T) {
+	f := newFake()
+	s, in := setup(t, f)
+	rec, _ := s.Plan(context.Background(), in)
+	f.apply = &applyStream{msgs: []*agentapi.ApplyResponse{
+		{Part: &agentapi.ApplyResponse_Result{Result: result(OutcomeCancelled, "").GetResult()}},
+	}}
+	f.onApply = func() {
+		cur, _ := s.Store.Load("web", rec.RequestID)
+		now := time.Now().UTC()
+		cur.CancelRequestedAt = &now
+		s.Store.Save(cur)
+	}
+	run, _ := s.Apply(context.Background(), applyIn(rec, in))
+	wait(t, run)
+	got, _ := s.Store.Load("web", rec.RequestID)
+	if got.CancelRequestedAt == nil || got.Outcome != OutcomeCancelled {
+		t.Fatalf("record: %+v", got)
+	}
+}
+
+// A success learned through Status, not the stream, still promotes the secret
+// files the request needed.
+func TestSecretsArePromotedWhenSuccessComesFromStatus(t *testing.T) {
+	f := newFake()
+	s, in := setup(t, f)
+	rec, _ := s.Plan(context.Background(), in)
+	dataDir := t.TempDir()
+	stacks, err := store.NewFSStore(dataDir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := stacks.Create("web", "value = 1\n"); err != nil {
+		t.Fatal(err)
+	}
+	records := secretfiles.NewStore(dataDir, stacks)
+	s.Secrets = secretfiles.NewManager(records)
+	target := secretfiles.RemoteTarget("h1")
+	if err := records.Submitted("web", target, rec.RequestID, []secretfiles.Requirement{{Name: "db", Mode: "0400"}}); err != nil {
+		t.Fatal(err)
+	}
+	rec.State = StateSending
+	s.Store.Save(rec)
+	f.status = result(OutcomeSucceeded, "")
+	if _, _, err := s.Refresh(context.Background(), "web", rec.RequestID, "h1"); err != nil {
+		t.Fatal(err)
+	}
+	applied, err := records.Applied("web", target)
+	if err != nil || len(applied) != 1 || applied[0].Name != "db" {
+		t.Fatalf("applied: %v %v", applied, err)
+	}
+}
+
+func TestFollowChecksTheStack(t *testing.T) {
+	s := New(dir{newFake()}, NewStore(t.TempDir()), nil)
+	s.runs["r1"] = newRun("web", "r1")
+	if s.Follow("web", "r1") == nil || s.Follow("other", "r1") != nil {
+		t.Fatal("a run was followed through another stack")
+	}
+}
+
+func TestSetTargetWaitsForTheLockAndRefusesWhileBlocked(t *testing.T) {
+	f := newFake()
+	s, in := setup(t, f)
+	rec, _ := s.Plan(context.Background(), in)
+	ran := false
+	if err := s.SetTarget("web", func() error { ran = true; return nil }); err != nil || !ran {
+		t.Fatalf("set target: %v", err)
+	}
+	f.apply = &applyStream{end: errors.New("lost")}
+	run, _ := s.Apply(context.Background(), applyIn(rec, in))
+	wait(t, run)
+	ran = false
+	var blocked *BlockedError
+	if err := s.SetTarget("web", func() error { ran = true; return nil }); !errors.As(err, &blocked) || ran {
+		t.Fatalf("set target while blocked: %v ran=%v", err, ran)
+	}
+}
+
+func TestVariablesDigestIsKeyedAndStable(t *testing.T) {
+	st := NewStore(t.TempDir())
+	v := map[string]string{"A": "1"}
+	a, err := st.Digest(v)
+	if err != nil {
+		t.Fatal(err)
+	}
+	b, _ := st.Digest(v)
+	other, _ := NewStore(t.TempDir()).Digest(v)
+	if a != b || a == other {
+		t.Fatal("digest must be stable with one key and differ between keys")
+	}
+	again, _ := NewStore(st.dir).Digest(v)
+	if again != a {
+		t.Fatal("the key is not kept across restarts")
+	}
+}
+
+func TestAPlanThatCannotBeReadSendsNothing(t *testing.T) {
+	f := newFake()
+	s, in := setup(t, f)
+	rec, _ := s.Plan(context.Background(), in)
+	rec.Plan = []byte(`{"changes":"x"}`)
+	if err := s.Store.Save(rec); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.Apply(context.Background(), applyIn(rec, in)); !errors.Is(err, ErrUnreadable) {
+		t.Fatalf("apply: %v", err)
+	}
+	got, _ := s.Store.Load("web", rec.RequestID)
+	if f.applies != 0 || got.State != StateReviewed {
+		t.Fatalf("applies=%d state=%s", f.applies, got.State)
 	}
 }

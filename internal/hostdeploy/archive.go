@@ -2,12 +2,15 @@ package hostdeploy
 
 import (
 	"archive/tar"
+	"errors"
 	"fmt"
 	"io"
 	"io/fs"
 	"os"
+	"path"
 	"path/filepath"
 	"sort"
+	"strings"
 )
 
 // tempFile is a read-only view of an archive that is removed when closed.
@@ -35,45 +38,83 @@ func finish(f *os.File, tw *tar.Writer) (io.ReadCloser, error) {
 	return tempFile{f}, nil
 }
 
-// ArchiveDir packs the folder as the agent expects. A top-level .git folder is
-// left out. Links are packed as links, and the agent refuses one that points
-// outside the project, so nothing here follows them. Anything that is not a
-// file, folder or link is refused.
-func ArchiveDir(root string) (io.ReadCloser, error) {
+// beforeOpen runs between looking at a file and opening it; tests use it to
+// swap the file for a link.
+var beforeOpen func(path string)
+
+// ArchiveDir packs a folder of a checkout as the agent expects. The folder is
+// reached one component at a time and none may be a link, then everything is
+// read through a root that cannot leave it, so a committed link or a file
+// swapped for one never makes Brine pack anything from outside the folder. A
+// top-level .git folder is left out. Links are packed as links, and the agent
+// refuses one that points outside the project. Anything that is not a file,
+// folder or link is refused.
+func ArchiveDir(repo, folder string) (io.ReadCloser, error) {
+	base, err := os.OpenRoot(repo)
+	if err != nil {
+		return nil, err
+	}
+	defer base.Close()
+	dir := ""
+	for _, part := range strings.Split(filepath.ToSlash(folder), "/") {
+		if part == "" || part == "." {
+			continue
+		}
+		if part == ".." {
+			return nil, errors.New("the folder leaves the repository")
+		}
+		dir = path.Join(dir, part)
+		info, err := base.Lstat(dir)
+		if err != nil {
+			return nil, err
+		}
+		if info.Mode()&fs.ModeSymlink != 0 {
+			return nil, fmt.Errorf("the folder %q goes through a link, which is not followed", dir)
+		}
+		if !info.IsDir() {
+			return nil, fmt.Errorf("the folder %q is not a folder", dir)
+		}
+	}
+	root := base
+	if dir != "" {
+		if root, err = base.OpenRoot(dir); err != nil {
+			return nil, err
+		}
+		defer root.Close()
+	}
 	f, err := os.CreateTemp("", "brine-project-*.tar")
 	if err != nil {
 		return nil, err
 	}
 	tw := tar.NewWriter(f)
-	err = filepath.WalkDir(root, func(path string, d fs.DirEntry, err error) error {
+	err = fs.WalkDir(root.FS(), ".", func(p string, d fs.DirEntry, err error) error {
 		if err != nil {
 			return err
 		}
-		rel, err := filepath.Rel(root, path)
-		if err != nil || rel == "." {
-			return err
+		if p == "." {
+			return nil
 		}
-		if rel == ".git" {
-			return filepath.SkipDir
+		if p == ".git" {
+			return fs.SkipDir
 		}
-		info, err := d.Info()
+		info, err := root.Lstat(p)
 		if err != nil {
 			return err
 		}
 		link := ""
 		switch {
 		case info.Mode()&fs.ModeSymlink != 0:
-			if link, err = os.Readlink(path); err != nil {
+			if link, err = root.Readlink(p); err != nil {
 				return err
 			}
 		case !info.Mode().IsRegular() && !info.IsDir():
-			return fmt.Errorf("%s is not a file, folder or link", filepath.ToSlash(rel))
+			return fmt.Errorf("%s is not a file, folder or link", p)
 		}
 		h, err := tar.FileInfoHeader(info, link)
 		if err != nil {
 			return err
 		}
-		h.Name = filepath.ToSlash(rel)
+		h.Name = p
 		if info.IsDir() {
 			h.Name += "/"
 		}
@@ -82,12 +123,23 @@ func ArchiveDir(root string) (io.ReadCloser, error) {
 			return err
 		}
 		if info.Mode().IsRegular() {
-			src, err := os.Open(path)
+			if beforeOpen != nil {
+				beforeOpen(p)
+			}
+			src, err := root.Open(p)
 			if err != nil {
 				return err
 			}
 			defer src.Close()
-			if _, err := io.Copy(tw, src); err != nil {
+			// The file opened is the file that was looked at.
+			opened, err := src.Stat()
+			if err != nil {
+				return err
+			}
+			if !opened.Mode().IsRegular() || !os.SameFile(info, opened) {
+				return fmt.Errorf("%s changed while it was packed", p)
+			}
+			if _, err := io.Copy(tw, io.LimitReader(src, info.Size())); err != nil {
 				return err
 			}
 		}

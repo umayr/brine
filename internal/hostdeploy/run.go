@@ -13,7 +13,8 @@ const maxEvents = 5000
 // Run follows one Apply that Brine is driving. It outlives the browser request
 // that started it, so a page can attach again and read from where it stopped.
 type Run struct {
-	ID string
+	ID    string
+	Stack string
 
 	mu      sync.Mutex
 	events  []*agentapi.DeployEvent
@@ -25,7 +26,7 @@ type Run struct {
 	wake    chan struct{}
 }
 
-func newRun(id string) *Run { return &Run{ID: id, wake: make(chan struct{})} }
+func newRun(stack, id string) *Run { return &Run{ID: id, Stack: stack, wake: make(chan struct{})} }
 
 func (r *Run) notify() {
 	close(r.wake)

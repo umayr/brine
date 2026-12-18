@@ -2,12 +2,10 @@ package hostdeploy
 
 import (
 	"context"
+	"crypto/hmac"
 	"crypto/sha256"
-	"encoding/hex"
 	"errors"
-	"fmt"
 	"io"
-	"sort"
 	"strings"
 	"sync"
 	"time"
@@ -110,20 +108,6 @@ type PlanInput struct {
 	Timeout    time.Duration
 }
 
-// VariablesDigest is Brine's own digest of the variable values.
-func VariablesDigest(v map[string]string) string {
-	keys := make([]string, 0, len(v))
-	for k := range v {
-		keys = append(keys, k)
-	}
-	sort.Strings(keys)
-	h := sha256.New()
-	for _, k := range keys {
-		fmt.Fprintf(h, "%d:%s%d:%s", len(k), k, len(v[k]), v[k])
-	}
-	return hex.EncodeToString(h.Sum(nil))
-}
-
 // Describe reports what the host can deploy, or why it cannot.
 func (s *Service) describe(ctx context.Context, host string) (agentapi.HostServiceClient, *agentapi.DescribeResponse, error) {
 	c, err := s.Dir.Client(host)
@@ -209,6 +193,10 @@ func (s *Service) Plan(ctx context.Context, in PlanInput) (*Record, error) {
 	if err != nil {
 		return nil, err
 	}
+	digest, err := s.Store.Digest(in.Variables)
+	if err != nil {
+		return nil, err
+	}
 	reqJSON, err := protojson.Marshal(req)
 	if err != nil {
 		return nil, err
@@ -222,7 +210,7 @@ func (s *Service) Plan(ctx context.Context, in PlanInput) (*Record, error) {
 		CreatedAt: time.Now().UTC(), Actor: in.Actor,
 		Source: in.Source.Kind, Revision: in.Source.Revision,
 		SnapshotID: upload.GetSnapshotId(), ArchiveDigest: upload.GetDigest(),
-		Request: reqJSON, VariablesDigest: VariablesDigest(in.Variables), Plan: planJSON,
+		Request: reqJSON, VariablesDigest: digest, Plan: planJSON,
 		TakeOver: takeOver, State: StateReviewed,
 	}
 	// An older review that was never sent is replaced by this one.
@@ -325,8 +313,12 @@ func (s *Service) takeOver(ctx context.Context, c agentapi.HostServiceClient, in
 
 // Request rebuilds the request a record was reviewed with, adding the current
 // variables. It fails when they differ from the review.
-func Request(r *Record, vars map[string]string) (*agentapi.DeployRequest, error) {
-	if VariablesDigest(vars) != r.VariablesDigest {
+func (s *Service) Request(r *Record, vars map[string]string) (*agentapi.DeployRequest, error) {
+	digest, err := s.Store.Digest(vars)
+	if err != nil {
+		return nil, err
+	}
+	if !hmac.Equal([]byte(digest), []byte(r.VariablesDigest)) {
 		return nil, ErrVariables
 	}
 	var req agentapi.DeployRequest
@@ -361,7 +353,14 @@ func ResultOf(r *Record) *agentapi.DeployResult {
 	return &res
 }
 
+// keep saves what Dill answered. The caller holds the stack's lock and passes
+// the record as it is on disk, so nothing another call saved is lost. A final
+// outcome never goes back to running, and a success promotes the secret files
+// the request needed, however Brine learned of it.
 func (s *Service) keep(r *Record, res *agentapi.DeployResult) error {
+	if r.Final() && (res.GetOutcome() == OutcomeRunning || res.GetOutcome() == "") {
+		return nil
+	}
 	data, err := protojson.Marshal(res)
 	if err != nil {
 		return err
@@ -373,7 +372,11 @@ func (s *Service) keep(r *Record, res *agentapi.DeployResult) error {
 	if r.Outcome != "" {
 		r.State = StateRecorded
 	}
-	return s.Store.Save(r)
+	if err := s.Store.Save(r); err != nil {
+		return err
+	}
+	s.settleSecrets(r)
+	return nil
 }
 
 // Info is what the review page needs to start an apply.
@@ -419,9 +422,13 @@ func (s *Service) Apply(ctx context.Context, in ApplyInput) (*Run, error) {
 	if desc.GetEngine().GetId() != rec.EngineID {
 		return nil, ErrEngineChanged
 	}
-	req, err := Request(rec, in.Variables)
+	req, err := s.Request(rec, in.Variables)
 	if err != nil {
 		return nil, err
+	}
+	var plan agentapi.DeployPlan
+	if err := protojson.Unmarshal(rec.Plan, &plan); err != nil {
+		return nil, ErrUnreadable // nothing was sent
 	}
 	if err := s.prepareSecrets(ctx, client, desc, rec, req); err != nil {
 		return nil, err
@@ -432,7 +439,7 @@ func (s *Service) Apply(ctx context.Context, in ApplyInput) (*Run, error) {
 	if err := s.Store.Save(rec); err != nil {
 		return nil, err
 	}
-	run := newRun(rec.RequestID)
+	run := newRun(rec.Stack, rec.RequestID)
 	s.mu.Lock()
 	s.runs[rec.RequestID] = run
 	s.mu.Unlock()
@@ -440,7 +447,7 @@ func (s *Service) Apply(ctx context.Context, in ApplyInput) (*Run, error) {
 	callCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), readBound)
 	go func() {
 		defer cancel()
-		s.drive(callCtx, client, rec, req, run)
+		s.drive(callCtx, client, rec.Stack, rec.RequestID, plan.GetDigest(), req, run)
 		s.mu.Lock()
 		delete(s.runs, rec.RequestID)
 		s.mu.Unlock()
@@ -448,16 +455,24 @@ func (s *Service) Apply(ctx context.Context, in ApplyInput) (*Run, error) {
 	return run, nil
 }
 
-func (s *Service) drive(ctx context.Context, c agentapi.HostServiceClient, rec *Record, req *agentapi.DeployRequest, run *Run) {
+func (s *Service) drive(ctx context.Context, c agentapi.HostServiceClient, stack, id, digest string, req *agentapi.DeployRequest, run *Run) {
 	defer run.finish()
-	var plan agentapi.DeployPlan
-	if protojson.Unmarshal(rec.Plan, &plan) != nil {
-		return
-	}
-	stream, err := c.Apply(ctx, &agentapi.ApplyRequest{RequestId: rec.RequestID, Request: req, Digest: plan.GetDigest()})
+	stream, err := c.Apply(ctx, &agentapi.ApplyRequest{RequestId: id, Request: req, Digest: digest})
 	if err != nil {
 		run.setError(err)
 		return
+	}
+	// save applies Dill's answer to the record as it is now, under the lock.
+	save := func(f func(rec *Record) error) {
+		unlock := s.lock(stack)
+		defer unlock()
+		rec, err := s.Store.Load(stack, id)
+		if err == nil {
+			err = f(rec)
+		}
+		if err != nil {
+			run.setError(err)
+		}
 	}
 	for {
 		m, err := stream.Recv()
@@ -471,11 +486,8 @@ func (s *Service) drive(ctx context.Context, c agentapi.HostServiceClient, rec *
 		case m.GetEvent() != nil:
 			run.add(m.GetEvent())
 		case m.GetResult() != nil:
-			if err := s.keep(rec, m.GetResult()); err != nil {
-				run.setError(err)
-			}
+			save(func(rec *Record) error { return s.keep(rec, m.GetResult()) })
 			run.setResult(m.GetResult())
-			s.settleSecrets(rec, m.GetResult())
 			return
 		case m.GetRefusal() != nil:
 			ref := m.GetRefusal()
@@ -483,10 +495,13 @@ func (s *Service) drive(ctx context.Context, c agentapi.HostServiceClient, rec *
 			if ref.GetReason() == "request_id_reused" {
 				return // an earlier call with this ID exists; Status tells which
 			}
-			rec.State, rec.Outcome, rec.Reason = StateRecorded, OutcomeDeclined, ref.GetReason()
-			if err := s.Store.Save(rec); err != nil {
-				run.setError(err)
-			}
+			save(func(rec *Record) error {
+				if rec.Final() {
+					return nil
+				}
+				rec.State, rec.Outcome, rec.Reason = StateRecorded, OutcomeDeclined, ref.GetReason()
+				return s.Store.Save(rec)
+			})
 			return
 		}
 	}
@@ -529,6 +544,8 @@ func (s *Service) answer(rec *Record, a *agentapi.RecordAnswer) (*Record, bool, 
 // Cancel asks the host to cancel the request and saves the record it answers,
 // which may still be running.
 func (s *Service) Cancel(ctx context.Context, stack, id string) (*Record, error) {
+	unlock := s.lock(stack)
+	defer unlock()
 	rec, err := s.loadSent(stack, id)
 	if err != nil {
 		return nil, err
@@ -537,8 +554,6 @@ func (s *Service) Cancel(ctx context.Context, stack, id string) (*Record, error)
 	if err != nil {
 		return rec, err
 	}
-	unlock := s.lock(stack)
-	defer unlock()
 	now := time.Now().UTC()
 	rec.CancelRequestedAt = &now
 	if err := s.Store.Save(rec); err != nil {
@@ -555,6 +570,8 @@ func (s *Service) Cancel(ctx context.Context, stack, id string) (*Record, error)
 // Acknowledge records that an operator inspected the host after an unknown
 // outcome. The outcome stays unknown.
 func (s *Service) Acknowledge(ctx context.Context, stack, id string) (*Record, error) {
+	unlock := s.lock(stack)
+	defer unlock()
 	rec, err := s.loadSent(stack, id)
 	if err != nil {
 		return nil, err
@@ -570,8 +587,6 @@ func (s *Service) Acknowledge(ctx context.Context, stack, id string) (*Record, e
 	if err != nil {
 		return rec, err
 	}
-	unlock := s.lock(stack)
-	defer unlock()
 	rec, _, err = s.answer(rec, resp.GetAnswer())
 	return rec, err
 }
@@ -579,6 +594,8 @@ func (s *Service) Acknowledge(ctx context.Context, stack, id string) (*Record, e
 // Fence makes Dill refuse the ID forever, for a request whose send was lost and
 // that Dill has no record of. It cannot be used on a request Dill is running.
 func (s *Service) Fence(ctx context.Context, stack, id string) (*Record, error) {
+	unlock := s.lock(stack)
+	defer unlock()
 	rec, err := s.loadSent(stack, id)
 	if err != nil {
 		return nil, err
@@ -594,8 +611,6 @@ func (s *Service) Fence(ctx context.Context, stack, id string) (*Record, error) 
 	if err != nil {
 		return rec, err
 	}
-	unlock := s.lock(stack)
-	defer unlock()
 	res := resp.GetAnswer().GetResult()
 	if res == nil {
 		return rec, &Refused{resp.GetAnswer().GetRefusal()}
@@ -627,9 +642,27 @@ func (s *Service) Discard(stack, id string) error {
 }
 
 // Follow returns the in-memory run of a request, or nil if Brine is not driving
-// it (it finished, or Brine restarted).
-func (s *Service) Follow(id string) *Run {
+// it (it finished, or Brine restarted) or the request belongs to another stack.
+func (s *Service) Follow(stack, id string) *Run {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	return s.runs[id]
+	if r := s.runs[id]; r != nil && r.Stack == stack {
+		return r
+	}
+	return nil
+}
+
+// SetTarget runs change, which moves a stack to or from a host, while no
+// request can start on the stack, and only if none is unresolved.
+func (s *Service) SetTarget(stack string, change func() error) error {
+	unlock := s.lock(stack)
+	defer unlock()
+	blocking, err := s.Store.Unresolved(stack)
+	if err != nil {
+		return err
+	}
+	if blocking != nil {
+		return &BlockedError{blocking}
+	}
+	return change()
 }
