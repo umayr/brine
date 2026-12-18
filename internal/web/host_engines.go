@@ -144,6 +144,7 @@ func (e *hostEngines) run(id, kind string, call *readCall) {
 	ctx, cancel := context.WithTimeout(context.Background(), e.timeout)
 	defer cancel()
 	val, err := e.fetch(ctx, id, kind)
+	err = readFailed(ctx, err)
 	e.mu.Lock()
 	if err == nil {
 		e.last[flightKey(id, kind)] = &hostRead{val: val, at: e.now()}

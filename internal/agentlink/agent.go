@@ -22,7 +22,9 @@ import (
 	"github.com/coder/websocket"
 	"github.com/umayr/brine/internal/agentapi"
 	"google.golang.org/grpc"
+	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/keepalive"
+	"google.golang.org/grpc/status"
 )
 
 const (
@@ -296,7 +298,19 @@ func (a *Agent) guardUnary(ctx context.Context, request any, info *grpc.UnarySer
 		return nil, err
 	}
 	defer a.recoverPanic(info.FullMethod, &err)
-	return handle(ctx, request)
+	response, err = handle(ctx, request)
+	return response, pastDeadline(ctx, err)
+}
+
+// pastDeadline answers a call that failed after Brine's deadline passed with
+// DeadlineExceeded. The engine call then fails because it was cut short, and
+// its own reason (often an engine that is not answering) would make a slow
+// engine look down. For a change, the outcome is then unknown, as it should be.
+func pastDeadline(ctx context.Context, err error) error {
+	if err != nil && errors.Is(ctx.Err(), context.DeadlineExceeded) {
+		return status.Error(codes.DeadlineExceeded, "the deadline passed before the engine answered")
+	}
+	return err
 }
 
 func (a *Agent) guardStream(service any, stream grpc.ServerStream, info *grpc.StreamServerInfo, handle grpc.StreamHandler) (err error) {
@@ -304,7 +318,7 @@ func (a *Agent) guardStream(service any, stream grpc.ServerStream, info *grpc.St
 		return err
 	}
 	defer a.recoverPanic(info.FullMethod, &err)
-	return handle(service, stream)
+	return pastDeadline(stream.Context(), handle(service, stream))
 }
 
 func (a *Agent) check(method string) error {

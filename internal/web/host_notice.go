@@ -62,6 +62,17 @@ func isReadTimeout(err error) bool {
 	return errors.Is(err, context.DeadlineExceeded) || status.Code(err) == codes.DeadlineExceeded
 }
 
+// readFailed is a read's error, marked as a timeout when the read's own
+// deadline has passed. The agent gets the same deadline and can notice it
+// first: an older agent then answers that its engine is not answering, which
+// must not make a slow engine look down.
+func readFailed(ctx context.Context, err error) error {
+	if err != nil && errors.Is(ctx.Err(), context.DeadlineExceeded) && !isReadTimeout(err) {
+		return errors.Join(ctx.Err(), err)
+	}
+	return err
+}
+
 // hostNotice is what a change tells the page, over a header so that the row can
 // be swapped as it always is.
 type hostNotice struct {
