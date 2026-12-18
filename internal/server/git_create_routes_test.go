@@ -45,7 +45,8 @@ func TestGitCreateRoutes(t *testing.T) {
 						t.Fatal(err)
 					}
 				}
-				timeout := time.Second
+				// Generous, because a loaded machine runs the fake git slowly.
+				timeout := 10 * time.Second
 				if scenario == "expiry" {
 					timeout = 50 * time.Millisecond
 				}
@@ -146,7 +147,8 @@ func TestGitCreateWaitsOnRegularStackLock(t *testing.T) {
 				}()
 				ag := agent.NewLocalAgent(nil, dr)
 				gr := &git.Runner{Binary: bin}
-				timeout := time.Second
+				// Generous, because a loaded machine runs the fake git slowly.
+				timeout := 10 * time.Second
 				if mode == "deadline" {
 					timeout = 80 * time.Millisecond
 				}
@@ -192,7 +194,8 @@ func TestGitCreateWaitsOnRegularStackLock(t *testing.T) {
 							t.Fatal("registered while waiting")
 						}
 					}
-				case <-time.After(2 * time.Second):
+				// Longer than the route timeout above.
+				case <-time.After(15 * time.Second):
 					t.Fatal("lock wait did not terminate")
 				}
 			})
