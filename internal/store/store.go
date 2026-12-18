@@ -8,6 +8,10 @@ import (
 // ErrReadOnly indicates that a Git-backed stack cannot be edited.
 var ErrReadOnly = errors.New("stack is read-only")
 
+// ErrHostAutomation means automation was asked for on a stack that deploys to a
+// host. Automation for host stacks comes later; it is never run locally instead.
+var ErrHostAutomation = errors.New("automation for host stacks comes later")
+
 // ErrStackNotFound indicates no registration was found for the requested stack.
 var ErrStackNotFound = errors.New("not found")
 
@@ -36,6 +40,9 @@ type Stack struct {
 	RemoteGit      *RemoteGitPolicy `json:"remote_git,omitempty"`
 	SourceHistory  *SourceLineage   `json:"source_history,omitempty"` // Non-secret pointers only; project bytes are never stored in metadata.
 	AutoCheckpoint *bool            `json:"auto_checkpoint,omitempty"`
+	// Host is the paired host this stack deploys to. Empty means this machine.
+	// It is the stack's target, whatever its source is.
+	Host string `json:"host,omitempty"`
 }
 
 // EffectiveEntrypoint reports the filename used to read the workspace configuration.
@@ -80,6 +87,10 @@ type StackStore interface {
 
 	// SetEntrypoint changes the entrypoint file for the stack.
 	SetEntrypoint(name, filename string) error
+
+	// SetHost sets the paired host the stack deploys to, or "" for this
+	// machine. It changes nothing on either target.
+	SetHost(name, host string) error
 
 	// Git-backed stack methods
 

@@ -7,6 +7,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"time"
 )
 
@@ -15,6 +16,9 @@ var (
 	ErrRateLimited  = errors.New("webhook request rate exceeded")
 	ErrBusy         = errors.New("webhook action already queued or running")
 	ErrUnsupported  = errors.New("webhook action unavailable for this stack and target")
+	// ErrHostStack is ErrUnsupported for a stack that deploys to a host, whose
+	// automation comes later and is never run on this machine instead.
+	ErrHostStack = fmt.Errorf("%w: automation for host stacks comes later", ErrUnsupported)
 )
 var Actions = []string{"plan", "git-sync", "deploy", "start", "stop", "restart"}
 

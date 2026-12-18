@@ -1,0 +1,326 @@
+// Package hostdeploy deploys a stack to a paired host through its agent.
+//
+// Brine owns the pages and the record of what it asked for; Dill, on the host,
+// owns planning, execution and the outcome. A request is saved before it is sent
+// and is never sent again by Brine: after a lost connection the only call is
+// Status. An outcome Dill reports as unknown stays unknown, and blocks the stack,
+// until an operator acknowledges it.
+package hostdeploy
+
+import (
+	"crypto/rand"
+	"encoding/hex"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"os"
+	"path/filepath"
+	"regexp"
+	"sort"
+	"time"
+
+	"github.com/umayr/brine/internal/store"
+)
+
+// States of a Record. A record is reviewed until Brine is about to send it,
+// then sending. Once Dill has answered, State is recorded and Outcome is Dill's
+// own word.
+const (
+	StateReviewed = "reviewed"
+	StateSending  = "sending"
+	StateRecorded = "recorded"
+)
+
+// Outcomes are Dill's words, copied as reported. An empty Outcome means Dill has
+// not answered yet.
+const (
+	OutcomeRunning   = "running"
+	OutcomeSucceeded = "succeeded"
+	OutcomeDeclined  = "declined"
+	OutcomeCancelled = "cancelled"
+	OutcomeFailed    = "failed"
+	OutcomeUnknown   = "unknown"
+)
+
+// ErrNotFound means there is no such record.
+var ErrNotFound = errors.New("deploy record not found")
+
+// ErrUnreadable means saved deploy state cannot be read. It blocks deploying:
+// missing or unreadable state never enables a mutation.
+var ErrUnreadable = errors.New("saved host deploy state is unreadable")
+
+var requestIDPattern = regexp.MustCompile(`^[0-9a-f]{32}$`)
+
+// ValidRequestID reports whether id has the form Dill accepts.
+func ValidRequestID(id string) bool { return requestIDPattern.MatchString(id) }
+
+// NewRequestID returns a random request ID.
+func NewRequestID() (string, error) {
+	var b [16]byte
+	if _, err := rand.Read(b[:]); err != nil {
+		return "", err
+	}
+	return hex.EncodeToString(b[:]), nil
+}
+
+// Record is everything Brine keeps about one deploy request. It holds no
+// variable or secret value: Variables only as a digest, and the request without
+// its variables.
+type Record struct {
+	Version   int       `json:"version"`
+	RequestID string    `json:"request_id"`
+	Stack     string    `json:"stack"`
+	Host      string    `json:"host"`
+	EngineID  string    `json:"engine_id"`
+	CreatedAt time.Time `json:"created_at"`
+	UpdatedAt time.Time `json:"updated_at"`
+	Actor     string    `json:"actor,omitempty"`
+
+	// Source is where the project came from, "workspace" or "git", and Revision
+	// is the Git commit when there is one.
+	Source   string `json:"source"`
+	Revision string `json:"revision,omitempty"`
+
+	SnapshotID    string `json:"snapshot_id"`
+	ArchiveDigest string `json:"archive_digest"`
+	// Request is the DeployRequest as protojson, without variable values.
+	Request         json.RawMessage `json:"request"`
+	VariablesDigest string          `json:"variables_digest"`
+	// Plan is Dill's DeployPlan as protojson, kept to show and to send back.
+	Plan json.RawMessage `json:"plan"`
+
+	// TakeOver is set when the stack was found on the host without any record
+	// of a deploy by Brine. Applying then needs the operator's explicit word.
+	TakeOver bool `json:"take_over,omitempty"`
+
+	State   string `json:"state"`
+	Outcome string `json:"outcome,omitempty"`
+	Reason  string `json:"reason,omitempty"`
+	// Result is Dill's last DeployResult as protojson.
+	Result       json.RawMessage `json:"result,omitempty"`
+	Acknowledged bool            `json:"acknowledged,omitempty"`
+	// Fenced is set when the request was fenced: Dill will refuse it forever.
+	Fenced bool `json:"fenced,omitempty"`
+	// CancelRequestedAt is when an operator asked to cancel. The cancel may
+	// still be running on the host; only Dill's record says what happened.
+	CancelRequestedAt *time.Time `json:"cancel_requested_at,omitempty"`
+}
+
+// Unresolved reports whether the record blocks the stack. A reviewed record
+// does not: nothing was sent.
+func (r *Record) Unresolved() bool {
+	switch r.State {
+	case StateReviewed:
+		return false
+	case StateSending:
+		return !r.Fenced
+	}
+	switch r.Outcome {
+	case OutcomeRunning, "":
+		return !r.Fenced
+	case OutcomeUnknown:
+		return !r.Acknowledged
+	}
+	return false
+}
+
+// Store keeps the records under <dir>/<stack>/<request id>.json.
+type Store struct {
+	dir string
+	now func() time.Time
+}
+
+// NewStore returns a store rooted at dir, which is created on first use.
+func NewStore(dir string) *Store { return &Store{dir: dir, now: time.Now} }
+
+func (s *Store) stackDir(stack string) (string, error) {
+	if err := store.ValidateStackName(stack); err != nil {
+		return "", err
+	}
+	return filepath.Join(s.dir, stack), nil
+}
+
+// Save writes the record durably: the file and its folder are synced before it
+// returns, so a request that was about to be sent is known after a crash.
+func (s *Store) Save(r *Record) error {
+	if !ValidRequestID(r.RequestID) {
+		return errors.New("invalid request id")
+	}
+	dir, err := s.stackDir(r.Stack)
+	if err != nil {
+		return err
+	}
+	r.Version = 1
+	r.UpdatedAt = s.now().UTC()
+	data, err := json.MarshalIndent(r, "", "  ")
+	if err != nil {
+		return err
+	}
+	if err := os.MkdirAll(dir, 0o700); err != nil {
+		return err
+	}
+	tmp, err := os.CreateTemp(dir, ".record-*")
+	if err != nil {
+		return err
+	}
+	name := tmp.Name()
+	defer os.Remove(name)
+	if _, err = tmp.Write(data); err == nil {
+		err = tmp.Sync()
+	}
+	if cerr := tmp.Close(); err == nil {
+		err = cerr
+	}
+	if err != nil {
+		return err
+	}
+	if err = os.Rename(name, filepath.Join(dir, r.RequestID+".json")); err != nil {
+		return err
+	}
+	return syncDir(dir)
+}
+
+func syncDir(dir string) error {
+	d, err := os.Open(dir)
+	if err != nil {
+		return err
+	}
+	defer d.Close()
+	return d.Sync()
+}
+
+// Load reads one record.
+func (s *Store) Load(stack, id string) (*Record, error) {
+	if !ValidRequestID(id) {
+		return nil, ErrNotFound
+	}
+	dir, err := s.stackDir(stack)
+	if err != nil {
+		return nil, err
+	}
+	return s.read(filepath.Join(dir, id+".json"), stack, id)
+}
+
+func (s *Store) read(path, stack, id string) (*Record, error) {
+	data, err := os.ReadFile(path)
+	if errors.Is(err, os.ErrNotExist) {
+		return nil, ErrNotFound
+	}
+	if err != nil {
+		return nil, fmt.Errorf("%w: %v", ErrUnreadable, err)
+	}
+	var r Record
+	if err := json.Unmarshal(data, &r); err != nil || r.Version != 1 || r.RequestID != id || r.Stack != stack {
+		return nil, ErrUnreadable
+	}
+	return &r, nil
+}
+
+// List returns the stack's records, newest first. A record that cannot be read
+// fails the whole call, since it may be the one that blocks the stack.
+func (s *Store) List(stack string) ([]*Record, error) {
+	dir, err := s.stackDir(stack)
+	if err != nil {
+		return nil, err
+	}
+	entries, err := os.ReadDir(dir)
+	if errors.Is(err, os.ErrNotExist) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, fmt.Errorf("%w: %v", ErrUnreadable, err)
+	}
+	var out []*Record
+	for _, e := range entries {
+		name := e.Name()
+		if len(name) == 0 || name[0] == '.' {
+			continue // temporary files of an interrupted Save
+		}
+		id := name[:len(name)-len(filepath.Ext(name))]
+		if filepath.Ext(name) != ".json" || !ValidRequestID(id) {
+			return nil, ErrUnreadable
+		}
+		r, err := s.read(filepath.Join(dir, name), stack, id)
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, r)
+	}
+	sort.Slice(out, func(i, j int) bool { return out[i].CreatedAt.After(out[j].CreatedAt) })
+	return out, nil
+}
+
+// Unresolved returns the record that blocks the stack, or nil.
+func (s *Store) Unresolved(stack string) (*Record, error) {
+	all, err := s.List(stack)
+	if err != nil {
+		return nil, err
+	}
+	for _, r := range all {
+		if r.Unresolved() {
+			return r, nil
+		}
+	}
+	return nil, nil
+}
+
+// Delete removes a record that was never sent.
+func (s *Store) Delete(r *Record) error {
+	if r.State != StateReviewed {
+		return errors.New("only a reviewed record that was never sent can be removed")
+	}
+	dir, err := s.stackDir(r.Stack)
+	if err != nil {
+		return err
+	}
+	if err := os.Remove(filepath.Join(dir, r.RequestID+".json")); err != nil && !errors.Is(err, os.ErrNotExist) {
+		return err
+	}
+	return nil
+}
+
+// Deployed reports whether Brine has a record of a request that changed or may
+// have changed this stack on host: anything sent.
+func (s *Store) Deployed(stack, host string) (bool, error) {
+	all, err := s.List(stack)
+	if err != nil {
+		return false, err
+	}
+	for _, r := range all {
+		if r.Host == host && r.State != StateReviewed {
+			return true, nil
+		}
+	}
+	return false, nil
+}
+
+// Summary counts every stack's records and how many of them are unresolved. It
+// fails if any record cannot be read, so a restore drill sees damaged state.
+func (s *Store) Summary() (map[string][2]int, error) {
+	entries, err := os.ReadDir(s.dir)
+	if errors.Is(err, os.ErrNotExist) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, fmt.Errorf("%w: %v", ErrUnreadable, err)
+	}
+	out := map[string][2]int{}
+	for _, e := range entries {
+		if !e.IsDir() || store.ValidateStackName(e.Name()) != nil {
+			return nil, ErrUnreadable
+		}
+		all, err := s.List(e.Name())
+		if err != nil {
+			return nil, err
+		}
+		n := [2]int{}
+		for _, r := range all {
+			n[0]++
+			if r.Unresolved() {
+				n[1]++
+			}
+		}
+		out[e.Name()] = n
+	}
+	return out, nil
+}

@@ -1,0 +1,657 @@
+package web
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"io"
+	"net/http"
+	"path/filepath"
+	"strings"
+	"time"
+
+	"github.com/go-chi/chi/v5"
+
+	"github.com/umayr/brine/internal/agentapi"
+	"github.com/umayr/brine/internal/auth"
+	"github.com/umayr/brine/internal/hostdeploy"
+	"github.com/umayr/brine/internal/hosts"
+	"github.com/umayr/brine/internal/httpx"
+	"github.com/umayr/brine/internal/secretfiles"
+	"github.com/umayr/brine/internal/store"
+)
+
+// Deploying a stack to a paired host. The stack's target is the host named in
+// its own record; no request can name another one. Brine keeps what it asked
+// for and Dill's answers; Dill owns the plan and the outcome.
+
+// EnableHostDeploys is startup-only. Without it, stacks cannot be given a host.
+func (h *Handler) EnableHostDeploys(svc *hostdeploy.Service) { h.hostDeploy = svc }
+
+func (h *Handler) hostDeployOn() bool { return h.hosts != nil && h.hostDeploy != nil }
+
+// mountHostDeploys registers the routes. They answer 404 while host deploys are
+// off, and are always registered so the audit table is the same either way.
+func (h *Handler) mountHostDeploys(r chi.Router) {
+	// The output stream must not be cut by a request timeout.
+	r.Post("/web/stacks/{name}/host/apply", h.hostApply)
+	r.Get("/web/stacks/{name}/host/output", h.hostOutput)
+	r.Group(func(r chi.Router) {
+		r.Post("/web/stacks/{name}/host/plan", h.hostPlan)
+		r.Post("/web/stacks/{name}/host/discard", h.hostRecordAction("discard"))
+		r.Post("/web/stacks/{name}/host/cancel", h.hostRecordAction("cancel"))
+		r.Post("/web/stacks/{name}/host/acknowledge", h.hostRecordAction("acknowledge"))
+		r.Post("/web/stacks/{name}/host/fence", h.hostRecordAction("fence"))
+		r.Post("/web/stacks/{name}/host", h.hostSetTarget)
+		r.Get("/web/stacks/{name}/host/status", h.hostStatus)
+		r.Get("/web/stacks/{name}/host/history", h.hostHistory)
+	})
+}
+
+// hostAccess lets only the owner in. Changes also need the browser session that
+// passed the CSRF check; the same people who may run a deploy here may run it on
+// the stack's host, and members and scoped keys never reach these pages.
+func (h *Handler) hostAccess(w http.ResponseWriter, r *http.Request, write bool) (*store.Stack, bool) {
+	w.Header().Set("Cache-Control", "no-store")
+	if !h.hostDeployOn() {
+		http.NotFound(w, r)
+		return nil, false
+	}
+	if !auth.Authenticated(r) {
+		http.Error(w, "Authentication is required", http.StatusUnauthorized)
+		return nil, false
+	}
+	if !auth.IsOwner(r) || (write && !auth.CookieAuthenticated(r)) {
+		http.Error(w, "Only the owner, signed in with a browser session, can use host deploys", http.StatusForbidden)
+		return nil, false
+	}
+	stack, err := h.store.Get(chi.URLParam(r, "name"))
+	if err != nil {
+		if errors.Is(err, store.ErrStackNotFound) {
+			http.Error(w, "Stack not found", http.StatusNotFound)
+		} else {
+			http.Error(w, "Stack metadata unavailable", http.StatusInternalServerError)
+		}
+		return nil, false
+	}
+	return stack, true
+}
+
+// ---------------------------------------------------------------- view models
+
+type hostField struct {
+	Name, Before, After string
+	Redacted            bool
+}
+
+type hostChange struct {
+	Verb, Kind, Name, Service string
+	External                  bool
+	Fields                    []hostField
+}
+
+type hostHook struct {
+	Phase, Job string
+	Manual     bool
+}
+
+type hostReviewData struct {
+	Stack, HostName, RequestID, Engine string
+	Source, Revision, Digest           string
+	Changes                            []hostChange
+	Quiet                              int
+	Hooks                              []hostHook
+	TakeOver                           bool
+	CSRF                               string
+	Hint                               string
+}
+
+type hostResourceRow struct {
+	Kind, Name, Verb, State, Reason, Detail string
+}
+
+type hostRecordView struct {
+	Stack, HostName, RequestID string
+	CSRF                       string
+	State, Outcome, Reason     string
+	Label, Tone                string
+	Source, Revision           string
+	Actor                      string
+	CreatedAt, UpdatedAt       time.Time
+	Resources                  []hostResourceRow
+	Unresolved                 bool
+	Poll                       bool
+	CanCancel, CanAcknowledge  bool
+	CanFence                   bool
+	Cancelling                 bool
+	Acknowledged, Fenced       bool
+	TakeOver                   bool
+	// Note explains what is not known. It is never empty for an unresolved or
+	// unavailable record.
+	Note string
+	// Unavailable is set when Dill could not be asked just now.
+	Unavailable string
+}
+
+type hostNoticeData struct {
+	Tone, Title, Text string
+	Diagnostics       []string
+	Detail            string
+}
+
+func (h *Handler) hostName(id string) string {
+	if h.hosts != nil {
+		if host, ok := h.hosts.dir.Get(id); ok && host.Name != "" {
+			return host.Name
+		}
+	}
+	return id
+}
+
+func reviewView(h *Handler, rec *hostdeploy.Record, csrf string) (*hostReviewData, error) {
+	plan, err := hostdeploy.PlanOf(rec)
+	if err != nil {
+		return nil, err
+	}
+	d := &hostReviewData{Stack: rec.Stack, HostName: h.hostName(rec.Host), RequestID: rec.RequestID, Engine: rec.EngineID,
+		Source: rec.Source, Revision: rec.Revision, Digest: rec.ArchiveDigest, TakeOver: rec.TakeOver, CSRF: csrf}
+	for _, c := range plan.GetChanges() {
+		if c.GetVerb() == "none" || c.GetVerb() == "keep" {
+			d.Quiet++
+			continue
+		}
+		ch := hostChange{Verb: c.GetVerb(), Kind: c.GetResource().GetKind(), Name: c.GetResource().GetName(), Service: c.GetResource().GetService(), External: c.GetExternal()}
+		for _, f := range c.GetFields() {
+			ch.Fields = append(ch.Fields, hostField{Name: f.GetName(), Before: f.GetBefore(), After: f.GetAfter(), Redacted: f.GetRedacted()})
+		}
+		d.Changes = append(d.Changes, ch)
+	}
+	for _, hk := range plan.GetHooks() {
+		d.Hooks = append(d.Hooks, hostHook{Phase: hk.GetPhase(), Job: hk.GetJob(), Manual: hk.GetManual()})
+	}
+	return d, nil
+}
+
+func (h *Handler) recordView(rec *hostdeploy.Record, csrf string) *hostRecordView {
+	v := &hostRecordView{
+		Stack: rec.Stack, HostName: h.hostName(rec.Host), RequestID: rec.RequestID, CSRF: csrf,
+		State: rec.State, Outcome: rec.Outcome, Reason: rec.Reason, Source: rec.Source, Revision: rec.Revision,
+		Actor: rec.Actor, CreatedAt: rec.CreatedAt, UpdatedAt: rec.UpdatedAt, Unresolved: rec.Unresolved(),
+		Acknowledged: rec.Acknowledged, Fenced: rec.Fenced, TakeOver: rec.TakeOver, Cancelling: rec.CancelRequestedAt != nil && rec.Unresolved(),
+	}
+	if res := hostdeploy.ResultOf(rec); res != nil {
+		for _, r := range res.GetResources() {
+			v.Resources = append(v.Resources, hostResourceRow{Kind: r.GetResource().GetKind(), Name: r.GetResource().GetName(), Verb: r.GetVerb(), State: r.GetState(), Reason: r.GetReason(), Detail: r.GetDetail()})
+		}
+	}
+	switch {
+	case rec.State == hostdeploy.StateReviewed:
+		v.Label, v.Tone = "Reviewed, not sent", "neutral"
+	case rec.State == hostdeploy.StateSending && !rec.Fenced:
+		v.Label, v.Tone = "Sent, no answer yet", "unknown"
+		v.Note = "Brine sent the request and has not read the host's record of it. It is not sent again. The outcome is unknown until the host answers."
+		v.CanFence, v.CanCancel = true, true
+	case rec.Fenced:
+		v.Label, v.Tone = "Never ran (fenced)", "neutral"
+		v.Note = "The host refuses this request ID from now on. Nothing was changed by it."
+	case rec.Outcome == hostdeploy.OutcomeRunning:
+		v.Label, v.Tone = "Running", "run"
+		v.CanCancel = true
+	case rec.Outcome == hostdeploy.OutcomeSucceeded:
+		v.Label, v.Tone = "Succeeded", "ok"
+	case rec.Outcome == hostdeploy.OutcomeDeclined:
+		v.Label, v.Tone = "Declined", "warn"
+		v.Note = "The host refused the request before changing anything."
+	case rec.Outcome == hostdeploy.OutcomeCancelled:
+		v.Label, v.Tone = "Cancelled", "warn"
+	case rec.Outcome == hostdeploy.OutcomeFailed:
+		v.Label, v.Tone = "Failed", "err"
+	case rec.Outcome == hostdeploy.OutcomeUnknown:
+		v.Label, v.Tone = "Unknown", "unknown"
+		v.Note = "The host cannot tell what happened on the engine. The stack stays blocked until someone inspects it and acknowledges. The outcome stays unknown."
+		v.CanAcknowledge = !rec.Acknowledged
+	default:
+		v.Label, v.Tone = rec.Outcome, "unknown"
+	}
+	v.Poll = v.Unresolved
+	return v
+}
+
+// hostMessage turns an error into words for the page. Dill's refusals are shown
+// as the host gave them.
+func (h *Handler) hostMessage(err error) hostNoticeData {
+	n := hostNoticeData{Tone: "warn", Title: "Not done"}
+	var refused *hostdeploy.Refused
+	var blocked *hostdeploy.BlockedError
+	var secret *secretfiles.Error
+	switch {
+	case errors.As(err, &blocked):
+		n.Title = "An earlier request is not resolved"
+		n.Text = "Request " + blocked.Record.RequestID + " on this stack has no final answer yet. Resolve it before planning or deploying again."
+	case errors.As(err, &refused):
+		n.Title = "The host refused the request"
+		n.Text = "Reason: " + refused.Refusal.GetReason()
+		for _, d := range refused.Refusal.GetDiagnostics() {
+			n.Diagnostics = append(n.Diagnostics, fmt.Sprintf("%s:%d: %s", d.GetFile(), d.GetLine(), d.GetMessage()))
+		}
+		n.Detail = refused.Refusal.GetDetail()
+		if refused.Refusal.GetBlockingRequestId() != "" {
+			n.Text += ". Blocked by request " + refused.Refusal.GetBlockingRequestId() + " on the host."
+		}
+	case errors.As(err, &secret):
+		n.Title = "Secret files were not delivered"
+		n.Text = secret.Error()
+	case errors.Is(err, hosts.ErrNotConnected):
+		n.Title, n.Tone = "Host unavailable", "unknown"
+		n.Text = "The host is not connected right now. Nothing is known about it from here."
+	case errors.Is(err, hostdeploy.ErrNotDeployable):
+		n.Title = "This host cannot deploy right now"
+		n.Text = "It has read-only access, its engine is unreachable, or its agent does not support this version of deploying."
+	case errors.Is(err, hostdeploy.ErrUnreadable):
+		n.Title, n.Tone = "Saved deploy state is unreadable", "err"
+		n.Text = "Nothing was changed. Brine will not deploy this stack until the state under host-deploys can be read."
+	case errors.Is(err, hostdeploy.ErrEngineChanged), errors.Is(err, hostdeploy.ErrVariables), errors.Is(err, hostdeploy.ErrNeedsTakeOver),
+		errors.Is(err, hostdeploy.ErrTakeOverLabel), errors.Is(err, hostdeploy.ErrNotReviewed), errors.Is(err, hostdeploy.ErrBroker):
+		n.Text = err.Error() + ". Nothing was sent."
+	default:
+		n.Title, n.Tone = "Unavailable", "err"
+		n.Text = "The call to the host failed: " + safeError(err) + ". Nothing is known about it from here."
+	}
+	return n
+}
+
+func safeError(err error) string {
+	s := err.Error()
+	if len(s) > 200 {
+		s = s[:200]
+	}
+	return strings.ReplaceAll(s, "\n", " ")
+}
+
+// ---------------------------------------------------------------- plan
+
+func (h *Handler) hostVariables(stack string) (map[string]string, error) {
+	if h.agent == nil || h.agent.Dill() == nil || h.agent.Dill().Variables == nil {
+		return map[string]string{}, nil
+	}
+	return h.agent.Dill().Variables.Effective(stack)
+}
+
+func (h *Handler) hostSource(r *http.Request, stack *store.Stack) (hostdeploy.Source, error) {
+	if stack.Git == nil {
+		names, err := h.store.Files(stack.Name)
+		if err != nil {
+			return hostdeploy.Source{}, err
+		}
+		return hostdeploy.Source{Kind: "workspace", Archive: func() (io.ReadCloser, error) {
+			return hostdeploy.ArchiveFiles(names, func(n string) (string, error) { return h.store.ReadFile(stack.Name, n) })
+		}}, nil
+	}
+	repo, err := h.store.RepoDir(stack.Name)
+	if err != nil {
+		return hostdeploy.Source{}, err
+	}
+	rev, _ := h.git.ShortRef(r.Context(), repo)
+	root := filepath.Join(repo, stack.Git.Folder)
+	return hostdeploy.Source{Kind: "git", Revision: rev, Archive: func() (io.ReadCloser, error) { return hostdeploy.ArchiveDir(root) }}, nil
+}
+
+func (h *Handler) hostPlan(w http.ResponseWriter, r *http.Request) {
+	stack, ok := h.hostAccess(w, r, true)
+	if !ok {
+		return
+	}
+	if stack.Host == "" {
+		h.hostNotice(w, r, hostNoticeData{Tone: "warn", Title: "This stack deploys locally", Text: "Choose a host as its target first."})
+		return
+	}
+	vars, err := h.hostVariables(stack.Name)
+	if err != nil {
+		h.hostNotice(w, r, hostNoticeData{Tone: "err", Title: "Variables unavailable", Text: "Nothing was sent."})
+		return
+	}
+	src, err := h.hostSource(r, stack)
+	if err != nil {
+		h.hostNotice(w, r, hostNoticeData{Tone: "err", Title: "The source cannot be read", Text: safeError(err)})
+		return
+	}
+	ctx, cancel := context.WithTimeout(r.Context(), 10*time.Minute)
+	defer cancel()
+	rec, err := h.hostDeploy.Plan(ctx, hostdeploy.PlanInput{
+		Stack: stack.Name, Host: stack.Host, Actor: auth.Identity(r), Entrypoint: stack.EffectiveEntrypoint(),
+		Variables: vars, Source: src,
+	})
+	if err != nil {
+		h.hostNotice(w, r, h.hostMessage(err))
+		return
+	}
+	d, err := reviewView(h, rec, h.csrf(r))
+	if err != nil {
+		h.hostNotice(w, r, hostNoticeData{Tone: "err", Title: "The plan cannot be shown", Text: "It was stored but could not be read back."})
+		return
+	}
+	h.renderPartial(w, r, "host-review", d)
+}
+
+func (h *Handler) csrf(r *http.Request) string {
+	if h.auth == nil {
+		return ""
+	}
+	return h.auth.CSRFFor(r)
+}
+
+func (h *Handler) hostNotice(w http.ResponseWriter, r *http.Request, n hostNoticeData) {
+	h.renderPartial(w, r, "host-notice", n)
+}
+
+// ---------------------------------------------------------------- apply
+
+func (h *Handler) hostApply(w http.ResponseWriter, r *http.Request) {
+	stack, ok := h.hostAccess(w, r, true)
+	if !ok {
+		return
+	}
+	w.Header().Set("Content-Type", "text/plain; charset=utf-8")
+	w.Header().Set("X-Content-Type-Options", "nosniff")
+	r.Body = http.MaxBytesReader(w, r.Body, maxHostForm)
+	if r.ParseForm() != nil {
+		http.Error(w, "Invalid request", http.StatusBadRequest)
+		return
+	}
+	if stack.Host == "" {
+		http.Error(w, "This stack deploys locally. Nothing was sent.", http.StatusConflict)
+		return
+	}
+	vars, err := h.hostVariables(stack.Name)
+	if err != nil {
+		http.Error(w, "Variables unavailable. Nothing was sent.", http.StatusServiceUnavailable)
+		return
+	}
+	run, err := h.hostDeploy.Apply(r.Context(), hostdeploy.ApplyInput{
+		Stack: stack.Name, RequestID: r.PostFormValue("request"), Host: stack.Host,
+		Actor: auth.Identity(r), Variables: vars, TakeOver: r.PostFormValue("take_over") == "on",
+	})
+	if err != nil {
+		n := h.hostMessage(err)
+		w.Header().Set("X-Brine-Host-Apply", "not-sent")
+		w.WriteHeader(http.StatusConflict)
+		fmt.Fprintf(w, "%s. %s\n", n.Title, n.Text)
+		for _, d := range n.Diagnostics {
+			fmt.Fprintln(w, d)
+		}
+		return
+	}
+	w.Header().Set("X-Brine-Host-Apply", "sent")
+	streamRun(w, r, run, 0)
+}
+
+func (h *Handler) hostOutput(w http.ResponseWriter, r *http.Request) {
+	if _, ok := h.hostAccess(w, r, false); !ok {
+		return
+	}
+	w.Header().Set("Content-Type", "text/plain; charset=utf-8")
+	w.Header().Set("X-Content-Type-Options", "nosniff")
+	run := h.hostDeploy.Follow(r.URL.Query().Get("request"))
+	if run == nil {
+		fmt.Fprintln(w, "[brine] not-running")
+		return
+	}
+	from := 0
+	fmt.Sscanf(r.URL.Query().Get("from"), "%d", &from)
+	streamRun(w, r, run, from)
+}
+
+// streamRun writes the run's output as lines and ends with a marker line. The
+// browser going away stops the stream, never the operation.
+func streamRun(w http.ResponseWriter, r *http.Request, run *hostdeploy.Run, from int) {
+	flusher, _ := w.(http.Flusher)
+	flush := func() {
+		if flusher != nil {
+			flusher.Flush()
+		}
+	}
+	w.WriteHeader(http.StatusOK)
+	flush()
+	for {
+		p := run.Wait(r.Context(), from)
+		for _, e := range p.Events {
+			fmt.Fprintln(w, eventLine(e))
+		}
+		from = p.Next
+		flush()
+		if r.Context().Err() != nil {
+			return
+		}
+		if !p.Done {
+			continue
+		}
+		switch {
+		case p.Result != nil:
+			fmt.Fprintf(w, "[brine] result outcome=%s reason=%s\n", p.Result.GetOutcome(), p.Result.GetReason())
+		case p.Refusal != nil:
+			fmt.Fprintf(w, "[brine] refused reason=%s\n", p.Refusal.GetReason())
+		default:
+			fmt.Fprintln(w, "[brine] no-result")
+		}
+		flush()
+		return
+	}
+}
+
+func eventLine(e *agentapi.DeployEvent) string {
+	var b strings.Builder
+	fmt.Fprintf(&b, "%d %s", e.GetSeq(), e.GetKind())
+	if r := e.GetResource(); r != nil {
+		fmt.Fprintf(&b, " %s/%s", r.GetKind(), r.GetName())
+	}
+	for _, s := range []string{e.GetVerb(), e.GetReason(), e.GetDetail()} {
+		if s != "" {
+			b.WriteString(" " + strings.ReplaceAll(s, "\n", " "))
+		}
+	}
+	return b.String()
+}
+
+// ---------------------------------------------------------------- record
+
+func (h *Handler) hostStatus(w http.ResponseWriter, r *http.Request) {
+	stack, ok := h.hostAccess(w, r, false)
+	if !ok {
+		return
+	}
+	id := r.URL.Query().Get("request")
+	ctx, cancel := context.WithTimeout(r.Context(), 15*time.Second)
+	defer cancel()
+	rec, _, err := h.hostDeploy.Refresh(ctx, stack.Name, id, stack.Host)
+	h.writeRecord(w, r, rec, err)
+}
+
+func (h *Handler) writeRecord(w http.ResponseWriter, r *http.Request, rec *hostdeploy.Record, err error) {
+	if rec == nil {
+		if errors.Is(err, hostdeploy.ErrNotFound) {
+			http.Error(w, "Request not found", http.StatusNotFound)
+			return
+		}
+		h.hostNotice(w, r, h.hostMessage(err))
+		return
+	}
+	v := h.recordView(rec, h.csrf(r))
+	if err != nil {
+		n := h.hostMessage(err)
+		v.Unavailable = n.Title + ". " + n.Text
+	}
+	h.renderPartial(w, r, "host-record", v)
+}
+
+func (h *Handler) hostRecordAction(action string) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		stack, ok := h.hostAccess(w, r, true)
+		if !ok {
+			return
+		}
+		r.Body = http.MaxBytesReader(w, r.Body, maxHostForm)
+		if r.ParseForm() != nil {
+			http.Error(w, "Invalid request", http.StatusBadRequest)
+			return
+		}
+		id := r.PostFormValue("request")
+		ctx, cancel := context.WithTimeout(r.Context(), 30*time.Second)
+		defer cancel()
+		var rec *hostdeploy.Record
+		var err error
+		switch action {
+		case "cancel":
+			rec, err = h.hostDeploy.Cancel(ctx, stack.Name, id)
+		case "acknowledge":
+			rec, err = h.hostDeploy.Acknowledge(ctx, stack.Name, id)
+		case "fence":
+			rec, err = h.hostDeploy.Fence(ctx, stack.Name, id)
+		case "discard":
+			if err = h.hostDeploy.Discard(stack.Name, id); err == nil {
+				h.hostNotice(w, r, hostNoticeData{Tone: "neutral", Title: "Review discarded", Text: "Nothing was sent."})
+				return
+			}
+		}
+		h.writeRecord(w, r, rec, err)
+	}
+}
+
+func (h *Handler) hostHistory(w http.ResponseWriter, r *http.Request) {
+	stack, ok := h.hostAccess(w, r, false)
+	if !ok {
+		return
+	}
+	all, err := h.hostDeploy.Store.List(stack.Name)
+	if err != nil {
+		h.hostNotice(w, r, h.hostMessage(err))
+		return
+	}
+	data := struct {
+		Stack, HostName string
+		Rows            []*hostRecordView
+		Blocking        *hostRecordView
+	}{Stack: stack.Name, HostName: h.hostName(stack.Host)}
+	for _, rec := range all {
+		if rec.State == hostdeploy.StateReviewed {
+			continue
+		}
+		v := h.recordView(rec, h.csrf(r))
+		if rec.Unresolved() && data.Blocking == nil {
+			data.Blocking = v
+			continue
+		}
+		data.Rows = append(data.Rows, v)
+	}
+	h.renderPartial(w, r, "host-history", data)
+}
+
+// ---------------------------------------------------------------- target
+
+// hostTargetRefusal explains why a stack cannot move between targets, or "".
+func (h *Handler) hostTargetRefusal(ctx context.Context, stack *store.Stack, to string) string {
+	if stack.RemoteGit != nil {
+		return "This stack's Git policy belongs to the remote path and keeps its target."
+	}
+	if stack.Git != nil && stack.Git.AutoDeploy && to != "" {
+		return "Turn off Git auto-deploy first. Automation for host stacks comes later."
+	}
+	if blocking, err := h.hostDeploy.Store.Unresolved(stack.Name); err != nil || blocking != nil {
+		return "An earlier host deploy request is not resolved."
+	}
+	if h.secrets != nil {
+		if protected, err := h.secrets.IsProtected(stack.Name); err != nil || (protected && to != "") {
+			return "A stack that uses the secret broker cannot deploy to a host."
+		}
+	}
+	// Moving never removes anything, so a stack with containers on its current
+	// target is not moved: they would be left behind unmanaged.
+	if stack.Host == "" {
+		if h.agent == nil || h.agent.Engine() == nil {
+			return "This machine's containers cannot be read, so Brine cannot tell the stack has none."
+		}
+		all, err := h.agent.Engine().ListContainers(ctx)
+		if err != nil {
+			return "This machine's containers cannot be read, so Brine cannot tell the stack has none."
+		}
+		for _, c := range all {
+			if c.Stack == stack.Name {
+				return "The stack has containers on this machine. Take them down first: moving a stack never removes anything."
+			}
+		}
+		return ""
+	}
+	c, err := h.hosts.dir.Client(stack.Host)
+	if err != nil {
+		return "The current host is not connected, so Brine cannot tell the stack has no containers there."
+	}
+	list, err := c.ListContainers(ctx, &agentapi.ListContainersRequest{})
+	if err != nil {
+		return "The current host's containers cannot be read, so Brine cannot tell the stack has none."
+	}
+	for _, ct := range list.GetContainers() {
+		if ct.GetStack() == stack.Name {
+			return "The stack has containers on its host. Take them down first: moving a stack never removes anything."
+		}
+	}
+	return ""
+}
+
+func (h *Handler) hostSetTarget(w http.ResponseWriter, r *http.Request) {
+	stack, ok := h.hostAccess(w, r, true)
+	if !ok {
+		return
+	}
+	r.Body = http.MaxBytesReader(w, r.Body, maxHostForm)
+	if r.ParseForm() != nil {
+		http.Error(w, "Invalid request", http.StatusBadRequest)
+		return
+	}
+	to := r.PostFormValue("host")
+	if to == stack.Host {
+		h.hostNotice(w, r, hostNoticeData{Tone: "neutral", Title: "No change", Text: "The stack already has this target."})
+		return
+	}
+	if to != "" {
+		if _, ok := h.hosts.dir.Get(to); !ok {
+			h.hostNotice(w, r, hostNoticeData{Tone: "warn", Title: "Unknown host", Text: "That host is not paired."})
+			return
+		}
+	}
+	ctx, cancel := httpx.Detached(r.Context(), 30*time.Second)
+	defer cancel()
+	if why := h.hostTargetRefusal(ctx, stack, to); why != "" {
+		h.hostNotice(w, r, hostNoticeData{Tone: "warn", Title: "The target was not changed", Text: why})
+		return
+	}
+	if err := h.store.SetHost(stack.Name, to); err != nil {
+		h.hostNotice(w, r, hostNoticeData{Tone: "err", Title: "The target was not changed", Text: safeError(err)})
+		return
+	}
+	w.Header().Set("HX-Refresh", "true")
+	h.hostNotice(w, r, hostNoticeData{Tone: "ok", Title: "Target changed", Text: "Nothing was moved or removed."})
+}
+
+// addHostTarget fills the stack page's host fields.
+func (h *Handler) addHostTarget(d *stackDetailData, stack *store.Stack) {
+	if !h.hostDeployOn() {
+		return
+	}
+	for _, host := range h.hosts.dir.List() {
+		name := host.Name
+		if name == "" {
+			name = host.ID
+		}
+		d.HostChoices = append(d.HostChoices, targetChoice{ID: host.ID, Name: name, Selected: host.ID == stack.Host})
+	}
+	if stack.Host == "" {
+		return
+	}
+	d.HostName = h.hostName(stack.Host)
+	rec, err := h.hostDeploy.Store.Unresolved(stack.Name)
+	switch {
+	case err != nil:
+		d.HostNote = "Saved host deploy state cannot be read, so this stack cannot be deployed."
+	case rec != nil:
+		d.HostNote = "A deploy request to " + d.HostName + " has no final answer. Open History."
+	}
+}

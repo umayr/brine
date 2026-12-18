@@ -21,7 +21,7 @@
     </thead>
     <tbody>
       {{range .Rows}}
-      <tr class="ui-row" id="stack-row-{{.Name}}" data-row data-href="/stacks/{{.Name}}" data-expand-target="stack-exp-{{.Name}}" aria-expanded="false" data-stack-name="{{.Name}}" data-chip="{{.Chip}}" data-filter-text="{{.Name}} {{if .Git}}git {{.Git.Branch}}{{else}}workspace{{end}} {{$.Target}}">
+      <tr class="ui-row" id="stack-row-{{.Name}}" data-row data-href="/stacks/{{.Name}}" data-expand-target="stack-exp-{{.Name}}" aria-expanded="false" data-stack-name="{{.Name}}" data-chip="{{.Chip}}" data-filter-text="{{.Name}} {{if .Git}}git {{.Git.Branch}}{{else}}workspace{{end}} {{if .Host}}{{.HostName}}{{else}}{{$.Target}}{{end}}">
         <td class="ui-cell-chev"><button type="button" class="stacks-chev" data-expand-toggle aria-label="Show containers of {{.Name}}" aria-controls="stack-exp-{{.Name}}" aria-expanded="false">{{icon "chevron-right"}}</button></td>
         <td class="ui-cell-name">
           <a id="stack-inventory-open-{{.Name}}" href="/stacks/{{.Name}}">{{.Name}}</a>
@@ -30,7 +30,7 @@
         <td class="ui-cell-state">{{template "ui/badge" (dict "Tone" .Tone "Label" .Label)}}</td>
         <td data-col="services" data-l="">{{template "stack-services" .StackSummary}}</td>
         <td data-col="source" data-l="">{{if .Git}}Git <span class="ui-cell-sub">{{.Git.Branch}}{{if .Git.ReadOnly}} · ro{{end}}</span>{{else}}Workspace{{end}}</td>
-        <td data-col="target" class="ui-cell-muted" data-l="">{{$.Target}}</td>
+        <td data-col="target" class="ui-cell-muted" data-l="">{{if .Host}}{{.HostName}}{{else}}{{$.Target}}{{end}}</td>
         <td data-col="updated" class="ui-cell-muted" data-l="updated">{{template "stack-time" .UpdatedAt}}</td>
         <td data-col="revision" class="ui-cell-num" data-l="revision">{{if and .Git .Git.LastCommit}}{{.Git.LastCommit}}{{else}}<span class="ui-cell-muted" title="Workspace sources have no revision number outside source History">—</span>{{end}}</td>
         <td data-col="engine" class="ui-cell-muted" data-l="engine">{{$.Engine}}</td>
@@ -39,9 +39,11 @@
         <td class="ui-cell-act ui-cell-right">
           <div class="ui-row-actions">
             {{if $.LocalAttemptsEnabled}}<a class="ui-button ui-button-ghost ui-button-xs" href="/stacks/{{.Name}}/attempts" aria-label="Lifecycle attempts for {{.Name}}">Attempts</a>{{end}}
-            <button id="stack-inventory-deploy-{{.Name}}" aria-describedby="stack-inventory-open-{{.Name}}" class="ui-button ui-button-ghost ui-button-xs" data-stack-name="{{.Name}}" data-stack-action="deploy" onclick="deployStack('{{.Name}}', this)">{{icon "play"}}Deploy</button>
+            {{if .Host}}<a id="stack-inventory-deploy-{{.Name}}" aria-describedby="stack-inventory-open-{{.Name}}" href="/stacks/{{.Name}}" class="ui-button ui-button-ghost ui-button-xs" title="Deploys to {{.HostName}}: plan and review on the stack page">{{icon "file-diff"}}Review</a>
+            {{else}}<button id="stack-inventory-deploy-{{.Name}}" aria-describedby="stack-inventory-open-{{.Name}}" class="ui-button ui-button-ghost ui-button-xs" data-stack-name="{{.Name}}" data-stack-action="deploy" onclick="deployStack('{{.Name}}', this)">{{icon "play"}}Deploy</button>
+            {{end}}
             {{if not (and .Git .Git.ReadOnly)}}<a id="stack-inventory-edit-{{.Name}}" aria-describedby="stack-inventory-open-{{.Name}}" href="/stacks/{{.Name}}/edit" class="ui-button ui-button-ghost ui-button-xs">{{icon "pencil"}}Edit</a>{{end}}
-            <button id="stack-inventory-delete-{{.Name}}" aria-describedby="stack-inventory-open-{{.Name}}" class="ui-button ui-button-ghost ui-button-xs stacks-delete" data-stack-name="{{.Name}}" data-stack-action="delete" onclick="confirmAction('Delete stack', 'Remove {{.Name}} from Brine?', (remove) => deleteStack('{{.Name}}', remove), {checkbox: 'Stop and remove its containers first', checked: true})">{{icon "trash-2"}}Delete</button>
+            {{if .Host}}<button id="stack-inventory-delete-{{.Name}}" class="ui-button ui-button-ghost ui-button-xs stacks-delete" disabled title="A stack that deploys to a host cannot be deleted yet. Set its target back to this machine first.">{{icon "trash-2"}}Delete</button>{{else}}<button id="stack-inventory-delete-{{.Name}}" aria-describedby="stack-inventory-open-{{.Name}}" class="ui-button ui-button-ghost ui-button-xs stacks-delete" data-stack-name="{{.Name}}" data-stack-action="delete" onclick="confirmAction('Delete stack', 'Remove {{.Name}} from Brine?', (remove) => deleteStack('{{.Name}}', remove), {checkbox: 'Stop and remove its containers first', checked: true})">{{icon "trash-2"}}Delete</button>{{end}}
           </div>
         </td>
       </tr>

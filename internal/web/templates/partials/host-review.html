@@ -1,0 +1,48 @@
+<section class="stack-plan ui-panel stack-host-review" aria-label="Host plan" data-host-review data-stack="{{.Stack}}" data-request="{{.RequestID}}">
+  <div class="stack-plan-head">
+    <h2 class="ui-section-title">Review</h2>
+    <span class="ui-cell-sub">{{len .Changes}} change{{if ne (len .Changes) 1}}s{{end}}{{if .Quiet}} · {{.Quiet}} unchanged{{end}}</span>
+    <span class="ui-grow"></span>
+  </div>
+  <div class="ui-meta" role="group" aria-label="Review facts">
+    <span><span class="ui-meta-l">Target</span>{{.HostName}}</span>
+    <span><span class="ui-meta-l">Engine</span><span class="stack-mono stack-break">{{.Engine}}</span></span>
+    <span><span class="ui-meta-l">Source</span>{{if eq .Source "git"}}Git{{if .Revision}} · {{.Revision}}{{end}}{{else}}Workspace{{end}}</span>
+    <span><span class="ui-meta-l">Upload</span><span class="stack-mono" title="sha256 of the project archive">{{if .Digest}}{{printf "%.12s" .Digest}}{{else}}unavailable{{end}}</span></span>
+  </div>
+  {{if .TakeOver}}
+  <div class="ui-banner ui-banner-warn" role="alert">
+    <span class="ui-banner-title">Not deployed by Brine</span>
+    <span class="ui-banner-text">The host already has resources for this stack that Brine did not deploy. Applying this plan changes them as listed below. Restore, secrets, volumes and databases are not part of it.</span>
+  </div>
+  {{end}}
+  <div class="ui-diff">
+    {{range .Changes}}
+    <div class="ui-diff-svc">
+      <div class="ui-diff-head">
+        <span class="ui-status ui-status-{{if eq .Verb "create"}}success{{else if eq .Verb "recreate"}}warning{{else if eq .Verb "remove"}}error{{else if eq .Verb "pull"}}neutral{{else}}info{{end}} ui-status-sm">{{.Verb}}</span>
+        <span class="ui-diff-name">{{.Kind}} {{.Name}}</span>{{if .Service}}<span class="ui-cell-sub">{{.Service}}</span>{{end}}{{if .External}}<span class="ui-cell-sub">external</span>{{end}}
+      </div>
+      {{if .Fields}}<div class="ui-diff-body">
+        {{range .Fields}}<div class="ui-diff-field"><span class="ui-diff-label">{{.Name}}</span>
+          <div class="ui-diff-lines">
+            {{if .Redacted}}<div class="ui-diff-note">Value hidden by the host; it changes.</div>{{end}}
+            {{if .Before}}<div class="ui-diff-line"><span class="ui-diff-sign" aria-hidden="true">−</span><span class="ui-diff-v ui-diff-del"><span class="sr-only">removed: </span>{{.Before}}</span></div>{{end}}
+            {{if .After}}<div class="ui-diff-line"><span class="ui-diff-sign" aria-hidden="true">+</span><span class="ui-diff-v ui-diff-add"><span class="sr-only">added: </span>{{.After}}</span></div>{{end}}
+          </div></div>{{end}}
+      </div>{{end}}
+    </div>
+    {{else}}<div class="ui-cell-sub">The host reports nothing to change.</div>{{end}}
+  </div>
+  {{if .Hooks}}<h3 class="stack-strong">Hooks</h3><ul class="stack-help">{{range .Hooks}}<li>{{.Phase}} · {{.Job}}{{if .Manual}} · manual{{end}}</li>{{end}}</ul>{{end}}
+  <form class="stack-host-apply" data-host-apply onsubmit="return hostApply(event, this)">
+    <input type="hidden" name="request" value="{{.RequestID}}">
+    {{if .TakeOver}}<label class="stack-check"><input type="checkbox" name="take_over" class="ui-checkbox ui-checkbox-accent ui-checkbox-sm" required><span class="ui-label-text">I reviewed these changes to resources Brine did not deploy</span></label>{{end}}
+    <div class="ui-actions">
+      <button type="submit" class="ui-button ui-button-primary" data-host-apply-button>{{icon "play"}}<span>Apply to {{.HostName}}</span></button>
+      <button type="button" class="ui-button ui-button-ghost" hx-post="/web/stacks/{{.Stack}}/host/discard" hx-vals='{"request":"{{.RequestID}}"}' hx-target="closest [data-host-review]" hx-swap="outerHTML" title="Forget this review. Nothing was sent.">Discard</button>
+    </div>
+  </form>
+  <pre class="stack-host-log" data-host-log aria-live="polite" hidden></pre>
+  <div data-host-final></div>
+</section>

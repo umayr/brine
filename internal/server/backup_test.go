@@ -21,6 +21,7 @@ import (
 	"github.com/umayr/brine/internal/brokerapp"
 	"github.com/umayr/brine/internal/config"
 	"github.com/umayr/brine/internal/dill"
+	"github.com/umayr/brine/internal/hostdeploy"
 	"github.com/umayr/brine/internal/store"
 	"github.com/umayr/brine/internal/targetregistry"
 	"github.com/umayr/brine/internal/webhooks"
@@ -89,6 +90,10 @@ func TestBackupSnapshotAndRestoreDrill(t *testing.T) {
 	must(err)
 	_, err = store.NewFSRecipeStore(cfg.DataDir)
 	must(err)
+
+	// A request that was sent and has no final answer must survive the backup.
+	hostRecords := hostdeploy.NewStore(filepath.Join(cfg.DataDir, "host-deploys"))
+	must(hostRecords.Save(&hostdeploy.Record{RequestID: strings.Repeat("a", 32), Stack: "alpha", Host: "h1", CreatedAt: time.Now(), State: hostdeploy.StateSending}))
 
 	must(targetregistry.Init(cfg.RemoteRegistryDir))
 	registry, err := targetregistry.OpenExisting(cfg.RemoteRegistryDir)
@@ -168,6 +173,7 @@ func TestBackupSnapshotAndRestoreDrill(t *testing.T) {
 		"webhook triggers: matched 1 [" + trigger.ID + "]",
 		"webhook endpoints: matched 0",
 		"secret broker: matched 1",
+		"host deploy requests: matched 1 [alpha=1 (1 unresolved)]",
 		"provision separately: webhook encryption key",
 	} {
 		if !strings.Contains(report.String(), want) {
@@ -182,6 +188,11 @@ func TestBackupSnapshotAndRestoreDrill(t *testing.T) {
 		if strings.Contains(text, backupSentinel) {
 			t.Errorf("secret sentinel in %s", name)
 		}
+	}
+
+	restored, err := hostdeploy.NewStore(filepath.Join(target, "data", "host-deploys")).Unresolved("alpha")
+	if err != nil || restored == nil || restored.State != hostdeploy.StateSending {
+		t.Fatalf("restored host deploy state: %v %v", restored, err)
 	}
 
 	// A drill without the key must fail rather than report a match.

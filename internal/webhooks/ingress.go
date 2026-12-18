@@ -72,6 +72,9 @@ func (s *Service) Ingress(dispatcher TriggerDispatcher) http.Handler {
 				code = 429
 				message = "webhook request rate exceeded"
 				w.Header().Set("Retry-After", "60")
+			case errors.Is(e, ErrHostStack):
+				code = 403
+				message = "automation for host stacks comes later; nothing was run"
 			case errors.Is(e, ErrUnsupported):
 				code = 403
 				message = "action unavailable; existing admission and review rules apply"
@@ -185,6 +188,9 @@ func (s *Service) Accept(ctx context.Context, id, timestamp, signature string, b
 	cancel()
 	if timedOut || errors.Is(validationErr, context.DeadlineExceeded) || errors.Is(validationErr, context.Canceled) {
 		return zero, errStorage
+	}
+	if errors.Is(validationErr, ErrHostStack) {
+		return zero, ErrHostStack
 	}
 	if validationErr != nil {
 		return zero, ErrUnsupported

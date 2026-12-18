@@ -21,3 +21,23 @@ func TestMembersCannotUseHosts(t *testing.T) {
 		}
 	}
 }
+
+// A member may run whatever the same role may run locally, and nothing is added
+// for host stacks: the pages that plan, deploy, cancel and acknowledge on a
+// stack's host are out of reach of every member role, and so are the stack's
+// target and its deploy history.
+func TestMembersCannotUseHostDeploys(t *testing.T) {
+	for _, role := range []string{"viewer", "operator", "admin"} {
+		m := memberRecord{Role: role, Stacks: []string{"media"}}
+		for _, tc := range []struct{ method, path string }{
+			{"POST", "/web/stacks/media/host"}, {"POST", "/web/stacks/media/host/plan"}, {"POST", "/web/stacks/media/host/apply"},
+			{"POST", "/web/stacks/media/host/cancel"}, {"POST", "/web/stacks/media/host/acknowledge"}, {"POST", "/web/stacks/media/host/fence"},
+			{"POST", "/web/stacks/media/host/discard"}, {"GET", "/web/stacks/media/host/status"}, {"GET", "/web/stacks/media/host/history"},
+			{"GET", "/web/stacks/media/host/output"},
+		} {
+			if m.permits(httptest.NewRequest(tc.method, tc.path, nil)) {
+				t.Errorf("%s was admitted to %s %s", role, tc.method, tc.path)
+			}
+		}
+	}
+}

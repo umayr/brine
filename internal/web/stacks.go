@@ -35,6 +35,8 @@ func (h *Handler) stackInventory(w http.ResponseWriter, r *http.Request) {
 		*store.Stack
 		StackSummary
 		LastOp *localAttemptHistoryRow
+		// HostName names the target of a stack that deploys to a host.
+		HostName string
 	}
 	type chipCounts struct{ All, Running, Attention, Stopped int }
 	data := struct {
@@ -62,6 +64,11 @@ func (h *Handler) stackInventory(w http.ResponseWriter, r *http.Request) {
 	}
 	for _, stack := range stacks {
 		row := stackRow{Stack: stack, StackSummary: summarizeStack(stack.Name, byStack[stack.Name], data.RuntimeAvailable)}
+		if stack.Host != "" {
+			// This machine's engine says nothing about another host's stack.
+			row.StackSummary = summarizeStack(stack.Name, nil, false)
+			row.HostName = h.hostName(stack.Host)
+		}
 		if data.LocalAttemptsEnabled {
 			if rows, unavailable := h.readLocalAttempts(stack); !unavailable && len(rows) > 0 {
 				row.LastOp = &rows[0]
@@ -190,8 +197,13 @@ func (h *Handler) stackDetailWithVariableError(w http.ResponseWriter, r *http.Re
 	if auth.CookieAuthenticated(r) {
 		deployed = h.deployedRevision(r.Context(), stack)
 	}
-	h.render(w, r, "stacks/detail.html", &stackDetailData{
-		State:                h.observeStack(r, name),
+	state := h.observeStack(r, name)
+	if stack.Host != "" {
+		// What the local engine holds says nothing about the stack's host.
+		state = summarizeStack(name, nil, false)
+	}
+	detail := &stackDetailData{
+		State:                state,
 		Deployed:             deployed,
 		LastAttempt:          lastAttempt,
 		StagingEnabled:       h.stagingStore != nil,
@@ -209,7 +221,9 @@ func (h *Handler) stackDetailWithVariableError(w http.ResponseWriter, r *http.Re
 		Variables:            h.stackVariables(name, variableError),
 		Secrets:              h.stackSecretBindings(name),
 		ManagedSecrets:       h.usesManagedSecrets(name),
-	})
+	}
+	h.addHostTarget(detail, stack)
+	h.render(w, r, "stacks/detail.html", detail)
 }
 
 // observeStack reads the engine's container list for one stack. An unreadable
@@ -535,6 +549,10 @@ func (h *Handler) stackPlan(w http.ResponseWriter, r *http.Request) {
 	stack, err := h.store.Get(name)
 	if err != nil {
 		h.renderAlert(w, "error", "Stack not found")
+		return
+	}
+	if stack.Host != "" {
+		h.renderAlert(w, "warning", "This stack deploys to a host. Nothing was planned on this machine.")
 		return
 	}
 	content, _ := h.store.ReadPkl(name)

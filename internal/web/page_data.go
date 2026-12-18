@@ -87,6 +87,16 @@ type stackDetailData struct {
 	State       StackSummary
 	LastAttempt *localAttemptHistoryRow
 	Deployed    deployedRevision
+	// HostName is the target host's name for a stack that deploys to one.
+	// HostChoices are the paired hosts it can be given, empty without hosts.
+	HostName    string
+	HostChoices []targetChoice
+	HostNote    string
+}
+
+type targetChoice struct {
+	ID, Name string
+	Selected bool
 }
 
 type stackEditorData struct {

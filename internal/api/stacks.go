@@ -236,6 +236,9 @@ func (h *stackHandler) delete(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	if refuseHostStack(w, stack) {
+		return
+	}
 	if removeContainers {
 		ctx, cancel := httpx.Detached(r.Context(), h.deployTimeout)
 		defer cancel()
@@ -272,6 +275,9 @@ func (h *stackHandler) lifecycle(w http.ResponseWriter, r *http.Request, action 
 	stack, err := h.store.Get(name)
 	if err != nil {
 		writeStackLookupError(w, name, err)
+		return
+	}
+	if refuseHostStack(w, stack) {
 		return
 	}
 	checkedTag := ""
@@ -362,6 +368,9 @@ func (h *stackHandler) teardown(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusNotFound, err.Error())
 		return
 	}
+	if refuseHostStack(w, stack) {
+		return
+	}
 	if _, err := h.store.ReadPkl(stack.Name); err != nil {
 		writeError(w, http.StatusUnprocessableEntity, "teardown requires a safe recipe; stop and down remain available")
 		return
@@ -400,6 +409,9 @@ func (h *stackHandler) plan(w http.ResponseWriter, r *http.Request) {
 	stack, err := h.store.Get(name)
 	if err != nil {
 		writeStackLookupError(w, name, err)
+		return
+	}
+	if refuseHostStack(w, stack) {
 		return
 	}
 	if !h.ensureRuntimeEngine(w, stack) {
@@ -785,4 +797,14 @@ func (h *stackHandler) gitUpdateSource(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	writeJSON(w, http.StatusOK, &src)
+}
+
+// refuseHostStack answers for a stack that deploys to a paired host. This API
+// runs operations on this machine, and a host stack is never run here instead.
+func refuseHostStack(w http.ResponseWriter, stack *store.Stack) bool {
+	if stack.Host == "" {
+		return false
+	}
+	writeError(w, http.StatusConflict, "This stack deploys to a host, which this operation does not reach yet. Nothing was run on this machine.")
+	return true
 }
