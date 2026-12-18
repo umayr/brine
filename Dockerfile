@@ -17,6 +17,8 @@ RUN npm ci && npm run build:web \
 
 # --- brine binary -----------------------------------------------------------
 FROM --platform=$BUILDPLATFORM golang:1.26-alpine AS build
+# Dill's host package links the engine libraries, which need these build tags.
+ENV GOFLAGS=-tags=containers_image_openpgp,exclude_graphdriver_devicemapper,exclude_graphdriver_btrfs
 ARG TARGETOS
 ARG TARGETARCH
 ARG VERSION=dev

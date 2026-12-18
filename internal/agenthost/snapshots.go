@@ -1,0 +1,524 @@
+package agenthost
+
+import (
+	"archive/tar"
+	"context"
+	"crypto/sha256"
+	"encoding/hex"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"io/fs"
+	"os"
+	"path"
+	"path/filepath"
+	"regexp"
+	"sort"
+	"strings"
+	"time"
+
+	"github.com/umayr/dill/host"
+	"google.golang.org/protobuf/types/known/timestamppb"
+
+	"github.com/umayr/brine/internal/agentapi"
+)
+
+// Limits on one upload. A project is source files, not images or data.
+const (
+	maxArchiveBytes  = 1 << 30
+	maxUnpackedBytes = 2 << 30
+	maxArchiveFiles  = 200_000
+	maxNameBytes     = 4096
+	maxUploads       = 2
+)
+
+var (
+	stackPattern    = regexp.MustCompile(`^[a-z0-9][a-z0-9_.-]{0,62}$`)
+	snapshotPattern = regexp.MustCompile(`^[0-9a-f]{32}$`)
+)
+
+// snapshotPath is the folder of a snapshot of a stack. The snapshot must exist
+// and belong to the stack, so a request can name nothing else on the host.
+func (d *Deploying) snapshotPath(stack, id string) (string, error) {
+	if !stackPattern.MatchString(stack) {
+		return "", agentapi.NewError(agentapi.ReasonInvalidArgument, "the stack name is not valid")
+	}
+	if !snapshotPattern.MatchString(id) {
+		return "", agentapi.NewError(agentapi.ReasonInvalidArgument, "the snapshot ID is not valid")
+	}
+	dir := filepath.Join(d.Snapshots, stack, id)
+	if info, err := os.Lstat(dir); err != nil || !info.IsDir() {
+		return "", agentapi.NewError(agentapi.ReasonNotFound, "that snapshot does not exist for this stack")
+	}
+	return dir, nil
+}
+
+// snapshotMeta is kept beside a snapshot, not in it, so that the project stays
+// exactly what was uploaded.
+type snapshotMeta struct {
+	Digest   string    `json:"digest"`
+	Files    uint32    `json:"files"`
+	Bytes    uint64    `json:"bytes"`
+	Uploaded time.Time `json:"uploaded"`
+}
+
+// stackState says which snapshots a stack needs kept: the one its last deploy
+// that changed anything used, and those of requests that are running.
+type stackState struct {
+	Current string            `json:"current,omitempty"`
+	Pending map[string]string `json:"pending,omitempty"` // request ID to snapshot ID
+}
+
+func (s *Service) UploadProject(stream agentapi.HostService_UploadProjectServer) error {
+	d, err := s.deployer()
+	if err != nil {
+		return err
+	}
+	if err := s.stopping(); err != nil {
+		return err
+	}
+	release, ok := s.deploying.uploads.take(maxUploads)
+	if !ok {
+		return agentapi.NewError(agentapi.ReasonLimitExceeded, "too many uploads are running")
+	}
+	defer release()
+	first, err := stream.Recv()
+	if err != nil {
+		return err
+	}
+	stack := first.GetBegin().GetStack()
+	if first.GetBegin() == nil || !stackPattern.MatchString(stack) {
+		return agentapi.NewError(agentapi.ReasonInvalidArgument, "an upload starts with a valid stack name")
+	}
+	incoming := filepath.Join(d.Snapshots, ".incoming")
+	if err := os.MkdirAll(incoming, 0o700); err != nil {
+		return agentapi.NewError(agentapi.ReasonInternal, "the agent cannot store snapshots")
+	}
+	archive, err := os.CreateTemp(incoming, "archive-*")
+	if err != nil {
+		return agentapi.NewError(agentapi.ReasonInternal, "the agent cannot store snapshots")
+	}
+	defer os.Remove(archive.Name())
+	defer archive.Close()
+
+	hash, total := sha256.New(), 0
+	var want []byte
+	for want == nil {
+		message, err := stream.Recv()
+		if errors.Is(err, io.EOF) {
+			return agentapi.NewError(agentapi.ReasonInvalidArgument, "the upload ended without its digest")
+		}
+		if err != nil {
+			return err
+		}
+		switch {
+		case message.GetEnd() != nil:
+			want = message.GetEnd().GetSha256()
+			if len(want) != sha256.Size {
+				return agentapi.NewError(agentapi.ReasonInvalidArgument, "the digest is not a SHA-256")
+			}
+		case message.GetChunk() != nil:
+			if total += len(message.GetChunk()); total > maxArchiveBytes {
+				return agentapi.NewError(agentapi.ReasonLimitExceeded, "the project is too large")
+			}
+			hash.Write(message.GetChunk())
+			if _, err := archive.Write(message.GetChunk()); err != nil {
+				return agentapi.NewError(agentapi.ReasonInternal, "the agent cannot store snapshots")
+			}
+		default:
+			return agentapi.NewError(agentapi.ReasonInvalidArgument, "an upload has one start, chunks and one end")
+		}
+	}
+	digest := hash.Sum(nil)
+	if string(digest) != string(want) {
+		return agentapi.NewError(agentapi.ReasonInvalidArgument, "what arrived is not what was sent")
+	}
+	if _, err := archive.Seek(0, io.SeekStart); err != nil {
+		return agentapi.NewError(agentapi.ReasonInternal, "the agent cannot store snapshots")
+	}
+
+	stackDir := filepath.Join(d.Snapshots, stack)
+	if err := os.MkdirAll(stackDir, 0o700); err != nil {
+		return agentapi.NewError(agentapi.ReasonInternal, "the agent cannot store snapshots")
+	}
+	sum := sha256.Sum256([]byte(stack + "\x00" + hex.EncodeToString(digest)))
+	id := hex.EncodeToString(sum[:16])
+	final := filepath.Join(stackDir, id)
+
+	s.deploying.snapshot.Lock()
+	defer s.deploying.snapshot.Unlock()
+	if meta, err := readMeta(final); err == nil {
+		// The same project again is the same snapshot.
+		return stream.SendAndClose(snapshotResponse(id, meta))
+	}
+	staging, err := os.MkdirTemp(incoming, "unpack-*")
+	if err != nil {
+		return agentapi.NewError(agentapi.ReasonInternal, "the agent cannot store snapshots")
+	}
+	defer os.RemoveAll(staging)
+	files, size, err := unpack(archive, staging)
+	if err != nil {
+		return err
+	}
+	// A leftover without its metadata is a failed upload of the same bytes.
+	if err := os.RemoveAll(final); err != nil {
+		return agentapi.NewError(agentapi.ReasonInternal, "the agent cannot store snapshots")
+	}
+	if err := os.Rename(staging, final); err != nil {
+		return agentapi.NewError(agentapi.ReasonInternal, "the agent cannot store snapshots")
+	}
+	meta := snapshotMeta{Digest: hex.EncodeToString(digest), Files: files, Bytes: size, Uploaded: time.Now().UTC()}
+	if err := writeJSON(final+".json", meta); err != nil {
+		_ = os.RemoveAll(final)
+		return agentapi.NewError(agentapi.ReasonInternal, "the agent cannot store snapshots")
+	}
+	return stream.SendAndClose(snapshotResponse(id, meta))
+}
+
+func snapshotResponse(id string, m snapshotMeta) *agentapi.UploadProjectResponse {
+	return &agentapi.UploadProjectResponse{SnapshotId: id, Digest: m.Digest, FileCount: m.Files, SizeBytes: m.Bytes}
+}
+
+func invalidArchive(format string, args ...any) error {
+	return agentapi.NewError(agentapi.ReasonInvalidArgument, "the archive is not accepted: "+fmt.Sprintf(format, args...))
+}
+
+// unpack writes a tar archive into the empty folder dest, through os.Root so
+// that nothing is written outside it, not even by following a link of the
+// archive. It accepts regular files, folders and relative symbolic links, and
+// afterwards resolves every link: one that leaves the folder, is missing or
+// loops refuses the whole archive.
+func unpack(archive io.Reader, dest string) (files uint32, size uint64, err error) {
+	root, err := os.OpenRoot(dest)
+	if err != nil {
+		return 0, 0, agentapi.NewError(agentapi.ReasonInternal, "the agent cannot store snapshots")
+	}
+	defer root.Close()
+	type entry struct {
+		name string
+		mode fs.FileMode
+	}
+	var folders []entry
+	var links []string
+	var entries int
+	reader := tar.NewReader(archive)
+	for {
+		header, err := reader.Next()
+		if errors.Is(err, io.EOF) {
+			break
+		}
+		if err != nil {
+			return 0, 0, invalidArchive("it cannot be read")
+		}
+		if header.Typeflag == tar.TypeXGlobalHeader {
+			continue
+		}
+		if entries++; entries > maxArchiveFiles {
+			return 0, 0, agentapi.NewError(agentapi.ReasonLimitExceeded, "the project has too many files")
+		}
+		name, ok := cleanName(header.Name)
+		if !ok {
+			return 0, 0, invalidArchive("a path leaves the project or is not valid")
+		}
+		if name == "." {
+			if header.Typeflag != tar.TypeDir {
+				return 0, 0, invalidArchive("a path leaves the project or is not valid")
+			}
+			continue
+		}
+		mode := fs.FileMode(header.Mode) & 0o777
+		switch header.Typeflag {
+		case tar.TypeDir:
+			if err := root.MkdirAll(name, 0o700); err != nil {
+				return 0, 0, invalidArchive("a folder cannot be made")
+			}
+			folders = append(folders, entry{name, mode})
+		case tar.TypeReg:
+			if size += uint64(max(header.Size, 0)); size > maxUnpackedBytes {
+				return 0, 0, agentapi.NewError(agentapi.ReasonLimitExceeded, "the project is too large")
+			}
+			if err := makeParent(root, name); err != nil {
+				return 0, 0, err
+			}
+			file, err := root.OpenFile(name, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o600)
+			if err != nil {
+				return 0, 0, invalidArchive("a file cannot be made, or is there twice")
+			}
+			_, copyErr := io.Copy(file, io.LimitReader(reader, header.Size))
+			closeErr := file.Close()
+			if copyErr != nil || closeErr != nil {
+				return 0, 0, invalidArchive("a file is cut short")
+			}
+			if err := root.Chmod(name, mode); err != nil {
+				return 0, 0, agentapi.NewError(agentapi.ReasonInternal, "the agent cannot store snapshots")
+			}
+			files++
+		case tar.TypeSymlink:
+			if header.Linkname == "" || path.IsAbs(header.Linkname) || strings.ContainsRune(header.Linkname, 0) {
+				return 0, 0, invalidArchive("a link is absolute or empty")
+			}
+			if err := makeParent(root, name); err != nil {
+				return 0, 0, err
+			}
+			if err := root.Symlink(header.Linkname, name); err != nil {
+				return 0, 0, invalidArchive("a link cannot be made, or is there twice")
+			}
+			links = append(links, name)
+		default:
+			return 0, 0, invalidArchive("it holds something that is not a file, folder or link")
+		}
+	}
+	// Every link must lead to something inside. Root.Stat follows links, and
+	// fails on one that leaves, is missing or loops.
+	for _, link := range links {
+		if _, err := root.Stat(link); err != nil {
+			return 0, 0, invalidArchive("a link leaves the project, is missing or loops")
+		}
+	}
+	// Modes of folders last, so that a read-only folder is still filled.
+	sort.Slice(folders, func(i, j int) bool { return len(folders[i].name) > len(folders[j].name) })
+	for _, folder := range folders {
+		if err := root.Chmod(folder.name, folder.mode|0o700); err != nil {
+			return 0, 0, agentapi.NewError(agentapi.ReasonInternal, "the agent cannot store snapshots")
+		}
+	}
+	return files, size, nil
+}
+
+// cleanName is an archive path made plain, or false if it is absolute, leaves
+// the project or is not usable.
+func cleanName(name string) (string, bool) {
+	if name == "" || len(name) > maxNameBytes || strings.ContainsRune(name, 0) || path.IsAbs(name) {
+		return "", false
+	}
+	clean := path.Clean(name)
+	if clean == ".." || strings.HasPrefix(clean, "../") {
+		return "", false
+	}
+	return clean, true
+}
+
+func makeParent(root *os.Root, name string) error {
+	if dir := path.Dir(name); dir != "." {
+		if err := root.MkdirAll(dir, 0o700); err != nil {
+			return invalidArchive("a folder cannot be made")
+		}
+	}
+	return nil
+}
+
+func readMeta(dir string) (snapshotMeta, error) {
+	var meta snapshotMeta
+	data, err := os.ReadFile(dir + ".json")
+	if err != nil {
+		return meta, err
+	}
+	if err := json.Unmarshal(data, &meta); err != nil {
+		return meta, err
+	}
+	if info, err := os.Lstat(dir); err != nil || !info.IsDir() {
+		return meta, errors.New("the snapshot is gone")
+	}
+	return meta, nil
+}
+
+// writeJSON replaces a file whole or not at all.
+func writeJSON(name string, v any) error {
+	data, err := json.Marshal(v)
+	if err != nil {
+		return err
+	}
+	tmp := name + ".tmp"
+	if err := os.WriteFile(tmp, data, 0o600); err != nil {
+		return err
+	}
+	if err := os.Rename(tmp, name); err != nil {
+		_ = os.Remove(tmp)
+		return err
+	}
+	return nil
+}
+
+func (d *Deploying) loadState(stack string) stackState {
+	var state stackState
+	if data, err := os.ReadFile(filepath.Join(d.Snapshots, stack, "state.json")); err == nil {
+		_ = json.Unmarshal(data, &state)
+	}
+	return state
+}
+
+func (d *Deploying) saveState(stack string, state stackState) error {
+	return writeJSON(filepath.Join(d.Snapshots, stack, "state.json"), state)
+}
+
+// beginSnapshotUse records, before anything runs, that a request uses a
+// snapshot, so that a restart in the middle does not leave it unprotected.
+func (s *Service) beginSnapshotUse(d *Deploying, op *operation, id string) error {
+	if op.snapshot == "" {
+		return nil
+	}
+	s.deploying.snapshot.Lock()
+	defer s.deploying.snapshot.Unlock()
+	state := d.loadState(op.stack)
+	if state.Pending == nil {
+		state.Pending = map[string]string{}
+	}
+	state.Pending[id] = op.snapshot
+	if err := d.saveState(op.stack, state); err != nil {
+		return agentapi.NewError(agentapi.ReasonInternal, "the agent cannot record which snapshot is in use")
+	}
+	return nil
+}
+
+// endSnapshotUse says what a finished request did to the stack's snapshots. A
+// request that changed nothing leaves the current one as it was.
+func (s *Service) endSnapshotUse(d *Deploying, op *operation, id string, result host.Result) {
+	if op.snapshot == "" || result.Outcome == host.OutcomeRunning {
+		return
+	}
+	s.deploying.snapshot.Lock()
+	defer s.deploying.snapshot.Unlock()
+	d.settleOne(op.stack, id, result)
+}
+
+// settleOne ends a pending request and makes its snapshot the current one if it
+// changed anything.
+func (d *Deploying) settleOne(stack, id string, result host.Result) {
+	state := d.loadState(stack)
+	snapshot, ok := state.Pending[id]
+	if !ok {
+		return
+	}
+	delete(state.Pending, id)
+	if changedSomething(result) {
+		state.Current = snapshot
+	}
+	_ = d.saveState(stack, state)
+}
+
+// changedSomething is whether a request may have changed the stack. A step
+// whose result is unknown counts, since it may have.
+func changedSomething(r host.Result) bool {
+	if r.Outcome == host.OutcomeUnknown {
+		return true
+	}
+	for _, item := range r.Resources {
+		switch item.Verb {
+		case host.VerbCreate, host.VerbRecreate, host.VerbStart, host.VerbStop, host.VerbRestart, host.VerbRemove, host.VerbRun:
+			if item.State == host.ResourceDone || item.State == host.ResourceFailed || item.State == host.ResourceUnknown {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+// settle looks at the requests recorded as pending that this process is not
+// running, such as after a restart, and asks Dill how they ended.
+func (s *Service) settle(ctx context.Context, d *Deploying, stack string) {
+	state := d.loadState(stack)
+	for id := range state.Pending {
+		if s.operation(id) != nil {
+			continue
+		}
+		result, err := d.Deployer.Status(ctx, id)
+		var refusal *host.Error
+		switch {
+		case err == nil && result.Outcome != host.OutcomeRunning:
+			d.settleOne(stack, id, result)
+		case errors.As(err, &refusal) && refusal.Reason == host.ReasonNotFound:
+			// Never recorded, so nothing ran.
+			d.settleOne(stack, id, host.Result{})
+		}
+	}
+}
+
+func (s *Service) ListSnapshots(ctx context.Context, in *agentapi.ListSnapshotsRequest) (*agentapi.ListSnapshotsResponse, error) {
+	d, err := s.deployer()
+	if err != nil {
+		return nil, err
+	}
+	stacks := []string{in.GetStack()}
+	if in.GetStack() == "" {
+		stacks = nil
+		entries, _ := os.ReadDir(d.Snapshots)
+		for _, e := range entries {
+			if e.IsDir() && stackPattern.MatchString(e.Name()) {
+				stacks = append(stacks, e.Name())
+			}
+		}
+	} else if !stackPattern.MatchString(in.GetStack()) {
+		return nil, agentapi.NewError(agentapi.ReasonInvalidArgument, "the stack name is not valid")
+	}
+	out := &agentapi.ListSnapshotsResponse{}
+	s.deploying.snapshot.Lock()
+	defer s.deploying.snapshot.Unlock()
+	for _, stack := range stacks {
+		s.settle(ctx, d, stack)
+		state := d.loadState(stack)
+		entries, _ := os.ReadDir(filepath.Join(d.Snapshots, stack))
+		for _, e := range entries {
+			if !e.IsDir() || !snapshotPattern.MatchString(e.Name()) {
+				continue
+			}
+			meta, err := readMeta(filepath.Join(d.Snapshots, stack, e.Name()))
+			if err != nil {
+				continue
+			}
+			snapshot := &agentapi.Snapshot{
+				SnapshotId: e.Name(), Stack: stack, Digest: meta.Digest, FileCount: meta.Files, SizeBytes: meta.Bytes,
+				UploadedAt: timestamppb.New(meta.Uploaded), Current: state.Current == e.Name(),
+			}
+			for request, used := range state.Pending {
+				if used == e.Name() {
+					snapshot.InUseBy = append(snapshot.InUseBy, request)
+				}
+			}
+			sort.Strings(snapshot.InUseBy)
+			out.Snapshots = append(out.Snapshots, snapshot)
+		}
+	}
+	return fit(out)
+}
+
+// RemoveSnapshot removes one snapshot, never the stack's current one or one a
+// running request uses. Nothing else removes snapshots.
+func (s *Service) RemoveSnapshot(ctx context.Context, in *agentapi.RemoveSnapshotRequest) (*agentapi.RemoveSnapshotResponse, error) {
+	d, err := s.deployer()
+	if err != nil {
+		return nil, err
+	}
+	id := in.GetSnapshotId()
+	if !snapshotPattern.MatchString(id) {
+		return nil, agentapi.NewError(agentapi.ReasonInvalidArgument, "the snapshot ID is not valid")
+	}
+	s.deploying.snapshot.Lock()
+	defer s.deploying.snapshot.Unlock()
+	entries, _ := os.ReadDir(d.Snapshots)
+	for _, e := range entries {
+		if !e.IsDir() || !stackPattern.MatchString(e.Name()) {
+			continue
+		}
+		dir := filepath.Join(d.Snapshots, e.Name(), id)
+		if _, err := readMeta(dir); err != nil {
+			continue
+		}
+		s.settle(ctx, d, e.Name())
+		state := d.loadState(e.Name())
+		if state.Current == id {
+			return nil, agentapi.NewError(agentapi.ReasonBusy, "the stack's last deploy used this snapshot")
+		}
+		for _, used := range state.Pending {
+			if used == id {
+				return nil, agentapi.NewError(agentapi.ReasonBusy, "a running request uses this snapshot")
+			}
+		}
+		if err := os.RemoveAll(dir); err != nil {
+			return nil, agentapi.NewError(agentapi.ReasonInternal, "the snapshot could not be removed")
+		}
+		_ = os.Remove(dir + ".json")
+		return &agentapi.RemoveSnapshotResponse{}, nil
+	}
+	return nil, agentapi.NewError(agentapi.ReasonNotFound, "that snapshot does not exist")
+}

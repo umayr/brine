@@ -48,6 +48,19 @@ const (
 	HostService_RemoveImage_FullMethodName          = "/brine.agent.v1.HostService/RemoveImage"
 	HostService_ListResources_FullMethodName        = "/brine.agent.v1.HostService/ListResources"
 	HostService_StreamHostMetrics_FullMethodName    = "/brine.agent.v1.HostService/StreamHostMetrics"
+	HostService_UploadProject_FullMethodName        = "/brine.agent.v1.HostService/UploadProject"
+	HostService_Plan_FullMethodName                 = "/brine.agent.v1.HostService/Plan"
+	HostService_Apply_FullMethodName                = "/brine.agent.v1.HostService/Apply"
+	HostService_Cancel_FullMethodName               = "/brine.agent.v1.HostService/Cancel"
+	HostService_Status_FullMethodName               = "/brine.agent.v1.HostService/Status"
+	HostService_Fence_FullMethodName                = "/brine.agent.v1.HostService/Fence"
+	HostService_Acknowledge_FullMethodName          = "/brine.agent.v1.HostService/Acknowledge"
+	HostService_ListSnapshots_FullMethodName        = "/brine.agent.v1.HostService/ListSnapshots"
+	HostService_RemoveSnapshot_FullMethodName       = "/brine.agent.v1.HostService/RemoveSnapshot"
+	HostService_SecretRequirements_FullMethodName   = "/brine.agent.v1.HostService/SecretRequirements"
+	HostService_SecretStatus_FullMethodName         = "/brine.agent.v1.HostService/SecretStatus"
+	HostService_WriteSecret_FullMethodName          = "/brine.agent.v1.HostService/WriteSecret"
+	HostService_RemoveSecret_FullMethodName         = "/brine.agent.v1.HostService/RemoveSecret"
 )
 
 // HostServiceClient is the client API for HostService service.
@@ -68,6 +81,32 @@ type HostServiceClient interface {
 	ListResources(ctx context.Context, in *ListResourcesRequest, opts ...grpc.CallOption) (*ListResourcesResponse, error)
 	// StreamHostMetrics samples the host only while the call is open.
 	StreamHostMetrics(ctx context.Context, in *StreamHostMetricsRequest, opts ...grpc.CallOption) (grpc.ServerStreamingClient[StreamHostMetricsResponse], error)
+	// UploadProject stores a project on the host as a snapshot. Needs deploy.
+	UploadProject(ctx context.Context, opts ...grpc.CallOption) (grpc.ClientStreamingClient[UploadProjectRequest, UploadProjectResponse], error)
+	// Plan changes nothing on the engine, but it evaluates the project on the
+	// host, and Pkl can read files and the network. Needs deploy.
+	Plan(ctx context.Context, in *PlanRequest, opts ...grpc.CallOption) (*PlanResponse, error)
+	// Apply runs a plan. Needs deploy. Brine never repeats it by itself.
+	Apply(ctx context.Context, in *ApplyRequest, opts ...grpc.CallOption) (grpc.ServerStreamingClient[ApplyResponse], error)
+	// Cancel stops a running Apply by request ID. Closing the Apply stream never
+	// does, because a lost connection looks the same. Needs deploy.
+	Cancel(ctx context.Context, in *CancelRequest, opts ...grpc.CallOption) (*CancelResponse, error)
+	// Status looks up a request by ID, also after the agent restarted. Needs read.
+	Status(ctx context.Context, in *StatusRequest, opts ...grpc.CallOption) (*StatusResponse, error)
+	// Fence makes sure a request ID Dill has not seen can never run. Needs deploy.
+	Fence(ctx context.Context, in *FenceRequest, opts ...grpc.CallOption) (*FenceResponse, error)
+	// Acknowledge records that someone inspected the target after an unknown
+	// outcome, which unblocks the stack. Needs deploy.
+	Acknowledge(ctx context.Context, in *AcknowledgeRequest, opts ...grpc.CallOption) (*AcknowledgeResponse, error)
+	// Snapshots are never removed automatically.
+	ListSnapshots(ctx context.Context, in *ListSnapshotsRequest, opts ...grpc.CallOption) (*ListSnapshotsResponse, error)
+	RemoveSnapshot(ctx context.Context, in *RemoveSnapshotRequest, opts ...grpc.CallOption) (*RemoveSnapshotResponse, error)
+	// Secret files, for stacks that declare them. All need deploy, because they
+	// evaluate recipes and reveal what is stored on the host.
+	SecretRequirements(ctx context.Context, in *SecretRequirementsRequest, opts ...grpc.CallOption) (*SecretRequirementsResponse, error)
+	SecretStatus(ctx context.Context, in *SecretStatusRequest, opts ...grpc.CallOption) (*SecretStatusResponse, error)
+	WriteSecret(ctx context.Context, in *WriteSecretRequest, opts ...grpc.CallOption) (*WriteSecretResponse, error)
+	RemoveSecret(ctx context.Context, in *RemoveSecretRequest, opts ...grpc.CallOption) (*RemoveSecretResponse, error)
 }
 
 type hostServiceClient struct {
@@ -215,6 +254,148 @@ func (c *hostServiceClient) StreamHostMetrics(ctx context.Context, in *StreamHos
 // This type alias is provided for backwards compatibility with existing code that references the prior non-generic stream type by name.
 type HostService_StreamHostMetricsClient = grpc.ServerStreamingClient[StreamHostMetricsResponse]
 
+func (c *hostServiceClient) UploadProject(ctx context.Context, opts ...grpc.CallOption) (grpc.ClientStreamingClient[UploadProjectRequest, UploadProjectResponse], error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	stream, err := c.cc.NewStream(ctx, &HostService_ServiceDesc.Streams[3], HostService_UploadProject_FullMethodName, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	x := &grpc.GenericClientStream[UploadProjectRequest, UploadProjectResponse]{ClientStream: stream}
+	return x, nil
+}
+
+// This type alias is provided for backwards compatibility with existing code that references the prior non-generic stream type by name.
+type HostService_UploadProjectClient = grpc.ClientStreamingClient[UploadProjectRequest, UploadProjectResponse]
+
+func (c *hostServiceClient) Plan(ctx context.Context, in *PlanRequest, opts ...grpc.CallOption) (*PlanResponse, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(PlanResponse)
+	err := c.cc.Invoke(ctx, HostService_Plan_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+func (c *hostServiceClient) Apply(ctx context.Context, in *ApplyRequest, opts ...grpc.CallOption) (grpc.ServerStreamingClient[ApplyResponse], error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	stream, err := c.cc.NewStream(ctx, &HostService_ServiceDesc.Streams[4], HostService_Apply_FullMethodName, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	x := &grpc.GenericClientStream[ApplyRequest, ApplyResponse]{ClientStream: stream}
+	if err := x.ClientStream.SendMsg(in); err != nil {
+		return nil, err
+	}
+	if err := x.ClientStream.CloseSend(); err != nil {
+		return nil, err
+	}
+	return x, nil
+}
+
+// This type alias is provided for backwards compatibility with existing code that references the prior non-generic stream type by name.
+type HostService_ApplyClient = grpc.ServerStreamingClient[ApplyResponse]
+
+func (c *hostServiceClient) Cancel(ctx context.Context, in *CancelRequest, opts ...grpc.CallOption) (*CancelResponse, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(CancelResponse)
+	err := c.cc.Invoke(ctx, HostService_Cancel_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+func (c *hostServiceClient) Status(ctx context.Context, in *StatusRequest, opts ...grpc.CallOption) (*StatusResponse, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(StatusResponse)
+	err := c.cc.Invoke(ctx, HostService_Status_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+func (c *hostServiceClient) Fence(ctx context.Context, in *FenceRequest, opts ...grpc.CallOption) (*FenceResponse, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(FenceResponse)
+	err := c.cc.Invoke(ctx, HostService_Fence_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+func (c *hostServiceClient) Acknowledge(ctx context.Context, in *AcknowledgeRequest, opts ...grpc.CallOption) (*AcknowledgeResponse, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(AcknowledgeResponse)
+	err := c.cc.Invoke(ctx, HostService_Acknowledge_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+func (c *hostServiceClient) ListSnapshots(ctx context.Context, in *ListSnapshotsRequest, opts ...grpc.CallOption) (*ListSnapshotsResponse, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(ListSnapshotsResponse)
+	err := c.cc.Invoke(ctx, HostService_ListSnapshots_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+func (c *hostServiceClient) RemoveSnapshot(ctx context.Context, in *RemoveSnapshotRequest, opts ...grpc.CallOption) (*RemoveSnapshotResponse, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(RemoveSnapshotResponse)
+	err := c.cc.Invoke(ctx, HostService_RemoveSnapshot_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+func (c *hostServiceClient) SecretRequirements(ctx context.Context, in *SecretRequirementsRequest, opts ...grpc.CallOption) (*SecretRequirementsResponse, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(SecretRequirementsResponse)
+	err := c.cc.Invoke(ctx, HostService_SecretRequirements_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+func (c *hostServiceClient) SecretStatus(ctx context.Context, in *SecretStatusRequest, opts ...grpc.CallOption) (*SecretStatusResponse, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(SecretStatusResponse)
+	err := c.cc.Invoke(ctx, HostService_SecretStatus_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+func (c *hostServiceClient) WriteSecret(ctx context.Context, in *WriteSecretRequest, opts ...grpc.CallOption) (*WriteSecretResponse, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(WriteSecretResponse)
+	err := c.cc.Invoke(ctx, HostService_WriteSecret_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+func (c *hostServiceClient) RemoveSecret(ctx context.Context, in *RemoveSecretRequest, opts ...grpc.CallOption) (*RemoveSecretResponse, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(RemoveSecretResponse)
+	err := c.cc.Invoke(ctx, HostService_RemoveSecret_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
 // HostServiceServer is the server API for HostService service.
 // All implementations must embed UnimplementedHostServiceServer
 // for forward compatibility.
@@ -233,6 +414,32 @@ type HostServiceServer interface {
 	ListResources(context.Context, *ListResourcesRequest) (*ListResourcesResponse, error)
 	// StreamHostMetrics samples the host only while the call is open.
 	StreamHostMetrics(*StreamHostMetricsRequest, grpc.ServerStreamingServer[StreamHostMetricsResponse]) error
+	// UploadProject stores a project on the host as a snapshot. Needs deploy.
+	UploadProject(grpc.ClientStreamingServer[UploadProjectRequest, UploadProjectResponse]) error
+	// Plan changes nothing on the engine, but it evaluates the project on the
+	// host, and Pkl can read files and the network. Needs deploy.
+	Plan(context.Context, *PlanRequest) (*PlanResponse, error)
+	// Apply runs a plan. Needs deploy. Brine never repeats it by itself.
+	Apply(*ApplyRequest, grpc.ServerStreamingServer[ApplyResponse]) error
+	// Cancel stops a running Apply by request ID. Closing the Apply stream never
+	// does, because a lost connection looks the same. Needs deploy.
+	Cancel(context.Context, *CancelRequest) (*CancelResponse, error)
+	// Status looks up a request by ID, also after the agent restarted. Needs read.
+	Status(context.Context, *StatusRequest) (*StatusResponse, error)
+	// Fence makes sure a request ID Dill has not seen can never run. Needs deploy.
+	Fence(context.Context, *FenceRequest) (*FenceResponse, error)
+	// Acknowledge records that someone inspected the target after an unknown
+	// outcome, which unblocks the stack. Needs deploy.
+	Acknowledge(context.Context, *AcknowledgeRequest) (*AcknowledgeResponse, error)
+	// Snapshots are never removed automatically.
+	ListSnapshots(context.Context, *ListSnapshotsRequest) (*ListSnapshotsResponse, error)
+	RemoveSnapshot(context.Context, *RemoveSnapshotRequest) (*RemoveSnapshotResponse, error)
+	// Secret files, for stacks that declare them. All need deploy, because they
+	// evaluate recipes and reveal what is stored on the host.
+	SecretRequirements(context.Context, *SecretRequirementsRequest) (*SecretRequirementsResponse, error)
+	SecretStatus(context.Context, *SecretStatusRequest) (*SecretStatusResponse, error)
+	WriteSecret(context.Context, *WriteSecretRequest) (*WriteSecretResponse, error)
+	RemoveSecret(context.Context, *RemoveSecretRequest) (*RemoveSecretResponse, error)
 	mustEmbedUnimplementedHostServiceServer()
 }
 
@@ -275,6 +482,45 @@ func (UnimplementedHostServiceServer) ListResources(context.Context, *ListResour
 }
 func (UnimplementedHostServiceServer) StreamHostMetrics(*StreamHostMetricsRequest, grpc.ServerStreamingServer[StreamHostMetricsResponse]) error {
 	return status.Error(codes.Unimplemented, "method StreamHostMetrics not implemented")
+}
+func (UnimplementedHostServiceServer) UploadProject(grpc.ClientStreamingServer[UploadProjectRequest, UploadProjectResponse]) error {
+	return status.Error(codes.Unimplemented, "method UploadProject not implemented")
+}
+func (UnimplementedHostServiceServer) Plan(context.Context, *PlanRequest) (*PlanResponse, error) {
+	return nil, status.Error(codes.Unimplemented, "method Plan not implemented")
+}
+func (UnimplementedHostServiceServer) Apply(*ApplyRequest, grpc.ServerStreamingServer[ApplyResponse]) error {
+	return status.Error(codes.Unimplemented, "method Apply not implemented")
+}
+func (UnimplementedHostServiceServer) Cancel(context.Context, *CancelRequest) (*CancelResponse, error) {
+	return nil, status.Error(codes.Unimplemented, "method Cancel not implemented")
+}
+func (UnimplementedHostServiceServer) Status(context.Context, *StatusRequest) (*StatusResponse, error) {
+	return nil, status.Error(codes.Unimplemented, "method Status not implemented")
+}
+func (UnimplementedHostServiceServer) Fence(context.Context, *FenceRequest) (*FenceResponse, error) {
+	return nil, status.Error(codes.Unimplemented, "method Fence not implemented")
+}
+func (UnimplementedHostServiceServer) Acknowledge(context.Context, *AcknowledgeRequest) (*AcknowledgeResponse, error) {
+	return nil, status.Error(codes.Unimplemented, "method Acknowledge not implemented")
+}
+func (UnimplementedHostServiceServer) ListSnapshots(context.Context, *ListSnapshotsRequest) (*ListSnapshotsResponse, error) {
+	return nil, status.Error(codes.Unimplemented, "method ListSnapshots not implemented")
+}
+func (UnimplementedHostServiceServer) RemoveSnapshot(context.Context, *RemoveSnapshotRequest) (*RemoveSnapshotResponse, error) {
+	return nil, status.Error(codes.Unimplemented, "method RemoveSnapshot not implemented")
+}
+func (UnimplementedHostServiceServer) SecretRequirements(context.Context, *SecretRequirementsRequest) (*SecretRequirementsResponse, error) {
+	return nil, status.Error(codes.Unimplemented, "method SecretRequirements not implemented")
+}
+func (UnimplementedHostServiceServer) SecretStatus(context.Context, *SecretStatusRequest) (*SecretStatusResponse, error) {
+	return nil, status.Error(codes.Unimplemented, "method SecretStatus not implemented")
+}
+func (UnimplementedHostServiceServer) WriteSecret(context.Context, *WriteSecretRequest) (*WriteSecretResponse, error) {
+	return nil, status.Error(codes.Unimplemented, "method WriteSecret not implemented")
+}
+func (UnimplementedHostServiceServer) RemoveSecret(context.Context, *RemoveSecretRequest) (*RemoveSecretResponse, error) {
+	return nil, status.Error(codes.Unimplemented, "method RemoveSecret not implemented")
 }
 func (UnimplementedHostServiceServer) mustEmbedUnimplementedHostServiceServer() {}
 func (UnimplementedHostServiceServer) testEmbeddedByValue()                     {}
@@ -474,6 +720,222 @@ func _HostService_StreamHostMetrics_Handler(srv interface{}, stream grpc.ServerS
 // This type alias is provided for backwards compatibility with existing code that references the prior non-generic stream type by name.
 type HostService_StreamHostMetricsServer = grpc.ServerStreamingServer[StreamHostMetricsResponse]
 
+func _HostService_UploadProject_Handler(srv interface{}, stream grpc.ServerStream) error {
+	return srv.(HostServiceServer).UploadProject(&grpc.GenericServerStream[UploadProjectRequest, UploadProjectResponse]{ServerStream: stream})
+}
+
+// This type alias is provided for backwards compatibility with existing code that references the prior non-generic stream type by name.
+type HostService_UploadProjectServer = grpc.ClientStreamingServer[UploadProjectRequest, UploadProjectResponse]
+
+func _HostService_Plan_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(PlanRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(HostServiceServer).Plan(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: HostService_Plan_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(HostServiceServer).Plan(ctx, req.(*PlanRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
+func _HostService_Apply_Handler(srv interface{}, stream grpc.ServerStream) error {
+	m := new(ApplyRequest)
+	if err := stream.RecvMsg(m); err != nil {
+		return err
+	}
+	return srv.(HostServiceServer).Apply(m, &grpc.GenericServerStream[ApplyRequest, ApplyResponse]{ServerStream: stream})
+}
+
+// This type alias is provided for backwards compatibility with existing code that references the prior non-generic stream type by name.
+type HostService_ApplyServer = grpc.ServerStreamingServer[ApplyResponse]
+
+func _HostService_Cancel_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(CancelRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(HostServiceServer).Cancel(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: HostService_Cancel_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(HostServiceServer).Cancel(ctx, req.(*CancelRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
+func _HostService_Status_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(StatusRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(HostServiceServer).Status(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: HostService_Status_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(HostServiceServer).Status(ctx, req.(*StatusRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
+func _HostService_Fence_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(FenceRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(HostServiceServer).Fence(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: HostService_Fence_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(HostServiceServer).Fence(ctx, req.(*FenceRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
+func _HostService_Acknowledge_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(AcknowledgeRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(HostServiceServer).Acknowledge(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: HostService_Acknowledge_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(HostServiceServer).Acknowledge(ctx, req.(*AcknowledgeRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
+func _HostService_ListSnapshots_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(ListSnapshotsRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(HostServiceServer).ListSnapshots(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: HostService_ListSnapshots_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(HostServiceServer).ListSnapshots(ctx, req.(*ListSnapshotsRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
+func _HostService_RemoveSnapshot_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(RemoveSnapshotRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(HostServiceServer).RemoveSnapshot(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: HostService_RemoveSnapshot_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(HostServiceServer).RemoveSnapshot(ctx, req.(*RemoveSnapshotRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
+func _HostService_SecretRequirements_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(SecretRequirementsRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(HostServiceServer).SecretRequirements(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: HostService_SecretRequirements_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(HostServiceServer).SecretRequirements(ctx, req.(*SecretRequirementsRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
+func _HostService_SecretStatus_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(SecretStatusRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(HostServiceServer).SecretStatus(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: HostService_SecretStatus_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(HostServiceServer).SecretStatus(ctx, req.(*SecretStatusRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
+func _HostService_WriteSecret_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(WriteSecretRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(HostServiceServer).WriteSecret(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: HostService_WriteSecret_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(HostServiceServer).WriteSecret(ctx, req.(*WriteSecretRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
+func _HostService_RemoveSecret_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(RemoveSecretRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(HostServiceServer).RemoveSecret(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: HostService_RemoveSecret_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(HostServiceServer).RemoveSecret(ctx, req.(*RemoveSecretRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
 // HostService_ServiceDesc is the grpc.ServiceDesc for HostService service.
 // It's only intended for direct use with grpc.RegisterService,
 // and not to be introspected or modified (even as a copy)
@@ -513,6 +975,50 @@ var HostService_ServiceDesc = grpc.ServiceDesc{
 			MethodName: "ListResources",
 			Handler:    _HostService_ListResources_Handler,
 		},
+		{
+			MethodName: "Plan",
+			Handler:    _HostService_Plan_Handler,
+		},
+		{
+			MethodName: "Cancel",
+			Handler:    _HostService_Cancel_Handler,
+		},
+		{
+			MethodName: "Status",
+			Handler:    _HostService_Status_Handler,
+		},
+		{
+			MethodName: "Fence",
+			Handler:    _HostService_Fence_Handler,
+		},
+		{
+			MethodName: "Acknowledge",
+			Handler:    _HostService_Acknowledge_Handler,
+		},
+		{
+			MethodName: "ListSnapshots",
+			Handler:    _HostService_ListSnapshots_Handler,
+		},
+		{
+			MethodName: "RemoveSnapshot",
+			Handler:    _HostService_RemoveSnapshot_Handler,
+		},
+		{
+			MethodName: "SecretRequirements",
+			Handler:    _HostService_SecretRequirements_Handler,
+		},
+		{
+			MethodName: "SecretStatus",
+			Handler:    _HostService_SecretStatus_Handler,
+		},
+		{
+			MethodName: "WriteSecret",
+			Handler:    _HostService_WriteSecret_Handler,
+		},
+		{
+			MethodName: "RemoveSecret",
+			Handler:    _HostService_RemoveSecret_Handler,
+		},
 	},
 	Streams: []grpc.StreamDesc{
 		{
@@ -528,6 +1034,16 @@ var HostService_ServiceDesc = grpc.ServiceDesc{
 		{
 			StreamName:    "StreamHostMetrics",
 			Handler:       _HostService_StreamHostMetrics_Handler,
+			ServerStreams: true,
+		},
+		{
+			StreamName:    "UploadProject",
+			Handler:       _HostService_UploadProject_Handler,
+			ClientStreams: true,
+		},
+		{
+			StreamName:    "Apply",
+			Handler:       _HostService_Apply_Handler,
 			ServerStreams: true,
 		},
 	},

@@ -19,6 +19,7 @@ syntax = "proto3";
 //     over this connection. See access.go for what each call needs.
 package brine.agent.v1;
 
+import "google/protobuf/duration.proto";
 import "google/protobuf/timestamp.proto";
 
 option go_package = "github.com/umayr/brine/internal/agentapi";
@@ -42,6 +43,41 @@ service HostService {
 
   // StreamHostMetrics samples the host only while the call is open.
   rpc StreamHostMetrics(StreamHostMetricsRequest) returns (stream StreamHostMetricsResponse);
+
+  // The calls below deploy stacks through Dill's host package. They exist only
+  // when Describe reports FEATURE_DEPLOY, and each needs the access in access.go.
+  // What Dill refuses or fails is a Refusal or a Result, never a gRPC error: a
+  // gRPC error means the call itself did not work, and for Apply it says nothing
+  // about what happened to the stack.
+
+  // UploadProject stores a project on the host as a snapshot. Needs deploy.
+  rpc UploadProject(stream UploadProjectRequest) returns (UploadProjectResponse);
+  // Plan changes nothing on the engine, but it evaluates the project on the
+  // host, and Pkl can read files and the network. Needs deploy.
+  rpc Plan(PlanRequest) returns (PlanResponse);
+  // Apply runs a plan. Needs deploy. Brine never repeats it by itself.
+  rpc Apply(ApplyRequest) returns (stream ApplyResponse);
+  // Cancel stops a running Apply by request ID. Closing the Apply stream never
+  // does, because a lost connection looks the same. Needs deploy.
+  rpc Cancel(CancelRequest) returns (CancelResponse);
+  // Status looks up a request by ID, also after the agent restarted. Needs read.
+  rpc Status(StatusRequest) returns (StatusResponse);
+  // Fence makes sure a request ID Dill has not seen can never run. Needs deploy.
+  rpc Fence(FenceRequest) returns (FenceResponse);
+  // Acknowledge records that someone inspected the target after an unknown
+  // outcome, which unblocks the stack. Needs deploy.
+  rpc Acknowledge(AcknowledgeRequest) returns (AcknowledgeResponse);
+
+  // Snapshots are never removed automatically.
+  rpc ListSnapshots(ListSnapshotsRequest) returns (ListSnapshotsResponse);
+  rpc RemoveSnapshot(RemoveSnapshotRequest) returns (RemoveSnapshotResponse);
+
+  // Secret files, for stacks that declare them. All need deploy, because they
+  // evaluate recipes and reveal what is stored on the host.
+  rpc SecretRequirements(SecretRequirementsRequest) returns (SecretRequirementsResponse);
+  rpc SecretStatus(SecretStatusRequest) returns (SecretStatusResponse);
+  rpc WriteSecret(WriteSecretRequest) returns (WriteSecretResponse);
+  rpc RemoveSecret(RemoveSecretRequest) returns (RemoveSecretResponse);
 }
 
 enum Access {
@@ -64,6 +100,9 @@ enum Feature {
   FEATURE_CONTAINER_STATS = 2;
   FEATURE_RESOURCES = 3;
   FEATURE_REGISTRY_CREDENTIALS = 4;
+  // FEATURE_DEPLOY is listed only when the agent has deploy access and has opened
+  // Dill's host package for its engine. See DescribeResponse.deploy.
+  FEATURE_DEPLOY = 5;
 }
 
 message DescribeRequest {}
@@ -77,6 +116,25 @@ message DescribeResponse {
   HostInfo host = 5;
   // engine is unset when the agent cannot reach its container engine.
   EngineInfo engine = 6;
+  // deploy is unset when this agent cannot deploy right now: it has read-only
+  // access, or it has not yet managed to open Dill's host package, which fails
+  // while the engine does not answer and is retried. Brine calls Describe again
+  // on each connection; FEATURE_DEPLOY appears together with this.
+  DeployInfo deploy = 7;
+}
+
+// DeployInfo is host.Info of Dill. Brine checks it instead of guessing from how
+// a call fails.
+message DeployInfo {
+  // api is host.APIVersion, such as "dill.host/1". Brine deploys only through an
+  // api it was tested with and shows any other as unsupported.
+  string api = 1;
+  // actions are the host.Action values Apply runs, such as "up". Brine offers
+  // only these.
+  repeated string actions = 2;
+  // secret_files is whether this engine can run stacks with secret files.
+  // Rootless and user-namespace engines cannot.
+  bool secret_files = 3;
 }
 
 message HostInfo {
@@ -92,7 +150,10 @@ message HostInfo {
 message EngineInfo {
   EngineKind kind = 1;
   string version = 2;
-  // id is the engine_id used in other messages.
+  // id is the engine_id used in other messages. It is host.Info.EngineID from
+  // Dill's host.EngineIdentity ("docker:<daemon id>", or "podman:<hash of graph
+  // root and rootless uid>"), so Brine and Dill agree on which engine this is.
+  // When the agent cannot work out an id, engine is unset.
   string id = 3;
 }
 
@@ -315,4 +376,424 @@ message StreamHostMetricsResponse {
 message DiskUsage {
   uint64 total_bytes = 1;
   uint64 available_bytes = 2;
+}
+
+// ---- Deploying ----
+//
+// Words Dill defines (actions, resource kinds, verbs, outcomes, states and
+// reasons) travel as the strings Dill uses, not as enums. A value Brine does not
+// know is shown as it came: an unknown reason is a failure of its outcome, an
+// unknown outcome is shown as unknown, and neither is guessed to be success.
+
+// UploadProjectRequest is one message of the client stream. Send begin, then any
+// number of chunks, then end.
+message UploadProjectRequest {
+  oneof part {
+    UploadBegin begin = 1;
+    // chunk continues the archive. The agent accepts at most its own limit in
+    // total and refuses with LIMIT_EXCEEDED beyond it.
+    bytes chunk = 2;
+    UploadEnd end = 3;
+  }
+}
+
+message UploadBegin {
+  // stack is the stack the project is for. The snapshot is kept under it.
+  string stack = 1;
+}
+
+message UploadEnd {
+  // sha256 is the digest of all chunks together, 32 bytes. The agent refuses
+  // the upload with INVALID_ARGUMENT if what it received differs.
+  bytes sha256 = 1;
+}
+
+// The chunks are a tar archive of the project, with paths relative to its root.
+// The agent unpacks it into a new folder of its own that only root can read,
+// through os.Root, so nothing is written outside that folder, not even through a
+// link in the archive. It refuses an archive with an absolute or parent path, a
+// hard link, a device or any entry that is not a regular file, folder or
+// symbolic link (INVALID_ARGUMENT). A symbolic link must be relative, and after
+// unpacking every link is resolved: the upload is refused if one points outside
+// the snapshot, at something missing, or in a loop. File modes are kept and
+// every file belongs to root.
+//
+// The folder has the same path inside the agent's container as on the host, so a
+// relative bind mount in the recipe is the same path for the engine. Brine never
+// sees or chooses that path: it refers to the snapshot by id.
+message UploadProjectResponse {
+  // snapshot_id names the snapshot in later calls. Uploading the same bytes
+  // again may return the same id.
+  string snapshot_id = 1;
+  // digest is the sha256 of the archive that was stored, as lowercase hex.
+  string digest = 2;
+  uint32 file_count = 3;
+  uint64 size_bytes = 4;
+}
+
+// DeployRecipe is a project on the host and the values to evaluate it with.
+message DeployRecipe {
+  // snapshot_id is a snapshot of this host. NOT_FOUND if it does not exist.
+  string snapshot_id = 1;
+  // entrypoint is the configuration file, relative to the project's root.
+  string entrypoint = 2;
+  // variables are the only environment the configuration can read. Names that
+  // start with DILL_ are refused. Values never appear in any other message.
+  map<string, string> variables = 3 [debug_redact = true];
+}
+
+enum DeployAction {
+  DEPLOY_ACTION_UNSPECIFIED = 0;
+  DEPLOY_ACTION_UP = 1;
+  DEPLOY_ACTION_STOP = 2;
+  DEPLOY_ACTION_START = 3;
+  DEPLOY_ACTION_RESTART = 4;
+  DEPLOY_ACTION_DOWN = 5;
+  DEPLOY_ACTION_REMOVE = 6;
+  DEPLOY_ACTION_TEARDOWN = 7;
+  DEPLOY_ACTION_JOB = 8;
+}
+
+enum PullPolicy {
+  PULL_POLICY_UNSPECIFIED = 0; // as configured
+  PULL_POLICY_ALWAYS = 1;
+  PULL_POLICY_MISSING = 2;
+  PULL_POLICY_NEVER = 3;
+}
+
+// DeployRequest is host.Request. A field that does not apply to the action must
+// be left unset, or the request is refused with invalid_request.
+message DeployRequest {
+  DeployAction action = 1;
+  // stack is required for every action.
+  string stack = 2;
+  // recipe may be unset only for stop and down of a whole stack, which Dill then
+  // does from its ownership labels.
+  DeployRecipe recipe = 3;
+  repeated string services = 4;
+  bool no_deps = 5;
+  string job_name = 6;
+  bool retry_job = 7;
+  bool prune = 8;
+  bool force_recreate = 9;
+  PullPolicy pull = 10;
+  bool allow_privileged = 11;
+  bool force_image_removal = 12;
+  // timeout bounds waiting for health and jobs. Unset means Dill's default.
+  google.protobuf.Duration timeout = 13;
+}
+
+message PlanRequest {
+  DeployRequest request = 1;
+}
+
+// Refusal is a refusal or failure of Dill, with Dill's own reason. It is not a
+// gRPC error, so Brine can tell it from a call that did not work.
+message Refusal {
+  // reason is a host.Reason such as "review_changed" or "stack_busy".
+  string reason = 1;
+  // detail is engine or evaluator text for people. It can contain configuration
+  // values, which Dill removes when it knows them, so treat it as sensitive.
+  string detail = 2;
+  // blocking_request_id is the unknown operation behind "stack_blocked".
+  string blocking_request_id = 3;
+  // secrets are the files behind "secret_file_unavailable".
+  repeated SecretState secrets = 4;
+  repeated Diagnostic diagnostics = 5;
+}
+
+message Diagnostic {
+  string file = 1; // relative to the project's root, with slashes
+  uint32 line = 2;
+  uint32 column = 3; // 0 when unknown
+  string message = 4;
+}
+
+message PlanResponse {
+  oneof answer {
+    DeployPlan plan = 1;
+    Refusal refusal = 2;
+  }
+}
+
+// DeployPlan is host.Plan. Brine stores it with the exact DeployRequest, because
+// Apply needs that request, timeout included, to match the digest.
+message DeployPlan {
+  string stack = 1;
+  string action = 2;
+  // digest is opaque. Brine sends it back unchanged and never compares it.
+  string digest = 3;
+  repeated PlannedChange changes = 4;
+  repeated PlannedHook hooks = 5;
+}
+
+message DeployResource {
+  string kind = 1; // container, network, volume, image or job
+  string name = 2;
+  string service = 3;
+}
+
+message PlannedChange {
+  DeployResource resource = 1;
+  // verb is none, create, recreate, start, stop, restart, remove, run, keep or
+  // pull. keep is retained on purpose and is not a failure.
+  string verb = 2;
+  repeated PlannedField fields = 3;
+  bool external = 4;
+  repeated string services = 5;
+  repeated string jobs = 6;
+}
+
+message PlannedField {
+  string name = 1;
+  string before = 2;
+  string after = 3;
+  // redacted means before and after are placeholders, not the values.
+  bool redacted = 4;
+}
+
+message PlannedHook {
+  string phase = 1; // beforeUp or afterUp
+  string job = 2;
+  repeated string services = 3;
+  bool manual = 4;
+}
+
+// ApplyRequest runs a reviewed request. Brine saves request_id before sending
+// and never sends it a second time by itself: after a lost connection it calls
+// Status.
+message ApplyRequest {
+  // request_id is 32 lowercase hexadecimal characters, chosen by Brine.
+  string request_id = 1;
+  // request is exactly the one that was planned.
+  DeployRequest request = 2;
+  // digest is DeployPlan.digest of that plan.
+  string digest = 3;
+}
+
+// ApplyResponse is one message of the stream: events while it runs, then one
+// result or one refusal, then the stream ends. Cancelling the call does not
+// cancel the operation. A stream that ends without a result says nothing about
+// the stack, so Brine reads Status and treats the outcome as unknown until then.
+message ApplyResponse {
+  oneof part {
+    DeployEvent event = 1;
+    DeployResult result = 2;
+    // refusal is Dill refusing before it recorded anything, such as
+    // request_id_reused or invalid_request. After the request is recorded,
+    // refusals are a result with outcome declined.
+    Refusal refusal = 3;
+  }
+}
+
+message DeployEvent {
+  // seq starts at 1. A gap means events were dropped. They are not replayed.
+  uint64 seq = 1;
+  string request_id = 2;
+  google.protobuf.Timestamp time = 3;
+  // kind is operation_started, resource_started, resource_finished,
+  // resource_failed, resource_waiting, resource_progress or operation_finished.
+  string kind = 4;
+  // resource is unset for operation events.
+  DeployResource resource = 5;
+  string verb = 6;
+  string reason = 7;
+  // detail is short engine text on resource_failed and resource_progress.
+  string detail = 8;
+}
+
+// DeployResult is host.Result.
+message DeployResult {
+  string request_id = 1;
+  string stack = 2;
+  string action = 3;
+  // engine_id is the engine the request ran against, empty for a fenced ID.
+  string engine_id = 4;
+  // outcome is running, succeeded, declined, cancelled, failed or unknown.
+  // Unknown is not failed: Dill cannot tell what the engine did, and the stack
+  // stays blocked until Acknowledge.
+  string outcome = 5;
+  // reason is empty while running and on success.
+  string reason = 6;
+  repeated ResourceResult resources = 7;
+  // events is the seq of the last event so far.
+  uint64 events = 8;
+  // acknowledged means an operator accepted an unknown outcome. The outcome
+  // stays unknown.
+  bool acknowledged = 9;
+}
+
+message ResourceResult {
+  DeployResource resource = 1;
+  string verb = 2;
+  // state is done, failed, unknown, not_attempted or kept.
+  string state = 3;
+  // reason is set when state is failed or unknown.
+  string reason = 4;
+  string detail = 5;
+  string container_id = 6;
+  string image_id = 7;
+}
+
+message StatusRequest {
+  string request_id = 1;
+}
+
+message FenceRequest {
+  string request_id = 1;
+}
+
+message AcknowledgeRequest {
+  string request_id = 1;
+}
+
+// RecordAnswer is what Status, Fence and Acknowledge answer: the record of the
+// request, or Dill's refusal. A request ID Dill has not seen is a refusal with
+// reason "not_found" for Status, which does not prove it will never arrive.
+message RecordAnswer {
+  oneof answer {
+    DeployResult result = 1;
+    Refusal refusal = 2;
+  }
+}
+
+message StatusResponse {
+  RecordAnswer answer = 1;
+}
+
+message FenceResponse {
+  RecordAnswer answer = 1;
+}
+
+message AcknowledgeResponse {
+  RecordAnswer answer = 1;
+}
+
+// ---- Secret files ----
+//
+// Files at <secrets dir>/<stack>/<name> on the host, owned and moded as the
+// recipe grants them. Values go only one way, to the host. Nothing returns a
+// value or a hash of one. A write during an Apply of the same stack is refused
+// with reason "stack_busy" and changes nothing.
+
+message SecretGrant {
+  string name = 1;
+  int64 uid = 2;
+  int64 gid = 3;
+  uint32 mode = 4; // 0400 or 0440
+}
+
+message SecretState {
+  SecretGrant grant = 1;
+  // managed is whether Dill wrote the file.
+  bool managed = 2;
+  // status is "present", or why the file cannot be used: missing, not_regular,
+  // symlink, empty, too_large, unsafe_mode, owner_mismatch, mode_mismatch,
+  // unreadable, conflicting_grants, unsafe_directory or unavailable.
+  string status = 3;
+}
+
+message SecretRequirementsRequest {
+  string stack = 1;
+  DeployRecipe recipe = 2;
+}
+
+message SecretRequirementsResponse {
+  oneof answer {
+    SecretGrants grants = 1;
+    Refusal refusal = 2;
+  }
+}
+
+message SecretGrants {
+  repeated SecretGrant items = 1;
+}
+
+message SecretStatusRequest {
+  string stack = 1;
+  repeated SecretGrant grants = 2;
+}
+
+message SecretStatusResponse {
+  oneof answer {
+    SecretStates states = 1;
+    Refusal refusal = 2;
+  }
+}
+
+message SecretStates {
+  repeated SecretState items = 1;
+}
+
+message WriteSecretRequest {
+  string stack = 1;
+  SecretGrant grant = 2;
+  // value is 1 to 65536 bytes. It is never logged or returned.
+  bytes value = 3 [debug_redact = true];
+}
+
+// WriteSecretResponse is empty on success. A refusal is "secret_file_external"
+// for a file Dill did not write, "stack_busy", "invalid_request" or
+// "secret_file_unavailable".
+message WriteSecretResponse {
+  Refusal refusal = 1;
+}
+
+message RemoveSecretRequest {
+  string stack = 1;
+  string name = 2;
+}
+
+message RemoveSecretResponse {
+  // removed is whether there was a managed file. It is meaningful only without
+  // a refusal.
+  bool removed = 1;
+  Refusal refusal = 2;
+}
+
+// ---- Snapshots and cancelling ----
+
+message ListSnapshotsRequest {
+  // stack limits the list to the snapshots uploaded for it.
+  string stack = 1;
+}
+
+message ListSnapshotsResponse {
+  repeated Snapshot snapshots = 1;
+}
+
+message Snapshot {
+  string snapshot_id = 1;
+  string stack = 2;
+  string digest = 3;
+  uint32 file_count = 4;
+  uint64 size_bytes = 5;
+  google.protobuf.Timestamp uploaded_at = 6;
+  // current is whether the stack's last deploy that changed anything used it.
+  // Dill's record is what decides, not the agent's memory of uploads.
+  bool current = 7;
+  // in_use_by lists the request IDs of running Applies that use it.
+  repeated string in_use_by = 8;
+}
+
+// RemoveSnapshotRequest removes one snapshot. The agent refuses a current one
+// and one a running request uses with BUSY, and never removes any by itself.
+message RemoveSnapshotRequest {
+  string snapshot_id = 1;
+}
+
+message RemoveSnapshotResponse {}
+
+// CancelRequest asks the agent to cancel a running Apply with Dill's cancel
+// rules: before the first change nothing is changed; after it nothing is rolled
+// back and the outcome is cancelled or unknown.
+message CancelRequest {
+  string request_id = 1;
+}
+
+// CancelResponse is the record as Status gives it after the cancel was asked
+// for, which may still be running, or a refusal "not_found" for a request that
+// is not running on this agent.
+message CancelResponse {
+  RecordAnswer answer = 1;
 }

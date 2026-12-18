@@ -1,0 +1,401 @@
+package agenthost
+
+import (
+	"context"
+	"errors"
+	"os"
+	"path/filepath"
+	"sync"
+	"time"
+
+	"github.com/umayr/dill/host"
+
+	"github.com/umayr/brine/internal/agentapi"
+)
+
+// Deployer is the part of Dill's host package the agent calls. *host.Host is one.
+type Deployer interface {
+	Info(context.Context) (host.Info, error)
+	Plan(context.Context, host.Request) (host.Plan, error)
+	Apply(context.Context, host.ApplyRequest, func(host.Event)) (host.Result, error)
+	Status(context.Context, string) (host.Result, error)
+	Fence(context.Context, string) (host.Result, error)
+	Acknowledge(context.Context, string) (host.Result, error)
+	SecretRequirements(context.Context, string, host.Recipe) ([]host.SecretGrant, error)
+	SecretStatus(context.Context, string, []host.SecretGrant) ([]host.SecretState, error)
+	WriteSecret(context.Context, string, host.SecretGrant, []byte) error
+	RemoveSecret(context.Context, string, string) (bool, error)
+}
+
+// Deploying is what the agent needs to deploy. It is set once Dill's host
+// package has opened, which waits for the engine and so can fail for as long as
+// the engine is down.
+type Deploying struct {
+	Deployer Deployer
+	// Snapshots is the root folder of uploaded projects. Its path is the same
+	// inside the agent's container as on the host, so that a bind mount in a
+	// recipe means the same to the engine.
+	Snapshots string
+}
+
+// deployState is what the agent has once it can deploy.
+type deployState struct {
+	mu       sync.Mutex
+	deploy   *Deploying
+	running  map[string]*operation // by request ID
+	draining bool                  // the agent is stopping: nothing new starts
+	uploads  counter
+	snapshot sync.Mutex // one change to the snapshot folders at a time
+}
+
+// operation is an Apply that is running. Closing the stream that asked for it
+// does not stop it, because a lost connection looks the same.
+type operation struct {
+	cancel   context.CancelFunc
+	done     chan struct{}
+	snapshot string // snapshot ID the request uses, or ""
+	stack    string
+}
+
+// EnableDeploy lets the agent deploy. Describe lists FEATURE_DEPLOY only after
+// this, and only for an agent that was allowed deploy access.
+func (s *Service) EnableDeploy(d *Deploying) {
+	// What a crash left of an upload. Nothing can be uploading before this.
+	_ = os.RemoveAll(filepath.Join(d.Snapshots, ".incoming"))
+	s.deploying.mu.Lock()
+	defer s.deploying.mu.Unlock()
+	s.deploying.deploy = d
+}
+
+// deployer returns what deploys, or refuses the call with a reason that says
+// why: unsupported when this agent has no deploying at all, unavailable while
+// Dill's host package has not opened yet.
+func (s *Service) deployer() (*Deploying, error) {
+	s.deploying.mu.Lock()
+	defer s.deploying.mu.Unlock()
+	if s.deploying.deploy == nil {
+		return nil, agentapi.NewError(agentapi.ReasonEngineUnavailable, "this agent cannot deploy yet")
+	}
+	return s.deploying.deploy, nil
+}
+
+// deployReadTimeout bounds a call that only reads or evaluates. Tests shorten it.
+var deployReadTimeout = 2 * time.Minute
+
+const maxOperations = 16
+
+// describeDeploy fills in what Describe says about deploying: nothing, unless
+// this agent may deploy and Dill's host package answers.
+func (s *Service) describeDeploy(ctx context.Context, out *agentapi.DescribeResponse) {
+	if s.Access() != agentapi.Access_ACCESS_DEPLOY {
+		return
+	}
+	d, err := s.deployer()
+	if err != nil {
+		return
+	}
+	info, err := d.Deployer.Info(ctx)
+	if err != nil || info.API == "" {
+		return
+	}
+	actions := make([]string, 0, len(info.Actions))
+	for _, action := range info.Actions {
+		actions = append(actions, string(action))
+	}
+	out.Deploy = &agentapi.DeployInfo{Api: info.API, Actions: actions, SecretFiles: info.SecretFiles}
+	out.Features = append(out.Features, agentapi.Feature_FEATURE_DEPLOY)
+	// Dill and Brine must agree on which engine this is.
+	if out.Engine != nil && info.EngineID != "" {
+		if out.Engine.Id != info.EngineID && s.Logf != nil {
+			s.Logf("the agent and Dill name this engine differently; using Dill's")
+		}
+		out.Engine.Id = info.EngineID
+	}
+}
+
+func (s *Service) Plan(ctx context.Context, in *agentapi.PlanRequest) (*agentapi.PlanResponse, error) {
+	d, err := s.deployer()
+	if err != nil {
+		return nil, err
+	}
+	if err := s.stopping(); err != nil {
+		return nil, err
+	}
+	request, err := s.hostRequest(d, in.GetRequest())
+	if err != nil {
+		return nil, err
+	}
+	ctx, cancel := context.WithTimeout(ctx, deployReadTimeout)
+	defer cancel()
+	plan, err := d.Deployer.Plan(ctx, request)
+	if err != nil {
+		refusal, callErr := refusalOf(ctx, err)
+		if callErr != nil {
+			return nil, callErr
+		}
+		return &agentapi.PlanResponse{Answer: &agentapi.PlanResponse_Refusal{Refusal: refusal}}, nil
+	}
+	return fit(&agentapi.PlanResponse{Answer: &agentapi.PlanResponse_Plan{Plan: planMessage(plan)}})
+}
+
+// Apply runs a reviewed request on a context of its own, which only Cancel and
+// the agent ending can end. The stream is how the caller watches.
+func (s *Service) Apply(in *agentapi.ApplyRequest, stream agentapi.HostService_ApplyServer) error {
+	d, err := s.deployer()
+	if err != nil {
+		return err
+	}
+	request, err := s.hostRequest(d, in.GetRequest())
+	if err != nil {
+		return err
+	}
+	id := in.GetRequestId()
+	op := &operation{done: make(chan struct{}), snapshot: in.GetRequest().GetRecipe().GetSnapshotId(), stack: request.Stack}
+	ctx, cancel := context.WithCancel(context.WithoutCancel(stream.Context()))
+	op.cancel = cancel
+	if !s.startOperation(id, op) {
+		cancel()
+		return agentapi.NewError(agentapi.ReasonBusy, "that request is running, too many are, or the agent is stopping")
+	}
+	if err := s.beginSnapshotUse(d, op, id); err != nil {
+		s.endOperation(id)
+		cancel()
+		return err
+	}
+	events := make(chan host.Event, 256)
+	type finished struct {
+		result host.Result
+		err    error
+	}
+	end := make(chan finished, 1)
+	go func() {
+		defer close(op.done)
+		defer s.endOperation(id)
+		defer cancel()
+		result, err := d.Deployer.Apply(ctx, host.ApplyRequest{RequestID: id, Request: request, Digest: in.GetDigest()}, func(e host.Event) {
+			select {
+			case events <- e:
+			default: // a caller that falls behind misses events; seq shows the gap
+			}
+		})
+		s.endSnapshotUse(d, op, id, result)
+		end <- finished{result, err}
+	}()
+	for {
+		select {
+		case e := <-events:
+			if err := stream.Send(&agentapi.ApplyResponse{Part: &agentapi.ApplyResponse_Event{Event: eventMessage(e)}}); err != nil {
+				return err
+			}
+		case f := <-end:
+			// Apply has returned, so every event it made is queued.
+			for drained := false; !drained; {
+				select {
+				case e := <-events:
+					if err := stream.Send(&agentapi.ApplyResponse{Part: &agentapi.ApplyResponse_Event{Event: eventMessage(e)}}); err != nil {
+						return err
+					}
+				default:
+					drained = true
+				}
+			}
+			end, err := applyEnd(stream.Context(), f.result, f.err)
+			if err != nil {
+				return err
+			}
+			return stream.Send(end)
+		case <-stream.Context().Done():
+			// The operation goes on. Brine reads Status.
+			return stream.Context().Err()
+		}
+	}
+}
+
+// applyEnd is the last message of an Apply: Dill's record when there is one, and
+// its refusal when the request was never recorded. An error that is neither is a
+// failed call, never an answer.
+func applyEnd(ctx context.Context, result host.Result, err error) (*agentapi.ApplyResponse, error) {
+	if result.RequestID != "" {
+		return &agentapi.ApplyResponse{Part: &agentapi.ApplyResponse_Result{Result: resultMessage(result)}}, nil
+	}
+	refusal, callErr := refusalOf(ctx, err)
+	if callErr != nil {
+		return nil, callErr
+	}
+	return &agentapi.ApplyResponse{Part: &agentapi.ApplyResponse_Refusal{Refusal: refusal}}, nil
+}
+
+func (s *Service) startOperation(id string, op *operation) bool {
+	s.deploying.mu.Lock()
+	defer s.deploying.mu.Unlock()
+	if s.deploying.running == nil {
+		s.deploying.running = map[string]*operation{}
+	}
+	if _, running := s.deploying.running[id]; running || len(s.deploying.running) >= maxOperations || s.deploying.draining {
+		return false
+	}
+	s.deploying.running[id] = op
+	return true
+}
+
+func (s *Service) endOperation(id string) {
+	s.deploying.mu.Lock()
+	defer s.deploying.mu.Unlock()
+	delete(s.deploying.running, id)
+}
+
+func (s *Service) operation(id string) *operation {
+	s.deploying.mu.Lock()
+	defer s.deploying.mu.Unlock()
+	return s.deploying.running[id]
+}
+
+// Cancel asks a running Apply to stop, by Dill's rules for cancelling, and
+// answers with the record. Closing the Apply stream never gets here.
+func (s *Service) Cancel(ctx context.Context, in *agentapi.CancelRequest) (*agentapi.CancelResponse, error) {
+	d, err := s.deployer()
+	if err != nil {
+		return nil, err
+	}
+	op := s.operation(in.GetRequestId())
+	if op == nil {
+		// Not running here: it ended a moment ago, or the agent restarted. Dill
+		// says what it has recorded, or that it has nothing.
+		answer, err := s.record(ctx, in.GetRequestId(), d.Deployer.Status)
+		if err != nil {
+			return nil, err
+		}
+		return &agentapi.CancelResponse{Answer: answer}, nil
+	}
+	op.cancel()
+	// Dill finishes what it started, which can take a while: answer with the
+	// record as it is when it has ended or when the wait does.
+	select {
+	case <-op.done:
+	case <-time.After(10 * time.Second):
+	case <-ctx.Done():
+	}
+	answer, err := s.record(ctx, in.GetRequestId(), d.Deployer.Status)
+	if err != nil {
+		return nil, err
+	}
+	return &agentapi.CancelResponse{Answer: answer}, nil
+}
+
+func (s *Service) Status(ctx context.Context, in *agentapi.StatusRequest) (*agentapi.StatusResponse, error) {
+	d, err := s.deployer()
+	if err != nil {
+		return nil, err
+	}
+	answer, err := s.record(ctx, in.GetRequestId(), d.Deployer.Status)
+	if err != nil {
+		return nil, err
+	}
+	return &agentapi.StatusResponse{Answer: answer}, nil
+}
+
+func (s *Service) Fence(ctx context.Context, in *agentapi.FenceRequest) (*agentapi.FenceResponse, error) {
+	d, err := s.deployer()
+	if err != nil {
+		return nil, err
+	}
+	answer, err := s.record(ctx, in.GetRequestId(), d.Deployer.Fence)
+	if err != nil {
+		return nil, err
+	}
+	return &agentapi.FenceResponse{Answer: answer}, nil
+}
+
+func (s *Service) Acknowledge(ctx context.Context, in *agentapi.AcknowledgeRequest) (*agentapi.AcknowledgeResponse, error) {
+	d, err := s.deployer()
+	if err != nil {
+		return nil, err
+	}
+	answer, err := s.record(ctx, in.GetRequestId(), d.Deployer.Acknowledge)
+	if err != nil {
+		return nil, err
+	}
+	return &agentapi.AcknowledgeResponse{Answer: answer}, nil
+}
+
+// record answers a call about one request with Dill's record or its refusal. A
+// failure that is not Dill's answer is returned as a failed call.
+func (s *Service) record(ctx context.Context, id string, call func(context.Context, string) (host.Result, error)) (*agentapi.RecordAnswer, error) {
+	ctx, cancel := context.WithTimeout(ctx, deployReadTimeout)
+	defer cancel()
+	result, err := call(ctx, id)
+	if err != nil {
+		refusal, callErr := refusalOf(ctx, err)
+		if callErr != nil {
+			return nil, callErr
+		}
+		return &agentapi.RecordAnswer{Answer: &agentapi.RecordAnswer_Refusal{Refusal: refusal}}, nil
+	}
+	return &agentapi.RecordAnswer{Answer: &agentapi.RecordAnswer_Result{Result: resultMessage(result)}}, nil
+}
+
+// refusalOf turns what Dill returned into a Refusal. An error that is not
+// Dill's, or a context that ended, is a failed call instead, never a refusal:
+// the caller must not read it as an answer.
+func refusalOf(ctx context.Context, err error) (*agentapi.Refusal, error) {
+	var refusal *host.Error
+	if !errors.As(err, &refusal) {
+		if ctx.Err() != nil {
+			return nil, ctxError(ctx)
+		}
+		return nil, agentapi.NewError(agentapi.ReasonInternal, "the agent could not complete this")
+	}
+	out := &agentapi.Refusal{Reason: string(refusal.Reason), Detail: refusal.Detail, BlockingRequestId: refusal.BlockingRequestID}
+	for _, secret := range refusal.Secrets {
+		out.Secrets = append(out.Secrets, secretStateMessage(secret))
+	}
+	for _, d := range refusal.Diagnostics {
+		out.Diagnostics = append(out.Diagnostics, &agentapi.Diagnostic{File: d.File, Line: uint32(max(d.Line, 0)), Column: uint32(max(d.Column, 0)), Message: d.Message})
+	}
+	return out, nil
+}
+
+func ctxError(ctx context.Context) error {
+	if errors.Is(ctx.Err(), context.DeadlineExceeded) {
+		return agentapi.NewError(agentapi.ReasonEngineUnavailable, "the agent did not finish in time")
+	}
+	return agentapi.NewError(agentapi.ReasonInternal, "the call was cancelled")
+}
+
+// stopping refuses what would start new work while the agent drains.
+func (s *Service) stopping() error {
+	s.deploying.mu.Lock()
+	defer s.deploying.mu.Unlock()
+	if s.deploying.draining {
+		return agentapi.NewError(agentapi.ReasonBusy, "the agent is stopping")
+	}
+	return nil
+}
+
+// Shutdown is what the agent does on SIGTERM. It stops taking uploads, plans and
+// applies, cancels the running applies, so that Dill sees the step in flight
+// through and starts no new one, and waits for them, but no longer than wait.
+// One still running then is left as Dill records it, which is unknown. Status,
+// Cancel, ListSnapshots and Describe keep answering, so Brine can read what
+// happened. It returns whether every operation ended.
+func (s *Service) Shutdown(wait time.Duration) bool {
+	s.deploying.mu.Lock()
+	s.deploying.draining = true
+	running := make([]*operation, 0, len(s.deploying.running))
+	for _, op := range s.deploying.running {
+		running = append(running, op)
+	}
+	s.deploying.mu.Unlock()
+	for _, op := range running {
+		op.cancel()
+	}
+	limit := time.After(wait)
+	for _, op := range running {
+		select {
+		case <-op.done:
+		case <-limit:
+			return false
+		}
+	}
+	return true
+}

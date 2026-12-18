@@ -40,6 +40,17 @@ func TestEveryCallDeclaresItsAccess(t *testing.T) {
 func TestReadOnlyAgentRefusesEveryChange(t *testing.T) {
 	changes := map[string]bool{
 		HostService_ChangeContainerState_FullMethodName: true,
+		HostService_UploadProject_FullMethodName:        true,
+		HostService_Plan_FullMethodName:                 true,
+		HostService_RemoveSnapshot_FullMethodName:       true,
+		HostService_Cancel_FullMethodName:               true,
+		HostService_Apply_FullMethodName:                true,
+		HostService_Fence_FullMethodName:                true,
+		HostService_Acknowledge_FullMethodName:          true,
+		HostService_SecretRequirements_FullMethodName:   true,
+		HostService_SecretStatus_FullMethodName:         true,
+		HostService_WriteSecret_FullMethodName:          true,
+		HostService_RemoveSecret_FullMethodName:         true,
 		HostService_PullImage_FullMethodName:            true,
 		HostService_RemoveImage_FullMethodName:          true,
 	}

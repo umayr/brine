@@ -59,6 +59,38 @@ needs no new command.
   engine that runs containers without cgroups reports no container stats.
 - Podman's Docker-compatible API calls its default `podman` network `bridge`.
 
+## What the agent deploys
+
+An agent with deploy access opens Dill's `host` package for its engine and
+offers deploying. It keeps trying while the engine doesn't answer, and stays
+connected meanwhile, so Brine shows the host as read-only until it works.
+
+- `--deploy-dir` (default: `deploy` inside `--state-dir`) holds Dill's state,
+  secret files, Pkl's cache and the uploaded projects. **Mount it at the same
+  path inside the agent's container and on the host**, so a relative bind mount in
+  a project means the same thing to the engine. `--pkl` names the Pkl program
+  (the image has one).
+- A project is uploaded as a snapshot, unpacked into a folder only root can
+  read. Links in it must be relative and stay inside it. Snapshots can hold
+  credentials. The one a stack's last deploy used, and those of running requests,
+  are kept; nothing is removed unless an operator removes it.
+- Planning needs deploy access, because Pkl can read files and the network on the
+  host. Closing a deploy's connection never stops it: cancel it, or read its
+  status by its request ID.
+- On SIGTERM the agent stops taking uploads, plans and deploys, cancels the
+  deploys that are running, so that Dill sees the step in flight through and
+  starts no new one, and waits for them for up to `--shutdown-wait` (3 minutes by
+  default) before it exits. It keeps answering status, cancel, snapshot and
+  describe calls meanwhile, so Brine can read how they ended. A deploy still
+  running at the bound is left as Dill records it, which is unknown. A second
+  signal exits at once. **The engine's stop timeout must be longer than
+  `--shutdown-wait`**: Docker sends SIGKILL after 10 seconds unless told
+  otherwise, so run the agent with, for example, `--stop-timeout 200` (or
+  `stop_grace_period: 200s` in Compose, `TimeoutStopSec=` under systemd).
+- Dill's refusals and outcomes reach Brine unchanged. An unknown outcome is not a
+  failure, and the stack stays blocked until someone has inspected the host and
+  acknowledged it.
+
 ## Behind a proxy
 
 The agent and Brine check each other's keys inside the connection, so a

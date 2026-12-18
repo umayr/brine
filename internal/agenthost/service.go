@@ -63,12 +63,15 @@ type Service struct {
 	Kind   agentapi.EngineKind
 	// Self is the ID of the agent's own container, or "" if unknown.
 	Self string
+	// Logf, if set, is told of what the agent decides that an operator should know.
+	Logf func(format string, args ...any)
 	// memoryTotal is the engine's last answer for its host's memory.
 	memoryTotal atomic.Int64
 
 	logStreams, metricStreams, pulls counter
 	changing                         sync.Map // container ID while a change runs
 	metrics                          metricsHub
+	deploying                        deployState
 }
 
 // counter limits how many of one long call run at once.
@@ -126,6 +129,7 @@ func (s *Service) Describe(ctx context.Context, _ *agentapi.DescribeRequest) (*a
 	if id, err := s.engineID(ctx, details); err == nil && id != "" {
 		out.Engine = &agentapi.EngineInfo{Kind: s.Kind, Version: details.Version, Id: id}
 	}
+	s.describeDeploy(ctx, out)
 	return out, nil
 }
 
