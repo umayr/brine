@@ -49,7 +49,26 @@ type preparedUp struct {
 	engineID string
 }
 
+// evaluated is a request whose recipe has been evaluated and checked.
+type evaluated struct {
+	request       Request
+	cfg           *config.DillConfig
+	stack         string
+	values        []string // what must not leave in text
+	declaresFiles bool
+}
+
 func (h *Host) prepareUp(ctx context.Context, request Request) (*preparedUp, error) {
+	ev, err := h.evaluate(ctx, request)
+	if err != nil {
+		return nil, err
+	}
+	return h.dryRun(ctx, ev)
+}
+
+// evaluate checks a request, evaluates its recipe and validates the result.
+// It reads no secret file and does not touch the engine.
+func (h *Host) evaluate(ctx context.Context, request Request) (*evaluated, error) {
 	if err := checkUp(request); err != nil {
 		return nil, err
 	}
@@ -94,9 +113,56 @@ func (h *Host) prepareUp(ctx context.Context, request Request) (*preparedUp, err
 	if err := config.ValidateSecrets(cfg); err != nil {
 		return nil, &Error{Reason: ReasonInvalidConfig, Detail: config.ErrSecretUnavailable.Error()}
 	}
-	files, err := h.secrets.Resolve(stack, cfg)
+	return &evaluated{request: request, cfg: cfg, stack: stack, values: values, declaresFiles: declaresFiles}, nil
+}
+
+// secretFiles resolves the files the recipe mounts. Apply calls it only with
+// the stack's secrets lock held.
+func (h *Host) secretFiles(ctx context.Context, ev *evaluated) (config.SecretFiles, error) {
+	files, err := h.secrets.Resolve(ev.stack, ev.cfg)
 	if err != nil {
-		return nil, h.unavailableFiles(ctx, stack, cfg)
+		return files, h.unavailableFiles(ctx, ev.stack, ev.cfg)
+	}
+	return files, nil
+}
+
+// opener opens the engine of a deployment, checks it and remembers it.
+func (h *Host) opener(ev *evaluated, files config.SecretFiles, engine *orchestrator.Engine, engineID *string) func(context.Context, *core.Config) (core.DeployEngine, error) {
+	return func(ctx context.Context, _ *core.Config) (core.DeployEngine, error) {
+		opened, err := h.connect(ctx)
+		if err != nil {
+			return nil, err
+		}
+		check := func() error {
+			var err error
+			if *engineID, err = h.identify(ctx, opened); err != nil {
+				return err
+			}
+			if len(files.Mounts) > 0 {
+				if err := orchestrator.CheckSecretFilesSupported(ctx, opened); err != nil {
+					return err
+				}
+			}
+			if ev.declaresFiles {
+				return orchestrator.RejectBrokerStack(ctx, opened, ev.stack)
+			}
+			return nil
+		}
+		if err := check(); err != nil {
+			opened.Close()
+			return nil, err
+		}
+		*engine = opened
+		return opened, nil
+	}
+}
+
+// dryRun plans an evaluated request and changes nothing.
+func (h *Host) dryRun(ctx context.Context, ev *evaluated) (*preparedUp, error) {
+	request, cfg, stack, values := ev.request, ev.cfg, ev.stack, ev.values
+	files, err := h.secretFiles(ctx, ev)
+	if err != nil {
+		return nil, err
 	}
 	ctx = config.WithSecretFiles(ctx, files)
 
@@ -117,33 +183,7 @@ func (h *Host) prepareUp(ctx context.Context, request Request) (*preparedUp, err
 		AllowPrivileged: request.AllowPrivileged,
 		DryRun:          true,
 		// Deploy closes the engine it is given.
-		Open: func(ctx context.Context, _ *core.Config) (core.DeployEngine, error) {
-			opened, err := h.connect(ctx)
-			if err != nil {
-				return nil, err
-			}
-			check := func() error {
-				var err error
-				if engineID, err = h.identify(ctx, opened); err != nil {
-					return err
-				}
-				if len(files.Mounts) > 0 {
-					if err := orchestrator.CheckSecretFilesSupported(ctx, opened); err != nil {
-						return err
-					}
-				}
-				if declaresFiles {
-					return orchestrator.RejectBrokerStack(ctx, opened, stack)
-				}
-				return nil
-			}
-			if err := check(); err != nil {
-				opened.Close()
-				return nil, err
-			}
-			engine = opened
-			return opened, nil
-		},
+		Open: h.opener(ev, files, &engine, &engineID),
 		Planned: func(p *core.Plan) {
 			computed = p
 			found, foundErr = observe(ctx, engine, cfg, stack, request, p)
@@ -159,6 +199,16 @@ func (h *Host) prepareUp(ctx context.Context, request Request) (*preparedUp, err
 		return nil, &Error{Reason: ReasonInternal}
 	}
 
+	result, err := h.review(ev, files, engineID, computed, found)
+	if err != nil {
+		return nil, err
+	}
+	return &preparedUp{plan: result, engineID: engineID}, nil
+}
+
+// review is the plan of what was found, with its digest.
+func (h *Host) review(ev *evaluated, files config.SecretFiles, engineID string, computed *plan.Plan, found observed) (Plan, error) {
+	request, cfg, stack := ev.request, ev.cfg, ev.stack
 	result := Plan{Stack: stack, Action: Up, Changes: changes(cfg, stack, computed, found), Hooks: []Hook{}}
 	for _, hook := range computed.Hooks {
 		result.Hooks = append(result.Hooks, Hook{Phase: hook.Phase, Job: hook.Job, Services: hook.Services, Manual: hook.Manual})
@@ -178,10 +228,10 @@ func (h *Host) prepareUp(ctx context.Context, request Request) (*preparedUp, err
 		Changes []Change
 	}{request, stack, engineID, marshal(cfg), files.Mounts, computed, found.live, result.Changes[:len(result.Changes)-len(found.kept)]})
 	if review == nil {
-		return nil, &Error{Reason: ReasonInternal}
+		return Plan{}, &Error{Reason: ReasonInternal}
 	}
 	result.Digest = h.state.Sign(review)
-	return &preparedUp{plan: result, engineID: engineID}, nil
+	return result, nil
 }
 
 // checkUp refuses fields that up does not have.

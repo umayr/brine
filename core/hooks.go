@@ -200,7 +200,7 @@ func (r *jobRun) requireSuccess(ctx context.Context, n string, j *config.Job) er
 		return err
 	}
 	if !exists {
-		return fmt.Errorf("manual job %q: image %s is not present, so its current revision cannot be checked: run `dill job %s` first", n, j.Image, n)
+		return &manualJobError{fmt.Sprintf("manual job %q: image %s is not present, so its current revision cannot be checked: run `dill job %s` first", n, j.Image, n)}
 	}
 	revision, err := r.revision(ctx, j)
 	if err != nil {
@@ -217,8 +217,17 @@ func (r *jobRun) requireSuccess(ctx context.Context, n string, j *config.Job) er
 	if last.outcome == jobCreated || last.outcome == jobUnknown {
 		hint += " --retry"
 	}
-	return fmt.Errorf("manual job %q has no successful run of its current revision (last: %s, container %s): run `%s` first", n, last.outcome, jobContainerName(r.stack, n), hint)
+	return &manualJobError{fmt.Sprintf("manual job %q has no successful run of its current revision (last: %s, container %s): run `%s` first", n, last.outcome, jobContainerName(r.stack, n), hint)}
 }
+
+// ErrManualJobRequired is matched by the error of a deployment refused because
+// a manual job it needs has not succeeded.
+var ErrManualJobRequired = errors.New("manual job has not succeeded")
+
+type manualJobError struct{ text string }
+
+func (e *manualJobError) Error() string        { return e.text }
+func (e *manualJobError) Is(target error) bool { return target == ErrManualJobRequired }
 
 func (r *jobRun) execute(ctx context.Context, n string, j *config.Job) error {
 	e, err := r.jobEngine()
