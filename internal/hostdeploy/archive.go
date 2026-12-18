@@ -1,0 +1,180 @@
+package hostdeploy
+
+import (
+	"archive/tar"
+	"errors"
+	"fmt"
+	"io"
+	"io/fs"
+	"os"
+	"path"
+	"path/filepath"
+	"sort"
+	"strings"
+)
+
+// tempFile is a read-only view of an archive that is removed when closed.
+type tempFile struct{ *os.File }
+
+func (t tempFile) Close() error {
+	err := t.File.Close()
+	if rerr := os.Remove(t.File.Name()); err == nil {
+		err = rerr
+	}
+	return err
+}
+
+func finish(f *os.File, tw *tar.Writer) (io.ReadCloser, error) {
+	if err := tw.Close(); err != nil {
+		f.Close()
+		os.Remove(f.Name())
+		return nil, err
+	}
+	if _, err := f.Seek(0, io.SeekStart); err != nil {
+		f.Close()
+		os.Remove(f.Name())
+		return nil, err
+	}
+	return tempFile{f}, nil
+}
+
+// beforeOpen runs between looking at a file and opening it; tests use it to
+// swap the file for a link.
+var beforeOpen func(path string)
+
+// ArchiveDir packs a folder of a checkout as the agent expects. The folder is
+// reached one component at a time and none may be a link, then everything is
+// read through a root that cannot leave it, so a committed link or a file
+// swapped for one never makes Brine pack anything from outside the folder. A
+// top-level .git folder is left out. Links are packed as links, and the agent
+// refuses one that points outside the project. Anything that is not a file,
+// folder or link is refused.
+func ArchiveDir(repo, folder string) (io.ReadCloser, error) {
+	base, err := os.OpenRoot(repo)
+	if err != nil {
+		return nil, err
+	}
+	defer base.Close()
+	dir := ""
+	for _, part := range strings.Split(filepath.ToSlash(folder), "/") {
+		if part == "" || part == "." {
+			continue
+		}
+		if part == ".." {
+			return nil, errors.New("the folder leaves the repository")
+		}
+		dir = path.Join(dir, part)
+		info, err := base.Lstat(dir)
+		if err != nil {
+			return nil, err
+		}
+		if info.Mode()&fs.ModeSymlink != 0 {
+			return nil, fmt.Errorf("the folder %q goes through a link, which is not followed", dir)
+		}
+		if !info.IsDir() {
+			return nil, fmt.Errorf("the folder %q is not a folder", dir)
+		}
+	}
+	root := base
+	if dir != "" {
+		if root, err = base.OpenRoot(dir); err != nil {
+			return nil, err
+		}
+		defer root.Close()
+	}
+	f, err := os.CreateTemp("", "brine-project-*.tar")
+	if err != nil {
+		return nil, err
+	}
+	tw := tar.NewWriter(f)
+	err = fs.WalkDir(root.FS(), ".", func(p string, d fs.DirEntry, err error) error {
+		if err != nil {
+			return err
+		}
+		if p == "." {
+			return nil
+		}
+		if p == ".git" {
+			return fs.SkipDir
+		}
+		info, err := root.Lstat(p)
+		if err != nil {
+			return err
+		}
+		link := ""
+		switch {
+		case info.Mode()&fs.ModeSymlink != 0:
+			if link, err = root.Readlink(p); err != nil {
+				return err
+			}
+		case !info.Mode().IsRegular() && !info.IsDir():
+			return fmt.Errorf("%s is not a file, folder or link", p)
+		}
+		h, err := tar.FileInfoHeader(info, link)
+		if err != nil {
+			return err
+		}
+		h.Name = p
+		if info.IsDir() {
+			h.Name += "/"
+		}
+		h.Uid, h.Gid, h.Uname, h.Gname = 0, 0, "", ""
+		if err := tw.WriteHeader(h); err != nil {
+			return err
+		}
+		if info.Mode().IsRegular() {
+			if beforeOpen != nil {
+				beforeOpen(p)
+			}
+			src, err := root.Open(p)
+			if err != nil {
+				return err
+			}
+			defer src.Close()
+			// The file opened is the file that was looked at.
+			opened, err := src.Stat()
+			if err != nil {
+				return err
+			}
+			if !opened.Mode().IsRegular() || !os.SameFile(info, opened) {
+				return fmt.Errorf("%s changed while it was packed", p)
+			}
+			if _, err := io.Copy(tw, io.LimitReader(src, info.Size())); err != nil {
+				return err
+			}
+		}
+		return nil
+	})
+	if err != nil {
+		f.Close()
+		os.Remove(f.Name())
+		return nil, err
+	}
+	return finish(f, tw)
+}
+
+// ArchiveFiles packs named files of a workspace, which are all at its root.
+func ArchiveFiles(names []string, read func(name string) (string, error)) (io.ReadCloser, error) {
+	f, err := os.CreateTemp("", "brine-project-*.tar")
+	if err != nil {
+		return nil, err
+	}
+	tw := tar.NewWriter(f)
+	names = append([]string(nil), names...)
+	sort.Strings(names)
+	for _, name := range names {
+		content, err := read(name)
+		if err == nil {
+			err = tw.WriteHeader(&tar.Header{Name: name, Mode: 0o644, Size: int64(len(content)), Typeflag: tar.TypeReg})
+		}
+		if err == nil {
+			_, err = io.WriteString(tw, content)
+		}
+		if err != nil {
+			f.Close()
+			os.Remove(f.Name())
+			return nil, err
+		}
+	}
+	return finish(f, tw)
+}

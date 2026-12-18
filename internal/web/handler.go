@@ -1,6 +1,7 @@
 package web
 
 import (
+	"github.com/umayr/brine/internal/hostdeploy"
 	"io/fs"
 	"os"
 	"sync"
@@ -52,6 +53,7 @@ type Handler struct {
 	brokerTargets     brokerTargetOpener
 	brokerObserver    brokerapp.ExecutionObserver
 	audit             *audit.Store
+	hostDeploy        *hostdeploy.Service
 
 	mu sync.RWMutex
 	ts *templateSet // cached template set (nil in dev mode)

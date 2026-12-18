@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"regexp"
 	"sync"
 	"time"
 
@@ -472,6 +473,39 @@ func (s *FSStore) SetEntrypoint(name, filename string) error {
 	return s.writeMeta(stack)
 }
 
+// ValidHostID reports whether id can name a paired host in stack metadata.
+func ValidHostID(id string) bool { return hostIDPattern.MatchString(id) }
+
+var hostIDPattern = regexp.MustCompile(`^[A-Za-z0-9_-]{1,64}$`)
+
+// SetHost sets the paired host a stack deploys to, or "" for this machine.
+func (s *FSStore) SetHost(name, host string) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if err := ValidateStackName(name); err != nil {
+		return err
+	}
+	if host != "" && !ValidHostID(host) {
+		return fmt.Errorf("invalid host id")
+	}
+	stack, err := s.readMeta(name)
+	if err != nil {
+		return fmt.Errorf("stack %q not found", name)
+	}
+	if stack.protectsRemoteGit() {
+		return ErrRemoteGit
+	}
+	if stack.Host == host {
+		return nil
+	}
+	if host != "" && stack.Git != nil && stack.Git.AutoDeploy {
+		return ErrHostAutomation
+	}
+	stack.Host = host
+	stack.UpdatedAt = time.Now()
+	return s.writeMeta(stack)
+}
+
 // CreateFromGit registers a new git-backed stack. The repo must already
 // be cloned at {stackDir}/repo/ by the caller.
 func (s *FSStore) CreateFromGit(name string, src *GitSource, entrypoint string) (*Stack, error) {
@@ -575,6 +609,9 @@ func (s *FSStore) UpdateGitSource(name string, src *GitSource) error {
 	}
 	if stack.protectsRemoteGit() {
 		return ErrRemoteGit
+	}
+	if src.AutoDeploy && stack.Host != "" {
+		return ErrHostAutomation
 	}
 	fd, err := s.workspaceFD(name, src)
 	if err != nil {

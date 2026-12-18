@@ -1,0 +1,26 @@
+{{/* ui/host-record: one deploy request to a host, as hostRecordView. */ -}}
+{{define "ui/host-record"}}<section class="stack-host-record ui-panel" data-host-record id="host-record-{{.RequestID}}"
+  {{if .Poll}}hx-get="/web/stacks/{{.Stack}}/host/status?request={{.RequestID}}" hx-trigger="every 3s" hx-swap="outerHTML" hx-sync="this:drop"{{end}}>
+  <div class="stack-plan-head">
+    {{template "ui/badge" (dict "Tone" .Tone "Label" .Label)}}
+    <span class="ui-cell-sub stack-mono" title="Request ID">{{printf "%.8s" .RequestID}}</span>
+    <span class="ui-cell-sub">{{.HostName}}</span>
+    <span class="ui-grow"></span>
+    <span class="ui-cell-sub"><span class="relative-time"><time data-relative datetime="{{.CreatedAt.Format "2006-01-02T15:04:05Z07:00"}}">{{.CreatedAt.UTC.Format "2006-01-02 15:04:05 UTC"}}</time><span class="exact-time" hidden>{{.CreatedAt.UTC.Format "2006-01-02 15:04:05 UTC"}}</span></span></span>
+  </div>
+  {{if .Unavailable}}<p class="ui-notice ui-notice-warning" role="status">Status unavailable just now: {{.Unavailable}} What is shown is the last answer Brine saved.</p>{{end}}
+  {{if .Cancelling}}<p class="ui-notice ui-notice-info" role="status">Cancel was requested. The host may still be running; this page keeps reading its record.</p>{{end}}
+  {{if .Reason}}<p class="stack-help">Reason reported: <span class="stack-mono">{{.Reason}}</span></p>{{end}}
+  {{if .Note}}<p class="stack-help">{{.Note}}</p>{{end}}
+  {{if .TakeOver}}<p class="stack-help">Taken over from outside Brine.</p>{{end}}
+  {{if .Acknowledged}}<p class="stack-help">Acknowledged: someone inspected the host. The outcome stays unknown.</p>{{end}}
+  {{if .Resources}}<table class="ui-table ui-table-sm"><thead><tr><th>Resource</th><th>Action</th><th>State</th></tr></thead><tbody>
+    {{range .Resources}}<tr><td>{{.Kind}} {{.Name}}</td><td>{{.Verb}}</td><td>{{.State}}{{if .Reason}} · <span class="stack-mono">{{.Reason}}</span>{{end}}{{if .Detail}}<div class="stack-help stack-break">{{.Detail}}</div>{{end}}</td></tr>{{end}}
+  </tbody></table>{{end}}
+  <div class="ui-actions">
+    {{if .CanCancel}}<button type="button" class="ui-button ui-button-outline ui-button-sm" hx-post="/web/stacks/{{.Stack}}/host/cancel" hx-vals='{"request":"{{.RequestID}}"}' hx-target="closest [data-host-record]" hx-swap="outerHTML">Cancel</button>{{end}}
+    {{if .CanFence}}<button type="button" class="ui-button ui-button-outline ui-button-sm" hx-post="/web/stacks/{{.Stack}}/host/fence" hx-vals='{"request":"{{.RequestID}}"}' hx-target="closest [data-host-record]" hx-swap="outerHTML" hx-confirm="Make the host refuse this request ID from now on? Do this only if the host has no record of it. If it was already running, nothing changes.">It never arrived</button>{{end}}
+    {{if .CanAcknowledge}}<button type="button" class="ui-button ui-button-primary ui-button-sm" hx-post="/web/stacks/{{.Stack}}/host/acknowledge" hx-vals='{"request":"{{.RequestID}}"}' hx-target="closest [data-host-record]" hx-swap="outerHTML" hx-confirm="Confirm that you inspected {{.HostName}} and its engine. The outcome stays unknown; the stack can be deployed again.">I inspected the host</button>{{end}}
+    <button type="button" class="ui-button ui-button-ghost ui-button-sm" hx-get="/web/stacks/{{.Stack}}/host/status?request={{.RequestID}}" hx-target="closest [data-host-record]" hx-swap="outerHTML">Read status again</button>
+  </div>
+</section>{{end}}

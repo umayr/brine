@@ -91,6 +91,50 @@ connected meanwhile, so Brine shows the host as read-only until it works.
   failure, and the stack stays blocked until someone has inspected the host and
   acknowledged it.
 
+## Deploy a stack to a host
+
+Open the stack, then **Details → Target**, and choose the host. A stack has a
+**Source** (Workspace or Git) and, separately, a **Target** (this machine or a
+host). Brine moves nothing when you change it, and refuses to change it while
+the stack has containers on its current target, while Git auto-deploy is on, or
+while an earlier request is unresolved. The host must have deploy access.
+
+- **Plan** uploads the project (the workspace's `.pkl` files, or the Git folder
+  without `.git`) and asks the host's Dill for a plan. The review names the host
+  and engine, lists what will change, and nothing has changed yet. Brine reads
+  the Git folder through a root that cannot leave it and refuses a folder that
+  goes through a link. A link inside the project is sent as a link, and the
+  agent refuses one that leaves the project; Brine never reads through it.
+- **Apply** sends the reviewed request once. Brine saves the request, with the
+  plan and a digest of the variables but no value, before it sends it, and never
+  sends it again. Output is live. If the page loses its connection, the request
+  keeps running on the host and the page reads Dill's own record of it.
+  **Cancel** asks Dill to cancel; it may still be running, and the page keeps
+  reading its record. Variable values are read again at Apply: if they changed
+  since the review, nothing is sent and you review again.
+- **Unknown** means Dill cannot tell what happened on the engine. The stack is
+  blocked until someone inspects the host and chooses **I inspected the host**;
+  the outcome stays unknown. A request that was sent and that the host has no
+  record of can be fenced (**It never arrived**), so the host refuses it forever.
+- A stack that is already on the host but was not deployed by Brine is named in
+  the review, with what will change, and needs a confirmation. Stacks whose
+  containers use Dill's secret broker are not taken over.
+- Managed secret files for the stack are written to the host before Plan and
+  again before Apply, as they are locally, because Dill reads them while it
+  plans. A stack that uses secrets must name itself in its source (`name`
+  equal to the stack name), as Brine's own stacks do. Values go only to the
+  host; a file that is there but was not written by Dill is refused by name, and
+  a write refused because the stack is busy is retried briefly.
+- Only the owner, in a browser session, can plan, apply, cancel, acknowledge or
+  change the target. Members and API tokens cannot.
+- Start, stop, restart and down on a host, Git auto-deploy, webhooks and
+  schedules for host stacks come later. They are refused, with a reason, and
+  never run on this machine instead.
+
+Requests are kept in `<data-dir>/host-deploys/<stack>/`, which Brine's
+snapshots include and the restore drill reads. Unresolved requests stay
+unresolved after a restore: inspect the host, never resend.
+
 ## Behind a proxy
 
 The agent and Brine check each other's keys inside the connection, so a

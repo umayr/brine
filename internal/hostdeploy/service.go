@@ -1,0 +1,673 @@
+package hostdeploy
+
+import (
+	"context"
+	"crypto/hmac"
+	"crypto/sha256"
+	"errors"
+	"io"
+	"strings"
+	"sync"
+	"time"
+
+	"google.golang.org/protobuf/encoding/protojson"
+	"google.golang.org/protobuf/proto"
+	"google.golang.org/protobuf/types/known/durationpb"
+
+	"github.com/umayr/brine/internal/agentapi"
+	"github.com/umayr/brine/internal/secretfiles"
+)
+
+// DeployAPI is the only host.Info API version Brine has been tested with.
+const DeployAPI = "dill.host/1"
+
+const (
+	chunkSize = 256 << 10
+	// readBound limits how long Brine reads one Apply stream. The operation
+	// itself is bounded by Dill; when the bound passes, Status tells the rest.
+	readBound = 2 * time.Hour
+)
+
+// Errors that the pages show in their own words.
+var (
+	ErrNotDeployable = errors.New("this host cannot deploy right now")
+	ErrEngineChanged = errors.New("the host's engine is not the one that was reviewed")
+	ErrVariables     = errors.New("the variables changed since the review")
+	ErrNeedsTakeOver = errors.New("this stack was not deployed by Brine; confirm taking it over")
+	ErrTakeOverLabel = errors.New("the running containers use Dill's secret broker or secret-enabled labels; taking them over is not supported")
+	ErrNotReviewed   = errors.New("the request was already sent or no longer exists")
+)
+
+// BlockedError says an earlier request on the stack is unresolved.
+type BlockedError struct{ Record *Record }
+
+func (e *BlockedError) Error() string {
+	return "an earlier deploy request (" + e.Record.RequestID + ") is not resolved"
+}
+
+// Refused is Dill's refusal, as a value.
+type Refused struct{ Refusal *agentapi.Refusal }
+
+func (e *Refused) Error() string {
+	if e.Refusal.GetReason() == "" {
+		return "the host refused the request"
+	}
+	return "the host refused the request: " + e.Refusal.GetReason()
+}
+
+// Directory reaches paired hosts.
+type Directory interface {
+	Client(id string) (agentapi.HostServiceClient, error)
+}
+
+// Service runs deploys. One Brine process owns it.
+type Service struct {
+	Dir     Directory
+	Store   *Store
+	Secrets *secretfiles.Manager
+	// Variables are read again at Apply, never stored.
+
+	mu    sync.Mutex
+	locks map[string]*sync.Mutex
+	runs  map[string]*Run
+}
+
+// New returns a Service.
+func New(dir Directory, st *Store, secrets *secretfiles.Manager) *Service {
+	return &Service{Dir: dir, Store: st, Secrets: secrets, locks: map[string]*sync.Mutex{}, runs: map[string]*Run{}}
+}
+
+func (s *Service) lock(stack string) func() {
+	s.mu.Lock()
+	l := s.locks[stack]
+	if l == nil {
+		l = &sync.Mutex{}
+		s.locks[stack] = l
+	}
+	s.mu.Unlock()
+	l.Lock()
+	return l.Unlock
+}
+
+// Source is the project to deploy.
+type Source struct {
+	Kind     string // "workspace" or "git"
+	Revision string
+	// Archive returns the tar of the project. It is called once.
+	Archive func() (io.ReadCloser, error)
+}
+
+// PlanInput is what a review is made from.
+type PlanInput struct {
+	Stack      string
+	Host       string
+	Actor      string
+	Entrypoint string
+	Variables  map[string]string
+	Source     Source
+	Timeout    time.Duration
+}
+
+// Describe reports what the host can deploy, or why it cannot.
+func (s *Service) describe(ctx context.Context, host string) (agentapi.HostServiceClient, *agentapi.DescribeResponse, error) {
+	c, err := s.Dir.Client(host)
+	if err != nil {
+		return nil, nil, err
+	}
+	d, err := c.Describe(ctx, &agentapi.DescribeRequest{})
+	if err != nil {
+		return nil, nil, err
+	}
+	info := d.GetDeploy()
+	if info == nil || info.GetApi() != DeployAPI || d.GetEngine().GetId() == "" {
+		return nil, nil, ErrNotDeployable
+	}
+	// Dill at the pinned version does not list its actions and applies up only.
+	// A list, once Dill gives one, must contain up.
+	up := len(info.GetActions()) == 0
+	for _, a := range info.GetActions() {
+		up = up || a == "up"
+	}
+	if !up {
+		return nil, nil, ErrNotDeployable
+	}
+	return c, d, nil
+}
+
+func request(in *PlanInput, snapshot string) *agentapi.DeployRequest {
+	req := &agentapi.DeployRequest{
+		Action: agentapi.DeployAction_DEPLOY_ACTION_UP,
+		Stack:  in.Stack,
+		Recipe: &agentapi.DeployRecipe{SnapshotId: snapshot, Entrypoint: in.Entrypoint},
+	}
+	if in.Timeout > 0 {
+		req.Timeout = durationpb.New(in.Timeout)
+	}
+	return req
+}
+
+// Plan uploads the project and asks the host for a plan, which becomes a
+// reviewed record. It never changes the stack.
+func (s *Service) Plan(ctx context.Context, in PlanInput) (*Record, error) {
+	unlock := s.lock(in.Stack)
+	defer unlock()
+	blocking, err := s.Store.Unresolved(in.Stack)
+	if err != nil {
+		return nil, err
+	}
+	if blocking != nil {
+		return nil, &BlockedError{blocking}
+	}
+	if s.Secrets != nil {
+		if protected, err := s.Secrets.IsProtected(in.Stack); err != nil {
+			return nil, err
+		} else if protected {
+			return nil, ErrBroker
+		}
+	}
+	client, desc, err := s.describe(ctx, in.Host)
+	if err != nil {
+		return nil, err
+	}
+	engine := desc.GetEngine().GetId()
+	upload, err := s.upload(ctx, client, in)
+	if err != nil {
+		return nil, err
+	}
+	req := request(&in, upload.GetSnapshotId())
+	withVars := proto.Clone(req).(*agentapi.DeployRequest)
+	withVars.Recipe.Variables = in.Variables
+	// Dill reads the secret files while it plans, so they are written first, as
+	// they are for a local plan.
+	if _, err := s.writeSecrets(ctx, client, desc, in.Stack, in.Host, withVars.Recipe); err != nil {
+		return nil, err
+	}
+	answer, err := client.Plan(ctx, &agentapi.PlanRequest{Request: withVars})
+	if err != nil {
+		return nil, err
+	}
+	if ref := answer.GetRefusal(); ref != nil || answer.GetPlan() == nil {
+		return nil, &Refused{ref}
+	}
+	plan := answer.GetPlan()
+	takeOver, err := s.takeOver(ctx, client, in, plan)
+	if err != nil {
+		return nil, err
+	}
+	id, err := NewRequestID()
+	if err != nil {
+		return nil, err
+	}
+	digest, err := s.Store.Digest(in.Variables)
+	if err != nil {
+		return nil, err
+	}
+	reqJSON, err := protojson.Marshal(req)
+	if err != nil {
+		return nil, err
+	}
+	planJSON, err := protojson.Marshal(plan)
+	if err != nil {
+		return nil, err
+	}
+	rec := &Record{
+		RequestID: id, Stack: in.Stack, Host: in.Host, EngineID: engine,
+		CreatedAt: time.Now().UTC(), Actor: in.Actor,
+		Source: in.Source.Kind, Revision: in.Source.Revision,
+		SnapshotID: upload.GetSnapshotId(), ArchiveDigest: upload.GetDigest(),
+		Request: reqJSON, VariablesDigest: digest, Plan: planJSON,
+		TakeOver: takeOver, State: StateReviewed,
+	}
+	// An older review that was never sent is replaced by this one.
+	old, err := s.Store.List(in.Stack)
+	if err != nil {
+		return nil, err
+	}
+	if err := s.Store.Save(rec); err != nil {
+		return nil, err
+	}
+	for _, o := range old {
+		if o.State == StateReviewed {
+			_ = s.Store.Delete(o)
+		}
+	}
+	return rec, nil
+}
+
+func (s *Service) upload(ctx context.Context, c agentapi.HostServiceClient, in PlanInput) (*agentapi.UploadProjectResponse, error) {
+	archive, err := in.Source.Archive()
+	if err != nil {
+		return nil, err
+	}
+	defer archive.Close()
+	stream, err := c.UploadProject(ctx)
+	if err != nil {
+		return nil, err
+	}
+	if err := stream.Send(&agentapi.UploadProjectRequest{Part: &agentapi.UploadProjectRequest_Begin{Begin: &agentapi.UploadBegin{Stack: in.Stack}}}); err != nil {
+		return nil, uploadError(stream, err)
+	}
+	h := sha256.New()
+	buf := make([]byte, chunkSize)
+	for {
+		n, rerr := archive.Read(buf)
+		if n > 0 {
+			h.Write(buf[:n])
+			chunk := append([]byte(nil), buf[:n]...)
+			if err := stream.Send(&agentapi.UploadProjectRequest{Part: &agentapi.UploadProjectRequest_Chunk{Chunk: chunk}}); err != nil {
+				return nil, uploadError(stream, err)
+			}
+		}
+		if rerr == io.EOF {
+			break
+		}
+		if rerr != nil {
+			return nil, rerr
+		}
+	}
+	if err := stream.Send(&agentapi.UploadProjectRequest{Part: &agentapi.UploadProjectRequest_End{End: &agentapi.UploadEnd{Sha256: h.Sum(nil)}}}); err != nil {
+		return nil, uploadError(stream, err)
+	}
+	return stream.CloseAndRecv()
+}
+
+// uploadError prefers the agent's own answer to the bare end of the stream.
+func uploadError(stream agentapi.HostService_UploadProjectClient, sendErr error) error {
+	if _, err := stream.CloseAndRecv(); err != nil {
+		return err
+	}
+	return sendErr
+}
+
+// takeOver decides whether the host has this stack from outside Brine. A stack
+// is taken over only after an explicit review, and never when its containers
+// carry Dill's secret broker or secret-enabled labels.
+func (s *Service) takeOver(ctx context.Context, c agentapi.HostServiceClient, in PlanInput, plan *agentapi.DeployPlan) (bool, error) {
+	deployed, err := s.Store.Deployed(in.Stack, in.Host)
+	if err != nil {
+		return false, err
+	}
+	if deployed {
+		return false, nil
+	}
+	existing := false
+	for _, ch := range plan.GetChanges() {
+		switch ch.GetVerb() {
+		case "create", "pull", "run":
+		default:
+			existing = true
+		}
+	}
+	list, err := c.ListContainers(ctx, &agentapi.ListContainersRequest{})
+	if err != nil {
+		return false, err
+	}
+	for _, ct := range list.GetContainers() {
+		if ct.GetStack() != in.Stack {
+			continue
+		}
+		existing = true
+		for k := range ct.GetLabels() {
+			if k == "dill.secret-enabled" || strings.HasPrefix(k, "dill.broker") {
+				return false, ErrTakeOverLabel
+			}
+		}
+	}
+	return existing, nil
+}
+
+// Request rebuilds the request a record was reviewed with, adding the current
+// variables. It fails when they differ from the review.
+func (s *Service) Request(r *Record, vars map[string]string) (*agentapi.DeployRequest, error) {
+	digest, err := s.Store.Digest(vars)
+	if err != nil {
+		return nil, err
+	}
+	if !hmac.Equal([]byte(digest), []byte(r.VariablesDigest)) {
+		return nil, ErrVariables
+	}
+	var req agentapi.DeployRequest
+	if err := protojson.Unmarshal(r.Request, &req); err != nil {
+		return nil, ErrUnreadable
+	}
+	if req.Recipe == nil {
+		return nil, ErrUnreadable
+	}
+	req.Recipe.Variables = vars
+	return &req, nil
+}
+
+// PlanOf decodes the stored plan for display.
+func PlanOf(r *Record) (*agentapi.DeployPlan, error) {
+	var p agentapi.DeployPlan
+	if err := protojson.Unmarshal(r.Plan, &p); err != nil {
+		return nil, err
+	}
+	return &p, nil
+}
+
+// ResultOf decodes the last result Dill gave, or nil.
+func ResultOf(r *Record) *agentapi.DeployResult {
+	if len(r.Result) == 0 {
+		return nil
+	}
+	var res agentapi.DeployResult
+	if protojson.Unmarshal(r.Result, &res) != nil {
+		return nil
+	}
+	return &res
+}
+
+// keep saves what Dill answered. The caller holds the stack's lock and passes
+// the record as it is on disk, so nothing another call saved is lost. A final
+// outcome never goes back to running, and a success promotes the secret files
+// the request needed, however Brine learned of it.
+func (s *Service) keep(r *Record, res *agentapi.DeployResult) error {
+	if r.Final() && (res.GetOutcome() == OutcomeRunning || res.GetOutcome() == "") {
+		return nil
+	}
+	data, err := protojson.Marshal(res)
+	if err != nil {
+		return err
+	}
+	r.Result = data
+	r.Outcome = res.GetOutcome()
+	r.Reason = res.GetReason()
+	r.Acknowledged = res.GetAcknowledged()
+	if r.Outcome != "" {
+		r.State = StateRecorded
+	}
+	if err := s.Store.Save(r); err != nil {
+		return err
+	}
+	s.settleSecrets(r)
+	return nil
+}
+
+// Info is what the review page needs to start an apply.
+type ApplyInput struct {
+	Stack     string
+	RequestID string
+	Host      string // the stack's current host; never taken from the request
+	Actor     string
+	Variables map[string]string
+	TakeOver  bool // the operator confirmed taking over a stack Brine did not deploy
+}
+
+// Apply sends a reviewed request. It saves the record as sending, durably,
+// before the call and never sends the same ID again. The returned Run follows the
+// output; the outcome is saved when Dill answers.
+func (s *Service) Apply(ctx context.Context, in ApplyInput) (*Run, error) {
+	unlock := s.lock(in.Stack)
+	defer unlock()
+	rec, err := s.Store.Load(in.Stack, in.RequestID)
+	if err != nil {
+		return nil, err
+	}
+	if rec.State != StateReviewed {
+		return nil, ErrNotReviewed
+	}
+	if rec.Host != in.Host {
+		return nil, errors.New("the stack's host changed since the review")
+	}
+	blocking, err := s.Store.Unresolved(in.Stack)
+	if err != nil {
+		return nil, err
+	}
+	if blocking != nil {
+		return nil, &BlockedError{blocking}
+	}
+	if rec.TakeOver && !in.TakeOver {
+		return nil, ErrNeedsTakeOver
+	}
+	client, desc, err := s.describe(ctx, rec.Host)
+	if err != nil {
+		return nil, err
+	}
+	if desc.GetEngine().GetId() != rec.EngineID {
+		return nil, ErrEngineChanged
+	}
+	req, err := s.Request(rec, in.Variables)
+	if err != nil {
+		return nil, err
+	}
+	var plan agentapi.DeployPlan
+	if err := protojson.Unmarshal(rec.Plan, &plan); err != nil {
+		return nil, ErrUnreadable // nothing was sent
+	}
+	if err := s.prepareSecrets(ctx, client, desc, rec, req); err != nil {
+		return nil, err
+	}
+	// From here the request may reach the host whatever happens to this call.
+	rec.State = StateSending
+	rec.Actor = in.Actor
+	if err := s.Store.Save(rec); err != nil {
+		return nil, err
+	}
+	run := newRun(rec.Stack, rec.RequestID)
+	s.mu.Lock()
+	s.runs[rec.RequestID] = run
+	s.mu.Unlock()
+	// The operation does not end with the browser's connection.
+	callCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), readBound)
+	go func() {
+		defer cancel()
+		s.drive(callCtx, client, rec.Stack, rec.RequestID, plan.GetDigest(), req, run)
+		s.mu.Lock()
+		delete(s.runs, rec.RequestID)
+		s.mu.Unlock()
+	}()
+	return run, nil
+}
+
+func (s *Service) drive(ctx context.Context, c agentapi.HostServiceClient, stack, id, digest string, req *agentapi.DeployRequest, run *Run) {
+	defer run.finish()
+	stream, err := c.Apply(ctx, &agentapi.ApplyRequest{RequestId: id, Request: req, Digest: digest})
+	if err != nil {
+		run.setError(err)
+		return
+	}
+	// save applies Dill's answer to the record as it is now, under the lock.
+	save := func(f func(rec *Record) error) {
+		unlock := s.lock(stack)
+		defer unlock()
+		rec, err := s.Store.Load(stack, id)
+		if err == nil {
+			err = f(rec)
+		}
+		if err != nil {
+			run.setError(err)
+		}
+	}
+	for {
+		m, err := stream.Recv()
+		if err != nil {
+			if err != io.EOF {
+				run.setError(err)
+			}
+			return
+		}
+		switch {
+		case m.GetEvent() != nil:
+			run.add(m.GetEvent())
+		case m.GetResult() != nil:
+			save(func(rec *Record) error { return s.keep(rec, m.GetResult()) })
+			run.setResult(m.GetResult())
+			return
+		case m.GetRefusal() != nil:
+			ref := m.GetRefusal()
+			run.setRefusal(ref)
+			if ref.GetReason() == "request_id_reused" {
+				return // an earlier call with this ID exists; Status tells which
+			}
+			save(func(rec *Record) error {
+				if rec.Final() {
+					return nil
+				}
+				rec.State, rec.Outcome, rec.Reason = StateRecorded, OutcomeDeclined, ref.GetReason()
+				return s.Store.Save(rec)
+			})
+			return
+		}
+	}
+}
+
+// Refresh reads Dill's record of the request and saves it. found is false when
+// Dill has no record of the ID, which does not prove it never will.
+func (s *Service) Refresh(ctx context.Context, stack, id, host string) (rec *Record, found bool, err error) {
+	unlock := s.lock(stack)
+	defer unlock()
+	rec, err = s.Store.Load(stack, id)
+	if err != nil {
+		return nil, false, err
+	}
+	if rec.State == StateReviewed {
+		return rec, false, nil
+	}
+	c, err := s.Dir.Client(rec.Host)
+	if err != nil {
+		return rec, false, err
+	}
+	resp, err := c.Status(ctx, &agentapi.StatusRequest{RequestId: id})
+	if err != nil {
+		return rec, false, err
+	}
+	return s.answer(rec, resp.GetAnswer())
+}
+
+func (s *Service) answer(rec *Record, a *agentapi.RecordAnswer) (*Record, bool, error) {
+	if res := a.GetResult(); res != nil {
+		return rec, true, s.keep(rec, res)
+	}
+	ref := a.GetRefusal()
+	if ref.GetReason() == "not_found" {
+		return rec, false, nil
+	}
+	return rec, false, &Refused{ref}
+}
+
+// Cancel asks the host to cancel the request and saves the record it answers,
+// which may still be running.
+func (s *Service) Cancel(ctx context.Context, stack, id string) (*Record, error) {
+	unlock := s.lock(stack)
+	defer unlock()
+	rec, err := s.loadSent(stack, id)
+	if err != nil {
+		return nil, err
+	}
+	c, err := s.Dir.Client(rec.Host)
+	if err != nil {
+		return rec, err
+	}
+	now := time.Now().UTC()
+	rec.CancelRequestedAt = &now
+	if err := s.Store.Save(rec); err != nil {
+		return rec, err
+	}
+	resp, err := c.Cancel(ctx, &agentapi.CancelRequest{RequestId: id})
+	if err != nil {
+		return rec, err
+	}
+	rec, _, err = s.answer(rec, resp.GetAnswer())
+	return rec, err
+}
+
+// Acknowledge records that an operator inspected the host after an unknown
+// outcome. The outcome stays unknown.
+func (s *Service) Acknowledge(ctx context.Context, stack, id string) (*Record, error) {
+	unlock := s.lock(stack)
+	defer unlock()
+	rec, err := s.loadSent(stack, id)
+	if err != nil {
+		return nil, err
+	}
+	if rec.Outcome != OutcomeUnknown {
+		return rec, errors.New("only an unknown outcome is acknowledged")
+	}
+	c, err := s.Dir.Client(rec.Host)
+	if err != nil {
+		return rec, err
+	}
+	resp, err := c.Acknowledge(ctx, &agentapi.AcknowledgeRequest{RequestId: id})
+	if err != nil {
+		return rec, err
+	}
+	rec, _, err = s.answer(rec, resp.GetAnswer())
+	return rec, err
+}
+
+// Fence makes Dill refuse the ID forever, for a request whose send was lost and
+// that Dill has no record of. It cannot be used on a request Dill is running.
+func (s *Service) Fence(ctx context.Context, stack, id string) (*Record, error) {
+	unlock := s.lock(stack)
+	defer unlock()
+	rec, err := s.loadSent(stack, id)
+	if err != nil {
+		return nil, err
+	}
+	if rec.State != StateSending {
+		return rec, errors.New("only a request Dill never answered is fenced")
+	}
+	c, err := s.Dir.Client(rec.Host)
+	if err != nil {
+		return rec, err
+	}
+	resp, err := c.Fence(ctx, &agentapi.FenceRequest{RequestId: id})
+	if err != nil {
+		return rec, err
+	}
+	res := resp.GetAnswer().GetResult()
+	if res == nil {
+		return rec, &Refused{resp.GetAnswer().GetRefusal()}
+	}
+	rec.Fenced = res.GetReason() == "fenced"
+	return rec, s.keep(rec, res)
+}
+
+func (s *Service) loadSent(stack, id string) (*Record, error) {
+	rec, err := s.Store.Load(stack, id)
+	if err != nil {
+		return nil, err
+	}
+	if rec.State == StateReviewed {
+		return nil, ErrNotReviewed
+	}
+	return rec, nil
+}
+
+// Discard removes a review that was never sent.
+func (s *Service) Discard(stack, id string) error {
+	unlock := s.lock(stack)
+	defer unlock()
+	rec, err := s.Store.Load(stack, id)
+	if err != nil {
+		return err
+	}
+	return s.Store.Delete(rec)
+}
+
+// Follow returns the in-memory run of a request, or nil if Brine is not driving
+// it (it finished, or Brine restarted) or the request belongs to another stack.
+func (s *Service) Follow(stack, id string) *Run {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if r := s.runs[id]; r != nil && r.Stack == stack {
+		return r
+	}
+	return nil
+}
+
+// SetTarget runs change, which moves a stack to or from a host, while no
+// request can start on the stack, and only if none is unresolved.
+func (s *Service) SetTarget(stack string, change func() error) error {
+	unlock := s.lock(stack)
+	defer unlock()
+	blocking, err := s.Store.Unresolved(stack)
+	if err != nil {
+		return err
+	}
+	if blocking != nil {
+		return &BlockedError{blocking}
+	}
+	return change()
+}

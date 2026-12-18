@@ -62,6 +62,13 @@ var Routes = map[string]Rule{
 	// Stacks: browser pages.
 	"POST /web/stacks":                                {"stack.create", nil},
 	"POST /web/stacks/git":                            {"stack.create.git", nil},
+	"POST /web/stacks/{name}/host":                    {"stack.host_target", []string{"name"}},
+	"POST /web/stacks/{name}/host/plan":               {"stack.host_plan", []string{"name"}},
+	"POST /web/stacks/{name}/host/apply":              {"stack.host_deploy", []string{"name"}},
+	"POST /web/stacks/{name}/host/cancel":             {"stack.host_cancel", []string{"name"}},
+	"POST /web/stacks/{name}/host/acknowledge":        {"stack.host_acknowledge", []string{"name"}},
+	"POST /web/stacks/{name}/host/fence":              {"stack.host_fence", []string{"name"}},
+	"POST /web/stacks/{name}/host/discard":            {"stack.host_discard", []string{"name"}},
 	"PUT /web/stacks/{name}":                          {"stack.update", []string{"name"}},
 	"POST /web/stacks/{name}/validate":                {"stack.validate", []string{"name"}},
 	"POST /web/stacks/{name}/fmt":                     {"stack.format", []string{"name"}},

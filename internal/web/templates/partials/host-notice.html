@@ -1,0 +1,5 @@
+<div class="ui-notice ui-notice-{{if eq .Tone "ok"}}success{{else if eq .Tone "err"}}error{{else if eq .Tone "warn"}}warning{{else}}info{{end}} stack-host-notice" role="{{if or (eq .Tone "err") (eq .Tone "warn")}}alert{{else}}status{{end}}">
+  <strong>{{.Title}}</strong>{{if .Text}} <span>{{.Text}}</span>{{end}}
+  {{if .Diagnostics}}<ul class="stack-help">{{range .Diagnostics}}<li class="stack-mono stack-break">{{.}}</li>{{end}}</ul>{{end}}
+  {{if .Detail}}<details class="stack-help"><summary>Details from the host</summary><pre class="stack-mono stack-break">{{.Detail}}</pre></details>{{end}}
+</div>

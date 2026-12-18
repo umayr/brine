@@ -6,6 +6,7 @@ import (
 	"encoding/hex"
 	"errors"
 	"io"
+	"log"
 	"path/filepath"
 	"strings"
 	"time"
@@ -63,6 +64,10 @@ func (d *webhookDispatcher) findStack(ctx context.Context, id string) (*store.St
 
 // Validate grants no browser identity. Source, quarantine, protected-state and
 // engine checks remain the runner's real gates, never a duplicate Dill planner.
+// HostStackAutomationReason is why webhooks and other automation do not act on a
+// stack that deploys to a host.
+const HostStackAutomationReason = "host_stack_automation_comes_later"
+
 func (d *webhookDispatcher) Validate(ctx context.Context, t webhooks.Trigger) error {
 	if t.Action == "procedure" {
 		return d.validateProcedure(t)
@@ -89,6 +94,10 @@ func (d *webhookDispatcher) Validate(ctx context.Context, t webhooks.Trigger) er
 	st, e := d.findStack(ctx, t.StackID)
 	if e != nil {
 		return e
+	}
+	if st.Host != "" && t.Action != "git-sync" {
+		log.Printf("webhooks: %s on stack %q refused: %s", t.Action, st.Name, HostStackAutomationReason)
+		return webhooks.ErrHostStack
 	}
 	// Disabling automation does not move its source to the local engine.
 	if st.RemoteGit != nil {
@@ -221,6 +230,14 @@ func (d *webhookDispatcher) Execute(ctx context.Context, t webhooks.Trigger, req
 				result.Outcome = "unknown"
 			}
 		}
+	}
+	// A stack that deploys to a host is never run on this machine by automation.
+	// The refusal is recorded, so it shows in Activity, and logged.
+	if lookupErr == nil && initialStack.Host != "" && t.Action != "git-sync" {
+		log.Printf("webhooks: %s on stack %q refused: %s", t.Action, stackName, HostStackAutomationReason)
+		result.Reason = HostStackAutomationReason
+		finish("operation.rejected", "unavailable", "none", HostStackAutomationReason)
+		return result
 	}
 	if lookupErr != nil || stackName == "" || d.Validate(ctx, t) != nil {
 		finish("operation.rejected", "unavailable", "none", "admission_denied")

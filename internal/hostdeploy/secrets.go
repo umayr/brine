@@ -1,0 +1,140 @@
+package hostdeploy
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"strconv"
+	"time"
+
+	"github.com/umayr/brine/internal/agentapi"
+	"github.com/umayr/brine/internal/secretfiles"
+)
+
+// busyRetries and busyWait bound the retry of a secret write that Dill refuses
+// with stack_busy, which only means another operation of the stack is running.
+var (
+	busyRetries = 5
+	busyWait    = time.Second
+)
+
+// ErrBroker means the stack uses the secret broker, which has no host path yet.
+var ErrBroker = errors.New("this stack uses the secret broker, which does not deploy to hosts")
+
+type hostWriter struct{ c agentapi.HostServiceClient }
+
+func grantOf(r secretfiles.Requirement) (*agentapi.SecretGrant, error) {
+	mode, err := strconv.ParseUint(r.Mode, 8, 32)
+	if err != nil {
+		return nil, secretfiles.ErrInvalid
+	}
+	return &agentapi.SecretGrant{Name: r.Name, Uid: int64(r.UID), Gid: int64(r.GID), Mode: uint32(mode)}, nil
+}
+
+func (w hostWriter) Write(ctx context.Context, stack string, r secretfiles.Requirement, value []byte) error {
+	grant, err := grantOf(r)
+	if err != nil {
+		return err
+	}
+	for attempt := 0; ; attempt++ {
+		resp, err := w.c.WriteSecret(ctx, &agentapi.WriteSecretRequest{Stack: stack, Grant: grant, Value: value})
+		if err != nil {
+			return secretfiles.ErrUnavailable
+		}
+		ref := resp.GetRefusal()
+		if ref == nil {
+			return nil
+		}
+		switch ref.GetReason() {
+		case "stack_busy":
+			if attempt >= busyRetries {
+				return secretfiles.ErrUnavailable
+			}
+			select {
+			case <-time.After(busyWait):
+			case <-ctx.Done():
+				return secretfiles.ErrUnavailable
+			}
+		case "secret_file_external":
+			return secretfiles.ErrExternal
+		case "invalid_request":
+			return secretfiles.ErrInvalid
+		default:
+			return secretfiles.ErrUnavailable
+		}
+	}
+}
+
+func (w hostWriter) Remove(ctx context.Context, stack, name string) error {
+	resp, err := w.c.RemoveSecret(ctx, &agentapi.RemoveSecretRequest{Stack: stack, Name: name})
+	if err != nil {
+		return secretfiles.ErrUnavailable
+	}
+	switch resp.GetRefusal().GetReason() {
+	case "":
+		return nil
+	case "secret_file_external":
+		return secretfiles.ErrExternal
+	}
+	return secretfiles.ErrUnavailable
+}
+
+// writeSecrets writes the stack's managed secret files to the host and returns
+// the requirements they were written for. Dill reads the files while it plans,
+// so this runs before a review as well as before the request is sent. Values go
+// only to the host and are never stored.
+func (s *Service) writeSecrets(ctx context.Context, c agentapi.HostServiceClient, desc *agentapi.DescribeResponse, stack, host string, recipe *agentapi.DeployRecipe) ([]secretfiles.Requirement, error) {
+	if s.Secrets == nil {
+		return nil, nil
+	}
+	protected, err := s.Secrets.IsProtected(stack)
+	if err != nil {
+		return nil, err
+	}
+	if protected {
+		return nil, ErrBroker
+	}
+	target := secretfiles.RemoteTarget(host)
+	open := func(context.Context) (secretfiles.Writer, error) {
+		if !desc.GetDeploy().GetSecretFiles() {
+			return nil, &secretfiles.Error{Reason: secretfiles.ReasonUnsupported}
+		}
+		return hostWriter{c}, nil
+	}
+	requirements := func(ctx context.Context) ([]secretfiles.Requirement, error) {
+		resp, err := c.SecretRequirements(ctx, &agentapi.SecretRequirementsRequest{Stack: stack, Recipe: recipe})
+		if err != nil {
+			return nil, err
+		}
+		if ref := resp.GetRefusal(); ref != nil || resp.GetGrants() == nil {
+			return nil, &Refused{ref}
+		}
+		var out []secretfiles.Requirement
+		for _, g := range resp.GetGrants().GetItems() {
+			out = append(out, secretfiles.Requirement{Name: g.GetName(), UID: uint32(g.GetUid()), GID: uint32(g.GetGid()), Mode: fmt.Sprintf("%04o", g.GetMode())})
+		}
+		return out, nil
+	}
+	return s.Secrets.Prepare(ctx, stack, target, open, requirements)
+}
+
+// prepareSecrets writes the files again just before the request is sent, so the
+// values are current, and holds their requirements until the outcome is known.
+func (s *Service) prepareSecrets(ctx context.Context, c agentapi.HostServiceClient, desc *agentapi.DescribeResponse, rec *Record, req *agentapi.DeployRequest) error {
+	if s.Secrets == nil {
+		return nil
+	}
+	required, err := s.writeSecrets(ctx, c, desc, rec.Stack, rec.Host, req.GetRecipe())
+	if err != nil {
+		return err
+	}
+	return s.Secrets.Store.Submitted(rec.Stack, secretfiles.RemoteTarget(rec.Host), rec.RequestID, required)
+}
+
+// settleSecrets promotes the requirements of a deploy the host reported done.
+func (s *Service) settleSecrets(rec *Record) {
+	if s.Secrets == nil || rec.Outcome != OutcomeSucceeded {
+		return
+	}
+	_ = s.Secrets.Store.Succeeded(rec.Stack, secretfiles.RemoteTarget(rec.Host), rec.RequestID)
+}

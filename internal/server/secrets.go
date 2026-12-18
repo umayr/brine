@@ -91,7 +91,8 @@ func (s *Server) rewriteSecrets(ctx context.Context) {
 			return
 		}
 		stack, err := s.store.Get(name)
-		if err != nil || stack.RemoteGit != nil {
+		// A stack that deploys to a host has nothing to rewrite here.
+		if err != nil || stack.RemoteGit != nil || stack.Host != "" {
 			continue
 		}
 		written, err := s.secrets.Store.Written(name, secretfiles.LocalTarget)

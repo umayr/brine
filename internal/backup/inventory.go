@@ -12,6 +12,7 @@ import (
 
 	"github.com/umayr/brine/internal/auth"
 	"github.com/umayr/brine/internal/brokerapp"
+	"github.com/umayr/brine/internal/hostdeploy"
 	"github.com/umayr/brine/internal/localattempts"
 	"github.com/umayr/brine/internal/secretbindings"
 	"github.com/umayr/brine/internal/snapshothistory"
@@ -131,6 +132,16 @@ func loadData(inventory Inventory, data string) error {
 			return err
 		}
 		inventory["deployment records"] = []string{strconv.Itoa(len(intents))}
+	}
+	if exists(filepath.Join(data, "host-deploys")) {
+		summary, err := hostdeploy.NewStore(filepath.Join(data, "host-deploys")).Summary()
+		if err != nil {
+			return err
+		}
+		for stack, n := range summary {
+			inventory["host deploy requests"] = append(inventory["host deploy requests"], fmt.Sprintf("%s=%d (%d unresolved)", stack, n[0], n[1]))
+		}
+		slices.Sort(inventory["host deploy requests"])
 	}
 	broker, err := brokerapp.Open(data, "")
 	if err != nil {

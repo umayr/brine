@@ -37,12 +37,22 @@
     <span class="stack-state" id="stack-state">{{template "ui/stack-state" .State}}</span>
     {{with .Deployed}}{{if .Show}}<span class="ui-statusline-sep" aria-hidden="true">·</span><span class="ui-deployed ui-deployed-{{.State}}" id="stack-deployed" data-deployed="{{.State}}">{{if eq .State "unknown"}}{{template "ui/badge" (dict "Tone" "unknown" "Label" .Label)}}{{else if eq .State "progress"}}{{template "ui/badge" (dict "Tone" "run" "Label" .Label)}}{{else}}{{.Label}}{{end}}{{if and .Number (not .At.IsZero)}} <span class="relative-time"><time data-relative datetime="{{.At.Format "2006-01-02T15:04:05Z07:00"}}">{{.At.UTC.Format "2006-01-02 15:04:05 UTC"}}</time><span class="exact-time" hidden>{{.At.UTC.Format "2006-01-02 15:04:05 UTC"}}</span></span>{{end}}</span>{{with .Qualifier}} {{template "ui/badge" (dict "Tone" "err" "Label" .)}}{{end}}{{if .Ahead}}<span class="ui-statusline-sep" aria-hidden="true">·</span>{{if and (not $.Secrets.Scopes) $.EngineAlignment.Blocked}}<span id="stack-ahead" class="ui-deployed-ahead">{{.Ahead}}</span>{{else}}<a href="#plan-result" id="stack-ahead" class="ui-deployed-ahead" data-open-plan>{{.Ahead}}</a>{{end}}{{end}}{{end}}{{end}}
     {{with .LastAttempt}}<span class="ui-statusline-sep" aria-hidden="true">·</span><span>last {{.Action}}</span> {{template "ui/badge" (dict "Tone" .Tone "Label" .Label "Plain" true)}} <a href="/stacks/{{$name}}/attempts">Attempts</a>{{end}}
+    {{if .HostNote}}<span class="ui-statusline-sep" aria-hidden="true">·</span><span class="ui-status ui-status-warning ui-status-sm" id="stack-host-note" role="status">{{.HostNote}}</span>{{end}}
     <span class="ui-statusline-sep" aria-hidden="true">·</span><a href="/activity?stack={{$name | urlquery}}" id="stack-activity-link">All activity for this stack</a>
     {{with .Deployed}}{{if .Show}}{{with .Note}}<span class="ui-statusline-note" id="stack-deployed-note">{{.}}</span>{{end}}{{end}}{{end}}
   </div>
 
   {{$deployReason := ""}}{{if .Secrets.Scopes}}{{$deployReason = "Use Plan to review source and secret delivery before deploying"}}{{else if .EngineAlignment.Blocked}}{{$deployReason = "Update config.engine before deploying"}}{{end}}
   {{$engineReason := "Update config.engine to match the runtime engine first"}}
+  {{if .Stack.Host}}
+  <div class="ui-actions" role="group" aria-label="Stack actions">
+    <button id="host-plan-button" class="ui-button ui-button-primary" data-stack-action data-palette-action="Plan" data-key="p" aria-keyshortcuts="p" title="Plan: upload the source to {{.HostName}} and review what a deploy would change (p)"
+      hx-post="/web/stacks/{{$name}}/host/plan" hx-target="#plan-result" hx-swap="innerHTML" hx-sync="this:drop" hx-request='{"timeout":600000}' hx-disabled-elt="this">{{icon "file-diff"}}<span>Plan</span>{{template "ui/kbd-hint" "p"}}</button>
+    <button type="button" class="ui-button ui-button-ghost" data-stack-action data-open-history title="Review and restore a retained source revision. Source only; nothing is deployed.">{{icon "history"}}<span>Restore</span></button>
+    <span class="ui-grow"></span>
+  </div>
+  <p class="ui-action-note" id="host-actions-note">{{icon "info"}}<span>Deploys to {{.HostName}} through its agent. Start, stop, restart and down on a host come later.</span></p>
+  {{else}}
   <div class="ui-actions" role="group" aria-label="Stack actions">
     <button class="ui-button ui-button-primary" data-stack-action id="deploy-button" data-palette-action="Deploy" title="{{if $deployReason}}{{$deployReason}}{{else}}Deploy this stack{{end}}"
       onclick="runAction('up', '{{$name}}')"
@@ -76,6 +86,7 @@
         onclick="confirmStackName('Delete stack', 'Remove {{$name}} from Brine? Its containers will be stopped and removed.', '{{$name}}', () => deleteStack('{{$name}}', true))">{{icon "x"}}<span>Delete</span></button>
     </div>
   </div>
+  {{end}}
   {{if $deployReason}}<p id="deploy-disabled-reason" class="ui-action-note">{{icon "info"}}<span>Deploy unavailable: {{$deployReason}}.</span></p>{{end}}
   {{if and .EngineAlignment.Blocked (not .Secrets.Scopes)}}<span id="plan-disabled-reason" class="sr-only">Plan is unavailable: update config.engine before planning.</span>{{end}}
   {{if .EngineAlignment.Blocked}}<span id="engine-disabled-reason" class="sr-only">Unavailable: update config.engine to match the runtime engine first.</span>{{end}}
@@ -89,7 +100,7 @@
 
   <div class="ui-meta" role="group" aria-label="Stack overview">
     <span><span class="ui-meta-l">Source</span>{{if .Stack.Git}}Git{{else}}Workspace{{end}}{{if .Stack.Git}} · {{.Stack.Git.Branch}}{{end}}</span>
-    <span><span class="ui-meta-l">Target</span>{{.Target.Location}}</span>
+    <span><span class="ui-meta-l">Target</span>{{if .Stack.Host}}{{.HostName}}{{else}}{{.Target.Location}}{{end}}</span>
     <span><span class="ui-meta-l">Engine</span>{{.EngineAlignment.RuntimeEngine}}</span>
     <span><span class="ui-meta-l">Updated</span><span class="relative-time"><time data-relative datetime="{{.Stack.UpdatedAt.Format "2006-01-02T15:04:05Z07:00"}}">{{.Stack.UpdatedAt.UTC.Format "2006-01-02 15:04:05 UTC"}}</time><span class="exact-time" hidden>{{.Stack.UpdatedAt.UTC.Format "2006-01-02 15:04:05 UTC"}}</span></span></span>
     <button type="button" class="ui-meta-toggle" data-details-toggle aria-expanded="false" aria-controls="stack-details">Details {{icon "chevron-down"}}</button>
@@ -104,6 +115,13 @@
     {{end}}
     <div><dt>Entrypoint</dt><dd>{{.Stack.EffectiveEntrypoint}}</dd></div>
     <div><dt>Created</dt><dd><span class="relative-time"><time data-relative datetime="{{.Stack.CreatedAt.Format "2006-01-02T15:04:05Z07:00"}}">{{.Stack.CreatedAt.UTC.Format "2006-01-02 15:04:05 UTC"}}</time><span class="exact-time" hidden>{{.Stack.CreatedAt.UTC.Format "2006-01-02 15:04:05 UTC"}}</span></span></dd></div>
+    {{if .HostChoices}}<div><dt>Target</dt><dd>
+      <form class="stack-host-target" hx-post="/web/stacks/{{$name}}/host" hx-target="#host-target-result" hx-swap="innerHTML">
+        <select name="host" class="ui-input" aria-label="Target"><option value=""{{if not .Stack.Host}} selected{{end}}>This machine</option>{{range .HostChoices}}<option value="{{.ID}}"{{if .Selected}} selected{{end}}>{{.Name}}</option>{{end}}</select>
+        <button type="submit" class="ui-button ui-button-outline ui-button-xs">Set target</button>
+      </form>
+      <span class="stack-help">Moving a stack never removes anything. It is refused while the stack has containers on its current target.</span>
+      <div id="host-target-result" role="status"></div></dd></div>{{end}}
     <div><dt>Container state read</dt><dd>{{if .State.Available}}Brine engine inventory{{else}}Unavailable{{end}}</dd></div>
   </dl>
 
@@ -348,6 +366,11 @@
   </section>
 
   <section id="panel-History" role="tabpanel" aria-labelledby="tab-History" tabindex="0" class="stack-section" hidden>
+    {{if .Stack.Host}}
+    <div id="stack-host-history" hx-get="/web/stacks/{{$name}}/host/history" hx-trigger="load, load-history from:#stack-history-content" hx-swap="innerHTML" hx-sync="this:drop" hx-history="false" hx-request='{"timeout":20000}'>
+      <div class="stack-loading" role="status">Loading host deploys…</div>
+    </div>
+    {{end}}
     {{if .LocalAttemptsEnabled}}
     <div id="stack-local-attempts" hx-get="/web/stacks/{{$name}}/local-attempts" hx-trigger="load-history from:#stack-history-content" hx-swap="innerHTML" hx-sync="this:drop" hx-history="false" hx-request='{"timeout":15000}'
       hx-on::after-request="if (!event.detail.successful && event.detail.target === this) this.textContent = 'Local attempt history unavailable. Reload to try again.'">
@@ -425,6 +448,7 @@
 
 <script src="/static/live-updates.js" defer></script>
 <script src="/static/stack-workspace.js" defer></script>
+{{if .Stack.Host}}<script src="/static/host-deploy.js" defer></script>{{end}}
 <script src="/static/stack-containers-view.js" defer></script>
 <script>
 function reportGitSettingsUnconfirmed() {
