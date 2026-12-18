@@ -20,6 +20,9 @@ import (
 // as the CLI's default does.
 const defaultTimeout = 5 * time.Minute
 
+// applyHook lets a test stop Apply at a named point.
+var applyHook func(point string)
+
 var requestIDPattern = regexp.MustCompile(`^[0-9a-f]{32}$`)
 
 // Apply runs a reviewed request and returns when it has ended.
@@ -37,7 +40,7 @@ var requestIDPattern = regexp.MustCompile(`^[0-9a-f]{32}$`)
 // shows as a gap in Seq. A panic in it is recovered and ignored. Apply waits
 // for the last call to return.
 func (h *Host) Apply(ctx context.Context, request ApplyRequest, events func(Event)) (result Result, err error) {
-	return Result{}, ErrNotImplemented
+	return h.apply(ctx, request, events)
 }
 
 // apply is Apply, held back until the whole of it is there.
@@ -179,6 +182,9 @@ func (a *applyRun) run(ctx context.Context) (Result, error) {
 		return a.finish(ctx, journalError(err))
 	}
 	defer unlock()
+	if applyHook != nil {
+		applyHook("locked")
+	}
 
 	// Step 4 on: the second plan, under the locks.
 	if a.files, err = h.secretFiles(ctx, ev); err != nil {

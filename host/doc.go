@@ -4,8 +4,9 @@
 // happened after the caller, or this process, has gone away.
 //
 // The implementation is arriving in parts. [Open], [Host.Status], [Host.Fence],
-// [Host.Acknowledge], [Validate], [Format], [Host.Info], the secret file methods and [Host.Plan] for
-// [Up] work; other operations return [ErrNotImplemented].
+// [Host.Acknowledge], [Validate], [Format], [Host.Info], the secret file methods,
+// [Host.Plan] and [Host.Apply] for [Up] work; other operations return
+// [ErrNotImplemented].
 //
 // # Review, then apply
 //
@@ -46,8 +47,13 @@
 // the journal live in [Options.StateDir]. A Dill CLI on the same machine shares
 // them only if it uses the same folder.
 //
+// On Docker, Apply also holds the locks the qualified operation journal of the
+// same daemon takes for the stack, and declines a stack where that journal has
+// an operation that needs inspection. The dill command takes none of these
+// locks yet, so it can still run beside Apply.
+//
 // Apply also holds the stack's secrets lock, taken last, from before it reads
-// the secret files until its last change to the engine, whether or not the
+// the secret files until it has recorded its outcome, whether or not the
 // stack declares secrets. Writing and removing secret files take only that
 // lock. It names no engine, so two engines cannot deploy the same stack name
 // from one state folder at the same time; the second is declined with
@@ -61,6 +67,29 @@
 // A state folder opened against a different engine keeps its records readable
 // by ID. An unknown outcome still blocks its stack on the engine it happened
 // on, which [Result.EngineID] names.
+//
+// # What Apply does
+//
+// Apply refuses before its first change if the request, the locks, the second
+// plan or the images do not allow it, and records that as declined. The second
+// plan is made under the locks and must give the digest of the review. Images
+// are then pulled, as dill up pulls them, and a declined or cancelled request
+// may leave pulled images behind. Just before the first change the containers
+// are read again and must be as they were reviewed; a tag that moved is not a
+// difference, since a container keeps its own image ID.
+//
+// From the moment the request is recorded, [Host.Status] reports it as running,
+// before anything has changed. Once it runs, the record is rewritten as each
+// resource finishes. The record holds every resource of the plan, is at most 4
+// MiB, and is kept for the life of the state folder.
+//
+// Apply acts only on the containers it read before its first change, by ID. A
+// container that took a name since is refused. An image tag that moved after the
+// pulls fails the service before its old container is stopped, and the old one
+// keeps running.
+//
+// A request whose [Request.Timeout] is zero waits five minutes for health and
+// jobs, as the dill command does.
 //
 // # Outcomes
 //
@@ -79,10 +108,10 @@
 // it. A server must not pass a context that ends with the caller's connection.
 //
 // Before the first change, nothing is changed and the outcome is cancelled.
-// After it, Dill starts no further step, gives the steps in flight and their
-// cleanup a bounded time to finish, and does not roll back what already
-// happened. The outcome is cancelled if the result of every started step is
-// known, and unknown otherwise.
+// After it, Dill starts no further step and does not roll back what already
+// happened. This version records every outcome after the first change as
+// unknown when the context ended, and does not yet tell a cancelled operation
+// whose steps are all known from one that is not.
 //
 // # Panics
 //
