@@ -224,7 +224,10 @@ func (a *applyRun) step(ctx context.Context, inner orchestrator.Engine, id, what
 	}
 	if what == "stop" && it != nil && it.res.Verb == VerbRecreate && !mine {
 		if err := a.imageUnchanged(ctx, inner, it); err != nil {
-			a.with(func() { a.fail(it, ReasonEngineError, err) })
+			a.with(func() {
+				a.reason = ReasonReviewChanged
+				a.fail(it, ReasonReviewChanged, err)
+			})
 			return err
 		}
 	}

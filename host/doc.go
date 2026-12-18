@@ -109,15 +109,35 @@
 //
 // Before the first change, nothing is changed and the outcome is cancelled.
 // After it, Dill starts no further step and does not roll back what already
-// happened. This version records every outcome after the first change as
-// unknown when the context ended, and does not yet tell a cancelled operation
-// whose steps are all known from one that is not.
+// happened: containers it created stay. A change that has started is seen
+// through on a context the cancellation does not reach, with a deadline of two
+// minutes, or, for stopping a container, its stop grace period (the longer of
+// the old container's and the recipe's, ten seconds if neither is set) and two
+// minutes more. A create is never left between its create and its start.
+// Waiting for health, for a job and for a pull ends at once.
+//
+// The outcome is cancelled if the result of every started step is known, and
+// unknown otherwise. A cancelled result lists a container that was started but
+// whose health was not checked as failed with that detail.
+//
+// # No answer
+//
+// A change to the engine that ends in a broken connection or a deadline, and
+// not in the engine's reply, has no known result: the outcome is unknown, with
+// [ReasonEngineUnavailable]. After the engine replies to a change with an
+// error, Dill looks at the container and records what is there; if it cannot
+// look, the outcome is unknown. A failed removal while cleaning up after a
+// failure is unknown too. Reads while waiting for health or a job are repeated
+// until the request's timeout, so that a restart of the engine in the middle of
+// a wait is not an outcome; only when it does not come back in time is the
+// outcome unknown.
 //
 // # Panics
 //
 // A panic in a goroutine Dill starts is recovered and returned as an error with
-// [ReasonInternal]. If any change had started, the outcome is unknown. A panic
-// in a goroutine started by a dependency cannot be recovered.
+// [ReasonInternal]. If any change had started, the outcome is unknown, and
+// declined if none had. The record never holds the panic's value. A panic in a
+// goroutine started by a dependency cannot be recovered.
 //
 // # Environment, variables and secrets
 //

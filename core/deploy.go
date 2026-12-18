@@ -57,7 +57,9 @@ type DeployOptions struct {
 	// been authorized on the one Open returned, which Deploy still closes.
 	Wrap func(DeployEngine) DeployEngine
 	// KeepOnCancel leaves the containers a cancelled deployment created. Other
-	// failures still remove them.
+	// failures still remove them. A container that was created and not started
+	// is removed whenever its start fails, unless it carries volumes: those
+	// are kept stopped, as for any failed start.
 	KeepOnCancel bool
 	// RecoverPanics returns a panic in a goroutine Deploy starts as a
 	// [PanicError].

@@ -18,6 +18,7 @@ import (
 	"strings"
 	"sync"
 	"sync/atomic"
+	"syscall"
 	"testing"
 	"time"
 
@@ -474,8 +475,39 @@ func TestHostApplyKilled(t *testing.T) {
 	}
 }
 
+// The child that kills itself at a named point of Apply.
+func TestHostApplyKilledAt(t *testing.T) {
+	for _, point := range []string{"started", "finishing"} {
+		t.Run(point, func(t *testing.T) {
+			f := newApplyFixture(t)
+			f.recipe(map[string]string{"web": sleeper("")})
+			r := f.request()
+			r.Recipe.Variables = map[string]string{"VALUE": "x"}
+			p := f.plan(r)
+			id := f.id()
+			child := f.startChild(id, r, p, "DILL_APPLY_DIE_AT="+point)
+			child.Wait()
+			got, err := f.h.Status(f.ctx, id)
+			if err != nil || got.Outcome != host.OutcomeUnknown || got.Reason != host.ReasonInterrupted {
+				t.Fatal("status of a killed request:", got, err)
+			}
+			if _, err := f.apply(r, f.plan(r)); reasonOf(t, err) != host.ReasonStackBlocked {
+				t.Fatal("the stack of a killed request is not blocked:", err)
+			}
+			if _, err := f.h.Acknowledge(f.ctx, id); err != nil {
+				t.Fatal(err)
+			}
+			// Nothing more is needed: the record says what it can, and the next
+			// request sees the stack as it is.
+			if res, err := f.apply(r, f.plan(r)); err != nil || res.Outcome != host.OutcomeSucceeded {
+				t.Fatal("after the acknowledgement:", err, res)
+			}
+		})
+	}
+}
+
 // startChild runs Apply in a process of its own, which the test can kill.
-func (f *applyFixture) startChild(id string, r host.Request, p host.Plan) *exec.Cmd {
+func (f *applyFixture) startChild(id string, r host.Request, p host.Plan, env ...string) *exec.Cmd {
 	f.t.Helper()
 	data, err := json.Marshal(childJob{Options: f.options, Request: host.ApplyRequest{RequestID: id, Request: r, Digest: p.Digest}})
 	if err != nil {
@@ -486,7 +518,7 @@ func (f *applyFixture) startChild(id string, r host.Request, p host.Plan) *exec.
 		f.t.Fatal(err)
 	}
 	cmd := exec.Command(os.Args[0], "-test.run=^TestHostApplyChild$")
-	cmd.Env = append(os.Environ(), "DILL_APPLY_CHILD="+file)
+	cmd.Env = append(append(os.Environ(), "DILL_APPLY_CHILD="+file), env...)
 	if err := cmd.Start(); err != nil {
 		f.t.Fatal(err)
 	}
@@ -513,6 +545,13 @@ func TestHostApplyChild(t *testing.T) {
 	if err := json.Unmarshal(data, &job); err != nil {
 		t.Fatal(err)
 	}
+	if point := os.Getenv("DILL_APPLY_DIE_AT"); point != "" {
+		host.InjectApplyHook(func(at string) {
+			if at == point {
+				syscall.Kill(os.Getpid(), syscall.SIGKILL)
+			}
+		})
+	}
 	ctx := context.Background()
 	h, err := host.Open(ctx, job.Options)
 	if err != nil {
@@ -520,4 +559,90 @@ func TestHostApplyChild(t *testing.T) {
 	}
 	defer h.Close()
 	h.Apply(ctx, job.Request, nil)
+}
+
+// An image tag that moves while Apply works never puts an unreviewed image to
+// work: the old container keeps running, and a new one is not started.
+func TestHostApplyImageMoved(t *testing.T) {
+	f := newApplyFixture(t)
+	const tag = "localhost/dill-it-moved:1"
+	runEngine(t, f.env, "pull", "docker.io/library/busybox:1.35")
+	runEngine(t, f.env, "pull", applyImage)
+	t.Cleanup(func() { runEngineRaw(t, f.env, "rmi", "-f", tag) })
+	runEngine(t, f.env, "tag", applyImage, tag)
+	service := func(extra string) string {
+		return strings.Replace(sleeper(extra), applyImage, tag, 1)
+	}
+	f.recipe(map[string]string{"web": service("")})
+	r := f.request()
+	r.Recipe.Variables = map[string]string{"VALUE": "one"}
+	first, err := f.apply(r, f.plan(r))
+	if err != nil {
+		t.Fatal(err, first)
+	}
+	oldID := serviceResult(first, "web").ContainerID
+
+	// web is replaced and extra is new, both from the tag, which moves once the
+	// request is running.
+	f.recipe(map[string]string{"web": service(""), "extra": service("")})
+	r.Recipe.Variables = map[string]string{"VALUE": "two"}
+	p := f.plan(r)
+	stop := hookAt(map[string]func(){"started": func() { runEngine(t, f.env, "tag", "docker.io/library/busybox:1.35", tag) }})
+	res, err := f.apply(r, p)
+	stop()
+	if reasonOf(t, err) != host.ReasonReviewChanged || res.Outcome != host.OutcomeFailed {
+		t.Fatal("moved tag:", err, res)
+	}
+	web := serviceResult(res, "web")
+	if web == nil || web.State != host.ResourceFailed || !strings.Contains(web.Detail, "keeps running") {
+		t.Fatal("web", web)
+	}
+	if state := containerState(t, f.env, oldID); state != "running" {
+		t.Fatal("the old container was stopped:", state)
+	}
+	// The new container was removed before it ran.
+	if extra := serviceResult(res, "extra"); extra != nil && extra.State == host.ResourceDone {
+		t.Fatal("extra", extra)
+	}
+	if names := stackContainerNames(t, f.env, f.stack); strings.Contains(names, "_extra") {
+		t.Fatal("a container was left that never ran:", names)
+	}
+}
+
+// A secret file written after the recipe was read and before the lock is taken
+// is a changed review: what was reviewed is not what would be mounted.
+func TestHostApplySecretChanged(t *testing.T) {
+	dir, err := filepath.EvalSymlinks(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	f := newApplyFixtureOn(t, func(_ string, o *host.Options) { o.SecretsDir = filepath.Join(dir, "secrets") })
+	grant := host.SecretGrant{Name: "api", UID: int64(os.Getuid()), GID: int64(os.Getgid()), Mode: 0o400}
+	service := sleeper(fmt.Sprintf(`secrets { new { name = "api"; target = "/run/secrets/api"; uid = %d; gid = %d } }`, grant.UID, grant.GID))
+	f.recipeWith(fmt.Sprintf(`name = %q; secrets { new { name = "api" } }`, f.stack), map[string]string{"web": service})
+	if err := f.h.WriteSecret(f.ctx, f.stack, grant, []byte("one")); err != nil {
+		t.Fatal(err)
+	}
+	r := f.request()
+	r.Recipe.Variables = map[string]string{"VALUE": "x"}
+	p, err := f.h.Plan(f.ctx, r)
+	if err != nil {
+		if reasonOf(t, err) == host.ReasonSecretFilesUnsupported {
+			t.Skip("the engine cannot mount secret files")
+		}
+		t.Fatal(err, failureDetail(err))
+	}
+	stop := hookAt(map[string]func(){"evaluated": func() {
+		if err := f.h.WriteSecret(f.ctx, f.stack, grant, []byte("two")); err != nil {
+			t.Error(err)
+		}
+	}})
+	res, err := f.apply(r, p)
+	stop()
+	if reasonOf(t, err) != host.ReasonReviewChanged || res.Outcome != host.OutcomeDeclined {
+		t.Fatal("secret written between the recipe and the lock:", err, res)
+	}
+	if names := stackContainerNames(t, f.env, f.stack); names != "" {
+		t.Fatal("the declined request changed the stack:", names)
+	}
 }
