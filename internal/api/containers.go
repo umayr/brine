@@ -4,6 +4,7 @@ import (
 	"bufio"
 	"errors"
 	"fmt"
+	"io"
 	"log/slog"
 	"net/http"
 	"strconv"
@@ -22,9 +23,18 @@ type containerHandler struct {
 	agent         agent.Agent
 	store         store.StackStore
 	deployTimeout time.Duration
+	hosts         *pairedHosts
 }
 
 func (h *containerHandler) list(w http.ResponseWriter, r *http.Request) {
+	rm, ok := h.hosts.pairedHost(w, r)
+	if !ok {
+		return
+	}
+	if rm != nil {
+		h.hosts.listContainers(w, r, rm)
+		return
+	}
 	containers, err := h.agent.Engine().ListContainers(r.Context())
 	if err != nil {
 		writeError(w, http.StatusInternalServerError, "Container inventory unavailable; check the local container engine and retry")
@@ -34,6 +44,14 @@ func (h *containerHandler) list(w http.ResponseWriter, r *http.Request) {
 }
 
 func (h *containerHandler) get(w http.ResponseWriter, r *http.Request) {
+	rm, ok := h.hosts.pairedHost(w, r)
+	if !ok {
+		return
+	}
+	if rm != nil {
+		h.hosts.inspectContainer(w, r, rm, chi.URLParam(r, "id"))
+		return
+	}
 	id := chi.URLParam(r, "id")
 	c, err := h.agent.Engine().InspectContainer(r.Context(), id)
 	if err != nil {
@@ -83,6 +101,14 @@ func (h *containerHandler) managed(w http.ResponseWriter, r *http.Request, id, a
 }
 
 func (h *containerHandler) start(w http.ResponseWriter, r *http.Request) {
+	rm, ok := h.hosts.pairedHost(w, r)
+	if !ok {
+		return
+	}
+	if rm != nil {
+		h.hosts.changeContainer(w, r, rm, chi.URLParam(r, "id"), "start", "started")
+		return
+	}
 	id := chi.URLParam(r, "id")
 	if h.managed(w, r, id, "start", "started") {
 		return
@@ -100,6 +126,14 @@ func (h *containerHandler) start(w http.ResponseWriter, r *http.Request) {
 }
 
 func (h *containerHandler) stop(w http.ResponseWriter, r *http.Request) {
+	rm, ok := h.hosts.pairedHost(w, r)
+	if !ok {
+		return
+	}
+	if rm != nil {
+		h.hosts.changeContainer(w, r, rm, chi.URLParam(r, "id"), "stop", "stopped")
+		return
+	}
 	id := chi.URLParam(r, "id")
 	if h.managed(w, r, id, "stop", "stopped") {
 		return
@@ -113,6 +147,14 @@ func (h *containerHandler) stop(w http.ResponseWriter, r *http.Request) {
 }
 
 func (h *containerHandler) restart(w http.ResponseWriter, r *http.Request) {
+	rm, ok := h.hosts.pairedHost(w, r)
+	if !ok {
+		return
+	}
+	if rm != nil {
+		h.hosts.changeContainer(w, r, rm, chi.URLParam(r, "id"), "restart", "restarted")
+		return
+	}
 	id := chi.URLParam(r, "id")
 	if h.managed(w, r, id, "restart", "restarted") {
 		return
@@ -141,12 +183,26 @@ func (h *containerHandler) logs(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 
+	rm, ok := h.hosts.pairedHost(w, r)
+	if !ok {
+		return
+	}
+	if rm != nil {
+		h.hosts.containerLogs(w, r, rm, id, follow, tail)
+		return
+	}
 	rc, err := h.agent.Engine().ContainerLogs(r.Context(), id, follow, tail)
 	if err != nil {
 		writeError(w, http.StatusInternalServerError, "Container logs unavailable; check the container and local engine, then retry")
 		return
 	}
 	defer rc.Close()
+	streamLogs(w, rc, "Log stream incomplete; check the local container engine and retry")
+}
+
+// streamLogs sends each line as an event, then a done event that says whether
+// the stream ended or broke.
+func streamLogs(w http.ResponseWriter, rc io.Reader, incomplete string) {
 
 	w.Header().Set("Content-Type", "text/event-stream")
 	w.Header().Set("Cache-Control", "no-cache")
@@ -167,7 +223,7 @@ func (h *containerHandler) logs(w http.ResponseWriter, r *http.Request) {
 	}
 	terminal := "stream ended"
 	if scanner.Err() != nil {
-		terminal = "Log stream incomplete; check the local container engine and retry"
+		terminal = incomplete
 	}
 	fmt.Fprintf(w, "event: done\ndata: %s\n\n", terminal)
 	if canFlush {

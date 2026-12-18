@@ -400,3 +400,34 @@ func TestNonCanonicalSpellingsNeverBypassAuthentication(t *testing.T) {
 		}
 	}
 }
+
+// An API change on a paired host records the host with the object, as the host
+// pages do. Nothing else in the query is recorded.
+func TestAuditRecordsThePairedHostOfAnAPIChange(t *testing.T) {
+	s := auditServer(t)
+	owner := map[string]string{"Authorization": "Bearer " + auditToken}
+	request(s, http.MethodPost, "/api/containers/abc/stop?host=h1&emergency=true&note=synthetic-private", "", owner)
+	request(s, http.MethodDelete, "/api/images/sha256:def?host=h1", "", owner)
+	request(s, http.MethodPost, "/api/images/pull?host=h1", `{"ref":"nginx:1"}`, owner)
+	request(s, http.MethodPost, "/api/containers/abc/restart", "", nil) // refused, on this host
+	page, err := s.audit.Read("", 0, 20)
+	if err != nil {
+		t.Fatal(err)
+	}
+	// Changes to containers are recorded when they start and when they end.
+	got := map[string]bool{}
+	for _, e := range page.Entries {
+		got[e.Action+" "+e.Object+" "+e.Via] = true
+	}
+	for _, w := range []string{"container.stop h1/abc bearer", "image.remove h1/sha256:def bearer", "image.pull h1 bearer", "container.restart abc "} {
+		if !got[w] {
+			t.Errorf("no entry %q in %v", w, got)
+		}
+	}
+	if len(got) != 4 {
+		t.Errorf("entries: %v", got)
+	}
+	if log := auditFile(t, s); strings.Contains(log, "synthetic-private") || strings.Contains(log, "emergency") {
+		t.Fatalf("the audit log holds more of the query than the host:\n%s", log)
+	}
+}

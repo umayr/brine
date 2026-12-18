@@ -203,6 +203,10 @@ func resolve(routes chi.Routes, r *http.Request, cp string) resolved {
 		return resolved{rule: Rule{Action: Unmapped}}
 	}
 	var parts []string
+	// Only the host's ID is read from the query; nothing else in it is recorded.
+	if host := r.URL.Query()["host"]; hostQuery[r.Method+" "+pattern] && len(host) == 1 && host[0] != "" {
+		parts = append(parts, host[0])
+	}
 	for _, key := range rule.Object {
 		if v := rctx.URLParam(key); v != "" {
 			parts = append(parts, v)

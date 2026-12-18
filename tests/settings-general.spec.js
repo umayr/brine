@@ -56,6 +56,8 @@ test('General uses one password confirmation, rotates tokens, and revokes old br
   await expect(memberPage.getByRole('heading',{name:'My stacks'})).toBeVisible(); await expect(memberPage.getByRole('link',{name:'media'})).toHaveAttribute('href','/api/stacks/media/containers');
   expect((await invited.request.get(root+'/settings/general')).status()).toBe(403);
   expect((await invited.request.get(root+'/api/stacks/other/containers')).status()).toBe(403);
+  // A member names no paired host, not even on its own stack; owner only.
+  for (const p of ['/api/containers?host=abc', '/api/images?host=abc', '/api/stacks/media/containers?host=abc']) expect((await invited.request.get(root+p)).status()).toBe(403);
   await members.getByRole('button',{name:'List members'}).click(); await password.fill(original); await dialog.getByRole('button',{name:'List members'}).click();
   await expect(members.getByRole('listitem')).toContainText('reader · viewer · active');
   const memberKeys = page.getByRole('region',{name:'Scoped API keys'});
