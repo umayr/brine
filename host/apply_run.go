@@ -76,8 +76,12 @@ func (h *Host) apply(ctx context.Context, request ApplyRequest, events func(Even
 	a := &applyRun{h: h, req: request, pending: pending, out: newEmitter(request.RequestID, events), stack: r.Stack}
 	defer a.out.close()
 	defer func() {
-		// A panic is recorded, then the locks are released by the defers above.
-		// Its value is never kept: it can hold configuration.
+		// A panic in run unwinds run's own defers first, so the qualified
+		// journal's lock and the secrets lock are already released when it is
+		// recorded here; the request's own lock and the stack's are held until
+		// Close. That is harmless: Deploy recovers the panics of its goroutines,
+		// and a panic in run itself comes before Start, so the outcome is
+		// declined. Its value is never kept: it can hold configuration.
 		if recover() != nil {
 			res, err = a.finish(ctx, &dag.PanicError{})
 		}

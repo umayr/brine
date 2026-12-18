@@ -147,7 +147,7 @@ func serviceResult(res host.Result, service string) *host.ResourceResult {
 const applyImage = "docker.io/library/busybox:1.36"
 
 func sleeper(extra string) string {
-	return `image = "` + applyImage + `"; pullPolicy = "missing"; command = List("sleep", "300"); environment { ["K"] = read("env:VALUE") } ` + extra
+	return `image = "` + applyImage + `"; pullPolicy = "missing"; command = List("sh", "-c", "trap 'exit 0' TERM; while true; do sleep 1; done"); environment { ["K"] = read("env:VALUE") } ` + extra
 }
 
 // Apply runs a reviewed up on a real engine and records what it did.
