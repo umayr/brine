@@ -567,6 +567,9 @@ func (d *DockerEngine) startService(ctx context.Context, name string, svc *confi
 		removeFailed = nil
 	}
 	if err := startCreated(ctx, ctx, name, containerName, resp.ID, func() error {
+		if err := beforeStart(ctx, resp.ID); err != nil {
+			return err
+		}
 		return propagationRejected(name, volumes, d.cli.ContainerStart(ctx, resp.ID, container.StartOptions{}))
 	}, removeFailed); err != nil {
 		if retainOnFailure {

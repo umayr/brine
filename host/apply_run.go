@@ -166,6 +166,9 @@ func (a *applyRun) run(ctx context.Context) (Result, error) {
 		return a.finish(ctx, err)
 	}
 	a.ev = ev
+	if applyHook != nil {
+		applyHook("evaluated")
+	}
 	engine, err := h.connect(ctx)
 	if err != nil {
 		return a.finish(ctx, err)
@@ -229,6 +232,9 @@ func (a *applyRun) run(ctx context.Context) (Result, error) {
 		Wrap:            a.wrap,
 		Progress:        a.progress,
 		RecoverPanics:   true,
+		// A cancelled deployment removes nothing, which is not what an
+		// ordinary failure does.
+		KeepOnCancel: true,
 	})
 	return a.finish(ctx, err)
 }
@@ -251,6 +257,9 @@ func (a *applyRun) gate(ctx context.Context, p *core.Plan) error {
 		return &Error{Reason: ReasonReviewChanged}
 	}
 	a.found = found
+	if applyHook != nil {
+		applyHook("gated")
+	}
 	return nil
 }
 
@@ -282,6 +291,9 @@ func (a *applyRun) beforeChange(ctx context.Context) error {
 	a.with(func() { a.started = true })
 	a.out.emit(EventOperationStarted, nil, "", "", "")
 	a.with(a.save)
+	if applyHook != nil {
+		applyHook("started")
+	}
 	return nil
 }
 

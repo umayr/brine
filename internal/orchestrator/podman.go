@@ -516,6 +516,9 @@ func (p *PodmanEngine) startService(ctx context.Context, name string, svc *confi
 		removeFailed = nil
 	}
 	if err := startCreated(ctx, ctx, name, containerName, res.ID, func() error {
+		if err := beforeStart(ctx, res.ID); err != nil {
+			return err
+		}
 		return propagationRejected(name, volumes, containers.Start(p.operationContext(ctx), res.ID, nil))
 	}, removeFailed); err != nil {
 		if keep {
