@@ -124,23 +124,26 @@ type applyRun struct {
 	final *core.Plan
 	live  []liveState
 
-	mu        sync.Mutex
-	started   bool // the journal says running: the first change may be made
-	stop      context.CancelFunc
-	saveErr   error
-	items     []*item
-	byKey     map[string]*item
-	byService map[string]*item
-	known     map[string]string // container ID to name: what step 6 read and what Apply created
-	jobIDs    map[string]string // job container ID to job name
-	pulled    map[string]error  // before the items exist
-	resolved  map[string]string // image reference to the ID it had after the pulls
-	failure   error             // the first failure of an engine call
-	jobFailed bool
-	unknown   bool   // a step ended in a way the engine did not answer
-	reason    Reason // overrides the reason of a failed outcome
-	created   map[string]bool
-	wrapErr   error
+	mu            sync.Mutex
+	started       bool // the journal says running: the first change may be made
+	stop          context.CancelFunc
+	saveErr       error
+	items         []*item
+	byKey         map[string]*item
+	byService     map[string]*item
+	known         map[string]string // container ID to name: what step 6 read and what Apply created
+	jobIDs        map[string]string // job container ID to job name
+	pulled        map[string]error  // before the items exist
+	resolved      map[string]string // image reference to the ID it had after the pulls
+	failure       error             // the first failure of an engine call
+	jobFailed     bool
+	readUntil     time.Time // reads are repeated until then
+	timeout       time.Duration
+	unknown       bool // a step ended in a way the engine did not answer
+	unknownReason Reason
+	reason        Reason // overrides the reason of a failed outcome
+	created       map[string]bool
+	wrapErr       error
 }
 
 // with runs f holding the lock. It is the only way to hold it, so that a panic
@@ -166,6 +169,9 @@ func (a *applyRun) run(ctx context.Context) (Result, error) {
 		return a.finish(ctx, err)
 	}
 	a.ev = ev
+	if applyHook != nil {
+		applyHook("evaluated")
+	}
 	engine, err := h.connect(ctx)
 	if err != nil {
 		return a.finish(ctx, err)
@@ -213,6 +219,7 @@ func (a *applyRun) run(ctx context.Context) (Result, error) {
 	if timeout == 0 {
 		timeout = defaultTimeout
 	}
+	a.timeout = timeout
 	err = core.Deploy(ctx, ev.cfg, core.DeployOptions{
 		Stack:           a.stack,
 		Services:        r.Services,
@@ -229,6 +236,9 @@ func (a *applyRun) run(ctx context.Context) (Result, error) {
 		Wrap:            a.wrap,
 		Progress:        a.progress,
 		RecoverPanics:   true,
+		// A cancelled deployment removes nothing, which is not what an
+		// ordinary failure does.
+		KeepOnCancel: true,
 	})
 	return a.finish(ctx, err)
 }
@@ -251,6 +261,9 @@ func (a *applyRun) gate(ctx context.Context, p *core.Plan) error {
 		return &Error{Reason: ReasonReviewChanged}
 	}
 	a.found = found
+	if applyHook != nil {
+		applyHook("gated")
+	}
 	return nil
 }
 
@@ -279,9 +292,15 @@ func (a *applyRun) beforeChange(ctx context.Context) error {
 	if err := a.pending.Start(); err != nil {
 		return journalError(err)
 	}
-	a.with(func() { a.started = true })
+	a.with(func() {
+		a.started = true
+		a.readUntil = time.Now().Add(a.timeout)
+	})
 	a.out.emit(EventOperationStarted, nil, "", "", "")
 	a.with(a.save)
+	if applyHook != nil {
+		applyHook("started")
+	}
 	return nil
 }
 

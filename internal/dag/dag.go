@@ -74,6 +74,7 @@ type Graph struct {
 
 	beforeChange                func(context.Context) error
 	keepOnCancel, recoverPanics bool
+	keepContext                 context.Context
 	before                      func(context.Context, string, Action) error
 }
 
@@ -143,8 +144,14 @@ func (g *Graph) BeforeAction(f func(context.Context, string, Action) error) { g.
 // immediately before its first change to the stack.
 func (g *Graph) BeforeChange(f func(context.Context) error) { g.beforeChange = f }
 
-// KeepOnCancel leaves the containers Run created if its context is cancelled.
+// KeepOnCancel leaves the containers Run created if the context is cancelled.
 func (g *Graph) KeepOnCancel(keep bool) { g.keepOnCancel = keep }
+
+// KeepContext is the context whose end, by cancellation or by its deadline,
+// KeepOnCancel keeps the containers for. Run's own timeout is not part of it:
+// that one is a failure of the deployment and tears it down. Without it the
+// context Run is given decides, and only its cancellation counts.
+func (g *Graph) KeepContext(ctx context.Context) { g.keepContext = ctx }
 
 // RecoverPanics makes a panic in a goroutine of Preflight or Run its error.
 func (g *Graph) RecoverPanics(recover bool) { g.recoverPanics = recover }
@@ -478,7 +485,7 @@ func (g *Graph) run(ctx context.Context, engine orchestrator.Engine, stackName s
 			failures = append(failures, fmt.Errorf("service %q: %s is not attached to any container", n.name, orchestrator.DescribeVolumes(n.carried)))
 		}
 	}
-	if err != nil && g.keepOnCancel && errors.Is(caller.Err(), context.Canceled) {
+	if err != nil && g.keepOnCancel && g.keepEnded(caller) {
 		return errors.Join(failures...)
 	}
 	if err != nil {
@@ -510,6 +517,15 @@ func (g *Graph) run(ctx context.Context, engine orchestrator.Engine, stackName s
 		return fmt.Errorf("partial deployment (successful services retained): %w", err)
 	}
 	return nil
+}
+
+// keepEnded says whether the context that decides ended the way that keeps the
+// containers.
+func (g *Graph) keepEnded(caller context.Context) bool {
+	if g.keepContext != nil {
+		return g.keepContext.Err() != nil
+	}
+	return errors.Is(caller.Err(), context.Canceled)
 }
 
 // waitReady polls until the container is running, or healthy when hasHealthCheck.

@@ -18,16 +18,22 @@ import (
 )
 
 type applyFixture struct {
-	t     *testing.T
-	ctx   context.Context
-	h     *host.Host
-	root  string
-	stack string
-	bin   string
-	env   string
+	t       *testing.T
+	ctx     context.Context
+	h       *host.Host
+	options host.Options
+	root    string
+	stack   string
+	bin     string
+	env     string
+	socket  string // the engine's own socket
 }
 
-func newApplyFixture(t *testing.T) *applyFixture {
+func newApplyFixture(t *testing.T) *applyFixture { return newApplyFixtureOn(t, nil) }
+
+// newApplyFixtureOn opens the host on the socket change returns for the
+// engine's, and with the options change leaves.
+func newApplyFixtureOn(t *testing.T, change func(socket string, o *host.Options)) *applyFixture {
 	env := integrationEnv(t)
 	socket := hostSocket(env.engine)
 	if !strings.HasPrefix(socket, "unix:///") {
@@ -62,26 +68,33 @@ func newApplyFixture(t *testing.T) *applyFixture {
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Minute)
 	t.Cleanup(cancel)
-	h, err := host.Open(ctx, host.Options{Engine: host.EngineKind(env.engine), Socket: socket, StateDir: state,
-		SecretsDir: "/run/dill/secrets", PklPath: pkl, PklCacheDir: t.TempDir()})
+	options := host.Options{Engine: host.EngineKind(env.engine), Socket: socket, StateDir: state,
+		SecretsDir: "/run/dill/secrets", PklPath: pkl, PklCacheDir: t.TempDir()}
+	if change != nil {
+		change(socket, &options)
+	}
+	h, err := host.Open(ctx, options)
 	if err != nil {
-		t.Fatal(err)
+		t.Fatal(err, failureDetail(err))
 	}
 	t.Cleanup(func() { h.Close() })
-	f := &applyFixture{t: t, ctx: ctx, h: h, root: root, bin: dillBinary(t, repo), env: env.engine,
+	f := &applyFixture{t: t, ctx: ctx, h: h, options: options, root: root, bin: dillBinary(t, repo), env: env.engine, socket: socket,
 		stack: fmt.Sprintf("dill-it-apply-%d", time.Now().UnixNano())}
 	cleanupStack(t, f.bin, "", f.stack)
 	return f
 }
 
 // recipe writes main.pkl with the services given as Pkl bodies.
-func (f *applyFixture) recipe(services map[string]string) {
+func (f *applyFixture) recipe(services map[string]string) { f.recipeWith("", services) }
+
+// recipeWith also declares the jobs, given as Pkl, and a name.
+func (f *applyFixture) recipeWith(extra string, services map[string]string) {
 	f.t.Helper()
 	var body []string
 	for name, service := range services {
 		body = append(body, fmt.Sprintf("[%q] { %s }", name, service))
 	}
-	text := "amends \"dill.pkl\"\nconfig { engine = \"" + f.env + "\"; services {\n" + strings.Join(body, "\n") + "\n} }\n"
+	text := "amends \"dill.pkl\"\nconfig { engine = \"" + f.env + "\"; " + extra + " services {\n" + strings.Join(body, "\n") + "\n} }\n"
 	if err := os.WriteFile(filepath.Join(f.root, "main.pkl"), []byte(text), 0o600); err != nil {
 		f.t.Fatal(err)
 	}

@@ -43,3 +43,21 @@ func startCreated(ctx, cleanupBase context.Context, name, containerName, id stri
 	}
 	return err
 }
+
+type beforeStartKey struct{}
+
+// WithBeforeStart makes StartService call f with the ID of the container it
+// has created, before it starts it. An error from f is a failed start: the
+// container is removed as after any failed start, unless it holds data, and
+// nothing runs.
+func WithBeforeStart(ctx context.Context, f func(ctx context.Context, id string) error) context.Context {
+	return context.WithValue(ctx, beforeStartKey{}, f)
+}
+
+// beforeStart runs the check WithBeforeStart set, if there is one.
+func beforeStart(ctx context.Context, id string) error {
+	if f, ok := ctx.Value(beforeStartKey{}).(func(context.Context, string) error); ok {
+		return f(ctx, id)
+	}
+	return nil
+}

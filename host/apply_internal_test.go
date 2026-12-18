@@ -3,6 +3,9 @@ package host
 import (
 	"context"
 	"errors"
+	"io"
+	"net/url"
+	"time"
 
 	"github.com/umayr/dill/internal/orchestrator"
 	"os"
@@ -79,8 +82,8 @@ func TestApplyUnknownJobResult(t *testing.T) {
 	a.pending = nil
 	a.saveErr = nil
 	a.started = false // nothing to journal in this test
-	_, _ = a.waitJob("c1", func() (orchestrator.JobResult, error) { return orchestrator.JobResult{}, nil })
-	if it.res.State != ResourceUnknown || it.res.Reason != ReasonJobFailed {
+	_, _ = a.waitJob(context.Background(), "c1", func() (orchestrator.JobResult, error) { return orchestrator.JobResult{}, nil })
+	if it.res.State != ResourceUnknown {
 		t.Fatal(it.res)
 	}
 	outcome, reason, _ := a.conclude(context.Background(), errors.New("job migrate outcome unknown"), true, nil)
@@ -91,8 +94,32 @@ func TestApplyUnknownJobResult(t *testing.T) {
 	b := &applyRun{ev: &evaluated{}, out: newEmitter("id", nil)}
 	b.byKey = map[string]*item{key(JobRun, "migrate"): {res: ResourceResult{State: ResourceNotAttempted}}}
 	b.jobIDs = map[string]string{"c1": "migrate"}
-	_, _ = b.waitJob("c1", func() (orchestrator.JobResult, error) { return orchestrator.JobResult{Known: true, ExitCode: 3}, nil })
+	_, _ = b.waitJob(context.Background(), "c1", func() (orchestrator.JobResult, error) { return orchestrator.JobResult{Known: true, ExitCode: 3}, nil })
 	if outcome, reason, _ := b.conclude(context.Background(), errors.New("job failed"), true, nil); outcome != OutcomeFailed || reason != ReasonJobFailed {
 		t.Fatal(outcome, reason)
+	}
+}
+
+// A read the engine does not answer is repeated only until the request's
+// timeout has passed, whatever context it runs on.
+func TestApplyRetryIsBounded(t *testing.T) {
+	a := &applyRun{started: true, readUntil: time.Now().Add(-time.Second)}
+	calls := 0
+	_, err := retried(a, context.Background(), func() (int, error) {
+		calls++
+		return 0, &url.Error{Op: "Get", URL: "http://engine", Err: io.EOF}
+	})
+	if err == nil || calls != 1 {
+		t.Fatal(calls, err)
+	}
+	a.readUntil = time.Now().Add(2500 * time.Millisecond)
+	calls = 0
+	start := time.Now()
+	retried(a, context.Background(), func() (int, error) {
+		calls++
+		return 0, &url.Error{Op: "Get", URL: "http://engine", Err: io.EOF}
+	})
+	if calls < 2 || time.Since(start) > 5*time.Second {
+		t.Fatal(calls, time.Since(start))
 	}
 }

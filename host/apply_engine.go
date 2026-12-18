@@ -42,56 +42,80 @@ func (e *dockerRecorded) PullImage(ctx context.Context, image string, w io.Write
 	return e.a.pull(ctx, e.DockerEngine, image, w)
 }
 func (e *dockerRecorded) EnsureNetwork(ctx context.Context, name string) error {
-	return e.a.ensure(ctx, Network, name, func() error { return e.DockerEngine.EnsureNetwork(ctx, name) })
+	return e.a.ensure(ctx, Network, name, func(c context.Context) error { return e.DockerEngine.EnsureNetwork(c, name) })
 }
 func (e *dockerRecorded) EnsureVolume(ctx context.Context, name, stack string) error {
-	return e.a.ensure(ctx, Volume, name, func() error { return e.DockerEngine.EnsureVolume(ctx, name, stack) })
+	return e.a.ensure(ctx, Volume, name, func(c context.Context) error { return e.DockerEngine.EnsureVolume(c, name, stack) })
 }
 func (e *dockerRecorded) StopService(ctx context.Context, id string) error {
-	return e.a.step(ctx, e.DockerEngine, id, "stop", func() error { return e.DockerEngine.StopService(ctx, id) })
+	return e.a.step(ctx, e.DockerEngine, id, "stop", func(c context.Context) error { return e.DockerEngine.StopService(c, id) })
 }
 func (e *dockerRecorded) RemoveService(ctx context.Context, id string) error {
-	return e.a.step(ctx, e.DockerEngine, id, "remove", func() error { return e.DockerEngine.RemoveService(ctx, id) })
+	return e.a.step(ctx, e.DockerEngine, id, "remove", func(c context.Context) error { return e.DockerEngine.RemoveService(c, id) })
 }
 func (e *dockerRecorded) StartExisting(ctx context.Context, id string) error {
-	return e.a.step(ctx, e.DockerEngine, id, "start", func() error { return e.DockerEngine.StartExisting(ctx, id) })
+	return e.a.step(ctx, e.DockerEngine, id, "start", func(c context.Context) error { return e.DockerEngine.StartExisting(c, id) })
 }
 func (e *dockerRecorded) StartService(ctx context.Context, name string, svc *config.Service, stack string) (string, error) {
-	return e.a.create(ctx, e.DockerEngine, name, func() (string, error) { return e.DockerEngine.StartService(ctx, name, svc, stack) })
+	return e.a.create(ctx, e.DockerEngine, name, svc, func(c context.Context) (string, error) { return e.DockerEngine.StartService(c, name, svc, stack) })
 }
 func (e *dockerRecorded) CreateJob(ctx context.Context, spec orchestrator.JobSpec) (string, error) {
-	return e.a.createJob(spec, func() (string, error) { return e.DockerEngine.CreateJob(ctx, spec) })
+	return e.a.createJob(ctx, spec, func(c context.Context) (string, error) { return e.DockerEngine.CreateJob(c, spec) })
+}
+func (e *dockerRecorded) StartJob(ctx context.Context, id string) error {
+	return e.a.startJob(ctx, id, func(c context.Context) error { return e.DockerEngine.StartJob(c, id) })
 }
 func (e *dockerRecorded) WaitJob(ctx context.Context, id string) (orchestrator.JobResult, error) {
-	return e.a.waitJob(id, func() (orchestrator.JobResult, error) { return e.DockerEngine.WaitJob(ctx, id) })
+	return e.a.waitJob(ctx, id, func() (orchestrator.JobResult, error) { return e.DockerEngine.WaitJob(ctx, id) })
+}
+func (e *dockerRecorded) IsReady(ctx context.Context, name string, health bool) (bool, error) {
+	return retried(e.a, ctx, func() (bool, error) { return e.DockerEngine.IsReady(ctx, name, health) })
+}
+func (e *dockerRecorded) ServiceStatus(ctx context.Context, name string) (*orchestrator.ContainerStatus, error) {
+	return retried(e.a, ctx, func() (*orchestrator.ContainerStatus, error) { return e.DockerEngine.ServiceStatus(ctx, name) })
+}
+func (e *dockerRecorded) InspectConfig(ctx context.Context, name string) (*orchestrator.LiveConfig, error) {
+	return retried(e.a, ctx, func() (*orchestrator.LiveConfig, error) { return e.DockerEngine.InspectConfig(ctx, name) })
 }
 
 func (e *podmanRecorded) PullImage(ctx context.Context, image string, w io.Writer) error {
 	return e.a.pull(ctx, e.PodmanEngine, image, w)
 }
 func (e *podmanRecorded) EnsureNetwork(ctx context.Context, name string) error {
-	return e.a.ensure(ctx, Network, name, func() error { return e.PodmanEngine.EnsureNetwork(ctx, name) })
+	return e.a.ensure(ctx, Network, name, func(c context.Context) error { return e.PodmanEngine.EnsureNetwork(c, name) })
 }
 func (e *podmanRecorded) EnsureVolume(ctx context.Context, name, stack string) error {
-	return e.a.ensure(ctx, Volume, name, func() error { return e.PodmanEngine.EnsureVolume(ctx, name, stack) })
+	return e.a.ensure(ctx, Volume, name, func(c context.Context) error { return e.PodmanEngine.EnsureVolume(c, name, stack) })
 }
 func (e *podmanRecorded) StopService(ctx context.Context, id string) error {
-	return e.a.step(ctx, e.PodmanEngine, id, "stop", func() error { return e.PodmanEngine.StopService(ctx, id) })
+	return e.a.step(ctx, e.PodmanEngine, id, "stop", func(c context.Context) error { return e.PodmanEngine.StopService(c, id) })
 }
 func (e *podmanRecorded) RemoveService(ctx context.Context, id string) error {
-	return e.a.step(ctx, e.PodmanEngine, id, "remove", func() error { return e.PodmanEngine.RemoveService(ctx, id) })
+	return e.a.step(ctx, e.PodmanEngine, id, "remove", func(c context.Context) error { return e.PodmanEngine.RemoveService(c, id) })
 }
 func (e *podmanRecorded) StartExisting(ctx context.Context, id string) error {
-	return e.a.step(ctx, e.PodmanEngine, id, "start", func() error { return e.PodmanEngine.StartExisting(ctx, id) })
+	return e.a.step(ctx, e.PodmanEngine, id, "start", func(c context.Context) error { return e.PodmanEngine.StartExisting(c, id) })
 }
 func (e *podmanRecorded) StartService(ctx context.Context, name string, svc *config.Service, stack string) (string, error) {
-	return e.a.create(ctx, e.PodmanEngine, name, func() (string, error) { return e.PodmanEngine.StartService(ctx, name, svc, stack) })
+	return e.a.create(ctx, e.PodmanEngine, name, svc, func(c context.Context) (string, error) { return e.PodmanEngine.StartService(c, name, svc, stack) })
 }
 func (e *podmanRecorded) CreateJob(ctx context.Context, spec orchestrator.JobSpec) (string, error) {
-	return e.a.createJob(spec, func() (string, error) { return e.PodmanEngine.CreateJob(ctx, spec) })
+	return e.a.createJob(ctx, spec, func(c context.Context) (string, error) { return e.PodmanEngine.CreateJob(c, spec) })
+}
+func (e *podmanRecorded) StartJob(ctx context.Context, id string) error {
+	return e.a.startJob(ctx, id, func(c context.Context) error { return e.PodmanEngine.StartJob(c, id) })
 }
 func (e *podmanRecorded) WaitJob(ctx context.Context, id string) (orchestrator.JobResult, error) {
-	return e.a.waitJob(id, func() (orchestrator.JobResult, error) { return e.PodmanEngine.WaitJob(ctx, id) })
+	return e.a.waitJob(ctx, id, func() (orchestrator.JobResult, error) { return e.PodmanEngine.WaitJob(ctx, id) })
+}
+func (e *podmanRecorded) IsReady(ctx context.Context, name string, health bool) (bool, error) {
+	return retried(e.a, ctx, func() (bool, error) { return e.PodmanEngine.IsReady(ctx, name, health) })
+}
+func (e *podmanRecorded) ServiceStatus(ctx context.Context, name string) (*orchestrator.ContainerStatus, error) {
+	return retried(e.a, ctx, func() (*orchestrator.ContainerStatus, error) { return e.PodmanEngine.ServiceStatus(ctx, name) })
+}
+func (e *podmanRecorded) InspectConfig(ctx context.Context, name string) (*orchestrator.LiveConfig, error) {
+	return retried(e.a, ctx, func() (*orchestrator.LiveConfig, error) { return e.PodmanEngine.InspectConfig(ctx, name) })
 }
 
 func (a *applyRun) pull(ctx context.Context, inner orchestrator.Engine, image string, w io.Writer) error {
@@ -118,36 +142,86 @@ func (a *applyRun) pull(ctx context.Context, inner orchestrator.Engine, image st
 	return err
 }
 
-func (a *applyRun) ensure(_ context.Context, kind ResourceKind, name string, do func() error) error {
+// Deadlines of the changes to the engine. A change is made on a context that
+// the caller's cancellation does not reach, so that one that started is seen
+// through; this bounds it. A stop gets the container's own grace period (the
+// longer of the old container's and the new recipe's, ten seconds if neither
+// is set) and two minutes more; every other change gets two minutes.
+const (
+	changeDeadline    = 2 * time.Minute
+	defaultStopGrace  = 10 * time.Second
+	readRetryInterval = time.Second
+)
+
+// detached is the context of one change.
+func detached(ctx context.Context, d time.Duration) (context.Context, context.CancelFunc) {
+	return context.WithTimeout(context.WithoutCancel(ctx), d)
+}
+
+func (a *applyRun) ensure(ctx context.Context, kind ResourceKind, name string, do func(context.Context) error) error {
+	// After a cancel no change is started. One that started is seen through.
+	if err := ctx.Err(); err != nil {
+		return err
+	}
 	var it *item
 	a.with(func() {
 		it = a.byKey[key(kind, name)]
 		a.begin(it)
 	})
-	err := do()
+	c, cancel := detached(ctx, changeDeadline)
+	defer cancel()
+	err := do(c)
 	a.with(func() {
-		if err != nil {
+		switch {
+		case err == nil:
+			a.done(it)
+		case answered(err):
 			a.fail(it, ReasonEngineError, err)
-			return
+		default:
+			a.unsure(it, ReasonEngineUnavailable, err)
 		}
-		a.done(it)
 	})
 	return err
 }
 
+// stopDeadline is the deadline of stopping the container of an item.
+func (a *applyRun) stopDeadline(it *item) time.Duration {
+	grace := defaultStopGrace
+	if it == nil {
+		return grace + changeDeadline
+	}
+	if service := a.ev.cfg.Services[it.res.Resource.Service]; service != nil && service.StopGracePeriod != nil {
+		grace = max(grace, time.Duration(*service.StopGracePeriod)*time.Second)
+	}
+	for _, live := range a.live {
+		if live.Name == it.res.Resource.Name && live.Live != nil && live.Live.StopTimeout != nil {
+			grace = max(grace, time.Duration(*live.Live.StopTimeout)*time.Second)
+		}
+	}
+	return grace + changeDeadline
+}
+
 // step stops, removes or starts a container the review named. A container that
 // took the name since is refused: Apply acts on the IDs it read, never on names.
-func (a *applyRun) step(ctx context.Context, inner orchestrator.Engine, id, what string, do func() error) error {
+func (a *applyRun) step(ctx context.Context, inner orchestrator.Engine, id, what string, do func(context.Context) error) error {
+	if err := ctx.Err(); err != nil {
+		return err
+	}
 	var (
 		name  string
 		known bool
 		it    *item
 		mine  bool
+		limit time.Duration
 	)
 	a.with(func() {
 		name, known = a.known[id]
 		it = a.byKey[key(Container, name)]
 		mine = a.created[id]
+		limit = changeDeadline
+		if what == "stop" {
+			limit = a.stopDeadline(it)
+		}
 	})
 	if !known {
 		err := fmt.Errorf("container %s is not one that was reviewed", shortID(id))
@@ -156,21 +230,57 @@ func (a *applyRun) step(ctx context.Context, inner orchestrator.Engine, id, what
 	}
 	if what == "stop" && it != nil && it.res.Verb == VerbRecreate && !mine {
 		if err := a.imageUnchanged(ctx, inner, it); err != nil {
-			a.with(func() { a.fail(it, ReasonEngineError, err) })
+			a.with(func() {
+				a.reason = ReasonReviewChanged
+				a.fail(it, ReasonReviewChanged, err)
+			})
 			return err
 		}
 	}
 	a.with(func() { a.begin(it) })
-	err := do()
+	c, cancel := detached(ctx, limit)
+	defer cancel()
+	err := do(c)
+	var seen string
+	var lookErr error
+	if err != nil && answered(err) {
+		// An error is not proof of what is there now.
+		seen, lookErr = a.look(inner, id)
+	}
 	a.with(func() {
 		switch {
-		case err != nil:
-			a.fail(it, ReasonEngineError, err)
-		case what == "remove" && it != nil:
+		case err == nil && what == "remove" && it != nil:
 			a.removed(it, id, mine)
+		case err == nil:
+		case !answered(err) || lookErr != nil || mine && what == "remove":
+			// No answer, an answer that cannot be checked, or the cleanup of a
+			// failed deployment that did not work: what is there is not known.
+			if seen != "" {
+				err = fmt.Errorf("%w (the container is %s)", err, seen)
+			}
+			a.unsure(it, ReasonEngineUnavailable, err)
+		default:
+			a.fail(it, ReasonEngineError, fmt.Errorf("%w (the container is %s)", err, seen))
 		}
 	})
 	return err
+}
+
+// look says what the engine has under an ID after a change failed. An error
+// is one that does not say: the container being gone is an answer.
+func (a *applyRun) look(inner orchestrator.Engine, id string) (string, error) {
+	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
+	defer cancel()
+	if _, err := inner.InspectConfig(ctx, id); errors.Is(err, orchestrator.ErrNotFound) {
+		return "gone", nil
+	} else if err != nil {
+		return "", err
+	}
+	status, err := inner.ServiceStatus(ctx, id)
+	if err != nil || status == nil {
+		return "", errors.Join(err, errors.New("no status"))
+	}
+	return status.State, nil
 }
 
 // removed notes that a container is gone. One this run created was removed
@@ -225,60 +335,97 @@ func (a *applyRun) imageUnchanged(ctx context.Context, inner orchestrator.Engine
 	return nil
 }
 
+// errImageChanged fails the start of a container created from an image that is
+// not the reviewed one.
+var errImageChanged = errors.New("the image changed during the deployment")
+
 // create creates and starts the container of a service.
-func (a *applyRun) create(ctx context.Context, inner orchestrator.Engine, service string, do func() (string, error)) (string, error) {
+func (a *applyRun) create(ctx context.Context, inner orchestrator.Engine, service string, svc *config.Service, do func(context.Context) (string, error)) (string, error) {
+	if err := ctx.Err(); err != nil {
+		return "", err
+	}
 	var it *item
 	a.with(func() {
 		it = a.byService[service]
 		a.begin(it)
 	})
-	id, err := do()
+	// The image the container is created from must be the reviewed one before
+	// anything runs. The check is made between the create and the start.
+	check := func(c context.Context, id string) error {
+		live, err := retried(a, c, func() (*orchestrator.LiveConfig, error) { return inner.InspectConfig(c, id) })
+		if err != nil {
+			return err
+		}
+		var want string
+		a.with(func() { want = a.resolved[imageKey(svc.Image, svc.Platform)] })
+		if live.ImageID != want {
+			return fmt.Errorf("%w: the tag of %s moved, and nothing was started", errImageChanged, svc.Image)
+		}
+		return nil
+	}
+	c, cancel := detached(orchestrator.WithBeforeStart(ctx, check), changeDeadline)
+	defer cancel()
+	id, err := do(c)
 	var imageID string
 	var inspectErr error
 	if id != "" {
 		// The image ID is what the container runs, whatever the tag does later.
 		inspectCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 10*time.Second)
 		var live *orchestrator.LiveConfig
-		if live, inspectErr = inner.InspectConfig(inspectCtx, id); inspectErr == nil {
+		live, inspectErr = retried(a, inspectCtx, func() (*orchestrator.LiveConfig, error) { return inner.InspectConfig(inspectCtx, id) })
+		if inspectErr == nil {
 			imageID = live.ImageID
 		}
 		cancel()
+	}
+	var seen string
+	var lookErr error
+	if err != nil && id == "" && answered(err) {
+		// A failed create can leave a container: say what is under the name.
+		seen, lookErr = a.look(inner, it.nameOr(service))
 	}
 	a.with(func() {
 		if id != "" && it != nil {
 			a.known[id] = it.res.Resource.Name
 			a.created[id] = true
-			it.res.ContainerID, it.res.ImageID = id, imageID
+			it.res.ContainerID, it.res.ImageID, it.started = id, imageID, true
 		}
-		if err != nil {
-			a.fail(it, ReasonEngineError, err)
-			return
-		}
-		if id == "" || it == nil {
-			return
-		}
-		svc := a.ev.cfg.Services[service]
 		switch {
-		case inspectErr != nil || imageID == "":
-			// What the container runs is not known, so neither is the outcome.
-			a.unsure(it, ReasonEngineError, errors.New("the image of the new container could not be read"))
-		case svc != nil && imageID != a.resolved[imageKey(svc.Image, svc.Platform)]:
-			err = fmt.Errorf("the new container runs an image that was not reviewed; the tag of %s changed during the deployment", svc.Image)
+		case err != nil && errors.Is(err, errImageChanged):
 			a.reason = ReasonReviewChanged
 			a.fail(it, ReasonReviewChanged, err)
+		case err != nil && answered(err) && lookErr == nil:
+			a.fail(it, ReasonEngineError, fmt.Errorf("%w (a container named %s is %s)", err, it.nameOr(service), seen))
+		case err != nil:
+			a.unsure(it, ReasonEngineUnavailable, err)
+		case id != "" && it != nil && (inspectErr != nil || imageID == ""):
+			// What the container runs is not known, so neither is the outcome.
+			a.unsure(it, ReasonEngineError, errors.New("the image of the new container could not be read"))
 		}
 	})
 	return id, err
 }
 
-func (a *applyRun) createJob(spec orchestrator.JobSpec, do func() (string, error)) (string, error) {
+func (it *item) nameOr(service string) string {
+	if it != nil {
+		return it.res.Resource.Name
+	}
+	return service
+}
+
+func (a *applyRun) createJob(ctx context.Context, spec orchestrator.JobSpec, do func(context.Context) (string, error)) (string, error) {
+	if err := ctx.Err(); err != nil {
+		return "", err
+	}
 	name := spec.Labels[orchestrator.JobNameLabel]
 	var it *item
 	a.with(func() {
 		it = a.byKey[key(JobRun, name)]
 		a.begin(it)
 	})
-	id, err := do()
+	c, cancel := detached(ctx, changeDeadline)
+	defer cancel()
+	id, err := do(c)
 	a.with(func() {
 		if err != nil {
 			// A create the engine failed may still have left the container.
@@ -290,8 +437,26 @@ func (a *applyRun) createJob(spec orchestrator.JobSpec, do func() (string, error
 	return id, err
 }
 
-func (a *applyRun) waitJob(id string, do func() (orchestrator.JobResult, error)) (orchestrator.JobResult, error) {
-	result, err := do()
+// startJob starts a job container. It is a change like any other: not begun
+// after a cancel, seen through once begun, and with no answer unknown.
+func (a *applyRun) startJob(ctx context.Context, id string, do func(context.Context) error) error {
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+	c, cancel := detached(ctx, changeDeadline)
+	defer cancel()
+	err := do(c)
+	if err != nil {
+		a.with(func() {
+			// core itself calls a failed start "outcome unknown".
+			a.unsure(a.byKey[key(JobRun, a.jobIDs[id])], ReasonEngineUnavailable, fmt.Errorf("start job: %w", err))
+		})
+	}
+	return err
+}
+
+func (a *applyRun) waitJob(ctx context.Context, id string, do func() (orchestrator.JobResult, error)) (orchestrator.JobResult, error) {
+	result, err := retried(a, ctx, func() (orchestrator.JobResult, error) { return do() })
 	a.with(func() {
 		it := a.byKey[key(JobRun, a.jobIDs[id])]
 		switch {

@@ -1,6 +1,7 @@
 package host
 
 import (
+	"cmp"
 	"context"
 	"errors"
 
@@ -11,8 +12,9 @@ import (
 
 // item is one resource of the result.
 type item struct {
-	res   ResourceResult
-	begun bool // a step on it was started
+	res     ResourceResult
+	begun   bool // a step on it was started
+	started bool // its container was created and started
 }
 
 func key(kind ResourceKind, name string) string { return string(kind) + "\x00" + name }
@@ -115,6 +117,13 @@ func (a *applyRun) fail(it *item, reason Reason, err error) {
 // unsure notes a step whose result the engine did not give, so that what it
 // did is not known. The outcome of the request is then unknown. a.mu is held.
 func (a *applyRun) unsure(it *item, reason Reason, err error) {
+	if !a.unknown {
+		// A job that did not fail is not job_failed: its result is not known.
+		a.unknownReason = reason
+		if reason == ReasonJobFailed {
+			a.unknownReason = ReasonEngineUnavailable
+		}
+	}
 	a.unknown = true
 	if it == nil {
 		return
@@ -182,6 +191,9 @@ func (a *applyRun) finish(ctx context.Context, err error) (Result, error) {
 		})
 	}
 	a.out.emit(EventOperationFinished, nil, "", reason, text)
+	if applyHook != nil {
+		applyHook("finishing")
+	}
 	rec, ferr := a.pending.Finish(string(outcome), string(reason), records, a.out.last())
 	if ferr != nil {
 		// The record stays as it was and is settled as interrupted: if the
@@ -198,6 +210,12 @@ func (a *applyRun) finish(ctx context.Context, err error) (Result, error) {
 	}
 	if outcome == OutcomeSucceeded {
 		return res, nil
+	}
+	// A refusal keeps what it says: the blocking request, the files, the
+	// diagnostics.
+	var refusal *Error
+	if errors.As(err, &refusal) && refusal.Reason == reason {
+		return res, refusal
 	}
 	return res, &Error{Reason: reason, Detail: text}
 }
@@ -243,9 +261,6 @@ func (a *applyRun) conclude(ctx context.Context, err error, started bool, saveEr
 		return OutcomeUnknown, ReasonInternal, ""
 	case errors.As(err, &teardown):
 		return OutcomeUnknown, ReasonEngineError, a.text(err)
-	case ctx.Err() != nil && errors.Is(err, ctx.Err()):
-		// Refined with cancellation.
-		return OutcomeUnknown, contextError(ctx).(*Error).Reason, ""
 	}
 	var outcome Outcome
 	var reason Reason
@@ -254,12 +269,19 @@ func (a *applyRun) conclude(ctx context.Context, err error, started bool, saveEr
 		switch {
 		case a.unknown:
 			// A step's result is not known: not job_failed, not unhealthy.
-			outcome, reason = OutcomeUnknown, ReasonEngineError
+			outcome, reason = OutcomeUnknown, cmp.Or(a.unknownReason, ReasonEngineError)
 		case a.reason != "":
 			reason = a.reason
 		case a.jobFailed:
 			reason = ReasonJobFailed
 		case a.failure != nil:
+		case ctx.Err() != nil:
+			// Cancelled with every started step known. A change that was
+			// started has been seen through, none was started after.
+			outcome, reason = OutcomeCancelled, contextError(ctx).(*Error).Reason
+		case transport(err):
+			// The engine stopped answering and did not come back in time.
+			outcome, reason = OutcomeUnknown, ReasonEngineUnavailable
 		case errors.Is(err, context.DeadlineExceeded):
 			reason = ReasonUnhealthy
 		}
@@ -292,6 +314,11 @@ func (a *applyRun) settle(err error, outcome Outcome, reason Reason, text string
 				it.res.State = ResourceDone
 			case it.begun && outcome == OutcomeUnknown:
 				it.res.State, it.res.Reason, it.res.Detail = ResourceUnknown, reason, text
+			case it.begun && outcome == OutcomeCancelled:
+				it.res.State, it.res.Reason, it.res.Detail = ResourceFailed, reason, "cancelled before it finished"
+				if it.started {
+					it.res.Detail = "started, health not checked"
+				}
 			case it.begun:
 				it.res.State, it.res.Reason, it.res.Detail = ResourceFailed, reason, text
 			}

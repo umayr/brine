@@ -96,7 +96,11 @@ func TestApplyRefusals(t *testing.T) {
 	release()
 
 	// A panic is recorded and releases every lock.
-	host.SetApplyHook(func(string) { panic("planted-secret-value") })
+	host.SetApplyHook(func(point string) {
+		if point == "locked" {
+			panic("planted-secret-value")
+		}
+	})
 	panicked := id()
 	res, err = h.Apply(ctx, host.ApplyRequest{RequestID: panicked, Request: request, Digest: "d"}, nil)
 	host.SetApplyHook(nil)
