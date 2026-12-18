@@ -717,3 +717,54 @@ func TestNoticeHeaderIsASCIIAndRoundTrips(t *testing.T) {
 		}
 	}
 }
+
+// lateEngine answers that its engine is not answering, but only once the
+// read's deadline has passed, as an agent that sees the propagated deadline
+// first does. The order is forced: no timing is involved.
+type lateEngine struct{ engine.Engine }
+
+func (lateEngine) late(ctx context.Context) error {
+	<-ctx.Done()
+	return agentapi.NewError(agentapi.ReasonEngineUnavailable, "the container engine is not answering")
+}
+func (e lateEngine) ListContainers(ctx context.Context) ([]engine.ContainerInfo, error) {
+	return nil, e.late(ctx)
+}
+func (e lateEngine) ListImages(ctx context.Context) ([]engine.ImageInfo, error) {
+	return nil, e.late(ctx)
+}
+func (e lateEngine) InspectContainer(ctx context.Context, _ string) (*engine.ContainerInfo, error) {
+	return nil, e.late(ctx)
+}
+
+func TestASlowEngineIsATimeoutNotADownEngine(t *testing.T) {
+	rig := newGroupsRig(t)
+	id, _ := rig.pair("slow", agentapi.Access_ACCESS_DEPLOY, hosttest.NewEngine("e", running("web")))
+	rig.handler.hosts.engines.timeout = 50 * time.Millisecond
+	rig.handler.hosts.engines.open = func(string) engine.Engine { return lateEngine{} }
+
+	if body := rig.get("/web/host-groups/" + id).Body.String(); !strings.Contains(body, `data-host-state="timeout"`) {
+		t.Errorf("group: %s", body)
+	}
+	host, _ := rig.handler.hosts.dir.Get(id)
+	if snap := rig.handler.hosts.engines.snapshot(context.Background(), host); snap.State != groupTimeout {
+		t.Errorf("dashboard count: %q", snap.State)
+	}
+	w := rig.get("/hosts/" + id + "/containers/" + hosttest.ContainerID("web"))
+	if w.Code != http.StatusGatewayTimeout || !strings.Contains(w.Body.String(), "slow didn't answer in") {
+		t.Errorf("detail: %d %s", w.Code, w.Body)
+	}
+
+	// An engine that is down in time is still reported as down.
+	rig.handler.hosts.engines.open = func(string) engine.Engine { return downEngine{} }
+	rig.handler.hosts.engines.last = map[string]*hostRead{}
+	if body := rig.get("/web/host-groups/" + id).Body.String(); !strings.Contains(body, `data-host-state="unavailable"`) {
+		t.Errorf("down group: %s", body)
+	}
+}
+
+type downEngine struct{ engine.Engine }
+
+func (downEngine) ListContainers(context.Context) ([]engine.ContainerInfo, error) {
+	return nil, agentapi.NewError(agentapi.ReasonEngineUnavailable, "the container engine is not answering")
+}

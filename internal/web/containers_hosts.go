@@ -129,6 +129,7 @@ func (h *Handler) hostContainerDetail(w http.ResponseWriter, r *http.Request) {
 	ctx, cancel := context.WithTimeout(r.Context(), h.hosts.engines.timeout)
 	defer cancel()
 	c, err := h.hosts.engines.Engine(host.ID).InspectContainer(ctx, chi.URLParam(r, "cid"))
+	err = readFailed(ctx, err)
 	switch {
 	case err == nil:
 	case errors.Is(err, cerrdefs.ErrNotFound):
