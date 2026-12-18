@@ -27,7 +27,7 @@ config {
   services {
     ["app"] {
       image = "docker.io/library/busybox:1.36"
-      command = List("sleep", "300")
+      command = List("sh", "-c", "trap 'exit 0' TERM; while true; do sleep 1; done")
 %s
     }
   }

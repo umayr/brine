@@ -21,7 +21,7 @@ func TestNetworkOwnerRealEngine(t *testing.T) {
 	cleanupStack(t, bin, file, stack)
 	write := func(duration string) {
 		t.Helper()
-		body := fmt.Sprintf("amends %q\nconfig { name = %q; engine = %q; services {\n[\"vpn\"] { image = \"docker.io/library/busybox:1.36\"; containerName = \"%s-vpn-owner\"; command = List(\"sleep\", \"%s\") }\n[\"web\"] { image = \"docker.io/library/busybox:1.36\"; networkOwner = \"vpn\"; command = List(\"sleep\", \"300\") }\n[\"worker\"] { image = \"docker.io/library/busybox:1.36\"; networkOwner = \"vpn\"; command = List(\"sleep\", \"300\") }\n[\"independent\"] { image = \"docker.io/library/busybox:1.36\"; command = List(\"sleep\", \"300\") }\n} }\n", filepath.Join(root, "dill.pkl"), stack, env.engine, stack, duration)
+		body := fmt.Sprintf("amends %q\nconfig { name = %q; engine = %q; services {\n[\"vpn\"] { image = \"docker.io/library/busybox:1.36\"; containerName = \"%s-vpn-owner\"; command = List(\"sh\", \"-c\", \"trap 'exit 0' TERM; while true; do sleep 1; done # %s\") }\n[\"web\"] { image = \"docker.io/library/busybox:1.36\"; networkOwner = \"vpn\"; command = List(\"sh\", \"-c\", \"trap 'exit 0' TERM; while true; do sleep 1; done\") }\n[\"worker\"] { image = \"docker.io/library/busybox:1.36\"; networkOwner = \"vpn\"; command = List(\"sh\", \"-c\", \"trap 'exit 0' TERM; while true; do sleep 1; done\") }\n[\"independent\"] { image = \"docker.io/library/busybox:1.36\"; command = List(\"sh\", \"-c\", \"trap 'exit 0' TERM; while true; do sleep 1; done\") }\n} }\n", filepath.Join(root, "dill.pkl"), stack, env.engine, stack, duration)
 		if err := os.WriteFile(file, []byte(body), 0600); err != nil {
 			t.Fatal(err)
 		}

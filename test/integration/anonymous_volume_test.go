@@ -53,7 +53,7 @@ func TestAnonymousVolumesSurviveRecreation(t *testing.T) {
 
 	type recipe struct{ value, port, health, owner, mount, job, old string }
 	write := func(r recipe) string {
-		db := fmt.Sprintf(`image = %q; pullPolicy = "never"; command = List("sleep", "300"); environment { ["K"] = %q }`, image, r.value)
+		db := fmt.Sprintf(`image = %q; pullPolicy = "never"; command = List("sh", "-c", "trap 'exit 0' TERM; while true; do sleep 1; done"); environment { ["K"] = %q }`, image, r.value)
 		if r.port != "" {
 			db += fmt.Sprintf(`; ports { new { published = %s; target = 80 } }`, r.port)
 		}
@@ -71,11 +71,11 @@ func TestAnonymousVolumesSurviveRecreation(t *testing.T) {
 		}
 		if r.owner != "" {
 			db += `; networkOwner = "vpn"`
-			command := "sleep"
+			command := `"sh", "-c", "trap 'exit 0' TERM; while true; do sleep 1; done"`
 			if r.owner == "broken" {
-				command = "/nonexistent"
+				command = `"/nonexistent"`
 			}
-			extra = fmt.Sprintf(`["vpn"] { image = "docker.io/library/busybox:1.36"; command = List(%q, "300"); environment { ["K"] = %q } }`, command, r.owner)
+			extra = fmt.Sprintf(`["vpn"] { image = "docker.io/library/busybox:1.36"; command = List(%s); environment { ["K"] = %q } }`, command, r.owner)
 		}
 		jobs := ""
 		if r.job != "" {
@@ -150,7 +150,7 @@ func TestAnonymousVolumesSurviveRecreation(t *testing.T) {
 	}
 
 	// The new container does not start: its port is taken.
-	listener := runEngine(t, env.engine, "run", "-d", "-p", "80", "docker.io/library/busybox:1.36", "sleep", "300")
+	listener := runEngine(t, env.engine, "run", "-d", "--stop-timeout", "1", "-p", "80", "docker.io/library/busybox:1.36", "sleep", "300")
 	t.Cleanup(func() { _, _ = runEngineRaw(t, env.engine, "rm", "-f", listener) })
 	address := strings.Split(runEngine(t, env.engine, "port", listener, "80"), "\n")[0]
 	_, port, err := net.SplitHostPort(address)
