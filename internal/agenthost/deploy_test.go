@@ -797,4 +797,8 @@ func TestShutdownGivesUpAtItsBound(t *testing.T) {
 		t.Errorf("waited %s", took)
 	}
 	fake.release <- host.Result{Outcome: host.OutcomeSucceeded}
+	// Let it finish before its folder is removed.
+	for deadline := time.Now().Add(5 * time.Second); service.operation(requestID) != nil && time.Now().Before(deadline); {
+		time.Sleep(10 * time.Millisecond)
+	}
 }
