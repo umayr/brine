@@ -273,3 +273,23 @@ func TestHostRoutesAreOffWithoutHostDeploys(t *testing.T) {
 		t.Fatalf("plan: %d", w.Code)
 	}
 }
+
+// A host stack's containers are on its host: the tab reads them there, links to
+// the host's pages, and never asks this machine's Dill or engine.
+func TestHostStackContainersComeFromItsHost(t *testing.T) {
+	r := newDeployRig(t)
+	r.store.SetHost("web", "h1")
+	r.host.existing = []*agentapi.Container{{Id: strings.Repeat("a", 64), Name: "web-app", Image: "nginx:1", State: "running", Status: "Up 1 hour", Stack: "web"}}
+	r.local.Down = true // reading this machine's engine would fail
+	w := r.do("GET", "/web/stacks/web/containers", r.session, nil)
+	body := w.Body.String()
+	if w.Code != 200 || !strings.Contains(body, "/hosts/h1/containers/"+strings.Repeat("a", 64)) || !strings.Contains(body, "/web/hosts/h1/containers/") || strings.Contains(body, `href="/containers/`) {
+		t.Fatalf("containers: %d %s", w.Code, body)
+	}
+	// A host that cannot be read is unavailable, not empty.
+	r.svc.Dir.(*deployDir).listed = nil
+	w = r.do("GET", "/web/stacks/web/containers", r.session, nil)
+	if !strings.Contains(w.Body.String(), "could not be read") {
+		t.Fatalf("unreadable host: %s", w.Body.String())
+	}
+}

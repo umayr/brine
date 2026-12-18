@@ -14,6 +14,7 @@ import (
 
 	"github.com/umayr/brine/internal/agentapi"
 	"github.com/umayr/brine/internal/auth"
+	"github.com/umayr/brine/internal/engine"
 	"github.com/umayr/brine/internal/hostdeploy"
 	"github.com/umayr/brine/internal/hosts"
 	"github.com/umayr/brine/internal/httpx"
@@ -654,4 +655,45 @@ func (h *Handler) addHostTarget(d *stackDetailData, stack *store.Stack) {
 	case rec != nil:
 		d.HostNote = "A deploy request to " + d.HostName + " has no final answer. Open History."
 	}
+}
+
+// hostContainers reads the containers a host's engine has, by stack. An error
+// means they were not read, which is not the same as having none.
+func (h *Handler) hostContainers(ctx context.Context, host string) (map[string][]engine.ContainerInfo, error) {
+	c, err := h.hosts.dir.Client(host)
+	if err != nil {
+		return nil, err
+	}
+	ctx, cancel := context.WithTimeout(ctx, 8*time.Second)
+	defer cancel()
+	list, err := c.ListContainers(ctx, &agentapi.ListContainersRequest{})
+	if err != nil {
+		return nil, err
+	}
+	out := map[string][]engine.ContainerInfo{}
+	for _, ct := range list.GetContainers() {
+		if ct.GetStack() == "" {
+			continue
+		}
+		info := engine.ContainerInfo{
+			ID: ct.GetId(), Name: ct.GetName(), Image: ct.GetImage(), State: ct.GetState(), Status: ct.GetStatus(),
+			Ports: ct.GetPorts(), Labels: ct.GetLabels(), Stack: ct.GetStack(),
+			HealthStatus: ct.HealthStatus, HealthConfigured: ct.HealthConfigured, RestartCount: ct.RestartCount,
+		}
+		if ct.GetCreatedAt() != nil {
+			info.Created = ct.GetCreatedAt().AsTime()
+		}
+		out[info.Stack] = append(out[info.Stack], info)
+	}
+	return out, nil
+}
+
+// hostStackSummary is the state of one host stack from its host's engine. A host
+// that cannot be read leaves it unavailable, never empty.
+func (h *Handler) hostStackSummary(ctx context.Context, stack *store.Stack) StackSummary {
+	all, err := h.hostContainers(ctx, stack.Host)
+	if err != nil {
+		return summarizeStack(stack.Name, nil, false)
+	}
+	return summarizeStack(stack.Name, all[stack.Name], true)
 }

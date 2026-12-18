@@ -290,6 +290,14 @@ func TestApplyRefusals(t *testing.T) {
 	if _, err := s.Apply(context.Background(), ap); !errors.Is(err, ErrNotDeployable) {
 		t.Fatalf("not deployable: %v", err)
 	}
+	f.deploy = &agentapi.DeployInfo{Api: DeployAPI, Actions: []string{"stop"}}
+	if _, err := s.Apply(context.Background(), ap); !errors.Is(err, ErrNotDeployable) {
+		t.Fatalf("a list without up: %v", err)
+	}
+	f.deploy = &agentapi.DeployInfo{Api: "dill.host/2", Actions: []string{"up"}}
+	if _, err := s.Apply(context.Background(), ap); !errors.Is(err, ErrNotDeployable) {
+		t.Fatalf("another api: %v", err)
+	}
 	if f.applies != 0 {
 		t.Fatalf("applies = %d", f.applies)
 	}

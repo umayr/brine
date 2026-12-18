@@ -62,12 +62,22 @@ func (h *Handler) stackInventory(w http.ResponseWriter, r *http.Request) {
 	for _, c := range observed {
 		byStack[c.Stack] = append(byStack[c.Stack], c)
 	}
+	hostRead := map[string]map[string][]engine.ContainerInfo{}
+	hostErr := map[string]error{}
 	for _, stack := range stacks {
 		row := stackRow{Stack: stack, StackSummary: summarizeStack(stack.Name, byStack[stack.Name], data.RuntimeAvailable)}
 		if stack.Host != "" {
 			// This machine's engine says nothing about another host's stack.
 			row.StackSummary = summarizeStack(stack.Name, nil, false)
 			row.HostName = h.hostName(stack.Host)
+			if h.hostDeployOn() {
+				if _, read := hostRead[stack.Host]; !read {
+					hostRead[stack.Host], hostErr[stack.Host] = h.hostContainers(r.Context(), stack.Host)
+				}
+				if hostErr[stack.Host] == nil {
+					row.StackSummary = summarizeStack(stack.Name, hostRead[stack.Host][stack.Name], true)
+				}
+			}
 		}
 		if data.LocalAttemptsEnabled {
 			if rows, unavailable := h.readLocalAttempts(stack); !unavailable && len(rows) > 0 {
@@ -194,12 +204,16 @@ func (h *Handler) stackDetailWithVariableError(w http.ResponseWriter, r *http.Re
 		}
 	}
 	var deployed deployedRevision
-	if auth.CookieAuthenticated(r) {
+	// The deployed revision is read from this machine's engine, which says nothing
+	// about a stack that deploys to a host.
+	if auth.CookieAuthenticated(r) && stack.Host == "" {
 		deployed = h.deployedRevision(r.Context(), stack)
 	}
 	state := h.observeStack(r, name)
-	if stack.Host != "" {
+	if stack.Host != "" && h.hostDeployOn() {
 		// What the local engine holds says nothing about the stack's host.
+		state = h.hostStackSummary(r.Context(), stack)
+	} else if stack.Host != "" {
 		state = summarizeStack(name, nil, false)
 	}
 	detail := &stackDetailData{
@@ -605,6 +619,21 @@ func (h *Handler) stackContainers(w http.ResponseWriter, r *http.Request) {
 		unavailable("Stack metadata could not be loaded. The stack may have been removed or its workspace may be unavailable.")
 		return
 	}
+	if stack.Host != "" {
+		// A host stack's containers are on its host; this machine's Dill is not asked.
+		if !h.hostDeployOn() {
+			unavailable("Host deploys are off, so this stack's host cannot be read.")
+			return
+		}
+		all, err := h.hostContainers(r.Context(), stack.Host)
+		if err != nil {
+			unavailable("The host's containers could not be read. Nothing is known about them from here.")
+			return
+		}
+		summary := summarizeStack(name, all[name], true)
+		h.renderPartial(w, r, "stack-containers", stackContainersView{Host: stack.Host, Name: name, Summary: summary, Rows: problemViewsFirst(summary.Containers)})
+		return
+	}
 	psContainers, err := h.agent.Dill().PS(r.Context(), stack.PklPath)
 	if err != nil || psContainers == nil {
 		// A failed command, rejected source, or JSON null is not an empty list.
@@ -641,6 +670,8 @@ func (h *Handler) stackContainers(w http.ResponseWriter, r *http.Request) {
 // stackContainersView is the Containers tab inventory. Rows lists every container
 // with problems first; Groups (large stacks only) lists them by service.
 type stackContainersView struct {
+	// Host is the host these containers are on, or "" for this machine.
+	Host    string
 	Name    string
 	Summary StackSummary
 	Rows    []containerView

@@ -13,7 +13,7 @@
   {{if .TakeOver}}
   <div class="ui-banner ui-banner-warn" role="alert">
     <span class="ui-banner-title">Not deployed by Brine</span>
-    <span class="ui-banner-text">The host already has resources for this stack that Brine did not deploy. Applying this plan changes them as listed below. Restore, secrets, volumes and databases are not part of it.</span>
+    <span class="ui-banner-text">The host already has resources for this stack that Brine did not deploy. {{if .Changes}}Applying this plan changes them as listed below.{{else}}This plan changes nothing; applying it makes Brine manage them from now on.{{end}} Restore, volumes and databases are not part of it.</span>
   </div>
   {{end}}
   <div class="ui-diff">
@@ -43,6 +43,6 @@
       <button type="button" class="ui-button ui-button-ghost" hx-post="/web/stacks/{{.Stack}}/host/discard" hx-vals='{"request":"{{.RequestID}}"}' hx-target="closest [data-host-review]" hx-swap="outerHTML" title="Forget this review. Nothing was sent.">Discard</button>
     </div>
   </form>
-  <pre class="stack-host-log" data-host-log aria-live="polite" hidden></pre>
+  <pre class="ui-log stack-host-log" data-host-log aria-live="polite" hidden></pre>
   <div data-host-final></div>
 </section>

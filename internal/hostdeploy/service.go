@@ -138,7 +138,9 @@ func (s *Service) describe(ctx context.Context, host string) (agentapi.HostServi
 	if info == nil || info.GetApi() != DeployAPI || d.GetEngine().GetId() == "" {
 		return nil, nil, ErrNotDeployable
 	}
-	up := false
+	// Dill at the pinned version does not list its actions and applies up only.
+	// A list, once Dill gives one, must contain up.
+	up := len(info.GetActions()) == 0
 	for _, a := range info.GetActions() {
 		up = up || a == "up"
 	}
