@@ -534,11 +534,28 @@ func (h *Handler) hostHistory(w http.ResponseWriter, r *http.Request) {
 		if rec.State == hostdeploy.StateReviewed {
 			continue
 		}
-		v := h.recordView(rec, h.csrf(r))
 		if rec.Unresolved() && data.Blocking == nil {
-			data.Blocking = v
+			// Whoever opens the page first asks the host what became of it, so a
+			// request that is running is not shown as unanswered.
+			ctx, cancel := context.WithTimeout(r.Context(), 5*time.Second)
+			fresh, _, err := h.hostDeploy.Refresh(ctx, stack.Name, rec.RequestID, stack.Host)
+			cancel()
+			if fresh != nil {
+				rec = fresh
+			}
+			v := h.recordView(rec, h.csrf(r))
+			if err != nil {
+				n := h.hostMessage(err)
+				v.Unavailable = n.Title + ". " + n.Text
+			}
+			if rec.Unresolved() {
+				data.Blocking = v
+			} else {
+				data.Rows = append(data.Rows, v)
+			}
 			continue
 		}
+		v := h.recordView(rec, h.csrf(r))
 		data.Rows = append(data.Rows, v)
 	}
 	h.renderPartial(w, r, "host-history", data)
