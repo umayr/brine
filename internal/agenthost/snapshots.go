@@ -75,6 +75,9 @@ func (s *Service) UploadProject(stream agentapi.HostService_UploadProjectServer)
 	if err != nil {
 		return err
 	}
+	if err := s.stopping(); err != nil {
+		return err
+	}
 	release, ok := s.deploying.uploads.take(maxUploads)
 	if !ok {
 		return agentapi.NewError(agentapi.ReasonLimitExceeded, "too many uploads are running")

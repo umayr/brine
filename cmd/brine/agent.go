@@ -33,6 +33,7 @@ func runAgent(args []string) error {
 	socket := flags.String("engine-socket", "", "absolute path of the engine's API socket (default: the engine's usual path)")
 	deployDir := flags.String("deploy-dir", "", "absolute directory for deploying: Dill's state, secret files and uploaded projects. Mount it at the same path inside the agent's container and on the host (default: deploy inside --state-dir)")
 	pklName := flags.String("pkl", "pkl", "the Pkl program Dill evaluates projects with")
+	shutdownWait := flags.Duration("shutdown-wait", 3*time.Minute, "how long to wait for running deploys after SIGTERM before exiting. The engine's stop timeout must be longer")
 	if err := flags.Parse(args); err != nil {
 		if errors.Is(err, flag.ErrHelp) {
 			return nil
@@ -74,12 +75,17 @@ func runAgent(args []string) error {
 	if err != nil {
 		return err
 	}
-	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	// The first signal starts a drain, during which the agent stays connected so
+	// that Brine can read how a running deploy ended. A second one ends it.
+	signals := make(chan os.Signal, 2)
+	signal.Notify(signals, os.Interrupt, syscall.SIGTERM)
+	defer signal.Stop(signals)
+	ctx, stop := context.WithCancel(context.Background())
 	defer stop()
 	log.Printf("brine agent %s", version)
 	service := &agenthost.Service{
 		Version: version, DillVersion: dillVersion(ctx), Self: agenthost.OwnContainerID("/proc/self/mountinfo"), Access: agent.Access,
-		Engine: containers, Kind: kind,
+		Engine: containers, Kind: kind, Logf: log.Printf,
 	}
 	if *deployDir == "" {
 		*deployDir = filepath.Join(*dir, "deploy")
@@ -92,6 +98,24 @@ func runAgent(args []string) error {
 		defer closeDeploy()
 		go agenthost.KeepOpen(ctx, service, open, log.Printf)
 	}
+	go func() {
+		select {
+		case <-signals:
+		case <-ctx.Done():
+			return
+		}
+		log.Printf("stopping: waiting up to %s for running deploys; send the signal again to stop now", *shutdownWait)
+		drained := make(chan bool, 1)
+		go func() { drained <- service.Shutdown(*shutdownWait) }()
+		select {
+		case ended := <-drained:
+			if !ended {
+				log.Printf("a deploy was still running; Dill records its outcome")
+			}
+		case <-signals:
+		}
+		stop()
+	}()
 	err = agent.Run(ctx, service)
 	if errors.Is(err, context.Canceled) {
 		return nil

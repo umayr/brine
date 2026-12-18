@@ -125,8 +125,8 @@ func TestPairedHostDeploys(t *testing.T) {
 	}
 
 	suffix := fmt.Sprintf("%d", time.Now().UnixNano()%1_000_000)
-	steady, waiting := "b4a-steady-"+suffix, "b4a-wait-"+suffix
-	t.Cleanup(func() { removeStacks(t, address, steady, waiting) })
+	steady, waiting, stopping := "b4a-steady-"+suffix, "b4a-wait-"+suffix, "b4a-term-"+suffix
+	t.Cleanup(func() { removeStacks(t, address, steady, waiting, stopping) })
 
 	schema, err := os.ReadFile(filepath.Join(dillDir(t), "dill.pkl"))
 	if err != nil {
@@ -231,7 +231,8 @@ func TestPairedHostDeploys(t *testing.T) {
 	case outcome != "unknown" && ack.GetAnswer().GetRefusal().GetReason() != "invalid_request":
 		t.Errorf("acknowledging an outcome that blocks nothing: %v", ack)
 	}
-	if gone, err := c.Cancel(t.Context(), &agentapi.CancelRequest{RequestId: second}); err != nil || gone.GetAnswer().GetRefusal().GetReason() != "not_found" {
+	// Once it has ended, Dill's record is the answer.
+	if gone, err := c.Cancel(t.Context(), &agentapi.CancelRequest{RequestId: second}); err != nil || gone.GetAnswer().GetResult().GetOutcome() != outcome {
 		t.Errorf("cancel of a finished request: %v %v", gone, err)
 	}
 
@@ -244,6 +245,50 @@ func TestPairedHostDeploys(t *testing.T) {
 	if late.GetOutcome() != "declined" {
 		t.Errorf("a fenced ID ran: %v", late)
 	}
+
+	// The agent is told to stop in the middle of a deploy: the deploy is cancelled
+	// and ends with a recorded outcome, not left unknown.
+	unhealthy := "healthcheck {\n        test = new ExecTest { argv { \"false\" } }\n        interval = 1.s\n        retries = 1000\n      }"
+	stops := upload(t, c, stopping, project(unhealthy))
+	stopPlan, err := c.Plan(t.Context(), &agentapi.PlanRequest{Request: deploy(stopping, stops)})
+	if err != nil {
+		t.Fatal(err)
+	}
+	third := "44444444444444444444444444" + fmt.Sprintf("%06s", suffix)[:6]
+	termStream, err := c.Apply(t.Context(), &agentapi.ApplyRequest{RequestId: third, Request: deploy(stopping, stops), Digest: stopPlan.GetPlan().GetDigest()})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for started := false; !started; {
+		m, err := termStream.Recv()
+		if err != nil {
+			t.Fatalf("before the stop: %v", err)
+		}
+		started = m.GetEvent().GetKind() == "resource_waiting" || m.GetEvent().GetKind() == "resource_started"
+	}
+	time.Sleep(2 * time.Second)
+	if !service.Shutdown(2 * time.Minute) {
+		t.Error("the deploy did not end within the wait")
+	}
+	after, err := c.Status(t.Context(), &agentapi.StatusRequest{RequestId: third})
+	if err != nil || after.GetAnswer().GetResult().GetOutcome() != "cancelled" {
+		t.Errorf("after the stop: %v %v", after, err)
+	}
+	if _, err := c.Plan(t.Context(), &agentapi.PlanRequest{Request: deploy(steady, snapshot)}); agentapi.ReasonOf(err) != agentapi.ReasonBusy {
+		t.Errorf("a plan while stopping: %v", err)
+	}
+	if late := fenceRefused(t, c, "55555555555555555555555555"+fmt.Sprintf("%06s", suffix)[:6]); !late {
+		t.Error("reads stopped answering during the drain")
+	}
+
+}
+
+// fenceRefused is whether Status still answers, with Dill's refusal for an ID it
+// has not seen.
+func fenceRefused(t *testing.T, c agentapi.HostServiceClient, id string) bool {
+	t.Helper()
+	status, err := c.Status(t.Context(), &agentapi.StatusRequest{RequestId: id})
+	return err == nil && status.GetAnswer().GetRefusal().GetReason() == "not_found"
 }
 
 // applyAndWait runs a request to its end and returns the result it ends with.

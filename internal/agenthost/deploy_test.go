@@ -23,16 +23,19 @@ import (
 // fakeDeployer stands in for Dill's host package. Apply starts, then waits for
 // release or for its context to end.
 type fakeDeployer struct {
-	mu        sync.Mutex
-	info      host.Info
-	infoErr   error
-	planErr   error
-	requests  []host.Request
-	results   map[string]host.Result
-	started   chan string
-	release   chan host.Result
-	cancelled atomic.Bool
-	refuse    error // Apply refuses with this before it records anything
+	mu           sync.Mutex
+	info         host.Info
+	infoErr      error
+	planErr      error
+	requests     []host.Request
+	results      map[string]host.Result
+	started      chan string
+	release      chan host.Result
+	cancelled    atomic.Bool
+	refuse       error // Apply refuses with this before it records anything
+	statusErr    error // Status fails with this
+	slow         bool  // Status waits for its context to end
+	ignoreCancel bool  // Apply keeps going when its context ends
 }
 
 func newFakeDeployer() *fakeDeployer {
@@ -69,6 +72,10 @@ func (f *fakeDeployer) Apply(ctx context.Context, r host.ApplyRequest, events fu
 	case result = <-f.release:
 	case <-ctx.Done():
 		f.cancelled.Store(true)
+		if f.ignoreCancel {
+			result = <-f.release
+			break
+		}
 		result = host.Result{Outcome: host.OutcomeCancelled, Reason: host.ReasonCancelled}
 	}
 	result.RequestID, result.Stack, result.Action = r.RequestID, r.Request.Stack, r.Request.Action
@@ -90,7 +97,16 @@ func (f *fakeDeployer) record(id string) (host.Result, error) {
 	return host.Result{}, &host.Error{Reason: host.ReasonNotFound}
 }
 
-func (f *fakeDeployer) Status(_ context.Context, id string) (host.Result, error) { return f.record(id) }
+func (f *fakeDeployer) Status(ctx context.Context, id string) (host.Result, error) {
+	if f.slow {
+		<-ctx.Done()
+		return host.Result{}, ctx.Err()
+	}
+	if f.statusErr != nil {
+		return host.Result{}, f.statusErr
+	}
+	return f.record(id)
+}
 func (f *fakeDeployer) Fence(_ context.Context, id string) (host.Result, error) {
 	if r, err := f.record(id); err == nil {
 		return r, nil
@@ -339,9 +355,14 @@ func TestDroppedApplyStreamDoesNotCancelAndCancelDoes(t *testing.T) {
 	if err != nil || cancelled.GetAnswer().GetResult().GetOutcome() != "cancelled" || !fake.cancelled.Load() {
 		t.Fatalf("cancel: %v %v", cancelled, err)
 	}
-	gone, err := c.Cancel(t.Context(), &agentapi.CancelRequest{RequestId: requestID})
+	// Once it has ended, Dill's record is the answer.
+	done, err := c.Cancel(t.Context(), &agentapi.CancelRequest{RequestId: requestID})
+	if err != nil || done.GetAnswer().GetResult().GetOutcome() != "cancelled" {
+		t.Fatalf("cancel again: %v %v", done, err)
+	}
+	gone, err := c.Cancel(t.Context(), &agentapi.CancelRequest{RequestId: strings.Repeat("a", 32)})
 	if err != nil || gone.GetAnswer().GetRefusal().GetReason() != "not_found" {
-		t.Fatalf("cancel again: %v %v", gone, err)
+		t.Fatalf("cancel of nothing: %v %v", gone, err)
 	}
 }
 
@@ -641,4 +662,139 @@ func TestKeepOpenRetriesUntilItOpens(t *testing.T) {
 	if err != nil || described.GetDeploy() == nil {
 		t.Fatalf("after open: %v %v", described, err)
 	}
+}
+
+// What is not Dill's answer is a failed call. It is never sent as a refusal
+// with no reason.
+func TestAFailedCallIsNotAnEmptyRefusal(t *testing.T) {
+	c, fake, _, _ := deploying(t)
+	old := deployReadTimeout
+	defer func() { deployReadTimeout = old }()
+
+	fake.statusErr = errors.New("disk on fire")
+	for name, call := range map[string]func() error{
+		"status": func() error {
+			_, err := c.Status(t.Context(), &agentapi.StatusRequest{RequestId: requestID})
+			return err
+		},
+		"acknowledge": func() error {
+			_, err := c.Cancel(t.Context(), &agentapi.CancelRequest{RequestId: requestID})
+			return err
+		},
+	} {
+		wantReason(t, call(), agentapi.ReasonInternal)
+		_ = name
+	}
+
+	fake.statusErr = nil
+	fake.slow = true
+	deployReadTimeout = 50 * time.Millisecond
+	_, err := c.Status(t.Context(), &agentapi.StatusRequest{RequestId: requestID})
+	wantReason(t, err, agentapi.ReasonEngineUnavailable)
+	_, err = c.Fence(t.Context(), &agentapi.FenceRequest{RequestId: requestID})
+	_ = err
+
+	// An Apply that ends in a plain error with no record is an error, too.
+	fake.refuse = errors.New("disk on fire")
+	stream, err := c.Apply(t.Context(), &agentapi.ApplyRequest{RequestId: requestID, Request: &agentapi.DeployRequest{Action: agentapi.DeployAction_DEPLOY_ACTION_STOP, Stack: "app"}})
+	if err == nil {
+		var m *agentapi.ApplyResponse
+		m, err = stream.Recv()
+		if err == nil {
+			t.Fatalf("a message with no answer: %v", m)
+		}
+	}
+	wantReason(t, err, agentapi.ReasonInternal)
+}
+
+// A cancel that finds nothing running asks Dill, which may have a record: the
+// request ended a moment ago, or the agent restarted.
+func TestCancelOfARequestNotRunningHereReadsDillsRecord(t *testing.T) {
+	c, fake, _, _ := deploying(t)
+	fake.results[requestID] = host.Result{RequestID: requestID, Stack: "app", Outcome: host.OutcomeSucceeded}
+	cancelled, err := c.Cancel(t.Context(), &agentapi.CancelRequest{RequestId: requestID})
+	if err != nil || cancelled.GetAnswer().GetResult().GetOutcome() != "succeeded" {
+		t.Fatalf("cancel: %v %v", cancelled, err)
+	}
+}
+
+func TestEnablingDeployClearsWhatACrashLeft(t *testing.T) {
+	_, _, service := connect(t)
+	dir := t.TempDir()
+	stale := filepath.Join(dir, ".incoming", "archive-1")
+	if err := os.MkdirAll(filepath.Dir(stale), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(stale, []byte("x"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	service.EnableDeploy(&Deploying{Deployer: newFakeDeployer(), Snapshots: dir})
+	if _, err := os.Stat(stale); !os.IsNotExist(err) {
+		t.Errorf("a leftover upload remains: %v", err)
+	}
+}
+
+// On SIGTERM the agent cancels running deploys, waits for them, and goes on
+// answering reads so that Brine can see how they ended.
+func TestShutdownCancelsAndKeepsAnswering(t *testing.T) {
+	c, fake, service, _ := deploying(t)
+	snapshot := mustUpload(t, c, "app", archive(t, [2]string{"main.pkl", "x"}))
+	stream, err := c.Apply(t.Context(), applyRequest(snapshot, requestID))
+	if err != nil {
+		t.Fatal(err)
+	}
+	<-fake.started
+	if !service.Shutdown(5 * time.Second) {
+		t.Fatal("the deploy did not end")
+	}
+	if !fake.cancelled.Load() {
+		t.Fatal("the running deploy was not cancelled")
+	}
+	for {
+		if _, err := stream.Recv(); err != nil {
+			break
+		}
+	}
+	status, err := c.Status(t.Context(), &agentapi.StatusRequest{RequestId: requestID})
+	if err != nil || status.GetAnswer().GetResult().GetOutcome() != "cancelled" {
+		t.Fatalf("status after the drain: %v %v", status, err)
+	}
+	// New work is refused. Reads and cancels are not.
+	refused, err := c.Apply(t.Context(), applyRequest(snapshot, "fedcba9876543210fedcba9876543210"))
+	if err == nil {
+		_, err = refused.Recv()
+	}
+	wantReason(t, err, agentapi.ReasonBusy)
+	_, err = c.Plan(t.Context(), &agentapi.PlanRequest{Request: applyRequest(snapshot, "").GetRequest()})
+	wantReason(t, err, agentapi.ReasonBusy)
+	_, err = uploadSummed(t, c, "app", archive(t, [2]string{"main.pkl", "y"}))
+	wantReason(t, err, agentapi.ReasonBusy)
+	if _, err := c.ListSnapshots(t.Context(), &agentapi.ListSnapshotsRequest{Stack: "app"}); err != nil {
+		t.Errorf("list: %v", err)
+	}
+	if _, err := c.Cancel(t.Context(), &agentapi.CancelRequest{RequestId: requestID}); err != nil {
+		t.Errorf("cancel: %v", err)
+	}
+	if _, err := c.Describe(t.Context(), &agentapi.DescribeRequest{}); err != nil {
+		t.Errorf("describe: %v", err)
+	}
+}
+
+// A deploy that does not end in time is left as Dill records it.
+func TestShutdownGivesUpAtItsBound(t *testing.T) {
+	c, fake, service, _ := deploying(t)
+	fake.ignoreCancel = true
+	snapshot := mustUpload(t, c, "app", archive(t, [2]string{"main.pkl", "x"}))
+	if _, err := c.Apply(t.Context(), applyRequest(snapshot, requestID)); err != nil {
+		t.Fatal(err)
+	}
+	<-fake.started
+	began := time.Now()
+	if service.Shutdown(300 * time.Millisecond) {
+		t.Fatal("a deploy that ignores cancel ended")
+	}
+	if took := time.Since(began); took < 250*time.Millisecond || took > 3*time.Second {
+		t.Errorf("waited %s", took)
+	}
+	fake.release <- host.Result{Outcome: host.OutcomeSucceeded}
 }

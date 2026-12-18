@@ -3,6 +3,8 @@ package agenthost
 import (
 	"context"
 	"errors"
+	"os"
+	"path/filepath"
 	"sync"
 	"time"
 
@@ -41,6 +43,7 @@ type deployState struct {
 	mu       sync.Mutex
 	deploy   *Deploying
 	running  map[string]*operation // by request ID
+	draining bool                  // the agent is stopping: nothing new starts
 	uploads  counter
 	snapshot sync.Mutex // one change to the snapshot folders at a time
 }
@@ -57,6 +60,8 @@ type operation struct {
 // EnableDeploy lets the agent deploy. Describe lists FEATURE_DEPLOY only after
 // this, and only for an agent that was allowed deploy access.
 func (s *Service) EnableDeploy(d *Deploying) {
+	// What a crash left of an upload. Nothing can be uploading before this.
+	_ = os.RemoveAll(filepath.Join(d.Snapshots, ".incoming"))
 	s.deploying.mu.Lock()
 	defer s.deploying.mu.Unlock()
 	s.deploying.deploy = d
@@ -74,10 +79,10 @@ func (s *Service) deployer() (*Deploying, error) {
 	return s.deploying.deploy, nil
 }
 
-const (
-	deployReadTimeout = 2 * time.Minute
-	maxOperations     = 16
-)
+// deployReadTimeout bounds a call that only reads or evaluates. Tests shorten it.
+var deployReadTimeout = 2 * time.Minute
+
+const maxOperations = 16
 
 // describeDeploy fills in what Describe says about deploying: nothing, unless
 // this agent may deploy and Dill's host package answers.
@@ -101,6 +106,9 @@ func (s *Service) describeDeploy(ctx context.Context, out *agentapi.DescribeResp
 	out.Features = append(out.Features, agentapi.Feature_FEATURE_DEPLOY)
 	// Dill and Brine must agree on which engine this is.
 	if out.Engine != nil && info.EngineID != "" {
+		if out.Engine.Id != info.EngineID && s.Logf != nil {
+			s.Logf("the agent and Dill name this engine differently; using Dill's")
+		}
 		out.Engine.Id = info.EngineID
 	}
 }
@@ -108,6 +116,9 @@ func (s *Service) describeDeploy(ctx context.Context, out *agentapi.DescribeResp
 func (s *Service) Plan(ctx context.Context, in *agentapi.PlanRequest) (*agentapi.PlanResponse, error) {
 	d, err := s.deployer()
 	if err != nil {
+		return nil, err
+	}
+	if err := s.stopping(); err != nil {
 		return nil, err
 	}
 	request, err := s.hostRequest(d, in.GetRequest())
@@ -144,7 +155,7 @@ func (s *Service) Apply(in *agentapi.ApplyRequest, stream agentapi.HostService_A
 	op.cancel = cancel
 	if !s.startOperation(id, op) {
 		cancel()
-		return agentapi.NewError(agentapi.ReasonBusy, "that request is running or too many are")
+		return agentapi.NewError(agentapi.ReasonBusy, "that request is running, too many are, or the agent is stopping")
 	}
 	if err := s.beginSnapshotUse(d, op, id); err != nil {
 		s.endOperation(id)
@@ -188,7 +199,11 @@ func (s *Service) Apply(in *agentapi.ApplyRequest, stream agentapi.HostService_A
 					drained = true
 				}
 			}
-			return stream.Send(applyEnd(stream.Context(), f.result, f.err))
+			end, err := applyEnd(stream.Context(), f.result, f.err)
+			if err != nil {
+				return err
+			}
+			return stream.Send(end)
 		case <-stream.Context().Done():
 			// The operation goes on. Brine reads Status.
 			return stream.Context().Err()
@@ -197,13 +212,17 @@ func (s *Service) Apply(in *agentapi.ApplyRequest, stream agentapi.HostService_A
 }
 
 // applyEnd is the last message of an Apply: Dill's record when there is one, and
-// its refusal when the request was never recorded.
-func applyEnd(ctx context.Context, result host.Result, err error) *agentapi.ApplyResponse {
+// its refusal when the request was never recorded. An error that is neither is a
+// failed call, never an answer.
+func applyEnd(ctx context.Context, result host.Result, err error) (*agentapi.ApplyResponse, error) {
 	if result.RequestID != "" {
-		return &agentapi.ApplyResponse{Part: &agentapi.ApplyResponse_Result{Result: resultMessage(result)}}
+		return &agentapi.ApplyResponse{Part: &agentapi.ApplyResponse_Result{Result: resultMessage(result)}}, nil
 	}
-	refusal, _ := refusalOf(ctx, err)
-	return &agentapi.ApplyResponse{Part: &agentapi.ApplyResponse_Refusal{Refusal: refusal}}
+	refusal, callErr := refusalOf(ctx, err)
+	if callErr != nil {
+		return nil, callErr
+	}
+	return &agentapi.ApplyResponse{Part: &agentapi.ApplyResponse_Refusal{Refusal: refusal}}, nil
 }
 
 func (s *Service) startOperation(id string, op *operation) bool {
@@ -212,7 +231,7 @@ func (s *Service) startOperation(id string, op *operation) bool {
 	if s.deploying.running == nil {
 		s.deploying.running = map[string]*operation{}
 	}
-	if _, running := s.deploying.running[id]; running || len(s.deploying.running) >= maxOperations {
+	if _, running := s.deploying.running[id]; running || len(s.deploying.running) >= maxOperations || s.deploying.draining {
 		return false
 	}
 	s.deploying.running[id] = op
@@ -240,7 +259,13 @@ func (s *Service) Cancel(ctx context.Context, in *agentapi.CancelRequest) (*agen
 	}
 	op := s.operation(in.GetRequestId())
 	if op == nil {
-		return &agentapi.CancelResponse{Answer: notFound()}, nil
+		// Not running here: it ended a moment ago, or the agent restarted. Dill
+		// says what it has recorded, or that it has nothing.
+		answer, err := s.record(ctx, in.GetRequestId(), d.Deployer.Status)
+		if err != nil {
+			return nil, err
+		}
+		return &agentapi.CancelResponse{Answer: answer}, nil
 	}
 	op.cancel()
 	// Dill finishes what it started, which can take a while: answer with the
@@ -250,7 +275,11 @@ func (s *Service) Cancel(ctx context.Context, in *agentapi.CancelRequest) (*agen
 	case <-time.After(10 * time.Second):
 	case <-ctx.Done():
 	}
-	return &agentapi.CancelResponse{Answer: s.record(ctx, d, in.GetRequestId(), d.Deployer.Status)}, nil
+	answer, err := s.record(ctx, in.GetRequestId(), d.Deployer.Status)
+	if err != nil {
+		return nil, err
+	}
+	return &agentapi.CancelResponse{Answer: answer}, nil
 }
 
 func (s *Service) Status(ctx context.Context, in *agentapi.StatusRequest) (*agentapi.StatusResponse, error) {
@@ -258,7 +287,11 @@ func (s *Service) Status(ctx context.Context, in *agentapi.StatusRequest) (*agen
 	if err != nil {
 		return nil, err
 	}
-	return &agentapi.StatusResponse{Answer: s.record(ctx, d, in.GetRequestId(), d.Deployer.Status)}, nil
+	answer, err := s.record(ctx, in.GetRequestId(), d.Deployer.Status)
+	if err != nil {
+		return nil, err
+	}
+	return &agentapi.StatusResponse{Answer: answer}, nil
 }
 
 func (s *Service) Fence(ctx context.Context, in *agentapi.FenceRequest) (*agentapi.FenceResponse, error) {
@@ -266,7 +299,11 @@ func (s *Service) Fence(ctx context.Context, in *agentapi.FenceRequest) (*agenta
 	if err != nil {
 		return nil, err
 	}
-	return &agentapi.FenceResponse{Answer: s.record(ctx, d, in.GetRequestId(), d.Deployer.Fence)}, nil
+	answer, err := s.record(ctx, in.GetRequestId(), d.Deployer.Fence)
+	if err != nil {
+		return nil, err
+	}
+	return &agentapi.FenceResponse{Answer: answer}, nil
 }
 
 func (s *Service) Acknowledge(ctx context.Context, in *agentapi.AcknowledgeRequest) (*agentapi.AcknowledgeResponse, error) {
@@ -274,23 +311,27 @@ func (s *Service) Acknowledge(ctx context.Context, in *agentapi.AcknowledgeReque
 	if err != nil {
 		return nil, err
 	}
-	return &agentapi.AcknowledgeResponse{Answer: s.record(ctx, d, in.GetRequestId(), d.Deployer.Acknowledge)}, nil
+	answer, err := s.record(ctx, in.GetRequestId(), d.Deployer.Acknowledge)
+	if err != nil {
+		return nil, err
+	}
+	return &agentapi.AcknowledgeResponse{Answer: answer}, nil
 }
 
-// record answers a call about one request with Dill's record or its refusal.
-func (s *Service) record(ctx context.Context, _ *Deploying, id string, call func(context.Context, string) (host.Result, error)) *agentapi.RecordAnswer {
+// record answers a call about one request with Dill's record or its refusal. A
+// failure that is not Dill's answer is returned as a failed call.
+func (s *Service) record(ctx context.Context, id string, call func(context.Context, string) (host.Result, error)) (*agentapi.RecordAnswer, error) {
 	ctx, cancel := context.WithTimeout(ctx, deployReadTimeout)
 	defer cancel()
 	result, err := call(ctx, id)
 	if err != nil {
-		refusal, _ := refusalOf(ctx, err)
-		return &agentapi.RecordAnswer{Answer: &agentapi.RecordAnswer_Refusal{Refusal: refusal}}
+		refusal, callErr := refusalOf(ctx, err)
+		if callErr != nil {
+			return nil, callErr
+		}
+		return &agentapi.RecordAnswer{Answer: &agentapi.RecordAnswer_Refusal{Refusal: refusal}}, nil
 	}
-	return &agentapi.RecordAnswer{Answer: &agentapi.RecordAnswer_Result{Result: resultMessage(result)}}
-}
-
-func notFound() *agentapi.RecordAnswer {
-	return &agentapi.RecordAnswer{Answer: &agentapi.RecordAnswer_Refusal{Refusal: &agentapi.Refusal{Reason: string(host.ReasonNotFound)}}}
+	return &agentapi.RecordAnswer{Answer: &agentapi.RecordAnswer_Result{Result: resultMessage(result)}}, nil
 }
 
 // refusalOf turns what Dill returned into a Refusal. An error that is not
@@ -319,4 +360,42 @@ func ctxError(ctx context.Context) error {
 		return agentapi.NewError(agentapi.ReasonEngineUnavailable, "the agent did not finish in time")
 	}
 	return agentapi.NewError(agentapi.ReasonInternal, "the call was cancelled")
+}
+
+// stopping refuses what would start new work while the agent drains.
+func (s *Service) stopping() error {
+	s.deploying.mu.Lock()
+	defer s.deploying.mu.Unlock()
+	if s.deploying.draining {
+		return agentapi.NewError(agentapi.ReasonBusy, "the agent is stopping")
+	}
+	return nil
+}
+
+// Shutdown is what the agent does on SIGTERM. It stops taking uploads, plans and
+// applies, cancels the running applies, so that Dill sees the step in flight
+// through and starts no new one, and waits for them, but no longer than wait.
+// One still running then is left as Dill records it, which is unknown. Status,
+// Cancel, ListSnapshots and Describe keep answering, so Brine can read what
+// happened. It returns whether every operation ended.
+func (s *Service) Shutdown(wait time.Duration) bool {
+	s.deploying.mu.Lock()
+	s.deploying.draining = true
+	running := make([]*operation, 0, len(s.deploying.running))
+	for _, op := range s.deploying.running {
+		running = append(running, op)
+	}
+	s.deploying.mu.Unlock()
+	for _, op := range running {
+		op.cancel()
+	}
+	limit := time.After(wait)
+	for _, op := range running {
+		select {
+		case <-op.done:
+		case <-limit:
+			return false
+		}
+	}
+	return true
 }
