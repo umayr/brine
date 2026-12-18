@@ -344,3 +344,27 @@ func TestRequestLookupDuringWrites(t *testing.T) {
 		}
 	}
 }
+
+func TestRequestEngineSetBeforeLock(t *testing.T) {
+	s := requestState(t, stateDir(t))
+	p, _, err := s.Admit(context.Background(), requestA, "print", "", "app", "up")
+	if err != nil || p == nil {
+		t.Fatal("not admitted", err)
+	}
+	t.Cleanup(p.Close)
+	if err := p.Lock(context.Background()); err == nil {
+		t.Fatal("locked a request without an engine")
+	}
+	if err := p.SetEngine("engine"); err != nil {
+		t.Fatal(err)
+	}
+	if err := p.SetEngine("other"); err == nil {
+		t.Fatal("engine set twice")
+	}
+	if err := p.Lock(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	if got := lookup(t, s, requestA).Engine; got != "engine" {
+		t.Fatalf("engine %q", got)
+	}
+}

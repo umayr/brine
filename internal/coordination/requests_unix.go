@@ -223,10 +223,11 @@ type PendingRequest struct {
 
 // Admit records a new request before anything else is done with it. For an ID
 // already recorded it returns the record and no PendingRequest, and
-// ErrRequestReused if the fingerprint differs.
+// ErrRequestReused if the fingerprint differs. The engine may be empty until
+// SetEngine, which comes before Lock.
 func (s *State) Admit(ctx context.Context, id, fingerprint, engine, stack, action string) (*PendingRequest, RequestRecord, error) {
 	var none RequestRecord
-	if !hexID(id, 32) || fingerprint == "" || engine == "" || stack == "" || action == "" {
+	if !hexID(id, 32) || fingerprint == "" || stack == "" || action == "" {
 		return nil, none, ErrRequestInvalid
 	}
 	lock, existing, err := s.claim(ctx, id)
@@ -274,9 +275,23 @@ func (s *State) headName(engine, stack string) string {
 	return "stack-" + nameFor(key)
 }
 
+// SetEngine records the engine of a request admitted without one.
+func (p *PendingRequest) SetEngine(engine string) error {
+	if p.lock == nil || p.stack != nil || p.record.Phase != PhaseReceived || p.record.Engine != "" || engine == "" {
+		return ErrRequestInvalid
+	}
+	r := p.record
+	r.Engine = engine
+	if err := p.state.writeRequest(r); err != nil {
+		return err
+	}
+	p.record = r
+	return nil
+}
+
 // Lock takes the stack's lock without waiting and refuses a blocked stack.
 func (p *PendingRequest) Lock(ctx context.Context) error {
-	if p.lock == nil || p.stack != nil {
+	if p.lock == nil || p.stack != nil || p.record.Engine == "" {
 		return ErrRequestInvalid
 	}
 	s := p.state
