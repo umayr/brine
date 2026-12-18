@@ -27,17 +27,24 @@ func (h *Host) connect(ctx context.Context) (orchestrator.Engine, error) {
 
 // identify asks the engine which one it is.
 func (h *Host) identify(ctx context.Context, engine orchestrator.Engine) (string, error) {
+	id, _, err := h.identifyDaemon(ctx, engine)
+	return id, err
+}
+
+// identifyDaemon also returns the engine's own ID of itself.
+func (h *Host) identifyDaemon(ctx context.Context, engine orchestrator.Engine) (id, daemonID string, err error) {
 	source, ok := engine.(interface {
 		Identity(context.Context) (string, string, uint32, error)
 	})
 	if !ok {
-		return "", &Error{Reason: ReasonInternal}
+		return "", "", &Error{Reason: ReasonInternal}
 	}
 	daemonID, graphRoot, uid, err := source.Identity(ctx)
 	if err != nil {
-		return "", engineError(ctx, ReasonEngineUnavailable, err, nil)
+		return "", "", engineError(ctx, ReasonEngineUnavailable, err, nil)
 	}
-	return EngineIdentity(h.kind, daemonID, graphRoot, uid)
+	id, err = EngineIdentity(h.kind, daemonID, graphRoot, uid)
+	return id, daemonID, err
 }
 
 // engineError is a failure of the engine, or of the caller to wait for it.

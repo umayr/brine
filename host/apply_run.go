@@ -1,0 +1,326 @@
+package host
+
+import (
+	"context"
+	"errors"
+	"regexp"
+	"slices"
+	"sync"
+	"time"
+
+	"github.com/umayr/dill/core"
+	"github.com/umayr/dill/internal/config"
+	"github.com/umayr/dill/internal/coordination"
+	"github.com/umayr/dill/internal/dag"
+	"github.com/umayr/dill/internal/orchestrator"
+	"github.com/umayr/dill/internal/plan"
+)
+
+// defaultTimeout bounds waiting for health and jobs when the request sets none,
+// as the CLI's default does.
+const defaultTimeout = 5 * time.Minute
+
+// applyHook lets a test stop Apply at a named point.
+var applyHook func(point string)
+
+var requestIDPattern = regexp.MustCompile(`^[0-9a-f]{32}$`)
+
+// Apply runs a reviewed request and returns when it has ended.
+//
+// The error is nil only when the outcome is succeeded. Otherwise it is an
+// [*Error] with the same reason as the Result, and the Result is still filled
+// in. If the request could not be journaled, the reason is
+// [ReasonStateUnavailable] and nothing ran.
+//
+// Repeating a recorded RequestID with the same request runs nothing and returns
+// its current record, which may still be [OutcomeRunning].
+//
+// events may be nil. It is called from one goroutine, in Seq order. It never
+// holds up the operation: a callback that falls behind misses events, which
+// shows as a gap in Seq. A panic in it is recovered and ignored. Apply waits
+// for the last call to return.
+func (h *Host) Apply(ctx context.Context, request ApplyRequest, events func(Event)) (result Result, err error) {
+	return h.apply(ctx, request, events)
+}
+
+// apply is Apply, held back until the whole of it is there.
+func (h *Host) apply(ctx context.Context, request ApplyRequest, events func(Event)) (res Result, err error) {
+	r := request.Request
+	switch {
+	case !requestIDPattern.MatchString(request.RequestID):
+		return Result{}, &Error{Reason: ReasonInvalidRequest, Detail: "RequestID is 32 lowercase hexadecimal characters"}
+	case r.Action != Up:
+		return Result{}, &Error{Reason: ReasonUnsupported, Detail: "this version applies up only"}
+	case r.Stack == "" || request.Digest == "":
+		return Result{}, &Error{Reason: ReasonInvalidRequest, Detail: "Stack and Digest are required"}
+	}
+	fingerprint := marshal(struct {
+		Request Request
+		Digest  string
+	}{r, request.Digest})
+	if fingerprint == nil {
+		return Result{}, &Error{Reason: ReasonInternal}
+	}
+	pending, record, err := h.state.Admit(ctx, request.RequestID, h.state.Sign(fingerprint), "", r.Stack, string(Up))
+	if err != nil {
+		return Result{}, journalError(err)
+	}
+	if pending == nil {
+		res, err := result(record, nil)
+		if err != nil {
+			return res, err
+		}
+		return res, recordedError(res)
+	}
+	defer pending.Close()
+	a := &applyRun{h: h, req: request, pending: pending, out: newEmitter(request.RequestID, events), stack: r.Stack}
+	defer a.out.close()
+	defer func() {
+		// A panic in run unwinds run's own defers first, so the qualified
+		// journal's lock and the secrets lock are already released when it is
+		// recorded here; the request's own lock and the stack's are held until
+		// Close. That is harmless: Deploy recovers the panics of its goroutines,
+		// and a panic in run itself comes before Start, so the outcome is
+		// declined. Its value is never kept: it can hold configuration.
+		if recover() != nil {
+			res, err = a.finish(ctx, &dag.PanicError{})
+		}
+	}()
+	return a.run(ctx)
+}
+
+// recordedError is the error a recorded result is returned with.
+func recordedError(res Result) error {
+	if res.Outcome == OutcomeSucceeded || res.Outcome == OutcomeRunning {
+		return nil
+	}
+	return &Error{Reason: res.Reason, Detail: firstDetail(res)}
+}
+
+func firstDetail(res Result) string {
+	for _, item := range res.Resources {
+		if item.Detail != "" && (item.State == ResourceFailed || item.State == ResourceUnknown) {
+			return item.Detail
+		}
+	}
+	return ""
+}
+
+// applyRun is one Apply: what it has learned and what it has done.
+type applyRun struct {
+	h       *Host
+	req     ApplyRequest
+	stack   string
+	pending *coordination.PendingRequest
+	out     *emitter
+
+	ev       *evaluated
+	files    config.SecretFiles
+	engine   orchestrator.Engine // as Deploy opened it, not recorded
+	engineID string
+
+	// What the second plan found, and what step 6 read last.
+	found observed
+	final *core.Plan
+	live  []liveState
+
+	mu        sync.Mutex
+	started   bool // the journal says running: the first change may be made
+	stop      context.CancelFunc
+	saveErr   error
+	items     []*item
+	byKey     map[string]*item
+	byService map[string]*item
+	known     map[string]string // container ID to name: what step 6 read and what Apply created
+	jobIDs    map[string]string // job container ID to job name
+	pulled    map[string]error  // before the items exist
+	resolved  map[string]string // image reference to the ID it had after the pulls
+	failure   error             // the first failure of an engine call
+	jobFailed bool
+	unknown   bool   // a step ended in a way the engine did not answer
+	reason    Reason // overrides the reason of a failed outcome
+	created   map[string]bool
+	wrapErr   error
+}
+
+// with runs f holding the lock. It is the only way to hold it, so that a panic
+// can never leave it held.
+func (a *applyRun) with(f func()) {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	f()
+}
+
+func (a *applyRun) text(err error) string {
+	if a.ev == nil {
+		return detail(err.Error(), nil)
+	}
+	return detail(err.Error(), a.ev.values)
+}
+
+// run is steps 2 to 14.
+func (a *applyRun) run(ctx context.Context) (Result, error) {
+	h, r := a.h, a.req.Request
+	ev, err := h.evaluate(ctx, r)
+	if err != nil {
+		return a.finish(ctx, err)
+	}
+	a.ev = ev
+	engine, err := h.connect(ctx)
+	if err != nil {
+		return a.finish(ctx, err)
+	}
+	engineID, daemonID, err := h.identifyDaemon(ctx, engine)
+	engine.Close()
+	if err != nil {
+		return a.finish(ctx, err)
+	}
+	if err := a.pending.SetEngine(engineID); err != nil {
+		return a.finish(ctx, journalError(err))
+	}
+	// Step 3: the locks, none of them waited for. The secrets lock is last.
+	if err := a.pending.Lock(ctx); err != nil {
+		return a.finish(ctx, journalError(err))
+	}
+	if h.kind == Docker {
+		release, err := h.state.HoldQualified(ctx, daemonID, a.stack, nil)
+		if err != nil {
+			var inspect *coordination.InspectionRequired
+			if errors.As(err, &inspect) {
+				return a.finish(ctx, &Error{Reason: ReasonStackBlocked})
+			}
+			return a.finish(ctx, journalError(err))
+		}
+		defer release()
+	}
+	unlock, err := h.state.LockSecrets(a.stack)
+	if err != nil {
+		return a.finish(ctx, journalError(err))
+	}
+	defer unlock()
+	if applyHook != nil {
+		applyHook("locked")
+	}
+
+	// Step 4 on: the second plan, under the locks.
+	if a.files, err = h.secretFiles(ctx, ev); err != nil {
+		return a.finish(ctx, err)
+	}
+	ctx = config.WithSecretFiles(ctx, a.files)
+	ctx, a.stop = context.WithCancel(ctx)
+	defer a.stop()
+	timeout := r.Timeout
+	if timeout == 0 {
+		timeout = defaultTimeout
+	}
+	err = core.Deploy(ctx, ev.cfg, core.DeployOptions{
+		Stack:           a.stack,
+		Services:        r.Services,
+		NoDeps:          r.NoDeps,
+		NoPrune:         !r.Prune,
+		ForceRecreate:   r.ForceRecreate,
+		PullPolicy:      string(r.Pull),
+		AllowPrivileged: r.AllowPrivileged,
+		Timeout:         timeout,
+		Open:            h.opener(ev, a.files, &a.engine, &a.engineID),
+		Gate:            a.gate,
+		Planned:         func(p *core.Plan) { a.final = p },
+		BeforeChange:    a.beforeChange,
+		Wrap:            a.wrap,
+		Progress:        a.progress,
+		RecoverPanics:   true,
+	})
+	return a.finish(ctx, err)
+}
+
+// gate is step 4: the plan under the locks must be the one reviewed. It is
+// compared before anything is pulled, so a review that changed costs nothing.
+func (a *applyRun) gate(ctx context.Context, p *core.Plan) error {
+	if a.wrapErr != nil {
+		return a.wrapErr
+	}
+	found, err := observe(ctx, a.engine, a.ev.cfg, a.stack, a.ev.request, p)
+	if err != nil {
+		return err
+	}
+	reviewed, err := a.h.review(a.ev, a.files, a.engineID, p, found)
+	if err != nil {
+		return err
+	}
+	if reviewed.Digest != a.req.Digest {
+		return &Error{Reason: ReasonReviewChanged}
+	}
+	a.found = found
+	return nil
+}
+
+// beforeChange is steps 6 and 7, after every pull and check: the containers
+// must be as they were reviewed, and then the journal says running.
+func (a *applyRun) beforeChange(ctx context.Context) error {
+	if a.final == nil || len(a.final.Changes) != len(a.found.live) {
+		return &Error{Reason: ReasonReviewChanged}
+	}
+	live, err := containers(ctx, a.engine, a.ev.cfg, a.stack, a.final)
+	if err != nil {
+		return err
+	}
+	if !sameLive(live, a.found.live) {
+		return &Error{Reason: ReasonReviewChanged}
+	}
+	a.live = live
+	resolved, err := a.resolveImages(ctx)
+	if err != nil {
+		return err
+	}
+	a.with(func() {
+		a.resolved = resolved
+		a.build()
+	})
+	if err := a.pending.Start(); err != nil {
+		return journalError(err)
+	}
+	a.with(func() { a.started = true })
+	a.out.emit(EventOperationStarted, nil, "", "", "")
+	a.with(a.save)
+	return nil
+}
+
+// sameLive compares what the engine had with what was reviewed, apart from
+// state that moves by itself. A tag that moved is not a difference: the
+// containers carry their own image IDs.
+func sameLive(now, reviewed []liveState) bool {
+	if len(now) != len(reviewed) {
+		return false
+	}
+	for i := range now {
+		if stopped(now[i]) != stopped(reviewed[i]) || !slices.Equal(marshal(now[i]), marshal(reviewed[i])) {
+			return false
+		}
+	}
+	return true
+}
+
+// resolveImages reads the ID each image of a service that is created has now,
+// after the pulls. Before the old container is stopped it must still have it.
+func (a *applyRun) resolveImages(ctx context.Context) (map[string]string, error) {
+	out := map[string]string{}
+	for _, change := range a.final.Changes {
+		if change.Kind != plan.KindCreate && change.Kind != plan.KindRecreate {
+			continue
+		}
+		service := a.ev.cfg.Services[change.Service]
+		k := imageKey(service.Image, service.Platform)
+		if _, done := out[k]; done {
+			continue
+		}
+		id, err := a.engine.LocalImageID(orchestrator.WithPlatform(ctx, service.Platform), service.Image)
+		if err != nil {
+			return nil, err
+		}
+		if id == "" {
+			return nil, &Error{Reason: ReasonImageUnavailable, Detail: "image " + service.Image + " is not here"}
+		}
+		out[k] = id
+	}
+	return out, nil
+}
