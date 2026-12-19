@@ -664,6 +664,62 @@ func TestKeepOpenRetriesUntilItOpens(t *testing.T) {
 	}
 }
 
+// A read-only host never opens Dill's host package, whose marker would lock a
+// hand-run dill out of the engine. It opens once Brine accepts a join command
+// with deploy access.
+func TestKeepOpenWaitsForDeployAccess(t *testing.T) {
+	oldPoll := accessPoll
+	accessPoll = 5 * time.Millisecond
+	defer func() { accessPoll = oldPoll }()
+	var access atomic.Int32
+	access.Store(int32(agentapi.Access_ACCESS_READ_ONLY))
+	c, _, service := connect(t, func(s *Service) {
+		s.Access = func() agentapi.Access { return agentapi.Access(access.Load()) }
+	})
+	var tries atomic.Int32
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		KeepOpen(t.Context(), service, func(context.Context) (*Deploying, error) {
+			tries.Add(1)
+			return &Deploying{Deployer: newFakeDeployer(), Snapshots: t.TempDir()}, nil
+		}, t.Logf)
+	}()
+	time.Sleep(20 * accessPoll)
+	if tries.Load() != 0 {
+		t.Fatal("a read-only host opened Dill's host package")
+	}
+	access.Store(int32(agentapi.Access_ACCESS_DEPLOY))
+	select {
+	case <-done:
+	case <-time.After(5 * time.Second):
+		t.Fatal("deploy access never opened Dill's host package")
+	}
+	if tries.Load() != 1 {
+		t.Fatalf("%d tries", tries.Load())
+	}
+	if described, err := c.Describe(t.Context(), &agentapi.DescribeRequest{}); err != nil || described.GetDeploy() == nil {
+		t.Fatalf("after open: %v %v", described, err)
+	}
+
+	// Stopping while read-only opens nothing.
+	access.Store(int32(agentapi.Access_ACCESS_READ_ONLY))
+	ctx, cancel := context.WithCancel(t.Context())
+	stopped := make(chan struct{})
+	go func() {
+		defer close(stopped)
+		KeepOpen(ctx, service, func(context.Context) (*Deploying, error) {
+			tries.Add(1)
+			return nil, errors.New("opened")
+		}, t.Logf)
+	}()
+	cancel()
+	<-stopped
+	if tries.Load() != 1 {
+		t.Fatal("opened after the agent stopped")
+	}
+}
+
 // What is not Dill's answer is a failed call. It is never sent as a refusal
 // with no reason.
 func TestAFailedCallIsNotAnEmptyRefusal(t *testing.T) {

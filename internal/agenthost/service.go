@@ -53,7 +53,7 @@ type Engine interface {
 type Service struct {
 	agentapi.UnimplementedHostServiceServer
 	// Version is the agent's own version and DillVersion that of the Dill
-	// beside it, empty if unknown.
+	// host package it deploys with, empty if unknown.
 	Version, DillVersion string
 	// Access returns what the host allows now.
 	Access func() agentapi.Access
