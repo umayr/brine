@@ -85,8 +85,10 @@ connected meanwhile, so Brine shows the host as read-only until it works.
   running at the bound is left as Dill records it, which is unknown. A second
   signal exits at once. **The engine's stop timeout must be longer than
   `--shutdown-wait`**: Docker sends SIGKILL after 10 seconds unless told
-  otherwise, so run the agent with, for example, `--stop-timeout 200` (or
-  `stop_grace_period: 200s` in Compose, `TimeoutStopSec=` under systemd).
+  otherwise. The command Brine gives you sets `--stop-timeout 200`, and editing a
+  host stops the old agent with the same timeout before removing it. If you
+  start the agent another way, set it yourself (`stop_grace_period: 200s` in
+  Compose, `TimeoutStopSec=` under systemd).
 - Dill's refusals and outcomes reach Brine unchanged. An unknown outcome is not a
   failure, and the stack stays blocked until someone has inspected the host and
   acknowledged it.

@@ -266,6 +266,11 @@ func (m *Manager) CreateJoin(_ context.Context, request JoinRequest) (Join, erro
 //
 // The code is set as an environment variable of the command, because any user
 // of the host can read the arguments of a running program.
+// stopTimeout, in seconds, is longer than the agent's default --shutdown-wait
+// (3 minutes), so a stop lets running deploys finish instead of the engine
+// killing the agent after its default 10 seconds and leaving them unknown.
+const stopTimeout = "200"
+
 func joinCommand(engine agentapi.EngineKind, image, code string, replace bool) (string, error) {
 	const state = "/var/lib/brine-agent"
 	var prepare, run, mount, flags string
@@ -273,12 +278,12 @@ func joinCommand(engine agentapi.EngineKind, image, code string, replace bool) (
 	case agentapi.EngineKind_ENGINE_KIND_DOCKER:
 		run, mount = "docker run", "/var/run/docker.sock"
 		if replace {
-			prepare = "docker rm -f brine-agent && "
+			prepare = "docker stop -t " + stopTimeout + " brine-agent && docker rm brine-agent && "
 		}
 	case agentapi.EngineKind_ENGINE_KIND_PODMAN:
 		// Unlike Docker, Podman does not create a folder that it mounts.
 		if replace {
-			prepare = "podman rm -f --ignore brine-agent && "
+			prepare = "podman stop -t " + stopTimeout + " --ignore brine-agent && podman rm -f --ignore brine-agent && "
 		}
 		prepare += "mkdir -p " + state + " && "
 		run = "podman run --security-opt label=disable"
@@ -288,8 +293,8 @@ func joinCommand(engine agentapi.EngineKind, image, code string, replace bool) (
 	default:
 		return "", ErrInvalidJoin("Choose Docker or Podman.")
 	}
-	return prepare + fmt.Sprintf("%s=%s %s -d --name brine-agent --restart unless-stopped --no-healthcheck -e %s -v %s:%s -v %s:%s --entrypoint brine %s agent%s",
-		agentlink.JoinVariable, code, run, agentlink.JoinVariable, mount, mount, state, state, image, flags), nil
+	return prepare + fmt.Sprintf("%s=%s %s -d --name brine-agent --restart unless-stopped --stop-timeout %s --no-healthcheck -e %s -v %s:%s -v %s:%s --entrypoint brine %s agent%s",
+		agentlink.JoinVariable, code, run, stopTimeout, agentlink.JoinVariable, mount, mount, state, state, image, flags), nil
 }
 
 func (m *Manager) Revoke(_ context.Context, id string) error {
