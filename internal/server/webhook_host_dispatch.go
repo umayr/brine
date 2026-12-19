@@ -36,8 +36,27 @@ func hostActions(st *store.Stack, git, stop bool) []string {
 	return out
 }
 
+// localViaAgent is whether stacks on this machine deploy through Brine's own
+// agent, which is the host-stack path with hostdeploy.LocalHost as the host.
+func (d *webhookDispatcher) localViaAgent() bool {
+	return d.s.deployDir != nil && d.s.deployDir.local != nil && d.s.web != nil && d.s.web.HostDeployReady()
+}
+
+// agentActions are what a trigger for this machine runs through its own agent
+// when it deploys that way. Start, restart and git-sync stay where they were.
+var agentActions = []string{"plan", "deploy", "stop"}
+
+// localAgentTrigger is whether a trigger targets this machine and runs through
+// its own agent. The trigger's target ID is the same with the switch on or off,
+// so that triggers made before it moved keep firing.
+func (d *webhookDispatcher) localAgentTrigger(t webhooks.Trigger) bool {
+	id := d.localTargetID()
+	return id != "" && t.TargetID == id && d.localViaAgent() && slices.Contains(agentActions, t.Action)
+}
+
 // hostStack returns the stack of a trigger when the trigger still matches the
-// host the stack deploys to.
+// host the stack deploys to. For a trigger of this machine's own target, that
+// is a stack that has no host.
 func (d *webhookDispatcher) hostStack(ctx context.Context, t webhooks.Trigger) (*store.Stack, error) {
 	if d.s.web == nil || !d.s.web.HostDeployReady() {
 		return nil, webhooks.ErrUnsupported
@@ -45,6 +64,12 @@ func (d *webhookDispatcher) hostStack(ctx context.Context, t webhooks.Trigger) (
 	st, err := d.findStack(ctx, t.StackID)
 	if err != nil {
 		return nil, err
+	}
+	if d.localAgentTrigger(t) {
+		if st.Host != "" {
+			return nil, webhooks.ErrHostStack
+		}
+		return st, nil
 	}
 	if st.Host == "" || hostTargetID(st.Host) != t.TargetID {
 		return nil, webhooks.ErrHostStack
@@ -157,6 +182,11 @@ func (d *webhookDispatcher) hostOptions(ctx context.Context, stacks []*store.Sta
 
 func (d *webhookDispatcher) executeHost(ctx context.Context, t webhooks.Trigger, request webhooks.IncomingRequest) webhooks.TriggerResult {
 	result := webhooks.TriggerResult{Status: "rejected", Reason: "admission_denied", OperationID: request.ID}
+	local := d.localAgentTrigger(t)
+	targetKind := "host"
+	if local {
+		targetKind = "local"
+	}
 	st, lookupErr := d.hostStack(ctx, t)
 	source, name, hostName := "unknown", "", ""
 	if lookupErr == nil {
@@ -165,10 +195,13 @@ func (d *webhookDispatcher) executeHost(ctx context.Context, t webhooks.Trigger,
 			source = "git"
 		}
 		hostName = d.s.web.HostName(st.Host)
+		if local {
+			hostName = ""
+		}
 	} else if cur, err := d.findStack(ctx, t.StackID); err == nil {
 		name = cur.Name
 	}
-	op, err := d.s.webhooks.BeginOperation(ctx, webhooks.Event{ID: request.ID, Stack: webhooks.Resource{ID: t.StackID, Name: name, Kind: "stack"}, Source: webhooks.Resource{Kind: source}, Target: webhooks.Resource{ID: t.TargetID, Name: hostName, Kind: "host"}, Action: t.Action})
+	op, err := d.s.webhooks.BeginOperation(ctx, webhooks.Event{ID: request.ID, Stack: webhooks.Resource{ID: t.StackID, Name: name, Kind: "stack"}, Source: webhooks.Resource{Kind: source}, Target: webhooks.Resource{ID: t.TargetID, Name: hostName, Kind: targetKind}, Action: t.Action})
 	if err != nil {
 		if errors.Is(err, webhooks.ErrCapacity) || errors.Is(err, webhooks.ErrInvalid) {
 			return webhooks.TriggerResult{Status: "rejected", Reason: "operation_journal_capacity", OperationID: request.ID}
@@ -199,6 +232,12 @@ func (d *webhookDispatcher) executeHost(ctx context.Context, t webhooks.Trigger,
 	}
 	if d.validateHost(ctx, t) != nil {
 		return refuse("admission_denied")
+	}
+	// A deploy waits for a person's review where this machine is set up for one.
+	if local && t.Action == "deploy" && d.s.cfg.StagingSocket != "" {
+		result.Status, result.Reason = "awaiting_review", "interactive_review_required"
+		finish("operation.rejected", "unavailable", "none", "interactive_review_required")
+		return result
 	}
 	if t.Action == "git-sync" {
 		// The operation is already open, so the pull does not open another.
@@ -325,4 +364,27 @@ func hostOutcome(out hostdeploy.AutomateResult) (kind, outcome, effects, reason 
 		return "operation.rejected", "unavailable", "none", "target_declined"
 	}
 	return unknown()
+}
+
+// validateLocalAgent admits a plan, deploy or stop for a stack on this machine
+// that runs through Brine's own agent. It is the host rules, plus what a stack
+// here needs to be a stack of this target: the runner can resolve it.
+func (d *webhookDispatcher) validateLocalAgent(ctx context.Context, t webhooks.Trigger) error {
+	runner := d.s.agent.Dill()
+	if runner == nil || runner.ResolveStack == nil {
+		return webhooks.ErrUnsupported
+	}
+	st, err := d.findStack(ctx, t.StackID)
+	if err != nil {
+		return err
+	}
+	if st.Host != "" {
+		log.Printf("webhooks: %s on stack %q refused: %s", t.Action, st.Name, HostStackAutomationReason)
+		return webhooks.ErrHostStack
+	}
+	manual, err := d.manualIntentStacks()
+	if err != nil {
+		return err
+	}
+	return d.hostAdmits(st, t.Action, manual)
 }
