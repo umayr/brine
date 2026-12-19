@@ -36,6 +36,11 @@ type Deploying struct {
 	// inside the agent's container as on the host, so that a bind mount in a
 	// recipe means the same to the engine.
 	Snapshots string
+	// BindRoot is the folder a stack's relative bind mounts resolve against,
+	// from the agent's own configuration, never from a request. It must stay
+	// the same from one upload to the next, so that a redeploy keeps the data.
+	// Nil leaves relative bind mounts inside the uploaded snapshot.
+	BindRoot func(stack string) (string, error)
 }
 
 // deployState is what the agent has once it can deploy.

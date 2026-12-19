@@ -328,7 +328,7 @@ func run() error {
 	// through it, since opening leaves a marker on the engine that a dill run by
 	// hand must then respect. It is closed before the engine it reads. If it
 	// cannot start, Brine still does, and local stacks stay on the dill program.
-	own, err := startLocalAgent(cfg.DataDir, cfg.SecretsDir, cfg.Engine, effectiveHost, localStacksUseAgent, docker, log.Printf)
+	own, err := startLocalAgent(cfg.DataDir, cfg.SecretsDir, cfg.Engine, effectiveHost, localStacksUseAgent, localBindRoot(st), docker, log.Printf)
 	if err != nil {
 		log.Printf("Brine's own agent did not start; local stacks use the dill program: %v", err)
 	} else {
