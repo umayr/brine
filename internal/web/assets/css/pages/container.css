@@ -18,7 +18,9 @@
 .cd-empty { margin: 0; color: var(--text-muted); }
 .cd-metrics > * + * { margin-top: var(--space-3); }
 .cd-measures { margin: 0; padding: 0; background: none; }
-.cd-console-term { overflow-x: auto; margin-top: var(--space-3); }
+/* xterm paints its black on a viewport only as wide as this box, so the box that
+   scrolls sideways carries the terminal's background, in both themes. */
+.cd-console-term { overflow-x: auto; margin-top: var(--space-3); background: #000; }
 
 .cd-logs { overflow: hidden; }
 .cd-logs-head { gap: var(--space-3); }
