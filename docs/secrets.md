@@ -65,6 +65,9 @@ operation on each target that received it.
   `secrets`.
 - **Remote start and restart** from a webhook reuse the owners and modes of the
   last successful deploy to that host. Without one they are refused.
+- **A stack on a host's agent**, or on this machine's agent, takes owners and
+  modes for start and restart from the project sent with them, as a deploy does.
+  They do not count as a deploy, so they do not change the recorded grants.
 - **Startup** rewrites the files Brine had written for local stacks, because
   `/run` is usually cleared on reboot. It skips protected stacks and never
   starts containers, so a container the
