@@ -99,17 +99,24 @@ type hostReviewData struct {
 	Stack, HostName, RequestID, Engine string
 	Source, Revision, Digest           string
 	Changes                            []hostChange
-	Quiet                              int
-	Hooks                              []hostHook
-	TakeOver                           bool
-	CSRF                               string
-	Hint                               string
+	// Kept are resources the host leaves in place on purpose: those it plans
+	// as keep, and networks a removal leaves, since the engine cannot guarantee
+	// identity-safe removal of a network.
+	Kept     []hostChange
+	Quiet    int
+	Hooks    []hostHook
+	TakeOver bool
+	CSRF     string
+	Hint     string
 	// Action is deploy, stop or down in the words of the page. Fallback says why
 	// the project was not used, and is empty when it was.
 	Action, Fallback string
 	Removal          bool
 	// Foreign is a stop or down of a stack Brine did not deploy: shown, not confirmed.
 	Foreign bool
+	// Nothing is a plan that would change nothing on the host: no change, no
+	// hook and no take-over. It offers no apply.
+	Nothing bool
 }
 
 type hostResourceRow struct {
@@ -164,7 +171,7 @@ func reviewView(h *Handler, rec *hostdeploy.Record, csrf string) (*hostReviewDat
 		Source: rec.Source, Revision: rec.Revision, Digest: rec.ArchiveDigest, TakeOver: rec.TakeOver, CSRF: csrf,
 		Action: actionLabel(rec.ActionName()), Fallback: fallbackText(rec.Fallback), Removal: rec.ActionName() != hostdeploy.ActionUp, Foreign: rec.NotDeployedByBrine}
 	for _, c := range plan.GetChanges() {
-		if c.GetVerb() == "none" || c.GetVerb() == "keep" {
+		if c.GetVerb() == "none" {
 			d.Quiet++
 			continue
 		}
@@ -172,11 +179,17 @@ func reviewView(h *Handler, rec *hostdeploy.Record, csrf string) (*hostReviewDat
 		for _, f := range c.GetFields() {
 			ch.Fields = append(ch.Fields, hostField{Name: f.GetName(), Before: f.GetBefore(), After: f.GetAfter(), Redacted: f.GetRedacted()})
 		}
+		// keep is retained on purpose; a removal never removes a network either.
+		if ch.Verb == "keep" || (d.Removal && ch.Verb == "remove" && ch.Kind == "network") {
+			d.Kept = append(d.Kept, ch)
+			continue
+		}
 		d.Changes = append(d.Changes, ch)
 	}
 	for _, hk := range plan.GetHooks() {
 		d.Hooks = append(d.Hooks, hostHook{Phase: hk.GetPhase(), Job: hk.GetJob(), Manual: hk.GetManual()})
 	}
+	d.Nothing = len(d.Changes) == 0 && len(d.Hooks) == 0 && !d.TakeOver
 	return d, nil
 }
 

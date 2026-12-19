@@ -5,6 +5,7 @@ import (
 	"errors"
 	"log"
 	"slices"
+	"sync"
 	"time"
 
 	"github.com/umayr/brine/internal/hostdeploy"
@@ -58,45 +59,100 @@ func (d *webhookDispatcher) validateHost(ctx context.Context, t webhooks.Trigger
 	if err != nil {
 		return err
 	}
-	// Whether the host lists stop is checked when it runs, not here: admission
-	// does not call the host.
-	if !slices.Contains(hostActions(st, d.s.git != nil, true), t.Action) {
-		return webhooks.ErrUnsupported
-	}
-	if st.RemoteGit != nil {
-		return webhooks.ErrUnsupported
-	}
-	intents, ok := d.s.store.(store.ManualDeploymentStore)
-	if !ok {
-		return webhooks.ErrUnsupported
-	}
-	rows, err := intents.ListManualIntents()
+	manual, err := d.manualIntentStacks()
 	if err != nil {
+		return err
+	}
+	return d.hostAdmits(st, t.Action, manual)
+}
+
+// hostAdmits is validateHost's check of one stack, without calling the host.
+// Whether the host lists stop is checked when it runs, not here.
+func (d *webhookDispatcher) hostAdmits(st *store.Stack, action string, manual map[string]bool) error {
+	if !slices.Contains(hostActions(st, d.s.git != nil, true), action) {
 		return webhooks.ErrUnsupported
 	}
-	for _, row := range rows {
-		if row.Stack == st.Name {
-			return webhooks.ErrUnsupported
-		}
+	if st.RemoteGit != nil || manual[st.Name] {
+		return webhooks.ErrUnsupported
 	}
 	return nil
 }
 
-// hostOption lists what a stack's host target offers, or nothing.
-func (d *webhookDispatcher) hostOption(ctx context.Context, st *store.Stack, id string) (web.WebhookOption, bool) {
-	if st.Host == "" || id == "" {
-		return web.WebhookOption{}, false
+// manualIntentStacks names the stacks with a retained manual deploy request,
+// which no trigger acts on.
+func (d *webhookDispatcher) manualIntentStacks() (map[string]bool, error) {
+	intents, ok := d.s.store.(store.ManualDeploymentStore)
+	if !ok {
+		return nil, webhooks.ErrUnsupported
 	}
-	t := webhooks.Trigger{StackID: id, TargetID: hostTargetID(st.Host), Action: "plan"}
-	if d.validateHost(ctx, t) != nil {
-		return web.WebhookOption{}, false
+	rows, err := intents.ListManualIntents()
+	if err != nil {
+		return nil, webhooks.ErrUnsupported
 	}
-	// Only what the host lists is offered. If it cannot be asked, stop is left out.
-	askCtx, cancel := context.WithTimeout(ctx, 2*time.Second)
-	listed, err := d.s.web.HostActions(askCtx, st.Host)
-	cancel()
-	stop := err == nil && slices.Contains(listed, hostdeploy.ActionStop)
-	return web.WebhookOption{StackID: id, StackName: st.Name, TargetID: t.TargetID, TargetName: d.s.web.HostName(st.Host), Actions: hostActions(st, d.s.git != nil, stop)}, true
+	out := make(map[string]bool, len(rows))
+	for _, row := range rows {
+		out[row.Stack] = true
+	}
+	return out, nil
+}
+
+// hostAskTimeout bounds how long the options list waits for one host.
+const hostAskTimeout = 2 * time.Second
+
+type hostAnswer struct {
+	listed []string
+	err    error
+}
+
+// hostOptions lists what each host stack's target offers. Each host is asked
+// once, all of them at the same time, and its answer serves all its stacks, so
+// a slow or missing host costs one wait in total and touches only its own
+// stacks: they are offered without stop, and the list is marked partial.
+func (d *webhookDispatcher) hostOptions(ctx context.Context, stacks []*store.Stack) (map[string]web.WebhookOption, bool) {
+	out := map[string]web.WebhookOption{}
+	if d.s.web == nil || !d.s.web.HostDeployReady() {
+		return out, false
+	}
+	// Unreadable manual-request state hides every host stack, so the list says
+	// it is partial rather than looking complete.
+	manual, err := d.manualIntentStacks()
+	if err != nil {
+		return out, true
+	}
+	eligible := []*store.Stack{}
+	ask := map[string]bool{}
+	for _, st := range stacks {
+		if st.Host != "" && webhookStackID(st) != "" && d.hostAdmits(st, "plan", manual) == nil {
+			eligible = append(eligible, st)
+			ask[st.Host] = true
+		}
+	}
+	answers := make(map[string]hostAnswer, len(ask))
+	var mu sync.Mutex
+	var wg sync.WaitGroup
+	for host := range ask {
+		wg.Go(func() {
+			askCtx, cancel := context.WithTimeout(ctx, hostAskTimeout)
+			listed, err := d.s.web.HostActions(askCtx, host)
+			cancel()
+			mu.Lock()
+			answers[host] = hostAnswer{listed, err}
+			mu.Unlock()
+		})
+	}
+	wg.Wait()
+	partial := false
+	for _, st := range eligible {
+		a := answers[st.Host]
+		// A host that answered that it cannot deploy has given its answer.
+		if a.err != nil && !errors.Is(a.err, hostdeploy.ErrNotDeployable) {
+			partial = true
+		}
+		stop := a.err == nil && slices.Contains(a.listed, hostdeploy.ActionStop)
+		id := webhookStackID(st)
+		out[id] = web.WebhookOption{StackID: id, StackName: st.Name, TargetID: hostTargetID(st.Host), TargetName: d.s.web.HostName(st.Host), Actions: hostActions(st, d.s.git != nil, stop)}
+	}
+	return out, partial
 }
 
 func (d *webhookDispatcher) executeHost(ctx context.Context, t webhooks.Trigger, request webhooks.IncomingRequest) webhooks.TriggerResult {
