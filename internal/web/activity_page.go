@@ -124,7 +124,7 @@ func (h *Handler) readActivity(ctx context.Context, now time.Time) activitySnaps
 	} else if reqs, err := h.webhooks.Requests(ctx, ""); err != nil {
 		add(srcWebhooks, "Webhook requests", "unavailable", "The webhook request store could not be read.", nil)
 	} else {
-		names := activityNames{RemoteHosts: map[string]string{}}
+		names := activityNames{RemoteHosts: map[string]string{}, HostNames: h.hostName}
 		for _, in := range intents {
 			names.RemoteHosts[in.Target] = in.Host
 		}

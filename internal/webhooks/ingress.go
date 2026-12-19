@@ -74,7 +74,7 @@ func (s *Service) Ingress(dispatcher TriggerDispatcher) http.Handler {
 				w.Header().Set("Retry-After", "60")
 			case errors.Is(e, ErrHostStack):
 				code = 403
-				message = "automation for host stacks comes later; nothing was run"
+				message = "the stack deploys to another target than this trigger's; nothing was run"
 			case errors.Is(e, ErrUnsupported):
 				code = 403
 				message = "action unavailable; existing admission and review rules apply"

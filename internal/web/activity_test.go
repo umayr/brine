@@ -631,6 +631,19 @@ func TestActivityWordingDoesNotOverclaim(t *testing.T) {
 	if w := webhookRecords([]webhooks.IncomingRequest{remote}, activityNames{RemoteHosts: map[string]string{hexOf("a", 64): "alpha-box"}})[0]; w.Target != "alpha-box" {
 		t.Errorf("remote host not resolved from recorded fingerprint: %q", w.Target)
 	}
+	onHost := webhooks.IncomingRequest{ID: "h", Status: "completed", Binding: webhooks.Trigger{TargetID: "host_h1"}}
+	names := func(id string) string {
+		if id == "h1" {
+			return "edge"
+		}
+		return ""
+	}
+	if w := webhookRecords([]webhooks.IncomingRequest{onHost}, activityNames{HostNames: names})[0]; w.Target != "edge" {
+		t.Errorf("paired host not named: %q", w.Target)
+	}
+	if w := webhookRecords([]webhooks.IncomingRequest{onHost}, activityNames{})[0]; w.Target != "Host" {
+		t.Errorf("unnamed paired host: %q", w.Target)
+	}
 }
 
 type failingNames struct{ webhooks.TriggerDispatcher }

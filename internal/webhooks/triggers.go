@@ -16,9 +16,10 @@ var (
 	ErrRateLimited  = errors.New("webhook request rate exceeded")
 	ErrBusy         = errors.New("webhook action already queued or running")
 	ErrUnsupported  = errors.New("webhook action unavailable for this stack and target")
-	// ErrHostStack is ErrUnsupported for a stack that deploys to a host, whose
-	// automation comes later and is never run on this machine instead.
-	ErrHostStack = fmt.Errorf("%w: automation for host stacks comes later", ErrUnsupported)
+	// ErrHostStack is ErrUnsupported for a trigger whose target is no longer the
+	// one the stack deploys to, or whose action is not yet available on a host.
+	// It is never run on this machine instead.
+	ErrHostStack = fmt.Errorf("%w: the stack deploys to another target than this trigger's", ErrUnsupported)
 )
 var Actions = []string{"plan", "git-sync", "deploy", "start", "stop", "restart"}
 

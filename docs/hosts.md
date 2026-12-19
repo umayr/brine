@@ -129,9 +129,40 @@ while an earlier request is unresolved. The host must have deploy access.
   a write refused because the stack is busy is retried briefly.
 - Only the owner, in a browser session, can plan, apply, cancel, acknowledge or
   change the target. Members and API tokens cannot.
-- Start, stop, restart and down on a host, Git auto-deploy, webhooks and
-  schedules for host stacks come later. They are refused, with a reason, and
-  never run on this machine instead.
+- Start, stop, restart and down on a host come later. They are refused, with a
+  reason, and never run on this machine instead.
+
+### Automation for host stacks
+
+Webhooks and schedules work on a stack whose target is a host. In Settings,
+choose the host as the trigger's target; it offers **Plan**, **Deploy** and,
+for a Git stack, **Git sync**. A trigger made for this machine never deploys,
+starts, stops or restarts a stack that now deploys to a host (it only syncs the
+Git checkout, which lives in Brine), and one made for a host never acts on a
+stack that moved. The request is answered as it is for a local stack: accepted at once
+and run in the background, with the outcome in Activity.
+
+- **Deploy** plans, applies that plan and waits for Dill's answer, through the
+  same path as the review page. The request is saved before it is sent and is
+  never sent again. Nothing is queued or retried. It can replace a review you
+  have open; your confirmation then fails as "The review changed" and sends
+  nothing.
+- **Plan** asks the host for a plan and records the result in Activity. It
+  saves nothing, so a review you have open stays as it is, and it changes no
+  container. Like a plan from the page, it uploads the project and writes the
+  stack's secret files to the host.
+- A run is refused, and says why in Activity and the log, when an earlier request
+  on the stack is still being driven by this Brine (`stack_busy`), when one is unresolved
+  (an unknown outcome blocks until someone chooses **I inspected the host**),
+  when the review was replaced by someone planning in between (`review_replaced`,
+  nothing was sent), when the plan needs the take-over confirmation for a
+  stack Brine did not deploy, when the stack uses the secret broker or
+  secret-enabled labels, when the host is not connected, or when Dill refuses.
+- Variables, secret files and Git folder rules are the same as for a person
+  deploying.
+- **Git sync** pulls the checkout, as it does for a local stack. Git auto-deploy
+  is paused for every stack and cannot be turned on for a host stack: use a
+  sync trigger and a deploy trigger, or a schedule.
 
 Requests are kept in `<data-dir>/host-deploys/<stack>/`, which Brine's
 snapshots include and the restore drill reads. Unresolved requests stay
