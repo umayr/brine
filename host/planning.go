@@ -5,7 +5,10 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"io"
+	"io/fs"
 	"maps"
+	"os"
 	"slices"
 	"strings"
 
@@ -206,7 +209,7 @@ func (h *Host) dryRun(ctx context.Context, ev *evaluated) (*preparedUp, error) {
 		Open: h.opener(ev, files, &engine, &engineID),
 		Planned: func(p *core.Plan) {
 			computed = p
-			found, foundErr = observe(ctx, engine, cfg, stack, request, p)
+			found, foundErr = observe(ctx, engine, cfg, stack, request, p, values)
 		},
 	})
 	if err = cmp.Or(err, foundErr); err != nil {
@@ -321,10 +324,13 @@ type observed struct {
 	kept  []Change
 }
 
-func observe(ctx context.Context, engine orchestrator.Engine, cfg *config.DillConfig, stack string, request Request, p *plan.Plan) (observed, error) {
+func observe(ctx context.Context, engine orchestrator.Engine, cfg *config.DillConfig, stack string, request Request, p *plan.Plan, values []string) (observed, error) {
 	var out observed
 	var err error
 	if out.live, err = containers(ctx, engine, cfg, stack, p); err != nil {
+		return out, err
+	}
+	if err := strandedBinds(cfg, stack, out.live, values); err != nil {
 		return out, err
 	}
 	if out.pulls, err = pulls(ctx, engine, cfg, request, p); err != nil {
@@ -593,4 +599,63 @@ func marshal(v any) []byte {
 		return nil
 	}
 	return data
+}
+
+// strandedBinds refuses a plan that would leave data behind: a container whose
+// bind source moves from a path that holds something to one that is missing or
+// an empty directory. That is what happens when relative sources resolved
+// against a folder made for one request and now resolve against another, as
+// with a copy of the project per request.
+func strandedBinds(cfg *config.DillConfig, stack string, live []liveState, values []string) error {
+	byName := map[string]*orchestrator.LiveConfig{}
+	for _, item := range live {
+		if item.Live != nil {
+			byName[item.Name] = item.Live
+		}
+	}
+	for _, name := range slices.Sorted(maps.Keys(cfg.Services)) {
+		svc := cfg.Services[name]
+		current := byName[svc.EffectiveContainerName(stack, name)]
+		if current == nil {
+			continue
+		}
+		wanted, err := svc.NormalizedVolumes()
+		if err != nil {
+			return &Error{Reason: ReasonInvalidConfig, Detail: detail(err.Error(), values)}
+		}
+		for _, want := range wanted {
+			if want.Type != "bind" {
+				continue
+			}
+			for _, had := range current.Volumes {
+				if had.Type != "bind" || had.Target != want.Target || had.Source == want.Source {
+					continue
+				}
+				if holdsData(had.Source) && !holdsData(want.Source) {
+					return &Error{Reason: ReasonInvalidConfig, Detail: detail("the bind mount of service "+name+" at "+want.Target+
+						" would move from "+had.Source+" to "+want.Source+", which is missing or empty: move the data first", values)}
+				}
+			}
+		}
+	}
+	return nil
+}
+
+// holdsData is false for a path that is missing or an empty directory. A path
+// that cannot be read counts as holding data.
+func holdsData(path string) bool {
+	info, err := os.Lstat(path)
+	if errors.Is(err, fs.ErrNotExist) {
+		return false
+	}
+	if err != nil || !info.IsDir() {
+		return true
+	}
+	dir, err := os.Open(path)
+	if err != nil {
+		return true
+	}
+	defer dir.Close()
+	_, err = dir.Readdirnames(1)
+	return !errors.Is(err, io.EOF)
 }

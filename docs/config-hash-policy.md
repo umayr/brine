@@ -20,7 +20,8 @@ covers, in struct order:
   settings, extra hosts, groups, platform, logging, read-only root filesystem;
 - storage: each mount's type, **resolved** source, target, read-only flag,
   non-default propagation and non-default tmpfs options. Relative bind sources
-  are resolved against the config file's directory and volume names against the
+  are resolved against the config file's directory (through the host package,
+  against `Recipe.BindRoot` when it is set) and volume names against the
   stack, so the hash follows the effective host path or engine volume, not the
   spelling or the checkout location;
 - networking: ports, network mode and owner, resolved network attachments with

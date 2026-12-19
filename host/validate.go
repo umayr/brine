@@ -208,7 +208,23 @@ func prepare(options ValidateOptions, recipe Recipe) (*config.Confined, string, 
 	if inside, err := filepath.Rel(root, path); err != nil || !filepath.IsLocal(inside) {
 		return refuse("Entrypoint leads outside Root")
 	}
-	return &config.Confined{Pkl: options.PklPath, CacheDir: options.PklCacheDir, Root: root, Variables: recipe.Variables}, path, nil
+	confined := &config.Confined{Pkl: options.PklPath, CacheDir: options.PklCacheDir, Root: root, Variables: recipe.Variables}
+	if recipe.BindRoot != "" {
+		if !cleanAbsolute(recipe.BindRoot) {
+			return refuse("BindRoot must be a clean absolute path")
+		}
+		info, err := os.Lstat(recipe.BindRoot)
+		if err != nil || !info.IsDir() || info.Mode().Perm()&0o022 != 0 {
+			return refuse("BindRoot must be an existing directory, not a symlink, that only its owner can write")
+		}
+		// The entrypoint's directory inside Root, with Root's own path left out.
+		within, err := filepath.Rel(root, filepath.Dir(path))
+		if err != nil || !filepath.IsLocal(within) {
+			return refuse("Entrypoint leads outside Root")
+		}
+		confined.BindBase = filepath.Join(recipe.BindRoot, within)
+	}
+	return confined, path, nil
 }
 
 func cleanAbsolute(path string) bool {

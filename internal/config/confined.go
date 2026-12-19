@@ -31,6 +31,9 @@ type Confined struct {
 	// Name is what diagnostics call the file being loaded, when it stands in for
 	// another.
 	Name string
+	// BindBase, when set, is the directory relative bind sources resolve
+	// against, in place of the loaded file's own directory.
+	BindBase string
 
 	// Output is what the evaluator last printed.
 	Output []byte

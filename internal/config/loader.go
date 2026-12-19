@@ -177,9 +177,13 @@ func load(ctx context.Context, path string, applyLock bool) (result *DillConfig,
 		absPath = path
 	}
 	baseDir := filepath.Dir(absPath)
+	bindDir := baseDir
+	if confined != nil && confined.BindBase != "" {
+		bindDir = confined.BindBase
+	}
 	for _, svc := range cfg.Services {
 		if svc != nil {
-			svc.BaseDir = baseDir
+			svc.BaseDir = bindDir
 		}
 	}
 	if err := BindVolumes(&cfg); err != nil {
