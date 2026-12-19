@@ -99,7 +99,7 @@ func (h *Handler) AutoDeployGit(ctx context.Context, name string) (GitAutoDeploy
 		return out, err
 	}
 	// before runs once the plan is made and before anything is applied.
-	out.Deploy, err = h.AutomateHostDeploy(ctx, name, GitAutoDeployActor+out.Commit, hostdeploy.ActionUp, true, func() error {
+	out.Deploy, err = h.AutomateHostDeploy(ctx, name, GitAutoDeployActor+out.Commit, hostdeploy.ActionUp, "", true, func() error {
 		unlock()
 		return nil
 	})
