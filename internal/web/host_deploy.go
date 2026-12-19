@@ -8,6 +8,8 @@ import (
 	"net/http"
 	"strings"
 	"time"
+	"unicode"
+	"unicode/utf8"
 
 	"github.com/go-chi/chi/v5"
 
@@ -139,10 +141,12 @@ type hostReviewData struct {
 	TakeOver bool
 	CSRF     string
 	Hint     string
-	// Action is deploy, stop or down in the words of the page. Fallback says why
-	// the project was not used, and is empty when it was.
+	// Action is deploy, start, stop, restart, down or teardown in the words of
+	// the page. Fallback says why the project was not used, and is empty when it
+	// was. Removal is any action but a deploy; Teardown asks for the stack's name.
 	Action, Fallback string
 	Removal          bool
+	Teardown         bool
 	// Foreign is a stop or down of a stack Brine did not deploy: shown, not confirmed.
 	Foreign bool
 	// Nothing is a plan that would change nothing on the host: no change, no
@@ -203,7 +207,8 @@ func reviewView(h *Handler, rec *hostdeploy.Record, csrf string) (*hostReviewDat
 	}
 	d := &hostReviewData{Stack: rec.Stack, HostName: h.hostName(rec.Host), RequestID: rec.RequestID, Engine: rec.EngineID,
 		Source: rec.Source, Revision: rec.Revision, Digest: rec.ArchiveDigest, TakeOver: rec.TakeOver, CSRF: csrf,
-		Action: actionLabel(rec.ActionName()), Fallback: fallbackText(rec.Fallback), Removal: rec.ActionName() != hostdeploy.ActionUp, Foreign: rec.NotDeployedByBrine}
+		Action: actionLabel(rec.ActionName()), Fallback: fallbackText(rec.Fallback), Removal: rec.ActionName() != hostdeploy.ActionUp,
+		Teardown: rec.ActionName() == hostdeploy.ActionTeardown, Foreign: rec.NotDeployedByBrine}
 	for _, c := range plan.GetChanges() {
 		if c.GetVerb() == "none" {
 			d.Quiet++
@@ -229,10 +234,16 @@ func reviewView(h *Handler, rec *hostdeploy.Record, csrf string) (*hostReviewDat
 
 func actionLabel(a string) string {
 	switch a {
+	case hostdeploy.ActionStart:
+		return "Start"
 	case hostdeploy.ActionStop:
 		return "Stop"
+	case hostdeploy.ActionRestart:
+		return "Restart"
 	case hostdeploy.ActionDown:
 		return "Down"
+	case hostdeploy.ActionTeardown:
+		return "Teardown"
 	}
 	return "Deploy"
 }
@@ -314,6 +325,7 @@ func (h *Handler) hostMessage(err error) hostNoticeData {
 	var refused *hostdeploy.Refused
 	var blocked *hostdeploy.BlockedError
 	var secret *secretfiles.Error
+	var source *hostdeploy.SourceError
 	switch {
 	case errors.As(err, &blocked):
 		n.Title = "An earlier request is not resolved"
@@ -334,6 +346,11 @@ func (h *Handler) hostMessage(err error) hostNoticeData {
 	case errors.As(err, &secret):
 		n.Title = "Secret files were not delivered"
 		n.Text = secret.Error()
+	case errors.As(err, &source):
+		// Brine could not read or pack the stack's files, so the host was never
+		// asked: this is not a failed call.
+		n.Title, n.Tone = "The source cannot be read", "err"
+		n.Text = safeError(source) + ". Nothing was sent."
 	case errors.Is(err, hosts.ErrNotConnected):
 		n.Title, n.Tone = "Host unavailable", "unknown"
 		n.Text = "The host is not connected right now. Nothing is known about it from here."
@@ -350,13 +367,24 @@ func (h *Handler) hostMessage(err error) hostNoticeData {
 		n.Title, n.Tone = "Saved deploy state is unreadable", "err"
 		n.Text = "Nothing was changed. Brine will not deploy this stack until the state under host-deploys can be read."
 	case errors.Is(err, hostdeploy.ErrEngineChanged), errors.Is(err, hostdeploy.ErrVariables), errors.Is(err, hostdeploy.ErrNeedsTakeOver),
-		errors.Is(err, hostdeploy.ErrTakeOverLabel), errors.Is(err, hostdeploy.ErrNotReviewed), errors.Is(err, hostdeploy.ErrBroker):
-		n.Text = err.Error() + ". Nothing was sent."
+		errors.Is(err, hostdeploy.ErrTakeOverLabel), errors.Is(err, hostdeploy.ErrNotReviewed), errors.Is(err, hostdeploy.ErrBroker),
+		errors.Is(err, hostdeploy.ErrConfirmStack):
+		// Brine's own errors, lowercase as errors are; the page shows a sentence.
+		n.Text = sentence(err.Error()) + ". Nothing was sent."
 	default:
 		n.Title, n.Tone = "Unavailable", "err"
 		n.Text = "The call to the host failed: " + safeError(err) + ". Nothing is known about it from here."
 	}
 	return n
+}
+
+// sentence starts s with a capital letter.
+func sentence(s string) string {
+	r, size := utf8.DecodeRuneInString(s)
+	if size == 0 || unicode.IsUpper(r) {
+		return s
+	}
+	return string(unicode.ToUpper(r)) + s[size:]
 }
 
 func safeError(err error) string {
@@ -436,14 +464,14 @@ func (h *Handler) hostPlan(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	action := r.PostFormValue("action")
-	if action != "" && action != hostdeploy.ActionUp && action != hostdeploy.ActionStop && action != hostdeploy.ActionDown {
+	if !hostdeploy.KnownAction(action) {
 		h.hostNotice(w, r, hostNoticeData{Tone: "warn", Title: "Not done", Text: "That action is not available for host stacks."})
 		return
 	}
-	// The engine gate is for deploying. Stop and down stay available on a
-	// mismatched stack, as they are locally, so a wrong recipe can still be taken
-	// down (by labels when the project does not evaluate).
-	if alignment := h.hostEngineAlignment(stack); alignment.Blocked && (action == "" || action == hostdeploy.ActionUp) {
+	// The engine gate is for the actions that use the project, as locally. Stop
+	// and down stay available on a mismatched stack, so a wrong recipe can still
+	// be taken down (by labels when the project does not evaluate).
+	if alignment := h.hostEngineAlignment(stack); alignment.Blocked && hostdeploy.NeedsProject(action) {
 		h.hostNotice(w, r, hostNoticeData{Tone: "warn", Title: "Engine mismatch", Text: alignment.Warning + " Update config.engine before planning. Nothing was sent."})
 		return
 	}
@@ -454,7 +482,7 @@ func (h *Handler) hostPlan(w http.ResponseWriter, r *http.Request) {
 	}
 	src, err := h.hostSource(r.Context(), stack)
 	if err != nil {
-		if action == "" || action == hostdeploy.ActionUp {
+		if hostdeploy.NeedsProject(action) {
 			h.hostNotice(w, r, hostNoticeData{Tone: "err", Title: "The source cannot be read", Text: safeError(err)})
 			return
 		}
@@ -517,6 +545,7 @@ func (h *Handler) hostApply(w http.ResponseWriter, r *http.Request) {
 	run, err := h.hostDeploy.Apply(r.Context(), hostdeploy.ApplyInput{
 		Stack: stack.Name, RequestID: r.PostFormValue("request"), Host: host,
 		Actor: auth.Identity(r), Variables: vars, TakeOver: r.PostFormValue("take_over") == "on",
+		Confirm: r.PostFormValue("confirm"),
 	})
 	if err != nil {
 		n := h.hostMessage(err)
@@ -734,8 +763,29 @@ func (h *Handler) HostName(id string) string { return h.hostName(id) }
 
 // AutomateHostDeploy plans a deploy of a stack to its host for automation, with
 // the same inputs the review page uses, and applies it when apply is set.
-// Nothing is sent until before returns nil.
-func (h *Handler) AutomateHostDeploy(ctx context.Context, name, actor, action string, apply bool, before func() error) (hostdeploy.AutomateResult, error) {
+// Nothing is sent until before returns nil. confirm is the stack name a person
+// typed for a teardown; automation passes none, so it never tears down.
+func (h *Handler) AutomateHostDeploy(ctx context.Context, name, actor, action, confirm string, apply bool, before func() error) (hostdeploy.AutomateResult, error) {
+	return h.automate(ctx, name, actor, action, confirm, nil, apply, before)
+}
+
+// RemoveForDelete takes down a stack on this machine before it is deleted, as
+// the dill program's down did. confirm is the stack name the person typed; with
+// it, the down may run by the stack's labels when its project cannot be used,
+// and removes exactly what a down by labels removes.
+func (h *Handler) RemoveForDelete(ctx context.Context, name, actor, confirm string) (hostdeploy.AutomateResult, error) {
+	stack, err := h.store.Get(name)
+	if err != nil {
+		return hostdeploy.AutomateResult{}, err
+	}
+	if host, ok := h.deployHost(stack); !ok || host != hostdeploy.LocalHost {
+		return hostdeploy.AutomateResult{}, hostdeploy.ErrNotDeployable
+	}
+	return h.automate(ctx, name, actor, hostdeploy.ActionDown, confirm, nil, true, nil)
+}
+
+// automate is AutomateHostDeploy, limited to services when it names some.
+func (h *Handler) automate(ctx context.Context, name, actor, action, confirm string, services []string, apply bool, before func() error) (hostdeploy.AutomateResult, error) {
 	var none hostdeploy.AutomateResult
 	stack, err := h.store.Get(name)
 	if err != nil {
@@ -745,8 +795,8 @@ func (h *Handler) AutomateHostDeploy(ctx context.Context, name, actor, action st
 	if !deploys {
 		return none, hostdeploy.ErrNotDeployable
 	}
-	if h.hostEngineAlignment(stack).Blocked && (action == "" || action == hostdeploy.ActionUp) {
-		return none, ErrHostEngine // stop is not gated, as locally
+	if h.hostEngineAlignment(stack).Blocked && hostdeploy.NeedsProject(action) {
+		return none, ErrHostEngine // stop and down are not gated, as locally
 	}
 	vars, err := h.hostVariables(name)
 	if err != nil {
@@ -754,11 +804,16 @@ func (h *Handler) AutomateHostDeploy(ctx context.Context, name, actor, action st
 	}
 	src, err := h.hostSource(ctx, stack)
 	if err != nil {
-		return none, fmt.Errorf("%w: %v", ErrHostSource, err)
+		if hostdeploy.NeedsProject(action) || len(services) > 0 {
+			return none, fmt.Errorf("%w: %v", ErrHostSource, err)
+		}
+		// A stop or down goes on without the project, as on the page; Automate
+		// then refuses to run it by labels unless a person typed the name.
+		src = hostdeploy.Source{}
 	}
 	in := hostdeploy.PlanInput{
 		Stack: name, Host: host, Actor: actor, Entrypoint: stack.EffectiveEntrypoint(),
-		Variables: vars, Source: src, Action: action,
+		Variables: vars, Source: src, Action: action, Confirm: confirm, Services: services,
 	}
 	if !apply {
 		in.Transient = true
@@ -792,9 +847,6 @@ var ErrHostSource = errors.New("the stack's source cannot be read")
 func (h *Handler) hostTargetRefusal(ctx context.Context, stack *store.Stack, to string) string {
 	if stack.RemoteGit != nil {
 		return "This stack's Git policy belongs to the remote path and keeps its target."
-	}
-	if stack.Git != nil && stack.Git.AutoDeploy && to != "" {
-		return "Turn off Git auto-deploy first. It is paused and is not available for host stacks; use a webhook or a schedule instead."
 	}
 	if blocking, err := h.hostDeploy.Store.Unresolved(stack.Name); err != nil || blocking != nil {
 		return "An earlier host deploy request is not resolved."
@@ -906,6 +958,8 @@ func (h *Handler) addHostTarget(ctx context.Context, d *stackDetailData, stack *
 		return
 	}
 	d.HostDeploy, d.LocalDeploy = true, id == hostdeploy.LocalHost
+	d.GitAutoDeploys = h.GitAutoDeploys(stack)
+	d.GitAutoStatus = h.gitAutoStatusFor(stack)
 	d.HostName = h.hostName(id)
 	// Only what the host lists is offered. If it cannot be asked, nothing beyond
 	// Plan is offered and the page says why.
@@ -917,10 +971,16 @@ func (h *Handler) addHostTarget(ctx context.Context, d *stackDetailData, stack *
 	}
 	for _, a := range actions {
 		switch a {
+		case hostdeploy.ActionStart:
+			d.HostCanStart = true
 		case hostdeploy.ActionStop:
 			d.HostCanStop = true
+		case hostdeploy.ActionRestart:
+			d.HostCanRestart = true
 		case hostdeploy.ActionDown:
 			d.HostCanDown = true
+		case hostdeploy.ActionTeardown:
+			d.HostCanTeardown = true
 		}
 	}
 	rec, err := h.hostDeploy.Store.Unresolved(stack.Name)

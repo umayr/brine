@@ -154,10 +154,28 @@ bundled `dill` program, and the agent only reads: it does not open Dill's `host`
 package, so it leaves nothing on the engine.
 
 Local stacks are moving to it. When a build turns that on, a local stack's
-**Plan**, **Stop** and **Down** are reviewed and sent as a host stack's are, to
-the target **this machine**; **Start**, **Restart**, **Teardown** and **Delete**
-still run the `dill` program, against the same engine. Variables and secret files
-are the stack's local ones. History, Activity, Attention and the deployed
+**Plan**, **Start**, **Stop**, **Restart**, **Down** and **Teardown** are
+reviewed and sent as a host stack's are, to the target **this machine**.
+Variables and secret files are the stack's local ones. The rest moves with
+them:
+
+- A managed container's own **Start**, **Stop** and **Restart** plan and apply
+  for its one service in a single call, as the API does. Dill finds the service
+  through the project, so the project is always sent and nothing runs by
+  labels; what a person would have to review first is refused and nothing is
+  sent. **Emergency stop** still goes to the engine directly.
+- The **Containers** tab lists what the agent reports for the stack. An agent
+  that cannot be reached leaves the tab unavailable, never empty.
+- **Delete** with its containers takes the stack down through the agent first,
+  and deletes it only after a successful down; a refusal, failure or unknown
+  outcome leaves the stack in place. Down removes what the `dill` program's down
+  removed and keeps volumes. When the project cannot be used, the down runs by
+  the stack's labels only if the request carries the stack's exact name, which
+  the stack page's Delete asks for; the answer then says "stopped by labels,
+  recipe unreadable". The stack list's Delete asks for no name, so it is refused
+  in that case, and nothing automated ever runs by labels.
+
+ History, Activity, Attention and the deployed
 revision read the local attempt history and the agent's deploy records
 together, so attempts made before the switch still count. A local stack is Brine's own whoever started it, as
 it is for the `dill` program: there is no take-over review, and the API's up
@@ -219,8 +237,8 @@ Brine refuses Plan, and webhooks and schedules refuse with `engine_mismatch`.
 A host that has not reported its engine since Brine started is not checked. A stack has a
 **Source** (Workspace or Git) and, separately, a **Target** (this machine or a
 host). Brine moves nothing when you change it, and refuses to change it while
-the stack has containers on its current target, while Git auto-deploy is on, or
-while an earlier request is unresolved. The host must have deploy access.
+the stack has containers on its current target, or while an earlier request is
+unresolved. Git auto-deploy, when it is on, follows the stack to its new target. The host must have deploy access.
 
 - **Plan** uploads the project (the workspace's `.pkl` files, or the files Git
   tracks in the Git folder plus `.pkl` files written in Brine's editor and not
@@ -262,9 +280,9 @@ while an earlier request is unresolved. The host must have deploy access.
 - On the review page, only the owner, in a browser session, can plan, apply,
   cancel, acknowledge or change the target. Members and API tokens cannot. The
   API routes below have their own roles.
-- **Stop** and **Down** are offered on a host stack when the host's agent lists
-  them (it reports the actions Dill gives it; an older Dill lists none and
-  deploys only). Each is planned on the host and reviewed like a deploy before
+- **Start**, **Stop**, **Restart**, **Down** and **Teardown** are offered on a
+  host stack when the host's agent lists them (it reports the actions Dill gives
+  it; an older Dill lists none and deploys only). Each is planned on the host and reviewed like a deploy before
   anything is sent, with the same rules: the request is saved before it is sent
   and never sent again, one unresolved request blocks the stack, and only the
   owner in a browser session can do it. They use the stack's project when it can
@@ -276,30 +294,48 @@ while an earlier request is unresolved. The host must have deploy access.
   the engine cannot guarantee identity-safe removal. The review marks the
   network **kept** before you confirm, and the record shows it as kept on
   purpose, not as a failure. A review with nothing to change (no change, no
-  hook and nothing to take over) offers no apply, only Discard. Start, restart, remove,
-  teardown and jobs come later and are refused with a reason, never run on this
-  machine instead.
-- **API.** `POST /api/stacks/{name}/up`, `/stop` and `/down` work on a host stack
-  as they do on a local one, as one call that plans and applies on the host and
+  hook and nothing to take over) offers no apply, only Discard.
+- **Start**, **Restart** and **Teardown** always send the project, as a deploy
+  does, so they have no labels fallback: when the files cannot be read or the
+  host cannot evaluate them, they are refused and nothing is sent. They are held
+  back by an engine mismatch and refused for a broker stack, as a deploy is; the
+  `dill` program's teardown route applied the same engine check.
+- **Start** and **Restart** write the stack's secret files first and take the
+  timeout, but do not count as a deploy: the grants a later remote start or
+  restart reuses still come from the last successful deploy. Like stop, they run
+  unattended (API and webhooks) on a stack Brine did not deploy: they act only
+  on containers that exist and do not change the stack's definition, though the
+  secret files are written under the stack's name first.
+- **Teardown** removes the stack's containers and images; Dill keeps existing
+  networks and named volumes and reports an error if it cannot remove a
+  resource. Its review asks for the stack's exact name, and Brine checks that
+  name on the server before anything is sent, whatever sent the request; a wrong
+  name leaves the review as it was. After a successful teardown the stack shows
+  as not deployed, as after a down.
+- Remove and jobs are not offered, and nothing is ever run on this machine
+  instead.
+- **API.** `POST /api/stacks/{name}/up`, `/start`, `/stop`, `/restart`, `/down`
+  and `/teardown` work on a host stack as they do on a local one, as one call
+  that plans and applies on the host and
   waits for its answer. The same checks apply as for a webhook: a request left
   unresolved, a stack another run is driving, a stack Brine did not deploy (for
-  up, and for down since it removes whatever carries the stack's name; stop is
-  allowed), a stop by labels without the project, a missing action, an
+  up, and for down and teardown since they remove whatever carries the stack's
+  name; stop, start and restart are allowed), a stop by labels without the project, a missing action, an
   unreadable source or secret and a host that is not connected are each refused
   with a fixed reason, and nothing is sent. The response ends with `[brine:done]`,
   `[brine:error]` or, when the host's answer is not final, `[brine:unknown]`. The
-  roles are the local ones: the owner's API token can run up, stop and down; an
-  operator or admin member with a grant on the stack can run stop; viewers,
-  members for down and up, and scoped keys cannot. A plan tag is refused, since
-  it cannot be checked on a host.
+  roles and grants are the local ones for each action. Teardown needs
+  `{"confirm":"exact-stack-name"}`, as locally, and the name is checked again
+  before the host is asked. A plan tag is refused, since it cannot be checked on
+  a host.
 - `GET /api/stacks/{name}/plan` on a host stack returns the host's own plan as
   `{"target":"host","host":…,"action":"up","plan":{…}}`, with the host's resource
   verbs and raw field changes rather than Dill's local service-shaped plan. It
   saves nothing, so a review a person has open stays, and it has the same
   refusals as an action. `GET /api/stacks/{name}/containers` on a host stack
   lists that host's containers for the stack, never this machine's, under the
-  same role and grant checks as a local stack. Start, restart, teardown and
-  delete of a host stack are still refused with a 409.
+  same role and grant checks as a local stack. Deleting a host stack is still
+  refused with a 409.
 - **History, Activity and Attention.** The History tab lists the stack's deploy
   records. Activity has a **Host deploys** source with every request that was
   sent, Dill's outcome and reason as reported, and whether it came from the
@@ -345,9 +381,8 @@ and run in the background, with the outcome in Activity.
   container keeps in the folder through a relative bind mount, does not. The
   pull is refused, naming the file, if it would add a file that is already
   there untracked or ignored, which Git itself would replace. The page's
-  **Uncommitted changes** state still counts untracked files. Git auto-deploy
-  is paused for every stack and cannot be turned on for a host stack: use a
-  sync trigger and a deploy trigger, or a schedule.
+  **Uncommitted changes** state still counts untracked files. Git
+  auto-deploy (below) pulls the same way.
 
 - **This machine.** Once stacks on this machine deploy through Brine's own agent,
   a trigger for this machine runs **Plan**, **Deploy** and **Stop** the same way,
@@ -357,6 +392,42 @@ and run in the background, with the outcome in Activity.
   not change when that happens, in either direction, so existing triggers and
   schedules keep firing and go where this machine's stacks deploy. A stack with
   the broker's or secret-enabled labels is still refused.
+
+## Git auto-deploy
+
+A Git stack with **Auto-deploy** on, in **Details → Git source**, is pulled on
+its poll interval (`5m` when it is empty or not a duration, and never more often
+than every minute). When the checkout is then at a commit no deploy was sent for,
+Brine deploys it as a webhook's **Deploy** does: unattended, through the same
+path, with every refusal above. That holds for a stack on a host and, once
+stacks on this machine deploy through Brine's own agent, for a stack on this
+machine. Until then, local auto-deploy stays paused: the setting is saved and
+nothing is pulled or deployed.
+
+- A commit is sent once. Whether it succeeded or failed, the next deploy waits
+  for a new commit, or for someone to deploy from the stack's page. A deploy a
+  person already sent for that commit counts too.
+- A refusal sends nothing, so the same commit is tried again on the next
+  interval. The log says why once, in a fixed word (`take_over_needs_review`,
+  `source_unavailable`, `git_pull_failed` and so on), until the commit or the
+  reason changes.
+- The stack's page shows the last pass under **Git source → Last auto-deploy**:
+  Succeeded, Failed, Refused (nothing was sent) or Unknown, with the commit, the
+  reason word and when. The stack list's badge says **auto-deploy refused**,
+  **failed** or **unknown** until a pass succeeds. Brine keeps this in memory,
+  since a refusal leaves no request behind; after a restart it says "None since
+  Brine started" until the first pass, which reads an earlier deploy of the same
+  commit from its request.
+- A pull blocked by an uncommitted edit, or one that would replace an untracked
+  file, deploys nothing; the stack's Git status shows the pull's error.
+- Each deploy is a request on the stack, with `git: <commit>` as who asked. It
+  shows in the stack's History, and in Activity as **Git auto-deploy**.
+- A stack whose Git policy belongs to the remote HTTPS path keeps that path's
+  own auto-deploy.
+- Where Brine runs with `--staging-socket`, every local deploy waits for a
+  person's review, so a local stack is not auto-deployed
+  (`interactive_review_required`, as a webhook's deploy is). Host stacks still
+  are.
 
 Requests are kept in `<data-dir>/host-deploys/<stack>/`, which Brine's
 snapshots include and the restore drill reads. Unresolved requests stay

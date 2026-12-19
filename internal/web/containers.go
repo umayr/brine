@@ -11,12 +11,14 @@ import (
 	"net/http"
 	"net/url"
 	"strconv"
+	"strings"
 	"time"
 
 	"github.com/go-chi/chi/v5"
 	"github.com/umayr/brine/internal/agent"
 	"github.com/umayr/brine/internal/auth"
 	"github.com/umayr/brine/internal/engine"
+	"github.com/umayr/brine/internal/hostdeploy"
 	"github.com/umayr/brine/internal/httpx"
 )
 
@@ -70,6 +72,10 @@ func (h *Handler) managedContainerAction(w http.ResponseWriter, r *http.Request,
 	if err == nil && t == nil {
 		return false
 	}
+	if err == nil && h.localDeployOn() {
+		h.agentServiceAction(w, r, id, t, action)
+		return true
+	}
 	if err == nil {
 		ctx, cancel := httpx.Detached(r.Context(), h.deployTimeout)
 		defer cancel()
@@ -89,6 +95,43 @@ func (h *Handler) managedContainerAction(w http.ResponseWriter, r *http.Request,
 		http.Error(w, "Dill "+action+" failed; check the stack and retry", http.StatusBadGateway)
 	}
 	return true
+}
+
+// agentServiceAction runs a managed container's start, stop or restart through
+// Brine's own agent, for its one service, as the stack's own actions run: plan,
+// then apply that plan, saved before it is sent and never resent. What a person
+// would have to review first is refused, as for the API, and nothing is sent.
+func (h *Handler) agentServiceAction(w http.ResponseWriter, r *http.Request, id string, t *agent.ManagedService, action string) {
+	stack, err := h.store.Get(t.Stack)
+	if err != nil {
+		http.Error(w, "Owning stack is not registered in Brine; no action was taken", http.StatusConflict)
+		return
+	}
+	if host, _ := h.deployHost(stack); host != hostdeploy.LocalHost {
+		http.Error(w, "Owning stack deploys to a host, not this machine; no action was taken", http.StatusConflict)
+		return
+	}
+	ctx, cancel := httpx.Detached(r.Context(), h.deployTimeout)
+	defer cancel()
+	out, err := h.automate(ctx, t.Stack, auth.Identity(r), action, "", []string{t.Service}, true, nil)
+	if err != nil && !out.Sent {
+		n := h.hostMessage(err)
+		msg := n.Title + ". " + n.Text
+		if !strings.Contains(n.Text, "Nothing was sent") {
+			msg += " Nothing was sent."
+		}
+		http.Error(w, strings.TrimSpace(msg), http.StatusConflict)
+		return
+	}
+	rec := out.Record
+	switch {
+	case rec != nil && rec.Final() && rec.Outcome == hostdeploy.OutcomeSucceeded:
+		h.renderContainerRow(w, r, id)
+	case rec != nil && rec.Final():
+		http.Error(w, "Dill "+action+" of "+t.Service+" ended "+rec.Outcome+"; open the stack's History for the reason", http.StatusBadGateway)
+	default:
+		http.Error(w, "Dill "+action+" outcome could not be confirmed; the displayed state may be stale. Open the stack's History before retrying", http.StatusBadGateway)
+	}
 }
 
 func (h *Handler) containerStart(w http.ResponseWriter, r *http.Request) {

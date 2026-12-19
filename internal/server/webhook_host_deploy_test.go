@@ -62,6 +62,9 @@ type syntheticHost struct {
 	last    *agentapi.DeployRequest
 	// engine, when set, is the engine the host last reported.
 	engine agentapi.EngineKind
+	// unevaluable answers a plan of the project as Dill does when it cannot
+	// evaluate it.
+	unevaluable bool
 }
 
 func (h *syntheticHost) appliesNow() int { h.mu.Lock(); defer h.mu.Unlock(); return h.applies }
@@ -82,8 +85,11 @@ func (h *syntheticHost) ListContainers(context.Context, *agentapi.ListContainers
 func (h *syntheticHost) UploadProject(context.Context, ...grpc.CallOption) (grpc.ClientStreamingClient[agentapi.UploadProjectRequest, agentapi.UploadProjectResponse], error) {
 	return upStream{}, nil
 }
-func (h *syntheticHost) Plan(context.Context, *agentapi.PlanRequest, ...grpc.CallOption) (*agentapi.PlanResponse, error) {
+func (h *syntheticHost) Plan(_ context.Context, in *agentapi.PlanRequest, _ ...grpc.CallOption) (*agentapi.PlanResponse, error) {
 	h.plans++
+	if h.unevaluable && in.GetRequest().GetRecipe() != nil {
+		return &agentapi.PlanResponse{Answer: &agentapi.PlanResponse_Refusal{Refusal: &agentapi.Refusal{Reason: "evaluation_failed"}}}, nil
+	}
 	verb := h.verb
 	if verb == "" {
 		verb = "create"
@@ -376,10 +382,10 @@ func TestHostTriggerRefusesAnEngineMismatch(t *testing.T) {
 	}
 }
 
-func TestHostTriggerRefusesStartRestartAndStaleTargets(t *testing.T) {
+func TestHostTriggerRefusesUnknownActionsAndStaleTargets(t *testing.T) {
 	_, d, host, tr := hostAutomationRig(t)
 	ctx := context.Background()
-	for _, action := range []string{"start", "restart", "procedure"} {
+	for _, action := range []string{"procedure", "teardown", "down"} {
 		x := tr
 		x.Action = action
 		if err := d.Validate(ctx, x); err == nil {
@@ -430,6 +436,22 @@ func TestHostTriggerStopFollowsTheHostsList(t *testing.T) {
 	got := run(d, tr, "listed")
 	if got.Status != "completed" || got.Outcome != "success" || host.applies != 1 || host.last.GetAction() != agentapi.DeployAction_DEPLOY_ACTION_STOP {
 		t.Fatalf("listed stop: %+v applies=%d last=%v", got, host.applies, host.last)
+	}
+	// Start and restart follow the list the same way.
+	tr.Action = "start"
+	if got := run(d, tr, "unlisted-start"); got.Status != "rejected" || got.Reason != "action_unavailable" || host.applies != 1 {
+		t.Fatalf("unlisted start: %+v applies=%d", got, host.applies)
+	}
+	host.actions = []string{"up", "start", "stop", "restart", "down", "teardown"}
+	if got := strings.Join(options(), ","); got != "plan,deploy,start,stop,restart" {
+		t.Fatalf("options for a host that lists start and restart: %s", got)
+	}
+	for i, action := range []string{"start", "restart"} {
+		tr.Action = action
+		got := run(d, tr, "listed-"+action)
+		if got.Status != "completed" || host.applies != 2+i || host.last.GetAction().String() != "DEPLOY_ACTION_"+strings.ToUpper(action) {
+			t.Fatalf("listed %s: %+v applies=%d last=%v", action, got, host.applies, host.last.GetAction())
+		}
 	}
 }
 

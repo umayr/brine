@@ -12,6 +12,7 @@
   </div>
   {{if .Fallback}}<div class="ui-banner ui-banner-warn" role="alert"><span class="ui-banner-title">Without the project</span><span class="ui-banner-text">{{.Fallback}}</span></div>{{end}}
   {{if .Foreign}}<div class="ui-banner ui-banner-warn" role="alert"><span class="ui-banner-title">Not deployed by Brine</span><span class="ui-banner-text">Brine has not deployed this stack to the host. {{if .Nothing}}There is nothing to do on the host.{{else}}{{.Action}} acts on the containers listed below, and only on those. Nothing else changes.{{end}}</span></div>{{end}}
+  {{if .Teardown}}<div class="ui-banner ui-banner-warn" role="alert" data-host-teardown><span class="ui-banner-title">Teardown</span><span class="ui-banner-text">Dill attempts to remove containers and images for {{.Stack}}. It retains existing networks and named volumes and reports an error if it cannot remove resources.</span></div>{{end}}
   {{if .TakeOver}}
   <div class="ui-banner ui-banner-warn" role="alert">
     <span class="ui-banner-title">Not deployed by Brine</span>
@@ -53,13 +54,18 @@
   {{else}}
   <form class="stack-host-apply" data-host-apply onsubmit="return hostApply(event, this)">
     <input type="hidden" name="request" value="{{.RequestID}}">
+    {{if .Teardown}}<div class="ui-field stack-host-confirm">
+      <div class="ui-label"><label for="host-confirm-{{.RequestID}}" class="ui-label-text">Type <span class="stack-mono">{{.Stack}}</span> to confirm</label><span id="host-confirm-hint-{{.RequestID}}" class="ui-label-hint">Brine checks the name before anything is sent</span></div>
+      <input id="host-confirm-{{.RequestID}}" type="text" name="confirm" class="ui-input ui-input-sm" autocomplete="off" autocapitalize="off" spellcheck="false" required aria-describedby="host-confirm-hint-{{.RequestID}}">
+    </div>{{end}}
     {{if .TakeOver}}<label class="stack-check"><input type="checkbox" name="take_over" class="ui-checkbox ui-checkbox-accent ui-checkbox-sm" required><span class="ui-label-text">I reviewed these changes to resources Brine did not deploy</span></label>{{end}}
     <div class="ui-actions">
-      <button type="submit" class="ui-button ui-button-primary" data-host-apply-button>{{icon "play"}}<span>{{if .Removal}}{{.Action}} on {{.HostName}}{{else}}Apply to {{.HostName}}{{end}}</span></button>
+      <button type="submit" class="ui-button {{if .Teardown}}ui-button-outline ui-button-danger{{else}}ui-button-primary{{end}}" data-host-apply-button>{{icon "play"}}<span>{{if .Removal}}{{.Action}} on {{.HostName}}{{else}}Apply to {{.HostName}}{{end}}</span></button>
       <button type="button" class="ui-button ui-button-ghost" hx-post="/web/stacks/{{.Stack}}/host/discard" hx-vals='{"request":"{{.RequestID}}"}' hx-target="closest [data-host-review]" hx-swap="outerHTML" title="Forget this review. Nothing was sent.">Discard</button>
     </div>
   </form>
   {{end}}
+  <p class="ui-action-note stack-host-refusal" data-host-refusal role="status" hidden></p>
   <pre class="ui-log stack-host-log" data-host-log aria-live="polite" hidden></pre>
   <div data-host-final></div>
 </section>

@@ -26,7 +26,7 @@ it talks to the container engine directly for container and image views.
 - **Local attempt history**: optional Linux Docker evidence for explicit signed-in or API-token lifecycle requests. It records Brine’s observations, not a recoverable Dill receipt. See [setup and limits](docs/local-attempt-history.md).
 - **Self-backup**: opt-in consistent, hash-verified snapshots of Brine's own state, on demand or scheduled, with retention and a restore drill. See [setup, coverage and recovery](docs/control-plane-recovery.md).
 - **Multi-file stacks**: entrypoint selection and additional `.pkl` files.
-- **Git-backed stacks**: clone a repo/folder, pull, and push from writable workspaces. Local auto-deploy is paused.
+- **Git-backed stacks**: clone a repo/folder, pull, and push from writable workspaces. Auto-deploy pulls on an interval and deploys each new commit once for stacks that deploy through an agent; it is paused for local stacks on the dill program.
 - **Containers**: list, inspect, start/stop/restart, and stream logs over SSE. For a Dill-managed container on a local stack, Start, Stop and Restart run the Dill operation for that one service of its owning stack (same lock, history and secret refusals as stack actions; Dill decides dependencies), and refuse if the stack, its identity or the service labels cannot be confirmed. A Dill outcome that cannot be confirmed is shown as unknown, not success. **Emergency stop** is the explicit exception: it stops that one managed container directly through the engine and is logged. Unmanaged containers are controlled directly through the engine. Turn off Follow and Reload for a bounded snapshot; the viewer filters and keeps at most 1,000 lines and 1 MiB of log text. A live attachment runs for up to five minutes; after a disconnect, reload explicitly to read a fresh tail. Local Docker details show live CPU, engine-reported memory, cumulative network bytes, health and restarts. Sampling respects browser Live Updates preferences or can be refreshed manually; no metrics are retained. An [opt-in local Docker console](docs/local-container-console.md) is available for individually labeled, eligible unmanaged containers.
 - **Networks & volumes**: read-only local inventory under **More**, with observed container attachments and advisory engine-reported unused candidates. Not a deletion or prune workflow.
 - **Images**: list, pull, and remove. For a one-time authenticated pull, open **Private registry credentials** in the signed-in local pull dialog. Enter the exact explicit registry host (including port, if used) from the image reference, plus a username and password or token. This path does not accept Docker Hub credentials or implicit registry names. Brine passes the credential to the configured engine and does not save it or reuse it for Dill. Use a trusted HTTPS Brine session, engine, and registry; the engine controls TLS, mirrors, and token challenge destinations.
@@ -449,9 +449,13 @@ Validate the migrated project and review its plan before deploying. These Pkl
 schema changes do not rename Brine's own REST API fields or Git settings.
 
 Git-backed stacks support branch, subfolder, entrypoint, and read-only settings.
-Local Git auto-deploy is paused until reviewed-candidate apply is available.
-Saved preferences and intervals are preserved. Pull explicitly, review the
-changes, and deploy manually. Remote HTTPS Git policy is separate.
+Git auto-deploy pulls on the stack's poll interval and deploys each new commit
+once, unattended, like a webhook's deploy, for stacks that deploy through an
+agent: a host stack, or a local one once local stacks deploy through Brine's
+own agent. Local stacks on the dill program keep it paused: the preference and
+interval are saved, and you pull, review and deploy manually. See
+[docs/hosts.md](docs/hosts.md#git-auto-deploy). Remote HTTPS Git policy is
+separate.
 
 ## API
 
@@ -491,7 +495,7 @@ The container and image routes act on Brine's own host. Add `?host=<id>`, a pair
 - A Dill-managed container gets only `POST …/stop?host=<id>&emergency=true`; start, restart and a plain stop are `409`. A change whose result Brine can't confirm is `202` with `"status":"unknown"`. Check the host before retrying; Brine never retries it.
 - Registry credentials are never sent to a paired host. Changes are recorded in the audit log with the host and object, as on the pages.
 
-For local stacks, deleting a stack accepts `{"remove_containers": true}` to run `dill down` first; an omitted or empty body does not remove containers. **Teardown** requires `{"confirm":"exact-stack-name"}` matching the URL's stack name. Missing or mismatched confirmation returns `409` without starting Dill. Brine does not support force-removing shared images. Invalid bodies (including unknown or duplicate keys) return `400` without changing the stack.
+For local stacks, deleting a stack accepts `{"remove_containers": true}` to run `dill down` first; an omitted or empty body does not remove containers. When local stacks deploy through Brine's own agent, that down goes through it, and an optional `"confirm":"exact-stack-name"` lets it run by the stack's labels when its project cannot be used; the answer is then `200` with `{"deleted":…,"containers":"stopped by labels, recipe unreadable"}` instead of `204`. **Teardown** requires `{"confirm":"exact-stack-name"}` matching the URL's stack name. Missing or mismatched confirmation returns `409` without starting Dill. Brine does not support force-removing shared images. Invalid bodies (including unknown or duplicate keys) return `400` without changing the stack.
 
 ## Development
 

@@ -54,6 +54,10 @@ type Handler struct {
 	hostDeploy        *hostdeploy.Service
 	// localDeploys routes local stacks through hostDeploy as hostdeploy.LocalHost.
 	localDeploys bool
+	// gitAuto is the last Git auto-deploy pass of each stack, as the poller
+	// noted it; gitAutoMu guards it.
+	gitAutoMu sync.Mutex
+	gitAuto   map[string]GitAutoDeployStatus
 
 	mu sync.RWMutex
 	ts *templateSet // cached template set (nil in dev mode)

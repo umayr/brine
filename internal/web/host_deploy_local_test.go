@@ -19,11 +19,12 @@ import (
 type localDir struct {
 	host  *deployHost
 	asked []string
+	down  bool // the agent cannot be reached
 }
 
 func (d *localDir) Client(id string) (agentapi.HostServiceClient, error) {
 	d.asked = append(d.asked, id)
-	if id != hostdeploy.LocalHost {
+	if id != hostdeploy.LocalHost || d.down {
 		return nil, hosts.ErrNotConnected
 	}
 	return d.host, nil
@@ -79,12 +80,17 @@ func TestLocalStackDeploysThroughBrinesOwnAgent(t *testing.T) {
 }
 
 // The stack page offers the reviewed Plan, Stop and Down for a local stack, and
-// keeps start, restart, teardown and delete on the dill program.
+// only what the agent lists beyond them; delete stays on the dill program.
 func TestLocalStackPageReviewsDeploysAndKeepsTheOtherActions(t *testing.T) {
 	r, _ := newLocalDeployRig(t)
 	r.host.actions = []string{"up", "stop", "down"}
 	body := r.do("GET", "/stacks/web", r.session, nil).Body.String()
-	for _, want := range []string{`id="host-plan-button"`, `id="host-stop-button"`, `id="host-down-button"`, "runAction('start'", "runAction('restart'", "runAction('teardown'", `id="stack-delete-button"`, "Deploys through Brine's own agent", "/static/host-deploy.js", `id="stack-host-history"`} {
+	for _, unlisted := range []string{"runAction('start'", "runAction('restart'", "runAction('teardown'", `id="host-start-button"`, `id="host-restart-button"`, `id="host-teardown-button"`} {
+		if strings.Contains(body, unlisted) {
+			t.Errorf("page offers %s although the agent does not list it", unlisted)
+		}
+	}
+	for _, want := range []string{`id="host-plan-button"`, `id="host-stop-button"`, `id="host-down-button"`, `id="stack-delete-button"`, "Deploys through Brine's own agent", "/static/host-deploy.js", `id="stack-host-history"`} {
 		if !strings.Contains(body, want) {
 			t.Errorf("page lacks %s", want)
 		}
@@ -132,7 +138,7 @@ func TestExistingLocalStackDeploysAndGoesDownWithoutHistory(t *testing.T) {
 		t.Fatalf("plan: %s", body)
 	}
 	for _, action := range []string{hostdeploy.ActionUp, hostdeploy.ActionDown} {
-		out, err := r.handler.AutomateHostDeploy(context.Background(), "web", "token", action, true, nil)
+		out, err := r.handler.AutomateHostDeploy(context.Background(), "web", "token", action, "", true, nil)
 		if err != nil || out.Record == nil || out.Record.TakeOver || out.Record.NotDeployedByBrine {
 			t.Fatalf("%s: %+v %v", action, out.Record, err)
 		}
@@ -142,7 +148,7 @@ func TestExistingLocalStackDeploysAndGoesDownWithoutHistory(t *testing.T) {
 	}
 	// The broker and secret labels are still refused on a local stack.
 	r.host.existing = []*agentapi.Container{{Stack: "web", Labels: map[string]string{"dill.broker-handle": "x"}}}
-	if _, err := r.handler.AutomateHostDeploy(context.Background(), "web", "token", hostdeploy.ActionUp, true, nil); !errors.Is(err, hostdeploy.ErrTakeOverLabel) {
+	if _, err := r.handler.AutomateHostDeploy(context.Background(), "web", "token", hostdeploy.ActionUp, "", true, nil); !errors.Is(err, hostdeploy.ErrTakeOverLabel) {
 		t.Fatalf("broker label: %v", err)
 	}
 }

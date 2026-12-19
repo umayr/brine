@@ -35,8 +35,8 @@ func hostRecord(host, action, outcome, source, rev string, ago time.Duration, re
 	return rec
 }
 
-// One rule decides from both kinds of record. Declined, fenced, reviewed and
-// stop records changed nothing that counts, records for another host are not
+// One rule decides from both kinds of record. Declined, fenced, reviewed, stop,
+// start and restart records changed nothing that counts, records for another host are not
 // this stack's, and a revision comes only from a workspace record.
 func TestHostAttemptsInLedgerTerms(t *testing.T) {
 	ws := func(action, outcome string, ago time.Duration, result string) *hostdeploy.Record {
@@ -63,6 +63,9 @@ func TestHostAttemptsInLedgerTerms(t *testing.T) {
 		ws("up", "failed", time.Hour, ""),
 		ws("up", "unknown", time.Hour, ""),
 		ws("down", "succeeded", time.Hour, ""),
+		ws("teardown", "succeeded", time.Hour, ""),
+		ws("teardown", "unknown", time.Hour, ""),
+		ws("restart", "succeeded", time.Hour, ""),
 	}
 	got := hostAttempts(recs, "local")
 	type want struct {
@@ -83,6 +86,8 @@ func TestHostAttemptsInLedgerTerms(t *testing.T) {
 		{"deploy", localattempts.Unknown, revID(2), "unknown"},
 		{"deploy", localattempts.Unknown, revID(2), ""},
 		{"down", localattempts.ReturnedOK, revID(2), ""},
+		{"teardown", localattempts.ReturnedOK, revID(2), ""},
+		{"teardown", localattempts.Unknown, revID(2), ""},
 	}
 	if len(got) != len(wants) {
 		t.Fatalf("got %d records: %+v", len(got), got)
@@ -140,6 +145,9 @@ func TestDeployedRevisionReadsTheLedgerAndDeployRecords(t *testing.T) {
 		{"an unknown agent deploy hides the runner's success", fakeLedger{records: []localattempts.Record{ok(3, 2*time.Hour)}}, []*hostdeploy.Record{up("unknown", 3, time.Hour)}, "unknown", "deployed revision unknown", ""},
 		{"an unknown runner deploy hides the agent's success", fakeLedger{records: []localattempts.Record{attempt("deploy", localattempts.Unknown, revID(3), time.Minute)}}, []*hostdeploy.Record{up("succeeded", 3, time.Hour)}, "unknown", "deployed revision unknown", ""},
 		{"a down through the agent", fakeLedger{records: []localattempts.Record{ok(3, 2*time.Hour)}}, []*hostdeploy.Record{hostRecord(hostdeploy.LocalHost, "down", "succeeded", "workspace", "", time.Hour, "")}, "removed", "not deployed (removed)", ""},
+		{"a teardown through the agent", fakeLedger{records: []localattempts.Record{ok(3, 2*time.Hour)}}, []*hostdeploy.Record{hostRecord(hostdeploy.LocalHost, "teardown", "succeeded", "workspace", "", time.Hour, "")}, "removed", "not deployed (removed)", ""},
+		{"an unknown teardown through the agent", fakeLedger{records: []localattempts.Record{ok(3, 2*time.Hour)}}, []*hostdeploy.Record{hostRecord(hostdeploy.LocalHost, "teardown", "unknown", "workspace", "", time.Hour, "")}, "unknown", "deployed revision unknown", ""},
+		{"a pending teardown through the agent", fakeLedger{records: []localattempts.Record{ok(3, 2*time.Hour)}}, []*hostdeploy.Record{hostRecord(hostdeploy.LocalHost, "teardown", "", "workspace", "", time.Hour, "")}, "unknown", "deployed revision unknown", ""},
 		{"an agent deploy that kept no revision", fakeLedger{records: []localattempts.Record{ok(3, 2*time.Hour)}}, []*hostdeploy.Record{up("succeeded", 0, time.Hour)}, "unknown", "deployed revision unknown", ""},
 		{"a failed agent deploy that changed nothing", fakeLedger{records: []localattempts.Record{ok(2, 2*time.Hour)}}, []*hostdeploy.Record{hostRecord(hostdeploy.LocalHost, "up", "failed", "workspace", revID(3), time.Hour, `{"outcome":"failed","resources":[{"state":"not_attempted"}]}`)}, "deployed", "deployed r2", revID(2)},
 		{"a failed agent deploy whose resource failed", fakeLedger{records: []localattempts.Record{ok(2, 2*time.Hour)}}, []*hostdeploy.Record{hostRecord(hostdeploy.LocalHost, "up", "failed", "workspace", revID(3), time.Hour, `{"outcome":"failed","resources":[{"verb":"recreate","state":"failed"}]}`)}, "unknown", "deployed revision unknown", ""},

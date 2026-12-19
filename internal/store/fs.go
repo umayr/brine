@@ -519,9 +519,6 @@ func (s *FSStore) SetHost(name, host string) error {
 	if stack.Host == host {
 		return nil
 	}
-	if host != "" && stack.Git != nil && stack.Git.AutoDeploy {
-		return ErrHostAutomation
-	}
 	stack.Host = host
 	stack.UpdatedAt = time.Now()
 	return s.writeMeta(stack)
@@ -630,9 +627,6 @@ func (s *FSStore) UpdateGitSource(name string, src *GitSource) error {
 	}
 	if stack.protectsRemoteGit() {
 		return ErrRemoteGit
-	}
-	if src.AutoDeploy && stack.Host != "" {
-		return ErrHostAutomation
 	}
 	fd, err := s.workspaceFD(name, src)
 	if err != nil {

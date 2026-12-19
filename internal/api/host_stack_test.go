@@ -1,6 +1,7 @@
 package api
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
@@ -74,8 +75,8 @@ func TestHostStackIsNeverRunLocally(t *testing.T) {
 	}
 }
 
-// Git auto-deploy is paused, so a host stack cannot have it. The refusal says why.
-func TestHostStackRefusesGitAutoDeployWithAReason(t *testing.T) {
+// Git auto-deploy runs for host stacks, so the API turns it on for one.
+func TestHostStackTurnsOnGitAutoDeploy(t *testing.T) {
 	st, err := store.NewFSStore(t.TempDir())
 	if err != nil {
 		t.Fatal(err)
@@ -99,14 +100,22 @@ func TestHostStackRefusesGitAutoDeployWithAReason(t *testing.T) {
 	r := httptest.NewRequest("PATCH", "/", strings.NewReader(`{"auto_deploy":true}`)).WithContext(context.WithValue(context.Background(), chi.RouteCtxKey, route))
 	w := httptest.NewRecorder()
 	h.gitUpdateSource(w, r)
-	if w.Code != 409 || !strings.Contains(w.Body.String(), "not available for host stacks") {
+	if w.Code != 200 || !strings.Contains(w.Body.String(), `"auto_deploy":true`) {
 		t.Fatalf("%d %s", w.Code, w.Body.String())
+	}
+	if got, _ := st.Get("g"); !got.Git.AutoDeploy || got.Host != "h1" {
+		t.Fatalf("saved: %+v", got)
 	}
 }
 
 type fakeHostStacks struct {
 	calls []string
 	run   HostRun
+}
+
+func (f *fakeHostStacks) Remove(_ *http.Request, stack, actor, confirm string) HostRun {
+	f.calls = append(f.calls, "remove:"+stack+":"+confirm)
+	return f.run
 }
 
 func (f *fakeHostStacks) Plan(_ *http.Request, stack, actor string) (json.RawMessage, string) {
@@ -117,8 +126,12 @@ func (f *fakeHostStacks) Plan(_ *http.Request, stack, actor string) (json.RawMes
 	return json.RawMessage(`{"stack":"demo","changes":[{"verb":"create"}]}`), ""
 }
 
-func (f *fakeHostStacks) Run(_ *http.Request, stack, actor, action string) HostRun {
-	f.calls = append(f.calls, action+":"+stack)
+func (f *fakeHostStacks) Run(_ *http.Request, stack, actor, action, confirm string) HostRun {
+	call := action + ":" + stack
+	if confirm != "" {
+		call += ":" + confirm
+	}
+	f.calls = append(f.calls, call)
 	return f.run
 }
 
@@ -150,21 +163,27 @@ func TestHostStackLifecycleGoesToTheHostAndNothingElseDoes(t *testing.T) {
 		})
 		return w
 	}
-	for _, action := range []string{"up", "down", "stop"} {
+	for _, action := range []string{"up", "down", "stop", "start", "restart"} {
 		if w := do(action, nil); w.Code != 200 || !strings.Contains(w.Body.String(), "[brine:done] "+action+" complete") {
 			t.Errorf("%s: %d %s", action, w.Code, w.Body.String())
 		}
 	}
-	if got := strings.Join(fake.calls, ","); got != "up:demo,down:demo,stop:demo" {
+	if got := strings.Join(fake.calls, ","); got != "up:demo,down:demo,stop:demo,start:demo,restart:demo" {
 		t.Fatalf("calls: %s", got)
 	}
-	// Start and restart wait for the host to offer them; teardown and the rest are
-	// refused as before.
-	for _, action := range []string{"start", "restart"} {
-		if w := do(action, nil); w.Code != 409 || len(fake.calls) != 3 {
-			t.Errorf("%s: %d calls=%v", action, w.Code, fake.calls)
-		}
+	// Anything else on a host stack is refused.
+	if w := do("rm", nil); w.Code != 409 || len(fake.calls) != 5 {
+		t.Errorf("rm: %d calls=%v", w.Code, fake.calls)
 	}
+	// Teardown goes to the host only with the stack's exact name, checked here
+	// and passed on for hostdeploy to check again.
+	if w := teardown(t, &h, "Demo"); w.Code != 409 || len(fake.calls) != 5 {
+		t.Errorf("teardown with the wrong name: %d calls=%v", w.Code, fake.calls)
+	}
+	if w := teardown(t, &h, "demo"); w.Code != 200 || fake.calls[len(fake.calls)-1] != "teardown:demo:demo" {
+		t.Errorf("teardown: %d %s calls=%v", w.Code, w.Body.String(), fake.calls)
+	}
+	fake.calls = fake.calls[:3]
 	// A plan tag cannot be checked on a host, so it is refused, not ignored.
 	if w := do("up", map[string]string{planstate.Header: "tag"}); w.Code != 409 || len(fake.calls) != 3 {
 		t.Errorf("plan tag: %d calls=%v", w.Code, fake.calls)
@@ -268,9 +287,8 @@ func TestContainersNeverFallBackToTheLocalEngineOnAStoreError(t *testing.T) {
 	}
 }
 
-// With local deploys on, a local stack's up, down and stop, and its plan, go
-// through Brine's own agent, and start, restart and teardown keep running the
-// dill program. With them off, every action runs as before.
+// With local deploys on, a local stack's lifecycle, teardown and plan go
+// through Brine's own agent. With them off, every action runs as before.
 func TestLocalStackLifecycleThroughBrinesOwnAgent(t *testing.T) {
 	st, err := store.NewFSStore(t.TempDir())
 	if err != nil {
@@ -295,19 +313,19 @@ func TestLocalStackLifecycleThroughBrinesOwnAgent(t *testing.T) {
 		})
 		return w
 	}
-	for _, action := range []string{"up", "down", "stop"} {
+	for _, action := range []string{"up", "down", "stop", "start", "restart"} {
 		if w := do(action); w.Code != 200 || !strings.Contains(w.Body.String(), "[brine:done] "+action+" complete") {
 			t.Errorf("%s: %d %s", action, w.Code, w.Body.String())
 		}
 	}
-	for _, action := range []string{"start", "restart", "teardown"} {
-		do(action)
+	if w := teardown(t, &h, "demo"); w.Code != 200 {
+		t.Errorf("teardown: %d %s", w.Code, w.Body.String())
 	}
-	if got := strings.Join(fake.calls, ","); got != "up:demo,down:demo,stop:demo" {
+	if got := strings.Join(fake.calls, ","); got != "up:demo,down:demo,stop:demo,start:demo,restart:demo,teardown:demo:demo" {
 		t.Fatalf("through the agent: %s", got)
 	}
-	if got := strings.Join(ranHere, ","); got != "start,restart,teardown" {
-		t.Fatalf("on the dill program: %s", got)
+	if len(ranHere) != 0 {
+		t.Fatalf("on the dill program: %v", ranHere)
 	}
 	w := httptest.NewRecorder()
 	h.plan(w, request("GET"))
@@ -336,4 +354,79 @@ func mustGet(t *testing.T, st store.StackStore, name string) *store.Stack {
 		t.Fatal(err)
 	}
 	return s
+}
+
+// teardown calls the teardown route of the stack demo with the typed name.
+func teardown(t *testing.T, h *stackHandler, confirm string) *httptest.ResponseRecorder {
+	t.Helper()
+	route := chi.NewRouteContext()
+	route.URLParams.Add("name", "demo")
+	body, _ := json.Marshal(map[string]string{"confirm": confirm})
+	r := httptest.NewRequest("POST", "/", bytes.NewReader(body)).WithContext(context.WithValue(context.Background(), chi.RouteCtxKey, route))
+	r.Header.Set("Content-Type", "application/json")
+	w := httptest.NewRecorder()
+	h.teardown(&deadlineRecorder{w}, r)
+	return w
+}
+
+// With local deploys on, deleting a stack with its containers takes it down
+// through Brine's own agent with the typed name. A refusal or an unconfirmed
+// removal leaves the stack in place; a removal by labels is said in the answer.
+func TestLocalDeleteWithContainersThroughBrinesOwnAgent(t *testing.T) {
+	setup := func(run HostRun) (*stackHandler, *fakeHostStacks, store.StackStore) {
+		st, err := store.NewFSStore(t.TempDir())
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := st.Create("demo", "x"); err != nil {
+			t.Fatal(err)
+		}
+		fake := &fakeHostStacks{run: run}
+		return &stackHandler{store: st, agent: agent.NewLocalAgent(nil, dill.New("unused")), deployTimeout: time.Second, hosts: fake, localDeploys: true}, fake, st
+	}
+	del := func(h *stackHandler, body string) *httptest.ResponseRecorder {
+		route := chi.NewRouteContext()
+		route.URLParams.Add("name", "demo")
+		r := httptest.NewRequest("DELETE", "/", strings.NewReader(body)).WithContext(context.WithValue(context.Background(), chi.RouteCtxKey, route))
+		w := httptest.NewRecorder()
+		h.delete(&deadlineRecorder{w}, r)
+		return w
+	}
+	exists := func(st store.StackStore) bool { _, err := st.Get("demo"); return err == nil }
+
+	h, fake, st := setup(HostRun{Outcome: "success"})
+	if w := del(h, `{"remove_containers":true,"confirm":"demo"}`); w.Code != 204 || exists(st) || strings.Join(fake.calls, ",") != "remove:demo:demo" {
+		t.Fatalf("delete: %d %s calls=%v", w.Code, w.Body.String(), fake.calls)
+	}
+
+	h, _, st = setup(HostRun{Outcome: "success", ByLabels: true})
+	w := del(h, `{"remove_containers":true,"confirm":"demo"}`)
+	if w.Code != 200 || exists(st) || !strings.Contains(w.Body.String(), `"containers":"stopped by labels, recipe unreadable"`) {
+		t.Fatalf("delete by labels: %d %s", w.Code, w.Body.String())
+	}
+
+	for _, run := range []HostRun{{Refused: "source_unavailable"}, {Outcome: "unknown"}, {Outcome: "failure"}} {
+		h, _, st = setup(run)
+		w := del(h, `{"remove_containers":true}`)
+		if w.Code < 400 || !exists(st) || !strings.Contains(w.Body.String(), `"code":"not_deleted"`) {
+			t.Fatalf("%+v: %d %s", run, w.Code, w.Body.String())
+		}
+	}
+
+	// Without a typed name, a project that cannot be used points to the stack
+	// page, where the name lets the down run by labels.
+	h, _, _ = setup(HostRun{Refused: "project_does_not_evaluate"})
+	if w := del(h, `{"remove_containers":true}`); !strings.Contains(w.Body.String(), "from the stack page") {
+		t.Fatalf("no pointer to the stack page: %s", w.Body.String())
+	}
+	h, _, _ = setup(HostRun{Refused: "stack_busy"})
+	if w := del(h, `{"remove_containers":true}`); strings.Contains(w.Body.String(), "from the stack page") {
+		t.Fatalf("a busy stack points to the stack page: %s", w.Body.String())
+	}
+
+	// Without remove_containers nothing is asked of the agent.
+	h, fake, st = setup(HostRun{Outcome: "success"})
+	if w := del(h, ``); w.Code != 204 || exists(st) || len(fake.calls) != 0 {
+		t.Fatalf("delete alone: %d calls=%v", w.Code, fake.calls)
+	}
 }

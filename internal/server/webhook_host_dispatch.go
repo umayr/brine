@@ -22,19 +22,24 @@ const hostTargetPrefix = "host_"
 
 func hostTargetID(host string) string { return hostTargetPrefix + host }
 
-// hostActions are what automation can do on a host. Stop is offered when the
-// host lists it; start and restart come with the host's own actions.
-func hostActions(st *store.Stack, git, stop bool) []string {
+// hostActions are what automation can do on a host. Start, stop and restart
+// are offered when listed says the host lists them.
+func hostActions(st *store.Stack, git bool, listed func(action string) bool) []string {
 	out := []string{"plan"}
 	if st.Git != nil && git {
 		out = append(out, "git-sync")
 	}
 	out = append(out, "deploy")
-	if stop {
-		out = append(out, "stop")
+	for _, a := range []string{hostdeploy.ActionStart, hostdeploy.ActionStop, hostdeploy.ActionRestart} {
+		if listed(a) {
+			out = append(out, a)
+		}
 	}
 	return out
 }
+
+// anyAction admits every action a host may list; the run finds out what it does.
+func anyAction(string) bool { return true }
 
 // localViaAgent is whether stacks on this machine deploy through Brine's own
 // agent, which is the host-stack path with hostdeploy.LocalHost as the host.
@@ -43,8 +48,8 @@ func (d *webhookDispatcher) localViaAgent() bool {
 }
 
 // agentActions are what a trigger for this machine runs through its own agent
-// when it deploys that way. Start, restart and git-sync stay where they were.
-var agentActions = []string{"plan", "deploy", "stop"}
+// when it deploys that way. Git sync stays where it was.
+var agentActions = []string{"plan", "deploy", "start", "stop", "restart"}
 
 // localAgentTrigger is whether a trigger targets this machine and runs through
 // its own agent. The trigger's target ID is the same with the switch on or off,
@@ -92,9 +97,10 @@ func (d *webhookDispatcher) validateHost(ctx context.Context, t webhooks.Trigger
 }
 
 // hostAdmits is validateHost's check of one stack, without calling the host.
-// Whether the host lists stop is checked when it runs, not here.
+// Whether the host lists start, stop or restart is checked when it runs, not
+// here.
 func (d *webhookDispatcher) hostAdmits(st *store.Stack, action string, manual map[string]bool) error {
-	if !slices.Contains(hostActions(st, d.s.git != nil, true), action) {
+	if !slices.Contains(hostActions(st, d.s.git != nil, anyAction), action) {
 		return webhooks.ErrUnsupported
 	}
 	if st.RemoteGit != nil || manual[st.Name] {
@@ -132,7 +138,8 @@ type hostAnswer struct {
 // hostOptions lists what each host stack's target offers. Each host is asked
 // once, all of them at the same time, and its answer serves all its stacks, so
 // a slow or missing host costs one wait in total and touches only its own
-// stacks: they are offered without stop, and the list is marked partial.
+// stacks: they are offered without start, stop and restart, and the list is
+// marked partial.
 func (d *webhookDispatcher) hostOptions(ctx context.Context, stacks []*store.Stack) (map[string]web.WebhookOption, bool) {
 	out := map[string]web.WebhookOption{}
 	if d.s.web == nil || !d.s.web.HostDeployReady() {
@@ -173,9 +180,9 @@ func (d *webhookDispatcher) hostOptions(ctx context.Context, stacks []*store.Sta
 		if a.err != nil && !errors.Is(a.err, hostdeploy.ErrNotDeployable) {
 			partial = true
 		}
-		stop := a.err == nil && slices.Contains(a.listed, hostdeploy.ActionStop)
+		listed := func(action string) bool { return a.err == nil && slices.Contains(a.listed, action) }
 		id := webhookStackID(st)
-		out[id] = web.WebhookOption{StackID: id, StackName: st.Name, TargetID: hostTargetID(st.Host), TargetName: d.s.web.HostName(st.Host), Actions: hostActions(st, d.s.git != nil, stop)}
+		out[id] = web.WebhookOption{StackID: id, StackName: st.Name, TargetID: hostTargetID(st.Host), TargetName: d.s.web.HostName(st.Host), Actions: hostActions(st, d.s.git != nil, listed)}
 	}
 	return out, partial
 }
@@ -245,10 +252,11 @@ func (d *webhookDispatcher) executeHost(ctx context.Context, t webhooks.Trigger,
 		return d.gitSync(ctx, st, op, request, finish, &result)
 	}
 	action := hostdeploy.ActionUp
-	if t.Action == "stop" {
-		action = hostdeploy.ActionStop
+	switch t.Action {
+	case "start", "stop", "restart":
+		action = t.Action // the same words as hostdeploy's
 	}
-	out, err := d.s.web.AutomateHostDeploy(ctx, st.Name, "webhook: "+t.Name, action, t.Action != "plan", func() error {
+	out, err := d.s.web.AutomateHostDeploy(ctx, st.Name, "webhook: "+t.Name, action, "", t.Action != "plan", func() error {
 		if e := op.Started(ctx); e != nil {
 			return errHostHistory
 		}
@@ -304,7 +312,7 @@ func hostRefusalReason(w *web.Handler, err error) string {
 		return "unresolved_request"
 	case errors.Is(err, hostdeploy.ErrReviewReplaced):
 		return "review_replaced"
-	case errors.Is(err, web.ErrHostSource):
+	case errors.Is(err, web.ErrHostSource), errors.As(err, new(*hostdeploy.SourceError)):
 		return "source_unavailable"
 	case errors.As(err, &fallback):
 		if fallback.Fallback == hostdeploy.FallbackEvaluate {
@@ -331,6 +339,8 @@ func hostRefusalReason(w *web.Handler, err error) string {
 		return "host_not_deployable"
 	case errors.Is(err, hostdeploy.ErrActionUnavailable):
 		return "action_unavailable"
+	case errors.Is(err, hostdeploy.ErrConfirmStack):
+		return "confirmation_mismatch"
 	case errors.Is(err, hostdeploy.ErrUnreadable):
 		return "deploy_state_unreadable"
 	case errors.Is(err, hostdeploy.ErrEngineChanged):

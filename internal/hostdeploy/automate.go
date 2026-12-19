@@ -27,9 +27,16 @@ var ErrReviewReplaced = errors.New("the review was replaced before it was sent")
 //
 // before is called once, after the plan is accepted and before anything is
 // sent; if it fails, nothing is sent.
+//
+// A down whose Confirm is the stack's exact name may run by labels: a person
+// typed that name to delete the stack and its containers, which is what a down
+// by labels removes. Nothing automated has the name, so automation never runs
+// by labels.
 func (s *Service) Automate(ctx context.Context, in PlanInput, before func() error) (AutomateResult, error) {
 	var out AutomateResult
-	if a, _ := normalAction(in.Action); a != ActionUp && !in.Transient {
+	a, _ := normalAction(in.Action)
+	labels := a == ActionDown && !in.scoped() && in.Confirm != "" && in.Confirm == in.Stack
+	if !NeedsProject(a) && !in.scoped() && !in.Transient {
 		// A stop or down that would run by labels is refused. Find that out
 		// without saving anything, so a person's open review is not replaced by a
 		// request that is then thrown away.
@@ -39,7 +46,7 @@ func (s *Service) Automate(ctx context.Context, in PlanInput, before func() erro
 		if err != nil {
 			return out, err
 		}
-		if pr.Fallback != "" {
+		if pr.Fallback != "" && !labels {
 			out.Record = pr
 			return out, &FallbackError{Fallback: pr.Fallback}
 		}
@@ -59,11 +66,11 @@ func (s *Service) Automate(ctx context.Context, in PlanInput, before func() erro
 	}
 	// A person sees "without the project" before confirming a stop or down by
 	// labels. A trigger has no one to show it to, so it sends nothing.
-	if rec.Fallback != "" {
+	if rec.Fallback != "" && !labels {
 		_ = s.Discard(in.Stack, rec.RequestID)
 		return out, &FallbackError{Fallback: rec.Fallback}
 	}
-	if rec.ActionName() == ActionDown && rec.NotDeployedByBrine {
+	if (rec.ActionName() == ActionDown || rec.ActionName() == ActionTeardown) && rec.NotDeployedByBrine {
 		_ = s.Discard(in.Stack, rec.RequestID)
 		return out, ErrNotDeployedByBrine
 	}
@@ -73,7 +80,7 @@ func (s *Service) Automate(ctx context.Context, in PlanInput, before func() erro
 			return out, err
 		}
 	}
-	run, err := s.Apply(ctx, ApplyInput{Stack: in.Stack, RequestID: rec.RequestID, Host: in.Host, Actor: in.Actor, Variables: in.Variables})
+	run, err := s.Apply(ctx, ApplyInput{Stack: in.Stack, RequestID: rec.RequestID, Host: in.Host, Actor: in.Actor, Variables: in.Variables, Confirm: in.Confirm})
 	if err != nil {
 		// Apply saves the record as sending only after every check passed, so an
 		// error before that leaves a review nobody asked to keep. Records are only

@@ -2,7 +2,9 @@ const { test, expect } = require('@playwright/test');
 const base = process.env.BRINE_FIXTURE_BASE_URL;
 const resource = '/stacks/observability';
 
-for (const scenario of ['network loss', 'HTTP failure', 'unexpected HTML success', 'confirmed deletion']) {
+const notDeleted = 'The containers were not removed (stack_busy). Nothing was sent and the stack was not deleted.';
+
+for (const scenario of ['network loss', 'HTTP failure', 'unexpected HTML success', 'confirmed deletion', 'removal by labels', 'coded refusal']) {
   test(`stack detail Delete reports ${scenario} without replay`, async ({ page }) => {
     let posts = 0, started, release;
     const begun = new Promise(resolve => { started = resolve; });
@@ -11,13 +13,16 @@ for (const scenario of ['network loss', 'HTTP failure', 'unexpected HTML success
     page.on('pageerror', err => errors.push(err.message));
     await page.route(`**/api${resource}`, async route => {
       expect(route.request().method()).toBe('DELETE');
-      expect(route.request().postDataJSON()).toEqual({ remove_containers: true });
+      // The typed name goes with the request: the server checks it again.
+      expect(route.request().postDataJSON()).toEqual({ remove_containers: true, confirm: 'observability' });
       posts++;
       started();
       await held;
       if (scenario === 'network loss') return route.abort();
       if (scenario === 'HTTP failure') return route.fulfill({ status: 502, body: 'Synthetic diagnostic' });
       if (scenario === 'unexpected HTML success') return route.fulfill({ status: 200, contentType: 'text/html', body: '<div>Unexpected HTML</div>' });
+      if (scenario === 'removal by labels') return route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ deleted: 'observability', containers: 'stopped by labels, recipe unreadable' }) });
+      if (scenario === 'coded refusal') return route.fulfill({ status: 409, contentType: 'application/json', body: JSON.stringify({ error: notDeleted, code: 'not_deleted' }) });
       return route.fulfill({ status: 204 });
     });
     await page.goto(new URL(resource, base).href);
@@ -39,6 +44,18 @@ for (const scenario of ['network loss', 'HTTP failure', 'unexpected HTML success
     release();
     if (scenario === 'confirmed deletion') {
       await expect(page).toHaveURL(new URL('/stacks', base).href);
+    } else if (scenario === 'removal by labels') {
+      // Deleted, and the page says how before leaving.
+      await expect(status).toContainText('Deleted. Containers stopped by labels, recipe unreadable.');
+      await expect(status.getByRole('link', { name: 'Back to stacks' })).toHaveAttribute('href', '/stacks');
+      await expect(page).toHaveURL(new URL(resource, base).href);
+    } else if (scenario === 'coded refusal') {
+      // Brine's fixed answer is shown; the stack stays and can be tried again.
+      await expect(status).toHaveText(notDeleted);
+      await expect(page).toHaveURL(new URL(resource, base).href);
+      await expect(remove).toBeEnabled();
+      await expect(deploy).toBeEnabled();
+      await expect(remove).toBeFocused();
     } else {
       await expect(status).toContainText('Delete could not be confirmed');
       await expect(status).toContainText('Check stack inventory and inspect containers before retrying');
