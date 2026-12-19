@@ -266,6 +266,7 @@ func hostKeeps(t *testing.T, ctx context.Context, engine, root, recipe, stack, c
 	if err != nil {
 		t.Fatal(err)
 	}
+	forgetMarker(t, engine, state)
 	defer h.Close()
 	plan, err := h.Plan(ctx, host.Request{Action: host.Up, Stack: stack, Recipe: &host.Recipe{Root: root, Entrypoint: filepath.Base(recipe)}})
 	if err != nil {

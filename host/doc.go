@@ -44,13 +44,20 @@
 //
 // Apply holds one lock per stack, so different stacks can deploy at once. It
 // does not wait: a held lock is declined with [ReasonStackBusy]. The lock and
-// the journal live in [Options.StateDir]. A Dill CLI on the same machine shares
-// them only if it uses the same folder.
+// the journal live in [Options.StateDir].
+//
+// [Open] leaves a state marker on the engine that names StateDir. While it is
+// there, the dill commands that change a stack (up, down, teardown, stop, start,
+// restart, rm and job) take the same stack lock before their first change,
+// waiting while Apply holds it, and refuse when they cannot open StateDir as
+// its owner. They do not refuse a stack an unknown outcome blocks; they warn.
+// A removed marker comes back at the next Open, and until then the CLI runs
+// without the lock.
 //
 // On Docker, Apply also holds the locks the qualified operation journal of the
 // same daemon takes for the stack, and declines a stack where that journal has
-// an operation that needs inspection. The dill command takes none of these
-// locks yet, so it can still run beside Apply.
+// an operation that needs inspection. The ordinary dill commands do not take
+// those.
 //
 // Apply also holds the stack's secrets lock, taken last, from before it reads
 // the secret files until it has recorded its outcome, whether or not the

@@ -46,15 +46,21 @@ type Options struct {
 
 // Host runs operations against one engine. It is safe for concurrent use.
 type Host struct {
-	state   *coordination.State
-	kind    EngineKind
-	socket  string
-	pkl     ValidateOptions
-	secrets secretfiles.Root
+	state    *coordination.State
+	stateDir string
+	kind     EngineKind
+	socket   string
+	pkl      ValidateOptions
+	secrets  secretfiles.Root
 }
 
-// Open checks the options and connects to the engine. It changes nothing on
-// the engine. The caller must call [Host.Close].
+// Open checks the options and connects to the engine. The only change it
+// makes on the engine is the state marker, an empty volume named
+// dill-state-<hash> and labelled dill.state-marker, which names StateDir. While
+// it exists, the dill CLI takes the same stack lock as [Host.Apply], and refuses
+// to deploy when it cannot open StateDir, so open a Host only in a program that
+// deploys on this engine: a user who cannot open StateDir loses the CLI there.
+// The caller must call [Host.Close].
 //
 // An engine that cannot be reached or does not say which it is fails with
 // [ReasonEngineUnavailable]. That includes one that does not answer within 10
@@ -82,9 +88,13 @@ func Open(ctx context.Context, options Options) (*Host, error) {
 	if err != nil {
 		return nil, journalError(err)
 	}
-	h := &Host{state: state, kind: options.Engine, socket: options.Socket, secrets: secrets,
+	h := &Host{state: state, stateDir: options.StateDir, kind: options.Engine, socket: options.Socket, secrets: secrets,
 		pkl: ValidateOptions{PklPath: options.PklPath, PklCacheDir: options.PklCacheDir}}
 	if _, err := h.Info(ctx); err != nil {
+		state.Close()
+		return nil, err
+	}
+	if err := h.ensureMarker(ctx); err != nil {
 		state.Close()
 		return nil, err
 	}

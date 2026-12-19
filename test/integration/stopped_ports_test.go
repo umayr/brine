@@ -163,6 +163,7 @@ config {
 			SecretsDir: secrets, PklPath: pkl, PklCacheDir: t.TempDir()}); err != nil {
 			t.Fatal(err)
 		}
+		forgetMarker(t, env.engine, state)
 		defer h.Close()
 	}
 

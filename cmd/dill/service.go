@@ -50,6 +50,12 @@ func runStop(ctx context.Context, opts commandOptions, services []string) error 
 	}
 	defer engine.Close()
 
+	release, err := lockHostStack(ctx, opts, engine, st.Engine, sn)
+	if err != nil {
+		return err
+	}
+	defer release()
+
 	var names []string
 	if capture != nil {
 		for name, id := range capture.stopIDs {
@@ -212,6 +218,11 @@ func runDirectStart(ctx context.Context, opts commandOptions, args []string, res
 		return err
 	}
 	defer engine.Close()
+	release, err := lockHostStack(ctx, opts, engine, cfg.Engine, stack)
+	if err != nil {
+		return err
+	}
+	defer release()
 	ids := map[string]string{}
 	if capture != nil {
 		for service, svc := range selected {

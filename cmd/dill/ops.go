@@ -270,6 +270,12 @@ func runRm(ctx context.Context, opts commandOptions, args []string) error {
 	}
 	defer engine.Close()
 
+	release, err := lockHostStack(ctx, opts, engine, st.Engine, sn)
+	if err != nil {
+		return err
+	}
+	defer release()
+
 	names := []string{}
 	if len(args) > 0 {
 		cfg := st.Config
