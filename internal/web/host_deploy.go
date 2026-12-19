@@ -323,6 +323,7 @@ func (h *Handler) hostMessage(err error) hostNoticeData {
 	var refused *hostdeploy.Refused
 	var blocked *hostdeploy.BlockedError
 	var secret *secretfiles.Error
+	var source *hostdeploy.SourceError
 	switch {
 	case errors.As(err, &blocked):
 		n.Title = "An earlier request is not resolved"
@@ -343,6 +344,11 @@ func (h *Handler) hostMessage(err error) hostNoticeData {
 	case errors.As(err, &secret):
 		n.Title = "Secret files were not delivered"
 		n.Text = secret.Error()
+	case errors.As(err, &source):
+		// Brine could not read or pack the stack's files, so the host was never
+		// asked: this is not a failed call.
+		n.Title, n.Tone = "The source cannot be read", "err"
+		n.Text = safeError(source) + ". Nothing was sent."
 	case errors.Is(err, hosts.ErrNotConnected):
 		n.Title, n.Tone = "Host unavailable", "unknown"
 		n.Text = "The host is not connected right now. Nothing is known about it from here."
