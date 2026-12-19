@@ -475,7 +475,9 @@ the same `--data-dir` and engine flags. Each line names a stack and a reason:
 It prints names and reasons only: no variable value, secret path or file
 content. It creates nothing in the data directory, takes none of Brine's locks,
 and never opens the agent's state folder or Dill's host package; the retired
-broker's state is opened for reading, as Brine does at startup. With nothing to
-report it prints `nothing would change` and exits 0. If a check could not run
-(the engine does not answer, state is unreadable, `pkl` is missing), it says
-which one, prints no all-clear and exits 1.
+broker's state is opened for reading, as Brine does at startup. The exit status
+tells a script where it stands: 0 means `nothing would change`, 2 means there
+are findings, and 1 means a check could not run (the engine does not answer,
+state is unreadable, `pkl` is missing). The report then says which check, and
+prints no all-clear. Incomplete wins over findings: a run that lists findings
+but also could not run a check exits 1.

@@ -34,8 +34,8 @@ func TestInventoryNamesEachReasonAndNothingElse(t *testing.T) {
 	}
 	in.confined = func(_ context.Context, s *store.Stack) (bool, error) { return s.Name == "reads-out", nil }
 	var out bytes.Buffer
-	if !in.report(context.Background(), &out) {
-		t.Fatalf("incomplete: %s", out.String())
+	if status := in.report(context.Background(), &out); status != inventoryFindings {
+		t.Fatalf("status %d: %s", status, out.String())
 	}
 	got := out.String()
 	for _, want := range []string{
@@ -56,7 +56,7 @@ func TestInventoryNamesEachReasonAndNothingElse(t *testing.T) {
 
 func TestInventoryEmptyListSaysNothingWouldChange(t *testing.T) {
 	var out bytes.Buffer
-	if !inventoryOf(&store.Stack{Name: "plain"}).report(context.Background(), &out) || strings.TrimSpace(out.String()) != "nothing would change" {
+	if status := inventoryOf(&store.Stack{Name: "plain"}).report(context.Background(), &out); status != inventoryClear || strings.TrimSpace(out.String()) != "nothing would change" {
 		t.Fatalf("got %q", out.String())
 	}
 }
@@ -76,8 +76,15 @@ func TestInventoryIsIncompleteWhenACheckCannotRun(t *testing.T) {
 			in := inventoryOf(&store.Stack{Name: "plain"})
 			edit(&in)
 			var out bytes.Buffer
-			if in.report(context.Background(), &out) || strings.Contains(out.String(), "nothing would change") {
-				t.Fatalf("reported complete: %q", out.String())
+			if status := in.report(context.Background(), &out); status != inventoryIncomplete || strings.Contains(out.String(), "nothing would change") {
+				t.Fatalf("status %d: %q", status, out.String())
+			}
+			// Incomplete wins over a finding.
+			in.protected = func(string) (bool, error) { return true, nil }
+			if name != "broker" {
+				if status := in.report(context.Background(), &out); status != inventoryIncomplete {
+					t.Fatalf("with a finding, status %d", status)
+				}
 			}
 		})
 	}

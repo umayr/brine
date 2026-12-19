@@ -37,11 +37,24 @@ type localInventory struct {
 // folder it was given.
 const outsideRoot = "not within the root directory"
 
+// Exit statuses of the inventory: incomplete wins over findings.
+const (
+	inventoryClear      = 0
+	inventoryIncomplete = 1
+	inventoryFindings   = 2
+)
+
+// exitStatus is an exit status that run returns without an error message.
+type exitStatus int
+
+func (e exitStatus) Error() string { return fmt.Sprintf("exit status %d", int(e)) }
+
 // report writes what would be refused or behave differently once local stacks
 // use Brine's own agent. It writes names and reasons only: no variable value,
-// secret path or file content. It returns false when a check could not run, so
-// the report is incomplete.
-func (in localInventory) report(ctx context.Context, out io.Writer) bool {
+// secret path or file content. It returns the exit status: inventoryClear for
+// nothing to report, inventoryFindings for findings, and inventoryIncomplete
+// when a check could not run, which wins over findings.
+func (in localInventory) report(ctx context.Context, out io.Writer) int {
 	complete := true
 	incomplete := func(format string, args ...any) {
 		complete = false
@@ -50,7 +63,7 @@ func (in localInventory) report(ctx context.Context, out io.Writer) bool {
 	stacks, err := in.stacks()
 	if err != nil {
 		incomplete("the stacks cannot be read")
-		return false
+		return inventoryIncomplete
 	}
 	var local []*store.Stack
 	for _, s := range stacks {
@@ -117,7 +130,13 @@ func (in localInventory) report(ctx context.Context, out io.Writer) bool {
 	case findings == 0:
 		fmt.Fprintln(out, "no finding, but the inventory is incomplete")
 	}
-	return complete
+	switch {
+	case !complete:
+		return inventoryIncomplete
+	case findings > 0:
+		return inventoryFindings
+	}
+	return inventoryClear
 }
 
 func containerName(c engine.ContainerInfo) string {
@@ -168,10 +187,12 @@ func runLocalAgentInventory(cfg *config.Config, out io.Writer) error {
 
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Minute)
 	defer cancel()
-	if !in.report(ctx, out) {
-		return errors.New("the inventory is incomplete")
+	switch status := in.report(ctx, out); status {
+	case inventoryClear:
+		return nil
+	default:
+		return exitStatus(status)
 	}
-	return nil
 }
 
 // confinedCheck evaluates a stack's recipe the way an agent does, with its own
