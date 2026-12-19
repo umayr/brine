@@ -231,3 +231,25 @@ func TestScheduleFollowsNewestSnapshot(t *testing.T) {
 		t.Fatal("schedule did not run")
 	}
 }
+
+// The restore inventory says whether Brine's own agent's state and identity key
+// are in the backup, and says nothing for a Brine that never started it.
+func TestInventoryNamesBrinesOwnAgent(t *testing.T) {
+	data := t.TempDir()
+	if got := localAgentInventory(data); got != nil {
+		t.Fatalf("listed without a local-agent folder: %v", got)
+	}
+	state := filepath.Join(data, "local-agent", "state")
+	if err := os.MkdirAll(state, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if got := strings.Join(localAgentInventory(data), ", "); got != "state folder present, identity key missing" {
+		t.Fatalf("without a key: %q", got)
+	}
+	if err := os.WriteFile(filepath.Join(state, "identity.key"), make([]byte, 32), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if got := strings.Join(localAgentInventory(data), ", "); got != "state folder present, identity key present" {
+		t.Fatalf("with a key: %q", got)
+	}
+}

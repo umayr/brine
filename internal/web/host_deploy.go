@@ -30,6 +30,37 @@ func (h *Handler) EnableHostDeploys(svc *hostdeploy.Service) { h.hostDeploy = sv
 
 func (h *Handler) hostDeployOn() bool { return h.hosts != nil && h.hostDeploy != nil }
 
+// localDeployOn reports whether stacks on this machine deploy through Brine's
+// own agent.
+func (h *Handler) localDeployOn() bool { return h.localDeploys && h.hostDeploy != nil }
+
+// EnableLocalDeploys is startup-only, after EnableHostDeploys. Local stacks then
+// plan, deploy, stop and take down through Brine's own agent with the review host
+// stacks use, as hostdeploy.LocalHost.
+func (h *Handler) EnableLocalDeploys() { h.localDeploys = true }
+
+// deployHost says which host deploys the stack, and whether that runs through
+// hostdeploy at all. It is the one place the pages decide that: a paired host
+// when the stack names one, Brine's own agent for a stack on this machine when
+// local deploys are on, and otherwise the dill program.
+func (h *Handler) deployHost(stack *store.Stack) (string, bool) {
+	if stack.Host != "" {
+		return stack.Host, h.hostDeployOn()
+	}
+	if h.localDeployOn() {
+		return hostdeploy.LocalHost, true
+	}
+	return "", false
+}
+
+// deployClient reaches a host that deploys stacks, Brine's own agent included.
+func (h *Handler) deployClient(id string) (agentapi.HostServiceClient, error) {
+	if h.hostDeploy != nil {
+		return h.hostDeploy.Dir.Client(id)
+	}
+	return h.hosts.dir.Client(id)
+}
+
 // mountHostDeploys registers the routes. They answer 404 while host deploys are
 // off, and are always registered so the audit table is the same either way.
 func (h *Handler) mountHostDeploys(r chi.Router) {
@@ -53,7 +84,7 @@ func (h *Handler) mountHostDeploys(r chi.Router) {
 // the stack's host, and members and scoped keys never reach these pages.
 func (h *Handler) hostAccess(w http.ResponseWriter, r *http.Request, write bool) (*store.Stack, bool) {
 	w.Header().Set("Cache-Control", "no-store")
-	if !h.hostDeployOn() {
+	if !h.hostDeployOn() && !h.localDeployOn() {
 		http.NotFound(w, r)
 		return nil, false
 	}
@@ -154,6 +185,9 @@ type hostNoticeData struct {
 }
 
 func (h *Handler) hostName(id string) string {
+	if id == hostdeploy.LocalHost {
+		return "this machine"
+	}
 	if h.hosts != nil {
 		if host, ok := h.hosts.dir.Get(id); ok && host.Name != "" {
 			return host.Name
@@ -365,7 +399,8 @@ func (h *Handler) hostPlan(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	if stack.Host == "" {
+	host, deploys := h.deployHost(stack)
+	if !deploys {
 		h.hostNotice(w, r, hostNoticeData{Tone: "warn", Title: "This stack deploys locally", Text: "Choose a host as its target first."})
 		return
 	}
@@ -398,7 +433,7 @@ func (h *Handler) hostPlan(w http.ResponseWriter, r *http.Request) {
 	ctx, cancel := context.WithTimeout(r.Context(), 10*time.Minute)
 	defer cancel()
 	rec, err := h.hostDeploy.Plan(ctx, hostdeploy.PlanInput{
-		Stack: stack.Name, Host: stack.Host, Actor: auth.Identity(r), Entrypoint: stack.EffectiveEntrypoint(),
+		Stack: stack.Name, Host: host, Actor: auth.Identity(r), Entrypoint: stack.EffectiveEntrypoint(),
 		Variables: vars, Source: src, Action: action,
 	})
 	if err != nil {
@@ -438,7 +473,8 @@ func (h *Handler) hostApply(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "Invalid request", http.StatusBadRequest)
 		return
 	}
-	if stack.Host == "" {
+	host, deploys := h.deployHost(stack)
+	if !deploys {
 		http.Error(w, "This stack deploys locally. Nothing was sent.", http.StatusConflict)
 		return
 	}
@@ -448,7 +484,7 @@ func (h *Handler) hostApply(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	run, err := h.hostDeploy.Apply(r.Context(), hostdeploy.ApplyInput{
-		Stack: stack.Name, RequestID: r.PostFormValue("request"), Host: stack.Host,
+		Stack: stack.Name, RequestID: r.PostFormValue("request"), Host: host,
 		Actor: auth.Identity(r), Variables: vars, TakeOver: r.PostFormValue("take_over") == "on",
 	})
 	if err != nil {
@@ -542,7 +578,8 @@ func (h *Handler) hostStatus(w http.ResponseWriter, r *http.Request) {
 	id := r.URL.Query().Get("request")
 	ctx, cancel := context.WithTimeout(r.Context(), 15*time.Second)
 	defer cancel()
-	rec, _, err := h.hostDeploy.Refresh(ctx, stack.Name, id, stack.Host)
+	host, _ := h.deployHost(stack)
+	rec, _, err := h.hostDeploy.Refresh(ctx, stack.Name, id, host)
 	h.writeRecord(w, r, rec, err)
 }
 
@@ -606,11 +643,12 @@ func (h *Handler) hostHistory(w http.ResponseWriter, r *http.Request) {
 		h.hostNotice(w, r, h.hostMessage(err))
 		return
 	}
+	host, _ := h.deployHost(stack)
 	data := struct {
 		Stack, HostName string
 		Rows            []*hostRecordView
 		Blocking        *hostRecordView
-	}{Stack: stack.Name, HostName: h.hostName(stack.Host)}
+	}{Stack: stack.Name, HostName: h.hostName(host)}
 	for _, rec := range all {
 		if rec.State == hostdeploy.StateReviewed {
 			continue
@@ -619,7 +657,7 @@ func (h *Handler) hostHistory(w http.ResponseWriter, r *http.Request) {
 			// Whoever opens the page first asks the host what became of it, so a
 			// request that is running is not shown as unanswered.
 			ctx, cancel := context.WithTimeout(r.Context(), 5*time.Second)
-			fresh, _, err := h.hostDeploy.Refresh(ctx, stack.Name, rec.RequestID, stack.Host)
+			fresh, _, err := h.hostDeploy.Refresh(ctx, stack.Name, rec.RequestID, host)
 			cancel()
 			if fresh != nil {
 				rec = fresh
@@ -643,11 +681,11 @@ func (h *Handler) hostHistory(w http.ResponseWriter, r *http.Request) {
 }
 
 // HostDeployReady reports whether stacks can deploy to hosts at all.
-func (h *Handler) HostDeployReady() bool { return h.hostDeployOn() }
+func (h *Handler) HostDeployReady() bool { return h.hostDeployOn() || h.localDeployOn() }
 
 // HostActions returns what the host offers, or an error when it cannot be asked.
 func (h *Handler) HostActions(ctx context.Context, host string) ([]string, error) {
-	if !h.hostDeployOn() {
+	if !h.HostDeployReady() {
 		return nil, hostdeploy.ErrNotDeployable
 	}
 	return h.hostDeploy.Actions(ctx, host)
@@ -657,7 +695,7 @@ func (h *Handler) HostActions(ctx context.Context, host string) ([]string, error
 // request. A request that is sending or running but is not driven here was left
 // by an earlier process and needs its status read.
 func (h *Handler) HostRunActive(stack, id string) bool {
-	return h.hostDeployOn() && h.hostDeploy.Follow(stack, id) != nil
+	return h.HostDeployReady() && h.hostDeploy.Follow(stack, id) != nil
 }
 
 // HostName returns the display name of a paired host.
@@ -668,14 +706,12 @@ func (h *Handler) HostName(id string) string { return h.hostName(id) }
 // Nothing is sent until before returns nil.
 func (h *Handler) AutomateHostDeploy(ctx context.Context, name, actor, action string, apply bool, before func() error) (hostdeploy.AutomateResult, error) {
 	var none hostdeploy.AutomateResult
-	if !h.hostDeployOn() {
-		return none, hostdeploy.ErrNotDeployable
-	}
 	stack, err := h.store.Get(name)
 	if err != nil {
 		return none, err
 	}
-	if stack.Host == "" {
+	host, deploys := h.deployHost(stack)
+	if !deploys {
 		return none, hostdeploy.ErrNotDeployable
 	}
 	if h.hostEngineAlignment(stack).Blocked && (action == "" || action == hostdeploy.ActionUp) {
@@ -690,7 +726,7 @@ func (h *Handler) AutomateHostDeploy(ctx context.Context, name, actor, action st
 		return none, fmt.Errorf("%w: %v", ErrHostSource, err)
 	}
 	in := hostdeploy.PlanInput{
-		Stack: name, Host: stack.Host, Actor: actor, Entrypoint: stack.EffectiveEntrypoint(),
+		Stack: name, Host: host, Actor: actor, Entrypoint: stack.EffectiveEntrypoint(),
 		Variables: vars, Source: src, Action: action,
 	}
 	if !apply {
@@ -771,6 +807,11 @@ func (h *Handler) hostTargetRefusal(ctx context.Context, stack *store.Stack, to 
 }
 
 func (h *Handler) hostSetTarget(w http.ResponseWriter, r *http.Request) {
+	if !h.hostDeployOn() {
+		w.Header().Set("Cache-Control", "no-store")
+		http.NotFound(w, r)
+		return
+	}
 	stack, ok := h.hostAccess(w, r, true)
 	if !ok {
 		return
@@ -820,24 +861,25 @@ func (h *Handler) hostSetTarget(w http.ResponseWriter, r *http.Request) {
 
 // addHostTarget fills the stack page's host fields.
 func (h *Handler) addHostTarget(ctx context.Context, d *stackDetailData, stack *store.Stack) {
-	if !h.hostDeployOn() {
-		return
-	}
-	for _, host := range h.hosts.dir.List() {
-		name := host.Name
-		if name == "" {
-			name = host.ID
+	if h.hostDeployOn() {
+		for _, host := range h.hosts.dir.List() {
+			name := host.Name
+			if name == "" {
+				name = host.ID
+			}
+			d.HostChoices = append(d.HostChoices, targetChoice{ID: host.ID, Name: name, Selected: host.ID == stack.Host})
 		}
-		d.HostChoices = append(d.HostChoices, targetChoice{ID: host.ID, Name: name, Selected: host.ID == stack.Host})
 	}
-	if stack.Host == "" {
+	id, deploys := h.deployHost(stack)
+	if !deploys {
 		return
 	}
-	d.HostName = h.hostName(stack.Host)
+	d.HostDeploy, d.LocalDeploy = true, id == hostdeploy.LocalHost
+	d.HostName = h.hostName(id)
 	// Only what the host lists is offered. If it cannot be asked, nothing beyond
 	// Plan is offered and the page says why.
 	askCtx, cancel := context.WithTimeout(ctx, 3*time.Second)
-	actions, aerr := h.hostDeploy.Actions(askCtx, stack.Host)
+	actions, aerr := h.hostDeploy.Actions(askCtx, id)
 	cancel()
 	if aerr != nil {
 		d.HostActionsUnknown = true
@@ -862,7 +904,7 @@ func (h *Handler) addHostTarget(ctx context.Context, d *stackDetailData, stack *
 // hostContainers reads the containers a host's engine has, by stack. An error
 // means they were not read, which is not the same as having none.
 func (h *Handler) hostContainers(ctx context.Context, host string) (map[string][]engine.ContainerInfo, error) {
-	c, err := h.hosts.dir.Client(host)
+	c, err := h.deployClient(host)
 	if err != nil {
 		return nil, err
 	}

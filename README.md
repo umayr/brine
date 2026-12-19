@@ -121,7 +121,7 @@ The image bundles Brine, Dill (v0.26.0), and Pkl (0.31.1). **Down** can remove c
 
 ```sh
 docker build -t brine .
-docker run -d --name brine \
+docker run -d --name brine --stop-timeout 200 \
   -p 127.0.0.1:8080:8080 \
   -v /var/run/docker.sock:/var/run/docker.sock \
   -v brine-data:/data \
@@ -130,12 +130,14 @@ docker run -d --name brine \
 ```
 
 The container must bind its internal interface; publish only to host loopback.
+`--stop-timeout 200` gives Brine time to finish deploys its own agent is running
+when it stops (it waits up to 3 minutes); in Compose use `stop_grace_period: 200s`.
 Read generated credentials from the private data volume, not container logs.
 
 For Podman, mount its socket and override the engine flags:
 
 ```sh
-docker run -d --name brine \
+docker run -d --name brine --stop-timeout 200 \
   -p 127.0.0.1:8080:8080 \
   -v /run/user/1000/podman/podman.sock:/run/podman/podman.sock \
   -v brine-data:/data \

@@ -52,6 +52,8 @@ type Handler struct {
 	localSecrets      secretfiles.Local
 	audit             *audit.Store
 	hostDeploy        *hostdeploy.Service
+	// localDeploys routes local stacks through hostDeploy as hostdeploy.LocalHost.
+	localDeploys bool
 
 	mu sync.RWMutex
 	ts *templateSet // cached template set (nil in dev mode)

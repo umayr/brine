@@ -324,11 +324,11 @@ func run() error {
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
 
-	// Brine's own agent runs beside the dill program, which local stacks still
-	// use, so it does not open Dill's host package yet. It is closed before the
-	// engine it reads. If it cannot start, Brine still does, and local stacks
-	// stay on the dill program.
-	own, err := startLocalAgent(cfg.DataDir, cfg.SecretsDir, cfg.Engine, effectiveHost, false, docker, log.Printf)
+	// Brine's own agent opens Dill's host package only when local stacks deploy
+	// through it, since opening leaves a marker on the engine that a dill run by
+	// hand must then respect. It is closed before the engine it reads. If it
+	// cannot start, Brine still does, and local stacks stay on the dill program.
+	own, err := startLocalAgent(cfg.DataDir, cfg.SecretsDir, cfg.Engine, effectiveHost, localStacksUseAgent, docker, log.Printf)
 	if err != nil {
 		log.Printf("Brine's own agent did not start; local stacks use the dill program: %v", err)
 	} else {
@@ -337,6 +337,9 @@ func run() error {
 
 	srv := server.New(cfg, ag, st, rs, gr, authn)
 	srv.Version = version
+	if own != nil && localStacksUseAgent {
+		srv.EnableLocalAgent(own.Client())
+	}
 	if cfg.AgentsEnabled {
 		paired, err := openHosts(cfg)
 		if err != nil {

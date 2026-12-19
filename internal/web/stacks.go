@@ -43,9 +43,12 @@ func (h *Handler) stackInventory(w http.ResponseWriter, r *http.Request) {
 		Rows                 []stackRow
 		RuntimeAvailable     bool
 		LocalAttemptsEnabled bool
-		Target, Engine       string
-		Counts               chipCounts
-	}{LocalAttemptsEnabled: h.localAttempts != nil && auth.CookieAuthenticated(r), Target: "Unconfirmed", Engine: h.engine}
+		// LocalDeploys is set when local stacks deploy through Brine's own
+		// agent, which reviews every deploy on the stack page.
+		LocalDeploys   bool
+		Target, Engine string
+		Counts         chipCounts
+	}{LocalAttemptsEnabled: h.localAttempts != nil && auth.CookieAuthenticated(r), LocalDeploys: h.localDeployOn(), Target: "Unconfirmed", Engine: h.engine}
 	if data.Engine == "" {
 		data.Engine = "docker"
 	}

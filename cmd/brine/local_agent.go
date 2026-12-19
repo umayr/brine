@@ -26,9 +26,8 @@ const localAgentDrain = 3 * time.Minute
 
 // localAgent is Brine's own host, served by an agent inside Brine's process
 // with deploy access. Running Brine is the host's approval, so there is no
-// pairing. Nothing calls it yet, and it does not open Dill's host package:
-// local stacks run through the dill program until every local feature works
-// through the agent.
+// pairing. Local stacks deploy through it once localStacksUseAgent is on; until
+// then it only reads, and it does not open Dill's host package.
 type localAgent struct {
 	service     *agenthost.Service
 	link        *agentlink.Local
@@ -100,7 +99,9 @@ func localDeployOpener(dataDir, secretsDir, engineName, engineHost string) (func
 // localStacksUseAgent is the internal switch that moves local stacks from the
 // dill program to Brine's own agent. Each part of the move checks it, and it
 // stays off until every local feature works through the agent. Today it moves
-// the editor's Validate and Format.
+// the editor's Validate and Format, and a local stack's plan, deploy, stop and
+// down, which are then reviewed as a host stack's are; start, restart, teardown
+// and delete stay on the dill program.
 var localStacksUseAgent = false
 
 // localValidateOptions locates Pkl and the Pkl cache for validating and

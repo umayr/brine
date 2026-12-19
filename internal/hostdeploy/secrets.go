@@ -21,6 +21,15 @@ var (
 // ErrBroker means the stack uses the secret broker, which has no host path yet.
 var ErrBroker = errors.New("this stack uses the secret broker, which does not deploy to hosts")
 
+// secretTarget is where a host's secret bindings are kept. Brine's own agent
+// writes the files local operations always wrote, so it uses theirs.
+func secretTarget(host string) string {
+	if host == LocalHost {
+		return secretfiles.LocalTarget
+	}
+	return secretfiles.RemoteTarget(host)
+}
+
 type hostWriter struct{ c agentapi.HostServiceClient }
 
 func grantOf(r secretfiles.Requirement) (*agentapi.SecretGrant, error) {
@@ -94,7 +103,7 @@ func (s *Service) writeSecrets(ctx context.Context, c agentapi.HostServiceClient
 	if protected {
 		return nil, ErrBroker
 	}
-	target := secretfiles.RemoteTarget(host)
+	target := secretTarget(host)
 	open := func(context.Context) (secretfiles.Writer, error) {
 		if !desc.GetDeploy().GetSecretFiles() {
 			return nil, &secretfiles.Error{Reason: secretfiles.ReasonUnsupported}
@@ -128,7 +137,7 @@ func (s *Service) prepareSecrets(ctx context.Context, c agentapi.HostServiceClie
 	if err != nil {
 		return err
 	}
-	return s.Secrets.Store.Submitted(rec.Stack, secretfiles.RemoteTarget(rec.Host), rec.RequestID, required)
+	return s.Secrets.Store.Submitted(rec.Stack, secretTarget(rec.Host), rec.RequestID, required)
 }
 
 // settleSecrets promotes the requirements of a deploy the host reported done.
@@ -136,7 +145,7 @@ func (s *Service) settleSecrets(rec *Record) {
 	if s.Secrets == nil || rec.Outcome != OutcomeSucceeded || rec.ActionName() != ActionUp {
 		return
 	}
-	_ = s.Secrets.Store.Succeeded(rec.Stack, secretfiles.RemoteTarget(rec.Host), rec.RequestID)
+	_ = s.Secrets.Store.Succeeded(rec.Stack, secretTarget(rec.Host), rec.RequestID)
 }
 
 // SecretStatus asks the host about the stack's secret files, for the grants

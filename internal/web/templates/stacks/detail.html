@@ -58,6 +58,10 @@
   <p class="ui-action-note" id="host-actions-note">{{icon "info"}}<span>Deploys to {{.HostName}} through its agent. {{if .HostActionsUnknown}}The host could not be asked what it offers, so only Plan is shown. {{end}}Start and restart on a host come later; stop and down are offered when the host lists them, and each is reviewed before it is sent.</span></p>
   {{else}}
   <div class="ui-actions" role="group" aria-label="Stack actions">
+    {{if .LocalDeploy}}
+    <button id="host-plan-button" class="ui-button ui-button-primary" data-stack-action data-palette-action="Plan" data-key="p" aria-keyshortcuts="p" title="Plan: review what a deploy would change on this machine before anything is sent (p)"
+      hx-post="/web/stacks/{{$name}}/host/plan" hx-target="#plan-result" hx-swap="innerHTML" hx-sync="this:drop" hx-request='{"timeout":600000}' hx-disabled-elt="this"{{if .BrokerProtected}} disabled aria-describedby="deploy-disabled-reason"{{else if .EngineAlignment.Blocked}} disabled aria-describedby="engine-disabled-reason"{{end}}>{{icon "file-diff"}}<span>Plan</span>{{template "ui/kbd-hint" "p"}}</button>
+    {{else}}
     <button class="ui-button ui-button-primary" data-stack-action id="deploy-button" data-palette-action="Deploy" title="{{if $deployReason}}{{$deployReason}}{{else}}Deploy this stack{{end}}"
       onclick="runAction('up', '{{$name}}')"
       {{if $deployReason}}disabled aria-describedby="deploy-disabled-reason"{{end}}>{{icon "play"}}<span>Deploy</span></button>
@@ -68,17 +72,22 @@
       hx-sync="this:replace"
       hx-request='{"timeout":30000}'
       {{if .BrokerProtected}}{{else if .EngineAlignment.Blocked}}disabled aria-describedby="plan-disabled-reason"{{end}}>{{icon "file-diff"}}<span>Plan</span>{{template "ui/kbd-hint" "p"}}</button>
+    {{end}}
     <span class="ui-actions-gap" aria-hidden="true"></span>
     <button class="ui-button ui-button-ghost" data-stack-action title="{{if .BrokerProtected}}{{$deployReason}}{{else if .EngineAlignment.Blocked}}{{$engineReason}}{{else}}Start stopped containers{{end}}"
       onclick="runAction('start', '{{$name}}')"
       {{if .BrokerProtected}}disabled aria-describedby="deploy-disabled-reason"{{else if .EngineAlignment.Blocked}}disabled aria-describedby="engine-disabled-reason"{{end}}>{{icon "play"}}<span>Start</span></button>
-    <button class="ui-button ui-button-ghost" data-stack-action title="{{if .BrokerProtected}}{{$deployReason}}{{else}}Stop containers{{end}}"
-      onclick="runAction('stop', '{{$name}}')"{{if .BrokerProtected}} disabled aria-describedby="deploy-disabled-reason"{{end}}>{{icon "pause"}}<span>Stop</span></button>
+    {{if .LocalDeploy}}{{if .HostCanStop}}<button id="host-stop-button" class="ui-button ui-button-ghost" data-stack-action data-host-plan-button data-palette-action="Stop" title="Plan a stop on this machine and review it before anything is sent"
+      hx-post="/web/stacks/{{$name}}/host/plan" hx-vals='{"action":"stop"}' hx-target="#plan-result" hx-swap="innerHTML" hx-sync="this:drop" hx-request='{"timeout":600000}' hx-disabled-elt="this"{{if $.BrokerProtected}} disabled aria-describedby="deploy-disabled-reason"{{end}}>{{icon "pause"}}<span>Stop</span></button>{{end}}
+    {{else}}<button class="ui-button ui-button-ghost" data-stack-action title="{{if .BrokerProtected}}{{$deployReason}}{{else}}Stop containers{{end}}"
+      onclick="runAction('stop', '{{$name}}')"{{if .BrokerProtected}} disabled aria-describedby="deploy-disabled-reason"{{end}}>{{icon "pause"}}<span>Stop</span></button>{{end}}
     <button class="ui-button ui-button-ghost" data-stack-action title="{{if .BrokerProtected}}{{$deployReason}}{{else if .EngineAlignment.Blocked}}{{$engineReason}}{{else}}Restart containers{{end}}"
       onclick="runAction('restart', '{{$name}}')"
       {{if .BrokerProtected}}disabled aria-describedby="deploy-disabled-reason"{{else if .EngineAlignment.Blocked}}disabled aria-describedby="engine-disabled-reason"{{end}}>{{icon "rotate-ccw"}}<span>Restart</span></button>
-    <button class="ui-button ui-button-ghost" data-stack-action title="{{if .BrokerProtected}}{{$deployReason}}{{else}}Stop containers and remove them{{end}}"
-      onclick="confirmAction('Run down', 'Stop and remove containers for {{$name}}? Dill leaves existing stack networks in place and may report an error.', () => runAction('down', '{{$name}}'))"{{if .BrokerProtected}} disabled aria-describedby="deploy-disabled-reason"{{end}}>{{icon "square"}}<span>Down</span></button>
+    {{if .LocalDeploy}}{{if .HostCanDown}}<button id="host-down-button" class="ui-button ui-button-ghost" data-stack-action data-host-plan-button data-palette-action="Down" title="Plan removing this stack's containers on this machine and review it before anything is sent"
+      hx-post="/web/stacks/{{$name}}/host/plan" hx-vals='{"action":"down"}' hx-target="#plan-result" hx-swap="innerHTML" hx-sync="this:drop" hx-request='{"timeout":600000}' hx-disabled-elt="this"{{if $.BrokerProtected}} disabled aria-describedby="deploy-disabled-reason"{{end}}>{{icon "square"}}<span>Down</span></button>{{end}}
+    {{else}}<button class="ui-button ui-button-ghost" data-stack-action title="{{if .BrokerProtected}}{{$deployReason}}{{else}}Stop containers and remove them{{end}}"
+      onclick="confirmAction('Run down', 'Stop and remove containers for {{$name}}? Dill leaves existing stack networks in place and may report an error.', () => runAction('down', '{{$name}}'))"{{if .BrokerProtected}} disabled aria-describedby="deploy-disabled-reason"{{end}}>{{icon "square"}}<span>Down</span></button>{{end}}
     <button type="button" class="ui-button ui-button-ghost" data-stack-action data-open-history title="Review and restore a retained source revision. Source only; nothing is deployed.">{{icon "history"}}<span>Restore</span></button>
     <span class="ui-grow"></span>
     <div class="ui-actions-danger">
@@ -91,8 +100,9 @@
     </div>
   </div>
   {{end}}
+  {{if .LocalDeploy}}<p class="ui-action-note" id="host-actions-note">{{icon "info"}}<span>Deploys through Brine's own agent. Plan, stop and down are reviewed before anything is sent{{if .HostActionsUnknown}}; the agent could not be asked what it offers, so only Plan is shown{{end}}. Start, restart, teardown and delete run as before.</span></p>{{end}}
   {{if .BrokerProtected}}<span id="delete-disabled-reason" class="sr-only">Delete is unavailable: Migrate or remove it from the Variables tab.</span>{{end}}
-  {{if $deployReason}}<p id="deploy-disabled-reason" class="ui-action-note">{{icon "info"}}<span>{{if .BrokerProtected}}Deploy, Start, Stop, Restart, Down, Teardown and Delete are unavailable: {{$deployReason}}.{{else}}Deploy unavailable: {{$deployReason}}.{{end}}</span></p>{{end}}
+  {{if and $deployReason (or (not .LocalDeploy) .BrokerProtected)}}<p id="deploy-disabled-reason" class="ui-action-note">{{icon "info"}}<span>{{if .BrokerProtected}}{{if .LocalDeploy}}Plan{{else}}Deploy{{end}}, Start, Stop, Restart, Down, Teardown and Delete are unavailable: {{$deployReason}}.{{else}}Deploy unavailable: {{$deployReason}}.{{end}}</span></p>{{end}}
   {{if and .EngineAlignment.Blocked (not .BrokerProtected)}}<span id="plan-disabled-reason" class="sr-only">Plan is unavailable: update config.engine before planning.</span>{{end}}
   {{if .EngineAlignment.Blocked}}<span id="engine-disabled-reason" class="sr-only">Unavailable: update config.engine to match {{if .EngineAlignment.Host}}the host's engine{{else}}the runtime engine{{end}} first.</span>{{end}}
   <p id="stack-delete-result" role="status"></p>
@@ -347,7 +357,7 @@
   </section>
 
   <section id="panel-History" role="tabpanel" aria-labelledby="tab-History" tabindex="0" class="stack-section" hidden>
-    {{if .Stack.Host}}
+    {{if or .Stack.Host .LocalDeploy}}
     <div id="stack-host-history" hx-get="/web/stacks/{{$name}}/host/history" hx-trigger="load, load-history from:#stack-history-content" hx-swap="innerHTML" hx-sync="this:drop" hx-history="false" hx-request='{"timeout":20000}'>
       <div class="stack-loading" role="status">Loading host deploys…</div>
     </div>
@@ -429,7 +439,7 @@
 
 <script src="/static/live-updates.js" defer></script>
 <script src="/static/stack-workspace.js" defer></script>
-{{if .Stack.Host}}<script src="/static/host-deploy.js" defer></script>{{end}}
+{{if or .Stack.Host .LocalDeploy}}<script src="/static/host-deploy.js" defer></script>{{end}}
 <script src="/static/stack-containers-view.js" defer></script>
 <script>
 function reportGitSettingsUnconfirmed() {
