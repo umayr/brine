@@ -259,3 +259,50 @@ func TestHasChangesCanExecuteConfiguredFsmonitor(t *testing.T) {
 		t.Fatalf("configured fsmonitor did not execute: %v", err)
 	}
 }
+
+// Only what Git tracks under the folder is listed, relative to it: not an
+// untracked file, not data a container wrote there, not a submodule, and not
+// a file of another folder.
+func TestTrackedFilesListsOnlyTheFoldersSource(t *testing.T) {
+	t.Setenv("GIT_CONFIG_NOSYSTEM", "1")
+	t.Setenv("GIT_CONFIG_GLOBAL", os.DevNull)
+	dir := repo(t)
+	for name, body := range map[string]string{"apps/db/main.pkl": "x", "apps/db/conf/db.env": "A=1", "apps/web/main.pkl": "x", "apps/db/name with space.pkl": "x"} {
+		p := filepath.Join(dir, filepath.FromSlash(name))
+		if err := os.MkdirAll(filepath.Dir(p), 0o700); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(p, []byte(body), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	gitCmd(t, dir, "add", "apps")
+	head := strings.TrimSpace(gitCmd(t, dir, "rev-parse", "HEAD"))
+	gitCmd(t, dir, "update-index", "--add", "--cacheinfo", "160000,"+head+",apps/db/vendor")
+	gitCmd(t, dir, "commit", "-m", "apps")
+	if err := os.MkdirAll(filepath.Join(dir, "apps", "db", "data"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "apps", "db", "data", "rows"), []byte("ROWS"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "apps", "db", "new.pkl"), []byte("x"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	r := New()
+	got, err := r.TrackedFiles(context.Background(), dir, "apps/db")
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := "conf/db.env|main.pkl|name with space.pkl"
+	if strings.Join(got, "|") != want {
+		t.Fatalf("tracked = %q, want %s", got, want)
+	}
+	all, err := r.TrackedFiles(context.Background(), dir, "")
+	if err != nil || len(all) != 5 || all[0] != "apps/db/conf/db.env" || all[4] != "file" {
+		t.Fatalf("whole checkout: %q %v", all, err)
+	}
+	if _, err := r.TrackedFiles(context.Background(), t.TempDir(), ""); err == nil {
+		t.Fatal("a folder without Git metadata was listed")
+	}
+}
