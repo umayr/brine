@@ -152,6 +152,9 @@ func (h *Host) observeStart(ctx context.Context, ev *evaluated, engine orchestra
 	switch {
 	case errors.Is(err, orchestrator.ErrPrivilegeDenied):
 		return nil, &Error{Reason: ReasonPrivilegeRequired, Detail: "start and restart do not run privileged services"}
+	case errors.As(err, new(*orchestrator.ReadError)):
+		// The engine did not answer a read: that is not a refusal.
+		return fail(err)
 	case err != nil:
 		// As the dill command, which gives this one answer for every reason.
 		return nil, &Error{Reason: ReasonBrokerManaged}

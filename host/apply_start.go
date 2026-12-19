@@ -5,6 +5,7 @@ import (
 	"errors"
 	"time"
 
+	"github.com/umayr/dill/internal/config"
 	"github.com/umayr/dill/internal/dag"
 )
 
@@ -51,6 +52,7 @@ func (a *applyRun) runStart(ctx context.Context) (Result, error) {
 	if a.files, err = h.secretFiles(ctx, ev); err != nil {
 		return a.finish(ctx, err)
 	}
+	ctx = config.WithSecretFiles(ctx, a.files)
 
 	ctx, a.stop = context.WithCancel(ctx)
 	defer a.stop()
