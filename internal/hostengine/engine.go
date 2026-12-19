@@ -35,6 +35,7 @@ type Engine struct {
 var (
 	_ engine.Engine                  = (*Engine)(nil)
 	_ engine.ContainerMetricsReader  = (*Engine)(nil)
+	_ engine.RegistryCredentialPuller = (*Engine)(nil)
 	_ engine.ResourceInventoryReader = (*Engine)(nil)
 	_ engine.RestartCountReader      = (*Engine)(nil)
 )
@@ -215,12 +216,26 @@ func (e *Engine) ContainerLogs(ctx context.Context, ref string, follow bool, tai
 }
 
 func (e *Engine) PullImage(ctx context.Context, ref string) (io.ReadCloser, error) {
+	return e.pull(ctx, &agentapi.PullImageRequest{Reference: ref})
+}
+
+// PullImageWithRegistryCredentials pulls with credentials for this pull only.
+// They go in this one request and are not kept. The same check the agent makes
+// runs first, so credentials for another registry never leave Brine.
+func (e *Engine) PullImageWithRegistryCredentials(ctx context.Context, ref string, c engine.RegistryPullCredentials) (io.ReadCloser, error) {
+	if !engine.ValidRegistryPull(ref, c) {
+		return nil, fmt.Errorf("%w: the credentials are not for this image's registry", cerrdefs.ErrInvalidArgument)
+	}
+	return e.pull(ctx, &agentapi.PullImageRequest{Reference: ref, Credentials: &agentapi.RegistryCredentials{Registry: c.Registry, Username: c.Username, Password: c.Password}})
+}
+
+func (e *Engine) pull(ctx context.Context, request *agentapi.PullImageRequest) (io.ReadCloser, error) {
 	client, err := e.client()
 	if err != nil {
 		return nil, err
 	}
 	ctx, cancel := context.WithCancel(ctx)
-	stream, err := client.PullImage(ctx, &agentapi.PullImageRequest{Reference: ref})
+	stream, err := client.PullImage(ctx, request)
 	if err == nil {
 		err = opened(stream)
 	}
