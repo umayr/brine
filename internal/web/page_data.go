@@ -104,8 +104,10 @@ type stackDetailData struct {
 	// LocalDeploy when that is Brine's own agent on this machine.
 	HostDeploy, LocalDeploy bool
 	// GitAutoDeploys is set when Git auto-deploy runs for the stack: it is on and
-	// the stack deploys through an agent.
+	// the stack deploys through an agent. GitAutoStatus is its last pass, nil
+	// before the first one since Brine started.
 	GitAutoDeploys bool
+	GitAutoStatus  *GitAutoDeployStatus
 }
 
 type targetChoice struct {

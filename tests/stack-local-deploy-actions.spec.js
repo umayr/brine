@@ -62,3 +62,18 @@ test('with local deploys on, Git push runs and lets the stack actions go', async
   expect(posts).toBe(1);
   expect(errors).toEqual([]);
 });
+
+test('at 390 px, the last auto-deploy keeps a compact badge beside its commit', async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto(new URL('/stacks/auto', base).href);
+  const last = page.locator('#git-auto-deploy-last');
+  await expect(last).toContainText('Refused');
+  await expect(last).toContainText('96ef05b');
+  await expect(last).toContainText('plan_refused');
+  const row = await last.locator('.git-auto-last').boundingBox();
+  const badge = await last.locator('.ui-badge').boundingBox();
+  expect(badge.width).toBeLessThan(row.width / 2);
+  const commit = await last.getByText('96ef05b').boundingBox();
+  expect(Math.abs(commit.y - badge.y)).toBeLessThan(badge.height);
+  await last.screenshot({ path: test.info().outputPath('last-auto-deploy-390.png') });
+});

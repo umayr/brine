@@ -411,6 +411,13 @@ nothing is pulled or deployed.
   interval. The log says why once, in a fixed word (`take_over_needs_review`,
   `source_unavailable`, `git_pull_failed` and so on), until the commit or the
   reason changes.
+- The stack's page shows the last pass under **Git source → Last auto-deploy**:
+  Succeeded, Failed, Refused (nothing was sent) or Unknown, with the commit, the
+  reason word and when. The stack list's badge says **auto-deploy refused**,
+  **failed** or **unknown** until a pass succeeds. Brine keeps this in memory,
+  since a refusal leaves no request behind; after a restart it says "None since
+  Brine started" until the first pass, which reads an earlier deploy of the same
+  commit from its request.
 - A pull blocked by an uncommitted edit, or one that would replace an untracked
   file, deploys nothing; the stack's Git status shows the pull's error.
 - Each deploy is a request on the stack, with `git: <commit>` as who asked. It

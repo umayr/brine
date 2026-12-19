@@ -959,6 +959,7 @@ func (h *Handler) addHostTarget(ctx context.Context, d *stackDetailData, stack *
 	}
 	d.HostDeploy, d.LocalDeploy = true, id == hostdeploy.LocalHost
 	d.GitAutoDeploys = h.GitAutoDeploys(stack)
+	d.GitAutoStatus = h.gitAutoStatusFor(stack)
 	d.HostName = h.hostName(id)
 	// Only what the host lists is offered. If it cannot be asked, nothing beyond
 	// Plan is offered and the page says why.

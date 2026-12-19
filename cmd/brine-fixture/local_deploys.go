@@ -5,6 +5,7 @@ import (
 	"log"
 	"os"
 	"path/filepath"
+	"time"
 
 	"github.com/umayr/brine/internal/agentapi"
 	"github.com/umayr/brine/internal/agentlink"
@@ -17,6 +18,10 @@ import (
 // localDeployGitStack is the Git stack the local-deploys fixture adds, so that
 // the page's Git push control can be exercised.
 const localDeployGitStack = "repo"
+
+// localAutoDeployStack is a Git stack with auto-deploy on, whose last pass was
+// refused. Nothing polls here: the status is noted once.
+const localAutoDeployStack = "auto"
 
 // fixtureLocalDir reaches the synthetic agent as this machine.
 type fixtureLocalDir struct{ local *agentlink.Local }
@@ -33,20 +38,24 @@ func (d fixtureLocalDir) Client(id string) (agentapi.HostServiceClient, error) {
 // pages render as they do with local deploys on. The agent describes itself and
 // answers nothing else: nothing is planned, sent or run on an engine.
 func enableFixtureLocalDeploys(h *web.Handler, st *store.FSStore, dir string) (func(), error) {
-	repo, err := st.RepoDir(localDeployGitStack)
-	if err != nil {
-		return nil, err
+	for _, name := range []string{localDeployGitStack, localAutoDeployStack} {
+		repo, err := st.RepoDir(name)
+		if err != nil {
+			return nil, err
+		}
+		if err = os.MkdirAll(repo, 0o700); err != nil {
+			return nil, err
+		}
+		pkl := "amends \"package://pkg.ushd.ca/dill@0.23.0#/dill.pkl\"\n\nconfig {\n  name = \"" + name + "\"\n  engine = \"docker\"\n}\n"
+		if err = os.WriteFile(filepath.Join(repo, "compose.pkl"), []byte(pkl), 0o600); err != nil {
+			return nil, err
+		}
+		src := &store.GitSource{URL: "https://example.invalid/fixture/" + name + ".git", Branch: "main", AutoDeploy: name == localAutoDeployStack}
+		if _, err = st.CreateFromGit(name, src, "compose.pkl"); err != nil {
+			return nil, err
+		}
 	}
-	if err = os.MkdirAll(repo, 0o700); err != nil {
-		return nil, err
-	}
-	pkl := "amends \"package://pkg.ushd.ca/dill@0.23.0#/dill.pkl\"\n\nconfig {\n  name = \"repo\"\n  engine = \"docker\"\n}\n"
-	if err = os.WriteFile(filepath.Join(repo, "compose.pkl"), []byte(pkl), 0o600); err != nil {
-		return nil, err
-	}
-	if _, err = st.CreateFromGit(localDeployGitStack, &store.GitSource{URL: "https://example.invalid/fixture/repo.git", Branch: "main"}, "compose.pkl"); err != nil {
-		return nil, err
-	}
+	h.NoteGitAutoDeploy(localAutoDeployStack, web.GitAutoDeployStatus{Commit: "96ef05b", State: "refused", Reason: "plan_refused", At: time.Now().Add(-2 * time.Minute)})
 	service := &hosttest.Service{Description: &agentapi.DescribeResponse{Engine: &agentapi.EngineInfo{Id: "docker:fixture"}}}
 	local, err := agentlink.ServeLocal(service, func() agentapi.Access { return agentapi.Access_ACCESS_DEPLOY }, log.Printf)
 	if err != nil {

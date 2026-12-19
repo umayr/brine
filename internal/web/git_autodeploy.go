@@ -34,9 +34,86 @@ type GitAutoDeployResult struct {
 	// Commit is the checkout's revision after the pull.
 	Commit string
 	// AlreadySent means a deploy of Commit was already sent to the stack's host,
-	// by a person or by an earlier pass, so nothing was planned.
+	// by a person or by an earlier pass, so nothing was planned. Sent is that
+	// deploy's record.
 	AlreadySent bool
+	Sent        *hostdeploy.Record
 	Deploy      hostdeploy.AutomateResult
+}
+
+// GitAutoDeployStatus is what the last Git auto-deploy pass of a stack came to.
+// It is kept in memory, not derived from the records: a refusal sends nothing
+// and leaves no record. The first pass after Brine starts fills it again, from
+// the deploy's record when the commit was already sent.
+type GitAutoDeployStatus struct {
+	// Commit is the checkout's revision; empty when the pull failed.
+	Commit string
+	// State is succeeded, failed, refused (nothing was sent) or unknown (sent,
+	// with no final outcome).
+	State string
+	// Reason is a fixed word: why it was refused, or Dill's reason for a
+	// failure.
+	Reason string
+	At     time.Time
+}
+
+// Label and Tone are the state in the pages' words.
+func (s GitAutoDeployStatus) Label() string {
+	switch s.State {
+	case "succeeded":
+		return "Succeeded"
+	case "failed":
+		return "Failed"
+	case "refused":
+		return "Refused"
+	}
+	return "Unknown"
+}
+
+func (s GitAutoDeployStatus) Tone() string {
+	switch s.State {
+	case "succeeded":
+		return "ok"
+	case "failed":
+		return "err"
+	case "refused":
+		return "warn"
+	}
+	return "unknown"
+}
+
+// NoteGitAutoDeploy keeps the last pass of a stack; an empty State forgets it.
+func (h *Handler) NoteGitAutoDeploy(name string, s GitAutoDeployStatus) {
+	h.gitAutoMu.Lock()
+	defer h.gitAutoMu.Unlock()
+	if s.State == "" {
+		delete(h.gitAuto, name)
+		return
+	}
+	if h.gitAuto == nil {
+		h.gitAuto = map[string]GitAutoDeployStatus{}
+	}
+	h.gitAuto[name] = s
+}
+
+// GitAutoDeployStatusOf is the last pass noted for a stack.
+func (h *Handler) GitAutoDeployStatusOf(name string) (GitAutoDeployStatus, bool) {
+	h.gitAutoMu.Lock()
+	defer h.gitAutoMu.Unlock()
+	s, ok := h.gitAuto[name]
+	return s, ok
+}
+
+// gitAutoStatusFor is what the stack's pages show: the last pass while Git
+// auto-deploy runs for the stack, else nothing.
+func (h *Handler) gitAutoStatusFor(stack *store.Stack) *GitAutoDeployStatus {
+	if !h.GitAutoDeploys(stack) {
+		return nil
+	}
+	if s, ok := h.GitAutoDeployStatusOf(stack.Name); ok {
+		return &s
+	}
+	return nil
 }
 
 // GitAutoDeploys reports whether a stack takes part in Git auto-deploy: a Git
@@ -95,7 +172,8 @@ func (h *Handler) AutoDeployGit(ctx context.Context, name string) (GitAutoDeploy
 	if out.Commit == "" {
 		return out, ErrGitRevision
 	}
-	if out.AlreadySent, err = h.gitCommitSent(name, host, out.Commit); err != nil || out.AlreadySent {
+	if out.Sent, err = h.gitCommitSent(name, host, out.Commit); err != nil || out.Sent != nil {
+		out.AlreadySent = out.Sent != nil
 		return out, err
 	}
 	// before runs once the plan is made and before anything is applied.
@@ -106,20 +184,20 @@ func (h *Handler) AutoDeployGit(ctx context.Context, name string) (GitAutoDeploy
 	return out, err
 }
 
-// gitCommitSent says whether a deploy of commit was sent to host for the stack.
-// One that failed counts too, so a commit is sent once: the next deploy waits for
-// a new commit or a person.
-func (h *Handler) gitCommitSent(name, host, commit string) (bool, error) {
+// gitCommitSent is the newest deploy of commit sent to host for the stack, or
+// nil. One that failed counts too, so a commit is sent once: the next deploy
+// waits for a new commit or a person.
+func (h *Handler) gitCommitSent(name, host, commit string) (*hostdeploy.Record, error) {
 	records, err := h.hostDeploy.Store.List(name)
 	if err != nil {
-		return false, fmt.Errorf("%w: %v", hostdeploy.ErrUnreadable, err)
+		return nil, fmt.Errorf("%w: %v", hostdeploy.ErrUnreadable, err)
 	}
-	for _, r := range records {
+	for _, r := range records { // newest first
 		if r.Host == host && r.ActionName() == hostdeploy.ActionUp && r.Revision == commit && r.SentAt != nil {
-			return true, nil
+			return r, nil
 		}
 	}
-	return false, nil
+	return nil, nil
 }
 
 // lockStack takes the stack's local lock, as the pages' pull does, where this
