@@ -56,8 +56,9 @@ func TestHostAttemptsInLedgerTerms(t *testing.T) {
 		ws("up", "running", time.Minute, ""),
 		ws("up", "succeeded", time.Hour, ""),
 		hostRecord("local", "up", "succeeded", "git", "abc1234", time.Hour, ""),
-		ws("up", "failed", time.Hour, `{"outcome":"failed","resources":[{"verb":"create","state":"not_attempted"},{"verb":"pull","state":"failed"}]}`),
-		ws("up", "failed", time.Hour, `{"outcome":"failed","resources":[{"verb":"create","state":"done"},{"verb":"create","state":"failed"}]}`),
+		ws("up", "failed", time.Hour, `{"outcome":"failed","resources":[{"verb":"create","state":"not_attempted"},{"verb":"network","state":"kept"}]}`),
+		ws("up", "failed", time.Hour, `{"outcome":"failed","resources":[{"verb":"create","state":"done"},{"verb":"create","state":"not_attempted"}]}`),
+		ws("up", "failed", time.Hour, `{"outcome":"failed","resources":[{"verb":"recreate","state":"failed"}]}`),
 		ws("up", "cancelled", time.Hour, `{"outcome":"cancelled","resources":[{"verb":"create","state":"unknown"}]}`),
 		ws("up", "failed", time.Hour, ""),
 		ws("up", "unknown", time.Hour, ""),
@@ -77,6 +78,7 @@ func TestHostAttemptsInLedgerTerms(t *testing.T) {
 		{"deploy", localattempts.ReturnedOK, "", ""},
 		{"deploy", localattempts.ReturnedError, revID(2), "none"},
 		{"deploy", localattempts.ReturnedError, revID(2), "partial"},
+		{"deploy", localattempts.ReturnedError, revID(2), "partial"}, // a failed resource may have changed the engine
 		{"deploy", localattempts.Unknown, revID(2), "unknown"},
 		{"deploy", localattempts.Unknown, revID(2), "unknown"},
 		{"deploy", localattempts.Unknown, revID(2), ""},
@@ -115,7 +117,7 @@ func hostDeployedHandler(t *testing.T, src *fakeSource, ledger localattempts.Rea
 }
 
 func TestDeployedRevisionReadsTheLedgerAndDeployRecords(t *testing.T) {
-	local := &store.Stack{Name: "demo", CreatedAt: time.Now()}
+	local := &store.Stack{Name: "demo", CreatedAt: time.Now().Add(-24 * time.Hour)}
 	ok := func(n int, ago time.Duration) localattempts.Record {
 		return attempt("deploy", localattempts.ReturnedOK, revID(n), ago)
 	}
@@ -139,7 +141,8 @@ func TestDeployedRevisionReadsTheLedgerAndDeployRecords(t *testing.T) {
 		{"an unknown runner deploy hides the agent's success", fakeLedger{records: []localattempts.Record{attempt("deploy", localattempts.Unknown, revID(3), time.Minute)}}, []*hostdeploy.Record{up("succeeded", 3, time.Hour)}, "unknown", "deployed revision unknown", ""},
 		{"a down through the agent", fakeLedger{records: []localattempts.Record{ok(3, 2*time.Hour)}}, []*hostdeploy.Record{hostRecord(hostdeploy.LocalHost, "down", "succeeded", "workspace", "", time.Hour, "")}, "removed", "not deployed (removed)", ""},
 		{"an agent deploy that kept no revision", fakeLedger{records: []localattempts.Record{ok(3, 2*time.Hour)}}, []*hostdeploy.Record{up("succeeded", 0, time.Hour)}, "unknown", "deployed revision unknown", ""},
-		{"a failed agent deploy that changed nothing", fakeLedger{records: []localattempts.Record{ok(2, 2*time.Hour)}}, []*hostdeploy.Record{hostRecord(hostdeploy.LocalHost, "up", "failed", "workspace", revID(3), time.Hour, `{"outcome":"failed","resources":[{"state":"failed"}]}`)}, "deployed", "deployed r2", revID(2)},
+		{"a failed agent deploy that changed nothing", fakeLedger{records: []localattempts.Record{ok(2, 2*time.Hour)}}, []*hostdeploy.Record{hostRecord(hostdeploy.LocalHost, "up", "failed", "workspace", revID(3), time.Hour, `{"outcome":"failed","resources":[{"state":"not_attempted"}]}`)}, "deployed", "deployed r2", revID(2)},
+		{"a failed agent deploy whose resource failed", fakeLedger{records: []localattempts.Record{ok(2, 2*time.Hour)}}, []*hostdeploy.Record{hostRecord(hostdeploy.LocalHost, "up", "failed", "workspace", revID(3), time.Hour, `{"outcome":"failed","resources":[{"verb":"recreate","state":"failed"}]}`)}, "unknown", "deployed revision unknown", ""},
 		{"agent records alone", fakeLedger{}, []*hostdeploy.Record{up("succeeded", 3, time.Hour)}, "deployed", "deployed r3", revID(3)},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
@@ -161,6 +164,14 @@ func TestDeployedRevisionReadsTheLedgerAndDeployRecords(t *testing.T) {
 			t.Fatalf("got %+v", got)
 		}
 	})
+	t.Run("records of an earlier stack of the same name", func(t *testing.T) {
+		h, _ := hostDeployedHandler(t, newFakeSource(3, false), fakeLedger{}, up("unknown", 3, time.Hour))
+		h.EnableLocalDeploys()
+		recreated := &store.Stack{Name: "demo", CreatedAt: time.Now()}
+		if got := h.deployedRevision(context.Background(), recreated); got.State != "never" {
+			t.Fatalf("got %+v", got)
+		}
+	})
 	t.Run("unreadable deploy records", func(t *testing.T) {
 		h, dir := hostDeployedHandler(t, newFakeSource(3, false), fakeLedger{records: []localattempts.Record{ok(2, 2*time.Hour)}}, up("succeeded", 3, time.Hour))
 		h.EnableLocalDeploys()
@@ -177,7 +188,7 @@ func TestDeployedRevisionReadsTheLedgerAndDeployRecords(t *testing.T) {
 // A workspace stack on a paired host has a deployed revision from that host's
 // records alone: the local ledger is not about it, and nor is another host.
 func TestDeployedRevisionOfAPairedStack(t *testing.T) {
-	paired := &store.Stack{Name: "demo", CreatedAt: time.Now(), Host: "h1"}
+	paired := &store.Stack{Name: "demo", CreatedAt: time.Now().Add(-24 * time.Hour), Host: "h1"}
 	ledger := fakeLedger{records: []localattempts.Record{attempt("deploy", localattempts.ReturnedOK, revID(1), time.Minute)}}
 	h, _ := hostDeployedHandler(t, newFakeSource(3, false), ledger,
 		hostRecord("h1", "up", "succeeded", "workspace", revID(2), time.Hour, ""),

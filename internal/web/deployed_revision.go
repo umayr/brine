@@ -89,7 +89,15 @@ func (h *Handler) deployedRevision(ctx context.Context, st *store.Stack) deploye
 			return deployedRevision{State: "unavailable", Show: true, Label: "deployed revision unavailable",
 				Note: "Deploy records could not be read. No deployed revision can be stated."}
 		}
-		records = append(records, hostAttempts(recs, host)...)
+		// Records outlive a deleted stack; one made before this stack was is
+		// another stack's, as the ledger's registration check says for it.
+		mine := recs[:0:0]
+		for _, rec := range recs {
+			if !rec.CreatedAt.Before(st.CreatedAt) {
+				mine = append(mine, rec)
+			}
+		}
+		records = append(records, hostAttempts(mine, host)...)
 		slices.SortStableFunc(records, func(a, b localattempts.Record) int { return b.StartedAt.Compare(a.StartedAt) })
 	}
 	d := localattempts.DeriveDeployed(records, time.Now().UTC(), h.pendingAfter())
@@ -191,8 +199,10 @@ func hostAttempts(recs []*hostdeploy.Record, host string) []localattempts.Record
 }
 
 // resultEffects reads what a request that did not succeed did to the engine
-// from Dill's per-resource states: none when nothing was done, partial when
-// something was, unknown when Dill cannot say or the result is unreadable.
+// from Dill's per-resource states. Only not_attempted and kept mean a resource
+// was left alone: a failed one may have changed the engine before it failed (a
+// recreate that removed the old container), so it counts as done. Unknown, a
+// state Dill adds later and an unreadable result are unknown.
 func resultEffects(raw json.RawMessage) string {
 	var res agentapi.DeployResult
 	if len(raw) == 0 || protojson.Unmarshal(raw, &res) != nil {
@@ -201,10 +211,11 @@ func resultEffects(raw json.RawMessage) string {
 	effects := "none"
 	for _, r := range res.GetResources() {
 		switch r.GetState() {
-		case "unknown":
-			return "unknown"
-		case "done":
+		case "not_attempted", "kept":
+		case "done", "failed":
 			effects = "partial"
+		default:
+			return "unknown"
 		}
 	}
 	return effects
