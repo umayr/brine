@@ -146,10 +146,11 @@ and run in the background, with the outcome in Activity.
   have open; your confirmation then fails as "The review changed" and sends
   nothing.
 - **Plan** asks the host for a plan and records the result in Activity. It
-  saves nothing, so a review you have open stays as it is, and it changes
-  nothing on the host.
+  saves nothing, so a review you have open stays as it is, and it changes no
+  container. Like a plan from the page, it uploads the project and writes the
+  stack's secret files to the host.
 - A run is refused, and says why in Activity and the log, when an earlier request
-  on the stack is still being sent or run (`stack_busy`), when one is unresolved
+  on the stack is still being driven by this Brine (`stack_busy`), when one is unresolved
   (an unknown outcome blocks until someone chooses **I inspected the host**),
   when the review was replaced by someone planning in between (`review_replaced`,
   nothing was sent), when the plan needs the take-over confirmation for a

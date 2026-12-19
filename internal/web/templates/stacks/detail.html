@@ -240,7 +240,8 @@
               </div>
               <div class="stack-form-wide stack-flow">
                 <label class="stack-check"><input type="checkbox" name="git_read_only" class="ui-checkbox ui-checkbox-warning ui-checkbox-sm" {{if .Stack.Git.ReadOnly}}checked{{end}} /><span class="ui-label-text">Read-only — disable editor and push</span></label>
-                <label class="stack-check"><input type="checkbox" name="git_auto_deploy" class="ui-checkbox ui-checkbox-accent ui-checkbox-sm" {{if .Stack.Git.AutoDeploy}}checked{{end}} /><span class="ui-label-text">Save local auto-deploy preference (paused; deploy manually)</span></label>
+                <label class="stack-check"><input type="checkbox" name="git_auto_deploy" class="ui-checkbox ui-checkbox-accent ui-checkbox-sm" {{if .Stack.Git.AutoDeploy}}checked{{end}}{{if .Stack.Host}} disabled aria-describedby="git-auto-deploy-host-reason"{{end}} /><span class="ui-label-text">Save local auto-deploy preference (paused; deploy manually)</span></label>
+                {{if .Stack.Host}}<p id="git-auto-deploy-host-reason" class="ui-action-note">{{icon "info"}}<span>Not available for a stack that deploys to {{.HostName}}. Git auto-deploy is paused; use a webhook or a schedule.</span></p>{{end}}
               </div>
               <div class="stack-form-wide"><button id="git-settings-save" type="submit" class="ui-button ui-button-sm ui-button-primary">Save settings</button></div>
               <div id="git-settings-result" class="stack-form-wide" role="status"></div>

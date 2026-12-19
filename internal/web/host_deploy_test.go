@@ -5,6 +5,8 @@ import (
 	"io"
 	"net/http/httptest"
 	"net/url"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 
@@ -13,6 +15,7 @@ import (
 	"github.com/umayr/brine/internal/agent"
 	"github.com/umayr/brine/internal/agentapi"
 	"github.com/umayr/brine/internal/engine"
+	gitpkg "github.com/umayr/brine/internal/git"
 	"github.com/umayr/brine/internal/hostdeploy"
 	"github.com/umayr/brine/internal/hosts"
 	"github.com/umayr/brine/internal/hosttest"
@@ -303,5 +306,29 @@ func TestHostApplyOfAReplacedReviewSaysSo(t *testing.T) {
 	w := r.post("/web/stacks/web/host/apply", url.Values{"request": {first}})
 	if w.Code != 409 || r.host.applies != 0 || !strings.Contains(w.Body.String(), "The review changed") {
 		t.Fatalf("%d applies=%d %s", w.Code, r.host.applies, w.Body.String())
+	}
+}
+
+// Git auto-deploy is paused, so a host stack's page offers it disabled, with why.
+func TestHostGitStackShowsAutoDeployDisabledWithItsReason(t *testing.T) {
+	r := newDeployRig(t)
+	r.handler.git = gitpkg.New()
+	repo, _ := r.store.RepoDir("g")
+	if err := os.MkdirAll(repo, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(repo, "compose.pkl"), []byte("x\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := r.store.CreateFromGit("g", &store.GitSource{URL: "https://example.invalid/r.git", Branch: "main"}, "compose.pkl"); err != nil {
+		t.Fatal(err)
+	}
+	if err := r.store.SetHost("g", "h1"); err != nil {
+		t.Fatal(err)
+	}
+	w := r.do("GET", "/stacks/g", r.session, nil)
+	body := w.Body.String()
+	if w.Code != 200 || !strings.Contains(body, `name="git_auto_deploy"`) || !strings.Contains(body, "disabled aria-describedby=\"git-auto-deploy-host-reason\"") || !strings.Contains(body, "Git auto-deploy is paused; use a webhook or a schedule.") {
+		t.Fatalf("%d %s", w.Code, body)
 	}
 }

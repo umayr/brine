@@ -8,6 +8,7 @@ import (
 	"path/filepath"
 	"strconv"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -30,9 +31,13 @@ func (upStream) CloseAndRecv() (*agentapi.UploadProjectResponse, error) {
 type applyStream struct {
 	grpc.ClientStream
 	msgs []*agentapi.ApplyResponse
+	gate chan struct{}
 }
 
 func (a *applyStream) Recv() (*agentapi.ApplyResponse, error) {
+	if a.gate != nil {
+		<-a.gate
+	}
 	if len(a.msgs) == 0 {
 		return nil, io.EOF
 	}
@@ -49,7 +54,12 @@ type syntheticHost struct {
 	outcome  string // what Apply reports; "" ends the stream with no answer
 	applies  int
 	plans    int
+	// gate, when set, holds Apply's answer until it is closed.
+	gate chan struct{}
+	mu   sync.Mutex
 }
+
+func (h *syntheticHost) appliesNow() int { h.mu.Lock(); defer h.mu.Unlock(); return h.applies }
 
 func (h *syntheticHost) Describe(context.Context, *agentapi.DescribeRequest, ...grpc.CallOption) (*agentapi.DescribeResponse, error) {
 	return &agentapi.DescribeResponse{Engine: &agentapi.EngineInfo{Id: "docker:one"}, Deploy: &agentapi.DeployInfo{Api: hostdeploy.DeployAPI, Actions: []string{"up"}}}, nil
@@ -71,12 +81,14 @@ func (h *syntheticHost) Plan(context.Context, *agentapi.PlanRequest, ...grpc.Cal
 	}}}}, nil
 }
 func (h *syntheticHost) Apply(context.Context, *agentapi.ApplyRequest, ...grpc.CallOption) (grpc.ServerStreamingClient[agentapi.ApplyResponse], error) {
+	h.mu.Lock()
 	h.applies++
+	h.mu.Unlock()
 	msgs := []*agentapi.ApplyResponse{{Part: &agentapi.ApplyResponse_Event{Event: &agentapi.DeployEvent{Seq: 1, Kind: "resource_started"}}}}
 	if h.outcome != "" {
 		msgs = append(msgs, &agentapi.ApplyResponse{Part: &agentapi.ApplyResponse_Result{Result: &agentapi.DeployResult{Outcome: h.outcome}}})
 	}
-	return &applyStream{msgs: msgs}, nil
+	return &applyStream{msgs: msgs, gate: h.gate}, nil
 }
 
 func (h *syntheticHost) Acknowledge(context.Context, *agentapi.AcknowledgeRequest, ...grpc.CallOption) (*agentapi.AcknowledgeResponse, error) {
@@ -250,10 +262,10 @@ func TestHostTriggerUnknownBlocksTheNextRun(t *testing.T) {
 }
 
 // A stack found on the host that Brine never deployed needs the operator's word.
-// A request that is still being sent is busy, not unresolved. A review that
+// A review that
 // someone replaced between the trigger's plan and its send was never sent.
 func TestHostTriggerBusyAndReplacedReviewsSendNothing(t *testing.T) {
-	s, d, host, tr := hostAutomationRig(t)
+	s, d, host, _ := hostAutomationRig(t)
 	hs := hostdeploy.NewStore(filepath.Join(s.cfg.DataDir, "host-deploys"))
 	svc := hostdeploy.New(syntheticDir{host}, hs, nil)
 	in := hostdeploy.PlanInput{Stack: "example", Host: "h1", Actor: "owner", Entrypoint: "compose.pkl",
@@ -267,25 +279,50 @@ func TestHostTriggerBusyAndReplacedReviewsSendNothing(t *testing.T) {
 	if !errors.Is(err, hostdeploy.ErrReviewReplaced) || out.Sent || host.applies != 0 {
 		t.Fatalf("replaced: sent=%v err=%v applies=%d", out.Sent, err, host.applies)
 	}
-	if hostRefusal(err) != "review_replaced" {
-		t.Fatalf("reason %q", hostRefusal(err))
+	if d.hostRefusal(err) != "review_replaced" {
+		t.Fatalf("reason %q", d.hostRefusal(err))
 	}
 	for _, r := range records(t, s) {
 		_ = hs.Delete(r)
 	}
 
-	// A request that is being sent.
-	plans := host.plans
+	// Errors nobody mapped do not blame the host.
+	if d.hostRefusal(errors.New("x")) != "deploy_refused" {
+		t.Fatal("unmapped error")
+	}
+}
+
+// A request left sending by a Brine that restarted is nobody's to wait for: it
+// refuses as unresolved. One this Brine is still driving is busy.
+func TestHostTriggerBusyOnlyWhileThisBrineDrivesTheRequest(t *testing.T) {
+	s, d, host, tr := hostAutomationRig(t)
+	hs := hostdeploy.NewStore(filepath.Join(s.cfg.DataDir, "host-deploys"))
 	id, _ := hostdeploy.NewRequestID()
 	if err := hs.Save(&hostdeploy.Record{Version: 1, RequestID: id, Stack: "example", Host: "h1", CreatedAt: time.Now().UTC(), State: hostdeploy.StateSending, Source: "workspace"}); err != nil {
 		t.Fatal(err)
 	}
-	if got := run(d, tr, "busy"); got.Status != "rejected" || got.Reason != "stack_busy" || host.applies != 0 || host.plans != plans {
-		t.Fatalf("busy: %+v applies=%d plans=%d", got, host.applies, host.plans)
+	if got := run(d, tr, "after-restart"); got.Status != "rejected" || got.Reason != "unresolved_request" || host.applies != 0 {
+		t.Fatalf("left by a restart: %+v applies=%d", got, host.applies)
 	}
-	// Errors nobody mapped do not blame the host.
-	if hostRefusal(errors.New("x")) != "deploy_refused" {
-		t.Fatal("unmapped error")
+}
+
+func TestHostTriggerBusyWhileThisBrineIsDrivingARequest(t *testing.T) {
+	_, d, host, tr := hostAutomationRig(t)
+	host.gate = make(chan struct{})
+	done := make(chan webhooks.TriggerResult, 1)
+	go func() { done <- run(d, tr, "first") }()
+	for deadline := time.Now().Add(5 * time.Second); host.appliesNow() == 0; time.Sleep(10 * time.Millisecond) {
+		if time.Now().After(deadline) {
+			t.Fatal("the first deploy never started")
+		}
+	}
+	got := run(d, tr, "second")
+	close(host.gate)
+	if got.Status != "rejected" || got.Reason != "stack_busy" {
+		t.Fatalf("while driving: %+v", got)
+	}
+	if first := <-done; first.Status != "completed" {
+		t.Fatalf("first: %+v", first)
 	}
 }
 

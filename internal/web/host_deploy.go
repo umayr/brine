@@ -567,6 +567,13 @@ func (h *Handler) hostHistory(w http.ResponseWriter, r *http.Request) {
 // HostDeployReady reports whether stacks can deploy to hosts at all.
 func (h *Handler) HostDeployReady() bool { return h.hostDeployOn() }
 
+// HostRunActive reports whether this process is still driving a host deploy
+// request. A request that is sending or running but is not driven here was left
+// by an earlier process and needs its status read.
+func (h *Handler) HostRunActive(stack, id string) bool {
+	return h.hostDeployOn() && h.hostDeploy.Follow(stack, id) != nil
+}
+
 // HostName returns the display name of a paired host.
 func (h *Handler) HostName(id string) string { return h.hostName(id) }
 

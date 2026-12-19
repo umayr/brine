@@ -148,14 +148,14 @@ func (d *webhookDispatcher) executeHost(ctx context.Context, t webhooks.Trigger,
 	}
 	if t.Action == "plan" {
 		if err != nil {
-			return refuse(hostRefusal(err))
+			return refuse(d.hostRefusal(err))
 		}
 		result.Status, result.Outcome, result.Reason = "completed", "success", ""
 		finish("operation.completed", "success", "none", "")
 		return result
 	}
 	if !out.Sent && err != nil {
-		return refuse(hostRefusal(err))
+		return refuse(d.hostRefusal(err))
 	}
 	kind, outcome, effects, reason := hostOutcome(out)
 	switch kind {
@@ -175,15 +175,16 @@ var errHostHistory = errors.New("operation history unavailable")
 
 // hostRefusal names why nothing was sent. Every reason is a fixed word: Dill's
 // own text and the host's details never go into the journal.
-func hostRefusal(err error) string {
+func (d *webhookDispatcher) hostRefusal(err error) string {
 	var blocked *hostdeploy.BlockedError
 	var refused *hostdeploy.Refused
 	var secret *secretfiles.Error
 	switch {
 	case errors.As(err, &blocked):
-		// A request that is still being sent or run is busy, as a local stack is
-		// when its lock is held. Only an unknown outcome needs someone to look.
-		if r := blocked.Record; r.State == hostdeploy.StateSending || r.Outcome == hostdeploy.OutcomeRunning || r.Outcome == "" {
+		// A request this process is still driving is busy, as a local stack is when
+		// its lock is held. One left by an earlier process, like an unknown
+		// outcome, needs someone to read its status.
+		if d.s.web != nil && d.s.web.HostRunActive(blocked.Record.Stack, blocked.Record.RequestID) {
 			return "stack_busy"
 		}
 		return "unresolved_request"
