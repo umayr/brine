@@ -6,10 +6,20 @@ const url = route => new URL(route, base).href;
 const palette = page => page.locator('#palette');
 const paletteInput = page => page.locator('#palette-input');
 
+// The shell binds its keys in a deferred module, and a navigation reports its URL as soon
+// as it commits, before that module has run. A key pressed in between is lost, so every
+// page is waited on for the shell's own ready mark, not for a delay.
+const shellReady = page => expect(page.locator('html')).toHaveAttribute('data-shell-ready', 'true');
+const landed = async (page, route) => {
+  await expect(page).toHaveURL(url(route));
+  await shellReady(page);
+};
+
 async function open(page, route, theme = 'dark') {
   await page.addInitScript(value => localStorage.setItem('theme', value), theme);
   await page.goto(url(route));
   await expect(page.locator('html')).toHaveAttribute('data-theme', theme);
+  await shellReady(page);
 }
 
 async function openPalette(page) {
@@ -31,7 +41,7 @@ test('Ctrl/Cmd+K toggles the palette, typing filters and Enter navigates', async
   await expect(palette(page).getByRole('option').first()).toContainText('media');
   await expect(palette(page).getByRole('option').first()).toHaveAttribute('aria-selected', 'true');
   await page.keyboard.press('Enter');
-  await expect(page).toHaveURL(url('/stacks/media'));
+  await landed(page, '/stacks/media');
   // Toggle closed with the same shortcut.
   await openPalette(page);
   await page.keyboard.press('ControlOrMeta+k');
@@ -68,7 +78,7 @@ test('page actions come from the DOM: only enabled data-palette-action elements'
   await paletteInput(page).fill('new stack');
   await expect(palette(page).getByRole('option')).toHaveCount(1);
   await page.keyboard.press('Enter');
-  await expect(page).toHaveURL(url('/stacks/new'));
+  await landed(page, '/stacks/new');
 
   await open(page, '/stacks/homepage');
   await page.evaluate(() => { document.getElementById('plan-button').disabled = true; });
@@ -88,18 +98,18 @@ test('g then s goes to Stacks and shows a chord hint', async ({ page }) => {
   await expect(page.locator('#chord-hint')).toBeVisible();
   await expect(page.locator('#chord-hint')).toContainText('stacks');
   await page.keyboard.press('s');
-  await expect(page).toHaveURL(url('/stacks'));
+  await landed(page, '/stacks');
   await page.keyboard.press('g');
   await page.keyboard.press('c');
-  await expect(page).toHaveURL(url('/containers'));
+  await landed(page, '/containers');
   await page.keyboard.press('g');
   await page.keyboard.press(',');
-  await expect(page).toHaveURL(url('/settings'));
+  await landed(page, '/settings');
   // Targets is always listed: the local engine is a target.
   await page.keyboard.press('g');
   await expect(page.locator('#chord-hint')).toContainText('targets');
   await page.keyboard.press('t');
-  await expect(page).toHaveURL(url('/targets'));
+  await landed(page, '/targets');
   await expect(page.locator('#chord-hint')).toBeHidden();
 });
 
@@ -119,10 +129,10 @@ test('j/k move the row selection and Enter opens the row', async ({ page }) => {
   await expect(rows.nth(1)).toHaveAttribute('aria-selected', 'true');
   const name = await rows.nth(1).getAttribute('data-href');
   await page.keyboard.press('Enter');
-  await expect(page).toHaveURL(url(name));
+  await landed(page, name);
   // Esc returns to the parent list declared by the page.
   await page.keyboard.press('Escape');
-  await expect(page).toHaveURL(url('/stacks'));
+  await landed(page, '/stacks');
 });
 
 test('selection survives a list refresh', async ({ page }) => {
@@ -146,7 +156,7 @@ test('/ focuses the filter and keys are ignored while typing', async ({ page }) 
   await expect(filter).toBeFocused();
   await page.keyboard.type('jk?g/s');
   await expect(filter).toHaveValue('jk?g/s');
-  await expect(page).toHaveURL(url('/containers'));
+  await landed(page, '/containers');
   await expect(page.locator('#keys-dialog')).toBeHidden();
   await expect(page.locator('[data-row][aria-selected="true"]')).toHaveCount(0);
   await expect(page.locator('#chord-hint')).toBeHidden();
@@ -207,7 +217,7 @@ test('settings pages share a side navigation that includes Variables', async ({ 
   await expect(nav.getByRole('link')).toHaveText(['Appearance', 'Live Updates', 'General', 'Secrets', 'Source History', 'Webhooks', 'Audit log', 'Backup', 'Variables']);
   await expect(nav.getByRole('link', { name: 'Appearance', exact: true })).toHaveAttribute('aria-current', 'page');
   await nav.getByRole('link', { name: 'Variables', exact: true }).click();
-  await expect(page).toHaveURL(url('/variables'));
+  await landed(page, '/variables');
   await expect(page.getByRole('heading', { name: 'Variables', exact: true })).toBeVisible();
   await expect(page.getByRole('navigation', { name: 'Settings sections' }).getByRole('link', { name: 'Variables', exact: true })).toHaveAttribute('aria-current', 'page');
   await expect(page.getByRole('navigation', { name: 'More navigation' })).toHaveCount(0);
@@ -239,7 +249,7 @@ for (const theme of ['dark', 'light']) {
     expect(panel.x + panel.width).toBeLessThanOrEqual(390);
     await paletteInput(page).fill('observ');
     await page.keyboard.press('Enter');
-    await expect(page).toHaveURL(url('/stacks/observability'));
+    await landed(page, '/stacks/observability');
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
   });
 
