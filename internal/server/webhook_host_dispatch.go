@@ -93,7 +93,36 @@ func (d *webhookDispatcher) validateHost(ctx context.Context, t webhooks.Trigger
 	if err != nil {
 		return err
 	}
-	return d.hostAdmits(st, t.Action, manual)
+	if err := d.hostAdmits(st, t.Action, manual); err != nil {
+		return err
+	}
+	if d.localAgentTrigger(t) {
+		return d.localAdmits(ctx, st, t.Action)
+	}
+	return nil
+}
+
+// localAdmits applies to a trigger for a stack on this machine the gates the
+// dill program applied: the retired strict-secret record and unknown or
+// secret-enabled container history, and the record's source protection. A stop
+// uses no project, so neither applies to it, as on the stack page.
+func (d *webhookDispatcher) localAdmits(ctx context.Context, st *store.Stack, action string) error {
+	if action == "stop" {
+		return nil
+	}
+	if err := d.s.localGate(ctx, st.Name); err != nil {
+		log.Printf("webhooks: %s on stack %q refused by the legacy secret gate: %v", action, st.Name, err)
+		return webhooks.ErrUnsupported
+	}
+	runner := d.s.agent.Dill()
+	if runner.CheckSourceProtection != nil {
+		if runner.CheckSourceProtection(st.Name) != nil {
+			return webhooks.ErrUnsupported
+		}
+	} else if st.SourceHistory != nil {
+		return webhooks.ErrUnsupported
+	}
+	return nil
 }
 
 // hostAdmits is validateHost's check of one stack, without calling the host.
@@ -399,5 +428,8 @@ func (d *webhookDispatcher) validateLocalAgent(ctx context.Context, t webhooks.T
 	if err != nil {
 		return err
 	}
-	return d.hostAdmits(st, t.Action, manual)
+	if err := d.hostAdmits(st, t.Action, manual); err != nil {
+		return err
+	}
+	return d.localAdmits(ctx, st, t.Action)
 }

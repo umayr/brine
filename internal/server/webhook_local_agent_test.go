@@ -7,6 +7,7 @@ import (
 	"testing"
 
 	"github.com/umayr/brine/internal/agentapi"
+	"github.com/umayr/brine/internal/dill"
 	"github.com/umayr/brine/internal/hostdeploy"
 	"github.com/umayr/brine/internal/webhooks"
 )
@@ -190,5 +191,44 @@ func TestLocalTriggerThroughTheAgentNeverTakesOver(t *testing.T) {
 	host.existing = []*agentapi.Container{{Stack: "example"}}
 	if got := run(d, tr, "three"); got.Reason == "take_over_needs_review" || got.Status != "completed" || host.applies != 1 {
 		t.Fatalf("an existing local stack: %+v applies=%d", got, host.applies)
+	}
+}
+
+// A trigger for a stack on this machine is refused, when it is saved and when
+// it runs, where the dill program's legacy secret gate or the record's source
+// protection refuses; a stop uses no project, so it is not.
+func TestLocalTriggerThroughTheAgentKeepsTheLegacyGates(t *testing.T) {
+	s, st, runner, _ := dispatcherServer(t)
+	d := s.webhookDispatcher.(*webhookDispatcher)
+	host := &syntheticHost{outcome: "succeeded", actions: []string{"up", "start", "stop", "restart"}}
+	s.EnableLocalAgent(host)
+	stack, _ := st.Get("example")
+	ctx := context.Background()
+	for name, protect := range map[string]func(){
+		"legacy gate": func() {
+			runner.BeforeLegacyAction = func(context.Context, string) error { return dill.ErrSecretUnavailable }
+		},
+		"source protection": func() { runner.CheckSourceProtection = func(string) error { return dill.ErrSecretUnavailable } },
+		"no legacy gate":    func() { runner.BeforeLegacyAction = nil },
+	} {
+		gate, source := runner.BeforeLegacyAction, runner.CheckSourceProtection
+		protect()
+		for _, action := range []string{"plan", "deploy", "start", "restart"} {
+			tr := webhooks.Trigger{StackID: webhookStackID(stack), TargetID: d.localTargetID(), Action: action}
+			if d.Validate(ctx, tr) == nil {
+				t.Fatalf("%s: %s admitted", name, action)
+			}
+			if got := run(d, tr, name+"-"+action); got.Status != "rejected" || got.Reason != "admission_denied" {
+				t.Fatalf("%s: %s ran: %+v", name, action, got)
+			}
+		}
+		stop := webhooks.Trigger{StackID: webhookStackID(stack), TargetID: d.localTargetID(), Action: "stop"}
+		if err := d.Validate(ctx, stop); err != nil {
+			t.Fatalf("%s: stop refused: %v", name, err)
+		}
+		runner.BeforeLegacyAction, runner.CheckSourceProtection = gate, source
+	}
+	if host.plans != 0 || host.applies != 0 {
+		t.Fatalf("the agent was asked: plans %d, applies %d", host.plans, host.applies)
 	}
 }
