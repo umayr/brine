@@ -21,13 +21,18 @@ const hostTargetPrefix = "host_"
 
 func hostTargetID(host string) string { return hostTargetPrefix + host }
 
-// hostActions are what automation can do on a host. Start, stop and restart come
-// with the host's own actions.
-func hostActions(st *store.Stack, git bool) []string {
+// hostActions are what automation can do on a host. Stop is offered when the
+// host lists it; start and restart come with the host's own actions.
+func hostActions(st *store.Stack, git, stop bool) []string {
+	out := []string{"plan"}
 	if st.Git != nil && git {
-		return []string{"plan", "git-sync", "deploy"}
+		out = append(out, "git-sync")
 	}
-	return []string{"plan", "deploy"}
+	out = append(out, "deploy")
+	if stop {
+		out = append(out, "stop")
+	}
+	return out
 }
 
 // hostStack returns the stack of a trigger when the trigger still matches the
@@ -53,7 +58,9 @@ func (d *webhookDispatcher) validateHost(ctx context.Context, t webhooks.Trigger
 	if err != nil {
 		return err
 	}
-	if !slices.Contains(hostActions(st, d.s.git != nil), t.Action) {
+	// Whether the host lists stop is checked when it runs, not here: admission
+	// does not call the host.
+	if !slices.Contains(hostActions(st, d.s.git != nil, true), t.Action) {
 		return webhooks.ErrUnsupported
 	}
 	if st.RemoteGit != nil {
@@ -84,7 +91,12 @@ func (d *webhookDispatcher) hostOption(ctx context.Context, st *store.Stack, id 
 	if d.validateHost(ctx, t) != nil {
 		return web.WebhookOption{}, false
 	}
-	return web.WebhookOption{StackID: id, StackName: st.Name, TargetID: t.TargetID, TargetName: d.s.web.HostName(st.Host), Actions: hostActions(st, d.s.git != nil)}, true
+	// Only what the host lists is offered. If it cannot be asked, stop is left out.
+	askCtx, cancel := context.WithTimeout(ctx, 2*time.Second)
+	listed, err := d.s.web.HostActions(askCtx, st.Host)
+	cancel()
+	stop := err == nil && slices.Contains(listed, hostdeploy.ActionStop)
+	return web.WebhookOption{StackID: id, StackName: st.Name, TargetID: t.TargetID, TargetName: d.s.web.HostName(st.Host), Actions: hostActions(st, d.s.git != nil, stop)}, true
 }
 
 func (d *webhookDispatcher) executeHost(ctx context.Context, t webhooks.Trigger, request webhooks.IncomingRequest) webhooks.TriggerResult {
@@ -137,7 +149,11 @@ func (d *webhookDispatcher) executeHost(ctx context.Context, t webhooks.Trigger,
 		ctx = context.WithValue(ctx, webhookObservedOperationKey{}, true)
 		return d.gitSync(ctx, st, op, request, finish, &result)
 	}
-	out, err := d.s.web.AutomateHostDeploy(ctx, st.Name, "webhook: "+t.Name, t.Action == "deploy", func() error {
+	action := hostdeploy.ActionUp
+	if t.Action == "stop" {
+		action = hostdeploy.ActionStop
+	}
+	out, err := d.s.web.AutomateHostDeploy(ctx, st.Name, "webhook: "+t.Name, action, t.Action != "plan", func() error {
 		if e := op.Started(ctx); e != nil {
 			return errHostHistory
 		}
@@ -179,6 +195,7 @@ func (d *webhookDispatcher) hostRefusal(err error) string {
 	var blocked *hostdeploy.BlockedError
 	var refused *hostdeploy.Refused
 	var secret *secretfiles.Error
+	var fallback *hostdeploy.FallbackError
 	switch {
 	case errors.As(err, &blocked):
 		// A request this process is still driving is busy, as a local stack is when
@@ -191,6 +208,11 @@ func (d *webhookDispatcher) hostRefusal(err error) string {
 	case errors.Is(err, hostdeploy.ErrReviewReplaced):
 		return "review_replaced"
 	case errors.Is(err, web.ErrHostSource):
+		return "source_unavailable"
+	case errors.As(err, &fallback):
+		if fallback.Fallback == hostdeploy.FallbackEvaluate {
+			return "project_does_not_evaluate"
+		}
 		return "source_unavailable"
 	case errors.Is(err, hostdeploy.ErrNeedsTakeOver):
 		return "take_over_needs_review"
@@ -208,6 +230,8 @@ func (d *webhookDispatcher) hostRefusal(err error) string {
 		return "host_unavailable"
 	case errors.Is(err, hostdeploy.ErrNotDeployable):
 		return "host_not_deployable"
+	case errors.Is(err, hostdeploy.ErrActionUnavailable):
+		return "action_unavailable"
 	case errors.Is(err, hostdeploy.ErrUnreadable):
 		return "deploy_state_unreadable"
 	case errors.Is(err, hostdeploy.ErrEngineChanged):

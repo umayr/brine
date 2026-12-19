@@ -29,6 +29,21 @@ var ErrReviewReplaced = errors.New("the review was replaced before it was sent")
 // sent; if it fails, nothing is sent.
 func (s *Service) Automate(ctx context.Context, in PlanInput, before func() error) (AutomateResult, error) {
 	var out AutomateResult
+	if a, _ := normalAction(in.Action); a != ActionUp && !in.Transient {
+		// A stop or down that would run by labels is refused. Find that out
+		// without saving anything, so a person's open review is not replaced by a
+		// request that is then thrown away.
+		probe := in
+		probe.Transient = true
+		pr, err := s.Plan(ctx, probe)
+		if err != nil {
+			return out, err
+		}
+		if pr.Fallback != "" {
+			out.Record = pr
+			return out, &FallbackError{Fallback: pr.Fallback}
+		}
+	}
 	rec, err := s.Plan(ctx, in)
 	if err != nil {
 		return out, err
@@ -37,6 +52,12 @@ func (s *Service) Automate(ctx context.Context, in PlanInput, before func() erro
 	if rec.TakeOver {
 		_ = s.Discard(in.Stack, rec.RequestID)
 		return out, ErrNeedsTakeOver
+	}
+	// A person sees "without the project" before confirming a stop or down by
+	// labels. A trigger has no one to show it to, so it sends nothing.
+	if rec.Fallback != "" {
+		_ = s.Discard(in.Stack, rec.RequestID)
+		return out, &FallbackError{Fallback: rec.Fallback}
 	}
 	if before != nil {
 		if err := before(); err != nil {

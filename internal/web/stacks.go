@@ -236,7 +236,7 @@ func (h *Handler) stackDetailWithVariableError(w http.ResponseWriter, r *http.Re
 		Secrets:              h.stackSecretBindings(name),
 		ManagedSecrets:       h.usesManagedSecrets(name),
 	}
-	h.addHostTarget(detail, stack)
+	h.addHostTarget(r.Context(), detail, stack)
 	h.render(w, r, "stacks/detail.html", detail)
 }
 
