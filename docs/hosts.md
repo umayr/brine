@@ -222,8 +222,15 @@ host). Brine moves nothing when you change it, and refuses to change it while
 the stack has containers on its current target, while Git auto-deploy is on, or
 while an earlier request is unresolved. The host must have deploy access.
 
-- **Plan** uploads the project (the workspace's `.pkl` files, or the Git folder
-  without `.git`) and asks the host's Dill for a plan. The review names the host
+- **Plan** uploads the project (the workspace's `.pkl` files, or the files Git
+  tracks in the Git folder plus `.pkl` files written in Brine's editor and not
+  yet pushed) and asks the host's Dill for a plan. Anything else in the Git
+  folder, such as data a container keeps there through a relative bind mount, is
+  never read or sent, so a folder only the container can read does not break a
+  plan, and a Git folder with no tracked files is refused. When a Git stack
+  plans or deploys through Brine's own agent, its Git folder loses group and
+  other write, since Dill refuses a bind root others can write; the folders in
+  it keep their modes. The review names the host
   and engine, lists what will change, and nothing has changed yet. Brine reads
   the Git folder through a root that cannot leave it and refuses a folder that
   goes through a link. A link inside the project is sent as a link, and the

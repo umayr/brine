@@ -105,6 +105,13 @@ func localDeployOpener(dataDir, secretsDir, engineName, engineHost string, bindR
 // deploys through Brine's own agent: the folder of the stack's files, the
 // workspace or the Git folder, which is where the dill program resolves them.
 // So a stack keeps its data when it moves between the two.
+//
+// Dill refuses a bind root that group or others can write. Git makes a
+// checkout's folders with Brine's umask, so a Git folder loses group and other
+// write here, before Dill sees it: a checkout made before is put right on its
+// next plan or deploy. Only the folder itself changes; the folders in it, such
+// as a bind mount's data, keep their modes. If it cannot be changed, Dill
+// refuses the folder with its own reason.
 func localBindRoot(st store.StackStore) func(string) (string, error) {
 	return func(name string) (string, error) {
 		stack, err := st.Get(name)
@@ -115,6 +122,11 @@ func localBindRoot(st store.StackStore) func(string) (string, error) {
 		root, ok := strings.CutSuffix(stack.PklPath, string(filepath.Separator)+entry)
 		if !ok || !filepath.IsAbs(root) || filepath.Join(root, entry) != stack.PklPath {
 			return "", errors.New("the stack's files folder is not known")
+		}
+		if stack.Git != nil {
+			if info, err := os.Lstat(root); err == nil && info.IsDir() && info.Mode().Perm()&0o022 != 0 {
+				_ = os.Chmod(root, info.Mode().Perm()&^0o022)
+			}
 		}
 		return root, nil
 	}
