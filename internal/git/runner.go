@@ -7,6 +7,7 @@ import (
 	"io"
 	"os"
 	"os/exec"
+	"path"
 	"path/filepath"
 	"strings"
 	"sync"
@@ -146,6 +147,39 @@ func (r *Runner) ShortRef(ctx context.Context, repoDir string) (string, error) {
 		return "", err
 	}
 	return strings.TrimSpace(out), nil
+}
+
+// TrackedFiles lists the files Git tracks under folder of the checkout at
+// repoDir, relative to folder with forward slashes. A submodule is not a file
+// and is left out. Untracked files, among them anything a container wrote to a
+// relative bind mount, are never listed.
+func (r *Runner) TrackedFiles(ctx context.Context, repoDir, folder string) ([]string, error) {
+	// The folder is stored as typed, so "./apps/db" and "apps//db" name
+	// "apps/db", which is how Git prints the paths in it.
+	spec := path.Clean(filepath.ToSlash(folder))
+	prefix := spec + "/"
+	if spec == "." {
+		prefix = ""
+	}
+	// Do not let Git discover an enclosing repository if workspace metadata is missing.
+	out, err := r.output(ctx, repoDir, "--git-dir=.git", "--literal-pathspecs", "ls-files", "-z", "--stage", "--", spec)
+	if err != nil {
+		return nil, err
+	}
+	var files []string
+	for _, entry := range strings.Split(out, "\x00") {
+		// "<mode> <object> <stage>\t<path>"
+		meta, name, ok := strings.Cut(entry, "\t")
+		if !ok || strings.HasPrefix(meta, "160000 ") {
+			continue
+		}
+		rel, ok := strings.CutPrefix(name, prefix)
+		if !ok || rel == "" {
+			continue
+		}
+		files = append(files, rel)
+	}
+	return files, nil
 }
 
 // CommitMessage returns the subject line of the current HEAD commit.

@@ -396,7 +396,27 @@ func (h *Handler) hostSource(ctx context.Context, stack *store.Stack) (hostdeplo
 		return hostdeploy.Source{}, err
 	}
 	rev, _ := h.git.ShortRef(ctx, repo)
-	return hostdeploy.Source{Kind: "git", Revision: rev, Archive: func() (io.ReadCloser, error) { return hostdeploy.ArchiveDir(repo, stack.Git.Folder) }}, nil
+	return hostdeploy.Source{Kind: "git", Revision: rev, Archive: func() (io.ReadCloser, error) {
+		// The project is what Git tracks in the folder, and the files Brine's
+		// editor wrote there that are not committed yet. A relative bind mount
+		// keeps its data in the same folder, and that is never read or sent.
+		files, err := h.git.TrackedFiles(ctx, repo, stack.Git.Folder)
+		if err != nil {
+			return nil, err
+		}
+		if len(files) == 0 {
+			folder := stack.Git.Folder
+			if folder == "" {
+				folder = "the repository"
+			}
+			return nil, fmt.Errorf("no files are tracked by Git in %s", folder)
+		}
+		own, err := h.store.Files(stack.Name)
+		if err != nil {
+			return nil, err
+		}
+		return hostdeploy.ArchiveDir(repo, stack.Git.Folder, append(files, own...))
+	}}, nil
 }
 
 func (h *Handler) hostPlan(w http.ResponseWriter, r *http.Request) {

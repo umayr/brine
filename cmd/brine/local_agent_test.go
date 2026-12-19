@@ -336,3 +336,53 @@ func TestLocalBindRootIsTheStacksFiles(t *testing.T) {
 		t.Errorf("a stack Brine does not have: %q", got)
 	}
 }
+
+// A Git folder that group or others can write, as Git makes it under umask
+// 002, loses that write before Dill sees it, since Dill refuses such a bind
+// root. The folders in it keep their modes, and a workspace is left alone.
+func TestLocalBindRootTakesGroupWriteOffAGitFolderOnly(t *testing.T) {
+	data := t.TempDir()
+	st, err := store.NewFSStore(data)
+	if err != nil {
+		t.Fatal(err)
+	}
+	repo, err := st.RepoDir("git")
+	if err != nil {
+		t.Fatal(err)
+	}
+	folder := filepath.Join(repo, "apps", "db")
+	inside := filepath.Join(folder, "data")
+	if err := os.MkdirAll(inside, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(folder, "main.pkl"), []byte("amends \"dill.pkl\"\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := st.CreateFromGit("git", &store.GitSource{URL: "https://example.invalid/repo.git", Folder: "apps/db"}, "main.pkl"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := st.Create("files", "amends \"dill.pkl\"\n"); err != nil {
+		t.Fatal(err)
+	}
+	workspace := filepath.Join(data, "stacks", "files")
+	for dir, mode := range map[string]os.FileMode{filepath.Join(repo, "apps"): 0o775, folder: 0o775, inside: 0o777, workspace: 0o770} {
+		if err := os.Chmod(dir, mode); err != nil {
+			t.Fatal(err)
+		}
+	}
+	root := localBindRoot(st)
+	for _, name := range []string{"git", "files"} {
+		if _, err := root(name); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for dir, want := range map[string]os.FileMode{folder: 0o755, filepath.Join(repo, "apps"): 0o775, inside: 0o777, workspace: 0o770} {
+		info, err := os.Lstat(dir)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got := info.Mode().Perm(); got != want {
+			t.Errorf("%s is %o, want %o", dir, got, want)
+		}
+	}
+}
