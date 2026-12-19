@@ -61,6 +61,12 @@ func runDown(ctx context.Context, opts commandOptions, args []string) error {
 	}
 	defer engine.Close()
 
+	release, err := lockHostStack(ctx, opts, engine, st.Engine, sn)
+	if err != nil {
+		return err
+	}
+	defer release()
+
 	// If specific services are named, stop + remove only those containers
 	// without tearing down the network.
 	if len(args) > 0 {
@@ -225,6 +231,12 @@ func runTeardown(ctx context.Context, opts commandOptions, args []string) error 
 		return err
 	}
 	defer engine.Close()
+
+	release, err := lockHostStack(ctx, opts, engine, cfg.Engine, sn)
+	if err != nil {
+		return err
+	}
+	defer release()
 
 	vols, listErr := engine.ListStackVolumes(ctx, sn)
 	if listErr != nil {

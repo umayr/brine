@@ -45,5 +45,11 @@ func runJob(ctx context.Context, o commandOptions, args []string) error {
 		return err
 	}
 	defer engine.Close()
-	return core.RunJob(ctx, engine, resolveStackNameWithOptions(cfg, o), cfg, name, *retry)
+	stack := resolveStackNameWithOptions(cfg, o)
+	release, err := lockHostStack(ctx, o, engine, cfg.Engine, stack)
+	if err != nil {
+		return err
+	}
+	defer release()
+	return core.RunJob(ctx, engine, stack, cfg, name, *retry)
 }

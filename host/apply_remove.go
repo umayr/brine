@@ -26,6 +26,9 @@ func (a *applyRun) runRemoval(ctx context.Context) (Result, error) {
 		return a.finish(ctx, err)
 	}
 	engineID, daemonID, err := h.identifyDaemon(ctx, probe)
+	if err == nil {
+		err = h.markOn(ctx, probe) // as for up, before the stack's lock
+	}
 	probe.Close()
 	if err != nil {
 		return a.finish(ctx, err)

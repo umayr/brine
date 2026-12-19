@@ -59,7 +59,7 @@ stays in the existing volumes.
 
 ## Run a parallel copy before cutover
 
-A second Dill instance of the same stack can run beside the live one. For local operations Dill keeps no state, lock or journal file of its own: an instance is its project name plus what it owns in the engine. `test/integration/parallel_instance_test.go` runs one source as two projects on Docker and Podman and shows that containers, volumes and networks are disjoint, that `plan` and `down` of one never touch the other, and that Dill writes no file besides your own.
+A second Dill instance of the same stack can run beside the live one. For local operations Dill keeps no state, lock or journal file of its own (unless a deploy agent shares the host: see "Sharing a host with a deploy agent" in the README): an instance is its project name plus what it owns in the engine. `test/integration/parallel_instance_test.go` runs one source as two projects on Docker and Podman and shows that containers, volumes and networks are disjoint, that `plan` and `down` of one never touch the other, and that Dill writes no file besides your own.
 
 1. **Use a different project name.** Pass `-p copy` (or `--project-name`) on every command, including `down`. Resources are named `<project>_...` and labelled with it.
 2. **Use different host ports.** Edit the copy's `published` ports (the importer rejects `$` in ports, but the Pkl accepts `read("env:PORT").toInt()`), or publish nothing.
