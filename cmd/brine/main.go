@@ -348,6 +348,7 @@ func run() error {
 	srv.Version = version
 	if own != nil && localStacksUseAgent {
 		srv.EnableLocalAgent(own.Client())
+		srv.SetShutdownDrain(own.Drain)
 		// What the agent refuses or handles differently is logged and shown,
 		// never silent. It is found again at every start, after the stores it
 		// reads are open, and finishes before they close.

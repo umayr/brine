@@ -5,6 +5,7 @@ import (
 	"os"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/umayr/brine/internal/agentapi"
 	"github.com/umayr/brine/internal/dill"
@@ -230,5 +231,40 @@ func TestLocalTriggerThroughTheAgentKeepsTheLegacyGates(t *testing.T) {
 	}
 	if host.plans != 0 || host.applies != 0 {
 		t.Fatalf("the agent was asked: plans %d, applies %d", host.plans, host.applies)
+	}
+}
+
+// When Brine stops during a local deploy a trigger started, the request waits
+// for the deploy, which Brine lets finish, and reports its outcome, so the
+// request and the deploy agree in Activity.
+func TestLocalTriggerWaitsForItsDeployWhenBrineStops(t *testing.T) {
+	s, d, host, tr, _, enable := localAgentRig(t)
+	enable()
+	host.gate = make(chan struct{})
+	ctx, stop := context.WithCancel(context.Background())
+	done := make(chan webhooks.TriggerResult, 1)
+	go func() { done <- d.Execute(ctx, tr, webhooks.IncomingRequest{ID: "req_stopping"}) }()
+	for deadline := time.Now().Add(5 * time.Second); host.appliesNow() == 0; {
+		if time.Now().After(deadline) {
+			t.Fatal("the deploy was not sent")
+		}
+		time.Sleep(5 * time.Millisecond)
+	}
+	stop() // Brine is stopping: the trigger worker's context ends.
+	select {
+	case got := <-done:
+		t.Fatalf("the request ended before its deploy: %+v", got)
+	case <-time.After(100 * time.Millisecond):
+	}
+	close(host.gate) // the deploy finishes
+	got := <-done
+	if got.Status != "completed" || got.Outcome != "success" {
+		t.Fatalf("request: %+v", got)
+	}
+	if events := journalEvents(t, s); len(events) != 1 || events[0].Outcome != "success" {
+		t.Fatalf("journal: %+v", events)
+	}
+	if recs := records(t, s); len(recs) != 1 || recs[0].Outcome != hostdeploy.OutcomeSucceeded {
+		t.Fatalf("records: %+v", recs)
 	}
 }

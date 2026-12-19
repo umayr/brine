@@ -38,6 +38,8 @@ type localAgent struct {
 	logf        func(format string, args ...any)
 	// own is the last answer naming the engine this agent serves.
 	own atomic.Pointer[cachedOwn]
+	// drainEnds is when the wait Drain began ends, or zero before Drain.
+	drainEnds atomic.Pointer[time.Time]
 }
 
 func deployAccess() agentapi.Access { return agentapi.Access_ACCESS_DEPLOY }
@@ -221,9 +223,27 @@ func (a *localAgent) OwnEngine(ctx context.Context) (hosts.OwnEngine, error) {
 	return own, nil
 }
 
-// Close waits for running deploys, up to localAgentDrain, then stops the agent.
+// Drain is the first thing a stopping Brine does: the agent takes no new work
+// and the deploys it is running finish, for up to localAgentDrain. Brine still
+// answers meanwhile, so the deploys can be followed. Those still running after
+// it are cancelled.
+func (a *localAgent) Drain() {
+	ends := time.Now().Add(localAgentDrain)
+	a.drainEnds.Store(&ends)
+	if !a.service.Drain(localAgentDrain, a.logf) {
+		a.logf("a deploy was still running after %s, so it was cancelled; Dill records its outcome", localAgentDrain)
+	}
+}
+
+// Close stops the agent. Running deploys get what is left of localAgentDrain,
+// all of it when Drain was not called, and no less than a few seconds for one
+// Drain cancelled to end.
 func (a *localAgent) Close() {
-	if !a.service.Shutdown(localAgentDrain) {
+	wait := localAgentDrain
+	if ends := a.drainEnds.Load(); ends != nil {
+		wait = max(time.Until(*ends), 5*time.Second)
+	}
+	if !a.service.Shutdown(wait) {
 		a.logf("a deploy was still running; Dill records its outcome")
 	}
 	a.stop()

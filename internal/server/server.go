@@ -32,22 +32,25 @@ import (
 
 // Server is the brine HTTP server.
 type Server struct {
-	cfg                *config.Config
-	templatesErr       error // from parsing the page templates in New; Run refuses to start with it
-	audit              *audit.Store
-	mux                chi.Router   // the chi router, used to resolve route patterns for audit entries
-	base               http.Handler // everything that serves requests, before the audit wrapper
-	agent              agent.Agent
-	deploys            *hostdeploy.Service // shared by paired hosts and Brine's own agent; see hosts.go
-	deployDir          *deployDirectory
-	store              store.StackStore
-	recipes            store.RecipeStore
-	git                *git.Runner
-	router             http.Handler
-	web                *web.Handler
-	mount              *api.Startup
-	authn              *auth.Authenticator
-	remoteCancel       context.CancelFunc
+	cfg          *config.Config
+	templatesErr error // from parsing the page templates in New; Run refuses to start with it
+	audit        *audit.Store
+	mux          chi.Router   // the chi router, used to resolve route patterns for audit entries
+	base         http.Handler // everything that serves requests, before the audit wrapper
+	agent        agent.Agent
+	deploys      *hostdeploy.Service // shared by paired hosts and Brine's own agent; see hosts.go
+	deployDir    *deployDirectory
+	store        store.StackStore
+	recipes      store.RecipeStore
+	git          *git.Runner
+	router       http.Handler
+	web          *web.Handler
+	mount        *api.Startup
+	authn        *auth.Authenticator
+	remoteCancel context.CancelFunc
+	// drain, when set, runs first when Brine stops: running deploys finish
+	// while Brine still answers. See SetShutdownDrain.
+	drain              func()
 	remoteDeploy       *remoteui.Deployment
 	targetRegistry     *targetregistry.Registry
 	remoteReadLeases   remoteui.ReadLeaseProvider
@@ -260,6 +263,11 @@ func (s *Server) Run(ctx context.Context) (runErr error) {
 	case err := <-errCh:
 		return err
 	case <-ctx.Done():
+		// Deploys still running finish first, while pages, the API and webhooks
+		// still answer; no new one starts.
+		if s.drain != nil {
+			s.drain()
+		}
 		history.cutoff()
 		s.metadata.cutoff()
 		// Cancel snapshot transfers and hijacked sockets before HTTP shutdown.

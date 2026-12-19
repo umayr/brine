@@ -6,6 +6,7 @@ import (
 	"context"
 	"crypto/sha256"
 	"errors"
+	"fmt"
 	"io"
 	"os"
 	"path/filepath"
@@ -856,5 +857,79 @@ func TestShutdownGivesUpAtItsBound(t *testing.T) {
 	// Let it finish before its folder is removed.
 	for deadline := time.Now().Add(5 * time.Second); service.operation(requestID) != nil && time.Now().Before(deadline); {
 		time.Sleep(10 * time.Millisecond)
+	}
+}
+
+// When Brine stops, its own agent takes no new work and lets the running deploy
+// finish, rather than cancelling it, and says what it waits for.
+func TestDrainLetsTheRunningDeployFinish(t *testing.T) {
+	c, fake, service, _ := deploying(t)
+	snapshot := mustUpload(t, c, "app", archive(t, [2]string{"main.pkl", "x"}))
+	stream, err := c.Apply(t.Context(), applyRequest(snapshot, requestID))
+	if err != nil {
+		t.Fatal(err)
+	}
+	<-fake.started
+	logged := make(chan string, 4)
+	drained := make(chan bool, 1)
+	go func() {
+		drained <- service.Drain(5*time.Second, func(format string, args ...any) { logged <- fmt.Sprintf(format, args...) })
+	}()
+	if line := <-logged; !strings.Contains(line, "waiting up to 5s for 1 running deploys") || !strings.Contains(line, "app (request "+requestID+")") {
+		t.Fatalf("log: %q", line)
+	}
+	// New work is refused while it waits.
+	refused, err := c.Apply(t.Context(), applyRequest(snapshot, "fedcba9876543210fedcba9876543210"))
+	if err == nil {
+		_, err = refused.Recv()
+	}
+	wantReason(t, err, agentapi.ReasonBusy)
+	select {
+	case <-drained:
+		t.Fatal("the drain did not wait for the deploy")
+	case <-time.After(100 * time.Millisecond):
+	}
+	fake.release <- host.Result{Outcome: host.OutcomeSucceeded}
+	if !<-drained {
+		t.Fatal("the deploy was reported as still running")
+	}
+	if fake.cancelled.Load() {
+		t.Fatal("the running deploy was cancelled")
+	}
+	for {
+		if _, err := stream.Recv(); err != nil {
+			break
+		}
+	}
+	status, err := c.Status(t.Context(), &agentapi.StatusRequest{RequestId: requestID})
+	if err != nil || status.GetAnswer().GetResult().GetOutcome() != "succeeded" {
+		t.Fatalf("status after the drain: %v %v", status, err)
+	}
+}
+
+// A deploy still running when the drain's wait runs out is cancelled.
+func TestDrainCancelsAtItsBound(t *testing.T) {
+	c, fake, service, _ := deploying(t)
+	snapshot := mustUpload(t, c, "app", archive(t, [2]string{"main.pkl", "x"}))
+	if _, err := c.Apply(t.Context(), applyRequest(snapshot, requestID)); err != nil {
+		t.Fatal(err)
+	}
+	<-fake.started
+	if service.Drain(200*time.Millisecond, func(string, ...any) {}) {
+		t.Fatal("a deploy that did not finish was reported as finished")
+	}
+	if !service.Shutdown(5 * time.Second) {
+		t.Fatal("the cancelled deploy did not end")
+	}
+	if !fake.cancelled.Load() {
+		t.Fatal("the deploy was not cancelled at the bound")
+	}
+}
+
+// With nothing running, the drain returns at once and logs nothing.
+func TestDrainWithNothingRunning(t *testing.T) {
+	_, _, service, _ := deploying(t)
+	if !service.Drain(time.Minute, func(format string, args ...any) { t.Errorf("logged: "+format, args...) }) {
+		t.Fatal("nothing was running")
 	}
 }

@@ -158,6 +158,14 @@ program, and lists each with its fix on the stack list, the stack's page and in
 the log; see [what Brine's own agent refuses](#what-brines-own-agent-refuses).
 The rest moves with them:
 
+- When Brine stops (SIGTERM), it first stops taking deploys and lets the ones
+  its own agent is running finish, for up to 3 minutes, logging which stacks it
+  waits for. Pages, the API and webhooks keep answering meanwhile, so a deploy
+  can be followed to its end, and a webhook request reports the deploy's own
+  outcome. A deploy still running after 3 minutes is cancelled, so that Dill
+  sees the step in flight through, and is left as Dill records it. Give the
+  container a stop timeout longer than that, as the commands in the README do
+  (`--stop-timeout 200`, or `stop_grace_period: 200s` in Compose).
 - A managed container's own **Start**, **Stop** and **Restart** plan and apply
   for its one service in a single call, as the API does. Dill finds the service
   through the project, so the project is always sent and nothing runs by

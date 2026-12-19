@@ -5,10 +5,12 @@ import (
 	"errors"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/umayr/brine/internal/agent"
 	"github.com/umayr/brine/internal/config"
 	"github.com/umayr/brine/internal/dill"
+	"github.com/umayr/brine/internal/store"
 )
 
 // The page templates are parsed when the server is built, before the first
@@ -42,5 +44,46 @@ func TestRunRefusesTemplatesThatDidNotParse(t *testing.T) {
 	err := s.Run(context.Background())
 	if err == nil || !strings.Contains(err.Error(), "parse page templates") {
 		t.Fatalf("run: %v", err)
+	}
+}
+
+// A stopping server runs its drain first, before HTTP shuts down, and returns
+// once the drain has.
+func TestRunDrainsBeforeHTTPShutsDown(t *testing.T) {
+	cfg := config.Default()
+	cfg.DataDir = t.TempDir()
+	cfg.Bind, cfg.Port = "127.0.0.1", "0"
+	st, err := store.NewFSStore(cfg.DataDir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	s := New(cfg, agent.NewLocalAgent(nil, dill.New("dill")), st, nil, nil, nil)
+	release := make(chan struct{})
+	drained := make(chan struct{})
+	s.SetShutdownDrain(func() { close(drained); <-release })
+	ctx, stop := context.WithCancel(context.Background())
+	ran := make(chan error, 1)
+	go func() { ran <- s.Run(ctx) }()
+	stop()
+	select {
+	case <-drained:
+	case err := <-ran:
+		t.Fatalf("run returned without draining: %v", err)
+	case <-time.After(10 * time.Second):
+		t.Fatal("the drain was not called")
+	}
+	select {
+	case err := <-ran:
+		t.Fatalf("run returned while draining: %v", err)
+	case <-time.After(100 * time.Millisecond):
+	}
+	close(release)
+	select {
+	case err := <-ran:
+		if err != nil {
+			t.Fatalf("run: %v", err)
+		}
+	case <-time.After(15 * time.Second):
+		t.Fatal("run did not return after the drain")
 	}
 }

@@ -285,8 +285,21 @@ func (d *webhookDispatcher) executeHost(ctx context.Context, t webhooks.Trigger,
 	case "start", "stop", "restart":
 		action = t.Action // the same words as hostdeploy's
 	}
-	out, err := d.s.web.AutomateHostDeploy(ctx, st.Name, "webhook: "+t.Name, action, "", t.Action != "plan", func() error {
-		if e := op.Started(ctx); e != nil {
+	// A deploy on this machine is not cancelled when Brine stops: Brine waits
+	// for it (see Server.SetShutdownDrain), so the request waits for it too and
+	// reports its outcome, within the request's own deadline.
+	runCtx := ctx
+	if local {
+		var cancel context.CancelFunc
+		if deadline, ok := ctx.Deadline(); ok {
+			runCtx, cancel = context.WithDeadline(context.WithoutCancel(ctx), deadline)
+		} else {
+			runCtx, cancel = context.WithCancel(context.WithoutCancel(ctx))
+		}
+		defer cancel()
+	}
+	out, err := d.s.web.AutomateHostDeploy(runCtx, st.Name, "webhook: "+t.Name, action, "", t.Action != "plan", func() error {
+		if e := op.Started(runCtx); e != nil {
 			return errHostHistory
 		}
 		return nil

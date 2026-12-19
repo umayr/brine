@@ -34,6 +34,11 @@ func (s *Server) EnableLocalAgent(client agentapi.HostServiceClient) {
 	s.mount.EnableLocalDeploys()
 }
 
+// SetShutdownDrain is startup-only: drain runs first when Brine stops, and
+// returns once the deploys Brine's own agent is running have finished or its
+// wait ran out.
+func (s *Server) SetShutdownDrain(drain func()) { s.drain = drain }
+
 // NoteLocalInventory hands the pages what Brine found at startup about local
 // stacks that its own agent refuses or handles differently.
 func (s *Server) NoteLocalInventory(inv web.LocalInventory) { s.web.NoteLocalInventory(inv) }
