@@ -9,6 +9,7 @@ import (
 	"path/filepath"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/umayr/brine/internal/agentapi"
@@ -35,6 +36,8 @@ type localAgent struct {
 	opening     sync.WaitGroup
 	closeDeploy func()
 	logf        func(format string, args ...any)
+	// own is the last answer naming the engine this agent serves.
+	own atomic.Pointer[cachedOwn]
 }
 
 func deployAccess() agentapi.Access { return agentapi.Access_ACCESS_DEPLOY }
@@ -150,14 +153,32 @@ func serveLocalAgent(service *agenthost.Service, open func(context.Context) (*ag
 // Client reaches Brine's own agent until Close.
 func (a *localAgent) Client() agentapi.HostServiceClient { return a.link.Client() }
 
+// ownEngineFor is how long an answer naming Brine's own engine is reused, so
+// that checking every host on every tick does not ask the engine each time.
+const ownEngineFor = time.Minute
+
+// cachedOwn is an answer naming the engine, and when it was read.
+type cachedOwn struct {
+	engine hosts.OwnEngine
+	at     time.Time
+}
+
 // OwnEngine says which engine this agent serves, for refusing a paired host on
-// the same one.
+// the same one. An answer that names the engine is reused for ownEngineFor; a
+// failure or an unnamed engine is never kept.
 func (a *localAgent) OwnEngine(ctx context.Context) (hosts.OwnEngine, error) {
+	if c := a.own.Load(); c != nil && time.Since(c.at) < ownEngineFor {
+		return c.engine, nil
+	}
 	d, err := a.Client().Describe(ctx, &agentapi.DescribeRequest{})
 	if err != nil {
 		return hosts.OwnEngine{}, err
 	}
-	return hosts.OwnEngine{ID: d.GetEngine().GetId(), Hostname: d.GetHost().GetHostname(), Container: a.service.Self}, nil
+	own := hosts.OwnEngine{ID: d.GetEngine().GetId(), Hostname: d.GetHost().GetHostname(), Container: a.service.Self}
+	if own.ID != "" {
+		a.own.Store(&cachedOwn{engine: own, at: time.Now()})
+	}
+	return own, nil
 }
 
 // Close waits for running deploys, up to localAgentDrain, then stops the agent.

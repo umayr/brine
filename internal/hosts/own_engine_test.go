@@ -220,3 +220,56 @@ func TestAPodmanHostAlikeIsCheckedForBrinesContainer(t *testing.T) {
 		}
 	})
 }
+
+// A host already in use stays in use when one check cannot decide.
+func TestACheckThatCannotDecideKeepsAHostInUse(t *testing.T) {
+	m, _, url := ownManager(t, OwnEngine{ID: podmanID, Container: ownBrine})
+	var failing atomic.Bool
+	service := &engineHost{describe: describing(podman, podmanID, "elsewhere"), inspect: func(string) error {
+		if failing.Load() {
+			return agentapi.NewError(agentapi.ReasonEngineUnavailable, "the container engine is not answering")
+		}
+		return agentapi.NewError(agentapi.ReasonNotFound, "not found on this host")
+	}}
+	startEngineAgent(t, t.TempDir(), join(t, m, url, "edge", deploy), service)
+	eventually(t, "the host can be used", func() bool { h, _ := hostNamed(m, "edge"); _, err := m.Client(h.ID); return err == nil })
+	failing.Store(true)
+	h, _ := hostNamed(m, "edge")
+	m.mu.Lock()
+	s := m.live[h.ID]
+	m.mu.Unlock()
+	verdict, _ := m.checkOwn(agentapi.NewHostServiceClient(s.client), service.describe)
+	if verdict != ownUndecided {
+		t.Fatalf("verdict %v", verdict)
+	}
+	m.recordOwn(h.ID, s, service.describe, verdict, "")
+	if h, _ := hostNamed(m, "edge"); h.Checking || h.Refused != "" {
+		t.Fatalf("host %+v", h)
+	}
+	if _, err := m.Client(h.ID); err != nil {
+		t.Fatalf("client: %v", err)
+	}
+}
+
+// When Brine cannot read its own engine, a new host is not used until it can:
+// it might be on that engine.
+func TestAHostIsNotUsedWhileBrinesOwnEngineCannotBeRead(t *testing.T) {
+	log := &testLog{t: t}
+	m, err := Open(t.TempDir(), "example/brine:test", log.logf)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(m.Close)
+	m.SetOwnEngine(func(context.Context) (OwnEngine, error) {
+		return OwnEngine{}, errors.New("synthetic: engine not answering")
+	})
+	ts := httptest.NewServer(&swapServer{h: m})
+	t.Cleanup(ts.Close)
+	service := &engineHost{describe: describing(docker, "docker:OTHER", "elsewhere"), inspect: func(string) error { panic("inspected") }}
+	startEngineAgent(t, t.TempDir(), join(t, m, ts.URL, "edge", deploy), service)
+	eventually(t, "the host is being checked", func() bool { h, _ := hostNamed(m, "edge"); return h.Checking })
+	h, _ := hostNamed(m, "edge")
+	if _, err := m.Client(h.ID); !errors.Is(err, ErrNotConnected) || h.Refused != "" {
+		t.Fatalf("host %+v, client %v", h, err)
+	}
+}

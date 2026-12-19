@@ -275,3 +275,27 @@ func TestBrinesOwnAgentNamesItsEngine(t *testing.T) {
 		t.Fatalf("own engine %+v, %v", own, err)
 	}
 }
+
+// The answer naming Brine's own engine is reused for a while; it is read
+// again after that.
+func TestBrinesOwnEngineIsReadAgainLater(t *testing.T) {
+	a, err := startLocalAgent(t.TempDir(), "", "docker", "unix:///synthetic/engine.sock", false, hosttest.NewEngine("OWN"), t.Logf)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(a.Close)
+	if _, err := a.OwnEngine(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	first := a.own.Load()
+	if first == nil {
+		t.Fatal("not kept")
+	}
+	if _, err := a.OwnEngine(t.Context()); err != nil || a.own.Load() != first {
+		t.Fatal("read again too soon")
+	}
+	a.own.Store(&cachedOwn{engine: first.engine, at: first.at.Add(-ownEngineFor)})
+	if own, err := a.OwnEngine(t.Context()); err != nil || own.ID != "docker:OWN" || a.own.Load().at.Before(first.at) {
+		t.Fatalf("not read again: %+v, %v", own, err)
+	}
+}

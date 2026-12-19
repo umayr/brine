@@ -482,6 +482,34 @@ func (m *Manager) drop(id string, s *session) {
 	m.status[id] = status
 }
 
+// recordOwn saves what a host described and what checking it against Brine's
+// own engine found. It reports whether s is still the host's connection, and
+// whether it was cleared and refused before.
+func (m *Manager) recordOwn(id string, s *session, description *agentapi.DescribeResponse, verdict ownVerdict, why string) (current, wasCleared, wasRefused bool) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	current = m.live[id] == s
+	wasCleared, wasRefused = s.cleared, m.status[id].Refused != ""
+	if !current {
+		return current, wasCleared, wasRefused
+	}
+	status := m.status[id]
+	status.Description, status.DescribedAt = description, m.now()
+	status.LastSeen = status.DescribedAt
+	// A host already cleared stays in use when one check cannot decide: a
+	// failed inspect does not take a working host away.
+	status.Refused, status.Checking = "", verdict == ownUndecided && !s.cleared
+	switch verdict {
+	case ownOther:
+		s.cleared = true
+	case ownSame:
+		s.cleared = false
+		status.Refused = why
+	}
+	m.status[id] = status
+	return current, wasCleared, wasRefused
+}
+
 // checkOwn checks a described host against Brine's own engine.
 func (m *Manager) checkOwn(service agentapi.HostServiceClient, description *agentapi.DescribeResponse) (ownVerdict, string) {
 	if m.own == nil {
@@ -491,8 +519,9 @@ func (m *Manager) checkOwn(service agentapi.HostServiceClient, description *agen
 	defer cancel()
 	own, err := m.own(ctx)
 	if err != nil {
-		// Brine cannot read its own engine, so it has no ID to compare.
-		return ownOther, ""
+		// Brine's own agent runs, so this is passing: the host is not used
+		// until Brine can compare, and is asked again.
+		return ownUndecided, undecidedOwn
 	}
 	return checkOwnEngine(ctx, own, description, func(ctx context.Context, id string) error {
 		_, err := service.InspectContainer(ctx, &agentapi.InspectContainerRequest{Id: id})
@@ -513,24 +542,7 @@ func (m *Manager) follow(id string, s *session, done <-chan struct{}) {
 		cancel()
 		if err == nil {
 			verdict, why := m.checkOwn(service, description)
-			m.mu.Lock()
-			current := m.live[id] == s
-			wasCleared, wasRefused := s.cleared, m.status[id].Refused != ""
-			if current {
-				status := m.status[id]
-				status.Description, status.DescribedAt = description, m.now()
-				status.LastSeen = status.DescribedAt
-				status.Refused, status.Checking = "", verdict == ownUndecided
-				switch verdict {
-				case ownOther:
-					s.cleared = true
-				case ownSame:
-					s.cleared = false
-					status.Refused = why
-				}
-				m.status[id] = status
-			}
-			m.mu.Unlock()
+			current, wasCleared, wasRefused := m.recordOwn(id, s, description, verdict, why)
 			switch {
 			case !current:
 			case verdict == ownSame:
