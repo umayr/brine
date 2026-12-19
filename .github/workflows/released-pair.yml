@@ -14,7 +14,7 @@ env:
 
 jobs:
   released-pair:
-    name: Released Dill pair on real Docker
+    name: Paired broker contracts and real Docker lifecycle
     runs-on: ubuntu-24.04
     timeout-minutes: 25
     steps:
