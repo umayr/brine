@@ -107,13 +107,34 @@
 // for one request, set [Recipe.BindRoot] to a folder that stays the same, such
 // as the stack's own: sources then resolve against it, at the entrypoint's
 // place inside Root, so a container keeps its folder from one request to the
-// next and is not recreated for a new copy. Neither Plan nor Apply creates a
-// folder or copies a file into it.
+// next and is not recreated for a new copy. Unless [Recipe.ShipBinds] is set,
+// neither Plan nor Apply creates a folder or copies a file into it.
 //
 // Plan and Apply refuse with [ReasonInvalidConfig], before any change, a
 // container whose bind source would move from a path that holds something to
 // one that is missing or an empty directory, and name both: move the data
-// first.
+// first. A source that ShipBinds is about to fill is not counted as holding
+// data.
+//
+// # Shipping bound files
+//
+// With [Recipe.ShipBinds], an Up puts the files its services bind relatively
+// into BindRoot before it changes any container: a source that is a file or a
+// folder of files in the project is copied, file by file, and one that is not in
+// the project is a folder for data, made if it is missing (mode 0755, owned by
+// the user Dill runs as). Plan lists each as a [File] or [Folder] change named
+// by its path relative to BindRoot; Apply does them as its first change.
+//
+// A file is replaced only when it is missing, already equal, or still as Dill
+// last wrote it (checked with keyed digests in the state folder, which never hold
+// content). Any other difference, a link, or a path of the wrong kind refuses the
+// request with [ReasonBindConflict] before anything is changed, naming the paths
+// relative to BindRoot: move or delete the file. Files are written beside their
+// place and renamed over it, so a running container still holds the old file; a
+// service whose bound file was replaced is restarted after the copy and Plan shows
+// that as a restart of it. Unchanged files restart nothing. Dill never removes a
+// shipped file, and never moves data. Down, Stop, Start, Restart and Teardown do
+// not ship.
 //
 // # Outcomes
 //

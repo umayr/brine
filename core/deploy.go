@@ -35,12 +35,16 @@ type DeployOptions struct {
 	Stack                                  string
 	Services                               []string
 	NoDeps, NoPrune, ForceRecreate, DryRun bool
-	PullPolicy                             string
-	Timeout                                time.Duration
-	Open                                   func(context.Context, *Config) (DeployEngine, error)
-	Progress                               func(string, string)
-	PullSink                               func(string) PullSink
-	Planned                                func(*Plan)
+	// Restart names services to restart for the reason given, when they exist and
+	// would otherwise be left as they are. A caller that changed a file a service
+	// binds uses it. A service that is created or replaced is not restarted too.
+	Restart    map[string]string
+	PullPolicy string
+	Timeout    time.Duration
+	Open       func(context.Context, *Config) (DeployEngine, error)
+	Progress   func(string, string)
+	PullSink   func(string) PullSink
+	Planned    func(*Plan)
 
 	// The rest serve a caller that journals a deployment. Left at their zero
 	// values, Deploy behaves as dill up does.
@@ -255,6 +259,10 @@ func Deploy(ctx context.Context, cfg *Config, o DeployOptions) error {
 		for i, ch := range computed.Changes {
 			if chosen[ch.Service] && o.ForceRecreate && ch.Kind == plan.KindNoop {
 				computed.Changes[i].Kind = plan.KindRecreate
+			}
+			if reason, ok := o.Restart[ch.Service]; ok && chosen[ch.Service] && computed.Changes[i].Kind == plan.KindNoop {
+				computed.Changes[i].Kind = plan.KindRestart
+				computed.Changes[i].Diffs = append(computed.Changes[i].Diffs, plan.FieldDiff{Field: "reason", After: reason})
 			}
 		}
 		if err := plan.PropagateReplacements(computed, cfg.Services, chosen); err != nil {

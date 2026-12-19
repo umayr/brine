@@ -12,3 +12,25 @@ func (h *Host) HoldSecrets(stack string) (func(), error) { return h.state.LockSe
 func (h *Host) HoldQualified(ctx context.Context, daemonID, stack string) (func(), error) {
 	return h.state.HoldQualified(ctx, daemonID, stack, nil)
 }
+
+// Ship plans what ShipBinds would do for the request and, when apply is set,
+// does it, as the first change of an Apply does. It returns the plan's changes
+// and the services it would restart.
+func (h *Host) Ship(ctx context.Context, request Request, apply bool) ([]Change, map[string]string, error) {
+	ev, err := h.evaluate(ctx, request)
+	if err != nil {
+		return nil, nil, err
+	}
+	if ev.ship, err = h.shipping(ev); err != nil {
+		return nil, nil, err
+	}
+	if apply {
+		if err := h.shipOut(ctx, ev.ship, shipStep{}); err != nil {
+			return ev.ship.changes(), ev.ship.restarts(), err
+		}
+	}
+	return ev.ship.changes(), ev.ship.restarts(), nil
+}
+
+// StateDirForTest is where the host keeps its state.
+func (h *Host) StateDirForTest() string { return h.stateDir }
