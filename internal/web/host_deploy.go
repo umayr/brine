@@ -6,7 +6,9 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"time"
 	"unicode"
@@ -455,6 +457,9 @@ func (h *Handler) hostSource(ctx context.Context, stack *store.Stack) (hostdeplo
 			if err != nil {
 				return nil, err
 			}
+			if !slices.Contains(names, stack.EffectiveEntrypoint()) {
+				return nil, missingEntrypoint(stack)
+			}
 			return hostdeploy.ArchiveFiles(names, func(n string) (string, error) { return h.store.ReadFile(stack.Name, n) })
 		}, Verify: func() bool { return h.RetainedRevisionOf(ctx, stack) == rev }}, nil
 	}
@@ -485,8 +490,19 @@ func (h *Handler) hostSource(ctx context.Context, stack *store.Stack) (hostdeplo
 		if err != nil {
 			return nil, err
 		}
+		// A tracked file deleted from the checkout is left out of the archive, so
+		// the entrypoint is looked for on disk.
+		if _, err := os.Lstat(filepath.Join(repo, filepath.FromSlash(stack.Git.Folder), filepath.FromSlash(stack.EffectiveEntrypoint()))); err != nil {
+			return nil, missingEntrypoint(stack)
+		}
 		return hostdeploy.ArchiveDir(repo, stack.Git.Folder, append(files, own...))
 	}}, nil
+}
+
+// missingEntrypoint is the source error of a stack whose entrypoint is not
+// among its files: there is nothing to plan, so nothing is uploaded.
+func missingEntrypoint(stack *store.Stack) error {
+	return fmt.Errorf("its entrypoint %s is not among the stack's files", stack.EffectiveEntrypoint())
 }
 
 func (h *Handler) hostPlan(w http.ResponseWriter, r *http.Request) {

@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"net/url"
+	"os"
 	"strings"
 	"testing"
 	"time"
@@ -197,5 +198,26 @@ func TestLocalStackStatusLineNamesTheNewerFailure(t *testing.T) {
 	r.handler.localAttempts = fakeLedger{records: []localattempts.Record{attempt("restart", localattempts.ReturnedError, "", 2*time.Hour)}}
 	if page = r.do("GET", "/stacks/web", r.session, nil).Body.String(); !strings.Contains(page, "<span>last up</span>") {
 		t.Fatal("an older runner attempt hid the agent's newer failure")
+	}
+}
+
+// A stack whose entrypoint is gone from its files is refused before anything
+// is uploaded, with the reason, rather than sending an empty project.
+func TestPlanWithoutTheEntrypointSendsNothing(t *testing.T) {
+	r, _ := newLocalDeployRig(t)
+	stack, err := r.store.Get("web")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Remove(stack.PklPath); err != nil {
+		t.Fatal(err)
+	}
+	w := r.post("/web/stacks/web/host/plan", nil)
+	body := w.Body.String()
+	if !strings.Contains(body, "The source cannot be read") || !strings.Contains(body, "its entrypoint "+stack.EffectiveEntrypoint()+" is not among the stack&#39;s files. Nothing was sent.") {
+		t.Fatalf("plan: %d %s", w.Code, body)
+	}
+	if r.host.uploads != 0 || len(r.host.planReqs) != 0 {
+		t.Fatalf("uploads %d, plans %d", r.host.uploads, len(r.host.planReqs))
 	}
 }

@@ -29,13 +29,9 @@ func TestUnreadableLocalStackIsRecoveredByLabelsThroughTheAgent(t *testing.T) {
 			r.handler.git = gitpkg.New()
 			r.host.actions = []string{"up", "stop", "down"}
 			r.host.existing = []*agentapi.Container{{Stack: "g"}}
-			// What the host answers to a project without its entrypoint: it cannot
-			// be evaluated. A link out of the folder never gets that far.
-			r.host.unevaluable = kind == "missing"
-			wantFallback, wantText := hostdeploy.FallbackEvaluate, "could not evaluate"
-			if kind == "symlink" {
-				wantFallback, wantText = hostdeploy.FallbackSource, "could not read"
-			}
+			// Neither a missing entrypoint nor a link out of the folder is a project
+			// Brine can read, so neither is uploaded.
+			wantFallback, wantText := hostdeploy.FallbackSource, "could not read"
 			repo, err := r.store.RepoDir("g")
 			if err != nil {
 				t.Fatal(err)
@@ -82,6 +78,12 @@ func TestUnreadableLocalStackIsRecoveredByLabelsThroughTheAgent(t *testing.T) {
 			body := w.Body.String()
 			if strings.Contains(body, "Apply to this machine") || r.host.applies != 0 {
 				t.Fatalf("up: %d %s", w.Code, body)
+			}
+			if len(r.host.planReqs) != 0 || r.host.uploads != 0 {
+				t.Fatalf("up: the host was asked: %d plans, %d uploads", len(r.host.planReqs), r.host.uploads)
+			}
+			if kind == "missing" && !strings.Contains(body, "its entrypoint compose.pkl is not among the stack&#39;s files. Nothing was sent.") {
+				t.Fatalf("up: %s", body)
 			}
 			if kind == "symlink" && (!strings.Contains(body, "compose.pkl is a link that is absolute") || len(r.host.planReqs) != 0) {
 				t.Fatalf("up: %s (host asked %d times)", body, len(r.host.planReqs))
