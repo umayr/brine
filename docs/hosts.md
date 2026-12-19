@@ -111,12 +111,20 @@ be removed with `docker volume rm <name>` (the volume is labelled
 older `dill` ignores the marker and does not wait.
 
 - `--deploy-dir` (default: `deploy` inside `--state-dir`) holds Dill's state,
-  secret files, Pkl's cache and the uploaded projects. **Mount it at the same
-  path inside the agent's container and on the host**, so a relative bind mount in
-  a project means the same thing to the engine. It still names a folder in that
-  deploy's uploaded copy, which changes on every deploy: see the known gap under
-  [Brine's own host](#brines-own-host). `--pkl` names the Pkl program (the image
-  has one).
+  secret files, Pkl's cache, the uploaded projects and each stack's folder for
+  relative bind mounts. **Mount it at the same path inside the agent's container
+  and on the host**, so a bind mount means the same thing to the engine. `--pkl`
+  names the Pkl program (the image has one).
+- A relative bind source such as `./data` resolves in the stack's own folder,
+  `<deploy-dir>/stacks/<stack>/`, not in the uploaded copy, so a redeploy keeps
+  the same folder and the container. The agent makes that folder (0700) the
+  first time it deploys the stack; nothing removes it. Dill neither creates nor
+  copies anything into it: **a file shipped in the project and bind-mounted by a
+  relative path, such as `./nginx.conf`, is not there**. Put it in the stack's
+  folder by hand, or use an absolute path. A container deployed by an older
+  agent, whose bind source is inside an uploaded copy and holds data, is refused
+  with both paths until you move the data into the stack's folder; an empty or
+  missing old source is not refused.
 - A project is uploaded as a snapshot, unpacked into a folder only root can
   read. Links in it must be relative and stay inside it. Snapshots can hold
   credentials. The one a stack's last deploy used, and those of running requests,
@@ -173,13 +181,10 @@ Dill's `host` package:
   the same user owns the folder; otherwise it refuses and says why. The marker
   stays after Brine is removed, until someone removes it with
   `docker volume rm` (the volume is labelled `dill.state-marker`).
-- **Relative bind mounts are a known gap**, here and on paired hosts. The agent
-  evaluates each deploy in its own uploaded copy of the project, so a relative
-  bind source such as `./data` names a folder in that copy, not in the stack's
-  folder: each deploy gets a new path, which recreates the container, and data
-  written there stays with the old copy. A missing folder fails the deploy. Local
-  stacks stay on the `dill` program until Dill keeps one folder per stack.
-  Absolute bind sources are not affected.
+- A relative bind source such as `./data` resolves in the stack's own files,
+  the workspace folder or the Git folder, as it does for the `dill` program, not
+  in the uploaded copy. Moving a stack between the two keeps its bind folders and
+  its containers.
 - Deploying works only through a local Unix engine socket. With another engine
   address, the agent only reads, and Brine logs why.
 - On SIGTERM Brine waits up to 3 minutes for its agent's running deploys, as a

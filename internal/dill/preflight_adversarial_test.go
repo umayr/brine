@@ -77,7 +77,7 @@ func TestPreflightAdditionalCoherence(t *testing.T) {
 }
 
 func TestPreflightSyntheticInputCommitmentSeparation(t *testing.T) {
-	b, e := os.ReadFile("testdata/dill-0.26.0/preflight/canonical-vectors.json")
+	b, e := os.ReadFile("testdata/dill-0.27.0/preflight/canonical-vectors.json")
 	if e != nil {
 		t.Fatal(e)
 	}
@@ -126,7 +126,7 @@ func TestPreflightSyntheticInputCommitmentSeparation(t *testing.T) {
 
 func FuzzPreflightDecode(f *testing.F) {
 	for _, name := range []string{"preview-up-create.json", "preview-up-recreate.json", "preview-empty-start.json", "preview-metadata-unknown.json", "preview-limit-failure.json", "preview-invalid-contract.json"} {
-		b, e := os.ReadFile("testdata/dill-0.26.0/preflight/" + name)
+		b, e := os.ReadFile("testdata/dill-0.27.0/preflight/" + name)
 		if e != nil {
 			f.Fatal(e)
 		}

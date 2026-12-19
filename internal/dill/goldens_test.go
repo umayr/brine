@@ -14,7 +14,7 @@ import (
 	"github.com/umayr/brine/internal/dillserve"
 )
 
-const goldens = "testdata/dill-0.26.0"
+const goldens = "testdata/dill-0.27.0"
 
 func TestGoldensMatchBundledDill(t *testing.T) {
 	dockerfile, err := os.ReadFile("../../Dockerfile")

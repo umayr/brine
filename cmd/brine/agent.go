@@ -5,6 +5,7 @@ import (
 	"errors"
 	"flag"
 	"fmt"
+	"io/fs"
 	"log"
 	"os"
 	"os/exec"
@@ -31,7 +32,7 @@ func runAgent(args []string) error {
 	dir := flags.String("state-dir", "/var/lib/brine-agent", "absolute private directory for this agent's key and pairing")
 	engineName := flags.String("engine", "docker", "container engine on this host: docker or podman")
 	socket := flags.String("engine-socket", "", "absolute path of the engine's API socket (default: the engine's usual path)")
-	deployDir := flags.String("deploy-dir", "", "absolute directory for deploying: Dill's state, secret files and uploaded projects. Mount it at the same path inside the agent's container and on the host (default: deploy inside --state-dir)")
+	deployDir := flags.String("deploy-dir", "", "absolute directory for deploying: Dill's state, secret files, uploaded projects and each stack's relative bind mounts (in stacks/<stack>). Mount it at the same path inside the agent's container and on the host (default: deploy inside --state-dir)")
 	pklName := flags.String("pkl", "pkl", "the Pkl program Dill evaluates projects with")
 	shutdownWait := flags.Duration("shutdown-wait", 3*time.Minute, "how long to wait for running deploys after SIGTERM before exiting. The engine's stop timeout must be longer")
 	if err := flags.Parse(args); err != nil {
@@ -90,7 +91,7 @@ func runAgent(args []string) error {
 	if *deployDir == "" {
 		*deployDir = filepath.Join(*dir, "deploy")
 	}
-	open, closeDeploy, err := deployOpener(*deployDir, "", *pklName, *engineName, path)
+	open, closeDeploy, err := deployOpener(*deployDir, "", *pklName, *engineName, path, nil)
 	if err != nil {
 		// An agent that cannot deploy can still read.
 		log.Printf("deploying is off: %v", err)
@@ -159,8 +160,9 @@ func moduleVersion(info *debug.BuildInfo, path string) string {
 // folders it needs are made here; the engine must see the secret files and the
 // uploaded projects at the paths the agent sees them at. secrets is the secret
 // files folder, which is made inside dir when empty; one that is given is left
-// as it is, since others may write it too.
-func deployOpener(dir, secrets, pkl, engineName, socket string) (open func(context.Context) (*agenthost.Deploying, error), closeAll func(), err error) {
+// as it is, since others may write it too. bindRoot is the folder of a stack's
+// relative bind mounts; nil means stacks/<stack> inside dir.
+func deployOpener(dir, secrets, pkl, engineName, socket string, bindRoot func(string) (string, error)) (open func(context.Context) (*agenthost.Deploying, error), closeAll func(), err error) {
 	if !filepath.IsAbs(dir) {
 		return nil, nil, errors.New("--deploy-dir must be an absolute path")
 	}
@@ -175,7 +177,11 @@ func deployOpener(dir, secrets, pkl, engineName, socket string) (open func(conte
 		return nil, nil, err
 	}
 	folders := map[string]string{"secrets": secrets}
-	for _, name := range []string{"state", "secrets", "pkl-cache", "snapshots"} {
+	names := []string{"state", "secrets", "pkl-cache", "snapshots"}
+	if bindRoot == nil {
+		names = append(names, "stacks")
+	}
+	for _, name := range names {
 		if folders[name] != "" {
 			continue
 		}
@@ -187,6 +193,10 @@ func deployOpener(dir, secrets, pkl, engineName, socket string) (open func(conte
 		if err := os.Chmod(folders[name], 0o700); err != nil {
 			return nil, nil, err
 		}
+	}
+	if bindRoot == nil {
+		stacks := folders["stacks"]
+		bindRoot = func(stack string) (string, error) { return stackFolder(stacks, stack) }
 	}
 	kind := host.Docker
 	if engineName == "podman" {
@@ -205,7 +215,7 @@ func deployOpener(dir, secrets, pkl, engineName, socket string) (open func(conte
 		mu.Lock()
 		opened = h
 		mu.Unlock()
-		return &agenthost.Deploying{Deployer: h, Snapshots: folders["snapshots"]}, nil
+		return &agenthost.Deploying{Deployer: h, Snapshots: folders["snapshots"], BindRoot: bindRoot}, nil
 	}
 	return open, func() {
 		mu.Lock()
@@ -214,4 +224,16 @@ func deployOpener(dir, secrets, pkl, engineName, socket string) (open func(conte
 			_ = opened.Close()
 		}
 	}, nil
+}
+
+// stackFolder is the folder of a stack's relative bind mounts on a paired host,
+// <stacks>/<stack>, made 0700 the first time a request names the stack. The
+// agent has already checked the name. The folder holds the stack's data, so
+// nothing removes it.
+func stackFolder(stacks, stack string) (string, error) {
+	dir := filepath.Join(stacks, stack)
+	if err := os.Mkdir(dir, 0o700); err != nil && !errors.Is(err, fs.ErrExist) {
+		return "", err
+	}
+	return dir, nil
 }

@@ -17,6 +17,7 @@ import (
 	"github.com/umayr/brine/internal/agenthost"
 	"github.com/umayr/brine/internal/engine"
 	"github.com/umayr/brine/internal/hosttest"
+	"github.com/umayr/brine/internal/store"
 )
 
 // infoOnly is Dill's host package as far as Describe needs it.
@@ -149,7 +150,7 @@ func TestBrinesOwnAgentFolders(t *testing.T) {
 	}
 	t.Setenv("PATH", bin)
 	data, secrets := t.TempDir(), filepath.Join(t.TempDir(), "secrets")
-	open, closeDeploy, err := localDeployOpener(data, secrets, "docker", "unix:///synthetic/engine.sock")
+	open, closeDeploy, err := localDeployOpener(data, secrets, "docker", "unix:///synthetic/engine.sock", func(string) (string, error) { return "", nil })
 	if err != nil || open == nil {
 		t.Fatal(err)
 	}
@@ -166,7 +167,7 @@ func TestBrinesOwnAgentFolders(t *testing.T) {
 		}
 	}
 	// Dill's host package takes only a Unix socket.
-	if _, _, err := localDeployOpener(data, secrets, "docker", "tcp://127.0.0.1:2375"); err == nil {
+	if _, _, err := localDeployOpener(data, secrets, "docker", "tcp://127.0.0.1:2375", func(string) (string, error) { return "", nil }); err == nil {
 		t.Fatal("deploying through a TCP engine address")
 	}
 }
@@ -174,7 +175,7 @@ func TestBrinesOwnAgentFolders(t *testing.T) {
 // Without a local engine socket, the agent still reads and never deploys.
 func TestBrinesOwnAgentWithoutAUnixSocketOnlyReads(t *testing.T) {
 	eng := hosttest.NewEngine("OWN")
-	a, err := startLocalAgent(t.TempDir(), "", "docker", "tcp://127.0.0.1:2375", true, eng, t.Logf)
+	a, err := startLocalAgent(t.TempDir(), "", "docker", "tcp://127.0.0.1:2375", true, nil, eng, t.Logf)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -195,7 +196,7 @@ func TestBrinesOwnAgentDoesNotOpenDillUntilAsked(t *testing.T) {
 	}
 	t.Setenv("PATH", bin)
 	data := t.TempDir()
-	a, err := startLocalAgent(data, filepath.Join(data, "secrets"), "docker", "unix:///synthetic/engine.sock", false, hosttest.NewEngine("OWN"), t.Logf)
+	a, err := startLocalAgent(data, filepath.Join(data, "secrets"), "docker", "unix:///synthetic/engine.sock", false, nil, hosttest.NewEngine("OWN"), t.Logf)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -265,7 +266,7 @@ func TestLocalValidateOptions(t *testing.T) {
 // Brine's own agent tells the hosts manager which engine it serves, so that a
 // paired host on the same one can be refused.
 func TestBrinesOwnAgentNamesItsEngine(t *testing.T) {
-	a, err := startLocalAgent(t.TempDir(), "", "docker", "unix:///synthetic/engine.sock", false, hosttest.NewEngine("OWN"), t.Logf)
+	a, err := startLocalAgent(t.TempDir(), "", "docker", "unix:///synthetic/engine.sock", false, nil, hosttest.NewEngine("OWN"), t.Logf)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -279,7 +280,7 @@ func TestBrinesOwnAgentNamesItsEngine(t *testing.T) {
 // The answer naming Brine's own engine is reused for a while; it is read
 // again after that.
 func TestBrinesOwnEngineIsReadAgainLater(t *testing.T) {
-	a, err := startLocalAgent(t.TempDir(), "", "docker", "unix:///synthetic/engine.sock", false, hosttest.NewEngine("OWN"), t.Logf)
+	a, err := startLocalAgent(t.TempDir(), "", "docker", "unix:///synthetic/engine.sock", false, nil, hosttest.NewEngine("OWN"), t.Logf)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -297,5 +298,56 @@ func TestBrinesOwnEngineIsReadAgainLater(t *testing.T) {
 	a.own.Store(&cachedOwn{engine: first.engine, at: first.at.Add(-ownEngineFor)})
 	if own, err := a.OwnEngine(t.Context()); err != nil || own.ID != "docker:OWN" || a.own.Load().at.Before(first.at) {
 		t.Fatalf("not read again: %+v, %v", own, err)
+	}
+}
+
+// A local stack's relative bind mounts resolve in the folder of its files, the
+// workspace or the Git folder, where the dill program resolves them.
+func TestLocalBindRootIsTheStacksFiles(t *testing.T) {
+	data := t.TempDir()
+	st, err := store.NewFSStore(data)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := st.Create("files", "amends \"dill.pkl\"\n"); err != nil {
+		t.Fatal(err)
+	}
+	repo, err := st.RepoDir("git")
+	if err != nil {
+		t.Fatal(err)
+	}
+	folder := filepath.Join(repo, "apps", "db")
+	if err := os.MkdirAll(folder, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(folder, "main.pkl"), []byte("amends \"dill.pkl\"\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := st.CreateFromGit("git", &store.GitSource{URL: "https://example.invalid/repo.git", Folder: "apps/db"}, "main.pkl"); err != nil {
+		t.Fatal(err)
+	}
+	root := localBindRoot(st)
+	for name, want := range map[string]string{"files": filepath.Join(data, "stacks", "files"), "git": folder} {
+		if got, err := root(name); err != nil || got != want {
+			t.Errorf("%s: %q %v, want %q", name, got, err, want)
+		}
+	}
+	if got, err := root("missing"); err == nil {
+		t.Errorf("a stack Brine does not have: %q", got)
+	}
+}
+
+// A paired host keeps a stack's bind mounts in <deploy-dir>/stacks/<stack>,
+// private, and the same folder every time.
+func TestPairedStackFolder(t *testing.T) {
+	stacks := t.TempDir()
+	for range 2 {
+		dir, err := stackFolder(stacks, "web")
+		if err != nil || dir != filepath.Join(stacks, "web") {
+			t.Fatalf("%q %v", dir, err)
+		}
+		if info, err := os.Lstat(dir); err != nil || !info.IsDir() || info.Mode().Perm() != 0o700 {
+			t.Fatalf("%v %v", info, err)
+		}
 	}
 }
