@@ -213,11 +213,6 @@ func TestHostImagePullOutcomes(t *testing.T) {
 	if g := rig.get("/web/host-groups/" + id + "?kind=images").Body.String(); !strings.Contains(g, "alpine") {
 		t.Errorf("the pulled image is not listed: %s", g)
 	}
-	// Registry credentials are for this host only.
-	w = rig.post(pull(id), url.Values{"ref": {"alpine"}, "registry": {"r.example"}, "registry_user": {"u"}, "registry_password": {"p"}})
-	if w.Code != http.StatusBadRequest || len(eng.Pulls()) != 1 || strings.Contains(w.Body.String(), "p</") {
-		t.Errorf("credentials: %d %s", w.Code, w.Body)
-	}
 	// A stream that breaks is unknown, and is asked once.
 	eng.BreakPulls(true)
 	w = rig.post(pull(id), url.Values{"ref": {"redis"}})
@@ -261,5 +256,99 @@ func TestHostImageRemove(t *testing.T) {
 	}
 	if w := rig.post(path, nil); w.Code != http.StatusNotFound {
 		t.Errorf("gone: %d", w.Code)
+	}
+}
+
+const registryRef = "registry.example.com/team/app:1"
+
+func credentialForm(mutate func(url.Values)) url.Values {
+	v := url.Values{"ref": {registryRef}, "registry": {"registry.example.com"}, "registry_user": {"deployer"}, "registry_password": {"s3cret-pull-token"}}
+	if mutate != nil {
+		mutate(v)
+	}
+	return v
+}
+
+func TestHostImagePullWithRegistryCredentials(t *testing.T) {
+	rig := newGroupsRig(t)
+	eng := hosttest.NewEngine("e")
+	id, _ := rig.pair("alpha", agentapi.Access_ACCESS_DEPLOY, eng)
+	w := rig.post(pull(id), credentialForm(nil))
+	if w.Code != http.StatusOK || !strings.Contains(w.Body.String(), "ui-notice-info") || w.Header().Get("Cache-Control") != "no-store" {
+		t.Fatalf("pull: %d %v %s", w.Code, w.Header(), w.Body)
+	}
+	got := eng.CredentialPulls()
+	if len(got) != 1 || got[0].Registry != "registry.example.com" || got[0].Username != "deployer" || got[0].Password != "s3cret-pull-token" {
+		t.Fatalf("the engine was not given the credentials for this pull: %+v", got)
+	}
+	if p := eng.Pulls(); len(p) != 1 || p[0] != registryRef {
+		t.Fatalf("pulled %v", p)
+	}
+	for _, seen := range []string{w.Body.String(), rig.get("/web/host-groups/" + id + "?kind=images").Body.String(), rig.get("/images").Body.String()} {
+		if strings.Contains(seen, "s3cret-pull-token") || strings.Contains(seen, "deployer") {
+			t.Fatalf("a credential was shown: %.200s", seen)
+		}
+	}
+	// A plain pull afterwards carries none.
+	rig.post(pull(id), url.Values{"ref": {"alpine"}})
+	if len(eng.CredentialPulls()) != 1 {
+		t.Fatal("credentials were reused for a later pull")
+	}
+}
+
+func TestHostImagePullCredentialDenials(t *testing.T) {
+	rig := newGroupsRig(t)
+	eng := hosttest.NewEngine("e")
+	id, _ := rig.pair("alpha", agentapi.Access_ACCESS_DEPLOY, eng)
+	ro := hosttest.NewEngine("ro")
+	roID, _ := rig.pair("ro", agentapi.Access_ACCESS_READ_ONLY, ro)
+	for name, c := range map[string]struct {
+		path    string
+		form    url.Values
+		headers map[string]string
+		want    int
+	}{
+		"anonymous":            {pull(id), credentialForm(nil), nil, http.StatusUnauthorized},
+		"API token":            {pull(id), credentialForm(nil), hostsBearer(), http.StatusForbidden},
+		"no CSRF":              {pull(id), credentialForm(nil), map[string]string{"Cookie": rig.session["Cookie"]}, http.StatusForbidden},
+		"other registry":       {pull(id), credentialForm(func(v url.Values) { v.Set("registry", "other.example.com") }), rig.session, http.StatusBadRequest},
+		"upper case":           {pull(id), credentialForm(func(v url.Values) { v.Set("registry", "Registry.example.com") }), rig.session, http.StatusBadRequest},
+		"an address":           {pull(id), credentialForm(func(v url.Values) { v.Set("registry", "10.0.0.1"); v.Set("ref", "10.0.0.1/team/app:1") }), rig.session, http.StatusBadRequest},
+		"docker hub":           {pull(id), credentialForm(func(v url.Values) { v.Set("registry", "docker.io"); v.Set("ref", "docker.io/library/alpine") }), rig.session, http.StatusBadRequest},
+		"no password":          {pull(id), credentialForm(func(v url.Values) { v.Del("registry_password") }), rig.session, http.StatusBadRequest},
+		"no user":              {pull(id), credentialForm(func(v url.Values) { v.Del("registry_user") }), rig.session, http.StatusBadRequest},
+		"no registry":          {pull(id), credentialForm(func(v url.Values) { v.Del("registry") }), rig.session, http.StatusBadRequest},
+		"duplicate password":   {pull(id), credentialForm(func(v url.Values) { v.Add("registry_password", "x") }), rig.session, http.StatusBadRequest},
+		"duplicate reference":  {pull(id), credentialForm(func(v url.Values) { v.Add("ref", "registry.example.com/other:1") }), rig.session, http.StatusBadRequest},
+		"credentials in query": {pull(id) + "?registry_password=s3cret-pull-token", credentialForm(nil), rig.session, http.StatusBadRequest},
+		"reference in query":   {pull(id) + "?ref=" + registryRef, credentialForm(nil), rig.session, http.StatusBadRequest},
+		"read-only host":       {pull(roID), credentialForm(nil), rig.session, http.StatusForbidden},
+	} {
+		w := rig.do("POST", c.path, c.headers, c.form)
+		if w.Code != c.want {
+			t.Errorf("%s: %d %s", name, w.Code, w.Body)
+		}
+		if strings.Contains(w.Body.String(), "s3cret-pull-token") {
+			t.Errorf("%s: the response repeats the password", name)
+		}
+	}
+	if len(eng.CredentialPulls()) != 0 || len(eng.Pulls()) != 0 || len(ro.CredentialPulls()) != 0 || len(ro.Pulls()) != 0 {
+		t.Fatalf("a refused request reached a host: %v %v %v %v", eng.CredentialPulls(), eng.Pulls(), ro.CredentialPulls(), ro.Pulls())
+	}
+}
+
+// A pull whose stream breaks has an unknown result, with or without credentials,
+// and is asked once.
+func TestHostImagePullWithCredentialsIsNeverRetried(t *testing.T) {
+	rig := newGroupsRig(t)
+	eng := hosttest.NewEngine("e")
+	id, _ := rig.pair("alpha", agentapi.Access_ACCESS_DEPLOY, eng)
+	eng.BreakPulls(true)
+	w := rig.post(pull(id), credentialForm(nil))
+	if !strings.Contains(w.Body.String(), "ui-notice-warning") || strings.Contains(w.Body.String(), "ui-notice-info") || strings.Contains(w.Body.String(), "s3cret-pull-token") {
+		t.Errorf("broken stream: %s", w.Body)
+	}
+	if n := len(eng.CredentialPulls()); n != 1 {
+		t.Errorf("the broken pull was retried: %d", n)
 	}
 }

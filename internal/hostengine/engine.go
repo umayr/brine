@@ -1,17 +1,20 @@
 // Package hostengine is engine.Engine for a paired host, answered by its Brine
 // agent.
 //
-// It has no console and no pulls with registry credentials: those stay local.
+// It has no console: that stays local. A pull may carry registry credentials
+// for that one pull; they are sent in the request and kept nowhere.
 package hostengine
 
 import (
 	"context"
 	"errors"
+	"fmt"
 	"io"
 	"regexp"
 	"strings"
 	"time"
 
+	cerrdefs "github.com/containerd/errdefs"
 	"google.golang.org/grpc"
 	"google.golang.org/protobuf/types/known/timestamppb"
 
@@ -33,11 +36,11 @@ type Engine struct {
 }
 
 var (
-	_ engine.Engine                  = (*Engine)(nil)
-	_ engine.ContainerMetricsReader  = (*Engine)(nil)
+	_ engine.Engine                   = (*Engine)(nil)
+	_ engine.ContainerMetricsReader   = (*Engine)(nil)
 	_ engine.RegistryCredentialPuller = (*Engine)(nil)
-	_ engine.ResourceInventoryReader = (*Engine)(nil)
-	_ engine.RestartCountReader      = (*Engine)(nil)
+	_ engine.ResourceInventoryReader  = (*Engine)(nil)
+	_ engine.RestartCountReader       = (*Engine)(nil)
 )
 
 // New returns the engine of the paired host with this ID.

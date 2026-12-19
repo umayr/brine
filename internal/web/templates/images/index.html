@@ -100,10 +100,10 @@ function reportImagePullUnconfirmed() {
           <label class="ui-label" for="pull-ref"><span class="ui-label-text">Image reference</span></label>
           <input id="pull-ref" type="text" name="ref" class="ui-input" placeholder="nginx:alpine" required>
         </div>
-        {{if and .CSRF .RegistryCredentials}}
-        <details class="inv-pull-creds" data-pull-creds>
+        {{if and .CSRF (or .RegistryCredentials .PullHosts)}}
+        <details class="inv-pull-creds" data-pull-creds data-pull-creds-local="{{if .RegistryCredentials}}yes{{else}}no{{end}}">
           <summary>Private registry credentials</summary>
-          <p class="ui-dialog-text">Optional, for this pull only. Use a trusted registry host matching the image reference. Credentials go to the configured engine and are not saved by Brine.</p>
+          <p class="ui-dialog-text">Optional, for this pull only. Use a trusted registry host matching the image reference. Credentials go to the engine of the selected host and are not saved by Brine.</p>
           <div class="ui-field">
             <label class="ui-label" for="pull-registry"><span class="ui-label-text">Registry host</span></label>
             <input id="pull-registry" type="text" name="registry" class="ui-input" placeholder="registry.example.com:443" maxlength="259" spellcheck="false">
@@ -117,7 +117,6 @@ function reportImagePullUnconfirmed() {
             <input id="pull-registry-password" type="password" name="registry_password" class="ui-input" autocomplete="new-password" maxlength="4096">
           </div>
         </details>
-        <p class="ui-dialog-text" data-pull-remote-note hidden>Registry credentials are for this host only.</p>
         {{end}}
         <div class="ui-dialog-actions">
           <button class="ui-button ui-button-ghost" type="button" onclick="document.getElementById('pull-modal').close()">Cancel</button>

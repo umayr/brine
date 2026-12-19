@@ -495,12 +495,30 @@ func TestHostThatIsNotConnected(t *testing.T) {
 	}
 }
 
+// Credentials for another registry never leave Brine: the pull is refused before
+// the host is asked. This engine has no host to ask, so asking would panic.
+func TestCredentialedPullIsCheckedBeforeAnythingIsSent(t *testing.T) {
+	remote := hostengine.New(nil, "")
+	for name, c := range map[string]engine.RegistryPullCredentials{
+		"other registry": {Registry: "other.example.com", Username: "u", Password: "p"},
+		"upper case":     {Registry: "Registry.example.com", Username: "u", Password: "p"},
+		"docker hub":     {Registry: "docker.io", Username: "u", Password: "p"},
+		"an address":     {Registry: "10.0.0.1", Username: "u", Password: "p"},
+		"no password":    {Registry: "registry.example.com", Username: "u"},
+	} {
+		rc, err := remote.PullImageWithRegistryCredentials(t.Context(), "registry.example.com/team/app:1", c)
+		if rc != nil || !cerrdefs.IsInvalidArgument(err) {
+			t.Errorf("%s: %v %v", name, rc, err)
+		}
+	}
+}
+
 // The pages offer a console and registry credentials only where these say so.
-func TestRemoteEngineOffersNoConsoleOrCredentials(t *testing.T) {
+func TestRemoteEngineOffersCredentialsButNoConsole(t *testing.T) {
 	remote := &engine.LifecycleGuard{Engine: hostengine.New(nil, "")}
 	local := &engine.LifecycleGuard{Engine: &engine.DockerEngine{}}
-	if engine.Offers[engine.ContainerConsoleOpener](remote) || engine.Offers[engine.RegistryCredentialPuller](remote) {
-		t.Error("the remote engine offers what it cannot do")
+	if engine.Offers[engine.ContainerConsoleOpener](remote) || !engine.Offers[engine.RegistryCredentialPuller](remote) {
+		t.Error("the remote engine offers what it cannot do, or lost credentials")
 	}
 	if !engine.Offers[engine.ContainerConsoleOpener](local) || !engine.Offers[engine.RegistryCredentialPuller](local) {
 		t.Error("the local engine lost a capability")

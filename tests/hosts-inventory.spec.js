@@ -79,12 +79,10 @@ test('the pull dialog has a Host select with unavailable hosts disabled and the 
   await expect(select.locator('option', { hasText: 'beta' })).toHaveText('beta · read-only agent');
   await expect(select.locator('option', { hasText: 'gone' })).toHaveText('gone · not connected');
   await expect(select.locator('option', { hasText: 'nås-ü 🚀' })).toBeDisabled();
-  // Credentials are for this host only.
-  await expect(page.locator('[data-pull-remote-note]')).toBeHidden();
+  // A paired host takes registry credentials for one pull, like this host.
   const ephemeral = await select.locator('option', { hasText: 'ephemeral' }).getAttribute('value');
   await select.selectOption(ephemeral);
-  await expect(page.locator('[data-pull-remote-note]')).toBeVisible();
-  await expect(page.locator('[data-pull-creds]')).toBeHidden();
+  await expect(page.locator('[data-pull-creds]')).toBeVisible();
   await snap(page, 'pull-dialog-1440-dark');
   await page.locator('#pull-ref').fill('redis:7');
   await page.locator('#pull-submit').click();

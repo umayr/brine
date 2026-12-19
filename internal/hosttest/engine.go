@@ -38,6 +38,7 @@ type Engine struct {
 	images     []engine.ImageInfo
 	resources  engine.ResourceInventory
 	pulls      []string
+	credPulls  []engine.RegistryPullCredentials
 	removed    []string
 	breakPulls bool
 
@@ -377,6 +378,22 @@ func (e *Engine) PullImage(_ context.Context, ref string) (io.ReadCloser, error)
 	}
 	e.images = append(e.images, engine.ImageInfo{ID: strings.TrimPrefix(ImageID(ref), "sha256:")[:12], FullID: ImageID(ref), Tags: []string{ref}, Size: 7 << 20, Created: time.Now()})
 	return io.NopCloser(strings.NewReader("{\"status\":\"Pulling from synthetic\"}\n{\"status\":\"Download complete\"}\n")), nil
+}
+
+// PullImageWithRegistryCredentials is a pull that carries credentials. It keeps
+// what it was given so a test can check what reached the engine.
+func (e *Engine) PullImageWithRegistryCredentials(ctx context.Context, ref string, c engine.RegistryPullCredentials) (io.ReadCloser, error) {
+	e.mu.Lock()
+	e.credPulls = append(e.credPulls, c)
+	e.mu.Unlock()
+	return e.PullImage(ctx, ref)
+}
+
+// CredentialPulls is the credentials engine pulls were given, in order.
+func (e *Engine) CredentialPulls() []engine.RegistryPullCredentials {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	return append([]engine.RegistryPullCredentials(nil), e.credPulls...)
 }
 
 func (e *Engine) RemoveImage(_ context.Context, ref string, _ bool) error {

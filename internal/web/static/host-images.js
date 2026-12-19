@@ -12,11 +12,11 @@
     form.setAttribute('action', remote ? `/web/hosts/${select.value}/images/pull` : '/web/images/pull');
     const creds = form.querySelector('[data-pull-creds]');
     if (creds) {
-      creds.hidden = remote;
-      if (remote) window.clearPullCredentials?.();
+      // A paired host takes credentials; this host only if its engine does.
+      const offered = remote || creds.dataset.pullCredsLocal === 'yes';
+      creds.hidden = !offered;
+      if (!offered) window.clearPullCredentials?.();
     }
-    const note = form.querySelector('[data-pull-remote-note]');
-    if (note) note.hidden = !remote;
   }
   if (form && select) {
     // htmx fixed the path when it processed the form: say where this one goes.
