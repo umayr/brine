@@ -65,6 +65,7 @@
   --syntax-punctuation: #a3a3a3;
 
   --pal-scrim: #000000bd;
+  --pal-terminal: #000; /* the console terminal keeps xterm's own black in both themes */
   --pal-shadow: #0006;
   --pal-shadow-strong: #0008;
   --pal-shadow-none: #0000;
@@ -107,6 +108,7 @@
   --syntax-punctuation: #525252;
 
   --pal-scrim: #00000088;
+  --pal-terminal: #000;
 }
 
 /* Accent selection (theme.js sets data-accent). Set --pal-accent to a fixed colour to
@@ -133,6 +135,7 @@
   --surface-overlay: var(--n-2);
   --surface-raised: var(--n-3);
   --surface-scrim: var(--pal-scrim);
+  --surface-terminal: var(--pal-terminal);
 
   /* text */
   --text-default: var(--n-9);

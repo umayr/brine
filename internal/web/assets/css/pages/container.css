@@ -20,7 +20,7 @@
 .cd-measures { margin: 0; padding: 0; background: none; }
 /* xterm paints its black on a viewport only as wide as this box, so the box that
    scrolls sideways carries the terminal's background, in both themes. */
-.cd-console-term { overflow-x: auto; margin-top: var(--space-3); background: #000; }
+.cd-console-term { overflow-x: auto; margin-top: var(--space-3); background: var(--surface-terminal); }
 
 .cd-logs { overflow: hidden; }
 .cd-logs-head { gap: var(--space-3); }
