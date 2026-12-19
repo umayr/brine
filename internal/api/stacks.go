@@ -386,7 +386,7 @@ func (h *stackHandler) teardown(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusNotFound, err.Error())
 		return
 	}
-	if refuseHostStack(w, stack) {
+	if h.hostTeardown(w, r, stack, confirmation) {
 		return
 	}
 	if _, err := h.store.ReadPkl(stack.Name); err != nil {

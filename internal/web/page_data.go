@@ -98,7 +98,8 @@ type stackDetailData struct {
 	HostNote    string
 	// HostActions are the actions the host offers beyond deploying, in the words
 	// it uses. HostActionsUnknown is set when the host could not be asked.
-	HostCanStop, HostCanDown, HostActionsUnknown bool
+	HostCanStart, HostCanStop, HostCanRestart, HostCanDown, HostCanTeardown bool
+	HostActionsUnknown                                                      bool
 	// HostDeploy is set when the stack deploys through hostdeploy, and
 	// LocalDeploy when that is Brine's own agent on this machine.
 	HostDeploy, LocalDeploy bool

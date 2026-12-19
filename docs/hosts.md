@@ -154,9 +154,9 @@ bundled `dill` program, and the agent only reads: it does not open Dill's `host`
 package, so it leaves nothing on the engine.
 
 Local stacks are moving to it. When a build turns that on, a local stack's
-**Plan**, **Stop** and **Down** are reviewed and sent as a host stack's are, to
-the target **this machine**; **Start**, **Restart**, **Teardown** and **Delete**
-still run the `dill` program, against the same engine. Variables and secret files
+**Plan**, **Start**, **Stop**, **Restart**, **Down** and **Teardown** are
+reviewed and sent as a host stack's are, to the target **this machine**;
+**Delete** still runs the `dill` program, against the same engine. Variables and secret files
 are the stack's local ones. History, Activity, Attention and the deployed
 revision read the local attempt history and the agent's deploy records
 together, so attempts made before the switch still count. A local stack is Brine's own whoever started it, as
@@ -262,9 +262,9 @@ unresolved. Git auto-deploy, when it is on, follows the stack to its new target.
 - On the review page, only the owner, in a browser session, can plan, apply,
   cancel, acknowledge or change the target. Members and API tokens cannot. The
   API routes below have their own roles.
-- **Stop** and **Down** are offered on a host stack when the host's agent lists
-  them (it reports the actions Dill gives it; an older Dill lists none and
-  deploys only). Each is planned on the host and reviewed like a deploy before
+- **Start**, **Stop**, **Restart**, **Down** and **Teardown** are offered on a
+  host stack when the host's agent lists them (it reports the actions Dill gives
+  it; an older Dill lists none and deploys only). Each is planned on the host and reviewed like a deploy before
   anything is sent, with the same rules: the request is saved before it is sent
   and never sent again, one unresolved request blocks the stack, and only the
   owner in a browser session can do it. They use the stack's project when it can
@@ -276,30 +276,48 @@ unresolved. Git auto-deploy, when it is on, follows the stack to its new target.
   the engine cannot guarantee identity-safe removal. The review marks the
   network **kept** before you confirm, and the record shows it as kept on
   purpose, not as a failure. A review with nothing to change (no change, no
-  hook and nothing to take over) offers no apply, only Discard. Start, restart, remove,
-  teardown and jobs come later and are refused with a reason, never run on this
-  machine instead.
-- **API.** `POST /api/stacks/{name}/up`, `/stop` and `/down` work on a host stack
-  as they do on a local one, as one call that plans and applies on the host and
+  hook and nothing to take over) offers no apply, only Discard.
+- **Start**, **Restart** and **Teardown** always send the project, as a deploy
+  does, so they have no labels fallback: when the files cannot be read or the
+  host cannot evaluate them, they are refused and nothing is sent. They are held
+  back by an engine mismatch and refused for a broker stack, as a deploy is; the
+  `dill` program's teardown route applied the same engine check.
+- **Start** and **Restart** write the stack's secret files first and take the
+  timeout, but do not count as a deploy: the grants a later remote start or
+  restart reuses still come from the last successful deploy. Like stop, they run
+  unattended (API and webhooks) on a stack Brine did not deploy: they act only
+  on containers that exist and do not change the stack's definition, though the
+  secret files are written under the stack's name first.
+- **Teardown** removes the stack's containers and images; Dill keeps existing
+  networks and named volumes and reports an error if it cannot remove a
+  resource. Its review asks for the stack's exact name, and Brine checks that
+  name on the server before anything is sent, whatever sent the request; a wrong
+  name leaves the review as it was. After a successful teardown the stack shows
+  as not deployed, as after a down.
+- Remove and jobs are not offered, and nothing is ever run on this machine
+  instead.
+- **API.** `POST /api/stacks/{name}/up`, `/start`, `/stop`, `/restart`, `/down`
+  and `/teardown` work on a host stack as they do on a local one, as one call
+  that plans and applies on the host and
   waits for its answer. The same checks apply as for a webhook: a request left
   unresolved, a stack another run is driving, a stack Brine did not deploy (for
-  up, and for down since it removes whatever carries the stack's name; stop is
-  allowed), a stop by labels without the project, a missing action, an
+  up, and for down and teardown since they remove whatever carries the stack's
+  name; stop, start and restart are allowed), a stop by labels without the project, a missing action, an
   unreadable source or secret and a host that is not connected are each refused
   with a fixed reason, and nothing is sent. The response ends with `[brine:done]`,
   `[brine:error]` or, when the host's answer is not final, `[brine:unknown]`. The
-  roles are the local ones: the owner's API token can run up, stop and down; an
-  operator or admin member with a grant on the stack can run stop; viewers,
-  members for down and up, and scoped keys cannot. A plan tag is refused, since
-  it cannot be checked on a host.
+  roles and grants are the local ones for each action. Teardown needs
+  `{"confirm":"exact-stack-name"}`, as locally, and the name is checked again
+  before the host is asked. A plan tag is refused, since it cannot be checked on
+  a host.
 - `GET /api/stacks/{name}/plan` on a host stack returns the host's own plan as
   `{"target":"host","host":…,"action":"up","plan":{…}}`, with the host's resource
   verbs and raw field changes rather than Dill's local service-shaped plan. It
   saves nothing, so a review a person has open stays, and it has the same
   refusals as an action. `GET /api/stacks/{name}/containers` on a host stack
   lists that host's containers for the stack, never this machine's, under the
-  same role and grant checks as a local stack. Start, restart, teardown and
-  delete of a host stack are still refused with a 409.
+  same role and grant checks as a local stack. Deleting a host stack is still
+  refused with a 409.
 - **History, Activity and Attention.** The History tab lists the stack's deploy
   records. Activity has a **Host deploys** source with every request that was
   sent, Dill's outcome and reason as reported, and whether it came from the
