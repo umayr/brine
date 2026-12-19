@@ -56,10 +56,10 @@ func (e exitStatus) Error() string { return fmt.Sprintf("exit status %d", int(e)
 
 // Fixed words of the inventory's findings.
 const (
-	reasonBroker   = "it uses the retired secret broker, so the agent refuses to plan or deploy it"
-	fixBroker      = "Migrate it off the broker, or remove it, from its Variables tab"
-	reasonOutside  = "its recipe reads outside its folder; the agent evaluates only that folder, so validate, plan and deploy fail there"
-	fixOutside     = "Move the file it reads into the stack's folder (for a Git stack, its subfolder) and import it from there"
+	reasonBroker  = "it uses the retired secret broker, so the agent refuses to plan or deploy it"
+	fixBroker     = "Migrate it off the broker, or remove it, from its Variables tab"
+	reasonOutside = "its recipe reads outside its folder; the agent evaluates only that folder, so validate, plan and deploy fail there"
+	fixOutside    = "Move the file it reads into the stack's folder (for a Git stack, its subfolder) and import it from there"
 	// The agent refuses Stop, Down and Teardown of such a stack too, so the
 	// fix is the dill program bundled in Brine's image, run by a person. That
 	// program refuses too when the recipe still declares secrets, which Brine
