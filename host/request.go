@@ -54,8 +54,8 @@ type Request struct {
 	// configuration's engine, as --engine does, with the same refusal of what
 	// that engine does not support.
 	Stack string
-	// Recipe may be nil only for Stop and Down of a whole stack. Dill then
-	// finds the stack's containers by their ownership labels, for when the
+	// Recipe may be nil only for Stop, Down and Remove of a whole stack. Dill
+	// then finds the stack's containers by their ownership labels, for when the
 	// project is missing or does not evaluate. It still locks and journals.
 	// Without a recipe no hooks run and no dependency order is known.
 	Recipe *Recipe

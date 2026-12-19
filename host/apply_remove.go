@@ -3,6 +3,7 @@ package host
 import (
 	"context"
 	"errors"
+	"fmt"
 	"strings"
 	"time"
 
@@ -114,14 +115,27 @@ func (a *applyRun) buildRemoval() {
 		if it.res.ContainerID != "" {
 			a.known[it.res.ContainerID] = change.Resource.Name
 		}
-		if change.Verb == VerbNone {
+		switch {
+		case change.Verb == VerbNone:
 			it.res.State = ResourceDone
+		case change.Verb == VerbKeep && change.Resource.Kind == Volume:
+			it.res.State, it.res.Detail = ResourceKept, "volumes are never removed"
+		case change.Verb == VerbKeep:
+			it.res.State, it.res.Detail = ResourceKept, "running, so rm leaves it"
+		}
+		if change.Resource.Kind == Image {
+			for _, image := range a.removal.images {
+				if image.Name == change.Resource.Name {
+					it.res.ImageID = image.ID
+				}
+			}
 		}
 	}
 }
 
-// remove stops, and for down removes, each container by the ID that was
-// reviewed. A container that failed keeps the ones it depends on.
+// remove acts on each container by the ID that was reviewed: stop stops it,
+// down and teardown stop and remove it, and rm removes it if it is not running.
+// A container that failed, or that rm leaves, keeps the ones it depends on.
 func (a *applyRun) remove(ctx context.Context) error {
 	r := a.req.Request
 	order := a.removal.order
@@ -131,12 +145,16 @@ func (a *applyRun) remove(ctx context.Context) error {
 		if it.res.Verb == VerbNone {
 			continue
 		}
+		if it.res.Verb == VerbKeep {
+			order.KeepPrerequisites(resource.Service)
+			continue
+		}
 		if err := order.Check(resource.Service); err != nil {
 			a.with(func() { it.res.Detail = err.Error() })
 			errs = append(errs, err)
 			continue
 		}
-		err := a.take(ctx, resource.Name, resource.ID, r.Action == Down, func(c context.Context) (bool, error) {
+		err := a.take(ctx, resource.Name, resource.ID, r.Action != Remove, r.Action != Stop, func(c context.Context) (bool, error) {
 			return a.removal.intent.Revalidate(c, a.engine, resource)
 		}, func(c context.Context) error {
 			return a.engine.StopService(c, resource.ID)
@@ -156,7 +174,10 @@ func (a *applyRun) remove(ctx context.Context) error {
 	// none for one that does not.
 	jobs, _ := a.engine.(orchestrator.JobEngine)
 	for _, job := range a.removal.jobs {
-		err := a.take(ctx, job.Name, job.ID, true, nil, func(c context.Context) error {
+		if a.byKey[key(Container, job.Name)].res.Verb == VerbKeep {
+			continue
+		}
+		err := a.take(ctx, job.Name, job.ID, r.Action != Remove, true, nil, func(c context.Context) error {
 			return a.engine.StopService(c, job.ID)
 		}, func(c context.Context) error { return jobs.RemoveJob(c, job.ID) })
 		if err != nil {
@@ -168,6 +189,57 @@ func (a *applyRun) remove(ctx context.Context) error {
 	}
 	if err := a.dropNetwork(ctx); err != nil {
 		errs = append(errs, err)
+	}
+	if len(errs) == 0 && !a.halted() {
+		errs = append(errs, a.dropImages(ctx))
+	}
+	return errors.Join(errs...)
+}
+
+// dropImages removes the images a teardown reviewed, after its containers. An
+// image whose tag points elsewhere now is not the one that was reviewed, and
+// stays. One that other containers use is refused by the engine unless the
+// request forces it.
+func (a *applyRun) dropImages(ctx context.Context) error {
+	var errs []error
+	for _, image := range a.removal.images {
+		if ctx.Err() != nil || a.halted() {
+			break
+		}
+		var it *item
+		var started error
+		a.with(func() {
+			it = a.byKey[key(Image, image.Name)]
+			started = a.start(it)
+		})
+		if started != nil {
+			return started
+		}
+		c, cancel := detached(ctx, changeDeadline)
+		current, err := a.engine.LocalImageID(c, image.Name)
+		// A tag that is gone is as changed as one that moved: the image may
+		// be known by a name nobody reviewed.
+		changed := err == nil && current != image.ID
+		if err == nil && !changed {
+			err = a.engine.RemoveImage(c, image.ID, a.req.Request.ForceImageRemoval)
+		}
+		cancel()
+		a.with(func() {
+			switch {
+			case changed:
+				err = fmt.Errorf("the tag of %s points to another image since the review; retained", image.Name)
+				a.fail(it, ReasonOwnershipConflict, err)
+			case err == nil:
+				a.done(it)
+			case answered(err):
+				a.fail(it, ReasonEngineError, err)
+			default:
+				a.unsure(it, ReasonEngineUnavailable, err)
+			}
+		})
+		if err != nil {
+			errs = append(errs, err)
+		}
 	}
 	return errors.Join(errs...)
 }
@@ -209,11 +281,11 @@ func (a *applyRun) dropNetwork(ctx context.Context) error {
 	return err
 }
 
-// take stops a container by ID and, if remove, removes it. check says whether
+// take stops a container by ID if stopFirst and, if remove, removes it. check says whether
 // it is still the container that was reviewed. One that is gone already has
 // what was asked of it. A step the engine did not answer ends the run: what it
 // did is not known, so nothing else is changed.
-func (a *applyRun) take(ctx context.Context, name, id string, remove bool, check func(context.Context) (bool, error), stop, rm func(context.Context) error) error {
+func (a *applyRun) take(ctx context.Context, name, id string, stopFirst, remove bool, check func(context.Context) (bool, error), stop, rm func(context.Context) error) error {
 	var it *item
 	a.with(func() { it = a.byKey[key(Container, name)] })
 	if err := ctx.Err(); err != nil {
@@ -239,9 +311,11 @@ func (a *applyRun) take(ctx context.Context, name, id string, remove bool, check
 			return nil
 		}
 	}
-	if err := a.step(ctx, a.engine, id, "stop", stop); err != nil && !errors.Is(err, orchestrator.ErrNotFound) {
-		a.halt()
-		return err
+	if stopFirst {
+		if err := a.step(ctx, a.engine, id, "stop", stop); err != nil && !errors.Is(err, orchestrator.ErrNotFound) {
+			a.halt()
+			return err
+		}
 	}
 	if remove {
 		if err := a.step(ctx, a.engine, id, "remove", rm); err != nil && !errors.Is(err, orchestrator.ErrNotFound) {

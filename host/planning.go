@@ -34,9 +34,9 @@ const redactedValue = "[redacted]"
 // here now, so a service with [VerbNone] is recreated if Apply pulls a newer
 // one.
 //
-// This version plans [Up], [Stop] and [Down].
+// This version plans [Up], [Stop], [Down], [Remove] and [Teardown].
 func (h *Host) Plan(ctx context.Context, request Request) (Plan, error) {
-	if request.Action == Stop || request.Action == Down {
+	if removes(request.Action) {
 		prepared, err := h.prepareRemoval(ctx, request)
 		if err != nil {
 			return Plan{}, err
@@ -251,8 +251,8 @@ func (h *Host) review(ev *evaluated, files config.SecretFiles, engineID string, 
 func checkUp(r Request) error {
 	refuse := func(why string) error { return &Error{Reason: ReasonInvalidRequest, Detail: why} }
 	switch {
-	case r.Action == Stop || r.Action == Start || r.Action == Restart || r.Action == Down || r.Action == Remove || r.Action == Teardown || r.Action == Job:
-		return &Error{Reason: ReasonUnsupported, Detail: "this version plans up, stop and down only"}
+	case r.Action == Start || r.Action == Restart || r.Action == Job || removes(r.Action):
+		return &Error{Reason: ReasonUnsupported, Detail: "this version plans up, stop, down, rm and teardown only"}
 	case r.Action != Up:
 		return refuse("unknown action")
 	case r.Recipe == nil:
