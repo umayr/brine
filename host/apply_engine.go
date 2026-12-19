@@ -164,10 +164,14 @@ func (a *applyRun) ensure(ctx context.Context, kind ResourceKind, name string, d
 		return err
 	}
 	var it *item
+	var started error
 	a.with(func() {
 		it = a.byKey[key(kind, name)]
-		a.begin(it)
+		started = a.start(it)
 	})
+	if started != nil {
+		return started
+	}
 	c, cancel := detached(ctx, changeDeadline)
 	defer cancel()
 	err := do(c)
@@ -239,7 +243,11 @@ func (a *applyRun) step(ctx context.Context, inner orchestrator.Engine, id, what
 			return err
 		}
 	}
-	a.with(func() { a.begin(it) })
+	var started error
+	a.with(func() { started = a.start(it) })
+	if started != nil {
+		return started
+	}
 	c, cancel := detached(ctx, limit)
 	defer cancel()
 	err := do(c)
@@ -347,10 +355,14 @@ func (a *applyRun) create(ctx context.Context, inner orchestrator.Engine, servic
 		return "", err
 	}
 	var it *item
+	var started error
 	a.with(func() {
 		it = a.byService[service]
-		a.begin(it)
+		started = a.start(it)
 	})
+	if started != nil {
+		return "", started
+	}
 	// The image the container is created from must be the reviewed one before
 	// anything runs. The check is made between the create and the start.
 	check := func(c context.Context, id string) error {
@@ -421,10 +433,14 @@ func (a *applyRun) createJob(ctx context.Context, spec orchestrator.JobSpec, do 
 	}
 	name := spec.Labels[orchestrator.JobNameLabel]
 	var it *item
+	var started error
 	a.with(func() {
 		it = a.byKey[key(JobRun, name)]
-		a.begin(it)
+		started = a.start(it)
 	})
+	if started != nil {
+		return "", started
+	}
 	c, cancel := detached(ctx, changeDeadline)
 	defer cancel()
 	id, err := do(c)

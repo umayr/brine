@@ -84,6 +84,28 @@ func (a *applyRun) begin(it *item) {
 	}
 	it.begun = true
 	a.out.emit(EventResourceStarted, a.resource(it), it.res.Verb, "", "")
+	// Written before the step: a process that is killed in it leaves this
+	// record, and must not look as if the step never began.
+	a.save()
+}
+
+// errNotJournaled stops a change that could not be recorded first.
+var errNotJournaled = errors.New("the journal could not be written, so no change was made")
+
+// start is begin for a step that is about to change the engine. The journal is
+// written first, and if that fails, or the run was already stopped by a failed
+// write, the step does not begin: the resource stays as it was and the caller
+// makes no engine call. a.mu is held.
+func (a *applyRun) start(it *item) error {
+	fresh := it != nil && !it.begun
+	a.begin(it)
+	if a.saveErr == nil {
+		return nil
+	}
+	if fresh {
+		it.begun = false
+	}
+	return errNotJournaled
 }
 
 // done notes that the resource has what was asked of it. a.mu is held.
@@ -154,6 +176,11 @@ func (a *applyRun) records() []coordination.RequestResource {
 	out := make([]coordination.RequestResource, 0, len(a.items))
 	for _, it := range a.items {
 		r := it.res
+		if it.begun && r.State == ResourceNotAttempted {
+			// A step that began and has no result: if this is what the journal
+			// keeps, the process ended in it and what it did is not known.
+			r.State, r.Reason, r.Detail = ResourceUnknown, ReasonInterrupted, "the process ended while this step was running"
+		}
 		out = append(out, coordination.RequestResource{
 			Kind: string(r.Resource.Kind), Name: r.Resource.Name, Service: r.Resource.Service,
 			Verb: string(r.Verb), State: string(r.State), Reason: string(r.Reason), Detail: r.Detail,

@@ -202,3 +202,53 @@ func TestOrderRemovalKeepsTheRecipe(t *testing.T) {
 		t.Fatal("without a recipe", got)
 	}
 }
+
+// After a write of the journal has failed, a step that has not begun does not
+// begin, and the engine is not called: the resource stays as it was.
+func TestApplyNoChangeAfterAFailedWrite(t *testing.T) {
+	it := &item{res: ResourceResult{Resource: Resource{Kind: Network, Name: "n"}, State: ResourceNotAttempted}}
+	a := &applyRun{out: newEmitter(strings.Repeat("0", 32), nil), started: true, saveErr: errors.New("disk full"), byKey: map[string]*item{key(Network, "n"): it}}
+	defer a.out.close()
+	called := false
+	err := a.ensure(context.Background(), Network, "n", func(context.Context) error {
+		called = true
+		return nil
+	})
+	if !errors.Is(err, errNotJournaled) || called || it.begun || it.res.State != ResourceNotAttempted {
+		t.Fatal(err, called, it.begun, it.res.State)
+	}
+	// A step that had begun before the failure is not made to look unbegun.
+	it.begun = true
+	var started error
+	a.with(func() { started = a.start(it) })
+	if !errors.Is(started, errNotJournaled) || !it.begun {
+		t.Fatal(started, it.begun)
+	}
+}
+
+// The final record never says a step was interrupted when the process did not
+// end: every begun step is given its state when the request is settled.
+func TestSettleLeavesNoBegunStepUnsettled(t *testing.T) {
+	for _, outcome := range []Outcome{OutcomeFailed, OutcomeCancelled, OutcomeUnknown, OutcomeSucceeded} {
+		a := &applyRun{}
+		begun := &item{begun: true, res: ResourceResult{State: ResourceNotAttempted}}
+		idle := &item{res: ResourceResult{State: ResourceNotAttempted}}
+		a.items = []*item{begun, idle}
+		var err error
+		if outcome != OutcomeSucceeded {
+			err = errors.New("x")
+		}
+		a.settle(err, outcome, ReasonEngineError, "text")
+		if outcome != OutcomeSucceeded && idle.res.State != ResourceNotAttempted {
+			t.Fatal(outcome, "an unbegun step was settled")
+		}
+		if begun.res.State == ResourceNotAttempted {
+			t.Fatal(outcome, "a begun step stayed not attempted")
+		}
+		for _, rec := range a.records() {
+			if rec.Reason == string(ReasonInterrupted) {
+				t.Fatal(outcome, "the final record claims an interruption")
+			}
+		}
+	}
+}
