@@ -367,6 +367,9 @@ func tarOf(t *testing.T, files map[string]string) []byte {
 // dillDir is the folder of the Dill module this build uses.
 func dillDir(t *testing.T) string {
 	t.Helper()
+	if _, err := exec.LookPath("go"); err != nil {
+		t.Skip("go is not on the path, and it finds Dill's schema")
+	}
 	out, err := exec.Command("go", "list", "-m", "-f", "{{.Dir}}", "github.com/umayr/dill").Output()
 	if err != nil {
 		t.Fatal(err)

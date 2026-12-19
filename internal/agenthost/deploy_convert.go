@@ -60,7 +60,13 @@ func (d *Deploying) recipe(stack string, in *agentapi.DeployRecipe) (host.Recipe
 	if err != nil {
 		return host.Recipe{}, err
 	}
-	return host.Recipe{Root: root, Entrypoint: in.GetEntrypoint(), Variables: in.GetVariables()}, nil
+	recipe := host.Recipe{Root: root, Entrypoint: in.GetEntrypoint(), Variables: in.GetVariables()}
+	if d.BindRoot != nil {
+		if recipe.BindRoot, err = d.BindRoot(stack); err != nil {
+			return host.Recipe{}, agentapi.NewError(agentapi.ReasonInternal, "the stack's folder for bind mounts is not available: "+err.Error())
+		}
+	}
+	return recipe, nil
 }
 
 func resourceMessage(r host.Resource) *agentapi.DeployResource {
