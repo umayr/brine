@@ -469,3 +469,39 @@ stacks deployed through Brine's own agent, and `<data-dir>/local-agent` holds
 that agent's Dill journal and identity key. Snapshots include both; see
 [recovering from a snapshot](control-plane-recovery.md#recovering-from-a-snapshot)
 before restoring them.
+
+## Before local stacks use Brine's own agent
+
+`brine --local-agent-inventory` lists, for the stacks on this machine, what the
+agent would refuse or handle differently from the dill program. It reads only
+and exits; run it beside a running Brine, for example with `docker exec`, with
+the same `--data-dir` and engine flags. Each line names a stack and a reason:
+
+- **refused, retired secret broker:** the stack is still registered with the
+  broker, so the agent refuses to plan or deploy it. Stop and teardown are not
+  blocked by that.
+- **refused, labelled containers:** a container of the stack carries
+  `dill.secret-enabled` or a `dill.broker*` label. The line names the container
+  and the label, never a value.
+- **differs, recipe reads outside its folder:** the agent evaluates a recipe
+  inside its own folder only, so a recipe that imports a file beside or above it
+  fails to validate, plan and deploy there although the dill program allows it.
+  Brine finds these by evaluating each recipe with Pkl inside its folder on
+  disk, as validation does, with its variables and a cache that is removed
+  afterwards. A recipe that is invalid for another reason is not listed. The
+  agent is also sent fewer files than the folder holds (a workspace stack's
+  top-level `.pkl` files; a Git stack's tracked files plus the editor's `.pkl`
+  files), so a recipe that reads another file in its own folder passes this
+  check and can still fail through the agent.
+
+It prints names and reasons only: no variable value, secret path or file
+content. It creates nothing in the data directory, takes none of Brine's locks,
+and never opens the agent's state folder or Dill's host package. The retired
+broker's state is opened read-only, so a journal that would need rolling back
+makes that check incomplete instead of being recovered. A stack whose metadata
+cannot be read is named and makes the run incomplete. The exit status
+tells a script where it stands: 0 means `nothing would change`, 2 means there
+are findings, and 1 means a check could not run (the engine does not answer,
+state is unreadable, `pkl` is missing). The report then says which check, and
+prints no all-clear. Incomplete wins over findings: a run that lists findings
+but also could not run a check exits 1.
