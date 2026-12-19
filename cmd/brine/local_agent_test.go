@@ -227,3 +227,37 @@ func TestDillVersionIsTheBuiltInHostPackage(t *testing.T) {
 		}
 	}
 }
+
+// Local stacks stay on the dill program until every local feature works
+// through Brine's own agent.
+func TestLocalStacksUseTheDillProgram(t *testing.T) {
+	if localStacksUseAgent {
+		t.Fatal("the internal switch is on")
+	}
+}
+
+// Validating in Brine's process uses the Pkl on Brine's path and the Pkl cache
+// of Brine's own agent, which is private.
+func TestLocalValidateOptions(t *testing.T) {
+	bin := t.TempDir()
+	if err := os.WriteFile(filepath.Join(bin, "pkl"), []byte("#!/bin/sh\nexit 0\n"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("PATH", bin)
+	data := t.TempDir()
+	options, err := localValidateOptions(data)
+	if err != nil {
+		t.Fatal(err)
+	}
+	cache := filepath.Join(data, "local-agent", "pkl-cache")
+	if options.PklPath != filepath.Join(bin, "pkl") || options.PklCacheDir != cache {
+		t.Fatalf("options %+v", options)
+	}
+	if info, err := os.Stat(cache); err != nil || info.Mode().Perm() != 0o700 {
+		t.Fatalf("cache folder: %v, %v", info, err)
+	}
+	t.Setenv("PATH", t.TempDir())
+	if _, err := localValidateOptions(t.TempDir()); err == nil {
+		t.Fatal("validating without Pkl")
+	}
+}

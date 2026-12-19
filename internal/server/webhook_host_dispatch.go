@@ -202,6 +202,8 @@ func (d *webhookDispatcher) hostRefusal(err error) string {
 		return "secrets_unavailable"
 	case errors.Is(err, web.ErrHostVariables):
 		return "variables_unavailable"
+	case errors.Is(err, web.ErrHostEngine):
+		return "engine_mismatch"
 	case errors.Is(err, hosts.ErrNotConnected):
 		return "host_unavailable"
 	case errors.Is(err, hostdeploy.ErrNotDeployable):

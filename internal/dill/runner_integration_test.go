@@ -3,6 +3,7 @@ package dill
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"os"
 	"os/exec"
@@ -153,6 +154,18 @@ config {
 			t.Fatalf("unexpected invalid validation JSON: %q, %v", out, err)
 		}
 	}
+	// The released program exits 1 for an invalid file; Brine still shows
+	// Dill's verdict, located, not the exit status or Dill's log line.
+	assertLocated := func(t *testing.T, err error, file string) {
+		t.Helper()
+		var evaluation *EvaluatorError
+		if !errors.As(err, &evaluation) || len(evaluation.Diagnostics) == 0 || evaluation.Diagnostics[0].File != file {
+			t.Fatalf("not located in %s: %#v", file, err)
+		}
+		if strings.Contains(err.Error(), "exit status") || strings.Contains(err.Error(), "ERRO") || strings.HasPrefix(err.Error(), "{") {
+			t.Fatalf("raw program output shown: %q", err)
+		}
+	}
 	t.Run("PrivateHome", func(t *testing.T) {
 		operatorHome := t.TempDir()
 		t.Setenv("HOME", operatorHome)
@@ -193,6 +206,7 @@ config {
 		if err := runner.Validate(ctx, badPath); err == nil || !strings.Contains(err.Error(), "Unexpected end of file") {
 			t.Fatalf("invalid file diagnostic: %v", err)
 		}
+		assertLocated(t, runner.Validate(ctx, badPath), "invalid.pkl")
 	})
 	t.Run("ValidateContent", func(t *testing.T) {
 		if err := runner.ValidateContent(ctx, path, valid); err != nil {
@@ -202,6 +216,7 @@ config {
 		if err := runner.ValidateContent(ctx, path, invalid); err == nil || !strings.Contains(err.Error(), "Unexpected end of file") {
 			t.Fatalf("invalid stdin diagnostic: %v", err)
 		}
+		assertLocated(t, runner.ValidateContent(ctx, path, invalid), "compose.pkl")
 		after, err := os.ReadFile(path)
 		if err != nil || string(after) != valid {
 			t.Fatalf("stdin validation modified file: %q, %v", after, err)

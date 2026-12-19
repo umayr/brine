@@ -4,6 +4,8 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"os"
+	"os/exec"
 	"path/filepath"
 	"strings"
 	"sync"
@@ -13,6 +15,7 @@ import (
 	"github.com/umayr/brine/internal/agenthost"
 	"github.com/umayr/brine/internal/agentlink"
 	"github.com/umayr/brine/internal/secretfiles"
+	"github.com/umayr/dill/host"
 )
 
 // localAgentDrain is how long a stopping Brine waits for deploys that its own
@@ -88,6 +91,37 @@ func localDeployOpener(dataDir, secretsDir, engineName, engineHost string) (func
 		secretsDir = secretfiles.DefaultDir
 	}
 	return deployOpener(filepath.Join(data, "local-agent"), secretsDir, "pkl", engineName, socket)
+}
+
+// localStacksUseAgent is the internal switch that moves local stacks from the
+// dill program to Brine's own agent. Each part of the move checks it, and it
+// stays off until every local feature works through the agent. Today it moves
+// the editor's Validate and Format.
+var localStacksUseAgent = false
+
+// localValidateOptions locates Pkl and the Pkl cache for validating and
+// formatting local stacks in Brine's process. The cache is the folder Brine's
+// own agent deploys with.
+func localValidateOptions(dataDir string) (*host.ValidateOptions, error) {
+	data, err := filepath.Abs(dataDir)
+	if err != nil {
+		return nil, err
+	}
+	pkl, err := exec.LookPath("pkl")
+	if err != nil {
+		return nil, fmt.Errorf("pkl: %w", err)
+	}
+	if pkl, err = filepath.Abs(pkl); err != nil {
+		return nil, err
+	}
+	cache := filepath.Join(data, "local-agent", "pkl-cache")
+	if err := os.MkdirAll(cache, 0o700); err != nil {
+		return nil, err
+	}
+	if err := os.Chmod(cache, 0o700); err != nil {
+		return nil, err
+	}
+	return &host.ValidateOptions{PklPath: pkl, PklCacheDir: cache}, nil
 }
 
 // serveLocalAgent serves service in this process. open, if set, is retried
