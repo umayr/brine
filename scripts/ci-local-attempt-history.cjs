@@ -50,6 +50,9 @@ async function main() {
    if(named(name)){matchingReads++;if(holdNext){holdNext=false;held=res;return}}
    res.setHeader('Content-Type','application/json');res.end('[]');return;
   }
+  // Dill 0.26.0 looks for a state marker volume before a lifecycle command,
+  // and refuses when it cannot tell. This engine has none.
+  if(req.method==='GET' && p==='/volumes'){res.setHeader('Content-Type','application/json');res.end('{"Volumes":[],"Warnings":null}');return}
   if(req.method==='GET' && /^\/networks\/[^/]+$/.test(p)){res.writeHead(404,{'Content-Type':'application/json'}).end('{"message":"not found"}');return}
   res.writeHead(404).end();
  });

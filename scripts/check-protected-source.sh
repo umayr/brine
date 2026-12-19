@@ -11,7 +11,7 @@ set -euo pipefail
 }
 capture_helper=$1
 # Fail closed when the application pins move; update the verified hashes together.
-grep -qx 'ARG DILL_VERSION=0.25.0' Dockerfile
+grep -qx 'ARG DILL_VERSION=0.26.0' Dockerfile
 grep -qx 'ARG PKL_VERSION=0.31.1' Dockerfile
 umask 022
 root=$(mktemp -d /tmp/brine-protected-source.XXXXXXXX)
@@ -19,10 +19,10 @@ trap 'rm -rf -- "$root"' EXIT
 cd "$root"
 chmod 0755 "$root"
 mkdir workspace export home
-curl -fsSL --retry 3 https://github.com/umayr/dill/releases/download/v0.25.0/dill-linux-amd64 -o dill
+curl -fsSL --retry 3 https://github.com/umayr/dill/releases/download/v0.26.0/dill-linux-amd64 -o dill
 curl -fsSL --retry 3 https://github.com/apple/pkl/releases/download/0.31.1/pkl-linux-amd64 -o pkl
 sha256sum -c <<'SUMS'
-11df0e6a1540b4dbc49e392c7fc86a2ae444c1be64e9c5dbe36208b82f328977  dill
+dcd0788b504a565cc5e0a1427d8e80d5de94433093e3c16a3a0e9c8cdfe3984c  dill
 618f13955d755cafbfe8c9cba1d27635848cd49dbc6abffd398d2751db1231bf  pkl
 SUMS
 chmod 0555 dill pkl
