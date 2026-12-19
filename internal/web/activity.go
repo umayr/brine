@@ -186,10 +186,13 @@ func deployRecords(recs []*hostdeploy.Record, hostName func(string) string, now 
 			ID: hashID("d", r.Host+"\x00"+r.Stack+"\x00"+r.RequestID), Kind: srcDeploys, RecordKind: "Host deploy",
 			When: when, Action: r.ActionName(), Stack: r.Stack, Target: hostName(r.Host), Source: "UI", Actor: r.Actor,
 		}
-		// Automation names itself in the actor: "api: <token>", "webhook: <trigger>".
+		// Automation names itself in the actor: "api: <token>", "webhook: <trigger>",
+		// "git: <commit>".
 		switch {
 		case strings.HasPrefix(r.Actor, "webhook: "):
 			rec.Source, rec.RecordKind = "Webhook", "Host deploy (webhook)"
+		case strings.HasPrefix(r.Actor, GitAutoDeployActor):
+			rec.Source, rec.RecordKind = "Git auto-deploy", "Host deploy (Git auto-deploy)"
 		case strings.HasPrefix(r.Actor, "api: "):
 			rec.Source = "API"
 		}

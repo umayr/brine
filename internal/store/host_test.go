@@ -1,7 +1,6 @@
 package store_test
 
 import (
-	"errors"
 	"os"
 	"path/filepath"
 	"testing"
@@ -54,11 +53,16 @@ func TestSetHostIsDurableAndValidated(t *testing.T) {
 	}
 }
 
-func TestHostStacksRefuseAutoDeploy(t *testing.T) {
+// Git auto-deploy works for host stacks as for local ones, so a stack keeps it
+// when it moves to a host, and a host stack can turn it on.
+func TestHostStacksKeepAutoDeploy(t *testing.T) {
 	st, _ := store.NewFSStore(t.TempDir())
 	gitStack(t, st, "auto", true)
-	if err := st.SetHost("auto", "h1"); !errors.Is(err, store.ErrHostAutomation) {
+	if err := st.SetHost("auto", "h1"); err != nil {
 		t.Fatalf("moving a stack with auto-deploy: %v", err)
+	}
+	if got, _ := st.Get("auto"); got.Host != "h1" || !got.Git.AutoDeploy {
+		t.Fatalf("moved: %+v", got)
 	}
 	gitStack(t, st, "plain", false)
 	if err := st.SetHost("plain", "h1"); err != nil {
@@ -67,11 +71,10 @@ func TestHostStacksRefuseAutoDeploy(t *testing.T) {
 	got, _ := st.Get("plain")
 	src := *got.Git
 	src.AutoDeploy = true
-	if err := st.UpdateGitSource("plain", &src); !errors.Is(err, store.ErrHostAutomation) {
+	if err := st.UpdateGitSource("plain", &src); err != nil {
 		t.Fatalf("enabling auto-deploy on a host stack: %v", err)
 	}
-	src.AutoDeploy = false
-	if err := st.UpdateGitSource("plain", &src); err != nil {
-		t.Fatalf("an ordinary settings change: %v", err)
+	if got, _ = st.Get("plain"); !got.Git.AutoDeploy {
+		t.Fatal("auto-deploy was not saved")
 	}
 }

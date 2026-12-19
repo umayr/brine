@@ -848,9 +848,6 @@ func (h *Handler) hostTargetRefusal(ctx context.Context, stack *store.Stack, to 
 	if stack.RemoteGit != nil {
 		return "This stack's Git policy belongs to the remote path and keeps its target."
 	}
-	if stack.Git != nil && stack.Git.AutoDeploy && to != "" {
-		return "Turn off Git auto-deploy first. It is paused and is not available for host stacks; use a webhook or a schedule instead."
-	}
 	if blocking, err := h.hostDeploy.Store.Unresolved(stack.Name); err != nil || blocking != nil {
 		return "An earlier host deploy request is not resolved."
 	}
@@ -961,6 +958,7 @@ func (h *Handler) addHostTarget(ctx context.Context, d *stackDetailData, stack *
 		return
 	}
 	d.HostDeploy, d.LocalDeploy = true, id == hostdeploy.LocalHost
+	d.GitAutoDeploys = h.GitAutoDeploys(stack)
 	d.HostName = h.hostName(id)
 	// Only what the host lists is offered. If it cannot be asked, nothing beyond
 	// Plan is offered and the page says why.

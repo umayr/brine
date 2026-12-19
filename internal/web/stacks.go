@@ -38,6 +38,8 @@ func (h *Handler) stackInventory(w http.ResponseWriter, r *http.Request) {
 		LastOp *localAttemptHistoryRow
 		// HostName names the target of a stack that deploys to a host.
 		HostName string
+		// AutoDeploys is set when Git auto-deploy runs for the stack.
+		AutoDeploys bool
 	}
 	type chipCounts struct{ All, Running, Attention, Stopped int }
 	data := struct {
@@ -69,7 +71,7 @@ func (h *Handler) stackInventory(w http.ResponseWriter, r *http.Request) {
 	hostRead := map[string]map[string][]engine.ContainerInfo{}
 	hostErr := map[string]error{}
 	for _, stack := range stacks {
-		row := stackRow{Stack: stack, StackSummary: summarizeStack(stack.Name, byStack[stack.Name], data.RuntimeAvailable)}
+		row := stackRow{Stack: stack, StackSummary: summarizeStack(stack.Name, byStack[stack.Name], data.RuntimeAvailable), AutoDeploys: h.GitAutoDeploys(stack)}
 		if stack.Host != "" {
 			// This machine's engine says nothing about another host's stack.
 			row.StackSummary = summarizeStack(stack.Name, nil, false)
@@ -110,6 +112,7 @@ func (h *Handler) stackNew(w http.ResponseWriter, r *http.Request) {
 		Source:             r.URL.Query().Get("source"), // "local" | "git" | "gitops"
 		Snippets:           byCategory,
 		SnippetCompletions: h.snippetCompletions(),
+		LocalDeploys:       h.localDeployOn(),
 	})
 }
 
