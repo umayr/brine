@@ -52,7 +52,6 @@ func TestArchiveDirKeepsLinksAndSkipsGit(t *testing.T) {
 	os.WriteFile(filepath.Join(root, "compose.pkl"), []byte("x"), 0o644)
 	os.WriteFile(filepath.Join(root, "conf", "a.env"), []byte("A=1"), 0o600)
 	os.Symlink("conf/a.env", filepath.Join(root, "link"))
-	os.Symlink("../../outside", filepath.Join(root, "escape"))
 	r, err := ArchiveDir(root, "", everything(root, ""))
 	if err != nil {
 		t.Fatal(err)
@@ -61,8 +60,8 @@ func TestArchiveDirKeepsLinksAndSkipsGit(t *testing.T) {
 	if _, ok := got[".git/HEAD"]; ok {
 		t.Fatal(".git was packed")
 	}
-	// The agent refuses a link that leaves the project; it is sent, not followed.
-	if got["link"] != tar.TypeSymlink || got["escape"] != tar.TypeSymlink || got["compose.pkl"] != tar.TypeReg || got["conf/a.env"] != tar.TypeReg {
+	// A link inside the project is sent as a link, not followed.
+	if got["link"] != tar.TypeSymlink || got["compose.pkl"] != tar.TypeReg || got["conf/a.env"] != tar.TypeReg {
 		t.Fatalf("archive: %v", got)
 	}
 }
@@ -127,20 +126,28 @@ func TestArchiveDirRefusesAFolderThatGoesThroughALink(t *testing.T) {
 			t.Fatalf("folder %q was packed", folder)
 		}
 	}
-	// A folder that is a plain path inside the repository still works.
+	// A folder that is a plain path inside the repository still works, unless a
+	// file in it is a link the agent would refuse.
 	os.WriteFile(filepath.Join(repo, "real", "compose.pkl"), []byte("x"), 0o644)
+	if r, err := ArchiveDir(repo, "real", everything(repo, "real")); err == nil || !strings.Contains(err.Error(), "deeper") {
+		if r != nil {
+			r.Close()
+		}
+		t.Fatalf("a link out of the folder was packed: %v", err)
+	}
+	os.Remove(filepath.Join(repo, "real", "deeper"))
 	r, err := ArchiveDir(repo, "real", everything(repo, "real"))
 	if err != nil {
 		t.Fatal(err)
 	}
 	got := names(t, r)
-	if got["compose.pkl"] != tar.TypeReg || got["deeper"] != tar.TypeSymlink {
+	if got["compose.pkl"] != tar.TypeReg {
 		t.Fatalf("archive: %v", got)
 	}
 }
 
-// A link to a folder outside, such as Brine's own data, is sent as a link and
-// never read through.
+// A link to a folder outside, such as Brine's own data, is refused, and nothing
+// behind it is read.
 func TestArchiveDirNeverReadsThroughLinks(t *testing.T) {
 	data := t.TempDir()
 	os.WriteFile(filepath.Join(data, "credentials.json"), []byte("TOPSECRET"), 0o600)
@@ -149,13 +156,12 @@ func TestArchiveDirNeverReadsThroughLinks(t *testing.T) {
 	os.Symlink(filepath.Join(data, "credentials.json"), filepath.Join(repo, "cred"))
 	os.WriteFile(filepath.Join(repo, "compose.pkl"), []byte("x"), 0o644)
 	r, err := ArchiveDir(repo, "", everything(repo, ""))
-	if err != nil {
-		t.Fatal(err)
+	if err == nil {
+		r.Close()
+		t.Fatal("a link out of the project was packed")
 	}
-	defer r.Close()
-	body, _ := io.ReadAll(r)
-	if strings.Contains(string(body), "TOPSECRET") {
-		t.Fatal("a file behind a link was packed")
+	if strings.Contains(err.Error(), "TOPSECRET") || strings.Contains(err.Error(), data) {
+		t.Fatalf("the refusal shows where the link points: %v", err)
 	}
 }
 
@@ -237,5 +243,28 @@ func TestArchiveDirPacksOnlyTheNamedFiles(t *testing.T) {
 			r.Close()
 			t.Fatal("a named pipe was packed")
 		}
+	}
+}
+
+// A link the agent would refuse is refused here, naming the file in the stack
+// and not where the link points.
+func TestArchiveDirRefusesLinksTheAgentRefuses(t *testing.T) {
+	for name, target := range map[string]string{
+		"escape":   "../../outside-synthetic",
+		"absolute": "/etc/outside-synthetic",
+		"dangling": "nowhere-synthetic",
+		"loop":     "loop",
+	} {
+		t.Run(name, func(t *testing.T) {
+			root := t.TempDir()
+			os.WriteFile(filepath.Join(root, "compose.pkl"), []byte("x"), 0o644)
+			if err := os.Symlink(target, filepath.Join(root, "bad.pkl")); err != nil {
+				t.Fatal(err)
+			}
+			_, err := ArchiveDir(root, "", everything(root, ""))
+			if err == nil || !strings.Contains(err.Error(), "bad.pkl") || strings.Contains(err.Error(), "synthetic") || strings.Contains(err.Error(), "/etc") {
+				t.Fatalf("got %v", err)
+			}
+		})
 	}
 }
