@@ -24,6 +24,10 @@ type HostStacks interface {
 	// Plan asks the host what a deploy would change and saves nothing. plan is
 	// the host's answer as it sent it; refused is as for HostRun.
 	Plan(r *http.Request, stack, actor string) (plan json.RawMessage, refused string)
+	// Remove takes down a stack on this machine before it is deleted. confirm is
+	// the stack name the person typed; with it the down may run by labels when
+	// the project cannot be used, and ByLabels says it did.
+	Remove(r *http.Request, stack, actor, confirm string) HostRun
 }
 
 // HostRun is the answer to one action. Refused is a fixed reason word and means
@@ -33,6 +37,9 @@ type HostRun struct {
 	Outcome   string
 	Reason    string
 	RequestID string
+	// ByLabels means the stack's containers were found by their labels, because
+	// its project could not be used.
+	ByLabels bool
 }
 
 // SetHostStacks installs the host stacks. Without it a host stack's lifecycle

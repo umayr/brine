@@ -113,6 +113,11 @@ type fakeHostStacks struct {
 	run   HostRun
 }
 
+func (f *fakeHostStacks) Remove(_ *http.Request, stack, actor, confirm string) HostRun {
+	f.calls = append(f.calls, "remove:"+stack+":"+confirm)
+	return f.run
+}
+
 func (f *fakeHostStacks) Plan(_ *http.Request, stack, actor string) (json.RawMessage, string) {
 	f.calls = append(f.calls, "plan:"+stack)
 	if f.run.Refused != "" {
@@ -362,4 +367,66 @@ func teardown(t *testing.T, h *stackHandler, confirm string) *httptest.ResponseR
 	w := httptest.NewRecorder()
 	h.teardown(&deadlineRecorder{w}, r)
 	return w
+}
+
+// With local deploys on, deleting a stack with its containers takes it down
+// through Brine's own agent with the typed name. A refusal or an unconfirmed
+// removal leaves the stack in place; a removal by labels is said in the answer.
+func TestLocalDeleteWithContainersThroughBrinesOwnAgent(t *testing.T) {
+	setup := func(run HostRun) (*stackHandler, *fakeHostStacks, store.StackStore) {
+		st, err := store.NewFSStore(t.TempDir())
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := st.Create("demo", "x"); err != nil {
+			t.Fatal(err)
+		}
+		fake := &fakeHostStacks{run: run}
+		return &stackHandler{store: st, agent: agent.NewLocalAgent(nil, dill.New("unused")), deployTimeout: time.Second, hosts: fake, localDeploys: true}, fake, st
+	}
+	del := func(h *stackHandler, body string) *httptest.ResponseRecorder {
+		route := chi.NewRouteContext()
+		route.URLParams.Add("name", "demo")
+		r := httptest.NewRequest("DELETE", "/", strings.NewReader(body)).WithContext(context.WithValue(context.Background(), chi.RouteCtxKey, route))
+		w := httptest.NewRecorder()
+		h.delete(&deadlineRecorder{w}, r)
+		return w
+	}
+	exists := func(st store.StackStore) bool { _, err := st.Get("demo"); return err == nil }
+
+	h, fake, st := setup(HostRun{Outcome: "success"})
+	if w := del(h, `{"remove_containers":true,"confirm":"demo"}`); w.Code != 204 || exists(st) || strings.Join(fake.calls, ",") != "remove:demo:demo" {
+		t.Fatalf("delete: %d %s calls=%v", w.Code, w.Body.String(), fake.calls)
+	}
+
+	h, _, st = setup(HostRun{Outcome: "success", ByLabels: true})
+	w := del(h, `{"remove_containers":true,"confirm":"demo"}`)
+	if w.Code != 200 || exists(st) || !strings.Contains(w.Body.String(), `"containers":"stopped by labels, recipe unreadable"`) {
+		t.Fatalf("delete by labels: %d %s", w.Code, w.Body.String())
+	}
+
+	for _, run := range []HostRun{{Refused: "source_unavailable"}, {Outcome: "unknown"}, {Outcome: "failure"}} {
+		h, _, st = setup(run)
+		w := del(h, `{"remove_containers":true}`)
+		if w.Code < 400 || !exists(st) || !strings.Contains(w.Body.String(), `"code":"not_deleted"`) {
+			t.Fatalf("%+v: %d %s", run, w.Code, w.Body.String())
+		}
+	}
+
+	// Without a typed name, a project that cannot be used points to the stack
+	// page, where the name lets the down run by labels.
+	h, _, _ = setup(HostRun{Refused: "project_does_not_evaluate"})
+	if w := del(h, `{"remove_containers":true}`); !strings.Contains(w.Body.String(), "from the stack page") {
+		t.Fatalf("no pointer to the stack page: %s", w.Body.String())
+	}
+	h, _, _ = setup(HostRun{Refused: "stack_busy"})
+	if w := del(h, `{"remove_containers":true}`); strings.Contains(w.Body.String(), "from the stack page") {
+		t.Fatalf("a busy stack points to the stack page: %s", w.Body.String())
+	}
+
+	// Without remove_containers nothing is asked of the agent.
+	h, fake, st = setup(HostRun{Outcome: "success"})
+	if w := del(h, ``); w.Code != 204 || exists(st) || len(fake.calls) != 0 {
+		t.Fatalf("delete alone: %d calls=%v", w.Code, fake.calls)
+	}
 }

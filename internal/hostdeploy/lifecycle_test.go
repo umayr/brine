@@ -217,3 +217,76 @@ func TestStartAndRestartWriteSecretFilesWithoutRecordingADeploy(t *testing.T) {
 		}
 	}
 }
+
+// A container's own start, stop and restart name its service. Dill finds it
+// through the project, so a scoped request always sends it and never runs by
+// labels; services on an action that takes the whole stack are refused.
+func TestServicesSendTheProjectAndNeverRunByLabels(t *testing.T) {
+	for _, action := range []string{ActionStart, ActionStop, ActionRestart} {
+		f := lifecycleHost()
+		s, in := setup(t, f)
+		in.Action, in.Services = action, []string{"app"}
+		rec, err := s.Plan(context.Background(), in)
+		if err != nil || rec.Fallback != "" {
+			t.Fatalf("%s: %+v %v", action, rec, err)
+		}
+		req := f.planReqs[0].GetRequest()
+		if req.GetRecipe() == nil || len(req.GetServices()) != 1 || req.GetServices()[0] != "app" || req.GetNoDeps() {
+			t.Fatalf("%s sent as %v", action, req)
+		}
+
+		f = lifecycleHost()
+		s, in = setup(t, f)
+		in.Action, in.Services = action, []string{"app"}
+		in.Source.Archive = func() (io.ReadCloser, error) { return nil, errors.New("unreadable") }
+		var fallback *FallbackError
+		if _, err := s.Automate(context.Background(), in, nil); err == nil || errors.As(err, &fallback) || len(f.planReqs) != 0 || f.applies != 0 {
+			t.Fatalf("%s of an unreadable project: %v plans=%d", action, err, len(f.planReqs))
+		}
+	}
+	for _, action := range []string{ActionUp, ActionDown, ActionTeardown} {
+		f := lifecycleHost()
+		s, in := setup(t, f)
+		in.Action, in.Services = action, []string{"app"}
+		if _, err := s.Plan(context.Background(), in); !errors.Is(err, ErrServices) || len(f.planReqs) != 0 {
+			t.Fatalf("%s with services: %v", action, err)
+		}
+	}
+}
+
+// A down may run by labels unattended only with the stack's exact name, which a
+// person typed to delete the stack and its containers. Nothing else unlocks it.
+func TestDownByLabelsNeedsTheTypedName(t *testing.T) {
+	unreadable := func(in *PlanInput) {
+		in.Source.Archive = func() (io.ReadCloser, error) { return nil, errors.New("unreadable") }
+	}
+	for _, typed := range []string{"", "Web", "other"} {
+		f := lifecycleHost()
+		s, in := setup(t, f)
+		in.Host = LocalHost
+		unreadable(&in)
+		in.Action, in.Confirm = ActionDown, typed
+		var fallback *FallbackError
+		if _, err := s.Automate(context.Background(), in, nil); !errors.As(err, &fallback) || f.applies != 0 {
+			t.Fatalf("typed %q: %v applies=%d", typed, err, f.applies)
+		}
+	}
+	// A stop is not a delete: the name does not let it run by labels.
+	f := lifecycleHost()
+	s, in := setup(t, f)
+	in.Host = LocalHost
+	unreadable(&in)
+	in.Action, in.Confirm = ActionStop, "web"
+	var fallback *FallbackError
+	if _, err := s.Automate(context.Background(), in, nil); !errors.As(err, &fallback) || f.applies != 0 {
+		t.Fatalf("stop with the name: %v applies=%d", err, f.applies)
+	}
+	in.Action = ActionDown
+	out, err := s.Automate(context.Background(), in, nil)
+	if err != nil || !out.Sent || out.Record == nil || out.Record.Fallback != FallbackSource || f.applies != 1 {
+		t.Fatalf("down with the name: %+v %v applies=%d", out, err, f.applies)
+	}
+	if f.lastReq.GetRequest().GetRecipe() != nil || f.lastReq.GetRequest().GetAction() != agentapi.DeployAction_DEPLOY_ACTION_DOWN {
+		t.Fatalf("sent %v", f.lastReq.GetRequest())
+	}
+}

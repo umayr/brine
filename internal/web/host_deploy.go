@@ -8,6 +8,8 @@ import (
 	"net/http"
 	"strings"
 	"time"
+	"unicode"
+	"unicode/utf8"
 
 	"github.com/go-chi/chi/v5"
 
@@ -361,12 +363,22 @@ func (h *Handler) hostMessage(err error) hostNoticeData {
 	case errors.Is(err, hostdeploy.ErrEngineChanged), errors.Is(err, hostdeploy.ErrVariables), errors.Is(err, hostdeploy.ErrNeedsTakeOver),
 		errors.Is(err, hostdeploy.ErrTakeOverLabel), errors.Is(err, hostdeploy.ErrNotReviewed), errors.Is(err, hostdeploy.ErrBroker),
 		errors.Is(err, hostdeploy.ErrConfirmStack):
-		n.Text = err.Error() + ". Nothing was sent."
+		// Brine's own errors, lowercase as errors are; the page shows a sentence.
+		n.Text = sentence(err.Error()) + ". Nothing was sent."
 	default:
 		n.Title, n.Tone = "Unavailable", "err"
 		n.Text = "The call to the host failed: " + safeError(err) + ". Nothing is known about it from here."
 	}
 	return n
+}
+
+// sentence starts s with a capital letter.
+func sentence(s string) string {
+	r, size := utf8.DecodeRuneInString(s)
+	if size == 0 || unicode.IsUpper(r) {
+		return s
+	}
+	return string(unicode.ToUpper(r)) + s[size:]
 }
 
 func safeError(err error) string {
@@ -748,6 +760,26 @@ func (h *Handler) HostName(id string) string { return h.hostName(id) }
 // Nothing is sent until before returns nil. confirm is the stack name a person
 // typed for a teardown; automation passes none, so it never tears down.
 func (h *Handler) AutomateHostDeploy(ctx context.Context, name, actor, action, confirm string, apply bool, before func() error) (hostdeploy.AutomateResult, error) {
+	return h.automate(ctx, name, actor, action, confirm, nil, apply, before)
+}
+
+// RemoveForDelete takes down a stack on this machine before it is deleted, as
+// the dill program's down did. confirm is the stack name the person typed; with
+// it, the down may run by the stack's labels when its project cannot be used,
+// and removes exactly what a down by labels removes.
+func (h *Handler) RemoveForDelete(ctx context.Context, name, actor, confirm string) (hostdeploy.AutomateResult, error) {
+	stack, err := h.store.Get(name)
+	if err != nil {
+		return hostdeploy.AutomateResult{}, err
+	}
+	if host, ok := h.deployHost(stack); !ok || host != hostdeploy.LocalHost {
+		return hostdeploy.AutomateResult{}, hostdeploy.ErrNotDeployable
+	}
+	return h.automate(ctx, name, actor, hostdeploy.ActionDown, confirm, nil, true, nil)
+}
+
+// automate is AutomateHostDeploy, limited to services when it names some.
+func (h *Handler) automate(ctx context.Context, name, actor, action, confirm string, services []string, apply bool, before func() error) (hostdeploy.AutomateResult, error) {
 	var none hostdeploy.AutomateResult
 	stack, err := h.store.Get(name)
 	if err != nil {
@@ -766,11 +798,16 @@ func (h *Handler) AutomateHostDeploy(ctx context.Context, name, actor, action, c
 	}
 	src, err := h.hostSource(ctx, stack)
 	if err != nil {
-		return none, fmt.Errorf("%w: %v", ErrHostSource, err)
+		if hostdeploy.NeedsProject(action) || len(services) > 0 {
+			return none, fmt.Errorf("%w: %v", ErrHostSource, err)
+		}
+		// A stop or down goes on without the project, as on the page; Automate
+		// then refuses to run it by labels unless a person typed the name.
+		src = hostdeploy.Source{}
 	}
 	in := hostdeploy.PlanInput{
 		Stack: name, Host: host, Actor: actor, Entrypoint: stack.EffectiveEntrypoint(),
-		Variables: vars, Source: src, Action: action, Confirm: confirm,
+		Variables: vars, Source: src, Action: action, Confirm: confirm, Services: services,
 	}
 	if !apply {
 		in.Transient = true

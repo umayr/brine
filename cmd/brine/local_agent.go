@@ -135,9 +135,11 @@ func localBindRoot(st store.StackStore) func(string) (string, error) {
 // localStacksUseAgent is the internal switch that moves local stacks from the
 // dill program to Brine's own agent. Each part of the move checks it, and it
 // stays off until every local feature works through the agent. Today it moves
-// the editor's Validate and Format, and a local stack's plan, deploy, stop and
-// down, which are then reviewed as a host stack's are; start, restart, teardown
-// and delete stay on the dill program.
+// the editor's Validate and Format; a local stack's plan, deploy, start, stop,
+// restart, down and teardown, which are then reviewed as a host stack's are;
+// delete with containers; per-service actions on Dill-managed containers; and
+// the stack's Containers tab. Only the secret broker's migration and removal
+// still run down through the dill program.
 var localStacksUseAgent = false
 
 // localValidateOptions locates Pkl and the Pkl cache for validating and

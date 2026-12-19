@@ -25,6 +25,7 @@ process.env.BRINE_AUDIT_FULL_BASE_URL ||= 'http://127.0.0.1:18089';
 process.env.BRINE_AUDIT_DOWN_BASE_URL ||= 'http://127.0.0.1:18090';
 process.env.BRINE_BIG_FIXTURE_BASE_URL ||= 'http://127.0.0.1:18087';
 process.env.BRINE_DOWN_FIXTURE_BASE_URL ||= 'http://127.0.0.1:18088';
+process.env.BRINE_LOCAL_DEPLOY_BASE_URL ||= 'http://127.0.0.1:18094';
 const syntheticFixture = (flag, port) => ({ command: `go run ./cmd/brine-fixture ${flag} --port ${port}`, url: `http://127.0.0.1:${port}`, reuseExistingServer: false, gracefulShutdown: { signal: 'SIGTERM', timeout: 5000 }, timeout: 120000 });
 
 module.exports = defineConfig({
@@ -32,6 +33,7 @@ module.exports = defineConfig({
   testMatch: '**/*.spec.js',
   webServer: [
     syntheticFixture('--synthetic-big-stack', 18087),
+    syntheticFixture('--synthetic-local-deploys', 18094),
     syntheticFixture('--scenario unavailable', 18088),
     { ...syntheticFixture('--auth --audit-state near-full', 18089), url: 'http://127.0.0.1:18089/login' },
     { ...syntheticFixture('--auth --audit-state unavailable', 18090), url: 'http://127.0.0.1:18090/login' },

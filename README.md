@@ -495,7 +495,7 @@ The container and image routes act on Brine's own host. Add `?host=<id>`, a pair
 - A Dill-managed container gets only `POST …/stop?host=<id>&emergency=true`; start, restart and a plain stop are `409`. A change whose result Brine can't confirm is `202` with `"status":"unknown"`. Check the host before retrying; Brine never retries it.
 - Registry credentials are never sent to a paired host. Changes are recorded in the audit log with the host and object, as on the pages.
 
-For local stacks, deleting a stack accepts `{"remove_containers": true}` to run `dill down` first; an omitted or empty body does not remove containers. **Teardown** requires `{"confirm":"exact-stack-name"}` matching the URL's stack name. Missing or mismatched confirmation returns `409` without starting Dill. Brine does not support force-removing shared images. Invalid bodies (including unknown or duplicate keys) return `400` without changing the stack.
+For local stacks, deleting a stack accepts `{"remove_containers": true}` to run `dill down` first; an omitted or empty body does not remove containers. When local stacks deploy through Brine's own agent, that down goes through it, and an optional `"confirm":"exact-stack-name"` lets it run by the stack's labels when its project cannot be used; the answer is then `200` with `{"deleted":…,"containers":"stopped by labels, recipe unreadable"}` instead of `204`. **Teardown** requires `{"confirm":"exact-stack-name"}` matching the URL's stack name. Missing or mismatched confirmation returns `409` without starting Dill. Brine does not support force-removing shared images. Invalid bodies (including unknown or duplicate keys) return `400` without changing the stack.
 
 ## Development
 

@@ -228,6 +228,11 @@ func deployRecords(recs []*hostdeploy.Record, hostName func(string) string, now 
 		addField(&rec.Fields, "Request ID", r.RequestID)
 		addField(&rec.Fields, "Host", hostName(r.Host))
 		addField(&rec.Fields, "Action", r.ActionName())
+		// A per-service action names its services, in the row and in a field.
+		if services := r.Services(); len(services) > 0 {
+			rec.Action = r.ActionName() + " (" + strings.Join(services, ", ") + ")"
+			addField(&rec.Fields, "Services", strings.Join(services, ", "))
+		}
 		addField(&rec.Fields, "Recorded state", r.State)
 		addField(&rec.Fields, "Dill outcome", r.Outcome)
 		addField(&rec.Fields, "Dill reason", r.Reason)
