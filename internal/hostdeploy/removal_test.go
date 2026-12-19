@@ -246,13 +246,22 @@ func TestAutomatedRemovalByLabelsIsRefused(t *testing.T) {
 			s, in := setup(t, f)
 			in.Action = ActionStop
 			tc.prepare(f, &in)
-			_, err := s.Automate(context.Background(), in, nil)
+			// A person's review is open.
+			mine := in
+			mine.Action = ActionDown
+			review, err := s.Plan(context.Background(), mine)
+			if tc.fallback != FallbackSource && err != nil {
+				t.Fatal(err)
+			}
+			_, err = s.Automate(context.Background(), in, nil)
 			var fb *FallbackError
 			if !errors.As(err, &fb) || fb.Fallback != tc.fallback || f.applies != 0 {
 				t.Fatalf("err=%v applies=%d", err, f.applies)
 			}
-			if recs, _ := s.Store.List("web"); len(recs) != 0 {
-				t.Fatalf("a review was left behind: %d", len(recs))
+			if review != nil {
+				if _, lerr := s.Store.Load("web", review.RequestID); lerr != nil {
+					t.Fatalf("the person's review was replaced: %v", lerr)
+				}
 			}
 		})
 	}
