@@ -62,6 +62,10 @@ type deployHost struct {
 	unevaluable bool
 	// secrets answers SecretStatus.
 	secrets *agentapi.SecretStatusResponse
+	// outcome is what Apply reports, "succeeded" when empty.
+	outcome string
+	// onPlan and onApply, when set, run as the host is asked to plan and apply.
+	onPlan, onApply func()
 }
 
 func (d *deployHost) listed() []string {
@@ -82,6 +86,9 @@ func (d *deployHost) UploadProject(context.Context, ...grpc.CallOption) (grpc.Cl
 }
 func (d *deployHost) Plan(_ context.Context, in *agentapi.PlanRequest, _ ...grpc.CallOption) (*agentapi.PlanResponse, error) {
 	d.planReqs = append(d.planReqs, in)
+	if d.onPlan != nil {
+		d.onPlan()
+	}
 	if d.refusal != nil {
 		return &agentapi.PlanResponse{Answer: &agentapi.PlanResponse_Refusal{Refusal: d.refusal}}, nil
 	}
@@ -98,9 +105,16 @@ func (d *deployHost) Plan(_ context.Context, in *agentapi.PlanRequest, _ ...grpc
 }
 func (d *deployHost) Apply(context.Context, *agentapi.ApplyRequest, ...grpc.CallOption) (grpc.ServerStreamingClient[agentapi.ApplyResponse], error) {
 	d.applies++
+	if d.onApply != nil {
+		d.onApply()
+	}
+	outcome := d.outcome
+	if outcome == "" {
+		outcome = "succeeded"
+	}
 	return &fakeApply{msgs: []*agentapi.ApplyResponse{
 		{Part: &agentapi.ApplyResponse_Event{Event: &agentapi.DeployEvent{Seq: 1, Kind: "resource_started", Resource: &agentapi.DeployResource{Kind: "container", Name: "web-app"}, Verb: "create"}}},
-		{Part: &agentapi.ApplyResponse_Result{Result: &agentapi.DeployResult{Outcome: "succeeded"}}},
+		{Part: &agentapi.ApplyResponse_Result{Result: &agentapi.DeployResult{Outcome: outcome}}},
 	}}, nil
 }
 func (d *deployHost) SecretStatus(context.Context, *agentapi.SecretStatusRequest, ...grpc.CallOption) (*agentapi.SecretStatusResponse, error) {
@@ -270,13 +284,25 @@ func TestHostTargetIsRefusedWhileContainersAreThere(t *testing.T) {
 	}
 }
 
-func TestHostTargetRefusedWithAutoDeployOrUnresolvedRequest(t *testing.T) {
+// Git auto-deploy runs for host stacks too, so it does not hold a stack on this
+// machine; an unresolved request does.
+func TestHostTargetKeepsAutoDeployAndRefusesAnUnresolvedRequest(t *testing.T) {
 	r := newDeployRig(t)
-	if _, err := r.store.CreateFromGit("gitstack", &store.GitSource{URL: "https://example.invalid/x.git", Branch: "main", AutoDeploy: true}, "compose.pkl"); err == nil {
-		w := r.post("/web/stacks/gitstack/host", url.Values{"host": {"h1"}})
-		if !strings.Contains(w.Body.String(), "auto-deploy") {
-			t.Fatalf("auto-deploy: %s", w.Body.String())
-		}
+	repo, _ := r.store.RepoDir("gitstack")
+	if err := os.MkdirAll(repo, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(repo, "compose.pkl"), []byte("x\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := r.store.CreateFromGit("gitstack", &store.GitSource{URL: "https://example.invalid/x.git", Branch: "main", AutoDeploy: true}, "compose.pkl"); err != nil {
+		t.Fatal(err)
+	}
+	if w := r.post("/web/stacks/gitstack/host", url.Values{"host": {"h1"}}); !strings.Contains(w.Body.String(), "Target changed") {
+		t.Fatalf("auto-deploy: %s", w.Body.String())
+	}
+	if st, _ := r.store.Get("gitstack"); st.Host != "h1" || !st.Git.AutoDeploy {
+		t.Fatalf("moved: %+v", st)
 	}
 	if err := r.store.SetHost("web", "h1"); err != nil {
 		t.Fatal(err)
@@ -337,8 +363,9 @@ func TestHostApplyOfAReplacedReviewSaysSo(t *testing.T) {
 	}
 }
 
-// Git auto-deploy is paused, so a host stack's page offers it disabled, with why.
-func TestHostGitStackShowsAutoDeployDisabledWithItsReason(t *testing.T) {
+// A host stack's page offers Git auto-deploy, says where it deploys, and says it
+// is on once it is.
+func TestHostGitStackOffersAutoDeploy(t *testing.T) {
 	r := newDeployRig(t)
 	r.handler.git = gitpkg.New()
 	repo, _ := r.store.RepoDir("g")
@@ -356,8 +383,41 @@ func TestHostGitStackShowsAutoDeployDisabledWithItsReason(t *testing.T) {
 	}
 	w := r.do("GET", "/stacks/g", r.session, nil)
 	body := w.Body.String()
-	if w.Code != 200 || !strings.Contains(body, `name="git_auto_deploy"`) || !strings.Contains(body, "disabled aria-describedby=\"git-auto-deploy-host-reason\"") || !strings.Contains(body, "Git auto-deploy is paused; use a webhook or a schedule.") {
+	if w.Code != 200 || !strings.Contains(body, `name="git_auto_deploy"`) || strings.Contains(body, "git-auto-deploy-host-reason") || !strings.Contains(body, "Auto-deploy new commits") || !strings.Contains(body, "deploys each new commit once to") || strings.Contains(body, "auto-deploy on") {
 		t.Fatalf("%d %s", w.Code, body)
+	}
+	st, _ := r.store.Get("g")
+	src := *st.Git
+	src.AutoDeploy = true
+	if err := r.store.UpdateGitSource("g", &src); err != nil {
+		t.Fatal(err)
+	}
+	if body = r.do("GET", "/stacks/g", r.session, nil).Body.String(); !strings.Contains(body, "auto-deploy on") || strings.Contains(body, "auto-deploy paused") || !strings.Contains(body, ">Poll interval<") {
+		t.Fatalf("on: %s", body)
+	}
+}
+
+// Without an agent to deploy through, a local stack's page keeps auto-deploy
+// paused and says so.
+func TestLocalGitStackShowsAutoDeployPausedWithoutBrinesOwnAgent(t *testing.T) {
+	r := newDeployRig(t)
+	r.handler.git = gitpkg.New()
+	repo, _ := r.store.RepoDir("g")
+	if err := os.MkdirAll(repo, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(repo, "compose.pkl"), []byte("x\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := r.store.CreateFromGit("g", &store.GitSource{URL: "https://example.invalid/r.git", Branch: "main", AutoDeploy: true}, "compose.pkl"); err != nil {
+		t.Fatal(err)
+	}
+	body := r.do("GET", "/stacks/g", r.session, nil).Body.String()
+	if !strings.Contains(body, "auto-deploy paused") || strings.Contains(body, "auto-deploy on") || !strings.Contains(body, "Saved interval (polling paused)") || !strings.Contains(body, "Save auto-deploy preference (paused; deploy manually)") {
+		t.Fatalf("%s", body)
+	}
+	if body = r.do("GET", "/web/stacks", r.session, nil).Body.String(); !strings.Contains(body, ">auto-deploy paused<") {
+		t.Fatalf("inventory: %s", body)
 	}
 }
 

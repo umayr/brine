@@ -227,7 +227,15 @@ func (s *Server) Run(ctx context.Context) (runErr error) {
 		// Runs before the stores the rewrite reads are closed.
 		defer func() { stopWorkers(); <-rewritten }()
 	}
-	// Local Git auto-deploy is paused until it can apply a reviewed candidate.
+	// Git auto-deploy for stacks that deploy through an agent. Runs before the
+	// stores its passes read are closed.
+	if s.web != nil && s.git != nil {
+		deployer := newGitAutoDeployer(s.web, s.store)
+		deployer.localReview = s.cfg.StagingSocket != ""
+		autoDeployed := make(chan struct{})
+		go func() { defer close(autoDeployed); deployer.run(workerCtx) }()
+		defer func() { stopWorkers(); <-autoDeployed }()
+	}
 	if s.remoteDeploy != nil {
 		go s.remoteDeploy.RunGit(workerCtx)
 	}
