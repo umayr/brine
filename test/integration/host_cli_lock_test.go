@@ -4,6 +4,7 @@ package integration
 
 import (
 	"bytes"
+	"context"
 	"errors"
 	"fmt"
 	"os"
@@ -224,4 +225,46 @@ func runEngineCleanup(t *testing.T, engine, volume string) error {
 		return fmt.Errorf("%v: %s", err, out)
 	}
 	return nil
+}
+
+// TestHostLockAgentChild stands in for a host agent in a separate process or
+// container. It opens the host at DILL_LOCK_STATE and applies main.pkl of
+// DILL_LOCK_ROOT to the stack DILL_LOCK_STACK. It holds the stack's lock until
+// the file DILL_LOCK_RELEASE exists, printing "locked" once it holds it. It
+// was used to check, on a real engine, a dill CLI on the host and one inside
+// the agent's container, with the state folder mounted at the same path.
+func TestHostLockAgentChild(t *testing.T) {
+	state := os.Getenv("DILL_LOCK_STATE")
+	if state == "" {
+		t.Skip("runs only as a stand-in host agent")
+	}
+	engine := os.Getenv("DILL_TEST_ENGINE")
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Minute)
+	defer cancel()
+	h, err := host.Open(ctx, host.Options{Engine: host.EngineKind(engine), Socket: hostSocket(engine), StateDir: state,
+		SecretsDir: "/run/dill/secrets", PklPath: os.Getenv("DILL_PKL_PATH"), PklCacheDir: t.TempDir()})
+	if err != nil {
+		t.Fatal(err, failureDetail(err))
+	}
+	defer h.Close()
+	r := host.Request{Action: host.Up, Stack: os.Getenv("DILL_LOCK_STACK"), Recipe: &host.Recipe{Root: os.Getenv("DILL_LOCK_ROOT"), Entrypoint: "main.pkl"}, Timeout: time.Minute}
+	p, err := h.Plan(ctx, r)
+	if err != nil {
+		t.Fatal(err, failureDetail(err))
+	}
+	release := os.Getenv("DILL_LOCK_RELEASE")
+	host.InjectApplyHook(func(point string) {
+		if point != "locked" {
+			return
+		}
+		fmt.Println("locked")
+		for {
+			if _, err := os.Stat(release); err == nil {
+				return
+			}
+			time.Sleep(100 * time.Millisecond)
+		}
+	})
+	res, err := h.Apply(ctx, host.ApplyRequest{RequestID: fmt.Sprintf("%032x", time.Now().UnixNano()), Request: r, Digest: p.Digest}, nil)
+	fmt.Println("outcome:", res.Outcome, failureDetail(err))
 }
