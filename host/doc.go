@@ -152,8 +152,9 @@
 // # Stop, down, rm and teardown
 //
 // [Remove] and [Teardown] are the same kind of request as [Stop] and [Down], and
-// everything below holds for them too, except where it says otherwise. Both
-// need a recipe. Remove takes away the containers that are not running, as dill
+// everything below holds for them too, except where it says otherwise. Remove
+// finds a whole stack by its labels without a recipe, as Stop and Down do;
+// Teardown needs one, for the images. Remove takes away the containers that are not running, as dill
 // rm does: a running one is left, kept in the result, and keeps the containers
 // it depends on. It also removes the containers jobs left that are not running,
 // for a whole stack. Teardown does what Down does and also removes the images

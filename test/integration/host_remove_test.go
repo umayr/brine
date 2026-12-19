@@ -242,6 +242,18 @@ func TestHostApplyRemove(t *testing.T) {
 		}
 	}
 
+	// Without a recipe the stack is found by its labels, and rm acts the same.
+	bare := f.removal(host.Remove, false)
+	if res, err := f.apply(bare, f.plan(bare)); err != nil || res.Outcome != host.OutcomeSucceeded || len(res.Resources) != 2 {
+		t.Fatal("rm without a recipe:", err, failureDetail(err), res)
+	} else {
+		for _, item := range res.Resources {
+			if item.State != host.ResourceKept {
+				t.Fatal("a running container without a recipe", item)
+			}
+		}
+	}
+
 	// Stop one: it is removed, the other stays.
 	stop := f.removal(host.Stop, true)
 	stop.Services = []string{"web"}
@@ -305,5 +317,93 @@ func TestHostApplyTeardown(t *testing.T) {
 	}
 	if got := resultOf(res, host.Network, f.stack); got == nil || got.State != host.ResourceKept {
 		t.Fatal("network", got)
+	}
+}
+
+// Rm without a recipe removes the stopped containers of the stack.
+func TestHostApplyRemoveWithoutRecipe(t *testing.T) {
+	f := newApplyFixture(t)
+	f.recipe(map[string]string{"web": sleeper("")})
+	web := serviceResult(f.up(t), "web").ContainerID
+	stop := f.removal(host.Stop, false)
+	if res, err := f.apply(stop, f.plan(stop)); err != nil || res.Outcome != host.OutcomeSucceeded {
+		t.Fatal("stop:", err, res)
+	}
+	rm := f.removal(host.Remove, false)
+	res, err := f.apply(rm, f.plan(rm))
+	if err != nil || res.Outcome != host.OutcomeSucceeded {
+		t.Fatal("rm:", err, failureDetail(err), res)
+	}
+	if exec.Command(engineBinaryName(f.env), "inspect", web).Run() == nil {
+		t.Fatal("the container is still there")
+	}
+}
+
+// madeImage makes an image of its own, and removes it at the end if it is still there.
+func (f *applyFixture) madeImage(t *testing.T, tag string) string {
+	t.Helper()
+	image := "dill-it-teardown:" + tag + f.stack[len(f.stack)-8:]
+	maker := "dill-it-maker-" + tag + f.stack[len(f.stack)-8:]
+	runEngine(t, f.env, "create", "--name", maker, applyImage, "true")
+	runEngine(t, f.env, "commit", maker, image)
+	runEngine(t, f.env, "rm", maker)
+	t.Cleanup(func() { _ = exec.Command(engineBinaryName(f.env), "rmi", "-f", image).Run() })
+	return image
+}
+
+func (f *applyFixture) recipeOf(image string) {
+	f.recipe(map[string]string{"web": `image = "` + image + `"; pullPolicy = "never"; command = List("sh", "-c", "trap 'exit 0' TERM; while true; do sleep 1; done"); environment { ["K"] = read("env:VALUE") }`})
+}
+
+// A tag that moved since the review is a changed review: nothing is removed.
+func TestHostApplyTeardownMovedTag(t *testing.T) {
+	f := newApplyFixture(t)
+	image := f.madeImage(t, "moved")
+	other := f.madeImage(t, "other")
+	f.recipeOf(image)
+	web := serviceResult(f.up(t), "web").ContainerID
+	tear := f.removal(host.Teardown, true)
+	p := f.plan(tear)
+	runEngine(t, f.env, "tag", other, image)
+	res, err := f.apply(tear, p)
+	if reasonOf(t, err) != host.ReasonReviewChanged || res.Outcome != host.OutcomeDeclined {
+		t.Fatal(err, res)
+	}
+	if state := containerState(t, f.env, web); state != "running" {
+		t.Fatal("the container was touched:", state)
+	}
+}
+
+// An image that another container uses is refused by the engine, and the
+// request says which and why. Forcing it removes the image.
+func TestHostApplyTeardownImageInUse(t *testing.T) {
+	f := newApplyFixture(t)
+	image := f.madeImage(t, "used")
+	f.recipeOf(image)
+	f.up(t)
+	holder := "dill-it-holder-" + f.stack[len(f.stack)-8:]
+	runEngine(t, f.env, "create", "--name", holder, image, "true")
+	t.Cleanup(func() { _ = exec.Command(engineBinaryName(f.env), "rm", "-f", holder).Run() })
+
+	tear := f.removal(host.Teardown, true)
+	res, err := f.apply(tear, f.plan(tear))
+	if res.Outcome != host.OutcomeFailed || reasonOf(t, err) != host.ReasonEngineError {
+		t.Fatal("without force:", err, res)
+	}
+	if got := resultOf(res, host.Image, image); got == nil || got.State != host.ResourceFailed {
+		t.Fatal("image", got)
+	}
+	if exec.Command(engineBinaryName(f.env), "image", "inspect", image).Run() != nil {
+		t.Fatal("the image was removed without force")
+	}
+
+	// The containers of the stack are gone, so a second request has only the image.
+	tear.ForceImageRemoval = true
+	res, err = f.apply(tear, f.plan(tear))
+	if err != nil || res.Outcome != host.OutcomeSucceeded {
+		t.Fatal("with force:", err, failureDetail(err), res)
+	}
+	if exec.Command(engineBinaryName(f.env), "image", "inspect", image).Run() == nil {
+		t.Fatal("the image is still there")
 	}
 }

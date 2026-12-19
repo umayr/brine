@@ -45,8 +45,8 @@ func checkRemoval(r Request) error {
 		return &Error{Reason: ReasonInternal}
 	case r.Stack == "":
 		return refuse("Stack is required")
-	case (r.Action == Remove || r.Action == Teardown) && r.Recipe == nil:
-		return refuse(string(r.Action) + " needs a recipe")
+	case r.Action == Teardown && r.Recipe == nil:
+		return refuse("teardown needs a recipe: it removes the images of its services")
 	case len(r.Services) > 0 && r.Recipe == nil:
 		return refuse("Services need a recipe: without one only a whole stack is found")
 	case r.Action == Teardown && len(r.Services) > 0:
