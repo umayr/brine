@@ -26,20 +26,21 @@ var versionPrefix = regexp.MustCompile(`^/v[0-9.]+`)
 
 // Engine speaks enough of the Docker API for the agent's calls.
 type Engine struct {
-	mu        sync.Mutex
-	Down      bool
-	ID        string
-	Changes   []string
-	Pull      string
-	PullAuth  string
-	Images    int
-	Following chan struct{} // receives when a followed log stream is abandoned
-	Rootless  bool
-	UID       uint32
-	NoUser    bool // the uidmap has no entry for container ID 0
-	Hung      bool // the engine accepts requests and never answers
-	PullHangs bool // a pull sends its progress and never ends
-	StopHangs bool // a stop is never confirmed
+	mu         sync.Mutex
+	Down       bool
+	ID         string
+	Changes    []string
+	Pull       string
+	PullAuth   string
+	Images     int
+	Following  chan struct{} // receives when a followed log stream is abandoned
+	Rootless   bool
+	UID        uint32
+	NoUser     bool // the uidmap has no entry for container ID 0
+	Hung       bool // the engine accepts requests and never answers
+	PullHangs  bool // a pull sends its progress and never ends
+	PullStatus int  // a pull is refused with this HTTP status and a one-line message, as Podman does
+	StopHangs  bool // a stop is never confirmed
 }
 
 func (f *Engine) Set(change func(*Engine)) {
@@ -52,7 +53,7 @@ func (f *Engine) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	f.mu.Lock()
 	down, id, images, pull := f.Down, f.ID, f.Images, f.Pull
 	rootless, uid, noUser := f.Rootless, f.UID, f.NoUser
-	hung, hangs, stopHangs := f.Hung, f.PullHangs, f.StopHangs
+	hung, hangs, stopHangs, pullStatus := f.Hung, f.PullHangs, f.StopHangs, f.PullStatus
 	f.mu.Unlock()
 	if hung {
 		<-r.Context().Done()
@@ -147,6 +148,11 @@ func (f *Engine) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		reply(list)
 	case path == "/images/create":
 		f.Set(func(f *Engine) { f.PullAuth = r.Header.Get("X-Registry-Auth") })
+		if pullStatus != 0 {
+			w.WriteHeader(pullStatus)
+			reply(map[string]string{"message": "refused " + Planted})
+			return
+		}
 		_, _ = io.WriteString(w, pull)
 		if hangs {
 			w.(http.Flusher).Flush()

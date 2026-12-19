@@ -55,7 +55,7 @@ async function startImagePullFixture(handler) {
 }
 
 for (const [outcome, message] of [
-  ['engine error', 'The engine reported an image pull error.'],
+  ['engine error', 'The engine reported an image pull error, such as a refused login or a missing image. Nothing was pulled.'],
   ['completed progress', 'Engine finished reporting pull progress without an error. Refresh image inventory to verify the image.'],
   ['network failure', 'Image pull could not be confirmed.'],
   ['HTTP failure', 'Image pull could not be confirmed.'],

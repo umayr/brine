@@ -8,6 +8,7 @@ import (
 	"strconv"
 	"strings"
 
+	cerrdefs "github.com/containerd/errdefs"
 	"github.com/distribution/reference"
 	"github.com/docker/docker/api/types/image"
 	"github.com/docker/docker/api/types/registry"
@@ -26,6 +27,21 @@ type RegistryCredentialPuller interface {
 }
 
 var errRegistryPull = errors.New("authenticated registry pull unavailable or invalid")
+
+// ErrPullRefused means the engine answered the request to pull and said no: a
+// refused login, a forbidden or malformed request. Nothing was pulled. It is not
+// a transport failure, which leaves the outcome unknown. It carries no text from
+// the engine or the registry.
+var ErrPullRefused = errors.New("the engine refused the pull")
+
+// PullRefused reports whether err is the engine's own refusal of a pull, as
+// ErrPullRefused or as the API error the engine's client reports for an HTTP
+// answer. A missing image is not included: it has its own answer. Errors with no
+// answer (a connection that failed, a deadline, an engine error) are not.
+func PullRefused(err error) bool {
+	return errors.Is(err, ErrPullRefused) || cerrdefs.IsUnauthorized(err) || cerrdefs.IsPermissionDenied(err) ||
+		cerrdefs.IsInvalidArgument(err) || cerrdefs.IsFailedPrecondition(err) || cerrdefs.IsNotImplemented(err)
+}
 
 // validRegistryPull requires an explicit, exact authority, rather than Docker's
 // implicit registry normalization. It intentionally accepts only DNS hostnames.
@@ -87,6 +103,9 @@ func (d *DockerEngine) PullImageWithRegistryCredentials(ctx context.Context, ref
 	}
 	stream, err := d.cli.ImagePull(ctx, ref, image.PullOptions{RegistryAuth: payload})
 	if err != nil {
+		if PullRefused(err) {
+			return nil, ErrPullRefused
+		}
 		return nil, errRegistryPull
 	}
 	return stream, nil
@@ -104,6 +123,9 @@ func (g *LifecycleGuard) PullImageWithRegistryCredentials(ctx context.Context, r
 	}
 	stream, err := puller.PullImageWithRegistryCredentials(ctx, ref, creds)
 	if err != nil {
+		if errors.Is(err, ErrPullRefused) {
+			return nil, ErrPullRefused
+		}
 		return nil, errRegistryPull
 	}
 	return stream, nil

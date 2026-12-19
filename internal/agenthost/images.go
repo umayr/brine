@@ -72,6 +72,15 @@ func (s *Service) PullImage(request *agentapi.PullImageRequest, stream grpc.Serv
 		progress, err = s.Engine.PullImage(ctx, ref)
 	}
 	if err != nil {
+		if engine.PullRefused(err) {
+			// The engine answered and said no, for a refused login for one. Say
+			// so with the fixed record and no text of its own.
+			if e := stream.SendHeader(nil); e != nil {
+				return e
+			}
+			_ = stream.Send(&agentapi.PullImageResponse{Progress: []byte(EnginePullErrorRecord)})
+			return agentapi.NewError(agentapi.ReasonInternal, "the engine refused the pull")
+		}
 		return pullError(err)
 	}
 	defer progress.Close()
@@ -86,13 +95,17 @@ func (s *Service) PullImage(request *agentapi.PullImageRequest, stream grpc.Serv
 		} else if err != nil {
 			return pullError(err)
 		}
-		// The engine reports a failed pull inside a successful response. Its
-		// text is not passed on: a registry can put anything in it.
+		// The engine reports a failed pull inside a successful response (Docker
+		// and Podman both do, for a refused login too). Its text is not passed
+		// on: a registry can put anything in it. A fixed error record says the
+		// engine reported one, so Brine can tell it from a stream that broke,
+		// and the call still ends in an error.
 		var message struct {
 			Error       string          `json:"error"`
 			ErrorDetail json.RawMessage `json:"errorDetail"`
 		}
 		if json.Unmarshal(line, &message) != nil || message.Error != "" || message.ErrorDetail != nil {
+			_ = stream.Send(&agentapi.PullImageResponse{Progress: []byte(EnginePullErrorRecord)})
 			return agentapi.NewError(agentapi.ReasonInternal, "the engine could not pull the image")
 		}
 		var compact bytes.Buffer
@@ -105,6 +118,12 @@ func (s *Service) PullImage(request *agentapi.PullImageRequest, stream grpc.Serv
 		}
 	}
 }
+
+// EnginePullErrorRecord is what the agent sends, in place of the engine's own
+// text, when the engine reports a failed pull in its progress. It is the engine's
+// error record with fixed text, so a reader that tells an error record from
+// progress sees a known failure, not a stream that broke.
+const EnginePullErrorRecord = "{\"error\":\"the engine reported a pull error\"}\n"
 
 // pullError never says a pull was not started: the engine may still be at it.
 func pullError(err error) error {

@@ -1,7 +1,9 @@
 package web
 
 import (
+	"context"
 	"errors"
+	"io"
 	"net/http"
 	"strings"
 
@@ -9,6 +11,7 @@ import (
 	"github.com/go-chi/chi/v5"
 
 	"github.com/umayr/brine/internal/auth"
+	"github.com/umayr/brine/internal/engine"
 	"github.com/umayr/brine/internal/hostengine"
 	"github.com/umayr/brine/internal/hosts"
 )
@@ -82,9 +85,26 @@ func (h *Handler) hostImagePull(w http.ResponseWriter, r *http.Request) {
 		h.alertRefuse(w, http.StatusBadRequest, "error", "Enter one image reference.")
 		return
 	}
+	registry, username, password := r.PostForm.Get("registry"), r.PostForm.Get("registry_user"), r.PostForm.Get("registry_password")
+	withCredentials := registry != "" || username != "" || password != ""
 	for _, f := range []string{"registry", "registry_user", "registry_password"} {
-		if r.PostForm.Get(f) != "" || r.URL.Query().Has(f) {
-			h.alertRefuse(w, http.StatusBadRequest, "error", "Registry credentials are for this host only. They are not sent to "+host.Name+".")
+		if len(r.PostForm[f]) > 1 || r.URL.Query().Has(f) {
+			h.alertRefuse(w, http.StatusBadRequest, "error", "Invalid registry credential fields.")
+			return
+		}
+	}
+	if withCredentials {
+		credentials := engine.RegistryPullCredentials{Registry: registry, Username: username, Password: password}
+		if registry == "" || username == "" || password == "" || r.URL.Query().Has("ref") {
+			h.alertRefuse(w, http.StatusBadRequest, "error", "Enter the registry host, username and password or token together with one image reference.")
+			return
+		}
+		if !engine.ValidRegistryPull(ref, credentials) {
+			h.alertRefuse(w, http.StatusBadRequest, "error", "The registry host must be written as in the image reference (for example registry.example.com/team/app:1), and Docker Hub is not accepted. Nothing was sent.")
+			return
+		}
+		if r.Header.Get("X-CSRF-Token") == "" {
+			http.Error(w, "A CSRF header is required for registry credentials", http.StatusForbidden)
 			return
 		}
 	}
@@ -96,7 +116,26 @@ func (h *Handler) hostImagePull(w http.ResponseWriter, r *http.Request) {
 		h.alertRefuse(w, http.StatusServiceUnavailable, "error", host.Name+" is disconnected. Nothing was sent.")
 		return
 	}
-	rc, err := h.hosts.engines.Engine(host.ID).PullImage(r.Context(), ref)
+	ctx := r.Context()
+	pull := h.hosts.engines.Engine(host.ID).PullImage
+	if withCredentials {
+		live, release, ok := h.auth.SessionContext(r)
+		if !ok {
+			http.Error(w, "Sign in to use registry credentials", http.StatusForbidden)
+			return
+		}
+		defer release()
+		ctx = live
+		puller, ok := h.hosts.engines.Engine(host.ID).(engine.RegistryCredentialPuller)
+		if !ok {
+			h.alertRefuse(w, http.StatusBadRequest, "error", host.Name+" cannot take registry credentials. Nothing was sent.")
+			return
+		}
+		pull = func(ctx context.Context, ref string) (io.ReadCloser, error) {
+			return puller.PullImageWithRegistryCredentials(ctx, ref, engine.RegistryPullCredentials{Registry: registry, Username: username, Password: password})
+		}
+	}
+	rc, err := pull(ctx, ref)
 	if err != nil {
 		unconfirmed := "Image pull on " + host.Name + " could not be confirmed. Read the images again and check them before trying again."
 		switch {
@@ -105,6 +144,10 @@ func (h *Handler) hostImagePull(w http.ResponseWriter, r *http.Request) {
 		case errors.Is(err, hostengine.ErrResultUnknown):
 			h.renderAlert(w, "warning", unconfirmed)
 		case errors.Is(err, cerrdefs.ErrInvalidArgument), errors.Is(err, cerrdefs.ErrNotFound):
+			if withCredentials {
+				h.renderAlert(w, "error", host.Name+" refused those credentials or that image reference. Nothing was pulled.")
+				return
+			}
 			h.renderAlert(w, "error", host.Name+" refused that image reference. Nothing was pulled.")
 		case errors.Is(err, cerrdefs.ErrConflict):
 			h.renderAlert(w, "error", host.Name+" is already busy with this. Nothing was started.")
@@ -119,7 +162,7 @@ func (h *Handler) hostImagePull(w http.ResponseWriter, r *http.Request) {
 	reportedError, complete := readImagePullProgress(rc)
 	switch {
 	case reportedError:
-		h.renderAlert(w, "error", host.Name+" reported an image pull error. Check the image reference before trying again.")
+		h.renderAlert(w, "error", host.Name+" reported an image pull error, such as a refused login or a missing image. Nothing was pulled. Check the image reference and credentials before trying again.")
 	case complete && r.Context().Err() == nil:
 		h.renderAlert(w, "info", host.Name+" finished reporting pull progress without an error. The images are read again below.")
 	default:

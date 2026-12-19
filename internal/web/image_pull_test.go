@@ -43,7 +43,7 @@ func TestWebImagePullOutcomes(t *testing.T) {
 		want   string
 	}{
 		{name: "clean progress", stream: progress, want: "Refresh image inventory to verify the image"},
-		{name: "reported failure after progress", stream: progress + `{"error":"private engine detail"}`, want: "engine reported an image pull error"},
+		{name: "reported failure after progress", stream: progress + `{"error":"private engine detail"}`, want: "engine reported an image pull error, such as a refused login or a missing image. Nothing was pulled."},
 		{name: "error detail", stream: `{"errorDetail":{"message":"private engine detail"}}`, want: "engine reported an image pull error"},
 		{name: "later error after unknown progress", stream: "invalid\n" + `{"error":"private engine detail"}`, want: "engine reported an image pull error"},
 		{name: "startup error", err: errors.New("private engine detail"), want: "Could not start reading image pull progress"},
