@@ -312,6 +312,49 @@ func TestPairedWebhookDeploys(t *testing.T) {
 	if row := fire(deployID, deployKey); row.Status != "completed" || row.Outcome != "success" {
 		t.Fatalf("after fencing: %+v", row)
 	}
+
+	// The API's one-call stop and down of the same host stack, as the owner's
+	// token would run them.
+	states := func() []string {
+		list, err := docker.ContainerList(t.Context(), container.ListOptions{All: true, Filters: filters.NewArgs(filters.Arg("label", "dill.stack="+plain))})
+		if err != nil {
+			t.Fatal(err)
+		}
+		var out []string
+		for _, c := range list {
+			out = append(out, c.State)
+		}
+		return out
+	}
+	if got := states(); len(got) != 1 || got[0] != "running" {
+		t.Fatalf("before the API stop: %v", got)
+	}
+	// Through the real router: no credentials is refused and sends nothing.
+	call := func(action, token string) *httptest.ResponseRecorder {
+		r := httptest.NewRequest("POST", "/api/stacks/"+plain+"/"+action, nil)
+		if token != "" {
+			r.Header.Set("Authorization", "Bearer "+token)
+		}
+		w := httptest.NewRecorder()
+		s.router.ServeHTTP(w, r)
+		return w
+	}
+	if w := call("stop", ""); w.Code != 401 && w.Code != 302 && w.Code != 403 {
+		t.Fatalf("stop without credentials: %d", w.Code)
+	}
+	if got := states(); len(got) != 1 || got[0] != "running" {
+		t.Fatalf("an unauthenticated stop reached the host: %v", got)
+	}
+	for action, want := range map[string]string{"stop": "exited", "down": ""} {
+		w := call(action, "fixture-token")
+		if w.Code != 200 || !strings.Contains(w.Body.String(), "[brine:done] "+action+" complete") {
+			t.Fatalf("API %s: %d %s", action, w.Code, w.Body.String())
+		}
+		got := states()
+		if (want == "" && len(got) != 0) || (want != "" && (len(got) != 1 || got[0] != want)) {
+			t.Fatalf("after API %s: %v", action, got)
+		}
+	}
 }
 
 func pairedProxy(t *testing.T, socket, to string) string {

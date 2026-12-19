@@ -104,6 +104,12 @@ type hostReviewData struct {
 	TakeOver                           bool
 	CSRF                               string
 	Hint                               string
+	// Action is deploy, stop or down in the words of the page. Fallback says why
+	// the project was not used, and is empty when it was.
+	Action, Fallback string
+	Removal          bool
+	// Foreign is a stop or down of a stack Brine did not deploy: shown, not confirmed.
+	Foreign bool
 }
 
 type hostResourceRow struct {
@@ -112,6 +118,7 @@ type hostResourceRow struct {
 
 type hostRecordView struct {
 	Stack, HostName, RequestID string
+	Action, Fallback           string
 	CSRF                       string
 	State, Outcome, Reason     string
 	Label, Tone                string
@@ -154,7 +161,8 @@ func reviewView(h *Handler, rec *hostdeploy.Record, csrf string) (*hostReviewDat
 		return nil, err
 	}
 	d := &hostReviewData{Stack: rec.Stack, HostName: h.hostName(rec.Host), RequestID: rec.RequestID, Engine: rec.EngineID,
-		Source: rec.Source, Revision: rec.Revision, Digest: rec.ArchiveDigest, TakeOver: rec.TakeOver, CSRF: csrf}
+		Source: rec.Source, Revision: rec.Revision, Digest: rec.ArchiveDigest, TakeOver: rec.TakeOver, CSRF: csrf,
+		Action: actionLabel(rec.ActionName()), Fallback: fallbackText(rec.Fallback), Removal: rec.ActionName() != hostdeploy.ActionUp, Foreign: rec.NotDeployedByBrine}
 	for _, c := range plan.GetChanges() {
 		if c.GetVerb() == "none" || c.GetVerb() == "keep" {
 			d.Quiet++
@@ -172,9 +180,30 @@ func reviewView(h *Handler, rec *hostdeploy.Record, csrf string) (*hostReviewDat
 	return d, nil
 }
 
+func actionLabel(a string) string {
+	switch a {
+	case hostdeploy.ActionStop:
+		return "Stop"
+	case hostdeploy.ActionDown:
+		return "Down"
+	}
+	return "Deploy"
+}
+
+func fallbackText(f string) string {
+	switch f {
+	case hostdeploy.FallbackSource:
+		return "Brine could not read this stack's files, so the host found its containers by their labels, without the project. No hooks run and no dependency order is known."
+	case hostdeploy.FallbackEvaluate:
+		return "The host could not evaluate this stack's files, so it found its containers by their labels, without the project. No hooks run and no dependency order is known."
+	}
+	return ""
+}
+
 func (h *Handler) recordView(rec *hostdeploy.Record, csrf string) *hostRecordView {
 	v := &hostRecordView{
 		Stack: rec.Stack, HostName: h.hostName(rec.Host), RequestID: rec.RequestID, CSRF: csrf,
+		Action: actionLabel(rec.ActionName()), Fallback: fallbackText(rec.Fallback),
 		State: rec.State, Outcome: rec.Outcome, Reason: rec.Reason, Source: rec.Source, Revision: rec.Revision,
 		Actor: rec.Actor, CreatedAt: rec.CreatedAt, UpdatedAt: rec.UpdatedAt, Unresolved: rec.Unresolved(),
 		Acknowledged: rec.Acknowledged, Fenced: rec.Fenced, TakeOver: rec.TakeOver, Cancelling: rec.CancelRequestedAt != nil && rec.Unresolved(),
@@ -264,6 +293,9 @@ func (h *Handler) hostMessage(err error) hostNoticeData {
 	case errors.Is(err, hostdeploy.ErrNotDeployable):
 		n.Title = "This host cannot deploy right now"
 		n.Text = "It has read-only access, its engine is unreachable, or its agent does not support this version of deploying."
+	case errors.Is(err, hostdeploy.ErrActionUnavailable):
+		n.Title = "The host does not offer that"
+		n.Text = "Its agent does not list this action, so it was not sent."
 	case errors.Is(err, hostdeploy.ErrNotFound):
 		n.Title = "The review changed"
 		n.Text = "This review was replaced by a newer one or no longer exists, so nothing was sent. Plan again to review the current state."
@@ -324,7 +356,15 @@ func (h *Handler) hostPlan(w http.ResponseWriter, r *http.Request) {
 		h.hostNotice(w, r, hostNoticeData{Tone: "warn", Title: "This stack deploys locally", Text: "Choose a host as its target first."})
 		return
 	}
-	if alignment := h.hostEngineAlignment(stack); alignment.Blocked {
+	action := r.PostFormValue("action")
+	if action != "" && action != hostdeploy.ActionUp && action != hostdeploy.ActionStop && action != hostdeploy.ActionDown {
+		h.hostNotice(w, r, hostNoticeData{Tone: "warn", Title: "Not done", Text: "That action is not available for host stacks."})
+		return
+	}
+	// The engine gate is for deploying. Stop and down stay available on a
+	// mismatched stack, as they are locally, so a wrong recipe can still be taken
+	// down (by labels when the project does not evaluate).
+	if alignment := h.hostEngineAlignment(stack); alignment.Blocked && (action == "" || action == hostdeploy.ActionUp) {
 		h.hostNotice(w, r, hostNoticeData{Tone: "warn", Title: "Engine mismatch", Text: alignment.Warning + " Update config.engine before planning. Nothing was sent."})
 		return
 	}
@@ -335,14 +375,18 @@ func (h *Handler) hostPlan(w http.ResponseWriter, r *http.Request) {
 	}
 	src, err := h.hostSource(r.Context(), stack)
 	if err != nil {
-		h.hostNotice(w, r, hostNoticeData{Tone: "err", Title: "The source cannot be read", Text: safeError(err)})
-		return
+		if action == "" || action == hostdeploy.ActionUp {
+			h.hostNotice(w, r, hostNoticeData{Tone: "err", Title: "The source cannot be read", Text: safeError(err)})
+			return
+		}
+		// Stop and down can go on without the project; the review says so.
+		src = hostdeploy.Source{}
 	}
 	ctx, cancel := context.WithTimeout(r.Context(), 10*time.Minute)
 	defer cancel()
 	rec, err := h.hostDeploy.Plan(ctx, hostdeploy.PlanInput{
 		Stack: stack.Name, Host: stack.Host, Actor: auth.Identity(r), Entrypoint: stack.EffectiveEntrypoint(),
-		Variables: vars, Source: src,
+		Variables: vars, Source: src, Action: action,
 	})
 	if err != nil {
 		h.hostNotice(w, r, h.hostMessage(err))
@@ -588,6 +632,14 @@ func (h *Handler) hostHistory(w http.ResponseWriter, r *http.Request) {
 // HostDeployReady reports whether stacks can deploy to hosts at all.
 func (h *Handler) HostDeployReady() bool { return h.hostDeployOn() }
 
+// HostActions returns what the host offers, or an error when it cannot be asked.
+func (h *Handler) HostActions(ctx context.Context, host string) ([]string, error) {
+	if !h.hostDeployOn() {
+		return nil, hostdeploy.ErrNotDeployable
+	}
+	return h.hostDeploy.Actions(ctx, host)
+}
+
 // HostRunActive reports whether this process is still driving a host deploy
 // request. A request that is sending or running but is not driven here was left
 // by an earlier process and needs its status read.
@@ -601,7 +653,7 @@ func (h *Handler) HostName(id string) string { return h.hostName(id) }
 // AutomateHostDeploy plans a deploy of a stack to its host for automation, with
 // the same inputs the review page uses, and applies it when apply is set.
 // Nothing is sent until before returns nil.
-func (h *Handler) AutomateHostDeploy(ctx context.Context, name, actor string, apply bool, before func() error) (hostdeploy.AutomateResult, error) {
+func (h *Handler) AutomateHostDeploy(ctx context.Context, name, actor, action string, apply bool, before func() error) (hostdeploy.AutomateResult, error) {
 	var none hostdeploy.AutomateResult
 	if !h.hostDeployOn() {
 		return none, hostdeploy.ErrNotDeployable
@@ -613,8 +665,8 @@ func (h *Handler) AutomateHostDeploy(ctx context.Context, name, actor string, ap
 	if stack.Host == "" {
 		return none, hostdeploy.ErrNotDeployable
 	}
-	if h.hostEngineAlignment(stack).Blocked {
-		return none, ErrHostEngine
+	if h.hostEngineAlignment(stack).Blocked && (action == "" || action == hostdeploy.ActionUp) {
+		return none, ErrHostEngine // stop is not gated, as locally
 	}
 	vars, err := h.hostVariables(name)
 	if err != nil {
@@ -626,7 +678,7 @@ func (h *Handler) AutomateHostDeploy(ctx context.Context, name, actor string, ap
 	}
 	in := hostdeploy.PlanInput{
 		Stack: name, Host: stack.Host, Actor: actor, Entrypoint: stack.EffectiveEntrypoint(),
-		Variables: vars, Source: src,
+		Variables: vars, Source: src, Action: action,
 	}
 	if !apply {
 		in.Transient = true
@@ -754,7 +806,7 @@ func (h *Handler) hostSetTarget(w http.ResponseWriter, r *http.Request) {
 }
 
 // addHostTarget fills the stack page's host fields.
-func (h *Handler) addHostTarget(d *stackDetailData, stack *store.Stack) {
+func (h *Handler) addHostTarget(ctx context.Context, d *stackDetailData, stack *store.Stack) {
 	if !h.hostDeployOn() {
 		return
 	}
@@ -769,6 +821,22 @@ func (h *Handler) addHostTarget(d *stackDetailData, stack *store.Stack) {
 		return
 	}
 	d.HostName = h.hostName(stack.Host)
+	// Only what the host lists is offered. If it cannot be asked, nothing beyond
+	// Plan is offered and the page says why.
+	askCtx, cancel := context.WithTimeout(ctx, 3*time.Second)
+	actions, aerr := h.hostDeploy.Actions(askCtx, stack.Host)
+	cancel()
+	if aerr != nil {
+		d.HostActionsUnknown = true
+	}
+	for _, a := range actions {
+		switch a {
+		case hostdeploy.ActionStop:
+			d.HostCanStop = true
+		case hostdeploy.ActionDown:
+			d.HostCanDown = true
+		}
+	}
 	rec, err := h.hostDeploy.Store.Unresolved(stack.Name)
 	switch {
 	case err != nil:

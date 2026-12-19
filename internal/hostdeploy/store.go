@@ -80,6 +80,15 @@ type Record struct {
 	UpdatedAt time.Time `json:"updated_at"`
 	Actor     string    `json:"actor,omitempty"`
 
+	// Action is what the request does: up (also when empty, as older records),
+	// stop or down. Fallback says why a stop or down was planned without the
+	// project, and is empty when the project was used.
+	Action   string `json:"action,omitempty"`
+	Fallback string `json:"fallback,omitempty"`
+	// NotDeployedByBrine marks a stop or down of a stack Brine never deployed. The
+	// review says so; it asks for no confirmation.
+	NotDeployedByBrine bool `json:"not_deployed_by_brine,omitempty"`
+
 	// Source is where the project came from, "workspace" or "git", and Revision
 	// is the Git commit when there is one.
 	Source   string `json:"source"`
@@ -108,6 +117,14 @@ type Record struct {
 	// CancelRequestedAt is when an operator asked to cancel. The cancel may
 	// still be running on the host; only Dill's record says what happened.
 	CancelRequestedAt *time.Time `json:"cancel_requested_at,omitempty"`
+}
+
+// ActionName is the record's action, up for records made before there were others.
+func (r *Record) ActionName() string {
+	if r.Action == "" {
+		return ActionUp
+	}
+	return r.Action
 }
 
 // Final reports whether Dill gave an outcome that is not running. Such a record
@@ -362,7 +379,7 @@ func (s *Store) Deployed(stack, host string) (bool, error) {
 		return false, err
 	}
 	for _, r := range all {
-		if r.Host == host && r.State != StateReviewed {
+		if r.Host == host && r.State != StateReviewed && r.ActionName() == ActionUp {
 			return true, nil
 		}
 	}

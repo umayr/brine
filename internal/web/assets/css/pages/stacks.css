@@ -12,6 +12,8 @@
 .stack-help p, p.stack-help { margin: 0; }
 .stack-mono { font-family: var(--font-family-code); font-size: var(--font-size-sm); }
 .stack-break { overflow-wrap: anywhere; }
+.stack-nowrap { white-space: nowrap; }
+.stack-host-detail td { border-top: 0; padding-top: 0; }
 .stack-strong { font-weight: var(--font-weight-semibold); }
 .stack-buttons { display: flex; flex-wrap: wrap; gap: var(--space-2); align-items: center; }
 .stack-contents { display: contents; }

@@ -49,6 +49,31 @@ func TestArchiveDirKeepsLinksAndSkipsGit(t *testing.T) {
 	}
 }
 
+// A submodule's .git is a file and a nested checkout's is a folder; neither is
+// packed, and the files beside them still are.
+func TestArchiveDirSkipsGitAtAnyDepth(t *testing.T) {
+	root := t.TempDir()
+	os.MkdirAll(filepath.Join(root, "sub", "inner", ".git", "objects"), 0o755)
+	os.WriteFile(filepath.Join(root, "sub", "inner", ".git", "objects", "o"), []byte("x"), 0o644)
+	os.WriteFile(filepath.Join(root, "sub", ".git"), []byte("gitdir: ../../.git/modules/sub\n"), 0o644)
+	os.WriteFile(filepath.Join(root, "sub", "a.pkl"), []byte("x"), 0o644)
+	os.WriteFile(filepath.Join(root, "sub", "inner", "b.pkl"), []byte("x"), 0o644)
+	os.WriteFile(filepath.Join(root, "sub", "z.pkl"), []byte("x"), 0o644)
+	r, err := ArchiveDir(root, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	got := names(t, r)
+	for name := range got {
+		if strings.Contains(name, ".git") {
+			t.Fatalf("%s was packed: %v", name, got)
+		}
+	}
+	if got["sub/a.pkl"] != tar.TypeReg || got["sub/z.pkl"] != tar.TypeReg || got["sub/inner/b.pkl"] != tar.TypeReg {
+		t.Fatalf("files beside .git were lost: %v", got)
+	}
+}
+
 func TestArchiveDirRefusesOddFiles(t *testing.T) {
 	root := t.TempDir()
 	if err := mkfifo(filepath.Join(root, "pipe")); err != nil {

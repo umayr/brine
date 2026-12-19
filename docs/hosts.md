@@ -157,6 +157,21 @@ Once local stacks deploy through it, it will open Dill's `host` package:
   what deploys for an agent. It can differ from the bundled `dill` program
   (`DILL_VERSION` in the `Dockerfile`), which local stacks still use.
 
+Brine refuses to use a paired host whose agent runs on the engine Brine itself
+uses. The engine would get two markers naming different folders, so every
+`dill` run by hand there would be refused, and the two agents would lock it
+separately. The host stays listed as **Refused** with the reason, so you can
+revoke it; it is checked again on every connection.
+
+- Docker engines are compared by their daemon ID.
+- A Podman engine's ID comes from its storage path and user, which hosts set up
+  alike share. When the IDs match, Brine asks the joining agent for Brine's own
+  container; found means the same engine. When Brine does not run in a
+  container, it compares host names instead. Until Brine can tell, the host is
+  connected but not used.
+- If Brine's own agent did not start, Brine logs why, local stacks use the
+  `dill` program, and paired hosts are not compared.
+
 ## Deploy a stack to a host
 
 Open the stack, then **Details → Target**, and choose the host. The stack's
@@ -198,10 +213,44 @@ while an earlier request is unresolved. The host must have deploy access.
   `api-token (owner_mismatch)`. The stack's **Secrets** panel shows each file's
   status as the host reports it, or unknown when the host is not connected,
   is read-only or does not answer.
-- Only the owner, in a browser session, can plan, apply, cancel, acknowledge or
-  change the target. Members and API tokens cannot.
-- Start, stop, restart and down on a host come later. They are refused, with a
-  reason, and never run on this machine instead.
+- On the review page, only the owner, in a browser session, can plan, apply,
+  cancel, acknowledge or change the target. Members and API tokens cannot. The
+  API routes below have their own roles.
+- **Stop** and **Down** are offered on a host stack when the host's agent lists
+  them (it reports the actions Dill gives it; an older Dill lists none and
+  deploys only). Each is planned on the host and reviewed like a deploy before
+  anything is sent, with the same rules: the request is saved before it is sent
+  and never sent again, one unresolved request blocks the stack, and only the
+  owner in a browser session can do it. They use the stack's project when it can
+  be read and the host can evaluate it. When it cannot, the host finds the
+  stack's containers by their labels, without hooks or dependency order, and the
+  review says so before you confirm. A stop or down needs no take-over
+  confirmation: the review lists exactly the containers it acts on. Down keeps
+  volumes and images, and the network may be **kept**: Dill reports it as kept
+  on purpose, and Brine shows it so, not as a failure. Start, restart, remove,
+  teardown and jobs come later and are refused with a reason, never run on this
+  machine instead.
+- **API.** `POST /api/stacks/{name}/up`, `/stop` and `/down` work on a host stack
+  as they do on a local one, as one call that plans and applies on the host and
+  waits for its answer. The same checks apply as for a webhook: a request left
+  unresolved, a stack another run is driving, a stack Brine did not deploy (for
+  up, and for down since it removes whatever carries the stack's name; stop is
+  allowed), a stop by labels without the project, a missing action, an
+  unreadable source or secret and a host that is not connected are each refused
+  with a fixed reason, and nothing is sent. The response ends with `[brine:done]`,
+  `[brine:error]` or, when the host's answer is not final, `[brine:unknown]`. The
+  roles are the local ones: the owner's API token can run up, stop and down; an
+  operator or admin member with a grant on the stack can run stop; viewers,
+  members for down and up, and scoped keys cannot. A plan tag is refused, since
+  it cannot be checked on a host.
+- `GET /api/stacks/{name}/plan` on a host stack returns the host's own plan as
+  `{"target":"host","host":…,"action":"up","plan":{…}}`, with the host's resource
+  verbs and raw field changes rather than Dill's local service-shaped plan. It
+  saves nothing, so a review a person has open stays, and it has the same
+  refusals as an action. `GET /api/stacks/{name}/containers` on a host stack
+  lists that host's containers for the stack, never this machine's, under the
+  same role and grant checks as a local stack. Start, restart, teardown and
+  delete of a host stack are still refused with a 409.
 
 ### Automation for host stacks
 
@@ -218,7 +267,7 @@ and run in the background, with the outcome in Activity.
   never sent again. Nothing is queued or retried. It can replace a review you
   have open; your confirmation then fails as "The review changed" and sends
   nothing.
-- **Plan** asks the host for a plan and records the result in Activity. It
+- **Stop** runs like Deploy when the host lists it. **Plan** asks the host for a plan and records the result in Activity. It
   saves nothing, so a review you have open stays as it is, and it changes no
   container. Like a plan from the page, it uploads the project and writes the
   stack's secret files to the host.

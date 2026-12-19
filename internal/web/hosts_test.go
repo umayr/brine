@@ -604,3 +604,20 @@ func TestBuildHostViewUnknownValuesAreNotZero(t *testing.T) {
 		t.Errorf("view: %+v", v)
 	}
 }
+
+// A host on the engine Brine itself uses shows why it was refused, connected
+// or not, and a host being checked says it is not used yet.
+func TestBuildHostViewRefusedAndChecking(t *testing.T) {
+	described := &agentapi.DescribeResponse{Access: agentapi.Access_ACCESS_DEPLOY, Engine: &agentapi.EngineInfo{Kind: agentapi.EngineKind_ENGINE_KIND_DOCKER},
+		Features: []agentapi.Feature{agentapi.Feature_FEATURE_HOST_METRICS}}
+	for _, connected := range []bool{true, false} {
+		v := buildHostView(hosts.Host{ID: "a", Name: "mirror", Connected: connected, Description: described, Refused: "synthetic reason"})
+		if v.Label != "Refused" || v.Tone != "err" || v.Reason != "synthetic reason" || v.Note != "On the engine Brine itself uses" || v.Metrics != "none" {
+			t.Errorf("refused, connected %v: %+v", connected, v)
+		}
+	}
+	v := buildHostView(hosts.Host{ID: "a", Name: "twin", Connected: true, Description: described, Checking: true})
+	if v.Label != "Connected" || v.Tone != "unknown" || !strings.Contains(v.Note, "not used until Brine can tell") {
+		t.Errorf("checking: %+v", v)
+	}
+}

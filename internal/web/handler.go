@@ -102,6 +102,27 @@ func (h *Handler) EnableRemoteNavigation() { h.remoteEnabled = true }
 // EnableLocalAttemptHistory is startup-only; the caller owns the open store.
 func (h *Handler) EnableLocalAttemptHistory(s localattempts.Reader) { h.localAttempts = s }
 
+// PrepareTemplates parses the page templates and caches them, so the first
+// request does not spend hundreds of milliseconds parsing them, which it would
+// otherwise do inside its own deadline or a shutdown's grace period. Call it at
+// startup. In dev mode templates are read again on every request, so it does
+// nothing.
+func (h *Handler) PrepareTemplates() error {
+	if h.dev {
+		return nil
+	}
+	_, err := h.templates()
+	return err
+}
+
+// TemplatesReady reports whether the page templates are parsed and cached. It
+// is for tests of startup order; it is not a health check.
+func (h *Handler) TemplatesReady() bool {
+	h.mu.RLock()
+	defer h.mu.RUnlock()
+	return h.ts != nil
+}
+
 // templates returns the parsed template set, using the cache unless in dev mode.
 func (h *Handler) templates() (*templateSet, error) {
 	if h.dev {

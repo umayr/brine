@@ -480,15 +480,24 @@
       return joined($('[data-hosts-page]', doc)) && !!bar && !/Disconnected|\(last known\)/.test(bar)
         && $('h1', doc)?.textContent.trim() === name && accessOf(bar) === access;
     };
+    // A host on the engine Brine itself uses joins but is refused: say so, with
+    // the reason the page gives, rather than calling it paired.
+    const refusalOf = (doc, edit, created, name) => {
+      const joined = node => Date.parse(node?.dataset.joined || '') >= created;
+      const scope = edit ? doc : $$('tr[data-host]', doc).find(row => joined(row) && $('.hosts-name', row)?.textContent.trim() === name);
+      if (!scope || $('.ui-badge', scope)?.textContent.trim() !== 'Refused') return '';
+      return $(edit ? '.hosts-note-line' : '.hosts-note', scope)?.textContent.trim() || 'Brine refused it';
+    };
     function watch(created, name, access) {
       const edit = dialog.dataset.mode === 'edit', mine = generation;
       watchTimer = setInterval(async () => {
         try {
           const doc = await pageOf(edit ? location.pathname : '/hosts');
           if (mine !== generation || !dialog.open) return;
-          if (!applied(doc, edit, created, name, access)) return;
+          const refused = refusalOf(doc, edit, created, name);
+          if (!refused && !applied(doc, edit, created, name, access)) return;
           clearInterval(watchTimer);
-          $('[data-result-status]', dialog).textContent = `${edit ? 'Updated' : 'Paired'} ${name}.`;
+          $('[data-result-status]', dialog).textContent = refused ? `${name} connected but was refused: ${(refused[0].toLowerCase() + refused.slice(1)).replace(/\.$/, '')}. The host's page says what to do.` : `${edit ? 'Updated' : 'Paired'} ${name}.`;
         } catch (_) { /* try again */ }
       }, 3000);
     }

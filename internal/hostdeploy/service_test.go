@@ -19,6 +19,7 @@ import (
 type upStream struct {
 	grpc.ClientStream
 	got int
+	err error
 }
 
 func (u *upStream) Send(m *agentapi.UploadProjectRequest) error {
@@ -26,6 +27,9 @@ func (u *upStream) Send(m *agentapi.UploadProjectRequest) error {
 	return nil
 }
 func (u *upStream) CloseAndRecv() (*agentapi.UploadProjectResponse, error) {
+	if u.err != nil {
+		return nil, u.err
+	}
 	return &agentapi.UploadProjectResponse{SnapshotId: "snap1", Digest: "abc"}, nil
 }
 
@@ -64,6 +68,9 @@ type fakeHost struct {
 	applies    int
 	onApply    func()
 	lastReq    *agentapi.ApplyRequest
+	planReqs   []*agentapi.PlanRequest
+	planFor    func(*agentapi.PlanRequest) *agentapi.PlanResponse
+	uploadErr  error // the host's answer to an upload
 }
 
 func (f *fakeHost) Describe(context.Context, *agentapi.DescribeRequest, ...grpc.CallOption) (*agentapi.DescribeResponse, error) {
@@ -73,9 +80,13 @@ func (f *fakeHost) ListContainers(context.Context, *agentapi.ListContainersReque
 	return &agentapi.ListContainersResponse{Containers: f.containers}, nil
 }
 func (f *fakeHost) UploadProject(context.Context, ...grpc.CallOption) (grpc.ClientStreamingClient[agentapi.UploadProjectRequest, agentapi.UploadProjectResponse], error) {
-	return &upStream{}, nil
+	return &upStream{err: f.uploadErr}, nil
 }
-func (f *fakeHost) Plan(context.Context, *agentapi.PlanRequest, ...grpc.CallOption) (*agentapi.PlanResponse, error) {
+func (f *fakeHost) Plan(_ context.Context, r *agentapi.PlanRequest, _ ...grpc.CallOption) (*agentapi.PlanResponse, error) {
+	f.planReqs = append(f.planReqs, r)
+	if f.planFor != nil {
+		return f.planFor(r), nil
+	}
 	return f.plan, nil
 }
 func (f *fakeHost) Apply(_ context.Context, r *agentapi.ApplyRequest, _ ...grpc.CallOption) (grpc.ServerStreamingClient[agentapi.ApplyResponse], error) {

@@ -3,6 +3,7 @@
   {{if .Poll}}hx-get="/web/stacks/{{.Stack}}/host/status?request={{.RequestID}}" hx-trigger="every 3s" hx-swap="outerHTML" hx-sync="this:drop"{{end}}>
   <div class="stack-plan-head">
     {{template "ui/badge" (dict "Tone" .Tone "Label" .Label)}}
+    <span class="ui-cell-sub">{{.Action}}</span>
     <span class="ui-cell-sub stack-mono" title="Request ID">{{printf "%.8s" .RequestID}}</span>
     <span class="ui-cell-sub">{{.HostName}}</span>
     <span class="ui-grow"></span>
@@ -13,9 +14,11 @@
   {{if .Reason}}<p class="stack-help">Reason reported: <span class="stack-mono">{{.Reason}}</span></p>{{end}}
   {{if .Note}}<p class="stack-help">{{.Note}}</p>{{end}}
   {{if .TakeOver}}<p class="stack-help">Taken over from outside Brine.</p>{{end}}
+  {{if .Fallback}}<p class="stack-help">{{.Fallback}}</p>{{end}}
   {{if .Acknowledged}}<p class="stack-help">Acknowledged: someone inspected the host. The outcome stays unknown.</p>{{end}}
-  {{if .Resources}}<table class="ui-table ui-table-sm"><thead><tr><th>Resource</th><th>Action</th><th>State</th></tr></thead><tbody>
-    {{range .Resources}}<tr><td>{{.Kind}} {{.Name}}</td><td>{{.Verb}}</td><td>{{.State}}{{if .Reason}} · <span class="stack-mono">{{.Reason}}</span>{{end}}{{if .Detail}}<div class="stack-help stack-break">{{.Detail}}</div>{{end}}</td></tr>{{end}}
+  {{if .Resources}}<table class="ui-table ui-table-sm"><thead><tr><th>Resource</th><th class="stack-nowrap">Action</th><th class="stack-nowrap">State</th></tr></thead><tbody>
+    {{range .Resources}}<tr><td class="stack-break">{{.Kind}} {{.Name}}</td><td class="stack-nowrap">{{.Verb}}</td><td>{{if eq .State "kept"}}kept{{else}}{{.State}}{{end}}{{if .Reason}} · <span class="stack-mono stack-break">{{.Reason}}</span>{{end}}</td></tr>
+    {{if or .Detail (eq .State "kept")}}<tr class="stack-host-detail"><td colspan="3" class="stack-help stack-break">{{if eq .State "kept"}}Left in place on purpose, not a failure.{{end}}{{if .Detail}} {{.Detail}}{{end}}</td></tr>{{end}}{{end}}
   </tbody></table>{{end}}
   <div class="ui-actions">
     {{if .CanCancel}}<button type="button" class="ui-button ui-button-outline ui-button-sm" hx-post="/web/stacks/{{.Stack}}/host/cancel" hx-vals='{"request":"{{.RequestID}}"}' hx-target="closest [data-host-record]" hx-swap="outerHTML">Cancel</button>{{end}}

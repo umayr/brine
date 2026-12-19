@@ -12,9 +12,9 @@
     document.getElementById('plan-tools').hidden = false;
   }
   document.addEventListener('htmx:beforeRequest', event => {
-    if (event.detail.elt !== button) return;
+    if (event.detail.elt !== button && !event.detail.elt.hasAttribute('data-host-plan-button')) return;
     result.setAttribute('role', 'status');
-    result.innerHTML = '<div class="stack-loading"><span class="ui-spinner" aria-hidden="true"></span><span>Uploading the source and planning on the host…</span></div>';
+    result.innerHTML = '<div class="stack-loading"><span class="ui-spinner" aria-hidden="true"></span><span>Planning on the host…</span></div>';
     showPlanTab();
   });
   document.getElementById('dismiss-plan')?.addEventListener('click', () => {

@@ -328,12 +328,14 @@ func run() error {
 
 	// Brine's own agent runs beside the dill program, which local stacks still
 	// use, so it does not open Dill's host package yet. It is closed before the
-	// engine it reads.
+	// engine it reads. If it cannot start, Brine still does, and local stacks
+	// stay on the dill program.
 	own, err := startLocalAgent(cfg.DataDir, cfg.SecretsDir, cfg.Engine, effectiveHost, false, docker, log.Printf)
 	if err != nil {
-		return err
+		log.Printf("Brine's own agent did not start; local stacks use the dill program: %v", err)
+	} else {
+		defer own.Close()
 	}
-	defer own.Close()
 
 	srv := server.New(cfg, ag, st, rs, gr, authn)
 	srv.Version = version
@@ -345,6 +347,10 @@ func run() error {
 		defer paired.Close()
 		// Agents' connections outlive HTTP shutdown unless they are closed.
 		defer context.AfterFunc(ctx, paired.Close)()
+		// A host on the engine Brine itself uses is refused.
+		if own != nil {
+			paired.SetOwnEngine(own.OwnEngine)
+		}
 		srv.AcceptAgents(paired)
 		srv.EnableHosts(paired, paired)
 	}

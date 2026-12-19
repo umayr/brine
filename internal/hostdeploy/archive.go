@@ -46,7 +46,7 @@ var beforeOpen func(path string)
 // reached one component at a time and none may be a link, then everything is
 // read through a root that cannot leave it, so a committed link or a file
 // swapped for one never makes Brine pack anything from outside the folder. A
-// top-level .git folder is left out. Links are packed as links, and the agent
+// .git folder or file, at any depth, is left out. Links are packed as links, and the agent
 // refuses one that points outside the project. Anything that is not a file,
 // folder or link is refused.
 func ArchiveDir(repo, folder string) (io.ReadCloser, error) {
@@ -94,8 +94,13 @@ func ArchiveDir(repo, folder string) (io.ReadCloser, error) {
 		if p == "." {
 			return nil
 		}
-		if p == ".git" {
-			return fs.SkipDir
+		// Git's own data is left out at any depth: a submodule's .git is a file, and
+		// a nested checkout's is a folder.
+		if path.Base(p) == ".git" {
+			if d.IsDir() {
+				return fs.SkipDir
+			}
+			return nil
 		}
 		info, err := root.Lstat(p)
 		if err != nil {

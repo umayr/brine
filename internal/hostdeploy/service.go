@@ -33,10 +33,39 @@ var (
 	ErrNotDeployable = errors.New("this host cannot deploy right now")
 	ErrEngineChanged = errors.New("the host's engine is not the one that was reviewed")
 	ErrVariables     = errors.New("the variables changed since the review")
-	ErrNeedsTakeOver = errors.New("this stack was not deployed by Brine; confirm taking it over")
-	ErrTakeOverLabel = errors.New("the running containers use Dill's secret broker or secret-enabled labels; taking them over is not supported")
-	ErrNotReviewed   = errors.New("the request was already sent or no longer exists")
+	// ErrNotDeployedByBrine refuses an unattended down of a stack Brine never
+	// deployed to the host: a stack's name can match containers someone brought up
+	// by hand, and down removes them, so a person reads the review first.
+	ErrNotDeployedByBrine = errors.New("this stack was not deployed by Brine; a down of it needs a person to review it")
+	ErrNeedsTakeOver      = errors.New("this stack was not deployed by Brine; confirm taking it over")
+	ErrTakeOverLabel      = errors.New("the running containers use Dill's secret broker or secret-enabled labels; taking them over is not supported")
+	ErrNotReviewed        = errors.New("the request was already sent or no longer exists")
+	// ErrActionUnavailable means the host does not list the action, so Brine does not offer it.
+	ErrActionUnavailable = errors.New("this host does not offer that action")
 )
+
+// Actions Brine can ask a host to run. Up is the default.
+const (
+	ActionUp   = "up"
+	ActionStop = "stop"
+	ActionDown = "down"
+)
+
+var protoActions = map[string]agentapi.DeployAction{
+	ActionUp:   agentapi.DeployAction_DEPLOY_ACTION_UP,
+	ActionStop: agentapi.DeployAction_DEPLOY_ACTION_STOP,
+	ActionDown: agentapi.DeployAction_DEPLOY_ACTION_DOWN,
+}
+
+func normalAction(a string) (string, error) {
+	if a == "" {
+		return ActionUp, nil
+	}
+	if _, ok := protoActions[a]; !ok {
+		return "", ErrActionUnavailable
+	}
+	return a, nil
+}
 
 // BlockedError says an earlier request on the stack is unresolved.
 type BlockedError struct{ Record *Record }
@@ -106,13 +135,17 @@ type PlanInput struct {
 	Variables  map[string]string
 	Source     Source
 	Timeout    time.Duration
+	// Action is up (the default), stop or down.
+	Action string
 	// Transient asks only what a plan would say. Nothing is saved, so a review a
 	// person has open stays as it is.
 	Transient bool
 }
 
-// Describe reports what the host can deploy, or why it cannot.
-func (s *Service) describe(ctx context.Context, host string) (agentapi.HostServiceClient, *agentapi.DescribeResponse, error) {
+// describe reports what the host can do, or why it cannot. Dill at an older
+// version does not list its actions and applies up only; a list, once Dill gives
+// one, is what the host offers.
+func (s *Service) describe(ctx context.Context, host, action string) (agentapi.HostServiceClient, *agentapi.DescribeResponse, error) {
 	c, err := s.Dir.Client(host)
 	if err != nil {
 		return nil, nil, err
@@ -125,25 +158,59 @@ func (s *Service) describe(ctx context.Context, host string) (agentapi.HostServi
 	if info == nil || info.GetApi() != DeployAPI || d.GetEngine().GetId() == "" {
 		return nil, nil, ErrNotDeployable
 	}
-	// Dill at the pinned version does not list its actions and applies up only.
-	// A list, once Dill gives one, must contain up.
-	up := len(info.GetActions()) == 0
-	for _, a := range info.GetActions() {
-		up = up || a == "up"
-	}
-	if !up {
-		return nil, nil, ErrNotDeployable
+	if !offers(info, action) {
+		if action == ActionUp {
+			return nil, nil, ErrNotDeployable
+		}
+		return nil, nil, ErrActionUnavailable
 	}
 	return c, d, nil
 }
 
-func request(in *PlanInput, snapshot string) *agentapi.DeployRequest {
-	req := &agentapi.DeployRequest{
-		Action: agentapi.DeployAction_DEPLOY_ACTION_UP,
-		Stack:  in.Stack,
-		Recipe: &agentapi.DeployRecipe{SnapshotId: snapshot, Entrypoint: in.Entrypoint},
+func offers(info *agentapi.DeployInfo, action string) bool {
+	if len(info.GetActions()) == 0 {
+		return action == ActionUp
 	}
-	if in.Timeout > 0 {
+	for _, a := range info.GetActions() {
+		if a == action {
+			return true
+		}
+	}
+	return false
+}
+
+// Actions returns the actions the host offers, or an error when it cannot be
+// asked or cannot deploy. Only these are offered to a person or a trigger.
+func (s *Service) Actions(ctx context.Context, host string) ([]string, error) {
+	c, err := s.Dir.Client(host)
+	if err != nil {
+		return nil, err
+	}
+	d, err := c.Describe(ctx, &agentapi.DescribeRequest{})
+	if err != nil {
+		return nil, err
+	}
+	info := d.GetDeploy()
+	if info == nil || info.GetApi() != DeployAPI || d.GetEngine().GetId() == "" {
+		return nil, ErrNotDeployable
+	}
+	var out []string
+	for _, a := range []string{ActionUp, ActionStop, ActionDown} {
+		if offers(info, a) {
+			out = append(out, a)
+		}
+	}
+	return out, nil
+}
+
+// request builds what is sent. A stop or down may have no recipe: Dill then finds
+// the stack's containers by their labels.
+func request(in *PlanInput, action, snapshot string) *agentapi.DeployRequest {
+	req := &agentapi.DeployRequest{Action: protoActions[action], Stack: in.Stack}
+	if snapshot != "" {
+		req.Recipe = &agentapi.DeployRecipe{SnapshotId: snapshot, Entrypoint: in.Entrypoint}
+	}
+	if in.Timeout > 0 && action == ActionUp {
 		req.Timeout = durationpb.New(in.Timeout)
 	}
 	return req
@@ -152,6 +219,10 @@ func request(in *PlanInput, snapshot string) *agentapi.DeployRequest {
 // Plan uploads the project and asks the host for a plan, which becomes a
 // reviewed record. It never changes the stack.
 func (s *Service) Plan(ctx context.Context, in PlanInput) (*Record, error) {
+	action, err := normalAction(in.Action)
+	if err != nil {
+		return nil, err
+	}
 	unlock := s.lock(in.Stack)
 	defer unlock()
 	blocking, err := s.Store.Unresolved(in.Stack)
@@ -161,49 +232,75 @@ func (s *Service) Plan(ctx context.Context, in PlanInput) (*Record, error) {
 	if blocking != nil {
 		return nil, &BlockedError{blocking}
 	}
-	if s.Secrets != nil {
+	// A stack that uses the broker never deploys to a host, so only a deploy
+	// needs to say so; stopping or removing what is there is not blocked by it.
+	// The protected-state classification stays on the deploy path for the same
+	// reason: a stop or down changes no local state, no secret file is written
+	// and nothing is settled, so there is nothing for it to protect here.
+	if s.Secrets != nil && action == ActionUp {
 		if protected, err := s.Secrets.IsProtected(in.Stack); err != nil {
 			return nil, err
 		} else if protected {
 			return nil, ErrBroker
 		}
 	}
-	client, desc, err := s.describe(ctx, in.Host)
+	client, desc, err := s.describe(ctx, in.Host, action)
 	if err != nil {
 		return nil, err
 	}
 	engine := desc.GetEngine().GetId()
-	upload, err := s.upload(ctx, client, in)
-	if err != nil {
-		return nil, err
+
+	var (
+		upload   *agentapi.UploadProjectResponse
+		plan     *agentapi.DeployPlan
+		req      *agentapi.DeployRequest
+		fallback string
+	)
+	if action == ActionUp {
+		upload, err = s.upload(ctx, client, in)
+		if err != nil {
+			return nil, err
+		}
+		req = request(&in, action, upload.GetSnapshotId())
+		withVars := proto.Clone(req).(*agentapi.DeployRequest)
+		withVars.Recipe.Variables = in.Variables
+		// Dill reads the secret files while it plans, so they are written first, as
+		// they are for a local plan.
+		if _, err := s.writeSecrets(ctx, client, desc, in.Stack, in.Host, withVars.Recipe); err != nil {
+			return nil, err
+		}
+		plan, err = s.plan(ctx, client, withVars)
+		if err != nil {
+			return nil, err
+		}
+	} else {
+		// Stop and down use the project when it can be read and evaluated, and
+		// otherwise find the stack's containers by their labels. The review says
+		// which, so nobody confirms one thinking it is the other.
+		upload, req, plan, fallback, err = s.planRemoval(ctx, client, in, action)
+		if err != nil {
+			return nil, err
+		}
 	}
-	req := request(&in, upload.GetSnapshotId())
-	withVars := proto.Clone(req).(*agentapi.DeployRequest)
-	withVars.Recipe.Variables = in.Variables
-	// Dill reads the secret files while it plans, so they are written first, as
-	// they are for a local plan.
-	if _, err := s.writeSecrets(ctx, client, desc, in.Stack, in.Host, withVars.Recipe); err != nil {
+	takeOver, foreign := false, false
+	if action == ActionUp {
+		if takeOver, err = s.takeOver(ctx, client, in, plan); err != nil {
+			return nil, err
+		}
+	} else if deployed, err := s.Store.Deployed(in.Stack, in.Host); err != nil {
 		return nil, err
-	}
-	answer, err := client.Plan(ctx, &agentapi.PlanRequest{Request: withVars})
-	if err != nil {
-		return nil, err
-	}
-	if ref := answer.GetRefusal(); ref != nil || answer.GetPlan() == nil {
-		return nil, &Refused{ref}
-	}
-	plan := answer.GetPlan()
-	takeOver, err := s.takeOver(ctx, client, in, plan)
-	if err != nil {
-		return nil, err
+	} else {
+		foreign = !deployed
 	}
 	id, err := NewRequestID()
 	if err != nil {
 		return nil, err
 	}
-	digest, err := s.Store.Digest(in.Variables)
-	if err != nil {
-		return nil, err
+	digest := ""
+	if req.GetRecipe() != nil {
+		if digest, err = s.Store.Digest(in.Variables); err != nil {
+			return nil, err
+		}
 	}
 	reqJSON, err := protojson.Marshal(req)
 	if err != nil {
@@ -215,11 +312,15 @@ func (s *Service) Plan(ctx context.Context, in PlanInput) (*Record, error) {
 	}
 	rec := &Record{
 		RequestID: id, Stack: in.Stack, Host: in.Host, EngineID: engine,
-		CreatedAt: time.Now().UTC(), Actor: in.Actor,
+		CreatedAt: time.Now().UTC(), Actor: in.Actor, Action: action, Fallback: fallback,
 		Source: in.Source.Kind, Revision: in.Source.Revision,
-		SnapshotID: upload.GetSnapshotId(), ArchiveDigest: upload.GetDigest(),
 		Request: reqJSON, VariablesDigest: digest, Plan: planJSON,
-		TakeOver: takeOver, State: StateReviewed,
+		TakeOver: takeOver, NotDeployedByBrine: foreign, State: StateReviewed,
+	}
+	if upload != nil {
+		rec.SnapshotID, rec.ArchiveDigest = upload.GetSnapshotId(), upload.GetDigest()
+	} else {
+		rec.Source, rec.Revision = "", ""
 	}
 	if in.Transient {
 		return rec, nil
@@ -240,10 +341,77 @@ func (s *Service) Plan(ctx context.Context, in PlanInput) (*Record, error) {
 	return rec, nil
 }
 
+// plan asks the host for a plan, or returns its refusal.
+func (s *Service) plan(ctx context.Context, c agentapi.HostServiceClient, req *agentapi.DeployRequest) (*agentapi.DeployPlan, error) {
+	answer, err := c.Plan(ctx, &agentapi.PlanRequest{Request: req})
+	if err != nil {
+		return nil, err
+	}
+	if ref := answer.GetRefusal(); ref != nil || answer.GetPlan() == nil {
+		return nil, &Refused{ref}
+	}
+	return answer.GetPlan(), nil
+}
+
+// Why a stop or down was planned without the project.
+const (
+	FallbackSource   = "source_unreadable"
+	FallbackEvaluate = "project_does_not_evaluate"
+)
+
+// planRemoval plans a stop or down with the project, falling back to the stack's
+// labels when the files cannot be read or the host cannot evaluate them. Any
+// other refusal is the host's answer and is returned as it is.
+func (s *Service) planRemoval(ctx context.Context, c agentapi.HostServiceClient, in PlanInput, action string) (*agentapi.UploadProjectResponse, *agentapi.DeployRequest, *agentapi.DeployPlan, string, error) {
+	bare := request(&in, action, "")
+	fallback := FallbackSource
+	if in.Source.Archive != nil {
+		if upload, err := s.upload(ctx, c, in); err == nil {
+			req := request(&in, action, upload.GetSnapshotId())
+			withVars := proto.Clone(req).(*agentapi.DeployRequest)
+			withVars.Recipe.Variables = in.Variables
+			plan, err := s.plan(ctx, c, withVars)
+			if err == nil {
+				return upload, req, plan, "", nil
+			}
+			var refused *Refused
+			if !errors.As(err, &refused) || (refused.Refusal.GetReason() != "invalid_config" && refused.Refusal.GetReason() != "evaluation_failed") {
+				return nil, nil, nil, "", err
+			}
+			fallback = FallbackEvaluate
+		} else if se := (*sourceError)(nil); !errors.As(err, &se) {
+			// The host refused or dropped the upload. That is its answer, not a
+			// project Brine could not read.
+			return nil, nil, nil, "", err
+		}
+	}
+	plan, err := s.plan(ctx, c, bare)
+	if err != nil {
+		return nil, nil, nil, "", err
+	}
+	return nil, bare, plan, fallback, nil
+}
+
+// FallbackError means a stop or down would have run by labels, without the
+// project, and nobody was there to review that.
+type FallbackError struct{ Fallback string }
+
+func (e *FallbackError) Error() string {
+	return "the project could not be used (" + e.Fallback + "), so the request would run by labels; it needs a person to review it"
+}
+
+// sourceError is a failure to read the stack's own files, as opposed to the
+// host refusing or dropping an upload. Only it means "Brine could not read the
+// project".
+type sourceError struct{ err error }
+
+func (e *sourceError) Error() string { return e.err.Error() }
+func (e *sourceError) Unwrap() error { return e.err }
+
 func (s *Service) upload(ctx context.Context, c agentapi.HostServiceClient, in PlanInput) (*agentapi.UploadProjectResponse, error) {
 	archive, err := in.Source.Archive()
 	if err != nil {
-		return nil, err
+		return nil, &sourceError{err}
 	}
 	defer archive.Close()
 	stream, err := c.UploadProject(ctx)
@@ -268,7 +436,7 @@ func (s *Service) upload(ctx context.Context, c agentapi.HostServiceClient, in P
 			break
 		}
 		if rerr != nil {
-			return nil, rerr
+			return nil, &sourceError{rerr}
 		}
 	}
 	if err := stream.Send(&agentapi.UploadProjectRequest{Part: &agentapi.UploadProjectRequest_End{End: &agentapi.UploadEnd{Sha256: h.Sum(nil)}}}); err != nil {
@@ -325,19 +493,27 @@ func (s *Service) takeOver(ctx context.Context, c agentapi.HostServiceClient, in
 // Request rebuilds the request a record was reviewed with, adding the current
 // variables. It fails when they differ from the review.
 func (s *Service) Request(r *Record, vars map[string]string) (*agentapi.DeployRequest, error) {
+	var req agentapi.DeployRequest
+	if err := protojson.Unmarshal(r.Request, &req); err != nil {
+		return nil, ErrUnreadable
+	}
+	if want := protoActions[r.ActionName()]; req.Action != want {
+		return nil, ErrUnreadable
+	}
+	if req.Recipe == nil {
+		// Only a stop or down found by labels has no project, and then there are no
+		// variables to have changed.
+		if r.Action == "" || r.Action == ActionUp {
+			return nil, ErrUnreadable
+		}
+		return &req, nil
+	}
 	digest, err := s.Store.Digest(vars)
 	if err != nil {
 		return nil, err
 	}
 	if !hmac.Equal([]byte(digest), []byte(r.VariablesDigest)) {
 		return nil, ErrVariables
-	}
-	var req agentapi.DeployRequest
-	if err := protojson.Unmarshal(r.Request, &req); err != nil {
-		return nil, ErrUnreadable
-	}
-	if req.Recipe == nil {
-		return nil, ErrUnreadable
 	}
 	req.Recipe.Variables = vars
 	return &req, nil
@@ -426,7 +602,7 @@ func (s *Service) Apply(ctx context.Context, in ApplyInput) (*Run, error) {
 	if rec.TakeOver && !in.TakeOver {
 		return nil, ErrNeedsTakeOver
 	}
-	client, desc, err := s.describe(ctx, rec.Host)
+	client, desc, err := s.describe(ctx, rec.Host, rec.ActionName())
 	if err != nil {
 		return nil, err
 	}
@@ -441,8 +617,10 @@ func (s *Service) Apply(ctx context.Context, in ApplyInput) (*Run, error) {
 	if err := protojson.Unmarshal(rec.Plan, &plan); err != nil {
 		return nil, ErrUnreadable // nothing was sent
 	}
-	if err := s.prepareSecrets(ctx, client, desc, rec, req); err != nil {
-		return nil, err
+	if rec.ActionName() == ActionUp {
+		if err := s.prepareSecrets(ctx, client, desc, rec, req); err != nil {
+			return nil, err
+		}
 	}
 	// From here the request may reach the host whatever happens to this call.
 	rec.State = StateSending
