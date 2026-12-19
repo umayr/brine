@@ -3,6 +3,7 @@ package web
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"io"
 	"log"
 	"net/http"
@@ -12,15 +13,16 @@ import (
 
 	"github.com/coder/websocket"
 	"github.com/go-chi/chi/v5"
+	"github.com/umayr/brine/internal/agentapi"
 	"github.com/umayr/brine/internal/engine"
 )
 
 const (
 	consoleProtocol  = "brine-console.v1"
-	consoleTTL       = 10 * time.Minute
-	consoleMaxInput  = 1 << 20
-	consoleMaxOutput = 4 << 20
-	consoleFrameSize = 4096
+	consoleTTL       = agentapi.ConsoleTTL
+	consoleMaxInput  = agentapi.ConsoleMaxInputBytes
+	consoleMaxOutput = agentapi.ConsoleMaxOutputBytes
+	consoleFrameSize = agentapi.ConsoleFrameBytes
 )
 
 type localConsole struct {
@@ -59,6 +61,13 @@ func (c *localConsole) allowsRequest(r *http.Request) bool {
 }
 
 func (h *Handler) consoleLaunch(w http.ResponseWriter, r *http.Request) {
+	id := chi.URLParam(r, "id")
+	h.launchConsole(w, r, id, id)
+}
+
+// launchConsole issues the one-time ticket for a console. subject is what the
+// ticket is bound to: the container ID here, and the host and ID for a host.
+func (h *Handler) launchConsole(w http.ResponseWriter, r *http.Request, id, subject string) {
 	w.Header().Set("Cache-Control", "no-store")
 	if !h.localConsole.allowsRequest(r) || r.Header.Get("X-CSRF-Token") == "" {
 		http.Error(w, "Console launch unavailable", http.StatusForbidden)
@@ -70,12 +79,11 @@ func (h *Handler) consoleLaunch(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	defer done()
-	id := chi.URLParam(r, "id")
 	if !engine.IsConsoleContainerID(id) || live.Err() != nil {
 		http.Error(w, "Console launch unavailable", http.StatusForbidden)
 		return
 	}
-	ticket, ok := h.localConsole.launches.issue(id, h.auth.CSRFFor(r), time.Now())
+	ticket, ok := h.localConsole.launches.issue(subject, h.auth.CSRFFor(r), time.Now())
 	if !ok {
 		http.Error(w, "Console busy; close the current attachment or let its launch expire", http.StatusConflict)
 		return
@@ -103,8 +111,21 @@ func requestConsoleTicket(r *http.Request) string {
 }
 
 func (h *Handler) consoleAttach(w http.ResponseWriter, r *http.Request) {
+	id := chi.URLParam(r, "id")
+	h.attachConsole(w, r, id, id, "local console", func(ctx context.Context) (io.ReadWriteCloser, error) {
+		opener, ok := h.agent.Engine().(engine.ContainerConsoleOpener)
+		if !ok {
+			return nil, errors.New("no console")
+		}
+		return opener.OpenContainerConsole(ctx, id)
+	})
+}
+
+// attachConsole claims the ticket and bridges the browser to the console that
+// open returns. what names the console in the log, with no input or output.
+func (h *Handler) attachConsole(w http.ResponseWriter, r *http.Request, id, subject, what string, open func(context.Context) (io.ReadWriteCloser, error)) {
 	w.Header().Set("Cache-Control", "no-store")
-	if !h.localConsole.allowsRequest(r) || !engine.IsConsoleContainerID(chi.URLParam(r, "id")) {
+	if !h.localConsole.allowsRequest(r) || !engine.IsConsoleContainerID(id) {
 		http.Error(w, "Console attachment unavailable", http.StatusForbidden)
 		return
 	}
@@ -114,9 +135,8 @@ func (h *Handler) consoleAttach(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	defer done()
-	id := chi.URLParam(r, "id")
 	ticket := requestConsoleTicket(r)
-	release, ok := h.localConsole.launches.claim(ticket, id, h.auth.CSRFFor(r), time.Now())
+	release, ok := h.localConsole.launches.claim(ticket, subject, h.auth.CSRFFor(r), time.Now())
 	if !ok {
 		http.Error(w, "Invalid or expired console launch", http.StatusForbidden)
 		return
@@ -134,20 +154,19 @@ func (h *Handler) consoleAttach(w http.ResponseWriter, r *http.Request) {
 	defer stop()
 
 	actor := h.auth.User(r)
-	log.Printf("local console launch actor=%q container=%s", actor, id)
-	opener, ok := h.agent.Engine().(engine.ContainerConsoleOpener)
-	if !ok || ctx.Err() != nil {
-		log.Printf("local console unavailable actor=%q container=%s", actor, id)
+	log.Printf("%s launch actor=%q container=%s", what, actor, id)
+	if ctx.Err() != nil {
+		log.Printf("%s unavailable actor=%q container=%s", what, actor, id)
 		_ = ws.Close(websocket.StatusPolicyViolation, "Console unavailable")
 		return
 	}
-	stream, err := opener.OpenContainerConsole(ctx, id)
+	stream, err := open(ctx)
 	if err != nil {
-		log.Printf("local console unavailable actor=%q container=%s", actor, id)
+		log.Printf("%s unavailable actor=%q container=%s", what, actor, id)
 		_ = ws.Close(websocket.StatusPolicyViolation, "Container not eligible or unavailable")
 		return
 	}
-	defer log.Printf("local console attachment closed actor=%q container=%s", actor, id)
+	defer log.Printf("%s attachment closed actor=%q container=%s", what, actor, id)
 	if err := ws.Write(ctx, websocket.MessageText, []byte("ready")); err != nil {
 		_ = stream.Close()
 		return

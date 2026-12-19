@@ -251,7 +251,7 @@ func (m *Manager) CreateJoin(_ context.Context, request JoinRequest) (Join, erro
 	if err != nil {
 		return Join{}, ErrInvalidJoin("Choose an access level, and an address for Brine like https://brine.example.com.")
 	}
-	command, err := joinCommand(request.Engine, request.Rootless, m.image, code, request.Replace)
+	command, err := joinCommand(request.Engine, request.Access, request.Rootless, request.Console, m.image, code, request.Replace)
 	if err != nil {
 		return Join{}, err
 	}
@@ -287,15 +287,21 @@ const stopTimeout = "200"
 // that user's id and home. The agent reaches the user's Podman socket, and
 // keeps its folder in the home at the same path inside and out. Such an engine
 // cannot run stacks with secret files, which Dill reports and Brine refuses.
-func joinCommand(engine agentapi.EngineKind, rootless bool, image, code string, replace bool) (string, error) {
+func joinCommand(engine agentapi.EngineKind, access agentapi.Access, rootless, console bool, image, code string, replace bool) (string, error) {
 	state := "/var/lib/brine-agent"
 	var prepare, run, mount, flags string
 	if rootless && engine != agentapi.EngineKind_ENGINE_KIND_PODMAN {
 		return "", ErrInvalidJoin("Rootless is offered for Podman only.")
 	}
+	if console && (engine != agentapi.EngineKind_ENGINE_KIND_DOCKER || access != agentapi.Access_ACCESS_DEPLOY) {
+		return "", ErrInvalidJoin("A console is offered for Docker with deploy access only.")
+	}
 	switch engine {
 	case agentapi.EngineKind_ENGINE_KIND_DOCKER:
 		run, mount = "docker run", "/var/run/docker.sock"
+		if console {
+			flags = " --allow-console"
+		}
 		if replace {
 			prepare = "docker stop -t " + stopTimeout + " brine-agent && docker rm brine-agent && "
 		}

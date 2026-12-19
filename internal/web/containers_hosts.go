@@ -149,6 +149,8 @@ func (h *Handler) hostContainerDetail(w http.ResponseWriter, r *http.Request) {
 		Crumbs:           []Crumb{{Label: "Containers", Href: "/containers"}, {Label: host.Name, Href: "/containers?host=" + host.ID}, {Label: c.Name}},
 		Container:        c,
 		MetricsAvailable: remoteMetrics(host, h.hosts.engines.Engine(host.ID)),
+		ConsoleAvailable: h.localConsole != nil && h.localConsole.ctx.Err() == nil && r.Host == h.localConsole.host &&
+			auth.CookieAuthenticated(r) && auth.IsOwner(r) && hostConsoleOffered(host) && engine.ConsoleCandidate(c),
 		Remote: &remoteContainer{
 			HostID: host.ID, HostName: host.Name, Row: row, Why: why, Actions: detailActions(*c, why),
 			LogsURL:    "/web/hosts/" + host.ID + "/containers/" + c.ID + "/logs",

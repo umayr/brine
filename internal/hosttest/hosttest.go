@@ -49,6 +49,8 @@ type Service struct {
 	Engine *Engine
 	// Self is the ID of the agent's own container on Engine, if it has one.
 	Self string
+	// AllowConsole is the operator's permission to open consoles on this host.
+	AllowConsole bool
 
 	access func() agentapi.Access
 }
@@ -247,7 +249,7 @@ func (l *Lab) Pair(name string, access agentapi.Access, service *Service) (*Agen
 		if d := service.Description; d != nil && d.Engine != nil && d.Engine.Kind == agentapi.EngineKind_ENGINE_KIND_PODMAN {
 			kind = d.Engine.Kind
 		}
-		server = &withContainers{Service: &agenthost.Service{Version: "test", Access: a.Access, Engine: service.Engine, Kind: kind, Self: service.Self}, described: service}
+		server = &withContainers{Service: &agenthost.Service{Version: "test", Access: a.Access, Engine: service.Engine, Kind: kind, Self: service.Self, AllowConsole: service.AllowConsole}, described: service}
 	}
 	go func() { defer close(agent.ended); _ = a.Run(ctx, server) }()
 	l.mu.Lock()

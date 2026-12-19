@@ -42,6 +42,8 @@ func Mount(r chi.Router, h *Handler, timeouts httpx.Timeouts) {
 	if h.localConsole != nil {
 		r.Post("/web/containers/{id}/console", h.consoleLaunch)
 		r.Get("/web/containers/{id}/console", h.consoleAttach)
+		r.Post("/web/hosts/{host}/containers/{id}/console", h.hostConsoleLaunch)
+		r.Get("/web/hosts/{host}/containers/{id}/console", h.hostConsoleAttach)
 	}
 
 	// Git network operations get the lifecycle timeout.

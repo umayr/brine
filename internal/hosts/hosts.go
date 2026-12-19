@@ -80,6 +80,10 @@ type JoinRequest struct {
 	// BrineURL is the address the host will use to reach Brine, such as the
 	// one the owner's browser is using.
 	BrineURL string
+	// Console adds --allow-console to the command, which lets Brine open a shell
+	// in containers labelled for it on this host. Docker only. Like Access, it is
+	// the host's own setting: changing it means running the command again.
+	Console bool
 	// Replace makes the command remove the host's existing brine-agent
 	// container first. Only editing a paired host sets it: a host that is paired
 	// with another Brine must never be taken over by adding it.

@@ -39,6 +39,14 @@ service HostService {
   rpc PullImage(PullImageRequest) returns (stream PullImageResponse);
   rpc RemoveImage(RemoveImageRequest) returns (RemoveImageResponse);
 
+  // Console opens an interactive shell in one container. The first request is
+  // open. The agent answers ready once the shell is attached, or ends the call
+  // with a status if it will not open one. It then relays input and output until
+  // either side ends the call, a limit in access.go is reached, or the time is up.
+  // Ending the call closes the attachment; it does not promise that a command
+  // already started stops. Nothing of the session is kept. Needs deploy.
+  rpc Console(stream ConsoleRequest) returns (stream ConsoleResponse);
+
   rpc ListResources(ListResourcesRequest) returns (ListResourcesResponse);
 
   // StreamHostMetrics samples the host only while the call is open.
@@ -103,6 +111,11 @@ enum Feature {
   // FEATURE_DEPLOY is listed only when the agent has deploy access and has opened
   // Dill's host package for its engine. See DescribeResponse.deploy.
   FEATURE_DEPLOY = 5;
+  // FEATURE_CONSOLE is listed only when the operator allowed consoles on this
+  // agent (brine agent --allow-console), the engine is Docker, and the agent has
+  // deploy access. It says the agent will open a shell for a container that is
+  // labelled for it and is not managed by Dill.
+  FEATURE_CONSOLE = 6;
 }
 
 message DescribeRequest {}
@@ -306,6 +319,29 @@ message PullImageResponse {
   // the stream ends without an error.
   bytes progress = 1;
 }
+
+message ConsoleRequest {
+  oneof message {
+    ConsoleOpen open = 1;
+    // input is at most ConsoleFrameBytes, and ConsoleMaxInputBytes over the call.
+    bytes input = 2;
+  }
+}
+
+message ConsoleOpen {
+  // container_id is the full ID. A name or a short ID is refused.
+  string container_id = 1;
+}
+
+message ConsoleResponse {
+  oneof message {
+    ConsoleReady ready = 1;
+    // output is at most ConsoleFrameBytes, and ConsoleMaxOutputBytes over the call.
+    bytes output = 2;
+  }
+}
+
+message ConsoleReady {}
 
 message RemoveImageRequest {
   string id = 1;
