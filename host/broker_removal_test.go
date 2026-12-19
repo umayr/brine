@@ -131,3 +131,24 @@ func reasonDetail(t *testing.T, err error) (host.Reason, string) {
 	}
 	return failure.Reason, failure.Detail
 }
+
+// A review made with AllowBrokerRemoval is declined as changed when it is
+// applied without it, and the other way round, with nothing changed.
+func TestAllowBrokerRemovalIsBoundByTheReview(t *testing.T) {
+	ctx := context.Background()
+	rig := brokerRig(t)
+	for _, planned := range []bool{true, false} {
+		request := func(allow bool) host.Request {
+			return host.Request{Action: host.Stop, Stack: "app", AllowBrokerRemoval: allow}
+		}
+		plan, err := rig.h.Plan(ctx, request(planned))
+		if err != nil {
+			t.Fatal(err, detailOf(err))
+		}
+		id := "0000000000000000000000000000000" + map[bool]string{true: "1", false: "2"}[planned]
+		res, err := rig.h.Apply(ctx, host.ApplyRequest{RequestID: id, Request: request(!planned), Digest: plan.Digest}, nil)
+		if reason, _ := reasonDetail(t, err); reason != host.ReasonReviewChanged || res.Outcome != host.OutcomeDeclined || len(res.Resources) != 0 {
+			t.Errorf("planned=%v: %v %+v", planned, err, res)
+		}
+	}
+}
