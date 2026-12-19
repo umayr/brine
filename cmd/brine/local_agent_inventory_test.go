@@ -29,7 +29,8 @@ func inventoryOf(stacks ...*store.Stack) localInventory {
 }
 
 func TestInventoryNamesEachReasonAndNothingElse(t *testing.T) {
-	in := inventoryOf(&store.Stack{Name: "plain"}, &store.Stack{Name: "brokered"}, &store.Stack{Name: "labelled"}, &store.Stack{Name: "reads-out"}, &store.Stack{Name: "remote", Host: "h1"})
+	in := inventoryOf(&store.Stack{Name: "plain"}, &store.Stack{Name: "brokered"}, &store.Stack{Name: "labelled", PklPath: "/data/stacks/labelled/compose.pkl"}, &store.Stack{Name: "reads-out"}, &store.Stack{Name: "remote", Host: "h1"})
+	in.engine = "podman"
 	in.protected = func(s string) (bool, error) { return s == "brokered" || s == "remote", nil }
 	in.containers = func(context.Context) ([]engine.ContainerInfo, error) {
 		return []engine.ContainerInfo{
@@ -48,7 +49,7 @@ func TestInventoryNamesEachReasonAndNothingElse(t *testing.T) {
 		"labelled: refused: container labelled_web carries dill.broker.scope, dill.secret-enabled",
 		"reads-out: differs: its recipe reads outside its folder",
 		"Fix: Migrate it off the broker, or remove it, from its Variables tab.",
-		"Fix: Take the stack down (Down or Teardown on its page), then plan and deploy it again",
+		"Fix: Take it down with the dill program bundled in Brine: docker exec <brine-container> dill -f /data/stacks/labelled/compose.pkl -p labelled --engine podman down -y. Then plan and deploy it again",
 		"Fix: Move the file it reads into the stack's folder",
 	} {
 		if !strings.Contains(got, want) {
@@ -368,5 +369,17 @@ func TestStartupInventoryClosesItsSourcesWhenDone(t *testing.T) {
 	case <-closed:
 	case <-time.After(5 * time.Second):
 		t.Fatal("sources still open after the look")
+	}
+}
+
+func TestShellQuoteOnlyWhenNeeded(t *testing.T) {
+	for in, want := range map[string]string{
+		"/data/stacks/web/compose.pkl": "/data/stacks/web/compose.pkl",
+		"/data/my stack/compose.pkl":   "'/data/my stack/compose.pkl'",
+		"/data/it's/compose.pkl":       `'/data/it'\''s/compose.pkl'`,
+	} {
+		if got := shellQuote(in); got != want {
+			t.Errorf("shellQuote(%q) = %s, want %s", in, got, want)
+		}
 	}
 }

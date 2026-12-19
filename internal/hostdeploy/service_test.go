@@ -5,6 +5,7 @@ import (
 	"errors"
 	"io"
 	"os"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -382,6 +383,27 @@ func TestPlanRefusalIsAValue(t *testing.T) {
 	}
 	if all, _ := s.Store.List("web"); len(all) != 0 {
 		t.Fatal("a refused plan left a record")
+	}
+}
+
+func TestBrokerRefusalNamesTheLabelledContainers(t *testing.T) {
+	f := newFake()
+	f.plan = &agentapi.PlanResponse{Answer: &agentapi.PlanResponse_Refusal{Refusal: &agentapi.Refusal{Reason: ReasonBrokerManaged}}}
+	f.containers = []*agentapi.Container{
+		{Name: "/web-worker", Stack: "web", Labels: map[string]string{"dill.secret-enabled": "SECRET-VALUE", "dill.stack": "web"}},
+		{Name: "/web-app", Stack: "web", Labels: map[string]string{"dill.broker.handle": "SECRET-VALUE", "dill.secret-enabled": "1"}},
+		{Name: "/web-plain", Stack: "web", Labels: map[string]string{"dill.stack": "web"}},
+		{Name: "/other", Stack: "other", Labels: map[string]string{"dill.secret-enabled": "1"}},
+	}
+	s, in := setup(t, f)
+	_, err := s.Plan(context.Background(), in)
+	var r *Refused
+	if !errors.As(err, &r) {
+		t.Fatalf("err = %v", err)
+	}
+	want := []string{"web-app (dill.broker.handle, dill.secret-enabled)", "web-worker (dill.secret-enabled)"}
+	if !slices.Equal(r.Labelled, want) {
+		t.Fatalf("labelled = %q, want %q", r.Labelled, want)
 	}
 }
 

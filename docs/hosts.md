@@ -542,14 +542,18 @@ before upgrading. It reads only; run it beside a running Brine, for example with
 stack, a reason and the fix:
 
 - **refused, retired secret broker:** the stack is still registered with the
-  broker, so the agent refuses to plan or deploy it. Stop and teardown are not
-  blocked by that. Fix: migrate it off the broker, or remove it, from its
-  Variables tab.
+  broker, so the agent refuses to plan or deploy it. Fix: migrate it off the
+  broker, or remove it, from its Variables tab.
 - **refused, labelled containers:** a container of the stack carries
   `dill.secret-enabled` or a `dill.broker*` label, so the agent refuses to
-  deploy over it. The line names the container and the label, never a value.
-  Fix: take the stack down (**Down** or **Teardown**), then plan and deploy it
-  again.
+  plan, deploy, stop, take down or tear down the stack. The line names the
+  container and the label, never a value. Fix: take it down with the `dill`
+  program bundled in Brine's image, which the line spells out with the stack's
+  file, name and engine, such as
+  `docker exec <brine-container> dill -f /data/stacks/web/compose.pkl -p web --engine docker down -y`,
+  then plan and deploy it again so its containers are made without the label.
+  A later release will offer this removal on the stack page, after a review
+  that asks for the stack's name.
 - **differs, recipe reads outside its folder:** the agent evaluates a recipe
   inside its own folder only, so a recipe that imports a file beside or above it
   fails to validate, plan and deploy there although the dill program allows it.

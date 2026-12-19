@@ -6,6 +6,7 @@ import (
 	"crypto/sha256"
 	"errors"
 	"io"
+	"sort"
 	"strings"
 	"sync"
 	"time"
@@ -114,7 +115,14 @@ func (e *BlockedError) Error() string {
 }
 
 // Refused is Dill's refusal, as a value.
-type Refused struct{ Refusal *agentapi.Refusal }
+type Refused struct {
+	Refusal *agentapi.Refusal
+	// Labelled names, for a broker_managed refusal, each container of the
+	// stack that carries Dill's secret broker or secret-enabled labels and
+	// those labels, as the host listed them: "web-1 (dill.secret-enabled)".
+	// Never a label's value.
+	Labelled []string
+}
 
 func (e *Refused) Error() string {
 	if e.Refusal.GetReason() == "" {
@@ -422,9 +430,46 @@ func (s *Service) plan(ctx context.Context, c agentapi.HostServiceClient, req *a
 		return nil, err
 	}
 	if ref := answer.GetRefusal(); ref != nil || answer.GetPlan() == nil {
-		return nil, &Refused{ref}
+		refused := &Refused{Refusal: ref}
+		if ref.GetReason() == ReasonBrokerManaged {
+			refused.Labelled = labelledContainers(ctx, c, req.GetStack())
+		}
+		return nil, refused
 	}
 	return answer.GetPlan(), nil
+}
+
+// ReasonBrokerManaged is Dill's refusal of a stack whose containers carry its
+// secret broker or secret-enabled labels.
+const ReasonBrokerManaged = "broker_managed"
+
+// labelledContainers names the stack's containers that carry Dill's secret
+// broker or secret-enabled labels, with those labels, or nil when the host
+// does not list them.
+func labelledContainers(ctx context.Context, c agentapi.HostServiceClient, stack string) []string {
+	list, err := c.ListContainers(ctx, &agentapi.ListContainersRequest{})
+	if err != nil {
+		return nil
+	}
+	var out []string
+	for _, ct := range list.GetContainers() {
+		if ct.GetStack() != stack {
+			continue
+		}
+		var labels []string
+		for k := range ct.GetLabels() {
+			if k == "dill.secret-enabled" || strings.HasPrefix(k, "dill.broker") {
+				labels = append(labels, k)
+			}
+		}
+		if len(labels) == 0 {
+			continue
+		}
+		sort.Strings(labels)
+		out = append(out, strings.TrimPrefix(ct.GetName(), "/")+" ("+strings.Join(labels, ", ")+")")
+	}
+	sort.Strings(out)
+	return out
 }
 
 // Why a stop or down was planned without the project.
@@ -823,7 +868,7 @@ func (s *Service) answer(rec *Record, a *agentapi.RecordAnswer) (*Record, bool, 
 	if ref.GetReason() == "not_found" {
 		return rec, false, nil
 	}
-	return rec, false, &Refused{ref}
+	return rec, false, &Refused{Refusal: ref}
 }
 
 // Cancel asks the host to cancel the request and saves the record it answers,
@@ -898,7 +943,7 @@ func (s *Service) Fence(ctx context.Context, stack, id string) (*Record, error) 
 	}
 	res := resp.GetAnswer().GetResult()
 	if res == nil {
-		return rec, &Refused{resp.GetAnswer().GetRefusal()}
+		return rec, &Refused{Refusal: resp.GetAnswer().GetRefusal()}
 	}
 	rec.Fenced = res.GetReason() == "fenced"
 	return rec, s.keep(rec, res)

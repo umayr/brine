@@ -33,6 +33,9 @@ type localInventory struct {
 	// confined evaluates the stack's recipe as an agent does, inside its own
 	// folder. It reports whether the recipe reaches outside it.
 	confined func(ctx context.Context, stack *store.Stack) (outside bool, err error)
+	// engine is Brine's engine name, docker or podman, for the commands the
+	// findings give.
+	engine string
 }
 
 // outsideRoot is the words Pkl uses when a recipe reads a file outside the
@@ -53,11 +56,13 @@ func (e exitStatus) Error() string { return fmt.Sprintf("exit status %d", int(e)
 
 // Fixed words of the inventory's findings.
 const (
-	reasonBroker   = "it uses the retired secret broker, so the agent refuses to plan or deploy it; stop and teardown are not blocked by that"
+	reasonBroker   = "it uses the retired secret broker, so the agent refuses to plan or deploy it"
 	fixBroker      = "Migrate it off the broker, or remove it, from its Variables tab"
 	reasonOutside  = "its recipe reads outside its folder; the agent evaluates only that folder, so validate, plan and deploy fail there"
 	fixOutside     = "Move the file it reads into the stack's folder (for a Git stack, its subfolder) and import it from there"
-	fixLabelled    = "Take the stack down (Down or Teardown on its page), then plan and deploy it again, so its containers are made without that label"
+	// The agent refuses Stop, Down and Teardown of such a stack too, so the
+	// fix is the dill program bundled in Brine's image, run by a person.
+	fixLabelledFmt = "Take it down with the dill program bundled in Brine: docker exec <brine-container> dill -f %s -p %s --engine %s down -y. Then plan and deploy it again, so its containers are made without that label. A later Brine release will offer this on the stack page"
 	reasonLabelFmt = "container %s carries %s, so the agent refuses to deploy over it as managed by the broker or strict secrets"
 )
 
@@ -120,7 +125,7 @@ func (in localInventory) collect(ctx context.Context) web.LocalInventory {
 					continue
 				}
 				sort.Strings(labels)
-				say(s.Name, "refused", fmt.Sprintf(reasonLabelFmt, containerName(c), strings.Join(labels, ", ")), fixLabelled)
+				say(s.Name, "refused", fmt.Sprintf(reasonLabelFmt, containerName(c), strings.Join(labels, ", ")), fmt.Sprintf(fixLabelledFmt, shellQuote(s.PklPath), s.Name, in.engineName()))
 			}
 		}
 		if in.confined == nil {
@@ -199,7 +204,7 @@ func runLocalAgentInventory(cfg *config.Config, out io.Writer) error {
 		return err
 	}
 	defer os.RemoveAll(cache)
-	in, closeInventory := openLocalInventory(cfg.DataDir, st, containers, cache)
+	in, closeInventory := openLocalInventory(cfg.DataDir, cfg.Engine, st, containers, cache)
 	defer closeInventory()
 
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Minute)
@@ -212,11 +217,27 @@ func runLocalAgentInventory(cfg *config.Config, out io.Writer) error {
 	}
 }
 
+// engineName is the engine the findings' commands name.
+func (in localInventory) engineName() string {
+	if in.engine == "podman" {
+		return "podman"
+	}
+	return "docker"
+}
+
+// shellQuote quotes a path for a POSIX shell when it needs it.
+func shellQuote(s string) string {
+	if s != "" && strings.Trim(s, "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789/._-") == "" {
+		return s
+	}
+	return "'" + strings.ReplaceAll(s, "'", `'\''`) + "'"
+}
+
 // openLocalInventory gathers the inventory's sources: the stacks, the retired
 // broker's state opened read-only, the engine's containers and Pkl with cache.
 // The returned func closes what it opened.
-func openLocalInventory(dataDir string, st *store.FSStore, containers func(context.Context) ([]engine.ContainerInfo, error), cache string) (localInventory, func()) {
-	in := localInventory{stacks: st.ListReadable, containers: containers}
+func openLocalInventory(dataDir, engineName string, st *store.FSStore, containers func(context.Context) ([]engine.ContainerInfo, error), cache string) (localInventory, func()) {
+	in := localInventory{stacks: st.ListReadable, containers: containers, engine: engineName}
 	closer := func() {}
 	records := legacybroker.Open(dataDir)
 	if state, err := legacybroker.OpenStateReadOnly(dataDir, records); err == nil {

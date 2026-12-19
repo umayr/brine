@@ -6,7 +6,9 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/umayr/brine/internal/agentapi"
 	"github.com/umayr/brine/internal/hostdeploy"
+	"github.com/umayr/brine/internal/store"
 )
 
 // Brine's own errors read as sentences after "Not done"; anything else, such as
@@ -23,5 +25,39 @@ func TestHostMessageShowsBrinesErrorsAsSentences(t *testing.T) {
 		if got := sentence(in); got != want {
 			t.Errorf("sentence(%q) = %q, want %q", in, got, want)
 		}
+	}
+}
+
+// A broker_managed refusal names each labelled container and its labels.
+func TestHostMessageNamesTheLabelledContainers(t *testing.T) {
+	h := &Handler{}
+	err := &hostdeploy.Refused{Refusal: &agentapi.Refusal{Reason: hostdeploy.ReasonBrokerManaged}, Labelled: []string{"web-app (dill.secret-enabled)"}}
+	n := h.hostMessage(err)
+	if !strings.Contains(n.Text, "Reason: broker_managed") || !strings.Contains(n.Text, "secret-enabled labels: web-app (dill.secret-enabled)") {
+		t.Fatalf("%+v", n)
+	}
+}
+
+// Pkl's refusal of a file outside the stack's folder names the folder and the
+// import, never the path the host copied the folder to.
+func TestStackMessageRewritesTheOutsideFolderRefusal(t *testing.T) {
+	h := &Handler{}
+	raw := "Refusing to load module `file:///var/lib/brine-agent/projects/9f00/shared.pkl` because it is not within the root directory (`--root-dir`).\n\n1 | import \"../shared.pkl\"\n"
+	err := &hostdeploy.Refused{Refusal: &agentapi.Refusal{Reason: "evaluation_failed", Detail: raw, Diagnostics: []*agentapi.Diagnostic{
+		{File: "compose.pkl", Line: 1, Message: "Refusing to load module `file:///var/lib/brine-agent/projects/9f00/shared.pkl` because it is not within the root directory (`--root-dir`)."},
+		{File: "compose.pkl", Line: 3, Message: "referenced from here"},
+	}}}
+	n := h.stackMessage(&store.Stack{Name: "web", PklPath: "/data/stacks/web/compose.pkl"}, err)
+	want := `Reason: evaluation_failed. The recipe reads a file outside its stack's folder, /data/stacks/web, in: import "../shared.pkl". Only that folder is evaluated, so move the file into it and import it from there.`
+	if n.Text != want {
+		t.Fatalf("text %q", n.Text)
+	}
+	if n.Detail != "" || len(n.Diagnostics) != 1 || strings.Contains(strings.Join(n.Diagnostics, " "), "9f00") {
+		t.Fatalf("%+v", n)
+	}
+	// Any other refusal is shown as the host gave it.
+	other := &hostdeploy.Refused{Refusal: &agentapi.Refusal{Reason: "evaluation_failed", Detail: "Type mismatch"}}
+	if n := h.stackMessage(&store.Stack{Name: "web", PklPath: "/data/stacks/web/compose.pkl"}, other); n.Detail != "Type mismatch" {
+		t.Fatalf("%+v", n)
 	}
 }

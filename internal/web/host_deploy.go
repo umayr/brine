@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"path/filepath"
 	"strings"
 	"time"
 	"unicode"
@@ -15,6 +16,7 @@ import (
 
 	"github.com/umayr/brine/internal/agentapi"
 	"github.com/umayr/brine/internal/auth"
+	"github.com/umayr/brine/internal/dill"
 	"github.com/umayr/brine/internal/engine"
 	"github.com/umayr/brine/internal/hostdeploy"
 	"github.com/umayr/brine/internal/hosts"
@@ -318,6 +320,37 @@ func refusedSecretFiles(r *agentapi.Refusal) string {
 	return strings.Join(names, ", ")
 }
 
+// stackMessage is hostMessage for an error about stack. Pkl's refusal of a
+// file outside the stack's folder is put in Brine's words, naming the folder
+// and the import instead of the path the host copied the folder to.
+func (h *Handler) stackMessage(stack *store.Stack, err error) hostNoticeData {
+	n := h.hostMessage(err)
+	var refused *hostdeploy.Refused
+	if !errors.As(err, &refused) {
+		return n
+	}
+	raw := refused.Refusal.GetDetail()
+	for _, d := range refused.Refusal.GetDiagnostics() {
+		if dill.IsOutsideFolder(d.GetMessage()) && !dill.IsOutsideFolder(raw) {
+			raw = d.GetMessage()
+		}
+	}
+	outside, ok := dill.OutsideFolder(raw, filepath.Dir(stack.PklPath))
+	if !ok {
+		return n
+	}
+	n.Text = "Reason: " + refused.Refusal.GetReason() + ". " + outside + "."
+	n.Detail = ""
+	var kept []string
+	for _, d := range refused.Refusal.GetDiagnostics() {
+		if !dill.IsOutsideFolder(d.GetMessage()) {
+			kept = append(kept, fmt.Sprintf("%s:%d: %s", d.GetFile(), d.GetLine(), d.GetMessage()))
+		}
+	}
+	n.Diagnostics = kept
+	return n
+}
+
 // hostMessage turns an error into words for the page. Dill's refusals are shown
 // as the host gave them.
 func (h *Handler) hostMessage(err error) hostNoticeData {
@@ -335,6 +368,9 @@ func (h *Handler) hostMessage(err error) hostNoticeData {
 		n.Text = "Reason: " + refused.Refusal.GetReason()
 		if files := refusedSecretFiles(refused.Refusal); files != "" {
 			n.Text += ". Secret files the host cannot use: " + files
+		}
+		if len(refused.Labelled) > 0 {
+			n.Text += ". Containers with Dill's secret broker or secret-enabled labels: " + strings.Join(refused.Labelled, ", ")
 		}
 		for _, d := range refused.Refusal.GetDiagnostics() {
 			n.Diagnostics = append(n.Diagnostics, fmt.Sprintf("%s:%d: %s", d.GetFile(), d.GetLine(), d.GetMessage()))
@@ -496,7 +532,7 @@ func (h *Handler) hostPlan(w http.ResponseWriter, r *http.Request) {
 		Variables: vars, Source: src, Action: action,
 	})
 	if err != nil {
-		h.hostNotice(w, r, h.hostMessage(err))
+		h.hostNotice(w, r, h.stackMessage(stack, err))
 		return
 	}
 	d, err := reviewView(h, rec, h.csrf(r))
@@ -548,7 +584,7 @@ func (h *Handler) hostApply(w http.ResponseWriter, r *http.Request) {
 		Confirm: r.PostFormValue("confirm"),
 	})
 	if err != nil {
-		n := h.hostMessage(err)
+		n := h.stackMessage(stack, err)
 		w.Header().Set("X-Brine-Host-Apply", "not-sent")
 		w.WriteHeader(http.StatusConflict)
 		fmt.Fprintf(w, "%s. %s\n", n.Title, n.Text)

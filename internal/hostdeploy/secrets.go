@@ -116,7 +116,7 @@ func (s *Service) writeSecrets(ctx context.Context, c agentapi.HostServiceClient
 			return nil, err
 		}
 		if ref := resp.GetRefusal(); ref != nil || resp.GetGrants() == nil {
-			return nil, &Refused{ref}
+			return nil, &Refused{Refusal: ref}
 		}
 		var out []secretfiles.Requirement
 		for _, g := range resp.GetGrants().GetItems() {

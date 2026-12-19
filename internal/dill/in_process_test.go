@@ -296,8 +296,13 @@ func TestInProcessValidation(t *testing.T) {
 		}
 		t.Cleanup(func() { _ = os.Remove(outside) })
 		text := strings.Replace(inProcessCases["valid"], `"nginx:alpine"`, `import("../outside.pkl").image`, 1)
-		if err := inProcessRunner(t, pkl).ValidateContent(ctx, path, text); err == nil {
+		err := inProcessRunner(t, pkl).ValidateContent(ctx, path, text)
+		if err == nil {
 			t.Fatal("an import from outside the project was evaluated")
+		}
+		// Brine's words: the stack's folder and the import.
+		if want := "The recipe reads a file outside its stack's folder, " + filepath.Dir(path) + ", in: "; !strings.HasPrefix(err.Error(), want) || !strings.Contains(err.Error(), "../outside.pkl") {
+			t.Fatalf("got %v", err)
 		}
 	})
 	t.Run("format", func(t *testing.T) {
