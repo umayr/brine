@@ -514,11 +514,11 @@ func TestCredentialedPullIsCheckedBeforeAnythingIsSent(t *testing.T) {
 }
 
 // The pages offer a console and registry credentials only where these say so.
-func TestRemoteEngineOffersCredentialsButNoConsole(t *testing.T) {
+func TestRemoteEngineOffersCredentialsAndTheAgentsConsole(t *testing.T) {
 	remote := &engine.LifecycleGuard{Engine: hostengine.New(nil, "")}
 	local := &engine.LifecycleGuard{Engine: &engine.DockerEngine{}}
-	if engine.Offers[engine.ContainerConsoleOpener](remote) || !engine.Offers[engine.RegistryCredentialPuller](remote) {
-		t.Error("the remote engine offers what it cannot do, or lost credentials")
+	if !engine.Offers[engine.ContainerConsoleOpener](remote) || !engine.Offers[engine.RegistryCredentialPuller](remote) {
+		t.Error("the remote engine lost the console or credentials")
 	}
 	if !engine.Offers[engine.ContainerConsoleOpener](local) || !engine.Offers[engine.RegistryCredentialPuller](local) {
 		t.Error("the local engine lost a capability")

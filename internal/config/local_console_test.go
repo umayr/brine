@@ -20,7 +20,11 @@ func TestLocalConsoleConfig(t *testing.T) {
 		{name: "origin userinfo", origin: "http://operator@127.0.0.1:4880", socket: "/run/docker.sock", engine: "docker"},
 		{name: "auth disabled", origin: "http://127.0.0.1:4880", socket: "/run/docker.sock", engine: "docker", noAuth: true},
 		{name: "dev mode", origin: "http://127.0.0.1:4880", socket: "/run/docker.sock", engine: "docker", dev: true},
-		{name: "Podman", origin: "http://127.0.0.1:4880", socket: "/run/podman.sock", engine: "podman"},
+		// The switch is also for paired Docker hosts, so a Podman Brine may set it.
+		{name: "Podman", origin: "http://127.0.0.1:4880", socket: "/run/podman.sock", engine: "podman", want: true},
+		{name: "Podman without a socket", origin: "http://127.0.0.1:4880", engine: "podman", want: true},
+		{name: "Podman with auth disabled", origin: "http://127.0.0.1:4880", engine: "podman", noAuth: true},
+		{name: "Podman with a bad origin", origin: "http://brine.example.test", engine: "podman"},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
 			c := &Config{LocalConsoleOrigin: tt.origin, EngineSocket: tt.socket, Engine: tt.engine, NoAuth: tt.noAuth, Dev: tt.dev, SecureCookies: tt.secure}

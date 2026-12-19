@@ -54,6 +54,8 @@ func TestSignedInMembersAreRefusedPairedHostContainers(t *testing.T) {
 			{"POST", "/web/stacks/media/host/acknowledge"}, {"POST", "/web/stacks/media/host/fence"}, {"POST", "/web/stacks/media/host/discard"},
 			{"POST", "/web/stacks/media/host"}, {"GET", "/web/stacks/media/host/history"}, {"GET", "/web/stacks/media/host/status"}, {"GET", "/web/stacks/media/host/output"},
 			{"GET", "/web/host-groups/abc"}, {"GET", "/hosts/abc/containers/def"}, {"GET", "/web/hosts/abc/containers/def/logs"},
+			// A shell in a container on another machine is the owner's alone.
+			{"POST", "/web/hosts/abc/containers/def/console"}, {"GET", "/web/hosts/abc/containers/def/console"},
 		} {
 			w := httptest.NewRecorder()
 			a.serveMember(w, httptest.NewRequest(tc.method, tc.path, nil), sess, http.HandlerFunc(func(http.ResponseWriter, *http.Request) {

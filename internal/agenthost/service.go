@@ -61,6 +61,9 @@ type Service struct {
 	// any time.
 	Engine Engine
 	Kind   agentapi.EngineKind
+	// AllowConsole is the operator's permission, given on the host with
+	// brine agent --allow-console, to open a shell in a container labelled for it.
+	AllowConsole bool
 	// Self is the ID of the agent's own container, or "" if unknown.
 	Self string
 	// Logf, if set, is told of what the agent decides that an operator should know.
@@ -68,10 +71,10 @@ type Service struct {
 	// memoryTotal is the engine's last answer for its host's memory.
 	memoryTotal atomic.Int64
 
-	logStreams, metricStreams, pulls counter
-	changing                         sync.Map // container ID while a change runs
-	metrics                          metricsHub
-	deploying                        deployState
+	logStreams, metricStreams, pulls, consoles counter
+	changing                                   sync.Map // container ID while a change runs
+	metrics                                    metricsHub
+	deploying                                  deployState
 }
 
 // counter limits how many of one long call run at once.
@@ -108,6 +111,9 @@ func (s *Service) Describe(ctx context.Context, _ *agentapi.DescribeRequest) (*a
 			agentapi.Feature_FEATURE_REGISTRY_CREDENTIALS,
 		},
 		Host: &agentapi.HostInfo{},
+	}
+	if _, ok := s.consoleOffered(); ok && out.Access == agentapi.Access_ACCESS_DEPLOY {
+		out.Features = append(out.Features, agentapi.Feature_FEATURE_CONSOLE)
 	}
 	if s.Engine == nil {
 		return out, nil
