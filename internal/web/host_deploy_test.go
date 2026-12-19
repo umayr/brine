@@ -62,6 +62,10 @@ type deployHost struct {
 	unevaluable bool
 	// secrets answers SecretStatus.
 	secrets *agentapi.SecretStatusResponse
+	// outcome is what Apply reports, "succeeded" when empty.
+	outcome string
+	// onPlan and onApply, when set, run as the host is asked to plan and apply.
+	onPlan, onApply func()
 }
 
 func (d *deployHost) listed() []string {
@@ -82,6 +86,9 @@ func (d *deployHost) UploadProject(context.Context, ...grpc.CallOption) (grpc.Cl
 }
 func (d *deployHost) Plan(_ context.Context, in *agentapi.PlanRequest, _ ...grpc.CallOption) (*agentapi.PlanResponse, error) {
 	d.planReqs = append(d.planReqs, in)
+	if d.onPlan != nil {
+		d.onPlan()
+	}
 	if d.refusal != nil {
 		return &agentapi.PlanResponse{Answer: &agentapi.PlanResponse_Refusal{Refusal: d.refusal}}, nil
 	}
@@ -98,9 +105,16 @@ func (d *deployHost) Plan(_ context.Context, in *agentapi.PlanRequest, _ ...grpc
 }
 func (d *deployHost) Apply(context.Context, *agentapi.ApplyRequest, ...grpc.CallOption) (grpc.ServerStreamingClient[agentapi.ApplyResponse], error) {
 	d.applies++
+	if d.onApply != nil {
+		d.onApply()
+	}
+	outcome := d.outcome
+	if outcome == "" {
+		outcome = "succeeded"
+	}
 	return &fakeApply{msgs: []*agentapi.ApplyResponse{
 		{Part: &agentapi.ApplyResponse_Event{Event: &agentapi.DeployEvent{Seq: 1, Kind: "resource_started", Resource: &agentapi.DeployResource{Kind: "container", Name: "web-app"}, Verb: "create"}}},
-		{Part: &agentapi.ApplyResponse_Result{Result: &agentapi.DeployResult{Outcome: "succeeded"}}},
+		{Part: &agentapi.ApplyResponse_Result{Result: &agentapi.DeployResult{Outcome: outcome}}},
 	}}, nil
 }
 func (d *deployHost) SecretStatus(context.Context, *agentapi.SecretStatusRequest, ...grpc.CallOption) (*agentapi.SecretStatusResponse, error) {

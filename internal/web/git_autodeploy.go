@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"sync"
 	"time"
 
 	gitpkg "github.com/umayr/brine/internal/git"
@@ -70,21 +71,24 @@ func (h *Handler) AutoDeployGit(ctx context.Context, name string) (GitAutoDeploy
 	if err != nil {
 		return out, fmt.Errorf("%w: %v", ErrHostSource, err)
 	}
-	// Bounded as the pages' pull is: 30s to take the lock, the deploy timeout to pull.
+	// Bounded as the pages' pull is: 30s to take the lock, the deploy timeout to
+	// pull. The lock is held until the deploy's plan has read the source, so the
+	// commit the record names is the one sent: a person's pull or push waits.
 	lockCtx, cancelLock := context.WithTimeout(ctx, 30*time.Second)
-	unlock, err := h.lockStack(lockCtx, name)
+	defer cancelLock()
+	lock, err := h.lockStack(lockCtx, name)
 	if err != nil {
-		cancelLock()
 		return out, fmt.Errorf("%w: %v", ErrGitPull, err)
 	}
+	var once sync.Once
+	unlock := func() { once.Do(lock) }
+	defer unlock()
 	pullCtx, cancelPull := context.WithCancel(ctx)
 	if h.deployTimeout > 0 {
 		pullCtx, cancelPull = context.WithTimeout(ctx, h.deployTimeout)
 	}
 	_, out.Commit, err = gitpkg.PullAndRecord(pullCtx, h.git, h.store, name, repo)
 	cancelPull()
-	unlock()
-	cancelLock()
 	if err != nil {
 		return out, fmt.Errorf("%w: %v", ErrGitPull, err)
 	}
@@ -94,7 +98,11 @@ func (h *Handler) AutoDeployGit(ctx context.Context, name string) (GitAutoDeploy
 	if out.AlreadySent, err = h.gitCommitSent(name, host, out.Commit); err != nil || out.AlreadySent {
 		return out, err
 	}
-	out.Deploy, err = h.AutomateHostDeploy(ctx, name, GitAutoDeployActor+out.Commit, hostdeploy.ActionUp, true, nil)
+	// before runs once the plan is made and before anything is applied.
+	out.Deploy, err = h.AutomateHostDeploy(ctx, name, GitAutoDeployActor+out.Commit, hostdeploy.ActionUp, true, func() error {
+		unlock()
+		return nil
+	})
 	return out, err
 }
 

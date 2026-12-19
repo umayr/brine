@@ -7,7 +7,11 @@ import (
 	"os/exec"
 	"path/filepath"
 	"testing"
+	"time"
 
+	"github.com/umayr/brine/internal/agent"
+	"github.com/umayr/brine/internal/agentapi"
+	"github.com/umayr/brine/internal/dill"
 	gitpkg "github.com/umayr/brine/internal/git"
 	"github.com/umayr/brine/internal/hostdeploy"
 	"github.com/umayr/brine/internal/store"
@@ -157,5 +161,69 @@ func TestGitAutoDeployWithAFailedPullDeploysNothing(t *testing.T) {
 	out, err := r.handler.AutoDeployGit(context.Background(), "g")
 	if !errors.Is(err, ErrGitPull) || out.Deploy.Sent || r.host.applies != 0 || len(r.host.planReqs) != 0 {
 		t.Fatalf("%+v %v", out, err)
+	}
+}
+
+// A refusal sends nothing, so the next pass tries the same commit again; a
+// deploy that was sent and failed is not sent again for that commit.
+func TestGitAutoDeployRetriesARefusalButNotAFailure(t *testing.T) {
+	r, _ := newLocalDeployRig(t)
+	gitAutoDeployStack(t, r)
+	ctx := context.Background()
+
+	// The broker's label is refused before anything is applied.
+	r.host.existing = []*agentapi.Container{{Stack: "g", Labels: map[string]string{"dill.broker-handle": "x"}}}
+	out, err := r.handler.AutoDeployGit(ctx, "g")
+	if !errors.Is(err, hostdeploy.ErrTakeOverLabel) || out.Deploy.Sent || r.host.applies != 0 {
+		t.Fatalf("refused: %+v %v", out, err)
+	}
+	if recs, _ := r.svc.Store.List("g"); len(recs) != 0 {
+		t.Fatalf("a refusal left records: %d", len(recs))
+	}
+
+	// Once the label is gone, the same commit is sent, and it fails.
+	r.host.existing = nil
+	r.host.outcome = "failed"
+	if out, err = r.handler.AutoDeployGit(ctx, "g"); err != nil || !out.Deploy.Sent || r.host.applies != 1 {
+		t.Fatalf("retried: %+v %v", out, err)
+	}
+	if rec := out.Deploy.Record; rec == nil || rec.Outcome != hostdeploy.OutcomeFailed {
+		t.Fatalf("record: %+v", rec)
+	}
+
+	// The failure was sent, so the commit is not sent again.
+	plans := len(r.host.planReqs)
+	if out, err = r.handler.AutoDeployGit(ctx, "g"); err != nil || !out.AlreadySent || r.host.applies != 1 || len(r.host.planReqs) != plans {
+		t.Fatalf("after the failure: %+v %v (applies %d)", out, err, r.host.applies)
+	}
+}
+
+// The stack's lock is held from the pull until the plan has read the source, so
+// a person's pull or push cannot change the commit the record names, and it is
+// let go before the deploy is applied.
+func TestGitAutoDeployHoldsTheStackUntilThePlanIsMade(t *testing.T) {
+	r, _ := newLocalDeployRig(t)
+	gitAutoDeployStack(t, r)
+	r.handler.agent = agent.NewLocalAgent(r.local, dill.New("unused"))
+	runner := r.handler.agent.Dill()
+	tryLock := func() bool {
+		ctx, cancel := context.WithTimeout(context.Background(), 50*time.Millisecond)
+		defer cancel()
+		unlock, err := runner.LockStackContext(ctx, "g")
+		if err != nil {
+			return false
+		}
+		unlock()
+		return true
+	}
+	var duringPlan, duringApply bool
+	r.host.onPlan = func() { duringPlan = tryLock() }
+	r.host.onApply = func() { duringApply = tryLock() }
+	out, err := r.handler.AutoDeployGit(context.Background(), "g")
+	if err != nil || !out.Deploy.Sent {
+		t.Fatalf("%+v %v", out, err)
+	}
+	if duringPlan || !duringApply || !tryLock() {
+		t.Fatalf("lock free while planning %v, while applying %v", duringPlan, duringApply)
 	}
 }
