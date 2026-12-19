@@ -250,6 +250,14 @@ func TestGitAutoDeployStatusShowsOnTheStackPages(t *testing.T) {
 	if body = list(); !strings.Contains(body, ">auto-deploy refused<") || !strings.Contains(body, "Last auto-deploy: abc1234 Refused (plan_refused), 2026-12-19 10:00:00 UTC") {
 		t.Fatalf("list: %s", body)
 	}
+	if !strings.Contains(body, `ui-status-warning ui-status-xs" title="Last auto-deploy: abc1234`) {
+		t.Fatalf("refused tone: %s", body)
+	}
+	// A failure has the error tone, as on the stack page.
+	r.handler.NoteGitAutoDeploy("g", GitAutoDeployStatus{Commit: "abc1234", State: "failed", Reason: "engine_error", At: at})
+	if body = list(); !strings.Contains(body, `ui-status-error ui-status-xs" title="Last auto-deploy: abc1234 Failed (engine_error)`) || !strings.Contains(body, ">auto-deploy failed<") {
+		t.Fatalf("failed: %s", body)
+	}
 	r.handler.NoteGitAutoDeploy("g", GitAutoDeployStatus{Commit: "def5678", State: "succeeded", At: at})
 	if body = list(); !strings.Contains(body, ">auto-deploy<") || strings.Contains(body, "auto-deploy refused") {
 		t.Fatalf("succeeded: %s", body)
