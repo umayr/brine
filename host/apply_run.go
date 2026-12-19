@@ -182,6 +182,11 @@ func (a *applyRun) run(ctx context.Context) (Result, error) {
 		return a.finish(ctx, err)
 	}
 	engineID, daemonID, err := h.identifyDaemon(ctx, engine)
+	if err == nil {
+		// Before the stack's lock: a marker someone removed comes back, so a dill
+		// command started from now on waits for this request.
+		err = h.markOn(ctx, engine)
+	}
 	engine.Close()
 	if err != nil {
 		return a.finish(ctx, err)
