@@ -183,6 +183,19 @@ while an earlier request is unresolved. The host must have deploy access.
   on purpose, and Brine shows it so, not as a failure. Start, restart, remove,
   teardown and jobs come later and are refused with a reason, never run on this
   machine instead.
+- **API.** `POST /api/stacks/{name}/up`, `/stop` and `/down` work on a host stack
+  as they do on a local one, as one call that plans and applies on the host and
+  waits for its answer. The same checks apply as for a webhook: a request left
+  unresolved, a stack another run is driving, a stack Brine did not deploy (for
+  up), a stop by labels without the project, a missing action, an unreadable
+  source or secret and a host that is not connected are each refused with a fixed
+  reason, and nothing is sent. The response ends with `[brine:done]`,
+  `[brine:error]` or, when the host's answer is not final, `[brine:unknown]`. The
+  roles are the local ones: the owner's API token can run up, stop and down; an
+  operator or admin member with a grant on the stack can run stop; viewers,
+  members for down and up, and scoped keys cannot. A plan tag is refused, since
+  it cannot be checked on a host. Start, restart, teardown, plan and delete of a
+  host stack are still refused with a 409.
 
 ### Automation for host stacks
 

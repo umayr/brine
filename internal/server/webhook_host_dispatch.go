@@ -191,7 +191,9 @@ var errHostHistory = errors.New("operation history unavailable")
 
 // hostRefusal names why nothing was sent. Every reason is a fixed word: Dill's
 // own text and the host's details never go into the journal.
-func (d *webhookDispatcher) hostRefusal(err error) string {
+func (d *webhookDispatcher) hostRefusal(err error) string { return hostRefusalReason(d.s.web, err) }
+
+func hostRefusalReason(w *web.Handler, err error) string {
 	var blocked *hostdeploy.BlockedError
 	var refused *hostdeploy.Refused
 	var secret *secretfiles.Error
@@ -201,7 +203,7 @@ func (d *webhookDispatcher) hostRefusal(err error) string {
 		// A request this process is still driving is busy, as a local stack is when
 		// its lock is held. One left by an earlier process, like an unknown
 		// outcome, needs someone to read its status.
-		if d.s.web != nil && d.s.web.HostRunActive(blocked.Record.Stack, blocked.Record.RequestID) {
+		if w != nil && w.HostRunActive(blocked.Record.Stack, blocked.Record.RequestID) {
 			return "stack_busy"
 		}
 		return "unresolved_request"

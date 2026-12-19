@@ -1,0 +1,42 @@
+package server
+
+import (
+	"net/http"
+
+	"github.com/umayr/brine/internal/api"
+)
+
+// hostStacks lets the API run a host stack's up, stop and down. It is the
+// reviewed path without the review: plan, then apply that plan, saved before it
+// is sent and never resent, waiting for Dill's answer. Whatever a person would
+// have to confirm in the review (taking over a stack Brine did not deploy, or
+// running a stop by labels without the project) is refused instead, since no
+// one is there to read it.
+type hostStacks struct{ s *Server }
+
+var _ api.HostStacks = hostStacks{}
+
+func (h hostStacks) Run(r *http.Request, stack, actor, action string) api.HostRun {
+	var run api.HostRun
+	if h.s.web == nil || !h.s.web.HostDeployReady() {
+		run.Refused = "host_not_deployable"
+		return run
+	}
+	name := actor
+	if name == "" {
+		name = "api"
+	}
+	out, err := h.s.web.AutomateHostDeploy(r.Context(), stack, "api: "+name, action, true, nil)
+	if err != nil && !out.Sent {
+		run.Refused = hostRefusalReason(h.s.web, err)
+		return run
+	}
+	if out.Record != nil {
+		run.RequestID = out.Record.RequestID
+	}
+	_, run.Outcome, _, run.Reason = hostOutcome(out)
+	if run.Outcome == "unavailable" { // declined by the host: nothing ran
+		run.Outcome = "failure"
+	}
+	return run
+}
