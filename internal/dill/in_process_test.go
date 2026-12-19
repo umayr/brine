@@ -288,9 +288,7 @@ func TestInProcessErrorWording(t *testing.T) {
 }
 
 // Dill's host package answers as the released dill program does for the same
-// files, so moving the editor to it changes nothing Dill reports. The program's
-// JSON is compared, not the runner's error: the released program exits 1 for an
-// invalid file, which the runner reports as a failure to run.
+// files, so moving the editor to it changes nothing Dill reports.
 func TestInProcessMatchesReleasedDill(t *testing.T) {
 	binary, schema := os.Getenv("BRINE_TEST_DILL"), os.Getenv("BRINE_TEST_DILL_SCHEMA")
 	if binary == "" || schema == "" {
@@ -308,28 +306,6 @@ func TestInProcessMatchesReleasedDill(t *testing.T) {
 		r.SecretsDir = t.TempDir()
 		r.ResolveStack = func(string) (string, error) { return inProcessStack, nil }
 		return r
-	}
-	released := func(t *testing.T, path string, text *string) error {
-		t.Helper()
-		r := program(t)
-		args := []string{"validate", "--format", "json"}
-		if text != nil {
-			args = append(args, "--stdin")
-		}
-		args, err := r.lifecycleArgs(path, args...)
-		if err != nil {
-			t.Fatal(err)
-		}
-		cmd, cleanup, err := r.command(ctx, args...)
-		if err != nil {
-			t.Fatal(err)
-		}
-		defer cleanup()
-		if text != nil {
-			cmd.Stdin = strings.NewReader(*text)
-		}
-		out, _ := cmd.Output()
-		return parseValidateJSON(string(out))
 	}
 	same := func(t *testing.T, call string, released, inProcess error) {
 		t.Helper()
@@ -359,9 +335,9 @@ func TestInProcessMatchesReleasedDill(t *testing.T) {
 	for name, text := range inProcessCases {
 		t.Run(name, func(t *testing.T) {
 			path := inProcessProject(t, schema, text)
-			same(t, "file", released(t, path, nil), inProcessRunner(t, pkl).Validate(ctx, path))
+			same(t, "file", program(t).Validate(ctx, path), inProcessRunner(t, pkl).Validate(ctx, path))
 			draftPath := inProcessProject(t, schema, inProcessCases["valid"])
-			same(t, "draft", released(t, draftPath, &text), inProcessRunner(t, pkl).ValidateContent(ctx, draftPath, text))
+			same(t, "draft", program(t).ValidateContent(ctx, draftPath, text), inProcessRunner(t, pkl).ValidateContent(ctx, draftPath, text))
 		})
 	}
 	t.Run("format", func(t *testing.T) {
