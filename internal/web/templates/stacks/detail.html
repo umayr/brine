@@ -398,7 +398,9 @@
     const link = event.target.closest('[data-open-plan]');
     if (!link) return;
     event.preventDefault();
-    document.getElementById('plan-button').click();
+    // The agent's Plan where Brine's own agent deploys the stack.
+    const plan = document.getElementById('plan-button') || document.getElementById('host-plan-button');
+    if (plan) plan.click();
   });
   </script>
   <script>
@@ -523,8 +525,9 @@ async function runAction(action, name, method, body, contentType) {
   const title = document.getElementById('action-title');
   const status = document.getElementById('action-status');
   const started = Date.now();
+  // There is no Deploy button where Brine's own agent deploys the stack.
   const deploy = document.getElementById('deploy-button');
-  if (action === 'up' && (deploy.disabled || deploy.dataset.needsPlan === 'true')) return;
+  if (action === 'up' && (!deploy || deploy.disabled || deploy.dataset.needsPlan === 'true')) return;
   const release = holdStackActions();
   if (!release) return;
   const observed = action === 'up' ? deploy.dataset.planInputs : '';
@@ -558,7 +561,8 @@ async function runAction(action, name, method, body, contentType) {
   if (lifecycle || gitPush) {
     // Lifecycle actions can invalidate a plan even if they fail partway through.
     // Cancel any in-flight plan so its response cannot restore stale results.
-    htmx.trigger(document.getElementById('plan-button'), 'htmx:abort');
+    const plan = document.getElementById('plan-button') || document.getElementById('host-plan-button');
+    if (plan) htmx.trigger(plan, 'htmx:abort');
     document.getElementById('plan-result').replaceChildren();
   }
 
@@ -632,12 +636,16 @@ async function runAction(action, name, method, body, contentType) {
 
 // In-flight actions, plan staleness and server-rendered policy are independent.
 // While an action runs every control says why it is disabled.
+// The busy mark is the page's, since the Deploy button is missing where Brine's
+// own agent deploys the stack; where it is there it carries the mark too.
 function holdStackActions() {
   const deploy = document.getElementById('deploy-button');
-  if (deploy.dataset.actionBusy === 'true') return null;
-  const policyDisabled = deploy.dataset.policyDisabled === undefined ? deploy.disabled : deploy.dataset.policyDisabled === 'true';
+  const page = document.body.dataset;
+  if (page.stackActionBusy === 'true') return null;
+  const policyDisabled = !deploy ? false : deploy.dataset.policyDisabled === undefined ? deploy.disabled : deploy.dataset.policyDisabled === 'true';
   const controls = Array.from(document.querySelectorAll('[data-stack-action]'), btn => [btn, btn.disabled, btn.title, btn.getAttribute('aria-describedby')]);
-  deploy.dataset.actionBusy = 'true';
+  page.stackActionBusy = 'true';
+  if (deploy) deploy.dataset.actionBusy = 'true';
   controls.forEach(([btn, disabled]) => {
     if (!disabled) {
       btn.title = 'Another stack action is running. Wait for it to finish.';
@@ -646,12 +654,14 @@ function holdStackActions() {
     btn.disabled = true;
   });
   return () => {
-    delete deploy.dataset.actionBusy;
+    delete page.stackActionBusy;
     controls.forEach(([btn, disabled, title, described]) => {
       btn.disabled = disabled;
       btn.title = title;
       if (described === null) btn.removeAttribute('aria-describedby'); else btn.setAttribute('aria-describedby', described);
     });
+    if (!deploy) return;
+    delete deploy.dataset.actionBusy;
     deploy.disabled = policyDisabled || deploy.dataset.needsPlan === 'true';
     if (deploy.dataset.needsPlan === 'true') {
       deploy.title = 'Inputs changed. Run Plan again before deploying.';

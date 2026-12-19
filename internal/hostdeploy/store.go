@@ -23,6 +23,9 @@ import (
 	"sync"
 	"time"
 
+	"google.golang.org/protobuf/encoding/protojson"
+
+	"github.com/umayr/brine/internal/agentapi"
 	"github.com/umayr/brine/internal/store"
 )
 
@@ -128,6 +131,22 @@ func (r *Record) ActionName() string {
 		return ActionUp
 	}
 	return r.Action
+}
+
+// Services are the services a start, stop or restart was limited to, as the
+// saved request names them; none for the whole stack, another action, or a
+// request that cannot be read.
+func (r *Record) Services() []string {
+	switch r.ActionName() {
+	case ActionStart, ActionStop, ActionRestart:
+	default:
+		return nil
+	}
+	var req agentapi.DeployRequest
+	if len(r.Request) == 0 || protojson.Unmarshal(r.Request, &req) != nil {
+		return nil
+	}
+	return req.GetServices()
 }
 
 // Final reports whether Dill gave an outcome that is not running. Such a record
