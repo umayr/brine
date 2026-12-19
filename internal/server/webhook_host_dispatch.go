@@ -113,9 +113,11 @@ func (d *webhookDispatcher) hostOptions(ctx context.Context, stacks []*store.Sta
 	if d.s.web == nil || !d.s.web.HostDeployReady() {
 		return out, false
 	}
+	// Unreadable manual-request state hides every host stack, so the list says
+	// it is partial rather than looking complete.
 	manual, err := d.manualIntentStacks()
 	if err != nil {
-		return out, false
+		return out, true
 	}
 	eligible := []*store.Stack{}
 	ask := map[string]bool{}

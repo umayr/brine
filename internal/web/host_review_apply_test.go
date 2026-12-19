@@ -69,6 +69,24 @@ func TestHostDownReviewMarksTheNetworkKept(t *testing.T) {
 	if strings.Contains(only, "data-host-apply-button") || !strings.Contains(only, "data-host-kept") {
 		t.Fatalf("a down that would only keep the network offers apply:\n%s", only)
 	}
+	// A down of a stack Brine never deployed, with only the network left, says
+	// there is nothing to do rather than pointing at containers it does not list.
+	raw, _ := protojson.Marshal(&agentapi.DeployPlan{Changes: []*agentapi.PlannedChange{change("remove", "network", "web")}})
+	rec := &hostdeploy.Record{Version: 1, RequestID: strings.Repeat("c", 32), Stack: "web", Host: "h1", State: hostdeploy.StateReviewed, Action: hostdeploy.ActionDown, NotDeployedByBrine: true, Plan: raw}
+	d, err := reviewView(r.handler, rec, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	w := httptest.NewRecorder()
+	r.handler.renderPartial(w, httptest.NewRequest("GET", "/", nil), "host-review", d)
+	if foreign := w.Body.String(); !strings.Contains(foreign, "There is nothing to do on the host.") || strings.Contains(foreign, "acts on the containers listed below") {
+		t.Fatalf("foreign down with nothing to do:\n%s", foreign)
+	}
+	// A resource the host plans to keep is kept, not a change, in any review.
+	kept := renderReview(t, r, "", false, &agentapi.DeployPlan{Changes: []*agentapi.PlannedChange{change("keep", "volume", "data")}})
+	if !strings.Contains(kept, "0 changes · 1 kept") || !strings.Contains(kept, "data-host-kept") || strings.Contains(kept, "data-host-apply-button") || strings.Contains(kept, "identity-safe") {
+		t.Fatalf("keep verb:\n%s", kept)
+	}
 	// A deploy that drops a network is not relabelled.
 	up := renderReview(t, r, "", false, &agentapi.DeployPlan{Changes: []*agentapi.PlannedChange{change("remove", "network", "old")}})
 	if strings.Contains(up, "data-host-kept") || !strings.Contains(up, "data-host-apply-button") {

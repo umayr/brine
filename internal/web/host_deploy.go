@@ -99,8 +99,9 @@ type hostReviewData struct {
 	Stack, HostName, RequestID, Engine string
 	Source, Revision, Digest           string
 	Changes                            []hostChange
-	// Kept are networks a removal leaves in place: the host never removes a
-	// network, because the engine cannot guarantee identity-safe removal.
+	// Kept are resources the host leaves in place on purpose: those it plans
+	// as keep, and networks a removal leaves, since the engine cannot guarantee
+	// identity-safe removal of a network.
 	Kept     []hostChange
 	Quiet    int
 	Hooks    []hostHook
@@ -170,7 +171,7 @@ func reviewView(h *Handler, rec *hostdeploy.Record, csrf string) (*hostReviewDat
 		Source: rec.Source, Revision: rec.Revision, Digest: rec.ArchiveDigest, TakeOver: rec.TakeOver, CSRF: csrf,
 		Action: actionLabel(rec.ActionName()), Fallback: fallbackText(rec.Fallback), Removal: rec.ActionName() != hostdeploy.ActionUp, Foreign: rec.NotDeployedByBrine}
 	for _, c := range plan.GetChanges() {
-		if c.GetVerb() == "none" || c.GetVerb() == "keep" {
+		if c.GetVerb() == "none" {
 			d.Quiet++
 			continue
 		}
@@ -178,7 +179,8 @@ func reviewView(h *Handler, rec *hostdeploy.Record, csrf string) (*hostReviewDat
 		for _, f := range c.GetFields() {
 			ch.Fields = append(ch.Fields, hostField{Name: f.GetName(), Before: f.GetBefore(), After: f.GetAfter(), Redacted: f.GetRedacted()})
 		}
-		if d.Removal && ch.Verb == "remove" && ch.Kind == "network" {
+		// keep is retained on purpose; a removal never removes a network either.
+		if ch.Verb == "keep" || (d.Removal && ch.Verb == "remove" && ch.Kind == "network") {
 			d.Kept = append(d.Kept, ch)
 			continue
 		}
