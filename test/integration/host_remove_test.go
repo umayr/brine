@@ -216,3 +216,94 @@ func TestHostApplyStopNoAnswer(t *testing.T) {
 		t.Fatal("items", res.Resources)
 	}
 }
+
+// Rm removes what is stopped and leaves what runs, with what it depends on.
+func TestHostApplyRemove(t *testing.T) {
+	f := newApplyFixture(t)
+	f.recipe(map[string]string{"web": sleeper(""), "db": sleeper("")})
+	up := f.up(t)
+	web, db := serviceResult(up, "web").ContainerID, serviceResult(up, "db").ContainerID
+
+	// Nothing is stopped yet: both run, so both stay.
+	rm := f.removal(host.Remove, true)
+	p := f.plan(rm)
+	for _, change := range p.Changes {
+		if change.Verb != host.VerbKeep {
+			t.Fatal("a running container is planned for", change.Verb)
+		}
+	}
+	res, err := f.apply(rm, p)
+	if err != nil || res.Outcome != host.OutcomeSucceeded {
+		t.Fatal("rm of running:", err, failureDetail(err), res)
+	}
+	for _, item := range res.Resources {
+		if item.State != host.ResourceKept {
+			t.Fatal("item", item)
+		}
+	}
+
+	// Stop one: it is removed, the other stays.
+	stop := f.removal(host.Stop, true)
+	stop.Services = []string{"web"}
+	if res, err := f.apply(stop, f.plan(stop)); err != nil || res.Outcome != host.OutcomeSucceeded {
+		t.Fatal("stop:", err, res)
+	}
+	res, err = f.apply(rm, f.plan(rm))
+	if err != nil || res.Outcome != host.OutcomeSucceeded {
+		t.Fatal("rm:", err, failureDetail(err), res)
+	}
+	if exec.Command(engineBinaryName(f.env), "inspect", web).Run() == nil {
+		t.Fatal("the stopped container is still there")
+	}
+	if state := containerState(t, f.env, db); state != "running" {
+		t.Fatal("db is", state)
+	}
+	if got := serviceResult(res, "web"); got == nil || got.State != host.ResourceDone || got.ContainerID != "" {
+		t.Fatal("web", got)
+	}
+	if got := serviceResult(res, "db"); got == nil || got.State != host.ResourceKept {
+		t.Fatal("db", got)
+	}
+}
+
+// Teardown removes the containers and the images of the recipe, and keeps the
+// network and the volumes.
+func TestHostApplyTeardown(t *testing.T) {
+	f := newApplyFixture(t)
+	image := "dill-it-teardown:" + f.stack[len(f.stack)-8:]
+	// An image of its own, so that no other container or tag holds it.
+	maker := "dill-it-maker-" + f.stack[len(f.stack)-8:]
+	runEngine(t, f.env, "create", "--name", maker, applyImage, "true")
+	runEngine(t, f.env, "commit", maker, image)
+	runEngine(t, f.env, "rm", maker)
+	t.Cleanup(func() { _ = exec.Command(engineBinaryName(f.env), "rmi", image).Run() })
+	f.recipe(map[string]string{"web": `image = "` + image + `"; pullPolicy = "never"; command = List("sh", "-c", "trap 'exit 0' TERM; while true; do sleep 1; done"); environment { ["K"] = read("env:VALUE") }`})
+	up := f.up(t)
+	web := serviceResult(up, "web").ContainerID
+
+	tear := f.removal(host.Teardown, true)
+	p := f.plan(tear)
+	kinds := map[host.ResourceKind]int{}
+	for _, change := range p.Changes {
+		kinds[change.Resource.Kind]++
+	}
+	if kinds[host.Container] != 1 || kinds[host.Image] != 1 || kinds[host.Network] != 1 {
+		t.Fatal("plan", p.Changes)
+	}
+	res, err := f.apply(tear, p)
+	if err != nil || res.Outcome != host.OutcomeSucceeded {
+		t.Fatal("teardown:", err, failureDetail(err), res)
+	}
+	if exec.Command(engineBinaryName(f.env), "inspect", web).Run() == nil {
+		t.Fatal("the container is still there")
+	}
+	if exec.Command(engineBinaryName(f.env), "image", "inspect", image).Run() == nil {
+		t.Fatal("the image is still there")
+	}
+	if got := resultOf(res, host.Image, image); got == nil || got.State != host.ResourceDone || got.ImageID == "" {
+		t.Fatal("image", got)
+	}
+	if got := resultOf(res, host.Network, f.stack); got == nil || got.State != host.ResourceKept {
+		t.Fatal("network", got)
+	}
+}

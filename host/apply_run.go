@@ -49,8 +49,8 @@ func (h *Host) apply(ctx context.Context, request ApplyRequest, events func(Even
 	switch {
 	case !requestIDPattern.MatchString(request.RequestID):
 		return Result{}, &Error{Reason: ReasonInvalidRequest, Detail: "RequestID is 32 lowercase hexadecimal characters"}
-	case r.Action != Up && r.Action != Stop && r.Action != Down:
-		return Result{}, &Error{Reason: ReasonUnsupported, Detail: "this version applies up, stop and down only"}
+	case r.Action != Up && !removes(r.Action):
+		return Result{}, &Error{Reason: ReasonUnsupported, Detail: "this version applies up, stop, down, rm and teardown only"}
 	case r.Stack == "" || request.Digest == "":
 		return Result{}, &Error{Reason: ReasonInvalidRequest, Detail: "Stack and Digest are required"}
 	}

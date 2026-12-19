@@ -4,6 +4,7 @@ import (
 	"cmp"
 	"context"
 	"errors"
+	"maps"
 	"slices"
 	"sort"
 	"strings"
@@ -21,29 +22,48 @@ type removing struct {
 	intent   *orchestrator.RemovalIntent // sorted: dependents first
 	states   map[string]string           // container ID to state
 	lives    map[string]*orchestrator.LiveConfig
-	jobs     []jobContainer // down of a whole stack
+	jobs     []jobContainer // of a whole stack
+	images   []imageRef     // teardown
+	volumes  []string       // teardown keeps them
 	order    *dag.RemovalOrder
 }
 
 // jobContainer is a container a job left, with the outcome it records.
-type jobContainer struct{ Name, ID string }
+type jobContainer struct {
+	Name, ID string
+	Running  bool
+}
+
+// imageRef is an image a teardown removes, as the engine has it now.
+type imageRef struct{ Name, ID string }
 
 // checkRemoval refuses fields that stop and down do not have.
 func checkRemoval(r Request) error {
 	refuse := func(why string) error { return &Error{Reason: ReasonInvalidRequest, Detail: why} }
 	switch {
-	case r.Action != Stop && r.Action != Down:
+	case !removes(r.Action):
 		return &Error{Reason: ReasonInternal}
 	case r.Stack == "":
 		return refuse("Stack is required")
+	case (r.Action == Remove || r.Action == Teardown) && r.Recipe == nil:
+		return refuse(string(r.Action) + " needs a recipe")
 	case len(r.Services) > 0 && r.Recipe == nil:
 		return refuse("Services need a recipe: without one only a whole stack is found")
-	case r.NoDeps || r.JobName != "" || r.RetryJob || r.Prune || r.ForceRecreate || r.AllowPrivileged || r.ForceImageRemoval || r.Pull != PullAsConfigured:
+	case r.Action == Teardown && len(r.Services) > 0:
+		return refuse("teardown takes the whole stack")
+	case r.ForceImageRemoval && r.Action != Teardown:
+		return refuse("ForceImageRemoval applies to teardown only")
+	case r.NoDeps || r.JobName != "" || r.RetryJob || r.Prune || r.ForceRecreate || r.AllowPrivileged || r.Pull != PullAsConfigured:
 		return refuse("a field does not apply to " + string(r.Action))
 	case r.Timeout != 0:
 		return refuse("Timeout does not apply to " + string(r.Action))
 	}
 	return nil
+}
+
+// removes says whether the action is one of those that take containers away.
+func removes(action Action) bool {
+	return action == Stop || action == Down || action == Remove || action == Teardown
 }
 
 // evaluateRemoval checks a stop or down and evaluates its recipe, if it has
@@ -125,28 +145,65 @@ func (h *Host) observeRemoval(ctx context.Context, ev *evaluated, engine orchest
 	}
 	orderRemoval(out.order, cfg, intent.Resources, lives)
 
-	verb := VerbStop
-	if request.Action == Down {
-		verb = VerbRemove
+	verb := VerbRemove
+	if request.Action == Stop {
+		verb = VerbStop
 	}
+	whole := len(request.Services) == 0
 	changes := []Change{}
 	for _, resource := range intent.Resources {
 		v := verb
-		if request.Action == Stop && stopped(liveState{State: out.states[resource.ID], Live: lives[resource.ID]}) {
+		switch {
+		case request.Action == Stop && stopped(liveState{State: out.states[resource.ID], Live: lives[resource.ID]}):
 			v = VerbNone
+		case request.Action == Remove && out.states[resource.ID] == "running":
+			// As dill rm does, a running container is left, and what it
+			// depends on stays with it.
+			v = VerbKeep
 		}
 		changes = append(changes, Change{Resource: Resource{Kind: Container, Name: resource.Name, Service: resource.Service}, Verb: v})
 	}
-	if request.Action == Down && len(request.Services) == 0 {
+	if request.Action != Stop && whole {
 		if out.jobs, err = jobContainers(ctx, engine, stack); err != nil {
 			return fail(err)
 		}
 		for _, job := range out.jobs {
-			changes = append(changes, Change{Resource: Resource{Kind: Container, Name: job.Name}, Verb: VerbRemove})
+			v := VerbRemove
+			if request.Action == Remove && job.Running {
+				v = VerbKeep
+			}
+			changes = append(changes, Change{Resource: Resource{Kind: Container, Name: job.Name}, Verb: v})
 		}
+	}
+	if (request.Action == Down || request.Action == Teardown) && whole {
 		// As dill down does, the network goes last. Both adapters keep a network
 		// they cannot remove by identity, and Apply reports that as kept.
 		changes = append(changes, Change{Resource: Resource{Kind: Network, Name: stack}, Verb: VerbRemove})
+	}
+	if request.Action == Teardown {
+		if out.volumes, err = engine.ListStackVolumes(ctx, stack); err != nil {
+			return fail(err)
+		}
+		slices.Sort(out.volumes)
+		for _, volume := range out.volumes {
+			changes = append(changes, Change{Resource: Resource{Kind: Volume, Name: volume}, Verb: VerbKeep})
+		}
+		seen := map[string]bool{}
+		for _, name := range slices.Sorted(maps.Keys(cfg.Services)) {
+			image := cfg.Services[name].Image
+			if image == "" || seen[image] {
+				continue
+			}
+			seen[image] = true
+			id, err := engine.LocalImageID(ctx, image)
+			if err != nil {
+				return fail(err)
+			}
+			if id != "" {
+				out.images = append(out.images, imageRef{Name: image, ID: id})
+				changes = append(changes, Change{Resource: Resource{Kind: Image, Name: image}, Verb: VerbRemove})
+			}
+		}
 	}
 	out.plan = Plan{Stack: stack, Action: request.Action, Changes: changes, Hooks: []Hook{}}
 	type reviewed struct {
@@ -162,7 +219,9 @@ func (h *Host) observeRemoval(ctx context.Context, ev *evaluated, engine orchest
 		Engine     string
 		Containers []reviewed
 		Jobs       []jobContainer
-	}{request, stack, engineID, items, out.jobs})
+		Volumes    []string
+		Images     []imageRef
+	}{request, stack, engineID, items, out.jobs, out.volumes, out.images})
 	if review == nil {
 		return nil, &Error{Reason: ReasonInternal}
 	}
@@ -245,7 +304,7 @@ func jobContainers(ctx context.Context, engine orchestrator.Engine, stack string
 		if state.Labels[orchestrator.JobStackLabel] != stack {
 			return nil, orchestrator.ErrOwnershipConflict
 		}
-		out = append(out, jobContainer{Name: name, ID: state.ID})
+		out = append(out, jobContainer{Name: name, ID: state.ID, Running: state.Running})
 	}
 	slices.SortFunc(out, func(a, b jobContainer) int { return strings.Compare(a.Name, b.Name) })
 	return out, nil

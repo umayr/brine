@@ -149,7 +149,19 @@
 // end the request as declined with [ReasonEngineUnavailable]: an engine that
 // accepts a connection and never answers does not hold the locks.
 //
-// # Stop and down
+// # Stop, down, rm and teardown
+//
+// [Remove] and [Teardown] are the same kind of request as [Stop] and [Down], and
+// everything below holds for them too, except where it says otherwise. Both
+// need a recipe. Remove takes away the containers that are not running, as dill
+// rm does: a running one is left, kept in the result, and keeps the containers
+// it depends on. It also removes the containers jobs left that are not running,
+// for a whole stack. Teardown does what Down does and also removes the images
+// of the recipe's services, each only if its tag still names the image that was
+// reviewed, and [Request.ForceImageRemoval] lets it remove one that other
+// containers use. It keeps the network, as Down does, and the stack's volumes,
+// which are listed as kept. It takes the whole stack, and runs no down hooks,
+// as dill teardown does not.
 //
 // [Stop] and [Down] stop, and for Down remove, the containers of a stack. Plan
 // lists each by the ID it read, and Apply acts on those IDs only: a container
