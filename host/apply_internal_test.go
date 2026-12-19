@@ -225,3 +225,30 @@ func TestApplyNoChangeAfterAFailedWrite(t *testing.T) {
 		t.Fatal(started, it.begun)
 	}
 }
+
+// The final record never says a step was interrupted when the process did not
+// end: every begun step is given its state when the request is settled.
+func TestSettleLeavesNoBegunStepUnsettled(t *testing.T) {
+	for _, outcome := range []Outcome{OutcomeFailed, OutcomeCancelled, OutcomeUnknown, OutcomeSucceeded} {
+		a := &applyRun{}
+		begun := &item{begun: true, res: ResourceResult{State: ResourceNotAttempted}}
+		idle := &item{res: ResourceResult{State: ResourceNotAttempted}}
+		a.items = []*item{begun, idle}
+		var err error
+		if outcome != OutcomeSucceeded {
+			err = errors.New("x")
+		}
+		a.settle(err, outcome, ReasonEngineError, "text")
+		if outcome != OutcomeSucceeded && idle.res.State != ResourceNotAttempted {
+			t.Fatal(outcome, "an unbegun step was settled")
+		}
+		if begun.res.State == ResourceNotAttempted {
+			t.Fatal(outcome, "a begun step stayed not attempted")
+		}
+		for _, rec := range a.records() {
+			if rec.Reason == string(ReasonInterrupted) {
+				t.Fatal(outcome, "the final record claims an interruption")
+			}
+		}
+	}
+}
