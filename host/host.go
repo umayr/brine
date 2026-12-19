@@ -58,7 +58,9 @@ type Host struct {
 // makes on the engine is the state marker, an empty volume named
 // dill-state-<hash> and labelled dill.state-marker, which names StateDir. While
 // it exists, the dill CLI takes the same stack lock as [Host.Apply], and refuses
-// to deploy when it cannot open StateDir. The caller must call [Host.Close].
+// to deploy when it cannot open StateDir, so open a Host only in a program that
+// deploys on this engine: a user who cannot open StateDir loses the CLI there.
+// The caller must call [Host.Close].
 //
 // An engine that cannot be reached or does not say which it is fails with
 // [ReasonEngineUnavailable]. That includes one that does not answer within 10
