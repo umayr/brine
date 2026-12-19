@@ -48,7 +48,9 @@ printf '%%s\n' "$1" >> %q
 case "$1" in
  status) exit 0;;
  rev-parse) echo synthetic-commit; exit 0;;
- pull) if [ -e %q ]; then printf '%%s\n' "$BRINE_SYNTHETIC_GIT_DIAGNOSTIC" >&2; exit 2; fi; exit 0;;
+ fetch) if [ -e %q ]; then printf '%%s\n' "$BRINE_SYNTHETIC_GIT_DIAGNOSTIC" >&2; exit 2; fi; exit 0;;
+ --literal-pathspecs) exit 0;;
+ merge) exit 0;;
 esac
 exit 9
 `, calls, fail)
@@ -87,7 +89,7 @@ exit 9
 		t.Fatal("diagnostic missing from durable meta.json")
 	}
 	b, err := os.ReadFile(calls)
-	if err != nil || !strings.Contains(string(b), "pull") {
+	if err != nil || !strings.Contains(string(b), "fetch") {
 		t.Fatal("diagnostic producer not exercised")
 	}
 	if err = os.Remove(fail); err != nil {
