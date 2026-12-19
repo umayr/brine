@@ -99,12 +99,6 @@ type Service struct {
 	Dir     Directory
 	Store   *Store
 	Secrets *secretfiles.Manager
-	// LocalDeployed, when set, says whether Brine deployed a stack on this
-	// machine before its own agent did: through the dill program, as recorded
-	// by the local attempt history or the webhook journal. It joins the
-	// records for LocalHost, so such a stack is not taken for one deployed
-	// outside Brine.
-	LocalDeployed func(stack string) (bool, error)
 	// Variables are read again at Apply, never stored.
 
 	mu    sync.Mutex
@@ -298,7 +292,12 @@ func (s *Service) Plan(ctx context.Context, in PlanInput) (*Record, error) {
 		if takeOver, err = s.takeOver(ctx, client, in, plan); err != nil {
 			return nil, err
 		}
-	} else if deployed, err := s.deployed(in.Stack, in.Host); err != nil {
+	} else if in.Host == LocalHost {
+		// A local stack is Brine's own: the dill program stops and takes it down
+		// without asking who deployed it, and the review still lists exactly the
+		// containers it acts on.
+		foreign = false
+	} else if deployed, err := s.Store.Deployed(in.Stack, in.Host); err != nil {
 		return nil, err
 	} else {
 		foreign = !deployed
@@ -464,28 +463,23 @@ func uploadError(stream agentapi.HostService_UploadProjectClient, sendErr error)
 	return sendErr
 }
 
-// deployed reports whether Brine has deployed the stack to the host: from its
-// records, and for LocalHost also from what the dill program did before.
-func (s *Service) deployed(stack, host string) (bool, error) {
-	if ok, err := s.Store.Deployed(stack, host); err != nil || ok {
-		return ok, err
-	}
-	if host != LocalHost || s.LocalDeployed == nil {
-		return false, nil
-	}
-	return s.LocalDeployed(stack)
-}
-
 // takeOver decides whether the host has this stack from outside Brine. A stack
 // is taken over only after an explicit review, and never when its containers
 // carry Dill's secret broker or secret-enabled labels.
+//
+// A local stack is Brine's own, as it was for the dill program, which never
+// asked who deployed it: it is never a take-over, but its containers are still
+// checked for those labels on every deploy.
 func (s *Service) takeOver(ctx context.Context, c agentapi.HostServiceClient, in PlanInput, plan *agentapi.DeployPlan) (bool, error) {
-	deployed, err := s.deployed(in.Stack, in.Host)
-	if err != nil {
-		return false, err
-	}
-	if deployed {
-		return false, nil
+	local := in.Host == LocalHost
+	if !local {
+		deployed, err := s.Store.Deployed(in.Stack, in.Host)
+		if err != nil {
+			return false, err
+		}
+		if deployed {
+			return false, nil
+		}
 	}
 	existing := false
 	for _, ch := range plan.GetChanges() {
@@ -510,7 +504,7 @@ func (s *Service) takeOver(ctx context.Context, c agentapi.HostServiceClient, in
 			}
 		}
 	}
-	return existing, nil
+	return existing && !local, nil
 }
 
 // Request rebuilds the request a record was reviewed with, adding the current

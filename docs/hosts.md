@@ -152,9 +152,11 @@ Local stacks are moving to it. When a build turns that on, a local stack's
 **Plan**, **Stop** and **Down** are reviewed and sent as a host stack's are, to
 the target **this machine**; **Start**, **Restart**, **Teardown** and **Delete**
 still run the `dill` program, against the same engine. Variables and secret files
-are the stack's local ones. A stack already on the engine that Brine has no
-record of deploying, through either path, is reviewed as a take-over first.
-Then the agent opens Dill's `host` package:
+are the stack's local ones. A local stack is Brine's own whoever started it, as
+it is for the `dill` program: there is no take-over review, and the API's up
+and down keep working without one. A stack whose containers carry Dill's
+secret-broker or secret-enabled labels is still refused. Then the agent opens
+Dill's `host` package:
 
 - Dill's state, Pkl's cache and the uploaded projects are kept in
   `local-agent` inside `--data-dir`, which Brine's

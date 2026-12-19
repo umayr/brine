@@ -1,6 +1,8 @@
 package web
 
 import (
+	"context"
+	"errors"
 	"net/url"
 	"strings"
 	"testing"
@@ -43,7 +45,7 @@ func TestLocalStackDeploysThroughBrinesOwnAgent(t *testing.T) {
 	r, dir := newLocalDeployRig(t)
 	w := r.post("/web/stacks/web/host/plan", nil)
 	review := w.Body.String()
-	if w.Code != 200 || !strings.Contains(review, "Apply to this machine") || strings.Contains(review, "Not deployed by Brine") || strings.Contains(review, "Not yet deployed") {
+	if w.Code != 200 || !strings.Contains(review, "Apply to this machine") || strings.Contains(review, "Not deployed by Brine") {
 		t.Fatalf("plan: %d %s", w.Code, review)
 	}
 	id := requestID(t, review)
@@ -112,27 +114,32 @@ func TestLocalStackWithoutLocalDeploysIsUnchanged(t *testing.T) {
 	}
 }
 
-// A local stack already on the engine, which Brine has no record of deploying,
-// is reviewed as a take-over that says what Brine knows: its earlier local
-// path may have deployed it. One the dill program deployed is not.
-func TestLocalTakeOverSaysWhatBrineKnows(t *testing.T) {
+// A local stack already on the engine, deployed by the dill program with no
+// attempt history, is Brine's own: its first plan through the agent is not a
+// take-over, and the automation the API's up and down use runs both without a
+// person, as the dill program did.
+func TestExistingLocalStackDeploysAndGoesDownWithoutHistory(t *testing.T) {
 	r, _ := newLocalDeployRig(t)
 	r.host.verb = "recreate"
+	r.host.actions = []string{"up", "stop", "down"}
+	r.host.existing = []*agentapi.Container{{Stack: "web"}}
+	r.host.status = &agentapi.RecordAnswer{Answer: &agentapi.RecordAnswer_Result{Result: &agentapi.DeployResult{Outcome: "succeeded"}}}
 	w := r.post("/web/stacks/web/host/plan", nil)
-	body := w.Body.String()
-	if !strings.Contains(body, "Not yet deployed by Brine's agent") || !strings.Contains(body, "earlier local path") || !strings.Contains(body, `name="take_over"`) || strings.Contains(body, "Not deployed by Brine<") {
+	if body := w.Body.String(); strings.Contains(body, `name="take_over"`) || strings.Contains(body, "Not deployed by Brine") {
 		t.Fatalf("plan: %s", body)
 	}
-	r.svc.LocalDeployed = func(stack string) (bool, error) { return stack == "web", nil }
-	w = r.post("/web/stacks/web/host/plan", nil)
-	if body = w.Body.String(); strings.Contains(body, `name="take_over"`) || strings.Contains(body, "Not yet deployed") {
-		t.Fatalf("plan of a stack the dill program deployed: %s", body)
+	for _, action := range []string{hostdeploy.ActionUp, hostdeploy.ActionDown} {
+		out, err := r.handler.AutomateHostDeploy(context.Background(), "web", "token", action, true, nil)
+		if err != nil || out.Record == nil || out.Record.TakeOver || out.Record.NotDeployedByBrine {
+			t.Fatalf("%s: %+v %v", action, out.Record, err)
+		}
 	}
-	// A down of a stack with no record says the same, and asks nothing.
-	r.svc.LocalDeployed = nil
-	r.host.actions = []string{"up", "stop", "down"}
-	w = r.post("/web/stacks/web/host/plan", url.Values{"action": {"down"}})
-	if body = w.Body.String(); !strings.Contains(body, "Not yet deployed by Brine's agent") || strings.Contains(body, `name="take_over"`) {
-		t.Fatalf("down: %s", body)
+	if r.host.applies != 2 {
+		t.Fatalf("applies: %d", r.host.applies)
+	}
+	// The broker and secret labels are still refused on a local stack.
+	r.host.existing = []*agentapi.Container{{Stack: "web", Labels: map[string]string{"dill.broker-handle": "x"}}}
+	if _, err := r.handler.AutomateHostDeploy(context.Background(), "web", "token", hostdeploy.ActionUp, true, nil); !errors.Is(err, hostdeploy.ErrTakeOverLabel) {
+		t.Fatalf("broker label: %v", err)
 	}
 }

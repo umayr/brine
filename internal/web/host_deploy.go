@@ -148,8 +148,6 @@ type hostReviewData struct {
 	// Nothing is a plan that would change nothing on the host: no change, no
 	// hook and no take-over. It offers no apply.
 	Nothing bool
-	// Local is a review for Brine's own agent on this machine.
-	Local bool
 }
 
 type hostResourceRow struct {
@@ -205,7 +203,7 @@ func reviewView(h *Handler, rec *hostdeploy.Record, csrf string) (*hostReviewDat
 	}
 	d := &hostReviewData{Stack: rec.Stack, HostName: h.hostName(rec.Host), RequestID: rec.RequestID, Engine: rec.EngineID,
 		Source: rec.Source, Revision: rec.Revision, Digest: rec.ArchiveDigest, TakeOver: rec.TakeOver, CSRF: csrf,
-		Action: actionLabel(rec.ActionName()), Fallback: fallbackText(rec.Fallback), Removal: rec.ActionName() != hostdeploy.ActionUp, Foreign: rec.NotDeployedByBrine, Local: rec.Host == hostdeploy.LocalHost}
+		Action: actionLabel(rec.ActionName()), Fallback: fallbackText(rec.Fallback), Removal: rec.ActionName() != hostdeploy.ActionUp, Foreign: rec.NotDeployedByBrine}
 	for _, c := range plan.GetChanges() {
 		if c.GetVerb() == "none" {
 			d.Quiet++

@@ -10,37 +10,33 @@ import (
 	"github.com/umayr/brine/internal/store"
 )
 
-// Brine's own agent asks LocalDeployed whether the dill program deployed the
-// stack before, so such a stack is not reviewed as a take-over. A paired host
-// never asks it, and an error from it is a refusal, not a take-over.
-func TestLocalDeployedDecidesALocalTakeOver(t *testing.T) {
+// A local stack is Brine's own, as it was for the dill program: an existing
+// one is never a take-over and never "not deployed by Brine", with or without
+// records, while a paired host keeps both. Broker and secret labels are refused
+// on a local stack on every deploy.
+func TestLocalStackIsBrinesOwn(t *testing.T) {
 	f := newFake()
 	f.plan.GetPlan().Changes = []*agentapi.PlannedChange{{Verb: "recreate"}}
 	s, in := setup(t, f)
 	in.Host = LocalHost
 	rec, err := s.Plan(context.Background(), in)
-	if err != nil || !rec.TakeOver {
-		t.Fatalf("no record and no hook: %+v %v", rec, err)
+	if err != nil || rec.TakeOver || rec.NotDeployedByBrine {
+		t.Fatalf("local up: %+v %v", rec, err)
 	}
 	if err := s.Store.Delete(rec); err != nil {
 		t.Fatal(err)
 	}
-	asked := 0
-	s.LocalDeployed = func(stack string) (bool, error) { asked++; return stack == "web", nil }
-	if rec, err = s.Plan(context.Background(), in); err != nil || rec.TakeOver || asked == 0 {
-		t.Fatalf("deployed by the dill program: %+v %v asked=%d", rec, err, asked)
+	in.Host = "h1"
+	if rec, err = s.Plan(context.Background(), in); err != nil || !rec.TakeOver {
+		t.Fatalf("paired up: %+v %v", rec, err)
 	}
 	if err := s.Store.Delete(rec); err != nil {
 		t.Fatal(err)
 	}
-	s.LocalDeployed = func(string) (bool, error) { return false, errors.New("unreadable") }
-	if _, err := s.Plan(context.Background(), in); err == nil {
-		t.Fatal("planned although whether the stack was deployed could not be read")
-	}
-	in.Host, asked = "h1", 0
-	s.LocalDeployed = func(string) (bool, error) { asked++; return true, nil }
-	if rec, err = s.Plan(context.Background(), in); err != nil || !rec.TakeOver || asked != 0 {
-		t.Fatalf("a paired host asked the local hook: %+v %v asked=%d", rec, err, asked)
+	in.Host = LocalHost
+	f.containers = []*agentapi.Container{{Stack: "web", Labels: map[string]string{"dill.secret-enabled": "true"}}}
+	if _, err := s.Plan(context.Background(), in); !errors.Is(err, ErrTakeOverLabel) {
+		t.Fatalf("local stack with a secret label: %v", err)
 	}
 }
 

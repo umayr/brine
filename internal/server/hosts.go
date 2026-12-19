@@ -1,9 +1,7 @@
 package server
 
 import (
-	"context"
 	"path/filepath"
-	"time"
 
 	"github.com/umayr/brine/internal/agentapi"
 	"github.com/umayr/brine/internal/hostdeploy"
@@ -27,9 +25,7 @@ func (s *Server) EnableHosts(dir hosts.Directory, pairing hosts.Pairing) {
 // startup-only, before the server runs, and works with or without paired hosts.
 func (s *Server) EnableLocalAgent(client agentapi.HostServiceClient) {
 	s.deployDirectory().local = client
-	svc := s.hostDeploys()
-	svc.LocalDeployed = s.runnerDeployed
-	s.web.EnableHostDeploys(svc)
+	s.web.EnableHostDeploys(s.hostDeploys())
 	s.web.EnableLocalDeploys()
 	s.mount.SetHostStacks(hostStacks{s})
 	s.mount.EnableLocalDeploys()
@@ -70,39 +66,4 @@ func (d *deployDirectory) Client(id string) (agentapi.HostServiceClient, error) 
 		return nil, hosts.ErrNotConnected
 	}
 	return d.paired.Client(id)
-}
-
-// runnerDeployed says whether the dill program deployed the stack on this
-// machine before Brine's own agent did: a deploy in the local attempt history
-// that may have changed something, or a webhook or schedule deploy that ran
-// here. A record that cannot be read counts as none, which only means the first
-// deploy through the agent is reviewed as a take-over.
-func (s *Server) runnerDeployed(name string) (bool, error) {
-	st, err := s.store.Get(name)
-	if err != nil {
-		return false, nil
-	}
-	if attempts := s.web.LocalAttempts(); attempts != nil {
-		if records, err := attempts.List(name, st.CreatedAt); err == nil {
-			for _, r := range records {
-				if r.Input.Action == "deploy" && (r.Operation == nil || r.Operation.Effects != "none") {
-					return true, nil
-				}
-			}
-		}
-	}
-	if s.webhooks != nil {
-		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
-		defer cancel()
-		stackID, target := webhookStackID(st), (&webhookDispatcher{s: s}).localTargetID()
-		if requests, err := s.webhooks.Requests(ctx, ""); err == nil && stackID != "" && target != "" {
-			for _, r := range requests {
-				b := r.Binding
-				if b.StackID == stackID && b.TargetID == target && b.Action == "deploy" && (r.Outcome == "success" || r.Outcome == "unknown") {
-					return true, nil
-				}
-			}
-		}
-	}
-	return false, nil
 }
