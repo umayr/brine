@@ -43,6 +43,10 @@ func (s *Service) Automate(ctx context.Context, in PlanInput, before func() erro
 			out.Record = pr
 			return out, &FallbackError{Fallback: pr.Fallback}
 		}
+		if a == ActionDown && pr.NotDeployedByBrine {
+			out.Record = pr
+			return out, ErrNotDeployedByBrine
+		}
 	}
 	rec, err := s.Plan(ctx, in)
 	if err != nil {
@@ -58,6 +62,10 @@ func (s *Service) Automate(ctx context.Context, in PlanInput, before func() erro
 	if rec.Fallback != "" {
 		_ = s.Discard(in.Stack, rec.RequestID)
 		return out, &FallbackError{Fallback: rec.Fallback}
+	}
+	if rec.ActionName() == ActionDown && rec.NotDeployedByBrine {
+		_ = s.Discard(in.Stack, rec.RequestID)
+		return out, ErrNotDeployedByBrine
 	}
 	if before != nil {
 		if err := before(); err != nil {

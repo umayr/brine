@@ -216,6 +216,8 @@ func hostRefusalReason(w *web.Handler, err error) string {
 			return "project_does_not_evaluate"
 		}
 		return "source_unavailable"
+	case errors.Is(err, hostdeploy.ErrNotDeployedByBrine):
+		return "not_deployed_by_brine"
 	case errors.Is(err, hostdeploy.ErrNeedsTakeOver):
 		return "take_over_needs_review"
 	case errors.Is(err, hostdeploy.ErrBroker), errors.Is(err, hostdeploy.ErrTakeOverLabel):

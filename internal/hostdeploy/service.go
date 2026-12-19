@@ -33,9 +33,13 @@ var (
 	ErrNotDeployable = errors.New("this host cannot deploy right now")
 	ErrEngineChanged = errors.New("the host's engine is not the one that was reviewed")
 	ErrVariables     = errors.New("the variables changed since the review")
-	ErrNeedsTakeOver = errors.New("this stack was not deployed by Brine; confirm taking it over")
-	ErrTakeOverLabel = errors.New("the running containers use Dill's secret broker or secret-enabled labels; taking them over is not supported")
-	ErrNotReviewed   = errors.New("the request was already sent or no longer exists")
+	// ErrNotDeployedByBrine refuses an unattended down of a stack Brine never
+	// deployed to the host: a stack's name can match containers someone brought up
+	// by hand, and down removes them, so a person reads the review first.
+	ErrNotDeployedByBrine = errors.New("this stack was not deployed by Brine; a down of it needs a person to review it")
+	ErrNeedsTakeOver      = errors.New("this stack was not deployed by Brine; confirm taking it over")
+	ErrTakeOverLabel      = errors.New("the running containers use Dill's secret broker or secret-enabled labels; taking them over is not supported")
+	ErrNotReviewed        = errors.New("the request was already sent or no longer exists")
 	// ErrActionUnavailable means the host does not list the action, so Brine does not offer it.
 	ErrActionUnavailable = errors.New("this host does not offer that action")
 )

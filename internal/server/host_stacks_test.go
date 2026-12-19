@@ -47,3 +47,25 @@ func TestAPILifecycleOfAHostStackRunsThroughTheHost(t *testing.T) {
 		t.Fatalf("missing stack: %+v applies=%d", out, host.applies)
 	}
 }
+
+// An API down of a stack Brine never deployed to the host is refused, and a
+// stop of it is not: a down removes whatever carries the stack's name.
+func TestAPIDownOfAStackBrineDidNotDeployIsRefused(t *testing.T) {
+	s, _, host, _ := hostAutomationRig(t)
+	host.actions = []string{"up", "stop", "down"}
+	hs := hostStacks{s}
+	r := httptest.NewRequest("POST", "/api/stacks/example/down", nil)
+	if out := hs.Run(r, "example", "owner", "down"); out.Refused != "not_deployed_by_brine" || host.applies != 0 {
+		t.Fatalf("down: %+v applies=%d", out, host.applies)
+	}
+	if out := hs.Run(r, "example", "owner", "stop"); out.Refused != "" || out.Outcome != "success" || host.applies != 1 {
+		t.Fatalf("stop: %+v applies=%d", out, host.applies)
+	}
+	// Once Brine has deployed it, down is allowed.
+	if out := hs.Run(r, "example", "owner", "up"); out.Refused != "" || out.Outcome != "success" {
+		t.Fatalf("up: %+v", out)
+	}
+	if out := hs.Run(r, "example", "owner", "down"); out.Refused != "" || out.Outcome != "success" {
+		t.Fatalf("down after up: %+v", out)
+	}
+}
