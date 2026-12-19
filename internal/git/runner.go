@@ -81,7 +81,7 @@ func (r *Runner) pull(ctx context.Context, repoDir string, source []string) (cha
 	if observer != nil {
 		defer func() { observer.Finished(changed, resultErr) }()
 	}
-	dirty, err := r.HasChanges(ctx, repoDir)
+	dirty, err := r.hasTrackedChanges(ctx, repoDir)
 	if err != nil {
 		return false, fmt.Errorf("check working tree: %w", err)
 	}
@@ -123,6 +123,18 @@ func (r *Runner) Push(ctx context.Context, repoDir, message string, w io.Writer)
 // HasChanges returns true if the working tree has uncommitted changes.
 func (r *Runner) HasChanges(ctx context.Context, repoDir string) (bool, error) {
 	out, err := r.output(ctx, repoDir, "status", "--porcelain")
+	if err != nil {
+		return false, err
+	}
+	return strings.TrimSpace(out) != "", nil
+}
+
+// hasTrackedChanges reports staged or unstaged changes to tracked files.
+// Untracked files, such as data a container writes to a relative bind mount in
+// the stack's folder, do not block a pull: `pull --ff-only` still refuses an
+// incoming file that would overwrite one, so nothing is lost.
+func (r *Runner) hasTrackedChanges(ctx context.Context, repoDir string) (bool, error) {
+	out, err := r.output(ctx, repoDir, "status", "--porcelain", "--untracked-files=no")
 	if err != nil {
 		return false, err
 	}

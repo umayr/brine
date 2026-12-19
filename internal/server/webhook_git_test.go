@@ -84,7 +84,9 @@ func TestWebhookGitSyncUsesExistingFastForwardAndStatus(t *testing.T) {
 	if !changedSeen || !unchangedSeen {
 		t.Fatal("reported changed/unchanged values lost")
 	}
-	if e = os.WriteFile(filepath.Join(repo, "uncommitted.txt"), []byte("synthetic dirty source"), 0600); e != nil {
+	// An uncommitted edit to a tracked file blocks the sync; an untracked file,
+	// such as bind-mount data, would not.
+	if e = os.WriteFile(filepath.Join(repo, "compose.pkl"), []byte("// synthetic dirty source\n"), 0600); e != nil {
 		t.Fatal(e)
 	}
 	dirtyResult := d.Execute(context.Background(), webhooks.Trigger{StackID: webhookStackID(stack), TargetID: d.localTargetID(), Action: "git-sync"}, webhooks.IncomingRequest{ID: "req_git_dirty"})
