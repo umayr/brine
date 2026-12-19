@@ -74,6 +74,9 @@ type JoinRequest struct {
 	Access agentapi.Access
 	// Engine is the container engine on that host.
 	Engine agentapi.EngineKind
+	// Rootless runs the agent on the Podman of the user who runs the command,
+	// with its folder in that user's home. Podman only.
+	Rootless bool
 	// BrineURL is the address the host will use to reach Brine, such as the
 	// one the owner's browser is using.
 	BrineURL string

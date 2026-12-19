@@ -155,6 +155,10 @@ message EngineInfo {
   // root and rootless uid>"), so Brine and Dill agree on which engine this is.
   // When the agent cannot work out an id, engine is unset.
   string id = 3;
+  // rootless is whether the engine runs as an ordinary user, as the engine
+  // reports it ("name=rootless" in its security options). Brine uses it to
+  // pair the host again the same way.
+  bool rootless = 4;
 }
 
 message ListContainersRequest {}

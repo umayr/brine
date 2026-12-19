@@ -127,7 +127,7 @@ func (s *Service) Describe(ctx context.Context, _ *agentapi.DescribeRequest) (*a
 		out.Host.MemoryTotalBytes = proto.Uint64(uint64(details.MemoryTotal))
 	}
 	if id, err := s.engineID(ctx, details); err == nil && id != "" {
-		out.Engine = &agentapi.EngineInfo{Kind: s.Kind, Version: details.Version, Id: id}
+		out.Engine = &agentapi.EngineInfo{Kind: s.Kind, Version: details.Version, Id: id, Rootless: details.Rootless}
 	}
 	s.describeDeploy(ctx, out)
 	return out, nil

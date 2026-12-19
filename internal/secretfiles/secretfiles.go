@@ -54,11 +54,10 @@ var (
 type Error struct{ Name, Reason string }
 
 func (e *Error) Error() string {
-	subject := ""
-	if e.Name != "" {
-		subject = e.Name + " "
+	if e.Name == "" {
+		return "Secrets unavailable: " + e.Reason + ". No operation was started."
 	}
-	return "Secrets unavailable: " + subject + "(" + e.Reason + "). No operation was started."
+	return "Secrets unavailable: " + e.Name + " (" + e.Reason + "). No operation was started."
 }
 
 const (

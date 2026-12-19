@@ -245,6 +245,9 @@ func buildHostView(host hosts.Host) hostView {
 		}
 		if d.GetEngine().GetKind() == agentapi.EngineKind_ENGINE_KIND_PODMAN {
 			v.EditEngine = "podman"
+			if d.GetEngine().GetRootless() {
+				v.EditEngine = "podman-rootless"
+			}
 		}
 		v.AgentVersion, v.DillVersion = known(d.GetAgentVersion()), known(d.GetDillVersion())
 		info := d.GetHost()
@@ -263,6 +266,9 @@ func buildHostView(host hosts.Host) hostView {
 			v.Engine = engineName(e.GetKind())
 			if e.GetVersion() != "" {
 				v.Engine += " " + e.GetVersion()
+			}
+			if e.GetRootless() {
+				v.Engine += ", rootless"
 			}
 		} else {
 			v.EngineDown = true
@@ -382,6 +388,8 @@ func (h *Handler) hostsJoin(w http.ResponseWriter, r *http.Request) {
 		req.Engine = agentapi.EngineKind_ENGINE_KIND_DOCKER
 	case "podman":
 		req.Engine = agentapi.EngineKind_ENGINE_KIND_PODMAN
+	case "podman-rootless":
+		req.Engine, req.Rootless = agentapi.EngineKind_ENGINE_KIND_PODMAN, true
 	default:
 		writeHostJSON(w, http.StatusBadRequest, map[string]any{"error": "Choose Docker or Podman."})
 		return

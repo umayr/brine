@@ -3,6 +3,7 @@ package engine
 import (
 	"context"
 	"errors"
+	"slices"
 	"sort"
 	"strings"
 )
@@ -19,6 +20,9 @@ type HostDetails struct {
 	MemoryTotal int64
 	// DataRoot is the engine's data folder, on the engine host's filesystem.
 	DataRoot string
+	// Rootless is whether the engine runs as an ordinary user. Docker and
+	// Podman both report it as "name=rootless" in their security options.
+	Rootless bool
 }
 
 // ReadHostDetails asks the engine about itself. Podman's ID here is random on
@@ -36,6 +40,7 @@ func (e *DockerEngine) ReadHostDetails(ctx context.Context) (HostDetails, error)
 		ID: info.ID, Version: version.Version,
 		Hostname: info.Name, OperatingSystem: info.OperatingSystem, Architecture: info.Architecture, OSVersion: info.OSVersion,
 		CPUCount: info.NCPU, MemoryTotal: info.MemTotal, DataRoot: info.DockerRootDir,
+		Rootless: slices.Contains(info.SecurityOptions, "name=rootless"),
 	}
 	return details, nil
 }
