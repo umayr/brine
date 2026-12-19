@@ -363,13 +363,12 @@ func (h *Handler) hostMessage(err error) hostNoticeData {
 	case errors.Is(err, hostdeploy.ErrEngineChanged), errors.Is(err, hostdeploy.ErrVariables), errors.Is(err, hostdeploy.ErrNeedsTakeOver),
 		errors.Is(err, hostdeploy.ErrTakeOverLabel), errors.Is(err, hostdeploy.ErrNotReviewed), errors.Is(err, hostdeploy.ErrBroker),
 		errors.Is(err, hostdeploy.ErrConfirmStack):
-		n.Text = err.Error() + ". Nothing was sent."
+		// Brine's own errors, lowercase as errors are; the page shows a sentence.
+		n.Text = sentence(err.Error()) + ". Nothing was sent."
 	default:
 		n.Title, n.Tone = "Unavailable", "err"
 		n.Text = "The call to the host failed: " + safeError(err) + ". Nothing is known about it from here."
 	}
-	// Errors are lowercase; the page shows a sentence.
-	n.Text = sentence(n.Text)
 	return n
 }
 
