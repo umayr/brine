@@ -1,6 +1,7 @@
 package host
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"slices"
@@ -116,7 +117,7 @@ func (h *Host) observeRemoval(ctx context.Context, ev *evaluated, engine orchest
 		}
 		lives[resource.ID], out.states[resource.ID] = live, status.State
 		if request.Action == Down && (intent.DownHookDigests[resource.ID] != "" || downHooks(cfg, resource.Service)) {
-			return nil, &Error{Reason: ReasonUnsupported, Detail: "this version does not run down hooks"}
+			return nil, &Error{Reason: ReasonUnsupported, Detail: "service " + cmp.Or(resource.Service, resource.Name) + " has down hooks, and this version does not run them"}
 		}
 	}
 	if out.order, err = dag.NewRemovalOrder(cfg, stack); err != nil {
@@ -144,6 +145,9 @@ func (h *Host) observeRemoval(ctx context.Context, ev *evaluated, engine orchest
 		for _, job := range out.jobs {
 			changes = append(changes, Change{Resource: Resource{Kind: Container, Name: job.Name}, Verb: VerbRemove})
 		}
+		// As dill down does, the network goes last. Both adapters keep a network
+		// they cannot remove by identity, and Apply reports that as kept.
+		changes = append(changes, Change{Resource: Resource{Kind: Network, Name: stack}, Verb: VerbRemove})
 	}
 	out.plan = Plan{Stack: stack, Action: request.Action, Changes: changes, Hooks: []Hook{}}
 	type reviewed struct {

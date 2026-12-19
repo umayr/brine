@@ -5,6 +5,7 @@ package integration
 import (
 	"net/http"
 	"os/exec"
+	"strings"
 	"testing"
 
 	"github.com/umayr/dill/host"
@@ -63,7 +64,7 @@ func TestHostApplyStopDown(t *testing.T) {
 	// Down without a recipe finds the stack by its labels.
 	down := f.removal(host.Down, false)
 	p = f.plan(down)
-	if len(p.Changes) != 2 || p.Changes[0].Verb != host.VerbRemove {
+	if len(p.Changes) != 3 || p.Changes[0].Verb != host.VerbRemove {
 		t.Fatal("plan", p)
 	}
 	res, err = f.apply(down, p)
@@ -71,6 +72,9 @@ func TestHostApplyStopDown(t *testing.T) {
 		t.Fatal("down:", err, failureDetail(err), res)
 	}
 	for _, item := range res.Resources {
+		if item.Resource.Kind == host.Network {
+			continue
+		}
 		if item.State != host.ResourceDone || item.ContainerID != "" {
 			t.Fatal("item", item)
 		}
@@ -80,9 +84,62 @@ func TestHostApplyStopDown(t *testing.T) {
 			t.Fatal("not removed", id)
 		}
 	}
-	// Nothing is left to do.
-	if p = f.plan(down); len(p.Changes) != 0 {
+	// The network is asked for last. The engines keep it, and that is kept.
+	network := resultOf(res, host.Network, f.stack)
+	if network == nil || network.State != host.ResourceKept || !strings.Contains(network.Detail, "retained") {
+		t.Fatal("network", network, res.Resources)
+	}
+	if res.Resources[len(res.Resources)-1].Resource.Kind != host.Network {
+		t.Fatal("the network is not last", res.Resources)
+	}
+	// Nothing but the network is left to ask for.
+	if p = f.plan(down); len(p.Changes) != 1 || p.Changes[0].Resource.Kind != host.Network {
 		t.Fatal("changes after down", p.Changes)
+	}
+}
+
+// Down without a recipe also removes the container a job left.
+func TestHostApplyDownJobs(t *testing.T) {
+	f := newApplyFixture(t)
+	jobs := `jobs { ["seed"] { image = "` + applyImage + `"; command = List("true") } }`
+	f.recipeWith(jobs, map[string]string{"web": sleeper(`hooks { afterUp { new { job = "seed" } } }`)})
+	f.up(t)
+	down := f.removal(host.Down, false)
+	p := f.plan(down)
+	res, err := f.apply(down, p)
+	if err != nil || res.Outcome != host.OutcomeSucceeded {
+		t.Fatal("down:", err, failureDetail(err), res)
+	}
+	removed := 0
+	for _, item := range res.Resources {
+		if strings.HasPrefix(item.Resource.Name, "dill-job-") && item.State == host.ResourceDone {
+			removed++
+		}
+	}
+	if removed != 1 {
+		t.Fatal("job container", res.Resources)
+	}
+	if again := f.plan(down); len(again.Changes) != 1 {
+		t.Fatal("left", again.Changes)
+	}
+}
+
+// Stop of selected services leaves the others running.
+func TestHostApplyStopServices(t *testing.T) {
+	f := newApplyFixture(t)
+	f.recipe(map[string]string{"web": sleeper(""), "db": sleeper("")})
+	up := f.up(t)
+	stop := f.removal(host.Stop, true)
+	stop.Services = []string{"web"}
+	res, err := f.apply(stop, f.plan(stop))
+	if err != nil || res.Outcome != host.OutcomeSucceeded || len(res.Resources) != 1 {
+		t.Fatal("stop:", err, failureDetail(err), res)
+	}
+	if state := containerState(t, f.env, serviceResult(up, "web").ContainerID); state == "running" {
+		t.Fatal("web is running")
+	}
+	if state := containerState(t, f.env, serviceResult(up, "db").ContainerID); state != "running" {
+		t.Fatal("db is", state)
 	}
 }
 
@@ -102,7 +159,7 @@ func TestHostApplyDownNetworkOwner(t *testing.T) {
 	events.mu.Lock()
 	defer events.mu.Unlock()
 	for _, e := range events.events {
-		if e.Kind == host.EventResourceFinished {
+		if e.Kind == host.EventResourceFinished && e.Resource.Kind == host.Container {
 			order = append(order, e.Resource.Service)
 		}
 	}
@@ -145,6 +202,9 @@ func TestHostApplyStopNoAnswer(t *testing.T) {
 	}
 	unknown, untouched := 0, 0
 	for _, item := range res.Resources {
+		if item.Resource.Kind != host.Container {
+			continue
+		}
 		switch item.State {
 		case host.ResourceUnknown:
 			unknown++

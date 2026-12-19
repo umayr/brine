@@ -154,12 +154,14 @@
 // keeps the ones it depends on. After a step the engine did not answer, nothing
 // else is changed and the outcome is unknown.
 //
-// Down of a whole stack also removes the job containers and with them the
-// outcomes they record. It does not remove networks, volumes or images: the
-// engines' adapters retain a network, as dill down reports. A stack whose
-// containers declare down hooks is declined with [ReasonUnsupported]: this
-// version runs none. They take the stack's lock and the qualified journal's,
-// but not the secrets lock, which they have no use for.
+// Down of a whole stack also removes the job containers, and with them the
+// outcomes they record, and then asks for the stack's network, as dill down
+// does. Both engines' adapters keep a network they cannot remove by identity,
+// and that is reported as kept, not failed. Volumes and images are never
+// removed. A stack whose containers declare down hooks is declined with
+// [ReasonUnsupported], naming the service: this version runs none. Stop and
+// down take the stack's lock and the qualified journal's, but not the secrets
+// lock, which they have no use for.
 //
 // # Panics
 //

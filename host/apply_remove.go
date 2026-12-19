@@ -3,6 +3,7 @@ package host
 import (
 	"context"
 	"errors"
+	"strings"
 	"time"
 
 	"github.com/umayr/dill/internal/orchestrator"
@@ -107,7 +108,9 @@ func (a *applyRun) buildRemoval() {
 		it := &item{res: ResourceResult{Resource: change.Resource, Verb: change.Verb, State: ResourceNotAttempted, ContainerID: ids[change.Resource.Name]}}
 		a.items = append(a.items, it)
 		a.byKey[key(change.Resource.Kind, change.Resource.Name)] = it
-		a.known[it.res.ContainerID] = change.Resource.Name
+		if it.res.ContainerID != "" {
+			a.known[it.res.ContainerID] = change.Resource.Name
+		}
 		if change.Verb == VerbNone {
 			it.res.State = ResourceDone
 		}
@@ -139,7 +142,7 @@ func (a *applyRun) remove(ctx context.Context) error {
 			order.KeepPrerequisites(resource.Service)
 			errs = append(errs, err)
 		}
-		if a.halted() {
+		if a.halted() || ctx.Err() != nil {
 			return errors.Join(errs...)
 		}
 	}
@@ -154,11 +157,47 @@ func (a *applyRun) remove(ctx context.Context) error {
 		if err != nil {
 			errs = append(errs, err)
 		}
-		if a.halted() {
-			break
+		if a.halted() || ctx.Err() != nil {
+			return errors.Join(errs...)
 		}
 	}
+	if err := a.dropNetwork(ctx); err != nil {
+		errs = append(errs, err)
+	}
 	return errors.Join(errs...)
+}
+
+// dropNetwork removes the stack's network after its containers, as dill down
+// does. An engine that keeps it says so, and that is kept, not failed.
+func (a *applyRun) dropNetwork(ctx context.Context) error {
+	var it *item
+	a.with(func() { it = a.byKey[key(Network, a.stack)] })
+	if it == nil {
+		return nil
+	}
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+	a.with(func() { a.begin(it) })
+	c, cancel := detached(ctx, changeDeadline)
+	defer cancel()
+	err := a.engine.RemoveNetwork(c, a.stack)
+	a.with(func() {
+		switch {
+		case err == nil:
+			a.done(it)
+		case answered(err) && strings.Contains(err.Error(), "retained"):
+			it.res.State, it.res.Detail = ResourceKept, a.text(err)
+			a.out.emit(EventResourceFinished, a.resource(it), it.res.Verb, "", it.res.Detail)
+			a.save()
+			err = nil
+		case answered(err):
+			a.fail(it, ReasonEngineError, err)
+		default:
+			a.unsure(it, ReasonEngineUnavailable, err)
+		}
+	})
+	return err
 }
 
 // take stops a container by ID and, if remove, removes it. check says whether
