@@ -1,0 +1,161 @@
+package web
+
+import (
+	"context"
+	"errors"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"testing"
+
+	gitpkg "github.com/umayr/brine/internal/git"
+	"github.com/umayr/brine/internal/hostdeploy"
+	"github.com/umayr/brine/internal/store"
+)
+
+// gitAutoDeployStack makes the Git stack "g", with auto-deploy on, as a clone of
+// a local bare origin, and returns a function that pushes a new commit to it.
+func gitAutoDeployStack(t *testing.T, r *deployRig) (push func(body string)) {
+	t.Helper()
+	t.Setenv("GIT_CONFIG_NOSYSTEM", "1")
+	t.Setenv("GIT_CONFIG_GLOBAL", os.DevNull)
+	r.handler.git = gitpkg.New()
+	git := func(dir string, args ...string) {
+		t.Helper()
+		c := exec.Command("git", append([]string{"-c", "user.email=t@example.invalid", "-c", "user.name=t", "-c", "init.defaultBranch=main"}, args...)...)
+		c.Dir = dir
+		if out, err := c.CombinedOutput(); err != nil {
+			t.Fatalf("git %v: %v %s", args, err, out)
+		}
+	}
+	base := t.TempDir()
+	origin, seed := filepath.Join(base, "origin.git"), filepath.Join(base, "seed")
+	git(base, "init", "-q", "--bare", origin)
+	git(base, "clone", "-q", origin, seed)
+	push = func(body string) {
+		t.Helper()
+		if err := os.WriteFile(filepath.Join(seed, "compose.pkl"), []byte(body), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		git(seed, "add", ".")
+		git(seed, "commit", "-q", "-m", body)
+		git(seed, "push", "-q", "origin", "HEAD:main")
+	}
+	push("amends \"dill.pkl\"\n")
+	repo, err := r.store.RepoDir("g")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err = os.MkdirAll(filepath.Dir(repo), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	git(base, "clone", "-q", "--branch", "main", origin, repo)
+	if _, err = r.store.CreateFromGit("g", &store.GitSource{URL: origin, Branch: "main", AutoDeploy: true}, "compose.pkl"); err != nil {
+		t.Fatal(err)
+	}
+	return push
+}
+
+func shortRef(t *testing.T, r *deployRig) string {
+	t.Helper()
+	repo, _ := r.store.RepoDir("g")
+	ref, err := r.handler.git.ShortRef(context.Background(), repo)
+	if err != nil || ref == "" {
+		t.Fatalf("short ref: %q %v", ref, err)
+	}
+	return ref
+}
+
+// A local Git stack with auto-deploy on is pulled and deployed through Brine's
+// own agent, each new commit once, and records which commit Git deployed.
+func TestGitAutoDeploySendsEachNewCommitOnce(t *testing.T) {
+	r, _ := newLocalDeployRig(t)
+	push := gitAutoDeployStack(t, r)
+	ctx := context.Background()
+
+	out, err := r.handler.AutoDeployGit(ctx, "g")
+	first := shortRef(t, r)
+	if err != nil || !out.Deploy.Sent || out.Commit != first || r.host.applies != 1 {
+		t.Fatalf("first commit: %+v %v (applies %d)", out, err, r.host.applies)
+	}
+	rec := out.Deploy.Record
+	if rec == nil || rec.Host != hostdeploy.LocalHost || rec.Actor != GitAutoDeployActor+first || rec.Revision != first || rec.Source != "git" {
+		t.Fatalf("record: %+v", rec)
+	}
+
+	// Nothing new upstream: the commit was sent, so nothing is planned.
+	plans := len(r.host.planReqs)
+	if out, err = r.handler.AutoDeployGit(ctx, "g"); err != nil || !out.AlreadySent || out.Deploy.Sent || r.host.applies != 1 || len(r.host.planReqs) != plans {
+		t.Fatalf("same commit: %+v %v (applies %d)", out, err, r.host.applies)
+	}
+
+	// A new commit upstream is pulled and sent.
+	push("amends \"dill.pkl\"\n// two\n")
+	out, err = r.handler.AutoDeployGit(ctx, "g")
+	if second := shortRef(t, r); err != nil || !out.Deploy.Sent || out.Commit != second || second == first || r.host.applies != 2 {
+		t.Fatalf("second commit: %+v %v (applies %d)", out, err, r.host.applies)
+	}
+}
+
+// A paired host's Git stack auto-deploys the same way, to its host.
+func TestGitAutoDeployOfAHostStackGoesToItsHost(t *testing.T) {
+	r := newDeployRig(t)
+	gitAutoDeployStack(t, r)
+	if err := r.store.SetHost("g", "h1"); err != nil {
+		t.Fatalf("a stack with auto-deploy moves to a host: %v", err)
+	}
+	out, err := r.handler.AutoDeployGit(context.Background(), "g")
+	if err != nil || !out.Deploy.Sent || out.Deploy.Record == nil || out.Deploy.Record.Host != "h1" || r.host.applies != 1 {
+		t.Fatalf("%+v %v (applies %d)", out, err, r.host.applies)
+	}
+}
+
+// With local deploys off, local Git auto-deploy stays paused: the dill program
+// has no unattended review, so nothing is pulled or deployed.
+func TestLocalGitAutoDeployIsPausedWithoutBrinesOwnAgent(t *testing.T) {
+	r := newDeployRig(t) // hosts on, local deploys off
+	gitAutoDeployStack(t, r)
+	st, _ := r.store.Get("g")
+	if r.handler.GitAutoDeploys(st) {
+		t.Fatal("a local stack auto-deploys on the dill program")
+	}
+	if _, err := r.handler.AutoDeployGit(context.Background(), "g"); !errors.Is(err, ErrGitAutoDeployOff) || r.host.applies != 0 || len(r.host.planReqs) != 0 {
+		t.Fatalf("%v (applies %d)", err, r.host.applies)
+	}
+}
+
+// Turning auto-deploy off stops it, and a stack whose Git policy belongs to the
+// remote path is left to that path.
+func TestGitAutoDeployRunsOnlyWhenItIsOn(t *testing.T) {
+	r, _ := newLocalDeployRig(t)
+	gitAutoDeployStack(t, r)
+	st, _ := r.store.Get("g")
+	src := *st.Git
+	src.AutoDeploy = false
+	if err := r.store.UpdateGitSource("g", &src); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := r.handler.AutoDeployGit(context.Background(), "g"); !errors.Is(err, ErrGitAutoDeployOff) || r.host.applies != 0 {
+		t.Fatalf("off: %v", err)
+	}
+	st.RemoteGit = &store.RemoteGitPolicy{}
+	if r.handler.GitAutoDeploys(st) {
+		t.Fatal("a remote-path Git policy was polled here")
+	}
+}
+
+// A pull that fails deploys nothing.
+func TestGitAutoDeployWithAFailedPullDeploysNothing(t *testing.T) {
+	r, _ := newLocalDeployRig(t)
+	gitAutoDeployStack(t, r)
+	repo, _ := r.store.RepoDir("g")
+	c := exec.Command("git", "remote", "set-url", "origin", filepath.Join(t.TempDir(), "gone.git"))
+	c.Dir = repo
+	if out, err := c.CombinedOutput(); err != nil {
+		t.Fatalf("%v %s", err, out)
+	}
+	out, err := r.handler.AutoDeployGit(context.Background(), "g")
+	if !errors.Is(err, ErrGitPull) || out.Deploy.Sent || r.host.applies != 0 || len(r.host.planReqs) != 0 {
+		t.Fatalf("%+v %v", out, err)
+	}
+}

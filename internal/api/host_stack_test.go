@@ -74,8 +74,8 @@ func TestHostStackIsNeverRunLocally(t *testing.T) {
 	}
 }
 
-// Git auto-deploy is paused, so a host stack cannot have it. The refusal says why.
-func TestHostStackRefusesGitAutoDeployWithAReason(t *testing.T) {
+// Git auto-deploy runs for host stacks, so the API turns it on for one.
+func TestHostStackTurnsOnGitAutoDeploy(t *testing.T) {
 	st, err := store.NewFSStore(t.TempDir())
 	if err != nil {
 		t.Fatal(err)
@@ -99,8 +99,11 @@ func TestHostStackRefusesGitAutoDeployWithAReason(t *testing.T) {
 	r := httptest.NewRequest("PATCH", "/", strings.NewReader(`{"auto_deploy":true}`)).WithContext(context.WithValue(context.Background(), chi.RouteCtxKey, route))
 	w := httptest.NewRecorder()
 	h.gitUpdateSource(w, r)
-	if w.Code != 409 || !strings.Contains(w.Body.String(), "not available for host stacks") {
+	if w.Code != 200 || !strings.Contains(w.Body.String(), `"auto_deploy":true`) {
 		t.Fatalf("%d %s", w.Code, w.Body.String())
+	}
+	if got, _ := st.Get("g"); !got.Git.AutoDeploy || got.Host != "h1" {
+		t.Fatalf("saved: %+v", got)
 	}
 }
 

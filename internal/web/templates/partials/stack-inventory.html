@@ -25,7 +25,7 @@
         <td class="ui-cell-chev"><button type="button" class="stacks-chev" data-expand-toggle aria-label="Show containers of {{.Name}}" aria-controls="stack-exp-{{.Name}}" aria-expanded="false">{{icon "chevron-right"}}</button></td>
         <td class="ui-cell-name">
           <a id="stack-inventory-open-{{.Name}}" href="/stacks/{{.Name}}">{{.Name}}</a>
-          {{if .Git}}{{if .Git.AutoDeploy}}<span class="ui-status ui-status-info ui-status-xs" title="Saved preference only; local background auto-deploy is paused">auto-deploy paused</span>{{end}}{{end}}
+          {{if .Git}}{{if .Git.AutoDeploy}}{{if .AutoDeploys}}<span class="ui-status ui-status-info ui-status-xs" title="Pulls on its poll interval and deploys each new commit once">auto-deploy</span>{{else}}<span class="ui-status ui-status-info ui-status-xs" title="Saved preference only; background auto-deploy is paused">auto-deploy paused</span>{{end}}{{end}}{{end}}
         </td>
         <td class="ui-cell-state">{{template "ui/badge" (dict "Tone" .Tone "Label" .Label)}}</td>
         <td data-col="services" data-l="">{{template "stack-services" .StackSummary}}</td>
