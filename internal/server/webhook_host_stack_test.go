@@ -50,7 +50,7 @@ func TestWebhookOnHostStackRefusesAndRunsNothingLocally(t *testing.T) {
 		r.Header.Set("Brine-Signature", webhooks.Sign([]byte(tr.key), ts, []byte(body)))
 		w := httptest.NewRecorder()
 		s.router.ServeHTTP(w, r)
-		if w.Code != 403 || !strings.Contains(w.Body.String(), "automation for host stacks comes later") {
+		if w.Code != 403 || !strings.Contains(w.Body.String(), "deploys to another target") {
 			t.Fatalf("%s at ingress: %d %s", action, w.Code, w.Body.String())
 		}
 	}

@@ -793,6 +793,10 @@ func (h *stackHandler) gitUpdateSource(w http.ResponseWriter, r *http.Request) {
 		src.PollInterval = *patch.PollInterval
 	}
 	if err := h.store.UpdateGitSource(name, &src); err != nil {
+		if errors.Is(err, store.ErrHostAutomation) {
+			writeError(w, http.StatusConflict, err.Error())
+			return
+		}
 		writeError(w, http.StatusInternalServerError, err.Error())
 		return
 	}

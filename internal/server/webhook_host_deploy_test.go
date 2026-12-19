@@ -1,0 +1,294 @@
+package server
+
+import (
+	"context"
+	"errors"
+	"io"
+	"net/http/httptest"
+	"path/filepath"
+	"strconv"
+	"strings"
+	"testing"
+	"time"
+
+	"google.golang.org/grpc"
+
+	"github.com/umayr/brine/internal/agentapi"
+	"github.com/umayr/brine/internal/hostdeploy"
+	"github.com/umayr/brine/internal/hosts"
+	"github.com/umayr/brine/internal/hosttest"
+	"github.com/umayr/brine/internal/webhooks"
+)
+
+type upStream struct{ grpc.ClientStream }
+
+func (upStream) Send(*agentapi.UploadProjectRequest) error { return nil }
+func (upStream) CloseAndRecv() (*agentapi.UploadProjectResponse, error) {
+	return &agentapi.UploadProjectResponse{SnapshotId: "snap", Digest: "0123456789abcdef"}, nil
+}
+
+type applyStream struct {
+	grpc.ClientStream
+	msgs []*agentapi.ApplyResponse
+}
+
+func (a *applyStream) Recv() (*agentapi.ApplyResponse, error) {
+	if len(a.msgs) == 0 {
+		return nil, io.EOF
+	}
+	m := a.msgs[0]
+	a.msgs = a.msgs[1:]
+	return m, nil
+}
+
+// syntheticHost is a host agent as far as deploying goes.
+type syntheticHost struct {
+	agentapi.HostServiceClient
+	existing []*agentapi.Container
+	verb     string
+	outcome  string // what Apply reports; "" ends the stream with no answer
+	applies  int
+	plans    int
+}
+
+func (h *syntheticHost) Describe(context.Context, *agentapi.DescribeRequest, ...grpc.CallOption) (*agentapi.DescribeResponse, error) {
+	return &agentapi.DescribeResponse{Engine: &agentapi.EngineInfo{Id: "docker:one"}, Deploy: &agentapi.DeployInfo{Api: hostdeploy.DeployAPI, Actions: []string{"up"}}}, nil
+}
+func (h *syntheticHost) ListContainers(context.Context, *agentapi.ListContainersRequest, ...grpc.CallOption) (*agentapi.ListContainersResponse, error) {
+	return &agentapi.ListContainersResponse{Containers: h.existing}, nil
+}
+func (h *syntheticHost) UploadProject(context.Context, ...grpc.CallOption) (grpc.ClientStreamingClient[agentapi.UploadProjectRequest, agentapi.UploadProjectResponse], error) {
+	return upStream{}, nil
+}
+func (h *syntheticHost) Plan(context.Context, *agentapi.PlanRequest, ...grpc.CallOption) (*agentapi.PlanResponse, error) {
+	h.plans++
+	verb := h.verb
+	if verb == "" {
+		verb = "create"
+	}
+	return &agentapi.PlanResponse{Answer: &agentapi.PlanResponse_Plan{Plan: &agentapi.DeployPlan{Digest: "d", Changes: []*agentapi.PlannedChange{
+		{Verb: verb, Resource: &agentapi.DeployResource{Kind: "container", Name: "web-app"}},
+	}}}}, nil
+}
+func (h *syntheticHost) Apply(context.Context, *agentapi.ApplyRequest, ...grpc.CallOption) (grpc.ServerStreamingClient[agentapi.ApplyResponse], error) {
+	h.applies++
+	msgs := []*agentapi.ApplyResponse{{Part: &agentapi.ApplyResponse_Event{Event: &agentapi.DeployEvent{Seq: 1, Kind: "resource_started"}}}}
+	if h.outcome != "" {
+		msgs = append(msgs, &agentapi.ApplyResponse{Part: &agentapi.ApplyResponse_Result{Result: &agentapi.DeployResult{Outcome: h.outcome}}})
+	}
+	return &applyStream{msgs: msgs}, nil
+}
+
+func (h *syntheticHost) Acknowledge(context.Context, *agentapi.AcknowledgeRequest, ...grpc.CallOption) (*agentapi.AcknowledgeResponse, error) {
+	return &agentapi.AcknowledgeResponse{Answer: &agentapi.RecordAnswer{Answer: &agentapi.RecordAnswer_Result{Result: &agentapi.DeployResult{Outcome: "unknown", Acknowledged: true}}}}, nil
+}
+
+type syntheticDir struct{ host *syntheticHost }
+
+func (d syntheticDir) List() []hosts.Host {
+	return []hosts.Host{{ID: "h1", Name: "edge", Connected: true}}
+}
+func (d syntheticDir) Get(id string) (hosts.Host, bool) {
+	if id == "h1" {
+		return hosts.Host{ID: "h1", Name: "edge", Connected: true}, true
+	}
+	return hosts.Host{}, false
+}
+func (d syntheticDir) Client(id string) (agentapi.HostServiceClient, error) {
+	if id != "h1" {
+		return nil, hosts.ErrNotFound
+	}
+	return d.host, nil
+}
+
+func hostAutomationRig(t *testing.T) (*Server, *webhookDispatcher, *syntheticHost, webhooks.Trigger) {
+	t.Helper()
+	s, st, _, _ := dispatcherServer(t)
+	lab, err := hosttest.NewLab(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(lab.Close)
+	host := &syntheticHost{outcome: "succeeded"}
+	s.EnableHosts(syntheticDir{host}, lab.Manager())
+	if err := st.SetHost("example", "h1"); err != nil {
+		t.Fatal(err)
+	}
+	stack, _ := st.Get("example")
+	d := s.webhookDispatcher.(*webhookDispatcher)
+	return s, d, host, webhooks.Trigger{Name: "nightly", StackID: webhookStackID(stack), TargetID: hostTargetID("h1"), Action: "deploy", Enabled: true}
+}
+
+func records(t *testing.T, s *Server) []*hostdeploy.Record {
+	t.Helper()
+	recs, err := hostdeploy.NewStore(filepath.Join(s.cfg.DataDir, "host-deploys")).List("example")
+	if err != nil {
+		t.Fatal(err)
+	}
+	return recs
+}
+
+func run(d *webhookDispatcher, tr webhooks.Trigger, id string) webhooks.TriggerResult {
+	return d.Execute(context.Background(), tr, webhooks.IncomingRequest{ID: id, TriggerID: "trigger", IdempotencyKey: id})
+}
+
+func TestHostTriggerDeploysThroughTheReviewedPath(t *testing.T) {
+	s, d, host, tr := hostAutomationRig(t)
+	ctx := context.Background()
+	if err := d.Validate(ctx, tr); err != nil {
+		t.Fatal(err)
+	}
+	opts, err := d.WebhookOptions(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	found := false
+	for _, o := range opts {
+		if o.TargetID == tr.TargetID && o.TargetName == "edge" {
+			found = true
+			if strings.Join(o.Actions, ",") != "plan,deploy" {
+				t.Fatalf("actions: %v", o.Actions)
+			}
+		}
+		if o.TargetID == d.localTargetID() {
+			t.Fatalf("a host stack was offered for this machine: %+v", o)
+		}
+	}
+	if !found {
+		t.Fatalf("no host option: %+v", opts)
+	}
+	got := run(d, tr, "one")
+	if got.Status != "completed" || got.Outcome != "success" || host.applies != 1 {
+		t.Fatalf("deploy: %+v applies=%d", got, host.applies)
+	}
+	recs := records(t, s)
+	if len(recs) != 1 || recs[0].State != hostdeploy.StateRecorded || recs[0].Outcome != "succeeded" || !strings.HasPrefix(recs[0].Actor, "webhook: ") {
+		t.Fatalf("records: %+v", recs)
+	}
+}
+
+// A schedule is a trigger with a time, so a host stack can be scheduled too.
+func TestHostTriggerCanBeScheduled(t *testing.T) {
+	s, _, _, tr := hostAutomationRig(t)
+	tr.Schedule = &webhooks.DailySchedule{At: "03:00", Zone: "UTC"}
+	saved, _, err := s.webhooks.SaveTrigger(context.Background(), tr)
+	if err != nil || saved.Schedule == nil || saved.TargetID != hostTargetID("h1") {
+		t.Fatalf("scheduled host trigger: %+v %v", saved, err)
+	}
+}
+
+func TestHostTriggerPlanChangesNothing(t *testing.T) {
+	s, d, host, tr := hostAutomationRig(t)
+	tr.Action = "plan"
+	got := run(d, tr, "one")
+	if got.Status != "completed" || got.Outcome != "success" || host.applies != 0 || host.plans != 1 {
+		t.Fatalf("plan: %+v applies=%d plans=%d", got, host.applies, host.plans)
+	}
+	if recs := records(t, s); len(recs) != 1 || recs[0].State != hostdeploy.StateReviewed {
+		t.Fatalf("records: %+v", recs)
+	}
+}
+
+// An answer Dill never gave is unknown. It blocks the stack, and the next run
+// refuses, visibly, without queueing, retrying or sending anything.
+func TestHostTriggerUnknownBlocksTheNextRun(t *testing.T) {
+	s, d, host, tr := hostAutomationRig(t)
+	host.outcome = "unknown"
+	got := run(d, tr, "one")
+	if got.Status != "unknown" || got.Outcome != "unknown" || host.applies != 1 {
+		t.Fatalf("first: %+v", got)
+	}
+	host.outcome = "succeeded"
+	got = run(d, tr, "two")
+	if got.Status != "rejected" || got.Reason != "unresolved_request" || host.applies != 1 || host.plans != 1 {
+		t.Fatalf("second: %+v applies=%d plans=%d", got, host.applies, host.plans)
+	}
+	// Only the first request has a record: the refused run planned nothing.
+	if recs := records(t, s); len(recs) != 1 {
+		t.Fatalf("records: %+v", recs)
+	}
+	// Acknowledging it is what unblocks the stack.
+	rec := records(t, s)[0]
+	svc := hostdeploy.New(syntheticDir{host}, hostdeploy.NewStore(filepath.Join(s.cfg.DataDir, "host-deploys")), nil)
+	if _, err := svc.Acknowledge(context.Background(), "example", rec.RequestID); err != nil {
+		t.Fatal(err)
+	}
+	if got = run(d, tr, "three"); got.Status != "completed" || host.applies != 2 {
+		t.Fatalf("third: %+v applies=%d", got, host.applies)
+	}
+}
+
+// A stack found on the host that Brine never deployed needs the operator's word.
+func TestHostTriggerNeverTakesOverAStack(t *testing.T) {
+	s, d, host, tr := hostAutomationRig(t)
+	host.verb = "recreate"
+	host.existing = []*agentapi.Container{{Stack: "example"}}
+	got := run(d, tr, "one")
+	if got.Status != "rejected" || got.Reason != "take_over_needs_review" || host.applies != 0 {
+		t.Fatalf("take over: %+v applies=%d", got, host.applies)
+	}
+	if recs := records(t, s); len(recs) != 0 {
+		t.Fatalf("a review was kept: %+v", recs)
+	}
+}
+
+func TestHostTriggerRefusesStartStopRestartAndStaleTargets(t *testing.T) {
+	_, d, host, tr := hostAutomationRig(t)
+	ctx := context.Background()
+	for _, action := range []string{"start", "stop", "restart", "procedure"} {
+		x := tr
+		x.Action = action
+		if err := d.Validate(ctx, x); err == nil {
+			t.Fatalf("%s was admitted on a host", action)
+		}
+	}
+	// A trigger for another host, or for this machine, does not act.
+	x := tr
+	x.TargetID = hostTargetID("h2")
+	if err := d.Validate(ctx, x); !errors.Is(err, webhooks.ErrHostStack) {
+		t.Fatalf("other host: %v", err)
+	}
+	if got := run(d, x, "one"); got.Status != "rejected" || got.Reason != HostStackAutomationReason || host.applies != 0 {
+		t.Fatalf("other host at execution: %+v", got)
+	}
+}
+
+func TestSignedRequestDeploysToAHost(t *testing.T) {
+	s, d, host, tr := hostAutomationRig(t)
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	go s.webhooks.RunTriggers(ctx, s.webhookDispatcher)
+	saved, key, err := s.webhooks.SaveTrigger(ctx, tr)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_ = d
+	body := `{"id":"release-one"}`
+	ts := strconv.FormatInt(time.Now().Unix(), 10)
+	r := httptest.NewRequest("POST", "/hooks/"+saved.ID, strings.NewReader(body))
+	r.Header.Set("Content-Type", "application/json")
+	r.Header.Set("Brine-Timestamp", ts)
+	r.Header.Set("Brine-Signature", webhooks.Sign([]byte(key), ts, []byte(body)))
+	w := httptest.NewRecorder()
+	s.router.ServeHTTP(w, r)
+	if w.Code != 202 {
+		t.Fatalf("accept: %d %s", w.Code, w.Body.String())
+	}
+	deadline := time.Now().Add(5 * time.Second)
+	for {
+		rows, err := s.webhooks.Requests(ctx, saved.ID)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if len(rows) == 1 && rows[0].Status == "completed" {
+			if rows[0].Outcome != "success" || host.applies != 1 {
+				t.Fatalf("outcome: %+v applies=%d", rows[0], host.applies)
+			}
+			return
+		}
+		if time.Now().After(deadline) {
+			t.Fatalf("not executed: %+v", rows)
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+}

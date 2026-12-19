@@ -321,6 +321,8 @@ type activityNames struct {
 	// RemoteHosts maps a remote target fingerprint to the host name recorded with
 	// remote requests and Git policies; it is read from those records only.
 	RemoteHosts map[string]string
+	// HostNames names a paired host by ID. It may be nil.
+	HostNames func(id string) string
 }
 
 // ActivityNameResolver is implemented by the webhook dispatcher.
@@ -342,6 +344,13 @@ func webhookRecords(reqs []webhooks.IncomingRequest, names activityNames) []acti
 		switch {
 		case names.LocalTarget != "" && b.TargetID == names.LocalTarget:
 			target = "Local"
+		case strings.HasPrefix(b.TargetID, "host_"):
+			target = "Host"
+			if names.HostNames != nil {
+				if name := names.HostNames(strings.TrimPrefix(b.TargetID, "host_")); name != "" {
+					target = name
+				}
+			}
 		case strings.HasPrefix(b.TargetID, "remote_"):
 			target = "Remote target"
 			if host := names.RemoteHosts[strings.TrimPrefix(b.TargetID, "remote_")]; host != "" {

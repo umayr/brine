@@ -8,9 +8,10 @@ import (
 // ErrReadOnly indicates that a Git-backed stack cannot be edited.
 var ErrReadOnly = errors.New("stack is read-only")
 
-// ErrHostAutomation means automation was asked for on a stack that deploys to a
-// host. Automation for host stacks comes later; it is never run locally instead.
-var ErrHostAutomation = errors.New("automation for host stacks comes later")
+// ErrHostAutomation means Git auto-deploy was asked for on a stack that deploys
+// to a host. Git auto-deploy is paused for every stack, so it is never set on one
+// that would deploy elsewhere. Webhooks and schedules do work for host stacks.
+var ErrHostAutomation = errors.New("Git auto-deploy is paused and is not available for host stacks; use a webhook or a schedule")
 
 // ErrStackNotFound indicates no registration was found for the requested stack.
 var ErrStackNotFound = errors.New("not found")

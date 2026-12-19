@@ -277,7 +277,7 @@ func (h *Handler) hostVariables(stack string) (map[string]string, error) {
 	return h.agent.Dill().Variables.Effective(stack)
 }
 
-func (h *Handler) hostSource(r *http.Request, stack *store.Stack) (hostdeploy.Source, error) {
+func (h *Handler) hostSource(ctx context.Context, stack *store.Stack) (hostdeploy.Source, error) {
 	if stack.Git == nil {
 		names, err := h.store.Files(stack.Name)
 		if err != nil {
@@ -291,7 +291,7 @@ func (h *Handler) hostSource(r *http.Request, stack *store.Stack) (hostdeploy.So
 	if err != nil {
 		return hostdeploy.Source{}, err
 	}
-	rev, _ := h.git.ShortRef(r.Context(), repo)
+	rev, _ := h.git.ShortRef(ctx, repo)
 	return hostdeploy.Source{Kind: "git", Revision: rev, Archive: func() (io.ReadCloser, error) { return hostdeploy.ArchiveDir(repo, stack.Git.Folder) }}, nil
 }
 
@@ -309,7 +309,7 @@ func (h *Handler) hostPlan(w http.ResponseWriter, r *http.Request) {
 		h.hostNotice(w, r, hostNoticeData{Tone: "err", Title: "Variables unavailable", Text: "Nothing was sent."})
 		return
 	}
-	src, err := h.hostSource(r, stack)
+	src, err := h.hostSource(r.Context(), stack)
 	if err != nil {
 		h.hostNotice(w, r, hostNoticeData{Tone: "err", Title: "The source cannot be read", Text: safeError(err)})
 		return
@@ -561,6 +561,49 @@ func (h *Handler) hostHistory(w http.ResponseWriter, r *http.Request) {
 	h.renderPartial(w, r, "host-history", data)
 }
 
+// HostDeployReady reports whether stacks can deploy to hosts at all.
+func (h *Handler) HostDeployReady() bool { return h.hostDeployOn() }
+
+// HostName returns the display name of a paired host.
+func (h *Handler) HostName(id string) string { return h.hostName(id) }
+
+// AutomateHostDeploy plans a deploy of a stack to its host for automation, with
+// the same inputs the review page uses, and applies it when apply is set.
+// Nothing is sent until before returns nil.
+func (h *Handler) AutomateHostDeploy(ctx context.Context, name, actor string, apply bool, before func() error) (hostdeploy.AutomateResult, error) {
+	var none hostdeploy.AutomateResult
+	if !h.hostDeployOn() {
+		return none, hostdeploy.ErrNotDeployable
+	}
+	stack, err := h.store.Get(name)
+	if err != nil {
+		return none, err
+	}
+	if stack.Host == "" {
+		return none, hostdeploy.ErrNotDeployable
+	}
+	vars, err := h.hostVariables(name)
+	if err != nil {
+		return none, ErrHostVariables
+	}
+	src, err := h.hostSource(ctx, stack)
+	if err != nil {
+		return none, err
+	}
+	in := hostdeploy.PlanInput{
+		Stack: name, Host: stack.Host, Actor: actor, Entrypoint: stack.EffectiveEntrypoint(),
+		Variables: vars, Source: src,
+	}
+	if !apply {
+		rec, err := h.hostDeploy.Plan(ctx, in)
+		return hostdeploy.AutomateResult{Record: rec}, err
+	}
+	return h.hostDeploy.Automate(ctx, in, before)
+}
+
+// ErrHostVariables means the stack's variables could not be read, so nothing was sent.
+var ErrHostVariables = errors.New("the stack's variables are unavailable")
+
 // ---------------------------------------------------------------- target
 
 // hostTargetRefusal explains why a stack cannot move between targets, or "".
@@ -569,7 +612,7 @@ func (h *Handler) hostTargetRefusal(ctx context.Context, stack *store.Stack, to 
 		return "This stack's Git policy belongs to the remote path and keeps its target."
 	}
 	if stack.Git != nil && stack.Git.AutoDeploy && to != "" {
-		return "Turn off Git auto-deploy first. Automation for host stacks comes later."
+		return "Turn off Git auto-deploy first. It is paused and is not available for host stacks; use a webhook or a schedule instead."
 	}
 	if blocking, err := h.hostDeploy.Store.Unresolved(stack.Name); err != nil || blocking != nil {
 		return "An earlier host deploy request is not resolved."
