@@ -180,6 +180,31 @@ func TestManagedContainerOnAHostKeepsItsDenials(t *testing.T) {
 	}
 }
 
+// A service action whose record is not final is unknown, never success: the
+// answer says so, whatever the container reads as now, and no success notice is
+// sent.
+func TestManagedContainerOnAHostWithNoFinalRecordIsUnknown(t *testing.T) {
+	r := newServiceRig(t, agentapi.Access_ACCESS_DEPLOY, allActions)
+	r.deploy.noResult = true
+	w := r.post(action(r.id, r.web, "restart"), nil)
+	notice := w.Header().Get("HX-Trigger")
+	if w.Code != http.StatusOK || r.deploy.applies != 1 {
+		t.Fatalf("%d %s applies=%d", w.Code, w.Body, r.deploy.applies)
+	}
+	for _, want := range []string{"Result unknown", "The result is unknown; the container was read again.", `"tone":"warn"`} {
+		if !strings.Contains(notice, want) {
+			t.Errorf("the notice lacks %q: %q", want, notice)
+		}
+	}
+	if strings.Contains(notice, "ended") || strings.Contains(notice, `"title":""`) {
+		t.Errorf("the notice reads as an outcome or as nothing: %q", notice)
+	}
+	// The stack's history keeps the request as not final, so a person can open it.
+	if recs, err := r.handler.hostDeploy.Store.List("app"); err != nil || len(recs) == 0 || recs[len(recs)-1].Final() {
+		t.Errorf("the record is final or missing: %v %v", recs, err)
+	}
+}
+
 // A service action that did not succeed is not shown as one.
 func TestManagedContainerOnAHostSaysWhenItDidNotSucceed(t *testing.T) {
 	r := newServiceRig(t, agentapi.Access_ACCESS_DEPLOY, allActions)
