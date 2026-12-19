@@ -2,6 +2,7 @@ package api
 
 import (
 	"context"
+	"encoding/json"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -14,7 +15,10 @@ import (
 	"github.com/go-chi/chi/v5"
 
 	"github.com/umayr/brine/internal/agent"
+	"github.com/umayr/brine/internal/agentapi"
 	"github.com/umayr/brine/internal/dill"
+	"github.com/umayr/brine/internal/engine"
+	"github.com/umayr/brine/internal/hosttest"
 	"github.com/umayr/brine/internal/planstate"
 	"github.com/umayr/brine/internal/store"
 )
@@ -103,6 +107,14 @@ type fakeHostStacks struct {
 	run   HostRun
 }
 
+func (f *fakeHostStacks) Plan(_ *http.Request, stack, actor string) (json.RawMessage, string) {
+	f.calls = append(f.calls, "plan:"+stack)
+	if f.run.Refused != "" {
+		return nil, f.run.Refused
+	}
+	return json.RawMessage(`{"stack":"demo","changes":[{"verb":"create"}]}`), ""
+}
+
 func (f *fakeHostStacks) Run(_ *http.Request, stack, actor, action string) HostRun {
 	f.calls = append(f.calls, action+":"+stack)
 	return f.run
@@ -170,5 +182,68 @@ func TestHostStackLifecycleGoesToTheHostAndNothingElseDoes(t *testing.T) {
 		if w := do("stop", nil); w.Code != status || !strings.Contains(w.Body.String(), reason) || !strings.Contains(w.Body.String(), "Nothing was sent") {
 			t.Errorf("%s: %d %s", reason, w.Code, w.Body.String())
 		}
+	}
+}
+
+// A host stack's plan is the host's, returned as it came and saving nothing; its
+// refusals are the same words as an action's.
+func TestHostStackPlanIsTheHostsPlan(t *testing.T) {
+	st, err := store.NewFSStore(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := st.Create("demo", "x"); err != nil {
+		t.Fatal(err)
+	}
+	if err := st.SetHost("demo", "h1"); err != nil {
+		t.Fatal(err)
+	}
+	fake := &fakeHostStacks{}
+	h := stackHandler{store: st, agent: agent.NewLocalAgent(nil, dill.New("unused")), deployTimeout: time.Second, hosts: fake}
+	route := chi.NewRouteContext()
+	route.URLParams.Add("name", "demo")
+	do := func() *httptest.ResponseRecorder {
+		r := httptest.NewRequest("GET", "/", nil).WithContext(context.WithValue(context.Background(), chi.RouteCtxKey, route))
+		w := httptest.NewRecorder()
+		h.plan(w, r)
+		return w
+	}
+	w := do()
+	var got struct {
+		Target, Host, Action string
+		Plan                 struct{ Changes []struct{ Verb string } }
+	}
+	if err := json.Unmarshal(w.Body.Bytes(), &got); err != nil || w.Code != 200 || got.Target != "host" || got.Host != "h1" || got.Action != "up" || len(got.Plan.Changes) != 1 || got.Plan.Changes[0].Verb != "create" {
+		t.Fatalf("%d %s", w.Code, w.Body.String())
+	}
+	fake.run = HostRun{Refused: "engine_mismatch"}
+	if w := do(); w.Code != 409 || !strings.Contains(w.Body.String(), "engine_mismatch") {
+		t.Fatalf("%d %s", w.Code, w.Body.String())
+	}
+}
+
+// A host stack's containers come from that host's engine, never this machine's,
+// even when a local container carries the same stack label.
+func TestHostStackContainersAreReadFromItsHost(t *testing.T) {
+	rig := newHostsAPIRigWithStore(t)
+	remoteWeb := engine.ContainerInfo{Name: "remote-web", Stack: "demo", Image: "nginx:1", State: "running"}
+	id, _ := rig.pair("edge", agentapi.Access_ACCESS_READ_ONLY, hosttest.NewEngine("e1", remoteWeb, engine.ContainerInfo{Name: "remote-other", Stack: "other", State: "running"}))
+	rig.local.Add(engine.ContainerInfo{Name: "local-demo", Stack: "demo", State: "running"})
+	if _, err := rig.stacks.Create("demo", "x"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := rig.stacks.Create("plain", "x"); err != nil {
+		t.Fatal(err)
+	}
+	rig.local.Add(engine.ContainerInfo{Name: "local-plain", Stack: "plain", State: "running"})
+	// A local stack still answers from this machine.
+	if got := names(t, rig.do("GET", "/api/stacks/plain/containers", "", true)); strings.Join(got, ",") != "local-plain" {
+		t.Fatalf("local stack: %v", got)
+	}
+	if err := rig.stacks.SetHost("demo", id); err != nil {
+		t.Fatal(err)
+	}
+	if got := names(t, rig.do("GET", "/api/stacks/demo/containers", "", true)); strings.Join(got, ",") != "remote-web" {
+		t.Fatalf("host stack: %v", got)
 	}
 }

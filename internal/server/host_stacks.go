@@ -1,6 +1,7 @@
 package server
 
 import (
+	"encoding/json"
 	"net/http"
 
 	"github.com/umayr/brine/internal/api"
@@ -39,4 +40,22 @@ func (h hostStacks) Run(r *http.Request, stack, actor, action string) api.HostRu
 		run.Outcome = "failure"
 	}
 	return run
+}
+
+func (h hostStacks) Plan(r *http.Request, stack, actor string) (json.RawMessage, string) {
+	if h.s.web == nil || !h.s.web.HostDeployReady() {
+		return nil, "host_not_deployable"
+	}
+	name := actor
+	if name == "" {
+		name = "api"
+	}
+	out, err := h.s.web.AutomateHostDeploy(r.Context(), stack, "api: "+name, "up", false, nil)
+	if err != nil {
+		return nil, hostRefusalReason(h.s.web, err)
+	}
+	if out.Record == nil || len(out.Record.Plan) == 0 {
+		return nil, "plan_refused"
+	}
+	return json.RawMessage(out.Record.Plan), ""
 }

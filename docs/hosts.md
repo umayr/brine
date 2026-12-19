@@ -167,8 +167,9 @@ while an earlier request is unresolved. The host must have deploy access.
   `api-token (owner_mismatch)`. The stack's **Secrets** panel shows each file's
   status as the host reports it, or unknown when the host is not connected,
   is read-only or does not answer.
-- Only the owner, in a browser session, can plan, apply, cancel, acknowledge or
-  change the target. Members and API tokens cannot.
+- On the review page, only the owner, in a browser session, can plan, apply,
+  cancel, acknowledge or change the target. Members and API tokens cannot. The
+  API routes below have their own roles.
 - **Stop** and **Down** are offered on a host stack when the host's agent lists
   them (it reports the actions Dill gives it; an older Dill lists none and
   deploys only). Each is planned on the host and reviewed like a deploy before
@@ -194,8 +195,15 @@ while an earlier request is unresolved. The host must have deploy access.
   roles are the local ones: the owner's API token can run up, stop and down; an
   operator or admin member with a grant on the stack can run stop; viewers,
   members for down and up, and scoped keys cannot. A plan tag is refused, since
-  it cannot be checked on a host. Start, restart, teardown, plan and delete of a
-  host stack are still refused with a 409.
+  it cannot be checked on a host.
+- `GET /api/stacks/{name}/plan` on a host stack returns the host's own plan as
+  `{"target":"host","host":…,"action":"up","plan":{…}}`, with the host's resource
+  verbs and raw field changes rather than Dill's local service-shaped plan. It
+  saves nothing, so a review a person has open stays, and it has the same
+  refusals as an action. `GET /api/stacks/{name}/containers` on a host stack
+  lists that host's containers for the stack, never this machine's, under the
+  same role and grant checks as a local stack. Start, restart, teardown and
+  delete of a host stack are still refused with a 409.
 
 ### Automation for host stacks
 

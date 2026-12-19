@@ -36,6 +36,7 @@ type stackHandler struct {
 	localAttempts     *localattempts.Store
 	sourceRevision    func(context.Context, *store.Stack) string
 	hosts             HostStacks
+	hostReads         *pairedHosts
 }
 
 func (h *stackHandler) beginSourceSave(r *http.Request) (func(http.ResponseWriter, string), func()) {
@@ -412,7 +413,7 @@ func (h *stackHandler) plan(w http.ResponseWriter, r *http.Request) {
 		writeStackLookupError(w, name, err)
 		return
 	}
-	if refuseHostStack(w, stack) {
+	if h.hostPlan(w, r, stack) {
 		return
 	}
 	if !h.ensureRuntimeEngine(w, stack) {
@@ -453,6 +454,14 @@ func (h *stackHandler) containers(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	defer unlock()
+	if h.store != nil {
+		if stack, err := h.store.Get(name); err == nil {
+			if id, ok := hostTarget(stack); ok {
+				h.hostContainers(w, r, name, id)
+				return
+			}
+		}
+	}
 	all, err := h.agent.Engine().ListContainers(r.Context())
 	if err != nil {
 		writeError(w, http.StatusInternalServerError, "Stack container inventory unavailable; check the local container engine and retry")
