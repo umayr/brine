@@ -12,6 +12,7 @@ import (
 	"testing"
 
 	"github.com/umayr/dill/host"
+	"github.com/umayr/dill/internal/config"
 )
 
 const schema = `
@@ -323,5 +324,49 @@ func TestValidateMaskingFixture(t *testing.T) {
 	got := validate(t, "/", entrypoint, nil, nil)
 	if got.Valid || got.Reason != host.ReasonEvaluationFailed || len(got.Diagnostics) == 0 {
 		t.Fatal(got)
+	}
+}
+
+// Container names are checked against Stack when it is given, as Plan checks
+// them against the request's Stack; otherwise against the recipe's name, or the
+// one dill validate derives from the entrypoint's path when there is none.
+func TestValidateChecksContainerNamesAgainstTheStack(t *testing.T) {
+	schema, err := os.ReadFile("../dill.pkl")
+	if err != nil {
+		t.Fatal(err)
+	}
+	named := ` name = "named";`
+	derived := "derived"
+	for _, tc := range []struct {
+		about, name, container, stack string
+		valid                         bool
+	}{
+		{"the stack's own web clashes", named, "deployed_web", "deployed", false},
+		{"the recipe's name is not used when a stack is given", named, "named_web", "deployed", true},
+		{"a stack is used for a recipe without a name", "", "deployed_web", "deployed", false},
+		{"without a stack, the recipe's name", named, "named_web", "", false},
+		{"without a stack, not a stack's name", named, "deployed_web", "", true},
+		{"without a stack or a name, the derived name", "", derived, "", false},
+	} {
+		t.Run(tc.about, func(t *testing.T) {
+			root := project(t, map[string]string{"dill.pkl": string(schema)})
+			container := tc.container
+			if container == derived {
+				container = config.DerivedStackName(filepath.Join(root, "main.pkl")) + "_web"
+			}
+			main := "amends \"dill.pkl\"\nconfig {" + tc.name + "\n  services {\n    [\"web\"] { image = \"busybox\" }\n    [\"proxy\"] { image = \"busybox\"; containerName = \"" + container + "\" }\n  }\n}\n"
+			if err := os.WriteFile(filepath.Join(root, "main.pkl"), []byte(main), 0o600); err != nil {
+				t.Fatal(err)
+			}
+			options := pklOptions(t)
+			options.Stack = tc.stack
+			got, err := host.Validate(context.Background(), options, host.Recipe{Root: root, Entrypoint: "main.pkl"}, nil)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if got.Valid != tc.valid || !tc.valid && (got.Reason != host.ReasonInvalidConfig || !strings.Contains(got.Detail, "conflicts")) {
+				t.Fatalf("%+v", got)
+			}
+		})
 	}
 }
