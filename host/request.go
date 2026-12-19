@@ -57,7 +57,8 @@ type Request struct {
 	// Recipe may be nil only for Stop, Down and Remove of a whole stack. Dill
 	// then finds the stack's containers by their ownership labels, for when the
 	// project is missing or does not evaluate. It still locks and journals.
-	// Without a recipe no hooks run and no dependency order is known.
+	// Without a recipe no dependency order is known, and a stack whose
+	// containers declare down hooks is declined.
 	Recipe *Recipe
 	// Services limits Up, Stop, Start, Restart, Down and Remove to the named
 	// services. Empty means the whole stack.
@@ -80,6 +81,7 @@ type Request struct {
 	ForceImageRemoval bool
 
 	// Timeout bounds waiting for health and jobs. Zero means the CLI's default.
-	// Stop and Down wait for neither, and refuse a Timeout that is not zero.
+	// Stop, Down, Remove, Teardown and Job refuse a Timeout that is not zero: the
+	// first four wait for neither, and a job has its own.
 	Timeout time.Duration
 }

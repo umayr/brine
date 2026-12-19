@@ -4,14 +4,18 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"slices"
 	"strings"
 	"time"
 
+	"github.com/umayr/dill/core"
+	"github.com/umayr/dill/internal/config"
 	"github.com/umayr/dill/internal/orchestrator"
 )
 
-// runRemoval is Apply of a stop or down. It takes the same locks as up, except
-// the secrets lock: nothing here reads or writes a secret file.
+// runRemoval is Apply of a stop, down, rm or teardown. It takes the same locks
+// as up, but the secrets lock only for a down of a recipe with jobs: its hooks
+// run them, and they check the secret files as dill job does.
 func (a *applyRun) runRemoval(ctx context.Context) (Result, error) {
 	h, r := a.h, a.req.Request
 	ev, err := h.evaluateRemoval(ctx, r)
@@ -44,6 +48,17 @@ func (a *applyRun) runRemoval(ctx context.Context) (Result, error) {
 		return a.finish(ctx, err)
 	}
 	defer a.release()
+	if r.Action == Down && ev.cfg != nil && len(ev.cfg.Jobs) > 0 {
+		unlock, err := h.state.LockSecrets(a.stack)
+		if err != nil {
+			return a.finish(ctx, journalError(err))
+		}
+		defer unlock()
+		if a.files, err = h.secretFiles(ctx, ev); err != nil {
+			return a.finish(ctx, err)
+		}
+		ctx = config.WithSecretFiles(ctx, a.files)
+	}
 	if applyHook != nil {
 		applyHook("locked")
 	}
@@ -85,7 +100,27 @@ func (a *applyRun) runRemoval(ctx context.Context) (Result, error) {
 	if applyHook != nil {
 		applyHook("started")
 	}
-	return a.finish(ctx, a.remove(ctx))
+	return a.finish(ctx, a.removeWithHooks(ctx))
+}
+
+// removeWithHooks runs the beforeDown jobs, which can stop the removal, then
+// removes, and then, if that went well, the afterDown jobs.
+func (a *applyRun) removeWithHooks(ctx context.Context) error {
+	if len(a.removal.before)+len(a.removal.after) == 0 {
+		return a.remove(ctx)
+	}
+	engine := a.wrap(a.engine)
+	after, err := core.PrepareDownHooks(ctx, engine, a.removal.intent, a.ev.cfg)
+	if err != nil {
+		return err
+	}
+	if err := a.remove(ctx); err != nil {
+		return err
+	}
+	if after != nil {
+		return after()
+	}
+	return nil
 }
 
 // buildRemoval lists what the request does. a.mu is held.
@@ -107,6 +142,11 @@ func (a *applyRun) buildRemoval() {
 	}
 	for _, resource := range a.removal.intent.Resources {
 		a.live = append(a.live, liveState{Name: resource.Name, Live: a.removal.lives[resource.ID]})
+	}
+	for _, job := range jobChain(a.ev.cfg, append(slices.Clone(a.removal.before), a.removal.after...)) {
+		it := &item{res: ResourceResult{Resource: Resource{Kind: JobRun, Name: job}, Verb: VerbRun, State: ResourceNotAttempted}}
+		a.items = append(a.items, it)
+		a.byKey[key(JobRun, job)] = it
 	}
 	for _, change := range a.removal.plan.Changes {
 		it := &item{res: ResourceResult{Resource: change.Resource, Verb: change.Verb, State: ResourceNotAttempted, ContainerID: ids[change.Resource.Name]}}

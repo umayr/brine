@@ -43,6 +43,13 @@ func (h *Host) Plan(ctx context.Context, request Request) (Plan, error) {
 		}
 		return prepared.plan, nil
 	}
+	if request.Action == Job {
+		prepared, err := h.prepareJob(ctx, request)
+		if err != nil {
+			return Plan{}, err
+		}
+		return prepared.plan, nil
+	}
 	if starts(request.Action) {
 		prepared, err := h.prepareStart(ctx, request)
 		if err != nil {
@@ -258,8 +265,6 @@ func (h *Host) review(ev *evaluated, files config.SecretFiles, engineID string, 
 func checkUp(r Request) error {
 	refuse := func(why string) error { return &Error{Reason: ReasonInvalidRequest, Detail: why} }
 	switch {
-	case r.Action == Job || removes(r.Action) || starts(r.Action):
-		return &Error{Reason: ReasonUnsupported, Detail: "this version plans up, stop, down, rm, teardown, start and restart only"}
 	case r.Action != Up:
 		return refuse("unknown action")
 	case r.Recipe == nil:

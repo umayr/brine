@@ -533,3 +533,107 @@ func TestHostApplyStartNetworkOwner(t *testing.T) {
 		t.Fatal(err)
 	}
 }
+
+// jobRequest is a request for the job action.
+func (f *applyFixture) jobRequest(name string) host.Request {
+	r := f.removal(host.Job, true)
+	r.JobName = name
+	return r
+}
+
+// A job runs, and so do the jobs it says run before it; one that is manual and
+// has not succeeded is refused before anything runs.
+func TestHostApplyJob(t *testing.T) {
+	f := newApplyFixture(t)
+	jobs := `jobs {
+  ["first"] { image = "` + applyImage + `"; command = List("true"); trigger = "manual" }
+  ["second"] { image = "` + applyImage + `"; command = List("true"); trigger = "manual"; afterJobs { "first" } }
+  ["bad"] { image = "` + applyImage + `"; command = List("false"); trigger = "manual" }
+}`
+	f.recipeWith(jobs, map[string]string{"web": sleeper("")})
+	f.up(t)
+
+	unknown := f.jobRequest("nope")
+	if _, err := f.h.Plan(f.ctx, unknown); reasonOf(t, err) != host.ReasonInvalidRequest {
+		t.Fatal("unknown job:", err)
+	}
+	// A manual job it runs after has to have succeeded first, as for dill job.
+	second := f.jobRequest("second")
+	if _, err := f.h.Plan(f.ctx, second); reasonOf(t, err) != host.ReasonJobRequired {
+		t.Fatal("manual prerequisite:", err)
+	}
+	first := f.jobRequest("first")
+	if res, err := f.apply(first, f.plan(first)); err != nil || res.Outcome != host.OutcomeSucceeded || len(res.Resources) != 1 {
+		t.Fatal("first:", err, failureDetail(err), res)
+	}
+	p := f.plan(second)
+	if len(p.Changes) != 2 || p.Changes[0].Resource.Name != "first" || p.Changes[0].Verb != host.VerbKeep || p.Changes[1].Verb != host.VerbRun {
+		t.Fatal("plan", p.Changes)
+	}
+	res, err := f.apply(second, p)
+	if err != nil || res.Outcome != host.OutcomeSucceeded || res.Action != host.Job || len(res.Resources) != 2 {
+		t.Fatal("job:", err, failureDetail(err), res)
+	}
+	if res.Resources[0].State != host.ResourceKept || res.Resources[1].State != host.ResourceDone {
+		t.Fatal("items", res.Resources)
+	}
+	// A job that fails: failed, with the reason.
+	bad := f.jobRequest("bad")
+	res, err = f.apply(bad, f.plan(bad))
+	if res.Outcome != host.OutcomeFailed || reasonOf(t, err) != host.ReasonJobFailed {
+		t.Fatal("bad:", err, res)
+	}
+}
+
+// The beforeDown jobs run before anything is stopped, the afterDown jobs after
+// it is removed; a beforeDown that fails leaves the stack as it is.
+func TestHostApplyDownHooks(t *testing.T) {
+	f := newApplyFixture(t)
+	job := func(command string) string {
+		return `image = "` + applyImage + `"; command = List("sh", "-c", "` + command + `")`
+	}
+	jobs := `jobs { ["bye"] { ` + job("true") + ` } ["after"] { ` + job("true") + ` } }`
+	f.recipeWith(jobs, map[string]string{"web": sleeper(`hooks { beforeDown { new { job = "bye" } } afterDown { new { job = "after" } } }`)})
+	f.up(t)
+	down := f.removal(host.Down, true)
+	p := f.plan(down)
+	if len(p.Hooks) != 2 || p.Hooks[0].Phase != "beforeDown" || p.Hooks[1].Phase != "afterDown" {
+		t.Fatal("hooks", p.Hooks)
+	}
+	res, err := f.apply(down, p)
+	if err != nil || res.Outcome != host.OutcomeSucceeded {
+		t.Fatal("down:", err, failureDetail(err), res)
+	}
+	for _, name := range []string{"bye", "after"} {
+		var found bool
+		for _, item := range res.Resources {
+			if item.Resource.Kind == host.JobRun && item.Resource.Name == name && item.State == host.ResourceDone {
+				found = true
+			}
+		}
+		if !found {
+			t.Fatal("job not run:", name, res.Resources)
+		}
+	}
+	if names := stackContainerNames(t, f.env, f.stack); names != "" {
+		t.Fatal("left:", names)
+	}
+}
+
+func TestHostApplyDownHookFails(t *testing.T) {
+	f := newApplyFixture(t)
+	jobs := `jobs { ["bye"] { image = "` + applyImage + `"; command = List("false") } }`
+	f.recipeWith(jobs, map[string]string{"web": sleeper(`hooks { beforeDown { new { job = "bye" } } }`)})
+	web := serviceResult(f.up(t), "web").ContainerID
+	down := f.removal(host.Down, true)
+	res, err := f.apply(down, f.plan(down))
+	if res.Outcome != host.OutcomeFailed || reasonOf(t, err) != host.ReasonJobFailed {
+		t.Fatal("down:", err, res)
+	}
+	if state := containerState(t, f.env, web); state != "running" {
+		t.Fatal("the failed hook did not keep web:", state)
+	}
+	// Its hooks would run again on any down, and the job still fails: remove the
+	// container by hand, so that the test's cleanup finds no hooks.
+	t.Cleanup(func() { runEngine(t, f.env, "rm", "-f", web) })
+}

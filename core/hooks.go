@@ -469,9 +469,9 @@ func (r *jobRun) blocked(n string, last jobRecord, retry bool) error {
 	name := jobContainerName(r.stack, n)
 	switch {
 	case last.outcome == jobRunning:
-		return fmt.Errorf("job %q is still running in container %s: wait for it, or stop it yourself", n, name)
+		return blockedError{fmt.Errorf("job %q is still running in container %s: wait for it, or stop it yourself", n, name)}
 	case !retry && (last.outcome == jobCreated || last.outcome == jobUnknown):
-		return fmt.Errorf("job %q last outcome is %s (container %s): check what it changed, then run `dill job %s --retry`", n, last.outcome, name, n)
+		return blockedError{fmt.Errorf("job %q last outcome is %s (container %s): check what it changed, then run `dill job %s --retry`", n, last.outcome, name, n)}
 	}
 	return nil
 }

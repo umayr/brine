@@ -184,10 +184,18 @@
 // outcomes they record, and then asks for the stack's network, as dill down
 // does. Both engines' adapters keep a network they cannot remove by identity,
 // and that is reported as kept, not failed. Volumes and images are never
-// removed. A stack whose containers declare down hooks is declined with
-// [ReasonUnsupported], naming the service: this version runs none. Stop and
-// down take the stack's lock and the qualified journal's, but not the secrets
-// lock, which they have no use for.
+// removed.
+//
+// Down runs the down hooks the stack's containers declare, as dill down does.
+// The beforeDown jobs run first, before anything is stopped, and one that
+// fails leaves the stack as it is. The afterDown jobs run once everything is
+// removed, and one that fails is reported with the outcome failed. The hooks are
+// in [Plan.Hooks]. A stack found by its labels, or a recipe whose hooks are not
+// the ones applied, is declined with [ReasonInvalidRequest] ("supply applied
+// project"), and a manual job that has not succeeded with [ReasonJobRequired].
+// Stop and down take the stack's lock and the qualified journal's. Down takes
+// the secrets lock too, when the recipe has jobs, for the jobs to check the
+// secret files as dill job does; the others have no use for it.
 //
 // # Start and restart
 //
@@ -202,12 +210,26 @@
 // fails, nothing is started. A health check a dependency needs but a container
 // lacks is refused before anything is stopped. Unlike up, an unhealthy start
 // removes nothing: the containers stay as they are, and the outcome is failed
-// with [ReasonUnhealthy].
+// with [ReasonUnhealthy]. That reason means a container did not become ready:
+// it is unhealthy, crash-looping, or exited and was not restarted. Detail says
+// which.
 //
 // They take the stack's lock, the qualified journal's and the secrets lock, and
 // check that the recipe's secret files are there, as the dill command does, but
 // create no container and so mount none. Where the dill command gives one
 // answer for a container that is missing or not its own, the host says which.
+//
+// # Job
+//
+// [Job] runs the job [Request.JobName], with the jobs it says run before it, as
+// dill job does. It needs a recipe, and refuses Services, NoDeps and a Timeout:
+// a job has its own. A manual job that comes before it has to have succeeded,
+// and is kept in the plan, not run; the job that is named runs whether or not
+// it is manual. A job that is still running is refused, and so is one whose
+// last attempt has no known exit unless [Request.RetryJob] is set. The jobs'
+// containers are retained, as for up. An unknown job is [ReasonInvalidRequest].
+// The locks are those of start, and a job that exits non-zero is failed with
+// [ReasonJobFailed].
 //
 // # Panics
 //
