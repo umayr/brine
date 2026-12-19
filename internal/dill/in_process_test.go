@@ -199,6 +199,61 @@ func TestInProcessValidation(t *testing.T) {
 			t.Fatalf("the recipe's own name was used: %v", err)
 		}
 	})
+	t.Run("a Git stack in a subfolder is checked under its stack name", func(t *testing.T) {
+		// The recipe sits in apps/web, whose derived name would be web, but the
+		// CLI deploys the stack as its Brine name, so that is the name Validate
+		// must use.
+		st, err := store.NewFSStore(t.TempDir())
+		if err != nil {
+			t.Fatal(err)
+		}
+		repo, err := st.RepoDir("brine-parity")
+		if err != nil {
+			t.Fatal(err)
+		}
+		dir := filepath.Join(repo, "apps", "web")
+		if err := os.MkdirAll(dir, 0o700); err != nil {
+			t.Fatal(err)
+		}
+		data, err := os.ReadFile(schema)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(filepath.Join(dir, "dill.pkl"), data, 0o600); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(filepath.Join(dir, "compose.pkl"), []byte(inProcessCases["valid"]), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		stack, err := st.CreateFromGit("brine-parity", &store.GitSource{URL: "https://example.invalid/repo.git", Folder: "apps/web"}, "compose.pkl")
+		if err != nil {
+			t.Fatal(err)
+		}
+		if stack.PklPath != filepath.Join(dir, "compose.pkl") {
+			t.Fatalf("the recipe is not in the subfolder: %s", stack.PklPath)
+		}
+		r := inProcessRunner(t, pkl)
+		r.ResolveStack = func(path string) (string, error) {
+			if path != stack.PklPath {
+				return "", errors.New("unknown stack")
+			}
+			return stack.Name, nil
+		}
+		write := func(text string) {
+			t.Helper()
+			if err := os.WriteFile(stack.PklPath, []byte(text), 0o600); err != nil {
+				t.Fatal(err)
+			}
+		}
+		write(inProcessCases["stack clash"])
+		if err := r.Validate(ctx, stack.PklPath); err == nil || !strings.Contains(err.Error(), "conflicts") {
+			t.Fatalf("clash with the stack's container: %v", err)
+		}
+		write(strings.ReplaceAll(inProcessCases["recipe name unused"], "recipe-name_web", "web_web"))
+		if err := r.Validate(ctx, stack.PklPath); err != nil {
+			t.Fatalf("the folder's name was used: %v", err)
+		}
+	})
 	t.Run("variables are the stack's and their values are not shown", func(t *testing.T) {
 		data := t.TempDir()
 		st, err := store.NewFSStore(data)
