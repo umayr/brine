@@ -64,9 +64,12 @@ func (d *webhookDispatcher) findStack(ctx context.Context, id string) (*store.St
 
 // Validate grants no browser identity. Source, quarantine, protected-state and
 // engine checks remain the runner's real gates, never a duplicate Dill planner.
-// HostStackAutomationReason is why webhooks and other automation do not act on a
-// stack that deploys to a host.
-const HostStackAutomationReason = "host_stack_automation_comes_later"
+// HostStackAutomationReason is why a trigger does not act on a stack whose
+// target is no longer the trigger's. A trigger for this machine never deploys,
+// starts, stops or restarts a stack that deploys to a host (it may still sync the
+// Git checkout, which lives here), and one for a host never acts on a stack that
+// moved.
+const HostStackAutomationReason = "trigger_target_changed"
 
 func (d *webhookDispatcher) Validate(ctx context.Context, t webhooks.Trigger) error {
 	if t.Action == "procedure" {
@@ -74,6 +77,9 @@ func (d *webhookDispatcher) Validate(ctx context.Context, t webhooks.Trigger) er
 	}
 	if strings.HasPrefix(t.TargetID, "remote_") {
 		return d.validateRemote(ctx, t)
+	}
+	if strings.HasPrefix(t.TargetID, hostTargetPrefix) {
+		return d.validateHost(ctx, t)
 	}
 	if d.s.agent == nil || d.s.agent.Dill() == nil || t.TargetID == "" || t.TargetID != d.localTargetID() {
 		return webhooks.ErrUnsupported
@@ -184,6 +190,9 @@ func (d *webhookDispatcher) WebhookOptions(ctx context.Context) ([]web.WebhookOp
 		if ctx.Err() != nil {
 			return out, webhooks.ErrPartialInventory
 		}
+		if opt, ok := d.hostOption(ctx, st, webhookStackID(st)); ok {
+			out = append(out, opt)
+		}
 		remote, err := d.remoteOptionsState(ctx, webhookStackID(st), st.Name)
 		if err != nil {
 			partial = true
@@ -201,6 +210,9 @@ func (d *webhookDispatcher) Execute(ctx context.Context, t webhooks.Trigger, req
 	}
 	if strings.HasPrefix(t.TargetID, "remote_") {
 		return d.executeRemote(ctx, t, request)
+	}
+	if strings.HasPrefix(t.TargetID, hostTargetPrefix) {
+		return d.executeHost(ctx, t, request)
 	}
 	result := webhooks.TriggerResult{Status: "rejected", Reason: "admission_denied", OperationID: request.ID}
 	source := "unknown"
@@ -298,21 +310,7 @@ func (d *webhookDispatcher) Execute(ctx context.Context, t webhooks.Trigger, req
 	case "restart":
 		e = runner.Restart(ctx, st.PklPath, io.Discard)
 	case "git-sync":
-		repo, repoErr := d.s.store.RepoDir(st.Name)
-		if repoErr != nil {
-			result.Reason = "source_unavailable"
-			finish("operation.rejected", "unavailable", "none", result.Reason)
-			return result
-		}
-		observed := &webhookLifecycleObserver{op: op, ctx: ctx}
-		pullCtx := gitpkg.WithPullObserver(ctx, &webhookPullObserver{observed})
-		// The pull observer receives the same error through Finished and is the
-		// sole source of the journaled outcome; an unobserved return stays unknown.
-		_, _, _ = gitpkg.PullAndRecord(pullCtx, d.s.git, d.s.store, st.Name, repo)
-		if observed.finished {
-			return observed.result
-		}
-		return webhooks.TriggerResult{Status: "unknown", Outcome: "unknown", Reason: "operation_history_unavailable", OperationID: request.ID}
+		return d.gitSync(ctx, st, op, request, finish, &result)
 	default:
 		e = webhooks.ErrUnsupported
 	}
@@ -368,4 +366,24 @@ func (d *webhookDispatcher) ActivityNames() (map[string]string, string, error) {
 		}
 	}
 	return names, d.localTargetID(), nil
+}
+
+// gitSync pulls a stack's checkout. It is the same for a stack on this machine
+// and one that deploys to a host: the source lives in Brine either way.
+func (d *webhookDispatcher) gitSync(ctx context.Context, st *store.Stack, op *webhooks.Operation, request webhooks.IncomingRequest, finish func(kind, outcome, effects, reason string), result *webhooks.TriggerResult) webhooks.TriggerResult {
+	repo, repoErr := d.s.store.RepoDir(st.Name)
+	if repoErr != nil {
+		result.Reason = "source_unavailable"
+		finish("operation.rejected", "unavailable", "none", result.Reason)
+		return *result
+	}
+	observed := &webhookLifecycleObserver{op: op, ctx: ctx}
+	pullCtx := gitpkg.WithPullObserver(ctx, &webhookPullObserver{observed})
+	// The pull observer receives the same error through Finished and is the
+	// sole source of the journaled outcome; an unobserved return stays unknown.
+	_, _, _ = gitpkg.PullAndRecord(pullCtx, d.s.git, d.s.store, st.Name, repo)
+	if observed.finished {
+		return observed.result
+	}
+	return webhooks.TriggerResult{Status: "unknown", Outcome: "unknown", Reason: "operation_history_unavailable", OperationID: request.ID}
 }

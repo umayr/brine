@@ -106,6 +106,9 @@ type PlanInput struct {
 	Variables  map[string]string
 	Source     Source
 	Timeout    time.Duration
+	// Transient asks only what a plan would say. Nothing is saved, so a review a
+	// person has open stays as it is.
+	Transient bool
 }
 
 // Describe reports what the host can deploy, or why it cannot.
@@ -217,6 +220,9 @@ func (s *Service) Plan(ctx context.Context, in PlanInput) (*Record, error) {
 		SnapshotID: upload.GetSnapshotId(), ArchiveDigest: upload.GetDigest(),
 		Request: reqJSON, VariablesDigest: digest, Plan: planJSON,
 		TakeOver: takeOver, State: StateReviewed,
+	}
+	if in.Transient {
+		return rec, nil
 	}
 	// An older review that was never sent is replaced by this one.
 	old, err := s.Store.List(in.Stack)
