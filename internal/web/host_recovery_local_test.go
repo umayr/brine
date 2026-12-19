@@ -206,3 +206,38 @@ func TestUnreadablePairedStackIsRefusedAndStoppedByLabels(t *testing.T) {
 		t.Fatalf("stop: %d %s", w.Code, body)
 	}
 }
+
+// A workspace stack with a file the upload cannot open, such as a link, is not
+// sent without it: deploy refuses, naming the file, and a reviewed stop and down
+// run by labels, as for any source that cannot be read.
+func TestWorkspaceStackWithAnUnreadableFileIsNotSentWithoutIt(t *testing.T) {
+	r, _ := newLocalDeployRig(t)
+	r.host.actions = []string{"up", "stop", "down"}
+	r.host.existing = []*agentapi.Container{{Stack: "web"}}
+	stack, err := r.store.Get("web")
+	if err != nil {
+		t.Fatal(err)
+	}
+	outside := filepath.Join(t.TempDir(), "outside-synthetic")
+	if err = os.WriteFile(outside, []byte("sensitive-synthetic"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err = os.Symlink(outside, filepath.Join(filepath.Dir(stack.PklPath), "shared.pkl")); err != nil {
+		t.Fatal(err)
+	}
+	w := r.post("/web/stacks/web/host/plan", nil)
+	body := w.Body.String()
+	if strings.Contains(body, "Apply to this machine") || !strings.Contains(body, "shared.pkl cannot be read") || len(r.host.planReqs) != 0 || strings.Contains(body, "synthetic") {
+		t.Fatalf("up: %d %s (host asked %d times)", w.Code, body, len(r.host.planReqs))
+	}
+	for _, action := range []string{hostdeploy.ActionStop, hostdeploy.ActionDown} {
+		w = r.post("/web/stacks/web/host/plan", url.Values{"action": {action}})
+		body = w.Body.String()
+		if w.Code != 200 || !strings.Contains(body, "without the project") {
+			t.Fatalf("%s: %d %s", action, w.Code, body)
+		}
+		if req := r.host.planReqs[len(r.host.planReqs)-1].GetRequest(); req.GetRecipe() != nil {
+			t.Fatalf("%s sent a project", action)
+		}
+	}
+}
