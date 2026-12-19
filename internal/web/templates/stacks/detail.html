@@ -86,12 +86,13 @@
       <button class="ui-button ui-button-outline ui-button-danger" data-stack-action title="{{if .BrokerProtected}}{{$deployReason}}{{else}}Remove containers and images for this stack. Asks you to type the stack name.{{end}}"
         onclick="confirmStackName('Teardown stack', 'Dill attempts to remove containers and images for {{$name}}. It retains existing networks and named volumes and reports an error if it cannot remove resources.', '{{$name}}', confirmed => runAction('teardown', '{{$name}}', 'POST', JSON.stringify({confirm: confirmed}), 'application/json'))"{{if .BrokerProtected}} disabled aria-describedby="deploy-disabled-reason"{{end}}>{{icon "trash-2"}}<span>Teardown</span></button>
       <span class="ui-actions-rule" aria-hidden="true"></span>
-      <button id="stack-delete-button" class="ui-button ui-button-outline ui-button-danger" data-stack-action title="Remove this stack from Brine and stop its containers. Asks you to type the stack name."
-        onclick="confirmStackName('Delete stack', 'Remove {{$name}} from Brine? Its containers will be stopped and removed.', '{{$name}}', () => deleteStack('{{$name}}', true))">{{icon "x"}}<span>Delete</span></button>
+      <button id="stack-delete-button" class="ui-button ui-button-outline ui-button-danger" data-stack-action title="{{if .BrokerProtected}}Migrate or remove it from the Variables tab{{else}}Remove this stack from Brine and stop its containers. Asks you to type the stack name.{{end}}"
+        onclick="confirmStackName('Delete stack', 'Remove {{$name}} from Brine? Its containers will be stopped and removed.', '{{$name}}', () => deleteStack('{{$name}}', true))"{{if .BrokerProtected}} disabled aria-describedby="delete-disabled-reason"{{end}}>{{icon "x"}}<span>Delete</span></button>
     </div>
   </div>
   {{end}}
-  {{if $deployReason}}<p id="deploy-disabled-reason" class="ui-action-note">{{icon "info"}}<span>{{if .BrokerProtected}}Deploy, Start, Stop, Restart, Down and Teardown are unavailable: {{$deployReason}}.{{else}}Deploy unavailable: {{$deployReason}}.{{end}}</span></p>{{end}}
+  {{if .BrokerProtected}}<span id="delete-disabled-reason" class="sr-only">Delete is unavailable: Migrate or remove it from the Variables tab.</span>{{end}}
+  {{if $deployReason}}<p id="deploy-disabled-reason" class="ui-action-note">{{icon "info"}}<span>{{if .BrokerProtected}}Deploy, Start, Stop, Restart, Down, Teardown and Delete are unavailable: {{$deployReason}}.{{else}}Deploy unavailable: {{$deployReason}}.{{end}}</span></p>{{end}}
   {{if and .EngineAlignment.Blocked (not .BrokerProtected)}}<span id="plan-disabled-reason" class="sr-only">Plan is unavailable: update config.engine before planning.</span>{{end}}
   {{if .EngineAlignment.Blocked}}<span id="engine-disabled-reason" class="sr-only">Unavailable: update config.engine to match {{if .EngineAlignment.Host}}the host's engine{{else}}the runtime engine{{end}} first.</span>{{end}}
   <p id="stack-delete-result" role="status"></p>
