@@ -62,7 +62,7 @@ func TestPlanRefusals(t *testing.T) {
 		request host.Request
 		reason  host.Reason
 	}{
-		"other action":    {up(func(r *host.Request) { r.Action = host.Down }), host.ReasonUnsupported},
+		"other action":    {up(func(r *host.Request) { r.Action = host.Start }), host.ReasonUnsupported},
 		"no action":       {up(func(r *host.Request) { r.Action = "" }), host.ReasonInvalidRequest},
 		"no recipe":       {up(func(r *host.Request) { r.Recipe = nil }), host.ReasonInvalidRequest},
 		"no stack":        {up(func(r *host.Request) { r.Stack = "" }), host.ReasonInvalidRequest},

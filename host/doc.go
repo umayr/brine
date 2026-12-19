@@ -112,12 +112,14 @@
 // happened. Containers it created stay when the context ends, whether it was
 // cancelled or its deadline passed: both are the caller's. A time limit of
 // Dill's own, [Request.Timeout] for health and jobs, is an ordinary failure and
-// removes what the request created, as the dill command does. A change that has started is seen
-// through on a context the cancellation does not reach, with a deadline of two
-// minutes, or, for stopping a container, its stop grace period (the longer of
-// the old container's and the recipe's, ten seconds if neither is set) and two
-// minutes more. A create is never left between its create and its start.
-// Waiting for health, for a job and for a pull ends at once.
+// removes what the request created, as the dill command does.
+//
+// A change that has started is seen through on a context the cancellation does
+// not reach, with a deadline of two minutes, or, for stopping a container, its
+// stop grace period (the longer of the old container's and the recipe's, ten
+// seconds if neither is set) and two minutes more. A create is never left
+// between its create and its start. Waiting for health, for a job and for a
+// pull ends at once.
 //
 // The outcome is cancelled if the result of every started step is known, and
 // unknown otherwise. A cancelled result lists a container that was started but
@@ -131,9 +133,33 @@
 // error, Dill looks at the container and records what is there; if it cannot
 // look, the outcome is unknown. A failed removal while cleaning up after a
 // failure is unknown too. Reads while waiting for health or a job are repeated
-// until the request's timeout, counted from the first change, so that a restart of the engine in the middle of
-// a wait is not an outcome; only when it does not come back in time is the
-// outcome unknown.
+// until the request's timeout, counted from the first change, so that a restart
+// of the engine in the middle of a wait is not an outcome; only when it does
+// not come back in time is the outcome unknown. Reads made before the first
+// change are bounded by the same timeout, counted from when they start, and
+// end the request as declined with [ReasonEngineUnavailable]: an engine that
+// accepts a connection and never answers does not hold the locks.
+//
+// # Stop and down
+//
+// [Stop] and [Down] stop, and for Down remove, the containers of a stack. Plan
+// lists each by the ID it read, and Apply acts on those IDs only: a container
+// that took a name since is not touched, and a changed set is declined with
+// [ReasonReviewChanged]. Without a recipe, the stack is found by the labels
+// Dill put on its containers; with one, [Request.Services] may name some.
+//
+// The order is the recipe's, dependents first. Whatever the recipe says, a
+// container that shares the network of another is stopped before the one that
+// owns it, as the engine reports it. A container whose stop or removal failed
+// keeps the ones it depends on. After a step the engine did not answer, nothing
+// else is changed and the outcome is unknown.
+//
+// Down of a whole stack also removes the job containers and with them the
+// outcomes they record. It does not remove networks, volumes or images: the
+// engines' adapters retain a network, as dill down reports. A stack whose
+// containers declare down hooks is declined with [ReasonUnsupported]: this
+// version runs none. They take the stack's lock and the qualified journal's,
+// but not the secrets lock, which they have no use for.
 //
 // # Panics
 //

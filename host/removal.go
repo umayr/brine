@@ -1,0 +1,238 @@
+package host
+
+import (
+	"context"
+	"errors"
+	"slices"
+	"sort"
+	"strings"
+
+	"github.com/umayr/dill/internal/config"
+	"github.com/umayr/dill/internal/dag"
+	"github.com/umayr/dill/internal/orchestrator"
+)
+
+// removing is what stop and down do to a stack: the containers they act on, as
+// the engine has them now, in the order they are stopped.
+type removing struct {
+	plan     Plan
+	engineID string
+	intent   *orchestrator.RemovalIntent // sorted: dependents first
+	states   map[string]string           // container ID to state
+	lives    map[string]*orchestrator.LiveConfig
+	jobs     []jobContainer // down of a whole stack
+	order    *dag.RemovalOrder
+}
+
+// jobContainer is a container a job left, with the outcome it records.
+type jobContainer struct{ Name, ID string }
+
+// checkRemoval refuses fields that stop and down do not have.
+func checkRemoval(r Request) error {
+	refuse := func(why string) error { return &Error{Reason: ReasonInvalidRequest, Detail: why} }
+	switch {
+	case r.Action != Stop && r.Action != Down:
+		return &Error{Reason: ReasonInternal}
+	case r.Stack == "":
+		return refuse("Stack is required")
+	case len(r.Services) > 0 && r.Recipe == nil:
+		return refuse("Services need a recipe: without one only a whole stack is found")
+	case r.NoDeps || r.JobName != "" || r.RetryJob || r.Prune || r.ForceRecreate || r.AllowPrivileged || r.ForceImageRemoval || r.Pull != PullAsConfigured:
+		return refuse("a field does not apply to " + string(r.Action))
+	case r.Timeout != 0:
+		return refuse("Timeout does not apply to " + string(r.Action))
+	}
+	return nil
+}
+
+// evaluateRemoval checks a stop or down and evaluates its recipe, if it has
+// one. Without one nothing is evaluated: the stack's own labels say what is
+// there.
+func (h *Host) evaluateRemoval(ctx context.Context, request Request) (*evaluated, error) {
+	if err := checkRemoval(request); err != nil {
+		return nil, err
+	}
+	if request.Recipe == nil {
+		return &evaluated{request: request, stack: request.Stack, values: knownValues(nil, nil)}, nil
+	}
+	return h.evaluateRecipe(ctx, request)
+}
+
+// prepareRemoval plans a stop or down and changes nothing.
+func (h *Host) prepareRemoval(ctx context.Context, request Request) (*removing, error) {
+	ev, err := h.evaluateRemoval(ctx, request)
+	if err != nil {
+		return nil, err
+	}
+	engine, err := h.connect(ctx)
+	if err != nil {
+		return nil, err
+	}
+	defer engine.Close()
+	engineID, err := h.identify(ctx, engine)
+	if err != nil {
+		return nil, err
+	}
+	return h.observeRemoval(ctx, ev, engine, engineID)
+}
+
+// observeRemoval reads what a stop or down would act on. Apply reads it again
+// under the locks, and the two must have the same digest.
+func (h *Host) observeRemoval(ctx context.Context, ev *evaluated, engine orchestrator.Engine, engineID string) (*removing, error) {
+	request, cfg, stack := ev.request, ev.cfg, ev.stack
+	fail := func(err error) (*removing, error) { return nil, planError(ctx, err, ev.values) }
+	if err := orchestrator.RejectBrokerStack(ctx, engine, stack); err != nil {
+		return fail(err)
+	}
+	var targets []orchestrator.RemovalTarget
+	if len(request.Services) > 0 {
+		for _, name := range request.Services {
+			targets = append(targets, orchestrator.RemovalTarget{Name: cfg.Services[name].EffectiveContainerName(stack, name), Service: name})
+		}
+	} else {
+		names, err := engine.ListStack(ctx, stack)
+		if err != nil {
+			return fail(err)
+		}
+		for _, name := range names {
+			targets = append(targets, orchestrator.RemovalTarget{Name: name})
+		}
+	}
+	intent, err := orchestrator.CaptureRemovalIntent(ctx, engine, stack, targets)
+	if err != nil {
+		return fail(err)
+	}
+	out := &removing{engineID: engineID, intent: intent, states: map[string]string{}}
+	lives := map[string]*orchestrator.LiveConfig{}
+	out.lives = lives
+	for _, resource := range intent.Resources {
+		live, err := engine.InspectConfig(ctx, resource.Name)
+		if err != nil {
+			return fail(err)
+		}
+		status, err := engine.ServiceStatus(ctx, resource.Name)
+		if err != nil || status == nil {
+			return fail(errors.Join(err, errors.New("no status of "+resource.Name)))
+		}
+		lives[resource.ID], out.states[resource.ID] = live, status.State
+		if request.Action == Down && (intent.DownHookDigests[resource.ID] != "" || downHooks(cfg, resource.Service)) {
+			return nil, &Error{Reason: ReasonUnsupported, Detail: "this version does not run down hooks"}
+		}
+	}
+	if out.order, err = dag.NewRemovalOrder(cfg, stack); err != nil {
+		return nil, &Error{Reason: ReasonInvalidConfig, Detail: detail(err.Error(), ev.values)}
+	}
+	out.order.SortResources(intent.Resources)
+	consumersFirst(intent.Resources, lives)
+
+	verb := VerbStop
+	if request.Action == Down {
+		verb = VerbRemove
+	}
+	changes := []Change{}
+	for _, resource := range intent.Resources {
+		v := verb
+		if request.Action == Stop && stopped(liveState{State: out.states[resource.ID], Live: lives[resource.ID]}) {
+			v = VerbNone
+		}
+		changes = append(changes, Change{Resource: Resource{Kind: Container, Name: resource.Name, Service: resource.Service}, Verb: v})
+	}
+	if request.Action == Down && len(request.Services) == 0 {
+		if out.jobs, err = jobContainers(ctx, engine, stack); err != nil {
+			return fail(err)
+		}
+		for _, job := range out.jobs {
+			changes = append(changes, Change{Resource: Resource{Kind: Container, Name: job.Name}, Verb: VerbRemove})
+		}
+	}
+	out.plan = Plan{Stack: stack, Action: request.Action, Changes: changes, Hooks: []Hook{}}
+	type reviewed struct {
+		Name, Service, ID, Verb string
+	}
+	var items []reviewed
+	for i, resource := range intent.Resources {
+		items = append(items, reviewed{resource.Name, resource.Service, resource.ID, string(changes[i].Verb)})
+	}
+	review := marshal(struct {
+		Request    Request
+		Stack      string
+		Engine     string
+		Containers []reviewed
+		Jobs       []jobContainer
+	}{request, stack, engineID, items, out.jobs})
+	if review == nil {
+		return nil, &Error{Reason: ReasonInternal}
+	}
+	out.plan.Digest = h.state.Sign(review)
+	return out, nil
+}
+
+// downHooks reports whether a service of the recipe has jobs that down runs.
+func downHooks(cfg *config.DillConfig, service string) bool {
+	if cfg == nil || cfg.Services[service] == nil {
+		return false
+	}
+	digest, err := config.DownHookDigest(cfg, service)
+	return err != nil || digest != ""
+}
+
+// consumersFirst moves a container that shares the network of another one in
+// front of it. The recipe's order says so only when it has the services; a
+// stack found by its labels has nothing else. The engine's own record of the
+// namespace is what decides.
+func consumersFirst(resources []orchestrator.OwnedResource, lives map[string]*orchestrator.LiveConfig) {
+	depth := map[string]int{}
+	byRef := map[string]orchestrator.OwnedResource{}
+	for _, r := range resources {
+		byRef[r.ID], byRef[r.Name] = r, r
+	}
+	var deepest func(id string, seen map[string]bool) int
+	deepest = func(id string, seen map[string]bool) int {
+		live := lives[id]
+		if live == nil || seen[id] {
+			return 0
+		}
+		ref, ok := strings.CutPrefix(live.NetworkMode, "container:")
+		if !ok {
+			return 0
+		}
+		owner, ok := byRef[ref]
+		if !ok {
+			return 0
+		}
+		seen[id] = true
+		return 1 + deepest(owner.ID, seen)
+	}
+	for _, r := range resources {
+		depth[r.ID] = deepest(r.ID, map[string]bool{})
+	}
+	sort.SliceStable(resources, func(i, j int) bool { return depth[resources[i].ID] > depth[resources[j].ID] })
+}
+
+// jobContainers lists the containers the stack's jobs left, with their IDs.
+func jobContainers(ctx context.Context, engine orchestrator.Engine, stack string) ([]jobContainer, error) {
+	jobs, ok := engine.(orchestrator.JobEngine)
+	if !ok {
+		return nil, nil
+	}
+	names, err := jobs.ListJobs(ctx, stack)
+	if err != nil {
+		return nil, err
+	}
+	var out []jobContainer
+	for _, name := range names {
+		state, err := jobs.InspectJob(ctx, name)
+		if errors.Is(err, orchestrator.ErrNotFound) {
+			continue
+		}
+		if err != nil {
+			return nil, err
+		}
+		if state.Labels[orchestrator.JobStackLabel] != stack {
+			return nil, orchestrator.ErrOwnershipConflict
+		}
+		out = append(out, jobContainer{Name: name, ID: state.ID})
+	}
+	slices.SortFunc(out, func(a, b jobContainer) int { return strings.Compare(a.Name, b.Name) })
+	return out, nil
+}

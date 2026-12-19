@@ -198,7 +198,7 @@ func (a *applyRun) finish(ctx context.Context, err error) (Result, error) {
 	if ferr != nil {
 		// The record stays as it was and is settled as interrupted: if the
 		// request had started, its outcome is unknown there too.
-		res := Result{RequestID: a.req.RequestID, Stack: a.stack, Action: Up, EngineID: a.engineID, Outcome: OutcomeUnknown, Reason: ReasonStateUnavailable}
+		res := Result{RequestID: a.req.RequestID, Stack: a.stack, Action: a.req.Request.Action, EngineID: a.engineID, Outcome: OutcomeUnknown, Reason: ReasonStateUnavailable}
 		if !started {
 			res.Outcome = OutcomeDeclined
 		}
