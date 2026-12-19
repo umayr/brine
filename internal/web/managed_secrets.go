@@ -7,6 +7,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/go-chi/chi/v5"
 	"github.com/umayr/brine/internal/auth"
@@ -36,7 +37,10 @@ type managedSecretRow struct {
 }
 
 type managedSecretsData struct {
-	Name, CSRF  string
+	Name, CSRF string
+	// Where names the machine whose file status is shown: "this host", or the
+	// paired host a stack deploys to.
+	Where       string
 	Revision    int64
 	Rows        []managedSecretRow
 	Connections []brokerapp.Connection
@@ -57,7 +61,7 @@ func (h *Handler) managedSecrets(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "Stack unavailable", http.StatusNotFound)
 		return
 	}
-	d := managedSecretsData{Name: name}
+	d := managedSecretsData{Name: name, Where: "this host"}
 	if h.auth != nil {
 		d.CSRF = h.auth.CSRFFor(r)
 	}
@@ -71,8 +75,15 @@ func (h *Handler) managedSecrets(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	d.Revision = snapshot.Revision
-	declared, err := h.declaredSecrets(r.Context(), name, stack.PklPath, stack.RemoteGit == nil)
+	// A stack that deploys to a paired host has its files there, not here.
+	declared, err := h.declaredSecrets(r.Context(), name, stack.PklPath, stack.RemoteGit == nil && stack.Host == "")
 	d.DeclaredUnavailable = err != nil
+	if stack.Host != "" {
+		d.Where = h.hostName(stack.Host)
+		if err == nil {
+			h.hostSecretStatus(r.Context(), stack.Host, name, declared)
+		}
+	}
 	rows := map[string]*managedSecretRow{}
 	for _, s := range declared {
 		rows[s.Name] = &managedSecretRow{Name: s.Name, Declared: true, Status: s.Status}
@@ -91,6 +102,31 @@ func (h *Handler) managedSecrets(w http.ResponseWriter, r *http.Request) {
 	slices.SortFunc(d.Rows, func(a, b managedSecretRow) int { return strings.Compare(a.Name, b.Name) })
 	h.renderPartial(w, r, "managed-secrets", d)
 }
+
+// hostSecretStatus fills in the status the paired host reports for each file.
+// A host that is not connected, cannot deploy or does not answer in time leaves
+// the status empty, which the page shows as unknown.
+func (h *Handler) hostSecretStatus(ctx context.Context, host, stack string, declared []secretfiles.Status) {
+	if !h.hostDeployOn() || len(declared) == 0 {
+		return
+	}
+	required := make([]secretfiles.Requirement, len(declared))
+	for i, s := range declared {
+		required[i] = s.Requirement
+	}
+	ctx, cancel := context.WithTimeout(ctx, hostSecretStatusTimeout)
+	defer cancel()
+	states, err := h.hostDeploy.SecretStatus(ctx, host, stack, required)
+	if err != nil {
+		return
+	}
+	// A file the host did not answer for keeps no status, shown as unknown.
+	for i := range declared {
+		declared[i].Status = states[declared[i].Name]
+	}
+}
+
+const hostSecretStatusTimeout = 5 * time.Second
 
 // declaredSecrets evaluates the current workspace source. A status is reported
 // only when Dill reports one for this host; otherwise it stays empty (unknown).

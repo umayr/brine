@@ -138,3 +138,34 @@ func (s *Service) settleSecrets(rec *Record) {
 	}
 	_ = s.Secrets.Store.Succeeded(rec.Stack, secretfiles.RemoteTarget(rec.Host), rec.RequestID)
 }
+
+// SecretStatus asks the host about the stack's secret files, for the grants
+// given. It returns each file's status by name, as Dill reports it on the host
+// ("present", "missing", "owner_mismatch" and so on). An error means the host
+// was not asked or did not answer, which says nothing about the files.
+func (s *Service) SecretStatus(ctx context.Context, host, stack string, required []secretfiles.Requirement) (map[string]string, error) {
+	c, err := s.Dir.Client(host)
+	if err != nil {
+		return nil, err
+	}
+	req := &agentapi.SecretStatusRequest{Stack: stack}
+	for _, r := range required {
+		grant, err := grantOf(r)
+		if err != nil {
+			return nil, err
+		}
+		req.Grants = append(req.Grants, grant)
+	}
+	resp, err := c.SecretStatus(ctx, req)
+	if err != nil {
+		return nil, err
+	}
+	if ref := resp.GetRefusal(); ref != nil {
+		return nil, &Refused{Refusal: ref}
+	}
+	out := map[string]string{}
+	for _, st := range resp.GetStates().GetItems() {
+		out[st.GetGrant().GetName()] = st.GetStatus()
+	}
+	return out, nil
+}

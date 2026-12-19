@@ -599,7 +599,7 @@ func (h *stackHandler) createFromGit(w http.ResponseWriter, r *http.Request) {
 	}
 	stack, err := gitpkg.CreateStack(ctx, h.store, h.git, req.Name, &req.Git, req.Entrypoint)
 	if err != nil {
-		writeError(w, http.StatusBadGateway, "Git stack creation failed; check the stack name before retrying")
+		writeError(w, http.StatusBadGateway, gitpkg.CreateFailure(err))
 		return
 	}
 	writeJSON(w, http.StatusCreated, stackReadMetadata(stack))

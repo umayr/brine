@@ -63,7 +63,11 @@ needs no new command.
 
 An agent with deploy access opens Dill's `host` package for its engine and
 offers deploying. It keeps trying while the engine doesn't answer, and stays
-connected meanwhile, so Brine shows the host as read-only until it works.
+connected meanwhile, so Brine shows the host as read-only until it works. A
+read-only agent never opens it, so it leaves no marker that would make a `dill`
+run by hand on the host use the agent's folder. An agent whose access changes
+from deploy to read-only keeps it open, and its marker, until it restarts; it
+still refuses every deploy call.
 
 - `--deploy-dir` (default: `deploy` inside `--state-dir`) holds Dill's state,
   secret files, Pkl's cache and the uploaded projects. **Mount it at the same
@@ -93,9 +97,41 @@ connected meanwhile, so Brine shows the host as read-only until it works.
   failure, and the stack stays blocked until someone has inspected the host and
   acknowledged it.
 
+## Brine's own host
+
+Brine also runs an agent for its own engine, inside its own process, with
+deploy access. It needs no pairing: running Brine is the host's approval. It is
+not listed under Hosts, and nothing uses it yet: local stacks still run through
+the bundled `dill` program until every local feature works through the agent.
+Until then it only reads, and it does not open Dill's `host` package, so it
+leaves nothing on the engine.
+
+Once local stacks deploy through it, it will open Dill's `host` package:
+
+- Dill's state, Pkl's cache and the uploaded projects are kept in
+  `local-agent` inside `--data-dir`, which Brine's snapshots therefore include.
+  Secret files are those of local operations, in `--secrets-dir`, so both mount
+  the same files. As for local stacks today, mount the data directory at the
+  same path inside Brine's container and on the host.
+- Opening leaves a marker on the engine, a labelled empty volume that names
+  Dill's state folder. A `dill` run by hand against that engine then uses that
+  folder and its lock. Inside Brine's container it waits for Brine's deploys.
+  On the host it works only when the data directory is mounted at the same path
+  and the same user owns the folder; otherwise it refuses and says why. The
+  marker stays after Brine is removed, until someone removes it with
+  `docker volume rm`.
+- Deploying works only through a local Unix engine socket. With another engine
+  address, the agent only reads, and Brine logs why.
+- Hosts show the version of Dill's `host` package built into Brine, which is
+  what deploys for an agent. It can differ from the bundled `dill` program
+  (`DILL_VERSION` in the `Dockerfile`), which local stacks still use.
+
 ## Deploy a stack to a host
 
-Open the stack, then **Details → Target**, and choose the host. A stack has a
+Open the stack, then **Details → Target**, and choose the host. The stack's
+page then checks `config.engine` against the host's engine. Until they match,
+Brine refuses Plan, and webhooks and schedules refuse with `engine_mismatch`.
+A host that has not reported its engine since Brine started is not checked. A stack has a
 **Source** (Workspace or Git) and, separately, a **Target** (this machine or a
 host). Brine moves nothing when you change it, and refuses to change it while
 the stack has containers on its current target, while Git auto-deploy is on, or
@@ -126,7 +162,11 @@ while an earlier request is unresolved. The host must have deploy access.
   plans. A stack that uses secrets must name itself in its source (`name`
   equal to the stack name), as Brine's own stacks do. Values go only to the
   host; a file that is there but was not written by Dill is refused by name, and
-  a write refused because the stack is busy is retried briefly.
+  a write refused because the stack is busy is retried briefly. A plan the host
+  refuses because of a file names each file and why, such as
+  `api-token (owner_mismatch)`. The stack's **Secrets** panel shows each file's
+  status as the host reports it, or unknown when the host is not connected,
+  is read-only or does not answer.
 - Only the owner, in a browser session, can plan, apply, cancel, acknowledge or
   change the target. Members and API tokens cannot.
 - **Stop** and **Down** are offered on a host stack when the host's agent lists

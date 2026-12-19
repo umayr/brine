@@ -44,28 +44,28 @@ func TestACallThatFailsPastItsDeadlineSaysSo(t *testing.T) {
 		"in time":           {context.Background(), codes.Unavailable},
 		"cancelled":         {cancelled, codes.Unavailable},
 	} {
-		_, err := a.guardUnary(tc.ctx, nil, unary, func(context.Context, any) (any, error) { return nil, down() })
+		_, err := a.guard().unary(tc.ctx, nil, unary, func(context.Context, any) (any, error) { return nil, down() })
 		if status.Code(err) != tc.want {
 			t.Errorf("unary %s: %v", name, err)
 		}
 		if tc.want == codes.Unavailable && agentapi.ReasonOf(err) != agentapi.ReasonEngineUnavailable {
 			t.Errorf("unary %s lost its reason: %v", name, err)
 		}
-		err = a.guardStream(nil, deadlineStream{ctx: tc.ctx}, stream, func(any, grpc.ServerStream) error { return down() })
+		err = a.guard().stream(nil, deadlineStream{ctx: tc.ctx}, stream, func(any, grpc.ServerStream) error { return down() })
 		if status.Code(err) != tc.want {
 			t.Errorf("stream %s: %v", name, err)
 		}
 	}
 
 	// An answer is an answer, however late.
-	reply, err := a.guardUnary(expired, nil, unary, func(context.Context, any) (any, error) { return "listed", nil })
+	reply, err := a.guard().unary(expired, nil, unary, func(context.Context, any) (any, error) { return "listed", nil })
 	if err != nil || reply != "listed" {
 		t.Errorf("a late success: %v %v", reply, err)
 	}
 	// Refusals that come before any engine call keep their reason.
 	a.access.Store(int32(agentapi.Access_ACCESS_READ_ONLY))
 	change := &grpc.UnaryServerInfo{FullMethod: agentapi.HostService_ChangeContainerState_FullMethodName}
-	if _, err := a.guardUnary(expired, nil, change, func(context.Context, any) (any, error) { return nil, nil }); agentapi.ReasonOf(err) != agentapi.ReasonAccessDenied {
+	if _, err := a.guard().unary(expired, nil, change, func(context.Context, any) (any, error) { return nil, nil }); agentapi.ReasonOf(err) != agentapi.ReasonAccessDenied {
 		t.Errorf("read-only past the deadline: %v", err)
 	}
 }
@@ -84,11 +84,11 @@ func TestReadOnlyHostRefusesDeployingCalls(t *testing.T) {
 		agentapi.HostService_SecretStatus_FullMethodName, agentapi.HostService_WriteSecret_FullMethodName,
 		agentapi.HostService_RemoveSecret_FullMethodName,
 	} {
-		_, err := a.guardUnary(t.Context(), nil, &grpc.UnaryServerInfo{FullMethod: method}, func(context.Context, any) (any, error) { reached = true; return nil, nil })
+		_, err := a.guard().unary(t.Context(), nil, &grpc.UnaryServerInfo{FullMethod: method}, func(context.Context, any) (any, error) { reached = true; return nil, nil })
 		if agentapi.ReasonOf(err) != agentapi.ReasonAccessDenied {
 			t.Errorf("%s: %v", method, err)
 		}
-		err = a.guardStream(nil, deadlineStream{ctx: t.Context()}, &grpc.StreamServerInfo{FullMethod: method}, func(any, grpc.ServerStream) error { reached = true; return nil })
+		err = a.guard().stream(nil, deadlineStream{ctx: t.Context()}, &grpc.StreamServerInfo{FullMethod: method}, func(any, grpc.ServerStream) error { reached = true; return nil })
 		if agentapi.ReasonOf(err) != agentapi.ReasonAccessDenied {
 			t.Errorf("stream %s: %v", method, err)
 		}
@@ -97,7 +97,7 @@ func TestReadOnlyHostRefusesDeployingCalls(t *testing.T) {
 		t.Error("a refused call reached its handler")
 	}
 	for _, method := range []string{agentapi.HostService_Status_FullMethodName, agentapi.HostService_ListSnapshots_FullMethodName} {
-		if _, err := a.guardUnary(t.Context(), nil, &grpc.UnaryServerInfo{FullMethod: method}, func(context.Context, any) (any, error) { return nil, nil }); err != nil {
+		if _, err := a.guard().unary(t.Context(), nil, &grpc.UnaryServerInfo{FullMethod: method}, func(context.Context, any) (any, error) { return nil, nil }); err != nil {
 			t.Errorf("%s: %v", method, err)
 		}
 	}

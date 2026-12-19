@@ -11,7 +11,7 @@ import (
 	"os/signal"
 	"path/filepath"
 	"regexp"
-	"strings"
+	"runtime/debug"
 	"sync"
 	"syscall"
 	"time"
@@ -84,13 +84,13 @@ func runAgent(args []string) error {
 	defer stop()
 	log.Printf("brine agent %s", version)
 	service := &agenthost.Service{
-		Version: version, DillVersion: dillVersion(ctx), Self: agenthost.OwnContainerID("/proc/self/mountinfo"), Access: agent.Access,
+		Version: version, DillVersion: dillLibraryVersion(), Self: agenthost.OwnContainerID("/proc/self/mountinfo"), Access: agent.Access,
 		Engine: containers, Kind: kind, Logf: log.Printf,
 	}
 	if *deployDir == "" {
 		*deployDir = filepath.Join(*dir, "deploy")
 	}
-	open, closeDeploy, err := deployOpener(*deployDir, *pklName, *engineName, path)
+	open, closeDeploy, err := deployOpener(*deployDir, "", *pklName, *engineName, path)
 	if err != nil {
 		// An agent that cannot deploy can still read.
 		log.Printf("deploying is off: %v", err)
@@ -125,23 +125,47 @@ func runAgent(args []string) error {
 
 var dillVersionPattern = regexp.MustCompile(`^v[0-9]+\.[0-9]+\.[0-9]+[0-9A-Za-z.+-]{0,64}$`)
 
-// dillVersion is what the dill beside the agent says it is, or "" if unknown.
-func dillVersion(ctx context.Context) string {
-	ctx, cancel := context.WithTimeout(ctx, 5*time.Second)
-	defer cancel()
-	out, err := exec.CommandContext(ctx, "dill", "version").Output()
-	if v := strings.TrimSpace(string(out)); err == nil && dillVersionPattern.MatchString(v) {
-		return v
+// dillModule is Dill's Go module, whose host package deploys.
+const dillModule = "github.com/umayr/dill"
+
+// dillLibraryVersion is the version of Dill's host package built into this
+// binary, which is what deploys, or "" if unknown. A dill program beside it may
+// be another version; it does not deploy for an agent.
+func dillLibraryVersion() string {
+	info, ok := debug.ReadBuildInfo()
+	if !ok {
+		return ""
+	}
+	return moduleVersion(info, dillModule)
+}
+
+func moduleVersion(info *debug.BuildInfo, path string) string {
+	for _, dep := range info.Deps {
+		if dep.Path != path {
+			continue
+		}
+		if dep.Replace != nil {
+			dep = dep.Replace
+		}
+		if dillVersionPattern.MatchString(dep.Version) {
+			return dep.Version
+		}
+		return ""
 	}
 	return ""
 }
 
 // deployOpener says how to open Dill's host package for this engine. The
 // folders it needs are made here; the engine must see the secret files and the
-// uploaded projects at the paths the agent sees them at.
-func deployOpener(dir, pkl, engineName, socket string) (open func(context.Context) (*agenthost.Deploying, error), closeAll func(), err error) {
+// uploaded projects at the paths the agent sees them at. secrets is the secret
+// files folder, which is made inside dir when empty; one that is given is left
+// as it is, since others may write it too.
+func deployOpener(dir, secrets, pkl, engineName, socket string) (open func(context.Context) (*agenthost.Deploying, error), closeAll func(), err error) {
 	if !filepath.IsAbs(dir) {
 		return nil, nil, errors.New("--deploy-dir must be an absolute path")
+	}
+	if secrets != "" && (!filepath.IsAbs(secrets) || filepath.Clean(secrets) != secrets) {
+		return nil, nil, errors.New("the secret files folder must be a clean absolute path")
 	}
 	pklPath, err := exec.LookPath(pkl)
 	if err != nil {
@@ -150,8 +174,11 @@ func deployOpener(dir, pkl, engineName, socket string) (open func(context.Contex
 	if pklPath, err = filepath.Abs(pklPath); err != nil {
 		return nil, nil, err
 	}
-	folders := map[string]string{}
+	folders := map[string]string{"secrets": secrets}
 	for _, name := range []string{"state", "secrets", "pkl-cache", "snapshots"} {
+		if folders[name] != "" {
+			continue
+		}
 		folders[name] = filepath.Join(dir, name)
 		if err := os.MkdirAll(folders[name], 0o700); err != nil {
 			return nil, nil, err
