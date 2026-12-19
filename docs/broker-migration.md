@@ -23,12 +23,16 @@ Nothing is deployed. Before the first deploy, the stack's source must grant the 
 ## What is lost, and what stays refused
 
 - The broker's older secret generations are not carried over and cannot be restored.
-- A local file reference cannot be carried over; change the source to read it from a Vault or Infisical reference, then run the migration again, or remove the stack.
+- A local file reference cannot be carried over; change the source to read it from a Vault or Infisical reference, then run the migration again, or remove the stack (below).
 - Secret files need a rootful engine without user namespace remapping. On any other engine, or when the engine does not say, the review refuses and nothing is removed.
 - A stack with more than one registration, one that deploys to a host, or one whose connection is not configured as a provider is refused with the reason.
 - If the migration record cannot be read, every stack stays protected. A new registration for the same stack name is a different registration and is protected again.
 
 If a step after the removal fails, the stack stays protected; run the migration again to finish it.
+
+## Removing a stack instead
+
+A stack that cannot be migrated, or that you no longer want, can be removed from the same Variables-tab review. **Remove the stack** uses the owner's browser session, the CSRF token, the review's digest and the typed stack name, and runs the same reviewed `dill down` through Brine's local runner, confirmed by reading the engine. It then records the stack's broker registrations as removed in `broker-migrated.json`, so they stop protecting the name, and deletes the stack from Brine as Delete does. Volumes and images are kept. If the record cannot be written, the stack is kept and you can run the removal again. Delete on the stack page stays disabled while the broker protects the stack.
 
 ## Flags
 

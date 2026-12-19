@@ -50,6 +50,7 @@ func Mount(r chi.Router, h *Handler, timeouts httpx.Timeouts) {
 		r.Post("/web/stacks/{name}/git/pull", h.stackGitPull)
 		r.Post("/settings/backup/run", h.backupRun)
 		r.Post("/web/stacks/{name}/broker/migrate", h.brokerMigrate)
+		r.Post("/web/stacks/{name}/broker/remove", h.brokerRemove)
 		r.Post("/web/containers/{id}/start", h.containerStart)
 		r.Post("/web/containers/{id}/stop", h.containerStop)
 		r.Post("/web/containers/{id}/restart", h.containerRestart)

@@ -64,8 +64,13 @@ type brokerMigrationReview struct {
 	Removal      string
 	Digest       string
 	Blocked      []string
-	// Done is set after a completed migration.
-	Done bool
+	// Remove* are the review of removing the stack instead: every registration
+	// the broker holds for it, and what refuses a removal.
+	Registrations []string
+	RemoveDigest  string
+	RemoveBlocked []string
+	// Done is set after a completed migration, Removed after a removal.
+	Done, Removed bool
 }
 
 type secretFileSupport interface {
@@ -83,9 +88,18 @@ func (h *Handler) brokerMigrationReviewFor(ctx context.Context, name string) (*b
 	}
 	var scope secretbroker.Scope
 	scopes, err := h.legacy.Scopes(name)
+	for _, s := range scopes {
+		d.Registrations = append(d.Registrations, s.RegistrationID)
+	}
+	slices.Sort(d.Registrations)
 	switch {
 	case err != nil:
+		d.Registrations = nil
+		d.RemoveBlocked = append(d.RemoveBlocked, "The broker's registration state could not be read.")
 		block("The broker's registration state could not be read.")
+	case len(scopes) == 0:
+		d.RemoveBlocked = append(d.RemoveBlocked, "The broker has no registration recorded for this stack.")
+		block("The broker has no registration recorded for this stack.")
 	case len(scopes) != 1:
 		block("This stack has %d broker registrations; only a single registration can be migrated, and the broker is going away. Remove the stack and create it again with managed secrets.", len(scopes))
 	default:
@@ -94,6 +108,7 @@ func (h *Handler) brokerMigrationReviewFor(ctx context.Context, name string) (*b
 	}
 	if stack.Host != "" || stack.RemoteGit != nil {
 		block("This stack deploys to a host. Broker stacks ran on this machine only.")
+		d.RemoveBlocked = append(d.RemoveBlocked, "This stack deploys to a host. Delete it from the stack page instead.")
 	}
 	if scope.RegistrationID != "" {
 		snapshot, err := h.legacy.Load(scope)
@@ -138,10 +153,12 @@ func (h *Handler) brokerMigrationReviewFor(ctx context.Context, name string) (*b
 	var out bytes.Buffer
 	if err := h.agent.Dill().DownPreview(ctx, stack.PklPath, &out); err != nil {
 		block("Dill could not list what a removal would do.")
+		d.RemoveBlocked = append(d.RemoveBlocked, "Dill could not list what a removal would do.")
 	} else if d.Removal = strings.TrimSpace(out.String()); len(d.Removal) > 4096 {
 		d.Removal = d.Removal[:4096] + "…"
 	}
 	d.Digest = d.digest()
+	d.RemoveDigest = d.removeDigest()
 	return d, scope, true
 }
 
@@ -152,6 +169,18 @@ func (d *brokerMigrationReview) digest() string {
 	fmt.Fprintf(h, "%s\x00%s\x00%s\x00", d.Name, d.Registration, d.Removal)
 	for _, row := range d.Secrets {
 		fmt.Fprintf(h, "%s\x00%s\x00%s\x00%s\x00", row.Name, row.Connection, row.Reference, row.Problem)
+	}
+	return hex.EncodeToString(h.Sum(nil))
+}
+
+// removeDigest binds a removal to the stack, every registration it records and
+// Dill's removal list. It differs from the migration digest so neither form can
+// confirm the other.
+func (d *brokerMigrationReview) removeDigest() string {
+	h := sha256.New()
+	fmt.Fprintf(h, "remove\x00%s\x00%s\x00", d.Name, d.Removal)
+	for _, id := range d.Registrations {
+		fmt.Fprintf(h, "%s\x00", id)
 	}
 	return hex.EncodeToString(h.Sum(nil))
 }
