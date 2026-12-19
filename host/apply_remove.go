@@ -149,8 +149,10 @@ func (a *applyRun) remove(ctx context.Context) error {
 	if len(errs) > 0 {
 		return errors.Join(errs...)
 	}
+	// There are jobs to remove only if the engine has them: jobContainers lists
+	// none for one that does not.
+	jobs, _ := a.engine.(orchestrator.JobEngine)
 	for _, job := range a.removal.jobs {
-		jobs := a.engine.(orchestrator.JobEngine)
 		err := a.take(ctx, job.Name, job.ID, true, nil, func(c context.Context) error {
 			return a.engine.StopService(c, job.ID)
 		}, func(c context.Context) error { return jobs.RemoveJob(c, job.ID) })

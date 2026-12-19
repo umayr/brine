@@ -12,6 +12,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/umayr/dill/internal/config"
+	"github.com/umayr/dill/internal/dag"
 	"github.com/umayr/dill/internal/orchestrator"
 )
 
@@ -162,5 +164,41 @@ func TestConsumersFirst(t *testing.T) {
 	}
 	if !slices.Equal(got, []string{"s_deep", "s_web", "s_vpn", "s_other"}) {
 		t.Fatal(got)
+	}
+}
+
+// With a recipe, the recipe's order stands: X depends on app, which uses vpn's
+// network, so X goes first, then app, then vpn.
+func TestOrderRemovalKeepsTheRecipe(t *testing.T) {
+	cfg := &config.DillConfig{Services: map[string]*config.Service{
+		"vpn": {Image: "i"},
+		"app": {Image: "i", NetworkOwner: "vpn", DependsOn: []string{"vpn"}},
+		"x":   {Image: "i", DependsOn: []string{"app"}},
+	}}
+	order, err := dag.NewRemovalOrder(cfg, "s")
+	if err != nil {
+		t.Fatal(err)
+	}
+	lives := map[string]*orchestrator.LiveConfig{"b": {NetworkMode: "container:a"}}
+	resources := func() []orchestrator.OwnedResource {
+		return []orchestrator.OwnedResource{{Name: "s_vpn", Service: "vpn", ID: "a"}, {Name: "s_app", Service: "app", ID: "b"}, {Name: "s_x", Service: "x", ID: "c"}}
+	}
+	names := func(rs []orchestrator.OwnedResource) []string {
+		var out []string
+		for _, r := range rs {
+			out = append(out, r.Service)
+		}
+		return out
+	}
+	with := resources()
+	orderRemoval(order, cfg, with, lives)
+	if got := names(with); !slices.Equal(got, []string{"x", "app", "vpn"}) {
+		t.Fatal("with a recipe", got)
+	}
+	// Found by its labels, the engine's record decides.
+	without := resources()
+	orderRemoval(nil, nil, without, lives)
+	if got := names(without); got[0] != "app" || got[2] != "x" && got[1] != "x" {
+		t.Fatal("without a recipe", got)
 	}
 }

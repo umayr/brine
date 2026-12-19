@@ -123,8 +123,7 @@ func (h *Host) observeRemoval(ctx context.Context, ev *evaluated, engine orchest
 	if out.order, err = dag.NewRemovalOrder(cfg, stack); err != nil {
 		return nil, &Error{Reason: ReasonInvalidConfig, Detail: detail(err.Error(), ev.values)}
 	}
-	out.order.SortResources(intent.Resources)
-	consumersFirst(intent.Resources, lives)
+	orderRemoval(out.order, cfg, intent.Resources, lives)
 
 	verb := VerbStop
 	if request.Action == Down {
@@ -178,6 +177,17 @@ func downHooks(cfg *config.DillConfig, service string) bool {
 	}
 	digest, err := config.DownHookDigest(cfg, service)
 	return err != nil || digest != ""
+}
+
+// orderRemoval puts dependents first. A recipe says so: a consumer of a
+// network depends on its owner there, so its order already has consumers first,
+// and a second sort would only break it. A stack found by its labels has no
+// edges, so the engine's record of who shares whose network decides.
+func orderRemoval(order *dag.RemovalOrder, cfg *config.DillConfig, resources []orchestrator.OwnedResource, lives map[string]*orchestrator.LiveConfig) {
+	order.SortResources(resources)
+	if cfg == nil {
+		consumersFirst(resources, lives)
+	}
 }
 
 // consumersFirst moves a container that shares the network of another one in
