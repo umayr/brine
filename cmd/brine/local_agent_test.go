@@ -336,18 +336,3 @@ func TestLocalBindRootIsTheStacksFiles(t *testing.T) {
 		t.Errorf("a stack Brine does not have: %q", got)
 	}
 }
-
-// A paired host keeps a stack's bind mounts in <deploy-dir>/stacks/<stack>,
-// private, and the same folder every time.
-func TestPairedStackFolder(t *testing.T) {
-	stacks := t.TempDir()
-	for range 2 {
-		dir, err := stackFolder(stacks, "web")
-		if err != nil || dir != filepath.Join(stacks, "web") {
-			t.Fatalf("%q %v", dir, err)
-		}
-		if info, err := os.Lstat(dir); err != nil || !info.IsDir() || info.Mode().Perm() != 0o700 {
-			t.Fatalf("%v %v", info, err)
-		}
-	}
-}

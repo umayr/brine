@@ -1,14 +1,22 @@
 package main
 
 import (
+	"context"
 	"fmt"
 	"io"
+	"maps"
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/docker/docker/api/types/container"
+	"github.com/docker/docker/api/types/filters"
+	"github.com/docker/docker/api/types/network"
+	"github.com/docker/docker/client"
 
 	"github.com/umayr/brine/internal/agentapi"
 	"github.com/umayr/brine/internal/engine"
@@ -25,14 +33,25 @@ func (h ownHost) Client(id string) (agentapi.HostServiceClient, error) {
 	return h.agent.Client(), nil
 }
 
-// TestBrinesOwnAgentPlansOnARealEngine starts Brine's own agent the way Brine
-// does and has it upload and plan a synthetic stack. Nothing is applied, so the
-// engine is not changed.
-//
-// Set BRINE_DEPLOY_TEST_HOST to a throwaway engine's local socket
-// (unix:///path) and BRINE_DEPLOY_TEST_KIND to docker or podman, and have pkl
-// on the path.
-func TestBrinesOwnAgentPlansOnARealEngine(t *testing.T) {
+// ownAgentRig is Brine's own agent on a throwaway engine, started the way Brine
+// starts it.
+type ownAgentRig struct {
+	own        *localAgent
+	containers *engine.DockerEngine
+	described  *agentapi.DescribeResponse
+	address    string
+	kind       string
+	schema     string
+	// workspace stands for the stack's files: its relative bind mounts resolve here.
+	workspace string
+}
+
+// startOwnAgent needs BRINE_DEPLOY_TEST_HOST set to a throwaway engine's local
+// socket (unix:///path), BRINE_DEPLOY_TEST_KIND set to docker or podman, and pkl
+// on the path. The engine must see this machine's temporary folder at the same
+// path, as it must see Brine's data directory.
+func startOwnAgent(t *testing.T) *ownAgentRig {
+	t.Helper()
 	address, kind := os.Getenv("BRINE_DEPLOY_TEST_HOST"), os.Getenv("BRINE_DEPLOY_TEST_KIND")
 	if !strings.HasPrefix(address, "unix://") {
 		t.Skip("set BRINE_DEPLOY_TEST_HOST to a throwaway engine's unix:// socket")
@@ -75,6 +94,15 @@ func TestBrinesOwnAgentPlansOnARealEngine(t *testing.T) {
 	if d.GetEngine().GetId() == "" || !strings.HasPrefix(d.GetEngine().GetId(), kind+":") {
 		t.Fatalf("engine %v", d.GetEngine())
 	}
+	return &ownAgentRig{own: own, containers: containers, described: d, address: address, kind: kind, schema: string(schema), workspace: workspace}
+}
+
+// TestBrinesOwnAgentPlansOnARealEngine starts Brine's own agent the way Brine
+// does and has it upload and plan a synthetic stack. Nothing is applied, so the
+// engine is not changed. See startOwnAgent for the engine it needs.
+func TestBrinesOwnAgentPlansOnARealEngine(t *testing.T) {
+	rig := startOwnAgent(t)
+	own, containers, d, kind, schema := rig.own, rig.containers, rig.described, rig.kind, rig.schema
 
 	stack := fmt.Sprintf("b5a-%d", time.Now().UnixNano()%1_000_000)
 	main := fmt.Sprintf("amends \"dill.pkl\"\nconfig {\n  engine = %q\n  services {\n    [\"web\"] {\n      image = \"docker.io/library/alpine:3.22\"\n      command = List(\"sleep\", \"3600\")\n    }\n  }\n}\n", kind)
@@ -104,5 +132,118 @@ func TestBrinesOwnAgentPlansOnARealEngine(t *testing.T) {
 				t.Fatalf("planning made container %s", c.Name)
 			}
 		}
+	}
+}
+
+// TestBrinesOwnAgentKeepsRelativeBinds deploys a stack with a relative bind
+// mount through Brine's own agent, then deploys it again from a new upload. The
+// bind resolves in the stack's files, as for the dill program, not in the
+// upload: the source stays the same and the container is left as it is. The
+// test removes what it made. See startOwnAgent for the engine it needs.
+func TestBrinesOwnAgentKeepsRelativeBinds(t *testing.T) {
+	rig := startOwnAgent(t)
+	stack := fmt.Sprintf("b5a-bind-%d", time.Now().UnixNano()%1_000_000)
+	t.Cleanup(func() { removeEngineStack(t, rig.address, stack) })
+	data := filepath.Join(rig.workspace, "data")
+	if err := os.Mkdir(data, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(data, "kept"), []byte("data"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	main := fmt.Sprintf("amends \"dill.pkl\"\nconfig {\n  engine = %q\n  services {\n    [\"web\"] {\n      image = \"docker.io/library/alpine:3.22\"\n      command = List(\"sleep\", \"3600\")\n      mounts { new BindMount { source = \"./data\"; target = \"/data\" } }\n    }\n  }\n}\n", rig.kind)
+	svc := hostdeploy.New(ownHost{rig.own}, hostdeploy.NewStore(t.TempDir()), nil)
+	deploy := func(files map[string]string) *agentapi.DeployPlan {
+		t.Helper()
+		names := slices.Sorted(maps.Keys(files))
+		rec, err := svc.Plan(t.Context(), hostdeploy.PlanInput{Stack: stack, Host: hostdeploy.LocalHost, Actor: "owner", Entrypoint: "main.pkl",
+			Source: hostdeploy.Source{Kind: "workspace", Archive: func() (io.ReadCloser, error) {
+				return hostdeploy.ArchiveFiles(names, func(n string) (string, error) { return files[n], nil })
+			}}})
+		if err != nil {
+			t.Fatalf("plan: %v", err)
+		}
+		plan, err := hostdeploy.PlanOf(rec)
+		if err != nil {
+			t.Fatal(err)
+		}
+		run, err := svc.Apply(t.Context(), hostdeploy.ApplyInput{Stack: stack, RequestID: rec.RequestID, Host: hostdeploy.LocalHost, Actor: "owner"})
+		if err != nil {
+			t.Fatalf("apply: %v", err)
+		}
+		ctx, cancel := context.WithTimeout(t.Context(), 3*time.Minute)
+		defer cancel()
+		for from := 0; ; {
+			p := run.Wait(ctx, from)
+			if p.Done {
+				if p.Result.GetOutcome() != "succeeded" {
+					t.Fatalf("apply: %v", p.Result)
+				}
+				return plan
+			}
+			if ctx.Err() != nil {
+				t.Fatal("the deploy did not finish")
+			}
+			from = p.Next
+		}
+	}
+
+	deploy(map[string]string{"dill.pkl": rig.schema, "main.pkl": main})
+	id, sources := engineStackContainer(t, rig.address, stack)
+	if want, _ := filepath.EvalSymlinks(data); len(sources) != 1 || sources[0] != want {
+		t.Fatalf("bind sources %v, want %s", sources, want)
+	}
+	// A new upload of the same project: the same bind source, nothing to change.
+	plan := deploy(map[string]string{"dill.pkl": rig.schema, "main.pkl": main, "notes.txt": "a new upload"})
+	for _, change := range plan.GetChanges() {
+		if change.GetResource().GetKind() == "container" && change.GetVerb() != "none" {
+			t.Errorf("the redeploy changes the container: %v", change)
+		}
+	}
+	again, sourcesAgain := engineStackContainer(t, rig.address, stack)
+	if again != id || !slices.Equal(sourcesAgain, sources) {
+		t.Errorf("after the redeploy: container %s with %v, before %s with %v", again, sourcesAgain, id, sources)
+	}
+}
+
+// engineStackContainer is the ID and bind sources of the one container of a stack.
+func engineStackContainer(t *testing.T, address, stack string) (string, []string) {
+	t.Helper()
+	docker, err := client.NewClientWithOpts(client.WithHost(address), client.WithAPIVersionNegotiation())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer docker.Close()
+	list, err := docker.ContainerList(t.Context(), container.ListOptions{All: true, Filters: filters.NewArgs(filters.Arg("label", "dill.stack="+stack))})
+	if err != nil || len(list) != 1 {
+		t.Fatalf("containers of %s: %v %v", stack, list, err)
+	}
+	var sources []string
+	for _, m := range list[0].Mounts {
+		if m.Type == "bind" {
+			sources = append(sources, m.Source)
+		}
+	}
+	return list[0].ID, sources
+}
+
+// removeEngineStack removes the containers and networks of a test's stack, and
+// nothing else.
+func removeEngineStack(t *testing.T, address, stack string) {
+	docker, err := client.NewClientWithOpts(client.WithHost(address), client.WithAPIVersionNegotiation())
+	if err != nil {
+		t.Logf("cleanup: %v", err)
+		return
+	}
+	defer docker.Close()
+	ctx := context.Background()
+	match := filters.NewArgs(filters.Arg("label", "dill.stack="+stack))
+	containers, _ := docker.ContainerList(ctx, container.ListOptions{All: true, Filters: match})
+	for _, c := range containers {
+		_ = docker.ContainerRemove(ctx, c.ID, container.RemoveOptions{Force: true})
+	}
+	networks, _ := docker.NetworkList(ctx, network.ListOptions{Filters: match})
+	for _, n := range networks {
+		_ = docker.NetworkRemove(ctx, n.ID)
 	}
 }

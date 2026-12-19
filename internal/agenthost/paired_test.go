@@ -8,14 +8,12 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"io/fs"
 	"net"
 	"net/http/httptest"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"regexp"
-	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -34,25 +32,15 @@ import (
 	"github.com/umayr/brine/internal/hosts"
 )
 
-// pairedHost is a paired host for a test: Brine's side, the agent, and Dill's
-// host package on the engine at BRINE_DEPLOY_TEST_HOST.
-type pairedHost struct {
-	c         agentapi.HostServiceClient
-	service   *agenthost.Service
-	described *agentapi.DescribeResponse
-	address   string
-	kindName  string
-	// stacks holds each stack's folder for relative bind mounts, as the agent's
-	// <deploy-dir>/stacks does.
-	stacks string
-}
-
-// startPairedHost pairs a host with Brine and enables deploying on it. It needs
-// a throwaway engine: set BRINE_DEPLOY_TEST_HOST to its API address (such as
-// tcp://127.0.0.1:2375, or a unix:// socket) and BRINE_DEPLOY_TEST_KIND to
-// docker or podman, and have pkl on the path.
-func startPairedHost(t *testing.T) *pairedHost {
-	t.Helper()
+// TestPairedHostDeploys runs a deploy from Brine's side of a paired host, with
+// Dill's host package on a real engine: upload, plan, apply, status, a dropped
+// stream, cancel, fence and acknowledge.
+//
+// It needs a throwaway engine. Set BRINE_DEPLOY_TEST_HOST to its API address
+// (such as tcp://127.0.0.1:2375) and BRINE_DEPLOY_TEST_KIND to docker or
+// podman, and have pkl on the path. The test deploys alpine:3.22 under stacks
+// named b4a-<random> and removes what it made.
+func TestPairedHostDeploys(t *testing.T) {
 	address, kindName := os.Getenv("BRINE_DEPLOY_TEST_HOST"), os.Getenv("BRINE_DEPLOY_TEST_KIND")
 	if address == "" {
 		t.Skip("set BRINE_DEPLOY_TEST_HOST to a throwaway engine")
@@ -66,18 +54,15 @@ func startPairedHost(t *testing.T) *pairedHost {
 		kind, hostKind = agentapi.EngineKind_ENGINE_KIND_PODMAN, host.Podman
 	}
 
+	// Dill talks to the engine over a unix socket, so give it one.
 	short, err := os.MkdirTemp("", "b4a")
 	if err != nil {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = os.RemoveAll(short) })
-	// Dill talks to the engine over a unix socket, so give it one.
-	socket, isUnix := strings.CutPrefix(address, "unix://")
-	if !isUnix {
-		socket = unixProxy(t, filepath.Join(short, "e.sock"), strings.TrimPrefix(address, "tcp://"))
-	}
+	socket := unixProxy(t, filepath.Join(short, "e.sock"), strings.TrimPrefix(address, "tcp://"))
 	folders := map[string]string{}
-	for _, name := range []string{"state", "secrets", "pkl", "snapshots", "stacks"} {
+	for _, name := range []string{"state", "secrets", "pkl", "snapshots"} {
 		folders[name] = filepath.Join(short, name)
 		if err := os.Mkdir(folders[name], 0o700); err != nil {
 			t.Fatal(err)
@@ -113,13 +98,7 @@ func startPairedHost(t *testing.T) *pairedHost {
 	}
 	t.Cleanup(func() { local.Close() })
 	service := &agenthost.Service{Version: "test", Engine: local, Kind: kind, Access: agent.Access}
-	service.EnableDeploy(&agenthost.Deploying{Deployer: opened, Snapshots: folders["snapshots"], BindRoot: func(stack string) (string, error) {
-		dir := filepath.Join(folders["stacks"], stack)
-		if err := os.Mkdir(dir, 0o700); err != nil && !errors.Is(err, fs.ErrExist) {
-			return "", err
-		}
-		return dir, nil
-	}})
+	service.EnableDeploy(&agenthost.Deploying{Deployer: opened, Snapshots: folders["snapshots"]})
 	ctx, stop := context.WithCancel(context.Background())
 	ended := make(chan struct{})
 	go func() { defer close(ended); _ = agent.Run(ctx, service) }()
@@ -144,17 +123,6 @@ func startPairedHost(t *testing.T) *pairedHost {
 	if want, _ := opened.Info(t.Context()); described.GetEngine().GetId() != want.EngineID {
 		t.Errorf("engine ID %q, Dill says %q", described.GetEngine().GetId(), want.EngineID)
 	}
-	return &pairedHost{c: c, service: service, described: described, address: address, kindName: kindName, stacks: folders["stacks"]}
-}
-
-// TestPairedHostDeploys runs a deploy from Brine's side of a paired host, with
-// Dill's host package on a real engine: upload, plan, apply, status, a dropped
-// stream, cancel, fence and acknowledge. See startPairedHost for the engine it
-// needs. The test deploys alpine:3.22 under stacks named b4a-<random> and
-// removes what it made.
-func TestPairedHostDeploys(t *testing.T) {
-	p := startPairedHost(t)
-	c, service, described, address, kindName := p.c, p.service, p.described, p.address, p.kindName
 
 	suffix := fmt.Sprintf("%d", time.Now().UnixNano()%1_000_000)
 	steady, waiting, stopping := "b4a-steady-"+suffix, "b4a-wait-"+suffix, "b4a-term-"+suffix
@@ -456,93 +424,4 @@ func removeStacks(t *testing.T, address string, stacks ...string) {
 			_ = docker.VolumeRemove(ctx, v.Name, true)
 		}
 	}
-}
-
-// TestPairedHostKeepsRelativeBinds redeploys a stack with a relative bind mount
-// from a new upload. The bind resolves in the stack's own folder on the host,
-// not in the upload, so its source stays the same and the container is left as
-// it is.
-//
-// Bind sources are folders on this machine, so the engine must see them: set
-// BRINE_DEPLOY_TEST_HOST to a local engine's unix:// socket (see
-// startPairedHost).
-func TestPairedHostKeepsRelativeBinds(t *testing.T) {
-	if !strings.HasPrefix(os.Getenv("BRINE_DEPLOY_TEST_HOST"), "unix://") {
-		t.Skip("set BRINE_DEPLOY_TEST_HOST to a local engine's unix:// socket")
-	}
-	p := startPairedHost(t)
-	suffix := fmt.Sprintf("%06d", time.Now().UnixNano()%1_000_000)
-	stack := "b4a-bind-" + suffix
-	t.Cleanup(func() { removeStacks(t, p.address, stack) })
-	schema, err := os.ReadFile(filepath.Join(dillDir(t), "dill.pkl"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	main := fmt.Sprintf("amends \"dill.pkl\"\nconfig {\n  engine = %q\n  services {\n    [\"web\"] {\n      image = \"docker.io/library/alpine:3.22\"\n      command = List(\"sleep\", \"3600\")\n      mounts { new BindMount { source = \"./data\"; target = \"/data\" } }\n    }\n  }\n}\n", p.kindName)
-	// The stack's data, which a redeploy must keep using.
-	data := filepath.Join(p.stacks, stack, "data")
-	if err := os.MkdirAll(data, 0o700); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(filepath.Join(data, "kept"), []byte("data"), 0o600); err != nil {
-		t.Fatal(err)
-	}
-	deploy := func(snapshot string) *agentapi.DeployRequest {
-		return &agentapi.DeployRequest{Action: agentapi.DeployAction_DEPLOY_ACTION_UP, Stack: stack, Recipe: &agentapi.DeployRecipe{SnapshotId: snapshot, Entrypoint: "main.pkl"}}
-	}
-	up := func(snapshot, id string) *agentapi.DeployPlan {
-		t.Helper()
-		planned, err := p.c.Plan(t.Context(), &agentapi.PlanRequest{Request: deploy(snapshot)})
-		if err != nil {
-			t.Fatalf("plan: %v", err)
-		}
-		if result := applyAndWait(t, p.c, &agentapi.ApplyRequest{RequestId: id, Request: deploy(snapshot), Digest: planned.GetPlan().GetDigest()}); result.GetOutcome() != "succeeded" {
-			t.Fatalf("apply: %v", result)
-		}
-		return planned.GetPlan()
-	}
-
-	first := upload(t, p.c, stack, tarOf(t, map[string]string{"dill.pkl": string(schema), "main.pkl": main}))
-	up(first, "66666666666666666666666666"+suffix)
-	id, sources := stackContainer(t, p.address, stack)
-	if want, _ := filepath.EvalSymlinks(data); len(sources) != 1 || sources[0] != want {
-		t.Fatalf("bind sources %v, want %s", sources, want)
-	}
-
-	// A new upload of the same project: a new snapshot, the same bind source.
-	second := upload(t, p.c, stack, tarOf(t, map[string]string{"dill.pkl": string(schema), "main.pkl": main, "notes.txt": "a new upload"}))
-	if second == first {
-		t.Fatal("the new upload is the same snapshot")
-	}
-	plan := up(second, "77777777777777777777777777"+suffix)
-	for _, change := range plan.GetChanges() {
-		if change.GetResource().GetKind() == "container" && change.GetVerb() != "none" {
-			t.Errorf("the redeploy changes the container: %v", change)
-		}
-	}
-	again, sourcesAgain := stackContainer(t, p.address, stack)
-	if again != id || !slices.Equal(sourcesAgain, sources) {
-		t.Errorf("after the redeploy: container %s with %v, before %s with %v", again, sourcesAgain, id, sources)
-	}
-}
-
-// stackContainer is the ID and bind sources of the one container of a stack.
-func stackContainer(t *testing.T, address, stack string) (string, []string) {
-	t.Helper()
-	docker, err := client.NewClientWithOpts(client.WithHost(address), client.WithAPIVersionNegotiation())
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer docker.Close()
-	list, err := docker.ContainerList(t.Context(), container.ListOptions{All: true, Filters: filters.NewArgs(filters.Arg("label", "dill.stack="+stack))})
-	if err != nil || len(list) != 1 {
-		t.Fatalf("containers of %s: %v %v", stack, list, err)
-	}
-	var sources []string
-	for _, m := range list[0].Mounts {
-		if m.Type == "bind" {
-			sources = append(sources, m.Source)
-		}
-	}
-	return list[0].ID, sources
 }

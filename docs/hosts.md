@@ -111,20 +111,17 @@ be removed with `docker volume rm <name>` (the volume is labelled
 older `dill` ignores the marker and does not wait.
 
 - `--deploy-dir` (default: `deploy` inside `--state-dir`) holds Dill's state,
-  secret files, Pkl's cache, the uploaded projects and each stack's folder for
-  relative bind mounts. **Mount it at the same path inside the agent's container
-  and on the host**, so a bind mount means the same thing to the engine. `--pkl`
-  names the Pkl program (the image has one).
-- A relative bind source such as `./data` resolves in the stack's own folder,
-  `<deploy-dir>/stacks/<stack>/`, not in the uploaded copy, so a redeploy keeps
-  the same folder and the container. The agent makes that folder (0700) the
-  first time it deploys the stack; nothing removes it. Dill neither creates nor
-  copies anything into it: **a file shipped in the project and bind-mounted by a
-  relative path, such as `./nginx.conf`, is not there**. Put it in the stack's
-  folder by hand, or use an absolute path. A container deployed by an older
-  agent, whose bind source is inside an uploaded copy and holds data, is refused
-  with both paths until you move the data into the stack's folder; an empty or
-  missing old source is not refused.
+  secret files, Pkl's cache and the uploaded projects. **Mount it at the same
+  path inside the agent's container and on the host**, so a relative bind mount in
+  a project means the same thing to the engine. `--pkl` names the Pkl program
+  (the image has one).
+- **Relative bind mounts are a known gap on paired hosts.** A relative bind
+  source such as `./data` names a folder in that deploy's uploaded copy, which
+  changes on every deploy, so a file shipped in the project, such as
+  `./nginx.conf`, is found, but each new upload recreates the container. Dill
+  refuses, before any change and naming both paths, a redeploy that would move a
+  bind source away from a folder that holds data to one that is missing or
+  empty: move the data first, or use an absolute path for data.
 - A project is uploaded as a snapshot, unpacked into a folder only root can
   read. Links in it must be relative and stay inside it. Snapshots can hold
   credentials. The one a stack's last deploy used, and those of running requests,
