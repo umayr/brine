@@ -116,7 +116,11 @@ func (h *Handler) agentServiceAction(w http.ResponseWriter, r *http.Request, id 
 	out, err := h.automate(ctx, t.Stack, auth.Identity(r), action, "", []string{t.Service}, true, nil)
 	if err != nil && !out.Sent {
 		n := h.hostMessage(err)
-		http.Error(w, strings.TrimSpace(n.Title+". "+n.Text+" Nothing was sent."), http.StatusConflict)
+		msg := n.Title + ". " + n.Text
+		if !strings.Contains(n.Text, "Nothing was sent") {
+			msg += " Nothing was sent."
+		}
+		http.Error(w, strings.TrimSpace(msg), http.StatusConflict)
 		return
 	}
 	rec := out.Record

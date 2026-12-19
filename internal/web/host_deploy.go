@@ -8,6 +8,8 @@ import (
 	"net/http"
 	"strings"
 	"time"
+	"unicode"
+	"unicode/utf8"
 
 	"github.com/go-chi/chi/v5"
 
@@ -372,7 +374,18 @@ func (h *Handler) hostMessage(err error) hostNoticeData {
 		n.Title, n.Tone = "Unavailable", "err"
 		n.Text = "The call to the host failed: " + safeError(err) + ". Nothing is known about it from here."
 	}
+	// Errors are lowercase; the page shows a sentence.
+	n.Text = sentence(n.Text)
 	return n
+}
+
+// sentence starts s with a capital letter.
+func sentence(s string) string {
+	r, size := utf8.DecodeRuneInString(s)
+	if size == 0 || unicode.IsUpper(r) {
+		return s
+	}
+	return string(unicode.ToUpper(r)) + s[size:]
 }
 
 func safeError(err error) string {
