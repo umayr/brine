@@ -32,6 +32,7 @@ import (
 // Server is the brine HTTP server.
 type Server struct {
 	cfg                *config.Config
+	templatesErr       error // from parsing the page templates in New; Run refuses to start with it
 	audit              *audit.Store
 	mux                chi.Router   // the chi router, used to resolve route patterns for audit entries
 	base               http.Handler // everything that serves requests, before the audit wrapper
@@ -103,6 +104,9 @@ func New(cfg *config.Config, ag agent.Agent, st store.StackStore, rs store.Recip
 	}
 	h.EnableAudit(auditLog)
 	s := &Server{audit: auditLog, mux: r, cfg: cfg, agent: ag, store: st, recipes: rs, git: gr, router: r, web: h, authn: authn, mount: mount}
+	// Parse the page templates before any request, so no request pays for it.
+	// Run refuses to start if they don't parse.
+	s.templatesErr = h.PrepareTemplates()
 	s.installSecrets()
 	h.EnableSecrets(s.secrets, s.localSecrets)
 	web.Mount(r, h, timeouts)
@@ -137,6 +141,9 @@ func (s *Server) Run(ctx context.Context) (runErr error) {
 	}()
 	if err := s.cfg.Validate(); err != nil {
 		return err
+	}
+	if s.templatesErr != nil {
+		return fmt.Errorf("parse page templates: %w", s.templatesErr)
 	}
 	if s.cfg.LocalAttemptHistoryDir != "" {
 		if s.authn == nil || !s.authn.Enabled() {
