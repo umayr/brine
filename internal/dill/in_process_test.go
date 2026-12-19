@@ -50,6 +50,28 @@ config {
   }
 }
 `,
+	// Container names are checked against the name Brine deploys the stack
+	// as, not the recipe's own name.
+	"stack clash": `amends "dill.pkl"
+config {
+  name = "recipe-name"
+  engine = "docker"
+  services {
+    ["web"] { image = "nginx:alpine" }
+    ["proxy"] { image = "nginx:alpine"; containerName = "brine-parity_web" }
+  }
+}
+`,
+	"recipe name unused": `amends "dill.pkl"
+config {
+  name = "recipe-name"
+  engine = "docker"
+  services {
+    ["web"] { image = "nginx:alpine" }
+    ["proxy"] { image = "nginx:alpine"; containerName = "recipe-name_web" }
+  }
+}
+`,
 	"secrets": `amends "dill.pkl"
 config {
   name = "brine-parity"
@@ -166,6 +188,15 @@ func TestInProcessValidation(t *testing.T) {
 		var evaluation *EvaluatorError
 		if err == nil || errors.As(err, &evaluation) || !strings.Contains(err.Error(), "same") {
 			t.Fatalf("got %v", err)
+		}
+	})
+	t.Run("container names are checked against the stack Brine deploys", func(t *testing.T) {
+		r := inProcessRunner(t, pkl)
+		if err := r.Validate(ctx, inProcessProject(t, schema, inProcessCases["stack clash"])); err == nil || !strings.Contains(err.Error(), "conflicts") {
+			t.Fatalf("clash with the deployed stack's container: %v", err)
+		}
+		if err := r.Validate(ctx, inProcessProject(t, schema, inProcessCases["recipe name unused"])); err != nil {
+			t.Fatalf("the recipe's own name was used: %v", err)
 		}
 	})
 	t.Run("variables are the stack's and their values are not shown", func(t *testing.T) {

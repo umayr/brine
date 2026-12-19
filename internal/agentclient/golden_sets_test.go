@@ -19,7 +19,7 @@ import (
 	"github.com/umayr/brine/internal/brokerwire"
 )
 
-const goldenDir = "../dill/testdata/dill-0.25.0"
+const goldenDir = "../dill/testdata/dill-0.26.0"
 
 // Placeholder identity used by the agent goldens.
 var goldenID = strings.Repeat("0", 31) + "1"

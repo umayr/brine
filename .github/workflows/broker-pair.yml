@@ -37,7 +37,7 @@ jobs:
         with:
           path: brine
           persist-credentials: false
-      - name: Checkout Dill v0.25.0 toolchain definition (not a binary build)
+      - name: Checkout Dill v0.26.0 toolchain definition (not a binary build)
         uses: actions/checkout@v4
         with:
           repository: umayr/dill
@@ -58,18 +58,18 @@ jobs:
       - name: Install pinned Pkl and verified released Dill
         working-directory: dill
         run: |
-          grep -qx 'ARG DILL_VERSION=0.25.0' ../brine/Dockerfile
+          grep -qx 'ARG DILL_VERSION=0.26.0' ../brine/Dockerfile
           python3 scripts/install-pkl.py "$RUNNER_TEMP/pkl"
           mkdir -p bin
-          curl -fsSL --retry 3 https://github.com/umayr/dill/releases/download/v0.25.0/dill-linux-amd64 -o bin/dill
-          curl -fsSL --retry 3 'https://github.com/umayr/dill/releases/download/v0.25.0/dill%400.25.0.zip' -o schema.zip
-          echo '11df0e6a1540b4dbc49e392c7fc86a2ae444c1be64e9c5dbe36208b82f328977  bin/dill' | sha256sum -c
+          curl -fsSL --retry 3 https://github.com/umayr/dill/releases/download/v0.26.0/dill-linux-amd64 -o bin/dill
+          curl -fsSL --retry 3 'https://github.com/umayr/dill/releases/download/v0.26.0/dill%400.26.0.zip' -o schema.zip
+          echo 'dcd0788b504a565cc5e0a1427d8e80d5de94433093e3c16a3a0e9c8cdfe3984c  bin/dill' | sha256sum -c
           echo '660c3800ec9b13d23f3f2a072a3d15b33328668be4c4d88b86567bba729d9b5e  schema.zip' | sha256sum -c
           test "$(unzip -Z1 schema.zip)" = dill.pkl
           unzip -p schema.zip dill.pkl > released-dill.pkl
           cmp dill.pkl released-dill.pkl
           chmod 0700 bin/dill
-          test "$(bin/dill version)" = v0.25.0
+          test "$(bin/dill version)" = v0.26.0
       - name: Build web assets and browser tooling
         working-directory: brine
         run: |

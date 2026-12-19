@@ -69,6 +69,16 @@ run by hand on the host use the agent's folder. An agent whose access changes
 from deploy to read-only keeps it open, and its marker, until it restarts; it
 still refuses every deploy call.
 
+From Dill v0.26.0, a `dill` run by hand where that marker exists takes the
+agent's stack lock and waits while the agent deploys the same stack. **Run it on
+the engine's host as the user who owns the agent's `--deploy-dir`**, usually
+root. Otherwise it refuses and says why: for example as a non-root user in the
+`docker` group, from a Mac pointed at an engine in a VM, or when the engine has
+markers for several folders. A marker left by an agent that no longer runs can
+be removed with `docker volume rm <name>` (the volume is labelled
+`dill.state-marker`); it comes back when an agent opens the engine again. An
+older `dill` ignores the marker and does not wait.
+
 - `--deploy-dir` (default: `deploy` inside `--state-dir`) holds Dill's state,
   secret files, Pkl's cache and the uploaded projects. **Mount it at the same
   path inside the agent's container and on the host**, so a relative bind mount in

@@ -67,7 +67,7 @@ func newManualStopFixture(t *testing.T) *manualStopFixture {
 	const socket = "unix:///run/docker.sock"
 	const engine = "11111111-1111-4111-8111-111111111111"
 	const epoch = "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA"
-	raw, err := os.ReadFile("../dill/testdata/dill-0.25.0/preflight/preview-up-config-noop.json")
+	raw, err := os.ReadFile("../dill/testdata/dill-0.26.0/preflight/preview-up-config-noop.json")
 	var fixture struct{ Stdout map[string]any }
 	if err != nil || json.Unmarshal(raw, &fixture) != nil {
 		t.Fatal("invalid preview fixture", err)

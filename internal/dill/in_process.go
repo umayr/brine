@@ -31,7 +31,11 @@ func (r *Runner) validateInProcess(ctx context.Context, pklPath string, text *st
 		}
 	}
 	recipe := host.Recipe{Root: filepath.Dir(pklPath), Entrypoint: filepath.Base(pklPath), Variables: variables}
-	result, err := host.Validate(ctx, *r.InProcess, recipe, text)
+	// Container names are checked against the name Brine deploys the stack
+	// as, which the dill program gets from -p.
+	options := *r.InProcess
+	options.Stack = stack
+	result, err := host.Validate(ctx, options, recipe, text)
 	if err != nil {
 		return inProcessError("validate", err)
 	}

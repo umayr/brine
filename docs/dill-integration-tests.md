@@ -1,22 +1,22 @@
 # Released Dill integration tests
 
-`TestReleasedDill` runs Brine's local Dill runner against v0.25.0, the release bundled in the Brine image. It does not start Brine or connect to a container engine. The test is opt-in: `go test ./...` skips it unless `BRINE_TEST_DILL` is set. Once enabled, missing prerequisites and a mismatched release version are errors.
+`TestReleasedDill` runs Brine's local Dill runner against v0.26.0, the release bundled in the Brine image. It does not start Brine or connect to a container engine. The test is opt-in: `go test ./...` skips it unless `BRINE_TEST_DILL` is set. Once enabled, missing prerequisites and a mismatched release version are errors.
 
 ## Setup
 
 Use the Go version in `go.mod` and install [Pkl 0.31.1](https://github.com/apple/pkl/releases/tag/0.31.1), the version bundled in Brine. The test checks the Pkl executable on `PATH` or uses `DILL_PKL_PATH` if set. It passes the resolved path to Dill so the test does not use Dill's downloader or cache.
 
-Download the matching binary and schema archive from the [Dill v0.25.0 release](https://github.com/umayr/dill/releases/tag/v0.25.0). For macOS arm64:
+Download the matching binary and schema archive from the [Dill v0.26.0 release](https://github.com/umayr/dill/releases/tag/v0.26.0). For macOS arm64:
 
 ```sh
 mkdir -p /tmp/brine-dill-test
 cd /tmp/brine-dill-test
-curl -fL -o dill https://github.com/umayr/dill/releases/download/v0.25.0/dill-darwin-arm64
-curl -fL -o schema.zip 'https://github.com/umayr/dill/releases/download/v0.25.0/dill%400.25.0.zip'
+curl -fL -o dill https://github.com/umayr/dill/releases/download/v0.26.0/dill-darwin-arm64
+curl -fL -o schema.zip 'https://github.com/umayr/dill/releases/download/v0.26.0/dill%400.26.0.zip'
 shasum -a 256 dill schema.zip
 # Compare both digests below before running Dill or extracting the schema.
 chmod +x dill
-./dill version  # v0.25.0
+./dill version  # v0.26.0
 unzip -p schema.zip dill.pkl > dill.pkl
 ```
 
@@ -24,11 +24,11 @@ Use the binary and SHA-256 digest for your platform:
 
 | Release asset | SHA-256 |
 | --- | --- |
-| `dill-darwin-arm64` | `e099a925e5babbb10774654dcb2b2edd262ff17a523ae54626b0db214dc828a3` |
-| `dill-darwin-amd64` | `d687f674dbd402cd787e37360432144509b2520d5d0a34bdb561de0e043428b7` |
-| `dill-linux-amd64` | `11df0e6a1540b4dbc49e392c7fc86a2ae444c1be64e9c5dbe36208b82f328977` |
-| `dill-linux-arm64` | `6ff0f5eeef6a13e224515cb00cfba4451c4f16ef3f30e44535c7f2eeaea8a667` |
-| `dill@0.25.0.zip` | `660c3800ec9b13d23f3f2a072a3d15b33328668be4c4d88b86567bba729d9b5e` |
+| `dill-darwin-arm64` | `6deb2146fb960ad82e0d7e8b24e9fc98e4e91270fcfb380bcf31c57d8e23f38d` |
+| `dill-darwin-amd64` | `ce9034fdae1f7993fb7df90a4f429cd209981aeb7ebcb374a3c97c123fcef9c0` |
+| `dill-linux-amd64` | `dcd0788b504a565cc5e0a1427d8e80d5de94433093e3c16a3a0e9c8cdfe3984c` |
+| `dill-linux-arm64` | `28732c7f9ad3adb2ee5e2b619eddff8d43454c1c8bdee8af135b5fbe6fd98375` |
+| `dill@0.26.0.zip` | `660c3800ec9b13d23f3f2a072a3d15b33328668be4c4d88b86567bba729d9b5e` |
 
 From the Brine checkout, run:
 

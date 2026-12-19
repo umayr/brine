@@ -1,6 +1,6 @@
 # Control-plane backup and recovery
 
-Brine can snapshot its own state while it runs, on demand and on a schedule. It is not a backup storage engine: it writes to a directory you choose, and your own tooling must keep those files off-host. Brine stores stack files and private control-plane data; Dill owns configuration and lifecycle (see [README](../README.md)). The container image bundles Dill v0.25.0 ([Dockerfile](../Dockerfile)). The [offline runbook](#offline-fallback-scope-and-backup-checklist) remains the fallback.
+Brine can snapshot its own state while it runs, on demand and on a schedule. It is not a backup storage engine: it writes to a directory you choose, and your own tooling must keep those files off-host. Brine stores stack files and private control-plane data; Dill owns configuration and lifecycle (see [README](../README.md)). The container image bundles Dill v0.26.0 ([Dockerfile](../Dockerfile)). The [offline runbook](#offline-fallback-scope-and-backup-checklist) remains the fallback.
 
 ## Built-in snapshots
 
