@@ -10,6 +10,7 @@ import (
 	"github.com/umayr/brine/internal/agentapi"
 	"github.com/umayr/brine/internal/hostdeploy"
 	"github.com/umayr/brine/internal/hosts"
+	"github.com/umayr/brine/internal/secretbroker"
 )
 
 // localDir is Brine's own agent and nothing else: no host is paired.
@@ -141,5 +142,28 @@ func TestExistingLocalStackDeploysAndGoesDownWithoutHistory(t *testing.T) {
 	r.host.existing = []*agentapi.Container{{Stack: "web", Labels: map[string]string{"dill.broker-handle": "x"}}}
 	if _, err := r.handler.AutomateHostDeploy(context.Background(), "web", "token", hostdeploy.ActionUp, true, nil); !errors.Is(err, hostdeploy.ErrTakeOverLabel) {
 		t.Fatalf("broker label: %v", err)
+	}
+}
+
+// A local stack the retired broker still protects keeps its reason: the agent's
+// Plan, Stop and Down are disabled with it, as Deploy is on the dill program.
+func TestBrokerProtectedLocalStackRefusesTheAgentsActions(t *testing.T) {
+	rig := newMigrationRig(t, true, secretbroker.ProviderVault)
+	host := &deployHost{actions: []string{"up", "stop", "down"}}
+	rig.h.EnableHostDeploys(hostdeploy.New(&localDir{host: host}, hostdeploy.NewStore(t.TempDir()), nil))
+	rig.h.EnableLocalDeploys()
+	body := rig.do("GET", "/stacks/demo", nil, true).Body.String()
+	for _, id := range []string{"host-plan-button", "host-stop-button", "host-down-button"} {
+		i := strings.Index(body, `id="`+id+`"`)
+		if i < 0 {
+			t.Fatalf("%s missing", id)
+		}
+		tag := body[i : i+strings.Index(body[i:], ">")]
+		if !strings.Contains(tag, `disabled aria-describedby="deploy-disabled-reason"`) {
+			t.Errorf("%s not disabled with the reason: %s", id, tag)
+		}
+	}
+	if !strings.Contains(body, "Deploy unavailable: Migrate off the retired secret broker first") || !strings.Contains(body, "Deploys through Brine's own agent") {
+		t.Fatalf("notes: %s", body)
 	}
 }
