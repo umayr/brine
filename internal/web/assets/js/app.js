@@ -411,3 +411,7 @@ document.addEventListener('keydown', event => {
 });
 
 window.addEventListener('blur', () => showChord(false));
+
+// The keyboard layer and the palette are bound. Tests, and anything else that must not
+// press a key before it is listened for, wait for this instead of a delay.
+document.documentElement.dataset.shellReady = 'true';
