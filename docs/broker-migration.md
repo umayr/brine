@@ -23,7 +23,7 @@ Nothing is deployed. Deploy the stack afterwards like any other.
 ## What is lost, and what stays refused
 
 - The broker's older secret generations are not carried over and cannot be restored.
-- A local file reference cannot be carried over; bind that secret to a provider afterwards.
+- A local file reference cannot be carried over; change the source to read it from a Vault or Infisical reference, then run the migration again, or remove the stack.
 - Secret files need a rootful engine without user namespace remapping. On any other engine, or when the engine does not say, the review refuses and nothing is removed.
 - A stack with more than one registration, one that deploys to a host, or one whose connection is not configured as a provider is refused with the reason.
 - If the migration record cannot be read, every stack stays protected. A new registration for the same stack name is a different registration and is protected again.

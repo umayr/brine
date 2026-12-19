@@ -67,7 +67,7 @@ func (h *Handler) brokerMigrationReviewFor(ctx context.Context, name string) (*b
 	case err != nil:
 		block("The broker's registration state could not be read.")
 	case len(scopes) != 1:
-		block("This stack has %d broker registrations; only a single registration can be migrated.", len(scopes))
+		block("This stack has %d broker registrations; only a single registration can be migrated, and the broker is going away. Remove the stack and create it again with managed secrets.", len(scopes))
 	default:
 		scope = scopes[0]
 		d.Registration = scope.RegistrationID
@@ -95,7 +95,7 @@ func (h *Handler) brokerMigrationReviewFor(ctx context.Context, name string) (*b
 			case secretbroker.ProviderInfisical:
 				row.binding = secretfiles.Binding{Connection: b.ConnectionID, Kind: secrets.KindInfisical, Folder: b.Infisical.Folder, Key: b.Infisical.Key, Revision: uint64(b.Infisical.Version)}
 			default:
-				row.Problem = "A local file reference cannot be carried over. Bind this secret to a provider afterwards."
+				row.Problem = "A local file reference cannot be carried over. Change the stack's source to read this secret from a Vault or Infisical reference, then run the migration again, or remove the stack."
 			}
 			if row.Problem == "" {
 				row.Reference = bindingReference(row.binding)
