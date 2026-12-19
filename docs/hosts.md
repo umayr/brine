@@ -17,7 +17,8 @@ built Brine yourself, set `--agent-image` to an image the hosts can pull.
 ## Pair a host
 
 In Brine, open Hosts and choose **Add host** to get one command. Run it in a root shell on the host. Putting
-`sudo` in front isn't enough for Podman, whose command has two parts.
+`sudo` in front isn't enough for Podman, whose command has two parts. For
+rootless Podman, run it as the user instead (see below).
 
 - The command works once, for 15 minutes, until Brine restarts.
 - It contains a secret, so don't share or save it. If you put `sudo` in front,
@@ -31,10 +32,27 @@ In Brine, open Hosts and choose **Add host** to get one command. Run it in a roo
   host that is paired with another Brine is not taken over. If Brine refuses the
   new command, the host keeps its old pairing.
 
-On Podman, the command needs rootful Podman with its API socket running
-(`systemctl enable --now podman.socket`). Rootless Podman isn't supported yet.
+On Podman, the command needs Podman's API socket running
+(`systemctl enable --now podman.socket`).
 
-Keep `/var/lib/brine-agent` on the host: it holds the agent's key. To upgrade
+For rootless Podman, choose **Podman, rootless**:
+
+- Run the command as the user whose Podman runs the stacks, in that user's own
+  login shell, without `sudo`. The shell fills in the user's id and home: the
+  agent reaches the user's socket at `/run/user/<uid>/podman/podman.sock` and
+  keeps its folder at `~/brine-agent` (`--state-dir`), mounted at the same path.
+- The user's socket must be running (`systemctl --user enable --now
+  podman.socket`). To keep the agent running after the user logs out and start
+  it again after a reboot, enable lingering (`loginctl enable-linger <user>`)
+  and `systemctl --user enable podman-restart.service`.
+- Rootless Podman cannot deliver secret files: Dill reports it, and Brine
+  refuses a deploy to this host for a stack that has managed secret files.
+  Deploy, variables and Git sources work as on rootful Podman.
+- The host's page shows the engine as `Podman <version>, rootless`, and **Edit**
+  pairs it again the same way.
+
+Keep `/var/lib/brine-agent` (`~/brine-agent` on rootless Podman) on the host:
+it holds the agent's key. To upgrade
 the agent, replace its container with a newer image and the same folders; it
 needs no new command.
 

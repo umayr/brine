@@ -1,5 +1,5 @@
 {{/* ui/host-dialog: the dialog that creates a join command. Mode (add|edit); for edit also
-     Name, Access (read-only|deploy) and Engine (docker|podman) to prefill. The command is
+     Name, Access (read-only|deploy) and Engine (docker|podman|podman-rootless) to prefill. The command is
      shown in the dialog once and removed when it closes: it is a secret. */ -}}
 {{define "ui/host-dialog"}}
 <dialog id="host-dialog" class="ui-dialog" aria-labelledby="host-dialog-title" data-host-dialog data-mode="{{.Mode}}">
@@ -22,9 +22,11 @@
         <div class="ui-field ui-dialog-field">
           <label class="ui-label" for="host-engine"><span class="ui-label-text">Container engine on the host</span></label>
           <select id="host-engine" name="engine" class="ui-select">
-            <option value="docker"{{if ne .Engine "podman"}} selected{{end}}>Docker</option>
+            <option value="docker"{{if and (ne .Engine "podman") (ne .Engine "podman-rootless")}} selected{{end}}>Docker</option>
             <option value="podman"{{if eq .Engine "podman"}} selected{{end}}>Podman</option>
+            <option value="podman-rootless"{{if eq .Engine "podman-rootless"}} selected{{end}}>Podman, rootless</option>
           </select>
+          <p class="hosts-warning" data-rootless-note role="note"{{if ne .Engine "podman-rootless"}} hidden{{end}}>Run the command as the user whose Podman runs the stacks, without <code>sudo</code>. The agent keeps its folder in that user's home. Rootless Podman cannot deliver secret files: a stack that uses them is refused on this host.</p>
         </div>
         <div class="ui-field ui-dialog-field">
           <label class="ui-label" for="host-brine-url"><span class="ui-label-text">Address of Brine, as the host reaches it</span></label>

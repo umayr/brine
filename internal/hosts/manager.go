@@ -239,7 +239,7 @@ func (m *Manager) CreateJoin(_ context.Context, request JoinRequest) (Join, erro
 	if err != nil {
 		return Join{}, ErrInvalidJoin("Choose an access level, and an address for Brine like https://brine.example.com.")
 	}
-	command, err := joinCommand(request.Engine, m.image, code, request.Replace)
+	command, err := joinCommand(request.Engine, request.Rootless, m.image, code, request.Replace)
 	if err != nil {
 		return Join{}, err
 	}
@@ -271,9 +271,16 @@ func (m *Manager) CreateJoin(_ context.Context, request JoinRequest) (Join, erro
 // killing the agent after its default 10 seconds and leaving them unknown.
 const stopTimeout = "200"
 
-func joinCommand(engine agentapi.EngineKind, image, code string, replace bool) (string, error) {
-	const state = "/var/lib/brine-agent"
+// Rootless Podman runs as the user who runs the command: the shell fills in
+// that user's id and home. The agent reaches the user's Podman socket, and
+// keeps its folder in the home at the same path inside and out. Such an engine
+// cannot run stacks with secret files, which Dill reports and Brine refuses.
+func joinCommand(engine agentapi.EngineKind, rootless bool, image, code string, replace bool) (string, error) {
+	state := "/var/lib/brine-agent"
 	var prepare, run, mount, flags string
+	if rootless && engine != agentapi.EngineKind_ENGINE_KIND_PODMAN {
+		return "", ErrInvalidJoin("Rootless is offered for Podman only.")
+	}
 	switch engine {
 	case agentapi.EngineKind_ENGINE_KIND_DOCKER:
 		run, mount = "docker run", "/var/run/docker.sock"
@@ -285,16 +292,30 @@ func joinCommand(engine agentapi.EngineKind, image, code string, replace bool) (
 		if replace {
 			prepare = "podman stop -t " + stopTimeout + " --ignore brine-agent && podman rm -f --ignore brine-agent && "
 		}
-		prepare += "mkdir -p " + state + " && "
 		run = "podman run --security-opt label=disable"
 		// The folder, not the socket: a restarted podman.socket makes a new one.
 		mount = "/run/podman"
 		flags = " --engine podman"
+		if rootless {
+			state, mount = `"$HOME/brine-agent"`, `"/run/user/$(id -u)/podman"`
+			flags += ` --engine-socket "/run/user/$(id -u)/podman/podman.sock" --state-dir ` + state
+		}
+		prepare += "mkdir -p " + state + " && "
 	default:
 		return "", ErrInvalidJoin("Choose Docker or Podman.")
 	}
-	return prepare + fmt.Sprintf("%s=%s %s -d --name brine-agent --restart unless-stopped --stop-timeout %s --no-healthcheck -e %s -v %s:%s -v %s:%s --entrypoint brine %s agent%s",
-		agentlink.JoinVariable, code, run, stopTimeout, agentlink.JoinVariable, mount, mount, state, state, image, flags), nil
+	return prepare + fmt.Sprintf("%s=%s %s -d --name brine-agent --restart unless-stopped --stop-timeout %s --no-healthcheck -e %s -v %s -v %s --entrypoint brine %s agent%s",
+		agentlink.JoinVariable, code, run, stopTimeout, agentlink.JoinVariable, sameInside(mount), sameInside(state), image, flags), nil
+}
+
+// sameInside mounts a host path at the same path in the container. A quoted
+// path is left for the host's shell to fill in.
+func sameInside(path string) string {
+	if strings.HasPrefix(path, `"`) {
+		inner := strings.Trim(path, `"`)
+		return `"` + inner + ":" + inner + `"`
+	}
+	return path + ":" + path
 }
 
 func (m *Manager) Revoke(_ context.Context, id string) error {

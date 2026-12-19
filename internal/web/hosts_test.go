@@ -523,6 +523,12 @@ func TestJoinNeedsTheOwnersBrowserSession(t *testing.T) {
 	if strings.Contains(logs.String(), "media") || strings.Contains(logs.String(), "brine.example.test") {
 		t.Errorf("the request body is in the log: %s", logs.String())
 	}
+	// Rootless is Podman run by the user who runs the command.
+	fake.err = nil
+	form.Set("engine", "podman-rootless")
+	if w := rig.do("POST", "/hosts/join", session, form); w.Code != http.StatusOK || fake.req.Engine != agentapi.EngineKind_ENGINE_KIND_PODMAN || !fake.req.Rootless {
+		t.Errorf("rootless: %d %+v", w.Code, fake.req)
+	}
 	for _, bad := range []url.Values{
 		{"name": {"a"}, "access": {"root"}, "engine": {"docker"}},
 		{"name": {"a"}, "access": {"deploy"}, "engine": {"lxc"}},

@@ -86,6 +86,8 @@ func TestUIComponentsRender(t *testing.T) {
 		{"ui/attention-clear", nil, []string{"ui-attention-ok", "ui-badge-ok", "All clear"}},
 		{"ui/hosts-table", map[string]any{"Compact": true, "Hosts": []hostView{{ID: "h1", Name: "media", Href: "/hosts/h1", Tone: "ok", Label: "Connected", Metrics: "live", HasPaired: true}}}, []string{`data-host="h1"`, `data-spark="cpu"`, "Connected", "Last seen"}},
 		{"ui/host-dialog", map[string]any{"Mode": "edit", "Name": "media", "Access": "deploy", "Engine": "podman"}, []string{"Edit host", `value="media"`, "update", `value="deploy" checked`, `value="podman" selected`, "close to root"}},
+		{"ui/host-dialog", map[string]any{"Mode": "edit", "Name": "media", "Access": "deploy", "Engine": "podman-rootless"}, []string{`value="podman-rootless" selected`, `data-rootless-note role="note">`, "cannot deliver secret files"}},
+		{"ui/host-dialog", map[string]any{"Mode": "add"}, []string{`value="docker" selected`, `data-rootless-note role="note" hidden>`}},
 		{"ui/host-group", hostGroup{ID: "h1", Name: "media", State: groupDisconnected, Count: "—", Message: "Not seen since Brine started"}, []string{`data-host-group="h1"`, `data-host-state="disconnected"`, "media is disconnected · Not seen since Brine started. Containers can't be read.", `aria-label="unknown"`}},
 		{"ui/host-group", hostGroup{ID: "h1", Name: "media", State: groupTimeout, Count: "—", Timeout: 5}, []string{"media didn't answer in 5 s", "Retry"}},
 		{"ui/host-group", hostGroup{ID: "h1", Name: "media", State: groupLoading, Count: "—", Poll: true}, []string{"load, inventory-refresh", `aria-busy="true"`, "ui-skeleton"}},

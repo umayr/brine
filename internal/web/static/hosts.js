@@ -430,7 +430,7 @@
   if (dialog) {
     const form = $('[data-host-form]', dialog), steps = { form: $('[data-step="form"]', dialog), result: $('[data-step="result"]', dialog) };
     const errorLine = $('[data-host-error]', dialog), submit = $('[data-host-submit]', dialog);
-    const urlInput = $('#host-brine-url', dialog), urlWarning = $('[data-url-warning]', dialog), deployWarning = $('[data-deploy-warning]', dialog);
+    const urlInput = $('#host-brine-url', dialog), urlWarning = $('[data-url-warning]', dialog), deployWarning = $('[data-deploy-warning]', dialog), rootlessNote = $('[data-rootless-note]', dialog);
     const preview = $('[data-command]', dialog);
     const status = $('[data-result-status]', dialog), waitingText = status.textContent;
 
@@ -443,6 +443,7 @@
     const refreshWarnings = () => {
       urlWarning.hidden = !unreachable(urlInput.value);
       deployWarning.hidden = form.elements.access.value !== 'deploy';
+      rootlessNote.hidden = form.elements.engine.value !== 'podman-rootless';
     };
     urlInput.addEventListener('input', refreshWarnings);
     form.addEventListener('change', refreshWarnings);
