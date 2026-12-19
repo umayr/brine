@@ -18,6 +18,7 @@ import (
 	"github.com/umayr/brine/internal/backup"
 	"github.com/umayr/brine/internal/config"
 	"github.com/umayr/brine/internal/git"
+	"github.com/umayr/brine/internal/hostdeploy"
 	"github.com/umayr/brine/internal/httpx"
 	"github.com/umayr/brine/internal/legacybroker"
 	"github.com/umayr/brine/internal/localattempts"
@@ -38,6 +39,8 @@ type Server struct {
 	mux                chi.Router   // the chi router, used to resolve route patterns for audit entries
 	base               http.Handler // everything that serves requests, before the audit wrapper
 	agent              agent.Agent
+	deploys            *hostdeploy.Service // shared by paired hosts and Brine's own agent; see hosts.go
+	deployDir          *deployDirectory
 	store              store.StackStore
 	recipes            store.RecipeStore
 	git                *git.Runner

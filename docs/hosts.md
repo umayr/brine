@@ -113,8 +113,10 @@ older `dill` ignores the marker and does not wait.
 - `--deploy-dir` (default: `deploy` inside `--state-dir`) holds Dill's state,
   secret files, Pkl's cache and the uploaded projects. **Mount it at the same
   path inside the agent's container and on the host**, so a relative bind mount in
-  a project means the same thing to the engine. `--pkl` names the Pkl program
-  (the image has one).
+  a project means the same thing to the engine. It still names a folder in that
+  deploy's uploaded copy, which changes on every deploy: see the known gap under
+  [Brine's own host](#brines-own-host). `--pkl` names the Pkl program (the image
+  has one).
 - A project is uploaded as a snapshot, unpacked into a folder only root can
   read. Links in it must be relative and stay inside it. Snapshots can hold
   credentials. The one a stack's last deploy used, and those of running requests,
@@ -142,30 +144,51 @@ older `dill` ignores the marker and does not wait.
 
 Brine also runs an agent for its own engine, inside its own process, with
 deploy access. It needs no pairing: running Brine is the host's approval. It is
-not listed under Hosts, and nothing uses it yet: local stacks still run through
-the bundled `dill` program until every local feature works through the agent.
-Until then it only reads, and it does not open Dill's `host` package, so it
-leaves nothing on the engine.
+not listed under Hosts. In this release local stacks still run through the
+bundled `dill` program, and the agent only reads: it does not open Dill's `host`
+package, so it leaves nothing on the engine.
 
-Once local stacks deploy through it, it will open Dill's `host` package:
+Local stacks are moving to it. When a build turns that on, a local stack's
+**Plan**, **Stop** and **Down** are reviewed and sent as a host stack's are, to
+the target **this machine**; **Start**, **Restart**, **Teardown** and **Delete**
+still run the `dill` program, against the same engine. Variables and secret files
+are the stack's local ones. A stack already on the engine that Brine has no
+record of deploying, through either path, is reviewed as a take-over first.
+Then the agent opens Dill's `host` package:
 
 - Dill's state, Pkl's cache and the uploaded projects are kept in
-  `local-agent` inside `--data-dir`, which Brine's snapshots therefore include.
-  Secret files are those of local operations, in `--secrets-dir`, so both mount
-  the same files. As for local stacks today, mount the data directory at the
-  same path inside Brine's container and on the host.
+  `local-agent` inside `--data-dir`, which Brine's
+  [snapshots](control-plane-recovery.md) therefore include. Secret files are
+  those of local operations, in `--secrets-dir`, so both mount the same files.
+  As for local stacks today, mount the data directory at the same path inside
+  Brine's container and on the host.
 - Opening leaves a marker on the engine, a labelled empty volume that names
-  Dill's state folder. A `dill` run by hand against that engine then uses that
-  folder and its lock. Inside Brine's container it waits for Brine's deploys.
-  On the host it works only when the data directory is mounted at the same path
-  and the same user owns the folder; otherwise it refuses and says why. The
-  marker stays after Brine is removed, until someone removes it with
-  `docker volume rm`.
+  Dill's state folder **as Brine sees it**. A `dill` run by hand against that
+  engine then uses that folder and its lock, and waits while Brine deploys the
+  same stack. When Brine runs in a container, run it there:
+  `docker exec <brine> dill …` uses the bundled `dill` as the folder's owner. On
+  the host it works only when the data directory is mounted at the same path and
+  the same user owns the folder; otherwise it refuses and says why. The marker
+  stays after Brine is removed, until someone removes it with
+  `docker volume rm` (the volume is labelled `dill.state-marker`).
+- **Relative bind mounts are a known gap**, here and on paired hosts. The agent
+  evaluates each deploy in its own uploaded copy of the project, so a relative
+  bind source such as `./data` names a folder in that copy, not in the stack's
+  folder: each deploy gets a new path, which recreates the container, and data
+  written there stays with the old copy. A missing folder fails the deploy. Local
+  stacks stay on the `dill` program until Dill keeps one folder per stack.
+  Absolute bind sources are not affected.
 - Deploying works only through a local Unix engine socket. With another engine
   address, the agent only reads, and Brine logs why.
+- On SIGTERM Brine waits up to 3 minutes for its agent's running deploys, as a
+  paired agent does, so **the engine's stop timeout must be longer**: Docker
+  sends SIGKILL after 10 seconds and systemd after 90 unless told otherwise. Use
+  `docker run --stop-timeout 200`, `stop_grace_period: 200s` in Compose, or
+  `TimeoutStopSec=200s` (which `packaging/brine.service` sets). A deploy still
+  running when Brine is killed is left as Dill records it, which is unknown.
 - Hosts show the version of Dill's `host` package built into Brine, which is
   what deploys for an agent. It can differ from the bundled `dill` program
-  (`DILL_VERSION` in the `Dockerfile`), which local stacks still use.
+  (`DILL_VERSION` in the `Dockerfile`), which runs a local stack's other actions.
 
 Brine refuses to use a paired host whose agent runs on the engine Brine itself
 uses. The engine would get two markers naming different folders, so every
@@ -385,3 +408,9 @@ handed out still work until they expire.
 Brine's own [snapshots](control-plane-recovery.md) include it. If that key is
 lost, Brine won't start with `--agents-enabled` until you restore the folder, or
 remove it and pair every host again.
+
+`<data-dir>/host-deploys` holds the deploy records of host stacks and of local
+stacks deployed through Brine's own agent, and `<data-dir>/local-agent` holds
+that agent's Dill journal and identity key. Snapshots include both; see
+[recovering from a snapshot](control-plane-recovery.md#recovering-from-a-snapshot)
+before restoring them.

@@ -36,7 +36,9 @@ type stackHandler struct {
 	localAttempts     *localattempts.Store
 	sourceRevision    func(context.Context, *store.Stack) string
 	hosts             HostStacks
-	hostReads         *pairedHosts
+	// localDeploys sends a local stack's up, stop, down and plan through hosts.
+	localDeploys bool
+	hostReads    *pairedHosts
 }
 
 func (h *stackHandler) beginSourceSave(r *http.Request) (func(http.ResponseWriter, string), func()) {
@@ -458,8 +460,9 @@ func (h *stackHandler) containers(w http.ResponseWriter, r *http.Request) {
 		stack, err := h.store.Get(name)
 		switch {
 		case err == nil:
-			if id, ok := hostTarget(stack); ok {
-				h.hostContainers(w, r, name, id)
+			// A local stack's containers are on this machine, whichever path deploys it.
+			if stack.Host != "" {
+				h.hostContainers(w, r, name, stack.Host)
 				return
 			}
 		case !errors.Is(err, store.ErrStackNotFound):
@@ -823,7 +826,7 @@ func (h *stackHandler) gitUpdateSource(w http.ResponseWriter, r *http.Request) {
 // refuseHostStack answers for a stack that deploys to a paired host. This API
 // runs operations on this machine, and a host stack is never run here instead.
 func refuseHostStack(w http.ResponseWriter, stack *store.Stack) bool {
-	if _, ok := hostTarget(stack); !ok {
+	if stack.Host == "" {
 		return false
 	}
 	writeError(w, http.StatusConflict, "This stack deploys to a host, which this operation does not reach yet. Nothing was run on this machine.")

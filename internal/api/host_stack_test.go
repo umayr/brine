@@ -19,6 +19,7 @@ import (
 	"github.com/umayr/brine/internal/agentapi"
 	"github.com/umayr/brine/internal/dill"
 	"github.com/umayr/brine/internal/engine"
+	"github.com/umayr/brine/internal/hostdeploy"
 	"github.com/umayr/brine/internal/hosttest"
 	"github.com/umayr/brine/internal/planstate"
 	"github.com/umayr/brine/internal/store"
@@ -265,4 +266,74 @@ func TestContainersNeverFallBackToTheLocalEngineOnAStoreError(t *testing.T) {
 	if w.Code != 500 || strings.Contains(w.Body.String(), "local-demo") {
 		t.Fatalf("%d %s", w.Code, w.Body.String())
 	}
+}
+
+// With local deploys on, a local stack's up, down and stop, and its plan, go
+// through Brine's own agent, and start, restart and teardown keep running the
+// dill program. With them off, every action runs as before.
+func TestLocalStackLifecycleThroughBrinesOwnAgent(t *testing.T) {
+	st, err := store.NewFSStore(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := st.Create("demo", "x"); err != nil {
+		t.Fatal(err)
+	}
+	fake := &fakeHostStacks{run: HostRun{Outcome: "success", RequestID: "abc"}}
+	h := stackHandler{store: st, agent: agent.NewLocalAgent(nil, dill.New("unused")), deployTimeout: time.Second, hosts: fake, localDeploys: true}
+	route := chi.NewRouteContext()
+	route.URLParams.Add("name", "demo")
+	request := func(method string) *http.Request {
+		return httptest.NewRequest(method, "/", nil).WithContext(context.WithValue(context.Background(), chi.RouteCtxKey, route))
+	}
+	var ranHere []string
+	do := func(action string) *httptest.ResponseRecorder {
+		w := httptest.NewRecorder()
+		h.lifecycle(&deadlineRecorder{w}, request("POST"), action, false, func(context.Context, string, io.Writer) error {
+			ranHere = append(ranHere, action)
+			return nil
+		})
+		return w
+	}
+	for _, action := range []string{"up", "down", "stop"} {
+		if w := do(action); w.Code != 200 || !strings.Contains(w.Body.String(), "[brine:done] "+action+" complete") {
+			t.Errorf("%s: %d %s", action, w.Code, w.Body.String())
+		}
+	}
+	for _, action := range []string{"start", "restart", "teardown"} {
+		do(action)
+	}
+	if got := strings.Join(fake.calls, ","); got != "up:demo,down:demo,stop:demo" {
+		t.Fatalf("through the agent: %s", got)
+	}
+	if got := strings.Join(ranHere, ","); got != "start,restart,teardown" {
+		t.Fatalf("on the dill program: %s", got)
+	}
+	w := httptest.NewRecorder()
+	h.plan(w, request("GET"))
+	var plan struct{ Target, Host string }
+	if err := json.Unmarshal(w.Body.Bytes(), &plan); err != nil || plan.Target != "host" || plan.Host != hostdeploy.LocalHost {
+		t.Fatalf("plan: %d %s", w.Code, w.Body.String())
+	}
+	// A local stack is not refused as a host stack anywhere else.
+	if refuseHostStack(httptest.NewRecorder(), mustGet(t, st, "demo")) {
+		t.Fatal("a local stack was refused as a host stack")
+	}
+
+	h.localDeploys, fake.calls, ranHere = false, nil, nil
+	for _, action := range []string{"up", "down", "stop"} {
+		do(action)
+	}
+	if len(fake.calls) != 0 || strings.Join(ranHere, ",") != "up,down,stop" {
+		t.Fatalf("local deploys off: agent %v, here %v", fake.calls, ranHere)
+	}
+}
+
+func mustGet(t *testing.T, st store.StackStore, name string) *store.Stack {
+	t.Helper()
+	s, err := st.Get(name)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return s
 }

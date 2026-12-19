@@ -56,6 +56,8 @@ type Handler struct {
 	brokerObserver    brokerapp.ExecutionObserver
 	audit             *audit.Store
 	hostDeploy        *hostdeploy.Service
+	// localDeploys routes local stacks through hostDeploy as hostdeploy.LocalHost.
+	localDeploys bool
 
 	mu sync.RWMutex
 	ts *templateSet // cached template set (nil in dev mode)
@@ -103,6 +105,9 @@ func (h *Handler) EnableRemoteNavigation() { h.remoteEnabled = true }
 
 // EnableLocalAttemptHistory is startup-only; the caller owns the open store.
 func (h *Handler) EnableLocalAttemptHistory(s localattempts.Reader) { h.localAttempts = s }
+
+// LocalAttempts returns the local attempt history, or nil when it is off.
+func (h *Handler) LocalAttempts() localattempts.Reader { return h.localAttempts }
 
 // PrepareTemplates parses the page templates and caches them, so the first
 // request does not spend hundreds of milliseconds parsing them, which it would

@@ -11,11 +11,12 @@
     <span><span class="ui-meta-l">Upload</span><span class="stack-mono" title="sha256 of the project archive">{{if .Digest}}{{printf "%.12s" .Digest}}{{else}}unavailable{{end}}</span></span>{{else}}<span><span class="ui-meta-l">Found by</span>labels, without the project</span>{{end}}
   </div>
   {{if .Fallback}}<div class="ui-banner ui-banner-warn" role="alert"><span class="ui-banner-title">Without the project</span><span class="ui-banner-text">{{.Fallback}}</span></div>{{end}}
-  {{if .Foreign}}<div class="ui-banner ui-banner-warn" role="alert"><span class="ui-banner-title">Not deployed by Brine</span><span class="ui-banner-text">Brine has not deployed this stack to the host. {{if .Nothing}}There is nothing to do on the host.{{else}}{{.Action}} acts on the containers listed below, and only on those. Nothing else changes.{{end}}</span></div>{{end}}
+  {{if .Foreign}}<div class="ui-banner ui-banner-warn" role="alert">{{if .Local}}<span class="ui-banner-title">Not yet deployed by Brine's agent</span><span class="ui-banner-text">Brine has no record of deploying this stack here, through its agent or its earlier local path. It may have been started by that path without a record, or by hand.{{else}}<span class="ui-banner-title">Not deployed by Brine</span><span class="ui-banner-text">Brine has not deployed this stack to the host.{{end}} {{if .Nothing}}There is nothing to do on the host.{{else}}{{.Action}} acts on the containers listed below, and only on those. Nothing else changes.{{end}}</span></div>{{end}}
   {{if .TakeOver}}
   <div class="ui-banner ui-banner-warn" role="alert">
-    <span class="ui-banner-title">Not deployed by Brine</span>
-    <span class="ui-banner-text">The host already has resources for this stack that Brine did not deploy. {{if .Changes}}Applying this plan changes them as listed below.{{else}}This plan changes nothing; applying it makes Brine manage them from now on.{{end}} Restore, volumes and databases are not part of it.</span>
+    {{if .Local}}<span class="ui-banner-title">Not yet deployed by Brine's agent</span>
+    <span class="ui-banner-text">This machine already has resources for this stack, and Brine has no record of deploying them: its earlier local path may have, without a record, or someone did by hand.{{else}}<span class="ui-banner-title">Not deployed by Brine</span>
+    <span class="ui-banner-text">The host already has resources for this stack that Brine did not deploy.{{end}} {{if .Changes}}Applying this plan changes them as listed below.{{else}}This plan changes nothing; applying it makes Brine manage them from now on.{{end}} Restore, volumes and databases are not part of it.</span>
   </div>
   {{end}}
   <div class="ui-diff">
@@ -53,7 +54,7 @@
   {{else}}
   <form class="stack-host-apply" data-host-apply onsubmit="return hostApply(event, this)">
     <input type="hidden" name="request" value="{{.RequestID}}">
-    {{if .TakeOver}}<label class="stack-check"><input type="checkbox" name="take_over" class="ui-checkbox ui-checkbox-accent ui-checkbox-sm" required><span class="ui-label-text">I reviewed these changes to resources Brine did not deploy</span></label>{{end}}
+    {{if .TakeOver}}<label class="stack-check"><input type="checkbox" name="take_over" class="ui-checkbox ui-checkbox-accent ui-checkbox-sm" required><span class="ui-label-text">I reviewed these changes to resources {{if .Local}}Brine has no record of deploying{{else}}Brine did not deploy{{end}}</span></label>{{end}}
     <div class="ui-actions">
       <button type="submit" class="ui-button ui-button-primary" data-host-apply-button>{{icon "play"}}<span>{{if .Removal}}{{.Action}} on {{.HostName}}{{else}}Apply to {{.HostName}}{{end}}</span></button>
       <button type="button" class="ui-button ui-button-ghost" hx-post="/web/stacks/{{.Stack}}/host/discard" hx-vals='{"request":"{{.RequestID}}"}' hx-target="closest [data-host-review]" hx-swap="outerHTML" title="Forget this review. Nothing was sent.">Discard</button>

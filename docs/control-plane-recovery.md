@@ -31,7 +31,7 @@ Outcomes also go to the server log and to `history.json` in the backup directory
 
 | Directory in the snapshot | Source |
 |---|---|
-| `files/data` | The data directory: stacks (including Git clones), recipes, variables, credentials, members, scoped keys, protection, quarantine, deployment and broker state |
+| `files/data` | The data directory: stacks (including Git clones), recipes, variables, credentials, members, scoped keys, protection, quarantine, deployment and broker state, host deploy records (`host-deploys`) and Brine's own agent (`local-agent`: Dill's journal, its identity key and uploaded projects) |
 | `files/registry` | Remote target registry, with its pairing credentials |
 | `files/data/audit/audit.jsonl` (or `files/audit`) | The audit log, copied under its own append lock so a request in flight cannot tear it |
 | `files/webhooks` | Webhook database and lock |
@@ -76,10 +76,14 @@ A drill proves the files load. It does not prove that your off-host copy, mounts
 3. Move each `<target>/<role>` directory to **its original path** (`sources` in the manifest). The source history archive is bound to its path and will not open elsewhere. Restore keys to their recorded paths. If webhooks lived inside the data directory, move `<target>/webhooks` back into it.
 4. Start the same Brine and Dill versions and check as in the synthetic drill below. Pending webhook requests and uncertain deployments stay unresolved: inspect the original target, never resubmit.
 
+A restore rolls back Brine's host deploy records and, for local stacks deployed through Brine's own agent, Dill's journal in `local-agent`, to the moment of the snapshot. Containers are not rolled back. Before deploying again, check on the engine what actually runs; a stack deployed after the snapshot is then reviewed as one Brine has no record of. The inventory says whether the agent's state folder and identity key are in the snapshot.
+
+**Restore a snapshot onto one machine only.** The identity key travels with it, so two Brines started from one snapshot would share an identity and Dill's journal. Keep snapshots private (the files are 0600 and directories 0700, and a restore puts back each file's own mode).
+
 ### Not covered
 
 - Application data: containers, volumes and databases ([Dill #44](https://github.com/umayr/dill/issues/44)).
-- Remote agents' local state, including their deployment journals and staged projects, and any local Dill or broker coordination directories.
+- Remote agents' local state, including their deployment journals and staged projects, and any Dill or broker coordination directories outside the data directory.
 - External keys, token files, operator policy files, secret providers, startup flags and environment (including credentials supplied that way), and Git remotes.
 - Metrics history (not yet written by any release).
 - Off-host copies, encryption of the snapshot and notifications.

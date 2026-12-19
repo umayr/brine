@@ -14,6 +14,8 @@ Environment=DILL_PKL_PATH=/usr/local/bin/pkl
 ExecStart=/usr/local/bin/brine --data-dir /var/lib/brine --engine docker --dill /usr/local/bin/dill
 Restart=on-failure
 RestartSec=5s
+# Brine waits up to 3 minutes for deploys its own agent is running.
+TimeoutStopSec=200s
 StateDirectory=brine
 StateDirectoryMode=0700
 

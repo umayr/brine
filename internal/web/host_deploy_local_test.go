@@ -1,0 +1,138 @@
+package web
+
+import (
+	"net/url"
+	"strings"
+	"testing"
+
+	"github.com/umayr/brine/internal/agentapi"
+	"github.com/umayr/brine/internal/hostdeploy"
+	"github.com/umayr/brine/internal/hosts"
+)
+
+// localDir is Brine's own agent and nothing else: no host is paired.
+type localDir struct {
+	host  *deployHost
+	asked []string
+}
+
+func (d *localDir) Client(id string) (agentapi.HostServiceClient, error) {
+	d.asked = append(d.asked, id)
+	if id != hostdeploy.LocalHost {
+		return nil, hosts.ErrNotConnected
+	}
+	return d.host, nil
+}
+
+// newLocalDeployRig is a Brine whose local stacks deploy through its own agent,
+// with hosts not enabled at all.
+func newLocalDeployRig(t *testing.T) (*deployRig, *localDir) {
+	t.Helper()
+	r := newDeployRig(t)
+	r.handler.hosts = nil // no paired hosts: --agents-enabled is off
+	dir := &localDir{host: r.host}
+	r.svc = hostdeploy.New(dir, hostdeploy.NewStore(t.TempDir()), nil)
+	r.handler.EnableHostDeploys(r.svc)
+	r.handler.EnableLocalDeploys()
+	return r, dir
+}
+
+// A local stack plans, applies and reads its status through Brine's own agent,
+// with the review host stacks use, and nothing asks a paired host.
+func TestLocalStackDeploysThroughBrinesOwnAgent(t *testing.T) {
+	r, dir := newLocalDeployRig(t)
+	w := r.post("/web/stacks/web/host/plan", nil)
+	review := w.Body.String()
+	if w.Code != 200 || !strings.Contains(review, "Apply to this machine") || strings.Contains(review, "Not deployed by Brine") || strings.Contains(review, "Not yet deployed") {
+		t.Fatalf("plan: %d %s", w.Code, review)
+	}
+	id := requestID(t, review)
+	w = r.post("/web/stacks/web/host/apply", url.Values{"request": {id}})
+	if w.Code != 200 || w.Header().Get("X-Brine-Host-Apply") != "sent" || r.host.applies != 1 {
+		t.Fatalf("apply: %d %s", w.Code, w.Body.String())
+	}
+	rec, err := r.svc.Store.Load("web", id)
+	if err != nil || rec.Host != hostdeploy.LocalHost {
+		t.Fatalf("record: %+v %v", rec, err)
+	}
+	for _, asked := range dir.asked {
+		if asked != hostdeploy.LocalHost {
+			t.Fatalf("asked host %q", asked)
+		}
+	}
+	r.host.status = &agentapi.RecordAnswer{Answer: &agentapi.RecordAnswer_Result{Result: &agentapi.DeployResult{Outcome: "succeeded"}}}
+	if w = r.do("GET", "/web/stacks/web/host/status?request="+id, r.session, nil); w.Code != 200 || !strings.Contains(w.Body.String(), "Succeeded") {
+		t.Fatalf("status: %d %s", w.Code, w.Body.String())
+	}
+	if w = r.do("GET", "/web/stacks/web/host/history", r.session, nil); w.Code != 200 || !strings.Contains(w.Body.String(), "Deploys to this machine") {
+		t.Fatalf("history: %d %s", w.Code, w.Body.String())
+	}
+	// Moving between targets needs paired hosts.
+	if w = r.post("/web/stacks/web/host", url.Values{"host": {"h1"}}); w.Code != 404 {
+		t.Fatalf("set target without hosts: %d", w.Code)
+	}
+}
+
+// The stack page offers the reviewed Plan, Stop and Down for a local stack, and
+// keeps start, restart, teardown and delete on the dill program.
+func TestLocalStackPageReviewsDeploysAndKeepsTheOtherActions(t *testing.T) {
+	r, _ := newLocalDeployRig(t)
+	r.host.actions = []string{"up", "stop", "down"}
+	body := r.do("GET", "/stacks/web", r.session, nil).Body.String()
+	for _, want := range []string{`id="host-plan-button"`, `id="host-stop-button"`, `id="host-down-button"`, "runAction('start'", "runAction('restart'", "runAction('teardown'", `id="stack-delete-button"`, "Deploys through Brine's own agent", "/static/host-deploy.js", `id="stack-host-history"`} {
+		if !strings.Contains(body, want) {
+			t.Errorf("page lacks %s", want)
+		}
+	}
+	for _, unwanted := range []string{`id="deploy-button"`, "runAction('up'", "runAction('stop'", "runAction('down'"} {
+		if strings.Contains(body, unwanted) {
+			t.Errorf("page still offers %s", unwanted)
+		}
+	}
+	list := r.do("GET", "/web/stacks", r.session, nil).Body.String()
+	if !strings.Contains(list, "Deploys through Brine's own agent") || strings.Contains(list, `data-stack-action="deploy"`) {
+		t.Errorf("stack list: %s", list)
+	}
+}
+
+// With local deploys off, a local stack is the dill program's as before, and
+// the host routes say so without reaching any agent.
+func TestLocalStackWithoutLocalDeploysIsUnchanged(t *testing.T) {
+	r := newDeployRig(t)
+	body := r.do("GET", "/stacks/web", r.session, nil).Body.String()
+	if !strings.Contains(body, `id="deploy-button"`) || strings.Contains(body, `id="host-plan-button"`) || strings.Contains(body, "/static/host-deploy.js") {
+		t.Fatalf("page: %s", body)
+	}
+	if w := r.post("/web/stacks/web/host/plan", nil); !strings.Contains(w.Body.String(), "This stack deploys locally") || len(r.host.planReqs) != 0 {
+		t.Fatalf("plan: %d %s", w.Code, w.Body.String())
+	}
+	r.handler.hosts = nil
+	if w := r.post("/web/stacks/web/host/plan", nil); w.Code != 404 {
+		t.Fatalf("plan with hosts and local deploys off: %d", w.Code)
+	}
+}
+
+// A local stack already on the engine, which Brine has no record of deploying,
+// is reviewed as a take-over that says what Brine knows: its earlier local
+// path may have deployed it. One the dill program deployed is not.
+func TestLocalTakeOverSaysWhatBrineKnows(t *testing.T) {
+	r, _ := newLocalDeployRig(t)
+	r.host.verb = "recreate"
+	w := r.post("/web/stacks/web/host/plan", nil)
+	body := w.Body.String()
+	if !strings.Contains(body, "Not yet deployed by Brine's agent") || !strings.Contains(body, "earlier local path") || !strings.Contains(body, `name="take_over"`) || strings.Contains(body, "Not deployed by Brine<") {
+		t.Fatalf("plan: %s", body)
+	}
+	r.svc.LocalDeployed = func(stack string) (bool, error) { return stack == "web", nil }
+	w = r.post("/web/stacks/web/host/plan", nil)
+	if body = w.Body.String(); strings.Contains(body, `name="take_over"`) || strings.Contains(body, "Not yet deployed") {
+		t.Fatalf("plan of a stack the dill program deployed: %s", body)
+	}
+	// A down of a stack with no record says the same, and asks nothing.
+	r.svc.LocalDeployed = nil
+	r.host.actions = []string{"up", "stop", "down"}
+	w = r.post("/web/stacks/web/host/plan", url.Values{"action": {"down"}})
+	if body = w.Body.String(); !strings.Contains(body, "Not yet deployed by Brine's agent") || strings.Contains(body, `name="take_over"`) {
+		t.Fatalf("down: %s", body)
+	}
+}

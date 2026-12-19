@@ -8,6 +8,7 @@ import (
 	"context"
 	"github.com/umayr/brine/internal/auth"
 	"github.com/umayr/brine/internal/engine"
+	"github.com/umayr/brine/internal/hostdeploy"
 	"github.com/umayr/brine/internal/httpx"
 	"github.com/umayr/brine/internal/planstate"
 	"github.com/umayr/brine/internal/store"
@@ -37,9 +38,23 @@ type HostRun struct {
 // routes answer 409 and nothing runs on this machine instead.
 func (s *Startup) SetHostStacks(hs HostStacks) { s.sh.hosts = hs }
 
+// EnableLocalDeploys is startup-only, with SetHostStacks. A local stack's up,
+// stop and down, and its plan, then go through Brine's own agent with the same
+// one-call plan then apply; its other routes keep running the dill program.
+func (s *Startup) EnableLocalDeploys() { s.sh.localDeploys = true }
+
 // hostTarget says whether a stack runs through a host, and which. It is the one
-// place the API decides that.
-func hostTarget(stack *store.Stack) (string, bool) { return stack.Host, stack.Host != "" }
+// place the API decides that: the stack's paired host, or Brine's own agent for
+// a local stack when local deploys are on.
+func (h *stackHandler) hostTarget(stack *store.Stack) (string, bool) {
+	if stack.Host != "" {
+		return stack.Host, true
+	}
+	if h.localDeploys && h.hosts != nil {
+		return hostdeploy.LocalHost, true
+	}
+	return "", false
+}
 
 // hostActions are the stack routes a host stack answers, with the action the
 // host is asked for. Everything else on a host stack stays refused.
@@ -49,8 +64,12 @@ var hostActions = map[string]bool{"up": true, "down": true, "stop": true}
 // and grant checks ran in the auth middleware before this handler, exactly as
 // for a local stack, and the one-call plan then apply is the web page's.
 func (h *stackHandler) hostLifecycle(w http.ResponseWriter, r *http.Request, stack *store.Stack, action string) bool {
-	if _, ok := hostTarget(stack); !ok {
+	id, ok := h.hostTarget(stack)
+	if !ok {
 		return false
+	}
+	if id == hostdeploy.LocalHost && !hostActions[action] {
+		return false // start, restart and teardown stay on the dill program
 	}
 	if h.hosts == nil || !hostActions[action] {
 		refuseHostStack(w, stack)
@@ -130,7 +149,7 @@ func (h *stackHandler) hostContainers(w http.ResponseWriter, r *http.Request, na
 // returned as it came, with the target named, rather than reshaped. Nothing is
 // saved, so a review a person has open is left alone.
 func (h *stackHandler) hostPlan(w http.ResponseWriter, r *http.Request, stack *store.Stack) bool {
-	id, ok := hostTarget(stack)
+	id, ok := h.hostTarget(stack)
 	if !ok {
 		return false
 	}

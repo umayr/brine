@@ -84,7 +84,12 @@ func (e *Refused) Error() string {
 	return "the host refused the request: " + e.Refusal.GetReason()
 }
 
-// Directory reaches paired hosts.
+// LocalHost is the host ID of Brine's own agent, which deploys the stacks that
+// run on this machine. Paired hosts have hexadecimal IDs, so it never names
+// one, and it stays fixed: records and secret bindings are keyed by it.
+const LocalHost = "local"
+
+// Directory reaches paired hosts, and Brine's own agent as LocalHost.
 type Directory interface {
 	Client(id string) (agentapi.HostServiceClient, error)
 }
@@ -94,6 +99,12 @@ type Service struct {
 	Dir     Directory
 	Store   *Store
 	Secrets *secretfiles.Manager
+	// LocalDeployed, when set, says whether Brine deployed a stack on this
+	// machine before its own agent did: through the dill program, as recorded
+	// by the local attempt history or the webhook journal. It joins the
+	// records for LocalHost, so such a stack is not taken for one deployed
+	// outside Brine.
+	LocalDeployed func(stack string) (bool, error)
 	// Variables are read again at Apply, never stored.
 
 	mu    sync.Mutex
@@ -287,7 +298,7 @@ func (s *Service) Plan(ctx context.Context, in PlanInput) (*Record, error) {
 		if takeOver, err = s.takeOver(ctx, client, in, plan); err != nil {
 			return nil, err
 		}
-	} else if deployed, err := s.Store.Deployed(in.Stack, in.Host); err != nil {
+	} else if deployed, err := s.deployed(in.Stack, in.Host); err != nil {
 		return nil, err
 	} else {
 		foreign = !deployed
@@ -453,11 +464,23 @@ func uploadError(stream agentapi.HostService_UploadProjectClient, sendErr error)
 	return sendErr
 }
 
+// deployed reports whether Brine has deployed the stack to the host: from its
+// records, and for LocalHost also from what the dill program did before.
+func (s *Service) deployed(stack, host string) (bool, error) {
+	if ok, err := s.Store.Deployed(stack, host); err != nil || ok {
+		return ok, err
+	}
+	if host != LocalHost || s.LocalDeployed == nil {
+		return false, nil
+	}
+	return s.LocalDeployed(stack)
+}
+
 // takeOver decides whether the host has this stack from outside Brine. A stack
 // is taken over only after an explicit review, and never when its containers
 // carry Dill's secret broker or secret-enabled labels.
 func (s *Service) takeOver(ctx context.Context, c agentapi.HostServiceClient, in PlanInput, plan *agentapi.DeployPlan) (bool, error) {
-	deployed, err := s.Store.Deployed(in.Stack, in.Host)
+	deployed, err := s.deployed(in.Stack, in.Host)
 	if err != nil {
 		return false, err
 	}
