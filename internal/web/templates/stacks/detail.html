@@ -111,11 +111,11 @@
         onclick="confirmStackName('Teardown stack', 'Dill attempts to remove containers and images for {{$name}}. It retains existing networks and named volumes and reports an error if it cannot remove resources.', '{{$name}}', confirmed => runAction('teardown', '{{$name}}', 'POST', JSON.stringify({confirm: confirmed}), 'application/json'))"{{if .BrokerProtected}} disabled aria-describedby="deploy-disabled-reason"{{end}}>{{icon "trash-2"}}<span>Teardown</span></button>
       <span class="ui-actions-rule" aria-hidden="true"></span>{{end}}
       <button id="stack-delete-button" class="ui-button ui-button-outline ui-button-danger" data-stack-action title="{{if .BrokerProtected}}Migrate or remove it from the Variables tab{{else}}Remove this stack from Brine and stop its containers. Asks you to type the stack name.{{end}}"
-        onclick="confirmStackName('Delete stack', 'Remove {{$name}} from Brine? Its containers will be stopped and removed.', '{{$name}}', () => deleteStack('{{$name}}', true))"{{if .BrokerProtected}} disabled aria-describedby="delete-disabled-reason"{{end}}>{{icon "x"}}<span>Delete</span></button>
+        onclick="confirmStackName('Delete stack', 'Remove {{$name}} from Brine? Its containers will be stopped and removed.', '{{$name}}', confirmed => deleteStack('{{$name}}', true, confirmed))"{{if .BrokerProtected}} disabled aria-describedby="delete-disabled-reason"{{end}}>{{icon "x"}}<span>Delete</span></button>
     </div>
   </div>
   {{end}}
-  {{if .LocalDeploy}}<p class="ui-action-note" id="host-actions-note">{{icon "info"}}<span>Deploys through Brine's own agent. Plan, start, stop, restart, down and teardown are reviewed before anything is sent{{if .HostActionsUnknown}}; the agent could not be asked what it offers, so only Plan is shown{{end}}. Delete runs as before.</span></p>{{end}}
+  {{if .LocalDeploy}}<p class="ui-action-note" id="host-actions-note">{{icon "info"}}<span>Deploys through Brine's own agent. Plan, start, stop, restart, down and teardown are reviewed before anything is sent{{if .HostActionsUnknown}}; the agent could not be asked what it offers, so only Plan is shown{{end}}. Delete takes the stack down through the agent first.</span></p>{{end}}
   {{if .BrokerProtected}}<span id="delete-disabled-reason" class="sr-only">Delete is unavailable: Migrate or remove it from the Variables tab.</span>{{end}}
   {{if and $deployReason (or (not .LocalDeploy) .BrokerProtected)}}<p id="deploy-disabled-reason" class="ui-action-note">{{icon "info"}}<span>{{if .BrokerProtected}}{{if .LocalDeploy}}Plan{{else}}Deploy{{end}}, Start, Stop, Restart, Down, Teardown and Delete are unavailable: {{$deployReason}}.{{else}}Deploy unavailable: {{$deployReason}}.{{end}}</span></p>{{end}}
   {{if and .EngineAlignment.Blocked (not .BrokerProtected)}}<span id="plan-disabled-reason" class="sr-only">Plan is unavailable: update config.engine before planning.</span>{{end}}
@@ -399,7 +399,9 @@
     const link = event.target.closest('[data-open-plan]');
     if (!link) return;
     event.preventDefault();
-    document.getElementById('plan-button').click();
+    // The agent's Plan where Brine's own agent deploys the stack.
+    const plan = document.getElementById('plan-button') || document.getElementById('host-plan-button');
+    if (plan) plan.click();
   });
   </script>
   <script>
@@ -462,7 +464,7 @@ function reportGitSettingsUnconfirmed() {
   document.getElementById('git-settings-result').textContent = 'Git settings save could not be confirmed. Check the saved settings in another tab before retrying.';
 }
 
-async function deleteStack(name, removeContainers) {
+async function deleteStack(name, removeContainers, confirmed) {
   const button = document.getElementById('stack-delete-button');
   if (button.disabled) return;
   const result = document.getElementById('stack-delete-result');
@@ -471,22 +473,32 @@ async function deleteStack(name, removeContainers) {
   if (!release) return;
   result.textContent = 'Deleting stack…';
   let deleted = false;
+  let message = 'Delete could not be confirmed. Check stack inventory and inspect containers before retrying.';
   try {
     const res = await fetch(`/api/stacks/${name}`, {
       method: 'DELETE',
       headers: brineHeaders({'Content-Type': 'application/json'}),
-      body: JSON.stringify({ remove_containers: !!removeContainers }),
+      body: JSON.stringify({ remove_containers: !!removeContainers, confirm: confirmed || '' }),
     });
     if (res.status === 204 && !res.redirected) {
       deleted = true;
       window.location.href = '/stacks';
       return;
     }
+    const answer = res.redirected ? null : await res.json().catch(() => null);
+    if (res.status === 200 && answer && answer.deleted === name) {
+      // Deleted, but its containers were found by their labels: say so before leaving.
+      deleted = true;
+      result.replaceChildren(`Deleted. Containers ${answer.containers}. `, Object.assign(document.createElement('a'), { href: '/stacks', textContent: 'Back to stacks' }));
+      return;
+    }
+    // A fixed answer from Brine's own agent says what happened; nothing else is shown.
+    if (answer && answer.code === 'not_deleted' && typeof answer.error === 'string') message = answer.error;
   } catch {
     // A lost response does not tell us whether Down or deletion ran.
   } finally {
     if (!deleted) {
-      result.textContent = 'Delete could not be confirmed. Check stack inventory and inspect containers before retrying.';
+      result.textContent = message;
       release();
       if (restoreFocus && document.activeElement === document.body) button.focus();
     }
@@ -514,8 +526,9 @@ async function runAction(action, name, method, body, contentType) {
   const title = document.getElementById('action-title');
   const status = document.getElementById('action-status');
   const started = Date.now();
+  // There is no Deploy button where Brine's own agent deploys the stack.
   const deploy = document.getElementById('deploy-button');
-  if (action === 'up' && (deploy.disabled || deploy.dataset.needsPlan === 'true')) return;
+  if (action === 'up' && (!deploy || deploy.disabled || deploy.dataset.needsPlan === 'true')) return;
   const release = holdStackActions();
   if (!release) return;
   const observed = action === 'up' ? deploy.dataset.planInputs : '';
@@ -549,7 +562,8 @@ async function runAction(action, name, method, body, contentType) {
   if (lifecycle || gitPush) {
     // Lifecycle actions can invalidate a plan even if they fail partway through.
     // Cancel any in-flight plan so its response cannot restore stale results.
-    htmx.trigger(document.getElementById('plan-button'), 'htmx:abort');
+    const plan = document.getElementById('plan-button') || document.getElementById('host-plan-button');
+    if (plan) htmx.trigger(plan, 'htmx:abort');
     document.getElementById('plan-result').replaceChildren();
   }
 
@@ -623,12 +637,16 @@ async function runAction(action, name, method, body, contentType) {
 
 // In-flight actions, plan staleness and server-rendered policy are independent.
 // While an action runs every control says why it is disabled.
+// The busy mark is the page's, since the Deploy button is missing where Brine's
+// own agent deploys the stack; where it is there it carries the mark too.
 function holdStackActions() {
   const deploy = document.getElementById('deploy-button');
-  if (deploy.dataset.actionBusy === 'true') return null;
-  const policyDisabled = deploy.dataset.policyDisabled === undefined ? deploy.disabled : deploy.dataset.policyDisabled === 'true';
+  const page = document.body.dataset;
+  if (page.stackActionBusy === 'true') return null;
+  const policyDisabled = !deploy ? false : deploy.dataset.policyDisabled === undefined ? deploy.disabled : deploy.dataset.policyDisabled === 'true';
   const controls = Array.from(document.querySelectorAll('[data-stack-action]'), btn => [btn, btn.disabled, btn.title, btn.getAttribute('aria-describedby')]);
-  deploy.dataset.actionBusy = 'true';
+  page.stackActionBusy = 'true';
+  if (deploy) deploy.dataset.actionBusy = 'true';
   controls.forEach(([btn, disabled]) => {
     if (!disabled) {
       btn.title = 'Another stack action is running. Wait for it to finish.';
@@ -637,12 +655,14 @@ function holdStackActions() {
     btn.disabled = true;
   });
   return () => {
-    delete deploy.dataset.actionBusy;
+    delete page.stackActionBusy;
     controls.forEach(([btn, disabled, title, described]) => {
       btn.disabled = disabled;
       btn.title = title;
       if (described === null) btn.removeAttribute('aria-describedby'); else btn.setAttribute('aria-describedby', described);
     });
+    if (!deploy) return;
+    delete deploy.dataset.actionBusy;
     deploy.disabled = policyDisabled || deploy.dataset.needsPlan === 'true';
     if (deploy.dataset.needsPlan === 'true') {
       deploy.title = 'Inputs changed. Run Plan again before deploying.';

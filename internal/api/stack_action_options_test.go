@@ -21,9 +21,10 @@ func TestStackActionsRejectInvalidOptionsWithoutMutation(t *testing.T) {
 		method, path, option string
 	}{
 		{http.MethodDelete, "/api/stacks/demo", "remove_containers"},
+		{http.MethodDelete, "/api/stacks/demo", "confirm"},
 		{http.MethodPost, "/api/stacks/demo/teardown", "confirm"},
 	} {
-		t.Run(action.option, func(t *testing.T) {
+		t.Run(action.method+" "+action.option, func(t *testing.T) {
 			router, st, sourceChecks := newStackActionTestRouter(t)
 			const want = `{"error":"invalid request body"}`
 			wrongType := `"false"`

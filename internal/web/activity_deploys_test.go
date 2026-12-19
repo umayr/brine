@@ -8,6 +8,9 @@ import (
 	"testing"
 	"time"
 
+	"google.golang.org/protobuf/encoding/protojson"
+
+	"github.com/umayr/brine/internal/agentapi"
 	"github.com/umayr/brine/internal/hostdeploy"
 	"github.com/umayr/brine/internal/hosts"
 )
@@ -230,5 +233,39 @@ func TestActivityDeploySourceFollowsTheActor(t *testing.T) {
 	}
 	if want := []string{"admin=UI", "api: ci=API", "webhook: nightly=Webhook", "git: abc1234=Git auto-deploy"}; strings.Join(got, ",") != strings.Join(want, ",") {
 		t.Fatalf("got %v", got)
+	}
+}
+
+// A start, stop or restart limited to services names them in its row and its
+// fields; one for the whole stack does not.
+func TestActivityNamesTheServicesOfAPerServiceAction(t *testing.T) {
+	scoped := hostRecord("local", "restart", "succeeded", "workspace", "", time.Hour, "")
+	req, err := protojson.Marshal(&agentapi.DeployRequest{Action: agentapi.DeployAction_DEPLOY_ACTION_RESTART, Stack: "demo", Services: []string{"web", "db"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	scoped.Request = req
+	whole := hostRecord("local", "restart", "succeeded", "workspace", "", time.Hour, "")
+	got := deployRecords([]*hostdeploy.Record{scoped, whole}, func(string) string { return "this machine" }, time.Now(), time.Minute)
+	if len(got) != 2 {
+		t.Fatalf("%d records", len(got))
+	}
+	byID := map[string]activityRecord{}
+	for _, r := range got {
+		byID[r.ID] = r
+	}
+	s := byID[hashID("d", scoped.Host+"\x00"+scoped.Stack+"\x00"+scoped.RequestID)]
+	w := byID[hashID("d", whole.Host+"\x00"+whole.Stack+"\x00"+whole.RequestID)]
+	if s.Action != "restart (web, db)" || w.Action != "restart" {
+		t.Fatalf("actions %q, %q", s.Action, w.Action)
+	}
+	var field string
+	for _, f := range s.Fields {
+		if f.Label == "Services" {
+			field = f.Value
+		}
+	}
+	if field != "web, db" {
+		t.Fatalf("fields %+v", s.Fields)
 	}
 }

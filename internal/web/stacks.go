@@ -15,6 +15,7 @@ import (
 	"github.com/umayr/brine/internal/dill"
 	"github.com/umayr/brine/internal/engine"
 	gitpkg "github.com/umayr/brine/internal/git"
+	"github.com/umayr/brine/internal/hostdeploy"
 	"github.com/umayr/brine/internal/httpx"
 	"github.com/umayr/brine/internal/pkl"
 	"github.com/umayr/brine/internal/planstate"
@@ -650,6 +651,17 @@ func (h *Handler) stackContainers(w http.ResponseWriter, r *http.Request) {
 		h.renderPartial(w, r, "stack-containers", stackContainersView{Host: stack.Host, Name: name, Summary: summary, Rows: problemViewsFirst(summary.Containers)})
 		return
 	}
+	if h.localDeployOn() {
+		// Brine's own agent lists the containers that carry the stack's name, as a
+		// host does; the dill program is not asked.
+		all, err := h.hostContainers(r.Context(), hostdeploy.LocalHost)
+		if err != nil {
+			unavailable("This machine's agent could not list the stack's containers. Nothing is known about them from here.")
+			return
+		}
+		h.renderLocalContainers(w, r, name, all[name])
+		return
+	}
 	psContainers, err := h.agent.Dill().PS(r.Context(), stack.PklPath)
 	if err != nil || psContainers == nil {
 		// A failed command, rejected source, or JSON null is not an empty list.
@@ -674,6 +686,11 @@ func (h *Handler) stackContainers(w http.ResponseWriter, r *http.Request) {
 	if h.agent != nil && h.agent.Engine() != nil {
 		engine.AttachRestartCounts(r.Context(), h.agent.Engine(), containers)
 	}
+	h.renderLocalContainers(w, r, name, containers)
+}
+
+// renderLocalContainers renders the Containers tab of a stack on this machine.
+func (h *Handler) renderLocalContainers(w http.ResponseWriter, r *http.Request, name string, containers []engine.ContainerInfo) {
 	summary := summarizeStack(name, containers, true)
 	view := stackContainersView{Name: name, Summary: summary, Rows: problemViewsFirst(summary.Containers)}
 	if len(containers) > groupedContainersThreshold {

@@ -46,6 +46,8 @@ var (
 	// ErrConfirmStack refuses a teardown whose typed stack name is not the
 	// stack's exact name. It is checked here, on the server, for every caller.
 	ErrConfirmStack = errors.New("a teardown needs the stack's exact name typed to confirm it")
+	// ErrServices refuses services on an action that takes the whole stack.
+	ErrServices = errors.New("only start, stop and restart can be limited to services")
 )
 
 // Actions Brine can ask a host to run. Up is the default.
@@ -189,7 +191,14 @@ type PlanInput struct {
 	// Confirm is the stack name typed to confirm a teardown. Automate passes it
 	// to Apply, which checks it; a trigger never has one.
 	Confirm string
+	// Services limits a start, stop or restart to these services, as a
+	// container's own buttons do. Dill finds them through the project, so a
+	// request with services always sends it and never runs by labels.
+	Services []string
 }
+
+// scoped reports whether the input names services.
+func (in PlanInput) scoped() bool { return len(in.Services) > 0 }
 
 // describe reports what the host can do, or why it cannot. Dill at an older
 // version does not list its actions and applies up only; a list, once Dill gives
@@ -255,7 +264,7 @@ func (s *Service) Actions(ctx context.Context, host string) ([]string, error) {
 // request builds what is sent. A stop or down may have no recipe: Dill then finds
 // the stack's containers by their labels.
 func request(in *PlanInput, action, snapshot string) *agentapi.DeployRequest {
-	req := &agentapi.DeployRequest{Action: protoActions[action], Stack: in.Stack}
+	req := &agentapi.DeployRequest{Action: protoActions[action], Stack: in.Stack, Services: in.Services}
 	if snapshot != "" {
 		req.Recipe = &agentapi.DeployRecipe{SnapshotId: snapshot, Entrypoint: in.Entrypoint}
 	}
@@ -273,6 +282,9 @@ func (s *Service) Plan(ctx context.Context, in PlanInput) (*Record, error) {
 	action, err := normalAction(in.Action)
 	if err != nil {
 		return nil, err
+	}
+	if in.scoped() && action != ActionStart && action != ActionStop && action != ActionRestart {
+		return nil, ErrServices
 	}
 	unlock := s.lock(in.Stack)
 	defer unlock()
@@ -308,7 +320,7 @@ func (s *Service) Plan(ctx context.Context, in PlanInput) (*Record, error) {
 		req      *agentapi.DeployRequest
 		fallback string
 	)
-	if NeedsProject(action) {
+	if NeedsProject(action) || in.scoped() {
 		upload, err = s.upload(ctx, client, in)
 		if err != nil {
 			return nil, err
@@ -441,7 +453,7 @@ func (s *Service) planRemoval(ctx context.Context, c agentapi.HostServiceClient,
 				return nil, nil, nil, "", err
 			}
 			fallback = FallbackEvaluate
-		} else if se := (*sourceError)(nil); !errors.As(err, &se) {
+		} else if se := (*SourceError)(nil); !errors.As(err, &se) {
 			// The host refused or dropped the upload. That is its answer, not a
 			// project Brine could not read.
 			return nil, nil, nil, "", err
@@ -462,18 +474,18 @@ func (e *FallbackError) Error() string {
 	return "the project could not be used (" + e.Fallback + "), so the request would run by labels; it needs a person to review it"
 }
 
-// sourceError is a failure to read the stack's own files, as opposed to the
+// SourceError is a failure to read the stack's own files, as opposed to the
 // host refusing or dropping an upload. Only it means "Brine could not read the
 // project".
-type sourceError struct{ err error }
+type SourceError struct{ err error }
 
-func (e *sourceError) Error() string { return e.err.Error() }
-func (e *sourceError) Unwrap() error { return e.err }
+func (e *SourceError) Error() string { return e.err.Error() }
+func (e *SourceError) Unwrap() error { return e.err }
 
 func (s *Service) upload(ctx context.Context, c agentapi.HostServiceClient, in PlanInput) (*agentapi.UploadProjectResponse, error) {
 	archive, err := in.Source.Archive()
 	if err != nil {
-		return nil, &sourceError{err}
+		return nil, &SourceError{err}
 	}
 	defer archive.Close()
 	stream, err := c.UploadProject(ctx)
@@ -498,7 +510,7 @@ func (s *Service) upload(ctx context.Context, c agentapi.HostServiceClient, in P
 			break
 		}
 		if rerr != nil {
-			return nil, &sourceError{rerr}
+			return nil, &SourceError{rerr}
 		}
 	}
 	if err := stream.Send(&agentapi.UploadProjectRequest{Part: &agentapi.UploadProjectRequest_End{End: &agentapi.UploadEnd{Sha256: h.Sum(nil)}}}); err != nil {
@@ -570,9 +582,9 @@ func (s *Service) Request(r *Record, vars map[string]string) (*agentapi.DeployRe
 		return nil, ErrUnreadable
 	}
 	if req.Recipe == nil {
-		// Only a stop or down found by labels has no project, and then there are no
-		// variables to have changed.
-		if NeedsProject(r.ActionName()) {
+		// Only a stop or down of the whole stack found by labels has no project,
+		// and then there are no variables to have changed.
+		if NeedsProject(r.ActionName()) || len(req.Services) > 0 {
 			return nil, ErrUnreadable
 		}
 		return &req, nil

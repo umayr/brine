@@ -62,6 +62,9 @@ type syntheticHost struct {
 	last    *agentapi.DeployRequest
 	// engine, when set, is the engine the host last reported.
 	engine agentapi.EngineKind
+	// unevaluable answers a plan of the project as Dill does when it cannot
+	// evaluate it.
+	unevaluable bool
 }
 
 func (h *syntheticHost) appliesNow() int { h.mu.Lock(); defer h.mu.Unlock(); return h.applies }
@@ -82,8 +85,11 @@ func (h *syntheticHost) ListContainers(context.Context, *agentapi.ListContainers
 func (h *syntheticHost) UploadProject(context.Context, ...grpc.CallOption) (grpc.ClientStreamingClient[agentapi.UploadProjectRequest, agentapi.UploadProjectResponse], error) {
 	return upStream{}, nil
 }
-func (h *syntheticHost) Plan(context.Context, *agentapi.PlanRequest, ...grpc.CallOption) (*agentapi.PlanResponse, error) {
+func (h *syntheticHost) Plan(_ context.Context, in *agentapi.PlanRequest, _ ...grpc.CallOption) (*agentapi.PlanResponse, error) {
 	h.plans++
+	if h.unevaluable && in.GetRequest().GetRecipe() != nil {
+		return &agentapi.PlanResponse{Answer: &agentapi.PlanResponse_Refusal{Refusal: &agentapi.Refusal{Reason: "evaluation_failed"}}}, nil
+	}
 	verb := h.verb
 	if verb == "" {
 		verb = "create"

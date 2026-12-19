@@ -19,11 +19,12 @@ import (
 type localDir struct {
 	host  *deployHost
 	asked []string
+	down  bool // the agent cannot be reached
 }
 
 func (d *localDir) Client(id string) (agentapi.HostServiceClient, error) {
 	d.asked = append(d.asked, id)
-	if id != hostdeploy.LocalHost {
+	if id != hostdeploy.LocalHost || d.down {
 		return nil, hosts.ErrNotConnected
 	}
 	return d.host, nil

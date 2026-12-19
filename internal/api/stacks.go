@@ -16,6 +16,7 @@ import (
 
 	"github.com/go-chi/chi/v5"
 	"github.com/umayr/brine/internal/agent"
+	"github.com/umayr/brine/internal/auth"
 	"github.com/umayr/brine/internal/dill"
 	"github.com/umayr/brine/internal/engine"
 	gitpkg "github.com/umayr/brine/internal/git"
@@ -224,7 +225,7 @@ func decodeStackActionOption[T bool | string](w http.ResponseWriter, r *http.Req
 }
 
 func (h *stackHandler) delete(w http.ResponseWriter, r *http.Request) {
-	removeContainers, ok := decodeStackActionOption[bool](w, r, "remove_containers", maxStackActionOptionsBytes)
+	opts, ok := decodeDeleteOptions(w, r)
 	if !ok {
 		writeError(w, http.StatusBadRequest, "invalid request body")
 		return
@@ -257,7 +258,36 @@ func (h *stackHandler) delete(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
-	if removeContainers {
+	byLabels := false
+	if opts.RemoveContainers && h.localDeploys && h.hosts != nil {
+		// Through Brine's own agent, as the stack's down. The typed name lets it
+		// run by labels when the project cannot be used; it is checked again
+		// before anything is sent.
+		ctx, cancel := httpx.Detached(r.Context(), h.deployTimeout)
+		defer cancel()
+		run := h.hosts.Remove(r.WithContext(ctx), stack.Name, auth.Identity(r), opts.Confirm)
+		// Each answer is a fixed sentence with no Dill output, coded so the page
+		// can show it.
+		notDeleted := func(status int, msg string) {
+			writeJSON(w, status, map[string]string{"error": msg, "code": "not_deleted"})
+		}
+		switch {
+		case run.Refused != "":
+			msg := fmt.Sprintf("The containers were not removed (%s). Nothing was sent and the stack was not deleted.", run.Refused)
+			if opts.Confirm == "" && (run.Refused == "source_unavailable" || run.Refused == "project_does_not_evaluate") {
+				msg += " Delete it from the stack page, which asks for its name, to remove its containers by their labels."
+			}
+			notDeleted(hostRefusalStatus(run.Refused), msg)
+			return
+		case run.Outcome == "unknown":
+			notDeleted(http.StatusBadGateway, "The containers' removal could not be confirmed, so the stack was not deleted. Open its History before retrying.")
+			return
+		case run.Outcome != "success":
+			notDeleted(http.StatusBadGateway, "The containers' removal failed, so the stack was not deleted. Open its History for the reason.")
+			return
+		}
+		byLabels = run.ByLabels
+	} else if opts.RemoveContainers {
 		ctx, cancel := httpx.Detached(r.Context(), h.deployTimeout)
 		defer cancel()
 		var out diagnosticOutput
@@ -277,7 +307,69 @@ func (h *stackHandler) delete(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusNotFound, err.Error())
 		return
 	}
+	if byLabels {
+		writeJSON(w, http.StatusOK, map[string]string{"deleted": name, "containers": "stopped by labels, recipe unreadable"})
+		return
+	}
 	w.WriteHeader(http.StatusNoContent)
+}
+
+// deleteOptions is a delete's optional body. Confirm is the stack name the
+// person typed, which a removal of its containers by labels needs.
+type deleteOptions struct {
+	RemoveContainers bool   `json:"remove_containers"`
+	Confirm          string `json:"confirm"`
+}
+
+// decodeDeleteOptions reads a delete's body as strictly as the other actions'
+// options: an empty body, or one object with each of these keys at most once,
+// spelled exactly, with a value of its own type.
+func decodeDeleteOptions(w http.ResponseWriter, r *http.Request) (deleteOptions, bool) {
+	var opts, none deleteOptions
+	body, err := io.ReadAll(http.MaxBytesReader(w, r.Body, maxStackActionOptionsBytes))
+	if err != nil || !utf8.Valid(body) {
+		return none, false
+	}
+	dec := json.NewDecoder(bytes.NewReader(body))
+	tok, err := dec.Token()
+	if err == io.EOF {
+		return opts, true
+	}
+	if err != nil || tok != json.Delim('{') {
+		return none, false
+	}
+	seen := map[string]bool{}
+	for dec.More() {
+		tok, err := dec.Token()
+		key, ok := tok.(string)
+		if err != nil || !ok || seen[key] {
+			return none, false
+		}
+		seen[key] = true
+		value, err := dec.Token()
+		if err != nil {
+			return none, false
+		}
+		switch key {
+		case "remove_containers":
+			if opts.RemoveContainers, ok = value.(bool); !ok {
+				return none, false
+			}
+		case "confirm":
+			if opts.Confirm, ok = value.(string); !ok {
+				return none, false
+			}
+		default:
+			return none, false
+		}
+	}
+	if tok, err := dec.Token(); err != nil || tok != json.Delim('}') {
+		return none, false
+	}
+	if _, err := dec.Token(); err != io.EOF {
+		return none, false
+	}
+	return opts, true
 }
 
 // lifecycle centralizes the shared authorization, locking, history, and streaming

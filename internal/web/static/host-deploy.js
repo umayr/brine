@@ -36,8 +36,11 @@
     const section = form.closest('[data-host-review]');
     const { stack, request: id } = section.dataset;
     const log = section.querySelector('[data-host-log]');
+    const refusal = section.querySelector('[data-host-refusal]');
     const submit = form.querySelector('[data-host-apply-button]');
     submit.disabled = true;
+    refusal.hidden = true;
+    refusal.textContent = '';
     log.hidden = false;
     log.textContent = '';
     (async () => {
@@ -48,8 +51,11 @@
           body: new URLSearchParams(new FormData(form)),
         });
         if (res.headers.get('X-Brine-Host-Apply') !== 'sent') {
-          // Refused before anything was sent: the same request can be applied again.
-          log.textContent = await res.text();
+          // Refused before anything was sent: the same request can be applied
+          // again. Shown as a message that wraps, not in the deploy's log.
+          log.hidden = true;
+          refusal.textContent = (await res.text()).trim();
+          refusal.hidden = false;
           submit.disabled = false;
           return;
         }
