@@ -646,11 +646,8 @@ func (h *Handler) AutomateHostDeploy(ctx context.Context, name, actor, action st
 		return none, ErrHostVariables
 	}
 	src, err := h.hostSource(ctx, stack)
-	if err != nil && (action == "" || action == hostdeploy.ActionUp) {
-		return none, fmt.Errorf("%w: %v", ErrHostSource, err)
-	}
 	if err != nil {
-		src = hostdeploy.Source{} // a stop goes on without the project, as the page's does
+		return none, fmt.Errorf("%w: %v", ErrHostSource, err)
 	}
 	in := hostdeploy.PlanInput{
 		Stack: name, Host: stack.Host, Actor: actor, Entrypoint: stack.EffectiveEntrypoint(),

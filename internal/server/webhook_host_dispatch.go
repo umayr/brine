@@ -195,6 +195,7 @@ func (d *webhookDispatcher) hostRefusal(err error) string {
 	var blocked *hostdeploy.BlockedError
 	var refused *hostdeploy.Refused
 	var secret *secretfiles.Error
+	var fallback *hostdeploy.FallbackError
 	switch {
 	case errors.As(err, &blocked):
 		// A request this process is still driving is busy, as a local stack is when
@@ -207,6 +208,11 @@ func (d *webhookDispatcher) hostRefusal(err error) string {
 	case errors.Is(err, hostdeploy.ErrReviewReplaced):
 		return "review_replaced"
 	case errors.Is(err, web.ErrHostSource):
+		return "source_unavailable"
+	case errors.As(err, &fallback):
+		if fallback.Fallback == hostdeploy.FallbackEvaluate {
+			return "project_does_not_evaluate"
+		}
 		return "source_unavailable"
 	case errors.Is(err, hostdeploy.ErrNeedsTakeOver):
 		return "take_over_needs_review"

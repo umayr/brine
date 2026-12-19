@@ -230,6 +230,9 @@ func (s *Service) Plan(ctx context.Context, in PlanInput) (*Record, error) {
 	}
 	// A stack that uses the broker never deploys to a host, so only a deploy
 	// needs to say so; stopping or removing what is there is not blocked by it.
+	// The protected-state classification stays on the deploy path for the same
+	// reason: a stop or down changes no local state, no secret file is written
+	// and nothing is settled, so there is nothing for it to protect here.
 	if s.Secrets != nil && action == ActionUp {
 		if protected, err := s.Secrets.IsProtected(in.Stack); err != nil {
 			return nil, err
@@ -372,7 +375,9 @@ func (s *Service) planRemoval(ctx context.Context, c agentapi.HostServiceClient,
 				return nil, nil, nil, "", err
 			}
 			fallback = FallbackEvaluate
-		} else if ctx.Err() != nil {
+		} else if se := (*sourceError)(nil); !errors.As(err, &se) {
+			// The host refused or dropped the upload. That is its answer, not a
+			// project Brine could not read.
 			return nil, nil, nil, "", err
 		}
 	}
@@ -383,10 +388,26 @@ func (s *Service) planRemoval(ctx context.Context, c agentapi.HostServiceClient,
 	return nil, bare, plan, fallback, nil
 }
 
+// FallbackError means a stop or down would have run by labels, without the
+// project, and nobody was there to review that.
+type FallbackError struct{ Fallback string }
+
+func (e *FallbackError) Error() string {
+	return "the project could not be used (" + e.Fallback + "), so the request would run by labels; it needs a person to review it"
+}
+
+// sourceError is a failure to read the stack's own files, as opposed to the
+// host refusing or dropping an upload. Only it means "Brine could not read the
+// project".
+type sourceError struct{ err error }
+
+func (e *sourceError) Error() string { return e.err.Error() }
+func (e *sourceError) Unwrap() error { return e.err }
+
 func (s *Service) upload(ctx context.Context, c agentapi.HostServiceClient, in PlanInput) (*agentapi.UploadProjectResponse, error) {
 	archive, err := in.Source.Archive()
 	if err != nil {
-		return nil, err
+		return nil, &sourceError{err}
 	}
 	defer archive.Close()
 	stream, err := c.UploadProject(ctx)
@@ -411,7 +432,7 @@ func (s *Service) upload(ctx context.Context, c agentapi.HostServiceClient, in P
 			break
 		}
 		if rerr != nil {
-			return nil, rerr
+			return nil, &sourceError{rerr}
 		}
 	}
 	if err := stream.Send(&agentapi.UploadProjectRequest{Part: &agentapi.UploadProjectRequest_End{End: &agentapi.UploadEnd{Sha256: h.Sum(nil)}}}); err != nil {
@@ -470,6 +491,9 @@ func (s *Service) takeOver(ctx context.Context, c agentapi.HostServiceClient, in
 func (s *Service) Request(r *Record, vars map[string]string) (*agentapi.DeployRequest, error) {
 	var req agentapi.DeployRequest
 	if err := protojson.Unmarshal(r.Request, &req); err != nil {
+		return nil, ErrUnreadable
+	}
+	if want := protoActions[r.ActionName()]; req.Action != want {
 		return nil, ErrUnreadable
 	}
 	if req.Recipe == nil {

@@ -10,7 +10,8 @@ import (
 )
 
 // A signed-in member of any role, with a valid session, never reaches a paired
-// host's containers: no change, no read.
+// host's containers or a host stack's plan, apply or stop and down pages: no
+// change, no read.
 func TestSignedInMembersAreRefusedPairedHostContainers(t *testing.T) {
 	dir := credentialTestDir(t)
 	a, _, _, e := NewWithCredentials(Config{}, dir)
@@ -47,6 +48,11 @@ func TestSignedInMembersAreRefusedPairedHostContainers(t *testing.T) {
 		sess := &session{memberID: member.ID, user: member.Login, memberEpoch: sha256.Sum256(member.Salt)}
 		for _, tc := range []struct{ method, path string }{
 			{"POST", "/web/hosts/abc/containers/def/start"}, {"POST", "/web/hosts/abc/containers/def/stop"}, {"POST", "/web/hosts/abc/containers/def/restart"},
+			// A host stack's reviewed deploy, stop and down, and the rest of its
+			// request flow, are the owner's alone.
+			{"POST", "/web/stacks/media/host/plan"}, {"POST", "/web/stacks/media/host/apply"}, {"POST", "/web/stacks/media/host/cancel"},
+			{"POST", "/web/stacks/media/host/acknowledge"}, {"POST", "/web/stacks/media/host/fence"}, {"POST", "/web/stacks/media/host/discard"},
+			{"POST", "/web/stacks/media/host"}, {"GET", "/web/stacks/media/host/history"}, {"GET", "/web/stacks/media/host/status"}, {"GET", "/web/stacks/media/host/output"},
 			{"GET", "/web/host-groups/abc"}, {"GET", "/hosts/abc/containers/def"}, {"GET", "/web/hosts/abc/containers/def/logs"},
 		} {
 			w := httptest.NewRecorder()

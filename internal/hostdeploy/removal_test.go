@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"io"
+	"strings"
 	"testing"
 
 	"github.com/umayr/brine/internal/agentapi"
@@ -191,7 +192,82 @@ func TestRemovalOfAStackBrineDidNotDeployIsMarkedNotBlocked(t *testing.T) {
 		t.Fatalf("plan: %+v %v", rec, err)
 	}
 	// Apply needs no confirmation.
-	if _, err := s.Apply(context.Background(), ApplyInput{Stack: "web", RequestID: rec.RequestID, Host: "h1", Variables: in.Variables}); err != nil {
+	run, err := s.Apply(context.Background(), ApplyInput{Stack: "web", RequestID: rec.RequestID, Host: "h1", Variables: in.Variables})
+	if err != nil {
 		t.Fatalf("apply: %v", err)
+	}
+	for from := 0; ; {
+		p := run.Wait(context.Background(), from)
+		if p.Done {
+			break
+		}
+		from = p.Next
+	}
+}
+
+// The label fallback means exactly one thing: Brine could not read the files or
+// the host could not evaluate them. The host refusing or dropping the upload is
+// its own answer and is returned.
+func TestHostRefusingTheUploadIsNotAnUnreadableProject(t *testing.T) {
+	f := removalHost("up", "stop", "down")
+	f.uploadErr = errors.New("snapshot store is full")
+	s, in := setup(t, f)
+	in.Action = ActionDown
+	if rec, err := s.Plan(context.Background(), in); err == nil || !strings.Contains(err.Error(), "snapshot store is full") {
+		t.Fatalf("plan: %+v %v", rec, err)
+	}
+	if len(f.planReqs) != 0 {
+		t.Fatal("went on by labels after the host refused the upload")
+	}
+}
+
+// A trigger has nobody to read "without the project", so it sends nothing.
+func TestAutomatedRemovalByLabelsIsRefused(t *testing.T) {
+	for _, tc := range []struct {
+		name     string
+		prepare  func(*fakeHost, *PlanInput)
+		fallback string
+	}{
+		{"unreadable", func(_ *fakeHost, in *PlanInput) {
+			in.Source.Archive = func() (io.ReadCloser, error) { return nil, errors.New("gone") }
+		}, FallbackSource},
+		{"does not evaluate", func(f *fakeHost, _ *PlanInput) {
+			inner := f.plan
+			f.planFor = func(r *agentapi.PlanRequest) *agentapi.PlanResponse {
+				if r.GetRequest().GetRecipe() != nil {
+					return &agentapi.PlanResponse{Answer: &agentapi.PlanResponse_Refusal{Refusal: &agentapi.Refusal{Reason: "evaluation_failed"}}}
+				}
+				return inner
+			}
+		}, FallbackEvaluate},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			f := removalHost("up", "stop", "down")
+			s, in := setup(t, f)
+			in.Action = ActionStop
+			tc.prepare(f, &in)
+			_, err := s.Automate(context.Background(), in, nil)
+			var fb *FallbackError
+			if !errors.As(err, &fb) || fb.Fallback != tc.fallback || f.applies != 0 {
+				t.Fatalf("err=%v applies=%d", err, f.applies)
+			}
+			if recs, _ := s.Store.List("web"); len(recs) != 0 {
+				t.Fatalf("a review was left behind: %d", len(recs))
+			}
+		})
+	}
+}
+
+func TestRequestRefusesARecordWhoseActionDiffersFromItsRequest(t *testing.T) {
+	f := removalHost("up", "stop", "down")
+	s, in := setup(t, f)
+	in.Action = ActionStop
+	rec, err := s.Plan(context.Background(), in)
+	if err != nil {
+		t.Fatal(err)
+	}
+	rec.Action = ActionDown
+	if _, err := s.Request(rec, in.Variables); !errors.Is(err, ErrUnreadable) {
+		t.Fatalf("%v", err)
 	}
 }

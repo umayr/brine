@@ -46,11 +46,28 @@ func TestPairedStopAndDown(t *testing.T) {
 	other := hostdeploy.New(rig.manager, hostdeploy.NewStore(t.TempDir()), nil)
 	runOn := func(svc *hostdeploy.Service, stack, action string, src hostdeploy.Source) *hostdeploy.Record {
 		t.Helper()
-		got, err := svc.Automate(ctx, hostdeploy.PlanInput{Stack: stack, Host: rig.hostID, Actor: "owner", Entrypoint: "main.pkl", Action: action, Source: src}, nil)
-		if err != nil || got.Record == nil || !got.Record.Final() {
-			t.Fatalf("%s %s: %+v %v", stack, action, got, err)
+		// As a person does: plan, read the review, confirm, wait.
+		in := hostdeploy.PlanInput{Stack: stack, Host: rig.hostID, Actor: "owner", Entrypoint: "main.pkl", Action: action, Source: src}
+		rec, err := svc.Plan(ctx, in)
+		if err != nil {
+			t.Fatalf("%s %s plan: %v", stack, action, err)
 		}
-		return got.Record
+		runs, err := svc.Apply(ctx, hostdeploy.ApplyInput{Stack: stack, RequestID: rec.RequestID, Host: rig.hostID, Actor: "owner", TakeOver: rec.TakeOver})
+		if err != nil {
+			t.Fatalf("%s %s apply: %v", stack, action, err)
+		}
+		for from := 0; ; {
+			p := runs.Wait(ctx, from)
+			if p.Done {
+				break
+			}
+			from = p.Next
+		}
+		done, err := svc.Store.Load(stack, rec.RequestID)
+		if err != nil || !done.Final() {
+			t.Fatalf("%s %s: %+v %v", stack, action, done, err)
+		}
+		return done
 	}
 	run := func(stack, action string, src hostdeploy.Source) *hostdeploy.Record {
 		t.Helper()

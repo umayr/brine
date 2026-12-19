@@ -38,6 +38,12 @@ func (s *Service) Automate(ctx context.Context, in PlanInput, before func() erro
 		_ = s.Discard(in.Stack, rec.RequestID)
 		return out, ErrNeedsTakeOver
 	}
+	// A person sees "without the project" before confirming a stop or down by
+	// labels. A trigger has no one to show it to, so it sends nothing.
+	if rec.Fallback != "" {
+		_ = s.Discard(in.Stack, rec.RequestID)
+		return out, &FallbackError{Fallback: rec.Fallback}
+	}
 	if before != nil {
 		if err := before(); err != nil {
 			_ = s.Discard(in.Stack, rec.RequestID)
