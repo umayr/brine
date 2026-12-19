@@ -155,7 +155,7 @@ func (h *Handler) imagePull(w http.ResponseWriter, r *http.Request) {
 	reportedError, completeProgress := readImagePullProgress(rc)
 	switch {
 	case reportedError:
-		h.renderAlert(w, "error", "The engine reported an image pull error. Check the image reference and local engine before retrying.")
+		h.renderAlert(w, "error", "The engine reported an image pull error, such as a refused login or a missing image. Nothing was pulled. Check the image reference and local engine before retrying.")
 	case completeProgress && ctx.Err() == nil:
 		h.renderAlert(w, "info", "Engine finished reporting pull progress without an error. Refresh image inventory to verify the image.")
 	default:

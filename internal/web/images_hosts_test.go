@@ -366,7 +366,7 @@ func TestHostImagePullEngineReportedErrorIsKnown(t *testing.T) {
 	} {
 		w := rig.post(pull(id), form)
 		body := w.Body.String()
-		if !strings.Contains(body, "ui-notice-error") || !strings.Contains(body, "alpha reported an image pull error") || strings.Contains(body, "could not be confirmed") {
+		if !strings.Contains(body, "ui-notice-error") || !strings.Contains(body, "alpha reported an image pull error, such as a refused login or a missing image. Nothing was pulled.") || strings.Contains(body, "could not be confirmed") {
 			t.Errorf("%s: not a known failure: %s", name, body)
 		}
 		if strings.Contains(body, "synthetic-registry-text") || strings.Contains(body, "s3cret-pull-token") {
@@ -380,7 +380,7 @@ func TestHostImagePullEngineReportedErrorIsKnown(t *testing.T) {
 	for name, form := range map[string]url.Values{"plain": {"ref": {registryRef}}, "credentials": credentialForm(nil)} {
 		w := rig.post(pull(id), form)
 		body := w.Body.String()
-		if !strings.Contains(body, "ui-notice-error") || !strings.Contains(body, "alpha reported an image pull error") || strings.Contains(body, "could not be confirmed") || strings.Contains(body, "synthetic-registry-text") || strings.Contains(body, "s3cret-pull-token") {
+		if !strings.Contains(body, "ui-notice-error") || !strings.Contains(body, "alpha reported an image pull error, such as a refused login or a missing image. Nothing was pulled.") || strings.Contains(body, "could not be confirmed") || strings.Contains(body, "synthetic-registry-text") || strings.Contains(body, "s3cret-pull-token") {
 			t.Errorf("%s: a refused pull is not a known failure: %s", name, body)
 		}
 	}

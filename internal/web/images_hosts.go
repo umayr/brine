@@ -162,7 +162,7 @@ func (h *Handler) hostImagePull(w http.ResponseWriter, r *http.Request) {
 	reportedError, complete := readImagePullProgress(rc)
 	switch {
 	case reportedError:
-		h.renderAlert(w, "error", host.Name+" reported an image pull error. Check the image reference before trying again.")
+		h.renderAlert(w, "error", host.Name+" reported an image pull error, such as a refused login or a missing image. Nothing was pulled. Check the image reference and credentials before trying again.")
 	case complete && r.Context().Err() == nil:
 		h.renderAlert(w, "info", host.Name+" finished reporting pull progress without an error. The images are read again below.")
 	default:
