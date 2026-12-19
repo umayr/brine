@@ -81,6 +81,11 @@ type StackStore interface {
 	// cannot be opened is an error naming it, not a file left out.
 	SourceFiles(name string) ([]string, error)
 
+	// GitSourceFiles is SourceFiles for a Git stack's own files: links are
+	// listed for the archive to judge, and any other file that cannot be opened
+	// is an error naming it.
+	GitSourceFiles(name string) ([]string, error)
+
 	// ReadFile returns the content of a specific file within the stack.
 	ReadFile(name, filename string) (string, error)
 
