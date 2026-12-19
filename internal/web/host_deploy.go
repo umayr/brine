@@ -217,6 +217,20 @@ func (h *Handler) recordView(rec *hostdeploy.Record, csrf string) *hostRecordVie
 	return v
 }
 
+// refusedSecretFiles names the files behind a "secret_file_unavailable"
+// refusal with why each cannot be used, such as "db-password (owner mismatch)".
+func refusedSecretFiles(r *agentapi.Refusal) string {
+	var names []string
+	for _, s := range r.GetSecrets() {
+		status := strings.ReplaceAll(s.GetStatus(), "_", " ")
+		if status == "" {
+			status = "unavailable"
+		}
+		names = append(names, s.GetGrant().GetName()+" ("+status+")")
+	}
+	return strings.Join(names, ", ")
+}
+
 // hostMessage turns an error into words for the page. Dill's refusals are shown
 // as the host gave them.
 func (h *Handler) hostMessage(err error) hostNoticeData {
@@ -231,6 +245,9 @@ func (h *Handler) hostMessage(err error) hostNoticeData {
 	case errors.As(err, &refused):
 		n.Title = "The host refused the request"
 		n.Text = "Reason: " + refused.Refusal.GetReason()
+		if files := refusedSecretFiles(refused.Refusal); files != "" {
+			n.Text += ". Secret files the host cannot use: " + files
+		}
 		for _, d := range refused.Refusal.GetDiagnostics() {
 			n.Diagnostics = append(n.Diagnostics, fmt.Sprintf("%s:%d: %s", d.GetFile(), d.GetLine(), d.GetMessage()))
 		}

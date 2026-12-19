@@ -95,7 +95,9 @@ connected meanwhile, so Brine shows the host as read-only until it works.
 
 ## Deploy a stack to a host
 
-Open the stack, then **Details → Target**, and choose the host. A stack has a
+Open the stack, then **Details → Target**, and choose the host. The stack's
+page then checks `config.engine` against the host's engine, and Plan is off
+until they match. A stack has a
 **Source** (Workspace or Git) and, separately, a **Target** (this machine or a
 host). Brine moves nothing when you change it, and refuses to change it while
 the stack has containers on its current target, while Git auto-deploy is on, or
@@ -126,7 +128,11 @@ while an earlier request is unresolved. The host must have deploy access.
   plans. A stack that uses secrets must name itself in its source (`name`
   equal to the stack name), as Brine's own stacks do. Values go only to the
   host; a file that is there but was not written by Dill is refused by name, and
-  a write refused because the stack is busy is retried briefly.
+  a write refused because the stack is busy is retried briefly. A plan the host
+  refuses because of a file names each file and why, such as
+  `api-token (owner mismatch)`. The stack's **Secrets** panel shows each file's
+  status as the host reports it, or unknown when the host is not connected,
+  is read-only or does not answer.
 - Only the owner, in a browser session, can plan, apply, cancel, acknowledge or
   change the target. Members and API tokens cannot.
 - Start, stop, restart and down on a host, Git auto-deploy, webhooks and
