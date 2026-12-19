@@ -32,7 +32,7 @@ If a step after the removal fails, the stack stays protected; run the migration 
 
 ## Removing a stack instead
 
-A stack that cannot be migrated, or that you no longer want, can be removed from the same Variables-tab review. **Remove the stack** uses the owner's browser session, the CSRF token, the review's digest and the typed stack name, and runs the same reviewed `dill down` through Brine's local runner, confirmed by reading the engine. It then records the stack's broker registrations as removed in `broker-migrated.json`, so they stop protecting the name, and deletes the stack from Brine as Delete does. Volumes and images are kept. If the record cannot be written, the stack is kept and you can run the removal again. Delete on the stack page stays disabled while the broker protects the stack.
+A stack that cannot be migrated, or that you no longer want, can be removed from the same Variables-tab review. **Remove the stack** uses the owner's browser session, the CSRF token, the review's digest and the typed stack name, and runs the same reviewed `dill down` through Brine's local runner, confirmed by reading the engine. It then records the stack's broker registrations as removed in `broker-migrated.json`, so they stop protecting the name, and deletes the stack from Brine as Delete does. Volumes and images are kept. If the record cannot be written, the stack is kept and you can run the removal again. Delete on the stack page stays disabled while the broker protects the stack, and `DELETE /api/stacks/{name}` answers 409 with code `broker_stack` and deletes nothing, with or without `remove_containers`.
 
 ## Flags
 
