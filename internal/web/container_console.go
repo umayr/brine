@@ -25,8 +25,12 @@ const (
 	consoleFrameSize = agentapi.ConsoleFrameBytes
 )
 
+// localConsole is Brine's console switch: the browser origin it accepts, the
+// tickets it issues and the end of every attachment. local is whether Brine's
+// own engine may offer consoles too; host consoles need only the switch.
 type localConsole struct {
 	origin, host string
+	local        bool
 	ctx          context.Context
 	stop         context.CancelFunc
 	launches     consoleLaunchGate
@@ -35,14 +39,12 @@ type localConsole struct {
 // EnableLocalConsole is startup-only and accepts the validated browser origin.
 func (h *Handler) EnableLocalConsole(origin string) {
 	u, err := url.Parse(origin)
-	if err != nil || u.Host == "" || h.engine != "docker" || h.auth == nil || !h.auth.Enabled() || h.agent == nil {
+	if err != nil || u.Host == "" || h.auth == nil || !h.auth.Enabled() {
 		return
 	}
-	if !engine.Offers[engine.ContainerConsoleOpener](h.agent.Engine()) {
-		return
-	}
+	local := h.engine == "docker" && h.agent != nil && engine.Offers[engine.ContainerConsoleOpener](h.agent.Engine())
 	ctx, cancel := context.WithCancel(context.Background())
-	h.localConsole = &localConsole{origin: origin, host: u.Host, ctx: ctx, stop: cancel}
+	h.localConsole = &localConsole{origin: origin, host: u.Host, local: local, ctx: ctx, stop: cancel}
 }
 
 // CloseLocalConsole cancels hijacked attachments, which HTTP shutdown does not manage.
@@ -61,6 +63,10 @@ func (c *localConsole) allowsRequest(r *http.Request) bool {
 }
 
 func (h *Handler) consoleLaunch(w http.ResponseWriter, r *http.Request) {
+	if !h.localConsole.local {
+		http.NotFound(w, r)
+		return
+	}
 	id := chi.URLParam(r, "id")
 	h.launchConsole(w, r, id, id)
 }
@@ -111,6 +117,10 @@ func requestConsoleTicket(r *http.Request) string {
 }
 
 func (h *Handler) consoleAttach(w http.ResponseWriter, r *http.Request) {
+	if !h.localConsole.local {
+		http.NotFound(w, r)
+		return
+	}
 	id := chi.URLParam(r, "id")
 	h.attachConsole(w, r, id, id, "local console", func(ctx context.Context) (io.ReadWriteCloser, error) {
 		opener, ok := h.agent.Engine().(engine.ContainerConsoleOpener)

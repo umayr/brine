@@ -58,9 +58,15 @@ type hostConsoleRig struct {
 
 func newHostConsoleRig(t *testing.T, access agentapi.Access, allow bool, features []agentapi.Feature, containers ...engine.ContainerInfo) *hostConsoleRig {
 	t.Helper()
+	return newHostConsoleRigOn(t, "docker", access, allow, features, containers...)
+}
+
+// newHostConsoleRigOn is the rig for a Brine whose own engine is kind.
+func newHostConsoleRigOn(t *testing.T, kind string, access agentapi.Access, allow bool, features []agentapi.Feature, containers ...engine.ContainerInfo) *hostConsoleRig {
+	t.Helper()
 	rig := newHostsRig(t, true)
 	h := rig.handler
-	h.engine = "docker"
+	h.engine = kind
 	h.agent = agent.NewLocalAgent(hosttest.NewEngine("local-engine", running("local-web")), nil)
 	router := chi.NewRouter()
 	router.Use(h.auth.Middleware)
@@ -346,4 +352,17 @@ func mustGet(t *testing.T, c *http.Client, u string) []byte {
 	var b bytes.Buffer
 	_, _ = b.ReadFrom(resp.Body)
 	return b.Bytes()
+}
+
+// Brine's own engine decides only its own console: on Podman, paired Docker
+// hosts still get one, and Brine's own containers do not.
+func TestHostConsoleDoesNotNeedBrinesOwnEngineToBeDocker(t *testing.T) {
+	box := consoleBox("box")
+	r := newHostConsoleRigOn(t, "podman", agentapi.Access_ACCESS_DEPLOY, true, consoleOffered, box)
+	if code, _ := r.launch(r.client, r.path(box.ID), r.origin, r.csrf); code != 200 {
+		t.Fatalf("no ticket for a host console: %d", code)
+	}
+	if code, _ := r.launch(r.client, "/web/containers/"+box.ID+"/console", r.origin, r.csrf); code != 404 {
+		t.Fatalf("Brine's own console answered %d on Podman", code)
+	}
 }

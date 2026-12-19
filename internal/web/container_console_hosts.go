@@ -23,8 +23,9 @@ func hostConsoleOffered(host hosts.Host) bool {
 }
 
 // hostConsoleHost is the host a console request names, or false after the
-// refusal has been written. It needs what a local console needs, and the owner:
-// a shell on another machine is not for any other member.
+// refusal has been written. It needs Brine's console switch and sign-in, not a
+// Docker engine of Brine's own, and the owner: a shell on another machine is
+// not for any other member.
 func (h *Handler) hostConsoleHost(w http.ResponseWriter, r *http.Request) (hosts.Host, bool) {
 	w.Header().Set("Cache-Control", "no-store")
 	if h.hosts == nil || h.localConsole == nil {

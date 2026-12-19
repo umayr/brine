@@ -410,8 +410,10 @@ and every change is audited as `container.start`, `container.stop` or
 
 A console on a host is **off by default** in two places, and both must be on.
 Brine needs its own console switch (`--local-console-origin`, see
-[the container console](local-container-console.md)), which also turns the
-feature off everywhere. The host's operator must also allow it by running its
+[the container console](local-container-console.md)) and sign-in enabled, which
+also turns the feature off everywhere. Brine's own engine does not have to be
+Docker: a Brine on Podman offers consoles on its paired Docker hosts, but none
+for its own containers. The host's operator must also allow it by running its
 agent with `--allow-console`: tick **Allow consoles** in Add host or Edit host
 and run the new command. The box is available for Docker with deploy access; a
 Podman agent refuses by engine kind.
