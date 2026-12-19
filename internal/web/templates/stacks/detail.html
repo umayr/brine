@@ -59,7 +59,7 @@
     <button type="button" class="ui-button ui-button-ghost" data-stack-action data-open-history title="Review and restore a retained source revision. Source only; nothing is deployed.">{{icon "history"}}<span>Restore</span></button>
     <span class="ui-grow"></span>
     {{if .HostCanTeardown}}<div class="ui-actions-danger">
-      <button id="host-teardown-button" class="ui-button ui-button-outline ui-button-danger" data-stack-action data-host-plan-button data-palette-action="Teardown" title="Plan removing this stack's containers and images on {{.HostName}}. The review asks you to type the stack name."
+      <button id="host-teardown-button" class="ui-button ui-button-outline ui-button-danger" data-stack-action data-host-plan-button data-palette-action="Teardown" title="{{if .EngineAlignment.Blocked}}{{$engineReason}}; Dill's teardown is refused on a mismatched engine, as locally{{else}}Plan removing this stack's containers and images on {{.HostName}}. The review asks you to type the stack name.{{end}}"
         hx-post="/web/stacks/{{$name}}/host/plan" hx-vals='{"action":"teardown"}' hx-target="#plan-result" hx-swap="innerHTML" hx-sync="this:drop" hx-request='{"timeout":600000}' hx-disabled-elt="this"{{if .EngineAlignment.Blocked}} disabled aria-describedby="engine-disabled-reason"{{end}}>{{icon "trash-2"}}<span>Teardown</span></button>
     </div>{{end}}
   </div>
@@ -104,7 +104,7 @@
     <span class="ui-grow"></span>
     <div class="ui-actions-danger">
       <div id="action-status" role="status" aria-live="polite" class="ui-status ui-status-neutral ui-status-sm" hidden>idle</div>
-      {{if .LocalDeploy}}{{if .HostCanTeardown}}<button id="host-teardown-button" class="ui-button ui-button-outline ui-button-danger" data-stack-action data-host-plan-button data-palette-action="Teardown" title="{{if .BrokerProtected}}{{$deployReason}}{{else}}Plan removing this stack's containers and images on this machine. The review asks you to type the stack name.{{end}}"
+      {{if .LocalDeploy}}{{if .HostCanTeardown}}<button id="host-teardown-button" class="ui-button ui-button-outline ui-button-danger" data-stack-action data-host-plan-button data-palette-action="Teardown" title="{{if .BrokerProtected}}{{$deployReason}}{{else if .EngineAlignment.Blocked}}{{$engineReason}}; teardown is refused on a mismatched engine, as before{{else}}Plan removing this stack's containers and images on this machine. The review asks you to type the stack name.{{end}}"
         hx-post="/web/stacks/{{$name}}/host/plan" hx-vals='{"action":"teardown"}' hx-target="#plan-result" hx-swap="innerHTML" hx-sync="this:drop" hx-request='{"timeout":600000}' hx-disabled-elt="this"{{if $.BrokerProtected}} disabled aria-describedby="deploy-disabled-reason"{{else if $.EngineAlignment.Blocked}} disabled aria-describedby="engine-disabled-reason"{{end}}>{{icon "trash-2"}}<span>Teardown</span></button>
       <span class="ui-actions-rule" aria-hidden="true"></span>{{end}}
       {{else}}<button class="ui-button ui-button-outline ui-button-danger" data-stack-action title="{{if .BrokerProtected}}{{$deployReason}}{{else}}Remove containers and images for this stack. Asks you to type the stack name.{{end}}"

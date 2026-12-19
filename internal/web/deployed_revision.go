@@ -155,8 +155,8 @@ func (h *Handler) deployedRevision(ctx context.Context, st *store.Stack) deploye
 }
 
 // hostAttempts puts the deploy records for host in the ledger's terms, so that
-// one rule decides the deployed revision from both. Only up, down and their
-// outcomes count. A request Dill declined or fenced changed nothing. A revision
+// one rule decides the deployed revision from both. Only up, down, teardown
+// and their outcomes count. A request Dill declined or fenced changed nothing. A revision
 // is kept only from a workspace record, where it is the retained revision the
 // files were read from; any other success leaves the revision unknown.
 func hostAttempts(recs []*hostdeploy.Record, host string) []localattempts.Record {
@@ -168,6 +168,8 @@ func hostAttempts(recs []*hostdeploy.Record, host string) []localattempts.Record
 			action = "deploy"
 		case hostdeploy.ActionDown:
 			action = "down"
+		case hostdeploy.ActionTeardown:
+			action = "teardown" // a removal, as in the ledger
 		}
 		if action == "" || rec.Host != host || rec.State == hostdeploy.StateReviewed || rec.Fenced || rec.Outcome == hostdeploy.OutcomeDeclined {
 			continue

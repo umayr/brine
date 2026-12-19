@@ -280,18 +280,25 @@ while an earlier request is unresolved. The host must have deploy access.
 - **Start**, **Restart** and **Teardown** always send the project, as a deploy
   does, so they have no labels fallback: when the files cannot be read or the
   host cannot evaluate them, they are refused and nothing is sent. They are held
-  back by an engine mismatch and refused for a broker stack, as a deploy is.
-  Start and restart write the stack's secret files first and take the timeout,
-  but do not count as a deploy: the grants a later remote start or restart
-  reuses still come from the last successful deploy. **Teardown** removes the
-  stack's containers and images; Dill keeps existing networks and named volumes
-  and reports an error if it cannot remove a resource. Its review asks for the
-  stack's exact name, and Brine checks that name on the server before anything is
-  sent, whatever sent the request; a wrong name leaves the review as it was.
-  Remove and jobs are not offered, and nothing is ever run on this machine
+  back by an engine mismatch and refused for a broker stack, as a deploy is; the
+  `dill` program's teardown route applied the same engine check.
+- **Start** and **Restart** write the stack's secret files first and take the
+  timeout, but do not count as a deploy: the grants a later remote start or
+  restart reuses still come from the last successful deploy. Like stop, they run
+  unattended (API and webhooks) on a stack Brine did not deploy: they act only
+  on containers that exist and do not change the stack's definition, though the
+  secret files are written under the stack's name first.
+- **Teardown** removes the stack's containers and images; Dill keeps existing
+  networks and named volumes and reports an error if it cannot remove a
+  resource. Its review asks for the stack's exact name, and Brine checks that
+  name on the server before anything is sent, whatever sent the request; a wrong
+  name leaves the review as it was. After a successful teardown the stack shows
+  as not deployed, as after a down.
+- Remove and jobs are not offered, and nothing is ever run on this machine
   instead.
 - **API.** `POST /api/stacks/{name}/up`, `/start`, `/stop`, `/restart`, `/down`
-  and `/teardown` work on a host stack as they do on a local one, as one call that plans and applies on the host and
+  and `/teardown` work on a host stack as they do on a local one, as one call
+  that plans and applies on the host and
   waits for its answer. The same checks apply as for a webhook: a request left
   unresolved, a stack another run is driving, a stack Brine did not deploy (for
   up, and for down and teardown since they remove whatever carries the stack's
