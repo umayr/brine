@@ -29,6 +29,9 @@ const { chromium } = require(process.env.BRINE_BROKER_BROWSER_MODULE);
     await section.getByLabel('Type demo to remove its containers and migrate', { exact: false }).fill('demo');
     await submit.click();
     await section.getByText('Migrated.', { exact: false }).waitFor();
+    assert.equal(await section.locator('form').count(), 0, 'the migration form remains after success');
+    assert.equal(await section.locator('input').count(), 0, 'the typed name remains after success');
+    assert.equal(await section.getByText('still uses the retired secret broker', { exact: false }).count(), 0, 'the broker header remains after success');
     assert.ok(!(await page.content()).includes('synthetic-secret-value'));
     await page.screenshot({ path: out + '-done.png' });
   } finally {

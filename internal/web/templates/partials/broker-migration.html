@@ -1,10 +1,12 @@
 {{if .Done}}
-<div class="stack-pad stack-flow" role="status">
-  <p class="stack-strong">Migrated. The containers were removed and the references now are managed bindings.</p>
+<div class="variables-panel-header"><div><h2 id="stack-broker-migration-title" class="stack-panel-title">Migrated off the secret broker</h2></div></div>
+<div class="broker-migration-body" role="status">
+  <p class="stack-strong">Migrated. The containers were removed and the references are now managed bindings.</p>
   <p class="stack-help">Nothing was deployed. Volumes and images were kept. Reload the stack, review the bindings, then deploy to start it with secret files.</p>
 </div>
 {{else}}
-<div class="stack-pad stack-flow">
+<div class="variables-panel-header"><div><h2 id="stack-broker-migration-title" class="stack-panel-title">Retired secret broker</h2><p class="stack-help">This stack still uses the retired secret broker. Review the migration to managed secrets.</p></div></div>
+<div class="broker-migration-body">
   <p>Migrating removes this stack's containers once, with a reviewed <code>dill down</code>, and turns each saved reference into a managed binding. The stack is then deployed like any other. Volumes and images are kept. Values are never shown.</p>
   <p class="stack-help">The broker's older secret generations go away: they are not carried over and cannot be restored. Rootless engines cannot hold secret files, so a stack on one stays refused.</p>
   <h3 class="stack-strong">References to carry over</h3>
@@ -22,7 +24,7 @@
   <form method="post" action="/web/stacks/{{.Name}}/broker/migrate" hx-post="/web/stacks/{{.Name}}/broker/migrate" hx-target="#broker-migration-result" hx-swap="innerHTML" class="stack-flow">
     <input type="hidden" name="_csrf" value="{{.CSRF}}"><input type="hidden" name="review" value="{{.Digest}}">
     <label class="ui-field"><span class="ui-label-text">Type <code>{{.Name}}</code> to remove its containers and migrate</span><input class="ui-input ui-mono" name="confirm" required autocomplete="off" spellcheck="false"></label>
-    <button class="ui-button ui-button-primary">Remove containers and migrate</button>
+    <button class="ui-button ui-button-danger">Remove containers and migrate</button>
   </form>
   {{end}}
   <div id="broker-migration-result" aria-live="polite"></div>

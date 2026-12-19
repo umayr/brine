@@ -281,6 +281,9 @@ func (h *Handler) brokerMigrate(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	d.Done = true
+	// The result replaces the whole review: no form, typed name or header remains.
+	w.Header().Set("HX-Retarget", "#broker-migration")
+	w.Header().Set("HX-Reswap", "innerHTML")
 	h.renderPartial(w, r, "broker-migration", d)
 }
 

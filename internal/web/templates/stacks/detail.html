@@ -332,9 +332,9 @@
     </div>
   </section>
   {{if .BrokerMigration}}
-  <section class="ui-panel variables-panel" aria-labelledby="stack-broker-migration-title" id="broker-migration">
+  <section class="ui-panel variables-panel" id="broker-migration" aria-labelledby="stack-broker-migration-title" hx-get="/web/stacks/{{.Stack.Name}}/broker-migration" hx-trigger="intersect once" hx-swap="innerHTML" hx-history="false" hx-request='{"timeout":60000}'>
     <div class="variables-panel-header"><div><h2 id="stack-broker-migration-title" class="stack-panel-title">Retired secret broker</h2><p class="stack-help">This stack still uses the retired secret broker. Review the migration to managed secrets.</p></div></div>
-    <div hx-get="/web/stacks/{{.Stack.Name}}/broker-migration" hx-trigger="intersect once" hx-swap="innerHTML" hx-history="false" hx-request='{"timeout":60000}'><div class="variables-empty" role="status">Loading review…</div></div>
+    <div class="variables-empty" role="status">Loading review…</div>
   </section>
   {{end}}
   {{if .ManagedSecrets}}
