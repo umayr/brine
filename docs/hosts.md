@@ -91,6 +91,24 @@ connected meanwhile, so Brine shows the host as read-only until it works.
   failure, and the stack stays blocked until someone has inspected the host and
   acknowledged it.
 
+## Brine's own host
+
+Brine also runs an agent for its own engine, inside its own process, with
+deploy access. It needs no pairing: running Brine is the host's approval. It is
+not listed under Hosts, and nothing uses it yet: local stacks still run through
+the bundled `dill` program until every local feature works through the agent.
+
+- Dill's state, Pkl's cache and the uploaded projects are kept in
+  `local-agent` inside `--data-dir`, which Brine's snapshots therefore include.
+  Secret files are those of local operations, in `--secrets-dir`, so both mount
+  the same files. As for local stacks today, mount the data directory at the
+  same path inside Brine's container and on the host.
+- Deploying works only through a local Unix engine socket. With another engine
+  address, the agent only reads, and Brine logs why.
+- Hosts show the version of Dill's `host` package built into Brine, which is
+  what deploys for an agent. It can differ from the bundled `dill` program
+  (`DILL_VERSION` in the `Dockerfile`), which local stacks still use.
+
 ## Deploy a stack to a host
 
 Open the stack, then **Details → Target**, and choose the host. A stack has a

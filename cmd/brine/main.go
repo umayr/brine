@@ -256,19 +256,20 @@ func run() error {
 	}
 
 	// Initialise container engine.
-	var eng engine.Engine
+	var docker *engine.DockerEngine
 	effectiveHost := effectiveEngineHost(cfg)
 	switch cfg.Engine {
 	case "docker", "podman":
 		host := effectiveHost
-		eng, err = engine.NewDockerEngineWithHost(host)
+		docker, err = engine.NewDockerEngineWithHost(host)
 		if err != nil {
 			return fmt.Errorf("init %s engine (%s): %w", cfg.Engine, host, err)
 		}
 	default:
 		return fmt.Errorf("unsupported engine %q (supported: docker, podman)", cfg.Engine)
 	}
-	defer eng.Close()
+	defer docker.Close()
+	var eng engine.Engine = docker
 
 	// Initialise dill runner.
 	runner := dill.New(cfg.DillBin)
@@ -319,6 +320,14 @@ func run() error {
 	// Start server.
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
+
+	// Brine's own agent runs beside the dill program, which local stacks still
+	// use. It is closed before the engine it reads.
+	own, err := startLocalAgent(cfg.DataDir, cfg.SecretsDir, cfg.Engine, effectiveHost, docker, log.Printf)
+	if err != nil {
+		return err
+	}
+	defer own.Close()
 
 	srv := server.New(cfg, ag, st, rs, gr, authn)
 	srv.Version = version

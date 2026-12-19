@@ -22,9 +22,7 @@ import (
 	"github.com/coder/websocket"
 	"github.com/umayr/brine/internal/agentapi"
 	"google.golang.org/grpc"
-	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/keepalive"
-	"google.golang.org/grpc/status"
 )
 
 const (
@@ -136,15 +134,10 @@ func (a *Agent) save() error {
 // connection breaks. Calls that the host's access does not allow never reach
 // service.
 func (a *Agent) Run(ctx context.Context, service agentapi.HostServiceServer) error {
-	server := grpc.NewServer(
-		grpc.MaxRecvMsgSize(agentapi.MaxMessageBytes),
-		grpc.MaxSendMsgSize(agentapi.MaxMessageBytes),
+	server := newServer(service, a.guard(),
 		grpc.KeepaliveParams(keepalive.ServerParameters{Time: pingEvery, Timeout: pingTimeout}),
 		grpc.KeepaliveEnforcementPolicy(keepalive.EnforcementPolicy{MinTime: pingEvery / 2, PermitWithoutStream: true}),
-		grpc.UnaryInterceptor(a.guardUnary),
-		grpc.StreamInterceptor(a.guardStream),
 	)
-	agentapi.RegisterHostServiceServer(server, service)
 	listener := &connListener{conns: make(chan net.Conn), closed: make(chan struct{})}
 	served := make(chan error, 1)
 	go func() { served <- server.Serve(listener) }()
@@ -293,49 +286,7 @@ func netConn(ws *websocket.Conn) net.Conn {
 	return websocket.NetConn(context.Background(), ws, websocket.MessageBinary)
 }
 
-func (a *Agent) guardUnary(ctx context.Context, request any, info *grpc.UnaryServerInfo, handle grpc.UnaryHandler) (response any, err error) {
-	if err := a.check(info.FullMethod); err != nil {
-		return nil, err
-	}
-	defer a.recoverPanic(info.FullMethod, &err)
-	response, err = handle(ctx, request)
-	return response, pastDeadline(ctx, err)
-}
-
-// pastDeadline answers a call that failed after Brine's deadline passed with
-// DeadlineExceeded. The engine call then fails because it was cut short, and
-// its own reason (often an engine that is not answering) would make a slow
-// engine look down. For a change, the outcome is then unknown, as it should be.
-func pastDeadline(ctx context.Context, err error) error {
-	if err != nil && errors.Is(ctx.Err(), context.DeadlineExceeded) {
-		return status.Error(codes.DeadlineExceeded, "the deadline passed before the engine answered")
-	}
-	return err
-}
-
-func (a *Agent) guardStream(service any, stream grpc.ServerStream, info *grpc.StreamServerInfo, handle grpc.StreamHandler) (err error) {
-	if err := a.check(info.FullMethod); err != nil {
-		return err
-	}
-	defer a.recoverPanic(info.FullMethod, &err)
-	return pastDeadline(stream.Context(), handle(service, stream))
-}
-
-func (a *Agent) check(method string) error {
-	if !agentapi.Allowed(a.Access(), method) {
-		return agentapi.NewError(agentapi.ReasonAccessDenied, "this host does not allow that")
-	}
-	return nil
-}
-
-// recoverPanic keeps one failed call from ending the agent. The panic's text
-// stays in the host's log, since it may hold anything.
-func (a *Agent) recoverPanic(method string, err *error) {
-	if p := recover(); p != nil {
-		a.logf("panic in %s: %v", method, p)
-		*err = agentapi.NewError(agentapi.ReasonInternal, "the agent failed")
-	}
-}
+func (a *Agent) guard() guard { return guard{access: a.Access, logf: a.logf} }
 
 // connListener hands connections the agent dialled to its gRPC server.
 type connListener struct {
