@@ -10,6 +10,7 @@ import (
 
 	"github.com/go-chi/chi/v5"
 	"github.com/umayr/brine/internal/auth"
+	"github.com/umayr/brine/internal/hostdeploy"
 	"github.com/umayr/brine/internal/localattempts"
 	"github.com/umayr/brine/internal/store"
 )
@@ -143,6 +144,30 @@ func (h *Handler) readActivity(ctx context.Context, now time.Time) activitySnaps
 			snap.Remarks = append(snap.Remarks, activitySource{"webhook-names", "Webhook stack names", "note", "Stack and target names for webhook requests could not be resolved, so those rows show an unknown stack or target and are left out of the stack filter."})
 		}
 		add(srcWebhooks, "Webhook requests", "ok", "", webhookRecords(reqs, names))
+	}
+	// Deploys through paired hosts and Brine's own agent. One unreadable record
+	// makes the source unavailable; a partial list is never shown as complete.
+	switch {
+	case h.hostDeploy == nil:
+		add(srcDeploys, "Host deploys", "off", "Host deploys are off.", nil)
+	case stacksErr:
+		add(srcDeploys, "Host deploys", "unavailable", stackReason, nil)
+	default:
+		var recs []*hostdeploy.Record
+		failed := false
+		for _, st := range stacks {
+			rows, err := h.hostDeploy.Store.List(st.Name)
+			if err != nil {
+				failed = true
+				break
+			}
+			recs = append(recs, rows...)
+		}
+		if failed {
+			add(srcDeploys, "Host deploys", "unavailable", "Deploy records could not be read.", nil)
+		} else {
+			add(srcDeploys, "Host deploys", "ok", "", deployRecords(recs, h.hostName, now, pendingAfter))
+		}
 	}
 	snap.Records = mergeActivity(snap.Records)
 	crossLinkWebhookAttempts(snap.Records)
@@ -313,7 +338,7 @@ func (h *Handler) activityDetail(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	// A record whose source could not be read is unavailable, not missing.
-	key := map[byte]string{'a': srcAttempts, 'm': srcManual, 'g': srcGit, 'w': srcWebhooks}[id[0]]
+	key := map[byte]string{'a': srcAttempts, 'm': srcManual, 'g': srcGit, 'w': srcWebhooks, 'd': srcDeploys}[id[0]]
 	if src := snap.source(key); src.State == "unavailable" || src.State == "busy" {
 		if src.State == "busy" {
 			w.Header().Set("Retry-After", "2")

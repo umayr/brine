@@ -6,10 +6,12 @@ import (
 	"net/url"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/umayr/brine/internal/agentapi"
 	"github.com/umayr/brine/internal/hostdeploy"
 	"github.com/umayr/brine/internal/hosts"
+	"github.com/umayr/brine/internal/localattempts"
 	"github.com/umayr/brine/internal/secretbroker"
 )
 
@@ -165,5 +167,29 @@ func TestBrokerProtectedLocalStackRefusesTheAgentsActions(t *testing.T) {
 	}
 	if !strings.Contains(body, "Plan, Start, Stop, Restart, Down, Teardown and Delete are unavailable: Migrate off the retired secret broker first") || !strings.Contains(body, "Deploys through Brine's own agent") {
 		t.Fatalf("notes: %s", body)
+	}
+}
+
+// The stack's status line names the newer of a failed deploy through Brine's
+// own agent and a runner attempt that did not return cleanly.
+func TestLocalStackStatusLineNamesTheNewerFailure(t *testing.T) {
+	r, _ := newLocalDeployRig(t)
+	rec := hostRecord(hostdeploy.LocalHost, "up", "failed", "workspace", "", time.Hour, "")
+	rec.Stack = "web"
+	if err := r.svc.Store.Save(rec); err != nil {
+		t.Fatal(err)
+	}
+	page := r.do("GET", "/stacks/web", r.session, nil).Body.String()
+	if !strings.Contains(page, "<span>last up</span>") || !strings.Contains(page, `href="/stacks/web?tab=history">History</a>`) || !strings.Contains(page, "failed") {
+		t.Fatalf("the agent's failed deploy is not on the status line: %s", page)
+	}
+	r.handler.localAttempts = fakeLedger{records: []localattempts.Record{attempt("restart", localattempts.ReturnedError, "", time.Minute)}}
+	page = r.do("GET", "/stacks/web", r.session, nil).Body.String()
+	if !strings.Contains(page, "<span>last restart</span>") || !strings.Contains(page, `href="/stacks/web/attempts">Attempts</a>`) {
+		t.Fatalf("the newer runner attempt is not on the status line: %s", page)
+	}
+	r.handler.localAttempts = fakeLedger{records: []localattempts.Record{attempt("restart", localattempts.ReturnedError, "", 2*time.Hour)}}
+	if page = r.do("GET", "/stacks/web", r.session, nil).Body.String(); !strings.Contains(page, "<span>last up</span>") {
+		t.Fatal("an older runner attempt hid the agent's newer failure")
 	}
 }

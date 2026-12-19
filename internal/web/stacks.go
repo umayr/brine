@@ -206,10 +206,17 @@ func (h *Handler) stackDetailWithVariableError(w http.ResponseWriter, r *http.Re
 			}
 		}
 	}
+	// A local stack that deploys through Brine's own agent keeps both kinds of
+	// record: the newer one that did not end cleanly is shown.
+	if host, hosted := h.deployHost(stack); hosted && stack.Host == "" && auth.CookieAuthenticated(r) {
+		if row := h.lastHostAttempt(stack.Name, host); row != nil && (lastAttempt == nil || newerRow(row, lastAttempt)) {
+			lastAttempt = row
+		}
+	}
 	var deployed deployedRevision
-	// The deployed revision is read from this machine's engine, which says nothing
-	// about a stack that deploys to a host.
-	if auth.CookieAuthenticated(r) && stack.Host == "" {
+	// The deployed revision comes from the local ledger and the deploy records of
+	// the host that deploys the stack; the engine is never asked.
+	if auth.CookieAuthenticated(r) {
 		deployed = h.deployedRevision(r.Context(), stack)
 	}
 	state := h.observeStack(r, name)

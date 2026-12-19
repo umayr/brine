@@ -3,7 +3,9 @@ package hostdeploy
 import (
 	"context"
 	"errors"
+	"strings"
 	"testing"
+	"time"
 
 	"github.com/umayr/brine/internal/agentapi"
 	"github.com/umayr/brine/internal/secretfiles"
@@ -78,5 +80,35 @@ func TestLocalSecretsUseTheLocalTarget(t *testing.T) {
 	applied, err := records.Applied("web", secretfiles.LocalTarget)
 	if err != nil || len(applied) != 1 || applied[0].Name != "db" {
 		t.Fatalf("applied: %v %v", applied, err)
+	}
+}
+
+// A workspace deploy keeps the retained revision it was made from, unless the
+// files moved while the archive was read, and says when it was sent.
+func TestRecordKeepsTheRetainedRevisionAndWhenItWasSent(t *testing.T) {
+	f := newFake()
+	s, in := setup(t, f)
+	rev := strings.Repeat("a", 64)
+	in.Source.Revision = rev
+	same := true
+	in.Source.Verify = func() bool { return same }
+	rec, err := s.Plan(context.Background(), in)
+	if err != nil || rec.Revision != rev || rec.Source != "workspace" || rec.SentAt != nil {
+		t.Fatalf("plan: %+v %v", rec, err)
+	}
+	f.apply = &applyStream{msgs: []*agentapi.ApplyResponse{{Part: &agentapi.ApplyResponse_Result{Result: result(OutcomeSucceeded, "").GetResult()}}}}
+	before := time.Now().UTC()
+	run, err := s.Apply(context.Background(), applyIn(rec, in))
+	if err != nil {
+		t.Fatal(err)
+	}
+	wait(t, run)
+	got, err := s.Store.Load("web", rec.RequestID)
+	if err != nil || got.SentAt == nil || got.SentAt.Before(before) || got.Revision != rev {
+		t.Fatalf("sent record: %+v %v", got, err)
+	}
+	same = false
+	if rec, err = s.Plan(context.Background(), in); err != nil || rec.Revision != "" {
+		t.Fatalf("files moved while the archive was read: %+v %v", rec, err)
 	}
 }

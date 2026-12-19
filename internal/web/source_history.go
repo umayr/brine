@@ -232,11 +232,7 @@ func (h *Handler) stackHistory(w http.ResponseWriter, r *http.Request) {
 		} else if enabled {
 			p.AutoCheckpointStatus = "On"
 		}
-		// This machine's containers say nothing about a stack on a host.
-		var deployed deployedRevision
-		if st.Host == "" {
-			deployed = h.deployedRevision(r.Context(), st)
-		}
+		deployed := h.deployedRevision(r.Context(), st)
 		for i := p.Total - 1 - 10*(p.Page-1); i >= max(0, p.Total-10*p.Page); i-- {
 			if r.Context().Err() != nil {
 				http.Error(w, "Session or request expired", 403)

@@ -14,15 +14,16 @@ The private ledger is limited to **512 attempts** with no automatic deletion. An
 
 ## Deployed source revision
 
-When the local attempt history and the source-revision archive are both enabled, a workspace stack's status line says which retained revision was last deployed (with a relative time, exact time on hover, focus and tap), and the History tab marks that revision. The marker is derived only from this ledger.
+When the local attempt history and the source-revision archive are both enabled, a workspace stack's status line says which retained revision was last deployed (with a relative time, exact time on hover, focus and tap), and the History tab marks that revision. The marker is derived only from this ledger and, for a stack that deploys through a [host](hosts.md) or Brine's own agent, that host's deploy records, read together by time: the newer record decides, and an unknown in either stays unknown until a later success.
 
 - Every local launch path is recorded: browser and API actions, and webhook-started deploy, start, stop and restart (actor `webhook`). A webhook launch is refused if the ledger cannot record it.
 - A deploy records the retained revision only if the workspace files exactly matched the newest retained revision when it launched. Unretained edits record nothing.
 - Only a deploy that Dill returned without an error advances the marker. A returned error keeps the earlier marker and adds a visible "last deploy failed" tag. An unknown, interrupted or lost-reply deploy (or Down or Teardown) shows "deployed revision unknown" with the reason in text, until a later deploy succeeds. A successful Down or Teardown shows "not deployed (removed)".
 - A deploy still pending within the timeout shows "deploy in progress" with the previous revision as secondary text. Past the timeout it is unknown.
 - "rN not deployed" (or "unretained edits not deployed") appears when the source is ahead of the marker and opens Plan.
+- A deploy record names a retained revision the same way: only when the workspace matched the newest retained revision both before its files were read and after. A deploy record without one, including any made before Brine kept it, shows "deployed revision unknown".
 - Git stacks and remote targets show nothing: their revision is a commit or a remote request, not a retained revision.
-- Attention is unchanged: a failed or unknown last attempt already raises its own item.
+- Attention is unchanged: a failed or unknown last attempt already raises its own item. A stack with deploy records is decided by its newer record of either kind.
 
 ## Dill operation results
 

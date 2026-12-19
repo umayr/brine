@@ -6,6 +6,7 @@ import (
 
 	"github.com/go-chi/chi/v5"
 	"github.com/umayr/brine/internal/auth"
+	"github.com/umayr/brine/internal/hostdeploy"
 	"github.com/umayr/brine/internal/localattempts"
 	"github.com/umayr/brine/internal/store"
 )
@@ -19,6 +20,52 @@ type localAttemptHistoryRow struct {
 	DillOperation, DillOutcome, DillEffects, DillSummary string
 	// Tone (ok|err|unknown) and Label are the short form of Outcome for status lines and tables.
 	Tone, Label string
+	// Deploy is set for a deploy record of Brine's own agent, which History
+	// shows, as opposed to the ledger's Attempts page.
+	Deploy bool
+}
+
+// lastHostAttempt is the newest deploy record of host for the stack that did not
+// end cleanly, in the row the stack's status line shows, or nil when there is
+// none or the records cannot be read. A request still waiting for Dill's answer
+// counts: its outcome is not known yet.
+func (h *Handler) lastHostAttempt(stack, host string) *localAttemptHistoryRow {
+	recs, err := h.hostDeploy.Store.List(stack)
+	if err != nil {
+		return nil
+	}
+	var newest *localAttemptHistoryRow
+	for _, rec := range recs {
+		if rec.Host != host || rec.State == hostdeploy.StateReviewed || rec.Outcome == hostdeploy.OutcomeSucceeded {
+			continue
+		}
+		started := rec.CreatedAt
+		if rec.SentAt != nil {
+			started = *rec.SentAt
+		}
+		row := &localAttemptHistoryRow{ID: rec.RequestID, Action: rec.ActionName(), Actor: rec.Actor, Started: started.Format(time.RFC3339Nano), Deploy: true}
+		switch {
+		case rec.Fenced:
+			row.Tone, row.Label = "err", "fenced"
+		case rec.Outcome == "" || rec.Outcome == hostdeploy.OutcomeRunning:
+			row.Tone, row.Label = "unknown", "no outcome yet"
+		case rec.Outcome == hostdeploy.OutcomeUnknown:
+			row.Tone, row.Label = "unknown", "outcome unknown"
+		default: // failed, declined, cancelled: Dill's word
+			row.Tone, row.Label = "err", rec.Outcome
+		}
+		if newest == nil || newerRow(row, newest) {
+			newest = row
+		}
+	}
+	return newest
+}
+
+// newerRow reports whether a started after b.
+func newerRow(a, b *localAttemptHistoryRow) bool {
+	ta, _ := time.Parse(time.RFC3339Nano, a.Started)
+	tb, _ := time.Parse(time.RFC3339Nano, b.Started)
+	return ta.After(tb)
 }
 
 func (h *Handler) localAttemptPage(w http.ResponseWriter, r *http.Request) {

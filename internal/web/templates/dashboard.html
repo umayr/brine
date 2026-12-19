@@ -35,7 +35,7 @@
     <table class="ui-table ui-table-cards" aria-labelledby="dash-recent-heading">
       <thead><tr><th>When</th><th>Operation</th><th>Stack</th><th>By</th><th>Outcome</th></tr></thead>
       <tbody>
-        {{range .Recent}}<tr class="ui-row" data-row data-href="/stacks/{{.Stack}}/attempts">
+        {{range .Recent}}<tr class="ui-row" data-row data-href="{{.Href}}">
           <td class="ui-cell-muted"><time data-relative datetime="{{.At.Format "2006-01-02T15:04:05Z07:00"}}">{{.At.UTC.Format "2006-01-02 15:04:05 UTC"}}</time><span class="exact-time" hidden>{{.At.UTC.Format "2006-01-02 15:04:05 UTC"}}</span></td>
           <td class="ui-cell-name">{{.Action}}</td>
           <td data-l="Stack"><a href="/stacks/{{.Stack}}">{{.Stack}}</a></td>
@@ -44,7 +44,7 @@
         </tr>{{end}}
       </tbody>
     </table>
-    <p class="dash-note">Brine's observations of local launches, not Dill receipts or current target health.</p>
+    <p class="dash-note">Brine's observations of local launches and the outcomes hosts reported for deploys, not current target health.</p>
   </section>
   {{end}}
 </div>

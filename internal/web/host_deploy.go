@@ -378,13 +378,18 @@ func (h *Handler) hostVariables(stack string) (map[string]string, error) {
 
 func (h *Handler) hostSource(ctx context.Context, stack *store.Stack) (hostdeploy.Source, error) {
 	if stack.Git == nil {
+		// The retained revision whose files are the workspace, as the runner's
+		// ledger records it. The plan holds no stack admission, so it is asked
+		// before the files are listed and again once the archive is read, and
+		// dropped if they differ.
+		rev := h.RetainedRevisionOf(ctx, stack)
 		names, err := h.store.Files(stack.Name)
 		if err != nil {
 			return hostdeploy.Source{}, err
 		}
-		return hostdeploy.Source{Kind: "workspace", Archive: func() (io.ReadCloser, error) {
+		return hostdeploy.Source{Kind: "workspace", Revision: rev, Archive: func() (io.ReadCloser, error) {
 			return hostdeploy.ArchiveFiles(names, func(n string) (string, error) { return h.store.ReadFile(stack.Name, n) })
-		}}, nil
+		}, Verify: func() bool { return h.RetainedRevisionOf(ctx, stack) == rev }}, nil
 	}
 	repo, err := h.store.RepoDir(stack.Name)
 	if err != nil {

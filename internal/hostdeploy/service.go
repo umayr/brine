@@ -129,6 +129,10 @@ type Source struct {
 	Revision string
 	// Archive returns the tar of the project. It is called once.
 	Archive func() (io.ReadCloser, error)
+	// Verify, when set, is asked after the archive is read whether Revision
+	// still names those files. If it does not, the record keeps no revision:
+	// a deployed revision is never guessed.
+	Verify func() bool
 }
 
 // PlanInput is what a review is made from.
@@ -329,6 +333,9 @@ func (s *Service) Plan(ctx context.Context, in PlanInput) (*Record, error) {
 	}
 	if upload != nil {
 		rec.SnapshotID, rec.ArchiveDigest = upload.GetSnapshotId(), upload.GetDigest()
+		if rec.Revision != "" && in.Source.Verify != nil && !in.Source.Verify() {
+			rec.Revision = ""
+		}
 	} else {
 		rec.Source, rec.Revision = "", ""
 	}
@@ -642,6 +649,8 @@ func (s *Service) Apply(ctx context.Context, in ApplyInput) (*Run, error) {
 	// From here the request may reach the host whatever happens to this call.
 	rec.State = StateSending
 	rec.Actor = in.Actor
+	sent := time.Now().UTC()
+	rec.SentAt = &sent
 	if err := s.Store.Save(rec); err != nil {
 		return nil, err
 	}
