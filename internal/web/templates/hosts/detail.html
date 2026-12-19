@@ -75,7 +75,7 @@
 </div>
 
 {{if .CSRF}}
-{{template "ui/host-dialog" (dict "Mode" "edit" "Name" $h.Name "Access" $h.EditAccess "Engine" $h.EditEngine)}}
+{{template "ui/host-dialog" (dict "Mode" "edit" "Name" $h.Name "Access" $h.EditAccess "Engine" $h.EditEngine "Console" $h.EditConsole)}}
 <dialog id="host-revoke-dialog" class="ui-dialog" aria-labelledby="host-revoke-title" data-revoke-dialog data-host-id="{{$h.ID}}" data-host-name="{{$h.Name}}">
   <div class="ui-dialog-panel hosts-dialog">
     <h3 id="host-revoke-title" class="ui-dialog-title">Revoke {{$h.Name}}</h3>

@@ -143,6 +143,8 @@ type containerDetailData struct {
 	Crumbs           []Crumb
 	Container        *engine.ContainerInfo
 	ConsoleAvailable bool
+	// ConsoleSwitchOff is Brine's own console switch being off, which no host can change.
+	ConsoleSwitchOff bool
 	MetricsAvailable bool
 	// Remote is set for a container of a paired host.
 	Remote *remoteContainer

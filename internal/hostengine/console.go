@@ -1,0 +1,101 @@
+package hostengine
+
+import (
+	"context"
+	"errors"
+	"io"
+	"sync"
+
+	"github.com/umayr/brine/internal/agentapi"
+	"github.com/umayr/brine/internal/engine"
+)
+
+var _ engine.ContainerConsoleOpener = (*Engine)(nil)
+
+var errConsole = errors.New("container console unavailable")
+
+// OpenContainerConsole opens a shell in a container of the host, through the
+// agent. The agent decides whether the container is eligible and whether it
+// offers consoles at all; what it says is not repeated, so an ineligible
+// container, a host that does not allow consoles and a refused call all read the
+// same. Closing the stream ends the call, which closes the attachment on the
+// host; it does not promise that a command already started stops.
+func (e *Engine) OpenContainerConsole(ctx context.Context, id string) (io.ReadWriteCloser, error) {
+	if !engine.IsConsoleContainerID(id) {
+		return nil, errConsole
+	}
+	client, err := e.client()
+	if err != nil {
+		return nil, errConsole
+	}
+	ctx, cancel := context.WithCancel(ctx)
+	stream, err := client.Console(ctx)
+	if err != nil {
+		cancel()
+		return nil, errConsole
+	}
+	if err := stream.Send(&agentapi.ConsoleRequest{Message: &agentapi.ConsoleRequest_Open{Open: &agentapi.ConsoleOpen{ContainerId: id}}}); err != nil {
+		cancel()
+		return nil, errConsole
+	}
+	// The shell is attached when the agent says so. Anything else is a refusal.
+	first, err := stream.Recv()
+	if err != nil || first.GetReady() == nil {
+		cancel()
+		return nil, errConsole
+	}
+	return &consoleStream{stream: stream, cancel: cancel}, nil
+}
+
+type consoleStream struct {
+	stream interface {
+		Send(*agentapi.ConsoleRequest) error
+		Recv() (*agentapi.ConsoleResponse, error)
+		CloseSend() error
+	}
+	cancel context.CancelFunc
+
+	rmu     sync.Mutex
+	pending []byte
+	wmu     sync.Mutex
+	once    sync.Once
+}
+
+func (s *consoleStream) Read(p []byte) (int, error) {
+	s.rmu.Lock()
+	defer s.rmu.Unlock()
+	for len(s.pending) == 0 {
+		message, err := s.stream.Recv()
+		if err != nil {
+			if err == io.EOF {
+				return 0, io.EOF
+			}
+			return 0, errConsole
+		}
+		s.pending = message.GetOutput()
+	}
+	n := copy(p, s.pending)
+	s.pending = s.pending[n:]
+	return n, nil
+}
+
+func (s *consoleStream) Write(p []byte) (int, error) {
+	s.wmu.Lock()
+	defer s.wmu.Unlock()
+	written := 0
+	for written < len(p) {
+		chunk := p[written:min(len(p), written+agentapi.ConsoleFrameBytes)]
+		if err := s.stream.Send(&agentapi.ConsoleRequest{Message: &agentapi.ConsoleRequest_Input{Input: chunk}}); err != nil {
+			return written, errConsole
+		}
+		written += len(chunk)
+	}
+	return written, nil
+}
+
+func (s *consoleStream) Close() error {
+	s.once.Do(func() {
+		s.cancel()
+	})
+	return nil
+}

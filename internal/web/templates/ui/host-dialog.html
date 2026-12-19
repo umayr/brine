@@ -1,5 +1,5 @@
 {{/* ui/host-dialog: the dialog that creates a join command. Mode (add|edit); for edit also
-     Name, Access (read-only|deploy) and Engine (docker|podman|podman-rootless) to prefill. The command is
+     Console (whether the agent offers consoles), Name, Access (read-only|deploy) and Engine (docker|podman|podman-rootless) to prefill. The command is
      shown in the dialog once and removed when it closes: it is a secret. */ -}}
 {{define "ui/host-dialog"}}
 <dialog id="host-dialog" class="ui-dialog" aria-labelledby="host-dialog-title" data-host-dialog data-mode="{{.Mode}}">
@@ -19,6 +19,9 @@
           <label class="ui-label hosts-choice"><input type="radio" class="ui-checkbox" name="access" value="deploy"{{if eq .Access "deploy"}} checked{{end}}><span class="ui-label-text">Deploy</span><span class="ui-label-hint">Also start, stop, pull and deploy.</span></label>
           <p class="hosts-warning" data-deploy-warning role="note" hidden>Deploy access is close to root on that host. Anyone who controls Brine can run any container there, including ones that mount the host's files. Use it only for a host you want Brine to manage.</p>
         </fieldset>
+        <div class="ui-field ui-dialog-field">
+          <label class="ui-label hosts-choice"><input type="checkbox" class="ui-checkbox" name="console" value="1" data-host-console{{if .Console}} checked{{end}}><span class="ui-label-text">Allow consoles</span><span class="ui-label-hint">Lets Brine open a shell in containers that carry the label <code>io.brine.console=allowed</code> and are not managed by Dill. Docker hosts with changes allowed only. Closing a console does not stop commands already started.</span></label>
+        </div>
         <div class="ui-field ui-dialog-field">
           <label class="ui-label" for="host-engine"><span class="ui-label-text">Container engine on the host</span></label>
           <select id="host-engine" name="engine" class="ui-select">

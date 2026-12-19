@@ -590,6 +590,29 @@ func TestJoinThroughTheRealManagerWaitsForTheHost(t *testing.T) {
 	}
 }
 
+func TestJoinCommandAllowsConsolesOnlyWhereTheyCanRun(t *testing.T) {
+	rig := newHostsRig(t, true)
+	session := rig.session()
+	form := func(access, engine string, console bool) url.Values {
+		v := url.Values{"name": {"box"}, "access": {access}, "engine": {engine}, "brine_url": {"https://brine.example.test"}}
+		if console {
+			v.Set("console", "1")
+		}
+		return v
+	}
+	if w := rig.do("POST", "/hosts/join", session, form("deploy", "docker", true)); w.Code != http.StatusOK || !strings.Contains(w.Body.String(), "agent --allow-console") {
+		t.Fatalf("allowed: %d %s", w.Code, w.Body)
+	}
+	if w := rig.do("POST", "/hosts/join", session, form("deploy", "docker", false)); w.Code != http.StatusOK || strings.Contains(w.Body.String(), "allow-console") {
+		t.Fatalf("not asked for: %d", w.Code)
+	}
+	for _, bad := range []url.Values{form("read-only", "docker", true), form("deploy", "podman", true), form("deploy", "podman-rootless", true)} {
+		if w := rig.do("POST", "/hosts/join", session, bad); w.Code != http.StatusBadRequest || strings.Contains(w.Body.String(), "allow-console") {
+			t.Errorf("%v: %d %s", bad, w.Code, w.Body)
+		}
+	}
+}
+
 func TestBuildHostViewUnknownValuesAreNotZero(t *testing.T) {
 	v := buildHostView(hosts.Host{ID: "a", Name: "x", Connected: true, Description: &agentapi.DescribeResponse{
 		Host: &agentapi.HostInfo{OperatingSystem: "Debian"}, Engine: &agentapi.EngineInfo{Kind: agentapi.EngineKind_ENGINE_KIND_PODMAN},

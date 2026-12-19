@@ -663,7 +663,7 @@ func TestJoinCommands(t *testing.T) {
 		agentapi.EngineKind_ENGINE_KIND_DOCKER: "BRINE_JOIN=CODE docker run -d --name brine-agent --restart unless-stopped --stop-timeout 200 --no-healthcheck -e BRINE_JOIN -v /var/run/docker.sock:/var/run/docker.sock -v /var/lib/brine-agent:/var/lib/brine-agent --entrypoint brine IMAGE agent",
 		agentapi.EngineKind_ENGINE_KIND_PODMAN: "mkdir -p /var/lib/brine-agent && BRINE_JOIN=CODE podman run --security-opt label=disable -d --name brine-agent --restart unless-stopped --stop-timeout 200 --no-healthcheck -e BRINE_JOIN -v /run/podman:/run/podman -v /var/lib/brine-agent:/var/lib/brine-agent --entrypoint brine IMAGE agent --engine podman",
 	} {
-		if got, err := joinCommand(engine, false, "IMAGE", "CODE", false); err != nil || got != want {
+		if got, err := joinCommand(engine, agentapi.Access_ACCESS_DEPLOY, false, false, "IMAGE", "CODE", false); err != nil || got != want {
 			t.Errorf("%s: %v\n got %s\nwant %s", engine, err, got, want)
 		}
 		// Editing a host first stops its running agent, letting deploys finish, then
@@ -672,8 +672,23 @@ func TestJoinCommands(t *testing.T) {
 			agentapi.EngineKind_ENGINE_KIND_DOCKER: "docker stop -t 200 brine-agent && docker rm brine-agent && ",
 			agentapi.EngineKind_ENGINE_KIND_PODMAN: "podman stop -t 200 --ignore brine-agent && podman rm -f --ignore brine-agent && ",
 		}[engine]
-		if got, err := joinCommand(engine, false, "IMAGE", "CODE", true); err != nil || got != remove+want {
+		if got, err := joinCommand(engine, agentapi.Access_ACCESS_DEPLOY, false, false, "IMAGE", "CODE", true); err != nil || got != remove+want {
 			t.Errorf("%s replace: %v\n got %s\nwant %s", engine, err, got, remove+want)
+		}
+	}
+}
+
+func TestJoinCommandCanAllowConsoles(t *testing.T) {
+	got, err := joinCommand(agentapi.EngineKind_ENGINE_KIND_DOCKER, agentapi.Access_ACCESS_DEPLOY, false, true, "IMAGE", "CODE", false)
+	if err != nil || !strings.HasSuffix(got, " --entrypoint brine IMAGE agent --allow-console") {
+		t.Errorf("%v %s", err, got)
+	}
+	if _, err := joinCommand(agentapi.EngineKind_ENGINE_KIND_DOCKER, agentapi.Access_ACCESS_READ_ONLY, false, true, "IMAGE", "CODE", false); err == nil {
+		t.Error("a console was allowed on a read-only host")
+	}
+	for _, rootless := range []bool{false, true} {
+		if _, err := joinCommand(agentapi.EngineKind_ENGINE_KIND_PODMAN, agentapi.Access_ACCESS_DEPLOY, rootless, true, "IMAGE", "CODE", false); err == nil {
+			t.Errorf("a console was allowed on Podman (rootless %v)", rootless)
 		}
 	}
 }
@@ -681,14 +696,14 @@ func TestJoinCommands(t *testing.T) {
 // This command was run as an ordinary user on rootless Podman 5.8.
 func TestRootlessPodmanJoinCommand(t *testing.T) {
 	const want = `mkdir -p "$HOME/brine-agent" && BRINE_JOIN=CODE podman run --security-opt label=disable -d --name brine-agent --restart unless-stopped --stop-timeout 200 --no-healthcheck -e BRINE_JOIN -v "/run/user/$(id -u)/podman:/run/user/$(id -u)/podman" -v "$HOME/brine-agent:$HOME/brine-agent" --entrypoint brine IMAGE agent --engine podman --engine-socket "/run/user/$(id -u)/podman/podman.sock" --state-dir "$HOME/brine-agent"`
-	if got, err := joinCommand(agentapi.EngineKind_ENGINE_KIND_PODMAN, true, "IMAGE", "CODE", false); err != nil || got != want {
+	if got, err := joinCommand(agentapi.EngineKind_ENGINE_KIND_PODMAN, agentapi.Access_ACCESS_DEPLOY, true, false, "IMAGE", "CODE", false); err != nil || got != want {
 		t.Errorf("%v\n got %s\nwant %s", err, got, want)
 	}
 	const remove = "podman stop -t 200 --ignore brine-agent && podman rm -f --ignore brine-agent && "
-	if got, err := joinCommand(agentapi.EngineKind_ENGINE_KIND_PODMAN, true, "IMAGE", "CODE", true); err != nil || got != remove+want {
+	if got, err := joinCommand(agentapi.EngineKind_ENGINE_KIND_PODMAN, agentapi.Access_ACCESS_DEPLOY, true, false, "IMAGE", "CODE", true); err != nil || got != remove+want {
 		t.Errorf("replace: %v\n got %s\nwant %s", err, got, remove+want)
 	}
-	if _, err := joinCommand(agentapi.EngineKind_ENGINE_KIND_DOCKER, true, "IMAGE", "CODE", false); err == nil {
+	if _, err := joinCommand(agentapi.EngineKind_ENGINE_KIND_DOCKER, agentapi.Access_ACCESS_DEPLOY, true, false, "IMAGE", "CODE", false); err == nil {
 		t.Error("rootless Docker was accepted")
 	}
 }

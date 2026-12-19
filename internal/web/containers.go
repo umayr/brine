@@ -40,7 +40,7 @@ func (h *Handler) containerDetail(w http.ResponseWriter, r *http.Request) {
 		Crumbs:           []Crumb{{Label: "Containers", Href: "/containers"}, {Label: c.Name}},
 		Container:        c,
 		MetricsAvailable: h.hasContainerMetrics(),
-		ConsoleAvailable: h.localConsole != nil && h.localConsole.ctx.Err() == nil && r.Host == h.localConsole.host && engine.ConsoleCandidate(c),
+		ConsoleAvailable: h.localConsole != nil && h.localConsole.local && h.localConsole.ctx.Err() == nil && r.Host == h.localConsole.host && engine.ConsoleCandidate(c),
 	})
 }
 

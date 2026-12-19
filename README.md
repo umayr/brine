@@ -585,7 +585,7 @@ internal/web         HTMX handlers, templates, embedded assets
 ## Limitations
 
 - One engine per Brine process; no multi-environment agents yet.
-- No remote or Podman container stats, metrics history UI, or prune. The console is local Docker only and does not support Dill-managed containers.
+- No remote or Podman container stats, metrics history UI, or prune. The console is Docker only (this host, or a paired host that allows it) and does not support Dill-managed containers.
 - No stored registry credentials or remote credentialed pulls. Dill deployments still rely on their existing registry authentication configuration.
 - No notifications. Built-in [snapshots](docs/control-plane-recovery.md) cover Brine's own state only (not application data or remote agents), stay on the host unless you copy them, and are off by default.
 - File-managed owner with invite-only, stack-scoped member roles; not a general-purpose RBAC system.
