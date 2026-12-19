@@ -217,7 +217,9 @@ func (a *applyRun) dropImages(ctx context.Context) error {
 		}
 		c, cancel := detached(ctx, changeDeadline)
 		current, err := a.engine.LocalImageID(c, image.Name)
-		changed := err == nil && current != "" && current != image.ID
+		// A tag that is gone is as changed as one that moved: the image may
+		// be known by a name nobody reviewed.
+		changed := err == nil && current != image.ID
 		if err == nil && !changed {
 			err = a.engine.RemoveImage(c, image.ID, a.req.Request.ForceImageRemoval)
 		}

@@ -407,3 +407,28 @@ func TestHostApplyTeardownImageInUse(t *testing.T) {
 		t.Fatal("the image is still there")
 	}
 }
+
+// A tag that has gone since the review is a changed review too. The image stays,
+// under the name it has left.
+func TestHostApplyTeardownGoneTag(t *testing.T) {
+	f := newApplyFixture(t)
+	image := f.madeImage(t, "gone")
+	alias := image + "-alias"
+	f.recipeOf(image)
+	web := serviceResult(f.up(t), "web").ContainerID
+	tear := f.removal(host.Teardown, true)
+	p := f.plan(tear)
+	runEngine(t, f.env, "tag", image, alias)
+	t.Cleanup(func() { _ = exec.Command(engineBinaryName(f.env), "rmi", "-f", alias).Run() })
+	runEngine(t, f.env, "rmi", image)
+	res, err := f.apply(tear, p)
+	if reasonOf(t, err) != host.ReasonReviewChanged || res.Outcome != host.OutcomeDeclined {
+		t.Fatal(err, res)
+	}
+	if state := containerState(t, f.env, web); state != "running" {
+		t.Fatal("the container was touched:", state)
+	}
+	if exec.Command(engineBinaryName(f.env), "image", "inspect", alias).Run() != nil {
+		t.Fatal("the image was removed")
+	}
+}
