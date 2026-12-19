@@ -33,11 +33,22 @@ type Recipe struct {
 	// confined to it: nothing outside can be imported or read, a PklProject's
 	// evaluatorSettings are ignored, and no external reader starts.
 	//
-	// Relative bind mounts resolve against the files' own directories, so the
-	// engine must see Root at the same path.
+	// Relative bind mounts resolve against the entrypoint's directory, as the
+	// dill command resolves them, unless BindRoot is set. The engine must see
+	// the folder they resolve to at the same path.
 	Root string
 	// Entrypoint is the configuration file, relative to Root.
 	Entrypoint string
+	// BindRoot, when set, is a folder that stays the same from one request to
+	// the next, such as the stack's own folder when Root is a copy made for one
+	// request. Relative bind sources then resolve against it joined with the
+	// entrypoint's directory relative to Root, so ./data of an entrypoint at
+	// app/main.pkl is BindRoot/app/data. ../ resolves as it does for the dill
+	// command. Empty, they resolve against Root as above.
+	//
+	// It must be a clean absolute path naming an existing directory, itself not
+	// a symlink and not writable by group or others. Nothing is created in it.
+	BindRoot string
 	// Variables are the only environment the configuration can read with
 	// read("env:NAME"). Names starting with DILL_ are refused.
 	Variables map[string]string

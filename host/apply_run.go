@@ -283,7 +283,7 @@ func (a *applyRun) gate(ctx context.Context, p *core.Plan) error {
 	var found observed
 	var reviewed Plan
 	err := a.bounded(ctx, func(ctx context.Context) (err error) {
-		if found, err = observe(ctx, a.engine, a.ev.cfg, a.stack, a.ev.request, p); err != nil {
+		if found, err = observe(ctx, a.engine, a.ev.cfg, a.stack, a.ev.request, p, a.ev.values); err != nil {
 			return err
 		}
 		reviewed, err = a.h.review(a.ev, a.files, a.engineID, p, found)

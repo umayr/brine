@@ -169,6 +169,17 @@ func TestValidateRefusals(t *testing.T) {
 	if err := os.Symlink(filepath.Join(outside, "main.pkl"), filepath.Join(root, "link.pkl")); err != nil {
 		t.Fatal(err)
 	}
+	binds := t.TempDir()
+	shared := filepath.Join(binds, "shared")
+	if err := os.Mkdir(shared, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Chmod(shared, 0o770); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(binds, filepath.Join(root, "binds")); err != nil {
+		t.Fatal(err)
+	}
 	cancelled, cancel := context.WithCancel(context.Background())
 	cancel()
 	for name, test := range map[string]struct {
@@ -181,6 +192,13 @@ func TestValidateRefusals(t *testing.T) {
 		"relative root": {recipe: host.Recipe{Root: ".", Entrypoint: "main.pkl"}, reason: host.ReasonInvalidRequest},
 		"reserved":      {recipe: host.Recipe{Root: root, Entrypoint: "main.pkl", Variables: map[string]string{"DILL_X": "1"}}, reason: host.ReasonInvalidRequest},
 		"cancelled":     {ctx: cancelled, recipe: host.Recipe{Root: root, Entrypoint: "main.pkl"}, reason: host.ReasonCancelled},
+		// BindRoot names an existing directory only its owner can write.
+		"relative bind root":   {recipe: host.Recipe{Root: root, Entrypoint: "main.pkl", BindRoot: "binds"}, reason: host.ReasonInvalidRequest},
+		"unclean bind root":    {recipe: host.Recipe{Root: root, Entrypoint: "main.pkl", BindRoot: binds + "/"}, reason: host.ReasonInvalidRequest},
+		"missing bind root":    {recipe: host.Recipe{Root: root, Entrypoint: "main.pkl", BindRoot: filepath.Join(binds, "none")}, reason: host.ReasonInvalidRequest},
+		"file bind root":       {recipe: host.Recipe{Root: root, Entrypoint: "main.pkl", BindRoot: filepath.Join(root, "main.pkl")}, reason: host.ReasonInvalidRequest},
+		"symlink bind root":    {recipe: host.Recipe{Root: root, Entrypoint: "main.pkl", BindRoot: filepath.Join(root, "binds")}, reason: host.ReasonInvalidRequest},
+		"group-writable binds": {recipe: host.Recipe{Root: root, Entrypoint: "main.pkl", BindRoot: shared}, reason: host.ReasonInvalidRequest},
 	} {
 		if test.ctx == nil {
 			test.ctx = context.Background()
@@ -368,5 +386,14 @@ func TestValidateChecksContainerNamesAgainstTheStack(t *testing.T) {
 				t.Fatalf("%+v", got)
 			}
 		})
+	}
+}
+
+// A BindRoot that passes its checks changes nothing else about validation.
+func TestValidateAcceptsBindRoot(t *testing.T) {
+	root := project(t, map[string]string{"base.pkl": schema, "app/main.pkl": "amends \"../base.pkl\"\nconfig { services { [\"web\"] { image = \"busybox\" } } }"})
+	got, err := host.Validate(context.Background(), pklOptions(t), host.Recipe{Root: root, Entrypoint: "app/main.pkl", BindRoot: t.TempDir()}, nil)
+	if err != nil || !got.Valid {
+		t.Fatal(got, err)
 	}
 }

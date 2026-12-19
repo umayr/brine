@@ -100,6 +100,21 @@
 // A request whose [Request.Timeout] is zero waits five minutes for health and
 // jobs, as the dill command does.
 //
+// # Relative bind mounts
+//
+// A relative bind source resolves against the entrypoint's directory, as the
+// dill command resolves it. When [Recipe.Root] is a copy of the project made
+// for one request, set [Recipe.BindRoot] to a folder that stays the same, such
+// as the stack's own: sources then resolve against it, at the entrypoint's
+// place inside Root, so a container keeps its folder from one request to the
+// next and is not recreated for a new copy. Neither Plan nor Apply creates a
+// folder or copies a file into it.
+//
+// Plan and Apply refuse with [ReasonInvalidConfig], before any change, a
+// container whose bind source would move from a path that holds something to
+// one that is missing or an empty directory, and name both: move the data
+// first.
+//
 // # Outcomes
 //
 // An operation ends as succeeded, declined, cancelled, failed or unknown, see
