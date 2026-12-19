@@ -16,6 +16,7 @@ import (
 	"github.com/docker/docker/api/types/container"
 	"github.com/docker/docker/api/types/filters"
 	"github.com/docker/docker/api/types/network"
+	"github.com/docker/docker/api/types/volume"
 	"github.com/docker/docker/client"
 
 	"github.com/umayr/brine/internal/agentapi"
@@ -84,6 +85,10 @@ func startOwnAgent(t *testing.T) *ownAgentRig {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = os.RemoveAll(data) })
+	// Dill leaves a state marker volume on the engine that names the agent's state
+	// folder, and refuses later changes on that engine while markers name several
+	// folders. Registered before the agent's Close, this runs after it.
+	t.Cleanup(func() { removeStateMarkers(t, address, filepath.Join(data, "local-agent", "state")) })
 	workspace := filepath.Join(data, "workspace")
 	if err := os.Mkdir(workspace, 0o700); err != nil {
 		t.Fatal(err)
@@ -248,5 +253,48 @@ func removeEngineStack(t *testing.T, address, stack string) {
 	networks, _ := docker.NetworkList(ctx, network.ListOptions{Filters: match})
 	for _, n := range networks {
 		_ = docker.NetworkRemove(ctx, n.ID)
+	}
+}
+
+// removeStateMarkers removes the state marker volumes whose dill.state-dir label
+// is exactly the test's own state folder, and no other volume, then fails the
+// test if one of them is still there.
+func removeStateMarkers(t *testing.T, address, stateDir string) {
+	dirs := []string{stateDir}
+	if resolved, err := filepath.EvalSymlinks(stateDir); err == nil && resolved != stateDir {
+		dirs = append(dirs, resolved)
+	}
+	docker, err := client.NewClientWithOpts(client.WithHost(address), client.WithAPIVersionNegotiation())
+	if err != nil {
+		t.Errorf("cleanup: %v", err)
+		return
+	}
+	defer docker.Close()
+	ctx := context.Background()
+	markers := func(dir string) []string {
+		match := filters.NewArgs(filters.Arg("label", "dill.state-marker=1"), filters.Arg("label", "dill.state-dir="+dir))
+		list, err := docker.VolumeList(ctx, volume.ListOptions{Filters: match})
+		if err != nil {
+			t.Errorf("cleanup: listing state markers: %v", err)
+			return nil
+		}
+		var names []string
+		for _, v := range list.Volumes {
+			// The filter matched the label; check it again so that nothing else is removed.
+			if v.Labels["dill.state-dir"] == dir {
+				names = append(names, v.Name)
+			}
+		}
+		return names
+	}
+	for _, dir := range dirs {
+		for _, name := range markers(dir) {
+			if err := docker.VolumeRemove(ctx, name, false); err != nil {
+				t.Errorf("cleanup: removing state marker %s: %v", name, err)
+			}
+		}
+		if left := markers(dir); len(left) != 0 {
+			t.Errorf("state markers for %s were left on the engine: %v", dir, left)
+		}
 	}
 }
