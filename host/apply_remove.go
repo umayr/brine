@@ -54,10 +54,6 @@ func (a *applyRun) runRemoval(ctx context.Context) (Result, error) {
 			return a.finish(ctx, journalError(err))
 		}
 		defer unlock()
-		if a.files, err = h.secretFiles(ctx, ev); err != nil {
-			return a.finish(ctx, err)
-		}
-		ctx = config.WithSecretFiles(ctx, a.files)
 	}
 	if applyHook != nil {
 		applyHook("locked")
@@ -84,6 +80,14 @@ func (a *applyRun) runRemoval(ctx context.Context) (Result, error) {
 		return a.finish(ctx, &Error{Reason: ReasonReviewChanged})
 	}
 	a.removal = found
+	if len(found.before)+len(found.after) > 0 {
+		// Only the hooks' jobs read the secret files, so only they need them: a
+		// stack whose files are gone can still be taken down.
+		if a.files, err = h.secretFiles(ctx, ev); err != nil {
+			return a.finish(ctx, err)
+		}
+		ctx = config.WithSecretFiles(ctx, a.files)
+	}
 	if applyHook != nil {
 		applyHook("gated")
 	}

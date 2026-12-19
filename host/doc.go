@@ -190,7 +190,9 @@
 // The beforeDown jobs run first, before anything is stopped, and one that
 // fails leaves the stack as it is. The afterDown jobs run once everything is
 // removed, and one that fails is reported with the outcome failed. The hooks are
-// in [Plan.Hooks]. A stack found by its labels, or a recipe whose hooks are not
+// in [Plan.Hooks]. A down without a recipe runs no hooks, as dill down does not
+// without a project; a stack whose containers declare them is declined then. A
+// recipe whose hooks are not
 // the ones applied, is declined with [ReasonInvalidRequest] ("supply applied
 // project"), and a manual job that has not succeeded with [ReasonJobRequired].
 // Stop and down take the stack's lock and the qualified journal's. Down takes
