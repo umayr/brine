@@ -80,5 +80,6 @@ type Request struct {
 	ForceImageRemoval bool
 
 	// Timeout bounds waiting for health and jobs. Zero means the CLI's default.
+	// Stop and Down wait for neither, and refuse a Timeout that is not zero.
 	Timeout time.Duration
 }

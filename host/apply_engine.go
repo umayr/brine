@@ -190,7 +190,9 @@ func (a *applyRun) stopDeadline(it *item) time.Duration {
 	if it == nil {
 		return grace + changeDeadline
 	}
-	if service := a.ev.cfg.Services[it.res.Resource.Service]; service != nil && service.StopGracePeriod != nil {
+	if a.ev.cfg == nil {
+		// Found by its labels: only the container says.
+	} else if service := a.ev.cfg.Services[it.res.Resource.Service]; service != nil && service.StopGracePeriod != nil {
 		grace = max(grace, time.Duration(*service.StopGracePeriod)*time.Second)
 	}
 	for _, live := range a.live {

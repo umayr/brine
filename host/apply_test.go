@@ -56,7 +56,7 @@ func TestApplyRefusals(t *testing.T) {
 	}{
 		"id":     {host.ApplyRequest{RequestID: "XYZ", Request: request, Digest: "d"}, host.ReasonInvalidRequest},
 		"digest": {host.ApplyRequest{RequestID: id(), Request: request}, host.ReasonInvalidRequest},
-		"action": {host.ApplyRequest{RequestID: id(), Request: host.Request{Action: host.Down, Stack: "app"}, Digest: "d"}, host.ReasonUnsupported},
+		"action": {host.ApplyRequest{RequestID: id(), Request: host.Request{Action: host.Start, Stack: "app"}, Digest: "d"}, host.ReasonUnsupported},
 	} {
 		if _, err := h.Apply(ctx, test.apply, nil); reason(err) != test.reason {
 			t.Error(name, err)

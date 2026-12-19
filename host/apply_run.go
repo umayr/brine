@@ -49,8 +49,8 @@ func (h *Host) apply(ctx context.Context, request ApplyRequest, events func(Even
 	switch {
 	case !requestIDPattern.MatchString(request.RequestID):
 		return Result{}, &Error{Reason: ReasonInvalidRequest, Detail: "RequestID is 32 lowercase hexadecimal characters"}
-	case r.Action != Up:
-		return Result{}, &Error{Reason: ReasonUnsupported, Detail: "this version applies up only"}
+	case r.Action != Up && r.Action != Stop && r.Action != Down:
+		return Result{}, &Error{Reason: ReasonUnsupported, Detail: "this version applies up, stop and down only"}
 	case r.Stack == "" || request.Digest == "":
 		return Result{}, &Error{Reason: ReasonInvalidRequest, Detail: "Stack and Digest are required"}
 	}
@@ -61,7 +61,7 @@ func (h *Host) apply(ctx context.Context, request ApplyRequest, events func(Even
 	if fingerprint == nil {
 		return Result{}, &Error{Reason: ReasonInternal}
 	}
-	pending, record, err := h.state.Admit(ctx, request.RequestID, h.state.Sign(fingerprint), "", r.Stack, string(Up))
+	pending, record, err := h.state.Admit(ctx, request.RequestID, h.state.Sign(fingerprint), "", r.Stack, string(r.Action))
 	if err != nil {
 		return Result{}, journalError(err)
 	}
@@ -118,6 +118,8 @@ type applyRun struct {
 	files    config.SecretFiles
 	engine   orchestrator.Engine // as Deploy opened it, not recorded
 	engineID string
+	removal  *removing // a stop or down
+	unhold   func()
 
 	// What the second plan found, and what step 6 read last.
 	found observed
@@ -164,6 +166,9 @@ func (a *applyRun) text(err error) string {
 // run is steps 2 to 14.
 func (a *applyRun) run(ctx context.Context) (Result, error) {
 	h, r := a.h, a.req.Request
+	if r.Action != Up {
+		return a.runRemoval(ctx)
+	}
 	ev, err := h.evaluate(ctx, r)
 	if err != nil {
 		return a.finish(ctx, err)
@@ -188,17 +193,10 @@ func (a *applyRun) run(ctx context.Context) (Result, error) {
 	if err := a.pending.Lock(ctx); err != nil {
 		return a.finish(ctx, journalError(err))
 	}
-	if h.kind == Docker {
-		release, err := h.state.HoldQualified(ctx, daemonID, a.stack, nil)
-		if err != nil {
-			var inspect *coordination.InspectionRequired
-			if errors.As(err, &inspect) {
-				return a.finish(ctx, &Error{Reason: ReasonStackBlocked})
-			}
-			return a.finish(ctx, journalError(err))
-		}
-		defer release()
+	if err := a.holdQualified(ctx, daemonID); err != nil {
+		return a.finish(ctx, err)
 	}
+	defer a.release()
 	unlock, err := h.state.LockSecrets(a.stack)
 	if err != nil {
 		return a.finish(ctx, journalError(err))
@@ -243,17 +241,45 @@ func (a *applyRun) run(ctx context.Context) (Result, error) {
 	return a.finish(ctx, err)
 }
 
+// holdQualified takes the qualified journal's lock on Docker, where the old
+// records may block the stack. release gives it back.
+func (a *applyRun) holdQualified(ctx context.Context, daemonID string) error {
+	if a.h.kind != Docker {
+		return nil
+	}
+	release, err := a.h.state.HoldQualified(ctx, daemonID, a.stack, nil)
+	if err != nil {
+		var inspect *coordination.InspectionRequired
+		if errors.As(err, &inspect) {
+			return &Error{Reason: ReasonStackBlocked}
+		}
+		return journalError(err)
+	}
+	a.unhold = release
+	return nil
+}
+
+func (a *applyRun) release() {
+	if a.unhold != nil {
+		a.unhold()
+	}
+}
+
 // gate is step 4: the plan under the locks must be the one reviewed. It is
 // compared before anything is pulled, so a review that changed costs nothing.
 func (a *applyRun) gate(ctx context.Context, p *core.Plan) error {
 	if a.wrapErr != nil {
 		return a.wrapErr
 	}
-	found, err := observe(ctx, a.engine, a.ev.cfg, a.stack, a.ev.request, p)
-	if err != nil {
+	var found observed
+	var reviewed Plan
+	err := a.bounded(ctx, func(ctx context.Context) (err error) {
+		if found, err = observe(ctx, a.engine, a.ev.cfg, a.stack, a.ev.request, p); err != nil {
+			return err
+		}
+		reviewed, err = a.h.review(a.ev, a.files, a.engineID, p, found)
 		return err
-	}
-	reviewed, err := a.h.review(a.ev, a.files, a.engineID, p, found)
+	})
 	if err != nil {
 		return err
 	}
@@ -273,18 +299,22 @@ func (a *applyRun) beforeChange(ctx context.Context) error {
 	if a.final == nil || len(a.final.Changes) != len(a.found.live) {
 		return &Error{Reason: ReasonReviewChanged}
 	}
-	live, err := containers(ctx, a.engine, a.ev.cfg, a.stack, a.final)
+	var live []liveState
+	var resolved map[string]string
+	err := a.bounded(ctx, func(ctx context.Context) (err error) {
+		if live, err = containers(ctx, a.engine, a.ev.cfg, a.stack, a.final); err != nil {
+			return err
+		}
+		if !sameLive(live, a.found.live) {
+			return &Error{Reason: ReasonReviewChanged}
+		}
+		resolved, err = a.resolveImages(ctx)
+		return err
+	})
 	if err != nil {
 		return err
-	}
-	if !sameLive(live, a.found.live) {
-		return &Error{Reason: ReasonReviewChanged}
 	}
 	a.live = live
-	resolved, err := a.resolveImages(ctx)
-	if err != nil {
-		return err
-	}
 	a.with(func() {
 		a.resolved = resolved
 		a.build()
@@ -302,6 +332,20 @@ func (a *applyRun) beforeChange(ctx context.Context) error {
 		applyHook("started")
 	}
 	return nil
+}
+
+// bounded runs reads that nothing retries, as those made before the first
+// change are, and gives up when the request's timeout has passed. An engine
+// that accepts a connection and never answers would otherwise keep the locks
+// until the caller cancels.
+func (a *applyRun) bounded(ctx context.Context, f func(context.Context) error) error {
+	c, cancel := context.WithTimeout(ctx, a.timeout)
+	defer cancel()
+	err := f(c)
+	if err != nil && ctx.Err() == nil && c.Err() != nil {
+		return &Error{Reason: ReasonEngineUnavailable, Detail: "the engine did not answer in time"}
+	}
+	return err
 }
 
 // sameLive compares what the engine had with what was reviewed, apart from
