@@ -94,8 +94,7 @@ type Request struct {
 	// containers are managed by a secret broker (they carry its labels), which
 	// they refuse otherwise. No secret file is read; a Down whose recipe has
 	// hooks is refused, since a hook's job would need them. It is part of what
-	// the review's digest binds. Up, Start and Restart always refuse such a
-	// stack.
+	// the review's digest binds. Up, Start, Restart and Job never take it.
 	AllowBrokerRemoval bool
 
 	// Timeout bounds waiting for health and jobs. Zero means the CLI's default.

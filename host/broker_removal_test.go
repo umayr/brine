@@ -82,6 +82,7 @@ func TestAllowBrokerRemoval(t *testing.T) {
 		"up":      {Action: host.Up, Stack: "app", Recipe: &host.Recipe{Root: rig.root, Entrypoint: "app/main.pkl"}, AllowBrokerRemoval: true},
 		"start":   {Action: host.Start, Stack: "app", Recipe: &host.Recipe{Root: rig.root, Entrypoint: "app/main.pkl"}, AllowBrokerRemoval: true},
 		"restart": {Action: host.Restart, Stack: "app", Recipe: &host.Recipe{Root: rig.root, Entrypoint: "app/main.pkl"}, AllowBrokerRemoval: true},
+		"job":     {Action: host.Job, Stack: "app", Recipe: &host.Recipe{Root: rig.root, Entrypoint: "app/main.pkl"}, JobName: "j", AllowBrokerRemoval: true},
 		"remove":  {Action: host.Remove, Stack: "app", Recipe: &host.Recipe{Root: rig.root, Entrypoint: "app/main.pkl"}, Services: []string{"web"}, AllowBrokerRemoval: true},
 	} {
 		_, err := rig.h.Plan(ctx, request)
