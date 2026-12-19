@@ -129,8 +129,20 @@ while an earlier request is unresolved. The host must have deploy access.
   a write refused because the stack is busy is retried briefly.
 - Only the owner, in a browser session, can plan, apply, cancel, acknowledge or
   change the target. Members and API tokens cannot.
-- Start, stop, restart and down on a host come later. They are refused, with a
-  reason, and never run on this machine instead.
+- **Stop** and **Down** are offered on a host stack when the host's agent lists
+  them (it reports the actions Dill gives it; an older Dill lists none and
+  deploys only). Each is planned on the host and reviewed like a deploy before
+  anything is sent, with the same rules: the request is saved before it is sent
+  and never sent again, one unresolved request blocks the stack, and only the
+  owner in a browser session can do it. They use the stack's project when it can
+  be read and the host can evaluate it. When it cannot, the host finds the
+  stack's containers by their labels, without hooks or dependency order, and the
+  review says so before you confirm. A stop or down needs no take-over
+  confirmation: the review lists exactly the containers it acts on. Down keeps
+  volumes and images, and the network may be **kept**: Dill reports it as kept
+  on purpose, and Brine shows it so, not as a failure. Start, restart, remove,
+  teardown and jobs come later and are refused with a reason, never run on this
+  machine instead.
 
 ### Automation for host stacks
 
@@ -147,7 +159,7 @@ and run in the background, with the outcome in Activity.
   never sent again. Nothing is queued or retried. It can replace a review you
   have open; your confirmation then fails as "The review changed" and sends
   nothing.
-- **Plan** asks the host for a plan and records the result in Activity. It
+- **Stop** runs like Deploy when the host lists it. **Plan** asks the host for a plan and records the result in Activity. It
   saves nothing, so a review you have open stays as it is, and it changes no
   container. Like a plan from the page, it uploads the project and writes the
   stack's secret files to the host.

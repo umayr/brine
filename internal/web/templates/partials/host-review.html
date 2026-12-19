@@ -1,15 +1,16 @@
 <section class="stack-plan ui-panel stack-host-review" aria-label="Host plan" data-host-review data-stack="{{.Stack}}" data-request="{{.RequestID}}">
   <div class="stack-plan-head">
-    <h2 class="ui-section-title">Review</h2>
+    <h2 class="ui-section-title">Review{{if .Removal}} · {{.Action}}{{end}}</h2>
     <span class="ui-cell-sub">{{len .Changes}} change{{if ne (len .Changes) 1}}s{{end}}{{if .Quiet}} · {{.Quiet}} unchanged{{end}}</span>
     <span class="ui-grow"></span>
   </div>
   <div class="ui-meta" role="group" aria-label="Review facts">
     <span><span class="ui-meta-l">Target</span>{{.HostName}}</span>
     <span><span class="ui-meta-l">Engine</span><span class="stack-mono stack-break">{{.Engine}}</span></span>
-    <span><span class="ui-meta-l">Source</span>{{if eq .Source "git"}}Git{{if .Revision}} · {{.Revision}}{{end}}{{else}}Workspace{{end}}</span>
-    <span><span class="ui-meta-l">Upload</span><span class="stack-mono" title="sha256 of the project archive">{{if .Digest}}{{printf "%.12s" .Digest}}{{else}}unavailable{{end}}</span></span>
+    {{if .Source}}<span><span class="ui-meta-l">Source</span>{{if eq .Source "git"}}Git{{if .Revision}} · {{.Revision}}{{end}}{{else}}Workspace{{end}}</span>
+    <span><span class="ui-meta-l">Upload</span><span class="stack-mono" title="sha256 of the project archive">{{if .Digest}}{{printf "%.12s" .Digest}}{{else}}unavailable{{end}}</span></span>{{else}}<span><span class="ui-meta-l">Found by</span>labels, without the project</span>{{end}}
   </div>
+  {{if .Fallback}}<div class="ui-banner ui-banner-warn" role="alert"><span class="ui-banner-title">Without the project</span><span class="ui-banner-text">{{.Fallback}}</span></div>{{end}}
   {{if .TakeOver}}
   <div class="ui-banner ui-banner-warn" role="alert">
     <span class="ui-banner-title">Not deployed by Brine</span>
@@ -39,7 +40,7 @@
     <input type="hidden" name="request" value="{{.RequestID}}">
     {{if .TakeOver}}<label class="stack-check"><input type="checkbox" name="take_over" class="ui-checkbox ui-checkbox-accent ui-checkbox-sm" required><span class="ui-label-text">I reviewed these changes to resources Brine did not deploy</span></label>{{end}}
     <div class="ui-actions">
-      <button type="submit" class="ui-button ui-button-primary" data-host-apply-button>{{icon "play"}}<span>Apply to {{.HostName}}</span></button>
+      <button type="submit" class="ui-button ui-button-primary" data-host-apply-button>{{icon "play"}}<span>{{if .Removal}}{{.Action}} on {{.HostName}}{{else}}Apply to {{.HostName}}{{end}}</span></button>
       <button type="button" class="ui-button ui-button-ghost" hx-post="/web/stacks/{{.Stack}}/host/discard" hx-vals='{"request":"{{.RequestID}}"}' hx-target="closest [data-host-review]" hx-swap="outerHTML" title="Forget this review. Nothing was sent.">Discard</button>
     </div>
   </form>

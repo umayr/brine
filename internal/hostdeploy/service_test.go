@@ -64,6 +64,8 @@ type fakeHost struct {
 	applies    int
 	onApply    func()
 	lastReq    *agentapi.ApplyRequest
+	planReqs   []*agentapi.PlanRequest
+	planFor    func(*agentapi.PlanRequest) *agentapi.PlanResponse
 }
 
 func (f *fakeHost) Describe(context.Context, *agentapi.DescribeRequest, ...grpc.CallOption) (*agentapi.DescribeResponse, error) {
@@ -75,7 +77,11 @@ func (f *fakeHost) ListContainers(context.Context, *agentapi.ListContainersReque
 func (f *fakeHost) UploadProject(context.Context, ...grpc.CallOption) (grpc.ClientStreamingClient[agentapi.UploadProjectRequest, agentapi.UploadProjectResponse], error) {
 	return &upStream{}, nil
 }
-func (f *fakeHost) Plan(context.Context, *agentapi.PlanRequest, ...grpc.CallOption) (*agentapi.PlanResponse, error) {
+func (f *fakeHost) Plan(_ context.Context, r *agentapi.PlanRequest, _ ...grpc.CallOption) (*agentapi.PlanResponse, error) {
+	f.planReqs = append(f.planReqs, r)
+	if f.planFor != nil {
+		return f.planFor(r), nil
+	}
 	return f.plan, nil
 }
 func (f *fakeHost) Apply(_ context.Context, r *agentapi.ApplyRequest, _ ...grpc.CallOption) (grpc.ServerStreamingClient[agentapi.ApplyResponse], error) {

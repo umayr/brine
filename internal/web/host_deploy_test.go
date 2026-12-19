@@ -11,6 +11,7 @@ import (
 	"testing"
 
 	"google.golang.org/grpc"
+	"google.golang.org/protobuf/encoding/protojson"
 
 	"github.com/umayr/brine/internal/agent"
 	"github.com/umayr/brine/internal/agentapi"
@@ -48,14 +49,23 @@ func (a *fakeApply) Recv() (*agentapi.ApplyResponse, error) {
 // deployHost is a host agent as far as deploying goes.
 type deployHost struct {
 	agentapi.HostServiceClient
+	actions  []string // what Describe lists; "up" only when empty
+	planReqs []*agentapi.PlanRequest
 	existing []*agentapi.Container
 	status   *agentapi.RecordAnswer
 	applies  int
 	verb     string
 }
 
+func (d *deployHost) listed() []string {
+	if len(d.actions) == 0 {
+		return []string{"up"}
+	}
+	return d.actions
+}
+
 func (d *deployHost) Describe(context.Context, *agentapi.DescribeRequest, ...grpc.CallOption) (*agentapi.DescribeResponse, error) {
-	return &agentapi.DescribeResponse{Engine: &agentapi.EngineInfo{Id: "docker:one"}, Deploy: &agentapi.DeployInfo{Api: hostdeploy.DeployAPI, Actions: []string{"up"}}}, nil
+	return &agentapi.DescribeResponse{Engine: &agentapi.EngineInfo{Id: "docker:one"}, Deploy: &agentapi.DeployInfo{Api: hostdeploy.DeployAPI, Actions: d.listed()}}, nil
 }
 func (d *deployHost) ListContainers(context.Context, *agentapi.ListContainersRequest, ...grpc.CallOption) (*agentapi.ListContainersResponse, error) {
 	return &agentapi.ListContainersResponse{Containers: d.existing}, nil
@@ -63,7 +73,8 @@ func (d *deployHost) ListContainers(context.Context, *agentapi.ListContainersReq
 func (d *deployHost) UploadProject(context.Context, ...grpc.CallOption) (grpc.ClientStreamingClient[agentapi.UploadProjectRequest, agentapi.UploadProjectResponse], error) {
 	return fakeUp{}, nil
 }
-func (d *deployHost) Plan(context.Context, *agentapi.PlanRequest, ...grpc.CallOption) (*agentapi.PlanResponse, error) {
+func (d *deployHost) Plan(_ context.Context, in *agentapi.PlanRequest, _ ...grpc.CallOption) (*agentapi.PlanResponse, error) {
+	d.planReqs = append(d.planReqs, in)
 	verb := d.verb
 	if verb == "" {
 		verb = "create"
@@ -201,10 +212,10 @@ func TestHostRoutesNeedTheOwnersBrowserSession(t *testing.T) {
 	r := newDeployRig(t)
 	r.store.SetHost("web", "h1")
 	for _, path := range []string{"plan", "apply", "cancel", "acknowledge", "fence", "discard"} {
-		if w := r.do("POST", "/web/stacks/web/host/"+path, hostsBearer(), nil); w.Code != 403 {
+		if w := r.do("POST", "/web/stacks/web/host/"+path, hostsBearer(), url.Values{"action": {"down"}}); w.Code != 403 {
 			t.Errorf("%s with a token: %d", path, w.Code)
 		}
-		if w := r.do("POST", "/web/stacks/web/host/"+path, nil, nil); w.Code != 401 && w.Code != 302 && w.Code != 403 {
+		if w := r.do("POST", "/web/stacks/web/host/"+path, nil, url.Values{"action": {"down"}}); w.Code != 401 && w.Code != 302 && w.Code != 403 {
 			t.Errorf("%s anonymously: %d", path, w.Code)
 		}
 	}
@@ -330,5 +341,83 @@ func TestHostGitStackShowsAutoDeployDisabledWithItsReason(t *testing.T) {
 	body := w.Body.String()
 	if w.Code != 200 || !strings.Contains(body, `name="git_auto_deploy"`) || !strings.Contains(body, "disabled aria-describedby=\"git-auto-deploy-host-reason\"") || !strings.Contains(body, "Git auto-deploy is paused; use a webhook or a schedule.") {
 		t.Fatalf("%d %s", w.Code, body)
+	}
+}
+
+// Stop and down are planned on the host's own list of actions, reviewed like a
+// deploy, and applied once.
+func TestHostStackStopAndDownAreOfferedPlannedAndApplied(t *testing.T) {
+	r := newDeployRig(t)
+	r.store.SetHost("web", "h1")
+	page := func() string { return r.do("GET", "/stacks/web", r.session, nil).Body.String() }
+	if body := page(); strings.Contains(body, `id="host-stop-button"`) || strings.Contains(body, `id="host-down-button"`) {
+		t.Fatal("stop or down offered although the host lists only up")
+	}
+	if w := r.post("/web/stacks/web/host/plan", url.Values{"action": {"stop"}}); w.Code != 200 || !strings.Contains(w.Body.String(), "does not offer that") || len(r.host.planReqs) != 0 {
+		t.Fatalf("stop on a host that lists only up: %d %s", w.Code, w.Body.String())
+	}
+	r.host.actions = []string{"up", "stop", "down"}
+	body := page()
+	if !strings.Contains(body, `id="host-stop-button"`) || !strings.Contains(body, `id="host-down-button"`) {
+		t.Fatalf("stop and down missing although listed: %s", body)
+	}
+	w := r.post("/web/stacks/web/host/plan", url.Values{"action": {"down"}})
+	review := w.Body.String()
+	if w.Code != 200 || !strings.Contains(review, "Review · Down") || !strings.Contains(review, "Down on edge") || strings.Contains(review, `name="take_over"`) {
+		t.Fatalf("down review: %d %s", w.Code, review)
+	}
+	if got := r.host.planReqs[len(r.host.planReqs)-1].GetRequest().GetAction(); got != agentapi.DeployAction_DEPLOY_ACTION_DOWN {
+		t.Fatalf("action sent: %v", got)
+	}
+	id := requestID(t, review)
+	w = r.post("/web/stacks/web/host/apply", url.Values{"request": {id}})
+	if w.Code != 200 || r.host.applies != 1 {
+		t.Fatalf("apply: %d applies=%d %s", w.Code, r.host.applies, w.Body.String())
+	}
+	if w = r.post("/web/stacks/web/host/apply", url.Values{"request": {id}}); w.Code != 409 || r.host.applies != 1 {
+		t.Fatalf("second apply: %d applies=%d", w.Code, r.host.applies)
+	}
+	if w = r.post("/web/stacks/web/host/plan", url.Values{"action": {"rm"}}); !strings.Contains(w.Body.String(), "not available") {
+		t.Fatalf("an action nobody offers: %s", w.Body.String())
+	}
+}
+
+// A network Dill kept on purpose is shown as kept, not as a failure.
+func TestKeptResourceIsNotShownAsFailed(t *testing.T) {
+	r := newDeployRig(t)
+	rec := &hostdeploy.Record{Version: 1, RequestID: strings.Repeat("a", 32), Stack: "web", Host: "h1", State: hostdeploy.StateRecorded, Outcome: "succeeded", Action: "down"}
+	res, _ := protojson.Marshal(&agentapi.DeployResult{Outcome: "succeeded", Resources: []*agentapi.ResourceResult{
+		{Resource: &agentapi.DeployResource{Kind: "container", Name: "web-app"}, Verb: "remove", State: "done"},
+		{Resource: &agentapi.DeployResource{Kind: "network", Name: "web"}, Verb: "remove", State: "kept"},
+	}})
+	rec.Result = res
+	v := r.handler.recordView(rec, "")
+	if len(v.Resources) != 2 || v.Resources[1].State != "kept" || v.Label != "Succeeded" || v.Action != "Down" {
+		t.Fatalf("%+v", v)
+	}
+	w := httptest.NewRecorder()
+	r.handler.renderPartial(w, httptest.NewRequest("GET", "/", nil), "host-record", v)
+	if !strings.Contains(w.Body.String(), "left in place on purpose, not a failure") {
+		t.Fatalf("%s", w.Body.String())
+	}
+}
+
+// A stop or down planned or applied from a browser session without its CSRF
+// token is refused before the host hears of it.
+func TestHostStopAndDownNeedTheCSRFToken(t *testing.T) {
+	r := newDeployRig(t)
+	r.store.SetHost("web", "h1")
+	r.host.actions = []string{"up", "stop", "down"}
+	noToken := map[string]string{"Cookie": r.session["Cookie"]}
+	for _, action := range []string{"stop", "down"} {
+		if w := r.do("POST", "/web/stacks/web/host/plan", noToken, url.Values{"action": {action}}); w.Code != 403 {
+			t.Errorf("%s without a CSRF token: %d", action, w.Code)
+		}
+	}
+	if w := r.do("POST", "/web/stacks/web/host/apply", noToken, url.Values{"request": {strings.Repeat("a", 32)}}); w.Code != 403 {
+		t.Errorf("apply without a CSRF token: %d", w.Code)
+	}
+	if len(r.host.planReqs) != 0 || r.host.applies != 0 {
+		t.Fatalf("the host was reached: plans=%d applies=%d", len(r.host.planReqs), r.host.applies)
 	}
 }

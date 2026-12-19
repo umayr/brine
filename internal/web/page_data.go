@@ -92,6 +92,9 @@ type stackDetailData struct {
 	HostName    string
 	HostChoices []targetChoice
 	HostNote    string
+	// HostActions are the actions the host offers beyond deploying, in the words
+	// it uses. HostActionsUnknown is set when the host could not be asked.
+	HostCanStop, HostCanDown, HostActionsUnknown bool
 }
 
 type targetChoice struct {

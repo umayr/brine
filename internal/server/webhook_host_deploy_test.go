@@ -57,12 +57,22 @@ type syntheticHost struct {
 	// gate, when set, holds Apply's answer until it is closed.
 	gate chan struct{}
 	mu   sync.Mutex
+	// actions is what Describe lists; up only when empty.
+	actions []string
+	last    *agentapi.DeployRequest
 }
 
 func (h *syntheticHost) appliesNow() int { h.mu.Lock(); defer h.mu.Unlock(); return h.applies }
 
+func (h *syntheticHost) listed() []string {
+	if len(h.actions) == 0 {
+		return []string{"up"}
+	}
+	return h.actions
+}
+
 func (h *syntheticHost) Describe(context.Context, *agentapi.DescribeRequest, ...grpc.CallOption) (*agentapi.DescribeResponse, error) {
-	return &agentapi.DescribeResponse{Engine: &agentapi.EngineInfo{Id: "docker:one"}, Deploy: &agentapi.DeployInfo{Api: hostdeploy.DeployAPI, Actions: []string{"up"}}}, nil
+	return &agentapi.DescribeResponse{Engine: &agentapi.EngineInfo{Id: "docker:one"}, Deploy: &agentapi.DeployInfo{Api: hostdeploy.DeployAPI, Actions: h.listed()}}, nil
 }
 func (h *syntheticHost) ListContainers(context.Context, *agentapi.ListContainersRequest, ...grpc.CallOption) (*agentapi.ListContainersResponse, error) {
 	return &agentapi.ListContainersResponse{Containers: h.existing}, nil
@@ -80,8 +90,9 @@ func (h *syntheticHost) Plan(context.Context, *agentapi.PlanRequest, ...grpc.Cal
 		{Verb: verb, Resource: &agentapi.DeployResource{Kind: "container", Name: "web-app"}},
 	}}}}, nil
 }
-func (h *syntheticHost) Apply(context.Context, *agentapi.ApplyRequest, ...grpc.CallOption) (grpc.ServerStreamingClient[agentapi.ApplyResponse], error) {
+func (h *syntheticHost) Apply(_ context.Context, in *agentapi.ApplyRequest, _ ...grpc.CallOption) (grpc.ServerStreamingClient[agentapi.ApplyResponse], error) {
 	h.mu.Lock()
+	h.last = in.GetRequest()
 	h.applies++
 	h.mu.Unlock()
 	msgs := []*agentapi.ApplyResponse{{Part: &agentapi.ApplyResponse_Event{Event: &agentapi.DeployEvent{Seq: 1, Kind: "resource_started"}}}}
@@ -339,10 +350,10 @@ func TestHostTriggerNeverTakesOverAStack(t *testing.T) {
 	}
 }
 
-func TestHostTriggerRefusesStartStopRestartAndStaleTargets(t *testing.T) {
+func TestHostTriggerRefusesStartRestartAndStaleTargets(t *testing.T) {
 	_, d, host, tr := hostAutomationRig(t)
 	ctx := context.Background()
-	for _, action := range []string{"start", "stop", "restart", "procedure"} {
+	for _, action := range []string{"start", "restart", "procedure"} {
 		x := tr
 		x.Action = action
 		if err := d.Validate(ctx, x); err == nil {
@@ -357,6 +368,42 @@ func TestHostTriggerRefusesStartStopRestartAndStaleTargets(t *testing.T) {
 	}
 	if got := run(d, x, "one"); got.Status != "rejected" || got.Reason != HostStackAutomationReason || host.applies != 0 {
 		t.Fatalf("other host at execution: %+v", got)
+	}
+}
+
+// Stop is offered, and runs, only when the host lists it.
+func TestHostTriggerStopFollowsTheHostsList(t *testing.T) {
+	_, d, host, tr := hostAutomationRig(t)
+	ctx := context.Background()
+	tr.Action = "stop"
+	if err := d.Validate(ctx, tr); err != nil {
+		t.Fatalf("stop is not admitted: %v", err)
+	}
+	options := func() []string {
+		opts, err := d.WebhookOptions(ctx)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, o := range opts {
+			if o.TargetID == tr.TargetID {
+				return o.Actions
+			}
+		}
+		return nil
+	}
+	if got := strings.Join(options(), ","); got != "plan,deploy" {
+		t.Fatalf("options for a host that lists up only: %s", got)
+	}
+	if got := run(d, tr, "unlisted"); got.Status != "rejected" || got.Reason != "action_unavailable" || host.plans != 0 || host.applies != 0 {
+		t.Fatalf("unlisted stop: %+v plans=%d applies=%d", got, host.plans, host.applies)
+	}
+	host.actions = []string{"up", "stop", "down"}
+	if got := strings.Join(options(), ","); got != "plan,deploy,stop" {
+		t.Fatalf("options for a host that lists stop: %s", got)
+	}
+	got := run(d, tr, "listed")
+	if got.Status != "completed" || got.Outcome != "success" || host.applies != 1 || host.last.GetAction() != agentapi.DeployAction_DEPLOY_ACTION_STOP {
+		t.Fatalf("listed stop: %+v applies=%d last=%v", got, host.applies, host.last)
 	}
 }
 

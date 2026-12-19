@@ -1,0 +1,180 @@
+package hostdeploy
+
+import (
+	"context"
+	"errors"
+	"io"
+	"testing"
+
+	"github.com/umayr/brine/internal/agentapi"
+)
+
+func removalHost(actions ...string) *fakeHost {
+	f := newFake()
+	f.deploy = &agentapi.DeployInfo{Api: DeployAPI, Actions: actions}
+	f.plan = &agentapi.PlanResponse{Answer: &agentapi.PlanResponse_Plan{Plan: &agentapi.DeployPlan{
+		Digest: "d2",
+		Changes: []*agentapi.PlannedChange{
+			{Verb: "remove", Resource: &agentapi.DeployResource{Kind: "container", Name: "web"}},
+			{Verb: "remove", Resource: &agentapi.DeployResource{Kind: "network", Name: "web"}},
+		},
+	}}}
+	f.apply = &applyStream{msgs: []*agentapi.ApplyResponse{{Part: &agentapi.ApplyResponse_Result{Result: &agentapi.DeployResult{Outcome: OutcomeSucceeded}}}}}
+	return f
+}
+
+func TestOnlyWhatTheHostListsIsOffered(t *testing.T) {
+	f := removalHost("up", "stop")
+	s, in := setup(t, f)
+	got, err := s.Actions(context.Background(), "h1")
+	if err != nil || len(got) != 2 || got[0] != ActionUp || got[1] != ActionStop {
+		t.Fatalf("actions: %v %v", got, err)
+	}
+	in.Action = ActionDown
+	if _, err := s.Plan(context.Background(), in); !errors.Is(err, ErrActionUnavailable) {
+		t.Fatalf("down was planned although the host does not list it: %v", err)
+	}
+	if len(f.planReqs) != 0 {
+		t.Fatal("the host was asked to plan an action it does not list")
+	}
+	// A Dill that lists nothing applies up only.
+	old := removalHost()
+	s, in = setup(t, old)
+	if got, _ := s.Actions(context.Background(), "h1"); len(got) != 1 || got[0] != ActionUp {
+		t.Fatalf("an old host: %v", got)
+	}
+	in.Action = ActionStop
+	if _, err := s.Plan(context.Background(), in); !errors.Is(err, ErrActionUnavailable) {
+		t.Fatalf("stop on an old host: %v", err)
+	}
+}
+
+func TestStopUsesTheProjectWhenItCanBeRead(t *testing.T) {
+	f := removalHost("up", "stop", "down")
+	s, in := setup(t, f)
+	in.Action = ActionStop
+	rec, err := s.Plan(context.Background(), in)
+	if err != nil || rec.ActionName() != ActionStop || rec.Fallback != "" || rec.TakeOver {
+		t.Fatalf("plan: %+v %v", rec, err)
+	}
+	req := f.planReqs[0].GetRequest()
+	if req.GetAction() != agentapi.DeployAction_DEPLOY_ACTION_STOP || req.GetRecipe().GetSnapshotId() == "" {
+		t.Fatalf("request: %v", req)
+	}
+	// Variables changing after the review still refuse, as for a deploy.
+	if _, err := s.Request(rec, map[string]string{"BRINE_VAR_A": "2"}); !errors.Is(err, ErrVariables) {
+		t.Fatalf("changed variables: %v", err)
+	}
+}
+
+// Without a readable project, and when the host cannot evaluate it, stop and
+// down find the stack by its labels. The review says so.
+func TestRemovalFallsBackToLabelsAndSaysWhy(t *testing.T) {
+	t.Run("source unreadable", func(t *testing.T) {
+		f := removalHost("up", "stop", "down")
+		s, in := setup(t, f)
+		in.Action = ActionDown
+		in.Source.Archive = func() (io.ReadCloser, error) { return nil, errors.New("no files") }
+		rec, err := s.Plan(context.Background(), in)
+		if err != nil || rec.Fallback != FallbackSource || rec.Source != "" || rec.SnapshotID != "" {
+			t.Fatalf("plan: %+v %v", rec, err)
+		}
+		if req := f.planReqs[0].GetRequest(); req.GetRecipe() != nil || req.GetAction() != agentapi.DeployAction_DEPLOY_ACTION_DOWN {
+			t.Fatalf("request: %v", req)
+		}
+		// No project, so no variables to have changed.
+		if _, err := s.Request(rec, map[string]string{"anything": "x"}); err != nil {
+			t.Fatal(err)
+		}
+	})
+	t.Run("host cannot evaluate it", func(t *testing.T) {
+		f := removalHost("up", "stop", "down")
+		inner := f.plan
+		f.planFor = func(r *agentapi.PlanRequest) *agentapi.PlanResponse {
+			if r.GetRequest().GetRecipe() != nil {
+				return &agentapi.PlanResponse{Answer: &agentapi.PlanResponse_Refusal{Refusal: &agentapi.Refusal{Reason: "evaluation_failed"}}}
+			}
+			return inner
+		}
+		s, in := setup(t, f)
+		in.Action = ActionStop
+		rec, err := s.Plan(context.Background(), in)
+		if err != nil || rec.Fallback != FallbackEvaluate || len(f.planReqs) != 2 {
+			t.Fatalf("plan: %+v %v reqs=%d", rec, err, len(f.planReqs))
+		}
+	})
+	t.Run("any other refusal is the host's answer", func(t *testing.T) {
+		f := removalHost("up", "stop", "down")
+		f.planFor = func(*agentapi.PlanRequest) *agentapi.PlanResponse {
+			return &agentapi.PlanResponse{Answer: &agentapi.PlanResponse_Refusal{Refusal: &agentapi.Refusal{Reason: "stack_busy"}}}
+		}
+		s, in := setup(t, f)
+		in.Action = ActionStop
+		var refused *Refused
+		if _, err := s.Plan(context.Background(), in); !errors.As(err, &refused) || len(f.planReqs) != 1 {
+			t.Fatalf("%v reqs=%d", err, len(f.planReqs))
+		}
+	})
+}
+
+// A stop or down needs no take-over and no secret files, is saved before it is
+// sent and is never sent twice.
+func TestDownIsSavedBeforeItIsSentAndNotSentTwice(t *testing.T) {
+	f := removalHost("up", "stop", "down")
+	s, in := setup(t, f)
+	in.Action = ActionDown
+	rec, err := s.Plan(context.Background(), in)
+	if err != nil {
+		t.Fatal(err)
+	}
+	f.onApply = func() {
+		cur, err := s.Store.Load("web", rec.RequestID)
+		if err != nil || cur.State != StateSending {
+			t.Errorf("not saved as sending before the call: %+v %v", cur, err)
+		}
+	}
+	run, err := s.Apply(context.Background(), ApplyInput{Stack: "web", RequestID: rec.RequestID, Host: "h1", Actor: "owner", Variables: in.Variables})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for from := 0; ; {
+		p := run.Wait(context.Background(), from)
+		if p.Done {
+			break
+		}
+		from = p.Next
+	}
+	if _, err := s.Apply(context.Background(), ApplyInput{Stack: "web", RequestID: rec.RequestID, Host: "h1", Actor: "owner", Variables: in.Variables}); err == nil || f.applies != 1 {
+		t.Fatalf("sent again: %v applies=%d", err, f.applies)
+	}
+	got, _ := s.Store.Load("web", rec.RequestID)
+	if got.Outcome != OutcomeSucceeded || got.ActionName() != ActionDown {
+		t.Fatalf("record: %+v", got)
+	}
+}
+
+// Taking a stack down does not make Brine its owner: a later deploy of a stack
+// Brine never deployed still needs the confirmation.
+func TestStopAndDownDoNotCountAsDeployingTheStack(t *testing.T) {
+	f := removalHost("up", "stop", "down")
+	s, in := setup(t, f)
+	in.Action = ActionDown
+	rec, err := s.Plan(context.Background(), in)
+	if err != nil {
+		t.Fatal(err)
+	}
+	run, err := s.Apply(context.Background(), ApplyInput{Stack: "web", RequestID: rec.RequestID, Host: "h1", Variables: in.Variables})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for from := 0; ; {
+		p := run.Wait(context.Background(), from)
+		if p.Done {
+			break
+		}
+		from = p.Next
+	}
+	if deployed, err := s.Store.Deployed("web", "h1"); err != nil || deployed {
+		t.Fatalf("deployed=%v err=%v", deployed, err)
+	}
+}
