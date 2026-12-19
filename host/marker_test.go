@@ -4,6 +4,7 @@ package host_test
 
 import (
 	"context"
+	"errors"
 	"os"
 	"strconv"
 	"strings"
@@ -76,5 +77,40 @@ func TestOpenLeavesStateMarker(t *testing.T) {
 				t.Fatal(kept)
 			}
 		})
+	}
+}
+
+// Apply leaves the marker again before it takes the stack's lock, and declines
+// on an engine that refuses it.
+func TestApplyRestoresStateMarker(t *testing.T) {
+	ctx := context.Background()
+	engine := newFakeEngine(t)
+	h, err := host.Open(ctx, engineOptions(t, host.Docker, engine.Socket))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer h.Close()
+	var name string
+	engine.set(func() {
+		for volume := range engine.volumes {
+			name = volume
+		}
+		delete(engine.volumes, name)
+	})
+	stop := host.Request{Action: host.Stop, Stack: "app"}
+	// The fake engine lists no containers, so Apply ends after the marker; what
+	// matters is that the marker is back.
+	h.Apply(ctx, host.ApplyRequest{RequestID: strings.Repeat("1", 32), Request: stop, Digest: "d"}, nil)
+	engine.mu.Lock()
+	restored := engine.volumes[name]["dill.state-marker"] == "1"
+	engine.mu.Unlock()
+	if !restored {
+		t.Fatal("Apply did not leave the marker again")
+	}
+	engine.set(func() { engine.volumes[name] = map[string]string{"owner": "someone"} })
+	res, err := h.Apply(ctx, host.ApplyRequest{RequestID: strings.Repeat("2", 32), Request: stop, Digest: "d"}, nil)
+	var failure *host.Error
+	if !errors.As(err, &failure) || failure.Reason != host.ReasonEngineUnavailable || res.Outcome != host.OutcomeDeclined {
+		t.Fatal(res, err)
 	}
 }

@@ -188,7 +188,7 @@ The command refuses, and says why, when it cannot use the folder: the folder doe
 
 When an earlier agent deploy of the stack ended with an unknown outcome, the command prints a warning naming the request and goes ahead. Brine keeps refusing that stack until someone acknowledges the request there.
 
-Without a marker nothing changes: the CLI uses no folder and takes no lock. A removed marker, for example after `docker volume prune -a`, comes back the next time the agent opens its state folder; until then the CLI runs without the lock.
+Without a marker nothing changes: the CLI uses no folder and takes no lock. A removed marker, for example after `docker volume prune -a`, comes back the next time the agent opens its state folder or starts a deploy; until then the CLI runs without the lock.
 
 ### Service entrypoints and privileged deployment
 

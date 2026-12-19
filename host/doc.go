@@ -51,8 +51,10 @@
 // restart, rm and job) take the same stack lock before their first change,
 // waiting while Apply holds it, and refuse when they cannot open StateDir as
 // its owner. They do not refuse a stack an unknown outcome blocks; they warn.
-// A removed marker comes back at the next Open, and until then the CLI runs
-// without the lock.
+// Apply leaves the marker again before it takes the stack's lock, so a removed
+// marker comes back at the next Open or Apply; until then the CLI runs without
+// the lock. An engine that refuses the marker declines Apply with
+// [ReasonEngineUnavailable].
 //
 // On Docker, Apply also holds the locks the qualified operation journal of the
 // same daemon takes for the stack, and declines a stack where that journal has
