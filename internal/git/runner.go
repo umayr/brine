@@ -38,43 +38,7 @@ func (r *Runner) Clone(ctx context.Context, url, branch, destDir string) error {
 	// "--" terminates option parsing so a crafted URL cannot be interpreted
 	// as a git clone flag (e.g. --upload-pack).
 	args := []string{"clone", "--branch", branch, "--depth", "1", "--", url, destDir}
-	if err := r.runClone(ctx, args...); err != nil {
-		return err
-	}
-	r.keepFoldersPrivate(ctx, destDir)
-	return nil
-}
-
-// keepFoldersPrivate takes group and other write off the checkout's folders,
-// those that hold tracked files and the checkout itself, which Git makes with
-// the process's umask. Dill refuses to resolve a stack's relative bind mounts
-// in a folder that others can write. It is done after a clone and on every
-// pull, so a checkout made before is put right then; it never fails either,
-// and a folder it cannot change is left for Dill to refuse with its reason.
-// Folders Git does not track, such as a bind mount's data, are not touched.
-func (r *Runner) keepFoldersPrivate(ctx context.Context, repoDir string) {
-	files, err := r.TrackedFiles(ctx, repoDir, "")
-	if err != nil {
-		return
-	}
-	root, err := os.OpenRoot(repoDir)
-	if err != nil {
-		return
-	}
-	defer root.Close()
-	dirs := map[string]bool{".": true}
-	for _, f := range files {
-		for d := path.Dir(f); d != "." && !dirs[d]; d = path.Dir(d) {
-			dirs[d] = true
-		}
-	}
-	for d := range dirs {
-		info, err := root.Lstat(d)
-		if err != nil || !info.IsDir() || info.Mode().Perm()&0o022 == 0 {
-			continue // gone, a link or already private
-		}
-		_ = root.Chmod(d, info.Mode().Perm()&^0o022)
-	}
+	return r.runClone(ctx, args...)
 }
 
 // Pull fetches from origin and fast-forwards the current branch.
@@ -118,8 +82,6 @@ func (r *Runner) pull(ctx context.Context, repoDir string, source []string) (cha
 	if observer != nil {
 		defer func() { observer.Finished(changed, resultErr) }()
 	}
-	r.keepFoldersPrivate(ctx, repoDir)
-	defer r.keepFoldersPrivate(ctx, repoDir) // and the folders the pull added
 	dirty, err := r.HasChanges(ctx, repoDir)
 	if err != nil {
 		return false, fmt.Errorf("check working tree: %w", err)
@@ -192,18 +154,17 @@ func (r *Runner) ShortRef(ctx context.Context, repoDir string) (string, error) {
 // and is left out. Untracked files, among them anything a container wrote to a
 // relative bind mount, are never listed.
 func (r *Runner) TrackedFiles(ctx context.Context, repoDir, folder string) ([]string, error) {
-	spec := "."
-	if folder != "" {
-		spec = folder
+	// The folder is stored as typed, so "./apps/db" and "apps//db" name
+	// "apps/db", which is how Git prints the paths in it.
+	spec := path.Clean(filepath.ToSlash(folder))
+	prefix := spec + "/"
+	if spec == "." {
+		prefix = ""
 	}
 	// Do not let Git discover an enclosing repository if workspace metadata is missing.
-	out, err := r.output(ctx, repoDir, "--git-dir=.git", "ls-files", "-z", "--stage", "--", spec)
+	out, err := r.output(ctx, repoDir, "--git-dir=.git", "--literal-pathspecs", "ls-files", "-z", "--stage", "--", spec)
 	if err != nil {
 		return nil, err
-	}
-	prefix := strings.Trim(filepath.ToSlash(folder), "/")
-	if prefix != "" {
-		prefix += "/"
 	}
 	var files []string
 	for _, entry := range strings.Split(out, "\x00") {

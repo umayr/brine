@@ -298,6 +298,17 @@ func TestTrackedFilesListsOnlyTheFoldersSource(t *testing.T) {
 	if strings.Join(got, "|") != want {
 		t.Fatalf("tracked = %q, want %s", got, want)
 	}
+	// The folder is stored as typed.
+	for _, typed := range []string{"./apps/db", "apps//db", "apps/db/", "./apps/./db/"} {
+		got, err := r.TrackedFiles(context.Background(), dir, typed)
+		if err != nil || strings.Join(got, "|") != want {
+			t.Fatalf("folder %q: %q %v", typed, got, err)
+		}
+	}
+	// A pathspec is taken literally.
+	if got, err := r.TrackedFiles(context.Background(), dir, "apps/*"); err != nil || len(got) != 0 {
+		t.Fatalf("a glob matched: %q %v", got, err)
+	}
 	all, err := r.TrackedFiles(context.Background(), dir, "")
 	if err != nil || len(all) != 5 || all[0] != "apps/db/conf/db.env" || all[4] != "file" {
 		t.Fatalf("whole checkout: %q %v", all, err)

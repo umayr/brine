@@ -404,6 +404,13 @@ func (h *Handler) hostSource(ctx context.Context, stack *store.Stack) (hostdeplo
 		if err != nil {
 			return nil, err
 		}
+		if len(files) == 0 {
+			folder := stack.Git.Folder
+			if folder == "" {
+				folder = "the repository"
+			}
+			return nil, fmt.Errorf("no files are tracked by Git in %s", folder)
+		}
 		own, err := h.store.Files(stack.Name)
 		if err != nil {
 			return nil, err

@@ -227,8 +227,10 @@ while an earlier request is unresolved. The host must have deploy access.
   yet pushed) and asks the host's Dill for a plan. Anything else in the Git
   folder, such as data a container keeps there through a relative bind mount, is
   never read or sent, so a folder only the container can read does not break a
-  plan. Brine keeps its Git checkouts without folders that group or others can
-  write, whatever the umask, and puts an older checkout right on its next pull. The review names the host
+  plan, and a Git folder with no tracked files is refused. When a Git stack
+  plans or deploys through Brine's own agent, its Git folder loses group and
+  other write, since Dill refuses a bind root others can write; the folders in
+  it keep their modes. The review names the host
   and engine, lists what will change, and nothing has changed yet. Brine reads
   the Git folder through a root that cannot leave it and refuses a folder that
   goes through a link. A link inside the project is sent as a link, and the
