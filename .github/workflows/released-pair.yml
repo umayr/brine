@@ -1,59 +1,30 @@
-name: Released pair pilot
+name: Released Dill pair
 
 on:
   pull_request:
-    paths:
-      - '.github/workflows/released-pair.yml'
-      - 'Dockerfile'
-      - 'scripts/released-pair-pilot.sh'
-      - 'scripts/released-pair-pilot.cjs'
   workflow_dispatch:
 
 permissions:
   contents: read
 
+# Dill's host package links the engine libraries, which need these build tags
+# on Linux, as Dill builds with them.
+env:
+  GOFLAGS: -tags=containers_image_openpgp,exclude_graphdriver_devicemapper,exclude_graphdriver_btrfs
+
 jobs:
-  pilot:
+  released-pair:
+    name: Released Dill pair on real Docker
     runs-on: ubuntu-24.04
     timeout-minutes: 25
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - candidate: 'false'
-            legacy_agent: 'false'
-          - candidate: 'true'
-            legacy_agent: 'false'
-          - candidate: 'true'
-            legacy_agent: 'true'
-    env:
-      PILOT_CANDIDATE: ${{ matrix.candidate }}
-      PILOT_LEGACY_AGENT: ${{ matrix.legacy_agent }}
-    steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
-        with:
-          node-version: '22'
-          cache: npm
-      - run: npm ci
-      - run: npx playwright install --with-deps chromium
-      - run: bash scripts/released-pair-pilot.sh
-
-  prepared-pilot:
-    runs-on: ubuntu-24.04
-    timeout-minutes: 30
-    defaults:
-      run:
-        working-directory: brine
-    env:
-      PILOT_CANDIDATE: 'true'
-      PILOT_PREPARED: 'true'
     steps:
       - name: Record hosted native Docker identity before checkout
         working-directory: ${{ runner.temp }}
         run: |
           set -euo pipefail
           test "$RUNNER_ENVIRONMENT" = github-hosted
+          test "$(uname -sm)" = 'Linux x86_64'
+          test ! -e /.dockerenv
           test -S /var/run/docker.sock
           test "$(stat -c %u /var/run/docker.sock)" = 0
           native=$(systemctl show docker --property MainPID --value)
@@ -61,52 +32,66 @@ jobs:
           id=$(docker --host unix:///var/run/docker.sock info --format '{{.ID}}')
           [[ $id =~ ^[A-Za-z0-9][A-Za-z0-9:-]{7,127}$ ]]
           echo "::add-mask::$id"
-          echo "PILOT_NATIVE_DAEMON=$id" >> "$GITHUB_ENV"
       - uses: actions/checkout@v4
         with:
           path: brine
           persist-credentials: false
+      - name: Checkout Dill v0.26.0 toolchain definition (not a binary build)
+        uses: actions/checkout@v4
+        with:
+          repository: umayr/dill
+          ref: 66227c2c2b99f2c4bba541ea6ca3ce3fe339905f
+          path: dill
+          persist-credentials: false
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: brine/go.mod
+          cache-dependency-path: |
+            brine/go.sum
+            dill/go.sum
       - uses: actions/setup-node@v4
         with:
           node-version: '22'
           cache: npm
           cache-dependency-path: brine/package-lock.json
-      - run: npm ci
-      - run: npx playwright install --with-deps chromium
-      - run: bash scripts/released-pair-pilot.sh
-
-  metrics-pilot:
-    runs-on: ubuntu-24.04
-    timeout-minutes: 25
-    defaults:
-      run:
-        working-directory: brine
-    env:
-      PILOT_CANDIDATE: 'true'
-      PILOT_METRICS: 'true'
-    steps:
-      - name: Record hosted native Docker identity before checkout
-        working-directory: ${{ runner.temp }}
+      - name: Install pinned Pkl and verified released Dill
+        working-directory: dill
         run: |
-          set -euo pipefail
-          test "$RUNNER_ENVIRONMENT" = github-hosted
-          test -S /var/run/docker.sock
-          test "$(stat -c %u /var/run/docker.sock)" = 0
-          native=$(systemctl show docker --property MainPID --value)
-          [[ $native =~ ^[1-9][0-9]*$ && $(stat -c %u "/proc/$native") == 0 ]]
-          id=$(docker --host unix:///var/run/docker.sock info --format '{{.ID}}')
-          [[ $id =~ ^[A-Za-z0-9][A-Za-z0-9:-]{7,127}$ ]]
-          echo "::add-mask::$id"
-          echo "PILOT_NATIVE_DAEMON=$id" >> "$GITHUB_ENV"
-      - uses: actions/checkout@v4
-        with:
-          path: brine
-          persist-credentials: false
-      - uses: actions/setup-node@v4
-        with:
-          node-version: '22'
-          cache: npm
-          cache-dependency-path: brine/package-lock.json
-      - run: npm ci
-      - run: npx playwright install --with-deps chromium
-      - run: bash scripts/released-pair-pilot.sh
+          grep -qx 'ARG DILL_VERSION=0.26.0' ../brine/Dockerfile
+          python3 scripts/install-pkl.py "$RUNNER_TEMP/pkl"
+          mkdir -p bin
+          curl -fsSL --retry 3 https://github.com/umayr/dill/releases/download/v0.26.0/dill-linux-amd64 -o bin/dill
+          curl -fsSL --retry 3 'https://github.com/umayr/dill/releases/download/v0.26.0/dill%400.26.0.zip' -o schema.zip
+          echo 'dcd0788b504a565cc5e0a1427d8e80d5de94433093e3c16a3a0e9c8cdfe3984c  bin/dill' | sha256sum -c
+          echo '660c3800ec9b13d23f3f2a072a3d15b33328668be4c4d88b86567bba729d9b5e  schema.zip' | sha256sum -c
+          test "$(unzip -Z1 schema.zip)" = dill.pkl
+          unzip -p schema.zip dill.pkl > released-dill.pkl
+          cmp dill.pkl released-dill.pkl
+          chmod 0700 bin/dill
+          test "$(bin/dill version)" = v0.26.0
+      - name: Build web assets
+        working-directory: brine
+        run: |
+          npm ci
+          npm run build:web
+      - name: Verify the released native Docker HTTPS write profile
+        working-directory: brine
+        run: |
+          test "${RUNNER_ENVIRONMENT:-}" = github-hosted
+          test "$(uname -s)" = Linux
+          test ! -e /.dockerenv
+          sudo systemctl is-active --quiet docker
+          docker --host unix:///var/run/docker.sock pull docker.io/library/busybox:1.36
+          CGO_ENABLED=0 go test -c -o "$RUNNER_TEMP/https.test" ./internal/agentclient
+          sudo env DILL_AGENT_REAL_LIFECYCLE=1 DILL_AGENT_HTTPS_BIN="$GITHUB_WORKSPACE/dill/bin/dill" \
+            DILL_PKL_PATH="$RUNNER_TEMP/pkl" BRINE_TEST_DILL_SCHEMA="$GITHUB_WORKSPACE/dill/released-dill.pkl" \
+            DILL_QUAL_SOCKET=/var/run/docker.sock "$RUNNER_TEMP/https.test" \
+            -test.run '^TestHTTPSRealManagedLifecycle$' -test.v -test.timeout 6m
+      - name: Verify signed incoming automation on the same disposable engine
+        working-directory: brine
+        run: |
+          CGO_ENABLED=0 go test -c -o "$RUNNER_TEMP/remote-server.test" ./internal/server
+          sudo env BRINE_REAL_INCOMING_LIFECYCLE=1 DILL_AGENT_HTTPS_BIN="$GITHUB_WORKSPACE/dill/bin/dill" \
+            DILL_PKL_PATH="$RUNNER_TEMP/pkl" BRINE_TEST_DILL_SCHEMA="$GITHUB_WORKSPACE/dill/released-dill.pkl" \
+            DILL_QUAL_SOCKET=/var/run/docker.sock "$RUNNER_TEMP/remote-server.test" \
+            -test.run '^TestSignedIncomingRemoteLifecycle$' -test.v -test.timeout 6m

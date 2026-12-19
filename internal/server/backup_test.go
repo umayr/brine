@@ -18,10 +18,12 @@ import (
 	"github.com/umayr/brine/internal/agent"
 	"github.com/umayr/brine/internal/auth"
 	"github.com/umayr/brine/internal/backup"
-	"github.com/umayr/brine/internal/brokerapp"
 	"github.com/umayr/brine/internal/config"
 	"github.com/umayr/brine/internal/dill"
 	"github.com/umayr/brine/internal/hostdeploy"
+	"github.com/umayr/brine/internal/legacybroker"
+	"github.com/umayr/brine/internal/legacybroker/legacytest"
+	"github.com/umayr/brine/internal/secretbroker"
 	"github.com/umayr/brine/internal/store"
 	"github.com/umayr/brine/internal/targetregistry"
 	"github.com/umayr/brine/internal/webhooks"
@@ -102,8 +104,8 @@ func TestBackupSnapshotAndRestoreDrill(t *testing.T) {
 	must(registry.Add(record, record))
 
 	must(InitializeWebhooks(cfg))
-	must(brokerapp.Initialize(cfg.DataDir))
-	broker, err := brokerapp.Open(cfg.DataDir, "")
+	legacytest.Seed(t, cfg.DataDir, secretbroker.Scope{RegistrationID: strings.Repeat("b", 32), StackName: "alpha", TargetRegistration: "local"}, nil)
+	broker, err := legacybroker.OpenState(cfg.DataDir, nil)
 	must(err)
 	defer broker.Close()
 
@@ -172,7 +174,7 @@ func TestBackupSnapshotAndRestoreDrill(t *testing.T) {
 		"targets: matched 1 [example]",
 		"webhook triggers: matched 1 [" + trigger.ID + "]",
 		"webhook endpoints: matched 0",
-		"secret broker: matched 1",
+		"retired secret broker: matched 1",
 		"host deploy requests: matched 1 [alpha=1 (1 unresolved)]",
 		"provision separately: webhook encryption key",
 	} {

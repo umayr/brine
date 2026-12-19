@@ -26,9 +26,9 @@ import (
 
 	"github.com/umayr/brine/internal/agentclient"
 	"github.com/umayr/brine/internal/auth"
-	"github.com/umayr/brine/internal/brokerapp"
 	gitpkg "github.com/umayr/brine/internal/git"
 	"github.com/umayr/brine/internal/secretfiles"
+	"github.com/umayr/brine/internal/secretproviders"
 	"github.com/umayr/brine/internal/secrets"
 	"github.com/umayr/brine/internal/store"
 	"github.com/umayr/brine/internal/targetregistry"
@@ -41,7 +41,7 @@ type remoteProviders struct{}
 func (remoteProviders) Acquire(context.Context, secrets.Selector) (secrets.Value, error) {
 	return secrets.NewValue([]byte(remoteSentinel))
 }
-func (remoteProviders) ManagedConnections() []brokerapp.Connection { return nil }
+func (remoteProviders) ManagedConnections() []secretproviders.Connection { return nil }
 
 // secretAgent is a pinned HTTPS agent that records routes in arrival order.
 type secretAgent struct {

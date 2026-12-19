@@ -3,8 +3,9 @@ package server
 import (
 	"context"
 	"errors"
-	"github.com/umayr/brine/internal/brokerapp"
 	"github.com/umayr/brine/internal/dill"
+	"github.com/umayr/brine/internal/legacybroker"
+	"github.com/umayr/brine/internal/legacybroker/legacytest"
 	"github.com/umayr/brine/internal/secretbroker"
 	"os"
 	"path/filepath"
@@ -20,17 +21,12 @@ func TestBrokerLegacyGatesResolveNamesButPreservePaths(t *testing.T) {
 	if err = os.Chmod(filepath.Dir(data), 0700); err != nil {
 		t.Fatal(err)
 	}
-	if err := brokerapp.Initialize(data); err != nil {
-		t.Fatal(err)
-	}
-	b, err := brokerapp.Open(data, "")
+	legacytest.Seed(t, data, secretbroker.Scope{RegistrationID: strings.Repeat("a", 32), StackName: "protected", TargetRegistration: "local"}, nil)
+	b, err := legacybroker.OpenState(data, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
 	defer b.Close()
-	if err = b.State.Register(secretbroker.Scope{RegistrationID: strings.Repeat("a", 32), StackName: "protected", TargetRegistration: "local"}, "operator"); err != nil {
-		t.Fatal(err)
-	}
 	oldCalls := 0
 	sentinel := errors.New("previous gate")
 	r := &dill.Runner{ResolveStack: func(path string) (string, error) {

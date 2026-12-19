@@ -5,7 +5,6 @@ import (
 	"net/http"
 	"net/url"
 	"sort"
-	"strings"
 	"time"
 
 	"github.com/umayr/brine/internal/audit"
@@ -68,12 +67,6 @@ type stackAttempt struct {
 	Record localattempts.Record
 }
 
-// secretOutcome is the newest recorded secret deployment or retirement of a stack.
-type secretOutcome struct {
-	Stack, Kind, Status string
-	At                  time.Time
-}
-
 // hookOutcome is one webhook delivery as persisted.
 type hookOutcome struct {
 	Endpoint, Status, ErrorCategory string
@@ -96,9 +89,6 @@ type attentionInput struct {
 	Attempts            []stackAttempt
 	AttemptsUnavailable bool
 	PendingAfter        time.Duration // an unfinished attempt older than this is an unknown outcome
-
-	Secrets            []secretOutcome
-	SecretsUnavailable bool
 
 	Hooks            []hookOutcome
 	HooksUnavailable bool
@@ -237,28 +227,6 @@ func buildAttention(in attentionInput) []attentionItem {
 	}
 	if in.AttemptsUnavailable {
 		add(attentionItem{Sev: attentionUnknown, Title: "Local attempt history", Kind: "Unavailable", Reason: "Recorded lifecycle outcomes could not be read, so none can be assumed fine.", Href: "/stacks", Action: "Open", At: in.Now})
-	}
-
-	newestSecret := map[string]secretOutcome{}
-	for _, o := range in.Secrets {
-		if cur, ok := newestSecret[o.Stack]; !ok || o.At.After(cur.At) {
-			newestSecret[o.Stack] = o
-		}
-	}
-	for stack, o := range newestSecret {
-		item := attentionItem{Title: stack, Href: "/settings/secrets", Action: "Inspect", At: o.At, Meta: o.Kind}
-		switch o.Status {
-		case "unknown":
-			item.Sev, item.Kind, item.Reason = attentionUnknown, o.Kind+" outcome unknown", "No terminal outcome was recorded. Inspect the target before retrying."
-		case "failed":
-			item.Sev, item.Kind, item.Reason = attentionErr, o.Kind+" failed", "The deployment reported a failure."
-		default:
-			continue
-		}
-		add(item)
-	}
-	if in.SecretsUnavailable {
-		add(attentionItem{Sev: attentionUnknown, Title: "Secret deployment history", Kind: "Unavailable", Reason: "Recorded secret outcomes could not be read, so none can be assumed fine.", Href: "/settings/secrets", Action: "Open", At: in.Now})
 	}
 
 	newestHook := map[string]hookOutcome{}
@@ -474,20 +442,6 @@ func (h *Handler) readAttention(r *http.Request) attentionSnapshot {
 					}
 					for _, rec := range rows {
 						in.Attempts = append(in.Attempts, stackAttempt{Stack: st.Name, Record: rec})
-					}
-				}
-			}
-			if h.broker != nil && h.broker.Enabled() && h.broker.State != nil && !in.StacksUnavailable {
-				for _, st := range snap.Stacks {
-					rows, unavailable := h.brokerHistory(st.Name)
-					if unavailable {
-						in.SecretsUnavailable = true
-						continue
-					}
-					for _, row := range rows {
-						if strings.HasPrefix(row.Kind, "Secret ") {
-							in.Secrets = append(in.Secrets, secretOutcome{Stack: st.Name, Kind: row.Kind, Status: row.Status, At: row.At})
-						}
 					}
 				}
 			}

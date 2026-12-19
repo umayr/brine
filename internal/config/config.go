@@ -22,7 +22,7 @@ type Config struct {
 	DillBin                string // path to dill binary
 	StagingSocket          string // opt-in local dill-serve Unix socket
 	StagingIdentity        string // operator-asserted stable target identifier
-	BrokerPolicy           string // optional central broker operator policy; fixed private state under data-dir
+	SecretProviders        string // optional private operator policy of secret provider connections
 	SecretsDir             string // where Dill reads secret files on this host
 	SourceHistoryDir       string // existing separately initialized private source-revision archive
 	SourceHistoryKey       string // pre-existing 32-byte key in a separate private directory
@@ -134,8 +134,8 @@ func (c *Config) Validate() error {
 	if c.SecretsDir != "" && (!filepath.IsAbs(c.SecretsDir) || filepath.Clean(c.SecretsDir) != c.SecretsDir || c.SecretsDir == "/" || strings.ContainsAny(c.SecretsDir, "\x00\r\n")) {
 		return fmt.Errorf("secrets directory must be a clean absolute path")
 	}
-	if c.BrokerPolicy != "" && (c.NoAuth || !filepath.IsAbs(c.BrokerPolicy) || filepath.Clean(c.BrokerPolicy) != c.BrokerPolicy) {
-		return fmt.Errorf("central secret broker requires authentication and an absolute private operator policy")
+	if c.SecretProviders != "" && (c.NoAuth || !filepath.IsAbs(c.SecretProviders) || filepath.Clean(c.SecretProviders) != c.SecretProviders) {
+		return fmt.Errorf("secret providers require authentication and an absolute private operator policy")
 	}
 	validAbsPath := func(p string) bool {
 		return filepath.IsAbs(p) && filepath.Clean(p) == p && p != "/" && !strings.ContainsAny(p, "\x00\r\n")

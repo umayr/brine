@@ -124,16 +124,6 @@ func TestBuildAttention(t *testing.T) {
 			want: []string{"unknown:stale:Deploy outcome unknown"},
 		},
 		{
-			name: "secret outcomes: newest per stack, unknown and failed apart, success silent",
-			in: attentionInput{Now: attentionNow, Secrets: []secretOutcome{
-				{Stack: "a", Kind: "Secret deployment", Status: "failed", At: attentionNow.Add(-2 * time.Hour)},
-				{Stack: "a", Kind: "Secret deployment", Status: "succeeded", At: attentionNow.Add(-time.Hour)},
-				{Stack: "b", Kind: "Secret deployment", Status: "unknown", At: attentionNow},
-				{Stack: "c", Kind: "Secret retirement", Status: "failed", At: attentionNow},
-			}},
-			want: []string{"err:c:Secret retirement failed", "unknown:b:Secret deployment outcome unknown"},
-		},
-		{
 			name: "webhooks: exhausted and retrying are warnings; delivered and fresh pending are silent",
 			in: attentionInput{Now: attentionNow, Hooks: []hookOutcome{
 				{Endpoint: "release", Status: "exhausted", Attempts: 8, HTTPStatus: 503, At: attentionNow},
@@ -147,8 +137,8 @@ func TestBuildAttention(t *testing.T) {
 		},
 		{
 			name: "unreadable recorded outcomes are unknown, not silently fine",
-			in:   attentionInput{Now: attentionNow, AttemptsUnavailable: true, SecretsUnavailable: true, HooksUnavailable: true},
-			want: []string{"unknown:Local attempt history:Unavailable", "unknown:Secret deployment history:Unavailable", "unknown:Webhook delivery history:Unavailable"},
+			in:   attentionInput{Now: attentionNow, AttemptsUnavailable: true, HooksUnavailable: true},
+			want: []string{"unknown:Local attempt history:Unavailable", "unknown:Webhook delivery history:Unavailable"},
 		},
 		{
 			name: "a healthy audit log is not flagged",

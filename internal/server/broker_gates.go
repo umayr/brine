@@ -2,24 +2,24 @@ package server
 
 import (
 	"context"
-	"github.com/umayr/brine/internal/brokerapp"
 	"github.com/umayr/brine/internal/dill"
+	"github.com/umayr/brine/internal/legacybroker"
 )
 
 // Runner gates receive a Pkl path, while broker protection is registered by
 // logical stack name. Resolve through the existing ownership mapping; never
 // guess a name from a basename or pass a path as an unregistered stack.
-func installBrokerLegacyGates(runner *dill.Runner, broker *brokerapp.Service) {
+func installBrokerLegacyGates(runner *dill.Runner, broker *legacybroker.State) {
 	if runner == nil || broker == nil {
 		return
 	}
 	unprotected := func(path string) error {
 		if runner.ResolveStack == nil {
-			return brokerapp.ErrUnavailable
+			return legacybroker.ErrUnavailable
 		}
 		name, err := runner.ResolveStack(path)
 		if err != nil || name == "" {
-			return brokerapp.ErrUnavailable
+			return legacybroker.ErrUnavailable
 		}
 		return broker.RequireUnprotected(name)
 	}

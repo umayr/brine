@@ -17,9 +17,9 @@ import (
 	"github.com/docker/docker/pkg/stdcopy"
 
 	"github.com/umayr/brine/internal/agentapi"
-	"github.com/umayr/brine/internal/brokerapp"
 	"github.com/umayr/brine/internal/hostdeploy"
 	"github.com/umayr/brine/internal/secretfiles"
+	"github.com/umayr/brine/internal/secretproviders"
 	"github.com/umayr/brine/internal/secrets"
 	"github.com/umayr/brine/internal/store"
 )
@@ -30,8 +30,8 @@ type pairedProvider struct{ value string }
 func (p pairedProvider) Acquire(context.Context, secrets.Selector) (secrets.Value, error) {
 	return secrets.NewValue([]byte(p.value))
 }
-func (pairedProvider) ManagedConnections() []brokerapp.Connection {
-	return []brokerapp.Connection{{ID: "vault", Kind: "Vault KV v2"}}
+func (pairedProvider) ManagedConnections() []secretproviders.Connection {
+	return []secretproviders.Connection{{ID: "vault", Kind: "Vault KV v2"}}
 }
 
 func containerLogs(t *testing.T, address, stack string) string {

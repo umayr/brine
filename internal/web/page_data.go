@@ -70,7 +70,7 @@ type stackDetailData struct {
 	LocalAttemptsEnabled bool
 	CheckpointNotice     string
 	Variables            stackVariablesData
-	Secrets              brokerBindingsData
+	BrokerProtected      bool
 	ManagedSecrets       bool
 	BrokerMigration      bool
 	GitRevision          string

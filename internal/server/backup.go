@@ -10,12 +10,12 @@ import (
 	"time"
 
 	"github.com/umayr/brine/internal/backup"
-	"github.com/umayr/brine/internal/brokerapp"
+	"github.com/umayr/brine/internal/legacybroker"
 	"github.com/umayr/brine/internal/web"
 )
 
 // backupSource lists the state this process owns and how to capture it.
-func (s *Server) backupSource(broker *brokerapp.Service) backup.Source {
+func (s *Server) backupSource(broker *legacybroker.State) backup.Source {
 	cfg := s.cfg
 	source := backup.Source{Databases: map[string]func(context.Context, string) error{}, Lock: s.lockStacksForBackup}
 	dir := func(role, path string) {
@@ -57,7 +57,7 @@ func (s *Server) backupSource(broker *brokerapp.Service) backup.Source {
 		}
 	}
 	if broker != nil {
-		source.Databases[filepath.Join(cfg.DataDir, "broker-state", "references.db")] = broker.State.BackupTo
+		source.Databases[filepath.Join(cfg.DataDir, "broker-state", "references.db")] = broker.BackupTo
 	}
 	keys := backup.Keys{Webhooks: cfg.WebhooksKeyFile, SourceHistory: cfg.SourceHistoryKey}
 	source.Inventory = func(ctx context.Context, manifest backup.Manifest, target string) (backup.Inventory, error) {
@@ -140,7 +140,7 @@ func (s *Server) backupRoutes(w http.ResponseWriter, r *http.Request) {
 
 // startBackups returns a function that stops scheduled and manual runs and
 // waits for the scheduler before the stores they read are closed.
-func (s *Server) startBackups(ctx context.Context, broker *brokerapp.Service) func() {
+func (s *Server) startBackups(ctx context.Context, broker *legacybroker.State) func() {
 	if s.cfg.BackupDir == "" {
 		return func() {}
 	}

@@ -12,12 +12,12 @@ need verification. See [current state](CURRENT-STATE.md) for recorded evidence.
 | Ordinary local Workspace | Dill subprocess (Start, Restart, Teardown and service Stop use `dill.operation/1`; Deploy and whole-stack Stop/Down use legacy commands); explicit Docker or Podman endpoint | Source check, protected-state/downgrade gates and operation-specific coordination. Plan is a point-in-time diff, not a saved executable approval. |
 | Ordinary local Git | Same local execution; Git source does not imply a remote target | Same admission as Workspace. Pull/push are source operations. Local auto-deploy is paused. |
 | Paired HTTPS target | Read-only by default; checked managed writes require explicit target-local opt-in and custody | Reviewed source, target capabilities/identity, ownership and request recovery. Inspect the original request after an unknown outcome; never automatically replay. Docker-scoped qualification, not remote Podman support. |
-| Central secret broker | Separately provisioned providers and reviewed delivery | Native broker admission and recovery, not the retired strict-secret runner. Provider/engine qualification is scoped; see the broker guide. |
+| Managed secrets | Vault KV v2 and Infisical references written as Dill secret files | Rootful engines only. The secret broker was removed; see [migrating off the broker](broker-migration.md). |
 | Local snapshot staging | Explicit local Unix socket and immutable-file review | Transfers source only. Does not deploy, authorize later execution or sandbox project evaluation. Unknown transfer requires inspection before retry. |
 | Signed incoming automation | Only explicitly eligible sources/actions | Revalidates current source/target/grants at admission. A manual preview is not an unattended grant. See the webhook matrix. |
 
 - [HTTPS target and recovery](remote-agent-https.md)
-- [Broker setup](broker-secrets.md) and [qualification](broker-runtime-qualification.md)
+- [Managed secrets](secrets.md) and [migrating off the broker](broker-migration.md)
 - [Incoming/outgoing webhook support and evidence](webhooks-support.md)
 
 Brine owns workspaces, Git, authentication, operator consent and display. Dill
