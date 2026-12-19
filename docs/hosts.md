@@ -322,6 +322,15 @@ and run in the background, with the outcome in Activity.
   is paused for every stack and cannot be turned on for a host stack: use a
   sync trigger and a deploy trigger, or a schedule.
 
+- **This machine.** Once stacks on this machine deploy through Brine's own agent,
+  a trigger for this machine runs **Plan**, **Deploy** and **Stop** the same way,
+  with every refusal above, except that nothing here is ever a take-over (a stack
+  on this machine is Brine's own, as it is for the dill program). **Start**,
+  **restart** and **Git sync** still run as they did. The trigger's target does
+  not change when that happens, in either direction, so existing triggers and
+  schedules keep firing and go where this machine's stacks deploy. A stack with
+  the broker's or secret-enabled labels is still refused.
+
 Requests are kept in `<data-dir>/host-deploys/<stack>/`, which Brine's
 snapshots include and the restore drill reads. Unresolved requests stay
 unresolved after a restore: inspect the host, never resend.
