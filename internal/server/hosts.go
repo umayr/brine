@@ -1,6 +1,7 @@
 package server
 
 import (
+	"context"
 	"path/filepath"
 
 	"github.com/umayr/brine/internal/agentapi"
@@ -42,8 +43,23 @@ func (s *Server) NoteLocalInventory(inv web.LocalInventory) { s.web.NoteLocalInv
 func (s *Server) hostDeploys() *hostdeploy.Service {
 	if s.deploys == nil {
 		s.deploys = hostdeploy.New(s.deployDirectory(), hostdeploy.NewStore(filepath.Join(s.cfg.DataDir, "host-deploys")), s.secrets)
+		s.deploys.LocalGate = s.localGate
 	}
 	return s.deploys
+}
+
+// localGate is the gate the dill program applied to a stack on this machine
+// before a deploy, start, restart or teardown: the runner's legacy secret and
+// broker gate, read when it is called, since Run adds the broker's part.
+func (s *Server) localGate(ctx context.Context, stack string) error {
+	if s.agent == nil || s.agent.Dill() == nil || s.agent.Dill().BeforeLegacyAction == nil {
+		return nil
+	}
+	st, err := s.store.Get(stack)
+	if err != nil {
+		return err
+	}
+	return s.agent.Dill().BeforeLegacyAction(ctx, st.PklPath)
 }
 
 func (s *Server) deployDirectory() *deployDirectory {

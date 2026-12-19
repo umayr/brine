@@ -325,6 +325,9 @@ func hostRefusalReason(w *web.Handler, err error) string {
 		return "take_over_needs_review"
 	case errors.Is(err, hostdeploy.ErrBroker), errors.Is(err, hostdeploy.ErrTakeOverLabel):
 		return "broker_stack"
+	case errors.Is(err, hostdeploy.ErrLegacySecret):
+		// The dill program's gate refused these as admission.
+		return "admission_denied"
 	case errors.As(err, &refused):
 		return "plan_refused"
 	case errors.As(err, &secret):

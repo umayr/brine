@@ -179,7 +179,10 @@ revision read the local attempt history and the agent's deploy records
 together, so attempts made before the switch still count. A local stack is Brine's own whoever started it, as
 it is for the `dill` program: there is no take-over review, and the API's up
 and down keep working without one. A stack whose containers carry Dill's
-secret-broker or secret-enabled labels is still refused. Then the agent opens
+secret-broker or secret-enabled labels is still refused. So, before a deploy,
+start, restart or teardown, is one with a retired strict-secret record or
+containers whose secret history is unknown, as the `dill` program's gate
+refused it; stop and down are not. Then the agent opens
 Dill's `host` package:
 
 - Dill's state, Pkl's cache and the uploaded projects are kept in

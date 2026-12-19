@@ -612,3 +612,45 @@ func TestSecretWriteRetriesWhileTheStackIsBusy(t *testing.T) {
 		t.Fatalf("write: %v after %d tries", err, f.written)
 	}
 }
+
+// A deploy on Brine's own host passes the dill program's legacy secret gate,
+// at the review and again at apply. Stop and down, and paired hosts, are not
+// gated.
+func TestLocalGateRefusesAtPlanAndApply(t *testing.T) {
+	f := newFake()
+	s, in := setup(t, f)
+	in.Host = LocalHost
+	refuse := true
+	s.LocalGate = func(_ context.Context, stack string) error {
+		if stack != "web" {
+			t.Fatalf("gate asked about %q", stack)
+		}
+		if refuse {
+			return errors.New("strict secret functionality is disabled")
+		}
+		return nil
+	}
+	if _, err := s.Plan(context.Background(), in); !errors.Is(err, ErrLegacySecret) {
+		t.Fatalf("plan: %v", err)
+	}
+	if all, _ := s.Store.List("web"); len(all) != 0 {
+		t.Fatal("a refused plan left a record")
+	}
+	refuse = false
+	rec, err := s.Plan(context.Background(), in)
+	if err != nil {
+		t.Fatal(err)
+	}
+	refuse = true
+	if _, err := s.Apply(context.Background(), applyIn(rec, in)); !errors.Is(err, ErrLegacySecret) || f.applies != 0 {
+		t.Fatalf("apply: %v, applies %d", err, f.applies)
+	}
+	for _, action := range []string{ActionStop, ActionDown} {
+		if err := s.admitLocal(context.Background(), "web", LocalHost, action); err != nil {
+			t.Fatalf("%s gated: %v", action, err)
+		}
+	}
+	if err := s.admitLocal(context.Background(), "web", "h1", ActionUp); err != nil {
+		t.Fatalf("paired host gated: %v", err)
+	}
+}

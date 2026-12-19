@@ -5,6 +5,7 @@ import (
 	"crypto/hmac"
 	"crypto/sha256"
 	"errors"
+	"fmt"
 	"io"
 	"sort"
 	"strings"
@@ -146,6 +147,14 @@ type Service struct {
 	Dir     Directory
 	Store   *Store
 	Secrets *secretfiles.Manager
+	// LocalGate, when set, admits an action that uses the project (deploy,
+	// start, restart, teardown) on a stack of Brine's own host. It is the gate
+	// the dill program had: a stack with a retired strict-secret record, a
+	// container with Dill's secret-enabled label, or containers whose secret
+	// history is unknown is not deployed. Stop and down are not gated, as
+	// there.
+	// Set at startup.
+	LocalGate func(ctx context.Context, stack string) error
 	// Variables are read again at Apply, never stored.
 
 	mu    sync.Mutex
@@ -316,6 +325,9 @@ func (s *Service) Plan(ctx context.Context, in PlanInput) (*Record, error) {
 			return nil, ErrBroker
 		}
 	}
+	if err := s.admitLocal(ctx, in.Stack, in.Host, action); err != nil {
+		return nil, err
+	}
 	client, desc, err := s.describe(ctx, in.Host, action)
 	if err != nil {
 		return nil, err
@@ -437,6 +449,21 @@ func (s *Service) plan(ctx context.Context, c agentapi.HostServiceClient, req *a
 		return nil, refused
 	}
 	return answer.GetPlan(), nil
+}
+
+// ErrLegacySecret is LocalGate's refusal, in the pages' words.
+var ErrLegacySecret = errors.New("this stack has a retired strict-secret record, or containers whose secret history is unknown or secret-enabled, so Brine does not deploy, start, restart or tear it down")
+
+// admitLocal applies LocalGate to an action that uses the project on Brine's
+// own host.
+func (s *Service) admitLocal(ctx context.Context, stack, host, action string) error {
+	if s.LocalGate == nil || host != LocalHost || !NeedsProject(action) {
+		return nil
+	}
+	if err := s.LocalGate(ctx, stack); err != nil {
+		return fmt.Errorf("%w: %v", ErrLegacySecret, err)
+	}
+	return nil
 }
 
 // ReasonBrokerManaged is Dill's refusal of a stack whose containers carry its
@@ -733,6 +760,11 @@ func (s *Service) Apply(ctx context.Context, in ApplyInput) (*Run, error) {
 	}
 	if rec.ActionName() == ActionTeardown && (rec.Stack == "" || in.Confirm != rec.Stack) {
 		return nil, ErrConfirmStack
+	}
+	// Checked again: the record or the containers may have changed since the
+	// review.
+	if err := s.admitLocal(ctx, rec.Stack, rec.Host, rec.ActionName()); err != nil {
+		return nil, err
 	}
 	client, desc, err := s.describe(ctx, rec.Host, rec.ActionName())
 	if err != nil {
