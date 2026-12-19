@@ -20,7 +20,7 @@
   <div class="variables-empty" role="alert"><p class="stack-strong">This stack cannot be migrated yet. Nothing will be removed.</p><p class="stack-help">It stays refused until the reasons below are fixed. The broker is being retired, so a stack that cannot be migrated can only be fixed at its source and migrated again, or removed.</p><ul>{{range .Blocked}}<li>{{.}}</li>{{end}}</ul></div>
   {{else}}
   <form method="post" action="/web/stacks/{{.Name}}/broker/migrate" hx-post="/web/stacks/{{.Name}}/broker/migrate" hx-target="#broker-migration-result" hx-swap="innerHTML" class="stack-flow">
-    <input type="hidden" name="_csrf" value="{{.CSRF}}">
+    <input type="hidden" name="_csrf" value="{{.CSRF}}"><input type="hidden" name="review" value="{{.Digest}}">
     <label class="ui-field"><span class="ui-label-text">Type <code>{{.Name}}</code> to remove its containers and migrate</span><input class="ui-input ui-mono" name="confirm" required autocomplete="off" spellcheck="false"></label>
     <button class="ui-button ui-button-primary">Remove containers and migrate</button>
   </form>

@@ -10,15 +10,15 @@ Open the stack's **Variables** tab. A stack the broker still protects shows **Re
 - Dill's own dry run of what removing the stack's containers would remove (volumes and images are kept);
 - why the stack cannot be migrated, if it cannot.
 
-To go ahead, type the exact stack name and confirm. Only the owner's signed-in browser session can do this, with the usual CSRF check.
+To go ahead, type the exact stack name and confirm. The confirmation is bound to the review shown: if the references, the registration or Dill's removal list changed meanwhile, nothing is removed and the review must be reloaded. Only the owner's signed-in browser session can do this, with the usual CSRF check.
 
 ## What it does
 
-1. Runs a reviewed `dill down` of this stack through Brine's local runner: plain down, with no secret files, recipe or broker call. Dill removes the stack's containers and keeps its volumes and images. Dill's label-only down may keep the stack network and exit with an error; Brine counts the containers as removed only when Dill's dry run then lists nothing left, and an unknown outcome stops the migration.
+1. Runs a reviewed `dill down` of this stack through Brine's local runner: plain down, with no secret files, recipe or broker call. Dill removes the stack's containers and keeps its volumes and images. Dill's label-only down may keep the stack network and exit with an error; Brine does not read Dill's exit status or text for that: it counts the containers as removed only when the engine lists no container of the stack. A failed engine read or an unknown outcome stops the migration.
 2. Saves each reference as a managed binding for the stack.
 3. Records the migration in `broker-migrated.json` in the data directory, tied to the broker's registration identity. The broker's own state is only read.
 
-Nothing is deployed. Deploy the stack afterwards like any other.
+Nothing is deployed. Before the first deploy, the stack's source must grant the secrets as files (`secrets` with targets, `dill.secrets/1`); otherwise the deploy runs without them or is refused. Then deploy like any other stack.
 
 ## What is lost, and what stays refused
 

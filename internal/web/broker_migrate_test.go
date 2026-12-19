@@ -31,9 +31,16 @@ import (
 type migrationEngine struct {
 	engine.Engine
 	supported bool
+	removed   string
 }
 
+// ListContainers reports one container of the stack until the fake Dill has removed it.
 func (e migrationEngine) ListContainers(context.Context) ([]engine.ContainerInfo, error) {
+	if e.removed != "" {
+		if _, err := os.Stat(e.removed); err != nil {
+			return []engine.ContainerInfo{{Name: "demo_web", Labels: map[string]string{"dill.stack": "demo"}}}, nil
+		}
+	}
 	return nil, nil
 }
 
@@ -135,7 +142,7 @@ func newMigrationRigWith(t *testing.T, o migrationOptions) *migrationRig {
 	if err != nil {
 		t.Fatal(err)
 	}
-	var eng engine.Engine = migrationEngine{supported: supported}
+	var eng engine.Engine = migrationEngine{supported: supported, removed: rig.removed}
 	if o.engine != nil {
 		eng = o.engine
 	}
@@ -185,6 +192,18 @@ func (r *migrationRig) csrf() string {
 	return rest[:strings.Index(rest, `"`)]
 }
 
+func (r *migrationRig) digest() string {
+	r.t.Helper()
+	body := r.do("GET", "/web/stacks/"+r.stack+"/broker-migration", nil, true).Body.String()
+	const marker = `name="review" value="`
+	i := strings.Index(body, marker)
+	if i < 0 {
+		return "none"
+	}
+	rest := body[i+len(marker):]
+	return rest[:strings.Index(rest, `"`)]
+}
+
 func (r *migrationRig) wasRemoved() bool {
 	_, err := os.Stat(r.removed)
 	return err == nil
@@ -209,11 +228,11 @@ func TestBrokerMigrationReviewsThenRemovesAndMigrates(t *testing.T) {
 		t.Fatal("stack was not protected before migration")
 	}
 	csrf := rig.csrf()
-	wrong := rig.do("POST", "/web/stacks/demo/broker/migrate", url.Values{"_csrf": {csrf}, "confirm": {"dem"}}, true)
+	wrong := rig.do("POST", "/web/stacks/demo/broker/migrate", url.Values{"_csrf": {csrf}, "review": {rig.digest()}, "confirm": {"dem"}}, true)
 	if !strings.Contains(wrong.Body.String(), "Type the stack name exactly") || rig.wasRemoved() {
 		t.Fatalf("wrong name accepted: %s", wrong.Body.String())
 	}
-	done := rig.do("POST", "/web/stacks/demo/broker/migrate", url.Values{"_csrf": {csrf}, "confirm": {"demo"}}, true)
+	done := rig.do("POST", "/web/stacks/demo/broker/migrate", url.Values{"_csrf": {csrf}, "review": {rig.digest()}, "confirm": {"demo"}}, true)
 	if done.Code != 200 || !strings.Contains(done.Body.String(), "Migrated.") || !rig.wasRemoved() {
 		t.Fatalf("migration did not finish: %d %s", done.Code, done.Body.String())
 	}
@@ -241,7 +260,7 @@ func TestBrokerMigrationRefusals(t *testing.T) {
 			t.Fatalf("rootless was offered: %s", review.Body.String())
 		}
 		csrf := rig.csrf()
-		w := rig.do("POST", "/web/stacks/demo/broker/migrate", url.Values{"_csrf": {csrf}, "confirm": {"demo"}}, true)
+		w := rig.do("POST", "/web/stacks/demo/broker/migrate", url.Values{"_csrf": {csrf}, "review": {rig.digest()}, "confirm": {"demo"}}, true)
 		if rig.wasRemoved() || !strings.Contains(w.Body.String(), "Nothing was removed") {
 			t.Fatalf("rootless removed: %s", w.Body.String())
 		}
@@ -252,7 +271,7 @@ func TestBrokerMigrationRefusals(t *testing.T) {
 	t.Run("local file reference blocks", func(t *testing.T) {
 		rig := newMigrationRig(t, true, secretbroker.ProviderLocal)
 		csrf := rig.csrf()
-		w := rig.do("POST", "/web/stacks/demo/broker/migrate", url.Values{"_csrf": {csrf}, "confirm": {"demo"}}, true)
+		w := rig.do("POST", "/web/stacks/demo/broker/migrate", url.Values{"_csrf": {csrf}, "review": {rig.digest()}, "confirm": {"demo"}}, true)
 		if rig.wasRemoved() || !strings.Contains(w.Body.String(), "local file reference") {
 			t.Fatalf("local reference migrated: %s", w.Body.String())
 		}
@@ -287,7 +306,7 @@ func TestBrokerMigrationRefusals(t *testing.T) {
 	t.Run("unreadable records keep protection", func(t *testing.T) {
 		rig := newMigrationRig(t, true, secretbroker.ProviderVault)
 		csrf := rig.csrf()
-		rig.do("POST", "/web/stacks/demo/broker/migrate", url.Values{"_csrf": {csrf}, "confirm": {"demo"}}, true)
+		rig.do("POST", "/web/stacks/demo/broker/migrate", url.Values{"_csrf": {csrf}, "review": {rig.digest()}, "confirm": {"demo"}}, true)
 		if protected, _ := rig.svc.Protected("demo"); protected {
 			t.Fatal("migration did not unprotect")
 		}
@@ -308,7 +327,7 @@ func TestBrokerMigrationDownErrors(t *testing.T) {
 		if err := os.WriteFile(filepath.Join(dir, "keeps-network"), nil, 0600); err != nil {
 			t.Fatal(err)
 		}
-		w := rig.do("POST", "/web/stacks/demo/broker/migrate", url.Values{"_csrf": {rig.csrf()}, "confirm": {"demo"}}, true)
+		w := rig.do("POST", "/web/stacks/demo/broker/migrate", url.Values{"_csrf": {rig.csrf()}, "review": {rig.digest()}, "confirm": {"demo"}}, true)
 		if !strings.Contains(w.Body.String(), "Migrated.") || !rig.records.Migrated(rig.scope.RegistrationID) {
 			t.Fatalf("removed containers with a kept network were not migrated: %s", w.Body.String())
 		}
@@ -319,7 +338,7 @@ func TestBrokerMigrationDownErrors(t *testing.T) {
 		if err := os.WriteFile(filepath.Join(dir, "stuck"), nil, 0600); err != nil {
 			t.Fatal(err)
 		}
-		w := rig.do("POST", "/web/stacks/demo/broker/migrate", url.Values{"_csrf": {rig.csrf()}, "confirm": {"demo"}}, true)
+		w := rig.do("POST", "/web/stacks/demo/broker/migrate", url.Values{"_csrf": {rig.csrf()}, "review": {rig.digest()}, "confirm": {"demo"}}, true)
 		if !strings.Contains(w.Body.String(), "stays on the broker") || rig.records.Migrated(rig.scope.RegistrationID) {
 			t.Fatalf("failed removal migrated: %s", w.Body.String())
 		}
@@ -363,5 +382,40 @@ func TestBrokerMigrationBrowser(t *testing.T) {
 				t.Fatal("the browser flow did not migrate")
 			}
 		})
+	}
+}
+
+func TestBrokerMigrationConfirmationIsBoundToTheReview(t *testing.T) {
+	rig := newMigrationRig(t, true, secretbroker.ProviderVault)
+	csrf := rig.csrf()
+	for _, review := range []string{"", "stale", strings.Repeat("0", 64)} {
+		w := rig.do("POST", "/web/stacks/demo/broker/migrate", url.Values{"_csrf": {csrf}, "review": {review}, "confirm": {"demo"}}, true)
+		if !strings.Contains(w.Body.String(), "review changed") || rig.wasRemoved() {
+			t.Fatalf("a confirmation not tied to the shown review was accepted: %q %s", review, w.Body.String())
+		}
+	}
+	shown := rig.digest()
+	// The saved references change after the owner saw the review.
+	changed := secretbroker.Binding{Name: "db-password", ConnectionID: "vault", Kind: secretbroker.ProviderVault, Vault: secretbroker.VaultRef{Path: "app/other", Property: "password", Version: 3}}
+	if _, err := rig.svc.Save(rig.scope, 1, "admin", []secretbroker.Binding{changed}); err != nil {
+		t.Fatal(err)
+	}
+	w := rig.do("POST", "/web/stacks/demo/broker/migrate", url.Values{"_csrf": {csrf}, "review": {shown}, "confirm": {"demo"}}, true)
+	if !strings.Contains(w.Body.String(), "review changed") || rig.wasRemoved() {
+		t.Fatalf("a changed review was confirmed: %s", w.Body.String())
+	}
+}
+
+func TestManagedBindingKeepsVersionZeroAsCurrent(t *testing.T) {
+	v, ok := managedBinding(secretbroker.Binding{ConnectionID: "v", Kind: secretbroker.ProviderVault, Vault: secretbroker.VaultRef{Path: "a", Property: "p"}})
+	if !ok || v.Revision != 0 || v.Kind != secrets.KindVault || v.Key != "p" {
+		t.Fatalf("vault version zero: %+v", v)
+	}
+	i, ok := managedBinding(secretbroker.Binding{ConnectionID: "i", Kind: secretbroker.ProviderInfisical, Infisical: secretbroker.InfisicalRef{Folder: "/f", Key: "k"}})
+	if !ok || i.Revision != 0 || i.Kind != secrets.KindInfisical {
+		t.Fatalf("infisical version zero: %+v", i)
+	}
+	if _, ok := managedBinding(secretbroker.Binding{Kind: secretbroker.ProviderLocal}); ok {
+		t.Fatal("a local reference was mapped")
 	}
 }

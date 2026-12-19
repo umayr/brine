@@ -3,8 +3,12 @@ package web
 import (
 	"bytes"
 	"context"
+	"crypto/sha256"
+	"crypto/subtle"
+	"encoding/hex"
 	"errors"
 	"fmt"
+	"log"
 	"net/http"
 	"slices"
 	"strings"
@@ -13,6 +17,7 @@ import (
 	"github.com/go-chi/chi/v5"
 	"github.com/umayr/brine/internal/auth"
 	"github.com/umayr/brine/internal/dill"
+	"github.com/umayr/brine/internal/engine"
 	"github.com/umayr/brine/internal/httpx"
 	"github.com/umayr/brine/internal/legacybroker"
 	"github.com/umayr/brine/internal/secretbroker"
@@ -43,6 +48,7 @@ type brokerMigrationReview struct {
 	Registration string
 	Secrets      []brokerMigrationSecret
 	Removal      string
+	Digest       string
 	Blocked      []string
 	// Done is set after a completed migration.
 	Done bool
@@ -89,12 +95,8 @@ func (h *Handler) brokerMigrationReviewFor(ctx context.Context, name string) (*b
 		current, _ := h.secrets.Store.Load(name)
 		for _, b := range snapshot.Bindings {
 			row := brokerMigrationSecret{Name: b.Name, Connection: b.ConnectionID}
-			switch b.Kind {
-			case secretbroker.ProviderVault:
-				row.binding = secretfiles.Binding{Connection: b.ConnectionID, Kind: secrets.KindVault, Path: b.Vault.Path, Key: b.Vault.Property, Revision: uint64(b.Vault.Version)}
-			case secretbroker.ProviderInfisical:
-				row.binding = secretfiles.Binding{Connection: b.ConnectionID, Kind: secrets.KindInfisical, Folder: b.Infisical.Folder, Key: b.Infisical.Key, Revision: uint64(b.Infisical.Version)}
-			default:
+			var mapped bool
+			if row.binding, mapped = managedBinding(b); !mapped {
 				row.Problem = "A local file reference cannot be carried over. Change the stack's source to read this secret from a Vault or Infisical reference, then run the migration again, or remove the stack."
 			}
 			if row.Problem == "" {
@@ -125,20 +127,48 @@ func (h *Handler) brokerMigrationReviewFor(ctx context.Context, name string) (*b
 	} else if d.Removal = strings.TrimSpace(out.String()); len(d.Removal) > 4096 {
 		d.Removal = d.Removal[:4096] + "…"
 	}
+	d.Digest = d.digest()
 	return d, scope, true
 }
 
-// removalFinished is for a Down that reported an error. Dill's label-only down
-// removes the containers but exits with an error when it keeps the stack
-// network, so the error alone says nothing about the containers. They count as
-// removed only when Dill's own dry run now lists nothing left to remove. An
-// unknown outcome is never taken as removed.
-func (h *Handler) removalFinished(ctx context.Context, pklPath string, downErr error) bool {
+// digest binds a confirmation to what was shown: the registration, each
+// reference and Dill's removal list.
+func (d *brokerMigrationReview) digest() string {
+	h := sha256.New()
+	fmt.Fprintf(h, "%s\x00%s\x00%s\x00", d.Name, d.Registration, d.Removal)
+	for _, row := range d.Secrets {
+		fmt.Fprintf(h, "%s\x00%s\x00%s\x00%s\x00", row.Name, row.Connection, row.Reference, row.Problem)
+	}
+	return hex.EncodeToString(h.Sum(nil))
+}
+
+// removalFinished reads the engine: the containers count as removed only when
+// none labelled with this stack remain. Dill's label-only down removes them but
+// exits with an error when it keeps the stack network, so its exit status and
+// text say nothing either way. A read that fails, or an unknown process outcome,
+// is not removed.
+func (h *Handler) removalFinished(ctx context.Context, name string, downErr error) bool {
 	if errors.Is(downErr, dill.ErrProcessUnknown) {
 		return false
 	}
-	var left bytes.Buffer
-	return h.agent.Dill().DownPreview(ctx, pklPath, &left) == nil && strings.TrimSpace(left.String()) == ""
+	list, err := h.agent.Engine().ListContainers(ctx)
+	if err != nil {
+		return false
+	}
+	return !slices.ContainsFunc(list, func(c engine.ContainerInfo) bool { return c.Labels["dill.stack"] == name })
+}
+
+// managedBinding maps a broker reference to a managed binding. Version zero
+// means the current version in both, so it stays zero. A local file reference
+// has no managed equivalent.
+func managedBinding(b secretbroker.Binding) (secretfiles.Binding, bool) {
+	switch b.Kind {
+	case secretbroker.ProviderVault:
+		return secretfiles.Binding{Connection: b.ConnectionID, Kind: secrets.KindVault, Path: b.Vault.Path, Key: b.Vault.Property, Revision: uint64(b.Vault.Version)}, true
+	case secretbroker.ProviderInfisical:
+		return secretfiles.Binding{Connection: b.ConnectionID, Kind: secrets.KindInfisical, Folder: b.Infisical.Folder, Key: b.Infisical.Key, Revision: uint64(b.Infisical.Version)}, true
+	}
+	return secretfiles.Binding{}, false
 }
 
 func sameBinding(a, b secretfiles.Binding) bool {
@@ -176,7 +206,7 @@ func (h *Handler) brokerMigrate(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "Browser authentication required", http.StatusForbidden)
 		return
 	}
-	if !brokerForm(r, w, "confirm") {
+	if !brokerForm(r, w, "confirm", "review") {
 		http.Error(w, "Invalid migration", http.StatusBadRequest)
 		return
 	}
@@ -197,6 +227,10 @@ func (h *Handler) brokerMigrate(w http.ResponseWriter, r *http.Request) {
 		h.renderAlert(w, "error", "This stack cannot be migrated:\n"+strings.Join(d.Blocked, "\n")+"\nNothing was removed.")
 		return
 	}
+	if subtle.ConstantTimeCompare([]byte(r.PostForm.Get("review")), []byte(d.Digest)) != 1 {
+		h.renderAlert(w, "error", "The review changed since it was shown. Nothing was removed. Reload the review and check it again.")
+		return
+	}
 	if r.PostForm.Get("confirm") != name {
 		h.renderAlert(w, "error", "Type the stack name exactly to confirm. Nothing was removed.")
 		return
@@ -213,8 +247,12 @@ func (h *Handler) brokerMigrate(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	var out bytes.Buffer
-	if err := h.agent.Dill().Down(ctx, stack.PklPath, &out); err != nil && !h.removalFinished(ctx, stack.PklPath, err) {
-		h.renderAlert(w, "error", "Removing the containers failed, so the stack stays on the broker. Nothing was migrated.\n"+err.Error())
+	downErr := h.agent.Dill().Down(ctx, stack.PklPath, &out)
+	if downErr != nil {
+		log.Printf("broker migration: down of %q reported: %v", name, downErr)
+	}
+	if !h.removalFinished(ctx, name, downErr) {
+		h.renderAlert(w, "error", "Removing the containers failed or could not be confirmed, so the stack stays on the broker. Nothing was migrated.")
 		return
 	}
 	actor := h.auth.User(r)
