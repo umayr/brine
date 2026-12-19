@@ -61,8 +61,10 @@ const (
 	reasonOutside  = "its recipe reads outside its folder; the agent evaluates only that folder, so validate, plan and deploy fail there"
 	fixOutside     = "Move the file it reads into the stack's folder (for a Git stack, its subfolder) and import it from there"
 	// The agent refuses Stop, Down and Teardown of such a stack too, so the
-	// fix is the dill program bundled in Brine's image, run by a person.
-	fixLabelledFmt = "Take it down with the dill program bundled in Brine: docker exec <brine-container> dill -f %s -p %s --engine %s down -y. Then plan and deploy it again, so its containers are made without that label. A later Brine release will offer this on the stack page"
+	// fix is the dill program bundled in Brine's image, run by a person. That
+	// program refuses too when the recipe still declares secrets, which Brine
+	// does not know here, so both cases are given.
+	fixLabelledFmt = "Take it down with the dill program bundled in Brine: %[1]s exec BRINE_CONTAINER dill -f %[2]s -p %[3]s --engine %[1]s down -y, with BRINE_CONTAINER the name of Brine's container. Then plan and deploy it again, so its containers are made without that label. If its recipe still declares secrets, that dill refuses the down too: wait for the later Brine release that offers this removal on the stack page"
 	reasonLabelFmt = "container %s carries %s, so the agent refuses to deploy over it as managed by the broker or strict secrets"
 )
 
@@ -125,7 +127,7 @@ func (in localInventory) collect(ctx context.Context) web.LocalInventory {
 					continue
 				}
 				sort.Strings(labels)
-				say(s.Name, "refused", fmt.Sprintf(reasonLabelFmt, containerName(c), strings.Join(labels, ", ")), fmt.Sprintf(fixLabelledFmt, shellQuote(s.PklPath), s.Name, in.engineName()))
+				say(s.Name, "refused", fmt.Sprintf(reasonLabelFmt, containerName(c), strings.Join(labels, ", ")), fmt.Sprintf(fixLabelledFmt, in.engineName(), shellQuote(s.PklPath), s.Name))
 			}
 		}
 		if in.confined == nil {

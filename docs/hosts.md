@@ -550,10 +550,12 @@ stack, a reason and the fix:
   container and the label, never a value. Fix: take it down with the `dill`
   program bundled in Brine's image, which the line spells out with the stack's
   file, name and engine, such as
-  `docker exec <brine-container> dill -f /data/stacks/web/compose.pkl -p web --engine docker down -y`,
-  then plan and deploy it again so its containers are made without the label.
-  A later release will offer this removal on the stack page, after a review
-  that asks for the stack's name.
+  `docker exec BRINE_CONTAINER dill -f /data/stacks/web/compose.pkl -p web --engine docker down -y`
+  (`podman exec` with Podman; `BRINE_CONTAINER` is the name of Brine's
+  container), then plan and deploy it again so its containers are made without
+  the label. That `dill` refuses the down too while the stack's recipe still
+  declares secrets; such a stack waits for a later release, which will offer
+  the removal on the stack page after a review that asks for the stack's name.
 - **differs, recipe reads outside its folder:** the agent evaluates a recipe
   inside its own folder only, so a recipe that imports a file beside or above it
   fails to validate, plan and deploy there although the dill program allows it.

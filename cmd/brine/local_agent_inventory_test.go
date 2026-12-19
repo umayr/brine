@@ -49,7 +49,8 @@ func TestInventoryNamesEachReasonAndNothingElse(t *testing.T) {
 		"labelled: refused: container labelled_web carries dill.broker.scope, dill.secret-enabled",
 		"reads-out: differs: its recipe reads outside its folder",
 		"Fix: Migrate it off the broker, or remove it, from its Variables tab.",
-		"Fix: Take it down with the dill program bundled in Brine: docker exec <brine-container> dill -f /data/stacks/labelled/compose.pkl -p labelled --engine podman down -y. Then plan and deploy it again",
+		"Fix: Take it down with the dill program bundled in Brine: podman exec BRINE_CONTAINER dill -f /data/stacks/labelled/compose.pkl -p labelled --engine podman down -y, with BRINE_CONTAINER the name of Brine's container. Then plan and deploy it again",
+		"If its recipe still declares secrets, that dill refuses the down too: wait for the later Brine release",
 		"Fix: Move the file it reads into the stack's folder",
 	} {
 		if !strings.Contains(got, want) {
