@@ -87,6 +87,10 @@ func TestHostDownReviewMarksTheNetworkKept(t *testing.T) {
 	if !strings.Contains(kept, "0 changes · 1 kept") || !strings.Contains(kept, "data-host-kept") || strings.Contains(kept, "data-host-apply-button") || strings.Contains(kept, "identity-safe") {
 		t.Fatalf("keep verb:\n%s", kept)
 	}
+	// A deploy that keeps a network is not told to remove it by hand.
+	if keptNet := renderReview(t, r, "", false, &agentapi.DeployPlan{Changes: []*agentapi.PlannedChange{change("keep", "network", "web")}}); !strings.Contains(keptNet, "data-host-kept") || strings.Contains(keptNet, "Remove it by hand") {
+		t.Fatalf("deploy keeping a network:\n%s", keptNet)
+	}
 	// A deploy that drops a network is not relabelled.
 	up := renderReview(t, r, "", false, &agentapi.DeployPlan{Changes: []*agentapi.PlannedChange{change("remove", "network", "old")}})
 	if strings.Contains(up, "data-host-kept") || !strings.Contains(up, "data-host-apply-button") {
