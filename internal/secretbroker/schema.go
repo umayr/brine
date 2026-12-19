@@ -141,12 +141,20 @@ func Provision(path string) error {
 
 // Open only opens a provisioned store. It refuses absent, unsafe, corrupted,
 // or incompatible state instead of implicitly creating or migrating it.
-func Open(path string) (*Store, error) {
+func Open(path string) (*Store, error) { return open(path, false) }
+
+// OpenReadOnly opens a provisioned store for reading only, beside a running
+// Brine. SQLite is told not to write, and its transactions are deferred, so a
+// read never takes a write lock; a hot journal that would need rolling back
+// makes it fail, as unavailable, instead of recovering it.
+func OpenReadOnly(path string) (*Store, error) { return open(path, true) }
+
+func open(path string, readOnly bool) (*Store, error) {
 	files, err := inspectFiles(path, true)
 	if err != nil {
 		return nil, err
 	}
-	db, err := connect(path)
+	db, err := connectMode(path, readOnly)
 	if err != nil {
 		return nil, err
 	}
@@ -248,11 +256,17 @@ func (f stateFiles) check(path string, existing bool) error {
 	return nil
 }
 
-func connect(path string) (*sql.DB, error) {
+func connect(path string) (*sql.DB, error) { return connectMode(path, false) }
+
+func connectMode(path string, readOnly bool) (*sql.DB, error) {
 	q := url.Values{
 		"mode":    {"rw"}, // Never let the driver create a missing file.
 		"_txlock": {"immediate"},
 		"_pragma": {"busy_timeout(5000)", "foreign_keys(ON)", "synchronous(FULL)", "trusted_schema(OFF)"},
+	}
+	if readOnly {
+		q.Set("mode", "ro")
+		q.Del("_txlock")
 	}
 	u := url.URL{Scheme: "file", Path: path, RawQuery: q.Encode()}
 	db, err := sql.Open("sqlite", u.String())

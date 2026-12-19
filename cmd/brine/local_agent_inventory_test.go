@@ -1,0 +1,279 @@
+package main
+
+import (
+	"bytes"
+	"context"
+	"errors"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"strings"
+	"testing"
+
+	"github.com/umayr/brine/internal/engine"
+	"github.com/umayr/brine/internal/legacybroker"
+	"github.com/umayr/brine/internal/secretbroker"
+	"github.com/umayr/brine/internal/store"
+)
+
+func inventoryOf(stacks ...*store.Stack) localInventory {
+	return localInventory{
+		stacks:     func() ([]*store.Stack, []string, error) { return stacks, nil, nil },
+		protected:  func(string) (bool, error) { return false, nil },
+		containers: func(context.Context) ([]engine.ContainerInfo, error) { return nil, nil },
+		confined:   func(context.Context, *store.Stack) (bool, error) { return false, nil },
+	}
+}
+
+func TestInventoryNamesEachReasonAndNothingElse(t *testing.T) {
+	in := inventoryOf(&store.Stack{Name: "plain"}, &store.Stack{Name: "brokered"}, &store.Stack{Name: "labelled"}, &store.Stack{Name: "reads-out"}, &store.Stack{Name: "remote", Host: "h1"})
+	in.protected = func(s string) (bool, error) { return s == "brokered" || s == "remote", nil }
+	in.containers = func(context.Context) ([]engine.ContainerInfo, error) {
+		return []engine.ContainerInfo{
+			{ID: "1", Name: "/labelled_web", Stack: "labelled", Labels: map[string]string{"dill.secret-enabled": "SECRET-VALUE", "dill.broker.scope": "SECRET-VALUE", "dill.stack": "labelled"}},
+			{ID: "2", Name: "/plain_web", Stack: "plain", Labels: map[string]string{"dill.stack": "plain"}},
+		}, nil
+	}
+	in.confined = func(_ context.Context, s *store.Stack) (bool, error) { return s.Name == "reads-out", nil }
+	var out bytes.Buffer
+	if status := in.report(context.Background(), &out); status != inventoryFindings {
+		t.Fatalf("status %d: %s", status, out.String())
+	}
+	got := out.String()
+	for _, want := range []string{
+		"brokered: refused: it uses the retired secret broker",
+		"labelled: refused: container labelled_web carries dill.broker.scope, dill.secret-enabled",
+		"reads-out: differs: its recipe reads outside its folder",
+	} {
+		if !strings.Contains(got, want) {
+			t.Errorf("missing %q in\n%s", want, got)
+		}
+	}
+	for _, not := range []string{"plain:", "remote:", "SECRET-VALUE", "nothing would change"} {
+		if strings.Contains(got, not) {
+			t.Errorf("unexpected %q in\n%s", not, got)
+		}
+	}
+}
+
+func TestInventoryEmptyListSaysNothingWouldChange(t *testing.T) {
+	var out bytes.Buffer
+	if status := inventoryOf(&store.Stack{Name: "plain"}).report(context.Background(), &out); status != inventoryClear || strings.TrimSpace(out.String()) != "nothing would change" {
+		t.Fatalf("got %q", out.String())
+	}
+}
+
+func TestInventoryIsIncompleteWhenACheckCannotRun(t *testing.T) {
+	for name, edit := range map[string]func(*localInventory){
+		"engine": func(in *localInventory) {
+			in.containers = func(context.Context) ([]engine.ContainerInfo, error) { return nil, errors.New("x") }
+		},
+		"broker": func(in *localInventory) { in.protected = func(string) (bool, error) { return false, errors.New("x") } },
+		"recipe": func(in *localInventory) {
+			in.confined = func(context.Context, *store.Stack) (bool, error) { return false, errors.New("x") }
+		},
+		"unreadable stack": func(in *localInventory) {
+			in.stacks = func() ([]*store.Stack, []string, error) { return nil, []string{"broken"}, nil }
+		},
+		"stacks": func(in *localInventory) {
+			in.stacks = func() ([]*store.Stack, []string, error) { return nil, nil, errors.New("x") }
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			in := inventoryOf(&store.Stack{Name: "plain"})
+			edit(&in)
+			var out bytes.Buffer
+			if status := in.report(context.Background(), &out); status != inventoryIncomplete || strings.Contains(out.String(), "nothing would change") {
+				t.Fatalf("status %d: %q", status, out.String())
+			}
+			// Incomplete wins over a finding.
+			in.protected = func(string) (bool, error) { return true, nil }
+			if name != "broker" {
+				if status := in.report(context.Background(), &out); status != inventoryIncomplete {
+					t.Fatalf("with a finding, status %d", status)
+				}
+			}
+		})
+	}
+}
+
+// Reading the data directory creates, changes and removes nothing, and a
+// directory that does not exist stays missing.
+func TestInventoryReadsTheDataDirectoryWithoutWriting(t *testing.T) {
+	missing := filepath.Join(t.TempDir(), "absent")
+	if _, err := store.OpenReadOnly(missing); err == nil {
+		t.Fatal("a missing data directory opened")
+	}
+	if _, err := os.Lstat(missing); !os.IsNotExist(err) {
+		t.Fatal("opening created the data directory")
+	}
+	data, err := filepath.EvalSymlinks(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	st, err := store.NewFSStore(data)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err = st.Create("demo", "config {}"); err != nil {
+		t.Fatal(err)
+	}
+	// A provisioned broker state with a registration, as an upgraded Brine has.
+	statePath := legacybroker.StatePath(data)
+	if err = os.Mkdir(filepath.Dir(statePath), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err = secretbroker.Provision(statePath); err != nil {
+		t.Fatal(err)
+	}
+	if err = os.WriteFile(filepath.Join(data, "broker-protected"), nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	rw, err := secretbroker.Open(statePath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err = rw.Register(secretbroker.Scope{RegistrationID: "0123456789abcdef0123456789abcdef", StackName: "demo", TargetRegistration: "target"}, "operator"); err != nil {
+		t.Fatal(err)
+	}
+	if err = rw.Close(); err != nil {
+		t.Fatal(err)
+	}
+	// A directory that Brine left wider than private stays as it is.
+	if err = os.Chmod(filepath.Join(data, "stacks"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	before := snapshotTree(t, data)
+	ro, err := store.OpenReadOnly(data)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if list, err := ro.List(); err != nil || len(list) != 1 {
+		t.Fatalf("%v %v", list, err)
+	}
+	state, err := legacybroker.OpenStateReadOnly(data, legacybroker.Open(data))
+	if err != nil || state == nil {
+		t.Fatalf("broker state: %v %v", state, err)
+	}
+	if protected, err := state.Protected("demo"); err != nil || !protected {
+		t.Fatalf("protected %v, %v", protected, err)
+	}
+	state.Close()
+	if after := snapshotTree(t, data); after != before {
+		t.Fatalf("the data directory changed:\n%s\n%s", before, after)
+	}
+}
+
+func snapshotTree(t *testing.T, root string) string {
+	t.Helper()
+	var b strings.Builder
+	err := filepath.Walk(root, func(path string, info os.FileInfo, err error) error {
+		if err != nil {
+			return err
+		}
+		rel, _ := filepath.Rel(root, path)
+		b.WriteString(rel + " " + info.Mode().String() + " " + info.ModTime().String() + "\n")
+		return nil
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	return b.String()
+}
+
+// The check is Pkl's own: a recipe that imports a file beside its folder is
+// reported, one that stays inside is not, and neither leaves anything behind.
+func TestInventoryConfinedCheckWithPkl(t *testing.T) {
+	if _, err := exec.LookPath("pkl"); err != nil {
+		t.Skip("pkl is not installed")
+	}
+	out, err := exec.Command("go", "list", "-m", "-f", "{{.Dir}}", "github.com/umayr/dill").Output()
+	if err != nil {
+		t.Skipf("the Dill module is unavailable: %v", err)
+	}
+	schema, err := os.ReadFile(filepath.Join(strings.TrimSpace(string(out)), "dill.pkl"))
+	if err != nil {
+		t.Skip(err)
+	}
+	data := t.TempDir()
+	st, err := store.NewFSStore(data)
+	if err != nil {
+		t.Fatal(err)
+	}
+	recipe := func(image string) string {
+		return "amends \"dill.pkl\"\nconfig {\n  name = \"demo\"\n  engine = \"docker\"\n  services { [\"web\"] { image = " + image + " } }\n}\n"
+	}
+	inside, err := st.Create("inside", recipe(`"nginx:alpine"`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	reads, err := st.Create("reads", recipe(`import("../inside/compose.pkl").config.services["web"].image`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, s := range []*store.Stack{inside, reads} {
+		if err := os.WriteFile(filepath.Join(filepath.Dir(s.PklPath), "dill.pkl"), schema, 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	cache := t.TempDir()
+	check := confinedCheck(data, st, cache)
+	ctx := context.Background()
+	if outside, err := check(ctx, inside); err != nil || outside {
+		t.Fatalf("a recipe inside its folder: %v %v", outside, err)
+	}
+	if outside, err := check(ctx, reads); err != nil || !outside {
+		t.Fatalf("a recipe reading its neighbour: %v %v", outside, err)
+	}
+	if _, err := os.Lstat(filepath.Join(data, "config-variables")); !os.IsNotExist(err) {
+		t.Fatal("the check made the variables folder")
+	}
+}
+
+// A stack whose metadata cannot be read is named, not passed over, and the
+// run is not an all-clear.
+func TestInventoryNamesAStackItCannotRead(t *testing.T) {
+	data := t.TempDir()
+	st, err := store.NewFSStore(data)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, name := range []string{"fine", "broken"} {
+		if _, err = st.Create(name, "config {}"); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err = os.Remove(filepath.Join(data, "stacks", "broken", "meta.json")); err != nil {
+		t.Fatal(err)
+	}
+	ro, err := store.OpenReadOnly(data)
+	if err != nil {
+		t.Fatal(err)
+	}
+	in := inventoryOf()
+	in.stacks = ro.ListReadable
+	var out bytes.Buffer
+	status := in.report(context.Background(), &out)
+	if status != inventoryIncomplete || !strings.Contains(out.String(), "stack broken cannot be read") || strings.Contains(out.String(), "nothing would change") {
+		t.Fatalf("status %d: %q", status, out.String())
+	}
+}
+
+// Variables that cannot be opened leave every recipe unchecked, not clear.
+func TestInventoryConfinedCheckIsIncompleteWhenVariablesAreUnreadable(t *testing.T) {
+	data := t.TempDir()
+	st, err := store.NewFSStore(data)
+	if err != nil {
+		t.Fatal(err)
+	}
+	stack, err := st.Create("demo", "config {}")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err = os.Mkdir(filepath.Join(data, "config-variables"), 0o755); err != nil { // wider than private
+		t.Fatal(err)
+	}
+	if _, err = confinedCheck(data, st, t.TempDir())(context.Background(), stack); err == nil || !strings.Contains(err.Error(), "variables are unreadable") {
+		t.Fatalf("got %v", err)
+	}
+}
