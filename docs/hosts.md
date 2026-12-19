@@ -335,8 +335,9 @@ and run in the background, with the outcome in Activity.
   deploying.
 - **Git sync** pulls the checkout, as it does for a local stack. An uncommitted
   edit to a tracked file blocks the pull; an untracked file, such as data a
-  container keeps in the folder through a relative bind mount, does not, and the
-  pull is still refused if an incoming file would overwrite one. The page's
+  container keeps in the folder through a relative bind mount, does not. The
+  pull is refused, naming the file, if it would add a file that is already
+  there untracked or ignored, which Git itself would replace. The page's
   **Uncommitted changes** state still counts untracked files. Git auto-deploy
   is paused for every stack and cannot be turned on for a host stack: use a
   sync trigger and a deploy trigger, or a schedule.
