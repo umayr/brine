@@ -18,11 +18,13 @@ import (
 	"github.com/umayr/brine/internal/hosts"
 	"github.com/umayr/brine/internal/hosttest"
 	"github.com/umayr/brine/internal/httpx"
+	"github.com/umayr/brine/internal/store"
 )
 
 const hostsAPIToken = "synthetic-hosts-api-token"
 
 type hostsAPIRig struct {
+	stacks store.StackStore
 	t      *testing.T
 	router http.Handler
 	lab    *hosttest.Lab
@@ -31,6 +33,20 @@ type hostsAPIRig struct {
 }
 
 func newHostsAPIRig(t *testing.T, enable bool) *hostsAPIRig {
+	return newHostsAPIRigWith(t, enable, nil)
+}
+
+// newHostsAPIRigWithStore is the rig with a stack store, hosts on.
+func newHostsAPIRigWithStore(t *testing.T) *hostsAPIRig {
+	t.Helper()
+	st, err := store.NewFSStore(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	return newHostsAPIRigWith(t, true, st)
+}
+
+func newHostsAPIRigWith(t *testing.T, enable bool, stacks store.StackStore) *hostsAPIRig {
 	t.Helper()
 	authn, err := auth.New(auth.Config{User: "admin", Password: "synthetic-password", APIToken: hostsAPIToken})
 	if err != nil {
@@ -45,11 +61,11 @@ func newHostsAPIRig(t *testing.T, enable bool) *hostsAPIRig {
 	local.AddImage(engine.ImageInfo{Tags: []string{"local:1"}})
 	r := chi.NewRouter()
 	r.Use(authn.Middleware)
-	start := MountObservingSourceSaves(r, agent.NewLocalAgent(local, nil), nil, nil, nil, "docker", httpx.Timeouts{Default: 10 * time.Second, Lifecycle: 10 * time.Second}, 10*time.Second, nil)
+	start := MountObservingSourceSaves(r, agent.NewLocalAgent(local, nil), stacks, nil, nil, "docker", httpx.Timeouts{Default: 10 * time.Second, Lifecycle: 10 * time.Second}, 10*time.Second, nil)
 	if enable {
 		start.EnableHosts(lab.Manager())
 	}
-	return &hostsAPIRig{t: t, router: r, lab: lab, local: local, start: start}
+	return &hostsAPIRig{stacks: stacks, t: t, router: r, lab: lab, local: local, start: start}
 }
 
 func apiRunning(name string) engine.ContainerInfo {

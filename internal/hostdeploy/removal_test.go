@@ -280,3 +280,28 @@ func TestRequestRefusesARecordWhoseActionDiffersFromItsRequest(t *testing.T) {
 		t.Fatalf("%v", err)
 	}
 }
+
+// An unattended down of a stack Brine never deployed is refused, leaving a
+// person's open review alone; an unattended stop of it is allowed, as it removes
+// nothing.
+func TestUnattendedDownOfAStackBrineDidNotDeployIsRefused(t *testing.T) {
+	f := removalHost("up", "stop", "down")
+	s, in := setup(t, f)
+	mine := in
+	mine.Action = ActionStop
+	review, err := s.Plan(context.Background(), mine)
+	if err != nil {
+		t.Fatal(err)
+	}
+	in.Action = ActionDown
+	if _, err := s.Automate(context.Background(), in, nil); !errors.Is(err, ErrNotDeployedByBrine) || f.applies != 0 {
+		t.Fatalf("down: %v applies=%d", err, f.applies)
+	}
+	if _, err := s.Store.Load("web", review.RequestID); err != nil {
+		t.Fatalf("the person's review was replaced: %v", err)
+	}
+	in.Action = ActionStop
+	if out, err := s.Automate(context.Background(), in, nil); err != nil || f.applies != 1 || out.Record == nil || !out.Record.NotDeployedByBrine {
+		t.Fatalf("stop: %v applies=%d", err, f.applies)
+	}
+}

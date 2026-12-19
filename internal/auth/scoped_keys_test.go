@@ -68,6 +68,10 @@ func TestScopedKeyLifecycle(t *testing.T) {
 	check("GET", "/api/recipes", 403)
 	check("POST", "/api/stacks", 403)
 	check("GET", "/api/stacks/demo/files", 403)
+	// A scoped key never runs a stack, on this machine or a host.
+	for _, verb := range []string{"up", "down", "stop", "start", "restart"} {
+		check("POST", "/api/stacks/demo/"+verb, 403)
+	}
 	check("GET", "/settings/general", 403)
 	restarted.now = func() time.Time { return c.Key.Expires }
 	check("GET", "/api/stacks", 401)

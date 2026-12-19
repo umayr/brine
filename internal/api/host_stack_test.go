@@ -2,7 +2,10 @@ package api
 
 import (
 	"context"
+	"encoding/json"
+	"errors"
 	"io"
+	"net/http"
 	"net/http/httptest"
 	"os"
 	"path/filepath"
@@ -13,7 +16,11 @@ import (
 	"github.com/go-chi/chi/v5"
 
 	"github.com/umayr/brine/internal/agent"
+	"github.com/umayr/brine/internal/agentapi"
 	"github.com/umayr/brine/internal/dill"
+	"github.com/umayr/brine/internal/engine"
+	"github.com/umayr/brine/internal/hosttest"
+	"github.com/umayr/brine/internal/planstate"
 	"github.com/umayr/brine/internal/store"
 )
 
@@ -92,6 +99,170 @@ func TestHostStackRefusesGitAutoDeployWithAReason(t *testing.T) {
 	w := httptest.NewRecorder()
 	h.gitUpdateSource(w, r)
 	if w.Code != 409 || !strings.Contains(w.Body.String(), "not available for host stacks") {
+		t.Fatalf("%d %s", w.Code, w.Body.String())
+	}
+}
+
+type fakeHostStacks struct {
+	calls []string
+	run   HostRun
+}
+
+func (f *fakeHostStacks) Plan(_ *http.Request, stack, actor string) (json.RawMessage, string) {
+	f.calls = append(f.calls, "plan:"+stack)
+	if f.run.Refused != "" {
+		return nil, f.run.Refused
+	}
+	return json.RawMessage(`{"stack":"demo","changes":[{"verb":"create"}]}`), ""
+}
+
+func (f *fakeHostStacks) Run(_ *http.Request, stack, actor, action string) HostRun {
+	f.calls = append(f.calls, action+":"+stack)
+	return f.run
+}
+
+// Up, down and stop of a host stack go to the host, and nothing else does.
+func TestHostStackLifecycleGoesToTheHostAndNothingElseDoes(t *testing.T) {
+	st, err := store.NewFSStore(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := st.Create("demo", "x"); err != nil {
+		t.Fatal(err)
+	}
+	if err := st.SetHost("demo", "h1"); err != nil {
+		t.Fatal(err)
+	}
+	fake := &fakeHostStacks{run: HostRun{Outcome: "success", RequestID: "abc"}}
+	h := stackHandler{store: st, agent: agent.NewLocalAgent(nil, dill.New("unused")), deployTimeout: time.Second, hosts: fake}
+	do := func(action string, header map[string]string) *httptest.ResponseRecorder {
+		route := chi.NewRouteContext()
+		route.URLParams.Add("name", "demo")
+		r := httptest.NewRequest("POST", "/", nil).WithContext(context.WithValue(context.Background(), chi.RouteCtxKey, route))
+		for k, v := range header {
+			r.Header.Set(k, v)
+		}
+		w := httptest.NewRecorder()
+		h.lifecycle(w, r, action, false, func(context.Context, string, io.Writer) error {
+			t.Errorf("%s ran on this machine", action)
+			return nil
+		})
+		return w
+	}
+	for _, action := range []string{"up", "down", "stop"} {
+		if w := do(action, nil); w.Code != 200 || !strings.Contains(w.Body.String(), "[brine:done] "+action+" complete") {
+			t.Errorf("%s: %d %s", action, w.Code, w.Body.String())
+		}
+	}
+	if got := strings.Join(fake.calls, ","); got != "up:demo,down:demo,stop:demo" {
+		t.Fatalf("calls: %s", got)
+	}
+	// Start and restart wait for the host to offer them; teardown and the rest are
+	// refused as before.
+	for _, action := range []string{"start", "restart"} {
+		if w := do(action, nil); w.Code != 409 || len(fake.calls) != 3 {
+			t.Errorf("%s: %d calls=%v", action, w.Code, fake.calls)
+		}
+	}
+	// A plan tag cannot be checked on a host, so it is refused, not ignored.
+	if w := do("up", map[string]string{planstate.Header: "tag"}); w.Code != 409 || len(fake.calls) != 3 {
+		t.Errorf("plan tag: %d calls=%v", w.Code, fake.calls)
+	}
+	// What the host answers is reported as the local routes report theirs.
+	fake.run = HostRun{Outcome: "failure", Reason: "execution_failed", RequestID: "abc"}
+	if w := do("stop", nil); w.Code != 200 || !strings.Contains(w.Body.String(), "[brine:error] stop failed") {
+		t.Errorf("failure: %d %s", w.Code, w.Body.String())
+	}
+	fake.run = HostRun{Outcome: "unknown", Reason: "execution_unconfirmed"}
+	if w := do("down", nil); !strings.Contains(w.Body.String(), "[brine:unknown] down outcome unknown") || strings.Contains(w.Body.String(), "[brine:done]") {
+		t.Errorf("unknown: %s", w.Body.String())
+	}
+	// A refusal sends nothing and says why, with a status for each kind.
+	for reason, status := range map[string]int{"stack_busy": 409, "unresolved_request": 409, "engine_mismatch": 409, "host_unavailable": 503, "admission_denied": 404} {
+		fake.run = HostRun{Refused: reason}
+		if w := do("stop", nil); w.Code != status || !strings.Contains(w.Body.String(), reason) || !strings.Contains(w.Body.String(), "Nothing was sent") {
+			t.Errorf("%s: %d %s", reason, w.Code, w.Body.String())
+		}
+	}
+}
+
+// A host stack's plan is the host's, returned as it came and saving nothing; its
+// refusals are the same words as an action's.
+func TestHostStackPlanIsTheHostsPlan(t *testing.T) {
+	st, err := store.NewFSStore(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := st.Create("demo", "x"); err != nil {
+		t.Fatal(err)
+	}
+	if err := st.SetHost("demo", "h1"); err != nil {
+		t.Fatal(err)
+	}
+	fake := &fakeHostStacks{}
+	h := stackHandler{store: st, agent: agent.NewLocalAgent(nil, dill.New("unused")), deployTimeout: time.Second, hosts: fake}
+	route := chi.NewRouteContext()
+	route.URLParams.Add("name", "demo")
+	do := func() *httptest.ResponseRecorder {
+		r := httptest.NewRequest("GET", "/", nil).WithContext(context.WithValue(context.Background(), chi.RouteCtxKey, route))
+		w := httptest.NewRecorder()
+		h.plan(w, r)
+		return w
+	}
+	w := do()
+	var got struct {
+		Target, Host, Action string
+		Plan                 struct{ Changes []struct{ Verb string } }
+	}
+	if err := json.Unmarshal(w.Body.Bytes(), &got); err != nil || w.Code != 200 || got.Target != "host" || got.Host != "h1" || got.Action != "up" || len(got.Plan.Changes) != 1 || got.Plan.Changes[0].Verb != "create" {
+		t.Fatalf("%d %s", w.Code, w.Body.String())
+	}
+	fake.run = HostRun{Refused: "engine_mismatch"}
+	if w := do(); w.Code != 409 || !strings.Contains(w.Body.String(), "engine_mismatch") {
+		t.Fatalf("%d %s", w.Code, w.Body.String())
+	}
+}
+
+// A host stack's containers come from that host's engine, never this machine's,
+// even when a local container carries the same stack label.
+func TestHostStackContainersAreReadFromItsHost(t *testing.T) {
+	rig := newHostsAPIRigWithStore(t)
+	remoteWeb := engine.ContainerInfo{Name: "remote-web", Stack: "demo", Image: "nginx:1", State: "running"}
+	id, _ := rig.pair("edge", agentapi.Access_ACCESS_READ_ONLY, hosttest.NewEngine("e1", remoteWeb, engine.ContainerInfo{Name: "remote-other", Stack: "other", State: "running"}))
+	rig.local.Add(engine.ContainerInfo{Name: "local-demo", Stack: "demo", State: "running"})
+	if _, err := rig.stacks.Create("demo", "x"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := rig.stacks.Create("plain", "x"); err != nil {
+		t.Fatal(err)
+	}
+	rig.local.Add(engine.ContainerInfo{Name: "local-plain", Stack: "plain", State: "running"})
+	// A local stack still answers from this machine.
+	if got := names(t, rig.do("GET", "/api/stacks/plain/containers", "", true)); strings.Join(got, ",") != "local-plain" {
+		t.Fatalf("local stack: %v", got)
+	}
+	if err := rig.stacks.SetHost("demo", id); err != nil {
+		t.Fatal(err)
+	}
+	if got := names(t, rig.do("GET", "/api/stacks/demo/containers", "", true)); strings.Join(got, ",") != "remote-web" {
+		t.Fatalf("host stack: %v", got)
+	}
+}
+
+type brokenStore struct{ store.StackStore }
+
+func (brokenStore) Get(string) (*store.Stack, error) { return nil, errors.New("disk unreadable") }
+
+// With unreadable stack metadata the containers route answers an error, never
+// this machine's containers for what may be a host stack.
+func TestContainersNeverFallBackToTheLocalEngineOnAStoreError(t *testing.T) {
+	h := stackHandler{store: brokenStore{}, agent: agent.NewLocalAgent(hosttest.NewEngine("local", engine.ContainerInfo{Name: "local-demo", Stack: "demo"}), dill.New("unused")), deployTimeout: time.Second}
+	route := chi.NewRouteContext()
+	route.URLParams.Add("name", "demo")
+	r := httptest.NewRequest("GET", "/", nil).WithContext(context.WithValue(context.Background(), chi.RouteCtxKey, route))
+	w := httptest.NewRecorder()
+	h.containers(w, r)
+	if w.Code != 500 || strings.Contains(w.Body.String(), "local-demo") {
 		t.Fatalf("%d %s", w.Code, w.Body.String())
 	}
 }

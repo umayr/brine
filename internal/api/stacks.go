@@ -35,6 +35,8 @@ type stackHandler struct {
 	observeSourceSave SourceSaveObserver
 	localAttempts     *localattempts.Store
 	sourceRevision    func(context.Context, *store.Stack) string
+	hosts             HostStacks
+	hostReads         *pairedHosts
 }
 
 func (h *stackHandler) beginSourceSave(r *http.Request) (func(http.ResponseWriter, string), func()) {
@@ -277,7 +279,7 @@ func (h *stackHandler) lifecycle(w http.ResponseWriter, r *http.Request, action 
 		writeStackLookupError(w, name, err)
 		return
 	}
-	if refuseHostStack(w, stack) {
+	if h.hostLifecycle(w, r, stack, action) {
 		return
 	}
 	checkedTag := ""
@@ -411,7 +413,7 @@ func (h *stackHandler) plan(w http.ResponseWriter, r *http.Request) {
 		writeStackLookupError(w, name, err)
 		return
 	}
-	if refuseHostStack(w, stack) {
+	if h.hostPlan(w, r, stack) {
 		return
 	}
 	if !h.ensureRuntimeEngine(w, stack) {
@@ -452,6 +454,21 @@ func (h *stackHandler) containers(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	defer unlock()
+	if h.store != nil {
+		stack, err := h.store.Get(name)
+		switch {
+		case err == nil:
+			if id, ok := hostTarget(stack); ok {
+				h.hostContainers(w, r, name, id)
+				return
+			}
+		case !errors.Is(err, store.ErrStackNotFound):
+			// Unreadable metadata must not fall back to this machine's engine for
+			// what may be a host stack.
+			writeStackLookupError(w, name, err)
+			return
+		}
+	}
 	all, err := h.agent.Engine().ListContainers(r.Context())
 	if err != nil {
 		writeError(w, http.StatusInternalServerError, "Stack container inventory unavailable; check the local container engine and retry")
@@ -806,7 +823,7 @@ func (h *stackHandler) gitUpdateSource(w http.ResponseWriter, r *http.Request) {
 // refuseHostStack answers for a stack that deploys to a paired host. This API
 // runs operations on this machine, and a host stack is never run here instead.
 func refuseHostStack(w http.ResponseWriter, stack *store.Stack) bool {
-	if stack.Host == "" {
+	if _, ok := hostTarget(stack); !ok {
 		return false
 	}
 	writeError(w, http.StatusConflict, "This stack deploys to a host, which this operation does not reach yet. Nothing was run on this machine.")

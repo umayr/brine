@@ -16,4 +16,5 @@ func (s *Server) EnableHosts(dir hosts.Directory, pairing hosts.Pairing) {
 	// The records are kept below the data directory, so Brine's backup has them.
 	s.web.EnableHostDeploys(hostdeploy.New(dir, hostdeploy.NewStore(filepath.Join(s.cfg.DataDir, "host-deploys")), s.secrets))
 	s.mount.EnableHosts(dir)
+	s.mount.SetHostStacks(hostStacks{s})
 }
