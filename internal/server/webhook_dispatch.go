@@ -81,6 +81,9 @@ func (d *webhookDispatcher) Validate(ctx context.Context, t webhooks.Trigger) er
 	if strings.HasPrefix(t.TargetID, hostTargetPrefix) {
 		return d.validateHost(ctx, t)
 	}
+	if d.localAgentTrigger(t) {
+		return d.validateLocalAgent(ctx, t)
+	}
 	if d.s.agent == nil || d.s.agent.Dill() == nil || t.TargetID == "" || t.TargetID != d.localTargetID() {
 		return webhooks.ErrUnsupported
 	}
@@ -214,7 +217,7 @@ func (d *webhookDispatcher) Execute(ctx context.Context, t webhooks.Trigger, req
 	if strings.HasPrefix(t.TargetID, "remote_") {
 		return d.executeRemote(ctx, t, request)
 	}
-	if strings.HasPrefix(t.TargetID, hostTargetPrefix) {
+	if strings.HasPrefix(t.TargetID, hostTargetPrefix) || d.localAgentTrigger(t) {
 		return d.executeHost(ctx, t, request)
 	}
 	result := webhooks.TriggerResult{Status: "rejected", Reason: "admission_denied", OperationID: request.ID}

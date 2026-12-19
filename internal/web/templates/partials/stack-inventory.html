@@ -40,6 +40,7 @@
           <div class="ui-row-actions">
             {{if $.LocalAttemptsEnabled}}<a class="ui-button ui-button-ghost ui-button-xs" href="/stacks/{{.Name}}/attempts" aria-label="Lifecycle attempts for {{.Name}}">Attempts</a>{{end}}
             {{if .Host}}<a id="stack-inventory-deploy-{{.Name}}" aria-describedby="stack-inventory-open-{{.Name}}" href="/stacks/{{.Name}}" class="ui-button ui-button-ghost ui-button-xs" title="Deploys to {{.HostName}}: plan and review on the stack page">{{icon "file-diff"}}Review</a>
+            {{else if $.LocalDeploys}}<a id="stack-inventory-deploy-{{.Name}}" aria-describedby="stack-inventory-open-{{.Name}}" href="/stacks/{{.Name}}" class="ui-button ui-button-ghost ui-button-xs" title="Deploys through Brine's own agent: plan and review on the stack page">{{icon "file-diff"}}Review</a>
             {{else}}<button id="stack-inventory-deploy-{{.Name}}" aria-describedby="stack-inventory-open-{{.Name}}" class="ui-button ui-button-ghost ui-button-xs" data-stack-name="{{.Name}}" data-stack-action="deploy" onclick="deployStack('{{.Name}}', this)">{{icon "play"}}Deploy</button>
             {{end}}
             {{if not (and .Git .Git.ReadOnly)}}<a id="stack-inventory-edit-{{.Name}}" aria-describedby="stack-inventory-open-{{.Name}}" href="/stacks/{{.Name}}/edit" class="ui-button ui-button-ghost ui-button-xs">{{icon "pencil"}}Edit</a>{{end}}

@@ -42,14 +42,18 @@ func finish(f *os.File, tw *tar.Writer) (io.ReadCloser, error) {
 // swap the file for a link.
 var beforeOpen func(path string)
 
-// ArchiveDir packs a folder of a checkout as the agent expects. The folder is
-// reached one component at a time and none may be a link, then everything is
-// read through a root that cannot leave it, so a committed link or a file
-// swapped for one never makes Brine pack anything from outside the folder. A
-// .git folder or file, at any depth, is left out. Links are packed as links, and the agent
-// refuses one that points outside the project. Anything that is not a file,
-// folder or link is refused.
-func ArchiveDir(repo, folder string) (io.ReadCloser, error) {
+// ArchiveDir packs the named files of a folder of a checkout as the agent
+// expects. files are paths relative to folder with forward slashes, such as the
+// files Git tracks there: anything else in the folder, such as what a container
+// wrote to a relative bind mount, is neither read nor packed, and a folder that
+// holds none of the files is not opened. The folder is reached one component at
+// a time and none may be a link, then everything is read through a root that
+// cannot leave it, so a committed link or a file swapped for one never makes
+// Brine pack anything from outside the folder. A .git folder or file, at any
+// depth, is left out. Links are packed as links, and the agent refuses one that
+// points outside the project. A named file that is not a file or link is
+// refused; a named file that is gone is left out.
+func ArchiveDir(repo, folder string, files []string) (io.ReadCloser, error) {
 	base, err := os.OpenRoot(repo)
 	if err != nil {
 		return nil, err
@@ -82,12 +86,32 @@ func ArchiveDir(repo, folder string) (io.ReadCloser, error) {
 		}
 		defer root.Close()
 	}
+	// The named files, and the folders on the way to them.
+	named, ways := map[string]bool{}, map[string]bool{}
+	for _, name := range files {
+		name = path.Clean(name)
+		if !fs.ValidPath(name) || name == "." {
+			continue // not a path inside the folder
+		}
+		named[name] = true
+		for dir := path.Dir(name); dir != "."; dir = path.Dir(dir) {
+			ways[dir] = true
+		}
+	}
 	f, err := os.CreateTemp("", "brine-project-*.tar")
 	if err != nil {
 		return nil, err
 	}
 	tw := tar.NewWriter(f)
 	err = fs.WalkDir(root.FS(), ".", func(p string, d fs.DirEntry, err error) error {
+		if p != "." && !named[p] && !ways[p] {
+			// Not the project's: never read, so an unreadable folder or a socket
+			// a container left there changes nothing.
+			if d != nil && d.IsDir() {
+				return fs.SkipDir
+			}
+			return nil
+		}
 		if err != nil {
 			return err
 		}
@@ -106,9 +130,19 @@ func ArchiveDir(repo, folder string) (io.ReadCloser, error) {
 		if err != nil {
 			return err
 		}
+		if !named[p] && !info.IsDir() {
+			return nil // on the way to a named file, but no longer a folder
+		}
 		link := ""
 		switch {
 		case info.Mode()&fs.ModeSymlink != 0:
+			// The agent refuses a link that is absolute, leaves the project, points
+			// at nothing or loops, and with it the whole archive. Say so here, naming
+			// only the file in the stack, so that a stack that cannot be sent is a
+			// stack whose source cannot be read: stop and down then run by labels.
+			if _, err := root.Stat(p); err != nil {
+				return fmt.Errorf("%s is a link that is absolute, leaves the project, loops or points at nothing", p)
+			}
 			if link, err = root.Readlink(p); err != nil {
 				return err
 			}

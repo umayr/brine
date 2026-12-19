@@ -74,7 +74,7 @@ For operator-managed backups of private Brine state and an isolated restore dril
 
 - Go 1.26+ to build from source
 - Node.js 22+ and npm to build the web assets (`make build` does this for you)
-- A `dill` binary (the image bundles v0.26.0) on `PATH`, or pass `--dill /path/to/dill`.
+- A `dill` binary (the image bundles v0.27.0) on `PATH`, or pass `--dill /path/to/dill`.
   Older binaries that cannot accept explicit stack/engine/socket flags are
   rejected for lifecycle and validation; Brine does not retry against defaults.
 - Pkl (Dill can download it with checksum verification, or set `DILL_PKL_PATH`)
@@ -117,11 +117,11 @@ Upgrading an agent from before Dill v0.23.0 makes remote reviews opened before i
 finish or discard them first. Downgrading needs a step too; see
 [agent upgrade and downgrade](docs/remote-agent-https.md#agent-upgrade-and-downgrade-dill-v0230).
 
-The image bundles Brine, Dill (v0.26.0), and Pkl (0.31.1). **Down** can remove containers, retain the existing stack network and report an error. **Teardown** also attempts image removal but retains existing networks and named volumes. Inspect the target before retrying; see the [cleanup recovery runbook](docs/control-plane-recovery.md#if-down-or-teardown-fails).
+The image bundles Brine, Dill (v0.27.0), and Pkl (0.31.1). **Down** can remove containers, retain the existing stack network and report an error. **Teardown** also attempts image removal but retains existing networks and named volumes. Inspect the target before retrying; see the [cleanup recovery runbook](docs/control-plane-recovery.md#if-down-or-teardown-fails).
 
 ```sh
 docker build -t brine .
-docker run -d --name brine \
+docker run -d --name brine --stop-timeout 200 \
   -p 127.0.0.1:8080:8080 \
   -v /var/run/docker.sock:/var/run/docker.sock \
   -v brine-data:/data \
@@ -130,12 +130,14 @@ docker run -d --name brine \
 ```
 
 The container must bind its internal interface; publish only to host loopback.
+`--stop-timeout 200` gives Brine time to finish deploys its own agent is running
+when it stops (it waits up to 3 minutes); in Compose use `stop_grace_period: 200s`.
 Read generated credentials from the private data volume, not container logs.
 
 For Podman, mount its socket and override the engine flags:
 
 ```sh
-docker run -d --name brine \
+docker run -d --name brine --stop-timeout 200 \
   -p 127.0.0.1:8080:8080 \
   -v /run/user/1000/podman/podman.sock:/run/podman/podman.sock \
   -v brine-data:/data \
@@ -143,7 +145,7 @@ docker run -d --name brine \
   brine --bind 0.0.0.0 --engine podman --engine-socket unix:///run/podman/podman.sock
 ```
 
-Build args: `DILL_VERSION` (default `0.26.0`), `PKL_VERSION` (default `0.31.1`),
+Build args: `DILL_VERSION` (default `0.27.0`), `PKL_VERSION` (default `0.31.1`),
 `VERSION` (binary version string).
 
 To connect other hosts with their own agent, see [connecting other hosts](docs/hosts.md).
@@ -253,6 +255,7 @@ local processes and non-browser clients can still control it.
 | `--request-timeout` | | `30s` | Timeout for ordinary HTTP handlers |
 | `--deploy-timeout` | | `30m` | Timeout for deploy/teardown/git commands |
 | `--dev` | | `false` | Re-parse templates on every request |
+| `--secret-providers` | | off | Absolute private owner-only policy file of Vault KV v2, Infisical and allowlisted file connections for managed secrets; needs authentication. Replaces `--broker-policy`, which is refused; see [secrets](docs/secrets.md) |
 | `--audit-dir` / `--audit-max-bytes` | | `<data-dir>/audit` / 4 MiB | Audit log location and size limit (64 KiB to 32 MiB); [Audit log](docs/audit-log.md) |
 | `--source-history-dir` / `--source-history-key` | | off | Existing private source archive and external key; [Linux setup](docs/source-history.md) |
 | `--source-history-max-objects` / `--source-history-max-bytes` | | 100 objects / 256 MiB | Restart-time source archive write limits shared across stacks; existing revisions stay readable after lowering |

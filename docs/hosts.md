@@ -115,6 +115,13 @@ older `dill` ignores the marker and does not wait.
   path inside the agent's container and on the host**, so a relative bind mount in
   a project means the same thing to the engine. `--pkl` names the Pkl program
   (the image has one).
+- **Relative bind mounts are a known gap on paired hosts.** A relative bind
+  source such as `./data` names a folder in that deploy's uploaded copy, which
+  changes on every deploy, so a file shipped in the project, such as
+  `./nginx.conf`, is found, but each new upload recreates the container. Dill
+  refuses, before any change and naming both paths, a redeploy that would move a
+  bind source away from a folder that holds data to one that is missing or
+  empty: move the data first, or use an absolute path for data.
 - A project is uploaded as a snapshot, unpacked into a folder only root can
   read. Links in it must be relative and stay inside it. Snapshots can hold
   credentials. The one a stack's last deploy used, and those of running requests,
@@ -142,30 +149,52 @@ older `dill` ignores the marker and does not wait.
 
 Brine also runs an agent for its own engine, inside its own process, with
 deploy access. It needs no pairing: running Brine is the host's approval. It is
-not listed under Hosts, and nothing uses it yet: local stacks still run through
-the bundled `dill` program until every local feature works through the agent.
-Until then it only reads, and it does not open Dill's `host` package, so it
-leaves nothing on the engine.
+not listed under Hosts. In this release local stacks still run through the
+bundled `dill` program, and the agent only reads: it does not open Dill's `host`
+package, so it leaves nothing on the engine.
 
-Once local stacks deploy through it, it will open Dill's `host` package:
+Local stacks are moving to it. When a build turns that on, a local stack's
+**Plan**, **Stop** and **Down** are reviewed and sent as a host stack's are, to
+the target **this machine**; **Start**, **Restart**, **Teardown** and **Delete**
+still run the `dill` program, against the same engine. Variables and secret files
+are the stack's local ones. History, Activity, Attention and the deployed
+revision read the local attempt history and the agent's deploy records
+together, so attempts made before the switch still count. A local stack is Brine's own whoever started it, as
+it is for the `dill` program: there is no take-over review, and the API's up
+and down keep working without one. A stack whose containers carry Dill's
+secret-broker or secret-enabled labels is still refused. Then the agent opens
+Dill's `host` package:
 
 - Dill's state, Pkl's cache and the uploaded projects are kept in
-  `local-agent` inside `--data-dir`, which Brine's snapshots therefore include.
-  Secret files are those of local operations, in `--secrets-dir`, so both mount
-  the same files. As for local stacks today, mount the data directory at the
-  same path inside Brine's container and on the host.
+  `local-agent` inside `--data-dir`, which Brine's
+  [snapshots](control-plane-recovery.md) therefore include. Secret files are
+  those of local operations, in `--secrets-dir`, so both mount the same files.
+  As for local stacks today, mount the data directory at the same path inside
+  Brine's container and on the host.
 - Opening leaves a marker on the engine, a labelled empty volume that names
-  Dill's state folder. A `dill` run by hand against that engine then uses that
-  folder and its lock. Inside Brine's container it waits for Brine's deploys.
-  On the host it works only when the data directory is mounted at the same path
-  and the same user owns the folder; otherwise it refuses and says why. The
-  marker stays after Brine is removed, until someone removes it with
-  `docker volume rm`.
+  Dill's state folder **as Brine sees it**. A `dill` run by hand against that
+  engine then uses that folder and its lock, and waits while Brine deploys the
+  same stack. When Brine runs in a container, run it there:
+  `docker exec <brine> dill …` uses the bundled `dill` as the folder's owner. On
+  the host it works only when the data directory is mounted at the same path and
+  the same user owns the folder; otherwise it refuses and says why. The marker
+  stays after Brine is removed, until someone removes it with
+  `docker volume rm` (the volume is labelled `dill.state-marker`).
+- A relative bind source such as `./data` resolves in the stack's own files,
+  the workspace folder or the Git folder, as it does for the `dill` program, not
+  in the uploaded copy. Moving a stack between the two keeps its bind folders and
+  its containers.
 - Deploying works only through a local Unix engine socket. With another engine
   address, the agent only reads, and Brine logs why.
+- On SIGTERM Brine waits up to 3 minutes for its agent's running deploys, as a
+  paired agent does, so **the engine's stop timeout must be longer**: Docker
+  sends SIGKILL after 10 seconds and systemd after 90 unless told otherwise. Use
+  `docker run --stop-timeout 200`, `stop_grace_period: 200s` in Compose, or
+  `TimeoutStopSec=200s` (which `packaging/brine.service` sets). A deploy still
+  running when Brine is killed is left as Dill records it, which is unknown.
 - Hosts show the version of Dill's `host` package built into Brine, which is
   what deploys for an agent. It can differ from the bundled `dill` program
-  (`DILL_VERSION` in the `Dockerfile`), which local stacks still use.
+  (`DILL_VERSION` in the `Dockerfile`), which runs a local stack's other actions.
 
 Brine refuses to use a paired host whose agent runs on the engine Brine itself
 uses. The engine would get two markers naming different folders, so every
@@ -193,8 +222,15 @@ host). Brine moves nothing when you change it, and refuses to change it while
 the stack has containers on its current target, while Git auto-deploy is on, or
 while an earlier request is unresolved. The host must have deploy access.
 
-- **Plan** uploads the project (the workspace's `.pkl` files, or the Git folder
-  without `.git`) and asks the host's Dill for a plan. The review names the host
+- **Plan** uploads the project (the workspace's `.pkl` files, or the files Git
+  tracks in the Git folder plus `.pkl` files written in Brine's editor and not
+  yet pushed) and asks the host's Dill for a plan. Anything else in the Git
+  folder, such as data a container keeps there through a relative bind mount, is
+  never read or sent, so a folder only the container can read does not break a
+  plan, and a Git folder with no tracked files is refused. When a Git stack
+  plans or deploys through Brine's own agent, its Git folder loses group and
+  other write, since Dill refuses a bind root others can write; the folders in
+  it keep their modes. The review names the host
   and engine, lists what will change, and nothing has changed yet. Brine reads
   the Git folder through a root that cannot leave it and refuses a folder that
   goes through a link. A link inside the project is sent as a link, and the
@@ -264,6 +300,17 @@ while an earlier request is unresolved. The host must have deploy access.
   lists that host's containers for the stack, never this machine's, under the
   same role and grant checks as a local stack. Start, restart, teardown and
   delete of a host stack are still refused with a 409.
+- **History, Activity and Attention.** The History tab lists the stack's deploy
+  records. Activity has a **Host deploys** source with every request that was
+  sent, Dill's outcome and reason as reported, and whether it came from the
+  browser, the API or a webhook. Attention raises a stack whose newest request
+  failed, was declined or cancelled, has an unknown outcome (acknowledged or
+  not), or has had no answer for longer than the deploy timeout; a fenced
+  request ran nothing and raises none. The dashboard's recent list includes
+  them. If the records cannot be read, Activity and Attention say so instead of
+  showing none. A workspace stack shows the retained revision it was last
+  deployed from, as a local stack does from its
+  [attempt history](local-attempt-history.md#deployed-source-revision).
 
 ### Automation for host stacks
 
@@ -293,9 +340,23 @@ and run in the background, with the outcome in Activity.
   secret-enabled labels, when the host is not connected, or when Dill refuses.
 - Variables, secret files and Git folder rules are the same as for a person
   deploying.
-- **Git sync** pulls the checkout, as it does for a local stack. Git auto-deploy
+- **Git sync** pulls the checkout, as it does for a local stack. An uncommitted
+  edit to a tracked file blocks the pull; an untracked file, such as data a
+  container keeps in the folder through a relative bind mount, does not. The
+  pull is refused, naming the file, if it would add a file that is already
+  there untracked or ignored, which Git itself would replace. The page's
+  **Uncommitted changes** state still counts untracked files. Git auto-deploy
   is paused for every stack and cannot be turned on for a host stack: use a
   sync trigger and a deploy trigger, or a schedule.
+
+- **This machine.** Once stacks on this machine deploy through Brine's own agent,
+  a trigger for this machine runs **Plan**, **Deploy** and **Stop** the same way,
+  with every refusal above, except that nothing here is ever a take-over (a stack
+  on this machine is Brine's own, as it is for the dill program). **Start**,
+  **restart** and **Git sync** still run as they did. The trigger's target does
+  not change when that happens, in either direction, so existing triggers and
+  schedules keep firing and go where this machine's stacks deploy. A stack with
+  the broker's or secret-enabled labels is still refused.
 
 Requests are kept in `<data-dir>/host-deploys/<stack>/`, which Brine's
 snapshots include and the restore drill reads. Unresolved requests stay
@@ -408,3 +469,45 @@ handed out still work until they expire.
 Brine's own [snapshots](control-plane-recovery.md) include it. If that key is
 lost, Brine won't start with `--agents-enabled` until you restore the folder, or
 remove it and pair every host again.
+
+`<data-dir>/host-deploys` holds the deploy records of host stacks and of local
+stacks deployed through Brine's own agent, and `<data-dir>/local-agent` holds
+that agent's Dill journal and identity key. Snapshots include both; see
+[recovering from a snapshot](control-plane-recovery.md#recovering-from-a-snapshot)
+before restoring them.
+
+## Before local stacks use Brine's own agent
+
+`brine --local-agent-inventory` lists, for the stacks on this machine, what the
+agent would refuse or handle differently from the dill program. It reads only
+and exits; run it beside a running Brine, for example with `docker exec`, with
+the same `--data-dir` and engine flags. Each line names a stack and a reason:
+
+- **refused, retired secret broker:** the stack is still registered with the
+  broker, so the agent refuses to plan or deploy it. Stop and teardown are not
+  blocked by that.
+- **refused, labelled containers:** a container of the stack carries
+  `dill.secret-enabled` or a `dill.broker*` label. The line names the container
+  and the label, never a value.
+- **differs, recipe reads outside its folder:** the agent evaluates a recipe
+  inside its own folder only, so a recipe that imports a file beside or above it
+  fails to validate, plan and deploy there although the dill program allows it.
+  Brine finds these by evaluating each recipe with Pkl inside its folder on
+  disk, as validation does, with its variables and a cache that is removed
+  afterwards. A recipe that is invalid for another reason is not listed. The
+  agent is also sent fewer files than the folder holds (a workspace stack's
+  top-level `.pkl` files; a Git stack's tracked files plus the editor's `.pkl`
+  files), so a recipe that reads another file in its own folder passes this
+  check and can still fail through the agent.
+
+It prints names and reasons only: no variable value, secret path or file
+content. It creates nothing in the data directory, takes none of Brine's locks,
+and never opens the agent's state folder or Dill's host package. The retired
+broker's state is opened read-only, so a journal that would need rolling back
+makes that check incomplete instead of being recovered. A stack whose metadata
+cannot be read is named and makes the run incomplete. The exit status
+tells a script where it stands: 0 means `nothing would change`, 2 means there
+are findings, and 1 means a check could not run (the engine does not answer,
+state is unreadable, `pkl` is missing). The report then says which check, and
+prints no all-clear. Incomplete wins over findings: a run that lists findings
+but also could not run a check exits 1.

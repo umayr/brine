@@ -5,11 +5,13 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"os"
 	"path/filepath"
 	"strconv"
 	"strings"
 	"time"
 
+	"github.com/umayr/brine/internal/hostdeploy"
 	"github.com/umayr/brine/internal/localattempts"
 	"github.com/umayr/brine/internal/store"
 	"github.com/umayr/brine/internal/web"
@@ -136,6 +138,39 @@ func (l activityLedger) List(stack string, registeredAt time.Time) ([]localattem
 		}
 	}
 	return out, nil
+}
+
+// enableDeploys keeps two deploy records of Brine's own agent for edge-docs in a
+// real deploy record store under dir: a webhook's up that succeeded and a down
+// that failed. Nothing deploys them; the store is only read. In unreadable mode
+// a damaged record makes the whole source unavailable.
+func (a *activityFixture) enableDeploys(h *web.Handler, dir string) error {
+	st := hostdeploy.NewStore(filepath.Join(dir, "host-deploys"))
+	now := time.Now().UTC()
+	for i, r := range []struct {
+		action, outcome, actor, reason string
+		ago                            time.Duration
+	}{
+		{hostdeploy.ActionUp, hostdeploy.OutcomeSucceeded, "webhook: nightly", "", 10 * time.Minute},
+		{hostdeploy.ActionDown, hostdeploy.OutcomeFailed, "admin", "the engine did not stop edge-docs-web-1 in time", 70 * time.Minute},
+	} {
+		sent := now.Add(-r.ago)
+		rec := &hostdeploy.Record{
+			Version: 1, RequestID: fmt.Sprintf("%032x", 0xd0+i), Stack: "edge-docs", Host: hostdeploy.LocalHost, Actor: r.actor,
+			Action: r.action, CreatedAt: sent.Add(-time.Minute), SentAt: &sent, Source: "workspace",
+			State: hostdeploy.StateRecorded, Outcome: r.outcome, Reason: r.reason,
+		}
+		if err := st.Save(rec); err != nil {
+			return err
+		}
+	}
+	if a.mode == "unreadable" {
+		if err := os.WriteFile(filepath.Join(dir, "host-deploys", "edge-docs", hexRun("f", 32)+".json"), []byte("{"), 0o600); err != nil {
+			return err
+		}
+	}
+	h.EnableHostDeploys(hostdeploy.New(nil, st, nil))
+	return nil
 }
 
 // scriptedHooks answers every accepted webhook request with a fixed result.

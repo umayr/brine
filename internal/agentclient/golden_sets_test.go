@@ -16,7 +16,7 @@ import (
 	"time"
 )
 
-const goldenDir = "../dill/testdata/dill-0.26.0"
+const goldenDir = "../dill/testdata/dill-0.27.0"
 
 // Placeholder identity used by the agent goldens.
 var goldenID = strings.Repeat("0", 31) + "1"

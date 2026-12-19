@@ -282,6 +282,9 @@ func dillDir(t *testing.T) string {
 	if dir := os.Getenv("BRINE_DEPLOY_TEST_DILL_DIR"); dir != "" {
 		return dir
 	}
+	if _, err := exec.LookPath("go"); err != nil {
+		t.Skip("go is not on the path, and it finds Dill's schema")
+	}
 	out, err := exec.Command("go", "list", "-m", "-f", "{{.Dir}}", "github.com/umayr/dill").Output()
 	if err != nil {
 		t.Fatal(err)

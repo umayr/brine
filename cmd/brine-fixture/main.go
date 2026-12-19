@@ -333,6 +333,9 @@ esac
 			log.Fatal(err)
 		}
 		defer stop()
+		if err := fixtureStacks.activity.enableDeploys(webHandler, dir); err != nil {
+			log.Fatal(err)
+		}
 	}
 	api.Mount(r, ag, fixtureStacks, rs, gr, "docker", timeouts, 30*time.Second)
 	web.Mount(r, webHandler, timeouts)

@@ -29,6 +29,16 @@ type State struct {
 // readable, or the result is ErrUnavailable: removing a flag cannot lift the
 // protection.
 func OpenState(data string, records *Records) (*State, error) {
+	return openState(data, records, secretbroker.Open)
+}
+
+// OpenStateReadOnly is OpenState for a tool that must not write beside a
+// running Brine: nothing is recovered, rolled back or created.
+func OpenStateReadOnly(data string, records *Records) (*State, error) {
+	return openState(data, records, secretbroker.OpenReadOnly)
+}
+
+func openState(data string, records *Records, open func(string) (*secretbroker.Store, error)) (*State, error) {
 	path := StatePath(data)
 	_, err := os.Lstat(filepath.Dir(path))
 	anchor, anchorErr := os.Lstat(filepath.Join(data, "broker-protected"))
@@ -38,7 +48,7 @@ func OpenState(data string, records *Records) (*State, error) {
 	if err != nil || anchorErr != nil || !anchor.Mode().IsRegular() || anchor.Mode().Perm()&0077 != 0 {
 		return nil, ErrUnavailable
 	}
-	store, err := secretbroker.Open(path)
+	store, err := open(path)
 	if err != nil {
 		return nil, ErrUnavailable
 	}

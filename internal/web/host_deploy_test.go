@@ -57,6 +57,9 @@ type deployHost struct {
 	verb     string
 	// refusal, when set, is the host's answer to Plan.
 	refusal *agentapi.Refusal
+	// unevaluable refuses a plan that carries a recipe, as the host does when it
+	// cannot evaluate the project; a plan without one, by labels, is answered.
+	unevaluable bool
 	// secrets answers SecretStatus.
 	secrets *agentapi.SecretStatusResponse
 }
@@ -81,6 +84,9 @@ func (d *deployHost) Plan(_ context.Context, in *agentapi.PlanRequest, _ ...grpc
 	d.planReqs = append(d.planReqs, in)
 	if d.refusal != nil {
 		return &agentapi.PlanResponse{Answer: &agentapi.PlanResponse_Refusal{Refusal: d.refusal}}, nil
+	}
+	if d.unevaluable && in.GetRequest().GetRecipe() != nil {
+		return &agentapi.PlanResponse{Answer: &agentapi.PlanResponse_Refusal{Refusal: &agentapi.Refusal{Reason: "evaluation_failed"}}}, nil
 	}
 	verb := d.verb
 	if verb == "" {

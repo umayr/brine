@@ -84,7 +84,12 @@ func (e *Refused) Error() string {
 	return "the host refused the request: " + e.Refusal.GetReason()
 }
 
-// Directory reaches paired hosts.
+// LocalHost is the host ID of Brine's own agent, which deploys the stacks that
+// run on this machine. Paired hosts have hexadecimal IDs, so it never names
+// one, and it stays fixed: records and secret bindings are keyed by it.
+const LocalHost = "local"
+
+// Directory reaches paired hosts, and Brine's own agent as LocalHost.
 type Directory interface {
 	Client(id string) (agentapi.HostServiceClient, error)
 }
@@ -124,6 +129,10 @@ type Source struct {
 	Revision string
 	// Archive returns the tar of the project. It is called once.
 	Archive func() (io.ReadCloser, error)
+	// Verify, when set, is asked after the archive is read whether Revision
+	// still names those files. If it does not, the record keeps no revision:
+	// a deployed revision is never guessed.
+	Verify func() bool
 }
 
 // PlanInput is what a review is made from.
@@ -287,6 +296,11 @@ func (s *Service) Plan(ctx context.Context, in PlanInput) (*Record, error) {
 		if takeOver, err = s.takeOver(ctx, client, in, plan); err != nil {
 			return nil, err
 		}
+	} else if in.Host == LocalHost {
+		// A local stack is Brine's own: the dill program stops and takes it down
+		// without asking who deployed it, and the review still lists exactly the
+		// containers it acts on.
+		foreign = false
 	} else if deployed, err := s.Store.Deployed(in.Stack, in.Host); err != nil {
 		return nil, err
 	} else {
@@ -319,6 +333,9 @@ func (s *Service) Plan(ctx context.Context, in PlanInput) (*Record, error) {
 	}
 	if upload != nil {
 		rec.SnapshotID, rec.ArchiveDigest = upload.GetSnapshotId(), upload.GetDigest()
+		if rec.Revision != "" && in.Source.Verify != nil && !in.Source.Verify() {
+			rec.Revision = ""
+		}
 	} else {
 		rec.Source, rec.Revision = "", ""
 	}
@@ -456,13 +473,20 @@ func uploadError(stream agentapi.HostService_UploadProjectClient, sendErr error)
 // takeOver decides whether the host has this stack from outside Brine. A stack
 // is taken over only after an explicit review, and never when its containers
 // carry Dill's secret broker or secret-enabled labels.
+//
+// A local stack is Brine's own, as it was for the dill program, which never
+// asked who deployed it: it is never a take-over, but its containers are still
+// checked for those labels on every deploy.
 func (s *Service) takeOver(ctx context.Context, c agentapi.HostServiceClient, in PlanInput, plan *agentapi.DeployPlan) (bool, error) {
-	deployed, err := s.Store.Deployed(in.Stack, in.Host)
-	if err != nil {
-		return false, err
-	}
-	if deployed {
-		return false, nil
+	local := in.Host == LocalHost
+	if !local {
+		deployed, err := s.Store.Deployed(in.Stack, in.Host)
+		if err != nil {
+			return false, err
+		}
+		if deployed {
+			return false, nil
+		}
 	}
 	existing := false
 	for _, ch := range plan.GetChanges() {
@@ -487,7 +511,7 @@ func (s *Service) takeOver(ctx context.Context, c agentapi.HostServiceClient, in
 			}
 		}
 	}
-	return existing, nil
+	return existing && !local, nil
 }
 
 // Request rebuilds the request a record was reviewed with, adding the current
@@ -625,6 +649,8 @@ func (s *Service) Apply(ctx context.Context, in ApplyInput) (*Run, error) {
 	// From here the request may reach the host whatever happens to this call.
 	rec.State = StateSending
 	rec.Actor = in.Actor
+	sent := time.Now().UTC()
+	rec.SentAt = &sent
 	if err := s.Store.Save(rec); err != nil {
 		return nil, err
 	}

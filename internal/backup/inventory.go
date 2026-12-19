@@ -143,6 +143,9 @@ func loadData(inventory Inventory, data string) error {
 		}
 		slices.Sort(inventory["host deploy requests"])
 	}
+	if agent := localAgentInventory(data); agent != nil {
+		inventory["Brine's own agent"] = agent
+	}
 	broker, err := legacybroker.OpenState(data, nil)
 	if err != nil {
 		return err
@@ -152,6 +155,27 @@ func loadData(inventory Inventory, data string) error {
 		broker.Close()
 	}
 	return nil
+}
+
+// localAgentInventory says whether Brine's own agent's state folder and identity
+// key are in the backup, or nil when Brine never started the agent. The state
+// holds Dill's journal, which a restore rolls back, and the key must live on one
+// machine only.
+func localAgentInventory(data string) []string {
+	dir := filepath.Join(data, "local-agent")
+	if !exists(dir) {
+		return nil
+	}
+	line := func(name, path string) string {
+		if exists(path) {
+			return name + " present"
+		}
+		return name + " missing"
+	}
+	return []string{
+		line("state folder", filepath.Join(dir, "state")),
+		line("identity key", filepath.Join(dir, "state", "identity.key")),
+	}
 }
 
 func loadRegistry(inventory Inventory, root string) error {
