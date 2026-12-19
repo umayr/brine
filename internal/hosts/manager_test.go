@@ -660,16 +660,17 @@ func TestDamagedFilesAreKept(t *testing.T) {
 // These exact commands were run on Docker 29 and rootful Podman 6.2.
 func TestJoinCommands(t *testing.T) {
 	for engine, want := range map[agentapi.EngineKind]string{
-		agentapi.EngineKind_ENGINE_KIND_DOCKER: "BRINE_JOIN=CODE docker run -d --name brine-agent --restart unless-stopped --no-healthcheck -e BRINE_JOIN -v /var/run/docker.sock:/var/run/docker.sock -v /var/lib/brine-agent:/var/lib/brine-agent --entrypoint brine IMAGE agent",
-		agentapi.EngineKind_ENGINE_KIND_PODMAN: "mkdir -p /var/lib/brine-agent && BRINE_JOIN=CODE podman run --security-opt label=disable -d --name brine-agent --restart unless-stopped --no-healthcheck -e BRINE_JOIN -v /run/podman:/run/podman -v /var/lib/brine-agent:/var/lib/brine-agent --entrypoint brine IMAGE agent --engine podman",
+		agentapi.EngineKind_ENGINE_KIND_DOCKER: "BRINE_JOIN=CODE docker run -d --name brine-agent --restart unless-stopped --stop-timeout 200 --no-healthcheck -e BRINE_JOIN -v /var/run/docker.sock:/var/run/docker.sock -v /var/lib/brine-agent:/var/lib/brine-agent --entrypoint brine IMAGE agent",
+		agentapi.EngineKind_ENGINE_KIND_PODMAN: "mkdir -p /var/lib/brine-agent && BRINE_JOIN=CODE podman run --security-opt label=disable -d --name brine-agent --restart unless-stopped --stop-timeout 200 --no-healthcheck -e BRINE_JOIN -v /run/podman:/run/podman -v /var/lib/brine-agent:/var/lib/brine-agent --entrypoint brine IMAGE agent --engine podman",
 	} {
 		if got, err := joinCommand(engine, "IMAGE", "CODE", false); err != nil || got != want {
 			t.Errorf("%s: %v\n got %s\nwant %s", engine, err, got, want)
 		}
-		// Editing a host first removes its running agent; the folder keeps its key.
+		// Editing a host first stops its running agent, letting deploys finish, then
+		// removes it; the folder keeps its key.
 		remove := map[agentapi.EngineKind]string{
-			agentapi.EngineKind_ENGINE_KIND_DOCKER: "docker rm -f brine-agent && ",
-			agentapi.EngineKind_ENGINE_KIND_PODMAN: "podman rm -f --ignore brine-agent && ",
+			agentapi.EngineKind_ENGINE_KIND_DOCKER: "docker stop -t 200 brine-agent && docker rm brine-agent && ",
+			agentapi.EngineKind_ENGINE_KIND_PODMAN: "podman stop -t 200 --ignore brine-agent && podman rm -f --ignore brine-agent && ",
 		}[engine]
 		if got, err := joinCommand(engine, "IMAGE", "CODE", true); err != nil || got != remove+want {
 			t.Errorf("%s replace: %v\n got %s\nwant %s", engine, err, got, remove+want)
