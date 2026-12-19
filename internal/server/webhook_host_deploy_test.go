@@ -57,6 +57,8 @@ type syntheticHost struct {
 	// gate, when set, holds Apply's answer until it is closed.
 	gate chan struct{}
 	mu   sync.Mutex
+	// engine, when set, is the engine the host last reported.
+	engine agentapi.EngineKind
 }
 
 func (h *syntheticHost) appliesNow() int { h.mu.Lock(); defer h.mu.Unlock(); return h.applies }
@@ -102,7 +104,11 @@ func (d syntheticDir) List() []hosts.Host {
 }
 func (d syntheticDir) Get(id string) (hosts.Host, bool) {
 	if id == "h1" {
-		return hosts.Host{ID: "h1", Name: "edge", Connected: true}, true
+		h := hosts.Host{ID: "h1", Name: "edge", Connected: true}
+		if d.host.engine != agentapi.EngineKind_ENGINE_KIND_UNSPECIFIED {
+			h.Description = &agentapi.DescribeResponse{Engine: &agentapi.EngineInfo{Kind: d.host.engine, Id: "podman:one"}}
+		}
+		return h, true
 	}
 	return hosts.Host{}, false
 }
@@ -336,6 +342,20 @@ func TestHostTriggerNeverTakesOverAStack(t *testing.T) {
 	}
 	if recs := records(t, s); len(recs) != 0 {
 		t.Fatalf("a review was kept: %+v", recs)
+	}
+}
+
+// A trigger, like the review page, sends nothing for a stack whose
+// config.engine names another engine than its host's.
+func TestHostTriggerRefusesAnEngineMismatch(t *testing.T) {
+	s, d, host, tr := hostAutomationRig(t)
+	host.engine = agentapi.EngineKind_ENGINE_KIND_PODMAN
+	if _, err := s.store.Update("example", "amends \"x\"\nconfig {\n  engine = \"docker\"\n}\n"); err != nil {
+		t.Fatal(err)
+	}
+	got := run(d, tr, "one")
+	if got.Status != "rejected" || got.Reason != "engine_mismatch" || host.plans != 0 || host.applies != 0 {
+		t.Fatalf("mismatch: %+v plans=%d applies=%d", got, host.plans, host.applies)
 	}
 }
 

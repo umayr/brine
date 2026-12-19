@@ -120,6 +120,7 @@ func (h *Handler) hostSecretStatus(ctx context.Context, host, stack string, decl
 	if err != nil {
 		return
 	}
+	// A file the host did not answer for keeps no status, shown as unknown.
 	for i := range declared {
 		declared[i].Status = states[declared[i].Name]
 	}

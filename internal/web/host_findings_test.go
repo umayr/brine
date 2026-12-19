@@ -51,6 +51,11 @@ func TestHostStackOverviewShowsTheHostsEngine(t *testing.T) {
 		t.Fatalf("plan button is not disabled: %s", plan[:strings.Index(plan, ">")])
 	}
 
+	// The page's Plan is refused by the server too, before anything is sent.
+	if w := r.post("/web/stacks/dock/host/plan", url.Values{}); !strings.Contains(w.Body.String(), "Engine mismatch") || !strings.Contains(w.Body.String(), "Nothing was sent.") {
+		t.Fatalf("plan of a mismatch: %s", w.Body.String())
+	}
+
 	// A host that has not reported its engine is unknown, never a mismatch.
 	r.dir.listed[0].Description = nil
 	body = r.do("GET", "/stacks/dock", r.session, nil).Body.String()
@@ -70,7 +75,7 @@ func TestHostRefusalNamesTheSecretFiles(t *testing.T) {
 		{Grant: &agentapi.SecretGrant{Name: "db-password", Mode: 0o400}, Status: "missing"},
 	}}
 	body := r.post("/web/stacks/web/host/plan", url.Values{}).Body.String()
-	if !strings.Contains(body, "Reason: secret_file_unavailable. Secret files the host cannot use: api-token (owner mismatch), db-password (missing)") {
+	if !strings.Contains(body, "Reason: secret_file_unavailable. Secret files the host cannot use: api-token (owner_mismatch), db-password (missing)") {
 		t.Fatalf("refusal: %s", body)
 	}
 }
