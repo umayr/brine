@@ -49,7 +49,7 @@ func TestInfoIdentifiesTheEngine(t *testing.T) {
 				}
 			}
 			first := info()
-			if first.EngineID != want || first.API != host.APIVersion || first.Engine != kind || !first.SecretFiles || !slices.Equal(first.Actions, []host.Action{host.Up, host.Stop, host.Down, host.Remove, host.Teardown}) {
+			if first.EngineID != want || first.API != host.APIVersion || first.Engine != kind || !first.SecretFiles || !slices.Equal(first.Actions, []host.Action{host.Up, host.Stop, host.Down, host.Remove, host.Teardown, host.Start, host.Restart}) {
 				t.Fatal(first)
 			}
 			// A renamed host is the same engine.

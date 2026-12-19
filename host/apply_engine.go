@@ -261,6 +261,8 @@ func (a *applyRun) step(ctx context.Context, inner orchestrator.Engine, id, what
 		switch {
 		case err == nil && what == "remove" && it != nil:
 			a.removed(it, id, mine)
+		case err == nil && what == "start" && it != nil:
+			it.started = true
 		case err == nil:
 		case !answered(err) || lookErr != nil || mine && what == "remove":
 			// No answer, an answer that cannot be checked, or the cleanup of a

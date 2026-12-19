@@ -8,6 +8,7 @@ import (
 	"github.com/umayr/dill/core"
 	"github.com/umayr/dill/internal/coordination"
 	"github.com/umayr/dill/internal/dag"
+	"github.com/umayr/dill/internal/orchestrator"
 )
 
 // item is one resource of the result.
@@ -309,7 +310,8 @@ func (a *applyRun) conclude(ctx context.Context, err error, started bool, saveEr
 		case transport(err):
 			// The engine stopped answering and did not come back in time.
 			outcome, reason = OutcomeUnknown, ReasonEngineUnavailable
-		case errors.Is(err, context.DeadlineExceeded):
+		case errors.Is(err, context.DeadlineExceeded), errors.Is(err, orchestrator.ErrConditionFailed):
+			// The wait ran out, or the engine itself calls the container unhealthy.
 			reason = ReasonUnhealthy
 		}
 	})

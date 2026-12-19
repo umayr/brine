@@ -154,15 +154,19 @@
 // [Remove] and [Teardown] are the same kind of request as [Stop] and [Down], and
 // everything below holds for them too, except where it says otherwise. Remove
 // finds a whole stack by its labels without a recipe, as Stop and Down do;
-// Teardown needs one, for the images. Remove takes away the containers that are not running, as dill
-// rm does: a running one is left, kept in the result, and keeps the containers
-// it depends on. It also removes the containers jobs left that are not running,
-// for a whole stack. Teardown does what Down does and also removes the images
-// of the recipe's services, each only if its tag still names the image that was
-// reviewed, and [Request.ForceImageRemoval] lets it remove one that other
-// containers use. It keeps the network, as Down does, and the stack's volumes,
-// which are listed as kept. It takes the whole stack, and runs no down hooks,
-// as dill teardown does not.
+// Teardown needs one, for the images. Remove takes away the containers that are
+// not running, as dill rm does: a running one is left, kept in the result, and
+// keeps the containers it depends on. It also removes the containers jobs left
+// that are not running, for a whole stack. Teardown does what Down does and
+// also removes the images of the recipe's services, each only if its tag still
+// names the image that was reviewed, and [Request.ForceImageRemoval] lets it
+// remove one that other containers use. It keeps the network, as Down does, and
+// the stack's volumes, which are listed as kept. It takes the whole stack, and
+// runs no down hooks, as dill teardown does not.
+//
+// Found by labels, with no recipe, Remove cannot keep what a running container
+// depends on: no dependency edges are known, so a stopped dependency of a
+// running service is removed. Nothing that runs is affected.
 //
 // [Stop] and [Down] stop, and for Down remove, the containers of a stack. Plan
 // lists each by the ID it read, and Apply acts on those IDs only: a container
@@ -184,6 +188,26 @@
 // [ReasonUnsupported], naming the service: this version runs none. Stop and
 // down take the stack's lock and the qualified journal's, but not the secrets
 // lock, which they have no use for.
+//
+// # Start and restart
+//
+// [Start] and [Restart] start, or stop and start, containers that exist; they
+// create none, and a service without a container is refused: use up. They need
+// a recipe, and act on the services named and what they depend on, or on only
+// those named with [Request.NoDeps]. As the dill command does, they refuse a
+// network owner and its consumers, and a container that carries a broker's
+// secrets or needs privileges. A restart stops the containers it is about by
+// their reviewed IDs, dependents first, and then starts all of them,
+// dependencies first, waiting for health for [Request.Timeout]. If a stop
+// fails, nothing is started. A health check a dependency needs but a container
+// lacks is refused before anything is stopped. Unlike up, an unhealthy start
+// removes nothing: the containers stay as they are, and the outcome is failed
+// with [ReasonUnhealthy].
+//
+// They take the stack's lock, the qualified journal's and the secrets lock, and
+// check that the recipe's secret files are there, as the dill command does, but
+// create no container and so mount none. Where the dill command gives one
+// answer for a container that is missing or not its own, the host says which.
 //
 // # Panics
 //

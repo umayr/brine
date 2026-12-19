@@ -714,3 +714,169 @@ func TestHostApplyJobStartCut(t *testing.T) {
 		t.Fatal("job", job)
 	}
 }
+
+// pair is a stopped web that depends on db, on a host the proxy can fault.
+func stoppedPair(t *testing.T, f *applyFixture) (web, db string) {
+	t.Helper()
+	f.recipe(map[string]string{
+		"db":  sleeper(""),
+		"web": sleeper(`dependsOn { new Dependency { service = "db"; condition = "started" } }`),
+	})
+	up := f.up(t)
+	stop := f.removal(host.Stop, true)
+	if res, err := f.apply(stop, f.plan(stop)); err != nil || res.Outcome != host.OutcomeSucceeded {
+		t.Fatal("stop:", err, res)
+	}
+	return serviceResult(up, "web").ContainerID, serviceResult(up, "db").ContainerID
+}
+
+// A stop of a restart that has no answer ends it: nothing is started, and the
+// result says which container is not known.
+func TestHostApplyRestartStopCut(t *testing.T) {
+	f, proxy := proxied(t)
+	f.recipe(map[string]string{
+		"db":  sleeper(""),
+		"web": sleeper(`dependsOn { new Dependency { service = "db"; condition = "started" } }`),
+	})
+	up := f.up(t)
+	db := serviceResult(up, "db").ContainerID
+	dbStart := startedAt(t, f.env, db)
+	restart := f.removal(host.Restart, true)
+	p := f.plan(restart)
+	// Every stop is cut: Podman's client repeats a call that was cut once.
+	cut := proxy.add(call(http.MethodPost, pathStop), true, 0)
+	cut.armed.Store(true)
+	res, err := f.apply(restart, p)
+	if res.Outcome != host.OutcomeUnknown || reasonOf(t, err) != host.ReasonEngineUnavailable {
+		t.Fatal(err, res)
+	}
+	// Dependents are stopped first: web's stop was the one cut, and db was not
+	// touched, nor started again.
+	if got := serviceResult(res, "web"); got == nil || got.State != host.ResourceUnknown {
+		t.Fatal("web", got)
+	}
+	if got := serviceResult(res, "db"); got == nil || got.State != host.ResourceNotAttempted {
+		t.Fatal("db", got)
+	}
+	if startedAt(t, f.env, db) != dbStart {
+		t.Fatal("db was restarted")
+	}
+}
+
+// A cancel during a start lets the start in flight finish and begins no other.
+func TestHostApplyStartCancelled(t *testing.T) {
+	f, proxy := proxied(t)
+	web, db := stoppedPair(t, f)
+	start := f.removal(host.Start, true)
+	p := f.plan(start)
+	held := proxy.add(call(http.MethodPost, `/containers/[^/]+/start$`), false, 1)
+	held.armed.Store(true)
+	ctx, cancel := context.WithCancel(f.ctx)
+	defer cancel()
+	go func() {
+		<-held.hit
+		cancel()
+		close(held.release)
+	}()
+	res, err := f.h.Apply(ctx, host.ApplyRequest{RequestID: f.id(), Request: start, Digest: p.Digest}, nil)
+	if res.Outcome != host.OutcomeCancelled || reasonOf(t, err) != host.ReasonCancelled {
+		t.Fatal(err, res)
+	}
+	if state := containerState(t, f.env, db); state != "running" {
+		t.Fatal("the start in flight did not finish:", state)
+	}
+	if state := containerState(t, f.env, web); state == "running" {
+		t.Fatal("a start began after the cancel")
+	}
+}
+
+// A start the engine does not answer may have happened: unknown, and the run
+// stops there.
+func TestHostApplyStartNoAnswer(t *testing.T) {
+	f, proxy := proxied(t)
+	web, _ := stoppedPair(t, f)
+	start := f.removal(host.Start, true)
+	p := f.plan(start)
+	cut := proxy.add(call(http.MethodPost, `/containers/[^/]+/start$`), true, 0)
+	cut.armed.Store(true)
+	res, err := f.apply(start, p)
+	if res.Outcome != host.OutcomeUnknown || reasonOf(t, err) != host.ReasonEngineUnavailable {
+		t.Fatal(err, res)
+	}
+	if got := serviceResult(res, "db"); got == nil || got.State != host.ResourceUnknown {
+		t.Fatal("db", got)
+	}
+	if state := containerState(t, f.env, web); state == "running" {
+		t.Fatal("web was started after a start with no answer")
+	}
+}
+
+// A start that never becomes healthy fails as unhealthy and removes nothing.
+func TestHostApplyStartUnhealthy(t *testing.T) {
+	f := newApplyFixture(t)
+	if f.env == "podman" {
+		t.Skip("Podman marks the first run of this check unhealthy; the check needs another way to pass once there")
+	}
+	// The first run makes the marker the check looks for, a later one removes it.
+	command := `command = List("sh", "-c", "if [ -e /seen ]; then rm -f /ok; else touch /seen /ok; fi; trap 'exit 0' TERM; while true; do sleep 1; done")`
+	f.recipe(map[string]string{"web": `image = "` + applyImage + `"; pullPolicy = "missing"; ` + command + `; environment { ["K"] = read("env:VALUE") }; healthcheck { test = new ExecTest { argv { "test"; "-f"; "/ok" } }; interval = 1.s; retries = 2 }`})
+	web := serviceResult(f.up(t), "web").ContainerID
+	stop := f.removal(host.Stop, true)
+	if res, err := f.apply(stop, f.plan(stop)); err != nil || res.Outcome != host.OutcomeSucceeded {
+		t.Fatal("stop:", err, res)
+	}
+	start := f.removal(host.Start, true)
+	start.Timeout = 6 * time.Second
+	res, err := f.apply(start, f.plan(start))
+	if res.Outcome != host.OutcomeFailed || reasonOf(t, err) != host.ReasonUnhealthy {
+		t.Fatal(err, failureDetail(err), res)
+	}
+	if state := containerState(t, f.env, web); state != "running" {
+		t.Fatal("the container was removed or stopped:", state)
+	}
+}
+
+// A stack whose service is granted a secret file starts and restarts: the files
+// are attached to the request as for up.
+func TestHostApplyStartWithSecrets(t *testing.T) {
+	// The engine's VM shares the home directory, not the system temp one.
+	home, err := os.UserHomeDir()
+	if err != nil {
+		t.Fatal(err)
+	}
+	dir, err := os.MkdirTemp(home, ".dill-it-")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { os.RemoveAll(dir) })
+	f := newApplyFixtureOn(t, func(_ string, o *host.Options) { o.SecretsDir = filepath.Join(dir, "secrets") })
+	grant := host.SecretGrant{Name: "api", UID: int64(os.Getuid()), GID: int64(os.Getgid()), Mode: 0o400}
+	service := sleeper(fmt.Sprintf(`secrets { new { name = "api"; target = "/run/secrets/api"; uid = %d; gid = %d } }`, grant.UID, grant.GID))
+	f.recipeWith(fmt.Sprintf(`name = %q; secrets { new { name = "api" } }`, f.stack), map[string]string{"web": service})
+	if err := f.h.WriteSecret(f.ctx, f.stack, grant, []byte("one")); err != nil {
+		t.Fatal(err)
+	}
+	r := f.request()
+	r.Recipe.Variables = map[string]string{"VALUE": "x"}
+	p, err := f.h.Plan(f.ctx, r)
+	if err != nil {
+		if reasonOf(t, err) == host.ReasonSecretFilesUnsupported {
+			t.Skip("the engine cannot mount secret files")
+		}
+		t.Fatal(err, failureDetail(err))
+	}
+	if res, err := f.apply(r, p); err != nil || res.Outcome != host.OutcomeSucceeded {
+		t.Fatal("up:", err, failureDetail(err), res)
+	}
+	stop := f.removal(host.Stop, true)
+	if res, err := f.apply(stop, f.plan(stop)); err != nil || res.Outcome != host.OutcomeSucceeded {
+		t.Fatal("stop:", err, res)
+	}
+	for _, action := range []host.Action{host.Start, host.Restart} {
+		req := f.removal(action, true)
+		res, err := f.apply(req, f.plan(req))
+		if err != nil || res.Outcome != host.OutcomeSucceeded {
+			t.Fatal(action, err, failureDetail(err), res)
+		}
+	}
+}

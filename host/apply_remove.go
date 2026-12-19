@@ -227,7 +227,7 @@ func (a *applyRun) dropImages(ctx context.Context) error {
 		a.with(func() {
 			switch {
 			case changed:
-				err = fmt.Errorf("the tag of %s points to another image since the review; retained", image.Name)
+				err = fmt.Errorf("the tag of %s no longer names the reviewed image; retained", image.Name)
 				a.fail(it, ReasonOwnershipConflict, err)
 			case err == nil:
 				a.done(it)
@@ -323,7 +323,11 @@ func (a *applyRun) take(ctx context.Context, name, id string, stopFirst, remove 
 			return err
 		}
 	}
-	a.with(func() { a.done(it) })
+	// A restart is not done when the container is stopped: it is when the
+	// container is up again, which Run reports.
+	if a.req.Request.Action != Restart {
+		a.with(func() { a.done(it) })
+	}
 	return nil
 }
 
