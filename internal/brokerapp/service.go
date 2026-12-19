@@ -36,6 +36,9 @@ type Service struct {
 	registry *secrets.Registry
 	policy   Policy
 	revision string
+	// Migrated says whether a registration has been migrated off the broker.
+	// Set at startup before the service is shared; a migrated stack stops being protected.
+	Migrated func(registration string) bool
 }
 
 func statePath(data string) string { return filepath.Join(data, "broker-state", "references.db") }
@@ -242,7 +245,7 @@ func (s *Service) Scopes(stack string) []secretbroker.Scope {
 		return out
 	}
 	for _, r := range s.policy.Registrations {
-		if r.Scope.StackName == stack {
+		if r.Scope.StackName == stack && !s.migrated(r.Scope.RegistrationID) {
 			out = append(out, r.Scope)
 		}
 	}
@@ -258,7 +261,26 @@ func (s *Service) Protected(stack string) (bool, error) {
 	if s == nil {
 		return false, nil
 	}
-	return s.State.StackProtected(stack)
+	protected, err := s.State.StackProtected(stack)
+	if err != nil || !protected || s.Migrated == nil {
+		return protected, err
+	}
+	// Protection ends only when every registration of the stack is recorded as
+	// migrated. Any doubt keeps it.
+	scopes, err := s.State.ScopesForStack(stack)
+	if err != nil || len(scopes) == 0 {
+		return true, err
+	}
+	for _, scope := range scopes {
+		if !s.Migrated(scope.RegistrationID) {
+			return true, nil
+		}
+	}
+	return false, nil
+}
+
+func (s *Service) migrated(registration string) bool {
+	return s.Migrated != nil && s.Migrated(registration)
 }
 func (s *Service) RequireUnprotected(stack string) error {
 	protected, err := s.Protected(stack)

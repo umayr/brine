@@ -331,6 +331,12 @@
     {{end}}
     </div>
   </section>
+  {{if .BrokerMigration}}
+  <section class="ui-panel variables-panel" id="broker-migration" aria-labelledby="stack-broker-migration-title" hx-get="/web/stacks/{{.Stack.Name}}/broker-migration" hx-trigger="intersect once" hx-swap="innerHTML" hx-history="false" hx-request='{"timeout":60000}'>
+    <div class="variables-panel-header"><div><h2 id="stack-broker-migration-title" class="stack-panel-title">Retired secret broker</h2><p class="stack-help">This stack still uses the retired secret broker. Review the migration to managed secrets.</p></div></div>
+    <div class="variables-empty" role="status">Loading review…</div>
+  </section>
+  {{end}}
   {{if .ManagedSecrets}}
   <section class="ui-panel variables-panel" aria-labelledby="stack-secrets-title">
     <div class="variables-panel-header"><div><h2 id="stack-secrets-title" class="stack-panel-title">Secrets</h2><p class="stack-help">Bindings only. Values are never entered or shown here.</p></div><a href="/settings/secrets" class="ui-button ui-button-ghost ui-button-sm">Provider connections</a></div>

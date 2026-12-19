@@ -460,8 +460,8 @@ func (r *Runner) checkSource(path string) error {
 
 // runLabelCleanup forces Dill's label-only fallback with a nonexistent config
 // inside its private runtime home, never the workspace or process cwd.
-func (r *Runner) runLabelCleanup(ctx context.Context, w io.Writer, path, action string) error {
-	argv, err := r.lifecycleArgs(path, action)
+func (r *Runner) runLabelCleanup(ctx context.Context, w io.Writer, path string, action ...string) error {
+	argv, err := r.lifecycleArgs(path, action...)
 	if err != nil {
 		return err
 	}
@@ -547,6 +547,13 @@ func (r *Runner) Down(ctx context.Context, pklPath string, w io.Writer) (resultE
 	defer func() { finish(resultErr) }()
 	defer r.lockPath(pklPath)()
 	return r.runLabelCleanup(ctx, w, pklPath, "down")
+}
+
+// DownPreview writes what Down would remove for this stack and changes nothing.
+// Like Down it works from labels alone, with no source or secret files.
+func (r *Runner) DownPreview(ctx context.Context, pklPath string, w io.Writer) error {
+	defer r.lockPath(pklPath)()
+	return r.runLabelCleanup(ctx, w, pklPath, "down", "--dry-run")
 }
 
 // Stop stops running containers without removing them. Optional services

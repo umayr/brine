@@ -1,5 +1,7 @@
 # Central broker integration
 
+The broker is being retired. Move its stacks to managed secrets as described in [migrating off the broker](broker-migration.md).
+
 Brine bundles Dill v0.26.0 and Pkl 0.31.1. Broker execution requires explicit operator provisioning. See [operator policy](broker-operator-policy.md) and [runtime qualification](broker-runtime-qualification.md) for setup and scoped evidence.
 
 ## Operator workflow

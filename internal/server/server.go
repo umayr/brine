@@ -19,6 +19,7 @@ import (
 	"github.com/umayr/brine/internal/config"
 	"github.com/umayr/brine/internal/git"
 	"github.com/umayr/brine/internal/httpx"
+	"github.com/umayr/brine/internal/legacybroker"
 	"github.com/umayr/brine/internal/localattempts"
 	"github.com/umayr/brine/internal/remoteui"
 	"github.com/umayr/brine/internal/secretfiles"
@@ -163,7 +164,10 @@ func (s *Server) Run(ctx context.Context) (runErr error) {
 	}
 	if broker != nil {
 		defer broker.Close()
+		migrations := legacybroker.Open(s.cfg.DataDir)
+		broker.Migrated = migrations.Migrated
 		s.web.EnableBroker(broker)
+		s.web.EnableBrokerMigration(migrations)
 		if local, ok := s.agent.(*agent.LocalAgent); ok {
 			local.AddSecretRecordLookup(broker.Protected)
 		}

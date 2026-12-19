@@ -72,6 +72,7 @@ type stackDetailData struct {
 	Variables            stackVariablesData
 	Secrets              brokerBindingsData
 	ManagedSecrets       bool
+	BrokerMigration      bool
 	GitRevision          string
 	GitState             string
 	GitStateDetail       string
