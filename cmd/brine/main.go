@@ -313,6 +313,11 @@ func run() error {
 	if secretState != nil {
 		runner.BeforeLegacyValidate = legacySecretRecordGate(st, secretState)
 	}
+	if localStacksUseAgent {
+		if runner.InProcess, err = localValidateOptions(cfg.DataDir); err != nil {
+			log.Printf("Brine's own agent: the dill program keeps validating local stacks: %v", err)
+		}
+	}
 
 	// Initialise git runner.
 	gr := git.New()
