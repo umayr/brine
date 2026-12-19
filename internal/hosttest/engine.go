@@ -41,6 +41,7 @@ type Engine struct {
 	credPulls  []engine.RegistryPullCredentials
 	removed    []string
 	breakPulls bool
+	failPulls  bool
 
 	// DaemonID is the engine's identity.
 	DaemonID string
@@ -341,6 +342,10 @@ func (e *Engine) Removed() []string {
 // connection that drops does.
 func (e *Engine) BreakPulls(on bool) { e.mu.Lock(); e.breakPulls = on; e.mu.Unlock() }
 
+// FailPulls makes pulls fail as Docker and Podman report a refused pull: a normal
+// answer with an error record in the progress.
+func (e *Engine) FailPulls(on bool) { e.mu.Lock(); e.failPulls = on; e.mu.Unlock() }
+
 func (e *Engine) ListImages(ctx context.Context) ([]engine.ImageInfo, error) {
 	e.mu.Lock()
 	e.calls++
@@ -368,6 +373,9 @@ func (e *Engine) PullImage(_ context.Context, ref string) (io.ReadCloser, error)
 		return nil, errDown
 	}
 	e.pulls = append(e.pulls, ref)
+	if e.failPulls {
+		return io.NopCloser(strings.NewReader("{\"status\":\"Trying to pull\"}\n{\"errorDetail\":{\"message\":\"synthetic-registry-text\"},\"error\":\"synthetic-registry-text\"}\n")), nil
+	}
 	if e.breakPulls {
 		reader, writer := io.Pipe()
 		go func() {

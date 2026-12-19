@@ -352,3 +352,30 @@ func TestHostImagePullWithCredentialsIsNeverRetried(t *testing.T) {
 		t.Errorf("the broken pull was retried: %d", n)
 	}
 }
+
+// An error the engine reports in its progress is a known failure, with or
+// without credentials, and shows no registry text. A broken stream stays unknown.
+func TestHostImagePullEngineReportedErrorIsKnown(t *testing.T) {
+	rig := newGroupsRig(t)
+	eng := hosttest.NewEngine("e")
+	id, _ := rig.pair("alpha", agentapi.Access_ACCESS_DEPLOY, eng)
+	eng.FailPulls(true)
+	for name, form := range map[string]url.Values{
+		"plain":       {"ref": {registryRef}},
+		"credentials": credentialForm(nil),
+	} {
+		w := rig.post(pull(id), form)
+		body := w.Body.String()
+		if !strings.Contains(body, "ui-notice-error") || !strings.Contains(body, "alpha reported an image pull error") || strings.Contains(body, "could not be confirmed") {
+			t.Errorf("%s: not a known failure: %s", name, body)
+		}
+		if strings.Contains(body, "synthetic-registry-text") || strings.Contains(body, "s3cret-pull-token") {
+			t.Errorf("%s: the page repeats registry text or the password: %s", name, body)
+		}
+	}
+	eng.FailPulls(false)
+	eng.BreakPulls(true)
+	if w := rig.post(pull(id), credentialForm(nil)); !strings.Contains(w.Body.String(), "ui-notice-warning") || !strings.Contains(w.Body.String(), "could not be confirmed") {
+		t.Errorf("a broken stream is no longer unknown: %s", w.Body)
+	}
+}

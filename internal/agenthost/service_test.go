@@ -435,10 +435,17 @@ func TestPull(t *testing.T) {
 	fake.Set(func(f *enginefake.Engine) {
 		f.Pull = `{"status":"Pulling"}` + "\n" + `{"errorDetail":{"message":"` + planted + `"},"error":"` + planted + `"}`
 	})
-	progress, err = pull(&agentapi.PullImageRequest{Reference: "nginx"})
-	wantReason(t, err, agentapi.ReasonInternal)
-	if strings.Contains(progress, planted) {
-		t.Fatal("registry text forwarded")
+	// An error the engine reports in its progress is sent as a fixed error
+	// record, with a plain pull and with credentials, and the call still fails.
+	for name, request := range map[string]*agentapi.PullImageRequest{
+		"plain":       {Reference: "nginx"},
+		"credentials": {Reference: "registry.example.com/app:1", Credentials: credentials},
+	} {
+		progress, err = pull(request)
+		wantReason(t, err, agentapi.ReasonInternal)
+		if strings.Contains(progress, planted) || !strings.HasSuffix(progress, EnginePullErrorRecord) {
+			t.Fatalf("%s: %q", name, progress)
+		}
 	}
 	_, err = pull(&agentapi.PullImageRequest{Reference: "Not A Reference"})
 	wantReason(t, err, agentapi.ReasonInvalidArgument)
@@ -512,5 +519,30 @@ func TestPodmanNeverRemovesContainersWithAnImage(t *testing.T) {
 	wantReason(t, err, agentapi.ReasonBusy)
 	if !strings.Contains(err.Error(), "container uses this image") {
 		t.Fatal("the engine was asked to remove it", err)
+	}
+}
+
+// Podman answers a refused pull with 200 and an error record in the stream, as
+// Docker can; the agent says so in the same way for both.
+func TestPullErrorRecordIsTheSameOnPodman(t *testing.T) {
+	c, fake, _ := connect(t, func(s *Service) { s.Kind = agentapi.EngineKind_ENGINE_KIND_PODMAN })
+	fake.Set(func(f *enginefake.Engine) {
+		f.Pull = `{"status":"Trying to pull"}` + "\n" + `{"error":"` + planted + `"}`
+	})
+	stream, err := c.PullImage(t.Context(), &agentapi.PullImageRequest{Reference: "registry.example.com/app:1", Credentials: &agentapi.RegistryCredentials{Registry: "registry.example.com", Username: "u", Password: planted}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var progress strings.Builder
+	for {
+		message, err := stream.Recv()
+		if err != nil {
+			wantReason(t, err, agentapi.ReasonInternal)
+			break
+		}
+		progress.Write(message.Progress)
+	}
+	if strings.Contains(progress.String(), planted) || !strings.HasSuffix(progress.String(), EnginePullErrorRecord) {
+		t.Fatalf("%q", progress.String())
 	}
 }
