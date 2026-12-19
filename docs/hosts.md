@@ -149,15 +149,14 @@ older `dill` ignores the marker and does not wait.
 
 Brine also runs an agent for its own engine, inside its own process, with
 deploy access. It needs no pairing: running Brine is the host's approval. It is
-not listed under Hosts. In this release local stacks still run through the
-bundled `dill` program, and the agent only reads: it does not open Dill's `host`
-package, so it leaves nothing on the engine.
-
-Local stacks are moving to it. When a build turns that on, a local stack's
+not listed under Hosts. Local stacks deploy through it: a local stack's
 **Plan**, **Start**, **Stop**, **Restart**, **Down** and **Teardown** are
 reviewed and sent as a host stack's are, to the target **this machine**.
-Variables and secret files are the stack's local ones. The rest moves with
-them:
+Variables and secret files are the stack's local ones. At every start Brine
+looks for local stacks the agent refuses or handles differently from the `dill`
+program, and lists each with its fix on the stack list, the stack's page and in
+the log; see [what Brine's own agent refuses](#what-brines-own-agent-refuses).
+The rest moves with them:
 
 - A managed container's own **Start**, **Stop** and **Restart** plan and apply
   for its one service in a single call, as the API does. Dill finds the service
@@ -212,7 +211,9 @@ Dill's `host` package:
   running when Brine is killed is left as Dill records it, which is unknown.
 - Hosts show the version of Dill's `host` package built into Brine, which is
   what deploys for an agent. It can differ from the bundled `dill` program
-  (`DILL_VERSION` in the `Dockerfile`), which runs a local stack's other actions.
+  (`DILL_VERSION` in the `Dockerfile`), which is there for a `dill` run by hand
+  and still takes a stack down when it is migrated off, or removed from, the
+  retired secret broker.
 
 Brine refuses to use a paired host whose agent runs on the engine Brine itself
 uses. The engine would get two markers naming different folders, so every
@@ -384,7 +385,7 @@ and run in the background, with the outcome in Activity.
   **Uncommitted changes** state still counts untracked files. Git
   auto-deploy (below) pulls the same way.
 
-- **This machine.** Once stacks on this machine deploy through Brine's own agent,
+- **This machine.** Stacks on this machine deploy through Brine's own agent, so
   a trigger for this machine runs **Plan**, **Deploy** and **Stop** the same way,
   with every refusal above, except that nothing here is ever a take-over (a stack
   on this machine is Brine's own, as it is for the dill program). **Start**,
@@ -399,10 +400,10 @@ A Git stack with **Auto-deploy** on, in **Details → Git source**, is pulled on
 its poll interval (`5m` when it is empty or not a duration, and never more often
 than every minute). When the checkout is then at a commit no deploy was sent for,
 Brine deploys it as a webhook's **Deploy** does: unattended, through the same
-path, with every refusal above. That holds for a stack on a host and, once
-stacks on this machine deploy through Brine's own agent, for a stack on this
-machine. Until then, local auto-deploy stays paused: the setting is saved and
-nothing is pulled or deployed.
+path, with every refusal above, for a stack on a host and for a stack on this
+machine, which deploys through Brine's own agent. If Brine's own agent did not
+start, local auto-deploy stays paused: the setting is saved and nothing is
+pulled or deployed.
 
 - A commit is sent once. Whether it succeeded or failed, the next deploy waits
   for a new commit, or for someone to deploy from the stack's page. A deploy a
@@ -523,32 +524,47 @@ that agent's Dill journal and identity key. Snapshots include both; see
 [recovering from a snapshot](control-plane-recovery.md#recovering-from-a-snapshot)
 before restoring them.
 
-## Before local stacks use Brine's own agent
+## What Brine's own agent refuses
 
-`brine --local-agent-inventory` lists, for the stacks on this machine, what the
-agent would refuse or handle differently from the dill program. It reads only
-and exits; run it beside a running Brine, for example with `docker exec`, with
-the same `--data-dir` and engine flags. Each line names a stack and a reason:
+At every start, once its own agent is running, Brine looks at the stacks on this
+machine for what the agent refuses or handles differently from the `dill`
+program, which ran local stacks before. It takes a few seconds a stack, in the
+background. Each finding is logged with its fix, and shown with it on the stack
+list and on the stack's page, with when Brine looked; a check that could not
+run is listed too. A clean look logs `nothing is refused or handled
+differently` and shows nothing. Nothing is refused because of the list itself:
+it says what the agent will do. It is found again at the next start, so a fixed
+stack stays listed until then.
+
+`brine --local-agent-inventory` prints the same list and exits, for a look
+before upgrading. It reads only; run it beside a running Brine, for example with
+`docker exec`, with the same `--data-dir` and engine flags. Each line names a
+stack, a reason and the fix:
 
 - **refused, retired secret broker:** the stack is still registered with the
   broker, so the agent refuses to plan or deploy it. Stop and teardown are not
-  blocked by that.
+  blocked by that. Fix: migrate it off the broker, or remove it, from its
+  Variables tab.
 - **refused, labelled containers:** a container of the stack carries
-  `dill.secret-enabled` or a `dill.broker*` label. The line names the container
-  and the label, never a value.
+  `dill.secret-enabled` or a `dill.broker*` label, so the agent refuses to
+  deploy over it. The line names the container and the label, never a value.
+  Fix: take the stack down (**Down** or **Teardown**), then plan and deploy it
+  again.
 - **differs, recipe reads outside its folder:** the agent evaluates a recipe
   inside its own folder only, so a recipe that imports a file beside or above it
   fails to validate, plan and deploy there although the dill program allows it.
+  Fix: move the file into the stack's folder (a Git stack's subfolder) and
+  import it from there.
   Brine finds these by evaluating each recipe with Pkl inside its folder on
-  disk, as validation does, with its variables and a cache that is removed
-  afterwards. A recipe that is invalid for another reason is not listed. The
+  disk, as validation does, with its variables; the command uses a Pkl cache
+  that is removed afterwards, and Brine at startup uses its agent's. A recipe that is invalid for another reason is not listed. The
   agent is also sent fewer files than the folder holds (a workspace stack's
   top-level `.pkl` files; a Git stack's tracked files plus the editor's `.pkl`
   files), so a recipe that reads another file in its own folder passes this
   check and can still fail through the agent.
 
 It prints names and reasons only: no variable value, secret path or file
-content. It creates nothing in the data directory, takes none of Brine's locks,
+content. The command creates nothing in the data directory, takes none of Brine's locks,
 and never opens the agent's state folder or Dill's host package. The retired
 broker's state is opened read-only, so a journal that would need rolling back
 makes that check incomplete instead of being recovered. A stack whose metadata

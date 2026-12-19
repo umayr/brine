@@ -4,16 +4,19 @@ import (
 	"bytes"
 	"context"
 	"errors"
+	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/umayr/brine/internal/engine"
 	"github.com/umayr/brine/internal/legacybroker"
 	"github.com/umayr/brine/internal/secretbroker"
 	"github.com/umayr/brine/internal/store"
+	"github.com/umayr/brine/internal/web"
 )
 
 func inventoryOf(stacks ...*store.Stack) localInventory {
@@ -44,6 +47,9 @@ func TestInventoryNamesEachReasonAndNothingElse(t *testing.T) {
 		"brokered: refused: it uses the retired secret broker",
 		"labelled: refused: container labelled_web carries dill.broker.scope, dill.secret-enabled",
 		"reads-out: differs: its recipe reads outside its folder",
+		"Fix: Migrate it off the broker, or remove it, from its Variables tab.",
+		"Fix: Take the stack down (Down or Teardown on its page), then plan and deploy it again",
+		"Fix: Move the file it reads into the stack's folder",
 	} {
 		if !strings.Contains(got, want) {
 			t.Errorf("missing %q in\n%s", want, got)
@@ -254,7 +260,7 @@ func TestInventoryNamesAStackItCannotRead(t *testing.T) {
 	in.stacks = ro.ListReadable
 	var out bytes.Buffer
 	status := in.report(context.Background(), &out)
-	if status != inventoryIncomplete || !strings.Contains(out.String(), "stack broken cannot be read") || strings.Contains(out.String(), "nothing would change") {
+	if status != inventoryIncomplete || !strings.Contains(out.String(), "could not check: stack broken, which cannot be read") || strings.Contains(out.String(), "nothing would change") {
 		t.Fatalf("status %d: %q", status, out.String())
 	}
 }
@@ -275,5 +281,49 @@ func TestInventoryConfinedCheckIsIncompleteWhenVariablesAreUnreadable(t *testing
 	}
 	if _, err = confinedCheck(data, st, t.TempDir())(context.Background(), stack); err == nil || !strings.Contains(err.Error(), "variables are unreadable") {
 		t.Fatalf("got %v", err)
+	}
+}
+
+// At startup the inventory is logged, a line a finding with its fix, and handed
+// to the pages with when it was checked.
+func TestStartupInventoryIsLoggedAndShown(t *testing.T) {
+	in := inventoryOf(&store.Stack{Name: "reads-out"}, &store.Stack{Name: "plain"})
+	in.confined = func(_ context.Context, s *store.Stack) (bool, error) { return s.Name == "reads-out", nil }
+	in.containers = func(context.Context) ([]engine.ContainerInfo, error) { return nil, errors.New("SECRET-ENGINE-DETAIL") }
+	at := time.Date(2026, 12, 19, 10, 0, 0, 0, time.UTC)
+	var noted *web.LocalInventory
+	var logs []string
+	startLocalInventory(context.Background(), in, func(inv web.LocalInventory) { noted = &inv },
+		func(f string, a ...any) { logs = append(logs, fmt.Sprintf(f, a...)) }, func() time.Time { return at })()
+	if noted == nil || !noted.Checked.Equal(at) || len(noted.Findings) != 1 || noted.Findings[0].Stack != "reads-out" || noted.Findings[0].Fix == "" || len(noted.Unchecked) != 1 {
+		t.Fatalf("noted %+v", noted)
+	}
+	got := strings.Join(logs, "\n")
+	for _, want := range []string{`stack "reads-out" differs: its recipe reads outside its folder`, "Fix: Move the file it reads", "could not check containers labelled for the broker"} {
+		if !strings.Contains(got, want) {
+			t.Errorf("missing %q in\n%s", want, got)
+		}
+	}
+	if strings.Contains(got, "SECRET-ENGINE-DETAIL") || strings.Contains(got, "plain") {
+		t.Errorf("unexpected in\n%s", got)
+	}
+}
+
+// A clean inventory says so once in the log; one cut short by Brine stopping
+// notes nothing.
+func TestStartupInventoryCleanOrStopped(t *testing.T) {
+	var logs []string
+	logf := func(f string, a ...any) { logs = append(logs, fmt.Sprintf(f, a...)) }
+	noted := 0
+	startLocalInventory(context.Background(), inventoryOf(&store.Stack{Name: "plain"}), func(web.LocalInventory) { noted++ }, logf, time.Now)()
+	if noted != 1 || len(logs) != 1 || !strings.Contains(logs[0], "nothing is refused or handled differently") {
+		t.Fatalf("noted %d, logs %q", noted, logs)
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	logs, noted = nil, 0
+	startLocalInventory(ctx, inventoryOf(&store.Stack{Name: "plain"}), func(web.LocalInventory) { noted++ }, logf, time.Now)()
+	if noted != 0 || len(logs) != 0 {
+		t.Fatalf("stopped: noted %d, logs %q", noted, logs)
 	}
 }

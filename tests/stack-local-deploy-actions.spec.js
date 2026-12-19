@@ -77,3 +77,25 @@ test('at 390 px, the last auto-deploy keeps a compact badge beside its commit', 
   expect(Math.abs(commit.y - badge.y)).toBeLessThan(badge.height);
   await last.screenshot({ path: test.info().outputPath('last-auto-deploy-390.png') });
 });
+
+for (const theme of ['light', 'dark']) {
+  test(`at 390 px in the ${theme} theme, the stack list and page list what Brine's own agent refuses, with the fix`, async ({ page }) => {
+    await page.setViewportSize({ width: 390, height: 844 });
+    await page.emulateMedia({ colorScheme: theme });
+    await page.goto(new URL('/stacks', base).href);
+    const note = page.locator('#local-agent-inventory');
+    await expect(note).toContainText("Local stacks deploy through Brine's own agent");
+    await expect(note.locator('[data-inventory-stack="auto"]')).toContainText('Move the file it reads');
+    const box = await note.boundingBox();
+    expect(box.x + box.width).toBeLessThanOrEqual(390);
+    await note.screenshot({ path: test.info().outputPath(`inventory-list-${theme}.png`) });
+
+    await note.getByRole('link', { name: 'auto' }).click();
+    const own = page.locator('#local-agent-inventory');
+    await expect(own).toContainText('its recipe reads outside its folder');
+    await expect(page.locator('#host-plan-button')).toBeVisible();
+    const ownBox = await own.boundingBox();
+    expect(ownBox.x + ownBox.width).toBeLessThanOrEqual(390);
+    await own.screenshot({ path: test.info().outputPath(`inventory-page-${theme}.png`) });
+  });
+}

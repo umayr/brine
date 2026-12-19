@@ -6,6 +6,7 @@ import (
 	"github.com/umayr/brine/internal/agentapi"
 	"github.com/umayr/brine/internal/hostdeploy"
 	"github.com/umayr/brine/internal/hosts"
+	"github.com/umayr/brine/internal/web"
 )
 
 // EnableHosts turns on the Hosts pages over the paired hosts, and ?host=<id> on
@@ -30,6 +31,10 @@ func (s *Server) EnableLocalAgent(client agentapi.HostServiceClient) {
 	s.mount.SetHostStacks(hostStacks{s})
 	s.mount.EnableLocalDeploys()
 }
+
+// NoteLocalInventory hands the pages what Brine found at startup about local
+// stacks that its own agent refuses or handles differently.
+func (s *Server) NoteLocalInventory(inv web.LocalInventory) { s.web.NoteLocalInventory(inv) }
 
 // hostDeploys is the one deploy service, shared by paired hosts and Brine's own
 // agent. Its records are kept below the data directory, so Brine's backup has

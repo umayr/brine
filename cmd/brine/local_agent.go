@@ -27,8 +27,8 @@ const localAgentDrain = 3 * time.Minute
 
 // localAgent is Brine's own host, served by an agent inside Brine's process
 // with deploy access. Running Brine is the host's approval, so there is no
-// pairing. Local stacks deploy through it once localStacksUseAgent is on; until
-// then it only reads, and it does not open Dill's host package.
+// pairing. Local stacks deploy through it while localStacksUseAgent is on; with
+// the switch off it only reads, and it does not open Dill's host package.
 type localAgent struct {
 	service     *agenthost.Service
 	link        *agentlink.Local
@@ -133,14 +133,15 @@ func localBindRoot(st store.StackStore) func(string) (string, error) {
 }
 
 // localStacksUseAgent is the internal switch that moves local stacks from the
-// dill program to Brine's own agent. Each part of the move checks it, and it
-// stays off until every local feature works through the agent. Today it moves
-// the editor's Validate and Format; a local stack's plan, deploy, start, stop,
-// restart, down and teardown, which are then reviewed as a host stack's are;
-// delete with containers; per-service actions on Dill-managed containers; and
-// the stack's Containers tab. Only the secret broker's migration and removal
-// still run down through the dill program.
-var localStacksUseAgent = false
+// dill program to Brine's own agent. Each part of the move checks it. It is on:
+// it moves the editor's Validate and Format; a local stack's plan, deploy,
+// start, stop, restart, down and teardown, which are then reviewed as a host
+// stack's are; delete with containers; per-service actions on Dill-managed
+// containers; and the stack's Containers tab. Only the secret broker's
+// migration and removal still run down through the dill program. It stays a
+// variable until the runner is removed, so turning it off is one line, and the
+// tests of the runner path still run with it off.
+var localStacksUseAgent = true
 
 // localValidateOptions locates Pkl and the Pkl cache for validating and
 // formatting local stacks in Brine's process. The cache is the folder Brine's
