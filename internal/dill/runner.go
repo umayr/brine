@@ -696,8 +696,8 @@ func (r *Runner) Plan(ctx context.Context, pklPath string) (plan *PlanResult, re
 // Validate checks the .pkl file for errors using `dill validate --format json`,
 // or Dill's host package when InProcess is set.
 // Returns nil if the config is valid, or an error with the dill-reported message.
-// NOTE: dill exits 0 in both valid and invalid cases when --format json is used;
-// validity must be determined by parsing the JSON output, not the exit code.
+// Dill exits 1 for an invalid file even with --format json, so validity is read
+// from the JSON on stdout, not from the exit code.
 func (r *Runner) Validate(ctx context.Context, pklPath string) error {
 	if err := r.checkSource(pklPath); err != nil {
 		return err
@@ -715,6 +715,9 @@ func (r *Runner) Validate(ctx context.Context, pklPath string) error {
 		return err
 	}
 	out, err := r.capture(ctx, args...)
+	if answer, ok := validationAnswer(out, err); ok {
+		return answer
+	}
 	if err != nil {
 		// Preserve bounded stdout and stderr diagnostics on execution failure.
 		if msg := strings.TrimSpace(out); msg != "" {
@@ -757,6 +760,9 @@ func (r *Runner) ValidateContent(ctx context.Context, pklPath, content string) e
 	if stdout.overflow || stderr.overflow {
 		return errors.Join(errCaptureLimit, err)
 	}
+	if answer, ok := validationAnswer(stdout.String(), err); ok {
+		return answer
+	}
 	if err != nil {
 		if errors.Is(err, ErrProcessUnknown) {
 			return err
@@ -771,8 +777,6 @@ func (r *Runner) ValidateContent(ctx context.Context, pklPath, content string) e
 		}
 		return err
 	}
-	// dill exits 0 in both valid and invalid cases with --format json;
-	// parse the JSON body to determine actual validity.
 	return parseValidateJSON(stdout.String())
 }
 
@@ -917,6 +921,28 @@ func parseValidateJSON(out string) error {
 		return fmt.Errorf("%s", msg)
 	}
 	return nil
+}
+
+// validationAnswer reads Dill's verdict from `dill validate --format json`.
+// Dill prints it on stdout and exits 0 for a valid file, 1 for an invalid one
+// and 2 for invalid input. It reports false when the program failed in another
+// way, or when stdout holds no verdict, so that the caller keeps the output as
+// a failure to run.
+func validationAnswer(out string, err error) (error, bool) {
+	if err != nil && (errors.Is(err, ErrProcessUnknown) || (!isExitCode(err, 1) && !isExitCode(err, 2))) {
+		return nil, false
+	}
+	var verdict struct {
+		Valid *bool `json:"valid"`
+	}
+	if json.Unmarshal([]byte(strings.TrimSpace(out)), &verdict) != nil || verdict.Valid == nil {
+		return nil, false
+	}
+	// A failed exit that claims a valid file is not believed.
+	if err != nil && *verdict.Valid {
+		return nil, false
+	}
+	return parseValidateJSON(out), true
 }
 
 // isExitCode reports whether err is an exit with the given code.

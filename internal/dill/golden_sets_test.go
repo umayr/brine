@@ -93,7 +93,8 @@ func TestGoldenCLI(t *testing.T) {
 				t.Errorf("%s = %+v", name, plan)
 			}
 		case command == "validate" && failures[state] != 0:
-			if err := goldenRunner(t, raw, failures[state]).Validate(ctx, path); err == nil || !strings.Contains(err.Error(), strings.ReplaceAll(reported.Error, `"`, `\"`)) {
+			// Dill's verdict is shown as Dill wrote it, not as program output.
+			if err := goldenRunner(t, raw, failures[state]).Validate(ctx, path); err == nil || !strings.HasPrefix(err.Error(), reported.Error) || strings.Contains(err.Error(), "exit status") {
 				t.Error(name, err)
 			}
 		case kind == "validate-valid":
