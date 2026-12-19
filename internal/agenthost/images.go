@@ -72,6 +72,15 @@ func (s *Service) PullImage(request *agentapi.PullImageRequest, stream grpc.Serv
 		progress, err = s.Engine.PullImage(ctx, ref)
 	}
 	if err != nil {
+		if engine.PullRefused(err) {
+			// The engine answered and said no, for a refused login for one. Say
+			// so with the fixed record and no text of its own.
+			if e := stream.SendHeader(nil); e != nil {
+				return e
+			}
+			_ = stream.Send(&agentapi.PullImageResponse{Progress: []byte(EnginePullErrorRecord)})
+			return agentapi.NewError(agentapi.ReasonInternal, "the engine refused the pull")
+		}
 		return pullError(err)
 	}
 	defer progress.Close()

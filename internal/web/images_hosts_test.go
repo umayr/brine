@@ -373,7 +373,18 @@ func TestHostImagePullEngineReportedErrorIsKnown(t *testing.T) {
 			t.Errorf("%s: the page repeats registry text or the password: %s", name, body)
 		}
 	}
+	// An engine that answers the pull with a refusal, as Podman does for a wrong
+	// login, is the same known failure.
 	eng.FailPulls(false)
+	eng.RefusePulls(true)
+	for name, form := range map[string]url.Values{"plain": {"ref": {registryRef}}, "credentials": credentialForm(nil)} {
+		w := rig.post(pull(id), form)
+		body := w.Body.String()
+		if !strings.Contains(body, "ui-notice-error") || !strings.Contains(body, "alpha reported an image pull error") || strings.Contains(body, "could not be confirmed") || strings.Contains(body, "synthetic-registry-text") || strings.Contains(body, "s3cret-pull-token") {
+			t.Errorf("%s: a refused pull is not a known failure: %s", name, body)
+		}
+	}
+	eng.RefusePulls(false)
 	eng.BreakPulls(true)
 	if w := rig.post(pull(id), credentialForm(nil)); !strings.Contains(w.Body.String(), "ui-notice-warning") || !strings.Contains(w.Body.String(), "could not be confirmed") {
 		t.Errorf("a broken stream is no longer unknown: %s", w.Body)

@@ -546,3 +546,54 @@ func TestPullErrorRecordIsTheSameOnPodman(t *testing.T) {
 		t.Fatalf("%q", progress.String())
 	}
 }
+
+// An engine that answers a pull with an HTTP refusal (Podman does for a wrong
+// login, with no stream at all) is a known failure, for a plain pull and with
+// credentials, on both engines. Its text never reaches Brine. An answer that
+// says nothing about the request (a 500) stays unknown.
+func TestPullRefusedByTheEngineIsKnown(t *testing.T) {
+	credentials := &agentapi.RegistryCredentials{Registry: "registry.example.com", Username: "u", Password: planted}
+	for kindName, kind := range map[string]agentapi.EngineKind{"docker": agentapi.EngineKind_ENGINE_KIND_DOCKER, "podman": agentapi.EngineKind_ENGINE_KIND_PODMAN} {
+		for _, status := range []int{401, 403, 400} {
+			for name, request := range map[string]*agentapi.PullImageRequest{
+				"plain":       {Reference: "registry.example.com/app:1"},
+				"credentials": {Reference: "registry.example.com/app:1", Credentials: credentials},
+			} {
+				c, fake, _ := connect(t, func(s *Service) { s.Kind = kind })
+				fake.Set(func(f *enginefake.Engine) { f.PullStatus = status })
+				stream, err := c.PullImage(t.Context(), request)
+				if err != nil {
+					t.Fatalf("%s %s %d: the pull did not open: %v", kindName, name, status, err)
+				}
+				var progress strings.Builder
+				var last error
+				for {
+					message, err := stream.Recv()
+					if err != nil {
+						last = err
+						break
+					}
+					progress.Write(message.Progress)
+				}
+				wantReason(t, last, agentapi.ReasonInternal)
+				if progress.String() != EnginePullErrorRecord || strings.Contains(progress.String(), planted) || strings.Contains(last.Error(), planted) {
+					t.Errorf("%s %s %d: %q %v", kindName, name, status, progress.String(), last)
+				}
+			}
+		}
+	}
+	// A 500 says nothing about whether anything was pulled.
+	c, fake, _ := connect(t)
+	fake.Set(func(f *enginefake.Engine) { f.PullStatus = 500 })
+	stream, err := c.PullImage(t.Context(), &agentapi.PullImageRequest{Reference: "registry.example.com/app:1", Credentials: credentials})
+	if err == nil {
+		var message *agentapi.PullImageResponse
+		for err == nil {
+			message, err = stream.Recv()
+			if err == nil && strings.Contains(string(message.Progress), "error") {
+				t.Fatalf("a 500 was sent as a known refusal: %q", message.Progress)
+			}
+		}
+	}
+	wantReason(t, err, agentapi.ReasonInternal)
+}

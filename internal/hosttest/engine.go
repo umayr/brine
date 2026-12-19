@@ -29,19 +29,20 @@ func ContainerID(name string) string {
 type Engine struct {
 	agenthost.Engine // calls it does not define are not used
 
-	mu         sync.Mutex
-	containers []engine.ContainerInfo
-	changes    []string
-	lists      int
-	calls      int
-	logTails   []int
-	images     []engine.ImageInfo
-	resources  engine.ResourceInventory
-	pulls      []string
-	credPulls  []engine.RegistryPullCredentials
-	removed    []string
-	breakPulls bool
-	failPulls  bool
+	mu          sync.Mutex
+	containers  []engine.ContainerInfo
+	changes     []string
+	lists       int
+	calls       int
+	logTails    []int
+	images      []engine.ImageInfo
+	resources   engine.ResourceInventory
+	pulls       []string
+	credPulls   []engine.RegistryPullCredentials
+	removed     []string
+	breakPulls  bool
+	failPulls   bool
+	refusePulls bool
 
 	// DaemonID is the engine's identity.
 	DaemonID string
@@ -342,6 +343,10 @@ func (e *Engine) Removed() []string {
 // connection that drops does.
 func (e *Engine) BreakPulls(on bool) { e.mu.Lock(); e.breakPulls = on; e.mu.Unlock() }
 
+// RefusePulls makes the engine answer a pull with a refusal, as it does for a
+// wrong login: the request fails with no progress.
+func (e *Engine) RefusePulls(on bool) { e.mu.Lock(); e.refusePulls = on; e.mu.Unlock() }
+
 // FailPulls makes pulls fail as Docker and Podman report a refused pull: a normal
 // answer with an error record in the progress.
 func (e *Engine) FailPulls(on bool) { e.mu.Lock(); e.failPulls = on; e.mu.Unlock() }
@@ -373,6 +378,9 @@ func (e *Engine) PullImage(_ context.Context, ref string) (io.ReadCloser, error)
 		return nil, errDown
 	}
 	e.pulls = append(e.pulls, ref)
+	if e.refusePulls {
+		return nil, fmt.Errorf("refused synthetic-registry-text: %w", cerrdefs.ErrUnauthenticated)
+	}
 	if e.failPulls {
 		return io.NopCloser(strings.NewReader("{\"status\":\"Trying to pull\"}\n{\"errorDetail\":{\"message\":\"synthetic-registry-text\"},\"error\":\"synthetic-registry-text\"}\n")), nil
 	}
