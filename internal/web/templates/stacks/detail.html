@@ -69,29 +69,29 @@
       hx-request='{"timeout":30000}'
       {{if .BrokerProtected}}{{else if .EngineAlignment.Blocked}}disabled aria-describedby="plan-disabled-reason"{{end}}>{{icon "file-diff"}}<span>Plan</span>{{template "ui/kbd-hint" "p"}}</button>
     <span class="ui-actions-gap" aria-hidden="true"></span>
-    <button class="ui-button ui-button-ghost" data-stack-action title="{{if .EngineAlignment.Blocked}}{{$engineReason}}{{else}}Start stopped containers{{end}}"
+    <button class="ui-button ui-button-ghost" data-stack-action title="{{if .BrokerProtected}}{{$deployReason}}{{else if .EngineAlignment.Blocked}}{{$engineReason}}{{else}}Start stopped containers{{end}}"
       onclick="runAction('start', '{{$name}}')"
-      {{if .EngineAlignment.Blocked}}disabled aria-describedby="engine-disabled-reason"{{end}}>{{icon "play"}}<span>Start</span></button>
-    <button class="ui-button ui-button-ghost" data-stack-action title="Stop containers"
-      onclick="runAction('stop', '{{$name}}')">{{icon "pause"}}<span>Stop</span></button>
-    <button class="ui-button ui-button-ghost" data-stack-action title="{{if .EngineAlignment.Blocked}}{{$engineReason}}{{else}}Restart containers{{end}}"
+      {{if .BrokerProtected}}disabled aria-describedby="deploy-disabled-reason"{{else if .EngineAlignment.Blocked}}disabled aria-describedby="engine-disabled-reason"{{end}}>{{icon "play"}}<span>Start</span></button>
+    <button class="ui-button ui-button-ghost" data-stack-action title="{{if .BrokerProtected}}{{$deployReason}}{{else}}Stop containers{{end}}"
+      onclick="runAction('stop', '{{$name}}')"{{if .BrokerProtected}} disabled aria-describedby="deploy-disabled-reason"{{end}}>{{icon "pause"}}<span>Stop</span></button>
+    <button class="ui-button ui-button-ghost" data-stack-action title="{{if .BrokerProtected}}{{$deployReason}}{{else if .EngineAlignment.Blocked}}{{$engineReason}}{{else}}Restart containers{{end}}"
       onclick="runAction('restart', '{{$name}}')"
-      {{if .EngineAlignment.Blocked}}disabled aria-describedby="engine-disabled-reason"{{end}}>{{icon "rotate-ccw"}}<span>Restart</span></button>
-    <button class="ui-button ui-button-ghost" data-stack-action title="Stop containers and remove them"
-      onclick="confirmAction('Run down', 'Stop and remove containers for {{$name}}? Dill leaves existing stack networks in place and may report an error.', () => runAction('down', '{{$name}}'))">{{icon "square"}}<span>Down</span></button>
+      {{if .BrokerProtected}}disabled aria-describedby="deploy-disabled-reason"{{else if .EngineAlignment.Blocked}}disabled aria-describedby="engine-disabled-reason"{{end}}>{{icon "rotate-ccw"}}<span>Restart</span></button>
+    <button class="ui-button ui-button-ghost" data-stack-action title="{{if .BrokerProtected}}{{$deployReason}}{{else}}Stop containers and remove them{{end}}"
+      onclick="confirmAction('Run down', 'Stop and remove containers for {{$name}}? Dill leaves existing stack networks in place and may report an error.', () => runAction('down', '{{$name}}'))"{{if .BrokerProtected}} disabled aria-describedby="deploy-disabled-reason"{{end}}>{{icon "square"}}<span>Down</span></button>
     <button type="button" class="ui-button ui-button-ghost" data-stack-action data-open-history title="Review and restore a retained source revision. Source only; nothing is deployed.">{{icon "history"}}<span>Restore</span></button>
     <span class="ui-grow"></span>
     <div class="ui-actions-danger">
       <div id="action-status" role="status" aria-live="polite" class="ui-status ui-status-neutral ui-status-sm" hidden>idle</div>
-      <button class="ui-button ui-button-outline ui-button-danger" data-stack-action title="Remove containers and images for this stack. Asks you to type the stack name."
-        onclick="confirmStackName('Teardown stack', 'Dill attempts to remove containers and images for {{$name}}. It retains existing networks and named volumes and reports an error if it cannot remove resources.', '{{$name}}', confirmed => runAction('teardown', '{{$name}}', 'POST', JSON.stringify({confirm: confirmed}), 'application/json'))">{{icon "trash-2"}}<span>Teardown</span></button>
+      <button class="ui-button ui-button-outline ui-button-danger" data-stack-action title="{{if .BrokerProtected}}{{$deployReason}}{{else}}Remove containers and images for this stack. Asks you to type the stack name.{{end}}"
+        onclick="confirmStackName('Teardown stack', 'Dill attempts to remove containers and images for {{$name}}. It retains existing networks and named volumes and reports an error if it cannot remove resources.', '{{$name}}', confirmed => runAction('teardown', '{{$name}}', 'POST', JSON.stringify({confirm: confirmed}), 'application/json'))"{{if .BrokerProtected}} disabled aria-describedby="deploy-disabled-reason"{{end}}>{{icon "trash-2"}}<span>Teardown</span></button>
       <span class="ui-actions-rule" aria-hidden="true"></span>
       <button id="stack-delete-button" class="ui-button ui-button-outline ui-button-danger" data-stack-action title="Remove this stack from Brine and stop its containers. Asks you to type the stack name."
         onclick="confirmStackName('Delete stack', 'Remove {{$name}} from Brine? Its containers will be stopped and removed.', '{{$name}}', () => deleteStack('{{$name}}', true))">{{icon "x"}}<span>Delete</span></button>
     </div>
   </div>
   {{end}}
-  {{if $deployReason}}<p id="deploy-disabled-reason" class="ui-action-note">{{icon "info"}}<span>Deploy unavailable: {{$deployReason}}.</span></p>{{end}}
+  {{if $deployReason}}<p id="deploy-disabled-reason" class="ui-action-note">{{icon "info"}}<span>{{if .BrokerProtected}}Deploy, Start, Stop, Restart, Down and Teardown are unavailable: {{$deployReason}}.{{else}}Deploy unavailable: {{$deployReason}}.{{end}}</span></p>{{end}}
   {{if and .EngineAlignment.Blocked (not .BrokerProtected)}}<span id="plan-disabled-reason" class="sr-only">Plan is unavailable: update config.engine before planning.</span>{{end}}
   {{if .EngineAlignment.Blocked}}<span id="engine-disabled-reason" class="sr-only">Unavailable: update config.engine to match {{if .EngineAlignment.Host}}the host's engine{{else}}the runtime engine{{end}} first.</span>{{end}}
   <p id="stack-delete-result" role="status"></p>
