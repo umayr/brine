@@ -89,7 +89,7 @@
   {{end}}
   {{if $deployReason}}<p id="deploy-disabled-reason" class="ui-action-note">{{icon "info"}}<span>Deploy unavailable: {{$deployReason}}.</span></p>{{end}}
   {{if and .EngineAlignment.Blocked (not .Secrets.Scopes)}}<span id="plan-disabled-reason" class="sr-only">Plan is unavailable: update config.engine before planning.</span>{{end}}
-  {{if .EngineAlignment.Blocked}}<span id="engine-disabled-reason" class="sr-only">Unavailable: update config.engine to match the runtime engine first.</span>{{end}}
+  {{if .EngineAlignment.Blocked}}<span id="engine-disabled-reason" class="sr-only">Unavailable: update config.engine to match {{if .EngineAlignment.Host}}the host's engine{{else}}the runtime engine{{end}} first.</span>{{end}}
   <p id="stack-delete-result" role="status"></p>
   {{if .EngineAlignment.HasWarning}}
   <div class="ui-banner ui-banner-warn">
