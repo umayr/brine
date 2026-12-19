@@ -235,6 +235,7 @@ func (h *Handler) stackDetailWithVariableError(w http.ResponseWriter, r *http.Re
 		Variables:            h.stackVariables(name, variableError),
 		Secrets:              h.stackSecretBindings(name),
 		ManagedSecrets:       h.usesManagedSecrets(name),
+		BrokerMigration:      h.brokerMigratable(name) && auth.IsOwner(r),
 	}
 	h.addHostTarget(r.Context(), detail, stack)
 	h.render(w, r, "stacks/detail.html", detail)

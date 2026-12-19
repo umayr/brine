@@ -1,0 +1,252 @@
+package web
+
+import (
+	"bytes"
+	"context"
+	"errors"
+	"fmt"
+	"net/http"
+	"slices"
+	"strings"
+	"time"
+
+	"github.com/go-chi/chi/v5"
+	"github.com/umayr/brine/internal/auth"
+	"github.com/umayr/brine/internal/dill"
+	"github.com/umayr/brine/internal/httpx"
+	"github.com/umayr/brine/internal/legacybroker"
+	"github.com/umayr/brine/internal/secretbroker"
+	"github.com/umayr/brine/internal/secretfiles"
+	"github.com/umayr/brine/internal/secrets"
+)
+
+// EnableBrokerMigration is startup-only. It turns on the reviewed migration of
+// stacks the retired broker registered.
+func (h *Handler) EnableBrokerMigration(records *legacybroker.Records) { h.brokerMigrations = records }
+
+// brokerMigratable is true for a stack the retired broker still protects.
+func (h *Handler) brokerMigratable(stack string) bool {
+	if h.broker == nil || h.brokerMigrations == nil {
+		return false
+	}
+	protected, err := h.broker.Protected(stack)
+	return err == nil && protected
+}
+
+type brokerMigrationSecret struct {
+	Name, Connection, Reference, Problem string
+	binding                              secretfiles.Binding
+}
+
+type brokerMigrationReview struct {
+	Name, CSRF   string
+	Registration string
+	Secrets      []brokerMigrationSecret
+	Removal      string
+	Blocked      []string
+	// Done is set after a completed migration.
+	Done bool
+}
+
+type secretFileSupport interface {
+	SecretFilesSupported(context.Context) (bool, error)
+}
+
+// brokerMigrationReviewFor reads everything the review shows. It never changes
+// anything: the removal list is Dill's own dry run.
+func (h *Handler) brokerMigrationReviewFor(ctx context.Context, name string) (*brokerMigrationReview, secretbroker.Scope, bool) {
+	d := &brokerMigrationReview{Name: name}
+	block := func(format string, a ...any) { d.Blocked = append(d.Blocked, fmt.Sprintf(format, a...)) }
+	stack, err := h.store.Get(name)
+	if err != nil || !h.brokerMigratable(name) || h.secrets == nil || h.agent == nil || h.agent.Dill() == nil {
+		return nil, secretbroker.Scope{}, false
+	}
+	var scope secretbroker.Scope
+	scopes, err := h.broker.State.ScopesForStack(name)
+	switch {
+	case err != nil:
+		block("The broker's registration state could not be read.")
+	case len(scopes) != 1:
+		block("This stack has %d broker registrations; only a single registration can be migrated.", len(scopes))
+	default:
+		scope = scopes[0]
+		d.Registration = scope.RegistrationID
+	}
+	if stack.Host != "" || stack.RemoteGit != nil {
+		block("This stack deploys to a host. Broker stacks ran on this machine only.")
+	}
+	if scope.RegistrationID != "" {
+		snapshot, err := h.broker.State.Load(scope)
+		if err != nil {
+			block("The broker's saved references could not be read.")
+		}
+		var connections []string
+		if h.secrets.Providers != nil {
+			for _, c := range h.secrets.Providers.ManagedConnections() {
+				connections = append(connections, c.ID)
+			}
+		}
+		current, _ := h.secrets.Store.Load(name)
+		for _, b := range snapshot.Bindings {
+			row := brokerMigrationSecret{Name: b.Name, Connection: b.ConnectionID}
+			switch b.Kind {
+			case secretbroker.ProviderVault:
+				row.binding = secretfiles.Binding{Connection: b.ConnectionID, Kind: secrets.KindVault, Path: b.Vault.Path, Key: b.Vault.Property, Revision: uint64(b.Vault.Version)}
+			case secretbroker.ProviderInfisical:
+				row.binding = secretfiles.Binding{Connection: b.ConnectionID, Kind: secrets.KindInfisical, Folder: b.Infisical.Folder, Key: b.Infisical.Key, Revision: uint64(b.Infisical.Version)}
+			default:
+				row.Problem = "A local file reference cannot be carried over. Bind this secret to a provider afterwards."
+			}
+			if row.Problem == "" {
+				row.Reference = bindingReference(row.binding)
+				switch existing, ok := current.Bindings[b.Name]; {
+				case !secretfiles.ValidName(b.Name):
+					row.Problem = "The name is not valid for a managed secret."
+				case !slices.Contains(connections, b.ConnectionID):
+					row.Problem = "No provider connection with this ID is configured."
+				case ok && !sameBinding(existing, row.binding):
+					row.Problem = "A different managed binding with this name already exists."
+				}
+			}
+			if row.Problem != "" {
+				block("%s: %s", b.Name, row.Problem)
+			}
+			d.Secrets = append(d.Secrets, row)
+		}
+	}
+	if engine, ok := h.agent.Engine().(secretFileSupport); !ok {
+		block("This engine cannot be checked for secret file support.")
+	} else if supported, err := engine.SecretFilesSupported(ctx); err != nil || !supported {
+		block("Secret files need a rootful engine that does not remap user namespaces. This engine is not, or did not say, so the stack stays on the broker and nothing is removed.")
+	}
+	var out bytes.Buffer
+	if err := h.agent.Dill().DownPreview(ctx, stack.PklPath, &out); err != nil {
+		block("Dill could not list what a removal would do.")
+	} else if d.Removal = strings.TrimSpace(out.String()); len(d.Removal) > 4096 {
+		d.Removal = d.Removal[:4096] + "…"
+	}
+	return d, scope, true
+}
+
+// removalFinished is for a Down that reported an error. Dill's label-only down
+// removes the containers but exits with an error when it keeps the stack
+// network, so the error alone says nothing about the containers. They count as
+// removed only when Dill's own dry run now lists nothing left to remove. An
+// unknown outcome is never taken as removed.
+func (h *Handler) removalFinished(ctx context.Context, pklPath string, downErr error) bool {
+	if errors.Is(downErr, dill.ErrProcessUnknown) {
+		return false
+	}
+	var left bytes.Buffer
+	return h.agent.Dill().DownPreview(ctx, pklPath, &left) == nil && strings.TrimSpace(left.String()) == ""
+}
+
+func sameBinding(a, b secretfiles.Binding) bool {
+	return a.Connection == b.Connection && a.Kind == b.Kind && a.Path == b.Path && a.Folder == b.Folder && a.Key == b.Key && a.Revision == b.Revision
+}
+
+// brokerMigration shows the review. It reads and removes nothing.
+func (h *Handler) brokerMigration(w http.ResponseWriter, r *http.Request) {
+	w.Header().Set("Cache-Control", "no-store")
+	if !h.migrationOwner(r) {
+		http.Error(w, "Browser authentication required", http.StatusForbidden)
+		return
+	}
+	name := chi.URLParam(r, "name")
+	unlock, ok := h.admitStack(w, r, name)
+	if !ok {
+		return
+	}
+	defer unlock()
+	d, _, ok := h.brokerMigrationReviewFor(r.Context(), name)
+	if !ok {
+		http.Error(w, "Stack unavailable", http.StatusNotFound)
+		return
+	}
+	d.CSRF = h.auth.CSRFFor(r)
+	h.renderPartial(w, r, "broker-migration", d)
+}
+
+// brokerMigrate removes the stack's containers with a reviewed Dill down,
+// carries the references over as managed bindings, and records the migration.
+// The only destructive step is the removal; volumes and images are kept.
+func (h *Handler) brokerMigrate(w http.ResponseWriter, r *http.Request) {
+	w.Header().Set("Cache-Control", "no-store")
+	if !h.migrationOwner(r) {
+		http.Error(w, "Browser authentication required", http.StatusForbidden)
+		return
+	}
+	if !brokerForm(r, w, "confirm") {
+		http.Error(w, "Invalid migration", http.StatusBadRequest)
+		return
+	}
+	name := chi.URLParam(r, "name")
+	unlock, ok := h.admitStack(w, r, name)
+	if !ok {
+		return
+	}
+	defer unlock()
+	ctx, cancel := httpx.Detached(r.Context(), h.deployTimeout)
+	defer cancel()
+	d, scope, ok := h.brokerMigrationReviewFor(ctx, name)
+	if !ok {
+		http.Error(w, "Stack unavailable", http.StatusNotFound)
+		return
+	}
+	if len(d.Blocked) > 0 {
+		h.renderAlert(w, "error", "This stack cannot be migrated:\n"+strings.Join(d.Blocked, "\n")+"\nNothing was removed.")
+		return
+	}
+	if r.PostForm.Get("confirm") != name {
+		h.renderAlert(w, "error", "Type the stack name exactly to confirm. Nothing was removed.")
+		return
+	}
+	lease, release, leased := h.auth.SubmissionLease(r)
+	if !leased || lease.Err() != nil {
+		http.Error(w, "Session unavailable", http.StatusForbidden)
+		return
+	}
+	defer release()
+	stack, err := h.store.Get(name)
+	if err != nil {
+		http.Error(w, "Stack unavailable", http.StatusNotFound)
+		return
+	}
+	var out bytes.Buffer
+	if err := h.agent.Dill().Down(ctx, stack.PklPath, &out); err != nil && !h.removalFinished(ctx, stack.PklPath, err) {
+		h.renderAlert(w, "error", "Removing the containers failed, so the stack stays on the broker. Nothing was migrated.\n"+err.Error())
+		return
+	}
+	actor := h.auth.User(r)
+	for _, row := range d.Secrets {
+		snapshot, err := h.secrets.Store.Load(name)
+		if err != nil {
+			h.renderAlert(w, "error", "The containers were removed, but the bindings could not be saved. Run the migration again to finish.")
+			return
+		}
+		if existing, ok := snapshot.Bindings[row.Name]; ok && sameBinding(existing, row.binding) {
+			continue
+		}
+		binding := row.binding
+		if err := h.secrets.Store.Set(name, row.Name, snapshot.Revision, actor, &binding); err != nil {
+			h.renderAlert(w, "error", "The containers were removed, but binding "+row.Name+" could not be saved. Run the migration again to finish.")
+			return
+		}
+	}
+	names := make([]string, 0, len(d.Secrets))
+	for _, row := range d.Secrets {
+		names = append(names, row.Name)
+	}
+	record := legacybroker.Record{Stack: name, Actor: actor, At: time.Now().UTC(), Secrets: len(names), Bindings: names}
+	if err := h.brokerMigrations.Save([]string{scope.RegistrationID}, record); err != nil {
+		h.renderAlert(w, "error", "The containers were removed and the bindings saved, but the migration could not be recorded. Run it again to finish.")
+		return
+	}
+	d.Done = true
+	h.renderPartial(w, r, "broker-migration", d)
+}
+
+// migrationOwner is true only for the owner's browser session.
+func (h *Handler) migrationOwner(r *http.Request) bool {
+	return h.auth != nil && auth.CookieAuthenticated(r) && auth.IsOwner(r)
+}
