@@ -455,11 +455,18 @@ func (h *stackHandler) containers(w http.ResponseWriter, r *http.Request) {
 	}
 	defer unlock()
 	if h.store != nil {
-		if stack, err := h.store.Get(name); err == nil {
+		stack, err := h.store.Get(name)
+		switch {
+		case err == nil:
 			if id, ok := hostTarget(stack); ok {
 				h.hostContainers(w, r, name, id)
 				return
 			}
+		case !errors.Is(err, store.ErrStackNotFound):
+			// Unreadable metadata must not fall back to this machine's engine for
+			// what may be a host stack.
+			writeStackLookupError(w, name, err)
+			return
 		}
 	}
 	all, err := h.agent.Engine().ListContainers(r.Context())

@@ -3,6 +3,7 @@ package api
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -245,5 +246,23 @@ func TestHostStackContainersAreReadFromItsHost(t *testing.T) {
 	}
 	if got := names(t, rig.do("GET", "/api/stacks/demo/containers", "", true)); strings.Join(got, ",") != "remote-web" {
 		t.Fatalf("host stack: %v", got)
+	}
+}
+
+type brokenStore struct{ store.StackStore }
+
+func (brokenStore) Get(string) (*store.Stack, error) { return nil, errors.New("disk unreadable") }
+
+// With unreadable stack metadata the containers route answers an error, never
+// this machine's containers for what may be a host stack.
+func TestContainersNeverFallBackToTheLocalEngineOnAStoreError(t *testing.T) {
+	h := stackHandler{store: brokenStore{}, agent: agent.NewLocalAgent(hosttest.NewEngine("local", engine.ContainerInfo{Name: "local-demo", Stack: "demo"}), dill.New("unused")), deployTimeout: time.Second}
+	route := chi.NewRouteContext()
+	route.URLParams.Add("name", "demo")
+	r := httptest.NewRequest("GET", "/", nil).WithContext(context.WithValue(context.Background(), chi.RouteCtxKey, route))
+	w := httptest.NewRecorder()
+	h.containers(w, r)
+	if w.Code != 500 || strings.Contains(w.Body.String(), "local-demo") {
+		t.Fatalf("%d %s", w.Code, w.Body.String())
 	}
 }
