@@ -163,10 +163,10 @@ func (h *Handler) brokerMigrationReviewFor(ctx context.Context, name string) (*b
 }
 
 // digest binds a confirmation to what was shown: the registration, each
-// reference and Dill's removal list.
+// reference and Dill's removal list. Its prefix keeps it apart from removeDigest.
 func (d *brokerMigrationReview) digest() string {
 	h := sha256.New()
-	fmt.Fprintf(h, "%s\x00%s\x00%s\x00", d.Name, d.Registration, d.Removal)
+	fmt.Fprintf(h, "migrate\x00%s\x00%s\x00%s\x00", d.Name, d.Registration, d.Removal)
 	for _, row := range d.Secrets {
 		fmt.Fprintf(h, "%s\x00%s\x00%s\x00%s\x00", row.Name, row.Connection, row.Reference, row.Problem)
 	}

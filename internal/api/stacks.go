@@ -245,6 +245,7 @@ func (h *stackHandler) delete(w http.ResponseWriter, r *http.Request) {
 	// A stack the retired broker protects leaves through its review on the
 	// Variables tab, never by deleting its record: that would leave the broker's
 	// containers running and an orphaned protected name.
+	// The broker's gate is the only legacy gate that answers ErrUnavailable.
 	if run := h.agent.Dill(); run != nil && run.BeforeLegacyAction != nil {
 		if err := run.BeforeLegacyAction(r.Context(), stack.PklPath); errors.Is(err, legacybroker.ErrUnavailable) {
 			writeJSON(w, http.StatusConflict, map[string]string{
