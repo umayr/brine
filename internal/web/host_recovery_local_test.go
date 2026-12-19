@@ -118,7 +118,7 @@ func TestUnreadableLocalStackIsRecoveredByLabelsThroughTheAgent(t *testing.T) {
 			// Nobody is there to review it, so an unattended trigger sends nothing.
 			sent := r.host.applies
 			for _, action := range []string{hostdeploy.ActionUp, hostdeploy.ActionStop, hostdeploy.ActionDown} {
-				if out, err := r.handler.AutomateHostDeploy(context.Background(), "g", "token", action, true, nil); err == nil {
+				if out, err := r.handler.AutomateHostDeploy(context.Background(), "g", "token", action, "", true, nil); err == nil {
 					t.Fatalf("unattended %s: %+v", action, out)
 				}
 			}
