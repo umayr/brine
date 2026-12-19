@@ -63,7 +63,11 @@ needs no new command.
 
 An agent with deploy access opens Dill's `host` package for its engine and
 offers deploying. It keeps trying while the engine doesn't answer, and stays
-connected meanwhile, so Brine shows the host as read-only until it works.
+connected meanwhile, so Brine shows the host as read-only until it works. A
+read-only agent never opens it, so it leaves no marker that would make a `dill`
+run by hand on the host use the agent's folder. An agent whose access changes
+from deploy to read-only keeps it open, and its marker, until it restarts; it
+still refuses every deploy call.
 
 - `--deploy-dir` (default: `deploy` inside `--state-dir`) holds Dill's state,
   secret files, Pkl's cache and the uploaded projects. **Mount it at the same

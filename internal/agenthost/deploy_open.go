@@ -3,16 +3,37 @@ package agenthost
 import (
 	"context"
 	"time"
+
+	"github.com/umayr/brine/internal/agentapi"
 )
 
 // KeepOpen opens Dill's host package and hands the agent its Deploying once it
 // has, retrying for as long as the engine does not answer: host.Open fails when
 // the engine has not answered in 10 seconds, and the agent must stay connected
 // to Brine meanwhile, so it runs beside the connection and not before it.
-// openRetry is the first wait between tries. Tests shorten it.
-var openRetry = time.Second
+//
+// It opens nothing until the host allows deploying. Opening leaves a marker on
+// the engine that makes a hand-run dill use the agent's folder, which only root
+// can, so a read-only host must not open it. Access can become deploy while the
+// agent runs, when Brine accepts a new join command, so it is checked again
+// every accessPoll. Access that falls back to read-only afterwards does not
+// close it: the marker stays until the agent restarts, and the link still
+// refuses every call that needs deploy access.
+//
+// openRetry is the first wait between tries. Tests shorten both.
+var (
+	openRetry  = time.Second
+	accessPoll = time.Second
+)
 
 func KeepOpen(ctx context.Context, service *Service, open func(context.Context) (*Deploying, error), logf func(string, ...any)) {
+	for service.Access() != agentapi.Access_ACCESS_DEPLOY {
+		select {
+		case <-ctx.Done():
+			return
+		case <-time.After(accessPoll):
+		}
+	}
 	delay := openRetry
 	for {
 		deploying, err := open(ctx)
