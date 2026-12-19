@@ -21,6 +21,7 @@ type fakeEngine struct {
 	daemonID, graphRoot, hostname string
 	rootless                      bool
 	uid                           int
+	volumes                       map[string]map[string]string // name: labels
 }
 
 func (f *fakeEngine) set(change func()) {
@@ -42,7 +43,7 @@ func newFakeEngine(t *testing.T) *fakeEngine {
 	if err != nil {
 		t.Fatal(err)
 	}
-	f := &fakeEngine{Socket: "unix://" + path, daemonID: "DAEMON:ONE", graphRoot: "/var/lib/containers/storage", hostname: "one", uid: 1000}
+	f := &fakeEngine{Socket: "unix://" + path, daemonID: "DAEMON:ONE", graphRoot: "/var/lib/containers/storage", hostname: "one", uid: 1000, volumes: map[string]map[string]string{}}
 	server := &http.Server{Handler: http.HandlerFunc(f.serve)}
 	go server.Serve(listener)
 	t.Cleanup(func() { server.Close() })
@@ -57,6 +58,8 @@ func (f *fakeEngine) serve(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Content-Type", "application/json")
 	reply := func(v any) { json.NewEncoder(w).Encode(v) }
 	switch {
+	case strings.Contains(r.URL.Path, "/volumes"):
+		f.serveVolume(w, r, reply)
 	case strings.HasSuffix(r.URL.Path, "/_ping"):
 		w.Write([]byte("OK"))
 	case strings.HasSuffix(r.URL.Path, "/libpod/info"):
@@ -77,5 +80,44 @@ func (f *fakeEngine) serve(w http.ResponseWriter, r *http.Request) {
 			"host": map[string]any{"security": map[string]any{"rootless": f.rootless}}})
 	default:
 		http.NotFound(w, r)
+	}
+}
+
+// serveVolume keeps volumes for both engines' APIs, enough for the state
+// marker: inspect, create, remove and list.
+func (f *fakeEngine) serveVolume(w http.ResponseWriter, r *http.Request, reply func(any)) {
+	_, rest, _ := strings.Cut(r.URL.Path, "/volumes")
+	name := strings.TrimSuffix(strings.TrimPrefix(rest, "/"), "/json")
+	volume := func(name string) map[string]any {
+		return map[string]any{"Name": name, "Labels": f.volumes[name], "Driver": "local"}
+	}
+	switch {
+	case r.Method == http.MethodPost && name == "create":
+		var body struct {
+			Name   string
+			Labels map[string]string
+		}
+		json.NewDecoder(r.Body).Decode(&body)
+		f.volumes[body.Name] = body.Labels
+		w.WriteHeader(http.StatusCreated)
+		reply(volume(body.Name))
+	case name == "" && r.Method == http.MethodGet:
+		list := []map[string]any{}
+		for name := range f.volumes {
+			list = append(list, volume(name))
+		}
+		if strings.Contains(r.URL.Path, "/libpod/") {
+			reply(list)
+		} else {
+			reply(map[string]any{"Volumes": list})
+		}
+	case f.volumes[name] == nil:
+		w.WriteHeader(http.StatusNotFound)
+		reply(map[string]any{"message": "no such volume", "cause": "no such volume", "response": 404})
+	case r.Method == http.MethodDelete:
+		delete(f.volumes, name)
+		w.WriteHeader(http.StatusNoContent)
+	default:
+		reply(volume(name))
 	}
 }

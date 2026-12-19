@@ -180,6 +180,16 @@ Run `dill -f compose.pkl lock` (`dill lock --file compose.pkl` also works) besid
 
 Configuration loading uses the lock when present and rejects stale, missing, or extra entries. A changed registry tag cannot silently change the selected image, even with `pullPolicy = "always"`. If the pinned digest disappears from the registry and is not available locally under the requested policy, deployment fails; update the lock deliberately rather than expecting a tag fallback. Projects without a lock retain tag-based behavior. Include the lock alongside the entrypoint in every deployment snapshot; deliberately omitting it selects unlocked behavior. A lock pins images, not external volumes, bind contents, or database state.
 
+### Sharing a host with a deploy agent
+
+A program that deploys through Dill's `host` package, such as the Brine agent, leaves a state marker on the engine: an empty volume named `dill-state-<hash>`, labelled `dill.state-marker`, that names its state folder. While a marker exists, `up`, `down`, `teardown`, `stop`, `start`, `restart`, `rm` and `job` take that folder's lock on the stack before they change anything. If the agent is deploying the same stack, the command says so and waits, up to `--timeout`; while the command holds the lock, the agent declines that stack as busy. Other stacks never wait. `--dry-run`, read-only commands and `pull` take no lock.
+
+The command refuses, and says why, when it cannot use the folder: the folder does not exist on this machine, this user cannot open it, it belongs to another user, or it is not the folder the marker names. The last case covers a CLI on a Mac whose engine runs in a VM: a folder at the same path on the Mac is not the agent's. Run the command on the engine's host as the user that owns the folder, or deploy through Brine. Several markers that name different folders are refused too; remove the ones no agent uses with `docker volume rm`.
+
+When an earlier agent deploy of the stack ended with an unknown outcome, the command prints a warning naming the request and goes ahead. Brine keeps refusing that stack until someone acknowledges the request there.
+
+Without a marker nothing changes: the CLI uses no folder and takes no lock. A removed marker, for example after `docker volume prune -a`, comes back the next time the agent opens its state folder; until then the CLI runs without the lock.
+
 ### Service entrypoints and privileged deployment
 
 `entrypoint = List("/bin/sh", "-c", "…")` overrides the image entrypoint as an argument vector; omit it to inherit the image default. `command` remains a separate argument list.

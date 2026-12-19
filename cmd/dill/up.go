@@ -138,6 +138,21 @@ func runUpConfig(ctx context.Context, opts commandOptions, cfg *config.DillConfi
 		isTTY := !opts.Quiet && term.IsTerminal(int(os.Stdout.Fd()))
 		var pullMu sync.Mutex
 		logger.Debug("using stack name", "stack", resolveStackNameWithOptions(cfg, opts))
+		release := func() {}
+		defer func() { release() }()
+		ordinaryOpen := open
+		open = func(ctx context.Context, cfg *config.DillConfig) (orchestrator.Engine, error) {
+			engine, err := ordinaryOpen(ctx, cfg)
+			if err != nil {
+				return nil, err
+			}
+			if release, err = lockHostStack(ctx, opts, engine, cfg.Engine, resolveStackNameWithOptions(cfg, opts)); err != nil {
+				release = func() {}
+				engine.Close()
+				return nil, err
+			}
+			return engine, nil
+		}
 		return core.Deploy(ctx, cfg, core.DeployOptions{
 			Stack: resolveStackNameWithOptions(cfg, opts), Services: names,
 			AllowPrivileged: opts.allowPrivileged, NoDeps: noDeps, NoPrune: opts.NoPrune, ForceRecreate: opts.ForceRecreate,

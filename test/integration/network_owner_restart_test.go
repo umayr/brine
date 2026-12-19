@@ -98,6 +98,7 @@ config {
 			SecretsDir: "/run/dill/secrets", PklPath: pkl, PklCacheDir: t.TempDir()}); err != nil {
 			t.Fatal(err)
 		}
+		forgetMarker(t, env.engine, state)
 		defer h.Close()
 		schema, err := os.ReadFile(filepath.Join(repo, "dill.pkl"))
 		if err != nil {

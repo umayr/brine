@@ -142,6 +142,10 @@ func TestExplicitSocketPinsSDKAndSubprocesses(t *testing.T) {
 					fmt.Fprint(w, `{"message":"no such container","response":404}`)
 				case strings.HasSuffix(r.URL.Path, "/containers/immutable-id/stop"):
 					w.WriteHeader(204)
+				case strings.HasSuffix(r.URL.Path, "/libpod/volumes/json"):
+					fmt.Fprint(w, `[]`) // no state marker
+				case strings.HasSuffix(r.URL.Path, "/volumes"):
+					fmt.Fprint(w, `{"Volumes":[]}`)
 				case strings.HasSuffix(r.URL.Path, "/containers/custom/logs"):
 					// Empty multiplexed log stream is valid for both engines.
 				default:

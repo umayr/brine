@@ -77,6 +77,7 @@ func newApplyFixtureOn(t *testing.T, change func(socket string, o *host.Options)
 	if err != nil {
 		t.Fatal(err, failureDetail(err))
 	}
+	forgetMarker(t, env.engine, options.StateDir)
 	t.Cleanup(func() { h.Close() })
 	f := &applyFixture{t: t, ctx: ctx, h: h, options: options, root: root, bin: dillBinary(t, repo), env: env.engine, socket: socket,
 		stack: fmt.Sprintf("dill-it-apply-%d", time.Now().UnixNano())}

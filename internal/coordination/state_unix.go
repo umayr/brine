@@ -28,7 +28,16 @@ type State struct {
 	fault func(string) error
 }
 
-func Open(ctx context.Context, path string) (*State, error) {
+func Open(ctx context.Context, path string) (*State, error) { return open(ctx, path, true) }
+
+// OpenExisting is Open for a folder that another program set up. It creates
+// nothing in a folder without an identity: that is [ErrNoState].
+func OpenExisting(ctx context.Context, path string) (*State, error) { return open(ctx, path, false) }
+
+// ErrNoState means the folder holds no coordination state.
+var ErrNoState = errors.New("the folder holds no coordination state")
+
+func open(ctx context.Context, path string, create bool) (*State, error) {
 	if !filepath.IsAbs(path) {
 		return nil, errors.New("state directory must be absolute")
 	}
@@ -46,6 +55,13 @@ func Open(ctx context.Context, path string) (*State, error) {
 	if err = unix.Fstat(fd, &st); err != nil || st.Uid != uint32(os.Geteuid()) || st.Mode&0777 != 0700 {
 		dir.Close()
 		return nil, errors.New("state directory must be operator-owned mode 0700")
+	}
+	if !create {
+		var key unix.Stat_t
+		if err = unix.Fstatat(fd, "identity.key", &key, unix.AT_SYMLINK_NOFOLLOW); err != nil {
+			dir.Close()
+			return nil, ErrNoState
+		}
 	}
 	s := &State{dir: dir}
 	bootstrap := sha256.Sum256([]byte("dill-coordination-bootstrap-v1"))

@@ -92,6 +92,7 @@ func TestHostPlanUp(t *testing.T) {
 		errors.As(err, &failure)
 		t.Fatal(err, failure.Detail)
 	}
+	forgetMarker(t, env.engine, state)
 	defer h.Close()
 	first, err := h.Info(ctx)
 	if err != nil {
