@@ -46,6 +46,7 @@ const (
 	HostService_ListImages_FullMethodName           = "/brine.agent.v1.HostService/ListImages"
 	HostService_PullImage_FullMethodName            = "/brine.agent.v1.HostService/PullImage"
 	HostService_RemoveImage_FullMethodName          = "/brine.agent.v1.HostService/RemoveImage"
+	HostService_Console_FullMethodName              = "/brine.agent.v1.HostService/Console"
 	HostService_ListResources_FullMethodName        = "/brine.agent.v1.HostService/ListResources"
 	HostService_StreamHostMetrics_FullMethodName    = "/brine.agent.v1.HostService/StreamHostMetrics"
 	HostService_UploadProject_FullMethodName        = "/brine.agent.v1.HostService/UploadProject"
@@ -78,6 +79,13 @@ type HostServiceClient interface {
 	ListImages(ctx context.Context, in *ListImagesRequest, opts ...grpc.CallOption) (*ListImagesResponse, error)
 	PullImage(ctx context.Context, in *PullImageRequest, opts ...grpc.CallOption) (grpc.ServerStreamingClient[PullImageResponse], error)
 	RemoveImage(ctx context.Context, in *RemoveImageRequest, opts ...grpc.CallOption) (*RemoveImageResponse, error)
+	// Console opens an interactive shell in one container. The first request is
+	// open. The agent answers ready once the shell is attached, or ends the call
+	// with a status if it will not open one. It then relays input and output until
+	// either side ends the call, a limit in access.go is reached, or the time is up.
+	// Ending the call closes the attachment; it does not promise that a command
+	// already started stops. Nothing of the session is kept. Needs deploy.
+	Console(ctx context.Context, opts ...grpc.CallOption) (grpc.BidiStreamingClient[ConsoleRequest, ConsoleResponse], error)
 	ListResources(ctx context.Context, in *ListResourcesRequest, opts ...grpc.CallOption) (*ListResourcesResponse, error)
 	// StreamHostMetrics samples the host only while the call is open.
 	StreamHostMetrics(ctx context.Context, in *StreamHostMetricsRequest, opts ...grpc.CallOption) (grpc.ServerStreamingClient[StreamHostMetricsResponse], error)
@@ -225,6 +233,19 @@ func (c *hostServiceClient) RemoveImage(ctx context.Context, in *RemoveImageRequ
 	return out, nil
 }
 
+func (c *hostServiceClient) Console(ctx context.Context, opts ...grpc.CallOption) (grpc.BidiStreamingClient[ConsoleRequest, ConsoleResponse], error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	stream, err := c.cc.NewStream(ctx, &HostService_ServiceDesc.Streams[2], HostService_Console_FullMethodName, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	x := &grpc.GenericClientStream[ConsoleRequest, ConsoleResponse]{ClientStream: stream}
+	return x, nil
+}
+
+// This type alias is provided for backwards compatibility with existing code that references the prior non-generic stream type by name.
+type HostService_ConsoleClient = grpc.BidiStreamingClient[ConsoleRequest, ConsoleResponse]
+
 func (c *hostServiceClient) ListResources(ctx context.Context, in *ListResourcesRequest, opts ...grpc.CallOption) (*ListResourcesResponse, error) {
 	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
 	out := new(ListResourcesResponse)
@@ -237,7 +258,7 @@ func (c *hostServiceClient) ListResources(ctx context.Context, in *ListResources
 
 func (c *hostServiceClient) StreamHostMetrics(ctx context.Context, in *StreamHostMetricsRequest, opts ...grpc.CallOption) (grpc.ServerStreamingClient[StreamHostMetricsResponse], error) {
 	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
-	stream, err := c.cc.NewStream(ctx, &HostService_ServiceDesc.Streams[2], HostService_StreamHostMetrics_FullMethodName, cOpts...)
+	stream, err := c.cc.NewStream(ctx, &HostService_ServiceDesc.Streams[3], HostService_StreamHostMetrics_FullMethodName, cOpts...)
 	if err != nil {
 		return nil, err
 	}
@@ -256,7 +277,7 @@ type HostService_StreamHostMetricsClient = grpc.ServerStreamingClient[StreamHost
 
 func (c *hostServiceClient) UploadProject(ctx context.Context, opts ...grpc.CallOption) (grpc.ClientStreamingClient[UploadProjectRequest, UploadProjectResponse], error) {
 	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
-	stream, err := c.cc.NewStream(ctx, &HostService_ServiceDesc.Streams[3], HostService_UploadProject_FullMethodName, cOpts...)
+	stream, err := c.cc.NewStream(ctx, &HostService_ServiceDesc.Streams[4], HostService_UploadProject_FullMethodName, cOpts...)
 	if err != nil {
 		return nil, err
 	}
@@ -279,7 +300,7 @@ func (c *hostServiceClient) Plan(ctx context.Context, in *PlanRequest, opts ...g
 
 func (c *hostServiceClient) Apply(ctx context.Context, in *ApplyRequest, opts ...grpc.CallOption) (grpc.ServerStreamingClient[ApplyResponse], error) {
 	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
-	stream, err := c.cc.NewStream(ctx, &HostService_ServiceDesc.Streams[4], HostService_Apply_FullMethodName, cOpts...)
+	stream, err := c.cc.NewStream(ctx, &HostService_ServiceDesc.Streams[5], HostService_Apply_FullMethodName, cOpts...)
 	if err != nil {
 		return nil, err
 	}
@@ -411,6 +432,13 @@ type HostServiceServer interface {
 	ListImages(context.Context, *ListImagesRequest) (*ListImagesResponse, error)
 	PullImage(*PullImageRequest, grpc.ServerStreamingServer[PullImageResponse]) error
 	RemoveImage(context.Context, *RemoveImageRequest) (*RemoveImageResponse, error)
+	// Console opens an interactive shell in one container. The first request is
+	// open. The agent answers ready once the shell is attached, or ends the call
+	// with a status if it will not open one. It then relays input and output until
+	// either side ends the call, a limit in access.go is reached, or the time is up.
+	// Ending the call closes the attachment; it does not promise that a command
+	// already started stops. Nothing of the session is kept. Needs deploy.
+	Console(grpc.BidiStreamingServer[ConsoleRequest, ConsoleResponse]) error
 	ListResources(context.Context, *ListResourcesRequest) (*ListResourcesResponse, error)
 	// StreamHostMetrics samples the host only while the call is open.
 	StreamHostMetrics(*StreamHostMetricsRequest, grpc.ServerStreamingServer[StreamHostMetricsResponse]) error
@@ -476,6 +504,9 @@ func (UnimplementedHostServiceServer) PullImage(*PullImageRequest, grpc.ServerSt
 }
 func (UnimplementedHostServiceServer) RemoveImage(context.Context, *RemoveImageRequest) (*RemoveImageResponse, error) {
 	return nil, status.Error(codes.Unimplemented, "method RemoveImage not implemented")
+}
+func (UnimplementedHostServiceServer) Console(grpc.BidiStreamingServer[ConsoleRequest, ConsoleResponse]) error {
+	return status.Error(codes.Unimplemented, "method Console not implemented")
 }
 func (UnimplementedHostServiceServer) ListResources(context.Context, *ListResourcesRequest) (*ListResourcesResponse, error) {
 	return nil, status.Error(codes.Unimplemented, "method ListResources not implemented")
@@ -690,6 +721,13 @@ func _HostService_RemoveImage_Handler(srv interface{}, ctx context.Context, dec 
 	}
 	return interceptor(ctx, in, info, handler)
 }
+
+func _HostService_Console_Handler(srv interface{}, stream grpc.ServerStream) error {
+	return srv.(HostServiceServer).Console(&grpc.GenericServerStream[ConsoleRequest, ConsoleResponse]{ServerStream: stream})
+}
+
+// This type alias is provided for backwards compatibility with existing code that references the prior non-generic stream type by name.
+type HostService_ConsoleServer = grpc.BidiStreamingServer[ConsoleRequest, ConsoleResponse]
 
 func _HostService_ListResources_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
 	in := new(ListResourcesRequest)
@@ -1030,6 +1068,12 @@ var HostService_ServiceDesc = grpc.ServiceDesc{
 			StreamName:    "PullImage",
 			Handler:       _HostService_PullImage_Handler,
 			ServerStreams: true,
+		},
+		{
+			StreamName:    "Console",
+			Handler:       _HostService_Console_Handler,
+			ServerStreams: true,
+			ClientStreams: true,
 		},
 		{
 			StreamName:    "StreamHostMetrics",

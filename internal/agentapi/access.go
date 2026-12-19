@@ -2,9 +2,22 @@
 // in *.pb.go is generated from agent.proto by "make proto".
 package agentapi
 
+import "time"
+
 // MaxMessageBytes is the largest single message either side accepts. Set it as
 // the send and receive limit of both the gRPC client and server.
 const MaxMessageBytes = 16 << 20
+
+// The limits of one console, which the agent enforces and Brine matches. The
+// frames are small so that a slow reader holds back the engine within a frame.
+const (
+	ConsoleFrameBytes     = 4096
+	ConsoleMaxInputBytes  = 1 << 20
+	ConsoleMaxOutputBytes = 4 << 20
+	ConsoleTTL            = 10 * time.Minute
+	// ConsoleOpenWait is how long the agent waits for the first request.
+	ConsoleOpenWait = 10 * time.Second
+)
 
 // requiredAccess lists every call and the access it needs. A call that is
 // missing here is refused, so a new one cannot be exposed by accident.
@@ -33,6 +46,7 @@ var requiredAccess = map[string]Access{
 	HostService_RemoveSecret_FullMethodName:         Access_ACCESS_DEPLOY,
 	HostService_PullImage_FullMethodName:            Access_ACCESS_DEPLOY,
 	HostService_RemoveImage_FullMethodName:          Access_ACCESS_DEPLOY,
+	HostService_Console_FullMethodName:              Access_ACCESS_DEPLOY,
 }
 
 // Allowed reports whether an agent granted the given access may serve the call

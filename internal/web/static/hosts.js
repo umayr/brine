@@ -444,6 +444,14 @@
       urlWarning.hidden = !unreachable(urlInput.value);
       deployWarning.hidden = form.elements.access.value !== 'deploy';
       rootlessNote.hidden = form.elements.engine.value !== 'podman-rootless';
+      // A console is for Docker with deploy access. Otherwise it is off, and a
+      // disabled box is not sent.
+      const consoleBox = form.elements.console;
+      if (consoleBox) {
+        const offered = form.elements.access.value === 'deploy' && form.elements.engine.value === 'docker';
+        consoleBox.disabled = !offered;
+        if (!offered) consoleBox.checked = false;
+      }
       if (engineSwitch) {
         // Edit: another engine leaves the running agent in place, and crossing
         // between rootful and rootless also changes the agent's key.
@@ -454,6 +462,7 @@
     };
     urlInput.addEventListener('input', refreshWarnings);
     form.addEventListener('change', refreshWarnings);
+    refreshWarnings();
 
     function clearCommand() {
       generation++; // answers and timers of the previous command are ignored

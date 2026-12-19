@@ -158,7 +158,7 @@ test('the remote detail page has logs, metrics and no console', async ({ browser
   await expect(crumbs).toContainText('web');
   await expect(page.locator('#log-container')).toContainText('synthetic log line 1 from web', { timeout: 10000 });
   await expect(page.locator('#log-status')).toHaveText('live');
-  await expect(page.getByText('Console is available for this host only.')).toBeVisible();
+  await expect(page.getByText(/No console here/)).toBeVisible();
   await expect(page.getByRole('button', { name: 'Console' })).toHaveCount(0);
   await page.locator('#container-metrics-refresh').click();
   await expect(page.locator('#container-metrics')).toContainText('CPU');

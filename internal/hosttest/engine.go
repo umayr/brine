@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"net"
 	"strings"
 	"sync"
 	"time"
@@ -43,6 +44,9 @@ type Engine struct {
 	breakPulls  bool
 	failPulls   bool
 	refusePulls bool
+
+	consoleOpens  []string
+	consoleClosed int
 
 	// DaemonID is the engine's identity.
 	DaemonID string
@@ -436,4 +440,64 @@ func (e *Engine) ReadResourceInventory(context.Context) engine.ResourceInventory
 		return engine.ResourceInventory{}
 	}
 	return e.resources
+}
+
+// ConsoleOpens is the ID of every container the engine opened a console in. The
+// shell answers with what it is sent, in upper case, so that a test can tell the
+// two directions apart.
+func (e *Engine) ConsoleOpens() []string {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	return append([]string(nil), e.consoleOpens...)
+}
+
+// ConsoleClosed is the number of consoles that were closed.
+func (e *Engine) ConsoleClosed() int {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	return e.consoleClosed
+}
+
+// OpenContainerConsole opens a console as the real engine does: only a
+// container that console admission accepts, found by a fresh inspect.
+func (e *Engine) OpenContainerConsole(ctx context.Context, id string) (io.ReadWriteCloser, error) {
+	c, err := e.InspectContainer(ctx, id)
+	if err != nil || !engine.ConsoleCandidate(c) || c.ID != id {
+		return nil, errors.New("not eligible")
+	}
+	client, shell := net.Pipe()
+	e.mu.Lock()
+	e.consoleOpens = append(e.consoleOpens, id)
+	e.mu.Unlock()
+	go func() {
+		defer shell.Close()
+		buf := make([]byte, 512)
+		for {
+			n, err := shell.Read(buf)
+			if n > 0 {
+				if _, werr := shell.Write([]byte(strings.ToUpper(string(buf[:n])))); werr != nil {
+					return
+				}
+			}
+			if err != nil {
+				return
+			}
+		}
+	}()
+	return &countedConsole{Conn: client, e: e}, nil
+}
+
+type countedConsole struct {
+	net.Conn
+	e    *Engine
+	once sync.Once
+}
+
+func (c *countedConsole) Close() error {
+	c.once.Do(func() {
+		c.e.mu.Lock()
+		c.e.consoleClosed++
+		c.e.mu.Unlock()
+	})
+	return c.Conn.Close()
 }

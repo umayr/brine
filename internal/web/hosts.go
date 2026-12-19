@@ -178,6 +178,8 @@ type hostView struct {
 	// EditAccess and EditEngine prefill the dialog that changes the host. They
 	// fall back to the safe choices when the host has not said.
 	EditAccess, EditEngine string
+	// EditConsole is whether the host's agent offers consoles now.
+	EditConsole bool
 
 	AgentVersion, DillVersion fact
 	OS                        fact
@@ -243,6 +245,7 @@ func buildHostView(host hosts.Host) hostView {
 		if d.GetAccess() == agentapi.Access_ACCESS_DEPLOY {
 			v.EditAccess = "deploy"
 		}
+		v.EditConsole = hasFeature(d, agentapi.Feature_FEATURE_CONSOLE)
 		if d.GetEngine().GetKind() == agentapi.EngineKind_ENGINE_KIND_PODMAN {
 			v.EditEngine = "podman"
 			if d.GetEngine().GetRootless() {
@@ -372,6 +375,7 @@ func (h *Handler) hostsJoin(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	req := hosts.JoinRequest{Name: strings.TrimSpace(r.PostFormValue("name")), BrineURL: strings.TrimSpace(r.PostFormValue("brine_url"))}
+	req.Console = r.PostFormValue("console") == "1"
 	// Only the edit dialog replaces a running agent.
 	req.Replace = r.PostFormValue("replace") == "1"
 	switch r.PostFormValue("access") {

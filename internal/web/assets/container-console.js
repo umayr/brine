@@ -11,10 +11,26 @@ if (opener && dialog) {
   const target = dialog.querySelector('[data-console-terminal]');
   const csrf = document.querySelector('meta[name="csrf-token"]');
   const warning = 'Commands may continue running after disconnect.';
+  // A refusal whose text is the server's own, safe to show as it is.
+  class Refused extends Error {}
   let session = null;
   let previousFocus = null;
 
   if (start && close && status && target) {
+    // The shell is fixed at 80 columns (the console has no resize message), so in
+    // a box narrower than that the box scrolls sideways. Keep the cursor in view
+    // so what is typed, and the start of each line, are never off to one side.
+    function followCursor(terminal) {
+      const screen = target.querySelector('.xterm-screen');
+      if (!screen || terminal.cols < 1 || target.scrollWidth <= target.clientWidth) return;
+      const cell = screen.offsetWidth / terminal.cols;
+      const x = terminal.buffer.active.cursorX * cell;
+      if (x < target.scrollLeft || x + cell > target.scrollLeft + target.clientWidth) {
+        target.scrollLeft = Math.max(0, x - target.clientWidth + cell * 4);
+      }
+      if (terminal.buffer.active.cursorX < 4) target.scrollLeft = 0;
+    }
+
     function stop(message) {
       const old = session;
       session = null;
@@ -47,7 +63,7 @@ if (opener && dialog) {
 
     close.addEventListener('click', () => dialog.close());
     dialog.addEventListener('close', () => {
-      stop();
+      stop(session ? 'Console closed.' : '');
       if (previousFocus && previousFocus.isConnected) previousFocus.focus();
       previousFocus = null;
     });
@@ -84,6 +100,10 @@ if (opener && dialog) {
           signal: current.abort.signal,
         });
         if (session !== current) return;
+        if (response.status === 409) {
+          const text = (await response.text()).trim();
+          if (text.length > 0 && text.length <= 200) throw new Refused(`${text.replace(/[.;]*$/, '')}.`);
+        }
         if (!response.ok) throw new Error();
         const launch = await response.json();
         if (session !== current) return;
@@ -120,12 +140,16 @@ if (opener && dialog) {
             fail('Console disconnected.');
             return;
           }
-          current.terminal.write(new Uint8Array(event.data));
+          current.terminal.write(new Uint8Array(event.data), () => followCursor(current.terminal));
         };
         socket.onerror = () => fail('Console connection failed.');
-        socket.onclose = () => fail('Console disconnected.');
-      } catch {
-        fail('Console connection failed.');
+        socket.onclose = (event) => {
+          // 1008 is the agent or Brine refusing, with its own short reason.
+          const reason = event.code === 1008 && typeof event.reason === 'string' ? event.reason.trim() : '';
+          fail(reason && reason.length <= 120 ? `${reason.replace(/[.;]*$/, '')}.` : 'Console disconnected.');
+        };
+      } catch (error) {
+        fail(error instanceof Refused ? error.message : 'Console connection failed.');
       }
     });
   }
