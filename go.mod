@@ -11,7 +11,7 @@ require (
 	github.com/docker/docker v28.5.2+incompatible
 	github.com/docker/go-connections v0.6.0
 	github.com/go-chi/chi/v5 v5.3.0
-	github.com/umayr/dill v0.25.1-0.20261219044513-c06342e27284
+	github.com/umayr/dill v0.26.0
 	golang.org/x/crypto v0.61.0
 	golang.org/x/sys v0.51.0
 	google.golang.org/genproto/googleapis/rpc v0.0.0-20260928230214-8a89bd6388cc

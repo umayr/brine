@@ -660,7 +660,11 @@ type EngineInfo struct {
 	// Dill's host.EngineIdentity ("docker:<daemon id>", or "podman:<hash of graph
 	// root and rootless uid>"), so Brine and Dill agree on which engine this is.
 	// When the agent cannot work out an id, engine is unset.
-	Id            string `protobuf:"bytes,3,opt,name=id,proto3" json:"id,omitempty"`
+	Id string `protobuf:"bytes,3,opt,name=id,proto3" json:"id,omitempty"`
+	// rootless is whether the engine runs as an ordinary user, as the engine
+	// reports it ("name=rootless" in its security options). Brine uses it to
+	// pair the host again the same way.
+	Rootless      bool `protobuf:"varint,4,opt,name=rootless,proto3" json:"rootless,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -714,6 +718,13 @@ func (x *EngineInfo) GetId() string {
 		return x.Id
 	}
 	return ""
+}
+
+func (x *EngineInfo) GetRootless() bool {
+	if x != nil {
+		return x.Rootless
+	}
+	return false
 }
 
 type ListContainersRequest struct {
@@ -5667,12 +5678,13 @@ const file_internal_agentapi_agent_proto_rawDesc = "" +
 	"\x12memory_total_bytes\x18\x05 \x01(\x04H\x01R\x10memoryTotalBytes\x88\x01\x01B\f\n" +
 	"\n" +
 	"_cpu_countB\x15\n" +
-	"\x13_memory_total_bytes\"f\n" +
+	"\x13_memory_total_bytes\"\x82\x01\n" +
 	"\n" +
 	"EngineInfo\x12.\n" +
 	"\x04kind\x18\x01 \x01(\x0e2\x1a.brine.agent.v1.EngineKindR\x04kind\x12\x18\n" +
 	"\aversion\x18\x02 \x01(\tR\aversion\x12\x0e\n" +
-	"\x02id\x18\x03 \x01(\tR\x02id\"\x17\n" +
+	"\x02id\x18\x03 \x01(\tR\x02id\x12\x1a\n" +
+	"\brootless\x18\x04 \x01(\bR\brootless\"\x17\n" +
 	"\x15ListContainersRequest\"\xad\x01\n" +
 	"\x16ListContainersResponse\x12;\n" +
 	"\vobserved_at\x18\x01 \x01(\v2\x1a.google.protobuf.TimestampR\n" +

@@ -141,7 +141,7 @@ func TestJournalDeploymentStatusTransportTimeout(t *testing.T) {
 }
 
 func TestHTTPSPreviewVerifiesReceiptTarget(t *testing.T) {
-	golden, err := os.ReadFile("../dill/testdata/dill-0.25.0/preflight/preview-up-create.json")
+	golden, err := os.ReadFile("../dill/testdata/dill-0.26.0/preflight/preview-up-create.json")
 	if err != nil {
 		t.Fatal(err)
 	}

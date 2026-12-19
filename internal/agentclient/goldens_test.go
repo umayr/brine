@@ -22,7 +22,7 @@ import (
 // Brine has no dill.operation/1 decoder. An agent answering with one of those
 // results, even a successful one, must be refused on every route.
 func TestGoldenOperationResultsRefusedFromAgent(t *testing.T) {
-	paths, err := filepath.Glob("../dill/testdata/dill-0.25.0/operation/*.json")
+	paths, err := filepath.Glob("../dill/testdata/dill-0.26.0/operation/*.json")
 	if err != nil || len(paths) == 0 {
 		t.Fatal("no goldens", err)
 	}
@@ -101,7 +101,7 @@ func TestGoldenOperationResultsRefusedFromAgent(t *testing.T) {
 // The agent forwards Dill's preflight result as the deployment preview. Only a
 // succeeded one is a preview; failed, unknown and unsupported are refused.
 func TestGoldenPreflightPreviewFromAgent(t *testing.T) {
-	paths, err := filepath.Glob("../dill/testdata/dill-0.25.0/preflight/preview-*.json")
+	paths, err := filepath.Glob("../dill/testdata/dill-0.26.0/preflight/preview-*.json")
 	if err != nil || len(paths) == 0 {
 		t.Fatal("no goldens", err)
 	}
