@@ -299,8 +299,8 @@ func TestHostConsoleNeedsTheHostToOfferIt(t *testing.T) {
 			if code, _ := r.launch(r.client, r.path(box.ID), r.origin, r.csrf); code == 200 {
 				t.Fatal("a ticket was issued")
 			}
-			if page := detail(r); strings.Contains(page, "data-console-open") || !strings.Contains(page, "No console here") {
-				t.Fatal("the page offers a console, or does not say why not")
+			if page := detail(r); strings.Contains(page, "data-console-open") || !strings.Contains(page, "No console here") || strings.Contains(page, "console switch is off") {
+				t.Fatal("the page offers a console, or does not say why not, or blames Brine's switch")
 			}
 		})
 	}

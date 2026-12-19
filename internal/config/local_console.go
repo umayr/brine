@@ -13,12 +13,16 @@ func (c *Config) validateLocalConsole() error {
 	if c.LocalConsoleOrigin == "" {
 		return nil
 	}
-	if c.NoAuth || c.Engine != "docker" || c.Dev {
-		return errors.New("local console requires authenticated Docker without dev mode")
+	// The switch also offers consoles on paired Docker hosts, so it does not need
+	// Brine's own engine to be Docker. Only a Docker engine gets a local console.
+	if c.NoAuth || c.Dev {
+		return errors.New("the console switch requires authentication and no dev mode")
 	}
-	socket := strings.TrimPrefix(c.EngineSocket, "unix://")
-	if !filepath.IsAbs(socket) || filepath.Clean(socket) != socket || socket == "/" || strings.ContainsAny(socket, "\x00\r\n?#%") {
-		return errors.New("local console requires an explicitly configured local Unix engine socket")
+	if c.Engine == "docker" {
+		socket := strings.TrimPrefix(c.EngineSocket, "unix://")
+		if !filepath.IsAbs(socket) || filepath.Clean(socket) != socket || socket == "/" || strings.ContainsAny(socket, "\x00\r\n?#%") {
+			return errors.New("local console requires an explicitly configured local Unix engine socket")
+		}
 	}
 	o, err := url.Parse(c.LocalConsoleOrigin)
 	if err != nil || o.Hostname() == "" || o.User != nil || c.LocalConsoleOrigin != o.Scheme+"://"+o.Host || strings.ToLower(o.Host) != o.Host || strings.HasSuffix(o.Host, ":") {

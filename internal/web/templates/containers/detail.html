@@ -136,7 +136,7 @@
     </section>
   </div>
 
-  {{if and .Remote (not .ConsoleAvailable)}}<p class="cd-note" id="console-remote-note">No console here. A console needs a Docker host that allows it, deploy access, and a container labelled <code>io.brine.console=allowed</code> that Dill does not manage.</p>{{end}}
+  {{if and .Remote (not .ConsoleAvailable)}}<p class="cd-note" id="console-remote-note">{{if .ConsoleSwitchOff}}No console here. Brine's console switch is off: start Brine with <code>--local-console-origin</code> and sign-in enabled to offer consoles.{{else}}No console here. A console needs a Docker host that allows it, deploy access, and a container labelled <code>io.brine.console=allowed</code> that Dill does not manage, opened from Brine's own address.{{end}}</p>{{end}}
   {{if .Remote}}
   <script src="/static/host-containers.js" defer></script>{{end}}
 
