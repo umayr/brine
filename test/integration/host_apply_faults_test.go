@@ -880,3 +880,201 @@ func TestHostApplyStartWithSecrets(t *testing.T) {
 		}
 	}
 }
+
+// jobsRecipe is a recipe with the jobs the job tests use.
+func jobsRecipe(f *applyFixture, jobs string) {
+	f.recipeWith("jobs {\n"+jobs+"\n}", map[string]string{"web": sleeper("")})
+}
+
+func jobLine(name, command, extra string) string {
+	return `["` + name + `"] { image = "` + applyImage + `"; command = List(` + command + `); ` + extra + ` }`
+}
+
+// A cancel while a job runs ends the run with the job left to run: cancelled,
+// not unknown, and the step is not reported done.
+func TestHostApplyJobCancelled(t *testing.T) {
+	f, proxy := proxied(t)
+	jobsRecipe(f, jobLine("slow", `"sleep", "30"`, `timeout = 60.s`)+"\n"+jobLine("later", `"true"`, `afterJobs { "slow" }`))
+	f.up(t)
+	r := f.jobRequest("later")
+	p := f.plan(r)
+	held := proxy.add(call(http.MethodPost, pathWait), false, 1)
+	held.armed.Store(true)
+	ctx, cancel := context.WithCancel(f.ctx)
+	defer cancel()
+	go func() {
+		<-held.hit
+		cancel()
+	}()
+	res, err := f.h.Apply(ctx, host.ApplyRequest{RequestID: f.id(), Request: r, Digest: p.Digest}, nil)
+	t.Cleanup(func() { close(held.release) })
+	if res.Outcome != host.OutcomeCancelled || reasonOf(t, err) != host.ReasonCancelled {
+		t.Fatal(err, res)
+	}
+	slow, later := resultOf(res, host.JobRun, "slow"), resultOf(res, host.JobRun, "later")
+	if slow != nil && !strings.Contains(slow.Detail, "the container is running") {
+		t.Fatal("the state is not reported as it was:", slow.Detail)
+	}
+	if slow == nil || slow.State == host.ResourceDone || later == nil || later.State != host.ResourceNotAttempted {
+		t.Fatal("slow", slow, "later", later)
+	}
+	t.Cleanup(func() { runEngine(t, f.env, "rm", "-f", engineContainerOf(t, f, "slow")) })
+}
+
+// A job whose start has no answer is unknown, and the jobs after it are not run.
+func TestHostApplyJobNoAnswer(t *testing.T) {
+	f, proxy := proxied(t)
+	jobsRecipe(f, jobLine("first", `"true"`, "")+"\n"+jobLine("second", `"true"`, `afterJobs { "first" }`))
+	f.up(t)
+	r := f.jobRequest("second")
+	p := f.plan(r)
+	cut := proxy.add(call(http.MethodPost, `/containers/[^/]+/start$`), true, 0)
+	cut.armed.Store(true)
+	res, err := f.apply(r, p)
+	if res.Outcome != host.OutcomeUnknown || reasonOf(t, err) == host.ReasonJobFailed {
+		t.Fatal(err, res)
+	}
+	if first := resultOf(res, host.JobRun, "first"); first == nil || first.State != host.ResourceUnknown {
+		t.Fatal("first", first)
+	}
+	if second := resultOf(res, host.JobRun, "second"); second == nil || second.State != host.ResourceNotAttempted {
+		t.Fatal("second", second)
+	}
+	// What was cut is left created, and a retry is how it is run again.
+	cut.armed.Store(false)
+	if _, err := f.h.Acknowledge(f.ctx, res.RequestID); err != nil {
+		t.Fatal(err)
+	}
+	// RetryJob is for the job that is named, as for dill job.
+	again := f.jobRequest("first")
+	if _, err := f.h.Plan(f.ctx, again); reasonOf(t, err) != host.ReasonInvalidRequest {
+		t.Fatal("a job with no known exit needs RetryJob:", err)
+	}
+	again.RetryJob = true
+	if res, err := f.apply(again, f.plan(again)); err != nil || res.Outcome != host.OutcomeSucceeded {
+		t.Fatal("retry:", err, failureDetail(err), res)
+	}
+}
+
+// A job that failed before may run again without RetryJob, as dill job allows.
+func TestHostApplyJobRerunAfterFailure(t *testing.T) {
+	f := newApplyFixture(t)
+	jobsRecipe(f, jobLine("flaky", `"false"`, ""))
+	f.up(t)
+	r := f.jobRequest("flaky")
+	for i := 0; i < 2; i++ {
+		res, err := f.apply(r, f.plan(r))
+		if res.Outcome != host.OutcomeFailed || reasonOf(t, err) != host.ReasonJobFailed {
+			t.Fatal("run", i, err, res)
+		}
+	}
+	// RetryJob changes nothing for a job whose last attempt has a known exit.
+	r.RetryJob = true
+	if res, err := f.apply(r, f.plan(r)); res.Outcome != host.OutcomeFailed || reasonOf(t, err) != host.ReasonJobFailed {
+		t.Fatal("retry", err, res)
+	}
+}
+
+// An afterDown job that fails after the removal: the removal is done and the
+// hook is failed, and the outcome is never succeeded.
+func TestHostApplyAfterDownFails(t *testing.T) {
+	f := newApplyFixture(t)
+	f.recipeWith(`jobs { `+jobLine("after", `"false"`, "")+` }`, map[string]string{"web": sleeper(`hooks { afterDown { new { job = "after" } } }`)})
+	f.up(t)
+	down := f.removal(host.Down, true)
+	res, err := f.apply(down, f.plan(down))
+	if res.Outcome != host.OutcomeFailed || reasonOf(t, err) != host.ReasonJobFailed {
+		t.Fatal(err, res)
+	}
+	web := serviceResult(res, "web")
+	job := resultOf(res, host.JobRun, "after")
+	if web == nil || web.State != host.ResourceDone || job == nil || job.State != host.ResourceFailed {
+		t.Fatal("web", web, "job", job)
+	}
+}
+
+// Secret files are attached for a job and for a down hook.
+func TestHostApplyJobWithSecrets(t *testing.T) {
+	home, err := os.UserHomeDir()
+	if err != nil {
+		t.Fatal(err)
+	}
+	dir, err := os.MkdirTemp(home, ".dill-it-")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { os.RemoveAll(dir) })
+	f := newApplyFixtureOn(t, func(_ string, o *host.Options) { o.SecretsDir = filepath.Join(dir, "secrets") })
+	grant := host.SecretGrant{Name: "api", UID: int64(os.Getuid()), GID: int64(os.Getgid()), Mode: 0o400}
+	service := sleeper(fmt.Sprintf(`secrets { new { name = "api"; target = "/run/secrets/api"; uid = %d; gid = %d } } hooks { beforeDown { new { job = "bye" } } }`, grant.UID, grant.GID))
+	f.recipeWith(fmt.Sprintf(`name = %q; secrets { new { name = "api" } } jobs { %s %s }`, f.stack, jobLine("seed", `"true"`, `trigger = "manual"`), jobLine("bye", `"true"`, "")), map[string]string{"web": service})
+	if err := f.h.WriteSecret(f.ctx, f.stack, grant, []byte("one")); err != nil {
+		t.Fatal(err)
+	}
+	r := f.request()
+	r.Recipe.Variables = map[string]string{"VALUE": "x"}
+	p, err := f.h.Plan(f.ctx, r)
+	if err != nil {
+		if reasonOf(t, err) == host.ReasonSecretFilesUnsupported {
+			t.Skip("the engine cannot mount secret files")
+		}
+		t.Fatal(err, failureDetail(err))
+	}
+	if res, err := f.apply(r, p); err != nil || res.Outcome != host.OutcomeSucceeded {
+		t.Fatal("up:", err, failureDetail(err), res)
+	}
+	job := f.jobRequest("seed")
+	if res, err := f.apply(job, f.plan(job)); err != nil || res.Outcome != host.OutcomeSucceeded {
+		t.Fatal("job:", err, failureDetail(err), res)
+	}
+	down := f.removal(host.Down, true)
+	if res, err := f.apply(down, f.plan(down)); err != nil || res.Outcome != host.OutcomeSucceeded {
+		t.Fatal("down:", err, failureDetail(err), res)
+	}
+}
+
+// engineContainerOf is the container of a job by its label, to remove by hand.
+func engineContainerOf(t *testing.T, f *applyFixture, job string) string {
+	t.Helper()
+	return runEngine(t, f.env, "ps", "-aq", "--filter", "label=dill.job-name="+job)
+}
+
+// A down whose recipe has jobs but no down hooks does not need the secret files:
+// a stack whose files were removed first can still be taken down.
+func TestHostApplyDownWithoutSecretFiles(t *testing.T) {
+	home, err := os.UserHomeDir()
+	if err != nil {
+		t.Fatal(err)
+	}
+	dir, err := os.MkdirTemp(home, ".dill-it-")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { os.RemoveAll(dir) })
+	f := newApplyFixtureOn(t, func(_ string, o *host.Options) { o.SecretsDir = filepath.Join(dir, "secrets") })
+	grant := host.SecretGrant{Name: "api", UID: int64(os.Getuid()), GID: int64(os.Getgid()), Mode: 0o400}
+	service := sleeper(fmt.Sprintf(`secrets { new { name = "api"; target = "/run/secrets/api"; uid = %d; gid = %d } }`, grant.UID, grant.GID))
+	f.recipeWith(fmt.Sprintf(`name = %q; secrets { new { name = "api" } } jobs { %s }`, f.stack, jobLine("seed", `"true"`, `trigger = "manual"`)), map[string]string{"web": service})
+	if err := f.h.WriteSecret(f.ctx, f.stack, grant, []byte("one")); err != nil {
+		t.Fatal(err)
+	}
+	r := f.request()
+	r.Recipe.Variables = map[string]string{"VALUE": "x"}
+	p, err := f.h.Plan(f.ctx, r)
+	if err != nil {
+		if reasonOf(t, err) == host.ReasonSecretFilesUnsupported {
+			t.Skip("the engine cannot mount secret files")
+		}
+		t.Fatal(err, failureDetail(err))
+	}
+	if res, err := f.apply(r, p); err != nil || res.Outcome != host.OutcomeSucceeded {
+		t.Fatal("up:", err, failureDetail(err), res)
+	}
+	if removed, err := f.h.RemoveSecret(f.ctx, f.stack, "api"); err != nil || !removed {
+		t.Fatal("remove secret:", removed, err)
+	}
+	down := f.removal(host.Down, true)
+	if res, err := f.apply(down, f.plan(down)); err != nil || res.Outcome != host.OutcomeSucceeded {
+		t.Fatal("down:", err, failureDetail(err), res)
+	}
+}

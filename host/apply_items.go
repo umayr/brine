@@ -14,8 +14,9 @@ import (
 // item is one resource of the result.
 type item struct {
 	res     ResourceResult
-	begun   bool // a step on it was started
-	started bool // its container was created and started
+	begun   bool   // a step on it was started
+	started bool   // its container was created and started
+	seen    string // a job container the cancel left, as the engine said it was
 }
 
 func key(kind ResourceKind, name string) string { return string(kind) + "\x00" + name }
@@ -347,6 +348,9 @@ func (a *applyRun) settle(err error, outcome Outcome, reason Reason, text string
 				it.res.State, it.res.Reason, it.res.Detail = ResourceFailed, reason, "cancelled before it finished"
 				if it.started {
 					it.res.Detail = "started, health not checked"
+				}
+				if it.seen != "" {
+					it.res.Detail = "started, not waited for; the container is " + it.seen
 				}
 			case it.begun:
 				it.res.State, it.res.Reason, it.res.Detail = ResourceFailed, reason, text

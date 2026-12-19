@@ -32,7 +32,7 @@ const (
 	ReasonEngineUnavailable Reason = "engine_unavailable"
 	ReasonEngineError       Reason = "engine_error"
 	ReasonImageUnavailable  Reason = "image_unavailable"
-	ReasonUnhealthy         Reason = "unhealthy"
+	ReasonUnhealthy         Reason = "unhealthy" // did not become ready: unhealthy, crash-looping, or exited and not restarted; see Detail
 	ReasonJobFailed         Reason = "job_failed"
 	ReasonJobRequired       Reason = "job_required" // a manual job has not succeeded
 	ReasonTimeout           Reason = "timeout"

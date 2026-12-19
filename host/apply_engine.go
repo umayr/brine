@@ -66,7 +66,7 @@ func (e *dockerRecorded) StartJob(ctx context.Context, id string) error {
 	return e.a.startJob(ctx, id, func(c context.Context) error { return e.DockerEngine.StartJob(c, id) })
 }
 func (e *dockerRecorded) WaitJob(ctx context.Context, id string) (orchestrator.JobResult, error) {
-	return e.a.waitJob(ctx, id, func() (orchestrator.JobResult, error) { return e.DockerEngine.WaitJob(ctx, id) })
+	return e.a.waitJob(ctx, e.DockerEngine, id, func() (orchestrator.JobResult, error) { return e.DockerEngine.WaitJob(ctx, id) })
 }
 func (e *dockerRecorded) IsReady(ctx context.Context, name string, health bool) (bool, error) {
 	return retried(e.a, ctx, func() (bool, error) { return e.DockerEngine.IsReady(ctx, name, health) })
@@ -106,7 +106,7 @@ func (e *podmanRecorded) StartJob(ctx context.Context, id string) error {
 	return e.a.startJob(ctx, id, func(c context.Context) error { return e.PodmanEngine.StartJob(c, id) })
 }
 func (e *podmanRecorded) WaitJob(ctx context.Context, id string) (orchestrator.JobResult, error) {
-	return e.a.waitJob(ctx, id, func() (orchestrator.JobResult, error) { return e.PodmanEngine.WaitJob(ctx, id) })
+	return e.a.waitJob(ctx, e.PodmanEngine, id, func() (orchestrator.JobResult, error) { return e.PodmanEngine.WaitJob(ctx, id) })
 }
 func (e *podmanRecorded) IsReady(ctx context.Context, name string, health bool) (bool, error) {
 	return retried(e.a, ctx, func() (bool, error) { return e.PodmanEngine.IsReady(ctx, name, health) })
@@ -475,11 +475,25 @@ func (a *applyRun) startJob(ctx context.Context, id string, do func(context.Cont
 	return err
 }
 
-func (a *applyRun) waitJob(ctx context.Context, id string, do func() (orchestrator.JobResult, error)) (orchestrator.JobResult, error) {
+func (a *applyRun) waitJob(ctx context.Context, inner orchestrator.Engine, id string, do func() (orchestrator.JobResult, error)) (orchestrator.JobResult, error) {
 	result, err := retried(a, ctx, func() (orchestrator.JobResult, error) { return do() })
+	// A cancel stops the wait and leaves the job alone. The step is not unknown
+	// if the engine says what the container is: that is what is reported.
+	var seen string
+	var cancelled bool
+	if err != nil && ctx.Err() != nil {
+		var lerr error
+		if seen, lerr = a.look(inner, id); lerr == nil {
+			cancelled = true
+		}
+	}
 	a.with(func() {
 		it := a.byKey[key(JobRun, a.jobIDs[id])]
 		switch {
+		case cancelled:
+			if it != nil {
+				it.started, it.seen = true, seen
+			}
 		case err != nil || !result.Known:
 			// What the job did is not known, and neither is the outcome.
 			name := id

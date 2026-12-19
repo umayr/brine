@@ -1,7 +1,6 @@
 package host
 
 import (
-	"cmp"
 	"context"
 	"errors"
 	"maps"
@@ -9,6 +8,7 @@ import (
 	"sort"
 	"strings"
 
+	"github.com/umayr/dill/core"
 	"github.com/umayr/dill/internal/config"
 	"github.com/umayr/dill/internal/dag"
 	"github.com/umayr/dill/internal/orchestrator"
@@ -26,6 +26,8 @@ type removing struct {
 	images   []imageRef     // teardown
 	volumes  []string       // teardown keeps them
 	order    *dag.RemovalOrder
+	before   []string // beforeDown jobs, which down runs first
+	after    []string // afterDown jobs, which it runs last
 }
 
 // jobContainer is a container a job left, with the outcome it records.
@@ -136,8 +138,21 @@ func (h *Host) observeRemoval(ctx context.Context, ev *evaluated, engine orchest
 			return fail(errors.Join(err, errors.New("no status of "+resource.Name)))
 		}
 		lives[resource.ID], out.states[resource.ID] = live, status.State
-		if request.Action == Down && (intent.DownHookDigests[resource.ID] != "" || downHooks(cfg, resource.Service)) {
-			return nil, &Error{Reason: ReasonUnsupported, Detail: "service " + cmp.Or(resource.Service, resource.Name) + " has down hooks, and this version does not run them"}
+	}
+	if request.Action == Down {
+		// As dill down does: the beforeDown jobs run before anything is
+		// stopped, the afterDown jobs once everything is removed.
+		var err error
+		out.before, out.after, err = core.PlanDownHooks(ctx, engine, intent, cfg)
+		switch {
+		case errors.Is(err, core.ErrManualJobRequired):
+			return nil, &Error{Reason: ReasonJobRequired, Detail: detail(err.Error(), ev.values)}
+		case errors.Is(err, core.ErrJobBlocked), errors.Is(err, core.ErrDownHooksUnavailable):
+			return nil, &Error{Reason: ReasonInvalidRequest, Detail: detail(err.Error(), ev.values)}
+		case errors.Is(err, orchestrator.ErrOwnershipConflict):
+			return nil, &Error{Reason: ReasonOwnershipConflict, Detail: detail(err.Error(), ev.values)}
+		case err != nil:
+			return fail(err)
 		}
 	}
 	if out.order, err = dag.NewRemovalOrder(cfg, stack); err != nil {
@@ -206,6 +221,14 @@ func (h *Host) observeRemoval(ctx context.Context, ev *evaluated, engine orchest
 		}
 	}
 	out.plan = Plan{Stack: stack, Action: request.Action, Changes: changes, Hooks: []Hook{}}
+	for _, hook := range []struct {
+		phase string
+		jobs  []string
+	}{{"beforeDown", out.before}, {"afterDown", out.after}} {
+		for _, job := range hook.jobs {
+			out.plan.Hooks = append(out.plan.Hooks, Hook{Phase: hook.phase, Job: job, Manual: cfg.Jobs[job].Manual()})
+		}
+	}
 	type reviewed struct {
 		Name, Service, ID, Verb string
 	}
@@ -221,21 +244,14 @@ func (h *Host) observeRemoval(ctx context.Context, ev *evaluated, engine orchest
 		Jobs       []jobContainer
 		Volumes    []string
 		Images     []imageRef
-	}{request, stack, engineID, items, out.jobs, out.volumes, out.images})
+		Before     []string
+		After      []string
+	}{request, stack, engineID, items, out.jobs, out.volumes, out.images, out.before, out.after})
 	if review == nil {
 		return nil, &Error{Reason: ReasonInternal}
 	}
 	out.plan.Digest = h.state.Sign(review)
 	return out, nil
-}
-
-// downHooks reports whether a service of the recipe has jobs that down runs.
-func downHooks(cfg *config.DillConfig, service string) bool {
-	if cfg == nil || cfg.Services[service] == nil {
-		return false
-	}
-	digest, err := config.DownHookDigest(cfg, service)
-	return err != nil || digest != ""
 }
 
 // orderRemoval puts dependents first. A recipe says so: a consumer of a

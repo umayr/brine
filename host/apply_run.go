@@ -49,8 +49,8 @@ func (h *Host) apply(ctx context.Context, request ApplyRequest, events func(Even
 	switch {
 	case !requestIDPattern.MatchString(request.RequestID):
 		return Result{}, &Error{Reason: ReasonInvalidRequest, Detail: "RequestID is 32 lowercase hexadecimal characters"}
-	case r.Action != Up && !removes(r.Action) && !starts(r.Action):
-		return Result{}, &Error{Reason: ReasonUnsupported, Detail: "this version applies up, stop, down, rm, teardown, start and restart only"}
+	case r.Action != Up && !removes(r.Action) && !starts(r.Action) && r.Action != Job:
+		return Result{}, &Error{Reason: ReasonUnsupported, Detail: "this version applies up, stop, down, rm, teardown, start, restart and job only"}
 	case r.Stack == "" || request.Digest == "":
 		return Result{}, &Error{Reason: ReasonInvalidRequest, Detail: "Stack and Digest are required"}
 	}
@@ -120,6 +120,7 @@ type applyRun struct {
 	engineID string
 	removal  *removing // a stop or down
 	starting *starting // a start or restart
+	jobbing  *jobbing  // a job
 	unhold   func()
 
 	// What the second plan found, and what step 6 read last.
@@ -169,6 +170,9 @@ func (a *applyRun) run(ctx context.Context) (Result, error) {
 	h, r := a.h, a.req.Request
 	if starts(r.Action) {
 		return a.runStart(ctx)
+	}
+	if r.Action == Job {
+		return a.runJob(ctx)
 	}
 	if r.Action != Up {
 		return a.runRemoval(ctx)
