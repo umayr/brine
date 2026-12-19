@@ -742,6 +742,26 @@ func (h *Handler) HostName(id string) string { return h.hostName(id) }
 // Nothing is sent until before returns nil. confirm is the stack name a person
 // typed for a teardown; automation passes none, so it never tears down.
 func (h *Handler) AutomateHostDeploy(ctx context.Context, name, actor, action, confirm string, apply bool, before func() error) (hostdeploy.AutomateResult, error) {
+	return h.automate(ctx, name, actor, action, confirm, nil, apply, before)
+}
+
+// RemoveForDelete takes down a stack on this machine before it is deleted, as
+// the dill program's down did. confirm is the stack name the person typed; with
+// it, the down may run by the stack's labels when its project cannot be used,
+// and removes exactly what a down by labels removes.
+func (h *Handler) RemoveForDelete(ctx context.Context, name, actor, confirm string) (hostdeploy.AutomateResult, error) {
+	stack, err := h.store.Get(name)
+	if err != nil {
+		return hostdeploy.AutomateResult{}, err
+	}
+	if host, ok := h.deployHost(stack); !ok || host != hostdeploy.LocalHost {
+		return hostdeploy.AutomateResult{}, hostdeploy.ErrNotDeployable
+	}
+	return h.automate(ctx, name, actor, hostdeploy.ActionDown, confirm, nil, true, nil)
+}
+
+// automate is AutomateHostDeploy, limited to services when it names some.
+func (h *Handler) automate(ctx context.Context, name, actor, action, confirm string, services []string, apply bool, before func() error) (hostdeploy.AutomateResult, error) {
 	var none hostdeploy.AutomateResult
 	stack, err := h.store.Get(name)
 	if err != nil {
@@ -760,11 +780,16 @@ func (h *Handler) AutomateHostDeploy(ctx context.Context, name, actor, action, c
 	}
 	src, err := h.hostSource(ctx, stack)
 	if err != nil {
-		return none, fmt.Errorf("%w: %v", ErrHostSource, err)
+		if hostdeploy.NeedsProject(action) || len(services) > 0 {
+			return none, fmt.Errorf("%w: %v", ErrHostSource, err)
+		}
+		// A stop or down goes on without the project, as on the page; Automate
+		// then refuses to run it by labels unless a person typed the name.
+		src = hostdeploy.Source{}
 	}
 	in := hostdeploy.PlanInput{
 		Stack: name, Host: host, Actor: actor, Entrypoint: stack.EffectiveEntrypoint(),
-		Variables: vars, Source: src, Action: action, Confirm: confirm,
+		Variables: vars, Source: src, Action: action, Confirm: confirm, Services: services,
 	}
 	if !apply {
 		in.Transient = true

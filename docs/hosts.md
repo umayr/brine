@@ -155,9 +155,27 @@ package, so it leaves nothing on the engine.
 
 Local stacks are moving to it. When a build turns that on, a local stack's
 **Plan**, **Start**, **Stop**, **Restart**, **Down** and **Teardown** are
-reviewed and sent as a host stack's are, to the target **this machine**;
-**Delete** still runs the `dill` program, against the same engine. Variables and secret files
-are the stack's local ones. History, Activity, Attention and the deployed
+reviewed and sent as a host stack's are, to the target **this machine**.
+Variables and secret files are the stack's local ones. The rest moves with
+them:
+
+- A managed container's own **Start**, **Stop** and **Restart** plan and apply
+  for its one service in a single call, as the API does. Dill finds the service
+  through the project, so the project is always sent and nothing runs by
+  labels; what a person would have to review first is refused and nothing is
+  sent. **Emergency stop** still goes to the engine directly.
+- The **Containers** tab lists what the agent reports for the stack. An agent
+  that cannot be reached leaves the tab unavailable, never empty.
+- **Delete** with its containers takes the stack down through the agent first,
+  and deletes it only after a successful down; a refusal, failure or unknown
+  outcome leaves the stack in place. Down removes what the `dill` program's down
+  removed and keeps volumes. When the project cannot be used, the down runs by
+  the stack's labels only if the request carries the stack's exact name, which
+  the stack page's Delete asks for; the answer then says "stopped by labels,
+  recipe unreadable". The stack list's Delete asks for no name, so it is refused
+  in that case, and nothing automated ever runs by labels.
+
+ History, Activity, Attention and the deployed
 revision read the local attempt history and the agent's deploy records
 together, so attempts made before the switch still count. A local stack is Brine's own whoever started it, as
 it is for the `dill` program: there is no take-over review, and the API's up
