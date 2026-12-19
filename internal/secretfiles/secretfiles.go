@@ -10,7 +10,7 @@ import (
 	"slices"
 	"strings"
 
-	"github.com/umayr/brine/internal/brokerapp"
+	"github.com/umayr/brine/internal/secretproviders"
 	"github.com/umayr/brine/internal/secrets"
 )
 
@@ -77,7 +77,7 @@ func IdentityError() *Error { return &Error{Reason: "stack identity unavailable"
 type Providers interface {
 	Acquire(context.Context, secrets.Selector) (secrets.Value, error)
 	// ManagedConnections lists the connections a binding may use.
-	ManagedConnections() []brokerapp.Connection
+	ManagedConnections() []secretproviders.Connection
 }
 
 // Manager applies managed bindings before operations.

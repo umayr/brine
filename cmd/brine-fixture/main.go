@@ -25,14 +25,12 @@ import (
 	"github.com/umayr/brine/internal/agent"
 	"github.com/umayr/brine/internal/api"
 	"github.com/umayr/brine/internal/auth"
-	"github.com/umayr/brine/internal/brokerapp"
 	"github.com/umayr/brine/internal/config"
 	"github.com/umayr/brine/internal/configvars"
 	"github.com/umayr/brine/internal/dill"
 	"github.com/umayr/brine/internal/engine"
 	"github.com/umayr/brine/internal/git"
 	"github.com/umayr/brine/internal/httpx"
-	"github.com/umayr/brine/internal/secretbroker"
 	"github.com/umayr/brine/internal/secretfiles"
 	"github.com/umayr/brine/internal/secrets"
 	"github.com/umayr/brine/internal/store"
@@ -44,7 +42,6 @@ func main() {
 	withAuth := flag.Bool("auth", false, "enable disposable admin login (fixture-only-not-a-secret)")
 	syntheticStaging := flag.Bool("synthetic-staging", false, "enable disposable fake local snapshot staging fixture")
 	syntheticWebhooks := flag.Bool("synthetic-webhooks", false, "enable disposable webhook management fixture; never sends HTTP or runs actions")
-	syntheticSecrets := flag.Bool("synthetic-secrets", false, "enable reference-only broker UI fixtures; requires --auth; never acquires values or deploys")
 	syntheticManaged := flag.Bool("synthetic-managed-secrets", false, "enable the managed secrets panel over a fixed Dill reply; requires --auth; never acquires values or deploys")
 	syntheticRemote := flag.Bool("synthetic-remote", false, "enable the remote host pages over synthetic hosts; requires --auth; GET only, never connects anywhere")
 	syntheticBackup := flag.String("synthetic-backup", "", "synthetic Backup settings: ok, failing (runs answer busy, then failed) or unreadable; requires --auth; never touches a real destination")
@@ -70,9 +67,6 @@ func main() {
 	}
 	if *syntheticManaged {
 		*withAuth = true
-	}
-	if *syntheticSecrets && !*withAuth {
-		log.Fatal("synthetic secrets requires --auth")
 	}
 	dir, err := os.MkdirTemp("", "brine-ui-fixture-")
 	if err != nil {
@@ -265,11 +259,10 @@ esac
 			stagingOnly := *syntheticStaging && r.Method == http.MethodPost && (r.URL.Path == "/web/stacks/homepage/staging/prepare" || r.URL.Path == "/web/stacks/homepage/staging/confirm")
 			hooksOnly := *syntheticWebhooks && strings.HasPrefix(r.URL.Path, "/api/webhooks/")
 			backupOnly := *syntheticBackup != "" && r.Method == http.MethodPost && r.URL.Path == "/settings/backup/run"
-			referencesOnly := *syntheticSecrets && r.Method == http.MethodPost && r.URL.Path == "/stacks/homepage/secrets"
 			bindingsOnly := *syntheticManaged && r.Method == http.MethodPost && r.URL.Path == "/stacks/homepage/managed-secrets"
 			// Validation changes nothing; the synthetic Dill stub reports diagnostics for homepage.
 			validateOnly := r.Method == http.MethodPost && r.URL.Path == "/web/stacks/homepage/validate"
-			if r.Method != http.MethodGet && r.Method != http.MethodHead && !validateOnly && !loginOnly && !stagingOnly && !referencesOnly && !bindingsOnly && !hooksOnly && !backupOnly {
+			if r.Method != http.MethodGet && r.Method != http.MethodHead && !validateOnly && !loginOnly && !stagingOnly && !bindingsOnly && !hooksOnly && !backupOnly {
 				http.Error(w, "fixture is read-only", http.StatusMethodNotAllowed)
 				return
 			}
@@ -290,31 +283,6 @@ esac
 	r.Post("/logout", authn.HandleLogout)
 	timeouts := httpx.Timeouts{Default: 30 * time.Second, Lifecycle: 30 * time.Second}
 	webHandler := web.New(ag, fixtureStacks, rs, gr, "docker", true, authn, 30*time.Second)
-	if *syntheticSecrets {
-		if err := brokerapp.Initialize(dir); err != nil {
-			log.Fatal(err)
-		}
-		scope := secretbroker.Scope{RegistrationID: strings.Repeat("a", 32), StackName: "homepage", TargetRegistration: "local"}
-		policy := brokerapp.Policy{Version: 1, Providers: secrets.Config{Version: 1, Connections: map[string]secrets.ConnectionConfig{
-			"vault":     {Vault: &secrets.VaultConfig{Endpoint: "https://vault.example.invalid", Mount: "secret", PathPrefix: "apps", TokenFile: secrets.FileRef{Path: "/operator/private-vault-token"}}},
-			"infisical": {Infisical: &secrets.InfisicalConfig{Endpoint: "https://infisical.example.invalid", ProjectID: "demo", Environment: "production", Folder: "/apps", ClientIDFile: secrets.FileRef{Path: "/operator/private-client-id"}, ClientSecretFile: secrets.FileRef{Path: "/operator/private-client-secret"}}},
-			"files":     {Files: &secrets.FilesConfig{Sources: map[string]secrets.FileRef{"database-password": {Path: "/operator/private-file"}}}},
-		}}, Registrations: []brokerapp.Registration{{Scope: scope, Connections: []string{"vault", "infisical", "files"}}}}
-		raw, err := json.Marshal(policy)
-		if err != nil {
-			log.Fatal(err)
-		}
-		path := filepath.Join(dir, "broker-policy.json")
-		if os.WriteFile(path, raw, 0600) != nil {
-			log.Fatal("fixture policy unavailable")
-		}
-		service, err := brokerapp.Open(dir, path)
-		if err != nil {
-			log.Fatal(err)
-		}
-		defer service.Close()
-		webHandler.EnableBroker(service)
-	}
 	if *syntheticManaged {
 		manager := secretfiles.NewManager(secretfiles.NewStore(dir, fixtureStacks))
 		manager.Providers = fixtureProviders{}

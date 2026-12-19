@@ -123,8 +123,6 @@ Ordinary remote UI stage/preflight, reviewed apply/removal, and automatic Git pr
 
 The published Dill 0.13.0 binaries and schema were verified with the six-action disposable Linux Docker/browser flow. That evidence is scoped to the 0.13.0 pair.
 
-The existing central-secret operator controller now journals its admitted Plan and reviewed apply boundaries as well. Preparation/preview is not deployment; Plan never reports runtime effects. Observer metadata contains logical stack/target/action/request facts only, never values, binding references, provider locators or source bytes. Target replies must match the exact request and stack. A later local history-write error retains recovery blocking without downgrading a validated target result. Status/reconciliation creates no second execution event and never resubmits. These hooks add no incoming authority; protected broker registrations remain unavailable to unattended triggers. A disposable published-pair check exercises a real file provider through the production CLI, browser binding save/Plan review/explicit confirmation, exact private runtime-byte verification and actual HMAC-verified HTTPS delivery matching durable events. Repeated status reads preserve container identity/start time and native history. Protected checkpointing and all six incoming trigger-creation attempts remain denied; an unprotected control remains eligible. This does not claim runtime qualification of every provider/engine combination.
-
 History and deduplication are bounded by configured retention. Unresolved unknown/awaiting-review incoming records are retained until inspection. Queue or journal exhaustion refuses new work explicitly rather than dropping it or inventing successful delivery.
 
 ## Verification boundaries

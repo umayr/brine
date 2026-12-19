@@ -5,9 +5,10 @@ import (
 	"log"
 	"time"
 
-	"github.com/umayr/brine/internal/brokerapp"
 	"github.com/umayr/brine/internal/dill"
+	"github.com/umayr/brine/internal/legacybroker"
 	"github.com/umayr/brine/internal/secretfiles"
+	"github.com/umayr/brine/internal/secretproviders"
 )
 
 // installSecrets wires managed secret bindings into local operations. Provider
@@ -49,31 +50,26 @@ func (s *Server) installSecrets() {
 	}
 }
 
-// openSecretSources opens the broker and the providers managed bindings use.
-// A policy without registrations needs no broker state.
-func (s *Server) openSecretSources() (*brokerapp.Service, error) {
-	providers, err := brokerapp.OpenProviders(s.cfg.DataDir, s.cfg.BrokerPolicy)
+// openSecretSources opens the providers managed bindings use and the retired
+// broker's state, read only. A stack that state still protects stays refused
+// until it is migrated. State that exists but cannot be read stops startup.
+func (s *Server) openSecretSources() (*legacybroker.State, *legacybroker.Records, error) {
+	providers, err := secretproviders.Open(s.cfg.SecretProviders)
 	if err != nil {
-		return nil, brokerapp.ErrUnavailable
+		return nil, nil, err
 	}
 	if providers != nil {
 		s.secrets.Providers = providers
-		return nil, nil
 	}
-	broker, err := brokerapp.Open(s.cfg.DataDir, s.cfg.BrokerPolicy)
+	records := legacybroker.Open(s.cfg.DataDir)
+	state, err := legacybroker.OpenState(s.cfg.DataDir, records)
 	if err != nil {
-		return nil, brokerapp.ErrUnavailable
+		return nil, nil, err
 	}
-	if broker != nil {
-		if broker.Enabled() {
-			s.secrets.Providers = broker
-		}
-		s.secrets.Protected = func(stack string) (bool, error) {
-			protected, err := broker.Protected(stack)
-			return protected || len(broker.Scopes(stack)) > 0, err
-		}
+	if state != nil {
+		s.secrets.Protected = state.Protected
 	}
-	return broker, nil
+	return state, records, nil
 }
 
 // rewriteSecrets restores managed files Brine has written for local stacks,

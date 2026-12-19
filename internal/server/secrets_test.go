@@ -16,10 +16,10 @@ import (
 	"testing"
 
 	"github.com/umayr/brine/internal/auth"
-	"github.com/umayr/brine/internal/brokerapp"
 	"github.com/umayr/brine/internal/dill"
 	"github.com/umayr/brine/internal/dill/dilltest"
 	"github.com/umayr/brine/internal/secretfiles"
+	"github.com/umayr/brine/internal/secretproviders"
 	"github.com/umayr/brine/internal/secrets"
 	"github.com/umayr/brine/internal/store"
 	"github.com/umayr/brine/internal/webhooks"
@@ -35,8 +35,8 @@ func (p *fakeProviders) Acquire(context.Context, secrets.Selector) (secrets.Valu
 	}
 	return secrets.NewValue([]byte(sentinel))
 }
-func (p *fakeProviders) ManagedConnections() []brokerapp.Connection {
-	return []brokerapp.Connection{{ID: "vault", Kind: "Vault KV v2"}}
+func (p *fakeProviders) ManagedConnections() []secretproviders.Connection {
+	return []secretproviders.Connection{{ID: "vault", Kind: "Vault KV v2"}}
 }
 
 // secretDill records argv and stdin separately, and can refuse writes.
@@ -454,7 +454,7 @@ func TestManagedSecretRoutes(t *testing.T) {
 		t.Fatal("binding change not audited")
 	}
 
-	// A broker-registered stack keeps the broker panel and refuses bindings.
+	// A broker-registered stack has no managed panel and refuses bindings.
 	f.s.secrets.Protected = func(string) (bool, error) { return true, nil }
 	remove := url.Values{"_csrf": {csrf}, "revision": {"1"}, "action": {"delete"}, "name": {"db-password"}}
 	for _, values := range []url.Values{save, remove} {
@@ -463,7 +463,7 @@ func TestManagedSecretRoutes(t *testing.T) {
 		}
 	}
 	page = request(f.s, http.MethodGet, "/stacks/example", "", map[string]string{"Cookie": cookie})
-	if strings.Contains(page.Body.String(), "managed-secrets") || !strings.Contains(page.Body.String(), "Reference-only bindings") {
+	if strings.Contains(page.Body.String(), "managed-secrets") {
 		t.Fatal("broker stack shows the managed panel")
 	}
 	f.log(t)

@@ -52,7 +52,7 @@ The suite uses the same runner methods as Brine for file validation, stdin valid
 - `operation/` holds `dill.operation/1` results. Brine's decoder (`DecodeOperationResult`) is tested against every outcome and effects pair, truncation, a future version and extra fields; every other Dill output decoder must refuse these results, including successful ones.
 - No vendored fixture, decoded preflight result or rendered preview may contain a `SENTINEL` secret marker.
 
-The goldens cover preflight and operation results only. Dill publishes none for `plan`, `ps` or `validate` JSON, agent deployment status, broker replies or container metrics, which Brine tests against hand-written samples.
+The goldens cover preflight and operation results only. Dill publishes none for `plan`, `ps` or `validate` JSON, agent deployment status or container metrics, which Brine tests against hand-written samples.
 
 ### Refresh on a Dill bump
 

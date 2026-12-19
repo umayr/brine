@@ -10,7 +10,6 @@ import (
 	"github.com/umayr/brine/internal/agent"
 	"github.com/umayr/brine/internal/audit"
 	"github.com/umayr/brine/internal/auth"
-	"github.com/umayr/brine/internal/brokerapp"
 	"github.com/umayr/brine/internal/config"
 	"github.com/umayr/brine/internal/git"
 	"github.com/umayr/brine/internal/legacybroker"
@@ -47,13 +46,10 @@ type Handler struct {
 	backup            BackupControl
 	backupMu          sync.Mutex
 	backupOutcomes    map[string]stashedOutcome
-	broker            *brokerapp.Service
+	legacy            *legacybroker.State
 	brokerMigrations  *legacybroker.Records
 	secrets           *secretfiles.Manager
 	localSecrets      secretfiles.Local
-	brokerController  *brokerapp.Controller
-	brokerTargets     brokerTargetOpener
-	brokerObserver    brokerapp.ExecutionObserver
 	audit             *audit.Store
 	hostDeploy        *hostdeploy.Service
 
@@ -79,23 +75,10 @@ func New(ag agent.Agent, st store.StackStore, rs store.RecipeStore, gr *git.Runn
 // EnableAudit is startup-only, before requests are served.
 func (h *Handler) EnableAudit(store *audit.Store) { h.audit = store }
 
-// EnableBroker is startup-only, before requests are served.
-func (h *Handler) EnableBroker(service *brokerapp.Service) {
-	h.broker = service
-	if service.Enabled() {
-		h.brokerController, _ = brokerapp.NewController(service, h.brokerGuard)
-		if h.brokerController != nil {
-			h.brokerController.SetExecutionObserver(h.brokerObserver)
-		}
-	}
-}
-
-// SetBrokerExecutionObserver is startup-only and preserves initialization order.
-func (h *Handler) SetBrokerExecutionObserver(observer brokerapp.ExecutionObserver) {
-	h.brokerObserver = observer
-	if h.brokerController != nil {
-		h.brokerController.SetExecutionObserver(observer)
-	}
+// EnableLegacyBroker is startup-only, before requests are served. The state is
+// the retired broker's, read only, and the records say which stacks migrated.
+func (h *Handler) EnableLegacyBroker(state *legacybroker.State, records *legacybroker.Records) {
+	h.legacy, h.brokerMigrations = state, records
 }
 
 // EnableRemoteNavigation is called before serving after successful remote initialization.

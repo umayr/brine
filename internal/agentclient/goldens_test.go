@@ -15,7 +15,6 @@ import (
 	"testing"
 	"time"
 
-	"github.com/umayr/brine/internal/brokerwire"
 	"github.com/umayr/brine/internal/dillserve"
 )
 
@@ -85,9 +84,6 @@ func TestGoldenOperationResultsRefusedFromAgent(t *testing.T) {
 		}
 		if _, err := parseContainerMemory(body, id, id+id); err == nil {
 			t.Error(name, "accepted as container memory")
-		}
-		if _, err := decodeBrokerStatus(body, id, brokerwire.Reference{}); err == nil {
-			t.Error(name, "accepted as broker status")
 		}
 		if _, err := decodePreparedReview(body, "", "", "app", "", time.Now()); err == nil {
 			t.Error(name, "accepted as prepared review")

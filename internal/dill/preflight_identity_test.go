@@ -58,7 +58,7 @@ func TestPreflightRejectDuplicatePresentContainerIDs(t *testing.T) {
 				if err := json.Unmarshal(b, &raw); err != nil {
 					t.Fatal(err)
 				}
-				if validPreflightResultMode(&raw, false) {
+				if validPreflightResultMode(&raw) {
 					t.Fatal("DTO revalidation accepted duplicate present container IDs")
 				}
 			}

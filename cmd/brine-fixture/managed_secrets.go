@@ -3,7 +3,7 @@ package main
 import (
 	"context"
 
-	"github.com/umayr/brine/internal/brokerapp"
+	"github.com/umayr/brine/internal/secretproviders"
 	"github.com/umayr/brine/internal/secrets"
 )
 
@@ -14,6 +14,6 @@ func (fixtureProviders) Acquire(context.Context, secrets.Selector) (secrets.Valu
 	return secrets.Value{}, secrets.ErrUnavailable
 }
 
-func (fixtureProviders) ManagedConnections() []brokerapp.Connection {
-	return []brokerapp.Connection{{ID: "infisical", Kind: "Infisical"}, {ID: "vault", Kind: "Vault KV v2"}}
+func (fixtureProviders) ManagedConnections() []secretproviders.Connection {
+	return []secretproviders.Connection{{ID: "infisical", Kind: "Infisical"}, {ID: "vault", Kind: "Vault KV v2"}}
 }

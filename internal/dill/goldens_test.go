@@ -11,7 +11,6 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/umayr/brine/internal/brokerwire"
 	"github.com/umayr/brine/internal/dillserve"
 )
 
@@ -142,33 +141,13 @@ func TestGoldenOperationResultsRefusedByOtherDecoders(t *testing.T) {
 	future := bytes.Replace(inputs["success.json"].body, []byte("dill.operation/1"), []byte("dill.operation/999"), 1)
 	inputs["synthetic future version"] = input{body: future}
 
-	// A valid reference, so the broker decoders get as far as reading the input.
-	id, digest := strings.Repeat("a", 32), "sha256:"+strings.Repeat("a", 64)
-	ref := brokerwire.Reference{Handle: id, Scope: brokerwire.Scope{Registration: id, Stack: "app", Engine: "docker", TargetDigest: digest, SourceDigest: digest, ConfigDigest: digest, EndpointDigest: digest, PolicyRevision: digest, Generation: id}}
-	if !ref.Valid() {
-		t.Fatal("invalid reference")
-	}
+	id := strings.Repeat("a", 32)
 	for name, in := range inputs {
 		if _, err := DecodePreflightResult(in.body); err == nil {
 			t.Error(name, "decoded as preflight")
 		}
-		if _, err := DecodeBrokerReview(in.body, ref); err == nil {
-			t.Error(name, "decoded as broker review")
-		}
-		if _, err := decodeLocalOutcome(in.body, id, ref, true); err == nil {
-			t.Error(name, "decoded as broker outcome")
-		}
 		if err := parseValidateJSON(string(in.body)); err == nil {
 			t.Error(name, "read as a valid configuration")
-		}
-		if _, err := brokerwire.Decode(bytes.NewReader(in.body)); err == nil {
-			t.Error(name, "decoded as broker envelope")
-		}
-		if _, err := brokerwire.DecodeInputs(bytes.NewReader(in.body)); err == nil {
-			t.Error(name, "decoded as broker inputs")
-		}
-		if _, err := brokerwire.DecodeRetirement(bytes.NewReader(in.body)); err == nil {
-			t.Error(name, "decoded as broker retirement")
 		}
 		if _, err := dillserve.ParseCatalog(context.Background(), id, in.body); err == nil {
 			t.Error(name, "decoded as snapshot catalog")

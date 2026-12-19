@@ -3,7 +3,6 @@ package agentclient
 import (
 	"context"
 	"crypto/ed25519"
-	"crypto/sha256"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -15,8 +14,6 @@ import (
 	"strings"
 	"testing"
 	"time"
-
-	"github.com/umayr/brine/internal/brokerwire"
 )
 
 const goldenDir = "../dill/testdata/dill-0.26.0"
@@ -208,75 +205,3 @@ func TestGoldenPreparedUpdate(t *testing.T) {
 
 // The broker goldens served to the HTTPS broker client. The local transport's
 // files are decoded in internal/dill.
-func TestGoldenBrokerFromAgent(t *testing.T) {
-	ctx := context.Background()
-	files := goldenSet(t, "broker")
-	var journal BrokerJournal
-	var retirement brokerwire.Retirement
-	if json.Unmarshal(files["journal.json"], &journal) != nil || json.Unmarshal(files["retirement-request.json"], &retirement) != nil {
-		t.Fatal("unreadable goldens")
-	}
-	scope := retirement.Scope
-	// The goldens' endpoint and preview target digests are placeholders.
-	endpoint := fmt.Sprintf("sha256:%x", sha256.Sum256([]byte("unix:///run/docker.sock")))
-	bind := func(name string) []byte {
-		return []byte(strings.NewReplacer(
-			scope.EndpointDigest, endpoint,
-			"sha256:"+strings.Repeat("1", 64), endpoint,
-			"sha256:"+strings.Repeat("2", 64), scope.TargetDigest,
-			`"stack":"synthetic"`, `"stack":"demo"`,
-			"2026-01-01T00:05:00Z", time.Now().Add(4*time.Minute).UTC().Format(time.RFC3339),
-		).Replace(string(files[name])))
-	}
-	client := func(name string) *BrokerClient {
-		c := goldenClient(t, 200, bind(name), map[string]string{journalHeader: journal.JournalID, "X-Dill-Deployment-Mode": "create"})
-		return &BrokerClient{pair: &OperatorDeployClient{deploy: c}, targetDigest: journal.TargetDigest}
-	}
-	var review struct{ Reference brokerwire.Reference }
-	if err := json.Unmarshal(bind("review.json"), &review); err != nil {
-		t.Fatal(err)
-	}
-	ref := review.Reference
-	stage, id := strings.Repeat("b", 32), strings.Repeat("2", 32)
-	item, err := brokerwire.NewItem("password", []byte("synthetic"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	for name := range files {
-		switch name {
-		case "journal.json":
-			_, err = client(name).Journal(ctx, testEpoch)
-		case "requirements.json":
-			var reply struct{ SourceDigest string }
-			if err = json.Unmarshal(files[name], &reply); err != nil {
-				break
-			}
-			_, err = client(name).Requirements(ctx, testEpoch, journal.JournalID, stage, strings.TrimPrefix(reply.SourceDigest, "sha256:"), "demo")
-		case "prepare.json":
-			_, err = client(name).Prepare(ctx, testEpoch, journal.JournalID, stage, brokerwire.Envelope{Scope: ref.Scope, Items: []brokerwire.Item{item}})
-		case "retirement-prepared.json":
-			var request brokerwire.Retirement
-			if err = json.Unmarshal(bind("retirement-request.json"), &request); err != nil {
-				break
-			}
-			_, err = client(name).Retire(ctx, testEpoch, journal.JournalID, stage, request)
-		case "review.json":
-			_, _, err = client(name).Review(ctx, testEpoch, journal.JournalID, stage, ref)
-		case "apply-succeeded.json", "apply-failed.json":
-			var got BrokerStatusResult
-			got, err = client(name).Apply(ctx, testEpoch, journal.JournalID, stage, id, endpoint, "create", ref)
-			if want := map[bool]string{true: "succeeded", false: "failed"}[name == "apply-succeeded.json"]; got.Status.State != want {
-				t.Error(name, got.Status.State)
-			}
-		case "status-succeeded.json":
-			_, err = client(name).Status(ctx, testEpoch, journal.JournalID, id, ref)
-		case "inputs.json", "retirement-request.json", "local-journal.json", "local-journal-mismatch.json":
-			continue
-		default:
-			t.Error(name, "has no contract: decode it here or say why Brine does not")
-		}
-		if err != nil {
-			t.Error(name, err)
-		}
-	}
-}
