@@ -179,6 +179,11 @@
 // the stack's volumes, which are listed as kept. It takes the whole stack, and
 // runs no down hooks, as dill teardown does not.
 //
+// Stop, Down and Teardown refuse a stack whose containers a secret broker
+// manages. [Request.AllowBrokerRemoval] lets one of them go ahead for a request;
+// it is part of what the digest binds, reads no secret file, and a Down whose
+// recipe has hooks is refused with it. Up, Start and Restart never take it.
+//
 // Found by labels, with no recipe, Remove cannot keep what a running container
 // depends on: no dependency edges are known, so a stopped dependency of a
 // running service is removed. Nothing that runs is affected.
