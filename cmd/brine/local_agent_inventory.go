@@ -24,7 +24,8 @@ import (
 // source may be nil when it could not be opened; the report then says which
 // check did not run.
 type localInventory struct {
-	stacks    func() ([]*store.Stack, error)
+	// stacks lists the readable stacks and the names of those that are not.
+	stacks    func() ([]*store.Stack, []string, error)
 	protected func(stack string) (bool, error)
 	// containers lists the engine's containers.
 	containers func(ctx context.Context) ([]engine.ContainerInfo, error)
@@ -60,10 +61,13 @@ func (in localInventory) report(ctx context.Context, out io.Writer) int {
 		complete = false
 		fmt.Fprintf(out, "could not check: "+format+"\n", args...)
 	}
-	stacks, err := in.stacks()
+	stacks, unreadable, err := in.stacks()
 	if err != nil {
 		incomplete("the stacks cannot be read")
 		return inventoryIncomplete
+	}
+	for _, name := range unreadable {
+		incomplete("stack %s cannot be read", name)
 	}
 	var local []*store.Stack
 	for _, s := range stacks {
@@ -160,10 +164,10 @@ func runLocalAgentInventory(cfg *config.Config, out io.Writer) error {
 	if err != nil {
 		return err
 	}
-	in := localInventory{stacks: st.List}
+	in := localInventory{stacks: st.ListReadable}
 
 	records := legacybroker.Open(cfg.DataDir)
-	if state, err := legacybroker.OpenState(cfg.DataDir, records); err == nil {
+	if state, err := legacybroker.OpenStateReadOnly(cfg.DataDir, records); err == nil {
 		defer state.Close()
 		in.protected = state.Protected
 	} else {
@@ -199,9 +203,17 @@ func runLocalAgentInventory(cfg *config.Config, out io.Writer) error {
 // folder as the only readable root. It reads the stack's variables only if
 // Brine has already made their folder.
 func confinedCheck(dataDir string, st store.StackStore, cache string) func(context.Context, *store.Stack) (bool, error) {
+	// Variables are read only if their folder exists. A folder that cannot be
+	// opened leaves every recipe unchecked: evaluating without its variables
+	// could stop before the read that matters.
 	var vars *configvars.Store
-	if info, err := os.Lstat(filepath.Join(dataDir, "config-variables")); err == nil && info.IsDir() {
-		vars, _ = configvars.New(dataDir, st)
+	varsUnreadable := false
+	if _, err := os.Lstat(filepath.Join(dataDir, "config-variables")); err == nil {
+		if vars, err = configvars.New(dataDir, st); err != nil {
+			vars, varsUnreadable = nil, true
+		}
+	} else if !os.IsNotExist(err) {
+		varsUnreadable = true
 	}
 	var pklErr error
 	pkl, err := exec.LookPath("pkl")
@@ -214,6 +226,9 @@ func confinedCheck(dataDir string, st store.StackStore, cache string) func(conte
 	return func(ctx context.Context, s *store.Stack) (bool, error) {
 		if pklErr != nil {
 			return false, pklErr
+		}
+		if varsUnreadable {
+			return false, errors.New("its variables are unreadable")
 		}
 		var variables map[string]string
 		if vars != nil {

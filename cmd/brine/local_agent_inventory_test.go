@@ -11,12 +11,14 @@ import (
 	"testing"
 
 	"github.com/umayr/brine/internal/engine"
+	"github.com/umayr/brine/internal/legacybroker"
+	"github.com/umayr/brine/internal/secretbroker"
 	"github.com/umayr/brine/internal/store"
 )
 
 func inventoryOf(stacks ...*store.Stack) localInventory {
 	return localInventory{
-		stacks:     func() ([]*store.Stack, error) { return stacks, nil },
+		stacks:     func() ([]*store.Stack, []string, error) { return stacks, nil, nil },
 		protected:  func(string) (bool, error) { return false, nil },
 		containers: func(context.Context) ([]engine.ContainerInfo, error) { return nil, nil },
 		confined:   func(context.Context, *store.Stack) (bool, error) { return false, nil },
@@ -70,7 +72,12 @@ func TestInventoryIsIncompleteWhenACheckCannotRun(t *testing.T) {
 		"recipe": func(in *localInventory) {
 			in.confined = func(context.Context, *store.Stack) (bool, error) { return false, errors.New("x") }
 		},
-		"stacks": func(in *localInventory) { in.stacks = func() ([]*store.Stack, error) { return nil, errors.New("x") } },
+		"unreadable stack": func(in *localInventory) {
+			in.stacks = func() ([]*store.Stack, []string, error) { return nil, []string{"broken"}, nil }
+		},
+		"stacks": func(in *localInventory) {
+			in.stacks = func() ([]*store.Stack, []string, error) { return nil, nil, errors.New("x") }
+		},
 	} {
 		t.Run(name, func(t *testing.T) {
 			in := inventoryOf(&store.Stack{Name: "plain"})
@@ -100,12 +107,36 @@ func TestInventoryReadsTheDataDirectoryWithoutWriting(t *testing.T) {
 	if _, err := os.Lstat(missing); !os.IsNotExist(err) {
 		t.Fatal("opening created the data directory")
 	}
-	data := t.TempDir()
+	data, err := filepath.EvalSymlinks(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
 	st, err := store.NewFSStore(data)
 	if err != nil {
 		t.Fatal(err)
 	}
 	if _, err = st.Create("demo", "config {}"); err != nil {
+		t.Fatal(err)
+	}
+	// A provisioned broker state with a registration, as an upgraded Brine has.
+	statePath := legacybroker.StatePath(data)
+	if err = os.Mkdir(filepath.Dir(statePath), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err = secretbroker.Provision(statePath); err != nil {
+		t.Fatal(err)
+	}
+	if err = os.WriteFile(filepath.Join(data, "broker-protected"), nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	rw, err := secretbroker.Open(statePath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err = rw.Register(secretbroker.Scope{RegistrationID: "0123456789abcdef0123456789abcdef", StackName: "demo", TargetRegistration: "target"}, "operator"); err != nil {
+		t.Fatal(err)
+	}
+	if err = rw.Close(); err != nil {
 		t.Fatal(err)
 	}
 	// A directory that Brine left wider than private stays as it is.
@@ -120,6 +151,14 @@ func TestInventoryReadsTheDataDirectoryWithoutWriting(t *testing.T) {
 	if list, err := ro.List(); err != nil || len(list) != 1 {
 		t.Fatalf("%v %v", list, err)
 	}
+	state, err := legacybroker.OpenStateReadOnly(data, legacybroker.Open(data))
+	if err != nil || state == nil {
+		t.Fatalf("broker state: %v %v", state, err)
+	}
+	if protected, err := state.Protected("demo"); err != nil || !protected {
+		t.Fatalf("protected %v, %v", protected, err)
+	}
+	state.Close()
 	if after := snapshotTree(t, data); after != before {
 		t.Fatalf("the data directory changed:\n%s\n%s", before, after)
 	}
@@ -188,5 +227,53 @@ func TestInventoryConfinedCheckWithPkl(t *testing.T) {
 	}
 	if _, err := os.Lstat(filepath.Join(data, "config-variables")); !os.IsNotExist(err) {
 		t.Fatal("the check made the variables folder")
+	}
+}
+
+// A stack whose metadata cannot be read is named, not passed over, and the
+// run is not an all-clear.
+func TestInventoryNamesAStackItCannotRead(t *testing.T) {
+	data := t.TempDir()
+	st, err := store.NewFSStore(data)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, name := range []string{"fine", "broken"} {
+		if _, err = st.Create(name, "config {}"); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err = os.Remove(filepath.Join(data, "stacks", "broken", "meta.json")); err != nil {
+		t.Fatal(err)
+	}
+	ro, err := store.OpenReadOnly(data)
+	if err != nil {
+		t.Fatal(err)
+	}
+	in := inventoryOf()
+	in.stacks = ro.ListReadable
+	var out bytes.Buffer
+	status := in.report(context.Background(), &out)
+	if status != inventoryIncomplete || !strings.Contains(out.String(), "stack broken cannot be read") || strings.Contains(out.String(), "nothing would change") {
+		t.Fatalf("status %d: %q", status, out.String())
+	}
+}
+
+// Variables that cannot be opened leave every recipe unchecked, not clear.
+func TestInventoryConfinedCheckIsIncompleteWhenVariablesAreUnreadable(t *testing.T) {
+	data := t.TempDir()
+	st, err := store.NewFSStore(data)
+	if err != nil {
+		t.Fatal(err)
+	}
+	stack, err := st.Create("demo", "config {}")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err = os.Mkdir(filepath.Join(data, "config-variables"), 0o755); err != nil { // wider than private
+		t.Fatal(err)
+	}
+	if _, err = confinedCheck(data, st, t.TempDir())(context.Background(), stack); err == nil || !strings.Contains(err.Error(), "variables are unreadable") {
+		t.Fatalf("got %v", err)
 	}
 }

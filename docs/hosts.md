@@ -468,14 +468,20 @@ the same `--data-dir` and engine flags. Each line names a stack and a reason:
 - **differs, recipe reads outside its folder:** the agent evaluates a recipe
   inside its own folder only, so a recipe that imports a file beside or above it
   fails to validate, plan and deploy there although the dill program allows it.
-  Brine finds these by evaluating each recipe with Pkl inside its folder, as
-  validation does, with its variables and a cache that is removed afterwards. A
-  recipe that is invalid for another reason is not listed.
+  Brine finds these by evaluating each recipe with Pkl inside its folder on
+  disk, as validation does, with its variables and a cache that is removed
+  afterwards. A recipe that is invalid for another reason is not listed. The
+  agent is also sent fewer files than the folder holds (a workspace stack's
+  top-level `.pkl` files; a Git stack's tracked files plus the editor's `.pkl`
+  files), so a recipe that reads another file in its own folder passes this
+  check and can still fail through the agent.
 
 It prints names and reasons only: no variable value, secret path or file
 content. It creates nothing in the data directory, takes none of Brine's locks,
-and never opens the agent's state folder or Dill's host package; the retired
-broker's state is opened for reading, as Brine does at startup. The exit status
+and never opens the agent's state folder or Dill's host package. The retired
+broker's state is opened read-only, so a journal that would need rolling back
+makes that check incomplete instead of being recovered. A stack whose metadata
+cannot be read is named and makes the run incomplete. The exit status
 tells a script where it stands: 0 means `nothing would change`, 2 means there
 are findings, and 1 means a check could not run (the engine does not answer,
 state is unreadable, `pkl` is missing). The report then says which check, and
