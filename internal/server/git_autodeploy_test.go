@@ -16,6 +16,7 @@ import (
 type fakeAutoDeployWeb struct {
 	mu      sync.Mutex
 	passes  map[string]int
+	noted   map[string]web.GitAutoDeployStatus
 	block   chan struct{}
 	err     error
 	commit  string
@@ -41,6 +42,19 @@ func (f *fakeAutoDeployWeb) AutoDeployGit(ctx context.Context, name string) (web
 		<-block
 	}
 	return out, err
+}
+
+func (f *fakeAutoDeployWeb) NoteGitAutoDeploy(name string, s web.GitAutoDeployStatus) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if f.noted == nil {
+		f.noted = map[string]web.GitAutoDeployStatus{}
+	}
+	if s.State == "" {
+		delete(f.noted, name)
+		return
+	}
+	f.noted[name] = s
 }
 
 func (f *fakeAutoDeployWeb) count(name string) int {
@@ -190,5 +204,55 @@ func TestGitAutoDeployLeavesLocalStacksToAReviewWhereOneIsSetUp(t *testing.T) {
 	}
 	if f.count("local") != 0 || f.count("remote") != 2 || len(logs) != 1 || logs[0] != `git auto-deploy: stack "local" at unknown revision not deployed: interactive_review_required` {
 		t.Fatalf("passes %v, logs %q", f.passes, logs)
+	}
+}
+
+// What a pass came to, for the stack's pages: a refusal in a fixed word, a sent
+// deploy from its record, and nothing when auto-deploy is off.
+func TestGitAutoStatusSaysWhatAPassCameTo(t *testing.T) {
+	now := time.Unix(1_700_000_000, 0)
+	sentAt := now.Add(-time.Hour)
+	reason := func(error) string { return "plan_refused" }
+	final := func(outcome, why string) *hostdeploy.Record {
+		return &hostdeploy.Record{State: hostdeploy.StateRecorded, Outcome: outcome, Reason: why, SentAt: &sentAt}
+	}
+	for name, c := range map[string]struct {
+		out  web.GitAutoDeployResult
+		err  error
+		want web.GitAutoDeployStatus
+		ok   bool
+	}{
+		"refused":       {web.GitAutoDeployResult{Commit: "abc1234"}, errors.New("x"), web.GitAutoDeployStatus{Commit: "abc1234", State: "refused", Reason: "plan_refused", At: now}, true},
+		"pull failed":   {web.GitAutoDeployResult{}, web.ErrGitPull, web.GitAutoDeployStatus{State: "refused", Reason: "plan_refused", At: now}, true},
+		"off":           {web.GitAutoDeployResult{}, web.ErrGitAutoDeployOff, web.GitAutoDeployStatus{}, false},
+		"succeeded":     {web.GitAutoDeployResult{Commit: "abc1234", Deploy: hostdeploy.AutomateResult{Sent: true, Record: final(hostdeploy.OutcomeSucceeded, "")}}, nil, web.GitAutoDeployStatus{Commit: "abc1234", State: "succeeded", At: now}, true},
+		"failed":        {web.GitAutoDeployResult{Commit: "abc1234", Deploy: hostdeploy.AutomateResult{Sent: true, Record: final(hostdeploy.OutcomeFailed, "engine_error")}}, nil, web.GitAutoDeployStatus{Commit: "abc1234", State: "failed", Reason: "engine_error", At: now}, true},
+		"sent, unknown": {web.GitAutoDeployResult{Commit: "abc1234", Deploy: hostdeploy.AutomateResult{Sent: true, Record: &hostdeploy.Record{State: hostdeploy.StateSending}}}, context.Canceled, web.GitAutoDeployStatus{Commit: "abc1234", State: "unknown", Reason: "plan_refused", At: now}, true},
+		"already sent":  {web.GitAutoDeployResult{Commit: "abc1234", AlreadySent: true, Sent: final(hostdeploy.OutcomeFailed, "")}, nil, web.GitAutoDeployStatus{Commit: "abc1234", State: "failed", Reason: hostdeploy.OutcomeFailed, At: sentAt}, true},
+	} {
+		got, ok := gitAutoStatus(c.out, c.err, reason, now)
+		if got != c.want || ok != c.ok {
+			t.Errorf("%s: %+v %v, want %+v %v", name, got, ok, c.want, c.ok)
+		}
+	}
+}
+
+// The poller hands each pass to the pages, and forgets a stack that turned
+// auto-deploy off.
+func TestGitAutoDeployNotesEachPassAndForgetsAStackTurnedOff(t *testing.T) {
+	f := &fakeAutoDeployWeb{passes: map[string]int{}, commit: "abc1234", err: errors.New("x")}
+	now := time.Unix(1_700_000_000, 0)
+	var logs []string
+	stacks := listedStacks{autoStack("a", "1m", true)}
+	g := newTestDeployer(f, stacks, &now, &logs)
+	g.poll(context.Background())
+	g.workers.Wait()
+	if s := f.noted["a"]; s.State != "refused" || s.Reason != "fixed_reason" || s.Commit != "abc1234" {
+		t.Fatalf("noted %+v", f.noted)
+	}
+	stacks[0].Git.AutoDeploy = false
+	g.poll(context.Background())
+	if _, ok := f.noted["a"]; ok {
+		t.Fatalf("still noted: %+v", f.noted)
 	}
 }
