@@ -13,7 +13,7 @@ import (
 
 // The deploy service's gate for Brine's own host is the runner's legacy gate,
 // asked about the stack's own file and read when it is called, so the broker's
-// part added at Run is included.
+// part added at Run is included. Missing wiring refuses.
 func TestLocalGateIsTheRunnersLegacyGate(t *testing.T) {
 	cfg := config.Default()
 	cfg.DataDir = t.TempDir()
@@ -31,8 +31,15 @@ func TestLocalGateIsTheRunnersLegacyGate(t *testing.T) {
 	if gate == nil {
 		t.Fatal("no gate")
 	}
-	if err := gate(context.Background(), "demo"); err != nil {
+	// Without the runner's gate nothing on this machine is admitted.
+	if err := gate(context.Background(), "demo"); !errors.Is(err, errNoLegacyGate) {
 		t.Fatalf("no legacy gate configured: %v", err)
+	}
+	if err := New(cfg, nil, st, nil, nil, nil).localGate(context.Background(), "demo"); !errors.Is(err, errNoLegacyGate) {
+		t.Fatalf("no agent: %v", err)
+	}
+	if err := New(cfg, agent.NewLocalAgent(nil, nil), st, nil, nil, nil).localGate(context.Background(), "demo"); !errors.Is(err, errNoLegacyGate) {
+		t.Fatalf("no runner: %v", err)
 	}
 	asked := ""
 	runner.BeforeLegacyAction = func(_ context.Context, path string) error {

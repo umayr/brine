@@ -5,8 +5,8 @@ import (
 	"crypto/hmac"
 	"crypto/sha256"
 	"errors"
-	"fmt"
 	"io"
+	"log"
 	"sort"
 	"strings"
 	"sync"
@@ -455,13 +455,15 @@ func (s *Service) plan(ctx context.Context, c agentapi.HostServiceClient, req *a
 var ErrLegacySecret = errors.New("this stack has a retired strict-secret record, or containers whose secret history is unknown or secret-enabled, so Brine does not deploy, start, restart or tear it down")
 
 // admitLocal applies LocalGate to an action that uses the project on Brine's
-// own host.
+// own host. The page gets ErrLegacySecret's sentence only; the cause, which
+// can name a path in the data directory, goes to the log.
 func (s *Service) admitLocal(ctx context.Context, stack, host, action string) error {
 	if s.LocalGate == nil || host != LocalHost || !NeedsProject(action) {
 		return nil
 	}
 	if err := s.LocalGate(ctx, stack); err != nil {
-		return fmt.Errorf("%w: %v", ErrLegacySecret, err)
+		log.Printf("stack %s: %s refused by the legacy secret gate: %v", stack, action, err)
+		return ErrLegacySecret
 	}
 	return nil
 }

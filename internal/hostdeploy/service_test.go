@@ -630,7 +630,8 @@ func TestLocalGateRefusesAtPlanAndApply(t *testing.T) {
 		}
 		return nil
 	}
-	if _, err := s.Plan(context.Background(), in); !errors.Is(err, ErrLegacySecret) {
+	if _, err := s.Plan(context.Background(), in); err != ErrLegacySecret {
+		// Only the fixed sentence: the cause goes to the log.
 		t.Fatalf("plan: %v", err)
 	}
 	if all, _ := s.Store.List("web"); len(all) != 0 {

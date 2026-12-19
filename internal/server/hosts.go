@@ -2,6 +2,7 @@ package server
 
 import (
 	"context"
+	"errors"
 	"path/filepath"
 
 	"github.com/umayr/brine/internal/agentapi"
@@ -48,12 +49,17 @@ func (s *Server) hostDeploys() *hostdeploy.Service {
 	return s.deploys
 }
 
+// errNoLegacyGate refuses a local deploy when the gate was never wired: a
+// missing gate must not admit a legacy mutation.
+var errNoLegacyGate = errors.New("the legacy secret gate is not configured")
+
 // localGate is the gate the dill program applied to a stack on this machine
 // before a deploy, start, restart or teardown: the runner's legacy secret and
 // broker gate, read when it is called, since Run adds the broker's part.
+// Without it nothing is admitted.
 func (s *Server) localGate(ctx context.Context, stack string) error {
 	if s.agent == nil || s.agent.Dill() == nil || s.agent.Dill().BeforeLegacyAction == nil {
-		return nil
+		return errNoLegacyGate
 	}
 	st, err := s.store.Get(stack)
 	if err != nil {
