@@ -133,6 +133,7 @@ func run() error {
 	restoreDrillDir := flag.String("restore-drill-dir", "", "new or empty private directory for --restore-drill")
 
 	quarantineAction := registerQuarantineFlags(flag.CommandLine, &cfg.DataDir, os.Stdout)
+	localInventoryFlag := flag.Bool("local-agent-inventory", false, "read-only: list what would be refused or behave differently once local stacks use Brine's own agent, then exit")
 	ver := flag.Bool("version", false, "print version and exit")
 	resetPassword := flag.Bool("reset-owner-password", false, "offline: replace only the existing file-backed owner password from redirected stdin, then exit")
 	flag.Parse()
@@ -196,6 +197,9 @@ func run() error {
 	}
 	if handled, err := quarantineAction(); handled {
 		return err
+	}
+	if *localInventoryFlag {
+		return runLocalAgentInventory(cfg, os.Stdout)
 	}
 
 	if *remoteDeployBinding != "" {
