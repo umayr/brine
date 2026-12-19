@@ -56,19 +56,22 @@ func TestHostStackOverviewShowsTheHostsEngine(t *testing.T) {
 		t.Fatalf("plan of a mismatch: %s", w.Body.String())
 	}
 
-	// Stop and down name the same engine, so they are disabled and refused alike.
+	// Stop and down are not gated, as locally: a wrong recipe can still be taken
+	// down. Plan is the one that is refused.
 	r.host.actions = []string{"up", "stop", "down"}
 	body = r.do("GET", "/stacks/dock", r.session, nil).Body.String()
 	for _, id := range []string{"host-stop-button", "host-down-button"} {
 		button := body[strings.Index(body, `id="`+id+`"`):]
-		if !strings.Contains(button[:strings.Index(button, ">")], " disabled") {
-			t.Fatalf("%s is not disabled: %s", id, button[:strings.Index(button, ">")])
+		if strings.Contains(button[:strings.Index(button, ">")], " disabled") {
+			t.Fatalf("%s is disabled on a mismatched stack: %s", id, button[:strings.Index(button, ">")])
 		}
 	}
 	for _, action := range []string{"stop", "down"} {
-		if w := r.post("/web/stacks/dock/host/plan", url.Values{"action": {action}}); !strings.Contains(w.Body.String(), "Engine mismatch") || len(r.host.planReqs) != 0 {
-			t.Fatalf("%s of a mismatch: %s plans=%d", action, w.Body.String(), len(r.host.planReqs))
+		w := r.post("/web/stacks/dock/host/plan", url.Values{"action": {action}})
+		if strings.Contains(w.Body.String(), "Engine mismatch") || len(r.host.planReqs) == 0 {
+			t.Fatalf("%s of a mismatched stack was refused: %s", action, w.Body.String())
 		}
+		r.host.planReqs = nil
 	}
 
 	// A host that has not reported its engine is unknown, never a mismatch.

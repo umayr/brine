@@ -368,6 +368,12 @@ func TestHostTriggerRefusesAnEngineMismatch(t *testing.T) {
 	if got.Status != "rejected" || got.Reason != "engine_mismatch" || host.plans != 0 || host.applies != 0 {
 		t.Fatalf("mismatch: %+v plans=%d applies=%d", got, host.plans, host.applies)
 	}
+	// Stop is not gated, as locally: a wrong recipe can still be stopped.
+	host.actions = []string{"up", "stop", "down"}
+	tr.Action = "stop"
+	if got := run(d, tr, "two"); got.Reason == "engine_mismatch" || got.Status != "completed" || host.applies != 1 {
+		t.Fatalf("stop on a mismatch: %+v applies=%d", got, host.applies)
+	}
 }
 
 func TestHostTriggerRefusesStartRestartAndStaleTargets(t *testing.T) {

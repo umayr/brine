@@ -361,8 +361,10 @@ func (h *Handler) hostPlan(w http.ResponseWriter, r *http.Request) {
 		h.hostNotice(w, r, hostNoticeData{Tone: "warn", Title: "Not done", Text: "That action is not available for host stacks."})
 		return
 	}
-	// Stop and down name the same engine as a deploy, so the gate is the same.
-	if alignment := h.hostEngineAlignment(stack); alignment.Blocked {
+	// The engine gate is for deploying. Stop and down stay available on a
+	// mismatched stack, as they are locally, so a wrong recipe can still be taken
+	// down (by labels when the project does not evaluate).
+	if alignment := h.hostEngineAlignment(stack); alignment.Blocked && (action == "" || action == hostdeploy.ActionUp) {
 		h.hostNotice(w, r, hostNoticeData{Tone: "warn", Title: "Engine mismatch", Text: alignment.Warning + " Update config.engine before planning. Nothing was sent."})
 		return
 	}
@@ -663,8 +665,8 @@ func (h *Handler) AutomateHostDeploy(ctx context.Context, name, actor, action st
 	if stack.Host == "" {
 		return none, hostdeploy.ErrNotDeployable
 	}
-	if h.hostEngineAlignment(stack).Blocked {
-		return none, ErrHostEngine
+	if h.hostEngineAlignment(stack).Blocked && (action == "" || action == hostdeploy.ActionUp) {
+		return none, ErrHostEngine // stop is not gated, as locally
 	}
 	vars, err := h.hostVariables(name)
 	if err != nil {
