@@ -33,28 +33,65 @@ var (
 	ErrNotDeployable = errors.New("this host cannot deploy right now")
 	ErrEngineChanged = errors.New("the host's engine is not the one that was reviewed")
 	ErrVariables     = errors.New("the variables changed since the review")
-	// ErrNotDeployedByBrine refuses an unattended down of a stack Brine never
-	// deployed to the host: a stack's name can match containers someone brought up
-	// by hand, and down removes them, so a person reads the review first.
-	ErrNotDeployedByBrine = errors.New("this stack was not deployed by Brine; a down of it needs a person to review it")
+	// ErrNotDeployedByBrine refuses an unattended down or teardown of a stack
+	// Brine never deployed to the host: a stack's name can match containers
+	// someone brought up by hand, and both remove them, so a person reads the
+	// review first.
+	ErrNotDeployedByBrine = errors.New("this stack was not deployed by Brine; removing it needs a person to review it")
 	ErrNeedsTakeOver      = errors.New("this stack was not deployed by Brine; confirm taking it over")
 	ErrTakeOverLabel      = errors.New("the running containers use Dill's secret broker or secret-enabled labels; taking them over is not supported")
 	ErrNotReviewed        = errors.New("the request was already sent or no longer exists")
 	// ErrActionUnavailable means the host does not list the action, so Brine does not offer it.
 	ErrActionUnavailable = errors.New("this host does not offer that action")
+	// ErrConfirmStack refuses a teardown whose typed stack name is not the
+	// stack's exact name. It is checked here, on the server, for every caller.
+	ErrConfirmStack = errors.New("a teardown needs the stack's exact name typed to confirm it")
 )
 
 // Actions Brine can ask a host to run. Up is the default.
 const (
-	ActionUp   = "up"
-	ActionStop = "stop"
-	ActionDown = "down"
+	ActionUp       = "up"
+	ActionStart    = "start"
+	ActionStop     = "stop"
+	ActionRestart  = "restart"
+	ActionDown     = "down"
+	ActionTeardown = "teardown"
 )
 
 var protoActions = map[string]agentapi.DeployAction{
-	ActionUp:   agentapi.DeployAction_DEPLOY_ACTION_UP,
-	ActionStop: agentapi.DeployAction_DEPLOY_ACTION_STOP,
-	ActionDown: agentapi.DeployAction_DEPLOY_ACTION_DOWN,
+	ActionUp:       agentapi.DeployAction_DEPLOY_ACTION_UP,
+	ActionStart:    agentapi.DeployAction_DEPLOY_ACTION_START,
+	ActionStop:     agentapi.DeployAction_DEPLOY_ACTION_STOP,
+	ActionRestart:  agentapi.DeployAction_DEPLOY_ACTION_RESTART,
+	ActionDown:     agentapi.DeployAction_DEPLOY_ACTION_DOWN,
+	ActionTeardown: agentapi.DeployAction_DEPLOY_ACTION_TEARDOWN,
+}
+
+// offeredActions is the order the actions are offered in.
+var offeredActions = []string{ActionUp, ActionStart, ActionStop, ActionRestart, ActionDown, ActionTeardown}
+
+// NeedsProject reports whether an action needs the stack's project. Dill runs
+// only a stop or down without one, by the stack's labels, so these are refused
+// when the project cannot be read, and they are the actions the engine check
+// and the retired broker's protection gate, as they are for the dill program.
+func NeedsProject(action string) bool {
+	switch action {
+	case "", ActionUp, ActionStart, ActionRestart, ActionTeardown:
+		return true
+	}
+	return false
+}
+
+// writesSecrets reports whether the stack's secret files are written before
+// the action, as the dill program prepares them before up, start and restart.
+func writesSecrets(action string) bool {
+	return action == ActionUp || action == ActionStart || action == ActionRestart
+}
+
+// KnownAction reports whether Brine can ask a host for the action. Empty is up.
+func KnownAction(a string) bool {
+	_, err := normalAction(a)
+	return err == nil
 }
 
 func normalAction(a string) (string, error) {
@@ -144,11 +181,14 @@ type PlanInput struct {
 	Variables  map[string]string
 	Source     Source
 	Timeout    time.Duration
-	// Action is up (the default), stop or down.
+	// Action is up (the default), start, stop, restart, down or teardown.
 	Action string
 	// Transient asks only what a plan would say. Nothing is saved, so a review a
 	// person has open stays as it is.
 	Transient bool
+	// Confirm is the stack name typed to confirm a teardown. Automate passes it
+	// to Apply, which checks it; a trigger never has one.
+	Confirm string
 }
 
 // describe reports what the host can do, or why it cannot. Dill at an older
@@ -204,7 +244,7 @@ func (s *Service) Actions(ctx context.Context, host string) ([]string, error) {
 		return nil, ErrNotDeployable
 	}
 	var out []string
-	for _, a := range []string{ActionUp, ActionStop, ActionDown} {
+	for _, a := range offeredActions {
 		if offers(info, a) {
 			out = append(out, a)
 		}
@@ -219,7 +259,9 @@ func request(in *PlanInput, action, snapshot string) *agentapi.DeployRequest {
 	if snapshot != "" {
 		req.Recipe = &agentapi.DeployRecipe{SnapshotId: snapshot, Entrypoint: in.Entrypoint}
 	}
-	if in.Timeout > 0 && action == ActionUp {
+	// Dill waits for health on up, start and restart only, and refuses a timeout
+	// on the others.
+	if in.Timeout > 0 && (action == ActionUp || action == ActionStart || action == ActionRestart) {
 		req.Timeout = durationpb.New(in.Timeout)
 	}
 	return req
@@ -241,12 +283,13 @@ func (s *Service) Plan(ctx context.Context, in PlanInput) (*Record, error) {
 	if blocking != nil {
 		return nil, &BlockedError{blocking}
 	}
-	// A stack that uses the broker never deploys to a host, so only a deploy
-	// needs to say so; stopping or removing what is there is not blocked by it.
-	// The protected-state classification stays on the deploy path for the same
-	// reason: a stop or down changes no local state, no secret file is written
-	// and nothing is settled, so there is nothing for it to protect here.
-	if s.Secrets != nil && action == ActionUp {
+	// A stack that uses the broker never deploys to a host, so the actions that
+	// use the project say so, as the dill program's gate refuses them; stopping
+	// or removing what is there is not blocked by it. The protected-state
+	// classification stays on those actions for the same reason: a stop or down
+	// changes no local state, no secret file is written and nothing is settled,
+	// so there is nothing for it to protect there.
+	if s.Secrets != nil && NeedsProject(action) {
 		if protected, err := s.Secrets.IsProtected(in.Stack); err != nil {
 			return nil, err
 		} else if protected {
@@ -265,7 +308,7 @@ func (s *Service) Plan(ctx context.Context, in PlanInput) (*Record, error) {
 		req      *agentapi.DeployRequest
 		fallback string
 	)
-	if action == ActionUp {
+	if NeedsProject(action) {
 		upload, err = s.upload(ctx, client, in)
 		if err != nil {
 			return nil, err
@@ -275,8 +318,10 @@ func (s *Service) Plan(ctx context.Context, in PlanInput) (*Record, error) {
 		withVars.Recipe.Variables = in.Variables
 		// Dill reads the secret files while it plans, so they are written first, as
 		// they are for a local plan.
-		if _, err := s.writeSecrets(ctx, client, desc, in.Stack, in.Host, withVars.Recipe); err != nil {
-			return nil, err
+		if writesSecrets(action) {
+			if _, err := s.writeSecrets(ctx, client, desc, in.Stack, in.Host, withVars.Recipe); err != nil {
+				return nil, err
+			}
 		}
 		plan, err = s.plan(ctx, client, withVars)
 		if err != nil {
@@ -527,7 +572,7 @@ func (s *Service) Request(r *Record, vars map[string]string) (*agentapi.DeployRe
 	if req.Recipe == nil {
 		// Only a stop or down found by labels has no project, and then there are no
 		// variables to have changed.
-		if r.Action == "" || r.Action == ActionUp {
+		if NeedsProject(r.ActionName()) {
 			return nil, ErrUnreadable
 		}
 		return &req, nil
@@ -598,6 +643,9 @@ type ApplyInput struct {
 	Actor     string
 	Variables map[string]string
 	TakeOver  bool // the operator confirmed taking over a stack Brine did not deploy
+	// Confirm is the stack name the operator typed. A teardown is sent only
+	// when it is the stack's exact name.
+	Confirm string
 }
 
 // Apply sends a reviewed request. It saves the record as sending, durably,
@@ -626,6 +674,9 @@ func (s *Service) Apply(ctx context.Context, in ApplyInput) (*Run, error) {
 	if rec.TakeOver && !in.TakeOver {
 		return nil, ErrNeedsTakeOver
 	}
+	if rec.ActionName() == ActionTeardown && (rec.Stack == "" || in.Confirm != rec.Stack) {
+		return nil, ErrConfirmStack
+	}
 	client, desc, err := s.describe(ctx, rec.Host, rec.ActionName())
 	if err != nil {
 		return nil, err
@@ -641,8 +692,15 @@ func (s *Service) Apply(ctx context.Context, in ApplyInput) (*Run, error) {
 	if err := protojson.Unmarshal(rec.Plan, &plan); err != nil {
 		return nil, ErrUnreadable // nothing was sent
 	}
-	if rec.ActionName() == ActionUp {
+	switch rec.ActionName() {
+	case ActionUp:
 		if err := s.prepareSecrets(ctx, client, desc, rec, req); err != nil {
+			return nil, err
+		}
+	case ActionStart, ActionRestart:
+		// The files are written again, as the dill program writes them before a
+		// start or restart. Only a deploy settles what the stack requires.
+		if _, err := s.writeSecrets(ctx, client, desc, rec.Stack, rec.Host, req.GetRecipe()); err != nil {
 			return nil, err
 		}
 	}

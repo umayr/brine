@@ -139,10 +139,12 @@ type hostReviewData struct {
 	TakeOver bool
 	CSRF     string
 	Hint     string
-	// Action is deploy, stop or down in the words of the page. Fallback says why
-	// the project was not used, and is empty when it was.
+	// Action is deploy, start, stop, restart, down or teardown in the words of
+	// the page. Fallback says why the project was not used, and is empty when it
+	// was. Removal is any action but a deploy; Teardown asks for the stack's name.
 	Action, Fallback string
 	Removal          bool
+	Teardown         bool
 	// Foreign is a stop or down of a stack Brine did not deploy: shown, not confirmed.
 	Foreign bool
 	// Nothing is a plan that would change nothing on the host: no change, no
@@ -203,7 +205,8 @@ func reviewView(h *Handler, rec *hostdeploy.Record, csrf string) (*hostReviewDat
 	}
 	d := &hostReviewData{Stack: rec.Stack, HostName: h.hostName(rec.Host), RequestID: rec.RequestID, Engine: rec.EngineID,
 		Source: rec.Source, Revision: rec.Revision, Digest: rec.ArchiveDigest, TakeOver: rec.TakeOver, CSRF: csrf,
-		Action: actionLabel(rec.ActionName()), Fallback: fallbackText(rec.Fallback), Removal: rec.ActionName() != hostdeploy.ActionUp, Foreign: rec.NotDeployedByBrine}
+		Action: actionLabel(rec.ActionName()), Fallback: fallbackText(rec.Fallback), Removal: rec.ActionName() != hostdeploy.ActionUp,
+		Teardown: rec.ActionName() == hostdeploy.ActionTeardown, Foreign: rec.NotDeployedByBrine}
 	for _, c := range plan.GetChanges() {
 		if c.GetVerb() == "none" {
 			d.Quiet++
@@ -229,10 +232,16 @@ func reviewView(h *Handler, rec *hostdeploy.Record, csrf string) (*hostReviewDat
 
 func actionLabel(a string) string {
 	switch a {
+	case hostdeploy.ActionStart:
+		return "Start"
 	case hostdeploy.ActionStop:
 		return "Stop"
+	case hostdeploy.ActionRestart:
+		return "Restart"
 	case hostdeploy.ActionDown:
 		return "Down"
+	case hostdeploy.ActionTeardown:
+		return "Teardown"
 	}
 	return "Deploy"
 }
@@ -350,7 +359,8 @@ func (h *Handler) hostMessage(err error) hostNoticeData {
 		n.Title, n.Tone = "Saved deploy state is unreadable", "err"
 		n.Text = "Nothing was changed. Brine will not deploy this stack until the state under host-deploys can be read."
 	case errors.Is(err, hostdeploy.ErrEngineChanged), errors.Is(err, hostdeploy.ErrVariables), errors.Is(err, hostdeploy.ErrNeedsTakeOver),
-		errors.Is(err, hostdeploy.ErrTakeOverLabel), errors.Is(err, hostdeploy.ErrNotReviewed), errors.Is(err, hostdeploy.ErrBroker):
+		errors.Is(err, hostdeploy.ErrTakeOverLabel), errors.Is(err, hostdeploy.ErrNotReviewed), errors.Is(err, hostdeploy.ErrBroker),
+		errors.Is(err, hostdeploy.ErrConfirmStack):
 		n.Text = err.Error() + ". Nothing was sent."
 	default:
 		n.Title, n.Tone = "Unavailable", "err"
@@ -430,14 +440,14 @@ func (h *Handler) hostPlan(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	action := r.PostFormValue("action")
-	if action != "" && action != hostdeploy.ActionUp && action != hostdeploy.ActionStop && action != hostdeploy.ActionDown {
+	if !hostdeploy.KnownAction(action) {
 		h.hostNotice(w, r, hostNoticeData{Tone: "warn", Title: "Not done", Text: "That action is not available for host stacks."})
 		return
 	}
-	// The engine gate is for deploying. Stop and down stay available on a
-	// mismatched stack, as they are locally, so a wrong recipe can still be taken
-	// down (by labels when the project does not evaluate).
-	if alignment := h.hostEngineAlignment(stack); alignment.Blocked && (action == "" || action == hostdeploy.ActionUp) {
+	// The engine gate is for the actions that use the project, as locally. Stop
+	// and down stay available on a mismatched stack, so a wrong recipe can still
+	// be taken down (by labels when the project does not evaluate).
+	if alignment := h.hostEngineAlignment(stack); alignment.Blocked && hostdeploy.NeedsProject(action) {
 		h.hostNotice(w, r, hostNoticeData{Tone: "warn", Title: "Engine mismatch", Text: alignment.Warning + " Update config.engine before planning. Nothing was sent."})
 		return
 	}
@@ -448,7 +458,7 @@ func (h *Handler) hostPlan(w http.ResponseWriter, r *http.Request) {
 	}
 	src, err := h.hostSource(r.Context(), stack)
 	if err != nil {
-		if action == "" || action == hostdeploy.ActionUp {
+		if hostdeploy.NeedsProject(action) {
 			h.hostNotice(w, r, hostNoticeData{Tone: "err", Title: "The source cannot be read", Text: safeError(err)})
 			return
 		}
@@ -511,6 +521,7 @@ func (h *Handler) hostApply(w http.ResponseWriter, r *http.Request) {
 	run, err := h.hostDeploy.Apply(r.Context(), hostdeploy.ApplyInput{
 		Stack: stack.Name, RequestID: r.PostFormValue("request"), Host: host,
 		Actor: auth.Identity(r), Variables: vars, TakeOver: r.PostFormValue("take_over") == "on",
+		Confirm: r.PostFormValue("confirm"),
 	})
 	if err != nil {
 		n := h.hostMessage(err)
@@ -728,8 +739,9 @@ func (h *Handler) HostName(id string) string { return h.hostName(id) }
 
 // AutomateHostDeploy plans a deploy of a stack to its host for automation, with
 // the same inputs the review page uses, and applies it when apply is set.
-// Nothing is sent until before returns nil.
-func (h *Handler) AutomateHostDeploy(ctx context.Context, name, actor, action string, apply bool, before func() error) (hostdeploy.AutomateResult, error) {
+// Nothing is sent until before returns nil. confirm is the stack name a person
+// typed for a teardown; automation passes none, so it never tears down.
+func (h *Handler) AutomateHostDeploy(ctx context.Context, name, actor, action, confirm string, apply bool, before func() error) (hostdeploy.AutomateResult, error) {
 	var none hostdeploy.AutomateResult
 	stack, err := h.store.Get(name)
 	if err != nil {
@@ -739,8 +751,8 @@ func (h *Handler) AutomateHostDeploy(ctx context.Context, name, actor, action st
 	if !deploys {
 		return none, hostdeploy.ErrNotDeployable
 	}
-	if h.hostEngineAlignment(stack).Blocked && (action == "" || action == hostdeploy.ActionUp) {
-		return none, ErrHostEngine // stop is not gated, as locally
+	if h.hostEngineAlignment(stack).Blocked && hostdeploy.NeedsProject(action) {
+		return none, ErrHostEngine // stop and down are not gated, as locally
 	}
 	vars, err := h.hostVariables(name)
 	if err != nil {
@@ -752,7 +764,7 @@ func (h *Handler) AutomateHostDeploy(ctx context.Context, name, actor, action st
 	}
 	in := hostdeploy.PlanInput{
 		Stack: name, Host: host, Actor: actor, Entrypoint: stack.EffectiveEntrypoint(),
-		Variables: vars, Source: src, Action: action,
+		Variables: vars, Source: src, Action: action, Confirm: confirm,
 	}
 	if !apply {
 		in.Transient = true
@@ -911,10 +923,16 @@ func (h *Handler) addHostTarget(ctx context.Context, d *stackDetailData, stack *
 	}
 	for _, a := range actions {
 		switch a {
+		case hostdeploy.ActionStart:
+			d.HostCanStart = true
 		case hostdeploy.ActionStop:
 			d.HostCanStop = true
+		case hostdeploy.ActionRestart:
+			d.HostCanRestart = true
 		case hostdeploy.ActionDown:
 			d.HostCanDown = true
+		case hostdeploy.ActionTeardown:
+			d.HostCanTeardown = true
 		}
 	}
 	rec, err := h.hostDeploy.Store.Unresolved(stack.Name)

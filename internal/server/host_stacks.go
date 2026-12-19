@@ -17,7 +17,7 @@ type hostStacks struct{ s *Server }
 
 var _ api.HostStacks = hostStacks{}
 
-func (h hostStacks) Run(r *http.Request, stack, actor, action string) api.HostRun {
+func (h hostStacks) Run(r *http.Request, stack, actor, action, confirm string) api.HostRun {
 	var run api.HostRun
 	if h.s.web == nil || !h.s.web.HostDeployReady() {
 		run.Refused = "host_not_deployable"
@@ -27,7 +27,7 @@ func (h hostStacks) Run(r *http.Request, stack, actor, action string) api.HostRu
 	if name == "" {
 		name = "api"
 	}
-	out, err := h.s.web.AutomateHostDeploy(r.Context(), stack, "api: "+name, action, true, nil)
+	out, err := h.s.web.AutomateHostDeploy(r.Context(), stack, "api: "+name, action, confirm, true, nil)
 	if err != nil && !out.Sent {
 		run.Refused = hostRefusalReason(h.s.web, err)
 		return run
@@ -50,7 +50,7 @@ func (h hostStacks) Plan(r *http.Request, stack, actor string) (json.RawMessage,
 	if name == "" {
 		name = "api"
 	}
-	out, err := h.s.web.AutomateHostDeploy(r.Context(), stack, "api: "+name, "up", false, nil)
+	out, err := h.s.web.AutomateHostDeploy(r.Context(), stack, "api: "+name, "up", "", false, nil)
 	if err != nil {
 		return nil, hostRefusalReason(h.s.web, err)
 	}

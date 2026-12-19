@@ -19,7 +19,8 @@ import (
 // saved-before-sent, never-resent path as the review page. It returns a
 // HostRun, never an error: a refusal names why nothing was sent.
 type HostStacks interface {
-	Run(r *http.Request, stack, actor, action string) HostRun
+	// confirm is the stack name a person typed, which a teardown needs.
+	Run(r *http.Request, stack, actor, action, confirm string) HostRun
 	// Plan asks the host what a deploy would change and saves nothing. plan is
 	// the host's answer as it sent it; refused is as for HostRun.
 	Plan(r *http.Request, stack, actor string) (plan json.RawMessage, refused string)
@@ -39,8 +40,9 @@ type HostRun struct {
 func (s *Startup) SetHostStacks(hs HostStacks) { s.sh.hosts = hs }
 
 // EnableLocalDeploys is startup-only, with SetHostStacks. A local stack's up,
-// stop and down, and its plan, then go through Brine's own agent with the same
-// one-call plan then apply; its other routes keep running the dill program.
+// start, stop, restart, down and teardown, and its plan, then go through
+// Brine's own agent with the same one-call plan then apply; its other routes
+// keep running the dill program.
 func (s *Startup) EnableLocalDeploys() { s.sh.localDeploys = true }
 
 // hostTarget says whether a stack runs through a host, and which. It is the one
@@ -56,35 +58,54 @@ func (h *stackHandler) hostTarget(stack *store.Stack) (string, bool) {
 	return "", false
 }
 
-// hostActions are the stack routes a host stack answers, with the action the
-// host is asked for. Everything else on a host stack stays refused.
-var hostActions = map[string]bool{"up": true, "down": true, "stop": true}
+// hostActions are the lifecycle routes a host stack answers, with the action
+// the host is asked for. Teardown has its own route, with the typed name.
+// Everything else on a host stack stays refused.
+var hostActions = map[string]bool{"up": true, "start": true, "stop": true, "restart": true, "down": true}
 
 // hostLifecycle answers a lifecycle route for a host stack. The role, ownership
 // and grant checks ran in the auth middleware before this handler, exactly as
 // for a local stack, and the one-call plan then apply is the web page's.
 func (h *stackHandler) hostLifecycle(w http.ResponseWriter, r *http.Request, stack *store.Stack, action string) bool {
-	id, ok := h.hostTarget(stack)
-	if !ok {
+	if _, ok := h.hostTarget(stack); !ok {
 		return false
-	}
-	if id == hostdeploy.LocalHost && !hostActions[action] {
-		return false // start, restart and teardown stay on the dill program
 	}
 	if h.hosts == nil || !hostActions[action] {
 		refuseHostStack(w, stack)
 		return true
 	}
+	h.hostRun(w, r, stack, action, "")
+	return true
+}
+
+// hostTeardown answers the teardown route for a host stack. The typed name was
+// checked against the stack before this, and hostdeploy checks it again before
+// anything is sent.
+func (h *stackHandler) hostTeardown(w http.ResponseWriter, r *http.Request, stack *store.Stack, confirm string) bool {
+	if _, ok := h.hostTarget(stack); !ok {
+		return false
+	}
+	if h.hosts == nil {
+		refuseHostStack(w, stack)
+		return true
+	}
+	h.hostRun(w, r, stack, "teardown", confirm)
+	return true
+}
+
+// hostRun plans the action on the stack's host and applies it in one call, and
+// reports the answer as the local routes report theirs.
+func (h *stackHandler) hostRun(w http.ResponseWriter, r *http.Request, stack *store.Stack, action, confirm string) {
 	if r.Header.Get(planstate.Header) != "" {
 		writeError(w, http.StatusConflict, "A plan tag cannot be checked for a host stack. Nothing was sent.")
-		return true
+		return
 	}
 	ctx, cancel := httpx.Detached(r.Context(), h.deployTimeout)
 	defer cancel()
-	run := h.hosts.Run(r.WithContext(ctx), stack.Name, auth.Identity(r), action)
+	run := h.hosts.Run(r.WithContext(ctx), stack.Name, auth.Identity(r), action, confirm)
 	if run.Refused != "" {
 		writeError(w, hostRefusalStatus(run.Refused), fmt.Sprintf("%s was refused (%s). Nothing was sent.", action, run.Refused))
-		return true
+		return
 	}
 	w.Header().Set("Content-Type", "text/plain; charset=utf-8")
 	w.WriteHeader(http.StatusOK)
@@ -97,7 +118,6 @@ func (h *stackHandler) hostLifecycle(w http.ResponseWriter, r *http.Request, sta
 	default:
 		fmt.Fprintf(w, "\n[brine:unknown] %s outcome unknown: %s\n", action, run.Reason)
 	}
-	return true
 }
 
 func hostRefusalStatus(reason string) int {

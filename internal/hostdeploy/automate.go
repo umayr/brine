@@ -29,7 +29,8 @@ var ErrReviewReplaced = errors.New("the review was replaced before it was sent")
 // sent; if it fails, nothing is sent.
 func (s *Service) Automate(ctx context.Context, in PlanInput, before func() error) (AutomateResult, error) {
 	var out AutomateResult
-	if a, _ := normalAction(in.Action); a != ActionUp && !in.Transient {
+	a, _ := normalAction(in.Action)
+	if !NeedsProject(a) && !in.Transient {
 		// A stop or down that would run by labels is refused. Find that out
 		// without saving anything, so a person's open review is not replaced by a
 		// request that is then thrown away.
@@ -63,7 +64,7 @@ func (s *Service) Automate(ctx context.Context, in PlanInput, before func() erro
 		_ = s.Discard(in.Stack, rec.RequestID)
 		return out, &FallbackError{Fallback: rec.Fallback}
 	}
-	if rec.ActionName() == ActionDown && rec.NotDeployedByBrine {
+	if (rec.ActionName() == ActionDown || rec.ActionName() == ActionTeardown) && rec.NotDeployedByBrine {
 		_ = s.Discard(in.Stack, rec.RequestID)
 		return out, ErrNotDeployedByBrine
 	}
@@ -73,7 +74,7 @@ func (s *Service) Automate(ctx context.Context, in PlanInput, before func() erro
 			return out, err
 		}
 	}
-	run, err := s.Apply(ctx, ApplyInput{Stack: in.Stack, RequestID: rec.RequestID, Host: in.Host, Actor: in.Actor, Variables: in.Variables})
+	run, err := s.Apply(ctx, ApplyInput{Stack: in.Stack, RequestID: rec.RequestID, Host: in.Host, Actor: in.Actor, Variables: in.Variables, Confirm: in.Confirm})
 	if err != nil {
 		// Apply saves the record as sending only after every check passed, so an
 		// error before that leaves a review nobody asked to keep. Records are only

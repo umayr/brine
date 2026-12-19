@@ -97,14 +97,26 @@ func TestLocalTriggerPlanAndStopThroughTheAgent(t *testing.T) {
 }
 
 // Start, restart and a Git sync stay on the dill program.
-func TestLocalTriggerStartRestartAndGitSyncStayOnTheRunner(t *testing.T) {
+// Start and restart run through the agent when it lists them, and never on
+// the dill program; git sync stays where it was.
+func TestLocalTriggerStartRestartThroughTheAgent(t *testing.T) {
 	_, d, host, tr, calls, enable := localAgentRig(t)
 	enable()
 	for _, action := range []string{"start", "restart"} {
 		tr.Action = action
-		if got := run(d, tr, action); got.Status != "completed" || host.applies != 0 || !strings.Contains(runnerCalls(t, calls), " "+action) {
-			t.Fatalf("%s: %+v applies=%d calls=%q", action, got, host.applies, runnerCalls(t, calls))
+		if got := run(d, tr, "unlisted-"+action); got.Status != "rejected" || got.Reason != "action_unavailable" || host.applies != 0 {
+			t.Fatalf("%s while the agent does not list it: %+v applies=%d", action, got, host.applies)
 		}
+	}
+	host.actions = []string{"up", "start", "stop", "restart", "down", "teardown"}
+	for i, action := range []string{"start", "restart"} {
+		tr.Action = action
+		if got := run(d, tr, action); got.Status != "completed" || host.applies != i+1 || host.last.GetAction().String() != "DEPLOY_ACTION_"+strings.ToUpper(action) {
+			t.Fatalf("%s: %+v applies=%d last=%v", action, got, host.applies, host.last.GetAction())
+		}
+	}
+	if got := runnerCalls(t, calls); strings.Contains(got, " start") || strings.Contains(got, " restart") {
+		t.Fatalf("ran on the dill program: %q", got)
 	}
 	tr.Action = "git-sync"
 	if err := d.Validate(context.Background(), tr); err == nil {

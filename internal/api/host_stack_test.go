@@ -1,6 +1,7 @@
 package api
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
@@ -117,8 +118,12 @@ func (f *fakeHostStacks) Plan(_ *http.Request, stack, actor string) (json.RawMes
 	return json.RawMessage(`{"stack":"demo","changes":[{"verb":"create"}]}`), ""
 }
 
-func (f *fakeHostStacks) Run(_ *http.Request, stack, actor, action string) HostRun {
-	f.calls = append(f.calls, action+":"+stack)
+func (f *fakeHostStacks) Run(_ *http.Request, stack, actor, action, confirm string) HostRun {
+	call := action + ":" + stack
+	if confirm != "" {
+		call += ":" + confirm
+	}
+	f.calls = append(f.calls, call)
 	return f.run
 }
 
@@ -150,21 +155,27 @@ func TestHostStackLifecycleGoesToTheHostAndNothingElseDoes(t *testing.T) {
 		})
 		return w
 	}
-	for _, action := range []string{"up", "down", "stop"} {
+	for _, action := range []string{"up", "down", "stop", "start", "restart"} {
 		if w := do(action, nil); w.Code != 200 || !strings.Contains(w.Body.String(), "[brine:done] "+action+" complete") {
 			t.Errorf("%s: %d %s", action, w.Code, w.Body.String())
 		}
 	}
-	if got := strings.Join(fake.calls, ","); got != "up:demo,down:demo,stop:demo" {
+	if got := strings.Join(fake.calls, ","); got != "up:demo,down:demo,stop:demo,start:demo,restart:demo" {
 		t.Fatalf("calls: %s", got)
 	}
-	// Start and restart wait for the host to offer them; teardown and the rest are
-	// refused as before.
-	for _, action := range []string{"start", "restart"} {
-		if w := do(action, nil); w.Code != 409 || len(fake.calls) != 3 {
-			t.Errorf("%s: %d calls=%v", action, w.Code, fake.calls)
-		}
+	// Anything else on a host stack is refused.
+	if w := do("rm", nil); w.Code != 409 || len(fake.calls) != 5 {
+		t.Errorf("rm: %d calls=%v", w.Code, fake.calls)
 	}
+	// Teardown goes to the host only with the stack's exact name, checked here
+	// and passed on for hostdeploy to check again.
+	if w := teardown(t, &h, "Demo"); w.Code != 409 || len(fake.calls) != 5 {
+		t.Errorf("teardown with the wrong name: %d calls=%v", w.Code, fake.calls)
+	}
+	if w := teardown(t, &h, "demo"); w.Code != 200 || fake.calls[len(fake.calls)-1] != "teardown:demo:demo" {
+		t.Errorf("teardown: %d %s calls=%v", w.Code, w.Body.String(), fake.calls)
+	}
+	fake.calls = fake.calls[:3]
 	// A plan tag cannot be checked on a host, so it is refused, not ignored.
 	if w := do("up", map[string]string{planstate.Header: "tag"}); w.Code != 409 || len(fake.calls) != 3 {
 		t.Errorf("plan tag: %d calls=%v", w.Code, fake.calls)
@@ -268,9 +279,8 @@ func TestContainersNeverFallBackToTheLocalEngineOnAStoreError(t *testing.T) {
 	}
 }
 
-// With local deploys on, a local stack's up, down and stop, and its plan, go
-// through Brine's own agent, and start, restart and teardown keep running the
-// dill program. With them off, every action runs as before.
+// With local deploys on, a local stack's lifecycle, teardown and plan go
+// through Brine's own agent. With them off, every action runs as before.
 func TestLocalStackLifecycleThroughBrinesOwnAgent(t *testing.T) {
 	st, err := store.NewFSStore(t.TempDir())
 	if err != nil {
@@ -295,19 +305,19 @@ func TestLocalStackLifecycleThroughBrinesOwnAgent(t *testing.T) {
 		})
 		return w
 	}
-	for _, action := range []string{"up", "down", "stop"} {
+	for _, action := range []string{"up", "down", "stop", "start", "restart"} {
 		if w := do(action); w.Code != 200 || !strings.Contains(w.Body.String(), "[brine:done] "+action+" complete") {
 			t.Errorf("%s: %d %s", action, w.Code, w.Body.String())
 		}
 	}
-	for _, action := range []string{"start", "restart", "teardown"} {
-		do(action)
+	if w := teardown(t, &h, "demo"); w.Code != 200 {
+		t.Errorf("teardown: %d %s", w.Code, w.Body.String())
 	}
-	if got := strings.Join(fake.calls, ","); got != "up:demo,down:demo,stop:demo" {
+	if got := strings.Join(fake.calls, ","); got != "up:demo,down:demo,stop:demo,start:demo,restart:demo,teardown:demo:demo" {
 		t.Fatalf("through the agent: %s", got)
 	}
-	if got := strings.Join(ranHere, ","); got != "start,restart,teardown" {
-		t.Fatalf("on the dill program: %s", got)
+	if len(ranHere) != 0 {
+		t.Fatalf("on the dill program: %v", ranHere)
 	}
 	w := httptest.NewRecorder()
 	h.plan(w, request("GET"))
@@ -336,4 +346,17 @@ func mustGet(t *testing.T, st store.StackStore, name string) *store.Stack {
 		t.Fatal(err)
 	}
 	return s
+}
+
+// teardown calls the teardown route of the stack demo with the typed name.
+func teardown(t *testing.T, h *stackHandler, confirm string) *httptest.ResponseRecorder {
+	t.Helper()
+	route := chi.NewRouteContext()
+	route.URLParams.Add("name", "demo")
+	body, _ := json.Marshal(map[string]string{"confirm": confirm})
+	r := httptest.NewRequest("POST", "/", bytes.NewReader(body)).WithContext(context.WithValue(context.Background(), chi.RouteCtxKey, route))
+	r.Header.Set("Content-Type", "application/json")
+	w := httptest.NewRecorder()
+	h.teardown(&deadlineRecorder{w}, r)
+	return w
 }
