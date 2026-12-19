@@ -84,6 +84,9 @@ func (h *Handler) brokerRemove(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	d.Removed = true
+	// The stack's page is gone: htmx follows this to the stack list. The body
+	// below is the answer for a client that does not.
+	w.Header().Set("HX-Redirect", "/stacks")
 	w.Header().Set("HX-Retarget", "#broker-migration")
 	w.Header().Set("HX-Reswap", "innerHTML")
 	h.renderPartial(w, r, "broker-migration", d)

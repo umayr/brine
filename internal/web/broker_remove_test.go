@@ -1,6 +1,7 @@
 package web
 
 import (
+	"net/http/httptest"
 	"net/url"
 	"os"
 	"path/filepath"
@@ -29,12 +30,16 @@ func (r *migrationRig) removeDigest() string {
 
 func (r *migrationRig) remove(review, confirm string, cookie bool) string {
 	r.t.Helper()
+	return r.removeResponse(review, confirm, cookie).Body.String()
+}
+
+func (r *migrationRig) removeResponse(review, confirm string, cookie bool) *httptest.ResponseRecorder {
+	r.t.Helper()
 	form := url.Values{"review": {review}, "confirm": {confirm}}
 	if cookie {
 		form.Set("_csrf", r.csrf())
 	}
-	w := r.do("POST", "/web/stacks/"+r.stack+"/broker/remove", form, cookie)
-	return w.Body.String()
+	return r.do("POST", "/web/stacks/"+r.stack+"/broker/remove", form, cookie)
 }
 
 func TestBrokerStackRemovalReviewsThenRemoves(t *testing.T) {
@@ -58,8 +63,12 @@ func TestBrokerStackRemovalReviewsThenRemoves(t *testing.T) {
 	if got := rig.remove("0000", "demo", true); !strings.Contains(got, "review changed") || rig.wasRemoved() {
 		t.Fatalf("a wrong digest was accepted: %s", got)
 	}
-	got := rig.remove(digest, "demo", true)
-	if !strings.Contains(got, "Removed.") || !rig.wasRemoved() {
+	resp := rig.removeResponse(digest, "demo", true)
+	got := resp.Body.String()
+	if resp.Header().Get("HX-Redirect") != "/stacks" {
+		t.Fatalf("a removal does not leave the dead stack's page: %v", resp.Header())
+	}
+	if !strings.Contains(got, "Removed.") || !strings.Contains(got, `<a href="/stacks">Back to stacks</a>`) || !rig.wasRemoved() {
 		t.Fatalf("removal did not finish: %s", got)
 	}
 	if _, err := rig.h.store.Get("demo"); err == nil {
