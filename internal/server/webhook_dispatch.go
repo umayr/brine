@@ -65,8 +65,10 @@ func (d *webhookDispatcher) findStack(ctx context.Context, id string) (*store.St
 // Validate grants no browser identity. Source, quarantine, protected-state and
 // engine checks remain the runner's real gates, never a duplicate Dill planner.
 // HostStackAutomationReason is why a trigger does not act on a stack whose
-// target is no longer the trigger's. A trigger for this machine never runs a stack
-// that deploys to a host, and one for a host never runs a stack that moved.
+// target is no longer the trigger's. A trigger for this machine never deploys,
+// starts, stops or restarts a stack that deploys to a host (it may still sync the
+// Git checkout, which lives here), and one for a host never acts on a stack that
+// moved.
 const HostStackAutomationReason = "trigger_target_changed"
 
 func (d *webhookDispatcher) Validate(ctx context.Context, t webhooks.Trigger) error {

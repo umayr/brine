@@ -591,7 +591,7 @@ func (h *Handler) AutomateHostDeploy(ctx context.Context, name, actor string, ap
 	}
 	src, err := h.hostSource(ctx, stack)
 	if err != nil {
-		return none, err
+		return none, fmt.Errorf("%w: %v", ErrHostSource, err)
 	}
 	in := hostdeploy.PlanInput{
 		Stack: name, Host: stack.Host, Actor: actor, Entrypoint: stack.EffectiveEntrypoint(),
@@ -607,6 +607,9 @@ func (h *Handler) AutomateHostDeploy(ctx context.Context, name, actor string, ap
 
 // ErrHostVariables means the stack's variables could not be read, so nothing was sent.
 var ErrHostVariables = errors.New("the stack's variables are unavailable")
+
+// ErrHostSource means the stack's files could not be read for the deploy.
+var ErrHostSource = errors.New("the stack's source cannot be read")
 
 // ---------------------------------------------------------------- target
 

@@ -12,9 +12,11 @@ type AutomateResult struct {
 	// Sent is set once the request may have reached the host, whatever else
 	// happened. Without it nothing was sent and nothing changed.
 	Sent bool
-	// Refusal is Dill's refusal of the Apply call, when it gave one.
-	Refused *Refused
 }
+
+// ErrReviewReplaced means the plan Automate made was removed before it was sent,
+// because someone planned the stack in between. Nothing was sent.
+var ErrReviewReplaced = errors.New("the review was replaced before it was sent")
 
 // Automate does what a person does on the review page, without the person:
 // it plans, applies the plan it just made and waits for the answer. It goes
@@ -45,10 +47,15 @@ func (s *Service) Automate(ctx context.Context, in PlanInput, before func() erro
 	run, err := s.Apply(ctx, ApplyInput{Stack: in.Stack, RequestID: rec.RequestID, Host: in.Host, Actor: in.Actor, Variables: in.Variables})
 	if err != nil {
 		// Apply saves the record as sending only after every check passed, so an
-		// error before that leaves a review nobody asked to keep.
-		if cur, lerr := s.Store.Load(in.Stack, rec.RequestID); lerr == nil && cur.State == StateReviewed {
+		// error before that leaves a review nobody asked to keep. Records are only
+		// deleted while they are reviewed, so a missing one was never sent.
+		cur, lerr := s.Store.Load(in.Stack, rec.RequestID)
+		switch {
+		case errors.Is(lerr, ErrNotFound):
+			return out, ErrReviewReplaced
+		case lerr == nil && cur.State == StateReviewed:
 			_ = s.Discard(in.Stack, rec.RequestID)
-		} else {
+		default:
 			out.Sent = true
 		}
 		return out, err
@@ -59,9 +66,6 @@ func (s *Service) Automate(ctx context.Context, in PlanInput, before func() erro
 		p := run.Wait(ctx, from)
 		from = p.Next
 		if p.Done {
-			if p.Refusal != nil {
-				out.Refused = &Refused{p.Refusal}
-			}
 			break
 		}
 		if ctx.Err() != nil {

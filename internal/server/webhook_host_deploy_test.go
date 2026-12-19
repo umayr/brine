@@ -250,6 +250,45 @@ func TestHostTriggerUnknownBlocksTheNextRun(t *testing.T) {
 }
 
 // A stack found on the host that Brine never deployed needs the operator's word.
+// A request that is still being sent is busy, not unresolved. A review that
+// someone replaced between the trigger's plan and its send was never sent.
+func TestHostTriggerBusyAndReplacedReviewsSendNothing(t *testing.T) {
+	s, d, host, tr := hostAutomationRig(t)
+	hs := hostdeploy.NewStore(filepath.Join(s.cfg.DataDir, "host-deploys"))
+	svc := hostdeploy.New(syntheticDir{host}, hs, nil)
+	in := hostdeploy.PlanInput{Stack: "example", Host: "h1", Actor: "owner", Entrypoint: "compose.pkl",
+		Source: hostdeploy.Source{Kind: "workspace", Archive: func() (io.ReadCloser, error) { return io.NopCloser(strings.NewReader("")), nil }}}
+
+	// Planned in the window between Automate's Plan and its Apply.
+	out, err := svc.Automate(context.Background(), in, func() error {
+		_, err := svc.Plan(context.Background(), in)
+		return err
+	})
+	if !errors.Is(err, hostdeploy.ErrReviewReplaced) || out.Sent || host.applies != 0 {
+		t.Fatalf("replaced: sent=%v err=%v applies=%d", out.Sent, err, host.applies)
+	}
+	if hostRefusal(err) != "review_replaced" {
+		t.Fatalf("reason %q", hostRefusal(err))
+	}
+	for _, r := range records(t, s) {
+		_ = hs.Delete(r)
+	}
+
+	// A request that is being sent.
+	plans := host.plans
+	id, _ := hostdeploy.NewRequestID()
+	if err := hs.Save(&hostdeploy.Record{Version: 1, RequestID: id, Stack: "example", Host: "h1", CreatedAt: time.Now().UTC(), State: hostdeploy.StateSending, Source: "workspace"}); err != nil {
+		t.Fatal(err)
+	}
+	if got := run(d, tr, "busy"); got.Status != "rejected" || got.Reason != "stack_busy" || host.applies != 0 || host.plans != plans {
+		t.Fatalf("busy: %+v applies=%d plans=%d", got, host.applies, host.plans)
+	}
+	// Errors nobody mapped do not blame the host.
+	if hostRefusal(errors.New("x")) != "deploy_refused" {
+		t.Fatal("unmapped error")
+	}
+}
+
 func TestHostTriggerNeverTakesOverAStack(t *testing.T) {
 	s, d, host, tr := hostAutomationRig(t)
 	host.verb = "recreate"

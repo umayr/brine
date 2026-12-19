@@ -181,7 +181,16 @@ func hostRefusal(err error) string {
 	var secret *secretfiles.Error
 	switch {
 	case errors.As(err, &blocked):
+		// A request that is still being sent or run is busy, as a local stack is
+		// when its lock is held. Only an unknown outcome needs someone to look.
+		if r := blocked.Record; r.State == hostdeploy.StateSending || r.Outcome == hostdeploy.OutcomeRunning || r.Outcome == "" {
+			return "stack_busy"
+		}
 		return "unresolved_request"
+	case errors.Is(err, hostdeploy.ErrReviewReplaced):
+		return "review_replaced"
+	case errors.Is(err, web.ErrHostSource):
+		return "source_unavailable"
 	case errors.Is(err, hostdeploy.ErrNeedsTakeOver):
 		return "take_over_needs_review"
 	case errors.Is(err, hostdeploy.ErrBroker), errors.Is(err, hostdeploy.ErrTakeOverLabel):
@@ -202,8 +211,10 @@ func hostRefusal(err error) string {
 		return "engine_changed"
 	case errors.Is(err, store.ErrStackNotFound):
 		return "admission_denied"
+	case errors.Is(err, context.Canceled), errors.Is(err, context.DeadlineExceeded):
+		return "host_unavailable"
 	}
-	return "host_unavailable"
+	return "deploy_refused"
 }
 
 // hostOutcome turns what Dill answered into the operation's words. It never
