@@ -115,7 +115,8 @@ func (h *Handler) PrepareTemplates() error {
 	return err
 }
 
-// TemplatesReady reports whether the page templates are parsed and cached.
+// TemplatesReady reports whether the page templates are parsed and cached. It
+// is for tests of startup order; it is not a health check.
 func (h *Handler) TemplatesReady() bool {
 	h.mu.RLock()
 	defer h.mu.RUnlock()
