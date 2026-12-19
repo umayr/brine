@@ -78,7 +78,10 @@ type Record struct {
 	EngineID  string    `json:"engine_id"`
 	CreatedAt time.Time `json:"created_at"`
 	UpdatedAt time.Time `json:"updated_at"`
-	Actor     string    `json:"actor,omitempty"`
+	// SentAt is when Brine started sending the request, after its review.
+	// Records made before it was kept have none.
+	SentAt *time.Time `json:"sent_at,omitempty"`
+	Actor  string     `json:"actor,omitempty"`
 
 	// Action is what the request does: up (also when empty, as older records),
 	// stop or down. Fallback says why a stop or down was planned without the

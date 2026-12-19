@@ -10,6 +10,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/umayr/brine/internal/hostdeploy"
 	"github.com/umayr/brine/internal/localattempts"
 	"github.com/umayr/brine/internal/store"
 	"github.com/umayr/brine/internal/webhooks"
@@ -53,6 +54,7 @@ const (
 	srcManual   = "manual"
 	srcGit      = "git"
 	srcWebhooks = "webhooks"
+	srcDeploys  = "deploys"
 )
 
 const activityPageSize = 50
@@ -87,7 +89,7 @@ type activitySource struct {
 	Key, Label, State, Reason string
 }
 
-var activityIDPattern = regexp.MustCompile(`^[amgw]-[0-9a-f]{32}$`)
+var activityIDPattern = regexp.MustCompile(`^[amgwd]-[0-9a-f]{32}$`)
 
 // validActivityID is checked before any lookup; nothing else reaches a source.
 func validActivityID(id string) bool { return activityIDPattern.MatchString(id) }
@@ -161,6 +163,86 @@ func attemptRecords(stacks []stackAttempt, now time.Time, pendingAfter time.Dura
 		rec.Links = append(rec.Links,
 			activityLink{"Lifecycle attempts for this stack", stackHref(a.Stack) + "/attempts", ""},
 			activityLink{"Open stack", stackHref(a.Stack), ""})
+		out = append(out, rec)
+	}
+	return out
+}
+
+// deployRecords adapts deploy records kept for paired hosts and Brine's own
+// agent. A reviewed record was never sent, so it is not activity. Dill's outcome
+// and reason are shown as reported; a running or unanswered send older than
+// pendingAfter is unknown, not in progress.
+func deployRecords(recs []*hostdeploy.Record, hostName func(string) string, now time.Time, pendingAfter time.Duration) []activityRecord {
+	out := make([]activityRecord, 0, len(recs))
+	for _, r := range recs {
+		if r.State == hostdeploy.StateReviewed {
+			continue
+		}
+		when := r.CreatedAt
+		if r.SentAt != nil {
+			when = *r.SentAt
+		}
+		rec := activityRecord{
+			ID: hashID("d", r.Host+"\x00"+r.Stack+"\x00"+r.RequestID), Kind: srcDeploys, RecordKind: "Host deploy",
+			When: when, Action: r.ActionName(), Stack: r.Stack, Target: hostName(r.Host), Source: "UI", Actor: r.Actor,
+		}
+		// Automation names itself in the actor: "api: <token>", "webhook: <trigger>".
+		switch {
+		case strings.HasPrefix(r.Actor, "webhook: "):
+			rec.Source, rec.RecordKind = "Webhook", "Host deploy (webhook)"
+		case strings.HasPrefix(r.Actor, "api: "):
+			rec.Source = "API"
+		}
+		stale := now.Sub(when) > pendingAfter
+		unknown := func(note string) {
+			rec.Outcome, rec.Label, rec.Note = outUnknown, "Unknown", note
+		}
+		switch {
+		case r.Fenced:
+			rec.Outcome, rec.Label, rec.Note = outRefused, "Fenced", "The request was fenced. Nothing is reported as deployed; inspect the target before retrying."
+		case r.Outcome == hostdeploy.OutcomeSucceeded:
+			rec.Outcome, rec.Label, rec.Note = outSucceeded, "Succeeded", "Dill reported success. Brine did not check the target afterwards."
+		case r.Outcome == hostdeploy.OutcomeFailed:
+			rec.Outcome, rec.Label, rec.Note = outFailed, "Failed", "Dill reported failure. Effects may be partial; inspect the target before retrying."
+		case r.Outcome == hostdeploy.OutcomeCancelled:
+			rec.Outcome, rec.Label, rec.Note = outFailed, "Cancelled", "Dill reported the operation as cancelled."
+		case r.Outcome == hostdeploy.OutcomeDeclined:
+			rec.Outcome, rec.Label, rec.Note = outFailed, "Declined", "Dill declined the operation."
+		case r.Outcome == hostdeploy.OutcomeUnknown && r.Acknowledged:
+			unknown("Dill reported an unknown outcome and an operator acknowledged it. Acknowledging does not say what happened; inspect the target.")
+			rec.Label = "Unknown (acknowledged)"
+		case r.Outcome == hostdeploy.OutcomeUnknown:
+			unknown("Dill reported an unknown outcome. Inspect the target before retrying.")
+		case r.Outcome == hostdeploy.OutcomeRunning || r.Outcome == "" && r.State == hostdeploy.StateSending:
+			if stale {
+				unknown("Sent but no outcome was recorded. Inspect the target before retrying.")
+			} else {
+				rec.Outcome, rec.Label, rec.Note = outPending, "In progress", "Sent; no final outcome recorded yet."
+			}
+		default:
+			unknown("No recognised outcome was recorded. Inspect the target before retrying.")
+		}
+		addField(&rec.Fields, "Request ID", r.RequestID)
+		addField(&rec.Fields, "Host", hostName(r.Host))
+		addField(&rec.Fields, "Action", r.ActionName())
+		addField(&rec.Fields, "Recorded state", r.State)
+		addField(&rec.Fields, "Dill outcome", r.Outcome)
+		addField(&rec.Fields, "Dill reason", r.Reason)
+		if r.Fenced {
+			addField(&rec.Fields, "Fenced", "yes")
+		}
+		if r.Acknowledged {
+			addField(&rec.Fields, "Acknowledged", "yes")
+		}
+		addField(&rec.Fields, "Reviewed", stamp(r.CreatedAt))
+		if r.SentAt != nil {
+			addField(&rec.Fields, "Sent", stamp(*r.SentAt))
+		}
+		addField(&rec.Fields, "Stack source", r.Source)
+		addField(&rec.Fields, "Source revision", r.Revision)
+		rec.Links = append(rec.Links,
+			activityLink{"History for this stack", stackHref(r.Stack) + "?tab=history", ""},
+			activityLink{"Open stack", stackHref(r.Stack), ""})
 		out = append(out, rec)
 	}
 	return out

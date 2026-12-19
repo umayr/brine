@@ -152,7 +152,9 @@ Local stacks are moving to it. When a build turns that on, a local stack's
 **Plan**, **Stop** and **Down** are reviewed and sent as a host stack's are, to
 the target **this machine**; **Start**, **Restart**, **Teardown** and **Delete**
 still run the `dill` program, against the same engine. Variables and secret files
-are the stack's local ones. A local stack is Brine's own whoever started it, as
+are the stack's local ones. History, Activity, Attention and the deployed
+revision read the local attempt history and the agent's deploy records
+together, so attempts made before the switch still count. A local stack is Brine's own whoever started it, as
 it is for the `dill` program: there is no take-over review, and the API's up
 and down keep working without one. A stack whose containers carry Dill's
 secret-broker or secret-enabled labels is still refused. Then the agent opens
@@ -289,6 +291,17 @@ while an earlier request is unresolved. The host must have deploy access.
   lists that host's containers for the stack, never this machine's, under the
   same role and grant checks as a local stack. Start, restart, teardown and
   delete of a host stack are still refused with a 409.
+- **History, Activity and Attention.** The History tab lists the stack's deploy
+  records. Activity has a **Host deploys** source with every request that was
+  sent, Dill's outcome and reason as reported, and whether it came from the
+  browser, the API or a webhook. Attention raises a stack whose newest request
+  failed, was declined or cancelled, has an unknown outcome (acknowledged or
+  not), or has had no answer for longer than the deploy timeout; a fenced
+  request ran nothing and raises none. The dashboard's recent list includes
+  them. If the records cannot be read, Activity and Attention say so instead of
+  showing none. A workspace stack shows the retained revision it was last
+  deployed from, as a local stack does from its
+  [attempt history](local-attempt-history.md#deployed-source-revision).
 
 ### Automation for host stacks
 

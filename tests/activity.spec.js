@@ -46,7 +46,11 @@ test('lists every outcome from every source with distinct states', async ({ brow
   // Webhook requests are dated now, so they head the list; sources are named per row.
   await expect(rows(page).first()).toContainText('Webhook');
   await expect(page.locator('[data-activity-row]', { hasText: 'Local attempt' }).first()).toContainText('UI / API');
-  await expect(page.getByRole('status').filter({ hasText: /Showing 1–50 of 80/ })).toBeVisible();
+  // Deploys through Brine's own agent, with Dill's outcome and who started them.
+  await expect(page.locator('[data-activity-row]', { hasText: 'Host deploy' })).toHaveCount(2);
+  await expect(page.locator('[data-activity-row][data-outcome="succeeded"]', { hasText: 'Host deploy (webhook)' })).toContainText('this machine');
+  await expect(page.locator('[data-activity-row][data-outcome="failed"]', { hasText: 'Host deploy' })).toContainText('edge-docs');
+  await expect(page.getByRole('status').filter({ hasText: /Showing 1–50 of 82/ })).toBeVisible();
   // Nothing is unavailable or off in the full fixture.
   await expect(page.locator('[data-activity-unavailable], [data-activity-off]')).toHaveCount(0);
   // Relative time with the exact time on focus.
@@ -59,7 +63,7 @@ test('lists every outcome from every source with distinct states', async ({ brow
 
 test('records without a stored time are listed after dated ones and say so', async ({ browser }) => {
   const { page, context } = await open(browser, 'full', '/activity?page=2');
-  await expect(rows(page)).toHaveCount(30);
+  await expect(rows(page)).toHaveCount(32);
   await expect(page.locator('[data-activity-row]', { hasText: 'Time not recorded' })).toHaveCount(6);
   await expect(rows(page).last()).toContainText('Time not recorded');
   await expect(page.getByRole('link', { name: 'Newer' })).toBeVisible();
@@ -178,6 +182,8 @@ test('an unreadable source is listed as unavailable while the others render', as
   await expect(page.locator('[data-activity-row]', { hasText: 'Git auto-deploy' }).first()).toBeVisible();
   await expect(page.locator('[data-activity-row]', { hasText: 'Webhook' }).first()).toBeVisible();
   await expect(page.locator('[data-activity-row]', { hasText: 'Remote request' })).toHaveCount(0);
+  await expect(page.locator('[data-activity-unavailable="deploys"]')).toContainText('Host deploys unavailable');
+  await expect(page.locator('[data-activity-row]', { hasText: 'Host deploy' })).toHaveCount(0);
   // A record of an unreadable source is unavailable, not missing.
   const response = await page.request.get(new URL('/activity/m-' + '1'.repeat(32), unreadable).href);
   expect(response.status()).toBe(503);
