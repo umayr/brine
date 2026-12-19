@@ -7,6 +7,7 @@ import (
 	"os/exec"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/umayr/dill/host"
 )
@@ -430,5 +431,105 @@ func TestHostApplyTeardownGoneTag(t *testing.T) {
 	}
 	if exec.Command(engineBinaryName(f.env), "image", "inspect", alias).Run() != nil {
 		t.Fatal("the image was removed")
+	}
+}
+
+// started says when the container was last started.
+func startedAt(t *testing.T, env, id string) string {
+	t.Helper()
+	return runEngine(t, env, "inspect", "--format", "{{.State.StartedAt}}", id)
+}
+
+// A start brings back what was stopped, a restart starts what runs again, and
+// each leaves the ID alone.
+func TestHostApplyStartRestart(t *testing.T) {
+	f := newApplyFixture(t)
+	f.recipe(map[string]string{
+		"db":  sleeper(""),
+		"web": sleeper(`dependsOn { new Dependency { service = "db"; condition = "started" } }`),
+	})
+	up := f.up(t)
+	web, db := serviceResult(up, "web").ContainerID, serviceResult(up, "db").ContainerID
+	stop := f.removal(host.Stop, true)
+	if res, err := f.apply(stop, f.plan(stop)); err != nil || res.Outcome != host.OutcomeSucceeded {
+		t.Fatal("stop:", err, res)
+	}
+
+	start := f.removal(host.Start, true)
+	p := f.plan(start)
+	if len(p.Changes) != 2 || p.Changes[0].Resource.Service != "db" || p.Changes[0].Verb != host.VerbStart {
+		t.Fatal("plan", p.Changes)
+	}
+	res, err := f.apply(start, p)
+	if err != nil || res.Outcome != host.OutcomeSucceeded || res.Action != host.Start {
+		t.Fatal("start:", err, failureDetail(err), res)
+	}
+	for _, id := range []string{web, db} {
+		if state := containerState(t, f.env, id); state != "running" {
+			t.Fatal("not running", id, state)
+		}
+	}
+	// Starting what runs changes nothing.
+	for _, change := range f.plan(start).Changes {
+		if change.Verb != host.VerbNone {
+			t.Fatal("a running container is planned for", change.Verb)
+		}
+	}
+
+	// Restart of one service, and the dependency it needs is started too.
+	before := startedAt(t, f.env, web)
+	restart := f.removal(host.Restart, true)
+	restart.Services, restart.NoDeps = []string{"web"}, true
+	res, err = f.apply(restart, f.plan(restart))
+	if err != nil || res.Outcome != host.OutcomeSucceeded || len(res.Resources) != 1 {
+		t.Fatal("restart:", err, failureDetail(err), res)
+	}
+	if got := serviceResult(res, "web"); got == nil || got.State != host.ResourceDone || got.ContainerID != web {
+		t.Fatal("web", got)
+	}
+	if startedAt(t, f.env, web) == before {
+		t.Fatal("web was not restarted")
+	}
+}
+
+// What start and restart refuse, as the dill command does.
+func TestHostApplyStartRefusals(t *testing.T) {
+	f := newApplyFixture(t)
+	f.recipe(map[string]string{"web": sleeper("")})
+	// No container yet.
+	start := f.removal(host.Start, true)
+	if _, err := f.h.Plan(f.ctx, start); reasonOf(t, err) != host.ReasonInvalidRequest {
+		t.Fatal("start before up:", err)
+	}
+	f.up(t)
+	for name, change := range map[string]func(*host.Request){
+		"recipe":   func(r *host.Request) { r.Recipe = nil },
+		"no deps":  func(r *host.Request) { r.NoDeps = true },
+		"timeout":  func(r *host.Request) { r.Timeout = -time.Second },
+		"prune":    func(r *host.Request) { r.Prune = true },
+		"job name": func(r *host.Request) { r.JobName = "x" },
+	} {
+		r := f.removal(host.Restart, true)
+		change(&r)
+		if _, err := f.h.Plan(f.ctx, r); reasonOf(t, err) != host.ReasonInvalidRequest {
+			t.Fatal(name, err)
+		}
+	}
+}
+
+// A network owner and its consumers are for up.
+func TestHostApplyStartNetworkOwner(t *testing.T) {
+	f := newApplyFixture(t)
+	f.recipe(map[string]string{"vpn": sleeper(""), "web": sleeper(`networkOwner = "vpn"`)})
+	f.up(t)
+	// Both go together at the end: the engine removes an owner only after its consumers.
+	t.Cleanup(func() {
+		down := f.removal(host.Down, false)
+		if p, err := f.h.Plan(f.ctx, down); err == nil {
+			f.apply(down, p)
+		}
+	})
+	if _, err := f.h.Plan(f.ctx, f.removal(host.Restart, true)); reasonOf(t, err) != host.ReasonUnsupported {
+		t.Fatal(err)
 	}
 }

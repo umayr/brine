@@ -68,7 +68,7 @@ func TestPlanRefusals(t *testing.T) {
 		"teardown is whole":     {up(func(r *host.Request) { r.Action, r.Services = host.Teardown, []string{"web"} }), host.ReasonInvalidRequest},
 		"force images on down":  {up(func(r *host.Request) { r.Action, r.ForceImageRemoval = host.Down, true }), host.ReasonInvalidRequest},
 		"stop has no timeout":   {up(func(r *host.Request) { r.Action, r.Timeout = host.Stop, time.Second }), host.ReasonInvalidRequest},
-		"other action":          {up(func(r *host.Request) { r.Action = host.Start }), host.ReasonUnsupported},
+		"other action":          {up(func(r *host.Request) { r.Action = host.Job }), host.ReasonUnsupported},
 		"no action":             {up(func(r *host.Request) { r.Action = "" }), host.ReasonInvalidRequest},
 		"no recipe":             {up(func(r *host.Request) { r.Recipe = nil }), host.ReasonInvalidRequest},
 		"no stack":              {up(func(r *host.Request) { r.Stack = "" }), host.ReasonInvalidRequest},
