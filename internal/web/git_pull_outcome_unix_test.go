@@ -46,7 +46,11 @@ case "$*" in
   'status --porcelain') exit 0;;
   'rev-parse HEAD')
     if [ -f pulled ] && [ "$BRINE_TEST_PULL_MODE" = changed ]; then printf 'after\n'; else printf 'before\n'; fi;;
-  'pull --ff-only --quiet') [ ! -f pulled ] && : > pulled;;
+  'status --porcelain --untracked-files=no') exit 0;;
+  'fetch --quiet') exit 0;;
+  'rev-parse --verify --quiet @{upstream}^{commit}') printf 'fetched\n';;
+  '--literal-pathspecs diff '*) exit 0;;
+  'merge --ff-only --quiet fetched') [ ! -f pulled ] && : > pulled;;
   '--git-dir=.git rev-parse --short HEAD') printf 'private revision diagnostic\n' >&2; exit 1;;
   *) exit 2;;
 esac

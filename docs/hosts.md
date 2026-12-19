@@ -340,7 +340,12 @@ and run in the background, with the outcome in Activity.
   secret-enabled labels, when the host is not connected, or when Dill refuses.
 - Variables, secret files and Git folder rules are the same as for a person
   deploying.
-- **Git sync** pulls the checkout, as it does for a local stack. Git auto-deploy
+- **Git sync** pulls the checkout, as it does for a local stack. An uncommitted
+  edit to a tracked file blocks the pull; an untracked file, such as data a
+  container keeps in the folder through a relative bind mount, does not. The
+  pull is refused, naming the file, if it would add a file that is already
+  there untracked or ignored, which Git itself would replace. The page's
+  **Uncommitted changes** state still counts untracked files. Git auto-deploy
   is paused for every stack and cannot be turned on for a host stack: use a
   sync trigger and a deploy trigger, or a schedule.
 

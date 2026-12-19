@@ -61,11 +61,8 @@ func TestPullBlocksDirtyAndStatusErrors(t *testing.T) {
 	dir := repo(t)
 	r := New()
 	ctx := context.Background()
-	for _, mode := range []string{"unstaged", "staged", "untracked"} {
+	for _, mode := range []string{"unstaged", "staged"} {
 		name := "file"
-		if mode == "untracked" {
-			name = "untracked"
-		}
 		if err := os.WriteFile(filepath.Join(dir, name), []byte("local"), 0600); err != nil {
 			t.Fatal(err)
 		}
@@ -85,11 +82,7 @@ func TestPullBlocksDirtyAndStatusErrors(t *testing.T) {
 		if gitCmd(t, dir, "rev-parse", "HEAD") != head || gitCmd(t, dir, "ls-files", "--stage") != index || gitCmd(t, dir, "status", "--porcelain") != status {
 			t.Fatalf("%s: pull changed repository", mode)
 		}
-		if name == "file" {
-			gitCmd(t, dir, "reset", "--hard", "HEAD")
-		} else if err := os.Remove(filepath.Join(dir, name)); err != nil {
-			t.Fatal(err)
-		}
+		gitCmd(t, dir, "reset", "--hard", "HEAD")
 	}
 	if _, err := r.Pull(ctx, t.TempDir()); err == nil || !strings.Contains(err.Error(), "check working tree") {
 		t.Fatalf("status error: %v", err)
@@ -257,6 +250,129 @@ func TestHasChangesCanExecuteConfiguredFsmonitor(t *testing.T) {
 	}
 	if _, err := os.Stat(marker); err != nil {
 		t.Fatalf("configured fsmonitor did not execute: %v", err)
+	}
+}
+
+// Data a container wrote to a relative bind mount in the checkout is untracked:
+// it does not block a pull, the pull leaves it as it was, and the page still
+// counts it as an uncommitted change.
+func TestPullIgnoresUntrackedBindData(t *testing.T) {
+	t.Setenv("GIT_CONFIG_NOSYSTEM", "1")
+	t.Setenv("GIT_CONFIG_GLOBAL", os.DevNull)
+	source := repo(t)
+	clone := filepath.Join(t.TempDir(), "clone")
+	gitCmd(t, "", "clone", source, clone)
+	data := filepath.Join(clone, "data")
+	if err := os.MkdirAll(filepath.Join(data, "base"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(data, "base", "rows"), []byte("ROWS"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	os.WriteFile(filepath.Join(source, "file"), []byte("upstream"), 0o600)
+	gitCmd(t, source, "commit", "-am", "upstream")
+	r := New()
+	changed, err := r.Pull(context.Background(), clone)
+	if err != nil || !changed {
+		t.Fatalf("pull with bind data: changed=%v err=%v", changed, err)
+	}
+	if body, err := os.ReadFile(filepath.Join(clone, "file")); err != nil || string(body) != "upstream" {
+		t.Fatalf("pulled file: %q %v", body, err)
+	}
+	if body, err := os.ReadFile(filepath.Join(data, "base", "rows")); err != nil || string(body) != "ROWS" {
+		t.Fatalf("bind data after the pull: %q %v", body, err)
+	}
+	if dirty, err := r.HasChanges(context.Background(), clone); err != nil || !dirty {
+		t.Fatalf("untracked data no longer counted as a change: %v %v", dirty, err)
+	}
+}
+
+// An incoming tracked file that would overwrite an untracked one is still
+// refused, and the untracked file is kept.
+func TestPullRefusesToOverwriteAnUntrackedFile(t *testing.T) {
+	t.Setenv("GIT_CONFIG_NOSYSTEM", "1")
+	t.Setenv("GIT_CONFIG_GLOBAL", os.DevNull)
+	source := repo(t)
+	clone := filepath.Join(t.TempDir(), "clone")
+	gitCmd(t, "", "clone", source, clone)
+	if err := os.WriteFile(filepath.Join(clone, "app.env"), []byte("LOCAL"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	os.WriteFile(filepath.Join(source, "app.env"), []byte("UPSTREAM"), 0o600)
+	gitCmd(t, source, "add", "app.env")
+	gitCmd(t, source, "commit", "-m", "add app.env")
+	head := gitCmd(t, clone, "rev-parse", "HEAD")
+	if _, err := New().Pull(context.Background(), clone); err == nil {
+		t.Fatal("a pull overwrote an untracked file")
+	}
+	if body, err := os.ReadFile(filepath.Join(clone, "app.env")); err != nil || string(body) != "LOCAL" {
+		t.Fatalf("untracked file after the refused pull: %q %v", body, err)
+	}
+	if gitCmd(t, clone, "rev-parse", "HEAD") != head {
+		t.Fatal("the refused pull moved HEAD")
+	}
+}
+
+// Git replaces an ignored file with an incoming tracked file of the same name,
+// and bind-mount data is usually in an ignored folder. The pull refuses, names
+// the file and keeps it; once the file is gone the same pull goes through.
+func TestPullRefusesToOverwriteAnIgnoredFile(t *testing.T) {
+	t.Setenv("GIT_CONFIG_NOSYSTEM", "1")
+	t.Setenv("GIT_CONFIG_GLOBAL", os.DevNull)
+	source := repo(t)
+	os.WriteFile(filepath.Join(source, ".gitignore"), []byte("data/\n"), 0o600)
+	gitCmd(t, source, "add", ".gitignore")
+	gitCmd(t, source, "commit", "-m", "ignore data")
+	clone := filepath.Join(t.TempDir(), "clone")
+	gitCmd(t, "", "clone", source, clone)
+	if err := os.MkdirAll(filepath.Join(clone, "data"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(clone, "data", "x"), []byte("ROWS"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	os.MkdirAll(filepath.Join(source, "data"), 0o700)
+	os.WriteFile(filepath.Join(source, "data", "x"), []byte("UPSTREAM"), 0o600)
+	gitCmd(t, source, "add", "-f", "data/x")
+	gitCmd(t, source, "commit", "-m", "track data/x")
+	head := gitCmd(t, clone, "rev-parse", "HEAD")
+	r := New()
+	if _, err := r.Pull(context.Background(), clone); err == nil || !strings.Contains(err.Error(), "data/x") {
+		t.Fatalf("pull over an ignored file: %v", err)
+	}
+	if body, err := os.ReadFile(filepath.Join(clone, "data", "x")); err != nil || string(body) != "ROWS" {
+		t.Fatalf("ignored file after the refused pull: %q %v", body, err)
+	}
+	if gitCmd(t, clone, "rev-parse", "HEAD") != head {
+		t.Fatal("the refused pull moved HEAD")
+	}
+	if err := os.Remove(filepath.Join(clone, "data", "x")); err != nil {
+		t.Fatal(err)
+	}
+	if changed, err := r.Pull(context.Background(), clone); err != nil || !changed {
+		t.Fatalf("pull once the path is free: %v %v", changed, err)
+	}
+	if body, err := os.ReadFile(filepath.Join(clone, "data", "x")); err != nil || string(body) != "UPSTREAM" {
+		t.Fatalf("incoming file: %q %v", body, err)
+	}
+}
+
+// A branch without an upstream is refused, as `git pull` refuses it, rather
+// than fast-forwarded to whatever was fetched first.
+func TestPullRefusesABranchWithoutAnUpstream(t *testing.T) {
+	t.Setenv("GIT_CONFIG_NOSYSTEM", "1")
+	t.Setenv("GIT_CONFIG_GLOBAL", os.DevNull)
+	source := repo(t)
+	clone := filepath.Join(t.TempDir(), "clone")
+	gitCmd(t, "", "clone", source, clone)
+	gitCmd(t, clone, "switch", "-q", "-c", "local")
+	gitCmd(t, source, "commit", "-q", "--allow-empty", "-m", "upstream")
+	head := gitCmd(t, clone, "rev-parse", "HEAD")
+	if _, err := New().Pull(context.Background(), clone); err == nil {
+		t.Fatal("a branch without an upstream was pulled")
+	}
+	if gitCmd(t, clone, "rev-parse", "HEAD") != head {
+		t.Fatal("the refused pull moved HEAD")
 	}
 }
 

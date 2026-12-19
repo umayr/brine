@@ -3,8 +3,10 @@ package git
 import (
 	"bytes"
 	"context"
+	"errors"
 	"fmt"
 	"io"
+	"io/fs"
 	"os"
 	"os/exec"
 	"path"
@@ -82,7 +84,7 @@ func (r *Runner) pull(ctx context.Context, repoDir string, source []string) (cha
 	if observer != nil {
 		defer func() { observer.Finished(changed, resultErr) }()
 	}
-	dirty, err := r.HasChanges(ctx, repoDir)
+	dirty, err := r.hasTrackedChanges(ctx, repoDir)
 	if err != nil {
 		return false, fmt.Errorf("check working tree: %w", err)
 	}
@@ -98,8 +100,27 @@ func (r *Runner) pull(ctx context.Context, repoDir string, source []string) (cha
 			return false, e
 		}
 	}
-	args := append([]string{"pull", "--ff-only", "--quiet"}, source...)
-	if err := r.run(ctx, repoDir, args...); err != nil {
+	// Fetch, check, then fast-forward, rather than `pull --ff-only`: Git
+	// overwrites an ignored file with an incoming tracked file of the same name,
+	// and bind-mount data is usually in an ignored folder.
+	if err := r.run(ctx, repoDir, append([]string{"fetch", "--quiet"}, source...)...); err != nil {
+		return false, err
+	}
+	// A reviewed pull fetches one named branch; otherwise the branch's upstream
+	// is merged, as `git pull` would, and a branch without one is refused.
+	merge := "@{upstream}"
+	if len(source) > 0 {
+		merge = "FETCH_HEAD"
+	}
+	target, err := r.output(ctx, repoDir, "rev-parse", "--verify", "--quiet", merge+"^{commit}")
+	if err != nil {
+		return false, fmt.Errorf("pull: nothing fetched to merge: %w", err)
+	}
+	target = strings.TrimSpace(target)
+	if err := r.refuseOverwrites(ctx, repoDir, before, target); err != nil {
+		return false, err
+	}
+	if err := r.run(ctx, repoDir, "merge", "--ff-only", "--quiet", target); err != nil {
 		return false, err
 	}
 	after, err := r.HeadRef(ctx, repoDir)
@@ -107,6 +128,35 @@ func (r *Runner) pull(ctx context.Context, repoDir string, source []string) (cha
 		return false, fmt.Errorf("head ref after pull: %w", err)
 	}
 	return before != after, nil
+}
+
+// refuseOverwrites refuses a fast-forward from head to target that would add a
+// path that is already on disk. Such a file is not tracked, so it is untracked
+// or ignored, such as data a container wrote to a relative bind mount; Git
+// refuses to overwrite an untracked file but replaces an ignored one.
+func (r *Runner) refuseOverwrites(ctx context.Context, repoDir, head, target string) error {
+	out, err := r.output(ctx, repoDir, "--literal-pathspecs", "diff", "--no-renames", "--no-ext-diff", "--name-only", "--diff-filter=A", "-z", head, target)
+	if err != nil {
+		return fmt.Errorf("pull: list incoming files: %w", err)
+	}
+	if out == "" {
+		return nil
+	}
+	root, err := os.OpenRoot(repoDir)
+	if err != nil {
+		return fmt.Errorf("pull: %w", err)
+	}
+	defer root.Close()
+	for _, name := range strings.Split(strings.TrimSuffix(out, "\x00"), "\x00") {
+		_, err := root.Lstat(filepath.FromSlash(name))
+		if err == nil {
+			return fmt.Errorf("pull blocked: it would overwrite %s, which Git does not track; move it, or remove it from the repository", name)
+		}
+		if !errors.Is(err, fs.ErrNotExist) {
+			return fmt.Errorf("pull blocked: cannot check %s, which the pull would add: %w", name, err)
+		}
+	}
+	return nil
 }
 
 // Push commits explicitly staged changes and pushes to origin.
@@ -124,6 +174,18 @@ func (r *Runner) Push(ctx context.Context, repoDir, message string, w io.Writer)
 // HasChanges returns true if the working tree has uncommitted changes.
 func (r *Runner) HasChanges(ctx context.Context, repoDir string) (bool, error) {
 	out, err := r.output(ctx, repoDir, "status", "--porcelain")
+	if err != nil {
+		return false, err
+	}
+	return strings.TrimSpace(out) != "", nil
+}
+
+// hasTrackedChanges reports staged or unstaged changes to tracked files.
+// Untracked files, such as data a container writes to a relative bind mount in
+// the stack's folder, do not block a pull: refuseOverwrites still refuses an
+// incoming file that would replace one, ignored or not, so nothing is lost.
+func (r *Runner) hasTrackedChanges(ctx context.Context, repoDir string) (bool, error) {
+	out, err := r.output(ctx, repoDir, "status", "--porcelain", "--untracked-files=no")
 	if err != nil {
 		return false, err
 	}
