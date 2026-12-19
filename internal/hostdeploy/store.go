@@ -260,9 +260,11 @@ func (s *Store) Save(r *Record) error {
 	}
 	// The key that later requests are checked with comes first, so that a record
 	// without a recipe, such as a stop by labels, is never the only thing in a
-	// store that then has no key. It is created only while the store is empty; a
-	// store that has records and no key is reported when a request needs it, not
-	// by saving the record that finishes an operation.
+	// store that then has no key. It is created while the store is empty, and
+	// also for a store whose records all lack a digest, which a stop by labels
+	// used to leave without a key (the repair in digestKey). Any other store with
+	// records and no key is reported when a request needs it, not by saving the
+	// record that finishes an operation.
 	_, _ = s.digestKey()
 	if err := os.MkdirAll(dir, 0o700); err != nil {
 		return err

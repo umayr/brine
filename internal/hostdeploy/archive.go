@@ -141,7 +141,7 @@ func ArchiveDir(repo, folder string, files []string) (io.ReadCloser, error) {
 			// only the file in the stack, so that a stack that cannot be sent is a
 			// stack whose source cannot be read: stop and down then run by labels.
 			if _, err := root.Stat(p); err != nil {
-				return fmt.Errorf("%s is a link that is absolute, leaves the project or points at nothing", p)
+				return fmt.Errorf("%s is a link that is absolute, leaves the project, loops or points at nothing", p)
 			}
 			if link, err = root.Readlink(p); err != nil {
 				return err
