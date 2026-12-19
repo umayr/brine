@@ -224,11 +224,11 @@ func confinedCheck(dataDir string, st store.StackStore, cache string) func(conte
 		pklErr = errors.New("pkl is not installed")
 	}
 	return func(ctx context.Context, s *store.Stack) (bool, error) {
-		if pklErr != nil {
-			return false, pklErr
-		}
 		if varsUnreadable {
 			return false, errors.New("its variables are unreadable")
+		}
+		if pklErr != nil {
+			return false, pklErr
 		}
 		var variables map[string]string
 		if vars != nil {
