@@ -25,10 +25,15 @@ type Diagnostic struct {
 	Message string // see the package documentation on detail text
 }
 
-// ValidateOptions locates Pkl. Both fields are required.
+// ValidateOptions locates Pkl, and both of its fields are required. Stack, if
+// set, is the name the recipe is deployed as, as [Request].Stack is for Plan:
+// container names are then checked against it, as Plan and dill validate -p
+// check them. Empty means the recipe's own name, or the one derived from the
+// entrypoint's path, as dill validate does without -p.
 type ValidateOptions struct {
 	PklPath     string
 	PklCacheDir string
+	Stack       string
 }
 
 // Validation is what checking a recipe found.
@@ -79,8 +84,11 @@ func Validate(ctx context.Context, options ValidateOptions, recipe Recipe, entry
 	}
 	cfg, err := config.Load(config.WithConfinedEvaluation(ctx, evaluator), path)
 	if err == nil {
-		// The stack name dill validate would check container names against.
-		stack := cfg.Name
+		// The stack name Plan or dill validate would check container names against.
+		stack := options.Stack
+		if stack == "" {
+			stack = cfg.Name
+		}
 		if stack == "" {
 			stack = config.DerivedStackName(filepath.Join(recipe.Root, recipe.Entrypoint))
 		}
