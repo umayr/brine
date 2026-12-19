@@ -178,3 +178,20 @@ func TestStopAndDownDoNotCountAsDeployingTheStack(t *testing.T) {
 		t.Fatalf("deployed=%v err=%v", deployed, err)
 	}
 }
+
+// A stop or down of a stack Brine never deployed is marked so the review can
+// say it. It asks for no take-over, and once Brine has deployed the stack the
+// mark is gone.
+func TestRemovalOfAStackBrineDidNotDeployIsMarkedNotBlocked(t *testing.T) {
+	f := removalHost("up", "stop", "down")
+	s, in := setup(t, f)
+	in.Action = ActionDown
+	rec, err := s.Plan(context.Background(), in)
+	if err != nil || !rec.NotDeployedByBrine || rec.TakeOver {
+		t.Fatalf("plan: %+v %v", rec, err)
+	}
+	// Apply needs no confirmation.
+	if _, err := s.Apply(context.Background(), ApplyInput{Stack: "web", RequestID: rec.RequestID, Host: "h1", Variables: in.Variables}); err != nil {
+		t.Fatalf("apply: %v", err)
+	}
+}

@@ -275,11 +275,15 @@ func (s *Service) Plan(ctx context.Context, in PlanInput) (*Record, error) {
 			return nil, err
 		}
 	}
-	takeOver := false
+	takeOver, foreign := false, false
 	if action == ActionUp {
 		if takeOver, err = s.takeOver(ctx, client, in, plan); err != nil {
 			return nil, err
 		}
+	} else if deployed, err := s.Store.Deployed(in.Stack, in.Host); err != nil {
+		return nil, err
+	} else {
+		foreign = !deployed
 	}
 	id, err := NewRequestID()
 	if err != nil {
@@ -304,7 +308,7 @@ func (s *Service) Plan(ctx context.Context, in PlanInput) (*Record, error) {
 		CreatedAt: time.Now().UTC(), Actor: in.Actor, Action: action, Fallback: fallback,
 		Source: in.Source.Kind, Revision: in.Source.Revision,
 		Request: reqJSON, VariablesDigest: digest, Plan: planJSON,
-		TakeOver: takeOver, State: StateReviewed,
+		TakeOver: takeOver, NotDeployedByBrine: foreign, State: StateReviewed,
 	}
 	if upload != nil {
 		rec.SnapshotID, rec.ArchiveDigest = upload.GetSnapshotId(), upload.GetDigest()

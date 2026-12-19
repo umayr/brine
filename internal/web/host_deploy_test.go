@@ -366,6 +366,9 @@ func TestHostStackStopAndDownAreOfferedPlannedAndApplied(t *testing.T) {
 	if w.Code != 200 || !strings.Contains(review, "Review · Down") || !strings.Contains(review, "Down on edge") || strings.Contains(review, `name="take_over"`) {
 		t.Fatalf("down review: %d %s", w.Code, review)
 	}
+	if !strings.Contains(review, "Not deployed by Brine") || strings.Contains(review, `name="take_over"`) {
+		t.Fatalf("a down of a stack Brine never deployed must say so and ask nothing: %s", review)
+	}
 	if got := r.host.planReqs[len(r.host.planReqs)-1].GetRequest().GetAction(); got != agentapi.DeployAction_DEPLOY_ACTION_DOWN {
 		t.Fatalf("action sent: %v", got)
 	}

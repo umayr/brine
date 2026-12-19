@@ -108,6 +108,8 @@ type hostReviewData struct {
 	// the project was not used, and is empty when it was.
 	Action, Fallback string
 	Removal          bool
+	// Foreign is a stop or down of a stack Brine did not deploy: shown, not confirmed.
+	Foreign bool
 }
 
 type hostResourceRow struct {
@@ -160,7 +162,7 @@ func reviewView(h *Handler, rec *hostdeploy.Record, csrf string) (*hostReviewDat
 	}
 	d := &hostReviewData{Stack: rec.Stack, HostName: h.hostName(rec.Host), RequestID: rec.RequestID, Engine: rec.EngineID,
 		Source: rec.Source, Revision: rec.Revision, Digest: rec.ArchiveDigest, TakeOver: rec.TakeOver, CSRF: csrf,
-		Action: actionLabel(rec.ActionName()), Fallback: fallbackText(rec.Fallback), Removal: rec.ActionName() != hostdeploy.ActionUp}
+		Action: actionLabel(rec.ActionName()), Fallback: fallbackText(rec.Fallback), Removal: rec.ActionName() != hostdeploy.ActionUp, Foreign: rec.NotDeployedByBrine}
 	for _, c := range plan.GetChanges() {
 		if c.GetVerb() == "none" || c.GetVerb() == "keep" {
 			d.Quiet++

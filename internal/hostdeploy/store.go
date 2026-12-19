@@ -85,6 +85,9 @@ type Record struct {
 	// project, and is empty when the project was used.
 	Action   string `json:"action,omitempty"`
 	Fallback string `json:"fallback,omitempty"`
+	// NotDeployedByBrine marks a stop or down of a stack Brine never deployed. The
+	// review says so; it asks for no confirmation.
+	NotDeployedByBrine bool `json:"not_deployed_by_brine,omitempty"`
 
 	// Source is where the project came from, "workspace" or "git", and Revision
 	// is the Git commit when there is one.

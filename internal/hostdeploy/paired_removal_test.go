@@ -25,8 +25,8 @@ import (
 func TestPairedStopAndDown(t *testing.T) {
 	rig := startPaired(t)
 	suffix := fmt.Sprintf("%d", time.Now().UnixNano()%1_000_000)
-	names := map[string]string{"a": "b4c-a-" + suffix, "b": "b4c-b-" + suffix, "c": "b4c-c-" + suffix, "d": "b4c-d-" + suffix}
-	t.Cleanup(func() { removeStacks(t, rig.address, names["a"], names["b"], names["c"], names["d"]) })
+	names := map[string]string{"a": "b4c-a-" + suffix, "b": "b4c-b-" + suffix, "c": "b4c-c-" + suffix, "d": "b4c-d-" + suffix, "e": "b4c-e-" + suffix}
+	t.Cleanup(func() { removeStacks(t, rig.address, names["a"], names["b"], names["c"], names["d"], names["e"]) })
 	schema, err := os.ReadFile(filepath.Join(dillDir(t), "dill.pkl"))
 	if err != nil {
 		t.Fatal(err)
@@ -41,13 +41,20 @@ func TestPairedStopAndDown(t *testing.T) {
 	svc := hostdeploy.New(rig.manager, hostdeploy.NewStore(t.TempDir()), nil)
 	ctx := t.Context()
 
-	run := func(stack, action string, src hostdeploy.Source) *hostdeploy.Record {
+	// other is a Brine that never saw these stacks: what it brings up was not
+	// deployed by svc, as if it had been started with the Dill CLI.
+	other := hostdeploy.New(rig.manager, hostdeploy.NewStore(t.TempDir()), nil)
+	runOn := func(svc *hostdeploy.Service, stack, action string, src hostdeploy.Source) *hostdeploy.Record {
 		t.Helper()
 		got, err := svc.Automate(ctx, hostdeploy.PlanInput{Stack: stack, Host: rig.hostID, Actor: "owner", Entrypoint: "main.pkl", Action: action, Source: src}, nil)
 		if err != nil || got.Record == nil || !got.Record.Final() {
 			t.Fatalf("%s %s: %+v %v", stack, action, got, err)
 		}
 		return got.Record
+	}
+	run := func(stack, action string, src hostdeploy.Source) *hostdeploy.Record {
+		t.Helper()
+		return runOn(svc, stack, action, src)
 	}
 	state := func(stack string) []string {
 		docker, err := client.NewClientWithOpts(client.WithHost(rig.address), client.WithAPIVersionNegotiation())
@@ -65,8 +72,12 @@ func TestPairedStopAndDown(t *testing.T) {
 		}
 		return out
 	}
-	for _, stack := range names {
-		if rec := run(stack, "up", project(good)); rec.Outcome != "succeeded" {
+	for key, stack := range names {
+		owner := svc
+		if key == "e" {
+			owner = other
+		}
+		if rec := runOn(owner, stack, "up", project(good)); rec.Outcome != "succeeded" {
 			t.Fatalf("%s up: %+v", stack, rec)
 		}
 		if got := state(stack); len(got) != 1 || got[0] != "running" {
@@ -74,9 +85,28 @@ func TestPairedStopAndDown(t *testing.T) {
 		}
 	}
 	// The review of an earlier plan is not left behind to be confused with these.
-	for _, stack := range names {
+	for key, stack := range names {
+		if key == "e" {
+			continue
+		}
 		if recs, _ := svc.Store.List(stack); len(recs) != 1 {
 			t.Fatalf("%s records: %d", stack, len(recs))
+		}
+	}
+
+	// A stack Brine never deployed: the review says so, asks for nothing, and the
+	// down acts on that stack's containers alone.
+	if rec := run(names["e"], "down", project(good)); rec.Outcome != "succeeded" || !rec.NotDeployedByBrine || rec.TakeOver {
+		t.Fatalf("down of a stack Brine did not deploy: %+v", rec)
+	}
+	if got := state(names["e"]); len(got) != 0 {
+		t.Fatalf("e after down: %v", got)
+	}
+	for key, stack := range names {
+		if key != "e" {
+			if got := state(stack); len(got) != 1 {
+				t.Fatalf("%s was touched by the down of e: %v", stack, got)
+			}
 		}
 	}
 

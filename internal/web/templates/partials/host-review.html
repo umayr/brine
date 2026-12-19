@@ -11,6 +11,7 @@
     <span><span class="ui-meta-l">Upload</span><span class="stack-mono" title="sha256 of the project archive">{{if .Digest}}{{printf "%.12s" .Digest}}{{else}}unavailable{{end}}</span></span>{{else}}<span><span class="ui-meta-l">Found by</span>labels, without the project</span>{{end}}
   </div>
   {{if .Fallback}}<div class="ui-banner ui-banner-warn" role="alert"><span class="ui-banner-title">Without the project</span><span class="ui-banner-text">{{.Fallback}}</span></div>{{end}}
+  {{if .Foreign}}<div class="ui-banner ui-banner-warn" role="alert"><span class="ui-banner-title">Not deployed by Brine</span><span class="ui-banner-text">Brine has not deployed this stack to the host. {{.Action}} acts on the containers listed below, and only on those. Nothing else changes.</span></div>{{end}}
   {{if .TakeOver}}
   <div class="ui-banner ui-banner-warn" role="alert">
     <span class="ui-banner-title">Not deployed by Brine</span>
