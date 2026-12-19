@@ -180,7 +180,11 @@ func (a *applyRun) dropNetwork(ctx context.Context) error {
 	if err := ctx.Err(); err != nil {
 		return err
 	}
-	a.with(func() { a.begin(it) })
+	var started error
+	a.with(func() { started = a.start(it) })
+	if started != nil {
+		return started
+	}
 	c, cancel := detached(ctx, changeDeadline)
 	defer cancel()
 	err := a.engine.RemoveNetwork(c, a.stack)

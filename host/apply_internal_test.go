@@ -202,3 +202,26 @@ func TestOrderRemovalKeepsTheRecipe(t *testing.T) {
 		t.Fatal("without a recipe", got)
 	}
 }
+
+// After a write of the journal has failed, a step that has not begun does not
+// begin, and the engine is not called: the resource stays as it was.
+func TestApplyNoChangeAfterAFailedWrite(t *testing.T) {
+	it := &item{res: ResourceResult{Resource: Resource{Kind: Network, Name: "n"}, State: ResourceNotAttempted}}
+	a := &applyRun{out: newEmitter(strings.Repeat("0", 32), nil), started: true, saveErr: errors.New("disk full"), byKey: map[string]*item{key(Network, "n"): it}}
+	defer a.out.close()
+	called := false
+	err := a.ensure(context.Background(), Network, "n", func(context.Context) error {
+		called = true
+		return nil
+	})
+	if !errors.Is(err, errNotJournaled) || called || it.begun || it.res.State != ResourceNotAttempted {
+		t.Fatal(err, called, it.begun, it.res.State)
+	}
+	// A step that had begun before the failure is not made to look unbegun.
+	it.begun = true
+	var started error
+	a.with(func() { started = a.start(it) })
+	if !errors.Is(started, errNotJournaled) || !it.begun {
+		t.Fatal(started, it.begun)
+	}
+}

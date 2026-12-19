@@ -89,6 +89,25 @@ func (a *applyRun) begin(it *item) {
 	a.save()
 }
 
+// errNotJournaled stops a change that could not be recorded first.
+var errNotJournaled = errors.New("the journal could not be written, so no change was made")
+
+// start is begin for a step that is about to change the engine. The journal is
+// written first, and if that fails, or the run was already stopped by a failed
+// write, the step does not begin: the resource stays as it was and the caller
+// makes no engine call. a.mu is held.
+func (a *applyRun) start(it *item) error {
+	fresh := it != nil && !it.begun
+	a.begin(it)
+	if a.saveErr == nil {
+		return nil
+	}
+	if fresh {
+		it.begun = false
+	}
+	return errNotJournaled
+}
+
 // done notes that the resource has what was asked of it. a.mu is held.
 func (a *applyRun) done(it *item) {
 	// Only a resource that has no result yet gets one: a failed or unknown one
