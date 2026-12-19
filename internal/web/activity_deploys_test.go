@@ -219,7 +219,7 @@ func TestActivityDeployDetailRenders(t *testing.T) {
 // Automation names itself in the record's actor; the browser is the rest.
 func TestActivityDeploySourceFollowsTheActor(t *testing.T) {
 	var recs []*hostdeploy.Record
-	for _, actor := range []string{"admin", "api: ci", "webhook: nightly"} {
+	for _, actor := range []string{"admin", "api: ci", "webhook: nightly", "git: abc1234"} {
 		rec := hostRecord("local", "up", "succeeded", "workspace", "", time.Hour, "")
 		rec.Actor = actor
 		recs = append(recs, rec)
@@ -228,7 +228,7 @@ func TestActivityDeploySourceFollowsTheActor(t *testing.T) {
 	for _, r := range deployRecords(recs, func(string) string { return "this machine" }, time.Now(), time.Minute) {
 		got = append(got, r.Actor+"="+r.Source)
 	}
-	if want := []string{"admin=UI", "api: ci=API", "webhook: nightly=Webhook"}; strings.Join(got, ",") != strings.Join(want, ",") {
+	if want := []string{"admin=UI", "api: ci=API", "webhook: nightly=Webhook", "git: abc1234=Git auto-deploy"}; strings.Join(got, ",") != strings.Join(want, ",") {
 		t.Fatalf("got %v", got)
 	}
 }

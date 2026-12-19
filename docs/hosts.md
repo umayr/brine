@@ -219,8 +219,8 @@ Brine refuses Plan, and webhooks and schedules refuse with `engine_mismatch`.
 A host that has not reported its engine since Brine started is not checked. A stack has a
 **Source** (Workspace or Git) and, separately, a **Target** (this machine or a
 host). Brine moves nothing when you change it, and refuses to change it while
-the stack has containers on its current target, while Git auto-deploy is on, or
-while an earlier request is unresolved. The host must have deploy access.
+the stack has containers on its current target, or while an earlier request is
+unresolved. Git auto-deploy, when it is on, follows the stack to its new target. The host must have deploy access.
 
 - **Plan** uploads the project (the workspace's `.pkl` files, or the files Git
   tracks in the Git folder plus `.pkl` files written in Brine's editor and not
@@ -363,9 +363,8 @@ and run in the background, with the outcome in Activity.
   container keeps in the folder through a relative bind mount, does not. The
   pull is refused, naming the file, if it would add a file that is already
   there untracked or ignored, which Git itself would replace. The page's
-  **Uncommitted changes** state still counts untracked files. Git auto-deploy
-  is paused for every stack and cannot be turned on for a host stack: use a
-  sync trigger and a deploy trigger, or a schedule.
+  **Uncommitted changes** state still counts untracked files. Git
+  auto-deploy (below) pulls the same way.
 
 - **This machine.** Once stacks on this machine deploy through Brine's own agent,
   a trigger for this machine runs **Plan**, **Deploy** and **Stop** the same way,
@@ -375,6 +374,35 @@ and run in the background, with the outcome in Activity.
   not change when that happens, in either direction, so existing triggers and
   schedules keep firing and go where this machine's stacks deploy. A stack with
   the broker's or secret-enabled labels is still refused.
+
+## Git auto-deploy
+
+A Git stack with **Auto-deploy** on, in **Details → Git source**, is pulled on
+its poll interval (`5m` when it is empty or not a duration, and never more often
+than every minute). When the checkout is then at a commit no deploy was sent for,
+Brine deploys it as a webhook's **Deploy** does: unattended, through the same
+path, with every refusal above. That holds for a stack on a host and, once
+stacks on this machine deploy through Brine's own agent, for a stack on this
+machine. Until then, local auto-deploy stays paused: the setting is saved and
+nothing is pulled or deployed.
+
+- A commit is sent once. Whether it succeeded or failed, the next deploy waits
+  for a new commit, or for someone to deploy from the stack's page. A deploy a
+  person already sent for that commit counts too.
+- A refusal sends nothing, so the same commit is tried again on the next
+  interval. The log says why once, in a fixed word (`take_over_needs_review`,
+  `source_unavailable`, `git_pull_failed` and so on), until the commit or the
+  reason changes.
+- A pull blocked by an uncommitted edit, or one that would replace an untracked
+  file, deploys nothing; the stack's Git status shows the pull's error.
+- Each deploy is a request on the stack, with `git: <commit>` as who asked. It
+  shows in the stack's History, and in Activity as **Git auto-deploy**.
+- A stack whose Git policy belongs to the remote HTTPS path keeps that path's
+  own auto-deploy.
+- Where Brine runs with `--staging-socket`, every local deploy waits for a
+  person's review, so a local stack is not auto-deployed
+  (`interactive_review_required`, as a webhook's deploy is). Host stacks still
+  are.
 
 Requests are kept in `<data-dir>/host-deploys/<stack>/`, which Brine's
 snapshots include and the restore drill reads. Unresolved requests stay
