@@ -69,6 +69,11 @@ func (s *State) BackupTo(ctx context.Context, destination string) error {
 
 // Protected is true while the broker registered the stack and not every
 // registration is recorded as migrated. Any doubt keeps the protection.
+//
+// It reads only the stored state. The broker also protected stacks named by
+// the policy's own registrations, but its startup wrote every such
+// registration into this state first, so nothing the policy alone named is
+// left unprotected here.
 func (s *State) Protected(stack string) (bool, error) {
 	if s == nil {
 		return false, nil

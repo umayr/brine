@@ -79,6 +79,12 @@ them or the name is reused, when the next operation removes those Brine wrote
 that the new stack does not bind. Remote files stay until the next operation on
 that host or until you remove them.
 
+## Check the Infisical provider
+
+To rerun the provider's own check, run `BRINE_DISPOSABLE_DOCKER_CONTEXT=<dedicated-context> bash scripts/qualify-infisical.sh` from the Brine checkout. Use a disposable Linux Docker engine and Compose v2+; the script pulls public images and refuses the default engine. It starts a digest-pinned Infisical 0.167.16, PostgreSQL and Redis on a unique internal network with no published ports or host mounts, creates its own organization, project and viewer machine identity, runs `TestDisposableInfisical` in the same network namespace, then removes the Compose project and volumes. It accepts no existing provider URL or account.
+
+The test exercises Universal Auth through a fixture TLS terminator, reads an exact pinned revision, tells a missing secret from a present one, revokes the client secret, then requires denial with no value returned. It qualifies the provider only, not a browser deploy.
+
 ## When an operation fails
 
 Dill names bad files itself for a local Plan or Deploy. A local Start or Restart
