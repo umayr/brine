@@ -212,7 +212,7 @@ test('legacy deploy pages report interrupted streams as unknown', async () => {
     const detail = read('internal/web/templates/stacks/detail.html');
     const script = detail.slice(detail.indexOf('async function runAction('), detail.indexOf('</script>', detail.indexOf('async function runAction(')));
     const elements = Object.fromEntries(['action-output', 'action-log', 'action-title', 'action-status', 'deploy-button', 'plan-button', 'plan-result'].map(id => [id, {textContent: '', dataset: {}, classList: {remove() {}}, replaceChildren() {}}]));
-    const context = {document: {body: {}, getElementById: id => elements[id] || null, querySelectorAll: () => []}, htmx: {trigger() {}}, fetch, BrineUI: ui, brineHeaders: x => x, showToast() {}, TextDecoder, Date};
+    const context = {document: {body: {dataset: {}}, getElementById: id => elements[id] || null, querySelectorAll: () => []}, htmx: {trigger() {}}, fetch, BrineUI: ui, brineHeaders: x => x, showToast() {}, TextDecoder, Date};
     vm.createContext(context); vm.runInContext(script, context);
     await context.runAction('up', 'test');
     assert.equal(elements['action-status'].textContent, expected, `detail ${scenario}`);
@@ -367,7 +367,7 @@ test('git actions refresh revision state and streamed push failure remains faile
     const elements = Object.fromEntries(['action-output', 'action-log', 'action-title', 'action-status', 'deploy-button', 'plan-button', 'plan-result'].map(id => [id, {textContent: '', dataset: {}, classList: {remove() {}}, replaceChildren(){}, scrollTop: 0, scrollHeight: 0}]));
     const events = []; let readCount = 0;
     const context = {
-      document: {body: {}, getElementById: id => elements[id] || null, querySelectorAll: () => []},
+      document: {body: {dataset: {}}, getElementById: id => elements[id] || null, querySelectorAll: () => []},
       htmx: {trigger: (_, name) => events.push(name)},
       fetch: async () => ({ok: true, body: {getReader: () => ({read: async () => readCount++ ? {done: true} : {done: false, value: new TextEncoder().encode(marker)}})}}),
       BrineUI: require('../internal/web/static/ui.js'), brineHeaders: headers => headers,

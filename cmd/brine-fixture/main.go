@@ -50,6 +50,7 @@ func main() {
 	auditState := flag.String("audit-state", "ok", "synthetic audit log state: ok, near-full or unavailable (requires --auth)")
 	syntheticDeployed := flag.Bool("synthetic-deployed", false, "serve synthetic deployed-revision markers and container restart counts; requires --auth; never deploys")
 	syntheticActivity := flag.Bool("synthetic-activity", false, "serve synthetic Activity records for every source; requires --auth; never contacts anything")
+	localDeploys := flag.Bool("synthetic-local-deploys", false, "this machine's stacks deploy through a synthetic in-process agent, as with Brine's own agent, and a Git stack \"repo\" is added; nothing is planned or run")
 	activityMode := flag.String("activity-mode", "full", "with --synthetic-activity: full, history-off (local attempt history off) or unreadable (ledger and request ledger unreadable)")
 	flag.Parse()
 	if *syntheticActivity {
@@ -290,6 +291,13 @@ esac
 			log.Fatal(err)
 		}
 		webHandler.EnableSecrets(manager, secretfiles.Local{Runner: runner, Dir: secretfiles.DefaultDir})
+	}
+	if *localDeploys {
+		closeLocal, err := enableFixtureLocalDeploys(webHandler, st, dir)
+		if err != nil {
+			log.Fatal(err)
+		}
+		defer closeLocal()
 	}
 	if *syntheticStaging {
 		cfg := config.Default()
