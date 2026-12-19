@@ -35,14 +35,14 @@
   </div>
   <div class="ui-statusline" id="stack-statusline" role="group" aria-label="Stack status">
     <span class="stack-state" id="stack-state">{{template "ui/stack-state" .State}}</span>
-    {{with .Deployed}}{{if .Show}}<span class="ui-statusline-sep" aria-hidden="true">·</span><span class="ui-deployed ui-deployed-{{.State}}" id="stack-deployed" data-deployed="{{.State}}">{{if eq .State "unknown"}}{{template "ui/badge" (dict "Tone" "unknown" "Label" .Label)}}{{else if eq .State "progress"}}{{template "ui/badge" (dict "Tone" "run" "Label" .Label)}}{{else}}{{.Label}}{{end}}{{if and .Number (not .At.IsZero)}} <span class="relative-time"><time data-relative datetime="{{.At.Format "2006-01-02T15:04:05Z07:00"}}">{{.At.UTC.Format "2006-01-02 15:04:05 UTC"}}</time><span class="exact-time" hidden>{{.At.UTC.Format "2006-01-02 15:04:05 UTC"}}</span></span>{{end}}</span>{{with .Qualifier}} {{template "ui/badge" (dict "Tone" "err" "Label" .)}}{{end}}{{if .Ahead}}<span class="ui-statusline-sep" aria-hidden="true">·</span>{{if and (not $.Secrets.Scopes) $.EngineAlignment.Blocked}}<span id="stack-ahead" class="ui-deployed-ahead">{{.Ahead}}</span>{{else}}<a href="#plan-result" id="stack-ahead" class="ui-deployed-ahead" data-open-plan>{{.Ahead}}</a>{{end}}{{end}}{{end}}{{end}}
+    {{with .Deployed}}{{if .Show}}<span class="ui-statusline-sep" aria-hidden="true">·</span><span class="ui-deployed ui-deployed-{{.State}}" id="stack-deployed" data-deployed="{{.State}}">{{if eq .State "unknown"}}{{template "ui/badge" (dict "Tone" "unknown" "Label" .Label)}}{{else if eq .State "progress"}}{{template "ui/badge" (dict "Tone" "run" "Label" .Label)}}{{else}}{{.Label}}{{end}}{{if and .Number (not .At.IsZero)}} <span class="relative-time"><time data-relative datetime="{{.At.Format "2006-01-02T15:04:05Z07:00"}}">{{.At.UTC.Format "2006-01-02 15:04:05 UTC"}}</time><span class="exact-time" hidden>{{.At.UTC.Format "2006-01-02 15:04:05 UTC"}}</span></span>{{end}}</span>{{with .Qualifier}} {{template "ui/badge" (dict "Tone" "err" "Label" .)}}{{end}}{{if .Ahead}}<span class="ui-statusline-sep" aria-hidden="true">·</span>{{if and (not $.BrokerProtected) $.EngineAlignment.Blocked}}<span id="stack-ahead" class="ui-deployed-ahead">{{.Ahead}}</span>{{else}}<a href="#plan-result" id="stack-ahead" class="ui-deployed-ahead" data-open-plan>{{.Ahead}}</a>{{end}}{{end}}{{end}}{{end}}
     {{with .LastAttempt}}<span class="ui-statusline-sep" aria-hidden="true">·</span><span>last {{.Action}}</span> {{template "ui/badge" (dict "Tone" .Tone "Label" .Label "Plain" true)}} <a href="/stacks/{{$name}}/attempts">Attempts</a>{{end}}
     {{if .HostNote}}<span class="ui-statusline-sep" aria-hidden="true">·</span><span class="ui-status ui-status-warning ui-status-sm" id="stack-host-note" role="status">{{.HostNote}}</span>{{end}}
     <span class="ui-statusline-sep" aria-hidden="true">·</span><a href="/activity?stack={{$name | urlquery}}" id="stack-activity-link">All activity for this stack</a>
     {{with .Deployed}}{{if .Show}}{{with .Note}}<span class="ui-statusline-note" id="stack-deployed-note">{{.}}</span>{{end}}{{end}}{{end}}
   </div>
 
-  {{$deployReason := ""}}{{if .Secrets.Scopes}}{{$deployReason = "Use Plan to review source and secret delivery before deploying"}}{{else if .EngineAlignment.Blocked}}{{$deployReason = "Update config.engine before deploying"}}{{end}}
+  {{$deployReason := ""}}{{if .BrokerProtected}}{{$deployReason = "Migrate off the retired secret broker first (Variables tab)"}}{{else if .EngineAlignment.Blocked}}{{$deployReason = "Update config.engine before deploying"}}{{end}}
   {{$engineReason := "Update config.engine to match the runtime engine first"}}
   {{if .Stack.Host}}
   <div class="ui-actions" role="group" aria-label="Stack actions">
@@ -60,32 +60,32 @@
   <div class="ui-actions" role="group" aria-label="Stack actions">
     {{if .LocalDeploy}}
     <button id="host-plan-button" class="ui-button ui-button-primary" data-stack-action data-palette-action="Plan" data-key="p" aria-keyshortcuts="p" title="Plan: review what a deploy would change on this machine before anything is sent (p)"
-      hx-post="/web/stacks/{{$name}}/host/plan" hx-target="#plan-result" hx-swap="innerHTML" hx-sync="this:drop" hx-request='{"timeout":600000}' hx-disabled-elt="this"{{if .EngineAlignment.Blocked}} disabled aria-describedby="engine-disabled-reason"{{end}}>{{icon "file-diff"}}<span>Plan</span>{{template "ui/kbd-hint" "p"}}</button>
+      hx-post="/web/stacks/{{$name}}/host/plan" hx-target="#plan-result" hx-swap="innerHTML" hx-sync="this:drop" hx-request='{"timeout":600000}' hx-disabled-elt="this"{{if .BrokerProtected}} disabled aria-describedby="deploy-disabled-reason"{{else if .EngineAlignment.Blocked}} disabled aria-describedby="engine-disabled-reason"{{end}}>{{icon "file-diff"}}<span>Plan</span>{{template "ui/kbd-hint" "p"}}</button>
     {{else}}
     <button class="ui-button ui-button-primary" data-stack-action id="deploy-button" data-palette-action="Deploy" title="{{if $deployReason}}{{$deployReason}}{{else}}Deploy this stack{{end}}"
       onclick="runAction('up', '{{$name}}')"
       {{if $deployReason}}disabled aria-describedby="deploy-disabled-reason"{{end}}>{{icon "play"}}<span>Deploy</span></button>
-    <button id="plan-button" class="ui-button ui-button-outline" data-stack-action data-palette-action="Plan" data-key="p" aria-keyshortcuts="p" title="{{if and (not .Secrets.Scopes) .EngineAlignment.Blocked}}Update config.engine before planning{{else}}Plan: show what a deploy would change (p){{end}}"
+    <button id="plan-button" class="ui-button ui-button-outline" data-stack-action data-palette-action="Plan" data-key="p" aria-keyshortcuts="p" title="{{if and (not .BrokerProtected) .EngineAlignment.Blocked}}Update config.engine before planning{{else}}Plan: show what a deploy would change (p){{end}}"
       hx-get="/web/stacks/{{$name}}/plan"
       hx-target="#plan-result"
       hx-swap="innerHTML"
       hx-sync="this:replace"
       hx-request='{"timeout":30000}'
-      {{if .Secrets.Scopes}}{{else if .EngineAlignment.Blocked}}disabled aria-describedby="plan-disabled-reason"{{end}}>{{icon "file-diff"}}<span>Plan</span>{{template "ui/kbd-hint" "p"}}</button>
+      {{if .BrokerProtected}}{{else if .EngineAlignment.Blocked}}disabled aria-describedby="plan-disabled-reason"{{end}}>{{icon "file-diff"}}<span>Plan</span>{{template "ui/kbd-hint" "p"}}</button>
     {{end}}
     <span class="ui-actions-gap" aria-hidden="true"></span>
     <button class="ui-button ui-button-ghost" data-stack-action title="{{if .EngineAlignment.Blocked}}{{$engineReason}}{{else}}Start stopped containers{{end}}"
       onclick="runAction('start', '{{$name}}')"
       {{if .EngineAlignment.Blocked}}disabled aria-describedby="engine-disabled-reason"{{end}}>{{icon "play"}}<span>Start</span></button>
     {{if .LocalDeploy}}{{if .HostCanStop}}<button id="host-stop-button" class="ui-button ui-button-ghost" data-stack-action data-host-plan-button data-palette-action="Stop" title="Plan a stop on this machine and review it before anything is sent"
-      hx-post="/web/stacks/{{$name}}/host/plan" hx-vals='{"action":"stop"}' hx-target="#plan-result" hx-swap="innerHTML" hx-sync="this:drop" hx-request='{"timeout":600000}' hx-disabled-elt="this">{{icon "pause"}}<span>Stop</span></button>{{end}}
+      hx-post="/web/stacks/{{$name}}/host/plan" hx-vals='{"action":"stop"}' hx-target="#plan-result" hx-swap="innerHTML" hx-sync="this:drop" hx-request='{"timeout":600000}' hx-disabled-elt="this"{{if $.BrokerProtected}} disabled aria-describedby="deploy-disabled-reason"{{end}}>{{icon "pause"}}<span>Stop</span></button>{{end}}
     {{else}}<button class="ui-button ui-button-ghost" data-stack-action title="Stop containers"
       onclick="runAction('stop', '{{$name}}')">{{icon "pause"}}<span>Stop</span></button>{{end}}
     <button class="ui-button ui-button-ghost" data-stack-action title="{{if .EngineAlignment.Blocked}}{{$engineReason}}{{else}}Restart containers{{end}}"
       onclick="runAction('restart', '{{$name}}')"
       {{if .EngineAlignment.Blocked}}disabled aria-describedby="engine-disabled-reason"{{end}}>{{icon "rotate-ccw"}}<span>Restart</span></button>
     {{if .LocalDeploy}}{{if .HostCanDown}}<button id="host-down-button" class="ui-button ui-button-ghost" data-stack-action data-host-plan-button data-palette-action="Down" title="Plan removing this stack's containers on this machine and review it before anything is sent"
-      hx-post="/web/stacks/{{$name}}/host/plan" hx-vals='{"action":"down"}' hx-target="#plan-result" hx-swap="innerHTML" hx-sync="this:drop" hx-request='{"timeout":600000}' hx-disabled-elt="this">{{icon "square"}}<span>Down</span></button>{{end}}
+      hx-post="/web/stacks/{{$name}}/host/plan" hx-vals='{"action":"down"}' hx-target="#plan-result" hx-swap="innerHTML" hx-sync="this:drop" hx-request='{"timeout":600000}' hx-disabled-elt="this"{{if $.BrokerProtected}} disabled aria-describedby="deploy-disabled-reason"{{end}}>{{icon "square"}}<span>Down</span></button>{{end}}
     {{else}}<button class="ui-button ui-button-ghost" data-stack-action title="Stop containers and remove them"
       onclick="confirmAction('Run down', 'Stop and remove containers for {{$name}}? Dill leaves existing stack networks in place and may report an error.', () => runAction('down', '{{$name}}'))">{{icon "square"}}<span>Down</span></button>{{end}}
     <button type="button" class="ui-button ui-button-ghost" data-stack-action data-open-history title="Review and restore a retained source revision. Source only; nothing is deployed.">{{icon "history"}}<span>Restore</span></button>
@@ -100,9 +100,9 @@
     </div>
   </div>
   {{end}}
-  {{if .LocalDeploy}}<p class="ui-action-note" id="host-actions-note">{{icon "info"}}<span>Deploys through Brine's own agent. Plan, stop and down are reviewed before anything is sent{{if .HostActionsUnknown}}; the agent could not be asked what it offers, so only Plan is shown{{end}}. Start, restart, teardown and delete run as before.</span></p>
-  {{else if $deployReason}}<p id="deploy-disabled-reason" class="ui-action-note">{{icon "info"}}<span>Deploy unavailable: {{$deployReason}}.</span></p>{{end}}
-  {{if and .EngineAlignment.Blocked (not .Secrets.Scopes)}}<span id="plan-disabled-reason" class="sr-only">Plan is unavailable: update config.engine before planning.</span>{{end}}
+  {{if .LocalDeploy}}<p class="ui-action-note" id="host-actions-note">{{icon "info"}}<span>Deploys through Brine's own agent. Plan, stop and down are reviewed before anything is sent{{if .HostActionsUnknown}}; the agent could not be asked what it offers, so only Plan is shown{{end}}. Start, restart, teardown and delete run as before.</span></p>{{end}}
+  {{if and $deployReason (or (not .LocalDeploy) .BrokerProtected)}}<p id="deploy-disabled-reason" class="ui-action-note">{{icon "info"}}<span>Deploy unavailable: {{$deployReason}}.</span></p>{{end}}
+  {{if and .EngineAlignment.Blocked (not .BrokerProtected)}}<span id="plan-disabled-reason" class="sr-only">Plan is unavailable: update config.engine before planning.</span>{{end}}
   {{if .EngineAlignment.Blocked}}<span id="engine-disabled-reason" class="sr-only">Unavailable: update config.engine to match {{if .EngineAlignment.Host}}the host's engine{{else}}the runtime engine{{end}} first.</span>{{end}}
   <p id="stack-delete-result" role="status"></p>
   {{if .EngineAlignment.HasWarning}}
@@ -351,37 +351,6 @@
   <section class="ui-panel variables-panel" aria-labelledby="stack-secrets-title">
     <div class="variables-panel-header"><div><h2 id="stack-secrets-title" class="stack-panel-title">Secrets</h2><p class="stack-help">Bindings only. Values are never entered or shown here.</p></div><a href="/settings/secrets" class="ui-button ui-button-ghost ui-button-sm">Provider connections</a></div>
     <div hx-get="/web/stacks/{{.Stack.Name}}/managed-secrets" hx-trigger="intersect once" hx-swap="innerHTML" hx-history="false" hx-request='{"timeout":30000}'><div class="variables-empty" role="status">Loading secrets…</div></div>
-  </section>
-  {{else}}
-  <section class="ui-panel variables-panel" aria-labelledby="stack-secrets-title">
-    <div class="variables-panel-header"><div><h2 id="stack-secrets-title" class="stack-panel-title">Secrets</h2><p class="stack-help">Reference-only bindings. Values are never entered or revealed here.</p></div><a href="/settings/secrets" class="ui-button ui-button-ghost ui-button-sm">Provider connections</a></div>
-    {{if .Secrets.Unavailable}}<div class="variables-empty" role="alert">Secret bindings are unavailable. No empty configuration has been confirmed; existing protection remains.</div>
-    {{else if not .Secrets.Available}}<div class="variables-empty" role="status">Configure the private operator policy and protected state to use secrets.</div>
-    {{else}}
-      {{range .Secrets.Scopes}}{{$scope := .}}
-      <div class="stack-pad stack-flow">
-        <h3 class="stack-strong">Target: {{.Scope.TargetRegistration}}</h3><p class="stack-help">Binding revision {{.Revision}} · Source and target are reviewed independently.</p>
-        {{range .Bindings}}<div class="variables-row"><div class="variables-name"><code>{{.Name}}</code><span class="stack-help">{{.ConnectionID}}</span></div><div class="stack-break">{{if eq .Kind "vault"}}Vault · {{.Vault.Path}} / {{.Vault.Property}}{{if .Vault.Version}} · version {{.Vault.Version}}{{else}} · current at next Plan{{end}}{{else if eq .Kind "infisical"}}Infisical · {{.Infisical.Folder}} / {{.Infisical.Key}}{{if .Infisical.Version}} · version {{.Infisical.Version}}{{else}} · current at next Plan{{end}}{{else}}Local alias · {{.LocalAlias}}{{end}}</div><form method="post" action="/stacks/{{$.Stack.Name}}/secrets"><input type="hidden" name="_csrf" value="{{$.CSRF}}"><input type="hidden" name="registration" value="{{$scope.Scope.RegistrationID}}"><input type="hidden" name="revision" value="{{$scope.Revision}}"><input type="hidden" name="name" value="{{.Name}}"><button class="ui-button ui-button-ghost ui-button-sm" name="action" value="delete">Remove reference</button></form></div>
-        {{else}}<p class="stack-help">No references saved for this target. Registration and protection remain in place.</p>{{end}}
-        <details><summary class="ui-button ui-button-outline ui-button-sm">Add or update a reference</summary>
-          <form method="post" action="/stacks/{{$.Stack.Name}}/secrets" class="stack-pad stack-flow">
-            <input type="hidden" name="_csrf" value="{{$.CSRF}}"><input type="hidden" name="registration" value="{{.Scope.RegistrationID}}"><input type="hidden" name="revision" value="{{.Revision}}">
-            <label class="ui-field"><span class="ui-label-text">Logical secret name</span><input class="ui-input ui-mono" name="name" required maxlength="63" pattern="[a-z0-9][a-z0-9_.-]{0,62}" placeholder="database_password"></label>
-            <label class="ui-field"><span class="ui-label-text">Connection</span><select class="ui-input" name="connection" required>{{range .Connections}}<option value="{{.ID}}">{{.ID}} — {{.Kind}}</option>{{end}}</select></label>
-            <p class="stack-help">Fill the reference fields for the selected provider only. No credential or value field is accepted.</p>
-            <label class="ui-field"><span class="ui-label-text">Vault relative path</span><input class="ui-input ui-mono" name="vaultPath" placeholder="app/database"></label>
-            <label class="ui-field"><span class="ui-label-text">Vault property</span><input class="ui-input ui-mono" name="property" placeholder="password"></label>
-            <label class="ui-field"><span class="ui-label-text">Infisical folder</span><input class="ui-input ui-mono" name="folder" placeholder="/production"></label>
-            <label class="ui-field"><span class="ui-label-text">Infisical key</span><input class="ui-input ui-mono" name="key" placeholder="DATABASE_PASSWORD"></label>
-            <label class="ui-field"><span class="ui-label-text">Version pin (Vault / Infisical)</span><input class="ui-input ui-mono" name="version" inputmode="numeric" pattern="[0-9]*" placeholder="Current at next Plan"></label>
-            <label class="ui-field"><span class="ui-label-text">Allowlisted local file alias</span><input class="ui-input ui-mono" name="alias" placeholder="database-password"></label>
-            <button class="ui-button ui-button-primary" name="action" value="save">Save reference</button>
-          </form>
-        </details>
-      </div>
-      {{else}}<div class="variables-empty" role="status">No execution target is approved for secret bindings on this stack.</div>{{end}}
-      <div class="variables-panel-footer stack-help">Reference edits invalidate review and never change running containers. Run a fresh Plan before deployment. Removing a reference does not erase protection or restore secrets.</div>
-    {{end}}
   </section>
   {{end}}
   </section>

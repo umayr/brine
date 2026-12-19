@@ -21,7 +21,6 @@ When the local attempt history and the source-revision archive are both enabled,
 - Only a deploy that Dill returned without an error advances the marker. A returned error keeps the earlier marker and adds a visible "last deploy failed" tag. An unknown, interrupted or lost-reply deploy (or Down or Teardown) shows "deployed revision unknown" with the reason in text, until a later deploy succeeds. A successful Down or Teardown shows "not deployed (removed)".
 - A deploy still pending within the timeout shows "deploy in progress" with the previous revision as secondary text. Past the timeout it is unknown.
 - "rN not deployed" (or "unretained edits not deployed") appears when the source is ahead of the marker and opens Plan.
-- Stacks with secret bindings deploy through the broker, which this ledger does not record, so they show "deployed revision unknown".
 - Git stacks and remote targets show nothing: their revision is a commit or a remote request, not a retained revision.
 - Attention is unchanged: a failed or unknown last attempt already raises its own item.
 

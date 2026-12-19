@@ -1,7 +1,6 @@
 package dill
 
 import (
-	"bytes"
 	"context"
 	"encoding/json"
 	"os"
@@ -11,9 +10,6 @@ import (
 	"strconv"
 	"strings"
 	"testing"
-	"time"
-
-	"github.com/umayr/brine/internal/brokerwire"
 )
 
 // A new set in Dill's manifest needs a decoder test, or a reason not to have one.
@@ -116,49 +112,3 @@ func TestGoldenCLI(t *testing.T) {
 
 // The broker goldens read from `dill broker-local` and the wire decoders. Those
 // served to the HTTPS broker client are decoded in internal/agentclient.
-func TestGoldenBroker(t *testing.T) {
-	ctx := context.Background()
-	files := goldenFiles(t, "broker")
-	var status BrokerLocalOutcome
-	if err := json.Unmarshal(files["status-succeeded.json"], &status); err != nil || status.Reference == nil {
-		t.Fatal("no reference", err)
-	}
-	ref, id := *status.Reference, status.Status.RequestID
-	for name, outcome := range map[string]string{"apply-succeeded.json": "succeeded", "apply-failed.json": "failed", "status-succeeded.json": "succeeded"} {
-		if got, err := decodeLocalOutcome(files[name], id, ref, name == "status-succeeded.json"); err != nil || got.Status.State != outcome {
-			t.Error(name, got.Status.State, err)
-		}
-	}
-	if inputs, err := brokerwire.DecodeInputs(bytes.NewReader(files["inputs.json"])); err != nil || len(inputs.Variables) != 2 {
-		t.Error("inputs.json", err)
-	}
-	retirement, err := brokerwire.DecodeRetirement(bytes.NewReader(files["retirement-request.json"]))
-	if err != nil {
-		t.Error("retirement-request.json", err)
-	}
-	for name, scope := range map[string]brokerwire.Scope{"prepare.json": ref.Scope, "retirement-prepared.json": retirement.Scope} {
-		var reply brokerwire.PreparedReply
-		if err := brokerwire.DecodeMetadata(bytes.NewReader(files[name]), &reply); err != nil || !reply.ValidFor(scope, reply.Prepared.ExpiresAt.Add(-time.Minute)) {
-			t.Error(name, err)
-		}
-	}
-
-	// The local journal envelope binds to the configured daemon and socket.
-	cfg := LocalBrokerConfig{Pkl: "/operator/pkl", Socket: "/run/docker.sock", DaemonID: "daemon-test", CoordinationDir: "/state/coord", RuntimeDir: "/state/runtime", HistoryDir: "/state/history", StagingRoot: "/state/stages", CatalogRoot: "/state/catalog"}
-	var response LocalBrokerResponse
-	var journal BrokerLocalJournal
-	if json.Unmarshal(files["local-journal.json"], &response) != nil || json.Unmarshal(response.Body, &journal) != nil {
-		t.Fatal("unreadable local journal golden")
-	}
-	bind := strings.NewReplacer(journal.TargetDigest, brokerwire.Digest([]byte("dill-local-docker-v1\x00"+cfg.DaemonID)), journal.EndpointDigest, brokerwire.Digest([]byte("unix://"+cfg.Socket)))
-	for name, ok := range map[string]bool{"local-journal.json": true, "local-journal-mismatch.json": false} {
-		cfg.Binary = goldenRunner(t, []byte(bind.Replace(string(files[name]))), 0).Binary
-		local, err := NewLocalBroker(cfg, []string{"journal"}, func(context.Context) bool { return true })
-		if err != nil {
-			t.Fatal(err)
-		}
-		if got, err := local.Journal(ctx); (err == nil) != ok || (got.JournalID == journal.JournalID) != ok {
-			t.Error(name, got.JournalID, err)
-		}
-	}
-}

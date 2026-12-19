@@ -60,12 +60,6 @@ func (h *Handler) deployedRevision(ctx context.Context, st *store.Stack) deploye
 	if h.localAttempts == nil || h.sourceHistory == nil || st == nil || st.Git != nil || h.remoteEnabled {
 		return deployedRevision{}
 	}
-	// Secret-bound deploys run through the broker, which this ledger does not
-	// record, so no revision can be stated for them.
-	if sb := h.stackSecretBindings(st.Name); len(sb.Scopes) > 0 || (sb.Available && sb.Unavailable) {
-		return deployedRevision{State: "unknown", Show: true, Label: "deployed revision unknown",
-			Note: "This stack uses secret bindings; those deployments are not recorded in local attempt history."}
-	}
 	records, err := h.localAttempts.List(st.Name, st.CreatedAt)
 	if err != nil {
 		return deployedRevision{State: "unavailable", Show: true, Label: "deployed revision unavailable",

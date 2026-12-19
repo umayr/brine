@@ -17,7 +17,6 @@ import (
 	"sync/atomic"
 	"testing"
 
-	"github.com/umayr/brine/internal/brokerwire"
 	"github.com/umayr/brine/internal/dill"
 )
 
@@ -281,31 +280,6 @@ func TestDeploymentStatusErrors(t *testing.T) {
 			}
 			if tc.ok && tc.name == "old agent without errors" && got.Errors != nil {
 				t.Fatal("errors invented")
-			}
-		})
-	}
-}
-
-func TestDecodeBrokerStatusErrors(t *testing.T) {
-	id := strings.Repeat("a", 32)
-	ref := brokerwire.Reference{Handle: strings.Repeat("1", 32), Scope: brokerwire.Scope{Stack: "synthetic"}}
-	for _, tc := range []struct {
-		name   string
-		status DeploymentStatus
-		ok     bool
-	}{
-		{"absent", DeploymentStatus{RequestID: id, Stack: "synthetic", State: "failed", Effects: "none"}, true},
-		{"failed", DeploymentStatus{RequestID: id, Stack: "synthetic", State: "failed", Effects: "none", Errors: []StatusError{{Code: "ENGINE_ERROR", Message: "m"}}}, true},
-		{"succeeded", DeploymentStatus{RequestID: id, Stack: "synthetic", State: "succeeded", Effects: "complete", OperationID: "op_" + strings.Repeat("e", 32), Errors: []StatusError{{Code: "ENGINE_ERROR", Message: "m"}}}, false},
-		{"malformed", DeploymentStatus{RequestID: id, Stack: "synthetic", State: "failed", Effects: "none", Errors: []StatusError{{Code: "bad", Message: "m"}}}, false},
-	} {
-		t.Run(tc.name, func(t *testing.T) {
-			raw, err := json.Marshal(BrokerStatusResult{Contract: brokerwire.Version, Status: tc.status, Reference: &ref})
-			if err != nil {
-				t.Fatal(err)
-			}
-			if _, err = decodeBrokerStatus(raw, id, ref); (err == nil) != tc.ok {
-				t.Fatalf("err=%v ok=%v", err, tc.ok)
 			}
 		})
 	}

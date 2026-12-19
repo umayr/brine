@@ -25,17 +25,31 @@ import (
 	"github.com/umayr/brine/internal/secrets"
 )
 
-// EnableBrokerMigration is startup-only. It turns on the reviewed migration of
-// stacks the retired broker registered.
-func (h *Handler) EnableBrokerMigration(records *legacybroker.Records) { h.brokerMigrations = records }
-
 // brokerMigratable is true for a stack the retired broker still protects.
 func (h *Handler) brokerMigratable(stack string) bool {
-	if h.broker == nil || h.brokerMigrations == nil {
+	if h.legacy == nil || h.brokerMigrations == nil {
 		return false
 	}
-	protected, err := h.broker.Protected(stack)
+	protected, err := h.legacy.Protected(stack)
 	return err == nil && protected
+}
+
+// brokerForm bounds and checks a form: only the listed fields, each once.
+func brokerForm(r *http.Request, w http.ResponseWriter, keys ...string) bool {
+	r.Body = http.MaxBytesReader(w, r.Body, 4096)
+	if r.URL.RawQuery != "" || r.ParseForm() != nil {
+		return false
+	}
+	allowed := map[string]bool{"_csrf": true}
+	for _, k := range keys {
+		allowed[k] = true
+	}
+	for k, v := range r.PostForm {
+		if !allowed[k] || len(v) != 1 {
+			return false
+		}
+	}
+	return true
 }
 
 type brokerMigrationSecret struct {
@@ -68,7 +82,7 @@ func (h *Handler) brokerMigrationReviewFor(ctx context.Context, name string) (*b
 		return nil, secretbroker.Scope{}, false
 	}
 	var scope secretbroker.Scope
-	scopes, err := h.broker.State.ScopesForStack(name)
+	scopes, err := h.legacy.Scopes(name)
 	switch {
 	case err != nil:
 		block("The broker's registration state could not be read.")
@@ -82,7 +96,7 @@ func (h *Handler) brokerMigrationReviewFor(ctx context.Context, name string) (*b
 		block("This stack deploys to a host. Broker stacks ran on this machine only.")
 	}
 	if scope.RegistrationID != "" {
-		snapshot, err := h.broker.State.Load(scope)
+		snapshot, err := h.legacy.Load(scope)
 		if err != nil {
 			block("The broker's saved references could not be read.")
 		}

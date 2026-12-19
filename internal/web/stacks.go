@@ -236,7 +236,7 @@ func (h *Handler) stackDetailWithVariableError(w http.ResponseWriter, r *http.Re
 		FileContents:         fileContents,
 		EngineAlignment:      h.engineAlignmentFor(stack, fileContents),
 		Variables:            h.stackVariables(name, variableError),
-		Secrets:              h.stackSecretBindings(name),
+		BrokerProtected:      h.brokerMigratable(name),
 		ManagedSecrets:       h.usesManagedSecrets(name),
 		BrokerMigration:      h.brokerMigratable(name) && auth.IsOwner(r),
 	}
@@ -547,14 +547,14 @@ func (h *Handler) stackFmt(w http.ResponseWriter, r *http.Request) {
 }
 
 func (h *Handler) stackPlan(w http.ResponseWriter, r *http.Request) {
-	if h.broker != nil {
-		protected, err := h.broker.Protected(chi.URLParam(r, "name"))
+	if h.legacy != nil {
+		protected, err := h.legacy.Protected(chi.URLParam(r, "name"))
 		if err != nil {
 			h.renderAlert(w, "error", "Protected state unavailable; no plan was inferred.")
 			return
 		}
-		if protected || len(h.broker.Scopes(chi.URLParam(r, "name"))) > 0 {
-			h.brokerPlanIntro(w, r)
+		if protected {
+			h.renderAlert(w, "warning", "This stack still uses the retired secret broker, so it cannot be planned or deployed. Review the migration on the Variables tab.")
 			return
 		}
 	}

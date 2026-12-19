@@ -78,7 +78,7 @@ func TestPreflightKnownAndEmptyActionAxis(t *testing.T) {
 				if json.Unmarshal(b, &raw) != nil {
 					t.Fatal("DTO")
 				}
-				if validPreflightResultMode(&raw, false) != want {
+				if validPreflightResultMode(&raw) != want {
 					t.Fatal("shared mutable DTO action guard")
 				}
 			})

@@ -11,8 +11,8 @@ import (
 
 	"github.com/go-chi/chi/v5"
 	"github.com/umayr/brine/internal/auth"
-	"github.com/umayr/brine/internal/brokerapp"
 	"github.com/umayr/brine/internal/secretfiles"
+	"github.com/umayr/brine/internal/secretproviders"
 	"github.com/umayr/brine/internal/secrets"
 )
 
@@ -43,7 +43,7 @@ type managedSecretsData struct {
 	Where       string
 	Revision    int64
 	Rows        []managedSecretRow
-	Connections []brokerapp.Connection
+	Connections []secretproviders.Connection
 	// Unavailable means the bindings themselves could not be read.
 	Unavailable, DeclaredUnavailable bool
 }
@@ -221,11 +221,11 @@ func (h *Handler) saveManagedSecret(w http.ResponseWriter, r *http.Request) {
 	case "delete":
 	case "save":
 		binding = &secretfiles.Binding{Connection: form.Get("connection")}
-		var connections []brokerapp.Connection
+		var connections []secretproviders.Connection
 		if h.secrets.Providers != nil {
 			connections = h.secrets.Providers.ManagedConnections()
 		}
-		i := slices.IndexFunc(connections, func(c brokerapp.Connection) bool { return c.ID == binding.Connection })
+		i := slices.IndexFunc(connections, func(c secretproviders.Connection) bool { return c.ID == binding.Connection })
 		if i < 0 {
 			http.Error(w, "Connection unavailable", http.StatusBadRequest)
 			return

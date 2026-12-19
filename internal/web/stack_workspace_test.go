@@ -67,8 +67,8 @@ func TestDeployDisabledReasonIsVisibleAndDescribed(t *testing.T) {
 	}
 	stack := &store.Stack{Name: "demo"}
 	for reason, data := range map[string]*stackDetailData{
-		"Use Plan to review source and secret delivery before deploying": {Stack: stack, Secrets: brokerBindingsData{Scopes: []brokerBindingScope{{}}}},
-		"Update config.engine before deploying":                          {Stack: stack, EngineAlignment: engineAlignment{Blocked: true}},
+		"Migrate off the retired secret broker first (Variables tab)": {Stack: stack, BrokerProtected: true},
+		"Update config.engine before deploying":                       {Stack: stack, EngineAlignment: engineAlignment{Blocked: true}},
 	} {
 		html := render(data)
 		if !strings.Contains(html, `aria-describedby="deploy-disabled-reason"`) || !strings.Contains(html, `<p id="deploy-disabled-reason" class="ui-action-note">`) || !strings.Contains(html, "Deploy unavailable: "+reason+".") {

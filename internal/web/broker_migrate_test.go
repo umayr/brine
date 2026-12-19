@@ -16,14 +16,15 @@ import (
 	"github.com/go-chi/chi/v5"
 	"github.com/umayr/brine/internal/agent"
 	"github.com/umayr/brine/internal/auth"
-	"github.com/umayr/brine/internal/brokerapp"
 	"github.com/umayr/brine/internal/dill"
 	"github.com/umayr/brine/internal/engine"
 	"github.com/umayr/brine/internal/git"
 	"github.com/umayr/brine/internal/httpx"
 	"github.com/umayr/brine/internal/legacybroker"
+	"github.com/umayr/brine/internal/legacybroker/legacytest"
 	"github.com/umayr/brine/internal/secretbroker"
 	"github.com/umayr/brine/internal/secretfiles"
+	"github.com/umayr/brine/internal/secretproviders"
 	"github.com/umayr/brine/internal/secrets"
 	"github.com/umayr/brine/internal/store"
 )
@@ -55,7 +56,8 @@ type migrationRig struct {
 	cookie  *http.Cookie
 	removed string
 	records *legacybroker.Records
-	svc     *brokerapp.Service
+	svc     *legacybroker.State
+	data    string
 	secrets *secretfiles.Manager
 	scope   secretbroker.Scope
 	stack   string
@@ -92,9 +94,6 @@ func newMigrationRigWith(t *testing.T, o migrationOptions) *migrationRig {
 	if err = os.Chmod(data, 0700); err != nil {
 		t.Fatal(err)
 	}
-	if err = brokerapp.Initialize(data); err != nil {
-		t.Fatal(err)
-	}
 	st, err := store.NewFSStore(data)
 	if err != nil {
 		t.Fatal(err)
@@ -119,25 +118,27 @@ func newMigrationRigWith(t *testing.T, o migrationOptions) *migrationRig {
 	rig.stack = stackName
 	_ = stack
 	rig.scope = secretbroker.Scope{RegistrationID: strings.Repeat("a", 32), StackName: stackName, TargetRegistration: "local"}
-	policy := brokerapp.Policy{Version: 1, Providers: secrets.Config{Version: 1, Connections: map[string]secrets.ConnectionConfig{"vault": {Vault: &secrets.VaultConfig{Endpoint: "https://vault.invalid", Mount: "kv", PathPrefix: "app", TokenFile: secrets.FileRef{Path: "/not-read"}}}, "files": {Files: &secrets.FilesConfig{Sources: map[string]secrets.FileRef{"password": {Path: "/not-read"}}}}}}, Registrations: []brokerapp.Registration{{Scope: rig.scope, Connections: []string{"vault", "files"}}}}
-	raw, _ := json.Marshal(policy)
+	cfg := secrets.Config{Version: 1, Connections: map[string]secrets.ConnectionConfig{"vault": {Vault: &secrets.VaultConfig{Endpoint: "https://vault.invalid", Mount: "kv", PathPrefix: "app", TokenFile: secrets.FileRef{Path: "/not-read"}}}}}
+	raw, _ := json.Marshal(map[string]any{"version": 1, "providers": cfg})
 	policyPath := filepath.Join(data, "policy.json")
 	if err = os.WriteFile(policyPath, raw, 0600); err != nil {
 		t.Fatal(err)
 	}
-	if rig.svc, err = brokerapp.Open(data, policyPath); err != nil {
+	providers, err := secretproviders.Open(policyPath)
+	if err != nil {
 		t.Fatal(err)
 	}
-	t.Cleanup(rig.svc.Close)
 	binding := secretbroker.Binding{Name: "db-password", ConnectionID: "vault", Kind: secretbroker.ProviderVault, Vault: secretbroker.VaultRef{Path: "app/db", Property: "password", Version: 3}}
 	if kind == secretbroker.ProviderLocal {
 		binding = secretbroker.Binding{Name: "db-password", ConnectionID: "files", Kind: secretbroker.ProviderLocal, LocalAlias: "password"}
 	}
-	if _, err = rig.svc.Save(rig.scope, 0, "admin", []secretbroker.Binding{binding}); err != nil {
+	rig.data = data
+	legacytest.Seed(t, data, rig.scope, []secretbroker.Binding{binding})
+	rig.records = legacybroker.Open(data)
+	if rig.svc, err = legacybroker.OpenState(data, rig.records); err != nil || rig.svc == nil {
 		t.Fatal(err)
 	}
-	rig.records = legacybroker.Open(data)
-	rig.svc.Migrated = rig.records.Migrated
+	t.Cleanup(rig.svc.Close)
 	authn, err := auth.New(auth.Config{User: "admin", Password: "test-only-password"})
 	if err != nil {
 		t.Fatal(err)
@@ -147,10 +148,9 @@ func newMigrationRigWith(t *testing.T, o migrationOptions) *migrationRig {
 		eng = o.engine
 	}
 	rig.h = New(agent.NewLocalAgent(eng, run), st, nil, &git.Runner{Binary: "/never-executed-git"}, "docker", false, authn, time.Minute)
-	rig.h.EnableBroker(rig.svc)
-	rig.h.EnableBrokerMigration(rig.records)
+	rig.h.EnableLegacyBroker(rig.svc, rig.records)
 	rig.secrets = secretfiles.NewManager(secretfiles.NewStore(data, st))
-	rig.secrets.Providers = rig.svc
+	rig.secrets.Providers = providers
 	rig.h.EnableSecrets(rig.secrets, secretfiles.Local{})
 	rig.secrets.Protected = rig.svc.Protected
 	router := chi.NewRouter()
@@ -214,6 +214,12 @@ func TestBrokerMigrationReviewsThenRemovesAndMigrates(t *testing.T) {
 	if page := rig.do("GET", "/stacks/demo", nil, true); !strings.Contains(page.Body.String(), "Retired secret broker") {
 		t.Fatal("stack page does not offer the migration")
 	}
+	if plan := rig.do("GET", "/web/stacks/demo/plan", nil, true); !strings.Contains(plan.Body.String(), "retired secret broker") {
+		t.Fatalf("a protected stack was planned: %s", plan.Body.String())
+	}
+	if page := rig.do("GET", "/stacks/demo", nil, true); !strings.Contains(page.Body.String(), "Migrate off the retired secret broker first") {
+		t.Fatal("deploy is not disabled with the reason for a protected stack")
+	}
 	review := rig.do("GET", "/web/stacks/demo/broker-migration", nil, true)
 	body := review.Body.String()
 	for _, want := range []string{"db-password", "Vault · app/db / password · version 3", "would remove demo_web", "older secret generations go away"} {
@@ -247,7 +253,7 @@ func TestBrokerMigrationReviewsThenRemovesAndMigrates(t *testing.T) {
 	if page := rig.do("GET", "/stacks/demo", nil, true); strings.Contains(page.Body.String(), "Retired secret broker") {
 		t.Fatal("stack page still offers the migration")
 	}
-	if len(rig.svc.Scopes("demo")) != 0 || !rig.records.Migrated(rig.scope.RegistrationID) {
+	if !rig.records.Migrated(rig.scope.RegistrationID) {
 		t.Fatal("registration still live after migration")
 	}
 }
@@ -397,7 +403,12 @@ func TestBrokerMigrationConfirmationIsBoundToTheReview(t *testing.T) {
 	shown := rig.digest()
 	// The saved references change after the owner saw the review.
 	changed := secretbroker.Binding{Name: "db-password", ConnectionID: "vault", Kind: secretbroker.ProviderVault, Vault: secretbroker.VaultRef{Path: "app/other", Property: "password", Version: 3}}
-	if _, err := rig.svc.Save(rig.scope, 1, "admin", []secretbroker.Binding{changed}); err != nil {
+	store, err := secretbroker.Open(legacybroker.StatePath(rig.data))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer store.Close()
+	if _, err := store.Save(rig.scope, 1, "admin", []secretbroker.Binding{changed}); err != nil {
 		t.Fatal(err)
 	}
 	w := rig.do("POST", "/web/stacks/demo/broker/migrate", url.Values{"_csrf": {csrf}, "review": {shown}, "confirm": {"demo"}}, true)

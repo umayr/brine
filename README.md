@@ -33,7 +33,7 @@ it talks to the container engine directly for container and image views.
 - **Recipes**: reusable Pkl snippets available in the editor.
 - **Appearance settings**: browser-local theme, accent and table density, with live previews
   and reset under Settings → Appearance (`/settings`). The sibling Live Updates tab sets visible stack inventory polling (on by default, every 5 seconds; 5/10/30/60 seconds or manual).
-- **Central secret broker**: operator-provisioned Vault KV v2, Infisical and allowlisted files, reference-only Variables, native reviewed Plan and shared History. Requires explicit private state and a matching engine/executor view; see [setup](docs/broker-secrets.md) and [scoped qualification](docs/broker-runtime-qualification.md).
+- **Managed secrets**: Vault KV v2 and Infisical references per stack, written as Dill secret files; see [secrets](docs/secrets.md). The old secret broker is gone: [migrate its stacks](docs/broker-migration.md).
 - **Managed secrets**: bind a stack's Dill secrets to Vault or Infisical references; Brine writes the files before Plan, Deploy, Start and Restart. Needs Dill 0.24.0 or later, which the image bundles. See [setup and limits](docs/secrets.md).
 - **Auth**: owner and invited member sessions, CSRF protection, stack-scoped member roles, and bearer credentials for API clients.
 - **Engine alignment**: refuses lifecycle actions when a stack declares a different engine
@@ -57,7 +57,7 @@ local logLevel = read?("env:BRINE_VAR_LOG_LEVEL") ?? "info"
 ```
 
 Legacy invocations receive variables only in the stack-scoped Dill process, not
-Brine's own environment. Broker plans instead freeze bounded non-secret inputs;
+Brine's own environment.
 a later variable change invalidates the reviewed inputs. Secret references in
 Variables are separate from these configuration values and never become
 `BRINE_VAR_` secret material. Saving

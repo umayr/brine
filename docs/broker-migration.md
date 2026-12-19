@@ -1,6 +1,6 @@
 # Migrating off the secret broker
 
-The secret broker is being retired. Stacks it registered stay refused on every ordinary path until the owner migrates them to managed secrets. Dill delivers managed secrets as secret files; see [secrets](secrets.md).
+The secret broker has been removed. Stacks it registered stay refused on every ordinary path until the owner migrates them to managed secrets. Dill delivers managed secrets as secret files; see [secrets](secrets.md).
 
 ## What the owner does
 
@@ -29,3 +29,7 @@ Nothing is deployed. Before the first deploy, the stack's source must grant the 
 - If the migration record cannot be read, every stack stays protected. A new registration for the same stack name is a different registration and is protected again.
 
 If a step after the removal fails, the stack stays protected; run the migration again to finish it.
+
+## Flags
+
+`--broker-policy` was renamed to `--secret-providers`; the old name is refused with a message naming the new one. The same file works: its `providers` section is used and any `registrations` or `targets` are ignored. `--init-broker-state` was removed. Keep the data directory's `broker-state` and `broker-protected` files: they are how Brine knows which stacks the broker registered, and Brine will not start if they exist but cannot be read.

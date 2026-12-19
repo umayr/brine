@@ -381,9 +381,6 @@ func verifyState(tx *sql.Tx) error {
 	if tx.QueryRow("SELECT count(*) FROM broker_registrations").Scan(&n) != nil || n > MaxRegistrations {
 		return ErrUnavailable
 	}
-	if err := verifyDeploymentState(tx); err != nil {
-		return err
-	}
 	return checkCapacity(tx, 0, 0)
 }
 

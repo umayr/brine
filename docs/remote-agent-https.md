@@ -5,7 +5,7 @@ A paired target is read-only by default. The bundled and qualified version is [D
 ## Agent upgrade and downgrade (Dill v0.23.0 and later)
 
 - **Upgrade:** finish or discard open remote reviews first. An agent from v0.23.0 on keys its digests, so it refuses a review made before the upgrade. A v0.23.0 agent never reports why it refused; Brine cannot tell that refusal from a lost reply and reports the operation as not confirmed (see [Coded refusal before admission](#coded-refusal-before-admission)). Use **Check and fence request** on the original request, then review again. Upgrading recreates no container, and journal entries stay readable.
-- **Downgrade:** the agent and `dill broker-local` record their journal in a `.journals` file in the staging root. An older Dill refuses uploads while that file exists, so remove it before downgrading an agent, or the Dill used by a local broker. If `dill agent staging-reclaim` was interrupted, rerun it first. See Dill's [snapshot staging guide](https://github.com/umayr/dill/blob/v0.26.0/docs/snapshot-staging.md).
+- **Downgrade:** the agent records its journal in a `.journals` file in the staging root. An older Dill refuses uploads while that file exists, so remove it before downgrading an agent. If `dill agent staging-reclaim` was interrupted, rerun it first. See Dill's [snapshot staging guide](https://github.com/umayr/dill/blob/v0.26.0/docs/snapshot-staging.md).
 
 ## Coded refusal before admission
 

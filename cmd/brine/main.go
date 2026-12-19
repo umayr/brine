@@ -18,7 +18,6 @@ import (
 	"github.com/umayr/brine/internal/agent"
 	"github.com/umayr/brine/internal/auth"
 	"github.com/umayr/brine/internal/backup"
-	"github.com/umayr/brine/internal/brokerapp"
 	"github.com/umayr/brine/internal/config"
 	"github.com/umayr/brine/internal/configvars"
 	"github.com/umayr/brine/internal/dill"
@@ -83,9 +82,10 @@ func run() error {
 	flag.StringVar(&cfg.DillBin, "dill", cfg.DillBin, "operator-selected Dill binary for local execution")
 	flag.StringVar(&cfg.StagingSocket, "staging-socket", "", "opt-in local dill-serve Unix socket")
 	flag.StringVar(&cfg.StagingIdentity, "staging-identity", "", "stable operator-asserted staging target identifier")
-	flag.StringVar(&cfg.BrokerPolicy, "broker-policy", "", "absolute private operator policy of secret providers and broker scopes; scopes require existing broker state")
+	flag.StringVar(&cfg.SecretProviders, "secret-providers", "", "absolute private operator policy of secret provider connections (Vault KV v2, Infisical, allowlisted files)")
+	retiredPolicy := flag.String("broker-policy", "", "removed: renamed to --secret-providers")
 	flag.StringVar(&cfg.SecretsDir, "secrets-dir", cfg.SecretsDir, "directory on this host where Dill reads secret files")
-	initBrokerState := flag.Bool("init-broker-state", false, "explicitly initialize a NEW data-dir/broker-state directory and exit; never recover/reset used state")
+	retiredInit := flag.Bool("init-broker-state", false, "removed: the secret broker no longer exists")
 	flag.BoolVar(&cfg.Dev, "dev", false, "dev mode: serve templates and static files from the repository (run from repo root)")
 	flag.BoolVar(&cfg.AgentsEnabled, "agents-enabled", false, "let other hosts connect to this Brine with their own agent")
 	flag.StringVar(&cfg.AgentImage, "agent-image", "", "Brine image that other hosts run as their agent (default: this version's published image)")
@@ -137,6 +137,13 @@ func run() error {
 	resetPassword := flag.Bool("reset-owner-password", false, "offline: replace only the existing file-backed owner password from redirected stdin, then exit")
 	flag.Parse()
 
+	if *retiredPolicy != "" {
+		return fmt.Errorf("--broker-policy was renamed to --secret-providers; the secret broker has been removed, so only the providers in that file are used")
+	}
+	if *retiredInit {
+		return fmt.Errorf("--init-broker-state was removed with the secret broker")
+	}
+
 	if *resetPassword {
 		return resetOwnerPassword(flag.CommandLine, cfg.DataDir, cfg.AuthPassword, os.Stdin)
 	}
@@ -158,7 +165,7 @@ func run() error {
 	}
 
 	if *initLocalAttempts {
-		if cfg.LocalAttemptHistoryDir == "" || *initWebhooks || *initBrokerState || *initSourceHistory || *initRemoteRegistry || *remoteDeployBinding != "" {
+		if cfg.LocalAttemptHistoryDir == "" || *initWebhooks || *initSourceHistory || *initRemoteRegistry || *remoteDeployBinding != "" {
 			return fmt.Errorf("local attempt history initialization requires an explicit directory and no other provisioning action")
 		}
 		if err := normalizeDataDir(cfg); err != nil {
@@ -174,15 +181,6 @@ func run() error {
 			return err
 		}
 		return server.InitializeWebhooks(cfg)
-	}
-	if *initBrokerState {
-		if normalizeDataDir(cfg) != nil {
-			return brokerapp.ErrUnavailable
-		}
-		if cfg.NoAuth {
-			return brokerapp.ErrUnavailable
-		}
-		return brokerapp.Initialize(cfg.DataDir)
 	}
 	if *initSourceHistory {
 		if err := normalizeDataDir(cfg); err != nil {
