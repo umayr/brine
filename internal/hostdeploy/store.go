@@ -197,8 +197,15 @@ func (s *Store) digestKey() ([]byte, error) {
 		return nil, fmt.Errorf("%w: %v", ErrUnreadable, err)
 	}
 	// A request that was reviewed with an earlier key cannot be checked without
-	// it, so a missing key beside records means they are unreadable.
-	if entries, err := os.ReadDir(s.dir); err == nil && len(entries) > 0 {
+	// it, so a missing key beside records means they are unreadable. The one
+	// shape that is safe is what a stop by labels used to leave: records that
+	// were never checked with a key, because none carries a digest. Any record
+	// that cannot be read, or that has a digest, keeps the store unreadable.
+	if entries, err := os.ReadDir(s.dir); err != nil {
+		if !errors.Is(err, os.ErrNotExist) {
+			return nil, ErrUnreadable
+		}
+	} else if len(entries) > 0 && !s.recordsNeedNoKey(entries) {
 		return nil, ErrUnreadable
 	}
 	key := make([]byte, 32)
@@ -427,4 +434,38 @@ func (s *Store) Summary() (map[string][2]int, error) {
 		out[e.Name()] = n
 	}
 	return out, nil
+}
+
+// recordsNeedNoKey reports whether every saved record can be read and none
+// carries a variables digest, so that none was reviewed with a key.
+func (s *Store) recordsNeedNoKey(entries []os.DirEntry) bool {
+	for _, e := range entries {
+		if strings.HasPrefix(e.Name(), ".") {
+			continue // temporary files of an interrupted Save
+		}
+		if !e.IsDir() {
+			return false
+		}
+		files, err := os.ReadDir(filepath.Join(s.dir, e.Name()))
+		if err != nil {
+			return false
+		}
+		for _, f := range files {
+			if strings.HasPrefix(f.Name(), ".") {
+				continue
+			}
+			data, err := os.ReadFile(filepath.Join(s.dir, e.Name(), f.Name()))
+			if err != nil || filepath.Ext(f.Name()) != ".json" {
+				return false
+			}
+			var r struct {
+				Version         int    `json:"version"`
+				VariablesDigest string `json:"variables_digest"`
+			}
+			if json.Unmarshal(data, &r) != nil || r.Version != 1 || r.VariablesDigest != "" {
+				return false
+			}
+		}
+	}
+	return true
 }
