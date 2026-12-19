@@ -60,7 +60,7 @@ func TestBrokerMigrationRealEngine(t *testing.T) {
 	if count() == 0 {
 		t.Fatal("the review removed containers")
 	}
-	done := rig.do("POST", "/web/stacks/"+stack+"/broker/migrate", url.Values{"_csrf": {rig.csrf()}, "confirm": {stack}}, true).Body.String()
+	done := rig.do("POST", "/web/stacks/"+stack+"/broker/migrate", url.Values{"_csrf": {rig.csrf()}, "review": {rig.digest()}, "confirm": {stack}}, true).Body.String()
 	if !strings.Contains(done, "Migrated.") {
 		t.Fatalf("migration failed: %s", done)
 	}
