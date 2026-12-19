@@ -139,14 +139,18 @@ const (
 	hostConnected    = "Connected"
 	hostEngineDown   = "Engine unavailable"
 	hostDisconnected = "Disconnected"
+	hostRefused      = "Refused"
 )
 
 type hostView struct {
 	ID, Name, Href string
 
 	Tone, Label, Note string
-	Connected         bool
-	Described         bool
+	// Reason is the full reason a host was refused, for its own page; Note
+	// is the short form the list shows.
+	Reason    string
+	Connected bool
+	Described bool
 	// LastKnown marks details read from an earlier connection.
 	LastKnown bool
 
@@ -267,6 +271,9 @@ func buildHostView(host hosts.Host) hostView {
 	}
 
 	switch {
+	case host.Refused != "":
+		v.Tone, v.Label, v.Note, v.Reason = "err", hostRefused, "On the engine Brine itself uses", host.Refused
+		v.Metrics, v.MetricsNote = "none", "Refused"
 	case !host.Connected:
 		v.Tone, v.Label = "unknown", hostDisconnected
 		if host.LastSeen.IsZero() {
@@ -276,12 +283,14 @@ func buildHostView(host hosts.Host) hostView {
 	case d == nil:
 		v.Tone, v.Label, v.Note = "unknown", hostConnected, "Waiting for the agent to describe itself."
 		v.Metrics, v.MetricsNote = "waiting", "Not reported yet"
+	case host.Checking:
+		v.Tone, v.Label, v.Note = "unknown", hostConnected, "Checking whether this host's engine is the one Brine itself uses. It is not used until Brine can tell."
 	case v.EngineDown:
 		v.Tone, v.Label, v.Note = "err", hostEngineDown, "The agent is connected but cannot reach its container engine."
 	default:
 		v.Tone, v.Label = "ok", hostConnected
 	}
-	if host.Connected && d != nil {
+	if host.Connected && d != nil && host.Refused == "" {
 		if hasFeature(d, agentapi.Feature_FEATURE_HOST_METRICS) {
 			v.Metrics = "live"
 		} else {

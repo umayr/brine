@@ -261,3 +261,17 @@ func TestLocalValidateOptions(t *testing.T) {
 		t.Fatal("validating without Pkl")
 	}
 }
+
+// Brine's own agent tells the hosts manager which engine it serves, so that a
+// paired host on the same one can be refused.
+func TestBrinesOwnAgentNamesItsEngine(t *testing.T) {
+	a, err := startLocalAgent(t.TempDir(), "", "docker", "unix:///synthetic/engine.sock", false, hosttest.NewEngine("OWN"), t.Logf)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(a.Close)
+	own, err := a.OwnEngine(t.Context())
+	if err != nil || own.ID != "docker:OWN" || own.Container != a.service.Self {
+		t.Fatalf("own engine %+v, %v", own, err)
+	}
+}

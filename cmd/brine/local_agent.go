@@ -14,6 +14,7 @@ import (
 	"github.com/umayr/brine/internal/agentapi"
 	"github.com/umayr/brine/internal/agenthost"
 	"github.com/umayr/brine/internal/agentlink"
+	"github.com/umayr/brine/internal/hosts"
 	"github.com/umayr/brine/internal/secretfiles"
 	"github.com/umayr/dill/host"
 )
@@ -148,6 +149,16 @@ func serveLocalAgent(service *agenthost.Service, open func(context.Context) (*ag
 
 // Client reaches Brine's own agent until Close.
 func (a *localAgent) Client() agentapi.HostServiceClient { return a.link.Client() }
+
+// OwnEngine says which engine this agent serves, for refusing a paired host on
+// the same one.
+func (a *localAgent) OwnEngine(ctx context.Context) (hosts.OwnEngine, error) {
+	d, err := a.Client().Describe(ctx, &agentapi.DescribeRequest{})
+	if err != nil {
+		return hosts.OwnEngine{}, err
+	}
+	return hosts.OwnEngine{ID: d.GetEngine().GetId(), Hostname: d.GetHost().GetHostname(), Container: a.service.Self}, nil
+}
 
 // Close waits for running deploys, up to localAgentDrain, then stops the agent.
 func (a *localAgent) Close() {
