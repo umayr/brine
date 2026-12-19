@@ -224,11 +224,33 @@ func TestScheduleFollowsNewestSnapshot(t *testing.T) {
 	if wait := due(destination, time.Hour); wait < 59*time.Minute || wait > time.Hour {
 		t.Fatal(wait)
 	}
-	ctx, cancel := context.WithTimeout(context.Background(), 500*time.Millisecond)
+	// The schedule stops when its context ends, even in the middle of a snapshot,
+	// which is then not published. So the test ends it when the second snapshot
+	// is there, and the time it is given only decides when to give up, however
+	// slowly a loaded machine takes the snapshot.
+	ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
 	defer cancel()
-	Runner{Destination: destination, Keep: 9, Source: src}.Schedule(ctx, 100*time.Millisecond)
-	if len(published(t, destination)) < 2 {
-		t.Fatal("schedule did not run")
+	stopped := make(chan struct{})
+	go func() {
+		defer close(stopped)
+		Runner{Destination: destination, Keep: 9, Source: src}.Schedule(ctx, 100*time.Millisecond)
+	}()
+	tick := time.NewTicker(10 * time.Millisecond)
+	defer tick.Stop()
+	for len(published(t, destination)) < 2 {
+		select {
+		case <-ctx.Done():
+			t.Fatal("schedule did not run")
+		case <-tick.C:
+		}
+	}
+	cancel()
+	<-stopped
+	records, err := History(destination)
+	must(t, err)
+	// A run the end cuts short may be recorded after it, so any success will do.
+	if !slices.ContainsFunc(records, func(r Record) bool { return r.Trigger == "schedule" && r.Result == Succeeded }) {
+		t.Fatalf("no scheduled run was recorded as a success: %+v", records)
 	}
 }
 
