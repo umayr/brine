@@ -366,3 +366,28 @@ func TestHostConsoleDoesNotNeedBrinesOwnEngineToBeDocker(t *testing.T) {
 		t.Fatalf("Brine's own console answered %d on Podman", code)
 	}
 }
+
+// Whoever sees a console end may start the next one at once: the slot is free
+// before the refusal or the close reaches them, not when the handler returns.
+func TestHostConsoleSlotIsFreeWhenARefusalReachesTheBrowser(t *testing.T) {
+	plain := running("plain")
+	plain.ID = hosttest.ContainerID("plain")
+	r := newHostConsoleRig(t, agentapi.Access_ACCESS_DEPLOY, true, consoleOffered, plain)
+	ctx, cancel := context.WithTimeout(t.Context(), 60*time.Second)
+	defer cancel()
+	for i := range 100 {
+		code, ticket := r.launch(r.client, r.path(plain.ID), r.origin, r.csrf)
+		if code != 200 {
+			t.Fatalf("launch %d answered %d right after a refusal", i, code)
+		}
+		ws, _, err := r.dial(ctx, r.client, r.path(plain.ID), r.origin, ticket)
+		if err != nil {
+			t.Fatal(err)
+		}
+		_, _, err = ws.Read(ctx)
+		if websocket.CloseStatus(err) != websocket.StatusPolicyViolation {
+			t.Fatalf("attempt %d was not refused: %v", i, err)
+		}
+		ws.CloseNow()
+	}
+}

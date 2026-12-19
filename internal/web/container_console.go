@@ -167,12 +167,14 @@ func (h *Handler) attachConsole(w http.ResponseWriter, r *http.Request, id, subj
 	log.Printf("%s launch actor=%q container=%s", what, actor, id)
 	if ctx.Err() != nil {
 		log.Printf("%s unavailable actor=%q container=%s", what, actor, id)
+		release() // before the browser can see the refusal, so its retry is not "busy"
 		_ = ws.Close(websocket.StatusPolicyViolation, "Console unavailable")
 		return
 	}
 	stream, err := open(ctx)
 	if err != nil {
 		log.Printf("%s unavailable actor=%q container=%s", what, actor, id)
+		release() // before the browser can see the refusal, so its retry is not "busy"
 		_ = ws.Close(websocket.StatusPolicyViolation, "Container not eligible or unavailable")
 		return
 	}
@@ -181,10 +183,13 @@ func (h *Handler) attachConsole(w http.ResponseWriter, r *http.Request, id, subj
 		_ = stream.Close()
 		return
 	}
-	bridgeConsole(ctx, cancel, ws, stream)
+	bridgeConsole(ctx, cancel, ws, stream, release)
 }
 
-func bridgeConsole(ctx context.Context, cancel context.CancelFunc, ws *websocket.Conn, stream io.ReadWriteCloser) {
+// bridgeConsole copies both ways until either side ends. It frees the console
+// slot once the container's stream is closed and before the browser is told, so
+// a person who sees the console end can start the next at once.
+func bridgeConsole(ctx context.Context, cancel context.CancelFunc, ws *websocket.Conn, stream io.ReadWriteCloser, release func()) {
 	done := make(chan struct{}, 2)
 	go func() {
 		defer func() { done <- struct{}{} }()
@@ -225,6 +230,7 @@ func bridgeConsole(ctx context.Context, cancel context.CancelFunc, ws *websocket
 	}
 	cancel()
 	_ = stream.Close()
+	release()
 	_ = ws.CloseNow()
 	for range waiting {
 		<-done
