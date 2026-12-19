@@ -847,7 +847,7 @@ func (h *Handler) stackGitCreate(w http.ResponseWriter, r *http.Request) {
 		defer unlock()
 	}
 	if _, err := gitpkg.CreateStack(ctx, h.store, h.git, name, src, entrypoint); err != nil {
-		h.renderAlert(w, "error", "Git stack creation failed; check the stack name before retrying")
+		h.renderAlert(w, "error", gitpkg.CreateFailure(err))
 		return
 	}
 	w.Header().Set("HX-Redirect", "/stacks/"+name)

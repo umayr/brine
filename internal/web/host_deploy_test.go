@@ -52,6 +52,10 @@ type deployHost struct {
 	status   *agentapi.RecordAnswer
 	applies  int
 	verb     string
+	// refusal, when set, is the host's answer to Plan.
+	refusal *agentapi.Refusal
+	// secrets answers SecretStatus.
+	secrets *agentapi.SecretStatusResponse
 }
 
 func (d *deployHost) Describe(context.Context, *agentapi.DescribeRequest, ...grpc.CallOption) (*agentapi.DescribeResponse, error) {
@@ -64,6 +68,9 @@ func (d *deployHost) UploadProject(context.Context, ...grpc.CallOption) (grpc.Cl
 	return fakeUp{}, nil
 }
 func (d *deployHost) Plan(context.Context, *agentapi.PlanRequest, ...grpc.CallOption) (*agentapi.PlanResponse, error) {
+	if d.refusal != nil {
+		return &agentapi.PlanResponse{Answer: &agentapi.PlanResponse_Refusal{Refusal: d.refusal}}, nil
+	}
 	verb := d.verb
 	if verb == "" {
 		verb = "create"
@@ -78,6 +85,9 @@ func (d *deployHost) Apply(context.Context, *agentapi.ApplyRequest, ...grpc.Call
 		{Part: &agentapi.ApplyResponse_Event{Event: &agentapi.DeployEvent{Seq: 1, Kind: "resource_started", Resource: &agentapi.DeployResource{Kind: "container", Name: "web-app"}, Verb: "create"}}},
 		{Part: &agentapi.ApplyResponse_Result{Result: &agentapi.DeployResult{Outcome: "succeeded"}}},
 	}}, nil
+}
+func (d *deployHost) SecretStatus(context.Context, *agentapi.SecretStatusRequest, ...grpc.CallOption) (*agentapi.SecretStatusResponse, error) {
+	return d.secrets, nil
 }
 func (d *deployHost) Status(context.Context, *agentapi.StatusRequest, ...grpc.CallOption) (*agentapi.StatusResponse, error) {
 	return &agentapi.StatusResponse{Answer: d.status}, nil
@@ -107,6 +117,7 @@ func (d *deployDir) Client(id string) (agentapi.HostServiceClient, error) {
 type deployRig struct {
 	*hostsRig
 	store   *store.FSStore
+	dir     *deployDir
 	host    *deployHost
 	local   *hosttest.Engine
 	session map[string]string
@@ -131,7 +142,7 @@ func newDeployRig(t *testing.T) *deployRig {
 	rig.handler.EnableHosts(dir, rig.lab.Manager())
 	svc := hostdeploy.New(dir, hostdeploy.NewStore(t.TempDir()), nil)
 	rig.handler.EnableHostDeploys(svc)
-	return &deployRig{hostsRig: rig, store: st, host: host, local: local, session: rig.session(), svc: svc}
+	return &deployRig{hostsRig: rig, store: st, dir: dir, host: host, local: local, session: rig.session(), svc: svc}
 }
 
 func (r *deployRig) post(path string, form url.Values) *httptest.ResponseRecorder {

@@ -3,13 +3,25 @@ package git
 import (
 	"context"
 	"errors"
-	"fmt"
 	"time"
 
 	"github.com/umayr/brine/internal/store"
 )
 
 const defaultCreateTimeout = 5 * time.Minute
+
+// ErrClone means git could not clone the repository: a wrong URL or branch, no
+// access, or a repository git refuses to read. Git's own output is not kept,
+// because it can contain credentials from the URL.
+var ErrClone = errors.New("Git clone failed")
+
+// CreateFailure is the message for a Git stack that could not be created.
+func CreateFailure(err error) string {
+	if errors.Is(err, ErrClone) {
+		return "Git could not clone the repository; check the URL, the branch and that this server can read it, then retry"
+	}
+	return "Git stack creation failed; check the stack name before retrying"
+}
 
 type attemptStore interface {
 	CreateGitAttempt(context.Context, string, *store.GitSource, string, func(context.Context, string) error) (*store.Stack, error)
@@ -34,7 +46,7 @@ func CreateStack(ctx context.Context, st store.StackStore, runner *Runner, name 
 			if ctx.Err() != nil {
 				return ctx.Err()
 			}
-			return fmt.Errorf("Git clone failed")
+			return ErrClone
 		}
 		return nil
 	})

@@ -217,6 +217,20 @@ func (h *Handler) recordView(rec *hostdeploy.Record, csrf string) *hostRecordVie
 	return v
 }
 
+// refusedSecretFiles names the files behind a "secret_file_unavailable"
+// refusal with the status the host reported, such as "db-password (owner_mismatch)".
+func refusedSecretFiles(r *agentapi.Refusal) string {
+	var names []string
+	for _, s := range r.GetSecrets() {
+		status := s.GetStatus()
+		if status == "" {
+			status = "unavailable"
+		}
+		names = append(names, s.GetGrant().GetName()+" ("+status+")")
+	}
+	return strings.Join(names, ", ")
+}
+
 // hostMessage turns an error into words for the page. Dill's refusals are shown
 // as the host gave them.
 func (h *Handler) hostMessage(err error) hostNoticeData {
@@ -231,6 +245,9 @@ func (h *Handler) hostMessage(err error) hostNoticeData {
 	case errors.As(err, &refused):
 		n.Title = "The host refused the request"
 		n.Text = "Reason: " + refused.Refusal.GetReason()
+		if files := refusedSecretFiles(refused.Refusal); files != "" {
+			n.Text += ". Secret files the host cannot use: " + files
+		}
 		for _, d := range refused.Refusal.GetDiagnostics() {
 			n.Diagnostics = append(n.Diagnostics, fmt.Sprintf("%s:%d: %s", d.GetFile(), d.GetLine(), d.GetMessage()))
 		}
@@ -305,6 +322,10 @@ func (h *Handler) hostPlan(w http.ResponseWriter, r *http.Request) {
 	}
 	if stack.Host == "" {
 		h.hostNotice(w, r, hostNoticeData{Tone: "warn", Title: "This stack deploys locally", Text: "Choose a host as its target first."})
+		return
+	}
+	if alignment := h.hostEngineAlignment(stack); alignment.Blocked {
+		h.hostNotice(w, r, hostNoticeData{Tone: "warn", Title: "Engine mismatch", Text: alignment.Warning + " Update config.engine before planning. Nothing was sent."})
 		return
 	}
 	vars, err := h.hostVariables(stack.Name)
@@ -592,6 +613,9 @@ func (h *Handler) AutomateHostDeploy(ctx context.Context, name, actor string, ap
 	if stack.Host == "" {
 		return none, hostdeploy.ErrNotDeployable
 	}
+	if h.hostEngineAlignment(stack).Blocked {
+		return none, ErrHostEngine
+	}
 	vars, err := h.hostVariables(name)
 	if err != nil {
 		return none, ErrHostVariables
@@ -610,6 +634,18 @@ func (h *Handler) AutomateHostDeploy(ctx context.Context, name, actor string, ap
 		return hostdeploy.AutomateResult{Record: rec}, err
 	}
 	return h.hostDeploy.Automate(ctx, in, before)
+}
+
+// ErrHostEngine means the stack's config.engine names another engine than the
+// one its host reported, so nothing was sent.
+var ErrHostEngine = errors.New("config.engine does not match the host's engine")
+
+// hostEngineAlignment checks the stack's entrypoint against its host's engine,
+// as the stack page does. A host that has not reported its engine, or a file
+// that cannot be read, does not block: the same as for a local stack.
+func (h *Handler) hostEngineAlignment(stack *store.Stack) engineAlignment {
+	content, _ := h.store.ReadPkl(stack.Name)
+	return h.engineAlignmentFor(stack, map[string]string{stack.EffectiveEntrypoint(): content})
 }
 
 // ErrHostVariables means the stack's variables could not be read, so nothing was sent.
