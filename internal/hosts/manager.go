@@ -83,6 +83,9 @@ func (s savedHosts) valid() bool {
 // session is one live connection.
 type session struct {
 	client *grpc.ClientConn
+	// cleared is set once the host is known not to serve Brine's own engine.
+	// Until then Client does not hand it out. Guarded by Manager.mu.
+	cleared bool
 }
 
 // Manager keeps the paired hosts and their connections. It implements
@@ -108,7 +111,16 @@ type Manager struct {
 	// restarting Brine cancels them.
 	joins  map[[sha256.Size]byte]pendingJoin
 	closed bool
+
+	// own describes the engine Brine's own agent serves, or is nil when there
+	// is none to compare with. Set at startup.
+	own func(context.Context) (OwnEngine, error)
 }
+
+// SetOwnEngine makes every connecting host be checked against the engine
+// Brine's own agent serves: a host on that engine is refused. It is
+// startup-only, before the manager serves connections.
+func (m *Manager) SetOwnEngine(own func(context.Context) (OwnEngine, error)) { m.own = own }
 
 var (
 	_ Directory = (*Manager)(nil)
@@ -221,7 +233,7 @@ func (m *Manager) Client(id string) (agentapi.HostServiceClient, error) {
 		return nil, ErrNotFound
 	}
 	s, ok := m.live[id]
-	if !ok {
+	if !ok || (m.own != nil && !s.cleared) {
 		return nil, ErrNotConnected
 	}
 	return agentapi.NewHostServiceClient(s.client), nil
@@ -470,8 +482,56 @@ func (m *Manager) drop(id string, s *session) {
 	m.status[id] = status
 }
 
+// recordOwn saves what a host described and what checking it against Brine's
+// own engine found. It reports whether s is still the host's connection, and
+// whether it was cleared and refused before.
+func (m *Manager) recordOwn(id string, s *session, description *agentapi.DescribeResponse, verdict ownVerdict, why string) (current, wasCleared, wasRefused bool) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	current = m.live[id] == s
+	wasCleared, wasRefused = s.cleared, m.status[id].Refused != ""
+	if !current {
+		return current, wasCleared, wasRefused
+	}
+	status := m.status[id]
+	status.Description, status.DescribedAt = description, m.now()
+	status.LastSeen = status.DescribedAt
+	// A host already cleared stays in use when one check cannot decide: a
+	// failed inspect does not take a working host away.
+	status.Refused, status.Checking = "", verdict == ownUndecided && !s.cleared
+	switch verdict {
+	case ownOther:
+		s.cleared = true
+	case ownSame:
+		s.cleared = false
+		status.Refused = why
+	}
+	m.status[id] = status
+	return current, wasCleared, wasRefused
+}
+
+// checkOwn checks a described host against Brine's own engine.
+func (m *Manager) checkOwn(service agentapi.HostServiceClient, description *agentapi.DescribeResponse) (ownVerdict, string) {
+	if m.own == nil {
+		return ownOther, ""
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), describeTimeout)
+	defer cancel()
+	own, err := m.own(ctx)
+	if err != nil {
+		// Brine's own agent runs, so this is passing: the host is not used
+		// until Brine can compare, and is asked again.
+		return ownUndecided, undecidedOwn
+	}
+	return checkOwnEngine(ctx, own, description, func(ctx context.Context, id string) error {
+		_, err := service.InspectContainer(ctx, &agentapi.InspectContainerRequest{Id: id})
+		return err
+	})
+}
+
 // follow asks the agent to describe itself now and then, until the connection
-// ends.
+// ends. A host on Brine's own engine is refused: following ends, and with it
+// the connection.
 func (m *Manager) follow(id string, s *session, done <-chan struct{}) {
 	service := agentapi.NewHostServiceClient(s.client)
 	tick := time.NewTicker(describeEvery)
@@ -481,14 +541,19 @@ func (m *Manager) follow(id string, s *session, done <-chan struct{}) {
 		description, err := service.Describe(ctx, &agentapi.DescribeRequest{})
 		cancel()
 		if err == nil {
-			m.mu.Lock()
-			if m.live[id] == s {
-				status := m.status[id]
-				status.Description, status.DescribedAt = description, m.now()
-				status.LastSeen = status.DescribedAt
-				m.status[id] = status
+			verdict, why := m.checkOwn(service, description)
+			current, wasCleared, wasRefused := m.recordOwn(id, s, description, verdict, why)
+			switch {
+			case !current:
+			case verdict == ownSame:
+				// Logged once, not on every reconnect while it stays refused.
+				if !wasRefused {
+					m.logf("host %s refused: its agent runs on the engine Brine itself uses", id)
+				}
+				return
+			case verdict == ownOther && why != "" && !wasCleared:
+				m.logf("host %s accepted: %s", id, why)
 			}
-			m.mu.Unlock()
 		}
 		select {
 		case <-done:

@@ -126,6 +126,21 @@ Once local stacks deploy through it, it will open Dill's `host` package:
   what deploys for an agent. It can differ from the bundled `dill` program
   (`DILL_VERSION` in the `Dockerfile`), which local stacks still use.
 
+Brine refuses to use a paired host whose agent runs on the engine Brine itself
+uses. The engine would get two markers naming different folders, so every
+`dill` run by hand there would be refused, and the two agents would lock it
+separately. The host stays listed as **Refused** with the reason, so you can
+revoke it; it is checked again on every connection.
+
+- Docker engines are compared by their daemon ID.
+- A Podman engine's ID comes from its storage path and user, which hosts set up
+  alike share. When the IDs match, Brine asks the joining agent for Brine's own
+  container; found means the same engine. When Brine does not run in a
+  container, it compares host names instead. Until Brine can tell, the host is
+  connected but not used.
+- If Brine's own agent did not start, Brine logs why, local stacks use the
+  `dill` program, and paired hosts are not compared.
+
 ## Deploy a stack to a host
 
 Open the stack, then **Details → Target**, and choose the host. The stack's

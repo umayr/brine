@@ -44,6 +44,14 @@ type Host struct {
 	// state. Treat it as read-only.
 	Description *agentapi.DescribeResponse
 	DescribedAt time.Time
+
+	// Refused says why the host was refused when it last connected, or is
+	// empty. A host on the engine Brine itself uses is refused on every
+	// connection; its pairing is kept, so it can be revoked.
+	Refused string
+	// Checking is set while Brine cannot yet tell whether the host is on its
+	// own engine. The host is not used until it can.
+	Checking bool
 }
 
 // Directory lists the paired hosts and reaches the connected ones. It is safe
