@@ -273,7 +273,11 @@ func (h *stackHandler) delete(w http.ResponseWriter, r *http.Request) {
 		}
 		switch {
 		case run.Refused != "":
-			notDeleted(hostRefusalStatus(run.Refused), fmt.Sprintf("The containers were not removed (%s). Nothing was sent and the stack was not deleted.", run.Refused))
+			msg := fmt.Sprintf("The containers were not removed (%s). Nothing was sent and the stack was not deleted.", run.Refused)
+			if opts.Confirm == "" && (run.Refused == "source_unavailable" || run.Refused == "project_does_not_evaluate") {
+				msg += " Delete it from the stack page, which asks for its name, to remove its containers by their labels."
+			}
+			notDeleted(hostRefusalStatus(run.Refused), msg)
 			return
 		case run.Outcome == "unknown":
 			notDeleted(http.StatusBadGateway, "The containers' removal could not be confirmed, so the stack was not deleted. Open its History before retrying.")

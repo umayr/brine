@@ -410,6 +410,17 @@ func TestLocalDeleteWithContainersThroughBrinesOwnAgent(t *testing.T) {
 		}
 	}
 
+	// Without a typed name, a project that cannot be used points to the stack
+	// page, where the name lets the down run by labels.
+	h, _, _ = setup(HostRun{Refused: "project_does_not_evaluate"})
+	if w := del(h, `{"remove_containers":true}`); !strings.Contains(w.Body.String(), "from the stack page") {
+		t.Fatalf("no pointer to the stack page: %s", w.Body.String())
+	}
+	h, _, _ = setup(HostRun{Refused: "stack_busy"})
+	if w := del(h, `{"remove_containers":true}`); strings.Contains(w.Body.String(), "from the stack page") {
+		t.Fatalf("a busy stack points to the stack page: %s", w.Body.String())
+	}
+
 	// Without remove_containers nothing is asked of the agent.
 	h, fake, st = setup(HostRun{Outcome: "success"})
 	if w := del(h, ``); w.Code != 204 || exists(st) || len(fake.calls) != 0 {
