@@ -21,8 +21,9 @@ const localAgentDrain = 3 * time.Minute
 
 // localAgent is Brine's own host, served by an agent inside Brine's process
 // with deploy access. Running Brine is the host's approval, so there is no
-// pairing. Nothing calls it yet: local stacks run through the dill program
-// until every local feature works through the agent.
+// pairing. Nothing calls it yet, and it does not open Dill's host package:
+// local stacks run through the dill program until every local feature works
+// through the agent.
 type localAgent struct {
 	service     *agenthost.Service
 	link        *agentlink.Local
@@ -35,15 +36,24 @@ type localAgent struct {
 func deployAccess() agentapi.Access { return agentapi.Access_ACCESS_DEPLOY }
 
 // startLocalAgent starts Brine's own agent for the engine Brine reads. It can
-// always read; it deploys once Dill's host package has opened, which is retried
-// while the engine does not answer. Its folders are kept in the data
-// directory, and its secret files are those of local operations, so that both
-// mount the same files.
-func startLocalAgent(dataDir, secretsDir, engineName, engineHost string, containers agenthost.Engine, logf func(format string, args ...any)) (*localAgent, error) {
+// always read. With deploy, it also deploys once Dill's host package has
+// opened, which is retried while the engine does not answer; its folders are
+// then kept in the data directory, and its secret files are those of local
+// operations, so that both mount the same files.
+//
+// Opening Dill's host package leaves a marker on the engine that a dill run by
+// hand on the host must then respect, so it is opened only once local stacks
+// deploy through this agent. Until then deploy is false, and Describe reports
+// that the agent cannot deploy.
+func startLocalAgent(dataDir, secretsDir, engineName, engineHost string, deploy bool, containers agenthost.Engine, logf func(format string, args ...any)) (*localAgent, error) {
 	logf = prefixed("Brine's own agent: ", logf)
-	open, closeDeploy, err := localDeployOpener(dataDir, secretsDir, engineName, engineHost)
-	if err != nil {
-		logf("deploying is off: %v", err)
+	var open func(context.Context) (*agenthost.Deploying, error)
+	var closeDeploy func()
+	if deploy {
+		var err error
+		if open, closeDeploy, err = localDeployOpener(dataDir, secretsDir, engineName, engineHost); err != nil {
+			logf("deploying is off: %v", err)
+		}
 	}
 	return serveLocalAgent(&agenthost.Service{
 		Version: version, DillVersion: dillLibraryVersion(), Self: agenthost.OwnContainerID("/proc/self/mountinfo"),

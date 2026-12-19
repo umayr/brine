@@ -322,8 +322,9 @@ func run() error {
 	defer stop()
 
 	// Brine's own agent runs beside the dill program, which local stacks still
-	// use. It is closed before the engine it reads.
-	own, err := startLocalAgent(cfg.DataDir, cfg.SecretsDir, cfg.Engine, effectiveHost, docker, log.Printf)
+	// use, so it does not open Dill's host package yet. It is closed before the
+	// engine it reads.
+	own, err := startLocalAgent(cfg.DataDir, cfg.SecretsDir, cfg.Engine, effectiveHost, false, docker, log.Printf)
 	if err != nil {
 		return err
 	}

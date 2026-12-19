@@ -174,7 +174,7 @@ func TestBrinesOwnAgentFolders(t *testing.T) {
 // Without a local engine socket, the agent still reads and never deploys.
 func TestBrinesOwnAgentWithoutAUnixSocketOnlyReads(t *testing.T) {
 	eng := hosttest.NewEngine("OWN")
-	a, err := startLocalAgent(t.TempDir(), "", "docker", "tcp://127.0.0.1:2375", eng, t.Logf)
+	a, err := startLocalAgent(t.TempDir(), "", "docker", "tcp://127.0.0.1:2375", true, eng, t.Logf)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -182,6 +182,31 @@ func TestBrinesOwnAgentWithoutAUnixSocketOnlyReads(t *testing.T) {
 	d := describe(t, a.Client())
 	if d.GetAccess() != agentapi.Access_ACCESS_DEPLOY || d.GetDeploy() != nil {
 		t.Fatalf("describe: %v", d)
+	}
+}
+
+// Until local stacks deploy through it, Brine's own agent does not open Dill's
+// host package, whose marker a dill run by hand on the host would have to
+// respect: it makes no folders, and Describe says it cannot deploy.
+func TestBrinesOwnAgentDoesNotOpenDillUntilAsked(t *testing.T) {
+	bin := t.TempDir()
+	if err := os.WriteFile(filepath.Join(bin, "pkl"), []byte("#!/bin/sh\nexit 0\n"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("PATH", bin)
+	data := t.TempDir()
+	a, err := startLocalAgent(data, filepath.Join(data, "secrets"), "docker", "unix:///synthetic/engine.sock", false, hosttest.NewEngine("OWN"), t.Logf)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(a.Close)
+	time.Sleep(50 * time.Millisecond)
+	d := describe(t, a.Client())
+	if d.GetAccess() != agentapi.Access_ACCESS_DEPLOY || d.GetDeploy() != nil || slices.Contains(d.GetFeatures(), agentapi.Feature_FEATURE_DEPLOY) {
+		t.Fatalf("describe: %v", d)
+	}
+	if _, err := os.Stat(filepath.Join(data, "local-agent")); !os.IsNotExist(err) {
+		t.Fatalf("the agent made its folders: %v", err)
 	}
 }
 

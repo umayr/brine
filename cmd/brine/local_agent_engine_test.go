@@ -62,7 +62,7 @@ func TestBrinesOwnAgentPlansOnARealEngine(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = os.RemoveAll(data) })
-	own, err := startLocalAgent(data, filepath.Join(data, "secrets"), kind, address, containers, t.Logf)
+	own, err := startLocalAgent(data, filepath.Join(data, "secrets"), kind, address, true, containers, t.Logf)
 	if err != nil {
 		t.Fatal(err)
 	}
