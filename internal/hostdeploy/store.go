@@ -251,6 +251,12 @@ func (s *Store) Save(r *Record) error {
 	if err != nil {
 		return err
 	}
+	// The key that later requests are checked with comes first, so that a record
+	// without a recipe, such as a stop by labels, is never the only thing in a
+	// store that then has no key. It is created only while the store is empty; a
+	// store that has records and no key is reported when a request needs it, not
+	// by saving the record that finishes an operation.
+	_, _ = s.digestKey()
 	if err := os.MkdirAll(dir, 0o700); err != nil {
 		return err
 	}
