@@ -45,6 +45,7 @@ func (h *Handler) EnableHosts(dir hosts.Directory, pairing hosts.Pairing) {
 		return
 	}
 	h.hosts = &hostsAccess{dir: dir, pairing: pairing, now: time.Now, engines: newHostEngines(dir)}
+	h.hosts.engines.serviceOK = h.hostServiceOK
 }
 
 func (h *Handler) hostsOn() bool { return h.hosts != nil }
