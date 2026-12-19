@@ -400,7 +400,7 @@ func TestKeptResourceIsNotShownAsFailed(t *testing.T) {
 	}
 	w := httptest.NewRecorder()
 	r.handler.renderPartial(w, httptest.NewRequest("GET", "/", nil), "host-record", v)
-	if !strings.Contains(w.Body.String(), "left in place on purpose, not a failure") {
+	if !strings.Contains(w.Body.String(), "Left in place on purpose, not a failure") {
 		t.Fatalf("%s", w.Body.String())
 	}
 }
