@@ -453,7 +453,7 @@ func (s *Service) planRemoval(ctx context.Context, c agentapi.HostServiceClient,
 				return nil, nil, nil, "", err
 			}
 			fallback = FallbackEvaluate
-		} else if se := (*sourceError)(nil); !errors.As(err, &se) {
+		} else if se := (*SourceError)(nil); !errors.As(err, &se) {
 			// The host refused or dropped the upload. That is its answer, not a
 			// project Brine could not read.
 			return nil, nil, nil, "", err
@@ -474,18 +474,18 @@ func (e *FallbackError) Error() string {
 	return "the project could not be used (" + e.Fallback + "), so the request would run by labels; it needs a person to review it"
 }
 
-// sourceError is a failure to read the stack's own files, as opposed to the
+// SourceError is a failure to read the stack's own files, as opposed to the
 // host refusing or dropping an upload. Only it means "Brine could not read the
 // project".
-type sourceError struct{ err error }
+type SourceError struct{ err error }
 
-func (e *sourceError) Error() string { return e.err.Error() }
-func (e *sourceError) Unwrap() error { return e.err }
+func (e *SourceError) Error() string { return e.err.Error() }
+func (e *SourceError) Unwrap() error { return e.err }
 
 func (s *Service) upload(ctx context.Context, c agentapi.HostServiceClient, in PlanInput) (*agentapi.UploadProjectResponse, error) {
 	archive, err := in.Source.Archive()
 	if err != nil {
-		return nil, &sourceError{err}
+		return nil, &SourceError{err}
 	}
 	defer archive.Close()
 	stream, err := c.UploadProject(ctx)
@@ -510,7 +510,7 @@ func (s *Service) upload(ctx context.Context, c agentapi.HostServiceClient, in P
 			break
 		}
 		if rerr != nil {
-			return nil, &sourceError{rerr}
+			return nil, &SourceError{rerr}
 		}
 	}
 	if err := stream.Send(&agentapi.UploadProjectRequest{Part: &agentapi.UploadProjectRequest_End{End: &agentapi.UploadEnd{Sha256: h.Sum(nil)}}}); err != nil {

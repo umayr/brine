@@ -1,6 +1,9 @@
 package server
 
 import (
+	"context"
+	"errors"
+	"io"
 	"net/http/httptest"
 	"strings"
 	"testing"
@@ -111,5 +114,18 @@ func TestRemoveForDeleteRunsByLabelsOnlyWithTheTypedName(t *testing.T) {
 	out := hs.Remove(r, "example", "owner", "example")
 	if out.Refused != "" || out.Outcome != "success" || !out.ByLabels || host.applies != 1 || host.last.GetRecipe() != nil || host.last.GetAction() != agentapi.DeployAction_DEPLOY_ACTION_DOWN {
 		t.Fatalf("with the name: %+v applies=%d last=%v", out, host.applies, host.last)
+	}
+}
+
+// A source Brine cannot pack is refused as source_unavailable: nothing was sent.
+func TestUnreadableSourceIsRefusedAsSourceUnavailable(t *testing.T) {
+	s, _, host, _ := hostAutomationRig(t)
+	svc := hostdeploy.New(syntheticDir{host}, hostdeploy.NewStore(t.TempDir()), nil)
+	_, err := svc.Plan(context.Background(), hostdeploy.PlanInput{
+		Stack: "example", Host: "h1", Actor: "owner", Entrypoint: "compose.pkl",
+		Source: hostdeploy.Source{Kind: "workspace", Archive: func() (io.ReadCloser, error) { return nil, errors.New("synthetic unreadable file") }},
+	})
+	if got := hostRefusalReason(s.web, err); got != "source_unavailable" || host.plans != 0 {
+		t.Fatalf("%v: %s plans=%d", err, got, host.plans)
 	}
 }
