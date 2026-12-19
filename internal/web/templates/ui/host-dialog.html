@@ -27,6 +27,10 @@
             <option value="podman-rootless"{{if eq .Engine "podman-rootless"}} selected{{end}}>Podman, rootless</option>
           </select>
           <p class="hosts-warning" data-rootless-note role="note"{{if ne .Engine "podman-rootless"}} hidden{{end}}>Run the command as the user whose Podman runs the stacks, without <code>sudo</code>. The agent keeps its folder in that user's home. Rootless Podman cannot deliver secret files: a stack that uses them is refused on this host.</p>
+          {{if eq .Mode "edit"}}<div class="hosts-warning" data-engine-switch data-current-engine="{{.Engine}}" role="note" hidden>
+            <p>The new command cannot remove the agent that runs now. Remove it first, {{if eq .Engine "podman-rootless"}}as the user who runs it: <code>podman stop -t 200 brine-agent &amp;&amp; podman rm brine-agent</code>{{else if eq .Engine "podman"}}as root: <code>sudo podman stop -t 200 brine-agent &amp;&amp; sudo podman rm brine-agent</code>{{else}}as root: <code>sudo docker stop -t 200 brine-agent &amp;&amp; sudo docker rm brine-agent</code>{{end}}</p>
+            <p data-identity-switch hidden>Rootless and rootful agents keep their key in different folders, so the host joins again as a new host with this name. Change the target of its stacks to the new host, then revoke this one.</p>
+          </div>{{end}}
         </div>
         <div class="ui-field ui-dialog-field">
           <label class="ui-label" for="host-brine-url"><span class="ui-label-text">Address of Brine, as the host reaches it</span></label>

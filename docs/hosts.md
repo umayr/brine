@@ -28,7 +28,8 @@ rootless Podman, run it as the user instead (see below).
   on that host.
 - To change the name or access, open the host and choose **Edit**. Its command
   first removes the running `brine-agent` container, then starts the new one; the
-  host keeps its key and identity. **Add host** never removes a container, so a
+  host keeps its key and identity (for an engine change, see rootless Podman
+  below). **Add host** never removes a container, so a
   host that is paired with another Brine is not taken over. If Brine refuses the
   new command, the host keeps its old pairing.
 
@@ -50,6 +51,18 @@ For rootless Podman, choose **Podman, rootless**:
   Deploy, variables and Git sources work as on rootful Podman.
 - The host's page shows the engine as `Podman <version>, rootless`, and **Edit**
   pairs it again the same way.
+- Changing a host's engine in **Edit** (for example from Podman to rootless
+  Podman) leaves the running agent in place: the new command cannot remove it,
+  and a rootless user cannot remove root's container. The dialog shows the
+  command to run first: `sudo podman stop -t 200 brine-agent && sudo podman rm
+  brine-agent` for rootful Podman, the same without `sudo` as the user for
+  rootless Podman, or `sudo docker stop -t 200 brine-agent && sudo docker rm
+  brine-agent` for Docker.
+- Rootful and rootless agents keep their key in different folders, so changing
+  between them pairs a new host with the same name. Change the target of its
+  stacks to the new host, then revoke the old one.
+- Rootless Docker is not offered. An agent on rootless Docker that you started
+  yourself shows as `Docker <version>, rootless`, and **Edit** offers Docker.
 
 Keep `/var/lib/brine-agent` (`~/brine-agent` on rootless Podman) on the host:
 it holds the agent's key. To upgrade

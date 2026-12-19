@@ -430,7 +430,7 @@
   if (dialog) {
     const form = $('[data-host-form]', dialog), steps = { form: $('[data-step="form"]', dialog), result: $('[data-step="result"]', dialog) };
     const errorLine = $('[data-host-error]', dialog), submit = $('[data-host-submit]', dialog);
-    const urlInput = $('#host-brine-url', dialog), urlWarning = $('[data-url-warning]', dialog), deployWarning = $('[data-deploy-warning]', dialog), rootlessNote = $('[data-rootless-note]', dialog);
+    const urlInput = $('#host-brine-url', dialog), urlWarning = $('[data-url-warning]', dialog), deployWarning = $('[data-deploy-warning]', dialog), rootlessNote = $('[data-rootless-note]', dialog), engineSwitch = $('[data-engine-switch]', dialog);
     const preview = $('[data-command]', dialog);
     const status = $('[data-result-status]', dialog), waitingText = status.textContent;
 
@@ -444,6 +444,13 @@
       urlWarning.hidden = !unreachable(urlInput.value);
       deployWarning.hidden = form.elements.access.value !== 'deploy';
       rootlessNote.hidden = form.elements.engine.value !== 'podman-rootless';
+      if (engineSwitch) {
+        // Edit: another engine leaves the running agent in place, and crossing
+        // between rootful and rootless also changes the agent's key.
+        const current = engineSwitch.dataset.currentEngine, chosen = form.elements.engine.value;
+        engineSwitch.hidden = chosen === current;
+        $('[data-identity-switch]', engineSwitch).hidden = (chosen === 'podman-rootless') === (current === 'podman-rootless');
+      }
     };
     urlInput.addEventListener('input', refreshWarnings);
     form.addEventListener('change', refreshWarnings);
