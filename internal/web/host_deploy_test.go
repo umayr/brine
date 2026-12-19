@@ -293,3 +293,15 @@ func TestHostStackContainersComeFromItsHost(t *testing.T) {
 		t.Fatalf("unreadable host: %s", w.Body.String())
 	}
 }
+
+// A review that something else replaced is refused in plain words, and sends nothing.
+func TestHostApplyOfAReplacedReviewSaysSo(t *testing.T) {
+	r := newDeployRig(t)
+	r.store.SetHost("web", "h1")
+	first := requestID(t, r.post("/web/stacks/web/host/plan", nil).Body.String())
+	r.post("/web/stacks/web/host/plan", nil)
+	w := r.post("/web/stacks/web/host/apply", url.Values{"request": {first}})
+	if w.Code != 409 || r.host.applies != 0 || !strings.Contains(w.Body.String(), "The review changed") {
+		t.Fatalf("%d applies=%d %s", w.Code, r.host.applies, w.Body.String())
+	}
+}

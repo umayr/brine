@@ -247,6 +247,9 @@ func (h *Handler) hostMessage(err error) hostNoticeData {
 	case errors.Is(err, hostdeploy.ErrNotDeployable):
 		n.Title = "This host cannot deploy right now"
 		n.Text = "It has read-only access, its engine is unreachable, or its agent does not support this version of deploying."
+	case errors.Is(err, hostdeploy.ErrNotFound):
+		n.Title = "The review changed"
+		n.Text = "This review was replaced by a newer one or no longer exists, so nothing was sent. Plan again to review the current state."
 	case errors.Is(err, hostdeploy.ErrUnreadable):
 		n.Title, n.Tone = "Saved deploy state is unreadable", "err"
 		n.Text = "Nothing was changed. Brine will not deploy this stack until the state under host-deploys can be read."
@@ -595,6 +598,7 @@ func (h *Handler) AutomateHostDeploy(ctx context.Context, name, actor string, ap
 		Variables: vars, Source: src,
 	}
 	if !apply {
+		in.Transient = true
 		rec, err := h.hostDeploy.Plan(ctx, in)
 		return hostdeploy.AutomateResult{Record: rec}, err
 	}

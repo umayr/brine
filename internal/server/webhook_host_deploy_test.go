@@ -184,8 +184,39 @@ func TestHostTriggerPlanChangesNothing(t *testing.T) {
 	if got.Status != "completed" || got.Outcome != "success" || host.applies != 0 || host.plans != 1 {
 		t.Fatalf("plan: %+v applies=%d plans=%d", got, host.applies, host.plans)
 	}
-	if recs := records(t, s); len(recs) != 1 || recs[0].State != hostdeploy.StateReviewed {
-		t.Fatalf("records: %+v", recs)
+	if recs := records(t, s); len(recs) != 0 {
+		t.Fatalf("an automated plan saved a review: %+v", recs)
+	}
+}
+
+// A person's open review is theirs: an automated plan leaves it alone, and a
+// deploy trigger that replaces it makes the person's later confirmation fail
+// visibly, with nothing sent.
+func TestHostTriggerAndAReviewAPersonHasOpen(t *testing.T) {
+	s, d, host, tr := hostAutomationRig(t)
+	store := hostdeploy.NewStore(filepath.Join(s.cfg.DataDir, "host-deploys"))
+	svc := hostdeploy.New(syntheticDir{host}, store, nil)
+	open, err := svc.Plan(context.Background(), hostdeploy.PlanInput{Stack: "example", Host: "h1", Actor: "owner", Entrypoint: "compose.pkl",
+		Source: hostdeploy.Source{Kind: "workspace", Archive: func() (io.ReadCloser, error) { return io.NopCloser(strings.NewReader("")), nil }}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	plan := tr
+	plan.Action = "plan"
+	if got := run(d, plan, "plan"); got.Status != "completed" {
+		t.Fatalf("plan: %+v", got)
+	}
+	recs := records(t, s)
+	if len(recs) != 1 || recs[0].RequestID != open.RequestID || recs[0].State != hostdeploy.StateReviewed {
+		t.Fatalf("the open review was touched: %+v", recs)
+	}
+	if got := run(d, tr, "deploy"); got.Status != "completed" || got.Outcome != "success" {
+		t.Fatalf("deploy: %+v", got)
+	}
+	applies := host.applies
+	_, err = svc.Apply(context.Background(), hostdeploy.ApplyInput{Stack: "example", RequestID: open.RequestID, Host: "h1", Actor: "owner"})
+	if !errors.Is(err, hostdeploy.ErrNotFound) || host.applies != applies {
+		t.Fatalf("the replaced review was applied: %v applies %d -> %d", err, applies, host.applies)
 	}
 }
 

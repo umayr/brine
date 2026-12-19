@@ -141,9 +141,12 @@ and run in the background, with the outcome in Activity.
 
 - **Deploy** plans, applies that plan and waits for Dill's answer, through the
   same path as the review page. The request is saved before it is sent and is
-  never sent again. Nothing is queued or retried.
-- **Plan** saves a reviewed plan, which replaces an unsent earlier one, and
-  changes nothing.
+  never sent again. Nothing is queued or retried. It can replace a review you
+  have open; your confirmation then fails as "The review changed" and sends
+  nothing.
+- **Plan** asks the host for a plan and records the result in Activity. It
+  saves nothing, so a review you have open stays as it is, and it changes
+  nothing on the host.
 - A run is refused, and says why in Activity and the log, when an earlier request
   on the stack is unresolved (an unknown outcome blocks until someone chooses
   **I inspected the host**), when the plan needs the take-over confirmation for a
