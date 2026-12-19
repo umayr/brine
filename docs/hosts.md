@@ -195,8 +195,11 @@ while an earlier request is unresolved. The host must have deploy access.
   stack's containers by their labels, without hooks or dependency order, and the
   review says so before you confirm. A stop or down needs no take-over
   confirmation: the review lists exactly the containers it acts on. Down keeps
-  volumes and images, and the network may be **kept**: Dill reports it as kept
-  on purpose, and Brine shows it so, not as a failure. Start, restart, remove,
+  volumes and images, and the host never removes the stack's network, because
+  the engine cannot guarantee identity-safe removal. The review marks the
+  network **kept** before you confirm, and the record shows it as kept on
+  purpose, not as a failure. A review with nothing to change (no change, no
+  hook and nothing to take over) offers no apply, only Discard. Start, restart, remove,
   teardown and jobs come later and are refused with a reason, never run on this
   machine instead.
 - **API.** `POST /api/stacks/{name}/up`, `/stop` and `/down` work on a host stack

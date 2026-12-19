@@ -1,0 +1,77 @@
+package web
+
+import (
+	"net/http/httptest"
+	"strings"
+	"testing"
+
+	"google.golang.org/protobuf/encoding/protojson"
+
+	"github.com/umayr/brine/internal/agentapi"
+	"github.com/umayr/brine/internal/hostdeploy"
+)
+
+func renderReview(t *testing.T, r *deployRig, action string, takeOver bool, plan *agentapi.DeployPlan) string {
+	t.Helper()
+	raw, err := protojson.Marshal(plan)
+	if err != nil {
+		t.Fatal(err)
+	}
+	rec := &hostdeploy.Record{Version: 1, RequestID: strings.Repeat("b", 32), Stack: "web", Host: "h1", State: hostdeploy.StateReviewed, Action: action, TakeOver: takeOver, Plan: raw}
+	d, err := reviewView(r.handler, rec, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	w := httptest.NewRecorder()
+	r.handler.renderPartial(w, httptest.NewRequest("GET", "/", nil), "host-review", d)
+	return w.Body.String()
+}
+
+func change(verb, kind, name string) *agentapi.PlannedChange {
+	return &agentapi.PlannedChange{Verb: verb, Resource: &agentapi.DeployResource{Kind: kind, Name: name}}
+}
+
+// A plan that changes nothing offers no apply, whatever its action; one with a
+// hook to run or resources to take over still does.
+func TestHostReviewWithNothingToChangeOffersNoApply(t *testing.T) {
+	r := newDeployRig(t)
+	quiet := []*agentapi.PlannedChange{change("none", "container", "web-app")}
+	for _, action := range []string{"", hostdeploy.ActionStop, hostdeploy.ActionDown} {
+		body := renderReview(t, r, action, false, &agentapi.DeployPlan{Changes: quiet})
+		if strings.Contains(body, "data-host-apply-button") || !strings.Contains(body, "Nothing to apply.") || !strings.Contains(body, "/host/discard") || !strings.Contains(body, "nothing to change") {
+			t.Errorf("action %q with nothing to change:\n%s", action, body)
+		}
+	}
+	hooked := &agentapi.DeployPlan{Changes: quiet, Hooks: []*agentapi.PlannedHook{{Phase: "post-deploy", Job: "migrate"}}}
+	if body := renderReview(t, r, "", false, hooked); !strings.Contains(body, "data-host-apply-button") {
+		t.Errorf("a plan with a hook to run offers no apply:\n%s", body)
+	}
+	if body := renderReview(t, r, "", true, &agentapi.DeployPlan{Changes: quiet}); !strings.Contains(body, "data-host-apply-button") || !strings.Contains(body, `name="take_over"`) {
+		t.Errorf("a take-over with no change offers no apply:\n%s", body)
+	}
+	if body := renderReview(t, r, hostdeploy.ActionStop, false, &agentapi.DeployPlan{Changes: []*agentapi.PlannedChange{change("stop", "container", "web-app")}}); !strings.Contains(body, "data-host-apply-button") || strings.Contains(body, "Nothing to apply.") {
+		t.Errorf("a stop with a container to stop offers no apply:\n%s", body)
+	}
+}
+
+// A down's review says up front that the network stays, in the record's words,
+// and a network left alone is not a reason to apply.
+func TestHostDownReviewMarksTheNetworkKept(t *testing.T) {
+	r := newDeployRig(t)
+	body := renderReview(t, r, hostdeploy.ActionDown, false, &agentapi.DeployPlan{Changes: []*agentapi.PlannedChange{change("remove", "container", "web-app"), change("remove", "network", "web")}})
+	if !strings.Contains(body, "1 change · 1 kept") || !strings.Contains(body, "data-host-kept") || !strings.Contains(body, "Left in place on purpose, not a failure") || !strings.Contains(body, "data-host-apply-button") {
+		t.Fatalf("down review:\n%s", body)
+	}
+	if strings.Count(body, ">remove<") != 1 {
+		t.Fatalf("the network is still listed as removed:\n%s", body)
+	}
+	only := renderReview(t, r, hostdeploy.ActionDown, false, &agentapi.DeployPlan{Changes: []*agentapi.PlannedChange{change("remove", "network", "web")}})
+	if strings.Contains(only, "data-host-apply-button") || !strings.Contains(only, "data-host-kept") {
+		t.Fatalf("a down that would only keep the network offers apply:\n%s", only)
+	}
+	// A deploy that drops a network is not relabelled.
+	up := renderReview(t, r, "", false, &agentapi.DeployPlan{Changes: []*agentapi.PlannedChange{change("remove", "network", "old")}})
+	if strings.Contains(up, "data-host-kept") || !strings.Contains(up, "data-host-apply-button") {
+		t.Fatalf("deploy review:\n%s", up)
+	}
+}

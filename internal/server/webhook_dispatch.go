@@ -169,7 +169,8 @@ func (d *webhookDispatcher) WebhookOptions(ctx context.Context) ([]web.WebhookOp
 			return out, webhooks.ErrPartialInventory
 		}
 		sid, tid := webhookStackID(st), d.localTargetID()
-		if sid == "" || tid == "" {
+		// A host stack has no local choice; its host's choices follow.
+		if sid == "" || tid == "" || st.Host != "" {
 			continue
 		}
 		actions := []string{}
@@ -186,11 +187,13 @@ func (d *webhookDispatcher) WebhookOptions(ctx context.Context) ([]web.WebhookOp
 	}
 	// Local inventory is evaluated before network probes so an unavailable remote
 	// cannot discard verified local choices in this bounded discovery window.
+	hostOpts, hostPartial := d.hostOptions(ctx, stacks)
+	partial = partial || hostPartial
 	for _, st := range stacks {
 		if ctx.Err() != nil {
 			return out, webhooks.ErrPartialInventory
 		}
-		if opt, ok := d.hostOption(ctx, st, webhookStackID(st)); ok {
+		if opt, ok := hostOpts[webhookStackID(st)]; ok && st.Host != "" {
 			out = append(out, opt)
 		}
 		remote, err := d.remoteOptionsState(ctx, webhookStackID(st), st.Name)
