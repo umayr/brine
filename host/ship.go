@@ -38,10 +38,12 @@ const (
 // shipFile is one file of the project that a service binds.
 type shipFile struct {
 	rel      string
+	stack    string
 	size     int64
 	mode     fs.FileMode
 	sum      string // keyed digest of the project's content
 	verb     Verb   // create, update or none
+	host     string // keyed digest of the file on the host when planned; empty if there was none
 	record   bool   // none, but the ledger does not have it yet
 	services []string
 }
@@ -337,7 +339,7 @@ func (h *Host) shipping(ev *evaluated) (*shipPlan, error) {
 				if len(files) >= shipMaxFiles || total > shipMaxBytes {
 					return nil, invalid("the project binds more than %d files or %d MiB, which is more than one request ships", shipMaxFiles, shipMaxBytes>>20)
 				}
-				f = &shipFile{rel: rel, size: fi.Size(), mode: fi.Mode().Perm()}
+				f = &shipFile{rel: rel, stack: ev.stack, size: fi.Size(), mode: fi.Mode().Perm()}
 				files[rel] = f
 			}
 			if !slices.Contains(f.services, source.service) {
@@ -421,9 +423,11 @@ func (h *Host) classify(target *os.Root, ledger bindLedger, f *shipFile) (string
 	entry, known := ledger.Files[f.rel]
 	switch {
 	case have == f.sum:
+		f.host = have
 		f.verb = VerbNone
 		f.record = !known || (entry.Sum != have && entry.Pending != have)
 	case known && (have == entry.Sum || have == entry.Pending):
+		f.host = have
 		f.verb = VerbUpdate
 	default:
 		return f.rel + " (differs, and Dill did not write it or it was changed since)", nil
@@ -541,7 +545,12 @@ func (h *Host) shipOut(ctx context.Context, p *shipPlan, step shipStep) error {
 	ledger := p.ledger
 	for _, f := range p.files {
 		if f.verb == VerbCreate || f.verb == VerbUpdate {
+			// What is on the host now is Dill's, so it is the digest to fall back
+			// to; the content about to be written is pending until it is renamed.
 			entry := ledger.Files[f.rel]
+			if f.host != "" {
+				entry.Sum = f.host
+			}
 			entry.Pending = f.sum
 			ledger.Files[f.rel] = entry
 		}
@@ -574,7 +583,7 @@ func (h *Host) shipOut(ctx context.Context, p *shipPlan, step shipStep) error {
 			return step.abort(res, ReasonStateUnavailable, err)
 		}
 		if f.verb != VerbNone {
-			if err := h.replaceFile(upload, target, ledger, f); err != nil {
+			if err := h.replaceFile(upload, target, f); err != nil {
 				var failure *Error
 				if errors.As(err, &failure) {
 					return step.abort(res, failure.Reason, errors.New(failure.Detail))
@@ -613,17 +622,22 @@ func (a *applyRun) shipBinds(ctx context.Context) error {
 
 // replaceFile writes one file beside its place and renames it over. It checks
 // the file once more first: only what the plan saw is replaced.
-func (h *Host) replaceFile(upload, target *os.Root, ledger bindLedger, f shipFile) error {
-	current := f
-	bad, err := h.classify(target, ledger, &current)
-	if err != nil {
-		return err
+func (h *Host) replaceFile(upload, target *os.Root, f shipFile) error {
+	changed := false
+	info, err := plain(target, f.rel)
+	switch {
+	case errors.Is(err, fs.ErrNotExist):
+		changed = f.verb != VerbCreate
+	case err != nil || !info.Mode().IsRegular() || f.verb == VerbCreate:
+		changed = true
+	default:
+		have, herr := h.hashFile(target, f.stack, f.rel)
+		changed = herr != nil || have != f.host
 	}
-	if bad != "" || (current.verb != f.verb && current.verb != VerbNone) {
-		return conflict([]string{f.rel + " (changed while the deploy ran)"})
-	}
-	if current.verb == VerbNone {
-		return nil // it already has the content
+	if changed {
+		// The plan was checked, so this is not a refusal before a change: earlier
+		// files of this run may be written.
+		return &Error{Reason: ReasonBindConflict, Detail: f.rel + " changed while the deploy ran; it was left as it was, and earlier files may have been written. Move or delete it to let the deploy put its file there"}
 	}
 	dir := path.Dir(f.rel)
 	if err := target.MkdirAll(dir, 0o755); err != nil {

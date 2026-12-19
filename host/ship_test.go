@@ -4,6 +4,7 @@ package host_test
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"os"
 	"path/filepath"
@@ -320,4 +321,91 @@ func TestShipBindsStateIsPrivate(t *testing.T) {
 	if !found {
 		t.Error("no record of shipped files")
 	}
+}
+
+// A file that changes after the plan, before its write, is left as it was, and
+// the answer does not claim that nothing was changed.
+func TestShipBindsFileChangedBetweenPlanAndWrite(t *testing.T) {
+	r := newShipRig(t, map[string]string{"app/conf/app.conf": "v1", "app/sql/a.sql": "A"})
+	if _, _, err := r.ship(true); err != nil {
+		t.Fatal(err)
+	}
+	r.write(r.root, "app/conf/app.conf", "v2")
+	r.write(r.root, "app/sql/a.sql", "A2")
+	_, _, err := r.h.ShipBetween(context.Background(), r.request(), true, func() { r.write(r.bindRoot, "app/conf/app.conf", "hand edit") })
+	reason, detail := shipReason(t, err)
+	if reason != host.ReasonBindConflict || !strings.Contains(detail, "app/conf/app.conf") || !strings.Contains(detail, "changed while the deploy ran") || !strings.Contains(detail, "earlier files may have been written") || strings.Contains(detail, "nothing was changed") {
+		t.Errorf("%s: %s", reason, detail)
+	}
+	if r.read("conf/app.conf") != "hand edit" {
+		t.Error("the changed file was overwritten")
+	}
+}
+
+// A write that finished before its record did leaves the file Dill's: the next
+// run, with new content, updates it instead of calling it foreign.
+func TestShipBindsRecognisesAFileWhoseRecordWasLost(t *testing.T) {
+	r := newShipRig(t, map[string]string{"app/conf/app.conf": "v1", "app/sql/a.sql": "A"})
+	if _, _, err := r.ship(true); err != nil {
+		t.Fatal(err)
+	}
+	ledgers, _ := filepath.Glob(filepath.Join(r.h.StateDirForTest(), "bindfiles", "*.json"))
+	if len(ledgers) != 1 {
+		t.Fatalf("ledgers %v", ledgers)
+	}
+	before, err := os.ReadFile(ledgers[0])
+	if err != nil {
+		t.Fatal(err)
+	}
+	r.write(r.root, "app/conf/app.conf", "v2")
+	if _, _, err := r.ship(true); err != nil {
+		t.Fatal(err)
+	}
+	after, err := os.ReadFile(ledgers[0])
+	if err != nil {
+		t.Fatal(err)
+	}
+	// The crash: the file is v2, and the record is as it was before, with v2 only
+	// as the digest about to be written.
+	var was, now struct {
+		Version int
+		Stack   string
+		Files   map[string]map[string]string
+	}
+	if json.Unmarshal(before, &was) != nil || json.Unmarshal(after, &now) != nil {
+		t.Fatal("record is not JSON")
+	}
+	entry := was.Files["app/conf/app.conf"]
+	entry["pending"] = now.Files["app/conf/app.conf"]["sum"]
+	lost, _ := json.Marshal(was)
+	if err := os.WriteFile(ledgers[0], lost, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	r.write(r.root, "app/conf/app.conf", "v3")
+	changes, restart, err := r.ship(true)
+	if err != nil {
+		t.Fatal(err, shipDetail(err))
+	}
+	if verbs(changes)["file:app/conf/app.conf"] != host.VerbUpdate || restart["web"] == "" || r.read("conf/app.conf") != "v3" {
+		t.Errorf("%v %v %q", changes, restart, r.read("conf/app.conf"))
+	}
+	// Without the pending digest the same file is foreign.
+	delete(entry, "pending")
+	entry["sum"] = "other"
+	foreign, _ := json.Marshal(was)
+	if err := os.WriteFile(ledgers[0], foreign, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	r.write(r.root, "app/conf/app.conf", "v4")
+	if _, _, err := r.ship(false); err == nil {
+		t.Error("a file that does not match the record was updated")
+	}
+}
+
+func shipDetail(err error) string {
+	var failure *host.Error
+	if errors.As(err, &failure) {
+		return failure.Detail
+	}
+	return ""
 }
