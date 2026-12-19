@@ -163,7 +163,7 @@ func TestBrokerProtectedLocalStackRefusesTheAgentsActions(t *testing.T) {
 			t.Errorf("%s not disabled with the reason: %s", id, tag)
 		}
 	}
-	if !strings.Contains(body, "Plan, Start, Stop, Restart, Down and Teardown are unavailable: Migrate off the retired secret broker first") || !strings.Contains(body, "Deploys through Brine's own agent") {
+	if !strings.Contains(body, "Plan, Start, Stop, Restart, Down, Teardown and Delete are unavailable: Migrate off the retired secret broker first") || !strings.Contains(body, "Deploys through Brine's own agent") {
 		t.Fatalf("notes: %s", body)
 	}
 }

@@ -72,7 +72,7 @@ func TestDeployDisabledReasonIsVisibleAndDescribed(t *testing.T) {
 		"Update config.engine before deploying":                       {Stack: stack, EngineAlignment: engineAlignment{Blocked: true}},
 	} {
 		html := render(data)
-		if !strings.Contains(html, `aria-describedby="deploy-disabled-reason"`) || !strings.Contains(html, `<p id="deploy-disabled-reason" class="ui-action-note">`) || !(strings.Contains(html, "Deploy unavailable: "+reason+".") || strings.Contains(html, "Deploy, Start, Stop, Restart, Down and Teardown are unavailable: "+reason+".")) {
+		if !strings.Contains(html, `aria-describedby="deploy-disabled-reason"`) || !strings.Contains(html, `<p id="deploy-disabled-reason" class="ui-action-note">`) || !(strings.Contains(html, "Deploy unavailable: "+reason+".") || strings.Contains(html, "Deploy, Start, Stop, Restart, Down, Teardown and Delete are unavailable: "+reason+".")) {
 			t.Fatalf("reason %q is not visible helper text linked to Deploy", reason)
 		}
 	}
@@ -116,7 +116,7 @@ func TestProtectedStackDisablesEveryRuntimeAction(t *testing.T) {
 	buttons := func(html string) map[string]string {
 		found := map[string]string{}
 		for _, m := range regexp.MustCompile(`(?s)<button[^>]*data-stack-action[^>]*>.*?</button>`).FindAllString(html, -1) {
-			for _, name := range []string{"Deploy", "Start", "Stop", "Restart", "Down", "Teardown"} {
+			for _, name := range []string{"Deploy", "Start", "Stop", "Restart", "Down", "Teardown", "Delete"} {
 				if strings.Contains(m, "<span>"+name+"</span>") {
 					found[name] = m
 				}
@@ -126,12 +126,19 @@ func TestProtectedStackDisablesEveryRuntimeAction(t *testing.T) {
 	}
 	blocked := buttons(render(true))
 	open := buttons(render(false))
-	for _, name := range []string{"Deploy", "Start", "Stop", "Restart", "Down", "Teardown"} {
-		if b := blocked[name]; !strings.Contains(b, "disabled") || !strings.Contains(b, `aria-describedby="deploy-disabled-reason"`) || !strings.Contains(b, "Migrate off the retired secret broker first") {
+	for _, name := range []string{"Deploy", "Start", "Stop", "Restart", "Down", "Teardown", "Delete"} {
+		reason, described := "Migrate off the retired secret broker first", "deploy-disabled-reason"
+		if name == "Delete" {
+			reason, described = "Migrate or remove it from the Variables tab", "delete-disabled-reason"
+		}
+		if b := blocked[name]; !strings.Contains(b, "disabled") || !strings.Contains(b, `aria-describedby="`+described+`"`) || !strings.Contains(b, reason) {
 			t.Errorf("%s is not disabled with the reason on a protected stack: %s", name, b)
 		}
 		if b := open[name]; b == "" || strings.Contains(b, "disabled") {
 			t.Errorf("%s is disabled on an ordinary stack: %s", name, b)
 		}
+	}
+	if html := render(true); !strings.Contains(html, `id="delete-disabled-reason"`) || strings.Contains(render(false), "delete-disabled-reason") {
+		t.Error("Delete's own reason is missing on a protected stack or shown on an ordinary one")
 	}
 }

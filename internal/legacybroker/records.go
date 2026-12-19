@@ -14,13 +14,15 @@ import (
 
 const fileName = "broker-migrated.json"
 
-// Record is one completed migration.
+// Record is one completed migration or removal.
 type Record struct {
 	Stack    string    `json:"stack"`
 	Actor    string    `json:"actor"`
 	At       time.Time `json:"at"`
 	Secrets  int       `json:"secrets"`
 	Bindings []string  `json:"bindings,omitempty"`
+	// Removed is set when the stack was removed instead of migrated.
+	Removed bool `json:"removed,omitempty"`
 }
 
 type document struct {

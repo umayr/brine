@@ -20,6 +20,7 @@ import (
 	"github.com/umayr/brine/internal/engine"
 	gitpkg "github.com/umayr/brine/internal/git"
 	"github.com/umayr/brine/internal/httpx"
+	"github.com/umayr/brine/internal/legacybroker"
 	"github.com/umayr/brine/internal/localattempts"
 	"github.com/umayr/brine/internal/pkl"
 	"github.com/umayr/brine/internal/planstate"
@@ -242,6 +243,19 @@ func (h *stackHandler) delete(w http.ResponseWriter, r *http.Request) {
 
 	if refuseHostStack(w, stack) {
 		return
+	}
+	// A stack the retired broker protects leaves through its review on the
+	// Variables tab, never by deleting its record: that would leave the broker's
+	// containers running and an orphaned protected name.
+	// The broker's gate is the only legacy gate that answers ErrUnavailable.
+	if run := h.agent.Dill(); run != nil && run.BeforeLegacyAction != nil {
+		if err := run.BeforeLegacyAction(r.Context(), stack.PklPath); errors.Is(err, legacybroker.ErrUnavailable) {
+			writeJSON(w, http.StatusConflict, map[string]string{
+				"error": "This stack is protected by the retired secret broker, or its protection state could not be read. Migrate or remove it from the Variables tab. Nothing was deleted.",
+				"code":  "broker_stack",
+			})
+			return
+		}
 	}
 	if removeContainers {
 		ctx, cancel := httpx.Detached(r.Context(), h.deployTimeout)
