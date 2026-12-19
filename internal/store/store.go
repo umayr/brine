@@ -77,6 +77,10 @@ type StackStore interface {
 	// Files returns all .pkl filenames in the stack directory.
 	Files(name string) ([]string, error)
 
+	// SourceFiles is Files for sending the files to be deployed: a file that
+	// cannot be opened is an error naming it, not a file left out.
+	SourceFiles(name string) ([]string, error)
+
 	// ReadFile returns the content of a specific file within the stack.
 	ReadFile(name, filename string) (string, error)
 

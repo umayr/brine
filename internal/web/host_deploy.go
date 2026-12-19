@@ -383,11 +383,14 @@ func (h *Handler) hostSource(ctx context.Context, stack *store.Stack) (hostdeplo
 		// before the files are listed and again once the archive is read, and
 		// dropped if they differ.
 		rev := h.RetainedRevisionOf(ctx, stack)
-		names, err := h.store.Files(stack.Name)
-		if err != nil {
-			return hostdeploy.Source{}, err
-		}
 		return hostdeploy.Source{Kind: "workspace", Revision: rev, Archive: func() (io.ReadCloser, error) {
+			// The files are listed when the archive is made, strictly: one that
+			// cannot be opened, a link among them, is a source that cannot be read,
+			// not a file the deploy quietly lacks.
+			names, err := h.store.SourceFiles(stack.Name)
+			if err != nil {
+				return nil, err
+			}
 			return hostdeploy.ArchiveFiles(names, func(n string) (string, error) { return h.store.ReadFile(stack.Name, n) })
 		}, Verify: func() bool { return h.RetainedRevisionOf(ctx, stack) == rev }}, nil
 	}

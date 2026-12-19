@@ -297,7 +297,15 @@ func (s *FSStore) ReadPkl(name string) (string, error) {
 }
 
 // Files returns the addressable root .pkl filenames within the stack's files directory.
-func (s *FSStore) Files(name string) ([]string, error) {
+func (s *FSStore) Files(name string) ([]string, error) { return s.files(name, false) }
+
+// SourceFiles is Files for sending the stack's files to be deployed. A file it
+// cannot open, such as a link or one nobody can read, is an error that names
+// the file and nothing else, where Files leaves it out of the list: a deploy
+// that quietly lacks a file can come out different, not only fail.
+func (s *FSStore) SourceFiles(name string) ([]string, error) { return s.files(name, true) }
+
+func (s *FSStore) files(name string, strict bool) ([]string, error) {
 	s.mu.RLock()
 	defer s.mu.RUnlock()
 	if err := ValidateStackName(name); err != nil {
@@ -325,6 +333,9 @@ func (s *FSStore) Files(name string) ([]string, error) {
 		if !e.IsDir() && validateFilename(e.Name()) == nil {
 			f, err := openWorkspaceFile(fd, e.Name(), unix.O_RDONLY)
 			if err != nil {
+				if strict {
+					return nil, fmt.Errorf("%s cannot be read", e.Name())
+				}
 				continue
 			}
 			f.Close()
