@@ -293,8 +293,11 @@ func TestStartupInventoryIsLoggedAndShown(t *testing.T) {
 	at := time.Date(2026, 12, 19, 10, 0, 0, 0, time.UTC)
 	var noted *web.LocalInventory
 	var logs []string
-	startLocalInventory(context.Background(), in, func(inv web.LocalInventory) { noted = &inv },
-		func(f string, a ...any) { logs = append(logs, fmt.Sprintf(f, a...)) }, func() time.Time { return at })()
+	finished := make(chan struct{})
+	stop := startLocalInventory(context.Background(), in, nil, func(inv web.LocalInventory) { noted = &inv; close(finished) },
+		func(f string, a ...any) { logs = append(logs, fmt.Sprintf(f, a...)) }, func() time.Time { return at })
+	<-finished
+	stop()
 	if noted == nil || !noted.Checked.Equal(at) || len(noted.Findings) != 1 || noted.Findings[0].Stack != "reads-out" || noted.Findings[0].Fix == "" || len(noted.Unchecked) != 1 {
 		t.Fatalf("noted %+v", noted)
 	}
@@ -315,15 +318,55 @@ func TestStartupInventoryCleanOrStopped(t *testing.T) {
 	var logs []string
 	logf := func(f string, a ...any) { logs = append(logs, fmt.Sprintf(f, a...)) }
 	noted := 0
-	startLocalInventory(context.Background(), inventoryOf(&store.Stack{Name: "plain"}), func(web.LocalInventory) { noted++ }, logf, time.Now)()
+	finished := make(chan struct{})
+	stop := startLocalInventory(context.Background(), inventoryOf(&store.Stack{Name: "plain"}), nil, func(web.LocalInventory) { noted++; close(finished) }, logf, time.Now)
+	<-finished
+	stop()
 	if noted != 1 || len(logs) != 1 || !strings.Contains(logs[0], "nothing is refused or handled differently") {
 		t.Fatalf("noted %d, logs %q", noted, logs)
 	}
 	ctx, cancel := context.WithCancel(context.Background())
 	cancel()
 	logs, noted = nil, 0
-	startLocalInventory(ctx, inventoryOf(&store.Stack{Name: "plain"}), func(web.LocalInventory) { noted++ }, logf, time.Now)()
+	startLocalInventory(ctx, inventoryOf(&store.Stack{Name: "plain"}), nil, func(web.LocalInventory) { noted++ }, logf, time.Now)()
 	if noted != 0 || len(logs) != 0 {
 		t.Fatalf("stopped: noted %d, logs %q", noted, logs)
+	}
+}
+
+// Leaving run on an error, with Brine's context still live, stops a slow look at
+// once instead of waiting for it, notes nothing and still closes its sources.
+func TestStartupInventoryStopsWhenBrineLeavesOnAnError(t *testing.T) {
+	in := inventoryOf(&store.Stack{Name: "slow"})
+	started := make(chan struct{})
+	in.confined = func(ctx context.Context, _ *store.Stack) (bool, error) {
+		close(started)
+		<-ctx.Done() // a Pkl evaluation that takes minutes
+		return false, ctx.Err()
+	}
+	closed, noted := 0, 0
+	stop := startLocalInventory(context.Background(), in, func() { closed++ }, func(web.LocalInventory) { noted++ }, t.Logf, time.Now)
+	<-started
+	done := make(chan struct{})
+	go func() { stop(); close(done) }()
+	select {
+	case <-done:
+	case <-time.After(5 * time.Second):
+		t.Fatal("leaving waited on the look")
+	}
+	if closed != 1 || noted != 0 {
+		t.Fatalf("closed %d, noted %d", closed, noted)
+	}
+}
+
+// The sources close once the look is over, not when Brine leaves.
+func TestStartupInventoryClosesItsSourcesWhenDone(t *testing.T) {
+	closed := make(chan struct{})
+	stop := startLocalInventory(context.Background(), inventoryOf(&store.Stack{Name: "plain"}), func() { close(closed) }, func(web.LocalInventory) {}, t.Logf, time.Now)
+	defer stop()
+	select {
+	case <-closed:
+	case <-time.After(5 * time.Second):
+		t.Fatal("sources still open after the look")
 	}
 }

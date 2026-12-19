@@ -59,8 +59,9 @@ type Handler struct {
 	gitAutoMu sync.Mutex
 	gitAuto   map[string]GitAutoDeployStatus
 	// localInventory is what Brine found at startup about local stacks that its
-	// own agent refuses or handles differently; gitAutoMu guards it too.
-	localInventory *LocalInventory
+	// own agent refuses or handles differently; localInventoryMu guards it.
+	localInventoryMu sync.Mutex
+	localInventory   *LocalInventory
 
 	mu sync.RWMutex
 	ts *templateSet // cached template set (nil in dev mode)

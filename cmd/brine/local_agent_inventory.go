@@ -231,13 +231,19 @@ func openLocalInventory(dataDir string, st *store.FSStore, containers func(conte
 
 // startLocalInventory looks, once in the background, for local stacks that
 // Brine's own agent refuses or handles differently, then logs each finding with
-// its fix and hands the result to the pages. The returned func waits for it.
-func startLocalInventory(ctx context.Context, in localInventory, note func(web.LocalInventory), logf func(string, ...any), now func() time.Time) (wait func()) {
+// its fix and hands the result to the pages. closeSources, if set, runs once the
+// look is over. The returned func stops the look if it is still going, as Brine
+// is leaving however it leaves, and waits for it.
+func startLocalInventory(ctx context.Context, in localInventory, closeSources func(), note func(web.LocalInventory), logf func(string, ...any), now func() time.Time) (stop func()) {
+	ctx, cancel := context.WithCancel(ctx)
 	done := make(chan struct{})
 	go func() {
 		defer close(done)
-		ctx, cancel := context.WithTimeout(ctx, 5*time.Minute)
-		defer cancel()
+		if closeSources != nil {
+			defer closeSources()
+		}
+		ctx, cancelTimeout := context.WithTimeout(ctx, 5*time.Minute)
+		defer cancelTimeout()
 		inv := in.collect(ctx)
 		if errors.Is(ctx.Err(), context.Canceled) {
 			return // Brine is stopping
@@ -254,7 +260,10 @@ func startLocalInventory(ctx context.Context, in localInventory, note func(web.L
 		}
 		note(inv)
 	}()
-	return func() { <-done }
+	return func() {
+		cancel()
+		<-done
+	}
 }
 
 // confinedCheck evaluates a stack's recipe the way an agent does, with its own

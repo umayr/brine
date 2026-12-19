@@ -29,8 +29,8 @@ type LocalInventoryFinding struct {
 
 // NoteLocalInventory keeps what the inventory found at startup.
 func (h *Handler) NoteLocalInventory(inv LocalInventory) {
-	h.gitAutoMu.Lock()
-	defer h.gitAutoMu.Unlock()
+	h.localInventoryMu.Lock()
+	defer h.localInventoryMu.Unlock()
 	h.localInventory = &inv
 }
 
@@ -40,8 +40,8 @@ func (h *Handler) localInventoryView() *LocalInventory {
 	if !h.localDeployOn() {
 		return nil
 	}
-	h.gitAutoMu.Lock()
-	defer h.gitAutoMu.Unlock()
+	h.localInventoryMu.Lock()
+	defer h.localInventoryMu.Unlock()
 	if h.localInventory == nil || (len(h.localInventory.Findings) == 0 && len(h.localInventory.Unchecked) == 0) {
 		return nil
 	}

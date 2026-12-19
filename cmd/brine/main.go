@@ -351,9 +351,9 @@ func run() error {
 		// What the agent refuses or handles differently is logged and shown,
 		// never silent. It is found again at every start, after the stores it
 		// reads are open, and finishes before they close.
+		// Leaving run for any reason, an error included, stops the look first.
 		in, closeInventory := openLocalInventory(cfg.DataDir, st, docker.ListContainers, filepath.Join(cfg.DataDir, "local-agent", "pkl-cache"))
-		defer closeInventory()
-		defer startLocalInventory(ctx, in, srv.NoteLocalInventory, log.Printf, time.Now)()
+		defer startLocalInventory(ctx, in, closeInventory, srv.NoteLocalInventory, log.Printf, time.Now)()
 	}
 	if cfg.AgentsEnabled {
 		paired, err := openHosts(cfg)
