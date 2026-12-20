@@ -29,6 +29,19 @@ func (s *Service) DriftPlan(ctx context.Context, rec *Record, variables map[stri
 	if rec == nil || rec.ActionName() != ActionUp || rec.SnapshotID == "" {
 		return nil, &NotCheckedError{"The last deploy has no files to plan from."}
 	}
+	// A check never waits for, holds up or runs beside a request of Brine's on
+	// the stack: while one is being planned or applied, or one has no final
+	// answer, there is nothing settled to compare, and the next check asks
+	// again. Dill's Plan takes no lock of its own, so a deploy that starts
+	// during a check is not declined because of it.
+	if s.busy(rec.Stack) {
+		return nil, &NotCheckedError{"A request on this stack is being planned or applied; it is checked again afterwards."}
+	}
+	if blocking, err := s.Store.Unresolved(rec.Stack); err != nil {
+		return nil, err
+	} else if blocking != nil {
+		return nil, &NotCheckedError{"Request " + blocking.RequestID + " on this stack has no final answer yet."}
+	}
 	req := &agentapi.DeployRequest{}
 	if err := protojson.Unmarshal(rec.Request, req); err != nil || req.GetRecipe() == nil || req.GetRecipe().GetSnapshotId() != rec.SnapshotID {
 		return nil, &NotCheckedError{"The request of the last deploy cannot be read."}

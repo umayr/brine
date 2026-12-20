@@ -185,6 +185,24 @@ func New(dir Directory, st *Store, secrets *secretfiles.Manager) *Service {
 	return &Service{Dir: dir, Store: st, Secrets: secrets, locks: map[string]chan struct{}{}, runs: map[string]*Run{}}
 }
 
+// busy reports whether the stack's lock is held, without waiting for it or
+// keeping it.
+func (s *Service) busy(stack string) bool {
+	s.mu.Lock()
+	l := s.locks[stack]
+	s.mu.Unlock()
+	if l == nil {
+		return false
+	}
+	select {
+	case l <- struct{}{}:
+		<-l
+		return false
+	default:
+		return true
+	}
+}
+
 func (s *Service) lock(stack string) func() {
 	unlock, _ := s.lockCtx(context.Background(), stack)
 	return unlock

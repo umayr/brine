@@ -3,7 +3,9 @@ package hostdeploy
 import (
 	"context"
 	"errors"
+	"strings"
 	"testing"
+	"time"
 
 	"github.com/umayr/brine/internal/agentapi"
 )
@@ -54,5 +56,46 @@ func TestDriftedLeavesOutWhatChangesNothing(t *testing.T) {
 	}
 	if got := Drifted(plan); len(got) != 3 || got[0].GetVerb() != "create" {
 		t.Fatalf("drifted: %v", got)
+	}
+}
+
+// A check never waits for or runs beside a request on the stack: while Brine
+// holds the stack's lock, or a request has no final answer, nothing is asked.
+func TestDriftPlanStandsAsideForADeploy(t *testing.T) {
+	f := newFake()
+	s, in := setup(t, f)
+	rec, err := s.Plan(context.Background(), in)
+	if err != nil {
+		t.Fatal(err)
+	}
+	f.planReqs = nil
+	var unchecked *NotCheckedError
+
+	unlock := s.lock("web")
+	done := make(chan error, 1)
+	go func() { _, err := s.DriftPlan(context.Background(), rec, in.Variables); done <- err }()
+	select {
+	case err := <-done:
+		if !errors.As(err, &unchecked) {
+			t.Errorf("while locked: %v", err)
+		}
+	case <-time.After(2 * time.Second):
+		t.Fatal("the check waited for the stack's lock")
+	}
+	unlock()
+	if !s.busy("other") && s.busy("web") {
+		t.Fatal("the check kept the lock")
+	}
+
+	running := *rec
+	running.RequestID, running.State = strings.Repeat("b", 32), StateSending
+	if err := s.Store.Save(&running); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.DriftPlan(context.Background(), rec, in.Variables); !errors.As(err, &unchecked) || !strings.Contains(err.Error(), "no final answer") {
+		t.Errorf("while a request is running: %v", err)
+	}
+	if len(f.planReqs) != 0 {
+		t.Fatalf("planned %d times", len(f.planReqs))
 	}
 }

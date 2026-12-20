@@ -131,3 +131,19 @@ func TestDriftIsTheOwnersOnly(t *testing.T) {
 		t.Fatalf("planned %d times", len(r.host.planReqs))
 	}
 }
+
+// A newer deploy whose outcome is unknown leaves nothing settled to compare
+// with, so the host is not asked, even though an older deploy succeeded.
+func TestDriftNeverRunsAfterAnUnknownOutcome(t *testing.T) {
+	r := deployedRig(t)
+	r.host.outcome = "unknown"
+	id := requestID(t, r.post("/web/stacks/web/host/plan", nil).Body.String())
+	if w := r.post("/web/stacks/web/host/apply", url.Values{"request": {id}}); w.Code != 200 {
+		t.Fatalf("deploy: %d %s", w.Code, w.Body.String())
+	}
+	r.host.planReqs = nil
+	body := r.drift(t, "?fresh=1")
+	if !strings.Contains(body, `data-drift=""`) || len(r.host.planReqs) != 0 {
+		t.Fatalf("after an unknown outcome: %d plans, %s", len(r.host.planReqs), body)
+	}
+}
