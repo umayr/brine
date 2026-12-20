@@ -40,6 +40,8 @@ func (s *Service) hostRequest(d *Deploying, in *agentapi.DeployRequest) (host.Re
 		Action: action, Stack: in.GetStack(), Services: in.GetServices(), NoDeps: in.GetNoDeps(),
 		JobName: in.GetJobName(), RetryJob: in.GetRetryJob(), Prune: in.GetPrune(), ForceRecreate: in.GetForceRecreate(),
 		Pull: pull, AllowPrivileged: in.GetAllowPrivileged(), ForceImageRemoval: in.GetForceImageRemoval(),
+		// Dill refuses it on every action but stop, down and teardown.
+		AllowBrokerRemoval: in.GetAllowBrokerRemoval(),
 	}
 	if in.GetTimeout() != nil {
 		request.Timeout = in.GetTimeout().AsDuration()

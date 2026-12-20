@@ -448,6 +448,39 @@ and run in the background, with the outcome in Activity.
   schedules keep firing and go where this machine's stacks deploy. A stack with
   the broker's or secret-enabled labels is still refused.
 
+## Removing a stack that uses the secret broker's labels
+
+Dill refuses to stop, take down or tear down a stack whose containers carry
+`dill.secret-enabled` or a `dill.broker*` label. When the host (or this machine's
+agent) lists such containers for a stack, its page offers **Review stop**,
+**Review down** and **Review teardown**. Each is an ordinary review with one
+addition: it asks Dill to go ahead despite the labels, and the review says so.
+
+- It needs the owner's browser session and the CSRF token, as every host action
+  does, and the stack's exact name typed before anything is sent, for a stop and
+  a down as well as a teardown. The API, webhooks, schedules and Git auto-deploy
+  never set it: a trigger that asks for it is refused, and nothing is saved.
+- It is offered only when a container of the stack carries one of those labels.
+  Brine asks the host again when planning and refuses the request otherwise.
+- It applies to the whole stack and to stop, down and teardown only. Dill refuses
+  it on any other action, and Brine never sends it with a request for some
+  services. The acknowledgement is part of the reviewed request, so the plan's
+  digest binds it, and a request that changed after the review is not sent.
+- It lets nothing else through. Start and restart stay refused while labelled
+  containers remain. After a down or teardown, a deploy makes them without the
+  labels (on this machine, not while Brine's strict-secret record remains). On
+  this machine the legacy secret gate still runs for a teardown, and the
+  acknowledgement overrides only its two causes the removal can safely ignore:
+  the labels, and the strict-secret record, which only grows and which a removal
+  does not read secret files for. A record that cannot be read, containers that
+  cannot be listed, a recipe Brine cannot match to one stack, or a container
+  that is not labelled as one of the stack's services still refuse.
+- Brine does not clean up the broker's registrations or any secret store. They
+  stay as they are. Dill also refuses a down whose project has down hooks.
+- A stack that Brine still records as registered with the retired broker is not
+  offered it: migrate or remove it from its Variables tab. The retired
+  strict-secret record is not cleared either.
+
 ## Git auto-deploy
 
 A Git stack with **Auto-deploy** on, in **Details → Git source**, is pulled on
@@ -637,17 +670,10 @@ stack, a reason and the fix:
 - **refused, labelled containers:** a container of the stack carries
   `dill.secret-enabled` or a `dill.broker*` label, so the agent refuses to
   plan, deploy, stop, take down or tear down the stack. The line names the
-  container and the label, never a value. Fix: take it down with the `dill`
-  program bundled in Brine's image, which the line spells out with the stack's
-  file, name and engine, and Brine's `--engine-socket` when it was started with
-  one, such as
-  `docker exec BRINE_CONTAINER dill -f /data/stacks/web/compose.pkl -p web --engine docker --engine-socket unix:///var/run/docker.sock down -y`
-  (`podman exec` with Podman; `BRINE_CONTAINER` is the name of Brine's
-  container). On Docker that `dill` keeps the stack's network and reports it,
-  so it exits 1 though the down worked; that is expected. Then plan and deploy
-  it again so its containers are made without the label. That `dill` refuses the down too while the stack's recipe still
-  declares secrets; such a stack waits for a later release, which will offer
-  the removal on the stack page after a review that asks for the stack's name.
+  container and the label, never a value. Fix: take it down from the stack
+  page, as described under
+  [Removing a stack that uses the secret broker's labels](#removing-a-stack-that-uses-the-secret-brokers-labels),
+  then plan and deploy it again so its containers are made without the label.
 - **differs, recipe reads outside its folder:** the agent evaluates a recipe
   inside its own folder only, so a recipe that imports a file beside or above it
   fails to validate, plan and deploy there although the dill program allows it.
