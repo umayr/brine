@@ -116,25 +116,31 @@ for (const theme of ['light', 'dark']) {
   });
 }
 
-test('when Brine cannot be reached after an apply is sent, the page says the deploy may still be finishing, never success', async ({ page }) => {
-  await page.route('**/web/stacks/observability/host/apply', route => route.fulfill({
-    status: 200, headers: { 'Content-Type': 'text/plain', 'X-Brine-Host-Apply': 'sent' }, body: 'applying…\n',
-  }));
-  // Brine has stopped: the record cannot be read.
-  await page.route('**/web/stacks/observability/host/status**', route => route.abort());
-  // A review with the hooks of partials/host-review.html.
-  await page.route('**/web/stacks/observability/host/plan', route => route.fulfill({
-    status: 200, contentType: 'text/html', body: `<section class="stack-plan ui-panel stack-host-review" data-host-review data-stack="observability" data-request="r-1">
-      <form class="stack-host-apply" data-host-apply onsubmit="return hostApply(event, this)"><button type="submit" data-host-apply-button>Apply to this machine</button></form>
-      <p data-host-refusal role="status" hidden></p><pre data-host-log hidden></pre><div data-host-final></div></section>`,
-  }));
-  await page.goto(new URL('/stacks/observability', base).href);
-  await page.locator('#host-plan-button').click();
-  const review = page.locator('[data-host-review]');
-  await expect(review.locator('[data-host-apply-button]')).toBeVisible();
-  await review.locator('[data-host-apply-button]').click();
-  const lost = review.locator('[data-host-lost]');
-  await expect(lost).toHaveText('Lost connection to Brine; the deploy may still be finishing. Reload to see its result.');
-  await expect(lost.getByRole('link', { name: 'Reload to see its result' })).toHaveAttribute('href', '/stacks/observability?tab=history');
-  await expect(review).not.toContainText('Succeeded');
-});
+for (const [name, answer, want, link] of [
+  ['Brine cannot be reached', route => route.abort(), 'Lost connection to Brine; the deploy may still be finishing. Reload to see its result.', ['Reload to see its result', '/stacks/observability?tab=history']],
+  ['Brine answers 503', route => route.fulfill({ status: 503, body: 'stopping' }), 'Lost connection to Brine; the deploy may still be finishing. Reload to see its result.', ['Reload to see its result', '/stacks/observability?tab=history']],
+  ['the session has expired', route => route.fulfill({ status: 401, body: 'Unauthorized' }), "Your session may have expired. Sign in again to see the deploy's result.", ['Sign in again', '/login?next=%2Fstacks%2Fobservability%3Ftab%3Dhistory']],
+  ['Brine answers another 4xx', route => route.fulfill({ status: 404, contentType: 'text/plain', body: 'Request not found\n' }), 'Request not found', null],
+]) {
+  test(`when ${name} after an apply is sent, the page says so and never shows success`, async ({ page }) => {
+    await page.route('**/web/stacks/observability/host/apply', route => route.fulfill({
+      status: 200, headers: { 'Content-Type': 'text/plain', 'X-Brine-Host-Apply': 'sent' }, body: 'applying…\n',
+    }));
+    await page.route('**/web/stacks/observability/host/status**', answer);
+    // A review with the hooks of partials/host-review.html.
+    await page.route('**/web/stacks/observability/host/plan', route => route.fulfill({
+      status: 200, contentType: 'text/html', body: `<section class="stack-plan ui-panel stack-host-review" data-host-review data-stack="observability" data-request="r-1">
+        <form class="stack-host-apply" data-host-apply onsubmit="return hostApply(event, this)"><button type="submit" data-host-apply-button>Apply to this machine</button></form>
+        <p data-host-refusal role="status" hidden></p><pre data-host-log hidden></pre><div data-host-final></div></section>`,
+    }));
+    await page.goto(new URL('/stacks/observability', base).href);
+    await page.locator('#host-plan-button').click();
+    const review = page.locator('[data-host-review]');
+    await review.locator('[data-host-apply-button]').click();
+    const note = review.locator('[data-host-lost]');
+    await expect(note).toHaveText(want);
+    if (link) await expect(note.getByRole('link', { name: link[0] })).toHaveAttribute('href', link[1]);
+    else await expect(note.getByRole('link')).toHaveCount(0);
+    await expect(review).not.toContainText('Succeeded');
+  });
+}
