@@ -93,9 +93,13 @@ test('keyboard: rows, chord and palette', async ({ browser }) => {
   const first = await page.locator('tr[data-host][aria-selected="true"]').getAttribute('data-href');
   await page.keyboard.press('Enter');
   await expect(page).toHaveURL(new URL(first, base).href);
+  await page.waitForLoadState('load');
   await page.keyboard.press('g');
   await page.keyboard.press('t');
   await expect(page).toHaveURL(/\/targets$/);
+  // The URL changes when the navigation commits, before the new page's script
+  // listens for keys; a chord typed earlier is lost.
+  await page.waitForLoadState('load');
   await page.keyboard.press('g');
   await page.keyboard.press('h');
   await expect(page).toHaveURL(/\/hosts$/);

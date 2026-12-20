@@ -5,6 +5,7 @@ import (
 	"net"
 	"net/http"
 	"path"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -92,9 +93,7 @@ func Middleware(store *Store, routes chi.Routes) func(http.Handler) http.Handler
 				}
 				e := entryFor(r, sink, target, status, started)
 				e.Op = op
-				if e.Object == "" {
-					e.Object = note.get()
-				}
+				note.fill(&e)
 				store.Record(e)
 			}()
 			next.ServeHTTP(ww, r.WithContext(ctx))
@@ -106,14 +105,63 @@ func Middleware(store *Store, routes chi.Routes) func(http.Handler) http.Handler
 type objectNoteKey struct{}
 
 type objectNote struct {
-	mu     sync.Mutex
-	object string
+	mu                    sync.Mutex
+	object                string
+	host, stack, revision string
+	options               []string
 }
 
-func (n *objectNote) get() string {
+// fill completes e with what the handler noted. What the route itself names
+// comes first; a note only fills what it left empty.
+func (n *objectNote) fill(e *Entry) {
 	n.mu.Lock()
 	defer n.mu.Unlock()
-	return n.object
+	if e.Object == "" {
+		e.Object = n.object
+	}
+	if e.Host == "" {
+		e.Host = n.host
+	}
+	if e.Stack == "" {
+		e.Stack = n.stack
+	}
+	if e.Revision == "" {
+		e.Revision = n.revision
+	}
+	for _, o := range n.options {
+		if !slices.Contains(e.Options, o) {
+			e.Options = append(slices.Clip(e.Options), o)
+		}
+	}
+}
+
+// NoteOption records a consequential option the request asked for in its body,
+// such as "emergency" or "force", where the route and query cannot show it. Pass
+// a fixed word, never a value a person typed. Outside an audited request it does
+// nothing.
+func NoteOption(ctx context.Context, option string) {
+	n, ok := ctx.Value(objectNoteKey{}).(*objectNote)
+	if !ok {
+		return
+	}
+	n.mu.Lock()
+	defer n.mu.Unlock()
+	if len(n.options) < 4 && !slices.Contains(n.options, option) {
+		n.options = append(n.options, noteText(option))
+	}
+}
+
+func noteText(v string) string {
+	v = strings.Map(func(r rune) rune {
+		if r < ' ' || r == 0x7f {
+			return -1
+		}
+		return r
+	}, v)
+	if r := []rune(v); len(r) > 128 {
+		v = string(r[:128])
+	}
+	return v
 }
 
 // NoteObject names the object of the request being audited when no route
@@ -125,23 +173,39 @@ func NoteObject(ctx context.Context, object string) {
 	if !ok {
 		return
 	}
-	object = strings.Map(func(r rune) rune {
-		if r < ' ' || r == 0x7f {
-			return -1
-		}
-		return r
-	}, object)
-	if r := []rune(object); len(r) > 128 {
-		object = string(r[:128])
+	n.mu.Lock()
+	n.object = noteText(object)
+	n.mu.Unlock()
+}
+
+// NoteTarget names the host, stack and source revision of the request being
+// audited, when its route does not: a stack's host, or the revision a deploy
+// sends. An empty argument leaves that field as it was. Only pass identifiers:
+// never a secret. Outside an audited request it does nothing.
+func NoteTarget(ctx context.Context, host, stack, revision string) {
+	n, ok := ctx.Value(objectNoteKey{}).(*objectNote)
+	if !ok {
+		return
 	}
 	n.mu.Lock()
-	n.object = object
-	n.mu.Unlock()
+	defer n.mu.Unlock()
+	if host != "" {
+		n.host = noteText(host)
+	}
+	if stack != "" {
+		n.stack = noteText(stack)
+	}
+	if revision != "" {
+		n.revision = noteText(revision)
+	}
 }
 
 type resolved struct {
 	rule   Rule
 	object string
+	// host and stack are what the route names; options are the flags it asked for.
+	host, stack string
+	options     []string
 	// signed is a webhook delivery: authenticated by signature, not by an account.
 	signed bool
 }
@@ -199,22 +263,46 @@ func resolve(routes chi.Routes, r *http.Request, cp string) resolved {
 	if !ok {
 		return resolved{rule: Rule{Action: Unmapped}}
 	}
+	key := r.Method + " " + pattern
+	out := resolved{rule: rule, stack: rctx.URLParam("name")}
 	var parts []string
-	// Only the host's ID is read from the query; nothing else in it is recorded.
-	if host := r.URL.Query()["host"]; hostQuery[r.Method+" "+pattern] && len(host) == 1 && host[0] != "" {
-		parts = append(parts, host[0])
+	// Only the host's ID and the named flags are read from the query, never
+	// anything else in it.
+	query := r.URL.Query()
+	if hostQuery[key] {
+		if host := query["host"]; len(host) == 1 && host[0] != "" {
+			parts = append(parts, host[0])
+			out.host = host[0]
+		} else if len(host) == 0 {
+			out.host = LocalHost
+		}
 	}
-	for _, key := range rule.Object {
-		if v := rctx.URLParam(key); v != "" {
+	for _, flag := range optionQuery[key] {
+		// As the handler reads it: only "true" asks for the option.
+		if query.Get(flag) == "true" {
+			out.options = append(out.options, flag)
+		}
+	}
+	switch {
+	case rctx.URLParam("host") != "":
+		out.host = rctx.URLParam("host")
+	case strings.HasPrefix(pattern, "/hosts/{id}"):
+		out.host = rctx.URLParam("id")
+	case localRoutes[key]:
+		out.host = LocalHost
+	}
+	for _, name := range rule.Object {
+		if v := rctx.URLParam(name); v != "" {
 			parts = append(parts, v)
 		}
 	}
-	return resolved{rule: rule, object: strings.Join(parts, "/")}
+	out.object = strings.Join(parts, "/")
+	return out
 }
 
 func entryFor(r *http.Request, sink *auth.IdentitySink, t resolved, status int, at time.Time) Entry {
 	method, user := sink.Get()
-	e := Entry{Time: at, Actor: Anonymous, Untrusted: method == "", Action: t.rule.Action, Object: t.object, Status: status, RequestID: requestID(r)}
+	e := Entry{Time: at, Actor: Anonymous, Untrusted: method == "", Action: t.rule.Action, Object: t.object, Host: t.host, Stack: t.stack, Options: t.options, Status: status, RequestID: requestID(r)}
 	if status != 0 {
 		e.Result = resultOf(status)
 		// A redirect to the sign-in page answers an unauthenticated request; it is a refusal.

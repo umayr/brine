@@ -1,6 +1,7 @@
 package web
 
 import (
+	"cmp"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -241,6 +242,15 @@ func hasFeature(d *agentapi.DescribeResponse, f agentapi.Feature) bool {
 	return d != nil && slices.Contains(d.GetFeatures(), f)
 }
 
+// hostDownText says why a host that is not usable cannot be reached: a refusal
+// with its reason, or that it is disconnected.
+func hostDownText(host hosts.Host) string {
+	if host.Refused != "" {
+		return host.Name + " was refused: " + host.Refused
+	}
+	return host.Name + " is disconnected."
+}
+
 func buildHostView(host hosts.Host) hostView {
 	v := hostView{ID: host.ID, Name: host.Name, Href: hostsPath + "/" + host.ID, Connected: host.Connected, Local: host.ID == hostdeploy.LocalHost}
 	d := host.Description
@@ -296,7 +306,7 @@ func buildHostView(host hosts.Host) hostView {
 
 	switch {
 	case host.Refused != "":
-		v.Tone, v.Label, v.Note, v.Reason = "err", hostRefused, "On the engine Brine itself uses", host.Refused
+		v.Tone, v.Label, v.Note, v.Reason = "err", hostRefused, cmp.Or(host.RefusedNote, "On the engine Brine itself uses"), host.Refused
 		v.Metrics, v.MetricsNote = "none", "Refused"
 	case !host.Connected:
 		v.Tone, v.Label = "unknown", hostDisconnected

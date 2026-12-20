@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"net/http"
+	"strings"
 
 	"context"
 	"github.com/umayr/brine/internal/auth"
@@ -139,6 +140,9 @@ func (h *stackHandler) hostRun(w http.ResponseWriter, r *http.Request, stack *st
 }
 
 func hostRefusalStatus(reason string) int {
+	if strings.HasPrefix(reason, "host_refused") {
+		return http.StatusServiceUnavailable
+	}
 	switch reason {
 	case "admission_denied":
 		return http.StatusNotFound

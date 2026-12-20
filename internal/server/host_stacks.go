@@ -8,6 +8,7 @@ import (
 
 	"github.com/umayr/brine/internal/api"
 	"github.com/umayr/brine/internal/hostdeploy"
+	"github.com/umayr/brine/internal/hosts"
 	"github.com/umayr/brine/internal/web"
 )
 
@@ -29,6 +30,10 @@ var _ api.HostStacks = hostStacks{}
 func apiRefusalReason(w *web.Handler, err error) string {
 	if errors.Is(err, hostdeploy.ErrLegacySecret) {
 		return "secret_history"
+	}
+	var refusedHost *hosts.RefusedError
+	if errors.As(err, &refusedHost) {
+		return "host_refused: " + refusedHost.Reason
 	}
 	return hostRefusalReason(w, err)
 }

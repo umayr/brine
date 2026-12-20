@@ -420,6 +420,7 @@ func (h *Handler) hostMessage(err error) hostNoticeData {
 	var refused *hostdeploy.Refused
 	var blocked *hostdeploy.BlockedError
 	var secret *secretfiles.Error
+	var refusedHost *hosts.RefusedError
 	var source *hostdeploy.SourceError
 	switch {
 	case errors.As(err, &blocked):
@@ -463,6 +464,9 @@ func (h *Handler) hostMessage(err error) hostNoticeData {
 		// asked: this is not a failed call.
 		n.Title, n.Tone = "The source cannot be read", "err"
 		n.Text = safeError(source) + ". Nothing was sent."
+	case errors.As(err, &refusedHost):
+		n.Title, n.Tone = "Host refused", "err"
+		n.Text = refusedHost.Reason + " Nothing was sent."
 	case errors.Is(err, hosts.ErrNotConnected):
 		n.Title, n.Tone = "Host unavailable", "unknown"
 		n.Text = "The host is not connected right now. Nothing is known about it from here."

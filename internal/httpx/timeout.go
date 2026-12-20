@@ -18,12 +18,25 @@ type Timeouts struct {
 	Lifecycle time.Duration
 }
 
-// Timeout returns chi's timeout middleware, or a pass-through when d <= 0.
+// Timeout gives the request a deadline of d, or passes it through when d <= 0.
+// A handler that has not answered by the deadline gets 504. Unlike chi's own
+// Timeout, a handler that already answered keeps its answer, so the server does
+// not log a superfluous WriteHeader.
 func Timeout(d time.Duration) func(http.Handler) http.Handler {
 	if d <= 0 {
 		return func(next http.Handler) http.Handler { return next }
 	}
-	return middleware.Timeout(d)
+	return func(next http.Handler) http.Handler {
+		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			ctx, cancel := context.WithTimeout(r.Context(), d)
+			defer cancel()
+			ww := middleware.NewWrapResponseWriter(w, r.ProtoMajor)
+			next.ServeHTTP(ww, r.WithContext(ctx))
+			if ctx.Err() == context.DeadlineExceeded && ww.Status() == 0 && ww.BytesWritten() == 0 {
+				ww.WriteHeader(http.StatusGatewayTimeout)
+			}
+		})
+	}
 }
 
 // Detached returns a context that survives client disconnects but still has a

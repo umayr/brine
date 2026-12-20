@@ -26,6 +26,7 @@ const (
 	groupRows         = "rows"
 	groupLoading      = "loading"
 	groupDisconnected = "disconnected"
+	groupRefused      = "refused"
 	groupUnavailable  = "unavailable" // the engine is not answering, or has no identity
 	groupTimeout      = "timeout"
 	groupStale        = "stale" // a later read failed after rows were shown
@@ -269,6 +270,10 @@ func (e *hostEngines) groupOf(ctx context.Context, host hosts.Host, kind string)
 	access := accessOf(host)
 	g.ReadOnly = access.ReadOnly
 	why := changeRefusal(host)
+	if host.Refused != "" {
+		g.State, g.Message = groupRefused, host.Refused
+		return g
+	}
 	if !host.Connected {
 		g.State = groupDisconnected
 		if !g.HasSeen {
