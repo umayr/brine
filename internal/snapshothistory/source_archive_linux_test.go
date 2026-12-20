@@ -20,7 +20,7 @@ import (
 
 func sourceArchiveFixture(t testing.TB) Options {
 	t.Helper()
-	o, _ := fixture(t, 1<<20, 10)
+	o := fixture(t, 1<<20, 10)
 	return initSourceArchiveForTest(t, o)
 }
 
