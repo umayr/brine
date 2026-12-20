@@ -90,7 +90,9 @@ func (e legacyRefusal) Unwrap() error       { return dill.ErrSecretUnavailable }
 func (e legacyRefusal) LegacyCause() string { return e.cause }
 
 // AcknowledgesBrokerRemoval says a reviewed removal may go ahead past this
-// refusal.
+// refusal. Only legacyRefusal implements it, and the gate sets it only when
+// every other check passed: hostdeploy lets an acknowledged removal past any
+// gate error that says so, so no other type may.
 func (e legacyRefusal) AcknowledgesBrokerRemoval() bool { return e.acknowledgeable }
 
 // The gate's causes.
@@ -111,13 +113,17 @@ func legacySecretGate(st store.StackStore, eng engine.Engine, state *secretbindi
 		if err != nil {
 			return legacyRefusal{cause: causeUnmatched}
 		}
+		// The causes a reviewed removal may override are only the answer when
+		// nothing else is wrong, so they are remembered while every container is
+		// still listed and inspected: a cause that cannot be overridden wins.
+		var overridable error
 		if state != nil {
 			enabled, err := state.SecretEnabled(secretbindings.DeploymentID(name))
 			if err != nil {
 				return legacyRefusal{cause: causeRecordRead}
 			}
 			if enabled {
-				return legacyRefusal{cause: causeRecord, acknowledgeable: true}
+				overridable = legacyRefusal{cause: causeRecord, acknowledgeable: true}
 			}
 		}
 		containers, err := eng.ListContainers(ctx)
@@ -136,12 +142,15 @@ func legacySecretGate(st store.StackStore, eng engine.Engine, state *secretbindi
 				return legacyRefusal{cause: causeContainers}
 			}
 			if _, ok := c.Labels["dill.secret-enabled"]; ok {
-				return legacyRefusal{cause: fmt.Sprintf(causeLabelFmt, containerName(entry)), acknowledgeable: true}
+				if overridable == nil {
+					overridable = legacyRefusal{cause: fmt.Sprintf(causeLabelFmt, containerName(entry)), acknowledgeable: true}
+				}
+				continue
 			}
 			if c.Labels["dill.managed"] != "true" || c.Labels["dill.stack"] != name || c.Labels["dill.service"] == "" {
 				return legacyRefusal{cause: fmt.Sprintf(causeUnmanagedFmt, containerName(entry))}
 			}
 		}
-		return nil
+		return overridable
 	}
 }

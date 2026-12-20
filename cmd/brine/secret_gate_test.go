@@ -249,6 +249,44 @@ func TestLegacySecretGateSaysWhichCauseApplies(t *testing.T) {
 			t.Errorf("%s: acknowledgeable = %v", name, a != nil && a.AcknowledgesBrokerRemoval())
 		}
 	}
+	// An overridable cause never hides one that is not: the gate looks at every
+	// container before it answers.
+	mixed := func(e gateEngine) error {
+		return legacySecretGate(st, e, state)(context.Background(), mustStack(t, st, "mixed").PklPath)
+	}
+	labelled := engine.ContainerInfo{ID: "m1", Name: "/mixed_web", Stack: "mixed", Labels: map[string]string{"dill.stack": "mixed", "dill.service": "web", "dill.managed": "true", "dill.secret-enabled": "1"}}
+	stray := engine.ContainerInfo{ID: "m2", Name: "/mixed_old", Stack: "mixed", Labels: map[string]string{"dill.stack": "mixed"}}
+	if _, err := st.Create("mixed", "x"); err != nil {
+		t.Fatal(err)
+	}
+	for name, probe := range map[string]struct {
+		record bool
+		eng    gateEngine
+		cause  string
+	}{
+		"labelled then unmanaged": {false, gateEngine{containers: []engine.ContainerInfo{labelled, stray}}, "its container mixed_old is not labelled"},
+		"unmanaged then labelled": {false, gateEngine{containers: []engine.ContainerInfo{stray, labelled}}, "its container mixed_old is not labelled"},
+		"record, then unmanaged":  {true, gateEngine{containers: []engine.ContainerInfo{stray}}, "its container mixed_old is not labelled"},
+		"record, unlistable":      {true, gateEngine{listErr: errors.New("no engine")}, "its containers cannot be listed"},
+	} {
+		if probe.record {
+			if err := state.MarkSecretEnabled(secretbindings.DeploymentID("mixed")); err != nil {
+				t.Fatal(err)
+			}
+		}
+		got := mixed(probe.eng)
+		var a interface{ AcknowledgesBrokerRemoval() bool }
+		var c interface{ LegacyCause() string }
+		if !errors.As(got, &a) || !errors.As(got, &c) || a.AcknowledgesBrokerRemoval() || !strings.Contains(c.LegacyCause(), probe.cause) {
+			t.Errorf("%s: %v", name, got)
+		}
+	}
+	// With the record marked, labelled containers alone are still overridable.
+	got := mixed(gateEngine{containers: []engine.ContainerInfo{labelled}})
+	var a interface{ AcknowledgesBrokerRemoval() bool }
+	if !errors.As(got, &a) || !a.AcknowledgesBrokerRemoval() {
+		t.Errorf("record and labels only: %v", got)
+	}
 	// What cannot be read or listed is never overridable.
 	for name, refusal := range map[string]error{
 		"unlistable": legacySecretGate(st, gateEngine{listErr: errors.New("no engine")}, state)(context.Background(), mustStack(t, st, "stray").PklPath),
