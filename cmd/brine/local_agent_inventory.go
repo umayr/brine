@@ -270,7 +270,11 @@ func (in localInventory) dataInOwnFolder(ctx context.Context, s *store.Stack, co
 			}
 			seen[rel] = true
 			dest := filepath.Join(home, rel)
-			fix := fmt.Sprintf(fixDataFmt, "mkdir -p "+shellQuote(filepath.Dir(dest))+" && "+verb+" "+shellQuote(src)+" "+shellQuote(dest)+" (if "+dest+" already exists, remove it first when it is empty)")
+			command := "mkdir -p " + shellQuote(filepath.Dir(dest)) + " && " + verb + " " + shellQuote(src) + " " + shellQuote(dest)
+			if verb == "cp -a" {
+				command += "; then remove the untracked data from the checkout (preview with git clean -nd " + shellQuote(src) + ")"
+			}
+			fix := fmt.Sprintf(fixDataFmt, command+" (if "+dest+" already exists, remove it first when it is empty)")
 			say(s.Name, "differs", fmt.Sprintf(reasonDataFmt, containerName(c), rel, home), fix)
 		}
 	}
@@ -279,7 +283,7 @@ func (in localInventory) dataInOwnFolder(ctx context.Context, s *store.Stack, co
 // gitTracks reports whether Git tracks a path of a checkout: a read-only look,
 // where Git's exit status 1 says it does not.
 func gitTracks(ctx context.Context, dir, rel string) (bool, error) {
-	cmd := exec.CommandContext(ctx, "git", "-C", dir, "ls-files", "--error-unmatch", "--", rel)
+	cmd := exec.CommandContext(ctx, "git", "--literal-pathspecs", "-C", dir, "ls-files", "--error-unmatch", "--", rel)
 	err := cmd.Run()
 	var failure *exec.ExitError
 	switch {

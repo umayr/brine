@@ -274,7 +274,10 @@ Dill's `host` package:
   the command: `mkdir -p` of the new place, then `mv` for data, or `cp -a` for a
   Git folder, which also holds tracked files. If the destination exists and is
   empty, remove it first. Stop the container first. A workspace file the stack
-  keeps, and a file Git tracks, are the project's own and need no move. A stack
+  keeps, and a file Git tracks, are the project's own and need no move. If Dill
+  refuses because a project file the container rewrote (`acme.json`) differs from
+  the project's copy, copy the container's version into the editor or the
+  repository, or delete it, and plan again. A stack
   with no data in its folder is unaffected. **Backups:** a workspace stack's data
   folder was in Brine's own backups when it lived in the stack's folder; once it
   is moved to `local-agent/stacks` it is not, so back it up as you back up any
