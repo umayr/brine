@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"testing"
+	"time"
 
 	"github.com/umayr/dill/core"
 )
@@ -73,5 +74,31 @@ func TestPlanningChecksOwnership(t *testing.T) {
 func TestPlanEngineRequiresEndpoint(t *testing.T) {
 	if _, err := core.OpenPlanEngine(context.Background(), "docker", ""); err == nil {
 		t.Fatal("expected explicit endpoint requirement")
+	}
+}
+
+// Restart turns a service that would be left as it is into a restart, and
+// leaves one that is created, or that is not there, alone.
+func TestDeployRestartLeavesCreatedServicesAlone(t *testing.T) {
+	cfg := &core.Config{Name: "stack", Engine: "docker", Services: map[string]*core.Service{"web": {Image: "web"}, "db": {Image: "db"}}}
+	var got *core.Plan
+	err := core.Deploy(context.Background(), cfg, core.DeployOptions{
+		Stack: "stack", DryRun: true, Timeout: time.Second,
+		Restart: map[string]string{"web": "bound file changed", "absent": "bound file changed"},
+		Planned: func(p *core.Plan) { got = p },
+		Open:    func(context.Context, *core.Config) (core.DeployEngine, error) { return &deployFake{}, nil },
+	})
+	if err != nil || got == nil {
+		t.Fatal(err, got)
+	}
+	for _, c := range got.Changes {
+		if c.Kind != core.Create {
+			t.Errorf("%s is %v, want create", c.Service, c.Kind)
+		}
+		for _, d := range c.Diffs {
+			if d.Field == "reason" {
+				t.Errorf("%s has a restart reason", c.Service)
+			}
+		}
 	}
 }

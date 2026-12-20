@@ -39,6 +39,9 @@ const redactedValue = "[redacted]"
 //
 // This version plans [Up], [Stop], [Down], [Remove], [Teardown], [Start] and [Restart].
 func (h *Host) Plan(ctx context.Context, request Request) (Plan, error) {
+	if err := checkShip(request); err != nil {
+		return Plan{}, err
+	}
 	if removes(request.Action) {
 		prepared, err := h.prepareRemoval(ctx, request)
 		if err != nil {
@@ -80,6 +83,11 @@ type evaluated struct {
 	stack         string
 	values        []string // what must not leave in text
 	declaresFiles bool
+	// root and bindRoot are the project's directory with links resolved and the
+	// recipe's BindRoot; ship is what ShipBinds would do, made under the locks
+	// for an Apply.
+	root, bindRoot string
+	ship           *shipPlan
 }
 
 func (h *Host) prepareUp(ctx context.Context, request Request) (*preparedUp, error) {
@@ -143,7 +151,8 @@ func (h *Host) evaluateRecipe(ctx context.Context, request Request) (*evaluated,
 	if err := config.ValidateSecrets(cfg); err != nil {
 		return nil, &Error{Reason: ReasonInvalidConfig, Detail: config.ErrSecretUnavailable.Error()}
 	}
-	return &evaluated{request: request, cfg: cfg, stack: stack, values: values, declaresFiles: declaresFiles}, nil
+	return &evaluated{request: request, cfg: cfg, stack: stack, values: values, declaresFiles: declaresFiles,
+		root: evaluator.Root, bindRoot: recipe.BindRoot}, nil
 }
 
 // secretFiles resolves the files the recipe mounts. Apply calls it only with
@@ -195,6 +204,9 @@ func (h *Host) dryRun(ctx context.Context, ev *evaluated) (*preparedUp, error) {
 		return nil, err
 	}
 	ctx = config.WithSecretFiles(ctx, files)
+	if ev.ship, err = h.shipping(ev); err != nil {
+		return nil, err
+	}
 
 	var (
 		engine   orchestrator.Engine
@@ -209,6 +221,7 @@ func (h *Host) dryRun(ctx context.Context, ev *evaluated) (*preparedUp, error) {
 		NoDeps:          request.NoDeps,
 		NoPrune:         !request.Prune,
 		ForceRecreate:   request.ForceRecreate,
+		Restart:         ev.ship.restarts(),
 		PullPolicy:      string(request.Pull),
 		AllowPrivileged: request.AllowPrivileged,
 		DryRun:          true,
@@ -216,7 +229,7 @@ func (h *Host) dryRun(ctx context.Context, ev *evaluated) (*preparedUp, error) {
 		Open: h.opener(ev, files, &engine, &engineID),
 		Planned: func(p *core.Plan) {
 			computed = p
-			found, foundErr = observe(ctx, engine, cfg, stack, request, p, values)
+			found, foundErr = observe(ctx, engine, ev, p)
 		},
 	})
 	if err = cmp.Or(err, foundErr); err != nil {
@@ -239,6 +252,7 @@ func (h *Host) dryRun(ctx context.Context, ev *evaluated) (*preparedUp, error) {
 // review is the plan of what was found, with its digest.
 func (h *Host) review(ev *evaluated, files config.SecretFiles, engineID string, computed *plan.Plan, found observed) (Plan, error) {
 	request, cfg, stack := ev.request, ev.cfg, ev.stack
+	found.ship = ev.ship.changes()
 	result := Plan{Stack: stack, Action: Up, Changes: changes(cfg, stack, computed, found), Hooks: []Hook{}}
 	for _, hook := range computed.Hooks {
 		result.Hooks = append(result.Hooks, Hook{Phase: hook.Phase, Job: hook.Job, Services: hook.Services, Manual: hook.Manual})
@@ -264,6 +278,14 @@ func (h *Host) review(ev *evaluated, files config.SecretFiles, engineID string, 
 	return result, nil
 }
 
+// checkShip refuses ShipBinds on an action other than Up.
+func checkShip(r Request) error {
+	if r.Action != Up && r.Recipe != nil && r.Recipe.ShipBinds {
+		return &Error{Reason: ReasonInvalidRequest, Detail: "ShipBinds applies to up only"}
+	}
+	return nil
+}
+
 // checkUp refuses fields that up does not have.
 func checkUp(r Request) error {
 	refuse := func(why string) error { return &Error{Reason: ReasonInvalidRequest, Detail: why} }
@@ -284,6 +306,8 @@ func checkUp(r Request) error {
 		return refuse("unknown pull policy")
 	case r.Timeout < 0:
 		return refuse("negative timeout")
+	case r.Recipe.ShipBinds && r.Recipe.BindRoot == "":
+		return refuse("ShipBinds needs BindRoot")
 	}
 	return nil
 }
@@ -327,15 +351,17 @@ type observed struct {
 	live  []liveState // one for each change of the comparison, in order
 	pulls []Change
 	kept  []Change
+	ship  []Change // files and folders ShipBinds puts into BindRoot
 }
 
-func observe(ctx context.Context, engine orchestrator.Engine, cfg *config.DillConfig, stack string, request Request, p *plan.Plan, values []string) (observed, error) {
+func observe(ctx context.Context, engine orchestrator.Engine, ev *evaluated, p *plan.Plan) (observed, error) {
+	cfg, stack, request, values := ev.cfg, ev.stack, ev.request, ev.values
 	var out observed
 	var err error
 	if out.live, err = containers(ctx, engine, cfg, stack, p); err != nil {
 		return out, err
 	}
-	if err := strandedBinds(cfg, stack, out.live, values); err != nil {
+	if err := strandedBinds(cfg, stack, out.live, values, ev.ship.holdsData); err != nil {
 		return out, err
 	}
 	if out.pulls, err = pulls(ctx, engine, cfg, request, p); err != nil {
@@ -515,6 +541,7 @@ func changes(cfg *config.DillConfig, stack string, p *plan.Plan, found observed)
 	for _, volume := range p.Volumes {
 		declared(Volume, volume.Name, volume.Action)
 	}
+	out = append(out, found.ship...)
 	out = append(out, found.pulls...)
 	for i, change := range p.Changes {
 		item := Change{Resource: Resource{Kind: Container, Name: live[i].Name, Service: change.Service}, Verb: VerbNone}
@@ -611,7 +638,10 @@ func marshal(v any) []byte {
 // an empty directory. That is what happens when relative sources resolved
 // against a folder made for one request and now resolve against another, as
 // with a copy of the project per request.
-func strandedBinds(cfg *config.DillConfig, stack string, live []liveState, values []string) error {
+//
+// A source that ShipBinds is about to fill with the project's files counts as
+// holding them: what it holds is the project's own, not data to be moved.
+func strandedBinds(cfg *config.DillConfig, stack string, live []liveState, values []string, shipped func(string) bool) error {
 	byName := map[string]*orchestrator.LiveConfig{}
 	for _, item := range live {
 		if item.Live != nil {
@@ -636,7 +666,7 @@ func strandedBinds(cfg *config.DillConfig, stack string, live []liveState, value
 				if had.Type != "bind" || had.Target != want.Target || had.Source == want.Source {
 					continue
 				}
-				if holdsData(had.Source) && !holdsData(want.Source) {
+				if holdsData(had.Source) && !holdsData(want.Source) && !shipped(want.Source) {
 					return &Error{Reason: ReasonInvalidConfig, Detail: detail("the bind mount of service "+name+" at "+want.Target+
 						" would move from "+had.Source+" to "+want.Source+", which is missing or empty: move the data first", values)}
 				}

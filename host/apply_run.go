@@ -54,6 +54,9 @@ func (h *Host) apply(ctx context.Context, request ApplyRequest, events func(Even
 	case r.Stack == "" || request.Digest == "":
 		return Result{}, &Error{Reason: ReasonInvalidRequest, Detail: "Stack and Digest are required"}
 	}
+	if err := checkShip(r); err != nil {
+		return Result{}, err
+	}
 	fingerprint := marshal(struct {
 		Request Request
 		Digest  string
@@ -224,6 +227,11 @@ func (a *applyRun) run(ctx context.Context) (Result, error) {
 		return a.finish(ctx, err)
 	}
 	ctx = config.WithSecretFiles(ctx, a.files)
+	// What would be shipped is read again under the locks, and is part of what
+	// the gate compares with the review.
+	if ev.ship, err = h.shipping(ev); err != nil {
+		return a.finish(ctx, err)
+	}
 	ctx, a.stop = context.WithCancel(ctx)
 	defer a.stop()
 	timeout := r.Timeout
@@ -237,6 +245,7 @@ func (a *applyRun) run(ctx context.Context) (Result, error) {
 		NoDeps:          r.NoDeps,
 		NoPrune:         !r.Prune,
 		ForceRecreate:   r.ForceRecreate,
+		Restart:         ev.ship.restarts(),
 		PullPolicy:      string(r.Pull),
 		AllowPrivileged: r.AllowPrivileged,
 		Timeout:         timeout,
@@ -287,7 +296,7 @@ func (a *applyRun) gate(ctx context.Context, p *core.Plan) error {
 	var found observed
 	var reviewed Plan
 	err := a.bounded(ctx, func(ctx context.Context) (err error) {
-		if found, err = observe(ctx, a.engine, a.ev.cfg, a.stack, a.ev.request, p, a.ev.values); err != nil {
+		if found, err = observe(ctx, a.engine, a.ev, p); err != nil {
 			return err
 		}
 		reviewed, err = a.h.review(a.ev, a.files, a.engineID, p, found)
@@ -344,7 +353,8 @@ func (a *applyRun) beforeChange(ctx context.Context) error {
 	if applyHook != nil {
 		applyHook("started")
 	}
-	return nil
+	// The first change: the files the containers bind, before any container.
+	return a.shipBinds(ctx)
 }
 
 // bounded runs reads that nothing retries, as those made before the first

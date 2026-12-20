@@ -50,7 +50,7 @@ func TestStrandedBinds(t *testing.T) {
 			{Type: "bind", Source: test.had, Target: "/data"},
 			{Type: "bind", Source: full, Target: "/elsewhere"},
 		}}}}
-		err := strandedBinds(cfg, "app", live, []string{"planted-value"})
+		err := strandedBinds(cfg, "app", live, []string{"planted-value"}, func(string) bool { return false })
 		var failure *Error
 		if refused := errors.As(err, &failure); refused != test.refused {
 			t.Errorf("%s: %v", name, err)

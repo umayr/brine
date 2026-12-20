@@ -27,6 +27,11 @@ const (
 	ReasonSecretFileExternal     Reason = "secret_file_external" // not written by Dill
 	ReasonSecretFilesUnsupported Reason = "secret_files_unsupported"
 	ReasonStateUnavailable       Reason = "state_unavailable"
+	// ReasonBindConflict is a file Dill would ship into BindRoot that the host
+	// has with other content that Dill did not put there, or a path that is the
+	// wrong kind. Nothing is changed. Detail names the paths, relative to
+	// BindRoot.
+	ReasonBindConflict Reason = "bind_conflict"
 
 	// While running.
 	ReasonEngineUnavailable Reason = "engine_unavailable"

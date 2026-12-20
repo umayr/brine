@@ -9,6 +9,10 @@ const (
 	Volume    ResourceKind = "volume"
 	Image     ResourceKind = "image"
 	JobRun    ResourceKind = "job"
+	// File and Folder are what [Recipe.ShipBinds] puts into BindRoot. Name is the
+	// path relative to BindRoot.
+	File   ResourceKind = "file"
+	Folder ResourceKind = "folder"
 )
 
 // Resource names one thing an operation touches or deliberately leaves.
@@ -31,8 +35,9 @@ const (
 	VerbRestart  Verb = "restart"
 	VerbRemove   Verb = "remove"
 	VerbRun      Verb = "run"
-	VerbKeep     Verb = "keep" // retained on purpose
-	VerbPull     Verb = "pull" // of an image
+	VerbKeep     Verb = "keep"   // retained on purpose
+	VerbPull     Verb = "pull"   // of an image
+	VerbUpdate   Verb = "update" // of a shipped file whose content changes
 )
 
 // Field is one difference between a live resource and the configuration.

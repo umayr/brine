@@ -12,3 +12,35 @@ func (h *Host) HoldSecrets(stack string) (func(), error) { return h.state.LockSe
 func (h *Host) HoldQualified(ctx context.Context, daemonID, stack string) (func(), error) {
 	return h.state.HoldQualified(ctx, daemonID, stack, nil)
 }
+
+// Ship plans what ShipBinds would do for the request and, when apply is set,
+// does it, as the first change of an Apply does. It returns the plan's changes
+// and the services it would restart.
+func (h *Host) Ship(ctx context.Context, request Request, apply bool) ([]Change, map[string]string, error) {
+	return h.ShipBetween(ctx, request, apply, nil)
+}
+
+// ShipBetween is Ship with between called after the plan is made and before
+// anything is written, as a change on the host would land between the apply
+// gate and the write.
+func (h *Host) ShipBetween(ctx context.Context, request Request, apply bool, between func()) ([]Change, map[string]string, error) {
+	ev, err := h.evaluate(ctx, request)
+	if err != nil {
+		return nil, nil, err
+	}
+	if ev.ship, err = h.shipping(ev); err != nil {
+		return nil, nil, err
+	}
+	if between != nil {
+		between()
+	}
+	if apply {
+		if err := h.shipOut(ctx, ev.ship, shipStep{}); err != nil {
+			return ev.ship.changes(), ev.ship.restarts(), err
+		}
+	}
+	return ev.ship.changes(), ev.ship.restarts(), nil
+}
+
+// StateDirForTest is where the host keeps its state.
+func (h *Host) StateDirForTest() string { return h.stateDir }
