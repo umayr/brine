@@ -1,7 +1,7 @@
 # Execution and recovery support matrix
 
 This is an index of current boundaries, not a claim of new runtime qualification.
-The container defaults to Dill **0.28.1** and Pkl **0.31.1**. Remote agents are
+The container defaults to Dill **0.29.0** and Pkl **0.31.1**. Remote agents are
 provisioned and versioned separately; capabilities and target identity still
 need verification. See [current state](CURRENT-STATE.md) for recorded evidence.
 
@@ -9,7 +9,7 @@ need verification. See [current state](CURRENT-STATE.md) for recorded evidence.
 
 | Path | Execution / scope | Admission and recovery |
 |---|---|---|
-| Ordinary local Workspace | Brine's own agent: Dill's `host` package (v0.28.1) in Brine's process, on a local Unix Docker or Podman socket. If it does not start, or the engine address is not a Unix socket, local stacks cannot deploy and Brine says why; nothing falls back to the `dill` program | Every action is planned, reviewed and sent once, as for a paired host, with Dill's plan digest; refusals and unknown outcomes are shown as reported. At start, stacks the agent refuses or handles differently are listed with their fix (docs/hosts.md). |
+| Ordinary local Workspace | Brine's own agent: Dill's `host` package (v0.29.0) in Brine's process, on a local Unix Docker or Podman socket. If it does not start, or the engine address is not a Unix socket, local stacks cannot deploy and Brine says why; nothing falls back to the `dill` program | Every action is planned, reviewed and sent once, as for a paired host, with Dill's plan digest; refusals and unknown outcomes are shown as reported. At start, stacks the agent refuses or handles differently are listed with their fix (docs/hosts.md). |
 | Ordinary local Git | Same local execution; Git source does not imply a remote target | Same admission as Workspace. Pull/push are source operations. Local and host stacks auto-deploy through their agent (docs/hosts.md). |
 | Old HTTPS targets | Not loaded or sent anything; listed on Hosts for re-pairing with the agent | Brine does not start while an HTTPS request has no verified outcome; resolve it with Brine v0.15.0. See [old HTTPS targets](hosts.md#old-https-targets). |
 | Managed secrets | Vault KV v2 and Infisical references written as Dill secret files | Rootful engines only. The secret broker was removed; see [migrating off the broker](broker-migration.md). |

@@ -90,12 +90,33 @@ func TestHostMessageForABindConflict(t *testing.T) {
 func TestHostMessageForABindThatWouldLeaveDataBehind(t *testing.T) {
 	h := &Handler{}
 	detail := "the bind mount of service web at /data would move from /srv/old/data to /srv/new/data, which is missing or empty: move the data first"
-	n := h.hostMessage(&hostdeploy.Refused{Refusal: &agentapi.Refusal{Reason: "invalid_config", Detail: detail}})
-	if n.Title != "Data would be left behind" || !strings.Contains(n.Text, "invalid_config") || n.Detail != detail {
-		t.Errorf("%+v", n)
+	// The code Dill v0.29.0 reports, and what an older agent reports for it.
+	for _, reason := range []string{"data_left_behind", "invalid_config"} {
+		n := h.hostMessage(&hostdeploy.Refused{Refusal: &agentapi.Refusal{Reason: reason, Detail: detail}})
+		if n.Title != "Data would be left behind" || !strings.Contains(n.Text, reason) || n.Detail != detail {
+			t.Errorf("%s: %+v", reason, n)
+		}
+	}
+	// The code decides: its detail need not carry the old wording.
+	if n := h.hostMessage(&hostdeploy.Refused{Refusal: &agentapi.Refusal{Reason: "data_left_behind", Detail: "reworded"}}); n.Title != "Data would be left behind" {
+		t.Errorf("by code: %+v", n)
 	}
 	other := h.hostMessage(&hostdeploy.Refused{Refusal: &agentapi.Refusal{Reason: "invalid_config", Detail: "a port is invalid"}})
 	if other.Title != "The host refused the request" {
 		t.Errorf("another invalid_config kept its heading: %+v", other)
+	}
+}
+
+func TestHostMessageForSecretConfigurationThatIsUnavailable(t *testing.T) {
+	h := &Handler{}
+	const detail = "Secret configuration or source unavailable."
+	n := h.hostMessage(&hostdeploy.Refused{Refusal: &agentapi.Refusal{Reason: "secret_unavailable", Detail: detail}})
+	if n.Title != "The host refused the request" || !strings.Contains(n.Text, "secret") || !strings.Contains(n.Text, "Reason reported: secret_unavailable") || n.Detail != detail {
+		t.Errorf("%+v", n)
+	}
+	// A code this build does not know is a refusal with its reason and detail.
+	n = h.hostMessage(&hostdeploy.Refused{Refusal: &agentapi.Refusal{Reason: "a_code_from_the_future", Detail: "why"}})
+	if n.Title != "The host refused the request" || !strings.Contains(n.Text, "a_code_from_the_future") || n.Detail != "why" {
+		t.Errorf("unknown: %+v", n)
 	}
 }

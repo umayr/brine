@@ -6,7 +6,7 @@ import (
 	"testing"
 )
 
-const goldens = "testdata/dill-0.28.1"
+const goldens = "testdata/dill-0.29.0"
 
 func TestGoldensMatchBundledDill(t *testing.T) {
 	dockerfile, err := os.ReadFile("../../Dockerfile")

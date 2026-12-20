@@ -414,6 +414,7 @@ var refusalSentences = map[string]string{
 	"secret_files_unsupported": "Secret files need a rootful engine without user-namespace remapping; this engine is rootless or remapped.",
 	"secret_file_unavailable":  "A secret file this stack needs cannot be used on the host. Bind each secret in the stack's Secrets panel to a provider connection Brine can reach, or fix each file named on the host as its status says, then plan again.",
 	"secret_file_external":     "A secret file on the host was not written by Dill, so Dill will not replace it. Move or delete that file on the host, then plan again.",
+	"secret_unavailable":       "The recipe needs secret configuration or a secret source that is not available on the host.",
 }
 
 // hostMessage turns an error into words for the page. Dill's refusals are shown
@@ -441,8 +442,10 @@ func (h *Handler) hostMessage(err error) hostNoticeData {
 			n.Title = "Files on the host would be overwritten"
 			n.Text += ". Nothing was changed. Move or delete the files named below on the host, then try again"
 		}
-		if refused.Refusal.GetReason() == "invalid_config" && strings.Contains(refused.Refusal.GetDetail(), "move the data first") {
-			// Dill's wording for a bind mount that would leave its data behind.
+		// An agent from before Dill v0.29.0 reports this as invalid_config, and
+		// only its wording says what it is.
+		if reason := refused.Refusal.GetReason(); reason == "data_left_behind" ||
+			reason == "invalid_config" && strings.Contains(refused.Refusal.GetDetail(), "move the data first") {
 			n.Title = "Data would be left behind"
 			n.Text += ". Nothing was changed. Move the data to the new path on the host, then try again"
 		}

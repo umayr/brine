@@ -1,6 +1,6 @@
 # Released Dill integration tests
 
-Brine links Dill v0.28.1 as a library: Brine's own agent and the agent on paired
+Brine links Dill v0.29.0 as a library: Brine's own agent and the agent on paired
 hosts run its `host` package. Two opt-in tests in `cmd/brine` start Brine's own
 agent the way Brine does, against a real engine:
 
@@ -21,8 +21,8 @@ BRINE_DEPLOY_TEST_HOST=unix:///var/run/docker.sock BRINE_DEPLOY_TEST_KIND=docker
 
 Never point them at an engine that runs anything you keep. The **Released Dill
 pair on real Docker** workflow runs both on a GitHub-hosted runner's native
-Docker, after checking that the module Brine links is v0.28.1 and that its
-schema matches the released `dill@0.28.1.zip`. It fails if either test skips.
+Docker, after checking that the module Brine links is v0.29.0 and that its
+schema matches the released `dill@0.29.0.zip`. It fails if either test skips.
 
 ## Vendored goldens
 

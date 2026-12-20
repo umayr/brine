@@ -104,6 +104,31 @@ func TestRemovalFallsBackToLabelsAndSaysWhy(t *testing.T) {
 			t.Fatalf("plan: %+v %v reqs=%d", rec, err, len(f.planReqs))
 		}
 	})
+	// Dill v0.29.0 reports two kinds of invalid recipe by codes of their own,
+	// and they are treated as invalid_config was. A code nobody here knows is a
+	// refusal, never an unknown outcome.
+	for reason, falls := range map[string]bool{"secret_unavailable": true, "data_left_behind": true, "invalid_config": true, "a_code_from_the_future": false} {
+		t.Run("refusal "+reason, func(t *testing.T) {
+			f := removalHost("up", "stop", "down")
+			inner := f.plan
+			f.planFor = func(r *agentapi.PlanRequest) *agentapi.PlanResponse {
+				if r.GetRequest().GetRecipe() != nil {
+					return &agentapi.PlanResponse{Answer: &agentapi.PlanResponse_Refusal{Refusal: &agentapi.Refusal{Reason: reason, Detail: "kept as sent"}}}
+				}
+				return inner
+			}
+			s, in := setup(t, f)
+			in.Action = ActionStop
+			rec, err := s.Plan(context.Background(), in)
+			var refused *Refused
+			switch {
+			case falls && (err != nil || rec.Fallback != FallbackEvaluate || len(f.planReqs) != 2):
+				t.Fatalf("plan: %+v %v reqs=%d", rec, err, len(f.planReqs))
+			case !falls && (!errors.As(err, &refused) || refused.Refusal.GetReason() != reason || refused.Refusal.GetDetail() != "kept as sent"):
+				t.Fatalf("a refusal was not kept: %v", err)
+			}
+		})
+	}
 	t.Run("any other refusal is the host's answer", func(t *testing.T) {
 		f := removalHost("up", "stop", "down")
 		f.planFor = func(*agentapi.PlanRequest) *agentapi.PlanResponse {

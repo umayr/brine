@@ -65,7 +65,7 @@ function startProxy() {
 
 async function main() {
   const zip = local('schema.zip');
-  run('curl', ['-fsSL', '--connect-timeout', '15', '--max-time', '120', '--retry', '2', '-o', zip, 'https://github.com/umayr/dill/releases/download/v0.28.1/dill%400.28.1.zip']);
+  run('curl', ['-fsSL', '--connect-timeout', '15', '--max-time', '120', '--retry', '2', '-o', zip, 'https://github.com/umayr/dill/releases/download/v0.29.0/dill%400.29.0.zip']);
   assert.equal(createHash('sha256').update(fs.readFileSync(zip)).digest('hex'), '660c3800ec9b13d23f3f2a072a3d15b33328668be4c4d88b86567bba729d9b5e');
   const schema = run('unzip', ['-p', zip, 'dill.pkl']);
   docker('image', 'inspect', 'brine:ci');

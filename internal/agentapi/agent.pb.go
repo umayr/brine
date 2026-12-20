@@ -3501,7 +3501,12 @@ func (x *PlanRequest) GetRequest() *DeployRequest {
 // gRPC error, so Brine can tell it from a call that did not work.
 type Refusal struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
-	// reason is a host.Reason such as "review_changed" or "stack_busy".
+	// reason is a host.Reason such as "review_changed" or "stack_busy". A reason
+	// the receiver does not know is still a refusal, shown with its detail.
+	// "secret_unavailable" (the recipe's secret configuration or source is
+	// unavailable) and "data_left_behind" (a bind source would move away from
+	// data) are kinds of "invalid_config" that an agent from Dill v0.29.0 reports
+	// with codes of their own; an older agent reports them as "invalid_config".
 	Reason string `protobuf:"bytes,1,opt,name=reason,proto3" json:"reason,omitempty"`
 	// detail is engine or evaluator text for people. It can contain configuration
 	// values, which Dill removes when it knows them, so treat it as sensitive.
