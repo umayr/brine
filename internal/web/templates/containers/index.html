@@ -79,7 +79,8 @@ document.body.addEventListener('htmx:beforeRequest', event => {
   if (!event.detail.elt.matches('[data-container-action]')) return;
   const xhr = event.detail.xhr;
   xhr.addEventListener('loadend', () => {
-    if (xhr.status === 0 || xhr.status >= 400) document.getElementById('container-action-uncertain').hidden = false;
+    // 409 is a refusal: nothing was sent, and the page already says why. Only a lost or failed request is unknown.
+    if (xhr.status === 0 || (xhr.status >= 400 && xhr.status !== 409)) document.getElementById('container-action-uncertain').hidden = false;
   }, { once: true });
 });
 </script>
@@ -140,7 +141,8 @@ document.body.addEventListener('htmx:beforeRequest', event => {
   if (!event.detail.elt.matches('[data-container-action]')) return;
   const xhr = event.detail.xhr;
   xhr.addEventListener('loadend', () => {
-    if (xhr.status === 0 || xhr.status >= 400) document.getElementById('container-action-uncertain').hidden = false;
+    // 409 is a refusal: nothing was sent, and the page already says why. Only a lost or failed request is unknown.
+    if (xhr.status === 0 || (xhr.status >= 400 && xhr.status !== 409)) document.getElementById('container-action-uncertain').hidden = false;
   }, { once: true });
 });
 </script>
