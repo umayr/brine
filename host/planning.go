@@ -639,11 +639,12 @@ func marshal(v any) []byte {
 // against a folder made for one request and now resolve against another, as
 // with a copy of the project per request.
 //
-// A source that ShipBinds is about to fill with the project's files is not
-// refused for that alone, but only while what the old path holds is what the
-// shipment reproduces: reproduces says whether the new source is shipped, and
-// the first entry of the old path that is not, or whose content differs, which
-// is data a container wrote there. An identical copy passes.
+// A new source is not refused for being empty when ShipBinds is about to fill
+// it, and not for holding data when that data is a copy of the old path's. Either
+// way the old path must hold nothing the new source would not: reproduces says
+// whether the new source holds or is given anything, and the first entry of the
+// old path that it would not keep, which is data a container wrote there. An
+// identical copy passes.
 func strandedBinds(cfg *config.DillConfig, stack string, live []liveState, values []string, reproduces func(want, had string) (shipped bool, left string)) error {
 	byName := map[string]*orchestrator.LiveConfig{}
 	for _, item := range live {
@@ -669,7 +670,7 @@ func strandedBinds(cfg *config.DillConfig, stack string, live []liveState, value
 				if had.Type != "bind" || had.Target != want.Target || had.Source == want.Source {
 					continue
 				}
-				if !holdsData(had.Source) || holdsData(want.Source) {
+				if !holdsData(had.Source) {
 					continue
 				}
 				shipped, left := reproduces(want.Source, had.Source)
@@ -679,7 +680,7 @@ func strandedBinds(cfg *config.DillConfig, stack string, live []liveState, value
 						" would move from "+had.Source+" to "+want.Source+", which is missing or empty: move the data first", values)}
 				case left != "":
 					return &Error{Reason: ReasonInvalidConfig, Detail: detail("the bind mount of service "+name+" at "+want.Target+
-						" would move from "+had.Source+" to "+want.Source+", which the project fills without "+left+": move the data first", values)}
+						" would move from "+had.Source+" to "+want.Source+", which does not keep "+left+" as it is there: move the data first", values)}
 				}
 			}
 		}

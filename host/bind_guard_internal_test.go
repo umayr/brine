@@ -31,6 +31,20 @@ func TestStrandedBinds(t *testing.T) {
 		}
 	}
 	missing := filepath.Join(dir, "missing")
+	copied := filepath.Join(dir, "copied")
+	if err := os.Mkdir(copied, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(copied, "written"), []byte("x"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	other := filepath.Join(dir, "other")
+	if err := os.Mkdir(other, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(other, "elsewhere"), []byte("y"), 0o600); err != nil {
+		t.Fatal(err)
+	}
 	for name, test := range map[string]struct {
 		had, want string
 		refused   bool
@@ -38,7 +52,9 @@ func TestStrandedBinds(t *testing.T) {
 		"data to empty":     {full, empty, true},
 		"data to missing":   {full, missing, true},
 		"file to missing":   {file, missing, true},
-		"data to data":      {full, file, false},
+		"data to a copy":    {full, copied, false},
+		"data to other":     {full, other, true},
+		"data to a file":    {full, file, true},
 		"empty to empty":    {empty, missing, false},
 		"missing to empty":  {missing, empty, false},
 		"same source":       {full, full, false},
@@ -50,7 +66,7 @@ func TestStrandedBinds(t *testing.T) {
 			{Type: "bind", Source: test.had, Target: "/data"},
 			{Type: "bind", Source: full, Target: "/elsewhere"},
 		}}}}
-		err := strandedBinds(cfg, "app", live, []string{"planted-value"}, func(string, string) (bool, string) { return false, "" })
+		err := strandedBinds(cfg, "app", live, []string{"planted-value"}, (*shipPlan)(nil).reproduces)
 		var failure *Error
 		if refused := errors.As(err, &failure); refused != test.refused {
 			t.Errorf("%s: %v", name, err)

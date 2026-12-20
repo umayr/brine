@@ -1,6 +1,7 @@
 package host
 
 import (
+	"bytes"
 	"context"
 	"crypto/rand"
 	"crypto/sha256"
@@ -16,6 +17,7 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+	"syscall"
 
 	"github.com/umayr/dill/internal/config"
 )
@@ -484,26 +486,163 @@ func (p *shipPlan) restarts() map[string]string {
 // holdsData says whether a bind source holds files once the plan has run.
 func (p *shipPlan) holdsData(source string) bool { return p != nil && p.holds[source] }
 
-// maxReproduceEntries bounds how many entries of an old bind source are compared
-// with what is shipped.
+// maxReproduceEntries bounds how many entries of an old bind source, folders
+// included, are compared.
 const maxReproduceEntries = 10000
 
+// holdsSame says whether the entry of the new source with this name is a regular
+// file with exactly the content of f, which is size bytes long.
+type holdsSame func(name string, f *os.File, size int64) bool
+
+// openPlain opens a regular file without following a link or waiting on a
+// device or pipe, which the owner of an old bind source can swap in for it.
+func openPlain(root *os.Root, name string) (*os.File, int64, error) {
+	f, err := root.OpenFile(name, os.O_RDONLY|syscall.O_NOFOLLOW|syscall.O_NONBLOCK, 0)
+	if err != nil {
+		return nil, 0, err
+	}
+	return checkedPlain(f, nil)
+}
+
+func checkedPlain(f *os.File, err error) (*os.File, int64, error) {
+	if err != nil {
+		return nil, 0, err
+	}
+	info, err := f.Stat()
+	if err != nil || !info.Mode().IsRegular() {
+		f.Close()
+		return nil, 0, errors.New("not a regular file")
+	}
+	return f, info.Size(), nil
+}
+
+// sameBytes compares two files of the same size, reading no more than that.
+func sameBytes(a, b *os.File, size int64) bool {
+	x, y := make([]byte, 32<<10), make([]byte, 32<<10)
+	ra, rb := io.LimitReader(a, size+1), io.LimitReader(b, size+1)
+	for {
+		n, err := io.ReadFull(ra, x)
+		m, err2 := io.ReadFull(rb, y)
+		if n != m || !bytes.Equal(x[:n], y[:m]) {
+			return false
+		}
+		if err != nil || err2 != nil {
+			return (err == io.EOF || err == io.ErrUnexpectedEOF) && (err2 == io.EOF || err2 == io.ErrUnexpectedEOF)
+		}
+	}
+}
+
 // reproduces is for a bind that moves from the path had to the source want. It
-// says whether want is shipped, and, if so, the first thing in had that the
-// shipment would not reproduce: an entry that is not among the shipped files, or
-// a file whose content differs from the shipped one. Names only: it returns a
-// path inside had and never content. Links are not followed and count as
-// entries; what cannot be read, or is past the bound, is not reproduced.
+// says whether the move keeps what had holds, and if not, the first thing in had
+// that it would not: an entry that is not a regular file, a file that is missing
+// from the new source, or one whose content differs. The new source is what it
+// holds now when that is data, which an earlier Apply that failed can have left
+// there, and otherwise what ShipBinds would put in it. shipped is false when
+// neither holds anything. It returns a path inside had and never content, links
+// are not followed, and what cannot be read or is past the bound is not kept.
 func (p *shipPlan) reproduces(want, had string) (shipped bool, left string) {
-	if !p.holdsData(want) {
+	var same holdsSame
+	switch {
+	case holdsData(want):
+		var closeWant func()
+		same, closeWant = diskSame(want)
+		defer closeWant()
+	case p.holdsData(want):
+		same = p.shippedSame(want)
+	default:
 		return false, ""
 	}
+	f, size, err := checkedPlain(os.OpenFile(had, os.O_RDONLY|syscall.O_NOFOLLOW|syscall.O_NONBLOCK, 0))
+	if err == nil {
+		defer f.Close()
+		if !same("", f, size) {
+			return true, filepath.Base(had)
+		}
+		return true, ""
+	}
+	if info, lerr := os.Lstat(had); lerr != nil || !info.IsDir() {
+		return true, filepath.Base(had)
+	}
+	root, err := os.OpenRoot(had)
+	if err != nil {
+		return true, filepath.Base(had)
+	}
+	defer root.Close()
+	entries := 0
+	failed := fs.WalkDir(root.FS(), ".", func(name string, d fs.DirEntry, err error) error {
+		if err != nil {
+			return errors.New(name)
+		}
+		if entries++; entries > maxReproduceEntries {
+			return errors.New(name)
+		}
+		if d.IsDir() {
+			return nil
+		}
+		if !d.Type().IsRegular() {
+			return errors.New(name)
+		}
+		in, size, err := openPlain(root, name)
+		if err != nil {
+			return errors.New(name)
+		}
+		defer in.Close()
+		if !same(name, in, size) {
+			return errors.New(name)
+		}
+		return nil
+	})
+	if failed != nil {
+		return true, failed.Error()
+	}
+	return true, ""
+}
+
+// diskSame compares with what the new source holds now. A new source that is a
+// file holds only itself, as the old path if that is a file too.
+func diskSame(want string) (holdsSame, func()) {
+	none := func(string, *os.File, int64) bool { return false }
+	info, err := os.Lstat(want)
+	if err != nil {
+		return none, func() {}
+	}
+	if !info.IsDir() {
+		return func(name string, a *os.File, size int64) bool {
+			if name != "" {
+				return false
+			}
+			b, bsize, err := checkedPlain(os.OpenFile(want, os.O_RDONLY|syscall.O_NOFOLLOW|syscall.O_NONBLOCK, 0))
+			if err != nil {
+				return false
+			}
+			defer b.Close()
+			return bsize == size && sameBytes(a, b, size)
+		}, func() {}
+	}
+	root, err := os.OpenRoot(want)
+	if err != nil {
+		return none, func() {}
+	}
+	return func(name string, a *os.File, size int64) bool {
+		if name == "" {
+			return false
+		}
+		b, bsize, err := openPlain(root, name)
+		if err != nil {
+			return false
+		}
+		defer b.Close()
+		return bsize == size && sameBytes(a, b, size)
+	}, func() { root.Close() }
+}
+
+// shippedSame compares with what ShipBinds would put in the new source.
+func (p *shipPlan) shippedSame(want string) holdsSame {
 	rel, err := filepath.Rel(p.bindRoot, want)
 	if err != nil || !filepath.IsLocal(rel) && rel != "." {
-		return true, had
+		return func(string, *os.File, int64) bool { return false }
 	}
 	rel = filepath.ToSlash(rel)
-	// The shipped files under the source, by their path inside it.
 	files := map[string]shipFile{}
 	for _, f := range p.files {
 		switch {
@@ -515,53 +654,17 @@ func (p *shipPlan) reproduces(want, had string) (shipped bool, left string) {
 			files[strings.TrimPrefix(f.rel, rel+"/")] = f
 		}
 	}
-	same := func(path string, f shipFile) bool {
-		in, err := os.Open(path)
-		if err != nil {
+	return func(name string, in *os.File, size int64) bool {
+		f, ok := files[name]
+		if !ok || f.size != size {
 			return false
 		}
-		defer in.Close()
 		sum := sha256.New()
-		if _, err := io.Copy(sum, in); err != nil {
+		if _, err := io.Copy(sum, io.LimitReader(in, size+1)); err != nil {
 			return false
 		}
 		return p.keyed(p.stack, f.rel, hex.EncodeToString(sum.Sum(nil))) == f.sum
 	}
-	info, err := os.Lstat(had)
-	if err != nil {
-		return true, had
-	}
-	if !info.IsDir() {
-		if f, ok := files[""]; ok && info.Mode().IsRegular() && same(had, f) {
-			return true, ""
-		}
-		return true, filepath.Base(had)
-	}
-	entries := 0
-	failed := filepath.WalkDir(had, func(path string, d fs.DirEntry, err error) error {
-		if err != nil {
-			return errors.New(path)
-		}
-		if d.IsDir() {
-			return nil
-		}
-		name, rerr := filepath.Rel(had, path)
-		if rerr != nil {
-			return errors.New(path)
-		}
-		name = filepath.ToSlash(name)
-		if entries++; entries > maxReproduceEntries {
-			return errors.New(name)
-		}
-		if f, ok := files[name]; !ok || !d.Type().IsRegular() || !same(path, f) {
-			return errors.New(name)
-		}
-		return nil
-	})
-	if failed != nil {
-		return true, failed.Error()
-	}
-	return true, ""
 }
 
 // writes counts the steps that change the host.
