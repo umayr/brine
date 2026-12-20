@@ -94,7 +94,9 @@ test('a trigger bound to an old HTTPS target is shown disabled with the reason, 
  await page.getByLabel('Username',{exact:true}).fill('admin');await page.getByLabel('Password',{exact:true}).fill('fixture-only-not-a-secret');await page.getByRole('button',{name:'Sign in',exact:true}).click();
  await page.waitForURL('**/settings/webhooks');
  const retired={id:'trg_old_https',name:'Old edge deploy',stack_id:'fixture-homepage',target_id:'remote_'+'a'.repeat(64),action:'deploy',enabled:true,requests_per_minute:60,expires_at:'2027-06-01T00:00:00Z'};
- await page.route('**/api/webhooks/',async route=>{const response=await route.fetch(),body=await response.json();body.triggers=[...body.triggers,retired];await route.fulfill({response,json:body});});
+ // Its stack has no current choice, so the server names it from local inventory.
+ const unlisted={...retired,id:'trg_old_unlisted',name:'Old bound deploy',stack_id:'stk_bound'};
+ await page.route('**/api/webhooks/',async route=>{const response=await route.fetch(),body=await response.json();body.triggers=[...body.triggers,retired,unlisted];body.stack_names={...body.stack_names,stk_bound:'edge-app'};await route.fulfill({response,json:body});});
  await page.goto(root+'/settings/webhooks#incoming');await page.reload();
  const row=page.getByRole('row',{name:/^Old edge deploy/});
  await expect(row).toContainText('homepage → old HTTPS target');
@@ -102,6 +104,7 @@ test('a trigger bound to an old HTTPS target is shown disabled with the reason, 
  await expect(row).toContainText('HTTPS targets were removed: re-pair the host with the new agent');
  for(const name of ['Edit','Enable','Disable','Rotate secret'])await expect(row.getByRole('button',{name,exact:true})).toHaveCount(0);
  await expect(row.getByRole('button',{name:'Delete',exact:true})).toBeVisible();
+ await expect(page.getByRole('row',{name:/^Old bound deploy/})).toContainText('edge-app → old HTTPS target');
  expect(errors).toEqual([]);
  await context.close();
 });

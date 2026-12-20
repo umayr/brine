@@ -208,7 +208,11 @@ func (s *Service) executeOne(ctx context.Context, d TriggerDispatcher) (bool, er
 	result := TriggerResult{Status: "rejected", Reason: "admission_denied"}
 	runCtx, cancel := context.WithTimeout(ctx, 6*time.Minute)
 	defer cancel()
-	if d.Validate(runCtx, t) == nil {
+	validationErr := d.Validate(runCtx, t)
+	if errors.Is(validationErr, ErrTargetRetired) {
+		result.Reason = "target_retired"
+	}
+	if validationErr == nil {
 		admitted, err := s.admitIncoming(runCtx, &r, t)
 		if err != nil {
 			return true, err

@@ -9,11 +9,12 @@ import (
 
 	"github.com/umayr/brine/internal/oldtargets"
 	"github.com/umayr/brine/internal/store"
+	"github.com/umayr/brine/internal/webhooks"
 )
 
 // RetiredTargetPrefix starts the target ID of a trigger for an HTTPS target an
 // earlier release paired: "remote_" and the target's digest.
-const RetiredTargetPrefix = "remote_"
+const RetiredTargetPrefix = webhooks.RetiredTargetPrefix
 
 // RetiredTargetReason is what the pages say about anything bound to one.
 const RetiredTargetReason = "HTTPS targets were removed: re-pair the host with the new agent"

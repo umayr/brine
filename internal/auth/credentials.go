@@ -5,6 +5,7 @@ import (
 	"crypto/sha256"
 	"encoding/base64"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"path/filepath"
 	"strings"
@@ -21,6 +22,10 @@ type Credentials struct {
 func CredentialsPath(dataDir string) string {
 	return filepath.Join(dataDir, "credentials.json")
 }
+
+// ErrDataLocked means another process held the data folder's lock for longer
+// than startup waits for it.
+var ErrDataLocked = errors.New("the data folder is locked by another process (another Brine running?)")
 
 // NewWithCredentials resolves startup credentials and enables in-app management
 // only for fields supplied by the private file, not flags or environment.

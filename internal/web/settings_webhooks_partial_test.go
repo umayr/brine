@@ -43,14 +43,29 @@ func TestHooksInventoryNamesTheRetiredTargets(t *testing.T) {
 		t.Fatal(e)
 	}
 	defer s.Close()
+	if _, _, e := s.SaveTrigger(context.Background(), webhooks.Trigger{Name: "Old", StackID: "stk_bound", TargetID: "local", Action: "plan"}); e != nil {
+		t.Fatal(e)
+	}
 	h := &Handler{}
-	h.EnableWebhooks(s, hooksPartialDispatcher{})
+	h.EnableWebhooks(s, hooksNamedDispatcher{})
 	w := httptest.NewRecorder()
 	h.hooksInventory(w, httptest.NewRequest("GET", "/api/webhooks/", nil))
 	var got struct {
-		Retired struct{ Prefix, Reason string }
+		Retired    struct{ Prefix, Reason string }
+		StackNames map[string]string `json:"stack_names"`
 	}
 	if e = json.Unmarshal(w.Body.Bytes(), &got); e != nil || got.Retired.Prefix != RetiredTargetPrefix || got.Retired.Reason != RetiredTargetReason {
 		t.Fatal(e, w.Body.String())
 	}
+	// A trigger's stack with no current choice is named from local inventory,
+	// and only the stacks the triggers name are listed.
+	if len(got.StackNames) != 1 || got.StackNames["stk_bound"] != "edge-app" {
+		t.Fatalf("stack names %v", got.StackNames)
+	}
+}
+
+type hooksNamedDispatcher struct{ hooksPartialDispatcher }
+
+func (hooksNamedDispatcher) ActivityNames() (map[string]string, string, error) {
+	return map[string]string{"stk_bound": "edge-app", "stk_other": "other"}, "local", nil
 }

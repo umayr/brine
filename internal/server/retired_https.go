@@ -33,7 +33,7 @@ func (s *Server) unresolvedHTTPS() ([]store.ManualDeploymentIntent, error) {
 	}
 	requests, err := ledger.ExistingManualIntents()
 	if errors.Is(err, store.ErrManualBusy) {
-		return nil, errors.New("Brine will not start: the data directory is locked by another process (an older Brine still running?), so the record of the HTTPS requests an earlier release sent cannot be checked. Stop it, then start this release")
+		return nil, errors.New("Brine will not start: the data folder is locked by another process (another Brine running?), so the record of the HTTPS requests an earlier release sent cannot be checked. Stop it, then start this release")
 	}
 	if err != nil {
 		return nil, fmt.Errorf("Brine will not start: the record of the HTTPS requests an earlier release sent (manual-deployments.json in the data directory) cannot be read, so Brine cannot tell whether one has no outcome. Check it with Brine %s, then start this release", lastHTTPSRelease)

@@ -193,8 +193,7 @@ func TestRefusesToStartWithoutTheHTTPSRecord(t *testing.T) {
 	}
 }
 
-// Another process holding the data directory, as an older Brine still running
-// does, is named as such.
+// Another process holding the data directory is named as such.
 func TestRefusesToStartWhileTheDataDirectoryIsLocked(t *testing.T) {
 	s, _ := retiredServer(t)
 	dir, err := unix.Open(s.cfg.DataDir, unix.O_RDONLY|unix.O_DIRECTORY|unix.O_CLOEXEC, 0)
@@ -206,7 +205,7 @@ func TestRefusesToStartWhileTheDataDirectoryIsLocked(t *testing.T) {
 	if err := unix.Flock(dir, unix.LOCK_EX|unix.LOCK_NB); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := s.unresolvedHTTPS(); err == nil || !strings.Contains(err.Error(), "locked by another process (an older Brine still running?)") {
+	if _, err := s.unresolvedHTTPS(); err == nil || !strings.Contains(err.Error(), "locked by another process (another Brine running?)") {
 		t.Fatal(err)
 	}
 }

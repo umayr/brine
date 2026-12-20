@@ -75,14 +75,14 @@ const HostStackAutomationReason = "trigger_target_changed"
 const RetiredTargetReason = "target_retired"
 
 // retiredTarget reports whether a trigger's target is an old HTTPS target.
-func retiredTarget(id string) bool { return strings.HasPrefix(id, web.RetiredTargetPrefix) }
+func retiredTarget(id string) bool { return strings.HasPrefix(id, webhooks.RetiredTargetPrefix) }
 
 func (d *webhookDispatcher) Validate(ctx context.Context, t webhooks.Trigger) error {
 	if t.Action == "procedure" {
 		return d.validateProcedure(t)
 	}
 	if retiredTarget(t.TargetID) {
-		return webhooks.ErrUnsupported
+		return webhooks.ErrTargetRetired
 	}
 	if strings.HasPrefix(t.TargetID, hostTargetPrefix) {
 		return d.validateHost(ctx, t)
