@@ -25,6 +25,13 @@ import (
 // Keep descriptor-relative reads on the same mount, including bind mounts on
 // the same device. No approximation on kernels/filesystems without openat2.
 func openSourceAt(parent int, name string, directory bool) (*os.File, unix.Stat_t, error) {
+	return openSourceKind(parent, name, directory, false)
+}
+
+// openSourceKind is openSourceAt; nested says the folder is below the stack's
+// own: the stack's folder must be exactly 0700, a folder in it may also be an
+// older 0755 one, but never one another user owns or can write to.
+func openSourceKind(parent int, name string, directory, nested bool) (*os.File, unix.Stat_t, error) {
 	var st unix.Stat_t
 	flags := unix.O_RDONLY | unix.O_CLOEXEC | unix.O_NOFOLLOW | unix.O_NONBLOCK
 	if directory {
@@ -45,7 +52,7 @@ func openSourceAt(parent int, name string, directory bool) (*os.File, unix.Stat_
 	if directory {
 		typ, perm = unix.S_IFDIR, 0700
 	}
-	if unix.Fstat(fd, &st) != nil || st.Mode&unix.S_IFMT != typ || st.Mode&07777 != perm || st.Uid != uint32(os.Geteuid()) || (!directory && st.Nlink != 1) {
+	if unix.Fstat(fd, &st) != nil || st.Mode&unix.S_IFMT != typ || !(st.Mode&07777 == perm || nested && st.Mode&022 == 0) || st.Uid != uint32(os.Geteuid()) || (!directory && st.Nlink != 1) {
 		f.Close()
 		return nil, st, ErrSourceUnavailable
 	}
@@ -129,9 +136,9 @@ func sourceStateAt(ctx context.Context, stacks int, dir, name string) (SourceVie
 				return ErrSourceUnavailable
 			}
 			if item.IsDir() {
-				sub, _, err := openSourceAt(int(dir.Fd()), item.Name(), true)
+				sub, _, err := openSourceKind(int(dir.Fd()), item.Name(), true, true)
 				if err != nil {
-					return err
+					return folderUnavailable(int(dir.Fd()), item.Name(), p)
 				}
 				err = walk(sub, p+"/")
 				sub.Close()
@@ -376,7 +383,7 @@ func stageSourceTree(dir string, st *Stack, files map[string][]byte) error {
 	}
 	for p, b := range files {
 		d := filepath.Dir(p)
-		if e = root.MkdirAll(d, 0755); e != nil {
+		if e = root.MkdirAll(d, 0700); e != nil {
 			return e
 		}
 		for d != "." {
@@ -510,4 +517,30 @@ func newLineage() (*SourceLineage, error) {
 		return nil, ErrSourceUnavailable
 	}
 	return &SourceLineage{Identity: hex.EncodeToString(b[:])}, nil
+}
+
+// folderError is a source folder that cannot be read as source, with what is
+// wrong with it and what to do. It is ErrSourceUnavailable to every check.
+type folderError struct{ path, why string }
+
+func (e *folderError) Error() string {
+	return ErrSourceUnavailable.Error() + ": the folder " + e.path + " " + e.why
+}
+func (e *folderError) Is(target error) bool { return target == ErrSourceUnavailable }
+
+// folderUnavailable says why the folder name, found as path, is not usable.
+func folderUnavailable(parent int, name, path string) error {
+	var st unix.Stat_t
+	if unix.Fstatat(parent, name, &st, unix.AT_SYMLINK_NOFOLLOW) != nil {
+		return ErrSourceUnavailable
+	}
+	switch {
+	case st.Mode&unix.S_IFMT != unix.S_IFDIR:
+		return &folderError{path, "is not a folder; remove or rename it"}
+	case st.Uid != uint32(os.Geteuid()):
+		return &folderError{path, "belongs to another user; give it to the user Brine runs as (chown) and run chmod 700 on it"}
+	case st.Mode&022 != 0:
+		return &folderError{path, "can be written by others; run chmod 700 on it"}
+	}
+	return ErrSourceUnavailable
 }

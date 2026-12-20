@@ -30,7 +30,7 @@ func TestWorkspaceStackKeepsANestedConfig(t *testing.T) {
 			t.Fatalf("stat %s: %v %v", rel, info, err)
 		}
 	}
-	if info, err := os.Stat(filepath.Join(folder, "conf", "sites")); err != nil || info.Mode().Perm() != 0o755 {
+	if info, err := os.Stat(filepath.Join(folder, "conf", "sites")); err != nil || info.Mode().Perm() != 0o700 {
 		t.Fatalf("a made folder: %v %v", info, err)
 	}
 	for _, list := range []func(string) ([]string, error){st.Files, st.SourceFiles} {
