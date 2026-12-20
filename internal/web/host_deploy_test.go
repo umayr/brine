@@ -9,8 +9,10 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"google.golang.org/grpc"
+	"google.golang.org/grpc/status"
 	"google.golang.org/protobuf/encoding/protojson"
 
 	"github.com/umayr/brine/internal/agent"
@@ -68,6 +70,8 @@ type deployHost struct {
 	// noResult ends Apply's stream without a result, as a host that is lost
 	// part way does: the record is not final.
 	noResult bool
+	// hang, when set, never answers Plan, as a host whose engine froze.
+	hang bool
 	// onPlan and onApply, when set, run as the host is asked to plan and apply.
 	onPlan, onApply func()
 }
@@ -89,10 +93,15 @@ func (d *deployHost) UploadProject(context.Context, ...grpc.CallOption) (grpc.Cl
 	d.uploads++
 	return fakeUp{}, nil
 }
-func (d *deployHost) Plan(_ context.Context, in *agentapi.PlanRequest, _ ...grpc.CallOption) (*agentapi.PlanResponse, error) {
+func (d *deployHost) Plan(ctx context.Context, in *agentapi.PlanRequest, _ ...grpc.CallOption) (*agentapi.PlanResponse, error) {
 	d.planReqs = append(d.planReqs, in)
 	if d.onPlan != nil {
 		d.onPlan()
+	}
+	if d.hang {
+		// As gRPC answers a call whose deadline passed while the host said nothing.
+		<-ctx.Done()
+		return nil, status.FromContextError(ctx.Err()).Err()
 	}
 	if d.refusal != nil {
 		return &agentapi.PlanResponse{Answer: &agentapi.PlanResponse_Refusal{Refusal: d.refusal}}, nil
@@ -508,5 +517,32 @@ func TestHostStopAndDownNeedTheCSRFToken(t *testing.T) {
 	}
 	if len(r.host.planReqs) != 0 || r.host.applies != 0 {
 		t.Fatalf("the host was reached: plans=%d applies=%d", len(r.host.planReqs), r.host.applies)
+	}
+}
+
+// A Plan the host never answers ends at its time limit with a notice that says
+// nothing was planned, and stores no review.
+func TestHostPlanThatGetsNoAnswerEndsInTime(t *testing.T) {
+	old := hostPlanTimeout
+	hostPlanTimeout = 100 * time.Millisecond
+	defer func() { hostPlanTimeout = old }()
+	r := newDeployRig(t)
+	if w := r.post("/web/stacks/web/host", url.Values{"host": {"h1"}}); w.Code != 200 {
+		t.Fatalf("set target: %d %s", w.Code, w.Body.String())
+	}
+	r.host.hang = true
+	start := time.Now()
+	w := r.post("/web/stacks/web/host/plan", nil)
+	body := w.Body.String()
+	if time.Since(start) > 5*time.Second {
+		t.Fatalf("the plan took %s", time.Since(start))
+	}
+	if !strings.Contains(body, "The host didn&#39;t answer in time") || !strings.Contains(body, "Nothing was planned; try again.") || strings.Contains(body, "data-request=") || strings.Contains(body, "Apply to") {
+		t.Fatalf("plan: %d %s", w.Code, body)
+	}
+	// The stack is not held: the next Plan is answered.
+	r.host.hang = false
+	if w := r.post("/web/stacks/web/host/plan", nil); !strings.Contains(w.Body.String(), "Apply to edge") {
+		t.Fatalf("next plan: %d %s", w.Code, w.Body.String())
 	}
 }

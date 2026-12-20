@@ -678,3 +678,19 @@ func TestLocalGateRefusalSaysWhichCause(t *testing.T) {
 		t.Fatal("a refused plan left a record")
 	}
 }
+
+// A Plan waiting behind the stack's lock, held by work on a hung engine, gives
+// up at its own deadline; once the lock is free a Plan goes ahead.
+func TestPlanStopsWaitingForTheStackAtItsDeadline(t *testing.T) {
+	s, in := setup(t, newFake())
+	unlock := s.lock(in.Stack)
+	ctx, cancel := context.WithTimeout(context.Background(), 50*time.Millisecond)
+	defer cancel()
+	if _, err := s.Plan(ctx, in); !errors.Is(err, context.DeadlineExceeded) {
+		t.Fatalf("waited plan: %v", err)
+	}
+	unlock()
+	if _, err := s.Plan(context.Background(), in); err != nil {
+		t.Fatalf("plan after the lock was freed: %v", err)
+	}
+}

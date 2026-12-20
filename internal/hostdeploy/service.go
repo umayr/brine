@@ -159,25 +159,36 @@ type Service struct {
 	// Variables are read again at Apply, never stored.
 
 	mu    sync.Mutex
-	locks map[string]*sync.Mutex
+	locks map[string]chan struct{}
 	runs  map[string]*Run
 }
 
 // New returns a Service.
 func New(dir Directory, st *Store, secrets *secretfiles.Manager) *Service {
-	return &Service{Dir: dir, Store: st, Secrets: secrets, locks: map[string]*sync.Mutex{}, runs: map[string]*Run{}}
+	return &Service{Dir: dir, Store: st, Secrets: secrets, locks: map[string]chan struct{}{}, runs: map[string]*Run{}}
 }
 
 func (s *Service) lock(stack string) func() {
+	unlock, _ := s.lockCtx(context.Background(), stack)
+	return unlock
+}
+
+// lockCtx takes the stack's lock, or gives up when ctx ends: a Plan behind
+// one held by a hung engine ends at its own deadline rather than never.
+func (s *Service) lockCtx(ctx context.Context, stack string) (func(), error) {
 	s.mu.Lock()
 	l := s.locks[stack]
 	if l == nil {
-		l = &sync.Mutex{}
+		l = make(chan struct{}, 1)
 		s.locks[stack] = l
 	}
 	s.mu.Unlock()
-	l.Lock()
-	return l.Unlock
+	select {
+	case l <- struct{}{}:
+		return func() { <-l }, nil
+	case <-ctx.Done():
+		return nil, ctx.Err()
+	}
 }
 
 // Source is the project to deploy.
@@ -304,7 +315,10 @@ func (s *Service) Plan(ctx context.Context, in PlanInput) (*Record, error) {
 	if in.scoped() && action != ActionStart && action != ActionStop && action != ActionRestart {
 		return nil, ErrServices
 	}
-	unlock := s.lock(in.Stack)
+	unlock, err := s.lockCtx(ctx, in.Stack)
+	if err != nil {
+		return nil, err
+	}
 	defer unlock()
 	blocking, err := s.Store.Unresolved(in.Stack)
 	if err != nil {

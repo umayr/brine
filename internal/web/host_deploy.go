@@ -525,6 +525,10 @@ func missingEntrypoint(stack *store.Stack) error {
 	return fmt.Errorf("its entrypoint %s is not among the stack's files", stack.EffectiveEntrypoint())
 }
 
+// hostPlanTimeout bounds a Plan from the page: the checks before it, the upload
+// and the host's planning. The agent bounds its own planning by as much.
+var hostPlanTimeout = 2 * time.Minute
+
 func (h *Handler) hostPlan(w http.ResponseWriter, r *http.Request) {
 	stack, ok := h.hostAccess(w, r, true)
 	if !ok {
@@ -561,12 +565,17 @@ func (h *Handler) hostPlan(w http.ResponseWriter, r *http.Request) {
 		// Stop and down can go on without the project; the review says so.
 		src = hostdeploy.Source{}
 	}
-	ctx, cancel := context.WithTimeout(r.Context(), 10*time.Minute)
+	ctx, cancel := context.WithTimeout(r.Context(), hostPlanTimeout)
 	defer cancel()
 	rec, err := h.hostDeploy.Plan(ctx, hostdeploy.PlanInput{
 		Stack: stack.Name, Host: host, Actor: auth.Identity(r), Entrypoint: stack.EffectiveEntrypoint(),
 		Variables: vars, Source: src, Action: action,
 	})
+	if err != nil && (errors.Is(ctx.Err(), context.DeadlineExceeded) || errors.Is(err, context.DeadlineExceeded)) {
+		// A hung engine or host: whatever it was doing, no review was stored.
+		h.hostNotice(w, r, hostNoticeData{Tone: "warn", Title: "The host didn't answer in time", Text: "Nothing was planned; try again."})
+		return
+	}
 	if err != nil {
 		h.hostNotice(w, r, h.stackMessage(stack, err))
 		return
