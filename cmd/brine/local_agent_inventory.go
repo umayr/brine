@@ -272,7 +272,7 @@ func (in localInventory) dataInOwnFolder(ctx context.Context, s *store.Stack, co
 			dest := filepath.Join(home, rel)
 			command := "mkdir -p " + shellQuote(filepath.Dir(dest)) + " && " + verb + " " + shellQuote(src) + " " + shellQuote(dest)
 			if verb == "cp -a" {
-				command += "; then remove the untracked data from the checkout (preview with git clean -nd " + shellQuote(src) + ")"
+				command += "; then remove the untracked data from the checkout (preview with git clean -ndx " + shellQuote(src) + ", delete with -fdx instead of -ndx; a data folder is usually ignored by Git)"
 			}
 			fix := fmt.Sprintf(fixDataFmt, command+" (if "+dest+" already exists, remove it first when it is empty)")
 			say(s.Name, "differs", fmt.Sprintf(reasonDataFmt, containerName(c), rel, home), fix)
