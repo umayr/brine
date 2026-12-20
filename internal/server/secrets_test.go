@@ -48,6 +48,7 @@ type secretHost struct {
 	mu          sync.Mutex
 	calls       []string
 	values      []string
+	stacks      []string
 	refuseWrite bool
 	// grants is what the recipe declares; db-password unless set.
 	grants []*agentapi.SecretGrant
@@ -107,6 +108,7 @@ func (h *secretHost) WriteSecret(_ context.Context, in *agentapi.WriteSecretRequ
 	h.record("secrets write " + g.GetName())
 	h.mu.Lock()
 	h.values = append(h.values, string(in.GetValue()))
+	h.stacks = append(h.stacks, in.GetStack())
 	refuse := h.refuseWrite
 	h.mu.Unlock()
 	if refuse {

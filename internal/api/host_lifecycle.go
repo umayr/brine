@@ -32,7 +32,8 @@ type HostStacks interface {
 }
 
 // HostRun is the answer to one action. Refused is a fixed reason word and means
-// nothing was sent. Otherwise Outcome is "success", "failure" or "unknown".
+// nothing was sent; for secret files it goes on to name the secret and its fixed
+// reason, never a value. Otherwise Outcome is "success", "failure" or "unknown".
 type HostRun struct {
 	Refused   string
 	Outcome   string
