@@ -6,6 +6,7 @@ import (
 	"flag"
 	"io"
 	"os"
+	"path/filepath"
 
 	"github.com/umayr/brine/internal/auth"
 )
@@ -42,5 +43,14 @@ func resetOwnerPassword(flags *flag.FlagSet, dir, override string, input *os.Fil
 	if bytes.ContainsAny(raw, "\r\n") {
 		return auth.ErrCredentialInput
 	}
+	if !filepath.IsAbs(dir) || filepath.Clean(dir) != dir {
+		return auth.ErrCredentialInput
+	}
+	// Offline: a running Brine caches the old password and sessions.
+	instance, err := lockInstance(dir, false)
+	if err != nil {
+		return err
+	}
+	defer instance.Close()
 	return auth.ResetStoredOwnerPassword(dir, string(raw))
 }

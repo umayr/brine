@@ -34,6 +34,8 @@ func fixture(t *testing.T) (Source, string) {
 	// Only Brine's own staging names are skipped.
 	must(t, os.WriteFile(filepath.Join(data, "stacks", "demo", "repo", ".meta-keep"), []byte("kept"), 0600))
 	must(t, os.WriteFile(filepath.Join(data, "stacks", "demo", ".meta-staging"), []byte("staging"), 0600))
+	// The running Brine's instance lock is not state.
+	must(t, os.WriteFile(filepath.Join(data, "brine.lock"), []byte("123\n"), 0600))
 	return Source{Dirs: []Dir{{Role: "data", Path: data}}}, root
 }
 
@@ -68,6 +70,9 @@ func TestRestoreKeepsContentModesLinksAndEmptyDirectories(t *testing.T) {
 	}
 	if _, err := os.Stat(filepath.Join(target, "data", "stacks", "demo", ".meta-staging")); !os.IsNotExist(err) {
 		t.Fatal("staging file captured", err)
+	}
+	if _, err := os.Stat(filepath.Join(target, "data", "brine.lock")); !os.IsNotExist(err) {
+		t.Fatal("instance lock captured", err)
 	}
 	if _, err := Restore(filepath.Join(destination, name), target); err == nil {
 		t.Fatal("restored over existing files")

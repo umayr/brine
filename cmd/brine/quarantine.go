@@ -4,13 +4,16 @@ import (
 	"encoding/json"
 	"errors"
 	"flag"
-	"github.com/umayr/brine/internal/secretbindings"
 	"io"
+
+	"github.com/umayr/brine/internal/secretbindings"
 )
 
 // This local operator action uses the private data-root permission boundary,
 // never HTTP authentication, and never starts an engine or replays execution.
-func registerQuarantineFlags(fs *flag.FlagSet, root *string, out io.Writer) func() (bool, error) {
+// lock takes the data folder's instance lock for a recovery, which is offline:
+// it refuses while Brine runs.
+func registerQuarantineFlags(fs *flag.FlagSet, root *string, out io.Writer, lock func(string) (io.Closer, error)) func() (bool, error) {
 	action := fs.String("process-quarantine", "", "local operator action: list or recover (requires original execution host/data root)")
 	stack := fs.String("quarantine-stack", "", "exact stack name for recovery")
 	token := fs.String("quarantine-token", "", "exact saved intent token from list")
@@ -40,6 +43,11 @@ func registerQuarantineFlags(fs *flag.FlagSet, root *string, out io.Writer) func
 			}
 			return true, json.NewEncoder(out).Encode(entries)
 		}
+		instance, err := lock(*root)
+		if err != nil {
+			return true, err
+		}
+		defer instance.Close()
 		return true, q.RecoverAfterReboot(secretbindings.DeploymentID(*stack), *token, *inspected)
 	}
 }
