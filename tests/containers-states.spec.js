@@ -83,6 +83,23 @@ test('failed container action does not replace inventory with an inventory error
   await expect(page.locator('#container-action-uncertain')).toBeVisible();
 });
 
+test('a refused container action is not also reported as unconfirmed', async ({ page }) => {
+  await page.route('**/web/containers/*/stop', route => route.fulfill({ status: 409, contentType: 'text/plain', body: 'Request 1234 on this stack has no final answer yet. Nothing was sent.' }));
+  await page.goto(new URL('/containers', baseURL).href);
+  const body = page.locator('#containers-body');
+  const stop = body.getByRole('button', { name: 'Emergency stop', exact: true }).first();
+  await expect(stop).toBeVisible();
+  await stop.evaluate(button => {
+    window.actionFinished = new Promise(resolve => {
+      button.addEventListener('htmx:afterRequest', event => resolve(event.detail.xhr.status), { once: true });
+    });
+  });
+  await stop.click();
+  expect(await page.evaluate(() => window.actionFinished)).toBe(409);
+  await page.waitForTimeout(200);
+  await expect(page.locator('#container-action-uncertain')).toBeHidden();
+});
+
 test('lost action response remains unconfirmed across an inventory refresh', async ({ page }, testInfo) => {
   await page.setViewportSize({ width: 390, height: 850 });
   let requests = 0;

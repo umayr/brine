@@ -65,6 +65,9 @@ type deployHost struct {
 	secrets *agentapi.SecretStatusResponse
 	// outcome is what Apply reports, "succeeded" when empty.
 	outcome string
+	// noResult ends Apply's stream without a result, as a host that is lost
+	// part way does: the record is not final.
+	noResult bool
 	// onPlan and onApply, when set, run as the host is asked to plan and apply.
 	onPlan, onApply func()
 }
@@ -114,10 +117,14 @@ func (d *deployHost) Apply(context.Context, *agentapi.ApplyRequest, ...grpc.Call
 	if outcome == "" {
 		outcome = "succeeded"
 	}
-	return &fakeApply{msgs: []*agentapi.ApplyResponse{
+	msgs := []*agentapi.ApplyResponse{
 		{Part: &agentapi.ApplyResponse_Event{Event: &agentapi.DeployEvent{Seq: 1, Kind: "resource_started", Resource: &agentapi.DeployResource{Kind: "container", Name: "web-app"}, Verb: "create"}}},
 		{Part: &agentapi.ApplyResponse_Result{Result: &agentapi.DeployResult{Outcome: outcome}}},
-	}}, nil
+	}
+	if d.noResult {
+		msgs = msgs[:1]
+	}
+	return &fakeApply{msgs: msgs}, nil
 }
 func (d *deployHost) SecretStatus(context.Context, *agentapi.SecretStatusRequest, ...grpc.CallOption) (*agentapi.SecretStatusResponse, error) {
 	return d.secrets, nil

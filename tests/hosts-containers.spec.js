@@ -219,7 +219,7 @@ test('a read-only host shows disabled buttons with the reason, and a forced requ
 test('a Dill-managed container offers the emergency stop and nothing else', async ({ browser }) => {
   const { page, context } = await open(browser, '/containers', { prefs: off });
   await settled(page, 'alpha', 'rows');
-  const managedText = 'Managed by Dill. Start and restart for remote stacks come with deploys through the agent.';
+  const managedText = 'Managed by Dill. Brine starts and restarts it through the agent only for a stack it deploys to this host.';
   const row = name => group(page, 'alpha').locator('tr[data-inventory-row]', { has: page.getByRole('link', { name, exact: true }) });
   await expect(row('grafana').getByRole('button', { name: 'Restart', exact: true })).toHaveAttribute('aria-disabled', 'true');
   await expect(row('grafana').getByRole('button', { name: 'Stop', exact: true })).toHaveCount(0);
