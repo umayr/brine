@@ -61,7 +61,10 @@ RUN mkdir -m 0700 /data
 VOLUME ["/data"]
 EXPOSE 8080
 
+# Brine writes the address it listens on here, so the check follows --port and
+# --bind rather than assuming 8080.
+ENV BRINE_HEALTHCHECK_ADDRESS_FILE=/tmp/brine-listen-address
 HEALTHCHECK --interval=30s --timeout=5s --start-period=10s --retries=3 \
-  CMD curl -fsS http://127.0.0.1:8080/api/health || exit 1
+  CMD ["brine", "healthcheck"]
 
 ENTRYPOINT ["brine", "--data-dir", "/data", "--engine", "docker"]

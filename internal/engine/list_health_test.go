@@ -98,7 +98,7 @@ func TestPodmanListHealthComesFromItsOwnList(t *testing.T) {
 }
 
 // A Podman list that fails leaves the health unknown, not healthy, and is
-// asked again next time.
+// not asked again until the backoff has passed.
 func TestPodmanListFailureLeavesHealthUnknown(t *testing.T) {
 	e, libpod := listEngine(t, `[{"Id":"a","State":"running","Status":"Up 5 minutes"}]`, `not json`)
 	for range 2 {
@@ -107,8 +107,13 @@ func TestPodmanListFailureLeavesHealthUnknown(t *testing.T) {
 			t.Fatalf("%v %+v", err, list)
 		}
 	}
+	if libpod.Load() != 1 {
+		t.Errorf("a failed Podman list was asked again within the backoff: %d", libpod.Load())
+	}
+	e.podmanAskAfter.Store(time.Now().Add(-time.Second).UnixNano())
+	_, _ = e.ListContainers(context.Background())
 	if libpod.Load() != 2 {
-		t.Errorf("a failed Podman list was not asked again: %d", libpod.Load())
+		t.Errorf("not asked again after the backoff: %d", libpod.Load())
 	}
 }
 
@@ -119,11 +124,13 @@ func TestStalledPodmanListDoesNotHoldTheList(t *testing.T) {
 	podmanHealthTimeout = 200 * time.Millisecond
 	release := make(chan struct{})
 	defer close(release)
+	var libpod atomic.Int64
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch r.URL.Path {
 		case "/v1.41/containers/json":
 			fmt.Fprint(w, `[{"Id":"a","State":"running","Status":"Up 5 minutes"}]`)
 		case "/v4.0.0/libpod/containers/json":
+			libpod.Add(1)
 			select {
 			case <-release:
 			case <-r.Context().Done():
@@ -145,6 +152,15 @@ func TestStalledPodmanListDoesNotHoldTheList(t *testing.T) {
 	if took := time.Since(start); took > 2*time.Second {
 		t.Errorf("the list waited %v for a stalled Podman list", took)
 	}
+	// The next list, within the backoff, does not ask and does not wait.
+	start = time.Now()
+	list, err = e.ListContainers(context.Background())
+	if err != nil || list[0].HealthStatus != nil || libpod.Load() != 1 {
+		t.Fatalf("after a stall: %v %+v, %d Podman lists", err, list, libpod.Load())
+	}
+	if took := time.Since(start); took > 100*time.Millisecond {
+		t.Errorf("the list after a stall took %v", took)
+	}
 }
 
 // An engine that had no Podman list is asked again after a while: an address
@@ -157,7 +173,10 @@ func TestNotPodmanIsForgottenAfterAWhile(t *testing.T) {
 	if libpod.Load() != 1 {
 		t.Fatalf("asked %d times", libpod.Load())
 	}
-	e.notPodmanAt.Store(time.Now().Add(-notPodmanFor - time.Second).UnixNano())
+	if after := time.Unix(0, e.podmanAskAfter.Load()); time.Until(after) < notPodmanFor-time.Minute {
+		t.Errorf("Docker is asked again in %v, not about notPodmanFor", time.Until(after))
+	}
+	e.podmanAskAfter.Store(time.Now().Add(-time.Second).UnixNano())
 	_, _ = e.ListContainers(ctx)
 	if libpod.Load() != 2 {
 		t.Errorf("not asked again after notPodmanFor: %d", libpod.Load())
