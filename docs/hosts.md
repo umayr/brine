@@ -419,10 +419,10 @@ and run in the background, with the outcome in Activity.
   auto-deploy (below) pulls the same way.
 
 - **This machine.** Stacks on this machine deploy through Brine's own agent, so
-  a trigger for this machine runs **Plan**, **Deploy** and **Stop** the same way,
-  with every refusal above, except that nothing here is ever a take-over (a stack
-  on this machine is Brine's own, as it is for the dill program). **Start**,
-  **restart** and **Git sync** still run as they did. The trigger's target does
+  a trigger for this machine runs **Plan**, **Deploy**, **Start**, **Stop** and
+  **Restart** the same way, with every refusal above, except that nothing here is
+  ever a take-over (a stack on this machine is Brine's own, as it is for the dill
+  program). **Git sync** pulls as it did and deploys nothing. The trigger's target does
   not change when that happens, in either direction, so existing triggers and
   schedules keep firing and go where this machine's stacks deploy. A stack with
   the broker's or secret-enabled labels is still refused.

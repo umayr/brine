@@ -49,7 +49,7 @@ The suite uses the same runner methods as Brine for file validation, stdin valid
 `internal/dill/testdata/dill-<version>/` holds Dill's published fixtures for the release the `Dockerfile` bundles; its README names the tag and commit. These tests run in `go test ./...` without a Dill binary.
 
 - `preflight/` is the contract set: each `preview-*` result must decode with its reported values intact, keep its outcome, and be refused as a later contract version. Only a succeeded result is accepted as an agent deployment preview. A new fixture with no entry in the test fails by file name.
-- `operation/` holds `dill.operation/1` results. Brine's decoder (`DecodeOperationResult`) is tested against every outcome and effects pair, truncation, a future version and extra fields; every other Dill output decoder must refuse these results, including successful ones.
+- `operation/` holds `dill.operation/1` results. Brine has no decoder for them since the local runner was removed; the Dill output decoders it keeps (the agent client's and the served project's) must refuse these results, including successful ones.
 - No vendored fixture, decoded preflight result or rendered preview may contain a `SENTINEL` secret marker.
 
 The goldens cover preflight and operation results only. Dill publishes none for `plan`, `ps` or `validate` JSON, agent deployment status or container metrics, which Brine tests against hand-written samples.
