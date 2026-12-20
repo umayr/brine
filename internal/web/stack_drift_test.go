@@ -145,8 +145,22 @@ func TestDriftNeverRunsAfterAnUnknownOutcome(t *testing.T) {
 	}
 	r.host.planReqs = nil
 	body := r.drift(t, "?fresh=1")
-	if !strings.Contains(body, `data-drift=""`) || len(r.host.planReqs) != 0 {
+	if !strings.Contains(body, `data-drift="unchecked"`) || !strings.Contains(body, "not compared · the last deploy has no final answer") || !strings.Contains(body, "Check again") || len(r.host.planReqs) != 0 {
 		t.Fatalf("after an unknown outcome: %d plans, %s", len(r.host.planReqs), body)
+	}
+}
+
+// While a deploy runs the line stays, says so and keeps Check again, without
+// asking the host.
+func TestDriftWhileADeployRuns(t *testing.T) {
+	r := deployedRig(t)
+	r.host.outcome = "running"
+	id := requestID(t, r.post("/web/stacks/web/host/plan", nil).Body.String())
+	r.post("/web/stacks/web/host/apply", url.Values{"request": {id}})
+	r.host.planReqs = nil
+	body := r.drift(t, "?fresh=1")
+	if !strings.Contains(body, `data-drift="unchecked"`) || !strings.Contains(body, "not compared · a deploy is running") || !strings.Contains(body, "Check again") || len(r.host.planReqs) != 0 {
+		t.Fatalf("during a deploy: %d plans, %s", len(r.host.planReqs), body)
 	}
 }
 

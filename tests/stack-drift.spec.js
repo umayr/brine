@@ -52,12 +52,17 @@ test.describe('drift on the stack status line', () => {
     await expect(page.locator('#stack-drift-note')).toContainText('api-token (missing)');
   });
 
-  test('nothing is compared while a deploy runs or its outcome is unknown', async ({ page }) => {
-    for (const stack of ['rollout', 'mailer', 'archive']) {
+  test('nothing is compared while a deploy runs or its outcome is unknown, and the line says so', async ({ page }) => {
+    for (const [stack, why] of [['rollout', 'a deploy is running'], ['mailer', 'the last deploy has no final answer']]) {
       await page.goto(base + '/stacks/' + stack);
-      await expect(drift(page)).toHaveAttribute('data-drift', '');
-      await expect(drift(page)).toHaveText('');
+      await expect(drift(page)).toHaveAttribute('data-drift', 'unchecked');
+      await expect(drift(page).locator('.stack-drift-quiet')).toHaveText('not compared · ' + why);
+      await expect(page.locator('#stack-drift-check')).toBeVisible();
     }
+    // Never deployed from Brine: nothing to compare with, nothing shown.
+    await page.goto(base + '/stacks/archive');
+    await expect(drift(page)).toHaveAttribute('data-drift', '');
+    await expect(drift(page)).toHaveText('');
   });
 
   test('checks again under Live Updates, never more often than every 30 seconds, and not while off', async ({ page }) => {
@@ -86,6 +91,9 @@ test.describe('drift on the stack status line', () => {
       await page.goto(base + '/stacks/homepage');
       await expect(drift(page)).toHaveAttribute('data-drift', 'changed');
       expect(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)).toBeLessThanOrEqual(0);
+      // The note sits under the badge, before the activity link, not after it.
+      const [note, link] = await Promise.all([page.locator('#stack-drift-note').boundingBox(), page.locator('#stack-activity-link').boundingBox()]);
+      expect(note.y).toBeLessThan(link.y);
       await page.locator('#stack-statusline').screenshot({ path: test.info().outputPath(`drift-${theme}.png`) });
     }
   });

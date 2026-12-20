@@ -4,6 +4,7 @@
   {{- if eq .Running "changed"}}{{template "ui/badge" (dict "Tone" "warn" "Label" "changed outside Brine")}}
   {{- else if eq .Running "matches"}}<span class="stack-drift-matches">matches the last deploy</span>
   {{- else if eq .Running "unknown"}}{{template "ui/badge" (dict "Tone" "unknown" "Label" "drift unknown")}}
+  {{- else if .Short}}<span class="stack-drift-quiet">not compared · {{.Short}}</span>
   {{- else}}<span class="stack-drift-quiet">not compared with the last deploy</span>{{end}}
   {{- if eq .Source "changed"}}<span class="ui-statusline-sep" aria-hidden="true">·</span><span class="ui-deployed-ahead" id="stack-drift-source">source changed since the last deploy ({{.What}})</span>{{end}}
   <button type="button" class="ui-button ui-button-link stack-drift-check" id="stack-drift-check" hx-get="/web/stacks/{{.Stack}}/drift?fresh=1" hx-target="#stack-drift" hx-swap="outerHTML" hx-sync="#stack-drift:replace" hx-disabled-elt="this" title="Plan the last deploy on its host again now. Last checked {{.At.UTC.Format "2006-01-02 15:04:05 UTC"}}">Check again</button>

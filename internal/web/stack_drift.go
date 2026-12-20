@@ -29,8 +29,10 @@ type driftView struct {
 	Running string
 	Changes []string
 	More    int
-	// Why says why Running is unknown or unchecked.
-	Why string
+	// Why says why Running is unknown or unchecked; Short says it in a few
+	// words beside "not compared", for a deploy running or without an answer.
+	Why   string
+	Short string
 	// Source is same, changed or unknown, and What says what changed.
 	Source string
 	What   string
@@ -97,8 +99,17 @@ func (h *Handler) drift(ctx context.Context, st *store.Stack, host string, fresh
 		return driftView{Stack: st.Name, Running: "unknown", Why: "Deploy records could not be read.", At: time.Now()}
 	}
 	// Only a deploy that succeeded, with nothing running or unknown after it,
-	// is a state to compare with.
-	if d.Last == nil || d.InProgress {
+	// is a state to compare with. While one is running, or after one with no
+	// final answer, the line says so and keeps Check again; with no deploy at
+	// all there is nothing to show.
+	switch {
+	case d.InProgress:
+		return driftView{Stack: st.Name, Running: "unchecked", Short: "a deploy is running", At: time.Now()}
+	case d.Unanswered:
+		return driftView{Stack: st.Name, Running: "unchecked", Short: "the last deploy has no final answer", At: time.Now()}
+	case d.State == deployedUnknown && d.Last == nil:
+		return driftView{Stack: st.Name, Running: "unchecked", Short: "the target changed without a deploy that succeeded", At: time.Now()}
+	case d.Last == nil:
 		return driftView{Stack: st.Name}
 	}
 	slot := h.driftCache.slot(st.Name)

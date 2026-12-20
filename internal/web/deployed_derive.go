@@ -53,6 +53,9 @@ type deployed struct {
 	Revision string
 	// Reason explains deployedUnknown.
 	Reason string
+	// Unanswered: deployedUnknown because a newer deploy, down or teardown has
+	// no final answer (stale or unknown), not because of what one reported.
+	Unanswered bool
 	// Last is the record of the deploy that succeeded and decided the marker,
 	// with or without a retained revision: what the stack last ran.
 	Last *hostdeploy.Record
@@ -116,9 +119,9 @@ func deriveDeployed(attempts []deployAttempt, now time.Time, pendingAfter time.D
 				}
 				continue
 			}
-			return done(deployed{State: deployedUnknown, At: at, Reason: "A " + action + " started but no outcome was recorded. Inspect the target."})
+			return done(deployed{State: deployedUnknown, Unanswered: true, At: at, Reason: "A " + action + " started but no outcome was recorded. Inspect the target."})
 		case attemptUnknown:
-			return done(deployed{State: deployedUnknown, At: at, Reason: "The last " + action + " has an unknown outcome. Inspect the target."})
+			return done(deployed{State: deployedUnknown, Unanswered: true, At: at, Reason: "The last " + action + " has an unknown outcome. Inspect the target."})
 		case attemptOK:
 			if action != "deploy" {
 				return done(deployed{State: deployedRemoved, At: at})
