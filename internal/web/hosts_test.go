@@ -641,6 +641,11 @@ func TestBuildHostViewRefusedAndChecking(t *testing.T) {
 			t.Errorf("refused, connected %v: %+v", connected, v)
 		}
 	}
+	// An agent too old for this Brine says so in the list, and its reason is kept.
+	old := buildHostView(hosts.Host{ID: "a", Name: "edge", Connected: false, Description: described, Refused: "upgrade the agent", RefusedNote: "Agent too old for this Brine"})
+	if old.Label != "Refused" || old.Note != "Agent too old for this Brine" || old.Reason != "upgrade the agent" {
+		t.Errorf("old agent: %+v", old)
+	}
 	v := buildHostView(hosts.Host{ID: "a", Name: "twin", Connected: true, Description: described, Checking: true})
 	if v.Label != "Connected" || v.Tone != "unknown" || !strings.Contains(v.Note, "not used until Brine can tell") {
 		t.Errorf("checking: %+v", v)

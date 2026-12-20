@@ -69,6 +69,13 @@ it holds the agent's key. To upgrade
 the agent, replace its container with a newer image and the same folders; it
 needs no new command.
 
+Brine refuses an agent from a release older than the oldest it works with
+(v0.15.0 now; a release that changes the agent API raises it). The host shows
+**Refused** with the reason, naming the agent's version, Brine's version and
+what to do ("upgrade the agent"), and Brine uses nothing on it until the agent
+is replaced; the pairing is kept. An agent whose version is not a release, such
+as a development build, is not checked.
+
 ## What the agent reads
 
 - It talks to the engine through its socket: `brine agent --engine docker` (the

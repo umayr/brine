@@ -1,6 +1,7 @@
 package web
 
 import (
+	"cmp"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -287,7 +288,7 @@ func buildHostView(host hosts.Host) hostView {
 
 	switch {
 	case host.Refused != "":
-		v.Tone, v.Label, v.Note, v.Reason = "err", hostRefused, "On the engine Brine itself uses", host.Refused
+		v.Tone, v.Label, v.Note, v.Reason = "err", hostRefused, cmp.Or(host.RefusedNote, "On the engine Brine itself uses"), host.Refused
 		v.Metrics, v.MetricsNote = "none", "Refused"
 	case !host.Connected:
 		v.Tone, v.Label = "unknown", hostDisconnected
