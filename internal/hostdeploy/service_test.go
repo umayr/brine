@@ -647,11 +647,11 @@ func TestLocalGateRefusesAtPlanAndApply(t *testing.T) {
 		t.Fatalf("apply: %v, applies %d", err, f.applies)
 	}
 	for _, action := range []string{ActionStop, ActionDown} {
-		if err := s.admitLocal(context.Background(), "web", LocalHost, action, "operator"); err != nil {
+		if err := s.admitLocal(context.Background(), "web", LocalHost, action, "operator", false); err != nil {
 			t.Fatalf("%s gated: %v", action, err)
 		}
 	}
-	if err := s.admitLocal(context.Background(), "web", "h1", ActionUp, "operator"); err != nil {
+	if err := s.admitLocal(context.Background(), "web", "h1", ActionUp, "operator", false); err != nil {
 		t.Fatalf("paired host gated: %v", err)
 	}
 }

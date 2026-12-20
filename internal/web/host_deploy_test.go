@@ -510,3 +510,53 @@ func TestHostStopAndDownNeedTheCSRFToken(t *testing.T) {
 		t.Fatalf("the host was reached: plans=%d applies=%d", len(r.host.planReqs), r.host.applies)
 	}
 }
+
+func TestHostStackWithBrokerLabelsOffersAnAcknowledgedRemoval(t *testing.T) {
+	r := newDeployRig(t)
+	r.store.SetHost("web", "h1")
+	r.host.actions = []string{"up", "stop", "down", "teardown"}
+	page := func() string { return r.do("GET", "/stacks/web", r.session, nil).Body.String() }
+	if strings.Contains(page(), `id="broker-removal"`) {
+		t.Fatal("offered for a stack with no labelled container")
+	}
+	form := url.Values{"action": {"down"}, "acknowledge_broker": {"on"}}
+	if w := r.post("/web/stacks/web/host/plan", form); !strings.Contains(w.Body.String(), "nothing to acknowledge") || len(r.host.planReqs) != 0 {
+		t.Fatalf("acknowledging with no labels: %s", w.Body.String())
+	}
+
+	r.host.existing = []*agentapi.Container{{Name: "/web-app", Stack: "web", Labels: map[string]string{"dill.secret-enabled": "SECRET-VALUE", "dill.stack": "web"}}}
+	body := page()
+	if !strings.Contains(body, `id="broker-removal"`) || !strings.Contains(body, "web-app (dill.secret-enabled)") || strings.Contains(body, "SECRET-VALUE") {
+		t.Fatalf("the offer: %s", body)
+	}
+	for _, action := range []string{"stop", "down", "teardown"} {
+		if !strings.Contains(body, `"action":"`+action+`","acknowledge_broker":"on"`) {
+			t.Errorf("no %s with the acknowledgement offered", action)
+		}
+	}
+
+	// A browser session passed the CSRF check; a token does not.
+	if w := r.do("POST", "/web/stacks/web/host/plan", hostsBearer(), form); w.Code != 403 || len(r.host.planReqs) != 0 {
+		t.Fatalf("with a token: %d", w.Code)
+	}
+	// Without the acknowledgement the request is as it was.
+	if r.post("/web/stacks/web/host/plan", url.Values{"action": {"down"}}); r.host.planReqs[len(r.host.planReqs)-1].GetRequest().GetAllowBrokerRemoval() {
+		t.Fatal("a plain down carried the acknowledgement")
+	}
+
+	review := r.post("/web/stacks/web/host/plan", form).Body.String()
+	if !strings.Contains(review, "data-host-broker-removal") || !strings.Contains(review, `name="confirm"`) ||
+		!strings.Contains(review, "does not clean up the broker's registrations or any secret store") || !strings.Contains(review, "down hooks") {
+		t.Fatalf("review: %s", review)
+	}
+	if !r.host.planReqs[len(r.host.planReqs)-1].GetRequest().GetAllowBrokerRemoval() {
+		t.Fatal("the host was not asked with the acknowledgement")
+	}
+	id := requestID(t, review)
+	if w := r.post("/web/stacks/web/host/apply", url.Values{"request": {id}}); w.Code != 409 || r.host.applies != 0 || !strings.Contains(w.Body.String(), "exact name") {
+		t.Fatalf("apply without the name: %d %s", w.Code, w.Body.String())
+	}
+	if w := r.post("/web/stacks/web/host/apply", url.Values{"request": {id}, "confirm": {"web"}}); w.Code != 200 || r.host.applies != 1 {
+		t.Fatalf("apply with the name: %d applies=%d", w.Code, r.host.applies)
+	}
+}

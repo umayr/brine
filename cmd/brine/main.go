@@ -359,8 +359,7 @@ func run() error {
 				return secretState.SecretEnabled(secretbindings.DeploymentID(stack))
 			}
 		}
-		in, closeInventory := openLocalInventory(cfg.DataDir, cfg.Engine, st, docker.ListContainers, secretRecord, filepath.Join(cfg.DataDir, "local-agent", "pkl-cache"))
-		in.engineSocket = cfg.EngineSocket
+		in, closeInventory := openLocalInventory(cfg.DataDir, st, docker.ListContainers, secretRecord, filepath.Join(cfg.DataDir, "local-agent", "pkl-cache"))
 		defer startLocalInventory(ctx, in, closeInventory, srv.NoteLocalInventory, log.Printf, time.Now)()
 	}
 	if cfg.AgentsEnabled {
