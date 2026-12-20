@@ -154,7 +154,7 @@ func newMigrationRigWith(t *testing.T, o migrationOptions) *migrationRig {
 	rig.secrets.Protected = rig.svc.Protected
 	// As in production, the deploy service is given the secrets manager, whose
 	// protected state refuses the actions that use the project.
-	rig.h.EnableHostDeploys(hostdeploy.New(&localDir{host: rig.host}, hostdeploy.NewStore(t.TempDir()), rig.secrets))
+	rig.h.EnableHostDeploys(localService(&localDir{host: rig.host}, hostdeploy.NewStore(t.TempDir()), rig.secrets))
 	rig.h.EnableLocalDeploys()
 	router := chi.NewRouter()
 	router.Use(authn.Middleware)

@@ -50,3 +50,26 @@ func TestProcessQuarantineRefusesEveryLocalPath(t *testing.T) {
 		})
 	}
 }
+
+// A runner whose quarantine was never configured refuses every local path too:
+// a missing check is not taken for no record.
+func TestUnconfiguredQuarantineRefusesEveryLocalPath(t *testing.T) {
+	s, st, runner, _ := dispatcherServer(t)
+	d := s.webhookDispatcher.(*webhookDispatcher)
+	host := &syntheticHost{outcome: "succeeded", actions: []string{"up", "start", "stop", "restart", "down"}}
+	s.EnableLocalAgent(host)
+	stack, _ := st.Get("example")
+	runner.Coordinator.CheckAdmission = nil
+	for _, action := range []string{"deploy", "start", "stop", "restart"} {
+		webhook := webhooks.Trigger{StackID: webhookStackID(stack), TargetID: d.localTargetID(), Action: action}
+		if got := run(d, webhook, "webhook-"+action); got.Status != "rejected" || got.Reason != "admission_denied" {
+			t.Fatalf("webhook %s: %+v", action, got)
+		}
+	}
+	if err := s.web.RewriteSecrets(context.Background(), "example"); !errors.Is(err, hostdeploy.ErrNoQuarantine) {
+		t.Fatalf("secret rewrite: %v", err)
+	}
+	if host.sent() != 0 {
+		t.Fatalf("the agent was asked: plans %d, applies %d", host.plans, host.applies)
+	}
+}

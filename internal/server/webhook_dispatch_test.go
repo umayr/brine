@@ -52,6 +52,8 @@ func dispatcherServerOn(t *testing.T, engine string) (*Server, *store.FSStore, *
 	}
 	runner.CheckSource = func(path string) error { _, e := st.ReadFile("example", filepath.Base(path)); return e }
 	runner.BeforeLegacyAction = func(context.Context, string) error { return nil }
+	// No process quarantine record names a stack, as on most machines.
+	runner.Coordinator.CheckAdmission = func(string) error { return nil }
 	s := New(cfg, agent.NewLocalAgent(nil, runner), st, nil, git.New(), original.authn)
 	svc, e := webhooks.OpenExisting(webhooks.Config{Directory: cfg.WebhooksDir, EncryptionKey: []byte{4, 4, 4, 4, 4, 4, 4, 4, 4, 4, 4, 4, 4, 4, 4, 4, 4, 4, 4, 4, 4, 4, 4, 4, 4, 4, 4, 4, 4, 4, 4, 4}})
 	if e != nil {

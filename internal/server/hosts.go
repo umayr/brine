@@ -70,14 +70,10 @@ func (s *Server) hostDeploys() *hostdeploy.Service {
 // record the dill program left before the upgrade refuses the stack on every
 // path through Brine's own agent, as it did on the API's.
 func (s *Server) quarantined(stack string) error {
-	if s.agent == nil || s.agent.Dill() == nil {
-		return errNoLegacyGate
+	if s.agent == nil || s.agent.Dill() == nil || s.agent.Dill().Coordinator.CheckAdmission == nil {
+		return hostdeploy.ErrNoQuarantine
 	}
-	check := s.agent.Dill().Coordinator.CheckAdmission
-	if check == nil {
-		return nil
-	}
-	return check(secretbindings.DeploymentID(stack))
+	return s.agent.Dill().Coordinator.CheckAdmission(secretbindings.DeploymentID(stack))
 }
 
 // errNoLegacyGate refuses a local deploy when the gate was never wired: a

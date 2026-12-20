@@ -339,3 +339,89 @@ func TestRemoveForBrokerRefusesAnythingElse(t *testing.T) {
 		})
 	}
 }
+
+// A Service whose quarantine was never wired refuses every action on Brine's
+// own host, and a check that says it is not configured refuses the same way.
+func TestLocalActionsNeedTheQuarantine(t *testing.T) {
+	for name, q := range map[string]func(string) error{
+		"nil":            nil,
+		"not configured": func(string) error { return ErrNoQuarantine },
+	} {
+		t.Run(name, func(t *testing.T) {
+			f := labelledHost()
+			s, in := setup(t, f)
+			in.Host, s.Quarantine = LocalHost, q
+			for _, action := range []string{ActionUp, ActionStop, ActionDown} {
+				in.Action = action
+				if _, err := s.Plan(context.Background(), in); !errors.Is(err, ErrNoQuarantine) {
+					t.Errorf("%s: %v", action, err)
+				}
+			}
+			if len(f.planReqs) != 0 {
+				t.Fatal("the agent was asked to plan")
+			}
+		})
+	}
+}
+
+// The probe finds a down RemoveForBroker would throw away before anything is
+// saved, so a person's open review of the stack stays.
+func TestRemoveForBrokerKeepsAnOpenReview(t *testing.T) {
+	f := labelledHost()
+	s, in := setup(t, f)
+	stacks, err := store.NewFSStore(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	s.Secrets = secretfiles.NewManager(secretfiles.NewStore(t.TempDir(), stacks))
+	s.Secrets.Protected = func(string) (bool, error) { return true, nil }
+	// On a host Brine never deployed the stack to, the down is not Brine's to
+	// send unattended.
+	in.Action = ActionStop
+	open, err := s.Plan(context.Background(), in)
+	if err != nil {
+		t.Fatal(err)
+	}
+	in.Action, in.Confirm = ActionDown, "web"
+	if _, err := s.RemoveForBroker(context.Background(), in); !errors.Is(err, ErrNotDeployedByBrine) || f.applies != 0 {
+		t.Fatalf("remove: %v, applies %d", err, f.applies)
+	}
+	if rec, err := s.Store.Load("web", open.RequestID); err != nil || rec.State != StateReviewed {
+		t.Fatalf("the open review was replaced: %v", err)
+	}
+}
+
+// A review RemoveForBroker saved and never sent, as when Brine stops between
+// its plan and its apply, cannot be applied from anywhere else on a protected
+// stack: that would skip the broker page's cleanup. State that cannot be read
+// refuses too.
+func TestApplyRefusesABrokerReviewLeftBehind(t *testing.T) {
+	f := labelledHost()
+	s, in := protectedLocal(t, f)
+	in.AllowBrokerRemoval, in.brokerMigration = true, true
+	rec, err := s.Plan(context.Background(), in)
+	if err != nil {
+		t.Fatal(err)
+	}
+	page := applyIn(rec, in)
+	page.Confirm = "web"
+	if _, err := s.Apply(context.Background(), page); !errors.Is(err, ErrBroker) || f.applies != 0 {
+		t.Fatalf("page apply: %v, applies %d", err, f.applies)
+	}
+	s.Secrets.Protected = func(string) (bool, error) { return false, errors.New("unreadable") }
+	migration := page
+	migration.brokerMigration = true
+	if _, err := s.Apply(context.Background(), migration); err == nil || f.applies != 0 {
+		t.Fatalf("unreadable state: %v, applies %d", err, f.applies)
+	}
+	s.Secrets.Protected = func(string) (bool, error) { return true, nil }
+	run, err := s.Apply(context.Background(), migration)
+	if err != nil {
+		t.Fatalf("broker apply: %v", err)
+	}
+	for p := run.Wait(context.Background(), 0); !p.Done; p = run.Wait(context.Background(), p.Next) {
+	}
+	if f.applies != 1 {
+		t.Fatalf("broker apply sent %d", f.applies)
+	}
+}

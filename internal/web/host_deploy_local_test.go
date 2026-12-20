@@ -14,6 +14,7 @@ import (
 	"github.com/umayr/brine/internal/hostdeploy"
 	"github.com/umayr/brine/internal/hosts"
 	"github.com/umayr/brine/internal/secretbroker"
+	"github.com/umayr/brine/internal/secretfiles"
 )
 
 // localDir is Brine's own agent and nothing else: no host is paired.
@@ -33,12 +34,20 @@ func (d *localDir) Client(id string) (agentapi.HostServiceClient, error) {
 
 // newLocalDeployRig is a Brine whose local stacks deploy through its own agent,
 // with hosts not enabled at all.
+// localService is the deploy service of a Brine whose process quarantine has
+// no record, as on most machines; production wires the real check.
+func localService(dir hostdeploy.Directory, st *hostdeploy.Store, secrets *secretfiles.Manager) *hostdeploy.Service {
+	svc := hostdeploy.New(dir, st, secrets)
+	svc.Quarantine = func(string) error { return nil }
+	return svc
+}
+
 func newLocalDeployRig(t *testing.T) (*deployRig, *localDir) {
 	t.Helper()
 	r := newDeployRig(t)
 	r.handler.hosts = nil // no paired hosts: --agents-enabled is off
 	dir := &localDir{host: r.host}
-	r.svc = hostdeploy.New(dir, hostdeploy.NewStore(t.TempDir()), nil)
+	r.svc = localService(dir, hostdeploy.NewStore(t.TempDir()), nil)
 	r.handler.EnableHostDeploys(r.svc)
 	r.handler.EnableLocalDeploys()
 	return r, dir
@@ -169,7 +178,7 @@ func TestExistingLocalStackDeploysAndGoesDownWithoutHistory(t *testing.T) {
 func TestBrokerProtectedLocalStackRefusesTheAgentsActions(t *testing.T) {
 	rig := newMigrationRig(t, true, secretbroker.ProviderVault)
 	host := &deployHost{actions: []string{"up", "stop", "down"}}
-	rig.h.EnableHostDeploys(hostdeploy.New(&localDir{host: host}, hostdeploy.NewStore(t.TempDir()), nil))
+	rig.h.EnableHostDeploys(localService(&localDir{host: host}, hostdeploy.NewStore(t.TempDir()), nil))
 	rig.h.EnableLocalDeploys()
 	body := rig.do("GET", "/stacks/demo", nil, true).Body.String()
 	for _, id := range []string{"host-plan-button", "host-stop-button", "host-down-button"} {

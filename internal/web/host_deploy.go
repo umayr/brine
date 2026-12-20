@@ -448,7 +448,7 @@ func (h *Handler) hostMessage(err error) hostNoticeData {
 		n.Text = "Nothing was changed. Brine will not deploy this stack until the state under host-deploys can be read."
 	case errors.Is(err, hostdeploy.ErrEngineChanged), errors.Is(err, hostdeploy.ErrVariables), errors.Is(err, hostdeploy.ErrNeedsTakeOver),
 		errors.Is(err, hostdeploy.ErrTakeOverLabel), errors.Is(err, hostdeploy.ErrNotReviewed), errors.Is(err, hostdeploy.ErrBroker),
-		errors.Is(err, hostdeploy.ErrConfirmStack), errors.Is(err, hostdeploy.ErrLegacySecret), errors.Is(err, hostdeploy.ErrQuarantined),
+		errors.Is(err, hostdeploy.ErrConfirmStack), errors.Is(err, hostdeploy.ErrLegacySecret), errors.Is(err, hostdeploy.ErrQuarantined), errors.Is(err, hostdeploy.ErrNoQuarantine),
 		errors.Is(err, hostdeploy.ErrBrokerRemoval), errors.Is(err, hostdeploy.ErrNotLabelled):
 		// Brine's own errors, lowercase as errors are; the page shows a sentence.
 		n.Text = sentence(err.Error()) + ". Nothing was sent."

@@ -735,13 +735,6 @@ func writeActionStatus(w http.ResponseWriter, action string, err error) {
 	fmt.Fprintf(w, "\n[brine:done] %s complete\n", action)
 }
 
-func (h *stackHandler) engine() string {
-	if h.runtimeEngine == "" {
-		return "docker"
-	}
-	return h.runtimeEngine
-}
-
 // gitUpdateSource updates the git source configuration (branch, folder, auto_deploy, etc.).
 func (h *stackHandler) gitUpdateSource(w http.ResponseWriter, r *http.Request) {
 	name := chi.URLParam(r, "name")

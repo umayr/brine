@@ -60,7 +60,7 @@ func managedWebHandler(t *testing.T) (*Handler, *managedWebEngine) {
 func managedAgent(t *testing.T, h *Handler) *deployHost {
 	t.Helper()
 	host := &deployHost{actions: allActions}
-	h.EnableHostDeploys(hostdeploy.New(&localDir{host: host}, hostdeploy.NewStore(t.TempDir()), nil))
+	h.EnableHostDeploys(localService(&localDir{host: host}, hostdeploy.NewStore(t.TempDir()), nil))
 	h.EnableLocalDeploys()
 	return host
 }

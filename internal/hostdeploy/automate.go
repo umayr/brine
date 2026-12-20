@@ -92,7 +92,7 @@ func (s *Service) Automate(ctx context.Context, in PlanInput, before func() erro
 // answer. A plan it could not send is discarded.
 func (s *Service) send(ctx context.Context, in PlanInput, out AutomateResult) (AutomateResult, error) {
 	rec := out.Record
-	run, err := s.Apply(ctx, ApplyInput{Stack: in.Stack, RequestID: rec.RequestID, Host: in.Host, Actor: in.Actor, Variables: in.Variables, Confirm: in.Confirm})
+	run, err := s.Apply(ctx, ApplyInput{Stack: in.Stack, RequestID: rec.RequestID, Host: in.Host, Actor: in.Actor, Variables: in.Variables, Confirm: in.Confirm, brokerMigration: in.brokerMigration})
 	if err != nil {
 		// Apply saves the record as sending only after every check passed, so an
 		// error before that leaves a review nobody asked to keep. Records are only
@@ -147,11 +147,25 @@ func (s *Service) RemoveForBroker(ctx context.Context, in PlanInput) (AutomateRe
 		return out, ErrBrokerRemoval
 	}
 	in.Action, in.AllowBrokerRemoval, in.brokerMigration = ActionDown, true, true
-	rec, err := s.Plan(ctx, in)
+	// Find out first, without saving anything, whether the down would be
+	// refused, so a person's open review is not replaced by a request that is
+	// then thrown away.
+	probe := in
+	probe.Transient = true
+	pr, err := s.Plan(ctx, probe)
 	if errors.Is(err, ErrNotLabelled) {
 		in.AllowBrokerRemoval, in.brokerMigration = false, false
-		rec, err = s.Plan(ctx, in)
+		probe.AllowBrokerRemoval, probe.brokerMigration = false, false
+		pr, err = s.Plan(ctx, probe)
 	}
+	if err != nil {
+		return out, err
+	}
+	if pr.TakeOver || pr.NotDeployedByBrine {
+		out.Record = pr
+		return out, ErrNotDeployedByBrine
+	}
+	rec, err := s.Plan(ctx, in)
 	if err != nil {
 		return out, err
 	}
