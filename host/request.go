@@ -108,6 +108,12 @@ type Request struct {
 	AllowPrivileged bool       // Up
 	// ForceImageRemoval lets Teardown remove images other containers reference.
 	ForceImageRemoval bool
+	// AllowBrokerRemoval lets Stop, Down and Teardown act on a stack whose
+	// containers are managed by a secret broker (they carry its labels), which
+	// they refuse otherwise. No secret file is read; a Down whose recipe has
+	// hooks is refused, since a hook's job would need them. It is part of what
+	// the review's digest binds. Up, Start, Restart and Job never take it.
+	AllowBrokerRemoval bool
 
 	// Timeout bounds waiting for health and jobs. Zero means the CLI's default.
 	// Stop, Down, Remove, Teardown and Job refuse a Timeout that is not zero: the

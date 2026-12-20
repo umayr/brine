@@ -53,6 +53,8 @@ func checkRemoval(r Request) error {
 		return refuse("Services need a recipe: without one only a whole stack is found")
 	case r.Action == Teardown && len(r.Services) > 0:
 		return refuse("teardown takes the whole stack")
+	case r.AllowBrokerRemoval && r.Action == Remove:
+		return refuse("AllowBrokerRemoval applies to stop, down and teardown only")
 	case r.ForceImageRemoval && r.Action != Teardown:
 		return refuse("ForceImageRemoval applies to teardown only")
 	case r.NoDeps || r.JobName != "" || r.RetryJob || r.Prune || r.ForceRecreate || r.AllowPrivileged || r.Pull != PullAsConfigured:
@@ -104,8 +106,10 @@ func (h *Host) prepareRemoval(ctx context.Context, request Request) (*removing, 
 func (h *Host) observeRemoval(ctx context.Context, ev *evaluated, engine orchestrator.Engine, engineID string) (*removing, error) {
 	request, cfg, stack := ev.request, ev.cfg, ev.stack
 	fail := func(err error) (*removing, error) { return nil, planError(ctx, err, ev.values) }
-	if err := orchestrator.RejectBrokerStack(ctx, engine, stack); err != nil {
-		return fail(err)
+	if !request.AllowBrokerRemoval {
+		if err := orchestrator.RejectBrokerStack(ctx, engine, stack); err != nil {
+			return fail(err)
+		}
 	}
 	var targets []orchestrator.RemovalTarget
 	if len(request.Services) > 0 {
@@ -153,6 +157,9 @@ func (h *Host) observeRemoval(ctx context.Context, ev *evaluated, engine orchest
 			return nil, &Error{Reason: ReasonOwnershipConflict, Detail: detail(err.Error(), ev.values)}
 		case err != nil:
 			return fail(err)
+		}
+		if request.AllowBrokerRemoval && len(out.before)+len(out.after) > 0 {
+			return nil, &Error{Reason: ReasonInvalidRequest, Detail: "AllowBrokerRemoval reads no secret files, and the recipe's down hooks run jobs that may need them"}
 		}
 	}
 	if out.order, err = dag.NewRemovalOrder(cfg, stack); err != nil {
