@@ -3,6 +3,7 @@ package web
 import (
 	"encoding/json"
 	"net/http"
+	"net/url"
 	"strings"
 	"testing"
 	"time"
@@ -280,5 +281,55 @@ func TestHostAttentionTellsAHostFromItsContainers(t *testing.T) {
 	}
 	if andWords([]string{"a", "b", "c"}) != "a, b and c" || andWords([]string{"a", "b"}) != "a and b" {
 		t.Error("andWords")
+	}
+}
+
+// A read is used only for the engine the host has now: an engine unknown when
+// it was read, or unknown now, is not guessed to be the same.
+func TestLastContainersNeedsTheSameKnownEngine(t *testing.T) {
+	e := newHostEngines(nil)
+	host := func(engineID string) hosts.Host {
+		h := hosts.Host{ID: "h"}
+		if engineID != "" {
+			h.Description = &agentapi.DescribeResponse{Engine: &agentapi.EngineInfo{Id: engineID}}
+		}
+		return h
+	}
+	for _, tc := range []struct {
+		read, now string
+		ok        bool
+	}{{"docker:a", "docker:a", true}, {"docker:a", "docker:b", false}, {"", "docker:a", false}, {"docker:a", "", false}, {"", "", false}} {
+		e.last[flightKey("h", kindContainers)] = &hostRead{val: []engine.ContainerInfo{running("x")}, at: time.Now(), engine: tc.read}
+		if got := e.lastContainers(host(tc.now)).Read; got != tc.ok {
+			t.Errorf("read on %q, now %q: used=%v", tc.read, tc.now, got)
+		}
+	}
+}
+
+// Revoking a host drops what Brine read of it, the failures too.
+func TestRevokeForgetsAHostsReads(t *testing.T) {
+	rig := newGroupsRig(t)
+	id, _ := rig.pair("alpha", agentapi.Access_ACCESS_DEPLOY, hosttest.NewEngine("e", unhealthy("sick")))
+	rig.get("/web/attention/hosts?view=page")
+	e := rig.handler.hosts.engines
+	e.mu.Lock()
+	e.failed[flightKey(id, kindImages)] = readFailure{at: time.Now(), state: groupTimeout}
+	_, read := e.last[flightKey(id, kindContainers)]
+	e.mu.Unlock()
+	if !read {
+		t.Fatal("the read was not kept")
+	}
+	if w := rig.do("POST", "/hosts/"+id+"/revoke", rig.session, url.Values{"confirm": {"alpha"}}); w.Code != http.StatusOK {
+		t.Fatalf("revoke: %d %s", w.Code, w.Body)
+	}
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	for _, k := range inventoryKinds {
+		if e.last[flightKey(id, k)] != nil {
+			t.Errorf("%s read kept", k)
+		}
+		if _, ok := e.failed[flightKey(id, k)]; ok {
+			t.Errorf("%s failure kept", k)
+		}
 	}
 }

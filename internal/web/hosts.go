@@ -499,5 +499,6 @@ func (h *Handler) hostRevoke(w http.ResponseWriter, r *http.Request) {
 		writeHostJSON(w, http.StatusInternalServerError, map[string]any{"error": "Couldn't remove the host. Check the list before trying again."})
 		return
 	}
+	h.hosts.engines.forget(id)
 	writeHostJSON(w, http.StatusOK, map[string]any{"ok": true, "redirect": hostsPath})
 }

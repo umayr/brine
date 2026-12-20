@@ -733,7 +733,7 @@ the owner:
 
 These come from reads Brine has already made for a page: the Containers,
 Images and host pages, and the Dashboard's counts. A read is used for 10
-minutes and dropped if the host's engine changed. The header count, refreshed
+minutes, and only while the host's engine is known and the same as when it was read; revoking a host drops its reads. The header count, refreshed
 under Live Updates on every page, never asks a host. Opening the Dashboard or
 the Attention page reads each connected host's containers once (a read in the
 last minute is reused), and those pages are not refreshed by Live Updates.

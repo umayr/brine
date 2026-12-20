@@ -222,11 +222,24 @@ func (e *hostEngines) lastContainers(host hosts.Host) hostContainers {
 		return out
 	}
 	last := e.last[key]
-	if last == nil || now.Sub(last.at) >= attentionHostFresh || (last.engine != "" && engineID != "" && last.engine != engineID) {
+	// The read must be of the engine the host has now. An engine not known
+	// when it was read, or not known now, is not taken to be the same one.
+	if last == nil || now.Sub(last.at) >= attentionHostFresh || last.engine == "" || engineID == "" || last.engine != engineID {
 		return out
 	}
 	out.Rows, out.At, out.Read = last.val.([]engine.ContainerInfo), last.at, true
 	return out
+}
+
+// forget drops what Brine read of a host, once it is revoked.
+func (e *hostEngines) forget(id string) {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	for _, k := range inventoryKinds {
+		delete(e.last, flightKey(id, k))
+		delete(e.failed, flightKey(id, k))
+	}
+	delete(e.known, id)
 }
 
 func (e *hostEngines) fetch(ctx context.Context, id, kind string) (any, error) {
