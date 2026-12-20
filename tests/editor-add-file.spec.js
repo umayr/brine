@@ -18,6 +18,10 @@ test('add file keeps validation and server errors visible in the dialog', async 
   await expect(dialog).toBeVisible();
   expect(await filename.evaluate(el => el.validity.patternMismatch)).toBe(true);
   expect(requests).toBe(0);
+  await filename.fill('../x.conf');
+  expect(await filename.evaluate(el => el.validity.patternMismatch)).toBe(true);
+  await filename.fill('conf/nginx.conf');
+  expect(await filename.evaluate(el => el.validity.valid)).toBe(true);
   await filename.fill('shared.pkl');
   await dialog.getByRole('button', { name: 'Create' }).click();
   await expect(dialog.locator('#new-file-result')).toHaveText('Unable to create file');

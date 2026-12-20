@@ -89,7 +89,7 @@ func TestFSStore_MultiFile(t *testing.T) {
 
 	// A workspace stack keeps plain text files besides Pkl, but not its own
 	// metadata or anything that is not a plain name.
-	for _, bad := range []string{"meta.json", ".hidden", "a b.", "-x.conf", "conf/app.conf", `c\app.conf`, ""} {
+	for _, bad := range []string{"meta.json", ".hidden", "a b.", "-x.conf", "conf/../x.conf", "/etc/x.conf", "conf//x.conf", ".d/x.conf", "conf/.x.conf", "conf/x.pkl", "a/b/c/d/e/f/g/h/i.conf", `c\app.conf`, ""} {
 		if err := st.WriteFile("mystack", bad, ""); err == nil {
 			t.Errorf("WriteFile %q should return error", bad)
 		}

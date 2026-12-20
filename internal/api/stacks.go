@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"net/url"
 	"os"
 	"slices"
 	"strings"
@@ -504,7 +505,7 @@ func (h *stackHandler) getFile(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	defer unlock()
-	filename := chi.URLParam(r, "filename")
+	filename := routeFilename(r)
 	content, err := h.store.ReadFile(name, filename)
 	if err != nil {
 		writeError(w, http.StatusNotFound, "Stack file unavailable; check the file name and local workspace storage")
@@ -522,7 +523,7 @@ func (h *stackHandler) writeFile(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	defer unlock()
-	filename := chi.URLParam(r, "filename")
+	filename := routeFilename(r)
 	var body struct {
 		Content string `json:"content"`
 	}
@@ -547,7 +548,7 @@ func (h *stackHandler) deleteFile(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	defer unlock()
-	filename := chi.URLParam(r, "filename")
+	filename := routeFilename(r)
 	if err := h.store.DeleteFile(name, filename); err != nil {
 		writeError(w, http.StatusBadRequest, err.Error())
 		return
@@ -793,4 +794,14 @@ func refuseHostStack(w http.ResponseWriter, stack *store.Stack) bool {
 	}
 	writeError(w, http.StatusConflict, "This stack deploys to a host, which this operation does not reach yet. Nothing was run on this machine.")
 	return true
+}
+
+// routeFilename is the file named in the route. A path below the top level
+// arrives with its slashes escaped, which the router leaves as they came.
+func routeFilename(r *http.Request) string {
+	name := chi.URLParam(r, "filename")
+	if decoded, err := url.PathUnescape(name); err == nil {
+		return decoded
+	}
+	return name
 }

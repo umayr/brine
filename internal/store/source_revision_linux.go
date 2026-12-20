@@ -25,6 +25,13 @@ import (
 // Keep descriptor-relative reads on the same mount, including bind mounts on
 // the same device. No approximation on kernels/filesystems without openat2.
 func openSourceAt(parent int, name string, directory bool) (*os.File, unix.Stat_t, error) {
+	return openSourceKind(parent, name, directory, false)
+}
+
+// openSourceKind is openSourceAt; nested says the folder is below the stack's
+// own: the stack's folder must be exactly 0700, a folder in it may also be an
+// older 0755 one, but never one another user owns or can write to.
+func openSourceKind(parent int, name string, directory, nested bool) (*os.File, unix.Stat_t, error) {
 	var st unix.Stat_t
 	flags := unix.O_RDONLY | unix.O_CLOEXEC | unix.O_NOFOLLOW | unix.O_NONBLOCK
 	if directory {
@@ -45,7 +52,7 @@ func openSourceAt(parent int, name string, directory bool) (*os.File, unix.Stat_
 	if directory {
 		typ, perm = unix.S_IFDIR, 0700
 	}
-	if unix.Fstat(fd, &st) != nil || st.Mode&unix.S_IFMT != typ || st.Mode&07777 != perm || st.Uid != uint32(os.Geteuid()) || (!directory && st.Nlink != 1) {
+	if unix.Fstat(fd, &st) != nil || st.Mode&unix.S_IFMT != typ || !(st.Mode&07777 == perm || nested && st.Mode&022 == 0) || st.Uid != uint32(os.Geteuid()) || (!directory && st.Nlink != 1) {
 		f.Close()
 		return nil, st, ErrSourceUnavailable
 	}
@@ -95,9 +102,11 @@ func sourceStateAt(ctx context.Context, stacks int, dir, name string) (SourceVie
 		return v, nil, ErrSourceUnavailable
 	}
 	v.Files = make(map[string][]byte)
-	size, entries := 0, 0
-	var walk func(*os.File, string) error
-	walk = func(dir *os.File, prefix string) error {
+	size, entries, visited := 0, 0, 0
+	// relaxed: the folder, or one above it, is not exactly 0700, which only a
+	// plain file may rely on.
+	var walk func(*os.File, string, bool) error
+	walk = func(dir *os.File, prefix string, relaxed bool) error {
 		for {
 			if err := ctx.Err(); err != nil {
 				return err
@@ -110,38 +119,42 @@ func sourceStateAt(ctx context.Context, stacks int, dir, name string) (SourceVie
 				return ErrSourceUnavailable
 			}
 			item := es[0]
-			entries++
-			if entries > 256 {
-				return ErrSourceUnavailable
+			// What a container keeps is looked past, but not without end.
+			if visited++; visited > 100000 {
+				return &folderError{strings.TrimSuffix(prefix, "/"), "holds too many entries to look through; move its data out of the stack's folder"}
 			}
 			p := prefix + item.Name()
 			if p == "meta.json" {
 				continue
 			}
-			// A plain file at the top level, other than Pkl, is source only when
-			// the editor made it. One a container wrote there is not read, kept or
-			// restored.
-			if prefix == "" && item.Type().IsRegular() && plainTopLevel(p) && !st.kept(p) {
+			// A plain file, other than Pkl, at any depth is source only when the
+			// editor made it. One a container wrote is not read, kept or restored.
+			plain := !item.IsDir() && plainFileName(item.Name()) && !(prefix == "" && strings.EqualFold(p, "meta.json"))
+			if plain && item.Type().IsRegular() && !st.kept(p) {
 				v.Ignored = append(v.Ignored, p)
 				continue
 			}
-			if !(prefix == "" && !item.IsDir() && plainTopLevel(p)) && !sourcePathOK(p, item.IsDir()) {
+			if relaxed && !item.IsDir() && isPklName(item.Name()) {
+				return &folderError{strings.TrimSuffix(prefix, "/"), "holds Pkl files; run chmod 700 on it"}
+			}
+			if entries++; entries > 256 {
+				return ErrSourceUnavailable
+			}
+			if plain && !plainKeptPath(p) || !plain && !sourcePathOK(p, item.IsDir()) {
 				return ErrSourceUnavailable
 			}
 			if item.IsDir() {
-				sub, _, err := openSourceAt(int(dir.Fd()), item.Name(), true)
+				sub, subst, err := openSourceKind(int(dir.Fd()), item.Name(), true, true)
 				if err != nil {
-					return err
+					return folderUnavailable(int(dir.Fd()), item.Name(), p)
 				}
-				n := len(v.Files)
-				err = walk(sub, p+"/")
+				err = walk(sub, p+"/", relaxed || subst.Mode&07777 != 0700)
 				sub.Close()
 				if err != nil {
 					return err
 				}
-				if len(v.Files) == n {
-					return ErrSourceUnavailable
-				}
+				// A folder with nothing in it that counts is not part of the
+				// source, and is harmless: it is not captured.
 				continue
 			}
 			if len(v.Files) >= maxSourceFiles {
@@ -156,7 +169,7 @@ func sourceStateAt(ctx context.Context, stacks int, dir, name string) (SourceVie
 		}
 		return nil
 	}
-	if e = walk(root, ""); e != nil {
+	if e = walk(root, "", false); e != nil {
 		return v, nil, e
 	}
 	// A file the stack keeps that is missing, or is a folder now, is a source that
@@ -306,7 +319,7 @@ func (s *FSStore) commitSource(ctx context.Context, name, baseline string, autom
 	}
 	st.SourceFiles = nil
 	for p := range next.Files {
-		if plainTopLevel(p) {
+		if plainKeptPath(p) {
 			st.keep(p)
 		}
 	}
@@ -457,17 +470,23 @@ func sourcePathOK(p string, dir bool) bool {
 				return false
 			}
 		}
-		// Below the top level only Pkl is source. A plain file at the top level is
-		// plainTopLevel, and the stack's own record says whether it is kept.
+		// Pkl is source at any depth; a plain file is source where the stack's own
+		// record keeps it (plainKeptPath), which this does not say.
 		return dir || isPklName(path.Base(p))
 	}
 	return false
 }
 
-// plainTopLevel is a file name the editor may keep beside the Pkl files: one
-// plain component that is not Pkl and not the stack's metadata, in any case.
-func plainTopLevel(p string) bool {
-	return !strings.Contains(p, "/") && sourceComponent.MatchString(p) && !isPklName(p) && !strings.EqualFold(p, "meta.json")
+// plainFileName is a name the editor may keep: one plain component that is not
+// Pkl.
+func plainFileName(name string) bool { return sourceComponent.MatchString(name) && !isPklName(name) }
+
+// plainKeptPath is a path the editor may keep beside the Pkl files, at the top
+// level or below it: plain components, no more than maxKeptDepth of them, not
+// Pkl and not the stack's metadata. The stack's own record says whether it is
+// kept.
+func plainKeptPath(p string) bool {
+	return !isPklName(path.Base(p)) && validateSourceFilename(p) == nil
 }
 
 func validSourceFiles(files map[string][]byte, entry string) bool {
@@ -479,7 +498,7 @@ func validSourceFiles(files map[string][]byte, entry string) bool {
 	}
 	size := 0
 	for p, b := range files {
-		if !sourcePathOK(p, false) && !plainTopLevel(p) {
+		if !sourcePathOK(p, false) && !plainKeptPath(p) {
 			return false
 		}
 		size += len(b)
@@ -506,4 +525,30 @@ func newLineage() (*SourceLineage, error) {
 		return nil, ErrSourceUnavailable
 	}
 	return &SourceLineage{Identity: hex.EncodeToString(b[:])}, nil
+}
+
+// folderError is a source folder that cannot be read as source, with what is
+// wrong with it and what to do. It is ErrSourceUnavailable to every check.
+type folderError struct{ path, why string }
+
+func (e *folderError) Error() string {
+	return ErrSourceUnavailable.Error() + ": the folder " + e.path + " " + e.why
+}
+func (e *folderError) Is(target error) bool { return target == ErrSourceUnavailable }
+
+// folderUnavailable says why the folder name, found as path, is not usable.
+func folderUnavailable(parent int, name, path string) error {
+	var st unix.Stat_t
+	if unix.Fstatat(parent, name, &st, unix.AT_SYMLINK_NOFOLLOW) != nil {
+		return ErrSourceUnavailable
+	}
+	switch {
+	case st.Mode&unix.S_IFMT != unix.S_IFDIR:
+		return &folderError{path, "is not a folder; remove or rename it"}
+	case st.Uid != uint32(os.Geteuid()):
+		return &folderError{path, "belongs to another user; give it to the user Brine runs as (chown) and run chmod 700 on it"}
+	case st.Mode&022 != 0:
+		return &folderError{path, "can be written by others; run chmod 700 on it"}
+	}
+	return ErrSourceUnavailable
 }
