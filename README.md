@@ -98,7 +98,7 @@ cat ~/.brine/credentials.json
 
 **Optional member email recovery:** With file-managed owner credentials, configure `BRINE_RECOVERY_SMTP_ADDR` (implicit TLS host:port) and `BRINE_RECOVERY_SMTP_FROM` at startup. If required, inject `BRINE_RECOVERY_SMTP_USER` and `BRINE_RECOVERY_SMTP_PASSWORD` privately. TLS verifies the relay against system roots, or exclusively against `BRINE_RECOVERY_SMTP_CA_PEM` if set. Do not put relay credentials in project source. Members enroll on **My stacks** using their current password and confirm a code delivered to their mailbox. The **Forgot your member password?** link on the sign-in page submits a request without revealing membership. Codes expire in ten minutes and can only be used once. Repeated requests do not replace a current code. A lost mail acknowledgement is not proof that delivery failed. After reset, sign in normally; old sessions are invalid. This does not reset the owner or grant access to another stack. If a verified mailbox is lost, the owner can remove and re-invite the member under a new identity. Protect recovery mailboxes and use HTTPS for Brine.
 
-**Forgot the file-backed owner's password?** Stop every Brine process using that data directory first: a running process caches the old password and sessions. As the service account, supply a new password (at least 15 characters) from a private password-manager pipe or mode-0600 input file, not a command-line argument. For example, `brine --reset-owner-password --data-dir /absolute/path/to/brine-data < /private/path/new-password`. Use a single line; stdin is never echoed and the command prints no credentials. It only replaces the password in an existing, complete credential file: it does not create accounts, rotate the API token or start a server. Restart normally and verify the new login. If directory sync fails after publication, inspect state before retrying. If the service uses `BRINE_AUTH_PASSWORD` or `--auth-password`, change the password in the deployment configuration instead; the file is not authoritative in that case.
+**Forgot the file-backed owner's password?** Stop every Brine process using that data directory first: a running process caches the old password and sessions. The reset refuses while one holds the directory's lock. As the service account, supply a new password (at least 15 characters) from a private password-manager pipe or mode-0600 input file, not a command-line argument. For example, `brine --reset-owner-password --data-dir /absolute/path/to/brine-data < /private/path/new-password`. Use a single line; stdin is never echoed and the command prints no credentials. It only replaces the password in an existing, complete credential file: it does not create accounts, rotate the API token or start a server. Restart normally and verify the new login. If directory sync fails after publication, inspect state before retrying. If the service uses `BRINE_AUTH_PASSWORD` or `--auth-password`, change the password in the deployment configuration instead; the file is not authoritative in that case.
 
 Open <http://localhost:8080> and sign in. To set credentials explicitly:
 
@@ -200,9 +200,11 @@ Podman instead, adjust `User`, `Group`, `ExecStart`, and the socket in the unit.
   username override, Brine uses the stored username, or `admin` if none exists.
 - Run only one Brine process per data directory. Brine holds `brine.lock` in it
   for as long as it runs, and a second Brine started on the same directory
-  refuses with "the data folder is in use by another Brine (pid …)". Brine
-  v0.15.0 and older take no lock and cannot be detected: stop them before
-  starting this release. If you edit or replace the
+  refuses with "the data folder is in use by another Brine (pid …)". So do
+  the offline commands: `--reset-owner-password`, `--process-quarantine
+  recover`, `--init-webhooks` and `--init-source-history`. Brine v0.15.0 and
+  older take no lock and cannot be detected: stop them before starting this
+  release. If you edit or replace the
   credentials file outside Brine, restart Brine with the verified file before
   using General. If an update reports uncertain durability, inspect the private
   file before restarting; Brine refuses further changes until restart.

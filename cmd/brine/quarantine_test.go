@@ -3,10 +3,12 @@ package main
 import (
 	"bytes"
 	"flag"
-	"github.com/umayr/brine/internal/secretbindings"
+	"io"
 	"os"
 	"strings"
 	"testing"
+
+	"github.com/umayr/brine/internal/secretbindings"
 )
 
 func TestQuarantineOperatorFlags(t *testing.T) {
@@ -17,7 +19,7 @@ func TestQuarantineOperatorFlags(t *testing.T) {
 	invoke := func(args ...string) (string, error) {
 		fs := flag.NewFlagSet("test", flag.ContinueOnError)
 		var out bytes.Buffer
-		act := registerQuarantineFlags(fs, &root, &out)
+		act := registerQuarantineFlags(fs, &root, &out, func(dir string) (io.Closer, error) { return lockInstance(dir, false) })
 		if err := fs.Parse(args); err != nil {
 			return "", err
 		}

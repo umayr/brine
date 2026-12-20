@@ -5,6 +5,7 @@ import (
 	"errors"
 	"flag"
 	"fmt"
+	"io"
 	"log"
 	"os"
 	"os/signal"
@@ -128,7 +129,7 @@ func run() error {
 	restoreDrill := flag.String("restore-drill", "", "restore this snapshot into --restore-drill-dir, load it, report what matched and exit")
 	restoreDrillDir := flag.String("restore-drill-dir", "", "new or empty private directory for --restore-drill")
 
-	quarantineAction := registerQuarantineFlags(flag.CommandLine, &cfg.DataDir, os.Stdout)
+	quarantineAction := registerQuarantineFlags(flag.CommandLine, &cfg.DataDir, os.Stdout, func(dir string) (io.Closer, error) { return lockInstance(dir, false) })
 	localInventoryFlag := flag.Bool("local-agent-inventory", false, "read-only: list what would be refused or behave differently once local stacks use Brine's own agent, then exit")
 	ver := flag.Bool("version", false, "print version and exit")
 	resetPassword := flag.Bool("reset-owner-password", false, "offline: replace only the existing file-backed owner password from redirected stdin, then exit")
@@ -177,6 +178,11 @@ func run() error {
 		if err := normalizeDataDir(cfg); err != nil {
 			return err
 		}
+		instance, err := lockInstance(cfg.DataDir, true)
+		if err != nil {
+			return err
+		}
+		defer instance.Close()
 		return server.InitializeWebhooks(cfg)
 	}
 	if *initSourceHistory {
@@ -189,6 +195,11 @@ func run() error {
 		if err := cfg.Validate(); err != nil {
 			return err
 		}
+		instance, err := lockInstance(cfg.DataDir, true)
+		if err != nil {
+			return err
+		}
+		defer instance.Close()
 		return snapshothistory.InitializeSourceArchive(cfg.SourceHistoryDir, cfg.SourceHistoryKey, cfg.DataDir)
 	}
 	if handled, err := quarantineAction(); handled {
@@ -214,7 +225,7 @@ func run() error {
 		return err
 	}
 	// Before anything reads or changes the data folder: one Brine per folder.
-	instance, err := lockInstance(cfg.DataDir)
+	instance, err := lockInstance(cfg.DataDir, true)
 	if err != nil {
 		return err
 	}

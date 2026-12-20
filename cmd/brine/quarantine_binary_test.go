@@ -3,13 +3,14 @@ package main
 import (
 	"context"
 	"encoding/json"
-	"github.com/umayr/brine/internal/secretbindings"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/umayr/brine/internal/secretbindings"
 )
 
 func TestQuarantineBinaryCLI(t *testing.T) {

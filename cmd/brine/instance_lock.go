@@ -21,10 +21,16 @@ const instanceLockName = "brine.lock"
 // folder refuses at once and names the first. The lock is held until the
 // returned file is closed; the kernel releases it when the process ends, so a
 // crash leaves no stale lock. The file is not inherited by child processes.
+// The offline commands take it too, so they refuse while Brine runs. With
+// create, a missing data folder is made (0700); without, it must exist.
 // Brine v0.15.0 and older take no such lock and cannot be detected.
-func lockInstance(dataDir string) (*os.File, error) {
-	if err := os.MkdirAll(dataDir, 0o700); err != nil {
-		return nil, fmt.Errorf("the data folder %s cannot be created: %w", dataDir, err)
+func lockInstance(dataDir string, create bool) (*os.File, error) {
+	if create {
+		if err := os.MkdirAll(dataDir, 0o700); err != nil {
+			return nil, fmt.Errorf("the data folder %s cannot be created: %w", dataDir, err)
+		}
+	} else if info, err := os.Stat(dataDir); err != nil || !info.IsDir() {
+		return nil, fmt.Errorf("the data folder %s does not exist", dataDir)
 	}
 	path := filepath.Join(dataDir, instanceLockName)
 	f, err := os.OpenFile(path, os.O_RDWR|os.O_CREATE|unix.O_NOFOLLOW, 0o600)

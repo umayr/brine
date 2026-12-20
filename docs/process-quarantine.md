@@ -22,6 +22,6 @@ brine --data-dir /absolute/original/data --process-quarantine=recover \
   --quarantine-inspected --quarantine-same-host
 ```
 
-Both confirmations are mandatory. The command checks boot-session change and exact-token identity; stale tokens cannot clear successor intents. Clearance is not a successful deployment result and does not run or replay any operation. These local operator commands use filesystem ownership/permissions, never start the HTTP server or engine, and never initialize missing quarantine state.
+Both confirmations are mandatory. Recovery is offline: it refuses while a Brine holds the data directory (`the data folder is in use by another Brine (pid …)`). The command checks boot-session change and exact-token identity; stale tokens cannot clear successor intents. Clearance is not a successful deployment result and does not run or replay any operation. These local operator commands use filesystem ownership/permissions, never start the HTTP server or engine, and never initialize missing quarantine state.
 
 Do not copy, relocate, roll back or replace the data root to recover. Boot evidence assumes the original execution host; the same-host flag is an operator confirmation, not machine attestation. Missing, malformed or insecure state requires investigation, not deletion/reinitialization. Destruction of the entire trusted root and all initialization anchors is outside the loss-detection guarantee.
