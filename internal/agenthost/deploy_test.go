@@ -12,6 +12,7 @@ import (
 	"strings"
 	"sync"
 	"sync/atomic"
+	"syscall"
 	"testing"
 	"time"
 
@@ -927,5 +928,148 @@ func TestUploadNeverReusesAFolderThatWasWrittenInto(t *testing.T) {
 	}
 	if fourth := mustUpload(t, c, "app", project); fourth == first || fourth == second {
 		t.Fatalf("an edited file was not noticed: %s", fourth)
+	}
+}
+
+// touch changes a stored snapshot the way a container bound into it could.
+func touch(t *testing.T, dir, stack, id string, change func(folder string)) {
+	t.Helper()
+	change(filepath.Join(dir, stack, id))
+}
+
+func TestUploadNoticesWhatElseChangedInAStoredSnapshot(t *testing.T) {
+	project := archive(t, [2]string{"main.pkl", "one"}, [2]string{"conf/", ""}, [2]string{"conf/app.conf", "a"}, [2]string{"link", "->main.pkl"})
+	changes := map[string]func(folder string){
+		"a link pointed elsewhere": func(f string) {
+			_ = os.Remove(filepath.Join(f, "link"))
+			if err := os.Symlink("conf/app.conf", filepath.Join(f, "link")); err != nil {
+				t.Fatal(err)
+			}
+		},
+		"a file's permissions": func(f string) {
+			if err := os.Chmod(filepath.Join(f, "conf", "app.conf"), 0o600); err != nil {
+				t.Fatal(err)
+			}
+		},
+		"a folder's permissions": func(f string) {
+			if err := os.Chmod(filepath.Join(f, "conf"), 0o777); err != nil {
+				t.Fatal(err)
+			}
+		},
+		"a folder's sticky bit": func(f string) {
+			if err := os.Chmod(filepath.Join(f, "conf"), 0o755|os.ModeSticky); err != nil {
+				t.Fatal(err)
+			}
+		},
+		"a second name for a file": func(f string) {
+			if err := os.Link(filepath.Join(f, "conf", "app.conf"), filepath.Join(filepath.Dir(f), "outside-name")); err != nil {
+				t.Fatal(err)
+			}
+		},
+		"a file replaced by a pipe": func(f string) {
+			p := filepath.Join(f, "conf", "app.conf")
+			_ = os.Remove(p)
+			if err := syscall.Mkfifo(p, 0o644); err != nil {
+				t.Fatal(err)
+			}
+		},
+		"a file removed": func(f string) { _ = os.Remove(filepath.Join(f, "conf", "app.conf")) },
+	}
+	for name, change := range changes {
+		t.Run(name, func(t *testing.T) {
+			c, _, _, dir := deploying(t)
+			first := mustUpload(t, c, "app", project)
+			touch(t, dir, "app", first, change)
+			if second := mustUpload(t, c, "app", project); second == first {
+				t.Fatal("a changed snapshot was reused")
+			}
+		})
+	}
+}
+
+func TestUploadStopsAtTheCopyLimit(t *testing.T) {
+	c, _, _, dir := deploying(t)
+	project := archive(t, [2]string{"main.pkl", "one"})
+	seen := map[string]bool{}
+	for i := 0; i < maxSnapshotCopies; i++ {
+		id := mustUpload(t, c, "app", project)
+		if seen[id] {
+			t.Fatalf("copy %d reused %s", i, id)
+		}
+		seen[id] = true
+		touch(t, dir, "app", id, func(f string) {
+			if err := os.WriteFile(filepath.Join(f, "log.txt"), []byte("x"), 0o644); err != nil {
+				t.Fatal(err)
+			}
+		})
+	}
+	_, err := uploadSummed(t, c, "app", project)
+	wantReason(t, err, agentapi.ReasonLimitExceeded)
+	entries, _ := os.ReadDir(filepath.Join(dir, "app"))
+	folders := 0
+	for _, e := range entries {
+		if e.IsDir() {
+			folders++
+		}
+	}
+	if folders != maxSnapshotCopies {
+		t.Errorf("%d folders kept, want %d", folders, maxSnapshotCopies)
+	}
+}
+
+func TestUploadGoesAroundAFolderItCannotRead(t *testing.T) {
+	if os.Geteuid() == 0 {
+		t.Skip("root reads everything")
+	}
+	c, _, _, dir := deploying(t)
+	project := archive(t, [2]string{"main.pkl", "one"}, [2]string{"conf/", ""}, [2]string{"conf/app.conf", "a"})
+	first := mustUpload(t, c, "app", project)
+	locked := filepath.Join(dir, "app", first, "conf")
+	if err := os.Chmod(locked, 0); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = os.Chmod(locked, 0o755) })
+	second := mustUpload(t, c, "app", project)
+	if second == first {
+		t.Fatal("an unreadable snapshot was reused")
+	}
+}
+
+func TestUploadReplacesOnlyWhatIsNotThere(t *testing.T) {
+	c, _, _, dir := deploying(t)
+	project := archive(t, [2]string{"main.pkl", "one"})
+	sum := sha256.Sum256(project)
+	id := snapshotID("app", sum[:], 0)
+
+	// A leftover folder without its metadata is a failed upload: it is replaced.
+	left := filepath.Join(dir, "app", id)
+	if err := os.MkdirAll(left, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(left, "junk"), []byte("x"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if got := mustUpload(t, c, "app", project); got != id {
+		t.Fatalf("id %s, want %s", got, id)
+	}
+	if _, err := os.Stat(filepath.Join(left, "junk")); !os.IsNotExist(err) {
+		t.Errorf("the leftover is still there: %v", err)
+	}
+
+	// Metadata that cannot be read is not the same as none: nothing is removed.
+	if err := os.WriteFile(filepath.Join(left, "data.txt"), []byte("container data"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	meta := left + ".json"
+	if err := os.Remove(meta); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Mkdir(meta, 0o700); err != nil { // reading it fails, and not with "does not exist"
+		t.Fatal(err)
+	}
+	_, err := uploadSummed(t, c, "app", project)
+	wantReason(t, err, agentapi.ReasonInternal)
+	if data, err := os.ReadFile(filepath.Join(left, "data.txt")); err != nil || string(data) != "container data" {
+		t.Fatalf("the folder was touched: %q %v", data, err)
 	}
 }

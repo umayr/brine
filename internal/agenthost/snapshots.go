@@ -17,6 +17,7 @@ import (
 	"sort"
 	"strconv"
 	"strings"
+	"syscall"
 	"time"
 
 	"github.com/umayr/dill/host"
@@ -162,23 +163,29 @@ func (s *Service) UploadProject(stream agentapi.HostService_UploadProjectServer)
 	// still holds exactly what was uploaded: a container bound into it may have
 	// written there. Such a folder is never removed or reused. The project
 	// goes into a folder of its own instead.
+	staged, err := readStaged(staging)
+	if err != nil {
+		return agentapi.NewError(agentapi.ReasonInternal, "the agent cannot store snapshots")
+	}
 	for n := 0; ; n++ {
 		id := snapshotID(stack, digest, n)
 		final := filepath.Join(stackDir, id)
-		if meta, err := readMeta(final); err == nil {
-			same, err := sameTree(staging, final)
-			if err != nil {
-				return agentapi.NewError(agentapi.ReasonInternal, "the agent cannot check the stored snapshot")
-			}
-			if same {
-				return stream.SendAndClose(snapshotResponse(id, meta))
-			}
-			if n >= maxSnapshotCopies {
-				return agentapi.NewError(agentapi.ReasonLimitExceeded, "this project has been stored too many times with changes made inside it")
+		stored, err := readMeta(final)
+		switch {
+		case err == nil:
+			if matchesStaged(staged, final) {
+				return stream.SendAndClose(snapshotResponse(id, stored))
 			}
 			continue
+		case !errors.Is(err, fs.ErrNotExist):
+			// Not knowing what is there is not the same as nothing being there.
+			return agentapi.NewError(agentapi.ReasonInternal, "the agent cannot read a stored snapshot")
 		}
-		// A leftover without its metadata is a failed upload of the same bytes.
+		if n >= maxSnapshotCopies {
+			return agentapi.NewError(agentapi.ReasonLimitExceeded, "this project has been stored too many times with changes made inside it")
+		}
+		// Nothing is stored under this ID, or a leftover without its metadata,
+		// which is a failed upload of the same bytes.
 		if err := os.RemoveAll(final); err != nil {
 			return agentapi.NewError(agentapi.ReasonInternal, "the agent cannot store snapshots")
 		}
@@ -205,16 +212,24 @@ func snapshotID(stack string, digest []byte, n int) string {
 	return hex.EncodeToString(sum[:16])
 }
 
-// treeEntry is what sameTree compares of one path.
+// treeEntry is what a stored folder must match of one path: the whole mode
+// (type, permissions, setgid and sticky bits), and for a file its contents.
 type treeEntry struct {
-	mode fs.FileMode // type, and permissions of files
-	size int64
+	mode fs.FileMode
 	link string
+	sum  [sha256.Size]byte
 }
 
-func readTree(dir string) (map[string]treeEntry, error) {
+// readStaged lists the freshly unpacked folder. It is the one side whose
+// errors are the agent's own.
+func readStaged(dir string) (map[string]treeEntry, error) {
 	out := map[string]treeEntry{}
-	err := filepath.WalkDir(dir, func(p string, e fs.DirEntry, err error) error {
+	root, err := os.OpenRoot(dir)
+	if err != nil {
+		return nil, err
+	}
+	defer root.Close()
+	err = filepath.WalkDir(dir, func(p string, e fs.DirEntry, err error) error {
 		if err != nil {
 			return err
 		}
@@ -226,10 +241,12 @@ func readTree(dir string) (map[string]treeEntry, error) {
 		if err != nil {
 			return err
 		}
-		entry := treeEntry{mode: info.Mode().Type()}
+		entry := treeEntry{mode: info.Mode()}
 		switch {
 		case info.Mode().IsRegular():
-			entry.mode, entry.size = info.Mode().Perm(), info.Size()
+			if entry.sum, err = fileSum(root, rel); err != nil {
+				return err
+			}
 		case info.Mode()&fs.ModeSymlink != 0:
 			if entry.link, err = os.Readlink(p); err != nil {
 				return err
@@ -241,58 +258,60 @@ func readTree(dir string) (map[string]treeEntry, error) {
 	return out, err
 }
 
-// sameTree is whether two folders hold the same files, folders and links with
-// the same contents and file permissions. Nothing is followed out of either.
-func sameTree(a, b string) (bool, error) {
-	left, err := readTree(a)
+var errDiffers = errors.New("differs")
+
+// matchesStaged is whether a stored folder holds exactly the staged files,
+// folders and links. It walks the stored side and stops at the first thing
+// that is not in the staged tree or differs, so it never descends into data a
+// container made, and anything it cannot read counts as a difference.
+func matchesStaged(want map[string]treeEntry, stored string) bool {
+	root, err := os.OpenRoot(stored)
 	if err != nil {
-		return false, err
+		return false
 	}
-	right, err := readTree(b)
-	if err != nil {
-		return false, err
-	}
-	if len(left) != len(right) {
-		return false, nil
-	}
-	for name, entry := range left {
-		if other, ok := right[name]; !ok || other != entry {
-			return false, nil
-		}
-	}
-	ra, err := os.OpenRoot(a)
-	if err != nil {
-		return false, err
-	}
-	defer ra.Close()
-	rb, err := os.OpenRoot(b)
-	if err != nil {
-		return false, err
-	}
-	defer rb.Close()
-	for name, entry := range left {
-		if !entry.mode.IsRegular() {
-			continue
-		}
-		x, err := fileSum(ra, name)
+	defer root.Close()
+	seen := 0
+	err = filepath.WalkDir(stored, func(p string, e fs.DirEntry, err error) error {
 		if err != nil {
-			return false, err
+			return errDiffers
 		}
-		y, err := fileSum(rb, name)
+		rel, err := filepath.Rel(stored, p)
 		if err != nil {
-			// A file that changed type or went away since it was listed differs.
-			return false, nil
+			return errDiffers
 		}
-		if x != y {
-			return false, nil
+		if rel == "." {
+			return nil
 		}
-	}
-	return true, nil
+		expected, ok := want[rel]
+		info, err := e.Info()
+		if !ok || err != nil || info.Mode() != expected.mode {
+			return errDiffers
+		}
+		seen++
+		switch {
+		case info.Mode().IsRegular():
+			// A file with another name for it may change from elsewhere.
+			if stat, ok := info.Sys().(*syscall.Stat_t); !ok || stat.Nlink > 1 {
+				return errDiffers
+			}
+			if sum, err := fileSum(root, rel); err != nil || sum != expected.sum {
+				return errDiffers
+			}
+		case info.Mode()&fs.ModeSymlink != 0:
+			if link, err := os.Readlink(p); err != nil || link != expected.link {
+				return errDiffers
+			}
+		}
+		return nil
+	})
+	return err == nil && seen == len(want)
 }
 
+// fileSum hashes a regular file. It opens without blocking, so that a pipe put
+// in place of the file cannot hang the agent, and checks the type once open.
 func fileSum(root *os.Root, name string) ([sha256.Size]byte, error) {
 	var sum [sha256.Size]byte
-	f, err := root.Open(name)
+	f, err := root.OpenFile(name, os.O_RDONLY|syscall.O_NONBLOCK, 0)
 	if err != nil {
 		return sum, err
 	}
@@ -449,8 +468,12 @@ func readMeta(dir string) (snapshotMeta, error) {
 	if err := json.Unmarshal(data, &meta); err != nil {
 		return meta, err
 	}
-	if info, err := os.Lstat(dir); err != nil || !info.IsDir() {
-		return meta, errors.New("the snapshot is gone")
+	info, err := os.Lstat(dir)
+	if err != nil {
+		return meta, err
+	}
+	if !info.IsDir() {
+		return meta, fmt.Errorf("the snapshot is gone: %w", fs.ErrNotExist)
 	}
 	return meta, nil
 }
