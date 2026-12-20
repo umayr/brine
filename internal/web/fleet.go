@@ -5,8 +5,8 @@ import (
 	"net/http"
 	"strconv"
 	"sync"
+	"time"
 
-	"github.com/umayr/brine/internal/agentapi"
 	"github.com/umayr/brine/internal/engine"
 	"github.com/umayr/brine/internal/hosts"
 )
@@ -80,14 +80,7 @@ func (e *hostEngines) snapshot(ctx context.Context, host hosts.Host) fleetHost {
 	if err == nil {
 		err = ierr
 	}
-	switch {
-	case isReadTimeout(err):
-		f.State = groupTimeout
-	case agentapi.ReasonOf(err) == agentapi.ReasonEngineUnavailable:
-		f.State = groupUnavailable
-	default:
-		f.State = groupFailed
-	}
+	f.State = readState(err)
 	return f
 }
 
@@ -132,14 +125,31 @@ func hostsNotAnswering(n int) string {
 	return strconv.Itoa(n) + " hosts not answering"
 }
 
-// hostAttention is one item for each host that is disconnected, or connected
-// with no engine. It uses only what the directory already knows: nothing here
-// asks a host anything, so the pill and the lists never wait on one.
+// hostAttention is one item for each host that is refused, disconnected, or
+// connected with no engine, and the container problems of the others from
+// Brine's newest read of them. It uses only what the directory knows and what
+// pages have already read: nothing here asks a host anything, so the pill and
+// the lists never wait on one. A host whose containers were not read has no
+// container items; hostsNotRead names it, and it is never said to be fine.
 func hostAttention(in attentionInput) []attentionItem {
 	var items []attentionItem
+	known := map[string]map[string]bool{}
+	for _, s := range in.Stacks {
+		if s.Host == "" {
+			continue
+		}
+		if known[s.Host] == nil {
+			known[s.Host] = map[string]bool{}
+		}
+		known[s.Host][s.Name] = true
+	}
 	for _, host := range in.Hosts {
 		item := attentionItem{Title: host.Name, Href: "/hosts/" + host.ID, Action: "Open", At: host.LastSeen}
 		switch {
+		case host.Refused != "":
+			item.Sev, item.Kind = attentionErr, "Host refused"
+			item.Reason = host.Refused + " Brine does not read or deploy to this host."
+			item.At = time.Time{}
 		case !host.Connected:
 			item.Sev, item.Kind = attentionUnknown, "Host disconnected"
 			item.Reason = "Brine has no connection to this host's agent, so its containers and images are not known."
@@ -149,12 +159,57 @@ func hostAttention(in attentionInput) []attentionItem {
 			item.Reason = "The agent is connected but its container engine is not answering."
 			item.AtLabel = "last answered"
 		default:
+			read := in.HostContainers[host.ID]
+			if read.Failed != "" {
+				item.Sev, item.Kind, item.At, item.AtLabel = attentionUnknown, "Containers not read", read.FailedAt, "tried"
+				item.Href = "/containers?host=" + host.ID
+				item.Reason = readFailedReason[read.Failed]
+				items = append(items, item)
+				continue
+			}
+			if read.Read && !in.StacksUnavailable {
+				items = append(items, containerAttention(read.Rows, known[host.ID], containerPlace{
+					Host: host.Name, At: read.At,
+					Href: func(c engine.ContainerInfo) string { return "/hosts/" + host.ID + "/containers/" + c.ID },
+				})...)
+			}
 			continue
 		}
 		items = append(items, item)
 	}
 	return items
 }
+
+// readFailedReason says why a host's containers are not known, by the state
+// of Brine's newest read of them.
+var readFailedReason = map[string]string{
+	groupTimeout:     "Brine's last read of this host's containers timed out, so their problems are not known.",
+	groupUnavailable: "The host's container engine did not answer Brine's last read, so its containers' problems are not known.",
+	groupFailed:      "Brine's last read of this host's containers failed, so their problems are not known.",
+}
+
+// hostsNotRead is the connected, usable hosts whose containers Brine has no
+// current read of, and whether any host's read is older than attentionReread,
+// so that a page someone opens reads them once.
+func hostsNotRead(in attentionInput, now time.Time) (names []string, reread bool) {
+	for _, host := range in.Hosts {
+		if host.Refused != "" || !host.Connected || (host.Description != nil && host.Description.GetEngine().GetId() == "") {
+			continue
+		}
+		read := in.HostContainers[host.ID]
+		if read.Failed == "" && !read.Read {
+			names = append(names, host.Name)
+		}
+		if !read.Read || now.Sub(read.At) >= attentionReread {
+			reread = true
+		}
+	}
+	return names, reread
+}
+
+// attentionReread is how old a host's container read may be before the
+// Dashboard or the Attention page, opened by someone, reads it again.
+const attentionReread = time.Minute
 
 // dashboardHosts is the Dashboard's counts for paired hosts. It is read apart
 // from the page, which never waits on a host.

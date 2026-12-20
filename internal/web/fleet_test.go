@@ -3,13 +3,16 @@ package web
 import (
 	"encoding/json"
 	"net/http"
+	"net/url"
 	"strings"
 	"testing"
 	"time"
 
 	"github.com/umayr/brine/internal/agentapi"
 	"github.com/umayr/brine/internal/engine"
+	"github.com/umayr/brine/internal/hosts"
 	"github.com/umayr/brine/internal/hosttest"
+	"github.com/umayr/brine/internal/store"
 )
 
 func unhealthy(name string) engine.ContainerInfo {
@@ -101,11 +104,13 @@ func TestDashboardHostCountsLoadApartAndSilentHostsAreUnknown(t *testing.T) {
 			t.Errorf("attention: missing %q in %s", want, att)
 		}
 	}
-	if strings.Contains(att, "Not answering") || strings.Contains(att, `href="/hosts/`+d+`"`) {
-		t.Error("attention reads hosts: a host whose engine is down has an item")
+	// The Dashboard's reads of the two connected hosts failed: each is
+	// "Containers not read", apart from the disconnected one, and never fine.
+	if strings.Contains(att, "Not answering") || strings.Contains(att, `href="/hosts/`+d+`"`) || strings.Count(att, `ui-attention-kind">Containers not read`) != 2 || !strings.Contains(att, `href="/containers?host=`+d+`"`) {
+		t.Errorf("attention: the failed reads are not their own items: %s", att)
 	}
-	if !strings.Contains(rig.get("/web/attention/count").Body.String(), `data-count="1"`) {
-		t.Error("the pill does not count the disconnected host")
+	if !strings.Contains(rig.get("/web/attention/count").Body.String(), `data-count="3"`) {
+		t.Error("the pill does not count the disconnected host and the failed reads")
 	}
 }
 
@@ -176,5 +181,155 @@ func TestFleetReadsAHostOncePerRefresh(t *testing.T) {
 	rig.get("/web/dashboard/hosts")
 	if n := eng.Lists() - before; n != 1 {
 		t.Errorf("a refresh listed containers %d times", n)
+	}
+}
+
+// A paired host's container problems come from a read a page made, never from
+// the pill or the page render. The Attention page reads once when opened, and
+// a read older than attentionHostFresh, or of an engine since replaced, is no
+// read: the host is named as not read, never fine.
+func TestRemoteContainerProblemsComeFromReadsPagesMade(t *testing.T) {
+	rig := newGroupsRig(t)
+	eng := hosttest.NewEngine("e", running("ok"), unhealthy("sick"))
+	id, _ := rig.pair("alpha", agentapi.Access_ACCESS_DEPLOY, eng)
+
+	before := eng.Calls()
+	page := rig.get("/attention").Body.String()
+	if strings.Contains(page, "sick") || !strings.Contains(page, `hx-get="/web/attention/hosts?view=page" hx-trigger="load"`) || !strings.Contains(page, "Reading the containers on alpha") {
+		t.Fatalf("before a read: %s", page)
+	}
+	if pill := rig.get("/web/attention/count").Body.String(); !strings.Contains(pill, `data-count="0"`) || eng.Calls() != before {
+		t.Fatalf("the pill or the page asked the host, or counted it: %s", pill)
+	}
+
+	part := rig.get("/web/attention/hosts?view=page").Body.String()
+	for _, want := range []string{"sick", "Unhealthy", "alpha · nginx:1", `href="/hosts/` + id + `/containers/`, "read <time", `id="attention-count" hx-swap-oob="true">1<`} {
+		if !strings.Contains(part, want) {
+			t.Errorf("read: missing %q in %s", want, part)
+		}
+	}
+	if strings.Contains(part, "hx-get=") || strings.Contains(part, "not read") {
+		t.Errorf("the answer asks again or names a read host: %s", part)
+	}
+
+	read := eng.Calls()
+	if pill := rig.get("/web/attention/count").Body.String(); !strings.Contains(pill, `data-count="1"`) {
+		t.Errorf("the pill does not count the problem read: %s", pill)
+	}
+	if page := rig.get("/attention").Body.String(); !strings.Contains(page, "sick") || strings.Contains(page, `hx-get="/web/attention/hosts`) {
+		t.Errorf("a fresh read is read again on open: %s", page)
+	}
+	if eng.Calls() != read {
+		t.Errorf("the pill or the page asked the host after it was read")
+	}
+
+	// Old reads are no reads.
+	now := time.Now
+	rig.handler.hosts.engines.now = func() time.Time { return now().Add(attentionHostFresh + time.Second) }
+	page = rig.get("/").Body.String()
+	if strings.Contains(page, "sick") || !strings.Contains(page, "Reading the containers on alpha") || !strings.Contains(page, `hx-get="/web/attention/hosts?view=dashboard"`) {
+		t.Errorf("an old read is used: %s", page)
+	}
+}
+
+// A host Brine could not use, could not reach or could not read is its own
+// item, never a container problem and never fine.
+func TestHostAttentionTellsAHostFromItsContainers(t *testing.T) {
+	now := time.Now()
+	desc := &agentapi.DescribeResponse{Engine: &agentapi.EngineInfo{Id: "docker:x"}}
+	exited := engine.ContainerInfo{ID: "c2", Name: "shop-db", Stack: "shop", State: "exited", Status: "Exited (1) 1 minute ago"}
+	in := attentionInput{
+		Now:    now,
+		Stacks: []*store.Stack{{Name: "shop", Host: "h-ok"}},
+		Hosts: []hosts.Host{
+			{ID: "h-refused", Name: "refused", Connected: true, Refused: "On the engine Brine itself uses.", Description: desc},
+			{ID: "h-off", Name: "off"},
+			{ID: "h-failed", Name: "failed", Connected: true, Description: desc},
+			{ID: "h-unread", Name: "unread", Connected: true, Description: desc},
+			{ID: "h-ok", Name: "ok", Connected: true, Description: desc},
+		},
+		HostContainers: map[string]hostContainers{
+			"h-failed": {Failed: groupTimeout, FailedAt: now},
+			"h-ok":     {Read: true, At: now, Rows: []engine.ContainerInfo{{ID: "c1", Name: "shop-web", Stack: "shop", State: "running"}, exited}},
+		},
+	}
+	got := map[string]attentionItem{}
+	for _, item := range hostAttention(in) {
+		got[item.Title] = item
+	}
+	if it := got["refused"]; it.Kind != "Host refused" || it.Sev != attentionErr || !strings.Contains(it.Reason, "On the engine Brine itself uses.") {
+		t.Errorf("refused: %+v", it)
+	}
+	if it := got["off"]; it.Kind != "Host disconnected" {
+		t.Errorf("disconnected: %+v", it)
+	}
+	if it := got["failed"]; it.Kind != "Containers not read" || it.Sev != attentionUnknown || !strings.Contains(it.Reason, "timed out") {
+		t.Errorf("failed read: %+v", it)
+	}
+	if _, ok := got["unread"]; ok {
+		t.Error("a host not read has an item")
+	}
+	if it := got["shop"]; it.Kind != "Degraded" || it.Meta != "ok · 1/2 running" || !strings.Contains(it.Reason, "shop-db: Exited (1)") || it.Href != "/stacks/shop" || it.AtLabel != "read" {
+		t.Errorf("stack on a paired host: %+v", it)
+	}
+	if len(got) != 4 {
+		t.Errorf("items: %v", got)
+	}
+	names, reread := hostsNotRead(in, now)
+	if strings.Join(names, ",") != "unread" || !reread {
+		t.Errorf("not read: %v %v", names, reread)
+	}
+	if andWords([]string{"a", "b", "c"}) != "a, b and c" || andWords([]string{"a", "b"}) != "a and b" {
+		t.Error("andWords")
+	}
+}
+
+// A read is used only for the engine the host has now: an engine unknown when
+// it was read, or unknown now, is not guessed to be the same.
+func TestLastContainersNeedsTheSameKnownEngine(t *testing.T) {
+	e := newHostEngines(nil)
+	host := func(engineID string) hosts.Host {
+		h := hosts.Host{ID: "h"}
+		if engineID != "" {
+			h.Description = &agentapi.DescribeResponse{Engine: &agentapi.EngineInfo{Id: engineID}}
+		}
+		return h
+	}
+	for _, tc := range []struct {
+		read, now string
+		ok        bool
+	}{{"docker:a", "docker:a", true}, {"docker:a", "docker:b", false}, {"", "docker:a", false}, {"docker:a", "", false}, {"", "", false}} {
+		e.last[flightKey("h", kindContainers)] = &hostRead{val: []engine.ContainerInfo{running("x")}, at: time.Now(), engine: tc.read}
+		if got := e.lastContainers(host(tc.now)).Read; got != tc.ok {
+			t.Errorf("read on %q, now %q: used=%v", tc.read, tc.now, got)
+		}
+	}
+}
+
+// Revoking a host drops what Brine read of it, the failures too.
+func TestRevokeForgetsAHostsReads(t *testing.T) {
+	rig := newGroupsRig(t)
+	id, _ := rig.pair("alpha", agentapi.Access_ACCESS_DEPLOY, hosttest.NewEngine("e", unhealthy("sick")))
+	rig.get("/web/attention/hosts?view=page")
+	e := rig.handler.hosts.engines
+	e.mu.Lock()
+	e.failed[flightKey(id, kindImages)] = readFailure{at: time.Now(), state: groupTimeout}
+	_, read := e.last[flightKey(id, kindContainers)]
+	e.mu.Unlock()
+	if !read {
+		t.Fatal("the read was not kept")
+	}
+	if w := rig.do("POST", "/hosts/"+id+"/revoke", rig.session, url.Values{"confirm": {"alpha"}}); w.Code != http.StatusOK {
+		t.Fatalf("revoke: %d %s", w.Code, w.Body)
+	}
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	for _, k := range inventoryKinds {
+		if e.last[flightKey(id, k)] != nil {
+			t.Errorf("%s read kept", k)
+		}
+		if _, ok := e.failed[flightKey(id, k)]; ok {
+			t.Errorf("%s failure kept", k)
+		}
 	}
 }

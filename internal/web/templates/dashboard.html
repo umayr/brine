@@ -10,11 +10,7 @@
     <a href="/stacks/new" class="ui-button ui-button-primary ui-button-sm" data-palette-action="New stack">{{icon "plus"}}<span>New stack</span></a>
   </header>
 
-  {{if .Attention}}
-  {{template "ui/attention" (dict "Items" .Attention "Summary" .Summary "Limit" .AttentionLimit "More" .AttentionMore "MoreHref" "/attention")}}
-  {{else}}
-  {{template "ui/attention-clear"}}
-  {{end}}
+  {{template "ui/attention-queue" .Queue}}
 
   <nav class="dash-summary" aria-label="Inventory summary">
     <a href="/stacks">{{if .StacksUnavailable}}<b>—</b> stacks <span class="dash-unavailable">unavailable</span>{{else}}<b>{{.Stats.Stacks}}</b> {{if eq .Stats.Stacks 1}}stack{{else}}stacks{{end}}{{end}}</a>
