@@ -248,7 +248,13 @@ func main() {
 	r.Post("/login", authn.HandleLogin)
 	r.Post("/logout", authn.HandleLogout)
 	timeouts := httpx.Timeouts{Default: 30 * time.Second, Lifecycle: 30 * time.Second}
-	webHandler := web.New(ag, fixtureStacks, rs, gr, "docker", true, authn, 30*time.Second)
+	deployTimeout := 30 * time.Second
+	if *syntheticDeployed {
+		// rollout's deploy is seeded running and must read as in progress for as
+		// long as the fixture serves, not turn stale deployTimeout+1m after start.
+		deployTimeout = 24 * time.Hour
+	}
+	webHandler := web.New(ag, fixtureStacks, rs, gr, "docker", true, authn, deployTimeout)
 	if *syntheticManaged {
 		manager := secretfiles.NewManager(secretfiles.NewStore(dir, fixtureStacks))
 		manager.Providers = fixtureProviders{}
@@ -307,7 +313,7 @@ func main() {
 	if *syntheticDeployed {
 		stacks := newFixtureDeployed()
 		webHandler.EnableSyntheticSourceHistory(fixtureSource{stacks: stacks}, fixtureSource{stacks: stacks})
-		if err := seedDeployed(deploys, dir); err != nil {
+		if err := seedDeployed(deploys, dir, st, variables); err != nil {
 			log.Fatal(err)
 		}
 	}

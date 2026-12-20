@@ -67,6 +67,16 @@ func (fixtureAgent) UploadProject(stream grpc.ClientStreamingServer[agentapi.Upl
 func (fixtureAgent) Plan(_ context.Context, r *agentapi.PlanRequest) (*agentapi.PlanResponse, error) {
 	req := r.GetRequest()
 	plan := &agentapi.DeployPlan{Stack: req.GetStack(), Action: req.GetAction().String(), Digest: "fixture-digest"}
+	drift := req.GetRecipe().GetSnapshotId() == driftSnapshot
+	switch {
+	case drift && req.GetStack() == "observability":
+		plan.Changes = []*agentapi.PlannedChange{{Resource: &agentapi.DeployResource{Kind: "container", Name: "observability-web", Service: "web"}, Verb: "none"}}
+		return &agentapi.PlanResponse{Answer: &agentapi.PlanResponse_Plan{Plan: plan}}, nil
+	case drift && req.GetStack() == "search":
+		return &agentapi.PlanResponse{Answer: &agentapi.PlanResponse_Refusal{Refusal: &agentapi.Refusal{Reason: "secret_file_unavailable", Secrets: []*agentapi.SecretState{
+			{Grant: &agentapi.SecretGrant{Name: "api-token", Mode: 0o400}, Status: "missing"},
+		}}}}, nil
+	}
 	if req.GetStack() == "homepage" {
 		plan.Changes = []*agentapi.PlannedChange{{
 			Resource: &agentapi.DeployResource{Kind: "container", Name: "fixture-web", Service: "fixture-web"}, Verb: "recreate",

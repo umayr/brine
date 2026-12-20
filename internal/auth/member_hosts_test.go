@@ -33,7 +33,7 @@ func TestMembersCannotUseHostDeploys(t *testing.T) {
 			{"POST", "/web/stacks/media/host"}, {"POST", "/web/stacks/media/host/plan"}, {"POST", "/web/stacks/media/host/apply"},
 			{"POST", "/web/stacks/media/host/cancel"}, {"POST", "/web/stacks/media/host/acknowledge"}, {"POST", "/web/stacks/media/host/fence"},
 			{"POST", "/web/stacks/media/host/discard"}, {"GET", "/web/stacks/media/host/status"}, {"GET", "/web/stacks/media/host/history"},
-			{"GET", "/web/stacks/media/host/output"},
+			{"GET", "/web/stacks/media/host/output"}, {"GET", "/web/stacks/media/drift"},
 		} {
 			if m.permits(httptest.NewRequest(tc.method, tc.path, nil)) {
 				t.Errorf("%s was admitted to %s %s", role, tc.method, tc.path)

@@ -1,6 +1,10 @@
 package web
 
-import "time"
+import (
+	"time"
+
+	"github.com/umayr/brine/internal/hostdeploy"
+)
 
 // attemptState is how a deploy record of the stack's host ended, in the terms
 // the deployed revision is decided by.
@@ -22,6 +26,8 @@ type deployAttempt struct {
 	// reported it: none, partial, complete or unknown.
 	Effects               string
 	StartedAt, FinishedAt time.Time
+	// Record is the deploy record the attempt was read from.
+	Record *hostdeploy.Record
 }
 
 // deployedState is Brine's derived claim about which source revision a stack
@@ -47,6 +53,18 @@ type deployed struct {
 	Revision string
 	// Reason explains deployedUnknown.
 	Reason string
+	// Unanswered: deployedUnknown because a newer deploy, down or teardown has
+	// no final answer (stale or unknown), not because of what one reported.
+	Unanswered bool
+	// Last is the record of the deploy that succeeded and decided the marker,
+	// with or without a retained revision: what the stack last ran.
+	Last *hostdeploy.Record
+	// Newest is the request ID of the stack's newest request on the host that
+	// was sent, of any action and outcome.
+	Newest string
+	// Stopped is set when the newest such request after Last is a stop: Brine
+	// stopped what it deployed, so its plan differing is no drift.
+	Stopped bool
 	// At is when the deciding record finished (or started, when it never finished).
 	At time.Time
 	// InProgress: a deploy, down or teardown newer than the deciding record is
@@ -101,17 +119,17 @@ func deriveDeployed(attempts []deployAttempt, now time.Time, pendingAfter time.D
 				}
 				continue
 			}
-			return done(deployed{State: deployedUnknown, At: at, Reason: "A " + action + " started but no outcome was recorded. Inspect the target."})
+			return done(deployed{State: deployedUnknown, Unanswered: true, At: at, Reason: "A " + action + " started but no outcome was recorded. Inspect the target."})
 		case attemptUnknown:
-			return done(deployed{State: deployedUnknown, At: at, Reason: "The last " + action + " has an unknown outcome. Inspect the target."})
+			return done(deployed{State: deployedUnknown, Unanswered: true, At: at, Reason: "The last " + action + " has an unknown outcome. Inspect the target."})
 		case attemptOK:
 			if action != "deploy" {
 				return done(deployed{State: deployedRemoved, At: at})
 			}
 			if a.Revision == "" {
-				return done(deployed{State: deployedUnknown, At: at, Reason: "The last deploy that succeeded did not use a retained source revision. Checkpoint the source before deploying to track it."})
+				return done(deployed{State: deployedUnknown, At: at, Last: a.Record, Reason: "The last deploy that succeeded did not use a retained source revision. Checkpoint the source before deploying to track it."})
 			}
-			return done(deployed{State: deployedAt, Revision: a.Revision, At: at})
+			return done(deployed{State: deployedAt, Revision: a.Revision, At: at, Last: a.Record})
 		}
 	}
 	return done(deployed{State: deployedNever})
