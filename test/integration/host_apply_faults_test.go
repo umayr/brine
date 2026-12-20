@@ -422,7 +422,7 @@ func TestHostApplyStateFolder(t *testing.T) {
 
 // What a process that is killed leaves.
 func TestHostApplyKilled(t *testing.T) {
-	for _, point := range []string{"pull", "create", "recreate"} {
+	for _, point := range []string{"pull", "create", "start", "recreate"} {
 		t.Run(point, func(t *testing.T) {
 			f, proxy := proxied(t)
 			f.recipe(map[string]string{"web": sleeper("")})
@@ -436,7 +436,7 @@ func TestHostApplyKilled(t *testing.T) {
 				r.Pull = host.PullAlways
 			}
 			p := f.plan(r)
-			pattern := map[string]string{"pull": pathPull, "create": pathCreate, "recreate": `/containers/[^/]+/stop$`}[point]
+			pattern := map[string]string{"pull": pathPull, "create": pathCreate, "start": `/containers/[^/]+/start$`, "recreate": `/containers/[^/]+/stop$`}[point]
 			held := proxy.add(call(http.MethodPost, pattern), false, 0)
 			held.armed.Store(true)
 			id := f.id()
@@ -470,10 +470,11 @@ func TestHostApplyKilled(t *testing.T) {
 			}
 			// The first create is the engine's probe of the spec, before the
 			// service's own step begins: nothing of the service was touched.
-			// In a recreate the old container is being stopped: that step had
-			// begun, so it is unknown and not "not attempted".
+			// By the start call the service's container exists and is being
+			// started, and in a recreate the old one is being stopped: those
+			// steps had begun, so they are unknown and not "not attempted".
 			web := serviceResult(got, "web")
-			want := map[string]host.ResourceState{"create": host.ResourceNotAttempted, "recreate": host.ResourceUnknown}[point]
+			want := map[string]host.ResourceState{"create": host.ResourceNotAttempted, "start": host.ResourceUnknown, "recreate": host.ResourceUnknown}[point]
 			if web == nil || web.State != want || want == host.ResourceUnknown && web.Reason != host.ReasonInterrupted {
 				t.Fatal("the step that was running:", web, got.Resources)
 			}
