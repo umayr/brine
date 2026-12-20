@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"io"
 	"io/fs"
+	"maps"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -272,7 +273,7 @@ func (in localInventory) dataInOwnFolder(ctx context.Context, s *store.Stack, co
 						continue // only the project's files are there
 					}
 					seen[rel] = true
-					say(s.Name, "differs", fmt.Sprintf(reasonDataFmt, containerName(c), rel, home), fmt.Sprintf(fixDataFmt, mixedFolderFix(root, home, rel, movable)))
+					say(s.Name, "differs", fmt.Sprintf(reasonDataFmt, containerName(c), rel, home), fmt.Sprintf(fixDataFmt, mixedFolderFix(root, home, rel, movable, held)))
 					continue
 				}
 			case strings.HasSuffix(rel, ".pkl") || slices.Contains(s.SourceFiles, rel):
@@ -363,17 +364,21 @@ const maxListedMoves = 20
 
 // mixedFolderFix says how to move what a container keeps in a folder that also
 // holds files of the project: those stay, and Brine ships them.
-func mixedFolderFix(root, home, rel string, movable []string) string {
-	text := "the folder " + rel + " also holds files of the project, which stay where they are and are shipped by Brine; move only what a container keeps in it"
+func mixedFolderFix(root, home, rel string, movable []string, held map[string]bool) string {
+	text := "the folder " + rel + " also holds files of the project, which stay where they are and are shipped by Brine; move only what a container keeps in it, and copy the project's files into the new folder as the starting point Brine then keeps up to date (Dill compares the old and the new folder before Brine ships them)"
 	if len(movable) > maxListedMoves {
-		return text + " (" + fmt.Sprint(len(movable)) + " entries; list them with ls -la " + shellQuote(filepath.Join(root, filepath.FromSlash(rel))) + " and move each one that is not a file of the project into the same place below " + shellQuote(home) + ")"
+		return text + " (" + fmt.Sprint(len(movable)) + " entries; list them with ls -la " + shellQuote(filepath.Join(root, filepath.FromSlash(rel))) + ", move each one that is not a file of the project into the same place below " + shellQuote(home) + ", and cp -p each file of the project there too)"
 	}
 	var cmds []string
 	for _, p := range movable {
 		dest := filepath.Join(home, filepath.FromSlash(p))
 		cmds = append(cmds, "mkdir -p "+shellQuote(filepath.Dir(dest))+" && mv "+shellQuote(filepath.Join(root, filepath.FromSlash(p)))+" "+shellQuote(dest))
 	}
-	return text + ": " + strings.Join(cmds, " && ")
+	for _, p := range slices.Sorted(maps.Keys(held)) {
+		dest := filepath.Join(home, filepath.FromSlash(p))
+		cmds = append(cmds, "mkdir -p "+shellQuote(filepath.Dir(dest))+" && cp -p "+shellQuote(filepath.Join(root, filepath.FromSlash(p)))+" "+shellQuote(dest))
+	}
+	return text + ": " + strings.Join(cmds, " && ") + " (the commands make the folders they need and are safe to run again only if the new folder is empty or missing)"
 }
 
 // gitTracks reports whether Git tracks a path of a checkout: a read-only look,

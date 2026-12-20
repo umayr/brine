@@ -644,12 +644,14 @@ func TestInventoryMovesOnlyWhatAContainerKeptInAFolderWithProjectFiles(t *testin
 		"mkdir -p '" + home + "/conf' && mv '" + root + "/conf/written.txt' '" + home + "/conf/written.txt'",
 		"mkdir -p '" + home + "/conf/sites' && mv '" + root + "/conf/sites/cache' '" + home + "/conf/sites/cache'",
 		"stay where they are",
+		"mkdir -p '" + home + "/conf' && cp -p '" + root + "/conf/default.conf' '" + home + "/conf/default.conf'",
+		"mkdir -p '" + home + "/conf/sites' && cp -p '" + root + "/conf/sites/a.conf' '" + home + "/conf/sites/a.conf'",
 	} {
 		if !strings.Contains(got, want) {
 			t.Errorf("missing %q in\n%s", want, got)
 		}
 	}
-	for _, not := range []string{"mv '" + root + "/conf' ", "default.conf'", "a.conf'", "keeps only"} {
+	for _, not := range []string{"mv '" + root + "/conf' ", "mv '" + root + "/conf/default.conf'", "mv '" + root + "/conf/sites/a.conf'", "keeps only"} {
 		if strings.Contains(got, not) {
 			t.Errorf("unexpected %q in\n%s", not, got)
 		}
@@ -690,7 +692,57 @@ func TestInventoryKeepsPklModulesOfABoundFolder(t *testing.T) {
 	var out bytes.Buffer
 	in.report(context.Background(), &out)
 	got := out.String()
-	if !strings.Contains(got, "mv '"+root+"/lib/cache.db'") || strings.Contains(got, "mv '"+root+"/lib' ") || strings.Contains(got, "m.pkl'") || strings.Contains(got, "PklProject'") {
+	if !strings.Contains(got, "mv '"+root+"/lib/cache.db'") || strings.Contains(got, "mv '"+root+"/lib' ") || strings.Contains(got, "mv '"+root+"/lib/m.pkl'") || strings.Contains(got, "mv '"+root+"/lib/sub/PklProject'") || !strings.Contains(got, "cp -p '"+root+"/lib/m.pkl'") {
 		t.Fatalf("\n%s", got)
+	}
+}
+
+// The printed commands are run, not only read: after them the new folder holds
+// what the container kept and the project's files, and the old folder keeps the
+// project's files and loses only what the container kept.
+func TestInventoryMixedFolderCommandsLeaveTheLayoutDillAccepts(t *testing.T) {
+	data := t.TempDir()
+	root := filepath.Join(data, "stacks", "app")
+	for file, body := range map[string]string{"conf/default.conf": "listen 80;\n", "conf/written.txt": "kept", "conf/sites/a.conf": "a", "conf/sites/cache/x.db": "d"} {
+		if err := os.MkdirAll(filepath.Dir(filepath.Join(root, file)), 0o700); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(filepath.Join(root, file), []byte(body), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	stack := &store.Stack{Name: "app", PklPath: filepath.Join(root, "compose.pkl"), SourceFiles: []string{"conf/default.conf", "conf/sites/a.conf"}}
+	in := inventoryOf(stack)
+	in.dataDir = data
+	in.containers = func(context.Context) ([]engine.ContainerInfo, error) {
+		return []engine.ContainerInfo{{ID: "1", Name: "/app_web", Stack: "app", Labels: map[string]string{"dill.managed": "true", "dill.stack": "app", "dill.service": "web"}}}, nil
+	}
+	in.bindSources = func(context.Context, string) ([]string, error) { return []string{filepath.Join(root, "conf")}, nil }
+	var out bytes.Buffer
+	in.report(context.Background(), &out)
+	line := out.String()
+	i := strings.Index(line, "mkdir -p")
+	if i < 0 {
+		t.Fatal(line)
+	}
+	command, _, _ := strings.Cut(line[i:], " (the commands make")
+	if out2, err := exec.Command("sh", "-c", command).CombinedOutput(); err != nil {
+		t.Fatalf("%s: %v %s", command, err, out2)
+	}
+	home := filepath.Join(data, "local-agent", "stacks", "app")
+	for file, body := range map[string]string{"conf/default.conf": "listen 80;\n", "conf/written.txt": "kept", "conf/sites/a.conf": "a", "conf/sites/cache/x.db": "d"} {
+		if got, err := os.ReadFile(filepath.Join(home, file)); err != nil || string(got) != body {
+			t.Errorf("new %s: %q %v", file, got, err)
+		}
+	}
+	for _, file := range []string{"conf/default.conf", "conf/sites/a.conf"} {
+		if _, err := os.Stat(filepath.Join(root, file)); err != nil {
+			t.Errorf("the project's %s was moved: %v", file, err)
+		}
+	}
+	for _, file := range []string{"conf/written.txt", "conf/sites/cache"} {
+		if _, err := os.Stat(filepath.Join(root, file)); !os.IsNotExist(err) {
+			t.Errorf("%s was not moved", file)
+		}
 	}
 }
