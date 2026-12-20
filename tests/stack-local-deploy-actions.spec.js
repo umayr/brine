@@ -99,3 +99,19 @@ for (const theme of ['light', 'dark']) {
     await own.screenshot({ path: test.info().outputPath(`inventory-page-${theme}.png`) });
   });
 }
+
+for (const theme of ['light', 'dark']) {
+  test(`at 390 px in the ${theme} theme, the Plan tab it opens is fully in view`, async ({ page }) => {
+    await page.setViewportSize({ width: 390, height: 844 });
+    await page.emulateMedia({ colorScheme: theme });
+    await page.goto(new URL('/stacks/observability', base).href);
+    await page.locator('#host-plan-button').click();
+    const tab = page.locator('#tab-Plan');
+    await expect(tab).toHaveAttribute('aria-selected', 'true');
+    const strip = await page.locator('.ui-tabs[role="tablist"]').boundingBox();
+    const box = await tab.boundingBox();
+    expect(box.x).toBeGreaterThanOrEqual(strip.x - 0.5);
+    expect(box.x + box.width).toBeLessThanOrEqual(strip.x + strip.width + 0.5);
+    await page.locator('.ui-tabs[role="tablist"]').screenshot({ path: test.info().outputPath(`plan-tab-${theme}.png`) });
+  });
+}
