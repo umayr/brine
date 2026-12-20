@@ -15,6 +15,7 @@ import (
 	"path/filepath"
 	"regexp"
 	"sort"
+	"strconv"
 	"strings"
 	"time"
 
@@ -31,6 +32,9 @@ const (
 	maxArchiveFiles  = 200_000
 	maxNameBytes     = 4096
 	maxUploads       = 2
+	// maxSnapshotCopies bounds the folders kept for one upload whose earlier
+	// folders were written into.
+	maxSnapshotCopies = 20
 )
 
 var (
@@ -142,16 +146,9 @@ func (s *Service) UploadProject(stream agentapi.HostService_UploadProjectServer)
 	if err := os.MkdirAll(stackDir, 0o700); err != nil {
 		return agentapi.NewError(agentapi.ReasonInternal, "the agent cannot store snapshots")
 	}
-	sum := sha256.Sum256([]byte(stack + "\x00" + hex.EncodeToString(digest)))
-	id := hex.EncodeToString(sum[:16])
-	final := filepath.Join(stackDir, id)
 
 	s.deploying.snapshot.Lock()
 	defer s.deploying.snapshot.Unlock()
-	if meta, err := readMeta(final); err == nil {
-		// The same project again is the same snapshot.
-		return stream.SendAndClose(snapshotResponse(id, meta))
-	}
 	staging, err := os.MkdirTemp(incoming, "unpack-*")
 	if err != nil {
 		return agentapi.NewError(agentapi.ReasonInternal, "the agent cannot store snapshots")
@@ -161,19 +158,154 @@ func (s *Service) UploadProject(stream agentapi.HostService_UploadProjectServer)
 	if err != nil {
 		return err
 	}
-	// A leftover without its metadata is a failed upload of the same bytes.
-	if err := os.RemoveAll(final); err != nil {
-		return agentapi.NewError(agentapi.ReasonInternal, "the agent cannot store snapshots")
+	// The same project again is the same snapshot, but only while its folder
+	// still holds exactly what was uploaded: a container bound into it may have
+	// written there. Such a folder is never removed or reused. The project
+	// goes into a folder of its own instead.
+	for n := 0; ; n++ {
+		id := snapshotID(stack, digest, n)
+		final := filepath.Join(stackDir, id)
+		if meta, err := readMeta(final); err == nil {
+			same, err := sameTree(staging, final)
+			if err != nil {
+				return agentapi.NewError(agentapi.ReasonInternal, "the agent cannot check the stored snapshot")
+			}
+			if same {
+				return stream.SendAndClose(snapshotResponse(id, meta))
+			}
+			if n >= maxSnapshotCopies {
+				return agentapi.NewError(agentapi.ReasonLimitExceeded, "this project has been stored too many times with changes made inside it")
+			}
+			continue
+		}
+		// A leftover without its metadata is a failed upload of the same bytes.
+		if err := os.RemoveAll(final); err != nil {
+			return agentapi.NewError(agentapi.ReasonInternal, "the agent cannot store snapshots")
+		}
+		if err := os.Rename(staging, final); err != nil {
+			return agentapi.NewError(agentapi.ReasonInternal, "the agent cannot store snapshots")
+		}
+		meta := snapshotMeta{Digest: hex.EncodeToString(digest), Files: files, Bytes: size, Uploaded: time.Now().UTC()}
+		if err := writeJSON(final+".json", meta); err != nil {
+			_ = os.RemoveAll(final)
+			return agentapi.NewError(agentapi.ReasonInternal, "the agent cannot store snapshots")
+		}
+		return stream.SendAndClose(snapshotResponse(id, meta))
 	}
-	if err := os.Rename(staging, final); err != nil {
-		return agentapi.NewError(agentapi.ReasonInternal, "the agent cannot store snapshots")
+}
+
+// snapshotID names the n-th folder of one upload of a stack. The first is
+// named by the upload alone.
+func snapshotID(stack string, digest []byte, n int) string {
+	key := stack + "\x00" + hex.EncodeToString(digest)
+	if n > 0 {
+		key += "\x00" + strconv.Itoa(n)
 	}
-	meta := snapshotMeta{Digest: hex.EncodeToString(digest), Files: files, Bytes: size, Uploaded: time.Now().UTC()}
-	if err := writeJSON(final+".json", meta); err != nil {
-		_ = os.RemoveAll(final)
-		return agentapi.NewError(agentapi.ReasonInternal, "the agent cannot store snapshots")
+	sum := sha256.Sum256([]byte(key))
+	return hex.EncodeToString(sum[:16])
+}
+
+// treeEntry is what sameTree compares of one path.
+type treeEntry struct {
+	mode fs.FileMode // type, and permissions of files
+	size int64
+	link string
+}
+
+func readTree(dir string) (map[string]treeEntry, error) {
+	out := map[string]treeEntry{}
+	err := filepath.WalkDir(dir, func(p string, e fs.DirEntry, err error) error {
+		if err != nil {
+			return err
+		}
+		rel, err := filepath.Rel(dir, p)
+		if err != nil || rel == "." {
+			return err
+		}
+		info, err := e.Info()
+		if err != nil {
+			return err
+		}
+		entry := treeEntry{mode: info.Mode().Type()}
+		switch {
+		case info.Mode().IsRegular():
+			entry.mode, entry.size = info.Mode().Perm(), info.Size()
+		case info.Mode()&fs.ModeSymlink != 0:
+			if entry.link, err = os.Readlink(p); err != nil {
+				return err
+			}
+		}
+		out[rel] = entry
+		return nil
+	})
+	return out, err
+}
+
+// sameTree is whether two folders hold the same files, folders and links with
+// the same contents and file permissions. Nothing is followed out of either.
+func sameTree(a, b string) (bool, error) {
+	left, err := readTree(a)
+	if err != nil {
+		return false, err
 	}
-	return stream.SendAndClose(snapshotResponse(id, meta))
+	right, err := readTree(b)
+	if err != nil {
+		return false, err
+	}
+	if len(left) != len(right) {
+		return false, nil
+	}
+	for name, entry := range left {
+		if other, ok := right[name]; !ok || other != entry {
+			return false, nil
+		}
+	}
+	ra, err := os.OpenRoot(a)
+	if err != nil {
+		return false, err
+	}
+	defer ra.Close()
+	rb, err := os.OpenRoot(b)
+	if err != nil {
+		return false, err
+	}
+	defer rb.Close()
+	for name, entry := range left {
+		if !entry.mode.IsRegular() {
+			continue
+		}
+		x, err := fileSum(ra, name)
+		if err != nil {
+			return false, err
+		}
+		y, err := fileSum(rb, name)
+		if err != nil {
+			// A file that changed type or went away since it was listed differs.
+			return false, nil
+		}
+		if x != y {
+			return false, nil
+		}
+	}
+	return true, nil
+}
+
+func fileSum(root *os.Root, name string) ([sha256.Size]byte, error) {
+	var sum [sha256.Size]byte
+	f, err := root.Open(name)
+	if err != nil {
+		return sum, err
+	}
+	defer f.Close()
+	if info, err := f.Stat(); err != nil || !info.Mode().IsRegular() {
+		return sum, errors.New("not a file")
+	}
+	h := sha256.New()
+	if _, err := io.Copy(h, f); err != nil {
+		return sum, err
+	}
+	copy(sum[:], h.Sum(nil))
+	return sum, nil
 }
 
 func snapshotResponse(id string, m snapshotMeta) *agentapi.UploadProjectResponse {

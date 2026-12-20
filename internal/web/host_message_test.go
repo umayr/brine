@@ -37,3 +37,16 @@ func TestHostMessageForABindConflict(t *testing.T) {
 		t.Errorf("%+v", n)
 	}
 }
+
+func TestHostMessageForABindThatWouldLeaveDataBehind(t *testing.T) {
+	h := &Handler{}
+	detail := "the bind mount of service web at /data would move from /srv/old/data to /srv/new/data, which is missing or empty: move the data first"
+	n := h.hostMessage(&hostdeploy.Refused{Refusal: &agentapi.Refusal{Reason: "invalid_config", Detail: detail}})
+	if n.Title != "Data would be left behind" || !strings.Contains(n.Text, "invalid_config") || n.Detail != detail {
+		t.Errorf("%+v", n)
+	}
+	other := h.hostMessage(&hostdeploy.Refused{Refusal: &agentapi.Refusal{Reason: "invalid_config", Detail: "a port is invalid"}})
+	if other.Title != "The host refused the request" {
+		t.Errorf("another invalid_config kept its heading: %+v", other)
+	}
+}

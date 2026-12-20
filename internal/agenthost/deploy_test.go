@@ -884,3 +884,48 @@ func TestShipBindsFollowsTheAgentsOwnFolderAndTheUpAction(t *testing.T) {
 		}
 	}
 }
+
+func TestUploadNeverReusesAFolderThatWasWrittenInto(t *testing.T) {
+	c, _, _, dir := deploying(t)
+	project := archive(t, [2]string{"main.pkl", "one"}, [2]string{"nginx.conf", "server {}"})
+	first := mustUpload(t, c, "app", project)
+	if again := mustUpload(t, c, "app", project); again != first {
+		t.Fatalf("an untouched snapshot is reused: %s %s", first, again)
+	}
+
+	// A container bound into the snapshot writes data, and edits a file.
+	written := filepath.Join(dir, "app", first)
+	if err := os.MkdirAll(filepath.Join(written, "data"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(written, "data", "keep.txt"), []byte("data"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	second := mustUpload(t, c, "app", project)
+	if second == first {
+		t.Fatal("a folder with a container's data was reused")
+	}
+	if data, err := os.ReadFile(filepath.Join(written, "data", "keep.txt")); err != nil || string(data) != "data" {
+		t.Fatalf("the written folder was changed: %q %v", data, err)
+	}
+	if _, err := os.Stat(filepath.Join(dir, "app", second, "data")); !os.IsNotExist(err) {
+		t.Fatalf("the new snapshot holds the container's data: %v", err)
+	}
+	for _, name := range []string{"main.pkl", "nginx.conf"} {
+		if _, err := os.Stat(filepath.Join(dir, "app", second, name)); err != nil {
+			t.Fatalf("the new snapshot lacks %s: %v", name, err)
+		}
+	}
+	// The clean copy is reused from then on.
+	if third := mustUpload(t, c, "app", project); third != second {
+		t.Fatalf("the clean copy is reused: %s %s", second, third)
+	}
+
+	// A file edited in place, with the same size, is also a difference.
+	if err := os.WriteFile(filepath.Join(dir, "app", second, "nginx.conf"), []byte("server []"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if fourth := mustUpload(t, c, "app", project); fourth == first || fourth == second {
+		t.Fatalf("an edited file was not noticed: %s", fourth)
+	}
+}
