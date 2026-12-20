@@ -138,7 +138,7 @@ older `dill` ignores the marker and does not wait.
 - **A file a stack binds.** A workspace stack keeps plain text files beside its
   Pkl files: add `nginx.conf`, or `conf/nginx.conf`, in the editor (plain names;
   folders up to 8 levels and 255 bytes in all, made when the file is saved and
-  removed when the last file in them is deleted; no `..`, no absolute path, no
+  left in place when the file is deleted; no `..`, no absolute path, no
   `meta.json` at the top level in any case, no name starting with a dot) and a
   recipe that binds `./nginx.conf` or `./conf/nginx.conf` ships it, here and on a paired host. The stack's
   metadata records the files its editor made, and only those are source: they

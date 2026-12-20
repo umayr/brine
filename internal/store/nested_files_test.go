@@ -46,12 +46,12 @@ func TestWorkspaceStackKeepsANestedConfig(t *testing.T) {
 	if s, _ := st.Get("web"); len(s.SourceFiles) != 2 {
 		t.Fatalf("recorded twice: %v", s.SourceFiles)
 	}
-	// Deleting removes the folders it leaves empty and keeps the others.
+	// Deleting leaves the folders, empty or not: one may be a folder a container binds.
 	if err := st.DeleteFile("web", "conf/sites/default.conf"); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := os.Stat(filepath.Join(folder, "conf", "sites")); !os.IsNotExist(err) {
-		t.Fatalf("an empty folder was left: %v", err)
+	if info, err := os.Stat(filepath.Join(folder, "conf", "sites")); err != nil || !info.IsDir() {
+		t.Fatalf("an emptied folder was removed: %v", err)
 	}
 	if _, err := os.Stat(filepath.Join(folder, "conf", "nginx.conf")); err != nil {
 		t.Fatal(err)
@@ -59,8 +59,11 @@ func TestWorkspaceStackKeepsANestedConfig(t *testing.T) {
 	if err := st.DeleteFile("web", "conf/nginx.conf"); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := os.Stat(filepath.Join(folder, "conf")); !os.IsNotExist(err) {
-		t.Fatalf("an empty folder was left: %v", err)
+	if info, err := os.Stat(filepath.Join(folder, "conf")); err != nil || !info.IsDir() {
+		t.Fatalf("an emptied folder was removed: %v", err)
+	}
+	if files, _ := st.Files("web"); slices.Contains(files, "conf") || len(files) != 1 {
+		t.Fatalf("an empty folder is listed: %v", files)
 	}
 	if s, _ := st.Get("web"); len(s.SourceFiles) != 0 {
 		t.Fatalf("still recorded: %v", s.SourceFiles)
@@ -192,5 +195,56 @@ func TestAMissingNestedFileIsAnErrorForADeploy(t *testing.T) {
 	}
 	if err := st.DeleteFile("web", "conf/nginx.conf"); err != nil {
 		t.Fatalf("forgetting a file whose folder is gone: %v", err)
+	}
+}
+
+// A folder swapped for a link to somewhere else after a file was kept in it
+// leads nowhere: nothing is read, written, listed or sent through it, and what
+// is outside is left as it was.
+func TestASwappedFolderIsNeverFollowed(t *testing.T) {
+	st, folder := newBoundStore(t)
+	if err := st.WriteFile("web", "conf/sub/a.conf", "mine"); err != nil {
+		t.Fatal(err)
+	}
+	outside := t.TempDir()
+	if err := os.MkdirAll(filepath.Join(outside, "sub"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	theirs := filepath.Join(outside, "sub", "a.conf")
+	if err := os.WriteFile(theirs, []byte("theirs"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.RemoveAll(filepath.Join(folder, "conf")); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(outside, filepath.Join(folder, "conf")); err != nil {
+		t.Fatal(err)
+	}
+	if got, err := st.ReadFile("web", "conf/sub/a.conf"); err == nil {
+		t.Errorf("read through the link: %q", got)
+	}
+	if got, err := st.ReadSourceFile("web", "conf/sub/a.conf"); err == nil {
+		t.Errorf("read for a deploy through the link: %q", got)
+	}
+	if err := st.WriteFile("web", "conf/sub/a.conf", "changed"); err == nil {
+		t.Error("wrote through the link")
+	}
+	if err := st.WriteFile("web", "conf/sub/b.conf", "new"); err == nil {
+		t.Error("created a file through the link")
+	}
+	if err := st.DeleteFile("web", "conf/sub/a.conf"); err == nil {
+		t.Error("deleted through the link")
+	}
+	if files, _ := st.Files("web"); slices.Contains(files, "conf/sub/a.conf") {
+		t.Errorf("listed through the link: %v", files)
+	}
+	if files, err := st.SourceFiles("web"); err == nil {
+		t.Errorf("a deploy listed through the link: %v", files)
+	}
+	if got, err := os.ReadFile(theirs); err != nil || string(got) != "theirs" {
+		t.Fatalf("the outside file: %q %v", got, err)
+	}
+	if entries, _ := os.ReadDir(filepath.Join(outside, "sub")); len(entries) != 1 {
+		t.Fatalf("the outside folder changed: %v", entries)
 	}
 }

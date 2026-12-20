@@ -625,7 +625,7 @@ func (s *FSStore) DeleteFile(name, filename string) (resultErr error) {
 	switch {
 	case err == nil:
 		f.Close()
-	case stack.Git == nil && !isPklName(filename) && (errors.Is(err, unix.ENOENT) || (nested && errors.Is(err, unix.ENOTDIR))):
+	case stack.Git == nil && !isPklName(filename) && errors.Is(err, unix.ENOENT):
 		gone = true
 	default:
 		return err

@@ -133,17 +133,13 @@ func sourceStateAt(ctx context.Context, stacks int, dir, name string) (SourceVie
 				if err != nil {
 					return err
 				}
-				n, ignored := len(v.Files), len(v.Ignored)
 				err = walk(sub, p+"/")
 				sub.Close()
 				if err != nil {
 					return err
 				}
-				// A folder that holds no source and no file that was left alone
-				// is not part of the source.
-				if len(v.Files) == n && len(v.Ignored) == ignored {
-					return ErrSourceUnavailable
-				}
+				// A folder with nothing in it that counts is not part of the
+				// source, and is harmless: it is not captured.
 				continue
 			}
 			if len(v.Files) >= maxSourceFiles {

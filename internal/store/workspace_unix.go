@@ -414,37 +414,16 @@ func writeKeptFile(root int, rel string, data []byte) error {
 	return writeWorkspaceFile(dir, path.Base(rel), data)
 }
 
-// removeKeptFile unlinks a file below the top level, then the folders it leaves
-// empty. A folder with anything else in it, a container's data for one, stays.
+// removeKeptFile unlinks a file below the top level. Its folders stay, empty or
+// not: one may be a folder a container binds, and an engine would make it again
+// root-owned.
 func removeKeptFile(root int, rel string) error {
 	dir, err := openKeptDir(root, rel, false)
 	if err != nil {
 		return err
 	}
-	err = unix.Unlinkat(dir, path.Base(rel), 0)
-	unix.Close(dir)
-	if err != nil {
-		return err
-	}
-	parts := strings.Split(rel, "/")
-	for i := len(parts) - 1; i >= 1; i-- {
-		// parts[:i] is a folder; its parent is parts[:i-1].
-		var parent int
-		if i == 1 {
-			parent, err = unix.Dup(root)
-		} else {
-			parent, err = openKeptDir(root, strings.Join(parts[:i-1], "/")+"/x", false)
-		}
-		if err != nil {
-			return nil
-		}
-		err = unix.Unlinkat(parent, parts[i-1], unix.AT_REMOVEDIR)
-		unix.Close(parent)
-		if err != nil {
-			return nil
-		}
-	}
-	return nil
+	defer unix.Close(dir)
+	return unix.Unlinkat(dir, path.Base(rel), 0)
 }
 
 // checkKeptPath refuses a write to rel that would touch something Brine does not

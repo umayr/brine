@@ -742,3 +742,20 @@ func TestFSStoreSourceAndDeployListTheSameNestedFiles(t *testing.T) {
 		t.Fatalf("capture = %v, deploy = %v", names, files)
 	}
 }
+
+// Deleting a kept file leaves its folders, and an empty folder is not an error
+// for capture: it is not source and is not captured.
+func TestFSStoreSourceIgnoresAnEmptiedFolder(t *testing.T) {
+	s, dir, _ := sourceTestWorkspace(t)
+	sourceTestOK(t, s.WriteFile(sourceTestName, "conf/sub/a.conf", "x\n"))
+	sourceTestOK(t, s.DeleteFile(sourceTestName, "conf/sub/a.conf"))
+	if info, err := os.Stat(filepath.Join(dir, "conf", "sub")); err != nil || !info.IsDir() {
+		t.Fatalf("the folder was removed: %v", err)
+	}
+	view := sourceTestReview(t, s)
+	for p := range view.Files {
+		if strings.HasPrefix(p, "conf") {
+			t.Fatalf("captured %s", p)
+		}
+	}
+}
