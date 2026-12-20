@@ -135,6 +135,28 @@ older `dill` ignores the marker and does not wait.
   file as mode 0644, so a shipped file is 0644 (never writable by group or
   others) and a bound script loses its executable bit, as it did before: run it
   through its interpreter, or keep it outside the project.
+- **A file a stack binds.** A workspace stack keeps plain text files beside its
+  Pkl files: add `nginx.conf` in the editor (any single file name; no folders,
+  no `meta.json` in any case, no name starting with a dot) and a recipe that
+  binds `./nginx.conf` ships it, here and on a paired host. The stack's
+  metadata records the files its editor made, and only those are source: they
+  are listed, sent, retained in the source history and restored. A file a
+  container wrote into the folder, such as `./acme.json` from a relative bind,
+  is none of that: capture leaves it out, the editor neither reads, overwrites
+  nor deletes it (creating a file of that name is refused, naming it), and a
+  Restore, which replaces the folder, refuses while one is there. A name that is
+  a folder, or that differs only in case from a file already there, is refused
+  too. Below the top level only Pkl is source, as before. The files count toward
+  the same limits as the source history, 128 files and 4 MiB, and are text only:
+  a certificate or other binary file stays outside the project. The entrypoint
+  is still a `.pkl` file, Validate and Format apply to Pkl (and `PklProject`)
+  only, and a Git stack's editor still writes Pkl only (its other files come
+  from Git). When a plan would make an empty folder named like a file
+  (`nginx.conf`) because no such file is in the project, the review says so
+  before anything is applied. **Rolling back:** a Brine older than this change
+  refuses a stack whose metadata records such files (it does not know the
+  field), so the stack cannot be opened, captured or restored until it is
+  removed from the record.
 - A project is uploaded as a snapshot, unpacked into a folder only root can
   read. Links in it must be relative and stay inside it. Snapshots can hold
   credentials. The one a stack's last deploy used, and those of running requests,
@@ -292,7 +314,7 @@ host). Brine moves nothing when you change it, and refuses to change it while
 the stack has containers on its current target, or while an earlier request is
 unresolved. Git auto-deploy, when it is on, follows the stack to its new target. The host must have deploy access.
 
-- **Plan** uploads the project (the workspace's `.pkl` files, or the files Git
+- **Plan** uploads the project (the workspace's files, or the files Git
   tracks in the Git folder plus `.pkl` files written in Brine's editor and not
   yet pushed) and asks the host's Dill for a plan. Anything else in the Git
   folder, such as data a container keeps there through a relative bind mount, is
@@ -683,7 +705,7 @@ stack, a reason and the fix:
   disk, as validation does, with its variables; the command uses a Pkl cache
   that is removed afterwards, and Brine at startup uses its agent's. A recipe that is invalid for another reason is not listed. The
   agent is also sent fewer files than the folder holds (a workspace stack's
-  top-level `.pkl` files; a Git stack's tracked files plus the editor's `.pkl`
+  top-level files; a Git stack's tracked files plus the editor's `.pkl`
   files), so a recipe that reads another file in its own folder passes this
   check and can still fail through the agent.
 

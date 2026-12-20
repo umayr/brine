@@ -130,7 +130,10 @@ type targetChoice struct {
 }
 
 type stackEditorData struct {
-	NestedFile        bool
+	NestedFile bool
+	// PlainFile is a file that is not Pkl, such as a config a stack binds: it is
+	// saved as it is, and Dill neither validates nor formats it.
+	PlainFile         bool
 	NestedListWarning bool
 	CheckpointNotice  string
 	pageData

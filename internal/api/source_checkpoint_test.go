@@ -49,7 +49,13 @@ func TestSourceSaveObserversKeepSavedEditsAndReportMissedCheckpoint(t *testing.T
 				t.Fatal("deleted file still present")
 			}
 		}},
-		{"PUT", "/api/stacks/demo/files/bad.txt", "{\"content\":\"value = 3\"}", 400, nil},
+		{"PUT", "/api/stacks/demo/files/nginx.conf", "{\"content\":\"server {}\"}", 204, func() {
+			if s, e := st.ReadFile("demo", "nginx.conf"); e != nil || s != "server {}" {
+				t.Fatalf("added config: %q, %v", s, e)
+			}
+		}},
+		{"PUT", "/api/stacks/demo/files/meta.json", "{\"content\":\"{}\"}", 400, nil},
+		{"PUT", "/api/stacks/demo/files/.hidden", "{\"content\":\"x\"}", 400, nil},
 	} {
 		called, released := false, false
 		r := chi.NewRouter()

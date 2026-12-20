@@ -36,6 +36,11 @@ type Stack struct {
 	RemoteGit      *RemoteGitPolicy `json:"remote_git,omitempty"`
 	SourceHistory  *SourceLineage   `json:"source_history,omitempty"` // Non-secret pointers only; project bytes are never stored in metadata.
 	AutoCheckpoint *bool            `json:"auto_checkpoint,omitempty"`
+	// SourceFiles names the plain files, other than Pkl, that are part of a
+	// workspace stack's source: the ones Brine's editor made. A file a container
+	// wrote into the stack's folder, such as ./acme.json from a relative bind, is
+	// not listed, deployed or retained. Sorted, without duplicates.
+	SourceFiles []string `json:"source_files,omitempty"`
 	// Host is the paired host this stack deploys to. Empty means this machine.
 	// It is the stack's target, whatever its source is.
 	Host string `json:"host,omitempty"`
@@ -76,10 +81,17 @@ type StackStore interface {
 	// cannot be opened is an error naming it, not a file left out.
 	SourceFiles(name string) ([]string, error)
 
+	// SourceReport is SourceFiles with notes on what the search left out.
+	SourceReport(name string) (files, notes []string, err error)
+
 	// GitSourceFiles is SourceFiles for a Git stack's own files: links are
 	// listed for the archive to judge, and any other file that cannot be opened
 	// is an error naming it.
 	GitSourceFiles(name string) ([]string, error)
+
+	// ReadSourceFile is ReadFile for the files SourceFiles lists, which include
+	// Pkl modules below the top level.
+	ReadSourceFile(name, filename string) (string, error)
 
 	// ReadFile returns the content of a specific file within the stack.
 	ReadFile(name, filename string) (string, error)
