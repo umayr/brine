@@ -730,3 +730,51 @@ func TestBoundedTellsATimeoutFromAnAnswer(t *testing.T) {
 		t.Fatalf("a check that ran out of time: %v", err)
 	}
 }
+
+// statusOnly answers Status and nothing else: any other call panics.
+type statusOnly struct {
+	agentapi.HostServiceClient
+	answer *agentapi.RecordAnswer
+	calls  int
+}
+
+func (h *statusOnly) Status(context.Context, *agentapi.StatusRequest, ...grpc.CallOption) (*agentapi.StatusResponse, error) {
+	h.calls++
+	return &agentapi.StatusResponse{Answer: h.answer}, nil
+}
+
+// Refresh, which the status page's GET runs, only asks the host what it has
+// and saves that answer: it never plans, applies, cancels or fences anything,
+// and refreshing again changes nothing more.
+func TestRefreshOnlyAsksForStatus(t *testing.T) {
+	f := newFake()
+	s, in := setup(t, f)
+	rec, _ := s.Plan(context.Background(), in)
+	f.apply = &applyStream{end: errors.New("connection lost")}
+	run, err := s.Apply(context.Background(), applyIn(rec, in))
+	if err != nil {
+		t.Fatal(err)
+	}
+	wait(t, run)
+	host := &statusOnly{answer: result(OutcomeSucceeded, "")}
+	s.Dir = dir{host}
+	for range 2 {
+		got, found, err := s.Refresh(context.Background(), "web", rec.RequestID, "h1")
+		if err != nil || !found || got.Unresolved() {
+			t.Fatalf("refresh: %+v %v %v", got, found, err)
+		}
+	}
+	if host.calls != 2 || f.applies != 1 {
+		t.Fatalf("status calls %d, applies %d", host.calls, f.applies)
+	}
+	// A review never sent is not asked about at all.
+	s.Dir = dir{f}
+	reviewed, err := s.Plan(context.Background(), in)
+	if err != nil {
+		t.Fatal(err)
+	}
+	s.Dir = dir{host}
+	if _, found, err := s.Refresh(context.Background(), "web", reviewed.RequestID, "h1"); err != nil || found || host.calls != 2 {
+		t.Fatalf("refresh of a review: %v %v calls %d", found, err, host.calls)
+	}
+}

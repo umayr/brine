@@ -11,6 +11,7 @@ import (
 	"github.com/go-chi/chi/v5"
 
 	"github.com/umayr/brine/internal/agentapi"
+	"github.com/umayr/brine/internal/audit"
 	"github.com/umayr/brine/internal/auth"
 	"github.com/umayr/brine/internal/engine"
 	"github.com/umayr/brine/internal/hostengine"
@@ -251,6 +252,9 @@ func (h *Handler) hostContainerChange(verb string) http.HandlerFunc {
 		}
 		managed := engine.DillAssociated(c)
 		emergency := verb == "stop" && r.PostFormValue("emergency") == "1"
+		if emergency {
+			audit.NoteOption(r.Context(), "emergency")
+		}
 		switch {
 		case managed && emergency:
 			slog.Warn("emergency stop of Dill-managed container bypasses Dill", "host", host.ID, "container", c.ID, "stack", c.Labels["dill.stack"], "service", c.Labels["dill.service"], "actor", auth.Identity(r))
