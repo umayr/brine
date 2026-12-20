@@ -107,6 +107,7 @@ func (h *Handler) mountHostDeploys(r chi.Router) {
 		r.Post("/web/stacks/{name}/host", h.hostSetTarget)
 		r.Get("/web/stacks/{name}/host/status", h.hostStatus)
 		r.Get("/web/stacks/{name}/host/history", h.hostHistory)
+		r.Get("/web/stacks/{name}/drift", h.stackDrift)
 	})
 }
 
@@ -411,6 +412,8 @@ func (h *Handler) stackMessage(stack *store.Stack, err error) hostNoticeData {
 // does not tell an operator what to do.
 var refusalSentences = map[string]string{
 	"secret_files_unsupported": "Secret files need a rootful engine without user-namespace remapping; this engine is rootless or remapped.",
+	"secret_file_unavailable":  "A secret file this stack needs cannot be used on the host. Bind each secret in the stack's Secrets panel to a provider connection Brine can reach, or fix each file named on the host as its status says, then plan again.",
+	"secret_file_external":     "A secret file on the host was not written by Dill, so Dill will not replace it. Move or delete that file on the host, then plan again.",
 }
 
 // hostMessage turns an error into words for the page. Dill's refusals are shown
@@ -441,6 +444,12 @@ func (h *Handler) hostMessage(err error) hostNoticeData {
 			// Dill's wording for a bind mount that would leave its data behind.
 			n.Title = "Data would be left behind"
 			n.Text += ". Nothing was changed. Move the data to the new path on the host, then try again"
+		}
+		if refused.Refusal.GetReason() == "invalid_config" && strings.Contains(refused.Refusal.GetDetail(), "Secret configuration or source unavailable") {
+			// Dill's wording when a recipe that declares secrets cannot be used;
+			// it does not say which, so the page says where to look.
+			n.Title = "Secrets unavailable"
+			n.Text += ". Nothing was changed. Check the stack's Secrets panel: each secret the recipe declares needs a binding to a provider connection Brine can reach (Settings, Secrets). Then plan again"
 		}
 		if files := refusedSecretFiles(refused.Refusal); files != "" {
 			n.Text += ". Secret files the host cannot use: " + files

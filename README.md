@@ -384,6 +384,28 @@ config {
 Keep `config.name` equal to the Brine stack name. The starter template syncs it while
 you type, and the server rewrites the placeholder on create if it was left as `my-app`.
 
+### Drift
+
+For the owner, a stack's status line says whether it still runs what Brine last deployed. Brine asks the
+stack's host, its own agent included, for Dill's plan of the last successful deploy: the same request and
+the files it used, which the host keeps. Nothing is uploaded, written or saved, and no secret file is
+delivered. Brine never compares the running containers itself.
+
+- **matches the last deploy:** the plan changes nothing. Kept resources and images pulled on every deploy do
+  not count.
+- **changed outside Brine:** the plan would change something; the line names each resource, the change and the
+  fields, never their values.
+- **drift unknown:** the host could not be reached, refused or failed the check. The reason, and for a coded
+  refusal what to fix, is shown.
+- **not compared:** the last deploy cannot be planned again: its variables changed (their values are not kept),
+  the host's engine changed, or its files are no longer on the host.
+- **source changed since the last deploy:** the files, entrypoint or variables a deploy would send now differ
+  from the last deploy's, by digest.
+
+Nothing is compared before the first successful deploy, while a deploy runs, or after one whose outcome is
+unknown. The check runs when the page opens, again under the Live Updates preference but no more often than
+every 30 seconds (each one is a plan on the host), and with **Check again**. Results are reused for 20 seconds.
+
 ### Upgrading existing stacks to Dill 0.20
 
 Dill 0.19 moved to a strictly typed schema with object forms only, and 0.20

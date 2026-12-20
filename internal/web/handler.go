@@ -38,6 +38,7 @@ type Handler struct {
 	hosts             *hostsAccess
 	localConsole      *localConsole
 	sourceHistory     *sourceHistoryAccess
+	driftCache        driftCache
 	webhooks          *webhooks.Service
 	webhookDispatcher webhooks.TriggerDispatcher
 	backup            BackupControl

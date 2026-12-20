@@ -1,6 +1,10 @@
 package web
 
-import "time"
+import (
+	"time"
+
+	"github.com/umayr/brine/internal/hostdeploy"
+)
 
 // attemptState is how a deploy record of the stack's host ended, in the terms
 // the deployed revision is decided by.
@@ -22,6 +26,8 @@ type deployAttempt struct {
 	// reported it: none, partial, complete or unknown.
 	Effects               string
 	StartedAt, FinishedAt time.Time
+	// Record is the deploy record the attempt was read from.
+	Record *hostdeploy.Record
 }
 
 // deployedState is Brine's derived claim about which source revision a stack
@@ -47,6 +53,9 @@ type deployed struct {
 	Revision string
 	// Reason explains deployedUnknown.
 	Reason string
+	// Last is the record of the deploy that succeeded and decided the marker,
+	// with or without a retained revision: what the stack last ran.
+	Last *hostdeploy.Record
 	// At is when the deciding record finished (or started, when it never finished).
 	At time.Time
 	// InProgress: a deploy, down or teardown newer than the deciding record is
@@ -109,9 +118,9 @@ func deriveDeployed(attempts []deployAttempt, now time.Time, pendingAfter time.D
 				return done(deployed{State: deployedRemoved, At: at})
 			}
 			if a.Revision == "" {
-				return done(deployed{State: deployedUnknown, At: at, Reason: "The last deploy that succeeded did not use a retained source revision. Checkpoint the source before deploying to track it."})
+				return done(deployed{State: deployedUnknown, At: at, Last: a.Record, Reason: "The last deploy that succeeded did not use a retained source revision. Checkpoint the source before deploying to track it."})
 			}
-			return done(deployed{State: deployedAt, Revision: a.Revision, At: at})
+			return done(deployed{State: deployedAt, Revision: a.Revision, At: at, Last: a.Record})
 		}
 	}
 	return done(deployed{State: deployedNever})

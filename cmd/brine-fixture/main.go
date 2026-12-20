@@ -299,7 +299,7 @@ func main() {
 	if *syntheticDeployed {
 		stacks := newFixtureDeployed()
 		webHandler.EnableSyntheticSourceHistory(fixtureSource{stacks: stacks}, fixtureSource{stacks: stacks})
-		if err := seedDeployed(deploys, dir); err != nil {
+		if err := seedDeployed(deploys, dir, st, variables); err != nil {
 			log.Fatal(err)
 		}
 	}

@@ -109,6 +109,8 @@ type stackDetailData struct {
 	// this machine always has LocalDeploy; LocalDeploysOff then says why it
 	// cannot deploy, when it cannot.
 	HostDeploy, LocalDeploy bool
+	// Drift shows whether the stack still runs what Brine last deployed.
+	Drift bool
 	// LocalDataPath is the folder of a stack on this machine that Delete leaves in
 	// place: its bind-mounted files and what its containers wrote there.
 	LocalDataPath   string
