@@ -11,7 +11,6 @@ import (
 	"net/http"
 	"net/url"
 	"strconv"
-	"strings"
 	"time"
 
 	"github.com/go-chi/chi/v5"
@@ -113,17 +112,11 @@ func (h *Handler) agentServiceAction(w http.ResponseWriter, r *http.Request, id 
 	}
 	ctx, cancel := httpx.Detached(r.Context(), h.deployTimeout)
 	defer cancel()
-	out, err := h.automate(ctx, t.Stack, auth.Identity(r), action, "", []string{t.Service}, true, nil)
-	if err != nil && !out.Sent {
-		n := h.hostMessage(err)
-		msg := n.Title + ". " + n.Text
-		if !strings.Contains(n.Text, "Nothing was sent") {
-			msg += " Nothing was sent."
-		}
-		http.Error(w, strings.TrimSpace(msg), http.StatusConflict)
+	rec, refusal := h.serviceRun(ctx, r, t.Stack, t.Service, action)
+	if refusal != "" {
+		http.Error(w, refusal, http.StatusConflict)
 		return
 	}
-	rec := out.Record
 	switch {
 	case rec != nil && rec.Final() && rec.Outcome == hostdeploy.OutcomeSucceeded:
 		h.renderContainerRow(w, r, id)
