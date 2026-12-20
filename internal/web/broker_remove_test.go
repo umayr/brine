@@ -50,7 +50,7 @@ func TestBrokerStackRemovalReviewsThenRemoves(t *testing.T) {
 		t.Fatal("Delete is not disabled with the reason on a protected stack")
 	}
 	review := rig.do("GET", "/web/stacks/demo/broker-migration", nil, true).Body.String()
-	if strings.Contains(review, `action="/web/stacks/demo/broker/migrate"`) || !strings.Contains(review, `action="/web/stacks/demo/broker/remove"`) || !strings.Contains(review, "would remove demo_web") {
+	if strings.Contains(review, `action="/web/stacks/demo/broker/migrate"`) || !strings.Contains(review, `action="/web/stacks/demo/broker/remove"`) || !strings.Contains(review, "remove container web-app") {
 		t.Fatalf("a blocked stack is not offered removal: %s", review)
 	}
 	if rig.wasRemoved() {
@@ -126,9 +126,7 @@ func TestBrokerStackRemovalRefusals(t *testing.T) {
 	})
 	t.Run("a failed removal keeps the stack and the protection", func(t *testing.T) {
 		rig := newMigrationRig(t, true, secretbroker.ProviderVault)
-		if err := os.WriteFile(filepath.Join(filepath.Dir(rig.removed), "stuck"), nil, 0600); err != nil {
-			t.Fatal(err)
-		}
+		rig.host.outcome, rig.host.onApply = "failed", nil // the containers stay
 		got := rig.remove(rig.removeDigest(), "demo", true)
 		if !strings.Contains(got, "stack was kept") || rig.records.Migrated(rig.scope.RegistrationID) {
 			t.Fatalf("a failed removal went on: %s", got)

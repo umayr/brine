@@ -66,40 +66,27 @@ func (h *Handler) deployedRevision(ctx context.Context, st *store.Stack) deploye
 	if h.sourceHistory == nil || st == nil || st.Git != nil || h.remoteEnabled {
 		return deployedRevision{}
 	}
-	// The runner's ledger knows this machine; the deploy records know the host
-	// that deploys the stack now, Brine's own agent included. Both are read and
-	// one rule decides, so an unknown in either stays unknown.
-	ledger := st.Host == "" && h.localAttempts != nil
+	// The deploy records of the host that deploys the stack now, Brine's own
+	// agent included, decide it.
 	host, hosted := h.deployHost(st)
-	if !ledger && !hosted {
+	if !hosted {
 		return deployedRevision{}
 	}
-	var records []localattempts.Record
-	if ledger {
-		rows, err := h.localAttempts.List(st.Name, st.CreatedAt)
-		if err != nil {
-			return deployedRevision{State: "unavailable", Show: true, Label: "deployed revision unavailable",
-				Note: "Local attempt history could not be read. No deployed revision can be stated."}
-		}
-		records = rows
+	recs, err := h.hostDeploy.Store.List(st.Name)
+	if err != nil {
+		return deployedRevision{State: "unavailable", Show: true, Label: "deployed revision unavailable",
+			Note: "Deploy records could not be read. No deployed revision can be stated."}
 	}
-	if hosted {
-		recs, err := h.hostDeploy.Store.List(st.Name)
-		if err != nil {
-			return deployedRevision{State: "unavailable", Show: true, Label: "deployed revision unavailable",
-				Note: "Deploy records could not be read. No deployed revision can be stated."}
+	// Records outlive a deleted stack; one made before this stack was is
+	// another stack's.
+	mine := recs[:0:0]
+	for _, rec := range recs {
+		if !rec.CreatedAt.Before(st.CreatedAt) {
+			mine = append(mine, rec)
 		}
-		// Records outlive a deleted stack; one made before this stack was is
-		// another stack's, as the ledger's registration check says for it.
-		mine := recs[:0:0]
-		for _, rec := range recs {
-			if !rec.CreatedAt.Before(st.CreatedAt) {
-				mine = append(mine, rec)
-			}
-		}
-		records = append(records, hostAttempts(mine, host)...)
-		slices.SortStableFunc(records, func(a, b localattempts.Record) int { return b.StartedAt.Compare(a.StartedAt) })
 	}
+	records := hostAttempts(mine, host)
+	slices.SortStableFunc(records, func(a, b localattempts.Record) int { return b.StartedAt.Compare(a.StartedAt) })
 	d := localattempts.DeriveDeployed(records, time.Now().UTC(), h.pendingAfter())
 	// Current source: the retained head, and whether files changed since it.
 	head, edited, currentKnown := 0, false, false

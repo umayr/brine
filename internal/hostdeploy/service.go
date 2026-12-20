@@ -497,6 +497,8 @@ func actorSource(actor string) string {
 		return actor
 	case strings.HasPrefix(actor, "git: "):
 		return "Git auto-deploy"
+	case strings.HasPrefix(actor, "brine: "):
+		return strings.TrimPrefix(actor, "brine: ")
 	case actor == "":
 		return "an unnamed request"
 	}

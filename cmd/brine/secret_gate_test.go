@@ -1,7 +1,6 @@
 package main
 
 import (
-	"bytes"
 	"context"
 	"errors"
 	"os"
@@ -10,7 +9,6 @@ import (
 	"testing"
 
 	"github.com/umayr/brine/internal/dill"
-	"github.com/umayr/brine/internal/dill/dilltest"
 	"github.com/umayr/brine/internal/engine"
 	"github.com/umayr/brine/internal/secretbindings"
 	"github.com/umayr/brine/internal/store"
@@ -32,7 +30,11 @@ func (e gateEngine) InspectContainer(_ context.Context, id string) (*engine.Cont
 	}
 	return nil, os.ErrNotExist
 }
-func TestLegacySecretGateBlocksMutationButNotCleanup(t *testing.T) {
+
+// A container with Dill's secret-enabled label refuses the stack at the gate.
+// The deploy service asks it only before a deploy, start, restart or
+// teardown, so stop and down stay possible.
+func TestLegacySecretGateRefusesSecretEnabledContainers(t *testing.T) {
 	st, err := store.NewFSStore(t.TempDir())
 	if err != nil {
 		t.Fatal(err)
@@ -41,40 +43,10 @@ func TestLegacySecretGateBlocksMutationButNotCleanup(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	bin := filepath.Join(t.TempDir(), "dill")
-	if err = os.WriteFile(bin, []byte("#!/bin/sh\necho called\n"), 0700); err != nil {
-		t.Fatal(err)
-	}
 	e := gateEngine{containers: []engine.ContainerInfo{{ID: "id", Stack: "demo", Labels: map[string]string{"dill.stack": "demo", "dill.service": "web", "dill.managed": "true", "dill.secret-enabled": "true"}}}}
-	r := dill.New(bin)
-	r.Engine = "docker"
-	r.Socket = "/synthetic/engine.sock"
-	r.ResolveStack = stackPathResolver(st)
-	r.BeforeLegacyAction = legacySecretGate(st, e, nil)
-	var out bytes.Buffer
-	ctx := context.Background()
-	if r.Up(ctx, stack.PklPath, &out) == nil || r.Start(ctx, stack.PklPath, &out) == nil || r.Restart(ctx, stack.PklPath, &out) == nil {
-		t.Fatal("secret downgrade permitted")
+	if err := legacySecretGate(st, e, nil)(context.Background(), stack.PklPath); !errors.Is(err, dill.ErrSecretUnavailable) {
+		t.Fatalf("secret downgrade permitted: %v", err)
 	}
-	if out.Len() != 0 {
-		t.Fatal("blocked operation ran dill")
-	}
-	if err = r.Down(ctx, stack.PklPath, &out); err != nil {
-		t.Fatalf("cleanup blocked: %v", err)
-	}
-}
-
-func fakeGateRunner(t *testing.T, st store.StackStore) (*dill.Runner, string) {
-	t.Helper()
-	dir := t.TempDir()
-	marker, binary := filepath.Join(dir, "calls"), filepath.Join(dir, "dill")
-	script := "#!/bin/sh\nprintf '%s\\n' \"$*\" >> '" + marker + "'\n" + dilltest.Operation + "\nif [ \"$1\" = operation ]; then op_result succeeded complete; exit 0; fi\necho '{\"valid\":true}'\n"
-	if err := os.WriteFile(binary, []byte(script), 0700); err != nil {
-		t.Fatal(err)
-	}
-	r := dill.New(binary)
-	r.Engine, r.Socket, r.ResolveStack = "docker", "/synthetic/engine.sock", stackPathResolver(st)
-	return r, marker
 }
 
 func TestSecretRecordDeniesDowngradeAfterConfigurationRemoval(t *testing.T) {
@@ -113,32 +85,21 @@ func TestSecretRecordDeniesDowngradeAfterConfigurationRemoval(t *testing.T) {
 	if err = gate(context.Background(), stack.PklPath); err == nil {
 		t.Fatal("secret record permitted legacy downgrade")
 	}
-	r, marker := fakeGateRunner(t, st)
-	r.BeforeLegacyAction = gate
+	r := dill.New()
+	r.ResolveStack = stackPathResolver(st)
 	r.BeforeLegacyValidate = legacySecretRecordGate(st, restored)
-	var out bytes.Buffer
-	if err := r.Up(context.Background(), stack.PklPath, &out); !errors.Is(err, dill.ErrSecretUnavailable) {
-		t.Fatalf("up: %v", err)
-	}
 	if err := r.Validate(context.Background(), stack.PklPath); !errors.Is(err, dill.ErrSecretUnavailable) {
 		t.Fatalf("validate: %v", err)
-	}
-	if _, err := os.Stat(marker); !os.IsNotExist(err) {
-		t.Fatalf("protected stack invoked Dill: %v", err)
 	}
 	ordinary, err := st.Create("ordinary", "x")
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := r.Up(context.Background(), ordinary.PklPath, &out); err != nil {
-		t.Fatalf("ordinary up: %v", err)
+	if err := gate(context.Background(), ordinary.PklPath); err != nil {
+		t.Fatalf("ordinary stack refused: %v", err)
 	}
-	if err := r.Validate(context.Background(), ordinary.PklPath); err != nil {
-		t.Fatalf("ordinary validate: %v", err)
-	}
-	calls, err := os.ReadFile(marker)
-	if err != nil || bytes.Count(calls, []byte("\n")) != 2 {
-		t.Fatalf("ordinary calls: %q %v", calls, err)
+	if err := r.BeforeLegacyValidate(context.Background(), ordinary.PklPath); err != nil {
+		t.Fatalf("ordinary validate refused: %v", err)
 	}
 	if enabled, err := restored.SecretEnabled(secretbindings.DeploymentID("demo")); err != nil || !enabled {
 		t.Fatalf("secret classification changed: enabled=%v err=%v", enabled, err)
@@ -159,20 +120,9 @@ func TestUnknownContainerHistoryDeniesLegacyExecution(t *testing.T) {
 		{ID: "unknown-secret-label", Stack: "demo", Labels: map[string]string{"dill.stack": "demo", "dill.service": "web", "dill.managed": "true", "dill.secret-enabled": "false"}},
 		{Stack: "demo"},
 	} {
-		r, marker := fakeGateRunner(t, st)
-		r.BeforeLegacyAction = legacySecretGate(st, gateEngine{containers: []engine.ContainerInfo{c}}, nil)
-		var out bytes.Buffer
-		for name, action := range map[string]func() error{
-			"up":      func() error { return r.Up(context.Background(), stack.PklPath, &out) },
-			"start":   func() error { return r.Start(context.Background(), stack.PklPath, &out) },
-			"restart": func() error { return r.Restart(context.Background(), stack.PklPath, &out) },
-		} {
-			if err := action(); !errors.Is(err, dill.ErrSecretUnavailable) {
-				t.Fatalf("%s unknown history %+v: %v", name, c, err)
-			}
-		}
-		if _, err := os.Stat(marker); !os.IsNotExist(err) {
-			t.Fatalf("unknown history invoked Dill: %v", err)
+		gate := legacySecretGate(st, gateEngine{containers: []engine.ContainerInfo{c}}, nil)
+		if err := gate(context.Background(), stack.PklPath); !errors.Is(err, dill.ErrSecretUnavailable) {
+			t.Fatalf("unknown history %+v: %v", c, err)
 		}
 		name := "ordinary-" + c.ID
 		if c.ID == "" {
@@ -182,11 +132,8 @@ func TestUnknownContainerHistoryDeniesLegacyExecution(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		if err := r.Up(context.Background(), ordinary.PklPath, &out); err != nil {
-			t.Fatalf("ordinary up: %v", err)
-		}
-		if _, err := os.Stat(marker); err != nil {
-			t.Fatalf("ordinary up did not invoke Dill: %v", err)
+		if err := gate(context.Background(), ordinary.PklPath); err != nil {
+			t.Fatalf("ordinary stack refused: %v", err)
 		}
 	}
 }

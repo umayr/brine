@@ -54,7 +54,7 @@ func TestSourceAutoCheckpointSavesWithVisibleWarningWhenArchiveIsFull(t *testing
 	defer vault.Close()
 	a, err := auth.New(auth.Config{User: "operator", Password: "synthetic-password", APIToken: "synthetic-token"})
 	check(err)
-	run := dill.New("/must-not-execute")
+	run := dill.New()
 	run.Socket = "/synthetic.sock"
 	run.BeforeLegacyAction = func(context.Context, string) error { return nil }
 	run.CheckSourceProtection = func(string) error { return nil }

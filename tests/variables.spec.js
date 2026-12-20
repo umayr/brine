@@ -32,7 +32,7 @@ test('shared variables have their own navigation and stack panel shows inheritan
   const saveBox = await panel.getByRole('button', { name: 'Save', exact: true }).boundingBox();
   const removeBox = await panel.getByRole('button', { name: 'Delete stack value for APP_DOMAIN' }).boundingBox();
   expect(Math.abs(saveBox.y - removeBox.y)).toBeLessThan(1);
-  await expect(page.locator('[data-stack-action]').first()).toHaveText(/Deploy/);
+  await expect(page.locator('[data-stack-action]').first()).toHaveText(/Plan/);
   await page.goto(`${base}/settings`);
   await expect(page.getByRole('link', { name: 'Shared variables' })).toHaveCount(0);
 });

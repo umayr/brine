@@ -11,7 +11,7 @@ import (
 )
 
 func TestStackAdmissionCancellation(t *testing.T) {
-	runner := dill.New("unused")
+	runner := dill.New()
 	h := Handler{agent: agent.NewLocalAgent(nil, runner)}
 	unlock := runner.LockStack("demo")
 	defer unlock()

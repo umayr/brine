@@ -113,17 +113,3 @@ func TestDeployedUsesReportedEffects(t *testing.T) {
 		t.Fatalf("clean success: %+v", got)
 	}
 }
-
-func TestOperationSummaryNamesAContradiction(t *testing.T) {
-	op := &Operation{Outcome: "succeeded", Effects: "complete"}
-	if got := op.Summary(ReturnedOK); !strings.Contains(got, "every attempted change") {
-		t.Errorf("clean success: %q", got)
-	}
-	got := op.Summary(Unknown)
-	if !strings.Contains(got, "contradicts it") || !strings.Contains(got, "unknown") || strings.Contains(got, "every attempted change") {
-		t.Errorf("contradicted success: %q", got)
-	}
-	if got := (&Operation{Outcome: "unknown", Effects: "unknown"}).Summary(Unknown); strings.Contains(got, "contradicts") {
-		t.Errorf("a reported unknown is not a contradiction: %q", got)
-	}
-}

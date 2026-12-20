@@ -6,14 +6,16 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"net/url"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 	"time"
 
 	"github.com/go-chi/chi/v5"
 	"github.com/umayr/brine/internal/auth"
+	"github.com/umayr/brine/internal/hostdeploy"
 	"github.com/umayr/brine/internal/httpx"
-	"github.com/umayr/brine/internal/localattempts"
 	"github.com/umayr/brine/internal/store"
 	"github.com/umayr/brine/internal/webhooks"
 )
@@ -21,51 +23,6 @@ import (
 var activityNow = time.Date(2026, 12, 16, 12, 0, 0, 0, time.UTC)
 
 func hexOf(c string, n int) string { return strings.Repeat(c, n) }
-
-func attemptRow(stack, id, action, actor string, state localattempts.State, ago time.Duration) stackAttempt {
-	started := activityNow.Add(-ago)
-	r := localattempts.Record{ID: id, State: state, StartedAt: started, Input: localattempts.Input{Stack: stack, Action: action, Actor: actor, TargetDigest: hexOf("a", 64), SourceRevision: hexOf("5", 64)}}
-	if state != localattempts.Pending {
-		r.FinishedAt = started.Add(time.Second)
-	}
-	return stackAttempt{Stack: stack, Record: r}
-}
-
-func TestActivityAttemptRecordsOutcomes(t *testing.T) {
-	rows := []stackAttempt{
-		attemptRow("a", hexOf("1", 32), "deploy", "admin", localattempts.ReturnedOK, time.Hour),
-		attemptRow("a", hexOf("2", 32), "deploy", "admin", localattempts.ReturnedError, 2*time.Hour),
-		attemptRow("a", hexOf("3", 32), "start", "admin", localattempts.Unknown, 3*time.Hour),
-		attemptRow("a", hexOf("4", 32), "stop", "admin", localattempts.Pending, 10*time.Second),
-		attemptRow("a", hexOf("5", 32), "stop", "admin", localattempts.Pending, 2*time.Hour),
-		attemptRow("a", hexOf("6", 32), "restart", "webhook", localattempts.ReturnedOK, 4*time.Hour),
-	}
-	got := attemptRecords(rows, activityNow, 15*time.Minute)
-	want := []string{outSucceeded, outFailed, outUnknown, outPending, outUnknown, outSucceeded}
-	for i, w := range want {
-		if got[i].Outcome != w {
-			t.Errorf("row %d outcome %q, want %q", i, got[i].Outcome, w)
-		}
-	}
-	if got[0].Source != "UI / API" || got[5].Source != "Webhook" {
-		t.Errorf("sources %q %q", got[0].Source, got[5].Source)
-	}
-	if got[0].Target != "Local" || got[0].Actor != "admin" || got[0].When.IsZero() {
-		t.Errorf("row %+v", got[0])
-	}
-	found := false
-	for _, f := range got[0].Fields {
-		if f.Label == "Attempted source revision" && f.Value == hexOf("5", 64) {
-			found = true
-		}
-	}
-	if !found {
-		t.Error("source revision missing from recorded fields")
-	}
-	if !validActivityID(got[0].ID) || !strings.HasPrefix(got[0].ID, "a-") {
-		t.Errorf("id %q", got[0].ID)
-	}
-}
 
 func TestActivityManualRecordsNeverInferResult(t *testing.T) {
 	rows := []store.ManualDeploymentIntent{
@@ -216,12 +173,13 @@ func TestActivityFilter(t *testing.T) {
 }
 
 func TestActivityIDValidation(t *testing.T) {
-	good := hashID("a", "x")
+	good := hashID("d", "x")
 	if !validActivityID(good) || !validActivityID("w-"+hexOf("0", 32)) {
 		t.Fatal("generated IDs must validate")
 	}
 	for _, bad := range []string{
-		"", "a", "a-", "a-" + hexOf("0", 31), "a-" + hexOf("0", 33), "x-" + hexOf("0", 32), "A-" + hexOf("0", 32), "a-" + hexOf("G", 32),
+		// a- was the retired local attempt ledger's kind.
+		"a-" + hexOf("0", 32), "", "a", "a-", "a-" + hexOf("0", 31), "a-" + hexOf("0", 33), "x-" + hexOf("0", 32), "A-" + hexOf("0", 32), "a-" + hexOf("G", 32),
 		"a-" + hexOf("0", 32) + "\n", " a-" + hexOf("0", 32), "../a-" + hexOf("0", 32), "a-" + hexOf("0", 30) + "..", "a-" + hexOf("0", 30) + "%2e", "a_" + hexOf("0", 32),
 	} {
 		if validActivityID(bad) {
@@ -254,20 +212,26 @@ func (s activityTestStore) List() ([]*store.Stack, error) {
 	return stacks, err
 }
 
-type activityLedgerStub struct {
-	rows map[string][]localattempts.Record
-	err  error
-}
-
-func (l activityLedgerStub) List(stack string, _ time.Time) ([]localattempts.Record, error) {
-	return l.rows[stack], l.err
-}
-
 type activityHarness struct {
 	router  *chi.Mux
 	cookie  *http.Cookie
 	handler *Handler
 	token   string
+}
+
+// withDeploys turns host deploys on over a store holding recs, all of them for
+// the stack alpha. The directory is the record store's, for corrupting it.
+func withDeploys(t *testing.T, recs ...*hostdeploy.Record) (func(*Handler, *activityTestStore), string) {
+	t.Helper()
+	dir := t.TempDir()
+	st := hostdeploy.NewStore(dir)
+	for _, r := range recs {
+		r.Stack = "alpha"
+		if err := st.Save(r); err != nil {
+			t.Fatal(err)
+		}
+	}
+	return func(h *Handler, _ *activityTestStore) { h.EnableHostDeploys(hostdeploy.New(nil, st, nil)) }, dir
 }
 
 func newActivityHarness(t *testing.T, mutate func(*Handler, *activityTestStore)) *activityHarness {
@@ -290,9 +254,6 @@ func newActivityHarness(t *testing.T, mutate func(*Handler, *activityTestStore))
 		{Host: "alpha-box", Target: hexOf("a", 32), Stack: "beta", Mode: "update", Request: hexOf("1", 16), Journal: hexOf("2", 16)},
 	}}
 	h := &Handler{auth: authn, store: st, remoteEnabled: true}
-	h.localAttempts = activityLedgerStub{rows: map[string][]localattempts.Record{"alpha": {
-		{ID: hexOf("9", 32), State: localattempts.ReturnedError, StartedAt: time.Now().Add(-time.Hour), FinishedAt: time.Now().Add(-time.Hour + time.Second), Input: localattempts.Input{Stack: "alpha", Actor: "admin", Action: "deploy", TargetDigest: hexOf("a", 64), SourceRevision: hexOf("5", 64)}},
-	}}}
 	if mutate != nil {
 		mutate(h, st)
 	}
@@ -326,13 +287,14 @@ func (a *activityHarness) session(path string) *httptest.ResponseRecorder {
 }
 
 func TestActivityPageMergesSourcesAndLinksRecovery(t *testing.T) {
-	a := newActivityHarness(t, nil)
+	deploys, _ := withDeploys(t, hostRecord(hostdeploy.LocalHost, "up", "failed", "workspace", revID(1), time.Hour, ""))
+	a := newActivityHarness(t, deploys)
 	w := a.session("/activity")
 	body := w.Body.String()
 	if w.Code != 200 {
 		t.Fatalf("status %d: %s", w.Code, body)
 	}
-	for _, want := range []string{`data-outcome="failed"`, `data-outcome="unknown"`, "Local attempt", "Remote request", "Git auto-deploy (latest attempt)", `data-activity-off="webhooks"`, "alpha-box"} {
+	for _, want := range []string{`data-outcome="failed"`, `data-outcome="unknown"`, "Host deploy", "Remote request", "Git auto-deploy (latest attempt)", `data-activity-off="webhooks"`, "alpha-box"} {
 		if !strings.Contains(body, want) {
 			t.Errorf("page lacks %q", want)
 		}
@@ -363,36 +325,39 @@ func TestActivityPageMergesSourcesAndLinksRecovery(t *testing.T) {
 }
 
 func TestActivityOffAndUnreadableSourcesAreNotEmpty(t *testing.T) {
-	t.Run("history off", func(t *testing.T) {
-		a := newActivityHarness(t, func(h *Handler, _ *activityTestStore) { h.localAttempts = nil })
+	t.Run("host deploys off", func(t *testing.T) {
+		a := newActivityHarness(t, nil)
 		body := a.session("/activity").Body.String()
-		if !strings.Contains(body, "Local attempt history is off") || !strings.Contains(body, `data-activity-off="attempts"`) {
-			t.Error("history off is not stated")
+		if !strings.Contains(body, "Host deploys are off.") || !strings.Contains(body, `data-activity-off="deploys"`) {
+			t.Error("host deploys off is not stated")
 		}
 		if strings.Contains(body, "No recorded activity") || !strings.Contains(body, "Remote request") {
-			t.Error("history off must neither look like no activity nor hide the other sources")
+			t.Error("host deploys off must neither look like no activity nor hide the other sources")
 		}
 	})
-	t.Run("unreadable ledger", func(t *testing.T) {
-		a := newActivityHarness(t, func(h *Handler, _ *activityTestStore) {
-			h.localAttempts = activityLedgerStub{err: localattempts.ErrUnavailable}
-		})
+	t.Run("unreadable deploy record", func(t *testing.T) {
+		deploys, dir := withDeploys(t, hostRecord(hostdeploy.LocalHost, "up", "succeeded", "workspace", revID(1), time.Hour, ""))
+		if err := os.WriteFile(filepath.Join(dir, "alpha", strings.Repeat("f", 32)+".json"), []byte("{"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		a := newActivityHarness(t, deploys)
 		body := a.session("/activity").Body.String()
-		if !strings.Contains(body, `data-activity-unavailable="attempts"`) || !strings.Contains(body, "Local attempts unavailable") {
-			t.Error("unreadable ledger is not flagged")
+		if !strings.Contains(body, `data-activity-unavailable="deploys"`) || !strings.Contains(body, "Deploy records could not be read.") {
+			t.Error("unreadable deploy records are not flagged")
 		}
 		if !strings.Contains(body, "Remote request") || !strings.Contains(body, "Git auto-deploy (latest attempt)") {
 			t.Error("other sources must still render")
 		}
 	})
 	t.Run("everything unreadable is not an empty list", func(t *testing.T) {
+		deploys, _ := withDeploys(t)
 		a := newActivityHarness(t, func(h *Handler, s *activityTestStore) {
-			h.localAttempts = activityLedgerStub{err: errors.New("x")}
+			deploys(h, s)
 			s.intentsErr = store.ErrManualIntent
 			s.listErr = errors.New("x")
 		})
 		body := a.session("/activity").Body.String()
-		for _, key := range []string{"attempts", "manual", "git"} {
+		for _, key := range []string{"deploys", "manual", "git"} {
 			if !strings.Contains(body, `data-activity-unavailable="`+key+`"`) {
 				t.Errorf("%s not flagged", key)
 			}
@@ -407,20 +372,19 @@ func TestActivityOffAndUnreadableSourcesAreNotEmpty(t *testing.T) {
 		if w.Code != http.StatusServiceUnavailable || !strings.Contains(w.Body.String(), "not reported as missing") {
 			t.Errorf("status %d", w.Code)
 		}
-		if w := a.session("/activity/a-" + hexOf("0", 32)); w.Code != http.StatusNotFound {
+		if w := a.session("/activity/g-" + hexOf("0", 32)); w.Code != http.StatusNotFound {
 			t.Errorf("a readable source without the record is %d, want 404", w.Code)
 		}
 	})
 }
 
 func TestActivityFiltersAndPagingOverHTTP(t *testing.T) {
-	rows := []localattempts.Record{}
+	var rows []*hostdeploy.Record
 	for i := 0; i < 120; i++ {
-		rows = append(rows, localattempts.Record{ID: fmt.Sprintf("%032x", i+1), State: localattempts.ReturnedOK, StartedAt: time.Now().Add(-time.Duration(i+1) * time.Minute), FinishedAt: time.Now().Add(-time.Duration(i) * time.Minute), Input: localattempts.Input{Stack: "alpha", Actor: "admin", Action: "restart", TargetDigest: hexOf("a", 64)}})
+		rows = append(rows, hostRecord(hostdeploy.LocalHost, "restart", "succeeded", "workspace", "", time.Duration(i+1)*time.Minute, ""))
 	}
-	a := newActivityHarness(t, func(h *Handler, _ *activityTestStore) {
-		h.localAttempts = activityLedgerStub{rows: map[string][]localattempts.Record{"alpha": rows}}
-	})
+	deploys, _ := withDeploys(t, rows...)
+	a := newActivityHarness(t, deploys)
 	count := func(body string) int { return strings.Count(body, "data-activity-row") }
 	first := a.session("/activity").Body.String()
 	if count(first) != activityPageSize || !strings.Contains(first, "Showing 1–50 of 122") || !strings.Contains(first, `rel="next"`) || strings.Contains(first, `rel="prev"`) {
@@ -453,7 +417,7 @@ func TestActivityFiltersAndPagingOverHTTP(t *testing.T) {
 
 func TestActivityDenial(t *testing.T) {
 	a := newActivityHarness(t, nil)
-	valid := "/activity/" + hashID("a", hexOf("9", 32))
+	valid := "/activity/" + hashID("d", hexOf("9", 32))
 	noAuth, err := auth.New(auth.Config{NoAuth: true})
 	if err != nil {
 		t.Fatal(err)
@@ -525,94 +489,10 @@ func TestActivityWebhookSourceStates(t *testing.T) {
 	})
 }
 
-type listAllLedger struct {
-	activityLedgerStub
-	all   []localattempts.Record
-	calls *int
-}
-
-func (l listAllLedger) ListAll() ([]localattempts.Record, error) {
-	*l.calls++
-	return l.all, l.err
-}
-
-func TestActivityLoadsLedgerOnceAndKeepsRegistrationBoundary(t *testing.T) {
-	a := newActivityHarness(t, nil)
-	stacks, err := a.handler.store.List()
-	if err != nil {
-		t.Fatal(err)
-	}
-	var alpha *store.Stack
-	for _, st := range stacks {
-		if st.Name == "alpha" {
-			alpha = st
-		}
-	}
-	rec := func(id string, registered time.Time) localattempts.Record {
-		return localattempts.Record{ID: id, State: localattempts.ReturnedOK, StartedAt: time.Now().Add(-time.Hour), FinishedAt: time.Now(), Input: localattempts.Input{Stack: "alpha", Actor: "admin", Action: "deploy", TargetDigest: hexOf("a", 64), RegisteredAt: registered}}
-	}
-	calls := 0
-	a.handler.localAttempts = listAllLedger{all: []localattempts.Record{
-		rec(hexOf("1", 32), alpha.CreatedAt.UTC()),
-		rec(hexOf("2", 32), alpha.CreatedAt.UTC().Add(-48*time.Hour)), // an earlier stack of the same name
-		{ID: hexOf("3", 32), Input: localattempts.Input{Stack: "gone", RegisteredAt: alpha.CreatedAt.UTC()}, State: localattempts.Unknown, StartedAt: time.Now(), FinishedAt: time.Now()},
-	}, calls: &calls}
-	snap := a.handler.readActivity(httptest.NewRequest("GET", "/", nil).Context(), time.Now())
-	n := 0
-	for _, r := range snap.Records {
-		if r.Kind == srcAttempts {
-			n++
-		}
-	}
-	if calls != 1 || n != 1 {
-		t.Fatalf("ledger loads %d (want 1), attempt rows %d (want 1: no inherited or orphan rows)", calls, n)
-	}
-}
-
-func TestActivityCrossLinksWebhookAttemptsWithoutGuessingAMerge(t *testing.T) {
-	req := webhooks.IncomingRequest{ID: "req_x", TriggerID: "trg_1", Status: "completed", Outcome: "success", CreatedAt: activityNow, UpdatedAt: activityNow.Add(5 * time.Second),
-		Binding: webhooks.Trigger{Name: "n", StackID: "s_1", TargetID: "t_local", Action: "deploy"}}
-	web := webhookRecords([]webhooks.IncomingRequest{req}, activityNames{Stacks: map[string]string{"s_1": "alpha"}, LocalTarget: "t_local"})
-	row := attemptRow("alpha", hexOf("1", 32), "deploy", "webhook", localattempts.ReturnedOK, -2*time.Second)
-	other := attemptRow("alpha", hexOf("2", 32), "deploy", "admin", localattempts.ReturnedOK, -2*time.Second)
-	early := attemptRow("alpha", hexOf("3", 32), "deploy", "webhook", localattempts.ReturnedOK, time.Hour)
-	recs := mergeActivity(attemptRecords([]stackAttempt{row, other, early}, activityNow, time.Hour), web)
-	crossLinkWebhookAttempts(recs)
-	if len(recs) != 4 {
-		t.Fatalf("rows were merged or dropped: %d", len(recs))
-	}
-	byID := map[string]activityRecord{}
-	for _, r := range recs {
-		byID[r.ID] = r
-	}
-	a, w := byID[hashID("a", hexOf("1", 32))], byID[hashID("w", "req_x")]
-	if a.RecordKind != "Local attempt (webhook)" {
-		t.Errorf("attempt %+v", a)
-	}
-	foundA, foundW := false, false
-	for _, l := range a.Links {
-		foundA = foundA || l.Href == "/activity/"+w.ID
-	}
-	for _, l := range w.Links {
-		foundW = foundW || l.Href == "/activity/"+a.ID
-	}
-	if !foundA || !foundW {
-		t.Errorf("links not both ways: %v %v", a.Links, w.Links)
-	}
-	for _, r := range recs {
-		if r.Source != "Webhook" && strings.Contains(fmt.Sprint(r.Links), "Possible") {
-			t.Errorf("an operator attempt was linked to a webhook request: %+v", r)
-		}
-	}
-	if early := byID[hashID("a", hexOf("3", 32))]; strings.Contains(fmt.Sprint(early.Links), "Possible webhook request") {
-		t.Errorf("an attempt that began before the request was linked")
-	}
-}
-
 func TestActivityWordingDoesNotOverclaim(t *testing.T) {
-	a := attemptRecords([]stackAttempt{attemptRow("a", hexOf("1", 32), "deploy", "admin", localattempts.ReturnedOK, time.Hour)}, activityNow, time.Hour)[0]
-	if a.Label != "Returned OK" {
-		t.Errorf("ledger label %q", a.Label)
+	d := deployRecords([]*hostdeploy.Record{hostRecord(hostdeploy.LocalHost, "up", "succeeded", "workspace", "", time.Hour, "")}, func(string) string { return "x" }, time.Now().UTC(), time.Hour)[0]
+	if d.Label != "Succeeded" || !strings.Contains(d.Note, "Brine did not check the target afterwards") {
+		t.Errorf("deploy label %q note %q", d.Label, d.Note)
 	}
 	req := webhooks.IncomingRequest{ID: "r", Status: "completed", Outcome: "success", Binding: webhooks.Trigger{Name: "n"}}
 	if w := webhookRecords([]webhooks.IncomingRequest{req}, activityNames{})[0]; w.Label != "Reported success" || w.Target != "Unknown target" {
@@ -698,30 +578,6 @@ func TestActivityHiddenWithoutSignIn(t *testing.T) {
 	}
 	if w := a.session("/activity/not-an-id"); w.Code != http.StatusNotFound {
 		t.Errorf("signed-in bad ID got %d", w.Code)
-	}
-}
-
-func TestActivityAttemptShowsReportedOperationEvidence(t *testing.T) {
-	id := "op_0123456789abcdef0123456789abcdef"
-	row := attemptRow("a", hexOf("1", 32), "deploy", "admin", localattempts.ReturnedError, time.Hour)
-	row.Record.Operation = &localattempts.Operation{ID: id, Outcome: "failed", Effects: "partial"}
-	got := attemptRecords([]stackAttempt{row}, activityNow, 15*time.Minute)[0]
-	if got.Outcome != outFailed || !strings.Contains(got.Note, "some changes were applied") {
-		t.Errorf("partial effects not stated: %q %q", got.Outcome, got.Note)
-	}
-	fields := map[string]string{}
-	for _, f := range got.Fields {
-		fields[f.Label] = f.Value
-	}
-	if fields["Dill outcome"] != "failed" || fields["Dill effects"] != "partial" || fields["Dill operation ID"] != id {
-		t.Errorf("reported values not kept verbatim: %v", fields)
-	}
-	// An attempt without a result carries no Dill fields.
-	plain := attemptRecords([]stackAttempt{attemptRow("a", hexOf("2", 32), "deploy", "admin", localattempts.ReturnedOK, time.Hour)}, activityNow, 15*time.Minute)[0]
-	for _, f := range plain.Fields {
-		if strings.HasPrefix(f.Label, "Dill ") {
-			t.Errorf("unexpected %q", f.Label)
-		}
 	}
 }
 

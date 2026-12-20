@@ -35,7 +35,7 @@ func TestStackAdmissionPersistentDenial(t *testing.T) {
 					t.Fatal(err)
 				}
 			}
-			runner := dill.New("must-not-execute")
+			runner := dill.New()
 			runner.ConfigureQuarantine(q)
 			h := Handler{agent: agent.NewLocalAgent(nil, runner)}
 			for i := 0; i < 2; i++ {

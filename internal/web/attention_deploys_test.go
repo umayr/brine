@@ -11,7 +11,6 @@ import (
 
 	"github.com/umayr/brine/internal/hostdeploy"
 	"github.com/umayr/brine/internal/hosts"
-	"github.com/umayr/brine/internal/localattempts"
 	"github.com/umayr/brine/internal/store"
 )
 
@@ -68,51 +67,19 @@ func TestAttentionNamesDeploysThatDidNotEndCleanly(t *testing.T) {
 	}
 }
 
-// A local stack with ledger attempts and deploy records is decided by the newer.
-func TestAttentionDecidesALocalStackByItsNewerRecord(t *testing.T) {
-	attempt := func(state localattempts.State, age time.Duration) stackAttempt {
-		return stackAttempt{Stack: "web", Record: localattempts.Record{State: state, StartedAt: attentionNow.Add(-age), FinishedAt: attentionNow.Add(-age), Input: localattempts.Input{Action: "restart", Actor: "admin"}}}
-	}
-	for _, tc := range []struct {
-		name    string
-		attempt stackAttempt
-		deploy  stackDeploy
-		want    []string
-	}{
-		{"a newer agent success clears an older runner error", attempt(localattempts.ReturnedError, 2*time.Hour), deployAt("web", "this machine", "up", "succeeded", time.Hour), nil},
-		{"a newer runner error beside an older agent success", attempt(localattempts.ReturnedError, time.Minute), deployAt("web", "this machine", "up", "succeeded", time.Hour), []string{"err:web:Restart returned an error"}},
-		{"a newer unknown agent deploy beside an older runner success", attempt(localattempts.ReturnedOK, 2*time.Hour), deployAt("web", "this machine", "up", "unknown", time.Hour), []string{"unknown:web:Up outcome unknown"}},
-		{"a newer runner success clears an older unknown deploy", attempt(localattempts.ReturnedOK, time.Minute), deployAt("web", "this machine", "up", "unknown", time.Hour), nil},
-	} {
-		t.Run(tc.name, func(t *testing.T) {
-			got := summarize(buildAttention(attentionInput{Now: attentionNow, PendingAfter: 10 * time.Minute, Attempts: []stackAttempt{tc.attempt}, Deploys: []stackDeploy{tc.deploy}}))
-			if len(got) == 0 {
-				got = nil
-			}
-			if !reflect.DeepEqual(got, tc.want) {
-				t.Fatalf("got %v, want %v", got, tc.want)
-			}
-		})
-	}
-}
-
-func TestRecentLifecycleMergesBothKinds(t *testing.T) {
-	attempts := []stackAttempt{{Stack: "old", Record: localattempts.Record{State: localattempts.ReturnedOK, StartedAt: attentionNow.Add(-3 * time.Hour), Input: localattempts.Input{Action: "deploy", Actor: "admin"}}}}
+func TestRecentLifecycleListsDeployRecordsNewestFirst(t *testing.T) {
 	deploys := []stackDeploy{
 		deployAt("paired", "alpha", "up", "succeeded", time.Hour),
 		deployAt("local", "this machine", "down", "running", time.Minute),
 		deployAt("lost", "this machine", "up", "", 2*time.Hour),
 	}
 	var got []string
-	for _, r := range recentLifecycle(attempts, deploys, attentionNow, 10*time.Minute, 3) {
+	for _, r := range recentLifecycle(deploys, attentionNow, 10*time.Minute, 3) {
 		got = append(got, r.Stack+":"+r.Action+":"+r.Tone+":"+r.Href)
 	}
 	want := []string{"local:Down:run:/stacks/local?tab=history", "paired:Up:ok:/stacks/paired?tab=history", "lost:Up:unknown:/stacks/lost?tab=history"}
 	if !reflect.DeepEqual(got, want) {
 		t.Fatalf("got %v, want %v", got, want)
-	}
-	if rows := recentLifecycle(attempts, nil, attentionNow, 10*time.Minute, 3); len(rows) != 1 || rows[0].Href != "/stacks/old/attempts" {
-		t.Fatalf("a ledger row links to Attempts: %+v", rows)
 	}
 }
 

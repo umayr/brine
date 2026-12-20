@@ -90,10 +90,9 @@ The test exercises Universal Auth through a fixture TLS terminator, reads an exa
 
 ## When an operation fails
 
-Dill names bad files itself for a local Plan or Deploy. A local Start or Restart
-reports only `SECRET_UNAVAILABLE`, so Brine asks Dill for the file status and
-adds the names to the error. The attempt history records the outcome and effects,
-not the names.
+For a stack on this machine, Brine's own agent names the secret files it cannot
+use when it refuses, for example `db-password (missing)`, and the page shows
+them. The deploy record keeps the outcome as reported, not the names.
 
 ### Remote hosts
 

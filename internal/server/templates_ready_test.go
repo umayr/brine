@@ -18,7 +18,7 @@ import (
 func TestTemplatesAreReadyBeforeTheFirstRequest(t *testing.T) {
 	cfg := config.Default()
 	cfg.DataDir = t.TempDir()
-	s := New(cfg, agent.NewLocalAgent(nil, dill.New("dill")), nil, nil, nil, nil)
+	s := New(cfg, agent.NewLocalAgent(nil, dill.New()), nil, nil, nil, nil)
 	if s.templatesErr != nil || !s.web.TemplatesReady() {
 		t.Fatalf("templates not ready: err=%v ready=%v", s.templatesErr, s.web.TemplatesReady())
 	}
@@ -29,7 +29,7 @@ func TestDevModeDoesNotCacheTemplates(t *testing.T) {
 	cfg := config.Default()
 	cfg.DataDir = t.TempDir()
 	cfg.Dev = true
-	s := New(cfg, agent.NewLocalAgent(nil, dill.New("dill")), nil, nil, nil, nil)
+	s := New(cfg, agent.NewLocalAgent(nil, dill.New()), nil, nil, nil, nil)
 	if s.templatesErr != nil || s.web.TemplatesReady() {
 		t.Fatalf("dev mode: err=%v ready=%v", s.templatesErr, s.web.TemplatesReady())
 	}
@@ -39,7 +39,7 @@ func TestDevModeDoesNotCacheTemplates(t *testing.T) {
 func TestRunRefusesTemplatesThatDidNotParse(t *testing.T) {
 	cfg := config.Default()
 	cfg.DataDir = t.TempDir()
-	s := New(cfg, agent.NewLocalAgent(nil, dill.New("dill")), nil, nil, nil, nil)
+	s := New(cfg, agent.NewLocalAgent(nil, dill.New()), nil, nil, nil, nil)
 	s.templatesErr = errors.New("template: page.html:1: unexpected EOF")
 	err := s.Run(context.Background())
 	if err == nil || !strings.Contains(err.Error(), "parse page templates") {
@@ -57,7 +57,7 @@ func TestRunDrainsBeforeHTTPShutsDown(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	s := New(cfg, agent.NewLocalAgent(nil, dill.New("dill")), st, nil, nil, nil)
+	s := New(cfg, agent.NewLocalAgent(nil, dill.New()), st, nil, nil, nil)
 	release := make(chan struct{})
 	drained := make(chan struct{})
 	s.SetShutdownDrain(func() time.Time { close(drained); <-release; return time.Now().Add(time.Second) })
@@ -104,7 +104,7 @@ func TestRunWaitsForWorkersOnlyUntilTheDrainsDeadline(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			s := New(cfg, agent.NewLocalAgent(nil, dill.New("dill")), st, nil, nil, nil)
+			s := New(cfg, agent.NewLocalAgent(nil, dill.New()), st, nil, nil, nil)
 			if drain != nil {
 				s.SetShutdownDrain(drain)
 			}

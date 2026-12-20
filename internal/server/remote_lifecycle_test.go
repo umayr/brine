@@ -20,7 +20,7 @@ import (
 func TestRemoteDisabledAndStartupFailClosed(t *testing.T) {
 	a, _ := auth.New(auth.Config{User: "admin", Password: "secret"})
 	cfg := config.Default()
-	s := New(cfg, agent.NewLocalAgent(nil, dill.New("dill")), nil, nil, nil, a)
+	s := New(cfg, agent.NewLocalAgent(nil, dill.New()), nil, nil, nil, a)
 	if err := s.prepareRemote(nil); err == nil {
 		t.Fatal("enabled without opt in")
 	}
@@ -44,7 +44,7 @@ func TestRemoteDisabledAndStartupFailClosed(t *testing.T) {
 		t.Fatal(err)
 	}
 	noauth, _ := auth.New(auth.Config{NoAuth: true})
-	s2 := New(cfg, agent.NewLocalAgent(nil, dill.New("dill")), nil, nil, nil, noauth)
+	s2 := New(cfg, agent.NewLocalAgent(nil, dill.New()), nil, nil, nil, noauth)
 	if err := s2.prepareRemote(nil); err == nil {
 		t.Fatal("no-auth accepted")
 	}
@@ -67,7 +67,7 @@ func TestRemoteMountLeavesLocalRoutingAndAuthUnchanged(t *testing.T) {
 		t.Fatal(err)
 	}
 	a, _ := auth.New(auth.Config{User: "admin", Password: "secret"})
-	s := New(cfg, agent.NewLocalAgent(nil, dill.New("dill")), nil, nil, nil, a)
+	s := New(cfg, agent.NewLocalAgent(nil, dill.New()), nil, nil, nil, a)
 	check := func(path string) int {
 		req := httptest.NewRequest("GET", path, nil)
 		req.Header.Set("Accept", "application/json")
@@ -93,7 +93,7 @@ func TestRemoteBodyLimitPrecedesGlobalAuthentication(t *testing.T) {
 		t.Fatal(err)
 	}
 	a, _ := auth.New(auth.Config{User: "admin", Password: "secret"})
-	s := New(cfg, agent.NewLocalAgent(nil, dill.New("dill")), nil, nil, nil, a)
+	s := New(cfg, agent.NewLocalAgent(nil, dill.New()), nil, nil, nil, a)
 	if err := s.prepareRemote(nil); err != nil {
 		t.Fatal(err)
 	}
@@ -126,7 +126,7 @@ func TestRemoteCookieExpires(t *testing.T) {
 		t.Fatal(err)
 	}
 	a, _ := auth.New(auth.Config{User: "admin", Password: "secret", SessionTTL: 20 * time.Millisecond})
-	s := New(cfg, agent.NewLocalAgent(nil, dill.New("dill")), nil, nil, nil, a)
+	s := New(cfg, agent.NewLocalAgent(nil, dill.New()), nil, nil, nil, a)
 	if err := s.prepareRemote(nil); err != nil {
 		t.Fatal(err)
 	}

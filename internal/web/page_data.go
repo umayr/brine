@@ -54,8 +54,7 @@ func (p *pageData) setAuth(csrf, user string, enabled bool) {
 
 type stackListData struct {
 	pageData
-	Stacks               []*store.Stack
-	LocalAttemptsEnabled bool // the Last operation column and Attempts links need local attempt history
+	Stacks []*store.Stack
 }
 
 type stackNewData struct {
@@ -71,27 +70,25 @@ type stackNewData struct {
 
 type stackDetailData struct {
 	pageData
-	StagingEnabled       bool
-	LocalAttemptsEnabled bool
-	CheckpointNotice     string
-	Variables            stackVariablesData
-	BrokerProtected      bool
-	ManagedSecrets       bool
-	BrokerMigration      bool
-	GitRevision          string
-	GitState             string
-	GitStateDetail       string
-	Stack                *store.Stack
-	Files                []string
-	ActiveFile           string
-	FileContents         map[string]string
-	EngineAlignment      engineAlignment
+	StagingEnabled   bool
+	CheckpointNotice string
+	Variables        stackVariablesData
+	BrokerProtected  bool
+	ManagedSecrets   bool
+	BrokerMigration  bool
+	GitRevision      string
+	GitState         string
+	GitStateDetail   string
+	Stack            *store.Stack
+	Files            []string
+	ActiveFile       string
+	FileContents     map[string]string
+	EngineAlignment  engineAlignment
 	// State is what Brine observed about this stack's containers when the page was
-	// built; the Containers tab refreshes it. LastAttempt is the newest recorded local
-	// lifecycle attempt that did not return cleanly, and is nil when attempt history is
-	// unavailable or has none.
+	// built; the Containers tab refreshes it. LastAttempt is the newest deploy
+	// record of a stack on this machine that did not end cleanly, or nil.
 	State       StackSummary
-	LastAttempt *localAttemptHistoryRow
+	LastAttempt *lastAttempt
 	Deployed    deployedRevision
 	// HostName is the target host's name for a stack that deploys to one.
 	// HostChoices are the paired hosts it can be given, empty without hosts.
@@ -103,8 +100,11 @@ type stackDetailData struct {
 	HostCanStart, HostCanStop, HostCanRestart, HostCanDown, HostCanTeardown bool
 	HostActionsUnknown                                                      bool
 	// HostDeploy is set when the stack deploys through hostdeploy, and
-	// LocalDeploy when that is Brine's own agent on this machine.
+	// LocalDeploy when that is Brine's own agent on this machine. A stack on
+	// this machine always has LocalDeploy; LocalDeploysOff then says why it
+	// cannot deploy, when it cannot.
 	HostDeploy, LocalDeploy bool
+	LocalDeploysOff         string
 	// GitAutoDeploys is set when Git auto-deploy runs for the stack: it is on and
 	// the stack deploys through an agent. GitAutoStatus is its last pass, nil
 	// before the first one since Brine started.

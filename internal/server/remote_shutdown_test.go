@@ -62,7 +62,7 @@ func TestRemoteShutdownCancelsAndDrainsActiveLease(t *testing.T) {
 		t.Fatal(err)
 	}
 	a, _ := auth.New(auth.Config{User: "admin", Password: "secret"})
-	s := New(cfg, agent.NewLocalAgent(nil, dill.New("dill")), nil, nil, nil, a)
+	s := New(cfg, agent.NewLocalAgent(nil, dill.New()), nil, nil, nil, a)
 	session := blockingSession{entered: make(chan struct{}), proceed: make(chan struct{})}
 	released := make(chan struct{})
 	if err := s.prepareRemote(blockingLease{reg, session, released}); err != nil {

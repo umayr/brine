@@ -57,7 +57,7 @@ func TestSecretBindingAPIDisabledPreservesAuthenticationAndState(t *testing.T) {
 	if err = os.WriteFile(bin, []byte("#!/bin/sh\ntouch '"+marker+"'\n"), 0700); err != nil {
 		t.Fatal(err)
 	}
-	runner := dill.New(bin)
+	runner := dill.New()
 	ag := agent.NewLocalAgent(nil, runner)
 	a, err := auth.New(auth.Config{User: "admin", Password: "password", APIToken: "synthetic-token"})
 	if err != nil {

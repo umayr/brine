@@ -11,7 +11,6 @@ import (
 	"github.com/go-chi/chi/v5"
 	"github.com/umayr/brine/internal/auth"
 	"github.com/umayr/brine/internal/hostdeploy"
-	"github.com/umayr/brine/internal/localattempts"
 	"github.com/umayr/brine/internal/store"
 )
 
@@ -70,21 +69,6 @@ func (h *Handler) readActivity(ctx context.Context, now time.Time) activitySnaps
 		snap.Records = append(snap.Records, recs...)
 	}
 	const stackReason = "The stack list could not be read."
-
-	// Local lifecycle attempt ledger. Off is not the same as no activity.
-	switch {
-	case h.localAttempts == nil:
-		add(srcAttempts, "Local attempts", "off", "Local attempt history is off.", nil)
-	case stacksErr:
-		add(srcAttempts, "Local attempts", "unavailable", stackReason, nil)
-	default:
-		attempts, failed := h.groupAttempts(stacks)
-		if failed {
-			add(srcAttempts, "Local attempts", "unavailable", "The attempt ledger could not be read.", nil)
-		} else {
-			add(srcAttempts, "Local attempts", "ok", "", attemptRecords(attempts, now, pendingAfter))
-		}
-	}
 
 	// Remote manual deployment and attended lifecycle requests. Never provisions the
 	// ledger and never waits for, or takes the place of, an operation's lock: when a
@@ -170,7 +154,6 @@ func (h *Handler) readActivity(ctx context.Context, now time.Time) activitySnaps
 		}
 	}
 	snap.Records = mergeActivity(snap.Records)
-	crossLinkWebhookAttempts(snap.Records)
 	return snap
 }
 
@@ -338,7 +321,7 @@ func (h *Handler) activityDetail(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	// A record whose source could not be read is unavailable, not missing.
-	key := map[byte]string{'a': srcAttempts, 'm': srcManual, 'g': srcGit, 'w': srcWebhooks, 'd': srcDeploys}[id[0]]
+	key := map[byte]string{'m': srcManual, 'g': srcGit, 'w': srcWebhooks, 'd': srcDeploys}[id[0]]
 	if src := snap.source(key); src.State == "unavailable" || src.State == "busy" {
 		if src.State == "busy" {
 			w.Header().Set("Retry-After", "2")
@@ -352,38 +335,4 @@ func (h *Handler) activityDetail(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	http.NotFound(w, r)
-}
-
-// groupAttempts reads the ledger once and groups it by the stacks that exist. A
-// record belongs to a stack only if it was registered at the stack's current
-// creation time, so a deleted and recreated stack does not inherit old rows. A
-// reader without ListAll (a test or fixture) falls back to one read per stack.
-func (h *Handler) groupAttempts(stacks []*store.Stack) ([]stackAttempt, bool) {
-	var out []stackAttempt
-	if lister, ok := h.localAttempts.(localattempts.Lister); ok {
-		all, err := lister.ListAll()
-		if err != nil {
-			return nil, true
-		}
-		byName := make(map[string]*store.Stack, len(stacks))
-		for _, st := range stacks {
-			byName[st.Name] = st
-		}
-		for _, rec := range all {
-			if st := byName[rec.Input.Stack]; st != nil && rec.Input.RegisteredAt.Equal(st.CreatedAt.UTC()) {
-				out = append(out, stackAttempt{Stack: st.Name, Record: rec})
-			}
-		}
-		return out, false
-	}
-	for _, st := range stacks {
-		rows, err := h.localAttempts.List(st.Name, st.CreatedAt)
-		if err != nil {
-			return nil, true
-		}
-		for _, rec := range rows {
-			out = append(out, stackAttempt{Stack: st.Name, Record: rec})
-		}
-	}
-	return out, false
 }

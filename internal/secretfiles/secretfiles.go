@@ -37,6 +37,13 @@ type Requirement struct {
 	Mode string `json:"mode"`
 }
 
+// Status is the host's report for one declared secret file. Status is empty
+// when the host did not say.
+type Status struct {
+	Requirement
+	Status string `json:"status"`
+}
+
 // Writer writes and removes managed files on one target.
 type Writer interface {
 	Write(ctx context.Context, stack string, r Requirement, value []byte) error

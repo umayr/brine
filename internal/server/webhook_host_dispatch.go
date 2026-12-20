@@ -110,6 +110,10 @@ func (d *webhookDispatcher) localAdmits(ctx context.Context, st *store.Stack, ac
 	if action == "stop" {
 		return nil
 	}
+	// The engine check of a run, so a trigger it refuses is not saved.
+	if d.s.web.HostEngineBlocked(st) {
+		return webhooks.ErrUnsupported
+	}
 	if err := d.s.localGate(ctx, st.Name); err != nil {
 		// Offering the choices of the trigger form is not a request.
 		if ctx.Value(webhookDiscoveryKey{}) == nil {

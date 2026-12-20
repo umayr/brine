@@ -13,7 +13,6 @@ import (
 	"github.com/umayr/brine/internal/engine"
 	"github.com/umayr/brine/internal/hostdeploy"
 	"github.com/umayr/brine/internal/hosts"
-	"github.com/umayr/brine/internal/localattempts"
 	"github.com/umayr/brine/internal/store"
 	"github.com/umayr/brine/internal/webhooks"
 )
@@ -60,12 +59,6 @@ func summarizeAttention(items []attentionItem) attentionSummary {
 		}
 	}
 	return s
-}
-
-// stackAttempt is one recorded local lifecycle attempt.
-type stackAttempt struct {
-	Stack  string
-	Record localattempts.Record
 }
 
 // hookOutcome is one webhook delivery as persisted.
@@ -138,8 +131,6 @@ type attentionInput struct {
 	// Hosts are the paired hosts, for the owner only, as the directory knows them.
 	Hosts []hosts.Host
 
-	Attempts            []stackAttempt
-	AttemptsUnavailable bool
 	// Deploys are the records of the host that deploys each stack, Brine's own
 	// agent included; reviewed requests that were never sent are left out.
 	Deploys            []stackDeploy
@@ -246,62 +237,19 @@ func buildAttention(in attentionInput) []attentionItem {
 		add(item)
 	}
 
-	latest := map[string]stackAttempt{}
-	for _, a := range in.Attempts {
-		if cur, ok := latest[a.Stack]; !ok || a.Record.StartedAt.After(cur.Record.StartedAt) {
-			latest[a.Stack] = a
-		}
-	}
 	latestDeploy := map[string]stackDeploy{}
 	for _, d := range in.Deploys {
 		if cur, ok := latestDeploy[d.Stack]; !ok || d.sentAt().After(cur.sentAt()) {
 			latestDeploy[d.Stack] = d
 		}
 	}
-	// A stack with both kinds of record is decided by the newer one.
-	for stack, d := range latestDeploy {
-		if a, ok := latest[stack]; ok && a.Record.StartedAt.After(d.sentAt()) {
-			continue
-		}
-		delete(latest, stack)
+	for _, d := range latestDeploy {
 		if item, ok := deployAttention(d, in.Now, in.PendingAfter); ok {
 			add(item)
 		}
 	}
 	if in.DeploysUnavailable {
 		add(attentionItem{Sev: attentionUnknown, Title: "Deploy records", Kind: "Unavailable", Reason: "Recorded deploy outcomes could not be read, so none can be assumed fine.", Href: "/stacks", Action: "Open", At: in.Now})
-	}
-	for _, a := range latest {
-		r := a.Record
-		at := r.StartedAt
-		if !r.FinishedAt.IsZero() {
-			at = r.FinishedAt
-		}
-		item := attentionItem{Title: a.Stack, Href: stackHref(a.Stack) + "/attempts", Action: "Inspect", At: at,
-			Meta: capitalize(r.Input.Action) + " · " + r.Input.Actor}
-		switch r.State {
-		case localattempts.ReturnedError:
-			item.Sev, item.Kind, item.Reason = attentionErr, capitalize(r.Input.Action)+" returned an error", "The attempt returned an error. Effects may be partial; inspect the target before retrying."
-			if r.Operation != nil {
-				item.Reason = r.Operation.Summary(r.State) + " Inspect the target before retrying."
-			}
-		case localattempts.Unknown:
-			item.Sev, item.Kind, item.Reason = attentionUnknown, capitalize(r.Input.Action)+" outcome unknown", "No terminal outcome was recorded. Inspect the target before retrying."
-			if r.Operation != nil {
-				item.Reason = r.Operation.Summary(r.State) + " Inspect the target before retrying."
-			}
-		case localattempts.Pending:
-			if in.Now.Sub(r.StartedAt) <= in.PendingAfter {
-				continue // plausibly still running
-			}
-			item.Sev, item.Kind, item.Reason = attentionUnknown, capitalize(r.Input.Action)+" outcome unknown", "The attempt started but no outcome was recorded. Inspect the target before retrying."
-		default:
-			continue
-		}
-		add(item)
-	}
-	if in.AttemptsUnavailable {
-		add(attentionItem{Sev: attentionUnknown, Title: "Local attempt history", Kind: "Unavailable", Reason: "Recorded lifecycle outcomes could not be read, so none can be assumed fine.", Href: "/stacks", Action: "Open", At: in.Now})
 	}
 
 	newestHook := map[string]hookOutcome{}
@@ -415,44 +363,13 @@ func restartNote(c engine.ContainerInfo) string {
 type recentAttempt struct {
 	Stack, Action, Actor, Tone, Outcome string
 	At                                  time.Time
-	// Href is where the record is shown: Attempts for the ledger, the stack's
-	// History for a deploy record.
+	// Href is where the record is shown: the stack's History.
 	Href string
 }
 
-func recentAttempts(attempts []stackAttempt, now time.Time, pendingAfter time.Duration, limit int) []recentAttempt {
-	sorted := append([]stackAttempt(nil), attempts...)
-	sort.SliceStable(sorted, func(i, j int) bool { return sorted[i].Record.StartedAt.After(sorted[j].Record.StartedAt) })
+// recentLifecycle is the newest limit deploy records, by when they were sent.
+func recentLifecycle(deploys []stackDeploy, now time.Time, pendingAfter time.Duration, limit int) []recentAttempt {
 	var out []recentAttempt
-	for _, a := range sorted {
-		if len(out) == limit {
-			break
-		}
-		r := a.Record
-		row := recentAttempt{Stack: a.Stack, Action: capitalize(r.Input.Action), Actor: r.Input.Actor, At: r.StartedAt, Href: stackHref(a.Stack) + "/attempts"}
-		switch r.State {
-		case localattempts.ReturnedOK:
-			row.Tone, row.Outcome = "ok", "Returned without an error"
-		case localattempts.ReturnedError:
-			row.Tone, row.Outcome = "err", "Returned an error"
-		case localattempts.Pending:
-			if now.Sub(r.StartedAt) <= pendingAfter {
-				row.Tone, row.Outcome = "run", "In progress"
-			} else {
-				row.Tone, row.Outcome = "unknown", "Outcome unknown"
-			}
-		default:
-			row.Tone, row.Outcome = "unknown", "Outcome unknown"
-		}
-		out = append(out, row)
-	}
-	return out
-}
-
-// recentLifecycle is the newest limit rows of the ledger and the deploy records
-// together, by when they started.
-func recentLifecycle(attempts []stackAttempt, deploys []stackDeploy, now time.Time, pendingAfter time.Duration, limit int) []recentAttempt {
-	out := recentAttempts(attempts, now, pendingAfter, limit)
 	for _, d := range deploys {
 		r := d.Record
 		row := recentAttempt{Stack: d.Stack, Action: capitalize(r.ActionName()), Actor: r.Actor, At: d.sentAt(), Href: stackHref(d.Stack) + "?tab=history"}
@@ -543,18 +460,6 @@ func (h *Handler) readAttention(r *http.Request) attentionSnapshot {
 	if h.auth != nil && auth.CookieAuthenticated(r) {
 		if _, release, ok := h.auth.SessionContext(r); ok {
 			defer release()
-			if h.localAttempts != nil && !in.StacksUnavailable {
-				for _, st := range snap.Stacks {
-					rows, err := h.localAttempts.List(st.Name, st.CreatedAt)
-					if err != nil {
-						in.AttemptsUnavailable = true
-						continue
-					}
-					for _, rec := range rows {
-						in.Attempts = append(in.Attempts, stackAttempt{Stack: st.Name, Record: rec})
-					}
-				}
-			}
 			if h.hostDeploy != nil && !in.StacksUnavailable {
 				in.Deploys, in.DeploysUnavailable = h.readDeploys(snap.Stacks)
 			}
@@ -597,7 +502,7 @@ func (h *Handler) readAttention(r *http.Request) attentionSnapshot {
 
 	snap.Input = in
 	snap.Items = buildAttention(in)
-	snap.Recent = recentLifecycle(in.Attempts, in.Deploys, in.Now, in.PendingAfter, 5)
+	snap.Recent = recentLifecycle(in.Deploys, in.Now, in.PendingAfter, 5)
 	return snap
 }
 

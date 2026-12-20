@@ -1,16 +1,9 @@
-// Package localattempts stores Brine's observations of ordinary local launches.
-// The data is not engine health, a Dill receipt, or permission to retry.
+// Package localattempts decides a stack's deployed revision from its deploy
+// records, put in the terms below. The data is not engine health, a Dill
+// receipt, or permission to retry.
 package localattempts
 
-import (
-	"errors"
-	"time"
-)
-
-var (
-	ErrUnavailable = errors.New("local attempt history unavailable")
-	ErrCapacity    = errors.New("local attempt history capacity reached")
-)
+import "time"
 
 type State string
 
@@ -59,47 +52,4 @@ type Record struct {
 	// Operation is optional: absent on attempts that predate operation results
 	// and on legacy-path actions. Older Brine refuses a ledger that holds it.
 	Operation *Operation `json:"operation,omitempty"`
-}
-
-// MaxRecords is the most records the ledger keeps; at capacity it stops recording.
-const MaxRecords = 512
-
-// Lister loads the whole ledger with one read.
-type Lister interface {
-	ListAll() ([]Record, error)
-}
-
-// Reader is the read side the UI needs. Only the Linux Store implements it.
-type Reader interface {
-	List(stack string, registeredAt time.Time) ([]Record, error)
-}
-
-// Summary is Dill's reported outcome and effects in words, for the operator.
-// Effects are reported independently of the outcome and never inferred from it.
-//
-// state is the recorded attempt state. An Unknown attempt whose reported outcome
-// and effects are both known was contradicted by the exit status or a fixed
-// error, and the text says so instead of repeating the contradicted claim.
-func (o *Operation) Summary(state State) string {
-	if o == nil {
-		return ""
-	}
-	if state == Unknown && o.Outcome != "unknown" && o.Effects != "unknown" {
-		return "Dill reported " + o.Outcome + " (effects " + o.Effects + "), but the exit status or a reported error contradicts it; the outcome is unknown."
-	}
-	var effects string
-	switch o.Effects {
-	case "none":
-		effects = "no change to the target was attempted"
-	case "complete":
-		effects = "every attempted change was acknowledged"
-	case "partial":
-		effects = "some changes were applied before it stopped; nothing was rolled back"
-	default:
-		effects = "the effects on the target are unknown"
-	}
-	if o.ID == "" && o.Outcome == "unknown" {
-		return "Dill returned no valid result: the outcome is unknown and " + effects + "."
-	}
-	return "Dill reported " + o.Outcome + ": " + effects + "."
 }

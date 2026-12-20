@@ -30,7 +30,6 @@
         <label class="ui-menu-item"><input type="checkbox" data-col-toggle="revision">Revision</label>
         <label class="ui-menu-item"><input type="checkbox" data-col-toggle="engine">Engine</label>
         <label class="ui-menu-item"><input type="checkbox" data-col-toggle="created">Created</label>
-        {{if .LocalAttemptsEnabled}}<label class="ui-menu-item"><input type="checkbox" data-col-toggle="lastop">Last operation</label>{{end}}
       </div>
     </details>
   </div>
@@ -64,39 +63,6 @@ function updateStackActions() {
   });
 }
 document.getElementById('stack-inventory').addEventListener('htmx:afterSwap', updateStackActions);
-
-async function deployStack(name, btn) {
-  if (stackActions.has(name)) return;
-  stackActions.set(name, 'deploy');
-  updateStackActions();
-  showToast('Deploying ' + name + '…', 'info');
-  try {
-    const res = await fetch(`/api/stacks/${name}/up`, { method: 'POST', headers: brineHeaders() });
-    if (!res.ok) throw new Error(`${res.status} ${res.statusText}`);
-    const reader = res.body.getReader();
-    const decoder = new TextDecoder();
-    const stream = BrineUI.createStreamStatus();
-    while (true) {
-      const { done, value } = await reader.read();
-      if (done) break;
-      const chunk = decoder.decode(value, { stream: true });
-      stream.push(chunk);
-    }
-    stream.push(decoder.decode());
-    if (stream.status.error) {
-      showToast('Deploy failed: ' + name, 'error');
-    } else if (!stream.status.done) {
-      showToast('Deploy outcome unknown: ' + name + '. Inspect resources before retrying.', 'error');
-    } else {
-      showToast('Deploy complete: ' + name, 'success');
-    }
-  } catch {
-    showToast('Deploy outcome unknown; inspect resources before retrying', 'error');
-  } finally {
-    stackActions.delete(name);
-    updateStackActions();
-  }
-}
 
 async function deleteStack(name, removeContainers) {
   if (stackActions.has(name)) return;

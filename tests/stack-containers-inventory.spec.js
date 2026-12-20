@@ -1,5 +1,7 @@
 const { test, expect } = require('@playwright/test');
 const baseURL = process.env.BRINE_FIXTURE_BASE_URL;
+// The fixture whose engine cannot be read: its agent cannot list any stack's containers.
+const downURL = process.env.BRINE_DOWN_FIXTURE_BASE_URL;
 const endpoint = '**/web/stacks/observability/containers';
 
 // Swapped HTML is visible before HTMX's settle tasks install its handlers.
@@ -21,7 +23,7 @@ async function settledRetry(inventory) {
   return retry;
 }
 
-// Observability is unavailable in the read-only fixture. Failure cases below
+// Every stack is unavailable in the down fixture. Failure cases below
 // use the actual route/partial for errors and intercept successful recovery.
 const empty = '<div class="px-5 py-8 text-center text-dim">No containers in this stack.</div>';
 const populated = '<table><tbody><tr><td>recovered-web</td><td>running</td></tr></tbody></table>';
@@ -30,13 +32,13 @@ test('the populated stack Containers table is named from its heading', async ({ 
   await page.goto(new URL('/stacks/homepage?tab=containers', baseURL).href);
   await expect(page.getByRole('heading', { name: 'Containers', exact: true })).toBeVisible();
   const table = page.locator('#stack-containers').getByRole('table');
-  await expect(table.getByRole('link', { name: 'fixture-web', exact: true })).toBeVisible();
+  await expect(table.getByRole('link', { name: 'homepage', exact: true })).toBeVisible();
   await expect(table).toHaveAccessibleName('Containers');
 });
 
-for (const [action, target] of [['Stop', 'fixture-web'], ['Start', 'fixture-worker']]) {
+for (const [action, stack, target] of [['Stop', 'homepage', 'homepage'], ['Start', 'media', 'jellyfin']]) {
   test(`the stack Containers ${action} button describes its target`, async ({ page }) => {
-    await page.goto(new URL('/stacks/homepage?tab=containers', baseURL).href);
+    await page.goto(new URL(`/stacks/${stack}?tab=containers`, baseURL).href);
     const table = page.locator('#stack-containers').getByRole('table', { name: 'Containers', exact: true });
     const button = table.getByRole('button', { name: action, exact: true });
     await expect(button).toBeVisible();
@@ -54,7 +56,7 @@ test('unavailable stack inventory has bounded keyboard retry and can recover to 
     await pending;
     return route.fulfill({ contentType: 'text/html', body: empty });
   });
-  await page.goto(new URL('/stacks/observability?tab=containers', baseURL).href);
+  await page.goto(new URL('/stacks/observability?tab=containers', downURL).href);
   const inventory = page.locator('#stack-containers');
   await expect(inventory.getByRole('alert')).toHaveText('Stack container inventory is unavailable.');
   await expect(inventory).not.toContainText('No containers in this stack.');
@@ -88,7 +90,7 @@ test('a timed-out retry becomes usable again without claiming the stack is empty
     }
     return recovered ? route.fulfill({ contentType: 'text/html', body: populated }) : route.continue();
   });
-  await page.goto(new URL('/stacks/observability?tab=containers', baseURL).href);
+  await page.goto(new URL('/stacks/observability?tab=containers', downURL).href);
   const inventory = page.locator('#stack-containers');
   const retry = await settledRetry(inventory);
   await expect(retry).toBeEnabled();
@@ -120,7 +122,7 @@ test('stack inventory refresh and polling retain an honest failure and recover t
     requests++;
     return mode === 'unavailable' ? route.continue() : route.fulfill({ contentType: 'text/html', body: populated });
   });
-  await page.goto(new URL('/stacks/observability?tab=containers', baseURL).href);
+  await page.goto(new URL('/stacks/observability?tab=containers', downURL).href);
   const inventory = page.locator('#stack-containers');
   await expect(inventory.getByRole('alert')).toContainText('inventory is unavailable');
   // The existing five-second HTMX poll must still work after an error swap.

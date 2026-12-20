@@ -2,10 +2,8 @@ package api
 
 import (
 	"context"
-	"io"
 	"net/http"
 	"net/http/httptest"
-	"sync/atomic"
 	"testing"
 	"time"
 
@@ -23,8 +21,9 @@ func TestCancelledQueuedLifecycleDoesNotExecute(t *testing.T) {
 	if _, err := st.Create("demo", "old"); err != nil {
 		t.Fatal(err)
 	}
-	runner := dill.New("unused")
-	h := stackHandler{store: st, agent: agent.NewLocalAgent(nil, runner), deployTimeout: time.Second}
+	runner := dill.New()
+	fake := &fakeHostStacks{run: HostRun{Outcome: "success"}}
+	h := stackHandler{store: st, agent: agent.NewLocalAgent(nil, runner), deployTimeout: time.Second, hosts: fake, localDeploys: true}
 	unlock := runner.LockStack("demo")
 	defer unlock()
 	ctx, cancel := context.WithCancel(context.Background())
@@ -33,11 +32,10 @@ func TestCancelledQueuedLifecycleDoesNotExecute(t *testing.T) {
 	route.URLParams.Add("name", "demo")
 	r := httptest.NewRequest("POST", "/", nil).WithContext(context.WithValue(ctx, chi.RouteCtxKey, route))
 	w := httptest.NewRecorder()
-	var calls atomic.Int32
 	done := make(chan struct{})
 	go func() {
 		defer close(done)
-		h.lifecycle(w, r, "up", false, func(context.Context, string, io.Writer) error { calls.Add(1); return nil })
+		h.lifecycle(w, r, "up")
 	}()
 	cancel()
 	select {
@@ -45,8 +43,8 @@ func TestCancelledQueuedLifecycleDoesNotExecute(t *testing.T) {
 	case <-time.After(time.Second):
 		t.Fatal("cancelled request still waits behind stack lock")
 	}
-	if calls.Load() != 0 || w.Code != http.StatusRequestTimeout {
-		t.Fatalf("calls=%d status=%d", calls.Load(), w.Code)
+	if len(fake.calls) != 0 || w.Code != http.StatusRequestTimeout {
+		t.Fatalf("calls=%v status=%d", fake.calls, w.Code)
 	}
 	if w.Header().Get("Content-Type") != "application/json" {
 		t.Fatal("API admission error is not JSON")

@@ -135,12 +135,14 @@ test.describe('restart counts', () => {
     await expect(page.getByRole('columnheader', { name: 'Restarts' })).toBeHidden();
   });
 
-  test('the stack Containers tab shows the count for a local stack', async ({ page }) => {
-    await page.goto(base + '/stacks/homepage?tab=containers');
+  test('the stack Containers tab shows a count, a real zero, and not-reported as a dash', async ({ page }) => {
+    await page.goto(base + '/stacks/observability?tab=containers');
     const table = page.locator('#stack-containers table');
     await expect(table.getByRole('columnheader', { name: 'Restarts' })).toBeVisible();
-    await expect(table.locator('tr', { hasText: 'fixture-web' }).locator('td').nth(3)).toHaveText('2');
-    await expect(table.locator('tr', { hasText: 'fixture-worker' }).locator('td').nth(3)).toHaveText('—');
+    await expect(table.locator('tr', { hasText: 'prometheus' }).locator('td').nth(3)).toHaveText('12');
+    await expect(table.locator('tr', { hasText: 'grafana' }).locator('td').nth(3)).toHaveText('0');
+    await page.goto(base + '/stacks/media?tab=containers');
+    await expect(page.locator('#stack-containers table tr', { hasText: 'jellyfin' }).locator('td').nth(3)).toHaveText('—');
   });
 
   test('attention adds the restart count to a restarting container', async ({ page }) => {
@@ -163,7 +165,7 @@ for (const [colorScheme, viewport] of [['dark', { width: 1440, height: 900 }], [
     await expect(deployed(page)).toBeVisible();
     await expect(ahead(page)).toBeVisible();
     // Stack actions stay visible on narrow screens.
-    await expect(page.getByRole('button', { name: 'Deploy', exact: true })).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Plan', exact: true })).toBeVisible();
     await context.close();
   });
 }

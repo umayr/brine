@@ -13,16 +13,18 @@ import (
 	"path/filepath"
 	"regexp"
 	"strings"
+	"sync"
 	"testing"
 
+	"github.com/umayr/brine/internal/agentapi"
 	"github.com/umayr/brine/internal/auth"
 	"github.com/umayr/brine/internal/dill"
-	"github.com/umayr/brine/internal/dill/dilltest"
 	"github.com/umayr/brine/internal/secretfiles"
 	"github.com/umayr/brine/internal/secretproviders"
 	"github.com/umayr/brine/internal/secrets"
 	"github.com/umayr/brine/internal/store"
 	"github.com/umayr/brine/internal/webhooks"
+	"google.golang.org/grpc"
 )
 
 const sentinel = "SENTINEL-managed-value-7f3a"
@@ -39,43 +41,103 @@ func (p *fakeProviders) ManagedConnections() []secretproviders.Connection {
 	return []secretproviders.Connection{{ID: "vault", Kind: "Vault KV v2"}}
 }
 
-// secretDill records argv and stdin separately, and can refuse writes.
-const secretDill = "#!/bin/sh\nprintf '%s\\n' \"$*\" >> \"$0.calls\"\n" + dilltest.Operation + `
-if [ -f "$0.deny" ]; then
-case " $* " in
-' operation '*) printf '{"version":"dill.operation/1","operationId":"op_0123456789abcdef0123456789abcdef","operation":"%s","target":null,"stack":"","outcome":"failed","effects":"none","changesDetected":false,"resources":[],"resourcesTruncated":false,"errors":[{"code":"SECRET_UNAVAILABLE","message":"Secret configuration or source unavailable."}]}\n' "$2"; exit 1 ;;
-*' secrets status '*) printf '{"contract":"dill.secrets/1","secrets":[{"name":"api-key","uid":0,"gid":0,"mode":"0400","status":"missing","managed":false}]}\n'; exit 0 ;;
-esac
-fi
-[ "$1" = operation ] && { op_result succeeded complete; exit 0; }
-case " $* " in
-*' secrets requirements '*|*' secrets status '*)
-  printf '{"contract":"dill.secrets/1","secrets":[{"name":"db-password","uid":7,"gid":8,"mode":"0440","status":"present","managed":true}]}\n' ;;
-*' secrets write '*)
-  if [ -f "$0.refuse" ]; then cat >&2; printf '{"contract":"dill.secrets/1","error":"external"}\n'; exit 1; fi
-  cat >> "$0.stdin"; printf '{"contract":"dill.secrets/1","status":"written"}\n' ;;
-*' secrets remove '*) printf '{"contract":"dill.secrets/1","status":"removed"}\n' ;;
-*' plan --format json '*) printf '{"changes":[]}\n' ;;
-esac
-`
+// secretHost is the synthetic Brine's own agent with secret files. It records
+// each call in order, and the values it was sent apart from them.
+type secretHost struct {
+	*syntheticHost
+	mu          sync.Mutex
+	calls       []string
+	values      []string
+	refuseWrite bool
+	// grants is what the recipe declares; db-password unless set.
+	grants []*agentapi.SecretGrant
+}
+
+func (h *secretHost) record(call string) {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	h.calls = append(h.calls, call)
+}
+
+// take returns the calls so far and forgets them.
+func (h *secretHost) take() string {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	out := strings.Join(h.calls, "\n")
+	h.calls = nil
+	return out
+}
+
+func actionName(a agentapi.DeployAction) string {
+	return strings.ToLower(strings.TrimPrefix(a.String(), "DEPLOY_ACTION_"))
+}
+
+func (h *secretHost) Describe(ctx context.Context, in *agentapi.DescribeRequest, opts ...grpc.CallOption) (*agentapi.DescribeResponse, error) {
+	desc, err := h.syntheticHost.Describe(ctx, in, opts...)
+	if err == nil {
+		desc.Deploy.SecretFiles = true
+	}
+	return desc, err
+}
+func (h *secretHost) Plan(ctx context.Context, in *agentapi.PlanRequest, opts ...grpc.CallOption) (*agentapi.PlanResponse, error) {
+	h.record("plan " + actionName(in.GetRequest().GetAction()))
+	return h.syntheticHost.Plan(ctx, in, opts...)
+}
+func (h *secretHost) Apply(ctx context.Context, in *agentapi.ApplyRequest, opts ...grpc.CallOption) (grpc.ServerStreamingClient[agentapi.ApplyResponse], error) {
+	h.record("apply " + actionName(in.GetRequest().GetAction()))
+	return h.syntheticHost.Apply(ctx, in, opts...)
+}
+func (h *secretHost) SecretRequirements(context.Context, *agentapi.SecretRequirementsRequest, ...grpc.CallOption) (*agentapi.SecretRequirementsResponse, error) {
+	h.record("secrets requirements")
+	grants := h.grants
+	if grants == nil {
+		grants = []*agentapi.SecretGrant{{Name: "db-password", Uid: 7, Gid: 8, Mode: 0o440}}
+	}
+	return &agentapi.SecretRequirementsResponse{Answer: &agentapi.SecretRequirementsResponse_Grants{Grants: &agentapi.SecretGrants{Items: grants}}}, nil
+}
+func (h *secretHost) SecretStatus(_ context.Context, in *agentapi.SecretStatusRequest, _ ...grpc.CallOption) (*agentapi.SecretStatusResponse, error) {
+	states := []*agentapi.SecretState{}
+	for _, g := range in.GetGrants() {
+		states = append(states, &agentapi.SecretState{Grant: g, Managed: true, Status: "present"})
+	}
+	return &agentapi.SecretStatusResponse{Answer: &agentapi.SecretStatusResponse_States{States: &agentapi.SecretStates{Items: states}}}, nil
+}
+func (h *secretHost) WriteSecret(_ context.Context, in *agentapi.WriteSecretRequest, _ ...grpc.CallOption) (*agentapi.WriteSecretResponse, error) {
+	g := in.GetGrant()
+	h.record("secrets write " + g.GetName())
+	h.mu.Lock()
+	h.values = append(h.values, string(in.GetValue()))
+	refuse := h.refuseWrite
+	h.mu.Unlock()
+	if refuse {
+		return &agentapi.WriteSecretResponse{Refusal: &agentapi.Refusal{Reason: "secret_file_external"}}, nil
+	}
+	if g.GetUid() != 7 || g.GetGid() != 8 || g.GetMode() != 0o440 {
+		return &agentapi.WriteSecretResponse{Refusal: &agentapi.Refusal{Reason: "invalid_request"}}, nil
+	}
+	return &agentapi.WriteSecretResponse{}, nil
+}
+func (h *secretHost) RemoveSecret(_ context.Context, in *agentapi.RemoveSecretRequest, _ ...grpc.CallOption) (*agentapi.RemoveSecretResponse, error) {
+	h.record("secrets remove " + in.GetName())
+	return &agentapi.RemoveSecretResponse{Removed: true}, nil
+}
 
 type secretsFixture struct {
 	s         *Server
 	st        *store.FSStore
 	runner    *dill.Runner
-	calls     string
+	host      *secretHost
 	providers *fakeProviders
 }
 
 func secretsServer(t *testing.T) secretsFixture {
 	t.Helper()
-	s, st, runner, calls := dispatcherServer(t)
-	if err := os.WriteFile(strings.TrimSuffix(calls, ".calls"), []byte(secretDill), 0700); err != nil {
-		t.Fatal(err)
-	}
+	s, st, runner, synthetic := dispatcherServer(t)
+	host := &secretHost{syntheticHost: synthetic}
+	s.EnableLocalAgent(host)
 	p := &fakeProviders{}
 	s.secrets.Providers = p
-	return secretsFixture{s, st, runner, calls, p}
+	return secretsFixture{s, st, runner, host, p}
 }
 
 func (f secretsFixture) bind(t *testing.T) {
@@ -89,15 +151,7 @@ func (f secretsFixture) bind(t *testing.T) {
 	}
 }
 
-func (f secretsFixture) log(t *testing.T) string {
-	t.Helper()
-	b, err := os.ReadFile(f.calls)
-	if err != nil && !os.IsNotExist(err) {
-		t.Fatal(err)
-	}
-	_ = os.Remove(f.calls)
-	return string(b)
-}
+func (f secretsFixture) log(t *testing.T) string { t.Helper(); return f.host.take() }
 
 func (f secretsFixture) webhook(t *testing.T, action, id string) webhooks.TriggerResult {
 	t.Helper()
@@ -118,23 +172,14 @@ func captureLog(t *testing.T) *bytes.Buffer {
 	return &out
 }
 
-// assertOrder requires the write to precede the lifecycle command.
-func assertOrder(t *testing.T, calls, verb string) {
+// assertOrder requires the last write of the file to precede the call that
+// uses it, the plan or the apply of verb.
+func assertOrder(t *testing.T, calls, use string) {
 	t.Helper()
-	write := strings.Index(calls, "secrets write -p example --name db-password --uid 7 --gid 8 --mode 0440 --secrets-dir /run/dill/secrets")
-	run := -1
-	for offset, line := 0, ""; offset < len(calls); offset += len(line) + 1 {
-		line, _, _ = strings.Cut(calls[offset:], "\n")
-		if (strings.HasPrefix(line, "-f ") && strings.Contains(line, " "+verb)) || strings.HasPrefix(line, "operation "+verb+" ") {
-			run = offset
-			break
-		}
-	}
-	if write < 0 || run < write {
-		t.Fatalf("%s did not follow the secret write:\n%s", verb, calls)
-	}
-	if strings.Contains(calls, sentinel) {
-		t.Fatal("value passed in argv")
+	run := strings.Index(calls, use)
+	write := strings.LastIndex(calls[:max(run, 0)], "secrets write db-password")
+	if run < 0 || write < 0 {
+		t.Fatalf("%s did not follow the secret write:\n%s", use, calls)
 	}
 }
 
@@ -142,29 +187,24 @@ func TestSecretsAreWrittenBeforeEveryLocalOperation(t *testing.T) {
 	f := secretsServer(t)
 	logs := captureLog(t)
 	f.bind(t)
-	verbs := map[string]string{"plan": "plan", "deploy": "up", "start": "start", "restart": "restart"}
-	for action, verb := range verbs {
+	uses := map[string]string{"plan": "plan up", "deploy": "apply up", "start": "apply start", "restart": "apply restart"}
+	for action, use := range uses {
 		if result := f.webhook(t, action, "req_secret_"+action); result.Status != "completed" {
 			t.Fatalf("webhook %s: %+v", action, result)
 		}
-		assertOrder(t, f.log(t), verb)
+		assertOrder(t, f.log(t), use)
 	}
-	for action, verb := range verbs {
+	for verb, use := range map[string]string{"plan": "plan up", "up": "apply up", "start": "apply start", "restart": "apply restart"} {
 		code, body := operate(t, f.s, verb)
 		if code != http.StatusOK || strings.Contains(body, sentinel) || strings.Contains(body, "brine:error") {
-			t.Fatalf("api %s: %d %s", action, code, body)
+			t.Fatalf("api %s: %d %s", verb, code, body)
 		}
-		assertOrder(t, f.log(t), verb)
+		assertOrder(t, f.log(t), use)
 	}
-	cookie, _ := secretsLogin(t, f.s)
-	w := request(f.s, http.MethodGet, "/web/stacks/example/plan", "", map[string]string{"Cookie": cookie})
-	if w.Code != http.StatusOK {
-		t.Fatalf("web plan: %d %s", w.Code, w.Body)
-	}
-	assertOrder(t, f.log(t), "plan")
-	written, err := os.ReadFile(strings.TrimSuffix(f.calls, ".calls") + ".stdin")
-	if err != nil || !strings.HasPrefix(string(written), sentinel) {
-		t.Fatalf("value not sent on stdin: %v", err)
+	for _, v := range f.host.values {
+		if v != sentinel {
+			t.Fatalf("written value %q", v)
+		}
 	}
 	// Stop and down start nothing and write nothing.
 	for _, verb := range []string{"stop", "down"} {
@@ -178,21 +218,7 @@ func TestSecretsAreWrittenBeforeEveryLocalOperation(t *testing.T) {
 	}
 }
 
-// A file Brine does not manage is still named when Dill refuses a local start.
-func TestRefusedLocalOperationNamesTheSecretFile(t *testing.T) {
-	f := secretsServer(t)
-	if err := os.WriteFile(strings.TrimSuffix(f.calls, ".calls")+".deny", nil, 0600); err != nil {
-		t.Fatal(err)
-	}
-	for _, verb := range []string{"start", "restart"} {
-		_, body := operate(t, f.s, verb)
-		if !strings.Contains(body, "[brine:error]") || strings.Contains(body, "[brine:unknown]") || !strings.Contains(body, "Secret files on this host: api-key (missing)") {
-			t.Fatalf("%s: %s", verb, body)
-		}
-	}
-}
-
-func TestStacksWithoutBindingsNeverRunSecretCommands(t *testing.T) {
+func TestStacksWithoutBindingsNeverWriteSecretFiles(t *testing.T) {
 	f := secretsServer(t)
 	for _, verb := range []string{"up", "start", "restart", "plan"} {
 		operate(t, f.s, verb)
@@ -200,17 +226,15 @@ func TestStacksWithoutBindingsNeverRunSecretCommands(t *testing.T) {
 	if result := f.webhook(t, "deploy", "req_unbound"); result.Status != "completed" {
 		t.Fatalf("%+v", result)
 	}
-	if calls := f.log(t); strings.Contains(calls, "secrets") || !strings.Contains(calls, " up") {
-		t.Fatalf("unexpected commands:\n%s", calls)
+	if calls := f.log(t); strings.Contains(calls, "secrets write") || strings.Contains(calls, "secrets remove") || !strings.Contains(calls, "apply up") {
+		t.Fatalf("unexpected calls:\n%s", calls)
 	}
 }
 
 func TestFailedSecretPreparationStartsNothing(t *testing.T) {
 	for name, fail := range map[string]func(secretsFixture){
-		"acquisition": func(f secretsFixture) { f.providers.err = secrets.ErrNotFound },
-		"write": func(f secretsFixture) {
-			_ = os.WriteFile(strings.TrimSuffix(f.calls, ".calls")+".refuse", nil, 0600)
-		},
+		"acquisition":  func(f secretsFixture) { f.providers.err = secrets.ErrNotFound },
+		"write":        func(f secretsFixture) { f.host.refuseWrite = true },
 		"no providers": func(f secretsFixture) { f.s.secrets.Providers = nil },
 	} {
 		t.Run(name, func(t *testing.T) {
@@ -220,7 +244,7 @@ func TestFailedSecretPreparationStartsNothing(t *testing.T) {
 			fail(f)
 			for _, verb := range []string{"up", "start", "restart", "plan"} {
 				code, body := operate(t, f.s, verb)
-				if !strings.Contains(body, "Secrets unavailable: db-password (") || !strings.Contains(body, "No operation was started.") || strings.Contains(body, sentinel) {
+				if code == http.StatusOK || !strings.Contains(body, "secrets_unavailable") || strings.Contains(body, sentinel) {
 					t.Fatalf("%s: %d %s", verb, code, body)
 				}
 			}
@@ -230,9 +254,9 @@ func TestFailedSecretPreparationStartsNothing(t *testing.T) {
 					t.Fatalf("webhook %s: %+v", action, result)
 				}
 			}
-			for _, line := range strings.Split(f.log(t), "\n") {
-				if strings.HasPrefix(line, "-f ") || strings.HasPrefix(line, "operation ") {
-					t.Fatalf("operation started: %s", line)
+			for _, call := range strings.Split(f.log(t), "\n") {
+				if strings.HasPrefix(call, "plan ") || strings.HasPrefix(call, "apply ") {
+					t.Fatalf("operation started: %s", call)
 				}
 			}
 			if strings.Contains(logs.String()+auditFile(t, f.s), sentinel) {
@@ -254,11 +278,12 @@ func TestDeletedBindingRemovesManagedFileBeforeNextOperation(t *testing.T) {
 		t.Fatalf("%+v", result)
 	}
 	calls := f.log(t)
-	if !strings.HasPrefix(calls, "secrets remove -p example --name db-password") || strings.Contains(calls, "requirements") {
-		t.Fatalf("unexpected commands:\n%s", calls)
+	remove, plan := strings.Index(calls, "secrets remove db-password"), strings.Index(calls, "plan up")
+	if remove < 0 || plan < remove || strings.Contains(calls, "secrets write") {
+		t.Fatalf("unexpected calls:\n%s", calls)
 	}
 	f.webhook(t, "deploy", "req_clean")
-	if calls := f.log(t); strings.Contains(calls, "secrets") {
+	if calls := f.log(t); strings.Contains(calls, "secrets remove") {
 		t.Fatalf("removal repeated:\n%s", calls)
 	}
 }
@@ -269,15 +294,15 @@ func TestStartupRewriteWritesFilesOnly(t *testing.T) {
 	f.bind(t)
 	// Nothing was written yet, so there is nothing to restore.
 	f.s.rewriteSecrets(context.Background())
-	if calls := f.log(t); calls != "" {
+	if calls := f.log(t); strings.Contains(calls, "secrets write") {
 		t.Fatalf("unwritten binding rewritten:\n%s", calls)
 	}
 	f.webhook(t, "deploy", "req_startup")
 	f.log(t)
 	f.s.rewriteSecrets(context.Background())
 	calls := f.log(t)
-	if !strings.Contains(calls, "secrets write") || strings.Contains(calls, "\n-f ") {
-		t.Fatalf("unexpected commands:\n%s", calls)
+	if !strings.Contains(calls, "secrets write") || strings.Contains(calls, "plan ") || strings.Contains(calls, "apply ") {
+		t.Fatalf("unexpected calls:\n%s", calls)
 	}
 	if !strings.Contains(logs.String(), "rewrote managed files for 1 stacks; 0 failed") || strings.Contains(logs.String(), "db-password") || strings.Contains(logs.String(), sentinel) {
 		t.Fatalf("log: %s", logs)
@@ -294,7 +319,7 @@ func TestStartupRewriteSkipsRemoteAndProtectedStacks(t *testing.T) {
 	gate := f.runner.BeforeLegacyAction
 	f.runner.BeforeLegacyAction = func(context.Context, string) error { return errors.New("protected deployment") }
 	f.s.rewriteSecrets(context.Background())
-	if calls := f.log(t); calls != "" {
+	if calls := f.log(t); strings.Contains(calls, "secrets write") {
 		t.Fatalf("protected stack written:\n%s", calls)
 	}
 	f.runner.BeforeLegacyAction = gate
@@ -307,7 +332,7 @@ func TestStartupRewriteSkipsRemoteAndProtectedStacks(t *testing.T) {
 	remote.RemoteGit = &store.RemoteGitPolicy{Enabled: true}
 	f.s.store = fixedStore{f.st, &remote}
 	f.s.rewriteSecrets(context.Background())
-	if calls := f.log(t); calls != "" {
+	if calls := f.log(t); strings.Contains(calls, "secrets write") {
 		t.Fatalf("remote stack written locally:\n%s", calls)
 	}
 }
@@ -318,22 +343,6 @@ type fixedStore struct {
 }
 
 func (s fixedStore) Get(string) (*store.Stack, error) { return s.stack, nil }
-
-func TestUnidentifiedStackStartsNothing(t *testing.T) {
-	f := secretsServer(t)
-	for name, resolve := range map[string]func(string) (string, error){
-		"error":   func(string) (string, error) { return "", errors.New("unknown") },
-		"empty":   func(string) (string, error) { return "", nil },
-		"missing": nil,
-	} {
-		f.runner.ResolveStack = resolve
-		err := f.runner.PrepareSecrets(context.Background(), "/anywhere/compose.pkl")
-		var safe *secretfiles.Error
-		if !errors.As(err, &safe) {
-			t.Fatalf("%s identity allowed an operation: %v", name, err)
-		}
-	}
-}
 
 func secretsLogin(t *testing.T, s *Server) (cookie, csrf string) {
 	t.Helper()
@@ -444,9 +453,8 @@ func TestManagedSecretRoutes(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	history := request(f.s, http.MethodGet, "/web/stacks/example/local-attempts", "", map[string]string{"Cookie": cookie})
 	api := request(f.s, http.MethodGet, "/api/stacks/example", "", bearer)
-	seen := page.Body.String() + panel.Body.String() + history.Body.String() + api.Body.String() + string(raw) + auditFile(t, f.s) + logs.String()
+	seen := page.Body.String() + panel.Body.String() + api.Body.String() + string(raw) + auditFile(t, f.s) + logs.String()
 	if strings.Contains(seen, sentinel) {
 		t.Fatal("value exposed")
 	}
@@ -468,7 +476,7 @@ func TestManagedSecretRoutes(t *testing.T) {
 	}
 	f.log(t)
 	f.s.rewriteSecrets(context.Background())
-	if calls := f.log(t); calls != "" {
+	if calls := f.log(t); strings.Contains(calls, "secrets write") {
 		t.Fatalf("broker stack had files written:\n%s", calls)
 	}
 }

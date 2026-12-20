@@ -137,7 +137,7 @@ func TestGitCreateWaitsOnRegularStackLock(t *testing.T) {
 				if err := os.WriteFile(bin, []byte(script), 0700); err != nil {
 					t.Fatal(err)
 				}
-				dr := dill.New("unused")
+				dr := dill.New()
 				unlock := dr.LockStack("demo")
 				held := true
 				defer func() {

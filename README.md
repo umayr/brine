@@ -21,9 +21,8 @@ it talks to the container engine directly for container and image views.
 
 - **Stacks**: create, edit, validate, format, plan, deploy, stop, restart, and tear down.
 - **Pkl editor**: CodeMirror with Pkl syntax highlighting, snippets, validate, and format.
-- **Stack workspace**: Compose first, with Containers, Variables and History tabs. Plan opens Dill’s field-level diff of desired vs live state. A displayed plan is not a saved executable approval; Brine checks its managed input tag at deployment admission, not external dependencies or future live state.
+- **Stack workspace**: Compose first, with Containers, Variables and History tabs. Plan asks the stack's agent, Brine's own for a stack on this machine, for Dill's diff of desired vs live state and opens it for review; applying sends that reviewed request once, and the stack's History keeps its record.
 - **Source restore**: optionally retain private, encrypted checkpoints for eligible local stacks and restore a reviewed revision as a new revision without deploying. See [setup, limits and recovery](docs/source-history.md).
-- **Local attempt history**: optional Linux Docker evidence for explicit signed-in or API-token lifecycle requests. It records Brine’s observations, not a recoverable Dill receipt. See [setup and limits](docs/local-attempt-history.md).
 - **Self-backup**: opt-in consistent, hash-verified snapshots of Brine's own state, on demand or scheduled, with retention and a restore drill. See [setup, coverage and recovery](docs/control-plane-recovery.md).
 - **Multi-file stacks**: entrypoint selection and additional `.pkl` files.
 - **Git-backed stacks**: clone a repo/folder, pull, and push from writable workspaces. Auto-deploy pulls on an interval and deploys each new commit once for stacks that deploy through an agent; it is paused for local stacks on the dill program.
@@ -74,9 +73,11 @@ For operator-managed backups of private Brine state and an isolated restore dril
 
 - Go 1.26+ to build from source
 - Node.js 22+ and npm to build the web assets (`make build` does this for you)
-- A `dill` binary (the image bundles v0.28.0) on `PATH`, or pass `--dill /path/to/dill`.
-  Older binaries that cannot accept explicit stack/engine/socket flags are
-  rejected for lifecycle and validation; Brine does not retry against defaults.
+- Nothing else for deploying: stacks on this machine deploy through Brine's own
+  agent, which uses the Dill library built into Brine (v0.28.0). Deploying needs
+  a local Unix engine socket (`unix://…`); with another engine address the agent
+  only reads, and Brine logs why. The image also bundles the `dill` program, for
+  a person to run by hand.
 - Pkl (Dill can download it with checksum verification, or set `DILL_PKL_PATH`)
 - Docker or Podman with an accessible socket
 - `git` for Git-backed stacks
@@ -85,7 +86,7 @@ For operator-managed backups of private Brine state and an isolated restore dril
 
 ```sh
 make build
-./bin/brine --dill /path/to/dill
+./bin/brine
 ```
 
 On first start Brine generates an admin password and API token and writes them
@@ -102,7 +103,7 @@ cat ~/.brine/credentials.json
 Open <http://localhost:8080> and sign in. To set credentials explicitly:
 
 ```sh
-BRINE_AUTH_PASSWORD='choose-something' ./bin/brine --dill /path/to/dill
+BRINE_AUTH_PASSWORD='choose-something' ./bin/brine
 ```
 
 ## Docker
@@ -117,7 +118,7 @@ Upgrading an agent from before Dill v0.23.0 makes remote reviews opened before i
 finish or discard them first. Downgrading needs a step too; see
 [agent upgrade and downgrade](docs/remote-agent-https.md#agent-upgrade-and-downgrade-dill-v0230).
 
-The image bundles Brine, Dill (v0.28.0), and Pkl (0.31.1). **Down** can remove containers, retain the existing stack network and report an error. **Teardown** also attempts image removal but retains existing networks and named volumes. Inspect the target before retrying; see the [cleanup recovery runbook](docs/control-plane-recovery.md#if-down-or-teardown-fails).
+The image bundles Brine, Dill (v0.28.0), and Pkl (0.31.1). **Down** removes the stack's containers and keeps its network, which the record lists as kept, not as a failure. **Teardown** also attempts image removal and keeps existing networks and named volumes. Inspect the target before retrying; see the [cleanup recovery runbook](docs/control-plane-recovery.md#if-down-or-teardown-fails).
 
 ```sh
 docker build -t brine .
@@ -239,7 +240,7 @@ local processes and non-browser clients can still control it.
 | `--data-dir` | | `~/.brine` | Stack files, recipes, credentials |
 | `--engine` | | `docker` | `docker` or `podman` |
 | `--engine-socket` | | auto | Engine host/socket, e.g. `unix:///var/run/docker.sock` |
-| `--dill` | | `dill` | Operator-selected Dill binary for local execution |
+| `--dill` | | unset | Ignored, and removed in a later release: stacks on this machine deploy through Brine's own agent |
 | `--staging-socket` | | unset | Opt-in absolute local dill-serve Unix socket; requires `--staging-identity` and authentication |
 | `--staging-identity` | | unset | Stable operator-asserted local staging target identifier; not receiver attestation |
 | `--remote-enabled` | | `false` | Opt in to authenticated remote UI; deployment requires explicit host opt-in |

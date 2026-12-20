@@ -35,6 +35,13 @@ func (s *Server) EnableLocalAgent(client agentapi.HostServiceClient) {
 	s.mount.EnableLocalDeploys()
 }
 
+// SetLocalDeploysOff is startup-only: stacks on this machine cannot deploy, for
+// reason, a fixed sentence the pages and the API show. Their reads still work.
+func (s *Server) SetLocalDeploysOff(reason string) {
+	s.web.SetLocalDeploysOff(reason)
+	s.mount.SetLocalDeploysOff(reason)
+}
+
 // SetShutdownDrain is startup-only: drain runs first when Brine stops, and
 // returns once the deploys Brine's own agent is running have finished or its
 // wait ran out, with the deadline by which the stop must be over. Until then

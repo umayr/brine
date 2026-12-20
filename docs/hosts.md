@@ -198,9 +198,10 @@ The rest moves with them:
   recipe unreadable". The stack list's Delete asks for no name, so it is refused
   in that case, and nothing automated ever runs by labels.
 
- History, Activity, Attention and the deployed
-revision read the local attempt history and the agent's deploy records
-together, so attempts made before the switch still count. A local stack is Brine's own whoever started it, as
+History, Activity, Attention and the deployed revision read the agent's deploy
+records. The retired local attempt history is no longer read, so attempts it
+recorded before this release are not shown; `--local-attempt-history-dir` is
+ignored and will be removed. A local stack is Brine's own whoever started it, as
 it is for the `dill` program: there is no take-over review, and the API's up
 and down keep working without one. A stack whose containers carry Dill's
 secret-broker or secret-enabled labels is still refused. So, before a deploy,
@@ -378,8 +379,8 @@ unresolved. Git auto-deploy, when it is on, follows the stack to its new target.
   request ran nothing and raises none. The dashboard's recent list includes
   them. If the records cannot be read, Activity and Attention say so instead of
   showing none. A workspace stack shows the retained revision it was last
-  deployed from, as a local stack does from its
-  [attempt history](local-attempt-history.md#deployed-source-revision).
+  deployed from, read from these records, on a paired host and on this machine
+  alike.
 
 ### Automation for host stacks
 

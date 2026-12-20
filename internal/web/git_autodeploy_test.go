@@ -205,7 +205,7 @@ func TestGitAutoDeployRetriesARefusalButNotAFailure(t *testing.T) {
 func TestGitAutoDeployHoldsTheStackUntilThePlanIsMade(t *testing.T) {
 	r, _ := newLocalDeployRig(t)
 	gitAutoDeployStack(t, r)
-	r.handler.agent = agent.NewLocalAgent(r.local, dill.New("unused"))
+	r.handler.agent = agent.NewLocalAgent(r.local, dill.New())
 	runner := r.handler.agent.Dill()
 	tryLock := func() bool {
 		ctx, cancel := context.WithTimeout(context.Background(), 50*time.Millisecond)

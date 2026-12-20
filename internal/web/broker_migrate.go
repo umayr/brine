@@ -1,12 +1,10 @@
 package web
 
 import (
-	"bytes"
 	"context"
 	"crypto/sha256"
 	"crypto/subtle"
 	"encoding/hex"
-	"errors"
 	"fmt"
 	"log"
 	"net/http"
@@ -16,8 +14,8 @@ import (
 
 	"github.com/go-chi/chi/v5"
 	"github.com/umayr/brine/internal/auth"
-	"github.com/umayr/brine/internal/dill"
 	"github.com/umayr/brine/internal/engine"
+	"github.com/umayr/brine/internal/hostdeploy"
 	"github.com/umayr/brine/internal/httpx"
 	"github.com/umayr/brine/internal/legacybroker"
 	"github.com/umayr/brine/internal/secretbroker"
@@ -83,7 +81,7 @@ func (h *Handler) brokerMigrationReviewFor(ctx context.Context, name string) (*b
 	d := &brokerMigrationReview{Name: name}
 	block := func(format string, a ...any) { d.Blocked = append(d.Blocked, fmt.Sprintf(format, a...)) }
 	stack, err := h.store.Get(name)
-	if err != nil || !h.brokerMigratable(name) || h.secrets == nil || h.agent == nil || h.agent.Dill() == nil {
+	if err != nil || !h.brokerMigratable(name) || h.secrets == nil || h.agent == nil {
 		return nil, secretbroker.Scope{}, false
 	}
 	var scope secretbroker.Scope
@@ -150,11 +148,10 @@ func (h *Handler) brokerMigrationReviewFor(ctx context.Context, name string) (*b
 	} else if supported, err := engine.SecretFilesSupported(ctx); err != nil || !supported {
 		block("Secret files need a rootful engine that does not remap user namespaces. This engine is not, or did not say, so the stack stays on the broker and nothing is removed.")
 	}
-	var out bytes.Buffer
-	if err := h.agent.Dill().DownPreview(ctx, stack.PklPath, &out); err != nil {
+	if removal, err := h.brokerRemovalPlan(ctx, stack.Name); err != nil {
 		block("Dill could not list what a removal would do.")
 		d.RemoveBlocked = append(d.RemoveBlocked, "Dill could not list what a removal would do.")
-	} else if d.Removal = strings.TrimSpace(out.String()); len(d.Removal) > 4096 {
+	} else if d.Removal = removal; len(d.Removal) > 4096 {
 		d.Removal = d.Removal[:4096] + "…"
 	}
 	d.Digest = d.digest()
@@ -190,8 +187,42 @@ func (d *brokerMigrationReview) removeDigest() string {
 // exits with an error when it keeps the stack network, so its exit status and
 // text say nothing either way. A read that fails, or an unknown process outcome,
 // is not removed.
-func (h *Handler) removalFinished(ctx context.Context, name string, downErr error) bool {
-	if errors.Is(downErr, dill.ErrProcessUnknown) {
+// brokerRemovalPlan is what Brine's own agent says a down of the stack would
+// remove, a line a change. Nothing is saved or sent.
+func (h *Handler) brokerRemovalPlan(ctx context.Context, name string) (string, error) {
+	out, err := h.automate(ctx, name, "broker review", hostdeploy.ActionDown, "", nil, false, nil)
+	if err != nil {
+		return "", err
+	}
+	plan, err := hostdeploy.PlanOf(out.Record)
+	if err != nil {
+		return "", err
+	}
+	var lines []string
+	for _, ch := range plan.GetChanges() {
+		res := ch.GetResource()
+		lines = append(lines, strings.TrimSpace(ch.GetVerb()+" "+res.GetKind()+" "+res.GetName()))
+	}
+	return strings.Join(lines, "\n"), nil
+}
+
+// brokerDown takes the stack down through Brine's own agent for the broker's
+// migration or removal: planned and applied once, recorded in its History, and
+// by its labels when its project cannot be used, since the person typed the
+// stack's name. It reports whether the down succeeded.
+func (h *Handler) brokerDown(ctx context.Context, name, actor string) bool {
+	out, err := h.automate(ctx, name, "broker: "+actor, hostdeploy.ActionDown, name, nil, true, nil)
+	rec := out.Record
+	ok := err == nil && out.Sent && rec != nil && rec.Final() && rec.Outcome == hostdeploy.OutcomeSucceeded
+	if !ok {
+		log.Printf("broker: the down of %q was refused, failed or is unknown; its History says which", name)
+	}
+	return ok
+}
+
+// removalFinished checks that the down left no container of the stack.
+func (h *Handler) removalFinished(ctx context.Context, name string, downOK bool) bool {
+	if !downOK {
 		return false
 	}
 	list, err := h.agent.Engine().ListContainers(ctx)
@@ -289,12 +320,7 @@ func (h *Handler) brokerMigrate(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "Stack unavailable", http.StatusNotFound)
 		return
 	}
-	var out bytes.Buffer
-	downErr := h.agent.Dill().Down(ctx, stack.PklPath, &out)
-	if downErr != nil {
-		log.Printf("broker migration: down of %q reported: %v", name, downErr)
-	}
-	if !h.removalFinished(ctx, name, downErr) {
+	if !h.removalFinished(ctx, name, h.brokerDown(ctx, stack.Name, h.auth.User(r))) {
 		h.renderAlert(w, "error", "Removing the containers failed or could not be confirmed, so the stack stays on the broker. Nothing was migrated.")
 		return
 	}

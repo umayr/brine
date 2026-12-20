@@ -71,25 +71,16 @@ func (h *Handler) managedContainerAction(w http.ResponseWriter, r *http.Request,
 	if err == nil && t == nil {
 		return false
 	}
-	if err == nil && h.localDeployOn() {
-		h.agentServiceAction(w, r, id, t, action)
-		return true
-	}
-	if err == nil {
-		ctx, cancel := httpx.Detached(r.Context(), h.deployTimeout)
-		defer cancel()
-		err = t.Run(ctx, h.agent, action)
-	}
 	var refusal *agent.ManagedRefusal
 	switch {
+	case err == nil && h.localDeployOn():
+		h.agentServiceAction(w, r, id, t, action)
 	case err == nil:
-		h.renderContainerRow(w, r, id)
+		http.Error(w, h.localDeploysOffReason()+". No action was taken.", http.StatusServiceUnavailable)
 	case errors.Is(err, agent.ErrInspectUnavailable):
 		http.Error(w, "Container action could not be confirmed", http.StatusBadGateway)
 	case errors.As(err, &refusal):
 		http.Error(w, refusal.Message, http.StatusConflict)
-	case agent.ManagedOutcomeUnknown(err):
-		http.Error(w, "Dill "+action+" outcome could not be confirmed; the displayed state may be stale. Inspect the stack before retrying", http.StatusBadGateway)
 	default:
 		http.Error(w, "Dill "+action+" failed; check the stack and retry", http.StatusBadGateway)
 	}

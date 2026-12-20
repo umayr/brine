@@ -36,8 +36,8 @@ const (
 
 // localAgent is Brine's own host, served by an agent inside Brine's process
 // with deploy access. Running Brine is the host's approval, so there is no
-// pairing. Local stacks deploy through it while localStacksUseAgent is on; with
-// the switch off it only reads, and it does not open Dill's host package.
+// pairing. Every stack on this machine deploys through it. If it cannot
+// deploy, it still reads, and the pages say why nothing can be run.
 type localAgent struct {
 	service     *agenthost.Service
 	link        *agentlink.Local
@@ -45,6 +45,9 @@ type localAgent struct {
 	opening     sync.WaitGroup
 	closeDeploy func()
 	logf        func(format string, args ...any)
+	// deployOff says, for the pages, why this agent cannot deploy; empty when
+	// it can.
+	deployOff string
 	// own is the last answer naming the engine this agent serves.
 	own atomic.Pointer[cachedOwn]
 	// deadline is when a stopping Brine's wait ends, set when Drain begins.
@@ -64,20 +67,41 @@ func deployAccess() agentapi.Access { return agentapi.Access_ACCESS_DEPLOY }
 // hand on the host must then respect, so it is opened only once local stacks
 // deploy through this agent. Until then deploy is false, and Describe reports
 // that the agent cannot deploy.
-func startLocalAgent(dataDir, secretsDir, engineName, engineHost string, deploy bool, bindRoot func(string) (string, error), containers agenthost.Engine, logf func(format string, args ...any)) (*localAgent, error) {
+func startLocalAgent(dataDir, secretsDir, engineName, engineHost string, bindRoot func(string) (string, error), containers agenthost.Engine, logf func(format string, args ...any)) (*localAgent, error) {
 	logf = prefixed("Brine's own agent: ", logf)
-	var open func(context.Context) (*agenthost.Deploying, error)
-	var closeDeploy func()
-	if deploy {
-		var err error
-		if open, closeDeploy, err = localDeployOpener(dataDir, secretsDir, engineName, engineHost, bindRoot); err != nil {
-			logf("deploying is off: %v", err)
-		}
+	deployOff := ""
+	open, closeDeploy, err := localDeployOpener(dataDir, secretsDir, engineName, engineHost, bindRoot)
+	if err != nil {
+		logf("deploying is off: %v", err)
+		deployOff = localDeploysOffReason(err)
 	}
-	return serveLocalAgent(&agenthost.Service{
+	a, err := serveLocalAgent(&agenthost.Service{
 		Version: version, DillVersion: dillLibraryVersion(), Self: agenthost.OwnContainerID("/proc/self/mountinfo"),
 		Access: deployAccess, Engine: containers, Kind: engineKind(engineName), Logf: logf,
 	}, open, closeDeploy, logf)
+	if a != nil {
+		a.deployOff = deployOff
+	}
+	return a, err
+}
+
+// errNotUnixSocket is why Brine's own agent cannot deploy through an engine
+// address that is not a local Unix socket.
+var errNotUnixSocket = errors.New("the engine is not reached through a local Unix socket")
+
+// Why local stacks cannot deploy, in the pages' words. The log has the detail.
+const (
+	localDeploysNeedUnixSocket = "Local deploys need a unix:// engine socket. With this engine address, Brine only reads the stacks on this machine"
+	localDeploysCannotOpen     = "Brine's own agent cannot deploy. Brine's log says why"
+	localAgentDidNotStart      = "Brine's own agent did not start, so stacks on this machine cannot deploy. Brine's log says why"
+)
+
+// localDeploysOffReason is why local stacks cannot deploy, in fixed words.
+func localDeploysOffReason(err error) string {
+	if errors.Is(err, errNotUnixSocket) {
+		return localDeploysNeedUnixSocket
+	}
+	return localDeploysCannotOpen
 }
 
 func engineKind(name string) agentapi.EngineKind {
@@ -97,7 +121,7 @@ func prefixed(prefix string, logf func(format string, args ...any)) func(format 
 func localDeployOpener(dataDir, secretsDir, engineName, engineHost string, bindRoot func(string) (string, error)) (func(context.Context) (*agenthost.Deploying, error), func(), error) {
 	socket, isUnix := strings.CutPrefix(engineHost, "unix://")
 	if !isUnix {
-		return nil, nil, errors.New("the engine is not reached through a local Unix socket")
+		return nil, nil, errNotUnixSocket
 	}
 	if bindRoot == nil {
 		return nil, nil, errors.New("no folder for the stacks' bind mounts")
@@ -142,17 +166,6 @@ func localBindRoot(st store.StackStore) func(string) (string, error) {
 		return root, nil
 	}
 }
-
-// localStacksUseAgent is the internal switch that moves local stacks from the
-// dill program to Brine's own agent. Each part of the move checks it. It is on:
-// it moves the editor's Validate and Format; a local stack's plan, deploy,
-// start, stop, restart, down and teardown, which are then reviewed as a host
-// stack's are; delete with containers; per-service actions on Dill-managed
-// containers; and the stack's Containers tab. Only the secret broker's
-// migration and removal still run down through the dill program. It stays a
-// variable until the runner is removed, so turning it off is one line, and the
-// tests of the runner path still run with it off.
-var localStacksUseAgent = true
 
 // localValidateOptions locates Pkl and the Pkl cache for validating and
 // formatting local stacks in Brine's process. The cache is the folder Brine's

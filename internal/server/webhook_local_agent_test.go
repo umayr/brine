@@ -17,41 +17,31 @@ import (
 	"github.com/umayr/brine/internal/webhooks"
 )
 
-// localAgentRig is a stack on this machine with a trigger made while its
-// automation still ran on the dill program. enable moves it to Brine's own agent.
-func localAgentRig(t *testing.T) (s *Server, d *webhookDispatcher, host *syntheticHost, tr webhooks.Trigger, calls string, enable func()) {
+// localAgentRig is a stack on this machine with a trigger, before Brine's own
+// agent is started; enable starts it.
+func localAgentRig(t *testing.T) (s *Server, d *webhookDispatcher, host *syntheticHost, tr webhooks.Trigger, enable func()) {
 	t.Helper()
-	s, st, _, calls := dispatcherServer(t)
+	s, st, _, _ := dispatcherServer(t)
+	s.deployDirectory().local = nil
 	d = s.webhookDispatcher.(*webhookDispatcher)
 	stack, _ := st.Get("example")
 	tr = webhooks.Trigger{Name: "nightly", StackID: webhookStackID(stack), TargetID: d.localTargetID(), Action: "deploy", Enabled: true}
 	host = &syntheticHost{outcome: "succeeded", actions: []string{"up", "stop", "down"}}
-	return s, d, host, tr, calls, func() { s.EnableLocalAgent(host) }
+	return s, d, host, tr, func() { s.EnableLocalAgent(host) }
 }
 
-func runnerCalls(t *testing.T, path string) string {
-	t.Helper()
-	b, err := os.ReadFile(path)
-	if err != nil && !os.IsNotExist(err) {
-		t.Fatal(err)
-	}
-	return string(b)
-}
-
-// The target ID is the same with the switch off and on, in both directions, so
-// a trigger made either way keeps firing and goes where the switch says.
-func TestLocalTriggerKeepsItsTargetAcrossTheSwitch(t *testing.T) {
-	s, d, host, tr, calls, enable := localAgentRig(t)
+// The target ID does not depend on Brine's own agent, so a trigger keeps firing
+// across a restart; without the agent it is refused and nothing runs.
+func TestLocalTriggerKeepsItsTargetWithoutTheAgent(t *testing.T) {
+	s, d, host, tr, enable := localAgentRig(t)
 	ctx := context.Background()
 	before := d.localTargetID()
 	if before == "" || tr.TargetID != before {
 		t.Fatalf("target %q", before)
 	}
-	// Off: the dill program runs it.
-	if got := run(d, tr, "off"); got.Status != "completed" || host.applies != 0 || !strings.Contains(runnerCalls(t, calls), " up") {
-		t.Fatalf("off: %+v applies=%d calls=%q", got, host.applies, runnerCalls(t, calls))
+	if got := run(d, tr, "off"); got.Status != "rejected" || got.Reason != "local_deploys_off" || host.applies != 0 {
+		t.Fatalf("off: %+v applies=%d", got, host.applies)
 	}
-	// On: the same trigger, the same ID, now through Brine's own agent.
 	enable()
 	if d.localTargetID() != before {
 		t.Fatalf("the target changed: %q -> %q", before, d.localTargetID())
@@ -59,22 +49,19 @@ func TestLocalTriggerKeepsItsTargetAcrossTheSwitch(t *testing.T) {
 	if err := d.Validate(ctx, tr); err != nil {
 		t.Fatal(err)
 	}
-	ran := strings.Count(runnerCalls(t, calls), "\n")
 	got := run(d, tr, "on")
-	if got.Status != "completed" || got.Outcome != "success" || host.applies != 1 || strings.Count(runnerCalls(t, calls), "\n") != ran {
-		t.Fatalf("on: %+v applies=%d calls=%q", got, host.applies, runnerCalls(t, calls))
+	if got.Status != "completed" || got.Outcome != "success" || host.applies != 1 {
+		t.Fatalf("on: %+v applies=%d", got, host.applies)
 	}
 	recs := records(t, s)
 	if len(recs) != 1 || recs[0].Host != hostdeploy.LocalHost || !strings.HasPrefix(recs[0].Actor, "webhook: ") {
 		t.Fatalf("records: %+v", recs)
 	}
-	// Off again, as after a restart without the switch: it fires the old way.
 	s.deployDirectory().local = nil
 	if d.localTargetID() != before {
-		t.Fatal("the target changed when the switch went off")
+		t.Fatal("the target changed when the agent went away")
 	}
-	got = run(d, tr, "off-again")
-	if got.Status != "completed" || host.applies != 1 {
+	if got = run(d, tr, "off-again"); got.Status != "rejected" || host.applies != 1 {
 		t.Fatalf("off again: %+v applies=%d", got, host.applies)
 	}
 	// A schedule saved with the target keeps it.
@@ -86,10 +73,10 @@ func TestLocalTriggerKeepsItsTargetAcrossTheSwitch(t *testing.T) {
 }
 
 func TestLocalTriggerPlanAndStopThroughTheAgent(t *testing.T) {
-	s, d, host, tr, calls, enable := localAgentRig(t)
+	s, d, host, tr, enable := localAgentRig(t)
 	enable()
 	tr.Action = "plan"
-	if got := run(d, tr, "plan"); got.Status != "completed" || host.plans != 1 || host.applies != 0 || strings.Contains(runnerCalls(t, calls), "plan") {
+	if got := run(d, tr, "plan"); got.Status != "completed" || host.plans != 1 || host.applies != 0 {
 		t.Fatalf("plan: %+v plans=%d applies=%d", got, host.plans, host.applies)
 	}
 	if recs := records(t, s); len(recs) != 0 {
@@ -102,11 +89,10 @@ func TestLocalTriggerPlanAndStopThroughTheAgent(t *testing.T) {
 	}
 }
 
-// Start, restart and a Git sync stay on the dill program.
-// Start and restart run through the agent when it lists them, and never on
-// the dill program; git sync stays where it was.
+// Start and restart run through the agent when it lists them; a git sync of a
+// stack with no Git source is not admitted.
 func TestLocalTriggerStartRestartThroughTheAgent(t *testing.T) {
-	_, d, host, tr, calls, enable := localAgentRig(t)
+	_, d, host, tr, enable := localAgentRig(t)
 	enable()
 	for _, action := range []string{"start", "restart"} {
 		tr.Action = action
@@ -121,17 +107,14 @@ func TestLocalTriggerStartRestartThroughTheAgent(t *testing.T) {
 			t.Fatalf("%s: %+v applies=%d last=%v", action, got, host.applies, host.last.GetAction())
 		}
 	}
-	if got := runnerCalls(t, calls); strings.Contains(got, " start") || strings.Contains(got, " restart") {
-		t.Fatalf("ran on the dill program: %q", got)
-	}
 	tr.Action = "git-sync"
 	if err := d.Validate(context.Background(), tr); err == nil {
-		t.Fatal("a git sync of a stack with no Git source was admitted") // the same as with the switch off
+		t.Fatal("a git sync of a stack with no Git source was admitted")
 	}
 }
 
 func TestLocalTriggerOptionsKeepTheirIDsAndActions(t *testing.T) {
-	_, d, _, tr, _, enable := localAgentRig(t)
+	_, d, _, tr, enable := localAgentRig(t)
 	options := func() (string, string) {
 		opts, err := d.WebhookOptions(context.Background())
 		if err != nil {
@@ -155,7 +138,7 @@ func TestLocalTriggerOptionsKeepTheirIDsAndActions(t *testing.T) {
 
 // The paired refusals apply to a stack on this machine.
 func TestLocalTriggerThroughTheAgentKeepsThePairedRefusals(t *testing.T) {
-	s, d, host, tr, _, enable := localAgentRig(t)
+	s, d, host, tr, enable := localAgentRig(t)
 	enable()
 	// An unknown outcome blocks the next run until someone acknowledges it.
 	host.outcome = "unknown"
@@ -182,7 +165,7 @@ func TestLocalTriggerThroughTheAgentKeepsThePairedRefusals(t *testing.T) {
 // A local stack is Brine's own, so its existing containers are not a take-over,
 // but containers with the broker's or secret labels are still refused.
 func TestLocalTriggerThroughTheAgentNeverTakesOver(t *testing.T) {
-	_, d, host, tr, _, enable := localAgentRig(t)
+	_, d, host, tr, enable := localAgentRig(t)
 	enable()
 	host.verb = "recreate"
 	host.existing = []*agentapi.Container{{Stack: "example", Labels: map[string]string{"dill.broker.id": "x"}}}
@@ -242,7 +225,7 @@ func TestLocalTriggerThroughTheAgentKeepsTheLegacyGates(t *testing.T) {
 // for the deploy, which Brine lets finish, and reports its outcome, so the
 // request and the deploy agree in Activity.
 func TestLocalTriggerWaitsForItsDeployWhenBrineStops(t *testing.T) {
-	s, d, host, tr, _, enable := localAgentRig(t)
+	s, d, host, tr, enable := localAgentRig(t)
 	enable()
 	host.gate = make(chan struct{})
 	ctx, stop := context.WithCancel(context.Background())
@@ -277,7 +260,7 @@ func TestLocalTriggerWaitsForItsDeployWhenBrineStops(t *testing.T) {
 // the deploy of the request it is running ended, before the webhook store is
 // closed; and the wait is bounded.
 func TestStoppingWaitsForTheTriggerWorkerToRecordItsDeploy(t *testing.T) {
-	s, _, host, tr, _, enable := localAgentRig(t)
+	s, _, host, tr, enable := localAgentRig(t)
 	enable()
 	host.gate = make(chan struct{})
 	saved, key, err := s.webhooks.SaveTrigger(context.Background(), tr)

@@ -60,7 +60,7 @@ func TestWebhookGitSyncUsesExistingFastForwardAndStatus(t *testing.T) {
 	if current.Git.LastCommit == "" || current.Git.LastSyncAt == nil {
 		t.Fatal("existing sync status not recorded")
 	}
-	if _, e := os.Stat(logPath); !os.IsNotExist(e) {
+	if logPath.sent() != 0 {
 		t.Fatal("source sync implicitly deployed")
 	}
 	if changed, _, e := gitpkg.PullAndRecord(context.Background(), s.git, st, "example", repo); e != nil || changed {

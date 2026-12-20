@@ -1,6 +1,7 @@
 package main
 
 import (
+	"context"
 	"errors"
 	"log"
 	"os"
@@ -8,11 +9,13 @@ import (
 	"time"
 
 	"github.com/umayr/brine/internal/agentapi"
+	"github.com/umayr/brine/internal/agenthost"
 	"github.com/umayr/brine/internal/agentlink"
+	"github.com/umayr/brine/internal/engine"
 	"github.com/umayr/brine/internal/hostdeploy"
-	"github.com/umayr/brine/internal/hosttest"
 	"github.com/umayr/brine/internal/store"
 	"github.com/umayr/brine/internal/web"
+	"google.golang.org/grpc"
 )
 
 // localDeployGitStack is the Git stack the local-deploys fixture adds, so that
@@ -33,40 +36,131 @@ func (d fixtureLocalDir) Client(id string) (agentapi.HostServiceClient, error) {
 	return d.local.Client(), nil
 }
 
+// fixtureAgent is the synthetic agent: it lists the fixture engine's containers as the real agent does, describes itself as able to deploy,
+// takes an upload, and answers a plan, the secret requirements and their status
+// with fixed values. It has no Apply: nothing is ever sent or run on an engine.
+type fixtureAgent struct {
+	*agenthost.Service
+	access func() agentapi.Access
+}
+
+func (a fixtureAgent) Describe(context.Context, *agentapi.DescribeRequest) (*agentapi.DescribeResponse, error) {
+	return &agentapi.DescribeResponse{
+		Engine: &agentapi.EngineInfo{Id: "docker:fixture", Kind: agentapi.EngineKind_ENGINE_KIND_DOCKER},
+		Deploy: &agentapi.DeployInfo{Api: hostdeploy.DeployAPI, Actions: []string{"up", "start", "stop", "restart", "down", "teardown"}},
+		Access: a.access(),
+	}, nil
+}
+
+func (fixtureAgent) UploadProject(stream grpc.ClientStreamingServer[agentapi.UploadProjectRequest, agentapi.UploadProjectResponse]) error {
+	var size uint64
+	for {
+		part, err := stream.Recv()
+		if err != nil {
+			break
+		}
+		size += uint64(len(part.GetChunk()))
+	}
+	return stream.SendAndClose(&agentapi.UploadProjectResponse{SnapshotId: hexRun("5", 32), Digest: hexRun("d", 64), FileCount: 1, SizeBytes: size})
+}
+
+func (fixtureAgent) Plan(_ context.Context, r *agentapi.PlanRequest) (*agentapi.PlanResponse, error) {
+	req := r.GetRequest()
+	plan := &agentapi.DeployPlan{Stack: req.GetStack(), Action: req.GetAction().String(), Digest: "fixture-digest"}
+	if req.GetStack() == "homepage" {
+		plan.Changes = []*agentapi.PlannedChange{{
+			Resource: &agentapi.DeployResource{Kind: "container", Name: "fixture-web", Service: "fixture-web"}, Verb: "recreate",
+			Fields: []*agentapi.PlannedField{{Name: "image", Before: "example/web:1", After: "example/web:2"}},
+		}}
+		plan.Hooks = []*agentapi.PlannedHook{
+			{Phase: "beforeUp", Job: "migrate", Services: []string{"fixture-web"}},
+			{Phase: "beforeUp", Job: "seed", Services: []string{"fixture-web"}, Manual: true},
+		}
+	} else {
+		plan.Changes = []*agentapi.PlannedChange{{Resource: &agentapi.DeployResource{Kind: "container", Name: req.GetStack() + "-web", Service: "web"}, Verb: "create"}}
+	}
+	return &agentapi.PlanResponse{Answer: &agentapi.PlanResponse_Plan{Plan: plan}}, nil
+}
+
+func (fixtureAgent) SecretRequirements(context.Context, *agentapi.SecretRequirementsRequest) (*agentapi.SecretRequirementsResponse, error) {
+	return &agentapi.SecretRequirementsResponse{Answer: &agentapi.SecretRequirementsResponse_Grants{Grants: &agentapi.SecretGrants{Items: []*agentapi.SecretGrant{
+		{Name: "api-token", Mode: 0o400}, {Name: "db-password", Mode: 0o400},
+	}}}}, nil
+}
+
+func (fixtureAgent) SecretStatus(_ context.Context, r *agentapi.SecretStatusRequest) (*agentapi.SecretStatusResponse, error) {
+	states := &agentapi.SecretStates{}
+	for _, g := range r.GetGrants() {
+		status := "present"
+		if g.GetName() == "api-token" {
+			status = "missing"
+		}
+		states.Items = append(states.Items, &agentapi.SecretState{Grant: g, Managed: g.GetName() == "db-password", Status: status})
+	}
+	return &agentapi.SecretStatusResponse{Answer: &agentapi.SecretStatusResponse_States{States: states}}, nil
+}
+
 // enableFixtureLocalDeploys makes this machine's stacks deploy through a
 // synthetic agent served in this process, as Brine's own agent is, so the stack
-// pages render as they do with local deploys on. The agent describes itself and
-// answers nothing else: nothing is planned, sent or run on an engine.
-func enableFixtureLocalDeploys(h *web.Handler, st *store.FSStore, dir string) (func(), error) {
-	for _, name := range []string{localDeployGitStack, localAutoDeployStack} {
-		repo, err := st.RepoDir(name)
-		if err != nil {
-			return nil, err
+// pages render as they do in Brine. It returns the deploy record store, where
+// the fixtures seed history. With gitStacks, two Git stacks are added too.
+func enableFixtureLocalDeploys(h *web.Handler, st *store.FSStore, dir string, gitStacks bool, eng *fixtureEngine) (func(), *hostdeploy.Store, error) {
+	if gitStacks {
+		for _, name := range []string{localDeployGitStack, localAutoDeployStack} {
+			repo, err := st.RepoDir(name)
+			if err != nil {
+				return nil, nil, err
+			}
+			if err = os.MkdirAll(repo, 0o700); err != nil {
+				return nil, nil, err
+			}
+			pkl := "amends \"package://pkg.ushd.ca/dill@0.23.0#/dill.pkl\"\n\nconfig {\n  name = \"" + name + "\"\n  engine = \"docker\"\n}\n"
+			if err = os.WriteFile(filepath.Join(repo, "compose.pkl"), []byte(pkl), 0o600); err != nil {
+				return nil, nil, err
+			}
+			src := &store.GitSource{URL: "https://example.invalid/fixture/" + name + ".git", Branch: "main", AutoDeploy: name == localAutoDeployStack}
+			if _, err = st.CreateFromGit(name, src, "compose.pkl"); err != nil {
+				return nil, nil, err
+			}
 		}
-		if err = os.MkdirAll(repo, 0o700); err != nil {
-			return nil, err
-		}
-		pkl := "amends \"package://pkg.ushd.ca/dill@0.23.0#/dill.pkl\"\n\nconfig {\n  name = \"" + name + "\"\n  engine = \"docker\"\n}\n"
-		if err = os.WriteFile(filepath.Join(repo, "compose.pkl"), []byte(pkl), 0o600); err != nil {
-			return nil, err
-		}
-		src := &store.GitSource{URL: "https://example.invalid/fixture/" + name + ".git", Branch: "main", AutoDeploy: name == localAutoDeployStack}
-		if _, err = st.CreateFromGit(name, src, "compose.pkl"); err != nil {
-			return nil, err
-		}
+		h.NoteLocalInventory(web.LocalInventory{Checked: time.Now().Add(-5 * time.Minute), Findings: []web.LocalInventoryFinding{{
+			Stack: localAutoDeployStack, Kind: "differs",
+			Reason: "its recipe reads outside its folder; the agent evaluates only that folder, so validate, plan and deploy fail there",
+			Fix:    "Move the file it reads into the stack's folder (for a Git stack, its subfolder) and import it from there",
+		}}})
+		h.NoteGitAutoDeploy(localAutoDeployStack, web.GitAutoDeployStatus{Commit: "96ef05b", State: "refused", Reason: "plan_refused", At: time.Now().Add(-2 * time.Minute)})
 	}
-	h.NoteLocalInventory(web.LocalInventory{Checked: time.Now().Add(-5 * time.Minute), Findings: []web.LocalInventoryFinding{{
-		Stack: localAutoDeployStack, Kind: "differs",
-		Reason: "its recipe reads outside its folder; the agent evaluates only that folder, so validate, plan and deploy fail there",
-		Fix:    "Move the file it reads into the stack's folder (for a Git stack, its subfolder) and import it from there",
-	}}})
-	h.NoteGitAutoDeploy(localAutoDeployStack, web.GitAutoDeployStatus{Commit: "96ef05b", State: "refused", Reason: "plan_refused", At: time.Now().Add(-2 * time.Minute)})
-	service := &hosttest.Service{Description: &agentapi.DescribeResponse{Engine: &agentapi.EngineInfo{Id: "docker:fixture"}}}
-	local, err := agentlink.ServeLocal(service, func() agentapi.Access { return agentapi.Access_ACCESS_DEPLOY }, log.Printf)
+	access := func() agentapi.Access { return agentapi.Access_ACCESS_DEPLOY }
+	service := fixtureAgent{Service: &agenthost.Service{Version: "fixture", Access: access, Engine: agentEngine{eng}, Kind: agentapi.EngineKind_ENGINE_KIND_DOCKER}, access: access}
+	local, err := agentlink.ServeLocal(service, access, log.Printf)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
-	h.EnableHostDeploys(hostdeploy.New(fixtureLocalDir{local}, hostdeploy.NewStore(filepath.Join(dir, "host-deploys")), nil))
+	records := hostdeploy.NewStore(filepath.Join(dir, "host-deploys"))
+	h.EnableHostDeploys(hostdeploy.New(fixtureLocalDir{local}, records, nil))
 	h.EnableLocalDeploys()
-	return local.Close, nil
+	return local.Close, records, nil
+}
+
+// agentEngine gives the agent the engine reads it asks for beyond what the
+// fixture engine already answers.
+type agentEngine struct{ *fixtureEngine }
+
+func (e agentEngine) ReadHostDetails(context.Context) (engine.HostDetails, error) {
+	if e.scenario == "unavailable" {
+		return engine.HostDetails{}, errors.New("fixture engine unavailable")
+	}
+	return engine.HostDetails{ID: "fixture", Version: "27.3.1", Hostname: "fixture", OperatingSystem: "Debian 12", Architecture: "amd64", CPUCount: 2, MemoryTotal: 4 << 30}, nil
+}
+
+func (e agentEngine) ReadContainerDetail(ctx context.Context, id string) (engine.ContainerDetail, error) {
+	c, err := e.InspectContainer(ctx, id)
+	if err != nil {
+		return engine.ContainerDetail{}, err
+	}
+	return engine.ContainerDetail{ContainerInfo: *c}, nil
+}
+
+func (agentEngine) ReadPodmanStorage(context.Context) (string, uint32, error) {
+	return "", 0, errors.New("not podman")
 }

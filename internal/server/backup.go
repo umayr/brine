@@ -42,7 +42,6 @@ func (s *Server) backupSource(broker *legacybroker.State) backup.Source {
 		source.Databases[s.audit.Path()] = s.audit.BackupTo
 	}
 	dir("source-history", cfg.SourceHistoryDir)
-	dir("local-attempts", cfg.LocalAttemptHistoryDir)
 	if cfg.RestartMetadata.Enabled {
 		dir("restart-metadata", cfg.RestartMetadata.ArchiveDir)
 		key("restart metadata key", cfg.RestartMetadata.KeyFile)

@@ -83,7 +83,7 @@ func TestWebhookDeployRefusedWhenTheLedgerIsFull(t *testing.T) {
 	if result.Status != "rejected" || result.Outcome == "unknown" || result.Reason != "attempt_history_unavailable" {
 		t.Fatalf("a full ledger must be a clean refusal, got %+v", result)
 	}
-	if _, e := os.Stat(logPath); !os.IsNotExist(e) {
+	if logPath.sent() != 0 {
 		t.Fatal("the runner was invoked")
 	}
 }

@@ -107,9 +107,9 @@ func TestHostAttemptsInLedgerTerms(t *testing.T) {
 	}
 }
 
-func hostDeployedHandler(t *testing.T, src *fakeSource, ledger localattempts.Reader, recs ...*hostdeploy.Record) (*Handler, string) {
+func hostDeployedHandler(t *testing.T, src *fakeSource, recs ...*hostdeploy.Record) (*Handler, string) {
 	t.Helper()
-	h := deployedHandler(src, ledger)
+	h := deployedHandler(src)
 	dir := t.TempDir()
 	st := hostdeploy.NewStore(dir)
 	for _, rec := range recs {
@@ -121,10 +121,10 @@ func hostDeployedHandler(t *testing.T, src *fakeSource, ledger localattempts.Rea
 	return h, dir
 }
 
-func TestDeployedRevisionReadsTheLedgerAndDeployRecords(t *testing.T) {
+func TestDeployedRevisionReadsTheDeployRecords(t *testing.T) {
 	local := &store.Stack{Name: "demo", CreatedAt: time.Now().Add(-24 * time.Hour)}
-	ok := func(n int, ago time.Duration) localattempts.Record {
-		return attempt("deploy", localattempts.ReturnedOK, revID(n), ago)
+	ok := func(n int, ago time.Duration) *hostdeploy.Record {
+		return attempt("up", "succeeded", revID(n), ago)
 	}
 	up := func(outcome string, n int, ago time.Duration) *hostdeploy.Record {
 		rev := ""
@@ -135,26 +135,23 @@ func TestDeployedRevisionReadsTheLedgerAndDeployRecords(t *testing.T) {
 	}
 	for _, tc := range []struct {
 		name         string
-		ledger       fakeLedger
 		recs         []*hostdeploy.Record
 		state, label string
 		id           string
 	}{
-		{"an agent deploy after the runner's", fakeLedger{records: []localattempts.Record{ok(2, 2*time.Hour)}}, []*hostdeploy.Record{up("succeeded", 3, time.Hour)}, "deployed", "deployed r3", revID(3)},
-		{"a runner deploy after the agent's", fakeLedger{records: []localattempts.Record{ok(3, time.Minute)}}, []*hostdeploy.Record{up("succeeded", 2, time.Hour)}, "deployed", "deployed r3", revID(3)},
-		{"an unknown agent deploy hides the runner's success", fakeLedger{records: []localattempts.Record{ok(3, 2*time.Hour)}}, []*hostdeploy.Record{up("unknown", 3, time.Hour)}, "unknown", "deployed revision unknown", ""},
-		{"an unknown runner deploy hides the agent's success", fakeLedger{records: []localattempts.Record{attempt("deploy", localattempts.Unknown, revID(3), time.Minute)}}, []*hostdeploy.Record{up("succeeded", 3, time.Hour)}, "unknown", "deployed revision unknown", ""},
-		{"a down through the agent", fakeLedger{records: []localattempts.Record{ok(3, 2*time.Hour)}}, []*hostdeploy.Record{hostRecord(hostdeploy.LocalHost, "down", "succeeded", "workspace", "", time.Hour, "")}, "removed", "not deployed (removed)", ""},
-		{"a teardown through the agent", fakeLedger{records: []localattempts.Record{ok(3, 2*time.Hour)}}, []*hostdeploy.Record{hostRecord(hostdeploy.LocalHost, "teardown", "succeeded", "workspace", "", time.Hour, "")}, "removed", "not deployed (removed)", ""},
-		{"an unknown teardown through the agent", fakeLedger{records: []localattempts.Record{ok(3, 2*time.Hour)}}, []*hostdeploy.Record{hostRecord(hostdeploy.LocalHost, "teardown", "unknown", "workspace", "", time.Hour, "")}, "unknown", "deployed revision unknown", ""},
-		{"a pending teardown through the agent", fakeLedger{records: []localattempts.Record{ok(3, 2*time.Hour)}}, []*hostdeploy.Record{hostRecord(hostdeploy.LocalHost, "teardown", "", "workspace", "", time.Hour, "")}, "unknown", "deployed revision unknown", ""},
-		{"an agent deploy that kept no revision", fakeLedger{records: []localattempts.Record{ok(3, 2*time.Hour)}}, []*hostdeploy.Record{up("succeeded", 0, time.Hour)}, "unknown", "deployed revision unknown", ""},
-		{"a failed agent deploy that changed nothing", fakeLedger{records: []localattempts.Record{ok(2, 2*time.Hour)}}, []*hostdeploy.Record{hostRecord(hostdeploy.LocalHost, "up", "failed", "workspace", revID(3), time.Hour, `{"outcome":"failed","resources":[{"state":"not_attempted"}]}`)}, "deployed", "deployed r2", revID(2)},
-		{"a failed agent deploy whose resource failed", fakeLedger{records: []localattempts.Record{ok(2, 2*time.Hour)}}, []*hostdeploy.Record{hostRecord(hostdeploy.LocalHost, "up", "failed", "workspace", revID(3), time.Hour, `{"outcome":"failed","resources":[{"verb":"recreate","state":"failed"}]}`)}, "unknown", "deployed revision unknown", ""},
-		{"agent records alone", fakeLedger{}, []*hostdeploy.Record{up("succeeded", 3, time.Hour)}, "deployed", "deployed r3", revID(3)},
+		{"a newer deploy after an older one", []*hostdeploy.Record{ok(2, 2*time.Hour), up("succeeded", 3, time.Hour)}, "deployed", "deployed r3", revID(3)},
+		{"an unknown deploy hides the earlier success", []*hostdeploy.Record{ok(3, 2*time.Hour), up("unknown", 3, time.Hour)}, "unknown", "deployed revision unknown", ""},
+		{"a down through the agent", []*hostdeploy.Record{ok(3, 2*time.Hour), hostRecord(hostdeploy.LocalHost, "down", "succeeded", "workspace", "", time.Hour, "")}, "removed", "not deployed (removed)", ""},
+		{"a teardown through the agent", []*hostdeploy.Record{ok(3, 2*time.Hour), hostRecord(hostdeploy.LocalHost, "teardown", "succeeded", "workspace", "", time.Hour, "")}, "removed", "not deployed (removed)", ""},
+		{"an unknown teardown through the agent", []*hostdeploy.Record{ok(3, 2*time.Hour), hostRecord(hostdeploy.LocalHost, "teardown", "unknown", "workspace", "", time.Hour, "")}, "unknown", "deployed revision unknown", ""},
+		{"a pending teardown through the agent", []*hostdeploy.Record{ok(3, 2*time.Hour), hostRecord(hostdeploy.LocalHost, "teardown", "", "workspace", "", time.Hour, "")}, "unknown", "deployed revision unknown", ""},
+		{"an agent deploy that kept no revision", []*hostdeploy.Record{ok(3, 2*time.Hour), up("succeeded", 0, time.Hour)}, "unknown", "deployed revision unknown", ""},
+		{"a failed agent deploy that changed nothing", []*hostdeploy.Record{ok(2, 2*time.Hour), hostRecord(hostdeploy.LocalHost, "up", "failed", "workspace", revID(3), time.Hour, `{"outcome":"failed","resources":[{"state":"not_attempted"}]}`)}, "deployed", "deployed r2", revID(2)},
+		{"a failed agent deploy whose resource failed", []*hostdeploy.Record{ok(2, 2*time.Hour), hostRecord(hostdeploy.LocalHost, "up", "failed", "workspace", revID(3), time.Hour, `{"outcome":"failed","resources":[{"verb":"recreate","state":"failed"}]}`)}, "unknown", "deployed revision unknown", ""},
+		{"agent records alone", []*hostdeploy.Record{up("succeeded", 3, time.Hour)}, "deployed", "deployed r3", revID(3)},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			h, _ := hostDeployedHandler(t, newFakeSource(3, false), tc.ledger, tc.recs...)
+			h, _ := hostDeployedHandler(t, newFakeSource(3, false), tc.recs...)
 			h.EnableLocalDeploys()
 			got := h.deployedRevision(context.Background(), local)
 			if !got.Show || got.State != tc.state || got.Label != tc.label || got.ID != tc.id {
@@ -166,14 +163,14 @@ func TestDeployedRevisionReadsTheLedgerAndDeployRecords(t *testing.T) {
 		})
 	}
 
-	t.Run("the runner alone while local deploys are off", func(t *testing.T) {
-		h, _ := hostDeployedHandler(t, newFakeSource(3, false), fakeLedger{records: []localattempts.Record{ok(2, 2*time.Hour)}}, up("succeeded", 3, time.Hour))
-		if got := h.deployedRevision(context.Background(), local); got.Label != "deployed r2" {
+	t.Run("nothing is said while local deploys are off", func(t *testing.T) {
+		h, _ := hostDeployedHandler(t, newFakeSource(3, false), ok(2, 2*time.Hour), up("succeeded", 3, time.Hour))
+		if got := h.deployedRevision(context.Background(), local); got.Show {
 			t.Fatalf("got %+v", got)
 		}
 	})
 	t.Run("records of an earlier stack of the same name", func(t *testing.T) {
-		h, _ := hostDeployedHandler(t, newFakeSource(3, false), fakeLedger{}, up("unknown", 3, time.Hour))
+		h, _ := hostDeployedHandler(t, newFakeSource(3, false), up("unknown", 3, time.Hour))
 		h.EnableLocalDeploys()
 		recreated := &store.Stack{Name: "demo", CreatedAt: time.Now()}
 		if got := h.deployedRevision(context.Background(), recreated); got.State != "never" {
@@ -181,7 +178,7 @@ func TestDeployedRevisionReadsTheLedgerAndDeployRecords(t *testing.T) {
 		}
 	})
 	t.Run("unreadable deploy records", func(t *testing.T) {
-		h, dir := hostDeployedHandler(t, newFakeSource(3, false), fakeLedger{records: []localattempts.Record{ok(2, 2*time.Hour)}}, up("succeeded", 3, time.Hour))
+		h, dir := hostDeployedHandler(t, newFakeSource(3, false), ok(2, 2*time.Hour), up("succeeded", 3, time.Hour))
 		h.EnableLocalDeploys()
 		if err := os.WriteFile(filepath.Join(dir, "demo", strings.Repeat("f", 32)+".json"), []byte("{"), 0o600); err != nil {
 			t.Fatal(err)
@@ -194,11 +191,11 @@ func TestDeployedRevisionReadsTheLedgerAndDeployRecords(t *testing.T) {
 }
 
 // A workspace stack on a paired host has a deployed revision from that host's
-// records alone: the local ledger is not about it, and nor is another host.
+// records alone: Brine's own agent is not about it, and nor is another host.
 func TestDeployedRevisionOfAPairedStack(t *testing.T) {
 	paired := &store.Stack{Name: "demo", CreatedAt: time.Now().Add(-24 * time.Hour), Host: "h1"}
-	ledger := fakeLedger{records: []localattempts.Record{attempt("deploy", localattempts.ReturnedOK, revID(1), time.Minute)}}
-	h, _ := hostDeployedHandler(t, newFakeSource(3, false), ledger,
+	h, _ := hostDeployedHandler(t, newFakeSource(3, false),
+		attempt("up", "succeeded", revID(1), time.Minute),
 		hostRecord("h1", "up", "succeeded", "workspace", revID(2), time.Hour, ""),
 		hostRecord("h2", "up", "unknown", "workspace", revID(3), time.Minute, ""))
 	if got := h.deployedRevision(context.Background(), paired); got.Show {

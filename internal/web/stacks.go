@@ -18,12 +18,11 @@ import (
 	"github.com/umayr/brine/internal/hostdeploy"
 	"github.com/umayr/brine/internal/httpx"
 	"github.com/umayr/brine/internal/pkl"
-	"github.com/umayr/brine/internal/planstate"
 	"github.com/umayr/brine/internal/store"
 )
 
 func (h *Handler) stackList(w http.ResponseWriter, r *http.Request) {
-	h.render(w, r, "stacks/index.html", &stackListData{pageData: pageData{Page: "stacks"}, LocalAttemptsEnabled: h.localAttempts != nil && auth.CookieAuthenticated(r)})
+	h.render(w, r, "stacks/index.html", &stackListData{pageData: pageData{Page: "stacks"}})
 }
 
 func (h *Handler) stackInventory(w http.ResponseWriter, r *http.Request) {
@@ -35,7 +34,6 @@ func (h *Handler) stackInventory(w http.ResponseWriter, r *http.Request) {
 	type stackRow struct {
 		*store.Stack
 		StackSummary
-		LastOp *localAttemptHistoryRow
 		// HostName names the target of a stack that deploys to a host.
 		HostName string
 		// AutoDeploys is set when Git auto-deploy runs for the stack, and
@@ -45,18 +43,19 @@ func (h *Handler) stackInventory(w http.ResponseWriter, r *http.Request) {
 	}
 	type chipCounts struct{ All, Running, Attention, Stopped int }
 	data := struct {
-		Rows                 []stackRow
-		RuntimeAvailable     bool
-		LocalAttemptsEnabled bool
+		Rows             []stackRow
+		RuntimeAvailable bool
 		// LocalDeploys is set when local stacks deploy through Brine's own
 		// agent, which reviews every deploy on the stack page.
-		LocalDeploys   bool
-		Target, Engine string
-		Counts         chipCounts
+		LocalDeploys bool
+		// LocalDeploysOff says why local stacks cannot deploy, when they cannot.
+		LocalDeploysOff string
+		Target, Engine  string
+		Counts          chipCounts
 		// LocalInventory is what Brine found at startup that its own agent
 		// refuses or handles differently, nil when there is nothing.
 		LocalInventory *LocalInventory
-	}{LocalAttemptsEnabled: h.localAttempts != nil && auth.CookieAuthenticated(r), LocalDeploys: h.localDeployOn(), Target: "Unconfirmed", Engine: h.engine, LocalInventory: h.localInventoryView()}
+	}{LocalDeploys: h.localDeployOn(), LocalDeploysOff: h.localDeploysOffReason(), Target: "Unconfirmed", Engine: h.engine, LocalInventory: h.localInventoryView()}
 	if data.Engine == "" {
 		data.Engine = "docker"
 	}
@@ -88,11 +87,6 @@ func (h *Handler) stackInventory(w http.ResponseWriter, r *http.Request) {
 				if hostErr[stack.Host] == nil {
 					row.StackSummary = summarizeStack(stack.Name, hostRead[stack.Host][stack.Name], true)
 				}
-			}
-		}
-		if data.LocalAttemptsEnabled {
-			if rows, unavailable := h.readLocalAttempts(stack); !unavailable && len(rows) > 0 {
-				row.LastOp = &rows[0]
 			}
 		}
 		data.Rows = append(data.Rows, row)
@@ -204,27 +198,15 @@ func (h *Handler) stackDetailWithVariableError(w http.ResponseWriter, r *http.Re
 			gitStateDetail = err.Error()
 		}
 	}
-	var lastAttempt *localAttemptHistoryRow
-	if h.localAttempts != nil && auth.CookieAuthenticated(r) {
-		if rows, unavailable := h.readLocalAttempts(stack); !unavailable {
-			for i := range rows {
-				if rows[i].Tone != "ok" {
-					lastAttempt = &rows[i]
-					break
-				}
-			}
-		}
-	}
-	// A local stack that deploys through Brine's own agent keeps both kinds of
-	// record: the newer one that did not end cleanly is shown.
+	// The newest deploy record of a stack on this machine that did not end
+	// cleanly is shown in its status line.
+	var last *lastAttempt
 	if host, hosted := h.deployHost(stack); hosted && stack.Host == "" && auth.CookieAuthenticated(r) {
-		if row := h.lastHostAttempt(stack.Name, host); row != nil && (lastAttempt == nil || newerRow(row, lastAttempt)) {
-			lastAttempt = row
-		}
+		last = h.lastHostAttempt(stack.Name, host)
 	}
 	var deployed deployedRevision
-	// The deployed revision comes from the local ledger and the deploy records of
-	// the host that deploys the stack; the engine is never asked.
+	// The deployed revision comes from the deploy records of the host that
+	// deploys the stack; the engine is never asked.
 	if auth.CookieAuthenticated(r) {
 		deployed = h.deployedRevision(r.Context(), stack)
 	}
@@ -236,25 +218,24 @@ func (h *Handler) stackDetailWithVariableError(w http.ResponseWriter, r *http.Re
 		state = summarizeStack(name, nil, false)
 	}
 	detail := &stackDetailData{
-		State:                state,
-		Deployed:             deployed,
-		LastAttempt:          lastAttempt,
-		StagingEnabled:       h.stagingStore != nil,
-		LocalAttemptsEnabled: h.localAttempts != nil && auth.CookieAuthenticated(r),
-		CheckpointNotice:     checkpointWarning(store.SourceCheckpointStatus(r.URL.Query().Get("checkpoint"))),
-		GitRevision:          revision,
-		GitState:             gitState,
-		GitStateDetail:       gitStateDetail,
-		pageData:             pageData{Page: "stacks", ParentHref: "/stacks"},
-		Stack:                stack,
-		Files:                files,
-		ActiveFile:           activeFile,
-		FileContents:         fileContents,
-		EngineAlignment:      h.engineAlignmentFor(stack, fileContents),
-		Variables:            h.stackVariables(name, variableError),
-		BrokerProtected:      h.brokerMigratable(name),
-		ManagedSecrets:       h.usesManagedSecrets(name),
-		BrokerMigration:      h.brokerMigratable(name) && auth.IsOwner(r),
+		State:            state,
+		LastAttempt:      last,
+		Deployed:         deployed,
+		StagingEnabled:   h.stagingStore != nil,
+		CheckpointNotice: checkpointWarning(store.SourceCheckpointStatus(r.URL.Query().Get("checkpoint"))),
+		GitRevision:      revision,
+		GitState:         gitState,
+		GitStateDetail:   gitStateDetail,
+		pageData:         pageData{Page: "stacks", ParentHref: "/stacks"},
+		Stack:            stack,
+		Files:            files,
+		ActiveFile:       activeFile,
+		FileContents:     fileContents,
+		EngineAlignment:  h.engineAlignmentFor(stack, fileContents),
+		Variables:        h.stackVariables(name, variableError),
+		BrokerProtected:  h.brokerMigratable(name),
+		ManagedSecrets:   h.usesManagedSecrets(name),
+		BrokerMigration:  h.brokerMigratable(name) && auth.IsOwner(r),
 	}
 	h.addHostTarget(r.Context(), detail, stack)
 	h.render(w, r, "stacks/detail.html", detail)
@@ -562,63 +543,6 @@ func (h *Handler) stackFmt(w http.ResponseWriter, r *http.Request) {
 	fmt.Fprint(w, formatted)
 }
 
-func (h *Handler) stackPlan(w http.ResponseWriter, r *http.Request) {
-	if h.legacy != nil {
-		protected, err := h.legacy.Protected(chi.URLParam(r, "name"))
-		if err != nil {
-			h.renderAlert(w, "error", "Protected state unavailable; no plan was inferred.")
-			return
-		}
-		if protected {
-			h.renderAlert(w, "warning", "This stack still uses the retired secret broker, so it cannot be planned or deployed. Review the migration on the Variables tab.")
-			return
-		}
-	}
-	name := chi.URLParam(r, "name")
-	unlock, admitted := h.admitStack(w, r, name)
-	if !admitted {
-		return
-	}
-	defer unlock()
-	stack, err := h.store.Get(name)
-	if err != nil {
-		h.renderAlert(w, "error", "Stack not found")
-		return
-	}
-	if stack.Host != "" {
-		h.renderAlert(w, "warning", "This stack deploys to a host. Nothing was planned on this machine.")
-		return
-	}
-	content, _ := h.store.ReadPkl(name)
-	entrypoint := stack.Entrypoint
-	if entrypoint == "" {
-		entrypoint = "compose.pkl"
-	}
-	alignment := h.engineAlignmentFor(stack, map[string]string{entrypoint: content})
-	if alignment.Blocked {
-		h.renderAlert(w, "warning", alignment.Warning+" Update config.engine before planning or deploying.")
-		return
-	}
-	run := h.agent.Dill()
-	before, tagErr := planstate.Tag(stack, run)
-	result, err := run.Plan(r.Context(), stack.PklPath)
-	if err != nil {
-		h.renderAlert(w, "error", err.Error())
-		return
-	}
-	// This is a precondition on managed inputs, not a Dill apply receipt.
-	current, readErr := h.store.Get(name)
-	after, e := planstate.Tag(current, run)
-	if readErr != nil || tagErr != nil || e != nil || before != after {
-		w.Header().Set("X-Brine-Plan-Stale", "true")
-		http.Error(w, "Inputs changed or unavailable. Plan again.", http.StatusConflict)
-		return
-	}
-	w.Header().Set(planstate.Header, after)
-	w.Header().Set("Cache-Control", "no-store")
-	h.renderPartial(w, r, "plan-diff", result)
-}
-
 func (h *Handler) stackContainers(w http.ResponseWriter, r *http.Request) {
 	name := chi.URLParam(r, "name")
 	unlock, admitted := h.admitStack(w, r, name)
@@ -654,9 +578,9 @@ func (h *Handler) stackContainers(w http.ResponseWriter, r *http.Request) {
 		h.renderPartial(w, r, "stack-containers", stackContainersView{Host: stack.Host, Name: name, Summary: summary, Rows: problemViewsFirst(summary.Containers)})
 		return
 	}
-	if h.localDeployOn() {
+	if h.localDeploys && h.hostDeploy != nil {
 		// Brine's own agent lists the containers that carry the stack's name, as a
-		// host does; the dill program is not asked.
+		// host does. It reads even when it cannot deploy.
 		all, err := h.hostContainers(r.Context(), hostdeploy.LocalHost)
 		if err != nil {
 			unavailable("This machine's agent could not list the stack's containers. Nothing is known about them from here.")
@@ -665,30 +589,26 @@ func (h *Handler) stackContainers(w http.ResponseWriter, r *http.Request) {
 		h.renderLocalContainers(w, r, name, all[name])
 		return
 	}
-	psContainers, err := h.agent.Dill().PS(r.Context(), stack.PklPath)
-	if err != nil || psContainers == nil {
-		// A failed command, rejected source, or JSON null is not an empty list.
-		unavailable("The stack container query did not return a valid inventory. Check the configured target, Dill compatibility and stack source, then retry.")
+	// Without Brine's own agent, this machine's engine is read directly.
+	if h.agent == nil || h.agent.Engine() == nil {
+		unavailable("This machine's engine cannot be read. Nothing is known about the stack's containers from here.")
 		return
 	}
-	containers := make([]engine.ContainerInfo, 0, len(psContainers))
-	for _, c := range psContainers {
-		containers = append(containers, engine.ContainerInfo{
-			ID:     c.ID,
-			Name:   c.Name,
-			State:  c.State,
-			Status: c.Status,
-			Image:  c.Image,
-			Ports:  c.Ports,
-			Stack:  name,
-		})
+	all, err := h.agent.Engine().ListContainers(r.Context())
+	if err != nil {
+		unavailable("This machine's engine could not list the stack's containers. Nothing is known about them from here.")
+		return
+	}
+	containers := []engine.ContainerInfo{}
+	for _, c := range all {
+		if c.Stack == name {
+			containers = append(containers, c)
+		}
 	}
 	if len(containers) > groupedContainersThreshold {
 		h.labelServices(r, containers)
 	}
-	if h.agent != nil && h.agent.Engine() != nil {
-		engine.AttachRestartCounts(r.Context(), h.agent.Engine(), containers)
-	}
+	engine.AttachRestartCounts(r.Context(), h.agent.Engine(), containers)
 	h.renderLocalContainers(w, r, name, containers)
 }
 

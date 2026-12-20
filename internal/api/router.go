@@ -1,7 +1,6 @@
 package api
 
 import (
-	"context"
 	"net/http"
 	"time"
 
@@ -9,7 +8,6 @@ import (
 	"github.com/umayr/brine/internal/agent"
 	"github.com/umayr/brine/internal/git"
 	"github.com/umayr/brine/internal/httpx"
-	"github.com/umayr/brine/internal/localattempts"
 	"github.com/umayr/brine/internal/store"
 )
 
@@ -29,20 +27,10 @@ type Startup struct {
 	ih *imageHandler
 }
 
-// SetLocalAttempts installs the opened store; nil leaves recording disabled.
-func (s *Startup) SetLocalAttempts(history *localattempts.Store) { s.sh.localAttempts = history }
-
-// SetSourceRevision installs the lookup that names the retained source revision
-// a deploy launches from. It must return "" unless the workspace files exactly
-// match a retained revision.
-func (s *Startup) SetSourceRevision(lookup func(context.Context, *store.Stack) string) {
-	s.sh.sourceRevision = lookup
-}
-
 // MountObservingSourceSaves returns a startup-only installer for local history.
 func MountObservingSourceSaves(r chi.Router, ag agent.Agent, st store.StackStore, rs store.RecipeStore, gr *git.Runner, runtimeEngine string, timeouts httpx.Timeouts, deployTimeout time.Duration, observer SourceSaveObserver) *Startup {
 	sh := &stackHandler{agent: ag, store: st, git: gr, runtimeEngine: runtimeEngine, deployTimeout: deployTimeout, observeSourceSave: observer}
-	ch := &containerHandler{agent: ag, store: st, deployTimeout: deployTimeout}
+	ch := &containerHandler{agent: ag, store: st, deployTimeout: deployTimeout, stacks: sh}
 	ih := &imageHandler{agent: ag}
 	rh := &recipeHandler{store: rs}
 
