@@ -544,6 +544,7 @@ func TestInventoryDataInAStacksFolderIsCopiedWhenTheProjectHoldsIt(t *testing.T)
 	home := filepath.Join(data, "local-agent", "stacks", "repo")
 	for _, want := range []string{
 		"&& cp -a '" + filepath.Join(repo, "seed") + "' '" + filepath.Join(home, "seed") + "'",
+		"git -C '" + repo + "' clean -ndx -- 'seed'",
 		"&& mv '" + filepath.Join(repo, "untracked.json") + "' '" + filepath.Join(home, "untracked.json") + "'",
 	} {
 		if !strings.Contains(got, want) {

@@ -274,7 +274,8 @@ Dill's `host` package:
   nothing is changed. The startup inventory names each such container and gives
   the command: `mkdir -p` of the new place, then `mv` for data, or `cp -a` for a
   Git folder, which also holds tracked files. If the destination exists and is
-  empty, remove it first. Stop the container first. A workspace file the stack
+  empty, remove it first. The commands assume the stack's containers are
+  stopped first; a running container may write between the copy and the deploy. A workspace file the stack
   keeps, and a file Git tracks, are the project's own and need no move. If Dill
   refuses because a project file the container rewrote (`acme.json`) differs from
   the project's copy, copy the container's version into the editor or the
