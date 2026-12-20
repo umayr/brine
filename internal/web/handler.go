@@ -1,11 +1,13 @@
 package web
 
 import (
-	"github.com/umayr/brine/internal/hostdeploy"
 	"io/fs"
 	"os"
 	"sync"
 	"time"
+
+	"github.com/umayr/brine/internal/hostdeploy"
+	"github.com/umayr/brine/internal/metricshistory"
 
 	"github.com/umayr/brine/internal/agent"
 	"github.com/umayr/brine/internal/audit"
@@ -53,6 +55,10 @@ type Handler struct {
 	// localDeploysOff, when set, says why they cannot deploy.
 	localDeploys    bool
 	localDeploysOff string
+	// metricsHistory, when set, is what the host pages chart over time.
+	metricsHistory metricshistory.History
+	// localCache reuses a description of Brine's own machine for a moment.
+	localCache localHostCache
 	// localStackData is where Brine's own agent keeps the stacks' bound files.
 	localStackData string
 	// gitAuto is the last Git auto-deploy pass of each stack, as the poller

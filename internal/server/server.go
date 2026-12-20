@@ -166,12 +166,9 @@ func (s *Server) Run(ctx context.Context) (runErr error) {
 			return err
 		}
 	}
-	history := beginOptionalMetricsHistory(ctx, s.cfg)
-	defer func() {
-		if err := history.stop(5 * time.Second); err != nil {
-			runErr = errors.Join(runErr, err)
-		}
-	}()
+	// Recording stops with the server: every stream ends before the file closes.
+	stopHistory := s.startMetricsHistory()
+	defer stopHistory()
 	// Do not start background mutations until the configuration is validated.
 	workerCtx, stopWorkers := context.WithCancel(ctx)
 	defer stopWorkers()
@@ -234,7 +231,7 @@ func (s *Server) Run(ctx context.Context) (runErr error) {
 			deadline := s.drain()
 			awaitStopping(s.stopping, time.Until(deadline))
 		}
-		history.cutoff()
+		stopHistory()
 		// Cancel snapshot transfers and hijacked sockets before HTTP shutdown.
 		s.web.CloseStaging()
 		s.web.CloseLocalConsole()

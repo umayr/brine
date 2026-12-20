@@ -6,6 +6,7 @@ import (
 	"io"
 	"net/http"
 	"net/url"
+	"path"
 	"path/filepath"
 	"strconv"
 	"strings"
@@ -328,8 +329,9 @@ func (h *Handler) stackEditor(w http.ResponseWriter, r *http.Request) {
 		pageData:           pageData{Page: "stacks", ParentHref: "/stacks/" + url.PathEscape(name)},
 		Stack:              stack,
 		ActiveFile:         activeFile,
-		NestedFile:         strings.Contains(activeFile, "/"),
-		PlainFile:          !strings.Contains(activeFile, "/") && !store.IsPklFile(activeFile),
+		NestedFile:         isNestedModule(activeFile),
+		PlainFile:          !store.IsPklFile(path.Base(activeFile)),
+		ActiveFileURL:      url.PathEscape(activeFile),
 		NestedListWarning:  nestedListWarning,
 		CheckpointNotice:   checkpointWarning(store.SourceCheckpointStatus(r.URL.Query().Get("checkpoint"))),
 		PklContent:         content,
@@ -361,10 +363,16 @@ func (h *Handler) snippetCompletions() []map[string]string {
 	return completions
 }
 
-// Nested paths are intentionally limited to the local editor methods; the
-// general file, create, delete and entrypoint APIs keep their existing rules.
+// A Pkl module below the top level is read and written by the local editor
+// methods, which only open one that exists; the general file, create, delete and
+// entrypoint APIs keep their existing rules. A plain file below the top level,
+// such as conf/nginx.conf, is one of the stack's files like any other.
+func isNestedModule(filename string) bool {
+	return strings.Contains(filename, "/") && store.IsPklFile(path.Base(filename))
+}
+
 func (h *Handler) editorReadFile(name, filename string) (string, error) {
-	if strings.Contains(filename, "/") {
+	if isNestedModule(filename) {
 		if local, ok := h.store.(store.LocalEditorWorkspace); ok {
 			return local.ReadLocalEditorFile(name, filename)
 		}
@@ -374,7 +382,7 @@ func (h *Handler) editorReadFile(name, filename string) (string, error) {
 }
 
 func (h *Handler) editorWriteFile(name, filename, content string) error {
-	if strings.Contains(filename, "/") {
+	if isNestedModule(filename) {
 		if local, ok := h.store.(store.LocalEditorWorkspace); ok {
 			return local.WriteLocalEditorFile(name, filename, content)
 		}
@@ -483,11 +491,11 @@ func (h *Handler) stackValidate(w http.ResponseWriter, r *http.Request) {
 	}
 	content, submitted := r.Form["pkl_content"]
 	if submitted {
-		if strings.Contains(r.FormValue("active_file"), "/") {
+		if isNestedModule(r.FormValue("active_file")) {
 			h.renderAlert(w, "warning", "Nested module drafts cannot be validated directly. Save the module, then validate the saved entrypoint.")
 			return
 		}
-		if f := r.FormValue("active_file"); f != "" && !store.IsPklFile(f) {
+		if f := r.FormValue("active_file"); f != "" && !store.IsPklFile(path.Base(f)) {
 			h.renderAlert(w, "warning", "Only Pkl files are validated. This file is kept as it is.")
 			return
 		}
@@ -530,11 +538,11 @@ func (h *Handler) stackFmt(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	activeFile := r.FormValue("active_file")
-	if strings.Contains(activeFile, "/") {
+	if isNestedModule(activeFile) {
 		http.Error(w, "Nested module formatting is unsupported; save the module, then validate the saved entrypoint", http.StatusUnprocessableEntity)
 		return
 	}
-	if activeFile != "" && !store.IsPklFile(activeFile) {
+	if activeFile != "" && !store.IsPklFile(path.Base(activeFile)) {
 		http.Error(w, "Only Pkl files are formatted", http.StatusUnprocessableEntity)
 		return
 	}
@@ -710,7 +718,7 @@ func (h *Handler) stackFileUpdate(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	defer unlock()
-	filename := chi.URLParam(r, "filename")
+	filename := routeFilename(r)
 	if err := r.ParseForm(); err != nil {
 		h.renderAlert(w, "error", "Invalid form data")
 		return
@@ -737,7 +745,7 @@ func (h *Handler) stackFileDelete(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	defer unlock()
-	filename := chi.URLParam(r, "filename")
+	filename := routeFilename(r)
 	if err := h.store.DeleteFile(name, filename); err != nil {
 		h.renderAlert(w, "error", err.Error())
 		return
@@ -950,4 +958,14 @@ func htmlEscape(s string) string {
 		`"`, "&#34;",
 	)
 	return replacer.Replace(s)
+}
+
+// routeFilename is the file named in the route. A path below the top level
+// arrives with its slashes escaped, which the router leaves as they came.
+func routeFilename(r *http.Request) string {
+	name := chi.URLParam(r, "filename")
+	if decoded, err := url.PathUnescape(name); err == nil {
+		return decoded
+	}
+	return name
 }

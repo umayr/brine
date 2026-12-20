@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"path"
 	"path/filepath"
 	"regexp"
 	"strings"
@@ -377,6 +378,25 @@ func (s *FSStore) files(name string, strict, keepLinks bool, notes *[]string) ([
 			files = append(files, e.Name())
 		}
 	}
+	// Files the stack keeps below the top level are listed by the path it keeps
+	// them under. One that cannot be opened is an error when the list is for a
+	// deploy, and is left out of the editor's own list.
+	if stack.Git == nil {
+		for _, kept := range stack.SourceFiles {
+			if !strings.Contains(kept, "/") {
+				continue
+			}
+			f, err := openKeptFile(fd, kept, unix.O_RDONLY)
+			if err != nil {
+				if strict {
+					return nil, fmt.Errorf("%s is recorded as a file of this stack but cannot be read", kept)
+				}
+				continue
+			}
+			f.Close()
+			files = append(files, kept)
+		}
+	}
 	// A file the stack keeps that is gone, or that something replaced with a
 	// folder (an engine makes a missing bind source one), is not left out of what
 	// is sent: every deploy would go without it. The editor's own list leaves it
@@ -403,6 +423,9 @@ func (s *FSStore) files(name string, strict, keepLinks bool, notes *[]string) ([
 			}
 		}
 		for _, kept := range stack.SourceFiles {
+			if strings.Contains(kept, "/") {
+				continue // checked above
+			}
 			var found os.DirEntry
 			for _, e := range entries {
 				if e.Name() == kept {
@@ -443,7 +466,14 @@ func (s *FSStore) ReadSourceFile(name, filename string) (string, error) {
 		return "", fmt.Errorf("unsafe workspace")
 	}
 	defer unix.Close(fd)
-	data, err := readNestedSource(fd, filename)
+	var data []byte
+	if isPklName(path.Base(filename)) {
+		data, err = readNestedSource(fd, filename)
+	} else if !stack.kept(filename) {
+		return "", errNotKept(filename)
+	} else {
+		data, err = readKeptFile(fd, filename)
+	}
 	if err != nil {
 		return "", fmt.Errorf("read file %q: %w", filename, err)
 	}
@@ -472,7 +502,12 @@ func (s *FSStore) ReadFile(name, filename string) (string, error) {
 		return "", fmt.Errorf("unsafe workspace")
 	}
 	defer unix.Close(fd)
-	data, err := readWorkspaceFile(fd, filename)
+	var data []byte
+	if strings.Contains(filename, "/") {
+		data, err = readKeptFile(fd, filename)
+	} else {
+		data, err = readWorkspaceFile(fd, filename)
+	}
 	if err != nil {
 		return "", fmt.Errorf("read file %q: %w", filename, err)
 	}
@@ -531,7 +566,11 @@ func (s *FSStore) WriteFile(name, filename, content string) (resultErr error) {
 			return err
 		}
 	}
-	if err := writeWorkspaceFile(fd, filename, []byte(content)); err != nil {
+	write := writeWorkspaceFile
+	if strings.Contains(filename, "/") {
+		write = writeKeptFile
+	}
+	if err := write(fd, filename, []byte(content)); err != nil {
 		if recordFirst {
 			// The name is forgotten again, as far as it can be: a record without a
 			// file is harmless, but there is no reason to keep one.
@@ -576,7 +615,13 @@ func (s *FSStore) DeleteFile(name, filename string) (resultErr error) {
 	}
 	// A kept file that is already gone can still be forgotten.
 	gone := false
-	f, err := openWorkspaceFile(fd, filename, unix.O_RDONLY)
+	nested := strings.Contains(filename, "/")
+	var f *os.File
+	if nested {
+		f, err = openKeptFile(fd, filename, unix.O_RDONLY)
+	} else {
+		f, err = openWorkspaceFile(fd, filename, unix.O_RDONLY)
+	}
 	switch {
 	case err == nil:
 		f.Close()
@@ -594,7 +639,11 @@ func (s *FSStore) DeleteFile(name, filename string) (resultErr error) {
 		return e
 	}
 	defer func() { commit.Done(resultErr) }()
-	if !gone {
+	if !gone && nested {
+		if err := removeKeptFile(fd, filename); err != nil {
+			return err
+		}
+	} else if !gone {
 		if err := unix.Unlinkat(fd, filename, 0); err != nil {
 			return err
 		}

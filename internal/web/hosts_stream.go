@@ -17,6 +17,7 @@ import (
 
 	"github.com/umayr/brine/internal/agentapi"
 	"github.com/umayr/brine/internal/auth"
+	"github.com/umayr/brine/internal/hostdeploy"
 	"github.com/umayr/brine/internal/hosts"
 )
 
@@ -60,11 +61,13 @@ type hostEvent struct {
 // hostsStream relays StreamHostMetrics for the hosts named in ?host=, as
 // server-sent events. The agent samples only while this request is open.
 func (h *Handler) hostsStream(w http.ResponseWriter, r *http.Request) {
-	if !h.hostsReadAllowed(w, r) {
-		return
-	}
 	query := r.URL.Query()
 	ids := slices.Compact(slices.Sorted(slices.Values(query["host"])))
+	// Brine's own machine needs its agent; any other host needs pairing on.
+	paired := len(ids) == 0 || slices.ContainsFunc(ids, func(id string) bool { return id != hostdeploy.LocalHost })
+	if paired && !h.hostsReadAllowed(w, r) || !paired && !h.hostPageAllowed(w, r, hostdeploy.LocalHost) {
+		return
+	}
 	if len(ids) == 0 || len(ids) > maxStreamHosts {
 		http.Error(w, "Name between 1 and 64 hosts", http.StatusBadRequest)
 		return
@@ -110,13 +113,14 @@ func (h *Handler) hostsStream(w http.ResponseWriter, r *http.Request) {
 	fmt.Fprint(w, ": ok\n\n")
 	flusher.Flush()
 
+	dir := h.hostDirectory(ctx)
 	events := make(chan hostEvent, hostStreamQueue)
 	var wg sync.WaitGroup
 	for _, id := range ids {
 		wg.Add(1)
 		go func() {
 			defer wg.Done()
-			relayHost(ctx, h.hosts.dir, id, interval, once, events)
+			relayHost(ctx, dir, id, interval, once, events)
 		}()
 	}
 	go func() { wg.Wait(); close(events) }()

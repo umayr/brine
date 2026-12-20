@@ -31,4 +31,4 @@
 </table>
 </div>
 {{end}}
-{{define "hosts-metric"}}{{if eq .Host.Metrics "live"}}<span class="hosts-spark" data-spark="{{.Key}}"><span class="hosts-unknown" title="Waiting for the first sample">—</span></span>{{else if eq .Host.Metrics "off"}}<span class="ui-cell-muted" title="{{.Host.MetricsNote}}">off</span>{{else}}<span class="hosts-unknown" title="{{.Host.MetricsNote}}">—</span>{{end}}{{end}}
+{{define "hosts-metric"}}{{if eq .Host.Metrics "live"}}<span class="hosts-spark" data-spark="{{.Key}}"><span class="hosts-spark-wait"><span class="ui-skeleton" aria-hidden="true"></span><span class="sr-only">Waiting for the first sample</span></span></span>{{else if eq .Host.Metrics "off"}}<span class="ui-cell-muted" title="{{.Host.MetricsNote}}">off</span>{{else}}<span class="hosts-unknown" title="{{.Host.MetricsNote}}">—</span>{{end}}{{end}}

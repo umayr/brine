@@ -12,6 +12,7 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -623,5 +624,222 @@ func TestFSStoreSourceAndDeployListTheSameFiles(t *testing.T) {
 	slices.Sort(files)
 	if !slices.Equal(names, files) {
 		t.Fatalf("capture = %v, deploy = %v", names, files)
+	}
+}
+
+// A config kept below the top level is part of the retained source: a restore
+// brings back its content and its folders, and a file added later is removed.
+func TestFSStoreSourceCarriesANestedConfig(t *testing.T) {
+	ctx := context.Background()
+	s, dir, _ := sourceTestWorkspace(t)
+	sourceTestOK(t, s.WriteFile(sourceTestName, "conf/nginx.conf", "server {}\n"))
+	sourceTestOK(t, s.WriteFile(sourceTestName, "conf/sites/default.conf", "listen 80;\n"))
+	snapshot := sourceTestReview(t, s)
+	if string(snapshot.Files["conf/nginx.conf"]) != "server {}\n" || string(snapshot.Files["conf/sites/default.conf"]) != "listen 80;\n" {
+		t.Fatalf("snapshot omitted the configs: %+v", snapshot.Files)
+	}
+	sourceTestOK(t, s.CommitSource(ctx, sourceTestName, snapshot.Baseline, func(store.SourceView) (store.SourceUpdate, error) {
+		return store.SourceUpdate{NewRevisions: []string{strings.Repeat("a", 64)}}, nil
+	}))
+	sourceTestOK(t, s.WriteFile(sourceTestName, "conf/nginx.conf", "server { listen 81; }\n"))
+	sourceTestOK(t, s.WriteFile(sourceTestName, "conf/extra.conf", "x\n"))
+	sourceTestOK(t, s.WriteFile(sourceTestName, "other/more.conf", "y\n"))
+	live := sourceTestReview(t, s)
+	sourceTestOK(t, s.CommitSource(ctx, sourceTestName, live.Baseline, func(store.SourceView) (store.SourceUpdate, error) {
+		return store.SourceUpdate{NewRevisions: []string{strings.Repeat("b", 64), strings.Repeat("c", 64)}, Entrypoint: snapshot.Entrypoint, Files: snapshot.Files}, nil
+	}))
+	if got := string(sourceTestRead(t, filepath.Join(dir, "conf", "nginx.conf"))); got != "server {}\n" {
+		t.Fatalf("restored config = %q", got)
+	}
+	if got := string(sourceTestRead(t, filepath.Join(dir, "conf", "sites", "default.conf"))); got != "listen 80;\n" {
+		t.Fatalf("restored nested config = %q", got)
+	}
+	if info, err := os.Stat(filepath.Join(dir, "conf", "sites")); err != nil || info.Mode().Perm() != 0o700 {
+		t.Fatalf("restored folder: %v %v", info, err)
+	}
+	if st, err := s.Get(sourceTestName); err != nil || !slices.Equal(st.SourceFiles, []string{"conf/nginx.conf", "conf/sites/default.conf"}) {
+		t.Fatalf("restored record = %v, %v", st, err)
+	}
+	sourceTestAbsent(t, filepath.Join(dir, "conf", "extra.conf"))
+	sourceTestAbsent(t, filepath.Join(dir, "other"))
+}
+
+// A file a container wrote below the top level is not source either: capture
+// leaves it out, a folder holding only such files is not an error, and a
+// restore refuses while it is there.
+func TestFSStoreSourceIgnoresNestedFilesBrineDidNotMake(t *testing.T) {
+	ctx := context.Background()
+	s, dir, stage := sourceTestWorkspace(t)
+	sourceTestOK(t, s.WriteFile(sourceTestName, "conf/nginx.conf", "server {}\n"))
+	before := sourceTestReview(t, s)
+	sourceTestWrite(t, dir, "conf/cache.db", "data")
+	sourceTestWrite(t, dir, "data/acme.json", "secret")
+	view := sourceTestReview(t, s)
+	if !slices.Equal(slices.Sorted(slices.Values(view.Ignored)), []string{"conf/cache.db", "data/acme.json"}) || string(view.Files["conf/nginx.conf"]) != "server {}\n" {
+		t.Fatalf("view = %+v", view)
+	}
+	for p := range view.Files {
+		if strings.HasSuffix(p, "cache.db") || strings.HasSuffix(p, "acme.json") {
+			t.Fatalf("captured %s", p)
+		}
+	}
+	if view.Baseline != before.Baseline {
+		t.Fatal("files that are not source changed the baseline")
+	}
+	sourceTestOK(t, s.CommitSource(ctx, sourceTestName, view.Baseline, func(store.SourceView) (store.SourceUpdate, error) {
+		return store.SourceUpdate{NewRevisions: []string{strings.Repeat("a", 64)}}, nil
+	}))
+	view = sourceTestReview(t, s)
+	err := s.CommitSource(ctx, sourceTestName, view.Baseline, func(v store.SourceView) (store.SourceUpdate, error) {
+		return store.SourceUpdate{NewRevisions: []string{strings.Repeat("b", 64), strings.Repeat("c", 64)}, Entrypoint: v.Entrypoint, Files: v.Files}, nil
+	})
+	if !errors.Is(err, store.ErrSourceUnavailable) || !strings.Contains(err.Error(), "conf/cache.db") {
+		t.Fatalf("restore beside files that would be lost = %v", err)
+	}
+	for rel, want := range map[string]string{"conf/cache.db": "data", "data/acme.json": "secret"} {
+		if got := string(sourceTestRead(t, filepath.Join(dir, rel))); got != want {
+			t.Fatalf("%s changed: %q", rel, got)
+		}
+	}
+	sourceTestAbsent(t, stage)
+}
+
+// A kept nested file that is a link, or has gone, is a source that cannot be
+// read.
+func TestFSStoreSourceNeedsEveryKeptNestedFile(t *testing.T) {
+	s, dir, _ := sourceTestWorkspace(t)
+	sourceTestOK(t, s.WriteFile(sourceTestName, "conf/nginx.conf", "server {}\n"))
+	sourceTestReview(t, s)
+	file := filepath.Join(dir, "conf", "nginx.conf")
+	outside := filepath.Join(t.TempDir(), "outside-synthetic")
+	sourceTestOK(t, os.WriteFile(outside, []byte("x"), 0o600))
+	sourceTestOK(t, os.Remove(file))
+	sourceTestOK(t, os.Symlink(outside, file))
+	if _, err := s.ReviewSource(context.Background(), sourceTestName); !errors.Is(err, store.ErrSourceUnavailable) {
+		t.Fatalf("link: %v", err)
+	}
+	if _, err := s.SourceFiles(sourceTestName); err == nil {
+		t.Fatal("a deploy accepted a link")
+	}
+	sourceTestOK(t, os.Remove(file))
+	if _, err := s.ReviewSource(context.Background(), sourceTestName); !errors.Is(err, store.ErrSourceUnavailable) {
+		t.Fatalf("missing: %v", err)
+	}
+}
+
+// Capture and a deploy name the same nested files.
+func TestFSStoreSourceAndDeployListTheSameNestedFiles(t *testing.T) {
+	s, dir, _ := sourceTestWorkspace(t)
+	sourceTestWrite(t, dir, "lib/x.pkl", "x = 1\n")
+	sourceTestOK(t, s.WriteFile(sourceTestName, "conf/nginx.conf", "server {}\n"))
+	sourceTestOK(t, s.WriteFile(sourceTestName, "conf/sites/default.conf", "listen 80;\n"))
+	sourceTestWrite(t, dir, "conf/cache.db", "data")
+	view := sourceTestReview(t, s)
+	files, err := s.SourceFiles(sourceTestName)
+	sourceTestOK(t, err)
+	names := slices.Sorted(maps.Keys(view.Files))
+	slices.Sort(files)
+	if !slices.Equal(names, files) {
+		t.Fatalf("capture = %v, deploy = %v", names, files)
+	}
+}
+
+// Deleting a kept file leaves its folders, and an empty folder is not an error
+// for capture: it is not source and is not captured.
+func TestFSStoreSourceIgnoresAnEmptiedFolder(t *testing.T) {
+	s, dir, _ := sourceTestWorkspace(t)
+	sourceTestOK(t, s.WriteFile(sourceTestName, "conf/sub/a.conf", "x\n"))
+	sourceTestOK(t, s.DeleteFile(sourceTestName, "conf/sub/a.conf"))
+	if info, err := os.Stat(filepath.Join(dir, "conf", "sub")); err != nil || !info.IsDir() {
+		t.Fatalf("the folder was removed: %v", err)
+	}
+	view := sourceTestReview(t, s)
+	for p := range view.Files {
+		if strings.HasPrefix(p, "conf") {
+			t.Fatalf("captured %s", p)
+		}
+	}
+}
+
+// A folder below the stack's own is made 0700 by a save and by a restore; an
+// older 0755 one is still source; one others can write to is not, and the
+// message names it and the fix.
+func TestFSStoreSourceFolderModes(t *testing.T) {
+	ctx := context.Background()
+	s, dir, _ := sourceTestWorkspace(t)
+	sourceTestOK(t, s.WriteFile(sourceTestName, "conf/sub/a.conf", "x\n"))
+	for _, d := range []string{"conf", "conf/sub"} {
+		if info, err := os.Stat(filepath.Join(dir, d)); err != nil || info.Mode().Perm() != 0o700 {
+			t.Fatalf("%s: %v %v", d, info, err)
+		}
+	}
+	snap := sourceTestReview(t, s)
+	captureID, rescueID, restoreID := strings.Repeat("a", 64), strings.Repeat("b", 64), strings.Repeat("c", 64)
+	sourceTestOK(t, s.CommitSource(ctx, sourceTestName, snap.Baseline, func(store.SourceView) (store.SourceUpdate, error) {
+		return store.SourceUpdate{NewRevisions: []string{captureID}}, nil
+	}))
+	// An older folder, 0755, is accepted.
+	sourceTestOK(t, os.Chmod(filepath.Join(dir, "conf"), 0o755))
+	if v := sourceTestReview(t, s); string(v.Files["conf/sub/a.conf"]) != "x\n" {
+		t.Fatalf("an old 0755 folder: %v", v.Files)
+	}
+	// One others can write to is refused, naming it and what to do.
+	sourceTestOK(t, os.Chmod(filepath.Join(dir, "conf", "sub"), 0o777))
+	_, err := s.ReviewSource(ctx, sourceTestName)
+	if err == nil || !strings.Contains(err.Error(), "conf/sub") || !strings.Contains(err.Error(), "chmod 700") || !errors.Is(err, store.ErrSourceUnavailable) {
+		t.Fatalf("a writable folder: %v", err)
+	}
+	sourceTestOK(t, os.Chmod(filepath.Join(dir, "conf", "sub"), 0o700))
+	// Restore puts nested folders back 0700 and the file back.
+	live := sourceTestReview(t, s)
+	sourceTestOK(t, s.WriteFile(sourceTestName, "conf/sub/a.conf", "changed\n"))
+	live = sourceTestReview(t, s)
+	sourceTestOK(t, s.CommitSource(ctx, sourceTestName, live.Baseline, func(store.SourceView) (store.SourceUpdate, error) {
+		return store.SourceUpdate{NewRevisions: []string{rescueID, restoreID}, Entrypoint: snap.Entrypoint, Files: snap.Files}, nil
+	}))
+	if got := sourceTestRead(t, filepath.Join(dir, "conf", "sub", "a.conf")); string(got) != "x\n" {
+		t.Fatalf("restored %q", got)
+	}
+	for _, d := range []string{"conf", "conf/sub"} {
+		if info, err := os.Stat(filepath.Join(dir, d)); err != nil || info.Mode().Perm() != 0o700 {
+			t.Fatalf("after restore %s: %v %v", d, info, err)
+		}
+	}
+	if v := sourceTestReview(t, s); string(v.Files["conf/sub/a.conf"]) != "x\n" {
+		t.Fatalf("history after restore: %v", v.Files)
+	}
+}
+
+// Pkl is source only from 0700 folders: a folder that is not, which a container
+// of the same user could have made, makes history unavailable when it holds
+// Pkl, and a plain unrecorded file there is only ignored. A folder of ignored
+// data does not count against the entries a walk allows.
+func TestFSStoreSourceTakesPklOnlyFromPrivateFolders(t *testing.T) {
+	ctx := context.Background()
+	s, dir, _ := sourceTestWorkspace(t)
+	sourceTestOK(t, s.WriteFile(sourceTestName, "conf/a.conf", "x\n"))
+	data := filepath.Join(dir, "data")
+	sourceTestOK(t, os.Mkdir(data, 0o755))
+	sourceTestOK(t, os.Chmod(data, 0o755))
+	sourceTestWrite(t, dir, "data/x.txt", "ignored\n")
+	if v := sourceTestReview(t, s); string(v.Files["conf/a.conf"]) != "x\n" || v.Files["data/x.txt"] != nil {
+		t.Fatalf("plain file in a 0755 folder: %v", v.Files)
+	}
+	sourceTestOK(t, os.WriteFile(filepath.Join(data, "x.pkl"), []byte("x = 1\n"), 0o600))
+	_, err := s.ReviewSource(ctx, sourceTestName)
+	if err == nil || !errors.Is(err, store.ErrSourceUnavailable) || !strings.Contains(err.Error(), "the folder data holds Pkl files; run chmod 700 on it") {
+		t.Fatalf("Pkl in a 0755 folder: %v", err)
+	}
+	sourceTestOK(t, os.Chmod(data, 0o700))
+	if v := sourceTestReview(t, s); string(v.Files["data/x.pkl"]) != "x = 1\n" {
+		t.Fatalf("Pkl in a 0700 folder: %v", v.Files)
+	}
+	// Much data a container keeps does not make history unavailable.
+	sourceTestOK(t, os.Remove(filepath.Join(data, "x.pkl")))
+	for i := range 400 {
+		sourceTestOK(t, os.WriteFile(filepath.Join(data, "f"+strconv.Itoa(i)), []byte("d"), 0o600))
+	}
+	if v := sourceTestReview(t, s); string(v.Files["conf/a.conf"]) != "x\n" || len(v.Ignored) < 400 {
+		t.Fatalf("a data folder: %d ignored", len(v.Ignored))
 	}
 }

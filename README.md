@@ -258,6 +258,8 @@ local processes and non-browser clients can still control it.
 | `--audit-dir` / `--audit-max-bytes` | | `<data-dir>/audit` / 4 MiB | Audit log location and size limit (64 KiB to 32 MiB); [Audit log](docs/audit-log.md) |
 | `--source-history-dir` / `--source-history-key` | | off | Existing private source archive and external key; [Linux setup](docs/source-history.md) |
 | `--source-history-max-objects` / `--source-history-max-bytes` | | 100 objects / 256 MiB | Restart-time source archive write limits shared across stacks; existing revisions stay readable after lowering |
+| `--metrics-history-enabled` | | `false` | Record this machine's and every connected host's CPU, memory, disk and load once a minute, for the 1 h, 24 h and 7 d charts on each host page; see [Metrics history](#metrics-history). Read at startup |
+| `--metrics-history-dir` / `--metrics-history-max-pages` | | data folder / no limit | An existing folder of its own for `metrics-history.db`, and a size limit in 4 KiB pages; recording stops at the limit, nothing is deleted |
 | `--backup-dir` / `--backup-interval` / `--backup-keep` | | off / manual / required | [Snapshots of Brine's own state](docs/control-plane-recovery.md); `POST /api/backup` or Settings → Backup takes one |
 | `--restore-drill` / `--restore-drill-dir` | | | Restore a snapshot into an empty directory, load it, report and exit |
 | `--init-source-history` | | `false` | Initialize that empty archive explicitly and exit |
@@ -322,6 +324,7 @@ credentials instead of an insecure filesystem fallback.
 ~/.brine/
   brine.lock                # 0600, held while Brine runs; holds its pid
   credentials.json          # 0600
+  metrics-history.db        # 0600, with --metrics-history-enabled
   stacks/<name>/
     compose.pkl             # entrypoint (configurable)
     meta.json               # stack metadata, git status
@@ -332,6 +335,16 @@ credentials instead of an insecure filesystem fallback.
 ```
 
 Stack and recipe paths are validated; newly created directories are `0700` and files `0600`.
+
+### Metrics history
+
+Off by default. With `--metrics-history-enabled`, Brine holds one metrics stream to its own agent and one to each connected paired host that offers metrics, and records a sample a minute into `metrics-history.db` (SQLite) in the data folder, or in `--metrics-history-dir`. Each host page, **This machine** included, then has 1 h, 24 h and 7 d charts beside Live. A step with nothing recorded (Brine stopped, the host disconnected, history off) reads "not recorded", never zero. Samples come about a minute apart rather than on the minute, so a 1 h step that falls between two samples less than 90 seconds apart reads as the step beside it: a gap shows only where a sample is missing. Live metrics work the same with history on or off.
+
+- **Size.** A week of one host is about 0.85 MB. Settings → Metrics History shows the file and its size.
+- **Never deleted.** Brine deletes no history, not even to make room. If the disk fills, `--metrics-history-max-pages` is reached or a write fails, recording stops for the rest of the run, and the host pages and Settings say why. Turning history off keeps the file.
+- **Pairings.** Samples are kept by pairing: a host that is revoked and paired again starts a new history, and its old samples are kept but not shown. Brine's own machine is `local`, which no pairing can be.
+- **Backups.** The file is copied consistently while Brine records. In the data folder it is also copied when a later run has history off; a file in a custom `--metrics-history-dir` is not backed up once history is off.
+- **Restart only.** Turning history on or off, or moving the file, takes effect at the next start.
 
 On first open of an absent recipe library, Brine stages starter recipes privately and publishes them together without replacing an existing library. Existing empty or partial libraries are not repaired, and deleted starters are not restored. Existing recipe directories are left unchanged, including their permissions; unlike earlier versions, startup no longer chmods them. Check their permissions independently; the data directory is still restricted to `0700`. A non-directory or symlink at the library path fails startup.
 
@@ -606,7 +619,7 @@ internal/web         HTMX handlers, templates, embedded assets
 ## Limitations
 
 - One engine per Brine process; no multi-environment agents yet.
-- No remote or Podman container stats, metrics history UI, or prune. The console is Docker only (this host, or a paired host that allows it) and does not support Dill-managed containers.
+- No remote or Podman container stats, or prune. The console is Docker only (this host, or a paired host that allows it) and does not support Dill-managed containers.
 - No stored registry credentials or remote credentialed pulls. Dill deployments still rely on their existing registry authentication configuration.
 - No notifications. Built-in [snapshots](docs/control-plane-recovery.md) cover Brine's own state only (not application data or remote agents), stay on the host unless you copy them, and are off by default.
 - File-managed owner with invite-only, stack-scoped member roles; not a general-purpose RBAC system.

@@ -54,6 +54,18 @@ func TestSourceSaveObserversKeepSavedEditsAndReportMissedCheckpoint(t *testing.T
 				t.Fatalf("added config: %q, %v", s, e)
 			}
 		}},
+		{"PUT", "/api/stacks/demo/files/conf%2Fnginx.conf", "{\"content\":\"server {}\"}", 204, func() {
+			if s, e := st.ReadFile("demo", "conf/nginx.conf"); e != nil || s != "server {}" {
+				t.Fatalf("added nested config: %q, %v", s, e)
+			}
+		}},
+		{"DELETE", "/api/stacks/demo/files/conf%2Fnginx.conf", "", 204, func() {
+			if _, e := st.ReadFile("demo", "conf/nginx.conf"); e == nil {
+				t.Fatal("deleted nested file still present")
+			}
+		}},
+		{"PUT", "/api/stacks/demo/files/conf%2F..%2Fx.conf", "{\"content\":\"x\"}", 400, nil},
+		{"PUT", "/api/stacks/demo/files/conf%2Fx.pkl", "{\"content\":\"x\"}", 400, nil},
 		{"PUT", "/api/stacks/demo/files/meta.json", "{\"content\":\"{}\"}", 400, nil},
 		{"PUT", "/api/stacks/demo/files/.hidden", "{\"content\":\"x\"}", 400, nil},
 	} {
