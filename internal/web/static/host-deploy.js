@@ -26,10 +26,49 @@
     if (event.detail.target === result) result.querySelector('button, input, a')?.focus?.();
   });
 
-  function readStatus(section, stack, id) {
+  // When Brine cannot be reached, as while it stops, the page says so: the
+  // deploy may still be finishing, and only its record says how it ended.
+  function showLost(section) {
     const final = section.querySelector('[data-host-final]');
-    htmx.ajax('GET', `/web/stacks/${encodeURIComponent(stack)}/host/status?request=${encodeURIComponent(id)}`, { target: final, swap: 'innerHTML' });
+    if (!final || section.querySelector('[data-host-lost]')) return;
+    const note = document.createElement('p');
+    note.className = 'ui-notice ui-notice-warning';
+    note.setAttribute('role', 'status');
+    note.dataset.hostLost = '';
+    const reload = document.createElement('a');
+    // The stack's History lists the record once Brine answers again.
+    reload.href = location.pathname + '?tab=history';
+    reload.textContent = 'Reload to see its result';
+    note.append('Lost connection to Brine; the deploy may still be finishing. ', reload, '.');
+    final.before(note);
   }
+
+  async function readStatus(section, stack, id) {
+    const final = section.querySelector('[data-host-final]');
+    try {
+      const res = await fetch(`/web/stacks/${encodeURIComponent(stack)}/host/status?request=${encodeURIComponent(id)}`, { headers: brineHeaders({ 'HX-Request': 'true' }) });
+      if (!res.ok) throw new Error(String(res.status));
+      final.innerHTML = await res.text();
+      htmx.process(final);
+    } catch {
+      showLost(section);
+    }
+  }
+  // The record keeps reading itself while the deploy runs; a read that cannot
+  // reach Brine leaves the last answer in place and says the connection is lost.
+  for (const type of ['htmx:sendError', 'htmx:responseError']) {
+    document.addEventListener(type, event => {
+      const elt = event.detail.elt;
+      if (!elt?.matches?.('[data-host-record]')) return;
+      const section = elt.closest('[data-host-review]');
+      if (section) showLost(section);
+    });
+  }
+  // Brine answering again takes the notice away.
+  document.addEventListener('htmx:afterRequest', event => {
+    const elt = event.detail.elt;
+    if (event.detail.successful && elt?.matches?.('[data-host-record]')) elt.closest('[data-host-review]')?.querySelector('[data-host-lost]')?.remove();
+  });
 
   window.hostApply = (event, form) => {
     event.preventDefault();

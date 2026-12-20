@@ -115,3 +115,26 @@ for (const theme of ['light', 'dark']) {
     await page.locator('.ui-tabs[role="tablist"]').screenshot({ path: test.info().outputPath(`plan-tab-${theme}.png`) });
   });
 }
+
+test('when Brine cannot be reached after an apply is sent, the page says the deploy may still be finishing, never success', async ({ page }) => {
+  await page.route('**/web/stacks/observability/host/apply', route => route.fulfill({
+    status: 200, headers: { 'Content-Type': 'text/plain', 'X-Brine-Host-Apply': 'sent' }, body: 'applying…\n',
+  }));
+  // Brine has stopped: the record cannot be read.
+  await page.route('**/web/stacks/observability/host/status**', route => route.abort());
+  // A review with the hooks of partials/host-review.html.
+  await page.route('**/web/stacks/observability/host/plan', route => route.fulfill({
+    status: 200, contentType: 'text/html', body: `<section class="stack-plan ui-panel stack-host-review" data-host-review data-stack="observability" data-request="r-1">
+      <form class="stack-host-apply" data-host-apply onsubmit="return hostApply(event, this)"><button type="submit" data-host-apply-button>Apply to this machine</button></form>
+      <p data-host-refusal role="status" hidden></p><pre data-host-log hidden></pre><div data-host-final></div></section>`,
+  }));
+  await page.goto(new URL('/stacks/observability', base).href);
+  await page.locator('#host-plan-button').click();
+  const review = page.locator('[data-host-review]');
+  await expect(review.locator('[data-host-apply-button]')).toBeVisible();
+  await review.locator('[data-host-apply-button]').click();
+  const lost = review.locator('[data-host-lost]');
+  await expect(lost).toHaveText('Lost connection to Brine; the deploy may still be finishing. Reload to see its result.');
+  await expect(lost.getByRole('link', { name: 'Reload to see its result' })).toHaveAttribute('href', '/stacks/observability?tab=history');
+  await expect(review).not.toContainText('Succeeded');
+});
