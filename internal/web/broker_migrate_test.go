@@ -276,6 +276,24 @@ func TestBrokerMigrationReviewsThenRemovesAndMigrates(t *testing.T) {
 	}
 }
 
+// A project the host cannot evaluate is taken down by the stack's labels, as
+// brokerDown sends it; the review says so and both forms bind to it.
+func TestBrokerReviewSaysWhenTheDownRunsByLabels(t *testing.T) {
+	rig := newMigrationRig(t, true, secretbroker.ProviderVault)
+	plain := rig.digest()
+	rig.host.unevaluable = true
+	body := rig.do("GET", "/web/stacks/demo/broker-migration", nil, true).Body.String()
+	if !strings.Contains(body, `id="broker-removal-by-labels"`) || !strings.Contains(body, "could not evaluate") {
+		t.Fatalf("the review does not say the down runs by labels: %s", body)
+	}
+	if !strings.Contains(body, `action="/web/stacks/demo/broker/migrate"`) || !strings.Contains(body, `action="/web/stacks/demo/broker/remove"`) {
+		t.Fatal("the forms are not offered")
+	}
+	if rig.digest() == plain {
+		t.Fatal("a confirmation of the review with the project confirms the one by labels")
+	}
+}
+
 func TestBrokerMigrationRefusals(t *testing.T) {
 	t.Run("rootless engine keeps the stack", func(t *testing.T) {
 		rig := newMigrationRig(t, false, secretbroker.ProviderVault)

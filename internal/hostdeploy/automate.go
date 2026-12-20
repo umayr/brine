@@ -132,7 +132,9 @@ func (s *Service) send(ctx context.Context, in PlanInput, out AutomateResult) (A
 // it removes, for the broker page's review. It plans the same down, with the
 // broker's labels acknowledged, and without them when no labelled container is
 // left. The plan is never saved or sent; RemoveForBroker plans again when the
-// person confirms.
+// person confirms. A down RemoveForBroker would refuse, of a stack Brine did not
+// deploy, is refused here too, with the record. It does not check Confirm,
+// deliberately: nothing is sent, and the page asks for the name afterwards.
 func (s *Service) PreviewBrokerRemoval(ctx context.Context, in PlanInput) (*Record, error) {
 	if in.Stack == "" || in.scoped() || in.Transient || in.AllowBrokerRemoval || (in.Action != "" && in.Action != ActionDown) {
 		return nil, ErrBrokerRemoval
@@ -142,6 +144,9 @@ func (s *Service) PreviewBrokerRemoval(ctx context.Context, in PlanInput) (*Reco
 	if errors.Is(err, ErrNotLabelled) {
 		in.AllowBrokerRemoval, in.brokerMigration = false, false
 		rec, err = s.Plan(ctx, in)
+	}
+	if err == nil && (rec.TakeOver || rec.NotDeployedByBrine) {
+		return rec, ErrNotDeployedByBrine
 	}
 	return rec, err
 }

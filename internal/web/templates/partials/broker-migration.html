@@ -24,6 +24,7 @@
   {{else}}<p class="stack-help">No references are saved for this stack.</p>{{end}}
   <h3 class="stack-strong">What Dill would remove</h3>
   {{if .Removal}}<pre class="stack-break">{{.Removal}}</pre>{{else}}<p class="stack-help">Dill listed nothing to remove.</p>{{end}}
+  {{if .ByLabels}}<p class="stack-help" id="broker-removal-by-labels">{{.ByLabels}}</p>{{end}}
   {{if .Blocked}}
   <div class="variables-empty" role="alert"><p class="stack-strong">This stack cannot be migrated yet. Nothing will be removed.</p><p class="stack-help">It stays refused until the reasons below are fixed. The broker is gone, so a stack that cannot be migrated can only be fixed at its source and migrated again, or removed with the form below.</p><ul>{{range .Blocked}}<li>{{.}}</li>{{end}}</ul></div>
   {{else}}

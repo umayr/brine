@@ -473,3 +473,26 @@ func TestPreviewBrokerRemovalRefusesAnythingElse(t *testing.T) {
 		})
 	}
 }
+
+// The preview refuses what RemoveForBroker refuses, so the page never lists a
+// removal the confirmation then turns down: here a paired host's stack that
+// Brine did not deploy.
+func TestPreviewBrokerRemovalRefusesAStackBrineDidNotDeploy(t *testing.T) {
+	f := labelledHost()
+	s, in := setup(t, f)
+	stacks, err := store.NewFSStore(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	s.Secrets = secretfiles.NewManager(secretfiles.NewStore(t.TempDir(), stacks))
+	s.Secrets.Protected = func(string) (bool, error) { return true, nil }
+	in.Action = ActionDown
+	rec, err := s.PreviewBrokerRemoval(context.Background(), in)
+	if !errors.Is(err, ErrNotDeployedByBrine) || rec == nil || !rec.NotDeployedByBrine {
+		t.Fatalf("preview: %v %+v", err, rec)
+	}
+	in.Confirm = "web"
+	if _, err := s.RemoveForBroker(context.Background(), in); !errors.Is(err, ErrNotDeployedByBrine) || f.applies != 0 {
+		t.Fatalf("remove: %v applies %d", err, f.applies)
+	}
+}
