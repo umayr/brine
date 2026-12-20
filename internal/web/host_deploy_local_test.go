@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/umayr/brine/internal/agentapi"
+	"github.com/umayr/brine/internal/engine"
 	"github.com/umayr/brine/internal/hostdeploy"
 	"github.com/umayr/brine/internal/hosts"
 	"github.com/umayr/brine/internal/localattempts"
@@ -219,5 +220,35 @@ func TestPlanWithoutTheEntrypointSendsNothing(t *testing.T) {
 	}
 	if r.host.uploads != 0 || len(r.host.planReqs) != 0 {
 		t.Fatalf("uploads %d, plans %d", r.host.uploads, len(r.host.planReqs))
+	}
+}
+
+// A container's own page has Start off while the container runs, with the
+// reason, and each action's state answer carries whether it runs now, so Start
+// follows it without a reload.
+func TestContainerPageStartIsOffWhileItRuns(t *testing.T) {
+	r, _ := newLocalDeployRig(t)
+	id := strings.Repeat("d", 64)
+	r.local.Add(engine.ContainerInfo{ID: id, Name: "plain", Image: "nginx:1", State: "running", Status: "Up 1 hour"})
+	page := r.do("GET", "/containers/"+id, r.session, nil).Body.String()
+	at := strings.Index(page, "data-detail-start")
+	if at < 0 {
+		t.Fatalf("no Start: %s", page)
+	}
+	button := page[at : at+strings.Index(page[at:], "</button>")]
+	if !strings.Contains(button, `aria-disabled="true"`) || !strings.Contains(button, `title="It is already running"`) || !strings.Contains(page, `id="detail-start-why" class="sr-only">It is already running`) {
+		t.Fatalf("Start while running: %s", button)
+	}
+	if !strings.Contains(page, `id="container-run-state" data-state="running"`) {
+		t.Fatal("the page does not say the container runs")
+	}
+	w := r.post("/web/containers/"+id+"/stop?view=state", nil)
+	if w.Code != 200 || !strings.Contains(w.Body.String(), `id="container-run-state" data-state="exited"`) || !strings.Contains(w.Body.String(), `hx-swap-oob="outerHTML"`) {
+		t.Fatalf("stop: %d %s", w.Code, w.Body.String())
+	}
+	page = r.do("GET", "/containers/"+id, r.session, nil).Body.String()
+	at = strings.Index(page, "data-detail-start")
+	if button = page[at : at+strings.Index(page[at:], "</button>")]; strings.Contains(button, "aria-disabled") {
+		t.Fatalf("Start while stopped: %s", button)
 	}
 }

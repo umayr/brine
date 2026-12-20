@@ -27,11 +27,12 @@
 {{else}}
     <div id="container-detail-actions" class="cd-actions" role="group" aria-label="Container actions">
       <button type="button" class="ui-button ui-button-primary ui-button-sm"
-        data-detail-action hx-disabled-elt="#container-detail-actions button" hx-sync="#container-detail-actions:drop"
+        data-detail-action data-detail-start hx-disabled-elt="#container-detail-actions button" hx-sync="#container-detail-actions:drop"
         hx-post="/web/containers/{{.Container.ID}}/start?view=state"
         hx-target="#container-state"
-        hx-swap="innerHTML"
-      >{{icon "play"}}<span>Start</span></button>
+        hx-swap="innerHTML"{{if eq .Container.State "running"}}
+        aria-disabled="true" aria-describedby="detail-start-why" title="It is already running"{{end}}
+      >{{icon "play"}}<span>Start</span></button><span id="detail-start-why" class="sr-only">It is already running</span>
       <button type="button" class="ui-button ui-button-outline ui-button-sm"
         data-detail-action hx-disabled-elt="#container-detail-actions button" hx-sync="#container-detail-actions:drop"
         hx-post="/web/containers/{{.Container.ID}}/stop?view=state"{{if .Container.Stack}}
@@ -55,6 +56,7 @@
   <div class="ui-statusline">
     <span id="container-state" role="status">{{template "ui/badge" (dict "Tone" $k.Tone "Label" $k.Label)}}</span>
     <span id="container-status">{{.Container.Status}}</span>
+    <span id="container-run-state" data-state="{{.Container.State}}" hidden></span>
   </div>
   <div id="container-detail-uncertain" class="ui-banner ui-banner-warn" role="alert" hidden>
     <span class="ui-banner-title">Not confirmed</span>
@@ -293,6 +295,26 @@ observer.observe(logContainer, { childList: true });
 connectLogs();
 </script>
 <script>
+// Start is off while the container runs. The state each action returns says
+// whether it runs now, so Start follows it without a reload.
+document.body.addEventListener('htmx:beforeRequest', event => {
+  const elt = event.detail.elt;
+  if (elt.matches('[data-detail-start]') && elt.getAttribute('aria-disabled') === 'true') event.preventDefault();
+});
+document.body.addEventListener('htmx:afterSettle', () => {
+  const start = document.querySelector('[data-detail-start]');
+  const state = document.getElementById('container-run-state');
+  if (!start || !state) return;
+  if (state.dataset.state === 'running') {
+    start.setAttribute('aria-disabled', 'true');
+    start.setAttribute('aria-describedby', 'detail-start-why');
+    start.title = 'It is already running';
+  } else {
+    start.removeAttribute('aria-disabled');
+    start.removeAttribute('aria-describedby');
+    start.removeAttribute('title');
+  }
+});
 document.body.addEventListener('htmx:beforeRequest', event => {
   if (!event.detail.elt.matches('[data-detail-action]')) return;
   const xhr = event.detail.xhr;

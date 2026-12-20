@@ -7,9 +7,9 @@ test('container detail updates state and status from one action response', async
   const begun = new Promise(resolve => { started = resolve; });
   await page.route('**/web/containers/*/start?view=state', async route => {
     requests++; started(); await held;
-    await route.fulfill({ status: 200, contentType: 'text/html', body: '<span class="ui-status">running</span><div id="container-status" hx-swap-oob="innerHTML">Up just now</div>' });
+    await route.fulfill({ status: 200, contentType: 'text/html', body: '<span class="ui-status">running</span><div id="container-status" hx-swap-oob="innerHTML">Up just now</div><span id="container-run-state" data-state="running" hidden hx-swap-oob="outerHTML"></span>' });
   });
-  await page.goto(new URL('/containers/grafana', base).href);
+  await page.goto(new URL('/containers/jellyfin', base).href);
   const actions = page.locator('#container-detail-actions');
   await actions.getByRole('button', { name: 'Start', exact: true }).click(); await begun;
   await expect(actions.getByRole('button', { name: 'Stop' })).toBeDisabled();
@@ -20,6 +20,29 @@ test('container detail updates state and status from one action response', async
   await expect(page.locator('#container-status')).toHaveText('Up just now');
   await expect(page.locator('#container-state tr')).toHaveCount(0);
   await expect(actions.getByRole('button', { name: 'Stop' })).toBeEnabled();
+  // It runs now, so Start is off, with the reason.
+  await expect(actions.getByRole('button', { name: 'Start', exact: true })).toHaveAttribute('aria-disabled', 'true');
+  await expect(actions.getByRole('button', { name: 'Start', exact: true })).toHaveAccessibleDescription('It is already running');
+});
+
+test('container detail keeps Start off while the container runs, and on once it stops', async ({ page }) => {
+  let starts = 0;
+  await page.route('**/web/containers/*/start?view=state', route => { starts++; return route.fulfill({ status: 500 }); });
+  await page.route('**/web/containers/*/stop?view=state', route => route.fulfill({ status: 200, contentType: 'text/html', body: '<span class="ui-status">exited</span><div id="container-status" hx-swap-oob="innerHTML">Exited just now</div><span id="container-run-state" data-state="exited" hidden hx-swap-oob="outerHTML"></span>' }));
+  await page.goto(new URL('/containers/grafana', base).href);
+  const actions = page.locator('#container-detail-actions');
+  const start = actions.getByRole('button', { name: 'Start', exact: true });
+  await expect(start).toHaveAttribute('aria-disabled', 'true');
+  await expect(start).toHaveAccessibleDescription('It is already running');
+  // Playwright will not click a disabled button, so the click and the key are
+  // sent as a person's would be.
+  await start.evaluate(el => el.click());
+  await start.evaluate(el => el.focus()); await page.keyboard.press('Enter');
+  await page.waitForTimeout(300);
+  expect(starts).toBe(0);
+  await actions.getByRole('button', { name: 'Stop' }).click();
+  await expect(page.locator('#container-status')).toHaveText('Exited just now');
+  await expect(start).not.toHaveAttribute('aria-disabled', 'true');
 });
 
 for (const failure of ['network', 'http']) {
