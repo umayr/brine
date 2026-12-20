@@ -6,7 +6,6 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
-	"os"
 	"strings"
 	"testing"
 
@@ -18,7 +17,7 @@ import (
 // tests own those contracts; this test cannot deploy or restore runtime data.
 func TestSourceRevisionAndRestoreEventsFollowAtomicPublication(t *testing.T) {
 	ctx := context.Background()
-	s, st, _, logPath := dispatcherServer(t)
+	s, st, _, local := dispatcherServer(t)
 	if e := s.configureWebhookMetadata(ctx, s.webhooks); e != nil {
 		t.Fatal(e)
 	}
@@ -68,7 +67,7 @@ func TestSourceRevisionAndRestoreEventsFollowAtomicPublication(t *testing.T) {
 	if counts["source.revision_created"] != 2 || counts["source.restored"] != 1 || counts["stack.updated"] != 2 {
 		t.Fatal("lost or duplicated source publication events", counts)
 	}
-	if _, e = os.Stat(logPath); !os.IsNotExist(e) {
-		t.Fatal("source Restore invoked Dill")
+	if local.sent() != 0 {
+		t.Fatal("source Restore planned or applied anything")
 	}
 }

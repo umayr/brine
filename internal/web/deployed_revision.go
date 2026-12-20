@@ -11,17 +11,16 @@ import (
 
 	"github.com/umayr/brine/internal/agentapi"
 	"github.com/umayr/brine/internal/hostdeploy"
-	"github.com/umayr/brine/internal/localattempts"
 	"github.com/umayr/brine/internal/store"
 )
 
 // deployedRevision is what the stack header and History tab say about the
-// source revision a stack was last deployed from. It is derived from Brine's
-// own local attempt ledger and deploy records, never from live containers or a
-// receipt.
+// source revision a stack was last deployed from. It is derived from the deploy
+// records of the stack's host, Brine's own agent included, never from live
+// containers or a receipt.
 type deployedRevision struct {
 	// State is deployed, progress, unknown, never, removed or unavailable. Show
-	// is false when nothing can be said (no ledger, no source history, Git or remote).
+	// is false when nothing can be said (no source history, Git or remote).
 	State  string
 	Show   bool
 	Number int // deployed rN; 0 unless a revision is known
@@ -66,41 +65,28 @@ func (h *Handler) deployedRevision(ctx context.Context, st *store.Stack) deploye
 	if h.sourceHistory == nil || st == nil || st.Git != nil || h.remoteEnabled {
 		return deployedRevision{}
 	}
-	// The runner's ledger knows this machine; the deploy records know the host
-	// that deploys the stack now, Brine's own agent included. Both are read and
-	// one rule decides, so an unknown in either stays unknown.
-	ledger := st.Host == "" && h.localAttempts != nil
+	// The deploy records of the host that deploys the stack now, Brine's own
+	// agent included, decide it.
 	host, hosted := h.deployHost(st)
-	if !ledger && !hosted {
+	if !hosted {
 		return deployedRevision{}
 	}
-	var records []localattempts.Record
-	if ledger {
-		rows, err := h.localAttempts.List(st.Name, st.CreatedAt)
-		if err != nil {
-			return deployedRevision{State: "unavailable", Show: true, Label: "deployed revision unavailable",
-				Note: "Local attempt history could not be read. No deployed revision can be stated."}
-		}
-		records = rows
+	recs, err := h.hostDeploy.Store.List(st.Name)
+	if err != nil {
+		return deployedRevision{State: "unavailable", Show: true, Label: "deployed revision unavailable",
+			Note: "Deploy records could not be read. No deployed revision can be stated."}
 	}
-	if hosted {
-		recs, err := h.hostDeploy.Store.List(st.Name)
-		if err != nil {
-			return deployedRevision{State: "unavailable", Show: true, Label: "deployed revision unavailable",
-				Note: "Deploy records could not be read. No deployed revision can be stated."}
+	// Records outlive a deleted stack; one made before this stack was is
+	// another stack's.
+	mine := recs[:0:0]
+	for _, rec := range recs {
+		if !rec.CreatedAt.Before(st.CreatedAt) {
+			mine = append(mine, rec)
 		}
-		// Records outlive a deleted stack; one made before this stack was is
-		// another stack's, as the ledger's registration check says for it.
-		mine := recs[:0:0]
-		for _, rec := range recs {
-			if !rec.CreatedAt.Before(st.CreatedAt) {
-				mine = append(mine, rec)
-			}
-		}
-		records = append(records, hostAttempts(mine, host)...)
-		slices.SortStableFunc(records, func(a, b localattempts.Record) int { return b.StartedAt.Compare(a.StartedAt) })
 	}
-	d := localattempts.DeriveDeployed(records, time.Now().UTC(), h.pendingAfter())
+	attempts := hostAttempts(mine, host)
+	slices.SortStableFunc(attempts, func(a, b deployAttempt) int { return b.StartedAt.Compare(a.StartedAt) })
+	d := deriveDeployed(attempts, time.Now().UTC(), h.pendingAfter())
 	// Current source: the retained head, and whether files changed since it.
 	head, edited, currentKnown := 0, false, false
 	var lineage []string
@@ -115,7 +101,7 @@ func (h *Handler) deployedRevision(ctx context.Context, st *store.Stack) deploye
 	}
 	out := deployedRevision{Show: true, At: d.At}
 	switch d.State {
-	case localattempts.DeployedRevision:
+	case deployedAt:
 		n := slices.Index(lineage, d.Revision) + 1
 		if n == 0 {
 			out.State, out.Label, out.At = "unknown", "deployed revision unknown", time.Time{}
@@ -130,9 +116,9 @@ func (h *Handler) deployedRevision(ctx context.Context, st *store.Stack) deploye
 		case currentKnown && edited:
 			out.Ahead = "unretained edits not deployed"
 		}
-	case localattempts.DeployedUnknown:
+	case deployedUnknown:
 		out.State, out.Label, out.Note, out.At = "unknown", "deployed revision unknown", d.Reason, time.Time{}
-	case localattempts.DeployedRemoved:
+	case deployedRemoved:
 		out.State, out.Label = "removed", "not deployed (removed)"
 	default:
 		out.State, out.Label = "never", "never deployed"
@@ -154,13 +140,12 @@ func (h *Handler) deployedRevision(ctx context.Context, st *store.Stack) deploye
 	return out
 }
 
-// hostAttempts puts the deploy records for host in the ledger's terms, so that
-// one rule decides the deployed revision from both. Only up, down, teardown
-// and their outcomes count. A request Dill declined or fenced changed nothing. A revision
+// hostAttempts puts the deploy records for host in the terms deriveDeployed
+// decides by. Only up, down, teardown and their outcomes count. A request Dill declined or fenced changed nothing. A revision
 // is kept only from a workspace record, where it is the retained revision the
 // files were read from; any other success leaves the revision unknown.
-func hostAttempts(recs []*hostdeploy.Record, host string) []localattempts.Record {
-	var out []localattempts.Record
+func hostAttempts(recs []*hostdeploy.Record, host string) []deployAttempt {
+	var out []deployAttempt
 	for _, rec := range recs {
 		action := ""
 		switch rec.ActionName() {
@@ -169,31 +154,30 @@ func hostAttempts(recs []*hostdeploy.Record, host string) []localattempts.Record
 		case hostdeploy.ActionDown:
 			action = "down"
 		case hostdeploy.ActionTeardown:
-			action = "teardown" // a removal, as in the ledger
+			action = "teardown" // a removal
 		}
 		if action == "" || rec.Host != host || rec.State == hostdeploy.StateReviewed || rec.Fenced || rec.Outcome == hostdeploy.OutcomeDeclined {
 			continue
 		}
-		a := localattempts.Record{ID: rec.RequestID, Input: localattempts.Input{Stack: rec.Stack, Actor: rec.Actor, Action: action}, StartedAt: rec.CreatedAt}
+		a := deployAttempt{Action: action, StartedAt: rec.CreatedAt}
 		if rec.SentAt != nil {
 			a.StartedAt = *rec.SentAt
 		}
 		if rec.Source == "workspace" {
-			a.Input.SourceRevision = rec.Revision
+			a.Revision = rec.Revision
 		}
 		switch rec.Outcome {
 		case "", hostdeploy.OutcomeRunning:
-			a.State = localattempts.Pending
+			a.State = attemptPending
 		case hostdeploy.OutcomeSucceeded:
-			a.State, a.FinishedAt = localattempts.ReturnedOK, rec.UpdatedAt
+			a.State, a.FinishedAt = attemptOK, rec.UpdatedAt
 		case hostdeploy.OutcomeFailed, hostdeploy.OutcomeCancelled:
-			a.State, a.FinishedAt = localattempts.ReturnedError, rec.UpdatedAt
-			a.Operation = &localattempts.Operation{ID: rec.RequestID, Outcome: rec.Outcome, Effects: resultEffects(rec.Result)}
-			if a.Operation.Effects == "unknown" {
-				a.State = localattempts.Unknown
+			a.State, a.FinishedAt, a.Effects = attemptError, rec.UpdatedAt, resultEffects(rec.Result)
+			if a.Effects == "unknown" {
+				a.State = attemptUnknown
 			}
 		default: // unknown, acknowledged or not, and any word Dill adds later
-			a.State, a.FinishedAt = localattempts.Unknown, rec.UpdatedAt
+			a.State, a.FinishedAt = attemptUnknown, rec.UpdatedAt
 		}
 		out = append(out, a)
 	}

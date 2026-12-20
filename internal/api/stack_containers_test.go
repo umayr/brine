@@ -43,7 +43,7 @@ func TestStackContainerInventoryDistinguishesEmptyFromUnavailable(t *testing.T) 
 		t.Run(tc.name, func(t *testing.T) {
 			router := chi.NewRouter()
 			ag := agent.NewLocalAgent(stackInventoryEngine{containers: tc.containers, err: tc.err}, nil)
-			Mount(router, ag, nil, nil, nil, "docker", httpx.Timeouts{}, 0)
+			Mount(router, ag, nil, nil, nil, httpx.Timeouts{}, 0)
 			w := httptest.NewRecorder()
 			router.ServeHTTP(w, httptest.NewRequest(http.MethodGet, "/api/stacks/demo/containers", nil))
 			if w.Code != tc.status {

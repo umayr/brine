@@ -2,7 +2,6 @@ package api
 
 import (
 	"context"
-	"io"
 	"net/http"
 	"net/http/httptest"
 	"sync/atomic"
@@ -24,19 +23,19 @@ func TestClientDisconnectDoesNotCancelOrRepeatOperation(t *testing.T) {
 	if _, err := st.Create("demo", "config {}"); err != nil {
 		t.Fatal(err)
 	}
-	h := stackHandler{store: st, agent: agent.NewLocalAgent(nil, dill.New("not-executed")), deployTimeout: time.Minute}
 	var runs atomic.Int32
 	started, release, finished := make(chan struct{}), make(chan struct{}), make(chan error, 1)
+	fake := &fakeHostStacks{run: HostRun{Outcome: "success", RequestID: "abc"}}
+	fake.onRun = func(r *http.Request) {
+		runs.Add(1)
+		close(started)
+		<-release
+		finished <- r.Context().Err()
+	}
+	h := stackHandler{store: st, agent: agent.NewLocalAgent(nil, dill.New()), deployTimeout: time.Minute, hosts: fake, localDeploys: true}
 	router := chi.NewRouter()
 	router.Post("/stacks/{name}/up", func(w http.ResponseWriter, r *http.Request) {
-		h.lifecycle(w, r, "up", false, func(ctx context.Context, _ string, _ io.Writer) error {
-			runs.Add(1)
-			close(started)
-			<-release
-			err := ctx.Err()
-			finished <- err
-			return err
-		})
+		h.lifecycle(w, r, "up")
 	})
 	srv := httptest.NewServer(router)
 	defer srv.Close()

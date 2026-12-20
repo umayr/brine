@@ -1,0 +1,51 @@
+package web
+
+import (
+	"time"
+
+	"github.com/umayr/brine/internal/hostdeploy"
+)
+
+// lastAttempt is the newest deploy record of a stack that did not end cleanly,
+// as the stack's status line shows it.
+type lastAttempt struct {
+	Action string
+	// Tone (err|unknown) and Label are the short form of the outcome.
+	Tone, Label string
+	started     time.Time
+}
+
+// lastHostAttempt is the newest deploy record of host for the stack that did not
+// end cleanly, or nil when there is none or the records cannot be read. A
+// request still waiting for Dill's answer counts: its outcome is not known yet.
+func (h *Handler) lastHostAttempt(stack, host string) *lastAttempt {
+	recs, err := h.hostDeploy.Store.List(stack)
+	if err != nil {
+		return nil
+	}
+	var newest *lastAttempt
+	for _, rec := range recs {
+		if rec.Host != host || rec.State == hostdeploy.StateReviewed || rec.Outcome == hostdeploy.OutcomeSucceeded {
+			continue
+		}
+		started := rec.CreatedAt
+		if rec.SentAt != nil {
+			started = *rec.SentAt
+		}
+		row := &lastAttempt{Action: rec.ActionName(), started: started}
+		switch {
+		case rec.Fenced:
+			row.Tone, row.Label = "err", "fenced"
+		case rec.Outcome == "" || rec.Outcome == hostdeploy.OutcomeRunning:
+			row.Tone, row.Label = "unknown", "no outcome yet"
+		case rec.Outcome == hostdeploy.OutcomeUnknown:
+			row.Tone, row.Label = "unknown", "outcome unknown"
+		default: // failed, declined, cancelled: Dill's word
+			row.Tone, row.Label = "err", rec.Outcome
+		}
+		if newest == nil || row.started.After(newest.started) {
+			newest = row
+		}
+	}
+	return newest
+}

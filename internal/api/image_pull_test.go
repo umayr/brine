@@ -49,7 +49,7 @@ func TestImagePullStreamTerminalEvent(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			router := chi.NewRouter()
-			Mount(router, agent.NewLocalAgent(tc.engine, nil), nil, nil, nil, "docker", httpx.Timeouts{}, 0)
+			Mount(router, agent.NewLocalAgent(tc.engine, nil), nil, nil, nil, httpx.Timeouts{}, 0)
 			w := httptest.NewRecorder()
 			router.ServeHTTP(w, httptest.NewRequest(http.MethodPost, "/api/images/pull", strings.NewReader(`{"ref":"synthetic.invalid/example:fixture"}`)))
 			if w.Code != tc.status || w.Header().Get("Content-Type") != tc.contentType {

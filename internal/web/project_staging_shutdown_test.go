@@ -43,7 +43,7 @@ func TestStagingShutdownLinearization(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			runner := dill.New("unused")
+			runner := dill.New()
 			runner.Variables = vars
 			ag := agent.NewLocalAgent(nil, runner)
 			sockdir, err := os.MkdirTemp("", "brsd-")

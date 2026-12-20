@@ -1,8 +1,8 @@
 # Local process quarantine
 
-Before starting a local Dill command, Brine persists an intent for its stack. An unconfirmed termination or uncertain intent completion leaves conflicting local work blocked across Brine restarts. Unknown means effects may have occurred; never replay to discover the outcome.
+Releases before Brine's own agent ran local stacks through the `dill` program. Before starting each command they saved an intent for its stack, and a command whose end was never confirmed left that intent behind. Unknown means its effects may have happened; never replay to find out.
 
-Linux and macOS supervise the owned process group, retaining the unreaped leader while signalling it. Capacity is eight active or retained supervisors; exhaustion rejects before process launch. If group signalling is refused, leader exit alone does not release the slot: the supervisor retains the unreaped leader and retries group cleanup before reaping. Reclaiming a slot never clears the durable unknown intent. This is not containment of descendants that escape their process group. Owned pipe copies are joined before returning output ownership; callers must provide finite stdin and bounded writers.
+Brine no longer starts `dill` processes and writes no new intents. It still reads the ones an old `dill` process left before the upgrade. **For one more release**, a stack named by such an intent is refused on every local path: the stack page's Plan and Apply, the API, webhooks, schedules, Git auto-deploy, the startup secret rewrite and source saves. Stop and down are refused too. An error reading the intents refuses the same way; it is never taken for no intent. The page says "a process quarantine record that the dill program left before the upgrade names this stack", and the log names which path was refused.
 
 ## Operator recovery
 
@@ -24,4 +24,4 @@ brine --data-dir /absolute/original/data --process-quarantine=recover \
 
 Both confirmations are mandatory. The command checks boot-session change and exact-token identity; stale tokens cannot clear successor intents. Clearance is not a successful deployment result and does not run or replay any operation. These local operator commands use filesystem ownership/permissions, never start the HTTP server or engine, and never initialize missing quarantine state.
 
-Do not copy, relocate, roll back or replace the data root to recover. Boot evidence assumes the original execution host; the same-host flag is an operator confirmation, not machine attestation. Missing, malformed or insecure state requires investigation, not deletion/reinitialization. Destruction of the entire trusted root and all initialization anchors is outside the loss-detection guarantee. Remote manual deployment recovery is separate and remains journal-bound.
+Do not copy, relocate, roll back or replace the data root to recover. Boot evidence assumes the original execution host; the same-host flag is an operator confirmation, not machine attestation. Missing, malformed or insecure state requires investigation, not deletion/reinitialization. Destruction of the entire trusted root and all initialization anchors is outside the loss-detection guarantee.

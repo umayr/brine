@@ -20,7 +20,7 @@ func TestAllRegisteredRoutesAreGuarded(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	s := New(config.Default(), agent.NewLocalAgent(nil, dill.New("dill")), nil, nil, nil, a)
+	s := New(config.Default(), agent.NewLocalAgent(nil, dill.New()), nil, nil, nil, a)
 	login := httptest.NewRequest("POST", "/login", strings.NewReader("user=admin&password=synthetic-password"))
 	login.Header.Set("Content-Type", "application/x-www-form-urlencoded")
 	response := httptest.NewRecorder()
@@ -75,7 +75,7 @@ func TestCookieMutationsRequireCSRF(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	s := New(config.Default(), agent.NewLocalAgent(nil, dill.New("dill")), nil, nil, nil, a)
+	s := New(config.Default(), agent.NewLocalAgent(nil, dill.New()), nil, nil, nil, a)
 	login := httptest.NewRequest("POST", "/login", strings.NewReader("user=admin&password=synthetic-password"))
 	login.Header.Set("Content-Type", "application/x-www-form-urlencoded")
 	response := httptest.NewRecorder()
@@ -100,7 +100,7 @@ func TestProtectedRoutesRejectUnauthenticated(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	s := New(config.Default(), agent.NewLocalAgent(nil, dill.New("dill")), nil, nil, nil, a)
+	s := New(config.Default(), agent.NewLocalAgent(nil, dill.New()), nil, nil, nil, a)
 	for _, tc := range []struct{ method, path string }{
 		{"POST", "/api/stacks"}, {"DELETE", "/api/stacks/example"}, {"POST", "/web/stacks/example/up"},
 		{"GET", "/api/containers/example/logs"}, {"GET", "/web/containers/example/logs"}, {"POST", "/api/images/pull"},
@@ -123,7 +123,7 @@ func TestGitCreationRoutesRequireAuthAndCSRF(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	s := New(config.Default(), agent.NewLocalAgent(nil, dill.New("dill")), nil, nil, nil, a)
+	s := New(config.Default(), agent.NewLocalAgent(nil, dill.New()), nil, nil, nil, a)
 	login := httptest.NewRequest("POST", "/login", strings.NewReader("user=admin&password=synthetic-password"))
 	login.Header.Set("Content-Type", "application/x-www-form-urlencoded")
 	lw := httptest.NewRecorder()

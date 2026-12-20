@@ -2,91 +2,57 @@ const { test, expect } = require('@playwright/test');
 
 const base = process.env.BRINE_FIXTURE_BASE_URL;
 const stack = 'observability';
+const request = 'b'.repeat(32);
 
-async function activate(page, action) {
-  const labels = { up: 'Deploy', down: 'Down', stop: 'Stop', start: 'Start', restart: 'Restart', teardown: 'Teardown' };
-  if (action === 'teardown') page.once('dialog', async dialog => {
-    const message = dialog.message();
-    await dialog.accept(stack);
-    expect(message).toContain('retains existing networks and named volumes');
-    expect(message).not.toContain('removes containers, images, volumes, and networks');
-  });
-  const button = page.getByRole('button', { name: labels[action], exact: true });
-  await button.focus();
-  await page.keyboard.press('Enter');
-  if (action === 'down') {
-    const dialog = page.getByRole('dialog', { name: 'Run down' });
-    await expect(dialog).toContainText('Dill leaves existing stack networks in place');
-    await dialog.getByRole('button', { name: 'Confirm' }).click();
-  }
-  return button;
-}
+const review = action => `<section class="stack-plan ui-panel stack-host-review" data-host-review data-stack="${stack}" data-request="${request}">
+  <form class="stack-host-apply" data-host-apply onsubmit="return hostApply(event, this)"><input type="hidden" name="request" value="${request}">
+  ${action === 'teardown' ? '<input type="text" name="confirm" aria-label="Confirm">' : ''}
+  <button type="submit" data-host-apply-button>Apply</button></form>
+  <p data-host-refusal role="status" hidden></p><pre data-host-log hidden></pre><div data-host-final></div></section>`;
 
-for (const action of ['up', 'down', 'stop', 'start', 'restart', 'teardown']) {
-  test(`an unterminated ${action} stream leaves the local outcome unknown`, async ({ page }) => {
-    let posts = 0;
-    await page.route(`**/api/stacks/${stack}/${action}`, route => {
-      expect(route.request().method()).toBe('POST');
-      if (action === 'teardown') expect(route.request().postDataJSON()).toEqual({ confirm: stack });
-      posts++;
-      return route.fulfill({ contentType: 'text/plain', body: 'Synthetic progress without a terminal result\n' });
+// A lifecycle action of a stack on this machine is planned and reviewed first;
+// nothing is sent to the engine by the button itself, and the stack page never
+// calls a lifecycle endpoint of its own.
+for (const action of ['start', 'stop', 'restart', 'down', 'teardown']) {
+  test(`${action} opens a review and sends nothing until it is applied`, async ({ page }) => {
+    const planned = [], lifecycle = [];
+    await page.route(`**/api/stacks/${stack}/**`, route => { lifecycle.push(route.request().url()); return route.abort(); });
+    await page.route(`**/web/stacks/${stack}/host/plan`, route => {
+      planned.push(route.request().postData());
+      return route.fulfill({ contentType: 'text/html', body: review(action) });
     });
     await page.goto(new URL(`/stacks/${stack}`, base).href);
-    const button = await activate(page, action);
-    const status = page.locator('#action-status');
-    await expect(status).toHaveAttribute('role', 'status');
-    await expect(status).toHaveText('unknown');
-    await expect(page.locator('#action-log')).toContainText('Inspect resources before retrying.');
-    if (action === 'down' || action === 'teardown') {
-      await expect(page.locator('#cleanup-recovery')).toContainText('Cleanup may be partial');
-      await expect(page.locator('#cleanup-recovery')).toBeVisible();
-      await page.getByRole('button', { name: 'Inspect stack containers' }).click();
-      await expect(page.getByRole('tab', { name: 'Containers' })).toHaveAttribute('aria-selected', 'true');
-      await expect(page.locator('#action-log')).toContainText('Synthetic progress');
-    } else {
-      await expect(page.locator('#cleanup-recovery')).toBeHidden();
-    }
+    const button = page.locator(`#host-${action}-button`);
+    await button.focus();
+    await page.keyboard.press('Enter');
+    await expect(page.locator('#plan-result [data-host-review]')).toBeVisible();
+    await expect(page.getByRole('tab', { name: 'Plan', exact: true })).toHaveAttribute('aria-selected', 'true');
+    expect(planned).toHaveLength(1);
+    expect(new URLSearchParams(planned[0]).get('action')).toBe(action);
+    if (action === 'teardown') await expect(page.locator('#plan-result input[name=confirm]')).toBeVisible();
     await expect(button).toBeEnabled();
-    expect(posts).toBe(1);
+    expect(lifecycle).toEqual([]);
   });
 }
 
-for (const outcome of ['network error', 'read error', 'observed error marker', 'error marker then read error']) {
-  test(`local Down distinguishes ${outcome} from confirmed completion`, async ({ page }) => {
-    let posts = 0;
-    const marker = '[brine:error] down failed: synthetic command error\n';
-    const observed = outcome.includes('error marker');
-    const endpoint = `/api/stacks/${stack}/down`;
-    await page.route(`**${endpoint}`, route => {
-      posts++;
-      if (outcome === 'network error') return route.abort();
-      return route.fulfill({ contentType: 'text/plain', body: observed ? marker : 'synthetic progress\n' });
+for (const outcome of ['an unterminated stream', 'network loss']) {
+  test(`${outcome} while a down is applied leaves the outcome unknown and is not sent again`, async ({ page }) => {
+    let applies = 0;
+    await page.route(`**/web/stacks/${stack}/host/plan`, route => route.fulfill({ contentType: 'text/html', body: review('down') }));
+    await page.route(`**/web/stacks/${stack}/host/apply`, route => {
+      applies++;
+      if (outcome === 'network loss') return route.abort();
+      return route.fulfill({ headers: { 'Content-Type': 'text/plain', 'X-Brine-Host-Apply': 'sent' }, body: 'Synthetic progress without a terminal result\n' });
     });
-    if (outcome.includes('read error')) {
-      await page.addInitScript(({ endpoint, marker, observed }) => {
-        const realFetch = window.fetch;
-        window.fetch = async (url, init) => {
-          const response = await realFetch(url, init);
-          if (url !== endpoint) return response;
-          const reader = response.body.getReader();
-          let first = true;
-          return { ok: response.ok, body: { getReader: () => ({
-            async read() {
-              if (!first) throw new TypeError('Synthetic body interruption');
-              first = false;
-              await reader.cancel();
-              return { done: false, value: new TextEncoder().encode(observed ? marker : 'Synthetic progress\n') };
-            },
-          }) } };
-        };
-      }, { endpoint, marker, observed });
-    }
+    await page.route(`**/web/stacks/${stack}/host/status**`, route => route.fulfill({
+      contentType: 'text/html', body: '<section data-host-record><span class="ui-badge">Unknown</span></section>',
+    }));
     await page.goto(new URL(`/stacks/${stack}`, base).href);
-    const button = await activate(page, 'down');
-    await expect(page.locator('#action-status')).toHaveText(observed ? 'failed' : 'unknown');
-    await expect(page.locator('#cleanup-recovery')).toBeVisible();
-    if (!observed) await expect(page.locator('#action-log')).toContainText('Inspect resources before retrying.');
-    await expect(button).toBeEnabled();
-    expect(posts).toBe(1);
+    await page.locator('#host-down-button').click();
+    await page.locator('[data-host-apply-button]').click();
+    await expect(page.locator('[data-host-final] [data-host-record]')).toHaveText('Unknown');
+    await expect(page.locator('[data-host-final]')).not.toContainText(/Succeeded|complete/i);
+    await expect(page.locator('[data-host-apply]')).toBeHidden();
+    expect(applies).toBe(1);
   });
 }

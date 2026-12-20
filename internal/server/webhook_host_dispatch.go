@@ -110,6 +110,10 @@ func (d *webhookDispatcher) localAdmits(ctx context.Context, st *store.Stack, ac
 	if action == "stop" {
 		return nil
 	}
+	// The engine check of a run, so a trigger it refuses is not saved.
+	if d.s.web.HostEngineBlocked(st) {
+		return webhooks.ErrUnsupported
+	}
 	if err := d.s.localGate(ctx, st.Name); err != nil {
 		// Offering the choices of the trigger form is not a request.
 		if ctx.Value(webhookDiscoveryKey{}) == nil {
@@ -370,8 +374,8 @@ func hostRefusalReason(w *web.Handler, err error) string {
 		return "take_over_needs_review"
 	case errors.Is(err, hostdeploy.ErrBroker), errors.Is(err, hostdeploy.ErrTakeOverLabel):
 		return "broker_stack"
-	case errors.Is(err, hostdeploy.ErrLegacySecret):
-		// The dill program's gate refused these as admission.
+	case errors.Is(err, hostdeploy.ErrLegacySecret), errors.Is(err, hostdeploy.ErrQuarantined), errors.Is(err, hostdeploy.ErrNoQuarantine):
+		// The dill program's gate and its quarantine refused these as admission.
 		return "admission_denied"
 	case errors.As(err, &refused):
 		return "plan_refused"

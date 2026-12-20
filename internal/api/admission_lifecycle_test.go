@@ -6,14 +6,14 @@ import (
 	"github.com/umayr/brine/internal/agent"
 	"github.com/umayr/brine/internal/dill"
 	"github.com/umayr/brine/internal/store"
-	"io"
+	"net/http"
 	"net/http/httptest"
 	"testing"
 	"time"
 )
 
 func TestAdmissionHonorsEarlierRequestDeadline(t *testing.T) {
-	runner := dill.New("unused")
+	runner := dill.New()
 	h := stackHandler{agent: agent.NewLocalAgent(nil, runner)}
 	unlock := runner.LockStack("demo")
 	defer unlock()
@@ -45,24 +45,25 @@ func TestAdmittedLifecycleSurvivesRequestCancellation(t *testing.T) {
 	if _, err := st.Create("demo", "old"); err != nil {
 		t.Fatal(err)
 	}
-	h := stackHandler{store: st, agent: agent.NewLocalAgent(nil, dill.New("unused")), deployTimeout: time.Second}
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
+	called := false
+	fake := &fakeHostStacks{run: HostRun{Outcome: "success", RequestID: "abc"}}
+	fake.onRun = func(r *http.Request) {
+		called = true
+		cancel()
+		if r.Context().Err() != nil {
+			t.Error("admitted execution inherited browser cancellation")
+		}
+		if _, ok := r.Context().Deadline(); !ok {
+			t.Error("execution lost deadline")
+		}
+	}
+	h := stackHandler{store: st, agent: agent.NewLocalAgent(nil, dill.New()), deployTimeout: time.Second, hosts: fake, localDeploys: true}
 	route := chi.NewRouteContext()
 	route.URLParams.Add("name", "demo")
 	r := httptest.NewRequest("POST", "/", nil).WithContext(context.WithValue(ctx, chi.RouteCtxKey, route))
-	called := false
-	h.lifecycle(&deadlineRecorder{httptest.NewRecorder()}, r, "up", false, func(exec context.Context, _ string, _ io.Writer) error {
-		called = true
-		cancel()
-		if exec.Err() != nil {
-			t.Fatal("admitted execution inherited browser cancellation")
-		}
-		if _, ok := exec.Deadline(); !ok {
-			t.Fatal("execution lost deadline")
-		}
-		return nil
-	})
+	h.lifecycle(&deadlineRecorder{httptest.NewRecorder()}, r, "up")
 	if !called {
 		t.Fatal("operation was not admitted")
 	}

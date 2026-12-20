@@ -59,7 +59,7 @@ func TestSourceSaveObserversKeepSavedEditsAndReportMissedCheckpoint(t *testing.T
 	} {
 		called, released := false, false
 		r := chi.NewRouter()
-		MountObservingSourceSaves(r, nil, st, nil, nil, "docker", httpx.Timeouts{}, 0, func(*http.Request) (func(string) store.SourceCheckpointStatus, func()) {
+		MountObservingSourceSaves(r, nil, st, nil, nil, httpx.Timeouts{}, 0, func(*http.Request) (func(string) store.SourceCheckpointStatus, func()) {
 			return func(name string) store.SourceCheckpointStatus {
 				if name != "demo" || released || called || tc.check == nil {
 					t.Fatal("unexpected checkpoint invocation")

@@ -1,7 +1,6 @@
 package api
 
 import (
-	"bytes"
 	"context"
 	"github.com/go-chi/chi/v5"
 	"github.com/umayr/brine/internal/agent"
@@ -23,25 +22,17 @@ func TestLifecycleNonreadingTCPClient(t *testing.T) {
 	if _, err = st.Create("demo", "old"); err != nil {
 		t.Fatal(err)
 	}
-	runner := dill.New("unused")
+	runner := dill.New()
 	h := stackHandler{store: st, agent: agent.NewLocalAgent(nil, runner), deployTimeout: 5 * time.Second}
+	fake := &fakeHostStacks{run: HostRun{Outcome: "success", RequestID: "abc"}}
 	effect := make(chan struct{})
+	fake.onRun = func(*http.Request) { close(effect) }
+	h.hosts, h.localDeploys = fake, true
 	joined := make(chan struct{})
 	router := chi.NewRouter()
 	router.Post("/api/stacks/{name}/stop", func(w http.ResponseWriter, r *http.Request) {
 		defer close(joined)
-		h.lifecycle(w, r, "stop", false, func(ctx context.Context, _ string, out io.Writer) error {
-			chunk := bytes.Repeat([]byte("x"), 4096)
-			for i := 0; i < 256; i++ {
-				if ctx.Err() != nil {
-					return ctx.Err()
-				}
-				out.Write(chunk)
-				time.Sleep(time.Millisecond)
-			}
-			close(effect)
-			return nil
-		})
+		h.lifecycle(w, r, "stop")
 	})
 	server := httptest.NewUnstartedServer(router)
 	server.Config.ConnState = func(c net.Conn, s http.ConnState) {

@@ -2,13 +2,16 @@ package main
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
+	"os"
+	"path/filepath"
 	"strings"
 	"time"
 
 	"github.com/umayr/brine/internal/engine"
-	"github.com/umayr/brine/internal/localattempts"
+	"github.com/umayr/brine/internal/hostdeploy"
 	"github.com/umayr/brine/internal/snapshothistory"
 	"github.com/umayr/brine/internal/store"
 )
@@ -20,81 +23,112 @@ var deployedStacks = []string{"mailer", "archive", "billing", "search", "rollout
 type fixtureDeployed struct {
 	revisions int
 	edited    bool // the workspace differs from the newest retained revision
-	records   func(now time.Time) []localattempts.Record
 }
 
 func revisionID(n int) string { return strings.Repeat(fmt.Sprintf("%x", n), 64) }
 
-func fixtureAttempt(action string, state localattempts.State, rev string, ago time.Duration, now time.Time) localattempts.Record {
-	started := now.Add(-ago)
-	r := localattempts.Record{ID: fmt.Sprintf("%032x", started.UnixNano()), Input: localattempts.Input{Stack: "x", Actor: "operator", Source: "workspace", Action: action, SourceRevision: rev}, State: state, StartedAt: started}
-	if state != localattempts.Pending {
-		r.FinishedAt = started.Add(3 * time.Second)
-	}
-	return r
+// deployRow is one deploy record of Brine's own agent for a synthetic stack.
+type deployRow struct {
+	stack, action, outcome, result string
+	rev                            int // the retained revision it deployed; 0 keeps none
+	ago                            time.Duration
 }
 
-// withOperation attaches the dill.operation/1 evidence Dill reported for a synthetic
-// attempt. The oldest record of a few stacks carries it, so the deployed-revision
-// states above are unchanged.
-func withOperation(r localattempts.Record, outcome, effects string) localattempts.Record {
-	r.Operation = &localattempts.Operation{ID: "op_" + r.ID, Outcome: outcome, Effects: effects}
-	return r
+const (
+	// A failed request whose resources were all left alone changed nothing.
+	resultUntouched = `{"outcome":"failed","resources":[{"state":"not_attempted"}]}`
+	// A failed resource may have changed the engine, so the effects are partial.
+	resultPartial = `{"outcome":"failed","resources":[{"verb":"recreate","state":"failed"}]}`
+)
+
+// deployedRows is the history the deployed-revision markers are read from. The
+// records are real ones in the agent's store; Brine derives each marker from them.
+var deployedRows = []deployRow{
+	// deployed r3 and nothing newer
+	{"observability", "up", "succeeded", "", 3, 3 * time.Hour},
+	{"observability", "restart", "succeeded", "", 0, 100 * time.Hour},
+	// deployed r2, source is at r4
+	{"homepage", "up", "succeeded", "", 2, 26 * time.Hour},
+	// the newest deploy has an unknown outcome, so nothing is claimed
+	{"mailer", "up", "unknown", "", 2, 40 * time.Minute},
+	{"mailer", "up", "succeeded", "", 1, 30 * time.Hour},
+	{"mailer", "stop", "unknown", "", 0, 100 * time.Hour},
+	// a deploy is running now; the older r2 record is history, not current
+	{"rollout", "up", "running", "", 3, 20 * time.Second},
+	{"rollout", "up", "succeeded", "", 2, 6 * time.Hour},
+	// the r2 deploy failed without touching anything, so r1 stays the deployed marker
+	{"billing", "up", "failed", resultUntouched, 2, 20 * time.Minute},
+	{"billing", "up", "succeeded", "", 1, 50 * time.Hour},
+	{"billing", "restart", "failed", resultPartial, 0, 100 * time.Hour},
+	// deployed r2 = newest retained revision, but the files were edited since
+	{"search", "up", "succeeded", "", 2, 5 * time.Hour},
+	// archive was never deployed from Brine
+}
+
+// seedDeployed saves deployedRows as the agent's deploy records.
+func seedDeployed(st *hostdeploy.Store, dir string) error {
+	now := time.Now().UTC()
+	for i, r := range deployedRows {
+		sent := now.Add(-r.ago)
+		rec := &hostdeploy.Record{
+			Version: 1, RequestID: fmt.Sprintf("%032x", 0xe0+i), Stack: r.stack, Host: hostdeploy.LocalHost, Actor: "operator",
+			Action: r.action, CreatedAt: sent.Add(-time.Minute), SentAt: &sent, UpdatedAt: sent.Add(3 * time.Second), Source: "workspace",
+			State: hostdeploy.StateRecorded, Outcome: r.outcome,
+		}
+		if r.outcome == "running" {
+			rec.State = hostdeploy.StateSending
+		}
+		if r.rev > 0 {
+			rec.Revision = revisionID(r.rev)
+		}
+		if r.result != "" {
+			rec.Result = json.RawMessage(r.result)
+		}
+		if err := st.Save(rec); err != nil {
+			return err
+		}
+		// Save stamps the record with the time it is saved; a deploy that
+		// finished earlier says so, as the marker's time is when it ended.
+		if err := stampUpdated(filepath.Join(dir, "host-deploys", r.stack, rec.RequestID+".json"), sent.Add(3*time.Second)); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// stampUpdated sets the updated_at of a saved record.
+func stampUpdated(path string, at time.Time) error {
+	raw, err := os.ReadFile(path)
+	if err != nil {
+		return err
+	}
+	var fields map[string]json.RawMessage
+	if err := json.Unmarshal(raw, &fields); err != nil {
+		return err
+	}
+	if fields["updated_at"], err = json.Marshal(at); err != nil {
+		return err
+	}
+	raw, err = json.MarshalIndent(fields, "", "  ")
+	if err != nil {
+		return err
+	}
+	return os.WriteFile(path, raw, 0o600)
 }
 
 func newFixtureDeployed() map[string]fixtureDeployed {
-	ok := localattempts.ReturnedOK
 	return map[string]fixtureDeployed{
-		// deployed r3 and nothing newer
-		"observability": {3, false, func(n time.Time) []localattempts.Record {
-			return []localattempts.Record{fixtureAttempt("deploy", ok, revisionID(3), 3*time.Hour, n), withOperation(fixtureAttempt("restart", ok, "", 100*time.Hour, n), "succeeded", "complete")}
-		}},
-		// deployed r2, source is at r4
-		"homepage": {4, false, func(n time.Time) []localattempts.Record {
-			return []localattempts.Record{fixtureAttempt("deploy", ok, revisionID(2), 26*time.Hour, n)}
-		}},
-		// the newest deploy has an unknown outcome, so nothing is claimed
-		"mailer": {2, false, func(n time.Time) []localattempts.Record {
-			return []localattempts.Record{fixtureAttempt("deploy", localattempts.Unknown, revisionID(2), 40*time.Minute, n), fixtureAttempt("deploy", ok, revisionID(1), 30*time.Hour, n), withOperation(fixtureAttempt("stop", localattempts.Unknown, "", 100*time.Hour, n), "unknown", "unknown")}
-		}},
-		// never deployed from Brine
-		"archive": {2, false, func(time.Time) []localattempts.Record { return nil }},
-		// a deploy is running now; the older r2 record is history, not current
-		"rollout": {3, false, func(n time.Time) []localattempts.Record {
-			return []localattempts.Record{fixtureAttempt("deploy", localattempts.Pending, revisionID(3), 20*time.Second, n), fixtureAttempt("deploy", ok, revisionID(2), 6*time.Hour, n)}
-		}},
-		// the r2 deploy failed, so r1 stays the deployed marker
-		"billing": {2, false, func(n time.Time) []localattempts.Record {
-			return []localattempts.Record{fixtureAttempt("deploy", localattempts.ReturnedError, revisionID(2), 20*time.Minute, n), fixtureAttempt("deploy", ok, revisionID(1), 50*time.Hour, n), withOperation(fixtureAttempt("restart", localattempts.ReturnedError, "", 100*time.Hour, n), "failed", "partial")}
-		}},
-		// deployed r2 = newest retained revision, but the files were edited since
-		"search": {2, true, func(n time.Time) []localattempts.Record {
-			return []localattempts.Record{fixtureAttempt("deploy", ok, revisionID(2), 5*time.Hour, n)}
-		}},
+		"observability": {3, false},
+		"homepage":      {4, false},
+		"mailer":        {2, false},
+		"archive":       {2, false},
+		"rollout":       {3, false},
+		"billing":       {2, false},
+		"search":        {2, true},
 	}
 }
 
-// fixtureLedger and fixtureSource implement the read sides the UI uses.
-type fixtureLedger struct {
-	stacks map[string]fixtureDeployed
-	now    time.Time
-}
-
-func (l fixtureLedger) List(stack string, _ time.Time) ([]localattempts.Record, error) {
-	d, ok := l.stacks[stack]
-	if !ok || d.records == nil {
-		return []localattempts.Record{}, nil
-	}
-	out := d.records(l.now)
-	for i := range out {
-		out[i].Input.Stack = stack
-		out[i].Input.RegisteredAt = time.Date(2025, 1, 15, 12, 0, 0, 0, time.UTC)
-		out[i].Input.SourceUpdatedAt = out[i].Input.RegisteredAt
-		out[i].Input.TargetDigest = strings.Repeat("a", 64)
-	}
-	return out, nil
-}
-
+// fixtureSource implements the source history read side the UI uses.
 type fixtureSource struct{ stacks map[string]fixtureDeployed }
 
 func (s fixtureSource) ReviewSource(_ context.Context, name string) (store.SourceView, error) {

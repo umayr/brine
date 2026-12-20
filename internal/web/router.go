@@ -98,7 +98,6 @@ func Mount(r chi.Router, h *Handler, timeouts httpx.Timeouts) {
 		r.Get("/stacks", h.stackList)
 		r.Get("/stacks/new", h.stackNew)
 		r.Get("/stacks/{name}", h.stackDetail)
-		r.Get("/stacks/{name}/attempts", h.localAttemptPage)
 		r.Get("/stacks/{name}/edit", h.stackEditor)
 		r.Get("/containers", h.containerList)
 		r.Get("/containers/{id}", h.containerDetail)
@@ -126,11 +125,9 @@ func Mount(r chi.Router, h *Handler, timeouts httpx.Timeouts) {
 			r.Post("/stacks/{name}/staging/prepare", h.stagingPrepare)
 			r.Post("/stacks/{name}/staging/confirm", h.stagingConfirm)
 			r.Get("/stacks/{name}/history", h.stackHistory)
-			r.Get("/stacks/{name}/local-attempts", h.localAttemptHistory)
 			r.Post("/stacks/{name}/history/review", h.stackSourceReview)
 			r.Post("/stacks/{name}/history/confirm", h.stackSourceConfirm)
 			r.Post("/stacks/{name}/history/auto-checkpoint", h.stackAutoCheckpoint)
-			r.Get("/stacks/{name}/plan", h.stackPlan)
 			r.Get("/stacks/{name}/containers", h.stackContainers)
 
 			// Stack file partials

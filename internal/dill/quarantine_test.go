@@ -2,14 +2,16 @@ package dill
 
 import (
 	"context"
-	"errors"
-	"github.com/umayr/brine/internal/secretbindings"
 	"os"
-	"os/exec"
 	"testing"
+
+	"github.com/umayr/brine/internal/secretbindings"
 )
 
-func TestTrackedQuarantineBeforeLaunchAndRestart(t *testing.T) {
+// A process quarantine record left by an earlier release keeps its stack
+// refused at the stack lock, across a restart, until it is recovered offline.
+// Other stacks are not affected.
+func TestQuarantineRecordRefusesTheStackLock(t *testing.T) {
 	root := t.TempDir()
 	if err := os.Chmod(root, 0700); err != nil {
 		t.Fatal(err)
@@ -18,44 +20,22 @@ func TestTrackedQuarantineBeforeLaunchAndRestart(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	r := New("unused")
-	r.ConfigureQuarantine(q)
-	id := secretbindings.DeploymentID("synthetic")
-	cmd := exec.Command("unused", "-p", "synthetic")
-	calls := 0
-	err = r.runTrackedWith(context.Background(), cmd, func(context.Context, *exec.Cmd) error {
-		calls++
-		reopened, e := secretbindings.NewQuarantine(root)
-		if e != nil {
-			t.Fatal(e)
-		}
-		if reopened.Check(id) == nil {
-			t.Fatal("launch before durable intent")
-		}
-		return ErrProcessUnknown
-	})
-	if !errors.Is(err, ErrProcessUnknown) || calls != 1 {
-		t.Fatalf("result: %v, calls %d", err, calls)
+	if _, err := q.Begin(secretbindings.DeploymentID("synthetic")); err != nil {
+		t.Fatal(err)
 	}
 	reopened, err := secretbindings.NewQuarantine(root)
 	if err != nil {
 		t.Fatal(err)
 	}
-	restart := New("unused")
-	restart.ConfigureQuarantine(reopened)
-	err = restart.runTrackedWith(context.Background(), cmd, func(context.Context, *exec.Cmd) error { calls++; return nil })
-	if err == nil || calls != 1 {
-		t.Fatal("restarted runner replayed quarantined operation")
+	r := New()
+	r.ConfigureQuarantine(reopened)
+	if unlock, err := r.LockStackContext(context.Background(), "synthetic"); err == nil {
+		unlock()
+		t.Fatal("a quarantined stack was admitted")
 	}
-	if reopened.Check(id) == nil {
-		t.Fatal("lost quarantine")
-	}
-	other := exec.Command("unused", "-p", "unrelated")
-	err = restart.runTrackedWith(context.Background(), other, func(context.Context, *exec.Cmd) error { return nil })
+	unlock, err := r.LockStackContext(context.Background(), "unrelated")
 	if err != nil {
-		t.Fatal(err)
+		t.Fatalf("another stack was refused: %v", err)
 	}
-	if err = reopened.Check(secretbindings.DeploymentID("unrelated")); err != nil {
-		t.Fatal(err)
-	}
+	unlock()
 }

@@ -52,7 +52,7 @@ for (const [outcome, expected] of [
     } else {
       await expect(page.locator('#action-title')).not.toContainText('outcome unknown');
     }
-    await expect(page.getByRole('button', { name: 'Deploy', exact: true })).toBeEnabled();
+    await expect(page.locator('#host-plan-button')).toBeEnabled();
     expect(posts).toBe(1);
   });
 }

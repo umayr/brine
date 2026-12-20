@@ -19,7 +19,6 @@
         <th data-col="revision">Revision</th>
         <th data-col="engine">Engine</th>
         <th data-col="created">Created</th>
-        {{if $.LocalAttemptsEnabled}}<th data-col="lastop">Last operation</th>{{end}}
         <th class="ui-cell-right"><span class="sr-only">Actions</span></th>
       </tr>
     </thead>
@@ -39,13 +38,11 @@
         <td data-col="revision" class="ui-cell-num" data-l="revision">{{if and .Git .Git.LastCommit}}{{.Git.LastCommit}}{{else}}<span class="ui-cell-muted" title="Workspace sources have no revision number outside source History">—</span>{{end}}</td>
         <td data-col="engine" class="ui-cell-muted" data-l="engine">{{$.Engine}}</td>
         <td data-col="created" class="ui-cell-muted" data-l="created">{{template "stack-time" .CreatedAt}}</td>
-        {{if $.LocalAttemptsEnabled}}<td data-col="lastop" data-l="last">{{if .LastOp}}{{.LastOp.Action}} {{template "ui/badge" (dict "Tone" .LastOp.Tone "Label" .LastOp.Label "Plain" true)}}{{else}}<span class="ui-cell-muted">—</span>{{end}}</td>{{end}}
         <td class="ui-cell-act ui-cell-right">
           <div class="ui-row-actions">
-            {{if $.LocalAttemptsEnabled}}<a class="ui-button ui-button-ghost ui-button-xs" href="/stacks/{{.Name}}/attempts" aria-label="Lifecycle attempts for {{.Name}}">Attempts</a>{{end}}
             {{if .Host}}<a id="stack-inventory-deploy-{{.Name}}" aria-describedby="stack-inventory-open-{{.Name}}" href="/stacks/{{.Name}}" class="ui-button ui-button-ghost ui-button-xs" title="Deploys to {{.HostName}}: plan and review on the stack page">{{icon "file-diff"}}Review</a>
             {{else if $.LocalDeploys}}<a id="stack-inventory-deploy-{{.Name}}" aria-describedby="stack-inventory-open-{{.Name}}" href="/stacks/{{.Name}}" class="ui-button ui-button-ghost ui-button-xs" title="Deploys through Brine's own agent: plan and review on the stack page">{{icon "file-diff"}}Review</a>
-            {{else}}<button id="stack-inventory-deploy-{{.Name}}" aria-describedby="stack-inventory-open-{{.Name}}" class="ui-button ui-button-ghost ui-button-xs" data-stack-name="{{.Name}}" data-stack-action="deploy" onclick="deployStack('{{.Name}}', this)">{{icon "play"}}Deploy</button>
+            {{else}}<a id="stack-inventory-deploy-{{.Name}}" aria-describedby="stack-inventory-open-{{.Name}}" href="/stacks/{{.Name}}" class="ui-button ui-button-ghost ui-button-xs" title="{{$.LocalDeploysOff}}. The stack page says why and what still works">{{icon "file-diff"}}Review</a>
             {{end}}
             {{if not (and .Git .Git.ReadOnly)}}<a id="stack-inventory-edit-{{.Name}}" aria-describedby="stack-inventory-open-{{.Name}}" href="/stacks/{{.Name}}/edit" class="ui-button ui-button-ghost ui-button-xs">{{icon "pencil"}}Edit</a>{{end}}
             {{if .Host}}<button id="stack-inventory-delete-{{.Name}}" class="ui-button ui-button-ghost ui-button-xs stacks-delete" disabled title="A stack that deploys to a host cannot be deleted yet. Set its target back to this machine first.">{{icon "trash-2"}}Delete</button>{{else}}<button id="stack-inventory-delete-{{.Name}}" aria-describedby="stack-inventory-open-{{.Name}}" class="ui-button ui-button-ghost ui-button-xs stacks-delete" data-stack-name="{{.Name}}" data-stack-action="delete" onclick="confirmAction('Delete stack', 'Remove {{.Name}} from Brine?', (remove) => deleteStack('{{.Name}}', remove), {checkbox: 'Stop and remove its containers first', checked: true})">{{icon "trash-2"}}Delete</button>{{end}}

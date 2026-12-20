@@ -11,7 +11,6 @@ import (
 	"github.com/umayr/brine/internal/agent"
 	"github.com/umayr/brine/internal/audit"
 	"github.com/umayr/brine/internal/engine"
-	"github.com/umayr/brine/internal/localattempts"
 	"github.com/umayr/brine/internal/store"
 )
 
@@ -28,13 +27,6 @@ func summarize(items []attentionItem) []string {
 func TestBuildAttention(t *testing.T) {
 	stack := func(name string) *store.Stack { return &store.Stack{Name: name} }
 	unhealthy := "unhealthy"
-	attempt := func(stack string, state localattempts.State, started time.Time) stackAttempt {
-		r := localattempts.Record{State: state, StartedAt: started, Input: localattempts.Input{Stack: stack, Action: "deploy", Actor: "admin"}}
-		if state == localattempts.ReturnedOK || state == localattempts.ReturnedError {
-			r.FinishedAt = started.Add(time.Minute)
-		}
-		return stackAttempt{Stack: stack, Record: r}
-	}
 	syncedAt := attentionNow.Add(-time.Hour)
 	for _, tc := range []struct {
 		name string
@@ -106,22 +98,22 @@ func TestBuildAttention(t *testing.T) {
 			want: []string{"warn:app:Git sync failed"},
 		},
 		{
-			name: "only the latest attempt per stack counts; error and unknown stay separate",
-			in: attentionInput{Now: attentionNow, PendingAfter: 10 * time.Minute, Attempts: []stackAttempt{
-				attempt("a", localattempts.ReturnedError, attentionNow.Add(-3*time.Hour)),
-				attempt("a", localattempts.ReturnedOK, attentionNow.Add(-2*time.Hour)), // later success clears it
-				attempt("b", localattempts.ReturnedError, attentionNow.Add(-time.Hour)),
-				attempt("c", localattempts.Unknown, attentionNow.Add(-time.Hour)),
+			name: "only the latest deploy record per stack counts; error and unknown stay separate",
+			in: attentionInput{Now: attentionNow, PendingAfter: 10 * time.Minute, Deploys: []stackDeploy{
+				deployAt("a", "this machine", "up", "failed", 3*time.Hour),
+				deployAt("a", "this machine", "up", "succeeded", 2*time.Hour), // later success clears it
+				deployAt("b", "this machine", "up", "failed", time.Hour),
+				deployAt("c", "this machine", "up", "unknown", time.Hour),
 			}},
-			want: []string{"err:b:Deploy returned an error", "unknown:c:Deploy outcome unknown"},
+			want: []string{"err:b:Up failed", "unknown:c:Up outcome unknown"},
 		},
 		{
-			name: "a pending attempt is unknown only once it is overdue",
-			in: attentionInput{Now: attentionNow, PendingAfter: 10 * time.Minute, Attempts: []stackAttempt{
-				attempt("fresh", localattempts.Pending, attentionNow.Add(-time.Minute)),
-				attempt("stale", localattempts.Pending, attentionNow.Add(-time.Hour)),
+			name: "a request without an outcome is unknown only once it is overdue",
+			in: attentionInput{Now: attentionNow, PendingAfter: 10 * time.Minute, Deploys: []stackDeploy{
+				deployAt("fresh", "this machine", "up", "", time.Minute),
+				deployAt("stale", "this machine", "up", "", time.Hour),
 			}},
-			want: []string{"unknown:stale:Deploy outcome unknown"},
+			want: []string{"unknown:stale:Up has no outcome yet"},
 		},
 		{
 			name: "webhooks: exhausted and retrying are warnings; delivered and fresh pending are silent",
@@ -137,8 +129,8 @@ func TestBuildAttention(t *testing.T) {
 		},
 		{
 			name: "unreadable recorded outcomes are unknown, not silently fine",
-			in:   attentionInput{Now: attentionNow, AttemptsUnavailable: true, HooksUnavailable: true},
-			want: []string{"unknown:Local attempt history:Unavailable", "unknown:Webhook delivery history:Unavailable"},
+			in:   attentionInput{Now: attentionNow, DeploysUnavailable: true, HooksUnavailable: true},
+			want: []string{"unknown:Deploy records:Unavailable", "unknown:Webhook delivery history:Unavailable"},
 		},
 		{
 			name: "a healthy audit log is not flagged",
@@ -163,13 +155,13 @@ func TestBuildAttention(t *testing.T) {
 		{
 			name: "order is severity first, then newest",
 			in: attentionInput{Now: attentionNow, PendingAfter: time.Minute,
-				Stacks:   []*store.Stack{{Name: "git-old", Git: &store.GitSource{SyncError: "x", LastSyncAt: &syncedAt}}},
-				Hooks:    []hookOutcome{{Endpoint: "hook-new", Status: "exhausted", At: attentionNow}},
-				Attempts: []stackAttempt{attempt("deploy-unknown", localattempts.Unknown, attentionNow.Add(-5*time.Hour)), attempt("deploy-err", localattempts.ReturnedError, attentionNow.Add(-6*time.Hour))},
+				Stacks:  []*store.Stack{{Name: "git-old", Git: &store.GitSource{SyncError: "x", LastSyncAt: &syncedAt}}},
+				Hooks:   []hookOutcome{{Endpoint: "hook-new", Status: "exhausted", At: attentionNow}},
+				Deploys: []stackDeploy{deployAt("deploy-unknown", "this machine", "up", "unknown", 5*time.Hour), deployAt("deploy-err", "this machine", "up", "failed", 6*time.Hour)},
 				Containers: []engine.ContainerInfo{
 					{ID: "1", Name: "no-time-err", State: "dead", Status: "Dead"},
 				}},
-			want: []string{"err:deploy-err:Deploy returned an error", "err:no-time-err:Dead", "unknown:deploy-unknown:Deploy outcome unknown", "warn:hook-new:Webhook delivery failed", "warn:git-old:Git sync failed"},
+			want: []string{"err:deploy-err:Up failed", "err:no-time-err:Dead", "unknown:deploy-unknown:Up outcome unknown", "warn:hook-new:Webhook delivery failed", "warn:git-old:Git sync failed"},
 		},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
@@ -206,13 +198,10 @@ func TestSummarizeAttention(t *testing.T) {
 	}
 }
 
-func TestRecentAttempts(t *testing.T) {
-	mk := func(stack string, state localattempts.State, age time.Duration) stackAttempt {
-		return stackAttempt{Stack: stack, Record: localattempts.Record{State: state, StartedAt: attentionNow.Add(-age), Input: localattempts.Input{Action: "deploy", Actor: "admin"}}}
-	}
-	rows := recentAttempts([]stackAttempt{
-		mk("old", localattempts.ReturnedOK, 3*time.Hour), mk("new", localattempts.Pending, time.Minute),
-		mk("lost", localattempts.Pending, 2*time.Hour), mk("bad", localattempts.ReturnedError, time.Hour),
+func TestRecentLifecycleTones(t *testing.T) {
+	rows := recentLifecycle([]stackDeploy{
+		deployAt("old", "this machine", "up", "succeeded", 3*time.Hour), deployAt("new", "this machine", "up", "running", time.Minute),
+		deployAt("lost", "this machine", "up", "", 2*time.Hour), deployAt("bad", "this machine", "up", "failed", time.Hour),
 	}, attentionNow, 10*time.Minute, 3)
 	var got []string
 	for _, r := range rows {
@@ -291,15 +280,5 @@ func TestDashboardAttentionLimitAndAllClear(t *testing.T) {
 	attentionHandler(nil).attentionPage(w, httptest.NewRequest(http.MethodGet, "/attention", nil))
 	if body := w.Body.String(); !strings.Contains(body, "All clear") || strings.Contains(body, "ui-attention-item") {
 		t.Errorf("empty attention page: %s", body)
-	}
-}
-
-func TestAttentionStatesReportedEffectsOfAFailedAttempt(t *testing.T) {
-	r := localattempts.Record{State: localattempts.ReturnedError, StartedAt: attentionNow.Add(-time.Hour), FinishedAt: attentionNow.Add(-59 * time.Minute),
-		Input:     localattempts.Input{Stack: "app", Action: "deploy", Actor: "admin"},
-		Operation: &localattempts.Operation{Outcome: "failed", Effects: "partial"}}
-	items := buildAttention(attentionInput{Now: attentionNow, PendingAfter: time.Minute, Attempts: []stackAttempt{{Stack: "app", Record: r}}})
-	if len(items) != 1 || !strings.Contains(items[0].Reason, "some changes were applied") {
-		t.Fatalf("partial effects not stated: %+v", items)
 	}
 }

@@ -21,7 +21,6 @@ import (
 	"github.com/umayr/brine/internal/git"
 	"github.com/umayr/brine/internal/hostdeploy"
 	"github.com/umayr/brine/internal/httpx"
-	"github.com/umayr/brine/internal/localattempts"
 	"github.com/umayr/brine/internal/remoteui"
 	"github.com/umayr/brine/internal/secretfiles"
 	"github.com/umayr/brine/internal/snapshothistory"
@@ -67,7 +66,6 @@ type Server struct {
 	backupContext      context.Context
 	Version            string // recorded in backup manifests
 	secrets            *secretfiles.Manager
-	localSecrets       secretfiles.Local
 }
 
 // New wires up all dependencies and returns a ready-to-run server.
@@ -105,7 +103,7 @@ func New(cfg *config.Config, ag agent.Agent, st store.StackStore, rs store.Recip
 
 	// Web / HTMX routes and shared source-save policy for the API.
 	h := web.New(ag, st, rs, gr, cfg.Engine, cfg.Dev, authn, cfg.DeployTimeout)
-	mount := api.MountObservingSourceSaves(r, ag, st, rs, gr, cfg.Engine, timeouts, cfg.DeployTimeout, h.BeginSourceSave)
+	mount := api.MountObservingSourceSaves(r, ag, st, rs, gr, timeouts, cfg.DeployTimeout, h.BeginSourceSave)
 	if cfg.StagingSocket != "" && cfg.StagingIdentity != "" {
 		h.EnableLocalStaging(cfg)
 	}
@@ -118,7 +116,7 @@ func New(cfg *config.Config, ag agent.Agent, st store.StackStore, rs store.Recip
 	// Run refuses to start if they don't parse.
 	s.templatesErr = h.PrepareTemplates()
 	s.installSecrets()
-	h.EnableSecrets(s.secrets, s.localSecrets)
+	h.EnableSecrets(s.secrets)
 	web.Mount(r, h, timeouts)
 
 	if cfg.BackupDir != "" {
@@ -155,18 +153,6 @@ func (s *Server) Run(ctx context.Context) (runErr error) {
 	if s.templatesErr != nil {
 		return fmt.Errorf("parse page templates: %w", s.templatesErr)
 	}
-	if s.cfg.LocalAttemptHistoryDir != "" {
-		if s.authn == nil || !s.authn.Enabled() {
-			return localattempts.ErrUnavailable
-		}
-		attempts, err := localattempts.Open(s.cfg.LocalAttemptHistoryDir)
-		if err != nil {
-			return err
-		}
-		defer func() { runErr = errors.Join(runErr, attempts.Close()) }()
-		s.mount.SetLocalAttempts(attempts)
-		s.web.EnableLocalAttemptHistory(attempts)
-	}
 	broker, records, err := s.openSecretSources()
 	if err != nil {
 		return err
@@ -188,7 +174,6 @@ func (s *Server) Run(ctx context.Context) (runErr error) {
 		if err = s.web.EnableSourceHistory(archive); err != nil {
 			return err
 		}
-		s.mount.SetSourceRevision(s.web.RetainedRevisionOf)
 	}
 	if s.cfg.RemoteEnabled {
 		if err := s.prepareRemote(nil); err != nil {

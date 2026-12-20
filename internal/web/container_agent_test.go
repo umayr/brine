@@ -5,7 +5,6 @@ package web
 import (
 	"net/http"
 	"net/url"
-	"os"
 	"strings"
 	"testing"
 
@@ -18,10 +17,8 @@ import (
 // stack's own actions are; the dill program is not run. The emergency stop
 // still goes to the engine.
 func TestManagedContainerActionsGoThroughTheAgent(t *testing.T) {
-	h, eng, log := managedWebHandler(t, "")
-	host := &deployHost{actions: allActions}
-	h.EnableHostDeploys(hostdeploy.New(&localDir{host: host}, hostdeploy.NewStore(t.TempDir()), nil))
-	h.EnableLocalDeploys()
+	h, eng := managedWebHandler(t)
+	host := managedAgent(t, h)
 	for i, tc := range []struct {
 		name string
 		h    http.HandlerFunc
@@ -34,8 +31,8 @@ func TestManagedContainerActionsGoThroughTheAgent(t *testing.T) {
 			t.Fatalf("%s sent as %v", tc.name, req)
 		}
 	}
-	if data, _ := os.ReadFile(log); strings.Contains(string(data), "operation") || eng.directs != 0 {
-		t.Fatalf("ran elsewhere: direct=%d calls=%q", eng.directs, data)
+	if eng.directs != 0 {
+		t.Fatalf("ran elsewhere: direct=%d", eng.directs)
 	}
 	if w := webPost(h.containerStop, url.Values{"emergency": {"1"}}.Encode()); w.Code != http.StatusOK || eng.directs != 1 || host.applies != 3 {
 		t.Fatalf("emergency stop: %d direct=%d applies=%d", w.Code, eng.directs, host.applies)
@@ -44,9 +41,9 @@ func TestManagedContainerActionsGoThroughTheAgent(t *testing.T) {
 
 // What the agent refuses is said as such, and nothing was sent.
 func TestManagedContainerThroughTheAgentSaysWhatWasRefused(t *testing.T) {
-	h, _, _ := managedWebHandler(t, "")
+	h, _ := managedWebHandler(t)
 	host := &deployHost{actions: []string{"up", "stop"}}
-	h.EnableHostDeploys(hostdeploy.New(&localDir{host: host}, hostdeploy.NewStore(t.TempDir()), nil))
+	h.EnableHostDeploys(localService(&localDir{host: host}, hostdeploy.NewStore(t.TempDir()), nil))
 	h.EnableLocalDeploys()
 	if w := webPost(h.containerStart, ""); w.Code != http.StatusConflict || !strings.Contains(w.Body.String(), "Nothing was sent") || host.applies != 0 {
 		t.Fatalf("an action the agent does not list: %d %s", w.Code, w.Body)

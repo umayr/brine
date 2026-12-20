@@ -13,8 +13,8 @@ import (
 	"github.com/umayr/brine/internal/engine"
 	"github.com/umayr/brine/internal/hostdeploy"
 	"github.com/umayr/brine/internal/hosts"
-	"github.com/umayr/brine/internal/localattempts"
 	"github.com/umayr/brine/internal/secretbroker"
+	"github.com/umayr/brine/internal/secretfiles"
 	"github.com/umayr/brine/internal/store"
 )
 
@@ -35,12 +35,20 @@ func (d *localDir) Client(id string) (agentapi.HostServiceClient, error) {
 
 // newLocalDeployRig is a Brine whose local stacks deploy through its own agent,
 // with hosts not enabled at all.
+// localService is the deploy service of a Brine whose process quarantine has
+// no record, as on most machines; production wires the real check.
+func localService(dir hostdeploy.Directory, st *hostdeploy.Store, secrets *secretfiles.Manager) *hostdeploy.Service {
+	svc := hostdeploy.New(dir, st, secrets)
+	svc.Quarantine = func(string) error { return nil }
+	return svc
+}
+
 func newLocalDeployRig(t *testing.T) (*deployRig, *localDir) {
 	t.Helper()
 	r := newDeployRig(t)
 	r.handler.hosts = nil // no paired hosts: --agents-enabled is off
 	dir := &localDir{host: r.host}
-	r.svc = hostdeploy.New(dir, hostdeploy.NewStore(t.TempDir()), nil)
+	r.svc = localService(dir, hostdeploy.NewStore(t.TempDir()), nil)
 	r.handler.EnableHostDeploys(r.svc)
 	r.handler.EnableLocalDeploys()
 	return r, dir
@@ -109,12 +117,22 @@ func TestLocalStackPageReviewsDeploysAndKeepsTheOtherActions(t *testing.T) {
 	}
 }
 
-// With local deploys off, a local stack is the dill program's as before, and
-// the host routes say so without reaching any agent.
-func TestLocalStackWithoutLocalDeploysIsUnchanged(t *testing.T) {
+// With local deploys off nothing deploys a local stack: Plan and Delete are
+// disabled with the reason, no other runner is offered, and the host routes say
+// so without reaching any agent.
+func TestLocalStackWithoutLocalDeploysCannotDeploy(t *testing.T) {
 	r := newDeployRig(t)
 	body := r.do("GET", "/stacks/web", r.session, nil).Body.String()
-	if !strings.Contains(body, `id="deploy-button"`) || strings.Contains(body, `id="host-plan-button"`) || strings.Contains(body, "/static/host-deploy.js") {
+	disabled := func(id string) bool {
+		i := strings.Index(body, `id="`+id+`"`)
+		if i < 0 {
+			return false
+		}
+		tag := body[i : i+strings.Index(body[i:], "</button>")]
+		return strings.Contains(tag, `disabled aria-describedby="local-deploys-off-reason"`)
+	}
+	if strings.Contains(body, `id="deploy-button"`) || !disabled("host-plan-button") || !disabled("stack-delete-button") ||
+		!strings.Contains(body, `id="local-deploys-off-reason"`) || !strings.Contains(body, "Brine&#39;s own agent is not running") {
 		t.Fatalf("page: %s", body)
 	}
 	if w := r.post("/web/stacks/web/host/plan", nil); !strings.Contains(w.Body.String(), "This stack deploys locally") || len(r.host.planReqs) != 0 {
@@ -161,7 +179,7 @@ func TestExistingLocalStackDeploysAndGoesDownWithoutHistory(t *testing.T) {
 func TestBrokerProtectedLocalStackRefusesTheAgentsActions(t *testing.T) {
 	rig := newMigrationRig(t, true, secretbroker.ProviderVault)
 	host := &deployHost{actions: []string{"up", "stop", "down"}}
-	rig.h.EnableHostDeploys(hostdeploy.New(&localDir{host: host}, hostdeploy.NewStore(t.TempDir()), nil))
+	rig.h.EnableHostDeploys(localService(&localDir{host: host}, hostdeploy.NewStore(t.TempDir()), nil))
 	rig.h.EnableLocalDeploys()
 	body := rig.do("GET", "/stacks/demo", nil, true).Body.String()
 	for _, id := range []string{"host-plan-button", "host-stop-button", "host-down-button"} {
@@ -180,7 +198,7 @@ func TestBrokerProtectedLocalStackRefusesTheAgentsActions(t *testing.T) {
 }
 
 // The stack's status line names the newer of a failed deploy through Brine's
-// own agent and a runner attempt that did not return cleanly.
+// own agent and an older one.
 func TestLocalStackStatusLineNamesTheNewerFailure(t *testing.T) {
 	r, _ := newLocalDeployRig(t)
 	rec := hostRecord(hostdeploy.LocalHost, "up", "failed", "workspace", "", time.Hour, "")
@@ -192,14 +210,22 @@ func TestLocalStackStatusLineNamesTheNewerFailure(t *testing.T) {
 	if !strings.Contains(page, "<span>last up</span>") || !strings.Contains(page, `href="/stacks/web?tab=history">History</a>`) || !strings.Contains(page, "failed") {
 		t.Fatalf("the agent's failed deploy is not on the status line: %s", page)
 	}
-	r.handler.localAttempts = fakeLedger{records: []localattempts.Record{attempt("restart", localattempts.ReturnedError, "", time.Minute)}}
-	page = r.do("GET", "/stacks/web", r.session, nil).Body.String()
-	if !strings.Contains(page, "<span>last restart</span>") || !strings.Contains(page, `href="/stacks/web/attempts">Attempts</a>`) {
-		t.Fatalf("the newer runner attempt is not on the status line: %s", page)
+	older := hostRecord(hostdeploy.LocalHost, "restart", "failed", "workspace", "", 2*time.Hour, "")
+	older.Stack = "web"
+	if err := r.svc.Store.Save(older); err != nil {
+		t.Fatal(err)
 	}
-	r.handler.localAttempts = fakeLedger{records: []localattempts.Record{attempt("restart", localattempts.ReturnedError, "", 2*time.Hour)}}
 	if page = r.do("GET", "/stacks/web", r.session, nil).Body.String(); !strings.Contains(page, "<span>last up</span>") {
-		t.Fatal("an older runner attempt hid the agent's newer failure")
+		t.Fatal("an older failed request hid the agent's newer failure")
+	}
+	newer := hostRecord(hostdeploy.LocalHost, "restart", "failed", "workspace", "", time.Minute, "")
+	newer.Stack = "web"
+	if err := r.svc.Store.Save(newer); err != nil {
+		t.Fatal(err)
+	}
+	page = r.do("GET", "/stacks/web", r.session, nil).Body.String()
+	if !strings.Contains(page, "<span>last restart</span>") || !strings.Contains(page, `href="/stacks/web?tab=history">History</a>`) {
+		t.Fatalf("the newer failed request is not on the status line: %s", page)
 	}
 }
 
@@ -251,6 +277,45 @@ func TestContainerPageStartIsOffWhileItRuns(t *testing.T) {
 	at = strings.Index(page, "data-detail-start")
 	if button = page[at : at+strings.Index(page[at:], "</button>")]; strings.Contains(button, "aria-disabled") {
 		t.Fatalf("Start while stopped: %s", button)
+	}
+}
+
+// A process quarantine record the dill program left before the upgrade refuses
+// a local stack's Plan, for stop too, and an Apply reviewed before the record
+// appeared, with the refusal's sentence and nothing sent; Git auto-deploy is
+// refused the same way.
+func TestProcessQuarantineRefusesLocalPlansAppliesAndGitAutoDeploy(t *testing.T) {
+	r, _ := newLocalDeployRig(t)
+	quarantined := false
+	r.svc.Quarantine = func(string) error {
+		if quarantined {
+			return errors.New("deployment quarantined")
+		}
+		return nil
+	}
+	reviewed := requestID(t, r.post("/web/stacks/web/host/plan", nil).Body.String())
+	quarantined = true
+	plans := len(r.host.planReqs)
+	for _, action := range []string{"", "stop"} {
+		form := url.Values{}
+		if action != "" {
+			form.Set("action", action)
+		}
+		if body := r.post("/web/stacks/web/host/plan", form).Body.String(); !strings.Contains(body, "A process quarantine record that the dill program left before the upgrade names this stack") || strings.Contains(body, "data-request=") {
+			t.Fatalf("plan %q: %s", action, body)
+		}
+	}
+	w := r.post("/web/stacks/web/host/apply", url.Values{"request": {reviewed}})
+	if w.Header().Get("X-Brine-Host-Apply") == "sent" || !strings.Contains(w.Body.String(), "process quarantine") || r.host.applies != 0 {
+		t.Fatalf("apply: %d %s (applies %d)", w.Code, w.Body.String(), r.host.applies)
+	}
+	if len(r.host.planReqs) != plans {
+		t.Fatal("a refused plan reached the agent")
+	}
+
+	gitAutoDeployStack(t, r)
+	if out, err := r.handler.AutoDeployGit(context.Background(), "g"); !errors.Is(err, hostdeploy.ErrQuarantined) || out.Deploy.Sent || r.host.applies != 0 {
+		t.Fatalf("git auto-deploy: %+v %v", out, err)
 	}
 }
 

@@ -37,7 +37,7 @@ func agentsServer(t *testing.T, cfg *config.Config) (*Server, *hosts.Manager) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	s := New(cfg, agent.NewLocalAgent(nil, dill.New("")), st, recipes, git.New(), authn)
+	s := New(cfg, agent.NewLocalAgent(nil, dill.New()), st, recipes, git.New(), authn)
 	paired := openPaired(t, filepath.Join(cfg.DataDir, "hosts"))
 	s.AcceptAgents(paired)
 	return s, paired

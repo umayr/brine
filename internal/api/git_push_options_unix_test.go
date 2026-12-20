@@ -120,7 +120,7 @@ esac
 	}
 	router := chi.NewRouter()
 	router.Use(a.Middleware)
-	Mount(router, nil, st, nil, &git.Runner{Binary: bin}, "docker", httpx.Timeouts{}, 5*time.Second)
+	Mount(router, nil, st, nil, &git.Runner{Binary: bin}, httpx.Timeouts{}, 5*time.Second)
 	return router, filepath.Join(dir, "calls")
 }
 

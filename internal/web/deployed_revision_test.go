@@ -12,17 +12,10 @@ import (
 	"time"
 
 	"github.com/umayr/brine/internal/engine"
-	"github.com/umayr/brine/internal/localattempts"
+	"github.com/umayr/brine/internal/hostdeploy"
 	"github.com/umayr/brine/internal/snapshothistory"
 	"github.com/umayr/brine/internal/store"
 )
-
-type fakeLedger struct {
-	records []localattempts.Record
-	err     error
-}
-
-func (l fakeLedger) List(string, time.Time) ([]localattempts.Record, error) { return l.records, l.err }
 
 // fakeSource serves one stack's lineage. files is the current workspace;
 // headFiles is what the newest retained revision holds.
@@ -78,50 +71,53 @@ func (*fakeSource) Usage(context.Context) (snapshothistory.SourceArchiveUsage, e
 	return snapshothistory.SourceArchiveUsage{}, errors.New("unavailable")
 }
 
-func attempt(action string, state localattempts.State, rev string, ago time.Duration) localattempts.Record {
-	started := time.Now().UTC().Add(-ago)
-	r := localattempts.Record{ID: strings.Repeat("0", 32), Input: localattempts.Input{Action: action, SourceRevision: rev}, State: state, StartedAt: started}
-	if state != localattempts.Pending {
-		r.FinishedAt = started.Add(time.Second)
+// attempt is a deploy record of Brine's own agent for the workspace stack
+// "demo". action is up, down or teardown; outcome is succeeded, failed (no
+// resource changed), unknown or "" for a request still waiting for an answer.
+func attempt(action, outcome, rev string, ago time.Duration) *hostdeploy.Record {
+	result := ""
+	if outcome == "failed" {
+		result = `{"outcome":"failed","resources":[{"state":"not_attempted"}]}`
 	}
-	return r
+	return hostRecord(hostdeploy.LocalHost, action, outcome, "workspace", rev, ago, result)
 }
 
-func deployedHandler(src *fakeSource, ledger localattempts.Reader) *Handler {
-	h := &Handler{localAttempts: ledger}
+func deployedHandler(src *fakeSource) *Handler {
+	h := &Handler{}
 	h.EnableSyntheticSourceHistory(src, src)
 	return h
 }
 
 func TestDeployedRevisionStates(t *testing.T) {
-	stack := &store.Stack{Name: "demo", CreatedAt: time.Now()}
-	ok := func(n int, ago time.Duration) localattempts.Record {
-		return attempt("deploy", localattempts.ReturnedOK, revID(n), ago)
+	stack := &store.Stack{Name: "demo", CreatedAt: time.Now().Add(-200 * time.Hour)}
+	ok := func(n int, ago time.Duration) *hostdeploy.Record {
+		return attempt("up", "succeeded", revID(n), ago)
 	}
 	for _, tc := range []struct {
 		name         string
 		src          *fakeSource
-		ledger       fakeLedger
+		recs         []*hostdeploy.Record
 		state, label string
 		ahead        string
 		id           string
 	}{
-		{"current", newFakeSource(3, false), fakeLedger{records: []localattempts.Record{ok(3, time.Hour)}}, "deployed", "deployed r3", "", revID(3)},
-		{"source ahead", newFakeSource(4, false), fakeLedger{records: []localattempts.Record{ok(2, time.Hour)}}, "deployed", "deployed r2", "r4 not deployed", revID(2)},
-		{"unretained edits", newFakeSource(3, true), fakeLedger{records: []localattempts.Record{ok(3, time.Hour)}}, "deployed", "deployed r3", "unretained edits not deployed", revID(3)},
-		{"failure keeps previous", newFakeSource(3, false), fakeLedger{records: []localattempts.Record{attempt("deploy", localattempts.ReturnedError, revID(3), time.Minute), ok(2, time.Hour)}}, "deployed", "deployed r2", "r3 not deployed", revID(2)},
-		{"unknown does not advance", newFakeSource(3, false), fakeLedger{records: []localattempts.Record{attempt("deploy", localattempts.Unknown, revID(3), time.Minute), ok(2, time.Hour)}}, "unknown", "deployed revision unknown", "", ""},
-		{"lost reply (stale pending)", newFakeSource(3, false), fakeLedger{records: []localattempts.Record{attempt("deploy", localattempts.Pending, revID(3), 48*time.Hour), ok(2, 72*time.Hour)}}, "unknown", "deployed revision unknown", "", ""},
-		{"never", newFakeSource(3, false), fakeLedger{}, "never", "never deployed", "", ""},
-		{"removed", newFakeSource(3, false), fakeLedger{records: []localattempts.Record{attempt("teardown", localattempts.ReturnedOK, "", time.Minute), ok(2, time.Hour)}}, "removed", "not deployed (removed)", "", ""},
-		{"deployed revision left the lineage", newFakeSource(1, false), fakeLedger{records: []localattempts.Record{ok(5, time.Hour)}}, "unknown", "deployed revision unknown", "", ""},
-		{"deploy in progress hides the old revision as current", newFakeSource(3, false), fakeLedger{records: []localattempts.Record{attempt("deploy", localattempts.Pending, revID(3), time.Minute), ok(2, time.Hour)}}, "progress", "deploy in progress", "", ""},
-		{"failed newest deploy is qualified", newFakeSource(2, false), fakeLedger{records: []localattempts.Record{attempt("deploy", localattempts.ReturnedError, revID(2), time.Minute), ok(2, time.Hour)}}, "deployed", "deployed r2", "", revID(2)},
-		{"ledger unreadable", newFakeSource(3, false), fakeLedger{err: errors.New("unreadable")}, "unavailable", "deployed revision unavailable", "", ""},
-		{"deploy of unretained source", newFakeSource(3, false), fakeLedger{records: []localattempts.Record{attempt("deploy", localattempts.ReturnedOK, "", time.Hour)}}, "unknown", "deployed revision unknown", "", ""},
+		{"current", newFakeSource(3, false), []*hostdeploy.Record{ok(3, time.Hour)}, "deployed", "deployed r3", "", revID(3)},
+		{"source ahead", newFakeSource(4, false), []*hostdeploy.Record{ok(2, time.Hour)}, "deployed", "deployed r2", "r4 not deployed", revID(2)},
+		{"unretained edits", newFakeSource(3, true), []*hostdeploy.Record{ok(3, time.Hour)}, "deployed", "deployed r3", "unretained edits not deployed", revID(3)},
+		{"failure keeps previous", newFakeSource(3, false), []*hostdeploy.Record{attempt("up", "failed", revID(3), time.Minute), ok(2, time.Hour)}, "deployed", "deployed r2", "r3 not deployed", revID(2)},
+		{"unknown does not advance", newFakeSource(3, false), []*hostdeploy.Record{attempt("up", "unknown", revID(3), time.Minute), ok(2, time.Hour)}, "unknown", "deployed revision unknown", "", ""},
+		{"lost reply (stale pending)", newFakeSource(3, false), []*hostdeploy.Record{attempt("up", "", revID(3), 48*time.Hour), ok(2, 72*time.Hour)}, "unknown", "deployed revision unknown", "", ""},
+		{"never", newFakeSource(3, false), nil, "never", "never deployed", "", ""},
+		{"removed", newFakeSource(3, false), []*hostdeploy.Record{attempt("teardown", "succeeded", "", time.Minute), ok(2, time.Hour)}, "removed", "not deployed (removed)", "", ""},
+		{"deployed revision left the lineage", newFakeSource(1, false), []*hostdeploy.Record{ok(5, time.Hour)}, "unknown", "deployed revision unknown", "", ""},
+		{"deploy in progress hides the old revision as current", newFakeSource(3, false), []*hostdeploy.Record{attempt("up", "", revID(3), time.Minute), ok(2, time.Hour)}, "progress", "deploy in progress", "", ""},
+		{"failed newest deploy is qualified", newFakeSource(2, false), []*hostdeploy.Record{attempt("up", "failed", revID(2), time.Minute), ok(2, time.Hour)}, "deployed", "deployed r2", "", revID(2)},
+		{"deploy of unretained source", newFakeSource(3, false), []*hostdeploy.Record{attempt("up", "succeeded", "", time.Hour)}, "unknown", "deployed revision unknown", "", ""},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			got := deployedHandler(tc.src, tc.ledger).deployedRevision(context.Background(), stack)
+			h, _ := hostDeployedHandler(t, tc.src, tc.recs...)
+			h.EnableLocalDeploys()
+			got := h.deployedRevision(context.Background(), stack)
 			if !got.Show || got.State != tc.state || got.Label != tc.label || got.Ahead != tc.ahead || got.ID != tc.id {
 				t.Fatalf("got %+v", got)
 			}
@@ -133,33 +129,39 @@ func TestDeployedRevisionStates(t *testing.T) {
 }
 
 func TestDeployedRevisionProgressAndFailureDetails(t *testing.T) {
-	stack := &store.Stack{Name: "demo", CreatedAt: time.Now()}
-	h := deployedHandler(newFakeSource(3, false), fakeLedger{records: []localattempts.Record{attempt("deploy", localattempts.Pending, revID(3), time.Minute), attempt("deploy", localattempts.ReturnedOK, revID(2), time.Hour)}})
+	stack := &store.Stack{Name: "demo", CreatedAt: time.Now().Add(-200 * time.Hour)}
+	h, _ := hostDeployedHandler(t, newFakeSource(3, false), attempt("up", "", revID(3), time.Minute), attempt("up", "succeeded", revID(2), time.Hour))
+	h.EnableLocalDeploys()
 	got := h.deployedRevision(context.Background(), stack)
 	if got.Note != "last deployed r2" || got.Number != 0 || got.Qualifier != "" {
 		t.Fatalf("progress: %+v", got)
 	}
-	h = deployedHandler(newFakeSource(2, false), fakeLedger{records: []localattempts.Record{attempt("deploy", localattempts.ReturnedError, revID(2), time.Minute), attempt("deploy", localattempts.ReturnedOK, revID(1), time.Hour)}})
+	h, _ = hostDeployedHandler(t, newFakeSource(2, false), attempt("up", "failed", revID(2), time.Minute), attempt("up", "succeeded", revID(1), time.Hour))
+	h.EnableLocalDeploys()
 	if got = h.deployedRevision(context.Background(), stack); got.Qualifier != "last deploy failed" || got.Label != "deployed r1" || got.Ahead != "r2 not deployed" {
 		t.Fatalf("failed: %+v", got)
 	}
 }
 
 func TestDeployedRevisionHiddenWhenNothingCanBeSaid(t *testing.T) {
-	stack := &store.Stack{Name: "demo"}
+	stack := &store.Stack{Name: "demo", CreatedAt: time.Now().Add(-200 * time.Hour)}
 	src := newFakeSource(2, false)
-	ledger := fakeLedger{records: []localattempts.Record{attempt("deploy", localattempts.ReturnedOK, revID(2), time.Hour)}}
-	noHistory := &Handler{localAttempts: ledger}
-	noLedger := &Handler{}
-	noLedger.EnableSyntheticSourceHistory(src, src)
-	remote := deployedHandler(src, ledger)
+	rec := attempt("up", "succeeded", revID(2), time.Hour)
+	noHistory := &Handler{}
+	noHistory.EnableHostDeploys(hostdeploy.New(nil, hostdeploy.NewStore(t.TempDir()), nil))
+	noHistory.EnableLocalDeploys()
+	noDeploys := deployedHandler(src)
+	remote, _ := hostDeployedHandler(t, src, rec)
+	remote.EnableLocalDeploys()
 	remote.remoteEnabled = true
-	for name, h := range map[string]*Handler{"no source history": noHistory, "no ledger": noLedger, "remote": remote} {
+	localOff, _ := hostDeployedHandler(t, src, rec)
+	for name, h := range map[string]*Handler{"no source history": noHistory, "no deploy records": noDeploys, "remote": remote, "local deploys off": localOff} {
 		if got := h.deployedRevision(context.Background(), stack); got.Show {
 			t.Errorf("%s: %+v", name, got)
 		}
 	}
-	git := deployedHandler(src, ledger)
+	git, _ := hostDeployedHandler(t, src, rec)
+	git.EnableLocalDeploys()
 	if got := git.deployedRevision(context.Background(), &store.Stack{Name: "g", Git: &store.GitSource{}}); got.Show {
 		t.Errorf("git: %+v", got)
 	}
@@ -167,24 +169,24 @@ func TestDeployedRevisionHiddenWhenNothingCanBeSaid(t *testing.T) {
 
 func TestRetainedRevisionOf(t *testing.T) {
 	stack := &store.Stack{Name: "demo"}
-	if got := deployedHandler(newFakeSource(3, false), fakeLedger{}).RetainedRevisionOf(context.Background(), stack); got != revID(3) {
+	if got := deployedHandler(newFakeSource(3, false)).RetainedRevisionOf(context.Background(), stack); got != revID(3) {
 		t.Fatalf("matching files: %q", got)
 	}
-	if got := deployedHandler(newFakeSource(3, true), fakeLedger{}).RetainedRevisionOf(context.Background(), stack); got != "" {
+	if got := deployedHandler(newFakeSource(3, true)).RetainedRevisionOf(context.Background(), stack); got != "" {
 		t.Fatalf("unretained edits must not name a revision: %q", got)
 	}
-	if got := deployedHandler(newFakeSource(0, false), fakeLedger{}).RetainedRevisionOf(context.Background(), stack); got != "" {
+	if got := deployedHandler(newFakeSource(0, false)).RetainedRevisionOf(context.Background(), stack); got != "" {
 		t.Fatalf("no revisions: %q", got)
 	}
 	unreadable := newFakeSource(3, false)
 	unreadable.err = store.ErrSourceUnavailable
-	if got := deployedHandler(unreadable, fakeLedger{}).RetainedRevisionOf(context.Background(), stack); got != "" {
+	if got := deployedHandler(unreadable).RetainedRevisionOf(context.Background(), stack); got != "" {
 		t.Fatalf("unreadable source: %q", got)
 	}
 	if got := (&Handler{}).RetainedRevisionOf(context.Background(), stack); got != "" {
 		t.Fatalf("no history: %q", got)
 	}
-	if got := deployedHandler(newFakeSource(3, false), fakeLedger{}).RetainedRevisionOf(context.Background(), &store.Stack{Name: "g", Git: &store.GitSource{}}); got != "" {
+	if got := deployedHandler(newFakeSource(3, false)).RetainedRevisionOf(context.Background(), &store.Stack{Name: "g", Git: &store.GitSource{}}); got != "" {
 		t.Fatalf("git: %q", got)
 	}
 }

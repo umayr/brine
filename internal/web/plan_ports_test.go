@@ -1,11 +1,8 @@
 package web
 
 import (
-	"bytes"
 	"strings"
 	"testing"
-
-	"github.com/umayr/brine/internal/dill"
 )
 
 func TestDescribePlanPort(t *testing.T) {
@@ -30,32 +27,6 @@ func TestDescribePlanPort(t *testing.T) {
 				t.Errorf("describePlanPort(%q, %q) = %q; want %q", tt.field, tt.value, got, tt.want)
 			}
 		})
-	}
-}
-
-func TestPlanDiffPortAndFingerprintPresentation(t *testing.T) {
-	ts, err := parseTemplates()
-	if err != nil {
-		t.Fatal(err)
-	}
-	result := &dill.PlanResult{Changes: []dill.PlanChange{{Service: "web", Kind: "recreate", Diffs: []dill.FieldDiff{
-		{Field: "config_hash", Before: "oldhash", After: "newhash"},
-		{Field: "port.80/tcp", Before: "80", After: "3001->80"},
-		{Field: "port.8081/tcp", Before: ":::80->8081"},
-		{Field: "port.90/tcp", After: "<script>alert(1)</script>"},
-	}}}, Summary: dill.PlanSummary{Recreate: 1}}
-	var buf bytes.Buffer
-	if err := ts.partials["plan-diff"].Execute(&buf, result); err != nil {
-		t.Fatal(err)
-	}
-	out := buf.String()
-	for _, want := range []string{"Configuration fingerprint changed", "<details", "oldhash", "Container port 80 / TCP; no host binding reported", "host port 3001 → container port 80 / TCP", "All IPv6 interfaces (::)", "Raw Dill port values", "&lt;script&gt;"} {
-		if !strings.Contains(out, want) {
-			t.Errorf("missing %q in %s", want, out)
-		}
-	}
-	if strings.Contains(out, "<script>alert(1)</script>") {
-		t.Fatal("port value was not escaped")
 	}
 }
 

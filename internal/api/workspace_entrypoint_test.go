@@ -23,7 +23,7 @@ func TestStackReadPreservesEmptyEntrypointContent(t *testing.T) {
 		t.Fatal(err)
 	}
 	router := chi.NewRouter()
-	Mount(router, nil, st, nil, nil, "docker", httpx.Timeouts{}, 0)
+	Mount(router, nil, st, nil, nil, httpx.Timeouts{}, 0)
 	for _, tc := range []struct{ path, field string }{
 		{"/api/stacks/empty/files/compose.pkl", "content"},
 		{"/api/stacks/empty", "pkl_content"},
@@ -70,7 +70,7 @@ func TestStackReadEndpointsReportEffectiveEntrypoint(t *testing.T) {
 		t.Fatal(err)
 	}
 	router := chi.NewRouter()
-	Mount(router, nil, st, nil, nil, "docker", httpx.Timeouts{}, 0)
+	Mount(router, nil, st, nil, nil, httpx.Timeouts{}, 0)
 	get := func(path string, dst any) {
 		t.Helper()
 		w := httptest.NewRecorder()

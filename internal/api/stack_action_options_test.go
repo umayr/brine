@@ -105,7 +105,8 @@ func TestTeardownRequiresExactStackConfirmationBeforeAdmission(t *testing.T) {
 		{"extra whitespace", `{"confirm":"demo "}`, http.StatusConflict, 0},
 		{"force unsupported", `{"confirm":"demo","force":true}`, http.StatusBadRequest, 0},
 		{"prior force request", `{"force":true}`, http.StatusBadRequest, 0},
-		{"exact", `{"confirm":"demo"}`, http.StatusOK, 1},
+		// Past the name check, with Brine's own agent off, nothing runs.
+		{"exact", `{"confirm":"demo"}`, http.StatusServiceUnavailable, 0},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			router, _, sourceChecks := newStackActionTestRouter(t)
@@ -136,12 +137,12 @@ func newStackActionTestRouter(t *testing.T) (*chi.Mux, *store.FSStore, *int) {
 	t.Helper()
 	st := newStackActionTestStore(t)
 	sourceChecks := 0
-	runner := dill.New("/must-not-run")
+	runner := dill.New()
 	runner.CheckSource = func(string) error {
 		sourceChecks++
 		return errors.New("synthetic source guard prevents runtime execution")
 	}
 	router := chi.NewRouter()
-	Mount(router, agent.NewLocalAgent(nil, runner), st, nil, nil, "docker", httpx.Timeouts{}, 0)
+	Mount(router, agent.NewLocalAgent(nil, runner), st, nil, nil, httpx.Timeouts{}, 0)
 	return router, st, &sourceChecks
 }

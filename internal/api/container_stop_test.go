@@ -48,7 +48,7 @@ func TestContainerStopDiagnostic(t *testing.T) {
 				return tc.err
 			}}
 			r := chi.NewRouter()
-			Mount(r, agent.NewLocalAgent(eng, nil), nil, nil, nil, "docker", httpx.Timeouts{}, 0)
+			Mount(r, agent.NewLocalAgent(eng, nil), nil, nil, nil, httpx.Timeouts{}, 0)
 			w := httptest.NewRecorder()
 			r.ServeHTTP(w, httptest.NewRequest(http.MethodPost, "/api/containers/synthetic/stop", nil))
 			if calls != 1 || w.Code != tc.status || w.Header().Get("Content-Type") != "application/json" {

@@ -3,6 +3,7 @@ package web
 import (
 	"context"
 	"errors"
+	"log"
 	"net/http"
 	"slices"
 	"strconv"
@@ -11,14 +12,16 @@ import (
 
 	"github.com/go-chi/chi/v5"
 	"github.com/umayr/brine/internal/auth"
+	"github.com/umayr/brine/internal/hostdeploy"
 	"github.com/umayr/brine/internal/secretfiles"
 	"github.com/umayr/brine/internal/secretproviders"
 	"github.com/umayr/brine/internal/secrets"
+	"github.com/umayr/brine/internal/store"
 )
 
 // EnableSecrets is startup-only.
-func (h *Handler) EnableSecrets(manager *secretfiles.Manager, local secretfiles.Local) {
-	h.secrets, h.localSecrets = manager, local
+func (h *Handler) EnableSecrets(manager *secretfiles.Manager) {
+	h.secrets = manager
 }
 
 // usesManagedSecrets is false for broker-registered stacks, and when that
@@ -75,14 +78,14 @@ func (h *Handler) managedSecrets(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	d.Revision = snapshot.Revision
-	// A stack that deploys to a paired host has its files there, not here.
-	declared, err := h.declaredSecrets(r.Context(), name, stack.PklPath, stack.RemoteGit == nil && stack.Host == "")
+	// The files are on the stack's host: a paired host, or this machine.
+	declared, err := h.declaredSecrets(r.Context(), stack)
 	d.DeclaredUnavailable = err != nil
 	if stack.Host != "" {
 		d.Where = h.hostName(stack.Host)
-		if err == nil {
-			h.hostSecretStatus(r.Context(), stack.Host, name, declared)
-		}
+	}
+	if host, deploys := h.deployHost(stack); err == nil && deploys {
+		h.hostSecretStatus(r.Context(), host, name, declared)
 	}
 	rows := map[string]*managedSecretRow{}
 	for _, s := range declared {
@@ -103,11 +106,11 @@ func (h *Handler) managedSecrets(w http.ResponseWriter, r *http.Request) {
 	h.renderPartial(w, r, "managed-secrets", d)
 }
 
-// hostSecretStatus fills in the status the paired host reports for each file.
+// hostSecretStatus fills in the status the stack's host reports for each file.
 // A host that is not connected, cannot deploy or does not answer in time leaves
 // the status empty, which the page shows as unknown.
 func (h *Handler) hostSecretStatus(ctx context.Context, host, stack string, declared []secretfiles.Status) {
-	if !h.hostDeployOn() || len(declared) == 0 {
+	if h.hostDeploy == nil || len(declared) == 0 {
 		return
 	}
 	required := make([]secretfiles.Requirement, len(declared))
@@ -128,29 +131,62 @@ func (h *Handler) hostSecretStatus(ctx context.Context, host, stack string, decl
 
 const hostSecretStatusTimeout = 5 * time.Second
 
-// declaredSecrets evaluates the current workspace source. A status is reported
-// only when Dill reports one for this host; otherwise it stays empty (unknown).
-func (h *Handler) declaredSecrets(ctx context.Context, name, path string, local bool) ([]secretfiles.Status, error) {
-	runner := h.localSecrets.Runner
-	if runner == nil {
+// RewriteSecrets writes the managed secret files of a stack on this machine
+// again through Brine's own agent, under the stack's lock, and starts nothing.
+func (h *Handler) RewriteSecrets(ctx context.Context, name string) error {
+	unlock, err := h.agent.Dill().LockStackContext(ctx, name)
+	if err != nil {
+		if errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded) {
+			return err
+		}
+		// The coordinator's only other refusal is the process quarantine.
+		log.Printf("secrets: %s: refused by the process quarantine: %v", name, err)
+		return hostdeploy.ErrQuarantined
+	}
+	defer unlock()
+	stack, err := h.store.Get(name)
+	if err != nil {
+		return err
+	}
+	host, deploys := h.deployHost(stack)
+	if !deploys || host != hostdeploy.LocalHost {
+		return hostdeploy.ErrNotDeployable
+	}
+	vars, err := h.hostVariables(name)
+	if err != nil {
+		return err
+	}
+	src, err := h.hostSource(ctx, stack)
+	if err != nil {
+		return err
+	}
+	return h.hostDeploy.RewriteSecrets(ctx, hostdeploy.PlanInput{Stack: name, Host: host, Entrypoint: stack.EffectiveEntrypoint(), Variables: vars, Source: src})
+}
+
+// declaredSecrets asks the stack's host, Brine's own agent for a stack on this
+// machine, which secret files the current source needs. A status is reported
+// only when Dill reports one there; otherwise it stays empty (unknown).
+func (h *Handler) declaredSecrets(ctx context.Context, stack *store.Stack) ([]secretfiles.Status, error) {
+	if run := h.agent.Dill(); run != nil && run.BeforeLegacyValidate != nil {
+		if err := run.BeforeLegacyValidate(ctx, stack.PklPath); err != nil {
+			return nil, err
+		}
+	}
+	host, deploys := h.deployHost(stack)
+	if !deploys {
 		return nil, secretfiles.ErrUnavailable
 	}
-	if runner.CheckSource != nil {
-		if err := runner.CheckSource(path); err != nil {
-			return nil, err
-		}
+	vars, err := h.hostVariables(stack.Name)
+	if err != nil {
+		return nil, err
 	}
-	if runner.BeforeLegacyValidate != nil {
-		if err := runner.BeforeLegacyValidate(ctx, path); err != nil {
-			return nil, err
-		}
+	src, err := h.hostSource(ctx, stack)
+	if err != nil {
+		return nil, err
 	}
-	if local {
-		if status, err := h.localSecrets.Status(ctx, name, path); err == nil {
-			return status, nil
-		}
-	}
-	required, err := h.localSecrets.Requirements(ctx, name, path)
+	ctx, cancel := context.WithTimeout(ctx, hostSecretStatusTimeout)
+	defer cancel()
+	required, err := h.hostDeploy.Requirements(ctx, hostdeploy.PlanInput{Stack: stack.Name, Host: host, Entrypoint: stack.EffectiveEntrypoint(), Variables: vars, Source: src})
 	if err != nil {
 		return nil, err
 	}

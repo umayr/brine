@@ -27,7 +27,7 @@ for (const scenario of ['network loss', 'HTTP failure', 'unexpected HTML success
     });
     await page.goto(new URL(resource, base).href);
     const remove = page.getByRole('button', { name: 'Delete', exact: true });
-    const deploy = page.getByRole('button', { name: 'Deploy', exact: true });
+    const deploy = page.locator('#host-plan-button');
     await remove.focus();
     page.once('dialog', dialog => dialog.accept('not-the-stack'));
     await page.keyboard.press('Enter');

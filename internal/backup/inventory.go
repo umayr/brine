@@ -13,7 +13,6 @@ import (
 	"github.com/umayr/brine/internal/auth"
 	"github.com/umayr/brine/internal/hostdeploy"
 	"github.com/umayr/brine/internal/legacybroker"
-	"github.com/umayr/brine/internal/localattempts"
 	"github.com/umayr/brine/internal/secretbindings"
 	"github.com/umayr/brine/internal/snapshothistory"
 	"github.com/umayr/brine/internal/store"
@@ -52,10 +51,7 @@ func Load(ctx context.Context, manifest Manifest, target string, keys Keys) (Inv
 			// The archive is bound to its original path, not to this copy.
 			err = loadSourceHistory(ctx, inventory, root, source.Path, keys.SourceHistory, filepath.Join(target, "data"))
 		case "local-attempts":
-			var attempts *localattempts.Store
-			if attempts, err = localattempts.Open(root); err == nil {
-				err = attempts.Close()
-			}
+			// Retired local attempt history in an older backup: nothing reads it.
 		}
 		// Loader errors can quote file contents, so only the section is reported.
 		if err != nil {

@@ -9,6 +9,7 @@ import (
 	"github.com/umayr/brine/internal/agentapi"
 	"github.com/umayr/brine/internal/hostdeploy"
 	"github.com/umayr/brine/internal/hosts"
+	"github.com/umayr/brine/internal/secretbindings"
 	"github.com/umayr/brine/internal/web"
 )
 
@@ -38,6 +39,13 @@ func (s *Server) EnableLocalAgent(client agentapi.HostServiceClient) {
 	s.mount.EnableLocalDeploys()
 }
 
+// SetLocalDeploysOff is startup-only: stacks on this machine cannot deploy, for
+// reason, a fixed sentence the pages and the API show. Their reads still work.
+func (s *Server) SetLocalDeploysOff(reason string) {
+	s.web.SetLocalDeploysOff(reason)
+	s.mount.SetLocalDeploysOff(reason)
+}
+
 // SetShutdownDrain is startup-only: drain runs first when Brine stops, and
 // returns once the deploys Brine's own agent is running have finished or its
 // wait ran out, with the deadline by which the stop must be over. Until then
@@ -56,8 +64,19 @@ func (s *Server) hostDeploys() *hostdeploy.Service {
 	if s.deploys == nil {
 		s.deploys = hostdeploy.New(s.deployDirectory(), hostdeploy.NewStore(filepath.Join(s.cfg.DataDir, "host-deploys")), s.secrets)
 		s.deploys.LocalGate = s.localGate
+		s.deploys.Quarantine = s.quarantined
 	}
 	return s.deploys
+}
+
+// quarantined is the process quarantine the runner's coordinator checks: a
+// record the dill program left before the upgrade refuses the stack on every
+// path through Brine's own agent, as it did on the API's.
+func (s *Server) quarantined(stack string) error {
+	if s.agent == nil || s.agent.Dill() == nil || s.agent.Dill().Coordinator.CheckAdmission == nil {
+		return hostdeploy.ErrNoQuarantine
+	}
+	return s.agent.Dill().Coordinator.CheckAdmission(secretbindings.DeploymentID(stack))
 }
 
 // errNoLegacyGate refuses a local deploy when the gate was never wired: a

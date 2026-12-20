@@ -14,22 +14,20 @@ import (
 )
 
 type Config struct {
-	Port                   string
-	Bind                   string // literal listen address
-	DataDir                string
-	Engine                 string // "docker" | "podman"
-	EngineSocket           string // Docker-compatible engine host/socket, e.g. unix:///var/run/docker.sock
-	DillBin                string // path to dill binary
-	StagingSocket          string // opt-in local dill-serve Unix socket
-	StagingIdentity        string // operator-asserted stable target identifier
-	SecretProviders        string // optional private operator policy of secret provider connections
-	SecretsDir             string // where Dill reads secret files on this host
-	SourceHistoryDir       string // existing separately initialized private source-revision archive
-	SourceHistoryKey       string // pre-existing 32-byte key in a separate private directory
-	SourceHistoryLimits    snapshothistory.SourceArchiveLimits
-	Dev                    bool   // hot-reload templates in dev mode
-	LocalConsoleOrigin     string // explicit browser origin; empty disables local console
-	LocalAttemptHistoryDir string // explicitly provisioned private Linux local attempt evidence
+	Port                string
+	Bind                string // literal listen address
+	DataDir             string
+	Engine              string // "docker" | "podman"
+	EngineSocket        string // Docker-compatible engine host/socket, e.g. unix:///var/run/docker.sock
+	StagingSocket       string // opt-in local dill-serve Unix socket
+	StagingIdentity     string // operator-asserted stable target identifier
+	SecretProviders     string // optional private operator policy of secret provider connections
+	SecretsDir          string // where Dill reads secret files on this host
+	SourceHistoryDir    string // existing separately initialized private source-revision archive
+	SourceHistoryKey    string // pre-existing 32-byte key in a separate private directory
+	SourceHistoryLimits snapshothistory.SourceArchiveLimits
+	Dev                 bool   // hot-reload templates in dev mode
+	LocalConsoleOrigin  string // explicit browser origin; empty disables local console
 
 	// Remote read-only access is opt-in; paths must be operator-controlled.
 	// AgentsEnabled lets other hosts connect with their own agent. AgentImage is
@@ -88,7 +86,6 @@ func Default() *Config {
 		Bind:    "127.0.0.1",
 		DataDir: filepath.Join(home, ".brine"),
 		Engine:  "docker",
-		DillBin: "dill",
 
 		AuthUser:     os.Getenv("BRINE_AUTH_USER"),
 		AuthPassword: os.Getenv("BRINE_AUTH_PASSWORD"),
@@ -118,9 +115,6 @@ func (c *Config) Validate() error {
 	}
 	if !imageReference.MatchString(c.AgentImage) {
 		return fmt.Errorf("agent image must be an image reference such as ghcr.io/umayr/brine:v1.2.3")
-	}
-	if err := c.validateLocalAttemptHistory(); err != nil {
-		return err
 	}
 	if err := c.validateLocalConsole(); err != nil {
 		return err

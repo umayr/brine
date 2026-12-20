@@ -2,7 +2,6 @@ package api
 
 import (
 	"context"
-	"io"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -40,36 +39,29 @@ func TestLifecycleCompletesDespiteStalledOutput(t *testing.T) {
 	if _, err = st.Create("demo", "old"); err != nil {
 		t.Fatal(err)
 	}
-	runner := dill.New("unused")
-	h := stackHandler{store: st, agent: agent.NewLocalAgent(nil, runner), deployTimeout: time.Second}
+	runner := dill.New()
+	ran := make(chan struct{})
+	fake := &fakeHostStacks{run: HostRun{Outcome: "success", RequestID: "abc"}}
+	fake.onRun = func(*http.Request) { close(ran) }
+	h := stackHandler{store: st, agent: agent.NewLocalAgent(nil, runner), deployTimeout: time.Second, hosts: fake, localDeploys: true}
 	route := chi.NewRouteContext()
 	route.URLParams.Add("name", "demo")
 	r := httptest.NewRequest("POST", "/", nil).WithContext(context.WithValue(context.Background(), chi.RouteCtxKey, route))
 	w := &stalledObserver{header: make(http.Header), entered: make(chan struct{})}
-	effect := make(chan struct{})
 	done := make(chan struct{})
 	go func() {
 		defer close(done)
-		h.lifecycle(w, r, "stop", false, func(ctx context.Context, _ string, out io.Writer) error {
-			out.Write([]byte("progress"))
-			select {
-			case <-w.entered:
-			case <-ctx.Done():
-				return ctx.Err()
-			}
-			close(effect)
-			return nil
-		})
+		h.lifecycle(w, r, "stop")
 	}()
 	select {
-	case <-effect:
+	case <-ran:
 	case <-time.After(time.Second):
 		t.Fatal("operation blocked on observer")
 	}
 	select {
 	case <-done:
 	case <-time.After(3 * time.Second):
-		t.Fatal("observer failed to join")
+		t.Fatal("handler did not return")
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), time.Second)
 	defer cancel()

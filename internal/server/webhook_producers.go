@@ -5,7 +5,6 @@ import (
 	"log"
 	"time"
 
-	"github.com/umayr/brine/internal/dill"
 	gitpkg "github.com/umayr/brine/internal/git"
 	"github.com/umayr/brine/internal/webhooks"
 )
@@ -128,15 +127,6 @@ func (s *Server) newWebhookObservation(ctx context.Context, path, action string,
 func (s *Server) configureWebhookProducers() {
 	if s.remoteDeploy != nil {
 		s.remoteDeploy.SetExecutionObserver(s.newRemoteExecutionObservation)
-	}
-	if s.agent != nil && s.agent.Dill() != nil {
-		s.agent.Dill().ObserveLifecycle = func(ctx context.Context, path, action string) (dill.LifecycleObserver, error) {
-			observer, e := s.newWebhookObservation(ctx, path, action, false)
-			if observer == nil {
-				return nil, e
-			}
-			return observer, nil
-		}
 	}
 	if s.git != nil {
 		s.git.ObservePull = func(ctx context.Context, repo string) (gitpkg.PullObserver, error) {

@@ -34,6 +34,16 @@ func (h ownHost) Client(id string) (agentapi.HostServiceClient, error) {
 	return h.agent.Client(), nil
 }
 
+// ownService is the deploy service of Brine's own host, with a process
+// quarantine that admits everything: the data directory of the test has no
+// record, and a service without the check refuses every local action.
+func ownService(t *testing.T, own *localAgent) *hostdeploy.Service {
+	t.Helper()
+	svc := hostdeploy.New(ownHost{own}, hostdeploy.NewStore(t.TempDir()), nil)
+	svc.Quarantine = func(string) error { return nil }
+	return svc
+}
+
 // ownAgentRig is Brine's own agent on a throwaway engine, started the way Brine
 // starts it.
 type ownAgentRig struct {
@@ -90,7 +100,7 @@ func startOwnAgent(t *testing.T) *ownAgentRig {
 	// folder, and refuses later changes on that engine while markers name several
 	// folders. Registered before the agent's Close, this runs after it.
 	t.Cleanup(func() { removeStateMarkers(t, address, filepath.Join(data, "local-agent", "state")) })
-	own, err := startLocalAgent(data, filepath.Join(data, "secrets"), kind, address, true, containers, t.Logf)
+	own, err := startLocalAgent(data, filepath.Join(data, "secrets"), kind, address, containers, t.Logf)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -112,7 +122,7 @@ func TestBrinesOwnAgentPlansOnARealEngine(t *testing.T) {
 	stack := fmt.Sprintf("b5a-%d", time.Now().UnixNano()%1_000_000)
 	main := fmt.Sprintf("amends \"dill.pkl\"\nconfig {\n  engine = %q\n  services {\n    [\"web\"] {\n      image = \"docker.io/library/alpine:3.22\"\n      command = List(\"sleep\", \"3600\")\n    }\n  }\n}\n", kind)
 	files := map[string]string{"dill.pkl": string(schema), "main.pkl": main}
-	svc := hostdeploy.New(ownHost{own}, hostdeploy.NewStore(t.TempDir()), nil)
+	svc := ownService(t, own)
 	rec, err := svc.Plan(t.Context(), hostdeploy.PlanInput{Stack: stack, Host: "local", Actor: "owner", Entrypoint: "main.pkl",
 		Source: hostdeploy.Source{Kind: "workspace", Archive: func() (io.ReadCloser, error) {
 			return hostdeploy.ArchiveFiles([]string{"dill.pkl", "main.pkl"}, func(n string) (string, error) { return files[n], nil })
@@ -142,7 +152,7 @@ func TestBrinesOwnAgentPlansOnARealEngine(t *testing.T) {
 
 // TestBrinesOwnAgentKeepsRelativeBinds deploys a stack with a relative bind
 // mount through Brine's own agent, then deploys it again from a new upload. The
-// bind resolves in the stack's files, as for the dill program, not in the
+// bind resolves in the stack's folder in the data directory, not in the
 // upload: the source stays the same and the container is left as it is. The
 // test removes what it made. See startOwnAgent for the engine it needs.
 func TestBrinesOwnAgentKeepsRelativeBinds(t *testing.T) {
@@ -151,7 +161,7 @@ func TestBrinesOwnAgentKeepsRelativeBinds(t *testing.T) {
 	t.Cleanup(func() { removeEngineStack(t, rig.address, stack) })
 	root := filepath.Join(rig.data, "local-agent", "stacks", stack)
 	main := fmt.Sprintf("amends \"dill.pkl\"\nconfig {\n  engine = %q\n  services {\n    [\"web\"] {\n      image = \"docker.io/library/alpine:3.22\"\n      command = List(\"sleep\", \"3600\")\n      mounts { new BindMount { source = \"./data\"; target = \"/data\" }; new BindMount { source = \"./app.conf\"; target = \"/app.conf\" } }\n    }\n  }\n}\n", rig.kind)
-	svc := hostdeploy.New(ownHost{rig.own}, hostdeploy.NewStore(t.TempDir()), nil)
+	svc := ownService(t, rig.own)
 	deploy := func(files map[string]string) *agentapi.DeployPlan {
 		t.Helper()
 		names := slices.Sorted(maps.Keys(files))

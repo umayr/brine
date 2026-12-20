@@ -109,7 +109,7 @@ func TestBackupSnapshotAndRestoreDrill(t *testing.T) {
 	must(err)
 	defer broker.Close()
 
-	s := New(cfg, agent.NewLocalAgent(nil, dill.New("dill")), st, nil, nil, authn)
+	s := New(cfg, agent.NewLocalAgent(nil, dill.New()), st, nil, nil, authn)
 	s.webhooks, err = webhooks.OpenExisting(webhooks.Config{Directory: cfg.WebhooksDir, EncryptionKey: bytes.Clone(key)})
 	must(err)
 	defer s.webhooks.Close()

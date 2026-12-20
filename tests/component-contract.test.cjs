@@ -196,7 +196,7 @@ test('stream status handles markers split at every chunk boundary', () => {
   }
 });
 
-test('legacy deploy pages report interrupted streams as unknown', async () => {
+test('streamed Git push reports interrupted streams as unknown, and the stack index deploys nothing itself', async () => {
   const ui = require('../internal/web/static/ui.js');
   for (const scenario of ['eof', 'read-error', 'fetch-error', 'error-marker', 'done-marker']) {
     const expected = scenario === 'error-marker' ? 'failed' : scenario === 'done-marker' ? 'complete' : 'unknown';
@@ -210,23 +210,16 @@ test('legacy deploy pages report interrupted streams as unknown', async () => {
       }})}};
     };
     const detail = read('internal/web/templates/stacks/detail.html');
-    const script = detail.slice(detail.indexOf('async function runAction('), detail.indexOf('</script>', detail.indexOf('async function runAction(')));
-    const elements = Object.fromEntries(['action-output', 'action-log', 'action-title', 'action-status', 'deploy-button', 'plan-button', 'plan-result'].map(id => [id, {textContent: '', dataset: {}, classList: {remove() {}}, replaceChildren() {}}]));
+    const script = detail.slice(detail.indexOf('async function pushStack('), detail.indexOf('</script>', detail.indexOf('async function pushStack(')));
+    const elements = Object.fromEntries(['action-output', 'action-log', 'action-title', 'action-status', 'host-plan-button', 'plan-result'].map(id => [id, {textContent: '', dataset: {}, classList: {remove() {}}, replaceChildren() {}}]));
     const context = {document: {body: {dataset: {}}, getElementById: id => elements[id] || null, querySelectorAll: () => []}, htmx: {trigger() {}}, fetch, BrineUI: ui, brineHeaders: x => x, showToast() {}, TextDecoder, Date};
     vm.createContext(context); vm.runInContext(script, context);
-    await context.runAction('up', 'test');
+    await context.pushStack('test', '{}');
     assert.equal(elements['action-status'].textContent, expected, `detail ${scenario}`);
-    if (expected === 'unknown') assert.match(elements['action-log'].textContent, /Inspect resources before retrying/);
-
-    const index = read('internal/web/templates/stacks/index.html');
-    const deploy = index.slice(index.indexOf('async function deployStack('), index.indexOf('async function deleteStack('));
-    const toasts = [];
-    const indexContext = {document: {getElementById: () => null}, fetch, BrineUI: ui, brineHeaders: () => ({}), showToast: message => toasts.push(message), stackActions: new Map(), updateStackActions() {}, lucide: {createIcons() {}}, TextDecoder};
-    vm.createContext(indexContext); vm.runInContext(deploy, indexContext);
-    await indexContext.deployStack('test', {});
-    assert.match(toasts.at(-1), new RegExp(expected, 'i'), `index ${scenario}`);
-    if (expected === 'unknown') assert.match(toasts.at(-1), /inspect resources before retrying/i);
+    if (expected === 'unknown') assert.match(elements['action-log'].textContent, /Inspect the local repository and remote branch before retrying/);
   }
+  // The stack list deploys nothing itself: every stack is reviewed on its page.
+  assert.ok(!read('internal/web/templates/stacks/index.html').includes('deployStack'));
 });
 
 test('new file fields assign untrusted names as DOM values, never HTML', () => {
@@ -362,9 +355,9 @@ test('git actions refresh revision state and streamed push failure remains faile
   const template = read('internal/web/templates/stacks/detail.html');
   assert.match(template, /hx-on::after-request="htmx\.trigger\(document\.body, 'git-refresh'\)"/);
   assert.match(template, /id="git-state-values"[^>]*hx-trigger="git-refresh from:body"[^>]*hx-select="#git-state-values"/);
-  const script = template.slice(template.indexOf('async function runAction('), template.indexOf('</script>', template.indexOf('async function runAction(')));
+  const script = template.slice(template.indexOf('async function pushStack('), template.indexOf('</script>', template.indexOf('async function pushStack(')));
   for (const [marker, expected] of [['[brine:error] push failed', 'failed'], ['[brine:done] git push complete', 'complete']]) {
-    const elements = Object.fromEntries(['action-output', 'action-log', 'action-title', 'action-status', 'deploy-button', 'plan-button', 'plan-result'].map(id => [id, {textContent: '', dataset: {}, classList: {remove() {}}, replaceChildren(){}, scrollTop: 0, scrollHeight: 0}]));
+    const elements = Object.fromEntries(['action-output', 'action-log', 'action-title', 'action-status', 'host-plan-button', 'plan-result'].map(id => [id, {textContent: '', dataset: {}, classList: {remove() {}}, replaceChildren(){}, scrollTop: 0, scrollHeight: 0}]));
     const events = []; let readCount = 0;
     const context = {
       document: {body: {dataset: {}}, getElementById: id => elements[id] || null, querySelectorAll: () => []},
@@ -374,7 +367,7 @@ test('git actions refresh revision state and streamed push failure remains faile
       showToast() {}, TextDecoder, Date,
     };
     vm.createContext(context); vm.runInContext(script, context);
-    await context.runAction('git/push', 'test', 'POST', '{}', 'application/json');
+    await context.pushStack('test', '{}');
     assert.equal(elements['action-status'].textContent, expected);
     assert.ok(events.includes('git-refresh'));
   }

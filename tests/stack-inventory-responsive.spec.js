@@ -26,8 +26,8 @@ for (const width of [320, 390]) {
         expect(box.x).toBeGreaterThanOrEqual(0);
         expect(box.x + box.width).toBeLessThanOrEqual(width + 1);
       }
-      for (const name of ['Deploy', 'Edit', 'Delete']) {
-        const action = row.getByRole(name === 'Edit' ? 'link' : 'button', { name, exact: true });
+      for (const name of ['Review', 'Edit', 'Delete']) {
+        const action = row.getByRole(name === 'Delete' ? 'button' : 'link', { name, exact: true });
         await action.scrollIntoViewIfNeeded();
         await expect(action).toBeInViewport();
         const box = await action.boundingBox();

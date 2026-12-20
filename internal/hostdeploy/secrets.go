@@ -1,6 +1,7 @@
 package hostdeploy
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -111,20 +112,64 @@ func (s *Service) writeSecrets(ctx context.Context, c agentapi.HostServiceClient
 		return hostWriter{c}, nil
 	}
 	requirements := func(ctx context.Context) ([]secretfiles.Requirement, error) {
-		resp, err := c.SecretRequirements(ctx, &agentapi.SecretRequirementsRequest{Stack: stack, Recipe: recipe})
-		if err != nil {
-			return nil, err
-		}
-		if ref := resp.GetRefusal(); ref != nil || resp.GetGrants() == nil {
-			return nil, &Refused{Refusal: ref}
-		}
-		var out []secretfiles.Requirement
-		for _, g := range resp.GetGrants().GetItems() {
-			out = append(out, secretfiles.Requirement{Name: g.GetName(), UID: uint32(g.GetUid()), GID: uint32(g.GetGid()), Mode: fmt.Sprintf("%04o", g.GetMode())})
-		}
-		return out, nil
+		return secretRequirements(ctx, c, stack, recipe)
 	}
 	return s.Secrets.Prepare(ctx, stack, target, open, requirements)
+}
+
+// secretRequirements asks the host which secret files the recipe's services
+// need.
+func secretRequirements(ctx context.Context, c agentapi.HostServiceClient, stack string, recipe *agentapi.DeployRecipe) ([]secretfiles.Requirement, error) {
+	resp, err := c.SecretRequirements(ctx, &agentapi.SecretRequirementsRequest{Stack: stack, Recipe: recipe})
+	if err != nil {
+		return nil, err
+	}
+	if ref := resp.GetRefusal(); ref != nil || resp.GetGrants() == nil {
+		return nil, &Refused{Refusal: ref}
+	}
+	var out []secretfiles.Requirement
+	for _, g := range resp.GetGrants().GetItems() {
+		out = append(out, secretfiles.Requirement{Name: g.GetName(), UID: uint32(g.GetUid()), GID: uint32(g.GetGid()), Mode: fmt.Sprintf("%04o", g.GetMode())})
+	}
+	return out, nil
+}
+
+// RewriteSecrets writes the stack's managed secret files to its host again, as
+// before a deploy, and starts nothing: a reboot clears the files of stacks on
+// this machine while their containers come back. The gate of a deploy on
+// Brine's own host applies, so a stack it refuses has nothing written.
+func (s *Service) RewriteSecrets(ctx context.Context, in PlanInput) error {
+	if _, err := s.admitLocal(ctx, in.Stack, in.Host, ActionUp, cmp.Or(in.Actor, "brine: the startup secret rewrite"), false); err != nil {
+		return err
+	}
+	c, desc, err := s.describe(ctx, in.Host, ActionUp)
+	if err != nil {
+		return err
+	}
+	upload, err := s.upload(ctx, c, in)
+	if err != nil {
+		return err
+	}
+	req := request(&in, ActionUp, upload.GetSnapshotId())
+	req.Recipe.Variables = in.Variables
+	_, err = s.writeSecrets(ctx, c, desc, in.Stack, in.Host, req.Recipe)
+	return err
+}
+
+// Requirements asks the stack's host which secret files its recipe needs. The
+// project is uploaded as for a plan; nothing is planned, written or saved.
+func (s *Service) Requirements(ctx context.Context, in PlanInput) ([]secretfiles.Requirement, error) {
+	c, err := s.Dir.Client(in.Host)
+	if err != nil {
+		return nil, err
+	}
+	upload, err := s.upload(ctx, c, in)
+	if err != nil {
+		return nil, err
+	}
+	req := request(&in, ActionUp, upload.GetSnapshotId())
+	req.Recipe.Variables = in.Variables
+	return secretRequirements(ctx, c, in.Stack, req.Recipe)
 }
 
 // prepareSecrets writes the files again just before the request is sent, so the

@@ -144,6 +144,8 @@ func newFake() *fakeHost {
 func setup(t *testing.T, f *fakeHost) (*Service, PlanInput) {
 	t.Helper()
 	s := New(dir{f}, NewStore(t.TempDir()), nil)
+	// No process quarantine record names a stack, as on most machines.
+	s.Quarantine = func(string) error { return nil }
 	in := PlanInput{
 		Stack: "web", Host: "h1", Entrypoint: "compose.pkl", Actor: "owner",
 		Variables: map[string]string{"BRINE_VAR_A": "1"},

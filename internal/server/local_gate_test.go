@@ -25,7 +25,7 @@ func TestLocalGateIsTheRunnersLegacyGate(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	runner := dill.New("")
+	runner := dill.New()
 	s := New(cfg, agent.NewLocalAgent(nil, runner), st, nil, nil, nil)
 	gate := s.hostDeploys().LocalGate
 	if gate == nil {

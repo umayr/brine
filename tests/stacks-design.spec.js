@@ -79,7 +79,7 @@ for (const theme of ['dark', 'light']) {
     test('action bar is visible, Compose is the default tab, disabled controls say why', async ({ page }) => {
       await page.goto(`${base}/stacks/media`);
       const actions = page.getByRole('group', { name: 'Stack actions' });
-      for (const name of ['Deploy', 'Plan', 'Start', 'Stop', 'Restart', 'Down', 'Restore', 'Teardown', 'Delete']) {
+      for (const name of ['Plan', 'Start', 'Stop', 'Restart', 'Down', 'Restore', 'Teardown', 'Delete']) {
         await expect(actions.getByRole('button', { name: new RegExp(`^${name}( p)?$`) })).toBeVisible();
       }
       await expect(page.getByRole('tab', { name: 'Compose', exact: true })).toHaveAttribute('aria-selected', 'true');
@@ -121,14 +121,14 @@ test('phone stack list shows two-line cards with actions in reach', async ({ pag
   await page.setViewportSize({ width: 390, height: 850 });
   await page.goto(`${big}/stacks`);
   const row = page.locator('#stack-row-ingest');
-  await expect(row.getByRole('button', { name: 'Deploy' })).toBeInViewport();
+  await expect(row.getByRole('link', { name: 'Review' })).toBeInViewport();
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
 });
 
 test('phone stack detail keeps lifecycle actions visible without overflow', async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 850 });
   await page.goto(`${base}/stacks/media`);
-  for (const name of ['Deploy', 'Plan', 'Restore', 'Teardown', 'Delete']) {
+  for (const name of ['Plan', 'Restore', 'Teardown', 'Delete']) {
     const control = page.getByRole('group', { name: 'Stack actions' }).getByRole('button', { name: new RegExp(`^${name}( p)?$`) });
     await control.scrollIntoViewIfNeeded();
     await expect(control).toBeInViewport();
@@ -136,12 +136,17 @@ test('phone stack detail keeps lifecycle actions visible without overflow', asyn
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
 });
 
-test('Plan keyboard shortcut and palette actions exist; Deploy has no single key', async ({ page }) => {
+test('Plan keyboard shortcut and palette actions exist; the other actions have no single key', async ({ page }) => {
   await page.goto(`${base}/stacks/media`);
-  await expect(page.locator('#plan-button')).toHaveAttribute('data-key', 'p');
-  await expect(page.locator('#plan-button')).toHaveAttribute('aria-keyshortcuts', 'p');
+  const plan = page.locator('#host-plan-button');
+  await expect(plan).toHaveAttribute('data-key', 'p');
+  await expect(plan).toHaveAttribute('aria-keyshortcuts', 'p');
+  await expect(plan).toHaveAttribute('data-palette-action', 'Plan');
   // The visible key hint must not leak into the accessible name.
-  await expect(page.getByRole('button', { name: 'Plan', exact: true })).toHaveAttribute('id', 'plan-button');
-  await expect(page.locator('#deploy-button')).not.toHaveAttribute('data-key', /.+/);
-  await expect(page.locator('#deploy-button')).toHaveAttribute('data-palette-action', 'Deploy');
+  await expect(page.getByRole('button', { name: 'Plan', exact: true })).toHaveAttribute('id', 'host-plan-button');
+  for (const id of ['start', 'stop', 'restart', 'down', 'teardown']) {
+    const button = page.locator(`#host-${id}-button`);
+    await expect(button).not.toHaveAttribute('data-key', /.+/);
+    await expect(button).toHaveAttribute('data-palette-action', id[0].toUpperCase() + id.slice(1));
+  }
 });

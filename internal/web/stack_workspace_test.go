@@ -6,8 +6,6 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/umayr/brine/internal/dill"
-	"github.com/umayr/brine/internal/planstate"
 	"github.com/umayr/brine/internal/store"
 	"github.com/umayr/brine/internal/target"
 )
@@ -34,23 +32,11 @@ func TestProjectInspectionReachableWithoutPlanning(t *testing.T) {
 		}
 	}
 }
-func TestEndpointLabelsAndVariableFreePlanTags(t *testing.T) {
+func TestEndpointLabels(t *testing.T) {
 	for _, tc := range []struct{ socket, label string }{{"/run/docker.sock", "Local"}, {"tcp://example.invalid:2376", "Network endpoint"}, {"", "Unconfirmed"}} {
 		if got := target.Configured("docker", tc.socket).Location(); got != tc.label {
 			t.Fatalf("selector %q: %s", tc.socket, got)
 		}
-	}
-	s := &store.Stack{Name: "demo", Entrypoint: "a.pkl"}
-	run := &dill.Runner{}
-	tag, e := planstate.Tag(s, run)
-	if e != nil || len(tag) != 64 {
-		t.Fatal("missing tag without variable store")
-	}
-	other := *s
-	other.Entrypoint = "b.pkl"
-	next, e := planstate.Tag(&other, run)
-	if e != nil || next == tag {
-		t.Fatal("registration change did not invalidate tag")
 	}
 }
 
@@ -67,17 +53,17 @@ func TestDeployDisabledReasonIsVisibleAndDescribed(t *testing.T) {
 		return out.String()
 	}
 	stack := &store.Stack{Name: "demo"}
-	for reason, data := range map[string]*stackDetailData{
-		"Migrate off the retired secret broker first (Variables tab)": {Stack: stack, BrokerProtected: true},
-		"Update config.engine before deploying":                       {Stack: stack, EngineAlignment: engineAlignment{Blocked: true}},
-	} {
-		html := render(data)
-		if !strings.Contains(html, `aria-describedby="deploy-disabled-reason"`) || !strings.Contains(html, `<p id="deploy-disabled-reason" class="ui-action-note">`) || !(strings.Contains(html, "Deploy unavailable: "+reason+".") || strings.Contains(html, "Deploy, Start, Stop, Restart, Down, Teardown and Delete are unavailable: "+reason+".")) {
-			t.Fatalf("reason %q is not visible helper text linked to Deploy", reason)
-		}
+	html := render(&stackDetailData{Stack: stack, BrokerProtected: true})
+	if !strings.Contains(html, `aria-describedby="deploy-disabled-reason"`) || !strings.Contains(html, `<p id="deploy-disabled-reason" class="ui-action-note">`) || !strings.Contains(html, "Plan, Start, Stop, Restart, Down, Teardown and Delete are unavailable: Migrate off the retired secret broker first (Variables tab).") {
+		t.Fatal("the broker reason is not visible helper text linked to Plan")
 	}
-	if html := render(&stackDetailData{Stack: stack}); strings.Contains(html, "deploy-disabled-reason") {
-		t.Fatal("enabled Deploy must not render a disabled reason")
+	// A mismatched engine disables Plan with its own visible-to-assistive-tech reason.
+	html = render(&stackDetailData{Stack: stack, EngineAlignment: engineAlignment{Blocked: true}})
+	if !strings.Contains(html, `aria-describedby="engine-disabled-reason"`) || !strings.Contains(html, `id="engine-disabled-reason"`) || !strings.Contains(html, "Plan is unavailable: update config.engine before planning.") || strings.Contains(html, "deploy-disabled-reason") {
+		t.Fatal("the engine reason is not linked to Plan")
+	}
+	if html := render(&stackDetailData{Stack: stack}); strings.Contains(html, "deploy-disabled-reason") || strings.Contains(html, "engine-disabled-reason") {
+		t.Fatal("enabled Plan must not render a disabled reason")
 	}
 }
 
@@ -108,7 +94,9 @@ func TestProtectedStackDisablesEveryRuntimeAction(t *testing.T) {
 	}
 	render := func(protected bool) string {
 		var out bytes.Buffer
-		if e := templates.pages["stacks/detail.html"].Execute(&out, &stackDetailData{Stack: &store.Stack{Name: "demo"}, BrokerProtected: protected}); e != nil {
+		data := &stackDetailData{Stack: &store.Stack{Name: "demo"}, BrokerProtected: protected}
+		data.HostCanStart, data.HostCanStop, data.HostCanRestart, data.HostCanDown, data.HostCanTeardown = true, true, true, true, true
+		if e := templates.pages["stacks/detail.html"].Execute(&out, data); e != nil {
 			t.Fatal(e)
 		}
 		return out.String()
@@ -116,7 +104,7 @@ func TestProtectedStackDisablesEveryRuntimeAction(t *testing.T) {
 	buttons := func(html string) map[string]string {
 		found := map[string]string{}
 		for _, m := range regexp.MustCompile(`(?s)<button[^>]*data-stack-action[^>]*>.*?</button>`).FindAllString(html, -1) {
-			for _, name := range []string{"Deploy", "Start", "Stop", "Restart", "Down", "Teardown", "Delete"} {
+			for _, name := range []string{"Plan", "Start", "Stop", "Restart", "Down", "Teardown", "Delete"} {
 				if strings.Contains(m, "<span>"+name+"</span>") {
 					found[name] = m
 				}
@@ -124,17 +112,19 @@ func TestProtectedStackDisablesEveryRuntimeAction(t *testing.T) {
 		}
 		return found
 	}
+	// The disabled attribute itself, not hx-disabled-elt.
+	disabledAttr := regexp.MustCompile(`\sdisabled(\s|>)`)
 	blocked := buttons(render(true))
 	open := buttons(render(false))
-	for _, name := range []string{"Deploy", "Start", "Stop", "Restart", "Down", "Teardown", "Delete"} {
-		reason, described := "Migrate off the retired secret broker first", "deploy-disabled-reason"
+	for _, name := range []string{"Plan", "Start", "Stop", "Restart", "Down", "Teardown", "Delete"} {
+		described := "deploy-disabled-reason"
 		if name == "Delete" {
-			reason, described = "Migrate or remove it from the Variables tab", "delete-disabled-reason"
+			described = "delete-disabled-reason"
 		}
-		if b := blocked[name]; !strings.Contains(b, "disabled") || !strings.Contains(b, `aria-describedby="`+described+`"`) || !strings.Contains(b, reason) {
+		if b := blocked[name]; !disabledAttr.MatchString(b) || !strings.Contains(b, `aria-describedby="`+described+`"`) {
 			t.Errorf("%s is not disabled with the reason on a protected stack: %s", name, b)
 		}
-		if b := open[name]; b == "" || strings.Contains(b, "disabled") {
+		if b := open[name]; b == "" || disabledAttr.MatchString(b) {
 			t.Errorf("%s is disabled on an ordinary stack: %s", name, b)
 		}
 	}

@@ -11,7 +11,6 @@ import (
 	"time"
 
 	"github.com/umayr/brine/internal/hostdeploy"
-	"github.com/umayr/brine/internal/localattempts"
 	"github.com/umayr/brine/internal/store"
 	"github.com/umayr/brine/internal/webhooks"
 )
@@ -50,7 +49,6 @@ func outcomeTone(key string) string {
 
 // Source keys name where a record was read from.
 const (
-	srcAttempts = "attempts"
 	srcManual   = "manual"
 	srcGit      = "git"
 	srcWebhooks = "webhooks"
@@ -89,7 +87,8 @@ type activitySource struct {
 	Key, Label, State, Reason string
 }
 
-var activityIDPattern = regexp.MustCompile(`^[amgwd]-[0-9a-f]{32}$`)
+// Kinds: m manual intents, g Git, w webhooks, d deploys to hosts.
+var activityIDPattern = regexp.MustCompile(`^[mgwd]-[0-9a-f]{32}$`)
 
 // validActivityID is checked before any lookup; nothing else reaches a source.
 func validActivityID(id string) bool { return activityIDPattern.MatchString(id) }
@@ -114,58 +113,6 @@ func addField(fs *[]activityField, label, value string) {
 
 func remoteStatusHref(host, request string) string {
 	return "/remote/deployment?" + url.Values{"host": {host}, "id": {request}}.Encode()
-}
-
-// attemptRecords adapts local lifecycle attempts. A pending record older than
-// pendingAfter has no recorded outcome and is unknown, not in progress.
-func attemptRecords(stacks []stackAttempt, now time.Time, pendingAfter time.Duration) []activityRecord {
-	out := make([]activityRecord, 0, len(stacks))
-	for _, a := range stacks {
-		r := a.Record
-		rec := activityRecord{
-			ID: hashID("a", r.ID), Kind: srcAttempts, RecordKind: "Local attempt",
-			When: r.StartedAt, Finished: r.FinishedAt, Action: r.Input.Action, Stack: a.Stack,
-			Target: "Local", Source: "UI / API", Actor: r.Input.Actor,
-		}
-		if r.Input.Actor == "webhook" {
-			rec.Source = "Webhook"
-			rec.RecordKind = "Local attempt (webhook)"
-		}
-		switch r.State {
-		case localattempts.ReturnedOK:
-			rec.Outcome, rec.Label, rec.Note = outSucceeded, "Returned OK", "Dill returned without an error. Brine did not check the target afterwards."
-		case localattempts.ReturnedError:
-			rec.Outcome, rec.Label, rec.Note = outFailed, "Failed", "Returned an error. Effects may be partial; inspect the target before retrying."
-		case localattempts.Pending:
-			if now.Sub(r.StartedAt) <= pendingAfter {
-				rec.Outcome, rec.Label, rec.Note = outPending, "In progress", "Started; no outcome recorded yet."
-			} else {
-				rec.Outcome, rec.Label, rec.Note = outUnknown, "Unknown", "Started but no outcome was recorded. Inspect the target before retrying."
-			}
-		default:
-			rec.Outcome, rec.Label, rec.Note = outUnknown, "Unknown", "No terminal outcome was recorded. Inspect the target before retrying."
-		}
-		if op := r.Operation; op != nil {
-			rec.Note = op.Summary(r.State)
-			addField(&rec.Fields, "Dill outcome", op.Outcome)
-			addField(&rec.Fields, "Dill effects", op.Effects)
-			addField(&rec.Fields, "Dill operation ID", op.ID)
-		}
-		addField(&rec.Fields, "Attempt ID", r.ID)
-		addField(&rec.Fields, "Recorded state", string(r.State))
-		addField(&rec.Fields, "Started", stamp(r.StartedAt))
-		addField(&rec.Fields, "Finished", stamp(r.FinishedAt))
-		addField(&rec.Fields, "Stack source", r.Input.Source)
-		addField(&rec.Fields, "Attempted source revision", r.Input.SourceRevision)
-		addField(&rec.Fields, "Configured endpoint fingerprint", r.Input.TargetDigest)
-		addField(&rec.Fields, "Matched Brine-managed inputs", r.Input.InputsTag)
-		addField(&rec.Fields, "Workspace metadata updated", stamp(r.Input.SourceUpdatedAt))
-		rec.Links = append(rec.Links,
-			activityLink{"Lifecycle attempts for this stack", stackHref(a.Stack) + "/attempts", ""},
-			activityLink{"Open stack", stackHref(a.Stack), ""})
-		out = append(out, rec)
-	}
-	return out
 }
 
 // deployRecords adapts deploy records kept for paired hosts and Brine's own
@@ -597,25 +544,4 @@ func pageOf(total, want, size int) (start, end, page, pages int) {
 		end = total
 	}
 	return
-}
-
-// crossLinkWebhookAttempts links each local attempt launched by a webhook with the
-// webhook requests that could have started it, and back. The ledger records no
-// request reference, so this is a match on stack, action and time only; it is
-// offered as a possibility and never merges or hides a row.
-func crossLinkWebhookAttempts(recs []activityRecord) {
-	for i := range recs {
-		a := &recs[i]
-		if a.Kind != srcAttempts || a.Source != "Webhook" {
-			continue
-		}
-		for j := range recs {
-			w := &recs[j]
-			if w.Kind != srcWebhooks || w.Stack != a.Stack || w.Action != a.Action || w.Target != "Local" || w.When.IsZero() || a.When.Before(w.When) || a.When.After(w.Finished.Add(time.Minute)) {
-				continue
-			}
-			a.Links = append(a.Links, activityLink{"Possible webhook request", "/activity/" + w.ID, "Matched by stack, action and time only; the ledger records no request reference."})
-			w.Links = append(w.Links, activityLink{"Possible local attempt", "/activity/" + a.ID, "Matched by stack, action and time only; the ledger records no request reference."})
-		}
-	}
 }

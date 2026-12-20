@@ -2,16 +2,12 @@ package dill
 
 import (
 	"bytes"
-	"context"
 	"encoding/json"
 	"os"
 	"path/filepath"
 	"reflect"
-	"strconv"
 	"strings"
 	"testing"
-
-	"github.com/umayr/brine/internal/dillserve"
 )
 
 const goldens = "testdata/dill-0.28.0"
@@ -112,63 +108,6 @@ func TestGoldenPreflightContract(t *testing.T) {
 		}
 		if _, err := DecodePreflightResult(future); err == nil {
 			t.Error(name, "accepted as a future version")
-		}
-	}
-}
-
-// Operation results are not any other Dill output. Every other decoder here
-// must refuse them, including the successful ones and a future version.
-func TestGoldenOperationResultsRefusedByOtherDecoders(t *testing.T) {
-	type input struct {
-		body []byte
-		exit int
-	}
-	inputs := map[string]input{}
-	for name, raw := range goldenFiles(t, "operation") {
-		if name == "manifest.json" {
-			inputs[name] = input{body: raw}
-			continue
-		}
-		var fixture struct {
-			Exit     int             `json:"expectedExit"`
-			Expected json.RawMessage `json:"expected"`
-		}
-		if err := json.Unmarshal(raw, &fixture); err != nil || fixture.Expected == nil {
-			t.Fatal(name, "no expected result", err)
-		}
-		inputs[name] = input{fixture.Expected, fixture.Exit}
-	}
-	future := bytes.Replace(inputs["success.json"].body, []byte("dill.operation/1"), []byte("dill.operation/999"), 1)
-	inputs["synthetic future version"] = input{body: future}
-
-	id := strings.Repeat("a", 32)
-	for name, in := range inputs {
-		if _, err := DecodePreflightResult(in.body); err == nil {
-			t.Error(name, "decoded as preflight")
-		}
-		if err := parseValidateJSON(string(in.body)); err == nil {
-			t.Error(name, "read as a valid configuration")
-		}
-		if _, err := dillserve.ParseCatalog(context.Background(), id, in.body); err == nil {
-			t.Error(name, "decoded as snapshot catalog")
-		}
-
-		binary := filepath.Join(t.TempDir(), "dill")
-		output := filepath.Join(filepath.Dir(binary), "stdout")
-		if err := os.WriteFile(output, in.body, 0600); err != nil {
-			t.Fatal(err)
-		}
-		if err := os.WriteFile(binary, []byte("#!/bin/sh\ncat '"+output+"'\nexit "+strconv.Itoa(in.exit)+"\n"), 0700); err != nil {
-			t.Fatal(err)
-		}
-		r := New(binary)
-		r.Engine, r.Socket = "docker", "/tmp/never-contacted.sock"
-		r.ResolveStack = func(string) (string, error) { return "synthetic", nil }
-		if plan, err := r.Plan(context.Background(), "/tmp/synthetic.pkl"); err == nil || plan != nil {
-			t.Error(name, "read as a plan")
-		}
-		if containers, err := r.PS(context.Background(), "/tmp/synthetic.pkl"); err == nil || containers != nil {
-			t.Error(name, "read as a container list")
 		}
 	}
 }

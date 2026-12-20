@@ -6,7 +6,6 @@ import (
 	"testing"
 	"time"
 
-	"github.com/umayr/brine/internal/dill"
 	"github.com/umayr/brine/internal/engine"
 	"github.com/umayr/brine/internal/store"
 )
@@ -39,7 +38,6 @@ func TestParseTemplates(t *testing.T) {
 
 	wantPartials := []string{
 		"container-rows",
-		"plan-diff",
 		"stack-containers",
 		"image-rows",
 	}
@@ -106,30 +104,5 @@ func TestImageRowsUntagged(t *testing.T) {
 	}
 	if !strings.Contains(out, "Remove abcdef123456?") {
 		t.Errorf("expected ID fallback in confirm text, got %q", out)
-	}
-}
-
-func TestPlanDiffHeaderCountsOnlyChanges(t *testing.T) {
-	ts, err := parseTemplates()
-	if err != nil {
-		t.Fatalf("parseTemplates: %v", err)
-	}
-	result := &dill.PlanResult{
-		Changes: []dill.PlanChange{
-			{Service: "web", Kind: "noop"},
-			{Service: "api", Kind: "noop"},
-		},
-		Summary: dill.PlanSummary{Noop: 2},
-	}
-	var buf bytes.Buffer
-	if err := ts.partials["plan-diff"].Execute(&buf, result); err != nil {
-		t.Fatalf("plan-diff: %v", err)
-	}
-	out := buf.String()
-	if !strings.Contains(out, "0 changes") {
-		t.Errorf("expected 0 changes in header, got %q", out)
-	}
-	if strings.Contains(out, "2 changes") {
-		t.Errorf("header still counts noops: %q", out)
 	}
 }

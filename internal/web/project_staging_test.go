@@ -68,7 +68,7 @@ func TestStagingCookieConfirmationAndExactBytes(t *testing.T) {
 	if e = vars.Set("", "REGION", "north", false); e != nil {
 		t.Fatal(e)
 	}
-	runner := dill.New("dill")
+	runner := dill.New()
 	runner.Variables = vars
 	ag := agent.NewLocalAgent(nil, runner)
 	// Short socket path for Darwin's sun_path limit.

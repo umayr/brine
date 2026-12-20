@@ -3,8 +3,6 @@ package agent
 import (
 	"context"
 	"errors"
-	"io"
-	"time"
 
 	"github.com/umayr/brine/internal/dill"
 	"github.com/umayr/brine/internal/engine"
@@ -61,42 +59,4 @@ func ResolveManagedService(ctx context.Context, ag Agent, st store.StackStore, i
 		return nil, refuse("Owning stack identity could not be confirmed; no action was taken")
 	}
 	return &ManagedService{Stack: stackName, Service: service, PklPath: stack.PklPath}, nil
-}
-
-// Run executes action (start, stop or restart) for exactly this service through
-// the Dill runner, under the same per-stack admission lock as stack actions.
-func (m *ManagedService) Run(ctx context.Context, ag Agent, action string) error {
-	runner := ag.Dill()
-	if runner == nil {
-		return refuse("Dill is unavailable; no action was taken")
-	}
-	admit, cancel := context.WithTimeout(ctx, 30*time.Second)
-	unlock, err := runner.LockStackContext(admit, m.Stack)
-	cancel()
-	if err != nil {
-		return refuse("Stack is busy or blocked; no action was taken")
-	}
-	defer unlock()
-	switch action {
-	case "start":
-		err = runner.Start(ctx, m.PklPath, io.Discard, m.Service)
-	case "stop":
-		err = runner.Stop(ctx, m.PklPath, io.Discard, m.Service)
-	case "restart":
-		err = runner.Restart(ctx, m.PklPath, io.Discard, m.Service)
-	default:
-		return refuse("Unsupported container action")
-	}
-	if err != nil && ctx.Err() != nil {
-		// An interrupted or timed-out run may have changed the target.
-		return errors.Join(err, ctx.Err())
-	}
-	return err
-}
-
-// ManagedOutcomeUnknown reports whether err leaves the result of a Dill
-// operation undetermined. Such errors must never be shown as success or as a
-// definite failure.
-func ManagedOutcomeUnknown(err error) bool {
-	return errors.Is(err, dill.ErrProcessUnknown) || errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded)
 }

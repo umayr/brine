@@ -1,0 +1,46 @@
+package main
+
+import (
+	"os"
+	"path/filepath"
+
+	"github.com/umayr/dill/host"
+)
+
+// fakePkl stands in for the pkl program, so that validation runs through Dill's
+// host package without evaluating anything or reaching a package server. It
+// reports an evaluator failure with Pkl's own error layout, with frames in two
+// files, for the homepage stack, and a plain failure for every other.
+const fakePkl = `#!/bin/sh
+for last; do :; done
+if [ "$1" = format ]; then cat; exit 0; fi
+case "$last" in
+*/homepage/*)
+	dir=$(dirname "$last")
+	cat >&2 <<ERR
+–– Pkl Error ––
+Type mismatch: expected String, got Int <b>not markup</b> <img src=x onerror=window.injected=true>
+
+5 | engine = 1
+           ^
+at config#engine (file://$last, line 5)
+at config (file://$last, line 3)
+at shared (file://$dir/modules/shared.pkl, line 2)
+ERR
+	exit 1;;
+esac
+echo "Cannot evaluate this synthetic stack" >&2
+exit 1
+`
+
+func fixtureValidateOptions(dir string) (*host.ValidateOptions, error) {
+	bin := filepath.Join(dir, "fixture-pkl")
+	if err := os.WriteFile(bin, []byte(fakePkl), 0o700); err != nil {
+		return nil, err
+	}
+	cache := filepath.Join(dir, "pkl-cache")
+	if err := os.Mkdir(cache, 0o700); err != nil {
+		return nil, err
+	}
+	return &host.ValidateOptions{PklPath: bin, PklCacheDir: cache}, nil
+}

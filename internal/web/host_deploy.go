@@ -40,7 +40,25 @@ func (h *Handler) hostDeployOn() bool { return h.hosts != nil && h.hostDeploy !=
 
 // localDeployOn reports whether stacks on this machine deploy through Brine's
 // own agent.
-func (h *Handler) localDeployOn() bool { return h.localDeploys && h.hostDeploy != nil }
+func (h *Handler) localDeployOn() bool {
+	return h.localDeploys && h.hostDeploy != nil && h.localDeploysOff == ""
+}
+
+// SetLocalDeploysOff is startup-only: stacks on this machine cannot deploy, for
+// reason, which the pages show.
+func (h *Handler) SetLocalDeploysOff(reason string) { h.localDeploysOff = reason }
+
+// localDeploysOffReason is why stacks on this machine cannot deploy, or "" when
+// they can.
+func (h *Handler) localDeploysOffReason() string {
+	switch {
+	case h.localDeployOn():
+		return ""
+	case h.localDeploysOff != "":
+		return h.localDeploysOff
+	}
+	return "Brine's own agent is not running, so stacks on this machine cannot deploy"
+}
 
 // EnableLocalDeploys is startup-only, after EnableHostDeploys. Local stacks then
 // plan, deploy, stop and take down through Brine's own agent with the review host
@@ -52,10 +70,10 @@ func (h *Handler) EnableLocalDeploys() { h.localDeploys = true }
 // that the stack page can name it. Deleting a stack never removes it.
 func (h *Handler) SetLocalStackData(dir string) { h.localStackData = dir }
 
-// deployHost says which host deploys the stack, and whether that runs through
-// hostdeploy at all. It is the one place the pages decide that: a paired host
-// when the stack names one, Brine's own agent for a stack on this machine when
-// local deploys are on, and otherwise the dill program.
+// deployHost says which host deploys the stack, and whether it can deploy now.
+// It is the one place the pages decide that: a paired host when the stack names
+// one, else Brine's own agent; a stack on this machine cannot deploy while that
+// agent cannot (see localDeploysOffReason).
 func (h *Handler) deployHost(stack *store.Stack) (string, bool) {
 	if stack.Host != "" {
 		return stack.Host, h.hostDeployOn()
@@ -462,7 +480,7 @@ func (h *Handler) hostMessage(err error) hostNoticeData {
 		n.Text = "Nothing was changed. Brine will not deploy this stack until the state under host-deploys can be read."
 	case errors.Is(err, hostdeploy.ErrEngineChanged), errors.Is(err, hostdeploy.ErrVariables), errors.Is(err, hostdeploy.ErrNeedsTakeOver),
 		errors.Is(err, hostdeploy.ErrTakeOverLabel), errors.Is(err, hostdeploy.ErrNotReviewed), errors.Is(err, hostdeploy.ErrBroker),
-		errors.Is(err, hostdeploy.ErrConfirmStack), errors.Is(err, hostdeploy.ErrLegacySecret),
+		errors.Is(err, hostdeploy.ErrConfirmStack), errors.Is(err, hostdeploy.ErrLegacySecret), errors.Is(err, hostdeploy.ErrQuarantined), errors.Is(err, hostdeploy.ErrNoQuarantine),
 		errors.Is(err, hostdeploy.ErrBrokerRemoval), errors.Is(err, hostdeploy.ErrNotLabelled):
 		// Brine's own errors, lowercase as errors are; the page shows a sentence.
 		n.Text = sentence(err.Error()) + ". Nothing was sent."
@@ -905,6 +923,12 @@ func (h *Handler) AutomateHostDeploy(ctx context.Context, name, actor, action, c
 	return h.automate(ctx, name, actor, action, confirm, nil, apply, before)
 }
 
+// AutomateHostDeployService plans and applies start, stop or restart for one
+// service of a stack, as AutomateHostDeploy does for the whole stack.
+func (h *Handler) AutomateHostDeployService(ctx context.Context, name, actor, action, service string) (hostdeploy.AutomateResult, error) {
+	return h.automate(ctx, name, actor, action, "", []string{service}, true, nil)
+}
+
 // RemoveForDelete takes down a stack on this machine before it is deleted, as
 // the dill program's down did. confirm is the stack name the person typed; with
 // it, the down may run by the stack's labels when its project cannot be used,
@@ -922,7 +946,22 @@ func (h *Handler) RemoveForDelete(ctx context.Context, name, actor, confirm stri
 
 // automate is AutomateHostDeploy, limited to services when it names some.
 func (h *Handler) automate(ctx context.Context, name, actor, action, confirm string, services []string, apply bool, before func() error) (hostdeploy.AutomateResult, error) {
-	var none hostdeploy.AutomateResult
+	in, err := h.automateInput(ctx, name, actor, action, confirm, services)
+	if err != nil {
+		return hostdeploy.AutomateResult{}, err
+	}
+	if !apply {
+		in.Transient = true
+		rec, err := h.hostDeploy.Plan(ctx, in)
+		return hostdeploy.AutomateResult{Record: rec}, err
+	}
+	return h.hostDeploy.Automate(ctx, in, before)
+}
+
+// automateInput is what a request made without the review page plans: the
+// stack's host, variables and project, as the page would send them.
+func (h *Handler) automateInput(ctx context.Context, name, actor, action, confirm string, services []string) (hostdeploy.PlanInput, error) {
+	var none hostdeploy.PlanInput
 	stack, err := h.store.Get(name)
 	if err != nil {
 		return none, err
@@ -947,16 +986,10 @@ func (h *Handler) automate(ctx context.Context, name, actor, action, confirm str
 		// then refuses to run it by labels unless a person typed the name.
 		src = hostdeploy.Source{}
 	}
-	in := hostdeploy.PlanInput{
+	return hostdeploy.PlanInput{
 		Stack: name, Host: host, Actor: actor, Entrypoint: stack.EffectiveEntrypoint(),
 		Variables: vars, Source: src, Action: action, Confirm: confirm, Services: services,
-	}
-	if !apply {
-		in.Transient = true
-		rec, err := h.hostDeploy.Plan(ctx, in)
-		return hostdeploy.AutomateResult{Record: rec}, err
-	}
-	return h.hostDeploy.Automate(ctx, in, before)
+	}, nil
 }
 
 // ErrHostEngine means the stack's config.engine names another engine than the
@@ -966,6 +999,12 @@ var ErrHostEngine = errors.New("config.engine does not match the host's engine")
 // hostEngineAlignment checks the stack's entrypoint against its host's engine,
 // as the stack page does. A host that has not reported its engine, or a file
 // that cannot be read, does not block: the same as for a local stack.
+// HostEngineBlocked reports whether the stack's config.engine names another
+// engine than its host's, which refuses the actions that use the project.
+func (h *Handler) HostEngineBlocked(stack *store.Stack) bool {
+	return h.hostEngineAlignment(stack).Blocked
+}
+
 func (h *Handler) hostEngineAlignment(stack *store.Stack) engineAlignment {
 	content, _ := h.store.ReadPkl(stack.Name)
 	return h.engineAlignmentFor(stack, map[string]string{stack.EffectiveEntrypoint(): content})
@@ -1091,6 +1130,9 @@ func (h *Handler) addHostTarget(ctx context.Context, d *stackDetailData, stack *
 	}
 	id, deploys := h.deployHost(stack)
 	if !deploys {
+		if stack.Host == "" {
+			d.LocalDeploy, d.LocalDeploysOff = true, h.localDeploysOffReason()
+		}
 		return
 	}
 	d.HostDeploy, d.LocalDeploy = true, id == hostdeploy.LocalHost

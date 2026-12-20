@@ -1,8 +1,8 @@
 package web
 
 import (
+	"context"
 	"errors"
-	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -13,52 +13,44 @@ import (
 
 	"github.com/go-chi/chi/v5"
 	"github.com/umayr/brine/internal/agent"
-	"github.com/umayr/brine/internal/dill"
+	"github.com/umayr/brine/internal/agentapi"
+	"github.com/umayr/brine/internal/engine"
+	"github.com/umayr/brine/internal/hostdeploy"
 	"github.com/umayr/brine/internal/httpx"
 	"github.com/umayr/brine/internal/store"
 )
 
 const inventoryDiagnostic = "synthetic-sensitive-diagnostic"
 
-// All commands in this suite are temporary shell fixtures, never real Dill or engines.
-func stackInventoryFixture(t *testing.T) (*store.FSStore, *dill.Runner, string) {
+// inventoryEngine is this machine's engine as far as listing goes; a failing or
+// changing answer is set by the test. Nothing here touches a real engine.
+type inventoryEngine struct {
+	engine.Engine
+	list []engine.ContainerInfo
+	err  error
+}
+
+func (e *inventoryEngine) ListContainers(context.Context) ([]engine.ContainerInfo, error) {
+	return e.list, e.err
+}
+
+func stackInventoryFixture(t *testing.T) *store.FSStore {
 	t.Helper()
-	dir := t.TempDir()
-	st, err := store.NewFSStore(dir)
+	st, err := store.NewFSStore(t.TempDir())
 	if err != nil {
 		t.Fatal(err)
 	}
-	stack, err := st.Create("demo", "config { name = \"demo\" }")
-	if err != nil {
+	if _, err := st.Create("demo", "config { name = \"demo\" }"); err != nil {
 		t.Fatal(err)
 	}
-	binary := filepath.Join(dir, "fake-dill")
-	runner := dill.New(binary)
-	runner.Engine = "docker"
-	runner.Socket = filepath.Join(dir, "synthetic.sock")
-	runner.ResolveStack = func(path string) (string, error) {
-		if path != stack.PklPath {
-			return "", errors.New(inventoryDiagnostic)
-		}
-		return "demo", nil
-	}
-	runner.CheckSource = func(string) error {
-		_, err := st.ReadPkl("demo")
-		return err
-	}
-	return st, runner, binary
+	return st
 }
 
-func inventoryScript(t *testing.T, path, body string) {
-	t.Helper()
-	if err := os.WriteFile(path, []byte("#!/bin/sh\n"+body+"\n"), 0700); err != nil {
-		t.Fatal(err)
-	}
-}
-
-func stackInventoryRoute(st store.StackStore, runner *dill.Runner) http.Handler {
+// stackInventoryRoute reads this machine's engine directly, as a Brine without
+// its own agent does.
+func stackInventoryRoute(st store.StackStore, eng engine.Engine) http.Handler {
 	r := chi.NewRouter()
-	Mount(r, &Handler{store: st, agent: agent.NewLocalAgent(nil, runner)}, httpx.Timeouts{Default: 3 * time.Second})
+	Mount(r, &Handler{store: st, agent: agent.NewLocalAgent(eng, nil)}, httpx.Timeouts{Default: 3 * time.Second})
 	return r
 }
 
@@ -81,66 +73,77 @@ func assertInventoryUnavailable(t *testing.T, body string) {
 			t.Errorf("missing %q in %s", want, body)
 		}
 	}
-	for _, forbidden := range []string{"No containers in this stack.", inventoryDiagnostic, "<table", "synthetic.sock", "compose.pkl", "fake-dill"} {
+	for _, forbidden := range []string{"No containers in this stack.", inventoryDiagnostic, "<table", "synthetic.sock", "compose.pkl"} {
 		if strings.Contains(body, forbidden) {
 			t.Errorf("unavailable inventory contains %q: %s", forbidden, body)
 		}
 	}
 }
 
-func TestStackContainersInventoryCommandStates(t *testing.T) {
-	for _, engine := range []string{"docker", "podman"} {
-		t.Run(engine, func(t *testing.T) {
-			for _, tc := range []struct {
-				name, script, want string
-			}{
-				{"empty", "printf '[]'", "No containers in this stack."},
-				{"populated", `printf '[{"id":"abc123","name":"web","state":"running","status":"Up","image":"example:test","ports":["8080:80"]}]'`, "web"},
-				{"socket unavailable", "echo 'cannot connect " + inventoryDiagnostic + "' >&2; exit 2", ""},
-				{"unsupported command", "echo 'unknown --engine-socket " + inventoryDiagnostic + "' >&2; exit 1", ""},
-				{"malformed JSON", "printf '" + inventoryDiagnostic + "'", ""},
-				{"wrong JSON shape", "printf '{}'", ""},
-				{"null is not an empty list", "printf 'null'", ""},
-				{"blank output", "exit 0", ""},
-				{"source evaluation failure", "echo 'source " + inventoryDiagnostic + " failed'; exit 2", ""},
-				{"binary missing", "", ""},
-			} {
-				t.Run(tc.name, func(t *testing.T) {
-					st, runner, binary := stackInventoryFixture(t)
-					runner.Engine = engine
-					if tc.script != "" {
-						inventoryScript(t, binary, tc.script)
+func TestStackContainersInventoryEngineStates(t *testing.T) {
+	running := engine.ContainerInfo{ID: "abc123", Name: "web", State: "running", Status: "Up", Image: "example:test", Ports: []string{"8080:80"}, Stack: "demo"}
+	for _, tc := range []struct {
+		name string
+		eng  engine.Engine
+		want string
+	}{
+		{"empty", &inventoryEngine{}, "No containers in this stack."},
+		{"another stack's containers are not this stack's", &inventoryEngine{list: []engine.ContainerInfo{{ID: "zzz999", Name: "other", State: "running", Stack: "elsewhere"}}}, "No containers in this stack."},
+		{"populated", &inventoryEngine{list: []engine.ContainerInfo{running}}, "web"},
+		{"engine unavailable", &inventoryEngine{err: errors.New("cannot connect " + inventoryDiagnostic)}, ""},
+		{"no engine", nil, ""},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			body := requestStackInventory(t, stackInventoryRoute(stackInventoryFixture(t), tc.eng))
+			if tc.want == "" {
+				assertInventoryUnavailable(t, body)
+				return
+			}
+			if !strings.Contains(body, tc.want) || strings.Contains(body, "unavailable") {
+				t.Fatalf("expected successful %s: %s", tc.name, body)
+			}
+			if tc.name == "populated" {
+				for _, want := range []string{"<table", "abc123", "running", "8080:80", ">Stop</button>"} {
+					if !strings.Contains(body, want) {
+						t.Errorf("missing %q: %s", want, body)
 					}
-					body := requestStackInventory(t, stackInventoryRoute(st, runner))
-					if tc.want == "" {
-						assertInventoryUnavailable(t, body)
-						return
-					}
-					if !strings.Contains(body, tc.want) || strings.Contains(body, "unavailable") {
-						t.Fatalf("expected successful %s: %s", tc.name, body)
-					}
-					if tc.name == "populated" {
-						for _, want := range []string{"<table", "abc123", "running", "8080:80", ">Stop</button>"} {
-							if !strings.Contains(body, want) {
-								t.Errorf("missing %q: %s", want, body)
-							}
-						}
-						if strings.Contains(body, "No containers in this stack.") {
-							t.Fatal("populated inventory displayed empty state")
-						}
-					}
-				})
+				}
+				if strings.Contains(body, "No containers in this stack.") || strings.Contains(body, "zzz999") {
+					t.Fatal("populated inventory displayed the empty state or another stack's container")
+				}
 			}
 		})
 	}
 }
 
+// With Brine's own agent the inventory is what the agent lists; an agent that
+// cannot be reached leaves it unavailable, never empty, and recovers.
+func TestStackContainersInventoryAgentStates(t *testing.T) {
+	st := stackInventoryFixture(t)
+	host := &deployHost{}
+	dir := &localDir{host: host}
+	h := &Handler{store: st, agent: agent.NewLocalAgent(nil, nil)}
+	h.EnableHostDeploys(hostdeploy.New(dir, hostdeploy.NewStore(t.TempDir()), nil))
+	h.EnableLocalDeploys()
+	route := chi.NewRouter()
+	Mount(route, h, httpx.Timeouts{Default: 3 * time.Second})
+	if body := requestStackInventory(t, route); !strings.Contains(body, "No containers in this stack.") || strings.Contains(body, "unavailable") {
+		t.Fatalf("empty: %s", body)
+	}
+	dir.down = true
+	assertInventoryUnavailable(t, requestStackInventory(t, route))
+	dir.down = false
+	host.existing = []*agentapi.Container{{Id: strings.Repeat("a", 64), Name: "demo-recovered", State: "running", Stack: "demo"}}
+	if body := requestStackInventory(t, route); !strings.Contains(body, "demo-recovered") || strings.Contains(body, "unavailable") {
+		t.Fatalf("inventory did not recover: %s", body)
+	}
+}
+
 func TestStackContainersInventoryWorkspaceFailuresAndRecovery(t *testing.T) {
-	for _, kind := range []string{"missing metadata", "corrupt metadata", "unsafe workspace", "missing source", "unsafe source", "source check rejected"} {
+	for _, kind := range []string{"missing metadata", "corrupt metadata", "unsafe workspace"} {
 		t.Run(kind, func(t *testing.T) {
-			st, runner, binary := stackInventoryFixture(t)
-			marker := filepath.Join(t.TempDir(), "invoked")
-			inventoryScript(t, binary, fmt.Sprintf("touch %q; printf '[]'", marker))
+			st := stackInventoryFixture(t)
+			eng := &inventoryEngine{}
 			stack, err := st.Get("demo")
 			if err != nil {
 				t.Fatal(err)
@@ -162,43 +165,25 @@ func TestStackContainersInventoryWorkspaceFailuresAndRecovery(t *testing.T) {
 					t.Fatal(err)
 				}
 				restore = func() error { return os.WriteFile(meta, original, 0600) }
-			case "unsafe workspace", "unsafe source":
+			case "unsafe workspace":
 				path := filepath.Dir(stack.PklPath)
-				if kind == "unsafe source" {
-					path = stack.PklPath
-				}
 				if err := os.Rename(path, path+".saved"); err != nil {
 					t.Fatal(err)
 				}
 				if err := os.Symlink(path+".saved", path); err != nil {
 					t.Fatal(err)
 				}
-				// Rename replaces the test symlink without following it.
-				restore = func() error { return os.Rename(path+".saved", path) }
-				if kind == "unsafe workspace" {
-					// A directory cannot replace a symlink atomically; retain the
-					// unsafe fixture and restore metadata to a fresh safe workspace.
-					restore = func() error {
-						if err := os.Rename(path, path+".link"); err != nil {
-							return err
-						}
-						return os.Rename(path+".saved", path)
+				// A directory cannot replace a symlink atomically; retain the
+				// unsafe fixture and put the safe workspace back.
+				restore = func() error {
+					if err := os.Rename(path, path+".link"); err != nil {
+						return err
 					}
+					return os.Rename(path+".saved", path)
 				}
-			case "missing source":
-				if err := os.Rename(stack.PklPath, stack.PklPath+".saved"); err != nil {
-					t.Fatal(err)
-				}
-				restore = func() error { return os.Rename(stack.PklPath+".saved", stack.PklPath) }
-			case "source check rejected":
-				runner.CheckSource = func(string) error { return errors.New(inventoryDiagnostic) }
-				restore = func() error { runner.CheckSource = nil; return nil }
 			}
-			route := stackInventoryRoute(st, runner)
+			route := stackInventoryRoute(st, eng)
 			assertInventoryUnavailable(t, requestStackInventory(t, route))
-			if _, err := os.Stat(marker); !os.IsNotExist(err) {
-				t.Fatalf("Dill must not run with unavailable metadata/source: %v", err)
-			}
 			if err := restore(); err != nil {
 				t.Fatal(err)
 			}
@@ -210,16 +195,18 @@ func TestStackContainersInventoryWorkspaceFailuresAndRecovery(t *testing.T) {
 	}
 }
 
-func TestStackContainersInventoryCommandFailureRecovers(t *testing.T) {
-	st, runner, binary := stackInventoryFixture(t)
-	route := stackInventoryRoute(st, runner)
-	for _, script := range []string{"exit 2", "printf '[]'", "printf 'invalid'", `printf '[{"id":"recovered123","name":"recovered","state":"running"}]'`} {
-		inventoryScript(t, binary, script)
-		body := requestStackInventory(t, route)
-		if strings.Contains(script, "exit") || strings.Contains(script, "invalid") {
-			assertInventoryUnavailable(t, body)
-		} else if strings.Contains(body, "unavailable") || (!strings.Contains(body, "recovered") && !strings.Contains(body, "No containers in this stack.")) {
-			t.Fatalf("inventory did not recover: %s", body)
-		}
+func TestStackContainersInventoryEngineFailureRecovers(t *testing.T) {
+	eng := &inventoryEngine{err: errors.New(inventoryDiagnostic)}
+	route := stackInventoryRoute(stackInventoryFixture(t), eng)
+	assertInventoryUnavailable(t, requestStackInventory(t, route))
+	eng.err = nil
+	if body := requestStackInventory(t, route); !strings.Contains(body, "No containers in this stack.") || strings.Contains(body, "unavailable") {
+		t.Fatalf("inventory did not recover: %s", body)
 	}
+	eng.list = []engine.ContainerInfo{{ID: "recovered123", Name: "recovered", State: "running", Stack: "demo"}}
+	if body := requestStackInventory(t, route); strings.Contains(body, "unavailable") || !strings.Contains(body, "recovered") {
+		t.Fatalf("inventory did not recover: %s", body)
+	}
+	eng.err = errors.New(inventoryDiagnostic)
+	assertInventoryUnavailable(t, requestStackInventory(t, route))
 }

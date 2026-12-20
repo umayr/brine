@@ -35,7 +35,7 @@ func auditServer(t *testing.T) *Server {
 	if err != nil {
 		t.Fatal(err)
 	}
-	return New(cfg, agent.NewLocalAgent(nil, dill.New("dill")), st, nil, nil, authn)
+	return New(cfg, agent.NewLocalAgent(nil, dill.New()), st, nil, nil, authn)
 }
 
 // literalRoutes are audited by literal path because they are served before chi routing.
@@ -226,7 +226,7 @@ func remoteAuditServer(t *testing.T) *Server {
 	if err != nil {
 		t.Fatal(err)
 	}
-	s := New(cfg, agent.NewLocalAgent(nil, dill.New("dill")), nil, nil, nil, authn)
+	s := New(cfg, agent.NewLocalAgent(nil, dill.New()), nil, nil, nil, authn)
 	if err := s.prepareRemote(testLease{reg}); err != nil {
 		t.Fatal(err)
 	}

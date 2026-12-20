@@ -80,7 +80,7 @@ func TestRemoteRealServerPairedTargetAndSecurity(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	s := New(cfg, agent.NewLocalAgent(nil, dill.New("dill")), nil, nil, nil, a)
+	s := New(cfg, agent.NewLocalAgent(nil, dill.New()), nil, nil, nil, a)
 	if err := s.prepareRemote(testLease{reg}); err != nil {
 		t.Fatal(err)
 	}
@@ -176,7 +176,7 @@ func TestRemoteRealServerPairedTargetAndSecurity(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	restarted := New(cfg, agent.NewLocalAgent(nil, dill.New("dill")), nil, nil, nil, restartedAuth)
+	restarted := New(cfg, agent.NewLocalAgent(nil, dill.New()), nil, nil, nil, restartedAuth)
 	reopened, err := targetregistry.OpenExisting(cfg.RemoteRegistryDir)
 	if err != nil {
 		t.Fatal(err)

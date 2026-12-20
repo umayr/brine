@@ -3,7 +3,6 @@ package server
 import (
 	"context"
 	"net/http/httptest"
-	"os"
 	"strconv"
 	"strings"
 	"testing"
@@ -63,7 +62,7 @@ func TestWebhookOnHostStackRefusesAndRunsNothingLocally(t *testing.T) {
 			t.Fatalf("%s at execution: %+v", action, got)
 		}
 	}
-	if b, err := os.ReadFile(logPath); err == nil {
-		t.Fatalf("Dill ran on this machine: %q", b)
+	if logPath.sent() != 0 {
+		t.Fatalf("Brine's own agent was asked %d times", logPath.sent())
 	}
 }
