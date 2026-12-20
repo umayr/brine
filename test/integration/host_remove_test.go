@@ -375,8 +375,8 @@ func TestHostApplyTeardownMovedTag(t *testing.T) {
 	}
 }
 
-// An image that another container uses is refused by the engine, and the
-// request says which and why. Forcing it removes the image.
+// An image that another container uses is kept by the engine, and the request
+// says which and why without failing. Forcing it removes the image.
 func TestHostApplyTeardownImageInUse(t *testing.T) {
 	f := newApplyFixture(t)
 	image := f.madeImage(t, "used")
@@ -387,11 +387,13 @@ func TestHostApplyTeardownImageInUse(t *testing.T) {
 	t.Cleanup(func() { _ = exec.Command(engineBinaryName(f.env), "rm", "-f", holder).Run() })
 
 	tear := f.removal(host.Teardown, true)
+	// Another container still uses the image, so the engine keeps it: the
+	// teardown has done all it can, and that is not a failure.
 	res, err := f.apply(tear, f.plan(tear))
-	if res.Outcome != host.OutcomeFailed || reasonOf(t, err) != host.ReasonEngineError {
-		t.Fatal("without force:", err, res)
+	if err != nil || res.Outcome != host.OutcomeSucceeded {
+		t.Fatal("without force:", err, failureDetail(err), res)
 	}
-	if got := resultOf(res, host.Image, image); got == nil || got.State != host.ResourceFailed {
+	if got := resultOf(res, host.Image, image); got == nil || got.State != host.ResourceKept || got.Detail == "" {
 		t.Fatal("image", got)
 	}
 	if exec.Command(engineBinaryName(f.env), "image", "inspect", image).Run() != nil {
