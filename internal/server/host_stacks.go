@@ -8,6 +8,7 @@ import (
 
 	"github.com/umayr/brine/internal/api"
 	"github.com/umayr/brine/internal/hostdeploy"
+	"github.com/umayr/brine/internal/hosts"
 	"github.com/umayr/brine/internal/secretfiles"
 	"github.com/umayr/brine/internal/web"
 )
@@ -38,6 +39,10 @@ func apiRefusalReason(w *web.Handler, err error) string {
 			return "secrets_unavailable: " + secret.Reason
 		}
 		return "secrets_unavailable: " + secret.Name + " (" + secret.Reason + ")"
+	}
+	var refusedHost *hosts.RefusedError
+	if errors.As(err, &refusedHost) {
+		return "host_refused: " + refusedHost.Reason
 	}
 	return hostRefusalReason(w, err)
 }

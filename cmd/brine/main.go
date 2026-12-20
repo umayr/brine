@@ -390,6 +390,7 @@ func openHosts(cfg *config.Config) (*hosts.Manager, error) {
 	if err != nil {
 		return nil, fmt.Errorf("open paired hosts: %w", err)
 	}
+	paired.SetBrineVersion(version)
 	return paired, nil
 }
 

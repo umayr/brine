@@ -123,7 +123,7 @@ func (h *Handler) hostContainerDetail(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if !host.Connected {
-		http.Error(w, host.Name+" is disconnected. The container can't be read.", http.StatusServiceUnavailable)
+		http.Error(w, hostDownText(host)+" The container can't be read.", http.StatusServiceUnavailable)
 		return
 	}
 	ctx, cancel := context.WithTimeout(r.Context(), h.hosts.engines.timeout)
@@ -234,7 +234,7 @@ func (h *Handler) hostContainerChange(verb string) http.HandlerFunc {
 			return
 		}
 		if !host.Connected {
-			refuse(w, http.StatusServiceUnavailable, "Not sent", host.Name+" is disconnected. Nothing was sent.")
+			refuse(w, http.StatusServiceUnavailable, "Not sent", hostDownText(host)+" Nothing was sent.")
 			return
 		}
 		e := h.hosts.engines.Engine(host.ID)
