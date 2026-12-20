@@ -108,7 +108,8 @@ async function main() {
       req.on('data', chunk => { body += chunk; });
       req.on('end', () => {
         let marker = false;
-        try { marker = Object.hasOwn(JSON.parse(body).Labels || {}, 'dill.state-marker'); } catch {}
+        // Dill's marker: dill.state-marker=1 and the folder it names.
+        try { const labels = JSON.parse(body).Labels || {}; marker = route === '/volumes/create' && labels['dill.state-marker'] === '1' && typeof labels['dill.state-dir'] === 'string' && labels['dill.state-dir'].startsWith('/'); } catch {}
         localMutations.push(req.method + ' ' + route + (marker ? ' (state marker)' : ''));
         res.writeHead(405).end();
       });
