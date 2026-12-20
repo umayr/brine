@@ -137,6 +137,7 @@ jobs:
       - name: Packaged cleanup recovery in Chromium
         run: node scripts/ci-cleanup-recovery.cjs
       - name: Packaged local deploy interrupted by a kill, recovered in Chromium
+        timeout-minutes: 8
         run: node scripts/ci-local-deploy-interruption.cjs
       - name: Retired Brine features
         run: |

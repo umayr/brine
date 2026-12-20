@@ -51,6 +51,9 @@ function startProxy() {
       answer.pipe(res);
     });
     up.on('error', err => res.destroy(err));
+    // A streaming answer (events, wait, logs) ends with Brine's side, or its
+    // engine connection would keep this script from exiting.
+    res.on('close', () => up.destroy());
     req.pipe(up);
   });
   proxy.on('connection', s => { sockets.add(s); s.on('close', () => sockets.delete(s)); });
@@ -186,6 +189,8 @@ main().catch(error => { console.error(error.stack || error); process.exitCode = 
   // The state marker this run's Brine left, and no other.
   for (const v of (dockerMaybe('volume', 'ls', '-q', '--filter', 'label=dill.state-marker') || '').split(/\s+/).filter(Boolean)) if (!markersBefore.has(v)) ignore(() => docker('volume', 'rm', v));
   for (const s of sockets) s.destroy();
-  if (proxy) await new Promise(resolve => proxy.close(resolve));
+  if (proxy) { proxy.closeAllConnections(); await new Promise(resolve => proxy.close(resolve)); }
   fs.rmSync(root, { recursive: true, force: true });
+  // Cleanup is done; no handle left open may hold the job.
+  process.exit(process.exitCode ?? 0);
 });
