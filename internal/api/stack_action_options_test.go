@@ -143,6 +143,6 @@ func newStackActionTestRouter(t *testing.T) (*chi.Mux, *store.FSStore, *int) {
 		return errors.New("synthetic source guard prevents runtime execution")
 	}
 	router := chi.NewRouter()
-	Mount(router, agent.NewLocalAgent(nil, runner), st, nil, nil, "docker", httpx.Timeouts{}, 0)
+	Mount(router, agent.NewLocalAgent(nil, runner), st, nil, nil, httpx.Timeouts{}, 0)
 	return router, st, &sourceChecks
 }

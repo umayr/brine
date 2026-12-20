@@ -16,8 +16,8 @@ import (
 type SourceSaveObserver func(*http.Request) (func(string) store.SourceCheckpointStatus, func())
 
 // Mount registers all /api/* routes on r.
-func Mount(r chi.Router, ag agent.Agent, st store.StackStore, rs store.RecipeStore, gr *git.Runner, runtimeEngine string, timeouts httpx.Timeouts, deployTimeout time.Duration) {
-	MountObservingSourceSaves(r, ag, st, rs, gr, runtimeEngine, timeouts, deployTimeout, nil)
+func Mount(r chi.Router, ag agent.Agent, st store.StackStore, rs store.RecipeStore, gr *git.Runner, timeouts httpx.Timeouts, deployTimeout time.Duration) {
+	MountObservingSourceSaves(r, ag, st, rs, gr, timeouts, deployTimeout, nil)
 }
 
 // Startup installs optional recorders before serving requests.
@@ -28,8 +28,8 @@ type Startup struct {
 }
 
 // MountObservingSourceSaves returns a startup-only installer for local history.
-func MountObservingSourceSaves(r chi.Router, ag agent.Agent, st store.StackStore, rs store.RecipeStore, gr *git.Runner, runtimeEngine string, timeouts httpx.Timeouts, deployTimeout time.Duration, observer SourceSaveObserver) *Startup {
-	sh := &stackHandler{agent: ag, store: st, git: gr, runtimeEngine: runtimeEngine, deployTimeout: deployTimeout, observeSourceSave: observer}
+func MountObservingSourceSaves(r chi.Router, ag agent.Agent, st store.StackStore, rs store.RecipeStore, gr *git.Runner, timeouts httpx.Timeouts, deployTimeout time.Duration, observer SourceSaveObserver) *Startup {
+	sh := &stackHandler{agent: ag, store: st, git: gr, deployTimeout: deployTimeout, observeSourceSave: observer}
 	ch := &containerHandler{agent: ag, store: st, deployTimeout: deployTimeout, stacks: sh}
 	ih := &imageHandler{agent: ag}
 	rh := &recipeHandler{store: rs}

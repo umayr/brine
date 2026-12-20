@@ -14,6 +14,8 @@ import (
 	"sync"
 	"time"
 
+	"google.golang.org/grpc/codes"
+	"google.golang.org/grpc/status"
 	"google.golang.org/protobuf/encoding/protojson"
 	"google.golang.org/protobuf/proto"
 	"google.golang.org/protobuf/types/known/durationpb"
@@ -173,25 +175,36 @@ type Service struct {
 	// Variables are read again at Apply, never stored.
 
 	mu    sync.Mutex
-	locks map[string]*sync.Mutex
+	locks map[string]chan struct{}
 	runs  map[string]*Run
 }
 
 // New returns a Service.
 func New(dir Directory, st *Store, secrets *secretfiles.Manager) *Service {
-	return &Service{Dir: dir, Store: st, Secrets: secrets, locks: map[string]*sync.Mutex{}, runs: map[string]*Run{}}
+	return &Service{Dir: dir, Store: st, Secrets: secrets, locks: map[string]chan struct{}{}, runs: map[string]*Run{}}
 }
 
 func (s *Service) lock(stack string) func() {
+	unlock, _ := s.lockCtx(context.Background(), stack)
+	return unlock
+}
+
+// lockCtx takes the stack's lock, or gives up when ctx ends: a Plan behind
+// one held by a hung engine ends at its own deadline rather than never.
+func (s *Service) lockCtx(ctx context.Context, stack string) (func(), error) {
 	s.mu.Lock()
 	l := s.locks[stack]
 	if l == nil {
-		l = &sync.Mutex{}
+		l = make(chan struct{}, 1)
 		s.locks[stack] = l
 	}
 	s.mu.Unlock()
-	l.Lock()
-	return l.Unlock
+	select {
+	case l <- struct{}{}:
+		return func() { <-l }, nil
+	case <-ctx.Done():
+		return nil, ctx.Err()
+	}
 }
 
 // Source is the project to deploy.
@@ -340,7 +353,12 @@ func (s *Service) Plan(ctx context.Context, in PlanInput) (*Record, error) {
 	if in.AllowBrokerRemoval && (!removes(action) || in.scoped() || (in.Transient && !in.brokerMigration)) {
 		return nil, ErrBrokerRemoval
 	}
-	unlock := s.lock(in.Stack)
+	unlock, err := bounded(ctx, PlanAnswerTimeout, PhaseStack, func(ctx context.Context) (func(), error) {
+		return s.lockCtx(ctx, in.Stack)
+	})
+	if err != nil {
+		return nil, err
+	}
 	defer unlock()
 	blocking, err := s.Store.Unresolved(in.Stack)
 	if err != nil {
@@ -369,16 +387,28 @@ func (s *Service) Plan(ctx context.Context, in PlanInput) (*Record, error) {
 	// The acknowledgement skips the legacy gate for this one removal and for
 	// nothing else: the record and the labels still refuse an up, start or
 	// restart afterwards.
-	overridden, err := s.admitLocal(ctx, in.Stack, in.Host, action, in.Actor, in.AllowBrokerRemoval)
+	overridden, err := bounded(ctx, PlanAnswerTimeout, PhaseAnswer, func(ctx context.Context) (bool, error) {
+		return s.admitLocal(ctx, in.Stack, in.Host, action, in.Actor, in.AllowBrokerRemoval)
+	})
 	if err != nil {
 		return nil, err
 	}
-	client, desc, err := s.describe(ctx, in.Host, action)
+	type described struct {
+		client agentapi.HostServiceClient
+		desc   *agentapi.DescribeResponse
+	}
+	d, err := bounded(ctx, PlanAnswerTimeout, PhaseAnswer, func(ctx context.Context) (described, error) {
+		c, desc, err := s.describe(ctx, in.Host, action)
+		return described{c, desc}, err
+	})
 	if err != nil {
 		return nil, err
 	}
+	client, desc := d.client, d.desc
 	if in.AllowBrokerRemoval {
-		labelled, err := listLabelled(ctx, client, in.Stack)
+		labelled, err := bounded(ctx, PlanAnswerTimeout, PhaseAnswer, func(ctx context.Context) ([]string, error) {
+			return listLabelled(ctx, client, in.Stack)
+		})
 		if err != nil {
 			return nil, fmt.Errorf("the host could not be asked which containers this stack has: %w", err)
 		}
@@ -398,7 +428,7 @@ func (s *Service) Plan(ctx context.Context, in PlanInput) (*Record, error) {
 		fallback string
 	)
 	if NeedsProject(action) || in.scoped() {
-		upload, err = s.upload(ctx, client, in)
+		upload, err = s.planUpload(ctx, client, in)
 		if err != nil {
 			return nil, err
 		}
@@ -408,11 +438,13 @@ func (s *Service) Plan(ctx context.Context, in PlanInput) (*Record, error) {
 		// Dill reads the secret files while it plans, so they are written first, as
 		// they are for a local plan.
 		if writesSecrets(action) {
-			if _, err := s.writeSecrets(ctx, client, desc, in.Stack, in.Host, withVars.Recipe); err != nil {
+			if _, err := bounded(ctx, PlanAnswerTimeout, PhaseAnswer, func(ctx context.Context) ([]secretfiles.Requirement, error) {
+				return s.writeSecrets(ctx, client, desc, in.Stack, in.Host, withVars.Recipe)
+			}); err != nil {
 				return nil, err
 			}
 		}
-		plan, err = s.plan(ctx, client, withVars)
+		plan, err = s.planAsk(ctx, client, withVars)
 		if err != nil {
 			return nil, err
 		}
@@ -427,7 +459,9 @@ func (s *Service) Plan(ctx context.Context, in PlanInput) (*Record, error) {
 	}
 	takeOver, foreign := false, false
 	if action == ActionUp {
-		if takeOver, err = s.takeOver(ctx, client, in, plan); err != nil {
+		if takeOver, err = bounded(ctx, PlanAnswerTimeout, PhaseAnswer, func(ctx context.Context) (bool, error) {
+			return s.takeOver(ctx, client, in, plan)
+		}); err != nil {
 			return nil, err
 		}
 	} else if in.Host == LocalHost {
@@ -648,11 +682,11 @@ func (s *Service) planRemoval(ctx context.Context, c agentapi.HostServiceClient,
 	bare := request(&in, action, "")
 	fallback := FallbackSource
 	if in.Source.Archive != nil {
-		if upload, err := s.upload(ctx, c, in); err == nil {
+		if upload, err := s.planUpload(ctx, c, in); err == nil {
 			req := request(&in, action, upload.GetSnapshotId())
 			withVars := proto.Clone(req).(*agentapi.DeployRequest)
 			withVars.Recipe.Variables = in.Variables
-			plan, err := s.plan(ctx, c, withVars)
+			plan, err := s.planAsk(ctx, c, withVars)
 			if err == nil {
 				return upload, req, plan, "", nil
 			}
@@ -667,11 +701,76 @@ func (s *Service) planRemoval(ctx context.Context, c agentapi.HostServiceClient,
 			return nil, nil, nil, "", err
 		}
 	}
-	plan, err := s.plan(ctx, c, bare)
+	plan, err := s.planAsk(ctx, c, bare)
 	if err != nil {
 		return nil, nil, nil, "", err
 	}
 	return nil, bare, plan, fallback, nil
+}
+
+// PlanAnswerTimeout bounds each wait in a Plan for an answer: the stack's lock,
+// the local checks that read the engine, and each call to the host.
+// PlanUploadTimeout bounds the project's upload, which can be large and slow.
+//
+// The Plan buttons' htmx timeout (25 minutes, in stacks/detail.html) must stay
+// above the sum of the phases a Plan can wait through, now 22 minutes: the
+// lock, the local checks, Describe, secrets, Plan and the take-over check at 2
+// each, and the upload at 10.
+var (
+	PlanAnswerTimeout = 2 * time.Minute
+	PlanUploadTimeout = 10 * time.Minute
+)
+
+// The phases of a Plan that can run out of time.
+const (
+	PhaseStack  = "stack"  // waiting for another request on the stack
+	PhaseAnswer = "answer" // waiting for the host or the local engine
+	PhaseUpload = "upload" // sending the project to the host
+)
+
+// TimeoutError is a Plan that ran out of time in one phase with no answer.
+type TimeoutError struct {
+	Phase string
+	Err   error
+}
+
+func (e *TimeoutError) Error() string {
+	return "the plan's " + e.Phase + " did not finish in time: " + e.Err.Error()
+}
+func (e *TimeoutError) Unwrap() error { return e.Err }
+
+// bounded runs fn under a deadline of its own. Running out of time with no real
+// answer is reported as a TimeoutError in phase, whatever error fn made of it:
+// a local check whose engine read hit the deadline may say only that it could
+// not read. The error stays wrapped, so a refusal stays one. A refusal from the
+// host is its answer and is returned as it is.
+func bounded[T any](ctx context.Context, d time.Duration, phase string, fn func(context.Context) (T, error)) (T, error) {
+	ctx, cancel := context.WithTimeout(ctx, d)
+	defer cancel()
+	v, err := fn(ctx)
+	if err == nil {
+		return v, nil
+	}
+	var refused *Refused
+	if errors.As(err, &refused) {
+		return v, err
+	}
+	if errors.Is(err, context.DeadlineExceeded) || status.Code(err) == codes.DeadlineExceeded || errors.Is(ctx.Err(), context.DeadlineExceeded) {
+		return v, &TimeoutError{Phase: phase, Err: err}
+	}
+	return v, err
+}
+
+func (s *Service) planUpload(ctx context.Context, c agentapi.HostServiceClient, in PlanInput) (*agentapi.UploadProjectResponse, error) {
+	return bounded(ctx, PlanUploadTimeout, PhaseUpload, func(ctx context.Context) (*agentapi.UploadProjectResponse, error) {
+		return s.upload(ctx, c, in)
+	})
+}
+
+func (s *Service) planAsk(ctx context.Context, c agentapi.HostServiceClient, req *agentapi.DeployRequest) (*agentapi.DeployPlan, error) {
+	return bounded(ctx, PlanAnswerTimeout, PhaseAnswer, func(ctx context.Context) (*agentapi.DeployPlan, error) {
+		return s.plan(ctx, c, req)
+	})
 }
 
 // FallbackError means a stop or down would have run by labels, without the

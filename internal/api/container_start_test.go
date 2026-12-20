@@ -54,7 +54,7 @@ func TestContainerStartDiagnostic(t *testing.T) {
 				wantCalls = 0
 			}
 			r := chi.NewRouter()
-			Mount(r, agent.NewLocalAgent(eng, nil), nil, nil, nil, "docker", httpx.Timeouts{}, 0)
+			Mount(r, agent.NewLocalAgent(eng, nil), nil, nil, nil, httpx.Timeouts{}, 0)
 			w := httptest.NewRecorder()
 			r.ServeHTTP(w, httptest.NewRequest(http.MethodPost, "/api/containers/synthetic/start", nil))
 			if calls != wantCalls || w.Code != tc.status || w.Header().Get("Content-Type") != "application/json" {

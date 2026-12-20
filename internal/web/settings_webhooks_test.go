@@ -40,7 +40,7 @@ func TestWebhooksManagementSessionCSRFAndSecrecy(t *testing.T) {
 	r := chi.NewRouter()
 	r.Use(authn.Middleware)
 	r.Post("/login", authn.HandleLogin)
-	api.Mount(r, nil, nil, nil, nil, "docker", httpx.Timeouts{}, 0)
+	api.Mount(r, nil, nil, nil, nil, httpx.Timeouts{}, 0)
 	Mount(r, h, httpx.Timeouts{})
 	login := httptest.NewRequest("POST", "/login", strings.NewReader(url.Values{"user": {"admin"}, "password": {"fixture-only-password"}}.Encode()))
 	login.Header.Set("Content-Type", "application/x-www-form-urlencoded")

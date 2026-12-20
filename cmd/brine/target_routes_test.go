@@ -112,7 +112,7 @@ func testTargetRoutes(t *testing.T, kind string) {
 	}
 	router := chi.NewRouter()
 	router.Use(authn.Middleware)
-	api.Mount(router, ag, st, nil, nil, kind, httpx.Timeouts{}, 10*time.Second)
+	api.Mount(router, ag, st, nil, nil, httpx.Timeouts{}, 10*time.Second)
 	web.Mount(router, web.New(ag, st, nil, nil, kind, false, authn, 10*time.Second), httpx.Timeouts{})
 	call := func(method, path, body string) *httptest.ResponseRecorder {
 		t.Helper()

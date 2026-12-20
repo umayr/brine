@@ -28,7 +28,6 @@ type stackHandler struct {
 	agent             agent.Agent
 	store             store.StackStore
 	git               *gitpkg.Runner
-	runtimeEngine     string
 	deployTimeout     time.Duration
 	observeSourceSave SourceSaveObserver
 	hosts             HostStacks

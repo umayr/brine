@@ -298,7 +298,7 @@ func main() {
 			log.Fatal(err)
 		}
 	}
-	api.Mount(r, ag, fixtureStacks, rs, gr, "docker", timeouts, 30*time.Second)
+	api.Mount(r, ag, fixtureStacks, rs, gr, timeouts, 30*time.Second)
 	web.Mount(r, webHandler, timeouts)
 	listener, err := net.Listen("tcp", net.JoinHostPort("127.0.0.1", *port))
 	if err != nil {

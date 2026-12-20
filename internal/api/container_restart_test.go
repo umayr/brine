@@ -47,7 +47,7 @@ func TestContainerRestartDiagnostic(t *testing.T) {
 				eng.info.Labels = map[string]string{"dill.secret-enabled": "true"}
 			}
 			router := chi.NewRouter()
-			Mount(router, agent.NewLocalAgent(eng, nil), nil, nil, nil, "docker", httpx.Timeouts{}, 0)
+			Mount(router, agent.NewLocalAgent(eng, nil), nil, nil, nil, httpx.Timeouts{}, 0)
 			w := httptest.NewRecorder()
 			router.ServeHTTP(w, httptest.NewRequest(http.MethodPost, "/api/containers/synthetic/restart", nil))
 			if w.Code != tc.status || w.Header().Get("Content-Type") != "application/json" {

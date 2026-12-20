@@ -317,3 +317,26 @@ func TestProcessQuarantineRefusesLocalPlansAppliesAndGitAutoDeploy(t *testing.T)
 		t.Fatalf("git auto-deploy: %+v %v", out, err)
 	}
 }
+
+// A local Plan whose secret gate cannot list the engine's containers before the
+// deadline, such as on a frozen engine, says the host didn't answer in time,
+// not that the containers cannot be listed, and is still refused. The bound is
+// a package variable, so this test must not run in parallel.
+func TestLocalPlanWhoseGateHangsEndsInTime(t *testing.T) {
+	old := hostdeploy.PlanAnswerTimeout
+	hostdeploy.PlanAnswerTimeout = 100 * time.Millisecond
+	defer func() { hostdeploy.PlanAnswerTimeout = old }()
+	r, _ := newLocalDeployRig(t)
+	r.svc.LocalGate = func(ctx context.Context, _ string) error {
+		<-ctx.Done()
+		// The gate's own words for a listing that failed, as it gives them.
+		return errors.New("its containers cannot be listed or inspected")
+	}
+	body := r.post("/web/stacks/web/host/plan", nil).Body.String()
+	if !strings.Contains(body, "The host didn&#39;t answer in time") || !strings.Contains(body, "Nothing was planned; try again.") || strings.Contains(body, "data-request=") || strings.Contains(body, "cannot be listed") {
+		t.Fatalf("plan: %s", body)
+	}
+	if len(r.host.planReqs) != 0 {
+		t.Fatal("the agent was asked to plan")
+	}
+}

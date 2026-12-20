@@ -70,7 +70,7 @@ func newManagedFixture(t *testing.T, run HostRun) *managedFixture {
 
 func (f *managedFixture) mount(st store.StackStore) {
 	f.router = chi.NewRouter()
-	f.startup = MountObservingSourceSaves(f.router, f.ag, st, nil, nil, "docker", httpx.Timeouts{}, time.Second, nil)
+	f.startup = MountObservingSourceSaves(f.router, f.ag, st, nil, nil, httpx.Timeouts{}, time.Second, nil)
 }
 
 // remoteStore reports every stack as executing on an enrolled remote target.

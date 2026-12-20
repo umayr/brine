@@ -66,7 +66,7 @@ func TestSecretBindingAPIDisabledPreservesAuthenticationAndState(t *testing.T) {
 	r := chi.NewRouter()
 	r.Use(a.Middleware)
 	r.Post("/login", a.HandleLogin)
-	Mount(r, ag, st, nil, nil, "docker", httpx.Timeouts{}, time.Second)
+	Mount(r, ag, st, nil, nil, httpx.Timeouts{}, time.Second)
 	base := "/api/stacks/demo/secret-bindings"
 	req := httptest.NewRequest("GET", base, nil)
 	w := httptest.NewRecorder()

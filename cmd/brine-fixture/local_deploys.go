@@ -137,7 +137,10 @@ func enableFixtureLocalDeploys(h *web.Handler, st *store.FSStore, dir string, gi
 		return nil, nil, err
 	}
 	records := hostdeploy.NewStore(filepath.Join(dir, "host-deploys"))
-	h.EnableHostDeploys(hostdeploy.New(fixtureLocalDir{local}, records, nil))
+	svc := hostdeploy.New(fixtureLocalDir{local}, records, nil)
+	// The fixture's data has no process quarantine record.
+	svc.Quarantine = func(string) error { return nil }
+	h.EnableHostDeploys(svc)
 	h.EnableLocalDeploys()
 	return local.Close, records, nil
 }

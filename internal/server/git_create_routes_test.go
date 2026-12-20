@@ -53,7 +53,7 @@ func TestGitCreateRoutes(t *testing.T) {
 				router := chi.NewRouter()
 				runner := &git.Runner{Binary: bin}
 				if route == "api" {
-					api.Mount(router, nil, st, nil, runner, "docker", httpx.Timeouts{Default: 20 * time.Millisecond}, timeout)
+					api.Mount(router, nil, st, nil, runner, httpx.Timeouts{Default: 20 * time.Millisecond}, timeout)
 				} else {
 					web.Mount(router, web.New(nil, st, nil, runner, "docker", false, nil, timeout), httpx.Timeouts{Default: 20 * time.Millisecond})
 				}
@@ -154,7 +154,7 @@ func TestGitCreateWaitsOnRegularStackLock(t *testing.T) {
 				}
 				router := chi.NewRouter()
 				if route == "api" {
-					api.Mount(router, ag, st, nil, gr, "docker", httpx.Timeouts{}, timeout)
+					api.Mount(router, ag, st, nil, gr, httpx.Timeouts{}, timeout)
 				} else {
 					web.Mount(router, web.New(ag, st, nil, gr, "docker", false, nil, timeout), httpx.Timeouts{})
 				}

@@ -61,7 +61,7 @@ func newHostsAPIRigWith(t *testing.T, enable bool, stacks store.StackStore) *hos
 	local.AddImage(engine.ImageInfo{Tags: []string{"local:1"}})
 	r := chi.NewRouter()
 	r.Use(authn.Middleware)
-	start := MountObservingSourceSaves(r, agent.NewLocalAgent(local, nil), stacks, nil, nil, "docker", httpx.Timeouts{Default: 10 * time.Second, Lifecycle: 10 * time.Second}, 10*time.Second, nil)
+	start := MountObservingSourceSaves(r, agent.NewLocalAgent(local, nil), stacks, nil, nil, httpx.Timeouts{Default: 10 * time.Second, Lifecycle: 10 * time.Second}, 10*time.Second, nil)
 	if enable {
 		start.EnableHosts(lab.Manager())
 	}
@@ -328,7 +328,7 @@ func TestAPIRefusesChangesThePagesRefuse(t *testing.T) {
 func TestAPIRefusesAHostToAnyoneButTheOwner(t *testing.T) {
 	local := hosttest.NewEngine("local", apiRunning("local-web"))
 	r := chi.NewRouter()
-	start := MountObservingSourceSaves(r, agent.NewLocalAgent(local, nil), nil, nil, nil, "docker", httpx.Timeouts{Default: 5 * time.Second, Lifecycle: 5 * time.Second}, 5*time.Second, nil)
+	start := MountObservingSourceSaves(r, agent.NewLocalAgent(local, nil), nil, nil, nil, httpx.Timeouts{Default: 5 * time.Second, Lifecycle: 5 * time.Second}, 5*time.Second, nil)
 	lab, err := hosttest.NewLab(t.TempDir())
 	if err != nil {
 		t.Fatal(err)

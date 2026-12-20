@@ -41,7 +41,7 @@ func TestStackFileReadDiagnostic(t *testing.T) {
 				}
 				return tc.content, tc.err
 			}}
-			Mount(router, nil, st, nil, nil, "docker", httpx.Timeouts{}, 0)
+			Mount(router, nil, st, nil, nil, httpx.Timeouts{}, 0)
 			w := httptest.NewRecorder()
 			router.ServeHTTP(w, httptest.NewRequest(http.MethodGet, "/api/stacks/demo/files/compose.pkl", nil))
 			if w.Code != tc.status || w.Header().Get("Content-Type") != "application/json" {

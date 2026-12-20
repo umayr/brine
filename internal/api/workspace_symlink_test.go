@@ -47,7 +47,7 @@ func TestGitActionsRejectUnavailableRepository(t *testing.T) {
 		t.Fatal(err)
 	}
 	r := chi.NewRouter()
-	Mount(r, nil, failingRepoStore{st}, nil, git, "docker", httpx.Timeouts{}, time.Second)
+	Mount(r, nil, failingRepoStore{st}, nil, git, httpx.Timeouts{}, time.Second)
 	for _, action := range []string{"pull", "push"} {
 		w := httptest.NewRecorder()
 		r.ServeHTTP(w, httptest.NewRequest("POST", "/api/stacks/demo/git/"+action, bytes.NewBufferString(`{}`)))
@@ -90,7 +90,7 @@ func TestGitWorkspaceSymlinksCannotExposeOrOverwriteExternalFiles(t *testing.T) 
 		t.Fatal(err)
 	}
 	r := chi.NewRouter()
-	Mount(r, nil, st, nil, nil, "docker", httpx.Timeouts{}, time.Second)
+	Mount(r, nil, st, nil, nil, httpx.Timeouts{}, time.Second)
 	for _, item := range []struct{ name, content string }{{"preview.json", "synthetic-private-proof"}, {"proof-key", "synthetic-private-key"}, {"policy.json", "synthetic-private-policy"}} {
 		filename := item.name + ".pkl"
 		target := filepath.Join(base, item.name)
@@ -184,7 +184,7 @@ func TestGitPullCanRepairMissingOrSymlinkedEntrypoint(t *testing.T) {
 			// This fixture verifies safe source repair, not process-start
 			// latency. Concurrent normal/race suites exhausted the old 1s
 			// budget (git status killed at 1.01s). Keep every safety assertion.
-			Mount(r, nil, st, nil, git, "docker", httpx.Timeouts{}, 10*time.Second)
+			Mount(r, nil, st, nil, git, httpx.Timeouts{}, 10*time.Second)
 			w := httptest.NewRecorder()
 			r.ServeHTTP(w, httptest.NewRequest("POST", "/api/stacks/demo/git/pull", nil))
 			if w.Code != 200 {

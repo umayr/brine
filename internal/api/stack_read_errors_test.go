@@ -51,7 +51,7 @@ func TestStackReadDistinguishesMissingFromUnavailableMetadata(t *testing.T) {
 	}
 	r := chi.NewRouter()
 	r.Use(a.Middleware)
-	Mount(r, nil, st, nil, nil, "docker", httpx.Timeouts{}, 0)
+	Mount(r, nil, st, nil, nil, httpx.Timeouts{}, 0)
 	for _, tc := range []struct {
 		name, body string
 		status     int
@@ -103,7 +103,7 @@ func TestStackLifecycleRefusalRedactsConfigurationReadFailure(t *testing.T) {
 				return errors.New("synthetic source guard")
 			}
 			r := chi.NewRouter()
-			Mount(r, agent.NewLocalAgent(nil, runner), brokenStackStore{}, nil, nil, "docker", httpx.Timeouts{}, time.Second)
+			Mount(r, agent.NewLocalAgent(nil, runner), brokenStackStore{}, nil, nil, httpx.Timeouts{}, time.Second)
 			w := httptest.NewRecorder()
 			r.ServeHTTP(w, httptest.NewRequest(route.method, "/api/stacks/demo"+route.suffix, nil))
 			if w.Code != http.StatusServiceUnavailable || w.Header().Get("Content-Type") != "application/json" || !strings.Contains(w.Body.String(), `"code":"local_deploys_off"`) || strings.Contains(w.Body.String(), "private diagnostic") {
@@ -125,7 +125,7 @@ func TestStackReadAndUpdateErrors(t *testing.T) {
 		{"PUT", `{"pkl_content":"x"}`, errors.New("private diagnostic"), http.StatusInternalServerError},
 	} {
 		r := chi.NewRouter()
-		Mount(r, nil, brokenStackStore{updateErr: tc.err}, nil, nil, "docker", httpx.Timeouts{}, time.Second)
+		Mount(r, nil, brokenStackStore{updateErr: tc.err}, nil, nil, httpx.Timeouts{}, time.Second)
 		w := httptest.NewRecorder()
 		r.ServeHTTP(w, httptest.NewRequest(tc.method, "/api/stacks/demo", strings.NewReader(tc.body)))
 		if w.Code != tc.status || strings.Contains(w.Body.String(), "private diagnostic") {

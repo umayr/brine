@@ -11,6 +11,8 @@ import (
 	"time"
 
 	"google.golang.org/grpc"
+	"google.golang.org/grpc/codes"
+	"google.golang.org/grpc/status"
 
 	"github.com/umayr/brine/internal/agentapi"
 	"github.com/umayr/brine/internal/secretfiles"
@@ -678,5 +680,53 @@ func TestLocalGateRefusalSaysWhichCause(t *testing.T) {
 	}
 	if all, _ := s.Store.List("web"); len(all) != 0 {
 		t.Fatal("a refused plan left a record")
+	}
+}
+
+// A Plan waiting behind the stack's lock, held by work on a hung engine, gives
+// up at its own deadline; once the lock is free a Plan goes ahead.
+func TestPlanStopsWaitingForTheStackAtItsDeadline(t *testing.T) {
+	s, in := setup(t, newFake())
+	unlock := s.lock(in.Stack)
+	ctx, cancel := context.WithTimeout(context.Background(), 50*time.Millisecond)
+	defer cancel()
+	if _, err := s.Plan(ctx, in); !errors.Is(err, context.DeadlineExceeded) {
+		t.Fatalf("waited plan: %v", err)
+	}
+	unlock()
+	if _, err := s.Plan(context.Background(), in); err != nil {
+		t.Fatalf("plan after the lock was freed: %v", err)
+	}
+}
+
+// Running out of time with no answer is a timeout in its phase; a refusal that
+// arrives as the deadline passes is the host's answer and stays one.
+func TestBoundedTellsATimeoutFromAnAnswer(t *testing.T) {
+	expired := func(ctx context.Context) (int, error) {
+		<-ctx.Done()
+		return 0, status.FromContextError(ctx.Err()).Err()
+	}
+	var timeout *TimeoutError
+	if _, err := bounded(context.Background(), 10*time.Millisecond, PhaseAnswer, expired); !errors.As(err, &timeout) || timeout.Phase != PhaseAnswer || !errors.Is(err, context.DeadlineExceeded) && status.Code(timeout.Err) != codes.DeadlineExceeded {
+		t.Fatalf("no answer: %v", err)
+	}
+	refusedLate := func(ctx context.Context) (int, error) {
+		<-ctx.Done()
+		return 0, &Refused{Refusal: &agentapi.Refusal{Reason: "invalid_config"}}
+	}
+	if _, err := bounded(context.Background(), 10*time.Millisecond, PhaseAnswer, refusedLate); errors.As(err, &timeout) {
+		t.Fatalf("a refusal was taken for a timeout: %v", err)
+	}
+	if _, err := bounded(context.Background(), time.Second, PhaseUpload, func(context.Context) (int, error) { return 0, errors.New("boom") }); errors.As(err, &timeout) {
+		t.Fatalf("another error was taken for a timeout: %v", err)
+	}
+	// A check that hit the deadline and said only that it could not read is a
+	// timeout too, and its refusal stays wrapped in it.
+	gate := errors.New("its containers cannot be listed or inspected")
+	if _, err := bounded(context.Background(), 10*time.Millisecond, PhaseAnswer, func(ctx context.Context) (int, error) {
+		<-ctx.Done()
+		return 0, gate
+	}); !errors.As(err, &timeout) || !errors.Is(err, gate) {
+		t.Fatalf("a check that ran out of time: %v", err)
 	}
 }

@@ -43,7 +43,7 @@ func TestRecipeDetailDiagnostic(t *testing.T) {
 				}
 				return &recipe, nil
 			}}
-			Mount(router, nil, nil, rs, nil, "docker", httpx.Timeouts{}, 0)
+			Mount(router, nil, nil, rs, nil, httpx.Timeouts{}, 0)
 			w := httptest.NewRecorder()
 			router.ServeHTTP(w, httptest.NewRequest(http.MethodGet, "/api/recipes/"+slug, nil))
 			if w.Code != tc.status || w.Header().Get("Content-Type") != "application/json" {

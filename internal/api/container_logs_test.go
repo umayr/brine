@@ -41,7 +41,7 @@ func TestContainerLogTerminalDiagnostic(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			router := chi.NewRouter()
-			Mount(router, agent.NewLocalAgent(logReadEngine{reader: tc.reader}, nil), nil, nil, nil, "docker", httpx.Timeouts{}, 0)
+			Mount(router, agent.NewLocalAgent(logReadEngine{reader: tc.reader}, nil), nil, nil, nil, httpx.Timeouts{}, 0)
 			w := httptest.NewRecorder()
 			router.ServeHTTP(w, httptest.NewRequest(http.MethodGet, "/api/containers/demo/logs", nil))
 			if w.Code != http.StatusOK || w.Header().Get("Content-Type") != "text/event-stream" {

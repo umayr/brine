@@ -287,6 +287,12 @@ unresolved. Git auto-deploy, when it is on, follows the stack to its new target.
   the Git folder through a root that cannot leave it and refuses a folder that
   goes through a link. A link inside the project is sent as a link, and the
   agent refuses one that leaves the project; Brine never reads through it.
+  Each wait in a Plan has a limit, and a Plan that reaches one says which and
+  stores no review, so there is nothing to apply: two minutes for the host (or
+  the local engine) to answer, such as when an engine is frozen ("The host
+  didn't answer in time"); ten minutes for the project's upload ("The upload to
+  the host didn't finish in time"); and two minutes for another request on the
+  stack to finish. Each ends with "Nothing was planned; try again."
 - **Apply** sends the reviewed request once. Brine saves the request, with the
   plan and a digest of the variables but no value, before it sends it, and never
   sends it again. Output is live. If the page loses its connection, the request
