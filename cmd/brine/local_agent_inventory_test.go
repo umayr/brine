@@ -608,3 +608,62 @@ func TestInventoryDataInAStacksFolderIsCopiedWhenTheProjectHoldsIt(t *testing.T)
 		t.Fatalf("status %d: %s", status, out.String())
 	}
 }
+
+// A folder a stack binds as a directory that holds files of the project and
+// what a container wrote is not moved whole, which would take the project's
+// files out of the source: only what the container keeps is named, with a move
+// of each entry. A folder with only the project's files is not named at all.
+func TestInventoryMovesOnlyWhatAContainerKeptInAFolderWithProjectFiles(t *testing.T) {
+	data := t.TempDir()
+	root := filepath.Join(data, "stacks", "app")
+	for _, file := range []string{"conf/default.conf", "conf/written.txt", "conf/sites/a.conf", "conf/sites/cache/x.db", "only/p.conf"} {
+		if err := os.MkdirAll(filepath.Dir(filepath.Join(root, file)), 0o700); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(filepath.Join(root, file), []byte("x"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	stack := &store.Stack{Name: "app", PklPath: filepath.Join(root, "compose.pkl"), SourceFiles: []string{"conf/default.conf", "conf/sites/a.conf", "only/p.conf"}}
+	in := inventoryOf(stack)
+	in.dataDir = data
+	in.containers = func(context.Context) ([]engine.ContainerInfo, error) {
+		return []engine.ContainerInfo{{ID: "1", Name: "/app_web", Stack: "app", Labels: map[string]string{"dill.managed": "true", "dill.stack": "app", "dill.service": "web"}}}, nil
+	}
+	in.bindSources = func(context.Context, string) ([]string, error) {
+		return []string{filepath.Join(root, "conf"), filepath.Join(root, "only")}, nil
+	}
+	var out bytes.Buffer
+	if status := in.report(context.Background(), &out); status != inventoryFindings {
+		t.Fatalf("status %d: %s", status, out.String())
+	}
+	got := out.String()
+	home := filepath.Join(data, "local-agent", "stacks", "app")
+	for _, want := range []string{
+		"keeps conf in the stack's own folder",
+		"mkdir -p '" + home + "/conf' && mv '" + root + "/conf/written.txt' '" + home + "/conf/written.txt'",
+		"mkdir -p '" + home + "/conf/sites' && mv '" + root + "/conf/sites/cache' '" + home + "/conf/sites/cache'",
+		"stay where they are",
+	} {
+		if !strings.Contains(got, want) {
+			t.Errorf("missing %q in\n%s", want, got)
+		}
+	}
+	for _, not := range []string{"mv '" + root + "/conf' ", "default.conf'", "a.conf'", "keeps only"} {
+		if strings.Contains(got, not) {
+			t.Errorf("unexpected %q in\n%s", not, got)
+		}
+	}
+
+	// Past the limit the move is explained, not listed.
+	for i := range maxListedMoves + 1 {
+		if err := os.WriteFile(filepath.Join(root, "conf", "c"+strings.Repeat("x", i)), []byte("x"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	out.Reset()
+	in.report(context.Background(), &out)
+	if !strings.Contains(out.String(), "list them with ls -la") || strings.Contains(out.String(), "mv '"+root+"/conf/cxx") {
+		t.Errorf("many entries:\n%s", out.String())
+	}
+}

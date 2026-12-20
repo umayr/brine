@@ -257,6 +257,23 @@ func (in localInventory) dataInOwnFolder(ctx context.Context, s *store.Stack, co
 				}
 				if s.Git != nil {
 					verb = "cp -a" // a checkout's folder holds tracked files too
+					break
+				}
+				// A folder of a workspace that holds files of the project is
+				// not moved: Brine ships those where they are. Only what a
+				// container put there is.
+				if held, ok := sourceBelow(s, rel); ok {
+					movable, err := movableBelow(src, rel, held)
+					if err != nil {
+						incomplete("what %s of %s holds (%v)", rel, s.Name, err)
+						continue
+					}
+					if len(movable) == 0 {
+						continue // only the project's files are there
+					}
+					seen[rel] = true
+					say(s.Name, "differs", fmt.Sprintf(reasonDataFmt, containerName(c), rel, home), fmt.Sprintf(fixDataFmt, mixedFolderFix(root, home, rel, movable)))
+					continue
 				}
 			case strings.HasSuffix(rel, ".pkl") || slices.Contains(s.SourceFiles, rel):
 				continue // a file of the workspace is the project's copy, which is shipped as it is
@@ -280,6 +297,74 @@ func (in localInventory) dataInOwnFolder(ctx context.Context, s *store.Stack, co
 			say(s.Name, "differs", fmt.Sprintf(reasonDataFmt, containerName(c), rel, home), fix)
 		}
 	}
+}
+
+// sourceBelow returns the files of the project that a workspace stack keeps
+// below the folder rel: the files its editor made and its Pkl files.
+func sourceBelow(s *store.Stack, rel string) (map[string]bool, bool) {
+	held := map[string]bool{}
+	for _, f := range s.SourceFiles {
+		if strings.HasPrefix(f, rel+"/") {
+			held[f] = true
+		}
+	}
+	return held, len(held) > 0
+}
+
+// movableBelow lists, as paths relative to the stack, what is in the folder dir
+// (rel) that is not the project's: whole entries that hold none of held, and
+// inside a folder that holds some, the same for its entries. A Pkl file is the
+// project's.
+func movableBelow(dir, rel string, held map[string]bool) ([]string, error) {
+	entries, err := os.ReadDir(dir)
+	if err != nil {
+		return nil, err
+	}
+	var out []string
+	for _, e := range entries {
+		p := rel + "/" + e.Name()
+		below := false
+		for f := range held {
+			if f == p || strings.HasPrefix(f, p+"/") {
+				below = true
+				break
+			}
+		}
+		switch {
+		case held[p] || strings.HasSuffix(p, ".pkl"):
+		case e.IsDir() && below:
+			more, err := movableBelow(filepath.Join(dir, e.Name()), p, held)
+			if err != nil {
+				return nil, err
+			}
+			out = append(out, more...)
+		case e.IsDir():
+			if sub, err := os.ReadDir(filepath.Join(dir, e.Name())); err == nil && len(sub) == 0 {
+				continue
+			}
+			out = append(out, p)
+		default:
+			out = append(out, p)
+		}
+	}
+	return out, nil
+}
+
+const maxListedMoves = 20
+
+// mixedFolderFix says how to move what a container keeps in a folder that also
+// holds files of the project: those stay, and Brine ships them.
+func mixedFolderFix(root, home, rel string, movable []string) string {
+	text := "the folder " + rel + " also holds files of the project, which stay where they are and are shipped by Brine; move only what a container keeps in it"
+	if len(movable) > maxListedMoves {
+		return text + " (" + fmt.Sprint(len(movable)) + " entries; list them with ls -la " + shellQuote(filepath.Join(root, filepath.FromSlash(rel))) + " and move each one that is not a file of the project into the same place below " + shellQuote(home) + ")"
+	}
+	var cmds []string
+	for _, p := range movable {
+		dest := filepath.Join(home, filepath.FromSlash(p))
+		cmds = append(cmds, "mkdir -p "+shellQuote(filepath.Dir(dest))+" && mv "+shellQuote(filepath.Join(root, filepath.FromSlash(p)))+" "+shellQuote(dest))
+	}
+	return text + ": " + strings.Join(cmds, " && ")
 }
 
 // gitTracks reports whether Git tracks a path of a checkout: a read-only look,

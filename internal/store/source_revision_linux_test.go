@@ -653,7 +653,7 @@ func TestFSStoreSourceCarriesANestedConfig(t *testing.T) {
 	if got := string(sourceTestRead(t, filepath.Join(dir, "conf", "sites", "default.conf"))); got != "listen 80;\n" {
 		t.Fatalf("restored nested config = %q", got)
 	}
-	if info, err := os.Stat(filepath.Join(dir, "conf", "sites")); err != nil || info.Mode().Perm() != 0o755 {
+	if info, err := os.Stat(filepath.Join(dir, "conf", "sites")); err != nil || info.Mode().Perm() != 0o700 {
 		t.Fatalf("restored folder: %v %v", info, err)
 	}
 	if st, err := s.Get(sourceTestName); err != nil || !slices.Equal(st.SourceFiles, []string{"conf/nginx.conf", "conf/sites/default.conf"}) {
@@ -785,5 +785,54 @@ func TestFSStoreSourceCapturesAndRestoresBinaryFiles(t *testing.T) {
 	}))
 	if got := sourceTestRead(t, filepath.Join(dir, "certs", "server.p12")); !bytes.Equal(got, data) {
 		t.Fatalf("restored %d bytes", len(got))
+	}
+}
+
+// A folder below the stack's own is made 0700 by a save and by a restore; an
+// older 0755 one is still source; one others can write to is not, and the
+// message names it and the fix.
+func TestFSStoreSourceFolderModes(t *testing.T) {
+	ctx := context.Background()
+	s, dir, _ := sourceTestWorkspace(t)
+	sourceTestOK(t, s.WriteFile(sourceTestName, "conf/sub/a.conf", "x\n"))
+	for _, d := range []string{"conf", "conf/sub"} {
+		if info, err := os.Stat(filepath.Join(dir, d)); err != nil || info.Mode().Perm() != 0o700 {
+			t.Fatalf("%s: %v %v", d, info, err)
+		}
+	}
+	snap := sourceTestReview(t, s)
+	captureID, rescueID, restoreID := strings.Repeat("a", 64), strings.Repeat("b", 64), strings.Repeat("c", 64)
+	sourceTestOK(t, s.CommitSource(ctx, sourceTestName, snap.Baseline, func(store.SourceView) (store.SourceUpdate, error) {
+		return store.SourceUpdate{NewRevisions: []string{captureID}}, nil
+	}))
+	// An older folder, 0755, is accepted.
+	sourceTestOK(t, os.Chmod(filepath.Join(dir, "conf"), 0o755))
+	if v := sourceTestReview(t, s); string(v.Files["conf/sub/a.conf"]) != "x\n" {
+		t.Fatalf("an old 0755 folder: %v", v.Files)
+	}
+	// One others can write to is refused, naming it and what to do.
+	sourceTestOK(t, os.Chmod(filepath.Join(dir, "conf", "sub"), 0o777))
+	_, err := s.ReviewSource(ctx, sourceTestName)
+	if err == nil || !strings.Contains(err.Error(), "conf/sub") || !strings.Contains(err.Error(), "chmod 700") || !errors.Is(err, store.ErrSourceUnavailable) {
+		t.Fatalf("a writable folder: %v", err)
+	}
+	sourceTestOK(t, os.Chmod(filepath.Join(dir, "conf", "sub"), 0o700))
+	// Restore puts nested folders back 0700 and the file back.
+	live := sourceTestReview(t, s)
+	sourceTestOK(t, s.WriteFile(sourceTestName, "conf/sub/a.conf", "changed\n"))
+	live = sourceTestReview(t, s)
+	sourceTestOK(t, s.CommitSource(ctx, sourceTestName, live.Baseline, func(store.SourceView) (store.SourceUpdate, error) {
+		return store.SourceUpdate{NewRevisions: []string{rescueID, restoreID}, Entrypoint: snap.Entrypoint, Files: snap.Files}, nil
+	}))
+	if got := sourceTestRead(t, filepath.Join(dir, "conf", "sub", "a.conf")); string(got) != "x\n" {
+		t.Fatalf("restored %q", got)
+	}
+	for _, d := range []string{"conf", "conf/sub"} {
+		if info, err := os.Stat(filepath.Join(dir, d)); err != nil || info.Mode().Perm() != 0o700 {
+			t.Fatalf("after restore %s: %v %v", d, info, err)
+		}
+	}
+	if v := sourceTestReview(t, s); string(v.Files["conf/sub/a.conf"]) != "x\n" {
+		t.Fatalf("history after restore: %v", v.Files)
 	}
 }

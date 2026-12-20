@@ -355,7 +355,7 @@ func readNestedSource(root int, rel string) ([]byte, error) {
 // that nothing in a folder a container can write can lead out of the stack.
 
 // openKeptDir opens the folders above rel's last component. With create it makes
-// a missing one, 0755; a folder that exists is never replaced.
+// a missing one, 0700; a folder that exists is never replaced.
 func openKeptDir(root int, rel string, create bool) (int, error) {
 	parts := strings.Split(rel, "/")
 	if len(parts) < 2 || len(parts) > maxKeptDepth {
@@ -372,7 +372,7 @@ func openKeptDir(root int, rel string, create bool) (int, error) {
 		}
 		next, err := unix.Openat(fd, p, unix.O_RDONLY|unix.O_DIRECTORY|unix.O_NOFOLLOW|unix.O_CLOEXEC, 0)
 		if errors.Is(err, unix.ENOENT) && create {
-			if err = unix.Mkdirat(fd, p, 0o755); err == nil {
+			if err = unix.Mkdirat(fd, p, 0o700); err == nil {
 				next, err = unix.Openat(fd, p, unix.O_RDONLY|unix.O_DIRECTORY|unix.O_NOFOLLOW|unix.O_CLOEXEC, 0)
 			}
 		}
