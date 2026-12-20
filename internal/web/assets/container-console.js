@@ -17,9 +17,24 @@ if (opener && dialog) {
   let previousFocus = null;
 
   if (start && close && status && target) {
-    // The shell is fixed at 80 columns (the console has no resize message), so in
-    // a box narrower than that the box scrolls sideways. Keep the cursor in view
-    // so what is typed, and the start of each line, are never off to one side.
+    // A console that can be resized fills its box: columns and rows follow the
+    // box's size, which follows the browser's, and the shell is told each new
+    // size. Below the minimum the box scrolls sideways instead.
+    const MIN_COLS = 20, MIN_ROWS = 5, MAX_COLS = 500, MAX_ROWS = 200;
+    function fit(terminal) {
+      const screen = target.querySelector('.xterm-screen');
+      if (!screen || terminal.cols < 1 || terminal.rows < 1) return;
+      const cellWidth = screen.offsetWidth / terminal.cols;
+      const cellHeight = screen.offsetHeight / terminal.rows;
+      if (!cellWidth || !cellHeight || !target.clientWidth || !target.clientHeight) return;
+      const cols = Math.max(MIN_COLS, Math.min(MAX_COLS, Math.floor(target.clientWidth / cellWidth)));
+      const rows = Math.max(MIN_ROWS, Math.min(MAX_ROWS, Math.floor(target.clientHeight / cellHeight)));
+      if (cols !== terminal.cols || rows !== terminal.rows) terminal.resize(cols, rows);
+    }
+
+    // At the minimum width, or at a fixed 80 columns, the box scrolls sideways.
+    // Keep the cursor in view so what is typed, and the start of each line, are
+    // never off to one side.
     function followCursor(terminal) {
       const screen = target.querySelector('.xterm-screen');
       if (!screen || terminal.cols < 1 || target.scrollWidth <= target.clientWidth) return;
@@ -36,6 +51,7 @@ if (opener && dialog) {
       session = null;
       if (old) {
         old.abort.abort();
+        if (old.observer) old.observer.disconnect();
         if (old.socket) {
           old.socket.onopen = null;
           old.socket.onmessage = null;
@@ -49,6 +65,7 @@ if (opener && dialog) {
         }
       }
       target.replaceChildren();
+      delete target.dataset.resizable;
       if (message) status.textContent = `${message} ${warning}`;
     }
 
@@ -75,7 +92,7 @@ if (opener && dialog) {
     start.addEventListener('click', async () => {
       if (session || !dialog.open || start.disabled) return;
       start.disabled = true;
-      const current = { abort: new AbortController(), socket: null, terminal: null, ready: false };
+      const current = { abort: new AbortController(), socket: null, terminal: null, observer: null, ready: false };
       session = current;
       const fail = (message) => {
         if (session === current) stop(message);
@@ -113,6 +130,16 @@ if (opener && dialog) {
         current.socket = socket;
         socket.binaryType = 'arraybuffer';
         const encoder = new TextEncoder();
+        // A text frame is the terminal's size; binary frames are input.
+        const sendSize = () => {
+          if (session !== current || !current.ready || socket.readyState !== WebSocket.OPEN) return;
+          try {
+            socket.send(JSON.stringify({ columns: current.terminal.cols, rows: current.terminal.rows }));
+          } catch {
+            fail('Console disconnected.');
+          }
+        };
+        current.terminal.onResize(sendSize);
         current.terminal.onData((data) => {
           if (session !== current || !current.ready || socket.readyState !== WebSocket.OPEN) return;
           const bytes = encoder.encode(data);
@@ -130,8 +157,21 @@ if (opener && dialog) {
         });
         socket.onmessage = (event) => {
           if (session !== current) return;
-          if (!current.ready && event.data === 'ready') {
+          if (!current.ready && (event.data === 'ready' || event.data === 'ready resizable')) {
             current.ready = true;
+            // Only a console that can be resized follows its box. Otherwise the
+            // shell stays at 80x24, and so does the terminal.
+            if (event.data === 'ready resizable') {
+              target.dataset.resizable = '';
+              fit(current.terminal);
+              let fitting = 0;
+              current.observer = new ResizeObserver(() => {
+                cancelAnimationFrame(fitting);
+                fitting = requestAnimationFrame(() => { if (session === current) fit(current.terminal); });
+              });
+              current.observer.observe(target);
+              sendSize();
+            }
             status.textContent = `Console connected. ${warning}`;
             current.terminal.focus();
             return;

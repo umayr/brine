@@ -17,7 +17,17 @@ const (
 	ConsoleTTL            = 10 * time.Minute
 	// ConsoleOpenWait is how long the agent waits for the first request.
 	ConsoleOpenWait = 10 * time.Second
+	// A terminal size is within these bounds, and each one counts as
+	// ConsoleSizeBytes against ConsoleMaxInputBytes.
+	ConsoleMaxColumns = 500
+	ConsoleMaxRows    = 200
+	ConsoleSizeBytes  = 16
 )
+
+// ValidConsoleSize is whether a terminal size is within the console's bounds.
+func ValidConsoleSize(columns, rows uint32) bool {
+	return columns >= 1 && columns <= ConsoleMaxColumns && rows >= 1 && rows <= ConsoleMaxRows
+}
 
 // requiredAccess lists every call and the access it needs. A call that is
 // missing here is refused, so a new one cannot be exposed by accident.

@@ -113,7 +113,8 @@ func (s *Service) Describe(ctx context.Context, _ *agentapi.DescribeRequest) (*a
 		Host: &agentapi.HostInfo{},
 	}
 	if _, ok := s.consoleOffered(); ok && out.Access == agentapi.Access_ACCESS_DEPLOY {
-		out.Features = append(out.Features, agentapi.Feature_FEATURE_CONSOLE)
+		// Its consoles are Docker execs, which can be resized.
+		out.Features = append(out.Features, agentapi.Feature_FEATURE_CONSOLE, agentapi.Feature_FEATURE_CONSOLE_RESIZE)
 	}
 	if s.Engine == nil {
 		return out, nil

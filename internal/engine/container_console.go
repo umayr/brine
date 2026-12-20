@@ -20,6 +20,12 @@ type ContainerConsoleOpener interface {
 	OpenContainerConsole(context.Context, string) (io.ReadWriteCloser, error)
 }
 
+// ConsoleResizer is optional on the stream OpenContainerConsole returns: it
+// sets the size of the shell's terminal, in character cells.
+type ConsoleResizer interface {
+	ResizeConsole(ctx context.Context, columns, rows uint) error
+}
+
 var errConsoleUnavailable = errors.New("container console unavailable")
 
 func consoleSocket(host string) bool {
@@ -106,7 +112,11 @@ func (d *DockerEngine) OpenContainerConsole(ctx context.Context, id string) (io.
 	if err != nil {
 		return nil, errConsoleUnavailable
 	}
-	return newConsoleStream(ctx, attachment), nil
+	s := newConsoleStream(ctx, attachment)
+	s.resize = func(ctx context.Context, columns, rows uint) error {
+		return d.cli.ContainerExecResize(ctx, exec.ID, container.ResizeOptions{Width: columns, Height: rows})
+	}
+	return s, nil
 }
 
 func newConsoleStream(ctx context.Context, attachment types.HijackedResponse) *consoleStream {
@@ -125,6 +135,19 @@ type consoleStream struct {
 	response types.HijackedResponse
 	done     chan struct{}
 	once     sync.Once
+	resize   func(ctx context.Context, columns, rows uint) error
+}
+
+func (s *consoleStream) ResizeConsole(ctx context.Context, columns, rows uint) error {
+	select {
+	case <-s.done:
+		return errConsoleUnavailable
+	default:
+	}
+	if s.resize == nil || columns == 0 || rows == 0 {
+		return errConsoleUnavailable
+	}
+	return s.resize(ctx, columns, rows)
 }
 
 func (s *consoleStream) Read(p []byte) (int, error)  { return s.response.Reader.Read(p) }

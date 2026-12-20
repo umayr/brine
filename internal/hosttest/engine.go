@@ -47,6 +47,7 @@ type Engine struct {
 
 	consoleOpens  []string
 	consoleClosed int
+	consoleSizes  []string
 
 	// DaemonID is the engine's identity.
 	DaemonID string
@@ -491,6 +492,20 @@ type countedConsole struct {
 	net.Conn
 	e    *Engine
 	once sync.Once
+}
+
+// ConsoleSizes is every terminal size a console was given, as "COLUMNSxROWS".
+func (e *Engine) ConsoleSizes() []string {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	return append([]string(nil), e.consoleSizes...)
+}
+
+func (c *countedConsole) ResizeConsole(_ context.Context, columns, rows uint) error {
+	c.e.mu.Lock()
+	defer c.e.mu.Unlock()
+	c.e.consoleSizes = append(c.e.consoleSizes, fmt.Sprintf("%dx%d", columns, rows))
+	return nil
 }
 
 func (c *countedConsole) Close() error {

@@ -10,6 +10,7 @@ import (
 	"net/http/httptest"
 	"net/url"
 	"os"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -202,6 +203,79 @@ func TestHostConsoleRelaysAndIsAudited(t *testing.T) {
 	}
 	if got := logs.String(); !strings.Contains(got, "host console host="+r.host+" launch") || strings.Contains(got, "typed-secret-text") || strings.Contains(got, "TYPED-SECRET-TEXT") || strings.Contains(got, ticket) || strings.Contains(got, r.csrf) {
 		t.Fatalf("the log carries the session: %s", got)
+	}
+}
+
+// TestHostConsoleResizes sends the browser's size frames through Brine and the
+// agent to the shell. An agent without FEATURE_CONSOLE_RESIZE is never sent one,
+// so its console keeps working at a fixed size.
+func TestHostConsoleResizes(t *testing.T) {
+	attach := func(r *hostConsoleRig, id, want string) (*websocket.Conn, context.Context) {
+		code, ticket := r.launch(r.client, r.path(id), r.origin, r.csrf)
+		if code != 200 {
+			t.Fatalf("launch %d", code)
+		}
+		ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
+		t.Cleanup(cancel)
+		ws, _, err := r.dial(ctx, r.client, r.path(id), r.origin, ticket)
+		if err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() { ws.CloseNow() })
+		if _, ready, err := ws.Read(ctx); err != nil || string(ready) != want {
+			t.Fatalf("not ready: %q %v", ready, err)
+		}
+		return ws, ctx
+	}
+	echoes := func(ws *websocket.Conn, ctx context.Context) {
+		t.Helper()
+		if err := ws.Write(ctx, websocket.MessageBinary, []byte("ls")); err != nil {
+			t.Fatal(err)
+		}
+		if _, data, err := ws.Read(ctx); err != nil || string(data) != "LS" {
+			t.Fatalf("answer %q %v", data, err)
+		}
+	}
+	box := consoleBox("box")
+	resizing := []agentapi.Feature{agentapi.Feature_FEATURE_CONSOLE, agentapi.Feature_FEATURE_CONSOLE_RESIZE}
+
+	r := newHostConsoleRig(t, agentapi.Access_ACCESS_DEPLOY, true, resizing, box)
+	ws, ctx := attach(r, box.ID, "ready resizable")
+	// The same size twice is relayed once.
+	for _, frame := range []string{`{"columns":120,"rows":40}`, `{"columns":120,"rows":40}`, `{"columns":100,"rows":30}`} {
+		if err := ws.Write(ctx, websocket.MessageText, []byte(frame)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	// Input after the sizes is answered only once they have been relayed in order.
+	echoes(ws, ctx)
+	if got := r.engine.ConsoleSizes(); !slices.Equal(got, []string{"120x40", "100x30"}) {
+		t.Fatalf("sizes %v", got)
+	}
+
+	old := newHostConsoleRig(t, agentapi.Access_ACCESS_DEPLOY, true, consoleOffered, box)
+	ws, ctx = attach(old, box.ID, "ready")
+	if err := ws.Write(ctx, websocket.MessageText, []byte(`{"columns":120,"rows":40}`)); err != nil {
+		t.Fatal(err)
+	}
+	echoes(ws, ctx)
+	if got := old.engine.ConsoleSizes(); len(got) != 0 {
+		t.Fatalf("an agent without resizing was sent sizes %v", got)
+	}
+
+	padded := `{"columns":120,"rows":40,"pad":"` + strings.Repeat("x", 4000) + `"}`
+	for _, frame := range []string{`{"columns":0,"rows":40}`, `{"columns":501,"rows":40}`, `not json`, padded, `{"Columns":120,"ROWS":40}`} {
+		r := newHostConsoleRig(t, agentapi.Access_ACCESS_DEPLOY, true, resizing, box)
+		ws, ctx := attach(r, box.ID, "ready resizable")
+		if err := ws.Write(ctx, websocket.MessageText, []byte(frame)); err != nil {
+			t.Fatal(err)
+		}
+		if _, _, err := ws.Read(ctx); err == nil {
+			t.Fatalf("%.40s: the console did not end", frame)
+		}
+		if got := r.engine.ConsoleSizes(); len(got) != 0 {
+			t.Fatalf("%.40s: sizes %v", frame, got)
+		}
 	}
 }
 
