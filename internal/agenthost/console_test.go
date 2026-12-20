@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -23,8 +24,21 @@ type fakeConsole struct {
 	feed   *io.PipeWriter
 	mu     sync.Mutex
 	input  bytes.Buffer
+	sizes  []string
 	closed chan struct{}
 	once   sync.Once
+}
+
+func (c *fakeConsole) ResizeConsole(_ context.Context, columns, rows uint) error {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	c.sizes = append(c.sizes, fmt.Sprintf("%dx%d", columns, rows))
+	return nil
+}
+func (c *fakeConsole) resized() []string {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return append([]string(nil), c.sizes...)
 }
 
 func newFakeConsole() *fakeConsole {
@@ -49,7 +63,7 @@ type consoleEngine struct {
 	Engine
 	mu      sync.Mutex
 	opened  []string
-	console *fakeConsole
+	console io.ReadWriteCloser
 	err     error
 }
 
@@ -160,6 +174,53 @@ func TestConsoleIsOfferedOnlyWhereAllowed(t *testing.T) {
 	if has(c) {
 		t.Error("a console is offered to a read-only agent")
 	}
+}
+
+func size(stream agentapi.HostService_ConsoleClient, columns, rows uint32) error {
+	return stream.Send(&agentapi.ConsoleRequest{Message: &agentapi.ConsoleRequest_Size{Size: &agentapi.ConsoleSize{Columns: columns, Rows: rows}}})
+}
+
+// fixedConsole is a shell that cannot be resized.
+type fixedConsole struct{ io.ReadWriteCloser }
+
+func TestConsoleResizes(t *testing.T) {
+	var logs []string
+	shell := newFakeConsole()
+	c, _, _ := connect(t, withConsole(&consoleEngine{console: shell}, &logs))
+	d, err := c.Describe(t.Context(), &agentapi.DescribeRequest{})
+	if err != nil || !slices.Contains(d.Features, agentapi.Feature_FEATURE_CONSOLE_RESIZE) {
+		t.Fatalf("an agent that offers a console does not offer resizing it: %v %v", d.GetFeatures(), err)
+	}
+	stream := openConsole(t, c, t.Context(), consoleID)
+	ready(t, stream)
+	if err := size(stream, 120, 40); err != nil {
+		t.Fatal(err)
+	}
+	if err := input(stream, []byte("ls\n")); err != nil {
+		t.Fatal(err)
+	}
+	waitFor(t, "the size and the input reach the shell", func() bool {
+		return slices.Equal(shell.resized(), []string{"120x40"}) && shell.sent() == "ls\n"
+	})
+
+	for name, bad := range map[string][2]uint32{"no columns": {0, 40}, "no rows": {120, 0}, "too wide": {agentapi.ConsoleMaxColumns + 1, 40}, "too tall": {120, agentapi.ConsoleMaxRows + 1}} {
+		shell := newFakeConsole()
+		c, _, _ := connect(t, withConsole(&consoleEngine{console: shell}, &logs))
+		stream := openConsole(t, c, t.Context(), consoleID)
+		ready(t, stream)
+		_ = size(stream, bad[0], bad[1])
+		wantReason(t, endOf(stream), agentapi.ReasonInvalidArgument)
+		if got := shell.resized(); len(got) != 0 {
+			t.Fatalf("%s: the shell was resized to %v", name, got)
+		}
+	}
+
+	// A console the engine cannot resize ends rather than ignoring the request.
+	c, _, _ = connect(t, withConsole(&consoleEngine{console: fixedConsole{newFakeConsole()}}, &logs))
+	stream = openConsole(t, c, t.Context(), consoleID)
+	ready(t, stream)
+	_ = size(stream, 120, 40)
+	wantReason(t, endOf(stream), agentapi.ReasonInvalidArgument)
 }
 
 func TestConsoleRefusals(t *testing.T) {

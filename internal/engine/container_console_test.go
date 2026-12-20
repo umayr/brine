@@ -88,3 +88,30 @@ func TestConsoleStreamCancellationClosesAttachment(t *testing.T) {
 		t.Fatalf("read after cancellation = %v, want closed pipe", err)
 	}
 }
+
+func TestConsoleStreamResizesUntilClosed(t *testing.T) {
+	client, daemon := net.Pipe()
+	defer daemon.Close()
+	s := newConsoleStream(t.Context(), types.NewHijackedResponse(client, ""))
+	var got [][2]uint
+	if err := s.ResizeConsole(t.Context(), 120, 40); err == nil {
+		t.Fatal("a stream without an exec to resize accepted a size")
+	}
+	s.resize = func(_ context.Context, columns, rows uint) error {
+		got = append(got, [2]uint{columns, rows})
+		return nil
+	}
+	if err := s.ResizeConsole(t.Context(), 120, 40); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.ResizeConsole(t.Context(), 0, 40); err == nil {
+		t.Fatal("a size without columns was accepted")
+	}
+	s.Close()
+	if err := s.ResizeConsole(t.Context(), 100, 30); err == nil {
+		t.Fatal("a closed stream accepted a size")
+	}
+	if len(got) != 1 || got[0] != [2]uint{120, 40} {
+		t.Fatalf("resized %v", got)
+	}
+}

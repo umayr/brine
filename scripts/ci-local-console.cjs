@@ -76,13 +76,32 @@ async function main() {
     await page.keyboard.type("printf 'brine-%s-%s\\n' console verified");
     await page.keyboard.press('Enter');
     await expect(dialog.locator('.xterm-rows')).toContainText('brine-console-verified');
+    // The shell's size is the terminal's, and follows the browser's.
+    const shellSize = async marker => {
+      await page.keyboard.type(`echo ${marker} $(stty size)`);
+      await page.keyboard.press('Enter');
+      const pattern = new RegExp(`${marker} (\\d+) (\\d+)`);
+      await expect(dialog.locator('.xterm-rows')).toContainText(pattern);
+      const [, rows, columns] = (await dialog.locator('.xterm-rows').innerText()).match(pattern);
+      return { rows: Number(rows), columns: Number(columns) };
+    };
+    const narrow = await shellSize('narrow');
+    assert.equal(narrow.rows, await dialog.locator('.xterm-rows > div').count());
+    const width = () => dialog.locator('.xterm-screen').evaluate(e => e.offsetWidth);
+    const before = await width();
+    await page.setViewportSize({ width: 1280, height: 900 });
+    await expect.poll(width).toBeGreaterThan(before);
+    const wide = await shellSize('wide');
+    assert.ok(wide.columns > narrow.columns && wide.columns >= 80, `columns ${narrow.columns} -> ${wide.columns}`);
+    assert.equal(wide.rows, await dialog.locator('.xterm-rows > div').count());
+    assert.ok(await dialog.locator('[data-console-terminal]').evaluate(e => e.scrollWidth <= e.clientWidth), 'a wide terminal scrolls sideways');
     assert.equal(launches, 1);
     await dialog.getByRole('button', { name: 'Close console' }).click();
     await expect(dialog).toBeHidden();
     await expect(open).toBeFocused();
     await expect(page.locator('[data-console-terminal] .xterm')).toHaveCount(0);
     assert.equal(docker('inspect', '--format', '{{.State.Status}}', target), 'running');
-    console.log('Packaged local console: managed target denied; explicitly reviewed login-bound Docker attachment accepted keyboard input, returned actual shell output and cleared the terminal on close.');
+    console.log(`Packaged local console: managed target denied; explicitly reviewed login-bound Docker attachment accepted keyboard input, returned actual shell output, followed the browser's size (${narrow.columns}x${narrow.rows} at 390 px, ${wide.columns}x${wide.rows} at 1280 px) and cleared the terminal on close.`);
   } finally {
     const errors = [];
     const clean = async action => { try { await action(); } catch (err) { errors.push(err); } };

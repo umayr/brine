@@ -99,6 +99,17 @@ func (s *Service) Console(stream grpc.BidiStreamingServer[agentapi.ConsoleReques
 				ended <- nil
 				return
 			}
+			if size := request.GetSize(); size != nil {
+				resizer, ok := console.(engine.ConsoleResizer)
+				if !ok || !agentapi.ValidConsoleSize(size.GetColumns(), size.GetRows()) || remaining < agentapi.ConsoleSizeBytes {
+					ended <- errConsoleRefused
+					return
+				}
+				remaining -= agentapi.ConsoleSizeBytes
+				// A shell that has just ended cannot be resized; its output says so.
+				_ = resizer.ResizeConsole(ctx, uint(size.GetColumns()), uint(size.GetRows()))
+				continue
+			}
 			input := request.GetInput()
 			if len(input) == 0 || len(input) > agentapi.ConsoleFrameBytes || len(input) > remaining {
 				ended <- errConsoleRefused
