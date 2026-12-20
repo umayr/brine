@@ -2,6 +2,7 @@ package api
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -509,6 +510,9 @@ func (h *stackHandler) getFile(w http.ResponseWriter, r *http.Request) {
 	defer unlock()
 	filename := routeFilename(r)
 	content, err := h.store.ReadFile(name, filename)
+	if err == nil && !h.shippedFile(r.Context(), name, filename) {
+		err = errors.New("not a file the stack deploys")
+	}
 	if err != nil {
 		writeError(w, http.StatusNotFound, "Stack file unavailable; check the file name and local workspace storage")
 		return
@@ -837,4 +841,23 @@ func routeFilename(r *http.Request) string {
 		return decoded
 	}
 	return name
+}
+
+// shippedFile reports whether filename is a file the stack deploys: any kept
+// file of a workspace stack, and of a Git stack only what Git tracks or the
+// editor keeps, not what a container wrote there through a bind.
+func (h *stackHandler) shippedFile(ctx context.Context, name, filename string) bool {
+	stack, err := h.store.Get(name)
+	if err != nil {
+		return false
+	}
+	if stack.Git == nil {
+		return true
+	}
+	repo, err := h.store.RepoDir(name)
+	if err != nil || h.git == nil {
+		return false
+	}
+	own, _ := h.store.GitSourceFiles(name)
+	return h.git.Shipped(ctx, repo, stack.Git.Folder, own, filename)
 }

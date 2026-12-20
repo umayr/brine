@@ -11,6 +11,7 @@ import (
 	"os/exec"
 	"path"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 )
@@ -334,4 +335,16 @@ func captureEnvironment(source []string) []string {
 		env = append(env, pair)
 	}
 	return append(env, "GIT_TERMINAL_PROMPT=0", "GIT_NO_REPLACE_OBJECTS=1")
+}
+
+// Shipped reports whether filename, relative to folder of the checkout at
+// repoDir, is a file the stack would deploy: one Git tracks, or one of own, the
+// files the editor keeps there. A file a container wrote to a bind mount is
+// neither. Where Git cannot say, it is not shipped.
+func (r *Runner) Shipped(ctx context.Context, repoDir, folder string, own []string, filename string) bool {
+	if slices.Contains(own, filename) {
+		return true
+	}
+	tracked, err := r.TrackedFiles(ctx, repoDir, folder)
+	return err == nil && slices.Contains(tracked, filename)
 }

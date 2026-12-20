@@ -7,9 +7,13 @@ import (
 	"io"
 	"mime/multipart"
 	"net/http/httptest"
+	"os"
+	"os/exec"
+	"path/filepath"
 	"strings"
 	"testing"
 
+	gitpkg "github.com/umayr/brine/internal/git"
 	"github.com/umayr/brine/internal/store"
 )
 
@@ -147,5 +151,65 @@ func TestWorkspaceBinaryFileEndToEnd(t *testing.T) {
 	}
 	if w := r.do("GET", "/web/stacks/web/download?file=certs%2Fserver.p12", r.session, nil); w.Code != 404 {
 		t.Fatalf("after delete: %d", w.Code)
+	}
+}
+
+// In a Git stack, download and the editor read only what the stack deploys:
+// what Git tracks and what the editor keeps, not what a container wrote into
+// the checkout through a bind.
+func TestGitStackServesOnlyTheFilesItDeploys(t *testing.T) {
+	t.Setenv("GIT_CONFIG_NOSYSTEM", "1")
+	t.Setenv("GIT_CONFIG_GLOBAL", os.DevNull)
+	r := newDeployRig(t)
+	recipes, err := store.NewFSRecipeStore(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	r.handler.recipes = recipes
+	r.handler.git = gitpkg.New()
+	repo, _ := r.store.RepoDir("g")
+	if err := os.MkdirAll(repo, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(repo, "compose.pkl"), []byte("amends \"dill.pkl\"\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	git := func(args ...string) {
+		t.Helper()
+		c := exec.Command("git", append([]string{"-c", "user.email=t@example.invalid", "-c", "user.name=t"}, args...)...)
+		c.Dir = repo
+		if out, err := c.CombinedOutput(); err != nil {
+			t.Fatalf("git %v: %v %s", args, err, out)
+		}
+	}
+	git("init", "-q")
+	git("add", ".")
+	git("commit", "-q", "-m", "source")
+	if _, err := r.store.CreateFromGit("g", &store.GitSource{URL: "https://example.invalid/r.git", Branch: "main"}, "compose.pkl"); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(repo, "cache.bin"), []byte{0, 1, 2}, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := r.store.WriteFile("g", "extra.pkl", "x = 1\n"); err != nil {
+		t.Fatal(err)
+	}
+	get := func(file string) *httptest.ResponseRecorder {
+		return r.do("GET", "/web/stacks/g/download?file="+file, r.session, nil)
+	}
+	if w := get("compose.pkl"); w.Code != 200 {
+		t.Fatalf("a tracked file: %d", w.Code)
+	}
+	if w := get("extra.pkl"); w.Code != 200 {
+		t.Fatalf("a file the editor keeps: %d", w.Code)
+	}
+	if w := get("cache.bin"); w.Code != 404 || bytes.Contains(w.Body.Bytes(), []byte{0, 1, 2}) {
+		t.Fatalf("a file a container wrote: %d", w.Code)
+	}
+	if w := r.do("GET", "/stacks/g/edit?file=cache.bin", r.session, nil); w.Code != 404 {
+		t.Fatalf("the editor read a file a container wrote: %d", w.Code)
+	}
+	if w := r.do("GET", "/stacks/g/edit?file=compose.pkl", r.session, nil); w.Code != 200 {
+		t.Fatalf("the editor read a tracked file: %d", w.Code)
 	}
 }

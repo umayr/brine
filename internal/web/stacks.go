@@ -1,6 +1,7 @@
 package web
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"io"
@@ -12,6 +13,7 @@ import (
 	"strings"
 
 	"github.com/go-chi/chi/v5"
+	"github.com/umayr/brine/internal/audit"
 	"github.com/umayr/brine/internal/auth"
 	"github.com/umayr/brine/internal/dill"
 	"github.com/umayr/brine/internal/engine"
@@ -285,6 +287,10 @@ func (h *Handler) stackEditor(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 
+	if stack.Git != nil && !h.shippedFile(r.Context(), name, activeFile) {
+		http.Error(w, activeFile+" is "+store.ErrNotKept.Error(), http.StatusNotFound)
+		return
+	}
 	content, err := h.editorReadFile(name, activeFile)
 	if errors.Is(err, store.ErrNotKept) {
 		http.Error(w, activeFile+" is "+store.ErrNotKept.Error(), http.StatusNotFound)
@@ -1020,8 +1026,28 @@ func (h *Handler) stackFileUpload(w http.ResponseWriter, r *http.Request) {
 		h.renderAlert(w, "error", err.Error())
 		return
 	}
+	audit.NoteObject(r.Context(), name+"/"+filename)
 	w.Header().Set("HX-Redirect", checkpointNotice(w, checkpoint(name), "/stacks/"+name+"/edit?file="+url.QueryEscape(filename)))
 	w.WriteHeader(http.StatusOK)
+}
+
+// shippedFile reports whether filename is a file the stack deploys. A workspace
+// stack's store already says so; a Git stack's checkout also holds what a
+// container wrote through a bind, which is neither read nor downloaded.
+func (h *Handler) shippedFile(ctx context.Context, name, filename string) bool {
+	stack, err := h.store.Get(name)
+	if err != nil {
+		return false
+	}
+	if stack.Git == nil {
+		return true
+	}
+	repo, err := h.store.RepoDir(name)
+	if err != nil {
+		return false
+	}
+	own, _ := h.store.GitSourceFiles(name)
+	return h.git.Shipped(ctx, repo, stack.Git.Folder, own, filename)
 }
 
 // stackFileDownload sends a kept file as the bytes it holds, never as a page.
@@ -1038,6 +1064,10 @@ func (h *Handler) stackFileDownload(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	filename := r.URL.Query().Get("file")
+	if !h.shippedFile(r.Context(), name, filename) {
+		http.Error(w, "File unavailable", http.StatusNotFound)
+		return
+	}
 	data, err := files.ReadFileBytes(name, filename)
 	if err != nil {
 		http.Error(w, "File unavailable", http.StatusNotFound)
