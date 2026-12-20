@@ -36,9 +36,12 @@ type hostSample struct {
 }
 
 // metricsHub samples the host while any stream is open, once for all of them.
+// Each stream has its own schedule, kept from when it joined: a reading taken
+// for another stream is sent to it only when its own is due, so a viewer that
+// comes and goes never moves or delays the samples of a stream already open.
 type metricsHub struct {
 	mu      sync.Mutex
-	streams map[chan hostSample]time.Duration
+	streams map[chan hostSample]*metricsSub
 	wake    chan struct{}
 	stop    context.CancelFunc
 
@@ -48,14 +51,25 @@ type metricsHub struct {
 	minInterval time.Duration
 }
 
+// metricsSub is one stream's schedule: its interval and when its next reading
+// is due.
+type metricsSub struct {
+	interval time.Duration
+	due      time.Time
+}
+
+// dueSoon is how early a reading may come for a stream, as a share of its
+// interval, so that it is not put off a whole interval for a few milliseconds.
+const dueSoon = 20
+
 func (h *metricsHub) join(interval time.Duration, read func(context.Context) hostSample) (<-chan hostSample, func()) {
 	h.mu.Lock()
 	defer h.mu.Unlock()
 	samples := make(chan hostSample, 1)
 	if h.streams == nil {
-		h.streams = map[chan hostSample]time.Duration{}
+		h.streams = map[chan hostSample]*metricsSub{}
 	}
-	h.streams[samples] = interval
+	h.streams[samples] = &metricsSub{interval: interval, due: time.Now()}
 	if h.stop == nil {
 		ctx, stop := context.WithCancel(context.Background())
 		h.stop, h.wake = stop, make(chan struct{}, 1)
@@ -92,14 +106,23 @@ func (h *metricsHub) run(ctx context.Context, wake <-chan struct{}, read func(co
 			return
 		}
 		next := maxMetricsInterval
-		for samples, interval := range h.streams {
-			next = min(next, interval)
-			// A slow stream keeps only the newest reading.
-			select {
-			case <-samples:
-			default:
+		for samples, sub := range h.streams {
+			if !sub.due.After(sample.at.Add(sub.interval / dueSoon)) {
+				// A slow stream keeps only the newest reading.
+				select {
+				case <-samples:
+				default:
+				}
+				samples <- sample
+				// The next one is due a whole interval after this one was, so
+				// the stream keeps its phase; a reading that took longer than
+				// an interval skips what it missed.
+				sub.due = sub.due.Add(sub.interval)
+				for !sub.due.After(sample.at) {
+					sub.due = sub.due.Add(sub.interval)
+				}
 			}
-			samples <- sample
+			next = min(next, max(time.Until(sub.due), 0))
 		}
 		h.mu.Unlock()
 		timer := time.NewTimer(next)

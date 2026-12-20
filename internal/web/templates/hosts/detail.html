@@ -30,11 +30,10 @@
     <p class="hosts-note-line hosts-live-note" data-live-note hidden></p>
     {{if $h.LastKnown}}<p class="hosts-note-line">This host is not connected. Its details below are the last it reported, not its current state.</p>{{end}}
     <div class="ui-meta hosts-meta">
-      {{if $h.Local}}<span><span class="ui-meta-l">Agent</span><span title="Brine runs this agent itself; it is not paired.">Brine's own</span></span>
-      {{else}}<span><span class="ui-meta-l">Address</span><span title="Where Brine's last connection from this host came from. A proxy in front of Brine can change it.">{{$h.RemoteAddr.Render}}</span></span>{{end}}
+      {{if not $h.Local}}<span><span class="ui-meta-l">Address</span><span title="Where Brine's last connection from this host came from. A proxy in front of Brine can change it.">{{$h.RemoteAddr.Render}}</span></span>{{end}}
       <span><span class="ui-meta-l">Engine</span>{{if $h.EngineKnown}}{{$h.Engine}}{{else if $h.EngineDown}}<span class="hosts-engine-down" title="{{$h.EngineNote}}">Unavailable</span>{{else}}<span class="hosts-unknown" title="not reported">—</span>{{end}}</span>
       <span><span class="ui-meta-l">Host</span>{{$h.OS.Render}} · {{$h.CPUs.Render}} · {{$h.Memory.Render}}</span>
-      <span><span class="ui-meta-l">Agent</span>{{$h.AgentVersion.Render}} · dill {{$h.DillVersion.Render}}</span>
+      <span><span class="ui-meta-l">Agent</span>{{if $h.Local}}<span title="Brine runs this agent itself; it is not paired.">Brine's own</span> · {{end}}{{$h.AgentVersion.Render}} · dill {{$h.DillVersion.Render}}</span>
     </div>
   </div>
 

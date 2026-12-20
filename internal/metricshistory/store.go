@@ -168,14 +168,18 @@ func FileSize(path string) int64 {
 }
 
 // Read returns the steps from from to to for host, each the average of the
-// samples in it. A step with no sample reads as not recorded.
+// samples in it. A step with no sample reads as not recorded, unless no sample
+// is missing there: samples come about one Interval apart, never exactly, so a
+// one-minute step can fall between two of them. Such a step reads as the step
+// beside it. Where the samples around a step are two Intervals or more apart,
+// at least one was not recorded, and every empty step between them says so.
 func (s *Store) Read(ctx context.Context, host string, from, to time.Time, step time.Duration) ([]Point, error) {
 	if step < time.Second || !to.After(from) || to.Sub(from)/step > 10000 {
 		return nil, errors.New("invalid range")
 	}
 	seconds := int64(step / time.Second)
 	start := from.Unix()
-	rows, err := s.db.QueryContext(ctx, `SELECT (at - ?) / ?,
+	rows, err := s.db.QueryContext(ctx, `SELECT (at - ?) / ?, min(at), max(at),
 		avg(cpu),
 		avg(CASE WHEN memory_total > 0 THEN 1.0 - CAST(memory_available AS REAL) / memory_total END),
 		avg(CASE WHEN disk_total > 0 THEN 1.0 - CAST(disk_available AS REAL) / disk_total END),
@@ -190,15 +194,18 @@ func (s *Store) Read(ctx context.Context, host string, from, to time.Time, step 
 	for i := range points {
 		points[i].Start = time.Unix(start+int64(i)*seconds, 0).UTC()
 	}
+	first, last, has := make([]int64, n), make([]int64, n), make([]bool, n)
 	for rows.Next() {
 		var i int
+		var lo, hi int64
 		var cpu, memory, disk, load sql.NullFloat64
-		if err := rows.Scan(&i, &cpu, &memory, &disk, &load); err != nil {
+		if err := rows.Scan(&i, &lo, &hi, &cpu, &memory, &disk, &load); err != nil {
 			return nil, errors.New("the metrics history cannot be read")
 		}
 		if i < 0 || i >= n {
 			continue
 		}
+		first[i], last[i], has[i] = lo, hi, true
 		points[i].CPU, points[i].Memory, points[i].Disk = fraction(cpu), fraction(memory), fraction(disk)
 		if load.Valid && load.Float64 >= 0 {
 			points[i].Load = &load.Float64
@@ -207,7 +214,58 @@ func (s *Store) Read(ctx context.Context, host string, from, to time.Time, step 
 	if rows.Err() != nil {
 		return nil, errors.New("the metrics history cannot be read")
 	}
+	if err := s.bridge(ctx, host, start, to.Unix(), points, first, last, has); err != nil {
+		return nil, err
+	}
 	return points, nil
+}
+
+// bridge fills each empty step that no missing sample explains with the
+// values of the step beside it. The samples just outside the range count for
+// the steps at its edges, and a step after the newest sample is bridged while
+// the next one is not yet due.
+func (s *Store) bridge(ctx context.Context, host string, start, end int64, points []Point, first, last []int64, has []bool) error {
+	near := int64(2 * Interval / time.Second)
+	var before, after sql.NullInt64
+	if err := s.db.QueryRowContext(ctx, `SELECT max(at) FROM samples WHERE host = ? AND at < ? AND at >= ?`, host, start, start-near).Scan(&before); err != nil {
+		return errors.New("the metrics history cannot be read")
+	}
+	if err := s.db.QueryRowContext(ctx, `SELECT min(at) FROM samples WHERE host = ? AND at >= ? AND at < ?`, host, end, end+near).Scan(&after); err != nil {
+		return errors.New("the metrics history cannot be read")
+	}
+	n := len(points)
+	// next[i] is the first sample at or after step i, and from[i] the step it is in.
+	next, from := make([]int64, n), make([]int, n)
+	nextAt, nextStep := time.Now().Unix(), -1
+	if after.Valid {
+		nextAt = after.Int64
+	}
+	for i := n - 1; i >= 0; i-- {
+		if has[i] {
+			nextAt, nextStep = first[i], i
+		}
+		next[i], from[i] = nextAt, nextStep
+	}
+	prevAt, prevStep, prevKnown := before.Int64, -1, before.Valid
+	for i := range points {
+		if has[i] {
+			prevAt, prevStep, prevKnown = last[i], i, true
+			continue
+		}
+		if !prevKnown || next[i]-prevAt >= near {
+			continue
+		}
+		like := prevStep
+		if like < 0 {
+			like = from[i]
+		}
+		if like < 0 {
+			continue // nothing in the range to read the step as
+		}
+		p := points[like]
+		points[i].CPU, points[i].Memory, points[i].Disk, points[i].Load = p.CPU, p.Memory, p.Disk, p.Load
+	}
+	return nil
 }
 
 // Close stops recording and closes the file.

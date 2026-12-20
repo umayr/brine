@@ -31,22 +31,24 @@ func TestReadAveragesStepsAndLeavesGapsUnrecorded(t *testing.T) {
 	from := time.Date(2026, 12, 1, 10, 0, 0, 0, time.UTC)
 	s.Record("aa00aa00aa00aa00", sample(from.Add(10*time.Second), 0.2))
 	s.Record("aa00aa00aa00aa00", sample(from.Add(40*time.Second), 0.4))
-	s.Record("aa00aa00aa00aa00", sample(from.Add(2*time.Minute), 0.9))
+	s.Record("aa00aa00aa00aa00", sample(from.Add(3*time.Minute), 0.9))
 	s.Record("bb00bb00bb00bb00", sample(from.Add(time.Minute), 1))
-	points, err := s.Read(context.Background(), "aa00aa00aa00aa00", from, from.Add(3*time.Minute), time.Minute)
-	if err != nil || len(points) != 3 {
+	points, err := s.Read(context.Background(), "aa00aa00aa00aa00", from, from.Add(4*time.Minute), time.Minute)
+	if err != nil || len(points) != 4 {
 		t.Fatalf("%v %d", err, len(points))
 	}
 	if p := points[0]; p.CPU == nil || *p.CPU < 0.299 || *p.CPU > 0.301 || *p.Memory != 0.75 || *p.Disk != 0.25 {
 		t.Fatalf("first step %+v", p)
 	}
 	// Another host's sample is not this host's, and no sample is no reading,
-	// not zero.
-	if p := points[1]; p.CPU != nil || p.Memory != nil || p.Disk != nil {
-		t.Fatalf("a gap read as a value: %+v", p)
+	// not zero: 140 s between samples is at least one not recorded.
+	for _, p := range points[1:3] {
+		if p.CPU != nil || p.Memory != nil || p.Disk != nil {
+			t.Fatalf("a gap read as a value: %+v", p)
+		}
 	}
-	if !points[2].Start.Equal(from.Add(2*time.Minute)) || *points[2].CPU != 0.9 {
-		t.Fatalf("third step %+v", points[2])
+	if !points[3].Start.Equal(from.Add(3*time.Minute)) || *points[3].CPU != 0.9 {
+		t.Fatalf("fourth step %+v", points[3])
 	}
 	// A step under a second would divide by zero in the query.
 	for _, step := range []time.Duration{0, -time.Minute, time.Nanosecond, 999 * time.Millisecond} {
@@ -167,5 +169,60 @@ func TestAWeekOfOneHost(t *testing.T) {
 	points, err := s.Read(context.Background(), "0123456789abcdef", at, at.Add(7*24*time.Hour), 30*time.Minute)
 	if err != nil || len(points) != 336 || points[335].CPU == nil {
 		t.Fatalf("%v %d", err, len(points))
+	}
+}
+
+// Samples come about a minute apart, not on the minute: a viewer on the
+// agent, or plain jitter, leaves some minutes with none and others with two.
+// No sample is missing there, so no minute reads as not recorded; a real
+// three-minute stop still does, every minute of it.
+func TestJitterIsNotAGapButAStopIs(t *testing.T) {
+	s, _ := openTest(t, 0)
+	host := "aa00aa00aa00aa00"
+	from := time.Date(2026, 12, 1, 10, 0, 0, 0, time.UTC)
+	at := from.Add(58 * time.Second)
+	// Gaps the hub made before the fix and the jitter of a busy host: 94 s,
+	// 61 s, 47 s, 66 s, 73 s and 55 s apart, then steady.
+	steps := []time.Duration{94, 61, 47, 66, 73, 55, 60, 59, 61}
+	var times []time.Time
+	for _, d := range steps {
+		times = append(times, at)
+		at = at.Add(d * time.Second)
+	}
+	stopped := at // the recorder stops: nothing for three minutes and more
+	at = at.Add(4 * time.Minute)
+	for range 5 {
+		times = append(times, at)
+		at = at.Add(60 * time.Second)
+	}
+	for _, t0 := range times {
+		s.Record(host, sample(t0, 0.5))
+	}
+	to := at.Truncate(time.Minute)
+	points, err := s.Read(context.Background(), host, from, to, time.Minute)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var gaps []time.Time
+	for _, p := range points[1:] { // the first minute is before the first sample
+		if p.CPU == nil {
+			gaps = append(gaps, p.Start)
+		}
+	}
+	// The stop: the last sample before it is in the minute of stopped minus
+	// 61 s, and the first after it four minutes on; the three whole minutes
+	// between have none and say so.
+	last, resumed := times[len(steps)-1], times[len(steps)]
+	var want []time.Time
+	for m := last.Truncate(time.Minute).Add(time.Minute); m.Before(resumed.Truncate(time.Minute)); m = m.Add(time.Minute) {
+		want = append(want, m)
+	}
+	if len(want) < 3 || len(gaps) != len(want) {
+		t.Fatalf("gaps %v, want %v (stopped %v)", gaps, want, stopped)
+	}
+	for i := range want {
+		if !gaps[i].Equal(want[i]) {
+			t.Fatalf("gaps %v, want %v", gaps, want)
+		}
 	}
 }

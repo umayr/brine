@@ -338,7 +338,7 @@ Stack and recipe paths are validated; newly created directories are `0700` and f
 
 ### Metrics history
 
-Off by default. With `--metrics-history-enabled`, Brine holds one metrics stream to its own agent and one to each connected paired host that offers metrics, and records a sample a minute into `metrics-history.db` (SQLite) in the data folder, or in `--metrics-history-dir`. Each host page, **This machine** included, then has 1 h, 24 h and 7 d charts beside Live. A step with nothing recorded (Brine stopped, the host disconnected, history off) reads "not recorded", never zero. Live metrics work the same with history on or off.
+Off by default. With `--metrics-history-enabled`, Brine holds one metrics stream to its own agent and one to each connected paired host that offers metrics, and records a sample a minute into `metrics-history.db` (SQLite) in the data folder, or in `--metrics-history-dir`. Each host page, **This machine** included, then has 1 h, 24 h and 7 d charts beside Live. A step with nothing recorded (Brine stopped, the host disconnected, history off) reads "not recorded", never zero. Samples come about a minute apart rather than on the minute, so a 1 h step that falls between two samples less than two minutes apart reads as the step beside it: a gap shows only where a sample is missing. Live metrics work the same with history on or off.
 
 - **Size.** A week of one host is about 0.85 MB. Settings → Metrics History shows the file and its size.
 - **Never deleted.** Brine deletes no history, not even to make room. If the disk fills, `--metrics-history-max-pages` is reached or a write fails, recording stops for the rest of the run, and the host pages and Settings say why. Turning history off keeps the file.

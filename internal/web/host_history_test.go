@@ -167,10 +167,17 @@ func TestThisMachineIsAHost(t *testing.T) {
 	if list.Code != http.StatusOK || !strings.Contains(body, `href="/hosts/local"`) || !strings.Contains(body, "This machine") || !strings.Contains(body, "Pairing is off") || !strings.Contains(body, "/static/hosts.js") {
 		t.Fatalf("Hosts index: %d", list.Code)
 	}
+	// Live cells wait visibly for their first sample, not blank.
+	if !strings.Contains(body, `class="hosts-spark-wait"`) || !strings.Contains(body, "Waiting for the first sample") {
+		t.Error("the live cells have no loading placeholder")
+	}
 	page := rig.do("GET", "/hosts/local", hostsBearer(), nil)
 	body = page.Body.String()
 	if page.Code != http.StatusOK {
 		t.Fatalf("/hosts/local: %d", page.Code)
+	}
+	if n := strings.Count(body, `<span class="ui-meta-l">Agent</span>`); n != 1 {
+		t.Errorf("/hosts/local names its agent %d times", n)
 	}
 	for _, want := range []string{"This machine", "Brine's own", "Docker 27.4", `data-host-metrics="live"`, `data-range="24h"`, `href="/containers"`} {
 		if !strings.Contains(body, want) {

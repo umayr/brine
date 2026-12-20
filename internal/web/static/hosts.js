@@ -116,8 +116,24 @@
     return out;
   }
 
+  // waiting stands in for a sparkline with nothing to draw yet: the first
+  // sample has no CPU share, which needs two.
+  function waiting() {
+    const span = document.createElement('span');
+    span.className = 'hosts-spark-wait';
+    const bar = document.createElement('span');
+    bar.className = 'ui-skeleton';
+    bar.setAttribute('aria-hidden', 'true');
+    const text = document.createElement('span');
+    text.className = 'sr-only';
+    text.textContent = 'Waiting for the next sample';
+    span.append(bar, text);
+    return span;
+  }
+
   function sparkline(st, key, interval, now, isStale) {
     const metric = METRICS[key], w = 96, h = 22;
+    if (!isStale && !st.dead && !windowed(st, now).some(p => metric.read(p.s))) return waiting();
     const svg = el('svg', { class: 'ui-spark', width: w, height: h, viewBox: `0 0 ${w} ${h}` });
     const pts = windowed(st, now);
     const xs = x => (x - (now - WINDOW_MS)) / WINDOW_MS * w;
