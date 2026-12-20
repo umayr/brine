@@ -53,9 +53,10 @@ type hostEngines struct {
 	serviceOK func(hosts.Host, *engine.ContainerInfo) bool
 
 	mu     sync.Mutex
-	last   map[string]*hostRead // by host and kind
-	known  map[string]string    // the engine ID last seen for a host
-	flight map[string]*readCall // by host and kind
+	last   map[string]*hostRead   // by host and kind
+	failed map[string]readFailure // by host and kind: the newest read, when it failed
+	known  map[string]string      // the engine ID last seen for a host
+	flight map[string]*readCall   // by host and kind
 }
 
 // What a host can be asked to list. Each is read on its own, once at a time.
@@ -76,6 +77,14 @@ func flightKey(id, kind string) string { return id + "/" + kind }
 type hostRead struct {
 	val any
 	at  time.Time
+	// engine is the host's engine ID when the read began, if Brine knew it.
+	engine string
+}
+
+// readFailure is a read that failed after the last that worked, if any.
+type readFailure struct {
+	at    time.Time
+	state string // groupTimeout, groupUnavailable or groupFailed
 }
 
 type readCall struct {
@@ -103,6 +112,7 @@ func newHostEngines(dir hosts.Directory) *hostEngines {
 		dir: dir, now: time.Now, timeout: hostReadTimeout,
 		open:   func(id string) engine.Engine { return hostengine.New(dir, id) },
 		last:   map[string]*hostRead{},
+		failed: map[string]readFailure{},
 		known:  map[string]string{},
 		flight: map[string]*readCall{},
 	}
@@ -147,16 +157,76 @@ func (e *hostEngines) readWithin(ctx context.Context, id, kind string, age time.
 func (e *hostEngines) run(id, kind string, call *readCall) {
 	ctx, cancel := context.WithTimeout(context.Background(), e.timeout)
 	defer cancel()
+	var engineID string
+	if e.dir != nil {
+		if host, ok := e.dir.Get(id); ok {
+			engineID = host.Description.GetEngine().GetId()
+		}
+	}
 	val, err := e.fetch(ctx, id, kind)
 	err = readFailed(ctx, err)
 	e.mu.Lock()
 	if err == nil {
-		e.last[flightKey(id, kind)] = &hostRead{val: val, at: e.now()}
+		e.last[flightKey(id, kind)] = &hostRead{val: val, at: e.now(), engine: engineID}
+		delete(e.failed, flightKey(id, kind))
+	} else {
+		e.failed[flightKey(id, kind)] = readFailure{at: e.now(), state: readState(err)}
 	}
 	delete(e.flight, flightKey(id, kind))
 	e.mu.Unlock()
 	call.val, call.err = val, err
 	close(call.done)
+}
+
+// readState is the group state a failed read gives.
+func readState(err error) string {
+	switch {
+	case isReadTimeout(err):
+		return groupTimeout
+	case agentapi.ReasonOf(err) == agentapi.ReasonEngineUnavailable:
+		return groupUnavailable
+	}
+	return groupFailed
+}
+
+// attentionHostFresh is how old a read of a host's containers may be for the
+// attention queue to use it. An older one is no read at all.
+const attentionHostFresh = 10 * time.Minute
+
+// hostContainers is what Brine last learned of a host's containers, without
+// asking the host anything.
+type hostContainers struct {
+	Rows []engine.ContainerInfo
+	At   time.Time // when Rows were read
+	// Read is set when Rows are a read of the host's current engine newer
+	// than attentionHostFresh.
+	Read bool
+	// Failed is set when the newest read, newer than attentionHostFresh,
+	// failed: groupTimeout, groupUnavailable or groupFailed. Rows are then not
+	// current and are left out.
+	Failed   string
+	FailedAt time.Time
+}
+
+// lastContainers is the host's newest container read, from what pages have
+// already read. It never asks the host.
+func (e *hostEngines) lastContainers(host hosts.Host) hostContainers {
+	key := flightKey(host.ID, kindContainers)
+	engineID := host.Description.GetEngine().GetId()
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	now := e.now()
+	var out hostContainers
+	if f, ok := e.failed[key]; ok && now.Sub(f.at) < attentionHostFresh {
+		out.Failed, out.FailedAt = f.state, f.at
+		return out
+	}
+	last := e.last[key]
+	if last == nil || now.Sub(last.at) >= attentionHostFresh || (last.engine != "" && engineID != "" && last.engine != engineID) {
+		return out
+	}
+	out.Rows, out.At, out.Read = last.val.([]engine.ContainerInfo), last.at, true
+	return out
 }
 
 func (e *hostEngines) fetch(ctx context.Context, id, kind string) (any, error) {
@@ -315,15 +385,9 @@ func (e *hostEngines) groupOf(ctx context.Context, host hosts.Host, kind string)
 			g.StaleSince = last.at.Local().Format("15:04")
 			return g
 		}
-		switch {
-		case isReadTimeout(err):
-			g.State = groupTimeout
-		case agentapi.ReasonOf(err) == agentapi.ReasonEngineUnavailable:
-			g.State = groupUnavailable
-		case errors.Is(err, errUnreadable):
-			g.State = groupFailed
-		default:
-			g.State, g.Message = groupFailed, err.Error() // fixed words, never the agent's own text
+		g.State = readState(err)
+		if g.State == groupFailed && !errors.Is(err, errUnreadable) {
+			g.Message = err.Error() // fixed words, never the agent's own text
 		}
 		return g
 	}

@@ -73,6 +73,7 @@ func (h *Handler) mountHosts(r chi.Router, timeouts httpx.Timeouts) {
 		r.Get("/web/host-groups/{host}", h.containerGroup)
 		r.Get("/web/hosts/{host}/summary", h.hostSummaryPage)
 		r.Get("/web/dashboard/hosts", h.dashboardHosts)
+		r.Get("/web/attention/hosts", h.attentionHosts)
 		r.Get("/web/hosts/{host}/containers/{id}/metrics", h.hostContainerMetrics)
 		r.Get("/web/hosts/{host}/history", h.hostMetricsHistory)
 	})

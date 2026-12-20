@@ -718,9 +718,28 @@ CSRF and are audited as `image.pull` and `image.remove` with the host.
 A host's page shows links with counts (containers running, stopped and unhealthy;
 images; networks and volumes), read once when the page opens. A dash means the
 host could not be read, not zero. The Dashboard counts include paired hosts, shows
-hosts that did not answer as "N hosts not answering", and Attention lists each host
-that is disconnected, has an unavailable engine or did not answer. The command
-palette lists Containers, Images and Networks & volumes for each host.
+hosts that did not answer as "N hosts not answering". The command palette lists
+Containers, Images and Networks & volumes for each host.
+
+Attention (the Dashboard, the Attention page and the header count) lists, for
+the owner:
+
+- each host that is refused, disconnected or has an unavailable engine, as its
+  own item;
+- the container problems on each other host (stopped with an error, unhealthy,
+  restarting, a stack's exited container), grouped by stack for a stack that
+  deploys to that host, with the host's name and when Brine read it;
+- "Containers not read" for a host whose newest read failed or timed out.
+
+These come from reads Brine has already made for a page: the Containers,
+Images and host pages, and the Dashboard's counts. A read is used for 10
+minutes and dropped if the host's engine changed. The header count, refreshed
+under Live Updates on every page, never asks a host. Opening the Dashboard or
+the Attention page reads each connected host's containers once (a read in the
+last minute is reused), and those pages are not refreshed by Live Updates.
+Brine never polls hosts for Attention while nobody is looking. A host with no
+current read is named under the list ("The containers on … were not read in the
+last 10 minutes") and never counted as fine.
 
 The API (`/api/...`) still covers this host only.
 

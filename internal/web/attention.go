@@ -130,6 +130,9 @@ type attentionInput struct {
 
 	// Hosts are the paired hosts, for the owner only, as the directory knows them.
 	Hosts []hosts.Host
+	// HostContainers is Brine's newest read of each host's containers, by host
+	// ID, from reads pages already made.
+	HostContainers map[string]hostContainers
 
 	// Deploys are the records of the host that deploys each stack, Brine's own
 	// agent included; reviewed requests that were never sent are left out.
@@ -171,59 +174,9 @@ func buildAttention(in attentionInput) []attentionItem {
 		for _, s := range in.Stacks {
 			known[s.Name] = true
 		}
-		type stackProblems struct {
-			problems     []containerProblem
-			running, all int
-		}
-		byStack := map[string]*stackProblems{}
-		var stackOrder []string
-		for _, c := range in.Containers {
-			managedKnown := c.Stack != "" && known[c.Stack]
-			if managedKnown {
-				sp := byStack[c.Stack]
-				if sp == nil {
-					sp = &stackProblems{}
-					byStack[c.Stack] = sp
-					stackOrder = append(stackOrder, c.Stack)
-				}
-				sp.all++
-				if c.State == "running" {
-					sp.running++
-				}
-			}
-			p, ok := problemOf(c)
-			if !ok {
-				continue
-			}
-			if managedKnown {
-				byStack[c.Stack].problems = append(byStack[c.Stack].problems, p)
-				continue
-			}
-			add(attentionItem{Sev: p.Sev, Title: c.Name, Kind: p.Kind, Reason: p.Status, Meta: c.Image,
-				Href: "/containers/" + url.PathEscape(c.ID), Action: "Inspect"})
-		}
-		for _, name := range stackOrder {
-			sp := byStack[name]
-			if len(sp.problems) == 0 {
-				continue
-			}
-			worst := sp.problems[0]
-			for _, p := range sp.problems[1:] {
-				if severityRank(p.Sev) < severityRank(worst.Sev) {
-					worst = p
-				}
-			}
-			reason := worst.Name + ": " + worst.Status
-			if n := len(sp.problems) - 1; n > 0 {
-				reason += fmt.Sprintf(" (+%d more)", n)
-			}
-			kind := "Degraded"
-			if sp.running == 0 {
-				kind = "Not running"
-			}
-			add(attentionItem{Sev: worst.Sev, Title: name, Kind: kind, Reason: reason,
-				Meta: fmt.Sprintf("%d/%d running", sp.running, sp.all), Href: stackHref(name), Action: "Open"})
-		}
+		items = append(items, containerAttention(in.Containers, known, containerPlace{
+			Href: func(c engine.ContainerInfo) string { return "/containers/" + url.PathEscape(c.ID) },
+		})...)
 	}
 
 	for _, s := range in.Stacks {
@@ -347,6 +300,82 @@ func problemOf(c engine.ContainerInfo) (containerProblem, bool) {
 	return p, true
 }
 
+// containerPlace is where a list of containers was read: this host (no Host),
+// or a paired host and when Brine read it.
+type containerPlace struct {
+	Host string // the paired host's name; empty for this host
+	Href func(engine.ContainerInfo) string
+	At   time.Time
+}
+
+// containerAttention is an item for each stack with a container problem, with
+// its worst one, and for each other container with one. known names the stacks
+// whose containers are grouped.
+func containerAttention(containers []engine.ContainerInfo, known map[string]bool, place containerPlace) []attentionItem {
+	type stackProblems struct {
+		problems     []containerProblem
+		running, all int
+	}
+	byStack := map[string]*stackProblems{}
+	var stackOrder []string
+	var items []attentionItem
+	add := func(item attentionItem) {
+		if place.Host != "" {
+			item.Meta = place.Host + " · " + item.Meta
+			item.At, item.AtLabel = place.At, "read"
+		}
+		items = append(items, item)
+	}
+	for _, c := range containers {
+		managedKnown := c.Stack != "" && known[c.Stack]
+		if managedKnown {
+			sp := byStack[c.Stack]
+			if sp == nil {
+				sp = &stackProblems{}
+				byStack[c.Stack] = sp
+				stackOrder = append(stackOrder, c.Stack)
+			}
+			sp.all++
+			if c.State == "running" {
+				sp.running++
+			}
+		}
+		p, ok := problemOf(c)
+		if !ok {
+			continue
+		}
+		if managedKnown {
+			byStack[c.Stack].problems = append(byStack[c.Stack].problems, p)
+			continue
+		}
+		add(attentionItem{Sev: p.Sev, Title: c.Name, Kind: p.Kind, Reason: p.Status, Meta: c.Image,
+			Href: place.Href(c), Action: "Inspect"})
+	}
+	for _, name := range stackOrder {
+		sp := byStack[name]
+		if len(sp.problems) == 0 {
+			continue
+		}
+		worst := sp.problems[0]
+		for _, p := range sp.problems[1:] {
+			if severityRank(p.Sev) < severityRank(worst.Sev) {
+				worst = p
+			}
+		}
+		reason := worst.Name + ": " + worst.Status
+		if n := len(sp.problems) - 1; n > 0 {
+			reason += fmt.Sprintf(" (+%d more)", n)
+		}
+		kind := "Degraded"
+		if sp.running == 0 {
+			kind = "Not running"
+		}
+		add(attentionItem{Sev: worst.Sev, Title: name, Kind: kind, Reason: reason,
+			Meta: fmt.Sprintf("%d/%d running", sp.running, sp.all), Href: stackHref(name), Action: "Open"})
+	}
+	return items
+}
+
 // restartNote appends the engine's restart count when it was read and is above
 // zero. An unknown or zero count says nothing.
 func restartNote(c engine.ContainerInfo) string {
@@ -406,6 +435,10 @@ type attentionSnapshot struct {
 	Input      attentionInput
 	Items      []attentionItem
 	Recent     []recentAttempt
+	// NotRead names the paired hosts whose containers Brine has no current
+	// read of; Reread is whether a page someone opens should read them.
+	NotRead []string
+	Reread  bool
 }
 
 // readAttention reads the sources and builds the queue. Recorded outcomes need an
@@ -455,6 +488,10 @@ func (h *Handler) readAttention(r *http.Request) attentionSnapshot {
 	in.Stacks, in.Containers = snap.Stacks, snap.Containers
 	if h.fleetOn(r) {
 		in.Hosts = h.hosts.dir.List()
+		in.HostContainers = map[string]hostContainers{}
+		for _, host := range in.Hosts {
+			in.HostContainers[host.ID] = h.hosts.engines.lastContainers(host)
+		}
 	}
 
 	if h.auth != nil && auth.CookieAuthenticated(r) {
@@ -502,15 +539,15 @@ func (h *Handler) readAttention(r *http.Request) attentionSnapshot {
 
 	snap.Input = in
 	snap.Items = buildAttention(in)
+	snap.NotRead, snap.Reread = hostsNotRead(in, in.Now)
 	snap.Recent = recentLifecycle(in.Deploys, in.Now, in.PendingAfter, 5)
 	return snap
 }
 
 type attentionPageData struct {
 	pageData
-	Crumbs  []Crumb
-	Items   []attentionItem
-	Summary attentionSummary
+	Crumbs []Crumb
+	Queue  attentionQueue
 }
 
 // attentionPage lists every item in the queue.
@@ -519,7 +556,7 @@ func (h *Handler) attentionPage(w http.ResponseWriter, r *http.Request) {
 	h.render(w, r, "attention.html", &attentionPageData{
 		pageData: pageData{Page: "dashboard", ParentHref: "/"},
 		Crumbs:   []Crumb{{Label: "Dashboard", Href: "/"}, {Label: "Needs attention"}},
-		Items:    snap.Items, Summary: summarizeAttention(snap.Items),
+		Queue:    queueOf(snap, "page"),
 	})
 }
 
