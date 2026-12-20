@@ -58,3 +58,5 @@
 .bak-table { margin-top: var(--space-2); }
 .bak-foot { margin-top: var(--space-5); }
 .bak .ui-banner { margin-top: var(--space-2); }
+/* Host names keep their hyphens: "edge-1" never breaks across lines. */
+.audit-host { white-space: nowrap; }

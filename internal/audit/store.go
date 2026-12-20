@@ -73,15 +73,25 @@ const Anonymous = "anonymous"
 
 // Entry is one audit record.
 type Entry struct {
-	Time      time.Time `json:"time"`
-	Actor     string    `json:"actor"`
-	Via       string    `json:"via,omitempty"` // cookie, bearer, scoped, member or none
-	Action    string    `json:"action"`
-	Object    string    `json:"object,omitempty"`
-	Result    string    `json:"result"`
-	Status    int       `json:"status"`
-	RequestID string    `json:"request_id,omitempty"`
-	Remote    string    `json:"remote,omitempty"`
+	Time   time.Time `json:"time"`
+	Actor  string    `json:"actor"`
+	Via    string    `json:"via,omitempty"` // cookie, bearer, scoped, member or none
+	Action string    `json:"action"`
+	Object string    `json:"object,omitempty"`
+	// Host, Stack and Revision name what an action ran on: the paired host
+	// ("local" for this machine), the stack, and the source revision a deploy
+	// sent (the Git commit, or the uploaded archive's digest). Empty when the
+	// request names none or was refused before it was known.
+	Host     string `json:"host,omitempty"`
+	Stack    string `json:"stack,omitempty"`
+	Revision string `json:"revision,omitempty"`
+	// Options are the consequential options a request asked for, such as
+	// "emergency" or "force". Never a value a person typed.
+	Options   []string `json:"options,omitempty"`
+	Result    string   `json:"result"`
+	Status    int      `json:"status"`
+	RequestID string   `json:"request_id,omitempty"`
+	Remote    string   `json:"remote,omitempty"`
 	// Op links the started and result entries of one operation-starting request.
 	Op string `json:"op,omitempty"`
 
@@ -205,6 +215,15 @@ func encode(e Entry) ([]byte, error) {
 		e.Actor = Anonymous
 	}
 	e.Via, e.Action, e.Object = clean(e.Via, 16), clean(e.Action, 64), clean(e.Object, 160)
+	e.Host, e.Stack, e.Revision = clean(e.Host, 64), clean(e.Stack, 128), clean(e.Revision, 80)
+	options := make([]string, 0, len(e.Options))
+	for _, o := range e.Options {
+		options = append(options, clean(o, 16))
+	}
+	e.Options = options
+	if len(options) == 0 {
+		e.Options = nil
+	}
 	e.RequestID, e.Remote, e.Op = clean(e.RequestID, 64), clean(e.Remote, 64), clean(e.Op, 16)
 	e.Time = e.Time.UTC().Truncate(time.Millisecond)
 	line, err := json.Marshal(e)
@@ -489,7 +508,7 @@ type Page struct {
 var ErrUnavailable = errors.New("audit log unavailable")
 
 func (e Entry) matches(filter string) bool {
-	return strings.Contains(strings.ToLower(e.Actor+" "+e.Action+" "+e.Object+" "+e.Result+" "+e.Via), filter)
+	return strings.Contains(strings.ToLower(e.Actor+" "+e.Action+" "+e.Object+" "+e.Host+" "+e.Stack+" "+e.Revision+" "+e.Result+" "+e.Via), filter)
 }
 
 // Read returns entries newest first, skipping offset and returning at most

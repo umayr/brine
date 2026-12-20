@@ -7,6 +7,7 @@ import (
 	"net/http"
 	"net/url"
 	"strconv"
+	"strings"
 	"time"
 
 	"github.com/umayr/brine/internal/audit"
@@ -20,6 +21,17 @@ type auditRow struct {
 	audit.Entry
 	Tone, Label string
 	ISO, Exact  string
+	// ShortRevision is the revision cut to 12 characters after any "sha256:",
+	// as Git shortens a commit; the whole one is shown on hover.
+	ShortRevision string
+}
+
+func shortRevision(r string) string {
+	r = strings.TrimPrefix(r, "sha256:")
+	if len(r) > 12 {
+		r = r[:12]
+	}
+	return r
 }
 
 type auditPageData struct {
@@ -102,7 +114,7 @@ func (h *Handler) settingsAudit(w http.ResponseWriter, r *http.Request) {
 			for _, e := range page.Entries {
 				tone, label := auditTone(e.Result)
 				data.Rows = append(data.Rows, auditRow{Entry: e, Tone: tone, Label: label,
-					ISO: e.Time.Format(time.RFC3339), Exact: e.Time.UTC().Format("2006-01-02 15:04:05 UTC")})
+					ISO: e.Time.Format(time.RFC3339), Exact: e.Time.UTC().Format("2006-01-02 15:04:05 UTC"), ShortRevision: shortRevision(e.Revision)})
 			}
 		}
 	}

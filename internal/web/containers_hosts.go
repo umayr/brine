@@ -11,6 +11,7 @@ import (
 	"github.com/go-chi/chi/v5"
 
 	"github.com/umayr/brine/internal/agentapi"
+	"github.com/umayr/brine/internal/audit"
 	"github.com/umayr/brine/internal/auth"
 	"github.com/umayr/brine/internal/engine"
 	"github.com/umayr/brine/internal/hostengine"
@@ -123,7 +124,7 @@ func (h *Handler) hostContainerDetail(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if !host.Connected {
-		http.Error(w, host.Name+" is disconnected. The container can't be read.", http.StatusServiceUnavailable)
+		http.Error(w, hostDownText(host)+" The container can't be read.", http.StatusServiceUnavailable)
 		return
 	}
 	ctx, cancel := context.WithTimeout(r.Context(), h.hosts.engines.timeout)
@@ -234,7 +235,7 @@ func (h *Handler) hostContainerChange(verb string) http.HandlerFunc {
 			return
 		}
 		if !host.Connected {
-			refuse(w, http.StatusServiceUnavailable, "Not sent", host.Name+" is disconnected. Nothing was sent.")
+			refuse(w, http.StatusServiceUnavailable, "Not sent", hostDownText(host)+" Nothing was sent.")
 			return
 		}
 		e := h.hosts.engines.Engine(host.ID)
@@ -251,6 +252,9 @@ func (h *Handler) hostContainerChange(verb string) http.HandlerFunc {
 		}
 		managed := engine.DillAssociated(c)
 		emergency := verb == "stop" && r.PostFormValue("emergency") == "1"
+		if emergency {
+			audit.NoteOption(r.Context(), "emergency")
+		}
 		switch {
 		case managed && emergency:
 			slog.Warn("emergency stop of Dill-managed container bypasses Dill", "host", host.ID, "container", c.ID, "stack", c.Labels["dill.stack"], "service", c.Labels["dill.service"], "actor", auth.Identity(r))

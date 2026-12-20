@@ -21,6 +21,7 @@ import (
 	"google.golang.org/protobuf/types/known/durationpb"
 
 	"github.com/umayr/brine/internal/agentapi"
+	"github.com/umayr/brine/internal/audit"
 	"github.com/umayr/brine/internal/secretfiles"
 )
 
@@ -341,6 +342,7 @@ func request(in *PlanInput, action, snapshot string) *agentapi.DeployRequest {
 // Plan uploads the project and asks the host for a plan, which becomes a
 // reviewed record. It never changes the stack.
 func (s *Service) Plan(ctx context.Context, in PlanInput) (*Record, error) {
+	audit.NoteTarget(ctx, in.Host, in.Stack, "")
 	action, err := normalAction(in.Action)
 	if err != nil {
 		return nil, err
@@ -507,6 +509,7 @@ func (s *Service) Plan(ctx context.Context, in PlanInput) (*Record, error) {
 	} else {
 		rec.Source, rec.Revision = "", ""
 	}
+	noteRecord(ctx, rec)
 	if in.Transient {
 		return rec, nil
 	}
@@ -983,6 +986,7 @@ func (s *Service) Apply(ctx context.Context, in ApplyInput) (*Run, error) {
 	if err != nil {
 		return nil, err
 	}
+	noteRecord(ctx, rec)
 	if rec.State != StateReviewed {
 		return nil, ErrNotReviewed
 	}
@@ -1168,7 +1172,7 @@ func (s *Service) answer(rec *Record, a *agentapi.RecordAnswer) (*Record, bool, 
 func (s *Service) Cancel(ctx context.Context, stack, id string) (*Record, error) {
 	unlock := s.lock(stack)
 	defer unlock()
-	rec, err := s.loadSent(stack, id)
+	rec, err := s.loadSent(ctx, stack, id)
 	if err != nil {
 		return nil, err
 	}
@@ -1194,7 +1198,7 @@ func (s *Service) Cancel(ctx context.Context, stack, id string) (*Record, error)
 func (s *Service) Acknowledge(ctx context.Context, stack, id string) (*Record, error) {
 	unlock := s.lock(stack)
 	defer unlock()
-	rec, err := s.loadSent(stack, id)
+	rec, err := s.loadSent(ctx, stack, id)
 	if err != nil {
 		return nil, err
 	}
@@ -1218,7 +1222,7 @@ func (s *Service) Acknowledge(ctx context.Context, stack, id string) (*Record, e
 func (s *Service) Fence(ctx context.Context, stack, id string) (*Record, error) {
 	unlock := s.lock(stack)
 	defer unlock()
-	rec, err := s.loadSent(stack, id)
+	rec, err := s.loadSent(ctx, stack, id)
 	if err != nil {
 		return nil, err
 	}
@@ -1241,15 +1245,27 @@ func (s *Service) Fence(ctx context.Context, stack, id string) (*Record, error) 
 	return rec, s.keep(rec, res)
 }
 
-func (s *Service) loadSent(stack, id string) (*Record, error) {
+func (s *Service) loadSent(ctx context.Context, stack, id string) (*Record, error) {
 	rec, err := s.Store.Load(stack, id)
 	if err != nil {
 		return nil, err
 	}
+	noteRecord(ctx, rec)
 	if rec.State == StateReviewed {
 		return nil, ErrNotReviewed
 	}
 	return rec, nil
+}
+
+// noteRecord names the record's host, stack and source revision in the audit
+// entry of the request acting on it: the Git commit when there is one, or else
+// the digest of the archive that was uploaded.
+func noteRecord(ctx context.Context, rec *Record) {
+	revision := rec.Revision
+	if revision == "" && rec.ArchiveDigest != "" {
+		revision = "sha256:" + rec.ArchiveDigest
+	}
+	audit.NoteTarget(ctx, rec.Host, rec.Stack, revision)
 }
 
 // Discard removes a review that was never sent.

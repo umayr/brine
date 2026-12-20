@@ -69,6 +69,13 @@ it holds the agent's key. To upgrade
 the agent, replace its container with a newer image and the same folders; it
 needs no new command.
 
+Brine refuses an agent from a release older than the oldest it works with
+(v0.15.0 now). **Agents from v0.14.x and earlier are refused and must be upgraded**: they lack the bound-file shipping and the broker-removal field, so a deploy through one would differ without saying so. Raise `hosts.MinAgentVersion` when a change breaks older agents; adding an optional field does not. A refused agent retries with the agent's usual backoff, growing to a minute between tries. The host shows
+**Refused** with the reason, naming the agent's version, Brine's version and
+what to do ("upgrade the agent"), and Brine uses nothing on it until the agent
+is replaced; the pairing is kept. An agent whose version is not a release, such
+as a development build, is not checked.
+
 ## What the agent reads
 
 - It talks to the engine through its socket: `brine agent --engine docker` (the
@@ -136,17 +143,20 @@ older `dill` ignores the marker and does not wait.
   others) and a bound script loses its executable bit, as it did before: run it
   through its interpreter, or keep it outside the project.
 - **A file a stack binds.** A workspace stack keeps plain text files beside its
-  Pkl files: add `nginx.conf` in the editor (any single file name; no folders,
-  no `meta.json` in any case, no name starting with a dot) and a recipe that
-  binds `./nginx.conf` ships it, here and on a paired host. The stack's
+  Pkl files: add `nginx.conf`, or `conf/nginx.conf`, in the editor (plain names;
+  folders up to 8 levels and 255 bytes in all, made when the file is saved and
+  left in place when the file is deleted; no `..`, no absolute path, no
+  `meta.json` at the top level in any case, no name starting with a dot) and a
+  recipe that binds `./nginx.conf` or `./conf/nginx.conf` ships it, here and on a paired host. The stack's
   metadata records the files its editor made, and only those are source: they
   are listed, sent, retained in the source history and restored. A file a
   container wrote into the folder, such as `./acme.json` from a relative bind,
-  is none of that: capture leaves it out, the editor neither reads, overwrites
+  or `./conf/cache.db` beside the stack's `conf/nginx.conf`, is none of that: capture leaves it out, the editor neither reads, overwrites
   nor deletes it (creating a file of that name is refused, naming it), and a
   Restore, which replaces the folder, refuses while one is there. A name that is
-  a folder, or that differs only in case from a file already there, is refused
-  too. Below the top level only Pkl is source, as before. The files count toward
+  a folder, or that differs only in case from a file or folder already there at
+  any level, or a path through a link or a file, is refused too. Below the top
+  level a Pkl file is found, not written by the editor. The files count toward
   the same limits as the source history, 128 files and 4 MiB, and are text only:
   a certificate or other binary file stays outside the project. The entrypoint
   is still a `.pkl` file, Validate and Format apply to Pkl (and `PklProject`)

@@ -323,6 +323,8 @@ func TestSourceArchiveSealsAPlainFileBesidePkl(t *testing.T) {
 	want := sourceRevisionForTest()
 	want.Files["nginx.conf"] = []byte("server {}\n")
 	want.Files["lib/sub/PklProject"] = []byte("p\n")
+	want.Files["conf/nginx.conf"] = []byte("server {}\n")
+	want.Files["conf/sites/meta.json"] = []byte("{}")
 	id := putSourceRevisionForTest(t, a, want)
 	closeArchive()
 	a, _ = openSourceArchiveForTest(t, o)
@@ -330,7 +332,7 @@ func TestSourceArchiveSealsAPlainFileBesidePkl(t *testing.T) {
 	if err != nil || !reflect.DeepEqual(got, want) {
 		t.Fatalf("reopened revision = %v, %v", got, err)
 	}
-	for _, bad := range []string{"META.JSON", "meta.json", ".env", "lib/nginx.conf", "a/../b.conf", "-x/y.pkl.bak"} {
+	for _, bad := range []string{"META.JSON", "meta.json", ".env", "conf/.env", "a/../b.conf", "-x/y.pkl.bak", "conf/x.conf.", "a/b/c/d/e/f/g/h/i.conf", "conf//x.conf", "/conf/x.conf", "conf/" + strings.Repeat("x", 129)} {
 		r := sourceRevisionForTest()
 		r.Files[bad] = []byte("x")
 		if _, err := a.putTestRevision(sourceTestScope, r); err == nil {

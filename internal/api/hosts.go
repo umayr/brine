@@ -97,6 +97,8 @@ func isTimeout(err error) bool {
 func (p *pairedHosts) readFailure(w http.ResponseWriter, rm *remote, what string, err error) {
 	name := rm.host.Name
 	switch {
+	case rm.host.Refused != "":
+		writeError(w, http.StatusServiceUnavailable, name+" was refused: "+rm.host.Refused+" "+what+" can't be read")
 	case !rm.host.Connected:
 		writeError(w, http.StatusServiceUnavailable, name+" is disconnected; "+what+" can't be read")
 	case errors.Is(err, cerrdefs.ErrNotFound):
