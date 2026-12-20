@@ -11,7 +11,6 @@ import (
 	"time"
 
 	"github.com/umayr/brine/internal/hostdeploy"
-	"github.com/umayr/brine/internal/localattempts"
 	"github.com/umayr/brine/internal/store"
 )
 
@@ -70,36 +69,32 @@ func TestHostAttemptsInLedgerTerms(t *testing.T) {
 	got := hostAttempts(recs, "local")
 	type want struct {
 		action  string
-		state   localattempts.State
+		state   attemptState
 		rev     string
 		effects string
 	}
 	wants := []want{
-		{"deploy", localattempts.Pending, revID(2), ""},
-		{"deploy", localattempts.Pending, revID(2), ""},
-		{"deploy", localattempts.ReturnedOK, revID(2), ""},
-		{"deploy", localattempts.ReturnedOK, "", ""},
-		{"deploy", localattempts.ReturnedError, revID(2), "none"},
-		{"deploy", localattempts.ReturnedError, revID(2), "partial"},
-		{"deploy", localattempts.ReturnedError, revID(2), "partial"}, // a failed resource may have changed the engine
-		{"deploy", localattempts.Unknown, revID(2), "unknown"},
-		{"deploy", localattempts.Unknown, revID(2), "unknown"},
-		{"deploy", localattempts.Unknown, revID(2), ""},
-		{"down", localattempts.ReturnedOK, revID(2), ""},
-		{"teardown", localattempts.ReturnedOK, revID(2), ""},
-		{"teardown", localattempts.Unknown, revID(2), ""},
+		{"deploy", attemptPending, revID(2), ""},
+		{"deploy", attemptPending, revID(2), ""},
+		{"deploy", attemptOK, revID(2), ""},
+		{"deploy", attemptOK, "", ""},
+		{"deploy", attemptError, revID(2), "none"},
+		{"deploy", attemptError, revID(2), "partial"},
+		{"deploy", attemptError, revID(2), "partial"}, // a failed resource may have changed the engine
+		{"deploy", attemptUnknown, revID(2), "unknown"},
+		{"deploy", attemptUnknown, revID(2), "unknown"},
+		{"deploy", attemptUnknown, revID(2), ""},
+		{"down", attemptOK, revID(2), ""},
+		{"teardown", attemptOK, revID(2), ""},
+		{"teardown", attemptUnknown, revID(2), ""},
 	}
 	if len(got) != len(wants) {
 		t.Fatalf("got %d records: %+v", len(got), got)
 	}
 	for i, w := range wants {
 		a := got[i]
-		effects := ""
-		if a.Operation != nil {
-			effects = a.Operation.Effects
-		}
-		if a.Input.Action != w.action || a.State != w.state || a.Input.SourceRevision != w.rev || effects != w.effects {
-			t.Errorf("%d: got %s %s %q %q, want %+v", i, a.Input.Action, a.State, a.Input.SourceRevision, effects, w)
+		if a.Action != w.action || a.State != w.state || a.Revision != w.rev || a.Effects != w.effects {
+			t.Errorf("%d: got %s %d %q %q, want %+v", i, a.Action, a.State, a.Revision, a.Effects, w)
 		}
 	}
 	if !got[0].StartedAt.Equal(old.CreatedAt) || !got[1].StartedAt.Equal(*recs[6].SentAt) {
