@@ -58,12 +58,13 @@ func (h *Handler) palettePages() []palettePage {
 		palettePage{"General", "/settings/general", "Settings", nil},
 		palettePage{"Secrets", "/settings/secrets", "Settings", nil},
 		palettePage{"Source History", "/settings/source-history", "Settings", nil},
+		palettePage{"Metrics History", "/settings/metrics-history", "Settings", nil},
 		palettePage{"Webhooks", "/settings/webhooks", "Settings", nil},
 		palettePage{"Audit log", "/settings/audit", "Settings", nil},
 		palettePage{"Backup", "/settings/backup", "Settings", nil},
 		palettePage{"Variables", "/variables", "Settings", nil},
 	)
-	if h.hostsOn() {
+	if h.hostsPagesOn() {
 		at := 0
 		for i, p := range pages {
 			if p.Label == "Targets" {

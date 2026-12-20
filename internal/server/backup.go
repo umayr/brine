@@ -5,12 +5,14 @@ import (
 	"encoding/json"
 	"errors"
 	"net/http"
+	"os"
 	"path/filepath"
 	"slices"
 	"time"
 
 	"github.com/umayr/brine/internal/backup"
 	"github.com/umayr/brine/internal/legacybroker"
+	"github.com/umayr/brine/internal/metricshistory"
 	"github.com/umayr/brine/internal/web"
 )
 
@@ -51,6 +53,21 @@ func (s *Server) backupSource(broker *legacybroker.State) backup.Source {
 	}
 	if broker != nil {
 		source.Databases[filepath.Join(cfg.DataDir, "broker-state", "references.db")] = broker.BackupTo
+	}
+	// Metrics history is copied online whether or not it is recording now: a
+	// history left from a run with it on is kept, in backups too.
+	historyFolders := []string{cfg.DataDir}
+	if folder, _ := cfg.MetricsHistoryFolder(); folder != "" && folder != cfg.DataDir {
+		dir("metrics-history", folder)
+		historyFolders = append(historyFolders, folder)
+	}
+	for _, folder := range historyFolders {
+		file := filepath.Join(folder, metricshistory.FileName)
+		if info, err := os.Lstat(file); err == nil && info.Mode().IsRegular() {
+			source.Databases[file] = func(ctx context.Context, destination string) error {
+				return metricshistory.Backup(ctx, file, destination)
+			}
+		}
 	}
 	keys := backup.Keys{Webhooks: cfg.WebhooksKeyFile, SourceHistory: cfg.SourceHistoryKey}
 	source.Inventory = func(ctx context.Context, manifest backup.Manifest, target string) (backup.Inventory, error) {

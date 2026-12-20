@@ -50,11 +50,10 @@ ordinary deployment. Missing/unreadable required state remains a denial.
 
 ## Unfinished infrastructure is not a supported feature
 
-The optional metrics-history startup flags are validated, but there is no
-history store, writable opener or mounted history accessor at this revision;
-enabling them reports history as unavailable. There is no metrics collection,
-charts, alerts or history route. Prometheus exposition and optional Brine
-history are separate requirements.
+Metrics history (`--metrics-history-enabled`, see the README) records host
+CPU, memory, disk and load once a minute for the host pages' charts. There are
+no alerts, no retention or deletion, and no API route. Prometheus exposition is
+a separate requirement.
 
 For maintenance, complete a bounded operator workflow before adding another
 protocol surface. Reuse current contracts and records; preserve denials and

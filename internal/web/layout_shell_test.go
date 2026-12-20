@@ -98,15 +98,16 @@ func TestShellCurrentSectionForSecondaryPages(t *testing.T) {
 }
 
 func TestSettingsSideNav(t *testing.T) {
-	want := []string{"Appearance /settings", "Live Updates /settings/live-updates", "General /settings/general", "Secrets /settings/secrets", "Source History /settings/source-history", "Webhooks /settings/webhooks", "Audit log /settings/audit", "Backup /settings/backup", "Variables /variables"}
+	want := []string{"Appearance /settings", "Live Updates /settings/live-updates", "General /settings/general", "Secrets /settings/secrets", "Source History /settings/source-history", "Metrics History /settings/metrics-history", "Webhooks /settings/webhooks", "Audit log /settings/audit", "Backup /settings/backup", "Variables /variables"}
 	pages := map[string]struct {
 		page, current string
 		data          any
 	}{
-		"settings/appearance.html":     {"appearance", "Appearance", &pageData{Page: "settings"}},
-		"settings/live-updates.html":   {"live-updates", "Live Updates", &pageData{Page: "settings"}},
-		"settings/source-history.html": {"source-history", "Source History", &sourceHistorySettingsData{pageData: pageData{Page: "settings"}}},
-		"settings/variables.html":      {"variables", "Variables", &variablesData{pageData: pageData{Page: "variables"}}},
+		"settings/appearance.html":      {"appearance", "Appearance", &pageData{Page: "settings"}},
+		"settings/live-updates.html":    {"live-updates", "Live Updates", &pageData{Page: "settings"}},
+		"settings/source-history.html":  {"source-history", "Source History", &sourceHistorySettingsData{pageData: pageData{Page: "settings"}}},
+		"settings/variables.html":       {"variables", "Variables", &variablesData{pageData: pageData{Page: "variables"}}},
+		"settings/metrics-history.html": {"metrics-history", "Metrics History", &metricsHistorySettingsData{pageData: pageData{Page: "settings"}}},
 	}
 	for name, tc := range pages {
 		body := renderShellPage(t, &Handler{}, name, tc.data)

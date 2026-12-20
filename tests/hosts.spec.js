@@ -123,7 +123,7 @@ test('detail page: facts, four live charts, tooltip and keyboard reading', async
   await expect(page.locator('.hosts-meta')).toContainText('dill 0.25.0');
   await expect(page.getByRole('button', { name: '24 h' })).toBeDisabled();
   await expect(page.getByRole('button', { name: '7 d' })).toBeDisabled();
-  await expect(page.getByText('need history')).toBeVisible();
+  await expect(page.getByText('History is off')).toBeVisible();
   for (const key of ['cpu', 'mem', 'disk', 'load']) {
     await expect(page.locator(`[data-chart="${key}"] svg path.ui-chart-line`).first()).toBeVisible();
   }

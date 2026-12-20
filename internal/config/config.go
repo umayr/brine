@@ -122,6 +122,9 @@ func (c *Config) Validate() error {
 	if err := c.validateBackup(); err != nil {
 		return err
 	}
+	if _, err := c.MetricsHistoryFolder(); err != nil {
+		return err
+	}
 	if c.SecretsDir != "" && (!filepath.IsAbs(c.SecretsDir) || filepath.Clean(c.SecretsDir) != c.SecretsDir || c.SecretsDir == "/" || strings.ContainsAny(c.SecretsDir, "\x00\r\n")) {
 		return fmt.Errorf("secrets directory must be a clean absolute path")
 	}

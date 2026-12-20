@@ -17,9 +17,10 @@
   {{if .PairingOff}}<p class="ui-action-note" id="hosts-pairing-off">{{icon "info"}}<span>Pairing is off: start Brine with --agents-enabled to pair a host with Brine's agent.</span></p>{{end}}
   {{if .Hosts}}
   <div id="hosts-region">{{template "ui/hosts-table" (dict "Hosts" .Hosts "Compact" .Compact)}}</div>
-  <p class="hosts-foot">Charts show what each host reports while this page is open; Brine keeps no metric history. A host that has not reported yet, has metrics off or is disconnected shows a dash.</p>
-  {{else if not .PairingOff}}
-  <div id="hosts-region">{{template "ui/empty" (dict "Title" "No hosts paired" "Icon" "layers" "Text" "Add a host to get a command that starts Brine's agent on it. The agent connects back to Brine." )}}</div>
+  <p class="hosts-foot">Charts show what each host reports while this page is open; a host's page also charts what Brine recorded, when metrics history is on. A host that has not reported yet, has metrics off or is disconnected shows a dash.</p>
+  {{end}}
+  {{if and (not .Paired) (not .PairingOff)}}
+  <div{{if not .Hosts}} id="hosts-region"{{end}}>{{template "ui/empty" (dict "Title" "No hosts paired" "Icon" "layers" "Text" "Add a host to get a command that starts Brine's agent on it. The agent connects back to Brine." )}}</div>
   {{end}}
   {{if or .Retired .RetiredUnreadable}}
   <section class="hosts-retired" id="retired-targets" aria-labelledby="retired-targets-heading">
@@ -44,5 +45,5 @@
   {{end}}
 </div>
 {{if .CSRF}}{{if not .PairingOff}}{{template "ui/host-dialog" (dict "Mode" "add")}}{{end}}{{end}}
-{{if not .PairingOff}}<script src="/static/hosts.js" defer></script>{{end}}
+{{if or .Hosts (not .PairingOff)}}<script src="/static/hosts.js" defer></script>{{end}}
 {{end}}
