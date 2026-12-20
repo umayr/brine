@@ -16,7 +16,7 @@ jobs:
   released-pair:
     name: Released Dill pair on real Docker
     runs-on: ubuntu-24.04
-    timeout-minutes: 25
+    timeout-minutes: 35
     steps:
       - name: Record hosted native Docker identity before checkout
         working-directory: ${{ runner.temp }}
@@ -74,6 +74,18 @@ jobs:
         run: |
           npm ci
           npm run build:web
+      - name: Verify Brine's own agent on the same disposable engine
+        working-directory: brine
+        run: |
+          # Runs first: Dill refuses later changes on an engine whose state markers
+          # name several folders, and the tests below leave theirs. Each test
+          # removes the containers and networks of its stack and the markers of
+          # its own state folder, also when it fails.
+          CGO_ENABLED=0 go test -c -o "$RUNNER_TEMP/own-agent.test" ./cmd/brine
+          cd cmd/brine
+          sudo env "PATH=$RUNNER_TEMP:$PATH" "GOFLAGS=$GOFLAGS" "GOMODCACHE=$(go env GOMODCACHE)" "GOCACHE=$(go env GOCACHE)" \
+            BRINE_DEPLOY_TEST_HOST=unix:///var/run/docker.sock BRINE_DEPLOY_TEST_KIND=docker \
+            "$RUNNER_TEMP/own-agent.test" -test.run '^TestBrinesOwnAgent' -test.v -test.timeout 8m
       - name: Verify the released native Docker HTTPS write profile
         working-directory: brine
         run: |
