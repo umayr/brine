@@ -187,14 +187,19 @@ func (d *brokerMigrationReview) removeDigest() string {
 // exits with an error when it keeps the stack network, so its exit status and
 // text say nothing either way. A read that fails, or an unknown process outcome,
 // is not removed.
-// brokerRemovalPlan is what Brine's own agent says a down of the stack would
-// remove, a line a change. Nothing is saved or sent.
+// brokerRemovalPlan is what Brine's own agent says the down that migrating or
+// removing the stack sends would remove, a line a change: with the broker's
+// labels acknowledged, as brokerDown sends it. Nothing is saved or sent.
 func (h *Handler) brokerRemovalPlan(ctx context.Context, name string) (string, error) {
-	out, err := h.automate(ctx, name, "broker review", hostdeploy.ActionDown, "", nil, false, nil)
+	in, err := h.automateInput(ctx, name, "broker review", hostdeploy.ActionDown, "", nil)
 	if err != nil {
 		return "", err
 	}
-	plan, err := hostdeploy.PlanOf(out.Record)
+	rec, err := h.hostDeploy.PreviewBrokerRemoval(ctx, in)
+	if err != nil {
+		return "", err
+	}
+	plan, err := hostdeploy.PlanOf(rec)
 	if err != nil {
 		return "", err
 	}

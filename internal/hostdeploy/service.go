@@ -348,8 +348,8 @@ func (s *Service) Plan(ctx context.Context, in PlanInput) (*Record, error) {
 	if in.scoped() && action != ActionStart && action != ActionStop && action != ActionRestart {
 		return nil, ErrServices
 	}
-	// RemoveForBroker's probe is the one transient plan that carries it: it is
-	// never saved, and the down it checks is planned and sent after it.
+	// RemoveForBroker's probe and PreviewBrokerRemoval are the only transient
+	// plans that carry it: they are never saved or sent.
 	if in.AllowBrokerRemoval && (!removes(action) || in.scoped() || (in.Transient && !in.brokerMigration)) {
 		return nil, ErrBrokerRemoval
 	}
@@ -415,7 +415,7 @@ func (s *Service) Plan(ctx context.Context, in PlanInput) (*Record, error) {
 		if len(labelled) == 0 {
 			return nil, ErrNotLabelled
 		}
-		if overridden {
+		if overridden && !in.Transient { // a preview or probe overrides nothing
 			noteOverride(in.Stack, action, in.Actor)
 		}
 	}

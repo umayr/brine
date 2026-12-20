@@ -425,3 +425,51 @@ func TestApplyRefusesABrokerReviewLeftBehind(t *testing.T) {
 		t.Fatalf("broker apply sent %d", f.applies)
 	}
 }
+
+// The broker page's preview plans the down RemoveForBroker sends, labels
+// acknowledged, and keeps nothing.
+func TestPreviewBrokerRemovalAcknowledgesTheLabelsAndKeepsNothing(t *testing.T) {
+	f := labelledHost()
+	s, in := protectedLocal(t, f)
+	in.Confirm = ""
+	rec, err := s.PreviewBrokerRemoval(context.Background(), in)
+	if err != nil || rec == nil || len(f.planReqs) != 1 || !f.planReqs[0].GetRequest().GetAllowBrokerRemoval() {
+		t.Fatalf("preview: %v %v", err, f.planReqs)
+	}
+	if open, err := s.Store.Unresolved("web"); err != nil || open != nil || f.applies != 0 {
+		t.Fatalf("the preview was kept or sent: %v %v applies %d", open, err, f.applies)
+	}
+	if _, err := s.Apply(context.Background(), ApplyInput{Stack: "web", RequestID: rec.RequestID, Host: in.Host, Confirm: "web"}); err == nil || f.applies != 0 {
+		t.Fatal("a preview was applied")
+	}
+}
+
+func TestPreviewBrokerRemovalWithoutLabelsPlansAPlainDown(t *testing.T) {
+	f := labelledHost()
+	f.containers = []*agentapi.Container{{Name: "/web-app", Stack: "web", Labels: map[string]string{"dill.stack": "web"}}}
+	s, in := protectedLocal(t, f)
+	last := func() *agentapi.DeployRequest { return f.planReqs[len(f.planReqs)-1].GetRequest() }
+	if _, err := s.PreviewBrokerRemoval(context.Background(), in); err != nil || len(f.planReqs) == 0 || last().GetAllowBrokerRemoval() {
+		t.Fatalf("preview: %v %v", err, f.planReqs)
+	}
+}
+
+func TestPreviewBrokerRemovalRefusesAnythingElse(t *testing.T) {
+	for name, change := range map[string]func(*PlanInput){
+		"a stop":             func(in *PlanInput) { in.Action = ActionStop },
+		"a teardown":         func(in *PlanInput) { in.Action = ActionTeardown },
+		"some services":      func(in *PlanInput) { in.Services = []string{"app"} },
+		"already transient":  func(in *PlanInput) { in.Transient = true },
+		"an acknowledgement": func(in *PlanInput) { in.AllowBrokerRemoval = true },
+		"no stack":           func(in *PlanInput) { in.Stack = "" },
+	} {
+		t.Run(name, func(t *testing.T) {
+			f := labelledHost()
+			s, in := protectedLocal(t, f)
+			change(&in)
+			if _, err := s.PreviewBrokerRemoval(context.Background(), in); !errors.Is(err, ErrBrokerRemoval) || len(f.planReqs) != 0 {
+				t.Fatalf("%v, planned %v", err, f.planReqs)
+			}
+		})
+	}
+}

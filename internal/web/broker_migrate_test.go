@@ -107,7 +107,8 @@ func newMigrationRigWith(t *testing.T, o migrationOptions) *migrationRig {
 	// applying it marks the containers as removed for the engine below.
 	rig.host = &deployHost{verb: "remove", actions: []string{"up", "stop", "down"}}
 	// Its container carries the broker's labels, which Dill takes down only when
-	// the request acknowledges them.
+	// the request acknowledges them: it refuses to plan the down otherwise.
+	rig.host.brokerRefuses = true
 	rig.host.existing = []*agentapi.Container{{Name: "/" + stackName + "_web", Stack: stackName, Labels: map[string]string{"dill.stack": stackName, "dill.secret-enabled": "1"}}}
 	rig.host.onApply = func() {
 		if err := os.WriteFile(rig.removed, []byte("down\n"), 0600); err != nil {
@@ -231,7 +232,17 @@ func TestBrokerMigrationReviewsThenRemovesAndMigrates(t *testing.T) {
 			t.Fatalf("review lacks %q: %s", want, body)
 		}
 	}
-	if rig.wasRemoved() {
+	// The removal is previewed as it is sent, acknowledging the labels, and both
+	// forms are offered.
+	for _, want := range []string{`action="/web/stacks/demo/broker/migrate"`, `action="/web/stacks/demo/broker/remove"`} {
+		if !strings.Contains(body, want) {
+			t.Fatalf("review does not offer %s: %s", want, body)
+		}
+	}
+	if last := rig.host.planReqs[len(rig.host.planReqs)-1].GetRequest(); !last.GetAllowBrokerRemoval() || last.GetAction() != agentapi.DeployAction_DEPLOY_ACTION_DOWN {
+		t.Fatalf("the preview did not acknowledge the broker's labels: %v", last)
+	}
+	if rig.wasRemoved() || rig.host.applies != 0 {
 		t.Fatal("review removed containers")
 	}
 	if protected, _ := rig.svc.Protected("demo"); !protected {

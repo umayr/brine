@@ -84,6 +84,9 @@ type deployHost struct {
 	hang, hangUpload, hangDescribe bool
 	// onPlan and onApply, when set, run as the host is asked to plan and apply.
 	onPlan, onApply func()
+	// brokerRefuses refuses a stop, down or teardown that does not acknowledge
+	// the broker's labels while an existing container carries one, as Dill does.
+	brokerRefuses bool
 }
 
 func (d *deployHost) listed() []string {
@@ -110,6 +113,17 @@ func (d *deployHost) UploadProject(ctx context.Context, _ ...grpc.CallOption) (g
 	}
 	return fakeUp{}, nil
 }
+func (d *deployHost) brokerLabelled() bool {
+	for _, c := range d.existing {
+		for _, label := range []string{"dill.secret-enabled", "dill.broker-registration", "dill.broker-generation", "dill.broker-handle"} {
+			if _, ok := c.GetLabels()[label]; ok {
+				return true
+			}
+		}
+	}
+	return false
+}
+
 func (d *deployHost) Plan(ctx context.Context, in *agentapi.PlanRequest, _ ...grpc.CallOption) (*agentapi.PlanResponse, error) {
 	d.planReqs = append(d.planReqs, in)
 	if d.onPlan != nil {
@@ -122,6 +136,12 @@ func (d *deployHost) Plan(ctx context.Context, in *agentapi.PlanRequest, _ ...gr
 	}
 	if d.refusal != nil {
 		return &agentapi.PlanResponse{Answer: &agentapi.PlanResponse_Refusal{Refusal: d.refusal}}, nil
+	}
+	if req := in.GetRequest(); d.brokerRefuses && !req.GetAllowBrokerRemoval() && d.brokerLabelled() {
+		switch req.GetAction() {
+		case agentapi.DeployAction_DEPLOY_ACTION_STOP, agentapi.DeployAction_DEPLOY_ACTION_DOWN, agentapi.DeployAction_DEPLOY_ACTION_TEARDOWN:
+			return &agentapi.PlanResponse{Answer: &agentapi.PlanResponse_Refusal{Refusal: &agentapi.Refusal{Reason: "broker_managed"}}}, nil
+		}
 	}
 	if d.unevaluable && in.GetRequest().GetRecipe() != nil {
 		return &agentapi.PlanResponse{Answer: &agentapi.PlanResponse_Refusal{Refusal: &agentapi.Refusal{Reason: "evaluation_failed"}}}, nil

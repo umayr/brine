@@ -128,6 +128,24 @@ func (s *Service) send(ctx context.Context, in PlanInput, out AutomateResult) (A
 	return out, nil
 }
 
+// PreviewBrokerRemoval is what the down that RemoveForBroker would send says
+// it removes, for the broker page's review. It plans the same down, with the
+// broker's labels acknowledged, and without them when no labelled container is
+// left. The plan is never saved or sent; RemoveForBroker plans again when the
+// person confirms.
+func (s *Service) PreviewBrokerRemoval(ctx context.Context, in PlanInput) (*Record, error) {
+	if in.Stack == "" || in.scoped() || in.Transient || in.AllowBrokerRemoval || (in.Action != "" && in.Action != ActionDown) {
+		return nil, ErrBrokerRemoval
+	}
+	in.Action, in.Transient, in.AllowBrokerRemoval, in.brokerMigration = ActionDown, true, true, true
+	rec, err := s.Plan(ctx, in)
+	if errors.Is(err, ErrNotLabelled) {
+		in.AllowBrokerRemoval, in.brokerMigration = false, false
+		rec, err = s.Plan(ctx, in)
+	}
+	return rec, err
+}
+
 // RemoveForBroker takes down a local stack that uses the retired secret broker,
 // for the migration or removal a person reviewed on the broker page and
 // confirmed with the stack's exact name, which in.Confirm carries. Its
