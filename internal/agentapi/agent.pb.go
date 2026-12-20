@@ -3234,9 +3234,15 @@ type DeployRequest struct {
 	AllowPrivileged   bool          `protobuf:"varint,11,opt,name=allow_privileged,json=allowPrivileged,proto3" json:"allow_privileged,omitempty"`
 	ForceImageRemoval bool          `protobuf:"varint,12,opt,name=force_image_removal,json=forceImageRemoval,proto3" json:"force_image_removal,omitempty"`
 	// timeout bounds waiting for health and jobs. Unset means Dill's default.
-	Timeout       *durationpb.Duration `protobuf:"bytes,13,opt,name=timeout,proto3" json:"timeout,omitempty"`
-	unknownFields protoimpl.UnknownFields
-	sizeCache     protoimpl.SizeCache
+	Timeout *durationpb.Duration `protobuf:"bytes,13,opt,name=timeout,proto3" json:"timeout,omitempty"`
+	// allow_broker_removal lets a stop, down or teardown of a stack whose
+	// containers carry Dill's secret broker or secret-enabled labels go ahead.
+	// It is bound by the plan's digest. The agent refuses it on any other action.
+	// An agent that does not know the field ignores it and so still refuses such
+	// a stack.
+	AllowBrokerRemoval bool `protobuf:"varint,14,opt,name=allow_broker_removal,json=allowBrokerRemoval,proto3" json:"allow_broker_removal,omitempty"`
+	unknownFields      protoimpl.UnknownFields
+	sizeCache          protoimpl.SizeCache
 }
 
 func (x *DeployRequest) Reset() {
@@ -3358,6 +3364,13 @@ func (x *DeployRequest) GetTimeout() *durationpb.Duration {
 		return x.Timeout
 	}
 	return nil
+}
+
+func (x *DeployRequest) GetAllowBrokerRemoval() bool {
+	if x != nil {
+		return x.AllowBrokerRemoval
+	}
+	return false
 }
 
 type PlanRequest struct {
@@ -6134,7 +6147,7 @@ const file_internal_agentapi_agent_proto_rawDesc = "" +
 	"\tvariables\x18\x03 \x03(\v2+.brine.agent.v1.DeployRecipe.VariablesEntryB\x03\x80\x01\x01R\tvariables\x1a<\n" +
 	"\x0eVariablesEntry\x12\x10\n" +
 	"\x03key\x18\x01 \x01(\tR\x03key\x12\x14\n" +
-	"\x05value\x18\x02 \x01(\tR\x05value:\x028\x01\"\xfb\x03\n" +
+	"\x05value\x18\x02 \x01(\tR\x05value:\x028\x01\"\xad\x04\n" +
 	"\rDeployRequest\x124\n" +
 	"\x06action\x18\x01 \x01(\x0e2\x1c.brine.agent.v1.DeployActionR\x06action\x12\x14\n" +
 	"\x05stack\x18\x02 \x01(\tR\x05stack\x124\n" +
@@ -6149,7 +6162,8 @@ const file_internal_agentapi_agent_proto_rawDesc = "" +
 	" \x01(\x0e2\x1a.brine.agent.v1.PullPolicyR\x04pull\x12)\n" +
 	"\x10allow_privileged\x18\v \x01(\bR\x0fallowPrivileged\x12.\n" +
 	"\x13force_image_removal\x18\f \x01(\bR\x11forceImageRemoval\x123\n" +
-	"\atimeout\x18\r \x01(\v2\x19.google.protobuf.DurationR\atimeout\"F\n" +
+	"\atimeout\x18\r \x01(\v2\x19.google.protobuf.DurationR\atimeout\x120\n" +
+	"\x14allow_broker_removal\x18\x0e \x01(\bR\x12allowBrokerRemoval\"F\n" +
 	"\vPlanRequest\x127\n" +
 	"\arequest\x18\x01 \x01(\v2\x1d.brine.agent.v1.DeployRequestR\arequest\"\xde\x01\n" +
 	"\aRefusal\x12\x16\n" +

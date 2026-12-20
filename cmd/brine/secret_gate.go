@@ -75,11 +75,25 @@ func legacySecretRecordGate(st store.StackStore, state *secretbindings.Store) fu
 // legacyRefusal is the legacy secret gate's refusal with the cause that
 // applies, in fixed words: a container's name at most, never a value. To the
 // runner it is dill.ErrSecretUnavailable.
-type legacyRefusal struct{ cause string }
+type legacyRefusal struct {
+	cause string
+	// acknowledgeable marks the two causes a person's reviewed removal that
+	// acknowledges Dill's secret broker labels may override: the labels
+	// themselves and the monotonic strict-secret record. A removal reads no
+	// secret file. Every other cause is about state Brine cannot read or
+	// match, and stays a refusal.
+	acknowledgeable bool
+}
 
 func (e legacyRefusal) Error() string       { return dill.ErrSecretUnavailable.Error() + ": " + e.cause }
 func (e legacyRefusal) Unwrap() error       { return dill.ErrSecretUnavailable }
 func (e legacyRefusal) LegacyCause() string { return e.cause }
+
+// AcknowledgesBrokerRemoval says a reviewed removal may go ahead past this
+// refusal. Only legacyRefusal implements it, and the gate sets it only when
+// every other check passed: hostdeploy lets an acknowledged removal past any
+// gate error that says so, so no other type may.
+func (e legacyRefusal) AcknowledgesBrokerRemoval() bool { return e.acknowledgeable }
 
 // The gate's causes.
 const (
@@ -97,39 +111,46 @@ func legacySecretGate(st store.StackStore, eng engine.Engine, state *secretbindi
 	return func(ctx context.Context, path string) error {
 		name, err := stackPathResolver(st)(path)
 		if err != nil {
-			return legacyRefusal{causeUnmatched}
+			return legacyRefusal{cause: causeUnmatched}
 		}
+		// The causes a reviewed removal may override are only the answer when
+		// nothing else is wrong, so they are remembered while every container is
+		// still listed and inspected: a cause that cannot be overridden wins.
+		var overridable error
 		if state != nil {
 			enabled, err := state.SecretEnabled(secretbindings.DeploymentID(name))
 			if err != nil {
-				return legacyRefusal{causeRecordRead}
+				return legacyRefusal{cause: causeRecordRead}
 			}
 			if enabled {
-				return legacyRefusal{causeRecord}
+				overridable = legacyRefusal{cause: causeRecord, acknowledgeable: true}
 			}
 		}
 		containers, err := eng.ListContainers(ctx)
 		if err != nil {
-			return legacyRefusal{causeContainers}
+			return legacyRefusal{cause: causeContainers}
 		}
 		for _, entry := range containers {
 			if entry.Stack != name && entry.Labels["dill.stack"] != name {
 				continue
 			}
 			if entry.ID == "" {
-				return legacyRefusal{causeContainers}
+				return legacyRefusal{cause: causeContainers}
 			}
 			c, err := eng.InspectContainer(ctx, entry.ID)
 			if err != nil || c == nil || c.ID != entry.ID {
-				return legacyRefusal{causeContainers}
+				return legacyRefusal{cause: causeContainers}
 			}
 			if _, ok := c.Labels["dill.secret-enabled"]; ok {
-				return legacyRefusal{fmt.Sprintf(causeLabelFmt, containerName(entry))}
+				if overridable == nil {
+					overridable = legacyRefusal{cause: fmt.Sprintf(causeLabelFmt, containerName(entry)), acknowledgeable: true}
+				}
+				continue
 			}
 			if c.Labels["dill.managed"] != "true" || c.Labels["dill.stack"] != name || c.Labels["dill.service"] == "" {
-				return legacyRefusal{fmt.Sprintf(causeUnmanagedFmt, containerName(entry))}
+				return legacyRefusal{cause: fmt.Sprintf(causeUnmanagedFmt, containerName(entry))}
 			}
 		}
-		return nil
+		return overridable
 	}
 }

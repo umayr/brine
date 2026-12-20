@@ -9,6 +9,7 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"sort"
 	"strings"
 	"time"
 	"unicode"
@@ -169,6 +170,9 @@ type hostReviewData struct {
 	Action, Fallback string
 	Removal          bool
 	Teardown         bool
+	// BrokerRemoval is a stop, down or teardown a person acknowledged the secret
+	// broker's labels for. It asks for the stack's name, as a teardown does.
+	BrokerRemoval bool
 	// Foreign is a stop or down of a stack Brine did not deploy: shown, not confirmed.
 	Foreign bool
 	// Nothing is a plan that would change nothing on the host: no change, no
@@ -230,7 +234,7 @@ func reviewView(h *Handler, rec *hostdeploy.Record, csrf string) (*hostReviewDat
 	d := &hostReviewData{Stack: rec.Stack, HostName: h.hostName(rec.Host), RequestID: rec.RequestID, Engine: rec.EngineID,
 		Source: rec.Source, Revision: rec.Revision, Digest: rec.ArchiveDigest, TakeOver: rec.TakeOver, CSRF: csrf,
 		Action: actionLabel(rec.ActionName()), Fallback: fallbackText(rec.Fallback), Removal: rec.ActionName() != hostdeploy.ActionUp,
-		Teardown: rec.ActionName() == hostdeploy.ActionTeardown, Foreign: rec.NotDeployedByBrine}
+		Teardown: rec.ActionName() == hostdeploy.ActionTeardown, Foreign: rec.NotDeployedByBrine, BrokerRemoval: rec.BrokerRemoval()}
 	for _, c := range plan.GetChanges() {
 		if c.GetVerb() == "none" {
 			d.Quiet++
@@ -444,7 +448,8 @@ func (h *Handler) hostMessage(err error) hostNoticeData {
 		n.Text = "Nothing was changed. Brine will not deploy this stack until the state under host-deploys can be read."
 	case errors.Is(err, hostdeploy.ErrEngineChanged), errors.Is(err, hostdeploy.ErrVariables), errors.Is(err, hostdeploy.ErrNeedsTakeOver),
 		errors.Is(err, hostdeploy.ErrTakeOverLabel), errors.Is(err, hostdeploy.ErrNotReviewed), errors.Is(err, hostdeploy.ErrBroker),
-		errors.Is(err, hostdeploy.ErrConfirmStack), errors.Is(err, hostdeploy.ErrLegacySecret), errors.Is(err, hostdeploy.ErrQuarantined):
+		errors.Is(err, hostdeploy.ErrConfirmStack), errors.Is(err, hostdeploy.ErrLegacySecret), errors.Is(err, hostdeploy.ErrQuarantined),
+		errors.Is(err, hostdeploy.ErrBrokerRemoval), errors.Is(err, hostdeploy.ErrNotLabelled):
 		// Brine's own errors, lowercase as errors are; the page shows a sentence.
 		n.Text = sentence(err.Error()) + ". Nothing was sent."
 	default:
@@ -584,6 +589,9 @@ func (h *Handler) hostPlan(w http.ResponseWriter, r *http.Request) {
 	rec, err := h.hostDeploy.Plan(ctx, hostdeploy.PlanInput{
 		Stack: stack.Name, Host: host, Actor: auth.Identity(r), Entrypoint: stack.EffectiveEntrypoint(),
 		Variables: vars, Source: src, Action: action,
+		// Only this page sets it: it is a person's review, in a browser session
+		// that passed the CSRF check (hostAccess), and Automate refuses it.
+		AllowBrokerRemoval: r.PostFormValue("acknowledge_broker") == "on",
 	})
 	if err != nil {
 		h.hostNotice(w, r, h.stackMessage(stack, err))
@@ -1089,6 +1097,11 @@ func (h *Handler) addHostTarget(ctx context.Context, d *stackDetailData, stack *
 			d.HostCanTeardown = true
 		}
 	}
+	if d.HostCanStop || d.HostCanDown || d.HostCanTeardown {
+		if all, err := h.hostContainers(ctx, id); err == nil {
+			d.BrokerLabelled = brokerLabelled(all[stack.Name])
+		}
+	}
 	rec, err := h.hostDeploy.Store.Unresolved(stack.Name)
 	switch {
 	case err != nil:
@@ -1096,6 +1109,26 @@ func (h *Handler) addHostTarget(ctx context.Context, d *stackDetailData, stack *
 	case rec != nil:
 		d.HostNote = "A deploy request to " + d.HostName + " has no final answer. Open History."
 	}
+}
+
+// brokerLabelled names the containers that carry Dill's secret broker or
+// secret-enabled labels, with those labels and never a value.
+func brokerLabelled(containers []engine.ContainerInfo) []string {
+	var out []string
+	for _, c := range containers {
+		var labels []string
+		for k := range c.Labels {
+			if k == "dill.secret-enabled" || strings.HasPrefix(k, "dill.broker") {
+				labels = append(labels, k)
+			}
+		}
+		if len(labels) > 0 {
+			sort.Strings(labels)
+			out = append(out, strings.TrimPrefix(c.Name, "/")+" ("+strings.Join(labels, ", ")+")")
+		}
+	}
+	sort.Strings(out)
+	return out
 }
 
 // hostContainers reads the containers a host's engine has, by stack. An error

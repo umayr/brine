@@ -6,6 +6,7 @@ import (
 	"crypto/hmac"
 	"crypto/sha256"
 	"errors"
+	"fmt"
 	"io"
 	"log"
 	"sort"
@@ -44,11 +45,18 @@ var (
 	ErrNeedsTakeOver      = errors.New("this stack was not deployed by Brine; confirm taking it over")
 	ErrTakeOverLabel      = errors.New("the running containers use Dill's secret broker or secret-enabled labels; taking them over is not supported")
 	ErrNotReviewed        = errors.New("the request was already sent or no longer exists")
+	// ErrBrokerRemoval refuses the acknowledgement of Dill's secret broker
+	// labels on anything but a person's review of a whole-stack stop, down or
+	// teardown.
+	ErrBrokerRemoval = errors.New("only a person's reviewed stop, down or teardown of a whole stack can acknowledge the secret broker's labels")
+	// ErrNotLabelled refuses that acknowledgement for a stack that has nothing
+	// to acknowledge, so it cannot be used to loosen an ordinary request.
+	ErrNotLabelled = errors.New("no container of this stack carries Dill's secret broker or secret-enabled labels, so there is nothing to acknowledge")
 	// ErrActionUnavailable means the host does not list the action, so Brine does not offer it.
 	ErrActionUnavailable = errors.New("this host does not offer that action")
 	// ErrConfirmStack refuses a teardown whose typed stack name is not the
 	// stack's exact name. It is checked here, on the server, for every caller.
-	ErrConfirmStack = errors.New("a teardown needs the stack's exact name typed to confirm it")
+	ErrConfirmStack = errors.New("a teardown, or a removal that acknowledges the secret broker's labels, needs the stack's exact name typed to confirm it")
 	// ErrServices refuses services on an action that takes the whole stack.
 	ErrServices = errors.New("only start, stop and restart can be limited to services")
 )
@@ -218,6 +226,19 @@ type PlanInput struct {
 	// container's own buttons do. Dill finds them through the project, so a
 	// request with services always sends it and never runs by labels.
 	Services []string
+	// AllowBrokerRemoval asks Dill to stop, take down or tear down a stack whose
+	// containers carry its secret broker or secret-enabled labels, which it
+	// refuses otherwise. It is set only by a person's review on the pages,
+	// never by Automate, and is sent inside the reviewed request, so the plan's
+	// digest binds it. Brine does not clean up the broker's registrations or any
+	// secret store.
+	AllowBrokerRemoval bool
+}
+
+// removes reports whether the action takes containers away or stops them: the
+// actions the acknowledgement of the broker's labels can apply to.
+func removes(action string) bool {
+	return action == ActionStop || action == ActionDown || action == ActionTeardown
 }
 
 // scoped reports whether the input names services.
@@ -288,6 +309,7 @@ func (s *Service) Actions(ctx context.Context, host string) ([]string, error) {
 // the stack's containers by their labels.
 func request(in *PlanInput, action, snapshot string) *agentapi.DeployRequest {
 	req := &agentapi.DeployRequest{Action: protoActions[action], Stack: in.Stack, Services: in.Services}
+	req.AllowBrokerRemoval = in.AllowBrokerRemoval && removes(action)
 	if snapshot != "" {
 		req.Recipe = &agentapi.DeployRecipe{SnapshotId: snapshot, Entrypoint: in.Entrypoint}
 	}
@@ -309,6 +331,9 @@ func (s *Service) Plan(ctx context.Context, in PlanInput) (*Record, error) {
 	if in.scoped() && action != ActionStart && action != ActionStop && action != ActionRestart {
 		return nil, ErrServices
 	}
+	if in.AllowBrokerRemoval && (!removes(action) || in.scoped() || in.Transient) {
+		return nil, ErrBrokerRemoval
+	}
 	unlock := s.lock(in.Stack)
 	defer unlock()
 	blocking, err := s.Store.Unresolved(in.Stack)
@@ -324,19 +349,37 @@ func (s *Service) Plan(ctx context.Context, in PlanInput) (*Record, error) {
 	// classification stays on those actions for the same reason: a stop or down
 	// changes no local state, no secret file is written and nothing is settled,
 	// so there is nothing for it to protect there.
-	if s.Secrets != nil && NeedsProject(action) {
+	// The acknowledgement is one more way to take containers away, so the
+	// classification applies to it on every action.
+	if s.Secrets != nil && (NeedsProject(action) || in.AllowBrokerRemoval) {
 		if protected, err := s.Secrets.IsProtected(in.Stack); err != nil {
 			return nil, err
 		} else if protected {
 			return nil, ErrBroker
 		}
 	}
-	if err := s.admitLocal(ctx, in.Stack, in.Host, action, in.Actor); err != nil {
+	// The acknowledgement skips the legacy gate for this one removal and for
+	// nothing else: the record and the labels still refuse an up, start or
+	// restart afterwards.
+	overridden, err := s.admitLocal(ctx, in.Stack, in.Host, action, in.Actor, in.AllowBrokerRemoval)
+	if err != nil {
 		return nil, err
 	}
 	client, desc, err := s.describe(ctx, in.Host, action)
 	if err != nil {
 		return nil, err
+	}
+	if in.AllowBrokerRemoval {
+		labelled, err := listLabelled(ctx, client, in.Stack)
+		if err != nil {
+			return nil, fmt.Errorf("the host could not be asked which containers this stack has: %w", err)
+		}
+		if len(labelled) == 0 {
+			return nil, ErrNotLabelled
+		}
+		if overridden {
+			noteOverride(in.Stack, action, in.Actor)
+		}
 	}
 	engine := desc.GetEngine().GetId()
 
@@ -466,32 +509,45 @@ var ErrQuarantined = errors.New("a process quarantine record that the dill progr
 // admitLocal applies, on Brine's own host, the process quarantine to every
 // action and LocalGate to an action that uses the project. The page gets the
 // refusal's sentence only; the cause, which can name a path in the data
-// directory, goes to the log.
-func (s *Service) admitLocal(ctx context.Context, stack, host, action, actor string) error {
+// directory, goes to the log. A broker removal gets past no quarantine.
+func (s *Service) admitLocal(ctx context.Context, stack, host, action, actor string, brokerRemoval bool) (overridden bool, err error) {
 	if host != LocalHost {
-		return nil
+		return false, nil
 	}
 	if s.Quarantine != nil {
 		if err := s.Quarantine(stack); err != nil {
 			log.Printf("stack %s: %s for %s refused by the process quarantine: %v", stack, cmp.Or(action, ActionUp), actorSource(actor), err)
-			return ErrQuarantined
+			return false, ErrQuarantined
 		}
 	}
 	if s.LocalGate == nil || !NeedsProject(action) {
-		return nil
+		return false, nil
 	}
 	if err := s.LocalGate(ctx, stack); err != nil {
+		// A reviewed removal that acknowledges the broker's labels is let past
+		// the two causes the gate marks for it, and no other: state that cannot
+		// be read or matched still refuses.
+		var ack interface{ AcknowledgesBrokerRemoval() bool }
+		if brokerRemoval && removes(action) && errors.As(err, &ack) && ack.AcknowledgesBrokerRemoval() {
+			return true, nil
+		}
 		if action == "" {
 			action = ActionUp
 		}
 		log.Printf("stack %s: %s for %s refused by the legacy secret gate: %v", stack, action, actorSource(actor), err)
 		var c interface{ LegacyCause() string }
 		if errors.As(err, &c) {
-			return &LegacySecretError{Cause: c.LegacyCause()}
+			return false, &LegacySecretError{Cause: c.LegacyCause()}
 		}
-		return &LegacySecretError{}
+		return false, &LegacySecretError{}
 	}
-	return nil
+	return false, nil
+}
+
+// noteOverride logs that a person's reviewed removal went ahead past the legacy
+// gate's refusal of the broker's labels or record.
+func noteOverride(stack, action, actor string) {
+	log.Printf("stack %s: %s for %s goes ahead past the legacy secret gate: a person acknowledged the broker's labels", stack, action, actorSource(actor))
 }
 
 // LegacySecretError is LocalGate's refusal, with the cause that applies when
@@ -531,9 +587,15 @@ const ReasonBrokerManaged = "broker_managed"
 // broker or secret-enabled labels, with those labels, or nil when the host
 // does not list them.
 func labelledContainers(ctx context.Context, c agentapi.HostServiceClient, stack string) []string {
+	out, _ := listLabelled(ctx, c, stack)
+	return out
+}
+
+// listLabelled is labelledContainers with the host's failure to list them.
+func listLabelled(ctx context.Context, c agentapi.HostServiceClient, stack string) ([]string, error) {
 	list, err := c.ListContainers(ctx, &agentapi.ListContainersRequest{})
 	if err != nil {
-		return nil
+		return nil, err
 	}
 	var out []string
 	for _, ct := range list.GetContainers() {
@@ -553,7 +615,7 @@ func labelledContainers(ctx context.Context, c agentapi.HostServiceClient, stack
 		out = append(out, strings.TrimPrefix(ct.GetName(), "/")+" ("+strings.Join(labels, ", ")+")")
 	}
 	sort.Strings(out)
-	return out
+	return out, nil
 }
 
 // Why a stop or down was planned without the project.
@@ -815,13 +877,23 @@ func (s *Service) Apply(ctx context.Context, in ApplyInput) (*Run, error) {
 	if rec.TakeOver && !in.TakeOver {
 		return nil, ErrNeedsTakeOver
 	}
-	if rec.ActionName() == ActionTeardown && (rec.Stack == "" || in.Confirm != rec.Stack) {
+	// The acknowledgement is read from the request that was reviewed, the one
+	// that is sent, so nothing else can add or remove it.
+	acknowledged := rec.BrokerRemoval()
+	if acknowledged && !removes(rec.ActionName()) {
+		return nil, ErrUnreadable
+	}
+	if (rec.ActionName() == ActionTeardown || acknowledged) && (rec.Stack == "" || in.Confirm != rec.Stack) {
 		return nil, ErrConfirmStack
 	}
 	// Checked again: the record or the containers may have changed since the
 	// review.
-	if err := s.admitLocal(ctx, rec.Stack, rec.Host, rec.ActionName(), cmp.Or(in.Actor, rec.Actor)); err != nil {
+	overridden, err := s.admitLocal(ctx, rec.Stack, rec.Host, rec.ActionName(), cmp.Or(in.Actor, rec.Actor), acknowledged)
+	if err != nil {
 		return nil, err
+	}
+	if overridden {
+		noteOverride(rec.Stack, rec.ActionName(), cmp.Or(in.Actor, rec.Actor))
 	}
 	client, desc, err := s.describe(ctx, rec.Host, rec.ActionName())
 	if err != nil {

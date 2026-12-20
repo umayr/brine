@@ -139,7 +139,7 @@ func secretRequirements(ctx context.Context, c agentapi.HostServiceClient, stack
 // this machine while their containers come back. The gate of a deploy on
 // Brine's own host applies, so a stack it refuses has nothing written.
 func (s *Service) RewriteSecrets(ctx context.Context, in PlanInput) error {
-	if err := s.admitLocal(ctx, in.Stack, in.Host, ActionUp, cmp.Or(in.Actor, "brine: the startup secret rewrite")); err != nil {
+	if _, err := s.admitLocal(ctx, in.Stack, in.Host, ActionUp, cmp.Or(in.Actor, "brine: the startup secret rewrite"), false); err != nil {
 		return err
 	}
 	c, desc, err := s.describe(ctx, in.Host, ActionUp)

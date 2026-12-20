@@ -125,6 +125,13 @@ type Record struct {
 	CancelRequestedAt *time.Time `json:"cancel_requested_at,omitempty"`
 }
 
+// BrokerRemoval reports whether the reviewed request acknowledges Dill's secret
+// broker labels. A request that cannot be read does not.
+func (r *Record) BrokerRemoval() bool {
+	var req agentapi.DeployRequest
+	return protojson.Unmarshal(r.Request, &req) == nil && req.GetAllowBrokerRemoval()
+}
+
 // ActionName is the record's action, up for records made before there were others.
 func (r *Record) ActionName() string {
 	if r.Action == "" {
