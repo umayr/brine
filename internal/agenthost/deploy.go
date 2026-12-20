@@ -44,6 +44,12 @@ type Deploying struct {
 	// the same from one upload to the next, so that a redeploy keeps the data.
 	// Nil leaves relative bind mounts inside the uploaded snapshot.
 	BindRoot func(stack string) (string, error)
+	// ShipBinds has Dill put the files an up's services bind relatively, and the
+	// folders for their data, into BindRoot before it changes a container. Set
+	// it only where BindRoot is the agent's own folder for the stack, so that
+	// the uploaded project is the source of those files; where BindRoot is the
+	// stack's own project folder there is nothing to ship.
+	ShipBinds bool
 }
 
 // deployState is what the agent has once it can deploy.

@@ -83,7 +83,7 @@ func TestRemoteOperationsWriteSecretsFirst(t *testing.T) {
 	const socket = "unix:///run/docker.sock"
 	const engine = "11111111-1111-4111-8111-111111111111"
 	journal, stageID := strings.Repeat("a", 32), strings.Repeat("1", 32)
-	raw, err := os.ReadFile("../dill/testdata/dill-0.27.0/preflight/preview-up-create.json")
+	raw, err := os.ReadFile("../dill/testdata/dill-0.28.0/preflight/preview-up-create.json")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -93,7 +93,7 @@ func TestRemoteOperationsWriteSecretsFirst(t *testing.T) {
 	}
 	plan := []byte(strings.ReplaceAll(string(golden.Stdout), "sha256:"+strings.Repeat("1", 64), fmt.Sprintf("sha256:%x", sha256.Sum256([]byte(socket)))))
 	// The read-only ownership probe automation performs before a source action.
-	raw, err = os.ReadFile("../dill/testdata/dill-0.27.0/preflight/preview-up-config-noop.json")
+	raw, err = os.ReadFile("../dill/testdata/dill-0.28.0/preflight/preview-up-config-noop.json")
 	if err != nil {
 		t.Fatal(err)
 	}

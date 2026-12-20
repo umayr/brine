@@ -1,7 +1,7 @@
 # Execution and recovery support matrix
 
 This is an index of current boundaries, not a claim of new runtime qualification.
-The container defaults to Dill **0.27.0** and Pkl **0.31.1**. Remote agents are
+The container defaults to Dill **0.28.0** and Pkl **0.31.1**. Remote agents are
 provisioned and versioned separately; capabilities and target identity still
 need verification. See [current state](CURRENT-STATE.md) for recorded evidence.
 
@@ -9,7 +9,7 @@ need verification. See [current state](CURRENT-STATE.md) for recorded evidence.
 
 | Path | Execution / scope | Admission and recovery |
 |---|---|---|
-| Ordinary local Workspace | Brine's own agent: Dill's `host` package (v0.27.0) in Brine's process, on a local Unix Docker or Podman socket. If it does not start, the Dill subprocess as before | Every action is planned, reviewed and sent once, as for a paired host, with Dill's plan digest; refusals and unknown outcomes are shown as reported. At start, stacks the agent refuses or handles differently are listed with their fix (docs/hosts.md). |
+| Ordinary local Workspace | Brine's own agent: Dill's `host` package (v0.28.0) in Brine's process, on a local Unix Docker or Podman socket. If it does not start, the Dill subprocess as before | Every action is planned, reviewed and sent once, as for a paired host, with Dill's plan digest; refusals and unknown outcomes are shown as reported. At start, stacks the agent refuses or handles differently are listed with their fix (docs/hosts.md). |
 | Ordinary local Git | Same local execution; Git source does not imply a remote target | Same admission as Workspace. Pull/push are source operations. Local and host stacks auto-deploy through their agent (docs/hosts.md). |
 | Paired HTTPS target | Read-only by default; checked managed writes require explicit target-local opt-in and custody | Reviewed source, target capabilities/identity, ownership and request recovery. Inspect the original request after an unknown outcome; never automatically replay. Docker-scoped qualification, not remote Podman support. |
 | Managed secrets | Vault KV v2 and Infisical references written as Dill secret files | Rootful engines only. The secret broker was removed; see [migrating off the broker](broker-migration.md). |

@@ -36,11 +36,11 @@ jobs:
         with:
           path: brine
           persist-credentials: false
-      - name: Checkout Dill v0.27.0 toolchain definition (not a binary build)
+      - name: Checkout Dill v0.28.0 toolchain definition (not a binary build)
         uses: actions/checkout@v4
         with:
           repository: umayr/dill
-          ref: a2061e682f694bd4e2b8edda509951b2f77a3f6f
+          ref: cd756403028e152ff58c8e4631a909e343d6e3aa
           path: dill
           persist-credentials: false
       - uses: actions/setup-go@v5
@@ -57,18 +57,18 @@ jobs:
       - name: Install pinned Pkl and verified released Dill
         working-directory: dill
         run: |
-          grep -qx 'ARG DILL_VERSION=0.27.0' ../brine/Dockerfile
+          grep -qx 'ARG DILL_VERSION=0.28.0' ../brine/Dockerfile
           python3 scripts/install-pkl.py "$RUNNER_TEMP/pkl"
           mkdir -p bin
-          curl -fsSL --retry 3 https://github.com/umayr/dill/releases/download/v0.27.0/dill-linux-amd64 -o bin/dill
-          curl -fsSL --retry 3 'https://github.com/umayr/dill/releases/download/v0.27.0/dill%400.27.0.zip' -o schema.zip
-          echo 'cc4b6ae6ad0b4ada3a58778a94cbe2abb9eb844b06f52ffeda45c30a24fe107e  bin/dill' | sha256sum -c
+          curl -fsSL --retry 3 https://github.com/umayr/dill/releases/download/v0.28.0/dill-linux-amd64 -o bin/dill
+          curl -fsSL --retry 3 'https://github.com/umayr/dill/releases/download/v0.28.0/dill%400.28.0.zip' -o schema.zip
+          echo '558c60b3ec7caac36e3ee5ddf9f42fb4229f0818b9d4cbfe71a89e9d22adb6fb  bin/dill' | sha256sum -c
           echo '660c3800ec9b13d23f3f2a072a3d15b33328668be4c4d88b86567bba729d9b5e  schema.zip' | sha256sum -c
           test "$(unzip -Z1 schema.zip)" = dill.pkl
           unzip -p schema.zip dill.pkl > released-dill.pkl
           cmp dill.pkl released-dill.pkl
           chmod 0700 bin/dill
-          test "$(bin/dill version)" = v0.27.0
+          test "$(bin/dill version)" = v0.28.0
       - name: Build web assets
         working-directory: brine
         run: |

@@ -1,6 +1,8 @@
 package main
 
 import (
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 
@@ -47,5 +49,33 @@ func TestAgentImageCannotCarryShellSyntax(t *testing.T) {
 		if cfg.Validate() == nil {
 			t.Errorf("%q was accepted", image)
 		}
+	}
+}
+
+// A paired host's bind folder is private, inside the deploy directory, and the
+// same for the same stack; a name that is not one folder is refused.
+func TestPairedBindRoot(t *testing.T) {
+	dir := t.TempDir()
+	root := pairedBindRoot(dir)
+	first, err := root("web")
+	if err != nil || first != filepath.Join(dir, "stacks", "web") {
+		t.Fatal(first, err)
+	}
+	if info, err := os.Stat(first); err != nil || !info.IsDir() || info.Mode().Perm() != 0o700 {
+		t.Fatalf("%v %v", info, err)
+	}
+	if again, err := root("web"); err != nil || again != first {
+		t.Fatal(again, err)
+	}
+	for _, name := range []string{"", ".", "..", "a/b", `a\b`, "../x", "a\x00b"} {
+		if got, err := root(name); err == nil {
+			t.Errorf("%q gave %q", name, got)
+		}
+	}
+	if err := os.Chmod(first, 0o770); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := root("web"); err == nil {
+		t.Error("a folder others can write was used")
 	}
 }
