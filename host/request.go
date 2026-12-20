@@ -49,6 +49,24 @@ type Recipe struct {
 	// It must be a clean absolute path naming an existing directory, itself not
 	// a symlink and not writable by group or others. Nothing is created in it.
 	BindRoot string
+	// ShipBinds, with BindRoot, makes an Up put what the recipe binds relatively
+	// into BindRoot, from the copy at Root, before it changes any container. It
+	// applies to relative bind sources of the services Up deploys that resolve
+	// inside BindRoot; absolute sources and named volumes are left alone.
+	//
+	// A source that is a file in Root is copied. One that is a directory with
+	// files in it is copied file by file. One that is missing in Root, or an
+	// empty directory, is a folder for data and is created if it is missing. A
+	// file is replaced only when it is missing, equal, or still as Dill last
+	// wrote it, and so a file that differs and that Dill did not write, or that
+	// was changed since, refuses the request with [ReasonBindConflict] and
+	// nothing is changed. Links, and anything else that is not a file or a
+	// folder, are refused. Data already on the host is never moved or removed.
+	//
+	// A service whose bound file was replaced is restarted after the copy, so
+	// that it reads the new content. Only Up takes it; any other action refuses
+	// it. It needs BindRoot.
+	ShipBinds bool
 	// Variables are the only environment the configuration can read with
 	// read("env:NAME"). Names starting with DILL_ are refused.
 	Variables map[string]string
