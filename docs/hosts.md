@@ -70,7 +70,7 @@ the agent, replace its container with a newer image and the same folders; it
 needs no new command.
 
 Brine refuses an agent from a release older than the oldest it works with
-(v0.15.0 now). Raise `hosts.MinAgentVersion` when a change breaks older agents; adding an optional field does not. A refused agent retries with the agent's usual backoff, growing to a minute between tries. The host shows
+(v0.15.0 now). **Agents from v0.14.x and earlier are refused and must be upgraded**: they lack the bound-file shipping and the broker-removal field, so a deploy through one would differ without saying so. Raise `hosts.MinAgentVersion` when a change breaks older agents; adding an optional field does not. A refused agent retries with the agent's usual backoff, growing to a minute between tries. The host shows
 **Refused** with the reason, naming the agent's version, Brine's version and
 what to do ("upgrade the agent"), and Brine uses nothing on it until the agent
 is replaced; the pairing is kept. An agent whose version is not a release, such

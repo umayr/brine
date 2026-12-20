@@ -1,9 +1,14 @@
 package hosts
 
 import (
+	"context"
 	"errors"
+	"net/http/httptest"
 	"strings"
 	"testing"
+
+	"github.com/umayr/brine/internal/agentapi"
+	"github.com/umayr/brine/internal/agentlink"
 )
 
 func TestRefusedAgentVersion(t *testing.T) {
@@ -88,4 +93,52 @@ func TestAnUpgradedAgentIsAccepted(t *testing.T) {
 		_, err := m.Client(h.ID)
 		return err == nil
 	})
+}
+
+// gatedHost holds its first description until released.
+type gatedHost struct {
+	engineHost
+	release chan struct{}
+}
+
+func (g *gatedHost) Describe(ctx context.Context, in *agentapi.DescribeRequest) (*agentapi.DescribeResponse, error) {
+	select {
+	case <-g.release:
+	case <-ctx.Done():
+		return nil, ctx.Err()
+	}
+	return g.engineHost.Describe(ctx, in)
+}
+
+// With only a version set, and no engine of Brine's own to compare with, a
+// host is still not handed out until its agent has described itself and passed.
+func TestWithOnlyAVersionAHostWaitsForItsFirstDescribe(t *testing.T) {
+	log := &testLog{t: t}
+	m, err := Open(t.TempDir(), "example/brine:test", log.logf)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(m.Close)
+	m.SetBrineVersion("v0.17.0")
+	ts := httptest.NewServer(&swapServer{h: m})
+	t.Cleanup(ts.Close)
+	current := describing(docker, "docker:ELSEWHERE", "edge-box")
+	current.AgentVersion = "v0.17.0"
+	service := &gatedHost{engineHost: engineHost{describe: current}, release: make(chan struct{})}
+	a, err := agentlink.OpenAgent(t.TempDir(), join(t, m, ts.URL, "edge", deploy), log.logf)
+	if err != nil {
+		t.Fatal(err)
+	}
+	service.access = a.Access
+	ctx, cancel := context.WithCancel(context.Background())
+	ended := make(chan struct{})
+	go func() { defer close(ended); _ = a.Run(ctx, service) }()
+	t.Cleanup(func() { cancel(); <-ended })
+	eventually(t, "the host is connected", func() bool { h, _ := hostNamed(m, "edge"); return h.Connected })
+	h, _ := hostNamed(m, "edge")
+	if _, err := m.Client(h.ID); !errors.Is(err, ErrNotConnected) {
+		t.Fatalf("a host that has not described itself was handed out: %v", err)
+	}
+	close(service.release)
+	eventually(t, "the host is used", func() bool { _, err := m.Client(h.ID); return err == nil })
 }
