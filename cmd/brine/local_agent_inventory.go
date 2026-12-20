@@ -369,16 +369,25 @@ func mixedFolderFix(root, home, rel string, movable []string, held map[string]bo
 	if len(movable) > maxListedMoves {
 		return text + " (" + fmt.Sprint(len(movable)) + " entries; list them with ls -la " + shellQuote(filepath.Join(root, filepath.FromSlash(rel))) + ", move each one that is not a file of the project into the same place below " + shellQuote(home) + ", and cp -p each file of the project there too)"
 	}
-	var cmds []string
+	// One mkdir for every folder the moves and copies need, then each move and
+	// copy.
+	dirs := map[string]bool{}
+	var steps []string
 	for _, p := range movable {
 		dest := filepath.Join(home, filepath.FromSlash(p))
-		cmds = append(cmds, "mkdir -p "+shellQuote(filepath.Dir(dest))+" && mv "+shellQuote(filepath.Join(root, filepath.FromSlash(p)))+" "+shellQuote(dest))
+		dirs[filepath.Dir(dest)] = true
+		steps = append(steps, "mv "+shellQuote(filepath.Join(root, filepath.FromSlash(p)))+" "+shellQuote(dest))
 	}
 	for _, p := range slices.Sorted(maps.Keys(held)) {
 		dest := filepath.Join(home, filepath.FromSlash(p))
-		cmds = append(cmds, "mkdir -p "+shellQuote(filepath.Dir(dest))+" && cp -p "+shellQuote(filepath.Join(root, filepath.FromSlash(p)))+" "+shellQuote(dest))
+		dirs[filepath.Dir(dest)] = true
+		steps = append(steps, "cp -p "+shellQuote(filepath.Join(root, filepath.FromSlash(p)))+" "+shellQuote(dest))
 	}
-	return text + ": " + strings.Join(cmds, " && ") + " (the commands make the folders they need and are safe to run again only if the new folder is empty or missing)"
+	mkdir := "mkdir -p"
+	for _, d := range slices.Sorted(maps.Keys(dirs)) {
+		mkdir += " " + shellQuote(d)
+	}
+	return text + ": " + mkdir + " && " + strings.Join(steps, " && ") + " (run it once: it makes the folders it needs, and the new folder should be empty or missing first)"
 }
 
 // gitTracks reports whether Git tracks a path of a checkout: a read-only look,

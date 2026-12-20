@@ -134,6 +134,8 @@ func Mount(r chi.Router, h *Handler, timeouts httpx.Timeouts) {
 
 			// Stack file partials
 			r.Post("/stacks/{name}/files", h.stackFileCreate)
+			r.Post("/stacks/{name}/files/upload", h.stackFileUpload)
+			r.Get("/stacks/{name}/download", h.stackFileDownload)
 			r.Put("/stacks/{name}/files/{filename}", h.stackFileUpdate)
 			r.Delete("/stacks/{name}/files/{filename}", h.stackFileDelete)
 			r.Post("/stacks/{name}/entrypoint", h.stackSetEntrypoint)

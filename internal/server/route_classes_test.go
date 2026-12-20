@@ -198,6 +198,8 @@ var routeClasses = map[string]string{
 	"POST /web/stacks/{name}/broker/remove":           "owner",
 	"POST /web/stacks/{name}/entrypoint":              "owner",
 	"POST /web/stacks/{name}/files":                   "owner",
+	"POST /web/stacks/{name}/files/upload":            "owner",
+	"GET /web/stacks/{name}/download":                 "owner",
 	"POST /web/stacks/{name}/fmt":                     "owner",
 	"POST /web/stacks/{name}/git/pull":                "owner",
 	"POST /web/stacks/{name}/history/auto-checkpoint": "owner",

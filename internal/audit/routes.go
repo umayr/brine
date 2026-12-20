@@ -78,6 +78,7 @@ var Routes = map[string]Rule{
 	"POST /web/stacks/{name}/history/confirm":         {"stack.restore.confirm", []string{"name"}},
 	"POST /web/stacks/{name}/history/auto-checkpoint": {"stack.checkpoint.set", []string{"name"}},
 	"POST /web/stacks/{name}/files":                   {"stack.file.create", []string{"name"}},
+	"POST /web/stacks/{name}/files/upload":            {"stack.file.upload", []string{"name"}},
 	"PUT /web/stacks/{name}/files/{filename}":         {"stack.file.write", []string{"name", "filename"}},
 	"DELETE /web/stacks/{name}/files/{filename}":      {"stack.file.delete", []string{"name", "filename"}},
 	"POST /web/stacks/{name}/entrypoint":              {"stack.entrypoint", []string{"name"}},

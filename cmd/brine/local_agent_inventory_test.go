@@ -641,15 +641,19 @@ func TestInventoryMovesOnlyWhatAContainerKeptInAFolderWithProjectFiles(t *testin
 	home := filepath.Join(data, "local-agent", "stacks", "app")
 	for _, want := range []string{
 		"keeps conf in the stack's own folder",
-		"mkdir -p '" + home + "/conf' && mv '" + root + "/conf/written.txt' '" + home + "/conf/written.txt'",
-		"mkdir -p '" + home + "/conf/sites' && mv '" + root + "/conf/sites/cache' '" + home + "/conf/sites/cache'",
+		"mv '" + root + "/conf/written.txt' '" + home + "/conf/written.txt'",
+		"mv '" + root + "/conf/sites/cache' '" + home + "/conf/sites/cache'",
 		"stay where they are",
-		"mkdir -p '" + home + "/conf' && cp -p '" + root + "/conf/default.conf' '" + home + "/conf/default.conf'",
-		"mkdir -p '" + home + "/conf/sites' && cp -p '" + root + "/conf/sites/a.conf' '" + home + "/conf/sites/a.conf'",
+		"mkdir -p '" + home + "/conf' '" + home + "/conf/sites' && ",
+		"cp -p '" + root + "/conf/default.conf' '" + home + "/conf/default.conf'",
+		"cp -p '" + root + "/conf/sites/a.conf' '" + home + "/conf/sites/a.conf'",
 	} {
 		if !strings.Contains(got, want) {
 			t.Errorf("missing %q in\n%s", want, got)
 		}
+	}
+	if strings.Count(got, "mkdir -p") != 1 {
+		t.Errorf("mkdir -p is printed more than once:\n%s", got)
 	}
 	for _, not := range []string{"mv '" + root + "/conf' ", "mv '" + root + "/conf/default.conf'", "mv '" + root + "/conf/sites/a.conf'", "keeps only"} {
 		if strings.Contains(got, not) {
@@ -725,7 +729,7 @@ func TestInventoryMixedFolderCommandsLeaveTheLayoutDillAccepts(t *testing.T) {
 	if i < 0 {
 		t.Fatal(line)
 	}
-	command, _, _ := strings.Cut(line[i:], " (the commands make")
+	command, _, _ := strings.Cut(line[i:], " (run it once")
 	if out2, err := exec.Command("sh", "-c", command).CombinedOutput(); err != nil {
 		t.Fatalf("%s: %v %s", command, err, out2)
 	}

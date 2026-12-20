@@ -135,7 +135,15 @@ type stackEditorData struct {
 	ActiveFileURL string
 	// PlainFile is a file that is not Pkl, such as a config a stack binds: it is
 	// saved as it is, and Dill neither validates nor formats it.
-	PlainFile         bool
+	PlainFile bool
+	// BinaryFile is a plain file that is not text: it is listed, downloaded,
+	// replaced and deleted, never edited here. FileSize is its size in bytes.
+	BinaryFile bool
+	// ReadOnlyFile is a tracked file of a Git stack: shown and downloaded, never
+	// replaced or deleted here.
+	ReadOnlyFile      bool
+	FileSize          int
+	DownloadURL       string
 	NestedListWarning bool
 	CheckpointNotice  string
 	pageData
