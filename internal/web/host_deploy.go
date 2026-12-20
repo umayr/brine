@@ -7,6 +7,7 @@ import (
 	"io"
 	"net/http"
 	"os"
+	"path"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -151,6 +152,10 @@ type hostReviewData struct {
 	Action, Fallback string
 	Removal          bool
 	Teardown         bool
+	// FileFolders names the folders this plan makes that are named like a file,
+	// such as nginx.conf: a bound config that is not in the project, which the
+	// host makes as an empty folder and the engine then refuses to mount.
+	FileFolders []string
 	// Foreign is a stop or down of a stack Brine did not deploy: shown, not confirmed.
 	Foreign bool
 	// Nothing is a plan that would change nothing on the host: no change, no
@@ -228,12 +233,30 @@ func reviewView(h *Handler, rec *hostdeploy.Record, csrf string) (*hostReviewDat
 			continue
 		}
 		d.Changes = append(d.Changes, ch)
+		if ch.Kind == "folder" && ch.Verb == "create" && namedLikeAFile(ch.Name) {
+			d.FileFolders = append(d.FileFolders, ch.Name)
+		}
 	}
 	for _, hk := range plan.GetHooks() {
 		d.Hooks = append(d.Hooks, hostHook{Phase: hk.GetPhase(), Job: hk.GetJob(), Manual: hk.GetManual()})
 	}
 	d.Nothing = len(d.Changes) == 0 && len(d.Hooks) == 0 && !d.TakeOver
 	return d, nil
+}
+
+// fileExtensions are the endings of the files a stack commonly binds, which a
+// folder for data is not given.
+var fileExtensions = map[string]bool{
+	".conf": true, ".cfg": true, ".cnf": true, ".ini": true, ".yml": true, ".yaml": true, ".json": true, ".toml": true,
+	".xml": true, ".env": true, ".pem": true, ".crt": true, ".key": true, ".cert": true, ".sh": true, ".txt": true,
+	".properties": true, ".lua": true, ".htpasswd": true, ".sql": true,
+}
+
+// namedLikeAFile reports whether a path the host would make as a folder ends in
+// a name that is a file for most stacks. It only words a warning: a folder with
+// such a name is made as asked.
+func namedLikeAFile(name string) bool {
+	return fileExtensions[strings.ToLower(path.Ext(name))]
 }
 
 func actionLabel(a string) string {
