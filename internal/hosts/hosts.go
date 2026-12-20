@@ -57,6 +57,14 @@ type Host struct {
 	Checking bool
 }
 
+// RefusedError is what Client returns for a host Brine refused: the reason it
+// gave, for a page to show where it would say the host is not connected. It is
+// also ErrNotConnected, since there is no connection to use.
+type RefusedError struct{ Reason string }
+
+func (e *RefusedError) Error() string        { return "host is refused: " + e.Reason }
+func (e *RefusedError) Is(target error) bool { return target == ErrNotConnected }
+
 // Directory lists the paired hosts and reaches the connected ones. It is safe
 // for concurrent use.
 type Directory interface {

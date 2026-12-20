@@ -233,6 +233,15 @@ func hasFeature(d *agentapi.DescribeResponse, f agentapi.Feature) bool {
 	return d != nil && slices.Contains(d.GetFeatures(), f)
 }
 
+// hostDownText says why a host that is not usable cannot be reached: a refusal
+// with its reason, or that it is disconnected.
+func hostDownText(host hosts.Host) string {
+	if host.Refused != "" {
+		return host.Name + " was refused: " + host.Refused
+	}
+	return host.Name + " is disconnected."
+}
+
 func buildHostView(host hosts.Host) hostView {
 	v := hostView{ID: host.ID, Name: host.Name, Href: hostsPath + "/" + host.ID, Connected: host.Connected}
 	d := host.Description

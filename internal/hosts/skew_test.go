@@ -57,7 +57,9 @@ func TestAnAgentTooOldIsRefusedAtConnect(t *testing.T) {
 	if h.RefusedNote != "Agent too old for this Brine" || h.PairedAt.IsZero() {
 		t.Fatalf("host %+v", h)
 	}
-	if _, err := m.Client(h.ID); !errors.Is(err, ErrNotConnected) {
+	_, err := m.Client(h.ID)
+	var refused *RefusedError
+	if !errors.Is(err, ErrNotConnected) || !errors.As(err, &refused) || refused.Reason != h.Refused {
 		t.Fatalf("client of a refused host: %v", err)
 	}
 	stop()
