@@ -11,6 +11,8 @@ import (
 	"time"
 
 	"google.golang.org/grpc"
+	"google.golang.org/grpc/codes"
+	"google.golang.org/grpc/status"
 
 	"github.com/umayr/brine/internal/agentapi"
 	"github.com/umayr/brine/internal/secretfiles"
@@ -692,5 +694,28 @@ func TestPlanStopsWaitingForTheStackAtItsDeadline(t *testing.T) {
 	unlock()
 	if _, err := s.Plan(context.Background(), in); err != nil {
 		t.Fatalf("plan after the lock was freed: %v", err)
+	}
+}
+
+// Running out of time with no answer is a timeout in its phase; a refusal that
+// arrives as the deadline passes is the host's answer and stays one.
+func TestBoundedTellsATimeoutFromAnAnswer(t *testing.T) {
+	expired := func(ctx context.Context) (int, error) {
+		<-ctx.Done()
+		return 0, status.FromContextError(ctx.Err()).Err()
+	}
+	var timeout *TimeoutError
+	if _, err := bounded(context.Background(), 10*time.Millisecond, PhaseAnswer, expired); !errors.As(err, &timeout) || timeout.Phase != PhaseAnswer || !errors.Is(err, context.DeadlineExceeded) && status.Code(timeout.Err) != codes.DeadlineExceeded {
+		t.Fatalf("no answer: %v", err)
+	}
+	refusedLate := func(ctx context.Context) (int, error) {
+		<-ctx.Done()
+		return 0, &Refused{Refusal: &agentapi.Refusal{Reason: "invalid_config"}}
+	}
+	if _, err := bounded(context.Background(), 10*time.Millisecond, PhaseAnswer, refusedLate); errors.As(err, &timeout) {
+		t.Fatalf("a refusal was taken for a timeout: %v", err)
+	}
+	if _, err := bounded(context.Background(), time.Second, PhaseUpload, func(context.Context) (int, error) { return 0, errors.New("boom") }); errors.As(err, &timeout) {
+		t.Fatalf("another error was taken for a timeout: %v", err)
 	}
 }

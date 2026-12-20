@@ -27,10 +27,17 @@ import (
 
 type fakeUp struct {
 	grpc.ClientStream
+	// hang, when set, is the call's context: the upload never finishes, as on a
+	// slow link, until it ends.
+	hang context.Context
 }
 
 func (fakeUp) Send(*agentapi.UploadProjectRequest) error { return nil }
-func (fakeUp) CloseAndRecv() (*agentapi.UploadProjectResponse, error) {
+func (u fakeUp) CloseAndRecv() (*agentapi.UploadProjectResponse, error) {
+	if u.hang != nil {
+		<-u.hang.Done()
+		return nil, status.FromContextError(u.hang.Err()).Err()
+	}
 	return &agentapi.UploadProjectResponse{SnapshotId: "snap", Digest: "0123456789abcdef"}, nil
 }
 
@@ -70,8 +77,9 @@ type deployHost struct {
 	// noResult ends Apply's stream without a result, as a host that is lost
 	// part way does: the record is not final.
 	noResult bool
-	// hang, when set, never answers Plan, as a host whose engine froze.
-	hang bool
+	// hang, when set, never answers Plan, as a host whose engine froze;
+	// hangUpload never finishes an upload.
+	hang, hangUpload bool
 	// onPlan and onApply, when set, run as the host is asked to plan and apply.
 	onPlan, onApply func()
 }
@@ -89,8 +97,11 @@ func (d *deployHost) Describe(context.Context, *agentapi.DescribeRequest, ...grp
 func (d *deployHost) ListContainers(context.Context, *agentapi.ListContainersRequest, ...grpc.CallOption) (*agentapi.ListContainersResponse, error) {
 	return &agentapi.ListContainersResponse{Containers: d.existing}, nil
 }
-func (d *deployHost) UploadProject(context.Context, ...grpc.CallOption) (grpc.ClientStreamingClient[agentapi.UploadProjectRequest, agentapi.UploadProjectResponse], error) {
+func (d *deployHost) UploadProject(ctx context.Context, _ ...grpc.CallOption) (grpc.ClientStreamingClient[agentapi.UploadProjectRequest, agentapi.UploadProjectResponse], error) {
 	d.uploads++
+	if d.hangUpload {
+		return fakeUp{hang: ctx}, nil
+	}
 	return fakeUp{}, nil
 }
 func (d *deployHost) Plan(ctx context.Context, in *agentapi.PlanRequest, _ ...grpc.CallOption) (*agentapi.PlanResponse, error) {
@@ -520,29 +531,39 @@ func TestHostStopAndDownNeedTheCSRFToken(t *testing.T) {
 	}
 }
 
-// A Plan the host never answers ends at its time limit with a notice that says
-// nothing was planned, and stores no review.
-func TestHostPlanThatGetsNoAnswerEndsInTime(t *testing.T) {
-	old := hostPlanTimeout
-	hostPlanTimeout = 100 * time.Millisecond
-	defer func() { hostPlanTimeout = old }()
-	r := newDeployRig(t)
-	if w := r.post("/web/stacks/web/host", url.Values{"host": {"h1"}}); w.Code != 200 {
-		t.Fatalf("set target: %d %s", w.Code, w.Body.String())
-	}
-	r.host.hang = true
-	start := time.Now()
-	w := r.post("/web/stacks/web/host/plan", nil)
-	body := w.Body.String()
-	if time.Since(start) > 5*time.Second {
-		t.Fatalf("the plan took %s", time.Since(start))
-	}
-	if !strings.Contains(body, "The host didn&#39;t answer in time") || !strings.Contains(body, "Nothing was planned; try again.") || strings.Contains(body, "data-request=") || strings.Contains(body, "Apply to") {
-		t.Fatalf("plan: %d %s", w.Code, body)
-	}
-	// The stack is not held: the next Plan is answered.
-	r.host.hang = false
-	if w := r.post("/web/stacks/web/host/plan", nil); !strings.Contains(w.Body.String(), "Apply to edge") {
-		t.Fatalf("next plan: %d %s", w.Code, w.Body.String())
+// A Plan that runs out of time says in which phase, stores no review, and
+// leaves the stack free for the next Plan. The bounds are package variables, so
+// these tests must not run in parallel.
+func TestHostPlanThatRunsOutOfTimeSaysWhere(t *testing.T) {
+	oldAnswer, oldUpload := hostdeploy.PlanAnswerTimeout, hostdeploy.PlanUploadTimeout
+	hostdeploy.PlanAnswerTimeout, hostdeploy.PlanUploadTimeout = 100*time.Millisecond, 300*time.Millisecond
+	defer func() { hostdeploy.PlanAnswerTimeout, hostdeploy.PlanUploadTimeout = oldAnswer, oldUpload }()
+	for _, tc := range []struct {
+		name, want string
+		set        func(*deployHost)
+	}{
+		{"host never answers", "The host didn&#39;t answer in time", func(d *deployHost) { d.hang = true }},
+		{"upload never finishes", "The upload to the host didn&#39;t finish in time", func(d *deployHost) { d.hangUpload = true }},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			r := newDeployRig(t)
+			if w := r.post("/web/stacks/web/host", url.Values{"host": {"h1"}}); w.Code != 200 {
+				t.Fatalf("set target: %d %s", w.Code, w.Body.String())
+			}
+			tc.set(r.host)
+			start := time.Now()
+			w := r.post("/web/stacks/web/host/plan", nil)
+			body := w.Body.String()
+			if time.Since(start) > 5*time.Second {
+				t.Fatalf("the plan took %s", time.Since(start))
+			}
+			if !strings.Contains(body, tc.want) || !strings.Contains(body, "Nothing was planned; try again.") || strings.Contains(body, "data-request=") || strings.Contains(body, "Apply to") {
+				t.Fatalf("plan: %d %s", w.Code, body)
+			}
+			r.host.hang, r.host.hangUpload = false, false
+			if w := r.post("/web/stacks/web/host/plan", nil); !strings.Contains(w.Body.String(), "Apply to edge") {
+				t.Fatalf("next plan: %d %s", w.Code, w.Body.String())
+			}
+		})
 	}
 }
