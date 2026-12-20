@@ -33,12 +33,22 @@ test('audit log lists entries newest first and filters by actor, action and obje
   const nav = page.getByRole('navigation', { name: 'Settings sections' });
   await expect(nav.getByRole('link', { name: 'Audit log' })).toHaveAttribute('aria-current', 'page');
   const rows = page.locator('#audit-body tr[data-row]');
-  await expect(rows).toHaveCount(8);
-  await expect(rows.first()).toContainText('image.pull');
+  await expect(rows).toHaveCount(9);
+  await expect(rows.first()).toContainText('container.stop');
   await expect(rows.first().locator('time[data-relative]')).toBeVisible();
   await expect(rows.last()).toContainText('stack.deploy');
+  // Host and stack have their own columns, a deploy's revision sits under its
+  // stack, and an option is a tag beside the action.
+  await expect(rows.first().locator('td[data-l="Host"]')).toHaveText('edge-1');
+  // A host name never breaks at its hyphen.
+  expect(await rows.first().locator('td[data-l="Host"] bdi').evaluate(el => el.getClientRects().length)).toBe(1);
+  await expect(rows.first().locator('td[data-l="Action"] .ui-badge')).toHaveText('emergency');
+  await expect(rows.last().locator('td[data-l="Stack"]')).toContainText('homepage');
+  await expect(rows.last().locator('td[data-l="Stack"] .ui-cell-sub')).toHaveText('9f2c4e7a1b3d');
   const filter = page.locator('input[data-filter]');
   await filter.fill('ci');
+  await expect(page.locator('#audit-body tr[data-row]:not([hidden])')).toHaveCount(3);
+  await filter.fill('edge-1');
   await expect(page.locator('#audit-body tr[data-row]:not([hidden])')).toHaveCount(2);
   await filter.fill('homepage');
   await expect(page.locator('#audit-body tr[data-row]:not([hidden])')).toHaveCount(2);

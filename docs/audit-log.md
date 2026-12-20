@@ -41,8 +41,8 @@ Reading, exporting and backing up read a snapshot of the append-only file and ne
 
 ## Reading it
 
-Settings, Audit log (owner browser session or owner API token; members and scoped keys are refused). Newest first, 100 rows per page, filter by actor, action, object, host, stack or revision (Enter searches the whole log), exact times on hover. `GET /settings/audit/export` downloads the JSON lines. It accepts the owner API token, for log shipping, because the log holds no secret values; the routes that do hold secrets (credentials, backups, source history) need a browser session. See [security](security.md).
+Settings, Audit log (owner browser session or owner API token; members and scoped keys are refused). Newest first, 100 rows per page, with host and stack in their own columns, a deploy's revision under its stack (shortened, the whole one on hover) and options as tags beside the action. Filter by actor, action, object, host, stack or revision (Enter searches the whole log); exact times on hover. `GET /settings/audit/export` downloads the JSON lines. It accepts the owner API token, for log shipping, because the log holds no secret values; the routes that do hold secrets (credentials, backups, source history) need a browser session. See [security](security.md).
 
 ## Rolling back
 
-A release before the one that added `host`, `stack`, `revision` and `options` reads an entry with those fields as damage and shows the log as **unavailable** (operations continue; nothing is recorded until it is fixed). Before rolling back to such a release, export the log and move `audit.jsonl` aside; the older release starts a new one.
+A release before the one that added `host`, `stack`, `revision` and `options` reads an entry with those fields as damage. It still serves every request and still includes the file in backups, but it shows the log as **unavailable**, raises it in the attention queue, and drops every new entry, because it never extends a log it cannot read back. Before rolling back to such a release, export the log and move `audit.jsonl` aside; the older release starts a new one.

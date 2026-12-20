@@ -160,3 +160,27 @@ func TestAuditPageIsInThePalette(t *testing.T) {
 	}
 	t.Error("Audit log missing from the command palette")
 }
+
+// The page shows each entry's host and stack, a deploy's revision under its
+// stack (short, with the whole one on hover), and options as tags by the action.
+func TestAuditPageShowsHostStackRevisionAndOptions(t *testing.T) {
+	store := audit.Open(t.TempDir(), 1<<20)
+	revision := "sha256:" + strings.Repeat("ab", 32)
+	store.Record(audit.Entry{Time: time.Now(), Actor: "admin", Via: "bearer", Action: "container.stop", Object: "h1/abc", Host: "h1", Options: []string{"emergency"}, Result: audit.ResultAccepted, Status: 200})
+	store.Record(audit.Entry{Time: time.Now(), Actor: "admin", Via: "cookie", Action: "stack.deploy", Object: "web", Host: "local", Stack: "web", Revision: revision, Result: audit.ResultAccepted, Status: 200})
+	body := auditGet(auditPageRouter(t, store, false), "/settings/audit", true).Body.String()
+	for _, want := range []string{
+		`<th scope="col">Host</th><th scope="col">Stack</th>`,
+		`container.stop <span class="ui-badge ui-badge-warn ui-badge-plain">emergency</span>`,
+		`<td data-l="Host"><bdi class="audit-host">h1</bdi></td>`, `<td data-l="Host"><bdi class="audit-host">local</bdi></td>`,
+		`<bdi>web</bdi><div class="ui-cell-sub ui-mono" title="` + revision + `">abababababab</div>`,
+	} {
+		if !strings.Contains(body, want) {
+			t.Errorf("page missing %q", want)
+		}
+	}
+	// The filter finds an entry by its host or stack.
+	if got := auditGet(auditPageRouter(t, store, false), "/settings/audit?q=h1", true).Body.String(); !strings.Contains(got, "container.stop") || strings.Contains(got, "stack.deploy") {
+		t.Error("the filter does not search the host")
+	}
+}
