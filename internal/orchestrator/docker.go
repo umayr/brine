@@ -1021,6 +1021,27 @@ func (d *DockerEngine) RemoveNetwork(ctx context.Context, name string) error {
 }
 
 func (d *DockerEngine) RemoveImage(ctx context.Context, image string, force bool) error {
+	if force {
+		// Docker's force removes an image that stopped containers use, and
+		// by ID it untags every name the image has. Neither is the caller's
+		// to take, so a forced removal is refused while any container uses
+		// the image and callers name the tag they own, which Docker untags
+		// alone.
+		inspect, _, err := d.cli.ImageInspectWithRaw(ctx, image)
+		if err != nil {
+			if client.IsErrNotFound(err) {
+				return nil
+			}
+			return fmt.Errorf("removing image %s: %w", image, err)
+		}
+		users, err := d.cli.ContainerList(ctx, container.ListOptions{All: true, Filters: filters.NewArgs(filters.Arg("ancestor", inspect.ID))})
+		if err != nil {
+			return fmt.Errorf("removing image %s: %w", image, err)
+		}
+		if len(users) > 0 {
+			return fmt.Errorf("removing image %s: %w: container %s still uses it", image, ErrImageKept, users[0].ID)
+		}
+	}
 	_, err := d.cli.ImageRemove(ctx, image, imagetypes.RemoveOptions{Force: force})
 	if err != nil {
 		if client.IsErrNotFound(err) {

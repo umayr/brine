@@ -213,7 +213,7 @@ func runTeardown(ctx context.Context, opts commandOptions, args []string) error 
 	tfs := flag.NewFlagSet("teardown", flag.ContinueOnError)
 	addConfigFlags(tfs, &opts)
 	addActionFlags(tfs, &opts)
-	force := tfs.Bool("force", false, "force-remove images even if other containers reference them")
+	force := tfs.Bool("force", false, "remove the recipe's image tags even if other tags name the image; a container that uses an image keeps it")
 	if err := tfs.Parse(args); err != nil {
 		return usageError{err.Error()}
 	}
@@ -386,7 +386,13 @@ func runTeardown(ctx context.Context, opts commandOptions, args []string) error 
 			errs = append(errs, &orchestrator.ResourceError{Operation: "image changed since removal intent; retained", Resource: svc.Image, ID: id, Err: orchestrator.ErrOwnershipConflict})
 			continue
 		}
-		if err := engine.RemoveImage(ctx, id, *force); err != nil {
+		ref := id
+		if *force {
+			// Forced, only the tag of this recipe goes, never the other
+			// names an image has.
+			ref = svc.Image
+		}
+		if err := engine.RemoveImage(ctx, ref, *force); err != nil {
 			errs = append(errs, &orchestrator.ResourceError{Operation: "remove image (resource may be retained)", Resource: svc.Image, ID: id, Err: err})
 		}
 	}
