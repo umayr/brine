@@ -356,14 +356,21 @@ func (f *applyFixture) recipeOf(image string) {
 	f.recipe(map[string]string{"web": `image = "` + image + `"; pullPolicy = "never"; command = List("sh", "-c", "trap 'exit 0' TERM; while true; do sleep 1; done"); environment { ["K"] = read("env:VALUE") }`})
 }
 
-// A tag that moved since the review is a changed review: nothing is removed.
+// A tag that moved since the review is a changed review, forced or not: nothing
+// is removed, and the image the tag now names is not untagged.
 func TestHostApplyTeardownMovedTag(t *testing.T) {
+	t.Run("plain", func(t *testing.T) { movedTag(t, false) })
+	t.Run("forced", func(t *testing.T) { movedTag(t, true) })
+}
+
+func movedTag(t *testing.T, force bool) {
 	f := newApplyFixture(t)
 	image := f.madeImage(t, "moved")
 	other := f.madeImage(t, "other")
 	f.recipeOf(image)
 	web := serviceResult(f.up(t), "web").ContainerID
 	tear := f.removal(host.Teardown, true)
+	tear.ForceImageRemoval = force
 	p := f.plan(tear)
 	runEngine(t, f.env, "tag", other, image)
 	res, err := f.apply(tear, p)
@@ -372,6 +379,9 @@ func TestHostApplyTeardownMovedTag(t *testing.T) {
 	}
 	if state := containerState(t, f.env, web); state != "running" {
 		t.Fatal("the container was touched:", state)
+	}
+	if exec.Command(engineBinaryName(f.env), "image", "inspect", image).Run() != nil {
+		t.Fatal("the tag no longer names an image")
 	}
 }
 
