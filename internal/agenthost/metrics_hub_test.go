@@ -2,6 +2,7 @@ package agenthost
 
 import (
 	"context"
+	"sync"
 	"testing"
 	"time"
 )
@@ -56,4 +57,47 @@ func offsets(times []time.Time, start time.Time) []time.Duration {
 		out = append(out, t.Sub(start).Round(time.Millisecond))
 	}
 	return out
+}
+
+// A reading the hub sends a little early is never one the stream then drops:
+// that would put it off a whole interval.
+func TestDueSoonStaysInsideTheDropFilter(t *testing.T) {
+	for _, interval := range []time.Duration{minMetricsInterval, defaultMetricsInterval, time.Minute, maxMetricsInterval} {
+		// The earliest the hub sends after a reading that came on time, with
+		// some scheduling delay on the one before.
+		earliest := interval - interval/dueSoon - 50*time.Millisecond
+		if tooSoon(earliest, interval) {
+			t.Errorf("at %v a reading %v after the last is sent and then dropped", interval, earliest)
+		}
+	}
+}
+
+// A reading that takes longer than the interval does not make the hub read
+// again at once: it waits for the next reading due after it ended.
+func TestASlowReadIsNotFollowedAtOnce(t *testing.T) {
+	var hub metricsHub
+	var reads []time.Time
+	var mu sync.Mutex
+	read := func(context.Context) hostSample {
+		at := time.Now()
+		time.Sleep(130 * time.Millisecond) // longer than the interval
+		mu.Lock()
+		reads = append(reads, at)
+		mu.Unlock()
+		return hostSample{at: at}
+	}
+	samples, leave := hub.join(100*time.Millisecond, read)
+	for range 3 {
+		<-samples
+	}
+	leave()
+	mu.Lock()
+	defer mu.Unlock()
+	for i := 1; i < len(reads); i++ {
+		// Each read ends 130 ms after it starts; the next is due on the
+		// stream's 100 ms grid after that, so there is always some idle time.
+		if gap := reads[i].Sub(reads[i-1]); gap < 140*time.Millisecond {
+			t.Fatalf("read %d began %v after the one before, which took 130 ms", i, gap)
+		}
+	}
 }

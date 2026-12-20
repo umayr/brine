@@ -181,9 +181,9 @@ func TestJitterIsNotAGapButAStopIs(t *testing.T) {
 	host := "aa00aa00aa00aa00"
 	from := time.Date(2026, 12, 1, 10, 0, 0, 0, time.UTC)
 	at := from.Add(58 * time.Second)
-	// Gaps the hub made before the fix and the jitter of a busy host: 94 s,
+	// The jitter of a busy host and of when Brine receives each sample: 85 s,
 	// 61 s, 47 s, 66 s, 73 s and 55 s apart, then steady.
-	steps := []time.Duration{94, 61, 47, 66, 73, 55, 60, 59, 61}
+	steps := []time.Duration{85, 61, 47, 66, 73, 55, 60, 59, 61}
 	var times []time.Time
 	for _, d := range steps {
 		times = append(times, at)
@@ -223,6 +223,27 @@ func TestJitterIsNotAGapButAStopIs(t *testing.T) {
 	for i := range want {
 		if !gaps[i].Equal(want[i]) {
 			t.Fatalf("gaps %v, want %v", gaps, want)
+		}
+	}
+}
+
+// One sample missing between two that came a little early and late is still
+// missing: 30 s, 92 s, (150 s not recorded), 207 s and 270 s leave 115 s
+// between the samples around minute 2, which reads as not recorded.
+func TestOneMissingSampleIsAGap(t *testing.T) {
+	s, _ := openTest(t, 0)
+	host := "aa00aa00aa00aa00"
+	from := time.Date(2026, 12, 1, 10, 0, 0, 0, time.UTC)
+	for _, sec := range []int{30, 92, 207, 270} {
+		s.Record(host, sample(from.Add(time.Duration(sec)*time.Second), 0.5))
+	}
+	points, err := s.Read(context.Background(), host, from, from.Add(5*time.Minute), time.Minute)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for i, p := range points {
+		if recorded := p.CPU != nil; recorded == (i == 2) {
+			t.Errorf("minute %d recorded=%v", i, recorded)
 		}
 	}
 }

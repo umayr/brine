@@ -59,8 +59,16 @@ type metricsSub struct {
 }
 
 // dueSoon is how early a reading may come for a stream, as a share of its
-// interval, so that it is not put off a whole interval for a few milliseconds.
+// interval (1/20), so that it is not put off a whole interval for a few
+// milliseconds. It must stay well inside StreamHostMetrics's drop filter
+// (tooSoon, below 9/10 of the interval): a reading the hub sends early that
+// the stream then drops waits a whole interval more, which is the gap this
+// schedule exists to prevent. TestDueSoonStaysInsideTheDropFilter checks it.
 const dueSoon = 20
+
+// tooSoon reports whether a reading gap after the last one sent is too short
+// for a stream with interval: another stream may sample more often.
+func tooSoon(gap, interval time.Duration) bool { return gap < interval*9/10 }
 
 func (h *metricsHub) join(interval time.Duration, read func(context.Context) hostSample) (<-chan hostSample, func()) {
 	h.mu.Lock()
@@ -115,10 +123,11 @@ func (h *metricsHub) run(ctx context.Context, wake <-chan struct{}, read func(co
 				}
 				samples <- sample
 				// The next one is due a whole interval after this one was, so
-				// the stream keeps its phase; a reading that took longer than
-				// an interval skips what it missed.
+				// the stream keeps its phase. A reading that took longer than
+				// an interval skips what it missed, counted from when the
+				// reading ended, so the hub never reads back to back.
 				sub.due = sub.due.Add(sub.interval)
-				for !sub.due.After(sample.at) {
+				for ended := time.Now(); !sub.due.After(ended); {
 					sub.due = sub.due.Add(sub.interval)
 				}
 			}
@@ -161,7 +170,7 @@ func (s *Service) StreamHostMetrics(request *agentapi.StreamHostMetricsRequest, 
 			return stream.Context().Err()
 		case sample := <-samples:
 			// Another stream may sample more often than this one asked.
-			if !last.at.IsZero() && sample.at.Sub(last.at) < interval*9/10 {
+			if !last.at.IsZero() && tooSoon(sample.at.Sub(last.at), interval) {
 				continue
 			}
 			out := &agentapi.StreamHostMetricsResponse{

@@ -171,8 +171,10 @@ func FileSize(path string) int64 {
 // samples in it. A step with no sample reads as not recorded, unless no sample
 // is missing there: samples come about one Interval apart, never exactly, so a
 // one-minute step can fall between two of them. Such a step reads as the step
-// beside it. Where the samples around a step are two Intervals or more apart,
-// at least one was not recorded, and every empty step between them says so.
+// beside it. Where the samples around a step are one and a half Intervals or
+// more apart, at least one was not recorded, and every empty step between them
+// says so. Samples are stamped when Brine receives them, a little early or
+// late, so two Intervals would hide a single missing one.
 func (s *Store) Read(ctx context.Context, host string, from, to time.Time, step time.Duration) ([]Point, error) {
 	if step < time.Second || !to.After(from) || to.Sub(from)/step > 10000 {
 		return nil, errors.New("invalid range")
@@ -225,7 +227,7 @@ func (s *Store) Read(ctx context.Context, host string, from, to time.Time, step 
 // the steps at its edges, and a step after the newest sample is bridged while
 // the next one is not yet due.
 func (s *Store) bridge(ctx context.Context, host string, start, end int64, points []Point, first, last []int64, has []bool) error {
-	near := int64(2 * Interval / time.Second)
+	near := int64(3 * Interval / 2 / time.Second)
 	var before, after sql.NullInt64
 	if err := s.db.QueryRowContext(ctx, `SELECT max(at) FROM samples WHERE host = ? AND at < ? AND at >= ?`, host, start, start-near).Scan(&before); err != nil {
 		return errors.New("the metrics history cannot be read")
