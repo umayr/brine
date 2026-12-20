@@ -306,7 +306,7 @@ func run() error {
 	// then respect. It is closed before the engine it reads. If it cannot start,
 	// Brine still does, and nothing on this machine can be run: there is no
 	// other way to deploy.
-	own, err := startLocalAgent(cfg.DataDir, cfg.SecretsDir, cfg.Engine, effectiveHost, localBindRoot(st), docker, log.Printf)
+	own, err := startLocalAgent(cfg.DataDir, cfg.SecretsDir, cfg.Engine, effectiveHost, docker, log.Printf)
 	if err != nil {
 		log.Printf("Brine's own agent did not start, so stacks on this machine cannot deploy: %v", err)
 	} else {
@@ -336,7 +336,7 @@ func run() error {
 				return secretState.SecretEnabled(secretbindings.DeploymentID(stack))
 			}
 		}
-		in, closeInventory := openLocalInventory(cfg.DataDir, st, docker.ListContainers, secretRecord, filepath.Join(cfg.DataDir, "local-agent", "pkl-cache"))
+		in, closeInventory := openLocalInventory(cfg.DataDir, st, docker.ListContainers, docker.BindSources, secretRecord, filepath.Join(cfg.DataDir, "local-agent", "pkl-cache"))
 		defer startLocalInventory(ctx, in, closeInventory, srv.NoteLocalInventory, log.Printf, time.Now)()
 	}
 	if cfg.AgentsEnabled {

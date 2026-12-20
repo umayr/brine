@@ -131,7 +131,7 @@ older `dill` ignores the marker and does not wait.
   message names the paths, relative to the stack's folder; move or delete them.
   A stack that an older agent deployed has its binds in an old upload's folder:
   its first deploy is refused naming both paths if data is there; move the data
-  into the stack's folder first. Needs Dill v0.28.0 or later. Brine uploads every
+  into the stack's folder first. Needs Dill v0.28.0 or later (v0.28.1 for the checks on a bind that moves, which Brine bundles). Brine uploads every
   file as mode 0644, so a shipped file is 0644 (never writable by group or
   others) and a bound script loses its executable bit, as it did before: run it
   through its interpreter, or keep it outside the project.
@@ -300,10 +300,38 @@ Dill's `host` package:
   the same user owns the folder; otherwise it refuses and says why. The marker
   stays after Brine is removed, until someone removes it with
   `docker volume rm` (the volume is labelled `dill.state-marker`).
-- A relative bind source such as `./data` resolves in the stack's own files,
-  the workspace folder or the Git folder, as it does for the `dill` program, not
-  in the uploaded copy. Moving a stack between the two keeps its bind folders and
-  its containers.
+- A relative bind source such as `./data` resolves in
+  `<data-dir>/local-agent/stacks/<stack>`, as it does on a paired host, not in
+  the stack's own files or the uploaded copy. Each Up puts the project's bound
+  files there before it changes a container, so an edited config is shipped,
+  its plan lists the update and its service restarts. A source that is not in
+  the project is a folder for data, made empty, and what a container writes
+  there stays out of the workspace and the Git checkout. Shipped files are mode
+  0644, so a bound script loses its executable bit, as on a paired host. The
+  folder must be at the same path for the engine as for Brine, as the data
+  directory must be. Brine's own backup leaves `local-agent/stacks` out: what a
+  container keeps there is the container's, and is neither captured nor
+  restored. Deleting a stack never removes its folder there; the delete
+  confirmation names it, and a stack created again under the same name finds
+  the data.
+- **Upgrading a stack that keeps data in its own folder.** A stack deployed
+  before this change has bind mounts into its workspace or Git folder. Its
+  first plan is refused with "the bind mount of service … would move from … to
+  …", naming both paths and, when the new folder is filled from the project, the
+  first entry in the old one that the project does not hold the same way, and
+  nothing is changed. The startup inventory names each such container and gives
+  the command: `mkdir -p` of the new place, then `mv` for data, or `cp -a` for a
+  Git folder, which also holds tracked files. If the destination exists and is
+  empty, remove it first. The commands assume the stack's containers are
+  stopped first; a running container may write between the copy and the deploy. A workspace file the stack
+  keeps, and a file Git tracks, are the project's own and need no move. If Dill
+  refuses because a project file the container rewrote (`acme.json`) differs from
+  the project's copy, copy the container's version into the editor or the
+  repository, or delete it, and plan again. A stack
+  with no data in its folder is unaffected. **Backups:** a workspace stack's data
+  folder was in Brine's own backups when it lived in the stack's folder; once it
+  is moved to `local-agent/stacks` it is not, so back it up as you back up any
+  container's data.
 - Deploying works only through a local Unix engine socket. With another engine
   address, the agent only reads, and Brine logs why.
 - On SIGTERM Brine waits up to 150 seconds for its agent's running deploys,
@@ -349,10 +377,7 @@ unresolved. Git auto-deploy, when it is on, follows the stack to its new target.
   yet pushed) and asks the host's Dill for a plan. Anything else in the Git
   folder, such as data a container keeps there through a relative bind mount, is
   never read or sent, so a folder only the container can read does not break a
-  plan, and a Git folder with no tracked files is refused. When a Git stack
-  plans or deploys through Brine's own agent, its Git folder loses group and
-  other write, since Dill refuses a bind root others can write; the folders in
-  it keep their modes. The review names the host
+  plan, and a Git folder with no tracked files is refused. The review names the host
   and engine, lists what will change, and nothing has changed yet. Brine reads
   the Git folder through a root that cannot leave it and refuses a folder that
   goes through a link. A link inside the project is sent as a link, and the

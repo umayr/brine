@@ -434,3 +434,144 @@ func TestStartupInventoryClosesItsSourcesWhenDone(t *testing.T) {
 		t.Fatal("sources still open after the look")
 	}
 }
+
+// A container that keeps data in its stack's own folder is named, with the move
+// that puts it where Brine's own agent now binds it; a bound project file, an
+// empty folder and a mount outside the folder are not.
+func TestInventoryNamesDataKeptInTheStacksOwnFolder(t *testing.T) {
+	data := t.TempDir()
+	root := filepath.Join(data, "stacks", "app")
+	for _, dir := range []string{"pgdata", "empty"} {
+		if err := os.MkdirAll(filepath.Join(root, dir), 0o700); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := os.WriteFile(filepath.Join(root, "pgdata", "PG_VERSION"), []byte("16"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(root, "acme.json"), []byte("{}"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(root, "lib.pkl"), []byte("x"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	stack := &store.Stack{Name: "app", PklPath: filepath.Join(root, "compose.pkl")}
+	in := inventoryOf(stack)
+	in.dataDir = data
+	in.containers = func(context.Context) ([]engine.ContainerInfo, error) {
+		return []engine.ContainerInfo{{ID: "1", Name: "/app_db", Stack: "app", Labels: map[string]string{"dill.managed": "true", "dill.stack": "app", "dill.service": "db"}}}, nil
+	}
+	in.bindSources = func(context.Context, string) ([]string, error) {
+		return []string{filepath.Join(root, "pgdata"), filepath.Join(root, "empty"), filepath.Join(root, "acme.json"), filepath.Join(root, "lib.pkl"), "/etc/localtime"}, nil
+	}
+	var out bytes.Buffer
+	if status := in.report(context.Background(), &out); status != inventoryFindings {
+		t.Fatalf("status %d: %s", status, out.String())
+	}
+	got := out.String()
+	home := filepath.Join(data, "local-agent", "stacks", "app")
+	for _, want := range []string{
+		"app: differs: container app_db keeps pgdata in the stack's own folder",
+		"mkdir -p '" + home + "' && mv '" + filepath.Join(root, "pgdata") + "' '" + filepath.Join(home, "pgdata") + "'",
+		"keeps acme.json in the stack's own folder",
+	} {
+		if !strings.Contains(got, want) {
+			t.Errorf("missing %q in\n%s", want, got)
+		}
+	}
+	for _, not := range []string{"keeps empty", "keeps lib.pkl", "localtime"} {
+		if strings.Contains(got, not) {
+			t.Errorf("unexpected %q in\n%s", not, got)
+		}
+	}
+}
+
+// What the workspace keeps as source is not named: the container wrote the
+// project's own copy, which is shipped as it is. A Git stack's folder is copied,
+// not moved, and a file Git tracks is not named. A path that cannot be looked at
+// leaves the inventory incomplete.
+func TestInventoryDataInAStacksFolderIsCopiedWhenTheProjectHoldsIt(t *testing.T) {
+	data := t.TempDir()
+	run := func(dir string, args ...string) {
+		t.Helper()
+		if out, err := exec.Command("git", append([]string{"-C", dir}, args...)...).CombinedOutput(); err != nil {
+			t.Fatalf("git %v: %v\n%s", args, err, out)
+		}
+	}
+	repo := filepath.Join(data, "stacks", "repo")
+	if err := os.MkdirAll(filepath.Join(repo, "seed"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	run(repo, "init", "-q")
+	for p, c := range map[string]string{"tracked.conf": "t", "seed/.gitkeep": "", "untracked.json": "u"} {
+		if err := os.WriteFile(filepath.Join(repo, p), []byte(c), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	run(repo, "add", "tracked.conf", "seed/.gitkeep")
+	if err := os.WriteFile(filepath.Join(repo, "seed", "rows"), []byte("r"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	work := filepath.Join(data, "stacks", "ws")
+	if err := os.MkdirAll(work, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(work, "nginx.conf"), []byte("n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	in := inventoryOf(
+		&store.Stack{Name: "repo", PklPath: filepath.Join(repo, "compose.pkl"), Git: &store.GitSource{URL: "https://example.invalid/r.git"}},
+		&store.Stack{Name: "ws", PklPath: filepath.Join(work, "compose.pkl"), SourceFiles: []string{"nginx.conf"}},
+	)
+	in.dataDir = data
+	in.containers = func(context.Context) ([]engine.ContainerInfo, error) {
+		label := func(stack string) map[string]string {
+			return map[string]string{"dill.managed": "true", "dill.stack": stack, "dill.service": "web"}
+		}
+		return []engine.ContainerInfo{{ID: "r", Name: "/repo_web", Stack: "repo", Labels: label("repo")}, {ID: "w", Name: "/ws_web", Stack: "ws", Labels: label("ws")}}, nil
+	}
+	in.bindSources = func(_ context.Context, id string) ([]string, error) {
+		if id == "r" {
+			return []string{filepath.Join(repo, "tracked.conf"), filepath.Join(repo, "untracked.json"), filepath.Join(repo, "seed")}, nil
+		}
+		return []string{filepath.Join(work, "nginx.conf")}, nil
+	}
+	var out bytes.Buffer
+	if status := in.report(context.Background(), &out); status != inventoryFindings {
+		t.Fatalf("status %d: %s", status, out.String())
+	}
+	got := out.String()
+	home := filepath.Join(data, "local-agent", "stacks", "repo")
+	for _, want := range []string{
+		"&& cp -a '" + filepath.Join(repo, "seed") + "' '" + filepath.Join(home, "seed") + "'",
+		"git -C '" + repo + "' clean -ndx -- 'seed'",
+		"&& mv '" + filepath.Join(repo, "untracked.json") + "' '" + filepath.Join(home, "untracked.json") + "'",
+	} {
+		if !strings.Contains(got, want) {
+			t.Errorf("missing %q in\n%s", want, got)
+		}
+	}
+	for _, not := range []string{"keeps tracked.conf", "keeps nginx.conf", "ws:"} {
+		if strings.Contains(got, not) {
+			t.Errorf("unexpected %q in\n%s", not, got)
+		}
+	}
+
+	// A path that cannot be looked at is an unchecked part, not a clean result.
+	if os.Getuid() == 0 {
+		return
+	}
+	locked := filepath.Join(work, "locked")
+	if err := os.MkdirAll(filepath.Join(locked, "d"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Chmod(locked, 0); err != nil {
+		t.Fatal(err)
+	}
+	defer os.Chmod(locked, 0o700)
+	in.bindSources = func(context.Context, string) ([]string, error) { return []string{filepath.Join(locked, "d")}, nil }
+	out.Reset()
+	if status := in.report(context.Background(), &out); status != inventoryIncomplete || !strings.Contains(out.String(), "could not check: whether locked/d of") {
+		t.Fatalf("status %d: %s", status, out.String())
+	}
+}

@@ -275,3 +275,28 @@ func TestInventoryNamesBrinesOwnAgent(t *testing.T) {
 		t.Fatalf("with a key: %q", got)
 	}
 }
+
+// What a container keeps in its bind mounts under Brine's own agent is the
+// container's: it is neither captured, so a database file there does not refuse
+// the backup, nor restored, while the agent's state beside it still is.
+func TestBackupLeavesContainerDataOut(t *testing.T) {
+	src, root := fixture(t)
+	data := filepath.Join(root, "data")
+	stacks := filepath.Join(data, "local-agent", "stacks", "app", "pgdata")
+	must(t, os.MkdirAll(stacks, 0o700))
+	must(t, os.WriteFile(filepath.Join(stacks, "base.db"), []byte("rows"), 0o600))
+	must(t, os.MkdirAll(filepath.Join(data, "local-agent", "state"), 0o700))
+	must(t, os.WriteFile(filepath.Join(data, "local-agent", "state", "journal"), []byte("j"), 0o600))
+	destination := filepath.Join(root, "backups")
+	name, err := Take(context.Background(), destination, src)
+	must(t, err)
+	target := filepath.Join(root, "restored")
+	_, err = Restore(filepath.Join(destination, name), target)
+	must(t, err)
+	if _, err := os.Stat(filepath.Join(target, "data", "local-agent", "state", "journal")); err != nil {
+		t.Fatalf("the agent's state was left out: %v", err)
+	}
+	if _, err := os.Lstat(filepath.Join(target, "data", "local-agent", "stacks")); !os.IsNotExist(err) {
+		t.Fatalf("container data was captured: %v", err)
+	}
+}

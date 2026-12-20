@@ -43,8 +43,9 @@ type ownAgentRig struct {
 	address    string
 	kind       string
 	schema     string
-	// workspace stands for the stack's files: its relative bind mounts resolve here.
-	workspace string
+	// data is Brine's data directory: a stack's relative bind mounts resolve in
+	// local-agent/stacks/<stack> below it.
+	data string
 }
 
 // startOwnAgent needs BRINE_DEPLOY_TEST_HOST set to a throwaway engine's local
@@ -89,11 +90,7 @@ func startOwnAgent(t *testing.T) *ownAgentRig {
 	// folder, and refuses later changes on that engine while markers name several
 	// folders. Registered before the agent's Close, this runs after it.
 	t.Cleanup(func() { removeStateMarkers(t, address, filepath.Join(data, "local-agent", "state")) })
-	workspace := filepath.Join(data, "workspace")
-	if err := os.Mkdir(workspace, 0o700); err != nil {
-		t.Fatal(err)
-	}
-	own, err := startLocalAgent(data, filepath.Join(data, "secrets"), kind, address, func(string) (string, error) { return workspace, nil }, containers, t.Logf)
+	own, err := startLocalAgent(data, filepath.Join(data, "secrets"), kind, address, containers, t.Logf)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -102,7 +99,7 @@ func startOwnAgent(t *testing.T) *ownAgentRig {
 	if d.GetEngine().GetId() == "" || !strings.HasPrefix(d.GetEngine().GetId(), kind+":") {
 		t.Fatalf("engine %v", d.GetEngine())
 	}
-	return &ownAgentRig{own: own, containers: containers, described: d, address: address, kind: kind, schema: string(schema), workspace: workspace}
+	return &ownAgentRig{own: own, containers: containers, described: d, address: address, kind: kind, schema: string(schema), data: data}
 }
 
 // ownService deploys through Brine's own agent the way the server does. Its
@@ -154,21 +151,15 @@ func TestBrinesOwnAgentPlansOnARealEngine(t *testing.T) {
 
 // TestBrinesOwnAgentKeepsRelativeBinds deploys a stack with a relative bind
 // mount through Brine's own agent, then deploys it again from a new upload. The
-// bind resolves in the stack's files, as for the dill program, not in the
+// bind resolves in the stack's folder in the data directory, not in the
 // upload: the source stays the same and the container is left as it is. The
 // test removes what it made. See startOwnAgent for the engine it needs.
 func TestBrinesOwnAgentKeepsRelativeBinds(t *testing.T) {
 	rig := startOwnAgent(t)
 	stack := fmt.Sprintf("b5a-bind-%d", time.Now().UnixNano()%1_000_000)
 	t.Cleanup(func() { removeEngineStack(t, rig.address, stack) })
-	data := filepath.Join(rig.workspace, "data")
-	if err := os.Mkdir(data, 0o700); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(filepath.Join(data, "kept"), []byte("data"), 0o600); err != nil {
-		t.Fatal(err)
-	}
-	main := fmt.Sprintf("amends \"dill.pkl\"\nconfig {\n  engine = %q\n  services {\n    [\"web\"] {\n      image = \"docker.io/library/alpine:3.22\"\n      command = List(\"sleep\", \"3600\")\n      mounts { new BindMount { source = \"./data\"; target = \"/data\" } }\n    }\n  }\n}\n", rig.kind)
+	root := filepath.Join(rig.data, "local-agent", "stacks", stack)
+	main := fmt.Sprintf("amends \"dill.pkl\"\nconfig {\n  engine = %q\n  services {\n    [\"web\"] {\n      image = \"docker.io/library/alpine:3.22\"\n      command = List(\"sleep\", \"3600\")\n      mounts { new BindMount { source = \"./data\"; target = \"/data\" }; new BindMount { source = \"./app.conf\"; target = \"/app.conf\" } }\n    }\n  }\n}\n", rig.kind)
 	svc := ownService(t, rig.own)
 	deploy := func(files map[string]string) *agentapi.DeployPlan {
 		t.Helper()
@@ -205,21 +196,39 @@ func TestBrinesOwnAgentKeepsRelativeBinds(t *testing.T) {
 		}
 	}
 
-	deploy(map[string]string{"dill.pkl": rig.schema, "main.pkl": main})
+	deploy(map[string]string{"dill.pkl": rig.schema, "main.pkl": main, "app.conf": "one\n"})
 	id, sources := engineStackContainer(t, rig.address, stack)
-	if want, _ := filepath.EvalSymlinks(data); len(sources) != 1 || sources[0] != want {
-		t.Fatalf("bind sources %v, want %s", sources, want)
+	wantData, _ := filepath.EvalSymlinks(filepath.Join(root, "data"))
+	wantConf, _ := filepath.EvalSymlinks(filepath.Join(root, "app.conf"))
+	slices.Sort(sources)
+	if want := []string{wantConf, wantData}; !slices.Equal(sources, want) {
+		t.Fatalf("bind sources %v, want %v", sources, want)
 	}
-	// A new upload of the same project: the same bind source, nothing to change.
-	plan := deploy(map[string]string{"dill.pkl": rig.schema, "main.pkl": main, "notes.txt": "a new upload"})
+	if got, err := os.ReadFile(filepath.Join(root, "app.conf")); err != nil || string(got) != "one\n" {
+		t.Fatalf("the bound file was not shipped: %q %v", got, err)
+	}
+	// A new upload of the same project: the same bind sources, nothing to change.
+	plan := deploy(map[string]string{"dill.pkl": rig.schema, "main.pkl": main, "app.conf": "one\n", "notes.txt": "a new upload"})
 	for _, change := range plan.GetChanges() {
 		if change.GetResource().GetKind() == "container" && change.GetVerb() != "none" {
 			t.Errorf("the redeploy changes the container: %v", change)
 		}
 	}
 	again, sourcesAgain := engineStackContainer(t, rig.address, stack)
+	slices.Sort(sourcesAgain)
 	if again != id || !slices.Equal(sourcesAgain, sources) {
 		t.Errorf("after the redeploy: container %s with %v, before %s with %v", again, sourcesAgain, id, sources)
+	}
+	// An edited bound file is shipped again, and the plan says so.
+	plan = deploy(map[string]string{"dill.pkl": rig.schema, "main.pkl": main, "app.conf": "two\n"})
+	updated := false
+	for _, change := range plan.GetChanges() {
+		if change.GetResource().GetKind() == "file" && change.GetVerb() == "update" {
+			updated = true
+		}
+	}
+	if got, err := os.ReadFile(filepath.Join(root, "app.conf")); err != nil || string(got) != "two\n" || !updated {
+		t.Errorf("the edited file: %q %v, plan updates it: %v (%v)", got, err, updated, plan.GetChanges())
 	}
 }
 

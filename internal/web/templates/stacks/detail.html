@@ -84,7 +84,7 @@
         hx-post="/web/stacks/{{$name}}/host/plan" hx-vals='{"action":"teardown"}' hx-target="#plan-result" hx-swap="innerHTML" hx-sync="this:drop" hx-request='{"timeout":1500000}' hx-disabled-elt="this"{{if $.BrokerProtected}} disabled aria-describedby="deploy-disabled-reason"{{else if $.EngineAlignment.Blocked}} disabled aria-describedby="engine-disabled-reason"{{end}}>{{icon "trash-2"}}<span>Teardown</span></button>
       <span class="ui-actions-rule" aria-hidden="true"></span>{{end}}
       <button id="stack-delete-button" class="ui-button ui-button-outline ui-button-danger" data-stack-action title="{{if .BrokerProtected}}Migrate or remove it from the Variables tab{{else}}Remove this stack from Brine and stop its containers. Asks you to type the stack name.{{end}}"
-        onclick="confirmStackName('Delete stack', 'Remove {{$name}} from Brine? Its containers will be stopped and removed.', '{{$name}}', confirmed => deleteStack('{{$name}}', true, confirmed))"{{if .LocalDeploysOff}} disabled aria-describedby="local-deploys-off-reason"{{else if .BrokerProtected}} disabled aria-describedby="delete-disabled-reason"{{end}}>{{icon "x"}}<span>Delete</span></button>
+        onclick="confirmStackName('Delete stack', 'Remove {{$name}} from Brine? Its containers will be stopped and removed.{{if .LocalDataPath}} The folder {{.LocalDataPath}}, with its bound files and the data its containers wrote, stays on this machine.{{end}}', '{{$name}}', confirmed => deleteStack('{{$name}}', true, confirmed))"{{if .LocalDeploysOff}} disabled aria-describedby="local-deploys-off-reason"{{else if .BrokerProtected}} disabled aria-describedby="delete-disabled-reason"{{end}}>{{icon "x"}}<span>Delete</span></button>
     </div>
   </div>
   {{end}}

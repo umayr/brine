@@ -109,7 +109,10 @@ type stackDetailData struct {
 	// this machine always has LocalDeploy; LocalDeploysOff then says why it
 	// cannot deploy, when it cannot.
 	HostDeploy, LocalDeploy bool
-	LocalDeploysOff         string
+	// LocalDataPath is the folder of a stack on this machine that Delete leaves in
+	// place: its bind-mounted files and what its containers wrote there.
+	LocalDataPath   string
+	LocalDeploysOff string
 	// GitAutoDeploys is set when Git auto-deploy runs for the stack: it is on and
 	// the stack deploys through an agent. GitAutoStatus is its last pass, nil
 	// before the first one since Brine started.

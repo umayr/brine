@@ -15,6 +15,7 @@ import (
 	"github.com/umayr/brine/internal/hosts"
 	"github.com/umayr/brine/internal/secretbroker"
 	"github.com/umayr/brine/internal/secretfiles"
+	"github.com/umayr/brine/internal/store"
 )
 
 // localDir is Brine's own agent and nothing else: no host is paired.
@@ -338,5 +339,23 @@ func TestLocalPlanWhoseGateHangsEndsInTime(t *testing.T) {
 	}
 	if len(r.host.planReqs) != 0 {
 		t.Fatal("the agent was asked to plan")
+	}
+}
+
+// Deleting a local stack leaves the folder of its bound files and data, and the
+// confirmation names it.
+func TestLocalStackDeleteNamesTheDataFolderThatStays(t *testing.T) {
+	r, _ := newLocalDeployRig(t)
+	recipes, err := store.NewFSRecipeStore(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	r.handler.recipes = recipes
+	r.handler.SetLocalStackData("/srv/brine/local-agent/stacks")
+	body := r.do("GET", "/stacks/web", r.session, nil).Body.String()
+	// The text is in a JavaScript string, where the slashes are escaped.
+	if !strings.Contains(body, `The folder \/srv\/brine\/local-agent\/stacks\/web, with its bound files and the data its containers wrote, stays on this machine.`) {
+		i := strings.Index(body, "Delete stack")
+		t.Fatalf("no mention of the data folder in: %s", body[max(0, i-40):min(len(body), i+500)])
 	}
 }

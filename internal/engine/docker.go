@@ -99,6 +99,24 @@ func (e *DockerEngine) InspectContainer(ctx context.Context, id string) (*Contai
 	return info, err
 }
 
+// BindSources is the host paths a container bind mounts, and nothing else of its
+// mounts. They are not part of what Brine shows: only the check of where a stack's
+// data is reads them.
+func (e *DockerEngine) BindSources(ctx context.Context, id string) ([]string, error) {
+	resp, err := e.cli.ContainerInspect(ctx, id)
+	if err != nil {
+		return nil, fmt.Errorf("inspect container %s: %w", id, err)
+	}
+	var sources []string
+	for _, m := range resp.Mounts {
+		if m.Type == "bind" && m.Source != "" {
+			sources = append(sources, m.Source)
+		}
+	}
+	sort.Strings(sources)
+	return sources, nil
+}
+
 func (e *DockerEngine) inspect(ctx context.Context, id string) (*ContainerInfo, container.InspectResponse, error) {
 	resp, err := e.cli.ContainerInspect(ctx, id)
 	if err != nil {
