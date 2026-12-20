@@ -47,6 +47,10 @@ func (h *Handler) readFleet(ctx context.Context) []fleetHost {
 // snapshot reads one host's containers and images for a count.
 func (e *hostEngines) snapshot(ctx context.Context, host hosts.Host) fleetHost {
 	f := fleetHost{Host: host}
+	if host.Refused != "" {
+		f.State = groupRefused
+		return f
+	}
 	if !host.Connected {
 		f.State = groupDisconnected
 		return f

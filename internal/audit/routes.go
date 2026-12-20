@@ -127,8 +127,29 @@ var Routes = map[string]Rule{
 	"POST /hosts/{id}/revoke": {"host.revoke", []string{"id"}},
 }
 
-// hostQuery are the routes that act on a paired host when ?host=<id> names one.
-// The host then comes first in the object, as on the host pages' own routes.
+// LocalHost is the host recorded for an action on this machine.
+const LocalHost = "local"
+
+// localRoutes act only on this machine.
+var localRoutes = map[string]bool{
+	"POST /web/containers/{id}/start":   true,
+	"POST /web/containers/{id}/stop":    true,
+	"POST /web/containers/{id}/restart": true,
+	"POST /web/containers/{id}/console": true,
+	"POST /web/images/pull":             true,
+}
+
+// optionQuery are the query flags recorded as options when they are "true", as
+// the handlers read them: an emergency stop bypasses Dill, and a forced removal
+// removes an image that containers still use.
+var optionQuery = map[string][]string{
+	"POST /api/containers/{id}/stop": {"emergency"},
+	"DELETE /api/images/{id}":        {"force"},
+}
+
+// hostQuery are the routes that act on a paired host when ?host=<id> names one,
+// and on this machine when no host is named. The host then comes first in the
+// object, as on the host pages' own routes.
 var hostQuery = map[string]bool{
 	"POST /api/containers/{id}/start":   true,
 	"POST /api/containers/{id}/stop":    true,

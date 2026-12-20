@@ -48,6 +48,7 @@ type secretHost struct {
 	mu          sync.Mutex
 	calls       []string
 	values      []string
+	stacks      []string
 	refuseWrite bool
 	// grants is what the recipe declares; db-password unless set.
 	grants []*agentapi.SecretGrant
@@ -107,6 +108,7 @@ func (h *secretHost) WriteSecret(_ context.Context, in *agentapi.WriteSecretRequ
 	h.record("secrets write " + g.GetName())
 	h.mu.Lock()
 	h.values = append(h.values, string(in.GetValue()))
+	h.stacks = append(h.stacks, in.GetStack())
 	refuse := h.refuseWrite
 	h.mu.Unlock()
 	if refuse {
@@ -369,13 +371,19 @@ var csrfInput = regexp.MustCompile(`name="_csrf" value="([^"]+)"`)
 // output requires.
 func operate(t *testing.T, s *Server, verb string) (int, string) {
 	t.Helper()
+	return operateOn(t, s, "example", verb)
+}
+
+// operateOn is operate for the named stack.
+func operateOn(t *testing.T, s *Server, stack, verb string) (int, string) {
+	t.Helper()
 	server := httptest.NewServer(s.router)
 	defer server.Close()
 	method := http.MethodPost
 	if verb == "plan" {
 		method = http.MethodGet
 	}
-	req, err := http.NewRequest(method, server.URL+"/api/stacks/example/"+verb, nil)
+	req, err := http.NewRequest(method, server.URL+"/api/stacks/"+stack+"/"+verb, nil)
 	if err != nil {
 		t.Fatal(err)
 	}

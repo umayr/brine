@@ -21,14 +21,15 @@ func seedFixtureAudit(dir, state string) (*audit.Store, error) {
 	store := audit.Open(auditDir, max)
 	now := time.Now()
 	rows := []audit.Entry{
-		{Actor: "admin", Via: "cookie", Action: "stack.deploy", Object: "homepage", Result: audit.ResultAccepted, Status: 200, Remote: "192.0.2.10", RequestID: "req-0001"},
+		{Actor: "admin", Via: "cookie", Action: "stack.deploy", Object: "homepage", Host: "local", Stack: "homepage", Revision: "sha256:9f2c4e7a1b3d5f60718293a4b5c6d7e8f90a1b2c3d4e5f60718293a4b5c6d7e8", Result: audit.ResultAccepted, Status: 200, Remote: "192.0.2.10", RequestID: "req-0001"},
 		{Actor: "admin", Via: "cookie", Action: "stack.file.write", Object: "homepage/compose.pkl", Result: audit.ResultAccepted, Status: 200, Remote: "192.0.2.10"},
 		{Actor: "admin", Via: "cookie", Action: "stack.restore.confirm", Object: "media", Result: audit.ResultInvalid, Status: 409, Remote: "192.0.2.10"},
-		{Actor: "ci", Via: "bearer", Action: "stack.restart", Object: "media", Result: audit.ResultAccepted, Status: 200, Remote: "192.0.2.44"},
+		{Actor: "ci", Via: "bearer", Action: "stack.restart", Object: "media", Host: "edge-1", Stack: "media", Revision: "4b825dc642cb6eb9a060e54bf8d69288fbee4904", Result: audit.ResultAccepted, Status: 200, Remote: "192.0.2.44"},
 		{Actor: "ci", Via: "bearer", Action: "stack.teardown", Object: "media", Result: audit.ResultError, Status: 500, Remote: "192.0.2.44"},
 		{Actor: "admin", Via: "cookie", Action: "variables.update", Result: audit.ResultRefused, Status: 403, Remote: "192.0.2.10"},
 		{Actor: audit.Anonymous, Action: "auth.login", Result: audit.ResultRefused, Status: 401, Remote: "198.51.100.23"},
-		{Actor: "admin", Via: "cookie", Action: "image.pull", Result: audit.ResultAccepted, Status: 200, Remote: "192.0.2.10"},
+		{Actor: "admin", Via: "cookie", Action: "image.pull", Host: "local", Result: audit.ResultAccepted, Status: 200, Remote: "192.0.2.10"},
+		{Actor: "ci", Via: "bearer", Action: "container.stop", Object: "edge-1/3f2a9c1b", Host: "edge-1", Options: []string{"emergency"}, Result: audit.ResultAccepted, Status: 200, Remote: "192.0.2.44"},
 	}
 	switch state {
 	case "unavailable":

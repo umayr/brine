@@ -15,6 +15,7 @@ import (
 
 	"github.com/go-chi/chi/v5"
 	"github.com/umayr/brine/internal/agent"
+	"github.com/umayr/brine/internal/audit"
 	"github.com/umayr/brine/internal/auth"
 	"github.com/umayr/brine/internal/engine"
 	"github.com/umayr/brine/internal/hostdeploy"
@@ -62,6 +63,7 @@ func (h *Handler) containerRows(w http.ResponseWriter, r *http.Request) {
 // unmanaged containers and explicit emergency stops use the engine directly.
 func (h *Handler) managedContainerAction(w http.ResponseWriter, r *http.Request, id, action string) bool {
 	if action == "stop" && r.PostFormValue("emergency") == "1" {
+		audit.NoteOption(r.Context(), "emergency")
 		if c, err := h.agent.Engine().InspectContainer(r.Context(), id); err == nil && c != nil && engine.DillAssociated(c) {
 			slog.Warn("emergency stop of Dill-managed container bypasses Dill", "container", c.ID, "stack", c.Labels["dill.stack"], "service", c.Labels["dill.service"], "actor", auth.Identity(r))
 		}

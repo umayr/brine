@@ -23,12 +23,14 @@
   <p class="set-note" id="audit-meta">{{.Status.Entries}} {{if eq .Status.Entries 1}}entry{{else}}entries{{end}} · {{.UsedLabel}} of {{.MaxLabel}} used ({{.Percent}}%){{if .Filter}} · {{.Total}} match “{{.Filter}}”{{end}}</p>
   {{if .Rows}}
   <table class="ui-table ui-table-cards" aria-label="Audit log, newest first">
-    <thead><tr><th scope="col">When</th><th scope="col">Actor</th><th scope="col">Action</th><th scope="col">Object</th><th scope="col">Result</th><th scope="col">From</th></tr></thead>
+    <thead><tr><th scope="col">When</th><th scope="col">Actor</th><th scope="col">Action</th><th scope="col">Host</th><th scope="col">Stack</th><th scope="col">Object</th><th scope="col">Result</th><th scope="col">From</th></tr></thead>
     <tbody id="audit-body">{{range .Rows}}
       <tr class="ui-row" data-row>
         <td class="ui-cell-muted" data-l="When"><span class="relative-time"><time data-relative datetime="{{.ISO}}">{{.Exact}}</time><span class="exact-time" hidden>{{.Exact}}</span></span></td>
         <td class="ui-cell-name" data-l="Actor"><bdi>{{.Actor}}</bdi>{{if .Via}}<div class="ui-cell-sub">{{.Via}}</div>{{end}}</td>
-        <td class="ui-mono" data-l="Action">{{.Action}}</td>
+        <td class="ui-mono" data-l="Action">{{.Action}}{{range .Options}} {{template "ui/badge" (dict "Tone" "warn" "Label" . "Plain" true)}}{{end}}</td>
+        <td data-l="Host">{{if .Host}}<bdi class="audit-host">{{.Host}}</bdi>{{else}}<span class="ui-cell-muted">None</span>{{end}}</td>
+        <td data-l="Stack">{{if .Stack}}<bdi>{{.Stack}}</bdi>{{if .Revision}}<div class="ui-cell-sub ui-mono" title="{{.Revision}}">{{.ShortRevision}}</div>{{end}}{{else}}<span class="ui-cell-muted">None</span>{{end}}</td>
         <td data-l="Object">{{if .Object}}<bdi>{{.Object}}</bdi>{{else}}<span class="ui-cell-muted">None</span>{{end}}</td>
         <td class="ui-cell-state" data-l="Result">{{template "ui/badge" (dict "Tone" .Tone "Label" .Label)}}<div class="ui-cell-sub">HTTP {{.Status}}</div></td>
         <td class="ui-cell-muted ui-mono" data-l="From">{{if .Remote}}{{.Remote}}{{else}}Not reported{{end}}{{if .RequestID}}<div class="ui-cell-sub">{{.RequestID}}</div>{{end}}</td>

@@ -19,6 +19,8 @@ import (
 // pullRefusal is why a host cannot be pulled to, as the dialog's select says it.
 func pullRefusal(host hosts.Host) string {
 	switch a := accessOf(host); {
+	case host.Refused != "":
+		return "refused"
 	case !host.Connected:
 		return "not connected"
 	case a.ReadOnly:
@@ -113,7 +115,7 @@ func (h *Handler) hostImagePull(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if !host.Connected {
-		h.alertRefuse(w, http.StatusServiceUnavailable, "error", host.Name+" is disconnected. Nothing was sent.")
+		h.alertRefuse(w, http.StatusServiceUnavailable, "error", hostDownText(host)+" Nothing was sent.")
 		return
 	}
 	ctx := r.Context()
@@ -192,7 +194,7 @@ func (h *Handler) hostImageRemove(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if !host.Connected {
-		refuse(w, http.StatusServiceUnavailable, "Not sent", host.Name+" is disconnected. Nothing was sent.")
+		refuse(w, http.StatusServiceUnavailable, "Not sent", hostDownText(host)+" Nothing was sent.")
 		return
 	}
 	err := h.hosts.engines.Engine(host.ID).RemoveImage(r.Context(), chi.URLParam(r, "id"), false)

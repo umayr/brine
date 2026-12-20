@@ -8,6 +8,8 @@ import (
 
 	"github.com/umayr/brine/internal/api"
 	"github.com/umayr/brine/internal/hostdeploy"
+	"github.com/umayr/brine/internal/hosts"
+	"github.com/umayr/brine/internal/secretfiles"
 	"github.com/umayr/brine/internal/web"
 )
 
@@ -25,10 +27,22 @@ var _ api.HostStacks = hostStacks{}
 // strict-secret record, or with containers whose secret history is unknown or
 // secret-enabled, is refused by name, so that a teardown of it is answered like a
 // stop or a down of the same stack, as a conflict; a quarantined stack stays
-// admission_denied.
+// admission_denied. A refusal over secret files names the secret and the fixed
+// reason after the word, never a value.
 func apiRefusalReason(w *web.Handler, err error) string {
 	if errors.Is(err, hostdeploy.ErrLegacySecret) {
 		return "secret_history"
+	}
+	var secret *secretfiles.Error
+	if errors.As(err, &secret) {
+		if secret.Name == "" {
+			return "secrets_unavailable: " + secret.Reason
+		}
+		return "secrets_unavailable: " + secret.Name + " (" + secret.Reason + ")"
+	}
+	var refusedHost *hosts.RefusedError
+	if errors.As(err, &refusedHost) {
+		return "host_refused: " + refusedHost.Reason
 	}
 	return hostRefusalReason(w, err)
 }
