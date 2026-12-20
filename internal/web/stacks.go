@@ -291,7 +291,17 @@ func (h *Handler) stackEditor(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, activeFile+" is "+store.ErrNotKept.Error(), http.StatusNotFound)
 		return
 	}
-	content, err := h.editorReadFile(name, activeFile)
+	// A Git stack's tracked file that is not Pkl, such as a certificate, is read
+	// from the checkout and only shown, never saved.
+	gitFile := false
+	var content string
+	if gf, ok := h.store.(store.GitFiles); ok && stack.Git != nil && !store.IsPklFile(path.Base(activeFile)) {
+		var raw []byte
+		raw, err = gf.ReadGitFile(name, activeFile)
+		content, gitFile = string(raw), true
+	} else {
+		content, err = h.editorReadFile(name, activeFile)
+	}
 	if errors.Is(err, store.ErrNotKept) {
 		http.Error(w, activeFile+" is "+store.ErrNotKept.Error(), http.StatusNotFound)
 		return
@@ -341,6 +351,7 @@ func (h *Handler) stackEditor(w http.ResponseWriter, r *http.Request) {
 		NestedFile:         isNestedModule(activeFile),
 		PlainFile:          !store.IsPklFile(path.Base(activeFile)),
 		BinaryFile:         binary,
+		ReadOnlyFile:       gitFile,
 		FileSize:           size,
 		DownloadURL:        "/web/stacks/" + url.PathEscape(name) + "/download?file=" + url.QueryEscape(activeFile),
 		ActiveFileURL:      url.PathEscape(activeFile),
@@ -1031,6 +1042,11 @@ func (h *Handler) stackFileUpload(w http.ResponseWriter, r *http.Request) {
 	w.WriteHeader(http.StatusOK)
 }
 
+func (h *Handler) isGitStack(name string) bool {
+	stack, err := h.store.Get(name)
+	return err == nil && stack.Git != nil
+}
+
 // shippedFile reports whether filename is a file the stack deploys. A workspace
 // stack's store already says so; a Git stack's checkout also holds what a
 // container wrote through a bind, which is neither read nor downloaded.
@@ -1068,7 +1084,13 @@ func (h *Handler) stackFileDownload(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "File unavailable", http.StatusNotFound)
 		return
 	}
-	data, err := files.ReadFileBytes(name, filename)
+	var data []byte
+	var err error
+	if gf, ok := h.store.(store.GitFiles); ok && h.isGitStack(name) {
+		data, err = gf.ReadGitFile(name, filename)
+	} else {
+		data, err = files.ReadFileBytes(name, filename)
+	}
 	if err != nil {
 		http.Error(w, "File unavailable", http.StatusNotFound)
 		return

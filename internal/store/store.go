@@ -179,6 +179,11 @@ type BinaryFiles interface {
 	WriteFileBytes(name, filename string, data []byte) error
 }
 
+// GitFiles reads the files of a Git stack's folder that the stack deploys.
+type GitFiles interface {
+	ReadGitFile(name, filename string) ([]byte, error)
+}
+
 // MaxFileBytes is the most a stack's source may hold in all, and so the most
 // one file can be.
 const MaxFileBytes = maxSourceSize

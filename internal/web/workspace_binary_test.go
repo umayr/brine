@@ -174,6 +174,12 @@ func TestGitStackServesOnlyTheFilesItDeploys(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(repo, "compose.pkl"), []byte("amends \"dill.pkl\"\n"), 0o600); err != nil {
 		t.Fatal(err)
 	}
+	if err := os.MkdirAll(filepath.Join(repo, "certs"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(repo, "certs", "server.der"), allBytes(), 0o600); err != nil {
+		t.Fatal(err)
+	}
 	git := func(args ...string) {
 		t.Helper()
 		c := exec.Command("git", append([]string{"-c", "user.email=t@example.invalid", "-c", "user.name=t"}, args...)...)
@@ -186,6 +192,9 @@ func TestGitStackServesOnlyTheFilesItDeploys(t *testing.T) {
 	git("add", ".")
 	git("commit", "-q", "-m", "source")
 	if _, err := r.store.CreateFromGit("g", &store.GitSource{URL: "https://example.invalid/r.git", Branch: "main"}, "compose.pkl"); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(repo, "certs", "leak.bin"), []byte{9, 9}, 0o600); err != nil {
 		t.Fatal(err)
 	}
 	if err := os.WriteFile(filepath.Join(repo, "cache.bin"), []byte{0, 1, 2}, 0o600); err != nil {
@@ -202,6 +211,18 @@ func TestGitStackServesOnlyTheFilesItDeploys(t *testing.T) {
 	}
 	if w := get("extra.pkl"); w.Code != 200 {
 		t.Fatalf("a file the editor keeps: %d", w.Code)
+	}
+	// A tracked binary file deploys: it is shown read-only and downloads exactly.
+	if w := get("certs%2Fserver.der"); w.Code != 200 || !bytes.Equal(w.Body.Bytes(), allBytes()) {
+		t.Fatalf("a tracked binary file: %d %d bytes", w.Code, w.Body.Len())
+	}
+	w := r.do("GET", "/stacks/g/edit?file=certs%2Fserver.der", r.session, nil)
+	page := w.Body.String()
+	if w.Code != 200 || !strings.Contains(page, "256 bytes") || !strings.Contains(page, "Download") || strings.Contains(page, "replace-file-form") || strings.Contains(page, "Delete file") || !strings.Contains(page, "Tracked by Git") {
+		t.Fatalf("editor of a tracked binary file: %d %s", w.Code, page)
+	}
+	if w := get("certs%2Fleak.bin"); w.Code != 404 {
+		t.Fatalf("an untracked file: %d", w.Code)
 	}
 	if w := get("cache.bin"); w.Code != 404 || bytes.Contains(w.Body.Bytes(), []byte{0, 1, 2}) {
 		t.Fatalf("a file a container wrote: %d", w.Code)

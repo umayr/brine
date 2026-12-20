@@ -522,6 +522,34 @@ func (s *FSStore) ReadFileBytes(name, filename string) ([]byte, error) {
 	return data, nil
 }
 
+// ReadGitFile returns the bytes of a file of a Git stack's folder, at any depth:
+// a tracked file the stack deploys, such as a certificate beside the recipe. It
+// opens without following links and says nothing of whether Git tracks the file,
+// which the caller has already checked.
+func (s *FSStore) ReadGitFile(name, filename string) ([]byte, error) {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	if err := ValidateStackName(name); err != nil {
+		return nil, err
+	}
+	stack, err := s.readMeta(name)
+	if err != nil || stack.Git == nil {
+		return nil, fmt.Errorf("stack %q not found", name)
+	}
+	if err := validateSourceFilename(filename); err != nil && validateFilename(filename) != nil {
+		return nil, err
+	}
+	fd, err := s.workspaceFD(name, stack.Git)
+	if err != nil {
+		return nil, fmt.Errorf("unsafe workspace")
+	}
+	defer unix.Close(fd)
+	if strings.Contains(filename, "/") {
+		return readKeptFile(fd, filename)
+	}
+	return readWorkspaceFile(fd, filename)
+}
+
 // WriteFile creates or overwrites a .pkl file within a stack, or a text file a
 // workspace stack binds.
 func (s *FSStore) WriteFile(name, filename, content string) error {

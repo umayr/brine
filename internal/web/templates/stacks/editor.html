@@ -35,13 +35,13 @@
       <p class="ui-filebar">File: <b><bdi>{{.ActiveFile}}</bdi></b> <span class="set-note">{{.FileSize}} bytes · not text, so it is not shown or edited here</span></p>
       <div class="nf-actions">
         <a class="ui-button ui-button-ghost ui-button-sm" href="{{.DownloadURL}}" download>Download</a>
-        <form id="replace-file-form" hx-post="/web/stacks/{{.Stack.Name}}/files/upload" hx-encoding="multipart/form-data" hx-target="#edit-result" hx-swap="innerHTML" class="nf-replace">
+        {{if not .ReadOnlyFile}}<form id="replace-file-form" hx-post="/web/stacks/{{.Stack.Name}}/files/upload" hx-encoding="multipart/form-data" hx-target="#edit-result" hx-swap="innerHTML" class="nf-replace">
           <input type="hidden" name="path" value="{{.ActiveFile}}">
           <label class="ui-label"><span class="ui-label-text">Replace with</span> <input type="file" name="file" required></label>
           <button type="submit" class="ui-button ui-button-primary ui-button-sm">Replace</button>
-        </form>
+        </form>{{end}}
         <div class="nf-actions-end">
-          {{if ne .ActiveFile .Stack.Entrypoint}}
+          {{if and (not .ReadOnlyFile) (ne .ActiveFile .Stack.Entrypoint)}}
           <button type="button" class="ui-button ui-button-ghost ui-button-xs nf-danger"
             hx-delete="/web/stacks/{{.Stack.Name}}/files/{{.ActiveFileURL}}" hx-target="#edit-result" hx-swap="innerHTML"
             onclick="return confirm('Delete {{.ActiveFile}}?')">{{icon "trash-2"}}<span>Delete file</span></button>
@@ -49,6 +49,7 @@
           <a href="/stacks/{{.Stack.Name}}" class="ui-button ui-button-ghost ui-button-sm">Cancel</a>
         </div>
       </div>
+      {{if .ReadOnlyFile}}<p class="set-note">Tracked by Git: it comes from the repository, so it is shown and downloaded here and changed there.</p>{{end}}
       <div id="edit-result" class="nf-result" role="status" aria-live="polite"></div>
     </div>
     {{else}}

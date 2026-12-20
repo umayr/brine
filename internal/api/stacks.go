@@ -509,7 +509,15 @@ func (h *stackHandler) getFile(w http.ResponseWriter, r *http.Request) {
 	}
 	defer unlock()
 	filename := routeFilename(r)
-	content, err := h.store.ReadFile(name, filename)
+	var content string
+	var err error
+	if gf, ok := h.store.(store.GitFiles); ok && h.isGitStack(name) {
+		var raw []byte
+		raw, err = gf.ReadGitFile(name, filename)
+		content = string(raw)
+	} else {
+		content, err = h.store.ReadFile(name, filename)
+	}
 	if err == nil && !h.shippedFile(r.Context(), name, filename) {
 		err = errors.New("not a file the stack deploys")
 	}
@@ -860,4 +868,9 @@ func (h *stackHandler) shippedFile(ctx context.Context, name, filename string) b
 	}
 	own, _ := h.store.GitSourceFiles(name)
 	return h.git.Shipped(ctx, repo, stack.Git.Folder, own, filename)
+}
+
+func (h *stackHandler) isGitStack(name string) bool {
+	stack, err := h.store.Get(name)
+	return err == nil && stack.Git != nil
 }
