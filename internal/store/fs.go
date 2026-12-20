@@ -6,8 +6,10 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"strings"
 	"sync"
 	"time"
+	"unicode/utf8"
 
 	"golang.org/x/sys/unix"
 )
@@ -336,7 +338,7 @@ func (s *FSStore) files(name string, strict, keepLinks bool) ([]string, error) {
 	}
 	var files []string
 	for _, e := range entries {
-		if !e.IsDir() && validateFilename(e.Name()) == nil {
+		if !e.IsDir() && validateFilenameFor(stack, e.Name()) == nil {
 			if keepLinks && e.Type()&os.ModeSymlink != 0 {
 				files = append(files, e.Name())
 				continue
@@ -362,12 +364,12 @@ func (s *FSStore) ReadFile(name, filename string) (string, error) {
 	if err := ValidateStackName(name); err != nil {
 		return "", err
 	}
-	if err := validateFilename(filename); err != nil {
-		return "", err
-	}
 	stack, err := s.readMeta(name)
 	if err != nil {
 		return "", fmt.Errorf("stack %q not found", name)
+	}
+	if err := validateFilenameFor(stack, filename); err != nil {
+		return "", err
 	}
 	fd, err := s.workspaceFD(name, stack.Git)
 	if err != nil {
@@ -388,12 +390,12 @@ func (s *FSStore) WriteFile(name, filename, content string) (resultErr error) {
 	if err := ValidateStackName(name); err != nil {
 		return err
 	}
-	if err := validateFilename(filename); err != nil {
-		return err
-	}
 	stack, err := s.readMeta(name)
 	if err != nil {
 		return fmt.Errorf("stack %q not found", name)
+	}
+	if err := validateFilenameFor(stack, filename); err != nil {
+		return err
 	}
 	if stack.Git != nil && stack.Git.ReadOnly {
 		return fmt.Errorf("stack %q is read-only (git-backed)", name)
@@ -403,6 +405,17 @@ func (s *FSStore) WriteFile(name, filename, content string) (resultErr error) {
 		return fmt.Errorf("unsafe workspace")
 	}
 	defer unix.Close(fd)
+	if validateFilename(filename) != nil {
+		// A file that is not Pkl is plain text and counts toward the stack's
+		// retained source, so one that source history could not keep is refused
+		// here rather than breaking its capture later.
+		if !utf8.ValidString(content) || strings.ContainsRune(content, 0) {
+			return fmt.Errorf("%s is not text", filename)
+		}
+		if err := checkSourceBudget(fd, filename, len(content)); err != nil {
+			return err
+		}
+	}
 	stack.UpdatedAt = time.Now()
 	commit, e := s.prepareMetadata(stack, "write", name)
 	if e != nil {
@@ -422,12 +435,12 @@ func (s *FSStore) DeleteFile(name, filename string) (resultErr error) {
 	if err := ValidateStackName(name); err != nil {
 		return err
 	}
-	if err := validateFilename(filename); err != nil {
-		return err
-	}
 	stack, err := s.readMeta(name)
 	if err != nil {
 		return fmt.Errorf("stack %q not found", name)
+	}
+	if err := validateFilenameFor(stack, filename); err != nil {
+		return err
 	}
 	if stack.Git != nil && stack.Git.ReadOnly {
 		return fmt.Errorf("stack %q is read-only (git-backed)", name)

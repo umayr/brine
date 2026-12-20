@@ -303,8 +303,8 @@ func TestFSStoreSourceRejectsExtraFilesAndUnsafeLinks(t *testing.T) {
 			var unexpected string
 			switch kind {
 			case "extra file":
-				unexpected = filepath.Join(dir, "notes.txt")
-				sourceTestWrite(t, dir, "notes.txt", "keep me\n")
+				unexpected = filepath.Join(dir, ".notes")
+				sourceTestWrite(t, dir, ".notes", "keep me\n")
 			case "file symlink":
 				unexpected = filepath.Join(dir, "linked.pkl")
 				sourceTestOK(t, os.Symlink(target, unexpected))
@@ -517,4 +517,33 @@ func TestFSStoreSourceCommitRejectsMalformedManualLedgerWithoutRepair(t *testing
 			}
 		})
 	}
+}
+
+// A bound config kept beside the Pkl files is part of the retained source: a
+// restore brings back its content, and a file added later is removed.
+func TestFSStoreSourceCarriesABoundConfig(t *testing.T) {
+	ctx := context.Background()
+	s, dir, _ := sourceTestWorkspace(t)
+	sourceTestOK(t, s.WriteFile(sourceTestName, "nginx.conf", "server {}\n"))
+	snapshot := sourceTestReview(t, s)
+	if string(snapshot.Files["nginx.conf"]) != "server {}\n" {
+		t.Fatalf("snapshot omitted the config: %+v", snapshot.Files)
+	}
+	if _, ok := snapshot.Files["meta.json"]; ok {
+		t.Fatal("the stack's metadata is part of the source")
+	}
+	id := strings.Repeat("a", 64)
+	sourceTestOK(t, s.CommitSource(ctx, sourceTestName, snapshot.Baseline, func(store.SourceView) (store.SourceUpdate, error) {
+		return store.SourceUpdate{NewRevisions: []string{id}}, nil
+	}))
+	sourceTestOK(t, s.WriteFile(sourceTestName, "nginx.conf", "server { listen 81; }\n"))
+	sourceTestOK(t, s.WriteFile(sourceTestName, "extra.conf", "x\n"))
+	live := sourceTestReview(t, s)
+	sourceTestOK(t, s.CommitSource(ctx, sourceTestName, live.Baseline, func(store.SourceView) (store.SourceUpdate, error) {
+		return store.SourceUpdate{NewRevisions: []string{strings.Repeat("b", 64), strings.Repeat("c", 64)}, Entrypoint: snapshot.Entrypoint, Files: snapshot.Files}, nil
+	}))
+	if got := string(sourceTestRead(t, filepath.Join(dir, "nginx.conf"))); got != "server {}\n" {
+		t.Fatalf("restored config = %q", got)
+	}
+	sourceTestAbsent(t, filepath.Join(dir, "extra.conf"))
 }

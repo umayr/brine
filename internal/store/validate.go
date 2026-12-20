@@ -54,6 +54,42 @@ func validateFilename(filename string) error {
 	return nil
 }
 
+// A workspace stack's folder is also its retained source (see the source
+// history): the same names, count and size bound what the editor may keep there.
+const (
+	maxSourceSize  = 4 << 20
+	maxSourceFiles = 128
+)
+
+var sourceComponent = regexp.MustCompile(`^[a-zA-Z0-9][a-zA-Z0-9._ -]{0,127}$`)
+
+// validateSourceFilename ensures a filename is a single plain component that a
+// workspace stack may keep: a bound config such as nginx.conf, or a Pkl file.
+// meta.json is the stack's own metadata, and a name starting with a dot is never
+// listed or retained.
+func validateSourceFilename(filename string) error {
+	if filename == "meta.json" {
+		return errors.New("filename is reserved")
+	}
+	if !sourceComponent.MatchString(filename) || strings.HasSuffix(filename, ".") || strings.HasSuffix(filename, " ") {
+		return errors.New("filename must be a plain name of letters, digits, '.', '_', '-' or spaces, starting with a letter or digit")
+	}
+	return nil
+}
+
+// validateFilenameFor is the filename rule for a stack's files: a Pkl file
+// anywhere, and any other plain file name in a workspace stack. A Git stack's
+// folder is a checkout, where the editor writes Pkl files only.
+func validateFilenameFor(stack *Stack, filename string) error {
+	if validateFilename(filename) == nil {
+		return nil
+	}
+	if stack != nil && stack.Git != nil {
+		return validateFilename(filename)
+	}
+	return validateSourceFilename(filename)
+}
+
 // validateFolder ensures a git subfolder is a relative path that stays inside
 // the cloned repository. An empty folder means the repository root.
 func validateFolder(folder string) error {

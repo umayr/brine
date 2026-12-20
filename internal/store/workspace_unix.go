@@ -113,6 +113,44 @@ func replaceWorkspaceMetadata(dir int, dest string, data []byte) error {
 	return unix.Fsync(dir)
 }
 
+// checkSourceBudget refuses a write of size bytes to filename that would leave
+// the stack folder with more files, or more bytes, than its retained source may
+// hold. A folder of that name is never touched, and the write refuses it.
+func checkSourceBudget(dir int, filename string, size int) error {
+	fd, err := unix.Dup(dir)
+	if err != nil {
+		return err
+	}
+	f := os.NewFile(uintptr(fd), "workspace")
+	defer f.Close()
+	entries, err := f.ReadDir(-1)
+	if err != nil {
+		return err
+	}
+	files, total := 1, int64(size)
+	for _, e := range entries {
+		switch {
+		case e.Name() == filename:
+			if e.IsDir() {
+				return fmt.Errorf("%s is a folder in this stack; move or remove it first", filename)
+			}
+		case e.Name() == "meta.json" || e.IsDir():
+		default:
+			// Not e.Info(): the descriptor's name is no path.
+			var st unix.Stat_t
+			if err := unix.Fstatat(dir, e.Name(), &st, unix.AT_SYMLINK_NOFOLLOW); err != nil {
+				return err
+			}
+			files++
+			total += st.Size
+		}
+	}
+	if files > maxSourceFiles || total > maxSourceSize {
+		return fmt.Errorf("a stack keeps at most %d files and %d MiB of source", maxSourceFiles, maxSourceSize>>20)
+	}
+	return nil
+}
+
 func writeWorkspaceFile(dir int, name string, data []byte) error {
 	f, err := openWorkspaceFile(dir, name, unix.O_WRONLY|unix.O_CREAT)
 	if err != nil {

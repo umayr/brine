@@ -15,7 +15,6 @@ import (
 	"os"
 	"path"
 	"path/filepath"
-	"regexp"
 	"slices"
 	"strings"
 	"time"
@@ -138,7 +137,7 @@ func sourceStateAt(ctx context.Context, stacks int, dir, name string) (SourceVie
 				}
 				continue
 			}
-			if len(v.Files) >= 128 {
+			if len(v.Files) >= maxSourceFiles {
 				return ErrSourceUnavailable
 			}
 			b, err := readSourceFile(int(dir.Fd()), item.Name(), maxSourceSize-size)
@@ -416,10 +415,6 @@ func removeReviewedTree(dir string, files map[string][]byte) error {
 	return os.Remove(dir)
 }
 
-const maxSourceSize = 4 << 20
-
-var sourceComponent = regexp.MustCompile(`^[a-zA-Z0-9][a-zA-Z0-9._ -]{0,127}$`)
-
 func revisionScope(stack *Stack, id string) string {
 	b, _ := json.Marshal([]string{"brine/workspace-source/v1", stack.Name, stack.CreatedAt.UTC().Format(time.RFC3339Nano), id})
 	return fmt.Sprintf("%x", sha256.Sum256(b))
@@ -436,13 +431,15 @@ func sourcePathOK(p string, dir bool) bool {
 				return false
 			}
 		}
-		return dir || strings.HasSuffix(p, ".pkl") || p == "PklProject"
+		// Any plain file, as the editor keeps bound configs beside the Pkl files;
+		// meta.json is the stack's own and is never part of the source.
+		return dir || p != "meta.json"
 	}
 	return false
 }
 
 func validSourceFiles(files map[string][]byte, entry string) bool {
-	if len(files) == 0 || len(files) > 128 || !sourcePathOK(entry, false) || strings.Contains(entry, "/") || !strings.HasSuffix(entry, ".pkl") {
+	if len(files) == 0 || len(files) > maxSourceFiles || !sourcePathOK(entry, false) || strings.Contains(entry, "/") || !strings.HasSuffix(entry, ".pkl") {
 		return false
 	}
 	if _, ok := files[entry]; !ok {
