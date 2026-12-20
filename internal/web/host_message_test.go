@@ -6,6 +6,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/umayr/brine/internal/agentapi"
 	"github.com/umayr/brine/internal/hostdeploy"
 )
 
@@ -23,5 +24,29 @@ func TestHostMessageShowsBrinesErrorsAsSentences(t *testing.T) {
 		if got := sentence(in); got != want {
 			t.Errorf("sentence(%q) = %q, want %q", in, got, want)
 		}
+	}
+}
+
+// A conflict over files Dill would ship says nothing was changed and what to do,
+// and shows the host's own list of paths.
+func TestHostMessageForABindConflict(t *testing.T) {
+	h := &Handler{}
+	detail := "these paths in the stack's folder block the deploy, and nothing was changed: app/app.conf (differs). Move or delete them to let the deploy put its files there"
+	n := h.hostMessage(&hostdeploy.Refused{Refusal: &agentapi.Refusal{Reason: "bind_conflict", Detail: detail}})
+	if n.Title != "Files on the host would be overwritten" || !strings.Contains(n.Text, "Nothing was changed") || !strings.Contains(n.Text, "bind_conflict") || n.Detail != detail {
+		t.Errorf("%+v", n)
+	}
+}
+
+func TestHostMessageForABindThatWouldLeaveDataBehind(t *testing.T) {
+	h := &Handler{}
+	detail := "the bind mount of service web at /data would move from /srv/old/data to /srv/new/data, which is missing or empty: move the data first"
+	n := h.hostMessage(&hostdeploy.Refused{Refusal: &agentapi.Refusal{Reason: "invalid_config", Detail: detail}})
+	if n.Title != "Data would be left behind" || !strings.Contains(n.Text, "invalid_config") || n.Detail != detail {
+		t.Errorf("%+v", n)
+	}
+	other := h.hostMessage(&hostdeploy.Refused{Refusal: &agentapi.Refusal{Reason: "invalid_config", Detail: "a port is invalid"}})
+	if other.Title != "The host refused the request" {
+		t.Errorf("another invalid_config kept its heading: %+v", other)
 	}
 }

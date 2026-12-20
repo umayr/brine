@@ -15,7 +15,9 @@ import (
 	"path/filepath"
 	"regexp"
 	"sort"
+	"strconv"
 	"strings"
+	"syscall"
 	"time"
 
 	"github.com/umayr/dill/host"
@@ -31,6 +33,9 @@ const (
 	maxArchiveFiles  = 200_000
 	maxNameBytes     = 4096
 	maxUploads       = 2
+	// maxSnapshotCopies bounds the folders kept for one upload whose earlier
+	// folders were written into.
+	maxSnapshotCopies = 20
 )
 
 var (
@@ -142,16 +147,9 @@ func (s *Service) UploadProject(stream agentapi.HostService_UploadProjectServer)
 	if err := os.MkdirAll(stackDir, 0o700); err != nil {
 		return agentapi.NewError(agentapi.ReasonInternal, "the agent cannot store snapshots")
 	}
-	sum := sha256.Sum256([]byte(stack + "\x00" + hex.EncodeToString(digest)))
-	id := hex.EncodeToString(sum[:16])
-	final := filepath.Join(stackDir, id)
 
 	s.deploying.snapshot.Lock()
 	defer s.deploying.snapshot.Unlock()
-	if meta, err := readMeta(final); err == nil {
-		// The same project again is the same snapshot.
-		return stream.SendAndClose(snapshotResponse(id, meta))
-	}
 	staging, err := os.MkdirTemp(incoming, "unpack-*")
 	if err != nil {
 		return agentapi.NewError(agentapi.ReasonInternal, "the agent cannot store snapshots")
@@ -161,19 +159,172 @@ func (s *Service) UploadProject(stream agentapi.HostService_UploadProjectServer)
 	if err != nil {
 		return err
 	}
-	// A leftover without its metadata is a failed upload of the same bytes.
-	if err := os.RemoveAll(final); err != nil {
+	// The same project again is the same snapshot, but only while its folder
+	// still holds exactly what was uploaded: a container bound into it may have
+	// written there. Such a folder is never removed or reused. The project
+	// goes into a folder of its own instead.
+	staged, err := readStaged(staging)
+	if err != nil {
 		return agentapi.NewError(agentapi.ReasonInternal, "the agent cannot store snapshots")
 	}
-	if err := os.Rename(staging, final); err != nil {
-		return agentapi.NewError(agentapi.ReasonInternal, "the agent cannot store snapshots")
+	for n := 0; ; n++ {
+		id := snapshotID(stack, digest, n)
+		final := filepath.Join(stackDir, id)
+		stored, err := readMeta(final)
+		switch {
+		case err == nil:
+			if matchesStaged(staged, final) {
+				return stream.SendAndClose(snapshotResponse(id, stored))
+			}
+			continue
+		case !errors.Is(err, fs.ErrNotExist):
+			// Not knowing what is there is not the same as nothing being there.
+			return agentapi.NewError(agentapi.ReasonInternal, "the agent cannot read a stored snapshot")
+		}
+		if n >= maxSnapshotCopies {
+			return agentapi.NewError(agentapi.ReasonLimitExceeded, "this project has been stored too many times with changes made inside it")
+		}
+		// Nothing is stored under this ID, or a leftover without its metadata,
+		// which is a failed upload of the same bytes.
+		if err := os.RemoveAll(final); err != nil {
+			return agentapi.NewError(agentapi.ReasonInternal, "the agent cannot store snapshots")
+		}
+		if err := os.Rename(staging, final); err != nil {
+			return agentapi.NewError(agentapi.ReasonInternal, "the agent cannot store snapshots")
+		}
+		meta := snapshotMeta{Digest: hex.EncodeToString(digest), Files: files, Bytes: size, Uploaded: time.Now().UTC()}
+		if err := writeJSON(final+".json", meta); err != nil {
+			_ = os.RemoveAll(final)
+			return agentapi.NewError(agentapi.ReasonInternal, "the agent cannot store snapshots")
+		}
+		return stream.SendAndClose(snapshotResponse(id, meta))
 	}
-	meta := snapshotMeta{Digest: hex.EncodeToString(digest), Files: files, Bytes: size, Uploaded: time.Now().UTC()}
-	if err := writeJSON(final+".json", meta); err != nil {
-		_ = os.RemoveAll(final)
-		return agentapi.NewError(agentapi.ReasonInternal, "the agent cannot store snapshots")
+}
+
+// snapshotID names the n-th folder of one upload of a stack. The first is
+// named by the upload alone.
+func snapshotID(stack string, digest []byte, n int) string {
+	key := stack + "\x00" + hex.EncodeToString(digest)
+	if n > 0 {
+		key += "\x00" + strconv.Itoa(n)
 	}
-	return stream.SendAndClose(snapshotResponse(id, meta))
+	sum := sha256.Sum256([]byte(key))
+	return hex.EncodeToString(sum[:16])
+}
+
+// treeEntry is what a stored folder must match of one path: the whole mode
+// (type, permissions, setgid and sticky bits), and for a file its contents.
+type treeEntry struct {
+	mode fs.FileMode
+	link string
+	sum  [sha256.Size]byte
+}
+
+// readStaged lists the freshly unpacked folder. It is the one side whose
+// errors are the agent's own.
+func readStaged(dir string) (map[string]treeEntry, error) {
+	out := map[string]treeEntry{}
+	root, err := os.OpenRoot(dir)
+	if err != nil {
+		return nil, err
+	}
+	defer root.Close()
+	err = filepath.WalkDir(dir, func(p string, e fs.DirEntry, err error) error {
+		if err != nil {
+			return err
+		}
+		rel, err := filepath.Rel(dir, p)
+		if err != nil || rel == "." {
+			return err
+		}
+		info, err := e.Info()
+		if err != nil {
+			return err
+		}
+		entry := treeEntry{mode: info.Mode()}
+		switch {
+		case info.Mode().IsRegular():
+			if entry.sum, err = fileSum(root, rel); err != nil {
+				return err
+			}
+		case info.Mode()&fs.ModeSymlink != 0:
+			if entry.link, err = os.Readlink(p); err != nil {
+				return err
+			}
+		}
+		out[rel] = entry
+		return nil
+	})
+	return out, err
+}
+
+var errDiffers = errors.New("differs")
+
+// matchesStaged is whether a stored folder holds exactly the staged files,
+// folders and links. It walks the stored side and stops at the first thing
+// that is not in the staged tree or differs, so it never descends into data a
+// container made, and anything it cannot read counts as a difference.
+func matchesStaged(want map[string]treeEntry, stored string) bool {
+	root, err := os.OpenRoot(stored)
+	if err != nil {
+		return false
+	}
+	defer root.Close()
+	seen := 0
+	err = filepath.WalkDir(stored, func(p string, e fs.DirEntry, err error) error {
+		if err != nil {
+			return errDiffers
+		}
+		rel, err := filepath.Rel(stored, p)
+		if err != nil {
+			return errDiffers
+		}
+		if rel == "." {
+			return nil
+		}
+		expected, ok := want[rel]
+		info, err := e.Info()
+		if !ok || err != nil || info.Mode() != expected.mode {
+			return errDiffers
+		}
+		seen++
+		switch {
+		case info.Mode().IsRegular():
+			// A file with another name for it may change from elsewhere.
+			if stat, ok := info.Sys().(*syscall.Stat_t); !ok || stat.Nlink > 1 {
+				return errDiffers
+			}
+			if sum, err := fileSum(root, rel); err != nil || sum != expected.sum {
+				return errDiffers
+			}
+		case info.Mode()&fs.ModeSymlink != 0:
+			if link, err := os.Readlink(p); err != nil || link != expected.link {
+				return errDiffers
+			}
+		}
+		return nil
+	})
+	return err == nil && seen == len(want)
+}
+
+// fileSum hashes a regular file. It opens without blocking, so that a pipe put
+// in place of the file cannot hang the agent, and checks the type once open.
+func fileSum(root *os.Root, name string) ([sha256.Size]byte, error) {
+	var sum [sha256.Size]byte
+	f, err := root.OpenFile(name, os.O_RDONLY|syscall.O_NONBLOCK, 0)
+	if err != nil {
+		return sum, err
+	}
+	defer f.Close()
+	if info, err := f.Stat(); err != nil || !info.Mode().IsRegular() {
+		return sum, errors.New("not a file")
+	}
+	h := sha256.New()
+	if _, err := io.Copy(h, f); err != nil {
+		return sum, err
+	}
+	copy(sum[:], h.Sum(nil))
+	return sum, nil
 }
 
 func snapshotResponse(id string, m snapshotMeta) *agentapi.UploadProjectResponse {
@@ -317,8 +468,12 @@ func readMeta(dir string) (snapshotMeta, error) {
 	if err := json.Unmarshal(data, &meta); err != nil {
 		return meta, err
 	}
-	if info, err := os.Lstat(dir); err != nil || !info.IsDir() {
-		return meta, errors.New("the snapshot is gone")
+	info, err := os.Lstat(dir)
+	if err != nil {
+		return meta, err
+	}
+	if !info.IsDir() {
+		return meta, fmt.Errorf("the snapshot is gone: %w", fs.ErrNotExist)
 	}
 	return meta, nil
 }

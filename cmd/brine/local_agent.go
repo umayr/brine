@@ -98,7 +98,7 @@ func localDeployOpener(dataDir, secretsDir, engineName, engineHost string, bindR
 	if secretsDir == "" {
 		secretsDir = secretfiles.DefaultDir
 	}
-	return deployOpener(filepath.Join(data, "local-agent"), secretsDir, "pkl", engineName, socket, bindRoot)
+	return deployOpener(filepath.Join(data, "local-agent"), secretsDir, "pkl", engineName, socket, bindRoot, false)
 }
 
 // localBindRoot is where a local stack's relative bind mounts resolve when it

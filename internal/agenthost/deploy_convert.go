@@ -49,6 +49,8 @@ func (s *Service) hostRequest(d *Deploying, in *agentapi.DeployRequest) (host.Re
 		if err != nil {
 			return host.Request{}, err
 		}
+		// Dill ships for an up only; the other actions use the folder as it is.
+		recipe.ShipBinds = d.ShipBinds && recipe.BindRoot != "" && action == host.Up
 		request.Recipe = &recipe
 	}
 	return request, nil

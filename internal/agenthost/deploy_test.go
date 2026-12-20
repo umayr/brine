@@ -12,6 +12,7 @@ import (
 	"strings"
 	"sync"
 	"sync/atomic"
+	"syscall"
 	"testing"
 	"time"
 
@@ -856,5 +857,219 @@ func TestShutdownGivesUpAtItsBound(t *testing.T) {
 	// Let it finish before its folder is removed.
 	for deadline := time.Now().Add(5 * time.Second); service.operation(requestID) != nil && time.Now().Before(deadline); {
 		time.Sleep(10 * time.Millisecond)
+	}
+}
+
+// An agent that owns the stack's bind folder has Dill ship into it on an up, and
+// only on an up; one that does not, never asks for shipping.
+func TestShipBindsFollowsTheAgentsOwnFolderAndTheUpAction(t *testing.T) {
+	for _, owned := range []bool{true, false} {
+		c, _, service := connect(t)
+		fake, dir := newFakeDeployer(), t.TempDir()
+		service.EnableDeploy(&Deploying{Deployer: fake, Snapshots: dir, ShipBinds: owned,
+			BindRoot: func(stack string) (string, error) { return filepath.Join(dir, "stacks", stack), nil }})
+		good := mustUpload(t, c, "app", archive(t, [2]string{"main.pkl", "x"}))
+		for _, action := range []agentapi.DeployAction{agentapi.DeployAction_DEPLOY_ACTION_UP, agentapi.DeployAction_DEPLOY_ACTION_DOWN} {
+			if _, err := c.Plan(t.Context(), &agentapi.PlanRequest{Request: &agentapi.DeployRequest{
+				Action: action, Stack: "app", Recipe: &agentapi.DeployRecipe{SnapshotId: good, Entrypoint: "main.pkl"},
+			}}); err != nil {
+				t.Fatal(err)
+			}
+		}
+		up, down := fake.requests[len(fake.requests)-2].Recipe, fake.requests[len(fake.requests)-1].Recipe
+		if up.BindRoot != filepath.Join(dir, "stacks", "app") || down.BindRoot != up.BindRoot {
+			t.Errorf("bind roots %q %q", up.BindRoot, down.BindRoot)
+		}
+		if up.ShipBinds != owned || down.ShipBinds {
+			t.Errorf("owned=%v: up ships %v, down ships %v", owned, up.ShipBinds, down.ShipBinds)
+		}
+	}
+}
+
+func TestUploadNeverReusesAFolderThatWasWrittenInto(t *testing.T) {
+	c, _, _, dir := deploying(t)
+	project := archive(t, [2]string{"main.pkl", "one"}, [2]string{"nginx.conf", "server {}"})
+	first := mustUpload(t, c, "app", project)
+	if again := mustUpload(t, c, "app", project); again != first {
+		t.Fatalf("an untouched snapshot is reused: %s %s", first, again)
+	}
+
+	// A container bound into the snapshot writes data, and edits a file.
+	written := filepath.Join(dir, "app", first)
+	if err := os.MkdirAll(filepath.Join(written, "data"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(written, "data", "keep.txt"), []byte("data"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	second := mustUpload(t, c, "app", project)
+	if second == first {
+		t.Fatal("a folder with a container's data was reused")
+	}
+	if data, err := os.ReadFile(filepath.Join(written, "data", "keep.txt")); err != nil || string(data) != "data" {
+		t.Fatalf("the written folder was changed: %q %v", data, err)
+	}
+	if _, err := os.Stat(filepath.Join(dir, "app", second, "data")); !os.IsNotExist(err) {
+		t.Fatalf("the new snapshot holds the container's data: %v", err)
+	}
+	for _, name := range []string{"main.pkl", "nginx.conf"} {
+		if _, err := os.Stat(filepath.Join(dir, "app", second, name)); err != nil {
+			t.Fatalf("the new snapshot lacks %s: %v", name, err)
+		}
+	}
+	// The clean copy is reused from then on.
+	if third := mustUpload(t, c, "app", project); third != second {
+		t.Fatalf("the clean copy is reused: %s %s", second, third)
+	}
+
+	// A file edited in place, with the same size, is also a difference.
+	if err := os.WriteFile(filepath.Join(dir, "app", second, "nginx.conf"), []byte("server []"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if fourth := mustUpload(t, c, "app", project); fourth == first || fourth == second {
+		t.Fatalf("an edited file was not noticed: %s", fourth)
+	}
+}
+
+// touch changes a stored snapshot the way a container bound into it could.
+func touch(t *testing.T, dir, stack, id string, change func(folder string)) {
+	t.Helper()
+	change(filepath.Join(dir, stack, id))
+}
+
+func TestUploadNoticesWhatElseChangedInAStoredSnapshot(t *testing.T) {
+	project := archive(t, [2]string{"main.pkl", "one"}, [2]string{"conf/", ""}, [2]string{"conf/app.conf", "a"}, [2]string{"link", "->main.pkl"})
+	changes := map[string]func(folder string){
+		"a link pointed elsewhere": func(f string) {
+			_ = os.Remove(filepath.Join(f, "link"))
+			if err := os.Symlink("conf/app.conf", filepath.Join(f, "link")); err != nil {
+				t.Fatal(err)
+			}
+		},
+		"a file's permissions": func(f string) {
+			if err := os.Chmod(filepath.Join(f, "conf", "app.conf"), 0o600); err != nil {
+				t.Fatal(err)
+			}
+		},
+		"a folder's permissions": func(f string) {
+			if err := os.Chmod(filepath.Join(f, "conf"), 0o777); err != nil {
+				t.Fatal(err)
+			}
+		},
+		"a folder's sticky bit": func(f string) {
+			if err := os.Chmod(filepath.Join(f, "conf"), 0o755|os.ModeSticky); err != nil {
+				t.Fatal(err)
+			}
+		},
+		"a second name for a file": func(f string) {
+			if err := os.Link(filepath.Join(f, "conf", "app.conf"), filepath.Join(filepath.Dir(f), "outside-name")); err != nil {
+				t.Fatal(err)
+			}
+		},
+		"a file replaced by a pipe": func(f string) {
+			p := filepath.Join(f, "conf", "app.conf")
+			_ = os.Remove(p)
+			if err := syscall.Mkfifo(p, 0o644); err != nil {
+				t.Fatal(err)
+			}
+		},
+		"a file removed": func(f string) { _ = os.Remove(filepath.Join(f, "conf", "app.conf")) },
+	}
+	for name, change := range changes {
+		t.Run(name, func(t *testing.T) {
+			c, _, _, dir := deploying(t)
+			first := mustUpload(t, c, "app", project)
+			touch(t, dir, "app", first, change)
+			if second := mustUpload(t, c, "app", project); second == first {
+				t.Fatal("a changed snapshot was reused")
+			}
+		})
+	}
+}
+
+func TestUploadStopsAtTheCopyLimit(t *testing.T) {
+	c, _, _, dir := deploying(t)
+	project := archive(t, [2]string{"main.pkl", "one"})
+	seen := map[string]bool{}
+	for i := 0; i < maxSnapshotCopies; i++ {
+		id := mustUpload(t, c, "app", project)
+		if seen[id] {
+			t.Fatalf("copy %d reused %s", i, id)
+		}
+		seen[id] = true
+		touch(t, dir, "app", id, func(f string) {
+			if err := os.WriteFile(filepath.Join(f, "log.txt"), []byte("x"), 0o644); err != nil {
+				t.Fatal(err)
+			}
+		})
+	}
+	_, err := uploadSummed(t, c, "app", project)
+	wantReason(t, err, agentapi.ReasonLimitExceeded)
+	entries, _ := os.ReadDir(filepath.Join(dir, "app"))
+	folders := 0
+	for _, e := range entries {
+		if e.IsDir() {
+			folders++
+		}
+	}
+	if folders != maxSnapshotCopies {
+		t.Errorf("%d folders kept, want %d", folders, maxSnapshotCopies)
+	}
+}
+
+func TestUploadGoesAroundAFolderItCannotRead(t *testing.T) {
+	if os.Geteuid() == 0 {
+		t.Skip("root reads everything")
+	}
+	c, _, _, dir := deploying(t)
+	project := archive(t, [2]string{"main.pkl", "one"}, [2]string{"conf/", ""}, [2]string{"conf/app.conf", "a"})
+	first := mustUpload(t, c, "app", project)
+	locked := filepath.Join(dir, "app", first, "conf")
+	if err := os.Chmod(locked, 0); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = os.Chmod(locked, 0o755) })
+	second := mustUpload(t, c, "app", project)
+	if second == first {
+		t.Fatal("an unreadable snapshot was reused")
+	}
+}
+
+func TestUploadReplacesOnlyWhatIsNotThere(t *testing.T) {
+	c, _, _, dir := deploying(t)
+	project := archive(t, [2]string{"main.pkl", "one"})
+	sum := sha256.Sum256(project)
+	id := snapshotID("app", sum[:], 0)
+
+	// A leftover folder without its metadata is a failed upload: it is replaced.
+	left := filepath.Join(dir, "app", id)
+	if err := os.MkdirAll(left, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(left, "junk"), []byte("x"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if got := mustUpload(t, c, "app", project); got != id {
+		t.Fatalf("id %s, want %s", got, id)
+	}
+	if _, err := os.Stat(filepath.Join(left, "junk")); !os.IsNotExist(err) {
+		t.Errorf("the leftover is still there: %v", err)
+	}
+
+	// Metadata that cannot be read is not the same as none: nothing is removed.
+	if err := os.WriteFile(filepath.Join(left, "data.txt"), []byte("container data"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	meta := left + ".json"
+	if err := os.Remove(meta); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Mkdir(meta, 0o700); err != nil { // reading it fails, and not with "does not exist"
+		t.Fatal(err)
+	}
+	_, err := uploadSummed(t, c, "app", project)
+	wantReason(t, err, agentapi.ReasonInternal)
+	if data, err := os.ReadFile(filepath.Join(left, "data.txt")); err != nil || string(data) != "container data" {
+		t.Fatalf("the folder was touched: %q %v", data, err)
 	}
 }
