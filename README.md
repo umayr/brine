@@ -397,6 +397,30 @@ config {
 Keep `config.name` equal to the Brine stack name. The starter template syncs it while
 you type, and the server rewrites the placeholder on create if it was left as `my-app`.
 
+### Drift
+
+For the owner, a stack's status line says whether it still runs what Brine last deployed. Brine asks the
+stack's host, its own agent included, for Dill's plan of the last successful deploy: the same request and
+the files it used, which the host keeps. Nothing is uploaded, written or saved, and no secret file is
+delivered. Brine never compares the running containers itself.
+
+- **matches the last deploy:** the plan changes nothing. Kept resources and images pulled on every deploy do
+  not count.
+- **changed outside Brine:** the plan would change something; the line names each resource, the change and the
+  fields, never their values.
+- **drift unknown:** the host could not be reached, refused or failed the check. The reason, and for a coded
+  refusal what to fix, is shown.
+- **not compared:** the last deploy cannot be planned again: its variables changed (their values are not kept),
+  the host's engine changed, or its files are no longer on the host. It is also not compared while a request on
+  the stack is being planned, applied or has no final answer, and after a stop through Brine.
+- **source changed since the last deploy:** the files, entrypoint or variables a deploy would send now differ
+  from the last deploy's, by digest.
+
+Nothing is compared before the first successful deploy, while a deploy runs, or after one whose outcome is
+unknown. The check runs when the page opens, again under the Live Updates preference but no more often than
+every 30 seconds (each one is a plan on the host), and with **Check again**. Results are reused for 20 seconds,
+unless a request on the stack was sent since.
+
 ### Upgrading existing stacks to Dill 0.20
 
 Dill 0.19 moved to a strictly typed schema with object forms only, and 0.20
@@ -530,15 +554,19 @@ npm run test:ui
 To use an existing Chromium-compatible browser instead, set
 `PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH` to its executable before running the UI tests.
 The suite runs source/component contracts and browser checks against automatically
-managed disposable fixtures on localhost ports 18082 and 18083 (the latter tests
-synthetic sign-in). These ports must be free; existing servers are not reused.
+managed disposable fixtures on localhost ports 18082 to 18273 (18082 is the main
+fixture, 18083 tests synthetic sign-in). These ports must be free; existing servers
+are not reused. To run a second copy of the suite at the same time, for example
+from another checkout, give it another base: every port is
+`BRINE_TEST_PORT_BASE` (default 18000) plus a fixed offset, so
+`BRINE_TEST_PORT_BASE=28000 npm run test:ui` uses 28082 to 28273.
 The managed fixtures never use a real Dill or engine. Screenshots are saved
 under `test-results/`; these checks do not run lifecycle actions.
 
 To include the production credential flow, set `BRINE_CREDENTIAL_FIXTURE_DIR`
 to a disposable private directory with the ancestry required by
 [file-backed auth](#data-directory). The test uses a unique child directory and
-localhost port 18085, without a real engine or Dill.
+localhost port 18085 (offset 85 from the base), without a real engine or Dill.
 
  To use a separately
 started disposable login instance, set `BRINE_VISUAL_BASE_URL` and

@@ -2,13 +2,16 @@ package api
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
+	"mime"
 	"net/http"
 	"net/url"
 	"os"
+	"path"
 	"slices"
 	"strings"
 	"time"
@@ -506,9 +509,31 @@ func (h *stackHandler) getFile(w http.ResponseWriter, r *http.Request) {
 	}
 	defer unlock()
 	filename := routeFilename(r)
-	content, err := h.store.ReadFile(name, filename)
+	var content string
+	var err error
+	if gf, ok := h.store.(store.GitFiles); ok && h.isGitStack(name) {
+		var raw []byte
+		raw, err = gf.ReadGitFile(name, filename)
+		content = string(raw)
+	} else {
+		content, err = h.store.ReadFile(name, filename)
+	}
+	if err == nil && !h.shippedFile(r.Context(), name, filename) {
+		err = errors.New("not a file the stack deploys")
+	}
 	if err != nil {
 		writeError(w, http.StatusNotFound, "Stack file unavailable; check the file name and local workspace storage")
+		return
+	}
+	// ?raw=1 is the file as the bytes it holds, as a download.
+	if r.URL.Query().Get("raw") == "1" {
+		httpx.ServeAttachment(w, path.Base(filename), []byte(content))
+		return
+	}
+	// A file that is not text has no content to show: it says so and how big
+	// it is, and is fetched with ?raw=1.
+	if !store.IsPklFile(path.Base(filename)) && store.IsBinary([]byte(content)) {
+		writeJSON(w, http.StatusOK, map[string]any{"filename": filename, "binary": true, "size": len(content)})
 		return
 	}
 	writeJSON(w, http.StatusOK, map[string]string{"filename": filename, "content": content})
@@ -524,6 +549,26 @@ func (h *stackHandler) writeFile(w http.ResponseWriter, r *http.Request) {
 	}
 	defer unlock()
 	filename := routeFilename(r)
+	// A body of application/octet-stream is the file's bytes themselves.
+	if mt, _, _ := mime.ParseMediaType(r.Header.Get("Content-Type")); mt == "application/octet-stream" {
+		files, ok := h.store.(store.BinaryFiles)
+		if !ok {
+			writeError(w, http.StatusBadRequest, "This storage cannot keep binary files")
+			return
+		}
+		data, err := io.ReadAll(http.MaxBytesReader(w, r.Body, store.MaxFileBytes+1))
+		if err != nil {
+			writeError(w, http.StatusRequestEntityTooLarge, "The file is larger than the stack's files may be")
+			return
+		}
+		if err := files.WriteFileBytes(name, filename, data); err != nil {
+			writeError(w, http.StatusBadRequest, err.Error())
+			return
+		}
+		checkpoint(w, name)
+		w.WriteHeader(http.StatusNoContent)
+		return
+	}
 	var body struct {
 		Content string `json:"content"`
 	}
@@ -804,4 +849,28 @@ func routeFilename(r *http.Request) string {
 		return decoded
 	}
 	return name
+}
+
+// shippedFile reports whether filename is a file the stack deploys: any kept
+// file of a workspace stack, and of a Git stack only what Git tracks or the
+// editor keeps, not what a container wrote there through a bind.
+func (h *stackHandler) shippedFile(ctx context.Context, name, filename string) bool {
+	stack, err := h.store.Get(name)
+	if err != nil {
+		return false
+	}
+	if stack.Git == nil {
+		return true
+	}
+	repo, err := h.store.RepoDir(name)
+	if err != nil || h.git == nil {
+		return false
+	}
+	own, _ := h.store.GitSourceFiles(name)
+	return h.git.Shipped(ctx, repo, stack.Git.Folder, own, filename)
+}
+
+func (h *stackHandler) isGitStack(name string) bool {
+	stack, err := h.store.Get(name)
+	return err == nil && stack.Git != nil
 }

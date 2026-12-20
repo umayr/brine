@@ -1,11 +1,12 @@
 const { test, expect } = require('@playwright/test');
 const { startScenarios } = require('./helpers/scenario-fixture.cjs');
+const { testPort } = require('./helpers/ports.cjs');
 const fixtureBase = process.env.BRINE_FIXTURE_BASE_URL;
 
 // Scenario fixtures (cmd/brine-fixture --scenario) on the ports assigned to this page group.
 let fixtures;
 test.describe.configure({ mode: 'serial' });
-test.beforeAll(async () => { fixtures = await startScenarios({ busy: 18112, clear: 18113, unavailable: 18114 }); });
+test.beforeAll(async () => { fixtures = await startScenarios({ busy: testPort(112), clear: testPort(113), unavailable: testPort(114) }); });
 test.afterAll(() => fixtures?.stop());
 
 const item = (page, title) => page.locator('.ui-attention-item').filter({ has: page.locator('.ui-attention-title', { hasText: title }) });

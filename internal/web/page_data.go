@@ -109,6 +109,8 @@ type stackDetailData struct {
 	// this machine always has LocalDeploy; LocalDeploysOff then says why it
 	// cannot deploy, when it cannot.
 	HostDeploy, LocalDeploy bool
+	// Drift shows whether the stack still runs what Brine last deployed.
+	Drift bool
 	// LocalDataPath is the folder of a stack on this machine that Delete leaves in
 	// place: its bind-mounted files and what its containers wrote there.
 	LocalDataPath   string
@@ -135,7 +137,15 @@ type stackEditorData struct {
 	ActiveFileURL string
 	// PlainFile is a file that is not Pkl, such as a config a stack binds: it is
 	// saved as it is, and Dill neither validates nor formats it.
-	PlainFile         bool
+	PlainFile bool
+	// BinaryFile is a plain file that is not text: it is listed, downloaded,
+	// replaced and deleted, never edited here. FileSize is its size in bytes.
+	BinaryFile bool
+	// ReadOnlyFile is a tracked file of a Git stack: shown and downloaded, never
+	// replaced or deleted here.
+	ReadOnlyFile      bool
+	FileSize          int
+	DownloadURL       string
 	NestedListWarning bool
 	CheckpointNotice  string
 	pageData

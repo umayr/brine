@@ -150,3 +150,14 @@ details.stack-help .ui-raw { margin-top: var(--space-1-5); }
 .stack-loading .ui-spinner { width: 1rem; height: 1rem; margin: 0; }
 @media (prefers-reduced-motion: reduce) { .stack-loading .ui-spinner { animation: none; } }
 .stack-inv-error { padding: var(--space-4) var(--space-5); color: var(--status-err); }
+
+/* drift in the status line: the swapped wrapper takes no box of its own */
+.stack-drift { display: contents; }
+.stack-drift-quiet { color: var(--text-muted); }
+.stack-drift-matches { color: var(--text-default); }
+/* a link in the status line, not a control: the app's button height and weight do not apply */
+.ui-statusline .ui-button.stack-drift-check { --btn-pad-x: 0; min-block-size: 0; padding-block: 0; font: inherit; font-weight: var(--font-weight-normal); }
+/* its note joins the status line's other notes, after every item; on a narrow
+   screen, where the items wrap, it stays under its badge instead */
+.stack-drift .ui-statusline-note { order: 1; }
+@media (max-width: 680px) { .stack-drift .ui-statusline-note { order: 0; } }

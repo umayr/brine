@@ -1,6 +1,7 @@
 package web
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"io"
@@ -12,6 +13,7 @@ import (
 	"strings"
 
 	"github.com/go-chi/chi/v5"
+	"github.com/umayr/brine/internal/audit"
 	"github.com/umayr/brine/internal/auth"
 	"github.com/umayr/brine/internal/dill"
 	"github.com/umayr/brine/internal/engine"
@@ -240,6 +242,8 @@ func (h *Handler) stackDetailWithVariableError(w http.ResponseWriter, r *http.Re
 		RetiredBinding:   h.retiredBindingFor(r, stack),
 	}
 	h.addHostTarget(r.Context(), detail, stack)
+	// Drift is a plan on the stack's host, which only the owner may ask for.
+	detail.Drift = detail.HostDeploy && auth.IsOwner(r) && auth.CookieAuthenticated(r)
 	h.render(w, r, "stacks/detail.html", detail)
 }
 
@@ -285,7 +289,21 @@ func (h *Handler) stackEditor(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 
-	content, err := h.editorReadFile(name, activeFile)
+	if stack.Git != nil && !h.shippedFile(r.Context(), name, activeFile) {
+		http.Error(w, activeFile+" is "+store.ErrNotKept.Error(), http.StatusNotFound)
+		return
+	}
+	// A Git stack's tracked file that is not Pkl, such as a certificate, is read
+	// from the checkout and only shown, never saved.
+	gitFile := false
+	var content string
+	if gf, ok := h.store.(store.GitFiles); ok && stack.Git != nil && !store.IsPklFile(path.Base(activeFile)) {
+		var raw []byte
+		raw, err = gf.ReadGitFile(name, activeFile)
+		content, gitFile = string(raw), true
+	} else {
+		content, err = h.editorReadFile(name, activeFile)
+	}
 	if errors.Is(err, store.ErrNotKept) {
 		http.Error(w, activeFile+" is "+store.ErrNotKept.Error(), http.StatusNotFound)
 		return
@@ -312,7 +330,12 @@ func (h *Handler) stackEditor(w http.ResponseWriter, r *http.Request) {
 	if entrypoint == "" {
 		entrypoint = "compose.pkl"
 	}
+	size := len(content)
+	binary := !store.IsPklFile(path.Base(activeFile)) && store.IsBinary([]byte(content))
 	fileContents := map[string]string{activeFile: content}
+	if binary {
+		content, fileContents = "", map[string]string{}
+	}
 	if activeFile != entrypoint {
 		entrypointContent, err := h.store.ReadFile(name, entrypoint)
 		if err != nil {
@@ -329,6 +352,10 @@ func (h *Handler) stackEditor(w http.ResponseWriter, r *http.Request) {
 		ActiveFile:         activeFile,
 		NestedFile:         isNestedModule(activeFile),
 		PlainFile:          !store.IsPklFile(path.Base(activeFile)),
+		BinaryFile:         binary,
+		ReadOnlyFile:       gitFile,
+		FileSize:           size,
+		DownloadURL:        "/web/stacks/" + url.PathEscape(name) + "/download?file=" + url.QueryEscape(activeFile),
 		ActiveFileURL:      url.PathEscape(activeFile),
 		NestedListWarning:  nestedListWarning,
 		CheckpointNotice:   checkpointWarning(store.SourceCheckpointStatus(r.URL.Query().Get("checkpoint"))),
@@ -966,4 +993,109 @@ func routeFilename(r *http.Request) string {
 		return decoded
 	}
 	return name
+}
+
+// stackFileUpload keeps an uploaded file, of any bytes, in a workspace stack: a
+// new file under the name given or the one it came with, or the bytes of a file
+// that is already kept.
+func (h *Handler) stackFileUpload(w http.ResponseWriter, r *http.Request) {
+	checkpoint, release := h.BeginSourceSave(r)
+	defer release()
+	name := chi.URLParam(r, "name")
+	unlock, admitted := h.admitStack(w, r, name)
+	if !admitted {
+		return
+	}
+	defer unlock()
+	files, ok := h.store.(store.BinaryFiles)
+	if !ok {
+		h.renderAlert(w, "error", "This storage cannot keep uploaded files")
+		return
+	}
+	// A little more than the limit, so a file one byte over is refused by the
+	// store with its reason, not cut short here.
+	r.Body = http.MaxBytesReader(w, r.Body, store.MaxFileBytes+1<<20)
+	if err := r.ParseMultipartForm(1 << 20); err != nil {
+		h.renderAlert(w, "error", "The upload could not be read; it may be larger than "+strconv.Itoa(store.MaxFileBytes>>20)+" MiB")
+		return
+	}
+	defer r.MultipartForm.RemoveAll()
+	file, header, err := r.FormFile("file")
+	if err != nil {
+		h.renderAlert(w, "error", "Choose a file to upload")
+		return
+	}
+	defer file.Close()
+	data, err := io.ReadAll(io.LimitReader(file, store.MaxFileBytes+1))
+	if err != nil {
+		h.renderAlert(w, "error", "The upload could not be read")
+		return
+	}
+	filename := strings.TrimSpace(r.FormValue("path"))
+	if filename == "" {
+		filename = path.Base(strings.ReplaceAll(header.Filename, "\\", "/"))
+	}
+	if err := files.WriteFileBytes(name, filename, data); err != nil {
+		h.renderAlert(w, "error", err.Error())
+		return
+	}
+	audit.NoteObject(r.Context(), name+"/"+filename)
+	w.Header().Set("HX-Redirect", checkpointNotice(w, checkpoint(name), "/stacks/"+name+"/edit?file="+url.QueryEscape(filename)))
+	w.WriteHeader(http.StatusOK)
+}
+
+func (h *Handler) isGitStack(name string) bool {
+	stack, err := h.store.Get(name)
+	return err == nil && stack.Git != nil
+}
+
+// shippedFile reports whether filename is a file the stack deploys. A workspace
+// stack's store already says so; a Git stack's checkout also holds what a
+// container wrote through a bind, which is neither read nor downloaded.
+func (h *Handler) shippedFile(ctx context.Context, name, filename string) bool {
+	stack, err := h.store.Get(name)
+	if err != nil {
+		return false
+	}
+	if stack.Git == nil {
+		return true
+	}
+	repo, err := h.store.RepoDir(name)
+	if err != nil {
+		return false
+	}
+	own, _ := h.store.GitSourceFiles(name)
+	return h.git.Shipped(ctx, repo, stack.Git.Folder, own, filename)
+}
+
+// stackFileDownload sends a kept file as the bytes it holds, never as a page.
+func (h *Handler) stackFileDownload(w http.ResponseWriter, r *http.Request) {
+	name := chi.URLParam(r, "name")
+	unlock, admitted := h.admitStack(w, r, name)
+	if !admitted {
+		return
+	}
+	defer unlock()
+	files, ok := h.store.(store.BinaryFiles)
+	if !ok {
+		http.Error(w, "File unavailable", http.StatusNotFound)
+		return
+	}
+	filename := r.URL.Query().Get("file")
+	if !h.shippedFile(r.Context(), name, filename) {
+		http.Error(w, "File unavailable", http.StatusNotFound)
+		return
+	}
+	var data []byte
+	var err error
+	if gf, ok := h.store.(store.GitFiles); ok && h.isGitStack(name) {
+		data, err = gf.ReadGitFile(name, filename)
+	} else {
+		data, err = files.ReadFileBytes(name, filename)
+	}
+	if err != nil {
+		http.Error(w, "File unavailable", http.StatusNotFound)
+		return
+	}
+	httpx.ServeAttachment(w, path.Base(filename), data)
 }

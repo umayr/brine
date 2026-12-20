@@ -761,6 +761,34 @@ func TestFSStoreSourceIgnoresAnEmptiedFolder(t *testing.T) {
 	}
 }
 
+// A binary file is part of the source: captured with its exact bytes, put back
+// by a restore, and a restore never reads it as text.
+func TestFSStoreSourceCapturesAndRestoresBinaryFiles(t *testing.T) {
+	ctx := context.Background()
+	s, dir, _ := sourceTestWorkspace(t)
+	data := make([]byte, 256)
+	for i := range data {
+		data[i] = byte(i)
+	}
+	sourceTestOK(t, s.WriteFileBytes(sourceTestName, "certs/server.p12", data))
+	snapshot := sourceTestReview(t, s)
+	if !bytes.Equal(snapshot.Files["certs/server.p12"], data) {
+		t.Fatalf("captured %d bytes", len(snapshot.Files["certs/server.p12"]))
+	}
+	captureID, restoreID, rescueID := strings.Repeat("a", 64), strings.Repeat("b", 64), strings.Repeat("c", 64)
+	sourceTestOK(t, s.CommitSource(ctx, sourceTestName, snapshot.Baseline, func(store.SourceView) (store.SourceUpdate, error) {
+		return store.SourceUpdate{NewRevisions: []string{captureID}}, nil
+	}))
+	sourceTestOK(t, s.WriteFileBytes(sourceTestName, "certs/server.p12", []byte{0, 0, 0}))
+	live := sourceTestReview(t, s)
+	sourceTestOK(t, s.CommitSource(ctx, sourceTestName, live.Baseline, func(store.SourceView) (store.SourceUpdate, error) {
+		return store.SourceUpdate{NewRevisions: []string{rescueID, restoreID}, Entrypoint: snapshot.Entrypoint, Files: snapshot.Files}, nil
+	}))
+	if got := sourceTestRead(t, filepath.Join(dir, "certs", "server.p12")); !bytes.Equal(got, data) {
+		t.Fatalf("restored %d bytes", len(got))
+	}
+}
+
 // A folder below the stack's own is made 0700 by a save and by a restore; an
 // older 0755 one is still source; one others can write to is not, and the
 // message names it and the fix.
