@@ -140,7 +140,7 @@ older `dill` ignores the marker and does not wait.
   its first deploy is refused with `data_left_behind` (an agent before Dill
   v0.29.0 says `invalid_config`) naming both paths if data is there; move the data
   into the stack's folder first. A recipe whose secret configuration or source is
-  unavailable is refused with `secret_unavailable`, with a fixed message. Needs Dill v0.28.0 or later (v0.28.1 for the checks on a bind that moves, which Brine bundles). Brine uploads every
+  unavailable is refused with `secret_unavailable`, with a fixed message. Needs Dill v0.28.0 or later (v0.28.1 for the checks on a bind that moves, v0.29.0 for the `data_left_behind` and `secret_unavailable` codes, which Brine bundles). Brine uploads every
   file as mode 0644, so a shipped file is 0644 (never writable by group or
   others) and a bound script loses its executable bit, as it did before: run it
   through its interpreter, or keep it outside the project.
