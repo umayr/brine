@@ -129,13 +129,15 @@ func (e *hostEngines) read(ctx context.Context, id, kind string) (any, error) {
 }
 
 // readWithin is read, except that a result newer than age is used as it is,
-// unless a read since has failed. The check for one and for a read in flight
-// are made together, so a read that ends in between cannot cause a second one.
+// unless a read since has failed or it is not of the engine the host has now,
+// both known. The check for one and for a read in flight are made together,
+// so a read that ends in between cannot cause a second one.
 func (e *hostEngines) readWithin(ctx context.Context, id, kind string, age time.Duration) (any, error) {
 	key := flightKey(id, kind)
+	engineID := e.engineOf(id)
 	e.mu.Lock()
 	_, failedSince := e.failed[key]
-	if last := e.last[key]; age > 0 && last != nil && !failedSince && e.now().Sub(last.at) < age {
+	if last := e.last[key]; age > 0 && last != nil && !failedSince && e.now().Sub(last.at) < age && last.engine != "" && last.engine == engineID {
 		val := last.val
 		e.mu.Unlock()
 		return val, nil
@@ -158,12 +160,7 @@ func (e *hostEngines) readWithin(ctx context.Context, id, kind string, age time.
 func (e *hostEngines) run(id, kind string, call *readCall) {
 	ctx, cancel := context.WithTimeout(context.Background(), e.timeout)
 	defer cancel()
-	var engineID string
-	if e.dir != nil {
-		if host, ok := e.dir.Get(id); ok {
-			engineID = host.Description.GetEngine().GetId()
-		}
-	}
+	engineID := e.engineOf(id)
 	val, err := e.fetch(ctx, id, kind)
 	err = readFailed(ctx, err)
 	e.mu.Lock()
@@ -177,6 +174,18 @@ func (e *hostEngines) run(id, kind string, call *readCall) {
 	e.mu.Unlock()
 	call.val, call.err = val, err
 	close(call.done)
+}
+
+// engineOf is the engine ID the directory has for a host now, or empty.
+func (e *hostEngines) engineOf(id string) string {
+	if e.dir == nil {
+		return ""
+	}
+	host, ok := e.dir.Get(id)
+	if !ok {
+		return ""
+	}
+	return host.Description.GetEngine().GetId()
 }
 
 // readState is the group state a failed read gives.

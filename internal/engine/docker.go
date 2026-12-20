@@ -31,9 +31,10 @@ type DockerEngine struct {
 	restartMu    sync.Mutex
 	restartCache map[string]restartSample
 
-	// notPodman is set once the engine has answered that it has no Podman
-	// list of its own, so a Docker engine is asked for it only once.
-	notPodman atomic.Bool
+	// notPodmanAt is when the engine last answered that it has no Podman list
+	// of its own (Unix nanoseconds; 0: never), so a Docker engine is asked for
+	// it again only after notPodmanFor.
+	notPodmanAt atomic.Int64
 }
 
 // NewDockerEngineWithHost creates a Docker-compatible Engine using an explicit
@@ -111,9 +112,17 @@ func (e *DockerEngine) ListContainers(ctx context.Context) ([]ContainerInfo, err
 // of every container that has a healthcheck, and it is not asked again. Any
 // other failure leaves the health unknown, as it was.
 func (e *DockerEngine) fillHealth(ctx context.Context, out []ContainerInfo) {
-	if e.notPodman.Load() || !slices.ContainsFunc(out, func(c ContainerInfo) bool { return c.State == "running" && c.HealthStatus == nil }) {
+	if at := e.notPodmanAt.Load(); at != 0 && time.Since(time.Unix(0, at)) < notPodmanFor {
 		return
 	}
+	if !slices.ContainsFunc(out, func(c ContainerInfo) bool { return c.State == "running" && c.HealthStatus == nil }) {
+		return
+	}
+	// The list it adds to has already answered: a Podman list that stalls
+	// leaves the health unknown, never the list waiting. Many callers have no
+	// deadline of their own.
+	ctx, cancel := context.WithTimeout(ctx, podmanHealthTimeout)
+	defer cancel()
 	dial := e.cli.Dialer()
 	transport := &http.Transport{DialContext: func(ctx context.Context, _, _ string) (net.Conn, error) { return dial(ctx) }, DisableKeepAlives: true}
 	request, err := http.NewRequestWithContext(ctx, http.MethodGet, "http://podman/v4.0.0/libpod/containers/json?all=true", nil)
@@ -126,7 +135,7 @@ func (e *DockerEngine) fillHealth(ctx context.Context, out []ContainerInfo) {
 	}
 	defer response.Body.Close()
 	if response.StatusCode == http.StatusNotFound {
-		e.notPodman.Store(true)
+		e.notPodmanAt.Store(time.Now().UnixNano())
 		return
 	}
 	var list []struct {
@@ -148,6 +157,14 @@ func (e *DockerEngine) fillHealth(ctx context.Context, out []ContainerInfo) {
 		}
 	}
 }
+
+// podmanHealthTimeout bounds the Podman list that fillHealth asks for, and
+// notPodmanFor is how long an engine that has none is not asked again (an
+// address can come to serve another engine).
+var (
+	podmanHealthTimeout = 3 * time.Second
+	notPodmanFor        = 10 * time.Minute
+)
 
 // healthOfStatus is the health a Docker list's Status carries, as in
 // "Up 21 seconds (unhealthy)", "Up 2 hours (healthy)" or "Up 3 seconds

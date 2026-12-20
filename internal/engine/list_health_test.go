@@ -7,6 +7,7 @@ import (
 	"net/http/httptest"
 	"sync/atomic"
 	"testing"
+	"time"
 
 	"github.com/docker/docker/client"
 )
@@ -108,5 +109,57 @@ func TestPodmanListFailureLeavesHealthUnknown(t *testing.T) {
 	}
 	if libpod.Load() != 2 {
 		t.Errorf("a failed Podman list was not asked again: %d", libpod.Load())
+	}
+}
+
+// A Podman list that stalls leaves the health unknown and never holds up the
+// list that already answered, even for a caller with no deadline.
+func TestStalledPodmanListDoesNotHoldTheList(t *testing.T) {
+	defer func(d time.Duration) { podmanHealthTimeout = d }(podmanHealthTimeout)
+	podmanHealthTimeout = 200 * time.Millisecond
+	release := make(chan struct{})
+	defer close(release)
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/v1.41/containers/json":
+			fmt.Fprint(w, `[{"Id":"a","State":"running","Status":"Up 5 minutes"}]`)
+		case "/v4.0.0/libpod/containers/json":
+			select {
+			case <-release:
+			case <-r.Context().Done():
+			}
+		}
+	}))
+	defer server.Close()
+	cli, err := client.NewClientWithOpts(client.WithHost("tcp://"+server.Listener.Addr().String()), client.WithVersion("1.41"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer cli.Close()
+	e := &DockerEngine{cli: cli}
+	start := time.Now()
+	list, err := e.ListContainers(context.Background())
+	if err != nil || len(list) != 1 || list[0].HealthStatus != nil {
+		t.Fatalf("%v %+v", err, list)
+	}
+	if took := time.Since(start); took > 2*time.Second {
+		t.Errorf("the list waited %v for a stalled Podman list", took)
+	}
+}
+
+// An engine that had no Podman list is asked again after a while: an address
+// can come to serve another engine.
+func TestNotPodmanIsForgottenAfterAWhile(t *testing.T) {
+	e, libpod := listEngine(t, `[{"Id":"a","State":"running","Status":"Up 5 minutes"}]`, "")
+	ctx := context.Background()
+	_, _ = e.ListContainers(ctx)
+	_, _ = e.ListContainers(ctx)
+	if libpod.Load() != 1 {
+		t.Fatalf("asked %d times", libpod.Load())
+	}
+	e.notPodmanAt.Store(time.Now().Add(-notPodmanFor - time.Second).UnixNano())
+	_, _ = e.ListContainers(ctx)
+	if libpod.Load() != 2 {
+		t.Errorf("not asked again after notPodmanFor: %d", libpod.Load())
 	}
 }

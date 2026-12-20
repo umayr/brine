@@ -366,3 +366,23 @@ func TestDashboardReusesARecentRead(t *testing.T) {
 		t.Errorf("after a failure: %d lists", n)
 	}
 }
+
+// A recent read of another engine, or of an engine not known then, is not
+// reused.
+func TestDashboardReuseNeedsTheSameKnownEngine(t *testing.T) {
+	rig := newGroupsRig(t)
+	eng := hosttest.NewEngine("e", running("x"))
+	id, _ := rig.pair("alpha", agentapi.Access_ACCESS_DEPLOY, eng)
+	before := eng.Lists()
+	rig.get("/web/dashboard/hosts")
+	e := rig.handler.hosts.engines
+	for i, other := range []string{"docker:replaced", ""} {
+		e.mu.Lock()
+		e.last[flightKey(id, kindContainers)].engine = other
+		e.mu.Unlock()
+		rig.get("/web/dashboard/hosts")
+		if n := eng.Lists() - before; n != i+2 {
+			t.Errorf("read of engine %q reused: %d lists", other, n)
+		}
+	}
+}
