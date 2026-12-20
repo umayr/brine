@@ -57,8 +57,11 @@ type shipFolder struct {
 // shipPlan is what [Recipe.ShipBinds] would do now.
 type shipPlan struct {
 	stack, root, bindRoot string
-	files                 []shipFile
-	folders               []shipFolder
+	// keyed is the keyed digest the ledger holds, to compare a file on the host
+	// with a shipped one.
+	keyed   func(stack, rel, plain string) string
+	files   []shipFile
+	folders []shipFolder
 	// holds is the absolute bind sources that hold files once these are shipped.
 	holds map[string]bool
 	// restart is the services whose bound files are replaced, and why.
@@ -261,7 +264,7 @@ func (h *Host) shipping(ev *evaluated) (*shipPlan, error) {
 	if err != nil {
 		return nil, err
 	}
-	plan := &shipPlan{stack: ev.stack, root: ev.root, bindRoot: ev.bindRoot, holds: map[string]bool{}, restart: map[string]string{}, ledger: ledger}
+	plan := &shipPlan{keyed: h.keyed, stack: ev.stack, root: ev.root, bindRoot: ev.bindRoot, holds: map[string]bool{}, restart: map[string]string{}, ledger: ledger}
 	upload, err := os.OpenRoot(ev.root)
 	if err != nil {
 		return nil, &Error{Reason: ReasonInvalidRequest, Detail: "Root cannot be read"}
@@ -480,6 +483,86 @@ func (p *shipPlan) restarts() map[string]string {
 
 // holdsData says whether a bind source holds files once the plan has run.
 func (p *shipPlan) holdsData(source string) bool { return p != nil && p.holds[source] }
+
+// maxReproduceEntries bounds how many entries of an old bind source are compared
+// with what is shipped.
+const maxReproduceEntries = 10000
+
+// reproduces is for a bind that moves from the path had to the source want. It
+// says whether want is shipped, and, if so, the first thing in had that the
+// shipment would not reproduce: an entry that is not among the shipped files, or
+// a file whose content differs from the shipped one. Names only: it returns a
+// path inside had and never content. Links are not followed and count as
+// entries; what cannot be read, or is past the bound, is not reproduced.
+func (p *shipPlan) reproduces(want, had string) (shipped bool, left string) {
+	if !p.holdsData(want) {
+		return false, ""
+	}
+	rel, err := filepath.Rel(p.bindRoot, want)
+	if err != nil || !filepath.IsLocal(rel) && rel != "." {
+		return true, had
+	}
+	rel = filepath.ToSlash(rel)
+	// The shipped files under the source, by their path inside it.
+	files := map[string]shipFile{}
+	for _, f := range p.files {
+		switch {
+		case rel == ".":
+			files[f.rel] = f
+		case f.rel == rel:
+			files[""] = f
+		case strings.HasPrefix(f.rel, rel+"/"):
+			files[strings.TrimPrefix(f.rel, rel+"/")] = f
+		}
+	}
+	same := func(path string, f shipFile) bool {
+		in, err := os.Open(path)
+		if err != nil {
+			return false
+		}
+		defer in.Close()
+		sum := sha256.New()
+		if _, err := io.Copy(sum, in); err != nil {
+			return false
+		}
+		return p.keyed(p.stack, f.rel, hex.EncodeToString(sum.Sum(nil))) == f.sum
+	}
+	info, err := os.Lstat(had)
+	if err != nil {
+		return true, had
+	}
+	if !info.IsDir() {
+		if f, ok := files[""]; ok && info.Mode().IsRegular() && same(had, f) {
+			return true, ""
+		}
+		return true, filepath.Base(had)
+	}
+	entries := 0
+	failed := filepath.WalkDir(had, func(path string, d fs.DirEntry, err error) error {
+		if err != nil {
+			return errors.New(path)
+		}
+		if d.IsDir() {
+			return nil
+		}
+		name, rerr := filepath.Rel(had, path)
+		if rerr != nil {
+			return errors.New(path)
+		}
+		name = filepath.ToSlash(name)
+		if entries++; entries > maxReproduceEntries {
+			return errors.New(name)
+		}
+		if f, ok := files[name]; !ok || !d.Type().IsRegular() || !same(path, f) {
+			return errors.New(name)
+		}
+		return nil
+	})
+	if failed != nil {
+		return true, failed.Error()
+	}
+	return true, ""
+}
 
 // writes counts the steps that change the host.
 func (p *shipPlan) writes() bool {

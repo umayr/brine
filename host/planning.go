@@ -361,7 +361,7 @@ func observe(ctx context.Context, engine orchestrator.Engine, ev *evaluated, p *
 	if out.live, err = containers(ctx, engine, cfg, stack, p); err != nil {
 		return out, err
 	}
-	if err := strandedBinds(cfg, stack, out.live, values, ev.ship.holdsData); err != nil {
+	if err := strandedBinds(cfg, stack, out.live, values, ev.ship.reproduces); err != nil {
 		return out, err
 	}
 	if out.pulls, err = pulls(ctx, engine, cfg, request, p); err != nil {
@@ -639,9 +639,12 @@ func marshal(v any) []byte {
 // against a folder made for one request and now resolve against another, as
 // with a copy of the project per request.
 //
-// A source that ShipBinds is about to fill with the project's files counts as
-// holding them: what it holds is the project's own, not data to be moved.
-func strandedBinds(cfg *config.DillConfig, stack string, live []liveState, values []string, shipped func(string) bool) error {
+// A source that ShipBinds is about to fill with the project's files is not
+// refused for that alone, but only while what the old path holds is what the
+// shipment reproduces: reproduces says whether the new source is shipped, and
+// the first entry of the old path that is not, or whose content differs, which
+// is data a container wrote there. An identical copy passes.
+func strandedBinds(cfg *config.DillConfig, stack string, live []liveState, values []string, reproduces func(want, had string) (shipped bool, left string)) error {
 	byName := map[string]*orchestrator.LiveConfig{}
 	for _, item := range live {
 		if item.Live != nil {
@@ -666,9 +669,17 @@ func strandedBinds(cfg *config.DillConfig, stack string, live []liveState, value
 				if had.Type != "bind" || had.Target != want.Target || had.Source == want.Source {
 					continue
 				}
-				if holdsData(had.Source) && !holdsData(want.Source) && !shipped(want.Source) {
+				if !holdsData(had.Source) || holdsData(want.Source) {
+					continue
+				}
+				shipped, left := reproduces(want.Source, had.Source)
+				switch {
+				case !shipped:
 					return &Error{Reason: ReasonInvalidConfig, Detail: detail("the bind mount of service "+name+" at "+want.Target+
 						" would move from "+had.Source+" to "+want.Source+", which is missing or empty: move the data first", values)}
+				case left != "":
+					return &Error{Reason: ReasonInvalidConfig, Detail: detail("the bind mount of service "+name+" at "+want.Target+
+						" would move from "+had.Source+" to "+want.Source+", which the project fills without "+left+": move the data first", values)}
 				}
 			}
 		}
