@@ -262,7 +262,7 @@ func (in localInventory) dataInOwnFolder(ctx context.Context, s *store.Stack, co
 				// A folder of a workspace that holds files of the project is
 				// not moved: Brine ships those where they are. Only what a
 				// container put there is.
-				if held, ok := sourceBelow(s, rel); ok {
+				if held, ok := sourceBelow(s, src, rel); ok {
 					movable, err := movableBelow(src, rel, held)
 					if err != nil {
 						incomplete("what %s of %s holds (%v)", rel, s.Name, err)
@@ -300,14 +300,23 @@ func (in localInventory) dataInOwnFolder(ctx context.Context, s *store.Stack, co
 }
 
 // sourceBelow returns the files of the project that a workspace stack keeps
-// below the folder rel: the files its editor made and its Pkl files.
-func sourceBelow(s *store.Stack, rel string) (map[string]bool, bool) {
+// below the folder src (rel): the files its editor made, and any Pkl file there
+// is, at any depth.
+func sourceBelow(s *store.Stack, src, rel string) (map[string]bool, bool) {
 	held := map[string]bool{}
 	for _, f := range s.SourceFiles {
 		if strings.HasPrefix(f, rel+"/") {
 			held[f] = true
 		}
 	}
+	_ = filepath.WalkDir(src, func(p string, d fs.DirEntry, err error) error {
+		if err == nil && !d.IsDir() && store.IsPklFile(d.Name()) {
+			if r, e := filepath.Rel(src, p); e == nil {
+				held[rel+"/"+filepath.ToSlash(r)] = true
+			}
+		}
+		return nil
+	})
 	return held, len(held) > 0
 }
 
@@ -331,7 +340,7 @@ func movableBelow(dir, rel string, held map[string]bool) ([]string, error) {
 			}
 		}
 		switch {
-		case held[p] || strings.HasSuffix(p, ".pkl"):
+		case held[p] || !e.IsDir() && store.IsPklFile(e.Name()):
 		case e.IsDir() && below:
 			more, err := movableBelow(filepath.Join(dir, e.Name()), p, held)
 			if err != nil {

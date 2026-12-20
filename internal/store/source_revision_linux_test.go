@@ -12,6 +12,7 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -806,5 +807,39 @@ func TestFSStoreSourceFolderModes(t *testing.T) {
 	}
 	if v := sourceTestReview(t, s); string(v.Files["conf/sub/a.conf"]) != "x\n" {
 		t.Fatalf("history after restore: %v", v.Files)
+	}
+}
+
+// Pkl is source only from 0700 folders: a folder that is not, which a container
+// of the same user could have made, makes history unavailable when it holds
+// Pkl, and a plain unrecorded file there is only ignored. A folder of ignored
+// data does not count against the entries a walk allows.
+func TestFSStoreSourceTakesPklOnlyFromPrivateFolders(t *testing.T) {
+	ctx := context.Background()
+	s, dir, _ := sourceTestWorkspace(t)
+	sourceTestOK(t, s.WriteFile(sourceTestName, "conf/a.conf", "x\n"))
+	data := filepath.Join(dir, "data")
+	sourceTestOK(t, os.Mkdir(data, 0o755))
+	sourceTestOK(t, os.Chmod(data, 0o755))
+	sourceTestWrite(t, dir, "data/x.txt", "ignored\n")
+	if v := sourceTestReview(t, s); string(v.Files["conf/a.conf"]) != "x\n" || v.Files["data/x.txt"] != nil {
+		t.Fatalf("plain file in a 0755 folder: %v", v.Files)
+	}
+	sourceTestOK(t, os.WriteFile(filepath.Join(data, "x.pkl"), []byte("x = 1\n"), 0o600))
+	_, err := s.ReviewSource(ctx, sourceTestName)
+	if err == nil || !errors.Is(err, store.ErrSourceUnavailable) || !strings.Contains(err.Error(), "the folder data holds Pkl files; run chmod 700 on it") {
+		t.Fatalf("Pkl in a 0755 folder: %v", err)
+	}
+	sourceTestOK(t, os.Chmod(data, 0o700))
+	if v := sourceTestReview(t, s); string(v.Files["data/x.pkl"]) != "x = 1\n" {
+		t.Fatalf("Pkl in a 0700 folder: %v", v.Files)
+	}
+	// Much data a container keeps does not make history unavailable.
+	sourceTestOK(t, os.Remove(filepath.Join(data, "x.pkl")))
+	for i := range 400 {
+		sourceTestOK(t, os.WriteFile(filepath.Join(data, "f"+strconv.Itoa(i)), []byte("d"), 0o600))
+	}
+	if v := sourceTestReview(t, s); string(v.Files["conf/a.conf"]) != "x\n" || len(v.Ignored) < 400 {
+		t.Fatalf("a data folder: %d ignored", len(v.Ignored))
 	}
 }
