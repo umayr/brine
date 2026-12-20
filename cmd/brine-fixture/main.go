@@ -132,6 +132,14 @@ func main() {
 	if err := os.WriteFile(filepath.Join(moduleDir, "settings & local.pkl"), []byte("value = 1\n"), 0600); err != nil {
 		log.Fatal(err)
 	}
+	// A file that is not text, for the editor's download and replace panel.
+	binary := make([]byte, 256)
+	for i := range binary {
+		binary[i] = byte(i)
+	}
+	if err := st.WriteFileBytes("media", "certs/server.p12", binary); err != nil {
+		log.Fatal(err)
+	}
 	// Exercise receiver-incompatible filenames through the real preview handler.
 	if err := os.WriteFile(filepath.Join(dir, "stacks", "media", "<unsafe>.txt"), []byte("fixture"), 0600); err != nil {
 		log.Fatal(err)
@@ -327,6 +335,15 @@ func main() {
 	if err := server.Serve(listener); err != nil && err != http.ErrServerClosed {
 		log.Print(err)
 	}
+}
+
+// A fixture reads the bytes of a file and keeps no upload.
+func (s *fixtureStore) ReadFileBytes(name, filename string) ([]byte, error) {
+	return s.StackStore.(store.BinaryFiles).ReadFileBytes(name, filename)
+}
+
+func (*fixtureStore) WriteFileBytes(string, string, []byte) error {
+	return fmt.Errorf("fixture is read-only")
 }
 
 type fixtureStore struct {
