@@ -113,8 +113,11 @@
 // Plan and Apply refuse with [ReasonInvalidConfig], before any change, a
 // container whose bind source would move from a path that holds something to
 // one that is missing or an empty directory, and name both: move the data
-// first. A source that ShipBinds is about to fill is not counted as holding
-// data.
+// first. A source that ShipBinds is about to fill is not refused for that
+// alone, but only while the old path holds nothing the shipment would not
+// reproduce: an entry that is not among the shipped files, a link, or a file
+// whose content differs from the shipped one is data, and is refused the same
+// way. An identical copy of what is shipped passes.
 //
 // # Shipping bound files
 //

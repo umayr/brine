@@ -1,6 +1,7 @@
 package host
 
 import (
+	"bytes"
 	"context"
 	"crypto/rand"
 	"crypto/sha256"
@@ -16,6 +17,7 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+	"syscall"
 
 	"github.com/umayr/dill/internal/config"
 )
@@ -57,8 +59,11 @@ type shipFolder struct {
 // shipPlan is what [Recipe.ShipBinds] would do now.
 type shipPlan struct {
 	stack, root, bindRoot string
-	files                 []shipFile
-	folders               []shipFolder
+	// keyed is the keyed digest the ledger holds, to compare a file on the host
+	// with a shipped one.
+	keyed   func(stack, rel, plain string) string
+	files   []shipFile
+	folders []shipFolder
 	// holds is the absolute bind sources that hold files once these are shipped.
 	holds map[string]bool
 	// restart is the services whose bound files are replaced, and why.
@@ -261,7 +266,7 @@ func (h *Host) shipping(ev *evaluated) (*shipPlan, error) {
 	if err != nil {
 		return nil, err
 	}
-	plan := &shipPlan{stack: ev.stack, root: ev.root, bindRoot: ev.bindRoot, holds: map[string]bool{}, restart: map[string]string{}, ledger: ledger}
+	plan := &shipPlan{keyed: h.keyed, stack: ev.stack, root: ev.root, bindRoot: ev.bindRoot, holds: map[string]bool{}, restart: map[string]string{}, ledger: ledger}
 	upload, err := os.OpenRoot(ev.root)
 	if err != nil {
 		return nil, &Error{Reason: ReasonInvalidRequest, Detail: "Root cannot be read"}
@@ -480,6 +485,202 @@ func (p *shipPlan) restarts() map[string]string {
 
 // holdsData says whether a bind source holds files once the plan has run.
 func (p *shipPlan) holdsData(source string) bool { return p != nil && p.holds[source] }
+
+// reproduces is what strandedBinds asks of a move to the source want. Inside
+// BindRoot, or where ShipBinds puts files, the move is Dill's own, and the old
+// path must be kept entirely. Anywhere else the operator pointed the bind there:
+// it only must not be missing or empty.
+func (ev *evaluated) reproduces(want, had string) (bool, string) {
+	inside := ev.ship.holdsData(want)
+	if rel, err := filepath.Rel(ev.bindRoot, want); ev.bindRoot != "" && err == nil && filepath.IsLocal(rel) {
+		inside = true
+	}
+	if !inside {
+		return holdsData(want), ""
+	}
+	return ev.ship.reproduces(want, had)
+}
+
+// maxReproduceEntries bounds how many entries of an old bind source, folders
+// included, are compared.
+const maxReproduceEntries = 10000
+
+// holdsSame says whether the entry of the new source with this name is a regular
+// file with exactly the content of f, which is size bytes long.
+type holdsSame func(name string, f *os.File, size int64) bool
+
+// openPlain opens a regular file without following a link or waiting on a
+// device or pipe, which the owner of an old bind source can swap in for it.
+func openPlain(root *os.Root, name string) (*os.File, int64, error) {
+	f, err := root.OpenFile(name, os.O_RDONLY|syscall.O_NOFOLLOW|syscall.O_NONBLOCK, 0)
+	if err != nil {
+		return nil, 0, err
+	}
+	return checkedPlain(f, nil)
+}
+
+func checkedPlain(f *os.File, err error) (*os.File, int64, error) {
+	if err != nil {
+		return nil, 0, err
+	}
+	info, err := f.Stat()
+	if err != nil || !info.Mode().IsRegular() {
+		f.Close()
+		return nil, 0, errors.New("not a regular file")
+	}
+	return f, info.Size(), nil
+}
+
+// sameBytes compares two files of the same size, reading no more than that.
+func sameBytes(a, b *os.File, size int64) bool {
+	x, y := make([]byte, 32<<10), make([]byte, 32<<10)
+	ra, rb := io.LimitReader(a, size+1), io.LimitReader(b, size+1)
+	for {
+		n, err := io.ReadFull(ra, x)
+		m, err2 := io.ReadFull(rb, y)
+		if n != m || !bytes.Equal(x[:n], y[:m]) {
+			return false
+		}
+		if err != nil || err2 != nil {
+			return (err == io.EOF || err == io.ErrUnexpectedEOF) && (err2 == io.EOF || err2 == io.ErrUnexpectedEOF)
+		}
+	}
+}
+
+// reproduces is for a bind that moves from the path had to the source want. It
+// says whether the move keeps what had holds, and if not, the first thing in had
+// that it would not: an entry that is not a regular file, a file that is missing
+// from the new source, or one whose content differs. The new source is what it
+// holds now when that is data, which an earlier Apply that failed can have left
+// there, and otherwise what ShipBinds would put in it. shipped is false when
+// neither holds anything. It returns a path inside had and never content, links
+// are not followed, and what cannot be read or is past the bound is not kept.
+func (p *shipPlan) reproduces(want, had string) (shipped bool, left string) {
+	var same holdsSame
+	switch {
+	case holdsData(want):
+		var closeWant func()
+		same, closeWant = diskSame(want)
+		defer closeWant()
+	case p.holdsData(want):
+		same = p.shippedSame(want)
+	default:
+		return false, ""
+	}
+	f, size, err := checkedPlain(os.OpenFile(had, os.O_RDONLY|syscall.O_NOFOLLOW|syscall.O_NONBLOCK, 0))
+	if err == nil {
+		defer f.Close()
+		if !same("", f, size) {
+			return true, filepath.Base(had)
+		}
+		return true, ""
+	}
+	if info, lerr := os.Lstat(had); lerr != nil || !info.IsDir() {
+		return true, filepath.Base(had)
+	}
+	root, err := os.OpenRoot(had)
+	if err != nil {
+		return true, filepath.Base(had)
+	}
+	defer root.Close()
+	entries := 0
+	failed := fs.WalkDir(root.FS(), ".", func(name string, d fs.DirEntry, err error) error {
+		if err != nil {
+			return errors.New(name)
+		}
+		if entries++; entries > maxReproduceEntries {
+			return errors.New(name)
+		}
+		if d.IsDir() {
+			return nil
+		}
+		if !d.Type().IsRegular() {
+			return errors.New(name)
+		}
+		in, size, err := openPlain(root, name)
+		if err != nil {
+			return errors.New(name)
+		}
+		defer in.Close()
+		if !same(name, in, size) {
+			return errors.New(name)
+		}
+		return nil
+	})
+	if failed != nil {
+		return true, failed.Error()
+	}
+	return true, ""
+}
+
+// diskSame compares with what the new source holds now. A new source that is a
+// file holds only itself, as the old path if that is a file too.
+func diskSame(want string) (holdsSame, func()) {
+	none := func(string, *os.File, int64) bool { return false }
+	info, err := os.Lstat(want)
+	if err != nil {
+		return none, func() {}
+	}
+	if !info.IsDir() {
+		return func(name string, a *os.File, size int64) bool {
+			if name != "" {
+				return false
+			}
+			b, bsize, err := checkedPlain(os.OpenFile(want, os.O_RDONLY|syscall.O_NOFOLLOW|syscall.O_NONBLOCK, 0))
+			if err != nil {
+				return false
+			}
+			defer b.Close()
+			return bsize == size && sameBytes(a, b, size)
+		}, func() {}
+	}
+	root, err := os.OpenRoot(want)
+	if err != nil {
+		return none, func() {}
+	}
+	return func(name string, a *os.File, size int64) bool {
+		if name == "" {
+			return false
+		}
+		b, bsize, err := openPlain(root, name)
+		if err != nil {
+			return false
+		}
+		defer b.Close()
+		return bsize == size && sameBytes(a, b, size)
+	}, func() { root.Close() }
+}
+
+// shippedSame compares with what ShipBinds would put in the new source.
+func (p *shipPlan) shippedSame(want string) holdsSame {
+	rel, err := filepath.Rel(p.bindRoot, want)
+	if err != nil || !filepath.IsLocal(rel) && rel != "." {
+		return func(string, *os.File, int64) bool { return false }
+	}
+	rel = filepath.ToSlash(rel)
+	files := map[string]shipFile{}
+	for _, f := range p.files {
+		switch {
+		case rel == ".":
+			files[f.rel] = f
+		case f.rel == rel:
+			files[""] = f
+		case strings.HasPrefix(f.rel, rel+"/"):
+			files[strings.TrimPrefix(f.rel, rel+"/")] = f
+		}
+	}
+	return func(name string, in *os.File, size int64) bool {
+		f, ok := files[name]
+		if !ok || f.size != size {
+			return false
+		}
+		sum := sha256.New()
+		if _, err := io.Copy(sum, io.LimitReader(in, size+1)); err != nil {
+			return false
+		}
+		return p.keyed(p.stack, f.rel, hex.EncodeToString(sum.Sum(nil))) == f.sum
+	}
+}
 
 // writes counts the steps that change the host.
 func (p *shipPlan) writes() bool {
