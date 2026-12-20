@@ -48,6 +48,12 @@ func TestReadAveragesStepsAndLeavesGapsUnrecorded(t *testing.T) {
 	if !points[2].Start.Equal(from.Add(2*time.Minute)) || *points[2].CPU != 0.9 {
 		t.Fatalf("third step %+v", points[2])
 	}
+	// A step under a second would divide by zero in the query.
+	for _, step := range []time.Duration{0, -time.Minute, time.Nanosecond, 999 * time.Millisecond} {
+		if _, err := s.Read(context.Background(), "aa00aa00aa00aa00", from, from.Add(time.Minute), step); err == nil {
+			t.Errorf("step %v was read", step)
+		}
+	}
 }
 
 func TestAMissingReadingStaysMissing(t *testing.T) {

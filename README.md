@@ -343,7 +343,7 @@ Off by default. With `--metrics-history-enabled`, Brine holds one metrics stream
 - **Size.** A week of one host is about 0.85 MB. Settings → Metrics History shows the file and its size.
 - **Never deleted.** Brine deletes no history, not even to make room. If the disk fills, `--metrics-history-max-pages` is reached or a write fails, recording stops for the rest of the run, and the host pages and Settings say why. Turning history off keeps the file.
 - **Pairings.** Samples are kept by pairing: a host that is revoked and paired again starts a new history, and its old samples are kept but not shown. Brine's own machine is `local`, which no pairing can be.
-- **Backups.** The file is copied consistently while Brine records, and also when a later run has history off.
+- **Backups.** The file is copied consistently while Brine records. In the data folder it is also copied when a later run has history off; a file in a custom `--metrics-history-dir` is not backed up once history is off.
 - **Restart only.** Turning history on or off, or moving the file, takes effect at the next start.
 
 On first open of an absent recipe library, Brine stages starter recipes privately and publishes them together without replacing an existing library. Existing empty or partial libraries are not repaired, and deleted starters are not restored. Existing recipe directories are left unchanged, including their permissions; unlike earlier versions, startup no longer chmods them. Check their permissions independently; the data directory is still restricted to `0700`. A non-directory or symlink at the library path fails startup.

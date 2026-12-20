@@ -170,7 +170,7 @@ func FileSize(path string) int64 {
 // Read returns the steps from from to to for host, each the average of the
 // samples in it. A step with no sample reads as not recorded.
 func (s *Store) Read(ctx context.Context, host string, from, to time.Time, step time.Duration) ([]Point, error) {
-	if step <= 0 || !to.After(from) || to.Sub(from)/step > 10000 {
+	if step < time.Second || !to.After(from) || to.Sub(from)/step > 10000 {
 		return nil, errors.New("invalid range")
 	}
 	seconds := int64(step / time.Second)

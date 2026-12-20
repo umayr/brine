@@ -3,8 +3,11 @@ package web
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"net/http"
+	"net/url"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -12,6 +15,7 @@ import (
 	"github.com/umayr/brine/internal/hostdeploy"
 	"github.com/umayr/brine/internal/hosts"
 	"github.com/umayr/brine/internal/metricshistory"
+	"google.golang.org/grpc"
 )
 
 // fakeHistory recorded CPU in the second step of any range, and nothing else.
@@ -195,10 +199,45 @@ func TestThisMachineIsAHost(t *testing.T) {
 	if strings.Index(body, "This machine") > strings.Index(body, ">own<") || !strings.Contains(body, ">own<") {
 		t.Error("This machine is not listed first")
 	}
-	if w := rig.do("POST", "/hosts/local/revoke", rig.session(), nil); w.Code < 400 {
+	if w := rig.do("POST", "/hosts/local/revoke", rig.session(), url.Values{"confirm": {"This machine"}}); w.Code != http.StatusNotFound {
 		t.Fatalf("revoke local: %d", w.Code)
 	}
 	if _, ok := rig.lab.Manager().Get(pairedID(t, rig.lab.Manager(), "own")); !ok {
 		t.Fatal("revoking local touched a paired host")
+	}
+}
+
+// failingDescribe is an agent whose Describe fails, counting each call.
+type failingDescribe struct {
+	agentapi.HostServiceClient
+	calls *atomic.Int32
+}
+
+func (f failingDescribe) Describe(context.Context, *agentapi.DescribeRequest, ...grpc.CallOption) (*agentapi.DescribeResponse, error) {
+	f.calls.Add(1)
+	return nil, errors.New("down")
+}
+
+type failingLocal struct{ calls *atomic.Int32 }
+
+func (d failingLocal) Client(string) (agentapi.HostServiceClient, error) {
+	return failingDescribe{calls: d.calls}, nil
+}
+
+// A local agent that cannot describe itself is asked again only after the
+// cache time, so each Hosts refresh does not wait for its timeout.
+func TestThisMachineCachesAFailedDescribe(t *testing.T) {
+	rig := newHostsRig(t, false)
+	calls := &atomic.Int32{}
+	rig.handler.EnableHostDeploys(localService(failingLocal{calls}, hostdeploy.NewStore(t.TempDir()), nil))
+	rig.handler.EnableLocalDeploys()
+	for range 3 {
+		host, ok := rig.handler.localHost(context.Background())
+		if !ok || host.Connected {
+			t.Fatalf("local host %+v %v", host, ok)
+		}
+	}
+	if n := calls.Load(); n != 1 {
+		t.Fatalf("Describe asked %d times", n)
 	}
 }

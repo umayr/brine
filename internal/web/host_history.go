@@ -100,7 +100,10 @@ func (h *Handler) localHost(ctx context.Context) (hosts.Host, bool) {
 	if !h.localCache.at.IsZero() && time.Since(h.localCache.at) < localDescribeFor {
 		return h.localCache.host, true
 	}
+	// A failed description is kept as long as a good one, so an agent that is
+	// down does not make every refresh wait for the timeout under the lock.
 	host := hosts.Host{ID: hostdeploy.LocalHost, Name: localHostName}
+	h.localCache.host, h.localCache.at = host, time.Now()
 	client, err := h.deployClient(hostdeploy.LocalHost)
 	if err != nil {
 		return host, true
