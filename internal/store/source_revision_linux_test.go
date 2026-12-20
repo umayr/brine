@@ -571,6 +571,7 @@ func TestFSStoreSourceIgnoresFilesBrineDidNotMake(t *testing.T) {
 	sourceTestOK(t, s.CommitSource(ctx, sourceTestName, view.Baseline, func(store.SourceView) (store.SourceUpdate, error) {
 		return store.SourceUpdate{NewRevisions: []string{id}}, nil
 	}))
+	view = sourceTestReview(t, s)
 	err := s.CommitSource(ctx, sourceTestName, view.Baseline, func(v store.SourceView) (store.SourceUpdate, error) {
 		return store.SourceUpdate{NewRevisions: []string{strings.Repeat("b", 64), strings.Repeat("c", 64)}, Entrypoint: v.Entrypoint, Files: v.Files}, nil
 	})

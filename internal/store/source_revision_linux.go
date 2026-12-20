@@ -121,7 +121,7 @@ func sourceStateAt(ctx context.Context, stacks int, dir, name string) (SourceVie
 			// A plain file at the top level, other than Pkl, is source only when
 			// the editor made it. One a container wrote there is not read, kept or
 			// restored.
-			if prefix == "" && !item.IsDir() && plainTopLevel(p) && !st.kept(p) {
+			if prefix == "" && item.Type().IsRegular() && plainTopLevel(p) && !st.kept(p) {
 				v.Ignored = append(v.Ignored, p)
 				continue
 			}
