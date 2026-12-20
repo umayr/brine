@@ -66,3 +66,5 @@ func TestStackFileReadDiagnostic(t *testing.T) {
 		})
 	}
 }
+
+func (stackFileReadStore) Get(name string) (*store.Stack, error) { return &store.Stack{Name: name}, nil }
