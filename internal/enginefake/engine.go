@@ -41,6 +41,12 @@ type Engine struct {
 	PullHangs  bool // a pull sends its progress and never ends
 	PullStatus int  // a pull is refused with this HTTP status and a one-line message, as Podman does
 	StopHangs  bool // a stop is never confirmed
+	// Health is the running container's health as Docker's list reports it,
+	// in Status ("Up 1 second (unhealthy)"). PodmanHealth reports it as Podman
+	// does instead: Status says only "Up 1 second", and Podman's own list has
+	// it. Without PodmanHealth that list is missing, as on Docker.
+	Health       string
+	PodmanHealth string
 }
 
 func (f *Engine) Set(change func(*Engine)) {
@@ -54,6 +60,7 @@ func (f *Engine) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	down, id, images, pull := f.Down, f.ID, f.Images, f.Pull
 	rootless, uid, noUser := f.Rootless, f.UID, f.NoUser
 	hung, hangs, stopHangs, pullStatus := f.Hung, f.PullHangs, f.StopHangs, f.PullStatus
+	health, podmanHealth := f.Health, f.PodmanHealth
 	f.mu.Unlock()
 	if hung {
 		<-r.Context().Done()
@@ -94,7 +101,21 @@ func (f *Engine) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	case path == "/version":
 		reply(map[string]any{"Version": "29.0.0"})
 	case path == "/containers/json":
-		reply([]map[string]any{{"Id": ContainerID, "Names": []string{"/web"}, "Image": "nginx", "ImageID": ImageID, "State": "running", "Status": "Up 1 second", "Created": 1700000000, "Labels": map[string]string{"app": "x"}}})
+		status := "Up 1 second"
+		switch health {
+		case "starting":
+			status += " (health: starting)"
+		case "":
+		default:
+			status += " (" + health + ")"
+		}
+		reply([]map[string]any{{"Id": ContainerID, "Names": []string{"/web"}, "Image": "nginx", "ImageID": ImageID, "State": "running", "Status": status, "Created": 1700000000, "Labels": map[string]string{"app": "x"}}})
+	case path == "/libpod/containers/json":
+		if podmanHealth == "" {
+			missing()
+			return
+		}
+		reply([]map[string]any{{"Id": ContainerID, "Status": podmanHealth}})
 	case strings.HasSuffix(path, "/logs"):
 		if asked := resolve(strings.TrimSuffix(strings.TrimPrefix(path, "/containers/"), "/logs")); asked != ContainerID && asked != ManagedID {
 			missing()

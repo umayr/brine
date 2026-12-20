@@ -527,3 +527,41 @@ func TestRemoteEngineOffersCredentialsAndTheAgentsConsole(t *testing.T) {
 		t.Error("the remote engine is missing a reader")
 	}
 }
+
+// A container's health comes with the list, on this host and through the
+// agent, whether the engine reports it in Status (Docker) or in a list of its
+// own (Podman).
+func TestListHealthLocalAndThroughTheAgent(t *testing.T) {
+	for _, tc := range []struct {
+		name string
+		set  func(*enginefake.Engine)
+		want string
+	}{
+		{"docker unhealthy", func(f *enginefake.Engine) { f.Health = "unhealthy" }, "unhealthy"},
+		{"docker starting", func(f *enginefake.Engine) { f.Health = "starting" }, "starting"},
+		{"podman unhealthy", func(f *enginefake.Engine) { f.PodmanHealth = "unhealthy" }, "unhealthy"},
+		{"podman healthy", func(f *enginefake.Engine) { f.PodmanHealth = "healthy" }, "healthy"},
+		{"no healthcheck", func(*enginefake.Engine) {}, ""},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			r := newRig(t)
+			if r.fake == nil {
+				t.Skip("a real engine's health is not set by the test")
+			}
+			r.fake.Set(tc.set)
+			for side, e := range map[string]engine.Engine{"local": r.local, "remote": r.remote} {
+				list, err := e.ListContainers(t.Context())
+				if err != nil {
+					t.Fatal(side, err)
+				}
+				got := ""
+				if list[0].HealthStatus != nil {
+					got = *list[0].HealthStatus
+				}
+				if got != tc.want {
+					t.Errorf("%s: health %q, want %q", side, got, tc.want)
+				}
+			}
+		})
+	}
+}

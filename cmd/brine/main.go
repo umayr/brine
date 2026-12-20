@@ -68,6 +68,11 @@ func run() error {
 	if len(os.Args) > 1 && os.Args[1] == "agent" {
 		return runAgent(os.Args[2:])
 	}
+	if len(os.Args) > 1 && os.Args[1] == "healthcheck" {
+		// The image's HEALTHCHECK: asks the running Brine where it said it
+		// listens, whatever --port and --bind it was given.
+		return server.Healthcheck(context.Background(), 4*time.Second)
+	}
 	if err := rejectRetiredFlags(os.Args[1:]); err != nil {
 		return err
 	}

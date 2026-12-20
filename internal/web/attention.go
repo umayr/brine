@@ -5,6 +5,7 @@ import (
 	"net/http"
 	"net/url"
 	"sort"
+	"strings"
 	"time"
 
 	"github.com/umayr/brine/internal/audit"
@@ -282,7 +283,7 @@ type containerProblem struct {
 // observed state, not as a verdict.
 func problemOf(c engine.ContainerInfo) (containerProblem, bool) {
 	cl := classifyContainer(c)
-	p := containerProblem{Name: c.Name, Status: c.Status + restartNote(c)}
+	p := containerProblem{Name: c.Name, Status: c.Status + healthNote(c) + restartNote(c)}
 	switch {
 	case cl.Class == "failed":
 		p.Sev, p.Kind = attentionErr, cl.Label
@@ -374,6 +375,23 @@ func containerAttention(containers []engine.ContainerInfo, known map[string]bool
 			Meta: fmt.Sprintf("%d/%d running", sp.running, sp.all), Href: stackHref(name), Action: "Open"})
 	}
 	return items
+}
+
+// healthNote appends the reported health when Status does not carry it, as
+// Podman's does not: "Up 42 seconds" alone reads as fine for an unhealthy
+// container. Docker's Status already ends with it.
+func healthNote(c engine.ContainerInfo) string {
+	if c.HealthStatus == nil || *c.HealthStatus == "" {
+		return ""
+	}
+	note := " (" + *c.HealthStatus + ")"
+	if *c.HealthStatus == "starting" {
+		note = " (health: starting)"
+	}
+	if strings.HasSuffix(c.Status, strings.TrimPrefix(note, " ")) {
+		return ""
+	}
+	return note
 }
 
 // restartNote appends the engine's restart count when it was read and is above

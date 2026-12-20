@@ -210,10 +210,19 @@ func (s *Server) Run(ctx context.Context) (runErr error) {
 		IdleTimeout:  60 * time.Second,
 	}
 
+	listener, err := net.Listen("tcp", addr)
+	if err != nil {
+		return err
+	}
+	// The image's health check reads where Brine listens from here, since the
+	// port and address are flags it cannot see.
+	if err := writeHealthAddress(listener.Addr().String()); err != nil {
+		log.Printf("health check address not written: %v", err)
+	}
 	errCh := make(chan error, 1)
 	go func() {
-		fmt.Printf("brine listening on http://%s\n", addr)
-		if err := srv.ListenAndServe(); err != nil && err != http.ErrServerClosed {
+		fmt.Printf("brine listening on http://%s\n", listener.Addr())
+		if err := srv.Serve(listener); err != nil && err != http.ErrServerClosed {
 			errCh <- err
 		}
 	}()

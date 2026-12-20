@@ -719,8 +719,9 @@ CSRF and are audited as `image.pull` and `image.remove` with the host.
 
 A host's page shows links with counts (containers running, stopped and unhealthy;
 images; networks and volumes), read once when the page opens. A dash means the
-host could not be read, not zero. The Dashboard counts include paired hosts, shows
-hosts that did not answer as "N hosts not answering". The command palette lists
+host could not be read, not zero. The Dashboard counts include paired hosts (a
+read from the last minute is reused, unless a read since failed), shows hosts that
+did not answer as "N hosts not answering". The command palette lists
 Containers, Images and Networks & volumes for each host.
 
 Attention (the Dashboard, the Attention page and the header count) lists, for

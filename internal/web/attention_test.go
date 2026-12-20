@@ -282,3 +282,18 @@ func TestDashboardAttentionLimitAndAllClear(t *testing.T) {
 		t.Errorf("empty attention page: %s", body)
 	}
 }
+
+// An unhealthy container's reason says so whether the engine put the health
+// in Status (Docker) or reported it apart (Podman), and says it once.
+func TestUnhealthyReasonCarriesTheHealth(t *testing.T) {
+	unhealthy := "unhealthy"
+	for status, want := range map[string]string{
+		"Up 42 seconds":             "Up 42 seconds (unhealthy)",
+		"Up 21 seconds (unhealthy)": "Up 21 seconds (unhealthy)",
+	} {
+		p, ok := problemOf(engine.ContainerInfo{Name: "api", State: "running", Status: status, HealthStatus: &unhealthy})
+		if !ok || p.Kind != "Unhealthy" || p.Status != want {
+			t.Errorf("%q: %+v", status, p)
+		}
+	}
+}
