@@ -2,6 +2,7 @@ package server
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"net"
 	"net/http"
@@ -44,7 +45,8 @@ func writeHealthAddress(addr string) error {
 
 // Healthcheck asks the running Brine's /api/health at the address it wrote,
 // and fails unless it answers 200 within the timeout. An address on every
-// interface is asked on loopback.
+// interface is asked on IPv4 loopback, then IPv6 loopback if that does not
+// answer, both within the timeout.
 func Healthcheck(ctx context.Context, timeout time.Duration) error {
 	path := os.Getenv(HealthAddressFileEnv)
 	if path == "" {
@@ -64,17 +66,31 @@ func Healthcheck(ctx context.Context, timeout time.Duration) error {
 	if ip == nil {
 		return fmt.Errorf("listen address %q is not an IP address", host)
 	}
+	hosts := []string{host}
 	if ip.IsUnspecified() {
-		host = "127.0.0.1"
-		if ip.To4() == nil {
-			host = "::1"
-		}
+		// Go reports a wildcard bind as [::] even when it serves IPv4 only,
+		// as on a host with IPv6 disabled: IPv4 loopback first, then IPv6.
+		hosts = []string{"127.0.0.1", "::1"}
 	}
 	ctx, cancel := context.WithTimeout(ctx, timeout)
 	defer cancel()
-	request, err := http.NewRequestWithContext(ctx, http.MethodGet, "http://"+net.JoinHostPort(host, port)+"/api/health", nil)
+	var errs []error
+	for _, host := range hosts {
+		answered, err := askHealth(ctx, net.JoinHostPort(host, port))
+		if answered || err == nil {
+			return err
+		}
+		errs = append(errs, err)
+	}
+	return errors.Join(errs...)
+}
+
+// askHealth asks /api/health at addr. answered reports that Brine answered,
+// whatever it said; an error without an answer is worth trying elsewhere.
+func askHealth(ctx context.Context, addr string) (answered bool, err error) {
+	request, err := http.NewRequestWithContext(ctx, http.MethodGet, "http://"+addr+"/api/health", nil)
 	if err != nil {
-		return err
+		return false, err
 	}
 	// Only Brine's own answer counts: no proxy, and a redirect is not
 	// followed (it is not a 200).
@@ -84,11 +100,11 @@ func Healthcheck(ctx context.Context, timeout time.Duration) error {
 	}
 	response, err := client.Do(request)
 	if err != nil {
-		return err
+		return false, err
 	}
 	defer response.Body.Close()
 	if response.StatusCode != http.StatusOK {
-		return fmt.Errorf("health: HTTP %d", response.StatusCode)
+		return true, fmt.Errorf("health: HTTP %d", response.StatusCode)
 	}
-	return nil
+	return true, nil
 }

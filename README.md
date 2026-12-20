@@ -133,7 +133,8 @@ The image's health check (`brine healthcheck`) asks `/api/health` at the address
 Brine wrote to `BRINE_HEALTHCHECK_ADDRESS_FILE` when it started listening, so it
 follows `--port` and `--bind`. The file is in `/tmp`: with `--read-only`, give the
 container a writable `/tmp` (`--tmpfs /tmp`), or it reports unhealthy while Brine
-serves.
+serves. Podman runs it only from a Docker-format image; an OCI-format image has no
+health check.
 
 For Podman, mount its socket and override the engine flags:
 

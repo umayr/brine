@@ -87,3 +87,30 @@ func TestHealthcheckTakesOnlyBrinesOwnAnswer(t *testing.T) {
 		}
 	}
 }
+
+// Go reports a wildcard bind as [::] even where only IPv4 serves (IPv6
+// disabled): the check asks IPv4 loopback first, and IPv6 loopback when that
+// does not answer.
+func TestHealthcheckOnAWildcardTriesBothLoopbacks(t *testing.T) {
+	file := filepath.Join(t.TempDir(), "address")
+	t.Setenv(HealthAddressFileEnv, file)
+	for _, network := range []string{"127.0.0.1", "[::1]"} {
+		listener, err := net.Listen("tcp", network+":0")
+		if err != nil {
+			t.Logf("%s: %v", network, err)
+			continue
+		}
+		server := &httptest.Server{Listener: listener, Config: &http.Server{Handler: http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {})}}
+		server.Start()
+		_, port, _ := net.SplitHostPort(listener.Addr().String())
+		for _, wildcard := range []string{"::", "0.0.0.0"} {
+			if err := writeHealthAddress(net.JoinHostPort(wildcard, port)); err != nil {
+				t.Fatal(err)
+			}
+			if err := Healthcheck(context.Background(), time.Second); err != nil {
+				t.Errorf("Brine on %s, address %s: %v", network, wildcard, err)
+			}
+		}
+		server.Close()
+	}
+}
