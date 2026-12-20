@@ -143,7 +143,8 @@ func (h *Handler) hostContainerDetail(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	why := changeRefusal(host)
-	row := remoteRow(host, *c, why)
+	service := h.hostServiceOK(host, c)
+	row := remoteRow(host, *c, why, service)
 	data := &containerDetailData{
 		pageData:         pageData{Page: "containers", ParentHref: "/containers?host=" + host.ID},
 		Crumbs:           []Crumb{{Label: "Containers", Href: "/containers"}, {Label: host.Name, Href: "/containers?host=" + host.ID}, {Label: c.Name}},
@@ -153,7 +154,7 @@ func (h *Handler) hostContainerDetail(w http.ResponseWriter, r *http.Request) {
 		ConsoleAvailable: h.localConsole != nil && h.localConsole.ctx.Err() == nil && r.Host == h.localConsole.host &&
 			auth.CookieAuthenticated(r) && auth.IsOwner(r) && hostConsoleOffered(host) && engine.ConsoleCandidate(c),
 		Remote: &remoteContainer{
-			HostID: host.ID, HostName: host.Name, Row: row, Why: why, Actions: detailActions(*c, why),
+			HostID: host.ID, HostName: host.Name, Row: row, Why: why, Actions: detailActions(*c, why, service),
 			LogsURL:    "/web/hosts/" + host.ID + "/containers/" + c.ID + "/logs",
 			MetricsURL: "/web/hosts/" + host.ID + "/containers/" + c.ID + "/metrics",
 		},
@@ -254,6 +255,12 @@ func (h *Handler) hostContainerChange(verb string) http.HandlerFunc {
 		case managed && emergency:
 			slog.Warn("emergency stop of Dill-managed container bypasses Dill", "host", host.ID, "container", c.ID, "stack", c.Labels["dill.stack"], "service", c.Labels["dill.service"], "actor", auth.Identity(r))
 		case managed:
+			// Through the agent, for the one service, when Brine deploys this
+			// container's stack to this host; otherwise it stays Dill's.
+			if stack, service, ok := h.hostService(host, c); ok {
+				h.hostServiceChange(w, r, host, c, stack, service, verb)
+				return
+			}
 			refuse(w, http.StatusConflict, "Managed by Dill", textManaged)
 			return
 		}
@@ -339,18 +346,21 @@ func (h *Handler) hostChanged(w http.ResponseWriter, r *http.Request, host hosts
 		h.renderPartial(w, r, "container-state", c)
 		return
 	}
-	h.renderPartial(w, r, "host-container-row", remoteRow(host, *c, changeRefusal(host)))
+	h.renderPartial(w, r, "host-container-row", remoteRow(host, *c, changeRefusal(host), h.hostServiceOK(host, c)))
 }
 
 // detailActions are start, stop and restart. A container Dill manages has its
-// stop turned into the emergency one, and nothing else.
-func detailActions(c engine.ContainerInfo, why string) []rowAction {
+// stop turned into the emergency one; its start and restart are off unless they
+// go through the agent for its service.
+func detailActions(c engine.ContainerInfo, why string, service bool) []rowAction {
 	managed := engine.DillAssociated(&c)
 	actions := []rowAction{{Label: "Start", Verb: "start"}, {Label: "Stop", Verb: "stop"}, {Label: "Restart", Verb: "restart"}}
 	if managed {
-		actions[0].Off, actions[0].Why = true, textManaged
 		actions[1] = rowAction{Label: "Emergency stop", Verb: "stop", Emergency: true}
-		actions[2].Off, actions[2].Why = true, textManaged
+		if !service {
+			actions[0].Off, actions[0].Why = true, textManaged
+			actions[2].Off, actions[2].Why = true, textManaged
+		}
 	}
 	if why != "" {
 		for i := range actions {

@@ -35,7 +35,7 @@ const (
 
 // Fixed texts, shown as they are.
 const (
-	textManaged = "Managed by Dill. Start and restart for remote stacks come with deploys through the agent."
+	textManaged = "Managed by Dill. Brine starts and restarts it through the agent only for a stack it deploys to this host."
 	textSelf    = "This is the host's Brine agent; it can't stop or restart itself."
 	textUnknown = "Access unknown"
 )
@@ -47,6 +47,9 @@ type hostEngines struct {
 	now     func() time.Time
 	timeout time.Duration
 	open    func(id string) engine.Engine
+	// serviceOK says whether a managed container's start and restart may go
+	// through its host's agent. Nil, or no, leaves them with Dill.
+	serviceOK func(hosts.Host, *engine.ContainerInfo) bool
 
 	mu     sync.Mutex
 	last   map[string]*hostRead // by host and kind
@@ -356,12 +359,14 @@ func (e *hostEngines) rows(host hosts.Host, list []engine.ContainerInfo, why str
 	}
 	out := make([]groupRowView, 0, len(list))
 	for _, c := range list {
-		out = append(out, remoteRow(host, c, why))
+		out = append(out, remoteRow(host, c, why, e.serviceOK != nil && e.serviceOK(host, &c)))
 	}
 	return out
 }
 
-func remoteRow(host hosts.Host, c engine.ContainerInfo, why string) groupRowView {
+// service is whether a managed container's start and restart go through the
+// agent; its stop stays the emergency one, as for a container on this machine.
+func remoteRow(host hosts.Host, c engine.ContainerInfo, why string, service bool) groupRowView {
 	base := "/web/hosts/" + host.ID + "/containers/" + c.ID
 	row := groupRowView{
 		ContainerInfo: c, Remote: true, Why: why,
@@ -382,12 +387,16 @@ func remoteRow(host hosts.Host, c engine.ContainerInfo, why string) groupRowView
 		switch {
 		case managed:
 			add(rowAction{Label: "Emergency stop", Verb: "stop", Emergency: true})
-			add(off("Restart", "restart", textManaged))
+			if service {
+				add(rowAction{Label: "Restart", Verb: "restart"})
+			} else {
+				add(off("Restart", "restart", textManaged))
+			}
 		default:
 			add(rowAction{Label: "Stop", Verb: "stop"})
 			add(rowAction{Label: "Restart", Verb: "restart"})
 		}
-	} else if managed {
+	} else if managed && !service {
 		add(off("Start", "start", textManaged))
 	} else {
 		add(rowAction{Label: "Start", Verb: "start"})

@@ -480,8 +480,18 @@ the time runs out the page says the result is unknown, reads the container again
 and never retries. On a read-only host the buttons stay visible but off, with the
 reason, and Brine refuses the request before sending it. The agent's own answer
 decides when Brine's picture of the access is out of date. A container Dill
-manages offers only the emergency stop, as on this host; start and restart come
-with deploys through the agent. The agent's own container can't be stopped or
+manages and whose stack Brine deploys to that host has its own **Start**,
+**Stop** (on the stack's Containers tab) and **Restart**, which plan and apply
+for its one service through the host's agent in a single call, as the API does
+and as for a local stack: Dill finds the service through the project, so the
+project is always sent and nothing runs by labels. What a person would have to
+review first, an action the host does not list, an unresolved earlier request
+or a refused plan is said as such and nothing is sent; an outcome that is not
+final is unknown, never success. The container's labels must be whole and agree
+with each other, and one that carries a secret-enabled label stays with Dill. Any
+other Dill-managed container (its stack is not Brine's, or deploys to another
+host or to this machine, or host deploys are off) offers only the emergency stop,
+which goes to the engine directly. The agent's own container can't be stopped or
 restarted from here. Changing a container
 needs the owner's browser session and CSRF; API tokens and members are refused,
 and every change is audited as `container.start`, `container.stop` or

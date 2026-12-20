@@ -93,7 +93,7 @@ func TestUIComponentsRender(t *testing.T) {
 		{"ui/host-group", hostGroup{ID: "h1", Name: "media", State: groupDisconnected, Count: "—", Message: "Not seen since Brine started"}, []string{`data-host-group="h1"`, `data-host-state="disconnected"`, "media is disconnected · Not seen since Brine started. Containers can't be read.", `aria-label="unknown"`}},
 		{"ui/host-group", hostGroup{ID: "h1", Name: "media", State: groupTimeout, Count: "—", Timeout: 5}, []string{"media didn't answer in 5 s", "Retry"}},
 		{"ui/host-group", hostGroup{ID: "h1", Name: "media", State: groupLoading, Count: "—", Poll: true}, []string{"load, inventory-refresh", `aria-busy="true"`, "ui-skeleton"}},
-		{"ui/host-group-row", remoteRow(hosts.Host{ID: "h1", Name: "media"}, engine.ContainerInfo{ID: "abc", Name: "web", State: "running"}, "media is read-only"), []string{`id="hc-h1-abc"`, `aria-disabled="true"`, "media is read-only", "/hosts/h1/containers/abc"}},
+		{"ui/host-group-row", remoteRow(hosts.Host{ID: "h1", Name: "media"}, engine.ContainerInfo{ID: "abc", Name: "web", State: "running"}, "media is read-only", false), []string{`id="hc-h1-abc"`, `aria-disabled="true"`, "media is read-only", "/hosts/h1/containers/abc"}},
 		{"ui/crumbs", map[string]any{"Items": []Crumb{{"Stacks", "/stacks"}, {"homepage", ""}}}, []string{`<a href="/stacks">Stacks</a>`, `aria-current="page">homepage`, `aria-label="Breadcrumb"`}},
 	}
 	for _, c := range cases {
