@@ -156,6 +156,11 @@ type Service struct {
 	// there.
 	// Set at startup.
 	LocalGate func(ctx context.Context, stack string) error
+	// Quarantine, when set, refuses every action on a stack of Brine's own host
+	// while a process quarantine record that the dill program left before the
+	// upgrade names it. An error reading the records refuses too: it is never
+	// taken for no record. Set at startup.
+	Quarantine func(stack string) error
 	// Variables are read again at Apply, never stored.
 
 	mu    sync.Mutex
@@ -455,11 +460,24 @@ func (s *Service) plan(ctx context.Context, c agentapi.HostServiceClient, req *a
 // ErrLegacySecret is LocalGate's refusal, in the pages' words.
 var ErrLegacySecret = errors.New("this stack has a retired strict-secret record, or containers whose secret history is unknown or secret-enabled, so Brine does not deploy, start, restart or tear it down")
 
-// admitLocal applies LocalGate to an action that uses the project on Brine's
-// own host. The page gets ErrLegacySecret's sentence only; the cause, which
-// can name a path in the data directory, goes to the log.
+// ErrQuarantined is the process quarantine's refusal, in the pages' words.
+var ErrQuarantined = errors.New("a process quarantine record that the dill program left before the upgrade names this stack, so Brine does not plan or run anything on it until the record is recovered offline (see docs/process-quarantine.md)")
+
+// admitLocal applies, on Brine's own host, the process quarantine to every
+// action and LocalGate to an action that uses the project. The page gets the
+// refusal's sentence only; the cause, which can name a path in the data
+// directory, goes to the log.
 func (s *Service) admitLocal(ctx context.Context, stack, host, action, actor string) error {
-	if s.LocalGate == nil || host != LocalHost || !NeedsProject(action) {
+	if host != LocalHost {
+		return nil
+	}
+	if s.Quarantine != nil {
+		if err := s.Quarantine(stack); err != nil {
+			log.Printf("stack %s: %s for %s refused by the process quarantine: %v", stack, cmp.Or(action, ActionUp), actorSource(actor), err)
+			return ErrQuarantined
+		}
+	}
+	if s.LocalGate == nil || !NeedsProject(action) {
 		return nil
 	}
 	if err := s.LocalGate(ctx, stack); err != nil {

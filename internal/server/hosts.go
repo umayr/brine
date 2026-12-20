@@ -9,6 +9,7 @@ import (
 	"github.com/umayr/brine/internal/agentapi"
 	"github.com/umayr/brine/internal/hostdeploy"
 	"github.com/umayr/brine/internal/hosts"
+	"github.com/umayr/brine/internal/secretbindings"
 	"github.com/umayr/brine/internal/web"
 )
 
@@ -60,8 +61,23 @@ func (s *Server) hostDeploys() *hostdeploy.Service {
 	if s.deploys == nil {
 		s.deploys = hostdeploy.New(s.deployDirectory(), hostdeploy.NewStore(filepath.Join(s.cfg.DataDir, "host-deploys")), s.secrets)
 		s.deploys.LocalGate = s.localGate
+		s.deploys.Quarantine = s.quarantined
 	}
 	return s.deploys
+}
+
+// quarantined is the process quarantine the runner's coordinator checks: a
+// record the dill program left before the upgrade refuses the stack on every
+// path through Brine's own agent, as it did on the API's.
+func (s *Server) quarantined(stack string) error {
+	if s.agent == nil || s.agent.Dill() == nil {
+		return errNoLegacyGate
+	}
+	check := s.agent.Dill().Coordinator.CheckAdmission
+	if check == nil {
+		return nil
+	}
+	return check(secretbindings.DeploymentID(stack))
 }
 
 // errNoLegacyGate refuses a local deploy when the gate was never wired: a

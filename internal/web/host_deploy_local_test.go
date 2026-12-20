@@ -269,3 +269,42 @@ func TestContainerPageStartIsOffWhileItRuns(t *testing.T) {
 		t.Fatalf("Start while stopped: %s", button)
 	}
 }
+
+// A process quarantine record the dill program left before the upgrade refuses
+// a local stack's Plan, for stop too, and an Apply reviewed before the record
+// appeared, with the refusal's sentence and nothing sent; Git auto-deploy is
+// refused the same way.
+func TestProcessQuarantineRefusesLocalPlansAppliesAndGitAutoDeploy(t *testing.T) {
+	r, _ := newLocalDeployRig(t)
+	quarantined := false
+	r.svc.Quarantine = func(string) error {
+		if quarantined {
+			return errors.New("deployment quarantined")
+		}
+		return nil
+	}
+	reviewed := requestID(t, r.post("/web/stacks/web/host/plan", nil).Body.String())
+	quarantined = true
+	plans := len(r.host.planReqs)
+	for _, action := range []string{"", "stop"} {
+		form := url.Values{}
+		if action != "" {
+			form.Set("action", action)
+		}
+		if body := r.post("/web/stacks/web/host/plan", form).Body.String(); !strings.Contains(body, "A process quarantine record that the dill program left before the upgrade names this stack") || strings.Contains(body, "data-request=") {
+			t.Fatalf("plan %q: %s", action, body)
+		}
+	}
+	w := r.post("/web/stacks/web/host/apply", url.Values{"request": {reviewed}})
+	if w.Header().Get("X-Brine-Host-Apply") == "sent" || !strings.Contains(w.Body.String(), "process quarantine") || r.host.applies != 0 {
+		t.Fatalf("apply: %d %s (applies %d)", w.Code, w.Body.String(), r.host.applies)
+	}
+	if len(r.host.planReqs) != plans {
+		t.Fatal("a refused plan reached the agent")
+	}
+
+	gitAutoDeployStack(t, r)
+	if out, err := r.handler.AutoDeployGit(context.Background(), "g"); !errors.Is(err, hostdeploy.ErrQuarantined) || out.Deploy.Sent || r.host.applies != 0 {
+		t.Fatalf("git auto-deploy: %+v %v", out, err)
+	}
+}

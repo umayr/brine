@@ -3,6 +3,7 @@ package web
 import (
 	"context"
 	"errors"
+	"log"
 	"net/http"
 	"slices"
 	"strconv"
@@ -135,7 +136,12 @@ const hostSecretStatusTimeout = 5 * time.Second
 func (h *Handler) RewriteSecrets(ctx context.Context, name string) error {
 	unlock, err := h.agent.Dill().LockStackContext(ctx, name)
 	if err != nil {
-		return err
+		if errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded) {
+			return err
+		}
+		// The coordinator's only other refusal is the process quarantine.
+		log.Printf("secrets: %s: refused by the process quarantine: %v", name, err)
+		return hostdeploy.ErrQuarantined
 	}
 	defer unlock()
 	stack, err := h.store.Get(name)
