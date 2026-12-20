@@ -302,7 +302,7 @@ func (s *FSStore) commitSource(ctx context.Context, name, baseline string, autom
 	// are the ones the stack keeps, and none the live folder has that capture
 	// ignored, since the swap would leave them behind.
 	if len(v.Ignored) > 0 {
-		return fmt.Errorf("%w: %s in the stack's folder are not part of its source and a restore would leave them behind; move them out of the stack's folder on the host first", ErrSourceUnavailable, strings.Join(v.Ignored, ", "))
+		return fmt.Errorf("%w: %s", ErrSourceUnavailable, IgnoredFilesMessage(v.Ignored))
 	}
 	st.SourceFiles = nil
 	for p := range next.Files {

@@ -303,6 +303,10 @@ func (h *Handler) stackEditor(w http.ResponseWriter, r *http.Request) {
 	}
 
 	content, err := h.editorReadFile(name, activeFile)
+	if errors.Is(err, store.ErrNotKept) {
+		http.Error(w, activeFile+" is "+store.ErrNotKept.Error(), http.StatusNotFound)
+		return
+	}
 	if err != nil {
 		http.Error(w, "Unable to read stack file", http.StatusInternalServerError)
 		return

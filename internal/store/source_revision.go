@@ -56,6 +56,13 @@ type SourceView struct {
 	// restore, which replaces the folder, refuses while any are there.
 	Ignored []string
 }
+
+// IgnoredFilesMessage says why a restore waits for files that are in the stack's
+// folder and are not part of its source.
+func IgnoredFilesMessage(names []string) string {
+	return strings.Join(names, ", ") + " in the stack's folder are not part of its source, and a restore would leave them behind; move them out of the stack's folder on the host first. Nothing was restored."
+}
+
 type SourceUpdate struct {
 	NewRevisions      []string
 	SetAutoCheckpoint bool

@@ -141,3 +141,22 @@ func TestWorkspaceArchiveCarriesNestedModules(t *testing.T) {
 		t.Fatalf("link: %v", err)
 	}
 }
+
+// A name in the stack's folder that the editor did not make is not found by the
+// editor, and says so, rather than failing as if the stack were broken.
+func TestEditorSaysAFileThatIsNotTheStacksIsNotFound(t *testing.T) {
+	r := newDeployRig(t)
+	recipes, err := store.NewFSRecipeStore(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	r.handler.recipes = recipes
+	stack, _ := r.store.Get("web")
+	if err := os.WriteFile(filepath.Join(filepath.Dir(stack.PklPath), "acme.json"), []byte("secret"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	w := r.do("GET", "/stacks/web/edit?file=acme.json", r.session, nil)
+	if w.Code != 404 || !strings.Contains(w.Body.String(), "not one of this stack's files") || strings.Contains(w.Body.String(), "secret") {
+		t.Fatalf("editor: %d %s", w.Code, w.Body.String())
+	}
+}

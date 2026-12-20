@@ -114,9 +114,17 @@ func replaceWorkspaceMetadata(dir int, dest string, data []byte) error {
 	return unix.Fsync(dir)
 }
 
+// ErrNotKept is a name in a workspace stack's folder that its editor did not
+// make, such as a file a container wrote there.
+var ErrNotKept = errors.New("not one of this stack's files")
+
 func errNotKept(filename string) error {
-	return fmt.Errorf("%s is in this stack's folder but is not one of its files; Brine leaves it alone", filename)
+	return fmt.Errorf("%s is %w; Brine leaves it alone", filename, ErrNotKept)
 }
+
+// ErrTooManyEntries is a stack's folder with more below the top level than can
+// be searched for Pkl modules.
+var ErrTooManyEntries = fmt.Errorf("the stack's folder holds more than %d entries below the top level (probably container data); move it out", maxNestedEntries)
 
 // checkSourceWrite refuses a write of size bytes to filename that would touch
 // something Brine does not keep, or leave the stack with more files or bytes than
@@ -222,9 +230,9 @@ func writeWorkspaceFile(dir int, name string, data []byte) error {
 }
 
 // maxNestedEntries bounds how many entries are looked at below the top level to
-// find Pkl modules. A folder a container fills with data can hold far more, and
-// what is past the bound is not looked at: a module there is missing from the
-// upload, and the plan that imports it fails.
+// find Pkl modules. A folder a container fills with data can hold far more; a
+// search that reaches the bound is an error, not a shorter list, since the
+// upload could be missing a module.
 const maxNestedEntries = 4096
 
 // nestedSource lists the Pkl modules (.pkl files and PklProject) below the
@@ -247,7 +255,7 @@ func nestedSource(parent int, rel string, depth int, seen *int) ([]string, error
 	for _, e := range entries {
 		*seen++
 		if *seen > maxNestedEntries {
-			return out, nil
+			return nil, ErrTooManyEntries
 		}
 		n := e.Name()
 		if !sourceComponent.MatchString(n) {

@@ -484,6 +484,15 @@ func (h *Handler) sourcePost(w http.ResponseWriter, r *http.Request, confirm boo
 			p.Message = "These exact source files are already retained as the latest revision."
 		}
 	}
+	// A restore replaces the folder, so it waits while files that are not source
+	// are in it, and says which.
+	if kind == "restore" && len(v.Ignored) > 0 {
+		p.Confirm, p.Message = false, store.IgnoredFilesMessage(v.Ignored)
+		if confirm {
+			http.Error(w, p.Message, 409)
+			return
+		}
+	}
 	if r.Context().Err() != nil {
 		http.Error(w, "Session or request expired", 403)
 		return

@@ -1,9 +1,11 @@
 package store_test
 
 import (
+	"errors"
 	"os"
 	"path/filepath"
 	"slices"
+	"strconv"
 	"strings"
 	"testing"
 
@@ -264,5 +266,26 @@ func TestWorkspaceSourceFilesIncludeNestedModules(t *testing.T) {
 		if _, err := st.ReadSourceFile("web", bad); err == nil {
 			t.Errorf("%q was read", bad)
 		}
+	}
+}
+
+// A search below the top level that reaches its bound is an error, not a shorter
+// list: an upload that might lack a module is not sent.
+func TestWorkspaceSourceFilesRefuseAFolderTooBigToSearch(t *testing.T) {
+	st, folder := newBoundStore(t)
+	data := filepath.Join(folder, "data")
+	if err := os.MkdirAll(data, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	for i := 0; i < 4100; i++ {
+		if err := os.WriteFile(filepath.Join(data, "f"+strconv.Itoa(i)), nil, 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if _, err := st.SourceFiles("web"); !errors.Is(err, store.ErrTooManyEntries) {
+		t.Fatalf("SourceFiles = %v", err)
+	}
+	if files, err := st.Files("web"); err != nil || len(files) != 1 {
+		t.Fatalf("the editor's list = %v, %v", files, err)
 	}
 }
