@@ -35,7 +35,7 @@ func TestInventoryNamesEachReasonAndNothingElse(t *testing.T) {
 	in.containers = func(context.Context) ([]engine.ContainerInfo, error) {
 		return []engine.ContainerInfo{
 			{ID: "1", Name: "/labelled_web", Stack: "labelled", Labels: map[string]string{"dill.secret-enabled": "SECRET-VALUE", "dill.broker.scope": "SECRET-VALUE", "dill.stack": "labelled"}},
-			{ID: "2", Name: "/plain_web", Stack: "plain", Labels: map[string]string{"dill.stack": "plain"}},
+			{ID: "2", Name: "/plain_web", Stack: "plain", Labels: map[string]string{"dill.managed": "true", "dill.stack": "plain", "dill.service": "web"}},
 		}, nil
 	}
 	in.confined = func(_ context.Context, s *store.Stack) (bool, error) { return s.Name == "reads-out", nil }
@@ -49,7 +49,7 @@ func TestInventoryNamesEachReasonAndNothingElse(t *testing.T) {
 		"labelled: refused: container labelled_web carries dill.broker.scope, dill.secret-enabled",
 		"reads-out: differs: its recipe reads outside its folder",
 		"Fix: Migrate it off the broker, or remove it, from its Variables tab.",
-		"Fix: Take it down with the dill program bundled in Brine: podman exec BRINE_CONTAINER dill -f /data/stacks/labelled/compose.pkl -p labelled --engine podman down -y, with BRINE_CONTAINER the name of Brine's container. Then plan and deploy it again",
+		"Fix: Take it down with the dill program bundled in Brine: podman exec BRINE_CONTAINER dill -f /data/stacks/labelled/compose.pkl -p labelled --engine podman down -y, with BRINE_CONTAINER the name of Brine's container. On Docker that dill keeps the stack's network and reports it (\"remove manually after verifying ownership\"), so it exits 1 though the down worked: that is expected, and the network can stay. Then plan and deploy it again",
 		"If its recipe still declares secrets, that dill refuses the down too: wait for the later Brine release",
 		"Fix: Move the file it reads into the stack's folder",
 	} {
@@ -61,6 +61,38 @@ func TestInventoryNamesEachReasonAndNothingElse(t *testing.T) {
 		if strings.Contains(got, not) {
 			t.Errorf("unexpected %q in\n%s", not, got)
 		}
+	}
+}
+
+// The legacy secret gate's refusals that leave no label to see are listed too,
+// each with its own reason and fix: a surviving strict-secret record, with no
+// containers at all, and a container whose secret history is unknown.
+func TestInventoryNamesTheLegacyGatesOtherRefusals(t *testing.T) {
+	in := inventoryOf(&store.Stack{Name: "hd-sstate"}, &store.Stack{Name: "stray"}, &store.Stack{Name: "plain"})
+	in.secretRecord = func(s string) (bool, error) { return s == "hd-sstate", nil }
+	in.containers = func(context.Context) ([]engine.ContainerInfo, error) {
+		return []engine.ContainerInfo{
+			{ID: "1", Name: "/stray_web", Stack: "stray", Labels: map[string]string{"dill.stack": "stray"}},
+			{ID: "2", Name: "/plain_web", Stack: "plain", Labels: map[string]string{"dill.managed": "true", "dill.stack": "plain", "dill.service": "web"}},
+		}, nil
+	}
+	var out bytes.Buffer
+	if status := in.report(context.Background(), &out); status != inventoryFindings {
+		t.Fatalf("status %d: %s", status, out.String())
+	}
+	got := out.String()
+	for _, want := range []string{
+		"hd-sstate: refused: Brine's retired strict-secret state still records it as secret-enabled",
+		"even with no containers. Fix: Brine offers no way to clear that record yet. Stop and Down still work.",
+		"stray: refused: container stray_web is not labelled as one of its Dill services",
+		"Fix: Find out what made container stray_web.",
+	} {
+		if !strings.Contains(got, want) {
+			t.Errorf("missing %q in\n%s", want, got)
+		}
+	}
+	if strings.Contains(got, "plain:") {
+		t.Errorf("a managed container was listed:\n%s", got)
 	}
 }
 
@@ -77,6 +109,9 @@ func TestInventoryIsIncompleteWhenACheckCannotRun(t *testing.T) {
 			in.containers = func(context.Context) ([]engine.ContainerInfo, error) { return nil, errors.New("x") }
 		},
 		"broker": func(in *localInventory) { in.protected = func(string) (bool, error) { return false, errors.New("x") } },
+		"secret record": func(in *localInventory) {
+			in.secretRecord = func(string) (bool, error) { return false, errors.New("x") }
+		},
 		"recipe": func(in *localInventory) {
 			in.confined = func(context.Context, *store.Stack) (bool, error) { return false, errors.New("x") }
 		},

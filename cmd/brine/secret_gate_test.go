@@ -6,6 +6,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"github.com/umayr/brine/internal/dill"
@@ -186,6 +187,59 @@ func TestUnknownContainerHistoryDeniesLegacyExecution(t *testing.T) {
 		}
 		if _, err := os.Stat(marker); err != nil {
 			t.Fatalf("ordinary up did not invoke Dill: %v", err)
+		}
+	}
+}
+
+// The gate says which of its causes applies, in fixed words, so the stack page
+// can tell a retired record from a labelled or unknown container; it is still
+// dill.ErrSecretUnavailable to the runner.
+func TestLegacySecretGateSaysWhichCauseApplies(t *testing.T) {
+	home, err := os.UserHomeDir()
+	if err != nil {
+		t.Fatal(err)
+	}
+	dir, err := os.MkdirTemp(home, ".brine-cause-")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer os.RemoveAll(dir)
+	data := filepath.Join(dir, "data")
+	st, err := store.NewFSStore(data)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, name := range []string{"recorded", "labelled", "stray"} {
+		if _, err := st.Create(name, "x"); err != nil {
+			t.Fatal(err)
+		}
+	}
+	state, err := openSecretState(data, true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer state.Close()
+	if err = state.MarkSecretEnabled(secretbindings.DeploymentID("recorded")); err != nil {
+		t.Fatal(err)
+	}
+	eng := gateEngine{containers: []engine.ContainerInfo{
+		{ID: "l1", Name: "/labelled_web", Stack: "labelled", Labels: map[string]string{"dill.stack": "labelled", "dill.service": "web", "dill.managed": "true", "dill.secret-enabled": "SECRET-VALUE"}},
+		{ID: "s1", Name: "/stray_web", Stack: "stray", Labels: map[string]string{"dill.stack": "stray"}},
+	}}
+	gate := legacySecretGate(st, eng, state)
+	for name, want := range map[string]string{
+		"recorded": "Brine's retired strict-secret state still records it as secret-enabled, even if it has no containers",
+		"labelled": "its container labelled_web carries dill.secret-enabled",
+		"stray":    "its container stray_web is not labelled as one of its Dill services, so its secret history is unknown",
+	} {
+		stack, _ := st.Get(name)
+		err := gate(context.Background(), stack.PklPath)
+		var c interface{ LegacyCause() string }
+		if !errors.Is(err, dill.ErrSecretUnavailable) || !errors.As(err, &c) || c.LegacyCause() != want {
+			t.Errorf("%s: %v", name, err)
+		}
+		if err != nil && strings.Contains(err.Error(), "SECRET-VALUE") {
+			t.Errorf("%s: a label's value in %v", name, err)
 		}
 	}
 }

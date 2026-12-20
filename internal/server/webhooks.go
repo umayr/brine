@@ -146,11 +146,21 @@ func (s *Server) prepareWebhooks(ctx context.Context) error {
 		}
 	}()
 	if s.webhookDispatcher != nil {
-		go func() {
-			if e := svc.RunTriggers(ctx, s.webhookDispatcher); e != nil {
-				log.Print("webhook trigger worker stopped; inspect request records and targets; do not retry uncertain operations")
-			}
-		}()
+		s.startTriggerWorker(ctx, svc)
 	}
 	return nil
+}
+
+// startTriggerWorker runs the webhook trigger worker until ctx ends. A stopping
+// Brine waits for it after the drain, so the request it is running records
+// how its deploy ended.
+func (s *Server) startTriggerWorker(ctx context.Context, svc *webhooks.Service) {
+	done := make(chan struct{})
+	s.stopping = append(s.stopping, stoppingWorker{"the webhook trigger worker", done})
+	go func() {
+		defer close(done)
+		if e := svc.RunTriggers(ctx, s.webhookDispatcher); e != nil {
+			log.Print("webhook trigger worker stopped; inspect request records and targets; do not retry uncertain operations")
+		}
+	}()
 }

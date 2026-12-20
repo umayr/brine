@@ -1,6 +1,7 @@
 package hostdeploy
 
 import (
+	"cmp"
 	"context"
 	"crypto/hmac"
 	"crypto/sha256"
@@ -325,7 +326,7 @@ func (s *Service) Plan(ctx context.Context, in PlanInput) (*Record, error) {
 			return nil, ErrBroker
 		}
 	}
-	if err := s.admitLocal(ctx, in.Stack, in.Host, action); err != nil {
+	if err := s.admitLocal(ctx, in.Stack, in.Host, action, in.Actor); err != nil {
 		return nil, err
 	}
 	client, desc, err := s.describe(ctx, in.Host, action)
@@ -457,15 +458,49 @@ var ErrLegacySecret = errors.New("this stack has a retired strict-secret record,
 // admitLocal applies LocalGate to an action that uses the project on Brine's
 // own host. The page gets ErrLegacySecret's sentence only; the cause, which
 // can name a path in the data directory, goes to the log.
-func (s *Service) admitLocal(ctx context.Context, stack, host, action string) error {
+func (s *Service) admitLocal(ctx context.Context, stack, host, action, actor string) error {
 	if s.LocalGate == nil || host != LocalHost || !NeedsProject(action) {
 		return nil
 	}
 	if err := s.LocalGate(ctx, stack); err != nil {
-		log.Printf("stack %s: %s refused by the legacy secret gate: %v", stack, action, err)
-		return ErrLegacySecret
+		if action == "" {
+			action = ActionUp
+		}
+		log.Printf("stack %s: %s for %s refused by the legacy secret gate: %v", stack, action, actorSource(actor), err)
+		var c interface{ LegacyCause() string }
+		if errors.As(err, &c) {
+			return &LegacySecretError{Cause: c.LegacyCause()}
+		}
+		return &LegacySecretError{}
 	}
 	return nil
+}
+
+// LegacySecretError is LocalGate's refusal, with the cause that applies when
+// the gate gave one in its fixed words. It is ErrLegacySecret to errors.Is.
+type LegacySecretError struct{ Cause string }
+
+func (e *LegacySecretError) Error() string {
+	if e.Cause == "" {
+		return ErrLegacySecret.Error()
+	}
+	return "Brine does not deploy, start, restart or tear down this stack: " + e.Cause
+}
+
+func (e *LegacySecretError) Is(target error) bool { return target == ErrLegacySecret }
+
+// actorSource names where a request came from, for the log, by its actor:
+// a webhook, Git auto-deploy, or a person on the pages or the API.
+func actorSource(actor string) string {
+	switch {
+	case strings.HasPrefix(actor, "webhook: "):
+		return actor
+	case strings.HasPrefix(actor, "git: "):
+		return "Git auto-deploy"
+	case actor == "":
+		return "an unnamed request"
+	}
+	return "a person (" + actor + ") on the pages or the API"
 }
 
 // ReasonBrokerManaged is Dill's refusal of a stack whose containers carry its
@@ -765,7 +800,7 @@ func (s *Service) Apply(ctx context.Context, in ApplyInput) (*Run, error) {
 	}
 	// Checked again: the record or the containers may have changed since the
 	// review.
-	if err := s.admitLocal(ctx, rec.Stack, rec.Host, rec.ActionName()); err != nil {
+	if err := s.admitLocal(ctx, rec.Stack, rec.Host, rec.ActionName(), cmp.Or(in.Actor, rec.Actor)); err != nil {
 		return nil, err
 	}
 	client, desc, err := s.describe(ctx, rec.Host, rec.ActionName())

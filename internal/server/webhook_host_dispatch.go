@@ -111,7 +111,10 @@ func (d *webhookDispatcher) localAdmits(ctx context.Context, st *store.Stack, ac
 		return nil
 	}
 	if err := d.s.localGate(ctx, st.Name); err != nil {
-		log.Printf("webhooks: %s on stack %q refused by the legacy secret gate: %v", action, st.Name, err)
+		// Offering the choices of the trigger form is not a request.
+		if ctx.Value(webhookDiscoveryKey{}) == nil {
+			log.Printf("webhooks: %s on stack %q refused by the legacy secret gate: %v", action, st.Name, err)
+		}
 		return webhooks.ErrUnsupported
 	}
 	runner := d.s.agent.Dill()

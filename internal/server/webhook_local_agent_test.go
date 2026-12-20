@@ -1,8 +1,12 @@
 package server
 
 import (
+	"bytes"
 	"context"
+	"log"
+	"net/http/httptest"
 	"os"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -266,5 +270,93 @@ func TestLocalTriggerWaitsForItsDeployWhenBrineStops(t *testing.T) {
 	}
 	if recs := records(t, s); len(recs) != 1 || recs[0].Outcome != hostdeploy.OutcomeSucceeded {
 		t.Fatalf("records: %+v", recs)
+	}
+}
+
+// A stopping Brine waits, after the drain, for the trigger worker to record how
+// the deploy of the request it is running ended, before the webhook store is
+// closed; and the wait is bounded.
+func TestStoppingWaitsForTheTriggerWorkerToRecordItsDeploy(t *testing.T) {
+	s, _, host, tr, _, enable := localAgentRig(t)
+	enable()
+	host.gate = make(chan struct{})
+	saved, key, err := s.webhooks.SaveTrigger(context.Background(), tr)
+	if err != nil {
+		t.Fatal(err)
+	}
+	workerCtx, stopWorkers := context.WithCancel(context.Background())
+	defer stopWorkers()
+	s.startTriggerWorker(workerCtx, s.webhooks)
+	body := `{"id":"stopping"}`
+	ts := strconv.FormatInt(time.Now().Unix(), 10)
+	r := httptest.NewRequest("POST", "/hooks/"+saved.ID, strings.NewReader(body))
+	r.Header.Set("Content-Type", "application/json")
+	r.Header.Set("Brine-Timestamp", ts)
+	r.Header.Set("Brine-Signature", webhooks.Sign([]byte(key), ts, []byte(body)))
+	w := httptest.NewRecorder()
+	s.router.ServeHTTP(w, r)
+	if w.Code/100 != 2 {
+		t.Fatalf("ingress: %d %s", w.Code, w.Body.String())
+	}
+	for deadline := time.Now().Add(10 * time.Second); host.appliesNow() == 0; {
+		if time.Now().After(deadline) {
+			t.Fatal("the deploy was not sent")
+		}
+		time.Sleep(5 * time.Millisecond)
+	}
+	stopWorkers() // Brine is stopping
+	waited := make(chan struct{})
+	go func() { defer close(waited); awaitStopping(s.stopping, 10*time.Second) }()
+	select {
+	case <-waited:
+		t.Fatal("stopping did not wait for the trigger worker")
+	case <-time.After(100 * time.Millisecond):
+	}
+	close(host.gate) // the deploy finishes
+	select {
+	case <-waited:
+	case <-time.After(10 * time.Second):
+		t.Fatal("stopping did not end once the worker had")
+	}
+	if events := journalEvents(t, s); len(events) != 1 || events[0].Outcome != "success" {
+		t.Fatalf("journal: %+v", events)
+	}
+}
+
+func TestAwaitStoppingIsBounded(t *testing.T) {
+	never := make(chan struct{})
+	started := time.Now()
+	awaitStopping([]stoppingWorker{{"a stuck worker", never}}, 50*time.Millisecond)
+	if took := time.Since(started); took > 2*time.Second {
+		t.Fatalf("waited %s", took)
+	}
+}
+
+// Offering the trigger form's choices is not a request: a stack the legacy
+// secret gate refuses is left out without a "webhooks:" refusal in the log. A
+// request is still logged as one.
+func TestWebhookChoicesDoNotLogTheGatesRefusal(t *testing.T) {
+	s, st, runner, _ := dispatcherServer(t)
+	d := s.webhookDispatcher.(*webhookDispatcher)
+	s.EnableLocalAgent(&syntheticHost{outcome: "succeeded", actions: []string{"up", "stop"}})
+	runner.BeforeLegacyAction = func(context.Context, string) error { return dill.ErrSecretUnavailable }
+	var logged bytes.Buffer
+	log.SetOutput(&logged)
+	defer log.SetOutput(os.Stderr)
+	opts, _ := d.WebhookOptions(context.Background())
+	for _, o := range opts {
+		if o.StackName == "example" {
+			t.Fatalf("a refused stack was offered: %+v", o)
+		}
+	}
+	if strings.Contains(logged.String(), "refused by the legacy secret gate") {
+		t.Fatalf("offering choices logged a refusal: %s", logged.String())
+	}
+	stack, _ := st.Get("example")
+	if d.Validate(context.Background(), webhooks.Trigger{StackID: webhookStackID(stack), TargetID: d.localTargetID(), Action: "deploy"}) == nil {
+		t.Fatal("admitted")
+	}
+	if !strings.Contains(logged.String(), `webhooks: deploy on stack "example" refused by the legacy secret gate`) {
+		t.Fatalf("a request's refusal was not logged: %s", logged.String())
 	}
 }

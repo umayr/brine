@@ -630,8 +630,8 @@ func TestLocalGateRefusesAtPlanAndApply(t *testing.T) {
 		}
 		return nil
 	}
-	if _, err := s.Plan(context.Background(), in); err != ErrLegacySecret {
-		// Only the fixed sentence: the cause goes to the log.
+	if _, err := s.Plan(context.Background(), in); !errors.Is(err, ErrLegacySecret) || err.Error() != ErrLegacySecret.Error() {
+		// A cause without fixed words goes to the log only.
 		t.Fatalf("plan: %v", err)
 	}
 	if all, _ := s.Store.List("web"); len(all) != 0 {
@@ -647,11 +647,34 @@ func TestLocalGateRefusesAtPlanAndApply(t *testing.T) {
 		t.Fatalf("apply: %v, applies %d", err, f.applies)
 	}
 	for _, action := range []string{ActionStop, ActionDown} {
-		if err := s.admitLocal(context.Background(), "web", LocalHost, action); err != nil {
+		if err := s.admitLocal(context.Background(), "web", LocalHost, action, "operator"); err != nil {
 			t.Fatalf("%s gated: %v", action, err)
 		}
 	}
-	if err := s.admitLocal(context.Background(), "web", "h1", ActionUp); err != nil {
+	if err := s.admitLocal(context.Background(), "web", "h1", ActionUp, "operator"); err != nil {
 		t.Fatalf("paired host gated: %v", err)
+	}
+}
+
+type causedRefusal string
+
+func (c causedRefusal) Error() string       { return "strict secret functionality is disabled: " + string(c) }
+func (c causedRefusal) LegacyCause() string { return string(c) }
+
+// The gate's cause, when it gives one in its fixed words, is the page's
+// sentence, so a retired record and a labelled container read differently.
+func TestLocalGateRefusalSaysWhichCause(t *testing.T) {
+	f := newFake()
+	s, in := setup(t, f)
+	in.Host = LocalHost
+	s.LocalGate = func(context.Context, string) error {
+		return causedRefusal("its container web-1 carries dill.secret-enabled")
+	}
+	_, err := s.Plan(context.Background(), in)
+	if !errors.Is(err, ErrLegacySecret) || err.Error() != "Brine does not deploy, start, restart or tear down this stack: its container web-1 carries dill.secret-enabled" {
+		t.Fatalf("plan: %v", err)
+	}
+	if all, _ := s.Store.List("web"); len(all) != 0 {
+		t.Fatal("a refused plan left a record")
 	}
 }

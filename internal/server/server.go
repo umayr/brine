@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"log"
 	"net"
 	"net/http"
 	"time"
@@ -50,7 +51,11 @@ type Server struct {
 	remoteCancel context.CancelFunc
 	// drain, when set, runs first when Brine stops: running deploys finish
 	// while Brine still answers. See SetShutdownDrain.
-	drain              func()
+	drain      func()
+	drainGrace time.Duration
+	// stopping are the workers a stopping Brine waits for after the drain, so
+	// each records how what it started ended.
+	stopping           []stoppingWorker
 	remoteDeploy       *remoteui.Deployment
 	targetRegistry     *targetregistry.Registry
 	remoteReadLeases   remoteui.ReadLeaseProvider
@@ -236,6 +241,7 @@ func (s *Server) Run(ctx context.Context) (runErr error) {
 		deployer := newGitAutoDeployer(s.web, s.store)
 		deployer.localReview = s.cfg.StagingSocket != ""
 		autoDeployed := make(chan struct{})
+		s.stopping = append(s.stopping, stoppingWorker{"Git auto-deploy", autoDeployed})
 		go func() { defer close(autoDeployed); deployer.run(workerCtx) }()
 		defer func() { stopWorkers(); <-autoDeployed }()
 	}
@@ -268,6 +274,9 @@ func (s *Server) Run(ctx context.Context) (runErr error) {
 		if s.drain != nil {
 			s.drain()
 		}
+		// The workers stopped with ctx, but one may still be waiting for a
+		// deploy the drain cancelled, to record how it ended.
+		awaitStopping(s.stopping, s.drainGrace)
 		history.cutoff()
 		s.metadata.cutoff()
 		// Cancel snapshot transfers and hijacked sockets before HTTP shutdown.
@@ -277,6 +286,34 @@ func (s *Server) Run(ctx context.Context) (runErr error) {
 			s.remoteCancel()
 		}
 		return shutdownHTTP(srv, 10*time.Second)
+	}
+}
+
+// stoppingWorker is a background worker a stopping Brine waits for: done is
+// closed when it has returned.
+type stoppingWorker struct {
+	name string
+	done <-chan struct{}
+}
+
+// awaitStopping waits for the workers, for up to grace in all, and logs each
+// one still running then.
+func awaitStopping(workers []stoppingWorker, grace time.Duration) {
+	limit := time.NewTimer(grace)
+	defer limit.Stop()
+	for i, w := range workers {
+		select {
+		case <-w.done:
+		case <-limit.C:
+			for _, late := range workers[i:] {
+				select {
+				case <-late.done:
+				default:
+					log.Printf("Brine is stopping: %s was still running after %s; what it was waiting for may be recorded as unknown", late.name, grace)
+				}
+			}
+			return
+		}
 	}
 }
 

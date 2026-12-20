@@ -348,12 +348,18 @@ func run() error {
 	srv.Version = version
 	if own != nil && localStacksUseAgent {
 		srv.EnableLocalAgent(own.Client())
-		srv.SetShutdownDrain(own.Drain)
+		srv.SetShutdownDrain(own.Drain, localAgentCancelGrace)
 		// What the agent refuses or handles differently is logged and shown,
 		// never silent. It is found again at every start, after the stores it
 		// reads are open, and finishes before they close.
 		// Leaving run for any reason, an error included, stops the look first.
-		in, closeInventory := openLocalInventory(cfg.DataDir, cfg.Engine, st, docker.ListContainers, filepath.Join(cfg.DataDir, "local-agent", "pkl-cache"))
+		var secretRecord func(string) (bool, error)
+		if secretState != nil {
+			secretRecord = func(stack string) (bool, error) {
+				return secretState.SecretEnabled(secretbindings.DeploymentID(stack))
+			}
+		}
+		in, closeInventory := openLocalInventory(cfg.DataDir, cfg.Engine, st, docker.ListContainers, secretRecord, filepath.Join(cfg.DataDir, "local-agent", "pkl-cache"))
 		defer startLocalInventory(ctx, in, closeInventory, srv.NoteLocalInventory, log.Printf, time.Now)()
 	}
 	if cfg.AgentsEnabled {

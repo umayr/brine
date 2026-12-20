@@ -159,13 +159,16 @@ the log; see [what Brine's own agent refuses](#what-brines-own-agent-refuses).
 The rest moves with them:
 
 - When Brine stops (SIGTERM), it first stops taking deploys and lets the ones
-  its own agent is running finish, for up to 3 minutes, logging which stacks it
-  waits for. Pages, the API and webhooks keep answering meanwhile, so a deploy
-  can be followed to its end, and a webhook request reports the deploy's own
-  outcome. A deploy still running after 3 minutes is cancelled, so that Dill
-  sees the step in flight through, and is left as Dill records it. Give the
-  container a stop timeout longer than that, as the commands in the README do
-  (`--stop-timeout 200`, or `stop_grace_period: 200s` in Compose).
+  its own agent is running finish, for up to 150 seconds, logging which stacks
+  it waits for. Pages, the API and webhooks keep answering meanwhile, so a
+  deploy can be followed to its end. A deploy still running then is cancelled
+  and gets up to 40 seconds more for the step Dill is in to end, so that it can
+  be recorded as cancelled; one still running after that may be recorded as
+  unknown. Webhook requests and Git auto-deploys wait for their deploy within
+  the same budget and record its outcome. HTTP shutdown takes up to 10 seconds
+  more, about 200 in all: give the container that stop timeout, as the commands
+  in the README do (`--stop-timeout 200`, or `stop_grace_period: 200s` in
+  Compose).
 - A managed container's own **Start**, **Stop** and **Restart** plan and apply
   for its one service in a single call, as the API does. Dill finds the service
   through the project, so the project is always sent and nothing runs by
@@ -214,8 +217,8 @@ Dill's `host` package:
   its containers.
 - Deploying works only through a local Unix engine socket. With another engine
   address, the agent only reads, and Brine logs why.
-- On SIGTERM Brine waits up to 3 minutes for its agent's running deploys, as a
-  paired agent does, so **the engine's stop timeout must be longer**: Docker
+- On SIGTERM Brine waits up to 150 seconds for its agent's running deploys,
+  then up to 40 seconds for those it cancelled (see above), so **the engine's stop timeout must be longer**: Docker
   sends SIGKILL after 10 seconds and systemd after 90 unless told otherwise. Use
   `docker run --stop-timeout 200`, `stop_grace_period: 200s` in Compose, or
   `TimeoutStopSec=200s` (which `packaging/brine.service` sets). A deploy still

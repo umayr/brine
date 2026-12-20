@@ -60,7 +60,7 @@ func TestRunDrainsBeforeHTTPShutsDown(t *testing.T) {
 	s := New(cfg, agent.NewLocalAgent(nil, dill.New("dill")), st, nil, nil, nil)
 	release := make(chan struct{})
 	drained := make(chan struct{})
-	s.SetShutdownDrain(func() { close(drained); <-release })
+	s.SetShutdownDrain(func() { close(drained); <-release }, time.Second)
 	ctx, stop := context.WithCancel(context.Background())
 	ran := make(chan error, 1)
 	go func() { ran <- s.Run(ctx) }()

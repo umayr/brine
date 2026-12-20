@@ -21,9 +21,15 @@ import (
 	"github.com/umayr/dill/host"
 )
 
-// localAgentDrain is how long a stopping Brine waits for deploys that its own
-// agent is running. Dill records the outcome of one that is still running.
-const localAgentDrain = 3 * time.Minute
+// The budget of a stopping Brine, inside a container's --stop-timeout of 200s:
+// deploys its own agent is running get localAgentDrain to finish; those still
+// running then are cancelled and get localAgentCancelGrace for the step Dill is
+// in to end, so their outcome can be recorded as cancelled. One still running
+// after that may be recorded as unknown. HTTP shutdown takes up to 10s more.
+const (
+	localAgentDrain       = 150 * time.Second
+	localAgentCancelGrace = 40 * time.Second
+)
 
 // localAgent is Brine's own host, served by an agent inside Brine's process
 // with deploy access. Running Brine is the host's approval, so there is no
@@ -38,8 +44,6 @@ type localAgent struct {
 	logf        func(format string, args ...any)
 	// own is the last answer naming the engine this agent serves.
 	own atomic.Pointer[cachedOwn]
-	// drainEnds is when the wait Drain began ends, or zero before Drain.
-	drainEnds atomic.Pointer[time.Time]
 }
 
 func deployAccess() agentapi.Access { return agentapi.Access_ACCESS_DEPLOY }
@@ -228,23 +232,16 @@ func (a *localAgent) OwnEngine(ctx context.Context) (hosts.OwnEngine, error) {
 // answers meanwhile, so the deploys can be followed. Those still running after
 // it are cancelled.
 func (a *localAgent) Drain() {
-	ends := time.Now().Add(localAgentDrain)
-	a.drainEnds.Store(&ends)
 	if !a.service.Drain(localAgentDrain, a.logf) {
 		a.logf("a deploy was still running after %s, so it was cancelled; Dill records its outcome", localAgentDrain)
 	}
 }
 
-// Close stops the agent. Running deploys get what is left of localAgentDrain,
-// all of it when Drain was not called, and no less than a few seconds for one
-// Drain cancelled to end.
+// Close stops the agent. A deploy still running, one Drain cancelled or any
+// when Drain was not called, is cancelled and gets localAgentCancelGrace to end.
 func (a *localAgent) Close() {
-	wait := localAgentDrain
-	if ends := a.drainEnds.Load(); ends != nil {
-		wait = max(time.Until(*ends), 5*time.Second)
-	}
-	if !a.service.Shutdown(wait) {
-		a.logf("a deploy was still running; Dill records its outcome")
+	if !a.service.Shutdown(localAgentCancelGrace) {
+		a.logf("a deploy was still running %s after it was cancelled; its outcome may be recorded as unknown", localAgentCancelGrace)
 	}
 	a.stop()
 	a.opening.Wait()
