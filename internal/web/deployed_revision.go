@@ -146,7 +146,29 @@ func (h *Handler) deployState(st *store.Stack, host string) (deployed, error) {
 	}
 	attempts := hostAttempts(mine, host)
 	slices.SortStableFunc(attempts, func(a, b deployAttempt) int { return b.StartedAt.Compare(a.StartedAt) })
-	return deriveDeployed(attempts, time.Now().UTC(), h.pendingAfter()), nil
+	d := deriveDeployed(attempts, time.Now().UTC(), h.pendingAfter())
+	var newest *hostdeploy.Record
+	for _, rec := range mine {
+		if rec.Host != host || rec.State == hostdeploy.StateReviewed {
+			continue
+		}
+		if newest == nil || sentAt(rec).After(sentAt(newest)) {
+			newest = rec
+		}
+	}
+	if newest != nil {
+		d.Newest = newest.RequestID
+		d.Stopped = d.Last != nil && newest != d.Last && newest.ActionName() == hostdeploy.ActionStop && sentAt(newest).After(sentAt(d.Last))
+	}
+	return d, nil
+}
+
+// sentAt is when a request was sent, or made when that was not kept.
+func sentAt(rec *hostdeploy.Record) time.Time {
+	if rec.SentAt != nil {
+		return *rec.SentAt
+	}
+	return rec.CreatedAt
 }
 
 // hostAttempts puts the deploy records for host in the terms deriveDeployed

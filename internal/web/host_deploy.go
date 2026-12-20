@@ -446,12 +446,6 @@ func (h *Handler) hostMessage(err error) hostNoticeData {
 			n.Title = "Data would be left behind"
 			n.Text += ". Nothing was changed. Move the data to the new path on the host, then try again"
 		}
-		if refused.Refusal.GetReason() == "invalid_config" && strings.Contains(refused.Refusal.GetDetail(), "Secret configuration or source unavailable") {
-			// Dill's wording when a recipe that declares secrets cannot be used;
-			// it does not say which, so the page says where to look.
-			n.Title = "Secrets unavailable"
-			n.Text += ". Nothing was changed. Check the stack's Secrets panel: each secret the recipe declares needs a binding to a provider connection Brine can reach (Settings, Secrets). Then plan again"
-		}
 		if files := refusedSecretFiles(refused.Refusal); files != "" {
 			n.Text += ". Secret files the host cannot use: " + files
 		}

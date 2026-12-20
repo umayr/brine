@@ -47,9 +47,13 @@ const driftCheckTimeout = time.Minute
 // maxDriftChanges is how many changes the page lists.
 const maxDriftChanges = 12
 
+// driftSlot is one stack's last check. One check runs at a time: turn is held
+// while it does, and a request that ends while waiting for it gives up.
 type driftSlot struct {
-	mu   sync.Mutex
-	last string // the request ID of the deploy checked
+	turn chan struct{}
+	// key is the deploy checked and the newest request on the stack then: a
+	// request started since, finished or not, makes the check stale.
+	key  string
 	view driftView
 }
 
@@ -66,7 +70,7 @@ func (c *driftCache) slot(stack string) *driftSlot {
 	}
 	s := c.slots[stack]
 	if s == nil {
-		s = &driftSlot{}
+		s = &driftSlot{turn: make(chan struct{}, 1)}
 		c.slots[stack] = s
 	}
 	return s
@@ -98,19 +102,24 @@ func (h *Handler) drift(ctx context.Context, st *store.Stack, host string, fresh
 		return driftView{Stack: st.Name}
 	}
 	slot := h.driftCache.slot(st.Name)
-	slot.mu.Lock()
-	defer slot.mu.Unlock()
-	if !fresh && slot.last == d.Last.RequestID && time.Since(slot.view.At) < driftFresh {
+	select {
+	case slot.turn <- struct{}{}:
+		defer func() { <-slot.turn }()
+	case <-ctx.Done():
+		return driftView{Stack: st.Name, Pending: true}
+	}
+	key := d.Last.RequestID + " " + d.Newest
+	if !fresh && slot.key == key && time.Since(slot.view.At) < driftFresh {
 		return slot.view
 	}
 	ctx, cancel := context.WithTimeout(ctx, driftCheckTimeout)
 	defer cancel()
-	v := h.checkDrift(ctx, st, d.Last)
-	slot.last, slot.view = d.Last.RequestID, v
+	v := h.checkDrift(ctx, st, d.Last, d.Stopped)
+	slot.key, slot.view = key, v
 	return v
 }
 
-func (h *Handler) checkDrift(ctx context.Context, st *store.Stack, rec *hostdeploy.Record) driftView {
+func (h *Handler) checkDrift(ctx context.Context, st *store.Stack, rec *hostdeploy.Record, stopped bool) driftView {
 	v := driftView{Stack: st.Name, Source: "same", At: time.Now()}
 	vars, varsErr := h.hostVariables(st.Name)
 
@@ -143,7 +152,12 @@ func (h *Handler) checkDrift(ctx context.Context, st *store.Stack, rec *hostdepl
 		v.Source = "unknown"
 	}
 
-	// The running stack: Dill's plan of the last deploy's files.
+	// The running stack: Dill's plan of the last deploy's files. Brine stopped
+	// it since, so what Dill would start again is no drift.
+	if stopped {
+		v.Running, v.Why = "unchecked", "It was stopped through Brine after the last deploy."
+		return v
+	}
 	if varsErr != nil {
 		v.Running, v.Why = "unknown", "Variables could not be read."
 		return v

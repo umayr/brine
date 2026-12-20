@@ -578,15 +578,21 @@ var ErrQuarantined = errors.New("a process quarantine record that the dill progr
 // refusal's sentence only; the cause, which can name a path in the data
 // directory, goes to the log. A broker removal gets past no quarantine.
 func (s *Service) admitLocal(ctx context.Context, stack, host, action, actor string, brokerRemoval bool) (overridden bool, err error) {
+	return s.admitLocalLogged(ctx, stack, host, action, actor, brokerRemoval, log.Printf)
+}
+
+// admitLocalLogged is admitLocal with where its refusals are logged: a drift
+// check, asked every 30 seconds while a page is open, logs none.
+func (s *Service) admitLocalLogged(ctx context.Context, stack, host, action, actor string, brokerRemoval bool, logf func(string, ...any)) (overridden bool, err error) {
 	if host != LocalHost {
 		return false, nil
 	}
 	if s.Quarantine == nil {
-		log.Printf("stack %s: %s for %s refused: the process quarantine is not configured", stack, cmp.Or(action, ActionUp), actorSource(actor))
+		logf("stack %s: %s for %s refused: the process quarantine is not configured", stack, cmp.Or(action, ActionUp), actorSource(actor))
 		return false, ErrNoQuarantine
 	}
 	if err := s.Quarantine(stack); err != nil {
-		log.Printf("stack %s: %s for %s refused by the process quarantine: %v", stack, cmp.Or(action, ActionUp), actorSource(actor), err)
+		logf("stack %s: %s for %s refused by the process quarantine: %v", stack, cmp.Or(action, ActionUp), actorSource(actor), err)
 		if errors.Is(err, ErrNoQuarantine) {
 			return false, ErrNoQuarantine
 		}
@@ -606,7 +612,7 @@ func (s *Service) admitLocal(ctx context.Context, stack, host, action, actor str
 		if action == "" {
 			action = ActionUp
 		}
-		log.Printf("stack %s: %s for %s refused by the legacy secret gate: %v", stack, action, actorSource(actor), err)
+		logf("stack %s: %s for %s refused by the legacy secret gate: %v", stack, action, actorSource(actor), err)
 		var c interface{ LegacyCause() string }
 		if errors.As(err, &c) {
 			return false, &LegacySecretError{Cause: c.LegacyCause()}

@@ -398,13 +398,15 @@ delivered. Brine never compares the running containers itself.
 - **drift unknown:** the host could not be reached, refused or failed the check. The reason, and for a coded
   refusal what to fix, is shown.
 - **not compared:** the last deploy cannot be planned again: its variables changed (their values are not kept),
-  the host's engine changed, or its files are no longer on the host.
+  the host's engine changed, or its files are no longer on the host. It is also not compared while a request on
+  the stack is being planned, applied or has no final answer, and after a stop through Brine.
 - **source changed since the last deploy:** the files, entrypoint or variables a deploy would send now differ
   from the last deploy's, by digest.
 
 Nothing is compared before the first successful deploy, while a deploy runs, or after one whose outcome is
 unknown. The check runs when the page opens, again under the Live Updates preference but no more often than
-every 30 seconds (each one is a plan on the host), and with **Check again**. Results are reused for 20 seconds.
+every 30 seconds (each one is a plan on the host), and with **Check again**. Results are reused for 20 seconds,
+unless a request on the stack was sent since.
 
 ### Upgrading existing stacks to Dill 0.20
 

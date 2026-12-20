@@ -1,9 +1,11 @@
 package web
 
 import (
+	"context"
 	"net/url"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/umayr/brine/internal/agentapi"
 	"github.com/umayr/brine/internal/hosts"
@@ -145,5 +147,48 @@ func TestDriftNeverRunsAfterAnUnknownOutcome(t *testing.T) {
 	body := r.drift(t, "?fresh=1")
 	if !strings.Contains(body, `data-drift=""`) || len(r.host.planReqs) != 0 {
 		t.Fatalf("after an unknown outcome: %d plans, %s", len(r.host.planReqs), body)
+	}
+}
+
+// A request sent after a check makes it stale, and a stop through Brine is no
+// drift: Dill would start the stack again because Brine stopped it.
+func TestDriftAfterABrineStop(t *testing.T) {
+	r := deployedRig(t)
+	r.host.actions = []string{"up", "stop"}
+	r.host.verb = "none"
+	if body := r.drift(t, ""); !strings.Contains(body, `data-drift="matches"`) {
+		t.Fatalf("before: %s", body)
+	}
+	id := requestID(t, r.post("/web/stacks/web/host/plan", url.Values{"action": {"stop"}}).Body.String())
+	if w := r.post("/web/stacks/web/host/apply", url.Values{"request": {id}}); w.Code != 200 {
+		t.Fatalf("stop: %d %s", w.Code, w.Body.String())
+	}
+	r.host.planReqs = nil
+	r.host.verb = "start"
+	body := r.drift(t, "") // not fresh: the cached match is stale now
+	if !strings.Contains(body, `data-drift="unchecked"`) || !strings.Contains(body, "stopped through Brine") || len(r.host.planReqs) != 0 {
+		t.Fatalf("after a stop: %d plans, %s", len(r.host.planReqs), body)
+	}
+}
+
+// A request that ends while another check of the stack runs gives up rather
+// than wait for it.
+func TestDriftWaitGivesUpWithTheRequest(t *testing.T) {
+	r := deployedRig(t)
+	st, err := r.store.Get("web")
+	if err != nil {
+		t.Fatal(err)
+	}
+	slot := r.handler.driftCache.slot("web")
+	slot.turn <- struct{}{}
+	defer func() { <-slot.turn }()
+	ctx, cancel := context.WithTimeout(context.Background(), 50*time.Millisecond)
+	defer cancel()
+	start := time.Now()
+	if v := r.handler.drift(ctx, st, "h1", false); !v.Pending || time.Since(start) > 2*time.Second {
+		t.Fatalf("waited %v: %+v", time.Since(start), v)
+	}
+	if len(r.host.planReqs) != 0 {
+		t.Fatal("planned while another check ran")
 	}
 }

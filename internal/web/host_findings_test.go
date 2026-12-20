@@ -111,7 +111,6 @@ func TestSecretRefusalsSayWhatToFix(t *testing.T) {
 		want    []string
 	}{
 		{&agentapi.Refusal{Reason: "secret_file_external"}, []string{"not written by Dill", "Move or delete that file on the host, then plan again", "Reason reported: secret_file_external"}},
-		{&agentapi.Refusal{Reason: "invalid_config", Detail: "Secret configuration or source unavailable."}, []string{"Secrets unavailable", "Reason: invalid_config", "needs a binding to a provider connection Brine can reach"}},
 	} {
 		r.host.refusal = tc.refusal
 		body := r.post("/web/stacks/web/host/plan", url.Values{}).Body.String()
