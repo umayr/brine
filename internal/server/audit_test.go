@@ -322,12 +322,13 @@ func TestNonCanonicalSpellingsNeverBypassAuthentication(t *testing.T) {
 }
 
 // An API change on a paired host records the host with the object, as the host
-// pages do. Nothing else in the query is recorded.
+// pages do, and an emergency stop or forced removal records that option. Nothing
+// else in the query is recorded.
 func TestAuditRecordsThePairedHostOfAnAPIChange(t *testing.T) {
 	s := auditServer(t)
 	owner := map[string]string{"Authorization": "Bearer " + auditToken}
 	request(s, http.MethodPost, "/api/containers/abc/stop?host=h1&emergency=true&note=synthetic-private", "", owner)
-	request(s, http.MethodDelete, "/api/images/sha256:def?host=h1", "", owner)
+	request(s, http.MethodDelete, "/api/images/sha256:def?host=h1&force=true", "", owner)
 	request(s, http.MethodPost, "/api/images/pull?host=h1", `{"ref":"nginx:1"}`, owner)
 	request(s, http.MethodPost, "/api/containers/abc/restart", "", nil) // refused, on this host
 	page, err := s.audit.Read("", 0, 20)
@@ -337,9 +338,12 @@ func TestAuditRecordsThePairedHostOfAnAPIChange(t *testing.T) {
 	// Changes to containers are recorded when they start and when they end.
 	got := map[string]bool{}
 	for _, e := range page.Entries {
-		got[e.Action+" "+e.Object+" "+e.Via] = true
+		got[e.Action+" "+e.Object+" "+e.Via+" host="+e.Host+" "+strings.Join(e.Options, ",")] = true
 	}
-	for _, w := range []string{"container.stop h1/abc bearer", "image.remove h1/sha256:def bearer", "image.pull h1 bearer", "container.restart abc "} {
+	for _, w := range []string{
+		"container.stop h1/abc bearer host=h1 emergency", "image.remove h1/sha256:def bearer host=h1 force",
+		"image.pull h1 bearer host=h1 ", "container.restart abc  host=local ",
+	} {
 		if !got[w] {
 			t.Errorf("no entry %q in %v", w, got)
 		}
@@ -347,7 +351,29 @@ func TestAuditRecordsThePairedHostOfAnAPIChange(t *testing.T) {
 	if len(got) != 4 {
 		t.Errorf("entries: %v", got)
 	}
-	if log := auditFile(t, s); strings.Contains(log, "synthetic-private") || strings.Contains(log, "emergency") {
-		t.Fatalf("the audit log holds more of the query than the host:\n%s", log)
+	if log := auditFile(t, s); strings.Contains(log, "synthetic-private") || strings.Contains(log, "note") {
+		t.Fatalf("the audit log holds more of the query than the host and its options:\n%s", log)
+	}
+}
+
+// An option is recorded only as the handler reads it ("true"), and a query
+// flag on a route that has none is not recorded.
+func TestAuditRecordsOptionsOnlyAsTheHandlerReadsThem(t *testing.T) {
+	s := auditServer(t)
+	owner := map[string]string{"Authorization": "Bearer " + auditToken}
+	request(s, http.MethodPost, "/api/containers/abc/stop?emergency=1", "", owner)
+	request(s, http.MethodPost, "/api/containers/abc/restart?emergency=true", "", owner)
+	request(s, http.MethodDelete, "/api/images/sha256:def?force=yes", "", owner)
+	page, err := s.audit.Read("", 0, 20)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, e := range page.Entries {
+		if len(e.Options) != 0 {
+			t.Errorf("%s %s recorded options %v", e.Action, e.Object, e.Options)
+		}
+		if e.Host != "local" {
+			t.Errorf("%s %s: host %q, want local", e.Action, e.Object, e.Host)
+		}
 	}
 }
