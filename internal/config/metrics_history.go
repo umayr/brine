@@ -4,53 +4,30 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
-	"strings"
 )
 
-var ErrMetricsHistorySettings = errors.New("invalid metrics history startup settings")
-
-// MetricsHistoryStartupDir returns a candidate restart-only launch option.
-// It performs no database I/O. Default-off does no path lookup, and errors
-// belong to optional history only; ordinary Config.Validate is unchanged.
-func (c *Config) MetricsHistoryStartupDir() (string, error) {
-	root := c.MetricsHistoryDir
+// MetricsHistoryFolder is the folder that holds the metrics history file, or
+// "" when history is off. It is the data folder unless --metrics-history-dir
+// names another, which must already exist.
+func (c *Config) MetricsHistoryFolder() (string, error) {
 	if !c.MetricsHistoryEnabled {
-		if root != "" || c.MetricsHistoryMaxPages != 0 {
-			return "", ErrMetricsHistorySettings
+		if c.MetricsHistoryDir != "" || c.MetricsHistoryMaxPages != 0 {
+			return "", errors.New("--metrics-history-dir and --metrics-history-max-pages need --metrics-history-enabled")
 		}
 		return "", nil
 	}
-	isAbsolute := func(p string) bool {
-		return p != "/" && filepath.IsAbs(p) && filepath.Clean(p) == p && !strings.ContainsAny(p, "\x00\r\n")
+	if c.MetricsHistoryMaxPages < 0 {
+		return "", errors.New("--metrics-history-max-pages must be 0 (no limit) or more")
 	}
-	if c.MetricsHistoryMaxPages < 2 || c.NoAuth || !isAbsolute(root) || !isAbsolute(c.DataDir) {
-		return "", ErrMetricsHistorySettings
+	dir := c.MetricsHistoryDir
+	if dir == "" {
+		return c.DataDir, nil
 	}
-	// Reject overlaps with all used app state paths, including aliases.
-	rootInfo, err := os.Lstat(root)
-	if err != nil || !rootInfo.IsDir() {
-		return "", ErrMetricsHistorySettings
+	if !filepath.IsAbs(dir) || filepath.Clean(dir) != dir {
+		return "", errors.New("--metrics-history-dir must be an absolute, clean path")
 	}
-	for _, p := range []string{c.DataDir, c.RemoteRegistryDir, c.StagingSocket} {
-		if p == "" {
-			continue
-		}
-		if !isAbsolute(p) || pathWithin(root, p) || pathWithin(p, root) {
-			return "", ErrMetricsHistorySettings
-		}
-		resolved, err := filepath.EvalSymlinks(p)
-		if err != nil || pathWithin(root, resolved) || pathWithin(resolved, root) {
-			return "", ErrMetricsHistorySettings
-		}
-		other, err := os.Stat(resolved)
-		if err != nil || os.SameFile(rootInfo, other) {
-			return "", ErrMetricsHistorySettings
-		}
+	if info, err := os.Stat(dir); err != nil || !info.IsDir() {
+		return "", errors.New("--metrics-history-dir must be an existing folder")
 	}
-	return root, nil
-}
-
-func pathWithin(parent, child string) bool {
-	rel, err := filepath.Rel(parent, child)
-	return err == nil && rel != ".." && !strings.HasPrefix(rel, ".."+string(filepath.Separator))
+	return dir, nil
 }

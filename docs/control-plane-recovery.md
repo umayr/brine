@@ -37,6 +37,7 @@ Outcomes also go to the server log and to `history.json` in the backup directory
 | `files/webhooks` | Webhook database and lock |
 | `files/source-history` | Encrypted source revision archive |
 | `files/local-attempts` | That directory, when configured |
+| `files/data/metrics-history.db` (or `files/metrics-history`) | Metrics history, copied online. The data-folder file is also copied when the running Brine has history off; a custom `--metrics-history-dir` is not backed up once history is off |
 
 `manifest.json` lists every file, directory and link with its mode, size and SHA-256, plus the stacks, accounts, targets, webhooks and source history that Brine's loaders found.
 
@@ -46,7 +47,7 @@ Outcomes also go to the server log and to `history.json` in the backup directory
 
 ### Consistency and refusals
 
-Brine holds each stack's operation lock while copying, so stack actions wait briefly. SQLite databases are copied online through the connection that owns them. Every other file is read a second time afterwards; if anything changed, the attempt is discarded and retried, up to three times. The result is staged, restored once to a scratch directory, loaded, and only then renamed to `brine-<UTC time>`. So keep free space for two copies of your state.
+Brine holds each stack's operation lock while copying, so stack actions wait briefly. SQLite databases are copied online through the connection that owns them (metrics history through its own read-only connection, ordered with its writes by SQLite's locks). Every other file is read a second time afterwards; if anything changed, the attempt is discarded and retried, up to three times. The result is staged, restored once to a scratch directory, loaded, and only then renamed to `brine-<UTC time>`. So keep free space for two copies of your state.
 
 A run fails, publishes nothing and leaves retention alone when a stack stays busy for 30 seconds, state keeps changing, a key or database cannot be captured safely, a file is unreadable or special (socket, device, pipe), or the loaders cannot open the copy. A crash can leave a `.partial-*` directory; it never counts and the next run removes it. Retention keeps the newest `--backup-keep` snapshots that still verify and never removes the newest one; a damaged snapshot is left for you to inspect.
 
@@ -85,7 +86,6 @@ A restore rolls back Brine's host deploy records and, for local stacks deployed 
 - Application data: containers, volumes and databases ([Dill #44](https://github.com/umayr/dill/issues/44)).
 - Remote agents' local state, including their deployment journals and staged projects, and any Dill or broker coordination directories outside the data directory.
 - External keys, token files, operator policy files, secret providers, startup flags and environment (including credentials supplied that way), and Git remotes.
-- Metrics history (not yet written by any release).
 - Off-host copies, encryption of the snapshot and notifications.
 
 ## Offline fallback: scope and backup checklist

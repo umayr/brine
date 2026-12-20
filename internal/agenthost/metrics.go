@@ -36,9 +36,12 @@ type hostSample struct {
 }
 
 // metricsHub samples the host while any stream is open, once for all of them.
+// Each stream has its own schedule, kept from when it joined: a reading taken
+// for another stream is sent to it only when its own is due, so a viewer that
+// comes and goes never moves or delays the samples of a stream already open.
 type metricsHub struct {
 	mu      sync.Mutex
-	streams map[chan hostSample]time.Duration
+	streams map[chan hostSample]*metricsSub
 	wake    chan struct{}
 	stop    context.CancelFunc
 
@@ -48,14 +51,33 @@ type metricsHub struct {
 	minInterval time.Duration
 }
 
+// metricsSub is one stream's schedule: its interval and when its next reading
+// is due.
+type metricsSub struct {
+	interval time.Duration
+	due      time.Time
+}
+
+// dueSoon is how early a reading may come for a stream, as a share of its
+// interval (1/20), so that it is not put off a whole interval for a few
+// milliseconds. It must stay well inside StreamHostMetrics's drop filter
+// (tooSoon, below 9/10 of the interval): a reading the hub sends early that
+// the stream then drops waits a whole interval more, which is the gap this
+// schedule exists to prevent. TestDueSoonStaysInsideTheDropFilter checks it.
+const dueSoon = 20
+
+// tooSoon reports whether a reading gap after the last one sent is too short
+// for a stream with interval: another stream may sample more often.
+func tooSoon(gap, interval time.Duration) bool { return gap < interval*9/10 }
+
 func (h *metricsHub) join(interval time.Duration, read func(context.Context) hostSample) (<-chan hostSample, func()) {
 	h.mu.Lock()
 	defer h.mu.Unlock()
 	samples := make(chan hostSample, 1)
 	if h.streams == nil {
-		h.streams = map[chan hostSample]time.Duration{}
+		h.streams = map[chan hostSample]*metricsSub{}
 	}
-	h.streams[samples] = interval
+	h.streams[samples] = &metricsSub{interval: interval, due: time.Now()}
 	if h.stop == nil {
 		ctx, stop := context.WithCancel(context.Background())
 		h.stop, h.wake = stop, make(chan struct{}, 1)
@@ -92,14 +114,24 @@ func (h *metricsHub) run(ctx context.Context, wake <-chan struct{}, read func(co
 			return
 		}
 		next := maxMetricsInterval
-		for samples, interval := range h.streams {
-			next = min(next, interval)
-			// A slow stream keeps only the newest reading.
-			select {
-			case <-samples:
-			default:
+		for samples, sub := range h.streams {
+			if !sub.due.After(sample.at.Add(sub.interval / dueSoon)) {
+				// A slow stream keeps only the newest reading.
+				select {
+				case <-samples:
+				default:
+				}
+				samples <- sample
+				// The next one is due a whole interval after this one was, so
+				// the stream keeps its phase. A reading that took longer than
+				// an interval skips what it missed, counted from when the
+				// reading ended, so the hub never reads back to back.
+				sub.due = sub.due.Add(sub.interval)
+				for ended := time.Now(); !sub.due.After(ended); {
+					sub.due = sub.due.Add(sub.interval)
+				}
 			}
-			samples <- sample
+			next = min(next, max(time.Until(sub.due), 0))
 		}
 		h.mu.Unlock()
 		timer := time.NewTimer(next)
@@ -138,7 +170,7 @@ func (s *Service) StreamHostMetrics(request *agentapi.StreamHostMetricsRequest, 
 			return stream.Context().Err()
 		case sample := <-samples:
 			// Another stream may sample more often than this one asked.
-			if !last.at.IsZero() && sample.at.Sub(last.at) < interval*9/10 {
+			if !last.at.IsZero() && tooSoon(sample.at.Sub(last.at), interval) {
 				continue
 			}
 			out := &agentapi.StreamHostMetricsResponse{

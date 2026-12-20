@@ -32,6 +32,7 @@ const fixturePassword = "fixture-only-not-a-secret"
 func main() {
 	port := flag.String("port", "18260", "localhost port")
 	containers := flag.Bool("containers", false, "pair hosts that serve synthetic containers, for the Containers page")
+	history := flag.Bool("history", false, "add This machine and a metrics history seeded with synthetic samples")
 	flag.Parse()
 
 	dir, err := os.MkdirTemp("", "brine-fixture-hosts-")
@@ -71,7 +72,7 @@ func main() {
 	if *containers {
 		stop, control, err = enableFixtureContainers(handler)
 	} else {
-		stop, err = enableFixtureHosts(handler)
+		stop, err = enableFixtureHosts(handler, *history)
 	}
 	if err != nil {
 		log.Fatal(err)
