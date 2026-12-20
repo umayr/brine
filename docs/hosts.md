@@ -137,8 +137,10 @@ older `dill` ignores the marker and does not wait.
   since, refuses the deploy with `bind_conflict` and changes nothing: the
   message names the paths, relative to the stack's folder; move or delete them.
   A stack that an older agent deployed has its binds in an old upload's folder:
-  its first deploy is refused naming both paths if data is there; move the data
-  into the stack's folder first. Needs Dill v0.28.0 or later (v0.28.1 for the checks on a bind that moves, which Brine bundles). Brine uploads every
+  its first deploy is refused with `data_left_behind` (an agent before Dill
+  v0.29.0 says `invalid_config`) naming both paths if data is there; move the data
+  into the stack's folder first. A recipe whose secret configuration or source is
+  unavailable is refused with `secret_unavailable`, with a fixed message. Needs Dill v0.28.0 or later (v0.28.1 for the checks on a bind that moves, which Brine bundles). Brine uploads every
   file as mode 0644, so a shipped file is 0644 (never writable by group or
   others) and a bound script loses its executable bit, as it did before: run it
   through its interpreter, or keep it outside the project.

@@ -694,7 +694,7 @@ func (s *Service) planRemoval(ctx context.Context, c agentapi.HostServiceClient,
 				return upload, req, plan, "", nil
 			}
 			var refused *Refused
-			if !errors.As(err, &refused) || (refused.Refusal.GetReason() != "invalid_config" && refused.Refusal.GetReason() != "evaluation_failed") {
+			if !errors.As(err, &refused) || (BaseReason(refused.Refusal.GetReason()) != "invalid_config" && refused.Refusal.GetReason() != "evaluation_failed") {
 				return nil, nil, nil, "", err
 			}
 			fallback = FallbackEvaluate

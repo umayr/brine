@@ -281,6 +281,15 @@ func TestRefusalsAreValuesAndOtherFailuresAreErrors(t *testing.T) {
 	if err != nil || planned.GetRefusal().GetReason() != "evaluation_failed" || planned.GetRefusal().GetDiagnostics()[0].GetLine() != 3 {
 		t.Fatalf("refusal: %v %v", planned, err)
 	}
+	// Dill's reasons are passed on as they are, new ones and ones this agent
+	// has never heard of too, each with its detail: a refusal, never a failed call.
+	for _, reason := range []string{"secret_unavailable", "data_left_behind", "a_code_from_the_future"} {
+		fake.planErr = &host.Error{Reason: host.Reason(reason), Detail: "detail of " + reason}
+		planned, err = c.Plan(t.Context(), request())
+		if err != nil || planned.GetRefusal().GetReason() != reason || planned.GetRefusal().GetDetail() != "detail of "+reason {
+			t.Fatalf("%s: %v %v", reason, planned, err)
+		}
+	}
 	// Something that is not Dill's answer is a failed call, never an answer.
 	fake.planErr = errors.New("disk on fire")
 	_, err = c.Plan(t.Context(), request())
