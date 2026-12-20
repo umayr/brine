@@ -353,6 +353,12 @@ func (h *Handler) stackMessage(stack *store.Stack, err error) hostNoticeData {
 	return n
 }
 
+// refusalSentences say what a refusal of Dill's means where its reason alone
+// does not tell an operator what to do.
+var refusalSentences = map[string]string{
+	"secret_files_unsupported": "Secret files need a rootful engine without user-namespace remapping; this engine is rootless or remapped.",
+}
+
 // hostMessage turns an error into words for the page. Dill's refusals are shown
 // as the host gave them.
 func (h *Handler) hostMessage(err error) hostNoticeData {
@@ -368,6 +374,10 @@ func (h *Handler) hostMessage(err error) hostNoticeData {
 	case errors.As(err, &refused):
 		n.Title = "The host refused the request"
 		n.Text = "Reason: " + refused.Refusal.GetReason()
+		if sentence, ok := refusalSentences[refused.Refusal.GetReason()]; ok {
+			// The reason as reported stays beside the sentence.
+			n.Text = sentence + " Nothing was sent. Reason reported: " + refused.Refusal.GetReason()
+		}
 		if files := refusedSecretFiles(refused.Refusal); files != "" {
 			n.Text += ". Secret files the host cannot use: " + files
 		}

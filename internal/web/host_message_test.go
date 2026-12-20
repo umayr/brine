@@ -61,3 +61,17 @@ func TestStackMessageRewritesTheOutsideFolderRefusal(t *testing.T) {
 		t.Fatalf("%+v", n)
 	}
 }
+
+// A rootless or remapped engine's refusal of secret files says what it means,
+// with the reason as reported beside it.
+func TestHostMessageExplainsSecretFilesUnsupported(t *testing.T) {
+	h := &Handler{}
+	n := h.hostMessage(&hostdeploy.Refused{Refusal: &agentapi.Refusal{Reason: "secret_files_unsupported"}})
+	want := "Secret files need a rootful engine without user-namespace remapping; this engine is rootless or remapped. Nothing was sent. Reason reported: secret_files_unsupported"
+	if n.Title != "The host refused the request" || n.Text != want {
+		t.Fatalf("%q: %q", n.Title, n.Text)
+	}
+	if n = h.hostMessage(&hostdeploy.Refused{Refusal: &agentapi.Refusal{Reason: "engine_changed"}}); n.Text != "Reason: engine_changed" {
+		t.Fatalf("other reasons: %q", n.Text)
+	}
+}
