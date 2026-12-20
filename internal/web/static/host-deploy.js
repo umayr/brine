@@ -17,6 +17,31 @@
     result.innerHTML = '<div class="stack-loading"><span class="ui-spinner" aria-hidden="true"></span><span>Planning on the host…</span></div>';
     showPlanTab();
   });
+  // A plan that fails before any answer replaces the spinner with why; nothing
+  // was planned, so nothing can be applied. htmx swaps no error response.
+  const isPlan = elt => elt === button || elt?.hasAttribute?.('data-host-plan-button');
+  function planFailed(status, message) {
+    const note = document.createElement('p');
+    note.className = 'ui-notice ui-notice-warning';
+    note.setAttribute('role', 'status');
+    note.dataset.hostPlanFailed = '';
+    if (status === 401 || status === 403) {
+      const link = document.createElement('a');
+      link.href = '/login?next=' + encodeURIComponent(location.pathname);
+      link.textContent = 'Sign in again';
+      note.append('Your session may have expired. ', link, ' and plan again. Nothing was sent.');
+    } else if (status >= 400 && status < 500) {
+      note.textContent = ((message || '').trim() || `Brine answered ${status}.`) + ' Nothing was planned.';
+    } else {
+      note.textContent = 'Plan unavailable: Brine could not be reached or failed to answer. Nothing was planned; try again.';
+    }
+    result.replaceChildren(note);
+  }
+  document.addEventListener('htmx:sendError', event => { if (isPlan(event.detail.elt)) planFailed(0); });
+  document.addEventListener('htmx:timeout', event => { if (isPlan(event.detail.elt)) planFailed(0); });
+  document.addEventListener('htmx:responseError', event => {
+    if (isPlan(event.detail.elt)) planFailed(event.detail.xhr.status, event.detail.xhr.responseText);
+  });
   document.getElementById('dismiss-plan')?.addEventListener('click', () => {
     result.replaceChildren();
     planTab.hidden = true;

@@ -144,3 +144,21 @@ for (const [name, answer, want, link] of [
     await expect(review).not.toContainText('Succeeded');
   });
 }
+
+for (const [name, answer, want] of [
+  ['cannot reach Brine', route => route.abort(), 'Plan unavailable: Brine could not be reached or failed to answer. Nothing was planned; try again.'],
+  ['gets a 500', route => route.fulfill({ status: 500, body: 'internal detail' }), 'Plan unavailable: Brine could not be reached or failed to answer. Nothing was planned; try again.'],
+  ['finds the session expired', route => route.fulfill({ status: 401, body: 'Unauthorized' }), 'Your session may have expired. Sign in again and plan again. Nothing was sent.'],
+  ['gets another 4xx', route => route.fulfill({ status: 404, contentType: 'text/plain', body: 'stack not found\n' }), 'stack not found Nothing was planned.'],
+]) {
+  test(`a Plan that ${name} replaces the spinner with why`, async ({ page }) => {
+    await page.route('**/web/stacks/observability/host/plan', answer);
+    await page.goto(new URL('/stacks/observability', base).href);
+    await page.locator('#host-plan-button').click();
+    const result = page.locator('#plan-result');
+    await expect(result.locator('[data-host-plan-failed]')).toHaveText(want);
+    await expect(result).not.toContainText('Planning on the host');
+    await expect(result).not.toContainText('internal detail');
+    await expect(page.locator('#host-plan-button')).toBeEnabled();
+  });
+}
