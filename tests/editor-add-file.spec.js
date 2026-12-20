@@ -13,7 +13,7 @@ test('add file keeps validation and server errors visible in the dialog', async 
   await dialog.getByRole('button', { name: 'Create' }).click();
   await expect(dialog).toBeVisible();
   expect(await filename.evaluate(el => el.validity.valueMissing)).toBe(true);
-  await filename.fill('invalid.txt');
+  await filename.fill('.hidden');
   await dialog.getByRole('button', { name: 'Create' }).click();
   await expect(dialog).toBeVisible();
   expect(await filename.evaluate(el => el.validity.patternMismatch)).toBe(true);

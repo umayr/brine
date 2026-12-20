@@ -338,7 +338,7 @@ func (s *FSStore) files(name string, strict, keepLinks bool) ([]string, error) {
 	}
 	var files []string
 	for _, e := range entries {
-		if !e.IsDir() && validateFilenameFor(stack, e.Name()) == nil {
+		if !e.IsDir() && validateFilenameFor(stack, e.Name()) == nil && (stack.Git != nil || isPklName(e.Name()) || stack.kept(e.Name())) {
 			if keepLinks && e.Type()&os.ModeSymlink != 0 {
 				files = append(files, e.Name())
 				continue
@@ -370,6 +370,9 @@ func (s *FSStore) ReadFile(name, filename string) (string, error) {
 	}
 	if err := validateFilenameFor(stack, filename); err != nil {
 		return "", err
+	}
+	if stack.Git == nil && !isPklName(filename) && !stack.kept(filename) {
+		return "", errNotKept(filename)
 	}
 	fd, err := s.workspaceFD(name, stack.Git)
 	if err != nil {
@@ -405,16 +408,20 @@ func (s *FSStore) WriteFile(name, filename, content string) (resultErr error) {
 		return fmt.Errorf("unsafe workspace")
 	}
 	defer unix.Close(fd)
-	if validateFilename(filename) != nil {
-		// A file that is not Pkl is plain text and counts toward the stack's
-		// retained source, so one that source history could not keep is refused
-		// here rather than breaking its capture later.
-		if !utf8.ValidString(content) || strings.ContainsRune(content, 0) {
+	plain := stack.Git == nil && !isPklName(filename)
+	if stack.Git == nil {
+		// A name that exists as something Brine does not keep, a file a container
+		// wrote or a folder, is never written over, and one that differs only in
+		// case is the same file on a case-insensitive file system.
+		if plain && (!utf8.ValidString(content) || strings.ContainsRune(content, 0)) {
 			return fmt.Errorf("%s is not text", filename)
 		}
-		if err := checkSourceBudget(fd, filename, len(content)); err != nil {
+		if err := checkSourceWrite(fd, stack, filename, len(content), plain); err != nil {
 			return err
 		}
+	}
+	if plain {
+		stack.keep(filename)
 	}
 	stack.UpdatedAt = time.Now()
 	commit, e := s.prepareMetadata(stack, "write", name)
@@ -453,11 +460,17 @@ func (s *FSStore) DeleteFile(name, filename string) (resultErr error) {
 		return fmt.Errorf("unsafe workspace")
 	}
 	defer unix.Close(fd)
+	if stack.Git == nil && !isPklName(filename) && !stack.kept(filename) {
+		return errNotKept(filename)
+	}
 	f, err := openWorkspaceFile(fd, filename, unix.O_RDONLY)
 	if err != nil {
 		return err
 	}
 	f.Close()
+	if stack.Git == nil && !isPklName(filename) {
+		stack.drop(filename)
+	}
 	stack.UpdatedAt = time.Now()
 	commit, e := s.prepareMetadata(stack, "write", name)
 	if e != nil {

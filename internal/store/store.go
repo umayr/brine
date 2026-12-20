@@ -36,6 +36,11 @@ type Stack struct {
 	RemoteGit      *RemoteGitPolicy `json:"remote_git,omitempty"`
 	SourceHistory  *SourceLineage   `json:"source_history,omitempty"` // Non-secret pointers only; project bytes are never stored in metadata.
 	AutoCheckpoint *bool            `json:"auto_checkpoint,omitempty"`
+	// SourceFiles names the plain files, other than Pkl, that are part of a
+	// workspace stack's source: the ones Brine's editor made. A file a container
+	// wrote into the stack's folder, such as ./acme.json from a relative bind, is
+	// not listed, deployed or retained. Sorted, without duplicates.
+	SourceFiles []string `json:"source_files,omitempty"`
 	// Host is the paired host this stack deploys to. Empty means this machine.
 	// It is the stack's target, whatever its source is.
 	Host string `json:"host,omitempty"`

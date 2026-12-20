@@ -545,5 +545,49 @@ func TestFSStoreSourceCarriesABoundConfig(t *testing.T) {
 	if got := string(sourceTestRead(t, filepath.Join(dir, "nginx.conf"))); got != "server {}\n" {
 		t.Fatalf("restored config = %q", got)
 	}
+	if st, err := s.Get(sourceTestName); err != nil || !slices.Equal(st.SourceFiles, []string{"nginx.conf"}) {
+		t.Fatalf("restored record = %v, %v", st, err)
+	}
 	sourceTestAbsent(t, filepath.Join(dir, "extra.conf"))
+}
+
+// A file a container wrote into the folder is not source: capture leaves it out
+// instead of failing, and a restore, which replaces the folder, refuses while it
+// is there rather than leave it behind.
+func TestFSStoreSourceIgnoresFilesBrineDidNotMake(t *testing.T) {
+	ctx := context.Background()
+	s, dir, stage := sourceTestWorkspace(t)
+	sourceTestOK(t, s.WriteFile(sourceTestName, "nginx.conf", "server {}\n"))
+	before := sourceTestReview(t, s)
+	sourceTestWrite(t, dir, "acme.json", "secret")
+	view := sourceTestReview(t, s)
+	if _, ok := view.Files["acme.json"]; ok || !slices.Equal(view.Ignored, []string{"acme.json"}) || string(view.Files["nginx.conf"]) != "server {}\n" {
+		t.Fatalf("view = %+v", view)
+	}
+	if view.Baseline != before.Baseline {
+		t.Fatal("a file that is not source changed the baseline")
+	}
+	id := strings.Repeat("a", 64)
+	sourceTestOK(t, s.CommitSource(ctx, sourceTestName, view.Baseline, func(store.SourceView) (store.SourceUpdate, error) {
+		return store.SourceUpdate{NewRevisions: []string{id}}, nil
+	}))
+	err := s.CommitSource(ctx, sourceTestName, view.Baseline, func(v store.SourceView) (store.SourceUpdate, error) {
+		return store.SourceUpdate{NewRevisions: []string{strings.Repeat("b", 64), strings.Repeat("c", 64)}, Entrypoint: v.Entrypoint, Files: v.Files}, nil
+	})
+	if !errors.Is(err, store.ErrSourceUnavailable) {
+		t.Fatalf("restore beside a file that would be lost = %v", err)
+	}
+	if got := string(sourceTestRead(t, filepath.Join(dir, "acme.json"))); got != "secret" {
+		t.Fatalf("the file changed: %q", got)
+	}
+	sourceTestAbsent(t, stage)
+}
+
+// A plain file name in any other case of the stack's metadata is not source.
+func TestFSStoreSourceRefusesMetadataLookalike(t *testing.T) {
+	s, dir, _ := sourceTestWorkspace(t)
+	sourceTestWrite(t, dir, "META.JSON", "{}")
+	if _, err := s.ReviewSource(context.Background(), sourceTestName); !errors.Is(err, store.ErrSourceUnavailable) {
+		t.Fatalf("ReviewSource = %v", err)
+	}
 }

@@ -51,6 +51,10 @@ type SourceView struct {
 	Scope, Baseline, Entrypoint string
 	Revisions                   []string
 	Files                       map[string][]byte
+	// Ignored names plain files in the stack's folder that are not part of its
+	// source, such as one a container wrote there. Capture leaves them out; a
+	// restore, which replaces the folder, refuses while any are there.
+	Ignored []string
 }
 type SourceUpdate struct {
 	NewRevisions      []string

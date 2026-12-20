@@ -113,10 +113,17 @@ func replaceWorkspaceMetadata(dir int, dest string, data []byte) error {
 	return unix.Fsync(dir)
 }
 
-// checkSourceBudget refuses a write of size bytes to filename that would leave
-// the stack folder with more files, or more bytes, than its retained source may
-// hold. A folder of that name is never touched, and the write refuses it.
-func checkSourceBudget(dir int, filename string, size int) error {
+func errNotKept(filename string) error {
+	return fmt.Errorf("%s is in this stack's folder but is not one of its files; Brine leaves it alone", filename)
+}
+
+// checkSourceWrite refuses a write of size bytes to filename that would touch
+// something Brine does not keep, or leave the stack with more files or bytes than
+// its retained source may hold. The folder is read once: a name that is there as
+// a folder, as a file Brine did not make (a container's ./acme.json), or as a
+// different spelling in case is refused, and what capture would count is counted
+// the way capture counts it.
+func checkSourceWrite(dir int, stack *Stack, filename string, size int, plain bool) error {
 	fd, err := unix.Dup(dir)
 	if err != nil {
 		return err
@@ -129,16 +136,25 @@ func checkSourceBudget(dir int, filename string, size int) error {
 	}
 	files, total := 1, int64(size)
 	for _, e := range entries {
+		n := e.Name()
 		switch {
-		case e.Name() == filename:
-			if e.IsDir() {
-				return fmt.Errorf("%s is a folder in this stack; move or remove it first", filename)
+		case n != filename && strings.EqualFold(n, filename):
+			return fmt.Errorf("%s differs only in case from %s, which is already in this stack's folder", filename, n)
+		case n == filename && e.IsDir():
+			return fmt.Errorf("%s is a folder in this stack; move or remove it first", filename)
+		case n == filename && plain && !stack.kept(n):
+			return fmt.Errorf("%s already exists in this stack's folder and is not one of its files; Brine leaves it alone", filename)
+		case n == filename || strings.EqualFold(n, "meta.json"):
+		case e.IsDir():
+			c, b, err := countSource(dir, n, 1)
+			if err != nil {
+				return err
 			}
-		case e.Name() == "meta.json" || e.IsDir():
-		default:
-			// Not e.Info(): the descriptor's name is no path.
+			files += c
+			total += b
+		case isPklName(n) || stack.kept(n):
 			var st unix.Stat_t
-			if err := unix.Fstatat(dir, e.Name(), &st, unix.AT_SYMLINK_NOFOLLOW); err != nil {
+			if err := unix.Fstatat(dir, n, &st, unix.AT_SYMLINK_NOFOLLOW); err != nil {
 				return err
 			}
 			files++
@@ -149,6 +165,43 @@ func checkSourceBudget(dir int, filename string, size int) error {
 		return fmt.Errorf("a stack keeps at most %d files and %d MiB of source", maxSourceFiles, maxSourceSize>>20)
 	}
 	return nil
+}
+
+// countSource counts the Pkl files below a folder, as capture does: nothing else
+// below the top level is source.
+func countSource(parent int, name string, depth int) (files int, bytes int64, err error) {
+	if depth > 16 {
+		return 0, 0, nil
+	}
+	fd, err := unix.Openat(parent, name, unix.O_RDONLY|unix.O_DIRECTORY|unix.O_NOFOLLOW|unix.O_CLOEXEC, 0)
+	if err != nil {
+		return 0, 0, err
+	}
+	d := os.NewFile(uintptr(fd), name)
+	defer d.Close()
+	entries, err := d.ReadDir(-1)
+	if err != nil {
+		return 0, 0, err
+	}
+	for _, e := range entries {
+		switch {
+		case e.IsDir():
+			c, b, err := countSource(fd, e.Name(), depth+1)
+			if err != nil {
+				return 0, 0, err
+			}
+			files += c
+			bytes += b
+		case isPklName(e.Name()):
+			var st unix.Stat_t
+			if err := unix.Fstatat(fd, e.Name(), &st, unix.AT_SYMLINK_NOFOLLOW); err != nil {
+				return 0, 0, err
+			}
+			files++
+			bytes += st.Size
+		}
+	}
+	return files, bytes, nil
 }
 
 func writeWorkspaceFile(dir int, name string, data []byte) error {

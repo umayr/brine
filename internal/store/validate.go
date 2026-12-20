@@ -6,6 +6,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strings"
 )
 
@@ -68,7 +69,7 @@ var sourceComponent = regexp.MustCompile(`^[a-zA-Z0-9][a-zA-Z0-9._ -]{0,127}$`)
 // meta.json is the stack's own metadata, and a name starting with a dot is never
 // listed or retained.
 func validateSourceFilename(filename string) error {
-	if filename == "meta.json" {
+	if strings.EqualFold(filename, "meta.json") {
 		return errors.New("filename is reserved")
 	}
 	if !sourceComponent.MatchString(filename) || strings.HasSuffix(filename, ".") || strings.HasSuffix(filename, " ") {
@@ -88,6 +89,31 @@ func validateFilenameFor(stack *Stack, filename string) error {
 		return validateFilename(filename)
 	}
 	return validateSourceFilename(filename)
+}
+
+// isPklName is a Pkl file, which is always part of a workspace stack's source:
+// a .pkl file, or the PklProject that names its dependencies.
+func isPklName(name string) bool { return strings.HasSuffix(name, ".pkl") || name == "PklProject" }
+
+// IsPklFile reports whether a stack file is Pkl, which Dill validates and
+// formats, and not a plain file the stack binds.
+func IsPklFile(name string) bool { return isPklName(name) }
+
+// kept reports whether a plain file is one the stack's source includes.
+func (s *Stack) kept(name string) bool { return slices.Contains(s.SourceFiles, name) }
+
+// keep records a plain file as part of the stack's source; drop forgets it.
+func (s *Stack) keep(name string) {
+	if !s.kept(name) {
+		s.SourceFiles = append(s.SourceFiles, name)
+		slices.Sort(s.SourceFiles)
+	}
+}
+func (s *Stack) drop(name string) {
+	s.SourceFiles = slices.DeleteFunc(s.SourceFiles, func(n string) bool { return n == name })
+	if len(s.SourceFiles) == 0 {
+		s.SourceFiles = nil
+	}
 }
 
 // validateFolder ensures a git subfolder is a relative path that stays inside

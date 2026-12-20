@@ -31,6 +31,9 @@ func TestWorkspaceStackKeepsABoundConfig(t *testing.T) {
 	if err := st.WriteFile("web", "PklProject", "amends \"pkl:Project\"\n"); err != nil {
 		t.Fatal(err)
 	}
+	if s, _ := st.Get("web"); !slices.Equal(s.SourceFiles, []string{"nginx.conf"}) {
+		t.Fatalf("a Pkl file is recorded as a plain file: %v", s.SourceFiles)
+	}
 	files, err := st.SourceFiles("web")
 	if err != nil || !slices.Equal(files, []string{"PklProject", "compose.pkl", "nginx.conf"}) {
 		// Directory order is the file system's.
@@ -115,6 +118,14 @@ func TestWorkspaceWriteNeverTouchesAFolderOrFollowsALink(t *testing.T) {
 	if err := os.WriteFile(outside, []byte("outside"), 0o644); err != nil {
 		t.Fatal(err)
 	}
+	if err := st.WriteFile("web", "linked.conf", "mine"); err != nil {
+		t.Fatal(err)
+	}
+	// The file Brine kept is swapped for a link: neither a write nor a deploy
+	// follows it.
+	if err := os.Remove(filepath.Join(folder, "linked.conf")); err != nil {
+		t.Fatal(err)
+	}
 	if err := os.Symlink(outside, filepath.Join(folder, "linked.conf")); err != nil {
 		t.Fatal(err)
 	}
@@ -126,6 +137,78 @@ func TestWorkspaceWriteNeverTouchesAFolderOrFollowsALink(t *testing.T) {
 	}
 	if _, err := st.SourceFiles("web"); err == nil {
 		t.Error("a link among the files is a source that cannot be read")
+	}
+}
+
+// A file a container wrote into the folder, such as ./acme.json from a relative
+// bind, is not the stack's: it is not listed, read, sent, overwritten or
+// deleted through Brine, and Brine keeps only what its editor made.
+func TestWorkspaceFolderFilesBrineDidNotMakeAreLeftAlone(t *testing.T) {
+	st, folder := newBoundStore(t)
+	if err := os.WriteFile(filepath.Join(folder, "acme.json"), []byte("secret"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if files, err := st.SourceFiles("web"); err != nil || slices.Contains(files, "acme.json") {
+		t.Fatalf("source files = %v, %v", files, err)
+	}
+	if _, err := st.ReadFile("web", "acme.json"); err == nil {
+		t.Error("a file Brine did not make was read")
+	}
+	if err := st.WriteFile("web", "acme.json", "x"); err == nil || !strings.Contains(err.Error(), "acme.json") {
+		t.Errorf("a file Brine did not make was written over: %v", err)
+	}
+	if err := st.DeleteFile("web", "acme.json"); err == nil {
+		t.Error("a file Brine did not make was deleted")
+	}
+	if got, _ := os.ReadFile(filepath.Join(folder, "acme.json")); string(got) != "secret" {
+		t.Fatalf("the file changed: %q", got)
+	}
+}
+
+// A file Brine made is the stack's until it is deleted; the record goes with it.
+func TestWorkspaceKeptFilesAreRecorded(t *testing.T) {
+	st, folder := newBoundStore(t)
+	if err := st.WriteFile("web", "nginx.conf", "a"); err != nil {
+		t.Fatal(err)
+	}
+	if s, _ := st.Get("web"); !slices.Equal(s.SourceFiles, []string{"nginx.conf"}) {
+		t.Fatalf("record = %v", s.SourceFiles)
+	}
+	if err := st.WriteFile("web", "nginx.conf", "b"); err != nil {
+		t.Fatalf("edit of a kept file: %v", err)
+	}
+	if err := st.DeleteFile("web", "nginx.conf"); err != nil {
+		t.Fatal(err)
+	}
+	if s, _ := st.Get("web"); len(s.SourceFiles) != 0 {
+		t.Fatalf("record = %v", s.SourceFiles)
+	}
+	// What is on disk without a record is not the stack's, even if it has a kept name.
+	if err := os.WriteFile(filepath.Join(folder, "nginx.conf"), []byte("theirs"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := st.WriteFile("web", "nginx.conf", "mine"); err == nil {
+		t.Error("an unrecorded file was written over")
+	}
+}
+
+// meta.json is the stack's metadata in any spelling, and a name that differs
+// only in case from a file already there is refused: they are one file on a
+// case-insensitive file system.
+func TestWorkspaceNamesRefuseMetadataAndCaseClashes(t *testing.T) {
+	st, _ := newBoundStore(t)
+	for _, name := range []string{"META.JSON", "Meta.Json"} {
+		if err := st.WriteFile("web", name, "{}"); err == nil {
+			t.Errorf("%s was accepted", name)
+		}
+	}
+	if err := st.WriteFile("web", "nginx.conf", "a"); err != nil {
+		t.Fatal(err)
+	}
+	for _, name := range []string{"NGINX.conf", "Compose.pkl"} {
+		if err := st.WriteFile("web", name, "x"); err == nil || !strings.Contains(err.Error(), "case") {
+			t.Errorf("%s: %v", name, err)
+		}
 	}
 }
 

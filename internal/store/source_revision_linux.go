@@ -118,7 +118,14 @@ func sourceStateAt(ctx context.Context, stacks int, dir, name string) (SourceVie
 			if p == "meta.json" {
 				continue
 			}
-			if !sourcePathOK(p, item.IsDir()) {
+			// A plain file at the top level, other than Pkl, is source only when
+			// the editor made it. One a container wrote there is not read, kept or
+			// restored.
+			if prefix == "" && !item.IsDir() && plainTopLevel(p) && !st.kept(p) {
+				v.Ignored = append(v.Ignored, p)
+				continue
+			}
+			if !(prefix == "" && !item.IsDir() && plainTopLevel(p)) && !sourcePathOK(p, item.IsDir()) {
 				return ErrSourceUnavailable
 			}
 			if item.IsDir() {
@@ -284,6 +291,18 @@ func (s *FSStore) commitSource(ctx context.Context, name, baseline string, autom
 	if !validSourceFiles(next.Files, next.Entrypoint) {
 		return ErrSourceUnavailable
 	}
+	// What the restored folder holds is the source: the plain files it carries
+	// are the ones the stack keeps, and none the live folder has that capture
+	// ignored, since the swap would leave them behind.
+	if len(v.Ignored) > 0 {
+		return ErrSourceUnavailable
+	}
+	st.SourceFiles = nil
+	for p := range next.Files {
+		if plainTopLevel(p) {
+			st.keep(p)
+		}
+	}
 	st.Entrypoint = next.Entrypoint
 	st.PklPath = filepath.Join(s.stackDir(name), next.Entrypoint)
 	st.UpdatedAt = time.Now().UTC()
@@ -431,11 +450,17 @@ func sourcePathOK(p string, dir bool) bool {
 				return false
 			}
 		}
-		// Any plain file, as the editor keeps bound configs beside the Pkl files;
-		// meta.json is the stack's own and is never part of the source.
-		return dir || p != "meta.json"
+		// Below the top level only Pkl is source. A plain file at the top level is
+		// plainTopLevel, and the stack's own record says whether it is kept.
+		return dir || isPklName(p)
 	}
 	return false
+}
+
+// plainTopLevel is a file name the editor may keep beside the Pkl files: one
+// plain component that is not Pkl and not the stack's metadata, in any case.
+func plainTopLevel(p string) bool {
+	return !strings.Contains(p, "/") && sourceComponent.MatchString(p) && !isPklName(p) && !strings.EqualFold(p, "meta.json")
 }
 
 func validSourceFiles(files map[string][]byte, entry string) bool {
@@ -447,7 +472,7 @@ func validSourceFiles(files map[string][]byte, entry string) bool {
 	}
 	size := 0
 	for p, b := range files {
-		if !sourcePathOK(p, false) {
+		if !sourcePathOK(p, false) && !plainTopLevel(p) {
 			return false
 		}
 		size += len(b)

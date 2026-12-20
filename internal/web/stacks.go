@@ -341,7 +341,7 @@ func (h *Handler) stackEditor(w http.ResponseWriter, r *http.Request) {
 		Stack:              stack,
 		ActiveFile:         activeFile,
 		NestedFile:         strings.Contains(activeFile, "/"),
-		PlainFile:          !strings.Contains(activeFile, "/") && !strings.HasSuffix(activeFile, ".pkl"),
+		PlainFile:          !strings.Contains(activeFile, "/") && !store.IsPklFile(activeFile),
 		NestedListWarning:  nestedListWarning,
 		CheckpointNotice:   checkpointWarning(store.SourceCheckpointStatus(r.URL.Query().Get("checkpoint"))),
 		PklContent:         content,
@@ -499,7 +499,7 @@ func (h *Handler) stackValidate(w http.ResponseWriter, r *http.Request) {
 			h.renderAlert(w, "warning", "Nested module drafts cannot be validated directly. Save the module, then validate the saved entrypoint.")
 			return
 		}
-		if f := r.FormValue("active_file"); f != "" && !strings.HasSuffix(f, ".pkl") {
+		if f := r.FormValue("active_file"); f != "" && !store.IsPklFile(f) {
 			h.renderAlert(w, "warning", "Only Pkl files are validated. This file is kept as it is.")
 			return
 		}
@@ -546,7 +546,7 @@ func (h *Handler) stackFmt(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "Nested module formatting is unsupported; save the module, then validate the saved entrypoint", http.StatusUnprocessableEntity)
 		return
 	}
-	if activeFile != "" && !strings.HasSuffix(activeFile, ".pkl") {
+	if activeFile != "" && !store.IsPklFile(activeFile) {
 		http.Error(w, "Only Pkl files are formatted", http.StatusUnprocessableEntity)
 		return
 	}
