@@ -110,6 +110,9 @@ type stackDetailData struct {
 	// HostDeploy is set when the stack deploys through hostdeploy, and
 	// LocalDeploy when that is Brine's own agent on this machine.
 	HostDeploy, LocalDeploy bool
+	// LocalDataPath is the folder of a stack on this machine that Delete leaves in
+	// place: its bind-mounted files and what its containers wrote there.
+	LocalDataPath string
 	// GitAutoDeploys is set when Git auto-deploy runs for the stack: it is on and
 	// the stack deploys through an agent. GitAutoStatus is its last pass, nil
 	// before the first one since Brine started.

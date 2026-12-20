@@ -434,3 +434,54 @@ func TestStartupInventoryClosesItsSourcesWhenDone(t *testing.T) {
 		t.Fatal("sources still open after the look")
 	}
 }
+
+// A container that keeps data in its stack's own folder is named, with the move
+// that puts it where Brine's own agent now binds it; a bound project file, an
+// empty folder and a mount outside the folder are not.
+func TestInventoryNamesDataKeptInTheStacksOwnFolder(t *testing.T) {
+	data := t.TempDir()
+	root := filepath.Join(data, "stacks", "app")
+	for _, dir := range []string{"pgdata", "empty"} {
+		if err := os.MkdirAll(filepath.Join(root, dir), 0o700); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := os.WriteFile(filepath.Join(root, "pgdata", "PG_VERSION"), []byte("16"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(root, "acme.json"), []byte("{}"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(root, "lib.pkl"), []byte("x"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	stack := &store.Stack{Name: "app", PklPath: filepath.Join(root, "compose.pkl")}
+	in := inventoryOf(stack)
+	in.dataDir = data
+	in.containers = func(context.Context) ([]engine.ContainerInfo, error) {
+		return []engine.ContainerInfo{{ID: "1", Name: "/app_db", Stack: "app", Labels: map[string]string{"dill.managed": "true", "dill.stack": "app", "dill.service": "db"}}}, nil
+	}
+	in.bindSources = func(context.Context, string) ([]string, error) {
+		return []string{filepath.Join(root, "pgdata"), filepath.Join(root, "empty"), filepath.Join(root, "acme.json"), filepath.Join(root, "lib.pkl"), "/etc/localtime"}, nil
+	}
+	var out bytes.Buffer
+	if status := in.report(context.Background(), &out); status != inventoryFindings {
+		t.Fatalf("status %d: %s", status, out.String())
+	}
+	got := out.String()
+	home := filepath.Join(data, "local-agent", "stacks", "app")
+	for _, want := range []string{
+		"app: differs: container app_db keeps pgdata in the stack's own folder",
+		"mkdir -p '" + home + "' && mv '" + filepath.Join(root, "pgdata") + "' '" + filepath.Join(home, "pgdata") + "'",
+		"keeps acme.json in the stack's own folder",
+	} {
+		if !strings.Contains(got, want) {
+			t.Errorf("missing %q in\n%s", want, got)
+		}
+	}
+	for _, not := range []string{"keeps empty", "keeps lib.pkl", "localtime"} {
+		if strings.Contains(got, not) {
+			t.Errorf("unexpected %q in\n%s", not, got)
+		}
+	}
+}

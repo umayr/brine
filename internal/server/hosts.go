@@ -31,6 +31,9 @@ func (s *Server) EnableLocalAgent(client agentapi.HostServiceClient) {
 	s.deployDirectory().local = client
 	s.web.EnableHostDeploys(s.hostDeploys())
 	s.web.EnableLocalDeploys()
+	if abs, err := filepath.Abs(s.cfg.DataDir); err == nil {
+		s.web.SetLocalStackData(filepath.Join(abs, "local-agent", "stacks"))
+	}
 	s.mount.SetHostStacks(hostStacks{s})
 	s.mount.EnableLocalDeploys()
 }

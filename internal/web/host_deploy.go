@@ -46,6 +46,11 @@ func (h *Handler) localDeployOn() bool { return h.localDeploys && h.hostDeploy !
 // stacks use, as hostdeploy.LocalHost.
 func (h *Handler) EnableLocalDeploys() { h.localDeploys = true }
 
+// SetLocalStackData is startup-only: the folder in which Brine's own agent keeps
+// each stack's bind-mounted files and the data its containers write there, so
+// that the stack page can name it. Deleting a stack never removes it.
+func (h *Handler) SetLocalStackData(dir string) { h.localStackData = dir }
+
 // deployHost says which host deploys the stack, and whether that runs through
 // hostdeploy at all. It is the one place the pages decide that: a paired host
 // when the stack names one, Brine's own agent for a stack on this machine when
@@ -1050,6 +1055,9 @@ func (h *Handler) addHostTarget(ctx context.Context, d *stackDetailData, stack *
 		return
 	}
 	d.HostDeploy, d.LocalDeploy = true, id == hostdeploy.LocalHost
+	if d.LocalDeploy && h.localStackData != "" {
+		d.LocalDataPath = filepath.Join(h.localStackData, stack.Name)
+	}
 	d.GitAutoDeploys = h.GitAutoDeploys(stack)
 	d.GitAutoStatus = h.gitAutoStatusFor(stack)
 	d.LocalInventory, d.LocalInventoryChecked = h.localInventoryFor(stack)

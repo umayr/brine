@@ -111,7 +111,7 @@
         onclick="confirmStackName('Teardown stack', 'Dill attempts to remove containers and images for {{$name}}. It retains existing networks and named volumes and reports an error if it cannot remove resources.', '{{$name}}', confirmed => runAction('teardown', '{{$name}}', 'POST', JSON.stringify({confirm: confirmed}), 'application/json'))"{{if .BrokerProtected}} disabled aria-describedby="deploy-disabled-reason"{{end}}>{{icon "trash-2"}}<span>Teardown</span></button>
       <span class="ui-actions-rule" aria-hidden="true"></span>{{end}}
       <button id="stack-delete-button" class="ui-button ui-button-outline ui-button-danger" data-stack-action title="{{if .BrokerProtected}}Migrate or remove it from the Variables tab{{else}}Remove this stack from Brine and stop its containers. Asks you to type the stack name.{{end}}"
-        onclick="confirmStackName('Delete stack', 'Remove {{$name}} from Brine? Its containers will be stopped and removed.', '{{$name}}', confirmed => deleteStack('{{$name}}', true, confirmed))"{{if .BrokerProtected}} disabled aria-describedby="delete-disabled-reason"{{end}}>{{icon "x"}}<span>Delete</span></button>
+        onclick="confirmStackName('Delete stack', 'Remove {{$name}} from Brine? Its containers will be stopped and removed.{{if .LocalDataPath}} The folder {{.LocalDataPath}}, with its bound files and the data its containers wrote, stays on this machine.{{end}}', '{{$name}}', confirmed => deleteStack('{{$name}}', true, confirmed))"{{if .BrokerProtected}} disabled aria-describedby="delete-disabled-reason"{{end}}>{{icon "x"}}<span>Delete</span></button>
     </div>
   </div>
   {{end}}

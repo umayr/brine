@@ -54,6 +54,8 @@ type Handler struct {
 	hostDeploy        *hostdeploy.Service
 	// localDeploys routes local stacks through hostDeploy as hostdeploy.LocalHost.
 	localDeploys bool
+	// localStackData is where Brine's own agent keeps the stacks' bound files.
+	localStackData string
 	// gitAuto is the last Git auto-deploy pass of each stack, as the poller
 	// noted it; gitAutoMu guards it.
 	gitAutoMu sync.Mutex

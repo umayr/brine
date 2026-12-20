@@ -17,7 +17,6 @@ import (
 	"github.com/umayr/brine/internal/agentlink"
 	"github.com/umayr/brine/internal/hosts"
 	"github.com/umayr/brine/internal/secretfiles"
-	"github.com/umayr/brine/internal/store"
 	"github.com/umayr/dill/host"
 )
 
@@ -57,20 +56,22 @@ func deployAccess() agentapi.Access { return agentapi.Access_ACCESS_DEPLOY }
 // always read. With deploy, it also deploys once Dill's host package has
 // opened, which is retried while the engine does not answer; its folders are
 // then kept in the data directory, and its secret files are those of local
-// operations, so that both mount the same files. bindRoot is where a stack's
-// relative bind mounts resolve (see localBindRoot), and deploying needs it.
+// operations, so that both mount the same files. A stack's relative bind mounts
+// resolve in <data>/local-agent/stacks/<stack>, as on a paired host: Dill puts
+// the project's bound files there on each up, so an edited file restarts its
+// service, and a container's data lands there, not in the stack's own files.
 //
 // Opening Dill's host package leaves a marker on the engine that a dill run by
 // hand on the host must then respect, so it is opened only once local stacks
 // deploy through this agent. Until then deploy is false, and Describe reports
 // that the agent cannot deploy.
-func startLocalAgent(dataDir, secretsDir, engineName, engineHost string, deploy bool, bindRoot func(string) (string, error), containers agenthost.Engine, logf func(format string, args ...any)) (*localAgent, error) {
+func startLocalAgent(dataDir, secretsDir, engineName, engineHost string, deploy bool, containers agenthost.Engine, logf func(format string, args ...any)) (*localAgent, error) {
 	logf = prefixed("Brine's own agent: ", logf)
 	var open func(context.Context) (*agenthost.Deploying, error)
 	var closeDeploy func()
 	if deploy {
 		var err error
-		if open, closeDeploy, err = localDeployOpener(dataDir, secretsDir, engineName, engineHost, bindRoot); err != nil {
+		if open, closeDeploy, err = localDeployOpener(dataDir, secretsDir, engineName, engineHost); err != nil {
 			logf("deploying is off: %v", err)
 		}
 	}
@@ -93,14 +94,11 @@ func prefixed(prefix string, logf func(format string, args ...any)) func(format 
 
 // localDeployOpener is deployOpener for Brine's own host: Dill's state, the Pkl
 // cache and uploaded projects in <data>/local-agent, the secret files folder of
-// local operations, and each stack's own files for its relative bind mounts.
-func localDeployOpener(dataDir, secretsDir, engineName, engineHost string, bindRoot func(string) (string, error)) (func(context.Context) (*agenthost.Deploying, error), func(), error) {
+// local operations, and each stack's folder for its relative bind mounts.
+func localDeployOpener(dataDir, secretsDir, engineName, engineHost string) (func(context.Context) (*agenthost.Deploying, error), func(), error) {
 	socket, isUnix := strings.CutPrefix(engineHost, "unix://")
 	if !isUnix {
 		return nil, nil, errors.New("the engine is not reached through a local Unix socket")
-	}
-	if bindRoot == nil {
-		return nil, nil, errors.New("no folder for the stacks' bind mounts")
 	}
 	data, err := filepath.Abs(dataDir)
 	if err != nil {
@@ -109,38 +107,8 @@ func localDeployOpener(dataDir, secretsDir, engineName, engineHost string, bindR
 	if secretsDir == "" {
 		secretsDir = secretfiles.DefaultDir
 	}
-	return deployOpener(filepath.Join(data, "local-agent"), secretsDir, "pkl", engineName, socket, bindRoot, false)
-}
-
-// localBindRoot is where a local stack's relative bind mounts resolve when it
-// deploys through Brine's own agent: the folder of the stack's files, the
-// workspace or the Git folder, which is where the dill program resolves them.
-// So a stack keeps its data when it moves between the two.
-//
-// Dill refuses a bind root that group or others can write. Git makes a
-// checkout's folders with Brine's umask, so a Git folder loses group and other
-// write here, before Dill sees it: a checkout made before is put right on its
-// next plan or deploy. Only the folder itself changes; the folders in it, such
-// as a bind mount's data, keep their modes. If it cannot be changed, Dill
-// refuses the folder with its own reason.
-func localBindRoot(st store.StackStore) func(string) (string, error) {
-	return func(name string) (string, error) {
-		stack, err := st.Get(name)
-		if err != nil {
-			return "", err
-		}
-		entry := filepath.FromSlash(stack.EffectiveEntrypoint())
-		root, ok := strings.CutSuffix(stack.PklPath, string(filepath.Separator)+entry)
-		if !ok || !filepath.IsAbs(root) || filepath.Join(root, entry) != stack.PklPath {
-			return "", errors.New("the stack's files folder is not known")
-		}
-		if stack.Git != nil {
-			if info, err := os.Lstat(root); err == nil && info.IsDir() && info.Mode().Perm()&0o022 != 0 {
-				_ = os.Chmod(root, info.Mode().Perm()&^0o022)
-			}
-		}
-		return root, nil
-	}
+	dir := filepath.Join(data, "local-agent")
+	return deployOpener(dir, secretsDir, "pkl", engineName, socket, pairedBindRoot(dir), true)
 }
 
 // localStacksUseAgent is the internal switch that moves local stacks from the

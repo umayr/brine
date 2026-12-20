@@ -337,7 +337,7 @@ func run() error {
 	// through it, since opening leaves a marker on the engine that a dill run by
 	// hand must then respect. It is closed before the engine it reads. If it
 	// cannot start, Brine still does, and local stacks stay on the dill program.
-	own, err := startLocalAgent(cfg.DataDir, cfg.SecretsDir, cfg.Engine, effectiveHost, localStacksUseAgent, localBindRoot(st), docker, log.Printf)
+	own, err := startLocalAgent(cfg.DataDir, cfg.SecretsDir, cfg.Engine, effectiveHost, localStacksUseAgent, docker, log.Printf)
 	if err != nil {
 		log.Printf("Brine's own agent did not start; local stacks use the dill program: %v", err)
 	} else {
@@ -359,7 +359,7 @@ func run() error {
 				return secretState.SecretEnabled(secretbindings.DeploymentID(stack))
 			}
 		}
-		in, closeInventory := openLocalInventory(cfg.DataDir, st, docker.ListContainers, secretRecord, filepath.Join(cfg.DataDir, "local-agent", "pkl-cache"))
+		in, closeInventory := openLocalInventory(cfg.DataDir, st, docker.ListContainers, docker.BindSources, secretRecord, filepath.Join(cfg.DataDir, "local-agent", "pkl-cache"))
 		defer startLocalInventory(ctx, in, closeInventory, srv.NoteLocalInventory, log.Printf, time.Now)()
 	}
 	if cfg.AgentsEnabled {

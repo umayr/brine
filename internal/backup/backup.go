@@ -156,6 +156,10 @@ func openDestination(path string, src Source) (string, *os.File, error) {
 	return resolved, lock, nil
 }
 
+// containerDataDir is where Brine's own agent keeps each stack's bind-mounted
+// files and the data its containers write there.
+const containerDataDir = "data/local-agent/stacks"
+
 // temporary reports Brine's own in-progress staging names, only where Brine
 // creates them; a repository file with such a name is kept.
 func temporary(name string) bool {
@@ -215,6 +219,14 @@ func scan(ctx context.Context, src Source, destination string) ([]Entry, error) 
 			// Another source directory nested here is captured under its own role.
 			if path != roots[i] && d.IsDir() && slices.Contains(roots, path) {
 				return fs.SkipDir
+			}
+			// What a container keeps in its bind mounts is the container's, not
+			// Brine's: it is neither captured nor restored.
+			if name == containerDataDir {
+				if d.IsDir() {
+					return fs.SkipDir
+				}
+				return nil
 			}
 			if temporary(name) {
 				if d.IsDir() {

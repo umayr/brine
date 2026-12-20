@@ -34,6 +34,11 @@ type localInventory struct {
 	secretRecord func(stack string) (bool, error)
 	// containers lists the engine's containers.
 	containers func(ctx context.Context) ([]engine.ContainerInfo, error)
+	// bindSources lists the host paths a container bind mounts; nil when it
+	// cannot be asked.
+	bindSources func(ctx context.Context, id string) ([]string, error)
+	// dataDir is Brine's data directory, where the agent keeps a stack's data.
+	dataDir string
 	// confined evaluates the stack's recipe as an agent does, inside its own
 	// folder. It reports whether the recipe reaches outside it.
 	confined func(ctx context.Context, stack *store.Stack) (outside bool, err error)
@@ -149,6 +154,9 @@ func (in localInventory) collect(ctx context.Context) web.LocalInventory {
 				say(s.Name, "refused", fmt.Sprintf(reasonLabelFmt, containerName(c), strings.Join(labels, ", ")), labelledFix(hasRecord))
 			}
 		}
+		if haveContainers && in.bindSources != nil {
+			in.dataInOwnFolder(ctx, s, containers, say, incomplete)
+		}
 		if in.confined == nil {
 			continue
 		}
@@ -191,6 +199,64 @@ func (in localInventory) report(ctx context.Context, out io.Writer) int {
 	return inventoryClear
 }
 
+const (
+	reasonDataFmt = "container %s keeps %s in the stack's own folder, where it bound it before; Brine's own agent now binds the stack's folders in %s, so the next plan is refused until the data is there"
+	fixDataFmt    = "Stop the container, move the data, then plan and deploy again: %s"
+)
+
+// dataInOwnFolder reports the bind mounts of a local stack's containers that
+// point into the stack's own folder at something that is not part of its
+// source: the data a container keeps there. Brine's own agent binds a stack's
+// folders in its own place now, and Dill refuses to move a container's bind
+// from a place that holds data to one that is empty, so a person moves it.
+func (in localInventory) dataInOwnFolder(ctx context.Context, s *store.Stack, containers []engine.ContainerInfo, say func(stack, kind, reason, fix string), incomplete func(string, ...any)) {
+	entry := filepath.FromSlash(s.EffectiveEntrypoint())
+	root, ok := strings.CutSuffix(s.PklPath, string(filepath.Separator)+entry)
+	if !ok || !filepath.IsAbs(root) || in.dataDir == "" {
+		return
+	}
+	data, err := filepath.Abs(in.dataDir)
+	if err != nil {
+		return
+	}
+	home := filepath.Join(data, "local-agent", "stacks", s.Name)
+	seen := map[string]bool{}
+	for _, c := range containers {
+		if c.Stack != s.Name {
+			continue
+		}
+		sources, err := in.bindSources(ctx, c.ID)
+		if err != nil {
+			incomplete("the bind mounts of container %s of %s (%v)", containerName(c), s.Name, err)
+			continue
+		}
+		for _, src := range sources {
+			rel, err := filepath.Rel(root, src)
+			if err != nil || rel == "." || rel == ".." || strings.HasPrefix(rel, ".."+string(filepath.Separator)) || seen[rel] {
+				continue
+			}
+			info, err := os.Lstat(src)
+			switch {
+			case err != nil:
+				continue
+			case info.IsDir():
+				if entries, err := os.ReadDir(src); err == nil && len(entries) == 0 {
+					continue // nothing to move
+				}
+			case s.Git != nil || strings.HasSuffix(rel, ".pkl"):
+				continue // a file of the project, which the agent ships
+			}
+			seen[rel] = true
+			dest := filepath.Join(home, rel)
+			fix := fmt.Sprintf(fixDataFmt, "mkdir -p "+shellQuote(filepath.Dir(dest))+" && mv "+shellQuote(src)+" "+shellQuote(dest)+" (if "+dest+" already exists, remove it first when it is empty)")
+			say(s.Name, "differs", fmt.Sprintf(reasonDataFmt, containerName(c), rel, home), fix)
+		}
+	}
+}
+
+// shellQuote quotes a path for a POSIX shell.
+func shellQuote(s string) string { return "'" + strings.ReplaceAll(s, "'", `'\''`) + "'" }
+
 func containerName(c engine.ContainerInfo) string {
 	name := strings.TrimPrefix(c.Name, "/")
 	if name == "" {
@@ -213,10 +279,11 @@ func runLocalAgentInventory(cfg *config.Config, out io.Writer) error {
 		return err
 	}
 	var containers func(context.Context) ([]engine.ContainerInfo, error)
+	var bindSources func(context.Context, string) ([]string, error)
 	docker, err := engine.NewDockerEngineWithHost(effectiveEngineHost(cfg))
 	if err == nil {
 		defer docker.Close()
-		containers = docker.ListContainers
+		containers, bindSources = docker.ListContainers, docker.BindSources
 	} else {
 		containers = func(context.Context) ([]engine.ContainerInfo, error) { return nil, err }
 	}
@@ -234,7 +301,7 @@ func runLocalAgentInventory(cfg *config.Config, out io.Writer) error {
 		defer state.Close()
 		secretRecord = func(stack string) (bool, error) { return state.SecretEnabled(secretbindings.DeploymentID(stack)) }
 	}
-	in, closeInventory := openLocalInventory(cfg.DataDir, st, containers, secretRecord, cache)
+	in, closeInventory := openLocalInventory(cfg.DataDir, st, containers, bindSources, secretRecord, cache)
 	defer closeInventory()
 
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Minute)
@@ -250,8 +317,8 @@ func runLocalAgentInventory(cfg *config.Config, out io.Writer) error {
 // openLocalInventory gathers the inventory's sources: the stacks, the retired
 // broker's state opened read-only, the engine's containers and Pkl with cache.
 // The returned func closes what it opened.
-func openLocalInventory(dataDir string, st *store.FSStore, containers func(context.Context) ([]engine.ContainerInfo, error), secretRecord func(string) (bool, error), cache string) (localInventory, func()) {
-	in := localInventory{stacks: st.ListReadable, containers: containers, secretRecord: secretRecord}
+func openLocalInventory(dataDir string, st *store.FSStore, containers func(context.Context) ([]engine.ContainerInfo, error), bindSources func(context.Context, string) ([]string, error), secretRecord func(string) (bool, error), cache string) (localInventory, func()) {
+	in := localInventory{stacks: st.ListReadable, containers: containers, bindSources: bindSources, dataDir: dataDir, secretRecord: secretRecord}
 	closer := func() {}
 	records := legacybroker.Open(dataDir)
 	if state, err := legacybroker.OpenStateReadOnly(dataDir, records); err == nil {
