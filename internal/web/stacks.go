@@ -312,7 +312,12 @@ func (h *Handler) stackEditor(w http.ResponseWriter, r *http.Request) {
 	if entrypoint == "" {
 		entrypoint = "compose.pkl"
 	}
+	size := len(content)
+	binary := !store.IsPklFile(path.Base(activeFile)) && store.IsBinary([]byte(content))
 	fileContents := map[string]string{activeFile: content}
+	if binary {
+		content, fileContents = "", map[string]string{}
+	}
 	if activeFile != entrypoint {
 		entrypointContent, err := h.store.ReadFile(name, entrypoint)
 		if err != nil {
@@ -329,6 +334,9 @@ func (h *Handler) stackEditor(w http.ResponseWriter, r *http.Request) {
 		ActiveFile:         activeFile,
 		NestedFile:         isNestedModule(activeFile),
 		PlainFile:          !store.IsPklFile(path.Base(activeFile)),
+		BinaryFile:         binary,
+		FileSize:           size,
+		DownloadURL:        "/web/stacks/" + url.PathEscape(name) + "/download?file=" + url.QueryEscape(activeFile),
 		ActiveFileURL:      url.PathEscape(activeFile),
 		NestedListWarning:  nestedListWarning,
 		CheckpointNotice:   checkpointWarning(store.SourceCheckpointStatus(r.URL.Query().Get("checkpoint"))),
@@ -966,4 +974,74 @@ func routeFilename(r *http.Request) string {
 		return decoded
 	}
 	return name
+}
+
+// stackFileUpload keeps an uploaded file, of any bytes, in a workspace stack: a
+// new file under the name given or the one it came with, or the bytes of a file
+// that is already kept.
+func (h *Handler) stackFileUpload(w http.ResponseWriter, r *http.Request) {
+	checkpoint, release := h.BeginSourceSave(r)
+	defer release()
+	name := chi.URLParam(r, "name")
+	unlock, admitted := h.admitStack(w, r, name)
+	if !admitted {
+		return
+	}
+	defer unlock()
+	files, ok := h.store.(store.BinaryFiles)
+	if !ok {
+		h.renderAlert(w, "error", "This storage cannot keep uploaded files")
+		return
+	}
+	// A little more than the limit, so a file one byte over is refused by the
+	// store with its reason, not cut short here.
+	r.Body = http.MaxBytesReader(w, r.Body, store.MaxFileBytes+1<<20)
+	if err := r.ParseMultipartForm(1 << 20); err != nil {
+		h.renderAlert(w, "error", "The upload could not be read; it may be larger than "+strconv.Itoa(store.MaxFileBytes>>20)+" MiB")
+		return
+	}
+	defer r.MultipartForm.RemoveAll()
+	file, header, err := r.FormFile("file")
+	if err != nil {
+		h.renderAlert(w, "error", "Choose a file to upload")
+		return
+	}
+	defer file.Close()
+	data, err := io.ReadAll(io.LimitReader(file, store.MaxFileBytes+1))
+	if err != nil {
+		h.renderAlert(w, "error", "The upload could not be read")
+		return
+	}
+	filename := strings.TrimSpace(r.FormValue("path"))
+	if filename == "" {
+		filename = path.Base(strings.ReplaceAll(header.Filename, "\\", "/"))
+	}
+	if err := files.WriteFileBytes(name, filename, data); err != nil {
+		h.renderAlert(w, "error", err.Error())
+		return
+	}
+	w.Header().Set("HX-Redirect", checkpointNotice(w, checkpoint(name), "/stacks/"+name+"/edit?file="+url.QueryEscape(filename)))
+	w.WriteHeader(http.StatusOK)
+}
+
+// stackFileDownload sends a kept file as the bytes it holds, never as a page.
+func (h *Handler) stackFileDownload(w http.ResponseWriter, r *http.Request) {
+	name := chi.URLParam(r, "name")
+	unlock, admitted := h.admitStack(w, r, name)
+	if !admitted {
+		return
+	}
+	defer unlock()
+	files, ok := h.store.(store.BinaryFiles)
+	if !ok {
+		http.Error(w, "File unavailable", http.StatusNotFound)
+		return
+	}
+	filename := r.URL.Query().Get("file")
+	data, err := files.ReadFileBytes(name, filename)
+	if err != nil {
+		http.Error(w, "File unavailable", http.StatusNotFound)
+		return
+	}
+	httpx.ServeAttachment(w, path.Base(filename), data)
 }

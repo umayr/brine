@@ -1,6 +1,7 @@
 package store
 
 import (
+	"bytes"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -480,26 +481,33 @@ func (s *FSStore) ReadSourceFile(name, filename string) (string, error) {
 	return string(data), nil
 }
 
-// ReadFile returns the content of a specific .pkl file within a stack.
+// ReadFile returns the content of a specific file within a stack. A binary file
+// comes back as the bytes it holds: ReadFileBytes says so more plainly.
 func (s *FSStore) ReadFile(name, filename string) (string, error) {
+	data, err := s.ReadFileBytes(name, filename)
+	return string(data), err
+}
+
+// ReadFileBytes returns the content of a file within a stack, byte for byte.
+func (s *FSStore) ReadFileBytes(name, filename string) ([]byte, error) {
 	s.mu.RLock()
 	defer s.mu.RUnlock()
 	if err := ValidateStackName(name); err != nil {
-		return "", err
+		return nil, err
 	}
 	stack, err := s.readMeta(name)
 	if err != nil {
-		return "", fmt.Errorf("stack %q not found", name)
+		return nil, fmt.Errorf("stack %q not found", name)
 	}
 	if err := validateFilenameFor(stack, filename); err != nil {
-		return "", err
+		return nil, err
 	}
 	if stack.Git == nil && !isPklName(filename) && !stack.kept(filename) {
-		return "", errNotKept(filename)
+		return nil, errNotKept(filename)
 	}
 	fd, err := s.workspaceFD(name, stack.Git)
 	if err != nil {
-		return "", fmt.Errorf("unsafe workspace")
+		return nil, fmt.Errorf("unsafe workspace")
 	}
 	defer unix.Close(fd)
 	var data []byte
@@ -509,13 +517,27 @@ func (s *FSStore) ReadFile(name, filename string) (string, error) {
 		data, err = readWorkspaceFile(fd, filename)
 	}
 	if err != nil {
-		return "", fmt.Errorf("read file %q: %w", filename, err)
+		return nil, fmt.Errorf("read file %q: %w", filename, err)
 	}
-	return string(data), nil
+	return data, nil
 }
 
-// WriteFile creates or overwrites a .pkl file within a stack.
-func (s *FSStore) WriteFile(name, filename, content string) (resultErr error) {
+// WriteFile creates or overwrites a .pkl file within a stack, or a text file a
+// workspace stack binds.
+func (s *FSStore) WriteFile(name, filename, content string) error {
+	return s.writeFile(name, filename, []byte(content), false)
+}
+
+// WriteFileBytes is WriteFile for a plain file of a workspace stack that may
+// hold any bytes, such as a certificate or a keystore. Pkl is always text.
+func (s *FSStore) WriteFileBytes(name, filename string, data []byte) error {
+	return s.writeFile(name, filename, data, true)
+}
+
+// IsBinary reports whether data is not text: not valid UTF-8, or holding a NUL.
+func IsBinary(data []byte) bool { return !utf8.Valid(data) || bytes.IndexByte(data, 0) >= 0 }
+
+func (s *FSStore) writeFile(name, filename string, content []byte, binary bool) (resultErr error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if err := ValidateStackName(name); err != nil {
@@ -531,6 +553,9 @@ func (s *FSStore) WriteFile(name, filename, content string) (resultErr error) {
 	if stack.Git != nil && stack.Git.ReadOnly {
 		return fmt.Errorf("stack %q is read-only (git-backed)", name)
 	}
+	if binary && stack.Git != nil {
+		return fmt.Errorf("a Git stack's files come from Git")
+	}
 	fd, err := s.workspaceFD(name, stack.Git)
 	if err != nil {
 		return fmt.Errorf("unsafe workspace")
@@ -541,8 +566,11 @@ func (s *FSStore) WriteFile(name, filename, content string) (resultErr error) {
 		// A name that exists as something Brine does not keep, a file a container
 		// wrote or a folder, is never written over, and one that differs only in
 		// case is the same file on a case-insensitive file system.
-		if plain && (!utf8.ValidString(content) || strings.ContainsRune(content, 0)) {
-			return fmt.Errorf("%s is not text", filename)
+		if binary && !plain {
+			return fmt.Errorf("%s is Pkl, which is text", filename)
+		}
+		if plain && !binary && IsBinary(content) {
+			return fmt.Errorf("%s is not text; upload it as a file instead", filename)
 		}
 		if err := checkSourceWrite(fd, stack, filename, len(content), plain); err != nil {
 			return err
@@ -570,7 +598,7 @@ func (s *FSStore) WriteFile(name, filename, content string) (resultErr error) {
 	if strings.Contains(filename, "/") {
 		write = writeKeptFile
 	}
-	if err := write(fd, filename, []byte(content)); err != nil {
+	if err := write(fd, filename, content); err != nil {
 		if recordFirst {
 			// The name is forgotten again, as far as it can be: a record without a
 			// file is harmless, but there is no reason to keep one.

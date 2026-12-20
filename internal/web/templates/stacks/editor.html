@@ -30,6 +30,28 @@
 
     {{if .NestedListWarning}}<p class="ui-notice ui-notice-warning">Nested module list unavailable; root files remain available.</p>{{end}}
     {{if .NestedFile}}<p class="ui-notice ui-notice-warning">Save this module, then validate the saved entrypoint on the stack detail page. Draft validation and formatting are unavailable for nested modules.</p>{{end}}
+    {{if .BinaryFile}}
+    <div class="nf-binary">
+      <p class="ui-filebar">File: <b><bdi>{{.ActiveFile}}</bdi></b> <span class="set-note">{{.FileSize}} bytes · not text, so it is not shown or edited here</span></p>
+      <div class="nf-actions">
+        <a class="ui-button ui-button-ghost ui-button-sm" href="{{.DownloadURL}}" download>Download</a>
+        <form id="replace-file-form" hx-post="/web/stacks/{{.Stack.Name}}/files/upload" hx-encoding="multipart/form-data" hx-target="#edit-result" hx-swap="innerHTML" class="nf-replace">
+          <input type="hidden" name="path" value="{{.ActiveFile}}">
+          <label class="ui-label"><span class="ui-label-text">Replace with</span> <input type="file" name="file" required></label>
+          <button type="submit" class="ui-button ui-button-primary ui-button-sm">Replace</button>
+        </form>
+        <div class="nf-actions-end">
+          {{if ne .ActiveFile .Stack.Entrypoint}}
+          <button type="button" class="ui-button ui-button-ghost ui-button-xs nf-danger"
+            hx-delete="/web/stacks/{{.Stack.Name}}/files/{{.ActiveFileURL}}" hx-target="#edit-result" hx-swap="innerHTML"
+            onclick="return confirm('Delete {{.ActiveFile}}?')">{{icon "trash-2"}}<span>Delete file</span></button>
+          {{end}}
+          <a href="/stacks/{{.Stack.Name}}" class="ui-button ui-button-ghost ui-button-sm">Cancel</a>
+        </div>
+      </div>
+      <div id="edit-result" class="nf-result" role="status" aria-live="polite"></div>
+    </div>
+    {{else}}
     <form id="editor-form" hx-put="/web/stacks/{{.Stack.Name}}" hx-target="#edit-result" hx-swap="innerHTML" hx-sync="this:drop" class="nf-form">
       <input type="hidden" name="active_file" value="{{.ActiveFile}}">
       <p class="ui-filebar">{{if .PlainFile}}File contents{{else}}Pkl file contents{{end}}: <b><bdi>{{.ActiveFile}}</bdi></b></p>
@@ -69,6 +91,7 @@
       <p class="set-note">Validate checks this draft with Dill as a configuration, not as a replacement in other files' imports. Save does not deploy.</p>
       <div id="edit-result" class="nf-result" role="status" aria-live="polite"></div>
     </form>
+    {{end}}
   </div>
 
   <aside class="nf-snippets" aria-label="Snippets">
@@ -120,10 +143,24 @@
       </div>
     </form>
   </div>
+  <div class="ui-dialog-panel">
+    <h3 class="ui-dialog-title">Upload a file</h3>
+    <form id="upload-file-form" hx-post="/web/stacks/{{.Stack.Name}}/files/upload" hx-encoding="multipart/form-data" hx-target="#upload-file-result" hx-swap="innerHTML">
+      <div class="ui-field">
+        <label class="ui-label" for="upload-file-input"><span class="ui-label-text">File</span></label>
+        <input id="upload-file-input" type="file" name="file" required>
+        <label class="ui-label" for="upload-file-name"><span class="ui-label-text">Name in the stack</span></label>
+        <input id="upload-file-name" type="text" name="path" class="ui-input ui-mono" placeholder="the file's own name" pattern="[a-zA-Z0-9][a-zA-Z0-9._ \-\/]*" maxlength="255">
+        <label class="ui-label"><span class="ui-label-hint">Any file a stack binds, such as a certificate or a keystore. Up to 4 MiB in all.</span></label>
+      </div>
+      <div id="upload-file-result" role="status" aria-live="polite"></div>
+      <div class="ui-dialog-actions"><button type="submit" class="ui-button ui-button-primary">Upload</button></div>
+    </form>
+  </div>
   <form method="dialog" class="ui-dialog-backdrop"><button aria-label="Close dialog">close</button></form>
 </dialog>
 
-<script type="module">
+{{if not .BinaryFile}}<script type="module">
 import { createBrinePklEditor, setEditorDiagnostics, jumpToEditorLine } from '/static/vendor/editor.js';
 
 const ta = document.getElementById('pkl-editor');
@@ -143,11 +180,9 @@ document.getElementById('edit-result').addEventListener('click', event => {
   if (item) window._pklDiagnostics.jump(Number(item.dataset.diagLine), Number(item.dataset.diagCol));
 });
 </script>
+{{end}}
 
 <script>
-const snippetCache = {};
-const editorForm = document.getElementById('editor-form');
-const editorTextarea = document.getElementById('pkl-editor');
 const newFileForm = document.getElementById('new-file-form');
 const newFileResult = document.getElementById('new-file-result');
 if (newFileForm && newFileResult) {
@@ -163,6 +198,12 @@ if (newFileForm && newFileResult) {
     }
   });
 }
+</script>
+
+{{if not .BinaryFile}}<script>
+const snippetCache = {};
+const editorForm = document.getElementById('editor-form');
+const editorTextarea = document.getElementById('pkl-editor');
 let savedContent = editorTextarea.value;
 let submittedContent = savedContent;
 function updateDirtyState() {
@@ -289,5 +330,5 @@ for (const [id, label] of [['validate-btn', 'Validating'], ['fmt-btn', 'Formatti
     }
   });
 }
-</script>
+</script>{{end}}
 {{end}}

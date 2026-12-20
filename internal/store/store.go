@@ -171,3 +171,14 @@ type RecipeStore interface {
 	// Delete removes a recipe.
 	Delete(slug string) error
 }
+
+// BinaryFiles is a store that keeps the files of a stack as bytes: a plain file
+// of a workspace stack, such as a certificate, need not be text.
+type BinaryFiles interface {
+	ReadFileBytes(name, filename string) ([]byte, error)
+	WriteFileBytes(name, filename string, data []byte) error
+}
+
+// MaxFileBytes is the most a stack's source may hold in all, and so the most
+// one file can be.
+const MaxFileBytes = maxSourceSize

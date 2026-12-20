@@ -135,8 +135,8 @@ older `dill` ignores the marker and does not wait.
   file as mode 0644, so a shipped file is 0644 (never writable by group or
   others) and a bound script loses its executable bit, as it did before: run it
   through its interpreter, or keep it outside the project.
-- **A file a stack binds.** A workspace stack keeps plain text files beside its
-  Pkl files: add `nginx.conf`, or `conf/nginx.conf`, in the editor (plain names;
+- **A file a stack binds.** A workspace stack keeps plain files beside its
+  Pkl files, text or not (upload a certificate or a keystore from Add file, or put the bytes with `PUT` and `application/octet-stream`; the editor shows a file that is not text by its size, with Download, Replace and Delete, and `GET ...?raw=1` downloads the bytes; the same 128 files and 4 MiB in all apply to bytes): add `nginx.conf`, or `conf/nginx.conf`, in the editor (plain names;
   folders up to 8 levels and 255 bytes in all, made when the file is saved and
   left in place when the file is deleted; no `..`, no absolute path, no
   `meta.json` at the top level in any case, no name starting with a dot) and a
