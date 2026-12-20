@@ -371,13 +371,19 @@ var csrfInput = regexp.MustCompile(`name="_csrf" value="([^"]+)"`)
 // output requires.
 func operate(t *testing.T, s *Server, verb string) (int, string) {
 	t.Helper()
+	return operateOn(t, s, "example", verb)
+}
+
+// operateOn is operate for the named stack.
+func operateOn(t *testing.T, s *Server, stack, verb string) (int, string) {
+	t.Helper()
 	server := httptest.NewServer(s.router)
 	defer server.Close()
 	method := http.MethodPost
 	if verb == "plan" {
 		method = http.MethodGet
 	}
-	req, err := http.NewRequest(method, server.URL+"/api/stacks/example/"+verb, nil)
+	req, err := http.NewRequest(method, server.URL+"/api/stacks/"+stack+"/"+verb, nil)
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -3,6 +3,8 @@ package server
 import (
 	"bytes"
 	"context"
+	"encoding/base64"
+	"encoding/hex"
 	"fmt"
 	"io/fs"
 	"net/http"
@@ -41,6 +43,52 @@ func dataDirText(t *testing.T, dir string) string {
 		t.Fatal(err)
 	}
 	return out.String()
+}
+
+// findEncoded names the first form in which value appears in text: as it is, in
+// hex, or in standard or URL base64, with or without padding. A value inside a
+// larger run of bytes encodes differently depending on where it starts, so base64
+// is also checked at each of the three offsets, leaving out the few characters
+// at either end that the neighbouring bytes change.
+func findEncoded(text, value string) string {
+	if strings.Contains(text, value) {
+		return "raw text"
+	}
+	hexed := hex.EncodeToString([]byte(value))
+	if strings.Contains(text, hexed) || strings.Contains(text, strings.ToUpper(hexed)) {
+		return "hex"
+	}
+	for name, enc := range map[string]*base64.Encoding{"standard base64": base64.RawStdEncoding, "URL base64": base64.RawURLEncoding} {
+		for offset := 0; offset < 3; offset++ {
+			encoded := enc.EncodeToString(append(make([]byte, offset), value...))
+			lead := [3]int{0, 2, 3}[offset]
+			if len(encoded) <= lead+3 {
+				continue
+			}
+			if strings.Contains(text, encoded[lead:len(encoded)-3]) {
+				return name + " at offset " + string(rune('0'+offset))
+			}
+		}
+	}
+	return ""
+}
+
+func TestFindEncodedSeesEveryForm(t *testing.T) {
+	for name, text := range map[string]string{
+		"raw":      "a " + sentinel + " b",
+		"hex":      hex.EncodeToString([]byte(sentinel)),
+		"std":      base64.StdEncoding.EncodeToString([]byte(sentinel)),
+		"url":      base64.URLEncoding.EncodeToString([]byte(sentinel)),
+		"offset 1": base64.StdEncoding.EncodeToString([]byte("x" + sentinel + "yz")),
+		"offset 2": base64.URLEncoding.EncodeToString([]byte("xy" + sentinel + "z")),
+	} {
+		if findEncoded(text, sentinel) == "" {
+			t.Errorf("%s: not found", name)
+		}
+	}
+	if findEncoded("nothing here, "+base64.StdEncoding.EncodeToString([]byte("another value")), sentinel) != "" {
+		t.Error("found in unrelated text")
+	}
 }
 
 // A value Brine acquires for a binding goes to the host that needs it and
@@ -97,8 +145,8 @@ func TestPlantedSecretValueReachesOnlyTheHost(t *testing.T) {
 	seen.WriteString(auditFile(t, f.s))
 	seen.WriteString(dataDirText(t, f.s.cfg.DataDir))
 
-	if strings.Contains(seen.String(), sentinel) {
-		t.Fatal("the planted value reached something other than the host")
+	if form := findEncoded(seen.String(), sentinel); form != "" {
+		t.Fatalf("the planted value reached something other than the host, as %s", form)
 	}
 	// The host did receive it, which is what the binding is for.
 	if len(f.host.values) == 0 || f.host.values[0] != sentinel {
@@ -145,8 +193,23 @@ func TestStacksDoNotSeeEachOthersBindings(t *testing.T) {
 	if result := f.webhook(t, "deploy", "req_isolation"); result.Status != "completed" {
 		t.Fatalf("%+v", result)
 	}
-	if got := f.host.writtenStacks(); len(got) == 0 || got[0] != "example" {
-		t.Fatalf("files were written for %q", got)
+	// A stack with no bindings of its own gets none written, whatever it runs.
+	for _, verb := range []string{"plan", "up", "start", "restart"} {
+		if code, body := operateOn(t, f.s, "other", verb); code != http.StatusOK {
+			t.Fatalf("other %s: %d %s", verb, code, body)
+		}
+	}
+	got := f.host.writtenStacks()
+	if len(got) == 0 {
+		t.Fatal("the bound stack had no file written")
+	}
+	for _, stack := range got {
+		if stack != "example" {
+			t.Fatalf("files were written for %q", got)
+		}
+	}
+	if calls := f.log(t); strings.Contains(calls, "secrets remove") || strings.Count(calls, "secrets write") != strings.Count(calls, "secrets write db-password") {
+		t.Fatal("another stack's operations touched secret files")
 	}
 	// A binding is saved only for the stack whose route it is posted to.
 	form := fmt.Sprintf("_csrf=%s&revision=0&action=save&name=api-token&connection=vault&vaultPath=other/path&property=token", csrf)
