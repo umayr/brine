@@ -54,44 +54,41 @@ jobs:
           node-version: '22'
           cache: npm
           cache-dependency-path: brine/package-lock.json
-      - name: Install pinned Pkl and verified released Dill
+      - name: Install pinned Pkl and check the released Dill schema
         working-directory: dill
         run: |
           grep -qx 'ARG DILL_VERSION=0.28.0' ../brine/Dockerfile
           python3 scripts/install-pkl.py "$RUNNER_TEMP/pkl"
-          mkdir -p bin
-          curl -fsSL --retry 3 https://github.com/umayr/dill/releases/download/v0.28.0/dill-linux-amd64 -o bin/dill
+          mkdir -p "$RUNNER_TEMP/bin"
+          ln -s "$RUNNER_TEMP/pkl" "$RUNNER_TEMP/bin/pkl"
+          echo "$RUNNER_TEMP/bin" >> "$GITHUB_PATH"
           curl -fsSL --retry 3 'https://github.com/umayr/dill/releases/download/v0.28.0/dill%400.28.0.zip' -o schema.zip
-          echo '558c60b3ec7caac36e3ee5ddf9f42fb4229f0818b9d4cbfe71a89e9d22adb6fb  bin/dill' | sha256sum -c
           echo '660c3800ec9b13d23f3f2a072a3d15b33328668be4c4d88b86567bba729d9b5e  schema.zip' | sha256sum -c
           test "$(unzip -Z1 schema.zip)" = dill.pkl
           unzip -p schema.zip dill.pkl > released-dill.pkl
           cmp dill.pkl released-dill.pkl
-          chmod 0700 bin/dill
-          test "$(bin/dill version)" = v0.28.0
+      - name: Brine links the released Dill
+        working-directory: brine
+        run: |
+          test "$(go list -m -f '{{.Version}}' github.com/umayr/dill)" = v0.28.0
+          cmp "$(go list -m -f '{{.Dir}}' github.com/umayr/dill)/dill.pkl" "$GITHUB_WORKSPACE/dill/released-dill.pkl"
       - name: Build web assets
         working-directory: brine
         run: |
           npm ci
           npm run build:web
-      - name: Verify the released native Docker HTTPS write profile
+      - name: Brine's own agent plans, deploys and removes on the native Docker engine
         working-directory: brine
         run: |
           test "${RUNNER_ENVIRONMENT:-}" = github-hosted
           test "$(uname -s)" = Linux
           test ! -e /.dockerenv
           sudo systemctl is-active --quiet docker
-          docker --host unix:///var/run/docker.sock pull docker.io/library/busybox:1.36
-          CGO_ENABLED=0 go test -c -o "$RUNNER_TEMP/https.test" ./internal/agentclient
-          sudo env DILL_AGENT_REAL_LIFECYCLE=1 DILL_AGENT_HTTPS_BIN="$GITHUB_WORKSPACE/dill/bin/dill" \
-            DILL_PKL_PATH="$RUNNER_TEMP/pkl" BRINE_TEST_DILL_SCHEMA="$GITHUB_WORKSPACE/dill/released-dill.pkl" \
-            DILL_QUAL_SOCKET=/var/run/docker.sock "$RUNNER_TEMP/https.test" \
-            -test.run '^TestHTTPSRealManagedLifecycle$' -test.v -test.timeout 6m
-      - name: Verify signed incoming automation on the same disposable engine
-        working-directory: brine
-        run: |
-          CGO_ENABLED=0 go test -c -o "$RUNNER_TEMP/remote-server.test" ./internal/server
-          sudo env BRINE_REAL_INCOMING_LIFECYCLE=1 DILL_AGENT_HTTPS_BIN="$GITHUB_WORKSPACE/dill/bin/dill" \
-            DILL_PKL_PATH="$RUNNER_TEMP/pkl" BRINE_TEST_DILL_SCHEMA="$GITHUB_WORKSPACE/dill/released-dill.pkl" \
-            DILL_QUAL_SOCKET=/var/run/docker.sock "$RUNNER_TEMP/remote-server.test" \
-            -test.run '^TestSignedIncomingRemoteLifecycle$' -test.v -test.timeout 6m
+          pkl --version
+          docker --host unix:///var/run/docker.sock pull docker.io/library/alpine:3.22
+          set -o pipefail
+          BRINE_DEPLOY_TEST_HOST=unix:///var/run/docker.sock BRINE_DEPLOY_TEST_KIND=docker \
+            go test ./cmd/brine -run '^TestBrinesOwnAgent' -count=1 -v -timeout 10m | tee "$RUNNER_TEMP/agent.log"
+          # A skipped test proves nothing about the pair.
+          ! grep -q -- '--- SKIP' "$RUNNER_TEMP/agent.log"
+          grep -c -- '--- PASS: TestBrinesOwnAgent' "$RUNNER_TEMP/agent.log"

@@ -31,17 +31,9 @@ type RemoteGitStore interface {
 	SwapRemoteGit(name, source string, expected, replacement *RemoteGitPolicy) error
 }
 
-// A policy stores only the exact attempted object IDs, not snapshots or results.
-// Bound metadata growth by bytes; never evict an ID to make room for another.
+// A policy stores only the exact attempted object IDs. Bound metadata growth by
+// bytes, as earlier releases did.
 const remoteGitSeenBytes = 1 << 20
-
-func (p *RemoteGitPolicy) CanRecordAttempt() bool {
-	return len(p.Seen)+65 <= remoteGitSeenBytes // separator + longest Git object ID
-}
-
-func (p *RemoteGitPolicy) AttemptHistoryLow() bool {
-	return len(p.Seen) >= remoteGitSeenBytes*9/10
-}
 
 var ErrRemoteGit = errors.New("remote Git configuration changed or is unavailable")
 

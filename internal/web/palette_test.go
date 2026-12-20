@@ -147,7 +147,6 @@ func TestPaletteShape(t *testing.T) {
 
 func TestPaletteTargetsPointsAtTargetsPage(t *testing.T) {
 	h := newPaletteHandler(containerListEngine{}, inventoryStore{})
-	h.EnableRemoteNavigation()
 	out := decodePalette(t, getPalette(t, paletteRouter(t, h), bearer))
 	for _, p := range out.Pages {
 		if p.Label == "Targets" && p.Href == "/targets" {

@@ -258,7 +258,7 @@
       </div>
     </div>
     {{end}}
-    {{if .Stack.RemoteGit}}<p class="stack-help">Remote Git policy: {{.Stack.RemoteGit.Host}}. This does not select an execution target.</p>{{end}}
+    {{if .Stack.RemoteGit}}<p class="stack-help" id="stack-retired-target">Bound to the old HTTPS target {{.Stack.RemoteGit.Host}}, which Brine no longer runs. HTTPS targets were removed: re-pair the host with the new agent from <a href="/hosts">Hosts</a>.</p>{{end}}
     {{if .StagingEnabled}}{{template "project-inspection" .}}{{end}}
   </section>
 

@@ -29,24 +29,21 @@ type Config struct {
 	Dev                 bool   // hot-reload templates in dev mode
 	LocalConsoleOrigin  string // explicit browser origin; empty disables local console
 
-	// Remote read-only access is opt-in; paths must be operator-controlled.
 	// AgentsEnabled lets other hosts connect with their own agent. AgentImage is
 	// the image they run; empty means the published image of this version.
 	AgentsEnabled bool
 	AgentImage    string
 
-	RemoteEnabled           bool
-	RemoteRegistryDir       string
-	RemoteDeployCredentials string
-	RemoteTimeout           time.Duration
+	// RemoteRegistryDir is where an earlier release kept the HTTPS targets it
+	// paired. They are no longer used: Brine reads only their IDs, to list them
+	// for re-pairing, and backs the directory up as it is.
+	RemoteRegistryDir string
 
 	// Restart-only metrics history settings. These are not write authorization.
 	MetricsHistoryEnabled  bool
 	MetricsHistoryDir      string
 	MetricsHistoryMaxPages int
 
-	// Metadata-only archive access; independent of content consent and sends.
-	RestartMetadata           RestartMetadataSettings
 	WebhooksEnabled           bool
 	WebhooksDir               string
 	ProcedureSocket           string
@@ -135,8 +132,8 @@ func (c *Config) Validate() error {
 		return filepath.IsAbs(p) && filepath.Clean(p) == p && p != "/" && !strings.ContainsAny(p, "\x00\r\n")
 	}
 	if c.SourceHistoryDir != "" || c.SourceHistoryKey != "" {
-		if !validAbsPath(c.SourceHistoryDir) || !validAbsPath(c.SourceHistoryKey) || c.NoAuth || c.RemoteEnabled || c.StagingSocket != "" {
-			return fmt.Errorf("source history requires explicit archive and key paths, authentication and a local-only manager without staging or remote workers")
+		if !validAbsPath(c.SourceHistoryDir) || !validAbsPath(c.SourceHistoryKey) || c.NoAuth || c.StagingSocket != "" {
+			return fmt.Errorf("source history requires explicit archive and key paths, authentication and a local-only manager without staging")
 		}
 	}
 	if l := c.SourceHistoryLimits; l != (snapshothistory.SourceArchiveLimits{}) {
@@ -147,20 +144,8 @@ func (c *Config) Validate() error {
 			return fmt.Errorf("source history limits: objects must be 1–%d and bytes 1–%d (0 uses the default)", snapshothistory.MaxSourceArchiveObjects, snapshothistory.MaxSourceArchiveBytes)
 		}
 	}
-	if !c.RemoteEnabled {
-		if c.RemoteRegistryDir != "" || c.RemoteTimeout != 0 || c.RemoteDeployCredentials != "" {
-			return fmt.Errorf("remote settings require explicit enablement")
-		}
-	} else {
-		validPath := func(p string) bool {
-			return filepath.IsAbs(p) && filepath.Clean(p) == p && p != "/" && !strings.ContainsAny(p, "\x00\r\n")
-		}
-		if c.RemoteDeployCredentials != "" && !validPath(c.RemoteDeployCredentials) {
-			return fmt.Errorf("remote deployment credential index must be an absolute path")
-		}
-		if c.NoAuth || !validPath(c.RemoteRegistryDir) || c.RemoteTimeout <= 0 {
-			return fmt.Errorf("remote access requires authentication, an absolute private registry and a positive timeout")
-		}
+	if c.RemoteRegistryDir != "" && !validAbsPath(c.RemoteRegistryDir) {
+		return fmt.Errorf("the old HTTPS targets directory must be a clean absolute path")
 	}
 	if c.StagingSocket != "" || c.StagingIdentity != "" {
 		if c.NoAuth || !filepath.IsAbs(c.StagingSocket) || filepath.Clean(c.StagingSocket) != c.StagingSocket || strings.IndexByte(c.StagingSocket, 0) >= 0 || !regexp.MustCompile(`^[a-zA-Z0-9][a-zA-Z0-9._-]{0,127}$`).MatchString(c.StagingIdentity) {

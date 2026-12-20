@@ -13,10 +13,10 @@ import (
 	"github.com/umayr/brine/internal/auth"
 	"github.com/umayr/brine/internal/hostdeploy"
 	"github.com/umayr/brine/internal/legacybroker"
+	"github.com/umayr/brine/internal/oldtargets"
 	"github.com/umayr/brine/internal/secretbindings"
 	"github.com/umayr/brine/internal/snapshothistory"
 	"github.com/umayr/brine/internal/store"
-	"github.com/umayr/brine/internal/targetregistry"
 	"github.com/umayr/brine/internal/webhooks"
 )
 
@@ -174,18 +174,16 @@ func localAgentInventory(data string) []string {
 	}
 }
 
+// loadRegistry lists the old HTTPS targets by ID only; their pairings are not
+// decoded.
 func loadRegistry(inventory Inventory, root string) error {
-	registry, err := targetregistry.OpenExisting(root)
-	if err != nil {
-		return err
-	}
-	records, err := registry.List()
+	targets, err := oldtargets.List(root)
 	if err != nil {
 		return err
 	}
 	inventory["targets"] = []string{}
-	for _, record := range records {
-		inventory["targets"] = append(inventory["targets"], record.ID)
+	for _, t := range targets {
+		inventory["targets"] = append(inventory["targets"], t.ID)
 	}
 	slices.Sort(inventory["targets"])
 	return nil

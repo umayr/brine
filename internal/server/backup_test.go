@@ -25,7 +25,6 @@ import (
 	"github.com/umayr/brine/internal/legacybroker/legacytest"
 	"github.com/umayr/brine/internal/secretbroker"
 	"github.com/umayr/brine/internal/store"
-	"github.com/umayr/brine/internal/targetregistry"
 	"github.com/umayr/brine/internal/webhooks"
 )
 
@@ -75,7 +74,7 @@ func TestBackupSnapshotAndRestoreDrill(t *testing.T) {
 	key := bytes.Repeat([]byte("K"), 32)
 	must(os.WriteFile(keyFile, key, 0600))
 	cfg.WebhooksEnabled, cfg.WebhooksDir, cfg.WebhooksKeyFile = true, filepath.Join(cfg.DataDir, "webhooks"), keyFile
-	cfg.RemoteEnabled, cfg.RemoteRegistryDir, cfg.RemoteTimeout = true, private("registry"), time.Second
+	cfg.RemoteRegistryDir = private("registry")
 
 	authn, _, _, err := auth.NewWithCredentials(auth.Config{User: "owner", Password: backupSentinel, APIToken: "token-" + backupSentinel}, cfg.DataDir)
 	must(err)
@@ -97,11 +96,9 @@ func TestBackupSnapshotAndRestoreDrill(t *testing.T) {
 	hostRecords := hostdeploy.NewStore(filepath.Join(cfg.DataDir, "host-deploys"))
 	must(hostRecords.Save(&hostdeploy.Record{RequestID: strings.Repeat("a", 32), Stack: "alpha", Host: "h1", CreatedAt: time.Now(), State: hostdeploy.StateSending}))
 
-	must(targetregistry.Init(cfg.RemoteRegistryDir))
-	registry, err := targetregistry.OpenExisting(cfg.RemoteRegistryDir)
-	must(err)
-	record := syntheticRecord()
-	must(registry.Add(record, record))
+	// The old HTTPS targets are backed up as files and listed by ID; the
+	// synthetic pairing is never decoded.
+	must(os.WriteFile(filepath.Join(cfg.RemoteRegistryDir, "targets.json"), []byte(`{"version":2,"targets":[{"id":"example","https_address":"192.0.2.1:9443","https_pairing":"synthetic","revision":1}]}`), 0o600))
 
 	must(InitializeWebhooks(cfg))
 	legacytest.Seed(t, cfg.DataDir, secretbroker.Scope{RegistrationID: strings.Repeat("b", 32), StackName: "alpha", TargetRegistration: "local"}, nil)

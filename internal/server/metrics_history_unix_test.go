@@ -121,7 +121,7 @@ func TestOptionalHistoryStartupIsIndependent(t *testing.T) {
 		return p
 	}
 	history := makeDir("history")
-	cfg := &config.Config{RemoteEnabled: true, DataDir: makeDir("data"), RemoteRegistryDir: makeDir("registry")}
+	cfg := &config.Config{DataDir: makeDir("data"), RemoteRegistryDir: makeDir("registry")}
 	var opened []historyStartupConfig
 	open := func(cfg historyStartupConfig) (historyHandle, error) {
 		opened = append(opened, cfg)

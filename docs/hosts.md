@@ -3,10 +3,10 @@
 A host connects to Brine with a Brine agent: the same image, started with
 `brine agent`. The agent connects out to Brine, so the host needs no open port.
 
-This is new and incomplete. The agent answers reads about its host and can
-start, stop and restart containers and pull and remove images, but it can't
-deploy stacks yet. The existing [HTTPS agent](remote-agent-https.md) is separate
-and works as before.
+The agent answers reads about its host, starts, stops and restarts containers,
+pulls and removes images and, with deploy access, deploys stacks with Dill. It
+replaces the HTTPS targets of earlier releases: see
+[old HTTPS targets](#old-https-targets).
 
 ## Turn it on
 
@@ -157,6 +157,36 @@ older `dill` ignores the marker and does not wait.
 - Dill's refusals and outcomes reach Brine unchanged. An unknown outcome is not a
   failure, and the stack stays blocked until someone has inspected the host and
   acknowledged it.
+
+## Old HTTPS targets
+
+Brine v0.15.0 was the last release that paired hosts over HTTPS. This release
+does not load HTTPS targets or send them anything; pair each host with the
+agent instead.
+
+- **Brine does not start while an HTTPS request has no verified outcome.** It
+  names each one (stack, target, request ID and kind: a manual request, a Git
+  deploy or a source sync) and says to resolve it with Brine v0.15.0 first. A
+  record of those requests (`manual-deployments.json` in the data directory) that
+  cannot be read stops it too: it is never taken for none.
+- Otherwise the old targets are listed once in the log and under **Old HTTPS
+  targets** on Hosts, marked **Not used** with "Re-pair with the new agent". The
+  list is read from `targets.json` in `--remote-registry-dir`, for each target's
+  ID and whether it was an HTTPS target; nothing else in it is read or kept, the
+  pairing credentials included. Hosts also lists targets that only a stack, a
+  trigger or a recorded request names. Hosts shows the section even when
+  `--agents-enabled` is off.
+- If the list cannot be read, Hosts and the log say "Brine could not read the old
+  HTTPS targets list" and Brine starts anyway.
+- A trigger bound to an old target is shown disabled with that reason, and
+  refused (`target_retired`) if it is called. Only deleting it is offered. A
+  stack bound to one says so on its page and keeps its target.
+- Their files stay on disk as they were, and backups still include the
+  registry directory. Brine never changes or removes them.
+- `--remote-enabled`, `--remote-deploy-credentials`, `--remote-timeout` and the
+  `--restart-metadata-*` settings are ignored, with a line in the log.
+  `--init-remote-registry` and `--remote-deploy-binding` fail, as they no longer
+  do anything.
 
 ## Brine's own host
 

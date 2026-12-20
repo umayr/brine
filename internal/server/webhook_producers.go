@@ -125,9 +125,6 @@ func (s *Server) newWebhookObservation(ctx context.Context, path, action string,
 // Hooks journal existing execution paths; they never substitute an executor,
 // identity or authorization gate. Configure once before HTTP/background work.
 func (s *Server) configureWebhookProducers() {
-	if s.remoteDeploy != nil {
-		s.remoteDeploy.SetExecutionObserver(s.newRemoteExecutionObservation)
-	}
 	if s.git != nil {
 		s.git.ObservePull = func(ctx context.Context, repo string) (gitpkg.PullObserver, error) {
 			observer, e := s.newWebhookObservation(ctx, repo, "git-sync", true)

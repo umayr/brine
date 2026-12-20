@@ -34,3 +34,23 @@ func TestHooksPartialDiscoveryRetainsValidOptions(t *testing.T) {
 		t.Fatal("partial discovery discarded valid authority", w.Code, e, w.Body.String())
 	}
 }
+
+// The page is told which triggers are bound to an old HTTPS target, and why
+// they are disabled, so it offers only Delete for them.
+func TestHooksInventoryNamesTheRetiredTargets(t *testing.T) {
+	s, e := webhooks.Open(webhooks.Config{Directory: filepath.Join(t.TempDir(), "hooks"), EncryptionKey: bytes.Repeat([]byte{1}, 32)})
+	if e != nil {
+		t.Fatal(e)
+	}
+	defer s.Close()
+	h := &Handler{}
+	h.EnableWebhooks(s, hooksPartialDispatcher{})
+	w := httptest.NewRecorder()
+	h.hooksInventory(w, httptest.NewRequest("GET", "/api/webhooks/", nil))
+	var got struct {
+		Retired struct{ Prefix, Reason string }
+	}
+	if e = json.Unmarshal(w.Body.Bytes(), &got); e != nil || got.Retired.Prefix != RetiredTargetPrefix || got.Retired.Reason != RetiredTargetReason {
+		t.Fatal(e, w.Body.String())
+	}
+}

@@ -11,7 +11,6 @@ import (
 	"fmt"
 	"maps"
 	"net/http"
-	"net/url"
 	"path/filepath"
 	"slices"
 	"strconv"
@@ -38,7 +37,7 @@ type sourceHistoryAccess struct {
 
 func (h *Handler) EnableSourceHistory(archive *snapshothistory.SourceArchive) error {
 	ws, ok := h.store.(store.RevisionWorkspace)
-	if archive == nil || !ok || h.auth == nil || !h.auth.Enabled() || h.agent == nil || h.agent.ID() != "local" || h.variableModeDisabled() || h.stagingStore != nil || h.remoteEnabled {
+	if archive == nil || !ok || h.auth == nil || !h.auth.Enabled() || h.agent == nil || h.agent.ID() != "local" || h.variableModeDisabled() || h.stagingStore != nil {
 		return store.ErrSourceUnavailable
 	}
 	run := h.agent.Dill()
@@ -132,17 +131,13 @@ func (h *Handler) manualRows(name string) ([]requestEvidence, bool, error) {
 		if row.Stack != name {
 			continue
 		}
-		link := ""
-		if h.remoteEnabled {
-			link = "/remote/deployment?" + url.Values{"host": {row.Host}, "id": {row.Request}}.Encode()
-		}
-		out = append(out, requestEvidence{row.Mode, row.Request, row.Host, link, row.Resolved})
+		out = append(out, requestEvidence{row.Mode, row.Request, row.Host, "", row.Resolved})
 		pending = pending || !row.Resolved
 	}
 	return out, pending, nil
 }
 func (h *Handler) sourceEligible(r *http.Request, st *store.Stack, pending bool) bool {
-	if h.sourceHistory == nil || st == nil || st.Git != nil || st.RemoteGit != nil || pending || h.remoteEnabled || h.stagingStore != nil || h.variableModeDisabled() {
+	if h.sourceHistory == nil || st == nil || st.Git != nil || st.RemoteGit != nil || pending || h.stagingStore != nil || h.variableModeDisabled() {
 		return false
 	}
 	run := h.agent.Dill()
@@ -181,7 +176,7 @@ func (h *Handler) stackHistory(w http.ResponseWriter, r *http.Request) {
 	var pending bool
 	p.Requests, pending, e = h.manualRows(name)
 	p.RequestError = e != nil
-	p.ShowRequests = len(p.Requests) > 0 || (h.remoteEnabled && p.RequestError)
+	p.ShowRequests = len(p.Requests) > 0
 	switch {
 	case h.sourceHistory == nil:
 		p.Message = "Source revisions are not enabled. Restore requires a private source archive; a deployment receipt alone cannot restore files."

@@ -977,7 +977,7 @@ var ErrHostSource = errors.New("the stack's source cannot be read")
 // hostTargetRefusal explains why a stack cannot move between targets, or "".
 func (h *Handler) hostTargetRefusal(ctx context.Context, stack *store.Stack, to string) string {
 	if stack.RemoteGit != nil {
-		return "This stack's Git policy belongs to the remote path and keeps its target."
+		return "This stack is bound to an old HTTPS target. " + RetiredTargetReason + "."
 	}
 	if blocking, err := h.hostDeploy.Store.Unresolved(stack.Name); err != nil || blocking != nil {
 		return "An earlier host deploy request is not resolved."

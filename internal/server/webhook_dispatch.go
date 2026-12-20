@@ -69,12 +69,20 @@ func (d *webhookDispatcher) findStack(ctx context.Context, id string) (*store.St
 // moved.
 const HostStackAutomationReason = "trigger_target_changed"
 
+// RetiredTargetReason is why a trigger for an HTTPS target an earlier release
+// paired does nothing: those targets were removed, and the host must be
+// re-paired with Brine's agent and the trigger pointed at it.
+const RetiredTargetReason = "target_retired"
+
+// retiredTarget reports whether a trigger's target is an old HTTPS target.
+func retiredTarget(id string) bool { return strings.HasPrefix(id, web.RetiredTargetPrefix) }
+
 func (d *webhookDispatcher) Validate(ctx context.Context, t webhooks.Trigger) error {
 	if t.Action == "procedure" {
 		return d.validateProcedure(t)
 	}
-	if strings.HasPrefix(t.TargetID, "remote_") {
-		return d.validateRemote(ctx, t)
+	if retiredTarget(t.TargetID) {
+		return webhooks.ErrUnsupported
 	}
 	if strings.HasPrefix(t.TargetID, hostTargetPrefix) {
 		return d.validateHost(ctx, t)
@@ -203,11 +211,6 @@ func (d *webhookDispatcher) WebhookOptions(ctx context.Context) ([]web.WebhookOp
 		if opt, ok := hostOpts[webhookStackID(st)]; ok && st.Host != "" {
 			out = append(out, opt)
 		}
-		remote, err := d.remoteOptionsState(ctx, webhookStackID(st), st.Name)
-		if err != nil {
-			partial = true
-		}
-		out = append(out, remote...)
 	}
 	if partial {
 		return out, webhooks.ErrPartialInventory
@@ -218,8 +221,9 @@ func (d *webhookDispatcher) Execute(ctx context.Context, t webhooks.Trigger, req
 	if t.Action == "procedure" {
 		return d.executeProcedure(ctx, t, request)
 	}
-	if strings.HasPrefix(t.TargetID, "remote_") {
-		return d.executeRemote(ctx, t, request)
+	if retiredTarget(t.TargetID) {
+		log.Printf("webhooks: %s refused: %s; re-pair the host with Brine's agent", t.Action, RetiredTargetReason)
+		return webhooks.TriggerResult{Status: "rejected", Outcome: "unavailable", Reason: RetiredTargetReason, OperationID: request.ID}
 	}
 	if strings.HasPrefix(t.TargetID, hostTargetPrefix) || d.localAgentTrigger(t) {
 		return d.executeHost(ctx, t, request)

@@ -513,7 +513,7 @@ test('templates, Go fragments and JS use no Tailwind utility classes', () => {
     ...files('internal/web/templates', ['.html']),
     ...files('internal/web', ['.go']).filter(file => !file.includes('/assets/')),
     ...files('internal/web/static', ['.js']).filter(file => !file.includes('/vendor/')),
-    'internal/auth/auth.go', ...files('internal/remoteui', ['.go']),
+    'internal/auth/auth.go',
   ];
   for (const file of sources) {
     const source = read(file);

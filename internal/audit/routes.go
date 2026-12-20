@@ -9,7 +9,7 @@ type Rule struct {
 
 // Routes is the explicit route to action table, keyed "METHOD pattern" where the
 // pattern is the chi route pattern without a trailing slash. Requests handled
-// before routing (authentication pages, remote pages) are keyed by literal path.
+// before routing (authentication pages) are keyed by literal path.
 //
 // Every state-changing route registered by the server must appear here;
 // TestEveryMutatingRouteIsAudited in internal/server fails otherwise, so a new
@@ -123,25 +123,6 @@ var Routes = map[string]Rule{
 	// Hosts (agent connection).
 	"POST /hosts/join":        {"host.join.create", nil},
 	"POST /hosts/{id}/revoke": {"host.revoke", []string{"id"}},
-
-	// Remote targets: served before chi routing, so keyed by literal path.
-	"POST /remote/deployment":                {"target.deploy.open", nil},
-	"POST /remote/archive/metadata":          {"target.archive.metadata", nil},
-	"POST /remote/forget":                    {"target.forget", nil},
-	"POST /remote/pair":                      {"target.pair", nil},
-	"POST /remote/session":                   {"target.session", nil},
-	"POST /remote/logs":                      {"target.logs", nil},
-	"POST /remote/inspect":                   {"target.inspect", nil},
-	"POST /remote/deployment/create":         {"target.deploy.create", nil},
-	"POST /remote/deployment/stage":          {"target.deploy.stage", nil},
-	"POST /remote/deployment/prepare":        {"target.deploy.prepare", nil},
-	"POST /remote/deployment/apply-prepared": {"target.deploy.apply", nil},
-	"POST /remote/deployment/review":         {"target.deploy.review", nil},
-	"POST /remote/deployment/recover":        {"target.deploy.recover", nil},
-	"POST /remote/deployment/git":            {"target.deploy.git", nil},
-	"POST /remote/deployment/git-config":     {"target.deploy.git-config", nil},
-	"POST /remote/deployment/remove-preview": {"target.deploy.remove-preview", nil},
-	"POST /remote/deployment/stop-preview":   {"target.deploy.stop-preview", nil},
 }
 
 // hostQuery are the routes that act on a paired host when ?host=<id> names one.
@@ -153,6 +134,3 @@ var hostQuery = map[string]bool{
 	"POST /api/images/pull":             true,
 	"DELETE /api/images/{id}":           true,
 }
-
-// remoteFallback is recorded for any other state-changing request under /remote.
-const remoteFallback = "target.request"

@@ -32,6 +32,7 @@ import (
 	"github.com/umayr/brine/internal/git"
 	"github.com/umayr/brine/internal/hostdeploy"
 	"github.com/umayr/brine/internal/httpx"
+	"github.com/umayr/brine/internal/oldtargets"
 	"github.com/umayr/brine/internal/secretfiles"
 	"github.com/umayr/brine/internal/secrets"
 	"github.com/umayr/brine/internal/store"
@@ -44,7 +45,7 @@ func main() {
 	syntheticStaging := flag.Bool("synthetic-staging", false, "enable disposable fake local snapshot staging fixture")
 	syntheticWebhooks := flag.Bool("synthetic-webhooks", false, "enable disposable webhook management fixture; never sends HTTP or runs actions")
 	syntheticManaged := flag.Bool("synthetic-managed-secrets", false, "enable the managed secrets panel over a fixed Dill reply; requires --auth; never acquires values or deploys")
-	syntheticRemote := flag.Bool("synthetic-remote", false, "enable the remote host pages over synthetic hosts; requires --auth; GET only, never connects anywhere")
+	syntheticRetired := flag.Bool("synthetic-retired", false, "list synthetic old HTTPS targets on the Hosts page; requires --auth; nothing is read from a registry")
 	syntheticBackup := flag.String("synthetic-backup", "", "synthetic Backup settings: ok, failing (runs answer busy, then failed) or unreadable; requires --auth; never touches a real destination")
 	bigStack := flag.Bool("synthetic-big-stack", false, "add a synthetic 46-container stack with failing containers and a failed single-container stack")
 	scenario := flag.String("scenario", "", "inventory scenario: clear, busy, unavailable or many (default: the standard four containers)")
@@ -56,7 +57,6 @@ func main() {
 	flag.Parse()
 	if *syntheticActivity {
 		*withAuth = true
-		*syntheticRemote = true
 		if *activityMode != "full" && *activityMode != "deploys-off" && *activityMode != "unreadable" {
 			log.Fatal("unknown --activity-mode")
 		}
@@ -64,7 +64,7 @@ func main() {
 	if *syntheticDeployed {
 		*withAuth = true
 	}
-	if *syntheticRemote {
+	if *syntheticRetired {
 		*withAuth = true
 	}
 	if *syntheticManaged {
@@ -281,6 +281,14 @@ func main() {
 		}
 		webHandler.EnableAudit(auditLog)
 	}
+	if *syntheticRetired {
+		// Two old HTTPS targets and an SSH entry; one has a resolved request.
+		webHandler.EnableRetiredTargets(web.RetiredTargets{
+			Targets:  []oldtargets.Target{{ID: "edge-https", HTTPS: true}, {ID: "lab-https", HTTPS: true}, {ID: "old-ssh"}},
+			Requests: []store.ManualDeploymentIntent{{Host: "edge-https", Stack: "web", Mode: "update", Resolved: true}},
+			Bound:    true,
+		})
+	}
 	if *syntheticDeployed {
 		stacks := newFixtureDeployed()
 		webHandler.EnableSyntheticSourceHistory(fixtureSource{stacks: stacks}, fixtureSource{stacks: stacks})
@@ -305,14 +313,7 @@ func main() {
 		log.Fatal(err)
 	}
 	log.Printf("read-only UI fixtures at http://%s (temporary data: %s)", listener.Addr(), dir)
-	var root http.Handler = r
-	if *syntheticRemote {
-		root, err = enableFixtureRemote(authn, webHandler, r)
-		if err != nil {
-			log.Fatal(err)
-		}
-	}
-	server := &http.Server{Handler: root, ReadHeaderTimeout: 10 * time.Second}
+	server := &http.Server{Handler: r, ReadHeaderTimeout: 10 * time.Second}
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
 	go func() { <-ctx.Done(); _ = server.Close() }()
