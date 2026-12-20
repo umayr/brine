@@ -1072,6 +1072,32 @@ func (p *PodmanEngine) RemoveNetwork(ctx context.Context, name string) error {
 }
 
 func (p *PodmanEngine) RemoveImage(ctx context.Context, image string, force bool) error {
+	if force {
+		// podman rmi --force removes every container that uses the image. That
+		// is not the caller's to take, so a forced removal is refused while any
+		// container uses the image, and callers name the tag they own.
+		data, err := images.GetImage(p.operationContext(ctx), image, nil)
+		if podmanNotFound(err) {
+			return nil
+		}
+		if err != nil {
+			return fmt.Errorf("removing image %s: %w", image, err)
+		}
+		if data == nil || data.ImageData == nil || data.ID == "" {
+			return fmt.Errorf("removing image %s: inspect returned an empty ID", image)
+		}
+		all := true
+		users, err := containers.List(p.operationContext(ctx), &containers.ListOptions{
+			All:     &all,
+			Filters: map[string][]string{"ancestor": {data.ID}},
+		})
+		if err != nil {
+			return fmt.Errorf("removing image %s: %w", image, err)
+		}
+		if len(users) > 0 {
+			return fmt.Errorf("removing image %s: %w: container %s still uses it", image, ErrImageKept, users[0].ID)
+		}
+	}
 	opts := new(images.RemoveOptions).WithForce(force)
 	report, errs := images.Remove(p.operationContext(ctx), []string{image}, opts)
 	var failures []error
@@ -1090,6 +1116,15 @@ func (p *PodmanEngine) RemoveImage(ctx context.Context, image string, force bool
 			return nil
 		case report != nil && report.ExitCode == 2:
 			return fmt.Errorf("removing image %s: %w: %w", image, ErrImageKept, err)
+		}
+		// By ID, an image with more than one name is refused with a plain
+		// error that asks for force and carries no exit code of its own. The
+		// image is still there under its names, which is what keeping it is.
+		if !force {
+			if data, ierr := images.GetImage(p.operationContext(ctx), image, nil); ierr == nil && data != nil && data.ImageData != nil &&
+				strings.HasPrefix(data.ID, image) && len(data.RepoTags) > 1 {
+				return fmt.Errorf("removing image %s: %w: %w", image, ErrImageKept, err)
+			}
 		}
 		return fmt.Errorf("removing image %s: %w", image, err)
 	}

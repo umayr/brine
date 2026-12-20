@@ -217,8 +217,11 @@ type Engine interface {
 	// The engines resolve deletion targets by either name or ID, so deletion is unsafe.
 	RemoveNetwork(ctx context.Context, name string) error
 
-	// RemoveImage removes a local image by name or ID.
-	// If force is true the image is removed even if containers reference it.
+	// RemoveImage removes a local image by name or ID. Removed by name, only
+	// that name goes while other names keep the image; by ID, the image goes
+	// with every name it has. Force lets the call remove a name while others
+	// remain, and so is meant for a name. It never removes a container: one
+	// that uses the image keeps it, and the call returns ErrImageKept.
 	RemoveImage(ctx context.Context, image string, force bool) error
 
 	// EnsureVolume creates a stack-owned volume with dill labels if it does

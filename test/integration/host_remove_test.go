@@ -376,38 +376,87 @@ func TestHostApplyTeardownMovedTag(t *testing.T) {
 }
 
 // An image that another container uses is kept by the engine, and the request
-// says which and why without failing. Forcing it removes the image.
+// says which and why without failing. Forcing does not change that: a teardown
+// never removes a container it does not own, whether it is a stranger's or
+// another stack's, and the image stays for it.
 func TestHostApplyTeardownImageInUse(t *testing.T) {
 	f := newApplyFixture(t)
 	image := f.madeImage(t, "used")
 	f.recipeOf(image)
 	f.up(t)
-	holder := "dill-it-holder-" + f.stack[len(f.stack)-8:]
-	runEngine(t, f.env, "create", "--name", holder, image, "true")
-	t.Cleanup(func() { _ = exec.Command(engineBinaryName(f.env), "rm", "-f", holder).Run() })
+	suffix := f.stack[len(f.stack)-8:]
+	holders := map[string][]string{
+		"dill-it-holder-" + suffix: nil,
+		// A stopped container of another Dill stack, which is what a forced
+		// removal used to take along.
+		"dill-it-other-" + suffix: {"--label", "dill.managed=true", "--label", "dill.stack=dill-it-other-" + suffix},
+	}
+	for name, labels := range holders {
+		runEngine(t, f.env, append(append([]string{"create", "--name", name}, labels...), image, "true")...)
+		name := name
+		t.Cleanup(func() { _ = exec.Command(engineBinaryName(f.env), "rm", "-f", name).Run() })
+	}
+
+	for _, force := range []bool{false, true} {
+		tear := f.removal(host.Teardown, true)
+		tear.ForceImageRemoval = force
+		// Another container still uses the image, so the engine keeps it: the
+		// teardown has done all it can, and that is not a failure.
+		res, err := f.apply(tear, f.plan(tear))
+		if err != nil || res.Outcome != host.OutcomeSucceeded {
+			t.Fatal("force", force, err, failureDetail(err), res)
+		}
+		if got := resultOf(res, host.Image, image); got == nil || got.State != host.ResourceKept || got.Detail == "" {
+			t.Fatal("force", force, "image", got)
+		}
+		if exec.Command(engineBinaryName(f.env), "image", "inspect", image).Run() != nil {
+			t.Fatal("the image was removed, force", force)
+		}
+		for name := range holders {
+			if exec.Command(engineBinaryName(f.env), "container", "inspect", name).Run() != nil {
+				t.Fatal("a container that is not the stack's was removed:", name, "force", force)
+			}
+		}
+	}
+}
+
+// Another tag that names the image keeps it from a plain teardown. Forcing
+// removes the recipe's own tag and leaves the other: the image, and the name
+// someone else holds, stay.
+func TestHostApplyTeardownForceKeepsOtherTags(t *testing.T) {
+	f := newApplyFixture(t)
+	image := f.madeImage(t, "tagged")
+	alias := image + "-alias"
+	runEngine(t, f.env, "tag", image, alias)
+	t.Cleanup(func() { _ = exec.Command(engineBinaryName(f.env), "rmi", "-f", alias).Run() })
+	f.recipeOf(image)
+	f.up(t)
 
 	tear := f.removal(host.Teardown, true)
-	// Another container still uses the image, so the engine keeps it: the
-	// teardown has done all it can, and that is not a failure.
 	res, err := f.apply(tear, f.plan(tear))
 	if err != nil || res.Outcome != host.OutcomeSucceeded {
 		t.Fatal("without force:", err, failureDetail(err), res)
 	}
-	if got := resultOf(res, host.Image, image); got == nil || got.State != host.ResourceKept || got.Detail == "" {
-		t.Fatal("image", got)
+	if got := resultOf(res, host.Image, image); got == nil || got.State != host.ResourceKept {
+		t.Fatal("without force, image", got)
 	}
 	if exec.Command(engineBinaryName(f.env), "image", "inspect", image).Run() != nil {
 		t.Fatal("the image was removed without force")
 	}
 
-	// The containers of the stack are gone, so a second request has only the image.
 	tear.ForceImageRemoval = true
 	res, err = f.apply(tear, f.plan(tear))
 	if err != nil || res.Outcome != host.OutcomeSucceeded {
 		t.Fatal("with force:", err, failureDetail(err), res)
 	}
+	if got := resultOf(res, host.Image, image); got == nil || got.State != host.ResourceDone {
+		t.Fatal("with force, image", got)
+	}
 	if exec.Command(engineBinaryName(f.env), "image", "inspect", image).Run() == nil {
-		t.Fatal("the image is still there")
+		t.Fatal("the recipe's tag is still there")
+	}
+	if err := exec.Command(engineBinaryName(f.env), "image", "inspect", alias).Run(); err != nil {
+		t.Fatal("the other tag went with it:", err)
 	}
 }
 

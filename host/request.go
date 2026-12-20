@@ -106,7 +106,10 @@ type Request struct {
 	ForceRecreate   bool       // Up
 	Pull            PullPolicy // Up
 	AllowPrivileged bool       // Up
-	// ForceImageRemoval lets Teardown remove images other containers reference.
+	// ForceImageRemoval lets Teardown remove the recipe's own image tag when
+	// other tags name the same image, which would keep it. It never removes a
+	// container or another tag: an image that any container uses is kept, and
+	// the result says so.
 	ForceImageRemoval bool
 	// AllowBrokerRemoval lets Stop, Down and Teardown act on a stack whose
 	// containers are managed by a secret broker (they carry its labels), which

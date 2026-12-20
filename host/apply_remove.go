@@ -265,7 +265,7 @@ func (a *applyRun) dropImages(ctx context.Context) error {
 		// be known by a name nobody reviewed.
 		changed := err == nil && current != image.ID
 		if err == nil && !changed {
-			err = a.engine.RemoveImage(c, image.ID, a.req.Request.ForceImageRemoval)
+			err = a.removeImage(c, image)
 		}
 		cancel()
 		a.with(func() {
@@ -292,6 +292,17 @@ func (a *applyRun) dropImages(ctx context.Context) error {
 		}
 	}
 	return errors.Join(errs...)
+}
+
+// removeImage removes one reviewed image. A forced request removes the tag the
+// recipe names, so no other name of the image goes, and the engine refuses it
+// while any container uses the image; it never removes a container or a tag of
+// another stack.
+func (a *applyRun) removeImage(ctx context.Context, image imageRef) error {
+	if a.req.Request.ForceImageRemoval {
+		return a.engine.RemoveImage(ctx, image.Name, true)
+	}
+	return a.engine.RemoveImage(ctx, image.ID, false)
 }
 
 // dropNetwork removes the stack's network after its containers, as dill down

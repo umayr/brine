@@ -199,7 +199,8 @@
 // that are not running, for a whole stack. Teardown does what Down does and
 // also removes the images of the recipe's services, each only if its tag still
 // names the image that was reviewed, and [Request.ForceImageRemoval] lets it
-// remove one that other containers use. It keeps the network, as Down does, and
+// remove the recipe's tag of one that other tags name too. An image that a
+// container uses stays, forced or not. It keeps the network, as Down does, and
 // the stack's volumes, which are listed as kept. It takes the whole stack, and
 // runs no down hooks, as dill teardown does not.
 //
