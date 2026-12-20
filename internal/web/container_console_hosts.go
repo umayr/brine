@@ -64,6 +64,14 @@ func (h *Handler) hostConsoleAttach(w http.ResponseWriter, r *http.Request) {
 		if !ok {
 			return nil, errors.New("no console")
 		}
-		return opener.OpenContainerConsole(ctx, id)
+		stream, err := opener.OpenContainerConsole(ctx, id)
+		if err != nil || hasFeature(host.Description, agentapi.Feature_FEATURE_CONSOLE_RESIZE) {
+			return stream, err
+		}
+		// An older agent ends a console that is sent a size: keep its size fixed.
+		return fixedSizeConsole{stream}, nil
 	})
 }
+
+// fixedSizeConsole hides the stream's ResizeConsole.
+type fixedSizeConsole struct{ io.ReadWriteCloser }

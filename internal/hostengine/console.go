@@ -10,7 +10,10 @@ import (
 	"github.com/umayr/brine/internal/engine"
 )
 
-var _ engine.ContainerConsoleOpener = (*Engine)(nil)
+var (
+	_ engine.ContainerConsoleOpener = (*Engine)(nil)
+	_ engine.ConsoleResizer         = (*consoleStream)(nil)
+)
 
 var errConsole = errors.New("container console unavailable")
 
@@ -91,6 +94,20 @@ func (s *consoleStream) Write(p []byte) (int, error) {
 		written += len(chunk)
 	}
 	return written, nil
+}
+
+// ResizeConsole sends the terminal size to the agent. Only an agent that lists
+// FEATURE_CONSOLE_RESIZE accepts it; the caller checks before using it.
+func (s *consoleStream) ResizeConsole(_ context.Context, columns, rows uint) error {
+	if columns > agentapi.ConsoleMaxColumns || rows > agentapi.ConsoleMaxRows || !agentapi.ValidConsoleSize(uint32(columns), uint32(rows)) {
+		return errConsole
+	}
+	s.wmu.Lock()
+	defer s.wmu.Unlock()
+	if err := s.stream.Send(&agentapi.ConsoleRequest{Message: &agentapi.ConsoleRequest_Size{Size: &agentapi.ConsoleSize{Columns: uint32(columns), Rows: uint32(rows)}}}); err != nil {
+		return errConsole
+	}
+	return nil
 }
 
 func (s *consoleStream) Close() error {

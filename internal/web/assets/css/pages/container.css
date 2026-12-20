@@ -21,6 +21,8 @@
 /* xterm paints its black on a viewport only as wide as this box, so the box that
    scrolls sideways carries the terminal's background, in both themes. */
 .cd-console-term { overflow-x: auto; margin-top: var(--space-3); background: var(--surface-terminal); }
+/* A console that can be resized fills its box, which follows the browser's height. */
+.cd-console-term[data-resizable] { height: clamp(10rem, 60dvh, 40rem); overflow-y: hidden; }
 
 .cd-logs { overflow: hidden; }
 .cd-logs-head { gap: var(--space-3); }

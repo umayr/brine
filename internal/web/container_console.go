@@ -179,16 +179,43 @@ func (h *Handler) attachConsole(w http.ResponseWriter, r *http.Request, id, subj
 		return
 	}
 	defer log.Printf("%s attachment closed actor=%q container=%s", what, actor, id)
-	if err := ws.Write(ctx, websocket.MessageText, []byte("ready")); err != nil {
+	// "ready resizable" lets the browser fit the terminal to its box and send its
+	// size; after a plain "ready" (an agent older than resizing) the browser keeps
+	// the shell's fixed 80x24.
+	ready := "ready"
+	if _, ok := stream.(engine.ConsoleResizer); ok {
+		ready = "ready resizable"
+	}
+	if err := ws.Write(ctx, websocket.MessageText, []byte(ready)); err != nil {
 		_ = stream.Close()
 		return
 	}
 	bridgeConsole(ctx, cancel, ws, stream, release)
 }
 
+// consoleSize is the browser's text frame: the terminal's size in cells.
+type consoleSize struct {
+	Columns uint32 `json:"columns"`
+	Rows    uint32 `json:"rows"`
+}
+
+// resizeConsole applies a size frame. A stream that cannot be resized keeps its
+// size, and the browser's terminal scrolls sideways as before.
+func resizeConsole(ctx context.Context, stream io.ReadWriteCloser, frame []byte) bool {
+	var size consoleSize
+	if json.Unmarshal(frame, &size) != nil || !agentapi.ValidConsoleSize(size.Columns, size.Rows) {
+		return false
+	}
+	if resizer, ok := stream.(engine.ConsoleResizer); ok {
+		_ = resizer.ResizeConsole(ctx, uint(size.Columns), uint(size.Rows))
+	}
+	return true
+}
+
 // bridgeConsole copies both ways until either side ends. It frees the console
 // slot once the container's stream is closed and before the browser is told, so
-// a person who sees the console end can start the next at once.
+// a person who sees the console end can start the next at once. Binary frames
+// from the browser are input; a text frame is a consoleSize.
 func bridgeConsole(ctx context.Context, cancel context.CancelFunc, ws *websocket.Conn, stream io.ReadWriteCloser, release func()) {
 	done := make(chan struct{}, 2)
 	go func() {
@@ -196,7 +223,17 @@ func bridgeConsole(ctx context.Context, cancel context.CancelFunc, ws *websocket
 		remaining := consoleMaxInput
 		for {
 			kind, buf, err := ws.Read(ctx)
-			if err != nil || kind != websocket.MessageBinary || len(buf) > remaining {
+			if err != nil {
+				return
+			}
+			if kind == websocket.MessageText {
+				if remaining < agentapi.ConsoleSizeBytes || !resizeConsole(ctx, stream, buf) {
+					return
+				}
+				remaining -= agentapi.ConsoleSizeBytes
+				continue
+			}
+			if kind != websocket.MessageBinary || len(buf) > remaining {
 				return
 			}
 			remaining -= len(buf)
