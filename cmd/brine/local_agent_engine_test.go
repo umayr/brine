@@ -34,16 +34,6 @@ func (h ownHost) Client(id string) (agentapi.HostServiceClient, error) {
 	return h.agent.Client(), nil
 }
 
-// ownService is the deploy service of Brine's own host, with a process
-// quarantine that admits everything: the data directory of the test has no
-// record, and a service without the check refuses every local action.
-func ownService(t *testing.T, own *localAgent) *hostdeploy.Service {
-	t.Helper()
-	svc := hostdeploy.New(ownHost{own}, hostdeploy.NewStore(t.TempDir()), nil)
-	svc.Quarantine = func(string) error { return nil }
-	return svc
-}
-
 // ownAgentRig is Brine's own agent on a throwaway engine, started the way Brine
 // starts it.
 type ownAgentRig struct {
@@ -110,6 +100,15 @@ func startOwnAgent(t *testing.T) *ownAgentRig {
 		t.Fatalf("engine %v", d.GetEngine())
 	}
 	return &ownAgentRig{own: own, containers: containers, described: d, address: address, kind: kind, schema: string(schema), data: data}
+}
+
+// ownService deploys through Brine's own agent the way the server does. Its
+// data directory is new, so no process quarantine record names a stack: the
+// check admits all, where the server reads the real records.
+func ownService(t *testing.T, own *localAgent) *hostdeploy.Service {
+	svc := hostdeploy.New(ownHost{own}, hostdeploy.NewStore(t.TempDir()), nil)
+	svc.Quarantine = func(string) error { return nil }
+	return svc
 }
 
 // TestBrinesOwnAgentPlansOnARealEngine starts Brine's own agent the way Brine

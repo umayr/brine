@@ -320,3 +320,18 @@ func (w *lockedWriter) Write(p []byte) (int, error) {
 	defer w.mu.Unlock()
 	return w.w.Write(p)
 }
+
+// captureEnvironment drops Git variables that would point a command at
+// another repository, and turns off prompts and replace objects.
+func captureEnvironment(source []string) []string {
+	env := make([]string, 0, len(source)+1)
+	for _, pair := range source {
+		key, _, _ := strings.Cut(pair, "=")
+		switch key {
+		case "GIT_DIR", "GIT_COMMON_DIR", "GIT_WORK_TREE", "GIT_INDEX_FILE", "GIT_OBJECT_DIRECTORY", "GIT_ALTERNATE_OBJECT_DIRECTORIES", "GIT_NAMESPACE", "GIT_SHALLOW_FILE", "GIT_QUARANTINE_PATH", "GIT_REPLACE_REF_BASE", "GIT_TERMINAL_PROMPT", "GIT_GRAFT_FILE", "GIT_INTERNAL_SUPER_PREFIX", "GIT_PREFIX":
+			continue
+		}
+		env = append(env, pair)
+	}
+	return append(env, "GIT_TERMINAL_PROMPT=0", "GIT_NO_REPLACE_OBJECTS=1")
+}

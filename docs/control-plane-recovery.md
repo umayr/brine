@@ -32,17 +32,17 @@ Outcomes also go to the server log and to `history.json` in the backup directory
 | Directory in the snapshot | Source |
 |---|---|
 | `files/data` | The data directory: stacks (including Git clones), recipes, variables, credentials, members, scoped keys, protection, quarantine, deployment and broker state, host deploy records (`host-deploys`) and Brine's own agent (`local-agent`: Dill's journal, its identity key and uploaded projects) |
-| `files/registry` | Remote target registry, with its pairing credentials |
+| `files/registry` | The old HTTPS targets directory (`--remote-registry-dir`), kept as it was; it holds their pairing credentials |
 | `files/data/audit/audit.jsonl` (or `files/audit`) | The audit log, copied under its own append lock so a request in flight cannot tear it |
 | `files/webhooks` | Webhook database and lock |
 | `files/source-history` | Encrypted source revision archive |
-| `files/local-attempts`, `files/restart-metadata` | Those directories, when configured |
+| `files/local-attempts` | That directory, when configured |
 
 `manifest.json` lists every file, directory and link with its mode, size and SHA-256, plus the stacks, accounts, targets, webhooks and source history that Brine's loaders found.
 
 **A snapshot is secret material.** It contains the file-backed credentials, pairing tokens, stack source and Brine-generated keys inside the data directory (such as `secret-state`). Every directory is 0700 and every file 0600. Encrypt it before it leaves the host.
 
-**Externally provisioned keys are not copied.** The manifest records only the paths of the webhook key, source history key, restart metadata key and deployment credential index. Back those up separately (and the token files the index names); without the webhook or source history key the matching state cannot be opened. A key inside a captured directory makes the snapshot fail.
+**Externally provisioned keys are not copied.** The manifest records only the paths of the webhook key and the source history key. Back those up separately; without the webhook or source history key the matching state cannot be opened. A key inside a captured directory makes the snapshot fail.
 
 ### Consistency and refusals
 
@@ -97,22 +97,16 @@ Use this when built-in snapshots are not enabled, refuse, or you also need owner
 - [ ] With writers stopped, capture the complete private data directory and every configured external store and required key material as one coordinated recovery set. Include mount contents, not just mount-point directories. Inventory private configuration and credential files, workspaces (including Git metadata), operation evidence and webhook state, protection/broker state, the configured remote registry, and the source-history archive and key if enabled. Preserve ownership, modes, ACLs and required metadata; use storage tooling that can represent them. Keep credentials and keys encrypted and access-controlled, separate from ordinary inventories/logs, and limit access to authorized operators.
 - [ ] Record backup time, component versions, mount/source mapping, tool and method, and any exclusions. Verify all expected components are present and readable without exposing secrets. Resume service only after capture is complete.
 
-Brine private state can include source and operational metadata; do not assume the data directory alone recovers external dependencies. Optional encrypted source checkpoints are distinct from application data and require their archive and key; see [Stack source history](source-history.md). That archive retains eligible source bytes, not runtime state. Remote operation receipts/references are evidence about requests, not health checks or backups; see [remote deployment guidance](remote-agent-https.md).
+Brine private state can include source and operational metadata; do not assume the data directory alone recovers external dependencies. Optional encrypted source checkpoints are distinct from application data and require their archive and key; see [Stack source history](source-history.md). That archive retains eligible source bytes, not runtime state. Deploy records are evidence about requests, not health checks or backups; see [hosts](hosts.md).
 
 ## Recovery and synthetic restore drill
 
 1. Create the drill backup from an isolated, disposable installation with synthetic data, keys and target enrollment. Restore into a separate disposable installation; do not copy or substitute production credentials. Block production network access, production engine sockets and external-store endpoints on both installations.
 2. Restore the complete coordinated set, preserving recorded ownership, modes, ACLs, mount layout and key relationships. Do not initialize, regenerate, or replace missing/corrupt state to make startup succeed. Missing, unreadable, malformed, or inconsistent state is a stop condition: keep the instance offline, quarantine the recovery copy, investigate from a known-good backup, and do not retry destructive repair or infer success.
-3. Start the recorded Brine/Dill versions in isolation. Check startup and authenticated read-only access to expected synthetic stacks/settings and source history if configured. Do not deploy, teardown, restore source, or submit/replay pending remote operations. Treat an UNKNOWN or unavailable remote result as unresolved; inspect the original target and journal per [remote guidance](remote-agent-https.md), never resubmit to resolve uncertainty.
+3. Start the recorded Brine/Dill versions in isolation. Check startup and authenticated read-only access to expected synthetic stacks/settings and source history if configured. Do not deploy, teardown, restore source, or submit/replay pending remote operations. Treat an UNKNOWN or unavailable remote result as unresolved; inspect the original host and its record per [hosts](hosts.md), never resubmit to resolve uncertainty.
 4. Record observed versions, mounts, errors, and checks; destroy disposable resources and revoke synthetic credentials.
 
 **Drill acceptance:** all expected components and keys are present; ownership/mode/ACL and mount checks match the inventory; isolated startup and read-only checks succeed; production reachability and operation replay are demonstrably blocked; unresolved/missing state remains fail-closed; evidence and cleanup are recorded. Any unmet check fails the drill. Do not describe a procedure as tested until this drill has actually passed.
-
-### Remote enrollment during the drill
-
-Copy the entire configured registry directory offline, including its private files and initialization markers, not just the target list. Restore with the same service identity and mount layout, then sign in with the recovered Brine credentials and open the original synthetic target’s inventory. A successful read from that target should use the restored pairing without re-enrolling. Stop the synthetic agent and verify Brine reports unavailable inventory rather than an empty list. On a separate disposable copy with missing registry state, verify Brine refuses startup without creating a replacement.
-
-A restored enrollment does not roll back or recreate Dill’s target-side deployment journal or grant remote write authority. Never restore a stale target journal to clear an unknown request. The read-only drill does not qualify backup of separately provisioned deployment custody, provider stores, or application data.
 
 ## If Down or Teardown fails
 
@@ -121,8 +115,6 @@ Dill v0.23.0 reports failure when cleanup leaves an existing network in place, e
 1. Check the stack’s **Target** and retain the result output. If the response was lost, record when it happened and inspect the same engine rather than immediately retrying.
 2. Open the stack’s **Containers** tab and verify the remaining resources on that engine. Compare the network ID and attachments and check volume identity and ownership with the engine's native read-only inspection. Do not infer resource absence from an unavailable view or infer ownership from a name alone.
 3. If cleanup is still needed, prevent concurrent changes, verify ownership and any dependencies or backups before a separately reviewed operation. Do not prune or use stack **Restore** as a substitute for runtime or data recovery. See the pinned [Dill lifecycle failure guidance](https://github.com/umayr/dill/blob/v0.23.0/docs/lifecycle-failures.md).
-
-For registry-specific strict-open and uncertain initialization behavior, see [target registry recovery cautions](../internal/targetregistry/README.md).
 
 ## If an earlier Plan is still open after a restart
 

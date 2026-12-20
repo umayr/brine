@@ -110,13 +110,8 @@ BRINE_AUTH_PASSWORD='choose-something' ./bin/brine
 
 Tagged builds are published to `ghcr.io/umayr/brine` for Linux amd64 and
 arm64. Use the tag or digest from the [GitHub release](https://github.com/umayr/brine/releases)
-rather than a floating `latest` tag. A new Brine image updates its bundled
-Dill CLI, not the Dill agents installed on remote hosts. See the
-[remote compatibility note](docs/remote-agent-https.md) before upgrading an agent.
-
-Upgrading an agent from before Dill v0.23.0 makes remote reviews opened before it stale:
-finish or discard them first. Downgrading needs a step too; see
-[agent upgrade and downgrade](docs/remote-agent-https.md#agent-upgrade-and-downgrade-dill-v0230).
+rather than a floating `latest` tag. Paired hosts run the agent from the same
+image, so a new Brine image updates them too; see [hosts](docs/hosts.md).
 
 The image bundles Brine, Dill (v0.28.1), and Pkl (0.31.1). **Down** removes the stack's containers and keeps its network, which the record lists as kept, not as a failure. **Teardown** also attempts image removal and keeps existing networks and named volumes. Inspect the target before retrying; see the [cleanup recovery runbook](docs/control-plane-recovery.md#if-down-or-teardown-fails).
 
@@ -243,10 +238,7 @@ local processes and non-browser clients can still control it.
 | `--dill` | | unset | Ignored, and removed in a later release: stacks on this machine deploy through Brine's own agent |
 | `--staging-socket` | | unset | Opt-in absolute local dill-serve Unix socket; requires `--staging-identity` and authentication |
 | `--staging-identity` | | unset | Stable operator-asserted local staging target identifier; not receiver attestation |
-| `--remote-enabled` | | `false` | Opt in to authenticated remote UI; deployment requires explicit host opt-in |
-| `--remote-registry-dir` | | unset | Explicit initialized private remote registry directory |
-| `--remote-timeout` | | unset | Explicit positive remote connection timeout |
-| `--init-remote-registry` | | `false` | Initialize a new registry and exit; does not start or enable the server |
+| `--remote-registry-dir` | | unset | The HTTPS targets an earlier release paired: read only to list them for re-pairing; see [old HTTPS targets](docs/hosts.md#old-https-targets) |
 | `--auth-user` | `BRINE_AUTH_USER` | stored or `admin` | Admin username |
 | `--auth-password` | `BRINE_AUTH_PASSWORD` | generated | Admin password |
 | `--api-token` | `BRINE_API_TOKEN` | generated | Bearer token for API clients |
@@ -267,22 +259,13 @@ local processes and non-browser clients can still control it.
 
 ## Remote hosts
 
-Optional encrypted [archive metadata discovery](docs/restart-metadata.md) is disabled by default and remains under qualification. It is separate from configuration-read consent and deployment authority.
-
-Remote targets are read-only by default. On a paired HTTPS host, the agent operator can explicitly enable staging, preview, and checked creation, updates and removal of managed stacks. The same Brine server retains its local stack and container controls, but local Git auto-deploy is paused. This is not a whole-server read-only mode.
-
-Remote access is opt-in and requires an authenticated administrator and a private registry. Targets are paired over HTTPS:
-
-```sh
-brine --init-remote-registry --remote-registry-dir /private/brine-registry
-brine --remote-enabled --remote-registry-dir /private/brine-registry --remote-timeout 10s
-```
-
-Open **Remote hosts**, enter the agent's private IP and port, and paste the pairing bundle exported locally by Dill. Brine verifies the TLS pin and the signed engine binding before saving the target. The bundle is a reusable credential: protect the registry and its backups. **Forget** removes the target from Brine only; rotate the token on the agent to invalidate copies. See [direct HTTPS agent](docs/remote-agent-https.md). The SSH remote path and the audited environment reveal were removed; `--remote-forward-dir`, `--remote-reveal-enabled`, `--remote-reveal-seed-path` and `--remote-reveal-audit-dir` now fail at startup with a message saying so. An existing registry may still hold old SSH entries: Brine lists them as unsupported with no actions and leaves them untouched. Pair the host over HTTPS to replace one.
-
-Initialization is exclusive and does not repair existing or partial state. **On any initialization I/O, sync, rollback or final-lock-close error, stop and quarantine all consumers and reconcile out of band before access or retry.** Quarantine is not automatically enforced across processes after such an error; another opener may see apparently valid state. Never delete or recreate the root or lock during use. Missing, corrupt or insecure registry state fails closed rather than starting an empty registry. See [registry initialization and filesystem assumptions](internal/targetregistry/README.md). The operator must protect and verify ACLs, ancestors and backups; filesystem rollback, whole-root removal/replacement and noncooperating writers are outside the locking guarantee. Restart signs out sessions.
-
-For the manual agent installation procedure, see [Dill's pinned provisioning guide](https://github.com/umayr/dill/blob/5e493fdaf1b32363b4b3d620b1422be77725d280/docs/host-agent-install.md). Access to a container engine may grant host-level privileges. Inspection metadata, commands, paths, health tests and logs may contain secrets. Restrict Brine and any TLS reverse proxy to the administrator. This UI pairs targets and reads inventory; it does not reveal environment values. The direct HTTPS project deployment flow is documented in [direct HTTPS agent](docs/remote-agent-https.md), including Brine-triggered Git auto-deploy. Shutdown cancels active remote operations and streams, then allows ten seconds for all requests to drain; on timeout it force-closes connections and reports a shutdown error. Delivered or buffered bytes cannot be recalled, and failed cleanup requires operator investigation.
+Other hosts pair with Brine's agent from **Hosts**; see [hosts](docs/hosts.md).
+HTTPS targets were removed: Brine lists the ones an earlier release paired for
+re-pairing, and does not start while one of their requests has no verified
+outcome; see [old HTTPS targets](docs/hosts.md#old-https-targets). The SSH
+remote path and the audited environment reveal were removed earlier;
+`--remote-forward-dir`, `--remote-reveal-enabled`, `--remote-reveal-seed-path`
+and `--remote-reveal-audit-dir` fail at startup with a message saying so.
 
 ## Local snapshot staging
 

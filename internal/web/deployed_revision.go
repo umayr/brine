@@ -62,7 +62,7 @@ func (h *Handler) pendingAfter() time.Duration {
 }
 
 func (h *Handler) deployedRevision(ctx context.Context, st *store.Stack) deployedRevision {
-	if h.sourceHistory == nil || st == nil || st.Git != nil || h.remoteEnabled {
+	if h.sourceHistory == nil || st == nil || st.Git != nil {
 		return deployedRevision{}
 	}
 	// The deploy records of the host that deploys the stack now, Brine's own

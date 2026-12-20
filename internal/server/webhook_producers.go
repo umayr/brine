@@ -110,9 +110,6 @@ func (s *Server) newWebhookObservation(ctx context.Context, path, action string,
 			source = "git"
 		}
 		target := webhooks.Resource{ID: targetID, Name: "Local / " + s.agent.Dill().Engine, Kind: "local"}
-		if repo && st.RemoteGit != nil && (st.RemoteGit.Enabled || st.RemoteGit.Request != "") {
-			target = webhooks.Resource{ID: "remote_" + st.RemoteGit.Target, Name: st.RemoteGit.Host, Kind: "remote"}
-		}
 		op, e := s.webhooks.BeginOperation(ctx, webhooks.Event{ID: webhooks.NewOperationID(), Stack: webhooks.Resource{ID: sid, Name: st.Name, Kind: "stack"}, Source: webhooks.Resource{Kind: source}, Target: target, Action: action})
 		if e != nil {
 			return nil, e
@@ -125,9 +122,6 @@ func (s *Server) newWebhookObservation(ctx context.Context, path, action string,
 // Hooks journal existing execution paths; they never substitute an executor,
 // identity or authorization gate. Configure once before HTTP/background work.
 func (s *Server) configureWebhookProducers() {
-	if s.remoteDeploy != nil {
-		s.remoteDeploy.SetExecutionObserver(s.newRemoteExecutionObservation)
-	}
 	if s.git != nil {
 		s.git.ObservePull = func(ctx context.Context, repo string) (gitpkg.PullObserver, error) {
 			observer, e := s.newWebhookObservation(ctx, repo, "git-sync", true)

@@ -34,8 +34,7 @@ type Handler struct {
 	stagingStore      *projectreview.Store
 	stagingAdmission  chan struct{}
 	stagingLifecycle  *stagingLifecycle
-	remoteEnabled     bool
-	remoteTargets     RemoteTargetLister
+	retired           *RetiredTargets
 	hosts             *hostsAccess
 	localConsole      *localConsole
 	sourceHistory     *sourceHistoryAccess
@@ -91,9 +90,6 @@ func (h *Handler) EnableAudit(store *audit.Store) { h.audit = store }
 func (h *Handler) EnableLegacyBroker(state *legacybroker.State, records *legacybroker.Records) {
 	h.legacy, h.brokerMigrations = state, records
 }
-
-// EnableRemoteNavigation is called before serving after successful remote initialization.
-func (h *Handler) EnableRemoteNavigation() { h.remoteEnabled = true }
 
 // PrepareTemplates parses the page templates and caches them, so the first
 // request does not spend hundreds of milliseconds parsing them, which it would

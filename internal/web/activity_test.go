@@ -30,7 +30,7 @@ func TestActivityManualRecordsNeverInferResult(t *testing.T) {
 		{Host: "alpha", Stack: "s2", Mode: store.ManualPreparedUpdate, Request: hexOf("3", 16), Journal: hexOf("4", 16)},
 		{Host: "alpha", Stack: "s3", Mode: "stop", Request: hexOf("5", 16), Journal: hexOf("6", 16)},
 	}
-	got := manualRecords(rows, true)
+	got := manualRecords(rows)
 	if len(got) != 3 || got[0].Stack != "s3" || got[2].Stack != "s1" {
 		t.Fatalf("expected newest appended first, got %+v", got)
 	}
@@ -41,8 +41,10 @@ func TestActivityManualRecordsNeverInferResult(t *testing.T) {
 		if !r.When.IsZero() {
 			t.Errorf("%s was given a time the ledger does not store", r.Stack)
 		}
-		if len(r.Links) == 0 || !strings.HasPrefix(r.Links[0].Href, "/remote/deployment?") || !strings.Contains(r.Links[0].Href, "id="+r.Fields[0].Value) {
-			t.Errorf("%s links %+v", r.Stack, r.Links)
+		for _, l := range r.Links {
+			if strings.Contains(l.Href, "/remote/") {
+				t.Errorf("%s links to the removed HTTPS pages: %+v", r.Stack, r.Links)
+			}
 		}
 	}
 	if got[1].Action != "update (prepared)" || !strings.Contains(got[1].Note, "Unresolved") || !strings.Contains(got[0].Note, "Unresolved") {
@@ -50,9 +52,6 @@ func TestActivityManualRecordsNeverInferResult(t *testing.T) {
 	}
 	if !strings.Contains(got[2].Note, "did not store") {
 		t.Errorf("resolved note %q", got[2].Note)
-	}
-	if noRemote := manualRecords(rows, false); strings.Contains(noRemote[0].Links[0].Href, "/remote/") {
-		t.Error("remote link offered with remote targets off")
 	}
 }
 
@@ -67,7 +66,7 @@ func TestActivityGitRecordsPhases(t *testing.T) {
 		{Name: "plain"}, {Name: "nocommit", RemoteGit: &store.RemoteGitPolicy{Phase: "ready"}},
 	}
 	got := map[string]activityRecord{}
-	for _, r := range gitRecords(stacks, true) {
+	for _, r := range gitRecords(stacks) {
 		got[r.Stack] = r
 	}
 	want := map[string]string{"ok": outSucceeded, "run": outPending, "unk": outUnknown, "fail": outFailed, "ref": outRefused, "cap": outRefused}
@@ -82,11 +81,13 @@ func TestActivityGitRecordsPhases(t *testing.T) {
 			t.Errorf("%s record %+v", stack, got[stack])
 		}
 	}
-	if links := got["unk"].Links; len(links) == 0 || !strings.Contains(links[0].Href, "id="+hexOf("d", 16)) {
-		t.Errorf("pending request has no status link: %+v", links)
-	}
-	if links := got["ok"].Links; strings.Contains(links[0].Href, "/remote/") {
-		t.Errorf("a settled record has no request to look up: %+v", links)
+	// HTTPS targets were removed: no record links to their status pages.
+	for stack, r := range got {
+		for _, l := range r.Links {
+			if strings.Contains(l.Href, "/remote/") {
+				t.Errorf("%s links to a removed page: %+v", stack, r.Links)
+			}
+		}
 	}
 }
 
@@ -253,7 +254,7 @@ func newActivityHarness(t *testing.T, mutate func(*Handler, *activityTestStore))
 	st := &activityTestStore{StackStore: fs, intents: []store.ManualDeploymentIntent{
 		{Host: "alpha-box", Target: hexOf("a", 32), Stack: "beta", Mode: "update", Request: hexOf("1", 16), Journal: hexOf("2", 16)},
 	}}
-	h := &Handler{auth: authn, store: st, remoteEnabled: true}
+	h := &Handler{auth: authn, store: st}
 	if mutate != nil {
 		mutate(h, st)
 	}
@@ -314,12 +315,12 @@ func TestActivityPageMergesSourcesAndLinksRecovery(t *testing.T) {
 		t.Fatalf("detail status %d", d.Code)
 	}
 	db := d.Body.String()
-	for _, want := range []string{"/remote/deployment?host=alpha-box&amp;id=" + hexOf("1", 16), "Journal ID", hexOf("2", 16), "never authorizes a retry"} {
+	for _, want := range []string{"alpha-box", hexOf("1", 16), "Journal ID", hexOf("2", 16), "never authorizes a retry"} {
 		if !strings.Contains(db, want) {
 			t.Errorf("detail lacks %q", want)
 		}
 	}
-	if strings.Contains(db, `action="/remote`) || strings.Contains(db, "fence-unadmitted") || strings.Contains(db, "check-and-fence") {
+	if strings.Contains(db, `/remote/`) || strings.Contains(db, "fence-unadmitted") || strings.Contains(db, "check-and-fence") {
 		t.Error("detail page must not add a mutation")
 	}
 }
@@ -499,7 +500,7 @@ func TestActivityWordingDoesNotOverclaim(t *testing.T) {
 		t.Errorf("webhook %q target %q", w.Label, w.Target)
 	}
 	policy := func(phase, reason string) activityRecord {
-		return gitRecords([]*store.Stack{{Name: "g", RemoteGit: &store.RemoteGitPolicy{Host: "h", Commit: hexOf("c", 20), Phase: phase, Reason: reason}}}, false)[0]
+		return gitRecords([]*store.Stack{{Name: "g", RemoteGit: &store.RemoteGitPolicy{Host: "h", Commit: hexOf("c", 20), Phase: phase, Reason: reason}}})[0]
 	}
 	if g := policy("succeeded", ""); g.Label != "Succeeded" || g.RecordKind != "Git auto-deploy (latest attempt)" {
 		t.Errorf("git %+v", g)
@@ -583,7 +584,7 @@ func TestActivityHiddenWithoutSignIn(t *testing.T) {
 
 func TestActivityRefusedManualRequestIsNotUnknown(t *testing.T) {
 	rows := []store.ManualDeploymentIntent{{Host: "alpha", Stack: "s1", Mode: "stop", Request: hexOf("1", 16), Journal: hexOf("2", 16), Resolved: true, Refusal: "STALE_REVIEW"}}
-	got := manualRecords(rows, true)
+	got := manualRecords(rows)
 	if got[0].Outcome != outRefused || !strings.Contains(got[0].Note, "Refused, nothing started") {
 		t.Fatalf("refusal shown as %q: %q", got[0].Outcome, got[0].Note)
 	}

@@ -129,8 +129,8 @@ test('detail shows every recorded field and links existing recovery pages only',
   await expect(detail.locator('[data-activity-fields]')).toContainText('Request ID');
   await expect(detail.locator('[data-activity-fields]')).toContainText('Journal ID');
   await expect(detail.locator('[data-activity-fields]')).toContainText('not recorded');
-  const link = detail.getByRole('link', { name: 'Remote request status' });
-  await expect(link).toHaveAttribute('href', /^\/remote\/deployment\?host=alpha-box&id=[0-9a-f]{32}$/);
+  // HTTPS targets were removed: their status pages are gone.
+  await expect(detail.locator('a[href^="/remote/"]')).toHaveCount(0);
   await expect(detail).toContainText('never authorizes a retry');
   // No retry, replay or fence control is added here.
   await expect(detail.locator('button, form, input[type=submit]')).toHaveCount(0);
@@ -146,7 +146,7 @@ test('a Git auto-deploy record and a host deploy record show their raw values', 
   await expect(fields).toContainText('1a'.repeat(20));
   await expect(fields).toContainText('Reason code');
   await expect(fields).toContainText('unknown');
-  await expect(page.locator('[data-activity-links]').getByRole('link', { name: 'Remote request status' })).toHaveAttribute('href', /\/remote\/deployment\?host=alpha-box&id=a1a1/);
+  await expect(page.locator('[data-activity-links] a[href^="/remote/"]')).toHaveCount(0);
   await page.goto(new URL('/activity?stack=homepage&outcome=failed', page.url()).href);
   await rows(page).filter({ hasText: 'Host deploy' }).first().locator('a').first().click();
   await expect(page.locator('[data-activity-fields]')).toContainText('Source revision');

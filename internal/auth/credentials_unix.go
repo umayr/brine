@@ -8,6 +8,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"time"
 
 	"golang.org/x/sys/unix"
 )
@@ -15,6 +16,9 @@ import (
 const maxCredentialDocumentBytes = 64 * 1024
 
 var errCredentialState = errors.New("unsafe or unavailable credential state")
+
+// startupLockWait bounds how long startup waits for the data folder's lock.
+var startupLockWait = 5 * time.Second
 
 // Linux and macOS support these descriptor-relative primitives. Do not substitute
 // path-based chmod/read/write or EvalSymlinks: those reopen a link-following race.
@@ -76,12 +80,26 @@ func lockCredentialState(path string, startup bool) (*credentialState, error) {
 		}
 	}
 	// Lock the already validated descriptor, not a path or attacker-planted lock
-	// file. Closing it releases the lock, including all failure paths.
-	mode := unix.LOCK_EX
-	if !startup {
-		mode |= unix.LOCK_NB
+	// file. Closing it releases the lock, including all failure paths. Startup
+	// waits a few seconds for a brief holder, such as a password reset, and then
+	// says another process holds it rather than wait without a word.
+	deadline := time.Now().Add(startupLockWait)
+	for {
+		err := unix.Flock(fd, unix.LOCK_EX|unix.LOCK_NB)
+		if err == nil {
+			break
+		}
+		if !startup || err != unix.EWOULDBLOCK {
+			unix.Close(fd)
+			return nil, errCredentialState
+		}
+		if time.Now().After(deadline) {
+			unix.Close(fd)
+			return nil, ErrDataLocked
+		}
+		time.Sleep(100 * time.Millisecond)
 	}
-	if unix.Flock(fd, mode) != nil || !credentialDirSafe(fd, true) {
+	if !credentialDirSafe(fd, true) {
 		unix.Close(fd)
 		return nil, errCredentialState
 	}

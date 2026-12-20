@@ -68,16 +68,10 @@ func TestShellNavigation(t *testing.T) {
 }
 
 func TestShellTargetsIsAlwaysShown(t *testing.T) {
-	for _, remote := range []bool{false, true} {
-		h := &Handler{}
-		if remote {
-			h.EnableRemoteNavigation()
-		}
-		body := renderShellPage(t, h, "dashboard.html", &dashboardData{pageData: pageData{Page: "dashboard"}})
-		got := strings.Join(links(body, "Main navigation"), "|")
-		if !strings.Contains(got, "Targets /targets") || !strings.HasSuffix(got, "Settings /settings") {
-			t.Fatalf("remote %t: main nav %s", remote, got)
-		}
+	body := renderShellPage(t, &Handler{}, "dashboard.html", &dashboardData{pageData: pageData{Page: "dashboard"}})
+	got := strings.Join(links(body, "Main navigation"), "|")
+	if !strings.Contains(got, "Targets /targets") || !strings.HasSuffix(got, "Settings /settings") {
+		t.Fatalf("main nav %s", got)
 	}
 }
 

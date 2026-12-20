@@ -79,6 +79,11 @@ func (h *Handler) hostsReadAllowed(w http.ResponseWriter, r *http.Request) bool 
 		http.NotFound(w, r)
 		return false
 	}
+	return hostsOwner(w, r)
+}
+
+// hostsOwner lets only the owner in.
+func hostsOwner(w http.ResponseWriter, r *http.Request) bool {
 	if !auth.Authenticated(r) {
 		http.Error(w, "Authentication is required", http.StatusUnauthorized)
 		return false
@@ -315,19 +320,35 @@ func buildHostView(host hosts.Host) hostView {
 type hostsListData struct {
 	pageData
 	Hosts []hostView
+	// Retired are the HTTPS targets an earlier release paired, and what is
+	// still bound to them; RetiredUnreadable says their list could not be read.
+	// Pairing is off when Brine's agents are not enabled.
+	Retired           []retiredTargetView
+	RetiredUnreadable bool
+	PairingOff        bool
 	// Compact leaves out Access and Engine, for reuse on the dashboard.
 	Compact bool
 	Label   string
 }
 
 func (h *Handler) hostsList(w http.ResponseWriter, r *http.Request) {
-	if !h.hostsReadAllowed(w, r) {
+	w.Header().Set("Cache-Control", "no-store")
+	// With agents off the page still lists the old HTTPS targets, if any.
+	if h.hosts == nil && !h.retiredOn() {
+		http.NotFound(w, r)
 		return
 	}
-	data := &hostsListData{pageData: pageData{Page: "hosts"}}
-	for _, host := range h.hosts.dir.List() {
-		data.Hosts = append(data.Hosts, buildHostView(host))
+	if !hostsOwner(w, r) {
+		return
 	}
+	data := &hostsListData{pageData: pageData{Page: "hosts"}, PairingOff: h.hosts == nil}
+	if h.hosts != nil {
+		for _, host := range h.hosts.dir.List() {
+			data.Hosts = append(data.Hosts, buildHostView(host))
+		}
+	}
+	data.Retired = h.retiredViews(r.Context())
+	data.RetiredUnreadable = h.retired != nil && h.retired.Unreadable
 	h.render(w, r, "hosts/index.html", data)
 }
 

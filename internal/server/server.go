@@ -21,11 +21,9 @@ import (
 	"github.com/umayr/brine/internal/git"
 	"github.com/umayr/brine/internal/hostdeploy"
 	"github.com/umayr/brine/internal/httpx"
-	"github.com/umayr/brine/internal/remoteui"
 	"github.com/umayr/brine/internal/secretfiles"
 	"github.com/umayr/brine/internal/snapshothistory"
 	"github.com/umayr/brine/internal/store"
-	"github.com/umayr/brine/internal/targetregistry"
 	"github.com/umayr/brine/internal/web"
 	"github.com/umayr/brine/internal/webhooks"
 )
@@ -47,25 +45,18 @@ type Server struct {
 	web          *web.Handler
 	mount        *api.Startup
 	authn        *auth.Authenticator
-	remoteCancel context.CancelFunc
 	// drain, when set, runs first when Brine stops: running deploys finish
 	// while Brine still answers. See SetShutdownDrain.
 	drain func() time.Time
 	// stopping are the workers a stopping Brine waits for after the drain, so
 	// each records how what it started ended.
-	stopping           []stoppingWorker
-	remoteDeploy       *remoteui.Deployment
-	targetRegistry     *targetregistry.Registry
-	remoteReadLeases   remoteui.ReadLeaseProvider
-	remoteSampleOffset int
-	targetJournalScope string
-	webhooks           *webhooks.Service
-	webhookDispatcher  webhooks.TriggerDispatcher
-	metadata           *metadataWorker
-	backup             *backup.Runner
-	backupContext      context.Context
-	Version            string // recorded in backup manifests
-	secrets            *secretfiles.Manager
+	stopping          []stoppingWorker
+	webhooks          *webhooks.Service
+	webhookDispatcher webhooks.TriggerDispatcher
+	backup            *backup.Runner
+	backupContext     context.Context
+	Version           string // recorded in backup manifests
+	secrets           *secretfiles.Manager
 }
 
 // New wires up all dependencies and returns a ready-to-run server.
@@ -138,20 +129,20 @@ func (s *Server) installAudit() {
 	s.router = audit.Middleware(s.audit, s.mux)(s.base)
 }
 
-// Run starts HTTP and any configured remote Git worker until ctx is cancelled.
+// Run starts HTTP until ctx is cancelled.
 func (s *Server) Run(ctx context.Context) (runErr error) {
 	defer s.web.CloseStaging()
 	defer s.web.CloseLocalConsole()
-	defer func() {
-		if s.remoteDeploy != nil {
-			s.remoteDeploy.Close()
-		}
-	}()
 	if err := s.cfg.Validate(); err != nil {
 		return err
 	}
 	if s.templatesErr != nil {
 		return fmt.Errorf("parse page templates: %w", s.templatesErr)
+	}
+	// Before anything can change a stack.
+	requests, err := s.unresolvedHTTPS()
+	if err != nil {
+		return err
 	}
 	broker, records, err := s.openSecretSources()
 	if err != nil {
@@ -175,23 +166,6 @@ func (s *Server) Run(ctx context.Context) (runErr error) {
 			return err
 		}
 	}
-	if s.cfg.RemoteEnabled {
-		if err := s.prepareRemote(nil); err != nil {
-			return err
-		}
-	}
-	if s.remoteDeploy != nil && broker != nil {
-		s.remoteDeploy.SetLegacyGuard(broker.WithUnprotected)
-	}
-	if s.remoteCancel != nil {
-		defer s.remoteCancel()
-	}
-	s.metadata = s.beginRestartMetadata(ctx)
-	defer func() {
-		if err := s.metadata.stop(5 * time.Second); err != nil {
-			runErr = errors.Join(runErr, err)
-		}
-	}()
 	history := beginOptionalMetricsHistory(ctx, s.cfg)
 	defer func() {
 		if err := history.stop(5 * time.Second); err != nil {
@@ -204,6 +178,7 @@ func (s *Server) Run(ctx context.Context) (runErr error) {
 	if err := s.prepareWebhooks(workerCtx); err != nil {
 		return err
 	}
+	s.web.EnableRetiredTargets(s.retiredHTTPS(ctx, requests))
 	defer func() {
 		if s.webhooks != nil {
 			if err := s.webhooks.Close(); err != nil {
@@ -228,9 +203,6 @@ func (s *Server) Run(ctx context.Context) (runErr error) {
 		s.stopping = append(s.stopping, stoppingWorker{"Git auto-deploy", autoDeployed})
 		go func() { defer close(autoDeployed); deployer.run(workerCtx) }()
 		defer func() { stopWorkers(); <-autoDeployed }()
-	}
-	if s.remoteDeploy != nil {
-		go s.remoteDeploy.RunGit(workerCtx)
 	}
 	addr := net.JoinHostPort(s.cfg.Bind, s.cfg.Port)
 	srv := &http.Server{
@@ -263,13 +235,9 @@ func (s *Server) Run(ctx context.Context) (runErr error) {
 			awaitStopping(s.stopping, time.Until(deadline))
 		}
 		history.cutoff()
-		s.metadata.cutoff()
 		// Cancel snapshot transfers and hijacked sockets before HTTP shutdown.
 		s.web.CloseStaging()
 		s.web.CloseLocalConsole()
-		if s.remoteCancel != nil {
-			s.remoteCancel()
-		}
 		return shutdownHTTP(srv, 10*time.Second)
 	}
 }

@@ -93,14 +93,14 @@ func (h *Handler) readActivity(ctx context.Context, now time.Time) activitySnaps
 	case intentsErr != nil:
 		add(srcManual, "Remote requests", "unavailable", "The request ledger could not be read.", nil)
 	default:
-		add(srcManual, "Remote requests", "ok", "", manualRecords(intents, h.remoteEnabled))
+		add(srcManual, "Remote requests", "ok", "", manualRecords(intents))
 	}
 
 	// Git auto-deploy policy stored with each stack.
 	if stacksErr {
 		add(srcGit, "Git auto-deploy", "unavailable", stackReason, nil)
 	} else {
-		add(srcGit, "Git auto-deploy", "ok", "", gitRecords(stacks, h.remoteEnabled))
+		add(srcGit, "Git auto-deploy", "ok", "", gitRecords(stacks))
 	}
 
 	// Incoming webhook requests (newest 200 as kept by the webhook store).
@@ -114,8 +114,10 @@ func (h *Handler) readActivity(ctx context.Context, now time.Time) activitySnaps
 			names.RemoteHosts[in.Target] = in.Host
 		}
 		for _, st := range stacks {
-			if p := st.RemoteGit; p != nil && p.Target != "" && p.Host != "" {
-				names.RemoteHosts[p.Target] = p.Host
+			for _, p := range []*store.RemoteGitPolicy{st.RemoteGit, st.RetiredRemoteGit} {
+				if p != nil && p.Target != "" && p.Host != "" {
+					names.RemoteHosts[p.Target] = p.Host
+				}
 			}
 		}
 		resolved := false

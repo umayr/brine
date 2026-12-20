@@ -185,12 +185,9 @@ func resolve(routes chi.Routes, r *http.Request, cp string) resolved {
 	}
 	rctx := chi.NewRouteContext()
 	if routes == nil || !routes.Match(rctx, r.Method, cp) {
-		// Handled before routing (authentication, member and remote pages).
+		// Handled before routing (authentication and member pages).
 		if rule, ok := Routes[r.Method+" "+cp]; ok {
 			return resolved{rule: rule}
-		}
-		if cp == "/remote" || strings.HasPrefix(cp, "/remote/") {
-			return resolved{rule: Rule{Action: remoteFallback}}
 		}
 		return resolved{rule: Rule{Action: Unmatched}}
 	}

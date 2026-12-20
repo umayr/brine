@@ -2,11 +2,9 @@ package main
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
 	"flag"
 	"fmt"
-	"github.com/umayr/brine/internal/remoteui"
 	"log"
 	"os"
 	"os/signal"
@@ -30,7 +28,6 @@ import (
 	"github.com/umayr/brine/internal/server"
 	"github.com/umayr/brine/internal/snapshothistory"
 	"github.com/umayr/brine/internal/store"
-	"github.com/umayr/brine/internal/targetregistry"
 )
 
 var version = "dev"
@@ -93,19 +90,14 @@ func run() error {
 	flag.BoolVar(&cfg.Dev, "dev", false, "dev mode: serve templates and static files from the repository (run from repo root)")
 	flag.BoolVar(&cfg.AgentsEnabled, "agents-enabled", false, "let other hosts connect to this Brine with their own agent")
 	flag.StringVar(&cfg.AgentImage, "agent-image", "", "Brine image that other hosts run as their agent (default: this version's published image)")
-	flag.BoolVar(&cfg.RemoteEnabled, "remote-enabled", false, "enable authenticated remote read-only UI")
-	flag.StringVar(&cfg.RemoteRegistryDir, "remote-registry-dir", "", "absolute private remote registry directory")
-	flag.StringVar(&cfg.RemoteDeployCredentials, "remote-deploy-credentials", "", "absolute private external target-bound deployment credential index")
-	flag.DurationVar(&cfg.RemoteTimeout, "remote-timeout", 0, "explicit remote connection and transport timeout")
-	remoteDeployBinding := flag.String("remote-deploy-binding", "", "print non-secret deployment custody bindings for an existing HTTPS target and exit")
-	initRemoteRegistry := flag.Bool("init-remote-registry", false, "initialize a new remote registry in the existing private directory and exit")
+	flag.StringVar(&cfg.RemoteRegistryDir, "remote-registry-dir", "", "directory of the HTTPS targets an earlier release paired: read only to list them for re-pairing with Brine's agent")
+	retiredHTTPS := registerRetiredHTTPSFlags(flag.CommandLine)
 	flag.StringVar(&cfg.SourceHistoryDir, "source-history-dir", "", "pre-initialized private source-revision archive outside Brine data (opt-in)")
 	flag.StringVar(&cfg.SourceHistoryKey, "source-history-key", "", "separately provisioned private 32-byte source archive key file")
 	flag.IntVar(&cfg.SourceHistoryLimits.Objects, "source-history-max-objects", 0, fmt.Sprintf("maximum source archive objects across all stacks (0: %d, maximum %d)", snapshothistory.DefaultSourceArchiveObjects, snapshothistory.MaxSourceArchiveObjects))
 	flag.Int64Var(&cfg.SourceHistoryLimits.Bytes, "source-history-max-bytes", 0, fmt.Sprintf("maximum logical sealed source archive bytes (0: %d MiB, maximum %d MiB)", snapshothistory.DefaultSourceArchiveBytes>>20, snapshothistory.MaxSourceArchiveBytes>>20))
 	initSourceHistory := flag.Bool("init-source-history", false, "initialize an empty, externally provisioned source archive and exit; never generate keys")
 	registerMetricsHistoryFlags(flag.CommandLine, cfg)
-	registerRestartMetadataFlags(flag.CommandLine, cfg)
 	initWebhooks := flag.Bool("init-webhooks", false, "initialize new webhook state using a pre-provisioned external key, then exit; never repair missing state")
 	flag.BoolVar(&cfg.WebhooksEnabled, "webhooks-enabled", false, "enable authenticated webhook management and signed event delivery")
 	flag.StringVar(&cfg.ProcedureSocket, "procedure-socket", "", "private local socket for one scheduled Procedure grant")
@@ -142,6 +134,9 @@ func run() error {
 	resetPassword := flag.Bool("reset-owner-password", false, "offline: replace only the existing file-backed owner password from redirected stdin, then exit")
 	flag.Parse()
 
+	if err := retiredHTTPS.check(); err != nil {
+		return err
+	}
 	if *retiredDill != "" {
 		log.Printf("--dill is ignored and will be removed: stacks on this machine deploy through Brine's own agent, which uses the Dill library built into Brine")
 	}
@@ -201,27 +196,6 @@ func run() error {
 	}
 	if *localInventoryFlag {
 		return runLocalAgentInventory(cfg, os.Stdout)
-	}
-
-	if *remoteDeployBinding != "" {
-		registry, e := targetregistry.OpenExisting(cfg.RemoteRegistryDir)
-		if e != nil {
-			return fmt.Errorf("remote registry unavailable")
-		}
-		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
-		defer cancel()
-		binding, e := remoteui.DeploymentBindingMetadata(ctx, registry, *remoteDeployBinding)
-		if e != nil {
-			return fmt.Errorf("deployment custody binding unavailable")
-		}
-		return json.NewEncoder(os.Stdout).Encode(binding)
-	}
-	if *initRemoteRegistry {
-		// Initialization is an explicit local operation; it never starts the server.
-		if err := targetregistry.Init(cfg.RemoteRegistryDir); err != nil {
-			return fmt.Errorf("initialize remote registry: %w", err)
-		}
-		return nil
 	}
 
 	var emptyOption bool

@@ -23,7 +23,7 @@ func (c *Config) MetricsHistoryStartupDir() (string, error) {
 	isAbsolute := func(p string) bool {
 		return p != "/" && filepath.IsAbs(p) && filepath.Clean(p) == p && !strings.ContainsAny(p, "\x00\r\n")
 	}
-	if c.MetricsHistoryMaxPages < 2 || !c.RemoteEnabled || c.NoAuth || !isAbsolute(root) || !isAbsolute(c.DataDir) || !isAbsolute(c.RemoteRegistryDir) {
+	if c.MetricsHistoryMaxPages < 2 || c.NoAuth || !isAbsolute(root) || !isAbsolute(c.DataDir) {
 		return "", ErrMetricsHistorySettings
 	}
 	// Reject overlaps with all used app state paths, including aliases.

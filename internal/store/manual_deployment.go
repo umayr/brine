@@ -6,6 +6,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"os"
 	"strings"
@@ -83,8 +84,12 @@ func (s *FSStore) lockManualRoot() (int, error) {
 	if err != nil {
 		return -1, ErrManualIntent
 	}
-	if unix.Flock(dir, unix.LOCK_EX|unix.LOCK_NB) != nil {
+	if err := unix.Flock(dir, unix.LOCK_EX|unix.LOCK_NB); err != nil {
 		unix.Close(dir)
+		if errors.Is(err, unix.EWOULDBLOCK) {
+			// Another process holds it: still ErrManualIntent to every caller.
+			return -1, fmt.Errorf("%w: %w", ErrManualIntent, ErrManualBusy)
+		}
 		return -1, ErrManualIntent
 	}
 	return dir, nil

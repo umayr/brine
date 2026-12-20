@@ -111,10 +111,6 @@ func addField(fs *[]activityField, label, value string) {
 	}
 }
 
-func remoteStatusHref(host, request string) string {
-	return "/remote/deployment?" + url.Values{"host": {host}, "id": {request}}.Encode()
-}
-
 // deployRecords adapts deploy records kept for paired hosts and Brine's own
 // agent. A reviewed record was never sent, so it is not activity. Dill's outcome
 // and reason are shown as reported; a running or unanswered send older than
@@ -211,7 +207,7 @@ var manualActions = map[string]string{
 // The ledger stores no time and no result: an unresolved intent is unknown, and a
 // resolved one only says a verified terminal result was seen, not what it was.
 // rows are in append order; newer rows get a higher Order so ties sort newest first.
-func manualRecords(rows []store.ManualDeploymentIntent, remoteEnabled bool) []activityRecord {
+func manualRecords(rows []store.ManualDeploymentIntent) []activityRecord {
 	out := make([]activityRecord, 0, len(rows))
 	for _, row := range rows {
 		action := row.Mode
@@ -249,13 +245,6 @@ func manualRecords(rows []store.ManualDeploymentIntent, remoteEnabled bool) []ac
 		addField(&rec.Fields, "Resolved", resolved)
 		addField(&rec.Fields, "Refusal", row.Refusal)
 		addField(&rec.Fields, "Time", "not recorded")
-		if remoteEnabled && row.Refusal == "" { // Dill holds no record of a refused ID
-			note := "Looks up the original request without resubmitting it."
-			if !row.Resolved {
-				note = "Open the request page to look it up or check and fence it. Looking it up does not retry."
-			}
-			rec.Links = append(rec.Links, activityLink{"Remote request status", remoteStatusHref(row.Host, row.Request), note})
-		}
 		rec.Links = append(rec.Links, activityLink{"Open stack", stackHref(row.Stack), ""})
 		out = append(out, rec)
 	}
@@ -281,11 +270,15 @@ var gitReasons = map[string]string{
 
 // gitRecords adapts the Git auto-deploy policy that is stored with each stack. The
 // policy keeps only the latest attempted commit, its request and phase, so there is
-// at most one row per stack and it has no time.
-func gitRecords(stacks []*store.Stack, remoteEnabled bool) []activityRecord {
+// at most one row per stack and it has no time. A binding a person released
+// is still listed, and says so.
+func gitRecords(stacks []*store.Stack) []activityRecord {
 	var out []activityRecord
 	for _, st := range stacks {
-		p := st.RemoteGit
+		p, released := st.RemoteGit, false
+		if p == nil {
+			p, released = st.RetiredRemoteGit, true
+		}
 		if p == nil || p.Commit == "" {
 			continue
 		}
@@ -340,10 +333,10 @@ func gitRecords(stacks []*store.Stack, remoteEnabled bool) []activityRecord {
 		addField(&rec.Fields, "Target fingerprint", p.Target)
 		addField(&rec.Fields, "Source fingerprint", p.Source)
 		addField(&rec.Fields, "Automation enabled", enabled)
-		addField(&rec.Fields, "Time", "not recorded")
-		if remoteEnabled && p.Request != "" {
-			rec.Links = append(rec.Links, activityLink{"Remote request status", remoteStatusHref(p.Host, p.Request), "Looks up the pending request. Open it to check and fence the request if needed; this does not retry."})
+		if released {
+			addField(&rec.Fields, "Binding", "released; the stack no longer uses this target")
 		}
+		addField(&rec.Fields, "Time", "not recorded")
 		rec.Links = append(rec.Links, activityLink{"Open stack", stackHref(st.Name), ""})
 		out = append(out, rec)
 	}

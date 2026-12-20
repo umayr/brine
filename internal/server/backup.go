@@ -29,9 +29,8 @@ func (s *Server) backupSource(broker *legacybroker.State) backup.Source {
 		}
 	}
 	dir("data", cfg.DataDir)
-	if cfg.RemoteEnabled {
-		dir("registry", cfg.RemoteRegistryDir)
-	}
+	// The old HTTPS targets are kept as they are, in backups too.
+	dir("registry", cfg.RemoteRegistryDir)
 	// The append-only audit log is copied under its own lock, never by the
 	// directory walk, so a concurrent append cannot make the snapshot inconsistent.
 	if s.audit != nil {
@@ -42,12 +41,7 @@ func (s *Server) backupSource(broker *legacybroker.State) backup.Source {
 		source.Databases[s.audit.Path()] = s.audit.BackupTo
 	}
 	dir("source-history", cfg.SourceHistoryDir)
-	if cfg.RestartMetadata.Enabled {
-		dir("restart-metadata", cfg.RestartMetadata.ArchiveDir)
-		key("restart metadata key", cfg.RestartMetadata.KeyFile)
-	}
 	key("source history key", cfg.SourceHistoryKey)
-	key("deployment credential index", cfg.RemoteDeployCredentials)
 	if cfg.WebhooksEnabled {
 		dir("webhooks", cfg.WebhooksDir)
 		key("webhook encryption key", cfg.WebhooksKeyFile)

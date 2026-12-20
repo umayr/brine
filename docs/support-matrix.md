@@ -11,12 +11,12 @@ need verification. See [current state](CURRENT-STATE.md) for recorded evidence.
 |---|---|---|
 | Ordinary local Workspace | Brine's own agent: Dill's `host` package (v0.28.1) in Brine's process, on a local Unix Docker or Podman socket. If it does not start, or the engine address is not a Unix socket, local stacks cannot deploy and Brine says why; nothing falls back to the `dill` program | Every action is planned, reviewed and sent once, as for a paired host, with Dill's plan digest; refusals and unknown outcomes are shown as reported. At start, stacks the agent refuses or handles differently are listed with their fix (docs/hosts.md). |
 | Ordinary local Git | Same local execution; Git source does not imply a remote target | Same admission as Workspace. Pull/push are source operations. Local and host stacks auto-deploy through their agent (docs/hosts.md). |
-| Paired HTTPS target | Read-only by default; checked managed writes require explicit target-local opt-in and custody | Reviewed source, target capabilities/identity, ownership and request recovery. Inspect the original request after an unknown outcome; never automatically replay. Docker-scoped qualification, not remote Podman support. |
+| Old HTTPS targets | Not loaded or sent anything; listed on Hosts for re-pairing with the agent | Brine does not start while an HTTPS request has no verified outcome; resolve it with Brine v0.15.0. See [old HTTPS targets](hosts.md#old-https-targets). |
 | Managed secrets | Vault KV v2 and Infisical references written as Dill secret files | Rootful engines only. The secret broker was removed; see [migrating off the broker](broker-migration.md). |
 | Local snapshot staging | Explicit local Unix socket and immutable-file review | Transfers source only. Does not deploy, authorize later execution or sandbox project evaluation. Unknown transfer requires inspection before retry. |
 | Signed incoming automation | Only explicitly eligible sources/actions | Revalidates current source/target/grants at admission. A manual preview is not an unattended grant. See the webhook matrix. |
 
-- [HTTPS target and recovery](remote-agent-https.md)
+- [Old HTTPS targets](hosts.md#old-https-targets)
 - [Managed secrets](secrets.md) and [migrating off the broker](broker-migration.md)
 - [Incoming/outgoing webhook support and evidence](webhooks-support.md)
 

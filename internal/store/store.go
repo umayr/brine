@@ -26,16 +26,20 @@ type GitSource struct {
 
 // Stack represents a dill stack managed by brine.
 type Stack struct {
-	Name           string           `json:"name"`
-	EventHead      string           `json:"event_head,omitempty"` // opaque durable metadata-event commit marker; not source/authorization
-	CreatedAt      time.Time        `json:"created_at"`
-	UpdatedAt      time.Time        `json:"updated_at"`
-	PklPath        string           `json:"pkl_path"`      // absolute path to entrypoint file
-	Entrypoint     string           `json:"entrypoint"`    // filename within files dir, default "compose.pkl"
-	Git            *GitSource       `json:"git,omitempty"` // nil for locally-managed stacks
-	RemoteGit      *RemoteGitPolicy `json:"remote_git,omitempty"`
-	SourceHistory  *SourceLineage   `json:"source_history,omitempty"` // Non-secret pointers only; project bytes are never stored in metadata.
-	AutoCheckpoint *bool            `json:"auto_checkpoint,omitempty"`
+	Name       string           `json:"name"`
+	EventHead  string           `json:"event_head,omitempty"` // opaque durable metadata-event commit marker; not source/authorization
+	CreatedAt  time.Time        `json:"created_at"`
+	UpdatedAt  time.Time        `json:"updated_at"`
+	PklPath    string           `json:"pkl_path"`      // absolute path to entrypoint file
+	Entrypoint string           `json:"entrypoint"`    // filename within files dir, default "compose.pkl"
+	Git        *GitSource       `json:"git,omitempty"` // nil for locally-managed stacks
+	RemoteGit  *RemoteGitPolicy `json:"remote_git,omitempty"`
+	// RetiredRemoteGit is a binding to an old HTTPS target that a person
+	// released (ReleaseRemoteGit), kept as it was so its history stays
+	// readable. Nothing acts on it.
+	RetiredRemoteGit *RemoteGitPolicy `json:"retired_remote_git,omitempty"`
+	SourceHistory    *SourceLineage   `json:"source_history,omitempty"` // Non-secret pointers only; project bytes are never stored in metadata.
+	AutoCheckpoint   *bool            `json:"auto_checkpoint,omitempty"`
 	// SourceFiles names the plain files, other than Pkl, that are part of a
 	// workspace stack's source: the ones Brine's editor made. A file a container
 	// wrote into the stack's folder, such as ./acme.json from a relative bind, is

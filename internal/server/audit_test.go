@@ -6,7 +6,6 @@ import (
 	"os"
 	"strings"
 	"testing"
-	"time"
 
 	"github.com/go-chi/chi/v5"
 
@@ -15,9 +14,7 @@ import (
 	"github.com/umayr/brine/internal/auth"
 	"github.com/umayr/brine/internal/config"
 	"github.com/umayr/brine/internal/dill"
-	"github.com/umayr/brine/internal/remoteui"
 	"github.com/umayr/brine/internal/store"
-	"github.com/umayr/brine/internal/targetregistry"
 )
 
 const auditToken = "synthetic-audit-token"
@@ -40,7 +37,7 @@ func auditServer(t *testing.T) *Server {
 
 // literalRoutes are audited by literal path because they are served before chi routing.
 func literalRoute(key string) bool {
-	return strings.HasSuffix(key, " /member/recovery") || strings.HasPrefix(key, "POST /remote/")
+	return strings.HasSuffix(key, " /member/recovery")
 }
 
 // A new state-changing route that is not in the audit table must fail here, so
@@ -65,14 +62,6 @@ func TestEveryMutatingRouteIsAudited(t *testing.T) {
 	})
 	if err != nil {
 		t.Fatal(err)
-	}
-	// Every state-changing /remote path is mapped by its own literal entry, not by
-	// the generic fallback.
-	for _, path := range remoteui.MutatingPaths {
-		rule, ok := audit.Routes["POST "+path]
-		if !ok || rule.Action == "" {
-			t.Errorf("remote path %q has no entry in audit.Routes", path)
-		}
 	}
 	// Entries for routes that no longer exist are stale.
 	for key := range audit.Routes {
@@ -208,75 +197,6 @@ func TestAuditBackupCapturesTheLog(t *testing.T) {
 	}
 }
 
-func remoteAuditServer(t *testing.T) *Server {
-	t.Helper()
-	cfg := config.Default()
-	cfg.DataDir = t.TempDir()
-	cfg.RemoteEnabled = true
-	cfg.RemoteRegistryDir = privateTestDir(t)
-	cfg.RemoteTimeout = time.Second
-	if err := targetregistry.Init(cfg.RemoteRegistryDir); err != nil {
-		t.Fatal(err)
-	}
-	reg, err := targetregistry.OpenExisting(cfg.RemoteRegistryDir)
-	if err != nil {
-		t.Fatal(err)
-	}
-	authn, err := auth.New(auth.Config{User: "admin", Password: "synthetic-password", APIToken: auditToken, SessionTTL: time.Hour})
-	if err != nil {
-		t.Fatal(err)
-	}
-	s := New(cfg, agent.NewLocalAgent(nil, dill.New()), nil, nil, nil, authn)
-	if err := s.prepareRemote(testLease{reg}); err != nil {
-		t.Fatal(err)
-	}
-	return s
-}
-
-func TestAuditRecordsRemoteRequestsWithTheirOwnActions(t *testing.T) {
-	s := remoteAuditServer(t)
-	const secret = "synthetic-remote-secret-xyz"
-	form := "host=example&password=" + secret
-	ct := map[string]string{"Content-Type": "application/x-www-form-urlencoded"}
-	if w := request(s, http.MethodPost, "/remote/deployment/create", form, ct); w.Code == http.StatusOK {
-		t.Fatalf("unauthenticated remote write served: %d", w.Code)
-	}
-	login := request(s, http.MethodPost, "/login", "user=admin&password=synthetic-password", ct)
-	var cookie string
-	for _, c := range login.Result().Cookies() {
-		cookie = c.Name + "=" + c.Value
-	}
-	request(s, http.MethodPost, "/remote/forget", form, map[string]string{"Content-Type": ct["Content-Type"], "Cookie": cookie})
-	page, err := s.audit.Read("", 0, 10)
-	if err != nil {
-		t.Fatal(err)
-	}
-	byAction := map[string]audit.Entry{}
-	for _, e := range page.Entries {
-		byAction[e.Action] = e
-	}
-	if e := byAction["target.deploy.create"]; e.Actor != audit.Anonymous || e.Result != audit.ResultRefused {
-		t.Fatalf("unauthenticated remote write: %+v (all: %+v)", e, page.Entries)
-	}
-	if e := byAction["target.forget"]; e.Actor != "admin" || e.Via != "cookie" || e.Result == "" {
-		t.Fatalf("authenticated remote write: %+v (all: %+v)", e, page.Entries)
-	}
-	if b := auditFile(t, s); strings.Contains(b, secret) || strings.Contains(b, "password") {
-		t.Fatalf("remote form values recorded: %s", b)
-	}
-	// Ordinary routes are still recorded exactly once.
-	request(s, http.MethodPost, "/api/stacks/web/stop", "", map[string]string{"Authorization": "Bearer " + auditToken})
-	n := 0
-	for _, e := range func() []audit.Entry { p, _ := s.audit.Read("stack.stop", 0, 10); return p.Entries }() {
-		if e.Result != audit.ResultStarted {
-			n++
-		}
-	}
-	if n != 1 {
-		t.Fatalf("stack.stop result entries: %d", n)
-	}
-}
-
 func TestAuditWritesStartedBeforeOperationsAndResultAfter(t *testing.T) {
 	s := auditServer(t)
 	request(s, http.MethodPost, "/api/stacks/web/up", "", map[string]string{"Authorization": "Bearer " + auditToken})
@@ -360,21 +280,21 @@ func TestNonCanonicalSpellingsAreAuditedLikeTheCanonicalRoute(t *testing.T) {
 }
 
 // Probe: the raw path differs from the one chi routes. None of these spellings
-// may skip authentication, CSRF or the remote wrapper's checks.
+// may skip authentication or CSRF.
 func TestNonCanonicalSpellingsNeverBypassAuthentication(t *testing.T) {
-	s := remoteAuditServer(t)
+	s := auditServer(t)
 	ct := map[string]string{"Content-Type": "application/x-www-form-urlencoded"}
 	login := request(s, http.MethodPost, "/login", "user=admin&password=synthetic-password", ct)
 	var cookie string
 	for _, c := range login.Result().Cookies() {
 		cookie = c.Name + "=" + c.Value
 	}
-	paths := []string{"/api/stacks/web/up", "/api/backup", "/web/stacks", "/settings/general", "/variables", "/remote/forget", "/remote/deployment/create", "/remote/pair", "/remote/session"}
+	paths := []string{"/api/stacks/web/up", "/api/backup", "/web/stacks", "/settings/general", "/variables", "/hosts/join"}
 	for _, base := range paths {
 		for _, p := range variants(base) {
 			for name, headers := range map[string]map[string]string{
 				"anonymous":           nil,
-				"bearer on remote":    {"Authorization": "Bearer " + auditToken},
+				"bearer on a page":    {"Authorization": "Bearer " + auditToken},
 				"cookie, no CSRF":     {"Cookie": cookie},
 				"forged login prefix": nil,
 			} {

@@ -9,9 +9,10 @@ import (
 )
 
 // A new set in Dill's manifest needs a decoder test, or a reason not to have
-// one. The sets still read here or by the agent client, the broker and the
-// served-project tests are kept vendored; cli has no decoder since the runner
-// was removed, and stays only because the manifest lists it.
+// one. Every set is vendored as Dill publishes it. The served-project tests
+// read serve and operation; cli, the agent sets, prepared-update and preflight
+// lost their decoders with the runner and HTTPS targets, and stay only because
+// the manifest lists them.
 func TestGoldenManifestSets(t *testing.T) {
 	raw, err := os.ReadFile(filepath.Join(goldens, "manifest.json"))
 	if err != nil {

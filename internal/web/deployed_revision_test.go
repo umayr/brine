@@ -151,11 +151,8 @@ func TestDeployedRevisionHiddenWhenNothingCanBeSaid(t *testing.T) {
 	noHistory.EnableHostDeploys(hostdeploy.New(nil, hostdeploy.NewStore(t.TempDir()), nil))
 	noHistory.EnableLocalDeploys()
 	noDeploys := deployedHandler(src)
-	remote, _ := hostDeployedHandler(t, src, rec)
-	remote.EnableLocalDeploys()
-	remote.remoteEnabled = true
 	localOff, _ := hostDeployedHandler(t, src, rec)
-	for name, h := range map[string]*Handler{"no source history": noHistory, "no deploy records": noDeploys, "remote": remote, "local deploys off": localOff} {
+	for name, h := range map[string]*Handler{"no source history": noHistory, "no deploy records": noDeploys, "local deploys off": localOff} {
 		if got := h.deployedRevision(context.Background(), stack); got.Show {
 			t.Errorf("%s: %+v", name, got)
 		}
