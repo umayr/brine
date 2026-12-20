@@ -207,11 +207,16 @@ func (h *Handler) brokerRemovalPlan(ctx context.Context, name string) (string, e
 }
 
 // brokerDown takes the stack down through Brine's own agent for the broker's
-// migration or removal: planned and applied once, recorded in its History, and
-// by its labels when its project cannot be used, since the person typed the
-// stack's name. It reports whether the down succeeded.
+// migration or removal: planned and applied once, recorded in its History,
+// with the broker's labels acknowledged, and by its labels when its project
+// cannot be used, since the person typed the stack's name in the broker's
+// review. It reports whether the down succeeded.
 func (h *Handler) brokerDown(ctx context.Context, name, actor string) bool {
-	out, err := h.automate(ctx, name, "broker: "+actor, hostdeploy.ActionDown, name, nil, true, nil)
+	in, err := h.automateInput(ctx, name, "broker: "+actor, hostdeploy.ActionDown, name, nil)
+	var out hostdeploy.AutomateResult
+	if err == nil {
+		out, err = h.hostDeploy.RemoveForBroker(ctx, in)
+	}
 	rec := out.Record
 	ok := err == nil && out.Sent && rec != nil && rec.Final() && rec.Outcome == hostdeploy.OutcomeSucceeded
 	if !ok {

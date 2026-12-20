@@ -233,6 +233,9 @@ type PlanInput struct {
 	// digest binds it. Brine does not clean up the broker's registrations or any
 	// secret store.
 	AllowBrokerRemoval bool
+	// brokerMigration lets AllowBrokerRemoval through on a stack the retired
+	// secret broker protects. Only RemoveForBroker sets it.
+	brokerMigration bool
 }
 
 // removes reports whether the action takes containers away or stops them: the
@@ -350,11 +353,13 @@ func (s *Service) Plan(ctx context.Context, in PlanInput) (*Record, error) {
 	// changes no local state, no secret file is written and nothing is settled,
 	// so there is nothing for it to protect there.
 	// The acknowledgement is one more way to take containers away, so the
-	// classification applies to it on every action.
+	// classification applies to it on every action. The down that migrating or
+	// removing a protected stack makes (RemoveForBroker) is let past a stack
+	// that is protected, never past state that cannot be read.
 	if s.Secrets != nil && (NeedsProject(action) || in.AllowBrokerRemoval) {
 		if protected, err := s.Secrets.IsProtected(in.Stack); err != nil {
 			return nil, err
-		} else if protected {
+		} else if protected && !in.brokerMigration {
 			return nil, ErrBroker
 		}
 	}

@@ -258,3 +258,84 @@ func TestBrokerRemovalSaysWhenTheHostCannotListContainers(t *testing.T) {
 		t.Fatalf("err = %v", err)
 	}
 }
+
+// protectedLocal is a local stack the retired broker protects, with a labelled
+// container and a gate that marks the label as one a removal may override.
+func protectedLocal(t *testing.T, f *fakeHost) (*Service, PlanInput) {
+	s, in := gatedLocal(t, f)
+	stacks, err := store.NewFSStore(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	s.Secrets = secretfiles.NewManager(secretfiles.NewStore(t.TempDir(), stacks))
+	s.Secrets.Protected = func(string) (bool, error) { return true, nil }
+	f.apply = &applyStream{msgs: []*agentapi.ApplyResponse{{Part: &agentapi.ApplyResponse_Result{Result: &agentapi.DeployResult{Outcome: OutcomeSucceeded}}}}}
+	in.Action, in.Confirm = ActionDown, "web"
+	return s, in
+}
+
+// The broker page's down, confirmed with the stack's name, goes to the agent
+// with the labels acknowledged, on the protected stack that refuses the
+// acknowledgement everywhere else.
+func TestRemoveForBrokerTakesDownAProtectedStack(t *testing.T) {
+	f := labelledHost()
+	s, in := protectedLocal(t, f)
+	out, err := s.RemoveForBroker(context.Background(), in)
+	if err != nil || !out.Sent || f.applies != 1 {
+		t.Fatalf("remove: %v sent=%v applies=%d", err, out.Sent, f.applies)
+	}
+	if !f.lastReq.GetRequest().GetAllowBrokerRemoval() || out.Record.ActionName() != ActionDown {
+		t.Fatalf("sent %v", f.lastReq.GetRequest())
+	}
+	// The same acknowledgement from the page or a trigger is still refused.
+	page := in
+	page.AllowBrokerRemoval = true
+	if _, err := s.Plan(context.Background(), page); !errors.Is(err, ErrBroker) {
+		t.Fatalf("page: %v", err)
+	}
+	if _, err := s.Automate(context.Background(), page, nil); !errors.Is(err, ErrBrokerRemoval) {
+		t.Fatalf("automate: %v", err)
+	}
+}
+
+// A stack with no labelled container left is taken down without the
+// acknowledgement, which Dill does not need for it.
+func TestRemoveForBrokerWithoutLabelsSendsAPlainDown(t *testing.T) {
+	f := labelledHost()
+	f.containers = []*agentapi.Container{{Name: "/web-app", Stack: "web", Labels: map[string]string{"dill.stack": "web"}}}
+	s, in := protectedLocal(t, f)
+	if out, err := s.RemoveForBroker(context.Background(), in); err != nil || !out.Sent || f.lastReq.GetRequest().GetAllowBrokerRemoval() {
+		t.Fatalf("remove: %v sent=%v req=%v", err, out.Sent, f.lastReq.GetRequest())
+	}
+}
+
+func TestRemoveForBrokerRefusesAnythingElse(t *testing.T) {
+	cases := map[string]struct {
+		change func(*Service, *PlanInput)
+		want   error
+	}{
+		"no typed name":    {func(_ *Service, in *PlanInput) { in.Confirm = "" }, ErrConfirmStack},
+		"another name":     {func(_ *Service, in *PlanInput) { in.Confirm = "other" }, ErrConfirmStack},
+		"a stop":           {func(_ *Service, in *PlanInput) { in.Action = ActionStop }, ErrBrokerRemoval},
+		"a teardown":       {func(_ *Service, in *PlanInput) { in.Action = ActionTeardown }, ErrBrokerRemoval},
+		"some services":    {func(_ *Service, in *PlanInput) { in.Services = []string{"app"} }, ErrBrokerRemoval},
+		"a transient plan": {func(_ *Service, in *PlanInput) { in.Transient = true }, ErrBrokerRemoval},
+		"a quarantine": {func(s *Service, _ *PlanInput) {
+			s.Quarantine = func(string) error { return errors.New("an intent names it") }
+		}, ErrQuarantined},
+		"unreadable protected state": {func(s *Service, _ *PlanInput) {
+			s.Secrets.Protected = func(string) (bool, error) { return false, errors.New("unreadable") }
+		}, nil},
+	}
+	for name, c := range cases {
+		t.Run(name, func(t *testing.T) {
+			f := labelledHost()
+			s, in := protectedLocal(t, f)
+			c.change(s, &in)
+			_, err := s.RemoveForBroker(context.Background(), in)
+			if err == nil || (c.want != nil && !errors.Is(err, c.want)) || f.applies != 0 {
+				t.Fatalf("%v, applies %d", err, f.applies)
+			}
+		})
+	}
+}

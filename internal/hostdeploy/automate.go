@@ -85,6 +85,13 @@ func (s *Service) Automate(ctx context.Context, in PlanInput, before func() erro
 			return out, err
 		}
 	}
+	return s.send(ctx, in, out)
+}
+
+// send applies out.Record, the plan just made from in, and waits for the
+// answer. A plan it could not send is discarded.
+func (s *Service) send(ctx context.Context, in PlanInput, out AutomateResult) (AutomateResult, error) {
+	rec := out.Record
 	run, err := s.Apply(ctx, ApplyInput{Stack: in.Stack, RequestID: rec.RequestID, Host: in.Host, Actor: in.Actor, Variables: in.Variables, Confirm: in.Confirm})
 	if err != nil {
 		// Apply saves the record as sending only after every check passed, so an
@@ -119,4 +126,39 @@ func (s *Service) Automate(ctx context.Context, in PlanInput, before func() erro
 		return out, lerr
 	}
 	return out, nil
+}
+
+// RemoveForBroker takes down a local stack that uses the retired secret broker,
+// for the migration or removal a person reviewed on the broker page and
+// confirmed with the stack's exact name, which in.Confirm carries. Its
+// containers carry the broker's labels, which Dill refuses to take down
+// without the acknowledgement, and the stack is protected, which refuses the
+// acknowledgement everywhere else; only this path lets both through, and only
+// for a down of the whole stack. The process quarantine and every other check
+// of Plan and Apply still apply. A stack with no labelled container left is
+// taken down without the acknowledgement. Brine does not clean up the broker's
+// registrations here; the caller does that after the down.
+func (s *Service) RemoveForBroker(ctx context.Context, in PlanInput) (AutomateResult, error) {
+	var out AutomateResult
+	if in.Stack == "" || in.Confirm != in.Stack {
+		return out, ErrConfirmStack
+	}
+	if in.scoped() || in.Transient || (in.Action != "" && in.Action != ActionDown) {
+		return out, ErrBrokerRemoval
+	}
+	in.Action, in.AllowBrokerRemoval, in.brokerMigration = ActionDown, true, true
+	rec, err := s.Plan(ctx, in)
+	if errors.Is(err, ErrNotLabelled) {
+		in.AllowBrokerRemoval, in.brokerMigration = false, false
+		rec, err = s.Plan(ctx, in)
+	}
+	if err != nil {
+		return out, err
+	}
+	out.Record = rec
+	if rec.TakeOver || rec.NotDeployedByBrine {
+		_ = s.Discard(in.Stack, rec.RequestID)
+		return out, ErrNotDeployedByBrine
+	}
+	return s.send(ctx, in, out)
 }

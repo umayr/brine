@@ -457,8 +457,11 @@ addition: it asks Dill to go ahead despite the labels, and the review says so.
 - Brine does not clean up the broker's registrations or any secret store. They
   stay as they are. Dill also refuses a down whose project has down hooks.
 - A stack that Brine still records as registered with the retired broker is not
-  offered it: migrate or remove it from its Variables tab. The retired
-  strict-secret record is not cleared either.
+  offered it: migrate or remove it from its Variables tab. That review's down
+  carries the same acknowledgement, confirmed by the stack's exact name typed in
+  it, and is the only request that may carry it for such a stack (see
+  [broker-migration.md](broker-migration.md)). The retired strict-secret record
+  is not cleared either.
 
 ## Git auto-deploy
 

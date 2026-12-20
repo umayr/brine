@@ -55,6 +55,7 @@ type deployHost struct {
 	status   *agentapi.RecordAnswer
 	uploads  int
 	applies  int
+	applied  *agentapi.ApplyRequest // the last request Apply was sent
 	verb     string
 	// refusal, when set, is the host's answer to Plan.
 	refusal *agentapi.Refusal
@@ -108,8 +109,9 @@ func (d *deployHost) Plan(_ context.Context, in *agentapi.PlanRequest, _ ...grpc
 		{Verb: verb, Resource: &agentapi.DeployResource{Kind: "container", Name: "web-app"}},
 	}}}}, nil
 }
-func (d *deployHost) Apply(context.Context, *agentapi.ApplyRequest, ...grpc.CallOption) (grpc.ServerStreamingClient[agentapi.ApplyResponse], error) {
+func (d *deployHost) Apply(_ context.Context, in *agentapi.ApplyRequest, _ ...grpc.CallOption) (grpc.ServerStreamingClient[agentapi.ApplyResponse], error) {
 	d.applies++
+	d.applied = in
 	if d.onApply != nil {
 		d.onApply()
 	}

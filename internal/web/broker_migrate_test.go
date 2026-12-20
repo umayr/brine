@@ -15,6 +15,7 @@ import (
 
 	"github.com/go-chi/chi/v5"
 	"github.com/umayr/brine/internal/agent"
+	"github.com/umayr/brine/internal/agentapi"
 	"github.com/umayr/brine/internal/auth"
 	"github.com/umayr/brine/internal/engine"
 	"github.com/umayr/brine/internal/git"
@@ -105,6 +106,9 @@ func newMigrationRigWith(t *testing.T, o migrationOptions) *migrationRig {
 	// Brine's own agent, synthetic: its plan of a down lists one removal, and
 	// applying it marks the containers as removed for the engine below.
 	rig.host = &deployHost{verb: "remove", actions: []string{"up", "stop", "down"}}
+	// Its container carries the broker's labels, which Dill takes down only when
+	// the request acknowledges them.
+	rig.host.existing = []*agentapi.Container{{Name: "/" + stackName + "_web", Stack: stackName, Labels: map[string]string{"dill.stack": stackName, "dill.secret-enabled": "1"}}}
 	rig.host.onApply = func() {
 		if err := os.WriteFile(rig.removed, []byte("down\n"), 0600); err != nil {
 			t.Error(err)
@@ -241,6 +245,9 @@ func TestBrokerMigrationReviewsThenRemovesAndMigrates(t *testing.T) {
 	done := rig.do("POST", "/web/stacks/demo/broker/migrate", url.Values{"_csrf": {csrf}, "review": {rig.digest()}, "confirm": {"demo"}}, true)
 	if done.Code != 200 || !strings.Contains(done.Body.String(), "Migrated.") || !rig.wasRemoved() {
 		t.Fatalf("migration did not finish: %d %s", done.Code, done.Body.String())
+	}
+	if !rig.host.applied.GetRequest().GetAllowBrokerRemoval() || rig.host.applied.GetRequest().GetAction() != agentapi.DeployAction_DEPLOY_ACTION_DOWN {
+		t.Fatalf("the down did not acknowledge the broker's labels: %v", rig.host.applied.GetRequest())
 	}
 	snapshot, err := rig.secrets.Store.Load("demo")
 	b := snapshot.Bindings["db-password"]

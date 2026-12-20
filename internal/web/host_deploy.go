@@ -890,7 +890,22 @@ func (h *Handler) RemoveForDelete(ctx context.Context, name, actor, confirm stri
 
 // automate is AutomateHostDeploy, limited to services when it names some.
 func (h *Handler) automate(ctx context.Context, name, actor, action, confirm string, services []string, apply bool, before func() error) (hostdeploy.AutomateResult, error) {
-	var none hostdeploy.AutomateResult
+	in, err := h.automateInput(ctx, name, actor, action, confirm, services)
+	if err != nil {
+		return hostdeploy.AutomateResult{}, err
+	}
+	if !apply {
+		in.Transient = true
+		rec, err := h.hostDeploy.Plan(ctx, in)
+		return hostdeploy.AutomateResult{Record: rec}, err
+	}
+	return h.hostDeploy.Automate(ctx, in, before)
+}
+
+// automateInput is what a request made without the review page plans: the
+// stack's host, variables and project, as the page would send them.
+func (h *Handler) automateInput(ctx context.Context, name, actor, action, confirm string, services []string) (hostdeploy.PlanInput, error) {
+	var none hostdeploy.PlanInput
 	stack, err := h.store.Get(name)
 	if err != nil {
 		return none, err
@@ -915,16 +930,10 @@ func (h *Handler) automate(ctx context.Context, name, actor, action, confirm str
 		// then refuses to run it by labels unless a person typed the name.
 		src = hostdeploy.Source{}
 	}
-	in := hostdeploy.PlanInput{
+	return hostdeploy.PlanInput{
 		Stack: name, Host: host, Actor: actor, Entrypoint: stack.EffectiveEntrypoint(),
 		Variables: vars, Source: src, Action: action, Confirm: confirm, Services: services,
-	}
-	if !apply {
-		in.Transient = true
-		rec, err := h.hostDeploy.Plan(ctx, in)
-		return hostdeploy.AutomateResult{Record: rec}, err
-	}
-	return h.hostDeploy.Automate(ctx, in, before)
+	}, nil
 }
 
 // ErrHostEngine means the stack's config.engine names another engine than the
