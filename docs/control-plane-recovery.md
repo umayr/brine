@@ -42,7 +42,7 @@ Outcomes also go to the server log and to `history.json` in the backup directory
 
 **A snapshot is secret material.** It contains the file-backed credentials, pairing tokens, stack source and Brine-generated keys inside the data directory (such as `secret-state`). Every directory is 0700 and every file 0600. Encrypt it before it leaves the host.
 
-**Externally provisioned keys are not copied.** The manifest records only the paths of the webhook key, source history key, restart metadata key and deployment credential index. Back those up separately (and the token files the index names); without the webhook or source history key the matching state cannot be opened. A key inside a captured directory makes the snapshot fail.
+**Externally provisioned keys are not copied.** The manifest records only the paths of the webhook key and the source history key. Back those up separately; without the webhook or source history key the matching state cannot be opened. A key inside a captured directory makes the snapshot fail.
 
 ### Consistency and refusals
 

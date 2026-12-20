@@ -209,9 +209,20 @@ agent instead.
   nothing and sends nothing. The binding is kept with the stack as it was, and
   Activity still lists its last Git auto-deploy attempt, marked released. A
   binding whose Git deploy or source sync request has no verified outcome is not
-  released (Brine does not start with one).
+  released (Brine does not start with one). The stack's containers on the old
+  target are left as they are; from then on it deploys to this machine unless
+  you give it a paired host.
+- **Rolling back after a release:** Brine v0.15.0 does not know the kept
+  binding (`retired_remote_git` in the stack's metadata). It shows the stack as
+  an ordinary stack on its own machine, with no binding, and the first change it
+  saves to that stack drops the kept binding, and with it the Activity row.
 - Their files stay on disk as they were, and backups still include the
   registry directory. Brine never changes or removes them.
+- **The restart metadata archive** (`--restart-metadata-dir`, with its key in
+  `--restart-metadata-key-file`) is also left on disk untouched. It may hold
+  credentials: keep it private. Brine no longer reads it and its backups no
+  longer include it or name its key. Brine v0.15.0 can still read it. When you
+  no longer need it, delete the directory together with its key.
 - `--remote-enabled`, `--remote-deploy-credentials`, `--remote-timeout` and the
   `--restart-metadata-*` settings are ignored, with a line in the log.
   `--init-remote-registry` and `--remote-deploy-binding` fail, as they no longer

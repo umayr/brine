@@ -261,7 +261,7 @@
     {{with .RetiredBinding}}
     <div class="variables-empty" id="stack-retired-target" role="note">
       <p class="stack-strong">Bound to an old HTTPS target that Brine no longer uses</p>
-      <p class="stack-help">This stack is bound to <bdi class="ui-mono">{{.Target}}</bdi>{{if .Phase}} (last state: {{.Phase}}{{if .Commit}}, commit <bdi class="ui-mono">{{.Commit}}</bdi>{{end}}){{end}}. Nothing runs it there. Release the binding to make it an ordinary stack on this machine; then give it a paired host from its Target to move it. Releasing deploys nothing, and the binding's history stays in Activity.</p>
+      <p class="stack-help">This stack is bound to <bdi class="ui-mono">{{.Target}}</bdi>{{if .Phase}} (last state: {{.Phase}}{{if .Commit}}, commit <bdi class="ui-mono">{{.Commit}}</bdi>{{end}}){{end}}. Nothing runs it there. Release the binding to make it an ordinary stack on this machine; then give it a paired host from its Target to move it. Releasing deploys nothing and leaves its containers on {{.Target}} as they are; the binding's history stays in Activity.</p>
       {{if .Open}}<p class="stack-help" role="alert">The binding's {{.Open}} has no verified outcome, so it cannot be released. Resolve it with Brine v0.15.0.</p>
       {{else if .Owner}}
       <form method="post" action="/web/stacks/{{$.Stack.Name}}/retired-target/release" hx-post="/web/stacks/{{$.Stack.Name}}/retired-target/release" hx-target="#stack-retired-target-result" hx-swap="innerHTML" class="stack-flow">

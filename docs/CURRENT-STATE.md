@@ -25,7 +25,7 @@ Brine owns workspaces and operator workflows. Dill owns the schema, engine opera
 
 ## Removed
 
-- **HTTPS targets:** Brine no longer pairs, reads or deploys to hosts over HTTPS. It lists the targets an earlier release paired on Hosts for re-pairing, refuses triggers bound to them, and does not start while one of their requests has no verified outcome; see [old HTTPS targets](hosts.md#old-https-targets). The restart metadata archive went with them.
+- **HTTPS targets:** Brine no longer pairs, reads or deploys to hosts over HTTPS. It lists the targets an earlier release paired on Hosts for re-pairing, refuses triggers bound to them, and does not start while one of their requests has no verified outcome; see [old HTTPS targets](hosts.md#old-https-targets). Brine no longer reads or backs up the restart metadata archive; it is left on disk untouched (see [old HTTPS targets](hosts.md#old-https-targets)).
 - **SSH enrollment and environment reveal:** the SSH transport, SSH enrollment, the SSH fields of the target registry, remote environment reveal, its audit and signing and the reveal review page are gone. HTTPS pairing is the only remote path; reveal returns only if Dill adds it over HTTPS. `--remote-forward-dir`, `--remote-reveal-enabled`, `--remote-reveal-seed-path` and `--remote-reveal-audit-dir` stop startup with a message saying so. Old registry and reveal-audit files are left on disk untouched. An old SSH registry entry is shown as unsupported, read-only and without actions, and stays in the file until an operator removes it; Brine never rewrites its content. Snapshots no longer include the reveal audit directory or seed.
 
 ## Evidence and unqualified paths

@@ -104,5 +104,5 @@ func (h *Handler) releaseRetiredBinding(w http.ResponseWriter, r *http.Request) 
 	log.Printf("stack %s: %s released its binding to the old HTTPS target %s; nothing was deployed", name, h.auth.User(r), v.Target)
 	// The page then shows the ordinary stack, and that the binding was released.
 	w.Header().Set("HX-Refresh", "true")
-	h.renderAlert(w, "success", "The stack is no longer bound to "+v.Target+". It runs on this machine; give it a paired host from its Target to move it. Nothing was deployed.")
+	h.renderAlert(w, "success", "The stack is no longer bound to "+v.Target+". Its containers on "+v.Target+" are left as they are; it now deploys to this machine unless you give it a paired host. Nothing was deployed.")
 }
