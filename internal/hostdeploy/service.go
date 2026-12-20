@@ -349,10 +349,18 @@ func (s *Service) Plan(ctx context.Context, in PlanInput) (*Record, error) {
 	}); err != nil {
 		return nil, err
 	}
-	client, desc, err := s.describe(ctx, in.Host, action)
+	type described struct {
+		client agentapi.HostServiceClient
+		desc   *agentapi.DescribeResponse
+	}
+	d, err := bounded(ctx, PlanAnswerTimeout, PhaseAnswer, func(ctx context.Context) (described, error) {
+		c, desc, err := s.describe(ctx, in.Host, action)
+		return described{c, desc}, err
+	})
 	if err != nil {
 		return nil, err
 	}
+	client, desc := d.client, d.desc
 	engine := desc.GetEngine().GetId()
 
 	var (
@@ -602,6 +610,11 @@ func (s *Service) planRemoval(ctx context.Context, c agentapi.HostServiceClient,
 // PlanAnswerTimeout bounds each wait in a Plan for an answer: the stack's lock,
 // the local checks that read the engine, and each call to the host.
 // PlanUploadTimeout bounds the project's upload, which can be large and slow.
+//
+// The Plan buttons' htmx timeout (25 minutes, in stacks/detail.html) must stay
+// above the sum of the phases a Plan can wait through, now 22 minutes: the
+// lock, the local checks, Describe, secrets, Plan and the take-over check at 2
+// each, and the upload at 10.
 var (
 	PlanAnswerTimeout = 2 * time.Minute
 	PlanUploadTimeout = 10 * time.Minute

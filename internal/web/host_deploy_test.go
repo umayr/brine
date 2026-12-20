@@ -78,8 +78,9 @@ type deployHost struct {
 	// part way does: the record is not final.
 	noResult bool
 	// hang, when set, never answers Plan, as a host whose engine froze;
-	// hangUpload never finishes an upload.
-	hang, hangUpload bool
+	// hangUpload never finishes an upload; hangDescribe accepts the connection
+	// and never answers Describe.
+	hang, hangUpload, hangDescribe bool
 	// onPlan and onApply, when set, run as the host is asked to plan and apply.
 	onPlan, onApply func()
 }
@@ -91,7 +92,11 @@ func (d *deployHost) listed() []string {
 	return d.actions
 }
 
-func (d *deployHost) Describe(context.Context, *agentapi.DescribeRequest, ...grpc.CallOption) (*agentapi.DescribeResponse, error) {
+func (d *deployHost) Describe(ctx context.Context, _ *agentapi.DescribeRequest, _ ...grpc.CallOption) (*agentapi.DescribeResponse, error) {
+	if d.hangDescribe {
+		<-ctx.Done()
+		return nil, status.FromContextError(ctx.Err()).Err()
+	}
 	return &agentapi.DescribeResponse{Engine: &agentapi.EngineInfo{Id: "docker:one"}, Deploy: &agentapi.DeployInfo{Api: hostdeploy.DeployAPI, Actions: d.listed()}}, nil
 }
 func (d *deployHost) ListContainers(context.Context, *agentapi.ListContainersRequest, ...grpc.CallOption) (*agentapi.ListContainersResponse, error) {
@@ -543,6 +548,7 @@ func TestHostPlanThatRunsOutOfTimeSaysWhere(t *testing.T) {
 		set        func(*deployHost)
 	}{
 		{"host never answers", "The host didn&#39;t answer in time", func(d *deployHost) { d.hang = true }},
+		{"host never describes itself", "The host didn&#39;t answer in time", func(d *deployHost) { d.hangDescribe = true }},
 		{"upload never finishes", "The upload to the host didn&#39;t finish in time", func(d *deployHost) { d.hangUpload = true }},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
@@ -560,7 +566,7 @@ func TestHostPlanThatRunsOutOfTimeSaysWhere(t *testing.T) {
 			if !strings.Contains(body, tc.want) || !strings.Contains(body, "Nothing was planned; try again.") || strings.Contains(body, "data-request=") || strings.Contains(body, "Apply to") {
 				t.Fatalf("plan: %d %s", w.Code, body)
 			}
-			r.host.hang, r.host.hangUpload = false, false
+			r.host.hang, r.host.hangUpload, r.host.hangDescribe = false, false, false
 			if w := r.post("/web/stacks/web/host/plan", nil); !strings.Contains(w.Body.String(), "Apply to edge") {
 				t.Fatalf("next plan: %d %s", w.Code, w.Body.String())
 			}
