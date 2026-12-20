@@ -9,6 +9,12 @@ import (
 // does not belong to the expected Dill stack and service.
 var ErrOwnershipConflict = errors.New("container ownership conflict")
 
+// ErrImageKept means the engine refused to remove an image because something
+// still needs it: a container of another stack uses it, another tag or child
+// image refers to it. The image is kept, which is the engine's answer, not a
+// failure of the removal that was asked.
+var ErrImageKept = errors.New("image retained by the engine")
+
 // CheckOwnership rejects implicit adoption of existing containers by name.
 func CheckOwnership(name, stack, service string, live *LiveConfig) error {
 	if live != nil && live.SystemLabels["dill.managed"] == "true" &&

@@ -275,6 +275,12 @@ func (a *applyRun) dropImages(ctx context.Context) error {
 				a.fail(it, ReasonOwnershipConflict, err)
 			case err == nil:
 				a.done(it)
+			case answered(err) && errors.Is(err, orchestrator.ErrImageKept):
+				// Another stack's container, or another tag, still needs it:
+				// the engine keeps it, as it keeps a network, and the
+				// teardown has done what it can.
+				a.keep(it, err)
+				err = nil
 			case answered(err):
 				a.fail(it, ReasonEngineError, err)
 			default:
@@ -312,9 +318,7 @@ func (a *applyRun) dropNetwork(ctx context.Context) error {
 		case err == nil:
 			a.done(it)
 		case answered(err) && strings.Contains(err.Error(), "retained"):
-			it.res.State, it.res.Detail = ResourceKept, a.text(err)
-			a.out.emit(EventResourceFinished, a.resource(it), it.res.Verb, "", it.res.Detail)
-			a.save()
+			a.keep(it, err)
 			err = nil
 		case answered(err):
 			a.fail(it, ReasonEngineError, err)

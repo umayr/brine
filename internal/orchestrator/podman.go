@@ -1073,7 +1073,7 @@ func (p *PodmanEngine) RemoveNetwork(ctx context.Context, name string) error {
 
 func (p *PodmanEngine) RemoveImage(ctx context.Context, image string, force bool) error {
 	opts := new(images.RemoveOptions).WithForce(force)
-	_, errs := images.Remove(p.operationContext(ctx), []string{image}, opts)
+	report, errs := images.Remove(p.operationContext(ctx), []string{image}, opts)
 	var failures []error
 	for _, err := range errs {
 		if err != nil && !podmanNotFound(err) {
@@ -1081,6 +1081,16 @@ func (p *PodmanEngine) RemoveImage(ctx context.Context, image string, force bool
 		}
 	}
 	if err := errors.Join(failures...); err != nil {
+		// Podman answers a removal with 200 and puts the outcome in the
+		// report's exit code, as podman rmi documents it: 1 when the image is
+		// not there, 2 when a container or a child image still uses it. One
+		// image is removed here, so the code is about that image.
+		switch {
+		case report != nil && report.ExitCode == 1:
+			return nil
+		case report != nil && report.ExitCode == 2:
+			return fmt.Errorf("removing image %s: %w: %w", image, ErrImageKept, err)
+		}
 		return fmt.Errorf("removing image %s: %w", image, err)
 	}
 	logger.Debug("image removed", "image", image)

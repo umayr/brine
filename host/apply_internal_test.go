@@ -3,6 +3,7 @@ package host
 import (
 	"context"
 	"errors"
+	"fmt"
 	"io"
 	"net/url"
 	"os"
@@ -250,5 +251,49 @@ func TestSettleLeavesNoBegunStepUnsettled(t *testing.T) {
 				t.Fatal(outcome, "the final record claims an interruption")
 			}
 		}
+	}
+}
+
+// imageEngine answers only what dropImages asks.
+type imageEngine struct {
+	orchestrator.Engine
+	removeErr error
+}
+
+func (imageEngine) LocalImageID(context.Context, string) (string, error) { return "sha256:one", nil }
+func (e imageEngine) RemoveImage(context.Context, string, bool) error    { return e.removeErr }
+
+// A teardown whose image another stack's container still uses keeps it, as a
+// network the engine keeps is kept: the request has not failed. Any other
+// refusal of the engine is still a failure.
+func TestTeardownKeepsAnImageInUse(t *testing.T) {
+	for _, tc := range []struct {
+		name      string
+		err       error
+		state     ResourceState
+		requestOK bool
+	}{
+		{"removed", nil, ResourceDone, true},
+		{"in use", fmt.Errorf("removing image sha256:one: %w: %w", orchestrator.ErrImageKept, errors.New("image is in use by a container")), ResourceKept, true},
+		{"refused", errors.New("removing image sha256:one: permission denied"), ResourceFailed, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			it := &item{res: ResourceResult{Resource: Resource{Kind: Image, Name: "busybox:1.37"}, Verb: VerbRemove, State: ResourceNotAttempted}}
+			a := &applyRun{
+				out:     newEmitter(strings.Repeat("0", 32), nil),
+				engine:  imageEngine{removeErr: tc.err},
+				removal: &removing{images: []imageRef{{Name: "busybox:1.37", ID: "sha256:one"}}},
+				byKey:   map[string]*item{key(Image, "busybox:1.37"): it},
+				items:   []*item{it},
+			}
+			defer a.out.close()
+			err := a.dropImages(context.Background())
+			if tc.requestOK != (err == nil) || it.res.State != tc.state {
+				t.Fatalf("err = %v, state = %s", err, it.res.State)
+			}
+			if tc.state == ResourceKept && !strings.Contains(it.res.Detail, "in use") {
+				t.Fatalf("the engine's reason was not kept: %q", it.res.Detail)
+			}
+		})
 	}
 }

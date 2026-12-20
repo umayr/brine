@@ -1026,6 +1026,9 @@ func (d *DockerEngine) RemoveImage(ctx context.Context, image string, force bool
 		if client.IsErrNotFound(err) {
 			return nil
 		}
+		if errdefs.IsConflict(err) {
+			return fmt.Errorf("removing image %s: %w: %w", image, ErrImageKept, err)
+		}
 		return fmt.Errorf("removing image %s: %w", image, err)
 	}
 	logger.Debug("image removed", "image", image)

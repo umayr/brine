@@ -123,6 +123,18 @@ func (a *applyRun) done(it *item) {
 	a.save()
 }
 
+// keep notes a resource the engine kept on purpose, with its reason: kept is
+// not a failure. a.mu is held.
+func (a *applyRun) keep(it *item, err error) {
+	if it == nil || it.res.State != ResourceNotAttempted {
+		return
+	}
+	a.begin(it)
+	it.res.State, it.res.Detail = ResourceKept, a.text(err)
+	a.out.emit(EventResourceFinished, a.resource(it), it.res.Verb, "", it.res.Detail)
+	a.save()
+}
+
 // fail notes the engine's answer to a step. a.mu is held.
 func (a *applyRun) fail(it *item, reason Reason, err error) {
 	if a.failure == nil {
