@@ -248,6 +248,11 @@ for (const theme of ['dark', 'light']) {
     expect(panel.x).toBeGreaterThanOrEqual(0);
     expect(panel.x + panel.width).toBeLessThanOrEqual(390);
     await paletteInput(page).fill('observ');
+    // Stacks arrive from /web/palette after the palette opens. Until then nothing matches,
+    // and Enter is a no-op, so wait for the stack to be listed and selected.
+    const first = palette(page).getByRole('option').first();
+    await expect(first).toContainText('observability');
+    await expect(first).toHaveAttribute('aria-selected', 'true');
     await page.keyboard.press('Enter');
     await landed(page, '/stacks/observability');
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
