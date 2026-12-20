@@ -115,12 +115,20 @@ type Manager struct {
 	// own describes the engine Brine's own agent serves, or is nil when there
 	// is none to compare with. Set at startup.
 	own func(context.Context) (OwnEngine, error)
+	// version is this Brine's version. When set, a host is not used until its
+	// agent has described itself and passed the version check.
+	version string
 }
 
 // SetOwnEngine makes every connecting host be checked against the engine
 // Brine's own agent serves: a host on that engine is refused. It is
 // startup-only, before the manager serves connections.
 func (m *Manager) SetOwnEngine(own func(context.Context) (OwnEngine, error)) { m.own = own }
+
+// SetBrineVersion makes every connecting host be checked against this Brine's
+// version: an agent too old to work with it is refused, with a message naming
+// both versions. It is startup-only, before the manager serves connections.
+func (m *Manager) SetBrineVersion(v string) { m.version = v }
 
 var (
 	_ Directory = (*Manager)(nil)
@@ -232,8 +240,11 @@ func (m *Manager) Client(id string) (agentapi.HostServiceClient, error) {
 	if m.index(id) < 0 {
 		return nil, ErrNotFound
 	}
+	if reason := m.status[id].Refused; reason != "" {
+		return nil, &RefusedError{Reason: reason}
+	}
 	s, ok := m.live[id]
-	if !ok || (m.own != nil && !s.cleared) {
+	if !ok || ((m.own != nil || m.version != "") && !s.cleared) {
 		return nil, ErrNotConnected
 	}
 	return agentapi.NewHostServiceClient(s.client), nil
@@ -525,13 +536,16 @@ func (m *Manager) recordOwn(id string, s *session, description *agentapi.Describ
 	status.LastSeen = status.DescribedAt
 	// A host already cleared stays in use when one check cannot decide: a
 	// failed inspect does not take a working host away.
-	status.Refused, status.Checking = "", verdict == ownUndecided && !s.cleared
+	status.Refused, status.RefusedNote, status.Checking = "", "", verdict == ownUndecided && !s.cleared
 	switch verdict {
 	case ownOther:
 		s.cleared = true
-	case ownSame:
+	case ownSame, agentTooOld:
 		s.cleared = false
-		status.Refused = why
+		status.Refused, status.RefusedNote = why, "On the engine Brine itself uses"
+		if verdict == agentTooOld {
+			status.RefusedNote = "Agent too old for this Brine"
+		}
 	}
 	m.status[id] = status
 	return current, wasCleared, wasRefused
@@ -557,8 +571,8 @@ func (m *Manager) checkOwn(service agentapi.HostServiceClient, description *agen
 }
 
 // follow asks the agent to describe itself now and then, until the connection
-// ends. A host on Brine's own engine is refused: following ends, and with it
-// the connection.
+// ends. A host on Brine's own engine, or whose agent is too old, is refused:
+// following ends, and with it the connection.
 func (m *Manager) follow(id string, s *session, done <-chan struct{}) {
 	service := agentapi.NewHostServiceClient(s.client)
 	tick := time.NewTicker(describeEvery)
@@ -568,13 +582,19 @@ func (m *Manager) follow(id string, s *session, done <-chan struct{}) {
 		description, err := service.Describe(ctx, &agentapi.DescribeRequest{})
 		cancel()
 		if err == nil {
-			verdict, why := m.checkOwn(service, description)
+			skew := refusedAgentVersion(m.version, description.GetAgentVersion())
+			verdict, why := agentTooOld, skew
+			if skew == "" {
+				verdict, why = m.checkOwn(service, description)
+			}
 			current, wasCleared, wasRefused := m.recordOwn(id, s, description, verdict, why)
 			switch {
 			case !current:
-			case verdict == ownSame:
+			case verdict == ownSame || verdict == agentTooOld:
 				// Logged once, not on every reconnect while it stays refused.
-				if !wasRefused {
+				if !wasRefused && skew != "" {
+					m.logf("host %s refused: %s", id, skew)
+				} else if !wasRefused {
 					m.logf("host %s refused: its agent runs on the engine Brine itself uses", id)
 				}
 				return

@@ -21,6 +21,9 @@
 //   - Environment values never appear in any message.
 //   - The agent decides what Brine may do. Brine cannot raise its own access
 //     over this connection. See access.go for what each call needs.
+//   - Raise hosts.MinAgentVersion when a change breaks older agents: an agent
+//     older than it is refused when it connects. Adding an optional field never
+//     does.
 
 package agentapi
 
