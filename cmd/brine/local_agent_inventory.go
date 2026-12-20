@@ -119,9 +119,10 @@ func (in localInventory) collect(ctx context.Context) web.LocalInventory {
 		inv.Findings = append(inv.Findings, web.LocalInventoryFinding{Stack: stack, Kind: kind, Reason: reason, Fix: fix})
 	}
 	for _, s := range local {
-		hasRecord := false
+		hasRecord, unreadable := false, false
 		if in.protected != nil {
 			if protected, err := in.protected(s.Name); err != nil {
+				unreadable = true
 				incomplete("whether %s uses the retired secret broker, which is unreadable", s.Name)
 			} else if protected {
 				say(s.Name, "refused", reasonBroker, fixBroker)
@@ -129,6 +130,7 @@ func (in localInventory) collect(ctx context.Context) web.LocalInventory {
 		}
 		if in.secretRecord != nil {
 			if enabled, err := in.secretRecord(s.Name); err != nil {
+				unreadable = true
 				incomplete("whether %s has a retired strict-secret record, which is unreadable", s.Name)
 			} else if enabled {
 				hasRecord = true
@@ -153,7 +155,7 @@ func (in localInventory) collect(ctx context.Context) web.LocalInventory {
 					continue
 				}
 				sort.Strings(labels)
-				say(s.Name, "refused", fmt.Sprintf(reasonLabelFmt, containerName(c), strings.Join(labels, ", ")), labelledFix(hasRecord))
+				say(s.Name, "refused", fmt.Sprintf(reasonLabelFmt, containerName(c), strings.Join(labels, ", ")), labelledFix(hasRecord, unreadable))
 			}
 		}
 		if haveContainers && in.bindSources != nil {
@@ -469,10 +471,19 @@ func confinedCheck(dataDir string, st store.StackStore, cache string) func(conte
 	}
 }
 
-// labelledFix is the fix for a labelled stack: the record's when it has one too.
-func labelledFix(hasRecord bool) string {
+// fixUnreadable is added when the stack's secret state cannot be read: that, not
+// the labels, is what refuses the acknowledging review until it is readable.
+const fixUnreadable = ". Brine cannot read this stack's secret state (see what could not be checked), and while it cannot, those reviews are refused too"
+
+// labelledFix is the fix for a labelled stack: the record's when it has one too,
+// and the unreadable state's when that is what blocks the review.
+func labelledFix(hasRecord, unreadable bool) string {
+	fix := fixLabelled
 	if hasRecord {
-		return fixLabelledWithRecord
+		fix = fixLabelledWithRecord
 	}
-	return fixLabelled
+	if unreadable {
+		fix += fixUnreadable
+	}
+	return fix
 }

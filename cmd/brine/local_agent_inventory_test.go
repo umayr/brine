@@ -123,6 +123,39 @@ func TestInventoryPointsALabelledStackWithARecordAtTheRecord(t *testing.T) {
 	}
 }
 
+// When the stack's secret state cannot be read, that is what refuses the
+// acknowledging review, so the labelled stack's fix says so, and a readable one's
+// does not.
+func TestInventoryNamesAnUnreadableSecretStateOnALabelledStack(t *testing.T) {
+	for name, edit := range map[string]func(*localInventory){
+		"record": func(in *localInventory) {
+			in.secretRecord = func(string) (bool, error) { return false, errors.New("unreadable") }
+		},
+		"protected": func(in *localInventory) {
+			in.protected = func(string) (bool, error) { return false, errors.New("unreadable") }
+		},
+	} {
+		in := inventoryOf(&store.Stack{Name: "web"})
+		edit(&in)
+		in.containers = func(context.Context) ([]engine.ContainerInfo, error) {
+			return []engine.ContainerInfo{{ID: "1", Name: "/web_web", Stack: "web", Labels: map[string]string{"dill.secret-enabled": "1", "dill.stack": "web"}}}, nil
+		}
+		var out bytes.Buffer
+		if status := in.report(context.Background(), &out); status != inventoryIncomplete || !strings.Contains(out.String(), "cannot read this stack's secret state") {
+			t.Errorf("%s: %d %s", name, status, out.String())
+		}
+	}
+	in := inventoryOf(&store.Stack{Name: "web"})
+	in.containers = func(context.Context) ([]engine.ContainerInfo, error) {
+		return []engine.ContainerInfo{{ID: "1", Name: "/web_web", Stack: "web", Labels: map[string]string{"dill.secret-enabled": "1", "dill.stack": "web"}}}, nil
+	}
+	var out bytes.Buffer
+	in.report(context.Background(), &out)
+	if strings.Contains(out.String(), "cannot read this stack's secret state") {
+		t.Errorf("readable: %s", out.String())
+	}
+}
+
 func TestInventoryEmptyListSaysNothingWouldChange(t *testing.T) {
 	var out bytes.Buffer
 	if status := inventoryOf(&store.Stack{Name: "plain"}).report(context.Background(), &out); status != inventoryClear || strings.TrimSpace(out.String()) != "nothing would change" {
