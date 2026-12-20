@@ -268,12 +268,17 @@ Dill's `host` package:
 - **Upgrading a stack that keeps data in its own folder.** A stack deployed
   before this change has bind mounts into its workspace or Git folder. Its
   first plan is refused with "the bind mount of service … would move from … to
-  …, which is missing or empty: move the data first", naming both paths, and
+  …", naming both paths and, when the new folder is filled from the project, the
+  first entry in the old one that the project does not hold the same way, and
   nothing is changed. The startup inventory names each such container and gives
-  the move, `mkdir -p <data-dir>/local-agent/stacks/<stack>` and `mv` of the
-  folder or file (if the destination exists and is empty, remove it first).
-  Stop the container first. A bound config that is part of the project needs no
-  move: it is shipped. A stack with no data in its folder is unaffected.
+  the command: `mkdir -p` of the new place, then `mv` for data, or `cp -a` for a
+  Git folder, which also holds tracked files. If the destination exists and is
+  empty, remove it first. Stop the container first. A workspace file the stack
+  keeps, and a file Git tracks, are the project's own and need no move. A stack
+  with no data in its folder is unaffected. **Backups:** a workspace stack's data
+  folder was in Brine's own backups when it lived in the stack's folder; once it
+  is moved to `local-agent/stacks` it is not, so back it up as you back up any
+  container's data.
 - Deploying works only through a local Unix engine socket. With another engine
   address, the agent only reads, and Brine logs why.
 - On SIGTERM Brine waits up to 150 seconds for its agent's running deploys,

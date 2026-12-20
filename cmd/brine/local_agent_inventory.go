@@ -5,9 +5,11 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"io/fs"
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"sort"
 	"strings"
 	"time"
@@ -236,22 +238,57 @@ func (in localInventory) dataInOwnFolder(ctx context.Context, s *store.Stack, co
 				continue
 			}
 			info, err := os.Lstat(src)
-			switch {
-			case err != nil:
+			if errors.Is(err, fs.ErrNotExist) {
+				continue // nothing to move
+			}
+			if err != nil {
+				incomplete("whether %s of %s holds data (%v)", rel, s.Name, err)
 				continue
+			}
+			// What is in the project is copied, not moved, so the project keeps
+			// its file; the rest is the container's data and is moved.
+			verb := "mv"
+			switch {
 			case info.IsDir():
 				if entries, err := os.ReadDir(src); err == nil && len(entries) == 0 {
 					continue // nothing to move
 				}
-			case s.Git != nil || strings.HasSuffix(rel, ".pkl"):
-				continue // a file of the project, which the agent ships
+				if s.Git != nil {
+					verb = "cp -a" // a checkout's folder holds tracked files too
+				}
+			case strings.HasSuffix(rel, ".pkl") || slices.Contains(s.SourceFiles, rel):
+				continue // a file of the workspace is the project's copy, which is shipped as it is
+			case s.Git != nil:
+				tracked, err := gitTracks(ctx, root, rel)
+				if err != nil {
+					incomplete("whether %s of %s is tracked by Git (%v)", rel, s.Name, err)
+					continue
+				}
+				if tracked {
+					continue // the checkout's copy is the project's, which is shipped as it is
+				}
 			}
 			seen[rel] = true
 			dest := filepath.Join(home, rel)
-			fix := fmt.Sprintf(fixDataFmt, "mkdir -p "+shellQuote(filepath.Dir(dest))+" && mv "+shellQuote(src)+" "+shellQuote(dest)+" (if "+dest+" already exists, remove it first when it is empty)")
+			fix := fmt.Sprintf(fixDataFmt, "mkdir -p "+shellQuote(filepath.Dir(dest))+" && "+verb+" "+shellQuote(src)+" "+shellQuote(dest)+" (if "+dest+" already exists, remove it first when it is empty)")
 			say(s.Name, "differs", fmt.Sprintf(reasonDataFmt, containerName(c), rel, home), fix)
 		}
 	}
+}
+
+// gitTracks reports whether Git tracks a path of a checkout: a read-only look,
+// where Git's exit status 1 says it does not.
+func gitTracks(ctx context.Context, dir, rel string) (bool, error) {
+	cmd := exec.CommandContext(ctx, "git", "-C", dir, "ls-files", "--error-unmatch", "--", rel)
+	err := cmd.Run()
+	var failure *exec.ExitError
+	switch {
+	case err == nil:
+		return true, nil
+	case errors.As(err, &failure) && failure.ExitCode() == 1:
+		return false, nil
+	}
+	return false, err
 }
 
 // shellQuote quotes a path for a POSIX shell.
