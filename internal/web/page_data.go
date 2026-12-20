@@ -1,6 +1,8 @@
 package web
 
 import (
+	"time"
+
 	"github.com/umayr/brine/internal/engine"
 	"github.com/umayr/brine/internal/store"
 	"github.com/umayr/brine/internal/target"
@@ -108,6 +110,10 @@ type stackDetailData struct {
 	// before the first one since Brine started.
 	GitAutoDeploys bool
 	GitAutoStatus  *GitAutoDeployStatus
+	// LocalInventory is what Brine found at startup that its own agent refuses
+	// or handles differently for this stack, checked at LocalInventoryChecked.
+	LocalInventory        []LocalInventoryFinding
+	LocalInventoryChecked time.Time
 }
 
 type targetChoice struct {

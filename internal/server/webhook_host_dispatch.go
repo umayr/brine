@@ -93,7 +93,39 @@ func (d *webhookDispatcher) validateHost(ctx context.Context, t webhooks.Trigger
 	if err != nil {
 		return err
 	}
-	return d.hostAdmits(st, t.Action, manual)
+	if err := d.hostAdmits(st, t.Action, manual); err != nil {
+		return err
+	}
+	if d.localAgentTrigger(t) {
+		return d.localAdmits(ctx, st, t.Action)
+	}
+	return nil
+}
+
+// localAdmits applies to a trigger for a stack on this machine the gates the
+// dill program applied: the retired strict-secret record and unknown or
+// secret-enabled container history, and the record's source protection. A stop
+// uses no project, so neither applies to it, as on the stack page.
+func (d *webhookDispatcher) localAdmits(ctx context.Context, st *store.Stack, action string) error {
+	if action == "stop" {
+		return nil
+	}
+	if err := d.s.localGate(ctx, st.Name); err != nil {
+		// Offering the choices of the trigger form is not a request.
+		if ctx.Value(webhookDiscoveryKey{}) == nil {
+			log.Printf("webhooks: %s on stack %q refused by the legacy secret gate: %v", action, st.Name, err)
+		}
+		return webhooks.ErrUnsupported
+	}
+	runner := d.s.agent.Dill()
+	if runner.CheckSourceProtection != nil {
+		if runner.CheckSourceProtection(st.Name) != nil {
+			return webhooks.ErrUnsupported
+		}
+	} else if st.SourceHistory != nil {
+		return webhooks.ErrUnsupported
+	}
+	return nil
 }
 
 // hostAdmits is validateHost's check of one stack, without calling the host.
@@ -256,8 +288,21 @@ func (d *webhookDispatcher) executeHost(ctx context.Context, t webhooks.Trigger,
 	case "start", "stop", "restart":
 		action = t.Action // the same words as hostdeploy's
 	}
-	out, err := d.s.web.AutomateHostDeploy(ctx, st.Name, "webhook: "+t.Name, action, "", t.Action != "plan", func() error {
-		if e := op.Started(ctx); e != nil {
+	// A deploy on this machine is not cancelled when Brine stops: Brine waits
+	// for it (see Server.SetShutdownDrain), so the request waits for it too and
+	// reports its outcome, within the request's own deadline.
+	runCtx := ctx
+	if local {
+		var cancel context.CancelFunc
+		if deadline, ok := ctx.Deadline(); ok {
+			runCtx, cancel = context.WithDeadline(context.WithoutCancel(ctx), deadline)
+		} else {
+			runCtx, cancel = context.WithCancel(context.WithoutCancel(ctx))
+		}
+		defer cancel()
+	}
+	out, err := d.s.web.AutomateHostDeploy(runCtx, st.Name, "webhook: "+t.Name, action, "", t.Action != "plan", func() error {
+		if e := op.Started(runCtx); e != nil {
 			return errHostHistory
 		}
 		return nil
@@ -325,6 +370,9 @@ func hostRefusalReason(w *web.Handler, err error) string {
 		return "take_over_needs_review"
 	case errors.Is(err, hostdeploy.ErrBroker), errors.Is(err, hostdeploy.ErrTakeOverLabel):
 		return "broker_stack"
+	case errors.Is(err, hostdeploy.ErrLegacySecret):
+		// The dill program's gate refused these as admission.
+		return "admission_denied"
 	case errors.As(err, &refused):
 		return "plan_refused"
 	case errors.As(err, &secret):
@@ -396,5 +444,8 @@ func (d *webhookDispatcher) validateLocalAgent(ctx context.Context, t webhooks.T
 	if err != nil {
 		return err
 	}
-	return d.hostAdmits(st, t.Action, manual)
+	if err := d.hostAdmits(st, t.Action, manual); err != nil {
+		return err
+	}
+	return d.localAdmits(ctx, st, t.Action)
 }

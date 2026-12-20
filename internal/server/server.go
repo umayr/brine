@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"log"
 	"net"
 	"net/http"
 	"time"
@@ -32,22 +33,28 @@ import (
 
 // Server is the brine HTTP server.
 type Server struct {
-	cfg                *config.Config
-	templatesErr       error // from parsing the page templates in New; Run refuses to start with it
-	audit              *audit.Store
-	mux                chi.Router   // the chi router, used to resolve route patterns for audit entries
-	base               http.Handler // everything that serves requests, before the audit wrapper
-	agent              agent.Agent
-	deploys            *hostdeploy.Service // shared by paired hosts and Brine's own agent; see hosts.go
-	deployDir          *deployDirectory
-	store              store.StackStore
-	recipes            store.RecipeStore
-	git                *git.Runner
-	router             http.Handler
-	web                *web.Handler
-	mount              *api.Startup
-	authn              *auth.Authenticator
-	remoteCancel       context.CancelFunc
+	cfg          *config.Config
+	templatesErr error // from parsing the page templates in New; Run refuses to start with it
+	audit        *audit.Store
+	mux          chi.Router   // the chi router, used to resolve route patterns for audit entries
+	base         http.Handler // everything that serves requests, before the audit wrapper
+	agent        agent.Agent
+	deploys      *hostdeploy.Service // shared by paired hosts and Brine's own agent; see hosts.go
+	deployDir    *deployDirectory
+	store        store.StackStore
+	recipes      store.RecipeStore
+	git          *git.Runner
+	router       http.Handler
+	web          *web.Handler
+	mount        *api.Startup
+	authn        *auth.Authenticator
+	remoteCancel context.CancelFunc
+	// drain, when set, runs first when Brine stops: running deploys finish
+	// while Brine still answers. See SetShutdownDrain.
+	drain func() time.Time
+	// stopping are the workers a stopping Brine waits for after the drain, so
+	// each records how what it started ended.
+	stopping           []stoppingWorker
 	remoteDeploy       *remoteui.Deployment
 	targetRegistry     *targetregistry.Registry
 	remoteReadLeases   remoteui.ReadLeaseProvider
@@ -233,6 +240,7 @@ func (s *Server) Run(ctx context.Context) (runErr error) {
 		deployer := newGitAutoDeployer(s.web, s.store)
 		deployer.localReview = s.cfg.StagingSocket != ""
 		autoDeployed := make(chan struct{})
+		s.stopping = append(s.stopping, stoppingWorker{"Git auto-deploy", autoDeployed})
 		go func() { defer close(autoDeployed); deployer.run(workerCtx) }()
 		defer func() { stopWorkers(); <-autoDeployed }()
 	}
@@ -260,6 +268,15 @@ func (s *Server) Run(ctx context.Context) (runErr error) {
 	case err := <-errCh:
 		return err
 	case <-ctx.Done():
+		// Deploys still running finish first, while pages, the API and webhooks
+		// still answer; no new one starts.
+		if s.drain != nil {
+			// The workers stopped with ctx, but one may still be waiting for
+			// a deploy the drain cancelled, to record how it ended. Only a
+			// Brine with its own agent has such deploys.
+			deadline := s.drain()
+			awaitStopping(s.stopping, time.Until(deadline))
+		}
 		history.cutoff()
 		s.metadata.cutoff()
 		// Cancel snapshot transfers and hijacked sockets before HTTP shutdown.
@@ -269,6 +286,34 @@ func (s *Server) Run(ctx context.Context) (runErr error) {
 			s.remoteCancel()
 		}
 		return shutdownHTTP(srv, 10*time.Second)
+	}
+}
+
+// stoppingWorker is a background worker a stopping Brine waits for: done is
+// closed when it has returned.
+type stoppingWorker struct {
+	name string
+	done <-chan struct{}
+}
+
+// awaitStopping waits for the workers, for up to grace in all, and logs each
+// one still running then.
+func awaitStopping(workers []stoppingWorker, grace time.Duration) {
+	limit := time.NewTimer(max(grace, 0))
+	defer limit.Stop()
+	for i, w := range workers {
+		select {
+		case <-w.done:
+		case <-limit.C:
+			for _, late := range workers[i:] {
+				select {
+				case <-late.done:
+				default:
+					log.Printf("Brine is stopping: %s was still running after %s; what it was waiting for may be recorded as unknown", late.name, grace)
+				}
+			}
+			return
+		}
 	}
 }
 

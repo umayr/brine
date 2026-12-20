@@ -6,6 +6,9 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"os"
+	"path/filepath"
+	"slices"
 	"strings"
 	"time"
 	"unicode"
@@ -15,6 +18,7 @@ import (
 
 	"github.com/umayr/brine/internal/agentapi"
 	"github.com/umayr/brine/internal/auth"
+	"github.com/umayr/brine/internal/dill"
 	"github.com/umayr/brine/internal/engine"
 	"github.com/umayr/brine/internal/hostdeploy"
 	"github.com/umayr/brine/internal/hosts"
@@ -318,6 +322,43 @@ func refusedSecretFiles(r *agentapi.Refusal) string {
 	return strings.Join(names, ", ")
 }
 
+// stackMessage is hostMessage for an error about stack. Pkl's refusal of a
+// file outside the stack's folder is put in Brine's words, naming the folder
+// and the import instead of the path the host copied the folder to.
+func (h *Handler) stackMessage(stack *store.Stack, err error) hostNoticeData {
+	n := h.hostMessage(err)
+	var refused *hostdeploy.Refused
+	if !errors.As(err, &refused) {
+		return n
+	}
+	raw := refused.Refusal.GetDetail()
+	for _, d := range refused.Refusal.GetDiagnostics() {
+		if dill.IsOutsideFolder(d.GetMessage()) && !dill.IsOutsideFolder(raw) {
+			raw = d.GetMessage()
+		}
+	}
+	outside, ok := dill.OutsideFolder(raw, filepath.Dir(stack.PklPath))
+	if !ok {
+		return n
+	}
+	n.Text = "Reason: " + refused.Refusal.GetReason() + ". " + outside + "."
+	n.Detail = ""
+	var kept []string
+	for _, d := range refused.Refusal.GetDiagnostics() {
+		if !dill.IsOutsideFolder(d.GetMessage()) {
+			kept = append(kept, fmt.Sprintf("%s:%d: %s", d.GetFile(), d.GetLine(), d.GetMessage()))
+		}
+	}
+	n.Diagnostics = kept
+	return n
+}
+
+// refusalSentences say what a refusal of Dill's means where its reason alone
+// does not tell an operator what to do.
+var refusalSentences = map[string]string{
+	"secret_files_unsupported": "Secret files need a rootful engine without user-namespace remapping; this engine is rootless or remapped.",
+}
+
 // hostMessage turns an error into words for the page. Dill's refusals are shown
 // as the host gave them.
 func (h *Handler) hostMessage(err error) hostNoticeData {
@@ -333,6 +374,10 @@ func (h *Handler) hostMessage(err error) hostNoticeData {
 	case errors.As(err, &refused):
 		n.Title = "The host refused the request"
 		n.Text = "Reason: " + refused.Refusal.GetReason()
+		if sentence, ok := refusalSentences[refused.Refusal.GetReason()]; ok {
+			// The reason as reported stays beside the sentence.
+			n.Text = sentence + " Nothing was sent. Reason reported: " + refused.Refusal.GetReason()
+		}
 		if refused.Refusal.GetReason() == "bind_conflict" {
 			// Dill's detail names the paths, relative to the stack's folder on the host.
 			n.Title = "Files on the host would be overwritten"
@@ -345,6 +390,9 @@ func (h *Handler) hostMessage(err error) hostNoticeData {
 		}
 		if files := refusedSecretFiles(refused.Refusal); files != "" {
 			n.Text += ". Secret files the host cannot use: " + files
+		}
+		if len(refused.Labelled) > 0 {
+			n.Text += ". Containers with Dill's secret broker or secret-enabled labels: " + strings.Join(refused.Labelled, ", ")
 		}
 		for _, d := range refused.Refusal.GetDiagnostics() {
 			n.Diagnostics = append(n.Diagnostics, fmt.Sprintf("%s:%d: %s", d.GetFile(), d.GetLine(), d.GetMessage()))
@@ -378,7 +426,7 @@ func (h *Handler) hostMessage(err error) hostNoticeData {
 		n.Text = "Nothing was changed. Brine will not deploy this stack until the state under host-deploys can be read."
 	case errors.Is(err, hostdeploy.ErrEngineChanged), errors.Is(err, hostdeploy.ErrVariables), errors.Is(err, hostdeploy.ErrNeedsTakeOver),
 		errors.Is(err, hostdeploy.ErrTakeOverLabel), errors.Is(err, hostdeploy.ErrNotReviewed), errors.Is(err, hostdeploy.ErrBroker),
-		errors.Is(err, hostdeploy.ErrConfirmStack):
+		errors.Is(err, hostdeploy.ErrConfirmStack), errors.Is(err, hostdeploy.ErrLegacySecret):
 		// Brine's own errors, lowercase as errors are; the page shows a sentence.
 		n.Text = sentence(err.Error()) + ". Nothing was sent."
 	default:
@@ -429,6 +477,9 @@ func (h *Handler) hostSource(ctx context.Context, stack *store.Stack) (hostdeplo
 			if err != nil {
 				return nil, err
 			}
+			if !slices.Contains(names, stack.EffectiveEntrypoint()) {
+				return nil, missingEntrypoint(stack)
+			}
 			return hostdeploy.ArchiveFiles(names, func(n string) (string, error) { return h.store.ReadFile(stack.Name, n) })
 		}, Verify: func() bool { return h.RetainedRevisionOf(ctx, stack) == rev }}, nil
 	}
@@ -459,8 +510,19 @@ func (h *Handler) hostSource(ctx context.Context, stack *store.Stack) (hostdeplo
 		if err != nil {
 			return nil, err
 		}
+		// A tracked file deleted from the checkout is left out of the archive, so
+		// the entrypoint is looked for on disk.
+		if _, err := os.Lstat(filepath.Join(repo, filepath.FromSlash(stack.Git.Folder), filepath.FromSlash(stack.EffectiveEntrypoint()))); err != nil {
+			return nil, missingEntrypoint(stack)
+		}
 		return hostdeploy.ArchiveDir(repo, stack.Git.Folder, append(files, own...))
 	}}, nil
+}
+
+// missingEntrypoint is the source error of a stack whose entrypoint is not
+// among its files: there is nothing to plan, so nothing is uploaded.
+func missingEntrypoint(stack *store.Stack) error {
+	return fmt.Errorf("its entrypoint %s is not among the stack's files", stack.EffectiveEntrypoint())
 }
 
 func (h *Handler) hostPlan(w http.ResponseWriter, r *http.Request) {
@@ -506,7 +568,7 @@ func (h *Handler) hostPlan(w http.ResponseWriter, r *http.Request) {
 		Variables: vars, Source: src, Action: action,
 	})
 	if err != nil {
-		h.hostNotice(w, r, h.hostMessage(err))
+		h.hostNotice(w, r, h.stackMessage(stack, err))
 		return
 	}
 	d, err := reviewView(h, rec, h.csrf(r))
@@ -558,7 +620,7 @@ func (h *Handler) hostApply(w http.ResponseWriter, r *http.Request) {
 		Confirm: r.PostFormValue("confirm"),
 	})
 	if err != nil {
-		n := h.hostMessage(err)
+		n := h.stackMessage(stack, err)
 		w.Header().Set("X-Brine-Host-Apply", "not-sent")
 		w.WriteHeader(http.StatusConflict)
 		fmt.Fprintf(w, "%s. %s\n", n.Title, n.Text)
@@ -970,6 +1032,7 @@ func (h *Handler) addHostTarget(ctx context.Context, d *stackDetailData, stack *
 	d.HostDeploy, d.LocalDeploy = true, id == hostdeploy.LocalHost
 	d.GitAutoDeploys = h.GitAutoDeploys(stack)
 	d.GitAutoStatus = h.gitAutoStatusFor(stack)
+	d.LocalInventory, d.LocalInventoryChecked = h.localInventoryFor(stack)
 	d.HostName = h.hostName(id)
 	// Only what the host lists is offered. If it cannot be asked, nothing beyond
 	// Plan is offered and the page says why.

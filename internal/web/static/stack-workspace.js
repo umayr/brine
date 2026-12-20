@@ -19,6 +19,11 @@
         item.tabIndex = selected ? 0 : -1;
         document.getElementById(item.getAttribute('aria-controls')).hidden = !selected;
       }
+      // On a narrow screen the strip scrolls sideways: keep the chosen tab whole
+      // in view, without moving the page.
+      const strip = list.getBoundingClientRect(), box = next.getBoundingClientRect();
+      if (box.left < strip.left) list.scrollLeft -= strip.left - box.left;
+      else if (box.right > strip.right) list.scrollLeft += box.right - strip.right;
       const url = new URL(location.href);
       if (name === 'Compose') url.searchParams.delete('tab');
       else url.searchParams.set('tab', name.toLowerCase());

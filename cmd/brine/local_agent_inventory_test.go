@@ -4,16 +4,19 @@ import (
 	"bytes"
 	"context"
 	"errors"
+	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/umayr/brine/internal/engine"
 	"github.com/umayr/brine/internal/legacybroker"
 	"github.com/umayr/brine/internal/secretbroker"
 	"github.com/umayr/brine/internal/store"
+	"github.com/umayr/brine/internal/web"
 )
 
 func inventoryOf(stacks ...*store.Stack) localInventory {
@@ -26,12 +29,14 @@ func inventoryOf(stacks ...*store.Stack) localInventory {
 }
 
 func TestInventoryNamesEachReasonAndNothingElse(t *testing.T) {
-	in := inventoryOf(&store.Stack{Name: "plain"}, &store.Stack{Name: "brokered"}, &store.Stack{Name: "labelled"}, &store.Stack{Name: "reads-out"}, &store.Stack{Name: "remote", Host: "h1"})
+	in := inventoryOf(&store.Stack{Name: "plain"}, &store.Stack{Name: "brokered"}, &store.Stack{Name: "labelled", PklPath: "/data/stacks/labelled/compose.pkl"}, &store.Stack{Name: "reads-out"}, &store.Stack{Name: "remote", Host: "h1"})
+	in.engine = "podman"
+	in.engineSocket = "unix:///run/podman/podman.sock"
 	in.protected = func(s string) (bool, error) { return s == "brokered" || s == "remote", nil }
 	in.containers = func(context.Context) ([]engine.ContainerInfo, error) {
 		return []engine.ContainerInfo{
 			{ID: "1", Name: "/labelled_web", Stack: "labelled", Labels: map[string]string{"dill.secret-enabled": "SECRET-VALUE", "dill.broker.scope": "SECRET-VALUE", "dill.stack": "labelled"}},
-			{ID: "2", Name: "/plain_web", Stack: "plain", Labels: map[string]string{"dill.stack": "plain"}},
+			{ID: "2", Name: "/plain_web", Stack: "plain", Labels: map[string]string{"dill.managed": "true", "dill.stack": "plain", "dill.service": "web"}},
 		}, nil
 	}
 	in.confined = func(_ context.Context, s *store.Stack) (bool, error) { return s.Name == "reads-out", nil }
@@ -44,6 +49,10 @@ func TestInventoryNamesEachReasonAndNothingElse(t *testing.T) {
 		"brokered: refused: it uses the retired secret broker",
 		"labelled: refused: container labelled_web carries dill.broker.scope, dill.secret-enabled",
 		"reads-out: differs: its recipe reads outside its folder",
+		"Fix: Migrate it off the broker, or remove it, from its Variables tab.",
+		"Fix: Take it down with the dill program bundled in Brine: podman exec BRINE_CONTAINER dill -f /data/stacks/labelled/compose.pkl -p labelled --engine podman --engine-socket unix:///run/podman/podman.sock down -y, with BRINE_CONTAINER the name of Brine's container. On Docker that dill keeps the stack's network and reports it (\"remove manually after verifying ownership\"), so it exits 1 though the down worked: that is expected, and the network can stay. Then plan and deploy it again",
+		"If its recipe still declares secrets, that dill refuses the down too: wait for the later Brine release",
+		"Fix: Move the file it reads into the stack's folder",
 	} {
 		if !strings.Contains(got, want) {
 			t.Errorf("missing %q in\n%s", want, got)
@@ -53,6 +62,38 @@ func TestInventoryNamesEachReasonAndNothingElse(t *testing.T) {
 		if strings.Contains(got, not) {
 			t.Errorf("unexpected %q in\n%s", not, got)
 		}
+	}
+}
+
+// The legacy secret gate's refusals that leave no label to see are listed too,
+// each with its own reason and fix: a surviving strict-secret record, with no
+// containers at all, and a container whose secret history is unknown.
+func TestInventoryNamesTheLegacyGatesOtherRefusals(t *testing.T) {
+	in := inventoryOf(&store.Stack{Name: "hd-sstate"}, &store.Stack{Name: "stray"}, &store.Stack{Name: "plain"})
+	in.secretRecord = func(s string) (bool, error) { return s == "hd-sstate", nil }
+	in.containers = func(context.Context) ([]engine.ContainerInfo, error) {
+		return []engine.ContainerInfo{
+			{ID: "1", Name: "/stray_web", Stack: "stray", Labels: map[string]string{"dill.stack": "stray"}},
+			{ID: "2", Name: "/plain_web", Stack: "plain", Labels: map[string]string{"dill.managed": "true", "dill.stack": "plain", "dill.service": "web"}},
+		}, nil
+	}
+	var out bytes.Buffer
+	if status := in.report(context.Background(), &out); status != inventoryFindings {
+		t.Fatalf("status %d: %s", status, out.String())
+	}
+	got := out.String()
+	for _, want := range []string{
+		"hd-sstate: refused: Brine's retired strict-secret state still records it as secret-enabled",
+		"even with no containers. Fix: Brine offers no way to clear that record yet. Stop and Down still work.",
+		"stray: refused: container stray_web is not labelled as one of its Dill services",
+		"Fix: Find out what made container stray_web.",
+	} {
+		if !strings.Contains(got, want) {
+			t.Errorf("missing %q in\n%s", want, got)
+		}
+	}
+	if strings.Contains(got, "plain:") {
+		t.Errorf("a managed container was listed:\n%s", got)
 	}
 }
 
@@ -69,6 +110,9 @@ func TestInventoryIsIncompleteWhenACheckCannotRun(t *testing.T) {
 			in.containers = func(context.Context) ([]engine.ContainerInfo, error) { return nil, errors.New("x") }
 		},
 		"broker": func(in *localInventory) { in.protected = func(string) (bool, error) { return false, errors.New("x") } },
+		"secret record": func(in *localInventory) {
+			in.secretRecord = func(string) (bool, error) { return false, errors.New("x") }
+		},
 		"recipe": func(in *localInventory) {
 			in.confined = func(context.Context, *store.Stack) (bool, error) { return false, errors.New("x") }
 		},
@@ -254,7 +298,7 @@ func TestInventoryNamesAStackItCannotRead(t *testing.T) {
 	in.stacks = ro.ListReadable
 	var out bytes.Buffer
 	status := in.report(context.Background(), &out)
-	if status != inventoryIncomplete || !strings.Contains(out.String(), "stack broken cannot be read") || strings.Contains(out.String(), "nothing would change") {
+	if status != inventoryIncomplete || !strings.Contains(out.String(), "could not check: stack broken, which cannot be read") || strings.Contains(out.String(), "nothing would change") {
 		t.Fatalf("status %d: %q", status, out.String())
 	}
 }
@@ -275,5 +319,104 @@ func TestInventoryConfinedCheckIsIncompleteWhenVariablesAreUnreadable(t *testing
 	}
 	if _, err = confinedCheck(data, st, t.TempDir())(context.Background(), stack); err == nil || !strings.Contains(err.Error(), "variables are unreadable") {
 		t.Fatalf("got %v", err)
+	}
+}
+
+// At startup the inventory is logged, a line a finding with its fix, and handed
+// to the pages with when it was checked.
+func TestStartupInventoryIsLoggedAndShown(t *testing.T) {
+	in := inventoryOf(&store.Stack{Name: "reads-out"}, &store.Stack{Name: "plain"})
+	in.confined = func(_ context.Context, s *store.Stack) (bool, error) { return s.Name == "reads-out", nil }
+	in.containers = func(context.Context) ([]engine.ContainerInfo, error) { return nil, errors.New("SECRET-ENGINE-DETAIL") }
+	at := time.Date(2026, 12, 19, 10, 0, 0, 0, time.UTC)
+	var noted *web.LocalInventory
+	var logs []string
+	finished := make(chan struct{})
+	stop := startLocalInventory(context.Background(), in, nil, func(inv web.LocalInventory) { noted = &inv; close(finished) },
+		func(f string, a ...any) { logs = append(logs, fmt.Sprintf(f, a...)) }, func() time.Time { return at })
+	<-finished
+	stop()
+	if noted == nil || !noted.Checked.Equal(at) || len(noted.Findings) != 1 || noted.Findings[0].Stack != "reads-out" || noted.Findings[0].Fix == "" || len(noted.Unchecked) != 1 {
+		t.Fatalf("noted %+v", noted)
+	}
+	got := strings.Join(logs, "\n")
+	for _, want := range []string{`stack "reads-out" differs: its recipe reads outside its folder`, "Fix: Move the file it reads", "could not check containers labelled for the broker"} {
+		if !strings.Contains(got, want) {
+			t.Errorf("missing %q in\n%s", want, got)
+		}
+	}
+	if strings.Contains(got, "SECRET-ENGINE-DETAIL") || strings.Contains(got, "plain") {
+		t.Errorf("unexpected in\n%s", got)
+	}
+}
+
+// A clean inventory says so once in the log; one cut short by Brine stopping
+// notes nothing.
+func TestStartupInventoryCleanOrStopped(t *testing.T) {
+	var logs []string
+	logf := func(f string, a ...any) { logs = append(logs, fmt.Sprintf(f, a...)) }
+	noted := 0
+	finished := make(chan struct{})
+	stop := startLocalInventory(context.Background(), inventoryOf(&store.Stack{Name: "plain"}), nil, func(web.LocalInventory) { noted++; close(finished) }, logf, time.Now)
+	<-finished
+	stop()
+	if noted != 1 || len(logs) != 1 || !strings.Contains(logs[0], "nothing is refused or handled differently") {
+		t.Fatalf("noted %d, logs %q", noted, logs)
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	logs, noted = nil, 0
+	startLocalInventory(ctx, inventoryOf(&store.Stack{Name: "plain"}), nil, func(web.LocalInventory) { noted++ }, logf, time.Now)()
+	if noted != 0 || len(logs) != 0 {
+		t.Fatalf("stopped: noted %d, logs %q", noted, logs)
+	}
+}
+
+// Leaving run on an error, with Brine's context still live, stops a slow look at
+// once instead of waiting for it, notes nothing and still closes its sources.
+func TestStartupInventoryStopsWhenBrineLeavesOnAnError(t *testing.T) {
+	in := inventoryOf(&store.Stack{Name: "slow"})
+	started := make(chan struct{})
+	in.confined = func(ctx context.Context, _ *store.Stack) (bool, error) {
+		close(started)
+		<-ctx.Done() // a Pkl evaluation that takes minutes
+		return false, ctx.Err()
+	}
+	closed, noted := 0, 0
+	stop := startLocalInventory(context.Background(), in, func() { closed++ }, func(web.LocalInventory) { noted++ }, t.Logf, time.Now)
+	<-started
+	done := make(chan struct{})
+	go func() { stop(); close(done) }()
+	select {
+	case <-done:
+	case <-time.After(5 * time.Second):
+		t.Fatal("leaving waited on the look")
+	}
+	if closed != 1 || noted != 0 {
+		t.Fatalf("closed %d, noted %d", closed, noted)
+	}
+}
+
+// The sources close once the look is over, not when Brine leaves.
+func TestStartupInventoryClosesItsSourcesWhenDone(t *testing.T) {
+	closed := make(chan struct{})
+	stop := startLocalInventory(context.Background(), inventoryOf(&store.Stack{Name: "plain"}), func() { close(closed) }, func(web.LocalInventory) {}, t.Logf, time.Now)
+	defer stop()
+	select {
+	case <-closed:
+	case <-time.After(5 * time.Second):
+		t.Fatal("sources still open after the look")
+	}
+}
+
+func TestShellQuoteOnlyWhenNeeded(t *testing.T) {
+	for in, want := range map[string]string{
+		"/data/stacks/web/compose.pkl": "/data/stacks/web/compose.pkl",
+		"/data/my stack/compose.pkl":   "'/data/my stack/compose.pkl'",
+		"/data/it's/compose.pkl":       `'/data/it'\''s/compose.pkl'`,
+	} {
+		if got := shellQuote(in); got != want {
+			t.Errorf("shellQuote(%q) = %s, want %s", in, got, want)
+		}
 	}
 }

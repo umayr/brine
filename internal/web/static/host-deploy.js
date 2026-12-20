@@ -17,6 +17,31 @@
     result.innerHTML = '<div class="stack-loading"><span class="ui-spinner" aria-hidden="true"></span><span>Planning on the host…</span></div>';
     showPlanTab();
   });
+  // A plan that fails before any answer replaces the spinner with why; nothing
+  // was planned, so nothing can be applied. htmx swaps no error response.
+  const isPlan = elt => elt === button || elt?.hasAttribute?.('data-host-plan-button');
+  function planFailed(status, message) {
+    const note = document.createElement('p');
+    note.className = 'ui-notice ui-notice-warning';
+    note.setAttribute('role', 'status');
+    note.dataset.hostPlanFailed = '';
+    if (status === 401 || status === 403) {
+      const link = document.createElement('a');
+      link.href = '/login?next=' + encodeURIComponent(location.pathname);
+      link.textContent = 'Sign in again';
+      note.append('Your session may have expired. ', link, ' and plan again. Nothing was sent.');
+    } else if (status >= 400 && status < 500) {
+      note.textContent = ((message || '').trim() || `Brine answered ${status}.`) + ' Nothing was planned.';
+    } else {
+      note.textContent = 'Plan unavailable: Brine could not be reached or failed to answer. Nothing was planned; try again.';
+    }
+    result.replaceChildren(note);
+  }
+  document.addEventListener('htmx:sendError', event => { if (isPlan(event.detail.elt)) planFailed(0); });
+  document.addEventListener('htmx:timeout', event => { if (isPlan(event.detail.elt)) planFailed(0); });
+  document.addEventListener('htmx:responseError', event => {
+    if (isPlan(event.detail.elt)) planFailed(event.detail.xhr.status, event.detail.xhr.responseText);
+  });
   document.getElementById('dismiss-plan')?.addEventListener('click', () => {
     result.replaceChildren();
     planTab.hidden = true;
@@ -26,10 +51,68 @@
     if (event.detail.target === result) result.querySelector('button, input, a')?.focus?.();
   });
 
-  function readStatus(section, stack, id) {
+  // When the record cannot be read the page says why, and never shows success.
+  // Brine unreachable (a network error or a 5xx, as while it stops): the deploy
+  // may still be finishing. 401 or 403: the session may have expired. Another
+  // 4xx: the response's own message. The last answer, if any, stays in place.
+  function showProblem(section, status, message) {
     const final = section.querySelector('[data-host-final]');
-    htmx.ajax('GET', `/web/stacks/${encodeURIComponent(stack)}/host/status?request=${encodeURIComponent(id)}`, { target: final, swap: 'innerHTML' });
+    if (!final) return;
+    section.querySelector('[data-host-lost]')?.remove();
+    const note = document.createElement('p');
+    note.className = 'ui-notice ui-notice-warning';
+    note.setAttribute('role', 'status');
+    note.dataset.hostLost = '';
+    const link = document.createElement('a');
+    if (status === 401 || status === 403) {
+      link.href = '/login?next=' + encodeURIComponent(location.pathname + '?tab=history');
+      link.textContent = 'Sign in again';
+      note.append('Your session may have expired. ', link, ' to see the deploy\'s result.');
+    } else if (status >= 400 && status < 500) {
+      note.textContent = (message || '').trim() || `Brine answered ${status}.`;
+    } else {
+      // The stack's History lists the record once Brine answers again.
+      link.href = location.pathname + '?tab=history';
+      link.textContent = 'Reload to see its result';
+      note.append('Lost connection to Brine; the deploy may still be finishing. ', link, '.');
+    }
+    final.before(note);
   }
+
+  async function readStatus(section, stack, id) {
+    const final = section.querySelector('[data-host-final]');
+    let res;
+    try {
+      res = await fetch(`/web/stacks/${encodeURIComponent(stack)}/host/status?request=${encodeURIComponent(id)}`, { headers: brineHeaders({ 'HX-Request': 'true' }) });
+    } catch {
+      showProblem(section, 0);
+      return;
+    }
+    const body = await res.text().catch(() => '');
+    if (!res.ok) {
+      showProblem(section, res.status, body);
+      return;
+    }
+    final.innerHTML = body;
+    htmx.process(final);
+  }
+  // The record keeps reading itself while the deploy runs; a read that fails
+  // leaves the last answer in place and says why.
+  document.addEventListener('htmx:sendError', event => {
+    const elt = event.detail.elt;
+    if (elt?.matches?.('[data-host-record]')) showProblem(elt.closest('[data-host-review]') || elt.parentElement, 0);
+  });
+  document.addEventListener('htmx:responseError', event => {
+    const elt = event.detail.elt;
+    if (!elt?.matches?.('[data-host-record]')) return;
+    const xhr = event.detail.xhr;
+    showProblem(elt.closest('[data-host-review]') || elt.parentElement, xhr.status, xhr.responseText);
+  });
+  // Brine answering again takes the notice away.
+  document.addEventListener('htmx:afterRequest', event => {
+    const elt = event.detail.elt;
+    if (event.detail.successful && elt?.matches?.('[data-host-record]')) elt.closest('[data-host-review]')?.querySelector('[data-host-lost]')?.remove();
+  });
 
   window.hostApply = (event, form) => {
     event.preventDefault();

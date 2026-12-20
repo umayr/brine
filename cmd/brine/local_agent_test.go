@@ -229,11 +229,10 @@ func TestDillVersionIsTheBuiltInHostPackage(t *testing.T) {
 	}
 }
 
-// Local stacks stay on the dill program until every local feature works
-// through Brine's own agent.
-func TestLocalStacksUseTheDillProgram(t *testing.T) {
-	if localStacksUseAgent {
-		t.Fatal("the internal switch is on")
+// Local stacks deploy through Brine's own agent.
+func TestLocalStacksUseBrinesOwnAgent(t *testing.T) {
+	if !localStacksUseAgent {
+		t.Fatal("the internal switch is off")
 	}
 }
 

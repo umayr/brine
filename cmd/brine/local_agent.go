@@ -21,14 +21,23 @@ import (
 	"github.com/umayr/dill/host"
 )
 
-// localAgentDrain is how long a stopping Brine waits for deploys that its own
-// agent is running. Dill records the outcome of one that is still running.
-const localAgentDrain = 3 * time.Minute
+// The budget of a stopping Brine, inside a container's --stop-timeout of 200s:
+// deploys its own agent is running get localAgentDrain to finish; those still
+// running then are cancelled, and everything, the steps Dill is in and the
+// workers waiting for them, must end by localAgentShutdown after the drain
+// began, so their outcome can be recorded as cancelled. One still running then
+// may be recorded as unknown. HTTP shutdown takes up to 10s more, so Brine
+// always exits on its own. A Close without a Drain gives localAgentCancelGrace.
+const (
+	localAgentDrain       = 150 * time.Second
+	localAgentShutdown    = 190 * time.Second
+	localAgentCancelGrace = 40 * time.Second
+)
 
 // localAgent is Brine's own host, served by an agent inside Brine's process
 // with deploy access. Running Brine is the host's approval, so there is no
-// pairing. Local stacks deploy through it once localStacksUseAgent is on; until
-// then it only reads, and it does not open Dill's host package.
+// pairing. Local stacks deploy through it while localStacksUseAgent is on; with
+// the switch off it only reads, and it does not open Dill's host package.
 type localAgent struct {
 	service     *agenthost.Service
 	link        *agentlink.Local
@@ -38,6 +47,8 @@ type localAgent struct {
 	logf        func(format string, args ...any)
 	// own is the last answer naming the engine this agent serves.
 	own atomic.Pointer[cachedOwn]
+	// deadline is when a stopping Brine's wait ends, set when Drain begins.
+	deadline atomic.Pointer[time.Time]
 }
 
 func deployAccess() agentapi.Access { return agentapi.Access_ACCESS_DEPLOY }
@@ -133,14 +144,15 @@ func localBindRoot(st store.StackStore) func(string) (string, error) {
 }
 
 // localStacksUseAgent is the internal switch that moves local stacks from the
-// dill program to Brine's own agent. Each part of the move checks it, and it
-// stays off until every local feature works through the agent. Today it moves
-// the editor's Validate and Format; a local stack's plan, deploy, start, stop,
-// restart, down and teardown, which are then reviewed as a host stack's are;
-// delete with containers; per-service actions on Dill-managed containers; and
-// the stack's Containers tab. Only the secret broker's migration and removal
-// still run down through the dill program.
-var localStacksUseAgent = false
+// dill program to Brine's own agent. Each part of the move checks it. It is on:
+// it moves the editor's Validate and Format; a local stack's plan, deploy,
+// start, stop, restart, down and teardown, which are then reviewed as a host
+// stack's are; delete with containers; per-service actions on Dill-managed
+// containers; and the stack's Containers tab. Only the secret broker's
+// migration and removal still run down through the dill program. It stays a
+// variable until the runner is removed, so turning it off is one line, and the
+// tests of the runner path still run with it off.
+var localStacksUseAgent = true
 
 // localValidateOptions locates Pkl and the Pkl cache for validating and
 // formatting local stacks in Brine's process. The cache is the folder Brine's
@@ -220,10 +232,29 @@ func (a *localAgent) OwnEngine(ctx context.Context) (hosts.OwnEngine, error) {
 	return own, nil
 }
 
-// Close waits for running deploys, up to localAgentDrain, then stops the agent.
+// Drain is the first thing a stopping Brine does: the agent takes no new work
+// and the deploys it is running finish, for up to localAgentDrain. Brine still
+// answers meanwhile, so the deploys can be followed. Those still running after
+// it are cancelled.
+func (a *localAgent) Drain() (deadline time.Time) {
+	deadline = time.Now().Add(localAgentShutdown)
+	a.deadline.Store(&deadline)
+	if !a.service.Drain(localAgentDrain, a.logf) {
+		a.logf("a deploy was still running after %s, so it was cancelled; Dill records its outcome", localAgentDrain)
+	}
+	return deadline
+}
+
+// Close stops the agent. A deploy still running, one Drain cancelled or any
+// when Drain was not called, is cancelled and gets until the deadline Drain
+// set to end, or localAgentCancelGrace without a Drain.
 func (a *localAgent) Close() {
-	if !a.service.Shutdown(localAgentDrain) {
-		a.logf("a deploy was still running; Dill records its outcome")
+	wait := localAgentCancelGrace
+	if d := a.deadline.Load(); d != nil {
+		wait = max(time.Until(*d), 0)
+	}
+	if !a.service.Shutdown(wait) {
+		a.logf("a deploy was still running after it was cancelled, at the end of Brine's stop; its outcome may be recorded as unknown")
 	}
 	a.stop()
 	a.opening.Wait()

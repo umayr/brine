@@ -53,6 +53,7 @@ type deployHost struct {
 	planReqs []*agentapi.PlanRequest
 	existing []*agentapi.Container
 	status   *agentapi.RecordAnswer
+	uploads  int
 	applies  int
 	verb     string
 	// refusal, when set, is the host's answer to Plan.
@@ -85,6 +86,7 @@ func (d *deployHost) ListContainers(context.Context, *agentapi.ListContainersReq
 	return &agentapi.ListContainersResponse{Containers: d.existing}, nil
 }
 func (d *deployHost) UploadProject(context.Context, ...grpc.CallOption) (grpc.ClientStreamingClient[agentapi.UploadProjectRequest, agentapi.UploadProjectResponse], error) {
+	d.uploads++
 	return fakeUp{}, nil
 }
 func (d *deployHost) Plan(_ context.Context, in *agentapi.PlanRequest, _ ...grpc.CallOption) (*agentapi.PlanResponse, error) {

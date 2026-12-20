@@ -1,2 +1,3 @@
 {{$k := containerClass .}}{{template "ui/badge" (dict "Tone" $k.Tone "Label" $k.Label)}}
 <div id="container-status" hx-swap-oob="innerHTML">{{.Status}}</div>
+<span id="container-run-state" data-state="{{.State}}" hidden hx-swap-oob="outerHTML"></span>

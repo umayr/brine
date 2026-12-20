@@ -176,8 +176,24 @@ func (h *Handler) AutoDeployGit(ctx context.Context, name string) (GitAutoDeploy
 		out.AlreadySent = out.Sent != nil
 		return out, err
 	}
+	// A deploy on this machine is not cancelled when Brine stops: Brine waits
+	// for it, so the pass waits too and notes the deploy's outcome, within the
+	// deploy timeout. Nothing new starts once Brine is stopping.
+	if err := ctx.Err(); err != nil {
+		return out, err
+	}
+	deployCtx := ctx
+	if stack.Host == "" {
+		var cancel context.CancelFunc
+		if h.deployTimeout > 0 {
+			deployCtx, cancel = context.WithTimeout(context.WithoutCancel(ctx), h.deployTimeout)
+		} else {
+			deployCtx, cancel = context.WithCancel(context.WithoutCancel(ctx))
+		}
+		defer cancel()
+	}
 	// before runs once the plan is made and before anything is applied.
-	out.Deploy, err = h.AutomateHostDeploy(ctx, name, GitAutoDeployActor+out.Commit, hostdeploy.ActionUp, "", true, func() error {
+	out.Deploy, err = h.AutomateHostDeploy(deployCtx, name, GitAutoDeployActor+out.Commit, hostdeploy.ActionUp, "", true, func() error {
 		unlock()
 		return nil
 	})

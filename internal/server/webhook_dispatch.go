@@ -154,7 +154,13 @@ func (d *webhookDispatcher) Validate(ctx context.Context, t webhooks.Trigger) er
 	}
 	return nil
 }
+
+// webhookDiscoveryKey marks a context in which triggers are only being
+// offered, not requested: a stack the gates refuse is left out, not logged.
+type webhookDiscoveryKey struct{}
+
 func (d *webhookDispatcher) WebhookOptions(ctx context.Context) ([]web.WebhookOption, error) {
+	ctx = context.WithValue(ctx, webhookDiscoveryKey{}, true)
 	out := []web.WebhookOption{}
 	if opt, ok := d.procedureOption(); ok {
 		out = append(out, opt)

@@ -1,11 +1,14 @@
 package hostdeploy
 
 import (
+	"cmp"
 	"context"
 	"crypto/hmac"
 	"crypto/sha256"
 	"errors"
 	"io"
+	"log"
+	"sort"
 	"strings"
 	"sync"
 	"time"
@@ -114,7 +117,14 @@ func (e *BlockedError) Error() string {
 }
 
 // Refused is Dill's refusal, as a value.
-type Refused struct{ Refusal *agentapi.Refusal }
+type Refused struct {
+	Refusal *agentapi.Refusal
+	// Labelled names, for a broker_managed refusal, each container of the
+	// stack that carries Dill's secret broker or secret-enabled labels and
+	// those labels, as the host listed them: "web-1 (dill.secret-enabled)".
+	// Never a label's value.
+	Labelled []string
+}
 
 func (e *Refused) Error() string {
 	if e.Refusal.GetReason() == "" {
@@ -138,6 +148,14 @@ type Service struct {
 	Dir     Directory
 	Store   *Store
 	Secrets *secretfiles.Manager
+	// LocalGate, when set, admits an action that uses the project (deploy,
+	// start, restart, teardown) on a stack of Brine's own host. It is the gate
+	// the dill program had: a stack with a retired strict-secret record, a
+	// container with Dill's secret-enabled label, or containers whose secret
+	// history is unknown is not deployed. Stop and down are not gated, as
+	// there.
+	// Set at startup.
+	LocalGate func(ctx context.Context, stack string) error
 	// Variables are read again at Apply, never stored.
 
 	mu    sync.Mutex
@@ -308,6 +326,9 @@ func (s *Service) Plan(ctx context.Context, in PlanInput) (*Record, error) {
 			return nil, ErrBroker
 		}
 	}
+	if err := s.admitLocal(ctx, in.Stack, in.Host, action, in.Actor); err != nil {
+		return nil, err
+	}
 	client, desc, err := s.describe(ctx, in.Host, action)
 	if err != nil {
 		return nil, err
@@ -422,9 +443,97 @@ func (s *Service) plan(ctx context.Context, c agentapi.HostServiceClient, req *a
 		return nil, err
 	}
 	if ref := answer.GetRefusal(); ref != nil || answer.GetPlan() == nil {
-		return nil, &Refused{ref}
+		refused := &Refused{Refusal: ref}
+		if ref.GetReason() == ReasonBrokerManaged {
+			refused.Labelled = labelledContainers(ctx, c, req.GetStack())
+		}
+		return nil, refused
 	}
 	return answer.GetPlan(), nil
+}
+
+// ErrLegacySecret is LocalGate's refusal, in the pages' words.
+var ErrLegacySecret = errors.New("this stack has a retired strict-secret record, or containers whose secret history is unknown or secret-enabled, so Brine does not deploy, start, restart or tear it down")
+
+// admitLocal applies LocalGate to an action that uses the project on Brine's
+// own host. The page gets ErrLegacySecret's sentence only; the cause, which
+// can name a path in the data directory, goes to the log.
+func (s *Service) admitLocal(ctx context.Context, stack, host, action, actor string) error {
+	if s.LocalGate == nil || host != LocalHost || !NeedsProject(action) {
+		return nil
+	}
+	if err := s.LocalGate(ctx, stack); err != nil {
+		if action == "" {
+			action = ActionUp
+		}
+		log.Printf("stack %s: %s for %s refused by the legacy secret gate: %v", stack, action, actorSource(actor), err)
+		var c interface{ LegacyCause() string }
+		if errors.As(err, &c) {
+			return &LegacySecretError{Cause: c.LegacyCause()}
+		}
+		return &LegacySecretError{}
+	}
+	return nil
+}
+
+// LegacySecretError is LocalGate's refusal, with the cause that applies when
+// the gate gave one in its fixed words. It is ErrLegacySecret to errors.Is.
+type LegacySecretError struct{ Cause string }
+
+func (e *LegacySecretError) Error() string {
+	if e.Cause == "" {
+		return ErrLegacySecret.Error()
+	}
+	return "Brine does not deploy, start, restart or tear down this stack: " + e.Cause
+}
+
+func (e *LegacySecretError) Is(target error) bool { return target == ErrLegacySecret }
+
+// actorSource names where a request came from, for the log, by its actor:
+// a webhook, Git auto-deploy, or a person on the pages or the API.
+func actorSource(actor string) string {
+	switch {
+	case strings.HasPrefix(actor, "webhook: "):
+		return actor
+	case strings.HasPrefix(actor, "git: "):
+		return "Git auto-deploy"
+	case actor == "":
+		return "an unnamed request"
+	}
+	return "a person (" + actor + ") on the pages or the API"
+}
+
+// ReasonBrokerManaged is Dill's refusal of a stack whose containers carry its
+// secret broker or secret-enabled labels.
+const ReasonBrokerManaged = "broker_managed"
+
+// labelledContainers names the stack's containers that carry Dill's secret
+// broker or secret-enabled labels, with those labels, or nil when the host
+// does not list them.
+func labelledContainers(ctx context.Context, c agentapi.HostServiceClient, stack string) []string {
+	list, err := c.ListContainers(ctx, &agentapi.ListContainersRequest{})
+	if err != nil {
+		return nil
+	}
+	var out []string
+	for _, ct := range list.GetContainers() {
+		if ct.GetStack() != stack {
+			continue
+		}
+		var labels []string
+		for k := range ct.GetLabels() {
+			if k == "dill.secret-enabled" || strings.HasPrefix(k, "dill.broker") {
+				labels = append(labels, k)
+			}
+		}
+		if len(labels) == 0 {
+			continue
+		}
+		sort.Strings(labels)
+		out = append(out, strings.TrimPrefix(ct.GetName(), "/")+" ("+strings.Join(labels, ", ")+")")
+	}
+	sort.Strings(out)
+	return out
 }
 
 // Why a stop or down was planned without the project.
@@ -689,6 +798,11 @@ func (s *Service) Apply(ctx context.Context, in ApplyInput) (*Run, error) {
 	if rec.ActionName() == ActionTeardown && (rec.Stack == "" || in.Confirm != rec.Stack) {
 		return nil, ErrConfirmStack
 	}
+	// Checked again: the record or the containers may have changed since the
+	// review.
+	if err := s.admitLocal(ctx, rec.Stack, rec.Host, rec.ActionName(), cmp.Or(in.Actor, rec.Actor)); err != nil {
+		return nil, err
+	}
 	client, desc, err := s.describe(ctx, rec.Host, rec.ActionName())
 	if err != nil {
 		return nil, err
@@ -823,7 +937,7 @@ func (s *Service) answer(rec *Record, a *agentapi.RecordAnswer) (*Record, bool, 
 	if ref.GetReason() == "not_found" {
 		return rec, false, nil
 	}
-	return rec, false, &Refused{ref}
+	return rec, false, &Refused{Refusal: ref}
 }
 
 // Cancel asks the host to cancel the request and saves the record it answers,
@@ -898,7 +1012,7 @@ func (s *Service) Fence(ctx context.Context, stack, id string) (*Record, error) 
 	}
 	res := resp.GetAnswer().GetResult()
 	if res == nil {
-		return rec, &Refused{resp.GetAnswer().GetRefusal()}
+		return rec, &Refused{Refusal: resp.GetAnswer().GetRefusal()}
 	}
 	rec.Fenced = res.GetReason() == "fenced"
 	return rec, s.keep(rec, res)

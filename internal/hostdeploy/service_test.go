@@ -5,6 +5,7 @@ import (
 	"errors"
 	"io"
 	"os"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -385,6 +386,27 @@ func TestPlanRefusalIsAValue(t *testing.T) {
 	}
 }
 
+func TestBrokerRefusalNamesTheLabelledContainers(t *testing.T) {
+	f := newFake()
+	f.plan = &agentapi.PlanResponse{Answer: &agentapi.PlanResponse_Refusal{Refusal: &agentapi.Refusal{Reason: ReasonBrokerManaged}}}
+	f.containers = []*agentapi.Container{
+		{Name: "/web-worker", Stack: "web", Labels: map[string]string{"dill.secret-enabled": "SECRET-VALUE", "dill.stack": "web"}},
+		{Name: "/web-app", Stack: "web", Labels: map[string]string{"dill.broker.handle": "SECRET-VALUE", "dill.secret-enabled": "1"}},
+		{Name: "/web-plain", Stack: "web", Labels: map[string]string{"dill.stack": "web"}},
+		{Name: "/other", Stack: "other", Labels: map[string]string{"dill.secret-enabled": "1"}},
+	}
+	s, in := setup(t, f)
+	_, err := s.Plan(context.Background(), in)
+	var r *Refused
+	if !errors.As(err, &r) {
+		t.Fatalf("err = %v", err)
+	}
+	want := []string{"web-app (dill.broker.handle, dill.secret-enabled)", "web-worker (dill.secret-enabled)"}
+	if !slices.Equal(r.Labelled, want) {
+		t.Fatalf("labelled = %q, want %q", r.Labelled, want)
+	}
+}
+
 func TestUnreadableStateBlocks(t *testing.T) {
 	f := newFake()
 	s, in := setup(t, f)
@@ -588,5 +610,71 @@ func TestSecretWriteRetriesWhileTheStackIsBusy(t *testing.T) {
 	}
 	if err := (hostWriter{f}).Write(context.Background(), "web", req, []byte("v")); !errors.Is(err, secretfiles.ErrUnavailable) || f.written != busyRetries+1 {
 		t.Fatalf("write: %v after %d tries", err, f.written)
+	}
+}
+
+// A deploy on Brine's own host passes the dill program's legacy secret gate,
+// at the review and again at apply. Stop and down, and paired hosts, are not
+// gated.
+func TestLocalGateRefusesAtPlanAndApply(t *testing.T) {
+	f := newFake()
+	s, in := setup(t, f)
+	in.Host = LocalHost
+	refuse := true
+	s.LocalGate = func(_ context.Context, stack string) error {
+		if stack != "web" {
+			t.Fatalf("gate asked about %q", stack)
+		}
+		if refuse {
+			return errors.New("strict secret functionality is disabled")
+		}
+		return nil
+	}
+	if _, err := s.Plan(context.Background(), in); !errors.Is(err, ErrLegacySecret) || err.Error() != ErrLegacySecret.Error() {
+		// A cause without fixed words goes to the log only.
+		t.Fatalf("plan: %v", err)
+	}
+	if all, _ := s.Store.List("web"); len(all) != 0 {
+		t.Fatal("a refused plan left a record")
+	}
+	refuse = false
+	rec, err := s.Plan(context.Background(), in)
+	if err != nil {
+		t.Fatal(err)
+	}
+	refuse = true
+	if _, err := s.Apply(context.Background(), applyIn(rec, in)); !errors.Is(err, ErrLegacySecret) || f.applies != 0 {
+		t.Fatalf("apply: %v, applies %d", err, f.applies)
+	}
+	for _, action := range []string{ActionStop, ActionDown} {
+		if err := s.admitLocal(context.Background(), "web", LocalHost, action, "operator"); err != nil {
+			t.Fatalf("%s gated: %v", action, err)
+		}
+	}
+	if err := s.admitLocal(context.Background(), "web", "h1", ActionUp, "operator"); err != nil {
+		t.Fatalf("paired host gated: %v", err)
+	}
+}
+
+type causedRefusal string
+
+func (c causedRefusal) Error() string       { return "strict secret functionality is disabled: " + string(c) }
+func (c causedRefusal) LegacyCause() string { return string(c) }
+
+// The gate's cause, when it gives one in its fixed words, is the page's
+// sentence, so a retired record and a labelled container read differently.
+func TestLocalGateRefusalSaysWhichCause(t *testing.T) {
+	f := newFake()
+	s, in := setup(t, f)
+	in.Host = LocalHost
+	s.LocalGate = func(context.Context, string) error {
+		return causedRefusal("its container web-1 carries dill.secret-enabled")
+	}
+	_, err := s.Plan(context.Background(), in)
+	if !errors.Is(err, ErrLegacySecret) || err.Error() != "Brine does not deploy, start, restart or tear down this stack: its container web-1 carries dill.secret-enabled" {
+		t.Fatalf("plan: %v", err)
+	}
+	if all, _ := s.Store.List("web"); len(all) != 0 {
+		t.Fatal("a refused plan left a record")
 	}
 }

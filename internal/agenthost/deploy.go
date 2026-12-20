@@ -3,8 +3,11 @@ package agenthost
 import (
 	"context"
 	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
+	"sort"
+	"strings"
 	"sync"
 	"time"
 
@@ -381,6 +384,41 @@ func (s *Service) stopping() error {
 		return agentapi.NewError(agentapi.ReasonBusy, "the agent is stopping")
 	}
 	return nil
+}
+
+// Drain is what Brine's own agent does when Brine stops. Like Shutdown it takes
+// no new uploads, plans or applies, but it lets the running applies finish, for
+// no longer than wait, and logs what it waits for. Those still running then are
+// cancelled, as Shutdown cancels them, and left as Dill records them. It returns
+// whether every operation finished.
+func (s *Service) Drain(wait time.Duration, logf func(format string, args ...any)) bool {
+	s.deploying.mu.Lock()
+	s.deploying.draining = true
+	running := make([]*operation, 0, len(s.deploying.running))
+	names := make([]string, 0, len(s.deploying.running))
+	for id, op := range s.deploying.running {
+		running = append(running, op)
+		names = append(names, fmt.Sprintf("%s (request %s)", op.stack, id))
+	}
+	s.deploying.mu.Unlock()
+	if len(running) == 0 {
+		return true
+	}
+	sort.Strings(names)
+	logf("Brine is stopping: waiting up to %s for %d running deploys to finish: %s", wait, len(running), strings.Join(names, ", "))
+	limit := time.After(wait)
+	for _, op := range running {
+		select {
+		case <-op.done:
+		case <-limit:
+			for _, op := range running {
+				op.cancel()
+			}
+			return false
+		}
+	}
+	logf("Brine is stopping: the running deploys finished")
+	return true
 }
 
 // Shutdown is what the agent does on SIGTERM. It stops taking uploads, plans and

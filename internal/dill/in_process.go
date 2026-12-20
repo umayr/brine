@@ -37,6 +37,12 @@ func (r *Runner) validateInProcess(ctx context.Context, pklPath string, text *st
 	options.Stack = stack
 	result, err := host.Validate(ctx, options, recipe, text)
 	if err != nil {
+		var failed *host.Error
+		if errors.As(err, &failed) {
+			if outside, ok := OutsideFolder(failed.Detail, recipe.Root); ok {
+				return errors.New(outside)
+			}
+		}
 		return inProcessError("validate", err)
 	}
 	if result.Valid {
@@ -45,6 +51,9 @@ func (r *Runner) validateInProcess(ctx context.Context, pklPath string, text *st
 	message := result.Detail
 	if message == "" {
 		message = "invalid configuration"
+	}
+	if outside, ok := OutsideFolder(message, recipe.Root); ok {
+		return errors.New(outside)
 	}
 	if result.Reason == host.ReasonEvaluationFailed && len(result.Diagnostics) > 0 {
 		diagnostics := make([]Diagnostic, 0, len(result.Diagnostics))

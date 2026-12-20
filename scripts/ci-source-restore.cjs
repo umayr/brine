@@ -19,9 +19,11 @@ async function main(){
  const local=n=>path.join(root,n);
  for(const dir of ['data','data/secret-state','archive','keys','engine']) fs.mkdirSync(local(dir),{mode:0o700});
  fs.writeFileSync(local('keys/source'),randomBytes(32),{mode:0o600,flag:'wx'});
- let reads=0,writes=0,refuseReads=false,cid,browser;
+ let reads=0,writes=0,markers=0,refuseReads=false,cid,browser;
  const engine=http.createServer((req,res)=>{
-  if(!['GET','HEAD'].includes(req.method)){writes++;res.writeHead(405).end();return}
+  // Brine's own agent leaves Dill's state marker volume on its engine; that is
+  // the one write allowed, and it is refused so nothing is created.
+  if(!['GET','HEAD'].includes(req.method)){let body='';req.on('data',c=>{body+=c});req.on('end',()=>{let marker=false;try{const labels=JSON.parse(body).Labels||{};marker=/\/volumes\/create$/.test(new URL(req.url,'http://f').pathname)&&labels['dill.state-marker']==='1'&&typeof labels['dill.state-dir']==='string'&&labels['dill.state-dir'].startsWith('/')}catch{}marker?markers++:writes++;res.writeHead(405).end()});return}
   if(req.url==='/_ping'){res.setHeader('API-Version','1.47');res.end('OK');return}
   if(/^\/(v[\d.]+\/)?containers\/json\b/.test(req.url)){reads++;if(refuseReads){res.writeHead(503).end();return}}
   res.setHeader('Content-Type','application/json');res.end('[]');

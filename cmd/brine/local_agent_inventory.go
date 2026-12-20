@@ -16,7 +16,9 @@ import (
 	"github.com/umayr/brine/internal/configvars"
 	"github.com/umayr/brine/internal/engine"
 	"github.com/umayr/brine/internal/legacybroker"
+	"github.com/umayr/brine/internal/secretbindings"
 	"github.com/umayr/brine/internal/store"
+	"github.com/umayr/brine/internal/web"
 	"github.com/umayr/dill/host"
 )
 
@@ -27,11 +29,21 @@ type localInventory struct {
 	// stacks lists the readable stacks and the names of those that are not.
 	stacks    func() ([]*store.Stack, []string, error)
 	protected func(stack string) (bool, error)
+	// secretRecord reports whether the retired strict-secret state records the
+	// stack as secret-enabled; nil when there is no such state.
+	secretRecord func(stack string) (bool, error)
 	// containers lists the engine's containers.
 	containers func(ctx context.Context) ([]engine.ContainerInfo, error)
 	// confined evaluates the stack's recipe as an agent does, inside its own
 	// folder. It reports whether the recipe reaches outside it.
 	confined func(ctx context.Context, stack *store.Stack) (outside bool, err error)
+	// engine is Brine's engine name, docker or podman, for the commands the
+	// findings give.
+	engine string
+	// engineSocket is Brine's --engine-socket, if it was given. The dill
+	// program in Brine's container is given it too: without it, it guesses,
+	// and on Podman it guesses the rootless socket.
+	engineSocket string
 }
 
 // outsideRoot is the words Pkl uses when a recipe reads a file outside the
@@ -50,24 +62,40 @@ type exitStatus int
 
 func (e exitStatus) Error() string { return fmt.Sprintf("exit status %d", int(e)) }
 
-// report writes what would be refused or behave differently once local stacks
-// use Brine's own agent. It writes names and reasons only: no variable value,
-// secret path or file content. It returns the exit status: inventoryClear for
-// nothing to report, inventoryFindings for findings, and inventoryIncomplete
-// when a check could not run, which wins over findings.
-func (in localInventory) report(ctx context.Context, out io.Writer) int {
-	complete := true
+// Fixed words of the inventory's findings.
+const (
+	reasonBroker  = "it uses the retired secret broker, so the agent refuses to plan or deploy it"
+	fixBroker     = "Migrate it off the broker, or remove it, from its Variables tab"
+	reasonOutside = "its recipe reads outside its folder; the agent evaluates only that folder, so validate, plan and deploy fail there"
+	fixOutside    = "Move the file it reads into the stack's folder (for a Git stack, its subfolder) and import it from there"
+	// The agent refuses Stop, Down and Teardown of such a stack too, so the
+	// fix is the dill program bundled in Brine's image, run by a person. That
+	// program refuses too when the recipe still declares secrets, which Brine
+	// does not know here, so both cases are given.
+	fixLabelledFmt = "Take it down with the dill program bundled in Brine: %[1]s exec BRINE_CONTAINER dill -f %[2]s -p %[3]s --engine %[1]s%[4]s down -y, with BRINE_CONTAINER the name of Brine's container. On Docker that dill keeps the stack's network and reports it (\"remove manually after verifying ownership\"), so it exits 1 though the down worked: that is expected, and the network can stay. Then plan and deploy it again, so its containers are made without that label. If its recipe still declares secrets, that dill refuses the down too: wait for the later Brine release that offers this removal on the stack page"
+	reasonLabelFmt = "container %s carries %s, so the agent refuses to deploy over it as managed by the broker or strict secrets"
+	// The legacy secret gate's other refusals, which leave no label to see.
+	reasonRecord     = "Brine's retired strict-secret state still records it as secret-enabled, so the agent refuses to plan, deploy, start, restart or tear it down, even with no containers"
+	fixRecord        = "Brine offers no way to clear that record yet. Stop and Down still work. Keep the stack as it is until a reviewed removal of the record is available, or create it again under a new name, which has no record"
+	reasonUnknownFmt = "container %s is not labelled as one of its Dill services (dill.managed, dill.stack and dill.service), so its secret history is unknown and the agent refuses to plan, deploy, start, restart or tear it down"
+	fixUnknownFmt    = "Find out what made container %s. If it is not this stack's, remove it or recreate it without the dill.stack label; then plan again"
+)
+
+// collect finds what would be refused or behave differently once local stacks
+// use Brine's own agent. It keeps names and reasons only: no variable value,
+// secret path or file content. Unchecked names each check that could not run.
+func (in localInventory) collect(ctx context.Context) web.LocalInventory {
+	var inv web.LocalInventory
 	incomplete := func(format string, args ...any) {
-		complete = false
-		fmt.Fprintf(out, "could not check: "+format+"\n", args...)
+		inv.Unchecked = append(inv.Unchecked, fmt.Sprintf(format, args...))
 	}
 	stacks, unreadable, err := in.stacks()
 	if err != nil {
-		incomplete("the stacks cannot be read")
-		return inventoryIncomplete
+		incomplete("the stacks, which cannot be read")
+		return inv
 	}
 	for _, name := range unreadable {
-		incomplete("stack %s cannot be read", name)
+		incomplete("stack %s, which cannot be read", name)
 	}
 	var local []*store.Stack
 	for _, s := range stacks {
@@ -81,22 +109,27 @@ func (in localInventory) report(ctx context.Context, out io.Writer) int {
 	haveContainers := false
 	if in.containers != nil {
 		if containers, err = in.containers(ctx); err != nil {
-			incomplete("the engine does not answer, so containers labelled for the broker or strict secrets are not listed")
+			incomplete("containers labelled for the broker or strict secrets, because the engine does not answer")
 		} else {
 			haveContainers = true
 		}
 	}
-	findings := 0
-	say := func(stack, kind, format string, args ...any) {
-		findings++
-		fmt.Fprintf(out, "%s: %s: %s\n", stack, kind, fmt.Sprintf(format, args...))
+	say := func(stack, kind, reason, fix string) {
+		inv.Findings = append(inv.Findings, web.LocalInventoryFinding{Stack: stack, Kind: kind, Reason: reason, Fix: fix})
 	}
 	for _, s := range local {
 		if in.protected != nil {
 			if protected, err := in.protected(s.Name); err != nil {
-				incomplete("whether %s uses the retired secret broker is unreadable", s.Name)
+				incomplete("whether %s uses the retired secret broker, which is unreadable", s.Name)
 			} else if protected {
-				say(s.Name, "refused", "it uses the retired secret broker, so the agent path refuses to plan or deploy it; stop and teardown are not blocked by that")
+				say(s.Name, "refused", reasonBroker, fixBroker)
+			}
+		}
+		if in.secretRecord != nil {
+			if enabled, err := in.secretRecord(s.Name); err != nil {
+				incomplete("whether %s has a retired strict-secret record, which is unreadable", s.Name)
+			} else if enabled {
+				say(s.Name, "refused", reasonRecord, fixRecord)
 			}
 		}
 		if haveContainers {
@@ -111,10 +144,13 @@ func (in localInventory) report(ctx context.Context, out io.Writer) int {
 					}
 				}
 				if len(labels) == 0 {
+					if c.Labels["dill.managed"] != "true" || c.Labels["dill.stack"] != s.Name || c.Labels["dill.service"] == "" {
+						say(s.Name, "refused", fmt.Sprintf(reasonUnknownFmt, containerName(c)), fmt.Sprintf(fixUnknownFmt, containerName(c)))
+					}
 					continue
 				}
 				sort.Strings(labels)
-				say(s.Name, "refused", "container %s carries %s, so the agent path refuses it as managed by the broker or strict secrets", containerName(c), strings.Join(labels, ", "))
+				say(s.Name, "refused", fmt.Sprintf(reasonLabelFmt, containerName(c), strings.Join(labels, ", ")), fmt.Sprintf(fixLabelledFmt, in.engineName(), shellQuote(s.PklPath), s.Name, in.socketFlag()))
 			}
 		}
 		if in.confined == nil {
@@ -125,19 +161,35 @@ func (in localInventory) report(ctx context.Context, out io.Writer) int {
 		case err != nil:
 			incomplete("whether the recipe of %s stays inside its folder (%v)", s.Name, err)
 		case outside:
-			say(s.Name, "differs", "its recipe reads outside its folder; the agent evaluates only that folder, so validate, plan and deploy fail there")
+			say(s.Name, "differs", reasonOutside, fixOutside)
 		}
 	}
+	return inv
+}
+
+// report writes the inventory, one finding or unchecked check a line, and
+// returns the exit status: inventoryClear for nothing to report,
+// inventoryFindings for findings, and inventoryIncomplete when a check could not
+// run, which wins over findings.
+func (in localInventory) report(ctx context.Context, out io.Writer) int {
+	inv := in.collect(ctx)
+	for _, u := range inv.Unchecked {
+		fmt.Fprintf(out, "could not check: %s\n", u)
+	}
+	for _, f := range inv.Findings {
+		fmt.Fprintf(out, "%s: %s: %s. Fix: %s.\n", f.Stack, f.Kind, f.Reason, f.Fix)
+	}
+	complete := len(inv.Unchecked) == 0
 	switch {
-	case findings == 0 && complete:
+	case len(inv.Findings) == 0 && complete:
 		fmt.Fprintln(out, "nothing would change")
-	case findings == 0:
+	case len(inv.Findings) == 0:
 		fmt.Fprintln(out, "no finding, but the inventory is incomplete")
 	}
 	switch {
 	case !complete:
 		return inventoryIncomplete
-	case findings > 0:
+	case len(inv.Findings) > 0:
 		return inventoryFindings
 	}
 	return inventoryClear
@@ -164,30 +216,31 @@ func runLocalAgentInventory(cfg *config.Config, out io.Writer) error {
 	if err != nil {
 		return err
 	}
-	in := localInventory{stacks: st.ListReadable}
-
-	records := legacybroker.Open(cfg.DataDir)
-	if state, err := legacybroker.OpenStateReadOnly(cfg.DataDir, records); err == nil {
-		defer state.Close()
-		in.protected = state.Protected
-	} else {
-		in.protected = func(string) (bool, error) { return false, err }
-	}
-
+	var containers func(context.Context) ([]engine.ContainerInfo, error)
 	docker, err := engine.NewDockerEngineWithHost(effectiveEngineHost(cfg))
 	if err == nil {
 		defer docker.Close()
-		in.containers = docker.ListContainers
+		containers = docker.ListContainers
 	} else {
-		in.containers = func(context.Context) ([]engine.ContainerInfo, error) { return nil, err }
+		containers = func(context.Context) ([]engine.ContainerInfo, error) { return nil, err }
 	}
-
 	cache, err := os.MkdirTemp("", "brine-inventory-")
 	if err != nil {
 		return err
 	}
 	defer os.RemoveAll(cache)
-	in.confined = confinedCheck(cfg.DataDir, st, cache)
+	// The retired strict-secret state, read only; none is none to check.
+	var secretRecord func(string) (bool, error)
+	switch state, err := openSecretState(cfg.DataDir, false); {
+	case err != nil:
+		secretRecord = func(string) (bool, error) { return false, err }
+	case state != nil:
+		defer state.Close()
+		secretRecord = func(stack string) (bool, error) { return state.SecretEnabled(secretbindings.DeploymentID(stack)) }
+	}
+	in, closeInventory := openLocalInventory(cfg.DataDir, cfg.Engine, st, containers, secretRecord, cache)
+	in.engineSocket = cfg.EngineSocket
+	defer closeInventory()
 
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Minute)
 	defer cancel()
@@ -196,6 +249,85 @@ func runLocalAgentInventory(cfg *config.Config, out io.Writer) error {
 		return nil
 	default:
 		return exitStatus(status)
+	}
+}
+
+// socketFlag is the dill program's --engine-socket for Brine's own engine, with
+// a leading space, or nothing when Brine was not given one.
+func (in localInventory) socketFlag() string {
+	if in.engineSocket == "" {
+		return ""
+	}
+	return " --engine-socket " + shellQuote(in.engineSocket)
+}
+
+// engineName is the engine the findings' commands name.
+func (in localInventory) engineName() string {
+	if in.engine == "podman" {
+		return "podman"
+	}
+	return "docker"
+}
+
+// shellQuote quotes a path for a POSIX shell when it needs it.
+func shellQuote(s string) string {
+	if s != "" && strings.Trim(s, "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789/._:-") == "" {
+		return s
+	}
+	return "'" + strings.ReplaceAll(s, "'", `'\''`) + "'"
+}
+
+// openLocalInventory gathers the inventory's sources: the stacks, the retired
+// broker's state opened read-only, the engine's containers and Pkl with cache.
+// The returned func closes what it opened.
+func openLocalInventory(dataDir, engineName string, st *store.FSStore, containers func(context.Context) ([]engine.ContainerInfo, error), secretRecord func(string) (bool, error), cache string) (localInventory, func()) {
+	in := localInventory{stacks: st.ListReadable, containers: containers, secretRecord: secretRecord, engine: engineName}
+	closer := func() {}
+	records := legacybroker.Open(dataDir)
+	if state, err := legacybroker.OpenStateReadOnly(dataDir, records); err == nil {
+		closer = func() { state.Close() }
+		in.protected = state.Protected
+	} else {
+		in.protected = func(string) (bool, error) { return false, err }
+	}
+	in.confined = confinedCheck(dataDir, st, cache)
+	return in, closer
+}
+
+// startLocalInventory looks, once in the background, for local stacks that
+// Brine's own agent refuses or handles differently, then logs each finding with
+// its fix and hands the result to the pages. closeSources, if set, runs once the
+// look is over. The returned func stops the look if it is still going, as Brine
+// is leaving however it leaves, and waits for it.
+func startLocalInventory(ctx context.Context, in localInventory, closeSources func(), note func(web.LocalInventory), logf func(string, ...any), now func() time.Time) (stop func()) {
+	ctx, cancel := context.WithCancel(ctx)
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		if closeSources != nil {
+			defer closeSources()
+		}
+		ctx, cancelTimeout := context.WithTimeout(ctx, 5*time.Minute)
+		defer cancelTimeout()
+		inv := in.collect(ctx)
+		if errors.Is(ctx.Err(), context.Canceled) {
+			return // Brine is stopping
+		}
+		inv.Checked = now()
+		for _, u := range inv.Unchecked {
+			logf("local stacks through Brine's own agent: could not check %s", u)
+		}
+		for _, f := range inv.Findings {
+			logf("local stacks through Brine's own agent: stack %q %s: %s. Fix: %s.", f.Stack, f.Kind, f.Reason, f.Fix)
+		}
+		if len(inv.Findings) == 0 && len(inv.Unchecked) == 0 {
+			logf("local stacks through Brine's own agent: nothing is refused or handled differently")
+		}
+		note(inv)
+	}()
+	return func() {
+		cancel()
+		<-done
 	}
 }
 

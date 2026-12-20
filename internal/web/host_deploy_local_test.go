@@ -4,11 +4,13 @@ import (
 	"context"
 	"errors"
 	"net/url"
+	"os"
 	"strings"
 	"testing"
 	"time"
 
 	"github.com/umayr/brine/internal/agentapi"
+	"github.com/umayr/brine/internal/engine"
 	"github.com/umayr/brine/internal/hostdeploy"
 	"github.com/umayr/brine/internal/hosts"
 	"github.com/umayr/brine/internal/localattempts"
@@ -197,5 +199,56 @@ func TestLocalStackStatusLineNamesTheNewerFailure(t *testing.T) {
 	r.handler.localAttempts = fakeLedger{records: []localattempts.Record{attempt("restart", localattempts.ReturnedError, "", 2*time.Hour)}}
 	if page = r.do("GET", "/stacks/web", r.session, nil).Body.String(); !strings.Contains(page, "<span>last up</span>") {
 		t.Fatal("an older runner attempt hid the agent's newer failure")
+	}
+}
+
+// A stack whose entrypoint is gone from its files is refused before anything
+// is uploaded, with the reason, rather than sending an empty project.
+func TestPlanWithoutTheEntrypointSendsNothing(t *testing.T) {
+	r, _ := newLocalDeployRig(t)
+	stack, err := r.store.Get("web")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Remove(stack.PklPath); err != nil {
+		t.Fatal(err)
+	}
+	w := r.post("/web/stacks/web/host/plan", nil)
+	body := w.Body.String()
+	if !strings.Contains(body, "The source cannot be read") || !strings.Contains(body, "its entrypoint "+stack.EffectiveEntrypoint()+" is not among the stack&#39;s files. Nothing was sent.") {
+		t.Fatalf("plan: %d %s", w.Code, body)
+	}
+	if r.host.uploads != 0 || len(r.host.planReqs) != 0 {
+		t.Fatalf("uploads %d, plans %d", r.host.uploads, len(r.host.planReqs))
+	}
+}
+
+// A container's own page has Start off while the container runs, with the
+// reason, and each action's state answer carries whether it runs now, so Start
+// follows it without a reload.
+func TestContainerPageStartIsOffWhileItRuns(t *testing.T) {
+	r, _ := newLocalDeployRig(t)
+	id := strings.Repeat("d", 64)
+	r.local.Add(engine.ContainerInfo{ID: id, Name: "plain", Image: "nginx:1", State: "running", Status: "Up 1 hour"})
+	page := r.do("GET", "/containers/"+id, r.session, nil).Body.String()
+	at := strings.Index(page, "data-detail-start")
+	if at < 0 {
+		t.Fatalf("no Start: %s", page)
+	}
+	button := page[at : at+strings.Index(page[at:], "</button>")]
+	if !strings.Contains(button, `aria-disabled="true"`) || !strings.Contains(button, `title="It is already running"`) || !strings.Contains(page, `id="detail-start-why" class="sr-only">It is already running`) {
+		t.Fatalf("Start while running: %s", button)
+	}
+	if !strings.Contains(page, `id="container-run-state" data-state="running"`) {
+		t.Fatal("the page does not say the container runs")
+	}
+	w := r.post("/web/containers/"+id+"/stop?view=state", nil)
+	if w.Code != 200 || !strings.Contains(w.Body.String(), `id="container-run-state" data-state="exited"`) || !strings.Contains(w.Body.String(), `hx-swap-oob="outerHTML"`) {
+		t.Fatalf("stop: %d %s", w.Code, w.Body.String())
+	}
+	page = r.do("GET", "/containers/"+id, r.session, nil).Body.String()
+	at = strings.Index(page, "data-detail-start")
+	if button = page[at : at+strings.Index(page[at:], "</button>")]; strings.Contains(button, "aria-disabled") {
+		t.Fatalf("Start while stopped: %s", button)
 	}
 }
