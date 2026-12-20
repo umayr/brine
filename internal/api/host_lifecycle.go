@@ -33,7 +33,8 @@ type HostStacks interface {
 }
 
 // HostRun is the answer to one action. Refused is a fixed reason word and means
-// nothing was sent. Otherwise Outcome is "success", "failure" or "unknown".
+// nothing was sent; for secret files it goes on to name the secret and its fixed
+// reason, never a value. Otherwise Outcome is "success", "failure" or "unknown".
 type HostRun struct {
 	Refused   string
 	Outcome   string
@@ -123,7 +124,7 @@ func (h *stackHandler) hostRun(w http.ResponseWriter, r *http.Request, stack *st
 	defer cancel()
 	run := h.hosts.Run(r.WithContext(ctx), stack.Name, auth.Identity(r), action, confirm)
 	if run.Refused != "" {
-		writeError(w, hostRefusalStatus(run.Refused), fmt.Sprintf("%s was refused (%s). Nothing was sent.", action, run.Refused))
+		writeError(w, hostRefusalStatus(run.Refused), fmt.Sprintf("%s was refused (%s). No operation was started.", action, run.Refused))
 		return
 	}
 	w.Header().Set("Content-Type", "text/plain; charset=utf-8")
@@ -199,7 +200,7 @@ func (h *stackHandler) hostPlan(w http.ResponseWriter, r *http.Request, stack *s
 	defer cancel()
 	plan, refused := h.hosts.Plan(r.WithContext(ctx), stack.Name, auth.Identity(r))
 	if refused != "" {
-		writeError(w, hostRefusalStatus(refused), fmt.Sprintf("plan was refused (%s). Nothing was sent beyond a plan.", refused))
+		writeError(w, hostRefusalStatus(refused), fmt.Sprintf("plan was refused (%s). No operation was started.", refused))
 		return
 	}
 	writeJSON(w, http.StatusOK, struct {

@@ -109,6 +109,30 @@ as unknown.
 Prepared updates carry only images, so Brine refuses to prepare one for a stack
 with bindings. Deploy the reviewed configuration instead.
 
+## Rotate a value
+
+Change the value at the provider, or the binding's version pin, then **Plan**.
+Brine writes the new value before Plan, and Dill reads the file while it plans,
+so the review lists the services that read it as changed. Nothing restarts
+until you deploy that review. Without a new Plan and deploy, running containers
+keep the value they started with.
+
+## Use a file that is already on the host
+
+A secret file that exists on the host needs no binding and no upload. Leave its
+name unbound: the panel shows it as **External**, Brine writes, replaces and
+removes nothing for it, and Dill reads the file as it is. It must match the
+grant's owner and mode (see below); Plan names a file that does not, as
+`db-password (owner_mismatch)`.
+
+## When a binding cannot be used
+
+A binding Brine cannot resolve, or cannot write, stops Plan before the host is
+asked to plan anything. The page, the API (`409`, `plan was refused
+(secrets_unavailable: db-password (secret not found))`) and the log name the
+secret and a fixed reason, never a value. A secret the source grants that has
+neither a binding nor a usable file is named by Dill as `db-password (missing)`.
+
 ## External writers
 
 Anything may write the files, as long as each is a regular file of 1 to 65536
@@ -134,4 +158,10 @@ same location:
 docker run ... -v /run/dill/secrets:/run/dill/secrets ...
 ```
 
-Only rootful Docker and rootful Podman are supported by this contract.
+Only rootful Docker and rootful Podman are supported by this contract. On a
+rootless engine, or one that remaps user namespaces, Dill reports that it
+cannot hold secret files. Brine then refuses Plan, Deploy, Start and Restart of
+a stack that has bindings with "target does not support managed secrets", and
+Dill refuses a stack whose source grants secrets with "Secret files need a
+rootful engine without user-namespace remapping". Nothing is sent or started. A
+binding can still be saved on such a host; it is never used there.
