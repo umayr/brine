@@ -59,7 +59,7 @@
         </div>
       </div>
 
-      {{if and (not .NestedFile) (ne .ActiveFile .Stack.Entrypoint)}}
+      {{if and (not .NestedFile) (not .PlainFile) (ne .ActiveFile .Stack.Entrypoint)}}
       <div class="nf-actions nf-actions-rule">
         <button type="button" class="ui-button ui-button-ghost ui-button-xs"
           hx-post="/web/stacks/{{.Stack.Name}}/entrypoint" hx-vals='{"filename":"{{.ActiveFile}}"}' hx-target="#edit-result" hx-swap="innerHTML">{{icon "star"}}<span>Set as entrypoint</span></button>

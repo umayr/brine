@@ -236,3 +236,33 @@ func TestGitStackKeepsOnlyPklFiles(t *testing.T) {
 		t.Error("a Git stack accepted a config")
 	}
 }
+
+// What a deploy sends is what capture keeps: the top-level files the stack keeps
+// and every Pkl module below, never data a container made.
+func TestWorkspaceSourceFilesIncludeNestedModules(t *testing.T) {
+	st, folder := newBoundStore(t)
+	for p, c := range map[string]string{"lib/x.pkl": "x = 1\n", "lib/sub/PklProject": "p\n", "data/blob.bin": "b"} {
+		if err := os.MkdirAll(filepath.Join(folder, filepath.Dir(p)), 0o700); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(filepath.Join(folder, p), []byte(c), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := st.WriteFile("web", "nginx.conf", "server {}\n"); err != nil {
+		t.Fatal(err)
+	}
+	files, err := st.SourceFiles("web")
+	slices.Sort(files)
+	if want := []string{"compose.pkl", "lib/sub/PklProject", "lib/x.pkl", "nginx.conf"}; err != nil || !slices.Equal(files, want) {
+		t.Fatalf("source files = %v, %v", files, err)
+	}
+	if got, err := st.ReadSourceFile("web", "lib/x.pkl"); err != nil || got != "x = 1\n" {
+		t.Fatalf("read: %q %v", got, err)
+	}
+	for _, bad := range []string{"lib/../compose.pkl", "lib/.x.pkl", "data/blob.bin", "/etc/passwd", "lib//x.pkl"} {
+		if _, err := st.ReadSourceFile("web", bad); err == nil {
+			t.Errorf("%q was read", bad)
+		}
+	}
+}

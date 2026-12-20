@@ -509,7 +509,7 @@ func (h *Handler) hostSource(ctx context.Context, stack *store.Stack) (hostdeplo
 			if !slices.Contains(names, stack.EffectiveEntrypoint()) {
 				return nil, missingEntrypoint(stack)
 			}
-			return hostdeploy.ArchiveFiles(names, func(n string) (string, error) { return h.store.ReadFile(stack.Name, n) })
+			return hostdeploy.ArchiveFiles(names, func(n string) (string, error) { return h.store.ReadSourceFile(stack.Name, n) })
 		}, Verify: func() bool { return h.RetainedRevisionOf(ctx, stack) == rev }}, nil
 	}
 	repo, err := h.store.RepoDir(stack.Name)

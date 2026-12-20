@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"path"
 	"path/filepath"
 	"strings"
 
@@ -218,4 +219,88 @@ func writeWorkspaceFile(dir int, name string, data []byte) error {
 	}
 	_, err = f.Write(data)
 	return err
+}
+
+// maxNestedEntries bounds how many entries are looked at below the top level to
+// find Pkl modules. A folder a container fills with data can hold far more, and
+// what is past the bound is not looked at: a module there is missing from the
+// upload, and the plan that imports it fails.
+const maxNestedEntries = 4096
+
+// nestedSource lists the Pkl modules (.pkl files and PklProject) below the
+// folder rel of the workspace, the way capture names them: every component a
+// plain name, no more than 16 deep, never through a link. A folder that cannot
+// be opened, or whose name is not a plain name, is left alone, as it can be data
+// a container made; a module that is a link or cannot be opened is an error.
+func nestedSource(parent int, rel string, depth int, seen *int) ([]string, error) {
+	fd, err := unix.Openat(parent, path.Base(rel), unix.O_RDONLY|unix.O_DIRECTORY|unix.O_NOFOLLOW|unix.O_CLOEXEC, 0)
+	if err != nil {
+		return nil, nil
+	}
+	d := os.NewFile(uintptr(fd), rel)
+	defer d.Close()
+	entries, err := d.ReadDir(-1)
+	if err != nil {
+		return nil, nil
+	}
+	var out []string
+	for _, e := range entries {
+		*seen++
+		if *seen > maxNestedEntries {
+			return out, nil
+		}
+		n := e.Name()
+		if !sourceComponent.MatchString(n) {
+			continue
+		}
+		p := rel + "/" + n
+		if e.IsDir() {
+			if depth < 15 {
+				sub, err := nestedSource(fd, p, depth+1, seen)
+				if err != nil {
+					return nil, err
+				}
+				out = append(out, sub...)
+			}
+			continue
+		}
+		if !isPklName(n) {
+			continue
+		}
+		f, err := openWorkspaceFile(fd, n, unix.O_RDONLY)
+		if err != nil {
+			return nil, fmt.Errorf("%s cannot be read", p)
+		}
+		f.Close()
+		out = append(out, p)
+	}
+	return out, nil
+}
+
+// readNestedSource reads a module below the top level by the path nestedSource
+// names it: each component is opened without following a link.
+func readNestedSource(root int, rel string) ([]byte, error) {
+	parts := strings.Split(rel, "/")
+	if len(parts) < 2 || len(parts) > 16 || !isPklName(parts[len(parts)-1]) {
+		return nil, fmt.Errorf("invalid module path")
+	}
+	for _, p := range parts {
+		if !sourceComponent.MatchString(p) {
+			return nil, fmt.Errorf("invalid module path")
+		}
+	}
+	fd, err := unix.Dup(root)
+	if err != nil {
+		return nil, err
+	}
+	for _, p := range parts[:len(parts)-1] {
+		next, err := unix.Openat(fd, p, unix.O_RDONLY|unix.O_DIRECTORY|unix.O_NOFOLLOW|unix.O_CLOEXEC, 0)
+		unix.Close(fd)
+		if err != nil {
+			return nil, err
+		}
+		fd = next
+	}
+	defer unix.Close(fd)
+	return readWorkspaceFile(fd, parts[len(parts)-1])
 }

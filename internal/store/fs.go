@@ -369,6 +369,18 @@ func (s *FSStore) files(name string, strict, keepLinks bool) ([]string, error) {
 	// is sent: every deploy would go without it. The editor's own list leaves it
 	// out, and the file can be written again.
 	if strict && stack.Git == nil {
+		// Modules below the top level are source too, as capture counts them: an
+		// import of lib/x.pkl needs it on the host.
+		seen := 0
+		for _, e := range entries {
+			if e.IsDir() && sourceComponent.MatchString(e.Name()) {
+				nested, err := nestedSource(fd, e.Name(), 1, &seen)
+				if err != nil {
+					return nil, err
+				}
+				files = append(files, nested...)
+			}
+		}
 		for _, kept := range stack.SourceFiles {
 			var found os.DirEntry
 			for _, e := range entries {
@@ -385,6 +397,36 @@ func (s *FSStore) files(name string, strict, keepLinks bool) ([]string, error) {
 		}
 	}
 	return files, nil
+}
+
+// ReadSourceFile is ReadFile for sending the stack's files to be deployed: it
+// also reads a module below the top level, by the path SourceFiles names it.
+func (s *FSStore) ReadSourceFile(name, filename string) (string, error) {
+	if !strings.Contains(filename, "/") {
+		return s.ReadFile(name, filename)
+	}
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	if err := ValidateStackName(name); err != nil {
+		return "", err
+	}
+	stack, err := s.readMeta(name)
+	if err != nil {
+		return "", fmt.Errorf("stack %q not found", name)
+	}
+	if stack.Git != nil {
+		return "", fmt.Errorf("invalid module path")
+	}
+	fd, err := s.workspaceFD(name, nil)
+	if err != nil {
+		return "", fmt.Errorf("unsafe workspace")
+	}
+	defer unix.Close(fd)
+	data, err := readNestedSource(fd, filename)
+	if err != nil {
+		return "", fmt.Errorf("read file %q: %w", filename, err)
+	}
+	return string(data), nil
 }
 
 // ReadFile returns the content of a specific .pkl file within a stack.

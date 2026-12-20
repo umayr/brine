@@ -608,3 +608,19 @@ func TestFSStoreSourceNeedsEveryKeptFile(t *testing.T) {
 		t.Fatalf("folder: %v", err)
 	}
 }
+
+// Capture and a deploy name the same files.
+func TestFSStoreSourceAndDeployListTheSameFiles(t *testing.T) {
+	s, dir, _ := sourceTestWorkspace(t)
+	sourceTestWrite(t, dir, "lib/x.pkl", "x = 1\n")
+	sourceTestWrite(t, dir, "lib/sub/PklProject", "p\n")
+	sourceTestOK(t, s.WriteFile(sourceTestName, "nginx.conf", "server {}\n"))
+	view := sourceTestReview(t, s)
+	files, err := s.SourceFiles(sourceTestName)
+	sourceTestOK(t, err)
+	names := slices.Sorted(maps.Keys(view.Files))
+	slices.Sort(files)
+	if !slices.Equal(names, files) {
+		t.Fatalf("capture = %v, deploy = %v", names, files)
+	}
+}

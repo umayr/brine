@@ -9,6 +9,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"log/slog"
 	"maps"
 	"net/http"
 	"net/url"
@@ -538,6 +539,8 @@ func (h *Handler) sourcePost(w http.ResponseWriter, r *http.Request, confirm boo
 		case errors.Is(err, store.ErrSourceInterrupted), errors.Is(err, store.ErrSourceUncertain):
 			http.Error(w, "Publication unconfirmed. Preserve workspace and archive; inspect before any further write. Do not repeat this request.", 409)
 		default:
+			// Only the error is logged, never source: it names a stack and a cause.
+			slog.Warn("source revision could not be confirmed", "stack", name, "error", err)
 			http.Error(w, "Source revision could not be confirmed. Inspect history and archive capacity before another change.", 409)
 		}
 		return

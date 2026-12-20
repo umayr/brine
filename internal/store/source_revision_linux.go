@@ -459,7 +459,7 @@ func sourcePathOK(p string, dir bool) bool {
 		}
 		// Below the top level only Pkl is source. A plain file at the top level is
 		// plainTopLevel, and the stack's own record says whether it is kept.
-		return dir || isPklName(p)
+		return dir || isPklName(path.Base(p))
 	}
 	return false
 }

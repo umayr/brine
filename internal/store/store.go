@@ -86,6 +86,10 @@ type StackStore interface {
 	// is an error naming it.
 	GitSourceFiles(name string) ([]string, error)
 
+	// ReadSourceFile is ReadFile for the files SourceFiles lists, which include
+	// Pkl modules below the top level.
+	ReadSourceFile(name, filename string) (string, error)
+
 	// ReadFile returns the content of a specific file within the stack.
 	ReadFile(name, filename string) (string, error)
 
