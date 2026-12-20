@@ -1,6 +1,7 @@
 package web
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
@@ -199,17 +200,30 @@ type consoleSize struct {
 	Rows    uint32 `json:"rows"`
 }
 
-// resizeConsole applies a size frame. A stream that cannot be resized keeps its
-// size, and the browser's terminal scrolls sideways as before.
-func resizeConsole(ctx context.Context, stream io.ReadWriteCloser, frame []byte) bool {
+// consoleSizeFrameMax bounds a size frame before it is parsed. The longest
+// valid one, {"columns":500,"rows":200}, is 26 bytes.
+const consoleSizeFrameMax = 64
+
+// parseConsoleSize reads a size frame. Only the exact form the browser sends is
+// accepted, {"columns":N,"rows":N}: no other field, key spelling, spacing or
+// padding, so a frame costs what it is charged.
+func parseConsoleSize(frame []byte) (consoleSize, bool) {
 	var size consoleSize
-	if json.Unmarshal(frame, &size) != nil || !agentapi.ValidConsoleSize(size.Columns, size.Rows) {
-		return false
+	if len(frame) > consoleSizeFrameMax || json.Unmarshal(frame, &size) != nil || !agentapi.ValidConsoleSize(size.Columns, size.Rows) {
+		return consoleSize{}, false
 	}
+	if canonical, err := json.Marshal(size); err != nil || !bytes.Equal(canonical, frame) {
+		return consoleSize{}, false
+	}
+	return size, true
+}
+
+// resizeConsole applies a size. A stream that cannot be resized keeps its size,
+// and the browser's terminal stays at 80x24.
+func resizeConsole(ctx context.Context, stream io.ReadWriteCloser, size consoleSize) {
 	if resizer, ok := stream.(engine.ConsoleResizer); ok {
 		_ = resizer.ResizeConsole(ctx, uint(size.Columns), uint(size.Rows))
 	}
-	return true
 }
 
 // bridgeConsole copies both ways until either side ends. It frees the console
@@ -221,16 +235,22 @@ func bridgeConsole(ctx context.Context, cancel context.CancelFunc, ws *websocket
 	go func() {
 		defer func() { done <- struct{}{} }()
 		remaining := consoleMaxInput
+		var last consoleSize
 		for {
 			kind, buf, err := ws.Read(ctx)
 			if err != nil {
 				return
 			}
 			if kind == websocket.MessageText {
-				if remaining < agentapi.ConsoleSizeBytes || !resizeConsole(ctx, stream, buf) {
+				size, ok := parseConsoleSize(buf)
+				if !ok || remaining < agentapi.ConsoleSizeBytes {
 					return
 				}
 				remaining -= agentapi.ConsoleSizeBytes
+				if size != last { // the same size again changes nothing
+					resizeConsole(ctx, stream, size)
+					last = size
+				}
 				continue
 			}
 			if kind != websocket.MessageBinary || len(buf) > remaining {

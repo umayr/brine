@@ -171,3 +171,22 @@ func TestConsoleBrowserSessionBoundary(t *testing.T) {
 		t.Fatal("logout failed to revoke open attachment")
 	}
 }
+
+func TestParseConsoleSizeAcceptsOnlyTheBrowsersForm(t *testing.T) {
+	if size, ok := parseConsoleSize([]byte(`{"columns":500,"rows":200}`)); !ok || size != (consoleSize{500, 200}) {
+		t.Fatalf("the largest size was refused: %v %v", size, ok)
+	}
+	for _, frame := range []string{
+		`{"columns":120,"rows":40,"pad":"xxxxxxxx"}`,                          // another field
+		`{"columns":120,"rows":40,"pad":"` + strings.Repeat("x", 4000) + `"}`, // padding past the bound
+		`{"Columns":120,"rows":40}`, `{"COLUMNS":120,"ROWS":40}`,              // key case
+		`{"rows":40,"columns":120}`, `{ "columns": 120, "rows": 40 }`, // order, spacing
+		`{"columns":120,"rows":40,"columns":121}`,                   // a repeated key
+		`{"columns":120.0,"rows":40}`, `{"columns":0120,"rows":40}`, // number forms
+		`{"columns":501,"rows":40}`, `{"columns":120,"rows":0}`, `{}`, `null`, ``,
+	} {
+		if _, ok := parseConsoleSize([]byte(frame)); ok {
+			t.Errorf("accepted %.60q", frame)
+		}
+	}
+}

@@ -241,12 +241,15 @@ func TestHostConsoleResizes(t *testing.T) {
 
 	r := newHostConsoleRig(t, agentapi.Access_ACCESS_DEPLOY, true, resizing, box)
 	ws, ctx := attach(r, box.ID, "ready resizable")
-	if err := ws.Write(ctx, websocket.MessageText, []byte(`{"columns":120,"rows":40}`)); err != nil {
-		t.Fatal(err)
+	// The same size twice is relayed once.
+	for _, frame := range []string{`{"columns":120,"rows":40}`, `{"columns":120,"rows":40}`, `{"columns":100,"rows":30}`} {
+		if err := ws.Write(ctx, websocket.MessageText, []byte(frame)); err != nil {
+			t.Fatal(err)
+		}
 	}
-	// Input after the size is answered only once the size has been relayed in order.
+	// Input after the sizes is answered only once they have been relayed in order.
 	echoes(ws, ctx)
-	if got := r.engine.ConsoleSizes(); !slices.Equal(got, []string{"120x40"}) {
+	if got := r.engine.ConsoleSizes(); !slices.Equal(got, []string{"120x40", "100x30"}) {
 		t.Fatalf("sizes %v", got)
 	}
 
@@ -260,17 +263,18 @@ func TestHostConsoleResizes(t *testing.T) {
 		t.Fatalf("an agent without resizing was sent sizes %v", got)
 	}
 
-	for _, frame := range []string{`{"columns":0,"rows":40}`, `{"columns":501,"rows":40}`, `not json`} {
+	padded := `{"columns":120,"rows":40,"pad":"` + strings.Repeat("x", 4000) + `"}`
+	for _, frame := range []string{`{"columns":0,"rows":40}`, `{"columns":501,"rows":40}`, `not json`, padded, `{"Columns":120,"ROWS":40}`} {
 		r := newHostConsoleRig(t, agentapi.Access_ACCESS_DEPLOY, true, resizing, box)
 		ws, ctx := attach(r, box.ID, "ready resizable")
 		if err := ws.Write(ctx, websocket.MessageText, []byte(frame)); err != nil {
 			t.Fatal(err)
 		}
 		if _, _, err := ws.Read(ctx); err == nil {
-			t.Fatalf("%s: the console did not end", frame)
+			t.Fatalf("%.40s: the console did not end", frame)
 		}
 		if got := r.engine.ConsoleSizes(); len(got) != 0 {
-			t.Fatalf("%s: sizes %v", frame, got)
+			t.Fatalf("%.40s: sizes %v", frame, got)
 		}
 	}
 }
