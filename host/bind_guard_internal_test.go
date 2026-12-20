@@ -84,7 +84,7 @@ func TestStrandedBinds(t *testing.T) {
 		if !test.refused {
 			continue
 		}
-		if failure.Reason != ReasonInvalidConfig || !strings.Contains(failure.Detail, test.had) || !strings.Contains(failure.Detail, "move the data first, or move "+test.had+" aside to leave it behind") {
+		if failure.Reason != ReasonDataLeftBehind || !strings.Contains(failure.Detail, test.had) || !strings.Contains(failure.Detail, "move the data first, or move "+test.had+" aside to leave it behind") {
 			t.Errorf("%s: %s: %s", name, failure.Reason, failure.Detail)
 		}
 		if strings.Contains(failure.Detail, "planted-value") {

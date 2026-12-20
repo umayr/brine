@@ -40,7 +40,7 @@ type ValidateOptions struct {
 type Validation struct {
 	Valid bool
 	// Reason and Detail say why an invalid recipe is, with
-	// [ReasonEvaluationFailed] or [ReasonInvalidConfig].
+	// [ReasonEvaluationFailed], [ReasonSecretUnavailable] or [ReasonInvalidConfig].
 	Reason Reason
 	Detail string
 	// Diagnostics locate the problems Dill could place. A recipe can be invalid
@@ -115,7 +115,7 @@ func invalidity(ctx context.Context, err error, recipe Recipe, evaluator *config
 	// Once a recipe is known to declare secrets, why it is invalid is not
 	// repeated, as config.Load does for the command.
 	case errors.Is(err, config.ErrSecretUnavailable) || declaresSecrets(evaluator.Output):
-		return Validation{Reason: ReasonInvalidConfig, Detail: config.ErrSecretUnavailable.Error()}, nil
+		return Validation{Reason: ReasonSecretUnavailable, Detail: config.ErrSecretUnavailable.Error()}, nil
 	case errors.As(err, &evaluation):
 		return Validation{
 			Reason:      ReasonEvaluationFailed,

@@ -64,7 +64,7 @@ config { engine = "` + f.env + `"; services {
 	}
 
 	_, err = f.h.Plan(f.ctx, request(""))
-	if reasonOf(t, err) != host.ReasonInvalidConfig {
+	if reasonOf(t, err) != host.ReasonDataLeftBehind {
 		t.Fatal("a plan against the copy was not refused:", err)
 	}
 	detail := failureDetail(err)

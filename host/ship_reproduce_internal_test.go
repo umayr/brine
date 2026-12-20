@@ -99,7 +99,7 @@ func TestStrandedBindsRefuseDataTheShipmentWouldNotReproduce(t *testing.T) {
 			if !refused {
 				return
 			}
-			if failure.Reason != ReasonInvalidConfig || !strings.Contains(failure.Detail, "move the data first") ||
+			if failure.Reason != ReasonDataLeftBehind || !strings.Contains(failure.Detail, "move the data first") ||
 				!strings.Contains(failure.Detail, had) || !strings.Contains(failure.Detail, test.left) {
 				t.Errorf("%s: %s", failure.Reason, failure.Detail)
 			}

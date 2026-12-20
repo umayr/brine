@@ -149,7 +149,7 @@ func (h *Host) evaluateRecipe(ctx context.Context, request Request) (*evaluated,
 		return nil, &Error{Reason: ReasonInvalidConfig, Detail: "config.name is missing: a recipe with secrets must name its stack"}
 	}
 	if err := config.ValidateSecrets(cfg); err != nil {
-		return nil, &Error{Reason: ReasonInvalidConfig, Detail: config.ErrSecretUnavailable.Error()}
+		return nil, &Error{Reason: ReasonSecretUnavailable, Detail: config.ErrSecretUnavailable.Error()}
 	}
 	return &evaluated{request: request, cfg: cfg, stack: stack, values: values, declaresFiles: declaresFiles,
 		root: evaluator.Root, bindRoot: recipe.BindRoot}, nil
@@ -678,10 +678,10 @@ func strandedBinds(cfg *config.DillConfig, stack string, live []liveState, value
 				shipped, left := reproduces(want.Source, had.Source)
 				switch {
 				case !shipped:
-					return &Error{Reason: ReasonInvalidConfig, Detail: detail("the bind mount of service "+name+" at "+want.Target+
+					return &Error{Reason: ReasonDataLeftBehind, Detail: detail("the bind mount of service "+name+" at "+want.Target+
 						" would move from "+had.Source+" to "+want.Source+", which is missing or empty: move the data first, or move "+had.Source+" aside to leave it behind", values)}
 				case left != "":
-					return &Error{Reason: ReasonInvalidConfig, Detail: detail("the bind mount of service "+name+" at "+want.Target+
+					return &Error{Reason: ReasonDataLeftBehind, Detail: detail("the bind mount of service "+name+" at "+want.Target+
 						" would move from "+had.Source+" to "+want.Source+", which does not keep "+left+" as it is there: move the data first, or move "+had.Source+" aside to leave it behind", values)}
 				}
 			}
