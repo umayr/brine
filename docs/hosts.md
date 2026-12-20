@@ -444,9 +444,15 @@ addition: it asks Dill to go ahead despite the labels, and the review says so.
   it on any other action, and Brine never sends it with a request for some
   services. The acknowledgement is part of the reviewed request, so the plan's
   digest binds it, and a request that changed after the review is not sent.
-- It lets nothing else through. Deploy, start and restart of the stack are
-  refused as before, including the retired strict-secret record's gate on this
-  machine, which this removal skips for the one reviewed request only.
+- It lets nothing else through. Start and restart stay refused while labelled
+  containers remain. After a down or teardown, a deploy makes them without the
+  labels (on this machine, not while Brine's strict-secret record remains). On
+  this machine the legacy secret gate still runs for a teardown, and the
+  acknowledgement overrides only its two causes the removal can safely ignore:
+  the labels, and the strict-secret record, which only grows and which a removal
+  does not read secret files for. A record that cannot be read, containers that
+  cannot be listed, a recipe Brine cannot match to one stack, or a container
+  that is not labelled as one of the stack's services still refuse.
 - Brine does not clean up the broker's registrations or any secret store. They
   stay as they are. Dill also refuses a down whose project has down hooks.
 - A stack that Brine still records as registered with the retired broker is not

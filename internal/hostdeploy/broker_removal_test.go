@@ -6,6 +6,7 @@ import (
 	"strings"
 	"testing"
 
+	"google.golang.org/grpc"
 	"google.golang.org/protobuf/encoding/protojson"
 
 	"github.com/umayr/brine/internal/agentapi"
@@ -24,10 +25,23 @@ func labelledHost() *fakeHost {
 	return f
 }
 
+// gateRefusal is a legacy gate's refusal, which a reviewed removal may override
+// when acknowledgeable is set, as the gate marks its label and record causes.
+type gateRefusal struct {
+	cause           string
+	acknowledgeable bool
+}
+
+func (e gateRefusal) Error() string                   { return "strict secret functionality is disabled: " + e.cause }
+func (e gateRefusal) LegacyCause() string             { return e.cause }
+func (e gateRefusal) AcknowledgesBrokerRemoval() bool { return e.acknowledgeable }
+
 func gatedLocal(t *testing.T, f *fakeHost) (*Service, PlanInput) {
 	s, in := setup(t, f)
 	in.Host = LocalHost
-	s.LocalGate = func(context.Context, string) error { return errors.New("strict secret functionality is disabled") }
+	s.LocalGate = func(context.Context, string) error {
+		return gateRefusal{cause: "its container web-app carries dill.secret-enabled", acknowledgeable: true}
+	}
 	return s, in
 }
 
@@ -180,5 +194,67 @@ func TestBrokerRemovalKeepsTheProtectedStateClassification(t *testing.T) {
 	in.Action = ActionDown
 	if _, err := s.Plan(context.Background(), in); err == nil || errors.Is(err, ErrBroker) {
 		t.Errorf("unreadable state must not enable it: %v", err)
+	}
+}
+
+// The gate always runs. A reviewed removal is let past the label and the record
+// only; a refusal about state Brine cannot read or match is still a refusal, so
+// missing or unreadable state never enables a legacy mutation.
+func TestBrokerRemovalOverridesOnlyTheLabelAndRecordCauses(t *testing.T) {
+	for _, cause := range []string{
+		"Brine's retired strict-secret state cannot be read for it",
+		"its containers cannot be listed or inspected",
+		"Brine cannot tell which one stack its recipe belongs to",
+		"its container web-old is not labelled as one of its Dill services, so its secret history is unknown",
+	} {
+		for _, action := range []string{ActionStop, ActionDown, ActionTeardown} {
+			f := labelledHost()
+			s, in := gatedLocal(t, f)
+			s.LocalGate = func(context.Context, string) error { return gateRefusal{cause: cause} }
+			in.Action, in.AllowBrokerRemoval = action, true
+			if _, err := s.Plan(context.Background(), in); action == ActionTeardown && !errors.Is(err, ErrLegacySecret) {
+				t.Errorf("teardown, %q: %v", cause, err)
+			}
+		}
+	}
+	// A gate that gave no typed refusal at all is a refusal too.
+	s, in := gatedLocal(t, labelledHost())
+	s.LocalGate = func(context.Context, string) error { return errors.New("unreadable") }
+	in.Action, in.AllowBrokerRemoval = ActionTeardown, true
+	if _, err := s.Plan(context.Background(), in); !errors.Is(err, ErrLegacySecret) {
+		t.Errorf("an untyped refusal: %v", err)
+	}
+	// And at Apply: a gate that changed since the review refuses.
+	f := labelledHost()
+	s, in = gatedLocal(t, f)
+	in.Action, in.AllowBrokerRemoval = ActionTeardown, true
+	rec, err := s.Plan(context.Background(), in)
+	if err != nil {
+		t.Fatal(err)
+	}
+	s.LocalGate = func(context.Context, string) error {
+		return gateRefusal{cause: "Brine's retired strict-secret state cannot be read for it"}
+	}
+	ok := applyIn(rec, in)
+	ok.Confirm = "web"
+	if _, err := s.Apply(context.Background(), ok); !errors.Is(err, ErrLegacySecret) || f.applies != 0 {
+		t.Fatalf("apply: %v, applies %d", err, f.applies)
+	}
+}
+
+type failingList struct{ *fakeHost }
+
+func (failingList) ListContainers(context.Context, *agentapi.ListContainersRequest, ...grpc.CallOption) (*agentapi.ListContainersResponse, error) {
+	return nil, errors.New("the host went away")
+}
+
+func TestBrokerRemovalSaysWhenTheHostCannotListContainers(t *testing.T) {
+	f := labelledHost()
+	s, in := setup(t, f)
+	s.Dir = dir{failingList{f}}
+	in.Action, in.AllowBrokerRemoval = ActionDown, true
+	_, err := s.Plan(context.Background(), in)
+	if err == nil || errors.Is(err, ErrNotLabelled) || !strings.Contains(err.Error(), "could not be asked") {
+		t.Fatalf("err = %v", err)
 	}
 }

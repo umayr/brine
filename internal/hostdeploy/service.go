@@ -6,6 +6,7 @@ import (
 	"crypto/hmac"
 	"crypto/sha256"
 	"errors"
+	"fmt"
 	"io"
 	"log"
 	"sort"
@@ -355,15 +356,25 @@ func (s *Service) Plan(ctx context.Context, in PlanInput) (*Record, error) {
 	// The acknowledgement skips the legacy gate for this one removal and for
 	// nothing else: the record and the labels still refuse an up, start or
 	// restart afterwards.
-	if err := s.admitLocal(ctx, in.Stack, in.Host, action, in.Actor, in.AllowBrokerRemoval); err != nil {
+	overridden, err := s.admitLocal(ctx, in.Stack, in.Host, action, in.Actor, in.AllowBrokerRemoval)
+	if err != nil {
 		return nil, err
 	}
 	client, desc, err := s.describe(ctx, in.Host, action)
 	if err != nil {
 		return nil, err
 	}
-	if in.AllowBrokerRemoval && len(labelledContainers(ctx, client, in.Stack)) == 0 {
-		return nil, ErrNotLabelled
+	if in.AllowBrokerRemoval {
+		labelled, err := listLabelled(ctx, client, in.Stack)
+		if err != nil {
+			return nil, fmt.Errorf("the host could not be asked which containers this stack has: %w", err)
+		}
+		if len(labelled) == 0 {
+			return nil, ErrNotLabelled
+		}
+		if overridden {
+			noteOverride(in.Stack, action, in.Actor)
+		}
 	}
 	engine := desc.GetEngine().GetId()
 
@@ -490,26 +501,35 @@ var ErrLegacySecret = errors.New("this stack has a retired strict-secret record,
 // admitLocal applies LocalGate to an action that uses the project on Brine's
 // own host. The page gets ErrLegacySecret's sentence only; the cause, which
 // can name a path in the data directory, goes to the log.
-func (s *Service) admitLocal(ctx context.Context, stack, host, action, actor string, brokerRemoval bool) error {
+func (s *Service) admitLocal(ctx context.Context, stack, host, action, actor string, brokerRemoval bool) (overridden bool, err error) {
 	if s.LocalGate == nil || host != LocalHost || !NeedsProject(action) {
-		return nil
-	}
-	if brokerRemoval && removes(action) {
-		log.Printf("stack %s: %s for %s goes ahead past the legacy secret gate: a person acknowledged the broker's labels", stack, action, actorSource(actor))
-		return nil
+		return false, nil
 	}
 	if err := s.LocalGate(ctx, stack); err != nil {
+		// A reviewed removal that acknowledges the broker's labels is let past
+		// the two causes the gate marks for it, and no other: state that cannot
+		// be read or matched still refuses.
+		var ack interface{ AcknowledgesBrokerRemoval() bool }
+		if brokerRemoval && removes(action) && errors.As(err, &ack) && ack.AcknowledgesBrokerRemoval() {
+			return true, nil
+		}
 		if action == "" {
 			action = ActionUp
 		}
 		log.Printf("stack %s: %s for %s refused by the legacy secret gate: %v", stack, action, actorSource(actor), err)
 		var c interface{ LegacyCause() string }
 		if errors.As(err, &c) {
-			return &LegacySecretError{Cause: c.LegacyCause()}
+			return false, &LegacySecretError{Cause: c.LegacyCause()}
 		}
-		return &LegacySecretError{}
+		return false, &LegacySecretError{}
 	}
-	return nil
+	return false, nil
+}
+
+// noteOverride logs that a person's reviewed removal went ahead past the legacy
+// gate's refusal of the broker's labels or record.
+func noteOverride(stack, action, actor string) {
+	log.Printf("stack %s: %s for %s goes ahead past the legacy secret gate: a person acknowledged the broker's labels", stack, action, actorSource(actor))
 }
 
 // LegacySecretError is LocalGate's refusal, with the cause that applies when
@@ -547,9 +567,15 @@ const ReasonBrokerManaged = "broker_managed"
 // broker or secret-enabled labels, with those labels, or nil when the host
 // does not list them.
 func labelledContainers(ctx context.Context, c agentapi.HostServiceClient, stack string) []string {
+	out, _ := listLabelled(ctx, c, stack)
+	return out
+}
+
+// listLabelled is labelledContainers with the host's failure to list them.
+func listLabelled(ctx context.Context, c agentapi.HostServiceClient, stack string) ([]string, error) {
 	list, err := c.ListContainers(ctx, &agentapi.ListContainersRequest{})
 	if err != nil {
-		return nil
+		return nil, err
 	}
 	var out []string
 	for _, ct := range list.GetContainers() {
@@ -569,7 +595,7 @@ func labelledContainers(ctx context.Context, c agentapi.HostServiceClient, stack
 		out = append(out, strings.TrimPrefix(ct.GetName(), "/")+" ("+strings.Join(labels, ", ")+")")
 	}
 	sort.Strings(out)
-	return out
+	return out, nil
 }
 
 // Why a stop or down was planned without the project.
@@ -842,8 +868,12 @@ func (s *Service) Apply(ctx context.Context, in ApplyInput) (*Run, error) {
 	}
 	// Checked again: the record or the containers may have changed since the
 	// review.
-	if err := s.admitLocal(ctx, rec.Stack, rec.Host, rec.ActionName(), cmp.Or(in.Actor, rec.Actor), acknowledged); err != nil {
+	overridden, err := s.admitLocal(ctx, rec.Stack, rec.Host, rec.ActionName(), cmp.Or(in.Actor, rec.Actor), acknowledged)
+	if err != nil {
 		return nil, err
+	}
+	if overridden {
+		noteOverride(rec.Stack, rec.ActionName(), cmp.Or(in.Actor, rec.Actor))
 	}
 	client, desc, err := s.describe(ctx, rec.Host, rec.ActionName())
 	if err != nil {

@@ -19,10 +19,11 @@ import (
 type gateEngine struct {
 	engine.Engine
 	containers []engine.ContainerInfo
+	listErr    error
 }
 
 func (e gateEngine) ListContainers(context.Context) ([]engine.ContainerInfo, error) {
-	return e.containers, nil
+	return e.containers, e.listErr
 }
 func (e gateEngine) InspectContainer(_ context.Context, id string) (*engine.ContainerInfo, error) {
 	for _, c := range e.containers {
@@ -241,5 +242,30 @@ func TestLegacySecretGateSaysWhichCauseApplies(t *testing.T) {
 		if err != nil && strings.Contains(err.Error(), "SECRET-VALUE") {
 			t.Errorf("%s: a label's value in %v", name, err)
 		}
+		// Only the record and the labels may be overridden by a reviewed removal
+		// that acknowledges them; an unknown container may not.
+		var a interface{ AcknowledgesBrokerRemoval() bool }
+		if !errors.As(err, &a) || a.AcknowledgesBrokerRemoval() != (name != "stray") {
+			t.Errorf("%s: acknowledgeable = %v", name, a != nil && a.AcknowledgesBrokerRemoval())
+		}
 	}
+	// What cannot be read or listed is never overridable.
+	for name, refusal := range map[string]error{
+		"unlistable": legacySecretGate(st, gateEngine{listErr: errors.New("no engine")}, state)(context.Background(), mustStack(t, st, "stray").PklPath),
+		"unmatched":  legacySecretGate(st, eng, state)(context.Background(), filepath.Join(dir, "not-a-stack.pkl")),
+	} {
+		var a interface{ AcknowledgesBrokerRemoval() bool }
+		if refusal == nil || !errors.As(refusal, &a) || a.AcknowledgesBrokerRemoval() {
+			t.Errorf("%s: %v", name, refusal)
+		}
+	}
+}
+
+func mustStack(t *testing.T, st *store.FSStore, name string) *store.Stack {
+	t.Helper()
+	stack, err := st.Get(name)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return stack
 }

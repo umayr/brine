@@ -63,8 +63,11 @@ const (
 	fixOutside    = "Move the file it reads into the stack's folder (for a Git stack, its subfolder) and import it from there"
 	// The agent refuses Stop, Down and Teardown of such a stack too, until a
 	// person reviews one with the labels acknowledged on the stack page.
-	fixLabelled    = "Take it down from the stack page: Stop, Down and Teardown each offer a review that acknowledges those labels, and ask for the stack's name. Brine does not clean up the broker's registrations or any secret store, and a down is refused if the project has down hooks. Then plan and deploy it again, so its containers are made without that label"
-	reasonLabelFmt = "container %s carries %s, so the agent refuses to deploy over it as managed by the broker or strict secrets"
+	fixLabelled = "Take it down from the stack page: Stop, Down and Teardown each offer a review that acknowledges those labels, and ask for the stack's name. Brine does not clean up the broker's registrations or any secret store, and a down is refused if the project has down hooks. Then plan and deploy it again, so its containers are made without that label"
+	// A stack that also has the retired record keeps being refused after the
+	// removal, so its fix is the record's.
+	fixLabelledWithRecord = "Take it down from the stack page: Stop, Down and Teardown each offer a review that acknowledges those labels, and ask for the stack's name. Brine does not clean up the broker's registrations or any secret store, and a down is refused if the project has down hooks. The retired strict-secret record, listed above, stays after the removal and still keeps Brine from deploying it again: see that finding's fix"
+	reasonLabelFmt        = "container %s carries %s, so the agent refuses to deploy over it as managed by the broker or strict secrets"
 	// The legacy secret gate's other refusals, which leave no label to see.
 	reasonRecord     = "Brine's retired strict-secret state still records it as secret-enabled, so the agent refuses to plan, deploy, start, restart or tear it down, even with no containers"
 	fixRecord        = "Brine offers no way to clear that record yet. Stop and Down still work. Keep the stack as it is until a reviewed removal of the record is available, or create it again under a new name, which has no record"
@@ -109,6 +112,7 @@ func (in localInventory) collect(ctx context.Context) web.LocalInventory {
 		inv.Findings = append(inv.Findings, web.LocalInventoryFinding{Stack: stack, Kind: kind, Reason: reason, Fix: fix})
 	}
 	for _, s := range local {
+		hasRecord := false
 		if in.protected != nil {
 			if protected, err := in.protected(s.Name); err != nil {
 				incomplete("whether %s uses the retired secret broker, which is unreadable", s.Name)
@@ -120,6 +124,7 @@ func (in localInventory) collect(ctx context.Context) web.LocalInventory {
 			if enabled, err := in.secretRecord(s.Name); err != nil {
 				incomplete("whether %s has a retired strict-secret record, which is unreadable", s.Name)
 			} else if enabled {
+				hasRecord = true
 				say(s.Name, "refused", reasonRecord, fixRecord)
 			}
 		}
@@ -141,7 +146,7 @@ func (in localInventory) collect(ctx context.Context) web.LocalInventory {
 					continue
 				}
 				sort.Strings(labels)
-				say(s.Name, "refused", fmt.Sprintf(reasonLabelFmt, containerName(c), strings.Join(labels, ", ")), fixLabelled)
+				say(s.Name, "refused", fmt.Sprintf(reasonLabelFmt, containerName(c), strings.Join(labels, ", ")), labelledFix(hasRecord))
 			}
 		}
 		if in.confined == nil {
@@ -354,4 +359,12 @@ func confinedCheck(dataDir string, st store.StackStore, cache string) func(conte
 		// would fail the same way through the dill program.
 		return false, nil
 	}
+}
+
+// labelledFix is the fix for a labelled stack: the record's when it has one too.
+func labelledFix(hasRecord bool) string {
+	if hasRecord {
+		return fixLabelledWithRecord
+	}
+	return fixLabelled
 }

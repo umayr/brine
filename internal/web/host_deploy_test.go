@@ -526,6 +526,9 @@ func TestHostStackWithBrokerLabelsOffersAnAcknowledgedRemoval(t *testing.T) {
 
 	r.host.existing = []*agentapi.Container{{Name: "/web-app", Stack: "web", Labels: map[string]string{"dill.secret-enabled": "SECRET-VALUE", "dill.stack": "web"}}}
 	body := page()
+	if !strings.Contains(body, "Start and restart stay refused while labelled containers remain") {
+		t.Fatalf("the page does not say what stays refused: %s", body)
+	}
 	if !strings.Contains(body, `id="broker-removal"`) || !strings.Contains(body, "web-app (dill.secret-enabled)") || strings.Contains(body, "SECRET-VALUE") {
 		t.Fatalf("the offer: %s", body)
 	}
@@ -546,7 +549,7 @@ func TestHostStackWithBrokerLabelsOffersAnAcknowledgedRemoval(t *testing.T) {
 
 	review := r.post("/web/stacks/web/host/plan", form).Body.String()
 	if !strings.Contains(review, "data-host-broker-removal") || !strings.Contains(review, `name="confirm"`) ||
-		!strings.Contains(review, "does not clean up the broker's registrations or any secret store") || !strings.Contains(review, "down hooks") {
+		!strings.Contains(review, "does not clean up the broker's registrations or any secret store") || !strings.Contains(review, "not while Brine's strict-secret record remains") || !strings.Contains(review, "down hooks") {
 		t.Fatalf("review: %s", review)
 	}
 	if !r.host.planReqs[len(r.host.planReqs)-1].GetRequest().GetAllowBrokerRemoval() {

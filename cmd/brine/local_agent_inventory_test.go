@@ -95,6 +95,34 @@ func TestInventoryNamesTheLegacyGatesOtherRefusals(t *testing.T) {
 	}
 }
 
+// A labelled stack that also has the retired record stays refused after its
+// removal, so its fix is the record's.
+func TestInventoryPointsALabelledStackWithARecordAtTheRecord(t *testing.T) {
+	in := inventoryOf(&store.Stack{Name: "both"}, &store.Stack{Name: "labels-only"})
+	in.secretRecord = func(s string) (bool, error) { return s == "both", nil }
+	in.containers = func(context.Context) ([]engine.ContainerInfo, error) {
+		return []engine.ContainerInfo{
+			{ID: "1", Name: "/both_web", Stack: "both", Labels: map[string]string{"dill.secret-enabled": "1", "dill.stack": "both"}},
+			{ID: "2", Name: "/labels-only_web", Stack: "labels-only", Labels: map[string]string{"dill.secret-enabled": "1", "dill.stack": "labels-only"}},
+		}, nil
+	}
+	var out bytes.Buffer
+	in.report(context.Background(), &out)
+	lines := strings.Split(out.String(), "\n")
+	var both, only string
+	for _, l := range lines {
+		switch {
+		case strings.HasPrefix(l, "both: refused: container both_web"):
+			both = l
+		case strings.HasPrefix(l, "labels-only: refused: container"):
+			only = l
+		}
+	}
+	if !strings.Contains(both, "stays after the removal") || strings.Contains(only, "stays after the removal") || !strings.Contains(only, "Take it down from the stack page") {
+		t.Errorf("both: %q\nonly: %q\nall:\n%s", both, only, out.String())
+	}
+}
+
 func TestInventoryEmptyListSaysNothingWouldChange(t *testing.T) {
 	var out bytes.Buffer
 	if status := inventoryOf(&store.Stack{Name: "plain"}).report(context.Background(), &out); status != inventoryClear || strings.TrimSpace(out.String()) != "nothing would change" {
