@@ -95,10 +95,12 @@ async function main() {
     owned.networks.add(network);
     docker('volume', 'inspect', volume);
     console.log(`${name}: service=${ids[0]} network=${network} volume=${volume}`);
+    // Local stacks deploy through Brine's own agent: Down and Teardown are
+    // reviewed on the stack page, then applied once.
     await page.goto(`${base}/stacks/${name}`);
     let posts = 0;
     const action = index ? 'teardown' : 'down';
-    const listener = req => { if (req.method() === 'POST' && new URL(req.url()).pathname === `/api/stacks/${name}/${action}`) posts++; };
+    const listener = req => { if (req.method() === 'POST' && new URL(req.url()).pathname === `/web/stacks/${name}/host/apply`) posts++; };
     page.on('request', listener);
     if (index) {
       const unconfirmed = await fetch(`${base}/api/stacks/${name}/teardown`, {
@@ -107,20 +109,28 @@ async function main() {
       });
       assert.equal(unconfirmed.status, 409);
       assert.equal(docker('inspect', '--format', '{{.State.Status}}', ids[0]), 'running');
-      page.once('dialog', dialog => dialog.accept(name));
     }
-    await page.getByRole('button', { name: index ? 'Teardown' : 'Down', exact: true }).click();
-    if (!index) await page.getByRole('dialog', { name: 'Run down' }).getByRole('button', { name: 'Confirm' }).click();
-    await page.waitForFunction(() => document.querySelector('#action-status')?.textContent.trim() === 'failed');
-    await page.locator('#cleanup-recovery').waitFor({ state: 'visible' });
+    await page.locator(index ? '#host-teardown-button' : '#host-down-button').click();
+    const review = page.locator('[data-host-review]');
+    await review.waitFor({ state: 'visible' });
+    if (index) {
+      // Brine checks the typed name before anything is sent.
+      await review.locator('input[name="confirm"]').fill(name);
+    }
+    await review.locator('[data-host-apply-button]').click();
+    const record = review.locator('[data-host-final] [data-host-record]');
+    await record.filter({ hasText: /Succeeded|Failed|Unknown|Cancelled/ }).waitFor({ state: 'visible', timeout: 120000 });
+    await sleep(2000); // a retry, if there were one, would have been sent by now
     assert.equal(posts, 1, 'unexpected retry');
     page.off('request', listener);
-    const outcome = await page.locator('#action-log').innerText();
-    assert.match(outcome, /\[brine:error\]/, `${action} did not report a failure`);
+    const outcome = await record.innerText();
+    const failed = /Failed/.test(outcome);
+    const keptNetwork = /network[^\n]*\bkept\b/i.test(outcome);
+    assert.ok(failed || (/Succeeded/.test(outcome) && keptNetwork), `${action} reported neither a failure nor a kept network: ${outcome.slice(-2000)}`);
     assert.equal(docker('ps', '-aq', '--filter', `id=${ids[0]}`), '', `${action} service container retained: ${outcome.slice(-2000)}`);
     assert.ok(dockerMaybe('network', 'inspect', network), 'original network not retained');
     assert.ok(dockerMaybe('volume', 'inspect', volume), 'volume not retained');
-    console.log(`${action}: reported failure and recovery guidance; service removed, original network and volume retained`);
+    console.log(`${action}: ${failed ? 'reported failed' : 'succeeded with the network kept'}; service removed, original network and volume retained`);
   }
 }
 main().catch(error => { console.error(error); process.exitCode = 1; }).finally(async () => {

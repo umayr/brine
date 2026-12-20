@@ -19,9 +19,11 @@ async function main(){
  const local=n=>path.join(root,n);
  for(const dir of ['data','data/secret-state','archive','keys','engine']) fs.mkdirSync(local(dir),{mode:0o700});
  fs.writeFileSync(local('keys/source'),randomBytes(32),{mode:0o600,flag:'wx'});
- let reads=0,writes=0,refuseReads=false,cid,browser;
+ let reads=0,writes=0,markers=0,refuseReads=false,cid,browser;
  const engine=http.createServer((req,res)=>{
-  if(!['GET','HEAD'].includes(req.method)){writes++;res.writeHead(405).end();return}
+  // Brine's own agent leaves Dill's state marker volume on its engine; that is
+  // the one write allowed, and it is refused so nothing is created.
+  if(!['GET','HEAD'].includes(req.method)){let body='';req.on('data',c=>{body+=c});req.on('end',()=>{let marker=false;try{marker=/\/volumes\/create$/.test(new URL(req.url,'http://f').pathname)&&Object.hasOwn(JSON.parse(body).Labels||{},'dill.state-marker')}catch{}marker?markers++:writes++;res.writeHead(405).end()});return}
   if(req.url==='/_ping'){res.setHeader('API-Version','1.47');res.end('OK');return}
   if(/^\/(v[\d.]+\/)?containers\/json\b/.test(req.url)){reads++;if(refuseReads){res.writeHead(503).end();return}}
   res.setHeader('Content-Type','application/json');res.end('[]');
@@ -175,7 +177,7 @@ async function main(){
   await expect(page.locator('.ui-diff-src .ui-diff-src-add').filter({hasText:'browser-auto-E'})).toBeVisible();
   assert.deepEqual(fs.readFileSync(local('recovered/data/stacks/'+name+'/compose.pkl')),fs.readFileSync(slot));
   assert.equal(fs.readdirSync(local('recovered/archive')).filter(n=>n.startsWith('source-object-')).length,objects());
-  assert.ok(reads>0);assert.equal(writes,0);assert.equal(mutating.length,0);
+  assert.ok(reads>0);assert.equal(writes,0);assert.ok(markers>0,"Brine's own agent did not leave its state marker");assert.equal(mutating.length,0);
   console.log('Cold-copy recovery: wrong key refused; restored archive, key and workspace opened with matching source, retained history and zero runtime writes.');
   console.log('Packaged source restore: checkpoint → edit → compare → r3 from r1; r2 preserves the edited bytes. Restart with lower limits preserves history and refuses writes; raising limits on restart permits r4 without reinitialization. Zero lifecycle requests and zero target writes.');
  }finally{

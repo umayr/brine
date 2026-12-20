@@ -96,6 +96,32 @@ async function main() {
     }
     res.writeHead(404).end();
   });
+  // Brine's own engine, apart from the enrolled target's: Brine's own agent
+  // leaves Dill's state marker volume on it, and nothing else is allowed.
+  const localMutations = [];
+  const localEngine = http.createServer((req, res) => {
+    const route = new URL(req.url, 'http://fixture').pathname.replace(/^\/v[0-9.]+(?=\/)/, '');
+    if (!['GET', 'HEAD'].includes(req.method)) {
+      // Recorded with whether the body is Dill's state marker volume; never
+      // created, so Brine's own agent keeps asking.
+      let body = '';
+      req.on('data', chunk => { body += chunk; });
+      req.on('end', () => {
+        let marker = false;
+        try { marker = Object.hasOwn(JSON.parse(body).Labels || {}, 'dill.state-marker'); } catch {}
+        localMutations.push(req.method + ' ' + route + (marker ? ' (state marker)' : ''));
+        res.writeHead(405).end();
+      });
+      return;
+    }
+    if (route === '/_ping') { res.setHeader('API-Version', '1.47'); res.end('OK'); return; }
+    res.setHeader('Content-Type', 'application/json');
+    if (route === '/info') { res.end(JSON.stringify({ID: 'brine-own-engine', Name: 'brine-own-engine'})); return; }
+    if (route === '/version') { res.end(JSON.stringify({Version: '28.5.2', ApiVersion: '1.47', Os: 'linux', Arch: 'amd64'})); return; }
+    if (route === '/containers/json' || route === '/images/json') { res.end('[]'); return; }
+    if (route === '/volumes') { res.end(JSON.stringify({Volumes: [], Warnings: null})); return; }
+    res.writeHead(404).end();
+  });
   const run = async (...args) => { const id = await docker('run', '-d', ...args); assert.match(id, /^[a-f0-9]{64}$/); cids.add(id); return id; };
   const stop = async id => {
     if (!id) return;
@@ -133,6 +159,7 @@ async function main() {
   let reserves = [];
   try {
     await new Promise((resolve, reject) => server.once('error', reject).listen(p('engine/target.sock'), resolve));
+    await new Promise((resolve, reject) => localEngine.once('error', reject).listen(p('engine/local.sock'), resolve));
     reserves = [await reserve(), await reserve()];
     const agentPort = reserves[0].address().port, brinePort = reserves[1].address().port;
     await stage('extract and verify packaged Dill', async () => {
@@ -159,7 +186,7 @@ async function main() {
     sensitive.push(token);
     await close(reserves[0]); reserves[0] = null;
     await stage('launch monitor-only agent', () => launchAgent(agentArgs, agentPort));
-    const common = ['--remote-registry-dir', '/registry', '--engine-socket', '/engine/target.sock'];
+    const common = ['--remote-registry-dir', '/registry', '--engine-socket', '/engine/local.sock'];
     const brineMounts = (data, registry) => [...user, ...network, ...mount(data, '/data'), ...mount(registry, '/registry'), ...mount('engine', '/engine', true), '-e', 'BRINE_AUTH_USER=', '-e', 'BRINE_AUTH_PASSWORD=', '-e', 'BRINE_API_TOKEN='];
     await stage('initialize Brine remote registry', () => docker('run', '--rm', ...brineMounts('data', 'registry'), 'brine:ci', ...common, '--init-remote-registry'));
     const start = (data, registry) => stage(`launch Brine with ${data}`, () => run(...brineMounts(data, registry), '--no-healthcheck', 'brine:ci', ...common, '--remote-enabled', '--remote-timeout', '4s', '--bind', '127.0.0.1', '--port', String(brinePort)));
@@ -270,6 +297,8 @@ async function main() {
     assert.equal(pairPosts, 0);
     assert.ok(fs.readFileSync(p('recovered-registry/targets.json')).equals(originalRegistry), 'outage or reload rewrote registry');
     assert.equal(mutations, 0);
+    assert.ok(localMutations.length > 0, "Brine's own agent did not leave its state marker");
+    assert.ok(localMutations.every(m => m === 'POST /volumes/create (state marker)'), 'Brine changed its own engine beyond the state marker: ' + localMutations.join(', '));
     console.log('Packaged enrollment, cold recovery, agent outage, explicit fresh log tail and zero engine mutations verified');
   } finally {
     for (const s of reserves) if (s) await close(s);
@@ -279,6 +308,8 @@ async function main() {
     for (const response of followResponses) response.destroy();
     server.closeAllConnections();
     if (server.listening) await close(server);
+    localEngine.closeAllConnections();
+    if (localEngine.listening) await close(localEngine);
     fs.rmSync(root, {recursive: true, force: true});
   }
 }
