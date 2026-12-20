@@ -213,6 +213,12 @@ func run() error {
 	if err := cfg.Validate(); err != nil {
 		return err
 	}
+	// Before anything reads or changes the data folder: one Brine per folder.
+	instance, err := lockInstance(cfg.DataDir)
+	if err != nil {
+		return err
+	}
+	defer instance.Close()
 	log.Printf("warning: container engine socket access can grant host-level privileges; use an isolated target")
 
 	authn, err := buildAuth(cfg)

@@ -1,0 +1,124 @@
+package main
+
+import (
+	"bufio"
+	"context"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"strconv"
+	"strings"
+	"testing"
+	"time"
+)
+
+// A second Brine on the same data folder refuses at once and names the first,
+// which keeps its lock.
+func TestInstanceLockRefusesASecondBrine(t *testing.T) {
+	dir := filepath.Join(t.TempDir(), "data")
+	first, err := lockInstance(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer first.Close()
+	if info, err := os.Stat(dir); err != nil || info.Mode().Perm() != 0o700 {
+		t.Fatalf("data folder %v %v", info, err)
+	}
+	want := "the data folder is in use by another Brine (pid " + strconv.Itoa(os.Getpid()) + ")"
+	if _, err := lockInstance(dir); err == nil || err.Error() != want {
+		t.Fatalf("second: %v", err)
+	}
+	if _, err := lockInstance(dir); err == nil {
+		t.Fatal("the first lost its lock")
+	}
+	first.Close()
+	again, err := lockInstance(dir)
+	if err != nil {
+		t.Fatalf("after the first stopped: %v", err)
+	}
+	again.Close()
+}
+
+// A link or folder in place of the lock file is refused, not followed.
+func TestInstanceLockNeedsARegularFile(t *testing.T) {
+	for name, create := range map[string]func(string) error{
+		"link":   func(p string) error { return os.Symlink(filepath.Join(filepath.Dir(p), "elsewhere"), p) },
+		"folder": func(p string) error { return os.Mkdir(p, 0o700) },
+	} {
+		dir := t.TempDir()
+		if err := create(filepath.Join(dir, instanceLockName)); err != nil {
+			t.Fatal(err)
+		}
+		if f, err := lockInstance(dir); err == nil {
+			f.Close()
+			t.Fatalf("%s: locked", name)
+		}
+	}
+}
+
+// A Brine that crashes leaves no stale lock: the kernel releases it.
+func TestInstanceLockIsReleasedWhenItsHolderDies(t *testing.T) {
+	if dir := os.Getenv("BRINE_TEST_INSTANCE_LOCK_DIR"); dir != "" {
+		if _, err := lockInstance(dir); err != nil {
+			os.Exit(2)
+		}
+		os.Stdout.WriteString("locked\n")
+		time.Sleep(time.Minute)
+		os.Exit(0)
+	}
+	dir := t.TempDir()
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	defer cancel()
+	child := exec.CommandContext(ctx, os.Args[0], "-test.run=^TestInstanceLockIsReleasedWhenItsHolderDies$", "-test.count=1")
+	child.Env = append(os.Environ(), "BRINE_TEST_INSTANCE_LOCK_DIR="+dir)
+	out, err := child.StdoutPipe()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := child.Start(); err != nil {
+		t.Fatal(err)
+	}
+	if line, err := bufio.NewReader(out).ReadString('\n'); err != nil || line != "locked\n" {
+		child.Process.Kill()
+		t.Fatalf("child: %q %v", line, err)
+	}
+	want := "(pid " + strconv.Itoa(child.Process.Pid) + ")"
+	if _, err := lockInstance(dir); err == nil || !strings.HasSuffix(err.Error(), want) {
+		child.Process.Kill()
+		t.Fatalf("while the child holds it: %v", err)
+	}
+	if err := child.Process.Kill(); err != nil {
+		t.Fatal(err)
+	}
+	child.Wait()
+	f, err := lockInstance(dir)
+	if err != nil {
+		t.Fatalf("after the holder died: %v", err)
+	}
+	f.Close()
+}
+
+// brine itself refuses before it reads or changes anything in the folder.
+func TestBrineRefusesADataFolderInUse(t *testing.T) {
+	dir := filepath.Join(t.TempDir(), "data")
+	held, err := lockInstance(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer held.Close()
+	binary := filepath.Join(t.TempDir(), "brine")
+	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
+	defer cancel()
+	if out, err := exec.CommandContext(ctx, "go", "build", "-o", binary, ".").CombinedOutput(); err != nil {
+		t.Fatalf("build: %v %s", err, out)
+	}
+	out, err := exec.CommandContext(ctx, binary, "--data-dir", dir, "--port", "0").CombinedOutput()
+	want := "the data folder is in use by another Brine (pid " + strconv.Itoa(os.Getpid()) + ")"
+	if err == nil || !strings.Contains(string(out), want) {
+		t.Fatalf("%v %s", err, out)
+	}
+	entries, err := os.ReadDir(dir)
+	if err != nil || len(entries) != 1 || entries[0].Name() != instanceLockName {
+		t.Fatalf("the refused Brine touched the folder: %v %v", entries, err)
+	}
+}

@@ -198,7 +198,11 @@ Podman instead, adjust `User`, `Group`, `ExecStart`, and the socket in the unit.
   When both password and token are supplied at startup, no credentials file is
   opened and the account is managed entirely outside the app. Without a
   username override, Brine uses the stored username, or `admin` if none exists.
-- Run only one Brine process per data directory. If you edit or replace the
+- Run only one Brine process per data directory. Brine holds `brine.lock` in it
+  for as long as it runs, and a second Brine started on the same directory
+  refuses with "the data folder is in use by another Brine (pid …)". Brine
+  v0.15.0 and older take no lock and cannot be detected: stop them before
+  starting this release. If you edit or replace the
   credentials file outside Brine, restart Brine with the verified file before
   using General. If an update reports uncertain durability, inspect the private
   file before restarting; Brine refuses further changes until restart.
@@ -314,6 +318,7 @@ credentials instead of an insecure filesystem fallback.
 
 ```
 ~/.brine/
+  brine.lock                # 0600, held while Brine runs; holds its pid
   credentials.json          # 0600
   stacks/<name>/
     compose.pkl             # entrypoint (configurable)

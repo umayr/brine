@@ -186,6 +186,9 @@ Brine v0.15.0 was the last release that paired hosts over HTTPS. This release
 does not load HTTPS targets or send them anything; pair each host with the
 agent instead.
 
+- **Stop Brine v0.15.0 before starting this release.** This release holds a lock
+  on the data folder (`brine.lock`) and a second one refuses to start, but
+  v0.15.0 takes no lock, so neither release can tell the other is running.
 - **Brine does not start while an HTTPS request has no verified outcome.** It
   names each one (stack, target, request ID and kind: a manual request, a Git
   deploy or a source sync) and says to resolve it with Brine v0.15.0 first. A
