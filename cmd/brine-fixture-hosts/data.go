@@ -63,7 +63,7 @@ func always(id string) func(int) *string { return func(int) *string { return str
 
 // enableFixtureHosts pairs synthetic hosts through the real manager and in-process
 // agents, and turns on the Hosts pages. Nothing here reaches a real host.
-func enableFixtureHosts(handler *web.Handler) (func(), error) {
+func enableFixtureHosts(handler *web.Handler, history bool) (func(), error) {
 	root, err := os.MkdirTemp("", "brine-fixture-hosts-")
 	if err != nil {
 		return nil, err
@@ -131,5 +131,12 @@ func enableFixtureHosts(handler *web.Handler) (func(), error) {
 		}
 	}
 	handler.EnableHosts(lab.Manager(), lab.Manager())
+	if history {
+		stop, err := enableFixtureHistory(handler, root, lab)
+		if err != nil {
+			return fail(err)
+		}
+		return func() { stop(); cleanup() }, nil
+	}
 	return cleanup, nil
 }

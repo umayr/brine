@@ -345,6 +345,10 @@ func TestRevokeEndsTheConnectionForGood(t *testing.T) {
 	_, log, _ := startAgent(t, t.TempDir(), join(t, m, ts.URL, "nas", deploy))
 	eventually(t, "the host is described", described(m, "nas"))
 	id := m.List()[0].ID
+	// A pairing ID is never "local", the name of Brine's own machine.
+	if !validID(id) {
+		t.Fatalf("pairing ID %q", id)
+	}
 	client, _ := m.Client(id)
 	if err := m.Revoke(t.Context(), id); err != nil {
 		t.Fatal(err)
@@ -625,18 +629,23 @@ func TestLostOrExposedKeysAreRefused(t *testing.T) {
 
 func TestInvalidHostsAreRefused(t *testing.T) {
 	a, b := strings.Repeat("a", 64), strings.Repeat("b", 64)
+	one, two := "00000000000000a1", "00000000000000b2"
 	for name, hosts := range map[string][]savedHost{
-		"same ID":   {{ID: "1", Key: a}, {ID: "1", Key: b}},
-		"same key":  {{ID: "1", Key: a}, {ID: "2", Key: a}},
-		"short key": {{ID: "1", Key: "aa"}},
-		"upper key": {{ID: "1", Key: strings.ToUpper(a)}},
+		"same ID":   {{ID: one, Key: a}, {ID: one, Key: b}},
+		"same key":  {{ID: one, Key: a}, {ID: two, Key: a}},
+		"short key": {{ID: one, Key: "aa"}},
+		"upper key": {{ID: one, Key: strings.ToUpper(a)}},
 		"no ID":     {{Key: a}},
+		// Brine's own machine is "local" everywhere; no pairing may take it.
+		"local":    {{ID: "local", Key: a}},
+		"short ID": {{ID: "1", Key: a}},
+		"upper ID": {{ID: "00000000000000A1", Key: a}},
 	} {
 		if (savedHosts{Version: 1, Hosts: hosts}).valid() {
 			t.Errorf("%s: accepted", name)
 		}
 	}
-	if !(savedHosts{Version: 1, Hosts: []savedHost{{ID: "1", Key: a}, {ID: "2", Key: b}}}).valid() {
+	if !(savedHosts{Version: 1, Hosts: []savedHost{{ID: one, Key: a}, {ID: two, Key: b}}}).valid() {
 		t.Error("good hosts refused")
 	}
 }

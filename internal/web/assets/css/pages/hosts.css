@@ -41,6 +41,7 @@ a.hosts-summary-link:hover > span:last-child { text-decoration: underline; }
 .hosts-summary-note { flex-basis: 100%; margin: 0; }
 .hosts-meta { padding-bottom: var(--space-3); }
 .hosts-tabs { margin-bottom: var(--space-3); }
+.hosts-tabs .ui-seg button { white-space: nowrap; }
 .hosts-tabs-title { font-weight: var(--font-weight-semibold); height: var(--tab-h); display: inline-flex; align-items: center; }
 .hosts-chart-hint { margin: var(--space-1) 0 0; color: var(--text-dim); font-size: var(--font-size-xs); }
 .hosts-values { margin-top: var(--space-1); font-size: var(--font-size-sm); color: var(--text-muted); }

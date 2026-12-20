@@ -243,13 +243,195 @@
     wrap.replaceChildren(table);
   }
 
+  // ------------------------------------------------------------ history
+
+  // A host page's 1 h, 24 h and 7 d charts read what Brine recorded, one point a
+  // step. A step with nothing recorded is drawn as a hatched "not recorded" band,
+  // never as zero.
+  const HISTORY = {
+    cpu: p => (p.cpu == null ? null : p.cpu * 100),
+    mem: p => (p.memory == null ? null : p.memory * 100),
+    disk: p => (p.disk == null ? null : p.disk * 100),
+    load: p => p.load,
+  };
+  const RANGE_TEXT = { '1h': 'last hour', '24h': 'last 24 hours', '7d': 'last 7 days' };
+  let range = 'live', history = null, historyTimer = 0, historyGeneration = 0;
+  const day = ms => new Date(ms).toLocaleDateString(undefined, { weekday: 'short' });
+  // Ranges over a day name the day too, so that both ends of the axis differ.
+  const historyClock = ms => (range === '1h' ? clock(ms) : `${day(ms)} ${clock(ms)}`);
+  const valueText = (key, v, p) => (v == null ? (p && p.t + history.step > Date.now() ? 'Not recorded yet' : 'Not recorded') : (METRICS[key].unit === '%' ? percentText(v) : v.toFixed(2)));
+
+  async function loadHistory() {
+    const want = range, generation = ++historyGeneration;
+    if (want === 'live') return;
+    try {
+      const response = await fetch(`/web/hosts/${encodeURIComponent(page.dataset.host)}/history?range=${want}`, { credentials: 'same-origin', cache: 'no-store' });
+      if (!response.ok) throw new Error(String(response.status));
+      const body = await response.json();
+      if (generation !== historyGeneration || range !== want) return;
+      history = { from: Date.parse(body.from), to: Date.parse(body.to), step: body.step_ms, points: body.points.map(p => ({ ...p, t: Date.parse(p.start) })), error: body.error || '' };
+      setLive(history.error);
+    } catch (_) {
+      if (generation !== historyGeneration) return;
+      setLive('Could not read the recorded history. What is shown may be out of date.');
+    }
+    render();
+  }
+
+  function drawHistory(box, key) {
+    const metric = METRICS[key], read = HISTORY[key];
+    const W = Math.max(200, box.clientWidth), H = 132, L = 38, R = 8, T = 8, B = 20;
+    const iw = W - L - R, ih = H - T - B;
+    const { from, to, step, points } = history;
+    let max = metric.max;
+    if (key === 'load') max = Math.max(1, Math.ceil(Math.max(0, ...points.map(p => read(p) ?? 0)) * 2) / 2);
+    const x = ms => L + (ms - from) / (to - from) * iw;
+    const y = v => T + ih - Math.min(1, v / max) * ih;
+    const mid = p => p.t + step / 2;
+    const svg = el('svg', { width: W, height: H, viewBox: `0 0 ${W} ${H}` });
+    for (const g of [0, 0.5, 1]) {
+      const gy = y(g * max);
+      el('line', { class: 'ui-chart-gridline', x1: L, x2: W - R, y1: gy, y2: gy }, svg);
+      const label = el('text', { class: 'ui-chart-axis', x: L - 6, y: gy + 3, 'text-anchor': 'end' }, svg);
+      label.textContent = metric.unit === '%' ? `${g * max}%` : String(g * max);
+    }
+    // Steps with nothing recorded, merged into bands.
+    const id = `history-hatch-${key}`;
+    const pattern = el('pattern', { id, width: 6, height: 6, patternUnits: 'userSpaceOnUse', patternTransform: 'rotate(45)' }, el('defs', {}, svg));
+    el('line', { class: 'ui-chart-hatch', x1: 0, y1: 0, x2: 0, y2: 6 }, pattern);
+    const runs = [];
+    let band = null, run = [];
+    // The step still under way has nothing yet; it is left blank, not hatched.
+    const now = Date.now();
+    for (const p of points) {
+      const v = read(p);
+      if (v == null && p.t + step > now) { if (band) { drawBand(band); band = null; } if (run.length) { runs.push(run); run = []; } continue; }
+      if (v == null) {
+        if (run.length) { runs.push(run); run = []; }
+        if (!band) band = { start: p.t, end: p.t + step }; else band.end = p.t + step;
+        continue;
+      }
+      if (band) { drawBand(band); band = null; }
+      run.push({ x: mid(p), v });
+    }
+    if (band) drawBand(band);
+    if (run.length) runs.push(run);
+    function drawBand(b) {
+      const bx = x(b.start), bw = Math.max(1, x(b.end) - bx);
+      el('rect', { x: bx, y: T, width: bw, height: ih, fill: `url(#${id})` }, svg);
+      if (bw > 80) {
+        const t = el('text', { class: 'ui-chart-axis', x: bx + bw / 2, y: T + ih / 2, 'text-anchor': 'middle' }, svg);
+        t.textContent = 'not recorded';
+      }
+    }
+    for (const r of runs) {
+      const first = r[0], last = r[r.length - 1];
+      if (r.length > 1) el('path', { class: 'ui-chart-area', d: `M${x(first.x)} ${T + ih}` + r.map(p => `L${x(p.x)} ${y(p.v)}`).join('') + `L${x(last.x)} ${T + ih}Z` }, svg);
+      const d = r.map((p, i) => `${i ? 'L' : 'M'}${x(p.x).toFixed(1)} ${y(p.v).toFixed(1)}`).join('');
+      el('path', { class: 'ui-chart-line', d }, svg);
+      if (r.length === 1) el('circle', { class: 'ui-chart-dot', cx: x(first.x), cy: y(first.v), r: 2.5 }, svg);
+    }
+    el('text', { class: 'ui-chart-axis', x: L, y: H - 4 }, svg).textContent = historyClock(from);
+    el('text', { class: 'ui-chart-axis', x: W - R, y: H - 4, 'text-anchor': 'end' }, svg).textContent = historyClock(to);
+
+    const cross = el('line', { class: 'ui-chart-cross', y1: T, y2: T + ih, display: 'none' }, svg);
+    const dot = el('circle', { class: 'ui-chart-dot', r: 4, display: 'none' }, svg);
+    const tip = document.createElement('div');
+    tip.className = 'ui-chart-tip';
+    tip.hidden = true;
+    box.replaceChildren(svg, tip);
+    box.setAttribute('aria-label', `${metric.label}, ${RANGE_TEXT[range]}, one point every ${Math.round(step / 60000)} minutes. Use the left and right arrow keys to read values.`);
+    const show = index => {
+      if (!points.length) return;
+      index = Math.max(0, Math.min(points.length - 1, index));
+      box._i = index;
+      const p = points[index], v = read(p);
+      cross.setAttribute('display', ''); cross.setAttribute('x1', x(mid(p))); cross.setAttribute('x2', x(mid(p)));
+      if (v != null) { dot.setAttribute('display', ''); dot.setAttribute('cx', x(mid(p))); dot.setAttribute('cy', y(v)); } else dot.setAttribute('display', 'none');
+      const strong = document.createElement('b');
+      strong.textContent = valueText(key, v, p) + (v != null && step > 60000 ? ' average' : '');
+      const when = document.createElement('span');
+      when.textContent = `${historyClock(p.t)}–${clock(p.t + step)}`;
+      tip.replaceChildren(strong, when);
+      tip.hidden = false;
+      tip.style.left = Math.min(W - 190, Math.max(0, x(mid(p)) + 10)) + 'px';
+      box.setAttribute('aria-valuetext', `${strong.textContent}, ${when.textContent}`);
+    };
+    const hide = () => { cross.setAttribute('display', 'none'); dot.setAttribute('display', 'none'); tip.hidden = true; };
+    svg.addEventListener('mousemove', event => {
+      const rect = svg.getBoundingClientRect();
+      const ms = from + (event.clientX - rect.left - L) / iw * (to - from);
+      show(Math.floor((ms - from) / step));
+    });
+    svg.addEventListener('mouseleave', hide);
+    box.onkeydown = event => {
+      if (event.key !== 'ArrowLeft' && event.key !== 'ArrowRight') return;
+      event.preventDefault(); event.stopPropagation();
+      show((box._i ?? points.length - 1) + (event.key === 'ArrowLeft' ? -1 : 1));
+    };
+    box.onblur = hide;
+  }
+
+  function historyTable(wrap, key) {
+    const read = HISTORY[key];
+    const table = document.createElement('table');
+    table.className = 'ui-mini-table';
+    const body = document.createElement('tbody');
+    for (const p of history.points.slice(-12).reverse()) {
+      const row = body.insertRow();
+      row.insertCell().textContent = historyClock(p.t);
+      row.insertCell().textContent = valueText(key, read(p)).replace('Not recorded', 'not recorded');
+    }
+    table.append(body);
+    wrap.replaceChildren(table);
+  }
+
+  function renderHistory() {
+    for (const n of $$('[data-live-only]')) n.hidden = true;
+    const notice = $('[data-chart-notice]');
+    if (notice) notice.hidden = true;
+    for (const card of $$('[data-chart-card]')) {
+      const key = card.dataset.chartCard;
+      const value = $('[data-value]', card), sub = $('[data-sub]', card), box = $('[data-chart]', card);
+      if (!history) { value.textContent = '—'; sub.textContent = ' reading…'; box.replaceChildren(); continue; }
+      const values = history.points.map(HISTORY[key]).filter(v => v != null);
+      const average = values.length ? values.reduce((a, b) => a + b, 0) / values.length : null;
+      value.textContent = average == null ? '—' : valueText(key, average);
+      value.title = average == null ? 'not recorded' : '';
+      sub.textContent = average == null ? ' nothing recorded' : ' average';
+      drawHistory(box, key);
+      const details = $('.hosts-values', card);
+      if (details?.open) historyTable($('[data-values]', card), key);
+    }
+  }
+
+  for (const button of $$('[data-range]')) {
+    button.addEventListener('click', () => {
+      if (button.disabled || range === button.dataset.range) return;
+      range = button.dataset.range;
+      for (const b of $$('[data-range]')) b.setAttribute('aria-pressed', String(b === button));
+      history = null;
+      clearTimeout(historyTimer); historyTimer = 0;
+      if (range === 'live') {
+        historyGeneration++;
+        for (const n of $$('[data-live-only]')) n.hidden = false;
+        for (const card of $$('[data-chart-card]')) { $('[data-chart]', card).replaceChildren(); $('[data-value]', card).textContent = '—'; $('[data-sub]', card).textContent = ''; $('[data-chart]', card).setAttribute('aria-label', `${METRICS[card.dataset.chartCard].label}, last 15 minutes. Use the left and right arrow keys to read values.`); }
+        setLive('');
+      }
+      render();
+      if (range !== 'live') loadHistory().then(sync);
+    });
+  }
+
   // ------------------------------------------------------------ render
 
   let liveInterval = 5;
 
   function render() {
     const now = Date.now();
-    if (detail) renderDetail(now); else renderList(now);
+    if (detail && range !== 'live') renderHistory();
+    else if (detail) renderDetail(now);
+    else renderList(now);
   }
 
   function liveNote(st, isStale) {
@@ -366,6 +548,8 @@
   function sync() {
     const p = prefs();
     const live = p.enabled && eligible() && !paused;
+    if (!live || range === 'live') { clearTimeout(historyTimer); historyTimer = 0; }
+    else if (!historyTimer) historyTimer = setTimeout(async () => { historyTimer = 0; await loadHistory(); sync(); }, 60000);
     if (!live) {
       clearTimeout(refreshTimer); refreshTimer = 0;
       if (!oneOff) closeStream();
@@ -419,6 +603,7 @@
   new MutationObserver(sync).observe(document.body, { subtree: true, attributes: true, attributeFilter: ['open'] });
   document.addEventListener('toggle', event => {
     const card = event.target.closest?.('[data-chart-card]');
+    if (card && event.target.open && range !== 'live' && history) { historyTable($('[data-values]', card), card.dataset.chartCard); return; }
     if (card && event.target.open) { const st = hosts.get(page.dataset.host); if (st) valuesTable($('[data-values]', card), st, card.dataset.chartCard, Date.now()); }
   }, true);
   redrawTimer = setInterval(render, 5000);

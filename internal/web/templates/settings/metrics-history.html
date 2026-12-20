@@ -1,0 +1,25 @@
+{{template "layout.html" .}}
+{{define "title"}}Metrics History — Brine{{end}}
+{{define "header"}}{{end}}
+{{define "content"}}
+<div class="ui-head"><h1 class="ui-head-title">Settings</h1></div>
+<div class="ui-settings">{{template "ui/settings-nav" "metrics-history"}}<div class="ui-settings-body">
+  <h2 class="ui-section-title">Metrics History</h2>
+  <section class="set-section" aria-labelledby="metrics-history-heading" id="metrics-history">
+    <h3 id="metrics-history-heading" class="set-subhead">Recording</h3>
+    {{if not .On}}
+      <p><strong>Off.</strong> Host pages chart only what arrives while they are open.</p>
+      <p class="set-lead">Start Brine with <code>--metrics-history-enabled</code> to record the CPU, memory, disk and load of this machine and every connected host once a minute, for the 1 h, 24 h and 7 d charts on each host page. A week of one host takes about 1 MB. It changes only at restart; turning it off keeps what was recorded.</p>
+    {{else}}
+      {{if .Recording}}<p><strong>Recording</strong> this machine and every connected host once a minute.</p>
+      {{else}}<p role="alert" id="metrics-history-stopped"><strong>Not recording.</strong> {{.Reason}}</p>{{end}}
+      <dl class="bak-facts">
+        <div class="ui-field-row"><div><dt class="ui-field-row-label">File</dt><dd class="ui-field-row-desc bak-dd"><code>{{.Path}}</code></dd></div></div>
+        <div class="ui-field-row"><div><dt class="ui-field-row-label">Size</dt><dd class="ui-field-row-desc" id="metrics-history-size">{{if .SizeKnown}}{{.Size}}{{else}}<span title="The file could not be read">—</span>{{end}}, about 1 MB a week for each host</dd></div></div>
+        <div class="ui-field-row"><div><dt class="ui-field-row-label">Backups</dt><dd class="ui-field-row-desc">Included, copied consistently while Brine records</dd></div></div>
+      </dl>
+      <p class="set-lead">Brine never deletes history. If the disk fills or a write fails, recording stops for the rest of the run and this page says why. A host that is revoked and paired again starts a new history; its old samples are kept but not shown.</p>
+    {{end}}
+  </section>
+</div></div>
+{{end}}

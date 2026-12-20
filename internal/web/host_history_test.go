@@ -1,0 +1,204 @@
+package web
+
+import (
+	"context"
+	"encoding/json"
+	"net/http"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/umayr/brine/internal/agentapi"
+	"github.com/umayr/brine/internal/hostdeploy"
+	"github.com/umayr/brine/internal/hosts"
+	"github.com/umayr/brine/internal/metricshistory"
+)
+
+// fakeHistory recorded CPU in the second step of any range, and nothing else.
+type fakeHistory struct {
+	status metricshistory.Status
+	asked  []string
+}
+
+func (f *fakeHistory) Status() metricshistory.Status { return f.status }
+func (f *fakeHistory) Read(_ context.Context, host string, from, to time.Time, step time.Duration) ([]metricshistory.Point, error) {
+	f.asked = append(f.asked, host)
+	points := make([]metricshistory.Point, int(to.Sub(from)/step))
+	for i := range points {
+		points[i].Start = from.Add(time.Duration(i) * step)
+	}
+	half := 0.5
+	points[1].CPU = &half
+	return points, nil
+}
+
+func pairedID(t *testing.T, m *hosts.Manager, name string) string {
+	t.Helper()
+	for _, h := range m.List() {
+		if h.Name == name {
+			return h.ID
+		}
+	}
+	t.Fatalf("%s is not paired", name)
+	return ""
+}
+
+type historyBody struct {
+	StepMS    int64 `json:"step_ms"`
+	Recording bool  `json:"recording"`
+	Reason    string
+	Points    []struct {
+		Start time.Time `json:"start"`
+		CPU   *float64  `json:"cpu"`
+		Disk  *float64  `json:"disk"`
+	} `json:"points"`
+}
+
+func TestHostHistoryChartsRecordedStepsAndGaps(t *testing.T) {
+	rig := newHostsRig(t, true)
+	if _, err := rig.lab.Pair("live", agentapi.Access_ACCESS_DEPLOY, service(engineID("eng-1"), true)); err != nil {
+		t.Fatal(err)
+	}
+	id := pairedID(t, rig.lab.Manager(), "live")
+	path := "/web/hosts/" + id + "/history?range="
+	if w := rig.do("GET", path+"1h", hostsBearer(), nil); w.Code != http.StatusNotFound {
+		t.Fatalf("history off: %d", w.Code)
+	}
+	if settings := rig.do("GET", "/settings/metrics-history", hostsBearer(), nil).Body.String(); !strings.Contains(settings, "<strong>Off.</strong>") || !strings.Contains(settings, "--metrics-history-enabled") {
+		t.Error("Settings does not say history is off")
+	}
+	history := &fakeHistory{status: metricshistory.Status{Recording: true, Path: "/synthetic/metrics-history.db", Size: 4096}}
+	rig.handler.SetMetricsHistory(history)
+	for r, want := range map[string]struct {
+		step   time.Duration
+		points int
+	}{"1h": {time.Minute, 60}, "24h": {5 * time.Minute, 288}, "7d": {30 * time.Minute, 336}} {
+		w := rig.do("GET", path+r, hostsBearer(), nil)
+		var body historyBody
+		if w.Code != http.StatusOK || json.Unmarshal(w.Body.Bytes(), &body) != nil {
+			t.Fatalf("%s: %d %s", r, w.Code, w.Body)
+		}
+		if body.StepMS != want.step.Milliseconds() || len(body.Points) != want.points || !body.Recording {
+			t.Fatalf("%s: step %d, %d points", r, body.StepMS, len(body.Points))
+		}
+		// Nothing recorded is null, never zero.
+		if body.Points[0].CPU != nil || body.Points[1].CPU == nil || *body.Points[1].CPU != 0.5 || body.Points[1].Disk != nil {
+			t.Fatalf("%s: %+v %+v", r, body.Points[0], body.Points[1])
+		}
+		if !strings.Contains(w.Body.String(), `"cpu":null`) {
+			t.Fatalf("%s: a gap is not null", r)
+		}
+	}
+	if len(history.asked) != 3 || history.asked[0] != id {
+		t.Fatalf("read %v", history.asked)
+	}
+	for _, bad := range []string{path + "2h", path, "/web/hosts/00000000000000ff/history?range=1h"} {
+		if w := rig.do("GET", bad, hostsBearer(), nil); w.Code != http.StatusBadRequest && w.Code != http.StatusNotFound {
+			t.Fatalf("%s: %d", bad, w.Code)
+		}
+	}
+	if w := rig.do("GET", path+"1h", nil, nil); w.Code == http.StatusOK {
+		t.Fatalf("unauthenticated: %d", w.Code)
+	}
+
+	settings := rig.do("GET", "/settings/metrics-history", hostsBearer(), nil).Body.String()
+	for _, want := range []string{"<strong>Recording</strong>", "/synthetic/metrics-history.db", `id="metrics-history-size">` + formatBytes(4096), "Included, copied consistently"} {
+		if !strings.Contains(settings, want) {
+			t.Errorf("Settings lacks %q", want)
+		}
+	}
+	page := rig.do("GET", "/hosts/"+id, hostsBearer(), nil).Body.String()
+	for _, want := range []string{`data-range="1h"`, `data-range="7d"`, "data-history", `A gap reads "not recorded", never zero.`} {
+		if !strings.Contains(page, want) {
+			t.Errorf("host page lacks %q", want)
+		}
+	}
+	if strings.Contains(page, "Metrics history is off") {
+		t.Error("history ranges are disabled while history is on")
+	}
+	history.status = metricshistory.Status{Path: "/synthetic/metrics-history.db", Reason: "Recording stopped at 2026-12-20T10:00:00Z: the disk or the history's size limit is full. Nothing was deleted; restart Brine once it is fixed."}
+	page = rig.do("GET", "/hosts/"+id, hostsBearer(), nil).Body.String()
+	if !strings.Contains(page, `id="history-stopped"`) || !strings.Contains(page, "the disk or the history&#39;s size limit is full") {
+		t.Error("a stopped history does not say why on the host page")
+	}
+	if settings := rig.do("GET", "/settings/metrics-history", hostsBearer(), nil).Body.String(); !strings.Contains(settings, `id="metrics-history-stopped"`) || !strings.Contains(settings, "Nothing was deleted") {
+		t.Error("Settings does not say why recording stopped")
+	}
+}
+
+// asLocal makes a synthetic paired host stand in for Brine's own agent.
+type asLocal struct {
+	m  *hosts.Manager
+	id string
+}
+
+func (d asLocal) Client(id string) (agentapi.HostServiceClient, error) {
+	if id != hostdeploy.LocalHost {
+		return nil, hosts.ErrNotConnected
+	}
+	return d.m.Client(d.id)
+}
+
+// Brine's own machine is a host on the Hosts pages, with live metrics and
+// history through its own agent, even with pairing off; it cannot be edited
+// or revoked.
+func TestThisMachineIsAHost(t *testing.T) {
+	rig := newHostsRig(t, false)
+	if _, err := rig.lab.Pair("own", agentapi.Access_ACCESS_DEPLOY, service(engineID("eng-own"), true)); err != nil {
+		t.Fatal(err)
+	}
+	if w := rig.do("GET", "/hosts/local", hostsBearer(), nil); w.Code != http.StatusNotFound {
+		t.Fatalf("without Brine's own agent: %d", w.Code)
+	}
+	if w := rig.do("GET", "/web/hosts/stream?host=local&interval=5", hostsBearer(), nil); w.Code != http.StatusNotFound {
+		t.Fatalf("stream without Brine's own agent: %d", w.Code)
+	}
+	rig.handler.EnableHostDeploys(localService(asLocal{rig.lab.Manager(), pairedID(t, rig.lab.Manager(), "own")}, hostdeploy.NewStore(t.TempDir()), nil))
+	rig.handler.EnableLocalDeploys()
+	history := &fakeHistory{status: metricshistory.Status{Recording: true}}
+	rig.handler.SetMetricsHistory(history)
+
+	list := rig.do("GET", "/hosts", hostsBearer(), nil)
+	body := list.Body.String()
+	if list.Code != http.StatusOK || !strings.Contains(body, `href="/hosts/local"`) || !strings.Contains(body, "This machine") || !strings.Contains(body, "Pairing is off") || !strings.Contains(body, "/static/hosts.js") {
+		t.Fatalf("Hosts index: %d", list.Code)
+	}
+	page := rig.do("GET", "/hosts/local", hostsBearer(), nil)
+	body = page.Body.String()
+	if page.Code != http.StatusOK {
+		t.Fatalf("/hosts/local: %d", page.Code)
+	}
+	for _, want := range []string{"This machine", "Brine's own", "Docker 27.4", `data-host-metrics="live"`, `data-range="24h"`, `href="/containers"`} {
+		if !strings.Contains(body, want) {
+			t.Errorf("/hosts/local lacks %q", want)
+		}
+	}
+	for _, refused := range []string{"data-host-open", "data-host-revoke-open", "host-revoke-dialog", "/web/hosts/local/summary"} {
+		if strings.Contains(body, refused) {
+			t.Errorf("/hosts/local has %q", refused)
+		}
+	}
+
+	resp := rig.stream("host=local&interval=5")
+	events := readEvents(t, resp, func(e sseEvent) bool { return e.Kind == "sample" })
+	if last := events[len(events)-1]; last.Kind != "sample" || last.Data["host"] != "local" {
+		t.Fatalf("stream for local: %+v", events)
+	}
+	if w := rig.do("GET", "/web/hosts/local/history?range=1h", hostsBearer(), nil); w.Code != http.StatusOK || len(history.asked) != 1 || history.asked[0] != "local" {
+		t.Fatalf("history for local: %d %v", w.Code, history.asked)
+	}
+
+	// With pairing on too, local is still not a pairing: it cannot be revoked,
+	// and a paired host is unaffected.
+	rig.handler.EnableHosts(rig.lab.Manager(), rig.lab.Manager())
+	body = rig.do("GET", "/hosts", hostsBearer(), nil).Body.String()
+	if strings.Index(body, "This machine") > strings.Index(body, ">own<") || !strings.Contains(body, ">own<") {
+		t.Error("This machine is not listed first")
+	}
+	if w := rig.do("POST", "/hosts/local/revoke", rig.session(), nil); w.Code < 400 {
+		t.Fatalf("revoke local: %d", w.Code)
+	}
+	if _, ok := rig.lab.Manager().Get(pairedID(t, rig.lab.Manager(), "own")); !ok {
+		t.Fatal("revoking local touched a paired host")
+	}
+}

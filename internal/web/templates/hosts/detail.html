@@ -5,7 +5,7 @@
 
 {{define "content"}}
 {{$h := .Host}}
-<div class="hosts" data-hosts-page="detail" data-host="{{$h.ID}}" data-host-name="{{$h.Name}}" data-host-metrics="{{$h.Metrics}}" data-joined="{{$h.Joined}}">
+<div class="hosts" data-hosts-page="detail" data-host="{{$h.ID}}" data-host-name="{{$h.Name}}" data-host-metrics="{{$h.Metrics}}" data-joined="{{$h.Joined}}"{{if .History.On}} data-history{{end}}>
   {{template "ui/crumbs" (dict "Items" .Crumbs)}}
   <div id="host-head">
     <header class="ui-head">
@@ -21,7 +21,7 @@
         </div>
       </div>
       <span class="ui-head-spacer"></span>
-      {{if .CSRF}}
+      {{if and .CSRF (not $h.Local)}}
       <button type="button" class="ui-button ui-button-outline ui-button-sm" data-host-open data-palette-action="Edit host">Edit</button>
       <button type="button" class="ui-button ui-button-outline ui-button-danger ui-button-sm" data-host-revoke-open data-palette-action="Revoke host">Revoke</button>
       {{end}}
@@ -30,35 +30,48 @@
     <p class="hosts-note-line hosts-live-note" data-live-note hidden></p>
     {{if $h.LastKnown}}<p class="hosts-note-line">This host is not connected. Its details below are the last it reported, not its current state.</p>{{end}}
     <div class="ui-meta hosts-meta">
-      <span><span class="ui-meta-l">Address</span><span title="Where Brine's last connection from this host came from. A proxy in front of Brine can change it.">{{$h.RemoteAddr.Render}}</span></span>
+      {{if $h.Local}}<span><span class="ui-meta-l">Agent</span><span title="Brine runs this agent itself; it is not paired.">Brine's own</span></span>
+      {{else}}<span><span class="ui-meta-l">Address</span><span title="Where Brine's last connection from this host came from. A proxy in front of Brine can change it.">{{$h.RemoteAddr.Render}}</span></span>{{end}}
       <span><span class="ui-meta-l">Engine</span>{{if $h.EngineKnown}}{{$h.Engine}}{{else if $h.EngineDown}}<span class="hosts-engine-down" title="{{$h.EngineNote}}">Unavailable</span>{{else}}<span class="hosts-unknown" title="not reported">—</span>{{end}}</span>
       <span><span class="ui-meta-l">Host</span>{{$h.OS.Render}} · {{$h.CPUs.Render}} · {{$h.Memory.Render}}</span>
       <span><span class="ui-meta-l">Agent</span>{{$h.AgentVersion.Render}} · dill {{$h.DillVersion.Render}}</span>
     </div>
   </div>
 
+  {{if $h.Local}}
+  <nav class="hosts-summary" id="host-summary" aria-label="What {{$h.Name}} holds">
+    <a class="hosts-summary-link" href="/containers"><span class="ui-meta-l">Containers</span><span>Open</span></a>
+    <a class="hosts-summary-link" href="/images"><span class="ui-meta-l">Images</span><span>Open</span></a>
+    <a class="hosts-summary-link" href="/resources"><span class="ui-meta-l">Networks &amp; volumes</span><span>Open</span></a>
+  </nav>
+  {{else}}
   <nav class="hosts-summary" id="host-summary" aria-label="What {{$h.Name}} holds" hx-get="/web/hosts/{{$h.ID}}/summary" hx-trigger="load" hx-swap="innerHTML">
     <span class="hosts-summary-link"><span class="ui-meta-l">Containers</span><span title="Reading">—</span></span>
     <span class="hosts-summary-link"><span class="ui-meta-l">Images</span><span title="Reading">—</span></span>
     <span class="hosts-summary-link"><span class="ui-meta-l">Networks &amp; volumes</span><span title="Reading">—</span></span>
   </nav>
+  {{end}}
 
   <div class="ui-tabs hosts-tabs">
     <span class="hosts-tabs-title">Metrics</span>
     <div class="ui-tabs-tools">
       <button type="button" class="ui-button ui-button-ghost ui-button-sm" data-hosts-refresh title="Read this host again now">{{icon "refresh-cw"}}<span>Refresh</span></button>
       <div class="ui-seg" role="group" aria-label="Time range">
-        <button type="button" aria-pressed="true">Live · 15 min</button>
-        <button type="button" aria-pressed="false" disabled title="Brine keeps no history yet">24 h</button>
-        <button type="button" aria-pressed="false" disabled title="Brine keeps no history yet">7 d</button>
+        <button type="button" aria-pressed="true" data-range="live">Live<span class="ui-label-collapse"> · 15 min</span></button>
+        <button type="button" aria-pressed="false" data-range="1h"{{if not .History.On}} disabled title="Metrics history is off"{{end}}>1 h</button>
+        <button type="button" aria-pressed="false" data-range="24h"{{if not .History.On}} disabled title="Metrics history is off"{{end}}>24 h</button>
+        <button type="button" aria-pressed="false" data-range="7d"{{if not .History.On}} disabled title="Metrics history is off"{{end}}>7 d</button>
       </div>
     </div>
   </div>
-  <p class="hosts-foot hosts-history">24 h and 7 d need history, which Brine does not keep yet. Live shows samples received while this page is open.</p>
+  {{if not .History.On}}<p class="hosts-foot hosts-history">History is off: start Brine with <code>--metrics-history-enabled</code> to record each host once a minute for the 1 h, 24 h and 7 d charts. Live shows samples received while this page is open.</p>
+  {{else if not .History.Recording}}<p class="hosts-note-line hosts-history" role="alert" id="history-stopped">{{.History.Reason}}</p>
+  {{else}}<p class="hosts-foot hosts-history" data-history-foot>Brine records each host once a minute while it runs and the host is connected. A gap reads "not recorded", never zero.</p>{{end}}
   <p class="hosts-live" data-hosts-live role="status"></p>
 
-  {{if eq $h.Metrics "live"}}
+  {{if or (eq $h.Metrics "live") .History.On}}
   <p class="hosts-chart-notice" data-chart-notice role="status" hidden></p>
+  {{if ne $h.Metrics "live"}}<p class="hosts-note-line" data-live-only>{{if eq $h.Metrics "off"}}Live metrics are off on {{$h.Name}}: its agent does not offer them.{{else if eq $h.Metrics "waiting"}}Waiting for the agent to describe itself before live metrics.{{else}}No live connection, so Live shows nothing. Choose 1 h, 24 h or 7 d for what was recorded.{{end}}</p>{{end}}
   <div class="ui-chart-grid" data-charts>
     {{template "host-chart" (dict "Key" "cpu" "Label" "CPU" "Hint" "Share of all cores in use")}}
     {{template "host-chart" (dict "Key" "mem" "Label" "Memory" "Hint" "Share of memory in use")}}
@@ -74,7 +87,7 @@
   {{end}}
 </div>
 
-{{if .CSRF}}
+{{if and .CSRF (not $h.Local)}}
 {{template "ui/host-dialog" (dict "Mode" "edit" "Name" $h.Name "Access" $h.EditAccess "Engine" $h.EditEngine "Console" $h.EditConsole)}}
 <dialog id="host-revoke-dialog" class="ui-dialog" aria-labelledby="host-revoke-title" data-revoke-dialog data-host-id="{{$h.ID}}" data-host-name="{{$h.Name}}">
   <div class="ui-dialog-panel hosts-dialog">

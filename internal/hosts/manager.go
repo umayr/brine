@@ -65,6 +65,14 @@ type pendingJoin struct {
 	expires time.Time
 }
 
+// validID says whether id is a pairing ID: 16 lowercase hex digits, as admit
+// makes them. Brine's own machine is "local" (hostdeploy.LocalHost) in records,
+// metrics history and the pages, so no pairing may ever take that name.
+func validID(id string) bool {
+	raw, err := hex.DecodeString(id)
+	return err == nil && len(raw) == 8 && id == strings.ToLower(id)
+}
+
 func (s savedHosts) valid() bool {
 	if s.Version != 1 {
 		return false
@@ -72,7 +80,7 @@ func (s savedHosts) valid() bool {
 	seen := map[string]bool{}
 	for _, h := range s.Hosts {
 		key, err := hex.DecodeString(h.Key)
-		if err != nil || len(key) != len(agentlink.Fingerprint{}) || h.Key != strings.ToLower(h.Key) || h.ID == "" || h.ID == h.Key || seen[h.ID] || seen[h.Key] {
+		if err != nil || len(key) != len(agentlink.Fingerprint{}) || h.Key != strings.ToLower(h.Key) || !validID(h.ID) || h.ID == h.Key || seen[h.ID] || seen[h.Key] {
 			return false
 		}
 		seen[h.ID], seen[h.Key] = true, true

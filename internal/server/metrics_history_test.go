@@ -1,0 +1,106 @@
+package server
+
+import (
+	"context"
+	"os"
+	"path/filepath"
+	"slices"
+	"testing"
+	"time"
+
+	"github.com/umayr/brine/internal/agentapi"
+	"github.com/umayr/brine/internal/backup"
+	"github.com/umayr/brine/internal/config"
+	"github.com/umayr/brine/internal/hostdeploy"
+	"github.com/umayr/brine/internal/hosts"
+	"github.com/umayr/brine/internal/metricshistory"
+	"github.com/umayr/brine/internal/web"
+)
+
+type listedHosts struct {
+	hosts.Directory
+	list []hosts.Host
+}
+
+func (l listedHosts) List() []hosts.Host { return l.list }
+
+// The recorder follows Brine's own agent and every connected paired host that
+// offers metrics; a disconnected host, or one without metrics, has no stream.
+func TestHistoryRecordsLocalAndConnectedHostsWithMetrics(t *testing.T) {
+	metrics := &agentapi.DescribeResponse{Features: []agentapi.Feature{agentapi.Feature_FEATURE_HOST_METRICS}}
+	d := &deployDirectory{paired: listedHosts{list: []hosts.Host{
+		{ID: "00000000000000a1", Connected: true, Description: metrics},
+		{ID: "00000000000000a2", Connected: true, Description: &agentapi.DescribeResponse{}},
+		{ID: "00000000000000a3", Connected: false, Description: metrics},
+		{ID: "00000000000000a4", Connected: true},
+	}}}
+	if got := (historyDirectory{d}).Hosts(); !slices.Equal(got, []string{"00000000000000a1"}) {
+		t.Fatalf("without Brine's own agent: %v", got)
+	}
+	d.local = namedClient{name: "own"}
+	if got := (historyDirectory{d}).Hosts(); !slices.Equal(got, []string{hostdeploy.LocalHost, "00000000000000a1"}) {
+		t.Fatalf("with it: %v", got)
+	}
+}
+
+func historyServer(t *testing.T, enabled bool) *Server {
+	t.Helper()
+	data := t.TempDir()
+	return &Server{cfg: &config.Config{DataDir: data, MetricsHistoryEnabled: enabled}, web: &web.Handler{}}
+}
+
+// History opens in the data folder, stops with the server, and is in backups,
+// also when a later run has it off.
+func TestMetricsHistoryRunsAndIsBackedUp(t *testing.T) {
+	s := historyServer(t, true)
+	stop := s.startMetricsHistory()
+	file := filepath.Join(s.cfg.DataDir, metricshistory.FileName)
+	if info, err := os.Lstat(file); err != nil || info.Mode().Perm() != 0o600 {
+		t.Fatalf("history file: %v", err)
+	}
+	stopped := make(chan struct{})
+	go func() { stop(); close(stopped) }()
+	select {
+	case <-stopped:
+	case <-time.After(10 * time.Second):
+		t.Fatal("history did not stop")
+	}
+	stop() // a second stop is harmless
+
+	s.cfg.MetricsHistoryEnabled = false
+	source := s.backupSource(nil)
+	copyTo, ok := source.Databases[file]
+	if !ok {
+		t.Fatal("a history left from an earlier run is not in backups")
+	}
+	dest := filepath.Join(t.TempDir(), "copy.db")
+	if err := copyTo(context.Background(), dest); err != nil {
+		t.Fatal(err)
+	}
+	if h, err := metricshistory.Open(dest, 0); err != nil {
+		t.Fatalf("the copy does not open: %v", err)
+	} else {
+		h.Close()
+	}
+
+	// No history file, no database entry; a named folder is captured.
+	empty := historyServer(t, true)
+	empty.cfg.MetricsHistoryDir = t.TempDir()
+	source = empty.backupSource(nil)
+	if len(source.Databases) != 0 {
+		t.Fatalf("databases %v", source.Databases)
+	}
+	if !slices.ContainsFunc(source.Dirs, func(d backup.Dir) bool { return d.Role == "metrics-history" && d.Path == empty.cfg.MetricsHistoryDir }) {
+		t.Fatalf("dirs %v", source.Dirs)
+	}
+}
+
+// A history that cannot be opened does not stop Brine.
+func TestAHistoryThatCannotOpenDoesNotStopBrine(t *testing.T) {
+	s := historyServer(t, true)
+	if err := os.Mkdir(filepath.Join(s.cfg.DataDir, metricshistory.FileName), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	stop := s.startMetricsHistory()
+	stop()
+}

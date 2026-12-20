@@ -16,6 +16,7 @@ import (
 	"github.com/umayr/brine/internal/agentapi"
 	"github.com/umayr/brine/internal/audit"
 	"github.com/umayr/brine/internal/auth"
+	"github.com/umayr/brine/internal/hostdeploy"
 	"github.com/umayr/brine/internal/hosts"
 	"github.com/umayr/brine/internal/httpx"
 )
@@ -50,6 +51,10 @@ func (h *Handler) EnableHosts(dir hosts.Directory, pairing hosts.Pairing) {
 
 func (h *Handler) hostsOn() bool { return h.hosts != nil }
 
+// hostsPagesOn says whether the Hosts pages show anything: paired hosts, old
+// HTTPS targets or Brine's own machine.
+func (h *Handler) hostsPagesOn() bool { return h.hostsOn() || h.retiredOn() || h.localDeployOn() }
+
 // mountHosts registers the routes. They are always registered so that the audit
 // table is the same whether or not hosts are enabled; a handler answers 404
 // while they are off.
@@ -68,6 +73,7 @@ func (h *Handler) mountHosts(r chi.Router, timeouts httpx.Timeouts) {
 		r.Get("/web/hosts/{host}/summary", h.hostSummaryPage)
 		r.Get("/web/dashboard/hosts", h.dashboardHosts)
 		r.Get("/web/hosts/{host}/containers/{id}/metrics", h.hostContainerMetrics)
+		r.Get("/web/hosts/{host}/history", h.hostMetricsHistory)
 	})
 }
 
@@ -159,6 +165,9 @@ type hostView struct {
 	Described bool
 	// LastKnown marks details read from an earlier connection.
 	LastKnown bool
+	// Local is Brine's own machine: it is not paired, so it has no address,
+	// pairing time, Edit or Revoke.
+	Local bool
 
 	Access, AccessTone string // "" tone is normal text
 	AccessKnown        bool
@@ -233,7 +242,7 @@ func hasFeature(d *agentapi.DescribeResponse, f agentapi.Feature) bool {
 }
 
 func buildHostView(host hosts.Host) hostView {
-	v := hostView{ID: host.ID, Name: host.Name, Href: hostsPath + "/" + host.ID, Connected: host.Connected}
+	v := hostView{ID: host.ID, Name: host.Name, Href: hostsPath + "/" + host.ID, Connected: host.Connected, Local: host.ID == hostdeploy.LocalHost}
 	d := host.Description
 	v.Described = d != nil
 	v.LastKnown = d != nil && !host.Connected
@@ -326,6 +335,9 @@ type hostsListData struct {
 	Retired           []retiredTargetView
 	RetiredUnreadable bool
 	PairingOff        bool
+	// Paired counts the paired hosts. Hosts lists Brine's own machine first,
+	// when its agent runs.
+	Paired int
 	// Compact leaves out Access and Engine, for reuse on the dashboard.
 	Compact bool
 	Label   string
@@ -334,7 +346,7 @@ type hostsListData struct {
 func (h *Handler) hostsList(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Cache-Control", "no-store")
 	// With agents off the page still lists the old HTTPS targets, if any.
-	if h.hosts == nil && !h.retiredOn() {
+	if !h.hostsPagesOn() {
 		http.NotFound(w, r)
 		return
 	}
@@ -342,9 +354,13 @@ func (h *Handler) hostsList(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	data := &hostsListData{pageData: pageData{Page: "hosts"}, PairingOff: h.hosts == nil}
+	if local, ok := h.localHost(r.Context()); ok {
+		data.Hosts = append(data.Hosts, buildHostView(local))
+	}
 	if h.hosts != nil {
 		for _, host := range h.hosts.dir.List() {
 			data.Hosts = append(data.Hosts, buildHostView(host))
+			data.Paired++
 		}
 	}
 	data.Retired = h.retiredViews(r.Context())
@@ -354,21 +370,23 @@ func (h *Handler) hostsList(w http.ResponseWriter, r *http.Request) {
 
 type hostDetailData struct {
 	pageData
-	Host   hostView
-	Crumbs []Crumb
+	Host    hostView
+	History historyView
+	Crumbs  []Crumb
 }
 
 func (h *Handler) hostDetail(w http.ResponseWriter, r *http.Request) {
-	if !h.hostsReadAllowed(w, r) {
+	id := chi.URLParam(r, "id")
+	if !h.hostPageAllowed(w, r, id) {
 		return
 	}
-	host, ok := h.hosts.dir.Get(chi.URLParam(r, "id"))
+	host, ok := h.hostDirectory(r.Context()).Get(id)
 	if !ok {
 		w.WriteHeader(http.StatusNotFound)
 		h.render(w, r, "hosts/missing.html", &hostsListData{pageData: pageData{Page: "hosts"}})
 		return
 	}
-	data := &hostDetailData{pageData: pageData{Page: "hosts"}, Host: buildHostView(host)}
+	data := &hostDetailData{pageData: pageData{Page: "hosts"}, Host: buildHostView(host), History: h.historyView()}
 	data.Crumbs = []Crumb{{Label: hostsLabel, Href: hostsPath}, {Label: host.Name}}
 	h.render(w, r, "hosts/detail.html", data)
 }
