@@ -1,6 +1,6 @@
 const { test, expect } = require('@playwright/test');
 
-const base = process.env.BRINE_FIXTURE_BASE_URL || 'http://127.0.0.1:18082';
+const base = process.env.BRINE_FIXTURE_BASE_URL;
 
 test('shared variables have their own navigation and stack panel shows inheritance', async ({ page }) => {
   await page.goto(`${base}/variables`);

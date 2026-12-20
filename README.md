@@ -530,15 +530,19 @@ npm run test:ui
 To use an existing Chromium-compatible browser instead, set
 `PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH` to its executable before running the UI tests.
 The suite runs source/component contracts and browser checks against automatically
-managed disposable fixtures on localhost ports 18082 and 18083 (the latter tests
-synthetic sign-in). These ports must be free; existing servers are not reused.
+managed disposable fixtures on localhost ports 18082 to 18273 (18082 is the main
+fixture, 18083 tests synthetic sign-in). These ports must be free; existing servers
+are not reused. To run a second copy of the suite at the same time, for example
+from another checkout, give it another base: every port is
+`BRINE_TEST_PORT_BASE` (default 18000) plus a fixed offset, so
+`BRINE_TEST_PORT_BASE=28000 npm run test:ui` uses 28082 to 28273.
 The managed fixtures never use a real Dill or engine. Screenshots are saved
 under `test-results/`; these checks do not run lifecycle actions.
 
 To include the production credential flow, set `BRINE_CREDENTIAL_FIXTURE_DIR`
 to a disposable private directory with the ancestry required by
 [file-backed auth](#data-directory). The test uses a unique child directory and
-localhost port 18085, without a real engine or Dill.
+localhost port 18085 (offset 85 from the base), without a real engine or Dill.
 
  To use a separately
 started disposable login instance, set `BRINE_VISUAL_BASE_URL` and
