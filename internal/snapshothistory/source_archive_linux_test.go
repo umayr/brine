@@ -314,3 +314,27 @@ func TestSourceArchiveQuotas(t *testing.T) {
 		}
 	})
 }
+
+// A plain file the stack's editor keeps, such as nginx.conf, is sealed and read
+// back with the Pkl files; names that are not source are refused at seal time.
+func TestSourceArchiveSealsAPlainFileBesidePkl(t *testing.T) {
+	o := sourceArchiveFixture(t)
+	a, closeArchive := openSourceArchiveForTest(t, o)
+	want := sourceRevisionForTest()
+	want.Files["nginx.conf"] = []byte("server {}\n")
+	want.Files["lib/sub/PklProject"] = []byte("p\n")
+	id := putSourceRevisionForTest(t, a, want)
+	closeArchive()
+	a, _ = openSourceArchiveForTest(t, o)
+	got, err := a.Get(sourceTestScope, id)
+	if err != nil || !reflect.DeepEqual(got, want) {
+		t.Fatalf("reopened revision = %v, %v", got, err)
+	}
+	for _, bad := range []string{"META.JSON", "meta.json", ".env", "lib/nginx.conf", "a/../b.conf", "-x/y.pkl.bak"} {
+		r := sourceRevisionForTest()
+		r.Files[bad] = []byte("x")
+		if _, err := a.putTestRevision(sourceTestScope, r); err == nil {
+			t.Errorf("%q was sealed", bad)
+		}
+	}
+}

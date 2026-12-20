@@ -6,6 +6,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strings"
 )
 
@@ -52,6 +53,67 @@ func validateFilename(filename string) error {
 		return fmt.Errorf("filename must not contain a directory component")
 	}
 	return nil
+}
+
+// A workspace stack's folder is also its retained source (see the source
+// history): the same names, count and size bound what the editor may keep there.
+const (
+	maxSourceSize  = 4 << 20
+	maxSourceFiles = 128
+)
+
+var sourceComponent = regexp.MustCompile(`^[a-zA-Z0-9][a-zA-Z0-9._ -]{0,127}$`)
+
+// validateSourceFilename ensures a filename is a single plain component that a
+// workspace stack may keep: a bound config such as nginx.conf, or a Pkl file.
+// meta.json is the stack's own metadata, and a name starting with a dot is never
+// listed or retained.
+func validateSourceFilename(filename string) error {
+	if strings.EqualFold(filename, "meta.json") {
+		return errors.New("filename is reserved")
+	}
+	if !sourceComponent.MatchString(filename) || strings.HasSuffix(filename, ".") || strings.HasSuffix(filename, " ") {
+		return errors.New("filename must be a plain name of letters, digits, '.', '_', '-' or spaces, starting with a letter or digit")
+	}
+	return nil
+}
+
+// validateFilenameFor is the filename rule for a stack's files: a Pkl file
+// anywhere, and any other plain file name in a workspace stack. A Git stack's
+// folder is a checkout, where the editor writes Pkl files only.
+func validateFilenameFor(stack *Stack, filename string) error {
+	if validateFilename(filename) == nil {
+		return nil
+	}
+	if stack != nil && stack.Git != nil {
+		return validateFilename(filename)
+	}
+	return validateSourceFilename(filename)
+}
+
+// isPklName is a Pkl file, which is always part of a workspace stack's source:
+// a .pkl file, or the PklProject that names its dependencies.
+func isPklName(name string) bool { return strings.HasSuffix(name, ".pkl") || name == "PklProject" }
+
+// IsPklFile reports whether a stack file is Pkl, which Dill validates and
+// formats, and not a plain file the stack binds.
+func IsPklFile(name string) bool { return isPklName(name) }
+
+// kept reports whether a plain file is one the stack's source includes.
+func (s *Stack) kept(name string) bool { return slices.Contains(s.SourceFiles, name) }
+
+// keep records a plain file as part of the stack's source; drop forgets it.
+func (s *Stack) keep(name string) {
+	if !s.kept(name) {
+		s.SourceFiles = append(s.SourceFiles, name)
+		slices.Sort(s.SourceFiles)
+	}
+}
+func (s *Stack) drop(name string) {
+	s.SourceFiles = slices.DeleteFunc(s.SourceFiles, func(n string) bool { return n == name })
+	if len(s.SourceFiles) == 0 {
+		s.SourceFiles = nil
+	}
 }
 
 // validateFolder ensures a git subfolder is a relative path that stays inside

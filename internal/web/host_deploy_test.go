@@ -73,6 +73,8 @@ type deployHost struct {
 	unevaluable bool
 	// secrets answers SecretStatus.
 	secrets *agentapi.SecretStatusResponse
+	// folders are the folders a plan makes for the project's bind sources.
+	folders []string
 	// outcome is what Apply reports, "succeeded" when empty.
 	outcome string
 	// noResult ends Apply's stream without a result, as a host that is lost
@@ -150,9 +152,11 @@ func (d *deployHost) Plan(ctx context.Context, in *agentapi.PlanRequest, _ ...gr
 	if verb == "" {
 		verb = "create"
 	}
-	return &agentapi.PlanResponse{Answer: &agentapi.PlanResponse_Plan{Plan: &agentapi.DeployPlan{Digest: "d", Changes: []*agentapi.PlannedChange{
-		{Verb: verb, Resource: &agentapi.DeployResource{Kind: "container", Name: "web-app"}},
-	}}}}, nil
+	changes := []*agentapi.PlannedChange{{Verb: verb, Resource: &agentapi.DeployResource{Kind: "container", Name: "web-app"}}}
+	for _, f := range d.folders {
+		changes = append(changes, &agentapi.PlannedChange{Verb: "create", Resource: &agentapi.DeployResource{Kind: "folder", Name: f, Service: "web"}})
+	}
+	return &agentapi.PlanResponse{Answer: &agentapi.PlanResponse_Plan{Plan: &agentapi.DeployPlan{Digest: "d", Changes: changes}}}, nil
 }
 func (d *deployHost) Apply(_ context.Context, in *agentapi.ApplyRequest, _ ...grpc.CallOption) (grpc.ServerStreamingClient[agentapi.ApplyResponse], error) {
 	d.applies++
@@ -555,6 +559,26 @@ func TestHostStopAndDownNeedTheCSRFToken(t *testing.T) {
 	}
 	if len(r.host.planReqs) != 0 || r.host.applies != 0 {
 		t.Fatalf("the host was reached: plans=%d applies=%d", len(r.host.planReqs), r.host.applies)
+	}
+}
+
+// A bound config that is not in the project would become an empty folder on
+// the host, which the engine then cannot mount as a file: the review says so
+// before anything is applied, and leaves a folder for data alone.
+func TestHostReviewWarnsOfAFolderNamedLikeAFile(t *testing.T) {
+	r := newDeployRig(t)
+	r.store.SetHost("web", "h1")
+	r.host.folders = []string{"nginx.conf", "data"}
+	body := r.post("/web/stacks/web/host/plan", nil).Body.String()
+	if !strings.Contains(body, "data-host-file-folders") || !strings.Contains(body, "nginx.conf</span>, so the host would make an empty folder") {
+		t.Fatalf("no warning: %s", body)
+	}
+	if i := strings.Index(body, "data-host-file-folders"); strings.Contains(body[i:i+700], "<span class=\"stack-mono\">data</span>") {
+		t.Fatalf("a folder for data was named: %s", body[i:i+700])
+	}
+	r.host.folders = []string{"data"}
+	if body := r.post("/web/stacks/web/host/plan", nil).Body.String(); strings.Contains(body, "data-host-file-folders") {
+		t.Fatalf("a folder for data was warned about: %s", body)
 	}
 }
 

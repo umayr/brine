@@ -9,6 +9,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"log/slog"
 	"maps"
 	"net/http"
 	"path/filepath"
@@ -478,6 +479,15 @@ func (h *Handler) sourcePost(w http.ResponseWriter, r *http.Request, confirm boo
 			p.Message = "These exact source files are already retained as the latest revision."
 		}
 	}
+	// A restore replaces the folder, so it waits while files that are not source
+	// are in it, and says which.
+	if kind == "restore" && len(v.Ignored) > 0 {
+		p.Confirm, p.Message = false, store.IgnoredFilesMessage(v.Ignored)
+		if confirm {
+			http.Error(w, p.Message, 409)
+			return
+		}
+	}
 	if r.Context().Err() != nil {
 		http.Error(w, "Session or request expired", 403)
 		return
@@ -533,6 +543,8 @@ func (h *Handler) sourcePost(w http.ResponseWriter, r *http.Request, confirm boo
 		case errors.Is(err, store.ErrSourceInterrupted), errors.Is(err, store.ErrSourceUncertain):
 			http.Error(w, "Publication unconfirmed. Preserve workspace and archive; inspect before any further write. Do not repeat this request.", 409)
 		default:
+			// Only the error is logged, never source: it names a stack and a cause.
+			slog.Warn("source revision could not be confirmed", "stack", name, "error", err)
 			http.Error(w, "Source revision could not be confirmed. Inspect history and archive capacity before another change.", 409)
 		}
 		return

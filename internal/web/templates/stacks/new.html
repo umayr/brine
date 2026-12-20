@@ -304,7 +304,8 @@ function closeNewFileInput() {
 function nfConfirmAdd() {
   let name = document.getElementById('nf-new-name').value.trim();
   if (!name) return;
-  if (!name.endsWith('.pkl')) name += '.pkl';
+  // A name with an extension is kept as typed, such as nginx.conf.
+  if (!name.includes('.')) name += '.pkl';
 
   const idx = nfCount++;
 

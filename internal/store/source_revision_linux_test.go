@@ -303,8 +303,8 @@ func TestFSStoreSourceRejectsExtraFilesAndUnsafeLinks(t *testing.T) {
 			var unexpected string
 			switch kind {
 			case "extra file":
-				unexpected = filepath.Join(dir, "notes.txt")
-				sourceTestWrite(t, dir, "notes.txt", "keep me\n")
+				unexpected = filepath.Join(dir, ".notes")
+				sourceTestWrite(t, dir, ".notes", "keep me\n")
 			case "file symlink":
 				unexpected = filepath.Join(dir, "linked.pkl")
 				sourceTestOK(t, os.Symlink(target, unexpected))
@@ -516,5 +516,112 @@ func TestFSStoreSourceCommitRejectsMalformedManualLedgerWithoutRepair(t *testing
 				}
 			}
 		})
+	}
+}
+
+// A bound config kept beside the Pkl files is part of the retained source: a
+// restore brings back its content, and a file added later is removed.
+func TestFSStoreSourceCarriesABoundConfig(t *testing.T) {
+	ctx := context.Background()
+	s, dir, _ := sourceTestWorkspace(t)
+	sourceTestOK(t, s.WriteFile(sourceTestName, "nginx.conf", "server {}\n"))
+	snapshot := sourceTestReview(t, s)
+	if string(snapshot.Files["nginx.conf"]) != "server {}\n" {
+		t.Fatalf("snapshot omitted the config: %+v", snapshot.Files)
+	}
+	if _, ok := snapshot.Files["meta.json"]; ok {
+		t.Fatal("the stack's metadata is part of the source")
+	}
+	id := strings.Repeat("a", 64)
+	sourceTestOK(t, s.CommitSource(ctx, sourceTestName, snapshot.Baseline, func(store.SourceView) (store.SourceUpdate, error) {
+		return store.SourceUpdate{NewRevisions: []string{id}}, nil
+	}))
+	sourceTestOK(t, s.WriteFile(sourceTestName, "nginx.conf", "server { listen 81; }\n"))
+	sourceTestOK(t, s.WriteFile(sourceTestName, "extra.conf", "x\n"))
+	live := sourceTestReview(t, s)
+	sourceTestOK(t, s.CommitSource(ctx, sourceTestName, live.Baseline, func(store.SourceView) (store.SourceUpdate, error) {
+		return store.SourceUpdate{NewRevisions: []string{strings.Repeat("b", 64), strings.Repeat("c", 64)}, Entrypoint: snapshot.Entrypoint, Files: snapshot.Files}, nil
+	}))
+	if got := string(sourceTestRead(t, filepath.Join(dir, "nginx.conf"))); got != "server {}\n" {
+		t.Fatalf("restored config = %q", got)
+	}
+	if st, err := s.Get(sourceTestName); err != nil || !slices.Equal(st.SourceFiles, []string{"nginx.conf"}) {
+		t.Fatalf("restored record = %v, %v", st, err)
+	}
+	sourceTestAbsent(t, filepath.Join(dir, "extra.conf"))
+}
+
+// A file a container wrote into the folder is not source: capture leaves it out
+// instead of failing, and a restore, which replaces the folder, refuses while it
+// is there rather than leave it behind.
+func TestFSStoreSourceIgnoresFilesBrineDidNotMake(t *testing.T) {
+	ctx := context.Background()
+	s, dir, stage := sourceTestWorkspace(t)
+	sourceTestOK(t, s.WriteFile(sourceTestName, "nginx.conf", "server {}\n"))
+	before := sourceTestReview(t, s)
+	sourceTestWrite(t, dir, "acme.json", "secret")
+	view := sourceTestReview(t, s)
+	if _, ok := view.Files["acme.json"]; ok || !slices.Equal(view.Ignored, []string{"acme.json"}) || string(view.Files["nginx.conf"]) != "server {}\n" {
+		t.Fatalf("view = %+v", view)
+	}
+	if view.Baseline != before.Baseline {
+		t.Fatal("a file that is not source changed the baseline")
+	}
+	id := strings.Repeat("a", 64)
+	sourceTestOK(t, s.CommitSource(ctx, sourceTestName, view.Baseline, func(store.SourceView) (store.SourceUpdate, error) {
+		return store.SourceUpdate{NewRevisions: []string{id}}, nil
+	}))
+	view = sourceTestReview(t, s)
+	err := s.CommitSource(ctx, sourceTestName, view.Baseline, func(v store.SourceView) (store.SourceUpdate, error) {
+		return store.SourceUpdate{NewRevisions: []string{strings.Repeat("b", 64), strings.Repeat("c", 64)}, Entrypoint: v.Entrypoint, Files: v.Files}, nil
+	})
+	if !errors.Is(err, store.ErrSourceUnavailable) || !strings.Contains(err.Error(), "acme.json") || !strings.Contains(err.Error(), "move them out") {
+		t.Fatalf("restore beside a file that would be lost = %v", err)
+	}
+	if got := string(sourceTestRead(t, filepath.Join(dir, "acme.json"))); got != "secret" {
+		t.Fatalf("the file changed: %q", got)
+	}
+	sourceTestAbsent(t, stage)
+}
+
+// A plain file name in any other case of the stack's metadata is not source.
+func TestFSStoreSourceRefusesMetadataLookalike(t *testing.T) {
+	s, dir, _ := sourceTestWorkspace(t)
+	sourceTestWrite(t, dir, "META.JSON", "{}")
+	if _, err := s.ReviewSource(context.Background(), sourceTestName); !errors.Is(err, store.ErrSourceUnavailable) {
+		t.Fatalf("ReviewSource = %v", err)
+	}
+}
+
+// A file the stack keeps that is gone, or is a folder now, is a source that
+// cannot be read, as a deploy finds it.
+func TestFSStoreSourceNeedsEveryKeptFile(t *testing.T) {
+	s, dir, _ := sourceTestWorkspace(t)
+	sourceTestOK(t, s.WriteFile(sourceTestName, "nginx.conf", "server {}\n"))
+	sourceTestReview(t, s)
+	sourceTestOK(t, os.Remove(filepath.Join(dir, "nginx.conf")))
+	if _, err := s.ReviewSource(context.Background(), sourceTestName); !errors.Is(err, store.ErrSourceUnavailable) {
+		t.Fatalf("missing: %v", err)
+	}
+	sourceTestOK(t, os.MkdirAll(filepath.Join(dir, "nginx.conf", "sub"), 0o700))
+	sourceTestWrite(t, filepath.Join(dir, "nginx.conf"), "sub/x.pkl", "x = 1\n")
+	if _, err := s.ReviewSource(context.Background(), sourceTestName); !errors.Is(err, store.ErrSourceUnavailable) {
+		t.Fatalf("folder: %v", err)
+	}
+}
+
+// Capture and a deploy name the same files.
+func TestFSStoreSourceAndDeployListTheSameFiles(t *testing.T) {
+	s, dir, _ := sourceTestWorkspace(t)
+	sourceTestWrite(t, dir, "lib/x.pkl", "x = 1\n")
+	sourceTestWrite(t, dir, "lib/sub/PklProject", "p\n")
+	sourceTestOK(t, s.WriteFile(sourceTestName, "nginx.conf", "server {}\n"))
+	view := sourceTestReview(t, s)
+	files, err := s.SourceFiles(sourceTestName)
+	sourceTestOK(t, err)
+	names := slices.Sorted(maps.Keys(view.Files))
+	slices.Sort(files)
+	if !slices.Equal(names, files) {
+		t.Fatalf("capture = %v, deploy = %v", names, files)
 	}
 }

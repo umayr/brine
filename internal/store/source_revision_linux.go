@@ -15,7 +15,6 @@ import (
 	"os"
 	"path"
 	"path/filepath"
-	"regexp"
 	"slices"
 	"strings"
 	"time"
@@ -119,7 +118,14 @@ func sourceStateAt(ctx context.Context, stacks int, dir, name string) (SourceVie
 			if p == "meta.json" {
 				continue
 			}
-			if !sourcePathOK(p, item.IsDir()) {
+			// A plain file at the top level, other than Pkl, is source only when
+			// the editor made it. One a container wrote there is not read, kept or
+			// restored.
+			if prefix == "" && item.Type().IsRegular() && plainTopLevel(p) && !st.kept(p) {
+				v.Ignored = append(v.Ignored, p)
+				continue
+			}
+			if !(prefix == "" && !item.IsDir() && plainTopLevel(p)) && !sourcePathOK(p, item.IsDir()) {
 				return ErrSourceUnavailable
 			}
 			if item.IsDir() {
@@ -138,7 +144,7 @@ func sourceStateAt(ctx context.Context, stacks int, dir, name string) (SourceVie
 				}
 				continue
 			}
-			if len(v.Files) >= 128 {
+			if len(v.Files) >= maxSourceFiles {
 				return ErrSourceUnavailable
 			}
 			b, err := readSourceFile(int(dir.Fd()), item.Name(), maxSourceSize-size)
@@ -152,6 +158,13 @@ func sourceStateAt(ctx context.Context, stacks int, dir, name string) (SourceVie
 	}
 	if e = walk(root, ""); e != nil {
 		return v, nil, e
+	}
+	// A file the stack keeps that is missing, or is a folder now, is a source that
+	// cannot be read, as it is for a deploy.
+	for _, kept := range st.SourceFiles {
+		if _, ok := v.Files[kept]; !ok {
+			return v, nil, ErrSourceUnavailable
+		}
 	}
 	v.Entrypoint = st.EffectiveEntrypoint()
 	if !validSourceFiles(v.Files, v.Entrypoint) {
@@ -285,6 +298,18 @@ func (s *FSStore) commitSource(ctx context.Context, name, baseline string, autom
 	if !validSourceFiles(next.Files, next.Entrypoint) {
 		return ErrSourceUnavailable
 	}
+	// What the restored folder holds is the source: the plain files it carries
+	// are the ones the stack keeps, and none the live folder has that capture
+	// ignored, since the swap would leave them behind.
+	if len(v.Ignored) > 0 {
+		return fmt.Errorf("%w: %s", ErrSourceUnavailable, IgnoredFilesMessage(v.Ignored))
+	}
+	st.SourceFiles = nil
+	for p := range next.Files {
+		if plainTopLevel(p) {
+			st.keep(p)
+		}
+	}
 	st.Entrypoint = next.Entrypoint
 	st.PklPath = filepath.Join(s.stackDir(name), next.Entrypoint)
 	st.UpdatedAt = time.Now().UTC()
@@ -416,10 +441,6 @@ func removeReviewedTree(dir string, files map[string][]byte) error {
 	return os.Remove(dir)
 }
 
-const maxSourceSize = 4 << 20
-
-var sourceComponent = regexp.MustCompile(`^[a-zA-Z0-9][a-zA-Z0-9._ -]{0,127}$`)
-
 func revisionScope(stack *Stack, id string) string {
 	b, _ := json.Marshal([]string{"brine/workspace-source/v1", stack.Name, stack.CreatedAt.UTC().Format(time.RFC3339Nano), id})
 	return fmt.Sprintf("%x", sha256.Sum256(b))
@@ -436,13 +457,21 @@ func sourcePathOK(p string, dir bool) bool {
 				return false
 			}
 		}
-		return dir || strings.HasSuffix(p, ".pkl") || p == "PklProject"
+		// Below the top level only Pkl is source. A plain file at the top level is
+		// plainTopLevel, and the stack's own record says whether it is kept.
+		return dir || isPklName(path.Base(p))
 	}
 	return false
 }
 
+// plainTopLevel is a file name the editor may keep beside the Pkl files: one
+// plain component that is not Pkl and not the stack's metadata, in any case.
+func plainTopLevel(p string) bool {
+	return !strings.Contains(p, "/") && sourceComponent.MatchString(p) && !isPklName(p) && !strings.EqualFold(p, "meta.json")
+}
+
 func validSourceFiles(files map[string][]byte, entry string) bool {
-	if len(files) == 0 || len(files) > 128 || !sourcePathOK(entry, false) || strings.Contains(entry, "/") || !strings.HasSuffix(entry, ".pkl") {
+	if len(files) == 0 || len(files) > maxSourceFiles || !sourcePathOK(entry, false) || strings.Contains(entry, "/") || !strings.HasSuffix(entry, ".pkl") {
 		return false
 	}
 	if _, ok := files[entry]; !ok {
@@ -450,7 +479,7 @@ func validSourceFiles(files map[string][]byte, entry string) bool {
 	}
 	size := 0
 	for p, b := range files {
-		if !sourcePathOK(p, false) {
+		if !sourcePathOK(p, false) && !plainTopLevel(p) {
 			return false
 		}
 		size += len(b)

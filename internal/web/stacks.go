@@ -285,6 +285,10 @@ func (h *Handler) stackEditor(w http.ResponseWriter, r *http.Request) {
 	}
 
 	content, err := h.editorReadFile(name, activeFile)
+	if errors.Is(err, store.ErrNotKept) {
+		http.Error(w, activeFile+" is "+store.ErrNotKept.Error(), http.StatusNotFound)
+		return
+	}
 	if err != nil {
 		http.Error(w, "Unable to read stack file", http.StatusInternalServerError)
 		return
@@ -323,6 +327,7 @@ func (h *Handler) stackEditor(w http.ResponseWriter, r *http.Request) {
 		Stack:              stack,
 		ActiveFile:         activeFile,
 		NestedFile:         strings.Contains(activeFile, "/"),
+		PlainFile:          !strings.Contains(activeFile, "/") && !store.IsPklFile(activeFile),
 		NestedListWarning:  nestedListWarning,
 		CheckpointNotice:   checkpointWarning(store.SourceCheckpointStatus(r.URL.Query().Get("checkpoint"))),
 		PklContent:         content,
@@ -480,6 +485,10 @@ func (h *Handler) stackValidate(w http.ResponseWriter, r *http.Request) {
 			h.renderAlert(w, "warning", "Nested module drafts cannot be validated directly. Save the module, then validate the saved entrypoint.")
 			return
 		}
+		if f := r.FormValue("active_file"); f != "" && !store.IsPklFile(f) {
+			h.renderAlert(w, "warning", "Only Pkl files are validated. This file is kept as it is.")
+			return
+		}
 		path := stack.PklPath
 		if filename := r.FormValue("active_file"); filename != "" {
 			if _, err := h.store.ReadFile(name, filename); err != nil {
@@ -521,6 +530,10 @@ func (h *Handler) stackFmt(w http.ResponseWriter, r *http.Request) {
 	activeFile := r.FormValue("active_file")
 	if strings.Contains(activeFile, "/") {
 		http.Error(w, "Nested module formatting is unsupported; save the module, then validate the saved entrypoint", http.StatusUnprocessableEntity)
+		return
+	}
+	if activeFile != "" && !store.IsPklFile(activeFile) {
+		http.Error(w, "Only Pkl files are formatted", http.StatusUnprocessableEntity)
 		return
 	}
 	content := r.FormValue("pkl_content")
@@ -682,7 +695,7 @@ func (h *Handler) stackFileCreate(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	// Redirect to editor with the new file active.
-	w.Header().Set("HX-Redirect", checkpointNotice(w, checkpoint(name), "/stacks/"+name+"/edit?file="+filename))
+	w.Header().Set("HX-Redirect", checkpointNotice(w, checkpoint(name), "/stacks/"+name+"/edit?file="+url.QueryEscape(filename)))
 	w.WriteHeader(http.StatusOK)
 }
 
