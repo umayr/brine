@@ -32,6 +32,7 @@ import (
 	"github.com/umayr/brine/internal/git"
 	"github.com/umayr/brine/internal/hostdeploy"
 	"github.com/umayr/brine/internal/httpx"
+	"github.com/umayr/brine/internal/oldtargets"
 	"github.com/umayr/brine/internal/secretfiles"
 	"github.com/umayr/brine/internal/secrets"
 	"github.com/umayr/brine/internal/store"
@@ -44,7 +45,7 @@ func main() {
 	syntheticStaging := flag.Bool("synthetic-staging", false, "enable disposable fake local snapshot staging fixture")
 	syntheticWebhooks := flag.Bool("synthetic-webhooks", false, "enable disposable webhook management fixture; never sends HTTP or runs actions")
 	syntheticManaged := flag.Bool("synthetic-managed-secrets", false, "enable the managed secrets panel over a fixed Dill reply; requires --auth; never acquires values or deploys")
-	syntheticRemote := flag.Bool("synthetic-remote", false, "enable the remote host pages over synthetic hosts; requires --auth; GET only, never connects anywhere")
+	syntheticRetired := flag.Bool("synthetic-retired", false, "list synthetic old HTTPS targets on the Hosts page; requires --auth; nothing is read from a registry")
 	syntheticBackup := flag.String("synthetic-backup", "", "synthetic Backup settings: ok, failing (runs answer busy, then failed) or unreadable; requires --auth; never touches a real destination")
 	bigStack := flag.Bool("synthetic-big-stack", false, "add a synthetic 46-container stack with failing containers and a failed single-container stack")
 	scenario := flag.String("scenario", "", "inventory scenario: clear, busy, unavailable or many (default: the standard four containers)")
@@ -56,7 +57,6 @@ func main() {
 	flag.Parse()
 	if *syntheticActivity {
 		*withAuth = true
-		*syntheticRemote = true
 		if *activityMode != "full" && *activityMode != "deploys-off" && *activityMode != "unreadable" {
 			log.Fatal("unknown --activity-mode")
 		}
@@ -64,7 +64,7 @@ func main() {
 	if *syntheticDeployed {
 		*withAuth = true
 	}
-	if *syntheticRemote {
+	if *syntheticRetired {
 		*withAuth = true
 	}
 	if *syntheticManaged {
@@ -109,6 +109,11 @@ func main() {
 			}
 		}
 	}
+	if *syntheticRetired {
+		if err := seedRetiredBinding(st); err != nil {
+			log.Fatal(err)
+		}
+	}
 	var bigContainers []engine.ContainerInfo
 	if *bigStack {
 		for _, name := range []string{"ingest", "sandbox"} {
@@ -131,7 +136,7 @@ func main() {
 	if err := os.WriteFile(filepath.Join(dir, "stacks", "media", "<unsafe>.txt"), []byte("fixture"), 0600); err != nil {
 		log.Fatal(err)
 	}
-	fixtureStacks := &fixtureStore{StackStore: st, LocalEditorWorkspace: st}
+	fixtureStacks := &fixtureStore{StackStore: st, LocalEditorWorkspace: st, RemoteGitReleaser: st}
 	if *syntheticActivity {
 		fixtureStacks.activity = newActivityFixture(*activityMode)
 	}
@@ -213,7 +218,9 @@ func main() {
 			validateOnly := r.Method == http.MethodPost && r.URL.Path == "/web/stacks/homepage/validate"
 			// Planning sends nothing: it only saves a review no one applies.
 			planOnly := r.Method == http.MethodPost && strings.HasPrefix(r.URL.Path, "/web/stacks/") && strings.HasSuffix(r.URL.Path, "/host/plan")
-			if r.Method != http.MethodGet && r.Method != http.MethodHead && !validateOnly && !planOnly && !loginOnly && !stagingOnly && !bindingsOnly && !hooksOnly && !backupOnly {
+			// Releasing the synthetic binding changes only the fixture's own store.
+			releaseOnly := *syntheticRetired && r.Method == http.MethodPost && r.URL.Path == "/web/stacks/edge-app/retired-target/release"
+			if r.Method != http.MethodGet && r.Method != http.MethodHead && !validateOnly && !planOnly && !loginOnly && !stagingOnly && !bindingsOnly && !hooksOnly && !backupOnly && !releaseOnly {
 				http.Error(w, "fixture is read-only", http.StatusMethodNotAllowed)
 				return
 			}
@@ -281,6 +288,14 @@ func main() {
 		}
 		webHandler.EnableAudit(auditLog)
 	}
+	if *syntheticRetired {
+		// Two old HTTPS targets and an SSH entry; one has a resolved request.
+		webHandler.EnableRetiredTargets(web.RetiredTargets{
+			Targets:  []oldtargets.Target{{ID: "edge-https", HTTPS: true}, {ID: "lab-https", HTTPS: true}, {ID: "old-ssh"}},
+			Requests: []store.ManualDeploymentIntent{{Host: "edge-https", Stack: "web", Mode: "update", Resolved: true}},
+			Bound:    true,
+		})
+	}
 	if *syntheticDeployed {
 		stacks := newFixtureDeployed()
 		webHandler.EnableSyntheticSourceHistory(fixtureSource{stacks: stacks}, fixtureSource{stacks: stacks})
@@ -305,14 +320,7 @@ func main() {
 		log.Fatal(err)
 	}
 	log.Printf("read-only UI fixtures at http://%s (temporary data: %s)", listener.Addr(), dir)
-	var root http.Handler = r
-	if *syntheticRemote {
-		root, err = enableFixtureRemote(authn, webHandler, r)
-		if err != nil {
-			log.Fatal(err)
-		}
-	}
-	server := &http.Server{Handler: root, ReadHeaderTimeout: 10 * time.Second}
+	server := &http.Server{Handler: r, ReadHeaderTimeout: 10 * time.Second}
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
 	go func() { <-ctx.Done(); _ = server.Close() }()
@@ -324,7 +332,31 @@ func main() {
 type fixtureStore struct {
 	store.StackStore
 	store.LocalEditorWorkspace
+	store.RemoteGitReleaser
 	activity *activityFixture
+}
+
+// seedRetiredBinding adds "edge-app", a Git stack bound to the synthetic old
+// HTTPS target edge-https, with a succeeded attempt. Nothing is cloned or sent.
+func seedRetiredBinding(st *store.FSStore) error {
+	repo, err := st.RepoDir("edge-app")
+	if err != nil {
+		return err
+	}
+	if err := os.MkdirAll(repo, 0o700); err != nil {
+		return err
+	}
+	pkl := "amends \"package://pkg.ushd.ca/dill@0.23.0#/dill.pkl\"\n\nconfig {\n  name = \"edge-app\"\n  engine = \"docker\"\n}\n"
+	if err := os.WriteFile(filepath.Join(repo, "compose.pkl"), []byte(pkl), 0o600); err != nil {
+		return err
+	}
+	stack, err := st.CreateFromGit("edge-app", &store.GitSource{URL: "https://example.invalid/edge-app.git", Branch: "main"}, "compose.pkl")
+	if err != nil {
+		return err
+	}
+	commit := hexRun("4d", 20)
+	p := store.RemoteGitPolicy{Enabled: true, Host: "edge-https", Target: hexRun("e", 64), Source: stack.RemoteGitSource(), Phase: "succeeded", Commit: commit, Seen: commit}
+	return st.SwapRemoteGit("edge-app", p.Source, nil, &p)
 }
 
 func (*fixtureStore) timestamp(stack *store.Stack) *store.Stack {

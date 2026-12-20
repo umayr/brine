@@ -8,6 +8,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"strings"
 	"time"
 )
 
@@ -20,7 +21,17 @@ var (
 	// one the stack deploys to, or whose action is not yet available on a host.
 	// It is never run on this machine instead.
 	ErrHostStack = fmt.Errorf("%w: the stack deploys to another target than this trigger's", ErrUnsupported)
+	// ErrTargetRetired is ErrUnsupported for a trigger bound to an HTTPS target
+	// an earlier release paired. It can only be deleted.
+	ErrTargetRetired = fmt.Errorf("%w: its HTTPS target was removed; delete the trigger and re-pair the host with Brine's agent", ErrUnsupported)
 )
+
+// RetiredTargetPrefix starts the target ID of a trigger bound to an HTTPS
+// target an earlier release paired.
+const RetiredTargetPrefix = "remote_"
+
+func retiredTarget(id string) bool { return strings.HasPrefix(id, RetiredTargetPrefix) }
+
 var Actions = []string{"plan", "git-sync", "deploy", "start", "stop", "restart"}
 
 type Trigger struct {
@@ -108,6 +119,9 @@ func (s *Service) SaveTrigger(ctx context.Context, t Trigger) (Trigger, string, 
 	if !validID(t.StackID) || !validID(t.TargetID) || !(contains(Actions, t.Action) || (t.Action == "procedure" && t.Schedule != nil)) || len(t.Name) == 0 || len(t.Name) > 100 {
 		return Trigger{}, "", ErrInvalid
 	}
+	if retiredTarget(t.TargetID) {
+		return Trigger{}, "", ErrTargetRetired
+	}
 	if t.Schedule != nil {
 		if _, e := t.Schedule.location(); e != nil {
 			return Trigger{}, "", e
@@ -164,6 +178,9 @@ func (s *Service) SaveTrigger(ctx context.Context, t Trigger) (Trigger, string, 
 		}
 		if e != nil || json.Unmarshal(b, &old) != nil {
 			return Trigger{}, "", errStorage
+		}
+		if retiredTarget(old.TargetID) {
+			return Trigger{}, "", ErrTargetRetired
 		}
 		if (old.Schedule == nil) != (t.Schedule == nil) || old.Version != t.Version {
 			return Trigger{}, "", ErrConflict
@@ -256,6 +273,9 @@ func (s *Service) changeTriggerKey(ctx context.Context, id string, version int64
 	}
 	if e != nil || json.Unmarshal(b, &t) != nil {
 		return errStorage
+	}
+	if !remove && retiredTarget(t.TargetID) {
+		return ErrTargetRetired
 	}
 	if t.Version != version || (!remove && t.Schedule != nil) {
 		return ErrConflict

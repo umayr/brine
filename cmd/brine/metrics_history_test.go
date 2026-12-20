@@ -23,7 +23,7 @@ func TestHistoryStartupFlagsRequireExplicitCapacity(t *testing.T) {
 	history, data, registry := mkdir("history"), mkdir("data"), mkdir("registry")
 	parse := func(args ...string) *config.Config {
 		t.Helper()
-		cfg := &config.Config{RemoteEnabled: true, DataDir: data, RemoteRegistryDir: registry}
+		cfg := &config.Config{DataDir: data, RemoteRegistryDir: registry}
 		flags := flag.NewFlagSet("synthetic history options", flag.ContinueOnError)
 		registerMetricsHistoryFlags(flags, cfg)
 		if err := flags.Parse(args); err != nil {

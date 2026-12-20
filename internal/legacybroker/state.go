@@ -104,20 +104,6 @@ func (s *State) Protected(stack string) (bool, error) {
 	return false, nil
 }
 
-// WithUnprotected runs fn only when the stack is not protected by the retired
-// broker. A protected stack, or state that cannot be read, never runs it.
-func (s *State) WithUnprotected(ctx context.Context, stack string, fn func()) error {
-	if ctx == nil || ctx.Err() != nil || s == nil || fn == nil {
-		return ErrUnavailable
-	}
-	protected, err := s.Protected(stack)
-	if err != nil || protected {
-		return ErrUnavailable
-	}
-	fn()
-	return nil
-}
-
 // RequireUnprotected is nil only for a stack the broker does not protect.
 func (s *State) RequireUnprotected(stack string) error {
 	protected, err := s.Protected(stack)

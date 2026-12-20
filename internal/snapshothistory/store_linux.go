@@ -56,7 +56,6 @@ type store struct {
 	failed, closed     bool
 	reservedBytes      int64
 	reservedOperations int
-	attended           *attendedSummary // published only after successful authenticated Open
 }
 
 type payload struct {
@@ -66,7 +65,6 @@ type payload struct {
 	ProviderRequestID   []byte                   `json:"providerRequestId"`
 	OriginalJournal     []byte                   `json:"originalJournal"`
 	ApprovedTargetScope []byte                   `json:"approvedTargetScope"`
-	Attended            *AttendedIntent          `json:"attended,omitempty"`
 	ManifestDigest      string                   `json:"manifestDigest"`
 	Snapshot            projectsnapshot.Snapshot `json:"snapshot"`
 }
@@ -81,7 +79,6 @@ type usage struct {
 	operations int
 	entries    int
 	duplicate  bool
-	unresolved bool
 }
 
 func initialize(ctx context.Context, options Options) error {
@@ -144,8 +141,7 @@ func openStore(ctx context.Context, options Options) (*store, error) {
 	}
 	// Existing valid retained data remains readable if an operator later lowers
 	// a quota. Only a new Commit is refused by the reduced cap.
-	summary := newAttendedSummary()
-	if _, err := s.scanWithSummary(ctx, nil, summary); err != nil || ctx.Err() != nil {
+	if _, err := s.scan(ctx, nil); err != nil || ctx.Err() != nil {
 		s.close()
 		return nil, ErrUnavailable
 	}
@@ -155,7 +151,6 @@ func openStore(ctx context.Context, options Options) (*store, error) {
 		s.close()
 		return nil, ErrUnavailable
 	}
-	s.attended = summary
 	return s, nil
 }
 
@@ -330,10 +325,6 @@ func (s *store) verifyIdentity() error {
 }
 
 func (s *store) scan(ctx context.Context, want *Intent) (usage, error) {
-	return s.scanWithSummary(ctx, want, nil)
-}
-
-func (s *store) scanWithSummary(ctx context.Context, want *Intent, rebuilding *attendedSummary) (usage, error) {
 	if err := s.check(); err != nil {
 		return usage{}, err
 	}
@@ -347,10 +338,9 @@ func (s *store) scanWithSummary(ctx context.Context, want *Intent, rebuilding *a
 		if ctx.Err() != nil {
 			return usage{}, ctx.Err()
 		}
-		id, evidenceKind, isEvidence := parseEvidenceName(name)
 		if name == identityName {
 			seen = true
-		} else if !(validObjectName(name) || validPendingName(name) || isEvidence || validEvidencePending(name)) {
+		} else if !(validObjectName(name) || validPendingName(name)) {
 			return usage{}, ErrUnavailable
 		}
 		fd, err := unix.Openat(int(s.root.Fd()), name, unix.O_RDONLY|unix.O_NOFOLLOW|unix.O_NONBLOCK|unix.O_CLOEXEC, 0)
@@ -370,27 +360,10 @@ func (s *store) scanWithSummary(ctx context.Context, want *Intent, rebuilding *a
 			}
 			u.operations++
 		}
-		if isEvidence && s.checkEvidence(ctx, id, evidenceKind) != nil {
-			return usage{}, ErrUnavailable
-		}
 		if id, ok := parseObjectName(name); ok {
 			record, err := s.loadContext(ctx, id)
 			if err != nil {
 				return usage{}, ErrUnavailable
-			}
-			matches := want != nil && want.Attended != nil && record.Intent.Attended != nil && want.Attended.Stack == record.Intent.Attended.Stack &&
-				subtle.ConstantTimeCompare(record.Intent.ApprovedTargetScope, want.ApprovedTargetScope) == 1
-			if record.Intent.Attended != nil && (matches || rebuilding != nil) {
-				terminal, err := s.attendedTerminal(id, record.Intent)
-				if err != nil {
-					return usage{}, err
-				}
-				if !terminal {
-					u.unresolved = u.unresolved || matches
-					if rebuilding != nil && !rebuilding.add(id, operationKey(record.Intent.ApprovedTargetScope, record.Intent.Attended.Stack)) {
-						return usage{}, ErrUnavailable
-					}
-				}
 			}
 			if want != nil && subtle.ConstantTimeCompare(record.Intent.OriginalJournal, want.OriginalJournal) == 1 &&
 				(subtle.ConstantTimeCompare(record.Intent.AttemptID, want.AttemptID) == 1 || subtle.ConstantTimeCompare(record.Intent.ProviderRequestID, want.ProviderRequestID) == 1) {
@@ -458,7 +431,7 @@ func (s *store) commit(ctx context.Context, r CommitRequest) (OpenRequest, error
 	if err != nil {
 		return OpenRequest{}, ErrUnavailable
 	}
-	p := payload{Version: payloadVersion, ObjectID: hex.EncodeToString(r.ObjectID[:]), AttemptID: append([]byte(nil), r.Intent.AttemptID...), ProviderRequestID: append([]byte(nil), r.Intent.ProviderRequestID...), OriginalJournal: append([]byte(nil), r.Intent.OriginalJournal...), ApprovedTargetScope: append([]byte(nil), r.Intent.ApprovedTargetScope...), Attended: cloneAttended(r.Intent.Attended), ManifestDigest: hex.EncodeToString(digest[:]), Snapshot: cloneSnapshot(r.Snapshot)}
+	p := payload{Version: payloadVersion, ObjectID: hex.EncodeToString(r.ObjectID[:]), AttemptID: append([]byte(nil), r.Intent.AttemptID...), ProviderRequestID: append([]byte(nil), r.Intent.ProviderRequestID...), OriginalJournal: append([]byte(nil), r.Intent.OriginalJournal...), ApprovedTargetScope: append([]byte(nil), r.Intent.ApprovedTargetScope...), ManifestDigest: hex.EncodeToString(digest[:]), Snapshot: cloneSnapshot(r.Snapshot)}
 	plain, err := json.Marshal(p)
 	if err != nil {
 		return OpenRequest{}, ErrUnavailable
@@ -498,17 +471,6 @@ func (s *store) commit(ctx context.Context, r CommitRequest) (OpenRequest, error
 	if u.duplicate {
 		return OpenRequest{}, ErrDuplicateIntent
 	}
-	var scopeStack attendedKey
-	if r.Intent.Attended != nil {
-		scopeStack = operationKey(r.Intent.ApprovedTargetScope, r.Intent.Attended.Stack)
-		if s.attended == nil || (s.attended.counts[scopeStack] != 0) != u.unresolved {
-			s.failed = true
-			return OpenRequest{}, ErrUnavailable
-		}
-	}
-	if u.unresolved {
-		return OpenRequest{}, ErrUnresolvedOperation
-	}
 	s.reservedBytes += int64(sealedBytes)
 	s.reservedOperations++
 	defer func() { s.reservedBytes -= int64(sealedBytes); s.reservedOperations-- }()
@@ -529,10 +491,6 @@ func (s *store) commit(ctx context.Context, r CommitRequest) (OpenRequest, error
 		}
 		return OpenRequest{}, err
 	}
-	if r.Intent.Attended != nil && !s.attended.add(r.ObjectID, scopeStack) {
-		s.failed = true
-		return OpenRequest{}, ErrIndeterminate
-	}
 	return OpenRequest{ObjectID: r.ObjectID, Intent: cloneIntent(r.Intent), ManifestDigest: digest}, nil
 }
 
@@ -548,16 +506,7 @@ func validateRequest(ctx context.Context, r CommitRequest) ([32]byte, error) {
 	return d, nil
 }
 func validIntent(i Intent) bool {
-	return len(i.AttemptID) > 0 && len(i.AttemptID) <= 512 && len(i.ProviderRequestID) > 0 && len(i.ProviderRequestID) <= 512 && subtle.ConstantTimeCompare(i.AttemptID, i.ProviderRequestID) != 1 && len(i.OriginalJournal) > 0 && len(i.OriginalJournal) <= maxIntentBytes && len(i.ApprovedTargetScope) > 0 && len(i.ApprovedTargetScope) <= maxIntentBytes && validAttended(i.Attended)
-}
-
-func validAttended(a *AttendedIntent) bool {
-	if a == nil {
-		return true
-	}
-	return canonicalHex(a.Target, 32) && canonicalHex(a.AuthorityRevision, 32) &&
-		len(a.Stack) > 0 && len(a.Stack) <= 128 && (a.Mode == "create" || a.Mode == "update") &&
-		(a.PriorObject == "" || canonicalHex(a.PriorObject, 32)) && canonicalHex(a.Stage, 16) && strings.HasPrefix(a.Selection, "sha256:") && canonicalHex(strings.TrimPrefix(a.Selection, "sha256:"), 32)
+	return len(i.AttemptID) > 0 && len(i.AttemptID) <= 512 && len(i.ProviderRequestID) > 0 && len(i.ProviderRequestID) <= 512 && subtle.ConstantTimeCompare(i.AttemptID, i.ProviderRequestID) != 1 && len(i.OriginalJournal) > 0 && len(i.OriginalJournal) <= maxIntentBytes && len(i.ApprovedTargetScope) > 0 && len(i.ApprovedTargetScope) <= maxIntentBytes
 }
 
 func canonicalHex(s string, n int) bool {
@@ -568,22 +517,8 @@ func canonicalHex(s string, n int) bool {
 	return err == nil && hex.EncodeToString(b) == s
 }
 
-func cloneAttended(a *AttendedIntent) *AttendedIntent {
-	if a == nil {
-		return nil
-	}
-	out := *a
-	return &out
-}
-
-func equalAttended(a, b *AttendedIntent) bool {
-	if a == nil || b == nil {
-		return a == b
-	}
-	return *a == *b
-}
 func cloneIntent(i Intent) Intent {
-	return Intent{append([]byte(nil), i.AttemptID...), append([]byte(nil), i.ProviderRequestID...), append([]byte(nil), i.OriginalJournal...), append([]byte(nil), i.ApprovedTargetScope...), cloneAttended(i.Attended)}
+	return Intent{append([]byte(nil), i.AttemptID...), append([]byte(nil), i.ProviderRequestID...), append([]byte(nil), i.OriginalJournal...), append([]byte(nil), i.ApprovedTargetScope...)}
 }
 
 func cloneSnapshot(in projectsnapshot.Snapshot) projectsnapshot.Snapshot {
@@ -592,22 +527,6 @@ func cloneSnapshot(in projectsnapshot.Snapshot) projectsnapshot.Snapshot {
 		out.Files[n] = projectsnapshot.File{Path: f.Path, Content: append([]byte(nil), f.Content...), SHA256: f.SHA256}
 	}
 	return out
-}
-
-func (s *store) resolveAttendedBinding(ctx context.Context, q AttendedBindingSelector) (OpenRequest, error) {
-	if ctx.Err() != nil || s.check() != nil {
-		return OpenRequest{}, ErrUnavailable
-	}
-	record, err := s.loadContext(ctx, q.Locator)
-	if err != nil || ctx.Err() != nil {
-		return OpenRequest{}, ErrUnavailable
-	}
-	a := record.Intent.Attended
-	if a == nil || a.Target != q.Target || a.AuthorityRevision != q.AuthorityRevision || a.Stack != q.Stack ||
-		subtle.ConstantTimeCompare(record.Intent.ApprovedTargetScope, []byte(q.Scope)) != 1 {
-		return OpenRequest{}, ErrUnavailable
-	}
-	return OpenRequest{ObjectID: record.ObjectID, Intent: record.Intent, ManifestDigest: record.ManifestDigest}, nil
 }
 
 func (s *store) open(ctx context.Context, r OpenRequest) (Record, error) {
@@ -623,7 +542,7 @@ func (s *store) open(ctx context.Context, r OpenRequest) (Record, error) {
 	if err != nil {
 		return Record{}, ErrUnavailable
 	}
-	if ctx.Err() != nil || !equalAttended(got.Intent.Attended, r.Intent.Attended) || subtle.ConstantTimeCompare(got.Intent.AttemptID, r.Intent.AttemptID) != 1 || subtle.ConstantTimeCompare(got.Intent.ProviderRequestID, r.Intent.ProviderRequestID) != 1 || subtle.ConstantTimeCompare(got.Intent.OriginalJournal, r.Intent.OriginalJournal) != 1 || subtle.ConstantTimeCompare(got.Intent.ApprovedTargetScope, r.Intent.ApprovedTargetScope) != 1 || subtle.ConstantTimeCompare(got.ManifestDigest[:], r.ManifestDigest[:]) != 1 {
+	if ctx.Err() != nil || subtle.ConstantTimeCompare(got.Intent.AttemptID, r.Intent.AttemptID) != 1 || subtle.ConstantTimeCompare(got.Intent.ProviderRequestID, r.Intent.ProviderRequestID) != 1 || subtle.ConstantTimeCompare(got.Intent.OriginalJournal, r.Intent.OriginalJournal) != 1 || subtle.ConstantTimeCompare(got.Intent.ApprovedTargetScope, r.Intent.ApprovedTargetScope) != 1 || subtle.ConstantTimeCompare(got.ManifestDigest[:], r.ManifestDigest[:]) != 1 {
 		return Record{}, ErrUnavailable
 	}
 	return got, nil
@@ -745,7 +664,7 @@ func (s *store) loadContext(ctx context.Context, id ObjectID) (Record, error) {
 		return Record{}, ErrUnavailable
 	}
 	copy(digest[:], b)
-	i := Intent{p.AttemptID, p.ProviderRequestID, p.OriginalJournal, p.ApprovedTargetScope, p.Attended}
+	i := Intent{p.AttemptID, p.ProviderRequestID, p.OriginalJournal, p.ApprovedTargetScope}
 	if !validIntent(i) {
 		return Record{}, ErrUnavailable
 	}
@@ -913,7 +832,6 @@ func (s *store) close() error {
 		return nil
 	}
 	s.closed = true
-	s.attended = nil
 	clear(s.key[:])
 	err := s.root.Close()
 	return err

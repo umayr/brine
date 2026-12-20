@@ -55,6 +55,9 @@ func hooksError(w http.ResponseWriter, e error) {
 		message = "The record changed or this action is no longer permitted. Refresh and review again."
 	case errors.Is(e, webhooks.ErrCapacity):
 		message = "Webhook capacity is exhausted"
+	case errors.Is(e, webhooks.ErrTargetRetired):
+		code = 403
+		message = "This trigger's HTTPS target was removed: only deleting it is allowed. " + RetiredTargetReason + "."
 	case errors.Is(e, webhooks.ErrUnsupported):
 		code = 403
 		message = "This action is unavailable for the selected stack and target"
@@ -218,7 +221,19 @@ func (h *Handler) hooksInventory(w http.ResponseWriter, r *http.Request) {
 			options = []WebhookOption{}
 		}
 	}
-	hooksReply(w, 200, map[string]any{"endpoints": endpoints, "triggers": triggers, "deliveries": deliveries, "requests": requests, "catalog": webhooks.Catalog, "actions": webhooks.Actions, "options": options, "options_available": optionsAvailable, "options_partial": optionsPartial, "can_manage": auth.CookieAuthenticated(r), "health": h.webhooks.Health()})
+	// A trigger whose stack has no current choice, such as one bound to an old
+	// HTTPS target, is still named from local inventory.
+	stackNames := map[string]string{}
+	if resolver, ok := h.webhookDispatcher.(ActivityNameResolver); ok {
+		if names, _, err := resolver.ActivityNames(); err == nil {
+			for _, t := range triggers {
+				if name := names[t.StackID]; name != "" {
+					stackNames[t.StackID] = name
+				}
+			}
+		}
+	}
+	hooksReply(w, 200, map[string]any{"stack_names": stackNames, "endpoints": endpoints, "triggers": triggers, "deliveries": deliveries, "requests": requests, "catalog": webhooks.Catalog, "actions": webhooks.Actions, "options": options, "options_available": optionsAvailable, "options_partial": optionsPartial, "can_manage": auth.CookieAuthenticated(r), "health": h.webhooks.Health(), "retired": map[string]string{"prefix": RetiredTargetPrefix, "reason": RetiredTargetReason}})
 }
 func (h *Handler) hooksSaveEndpoint(w http.ResponseWriter, r *http.Request) {
 	var ep webhooks.Endpoint
@@ -294,7 +309,14 @@ func (h *Handler) hooksSaveTrigger(w http.ResponseWriter, r *http.Request) {
 	if t.Enabled {
 		ctx, cancel := context.WithTimeout(r.Context(), 5*time.Second)
 		defer cancel()
-		if h.webhookDispatcher == nil || h.webhookDispatcher.Validate(ctx, t) != nil {
+		if h.webhookDispatcher == nil {
+			hooksError(w, webhooks.ErrUnsupported)
+			return
+		}
+		if e := h.webhookDispatcher.Validate(ctx, t); errors.Is(e, webhooks.ErrTargetRetired) {
+			hooksError(w, e)
+			return
+		} else if e != nil {
 			hooksError(w, webhooks.ErrUnsupported)
 			return
 		}

@@ -3,10 +3,10 @@
 A host connects to Brine with a Brine agent: the same image, started with
 `brine agent`. The agent connects out to Brine, so the host needs no open port.
 
-This is new and incomplete. The agent answers reads about its host and can
-start, stop and restart containers and pull and remove images, but it can't
-deploy stacks yet. The existing [HTTPS agent](remote-agent-https.md) is separate
-and works as before.
+The agent answers reads about its host, starts, stops and restarts containers,
+pulls and removes images and, with deploy access, deploys stacks with Dill. It
+replaces the HTTPS targets of earlier releases: see
+[old HTTPS targets](#old-https-targets).
 
 ## Turn it on
 
@@ -179,6 +179,54 @@ older `dill` ignores the marker and does not wait.
 - Dill's refusals and outcomes reach Brine unchanged. An unknown outcome is not a
   failure, and the stack stays blocked until someone has inspected the host and
   acknowledged it.
+
+## Old HTTPS targets
+
+Brine v0.15.0 was the last release that paired hosts over HTTPS. This release
+does not load HTTPS targets or send them anything; pair each host with the
+agent instead.
+
+- **Brine does not start while an HTTPS request has no verified outcome.** It
+  names each one (stack, target, request ID and kind: a manual request, a Git
+  deploy or a source sync) and says to resolve it with Brine v0.15.0 first. A
+  record of those requests (`manual-deployments.json` in the data directory) that
+  cannot be read stops it too: it is never taken for none.
+- Otherwise the old targets are listed once in the log and under **Old HTTPS
+  targets** on Hosts, marked **Not used** with "Re-pair with the new agent". The
+  list is read from `targets.json` in `--remote-registry-dir`, for each target's
+  ID and whether it was an HTTPS target; nothing else in it is read or kept, the
+  pairing credentials included. Hosts also lists targets that only a stack, a
+  trigger or a recorded request names. Hosts shows the section even when
+  `--agents-enabled` is off.
+- If the list cannot be read, Hosts and the log say "Brine could not read the old
+  HTTPS targets list" and Brine starts anyway.
+- A trigger bound to an old target is shown disabled with that reason, and
+  refused (`target_retired`) if it is called. Only deleting it is offered.
+- A stack bound to one says "Bound to an old HTTPS target that Brine no longer
+  uses" on its page. The owner can release the binding there, after typing the
+  stack's name: the stack becomes an ordinary stack on this machine, and can then
+  be given a paired host from its **Target** the usual way. Releasing deploys
+  nothing and sends nothing. The binding is kept with the stack as it was, and
+  Activity still lists its last Git auto-deploy attempt, marked released. A
+  binding whose Git deploy or source sync request has no verified outcome is not
+  released (Brine does not start with one). The stack's containers on the old
+  target are left as they are; from then on it deploys to this machine unless
+  you give it a paired host.
+- **Rolling back after a release:** Brine v0.15.0 does not know the kept
+  binding (`retired_remote_git` in the stack's metadata). It shows the stack as
+  an ordinary stack on its own machine, with no binding, and the first change it
+  saves to that stack drops the kept binding, and with it the Activity row.
+- Their files stay on disk as they were, and backups still include the
+  registry directory. Brine never changes or removes them.
+- **The restart metadata archive** (`--restart-metadata-dir`, with its key in
+  `--restart-metadata-key-file`) is also left on disk untouched. It may hold
+  credentials: keep it private. Brine no longer reads it and its backups no
+  longer include it or name its key. Brine v0.15.0 can still read it. When you
+  no longer need it, delete the directory together with its key.
+- `--remote-enabled`, `--remote-deploy-credentials`, `--remote-timeout` and the
+  `--restart-metadata-*` settings are ignored, with a line in the log.
+  `--init-remote-registry` and `--remote-deploy-binding` fail, as they no longer
+  do anything.
 
 ## Brine's own host
 

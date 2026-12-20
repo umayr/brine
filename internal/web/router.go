@@ -78,6 +78,7 @@ func Mount(r chi.Router, h *Handler, timeouts httpx.Timeouts) {
 		r.Get("/settings", h.settingsAppearance)
 		r.Get("/settings/secrets", h.secretSettings)
 		r.Get("/web/stacks/{name}/managed-secrets", h.managedSecrets)
+		r.Post("/web/stacks/{name}/retired-target/release", h.releaseRetiredBinding)
 		r.Get("/web/stacks/{name}/broker-migration", h.brokerMigration)
 		r.Post("/stacks/{name}/managed-secrets", h.saveManagedSecret)
 		r.Get("/settings/general", h.settingsGeneral)

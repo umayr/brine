@@ -4,6 +4,7 @@ package auth
 
 import (
 	"encoding/json"
+	"errors"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -11,6 +12,7 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"time"
 
 	"golang.org/x/sys/unix"
 )
@@ -306,6 +308,37 @@ func TestCredentialProcessLock(t *testing.T) {
 		} else if string(b) != string(expected) {
 			t.Fatal("processes generated different credentials")
 		}
+	}
+}
+
+// Startup does not wait without a word while another process holds the data
+// folder: it waits a few seconds, then says so.
+func TestCredentialStartupNamesAHeldLock(t *testing.T) {
+	state := filepath.Join(credentialTestDir(t), "state")
+	if err := os.Mkdir(state, 0700); err != nil {
+		t.Fatal(err)
+	}
+	fd, err := unix.Open(state, unix.O_RDONLY|unix.O_DIRECTORY|unix.O_CLOEXEC, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer unix.Close(fd)
+	if err := unix.Flock(fd, unix.LOCK_EX|unix.LOCK_NB); err != nil {
+		t.Fatal(err)
+	}
+	defer func(wait time.Duration) { startupLockWait = wait }(startupLockWait)
+	startupLockWait = 300 * time.Millisecond
+	start := time.Now()
+	if _, _, _, err := LoadOrCreate(state, "", "", ""); !errors.Is(err, ErrDataLocked) {
+		t.Fatalf("held lock: %v", err)
+	}
+	if time.Since(start) > 3*time.Second {
+		t.Fatal("startup waited past its bound")
+	}
+	// Released in time, startup goes on.
+	go func() { time.Sleep(100 * time.Millisecond); unix.Flock(fd, unix.LOCK_UN) }()
+	if _, _, _, err := LoadOrCreate(state, "", "", ""); err != nil {
+		t.Fatalf("after release: %v", err)
 	}
 }
 

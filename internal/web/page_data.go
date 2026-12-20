@@ -16,7 +16,6 @@ type pageData struct {
 	CSRF          string
 	User          string
 	AuthEnabled   bool
-	RemoteEnabled bool
 	// HostsEnabled shows the Hosts entry in the navigation; HostsLabel and
 	// HostsPath name it (see hosts.go).
 	HostsEnabled bool
@@ -27,10 +26,8 @@ type pageData struct {
 type runtimePageData interface {
 	setRuntimeEngine(string)
 	setTarget(target.Identity)
-	setRemoteEnabled(bool)
 }
 
-func (p *pageData) setRemoteEnabled(configured bool) { p.RemoteEnabled = configured }
 func (p *pageData) setHosts(on bool) {
 	p.HostsEnabled, p.HostsLabel, p.HostsPath = on, hostsLabel, hostsPath
 }
@@ -76,14 +73,17 @@ type stackDetailData struct {
 	BrokerProtected  bool
 	ManagedSecrets   bool
 	BrokerMigration  bool
-	GitRevision      string
-	GitState         string
-	GitStateDetail   string
-	Stack            *store.Stack
-	Files            []string
-	ActiveFile       string
-	FileContents     map[string]string
-	EngineAlignment  engineAlignment
+	// RetiredBinding reviews the stack's binding to an old HTTPS target; nil
+	// when it has none.
+	RetiredBinding  *retiredBinding
+	GitRevision     string
+	GitState        string
+	GitStateDetail  string
+	Stack           *store.Stack
+	Files           []string
+	ActiveFile      string
+	FileContents    map[string]string
+	EngineAlignment engineAlignment
 	// State is what Brine observed about this stack's containers when the page was
 	// built; the Containers tab refreshes it. LastAttempt is the newest deploy
 	// record of a stack on this machine that did not end cleanly, or nil.

@@ -31,17 +31,9 @@ type RemoteGitStore interface {
 	SwapRemoteGit(name, source string, expected, replacement *RemoteGitPolicy) error
 }
 
-// A policy stores only the exact attempted object IDs, not snapshots or results.
-// Bound metadata growth by bytes; never evict an ID to make room for another.
+// A policy stores only the exact attempted object IDs. Bound metadata growth by
+// bytes, as earlier releases did.
 const remoteGitSeenBytes = 1 << 20
-
-func (p *RemoteGitPolicy) CanRecordAttempt() bool {
-	return len(p.Seen)+65 <= remoteGitSeenBytes // separator + longest Git object ID
-}
-
-func (p *RemoteGitPolicy) AttemptHistoryLow() bool {
-	return len(p.Seen) >= remoteGitSeenBytes*9/10
-}
 
 var ErrRemoteGit = errors.New("remote Git configuration changed or is unavailable")
 
@@ -137,5 +129,27 @@ func (s *FSStore) SwapRemoteGit(name, source string, expected, replacement *Remo
 		return ErrRemoteGit
 	}
 	stack.RemoteGit = replacement
+	return s.writeMeta(stack)
+}
+
+// RemoteGitReleaser ends a stack's binding to an old HTTPS target.
+type RemoteGitReleaser interface {
+	ReleaseRemoteGit(name string, expected RemoteGitPolicy) error
+}
+
+// ReleaseRemoteGit ends the stack's binding to an old HTTPS target, which a
+// person reviewed as expected, so the stack is an ordinary stack on this
+// machine again. The binding is kept as RetiredRemoteGit. It refuses a binding
+// that changed since the review, one with a request or source sync whose
+// outcome is not verified, and a stack that already released one. Nothing is
+// deployed or sent.
+func (s *FSStore) ReleaseRemoteGit(name string, expected RemoteGitPolicy) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	stack, err := s.readMeta(name)
+	if err != nil || stack.RemoteGit == nil || *stack.RemoteGit != expected || expected.Request != "" || expected.SourceSync != "" || stack.RetiredRemoteGit != nil {
+		return ErrRemoteGit
+	}
+	stack.RetiredRemoteGit, stack.RemoteGit = stack.RemoteGit, nil
 	return s.writeMeta(stack)
 }
