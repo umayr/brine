@@ -8,7 +8,9 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"path"
 	"path/filepath"
+	"slices"
 	"strings"
 
 	"golang.org/x/sys/unix"
@@ -113,6 +115,105 @@ func replaceWorkspaceMetadata(dir int, dest string, data []byte) error {
 	return unix.Fsync(dir)
 }
 
+// ErrNotKept is a name in a workspace stack's folder that its editor did not
+// make, such as a file a container wrote there.
+var ErrNotKept = errors.New("not one of this stack's files")
+
+func errNotKept(filename string) error {
+	return fmt.Errorf("%s is %w; Brine leaves it alone", filename, ErrNotKept)
+}
+
+// ErrTooManyEntries is a folder of the stack that holds too many entries to be
+// searched for Pkl modules, and holds one.
+var ErrTooManyEntries = errors.New("a folder of the stack holds more entries than can be searched for Pkl modules")
+
+// checkSourceWrite refuses a write of size bytes to filename that would touch
+// something Brine does not keep, or leave the stack with more files or bytes than
+// its retained source may hold. The folder is read once: a name that is there as
+// a folder, as a file Brine did not make (a container's ./acme.json), or as a
+// different spelling in case is refused, and what capture would count is counted
+// the way capture counts it.
+func checkSourceWrite(dir int, stack *Stack, filename string, size int, plain bool) error {
+	fd, err := unix.Dup(dir)
+	if err != nil {
+		return err
+	}
+	f := os.NewFile(uintptr(fd), "workspace")
+	defer f.Close()
+	entries, err := f.ReadDir(-1)
+	if err != nil {
+		return err
+	}
+	files, total := 1, int64(size)
+	for _, e := range entries {
+		n := e.Name()
+		switch {
+		case n != filename && strings.EqualFold(n, filename):
+			return fmt.Errorf("%s differs only in case from %s, which is already in this stack's folder", filename, n)
+		case n == filename && e.IsDir():
+			return fmt.Errorf("%s is a folder in this stack; move or remove it first", filename)
+		case n == filename && plain && !stack.kept(n):
+			return fmt.Errorf("%s already exists in this stack's folder and is not one of its files; Brine leaves it alone", filename)
+		case n == filename || strings.EqualFold(n, "meta.json"):
+		case e.IsDir():
+			c, b, err := countSource(dir, n, 1)
+			if err != nil {
+				return err
+			}
+			files += c
+			total += b
+		case isPklName(n) || stack.kept(n):
+			var st unix.Stat_t
+			if err := unix.Fstatat(dir, n, &st, unix.AT_SYMLINK_NOFOLLOW); err != nil {
+				return err
+			}
+			files++
+			total += st.Size
+		}
+	}
+	if files > maxSourceFiles || total > maxSourceSize {
+		return fmt.Errorf("a stack keeps at most %d files and %d MiB of source", maxSourceFiles, maxSourceSize>>20)
+	}
+	return nil
+}
+
+// countSource counts the Pkl files below a folder, as capture does: nothing else
+// below the top level is source.
+func countSource(parent int, name string, depth int) (files int, bytes int64, err error) {
+	if depth > 16 {
+		return 0, 0, nil
+	}
+	fd, err := unix.Openat(parent, name, unix.O_RDONLY|unix.O_DIRECTORY|unix.O_NOFOLLOW|unix.O_CLOEXEC, 0)
+	if err != nil {
+		return 0, 0, err
+	}
+	d := os.NewFile(uintptr(fd), name)
+	defer d.Close()
+	entries, err := d.ReadDir(-1)
+	if err != nil {
+		return 0, 0, err
+	}
+	for _, e := range entries {
+		switch {
+		case e.IsDir():
+			c, b, err := countSource(fd, e.Name(), depth+1)
+			if err != nil {
+				return 0, 0, err
+			}
+			files += c
+			bytes += b
+		case isPklName(e.Name()):
+			var st unix.Stat_t
+			if err := unix.Fstatat(fd, e.Name(), &st, unix.AT_SYMLINK_NOFOLLOW); err != nil {
+				return 0, 0, err
+			}
+			files++
+			bytes += st.Size
+		}
+	}
+	return files, bytes, nil
+}
+
 func writeWorkspaceFile(dir int, name string, data []byte) error {
 	f, err := openWorkspaceFile(dir, name, unix.O_WRONLY|unix.O_CREAT)
 	if err != nil {
@@ -127,4 +228,102 @@ func writeWorkspaceFile(dir int, name string, data []byte) error {
 	}
 	_, err = f.Write(data)
 	return err
+}
+
+// maxNestedEntries bounds how many names are looked at in each folder below the
+// top level (with everything under it) to find Pkl modules. A folder a container
+// fills with data can hold more. One that reaches the bound before a module was
+// found in it is data and is skipped, with a note; one that reaches it after is
+// an error, since the upload could be missing a module.
+const maxNestedEntries = 10000
+
+type nestedWalk struct {
+	seen, modules int
+}
+
+var errNestedBound = errors.New("bound reached")
+
+// nestedSource lists the Pkl modules (.pkl files and PklProject) in the folder
+// rel of the workspace, the way capture names them: every component a plain
+// name, no more than 16 deep, never through a link. A folder that cannot be
+// opened is left alone, as it can be data a container made. A module that is a
+// link or cannot be opened is an error, and so is one where the upload would not
+// look: in a folder whose name is not a plain name, below the depth capture
+// keeps, or under a name capture does not accept. plain is false inside such a
+// folder, where nothing is listed and any module found is an error.
+func nestedSource(parent int, rel string, depth int, plain bool, w *nestedWalk) ([]string, error) {
+	fd, err := unix.Openat(parent, path.Base(rel), unix.O_RDONLY|unix.O_DIRECTORY|unix.O_NOFOLLOW|unix.O_CLOEXEC, 0)
+	if err != nil {
+		return nil, nil
+	}
+	d := os.NewFile(uintptr(fd), rel)
+	defer d.Close()
+	entries, err := d.ReadDir(-1)
+	if err != nil {
+		return nil, nil
+	}
+	// In name order, so that what a search finds before its bound does not depend
+	// on the file system.
+	slices.SortFunc(entries, func(a, b os.DirEntry) int { return strings.Compare(a.Name(), b.Name()) })
+	var out []string
+	for _, e := range entries {
+		if w.seen++; w.seen > maxNestedEntries {
+			return nil, errNestedBound
+		}
+		n := e.Name()
+		p := rel + "/" + n
+		if e.IsDir() {
+			if n == ".git" {
+				continue
+			}
+			sub, err := nestedSource(fd, p, depth+1, plain && depth < 15 && sourceComponent.MatchString(n), w)
+			if err != nil {
+				return nil, err
+			}
+			out = append(out, sub...)
+			continue
+		}
+		if !isPklName(n) {
+			continue
+		}
+		if !plain || !sourceComponent.MatchString(n) {
+			return nil, fmt.Errorf("%s is a Pkl module where the upload does not look for one (a folder or file name that is not a plain name, or too deep); move it", p)
+		}
+		f, err := openWorkspaceFile(fd, n, unix.O_RDONLY)
+		if err != nil {
+			return nil, fmt.Errorf("%s cannot be read", p)
+		}
+		f.Close()
+		w.modules++
+		out = append(out, p)
+	}
+	return out, nil
+}
+
+// readNestedSource reads a module below the top level by the path nestedSource
+// names it: each component is opened without following a link.
+func readNestedSource(root int, rel string) ([]byte, error) {
+	parts := strings.Split(rel, "/")
+	if len(parts) < 2 || len(parts) > 16 || !isPklName(parts[len(parts)-1]) {
+		return nil, fmt.Errorf("invalid module path")
+	}
+	for _, p := range parts {
+		if !sourceComponent.MatchString(p) {
+			return nil, fmt.Errorf("invalid module path")
+		}
+	}
+	fd, err := unix.Dup(root)
+	if err != nil {
+		return nil, err
+	}
+	for _, p := range parts[:len(parts)-1] {
+		next, err := unix.Openat(fd, p, unix.O_RDONLY|unix.O_DIRECTORY|unix.O_NOFOLLOW|unix.O_CLOEXEC, 0)
+		unix.Close(fd)
+		if err != nil {
+			return nil, err
+		}
+		fd = next
+	}
+	defer unix.Close(fd)
+	return readWorkspaceFile(fd, parts[len(parts)-1])
 }

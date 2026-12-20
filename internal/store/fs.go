@@ -2,12 +2,15 @@ package store
 
 import (
 	"encoding/json"
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
 	"regexp"
+	"strings"
 	"sync"
 	"time"
+	"unicode/utf8"
 
 	"golang.org/x/sys/unix"
 )
@@ -127,7 +130,16 @@ func (s *FSStore) writeMeta(stack *Stack) (resultErr error) {
 	defer func() { commit.Done(resultErr) }()
 	return s.writeMetaRaw(stack)
 }
+
+// metaWriteFault lets a test fail the write of a stack's metadata.
+var metaWriteFault func(*Stack) error
+
 func (s *FSStore) writeMetaRaw(stack *Stack) error {
+	if metaWriteFault != nil {
+		if err := metaWriteFault(stack); err != nil {
+			return err
+		}
+	}
 	data, err := json.MarshalIndent(stack, "", "  ")
 	if err != nil {
 		return err
@@ -297,21 +309,34 @@ func (s *FSStore) ReadPkl(name string) (string, error) {
 }
 
 // Files returns the addressable root .pkl filenames within the stack's files directory.
-func (s *FSStore) Files(name string) ([]string, error) { return s.files(name, false, false) }
+func (s *FSStore) Files(name string) ([]string, error) { return s.files(name, false, false, nil) }
 
 // SourceFiles is Files for sending the stack's files to be deployed. A file it
 // cannot open, such as a link or one nobody can read, is an error that names
 // the file and nothing else, where Files leaves it out of the list: a deploy
 // that quietly lacks a file can come out different, not only fail.
-func (s *FSStore) SourceFiles(name string) ([]string, error) { return s.files(name, true, false) }
+func (s *FSStore) SourceFiles(name string) ([]string, error) {
+	files, _, err := s.SourceReport(name)
+	return files, err
+}
+
+// SourceReport is SourceFiles with what the search left out: a folder of the
+// stack with more entries than can be searched, in which no module was found, is
+// taken for data and named in a note, which the review shows.
+func (s *FSStore) SourceReport(name string) (files, notes []string, err error) {
+	files, err = s.files(name, true, false, &notes)
+	return files, notes, err
+}
 
 // GitSourceFiles is SourceFiles for a Git stack's own files, the ones Brine's
 // editor wrote beside the tracked ones. A link is listed without being opened,
 // since the archive decides whether it stays inside the folder; a file that is
 // not a link and cannot be opened is an error naming it.
-func (s *FSStore) GitSourceFiles(name string) ([]string, error) { return s.files(name, true, true) }
+func (s *FSStore) GitSourceFiles(name string) ([]string, error) {
+	return s.files(name, true, true, nil)
+}
 
-func (s *FSStore) files(name string, strict, keepLinks bool) ([]string, error) {
+func (s *FSStore) files(name string, strict, keepLinks bool, notes *[]string) ([]string, error) {
 	s.mu.RLock()
 	defer s.mu.RUnlock()
 	if err := ValidateStackName(name); err != nil {
@@ -336,7 +361,7 @@ func (s *FSStore) files(name string, strict, keepLinks bool) ([]string, error) {
 	}
 	var files []string
 	for _, e := range entries {
-		if !e.IsDir() && validateFilename(e.Name()) == nil {
+		if !e.IsDir() && validateFilenameFor(stack, e.Name()) == nil && (stack.Git != nil || isPklName(e.Name()) || stack.kept(e.Name())) {
 			if keepLinks && e.Type()&os.ModeSymlink != 0 {
 				files = append(files, e.Name())
 				continue
@@ -352,7 +377,77 @@ func (s *FSStore) files(name string, strict, keepLinks bool) ([]string, error) {
 			files = append(files, e.Name())
 		}
 	}
+	// A file the stack keeps that is gone, or that something replaced with a
+	// folder (an engine makes a missing bind source one), is not left out of what
+	// is sent: every deploy would go without it. The editor's own list leaves it
+	// out, and the file can be written again.
+	if strict && stack.Git == nil {
+		// Modules below the top level are source too, as capture counts them: an
+		// import of lib/x.pkl needs it on the host. Each folder is searched on its
+		// own, so data a container made in one does not stop the others.
+		for _, e := range entries {
+			if !e.IsDir() || e.Name() == ".git" {
+				continue
+			}
+			w := &nestedWalk{}
+			nested, err := nestedSource(fd, e.Name(), 1, sourceComponent.MatchString(e.Name()), w)
+			switch {
+			case errors.Is(err, errNestedBound) && w.modules > 0:
+				return nil, fmt.Errorf("%w: %s/ holds more than %d entries and a Pkl module was found in it; move its data out", ErrTooManyEntries, e.Name(), maxNestedEntries)
+			case errors.Is(err, errNestedBound):
+				*notes = append(*notes, fmt.Sprintf("%s/ was not searched for modules: more than %d entries", e.Name(), maxNestedEntries))
+			case err != nil:
+				return nil, err
+			default:
+				files = append(files, nested...)
+			}
+		}
+		for _, kept := range stack.SourceFiles {
+			var found os.DirEntry
+			for _, e := range entries {
+				if e.Name() == kept {
+					found = e
+				}
+			}
+			switch {
+			case found == nil:
+				return nil, fmt.Errorf("%s is recorded as a file of this stack but is missing", kept)
+			case found.IsDir():
+				return nil, fmt.Errorf("%s is recorded as a file of this stack but is a folder", kept)
+			}
+		}
+	}
 	return files, nil
+}
+
+// ReadSourceFile is ReadFile for sending the stack's files to be deployed: it
+// also reads a module below the top level, by the path SourceFiles names it.
+func (s *FSStore) ReadSourceFile(name, filename string) (string, error) {
+	if !strings.Contains(filename, "/") {
+		return s.ReadFile(name, filename)
+	}
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	if err := ValidateStackName(name); err != nil {
+		return "", err
+	}
+	stack, err := s.readMeta(name)
+	if err != nil {
+		return "", fmt.Errorf("stack %q not found", name)
+	}
+	if stack.Git != nil {
+		return "", fmt.Errorf("invalid module path")
+	}
+	fd, err := s.workspaceFD(name, nil)
+	if err != nil {
+		return "", fmt.Errorf("unsafe workspace")
+	}
+	defer unix.Close(fd)
+	data, err := readNestedSource(fd, filename)
+	if err != nil {
+		return "", fmt.Errorf("read file %q: %w", filename, err)
+	}
+	return string(data), nil
 }
 
 // ReadFile returns the content of a specific .pkl file within a stack.
@@ -362,12 +457,15 @@ func (s *FSStore) ReadFile(name, filename string) (string, error) {
 	if err := ValidateStackName(name); err != nil {
 		return "", err
 	}
-	if err := validateFilename(filename); err != nil {
-		return "", err
-	}
 	stack, err := s.readMeta(name)
 	if err != nil {
 		return "", fmt.Errorf("stack %q not found", name)
+	}
+	if err := validateFilenameFor(stack, filename); err != nil {
+		return "", err
+	}
+	if stack.Git == nil && !isPklName(filename) && !stack.kept(filename) {
+		return "", errNotKept(filename)
 	}
 	fd, err := s.workspaceFD(name, stack.Git)
 	if err != nil {
@@ -388,12 +486,12 @@ func (s *FSStore) WriteFile(name, filename, content string) (resultErr error) {
 	if err := ValidateStackName(name); err != nil {
 		return err
 	}
-	if err := validateFilename(filename); err != nil {
-		return err
-	}
 	stack, err := s.readMeta(name)
 	if err != nil {
 		return fmt.Errorf("stack %q not found", name)
+	}
+	if err := validateFilenameFor(stack, filename); err != nil {
+		return err
 	}
 	if stack.Git != nil && stack.Git.ReadOnly {
 		return fmt.Errorf("stack %q is read-only (git-backed)", name)
@@ -403,14 +501,47 @@ func (s *FSStore) WriteFile(name, filename, content string) (resultErr error) {
 		return fmt.Errorf("unsafe workspace")
 	}
 	defer unix.Close(fd)
+	plain := stack.Git == nil && !isPklName(filename)
+	if stack.Git == nil {
+		// A name that exists as something Brine does not keep, a file a container
+		// wrote or a folder, is never written over, and one that differs only in
+		// case is the same file on a case-insensitive file system.
+		if plain && (!utf8.ValidString(content) || strings.ContainsRune(content, 0)) {
+			return fmt.Errorf("%s is not text", filename)
+		}
+		if err := checkSourceWrite(fd, stack, filename, len(content), plain); err != nil {
+			return err
+		}
+	}
+	// A new plain name is recorded before the file is made: a record without a
+	// file is harmless and can be written again, where a file without a record
+	// is one Brine would leave alone, and could neither list, write nor delete.
+	recordFirst := plain && !stack.kept(filename)
+	if plain {
+		stack.keep(filename)
+	}
 	stack.UpdatedAt = time.Now()
 	commit, e := s.prepareMetadata(stack, "write", name)
 	if e != nil {
 		return e
 	}
 	defer func() { commit.Done(resultErr) }()
+	if recordFirst {
+		if err := s.writeMetaRaw(stack); err != nil {
+			return err
+		}
+	}
 	if err := writeWorkspaceFile(fd, filename, []byte(content)); err != nil {
+		if recordFirst {
+			// The name is forgotten again, as far as it can be: a record without a
+			// file is harmless, but there is no reason to keep one.
+			stack.drop(filename)
+			_ = s.writeMetaRaw(stack)
+		}
 		return fmt.Errorf("write file %q: %w", filename, err)
+	}
+	if recordFirst {
+		return nil
 	}
 	return s.writeMetaRaw(stack)
 }
@@ -422,12 +553,12 @@ func (s *FSStore) DeleteFile(name, filename string) (resultErr error) {
 	if err := ValidateStackName(name); err != nil {
 		return err
 	}
-	if err := validateFilename(filename); err != nil {
-		return err
-	}
 	stack, err := s.readMeta(name)
 	if err != nil {
 		return fmt.Errorf("stack %q not found", name)
+	}
+	if err := validateFilenameFor(stack, filename); err != nil {
+		return err
 	}
 	if stack.Git != nil && stack.Git.ReadOnly {
 		return fmt.Errorf("stack %q is read-only (git-backed)", name)
@@ -440,19 +571,33 @@ func (s *FSStore) DeleteFile(name, filename string) (resultErr error) {
 		return fmt.Errorf("unsafe workspace")
 	}
 	defer unix.Close(fd)
+	if stack.Git == nil && !isPklName(filename) && !stack.kept(filename) {
+		return errNotKept(filename)
+	}
+	// A kept file that is already gone can still be forgotten.
+	gone := false
 	f, err := openWorkspaceFile(fd, filename, unix.O_RDONLY)
-	if err != nil {
+	switch {
+	case err == nil:
+		f.Close()
+	case stack.Git == nil && !isPklName(filename) && errors.Is(err, unix.ENOENT):
+		gone = true
+	default:
 		return err
 	}
-	f.Close()
+	if stack.Git == nil && !isPklName(filename) {
+		stack.drop(filename)
+	}
 	stack.UpdatedAt = time.Now()
 	commit, e := s.prepareMetadata(stack, "write", name)
 	if e != nil {
 		return e
 	}
 	defer func() { commit.Done(resultErr) }()
-	if err := unix.Unlinkat(fd, filename, 0); err != nil {
-		return err
+	if !gone {
+		if err := unix.Unlinkat(fd, filename, 0); err != nil {
+			return err
+		}
 	}
 	return s.writeMetaRaw(stack)
 }

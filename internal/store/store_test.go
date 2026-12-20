@@ -87,9 +87,12 @@ func TestFSStore_MultiFile(t *testing.T) {
 		t.Errorf("Files after DeleteFile = %v, want [shared.pkl]", files)
 	}
 
-	// validateFilename: reject files with no .pkl suffix.
-	if err := st.WriteFile("mystack", "bad.txt", ""); err == nil {
-		t.Error("WriteFile bad.txt should return error")
+	// A workspace stack keeps plain text files besides Pkl, but not its own
+	// metadata or anything that is not a plain name.
+	for _, bad := range []string{"meta.json", ".hidden", "a b.", "-x.conf", "conf/app.conf", `c\app.conf`, ""} {
+		if err := st.WriteFile("mystack", bad, ""); err == nil {
+			t.Errorf("WriteFile %q should return error", bad)
+		}
 	}
 	// Reject path separators.
 	if err := st.WriteFile("mystack", "../evil.pkl", ""); err == nil {

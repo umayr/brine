@@ -11,6 +11,7 @@ import (
 	"github.com/go-chi/chi/v5"
 	"github.com/umayr/brine/internal/auth"
 	"github.com/umayr/brine/internal/httpx"
+	"github.com/umayr/brine/internal/store"
 )
 
 func TestSourceHistoryPostsRequireBrowserSessionAndCSRF(t *testing.T) {
@@ -162,5 +163,18 @@ func TestSourceHistoryComparisonDiff(t *testing.T) {
 		} else if strings.Contains(body, before) || strings.Contains(body, "private-after-marker") {
 			t.Error("comparison exposed source without opt-in")
 		}
+	}
+}
+
+// A restore that waits for files that are not source says which, and offers no
+// confirmation.
+func TestSourceHistoryRestoreReviewNamesIgnoredFiles(t *testing.T) {
+	h := &Handler{}
+	w := httptest.NewRecorder()
+	r := httptest.NewRequest(http.MethodPost, "/web/stacks/example/history/review", nil)
+	h.renderPartial(w, r, "stack-history", historyPage{Stack: "example", Review: "restore", Message: store.IgnoredFilesMessage([]string{"acme.json"})})
+	body := w.Body.String()
+	if !strings.Contains(body, "acme.json") || !strings.Contains(body, "move them out of the stack") || strings.Contains(body, "history/confirm") {
+		t.Fatalf("review: %s", body)
 	}
 }
