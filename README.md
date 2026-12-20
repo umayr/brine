@@ -304,7 +304,7 @@ preparing another review.
 
 ## Trust boundary
 
-Engine socket access grants host-level control. Keep authentication and CSRF enabled. Dill and Pkl run with the server user's filesystem permissions. Do not put credentials in project files or logs.
+Engine socket access grants host-level control. Keep authentication and CSRF enabled. Dill and Pkl run with the server user's filesystem permissions. Do not put credentials in project files or logs. [docs/security.md](docs/security.md) covers who may use each route, how paired hosts are trusted, what a backup holds and how to recover credentials.
 
 ## Data directory
 
@@ -508,7 +508,9 @@ The container and image routes act on Brine's own host. Add `?host=<id>`, a pair
 - A Dill-managed container gets only `POST …/stop?host=<id>&emergency=true`; start, restart and a plain stop are `409`. A change whose result Brine can't confirm is `202` with `"status":"unknown"`. Check the host before retrying; Brine never retries it.
 - Registry credentials are never sent to a paired host. Changes are recorded in the audit log with the host and object, as on the pages.
 
-For local stacks, deleting a stack accepts `{"remove_containers": true}` to take the stack down first; an omitted or empty body does not remove containers. The down goes through Brine's own agent, and an optional `"confirm":"exact-stack-name"` lets it run by the stack's labels when its project cannot be used; the answer is then `200` with `{"deleted":…,"containers":"stopped by labels, recipe unreadable"}` instead of `204`. **Teardown** requires `{"confirm":"exact-stack-name"}` matching the URL's stack name. Missing or mismatched confirmation returns `409` without starting Dill. Brine does not support force-removing shared images. Invalid bodies (including unknown or duplicate keys) return `400` without changing the stack.
+`POST /api/containers/{id}/stop?emergency=true` stops a Dill-managed container directly, bypassing Dill, and `DELETE /api/images/{id}?force=true` removes an image even when containers use it (a paired host's agent on Podman refuses that). Both work on this machine and with `?host=`. Only the owner reaches them, by browser session or the owner API token, which is the owner's full credential for automation; members and scoped keys are refused before the route runs. Each is audited with the actor, `bearer` or `cookie`, the host and the option (`emergency`, `force`). Who may use each route, and which need a browser session, is in [docs/security.md](docs/security.md).
+
+For local stacks, deleting a stack accepts `{"remove_containers": true}` to take the stack down first; an omitted or empty body does not remove containers. The down goes through Brine's own agent, and an optional `"confirm":"exact-stack-name"` lets it run by the stack's labels when its project cannot be used; the answer is then `200` with `{"deleted":…,"containers":"stopped by labels, recipe unreadable"}` instead of `204`. **Teardown** requires `{"confirm":"exact-stack-name"}` matching the URL's stack name. Missing or mismatched confirmation returns `409` without starting Dill. Invalid bodies (including unknown or duplicate keys) return `400` without changing the stack.
 
 ## Development
 

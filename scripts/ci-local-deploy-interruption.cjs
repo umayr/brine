@@ -142,7 +142,7 @@ async function main() {
   await expect(page.locator('#plan-result')).toContainText('An earlier request is not resolved');
   const refused = await api('POST', `/api/stacks/${name}/up`, undefined, 30000);
   assert.ok(refused.status >= 400, `deploy was not refused: HTTP ${refused.status}`);
-  assert.match(await refused.text(), /Nothing was sent/);
+  assert.match(await refused.text(), /No operation was started/);
   assert.deepEqual(mutations.slice(before), [], 'a refused request reached the engine');
 
   // 4. Acknowledging records it; the outcome stays unknown.

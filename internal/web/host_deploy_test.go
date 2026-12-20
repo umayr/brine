@@ -690,3 +690,19 @@ func TestHostStackWithBrokerLabelsOffersAnAcknowledgedRemoval(t *testing.T) {
 		t.Fatalf("apply with the name: %d applies=%d", w.Code, r.host.applies)
 	}
 }
+
+// A refused host says why where a plan or an action would say it is not
+// connected, and that nothing was sent.
+func TestARefusedHostIsNamedNotCalledDisconnected(t *testing.T) {
+	h := &Handler{}
+	n := h.hostMessage(&hosts.RefusedError{Reason: "Agent runs v0.9.0; upgrade the agent."})
+	if n.Title != "Host refused" || !strings.Contains(n.Text, "upgrade the agent") || !strings.Contains(n.Text, "Nothing was sent") || strings.Contains(n.Text, "not connected") {
+		t.Fatalf("%+v", n)
+	}
+	if got := hostDownText(hosts.Host{Name: "edge", Refused: "r."}); got != "edge was refused: r." {
+		t.Fatal(got)
+	}
+	if got := hostDownText(hosts.Host{Name: "edge"}); got != "edge is disconnected." {
+		t.Fatal(got)
+	}
+}

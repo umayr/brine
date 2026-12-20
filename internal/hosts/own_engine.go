@@ -28,6 +28,7 @@ const (
 	ownOther     ownVerdict = iota // another engine: the host may be used
 	ownSame                        // Brine's own engine: refused
 	ownUndecided                   // could not tell yet: not used, asked again
+	agentTooOld                    // the agent's release is too old for this Brine: refused
 )
 
 // Refusal reasons, shown on the Hosts page and logged.

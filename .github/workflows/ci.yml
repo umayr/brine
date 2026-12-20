@@ -31,6 +31,14 @@ jobs:
         run: |
           npm ci
           npm run build:web
+      # The committed CSS bundles are build outputs of internal/web/assets/css and of
+      # the pinned @xterm/xterm. Rebuilding them from the lockfile must change nothing.
+      - name: Check vendored CSS
+        run: |
+          if ! git diff --exit-code --stat -- internal/web/static/vendor/brine.css internal/web/static/vendor/container-console.css; then
+            echo "The vendored CSS differs from its source. Run 'npm ci && npm run build:web' and commit internal/web/static/vendor."
+            exit 1
+          fi
       - name: Test TypeScript SDK against Brine
         run: |
           go build -o "$RUNNER_TEMP/brine-sdk-check" ./cmd/brine

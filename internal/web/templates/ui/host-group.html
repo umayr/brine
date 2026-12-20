@@ -4,7 +4,8 @@
   hx-get="{{.URL}}" hx-trigger="{{if .Poll}}load, {{end}}{{if .Reload}}load delay:1s, {{end}}inventory-refresh" hx-swap="outerHTML" hx-sync="this:drop"{{if eq .State "loading"}} aria-busy="true"{{end}}>
   <header class="ui-host-group-head">
     <h2 id="hg-{{.ID}}-name" class="ui-host-group-name">{{.Name}}</h2>
-    {{if eq .State "disconnected"}}{{template "ui/badge" (dict "Tone" "unknown" "Label" "Disconnected")}}
+    {{if eq .State "refused"}}{{template "ui/badge" (dict "Tone" "err" "Label" "Refused")}}
+    {{else if eq .State "disconnected"}}{{template "ui/badge" (dict "Tone" "unknown" "Label" "Disconnected")}}
     {{else if eq .State "unavailable"}}{{template "ui/badge" (dict "Tone" "err" "Label" "Engine unavailable")}}
     {{else if eq .State "timeout"}}{{template "ui/badge" (dict "Tone" "warn" "Label" "Not answering")}}
     {{else if eq .State "stale"}}{{template "ui/badge" (dict "Tone" "warn" "Label" "Stale")}}
@@ -18,6 +19,8 @@
   {{if eq .State "loading"}}
   <div class="ui-host-group-body" role="status"><span class="sr-only">Reading {{.Name}}…</span>
     <span class="ui-skeleton ui-host-group-skeleton"></span><span class="ui-skeleton ui-host-group-skeleton"></span><span class="ui-skeleton ui-host-group-skeleton"></span></div>
+  {{else if eq .State "refused"}}
+  <p class="ui-host-group-state" role="status">{{.Name}} was refused: {{.Message}}</p>
   {{else if eq .State "disconnected"}}
   <p class="ui-host-group-state" role="status">{{.Name}} is disconnected · {{if .HasSeen}}last seen <time data-relative datetime="{{.LastSeen.ISO}}">{{.LastSeen.Exact}}</time><span class="exact-time" hidden>{{.LastSeen.Exact}}</span>{{else}}{{.Message}}{{end}}. {{.Label}} can't be read.</p>
   {{else if eq .State "unavailable"}}

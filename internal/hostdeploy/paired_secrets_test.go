@@ -8,6 +8,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -15,6 +16,7 @@ import (
 	"github.com/docker/docker/api/types/filters"
 	"github.com/docker/docker/client"
 	"github.com/docker/docker/pkg/stdcopy"
+	"google.golang.org/protobuf/encoding/protojson"
 
 	"github.com/umayr/brine/internal/agentapi"
 	"github.com/umayr/brine/internal/hostdeploy"
@@ -25,10 +27,17 @@ import (
 )
 
 // pairedProvider hands out one synthetic value, as a provider connection would.
-type pairedProvider struct{ value string }
+// The value can be rotated.
+type pairedProvider struct{ value *atomic.Value }
+
+func newPairedProvider(value string) pairedProvider {
+	p := pairedProvider{new(atomic.Value)}
+	p.value.Store(value)
+	return p
+}
 
 func (p pairedProvider) Acquire(context.Context, secrets.Selector) (secrets.Value, error) {
-	return secrets.NewValue([]byte(p.value))
+	return secrets.NewValue([]byte(p.value.Load().(string)))
 }
 func (pairedProvider) ManagedConnections() []secretproviders.Connection {
 	return []secretproviders.Connection{{ID: "vault", Kind: "Vault KV v2"}}
@@ -109,7 +118,8 @@ func TestPairedSecretFiles(t *testing.T) {
 		t.Fatal(err)
 	}
 	manager := secretfiles.NewManager(records)
-	manager.Providers = pairedProvider{value}
+	provider := newPairedProvider(value)
+	manager.Providers = provider
 	svc := hostdeploy.New(rig.manager, hostdeploy.NewStore(t.TempDir()), manager)
 
 	main := fmt.Sprintf(`amends "dill.pkl"
@@ -209,6 +219,38 @@ config {
 	if err != nil || len(applied) != 1 || applied[0].Name != "db-password" {
 		t.Fatalf("requirements were not promoted: %v %v", applied, err)
 	}
+
+	// Rotation: the same value changes nothing in the review, and a rotated one
+	// shows the service that reads it as changed, before anything is applied.
+	changedContainers := func(rec *hostdeploy.Record) []string {
+		var plan agentapi.DeployPlan
+		if err := protojson.Unmarshal(rec.Plan, &plan); err != nil {
+			t.Fatal(err)
+		}
+		var out []string
+		for _, c := range plan.GetChanges() {
+			if c.GetResource().GetKind() == "container" && c.GetVerb() != "none" {
+				out = append(out, c.GetVerb()+" "+c.GetResource().GetName())
+			}
+		}
+		return out
+	}
+	same, err := svc.Plan(t.Context(), in)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := changedContainers(same); len(got) != 0 {
+		t.Fatalf("an unchanged secret planned changes: %v", got)
+	}
+	provider.value.Store(value + " rotated")
+	rotated, err := svc.Plan(t.Context(), in)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := changedContainers(rotated); len(got) != 1 || !strings.HasPrefix(got[0], "recreate ") {
+		t.Fatalf("a rotated secret did not plan to recreate the service that reads it: %v %s", got, rotated.Plan)
+	}
+	provider.value.Store(value)
 
 	// A write while a request on the stack runs is refused as busy by Dill.
 	waitMain := strings.Replace(main, `secrets { new { name = "db-password" } }`, "", 1)
