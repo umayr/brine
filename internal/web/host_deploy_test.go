@@ -2,6 +2,7 @@ package web
 
 import (
 	"context"
+	"encoding/hex"
 	"io"
 	"net/http/httptest"
 	"net/url"
@@ -30,15 +31,27 @@ type fakeUp struct {
 	// hang, when set, is the call's context: the upload never finishes, as on a
 	// slow link, until it ends.
 	hang context.Context
+	// sum is the SHA-256 the upload ended with, reported back as its digest
+	// as the agent does.
+	sum *[]byte
 }
 
-func (fakeUp) Send(*agentapi.UploadProjectRequest) error { return nil }
+func (u fakeUp) Send(m *agentapi.UploadProjectRequest) error {
+	if end := m.GetEnd(); end != nil && u.sum != nil {
+		*u.sum = end.GetSha256()
+	}
+	return nil
+}
 func (u fakeUp) CloseAndRecv() (*agentapi.UploadProjectResponse, error) {
 	if u.hang != nil {
 		<-u.hang.Done()
 		return nil, status.FromContextError(u.hang.Err()).Err()
 	}
-	return &agentapi.UploadProjectResponse{SnapshotId: "snap", Digest: "0123456789abcdef"}, nil
+	digest := "0123456789abcdef"
+	if u.sum != nil && len(*u.sum) > 0 {
+		digest = hex.EncodeToString(*u.sum)
+	}
+	return &agentapi.UploadProjectResponse{SnapshotId: "snap", Digest: digest}, nil
 }
 
 type fakeApply struct {
@@ -86,6 +99,8 @@ type deployHost struct {
 	hang, hangUpload, hangDescribe bool
 	// onPlan and onApply, when set, run as the host is asked to plan and apply.
 	onPlan, onApply func()
+	// planErr, when set, is Plan's error, as gRPC returns an agent's.
+	planErr error
 	// brokerRefuses refuses a stop, down or teardown that does not acknowledge
 	// the broker's labels while an existing container carries one, as Dill does.
 	brokerRefuses bool
@@ -113,7 +128,7 @@ func (d *deployHost) UploadProject(ctx context.Context, _ ...grpc.CallOption) (g
 	if d.hangUpload {
 		return fakeUp{hang: ctx}, nil
 	}
-	return fakeUp{}, nil
+	return fakeUp{sum: new([]byte)}, nil
 }
 func (d *deployHost) brokerLabelled() bool {
 	for _, c := range d.existing {
@@ -135,6 +150,9 @@ func (d *deployHost) Plan(ctx context.Context, in *agentapi.PlanRequest, _ ...gr
 		// As gRPC answers a call whose deadline passed while the host said nothing.
 		<-ctx.Done()
 		return nil, status.FromContextError(ctx.Err()).Err()
+	}
+	if d.planErr != nil {
+		return nil, d.planErr
 	}
 	if d.refusal != nil {
 		return &agentapi.PlanResponse{Answer: &agentapi.PlanResponse_Refusal{Refusal: d.refusal}}, nil

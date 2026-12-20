@@ -71,22 +71,11 @@ func (h *Handler) deployedRevision(ctx context.Context, st *store.Stack) deploye
 	if !hosted {
 		return deployedRevision{}
 	}
-	recs, err := h.hostDeploy.Store.List(st.Name)
+	d, err := h.deployState(st, host)
 	if err != nil {
 		return deployedRevision{State: "unavailable", Show: true, Label: "deployed revision unavailable",
 			Note: "Deploy records could not be read. No deployed revision can be stated."}
 	}
-	// Records outlive a deleted stack; one made before this stack was is
-	// another stack's.
-	mine := recs[:0:0]
-	for _, rec := range recs {
-		if !rec.CreatedAt.Before(st.CreatedAt) {
-			mine = append(mine, rec)
-		}
-	}
-	attempts := hostAttempts(mine, host)
-	slices.SortStableFunc(attempts, func(a, b deployAttempt) int { return b.StartedAt.Compare(a.StartedAt) })
-	d := deriveDeployed(attempts, time.Now().UTC(), h.pendingAfter())
 	// Current source: the retained head, and whether files changed since it.
 	head, edited, currentKnown := 0, false, false
 	var lineage []string
@@ -140,6 +129,48 @@ func (h *Handler) deployedRevision(ctx context.Context, st *store.Stack) deploye
 	return out
 }
 
+// deployState decides the stack's deployed marker from the deploy records of
+// host.
+func (h *Handler) deployState(st *store.Stack, host string) (deployed, error) {
+	recs, err := h.hostDeploy.Store.List(st.Name)
+	if err != nil {
+		return deployed{}, err
+	}
+	// Records outlive a deleted stack; one made before this stack was is
+	// another stack's.
+	mine := recs[:0:0]
+	for _, rec := range recs {
+		if !rec.CreatedAt.Before(st.CreatedAt) {
+			mine = append(mine, rec)
+		}
+	}
+	attempts := hostAttempts(mine, host)
+	slices.SortStableFunc(attempts, func(a, b deployAttempt) int { return b.StartedAt.Compare(a.StartedAt) })
+	d := deriveDeployed(attempts, time.Now().UTC(), h.pendingAfter())
+	var newest *hostdeploy.Record
+	for _, rec := range mine {
+		if rec.Host != host || rec.State == hostdeploy.StateReviewed {
+			continue
+		}
+		if newest == nil || sentAt(rec).After(sentAt(newest)) {
+			newest = rec
+		}
+	}
+	if newest != nil {
+		d.Newest = newest.RequestID
+		d.Stopped = d.Last != nil && newest != d.Last && newest.ActionName() == hostdeploy.ActionStop && sentAt(newest).After(sentAt(d.Last))
+	}
+	return d, nil
+}
+
+// sentAt is when a request was sent, or made when that was not kept.
+func sentAt(rec *hostdeploy.Record) time.Time {
+	if rec.SentAt != nil {
+		return *rec.SentAt
+	}
+	return rec.CreatedAt
+}
+
 // hostAttempts puts the deploy records for host in the terms deriveDeployed
 // decides by. Only up, down, teardown and their outcomes count. A request Dill declined or fenced changed nothing. A revision
 // is kept only from a workspace record, where it is the retained revision the
@@ -159,7 +190,7 @@ func hostAttempts(recs []*hostdeploy.Record, host string) []deployAttempt {
 		if action == "" || rec.Host != host || rec.State == hostdeploy.StateReviewed || rec.Fenced || rec.Outcome == hostdeploy.OutcomeDeclined {
 			continue
 		}
-		a := deployAttempt{Action: action, StartedAt: rec.CreatedAt}
+		a := deployAttempt{Action: action, StartedAt: rec.CreatedAt, Record: rec}
 		if rec.SentAt != nil {
 			a.StartedAt = *rec.SentAt
 		}

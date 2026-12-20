@@ -1,0 +1,226 @@
+package web
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"net/http"
+	"strings"
+	"sync"
+	"time"
+
+	"google.golang.org/protobuf/encoding/protojson"
+
+	"github.com/umayr/brine/internal/agentapi"
+	"github.com/umayr/brine/internal/hostdeploy"
+	"github.com/umayr/brine/internal/store"
+)
+
+// driftView says whether a stack still runs what Brine last deployed, from a
+// fresh Dill plan of that deploy's files on its host, and whether the source
+// changed since.
+type driftView struct {
+	Stack string
+	// Pending is the page's first render, before anything is checked.
+	Pending bool
+	// Running is matches, changed (outside Brine), unknown (the host or the
+	// check failed) or unchecked (the deploy cannot be planned again). Empty
+	// when there is no deploy to compare with.
+	Running string
+	Changes []string
+	More    int
+	// Why says why Running is unknown or unchecked; Short says it in a few
+	// words beside "not compared", for a deploy running or without an answer.
+	Why   string
+	Short string
+	// Source is same, changed or unknown, and What says what changed.
+	Source string
+	What   string
+	At     time.Time
+}
+
+// driftFresh is how long a check is reused for the same deploy: each one is a
+// plan on the host, and several tabs may ask.
+const driftFresh = 20 * time.Second
+
+// driftCheckTimeout bounds one check.
+const driftCheckTimeout = time.Minute
+
+// maxDriftChanges is how many changes the page lists.
+const maxDriftChanges = 12
+
+// driftSlot is one stack's last check. One check runs at a time: turn is held
+// while it does, and a request that ends while waiting for it gives up.
+type driftSlot struct {
+	turn chan struct{}
+	// key is the deploy checked and the newest request on the stack then: a
+	// request started since, finished or not, makes the check stale.
+	key  string
+	view driftView
+}
+
+type driftCache struct {
+	mu    sync.Mutex
+	slots map[string]*driftSlot
+}
+
+func (c *driftCache) slot(stack string) *driftSlot {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if c.slots == nil {
+		c.slots = map[string]*driftSlot{}
+	}
+	s := c.slots[stack]
+	if s == nil {
+		s = &driftSlot{turn: make(chan struct{}, 1)}
+		c.slots[stack] = s
+	}
+	return s
+}
+
+// stackDrift answers the stack page's drift line. Only the owner may ask, as
+// for a plan; nothing is changed, uploaded or saved.
+func (h *Handler) stackDrift(w http.ResponseWriter, r *http.Request) {
+	stack, ok := h.hostAccess(w, r, false)
+	if !ok {
+		return
+	}
+	host, hosted := h.deployHost(stack)
+	if !hosted {
+		http.NotFound(w, r)
+		return
+	}
+	h.renderPartial(w, r, "stack-drift", h.drift(r.Context(), stack, host, r.URL.Query().Get("fresh") == "1"))
+}
+
+func (h *Handler) drift(ctx context.Context, st *store.Stack, host string, fresh bool) driftView {
+	d, err := h.deployState(st, host)
+	if err != nil {
+		return driftView{Stack: st.Name, Running: "unknown", Why: "Deploy records could not be read.", At: time.Now()}
+	}
+	// Only a deploy that succeeded, with nothing running or unknown after it,
+	// is a state to compare with. While one is running, or after one with no
+	// final answer, the line says so and keeps Check again; with no deploy at
+	// all there is nothing to show.
+	switch {
+	case d.InProgress:
+		return driftView{Stack: st.Name, Running: "unchecked", Short: "a deploy is running", At: time.Now()}
+	case d.Unanswered:
+		return driftView{Stack: st.Name, Running: "unchecked", Short: "the last deploy has no final answer", At: time.Now()}
+	case d.State == deployedUnknown && d.Last == nil:
+		return driftView{Stack: st.Name, Running: "unchecked", Short: "the target changed without a deploy that succeeded", At: time.Now()}
+	case d.Last == nil:
+		return driftView{Stack: st.Name}
+	}
+	slot := h.driftCache.slot(st.Name)
+	select {
+	case slot.turn <- struct{}{}:
+		defer func() { <-slot.turn }()
+	case <-ctx.Done():
+		return driftView{Stack: st.Name, Pending: true}
+	}
+	key := d.Last.RequestID + " " + d.Newest
+	if !fresh && slot.key == key && time.Since(slot.view.At) < driftFresh {
+		return slot.view
+	}
+	ctx, cancel := context.WithTimeout(ctx, driftCheckTimeout)
+	defer cancel()
+	v := h.checkDrift(ctx, st, d.Last, d.Stopped)
+	slot.key, slot.view = key, v
+	return v
+}
+
+func (h *Handler) checkDrift(ctx context.Context, st *store.Stack, rec *hostdeploy.Record, stopped bool) driftView {
+	v := driftView{Stack: st.Name, Source: "same", At: time.Now()}
+	vars, varsErr := h.hostVariables(st.Name)
+
+	// The source: the files, entrypoint and variables a deploy would send now,
+	// against those of the last deploy.
+	var what []string
+	unknown := false
+	if src, err := h.hostSource(ctx, st); err != nil {
+		unknown = true
+	} else if digest, err := hostdeploy.ArchiveDigest(src); err != nil || rec.ArchiveDigest == "" {
+		unknown = true
+	} else if digest != rec.ArchiveDigest {
+		what = append(what, "files")
+	}
+	req := &agentapi.DeployRequest{}
+	if protojson.Unmarshal(rec.Request, req) == nil && req.GetRecipe() != nil && req.GetRecipe().GetEntrypoint() != st.EffectiveEntrypoint() {
+		what = append(what, "entrypoint")
+	}
+	if varsErr != nil {
+		unknown = true
+	} else if digest, err := h.hostDeploy.Store.Digest(vars); err != nil {
+		unknown = true
+	} else if digest != rec.VariablesDigest {
+		what = append(what, "variables")
+	}
+	switch {
+	case len(what) > 0:
+		v.Source, v.What = "changed", joinWords(what)
+	case unknown:
+		v.Source = "unknown"
+	}
+
+	// The running stack: Dill's plan of the last deploy's files. Brine stopped
+	// it since, so what Dill would start again is no drift.
+	if stopped {
+		v.Running, v.Why = "unchecked", "It was stopped through Brine after the last deploy."
+		return v
+	}
+	if varsErr != nil {
+		v.Running, v.Why = "unknown", "Variables could not be read."
+		return v
+	}
+	plan, err := h.hostDeploy.DriftPlan(ctx, rec, vars)
+	var unchecked *hostdeploy.NotCheckedError
+	switch {
+	case errors.As(err, &unchecked):
+		v.Running, v.Why = "unchecked", unchecked.Why
+	case err != nil:
+		n := h.hostMessage(err)
+		v.Running, v.Why = "unknown", strings.TrimSuffix(n.Title, ".")+". "+n.Text
+	default:
+		changes := hostdeploy.Drifted(plan)
+		if len(changes) == 0 {
+			v.Running = "matches"
+			break
+		}
+		v.Running = "changed"
+		for i, c := range changes {
+			if i == maxDriftChanges {
+				v.More = len(changes) - i
+				break
+			}
+			v.Changes = append(v.Changes, driftChange(c))
+		}
+	}
+	return v
+}
+
+// driftChange names a planned change: the resource, the verb and the fields
+// it would change, without their values.
+func driftChange(c *agentapi.PlannedChange) string {
+	s := strings.TrimSpace(c.GetResource().GetKind() + " " + c.GetResource().GetName())
+	s += ": " + c.GetVerb()
+	var fields []string
+	for _, f := range c.GetFields() {
+		fields = append(fields, f.GetName())
+	}
+	if len(fields) > 0 {
+		s += " (" + strings.Join(fields, ", ") + ")"
+	}
+	return s
+}
+
+// joinWords is "a", "a and b" or "a, b and c".
+func joinWords(words []string) string {
+	switch len(words) {
+	case 0:
+		return ""
+	case 1:
+		return words[0]
+	}
+	return fmt.Sprintf("%s and %s", strings.Join(words[:len(words)-1], ", "), words[len(words)-1])
+}
