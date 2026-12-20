@@ -131,6 +131,8 @@ type targetChoice struct {
 
 type stackEditorData struct {
 	NestedFile bool
+	// ActiveFileURL is ActiveFile as one path segment.
+	ActiveFileURL string
 	// PlainFile is a file that is not Pkl, such as a config a stack binds: it is
 	// saved as it is, and Dill neither validates nor formats it.
 	PlainFile         bool

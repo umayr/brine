@@ -118,14 +118,14 @@ func sourceStateAt(ctx context.Context, stacks int, dir, name string) (SourceVie
 			if p == "meta.json" {
 				continue
 			}
-			// A plain file at the top level, other than Pkl, is source only when
-			// the editor made it. One a container wrote there is not read, kept or
-			// restored.
-			if prefix == "" && item.Type().IsRegular() && plainTopLevel(p) && !st.kept(p) {
+			// A plain file, other than Pkl, at any depth is source only when the
+			// editor made it. One a container wrote is not read, kept or restored.
+			plain := !item.IsDir() && plainFileName(item.Name()) && !(prefix == "" && strings.EqualFold(p, "meta.json"))
+			if plain && item.Type().IsRegular() && !st.kept(p) {
 				v.Ignored = append(v.Ignored, p)
 				continue
 			}
-			if !(prefix == "" && !item.IsDir() && plainTopLevel(p)) && !sourcePathOK(p, item.IsDir()) {
+			if plain && !plainKeptPath(p) || !plain && !sourcePathOK(p, item.IsDir()) {
 				return ErrSourceUnavailable
 			}
 			if item.IsDir() {
@@ -133,13 +133,15 @@ func sourceStateAt(ctx context.Context, stacks int, dir, name string) (SourceVie
 				if err != nil {
 					return err
 				}
-				n := len(v.Files)
+				n, ignored := len(v.Files), len(v.Ignored)
 				err = walk(sub, p+"/")
 				sub.Close()
 				if err != nil {
 					return err
 				}
-				if len(v.Files) == n {
+				// A folder that holds no source and no file that was left alone
+				// is not part of the source.
+				if len(v.Files) == n && len(v.Ignored) == ignored {
 					return ErrSourceUnavailable
 				}
 				continue
@@ -306,7 +308,7 @@ func (s *FSStore) commitSource(ctx context.Context, name, baseline string, autom
 	}
 	st.SourceFiles = nil
 	for p := range next.Files {
-		if plainTopLevel(p) {
+		if plainKeptPath(p) {
 			st.keep(p)
 		}
 	}
@@ -378,7 +380,7 @@ func stageSourceTree(dir string, st *Stack, files map[string][]byte) error {
 	}
 	for p, b := range files {
 		d := filepath.Dir(p)
-		if e = root.MkdirAll(d, 0700); e != nil {
+		if e = root.MkdirAll(d, 0755); e != nil {
 			return e
 		}
 		for d != "." {
@@ -457,17 +459,23 @@ func sourcePathOK(p string, dir bool) bool {
 				return false
 			}
 		}
-		// Below the top level only Pkl is source. A plain file at the top level is
-		// plainTopLevel, and the stack's own record says whether it is kept.
+		// Pkl is source at any depth; a plain file is source where the stack's own
+		// record keeps it (plainKeptPath), which this does not say.
 		return dir || isPklName(path.Base(p))
 	}
 	return false
 }
 
-// plainTopLevel is a file name the editor may keep beside the Pkl files: one
-// plain component that is not Pkl and not the stack's metadata, in any case.
-func plainTopLevel(p string) bool {
-	return !strings.Contains(p, "/") && sourceComponent.MatchString(p) && !isPklName(p) && !strings.EqualFold(p, "meta.json")
+// plainFileName is a name the editor may keep: one plain component that is not
+// Pkl.
+func plainFileName(name string) bool { return sourceComponent.MatchString(name) && !isPklName(name) }
+
+// plainKeptPath is a path the editor may keep beside the Pkl files, at the top
+// level or below it: plain components, no more than maxKeptDepth of them, not
+// Pkl and not the stack's metadata. The stack's own record says whether it is
+// kept.
+func plainKeptPath(p string) bool {
+	return !isPklName(path.Base(p)) && validateSourceFilename(p) == nil
 }
 
 func validSourceFiles(files map[string][]byte, entry string) bool {
@@ -479,7 +487,7 @@ func validSourceFiles(files map[string][]byte, entry string) bool {
 	}
 	size := 0
 	for p, b := range files {
-		if !sourcePathOK(p, false) && !plainTopLevel(p) {
+		if !sourcePathOK(p, false) && !plainKeptPath(p) {
 			return false
 		}
 		size += len(b)

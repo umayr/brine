@@ -144,6 +144,11 @@ func checkSourceWrite(dir int, stack *Stack, filename string, size int, plain bo
 	if err != nil {
 		return err
 	}
+	if strings.Contains(filename, "/") {
+		if err := checkKeptPath(dir, stack, filename); err != nil {
+			return err
+		}
+	}
 	files, total := 1, int64(size)
 	for _, e := range entries {
 		n := e.Name()
@@ -170,6 +175,23 @@ func checkSourceWrite(dir int, stack *Stack, filename string, size int, plain bo
 			files++
 			total += st.Size
 		}
+	}
+	// Files kept below the top level count too, as capture counts them.
+	for _, kept := range stack.SourceFiles {
+		if kept == filename || !strings.Contains(kept, "/") {
+			continue
+		}
+		f, err := openKeptFile(dir, kept, unix.O_RDONLY)
+		if err != nil {
+			continue
+		}
+		info, err := f.Stat()
+		f.Close()
+		if err != nil {
+			return err
+		}
+		files++
+		total += info.Size()
 	}
 	if files > maxSourceFiles || total > maxSourceSize {
 		return fmt.Errorf("a stack keeps at most %d files and %d MiB of source", maxSourceFiles, maxSourceSize>>20)
@@ -326,4 +348,159 @@ func readNestedSource(root int, rel string) ([]byte, error) {
 	}
 	defer unix.Close(fd)
 	return readWorkspaceFile(fd, parts[len(parts)-1])
+}
+
+// A file kept below the top level, such as conf/nginx.conf, is reached one
+// component at a time from the workspace's descriptor, never through a link, so
+// that nothing in a folder a container can write can lead out of the stack.
+
+// openKeptDir opens the folders above rel's last component. With create it makes
+// a missing one, 0755; a folder that exists is never replaced.
+func openKeptDir(root int, rel string, create bool) (int, error) {
+	parts := strings.Split(rel, "/")
+	if len(parts) < 2 || len(parts) > maxKeptDepth {
+		return -1, fmt.Errorf("invalid path")
+	}
+	fd, err := unix.Dup(root)
+	if err != nil {
+		return -1, err
+	}
+	for _, p := range parts[:len(parts)-1] {
+		if !sourceComponent.MatchString(p) {
+			unix.Close(fd)
+			return -1, fmt.Errorf("invalid path")
+		}
+		next, err := unix.Openat(fd, p, unix.O_RDONLY|unix.O_DIRECTORY|unix.O_NOFOLLOW|unix.O_CLOEXEC, 0)
+		if errors.Is(err, unix.ENOENT) && create {
+			if err = unix.Mkdirat(fd, p, 0o755); err == nil {
+				next, err = unix.Openat(fd, p, unix.O_RDONLY|unix.O_DIRECTORY|unix.O_NOFOLLOW|unix.O_CLOEXEC, 0)
+			}
+		}
+		unix.Close(fd)
+		if err != nil {
+			return -1, err
+		}
+		fd = next
+	}
+	return fd, nil
+}
+
+// openKeptFile opens a file kept below the top level.
+func openKeptFile(root int, rel string, flags int) (*os.File, error) {
+	dir, err := openKeptDir(root, rel, false)
+	if err != nil {
+		return nil, err
+	}
+	defer unix.Close(dir)
+	return openWorkspaceFile(dir, path.Base(rel), flags)
+}
+
+func readKeptFile(root int, rel string) ([]byte, error) {
+	f, err := openKeptFile(root, rel, unix.O_RDONLY)
+	if err != nil {
+		return nil, err
+	}
+	defer f.Close()
+	return io.ReadAll(f)
+}
+
+// writeKeptFile writes a file below the top level, making its folders.
+func writeKeptFile(root int, rel string, data []byte) error {
+	dir, err := openKeptDir(root, rel, true)
+	if err != nil {
+		return err
+	}
+	defer unix.Close(dir)
+	return writeWorkspaceFile(dir, path.Base(rel), data)
+}
+
+// removeKeptFile unlinks a file below the top level, then the folders it leaves
+// empty. A folder with anything else in it, a container's data for one, stays.
+func removeKeptFile(root int, rel string) error {
+	dir, err := openKeptDir(root, rel, false)
+	if err != nil {
+		return err
+	}
+	err = unix.Unlinkat(dir, path.Base(rel), 0)
+	unix.Close(dir)
+	if err != nil {
+		return err
+	}
+	parts := strings.Split(rel, "/")
+	for i := len(parts) - 1; i >= 1; i-- {
+		// parts[:i] is a folder; its parent is parts[:i-1].
+		var parent int
+		if i == 1 {
+			parent, err = unix.Dup(root)
+		} else {
+			parent, err = openKeptDir(root, strings.Join(parts[:i-1], "/")+"/x", false)
+		}
+		if err != nil {
+			return nil
+		}
+		err = unix.Unlinkat(parent, parts[i-1], unix.AT_REMOVEDIR)
+		unix.Close(parent)
+		if err != nil {
+			return nil
+		}
+	}
+	return nil
+}
+
+// checkKeptPath refuses a write to rel that would touch something Brine does not
+// keep: at each level a name that differs only in case from the one wanted, a
+// name that is not a folder where a folder is wanted, and at the last level a
+// folder, or a file that is not one of the stack's. Where a level does not exist
+// yet there is nothing below it to clash with.
+func checkKeptPath(root int, stack *Stack, rel string) error {
+	parts := strings.Split(rel, "/")
+	// Opened afresh: a duplicate would share the directory offset with a reader.
+	fd, err := unix.Openat(root, ".", unix.O_RDONLY|unix.O_DIRECTORY|unix.O_CLOEXEC, 0)
+	if err != nil {
+		return err
+	}
+	for i, want := range parts {
+		last := i == len(parts)-1
+		d := os.NewFile(uintptr(fd), "workspace")
+		entries, err := d.ReadDir(-1)
+		if err != nil {
+			d.Close()
+			return err
+		}
+		var found os.DirEntry
+		for _, e := range entries {
+			switch {
+			case e.Name() == want:
+				found = e
+			case strings.EqualFold(e.Name(), want):
+				d.Close()
+				return fmt.Errorf("%s differs only in case from %s, which is already in this stack's folder", want, e.Name())
+			}
+		}
+		switch {
+		case found == nil:
+			d.Close()
+			return nil
+		case last && found.IsDir():
+			d.Close()
+			return fmt.Errorf("%s is a folder in this stack; move or remove it first", rel)
+		case last && !stack.kept(rel):
+			d.Close()
+			return fmt.Errorf("%s already exists in this stack's folder and is not one of its files; Brine leaves it alone", rel)
+		case last:
+			d.Close()
+			return nil
+		case !found.IsDir():
+			d.Close()
+			return fmt.Errorf("%s is not a folder, so %s cannot be written below it", strings.Join(parts[:i+1], "/"), rel)
+		}
+		next, err := unix.Openat(fd, want, unix.O_RDONLY|unix.O_DIRECTORY|unix.O_NOFOLLOW|unix.O_CLOEXEC, 0)
+		d.Close() // closes fd
+		if err != nil {
+			return fmt.Errorf("%s cannot be opened as a folder: %w", strings.Join(parts[:i+1], "/"), err)
+		}
+		fd = next
+	}
+	unix.Close(fd)
+	return nil
 }

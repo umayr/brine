@@ -324,17 +324,28 @@ func (a *sourceArchive) get(scope, idText string) (SourceRevision, error) {
 
 func (a *sourceArchive) close() error { return a.s.close() }
 
-// plainSourceName is the name a workspace stack's editor may keep at the top
-// level beside the Pkl files, such as nginx.conf: the rule the store captures by.
+// plainSourceName is a part of a name a workspace stack's editor may keep beside
+// the Pkl files, such as nginx.conf or conf/nginx.conf: the rule the store
+// captures by.
 var plainSourceName = regexp.MustCompile(`^[a-zA-Z0-9][a-zA-Z0-9._ -]{0,127}$`)
 
 // sourceFileName reports whether a path may be in a sealed revision: Pkl at any
-// depth, and a plain file at the top level that is not the stack's metadata.
+// depth, and a plain file, at the top level or below it, that is not the stack's
+// metadata. A kept path has at most 8 components and 255 bytes.
 func sourceFileName(p string) bool {
 	if strings.HasSuffix(p, ".pkl") || path.Base(p) == "PklProject" {
 		return true
 	}
-	return !strings.Contains(p, "/") && plainSourceName.MatchString(p) && !strings.EqualFold(p, "meta.json")
+	parts := strings.Split(p, "/")
+	if len(parts) > 8 || len(p) > 255 || strings.EqualFold(p, "meta.json") {
+		return false
+	}
+	for _, part := range parts {
+		if !plainSourceName.MatchString(part) || strings.HasSuffix(part, ".") || strings.HasSuffix(part, " ") {
+			return false
+		}
+	}
+	return true
 }
 
 func validSourceRevision(r SourceRevision) bool {

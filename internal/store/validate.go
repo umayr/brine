@@ -64,16 +64,38 @@ const (
 
 var sourceComponent = regexp.MustCompile(`^[a-zA-Z0-9][a-zA-Z0-9._ -]{0,127}$`)
 
-// validateSourceFilename ensures a filename is a single plain component that a
-// workspace stack may keep: a bound config such as nginx.conf, or a Pkl file.
-// meta.json is the stack's own metadata, and a name starting with a dot is never
-// listed or retained.
+// maxKeptDepth and maxKeptPath bound a kept file's path: at most this many
+// components, and this many bytes in all.
+const (
+	maxKeptDepth = 8
+	maxKeptPath  = 255
+)
+
+// validateSourceFilename ensures a filename is a path a workspace stack may
+// keep: a bound config such as nginx.conf, or one below a folder such as
+// conf/nginx.conf. Every component is a plain name; there is no "." or "..", no
+// absolute path and no more than maxKeptDepth components. A Pkl file is not
+// kept this way: modules below the top level are found, not recorded. meta.json
+// is the stack's own metadata, reserved at the top level in any case, and a name
+// starting with a dot is never listed or retained.
 func validateSourceFilename(filename string) error {
 	if strings.EqualFold(filename, "meta.json") {
 		return errors.New("filename is reserved")
 	}
-	if !sourceComponent.MatchString(filename) || strings.HasSuffix(filename, ".") || strings.HasSuffix(filename, " ") {
-		return errors.New("filename must be a plain name of letters, digits, '.', '_', '-' or spaces, starting with a letter or digit")
+	if len(filename) > maxKeptPath {
+		return fmt.Errorf("a path of at most %d bytes", maxKeptPath)
+	}
+	parts := strings.Split(filename, "/")
+	if len(parts) > maxKeptDepth {
+		return fmt.Errorf("a path of at most %d components", maxKeptDepth)
+	}
+	for _, part := range parts {
+		if !sourceComponent.MatchString(part) || strings.HasSuffix(part, ".") || strings.HasSuffix(part, " ") {
+			return errors.New("each part of a filename must be a plain name of letters, digits, '.', '_', '-' or spaces, starting with a letter or digit")
+		}
+	}
+	if len(parts) > 1 && isPklName(parts[len(parts)-1]) {
+		return errors.New("a Pkl file below the top level is found by Brine, not written here")
 	}
 	return nil
 }

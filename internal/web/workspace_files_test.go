@@ -30,7 +30,7 @@ func TestWorkspaceStackFilesCarryABoundConfig(t *testing.T) {
 	if w.Code != 200 {
 		t.Fatalf("save: %d %s", w.Code, w.Body.String())
 	}
-	for _, name := range []string{"meta.json", ".env", "a/b.conf"} {
+	for _, name := range []string{"meta.json", ".env", "a/../b.conf", "a/x.pkl", "/etc/b.conf"} {
 		if w := r.post("/web/stacks/web/files", url.Values{"filename": {name}}); strings.Contains(w.Header().Get("HX-Redirect"), "edit") {
 			t.Errorf("%s was created", name)
 		}
@@ -180,5 +180,77 @@ func TestHostReviewSaysWhatTheSearchForModulesLeftOut(t *testing.T) {
 	body := r.post("/web/stacks/web/host/plan", nil).Body.String()
 	if !strings.Contains(body, "data-host-source-notes") || !strings.Contains(body, "data/ was not searched for modules: more than 10000 entries") {
 		t.Fatalf("no note: %s", body)
+	}
+}
+
+// A config below the top level is a file of the stack like nginx.conf: it is
+// created, edited and deleted through its escaped path, shown as plain text, and
+// sent in the archive, and what a container wrote beside it is not.
+func TestWorkspaceStackFilesCarryANestedConfig(t *testing.T) {
+	r := newDeployRig(t)
+	recipes, err := store.NewFSRecipeStore(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	r.handler.recipes = recipes
+	if w := r.post("/web/stacks/web/files", url.Values{"filename": {"conf/nginx.conf"}}); w.Code != 200 || w.Header().Get("HX-Redirect") != "/stacks/web/edit?file=conf%2Fnginx.conf" {
+		t.Fatalf("create: %d %q %s", w.Code, w.Header().Get("HX-Redirect"), w.Body.String())
+	}
+	w := r.do("PUT", "/web/stacks/web/files/conf%2Fnginx.conf", r.session, url.Values{"pkl_content": {"server {}\n"}})
+	if w.Code != 200 || !strings.Contains(w.Body.String(), "Saved") {
+		t.Fatalf("save: %d %s", w.Code, w.Body.String())
+	}
+	w = r.do("GET", "/stacks/web/edit?file=conf%2Fnginx.conf", r.session, nil)
+	body := w.Body.String()
+	if w.Code != 200 || !strings.Contains(body, "File contents: <b><bdi>conf/nginx.conf") || !strings.Contains(body, "server {}") ||
+		!strings.Contains(body, `disabled title="only Pkl files are validated"`) || strings.Contains(body, "Nested module") ||
+		!strings.Contains(body, `hx-delete="/web/stacks/web/files/conf%2Fnginx.conf"`) {
+		t.Fatalf("editor: %d %s", w.Code, body)
+	}
+	form := url.Values{"pkl_content": {"server {}\n"}, "active_file": {"conf/nginx.conf"}}
+	if w := r.post("/web/stacks/web/validate", form); !strings.Contains(w.Body.String(), "Only Pkl files are validated") {
+		t.Errorf("validate: %d %s", w.Code, w.Body.String())
+	}
+	// A file a container wrote beside it is not the stack's.
+	stack, err := r.store.Get("web")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(filepath.Dir(stack.PklPath), "conf", "cache.db"), []byte("data"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	src, err := r.handler.hostSource(context.Background(), stack)
+	if err != nil {
+		t.Fatal(err)
+	}
+	archive, err := src.Archive()
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer archive.Close()
+	got := map[string]string{}
+	tr := tar.NewReader(archive)
+	for {
+		h, err := tr.Next()
+		if err == io.EOF {
+			break
+		}
+		if err != nil {
+			t.Fatal(err)
+		}
+		b, _ := io.ReadAll(tr)
+		got[h.Name] = string(b)
+	}
+	if got["conf/nginx.conf"] != "server {}\n" || got["compose.pkl"] == "" || len(got) != 2 {
+		t.Fatalf("archive = %v", got)
+	}
+	if w := r.do("DELETE", "/web/stacks/web/files/conf%2Fcache.db", r.session, nil); !strings.Contains(w.Body.String(), "Brine leaves it alone") {
+		t.Errorf("deleting a container's file: %d %s", w.Code, w.Body.String())
+	}
+	if w := r.do("DELETE", "/web/stacks/web/files/conf%2Fnginx.conf", r.session, nil); w.Code != 200 || strings.Contains(w.Body.String(), "alert-error") {
+		t.Fatalf("delete: %d %s", w.Code, w.Body.String())
+	}
+	if got, err := os.ReadFile(filepath.Join(filepath.Dir(stack.PklPath), "conf", "cache.db")); err != nil || string(got) != "data" {
+		t.Fatalf("the container's file: %q %v", got, err)
 	}
 }

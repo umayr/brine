@@ -50,7 +50,7 @@
           <span class="set-note">Nested module</span>
           {{else if ne .ActiveFile .Stack.Entrypoint}}
           <button type="button" class="ui-button ui-button-ghost ui-button-xs nf-danger"
-            hx-delete="/web/stacks/{{.Stack.Name}}/files/{{.ActiveFile}}" hx-target="#edit-result" hx-swap="innerHTML"
+            hx-delete="/web/stacks/{{.Stack.Name}}/files/{{.ActiveFileURL}}" hx-target="#edit-result" hx-swap="innerHTML"
             onclick="return confirm('Delete {{.ActiveFile}}?')">{{icon "trash-2"}}<span>Delete file</span></button>
           {{else}}
           <span class="set-note nf-entrypoint">{{icon "star"}}entrypoint</span>
@@ -110,7 +110,7 @@
     <form id="new-file-form" hx-post="/web/stacks/{{.Stack.Name}}/files" hx-target="#new-file-result" hx-swap="innerHTML">
       <div class="ui-field">
         <label class="ui-label" for="new-file-name"><span class="ui-label-text">Filename</span></label>
-        <input id="new-file-name" type="text" name="filename" class="ui-input ui-mono" placeholder="nginx.conf" pattern="[a-zA-Z0-9][a-zA-Z0-9._ \-]*" maxlength="128" required>
+        <input id="new-file-name" type="text" name="filename" class="ui-input ui-mono" placeholder="nginx.conf or conf/nginx.conf" pattern="[a-zA-Z0-9][a-zA-Z0-9._ \-/]*" maxlength="255" required>
         <label class="ui-label"><span class="ui-label-hint">A Pkl file, or a text file the stack binds, such as nginx.conf</span></label>
       </div>
       <div id="new-file-result" role="status" aria-live="polite"></div>
