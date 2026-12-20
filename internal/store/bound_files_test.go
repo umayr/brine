@@ -3,6 +3,7 @@ package store_test
 import (
 	"errors"
 	"os"
+	"path"
 	"path/filepath"
 	"slices"
 	"strconv"
@@ -269,23 +270,74 @@ func TestWorkspaceSourceFilesIncludeNestedModules(t *testing.T) {
 	}
 }
 
-// A search below the top level that reaches its bound is an error, not a shorter
-// list: an upload that might lack a module is not sent.
-func TestWorkspaceSourceFilesRefuseAFolderTooBigToSearch(t *testing.T) {
+// A folder with more entries than can be searched is data when no module was
+// found in it, and is said so; one that held a module is an error, as an upload
+// that might lack a module is not sent. Other folders are searched all the same.
+func TestWorkspaceSourceFilesBoundEachFolderOnItsOwn(t *testing.T) {
 	st, folder := newBoundStore(t)
-	data := filepath.Join(folder, "data")
-	if err := os.MkdirAll(data, 0o700); err != nil {
-		t.Fatal(err)
-	}
-	for i := 0; i < 4100; i++ {
-		if err := os.WriteFile(filepath.Join(data, "f"+strconv.Itoa(i)), nil, 0o600); err != nil {
+	fill := func(dir string, n int) {
+		if err := os.MkdirAll(dir, 0o700); err != nil {
 			t.Fatal(err)
 		}
+		for i := 0; i < n; i++ {
+			if err := os.WriteFile(filepath.Join(dir, "f"+strconv.Itoa(i)), nil, 0o600); err != nil {
+				t.Fatal(err)
+			}
+		}
 	}
-	if _, err := st.SourceFiles("web"); !errors.Is(err, store.ErrTooManyEntries) {
-		t.Fatalf("SourceFiles = %v", err)
+	fill(filepath.Join(folder, "data"), 10100)
+	if err := os.MkdirAll(filepath.Join(folder, "lib"), 0o700); err != nil {
+		t.Fatal(err)
 	}
-	if files, err := st.Files("web"); err != nil || len(files) != 1 {
-		t.Fatalf("the editor's list = %v, %v", files, err)
+	if err := os.WriteFile(filepath.Join(folder, "lib", "x.pkl"), []byte("x"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	files, notes, err := st.SourceReport("web")
+	slices.Sort(files)
+	if err != nil || !slices.Equal(files, []string{"compose.pkl", "lib/x.pkl"}) || len(notes) != 1 || !strings.Contains(notes[0], "data/ was not searched for modules: more than 10000 entries") {
+		t.Fatalf("files = %v, notes = %v, err = %v", files, notes, err)
+	}
+	// A module in the folder before the bound is hit makes it an error.
+	if err := os.WriteFile(filepath.Join(folder, "data", "a.pkl"), []byte("x"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if _, _, err := st.SourceReport("web"); !errors.Is(err, store.ErrTooManyEntries) || !strings.Contains(err.Error(), "data/") {
+		t.Fatalf("err = %v", err)
+	}
+}
+
+// A module where the upload does not look is an error naming it, not a file that
+// is left out: under a folder whose name is not a plain name, or too deep.
+func TestWorkspaceSourceFilesRefuseAModuleTheUploadWouldNotFind(t *testing.T) {
+	for name, rel := range map[string]string{
+		"a folder that is not a plain name": "_lib/x.pkl",
+		"a hidden folder":                   "lib/.hid/x.pkl",
+		"a module that is not a plain name": "lib/_x.pkl",
+		"too deep":                          "a/b/c/d/e/f/g/h/i/j/k/l/m/n/o/p/q/x.pkl",
+	} {
+		t.Run(name, func(t *testing.T) {
+			st, folder := newBoundStore(t)
+			p := filepath.Join(folder, filepath.FromSlash(rel))
+			if err := os.MkdirAll(filepath.Dir(p), 0o700); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.WriteFile(p, []byte("x"), 0o600); err != nil {
+				t.Fatal(err)
+			}
+			if _, err := st.SourceFiles("web"); err == nil || !strings.Contains(err.Error(), path.Base(rel)) {
+				t.Fatalf("SourceFiles = %v", err)
+			}
+		})
+	}
+	// Data that holds no module is not an error, whatever its names.
+	st, folder := newBoundStore(t)
+	if err := os.MkdirAll(filepath.Join(folder, "_data", ".x"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(folder, "_data", ".x", "blob"), []byte("x"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := st.SourceFiles("web"); err != nil {
+		t.Fatalf("data: %v", err)
 	}
 }

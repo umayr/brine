@@ -309,21 +309,34 @@ func (s *FSStore) ReadPkl(name string) (string, error) {
 }
 
 // Files returns the addressable root .pkl filenames within the stack's files directory.
-func (s *FSStore) Files(name string) ([]string, error) { return s.files(name, false, false) }
+func (s *FSStore) Files(name string) ([]string, error) { return s.files(name, false, false, nil) }
 
 // SourceFiles is Files for sending the stack's files to be deployed. A file it
 // cannot open, such as a link or one nobody can read, is an error that names
 // the file and nothing else, where Files leaves it out of the list: a deploy
 // that quietly lacks a file can come out different, not only fail.
-func (s *FSStore) SourceFiles(name string) ([]string, error) { return s.files(name, true, false) }
+func (s *FSStore) SourceFiles(name string) ([]string, error) {
+	files, _, err := s.SourceReport(name)
+	return files, err
+}
+
+// SourceReport is SourceFiles with what the search left out: a folder of the
+// stack with more entries than can be searched, in which no module was found, is
+// taken for data and named in a note, which the review shows.
+func (s *FSStore) SourceReport(name string) (files, notes []string, err error) {
+	files, err = s.files(name, true, false, &notes)
+	return files, notes, err
+}
 
 // GitSourceFiles is SourceFiles for a Git stack's own files, the ones Brine's
 // editor wrote beside the tracked ones. A link is listed without being opened,
 // since the archive decides whether it stays inside the folder; a file that is
 // not a link and cannot be opened is an error naming it.
-func (s *FSStore) GitSourceFiles(name string) ([]string, error) { return s.files(name, true, true) }
+func (s *FSStore) GitSourceFiles(name string) ([]string, error) {
+	return s.files(name, true, true, nil)
+}
 
-func (s *FSStore) files(name string, strict, keepLinks bool) ([]string, error) {
+func (s *FSStore) files(name string, strict, keepLinks bool, notes *[]string) ([]string, error) {
 	s.mu.RLock()
 	defer s.mu.RUnlock()
 	if err := ValidateStackName(name); err != nil {
@@ -370,14 +383,22 @@ func (s *FSStore) files(name string, strict, keepLinks bool) ([]string, error) {
 	// out, and the file can be written again.
 	if strict && stack.Git == nil {
 		// Modules below the top level are source too, as capture counts them: an
-		// import of lib/x.pkl needs it on the host.
-		seen := 0
+		// import of lib/x.pkl needs it on the host. Each folder is searched on its
+		// own, so data a container made in one does not stop the others.
 		for _, e := range entries {
-			if e.IsDir() && sourceComponent.MatchString(e.Name()) {
-				nested, err := nestedSource(fd, e.Name(), 1, &seen)
-				if err != nil {
-					return nil, err
-				}
+			if !e.IsDir() || e.Name() == ".git" {
+				continue
+			}
+			w := &nestedWalk{}
+			nested, err := nestedSource(fd, e.Name(), 1, sourceComponent.MatchString(e.Name()), w)
+			switch {
+			case errors.Is(err, errNestedBound) && w.modules > 0:
+				return nil, fmt.Errorf("%w: %s/ holds more than %d entries and a Pkl module was found in it; move its data out", ErrTooManyEntries, e.Name(), maxNestedEntries)
+			case errors.Is(err, errNestedBound):
+				*notes = append(*notes, fmt.Sprintf("%s/ was not searched for modules: more than %d entries", e.Name(), maxNestedEntries))
+			case err != nil:
+				return nil, err
+			default:
 				files = append(files, nested...)
 			}
 		}
@@ -511,6 +532,12 @@ func (s *FSStore) WriteFile(name, filename, content string) (resultErr error) {
 		}
 	}
 	if err := writeWorkspaceFile(fd, filename, []byte(content)); err != nil {
+		if recordFirst {
+			// The name is forgotten again, as far as it can be: a record without a
+			// file is harmless, but there is no reason to keep one.
+			stack.drop(filename)
+			_ = s.writeMetaRaw(stack)
+		}
 		return fmt.Errorf("write file %q: %w", filename, err)
 	}
 	if recordFirst {

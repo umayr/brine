@@ -81,6 +81,9 @@ type StackStore interface {
 	// cannot be opened is an error naming it, not a file left out.
 	SourceFiles(name string) ([]string, error)
 
+	// SourceReport is SourceFiles with notes on what the search left out.
+	SourceReport(name string) (files, notes []string, err error)
+
 	// GitSourceFiles is SourceFiles for a Git stack's own files: links are
 	// listed for the archive to judge, and any other file that cannot be opened
 	// is an error naming it.

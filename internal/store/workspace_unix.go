@@ -10,6 +10,7 @@ import (
 	"os"
 	"path"
 	"path/filepath"
+	"slices"
 	"strings"
 
 	"golang.org/x/sys/unix"
@@ -122,9 +123,9 @@ func errNotKept(filename string) error {
 	return fmt.Errorf("%s is %w; Brine leaves it alone", filename, ErrNotKept)
 }
 
-// ErrTooManyEntries is a stack's folder with more below the top level than can
-// be searched for Pkl modules.
-var ErrTooManyEntries = fmt.Errorf("the stack's folder holds more than %d entries below the top level (probably container data); move it out", maxNestedEntries)
+// ErrTooManyEntries is a folder of the stack that holds too many entries to be
+// searched for Pkl modules, and holds one.
+var ErrTooManyEntries = errors.New("a folder of the stack holds more entries than can be searched for Pkl modules")
 
 // checkSourceWrite refuses a write of size bytes to filename that would touch
 // something Brine does not keep, or leave the stack with more files or bytes than
@@ -229,18 +230,28 @@ func writeWorkspaceFile(dir int, name string, data []byte) error {
 	return err
 }
 
-// maxNestedEntries bounds how many entries are looked at below the top level to
-// find Pkl modules. A folder a container fills with data can hold far more; a
-// search that reaches the bound is an error, not a shorter list, since the
-// upload could be missing a module.
-const maxNestedEntries = 4096
+// maxNestedEntries bounds how many names are looked at in each folder below the
+// top level (with everything under it) to find Pkl modules. A folder a container
+// fills with data can hold more. One that reaches the bound before a module was
+// found in it is data and is skipped, with a note; one that reaches it after is
+// an error, since the upload could be missing a module.
+const maxNestedEntries = 10000
 
-// nestedSource lists the Pkl modules (.pkl files and PklProject) below the
-// folder rel of the workspace, the way capture names them: every component a
-// plain name, no more than 16 deep, never through a link. A folder that cannot
-// be opened, or whose name is not a plain name, is left alone, as it can be data
-// a container made; a module that is a link or cannot be opened is an error.
-func nestedSource(parent int, rel string, depth int, seen *int) ([]string, error) {
+type nestedWalk struct {
+	seen, modules int
+}
+
+var errNestedBound = errors.New("bound reached")
+
+// nestedSource lists the Pkl modules (.pkl files and PklProject) in the folder
+// rel of the workspace, the way capture names them: every component a plain
+// name, no more than 16 deep, never through a link. A folder that cannot be
+// opened is left alone, as it can be data a container made. A module that is a
+// link or cannot be opened is an error, and so is one where the upload would not
+// look: in a folder whose name is not a plain name, below the depth capture
+// keeps, or under a name capture does not accept. plain is false inside such a
+// folder, where nothing is listed and any module found is an error.
+func nestedSource(parent int, rel string, depth int, plain bool, w *nestedWalk) ([]string, error) {
 	fd, err := unix.Openat(parent, path.Base(rel), unix.O_RDONLY|unix.O_DIRECTORY|unix.O_NOFOLLOW|unix.O_CLOEXEC, 0)
 	if err != nil {
 		return nil, nil
@@ -251,35 +262,39 @@ func nestedSource(parent int, rel string, depth int, seen *int) ([]string, error
 	if err != nil {
 		return nil, nil
 	}
+	// In name order, so that what a search finds before its bound does not depend
+	// on the file system.
+	slices.SortFunc(entries, func(a, b os.DirEntry) int { return strings.Compare(a.Name(), b.Name()) })
 	var out []string
 	for _, e := range entries {
-		*seen++
-		if *seen > maxNestedEntries {
-			return nil, ErrTooManyEntries
+		if w.seen++; w.seen > maxNestedEntries {
+			return nil, errNestedBound
 		}
 		n := e.Name()
-		if !sourceComponent.MatchString(n) {
-			continue
-		}
 		p := rel + "/" + n
 		if e.IsDir() {
-			if depth < 15 {
-				sub, err := nestedSource(fd, p, depth+1, seen)
-				if err != nil {
-					return nil, err
-				}
-				out = append(out, sub...)
+			if n == ".git" {
+				continue
 			}
+			sub, err := nestedSource(fd, p, depth+1, plain && depth < 15 && sourceComponent.MatchString(n), w)
+			if err != nil {
+				return nil, err
+			}
+			out = append(out, sub...)
 			continue
 		}
 		if !isPklName(n) {
 			continue
+		}
+		if !plain || !sourceComponent.MatchString(n) {
+			return nil, fmt.Errorf("%s is a Pkl module where the upload does not look for one (a folder or file name that is not a plain name, or too deep); move it", p)
 		}
 		f, err := openWorkspaceFile(fd, n, unix.O_RDONLY)
 		if err != nil {
 			return nil, fmt.Errorf("%s cannot be read", p)
 		}
 		f.Close()
+		w.modules++
 		out = append(out, p)
 	}
 	return out, nil

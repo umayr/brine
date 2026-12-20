@@ -7,6 +7,7 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"testing"
 
@@ -158,5 +159,26 @@ func TestEditorSaysAFileThatIsNotTheStacksIsNotFound(t *testing.T) {
 	w := r.do("GET", "/stacks/web/edit?file=acme.json", r.session, nil)
 	if w.Code != 404 || !strings.Contains(w.Body.String(), "not one of this stack's files") || strings.Contains(w.Body.String(), "secret") {
 		t.Fatalf("editor: %d %s", w.Code, w.Body.String())
+	}
+}
+
+// A folder of container data too big to search for modules is skipped, and the
+// review says so, instead of the deploy failing or the omission going unseen.
+func TestHostReviewSaysWhatTheSearchForModulesLeftOut(t *testing.T) {
+	r := newDeployRig(t)
+	r.store.SetHost("web", "h1")
+	stack, _ := r.store.Get("web")
+	data := filepath.Join(filepath.Dir(stack.PklPath), "data")
+	if err := os.MkdirAll(data, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	for i := 0; i < 10100; i++ {
+		if err := os.WriteFile(filepath.Join(data, "f"+strconv.Itoa(i)), nil, 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	body := r.post("/web/stacks/web/host/plan", nil).Body.String()
+	if !strings.Contains(body, "data-host-source-notes") || !strings.Contains(body, "data/ was not searched for modules: more than 10000 entries") {
+		t.Fatalf("no note: %s", body)
 	}
 }

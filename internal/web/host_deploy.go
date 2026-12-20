@@ -157,6 +157,9 @@ type hostReviewData struct {
 	// such as nginx.conf: a bound config that is not in the project, which the
 	// host makes as an empty folder and the engine then refuses to mount.
 	FileFolders []string
+	// Notes are what the search for the project's files left out, such as a
+	// folder of container data too big to search for modules.
+	Notes []string
 
 	// BrokerRemoval is a stop, down or teardown a person acknowledged the secret
 	// broker's labels for. It asks for the stack's name, as a teardown does.
@@ -492,6 +495,13 @@ func (h *Handler) hostVariables(stack string) (map[string]string, error) {
 }
 
 func (h *Handler) hostSource(ctx context.Context, stack *store.Stack) (hostdeploy.Source, error) {
+	return h.hostSourceNoted(ctx, stack, nil)
+}
+
+// hostSourceNoted is hostSource that also collects, in notes when it is not nil,
+// what the search for the project's files left out. The archive is made while
+// the plan is, so they are there once the plan is.
+func (h *Handler) hostSourceNoted(ctx context.Context, stack *store.Stack, notes *[]string) (hostdeploy.Source, error) {
 	if stack.Git == nil {
 		// The retained revision whose files are the workspace, as the runner's
 		// ledger records it. The plan holds no stack admission, so it is asked
@@ -502,9 +512,12 @@ func (h *Handler) hostSource(ctx context.Context, stack *store.Stack) (hostdeplo
 			// The files are listed when the archive is made, strictly: one that
 			// cannot be opened, a link among them, is a source that cannot be read,
 			// not a file the deploy quietly lacks.
-			names, err := h.store.SourceFiles(stack.Name)
+			names, left, err := h.store.SourceReport(stack.Name)
 			if err != nil {
 				return nil, err
+			}
+			if notes != nil {
+				*notes = append(*notes, left...)
 			}
 			if !slices.Contains(names, stack.EffectiveEntrypoint()) {
 				return nil, missingEntrypoint(stack)
@@ -581,7 +594,8 @@ func (h *Handler) hostPlan(w http.ResponseWriter, r *http.Request) {
 		h.hostNotice(w, r, hostNoticeData{Tone: "err", Title: "Variables unavailable", Text: "Nothing was sent."})
 		return
 	}
-	src, err := h.hostSource(r.Context(), stack)
+	var notes []string
+	src, err := h.hostSourceNoted(r.Context(), stack, &notes)
 	if err != nil {
 		if hostdeploy.NeedsProject(action) {
 			h.hostNotice(w, r, hostNoticeData{Tone: "err", Title: "The source cannot be read", Text: safeError(err)})
@@ -608,6 +622,7 @@ func (h *Handler) hostPlan(w http.ResponseWriter, r *http.Request) {
 		h.hostNotice(w, r, hostNoticeData{Tone: "err", Title: "The plan cannot be shown", Text: "It was stored but could not be read back."})
 		return
 	}
+	d.Notes = notes
 	h.renderPartial(w, r, "host-review", d)
 }
 
