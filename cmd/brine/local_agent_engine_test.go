@@ -93,7 +93,7 @@ func startOwnAgent(t *testing.T) *ownAgentRig {
 	if err := os.Mkdir(workspace, 0o700); err != nil {
 		t.Fatal(err)
 	}
-	own, err := startLocalAgent(data, filepath.Join(data, "secrets"), kind, address, true, func(string) (string, error) { return workspace, nil }, containers, t.Logf)
+	own, err := startLocalAgent(data, filepath.Join(data, "secrets"), kind, address, func(string) (string, error) { return workspace, nil }, containers, t.Logf)
 	if err != nil {
 		t.Fatal(err)
 	}

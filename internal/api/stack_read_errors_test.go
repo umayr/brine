@@ -51,7 +51,7 @@ func TestStackReadDistinguishesMissingFromUnavailableMetadata(t *testing.T) {
 	}
 	r := chi.NewRouter()
 	r.Use(a.Middleware)
-	Mount(r, nil, st, nil, nil, "docker", httpx.Timeouts{}, 0)
+	Mount(r, nil, st, nil, nil, httpx.Timeouts{}, 0)
 	for _, tc := range []struct {
 		name, body string
 		status     int
@@ -88,24 +88,26 @@ func TestStackReadDistinguishesMissingFromUnavailableMetadata(t *testing.T) {
 	}
 }
 
-func TestStackEngineCheckRedactsConfigurationReadFailure(t *testing.T) {
+// A stack whose configuration cannot be read is never operated on, and the
+// refusal carries no private diagnostic. Lifecycle routes no longer read the
+// configuration here; with Brine's own agent off they are refused outright.
+func TestStackLifecycleRefusalRedactsConfigurationReadFailure(t *testing.T) {
 	for _, route := range []struct{ method, suffix string }{
 		{http.MethodPost, "/up"},
 		{http.MethodGet, "/plan"},
 	} {
 		t.Run(route.suffix, func(t *testing.T) {
-			runner := dill.New("/must-not-run")
+			runner := dill.New()
 			runner.CheckSource = func(string) error {
-				t.Error("Dill reached despite configuration read failure")
+				t.Error("Dill reached despite the refusal")
 				return errors.New("synthetic source guard")
 			}
 			r := chi.NewRouter()
-			Mount(r, agent.NewLocalAgent(nil, runner), brokenStackStore{}, nil, nil, "docker", httpx.Timeouts{}, time.Second)
+			Mount(r, agent.NewLocalAgent(nil, runner), brokenStackStore{}, nil, nil, httpx.Timeouts{}, time.Second)
 			w := httptest.NewRecorder()
 			r.ServeHTTP(w, httptest.NewRequest(route.method, "/api/stacks/demo"+route.suffix, nil))
-			const safeBody = `{"error":"unable to read stack configuration"}`
-			if w.Code != http.StatusInternalServerError || w.Header().Get("Content-Type") != "application/json" || strings.TrimSpace(w.Body.String()) != safeBody {
-				t.Errorf("response = %d %q, want 500 %s", w.Code, w.Body.String(), safeBody)
+			if w.Code != http.StatusServiceUnavailable || w.Header().Get("Content-Type") != "application/json" || !strings.Contains(w.Body.String(), `"code":"local_deploys_off"`) || strings.Contains(w.Body.String(), "private diagnostic") {
+				t.Errorf("response = %d %q, want 503 local_deploys_off", w.Code, w.Body.String())
 			}
 		})
 	}
@@ -123,7 +125,7 @@ func TestStackReadAndUpdateErrors(t *testing.T) {
 		{"PUT", `{"pkl_content":"x"}`, errors.New("private diagnostic"), http.StatusInternalServerError},
 	} {
 		r := chi.NewRouter()
-		Mount(r, nil, brokenStackStore{updateErr: tc.err}, nil, nil, "docker", httpx.Timeouts{}, time.Second)
+		Mount(r, nil, brokenStackStore{updateErr: tc.err}, nil, nil, httpx.Timeouts{}, time.Second)
 		w := httptest.NewRecorder()
 		r.ServeHTTP(w, httptest.NewRequest(tc.method, "/api/stacks/demo", strings.NewReader(tc.body)))
 		if w.Code != tc.status || strings.Contains(w.Body.String(), "private diagnostic") {

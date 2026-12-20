@@ -5,7 +5,6 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
-	"io"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -22,7 +21,6 @@ import (
 	"github.com/umayr/brine/internal/engine"
 	"github.com/umayr/brine/internal/hostdeploy"
 	"github.com/umayr/brine/internal/hosttest"
-	"github.com/umayr/brine/internal/planstate"
 	"github.com/umayr/brine/internal/store"
 )
 
@@ -38,7 +36,7 @@ func TestHostStackIsNeverRunLocally(t *testing.T) {
 	if err := st.SetHost("demo", "h1"); err != nil {
 		t.Fatal(err)
 	}
-	h := stackHandler{store: st, agent: agent.NewLocalAgent(nil, dill.New("unused")), deployTimeout: time.Second}
+	h := stackHandler{store: st, agent: agent.NewLocalAgent(nil, dill.New()), deployTimeout: time.Second}
 	request := func(body string) *httptest.ResponseRecorder {
 		route := chi.NewRouteContext()
 		route.URLParam("name")
@@ -58,10 +56,7 @@ func TestHostStackIsNeverRunLocally(t *testing.T) {
 		case "plan":
 			h.plan(w, r)
 		default:
-			h.lifecycle(w, r, body, false, func(context.Context, string, io.Writer) error {
-				t.Errorf("%s ran on this machine", body)
-				return nil
-			})
+			h.lifecycle(w, r, body)
 		}
 		return w
 	}
@@ -94,7 +89,7 @@ func TestHostStackTurnsOnGitAutoDeploy(t *testing.T) {
 	if err := st.SetHost("g", "h1"); err != nil {
 		t.Fatal(err)
 	}
-	h := stackHandler{store: st, agent: agent.NewLocalAgent(nil, dill.New("unused")), deployTimeout: time.Second}
+	h := stackHandler{store: st, agent: agent.NewLocalAgent(nil, dill.New()), deployTimeout: time.Second}
 	route := chi.NewRouteContext()
 	route.URLParams.Add("name", "g")
 	r := httptest.NewRequest("PATCH", "/", strings.NewReader(`{"auto_deploy":true}`)).WithContext(context.WithValue(context.Background(), chi.RouteCtxKey, route))
@@ -111,6 +106,8 @@ func TestHostStackTurnsOnGitAutoDeploy(t *testing.T) {
 type fakeHostStacks struct {
 	calls []string
 	run   HostRun
+	// onRun, when set, runs inside Run with the request the agent would get.
+	onRun func(*http.Request)
 }
 
 func (f *fakeHostStacks) Remove(_ *http.Request, stack, actor, confirm string) HostRun {
@@ -126,12 +123,23 @@ func (f *fakeHostStacks) Plan(_ *http.Request, stack, actor string) (json.RawMes
 	return json.RawMessage(`{"stack":"demo","changes":[{"verb":"create"}]}`), ""
 }
 
-func (f *fakeHostStacks) Run(_ *http.Request, stack, actor, action, confirm string) HostRun {
+func (f *fakeHostStacks) Run(r *http.Request, stack, actor, action, confirm string) HostRun {
 	call := action + ":" + stack
 	if confirm != "" {
 		call += ":" + confirm
 	}
 	f.calls = append(f.calls, call)
+	if f.onRun != nil {
+		f.onRun(r)
+	}
+	return f.run
+}
+
+func (f *fakeHostStacks) RunService(r *http.Request, stack, actor, action, service string) HostRun {
+	f.calls = append(f.calls, "service:"+action+":"+stack+":"+service)
+	if f.onRun != nil {
+		f.onRun(r)
+	}
 	return f.run
 }
 
@@ -148,7 +156,7 @@ func TestHostStackLifecycleGoesToTheHostAndNothingElseDoes(t *testing.T) {
 		t.Fatal(err)
 	}
 	fake := &fakeHostStacks{run: HostRun{Outcome: "success", RequestID: "abc"}}
-	h := stackHandler{store: st, agent: agent.NewLocalAgent(nil, dill.New("unused")), deployTimeout: time.Second, hosts: fake}
+	h := stackHandler{store: st, agent: agent.NewLocalAgent(nil, dill.New()), deployTimeout: time.Second, hosts: fake}
 	do := func(action string, header map[string]string) *httptest.ResponseRecorder {
 		route := chi.NewRouteContext()
 		route.URLParams.Add("name", "demo")
@@ -157,10 +165,7 @@ func TestHostStackLifecycleGoesToTheHostAndNothingElseDoes(t *testing.T) {
 			r.Header.Set(k, v)
 		}
 		w := httptest.NewRecorder()
-		h.lifecycle(w, r, action, false, func(context.Context, string, io.Writer) error {
-			t.Errorf("%s ran on this machine", action)
-			return nil
-		})
+		h.lifecycle(w, r, action)
 		return w
 	}
 	for _, action := range []string{"up", "down", "stop", "start", "restart"} {
@@ -170,10 +175,6 @@ func TestHostStackLifecycleGoesToTheHostAndNothingElseDoes(t *testing.T) {
 	}
 	if got := strings.Join(fake.calls, ","); got != "up:demo,down:demo,stop:demo,start:demo,restart:demo" {
 		t.Fatalf("calls: %s", got)
-	}
-	// Anything else on a host stack is refused.
-	if w := do("rm", nil); w.Code != 409 || len(fake.calls) != 5 {
-		t.Errorf("rm: %d calls=%v", w.Code, fake.calls)
 	}
 	// Teardown goes to the host only with the stack's exact name, checked here
 	// and passed on for hostdeploy to check again.
@@ -185,7 +186,7 @@ func TestHostStackLifecycleGoesToTheHostAndNothingElseDoes(t *testing.T) {
 	}
 	fake.calls = fake.calls[:3]
 	// A plan tag cannot be checked on a host, so it is refused, not ignored.
-	if w := do("up", map[string]string{planstate.Header: "tag"}); w.Code != 409 || len(fake.calls) != 3 {
+	if w := do("up", map[string]string{planTagHeader: "tag"}); w.Code != 409 || len(fake.calls) != 3 {
 		t.Errorf("plan tag: %d calls=%v", w.Code, fake.calls)
 	}
 	// What the host answers is reported as the local routes report theirs.
@@ -220,7 +221,7 @@ func TestHostStackPlanIsTheHostsPlan(t *testing.T) {
 		t.Fatal(err)
 	}
 	fake := &fakeHostStacks{}
-	h := stackHandler{store: st, agent: agent.NewLocalAgent(nil, dill.New("unused")), deployTimeout: time.Second, hosts: fake}
+	h := stackHandler{store: st, agent: agent.NewLocalAgent(nil, dill.New()), deployTimeout: time.Second, hosts: fake}
 	route := chi.NewRouteContext()
 	route.URLParams.Add("name", "demo")
 	do := func() *httptest.ResponseRecorder {
@@ -276,7 +277,7 @@ func (brokenStore) Get(string) (*store.Stack, error) { return nil, errors.New("d
 // With unreadable stack metadata the containers route answers an error, never
 // this machine's containers for what may be a host stack.
 func TestContainersNeverFallBackToTheLocalEngineOnAStoreError(t *testing.T) {
-	h := stackHandler{store: brokenStore{}, agent: agent.NewLocalAgent(hosttest.NewEngine("local", engine.ContainerInfo{Name: "local-demo", Stack: "demo"}), dill.New("unused")), deployTimeout: time.Second}
+	h := stackHandler{store: brokenStore{}, agent: agent.NewLocalAgent(hosttest.NewEngine("local", engine.ContainerInfo{Name: "local-demo", Stack: "demo"}), dill.New()), deployTimeout: time.Second}
 	route := chi.NewRouteContext()
 	route.URLParams.Add("name", "demo")
 	r := httptest.NewRequest("GET", "/", nil).WithContext(context.WithValue(context.Background(), chi.RouteCtxKey, route))
@@ -288,7 +289,7 @@ func TestContainersNeverFallBackToTheLocalEngineOnAStoreError(t *testing.T) {
 }
 
 // With local deploys on, a local stack's lifecycle, teardown and plan go
-// through Brine's own agent. With them off, every action runs as before.
+// through Brine's own agent. With them off, every action is refused.
 func TestLocalStackLifecycleThroughBrinesOwnAgent(t *testing.T) {
 	st, err := store.NewFSStore(t.TempDir())
 	if err != nil {
@@ -298,19 +299,15 @@ func TestLocalStackLifecycleThroughBrinesOwnAgent(t *testing.T) {
 		t.Fatal(err)
 	}
 	fake := &fakeHostStacks{run: HostRun{Outcome: "success", RequestID: "abc"}}
-	h := stackHandler{store: st, agent: agent.NewLocalAgent(nil, dill.New("unused")), deployTimeout: time.Second, hosts: fake, localDeploys: true}
+	h := stackHandler{store: st, agent: agent.NewLocalAgent(nil, dill.New()), deployTimeout: time.Second, hosts: fake, localDeploys: true}
 	route := chi.NewRouteContext()
 	route.URLParams.Add("name", "demo")
 	request := func(method string) *http.Request {
 		return httptest.NewRequest(method, "/", nil).WithContext(context.WithValue(context.Background(), chi.RouteCtxKey, route))
 	}
-	var ranHere []string
 	do := func(action string) *httptest.ResponseRecorder {
 		w := httptest.NewRecorder()
-		h.lifecycle(&deadlineRecorder{w}, request("POST"), action, false, func(context.Context, string, io.Writer) error {
-			ranHere = append(ranHere, action)
-			return nil
-		})
+		h.lifecycle(&deadlineRecorder{w}, request("POST"), action)
 		return w
 	}
 	for _, action := range []string{"up", "down", "stop", "start", "restart"} {
@@ -324,9 +321,6 @@ func TestLocalStackLifecycleThroughBrinesOwnAgent(t *testing.T) {
 	if got := strings.Join(fake.calls, ","); got != "up:demo,down:demo,stop:demo,start:demo,restart:demo,teardown:demo:demo" {
 		t.Fatalf("through the agent: %s", got)
 	}
-	if len(ranHere) != 0 {
-		t.Fatalf("on the dill program: %v", ranHere)
-	}
 	w := httptest.NewRecorder()
 	h.plan(w, request("GET"))
 	var plan struct{ Target, Host string }
@@ -338,12 +332,23 @@ func TestLocalStackLifecycleThroughBrinesOwnAgent(t *testing.T) {
 		t.Fatal("a local stack was refused as a host stack")
 	}
 
-	h.localDeploys, fake.calls, ranHere = false, nil, nil
-	for _, action := range []string{"up", "down", "stop"} {
-		do(action)
+	// With local deploys off, every local action is refused and nothing runs.
+	h.localDeploys, fake.calls = false, nil
+	for _, action := range []string{"up", "down", "stop", "start", "restart"} {
+		if w := do(action); w.Code != 503 || !strings.Contains(w.Body.String(), `"local_deploys_off"`) || !strings.Contains(w.Body.String(), "Nothing was run.") {
+			t.Errorf("%s with local deploys off: %d %s", action, w.Code, w.Body.String())
+		}
 	}
-	if len(fake.calls) != 0 || strings.Join(ranHere, ",") != "up,down,stop" {
-		t.Fatalf("local deploys off: agent %v, here %v", fake.calls, ranHere)
+	if w := teardown(t, &h, "demo"); w.Code != 503 {
+		t.Errorf("teardown with local deploys off: %d %s", w.Code, w.Body.String())
+	}
+	pw := httptest.NewRecorder()
+	h.plan(pw, request("GET"))
+	if pw.Code != 503 || !strings.Contains(pw.Body.String(), "local_deploys_off") {
+		t.Errorf("plan with local deploys off: %d %s", pw.Code, pw.Body.String())
+	}
+	if len(fake.calls) != 0 {
+		t.Fatalf("local deploys off: agent %v", fake.calls)
 	}
 }
 
@@ -382,7 +387,7 @@ func TestLocalDeleteWithContainersThroughBrinesOwnAgent(t *testing.T) {
 			t.Fatal(err)
 		}
 		fake := &fakeHostStacks{run: run}
-		return &stackHandler{store: st, agent: agent.NewLocalAgent(nil, dill.New("unused")), deployTimeout: time.Second, hosts: fake, localDeploys: true}, fake, st
+		return &stackHandler{store: st, agent: agent.NewLocalAgent(nil, dill.New()), deployTimeout: time.Second, hosts: fake, localDeploys: true}, fake, st
 	}
 	del := func(h *stackHandler, body string) *httptest.ResponseRecorder {
 		route := chi.NewRouteContext()

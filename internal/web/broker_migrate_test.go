@@ -15,10 +15,11 @@ import (
 
 	"github.com/go-chi/chi/v5"
 	"github.com/umayr/brine/internal/agent"
+	"github.com/umayr/brine/internal/agentapi"
 	"github.com/umayr/brine/internal/auth"
-	"github.com/umayr/brine/internal/dill"
 	"github.com/umayr/brine/internal/engine"
 	"github.com/umayr/brine/internal/git"
+	"github.com/umayr/brine/internal/hostdeploy"
 	"github.com/umayr/brine/internal/httpx"
 	"github.com/umayr/brine/internal/legacybroker"
 	"github.com/umayr/brine/internal/legacybroker/legacytest"
@@ -61,6 +62,7 @@ type migrationRig struct {
 	secrets *secretfiles.Manager
 	scope   secretbroker.Scope
 	stack   string
+	host    *deployHost
 }
 
 func newMigrationRig(t *testing.T, supported bool, kind secretbroker.ProviderKind) *migrationRig {
@@ -68,12 +70,10 @@ func newMigrationRig(t *testing.T, supported bool, kind secretbroker.ProviderKin
 	return newMigrationRigWith(t, migrationOptions{supported: supported, kind: kind})
 }
 
-// migrationOptions replace the fake Dill and engine with real ones.
 type migrationOptions struct {
 	supported bool
 	kind      secretbroker.ProviderKind
 	stack     string
-	run       *dill.Runner
 	engine    engine.Engine
 }
 
@@ -103,17 +103,17 @@ func newMigrationRigWith(t *testing.T, o migrationOptions) *migrationRig {
 		t.Fatal(err)
 	}
 	rig := &migrationRig{t: t, removed: filepath.Join(data, "removed.log")}
-	script := filepath.Join(data, "dill")
-	dir := data
-	body := "#!/bin/sh\ncase \"$*\" in\n*--dry-run*) [ -e " + dir + "/removed.log ] || echo 'would remove demo_web';;\n*down*) [ -e " + dir + "/stuck ] && exit 1; echo down >> " + dir + "/removed.log; [ -e " + dir + "/keeps-network ] && exit 1;;\nesac\n"
-	if err = os.WriteFile(script, []byte(body), 0700); err != nil {
-		t.Fatal(err)
-	}
-	run := o.run
-	if run == nil {
-		run = dill.New(script)
-		run.Engine, run.Socket = "docker", "/var/run/docker.sock"
-		run.ResolveStack = func(path string) (string, error) { return stackName, nil }
+	// Brine's own agent, synthetic: its plan of a down lists one removal, and
+	// applying it marks the containers as removed for the engine below.
+	rig.host = &deployHost{verb: "remove", actions: []string{"up", "stop", "down"}}
+	// Its container carries the broker's labels, which Dill takes down only when
+	// the request acknowledges them: it refuses to plan the down otherwise.
+	rig.host.brokerRefuses = true
+	rig.host.existing = []*agentapi.Container{{Name: "/" + stackName + "_web", Stack: stackName, Labels: map[string]string{"dill.stack": stackName, "dill.secret-enabled": "1"}}}
+	rig.host.onApply = func() {
+		if err := os.WriteFile(rig.removed, []byte("down\n"), 0600); err != nil {
+			t.Error(err)
+		}
 	}
 	rig.stack = stackName
 	_ = stack
@@ -147,12 +147,16 @@ func newMigrationRigWith(t *testing.T, o migrationOptions) *migrationRig {
 	if o.engine != nil {
 		eng = o.engine
 	}
-	rig.h = New(agent.NewLocalAgent(eng, run), st, nil, &git.Runner{Binary: "/never-executed-git"}, "docker", false, authn, time.Minute)
+	rig.h = New(agent.NewLocalAgent(eng, nil), st, nil, &git.Runner{Binary: "/never-executed-git"}, "docker", false, authn, time.Minute)
 	rig.h.EnableLegacyBroker(rig.svc, rig.records)
 	rig.secrets = secretfiles.NewManager(secretfiles.NewStore(data, st))
 	rig.secrets.Providers = providers
-	rig.h.EnableSecrets(rig.secrets, secretfiles.Local{})
+	rig.h.EnableSecrets(rig.secrets)
 	rig.secrets.Protected = rig.svc.Protected
+	// As in production, the deploy service is given the secrets manager, whose
+	// protected state refuses the actions that use the project.
+	rig.h.EnableHostDeploys(localService(&localDir{host: rig.host}, hostdeploy.NewStore(t.TempDir()), rig.secrets))
+	rig.h.EnableLocalDeploys()
 	router := chi.NewRouter()
 	router.Use(authn.Middleware)
 	Mount(router, rig.h, httpx.Timeouts{})
@@ -214,20 +218,31 @@ func TestBrokerMigrationReviewsThenRemovesAndMigrates(t *testing.T) {
 	if page := rig.do("GET", "/stacks/demo", nil, true); !strings.Contains(page.Body.String(), "Retired secret broker") {
 		t.Fatal("stack page does not offer the migration")
 	}
-	if plan := rig.do("GET", "/web/stacks/demo/plan", nil, true); !strings.Contains(plan.Body.String(), "retired secret broker") {
-		t.Fatalf("a protected stack was planned: %s", plan.Body.String())
+	before := len(rig.host.planReqs)
+	if plan := rig.do("POST", "/web/stacks/demo/host/plan", url.Values{"_csrf": {rig.csrf()}, "action": {"up"}}, true); !strings.Contains(plan.Body.String(), "uses the secret broker") || len(rig.host.planReqs) != before {
+		t.Fatalf("a protected stack was planned: %d %s", plan.Code, plan.Body.String())
 	}
 	if page := rig.do("GET", "/stacks/demo", nil, true); !strings.Contains(page.Body.String(), "Migrate off the retired secret broker first") {
 		t.Fatal("deploy is not disabled with the reason for a protected stack")
 	}
 	review := rig.do("GET", "/web/stacks/demo/broker-migration", nil, true)
 	body := review.Body.String()
-	for _, want := range []string{"db-password", "Vault · app/db / password · version 3", "would remove demo_web", "older secret generations go away"} {
+	for _, want := range []string{"db-password", "Vault · app/db / password · version 3", "remove container web-app", "older secret generations go away"} {
 		if !strings.Contains(body, want) {
 			t.Fatalf("review lacks %q: %s", want, body)
 		}
 	}
-	if rig.wasRemoved() {
+	// The removal is previewed as it is sent, acknowledging the labels, and both
+	// forms are offered.
+	for _, want := range []string{`action="/web/stacks/demo/broker/migrate"`, `action="/web/stacks/demo/broker/remove"`} {
+		if !strings.Contains(body, want) {
+			t.Fatalf("review does not offer %s: %s", want, body)
+		}
+	}
+	if last := rig.host.planReqs[len(rig.host.planReqs)-1].GetRequest(); !last.GetAllowBrokerRemoval() || last.GetAction() != agentapi.DeployAction_DEPLOY_ACTION_DOWN {
+		t.Fatalf("the preview did not acknowledge the broker's labels: %v", last)
+	}
+	if rig.wasRemoved() || rig.host.applies != 0 {
 		t.Fatal("review removed containers")
 	}
 	if protected, _ := rig.svc.Protected("demo"); !protected {
@@ -242,6 +257,9 @@ func TestBrokerMigrationReviewsThenRemovesAndMigrates(t *testing.T) {
 	if done.Code != 200 || !strings.Contains(done.Body.String(), "Migrated.") || !rig.wasRemoved() {
 		t.Fatalf("migration did not finish: %d %s", done.Code, done.Body.String())
 	}
+	if !rig.host.applied.GetRequest().GetAllowBrokerRemoval() || rig.host.applied.GetRequest().GetAction() != agentapi.DeployAction_DEPLOY_ACTION_DOWN {
+		t.Fatalf("the down did not acknowledge the broker's labels: %v", rig.host.applied.GetRequest())
+	}
 	snapshot, err := rig.secrets.Store.Load("demo")
 	b := snapshot.Bindings["db-password"]
 	if err != nil || b.Connection != "vault" || b.Kind != secrets.KindVault || b.Path != "app/db" || b.Key != "password" || b.Revision != 3 {
@@ -255,6 +273,24 @@ func TestBrokerMigrationReviewsThenRemovesAndMigrates(t *testing.T) {
 	}
 	if !rig.records.Migrated(rig.scope.RegistrationID) {
 		t.Fatal("registration still live after migration")
+	}
+}
+
+// A project the host cannot evaluate is taken down by the stack's labels, as
+// brokerDown sends it; the review says so and both forms bind to it.
+func TestBrokerReviewSaysWhenTheDownRunsByLabels(t *testing.T) {
+	rig := newMigrationRig(t, true, secretbroker.ProviderVault)
+	plain := rig.digest()
+	rig.host.unevaluable = true
+	body := rig.do("GET", "/web/stacks/demo/broker-migration", nil, true).Body.String()
+	if !strings.Contains(body, `id="broker-removal-by-labels"`) || !strings.Contains(body, "could not evaluate") {
+		t.Fatalf("the review does not say the down runs by labels: %s", body)
+	}
+	if !strings.Contains(body, `action="/web/stacks/demo/broker/migrate"`) || !strings.Contains(body, `action="/web/stacks/demo/broker/remove"`) {
+		t.Fatal("the forms are not offered")
+	}
+	if rig.digest() == plain {
+		t.Fatal("a confirmation of the review with the project confirms the one by labels")
 	}
 }
 
@@ -327,23 +363,27 @@ func TestBrokerMigrationRefusals(t *testing.T) {
 }
 
 func TestBrokerMigrationDownErrors(t *testing.T) {
-	t.Run("kept network does not hide removed containers", func(t *testing.T) {
-		rig := newMigrationRig(t, true, secretbroker.ProviderVault)
-		dir := filepath.Dir(rig.removed)
-		if err := os.WriteFile(filepath.Join(dir, "keeps-network"), nil, 0600); err != nil {
-			t.Fatal(err)
-		}
-		w := rig.do("POST", "/web/stacks/demo/broker/migrate", url.Values{"_csrf": {rig.csrf()}, "review": {rig.digest()}, "confirm": {"demo"}}, true)
-		if !strings.Contains(w.Body.String(), "Migrated.") || !rig.records.Migrated(rig.scope.RegistrationID) {
-			t.Fatalf("removed containers with a kept network were not migrated: %s", w.Body.String())
-		}
-	})
+	// The agent's reported outcome decides, not the engine: containers that are
+	// gone after a down that did not succeed are not a migration.
+	for _, outcome := range []string{"failed", "unknown"} {
+		t.Run("a down reported "+outcome+" migrates nothing though the containers are gone", func(t *testing.T) {
+			rig := newMigrationRig(t, true, secretbroker.ProviderVault)
+			rig.host.outcome = outcome
+			w := rig.do("POST", "/web/stacks/demo/broker/migrate", url.Values{"_csrf": {rig.csrf()}, "review": {rig.digest()}, "confirm": {"demo"}}, true)
+			if !rig.wasRemoved() || rig.host.applies != 1 {
+				t.Fatalf("the synthetic down did not run: %d", rig.host.applies)
+			}
+			if strings.Contains(w.Body.String(), "Migrated.") || rig.records.Migrated(rig.scope.RegistrationID) {
+				t.Fatalf("a down reported %s migrated: %s", outcome, w.Body.String())
+			}
+			if protected, _ := rig.svc.Protected("demo"); !protected {
+				t.Fatal("stack unprotected after a down that did not succeed")
+			}
+		})
+	}
 	t.Run("a failed removal migrates nothing", func(t *testing.T) {
 		rig := newMigrationRig(t, true, secretbroker.ProviderVault)
-		dir := filepath.Dir(rig.removed)
-		if err := os.WriteFile(filepath.Join(dir, "stuck"), nil, 0600); err != nil {
-			t.Fatal(err)
-		}
+		rig.host.outcome, rig.host.onApply = "failed", nil // the containers stay
 		w := rig.do("POST", "/web/stacks/demo/broker/migrate", url.Values{"_csrf": {rig.csrf()}, "review": {rig.digest()}, "confirm": {"demo"}}, true)
 		if !strings.Contains(w.Body.String(), "stays on the broker") || rig.records.Migrated(rig.scope.RegistrationID) {
 			t.Fatalf("failed removal migrated: %s", w.Body.String())

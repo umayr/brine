@@ -24,6 +24,8 @@ type containerHandler struct {
 	store         store.StackStore
 	deployTimeout time.Duration
 	hosts         *pairedHosts
+	// stacks reaches the owning stack's host for a Dill-managed container.
+	stacks *stackHandler
 }
 
 func (h *containerHandler) list(w http.ResponseWriter, r *http.Request) {
@@ -79,23 +81,47 @@ func (h *containerHandler) managed(w http.ResponseWriter, r *http.Request, id, a
 	if err == nil && t == nil {
 		return false
 	}
-	if err == nil {
-		ctx, cancel := httpx.Detached(r.Context(), h.deployTimeout)
-		defer cancel()
-		err = t.Run(ctx, h.agent, action)
-	}
 	var refusal *agent.ManagedRefusal
 	switch {
-	case err == nil:
-		writeJSON(w, http.StatusOK, map[string]string{"status": done})
 	case errors.Is(err, agent.ErrInspectUnavailable):
 		writeError(w, http.StatusBadGateway, "Container inspection unavailable; check the local container engine and retry")
+		return true
 	case errors.As(err, &refusal):
 		writeError(w, http.StatusConflict, refusal.Message)
-	case agent.ManagedOutcomeUnknown(err):
-		writeJSON(w, http.StatusAccepted, map[string]string{"status": "unknown", "error": "Dill " + action + " outcome could not be confirmed; inspect the stack before retrying"})
-	default:
+		return true
+	case err != nil:
 		writeError(w, http.StatusBadGateway, "Dill "+action+" failed; check the stack and retry")
+		return true
+	}
+	// Brine's own agent plans and applies the action for this one service, as the
+	// stack's actions run; what a person would have to review is refused.
+	stack, err := h.store.Get(t.Stack)
+	if err != nil {
+		writeError(w, http.StatusConflict, "Owning stack is not registered in Brine; no action was taken")
+		return true
+	}
+	if stack.Host != "" {
+		writeError(w, http.StatusConflict, "Owning stack deploys to a host, not this machine; no action was taken")
+		return true
+	}
+	if h.stacks == nil || h.stacks.refuseUnreachable(w, stack) {
+		if h.stacks == nil {
+			writeError(w, http.StatusServiceUnavailable, "Brine's own agent is not running; no action was taken")
+		}
+		return true
+	}
+	ctx, cancel := httpx.Detached(r.Context(), h.deployTimeout)
+	defer cancel()
+	run := h.stacks.hosts.RunService(r.WithContext(ctx), t.Stack, auth.Identity(r), action, t.Service)
+	switch {
+	case run.Refused != "":
+		writeError(w, hostRefusalStatus(run.Refused), fmt.Sprintf("%s of %s was refused (%s). Nothing was sent.", action, t.Service, run.Refused))
+	case run.Outcome == "success":
+		writeJSON(w, http.StatusOK, map[string]string{"status": done, "request": run.RequestID})
+	case run.Outcome == "failure":
+		writeError(w, http.StatusBadGateway, "Dill "+action+" of "+t.Service+" failed ("+run.Reason+"); open the stack's History for the reason")
+	default:
+		writeJSON(w, http.StatusAccepted, map[string]string{"status": "unknown", "request": run.RequestID, "error": "Dill " + action + " outcome could not be confirmed; inspect the stack before retrying"})
 	}
 	return true
 }

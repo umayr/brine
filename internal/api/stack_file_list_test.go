@@ -31,7 +31,7 @@ func TestStackFileListUnavailableDiagnostic(t *testing.T) {
 		}
 	}
 	r := chi.NewRouter()
-	Mount(r, nil, st, nil, nil, "docker", httpx.Timeouts{}, 0)
+	Mount(r, nil, st, nil, nil, httpx.Timeouts{}, 0)
 	for _, tc := range []struct {
 		name   string
 		status int

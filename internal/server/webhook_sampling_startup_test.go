@@ -23,7 +23,7 @@ func (e *startupObservationEngine) ListContainers(context.Context) ([]engine.Con
 func TestProductionWebhookStartupStartsAndJoinsRuntimeSampling(t *testing.T) {
 	s := webhookServer(t)
 	runtime := &startupObservationEngine{called: make(chan struct{})}
-	runner := dill.New("must-not-execute")
+	runner := dill.New()
 	runner.Engine = "docker"
 	runner.Socket = "/synthetic/runtime.sock"
 	s.agent = agent.NewLocalAgent(runtime, runner)

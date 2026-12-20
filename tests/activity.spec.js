@@ -45,11 +45,11 @@ test('lists every outcome from every source with distinct states', async ({ brow
   }
   // Webhook requests are dated now, so they head the list; sources are named per row.
   await expect(rows(page).first()).toContainText('Webhook');
-  await expect(page.locator('[data-activity-row]', { hasText: 'Local attempt' }).first()).toContainText('UI / API');
   // Deploys through Brine's own agent, with Dill's outcome and who started them.
-  await expect(page.locator('[data-activity-row]', { hasText: 'Host deploy' })).toHaveCount(2);
+  await expect(page.locator('[data-activity-row]', { hasText: 'Host deploy' }).first()).toBeVisible();
+  await expect(page.locator('[data-activity-row]', { hasText: 'Host deploy (webhook)' })).toHaveCount(1);
   await expect(page.locator('[data-activity-row][data-outcome="succeeded"]', { hasText: 'Host deploy (webhook)' })).toContainText('this machine');
-  await expect(page.locator('[data-activity-row][data-outcome="failed"]', { hasText: 'Host deploy' })).toContainText('edge-docs');
+  await expect(page.locator('[data-activity-row][data-outcome="failed"]', { hasText: 'Host deploy' }).filter({ hasText: 'edge-docs' })).toHaveCount(1);
   await expect(page.getByRole('status').filter({ hasText: /Showing 1–50 of 82/ })).toBeVisible();
   // Nothing is unavailable or off in the full fixture.
   await expect(page.locator('[data-activity-unavailable], [data-activity-off]')).toHaveCount(0);
@@ -138,7 +138,7 @@ test('detail shows every recorded field and links existing recovery pages only',
   await context.close();
 });
 
-test('a Git auto-deploy record and a local attempt record show their raw values', async ({ browser }) => {
+test('a Git auto-deploy record and a host deploy record show their raw values', async ({ browser }) => {
   const { page, context } = await open(browser, 'full', '/activity?stack=edge-sync');
   await rows(page).filter({ hasText: 'Git auto-deploy' }).first().locator('a').first().click();
   const fields = page.locator('[data-activity-fields]');
@@ -148,9 +148,10 @@ test('a Git auto-deploy record and a local attempt record show their raw values'
   await expect(fields).toContainText('unknown');
   await expect(page.locator('[data-activity-links]').getByRole('link', { name: 'Remote request status' })).toHaveAttribute('href', /\/remote\/deployment\?host=alpha-box&id=a1a1/);
   await page.goto(new URL('/activity?stack=homepage&outcome=failed', page.url()).href);
-  await rows(page).filter({ hasText: 'Local attempt' }).first().locator('a').first().click();
-  await expect(page.locator('[data-activity-fields]')).toContainText('Attempted source revision');
+  await rows(page).filter({ hasText: 'Host deploy' }).first().locator('a').first().click();
+  await expect(page.locator('[data-activity-fields]')).toContainText('Source revision');
   await expect(page.locator('[data-activity-fields]')).toContainText('5'.repeat(64));
+  await expect(page.locator('[data-activity-fields]')).toContainText('Dill outcome');
   await context.close();
 });
 
@@ -163,20 +164,19 @@ test('invalid and unknown IDs are 404 and never reach a source', async ({ browse
   await context.close();
 });
 
-test('local attempt history off is stated, not shown as no activity', async ({ browser }) => {
+test('host deploys off is stated, not shown as no activity', async ({ browser }) => {
   const { page, context } = await open(browser, 'off', '/activity');
-  const note = page.locator('[data-activity-off="attempts"]');
-  await expect(note).toContainText('Local attempt history is off');
+  const note = page.locator('[data-activity-off="deploys"]');
+  await expect(note).toContainText('Host deploys off');
   await expect(page.locator('[data-activity-unavailable]')).toHaveCount(0);
   await expect(page.locator('[data-activity-empty]')).toHaveCount(0);
   await expect(rows(page).first()).toBeVisible(); // other sources still render
-  await expect(page.locator('[data-activity-row]', { hasText: 'Local attempt' })).toHaveCount(0);
+  await expect(page.locator('[data-activity-row]', { hasText: 'Host deploy' })).toHaveCount(0);
   await context.close();
 });
 
 test('an unreadable source is listed as unavailable while the others render', async ({ browser }) => {
   const { page, context } = await open(browser, 'unreadable', '/activity');
-  await expect(page.locator('[data-activity-unavailable="attempts"]')).toContainText('Local attempts unavailable');
   await expect(page.locator('[data-activity-unavailable="manual"]')).toContainText('Remote requests unavailable');
   await expect(page.locator('[data-activity-unavailable="git"]')).toHaveCount(0);
   await expect(page.locator('[data-activity-row]', { hasText: 'Git auto-deploy' }).first()).toBeVisible();

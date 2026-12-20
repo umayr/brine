@@ -104,7 +104,7 @@ func newRecipeMetadataFixture(t *testing.T) (*store.FSRecipeStore, string) {
 
 func patchRecipeMetadata(rs store.RecipeStore, slug string) *httptest.ResponseRecorder {
 	router := chi.NewRouter()
-	Mount(router, nil, nil, rs, nil, "docker", httpx.Timeouts{}, 0)
+	Mount(router, nil, nil, rs, nil, httpx.Timeouts{}, 0)
 	w := httptest.NewRecorder()
 	router.ServeHTTP(w, httptest.NewRequest(http.MethodPatch, "/api/recipes/"+slug, strings.NewReader(`{"name":"Renamed","category":"Other","description":"after"}`)))
 	return w

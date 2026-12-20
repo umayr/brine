@@ -1,11 +1,9 @@
 package main
 
 import (
-	"bytes"
 	"context"
 	"os"
 	"path/filepath"
-	"strings"
 	"testing"
 
 	"github.com/umayr/brine/internal/dill"
@@ -60,45 +58,15 @@ func TestUnsafeOrMissingEntrypointRemainsDiscoverableAndRecoverable(t *testing.T
 			if _, err = st.ReadFile("demo", "compose.pkl"); err == nil {
 				t.Fatal("unsafe file read")
 			}
-			log := filepath.Join(root, "calls")
-			bin := filepath.Join(root, "dill")
-			script := "#!/bin/sh\n[ \"$1\" = -f ] || exit 8\ncase \" $* \" in *\" -p demo --engine docker --engine-socket /synthetic/engine.sock \"*) ;; *) exit 9;; esac\ncase \" $* \" in *\" stop \"*|*\" down \"*) [ \"$2\" = \"$HOME/unavailable-config.pkl\" ] && [ ! -e \"$2\" ] || exit 10;; esac\nprintf '%s\\n' \"$*\" >> '" + log + "'\nexit 0\n"
-			if err = os.WriteFile(bin, []byte(script), 0700); err != nil {
-				t.Fatal(err)
+			// The source check refuses the unsafe file before validation reads it.
+			if err = stackSourceCheck(st)(stack.PklPath); err == nil {
+				t.Fatal("unsafe source accepted")
 			}
-			runner := dill.New(bin)
-			runner.Engine = "docker"
-			runner.Socket = "/synthetic/engine.sock"
+			runner := dill.New()
 			runner.ResolveStack = stackPathResolver(st)
 			runner.CheckSource = stackSourceCheck(st)
-			ctx := context.Background()
-			var out bytes.Buffer
-			for _, action := range []func() error{func() error { return runner.Up(ctx, stack.PklPath, &out) }, func() error { return runner.Start(ctx, stack.PklPath, &out) }, func() error { return runner.Restart(ctx, stack.PklPath, &out) }, func() error { _, e := runner.Plan(ctx, stack.PklPath); return e }, func() error { return runner.Validate(ctx, stack.PklPath) }, func() error { return runner.Teardown(ctx, stack.PklPath, &out) }} {
-				if err = action(); err == nil {
-					t.Fatal("unsafe source-consuming action accepted")
-				}
-			}
-			if _, err = os.Stat(log); !os.IsNotExist(err) {
-				t.Fatal("unsafe action ran Dill")
-			}
-			if err = runner.Stop(ctx, stack.PklPath, &out); err != nil {
-				t.Fatalf("stop: %v", err)
-			}
-			if err = runner.Down(ctx, stack.PklPath, &out); err != nil {
-				t.Fatalf("down: %v", err)
-			}
-			calls, err := os.ReadFile(log)
-			if err != nil || strings.Count(string(calls), "unavailable-config.pkl") != 2 || strings.Contains(string(calls), entry) {
-				t.Fatal("cleanup did not use private nonexistent config")
-			}
-			for _, line := range strings.Split(strings.TrimSpace(string(calls)), "\n") {
-				fields := strings.Fields(line)
-				if len(fields) < 2 {
-					t.Fatal("bad cleanup invocation")
-				}
-				if _, err = os.Stat(filepath.Dir(fields[1])); !os.IsNotExist(err) {
-					t.Fatal("cleanup runtime directory not removed")
-				}
+			if err = runner.Validate(context.Background(), stack.PklPath); err == nil {
+				t.Fatal("unsafe source validated")
 			}
 			if err = st.WriteFile("demo", "repair.pkl", "repair"); err != nil {
 				t.Fatalf("editor repair: %v", err)

@@ -40,7 +40,7 @@ func TestLocalWebhookNeverReclaimsInspectedRemoteSource(t *testing.T) {
 			t.Fatal("inspected remote source listed as local")
 		}
 	}
-	if _, e := os.Stat(calls); !os.IsNotExist(e) {
+	if calls.sent() != 0 {
 		t.Fatal("remote-owned source executed local child")
 	}
 }
@@ -86,16 +86,14 @@ func TestDisabledRemoteGitNeverBecomesLocalWebhookGrant(t *testing.T) {
 			t.Fatal("disabled remote source listed as local")
 		}
 	}
-	if _, e = os.Stat(calls); !os.IsNotExist(e) {
+	if calls.sent() != 0 {
 		t.Fatal("disabled remote source invoked local child")
 	}
 }
 func TestLocalEngineAdmissionMatrixIsNotRuntimeQualification(t *testing.T) {
 	for _, engine := range []string{"docker", "podman"} {
 		t.Run(engine, func(t *testing.T) {
-			s, fs, r, _ := dispatcherServer(t)
-			r.Engine = engine
-			s.cfg.Engine = engine
+			s, fs, _, _ := dispatcherServerOn(t, engine)
 			if _, e := fs.Update("example", "config { engine = \""+engine+"\" }\n"); e != nil {
 				t.Fatal(e)
 			}

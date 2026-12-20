@@ -37,7 +37,7 @@ func TestStackListDiagnostic(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			router := chi.NewRouter()
-			Mount(router, nil, tc.store, nil, nil, "docker", httpx.Timeouts{}, 0)
+			Mount(router, nil, tc.store, nil, nil, httpx.Timeouts{}, 0)
 			w := httptest.NewRecorder()
 			router.ServeHTTP(w, httptest.NewRequest(http.MethodGet, "/api/stacks", nil))
 			if w.Code != tc.status || w.Header().Get("Content-Type") != "application/json" {

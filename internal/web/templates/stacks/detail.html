@@ -36,7 +36,7 @@
   <div class="ui-statusline" id="stack-statusline" role="group" aria-label="Stack status">
     <span class="stack-state" id="stack-state">{{template "ui/stack-state" .State}}</span>
     {{with .Deployed}}{{if .Show}}<span class="ui-statusline-sep" aria-hidden="true">·</span><span class="ui-deployed ui-deployed-{{.State}}" id="stack-deployed" data-deployed="{{.State}}">{{if eq .State "unknown"}}{{template "ui/badge" (dict "Tone" "unknown" "Label" .Label)}}{{else if eq .State "progress"}}{{template "ui/badge" (dict "Tone" "run" "Label" .Label)}}{{else}}{{.Label}}{{end}}{{if and .Number (not .At.IsZero)}} <span class="relative-time"><time data-relative datetime="{{.At.Format "2006-01-02T15:04:05Z07:00"}}">{{.At.UTC.Format "2006-01-02 15:04:05 UTC"}}</time><span class="exact-time" hidden>{{.At.UTC.Format "2006-01-02 15:04:05 UTC"}}</span></span>{{end}}</span>{{with .Qualifier}} {{template "ui/badge" (dict "Tone" "err" "Label" .)}}{{end}}{{if .Ahead}}<span class="ui-statusline-sep" aria-hidden="true">·</span>{{if and (not $.BrokerProtected) $.EngineAlignment.Blocked}}<span id="stack-ahead" class="ui-deployed-ahead">{{.Ahead}}</span>{{else}}<a href="#plan-result" id="stack-ahead" class="ui-deployed-ahead" data-open-plan>{{.Ahead}}</a>{{end}}{{end}}{{end}}{{end}}
-    {{with .LastAttempt}}<span class="ui-statusline-sep" aria-hidden="true">·</span><span>last {{.Action}}</span> {{template "ui/badge" (dict "Tone" .Tone "Label" .Label "Plain" true)}} {{if .Deploy}}<a href="/stacks/{{$name}}?tab=history">History</a>{{else}}<a href="/stacks/{{$name}}/attempts">Attempts</a>{{end}}{{end}}
+    {{with .LastAttempt}}<span class="ui-statusline-sep" aria-hidden="true">·</span><span>last {{.Action}}</span> {{template "ui/badge" (dict "Tone" .Tone "Label" .Label "Plain" true)}} <a href="/stacks/{{$name}}?tab=history">History</a>{{end}}
     {{if .HostNote}}<span class="ui-statusline-sep" aria-hidden="true">·</span><span class="ui-status ui-status-warning ui-status-sm" id="stack-host-note" role="status">{{.HostNote}}</span>{{end}}
     <span class="ui-statusline-sep" aria-hidden="true">·</span><a href="/activity?stack={{$name | urlquery}}" id="stack-activity-link">All activity for this stack</a>
     {{with .Deployed}}{{if .Show}}{{with .Note}}<span class="ui-statusline-note" id="stack-deployed-note">{{.}}</span>{{end}}{{end}}{{end}}
@@ -66,68 +66,41 @@
   <p class="ui-action-note" id="host-actions-note">{{icon "info"}}<span>Deploys to {{.HostName}} through its agent. {{if .HostActionsUnknown}}The host could not be asked what it offers, so only Plan is shown. {{end}}Start, stop, restart, down and teardown are offered when the host lists them, and each is reviewed before it is sent.</span></p>
   {{else}}
   <div class="ui-actions" role="group" aria-label="Stack actions">
-    {{if .LocalDeploy}}
     <button id="host-plan-button" class="ui-button ui-button-primary" data-stack-action data-palette-action="Plan" data-key="p" aria-keyshortcuts="p" title="Plan: review what a deploy would change on this machine before anything is sent (p)"
-      hx-post="/web/stacks/{{$name}}/host/plan" hx-target="#plan-result" hx-swap="innerHTML" hx-sync="this:drop" hx-request='{"timeout":1500000}' hx-disabled-elt="this"{{if .BrokerProtected}} disabled aria-describedby="deploy-disabled-reason"{{else if .EngineAlignment.Blocked}} disabled aria-describedby="engine-disabled-reason"{{end}}>{{icon "file-diff"}}<span>Plan</span>{{template "ui/kbd-hint" "p"}}</button>
-    {{else}}
-    <button class="ui-button ui-button-primary" data-stack-action id="deploy-button" data-palette-action="Deploy" title="{{if $deployReason}}{{$deployReason}}{{else}}Deploy this stack{{end}}"
-      onclick="runAction('up', '{{$name}}')"
-      {{if $deployReason}}disabled aria-describedby="deploy-disabled-reason"{{end}}>{{icon "play"}}<span>Deploy</span></button>
-    <button id="plan-button" class="ui-button ui-button-outline" data-stack-action data-palette-action="Plan" data-key="p" aria-keyshortcuts="p" title="{{if and (not .BrokerProtected) .EngineAlignment.Blocked}}Update config.engine before planning{{else}}Plan: show what a deploy would change (p){{end}}"
-      hx-get="/web/stacks/{{$name}}/plan"
-      hx-target="#plan-result"
-      hx-swap="innerHTML"
-      hx-sync="this:replace"
-      hx-request='{"timeout":30000}'
-      {{if .BrokerProtected}}{{else if .EngineAlignment.Blocked}}disabled aria-describedby="plan-disabled-reason"{{end}}>{{icon "file-diff"}}<span>Plan</span>{{template "ui/kbd-hint" "p"}}</button>
-    {{end}}
+      hx-post="/web/stacks/{{$name}}/host/plan" hx-target="#plan-result" hx-swap="innerHTML" hx-sync="this:drop" hx-request='{"timeout":1500000}' hx-disabled-elt="this"{{if .LocalDeploysOff}} disabled aria-describedby="local-deploys-off-reason"{{else if .BrokerProtected}} disabled aria-describedby="deploy-disabled-reason"{{else if .EngineAlignment.Blocked}} disabled aria-describedby="engine-disabled-reason"{{end}}>{{icon "file-diff"}}<span>Plan</span>{{template "ui/kbd-hint" "p"}}</button>
     <span class="ui-actions-gap" aria-hidden="true"></span>
-    {{if .LocalDeploy}}{{if .HostCanStart}}<button id="host-start-button" class="ui-button ui-button-ghost" data-stack-action data-host-plan-button data-palette-action="Start" title="Plan starting this stack's stopped containers on this machine and review it before anything is sent"
+    {{if .HostCanStart}}<button id="host-start-button" class="ui-button ui-button-ghost" data-stack-action data-host-plan-button data-palette-action="Start" title="Plan starting this stack's stopped containers on this machine and review it before anything is sent"
       hx-post="/web/stacks/{{$name}}/host/plan" hx-vals='{"action":"start"}' hx-target="#plan-result" hx-swap="innerHTML" hx-sync="this:drop" hx-request='{"timeout":1500000}' hx-disabled-elt="this"{{if $.BrokerProtected}} disabled aria-describedby="deploy-disabled-reason"{{else if $.EngineAlignment.Blocked}} disabled aria-describedby="engine-disabled-reason"{{end}}>{{icon "play"}}<span>Start</span></button>{{end}}
-    {{else}}<button class="ui-button ui-button-ghost" data-stack-action title="{{if .BrokerProtected}}{{$deployReason}}{{else if .EngineAlignment.Blocked}}{{$engineReason}}{{else}}Start stopped containers{{end}}"
-      onclick="runAction('start', '{{$name}}')"
-      {{if .BrokerProtected}}disabled aria-describedby="deploy-disabled-reason"{{else if .EngineAlignment.Blocked}}disabled aria-describedby="engine-disabled-reason"{{end}}>{{icon "play"}}<span>Start</span></button>{{end}}
-    {{if .LocalDeploy}}{{if .HostCanStop}}<button id="host-stop-button" class="ui-button ui-button-ghost" data-stack-action data-host-plan-button data-palette-action="Stop" title="Plan a stop on this machine and review it before anything is sent"
+    {{if .HostCanStop}}<button id="host-stop-button" class="ui-button ui-button-ghost" data-stack-action data-host-plan-button data-palette-action="Stop" title="Plan a stop on this machine and review it before anything is sent"
       hx-post="/web/stacks/{{$name}}/host/plan" hx-vals='{"action":"stop"}' hx-target="#plan-result" hx-swap="innerHTML" hx-sync="this:drop" hx-request='{"timeout":1500000}' hx-disabled-elt="this"{{if $.BrokerProtected}} disabled aria-describedby="deploy-disabled-reason"{{end}}>{{icon "pause"}}<span>Stop</span></button>{{end}}
-    {{else}}<button class="ui-button ui-button-ghost" data-stack-action title="{{if .BrokerProtected}}{{$deployReason}}{{else}}Stop containers{{end}}"
-      onclick="runAction('stop', '{{$name}}')"{{if .BrokerProtected}} disabled aria-describedby="deploy-disabled-reason"{{end}}>{{icon "pause"}}<span>Stop</span></button>{{end}}
-    {{if .LocalDeploy}}{{if .HostCanRestart}}<button id="host-restart-button" class="ui-button ui-button-ghost" data-stack-action data-host-plan-button data-palette-action="Restart" title="Plan restarting this stack's containers on this machine and review it before anything is sent"
+    {{if .HostCanRestart}}<button id="host-restart-button" class="ui-button ui-button-ghost" data-stack-action data-host-plan-button data-palette-action="Restart" title="Plan restarting this stack's containers on this machine and review it before anything is sent"
       hx-post="/web/stacks/{{$name}}/host/plan" hx-vals='{"action":"restart"}' hx-target="#plan-result" hx-swap="innerHTML" hx-sync="this:drop" hx-request='{"timeout":1500000}' hx-disabled-elt="this"{{if $.BrokerProtected}} disabled aria-describedby="deploy-disabled-reason"{{else if $.EngineAlignment.Blocked}} disabled aria-describedby="engine-disabled-reason"{{end}}>{{icon "rotate-ccw"}}<span>Restart</span></button>{{end}}
-    {{else}}<button class="ui-button ui-button-ghost" data-stack-action title="{{if .BrokerProtected}}{{$deployReason}}{{else if .EngineAlignment.Blocked}}{{$engineReason}}{{else}}Restart containers{{end}}"
-      onclick="runAction('restart', '{{$name}}')"
-      {{if .BrokerProtected}}disabled aria-describedby="deploy-disabled-reason"{{else if .EngineAlignment.Blocked}}disabled aria-describedby="engine-disabled-reason"{{end}}>{{icon "rotate-ccw"}}<span>Restart</span></button>{{end}}
-    {{if .LocalDeploy}}{{if .HostCanDown}}<button id="host-down-button" class="ui-button ui-button-ghost" data-stack-action data-host-plan-button data-palette-action="Down" title="Plan removing this stack's containers on this machine and review it before anything is sent"
+    {{if .HostCanDown}}<button id="host-down-button" class="ui-button ui-button-ghost" data-stack-action data-host-plan-button data-palette-action="Down" title="Plan removing this stack's containers on this machine and review it before anything is sent"
       hx-post="/web/stacks/{{$name}}/host/plan" hx-vals='{"action":"down"}' hx-target="#plan-result" hx-swap="innerHTML" hx-sync="this:drop" hx-request='{"timeout":1500000}' hx-disabled-elt="this"{{if $.BrokerProtected}} disabled aria-describedby="deploy-disabled-reason"{{end}}>{{icon "square"}}<span>Down</span></button>{{end}}
-    {{else}}<button class="ui-button ui-button-ghost" data-stack-action title="{{if .BrokerProtected}}{{$deployReason}}{{else}}Stop containers and remove them{{end}}"
-      onclick="confirmAction('Run down', 'Stop and remove containers for {{$name}}? Dill leaves existing stack networks in place and may report an error.', () => runAction('down', '{{$name}}'))"{{if .BrokerProtected}} disabled aria-describedby="deploy-disabled-reason"{{end}}>{{icon "square"}}<span>Down</span></button>{{end}}
     <button type="button" class="ui-button ui-button-ghost" data-stack-action data-open-history title="Review and restore a retained source revision. Source only; nothing is deployed.">{{icon "history"}}<span>Restore</span></button>
     <span class="ui-grow"></span>
     <div class="ui-actions-danger">
-      <div id="action-status" role="status" aria-live="polite" class="ui-status ui-status-neutral ui-status-sm" hidden>idle</div>
-      {{if .LocalDeploy}}{{if .HostCanTeardown}}<button id="host-teardown-button" class="ui-button ui-button-outline ui-button-danger" data-stack-action data-host-plan-button data-palette-action="Teardown" title="{{if .BrokerProtected}}{{$deployReason}}{{else if .EngineAlignment.Blocked}}{{$engineReason}}; teardown is refused on a mismatched engine, as before{{else}}Plan removing this stack's containers and images on this machine. The review asks you to type the stack name.{{end}}"
+      {{if .HostCanTeardown}}<button id="host-teardown-button" class="ui-button ui-button-outline ui-button-danger" data-stack-action data-host-plan-button data-palette-action="Teardown" title="{{if .BrokerProtected}}{{$deployReason}}{{else if .EngineAlignment.Blocked}}{{$engineReason}}; teardown is refused on a mismatched engine, as before{{else}}Plan removing this stack's containers and images on this machine. The review asks you to type the stack name.{{end}}"
         hx-post="/web/stacks/{{$name}}/host/plan" hx-vals='{"action":"teardown"}' hx-target="#plan-result" hx-swap="innerHTML" hx-sync="this:drop" hx-request='{"timeout":1500000}' hx-disabled-elt="this"{{if $.BrokerProtected}} disabled aria-describedby="deploy-disabled-reason"{{else if $.EngineAlignment.Blocked}} disabled aria-describedby="engine-disabled-reason"{{end}}>{{icon "trash-2"}}<span>Teardown</span></button>
       <span class="ui-actions-rule" aria-hidden="true"></span>{{end}}
-      {{else}}<button class="ui-button ui-button-outline ui-button-danger" data-stack-action title="{{if .BrokerProtected}}{{$deployReason}}{{else}}Remove containers and images for this stack. Asks you to type the stack name.{{end}}"
-        onclick="confirmStackName('Teardown stack', 'Dill attempts to remove containers and images for {{$name}}. It retains existing networks and named volumes and reports an error if it cannot remove resources.', '{{$name}}', confirmed => runAction('teardown', '{{$name}}', 'POST', JSON.stringify({confirm: confirmed}), 'application/json'))"{{if .BrokerProtected}} disabled aria-describedby="deploy-disabled-reason"{{end}}>{{icon "trash-2"}}<span>Teardown</span></button>
-      <span class="ui-actions-rule" aria-hidden="true"></span>{{end}}
       <button id="stack-delete-button" class="ui-button ui-button-outline ui-button-danger" data-stack-action title="{{if .BrokerProtected}}Migrate or remove it from the Variables tab{{else}}Remove this stack from Brine and stop its containers. Asks you to type the stack name.{{end}}"
-        onclick="confirmStackName('Delete stack', 'Remove {{$name}} from Brine? Its containers will be stopped and removed.', '{{$name}}', confirmed => deleteStack('{{$name}}', true, confirmed))"{{if .BrokerProtected}} disabled aria-describedby="delete-disabled-reason"{{end}}>{{icon "x"}}<span>Delete</span></button>
+        onclick="confirmStackName('Delete stack', 'Remove {{$name}} from Brine? Its containers will be stopped and removed.', '{{$name}}', confirmed => deleteStack('{{$name}}', true, confirmed))"{{if .LocalDeploysOff}} disabled aria-describedby="local-deploys-off-reason"{{else if .BrokerProtected}} disabled aria-describedby="delete-disabled-reason"{{end}}>{{icon "x"}}<span>Delete</span></button>
     </div>
   </div>
   {{end}}
-  {{if .LocalDeploy}}<p class="ui-action-note" id="host-actions-note">{{icon "info"}}<span>Deploys through Brine's own agent. Plan, start, stop, restart, down and teardown are reviewed before anything is sent{{if .HostActionsUnknown}}; the agent could not be asked what it offers, so only Plan is shown{{end}}. Delete takes the stack down through the agent first.</span></p>{{end}}
+  {{if .LocalDeploysOff}}<p class="ui-action-note" id="local-deploys-off-reason" role="status">{{icon "triangle-alert"}}<span>{{.LocalDeploysOff}}. Plan, start, stop, restart, down, teardown and delete are unavailable; the stack's files, Containers and History still work.</span></p>{{else if .LocalDeploy}}<p class="ui-action-note" id="host-actions-note">{{icon "info"}}<span>Deploys through Brine's own agent. Plan, start, stop, restart, down and teardown are reviewed before anything is sent{{if .HostActionsUnknown}}; the agent could not be asked what it offers, so only Plan is shown{{end}}. Delete takes the stack down through the agent first.</span></p>{{end}}
   {{if and .BrokerLabelled (not .BrokerProtected)}}<div class="ui-banner ui-banner-warn stack-broker-removal" id="broker-removal" role="group" aria-label="Remove a stack that uses the secret broker">
     <span class="ui-banner-title">Secret broker labels</span>
     <span class="ui-banner-text">{{range $i, $c := .BrokerLabelled}}{{if $i}}, {{end}}{{$c}}{{end}} carry Dill's secret broker or secret-enabled labels, so Dill refuses to stop, take down or tear down this stack. You can review one of them with the labels acknowledged. Brine does not clean up the broker's registrations or any secret store, and a down is refused if the project has down hooks. Start and restart stay refused while labelled containers remain. After a down or teardown, a deploy makes them without the labels (on this machine, not while Brine's strict-secret record remains).</span>
     <div class="ui-actions">
-      {{if .HostCanStop}}<button type="button" class="ui-button ui-button-outline" data-stack-action data-host-plan-button hx-post="/web/stacks/{{$name}}/host/plan" hx-vals='{"action":"stop","acknowledge_broker":"on"}' hx-target="#plan-result" hx-swap="innerHTML" hx-sync="this:drop" hx-request='{"timeout":600000}' hx-disabled-elt="this">{{icon "square"}}<span>Review stop</span></button>{{end}}
-      {{if .HostCanDown}}<button type="button" class="ui-button ui-button-outline" data-stack-action data-host-plan-button hx-post="/web/stacks/{{$name}}/host/plan" hx-vals='{"action":"down","acknowledge_broker":"on"}' hx-target="#plan-result" hx-swap="innerHTML" hx-sync="this:drop" hx-request='{"timeout":600000}' hx-disabled-elt="this">{{icon "trash-2"}}<span>Review down</span></button>{{end}}
-      {{if .HostCanTeardown}}<button type="button" class="ui-button ui-button-outline ui-button-danger" data-stack-action data-host-plan-button hx-post="/web/stacks/{{$name}}/host/plan" hx-vals='{"action":"teardown","acknowledge_broker":"on"}' hx-target="#plan-result" hx-swap="innerHTML" hx-sync="this:drop" hx-request='{"timeout":600000}' hx-disabled-elt="this">{{icon "trash-2"}}<span>Review teardown</span></button>{{end}}
+      {{if .HostCanStop}}<button type="button" class="ui-button ui-button-outline" data-stack-action data-host-plan-button hx-post="/web/stacks/{{$name}}/host/plan" hx-vals='{"action":"stop","acknowledge_broker":"on"}' hx-target="#plan-result" hx-swap="innerHTML" hx-sync="this:drop" hx-request='{"timeout":1500000}' hx-disabled-elt="this">{{icon "square"}}<span>Review stop</span></button>{{end}}
+      {{if .HostCanDown}}<button type="button" class="ui-button ui-button-outline" data-stack-action data-host-plan-button hx-post="/web/stacks/{{$name}}/host/plan" hx-vals='{"action":"down","acknowledge_broker":"on"}' hx-target="#plan-result" hx-swap="innerHTML" hx-sync="this:drop" hx-request='{"timeout":1500000}' hx-disabled-elt="this">{{icon "trash-2"}}<span>Review down</span></button>{{end}}
+      {{if .HostCanTeardown}}<button type="button" class="ui-button ui-button-outline ui-button-danger" data-stack-action data-host-plan-button hx-post="/web/stacks/{{$name}}/host/plan" hx-vals='{"action":"teardown","acknowledge_broker":"on"}' hx-target="#plan-result" hx-swap="innerHTML" hx-sync="this:drop" hx-request='{"timeout":1500000}' hx-disabled-elt="this">{{icon "trash-2"}}<span>Review teardown</span></button>{{end}}
     </div>
   </div>{{end}}
   {{if .LocalInventory}}<div class="ui-action-note stack-local-inventory" id="local-agent-inventory" role="status">{{icon "triangle-alert"}}<div><p>When Brine started, it found that its own agent handles this stack differently from the dill program (checked <span class="relative-time"><time data-relative datetime="{{.LocalInventoryChecked.Format "2006-01-02T15:04:05Z07:00"}}">{{.LocalInventoryChecked.UTC.Format "2006-01-02 15:04:05 UTC"}}</time><span class="exact-time" hidden>{{.LocalInventoryChecked.UTC.Format "2006-01-02 15:04:05 UTC"}}</span></span>):</p><ul>{{range .LocalInventory}}<li>{{.Reason}}. {{.Fix}}.</li>{{end}}</ul></div></div>{{end}}
   {{if .BrokerProtected}}<span id="delete-disabled-reason" class="sr-only">Delete is unavailable: Migrate or remove it from the Variables tab.</span>{{end}}
-  {{if and $deployReason (or (not .LocalDeploy) .BrokerProtected)}}<p id="deploy-disabled-reason" class="ui-action-note">{{icon "info"}}<span>{{if .BrokerProtected}}{{if .LocalDeploy}}Plan{{else}}Deploy{{end}}, Start, Stop, Restart, Down, Teardown and Delete are unavailable: {{$deployReason}}.{{else}}Deploy unavailable: {{$deployReason}}.{{end}}</span></p>{{end}}
+  {{if .BrokerProtected}}<p id="deploy-disabled-reason" class="ui-action-note">{{icon "info"}}<span>Plan, Start, Stop, Restart, Down, Teardown and Delete are unavailable: {{$deployReason}}.</span></p>{{end}}
   {{if and .EngineAlignment.Blocked (not .BrokerProtected)}}<span id="plan-disabled-reason" class="sr-only">Plan is unavailable: update config.engine before planning.</span>{{end}}
   {{if .EngineAlignment.Blocked}}<span id="engine-disabled-reason" class="sr-only">Unavailable: update config.engine to match {{if .EngineAlignment.Host}}the host's engine{{else}}the runtime engine{{end}} first.</span>{{end}}
   <p id="stack-delete-result" role="status"></p>
@@ -169,17 +142,10 @@
   <div id="action-output" class="stack-output" hidden>
     <div class="stack-output-head">
       <span id="action-title" class="stack-output-title">output</span>
+      <div id="action-status" role="status" aria-live="polite" class="ui-status ui-status-neutral ui-status-sm" hidden>idle</div>
       <button type="button" class="ui-button ui-button-ghost ui-button-xs" aria-label="Close action output" onclick="document.getElementById('action-output').hidden = true">{{icon "x"}}</button>
     </div>
     <pre id="action-log" class="ui-log"></pre>
-    <div id="cleanup-recovery" class="ui-notice ui-notice-warning" role="status" hidden>
-      <div>
-        <div class="stack-strong">Cleanup may be partial</div>
-        <p>Containers may already be gone while the network or volumes remain. Verify the selected target and inspect resources before retrying. Do not prune or use source Restore to recover runtime data.</p>
-        <button type="button" class="ui-button ui-button-outline ui-button-sm" onclick="document.getElementById('tab-Containers').click()">Inspect stack containers</button>
-        <a href="https://github.com/umayr/dill/blob/v0.13.1/docs/lifecycle-failures.md" target="_blank" rel="noreferrer">Dill cleanup guidance (opens a new tab)</a>
-      </div>
-    </div>
   </div>
 
   <div class="ui-tabs" role="tablist" aria-label="Stack sections" data-stack="{{$name}}"{{if .Variables.Error}} data-initial-tab="variables"{{end}}>
@@ -388,12 +354,6 @@
       <div class="stack-loading" role="status">Loading host deploys…</div>
     </div>
     {{end}}
-    {{if .LocalAttemptsEnabled}}
-    <div id="stack-local-attempts" hx-get="/web/stacks/{{$name}}/local-attempts" hx-trigger="load-history from:#stack-history-content" hx-swap="innerHTML" hx-sync="this:drop" hx-history="false" hx-request='{"timeout":15000}'
-      hx-on::after-request="if (!event.detail.successful && event.detail.target === this) this.textContent = 'Local attempt history unavailable. Reload to try again.'">
-      <div class="stack-loading" role="status">Loading local attempts…</div>
-    </div>
-    {{end}}
     <div id="stack-history-content" hx-get="/web/stacks/{{$name}}/history" hx-trigger="load-history" hx-swap="innerHTML" hx-sync="this:drop" hx-history="false" hx-request='{"timeout":15000}'>
       <div class="stack-loading" role="status"><span class="ui-spinner" aria-hidden="true"></span>Loading history…</div>
     </div>
@@ -401,7 +361,6 @@
 
   <section id="panel-Plan" role="tabpanel" aria-labelledby="tab-Plan" tabindex="0" class="stack-section" hidden>
     <div id="plan-tools" class="stack-section-head"><span class="ui-field-caption">Plan review</span><span class="ui-grow"></span><button type="button" id="dismiss-plan" class="ui-button ui-button-ghost ui-button-xs">Close plan</button></div>
-    <p id="plan-stale" class="ui-notice ui-notice-warning" role="status" hidden>Inputs changed. Run Plan again before deploying.</p>
     <div id="plan-result" role="status" aria-live="polite"></div>
   </section>
   <script>
@@ -410,7 +369,7 @@
     if (!link) return;
     event.preventDefault();
     // The agent's Plan where Brine's own agent deploys the stack.
-    const plan = document.getElementById('plan-button') || document.getElementById('host-plan-button');
+    const plan = document.getElementById('host-plan-button');
     if (plan) plan.click();
   });
   </script>
@@ -527,31 +486,24 @@ function confirmStackName(title, message, name, onConfirm) {
 function doPush(name) {
   document.getElementById('push-modal').close();
   const message = document.getElementById('push-message').value || 'chore: update stack via brine';
-  runAction('git/push', name, 'POST', JSON.stringify({message}), 'application/json');
+  pushStack(name, JSON.stringify({message}));
 }
 
-async function runAction(action, name, method, body, contentType) {
+// A Git push streams its output. A stream that ends with neither a done nor an
+// error marker is unknown, never success, and is never replayed.
+async function pushStack(name, body) {
   const output = document.getElementById('action-output');
   const log = document.getElementById('action-log');
   const title = document.getElementById('action-title');
   const status = document.getElementById('action-status');
   const started = Date.now();
-  // There is no Deploy button where Brine's own agent deploys the stack.
-  const deploy = document.getElementById('deploy-button');
-  if (action === 'up' && (!deploy || deploy.disabled || deploy.dataset.needsPlan === 'true')) return;
   const release = holdStackActions();
   if (!release) return;
-  const observed = action === 'up' ? deploy.dataset.planInputs : '';
-  const lifecycle = ['up', 'down', 'stop', 'start', 'restart', 'teardown'].includes(action);
-  const gitPush = action === 'git/push';
-  const cleanup = action === 'down' || action === 'teardown';
-  const cleanupRecovery = document.getElementById('cleanup-recovery');
   let operationStream;
 
   function showUnknownAction() {
-    const label = gitPush ? 'Git push' : action === 'up' ? 'Deploy' : action.charAt(0).toUpperCase() + action.slice(1);
-    const message = `${label} outcome unknown`;
-    const guidance = gitPush ? 'Inspect the local repository and remote branch before retrying' : 'Inspect resources before retrying';
+    const message = 'Git push outcome unknown';
+    const guidance = 'Inspect the local repository and remote branch before retrying';
     log.textContent += `\n${message}. ${guidance}.\n`;
     title.textContent = message;
     status.textContent = 'unknown';
@@ -561,41 +513,31 @@ async function runAction(action, name, method, body, contentType) {
 
   function showCompletedAction() {
     const elapsed = ((Date.now() - started) / 1000).toFixed(1);
-    title.textContent = `${action} complete in ${elapsed}s`;
+    title.textContent = `git/push complete in ${elapsed}s`;
     status.textContent = 'complete';
     status.className = 'ui-status ui-status-success ui-status-sm';
-    showToast(`${action} complete`, 'success');
-    const refresh = document.getElementById('stack-containers-refresh');
-    if (refresh && !document.getElementById('panel-Containers').hidden) htmx.trigger(refresh, 'click');
+    showToast('git/push complete', 'success');
   }
 
-  if (lifecycle || gitPush) {
-    // Lifecycle actions can invalidate a plan even if they fail partway through.
-    // Cancel any in-flight plan so its response cannot restore stale results.
-    const plan = document.getElementById('plan-button') || document.getElementById('host-plan-button');
-    if (plan) htmx.trigger(plan, 'htmx:abort');
-    document.getElementById('plan-result').replaceChildren();
-  }
+  // A push can change what a plan was made from: cancel an in-flight plan and
+  // clear its result so a late response cannot restore it.
+  const plan = document.getElementById('host-plan-button');
+  if (plan) htmx.trigger(plan, 'htmx:abort');
+  document.getElementById('plan-result').replaceChildren();
 
   output.hidden = false;
-  if (cleanupRecovery) cleanupRecovery.hidden = true;
   log.textContent = '';
-  title.textContent = actionLabel(action) + ' ' + name + '...';
+  title.textContent = `Pushing ${name}...`;
   status.textContent = 'running';
   status.className = 'ui-status ui-status-progress ui-status-sm';
   status.hidden = false;
 
   try {
-    const res = await fetch(`/api/stacks/${name}/${action}`, {
-      method: method || 'POST',
+    const res = await fetch(`/api/stacks/${name}/git/push`, {
+      method: 'POST',
       body: body,
-      headers: brineHeaders({...(contentType ? {'Content-Type': contentType} : {}), ...(observed ? {'X-Brine-Plan-Inputs': observed} : {})}),
+      headers: brineHeaders({'Content-Type': 'application/json'}),
     });
-    if (observed && res.status === 412 && res.headers.get('X-Brine-Plan-Stale') === 'true') {
-      log.textContent = 'Inputs changed. No deployment was started. Run Plan again.';
-      title.textContent = 'Plan out of date'; status.textContent = 'not started'; status.className = 'ui-status ui-status-warning ui-status-sm';
-      document.dispatchEvent(new CustomEvent('brine:stale-plan')); return;
-    }
     if (!res.ok) {
       const text = await res.text();
       throw new Error(text || `${res.status} ${res.statusText}`);
@@ -616,47 +558,41 @@ async function runAction(action, name, method, body, contentType) {
 
     const elapsed = ((Date.now() - started) / 1000).toFixed(1);
     stream.push(decoder.decode());
-    if ((lifecycle || gitPush) && !stream.status.error && !stream.status.done) {
+    if (!stream.status.error && !stream.status.done) {
       showUnknownAction();
-    } else if (stream.status.error || !stream.status.done) {
-      title.textContent = `${action} failed after ${elapsed}s`;
+    } else if (stream.status.error) {
+      title.textContent = `git/push failed after ${elapsed}s`;
       status.textContent = 'failed';
       status.className = 'ui-status ui-status-error ui-status-sm';
-      showToast(`${action} failed`, 'error');
+      showToast('git/push failed', 'error');
     } else {
       showCompletedAction();
     }
   } catch (err) {
-    if (gitPush && operationStream?.status.done && !operationStream.status.error) {
+    if (operationStream?.status.done && !operationStream.status.error) {
       showCompletedAction();
-    } else if ((lifecycle || gitPush) && !operationStream?.status.error) {
+    } else if (!operationStream?.status.error) {
       showUnknownAction();
     } else {
       log.textContent += '\n[brine:error] ' + err.message + '\n';
-      title.textContent = `${action} failed`;
+      title.textContent = 'git/push failed';
       status.textContent = 'failed';
       status.className = 'ui-status ui-status-error ui-status-sm';
-      showToast(`${action} failed`, 'error');
+      showToast('git/push failed', 'error');
     }
   } finally {
-    if (cleanupRecovery && cleanup && (status.textContent === 'failed' || status.textContent === 'unknown')) cleanupRecovery.hidden = false;
-    if (action === 'git/push') htmx.trigger(document.body, 'git-refresh');
+    htmx.trigger(document.body, 'git-refresh');
     release();
   }
 }
 
-// In-flight actions, plan staleness and server-rendered policy are independent.
-// While an action runs every control says why it is disabled.
-// The busy mark is the page's, since the Deploy button is missing where Brine's
-// own agent deploys the stack; where it is there it carries the mark too.
+// While an action runs every control says why it is disabled. The busy mark is
+// the page's.
 function holdStackActions() {
-  const deploy = document.getElementById('deploy-button');
   const page = document.body.dataset;
   if (page.stackActionBusy === 'true') return null;
-  const policyDisabled = !deploy ? false : deploy.dataset.policyDisabled === undefined ? deploy.disabled : deploy.dataset.policyDisabled === 'true';
   const controls = Array.from(document.querySelectorAll('[data-stack-action]'), btn => [btn, btn.disabled, btn.title, btn.getAttribute('aria-describedby')]);
   page.stackActionBusy = 'true';
-  if (deploy) deploy.dataset.actionBusy = 'true';
   controls.forEach(([btn, disabled]) => {
     if (!disabled) {
       btn.title = 'Another stack action is running. Wait for it to finish.';
@@ -671,27 +607,7 @@ function holdStackActions() {
       btn.title = title;
       if (described === null) btn.removeAttribute('aria-describedby'); else btn.setAttribute('aria-describedby', described);
     });
-    if (!deploy) return;
-    delete deploy.dataset.actionBusy;
-    deploy.disabled = policyDisabled || deploy.dataset.needsPlan === 'true';
-    if (deploy.dataset.needsPlan === 'true') {
-      deploy.title = 'Inputs changed. Run Plan again before deploying.';
-      deploy.setAttribute('aria-describedby', 'plan-stale');
-    }
   };
-}
-
-function actionLabel(action) {
-  switch (action) {
-  case 'up':
-    return 'Deploying';
-  case 'down':
-    return 'Running down';
-  case 'git/push':
-    return 'Pushing';
-  default:
-    return action.charAt(0).toUpperCase() + action.slice(1).replace('/', ' ') + 'ing';
-  }
 }
 </script>
 <span id="stack-busy-reason" class="sr-only">Another stack action is running. Wait for it to finish.</span>

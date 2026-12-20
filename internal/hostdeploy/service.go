@@ -166,6 +166,12 @@ type Service struct {
 	// there.
 	// Set at startup.
 	LocalGate func(ctx context.Context, stack string) error
+	// Quarantine refuses every action on a stack of Brine's own host while a
+	// process quarantine record that the dill program left before the upgrade
+	// names it. An error reading the records refuses too: it is never taken for
+	// no record. Set at startup; while it is nil, every local action is refused
+	// with ErrNoQuarantine.
+	Quarantine func(stack string) error
 	// Variables are read again at Apply, never stored.
 
 	mu    sync.Mutex
@@ -241,6 +247,9 @@ type PlanInput struct {
 	// digest binds it. Brine does not clean up the broker's registrations or any
 	// secret store.
 	AllowBrokerRemoval bool
+	// brokerMigration lets AllowBrokerRemoval through on a stack the retired
+	// secret broker protects. Only RemoveForBroker sets it.
+	brokerMigration bool
 }
 
 // removes reports whether the action takes containers away or stops them: the
@@ -339,7 +348,9 @@ func (s *Service) Plan(ctx context.Context, in PlanInput) (*Record, error) {
 	if in.scoped() && action != ActionStart && action != ActionStop && action != ActionRestart {
 		return nil, ErrServices
 	}
-	if in.AllowBrokerRemoval && (!removes(action) || in.scoped() || in.Transient) {
+	// RemoveForBroker's probe and PreviewBrokerRemoval are the only transient
+	// plans that carry it: they are never saved or sent.
+	if in.AllowBrokerRemoval && (!removes(action) || in.scoped() || (in.Transient && !in.brokerMigration)) {
 		return nil, ErrBrokerRemoval
 	}
 	unlock, err := bounded(ctx, PlanAnswerTimeout, PhaseStack, func(ctx context.Context) (func(), error) {
@@ -363,11 +374,13 @@ func (s *Service) Plan(ctx context.Context, in PlanInput) (*Record, error) {
 	// changes no local state, no secret file is written and nothing is settled,
 	// so there is nothing for it to protect there.
 	// The acknowledgement is one more way to take containers away, so the
-	// classification applies to it on every action.
+	// classification applies to it on every action. The down that migrating or
+	// removing a protected stack makes (RemoveForBroker) is let past a stack
+	// that is protected, never past state that cannot be read.
 	if s.Secrets != nil && (NeedsProject(action) || in.AllowBrokerRemoval) {
 		if protected, err := s.Secrets.IsProtected(in.Stack); err != nil {
 			return nil, err
-		} else if protected {
+		} else if protected && !in.brokerMigration {
 			return nil, ErrBroker
 		}
 	}
@@ -402,7 +415,7 @@ func (s *Service) Plan(ctx context.Context, in PlanInput) (*Record, error) {
 		if len(labelled) == 0 {
 			return nil, ErrNotLabelled
 		}
-		if overridden {
+		if overridden && !in.Transient { // a preview or probe overrides nothing
 			noteOverride(in.Stack, action, in.Actor)
 		}
 	}
@@ -532,11 +545,33 @@ func (s *Service) plan(ctx context.Context, c agentapi.HostServiceClient, req *a
 // ErrLegacySecret is LocalGate's refusal, in the pages' words.
 var ErrLegacySecret = errors.New("this stack has a retired strict-secret record, or containers whose secret history is unknown or secret-enabled, so Brine does not deploy, start, restart or tear it down")
 
-// admitLocal applies LocalGate to an action that uses the project on Brine's
-// own host. The page gets ErrLegacySecret's sentence only; the cause, which
-// can name a path in the data directory, goes to the log.
+// ErrNoQuarantine refuses a local action when the process quarantine was never
+// wired: a missing check must not admit one.
+var ErrNoQuarantine = errors.New("Brine's process quarantine is not configured, so Brine does not plan or run anything on this machine")
+
+// ErrQuarantined is the process quarantine's refusal, in the pages' words.
+var ErrQuarantined = errors.New("a process quarantine record that the dill program left before the upgrade names this stack, so Brine does not plan or run anything on it until the record is recovered offline (see docs/process-quarantine.md)")
+
+// admitLocal applies, on Brine's own host, the process quarantine to every
+// action and LocalGate to an action that uses the project. The page gets the
+// refusal's sentence only; the cause, which can name a path in the data
+// directory, goes to the log. A broker removal gets past no quarantine.
 func (s *Service) admitLocal(ctx context.Context, stack, host, action, actor string, brokerRemoval bool) (overridden bool, err error) {
-	if s.LocalGate == nil || host != LocalHost || !NeedsProject(action) {
+	if host != LocalHost {
+		return false, nil
+	}
+	if s.Quarantine == nil {
+		log.Printf("stack %s: %s for %s refused: the process quarantine is not configured", stack, cmp.Or(action, ActionUp), actorSource(actor))
+		return false, ErrNoQuarantine
+	}
+	if err := s.Quarantine(stack); err != nil {
+		log.Printf("stack %s: %s for %s refused by the process quarantine: %v", stack, cmp.Or(action, ActionUp), actorSource(actor), err)
+		if errors.Is(err, ErrNoQuarantine) {
+			return false, ErrNoQuarantine
+		}
+		return false, ErrQuarantined
+	}
+	if s.LocalGate == nil || !NeedsProject(action) {
 		return false, nil
 	}
 	if err := s.LocalGate(ctx, stack); err != nil {
@@ -587,6 +622,8 @@ func actorSource(actor string) string {
 		return actor
 	case strings.HasPrefix(actor, "git: "):
 		return "Git auto-deploy"
+	case strings.HasPrefix(actor, "brine: "):
+		return strings.TrimPrefix(actor, "brine: ")
 	case actor == "":
 		return "an unnamed request"
 	}
@@ -928,6 +965,12 @@ type ApplyInput struct {
 	// Confirm is the stack name the operator typed. A teardown is sent only
 	// when it is the stack's exact name.
 	Confirm string
+	// brokerMigration lets a request that acknowledges the broker's labels be
+	// sent on a stack the retired broker protects. Only RemoveForBroker sets it,
+	// for the plan it has just made, so a review it left behind (Brine stopped
+	// between the two) cannot be applied from the stack page, which would skip
+	// the broker page's cleanup.
+	brokerMigration bool
 }
 
 // Apply sends a reviewed request. It saves the record as sending, durably,
@@ -964,6 +1007,15 @@ func (s *Service) Apply(ctx context.Context, in ApplyInput) (*Run, error) {
 	}
 	if (rec.ActionName() == ActionTeardown || acknowledged) && (rec.Stack == "" || in.Confirm != rec.Stack) {
 		return nil, ErrConfirmStack
+	}
+	// Read again: the stack may have become protected since the review, and a
+	// state that cannot be read refuses.
+	if acknowledged && s.Secrets != nil {
+		if protected, err := s.Secrets.IsProtected(rec.Stack); err != nil {
+			return nil, err
+		} else if protected && !in.brokerMigration {
+			return nil, ErrBroker
+		}
 	}
 	// Checked again: the record or the containers may have changed since the
 	// review.

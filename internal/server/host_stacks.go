@@ -1,10 +1,12 @@
 package server
 
 import (
+	"context"
 	"encoding/json"
 	"net/http"
 
 	"github.com/umayr/brine/internal/api"
+	"github.com/umayr/brine/internal/hostdeploy"
 )
 
 // hostStacks lets the API run a host stack's up, stop and down. It is the
@@ -18,6 +20,19 @@ type hostStacks struct{ s *Server }
 var _ api.HostStacks = hostStacks{}
 
 func (h hostStacks) Run(r *http.Request, stack, actor, action, confirm string) api.HostRun {
+	return h.run(r, actor, func(ctx context.Context, name string) (hostdeploy.AutomateResult, error) {
+		return h.s.web.AutomateHostDeploy(ctx, stack, name, action, confirm, true, nil)
+	})
+}
+
+// RunService is Run for start, stop or restart of one service.
+func (h hostStacks) RunService(r *http.Request, stack, actor, action, service string) api.HostRun {
+	return h.run(r, actor, func(ctx context.Context, name string) (hostdeploy.AutomateResult, error) {
+		return h.s.web.AutomateHostDeployService(ctx, stack, name, action, service)
+	})
+}
+
+func (h hostStacks) run(r *http.Request, actor string, automate func(ctx context.Context, actor string) (hostdeploy.AutomateResult, error)) api.HostRun {
 	var run api.HostRun
 	if h.s.web == nil || !h.s.web.HostDeployReady() {
 		run.Refused = "host_not_deployable"
@@ -27,7 +42,7 @@ func (h hostStacks) Run(r *http.Request, stack, actor, action, confirm string) a
 	if name == "" {
 		name = "api"
 	}
-	out, err := h.s.web.AutomateHostDeploy(r.Context(), stack, "api: "+name, action, confirm, true, nil)
+	out, err := automate(r.Context(), "api: "+name)
 	if err != nil && !out.Sent {
 		run.Refused = hostRefusalReason(h.s.web, err)
 		return run

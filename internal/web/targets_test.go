@@ -25,7 +25,7 @@ func targetsBody(t *testing.T, h *Handler) string {
 }
 
 func targetsHandler(eng containerListEngine) *Handler {
-	runner := dill.New("dill")
+	runner := dill.New()
 	runner.Engine = "docker"
 	runner.Socket = "/synthetic/docker.sock"
 	return &Handler{agent: agent.NewLocalAgent(eng, runner), engine: "docker"}

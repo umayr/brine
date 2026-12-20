@@ -1,9 +1,7 @@
 package web
 
 import (
-	"bytes"
 	"crypto/subtle"
-	"log"
 	"net/http"
 	"strings"
 	"time"
@@ -65,12 +63,7 @@ func (h *Handler) brokerRemove(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "Stack unavailable", http.StatusNotFound)
 		return
 	}
-	var out bytes.Buffer
-	downErr := h.agent.Dill().Down(ctx, stack.PklPath, &out)
-	if downErr != nil {
-		log.Printf("broker removal: down of %q reported: %v", name, downErr)
-	}
-	if !h.removalFinished(ctx, name, downErr) {
+	if !h.removalFinished(ctx, name, h.brokerDown(ctx, stack.Name, h.auth.User(r))) {
 		h.renderAlert(w, "error", "Removing the containers failed or could not be confirmed, so the stack was kept. Nothing else was changed.")
 		return
 	}

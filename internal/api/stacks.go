@@ -2,7 +2,6 @@ package api
 
 import (
 	"bytes"
-	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -17,14 +16,11 @@ import (
 	"github.com/go-chi/chi/v5"
 	"github.com/umayr/brine/internal/agent"
 	"github.com/umayr/brine/internal/auth"
-	"github.com/umayr/brine/internal/dill"
 	"github.com/umayr/brine/internal/engine"
 	gitpkg "github.com/umayr/brine/internal/git"
 	"github.com/umayr/brine/internal/httpx"
 	"github.com/umayr/brine/internal/legacybroker"
-	"github.com/umayr/brine/internal/localattempts"
 	"github.com/umayr/brine/internal/pkl"
-	"github.com/umayr/brine/internal/planstate"
 	"github.com/umayr/brine/internal/store"
 )
 
@@ -32,15 +28,14 @@ type stackHandler struct {
 	agent             agent.Agent
 	store             store.StackStore
 	git               *gitpkg.Runner
-	runtimeEngine     string
 	deployTimeout     time.Duration
 	observeSourceSave SourceSaveObserver
-	localAttempts     *localattempts.Store
-	sourceRevision    func(context.Context, *store.Stack) string
 	hosts             HostStacks
 	// localDeploys sends a local stack's up, stop, down and plan through hosts.
-	localDeploys bool
-	hostReads    *pairedHosts
+	// localDeploysOff, when set, says why a local stack cannot deploy.
+	localDeploys    bool
+	localDeploysOff string
+	hostReads       *pairedHosts
 }
 
 func (h *stackHandler) beginSourceSave(r *http.Request) (func(http.ResponseWriter, string), func()) {
@@ -259,7 +254,10 @@ func (h *stackHandler) delete(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	byLabels := false
-	if opts.RemoveContainers && h.localDeploys && h.hosts != nil {
+	if opts.RemoveContainers {
+		if h.refuseUnreachable(w, stack) {
+			return
+		}
 		// Through Brine's own agent, as the stack's down. The typed name lets it
 		// run by labels when the project cannot be used; it is checked again
 		// before anything is sent.
@@ -287,20 +285,6 @@ func (h *stackHandler) delete(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		byLabels = run.ByLabels
-	} else if opts.RemoveContainers {
-		ctx, cancel := httpx.Detached(r.Context(), h.deployTimeout)
-		defer cancel()
-		var out diagnosticOutput
-		if err := h.agent.Dill().Down(ctx, stack.PklPath, &out); err != nil {
-			msg := strings.TrimSpace(out.String())
-			if msg == "" {
-				msg = err.Error()
-			} else {
-				msg = err.Error() + "\n" + msg
-			}
-			writeError(w, http.StatusBadGateway, "stop/remove containers: "+msg)
-			return
-		}
 	}
 
 	if err := h.store.Delete(name); err != nil {
@@ -374,7 +358,9 @@ func decodeDeleteOptions(w http.ResponseWriter, r *http.Request) (deleteOptions,
 
 // lifecycle centralizes the shared authorization, locking, history, and streaming
 // steps while keeping action-specific engine checks explicit at the call sites.
-func (h *stackHandler) lifecycle(w http.ResponseWriter, r *http.Request, action string, checkEngine bool, run func(context.Context, string, io.Writer) error) {
+// lifecycle answers a lifecycle route: the stack's host plans the action and
+// applies it in one call, whether that is a paired host or Brine's own agent.
+func (h *stackHandler) lifecycle(w http.ResponseWriter, r *http.Request, action string) {
 	privateResponse(w)
 	name := chi.URLParam(r, "name")
 	unlock, admitted := h.admitStack(w, r, name)
@@ -387,74 +373,14 @@ func (h *stackHandler) lifecycle(w http.ResponseWriter, r *http.Request, action 
 		writeStackLookupError(w, name, err)
 		return
 	}
-	if h.hostLifecycle(w, r, stack, action) {
-		return
-	}
-	checkedTag := ""
-	if observed := r.Header.Get(planstate.Header); action == "up" && observed != "" {
-		now, e := planstate.Tag(stack, h.agent.Dill())
-		if e != nil || now != observed {
-			w.Header().Set("X-Brine-Plan-Stale", "true")
-			writeError(w, http.StatusPreconditionFailed, "Inputs changed or unavailable. Plan again; deployment was not started.")
-			return
-		}
-		checkedTag = now
-	}
-	if checkEngine && !h.ensureRuntimeEngine(w, stack) {
-		return
-	}
-	ctx, cancel := httpx.Detached(r.Context(), h.deployTimeout)
-	defer cancel()
-	ctx, attempt, err := h.observeLocalAttempt(ctx, r, stack, action, checkedTag)
-	if err != nil {
-		writeError(w, http.StatusServiceUnavailable, "Local attempt evidence unavailable; no operation started")
-		return
-	}
-	w.Header().Set("Content-Type", "text/plain; charset=utf-8")
-	if action == "up" {
-		w.Header().Set("X-Content-Type-Options", "nosniff")
-	}
-	fw, observerErr := newOutputObserver(w)
-	if observerErr != nil {
-		writeError(w, http.StatusServiceUnavailable, observerErr.Error())
-		return
-	}
-	defer fw.Finish()
-	w.WriteHeader(http.StatusOK)
-	result := run(ctx, stack.PklPath, fw)
-	attempt.writeWarning(fw)
-	writeActionStatus(fw, action, result)
+	h.hostLifecycle(w, r, stack, action)
 }
 
-func (h *stackHandler) up(w http.ResponseWriter, r *http.Request) {
-	h.lifecycle(w, r, "up", true, func(ctx context.Context, path string, out io.Writer) error {
-		return h.agent.Dill().Up(ctx, path, out)
-	})
-}
-
-func (h *stackHandler) down(w http.ResponseWriter, r *http.Request) {
-	h.lifecycle(w, r, "down", false, func(ctx context.Context, path string, out io.Writer) error {
-		return h.agent.Dill().Down(ctx, path, out)
-	})
-}
-
-func (h *stackHandler) stop(w http.ResponseWriter, r *http.Request) {
-	h.lifecycle(w, r, "stop", false, func(ctx context.Context, path string, out io.Writer) error {
-		return h.agent.Dill().Stop(ctx, path, out)
-	})
-}
-
-func (h *stackHandler) start(w http.ResponseWriter, r *http.Request) {
-	h.lifecycle(w, r, "start", true, func(ctx context.Context, path string, out io.Writer) error {
-		return h.agent.Dill().Start(ctx, path, out)
-	})
-}
-
-func (h *stackHandler) restart(w http.ResponseWriter, r *http.Request) {
-	h.lifecycle(w, r, "restart", true, func(ctx context.Context, path string, out io.Writer) error {
-		return h.agent.Dill().Restart(ctx, path, out)
-	})
-}
+func (h *stackHandler) up(w http.ResponseWriter, r *http.Request)      { h.lifecycle(w, r, "up") }
+func (h *stackHandler) down(w http.ResponseWriter, r *http.Request)    { h.lifecycle(w, r, "down") }
+func (h *stackHandler) stop(w http.ResponseWriter, r *http.Request)    { h.lifecycle(w, r, "stop") }
+func (h *stackHandler) start(w http.ResponseWriter, r *http.Request)   { h.lifecycle(w, r, "start") }
+func (h *stackHandler) restart(w http.ResponseWriter, r *http.Request) { h.lifecycle(w, r, "restart") }
 
 func (h *stackHandler) teardown(w http.ResponseWriter, r *http.Request) {
 	privateResponse(w)
@@ -478,34 +404,7 @@ func (h *stackHandler) teardown(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusNotFound, err.Error())
 		return
 	}
-	if h.hostTeardown(w, r, stack, confirmation) {
-		return
-	}
-	if _, err := h.store.ReadPkl(stack.Name); err != nil {
-		writeError(w, http.StatusUnprocessableEntity, "teardown requires a safe recipe; stop and down remain available")
-		return
-	}
-	if !h.ensureRuntimeEngine(w, stack) {
-		return
-	}
-	ctx, cancel := httpx.Detached(r.Context(), h.deployTimeout)
-	defer cancel()
-	ctx, attempt, err := h.observeLocalAttempt(ctx, r, stack, "teardown", "")
-	if err != nil {
-		writeError(w, http.StatusServiceUnavailable, "Local attempt evidence unavailable; no operation started")
-		return
-	}
-	w.Header().Set("Content-Type", "text/plain; charset=utf-8")
-	fw, observerErr := newOutputObserver(w)
-	if observerErr != nil {
-		writeError(w, http.StatusServiceUnavailable, observerErr.Error())
-		return
-	}
-	defer fw.Finish()
-	w.WriteHeader(http.StatusOK)
-	result := h.agent.Dill().Teardown(ctx, stack.PklPath, fw)
-	attempt.writeWarning(fw)
-	writeActionStatus(fw, "teardown", result)
+	h.hostTeardown(w, r, stack, confirmation)
 }
 
 func (h *stackHandler) plan(w http.ResponseWriter, r *http.Request) {
@@ -521,18 +420,7 @@ func (h *stackHandler) plan(w http.ResponseWriter, r *http.Request) {
 		writeStackLookupError(w, name, err)
 		return
 	}
-	if h.hostPlan(w, r, stack) {
-		return
-	}
-	if !h.ensureRuntimeEngine(w, stack) {
-		return
-	}
-	result, err := h.agent.Dill().Plan(r.Context(), stack.PklPath)
-	if err != nil {
-		writeError(w, http.StatusInternalServerError, err.Error())
-		return
-	}
-	writeJSON(w, http.StatusOK, result)
+	h.hostPlan(w, r, stack)
 }
 
 func (h *stackHandler) validate(w http.ResponseWriter, r *http.Request) {
@@ -839,39 +727,11 @@ func (h *stackHandler) gitPush(w http.ResponseWriter, r *http.Request) {
 }
 
 func writeActionStatus(w http.ResponseWriter, action string, err error) {
-	// An operation whose outcome or effects Dill could not establish ends with
-	// neither terminal marker, so the browser reports it as unknown, not failed.
-	var operationErr *dill.OperationError
-	if errors.As(err, &operationErr) && errors.Is(err, dill.ErrProcessUnknown) {
-		fmt.Fprintf(w, "\n[brine:unknown] %s outcome unknown: %s\n", action, err)
-		return
-	}
 	if err != nil {
 		fmt.Fprintf(w, "\n[brine:error] %s failed: %s\n", action, err)
 		return
 	}
 	fmt.Fprintf(w, "\n[brine:done] %s complete\n", action)
-}
-
-func (h *stackHandler) engine() string {
-	if h.runtimeEngine == "" {
-		return "docker"
-	}
-	return h.runtimeEngine
-}
-
-func (h *stackHandler) ensureRuntimeEngine(w http.ResponseWriter, stack *store.Stack) bool {
-	content, err := h.store.ReadPkl(stack.Name)
-	if err != nil {
-		writeError(w, http.StatusInternalServerError, "unable to read stack configuration")
-		return false
-	}
-	declared := pkl.DeclaredEngine(content)
-	if declared == "" || declared == h.engine() {
-		return true
-	}
-	writeError(w, http.StatusConflict, fmt.Sprintf("stack declares %s but Brine is running against %s; update config.engine before running lifecycle actions", declared, h.engine()))
-	return false
 }
 
 // gitUpdateSource updates the git source configuration (branch, folder, auto_deploy, etc.).

@@ -5,16 +5,14 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"errors"
-	"io"
 	"log"
 	"path/filepath"
+	"slices"
 	"strings"
 	"time"
 
 	gitpkg "github.com/umayr/brine/internal/git"
-	"github.com/umayr/brine/internal/localattempts"
 	"github.com/umayr/brine/internal/pkl"
-	"github.com/umayr/brine/internal/secretfiles"
 	"github.com/umayr/brine/internal/store"
 	"github.com/umayr/brine/internal/web"
 	"github.com/umayr/brine/internal/webhooks"
@@ -297,63 +295,18 @@ func (d *webhookDispatcher) Execute(ctx context.Context, t webhooks.Trigger, req
 		return webhooks.TriggerResult{Status: "unknown", Outcome: "unknown", Reason: "operation_history_unavailable", OperationID: request.ID}
 	}
 	ctx = context.WithValue(ctx, webhookObservedOperationKey{}, true)
-	switch t.Action {
-	case "deploy", "start", "stop", "restart":
-		// Same ledger and revision lookup as browser deploys, under the same stack lock.
-		var attemptErr error
-		if d.s.mount != nil {
-			ctx, attemptErr = d.s.mount.ObserveLocalAttempt(ctx, "webhook", st, t.Action)
-		}
-		if attemptErr != nil {
-			finish("operation.rejected", "unavailable", "none", "attempt_history_unavailable")
-			result.Reason = "attempt_history_unavailable"
-			return result
-		}
-	}
-	switch t.Action {
-	case "plan":
-		_, e = runner.Plan(ctx, st.PklPath)
-	case "deploy":
-		e = runner.Up(ctx, st.PklPath, io.Discard)
-	case "start":
-		e = runner.Start(ctx, st.PklPath, io.Discard)
-	case "stop":
-		e = runner.Stop(ctx, st.PklPath, io.Discard)
-	case "restart":
-		e = runner.Restart(ctx, st.PklPath, io.Discard)
-	case "git-sync":
+	if t.Action == "git-sync" {
 		return d.gitSync(ctx, st, op, request, finish, &result)
-	default:
-		e = webhooks.ErrUnsupported
 	}
-	effects := "unknown"
-	if t.Action == "plan" {
-		effects = "none"
+	// Plan, deploy, start, stop and restart on this machine go through Brine's
+	// own agent (executeHost); they reach here only while it cannot deploy.
+	reason := "admission_denied"
+	if slices.Contains(agentActions, t.Action) {
+		reason = "local_deploys_off"
+		log.Printf("webhooks: %s on stack %q refused: stacks on this machine cannot deploy", t.Action, stackName)
 	}
-	var secretsErr *secretfiles.Error
-	if errors.As(e, &secretsErr) {
-		// Secret preparation failed before Dill was launched.
-		finish("operation.rejected", "unavailable", "none", "secrets_unavailable")
-		result.Reason = "secrets_unavailable"
-		return result
-	}
-	if errors.Is(e, localattempts.ErrCapacity) {
-		// The ledger refused the launch at its boundary: nothing ran.
-		finish("operation.rejected", "unavailable", "none", "attempt_history_unavailable")
-		result.Reason = "attempt_history_unavailable"
-		return result
-	}
-	if e != nil {
-		result.Status = "unknown"
-		result.Outcome = "unknown"
-		result.Reason = "execution_unconfirmed"
-		finish("operation.outcome_unknown", "unknown", effects, "execution_unconfirmed")
-		return result
-	}
-	result.Status = "completed"
-	result.Outcome = "success"
-	result.Reason = ""
-	finish("operation.completed", "success", effects, "")
+	result.Reason = reason
+	finish("operation.rejected", "unavailable", "none", reason)
 	return result
 }
 

@@ -19,7 +19,7 @@ func TestSecretBindingsUnavailableInNoAuthMode(t *testing.T) {
 	}
 	r := chi.NewRouter()
 	r.Use(a.Middleware)
-	Mount(r, nil, nil, nil, nil, "docker", httpx.Timeouts{}, time.Second)
+	Mount(r, nil, nil, nil, nil, httpx.Timeouts{}, time.Second)
 	req := httptest.NewRequest("GET", "http://127.0.0.1/api/stacks/demo/secret-bindings", nil)
 	w := httptest.NewRecorder()
 	r.ServeHTTP(w, req)

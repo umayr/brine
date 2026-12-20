@@ -39,7 +39,7 @@ func TestImageInventoryUnavailableDiagnostic(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			router := chi.NewRouter()
 			ag := agent.NewLocalAgent(imageInventoryEngine{err: tc.err}, nil)
-			Mount(router, ag, nil, nil, nil, "docker", httpx.Timeouts{}, 0)
+			Mount(router, ag, nil, nil, nil, httpx.Timeouts{}, 0)
 			w := httptest.NewRecorder()
 			router.ServeHTTP(w, httptest.NewRequest(http.MethodGet, "/api/images", nil))
 			if w.Code != tc.status {

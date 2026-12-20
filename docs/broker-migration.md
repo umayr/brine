@@ -14,7 +14,7 @@ To go ahead, type the exact stack name and confirm. The confirmation is bound to
 
 ## What it does
 
-1. Runs a reviewed `dill down` of this stack through Brine's local runner: plain down, with no secret files, recipe or broker call. Dill removes the stack's containers and keeps its volumes and images. Dill's label-only down may keep the stack network and exit with an error; Brine does not read Dill's exit status or text for that: it counts the containers as removed only when the engine lists no container of the stack. A failed engine read or an unknown outcome stops the migration.
+1. Takes the stack down through Brine's own agent: one down, planned and applied, recorded in the stack's History, with no secret files written and no broker call. While a container of the stack carries the broker's or secret-enabled labels, the request acknowledges them, as the stack page's **Review down** does (see [hosts.md](hosts.md#removing-a-stack-that-uses-the-secret-brokers-labels)); the typed stack name is its confirmation. This review is the only place a stack the broker protects may send that acknowledgement, and the process quarantine still refuses it. When the project cannot be used, the down runs by the stack's labels. Dill removes the stack's containers and keeps its volumes and images. Brine counts the containers as removed only when the down's outcome is succeeded and the engine then lists no container of the stack. A refusal, a failed engine read or an unknown outcome stops the migration.
 2. Saves each reference as a managed binding for the stack.
 3. Records the migration in `broker-migrated.json` in the data directory, tied to the broker's registration identity. The broker's own state is only read.
 
@@ -32,7 +32,7 @@ If a step after the removal fails, the stack stays protected; run the migration 
 
 ## Removing a stack instead
 
-A stack that cannot be migrated, or that you no longer want, can be removed from the same Variables-tab review. **Remove the stack** uses the owner's browser session, the CSRF token, the review's digest and the typed stack name, and runs the same reviewed `dill down` through Brine's local runner, confirmed by reading the engine. It then records the stack's broker registrations as removed in `broker-migrated.json`, so they stop protecting the name, and deletes the stack from Brine as Delete does. Volumes and images are kept. If the record cannot be written, the stack is kept and you can run the removal again. Delete on the stack page stays disabled while the broker protects the stack, and `DELETE /api/stacks/{name}` answers 409 with code `broker_stack` and deletes nothing, with or without `remove_containers`.
+A stack that cannot be migrated, or that you no longer want, can be removed from the same Variables-tab review. **Remove the stack** uses the owner's browser session, the CSRF token, the review's digest and the typed stack name, and runs the same down through Brine's own agent, confirmed by reading the engine. It then records the stack's broker registrations as removed in `broker-migrated.json`, so they stop protecting the name, and deletes the stack from Brine as Delete does. Volumes and images are kept. If the record cannot be written, the stack is kept and you can run the removal again. Delete on the stack page stays disabled while the broker protects the stack, and `DELETE /api/stacks/{name}` answers 409 with code `broker_stack` and deletes nothing, with or without `remove_containers`.
 
 ## Flags
 

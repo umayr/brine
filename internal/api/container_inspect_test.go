@@ -46,7 +46,7 @@ func TestContainerInspectionDistinguishesAbsenceFromEngineFailure(t *testing.T) 
 			}
 			defer eng.Close()
 			router := chi.NewRouter()
-			Mount(router, agent.NewLocalAgent(eng, nil), nil, nil, nil, "docker", httpx.Timeouts{}, 0)
+			Mount(router, agent.NewLocalAgent(eng, nil), nil, nil, nil, httpx.Timeouts{}, 0)
 			w := httptest.NewRecorder()
 			router.ServeHTTP(w, httptest.NewRequest(http.MethodGet, "/api/containers/synthetic", nil))
 			if w.Code != tc.wantStatus {

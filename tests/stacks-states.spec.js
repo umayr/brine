@@ -14,12 +14,12 @@ test('stack inventory loading, empty, network failure and retry', async ({ page 
   const inventory = page.locator('#stack-inventory');
   await expect(inventory.getByRole('status')).toHaveText('Loading stacks…');
   release();
-  await expect(inventory.getByRole('link', { name: 'Deploy' })).toHaveCount(0);
-  await expect(inventory.getByRole('button', { name: 'Deploy' }).first()).toBeVisible();
+  await expect(inventory.getByRole('button', { name: 'Deploy' })).toHaveCount(0);
+  await expect(inventory.getByRole('link', { name: 'Review' }).first()).toBeVisible();
   await page.evaluate(() => htmx.trigger('#stack-inventory', 'refresh-stacks'));
   await expect(inventory.getByRole('alert')).toContainText('Inventory is unavailable');
   await inventory.getByRole('button', { name: 'Retry' }).click();
-  await expect(inventory.getByRole('button', { name: 'Deploy' }).first()).toBeVisible();
+  await expect(inventory.getByRole('link', { name: 'Review' }).first()).toBeVisible();
 });
 
 test('stack HTTP failure and retry supersede an in-flight poll', async ({ page }) => {
@@ -38,7 +38,7 @@ test('stack HTTP failure and retry supersede an in-flight poll', async ({ page }
   await started;
   await inventory.getByRole('button', { name: 'Retry' }).click();
   releasePoll();
-  await expect(inventory.getByRole('button', { name: 'Deploy' }).first()).toBeVisible();
+  await expect(inventory.getByRole('link', { name: 'Review' }).first()).toBeVisible();
   await expect(inventory).not.toContainText('Inventory is unavailable');
 });
 
@@ -54,37 +54,6 @@ test('empty inventory and successful deletion refresh count and empty state', as
   await expect(inventory).toContainText('No stacks yet');
 });
 
-test('in-flight deploy remains locked across inventory swaps and unlocks on completion', async ({ page }) => {
-  let release, deploys = 0;
-  const pending = new Promise(resolve => { release = resolve; });
-  await page.route('**/api/stacks/*/up', async route => {
-    deploys++;
-    await pending;
-    await route.fulfill({ status: 200, body: '[brine:done]' });
-  });
-  await page.goto(new URL('/stacks', baseURL).href);
-  const inventory = page.locator('#stack-inventory');
-  const row = inventory.locator('tr').filter({ has: page.getByRole('button', { name: 'Deploy', exact: true }) }).first();
-  const name = await row.locator('[data-stack-action="deploy"]').getAttribute('data-stack-name');
-  const deploy = inventory.locator('[data-stack-action="deploy"]').filter({ hasText: 'Deploy' }).first();
-  await deploy.click();
-  await expect(inventory.locator('[data-stack-action="deploy"]').first()).toHaveText('Deploying');
-  await inventory.locator('[data-stack-action="deploy"]').first().evaluate(button => button.dataset.beforeRefresh = 'yes');
-  const refreshed = page.waitForResponse(response => response.url().endsWith('/web/stacks'));
-  await page.evaluate(() => htmx.trigger('#stack-inventory', 'refresh-stacks'));
-  await refreshed;
-  const current = inventory.locator('[data-stack-action="deploy"]').first();
-  await expect(current).not.toHaveAttribute('data-before-refresh', 'yes');
-  await expect(current).toHaveText('Deploying');
-  await expect(current).toBeDisabled();
-  await expect(inventory.locator('[data-stack-action="delete"]').first()).toBeDisabled();
-  await page.evaluate(name => deployStack(name, null), name);
-  expect(deploys).toBe(1);
-  release();
-  await expect(current).toHaveText('Deploy');
-  await expect(current).toBeEnabled();
-});
-
 test('slow inventory response survives automatic polling ticks', async ({ page }) => {
   test.setTimeout(20000);
   let release, requests = 0;
@@ -98,7 +67,7 @@ test('slow inventory response survives automatic polling ticks', async ({ page }
   await page.waitForTimeout(5600);
   expect(requests).toBe(1);
   release();
-  await expect(page.locator('#stack-inventory').getByRole('button', { name: 'Deploy' }).first()).toBeVisible();
+  await expect(page.locator('#stack-inventory').getByRole('link', { name: 'Review' }).first()).toBeVisible();
 });
 
 test('deletion locks actions and supersedes a stale inventory request', async ({ page }) => {
@@ -139,7 +108,7 @@ test('inventory refresh preserves focus on the same stack control', async ({ pag
   const ids = await inventory.locator('[id]').evaluateAll(elements => elements.map(element => element.id));
   expect(new Set(ids).size).toBe(ids.length);
 
-  for (const control of [row.locator('.ui-cell-name a'), row.getByRole('link', { name: 'Edit' }), row.getByRole('button', { name: 'Deploy' }), row.getByRole('button', { name: 'Delete' })]) {
+  for (const control of [row.locator('.ui-cell-name a'), row.getByRole('link', { name: 'Edit' }), row.getByRole('link', { name: 'Review' }), row.getByRole('button', { name: 'Delete' })]) {
     await control.focus();
     await expect(control).toBeFocused();
     await control.evaluate(element => element.dataset.beforeRefresh = 'yes');

@@ -21,7 +21,7 @@ func TestStackUpdateSharesDeploymentLock(t *testing.T) {
 	if _, err = st.Create("demo", "old"); err != nil {
 		t.Fatal(err)
 	}
-	runner := dill.New("unused")
+	runner := dill.New()
 	h := stackHandler{store: st, agent: agent.NewLocalAgent(nil, runner)}
 	unlock := runner.LockStack("demo")
 	done := make(chan struct{})

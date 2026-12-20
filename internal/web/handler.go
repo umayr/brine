@@ -13,7 +13,6 @@ import (
 	"github.com/umayr/brine/internal/config"
 	"github.com/umayr/brine/internal/git"
 	"github.com/umayr/brine/internal/legacybroker"
-	"github.com/umayr/brine/internal/localattempts"
 	"github.com/umayr/brine/internal/projectreview"
 	"github.com/umayr/brine/internal/secretfiles"
 	"github.com/umayr/brine/internal/store"
@@ -40,7 +39,6 @@ type Handler struct {
 	hosts             *hostsAccess
 	localConsole      *localConsole
 	sourceHistory     *sourceHistoryAccess
-	localAttempts     localattempts.Reader
 	webhooks          *webhooks.Service
 	webhookDispatcher webhooks.TriggerDispatcher
 	backup            BackupControl
@@ -49,11 +47,12 @@ type Handler struct {
 	legacy            *legacybroker.State
 	brokerMigrations  *legacybroker.Records
 	secrets           *secretfiles.Manager
-	localSecrets      secretfiles.Local
 	audit             *audit.Store
 	hostDeploy        *hostdeploy.Service
 	// localDeploys routes local stacks through hostDeploy as hostdeploy.LocalHost.
-	localDeploys bool
+	// localDeploysOff, when set, says why they cannot deploy.
+	localDeploys    bool
+	localDeploysOff string
 	// gitAuto is the last Git auto-deploy pass of each stack, as the poller
 	// noted it; gitAutoMu guards it.
 	gitAutoMu sync.Mutex
@@ -93,9 +92,6 @@ func (h *Handler) EnableLegacyBroker(state *legacybroker.State, records *legacyb
 
 // EnableRemoteNavigation is called before serving after successful remote initialization.
 func (h *Handler) EnableRemoteNavigation() { h.remoteEnabled = true }
-
-// EnableLocalAttemptHistory is startup-only; the caller owns the open store.
-func (h *Handler) EnableLocalAttemptHistory(s localattempts.Reader) { h.localAttempts = s }
 
 // PrepareTemplates parses the page templates and caches them, so the first
 // request does not spend hundreds of milliseconds parsing them, which it would

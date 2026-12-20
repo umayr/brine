@@ -15,6 +15,9 @@ import (
 	"github.com/umayr/brine/internal/store"
 )
 
+// Validation and format run in process; a runner without Dill's host package
+// answers with an error, which is shown as a failure, never as a valid draft or
+// formatted text. Drafts that cannot be checked are refused before any runner.
 func TestEditorDraftValidationAndFormat(t *testing.T) {
 	st, err := store.NewFSStore(t.TempDir())
 	if err != nil {
@@ -37,14 +40,7 @@ func TestEditorDraftValidationAndFormat(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(moduleDir, "nested.pkl"), []byte("saved"), 0600); err != nil {
 		t.Fatal(err)
 	}
-	dir := t.TempDir()
-	log := filepath.Join(dir, "args")
-	binary := filepath.Join(dir, "dill")
-	script := "#!/bin/sh\nprintf '%s\\n' \"$@\" > '" + log + "'\ncat > '" + log + ".stdin'\ncase \" $* \" in *\" validate \"*) printf '%s' '{\"valid\":false,\"error\":\"bad <source>\\nline 2\"}';; *) echo formatted;; esac\n"
-	if err = os.WriteFile(binary, []byte(script), 0700); err != nil {
-		t.Fatal(err)
-	}
-	runner := dill.New(binary)
+	runner := dill.New()
 	runner.Engine = "docker"
 	runner.Socket = "/synthetic/engine.sock"
 	runner.ResolveStack = func(string) (string, error) { return "test", nil }
@@ -64,75 +60,43 @@ func TestEditorDraftValidationAndFormat(t *testing.T) {
 		return w
 	}
 	w := request(url.Values{"pkl_content": {""}, "active_file": {"other.pkl"}}, false)
-	if !strings.Contains(w.Body.String(), "bad &lt;source&gt;\nline 2") {
-		t.Fatalf("diagnostic: %s", w.Body.String())
+	if body := w.Body.String(); !strings.Contains(body, "Draft validation failed:") || strings.Contains(body, "Draft validated") {
+		t.Fatalf("a draft that could not be checked: %s", body)
 	}
-	args, _ := os.ReadFile(log)
-	input, _ := os.ReadFile(log + ".stdin")
-	if !strings.Contains(string(args), "other.pkl\n-p\ntest\n--engine\ndocker\n--engine-socket\n/synthetic/engine.sock\nvalidate\n--stdin") || len(input) != 0 {
-		t.Fatalf("args %q input %q", args, input)
+	if body := request(url.Values{}, false).Body.String(); !strings.Contains(body, "Saved entrypoint validation failed:") || strings.Contains(body, "validated.") {
+		t.Fatalf("a saved entrypoint that could not be checked: %s", body)
 	}
 	w = request(url.Values{"pkl_content": {"draft"}, "active_file": {"modules/nested.pkl"}}, false)
 	if !strings.Contains(w.Body.String(), "Nested module drafts cannot be validated") {
 		t.Fatalf("nested validation: %s", w.Body.String())
 	}
-	argsAfter, _ := os.ReadFile(log)
-	if string(argsAfter) != string(args) {
-		t.Fatal("nested validation invoked Dill")
-	}
 	w = request(url.Values{"pkl_content": {"draft"}, "active_file": {"modules/nested.pkl"}}, true)
 	if w.Code != 422 {
 		t.Fatalf("nested format status %d", w.Code)
-	}
-	argsAfter, _ = os.ReadFile(log)
-	if string(argsAfter) != string(args) {
-		t.Fatal("nested format invoked Dill")
 	}
 	w = request(url.Values{"pkl_content": {"x"}, "active_file": {"../evil.pkl"}}, true)
 	if w.Code != 422 {
 		t.Fatalf("unsafe path status %d", w.Code)
 	}
-	w = request(url.Values{"pkl_content": {"x"}, "active_file": {"other.pkl"}}, true)
-	if w.Code != 200 || w.Body.String() != "formatted\n" {
-		t.Fatalf("format: %d %q", w.Code, w.Body.String())
+	if w = request(url.Values{"pkl_content": {"x"}, "active_file": {"other.pkl"}}, true); w.Code == 200 {
+		t.Fatalf("a format that could not run answered %d %q", w.Code, w.Body.String())
 	}
 }
 
+// Diagnostics Dill reported are escaped; only entries for the file open in the
+// draft editor are buttons.
 func TestEditorValidationRendersDillDiagnostics(t *testing.T) {
-	st, err := store.NewFSStore(t.TempDir())
-	if err != nil {
-		t.Fatal(err)
-	}
-	if _, err = st.Create("test", "saved"); err != nil {
-		t.Fatal(err)
-	}
-	if err = st.WriteFile("test", "other.pkl", "other"); err != nil {
-		t.Fatal(err)
-	}
-	dir := t.TempDir()
-	binary := filepath.Join(dir, "dill")
-	body := `{"valid":false,"kind":"evaluator_failure","error":"bad <b>x</b>","diagnostics":[` +
-		`{"file":"other.pkl","line":3,"message":"oops <img src=x onerror=1>"},` +
-		`{"file":"modules/shared.pkl","line":7,"message":"referenced from here: y"}]}`
-	if err = os.WriteFile(binary, []byte("#!/bin/sh\ncat >/dev/null\nprintf '%s' '"+body+"'\n"), 0700); err != nil {
-		t.Fatal(err)
-	}
-	runner := dill.New(binary)
-	runner.Engine = "docker"
-	runner.Socket = "/synthetic/engine.sock"
-	runner.ResolveStack = func(string) (string, error) { return "test", nil }
-	h := &Handler{store: st, agent: agent.NewLocalAgent(nil, runner)}
-	post := func(values url.Values) string {
-		r := httptest.NewRequest("POST", "/", strings.NewReader(values.Encode()))
-		r.Header.Set("Content-Type", "application/x-www-form-urlencoded")
-		route := chi.NewRouteContext()
-		route.URLParams.Add("name", "test")
-		r = r.WithContext(context.WithValue(r.Context(), chi.RouteCtxKey, route))
+	h := &Handler{}
+	failure := &dill.EvaluatorError{Message: "bad <b>x</b>", Diagnostics: []dill.Diagnostic{
+		{File: "other.pkl", Line: 3, Message: "oops <img src=x onerror=1>"},
+		{File: "modules/shared.pkl", Line: 7, Message: "referenced from here: y"},
+	}}
+	render := func(prefix, editorFile string, draft bool) string {
 		w := httptest.NewRecorder()
-		h.stackValidate(w, r)
+		h.renderValidationFailure(w, prefix, failure, editorFile, draft)
 		return w.Body.String()
 	}
-	draft := post(url.Values{"pkl_content": {"x"}, "active_file": {"other.pkl"}})
+	draft := render("Draft validation failed:\n", "other.pkl", true)
 	for _, want := range []string{
 		"Draft validation failed:\nbad &lt;b&gt;x&lt;/b&gt;",
 		`<button type="button" class="ui-diag-item" data-diag-line="3" data-diag-col="0">`,
@@ -148,10 +112,10 @@ func TestEditorValidationRendersDillDiagnostics(t *testing.T) {
 		t.Fatalf("unescaped or extra markup: %s", draft)
 	}
 	// A draft of another file is not marked in the editor: no button.
-	if other := post(url.Values{"pkl_content": {"x"}, "active_file": {""}}); strings.Contains(other, "<button") || !strings.Contains(other, "other.pkl:3") {
+	if other := render("Draft validation failed:\n", "", true); strings.Contains(other, "<button") || !strings.Contains(other, "other.pkl:3") {
 		t.Fatalf("entrypoint draft: %s", other)
 	}
-	saved := post(url.Values{})
+	saved := render("Saved entrypoint validation failed:\n", "", false)
 	if !strings.Contains(saved, "Saved entrypoint validation failed:\nbad &lt;b&gt;x&lt;/b&gt;") || strings.Contains(saved, "<button") || !strings.Contains(saved, "modules/shared.pkl:7") {
 		t.Fatalf("saved: %s", saved)
 	}

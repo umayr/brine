@@ -25,7 +25,6 @@ import (
 	"github.com/umayr/brine/internal/engine"
 	"github.com/umayr/brine/internal/git"
 	"github.com/umayr/brine/internal/hosts"
-	"github.com/umayr/brine/internal/localattempts"
 	"github.com/umayr/brine/internal/recoverymail"
 	"github.com/umayr/brine/internal/secretbindings"
 	"github.com/umayr/brine/internal/server"
@@ -82,9 +81,9 @@ func run() error {
 	flag.StringVar(&cfg.Engine, "engine", cfg.Engine, "container engine: docker or podman")
 	flag.StringVar(&cfg.EngineSocket, "engine-socket", cfg.EngineSocket, "container engine socket/host, e.g. unix:///var/run/docker.sock")
 	flag.StringVar(&cfg.LocalConsoleOrigin, "local-console-origin", "", "opt-in local Docker console: exact HTTPS or literal loopback browser origin")
-	flag.StringVar(&cfg.LocalAttemptHistoryDir, "local-attempt-history-dir", "", "opt-in private initialized Linux local attempt history directory")
-	initLocalAttempts := flag.Bool("init-local-attempt-history", false, "explicitly provision an empty private local attempt history directory and exit")
-	flag.StringVar(&cfg.DillBin, "dill", cfg.DillBin, "operator-selected Dill binary for local execution")
+	retiredAttempts := flag.String("local-attempt-history-dir", "", "ignored and will be removed: every local deploy is a deploy record")
+	retiredInitAttempts := flag.Bool("init-local-attempt-history", false, "removed with local attempt history")
+	retiredDill := flag.String("dill", "", "ignored and will be removed: stacks on this machine deploy through Brine's own agent")
 	flag.StringVar(&cfg.StagingSocket, "staging-socket", "", "opt-in local dill-serve Unix socket")
 	flag.StringVar(&cfg.StagingIdentity, "staging-identity", "", "stable operator-asserted staging target identifier")
 	flag.StringVar(&cfg.SecretProviders, "secret-providers", "", "absolute private operator policy of secret provider connections (Vault KV v2, Infisical, allowlisted files)")
@@ -143,6 +142,15 @@ func run() error {
 	resetPassword := flag.Bool("reset-owner-password", false, "offline: replace only the existing file-backed owner password from redirected stdin, then exit")
 	flag.Parse()
 
+	if *retiredDill != "" {
+		log.Printf("--dill is ignored and will be removed: stacks on this machine deploy through Brine's own agent, which uses the Dill library built into Brine")
+	}
+	if *retiredInitAttempts {
+		return fmt.Errorf("--init-local-attempt-history was removed: every local deploy is a deploy record, so there is no history directory to provision")
+	}
+	if *retiredAttempts != "" {
+		log.Printf("--local-attempt-history-dir is ignored and will be removed: every local deploy is a deploy record, shown in the stack's History; the directory is not read")
+	}
 	if *retiredPolicy != "" {
 		return fmt.Errorf("--broker-policy was renamed to --secret-providers; the secret broker has been removed, so only the providers in that file are used")
 	}
@@ -170,18 +178,6 @@ func run() error {
 		return backup.Drill(context.Background(), *restoreDrill, target, keys, os.Stdout)
 	}
 
-	if *initLocalAttempts {
-		if cfg.LocalAttemptHistoryDir == "" || *initWebhooks || *initSourceHistory || *initRemoteRegistry || *remoteDeployBinding != "" {
-			return fmt.Errorf("local attempt history initialization requires an explicit directory and no other provisioning action")
-		}
-		if err := normalizeDataDir(cfg); err != nil {
-			return err
-		}
-		if err := cfg.Validate(); err != nil {
-			return err
-		}
-		return localattempts.Initialize(cfg.LocalAttemptHistoryDir)
-	}
 	if *initWebhooks {
 		if err := normalizeDataDir(cfg); err != nil {
 			return err
@@ -279,7 +275,7 @@ func run() error {
 	var eng engine.Engine = docker
 
 	// Initialise dill runner.
-	runner := dill.New(cfg.DillBin)
+	runner := dill.New()
 	runner.Engine = cfg.Engine
 	runner.Socket = strings.TrimPrefix(effectiveHost, "unix://")
 	runner.ResolveStack = stackPathResolver(st)
@@ -320,10 +316,8 @@ func run() error {
 	if secretState != nil {
 		runner.BeforeLegacyValidate = legacySecretRecordGate(st, secretState)
 	}
-	if localStacksUseAgent {
-		if runner.InProcess, err = localValidateOptions(cfg.DataDir); err != nil {
-			log.Printf("Brine's own agent: the dill program keeps validating local stacks: %v", err)
-		}
+	if runner.InProcess, err = localValidateOptions(cfg.DataDir); err != nil {
+		log.Printf("the editor cannot validate or format stacks on this machine: %v", err)
 	}
 
 	// Initialise git runner.
@@ -333,20 +327,29 @@ func run() error {
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
 
-	// Brine's own agent opens Dill's host package only when local stacks deploy
-	// through it, since opening leaves a marker on the engine that a dill run by
-	// hand must then respect. It is closed before the engine it reads. If it
-	// cannot start, Brine still does, and local stacks stay on the dill program.
-	own, err := startLocalAgent(cfg.DataDir, cfg.SecretsDir, cfg.Engine, effectiveHost, localStacksUseAgent, localBindRoot(st), docker, log.Printf)
+	// Brine's own agent deploys every stack on this machine. Opening Dill's
+	// host package leaves a marker on the engine that a dill run by hand must
+	// then respect. It is closed before the engine it reads. If it cannot start,
+	// Brine still does, and nothing on this machine can be run: there is no
+	// other way to deploy.
+	own, err := startLocalAgent(cfg.DataDir, cfg.SecretsDir, cfg.Engine, effectiveHost, localBindRoot(st), docker, log.Printf)
 	if err != nil {
-		log.Printf("Brine's own agent did not start; local stacks use the dill program: %v", err)
+		log.Printf("Brine's own agent did not start, so stacks on this machine cannot deploy: %v", err)
 	} else {
 		defer own.Close()
 	}
 
 	srv := server.New(cfg, ag, st, rs, gr, authn)
 	srv.Version = version
-	if own != nil && localStacksUseAgent {
+	switch {
+	case own == nil:
+		srv.SetLocalDeploysOff(localAgentDidNotStart)
+	case own.deployOff != "":
+		// The agent still reads: the Containers tab and the stack list use it.
+		srv.EnableLocalAgent(own.Client())
+		srv.SetLocalDeploysOff(own.deployOff)
+		log.Printf("stacks on this machine cannot deploy: %s", own.deployOff)
+	default:
 		srv.EnableLocalAgent(own.Client())
 		srv.SetShutdownDrain(own.Drain)
 		// What the agent refuses or handles differently is logged and shown,

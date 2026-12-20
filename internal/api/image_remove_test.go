@@ -46,7 +46,7 @@ func TestImageRemoveDiagnostic(t *testing.T) {
 				return tc.err
 			}}
 			r := chi.NewRouter()
-			Mount(r, agent.NewLocalAgent(eng, nil), nil, nil, nil, "docker", httpx.Timeouts{}, 0)
+			Mount(r, agent.NewLocalAgent(eng, nil), nil, nil, nil, httpx.Timeouts{}, 0)
 			w := httptest.NewRecorder()
 			r.ServeHTTP(w, httptest.NewRequest(http.MethodDelete, "/api/images/synthetic"+tc.query, nil))
 			if calls != 1 || w.Code != tc.status {

@@ -22,7 +22,7 @@ func TestDisabledHandlersAndRoutedAPI(t *testing.T) {
 
 	r := chi.NewRouter()
 	r.Use(a.Middleware)
-	Mount(r, nil, nil, nil, nil, "docker", httpx.Timeouts{}, time.Second)
+	Mount(r, nil, nil, nil, nil, httpx.Timeouts{}, time.Second)
 	for _, tc := range []struct {
 		name, method, path string
 		fn                 http.HandlerFunc
@@ -54,7 +54,7 @@ func TestRetiredLocalPreviewNotRouted(t *testing.T) {
 	}
 	r := chi.NewRouter()
 	r.Use(a.Middleware)
-	Mount(r, nil, nil, nil, nil, "docker", httpx.Timeouts{}, time.Second)
+	Mount(r, nil, nil, nil, nil, httpx.Timeouts{}, time.Second)
 	req := httptest.NewRequest(http.MethodPost, "/api/stacks/demo/operations/preview", strings.NewReader(`{"action":"up"}`))
 	req.Header.Set("Authorization", "Bearer synthetic-token")
 	w := httptest.NewRecorder()

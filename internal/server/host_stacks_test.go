@@ -98,7 +98,7 @@ func TestAPITeardownOfAHostStackNeedsTheExactName(t *testing.T) {
 // agent. When its project cannot be read, the down runs by labels only with
 // the name the person typed, and says so; nothing automated has that name.
 func TestRemoveForDeleteRunsByLabelsOnlyWithTheTypedName(t *testing.T) {
-	s, _, host, _, _, enable := localAgentRig(t)
+	s, _, host, _, enable := localAgentRig(t)
 	enable()
 	host.unevaluable = true
 	hs := hostStacks{s}

@@ -3,131 +3,118 @@ const { test, expect } = require('@playwright/test');
 const baseURL = process.env.BRINE_FIXTURE_BASE_URL;
 test.skip(!baseURL, 'Set BRINE_FIXTURE_BASE_URL to run populated fixture checks');
 
-for (const failure of ['network', 'http']) {
-  test(`failed plan clears prior results and reports unavailable: ${failure}`, async ({ page }, testInfo) => {
-    await page.setViewportSize({ width: 390, height: 850 });
-    let requests = 0;
-    await page.route('**/web/stacks/observability/plan', route => {
-      if (++requests === 1) return route.fulfill({ body: '<div>Prior plan</div>', contentType: 'text/html' });
-      return failure === 'network' ? route.abort() : route.fulfill({ status: 503, body: 'untrusted failure' });
-    });
-    await page.goto(new URL('/stacks/observability', baseURL).href);
-    const plan = page.locator('#plan-button');
-    const result = page.locator('#plan-result');
-    await plan.click();
-    await expect(result).toHaveText('Prior plan');
-    await plan.focus();
-    await page.keyboard.press('Enter');
-    await expect(result).toHaveText('Plan unavailable. No current plan was returned.');
-    await expect(result).toHaveAttribute('role', 'status');
-    await expect(result).not.toContainText('Prior plan');
-    await page.screenshot({ path: testInfo.outputPath('plan-unavailable.png') });
-  });
-}
+// Every stack on this machine is planned, reviewed and applied through Brine's
+// own agent. The server's answers are scripted here; the page script is real.
+const planRoute = '**/web/stacks/observability/host/plan';
+const review = `<section class="stack-plan ui-panel stack-host-review" data-host-review data-stack="observability" data-request="${'a'.repeat(32)}">
+  <form class="stack-host-apply" data-host-apply onsubmit="return hostApply(event, this)"><input type="hidden" name="request" value="${'a'.repeat(32)}"><button type="submit" data-host-apply-button>Apply to this machine</button></form>
+  <p data-host-refusal role="status" hidden></p><pre data-host-log hidden></pre><div data-host-final></div></section>`;
 
-test('a newer plan request supersedes an older response', async ({ page }) => {
-  let release, started, requests = 0;
-  const held = new Promise(resolve => { release = resolve; });
-  const begun = new Promise(resolve => { started = resolve; });
-  await page.route('**/web/stacks/observability/plan', async route => {
-    if (++requests === 1) {
-      started(); await held;
-      return route.fulfill({ body: '<div>Stale plan</div>', contentType: 'text/html' }).catch(() => {});
-    }
-    return route.fulfill({ body: '<div>Current plan</div>', contentType: 'text/html' });
-  });
-  await page.goto(new URL('/stacks/observability', baseURL).href);
-  const plan = page.locator('#plan-button');
-  await plan.click(); await begun;
-  await plan.click();
-  await expect(page.locator('#plan-result')).toHaveText('Current plan');
-  release();
-  await expect(page.locator('#plan-result')).toHaveText('Current plan');
-});
-
-test('new plan request shows progress instead of an earlier plan', async ({ page }) => {
+test('a new plan request shows progress instead of an earlier plan', async ({ page }) => {
   let release, requests = 0;
   const held = new Promise(resolve => { release = resolve; });
-  await page.route('**/web/stacks/observability/plan', async route => {
+  await page.route(planRoute, async route => {
     if (++requests === 1) return route.fulfill({ body: '<div>Prior plan</div>', contentType: 'text/html' });
     await held;
     await route.fulfill({ body: '<div>Current plan</div>', contentType: 'text/html' });
   });
   await page.goto(new URL('/stacks/observability', baseURL).href);
-  const plan = page.locator('#plan-button');
+  const plan = page.locator('#host-plan-button');
   await plan.click();
   await expect(page.locator('#plan-result')).toHaveText('Prior plan');
   await plan.click();
-  await expect(page.locator('#plan-result')).toHaveText('Generating plan…');
+  await expect(page.locator('#plan-result')).toHaveText('Planning on the host…');
+  await expect(plan).toBeDisabled();
   release();
   await expect(page.locator('#plan-result')).toHaveText('Current plan');
+  await expect(plan).toBeEnabled();
 });
 
-for (const [outcome, response, expected] of [
-  ['success', { status: 200, body: '[brine:done]' }, 'complete'],
-  ['explicit failure', { status: 200, body: '[brine:error] up failed' }, 'failed'],
-  ['missing terminal result', { status: 500, body: 'deployment failed' }, 'unknown'],
+test('a second Plan request while one is pending is dropped, never racing the first', async ({ page }) => {
+  let release, started, requests = 0;
+  const held = new Promise(resolve => { release = resolve; });
+  const begun = new Promise(resolve => { started = resolve; });
+  await page.route(planRoute, async route => {
+    requests++;
+    started();
+    await held;
+    return route.fulfill({ body: '<div>Only plan</div>', contentType: 'text/html' });
+  });
+  await page.goto(new URL('/stacks/observability', baseURL).href);
+  const plan = page.locator('#host-plan-button');
+  await plan.click(); await begun;
+  await plan.evaluate(el => el.click());
+  await page.keyboard.press('p');
+  release();
+  await expect(page.locator('#plan-result')).toHaveText('Only plan');
+  expect(requests).toBe(1);
+});
+
+for (const [outcome, record, label] of [
+  ['success', 'Succeeded', 'Succeeded'],
+  ['failure', 'Failed', 'Failed'],
+  ['an unknown outcome', 'Unknown', 'Unknown'],
+  ['a cancelled run', 'Cancelled', 'Cancelled'],
 ]) {
-  test(`deploy clears the previous plan on ${outcome}`, async ({ page }) => {
-    await page.route('**/web/stacks/observability/plan', route => route.fulfill({ body: '<div>Previous plan</div>', contentType: 'text/html' }));
-    let release;
+  test(`apply is sent once and the host's record decides: ${outcome}`, async ({ page }) => {
+    let applies = 0, release;
     const held = new Promise(resolve => { release = resolve; });
-    await page.route('**/api/stacks/observability/up', async route => {
+    await page.route(planRoute, route => route.fulfill({ body: review, contentType: 'text/html' }));
+    await page.route('**/web/stacks/observability/host/apply', async route => {
+      applies++;
       await held;
-      await route.fulfill(response);
+      return route.fulfill({ status: 200, headers: { 'Content-Type': 'text/plain', 'X-Brine-Host-Apply': 'sent' }, body: 'applying…\n' });
     });
+    await page.route('**/web/stacks/observability/host/status**', route => route.fulfill({
+      contentType: 'text/html', body: `<section data-host-record><span class="ui-badge">${record}</span></section>`,
+    }));
     await page.goto(new URL('/stacks/observability', baseURL).href);
-    const plan = page.locator('#plan-button');
-    await plan.click();
-    await expect(page.locator('#plan-result')).toHaveText('Previous plan');
-    await page.getByRole('button', { name: 'Deploy', exact: true }).click();
-    await expect(page.locator('#plan-result')).toBeEmpty();
-    await expect(plan).toBeDisabled();
+    await page.locator('#host-plan-button').click();
+    const apply = page.locator('[data-host-apply-button]');
+    await expect(apply).toBeVisible();
+    await apply.click();
+    // Held while it runs: the review cannot be applied twice.
+    await expect(apply).toBeDisabled();
+    await expect(page.locator('#host-plan-button')).toBeEnabled();
     release();
-    await expect(page.locator('#action-status')).toHaveText(expected);
-    if (expected === 'unknown') {
-      await expect(page.locator('#action-log')).toContainText('Inspect resources before retrying');
-    }
-    await expect(plan).toBeEnabled();
-    await expect(page.locator('#plan-result')).toBeEmpty();
+    await expect(page.locator('[data-host-final] [data-host-record]')).toHaveText(label);
+    await expect(page.locator('[data-host-apply]')).toBeHidden();
+    // Only the host's record says how it ended, whatever the log said.
+    if (record !== 'Succeeded') await expect(page.locator('[data-host-final]')).not.toContainText('Succeeded');
+    expect(applies).toBe(1);
   });
 }
 
-test('restart clears the previous plan when its outcome cannot be confirmed', async ({ page }) => {
-  await page.route('**/web/stacks/observability/plan', route => route.fulfill({ body: '<div>Previous plan</div>', contentType: 'text/html' }));
-  await page.route('**/api/stacks/observability/restart', route => route.fulfill({ status: 500, body: 'restart failed' }));
+test('an apply refused before anything was sent says so and can be applied again', async ({ page }) => {
+  let applies = 0;
+  await page.route(planRoute, route => route.fulfill({ body: review, contentType: 'text/html' }));
+  await page.route('**/web/stacks/observability/host/apply', route => {
+    applies++;
+    return route.fulfill({ status: 409, contentType: 'text/plain', body: 'The review is out of date. Plan again. Nothing was sent.' });
+  });
   await page.goto(new URL('/stacks/observability', baseURL).href);
-  await page.locator('#plan-button').click();
-  await expect(page.locator('#plan-result')).toHaveText('Previous plan');
-  await page.getByRole('button', { name: 'Restart', exact: true }).click();
-  await expect(page.locator('#action-status')).toHaveText('unknown');
-  await expect(page.locator('#plan-result')).toBeEmpty();
+  await page.locator('#host-plan-button').click();
+  const apply = page.locator('[data-host-apply-button]');
+  await apply.click();
+  await expect(page.locator('[data-host-refusal]')).toHaveText('The review is out of date. Plan again. Nothing was sent.');
+  await expect(page.locator('[data-host-log]')).toBeHidden();
+  await expect(page.locator('[data-host-final]')).toBeEmpty();
+  await expect(apply).toBeEnabled();
+  expect(applies).toBe(1);
 });
 
-test('deploy cancels an in-flight plan so its stale response cannot appear', async ({ page }) => {
-  let release;
-  const held = new Promise(resolve => { release = resolve; });
-  let started;
-  const planStarted = new Promise(resolve => { started = resolve; });
-  await page.route('**/web/stacks/observability/plan', async route => {
-    started();
-    await held;
-    await route.fulfill({ body: '<div>Late stale plan</div>', contentType: 'text/html' }).catch(() => {});
-  });
-  await page.route('**/api/stacks/observability/up', route => route.fulfill({ status: 500, body: 'deployment failed' }));
+test('a lost apply connection reads the host record and is never sent again', async ({ page }) => {
+  let applies = 0;
+  await page.route(planRoute, route => route.fulfill({ body: review, contentType: 'text/html' }));
+  await page.route('**/web/stacks/observability/host/apply', route => { applies++; return route.abort(); });
+  await page.route('**/web/stacks/observability/host/status**', route => route.fulfill({
+    contentType: 'text/html', body: '<section data-host-record><span class="ui-badge">Unknown</span></section>',
+  }));
   await page.goto(new URL('/stacks/observability', baseURL).href);
-  await page.evaluate(() => {
-    window.planAborted = new Promise(resolve => {
-      document.getElementById('plan-button').addEventListener('htmx:beforeRequest', event => {
-        event.detail.xhr.addEventListener('abort', resolve, { once: true });
-      }, { once: true });
-    });
-  });
-  await page.locator('#plan-button').click();
-  await planStarted;
-  await page.getByRole('button', { name: 'Deploy', exact: true }).click();
-  await page.evaluate(() => window.planAborted);
-  await expect(page.locator('#action-status')).toHaveText('unknown');
-  release();
-  await expect(page.locator('#plan-result')).toBeEmpty();
+  await page.locator('#host-plan-button').click();
+  await page.locator('[data-host-apply-button]').click();
+  await expect(page.locator('[data-host-log]')).toContainText('The request is not sent again');
+  await expect(page.locator('[data-host-final] [data-host-record]')).toHaveText('Unknown');
+  await expect(page.locator('[data-host-apply]')).toBeHidden();
+  expect(applies).toBe(1);
 });

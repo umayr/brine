@@ -4,7 +4,6 @@ import (
 	"context"
 	"database/sql"
 	"errors"
-	"os"
 	"path/filepath"
 	"testing"
 
@@ -31,10 +30,11 @@ func TestDispatcherNeverAdmitsUsingAnEmptyLockIdentity(t *testing.T) {
 	s.store = wrapped
 	d := s.webhookDispatcher.(*webhookDispatcher)
 	result := d.Execute(context.Background(), webhooks.Trigger{StackID: webhookStackID(stack), TargetID: d.localTargetID(), Action: "restart"}, webhooks.IncomingRequest{ID: "req_initial_lookup_failure"})
-	if result.Status != "rejected" || wrapped.calls != 1 {
+	// The run looks the stack up again only to name it in the journal.
+	if result.Status != "rejected" || wrapped.calls == 0 {
 		t.Fatal("transient lookup led to unsafe admission", result, wrapped.calls)
 	}
-	if _, e := os.Stat(logPath); !os.IsNotExist(e) {
+	if logPath.sent() != 0 {
 		t.Fatal("lookup failure executed child")
 	}
 }
@@ -56,7 +56,7 @@ func TestOperationJournalCapacityRejectsBeforeExecution(t *testing.T) {
 	if result.Status != "rejected" || result.Reason != "operation_journal_capacity" {
 		t.Fatal("capacity falsely marked uncertain execution", result)
 	}
-	if _, e := os.Stat(logPath); !os.IsNotExist(e) {
+	if logPath.sent() != 0 {
 		t.Fatal("capacity denial executed child")
 	}
 }

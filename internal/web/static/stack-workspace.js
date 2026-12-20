@@ -4,11 +4,8 @@
     if (!list) return;
     const tabs = [...list.querySelectorAll('[role="tab"][data-stack-tab]')];
     const tab = name => tabs.find(item => item.dataset.stackTab === name);
-    const planTab = tab('Plan');
-    const button = document.getElementById('plan-button');
-    const result = document.getElementById('plan-result');
     const legacy = { '#history': 'history', '#variables': 'variables' };
-    let active, pending;
+    let active;
 
     function select(next, focus = false) {
       if (!next || next.hidden) next = tab('Compose');
@@ -66,96 +63,6 @@
     });
     window.addEventListener('hashchange', fromURL);
     window.addEventListener('popstate', fromURL);
-
-    if (button && result && planTab) {
-      const deploy = document.getElementById('deploy-button');
-      const policyDisabled = deploy.disabled;
-      deploy.dataset.policyDisabled = String(policyDisabled);
-      // A disabled Deploy always says why: the server-rendered policy reason, or a stale plan.
-      const policyTitle = deploy.title, policyDescribedBy = deploy.getAttribute('aria-describedby');
-      function explainDeploy(stalePlan) {
-        if (stalePlan) {
-          deploy.title = 'Inputs changed. Run Plan again before deploying.';
-          deploy.setAttribute('aria-describedby', 'plan-stale');
-        } else {
-          deploy.title = policyTitle;
-          if (policyDescribedBy === null) deploy.removeAttribute('aria-describedby'); else deploy.setAttribute('aria-describedby', policyDescribedBy);
-        }
-      }
-      const stale = document.getElementById('plan-stale');
-      const tools = document.getElementById('plan-tools');
-      const empty = () => !result.childElementCount && !result.textContent.trim();
-      function dismiss() {
-        const xhr = pending;
-        pending = null;
-        xhr?.abort();
-        result.replaceChildren();
-        planTab.hidden = true;
-        if (active === planTab) select(tab('Compose'), true);
-      }
-      function markStale(force) {
-        if (planTab.hidden && !force && !deploy.dataset.planInputs) return;
-        const xhr = pending;
-        pending = null;
-        xhr?.abort();
-        if (empty() || result.querySelector('.stack-loading')) result.textContent = 'No current plan was returned.';
-        planTab.hidden = false;
-        stale.hidden = false;
-        deploy.dataset.needsPlan = 'true';
-        deploy.disabled = true;
-        explainDeploy(true);
-      }
-      document.addEventListener('brine:stale-plan', () => { markStale(true); select(planTab, true); });
-      document.getElementById('dismiss-plan').addEventListener('click', dismiss);
-      // Returning to a cached document cannot attest that its inputs survived.
-      window.addEventListener('pageshow', e => { if (e.persisted) markStale(false); });
-      document.addEventListener('htmx:beforeRequest', event => {
-        const { elt, xhr, requestConfig } = event.detail;
-        if (elt !== button) {
-          if (requestConfig?.verb !== 'get' && elt?.closest('#git-source-panel, #git-source-actions')) markStale(false);
-          return;
-        }
-        if (button.disabled) { event.preventDefault(); return; }
-        pending = xhr;
-        result.setAttribute('role', 'status');
-        result.innerHTML = '<div class="stack-loading"><span class="ui-spinner" aria-hidden="true"></span><span>Generating plan…</span></div>';
-        tools.hidden = false;
-        planTab.hidden = false;
-        select(planTab, true);
-      });
-      document.addEventListener('htmx:beforeSwap', event => {
-        const { target, xhr } = event.detail;
-        if (target === result) {
-          if (xhr !== pending || xhr.status !== 200 || new URL(xhr.responseURL).pathname === '/login') event.detail.shouldSwap = false;
-        }
-      });
-      document.addEventListener('htmx:afterRequest', event => {
-        const xhr = event.detail.xhr;
-        if (!pending || xhr !== pending) return;
-        pending = null;
-        if (xhr.status === 409 && xhr.getResponseHeader('X-Brine-Plan-Stale') === 'true') {
-          markStale(true);
-          return;
-        }
-        if (result.querySelector('.stack-loading') || empty()) {
-          result.textContent = 'Plan unavailable. No current plan was returned.';
-        } else if (!result.querySelector('.ui-notice-error,.ui-notice-warning')) {
-          const tag = xhr.getResponseHeader('X-Brine-Plan-Inputs');
-          if (tag && /^[0-9a-f]{64}$/.test(tag)) {
-            deploy.dataset.planInputs = tag;
-            delete deploy.dataset.needsPlan;
-            deploy.disabled = policyDisabled || deploy.dataset.actionBusy === 'true';
-            explainDeploy(false);
-            stale.hidden = true;
-          }
-          result.removeAttribute('role');
-        }
-        tools.hidden = !!result.querySelector('button[aria-label="Close plan"]');
-      });
-      // Lifecycle handlers cancel outstanding reads and clear the diff; they
-      // do not grant authority through re-enabling originally disabled buttons.
-      new MutationObserver(() => { if (!pending && empty() && !planTab.hidden && stale.hidden) dismiss(); }).observe(result, { childList: true });
-    }
 
     // The History read/review is replaceable. Never leave an old Confirm
     // button on-screen as though it came from a newer failed review.

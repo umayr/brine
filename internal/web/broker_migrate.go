@@ -1,7 +1,6 @@
 package web
 
 import (
-	"bytes"
 	"context"
 	"crypto/sha256"
 	"crypto/subtle"
@@ -16,8 +15,8 @@ import (
 
 	"github.com/go-chi/chi/v5"
 	"github.com/umayr/brine/internal/auth"
-	"github.com/umayr/brine/internal/dill"
 	"github.com/umayr/brine/internal/engine"
+	"github.com/umayr/brine/internal/hostdeploy"
 	"github.com/umayr/brine/internal/httpx"
 	"github.com/umayr/brine/internal/legacybroker"
 	"github.com/umayr/brine/internal/secretbroker"
@@ -62,8 +61,11 @@ type brokerMigrationReview struct {
 	Registration string
 	Secrets      []brokerMigrationSecret
 	Removal      string
-	Digest       string
-	Blocked      []string
+	// ByLabels says why the down runs by the stack's labels, without the
+	// project, as brokerDown sends it then; empty when it uses the project.
+	ByLabels string
+	Digest   string
+	Blocked  []string
 	// Remove* are the review of removing the stack instead: every registration
 	// the broker holds for it, and what refuses a removal.
 	Registrations []string
@@ -83,7 +85,7 @@ func (h *Handler) brokerMigrationReviewFor(ctx context.Context, name string) (*b
 	d := &brokerMigrationReview{Name: name}
 	block := func(format string, a ...any) { d.Blocked = append(d.Blocked, fmt.Sprintf(format, a...)) }
 	stack, err := h.store.Get(name)
-	if err != nil || !h.brokerMigratable(name) || h.secrets == nil || h.agent == nil || h.agent.Dill() == nil {
+	if err != nil || !h.brokerMigratable(name) || h.secrets == nil || h.agent == nil {
 		return nil, secretbroker.Scope{}, false
 	}
 	var scope secretbroker.Scope
@@ -150,12 +152,18 @@ func (h *Handler) brokerMigrationReviewFor(ctx context.Context, name string) (*b
 	} else if supported, err := engine.SecretFilesSupported(ctx); err != nil || !supported {
 		block("Secret files need a rootful engine that does not remap user namespaces. This engine is not, or did not say, so the stack stays on the broker and nothing is removed.")
 	}
-	var out bytes.Buffer
-	if err := h.agent.Dill().DownPreview(ctx, stack.PklPath, &out); err != nil {
+	switch removal, byLabels, err := h.brokerRemovalPlan(ctx, stack.Name); {
+	case errors.Is(err, hostdeploy.ErrNotDeployedByBrine):
+		const why = "Brine did not deploy this stack's containers, so it does not remove them here."
+		block(why)
+		d.RemoveBlocked = append(d.RemoveBlocked, why)
+	case err != nil:
 		block("Dill could not list what a removal would do.")
 		d.RemoveBlocked = append(d.RemoveBlocked, "Dill could not list what a removal would do.")
-	} else if d.Removal = strings.TrimSpace(out.String()); len(d.Removal) > 4096 {
-		d.Removal = d.Removal[:4096] + "…"
+	default:
+		if d.Removal, d.ByLabels = removal, byLabels; len(d.Removal) > 4096 {
+			d.Removal = d.Removal[:4096] + "…"
+		}
 	}
 	d.Digest = d.digest()
 	d.RemoveDigest = d.removeDigest()
@@ -166,7 +174,7 @@ func (h *Handler) brokerMigrationReviewFor(ctx context.Context, name string) (*b
 // reference and Dill's removal list. Its prefix keeps it apart from removeDigest.
 func (d *brokerMigrationReview) digest() string {
 	h := sha256.New()
-	fmt.Fprintf(h, "migrate\x00%s\x00%s\x00%s\x00", d.Name, d.Registration, d.Removal)
+	fmt.Fprintf(h, "migrate\x00%s\x00%s\x00%s\x00%s\x00", d.Name, d.Registration, d.Removal, d.ByLabels)
 	for _, row := range d.Secrets {
 		fmt.Fprintf(h, "%s\x00%s\x00%s\x00%s\x00", row.Name, row.Connection, row.Reference, row.Problem)
 	}
@@ -178,7 +186,7 @@ func (d *brokerMigrationReview) digest() string {
 // confirm the other.
 func (d *brokerMigrationReview) removeDigest() string {
 	h := sha256.New()
-	fmt.Fprintf(h, "remove\x00%s\x00%s\x00", d.Name, d.Removal)
+	fmt.Fprintf(h, "remove\x00%s\x00%s\x00%s\x00", d.Name, d.Removal, d.ByLabels)
 	for _, id := range d.Registrations {
 		fmt.Fprintf(h, "%s\x00", id)
 	}
@@ -190,8 +198,53 @@ func (d *brokerMigrationReview) removeDigest() string {
 // exits with an error when it keeps the stack network, so its exit status and
 // text say nothing either way. A read that fails, or an unknown process outcome,
 // is not removed.
-func (h *Handler) removalFinished(ctx context.Context, name string, downErr error) bool {
-	if errors.Is(downErr, dill.ErrProcessUnknown) {
+// brokerRemovalPlan is what Brine's own agent says the down that migrating or
+// removing the stack sends would remove, a line a change: with the broker's
+// labels acknowledged, as brokerDown sends it, and why it runs by labels when
+// it does. Nothing is saved or sent.
+func (h *Handler) brokerRemovalPlan(ctx context.Context, name string) (removal, byLabels string, err error) {
+	in, err := h.automateInput(ctx, name, "broker review", hostdeploy.ActionDown, "", nil)
+	if err != nil {
+		return "", "", err
+	}
+	rec, err := h.hostDeploy.PreviewBrokerRemoval(ctx, in)
+	if err != nil {
+		return "", "", err
+	}
+	plan, err := hostdeploy.PlanOf(rec)
+	if err != nil {
+		return "", "", err
+	}
+	var lines []string
+	for _, ch := range plan.GetChanges() {
+		res := ch.GetResource()
+		lines = append(lines, strings.TrimSpace(ch.GetVerb()+" "+res.GetKind()+" "+res.GetName()))
+	}
+	return strings.Join(lines, "\n"), fallbackText(rec.Fallback), nil
+}
+
+// brokerDown takes the stack down through Brine's own agent for the broker's
+// migration or removal: planned and applied once, recorded in its History,
+// with the broker's labels acknowledged, and by its labels when its project
+// cannot be used, since the person typed the stack's name in the broker's
+// review. It reports whether the down succeeded.
+func (h *Handler) brokerDown(ctx context.Context, name, actor string) bool {
+	in, err := h.automateInput(ctx, name, "broker: "+actor, hostdeploy.ActionDown, name, nil)
+	var out hostdeploy.AutomateResult
+	if err == nil {
+		out, err = h.hostDeploy.RemoveForBroker(ctx, in)
+	}
+	rec := out.Record
+	ok := err == nil && out.Sent && rec != nil && rec.Final() && rec.Outcome == hostdeploy.OutcomeSucceeded
+	if !ok {
+		log.Printf("broker: the down of %q was refused, failed or is unknown; its History says which", name)
+	}
+	return ok
+}
+
+// removalFinished checks that the down left no container of the stack.
+func (h *Handler) removalFinished(ctx context.Context, name string, downOK bool) bool {
+	if !downOK {
 		return false
 	}
 	list, err := h.agent.Engine().ListContainers(ctx)
@@ -289,12 +342,7 @@ func (h *Handler) brokerMigrate(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "Stack unavailable", http.StatusNotFound)
 		return
 	}
-	var out bytes.Buffer
-	downErr := h.agent.Dill().Down(ctx, stack.PklPath, &out)
-	if downErr != nil {
-		log.Printf("broker migration: down of %q reported: %v", name, downErr)
-	}
-	if !h.removalFinished(ctx, name, downErr) {
+	if !h.removalFinished(ctx, name, h.brokerDown(ctx, stack.Name, h.auth.User(r))) {
 		h.renderAlert(w, "error", "Removing the containers failed or could not be confirmed, so the stack stays on the broker. Nothing was migrated.")
 		return
 	}

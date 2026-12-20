@@ -29,7 +29,7 @@ func TestVariablesRoutes(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	runner := dill.New("dill")
+	runner := dill.New()
 	runner.Variables = v
 	ag := agent.NewLocalAgent(nil, runner)
 	h := New(ag, st, nil, nil, "docker", false, nil, 0)

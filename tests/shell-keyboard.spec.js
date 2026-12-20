@@ -81,12 +81,12 @@ test('page actions come from the DOM: only enabled data-palette-action elements'
   await landed(page, '/stacks/new');
 
   await open(page, '/stacks/homepage');
-  await page.evaluate(() => { document.getElementById('plan-button').disabled = true; });
+  await page.evaluate(() => { document.getElementById('host-plan-button').disabled = true; });
   await openPalette(page);
   await paletteInput(page).fill('plan');
   await expect(palette(page).getByRole('option', { name: /Plan/ })).toHaveCount(0);
   await page.keyboard.press('Escape');
-  await page.evaluate(() => { document.getElementById('plan-button').disabled = false; });
+  await page.evaluate(() => { document.getElementById('host-plan-button').disabled = false; });
   await openPalette(page);
   await paletteInput(page).fill('plan');
   await expect(palette(page).getByRole('option', { name: /Plan/ })).toHaveCount(1);

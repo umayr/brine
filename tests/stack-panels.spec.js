@@ -13,7 +13,7 @@ test('stack workspace separates source, runtime and variables without hiding act
  await tab('Compose').focus(); await page.keyboard.press('ArrowRight'); await expect(tab('Containers')).toBeFocused();
  await expect(page.locator('#stack-containers')).toBeVisible(); await expect(page.locator('.pk-panel:visible')).toHaveCount(0);
  await tab('Variables').click(); await expect(page.locator('#stack-variables-content')).toBeVisible();
- await expect(page.getByRole('button',{name:'Deploy',exact:true})).toBeVisible();
+ await expect(page.locator('#host-plan-button')).toBeVisible();
  await page.getByRole('button',{name:'Restore',exact:true}).click();
  await expect(tab('History')).toBeFocused(); await expect(page.getByText(/Source history and restore require an authenticated/)).toBeVisible();
  await page.keyboard.press('Home'); await expect(tab('Compose')).toBeFocused();
@@ -28,8 +28,8 @@ test('a History deep link loads its evidence after navigation or reload',async({
  await page.reload();await expect(page.locator('#stack-history-content')).toHaveText('History read 2');
 });
 test('Plan preserves the response while browsing and closing returns to Compose',async({page})=>{
- await page.route('**/web/stacks/media/plan',route=>route.fulfill({contentType:'text/html',body:'<p>Synthetic result</p>'}));
- await page.goto(base+'/stacks/media');await page.locator('#plan-button').click();
+ await page.route('**/web/stacks/media/host/plan',route=>route.fulfill({contentType:'text/html',body:'<p>Synthetic result</p>'}));
+ await page.goto(base+'/stacks/media');await page.locator('#host-plan-button').click();
  const tab=page.getByRole('tab',{name:'Plan',exact:true});
  await expect(tab).toBeFocused();await expect(page.locator('#plan-result')).toHaveText('Synthetic result');
  await page.getByRole('tab',{name:'Compose'}).click();await tab.click();

@@ -57,7 +57,7 @@ func TestSecretBindingAPIDisabledPreservesAuthenticationAndState(t *testing.T) {
 	if err = os.WriteFile(bin, []byte("#!/bin/sh\ntouch '"+marker+"'\n"), 0700); err != nil {
 		t.Fatal(err)
 	}
-	runner := dill.New(bin)
+	runner := dill.New()
 	ag := agent.NewLocalAgent(nil, runner)
 	a, err := auth.New(auth.Config{User: "admin", Password: "password", APIToken: "synthetic-token"})
 	if err != nil {
@@ -66,7 +66,7 @@ func TestSecretBindingAPIDisabledPreservesAuthenticationAndState(t *testing.T) {
 	r := chi.NewRouter()
 	r.Use(a.Middleware)
 	r.Post("/login", a.HandleLogin)
-	Mount(r, ag, st, nil, nil, "docker", httpx.Timeouts{}, time.Second)
+	Mount(r, ag, st, nil, nil, httpx.Timeouts{}, time.Second)
 	base := "/api/stacks/demo/secret-bindings"
 	req := httptest.NewRequest("GET", base, nil)
 	w := httptest.NewRecorder()

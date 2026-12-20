@@ -30,6 +30,7 @@ import (
 	"github.com/umayr/brine/internal/dill"
 	"github.com/umayr/brine/internal/engine"
 	"github.com/umayr/brine/internal/git"
+	"github.com/umayr/brine/internal/hostdeploy"
 	"github.com/umayr/brine/internal/httpx"
 	"github.com/umayr/brine/internal/secretfiles"
 	"github.com/umayr/brine/internal/secrets"
@@ -51,12 +52,12 @@ func main() {
 	syntheticDeployed := flag.Bool("synthetic-deployed", false, "serve synthetic deployed-revision markers and container restart counts; requires --auth; never deploys")
 	syntheticActivity := flag.Bool("synthetic-activity", false, "serve synthetic Activity records for every source; requires --auth; never contacts anything")
 	localDeploys := flag.Bool("synthetic-local-deploys", false, "this machine's stacks deploy through a synthetic in-process agent, as with Brine's own agent, and a Git stack \"repo\" is added; nothing is planned or run")
-	activityMode := flag.String("activity-mode", "full", "with --synthetic-activity: full, history-off (local attempt history off) or unreadable (ledger and request ledger unreadable)")
+	activityMode := flag.String("activity-mode", "full", "with --synthetic-activity: full, deploys-off (Brine's own agent is off, so host deploys are off) or unreadable (request ledger and deploy records unreadable)")
 	flag.Parse()
 	if *syntheticActivity {
 		*withAuth = true
 		*syntheticRemote = true
-		if *activityMode != "full" && *activityMode != "history-off" && *activityMode != "unreadable" {
+		if *activityMode != "full" && *activityMode != "deploys-off" && *activityMode != "unreadable" {
 			log.Fatal("unknown --activity-mode")
 		}
 	}
@@ -135,65 +136,12 @@ func main() {
 		fixtureStacks.activity = newActivityFixture(*activityMode)
 	}
 	eng := &fixtureEngine{scenario: *scenario, extra: bigContainers, restarts: *syntheticDeployed}
-	// Serve one populated stack inventory through the real read-only handler.
-	// The stub cannot invoke Dill or contact an engine; all other invocations fail.
-	homepage, err := st.Get("homepage")
-	if err != nil {
-		log.Fatal(err)
-	}
-	stub := filepath.Join(dir, "fixture-dill")
-	ingestJSON := filepath.Join(dir, "ingest-ps.json")
-	if *bigStack {
-		var ps []map[string]any
-		for _, c := range bigContainers {
-			if c.Stack == "ingest" {
-				ps = append(ps, map[string]any{"id": c.ID, "name": c.Name, "state": c.State, "status": c.Status, "image": c.Image, "ports": c.Ports})
-			}
-		}
-		raw, err := json.Marshal(ps)
-		if err != nil {
-			log.Fatal(err)
-		}
-		if err := os.WriteFile(ingestJSON, raw, 0600); err != nil {
-			log.Fatal(err)
-		}
-	}
-	if err := os.WriteFile(stub, []byte(`#!/bin/sh
-if [ "$1" = secrets ]; then
-printf '%s\n' '{"contract":"dill.secrets/1","secrets":[{"name":"api-token","uid":0,"gid":0,"mode":"0400","status":"missing","managed":false},{"name":"db-password","uid":0,"gid":0,"mode":"0400","status":"present","managed":true}]}'
-exit 0
-fi
-if [ "${9}" = plan ] && [ "$4" = homepage ]; then
-printf '%s\n' '{"hooks":[{"phase":"beforeUp","job":"migrate","services":["fixture-web"]},{"phase":"beforeUp","job":"seed","services":["fixture-web"],"manual":true}],"changes":[{"service":"fixture-web","kind":"recreate","diffs":[{"field":"image","before":"example/web:1","after":"example/web:2"}]}]}'
-exit 0
-fi
-if [ "${9}" = validate ] && [ "$4" = homepage ]; then
-# Synthetic evaluator failure with the optional per-line diagnostics (Dill after umayr/dill#250).
-printf '%s\n' '{"valid":false,"kind":"evaluator_failure","error":"Type mismatch: expected String, got Int <b>not markup</b>","diagnostics":[{"file":"compose.pkl","line":5,"message":"Type mismatch on `+"`engine`"+`"},{"file":"compose.pkl","line":3,"message":"referenced from here: config"},{"file":"modules/shared.pkl","line":2,"message":"referenced from here: <img src=x onerror=window.injected=true>"}]}'
-exit 0
-fi
-[ "${9}" = ps ] || exit 1
-case "$4" in
-homepage) printf '%s\n' '[{"id":"fixture-web","name":"fixture-web","state":"running"},{"id":"fixture-worker","name":"fixture-worker","state":"exited"}]';;
-ingest) [ -f '`+ingestJSON+`' ] && cat '`+ingestJSON+`' || exit 1;;
-*) exit 1;;
-esac
-`), 0700); err != nil {
-		log.Fatal(err)
-	}
-	runner := dill.New(stub)
+	runner := dill.New()
 	runner.Engine = "docker"
 	runner.Socket = filepath.Join(dir, "unused.sock")
-	runner.ResolveStack = func(path string) (string, error) {
-		if path == homepage.PklPath {
-			return "homepage", nil
-		}
-		if *bigStack {
-			if ingest, err := st.Get("ingest"); err == nil && path == ingest.PklPath {
-				return "ingest", nil
-			}
-		}
-		return "", fmt.Errorf("no synthetic inventory for this stack")
+	runner.ResolveStack = func(path string) (string, error) { return filepath.Base(filepath.Dir(path)), nil }
+	if runner.InProcess, err = fixtureValidateOptions(dir); err != nil {
+		log.Fatal(err)
 	}
 	variables, err := configvars.New(dir, fixtureStacks)
 	if err != nil {
@@ -263,7 +211,9 @@ esac
 			bindingsOnly := *syntheticManaged && r.Method == http.MethodPost && r.URL.Path == "/stacks/homepage/managed-secrets"
 			// Validation changes nothing; the synthetic Dill stub reports diagnostics for homepage.
 			validateOnly := r.Method == http.MethodPost && r.URL.Path == "/web/stacks/homepage/validate"
-			if r.Method != http.MethodGet && r.Method != http.MethodHead && !validateOnly && !loginOnly && !stagingOnly && !bindingsOnly && !hooksOnly && !backupOnly {
+			// Planning sends nothing: it only saves a review no one applies.
+			planOnly := r.Method == http.MethodPost && strings.HasPrefix(r.URL.Path, "/web/stacks/") && strings.HasSuffix(r.URL.Path, "/host/plan")
+			if r.Method != http.MethodGet && r.Method != http.MethodHead && !validateOnly && !planOnly && !loginOnly && !stagingOnly && !bindingsOnly && !hooksOnly && !backupOnly {
 				http.Error(w, "fixture is read-only", http.StatusMethodNotAllowed)
 				return
 			}
@@ -290,14 +240,18 @@ esac
 		if err := manager.Store.Set("homepage", "db-password", 0, "admin", &secretfiles.Binding{Connection: "vault", Kind: secrets.KindVault, Path: "apps/homepage", Key: "password"}); err != nil {
 			log.Fatal(err)
 		}
-		webHandler.EnableSecrets(manager, secretfiles.Local{Runner: runner, Dir: secretfiles.DefaultDir})
+		webHandler.EnableSecrets(manager)
 	}
-	if *localDeploys {
-		closeLocal, err := enableFixtureLocalDeploys(webHandler, st, dir)
+	// Every stack on this machine deploys through the synthetic agent, as it does
+	// through Brine's own. Activity's "deploys-off" mode leaves it out.
+	var deploys *hostdeploy.Store
+	if *activityMode != "deploys-off" {
+		closeLocal, records, err := enableFixtureLocalDeploys(webHandler, st, dir, *localDeploys, eng)
 		if err != nil {
 			log.Fatal(err)
 		}
 		defer closeLocal()
+		deploys = records
 	}
 	if *syntheticStaging {
 		cfg := config.Default()
@@ -329,23 +283,22 @@ esac
 	}
 	if *syntheticDeployed {
 		stacks := newFixtureDeployed()
-		webHandler.EnableLocalAttemptHistory(fixtureLedger{stacks: stacks, now: time.Now().UTC()})
 		webHandler.EnableSyntheticSourceHistory(fixtureSource{stacks: stacks}, fixtureSource{stacks: stacks})
+		if err := seedDeployed(deploys, dir); err != nil {
+			log.Fatal(err)
+		}
 	}
 	if *syntheticActivity {
-		if *activityMode != "history-off" {
-			webHandler.EnableLocalAttemptHistory(fixtureStacks.activity.ledger(time.Now().UTC()))
-		}
 		stop, err := fixtureStacks.activity.enableWebhooks(webHandler, dir)
 		if err != nil {
 			log.Fatal(err)
 		}
 		defer stop()
-		if err := fixtureStacks.activity.enableDeploys(webHandler, dir); err != nil {
+		if err := fixtureStacks.activity.seedDeploys(deploys, dir); err != nil {
 			log.Fatal(err)
 		}
 	}
-	api.Mount(r, ag, fixtureStacks, rs, gr, "docker", timeouts, 30*time.Second)
+	api.Mount(r, ag, fixtureStacks, rs, gr, timeouts, 30*time.Second)
 	web.Mount(r, webHandler, timeouts)
 	listener, err := net.Listen("tcp", net.JoinHostPort("127.0.0.1", *port))
 	if err != nil {

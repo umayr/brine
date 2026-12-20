@@ -3,10 +3,10 @@ package dill
 import (
 	"context"
 	"errors"
+	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
-	"reflect"
 	"slices"
 	"strings"
 	"testing"
@@ -120,7 +120,7 @@ func inProcessProject(t *testing.T, schema, text string) string {
 
 func inProcessRunner(t *testing.T, pkl string) *Runner {
 	t.Helper()
-	r := New("dill-is-not-run")
+	r := New()
 	r.ResolveStack = func(string) (string, error) { return inProcessStack, nil }
 	r.InProcess = &host.ValidateOptions{PklPath: pkl, PklCacheDir: t.TempDir()}
 	return r
@@ -378,67 +378,25 @@ func TestInProcessErrorWording(t *testing.T) {
 	}
 }
 
-// Dill's host package answers as the released dill program does for the same
-// files, so moving the editor to it changes nothing Dill reports.
-func TestInProcessMatchesReleasedDill(t *testing.T) {
-	binary, schema := os.Getenv("BRINE_TEST_DILL"), os.Getenv("BRINE_TEST_DILL_SCHEMA")
-	if binary == "" || schema == "" {
-		t.Skip("set BRINE_TEST_DILL and BRINE_TEST_DILL_SCHEMA to opt in")
+// resolveIntegrationPkl finds the Pkl the tests evaluate with: DILL_PKL_PATH, or
+// pkl on PATH.
+func resolveIntegrationPkl() (string, error) {
+	name := os.Getenv("DILL_PKL_PATH")
+	if name == "" {
+		name = "pkl"
 	}
-	pkl := inProcessPkl(t)
-	t.Setenv("DILL_PKL_PATH", pkl)
-	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
+	path, err := exec.LookPath(name)
+	if err != nil {
+		return "", fmt.Errorf("Pkl prerequisite %q: %w", name, err)
+	}
+	path, err = filepath.Abs(path)
+	if err != nil {
+		return "", fmt.Errorf("Pkl prerequisite %q: %w", name, err)
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
-	program := func(t *testing.T) *Runner {
-		r := New(binary)
-		r.PklBinary = pkl
-		r.Engine = "docker"
-		r.Socket = filepath.Join(t.TempDir(), "nonexistent-disposable.sock")
-		r.SecretsDir = t.TempDir()
-		r.ResolveStack = func(string) (string, error) { return inProcessStack, nil }
-		return r
+	if out, err := exec.CommandContext(ctx, path, "--version").CombinedOutput(); err != nil || !strings.Contains(string(out), "Pkl ") {
+		return "", fmt.Errorf("Pkl prerequisite %q failed --version: %q, %v", path, out, err)
 	}
-	same := func(t *testing.T, call string, released, inProcess error) {
-		t.Helper()
-		t.Logf("%s:\n  dill program: %v\n  in process:   %v", call, released, inProcess)
-		if (released == nil) != (inProcess == nil) {
-			t.Fatalf("%s: dill program %v, in process %v", call, released, inProcess)
-		}
-		if released == nil {
-			return
-		}
-		var a, b *EvaluatorError
-		errors.As(released, &a)
-		errors.As(inProcess, &b)
-		if (a == nil) != (b == nil) {
-			t.Fatalf("%s: located differently: dill program %#v, in process %#v", call, released, inProcess)
-		}
-		if a == nil {
-			if released.Error() != inProcess.Error() {
-				t.Fatalf("%s: messages differ", call)
-			}
-			return
-		}
-		if !reflect.DeepEqual(a.Diagnostics, b.Diagnostics) {
-			t.Fatalf("%s: locations differ: dill program %+v, in process %+v", call, a.Diagnostics, b.Diagnostics)
-		}
-	}
-	for name, text := range inProcessCases {
-		t.Run(name, func(t *testing.T) {
-			path := inProcessProject(t, schema, text)
-			same(t, "file", program(t).Validate(ctx, path), inProcessRunner(t, pkl).Validate(ctx, path))
-			draftPath := inProcessProject(t, schema, inProcessCases["valid"])
-			same(t, "draft", program(t).ValidateContent(ctx, draftPath, text), inProcessRunner(t, pkl).ValidateContent(ctx, draftPath, text))
-		})
-	}
-	t.Run("format", func(t *testing.T) {
-		path := inProcessProject(t, schema, inProcessCases["valid"])
-		for _, text := range []string{"config {\n      name = \"x\"\n}\n", inProcessCases["names"], "config {\n"} {
-			released, releasedErr := program(t).Fmt(ctx, path, text)
-			inProcess, inProcessErr := inProcessRunner(t, pkl).Fmt(ctx, path, text)
-			if released != inProcess || (releasedErr == nil) != (inProcessErr == nil) {
-				t.Fatalf("format %q: dill program %q, %v; in process %q, %v", text, released, releasedErr, inProcess, inProcessErr)
-			}
-		}
-	})
+	return path, nil
 }
