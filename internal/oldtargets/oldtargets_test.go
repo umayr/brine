@@ -7,7 +7,9 @@ import (
 	"reflect"
 	"slices"
 	"strings"
+	"syscall"
 	"testing"
+	"time"
 )
 
 // The fixture is a registry an earlier release wrote: two HTTPS targets and an
@@ -75,5 +77,25 @@ func TestListThatCannotBeReadSaysSo(t *testing.T) {
 	}
 	if _, err := List(dir); err != ErrUnreadable {
 		t.Fatalf("a link: %v", err)
+	}
+	// A FIFO would block a plain open until a writer came: startup must not hang.
+	for name, create := range map[string]func(string) error{
+		"a FIFO":      func(p string) error { return syscall.Mkfifo(p, 0o600) },
+		"a directory": func(p string) error { return os.Mkdir(p, 0o700) },
+	} {
+		dir := t.TempDir()
+		if err := create(filepath.Join(dir, "targets.json")); err != nil {
+			t.Fatal(err)
+		}
+		done := make(chan error, 1)
+		go func() { _, err := List(dir); done <- err }()
+		select {
+		case err := <-done:
+			if err != ErrUnreadable {
+				t.Fatalf("%s: %v", name, err)
+			}
+		case <-time.After(5 * time.Second):
+			t.Fatalf("%s: List blocked", name)
+		}
 	}
 }

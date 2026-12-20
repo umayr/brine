@@ -110,7 +110,7 @@ func (s *FSStore) readMeta(name string) (*Stack, error) {
 	if !stack.SourceHistory.valid() {
 		return nil, ErrSourceUnavailable
 	}
-	if !stack.RemoteGit.valid() {
+	if !stack.RemoteGit.valid() || !stack.RetiredRemoteGit.valid() {
 		return nil, ErrRemoteGit
 	}
 	// Recompute the entrypoint path from the current data directory so that a

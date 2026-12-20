@@ -131,3 +131,25 @@ func (s *FSStore) SwapRemoteGit(name, source string, expected, replacement *Remo
 	stack.RemoteGit = replacement
 	return s.writeMeta(stack)
 }
+
+// RemoteGitReleaser ends a stack's binding to an old HTTPS target.
+type RemoteGitReleaser interface {
+	ReleaseRemoteGit(name string, expected RemoteGitPolicy) error
+}
+
+// ReleaseRemoteGit ends the stack's binding to an old HTTPS target, which a
+// person reviewed as expected, so the stack is an ordinary stack on this
+// machine again. The binding is kept as RetiredRemoteGit. It refuses a binding
+// that changed since the review, one with a request or source sync whose
+// outcome is not verified, and a stack that already released one. Nothing is
+// deployed or sent.
+func (s *FSStore) ReleaseRemoteGit(name string, expected RemoteGitPolicy) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	stack, err := s.readMeta(name)
+	if err != nil || stack.RemoteGit == nil || *stack.RemoteGit != expected || expected.Request != "" || expected.SourceSync != "" || stack.RetiredRemoteGit != nil {
+		return ErrRemoteGit
+	}
+	stack.RetiredRemoteGit, stack.RemoteGit = stack.RemoteGit, nil
+	return s.writeMeta(stack)
+}

@@ -91,6 +91,11 @@ func (h *Handler) retiredViews(ctx context.Context) []retiredTargetView {
 						digests[p.Target] = p.Host
 					}
 				}
+				// A released binding no longer binds the stack, but still names
+				// its target for the triggers that refer to it.
+				if p := st.RetiredRemoteGit; p != nil && p.Host != "" && p.Target != "" {
+					digests[p.Target] = cmp.Or(digests[p.Target], p.Host)
+				}
 			}
 		}
 	}

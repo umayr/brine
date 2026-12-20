@@ -179,8 +179,15 @@ agent instead.
 - If the list cannot be read, Hosts and the log say "Brine could not read the old
   HTTPS targets list" and Brine starts anyway.
 - A trigger bound to an old target is shown disabled with that reason, and
-  refused (`target_retired`) if it is called. Only deleting it is offered. A
-  stack bound to one says so on its page and keeps its target.
+  refused (`target_retired`) if it is called. Only deleting it is offered.
+- A stack bound to one says "Bound to an old HTTPS target that Brine no longer
+  uses" on its page. The owner can release the binding there, after typing the
+  stack's name: the stack becomes an ordinary stack on this machine, and can then
+  be given a paired host from its **Target** the usual way. Releasing deploys
+  nothing and sends nothing. The binding is kept with the stack as it was, and
+  Activity still lists its last Git auto-deploy attempt, marked released. A
+  binding whose Git deploy or source sync request has no verified outcome is not
+  released (Brine does not start with one).
 - Their files stay on disk as they were, and backups still include the
   registry directory. Brine never changes or removes them.
 - `--remote-enabled`, `--remote-deploy-credentials`, `--remote-timeout` and the

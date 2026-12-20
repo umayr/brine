@@ -99,4 +99,28 @@ test.describe('old HTTPS targets', () => {
       });
     }
   }
+
+  // Changes the fixture: edge-app is no longer bound afterwards.
+  test('a stack bound to an old target is released with its typed name, deploying nothing', async ({ browser }) => {
+    const context = await browser.newContext({ viewport: { width: 390, height: 900 } });
+    const page = await context.newPage();
+    await signIn(page, retired);
+    const applies = [];
+    page.on('request', r => { if (r.method() === 'POST' && /\/host\/(plan|apply)|\/deploy/.test(r.url())) applies.push(r.url()); });
+    await page.goto(retired + '/stacks/edge-app');
+    const box = page.locator('#stack-retired-target');
+    await expect(box).toContainText('Bound to an old HTTPS target that Brine no longer uses');
+    await expect(box).toContainText('edge-https');
+    await noHorizontalOverflow(page);
+    const confirm = box.getByLabel(/Type edge-app to release the binding/);
+    await confirm.fill('edge');
+    await box.getByRole('button', { name: 'Release the binding' }).click();
+    await expect(box.locator('#stack-retired-target-result')).toContainText('Type the stack name exactly');
+    await confirm.fill('edge-app');
+    await box.getByRole('button', { name: 'Release the binding' }).click();
+    await expect(page.locator('#stack-released-target')).toContainText('Released from the old HTTPS target edge-https');
+    await expect(page.locator('#stack-retired-target')).toHaveCount(0);
+    expect(applies).toEqual([]);
+    await context.close();
+  });
 });

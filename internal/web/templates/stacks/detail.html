@@ -258,7 +258,21 @@
       </div>
     </div>
     {{end}}
-    {{if .Stack.RemoteGit}}<p class="stack-help" id="stack-retired-target">Bound to the old HTTPS target {{.Stack.RemoteGit.Host}}, which Brine no longer runs. HTTPS targets were removed: re-pair the host with the new agent from <a href="/hosts">Hosts</a>.</p>{{end}}
+    {{with .RetiredBinding}}
+    <div class="variables-empty" id="stack-retired-target" role="note">
+      <p class="stack-strong">Bound to an old HTTPS target that Brine no longer uses</p>
+      <p class="stack-help">This stack is bound to <bdi class="ui-mono">{{.Target}}</bdi>{{if .Phase}} (last state: {{.Phase}}{{if .Commit}}, commit <bdi class="ui-mono">{{.Commit}}</bdi>{{end}}){{end}}. Nothing runs it there. Release the binding to make it an ordinary stack on this machine; then give it a paired host from its Target to move it. Releasing deploys nothing, and the binding's history stays in Activity.</p>
+      {{if .Open}}<p class="stack-help" role="alert">The binding's {{.Open}} has no verified outcome, so it cannot be released. Resolve it with Brine v0.15.0.</p>
+      {{else if .Owner}}
+      <form method="post" action="/web/stacks/{{$.Stack.Name}}/retired-target/release" hx-post="/web/stacks/{{$.Stack.Name}}/retired-target/release" hx-target="#stack-retired-target-result" hx-swap="innerHTML" class="stack-flow">
+        <input type="hidden" name="_csrf" value="{{$.CSRF}}"><input type="hidden" name="review" value="{{.Digest}}">
+        <label class="ui-field"><span class="ui-label-text">Type <code>{{$.Stack.Name}}</code> to release the binding</span><input class="ui-input ui-mono" name="confirm" required autocomplete="off" spellcheck="false"></label>
+        <button class="ui-button ui-button-danger">Release the binding</button>
+      </form>
+      <div id="stack-retired-target-result" aria-live="polite"></div>
+      {{else}}<p class="stack-help">Only the owner can release it.</p>{{end}}
+    </div>
+    {{else}}{{with .Stack.RetiredRemoteGit}}<p class="stack-help" id="stack-released-target">Released from the old HTTPS target <bdi class="ui-mono">{{.Host}}</bdi>: this stack runs on this machine. Its last Git auto-deploy attempt there stays in <a href="/activity">Activity</a>.</p>{{end}}{{end}}
     {{if .StagingEnabled}}{{template "project-inspection" .}}{{end}}
   </section>
 

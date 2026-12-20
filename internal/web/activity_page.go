@@ -114,8 +114,10 @@ func (h *Handler) readActivity(ctx context.Context, now time.Time) activitySnaps
 			names.RemoteHosts[in.Target] = in.Host
 		}
 		for _, st := range stacks {
-			if p := st.RemoteGit; p != nil && p.Target != "" && p.Host != "" {
-				names.RemoteHosts[p.Target] = p.Host
+			for _, p := range []*store.RemoteGitPolicy{st.RemoteGit, st.RetiredRemoteGit} {
+				if p != nil && p.Target != "" && p.Host != "" {
+					names.RemoteHosts[p.Target] = p.Host
+				}
 			}
 		}
 		resolved := false

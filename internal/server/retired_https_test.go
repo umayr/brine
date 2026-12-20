@@ -13,6 +13,7 @@ import (
 	"github.com/umayr/brine/internal/dill"
 	"github.com/umayr/brine/internal/store"
 	"github.com/umayr/brine/internal/webhooks"
+	"golang.org/x/sys/unix"
 )
 
 func retiredServer(t *testing.T) (*Server, *store.FSStore) {
@@ -179,5 +180,33 @@ func TestRetiredTargetTriggersAreRefused(t *testing.T) {
 	}
 	if calls.sent() != 0 {
 		t.Fatal("a retired trigger reached a host")
+	}
+}
+
+// A store that cannot read the record is not taken for one with no requests.
+func TestRefusesToStartWithoutTheHTTPSRecord(t *testing.T) {
+	cfg := config.Default()
+	cfg.DataDir = t.TempDir()
+	s := New(cfg, agent.NewLocalAgent(nil, dill.New()), nil, nil, nil, nil)
+	if _, err := s.unresolvedHTTPS(); err == nil || !strings.Contains(err.Error(), "cannot read the record") {
+		t.Fatal("started without the record:", err)
+	}
+}
+
+// Another process holding the data directory, as an older Brine still running
+// does, is named as such.
+func TestRefusesToStartWhileTheDataDirectoryIsLocked(t *testing.T) {
+	s, _ := retiredServer(t)
+	dir, err := unix.Open(s.cfg.DataDir, unix.O_RDONLY|unix.O_DIRECTORY|unix.O_CLOEXEC, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer unix.Close(dir)
+	// Another open file description, as another process has.
+	if err := unix.Flock(dir, unix.LOCK_EX|unix.LOCK_NB); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.unresolvedHTTPS(); err == nil || !strings.Contains(err.Error(), "locked by another process (an older Brine still running?)") {
+		t.Fatal(err)
 	}
 }

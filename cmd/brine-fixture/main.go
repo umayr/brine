@@ -109,6 +109,11 @@ func main() {
 			}
 		}
 	}
+	if *syntheticRetired {
+		if err := seedRetiredBinding(st); err != nil {
+			log.Fatal(err)
+		}
+	}
 	var bigContainers []engine.ContainerInfo
 	if *bigStack {
 		for _, name := range []string{"ingest", "sandbox"} {
@@ -131,7 +136,7 @@ func main() {
 	if err := os.WriteFile(filepath.Join(dir, "stacks", "media", "<unsafe>.txt"), []byte("fixture"), 0600); err != nil {
 		log.Fatal(err)
 	}
-	fixtureStacks := &fixtureStore{StackStore: st, LocalEditorWorkspace: st}
+	fixtureStacks := &fixtureStore{StackStore: st, LocalEditorWorkspace: st, RemoteGitReleaser: st}
 	if *syntheticActivity {
 		fixtureStacks.activity = newActivityFixture(*activityMode)
 	}
@@ -213,7 +218,9 @@ func main() {
 			validateOnly := r.Method == http.MethodPost && r.URL.Path == "/web/stacks/homepage/validate"
 			// Planning sends nothing: it only saves a review no one applies.
 			planOnly := r.Method == http.MethodPost && strings.HasPrefix(r.URL.Path, "/web/stacks/") && strings.HasSuffix(r.URL.Path, "/host/plan")
-			if r.Method != http.MethodGet && r.Method != http.MethodHead && !validateOnly && !planOnly && !loginOnly && !stagingOnly && !bindingsOnly && !hooksOnly && !backupOnly {
+			// Releasing the synthetic binding changes only the fixture's own store.
+			releaseOnly := *syntheticRetired && r.Method == http.MethodPost && r.URL.Path == "/web/stacks/edge-app/retired-target/release"
+			if r.Method != http.MethodGet && r.Method != http.MethodHead && !validateOnly && !planOnly && !loginOnly && !stagingOnly && !bindingsOnly && !hooksOnly && !backupOnly && !releaseOnly {
 				http.Error(w, "fixture is read-only", http.StatusMethodNotAllowed)
 				return
 			}
@@ -325,7 +332,31 @@ func main() {
 type fixtureStore struct {
 	store.StackStore
 	store.LocalEditorWorkspace
+	store.RemoteGitReleaser
 	activity *activityFixture
+}
+
+// seedRetiredBinding adds "edge-app", a Git stack bound to the synthetic old
+// HTTPS target edge-https, with a succeeded attempt. Nothing is cloned or sent.
+func seedRetiredBinding(st *store.FSStore) error {
+	repo, err := st.RepoDir("edge-app")
+	if err != nil {
+		return err
+	}
+	if err := os.MkdirAll(repo, 0o700); err != nil {
+		return err
+	}
+	pkl := "amends \"package://pkg.ushd.ca/dill@0.23.0#/dill.pkl\"\n\nconfig {\n  name = \"edge-app\"\n  engine = \"docker\"\n}\n"
+	if err := os.WriteFile(filepath.Join(repo, "compose.pkl"), []byte(pkl), 0o600); err != nil {
+		return err
+	}
+	stack, err := st.CreateFromGit("edge-app", &store.GitSource{URL: "https://example.invalid/edge-app.git", Branch: "main"}, "compose.pkl")
+	if err != nil {
+		return err
+	}
+	commit := hexRun("4d", 20)
+	p := store.RemoteGitPolicy{Enabled: true, Host: "edge-https", Target: hexRun("e", 64), Source: stack.RemoteGitSource(), Phase: "succeeded", Commit: commit, Seen: commit}
+	return st.SwapRemoteGit("edge-app", p.Source, nil, &p)
 }
 
 func (*fixtureStore) timestamp(stack *store.Stack) *store.Stack {

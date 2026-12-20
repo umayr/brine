@@ -2,6 +2,7 @@ package server
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"log"
 	"strings"
@@ -25,13 +26,17 @@ type manualLedger interface {
 // cannot be read refuses too: it is never taken for none. It returns the
 // requests, all resolved, when Brine may start.
 func (s *Server) unresolvedHTTPS() ([]store.ManualDeploymentIntent, error) {
-	var requests []store.ManualDeploymentIntent
-	if ledger, ok := s.store.(manualLedger); ok {
-		rows, err := ledger.ExistingManualIntents()
-		if err != nil {
-			return nil, fmt.Errorf("Brine will not start: the record of the HTTPS requests an earlier release sent (manual-deployments.json in the data directory) cannot be read, so Brine cannot tell whether one has no outcome. Check it with Brine %s, then start this release", lastHTTPSRelease)
-		}
-		requests = rows
+	// A store that cannot say is not taken for one with none.
+	ledger, ok := s.store.(manualLedger)
+	if !ok {
+		return nil, errors.New("Brine will not start: its stack store cannot read the record of the HTTPS requests an earlier release sent, so it cannot tell whether one has no outcome")
+	}
+	requests, err := ledger.ExistingManualIntents()
+	if errors.Is(err, store.ErrManualBusy) {
+		return nil, errors.New("Brine will not start: the data directory is locked by another process (an older Brine still running?), so the record of the HTTPS requests an earlier release sent cannot be checked. Stop it, then start this release")
+	}
+	if err != nil {
+		return nil, fmt.Errorf("Brine will not start: the record of the HTTPS requests an earlier release sent (manual-deployments.json in the data directory) cannot be read, so Brine cannot tell whether one has no outcome. Check it with Brine %s, then start this release", lastHTTPSRelease)
 	}
 	var open []string
 	for _, r := range requests {
@@ -39,20 +44,18 @@ func (s *Server) unresolvedHTTPS() ([]store.ManualDeploymentIntent, error) {
 			open = append(open, fmt.Sprintf("stack %s on target %s: %s request %s has no verified outcome", r.Stack, r.Host, r.Mode, r.Request))
 		}
 	}
-	if s.store != nil {
-		stacks, err := s.store.List()
-		if err != nil {
-			return nil, fmt.Errorf("Brine will not start: its stacks cannot be read, so it cannot tell whether an HTTPS request an earlier release sent has no outcome")
-		}
-		for _, st := range stacks {
-			p := st.RemoteGit
-			switch {
-			case p == nil:
-			case p.Request != "":
-				open = append(open, fmt.Sprintf("stack %s on target %s: Git deploy request %s has no verified outcome", st.Name, p.Host, p.Request))
-			case p.SourceSync != "":
-				open = append(open, fmt.Sprintf("stack %s on target %s: source sync request %s has no verified outcome", st.Name, p.Host, p.SourceSync))
-			}
+	stacks, err := s.store.List()
+	if err != nil {
+		return nil, fmt.Errorf("Brine will not start: its stacks cannot be read, so it cannot tell whether an HTTPS request an earlier release sent has no outcome")
+	}
+	for _, st := range stacks {
+		p := st.RemoteGit
+		switch {
+		case p == nil:
+		case p.Request != "":
+			open = append(open, fmt.Sprintf("stack %s on target %s: Git deploy request %s has no verified outcome", st.Name, p.Host, p.Request))
+		case p.SourceSync != "":
+			open = append(open, fmt.Sprintf("stack %s on target %s: source sync request %s has no verified outcome", st.Name, p.Host, p.SourceSync))
 		}
 	}
 	if len(open) > 0 {

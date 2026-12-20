@@ -45,7 +45,9 @@ func (s *set) UnmarshalJSON(b []byte) error {
 
 // List reads dir's targets.json. A missing file is no list at all: (nil, nil).
 func List(dir string) ([]Target, error) {
-	f, err := os.OpenFile(filepath.Join(dir, "targets.json"), os.O_RDONLY|syscall.O_NOFOLLOW, 0)
+	// Non-blocking, so a FIFO in its place cannot hang startup; only a regular
+	// file is read.
+	f, err := os.OpenFile(filepath.Join(dir, "targets.json"), os.O_RDONLY|syscall.O_NOFOLLOW|syscall.O_NONBLOCK, 0)
 	if errors.Is(err, os.ErrNotExist) {
 		return nil, nil
 	}
@@ -53,6 +55,9 @@ func List(dir string) ([]Target, error) {
 		return nil, ErrUnreadable
 	}
 	defer f.Close()
+	if info, err := f.Stat(); err != nil || !info.Mode().IsRegular() {
+		return nil, ErrUnreadable
+	}
 	raw, err := io.ReadAll(io.LimitReader(f, maxFile+1))
 	if err != nil || len(raw) > maxFile {
 		return nil, ErrUnreadable

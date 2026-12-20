@@ -270,11 +270,15 @@ var gitReasons = map[string]string{
 
 // gitRecords adapts the Git auto-deploy policy that is stored with each stack. The
 // policy keeps only the latest attempted commit, its request and phase, so there is
-// at most one row per stack and it has no time.
+// at most one row per stack and it has no time. A binding a person released
+// is still listed, and says so.
 func gitRecords(stacks []*store.Stack) []activityRecord {
 	var out []activityRecord
 	for _, st := range stacks {
-		p := st.RemoteGit
+		p, released := st.RemoteGit, false
+		if p == nil {
+			p, released = st.RetiredRemoteGit, true
+		}
 		if p == nil || p.Commit == "" {
 			continue
 		}
@@ -329,6 +333,9 @@ func gitRecords(stacks []*store.Stack) []activityRecord {
 		addField(&rec.Fields, "Target fingerprint", p.Target)
 		addField(&rec.Fields, "Source fingerprint", p.Source)
 		addField(&rec.Fields, "Automation enabled", enabled)
+		if released {
+			addField(&rec.Fields, "Binding", "released; the stack no longer uses this target")
+		}
 		addField(&rec.Fields, "Time", "not recorded")
 		rec.Links = append(rec.Links, activityLink{"Open stack", stackHref(st.Name), ""})
 		out = append(out, rec)
