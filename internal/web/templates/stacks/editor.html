@@ -52,6 +52,17 @@
       {{if .ReadOnlyFile}}<p class="set-note">Tracked by Git: it comes from the repository, so it is shown and downloaded here and changed there.</p>{{end}}
       <div id="edit-result" class="nf-result" role="status" aria-live="polite"></div>
     </div>
+    {{else if .ReadOnlyFile}}
+    <div class="nf-binary">
+      <p class="ui-filebar">File contents: <b><bdi>{{.ActiveFile}}</bdi></b> <span class="set-note">read only</span></p>
+      <textarea id="pkl-readonly" aria-label="File contents: {{.ActiveFile}}" class="ui-textarea ui-mono nf-textarea" style="min-height: var(--editor-edit-min-height);" readonly>{{.PklContent}}</textarea>
+      <div class="nf-actions">
+        <a class="ui-button ui-button-ghost ui-button-sm" href="{{.DownloadURL}}" download>Download</a>
+        <div class="nf-actions-end"><a href="/stacks/{{.Stack.Name}}" class="ui-button ui-button-ghost ui-button-sm">Cancel</a></div>
+      </div>
+      <p class="set-note">Tracked by Git: it comes from the repository, so it is shown and downloaded here and changed there.</p>
+      <div id="edit-result" class="nf-result" role="status" aria-live="polite"></div>
+    </div>
     {{else}}
     <form id="editor-form" hx-put="/web/stacks/{{.Stack.Name}}" hx-target="#edit-result" hx-swap="innerHTML" hx-sync="this:drop" class="nf-form">
       <input type="hidden" name="active_file" value="{{.ActiveFile}}">
@@ -161,7 +172,7 @@
   <form method="dialog" class="ui-dialog-backdrop"><button aria-label="Close dialog">close</button></form>
 </dialog>
 
-{{if not .BinaryFile}}<script type="module">
+{{if not (or .BinaryFile .ReadOnlyFile)}}<script type="module">
 import { createBrinePklEditor, setEditorDiagnostics, jumpToEditorLine } from '/static/vendor/editor.js';
 
 const ta = document.getElementById('pkl-editor');
@@ -201,7 +212,7 @@ if (newFileForm && newFileResult) {
 }
 </script>
 
-{{if not .BinaryFile}}<script>
+{{if not (or .BinaryFile .ReadOnlyFile)}}<script>
 const snippetCache = {};
 const editorForm = document.getElementById('editor-form');
 const editorTextarea = document.getElementById('pkl-editor');
