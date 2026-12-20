@@ -361,7 +361,7 @@ func observe(ctx context.Context, engine orchestrator.Engine, ev *evaluated, p *
 	if out.live, err = containers(ctx, engine, cfg, stack, p); err != nil {
 		return out, err
 	}
-	if err := strandedBinds(cfg, stack, out.live, values, ev.ship.reproduces); err != nil {
+	if err := strandedBinds(cfg, stack, out.live, values, ev.reproduces); err != nil {
 		return out, err
 	}
 	if out.pulls, err = pulls(ctx, engine, cfg, request, p); err != nil {
@@ -639,12 +639,14 @@ func marshal(v any) []byte {
 // against a folder made for one request and now resolve against another, as
 // with a copy of the project per request.
 //
-// A new source is not refused for being empty when ShipBinds is about to fill
-// it, and not for holding data when that data is a copy of the old path's. Either
-// way the old path must hold nothing the new source would not: reproduces says
-// whether the new source holds or is given anything, and the first entry of the
-// old path that it would not keep, which is data a container wrote there. An
-// identical copy passes.
+// A new source Dill itself moves the bind to, inside BindRoot or shipped, is
+// not refused for being empty when ShipBinds is about to fill it, and not for
+// holding data when that data is a copy of the old path's. Either way the old path
+// must hold nothing the new source would not: reproduces says whether the new
+// source holds or is given anything, and the first entry of the old path that it
+// would not keep, which is data a container wrote there. An identical copy
+// passes. A source elsewhere is the operator's own choice, and is refused only
+// when it is missing or empty.
 func strandedBinds(cfg *config.DillConfig, stack string, live []liveState, values []string, reproduces func(want, had string) (shipped bool, left string)) error {
 	byName := map[string]*orchestrator.LiveConfig{}
 	for _, item := range live {
@@ -677,10 +679,10 @@ func strandedBinds(cfg *config.DillConfig, stack string, live []liveState, value
 				switch {
 				case !shipped:
 					return &Error{Reason: ReasonInvalidConfig, Detail: detail("the bind mount of service "+name+" at "+want.Target+
-						" would move from "+had.Source+" to "+want.Source+", which is missing or empty: move the data first", values)}
+						" would move from "+had.Source+" to "+want.Source+", which is missing or empty: move the data first, or move "+had.Source+" aside to leave it behind", values)}
 				case left != "":
 					return &Error{Reason: ReasonInvalidConfig, Detail: detail("the bind mount of service "+name+" at "+want.Target+
-						" would move from "+had.Source+" to "+want.Source+", which does not keep "+left+" as it is there: move the data first", values)}
+						" would move from "+had.Source+" to "+want.Source+", which does not keep "+left+" as it is there: move the data first, or move "+had.Source+" aside to leave it behind", values)}
 				}
 			}
 		}

@@ -486,6 +486,21 @@ func (p *shipPlan) restarts() map[string]string {
 // holdsData says whether a bind source holds files once the plan has run.
 func (p *shipPlan) holdsData(source string) bool { return p != nil && p.holds[source] }
 
+// reproduces is what strandedBinds asks of a move to the source want. Inside
+// BindRoot, or where ShipBinds puts files, the move is Dill's own, and the old
+// path must be kept entirely. Anywhere else the operator pointed the bind there:
+// it only must not be missing or empty.
+func (ev *evaluated) reproduces(want, had string) (bool, string) {
+	inside := ev.ship.holdsData(want)
+	if rel, err := filepath.Rel(ev.bindRoot, want); ev.bindRoot != "" && err == nil && filepath.IsLocal(rel) {
+		inside = true
+	}
+	if !inside {
+		return holdsData(want), ""
+	}
+	return ev.ship.reproduces(want, had)
+}
+
 // maxReproduceEntries bounds how many entries of an old bind source, folders
 // included, are compared.
 const maxReproduceEntries = 10000

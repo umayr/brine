@@ -45,28 +45,37 @@ func TestStrandedBinds(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(other, "elsewhere"), []byte("y"), 0o600); err != nil {
 		t.Fatal(err)
 	}
+	// inside says the new source is in BindRoot, where the move is Dill's own and
+	// the old path must be kept entirely; elsewhere it is the operator's choice.
 	for name, test := range map[string]struct {
-		had, want string
-		refused   bool
+		had, want       string
+		refused, inside bool
 	}{
-		"data to empty":     {full, empty, true},
-		"data to missing":   {full, missing, true},
-		"file to missing":   {file, missing, true},
-		"data to a copy":    {full, copied, false},
-		"data to other":     {full, other, true},
-		"data to a file":    {full, file, true},
-		"empty to empty":    {empty, missing, false},
-		"missing to empty":  {missing, empty, false},
-		"same source":       {full, full, false},
-		"secret value kept": {full, filepath.Join(dir, "planted-value"), true},
+		"data to empty":          {full, empty, true, false},
+		"data to missing":        {full, missing, true, false},
+		"file to missing":        {file, missing, true, false},
+		"data to data":           {full, file, false, false},
+		"data to other data":     {full, other, false, false},
+		"inside, data to a copy": {full, copied, false, true},
+		"inside, data to other":  {full, other, true, true},
+		"inside, data to a file": {full, file, true, true},
+		"inside, data to empty":  {full, empty, true, true},
+		"empty to empty":         {empty, missing, false, false},
+		"missing to empty":       {missing, empty, false, false},
+		"same source":            {full, full, false, false},
+		"secret value kept":      {full, filepath.Join(dir, "planted-value"), true, false},
 	} {
+		bindRoot := filepath.Join(dir, "elsewhere")
+		if test.inside {
+			bindRoot = dir
+		}
 		mount, _ := json.Marshal(map[string]any{"type": "bind", "source": test.want, "target": "/data"})
 		cfg := &config.DillConfig{Services: map[string]*config.Service{"web": {Mounts: []json.RawMessage{mount}}}}
 		live := []liveState{{Name: "app_web", Live: &orchestrator.LiveConfig{Volumes: []config.VolumeMount{
 			{Type: "bind", Source: test.had, Target: "/data"},
 			{Type: "bind", Source: full, Target: "/elsewhere"},
 		}}}}
-		err := strandedBinds(cfg, "app", live, []string{"planted-value"}, (*shipPlan)(nil).reproduces)
+		err := strandedBinds(cfg, "app", live, []string{"planted-value"}, (&evaluated{bindRoot: bindRoot}).reproduces)
 		var failure *Error
 		if refused := errors.As(err, &failure); refused != test.refused {
 			t.Errorf("%s: %v", name, err)
@@ -75,7 +84,7 @@ func TestStrandedBinds(t *testing.T) {
 		if !test.refused {
 			continue
 		}
-		if failure.Reason != ReasonInvalidConfig || !strings.Contains(failure.Detail, test.had) || !strings.Contains(failure.Detail, "move the data first") {
+		if failure.Reason != ReasonInvalidConfig || !strings.Contains(failure.Detail, test.had) || !strings.Contains(failure.Detail, "move the data first, or move "+test.had+" aside to leave it behind") {
 			t.Errorf("%s: %s: %s", name, failure.Reason, failure.Detail)
 		}
 		if strings.Contains(failure.Detail, "planted-value") {
