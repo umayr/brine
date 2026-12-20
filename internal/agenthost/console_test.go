@@ -105,7 +105,10 @@ func openConsole(t *testing.T, c agentapi.HostServiceClient, ctx context.Context
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := stream.Send(&agentapi.ConsoleRequest{Message: &agentapi.ConsoleRequest_Open{Open: &agentapi.ConsoleOpen{ContainerId: id}}}); err != nil {
+	// An agent that refuses before reading, such as one without consoles, may
+	// end the stream before this request is sent. gRPC then answers the send
+	// with io.EOF and keeps the agent's reason for Recv, which callers read.
+	if err := stream.Send(&agentapi.ConsoleRequest{Message: &agentapi.ConsoleRequest_Open{Open: &agentapi.ConsoleOpen{ContainerId: id}}}); err != nil && !errors.Is(err, io.EOF) {
 		t.Fatal(err)
 	}
 	return stream

@@ -98,12 +98,15 @@ test('keyboard: rows, chord and palette', async ({ browser }) => {
   await page.keyboard.press('t');
   await expect(page).toHaveURL(/\/targets$/);
   // The URL changes when the navigation commits, before the new page's script
-  // listens for keys; a chord typed earlier is lost.
+  // listens for keys; a key typed earlier is lost. So every key that follows a
+  // navigation waits for the page to load.
   await page.waitForLoadState('load');
   await page.keyboard.press('g');
   await page.keyboard.press('h');
   await expect(page).toHaveURL(/\/hosts$/);
+  await page.waitForLoadState('load');
   await page.keyboard.press('ControlOrMeta+k');
+  await expect(page.locator('#palette')).toBeVisible();
   await page.locator('#palette-input').fill('add host');
   await expect(page.locator('#palette').getByRole('option', { name: /Add host/ })).toBeVisible();
   await page.keyboard.press('Enter');
