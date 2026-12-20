@@ -2,6 +2,7 @@ package store
 
 import (
 	"encoding/json"
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -129,7 +130,16 @@ func (s *FSStore) writeMeta(stack *Stack) (resultErr error) {
 	defer func() { commit.Done(resultErr) }()
 	return s.writeMetaRaw(stack)
 }
+
+// metaWriteFault lets a test fail the write of a stack's metadata.
+var metaWriteFault func(*Stack) error
+
 func (s *FSStore) writeMetaRaw(stack *Stack) error {
+	if metaWriteFault != nil {
+		if err := metaWriteFault(stack); err != nil {
+			return err
+		}
+	}
 	data, err := json.MarshalIndent(stack, "", "  ")
 	if err != nil {
 		return err
@@ -354,6 +364,26 @@ func (s *FSStore) files(name string, strict, keepLinks bool) ([]string, error) {
 			files = append(files, e.Name())
 		}
 	}
+	// A file the stack keeps that is gone, or that something replaced with a
+	// folder (an engine makes a missing bind source one), is not left out of what
+	// is sent: every deploy would go without it. The editor's own list leaves it
+	// out, and the file can be written again.
+	if strict && stack.Git == nil {
+		for _, kept := range stack.SourceFiles {
+			var found os.DirEntry
+			for _, e := range entries {
+				if e.Name() == kept {
+					found = e
+				}
+			}
+			switch {
+			case found == nil:
+				return nil, fmt.Errorf("%s is recorded as a file of this stack but is missing", kept)
+			case found.IsDir():
+				return nil, fmt.Errorf("%s is recorded as a file of this stack but is a folder", kept)
+			}
+		}
+	}
 	return files, nil
 }
 
@@ -420,6 +450,10 @@ func (s *FSStore) WriteFile(name, filename, content string) (resultErr error) {
 			return err
 		}
 	}
+	// A new plain name is recorded before the file is made: a record without a
+	// file is harmless and can be written again, where a file without a record
+	// is one Brine would leave alone, and could neither list, write nor delete.
+	recordFirst := plain && !stack.kept(filename)
 	if plain {
 		stack.keep(filename)
 	}
@@ -429,8 +463,16 @@ func (s *FSStore) WriteFile(name, filename, content string) (resultErr error) {
 		return e
 	}
 	defer func() { commit.Done(resultErr) }()
+	if recordFirst {
+		if err := s.writeMetaRaw(stack); err != nil {
+			return err
+		}
+	}
 	if err := writeWorkspaceFile(fd, filename, []byte(content)); err != nil {
 		return fmt.Errorf("write file %q: %w", filename, err)
+	}
+	if recordFirst {
+		return nil
 	}
 	return s.writeMetaRaw(stack)
 }
@@ -463,11 +505,17 @@ func (s *FSStore) DeleteFile(name, filename string) (resultErr error) {
 	if stack.Git == nil && !isPklName(filename) && !stack.kept(filename) {
 		return errNotKept(filename)
 	}
+	// A kept file that is already gone can still be forgotten.
+	gone := false
 	f, err := openWorkspaceFile(fd, filename, unix.O_RDONLY)
-	if err != nil {
+	switch {
+	case err == nil:
+		f.Close()
+	case stack.Git == nil && !isPklName(filename) && errors.Is(err, unix.ENOENT):
+		gone = true
+	default:
 		return err
 	}
-	f.Close()
 	if stack.Git == nil && !isPklName(filename) {
 		stack.drop(filename)
 	}
@@ -477,8 +525,10 @@ func (s *FSStore) DeleteFile(name, filename string) (resultErr error) {
 		return e
 	}
 	defer func() { commit.Done(resultErr) }()
-	if err := unix.Unlinkat(fd, filename, 0); err != nil {
-		return err
+	if !gone {
+		if err := unix.Unlinkat(fd, filename, 0); err != nil {
+			return err
+		}
 	}
 	return s.writeMetaRaw(stack)
 }

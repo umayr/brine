@@ -574,7 +574,7 @@ func TestFSStoreSourceIgnoresFilesBrineDidNotMake(t *testing.T) {
 	err := s.CommitSource(ctx, sourceTestName, view.Baseline, func(v store.SourceView) (store.SourceUpdate, error) {
 		return store.SourceUpdate{NewRevisions: []string{strings.Repeat("b", 64), strings.Repeat("c", 64)}, Entrypoint: v.Entrypoint, Files: v.Files}, nil
 	})
-	if !errors.Is(err, store.ErrSourceUnavailable) {
+	if !errors.Is(err, store.ErrSourceUnavailable) || !strings.Contains(err.Error(), "acme.json") || !strings.Contains(err.Error(), "move them out") {
 		t.Fatalf("restore beside a file that would be lost = %v", err)
 	}
 	if got := string(sourceTestRead(t, filepath.Join(dir, "acme.json"))); got != "secret" {
@@ -589,5 +589,22 @@ func TestFSStoreSourceRefusesMetadataLookalike(t *testing.T) {
 	sourceTestWrite(t, dir, "META.JSON", "{}")
 	if _, err := s.ReviewSource(context.Background(), sourceTestName); !errors.Is(err, store.ErrSourceUnavailable) {
 		t.Fatalf("ReviewSource = %v", err)
+	}
+}
+
+// A file the stack keeps that is gone, or is a folder now, is a source that
+// cannot be read, as a deploy finds it.
+func TestFSStoreSourceNeedsEveryKeptFile(t *testing.T) {
+	s, dir, _ := sourceTestWorkspace(t)
+	sourceTestOK(t, s.WriteFile(sourceTestName, "nginx.conf", "server {}\n"))
+	sourceTestReview(t, s)
+	sourceTestOK(t, os.Remove(filepath.Join(dir, "nginx.conf")))
+	if _, err := s.ReviewSource(context.Background(), sourceTestName); !errors.Is(err, store.ErrSourceUnavailable) {
+		t.Fatalf("missing: %v", err)
+	}
+	sourceTestOK(t, os.MkdirAll(filepath.Join(dir, "nginx.conf", "sub"), 0o700))
+	sourceTestWrite(t, filepath.Join(dir, "nginx.conf"), "sub/x.pkl", "x = 1\n")
+	if _, err := s.ReviewSource(context.Background(), sourceTestName); !errors.Is(err, store.ErrSourceUnavailable) {
+		t.Fatalf("folder: %v", err)
 	}
 }

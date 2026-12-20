@@ -159,6 +159,13 @@ func sourceStateAt(ctx context.Context, stacks int, dir, name string) (SourceVie
 	if e = walk(root, ""); e != nil {
 		return v, nil, e
 	}
+	// A file the stack keeps that is missing, or is a folder now, is a source that
+	// cannot be read, as it is for a deploy.
+	for _, kept := range st.SourceFiles {
+		if _, ok := v.Files[kept]; !ok {
+			return v, nil, ErrSourceUnavailable
+		}
+	}
 	v.Entrypoint = st.EffectiveEntrypoint()
 	if !validSourceFiles(v.Files, v.Entrypoint) {
 		return v, nil, ErrSourceUnavailable
@@ -295,7 +302,7 @@ func (s *FSStore) commitSource(ctx context.Context, name, baseline string, autom
 	// are the ones the stack keeps, and none the live folder has that capture
 	// ignored, since the swap would leave them behind.
 	if len(v.Ignored) > 0 {
-		return ErrSourceUnavailable
+		return fmt.Errorf("%w: %s in the stack's folder are not part of its source and a restore would leave them behind; move them out of the stack's folder on the host first", ErrSourceUnavailable, strings.Join(v.Ignored, ", "))
 	}
 	st.SourceFiles = nil
 	for p := range next.Files {
