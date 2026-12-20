@@ -7,6 +7,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 )
@@ -56,5 +57,33 @@ func TestHealthAddressNeedsTheEnvironment(t *testing.T) {
 	}
 	if err := Healthcheck(context.Background(), time.Second); err == nil {
 		t.Error("a health check without the address file passed")
+	}
+}
+
+// A redirect is not Brine's 200, even to a page that answers 200, and an
+// address that is not a literal IP is refused without resolving it.
+func TestHealthcheckTakesOnlyBrinesOwnAnswer(t *testing.T) {
+	healthy := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {}))
+	defer healthy.Close()
+	redirect := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		http.Redirect(w, r, healthy.URL+"/api/health", http.StatusFound)
+	}))
+	defer redirect.Close()
+	file := filepath.Join(t.TempDir(), "address")
+	t.Setenv(HealthAddressFileEnv, file)
+	if err := writeHealthAddress(redirect.Listener.Addr().String()); err != nil {
+		t.Fatal(err)
+	}
+	if err := Healthcheck(context.Background(), time.Second); err == nil {
+		t.Error("a redirect counted as healthy")
+	}
+	_, port, _ := net.SplitHostPort(healthy.Listener.Addr().String())
+	for _, host := range []string{"localhost", "brine.invalid"} {
+		if err := writeHealthAddress(net.JoinHostPort(host, port)); err != nil {
+			t.Fatal(err)
+		}
+		if err := Healthcheck(context.Background(), time.Second); err == nil || !strings.Contains(err.Error(), "not an IP address") {
+			t.Errorf("%s: %v", host, err)
+		}
 	}
 }

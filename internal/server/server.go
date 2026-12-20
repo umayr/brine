@@ -221,7 +221,7 @@ func (s *Server) Run(ctx context.Context) (runErr error) {
 	}
 	errCh := make(chan error, 1)
 	go func() {
-		fmt.Printf("brine listening on http://%s\n", addr)
+		fmt.Printf("brine listening on http://%s\n", listener.Addr())
 		if err := srv.Serve(listener); err != nil && err != http.ErrServerClosed {
 			errCh <- err
 		}

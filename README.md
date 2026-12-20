@@ -131,7 +131,9 @@ when it stops (it waits up to 3 minutes); in Compose use `stop_grace_period: 200
 Read generated credentials from the private data volume, not container logs.
 The image's health check (`brine healthcheck`) asks `/api/health` at the address
 Brine wrote to `BRINE_HEALTHCHECK_ADDRESS_FILE` when it started listening, so it
-follows `--port` and `--bind`.
+follows `--port` and `--bind`. The file is in `/tmp`: with `--read-only`, give the
+container a writable `/tmp` (`--tmpfs /tmp`), or it reports unhealthy while Brine
+serves.
 
 For Podman, mount its socket and override the engine flags:
 

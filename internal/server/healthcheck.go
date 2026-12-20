@@ -58,7 +58,13 @@ func Healthcheck(ctx context.Context, timeout time.Duration) error {
 	if err != nil {
 		return fmt.Errorf("listen address: %w", err)
 	}
-	if ip := net.ParseIP(host); ip != nil && ip.IsUnspecified() {
+	// Brine writes the address it bound, a literal IP: a name is never
+	// resolved.
+	ip := net.ParseIP(host)
+	if ip == nil {
+		return fmt.Errorf("listen address %q is not an IP address", host)
+	}
+	if ip.IsUnspecified() {
 		host = "127.0.0.1"
 		if ip.To4() == nil {
 			host = "::1"
@@ -70,7 +76,13 @@ func Healthcheck(ctx context.Context, timeout time.Duration) error {
 	if err != nil {
 		return err
 	}
-	response, err := http.DefaultClient.Do(request)
+	// Only Brine's own answer counts: no proxy, and a redirect is not
+	// followed (it is not a 200).
+	client := &http.Client{
+		Transport:     &http.Transport{Proxy: nil},
+		CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse },
+	}
+	response, err := client.Do(request)
 	if err != nil {
 		return err
 	}
