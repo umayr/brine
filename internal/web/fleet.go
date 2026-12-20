@@ -37,7 +37,9 @@ func (h *Handler) readFleet(ctx context.Context) []fleetHost {
 		wg.Add(1)
 		go func() {
 			defer wg.Done()
-			out[i] = h.hosts.engines.snapshot(ctx, host)
+			// A Dashboard opened again within attentionReread uses the
+			// reads it made.
+			out[i] = h.hosts.engines.snapshot(ctx, host, attentionReread)
 		}()
 	}
 	wg.Wait()
@@ -45,7 +47,8 @@ func (h *Handler) readFleet(ctx context.Context) []fleetHost {
 }
 
 // snapshot reads one host's containers and images for a count.
-func (e *hostEngines) snapshot(ctx context.Context, host hosts.Host) fleetHost {
+// A read newer than age is used as it is (0: always read).
+func (e *hostEngines) snapshot(ctx context.Context, host hosts.Host, age time.Duration) fleetHost {
 	f := fleetHost{Host: host}
 	if host.Refused != "" {
 		f.State = groupRefused
@@ -63,8 +66,8 @@ func (e *hostEngines) snapshot(ctx context.Context, host hosts.Host) fleetHost {
 	var cerr, ierr error
 	var containers, images any
 	wg.Add(2)
-	go func() { defer wg.Done(); containers, cerr = e.read(ctx, host.ID, kindContainers) }()
-	go func() { defer wg.Done(); images, ierr = e.read(ctx, host.ID, kindImages) }()
+	go func() { defer wg.Done(); containers, cerr = e.readWithin(ctx, host.ID, kindContainers, age) }()
+	go func() { defer wg.Done(); images, ierr = e.readWithin(ctx, host.ID, kindImages, age) }()
 	wg.Wait()
 	if cerr == nil {
 		f.Containers, f.HasContainers = containers.([]engine.ContainerInfo), true
@@ -280,7 +283,7 @@ func (h *Handler) hostSummaryPage(w http.ResponseWriter, r *http.Request) {
 		h.renderPartial(w, r, "host-summary", s)
 		return
 	}
-	snap := h.hosts.engines.snapshot(r.Context(), host)
+	snap := h.hosts.engines.snapshot(r.Context(), host, 0)
 	if snap.HasContainers {
 		s.Containers, s.ContainersKnown = containersSummary(snap.Containers), true
 	}

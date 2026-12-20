@@ -93,8 +93,11 @@ func TestDashboardHostCountsLoadApartAndSilentHostsAreUnknown(t *testing.T) {
 			t.Errorf("partial: missing %q in %s", want, part)
 		}
 	}
-	// Every host silent: no counts at all, not zero.
+	// Every host silent: no counts at all, not zero. A Dashboard opened again
+	// within a minute uses the reads it made, so move past that.
 	ea.SetDown(true)
+	now := time.Now
+	rig.handler.hosts.engines.now = func() time.Time { return now().Add(attentionReread + time.Second) }
 	if all := rig.get("/web/dashboard/hosts").Body.String(); strings.Contains(all, "containers running") || strings.Contains(all, ">0<") || !strings.Contains(all, "3 hosts not answering") {
 		t.Errorf("all silent: %s", all)
 	}
@@ -331,5 +334,35 @@ func TestRevokeForgetsAHostsReads(t *testing.T) {
 		if _, ok := e.failed[flightKey(id, k)]; ok {
 			t.Errorf("%s failure kept", k)
 		}
+	}
+}
+
+// A Dashboard opened again within a minute uses the reads it made, unless a
+// read since failed; after a minute it reads again.
+func TestDashboardReusesARecentRead(t *testing.T) {
+	rig := newGroupsRig(t)
+	eng := hosttest.NewEngine("e", running("x"))
+	eng.AddImage(image("nginx:1", 1<<20))
+	id, _ := rig.pair("alpha", agentapi.Access_ACCESS_DEPLOY, eng)
+	before := eng.Lists()
+	rig.get("/web/dashboard/hosts")
+	rig.get("/web/dashboard/hosts")
+	if n := eng.Lists() - before; n != 1 {
+		t.Errorf("two opens within a minute listed containers %d times", n)
+	}
+	e := rig.handler.hosts.engines
+	now := time.Now
+	e.now = func() time.Time { return now().Add(attentionReread + time.Second) }
+	rig.get("/web/dashboard/hosts")
+	if n := eng.Lists() - before; n != 2 {
+		t.Errorf("a minute later: %d lists", n)
+	}
+	// A read that failed since a good one is not hidden by it.
+	e.mu.Lock()
+	e.failed[flightKey(id, kindContainers)] = readFailure{at: e.now(), state: groupTimeout}
+	e.mu.Unlock()
+	rig.get("/web/dashboard/hosts")
+	if n := eng.Lists() - before; n != 3 {
+		t.Errorf("after a failure: %d lists", n)
 	}
 }

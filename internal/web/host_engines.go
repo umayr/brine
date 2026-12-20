@@ -128,13 +128,14 @@ func (e *hostEngines) read(ctx context.Context, id, kind string) (any, error) {
 	return e.readWithin(ctx, id, kind, 0)
 }
 
-// readWithin is read, except that a result newer than age is used as it is. The
-// check for one and for a read in flight are made together, so a read that ends
-// in between cannot cause a second one.
+// readWithin is read, except that a result newer than age is used as it is,
+// unless a read since has failed. The check for one and for a read in flight
+// are made together, so a read that ends in between cannot cause a second one.
 func (e *hostEngines) readWithin(ctx context.Context, id, kind string, age time.Duration) (any, error) {
 	key := flightKey(id, kind)
 	e.mu.Lock()
-	if last := e.last[key]; age > 0 && last != nil && e.now().Sub(last.at) < age {
+	_, failedSince := e.failed[key]
+	if last := e.last[key]; age > 0 && last != nil && !failedSince && e.now().Sub(last.at) < age {
 		val := last.val
 		e.mu.Unlock()
 		return val, nil

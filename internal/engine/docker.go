@@ -2,13 +2,18 @@ package engine
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 	"io"
+	"net"
+	"net/http"
 	"os"
 	"os/exec"
+	"slices"
 	"sort"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/docker/docker/api/types/container"
@@ -25,6 +30,10 @@ type DockerEngine struct {
 
 	restartMu    sync.Mutex
 	restartCache map[string]restartSample
+
+	// notPodman is set once the engine has answered that it has no Podman
+	// list of its own, so a Docker engine is asked for it only once.
+	notPodman atomic.Bool
 }
 
 // NewDockerEngineWithHost creates a Docker-compatible Engine using an explicit
@@ -91,7 +100,71 @@ func (e *DockerEngine) ListContainers(ctx context.Context) ([]ContainerInfo, err
 	for _, c := range list {
 		out = append(out, toContainerInfo(c))
 	}
+	e.fillHealth(ctx, out)
 	return out, nil
+}
+
+// fillHealth fills in the health of running containers the list's Status
+// left without one, from Podman's own list: its Docker-compatible list leaves
+// health out of Status, and sends it only to clients of a newer API than this
+// one. An engine with no such list is Docker, where Status carries the health
+// of every container that has a healthcheck, and it is not asked again. Any
+// other failure leaves the health unknown, as it was.
+func (e *DockerEngine) fillHealth(ctx context.Context, out []ContainerInfo) {
+	if e.notPodman.Load() || !slices.ContainsFunc(out, func(c ContainerInfo) bool { return c.State == "running" && c.HealthStatus == nil }) {
+		return
+	}
+	dial := e.cli.Dialer()
+	transport := &http.Transport{DialContext: func(ctx context.Context, _, _ string) (net.Conn, error) { return dial(ctx) }, DisableKeepAlives: true}
+	request, err := http.NewRequestWithContext(ctx, http.MethodGet, "http://podman/v4.0.0/libpod/containers/json?all=true", nil)
+	if err != nil {
+		return
+	}
+	response, err := (&http.Client{Transport: transport}).Do(request)
+	if err != nil {
+		return
+	}
+	defer response.Body.Close()
+	if response.StatusCode == http.StatusNotFound {
+		e.notPodman.Store(true)
+		return
+	}
+	var list []struct {
+		ID     string `json:"Id"`
+		Status string `json:"Status"` // Podman's list: the health, or empty
+	}
+	if response.StatusCode != http.StatusOK || json.NewDecoder(io.LimitReader(response.Body, 32<<20)).Decode(&list) != nil {
+		return
+	}
+	health := make(map[string]string, len(list))
+	for _, c := range list {
+		if c.Status == "healthy" || c.Status == "unhealthy" || c.Status == "starting" {
+			health[c.ID] = c.Status
+		}
+	}
+	for i := range out {
+		if s, ok := health[out[i].ID]; ok && out[i].HealthStatus == nil {
+			out[i].HealthStatus = &s
+		}
+	}
+}
+
+// healthOfStatus is the health a Docker list's Status carries, as in
+// "Up 21 seconds (unhealthy)", "Up 2 hours (healthy)" or "Up 3 seconds
+// (health: starting)". Nil when it carries none.
+func healthOfStatus(status string) *string {
+	var s string
+	switch {
+	case strings.HasSuffix(status, "(unhealthy)"):
+		s = "unhealthy"
+	case strings.HasSuffix(status, "(healthy)"):
+		s = "healthy"
+	case strings.HasSuffix(status, "(health: starting)"):
+		s = "starting"
+	default:
+		return nil
+	}
+	return &s
 }
 
 func (e *DockerEngine) InspectContainer(ctx context.Context, id string) (*ContainerInfo, error) {
@@ -280,6 +353,9 @@ func toContainerInfo(c container.Summary) ContainerInfo {
 		Ports:   ports,
 		Labels:  c.Labels,
 		Stack:   c.Labels["dill.stack"],
+		// This API version's list has no health field; Docker puts it in
+		// Status.
+		HealthStatus: healthOfStatus(c.Status),
 	}
 }
 
@@ -321,7 +397,11 @@ func stackContainers(ctx context.Context, cli *client.Client, stackName string) 
 
 // StackContainers returns containers belonging to a dill stack.
 func (e *DockerEngine) StackContainers(ctx context.Context, stackName string) ([]ContainerInfo, error) {
-	return stackContainers(ctx, e.cli, stackName)
+	out, err := stackContainers(ctx, e.cli, stackName)
+	if err == nil {
+		e.fillHealth(ctx, out)
+	}
+	return out, err
 }
 
 func min(a, b int) int {

@@ -747,7 +747,7 @@ func TestASlowEngineIsATimeoutNotADownEngine(t *testing.T) {
 		t.Errorf("group: %s", body)
 	}
 	host, _ := rig.handler.hosts.dir.Get(id)
-	if snap := rig.handler.hosts.engines.snapshot(context.Background(), host); snap.State != groupTimeout {
+	if snap := rig.handler.hosts.engines.snapshot(context.Background(), host, attentionReread); snap.State != groupTimeout {
 		t.Errorf("dashboard count: %q", snap.State)
 	}
 	w := rig.get("/hosts/" + id + "/containers/" + hosttest.ContainerID("web"))
