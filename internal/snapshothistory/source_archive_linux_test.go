@@ -20,7 +20,7 @@ import (
 
 func sourceArchiveFixture(t testing.TB) Options {
 	t.Helper()
-	o, _ := fixture(t, 1<<20, 10)
+	o := fixture(t, 1<<20, 10)
 	return initSourceArchiveForTest(t, o)
 }
 
@@ -336,5 +336,113 @@ func TestSourceArchiveSealsAPlainFileBesidePkl(t *testing.T) {
 		if _, err := a.putTestRevision(sourceTestScope, r); err == nil {
 			t.Errorf("%q was sealed", bad)
 		}
+	}
+}
+
+// A write that fails before publication never reports success; one that fails
+// after the rename, before the directory sync, is indeterminate. Either way
+// the archive opens again.
+func TestSourceArchiveFaultsNeverReportDurableSuccess(t *testing.T) {
+	defer func() { testFault = nil }()
+	for _, tc := range []struct {
+		point         string
+		indeterminate bool
+	}{
+		{"before-file-sync", false}, {"before-rename", false}, {"after-rename-before-directory-sync", true},
+	} {
+		t.Run(tc.point, func(t *testing.T) {
+			o := sourceArchiveFixture(t)
+			a, closeArchive := openSourceArchiveForTest(t, o)
+			testFault = func(point string) error {
+				if point == tc.point {
+					return errors.New("synthetic fault")
+				}
+				return nil
+			}
+			id, err := a.putTestRevision(sourceTestScope, sourceRevisionForTest())
+			testFault = nil
+			if err == nil || id != "" {
+				t.Fatalf("an uncertain write reported success: %q", id)
+			}
+			if errors.Is(err, ErrIndeterminate) != tc.indeterminate {
+				t.Fatalf("error %v, indeterminate want %v", err, tc.indeterminate)
+			}
+			if tc.indeterminate {
+				if _, err := a.putTestRevision(sourceTestScope, sourceRevisionForTest()); err == nil {
+					t.Fatal("wrote again after an indeterminate write")
+				}
+			}
+			closeArchive()
+			openSourceArchiveForTest(t, o)
+		})
+	}
+}
+
+func TestSourceArchiveDirectorySyncErrorIsIndeterminate(t *testing.T) {
+	defer func() { testDirectorySync = nil }()
+	o := sourceArchiveFixture(t)
+	a, _ := openSourceArchiveForTest(t, o)
+	testDirectorySync = func(int) error { return errors.New("synthetic directory sync failure") }
+	if id, err := a.putTestRevision(sourceTestScope, sourceRevisionForTest()); id != "" || !errors.Is(err, ErrIndeterminate) {
+		t.Fatalf("put: %q %v, want ErrIndeterminate", id, err)
+	}
+}
+
+// A remnant a failed write left behind still counts toward the archive's
+// capacity: it is never cleaned up or overlooked.
+func TestSourceArchivePendingRemnantConsumesCapacity(t *testing.T) {
+	defer func() { testFault = nil }()
+	o := sourceArchiveFixture(t)
+	a, _ := openSourceArchiveForTest(t, o, SourceArchiveLimits{Objects: 1})
+	testFault = func(point string) error {
+		if point == "before-rename" {
+			return errors.New("synthetic fault")
+		}
+		return nil
+	}
+	if _, err := a.putTestRevision(sourceTestScope, sourceRevisionForTest()); err == nil {
+		t.Fatal("a pre-rename fault reported success")
+	}
+	testFault = nil
+	if _, err := a.putTestRevision(sourceTestScope, sourceRevisionForTest()); !errors.Is(err, ErrCapacity) {
+		t.Fatalf("the pending remnant was not charged: %v", err)
+	}
+}
+
+// Publication never replaces an object: a second write of the same name is
+// refused by RENAME_NOREPLACE and the first stays readable.
+func TestSourceArchiveNeverOverwritesAnObject(t *testing.T) {
+	o := sourceArchiveFixture(t)
+	a, _ := openSourceArchiveForTest(t, o)
+	want := sourceRevisionForTest()
+	id := putSourceRevisionForTest(t, a, want)
+	if err := writeNoClobber(a.storage.s.root, sourceObjectPrefix+id, []byte("synthetic replacement")); !errors.Is(err, ErrExists) {
+		t.Fatalf("second write of %s: %v, want ErrExists", id, err)
+	}
+	if got, err := a.Get(sourceTestScope, id); err != nil || !reflect.DeepEqual(got, want) {
+		t.Fatalf("the first object changed: %v", err)
+	}
+}
+
+// A replaced key file, or a workspace equal to or inside the archive, is
+// refused at open.
+func TestSourceArchiveRefusesAReplacedKeyAndAnOverlappingWorkspace(t *testing.T) {
+	o := sourceArchiveFixture(t)
+	a, closeArchive := openSourceArchiveForTest(t, o)
+	putSourceRevisionForTest(t, a, sourceRevisionForTest())
+	closeArchive()
+	for _, workspace := range []string{o.ArchiveDir, filepath.Join(o.ArchiveDir, "workspace")} {
+		if a, err := OpenSourceArchive(o.ArchiveDir, o.KeyFile, workspace, SourceArchiveLimits{}); err == nil {
+			a.Close()
+			t.Fatalf("workspace %s overlapping the archive was accepted", workspace)
+		}
+	}
+	// A replacement is an external event; the archive itself never writes one.
+	if err := os.WriteFile(o.KeyFile, bytes.Repeat([]byte{0x55}, 32), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if a, err := OpenSourceArchive(o.ArchiveDir, o.KeyFile, o.WorkspaceDir, SourceArchiveLimits{}); err == nil {
+		a.Close()
+		t.Fatal("a replaced key opened the archive")
 	}
 }
