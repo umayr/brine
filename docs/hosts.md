@@ -556,7 +556,7 @@ addition: it asks Dill to go ahead despite the labels, and the review says so.
   cannot be listed, a recipe Brine cannot match to one stack, or a container
   that is not labelled as one of the stack's services still refuse.
 - Brine does not clean up the broker's registrations or any secret store. They
-  stay as they are. Dill also refuses a down whose project has down hooks.
+  stay as they are. Dill also refuses a down whose project has down hooks; a teardown does not run down hooks, so such a stack can still be torn down.
 - A stack that Brine still records as registered with the retired broker is not
   offered it: migrate or remove it from its Variables tab. That review's down
   carries the same acknowledgement, confirmed by the stack's exact name typed in

@@ -3,10 +3,12 @@ package server
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"net/http"
 
 	"github.com/umayr/brine/internal/api"
 	"github.com/umayr/brine/internal/hostdeploy"
+	"github.com/umayr/brine/internal/web"
 )
 
 // hostStacks lets the API run a host stack's up, stop and down. It is the
@@ -18,6 +20,18 @@ import (
 type hostStacks struct{ s *Server }
 
 var _ api.HostStacks = hostStacks{}
+
+// apiRefusalReason is hostRefusalReason for the API. A stack with a retired
+// strict-secret record, or with containers whose secret history is unknown or
+// secret-enabled, is refused by name, so that a teardown of it is answered like a
+// stop or a down of the same stack, as a conflict; a quarantined stack stays
+// admission_denied.
+func apiRefusalReason(w *web.Handler, err error) string {
+	if errors.Is(err, hostdeploy.ErrLegacySecret) {
+		return "secret_history"
+	}
+	return hostRefusalReason(w, err)
+}
 
 func (h hostStacks) Run(r *http.Request, stack, actor, action, confirm string) api.HostRun {
 	return h.run(r, actor, func(ctx context.Context, name string) (hostdeploy.AutomateResult, error) {
@@ -44,7 +58,7 @@ func (h hostStacks) run(r *http.Request, actor string, automate func(ctx context
 	}
 	out, err := automate(r.Context(), "api: "+name)
 	if err != nil && !out.Sent {
-		run.Refused = hostRefusalReason(h.s.web, err)
+		run.Refused = apiRefusalReason(h.s.web, err)
 		return run
 	}
 	if out.Record != nil {
@@ -71,7 +85,7 @@ func (h hostStacks) Remove(r *http.Request, stack, actor, confirm string) api.Ho
 	}
 	out, err := h.s.web.RemoveForDelete(r.Context(), stack, "api: "+name, confirm)
 	if err != nil && !out.Sent {
-		run.Refused = hostRefusalReason(h.s.web, err)
+		run.Refused = apiRefusalReason(h.s.web, err)
 		return run
 	}
 	if out.Record != nil {
@@ -95,7 +109,7 @@ func (h hostStacks) Plan(r *http.Request, stack, actor string) (json.RawMessage,
 	}
 	out, err := h.s.web.AutomateHostDeploy(r.Context(), stack, "api: "+name, "up", "", false, nil)
 	if err != nil {
-		return nil, hostRefusalReason(h.s.web, err)
+		return nil, apiRefusalReason(h.s.web, err)
 	}
 	if out.Record == nil || len(out.Record.Plan) == 0 {
 		return nil, "plan_refused"
