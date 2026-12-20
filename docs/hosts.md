@@ -115,13 +115,23 @@ older `dill` ignores the marker and does not wait.
   path inside the agent's container and on the host**, so a relative bind mount in
   a project means the same thing to the engine. `--pkl` names the Pkl program
   (the image has one).
-- **Relative bind mounts are a known gap on paired hosts.** A relative bind
-  source such as `./data` names a folder in that deploy's uploaded copy, which
-  changes on every deploy, so a file shipped in the project, such as
-  `./nginx.conf`, is found, but each new upload recreates the container. Dill
-  refuses, before any change and naming both paths, a redeploy that would move a
-  bind source away from a folder that holds data to one that is missing or
-  empty: move the data first, or use an absolute path for data.
+- **Relative bind mounts on paired hosts.** A relative bind source such as
+  `./nginx.conf` or `./data` resolves against a folder of the stack's own,
+  `<deploy-dir>/stacks/<stack>/` (private to the agent's user, inside the
+  deploy directory's mount, so there is nothing more to mount). On each deploy
+  Dill puts the project's files that a service binds there, before it changes any
+  container: a file or a folder of files is copied; a source that is not in the
+  project, or an empty folder, is a folder for data, created (mode 0755, owned by
+  the agent's user) if missing and never filled or removed. Absolute paths and
+  named volumes are left alone. A file is replaced only when it is missing, equal
+  or still as the last deploy wrote it; the services that bind a replaced file
+  are restarted, and the review lists the files, folders and restarts. A file
+  on the host that differs and that the deploy did not write, or was edited
+  since, refuses the deploy with `bind_conflict` and changes nothing: the
+  message names the paths, relative to the stack's folder; move or delete them.
+  A stack that an older agent deployed has its binds in an old upload's folder:
+  its first deploy is refused naming both paths if data is there; move the data
+  into the stack's folder first. Needs Dill v0.28.0 or later.
 - A project is uploaded as a snapshot, unpacked into a folder only root can
   read. Links in it must be relative and stay inside it. Snapshots can hold
   credentials. The one a stack's last deploy used, and those of running requests,

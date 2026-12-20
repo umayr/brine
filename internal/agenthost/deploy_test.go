@@ -858,3 +858,29 @@ func TestShutdownGivesUpAtItsBound(t *testing.T) {
 		time.Sleep(10 * time.Millisecond)
 	}
 }
+
+// An agent that owns the stack's bind folder has Dill ship into it on an up, and
+// only on an up; one that does not, never asks for shipping.
+func TestShipBindsFollowsTheAgentsOwnFolderAndTheUpAction(t *testing.T) {
+	for _, owned := range []bool{true, false} {
+		c, _, service := connect(t)
+		fake, dir := newFakeDeployer(), t.TempDir()
+		service.EnableDeploy(&Deploying{Deployer: fake, Snapshots: dir, ShipBinds: owned,
+			BindRoot: func(stack string) (string, error) { return filepath.Join(dir, "stacks", stack), nil }})
+		good := mustUpload(t, c, "app", archive(t, [2]string{"main.pkl", "x"}))
+		for _, action := range []agentapi.DeployAction{agentapi.DeployAction_DEPLOY_ACTION_UP, agentapi.DeployAction_DEPLOY_ACTION_DOWN} {
+			if _, err := c.Plan(t.Context(), &agentapi.PlanRequest{Request: &agentapi.DeployRequest{
+				Action: action, Stack: "app", Recipe: &agentapi.DeployRecipe{SnapshotId: good, Entrypoint: "main.pkl"},
+			}}); err != nil {
+				t.Fatal(err)
+			}
+		}
+		up, down := fake.requests[len(fake.requests)-2].Recipe, fake.requests[len(fake.requests)-1].Recipe
+		if up.BindRoot != filepath.Join(dir, "stacks", "app") || down.BindRoot != up.BindRoot {
+			t.Errorf("bind roots %q %q", up.BindRoot, down.BindRoot)
+		}
+		if up.ShipBinds != owned || down.ShipBinds {
+			t.Errorf("owned=%v: up ships %v, down ships %v", owned, up.ShipBinds, down.ShipBinds)
+		}
+	}
+}

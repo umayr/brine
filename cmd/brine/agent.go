@@ -12,6 +12,7 @@ import (
 	"path/filepath"
 	"regexp"
 	"runtime/debug"
+	"strings"
 	"sync"
 	"syscall"
 	"time"
@@ -94,7 +95,7 @@ func runAgent(args []string) error {
 	if *deployDir == "" {
 		*deployDir = filepath.Join(*dir, "deploy")
 	}
-	open, closeDeploy, err := deployOpener(*deployDir, "", *pklName, *engineName, path, nil)
+	open, closeDeploy, err := deployOpener(*deployDir, "", *pklName, *engineName, path, pairedBindRoot(*deployDir), true)
 	if err != nil {
 		// An agent that cannot deploy can still read.
 		log.Printf("deploying is off: %v", err)
@@ -159,13 +160,40 @@ func moduleVersion(info *debug.BuildInfo, path string) string {
 	return ""
 }
 
+// pairedBindRoot is where a paired host's stack keeps what its relative bind
+// mounts name: a folder of its own inside the deploy directory, so that it is
+// the same from one upload to the next and the container keeps its data. Only
+// the agent's own configuration chooses it. The folder is private to the agent's
+// user, as Dill requires; Docker or Podman reaches it through the deploy
+// directory's mount.
+func pairedBindRoot(deployDir string) func(string) (string, error) {
+	return func(stack string) (string, error) {
+		if stack == "" || stack == "." || stack == ".." || stack != filepath.Base(stack) || strings.ContainsAny(stack, "/\\\x00") {
+			return "", errors.New("the stack name is not usable as a folder name")
+		}
+		stacks := filepath.Join(deployDir, "stacks")
+		root := filepath.Join(stacks, stack)
+		for _, dir := range []string{stacks, root} {
+			if err := os.MkdirAll(dir, 0o700); err != nil {
+				return "", err
+			}
+			if info, err := os.Lstat(dir); err != nil || !info.IsDir() || info.Mode().Perm()&0o022 != 0 {
+				return "", errors.New("the folder for the stack's bind mounts is not a private folder")
+			}
+		}
+		return root, nil
+	}
+}
+
 // deployOpener says how to open Dill's host package for this engine. The
 // folders it needs are made here; the engine must see the secret files and the
 // uploaded projects at the paths the agent sees them at. secrets is the secret
 // files folder, which is made inside dir when empty; one that is given is left
 // as it is, since others may write it too. bindRoot is the folder a stack's
 // relative bind mounts resolve against; nil leaves them in the uploaded copy.
-func deployOpener(dir, secrets, pkl, engineName, socket string, bindRoot func(string) (string, error)) (open func(context.Context) (*agenthost.Deploying, error), closeAll func(), err error) {
+// ship has Dill put the project's bound files into that folder on each up, for a
+// folder that is the agent's own rather than the stack's project folder.
+func deployOpener(dir, secrets, pkl, engineName, socket string, bindRoot func(string) (string, error), ship bool) (open func(context.Context) (*agenthost.Deploying, error), closeAll func(), err error) {
 	if !filepath.IsAbs(dir) {
 		return nil, nil, errors.New("--deploy-dir must be an absolute path")
 	}
@@ -210,7 +238,7 @@ func deployOpener(dir, secrets, pkl, engineName, socket string, bindRoot func(st
 		mu.Lock()
 		opened = h
 		mu.Unlock()
-		return &agenthost.Deploying{Deployer: h, Snapshots: folders["snapshots"], BindRoot: bindRoot}, nil
+		return &agenthost.Deploying{Deployer: h, Snapshots: folders["snapshots"], BindRoot: bindRoot, ShipBinds: ship}, nil
 	}
 	return open, func() {
 		mu.Lock()

@@ -333,6 +333,11 @@ func (h *Handler) hostMessage(err error) hostNoticeData {
 	case errors.As(err, &refused):
 		n.Title = "The host refused the request"
 		n.Text = "Reason: " + refused.Refusal.GetReason()
+		if refused.Refusal.GetReason() == "bind_conflict" {
+			// Dill's detail names the paths, relative to the stack's folder on the host.
+			n.Title = "Files on the host would be overwritten"
+			n.Text += ". Nothing was changed. Move or delete the files named below on the host, then try again"
+		}
 		if files := refusedSecretFiles(refused.Refusal); files != "" {
 			n.Text += ". Secret files the host cannot use: " + files
 		}
