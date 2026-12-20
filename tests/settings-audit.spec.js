@@ -75,7 +75,7 @@ test('audit log is keyboard operable and offers a JSONL export', async ({ browse
   expect(file.suggestedFilename()).toBe('brine-audit.jsonl');
   const text = await require('node:fs/promises').readFile(await file.path(), 'utf8');
   const lines = text.trim().split('\n').map(line => JSON.parse(line));
-  expect(lines).toHaveLength(8);
+  expect(lines).toHaveLength(9);
   expect(Object.keys(lines[0]).sort()).toEqual(expect.arrayContaining(['action', 'actor', 'result', 'status', 'time']));
   // The palette lists the page.
   await page.keyboard.press('ControlOrMeta+k');
