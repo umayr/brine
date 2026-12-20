@@ -92,7 +92,7 @@ func TestRemoteDeploymentReviewStageCreateStatus(t *testing.T) {
 	const engine = "11111111-1111-4111-8111-111111111111"
 	const epoch = "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA"
 	stage := strings.Repeat("1", 32)
-	gold, err := os.ReadFile("../dill/testdata/dill-0.27.0/preflight/preview-up-create.json")
+	gold, err := os.ReadFile("../dill/testdata/dill-0.28.0/preflight/preview-up-create.json")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -107,7 +107,7 @@ func TestRemoteDeploymentReviewStageCreateStatus(t *testing.T) {
 	if json.Unmarshal(plan, &previewResult) != nil || previewResult.Selection == "" {
 		t.Fatal("fixture missing reviewed selection")
 	}
-	removeFixture, err := os.ReadFile("../dill/testdata/dill-0.27.0/preflight/preview-down-absent.json")
+	removeFixture, err := os.ReadFile("../dill/testdata/dill-0.28.0/preflight/preview-down-absent.json")
 	if err != nil || json.Unmarshal(removeFixture, &golden) != nil {
 		t.Fatal("invalid synthetic removal preview fixture")
 	}
@@ -263,7 +263,7 @@ func TestRemoteDeploymentReviewStageCreateStatus(t *testing.T) {
 				return
 			}
 			var owner map[string]any
-			fixture, err := os.ReadFile("../dill/testdata/dill-0.27.0/preflight/preview-up-config-noop.json")
+			fixture, err := os.ReadFile("../dill/testdata/dill-0.28.0/preflight/preview-up-config-noop.json")
 			var envelope struct{ Stdout map[string]any }
 			if err != nil || json.Unmarshal(fixture, &envelope) != nil {
 				t.Error("owner fixture")

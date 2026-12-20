@@ -80,7 +80,7 @@ dill_sha=e27c4e6597f5b8fd12518a82d2f3e59d87ca59625f43bbdda6cc47fa85943cc0
 pkl_sha=618f13955d755cafbfe8c9cba1d27635848cd49dbc6abffd398d2751db1231bf
 agent_version=0.8.1
 schema_sha=47a8dbdc127e947238308cb7a863122e6de128ee6d2e893c677d3117f36f0948
-candidate_version=0.27.0
+candidate_version=0.28.0
 candidate_sha=cc4b6ae6ad0b4ada3a58778a94cbe2abb9eb844b06f52ffeda45c30a24fe107e
 if [[ ${PILOT_CANDIDATE:-} == true ]]; then
   agent_version=$candidate_version

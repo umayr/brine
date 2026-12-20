@@ -56,7 +56,7 @@ func TestAutomationLifecycleBindsReviewedHeadAndPreservesRecovery(t *testing.T) 
 	unknown := false
 	refuse := ""
 	var capsUnavailable atomic.Bool
-	raw, e := os.ReadFile("../dill/testdata/dill-0.27.0/preflight/preview-up-config-noop.json")
+	raw, e := os.ReadFile("../dill/testdata/dill-0.28.0/preflight/preview-up-config-noop.json")
 	if e != nil {
 		t.Fatal(e)
 	}
