@@ -348,7 +348,7 @@ func run() error {
 	srv.Version = version
 	if own != nil && localStacksUseAgent {
 		srv.EnableLocalAgent(own.Client())
-		srv.SetShutdownDrain(own.Drain, localAgentCancelGrace)
+		srv.SetShutdownDrain(own.Drain)
 		// What the agent refuses or handles differently is logged and shown,
 		// never silent. It is found again at every start, after the stores it
 		// reads are open, and finishes before they close.
@@ -360,6 +360,7 @@ func run() error {
 			}
 		}
 		in, closeInventory := openLocalInventory(cfg.DataDir, cfg.Engine, st, docker.ListContainers, secretRecord, filepath.Join(cfg.DataDir, "local-agent", "pkl-cache"))
+		in.engineSocket = cfg.EngineSocket
 		defer startLocalInventory(ctx, in, closeInventory, srv.NoteLocalInventory, log.Printf, time.Now)()
 	}
 	if cfg.AgentsEnabled {

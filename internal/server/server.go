@@ -51,8 +51,7 @@ type Server struct {
 	remoteCancel context.CancelFunc
 	// drain, when set, runs first when Brine stops: running deploys finish
 	// while Brine still answers. See SetShutdownDrain.
-	drain      func()
-	drainGrace time.Duration
+	drain func() time.Time
 	// stopping are the workers a stopping Brine waits for after the drain, so
 	// each records how what it started ended.
 	stopping           []stoppingWorker
@@ -272,11 +271,12 @@ func (s *Server) Run(ctx context.Context) (runErr error) {
 		// Deploys still running finish first, while pages, the API and webhooks
 		// still answer; no new one starts.
 		if s.drain != nil {
-			s.drain()
+			// The workers stopped with ctx, but one may still be waiting for
+			// a deploy the drain cancelled, to record how it ended. Only a
+			// Brine with its own agent has such deploys.
+			deadline := s.drain()
+			awaitStopping(s.stopping, time.Until(deadline))
 		}
-		// The workers stopped with ctx, but one may still be waiting for a
-		// deploy the drain cancelled, to record how it ended.
-		awaitStopping(s.stopping, s.drainGrace)
 		history.cutoff()
 		s.metadata.cutoff()
 		// Cancel snapshot transfers and hijacked sockets before HTTP shutdown.
@@ -299,7 +299,7 @@ type stoppingWorker struct {
 // awaitStopping waits for the workers, for up to grace in all, and logs each
 // one still running then.
 func awaitStopping(workers []stoppingWorker, grace time.Duration) {
-	limit := time.NewTimer(grace)
+	limit := time.NewTimer(max(grace, 0))
 	defer limit.Stop()
 	for i, w := range workers {
 		select {

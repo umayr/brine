@@ -23,11 +23,14 @@ import (
 
 // The budget of a stopping Brine, inside a container's --stop-timeout of 200s:
 // deploys its own agent is running get localAgentDrain to finish; those still
-// running then are cancelled and get localAgentCancelGrace for the step Dill is
-// in to end, so their outcome can be recorded as cancelled. One still running
-// after that may be recorded as unknown. HTTP shutdown takes up to 10s more.
+// running then are cancelled, and everything, the steps Dill is in and the
+// workers waiting for them, must end by localAgentShutdown after the drain
+// began, so their outcome can be recorded as cancelled. One still running then
+// may be recorded as unknown. HTTP shutdown takes up to 10s more, so Brine
+// always exits on its own. A Close without a Drain gives localAgentCancelGrace.
 const (
 	localAgentDrain       = 150 * time.Second
+	localAgentShutdown    = 190 * time.Second
 	localAgentCancelGrace = 40 * time.Second
 )
 
@@ -44,6 +47,8 @@ type localAgent struct {
 	logf        func(format string, args ...any)
 	// own is the last answer naming the engine this agent serves.
 	own atomic.Pointer[cachedOwn]
+	// deadline is when a stopping Brine's wait ends, set when Drain begins.
+	deadline atomic.Pointer[time.Time]
 }
 
 func deployAccess() agentapi.Access { return agentapi.Access_ACCESS_DEPLOY }
@@ -231,17 +236,25 @@ func (a *localAgent) OwnEngine(ctx context.Context) (hosts.OwnEngine, error) {
 // and the deploys it is running finish, for up to localAgentDrain. Brine still
 // answers meanwhile, so the deploys can be followed. Those still running after
 // it are cancelled.
-func (a *localAgent) Drain() {
+func (a *localAgent) Drain() (deadline time.Time) {
+	deadline = time.Now().Add(localAgentShutdown)
+	a.deadline.Store(&deadline)
 	if !a.service.Drain(localAgentDrain, a.logf) {
 		a.logf("a deploy was still running after %s, so it was cancelled; Dill records its outcome", localAgentDrain)
 	}
+	return deadline
 }
 
 // Close stops the agent. A deploy still running, one Drain cancelled or any
-// when Drain was not called, is cancelled and gets localAgentCancelGrace to end.
+// when Drain was not called, is cancelled and gets until the deadline Drain
+// set to end, or localAgentCancelGrace without a Drain.
 func (a *localAgent) Close() {
-	if !a.service.Shutdown(localAgentCancelGrace) {
-		a.logf("a deploy was still running %s after it was cancelled; its outcome may be recorded as unknown", localAgentCancelGrace)
+	wait := localAgentCancelGrace
+	if d := a.deadline.Load(); d != nil {
+		wait = max(time.Until(*d), 0)
+	}
+	if !a.service.Shutdown(wait) {
+		a.logf("a deploy was still running after it was cancelled, at the end of Brine's stop; its outcome may be recorded as unknown")
 	}
 	a.stop()
 	a.opening.Wait()

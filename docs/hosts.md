@@ -161,14 +161,14 @@ The rest moves with them:
 - When Brine stops (SIGTERM), it first stops taking deploys and lets the ones
   its own agent is running finish, for up to 150 seconds, logging which stacks
   it waits for. Pages, the API and webhooks keep answering meanwhile, so a
-  deploy can be followed to its end. A deploy still running then is cancelled
-  and gets up to 40 seconds more for the step Dill is in to end, so that it can
-  be recorded as cancelled; one still running after that may be recorded as
-  unknown. Webhook requests and Git auto-deploys wait for their deploy within
-  the same budget and record its outcome. HTTP shutdown takes up to 10 seconds
-  more, about 200 in all: give the container that stop timeout, as the commands
-  in the README do (`--stop-timeout 200`, or `stop_grace_period: 200s` in
-  Compose).
+  deploy can be followed to its end. A deploy still running then is cancelled,
+  and the step Dill is in has until 190 seconds after the stop began to end, so
+  that it can be recorded as cancelled; one still running then may be recorded
+  as unknown. Webhook requests and Git auto-deploys wait for their deploy within
+  the same deadline and record its outcome. HTTP shutdown takes up to 10 seconds
+  more, so Brine exits on its own within 200: give the container that stop
+  timeout, as the commands in the README do (`--stop-timeout 200`, or
+  `stop_grace_period: 200s` in Compose).
 - A managed container's own **Start**, **Stop** and **Restart** plan and apply
   for its one service in a single call, as the API does. Dill finds the service
   through the project, so the project is always sent and nothing runs by
@@ -206,7 +206,12 @@ Dill's `host` package:
   Dill's state folder **as Brine sees it**. A `dill` run by hand against that
   engine then uses that folder and its lock, and waits while Brine deploys the
   same stack. When Brine runs in a container, run it there:
-  `docker exec <brine> dill …` uses the bundled `dill` as the folder's owner. On
+  `docker exec <brine> dill --engine docker --engine-socket <socket> …` uses
+  the bundled `dill` as the folder's owner. Give it the engine and the
+  `--engine-socket` Brine was started with: Brine's container sets no
+  `DOCKER_HOST` or `CONTAINER_HOST`, so without them `dill` guesses, and on
+  Podman it guesses the rootless socket (`/run/user/0/podman/podman.sock` as
+  root) rather than the one Brine uses. On
   the host it works only when the data directory is mounted at the same path and
   the same user owns the folder; otherwise it refuses and says why. The marker
   stays after Brine is removed, until someone removes it with
@@ -218,7 +223,7 @@ Dill's `host` package:
 - Deploying works only through a local Unix engine socket. With another engine
   address, the agent only reads, and Brine logs why.
 - On SIGTERM Brine waits up to 150 seconds for its agent's running deploys,
-  then up to 40 seconds for those it cancelled (see above), so **the engine's stop timeout must be longer**: Docker
+  then until 190 seconds for those it cancelled (see above), so **the engine's stop timeout must be longer**: Docker
   sends SIGKILL after 10 seconds and systemd after 90 unless told otherwise. Use
   `docker run --stop-timeout 200`, `stop_grace_period: 200s` in Compose, or
   `TimeoutStopSec=200s` (which `packaging/brine.service` sets). A deploy still
@@ -599,11 +604,13 @@ stack, a reason and the fix:
   plan, deploy, stop, take down or tear down the stack. The line names the
   container and the label, never a value. Fix: take it down with the `dill`
   program bundled in Brine's image, which the line spells out with the stack's
-  file, name and engine, such as
-  `docker exec BRINE_CONTAINER dill -f /data/stacks/web/compose.pkl -p web --engine docker down -y`
+  file, name and engine, and Brine's `--engine-socket` when it was started with
+  one, such as
+  `docker exec BRINE_CONTAINER dill -f /data/stacks/web/compose.pkl -p web --engine docker --engine-socket unix:///var/run/docker.sock down -y`
   (`podman exec` with Podman; `BRINE_CONTAINER` is the name of Brine's
-  container), then plan and deploy it again so its containers are made without
-  the label. That `dill` refuses the down too while the stack's recipe still
+  container). On Docker that `dill` keeps the stack's network and reports it,
+  so it exits 1 though the down worked; that is expected. Then plan and deploy
+  it again so its containers are made without the label. That `dill` refuses the down too while the stack's recipe still
   declares secrets; such a stack waits for a later release, which will offer
   the removal on the stack page after a review that asks for the stack's name.
 - **differs, recipe reads outside its folder:** the agent evaluates a recipe

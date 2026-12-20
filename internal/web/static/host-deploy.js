@@ -26,44 +26,63 @@
     if (event.detail.target === result) result.querySelector('button, input, a')?.focus?.();
   });
 
-  // When Brine cannot be reached, as while it stops, the page says so: the
-  // deploy may still be finishing, and only its record says how it ended.
-  function showLost(section) {
+  // When the record cannot be read the page says why, and never shows success.
+  // Brine unreachable (a network error or a 5xx, as while it stops): the deploy
+  // may still be finishing. 401 or 403: the session may have expired. Another
+  // 4xx: the response's own message. The last answer, if any, stays in place.
+  function showProblem(section, status, message) {
     const final = section.querySelector('[data-host-final]');
-    if (!final || section.querySelector('[data-host-lost]')) return;
+    if (!final) return;
+    section.querySelector('[data-host-lost]')?.remove();
     const note = document.createElement('p');
     note.className = 'ui-notice ui-notice-warning';
     note.setAttribute('role', 'status');
     note.dataset.hostLost = '';
-    const reload = document.createElement('a');
-    // The stack's History lists the record once Brine answers again.
-    reload.href = location.pathname + '?tab=history';
-    reload.textContent = 'Reload to see its result';
-    note.append('Lost connection to Brine; the deploy may still be finishing. ', reload, '.');
+    const link = document.createElement('a');
+    if (status === 401 || status === 403) {
+      link.href = '/login?next=' + encodeURIComponent(location.pathname + '?tab=history');
+      link.textContent = 'Sign in again';
+      note.append('Your session may have expired. ', link, ' to see the deploy\'s result.');
+    } else if (status >= 400 && status < 500) {
+      note.textContent = (message || '').trim() || `Brine answered ${status}.`;
+    } else {
+      // The stack's History lists the record once Brine answers again.
+      link.href = location.pathname + '?tab=history';
+      link.textContent = 'Reload to see its result';
+      note.append('Lost connection to Brine; the deploy may still be finishing. ', link, '.');
+    }
     final.before(note);
   }
 
   async function readStatus(section, stack, id) {
     const final = section.querySelector('[data-host-final]');
+    let res;
     try {
-      const res = await fetch(`/web/stacks/${encodeURIComponent(stack)}/host/status?request=${encodeURIComponent(id)}`, { headers: brineHeaders({ 'HX-Request': 'true' }) });
-      if (!res.ok) throw new Error(String(res.status));
-      final.innerHTML = await res.text();
-      htmx.process(final);
+      res = await fetch(`/web/stacks/${encodeURIComponent(stack)}/host/status?request=${encodeURIComponent(id)}`, { headers: brineHeaders({ 'HX-Request': 'true' }) });
     } catch {
-      showLost(section);
+      showProblem(section, 0);
+      return;
     }
+    const body = await res.text().catch(() => '');
+    if (!res.ok) {
+      showProblem(section, res.status, body);
+      return;
+    }
+    final.innerHTML = body;
+    htmx.process(final);
   }
-  // The record keeps reading itself while the deploy runs; a read that cannot
-  // reach Brine leaves the last answer in place and says the connection is lost.
-  for (const type of ['htmx:sendError', 'htmx:responseError']) {
-    document.addEventListener(type, event => {
-      const elt = event.detail.elt;
-      if (!elt?.matches?.('[data-host-record]')) return;
-      const section = elt.closest('[data-host-review]');
-      if (section) showLost(section);
-    });
-  }
+  // The record keeps reading itself while the deploy runs; a read that fails
+  // leaves the last answer in place and says why.
+  document.addEventListener('htmx:sendError', event => {
+    const elt = event.detail.elt;
+    if (elt?.matches?.('[data-host-record]')) showProblem(elt.closest('[data-host-review]') || elt.parentElement, 0);
+  });
+  document.addEventListener('htmx:responseError', event => {
+    const elt = event.detail.elt;
+    if (!elt?.matches?.('[data-host-record]')) return;
+    const xhr = event.detail.xhr;
+    showProblem(elt.closest('[data-host-review]') || elt.parentElement, xhr.status, xhr.responseText);
+  });
   // Brine answering again takes the notice away.
   document.addEventListener('htmx:afterRequest', event => {
     const elt = event.detail.elt;

@@ -37,11 +37,10 @@ func (s *Server) EnableLocalAgent(client agentapi.HostServiceClient) {
 
 // SetShutdownDrain is startup-only: drain runs first when Brine stops, and
 // returns once the deploys Brine's own agent is running have finished or its
-// wait ran out. Then the webhook trigger worker and Git auto-deploy get up to
-// grace to record how what they started ended.
-func (s *Server) SetShutdownDrain(drain func(), grace time.Duration) {
-	s.drain, s.drainGrace = drain, grace
-}
+// wait ran out, with the deadline by which the stop must be over. Until then
+// the webhook trigger worker and Git auto-deploy may record how what they
+// started ended.
+func (s *Server) SetShutdownDrain(drain func() time.Time) { s.drain = drain }
 
 // NoteLocalInventory hands the pages what Brine found at startup about local
 // stacks that its own agent refuses or handles differently.

@@ -60,7 +60,7 @@ func TestRunDrainsBeforeHTTPShutsDown(t *testing.T) {
 	s := New(cfg, agent.NewLocalAgent(nil, dill.New("dill")), st, nil, nil, nil)
 	release := make(chan struct{})
 	drained := make(chan struct{})
-	s.SetShutdownDrain(func() { close(drained); <-release }, time.Second)
+	s.SetShutdownDrain(func() time.Time { close(drained); <-release; return time.Now().Add(time.Second) })
 	ctx, stop := context.WithCancel(context.Background())
 	ran := make(chan error, 1)
 	go func() { ran <- s.Run(ctx) }()
@@ -85,5 +85,42 @@ func TestRunDrainsBeforeHTTPShutsDown(t *testing.T) {
 		}
 	case <-time.After(15 * time.Second):
 		t.Fatal("run did not return after the drain")
+	}
+}
+
+// The workers are waited for only until the deadline the drain gave, and not
+// at all by a Brine without its own agent, so a stuck worker never holds the
+// stop past it.
+func TestRunWaitsForWorkersOnlyUntilTheDrainsDeadline(t *testing.T) {
+	for name, drain := range map[string]func() time.Time{
+		"deadline passed": func() time.Time { return time.Now().Add(-time.Second) },
+		"no drain":        nil,
+	} {
+		t.Run(name, func(t *testing.T) {
+			cfg := config.Default()
+			cfg.DataDir = t.TempDir()
+			cfg.Bind, cfg.Port = "127.0.0.1", "0"
+			st, err := store.NewFSStore(cfg.DataDir)
+			if err != nil {
+				t.Fatal(err)
+			}
+			s := New(cfg, agent.NewLocalAgent(nil, dill.New("dill")), st, nil, nil, nil)
+			if drain != nil {
+				s.SetShutdownDrain(drain)
+			}
+			s.stopping = []stoppingWorker{{"a stuck worker", make(chan struct{})}}
+			ctx, stop := context.WithCancel(context.Background())
+			ran := make(chan error, 1)
+			go func() { ran <- s.Run(ctx) }()
+			stop()
+			select {
+			case err := <-ran:
+				if err != nil {
+					t.Fatalf("run: %v", err)
+				}
+			case <-time.After(15 * time.Second):
+				t.Fatal("run waited for the stuck worker")
+			}
+		})
 	}
 }

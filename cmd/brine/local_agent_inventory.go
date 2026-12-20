@@ -40,6 +40,10 @@ type localInventory struct {
 	// engine is Brine's engine name, docker or podman, for the commands the
 	// findings give.
 	engine string
+	// engineSocket is Brine's --engine-socket, if it was given. The dill
+	// program in Brine's container is given it too: without it, it guesses,
+	// and on Podman it guesses the rootless socket.
+	engineSocket string
 }
 
 // outsideRoot is the words Pkl uses when a recipe reads a file outside the
@@ -68,7 +72,7 @@ const (
 	// fix is the dill program bundled in Brine's image, run by a person. That
 	// program refuses too when the recipe still declares secrets, which Brine
 	// does not know here, so both cases are given.
-	fixLabelledFmt = "Take it down with the dill program bundled in Brine: %[1]s exec BRINE_CONTAINER dill -f %[2]s -p %[3]s --engine %[1]s down -y, with BRINE_CONTAINER the name of Brine's container. On Docker that dill keeps the stack's network and reports it (\"remove manually after verifying ownership\"), so it exits 1 though the down worked: that is expected, and the network can stay. Then plan and deploy it again, so its containers are made without that label. If its recipe still declares secrets, that dill refuses the down too: wait for the later Brine release that offers this removal on the stack page"
+	fixLabelledFmt = "Take it down with the dill program bundled in Brine: %[1]s exec BRINE_CONTAINER dill -f %[2]s -p %[3]s --engine %[1]s%[4]s down -y, with BRINE_CONTAINER the name of Brine's container. On Docker that dill keeps the stack's network and reports it (\"remove manually after verifying ownership\"), so it exits 1 though the down worked: that is expected, and the network can stay. Then plan and deploy it again, so its containers are made without that label. If its recipe still declares secrets, that dill refuses the down too: wait for the later Brine release that offers this removal on the stack page"
 	reasonLabelFmt = "container %s carries %s, so the agent refuses to deploy over it as managed by the broker or strict secrets"
 	// The legacy secret gate's other refusals, which leave no label to see.
 	reasonRecord     = "Brine's retired strict-secret state still records it as secret-enabled, so the agent refuses to plan, deploy, start, restart or tear it down, even with no containers"
@@ -146,7 +150,7 @@ func (in localInventory) collect(ctx context.Context) web.LocalInventory {
 					continue
 				}
 				sort.Strings(labels)
-				say(s.Name, "refused", fmt.Sprintf(reasonLabelFmt, containerName(c), strings.Join(labels, ", ")), fmt.Sprintf(fixLabelledFmt, in.engineName(), shellQuote(s.PklPath), s.Name))
+				say(s.Name, "refused", fmt.Sprintf(reasonLabelFmt, containerName(c), strings.Join(labels, ", ")), fmt.Sprintf(fixLabelledFmt, in.engineName(), shellQuote(s.PklPath), s.Name, in.socketFlag()))
 			}
 		}
 		if in.confined == nil {
@@ -235,6 +239,7 @@ func runLocalAgentInventory(cfg *config.Config, out io.Writer) error {
 		secretRecord = func(stack string) (bool, error) { return state.SecretEnabled(secretbindings.DeploymentID(stack)) }
 	}
 	in, closeInventory := openLocalInventory(cfg.DataDir, cfg.Engine, st, containers, secretRecord, cache)
+	in.engineSocket = cfg.EngineSocket
 	defer closeInventory()
 
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Minute)
@@ -247,6 +252,15 @@ func runLocalAgentInventory(cfg *config.Config, out io.Writer) error {
 	}
 }
 
+// socketFlag is the dill program's --engine-socket for Brine's own engine, with
+// a leading space, or nothing when Brine was not given one.
+func (in localInventory) socketFlag() string {
+	if in.engineSocket == "" {
+		return ""
+	}
+	return " --engine-socket " + shellQuote(in.engineSocket)
+}
+
 // engineName is the engine the findings' commands name.
 func (in localInventory) engineName() string {
 	if in.engine == "podman" {
@@ -257,7 +271,7 @@ func (in localInventory) engineName() string {
 
 // shellQuote quotes a path for a POSIX shell when it needs it.
 func shellQuote(s string) string {
-	if s != "" && strings.Trim(s, "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789/._-") == "" {
+	if s != "" && strings.Trim(s, "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789/._:-") == "" {
 		return s
 	}
 	return "'" + strings.ReplaceAll(s, "'", `'\''`) + "'"

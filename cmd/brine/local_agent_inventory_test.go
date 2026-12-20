@@ -31,6 +31,7 @@ func inventoryOf(stacks ...*store.Stack) localInventory {
 func TestInventoryNamesEachReasonAndNothingElse(t *testing.T) {
 	in := inventoryOf(&store.Stack{Name: "plain"}, &store.Stack{Name: "brokered"}, &store.Stack{Name: "labelled", PklPath: "/data/stacks/labelled/compose.pkl"}, &store.Stack{Name: "reads-out"}, &store.Stack{Name: "remote", Host: "h1"})
 	in.engine = "podman"
+	in.engineSocket = "unix:///run/podman/podman.sock"
 	in.protected = func(s string) (bool, error) { return s == "brokered" || s == "remote", nil }
 	in.containers = func(context.Context) ([]engine.ContainerInfo, error) {
 		return []engine.ContainerInfo{
@@ -49,7 +50,7 @@ func TestInventoryNamesEachReasonAndNothingElse(t *testing.T) {
 		"labelled: refused: container labelled_web carries dill.broker.scope, dill.secret-enabled",
 		"reads-out: differs: its recipe reads outside its folder",
 		"Fix: Migrate it off the broker, or remove it, from its Variables tab.",
-		"Fix: Take it down with the dill program bundled in Brine: podman exec BRINE_CONTAINER dill -f /data/stacks/labelled/compose.pkl -p labelled --engine podman down -y, with BRINE_CONTAINER the name of Brine's container. On Docker that dill keeps the stack's network and reports it (\"remove manually after verifying ownership\"), so it exits 1 though the down worked: that is expected, and the network can stay. Then plan and deploy it again",
+		"Fix: Take it down with the dill program bundled in Brine: podman exec BRINE_CONTAINER dill -f /data/stacks/labelled/compose.pkl -p labelled --engine podman --engine-socket unix:///run/podman/podman.sock down -y, with BRINE_CONTAINER the name of Brine's container. On Docker that dill keeps the stack's network and reports it (\"remove manually after verifying ownership\"), so it exits 1 though the down worked: that is expected, and the network can stay. Then plan and deploy it again",
 		"If its recipe still declares secrets, that dill refuses the down too: wait for the later Brine release",
 		"Fix: Move the file it reads into the stack's folder",
 	} {
