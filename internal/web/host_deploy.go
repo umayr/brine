@@ -530,6 +530,13 @@ func missingEntrypoint(stack *store.Stack) error {
 	return fmt.Errorf("its entrypoint %s is not among the stack's files", stack.EffectiveEntrypoint())
 }
 
+// planTimeoutTitles say which phase of a Plan ran out of time.
+var planTimeoutTitles = map[string]string{
+	hostdeploy.PhaseStack:  "Another request on this stack didn't finish in time",
+	hostdeploy.PhaseAnswer: "The host didn't answer in time",
+	hostdeploy.PhaseUpload: "The upload to the host didn't finish in time",
+}
+
 func (h *Handler) hostPlan(w http.ResponseWriter, r *http.Request) {
 	stack, ok := h.hostAccess(w, r, true)
 	if !ok {
@@ -566,15 +573,20 @@ func (h *Handler) hostPlan(w http.ResponseWriter, r *http.Request) {
 		// Stop and down can go on without the project; the review says so.
 		src = hostdeploy.Source{}
 	}
-	ctx, cancel := context.WithTimeout(r.Context(), 10*time.Minute)
-	defer cancel()
-	rec, err := h.hostDeploy.Plan(ctx, hostdeploy.PlanInput{
+	// Each phase of the Plan has its own bound (hostdeploy.PlanAnswerTimeout,
+	// PlanUploadTimeout); the page's request is not bounded again here.
+	rec, err := h.hostDeploy.Plan(r.Context(), hostdeploy.PlanInput{
 		Stack: stack.Name, Host: host, Actor: auth.Identity(r), Entrypoint: stack.EffectiveEntrypoint(),
 		Variables: vars, Source: src, Action: action,
 		// Only this page sets it: it is a person's review, in a browser session
 		// that passed the CSRF check (hostAccess), and Automate refuses it.
 		AllowBrokerRemoval: r.PostFormValue("acknowledge_broker") == "on",
 	})
+	if timeout := (*hostdeploy.TimeoutError)(nil); errors.As(err, &timeout) {
+		// Whatever was under way, no review was stored.
+		h.hostNotice(w, r, hostNoticeData{Tone: "warn", Title: planTimeoutTitles[timeout.Phase], Text: "Nothing was planned; try again."})
+		return
+	}
 	if err != nil {
 		h.hostNotice(w, r, h.stackMessage(stack, err))
 		return
