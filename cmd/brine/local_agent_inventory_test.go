@@ -667,3 +667,30 @@ func TestInventoryMovesOnlyWhatAContainerKeptInAFolderWithProjectFiles(t *testin
 		t.Errorf("many entries:\n%s", out.String())
 	}
 }
+
+// A folder that holds Pkl modules, with no recorded plain file, is the
+// project's too: only what a container wrote is moved, and PklProject counts.
+func TestInventoryKeepsPklModulesOfABoundFolder(t *testing.T) {
+	data := t.TempDir()
+	root := filepath.Join(data, "stacks", "app")
+	for _, file := range []string{"lib/m.pkl", "lib/sub/PklProject", "lib/cache.db"} {
+		if err := os.MkdirAll(filepath.Dir(filepath.Join(root, file)), 0o700); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(filepath.Join(root, file), []byte("x"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	in := inventoryOf(&store.Stack{Name: "app", PklPath: filepath.Join(root, "compose.pkl")})
+	in.dataDir = data
+	in.containers = func(context.Context) ([]engine.ContainerInfo, error) {
+		return []engine.ContainerInfo{{ID: "1", Name: "/app_web", Stack: "app", Labels: map[string]string{"dill.managed": "true", "dill.stack": "app", "dill.service": "web"}}}, nil
+	}
+	in.bindSources = func(context.Context, string) ([]string, error) { return []string{filepath.Join(root, "lib")}, nil }
+	var out bytes.Buffer
+	in.report(context.Background(), &out)
+	got := out.String()
+	if !strings.Contains(got, "mv '"+root+"/lib/cache.db'") || strings.Contains(got, "mv '"+root+"/lib' ") || strings.Contains(got, "m.pkl'") || strings.Contains(got, "PklProject'") {
+		t.Fatalf("\n%s", got)
+	}
+}

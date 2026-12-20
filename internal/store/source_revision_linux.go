@@ -102,9 +102,11 @@ func sourceStateAt(ctx context.Context, stacks int, dir, name string) (SourceVie
 		return v, nil, ErrSourceUnavailable
 	}
 	v.Files = make(map[string][]byte)
-	size, entries := 0, 0
-	var walk func(*os.File, string) error
-	walk = func(dir *os.File, prefix string) error {
+	size, entries, visited := 0, 0, 0
+	// relaxed: the folder, or one above it, is not exactly 0700, which only a
+	// plain file may rely on.
+	var walk func(*os.File, string, bool) error
+	walk = func(dir *os.File, prefix string, relaxed bool) error {
 		for {
 			if err := ctx.Err(); err != nil {
 				return err
@@ -117,9 +119,9 @@ func sourceStateAt(ctx context.Context, stacks int, dir, name string) (SourceVie
 				return ErrSourceUnavailable
 			}
 			item := es[0]
-			entries++
-			if entries > 256 {
-				return ErrSourceUnavailable
+			// What a container keeps is looked past, but not without end.
+			if visited++; visited > 100000 {
+				return &folderError{strings.TrimSuffix(prefix, "/"), "holds too many entries to look through; move its data out of the stack's folder"}
 			}
 			p := prefix + item.Name()
 			if p == "meta.json" {
@@ -132,15 +134,21 @@ func sourceStateAt(ctx context.Context, stacks int, dir, name string) (SourceVie
 				v.Ignored = append(v.Ignored, p)
 				continue
 			}
+			if relaxed && !item.IsDir() && isPklName(item.Name()) {
+				return &folderError{strings.TrimSuffix(prefix, "/"), "holds Pkl files; run chmod 700 on it"}
+			}
+			if entries++; entries > 256 {
+				return ErrSourceUnavailable
+			}
 			if plain && !plainKeptPath(p) || !plain && !sourcePathOK(p, item.IsDir()) {
 				return ErrSourceUnavailable
 			}
 			if item.IsDir() {
-				sub, _, err := openSourceKind(int(dir.Fd()), item.Name(), true, true)
+				sub, subst, err := openSourceKind(int(dir.Fd()), item.Name(), true, true)
 				if err != nil {
 					return folderUnavailable(int(dir.Fd()), item.Name(), p)
 				}
-				err = walk(sub, p+"/")
+				err = walk(sub, p+"/", relaxed || subst.Mode&07777 != 0700)
 				sub.Close()
 				if err != nil {
 					return err
@@ -161,7 +169,7 @@ func sourceStateAt(ctx context.Context, stacks int, dir, name string) (SourceVie
 		}
 		return nil
 	}
-	if e = walk(root, ""); e != nil {
+	if e = walk(root, "", false); e != nil {
 		return v, nil, e
 	}
 	// A file the stack keeps that is missing, or is a folder now, is a source that
