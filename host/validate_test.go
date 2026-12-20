@@ -320,7 +320,7 @@ func TestValidateSecretRecipeIsMasked(t *testing.T) {
 				t.Fatal(err)
 			}
 			got := validate(t, "/", entrypoint, map[string]string{"TOKEN": "planted-variable"}, nil)
-			if got.Valid || got.Reason != host.ReasonInvalidConfig || got.Detail != "Secret configuration or source unavailable." || len(got.Diagnostics) != 0 {
+			if got.Valid || got.Reason != host.ReasonSecretUnavailable || got.Detail != "Secret configuration or source unavailable." || len(got.Diagnostics) != 0 {
 				t.Fatal(got)
 			}
 		})

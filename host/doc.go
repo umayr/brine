@@ -110,7 +110,7 @@
 // next and is not recreated for a new copy. Unless [Recipe.ShipBinds] is set,
 // neither Plan nor Apply creates a folder or copies a file into it.
 //
-// Plan and Apply refuse with [ReasonInvalidConfig], before any change, a
+// Plan and Apply refuse with [ReasonDataLeftBehind], before any change, a
 // container whose bind source would move from a path that holds something to
 // one that is missing or an empty directory, and name both: move the data
 // first. A source that ShipBinds is about to fill is not refused for that
@@ -297,6 +297,17 @@
 // A [Plan] shows configuration values as the dill plan command does, with
 // environment values redacted, so a variable used elsewhere, such as in an
 // image tag, is visible there to the reviewer.
+//
+// # Reasons for an invalid recipe
+//
+// A recipe that loads but cannot be used is refused with [ReasonInvalidConfig],
+// or with a reason of its own where a consumer needs to tell the cases apart:
+// [ReasonSecretUnavailable] for a recipe whose secret configuration or source is
+// unavailable, with a fixed Detail that says no more, and [ReasonDataLeftBehind]
+// for a bind source that would move away from data. Their Detail text is
+// unchanged from when both were [ReasonInvalidConfig]. A consumer that does not
+// know a newer reason calls [Reason.Base], which gives [ReasonInvalidConfig] for
+// these two and the reason itself for every other, and shows Detail.
 //
 // # Detail text
 //

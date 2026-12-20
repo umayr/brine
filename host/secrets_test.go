@@ -150,7 +150,9 @@ func TestSecretRequirements(t *testing.T) {
 	const plain = `config { name = "app"; engine = "docker"; services { ["web"] { image = "busybox" } } }`
 	// Declared but granted to no service.
 	const ungranted = `config { name = "app"; engine = "docker"; secrets { new { name = "db" } }; services { ["web"] { image = "busybox" } } }`
-	root := project(t, map[string]string{"main.pkl": amends + stack, "conflict.pkl": amends + conflict, "broken.pkl": amends + "config { name = 1 }", "plain.pkl": amends + plain, "ungranted.pkl": amends + ungranted})
+	// Granted, never declared.
+	const undeclared = `config { name = "app"; engine = "docker"; services { ["web"] { image = "busybox"; secrets { new { name = "db"; target = "/run/secrets/db" } } } } }`
+	root := project(t, map[string]string{"main.pkl": amends + stack, "conflict.pkl": amends + conflict, "broken.pkl": amends + "config { name = 1 }", "plain.pkl": amends + plain, "ungranted.pkl": amends + ungranted, "undeclared.pkl": amends + undeclared})
 	requirements := func(name, file string) ([]host.SecretGrant, error) {
 		entrypoint, err := filepath.Rel("/", filepath.Join(root, file))
 		if err != nil {
@@ -178,6 +180,14 @@ func TestSecretRequirements(t *testing.T) {
 	refusedWith(t, err, host.ReasonInvalidRequest)
 	_, err = requirements("app", "conflict.pkl")
 	refusedWith(t, err, host.ReasonInvalidConfig)
+	// A grant that no declaration backs is a secret configuration that is
+	// unavailable, with the fixed detail and a reason of its own.
+	_, err = requirements("app", "undeclared.pkl")
+	refusedWith(t, err, host.ReasonSecretUnavailable)
+	var refusal *host.Error
+	if !errors.As(err, &refusal) || refusal.Detail != "Secret configuration or source unavailable." || refusal.Reason.Base() != host.ReasonInvalidConfig {
+		t.Fatal(err)
+	}
 	_, err = requirements("app", "broken.pkl")
 	refusedWith(t, err, host.ReasonEvaluationFailed)
 }
