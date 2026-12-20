@@ -105,6 +105,15 @@ func startOwnAgent(t *testing.T) *ownAgentRig {
 	return &ownAgentRig{own: own, containers: containers, described: d, address: address, kind: kind, schema: string(schema), workspace: workspace}
 }
 
+// ownService deploys through Brine's own agent the way the server does. Its
+// data directory is new, so no process quarantine record names a stack: the
+// check admits all, where the server reads the real records.
+func ownService(t *testing.T, own *localAgent) *hostdeploy.Service {
+	svc := hostdeploy.New(ownHost{own}, hostdeploy.NewStore(t.TempDir()), nil)
+	svc.Quarantine = func(string) error { return nil }
+	return svc
+}
+
 // TestBrinesOwnAgentPlansOnARealEngine starts Brine's own agent the way Brine
 // does and has it upload and plan a synthetic stack. Nothing is applied, so the
 // engine is not changed. See startOwnAgent for the engine it needs.
@@ -115,7 +124,7 @@ func TestBrinesOwnAgentPlansOnARealEngine(t *testing.T) {
 	stack := fmt.Sprintf("b5a-%d", time.Now().UnixNano()%1_000_000)
 	main := fmt.Sprintf("amends \"dill.pkl\"\nconfig {\n  engine = %q\n  services {\n    [\"web\"] {\n      image = \"docker.io/library/alpine:3.22\"\n      command = List(\"sleep\", \"3600\")\n    }\n  }\n}\n", kind)
 	files := map[string]string{"dill.pkl": string(schema), "main.pkl": main}
-	svc := hostdeploy.New(ownHost{own}, hostdeploy.NewStore(t.TempDir()), nil)
+	svc := ownService(t, own)
 	rec, err := svc.Plan(t.Context(), hostdeploy.PlanInput{Stack: stack, Host: "local", Actor: "owner", Entrypoint: "main.pkl",
 		Source: hostdeploy.Source{Kind: "workspace", Archive: func() (io.ReadCloser, error) {
 			return hostdeploy.ArchiveFiles([]string{"dill.pkl", "main.pkl"}, func(n string) (string, error) { return files[n], nil })
@@ -160,7 +169,7 @@ func TestBrinesOwnAgentKeepsRelativeBinds(t *testing.T) {
 		t.Fatal(err)
 	}
 	main := fmt.Sprintf("amends \"dill.pkl\"\nconfig {\n  engine = %q\n  services {\n    [\"web\"] {\n      image = \"docker.io/library/alpine:3.22\"\n      command = List(\"sleep\", \"3600\")\n      mounts { new BindMount { source = \"./data\"; target = \"/data\" } }\n    }\n  }\n}\n", rig.kind)
-	svc := hostdeploy.New(ownHost{rig.own}, hostdeploy.NewStore(t.TempDir()), nil)
+	svc := ownService(t, rig.own)
 	deploy := func(files map[string]string) *agentapi.DeployPlan {
 		t.Helper()
 		names := slices.Sorted(maps.Keys(files))
