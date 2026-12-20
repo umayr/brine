@@ -229,7 +229,7 @@ config {
 		}
 		var out []string
 		for _, c := range plan.GetChanges() {
-			if c.GetResource().GetKind() == "container" && c.GetVerb() != "" && c.GetVerb() != "none" && c.GetVerb() != "unchanged" {
+			if c.GetResource().GetKind() == "container" && c.GetVerb() != "none" {
 				out = append(out, c.GetVerb()+" "+c.GetResource().GetName())
 			}
 		}
@@ -247,10 +247,8 @@ config {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got := changedContainers(rotated); len(got) == 0 {
-		t.Fatalf("a rotated secret planned no change to the service that reads it: %s", rotated.Plan)
-	} else {
-		t.Logf("rotation plans: %v", got)
+	if got := changedContainers(rotated); len(got) != 1 || !strings.HasPrefix(got[0], "recreate ") {
+		t.Fatalf("a rotated secret did not plan to recreate the service that reads it: %v %s", got, rotated.Plan)
 	}
 	provider.value.Store(value)
 
