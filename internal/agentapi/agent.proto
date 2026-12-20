@@ -521,6 +521,12 @@ message DeployRequest {
   bool force_image_removal = 12;
   // timeout bounds waiting for health and jobs. Unset means Dill's default.
   google.protobuf.Duration timeout = 13;
+  // allow_broker_removal lets a stop, down or teardown of a stack whose
+  // containers carry Dill's secret broker or secret-enabled labels go ahead.
+  // It is bound by the plan's digest. The agent refuses it on any other action.
+  // An agent that does not know the field ignores it and so still refuses such
+  // a stack.
+  bool allow_broker_removal = 14;
 }
 
 message PlanRequest {

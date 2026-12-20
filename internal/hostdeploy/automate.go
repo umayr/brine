@@ -34,6 +34,11 @@ var ErrReviewReplaced = errors.New("the review was replaced before it was sent")
 // by labels.
 func (s *Service) Automate(ctx context.Context, in PlanInput, before func() error) (AutomateResult, error) {
 	var out AutomateResult
+	// A trigger has no person to read the review that acknowledges the broker's
+	// labels.
+	if in.AllowBrokerRemoval {
+		return out, ErrBrokerRemoval
+	}
 	a, _ := normalAction(in.Action)
 	labels := a == ActionDown && !in.scoped() && in.Confirm != "" && in.Confirm == in.Stack
 	if !NeedsProject(a) && !in.scoped() && !in.Transient {
