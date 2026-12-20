@@ -1148,3 +1148,21 @@ func TestUploadReplacesOnlyWhatIsNotThere(t *testing.T) {
 		t.Fatalf("the folder was touched: %q %v", data, err)
 	}
 }
+
+func TestHostRequestCarriesTheBrokerRemovalAcknowledgement(t *testing.T) {
+	s := &Service{}
+	request := func(action agentapi.DeployAction, allow bool) host.Request {
+		t.Helper()
+		got, err := s.hostRequest(&Deploying{}, &agentapi.DeployRequest{Action: action, Stack: "app", AllowBrokerRemoval: allow})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return got
+	}
+	if !request(agentapi.DeployAction_DEPLOY_ACTION_DOWN, true).AllowBrokerRemoval {
+		t.Error("the acknowledgement was dropped")
+	}
+	if request(agentapi.DeployAction_DEPLOY_ACTION_DOWN, false).AllowBrokerRemoval {
+		t.Error("an acknowledgement was added")
+	}
+}

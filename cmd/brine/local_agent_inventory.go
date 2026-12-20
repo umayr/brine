@@ -37,13 +37,6 @@ type localInventory struct {
 	// confined evaluates the stack's recipe as an agent does, inside its own
 	// folder. It reports whether the recipe reaches outside it.
 	confined func(ctx context.Context, stack *store.Stack) (outside bool, err error)
-	// engine is Brine's engine name, docker or podman, for the commands the
-	// findings give.
-	engine string
-	// engineSocket is Brine's --engine-socket, if it was given. The dill
-	// program in Brine's container is given it too: without it, it guesses,
-	// and on Podman it guesses the rootless socket.
-	engineSocket string
 }
 
 // outsideRoot is the words Pkl uses when a recipe reads a file outside the
@@ -68,12 +61,13 @@ const (
 	fixBroker     = "Migrate it off the broker, or remove it, from its Variables tab"
 	reasonOutside = "its recipe reads outside its folder; the agent evaluates only that folder, so validate, plan and deploy fail there"
 	fixOutside    = "Move the file it reads into the stack's folder (for a Git stack, its subfolder) and import it from there"
-	// The agent refuses Stop, Down and Teardown of such a stack too, so the
-	// fix is the dill program bundled in Brine's image, run by a person. That
-	// program refuses too when the recipe still declares secrets, which Brine
-	// does not know here, so both cases are given.
-	fixLabelledFmt = "Take it down with the dill program bundled in Brine: %[1]s exec BRINE_CONTAINER dill -f %[2]s -p %[3]s --engine %[1]s%[4]s down -y, with BRINE_CONTAINER the name of Brine's container. On Docker that dill keeps the stack's network and reports it (\"remove manually after verifying ownership\"), so it exits 1 though the down worked: that is expected, and the network can stay. Then plan and deploy it again, so its containers are made without that label. If its recipe still declares secrets, that dill refuses the down too: wait for the later Brine release that offers this removal on the stack page"
-	reasonLabelFmt = "container %s carries %s, so the agent refuses to deploy over it as managed by the broker or strict secrets"
+	// The agent refuses Stop, Down and Teardown of such a stack too, until a
+	// person reviews one with the labels acknowledged on the stack page.
+	fixLabelled = "Take it down from the stack page: Stop, Down and Teardown each offer a review that acknowledges those labels, and ask for the stack's name. Brine does not clean up the broker's registrations or any secret store, and a down is refused if the project has down hooks. Then plan and deploy it again, so its containers are made without that label"
+	// A stack that also has the retired record keeps being refused after the
+	// removal, so its fix is the record's.
+	fixLabelledWithRecord = "Take it down from the stack page: Stop, Down and Teardown each offer a review that acknowledges those labels, and ask for the stack's name. Brine does not clean up the broker's registrations or any secret store, and a down is refused if the project has down hooks. The retired strict-secret record, listed above, stays after the removal and still keeps Brine from deploying it again: see that finding's fix"
+	reasonLabelFmt        = "container %s carries %s, so the agent refuses to deploy over it as managed by the broker or strict secrets"
 	// The legacy secret gate's other refusals, which leave no label to see.
 	reasonRecord     = "Brine's retired strict-secret state still records it as secret-enabled, so the agent refuses to plan, deploy, start, restart or tear it down, even with no containers"
 	fixRecord        = "Brine offers no way to clear that record yet. Stop and Down still work. Keep the stack as it is until a reviewed removal of the record is available, or create it again under a new name, which has no record"
@@ -118,6 +112,7 @@ func (in localInventory) collect(ctx context.Context) web.LocalInventory {
 		inv.Findings = append(inv.Findings, web.LocalInventoryFinding{Stack: stack, Kind: kind, Reason: reason, Fix: fix})
 	}
 	for _, s := range local {
+		hasRecord := false
 		if in.protected != nil {
 			if protected, err := in.protected(s.Name); err != nil {
 				incomplete("whether %s uses the retired secret broker, which is unreadable", s.Name)
@@ -129,6 +124,7 @@ func (in localInventory) collect(ctx context.Context) web.LocalInventory {
 			if enabled, err := in.secretRecord(s.Name); err != nil {
 				incomplete("whether %s has a retired strict-secret record, which is unreadable", s.Name)
 			} else if enabled {
+				hasRecord = true
 				say(s.Name, "refused", reasonRecord, fixRecord)
 			}
 		}
@@ -150,7 +146,7 @@ func (in localInventory) collect(ctx context.Context) web.LocalInventory {
 					continue
 				}
 				sort.Strings(labels)
-				say(s.Name, "refused", fmt.Sprintf(reasonLabelFmt, containerName(c), strings.Join(labels, ", ")), fmt.Sprintf(fixLabelledFmt, in.engineName(), shellQuote(s.PklPath), s.Name, in.socketFlag()))
+				say(s.Name, "refused", fmt.Sprintf(reasonLabelFmt, containerName(c), strings.Join(labels, ", ")), labelledFix(hasRecord))
 			}
 		}
 		if in.confined == nil {
@@ -238,8 +234,7 @@ func runLocalAgentInventory(cfg *config.Config, out io.Writer) error {
 		defer state.Close()
 		secretRecord = func(stack string) (bool, error) { return state.SecretEnabled(secretbindings.DeploymentID(stack)) }
 	}
-	in, closeInventory := openLocalInventory(cfg.DataDir, cfg.Engine, st, containers, secretRecord, cache)
-	in.engineSocket = cfg.EngineSocket
+	in, closeInventory := openLocalInventory(cfg.DataDir, st, containers, secretRecord, cache)
 	defer closeInventory()
 
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Minute)
@@ -252,36 +247,11 @@ func runLocalAgentInventory(cfg *config.Config, out io.Writer) error {
 	}
 }
 
-// socketFlag is the dill program's --engine-socket for Brine's own engine, with
-// a leading space, or nothing when Brine was not given one.
-func (in localInventory) socketFlag() string {
-	if in.engineSocket == "" {
-		return ""
-	}
-	return " --engine-socket " + shellQuote(in.engineSocket)
-}
-
-// engineName is the engine the findings' commands name.
-func (in localInventory) engineName() string {
-	if in.engine == "podman" {
-		return "podman"
-	}
-	return "docker"
-}
-
-// shellQuote quotes a path for a POSIX shell when it needs it.
-func shellQuote(s string) string {
-	if s != "" && strings.Trim(s, "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789/._:-") == "" {
-		return s
-	}
-	return "'" + strings.ReplaceAll(s, "'", `'\''`) + "'"
-}
-
 // openLocalInventory gathers the inventory's sources: the stacks, the retired
 // broker's state opened read-only, the engine's containers and Pkl with cache.
 // The returned func closes what it opened.
-func openLocalInventory(dataDir, engineName string, st *store.FSStore, containers func(context.Context) ([]engine.ContainerInfo, error), secretRecord func(string) (bool, error), cache string) (localInventory, func()) {
-	in := localInventory{stacks: st.ListReadable, containers: containers, secretRecord: secretRecord, engine: engineName}
+func openLocalInventory(dataDir string, st *store.FSStore, containers func(context.Context) ([]engine.ContainerInfo, error), secretRecord func(string) (bool, error), cache string) (localInventory, func()) {
+	in := localInventory{stacks: st.ListReadable, containers: containers, secretRecord: secretRecord}
 	closer := func() {}
 	records := legacybroker.Open(dataDir)
 	if state, err := legacybroker.OpenStateReadOnly(dataDir, records); err == nil {
@@ -389,4 +359,12 @@ func confinedCheck(dataDir string, st store.StackStore, cache string) func(conte
 		// would fail the same way through the dill program.
 		return false, nil
 	}
+}
+
+// labelledFix is the fix for a labelled stack: the record's when it has one too.
+func labelledFix(hasRecord bool) string {
+	if hasRecord {
+		return fixLabelledWithRecord
+	}
+	return fixLabelled
 }
