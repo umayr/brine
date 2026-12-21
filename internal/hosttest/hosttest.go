@@ -12,6 +12,7 @@ import (
 	"net/http/httptest"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"sync"
 	"time"
 
@@ -208,6 +209,7 @@ func (l *Lab) Close() {
 
 // Agent is one running synthetic host.
 type Agent struct {
+	run    func(context.Context)
 	cancel context.CancelFunc
 	ended  chan struct{}
 	once   sync.Once
@@ -216,6 +218,42 @@ type Agent struct {
 // Stop disconnects the host and keeps it from connecting again.
 func (a *Agent) Stop() {
 	a.once.Do(func() { a.cancel(); <-a.ended })
+}
+
+// Reconnect connects a stopped host again, with the pairing it has, and waits
+// until Brine has it.
+func (a *Agent) Reconnect(m *hosts.Manager, name string) error {
+	// Brine notices the end of the old connection a little after Stop, and must
+	// not take it for the new one.
+	connected := func() bool {
+		return slices.ContainsFunc(m.List(), func(h hosts.Host) bool { return h.Name == name && h.Connected })
+	}
+	for deadline := time.Now().Add(15 * time.Second); connected(); time.Sleep(20 * time.Millisecond) {
+		if time.Now().After(deadline) {
+			return fmt.Errorf("host %q stayed connected", name)
+		}
+	}
+	a.start()
+	a.once = sync.Once{}
+	return waitConnected(m, name)
+}
+
+func (a *Agent) start() {
+	ctx, cancel := context.WithCancel(context.Background())
+	ended := make(chan struct{})
+	a.cancel, a.ended = cancel, ended
+	go func() { defer close(ended); a.run(ctx) }()
+}
+
+func waitConnected(m *hosts.Manager, name string) error {
+	for deadline := time.Now().Add(15 * time.Second); time.Now().Before(deadline); time.Sleep(20 * time.Millisecond) {
+		for _, h := range m.List() {
+			if h.Name == name && h.Connected && h.Description != nil {
+				return nil
+			}
+		}
+	}
+	return fmt.Errorf("host %q did not connect", name)
 }
 
 var joinArg = regexp.MustCompile(`^BRINE_JOIN=(\S+) `)
@@ -241,8 +279,6 @@ func (l *Lab) Pair(name string, access agentapi.Access, service *Service) (*Agen
 		return nil, err
 	}
 	service.access = a.Access
-	ctx, cancel := context.WithCancel(context.Background())
-	agent := &Agent{cancel: cancel, ended: make(chan struct{})}
 	var server agentapi.HostServiceServer = service
 	if service.Engine != nil {
 		kind := agentapi.EngineKind_ENGINE_KIND_DOCKER
@@ -251,17 +287,14 @@ func (l *Lab) Pair(name string, access agentapi.Access, service *Service) (*Agen
 		}
 		server = &withContainers{Service: &agenthost.Service{Version: "test", Access: a.Access, Engine: service.Engine, Kind: kind, Self: service.Self, AllowConsole: service.AllowConsole}, described: service}
 	}
-	go func() { defer close(agent.ended); _ = a.Run(ctx, server) }()
+	agent := &Agent{run: func(ctx context.Context) { _ = a.Run(ctx, server) }}
+	agent.start()
 	l.mu.Lock()
 	l.agents = append(l.agents, agent)
 	l.mu.Unlock()
-	for deadline := time.Now().Add(15 * time.Second); time.Now().Before(deadline); time.Sleep(20 * time.Millisecond) {
-		for _, h := range m.List() {
-			if h.Name == name && h.Connected && h.Description != nil {
-				return agent, nil
-			}
-		}
+	if err := waitConnected(m, name); err != nil {
+		agent.Stop()
+		return nil, err
 	}
-	agent.Stop()
-	return nil, fmt.Errorf("host %q did not connect", name)
+	return agent, nil
 }
