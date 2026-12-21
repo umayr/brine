@@ -129,6 +129,10 @@ func (s *Server) installAudit() {
 	s.router = audit.Middleware(s.audit, s.mux)(s.base)
 }
 
+// hostWatchInterval is how often each paired host's containers are read in the
+// background.
+const hostWatchInterval = time.Minute
+
 // Run starts HTTP until ctx is cancelled.
 func (s *Server) Run(ctx context.Context) (runErr error) {
 	defer s.web.CloseStaging()
@@ -185,6 +189,13 @@ func (s *Server) Run(ctx context.Context) (runErr error) {
 	}()
 	// Stops before the webhook and broker stores it reads are closed.
 	defer s.startBackups(workerCtx, broker)()
+	// Paired hosts are read in the background, for Attention and webhooks.
+	// Stops before the webhook store it writes to is closed.
+	if watcher := s.web.HostWatcher(s.observeHost); watcher != nil {
+		watched := make(chan struct{})
+		go func() { defer close(watched); watcher.Run(workerCtx, hostWatchInterval) }()
+		defer func() { stopWorkers(); <-watched }()
+	}
 	if s.agent != nil && s.agent.Dill() != nil {
 		rewritten := make(chan struct{})
 		go func() { defer close(rewritten); s.rewriteSecrets(workerCtx) }()
