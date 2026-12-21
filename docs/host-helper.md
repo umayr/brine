@@ -1,0 +1,157 @@
+# Host helper
+
+**Nothing uses the helper yet.** Deploys and the UI never call it, and Brine's
+agent does not connect to it. It exists so that a later release can run a
+service's save, restore and remove commands on the host, for owners who need the
+host itself (ZFS or LVM snapshots, an existing backup script) rather than a
+container.
+
+The helper is a small program that runs on the host, outside Brine's container.
+It runs only the scripts you list in its configuration file. It can't be sent a
+command, a path, an argument or an environment variable.
+
+> **A listed script runs with the helper's privileges, usually root, for anyone
+> who can deploy a stack that is allowed to use it.** List only scripts that are
+> safe for those people to run, limit each one with `stacks`, and treat every
+> value the script receives as input from them.
+
+The stack name is what the caller says it is. The helper can't verify it, so
+`stacks` limits what Brine will ask for, not what a compromised agent can.
+
+## Who can use the socket
+
+The helper listens on a Unix socket only; it has no network port. Anyone who can
+use the socket can run every listed name, with any stack, service and snapshot
+ID, and can cancel runs. That includes every process in a container that the
+socket's folder is mounted into.
+
+The socket belongs to the helper's user with mode `0600`. On Linux (and macOS)
+the helper also checks the connecting user: only root, the helper's own user and
+the ids in `allow_uids` are served.
+
+## Set up
+
+Linux, with systemd:
+
+```sh
+go build ./cmd/brine-host-helper
+sudo install -m 0755 brine-host-helper /usr/local/bin/brine-host-helper
+sudo install -d -m 0755 /etc/brine /usr/local/libexec/brine
+sudo install -m 0755 zfs-data.sh /usr/local/libexec/brine/zfs-data.sh
+sudo install -m 0600 host-helper.json /etc/brine/host-helper.json
+sudo install -m 0644 packaging/brine-host-helper.service /etc/systemd/system/
+sudo systemctl daemon-reload
+sudo systemctl enable --now brine-host-helper
+```
+
+`/etc/brine/host-helper.json`:
+
+```json
+{
+  "socket": "/run/brine-host-helper/helper.sock",
+  "state_dir": "/var/lib/brine-host-helper",
+  "commands": {
+    "zfs-data": {
+      "path": "/usr/local/libexec/brine/zfs-data.sh",
+      "args": ["tank/apps/immich"],
+      "timeout": "5m",
+      "stacks": ["immich"]
+    }
+  }
+}
+```
+
+- A name is lower-case letters, digits, `-` and `_`.
+- `path` is absolute. `args` are fixed. `timeout` is required, at most `24h`.
+- Leave `stacks` out to allow every stack.
+- Optional: `allow_uids` (more user ids to serve, for example when the engine
+  remaps the container's root) and `socket_gid` (give this group the socket,
+  mode `0660`).
+
+The configuration file, every script, the state folder, the socket's folder and
+**every folder above them** must belong to root or to the helper's user, must not
+be writable by group or others, and must not be a symlink. The helper refuses to
+start otherwise, and checks the script and its folders again before each run.
+The checks don't follow what a script itself calls: keep interpreters, sourced
+files and tools just as protected. Restart the helper after changing the
+configuration.
+
+Later, the agent's container will need the socket's folder, for example
+`-v /run/brine-host-helper:/run/brine-host-helper`. Mount the folder, not the
+socket, so that a restarted helper is still reachable.
+
+For rootless Docker or Podman, run the helper as that user with a user unit, and
+keep its socket and state in folders that user owns (for example under
+`/run/user/<uid>` and the home folder). Scripts then have only that user's
+privileges.
+
+## What a script gets
+
+No standard input, the working directory `/`, and only these variables:
+
+| Variable | Value |
+| --- | --- |
+| `PATH` | `/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin` |
+| `BRINE_OPERATION` | `save`, `restore` or `remove` |
+| `BRINE_SNAPSHOT_ID` | letters, digits, `-`, `_`; never starts with `-` |
+| `BRINE_STACK` | the stack name |
+| `BRINE_SERVICE` | letters, digits, `-`, `_`, `.` |
+| `BRINE_NAME` | the configured name |
+| `BRINE_RUN_ID` | lower-case letters, digits, `-` |
+
+Exit 0 means success. Make each operation safe to reason about after a failure:
+a script can be stopped at any point.
+
+Everything the script prints goes to the helper's own log
+(`journalctl -u brine-host-helper`), up to 64 KiB per run, and never to Brine.
+It may contain secrets.
+
+Don't leave processes running: whatever is left in the script's process group is
+killed, and the run is unknown.
+
+## Example: ZFS
+
+```sh
+#!/bin/sh
+set -eu
+dataset=$1 # fixed in the configuration
+snapshot="$dataset@brine-$BRINE_STACK-$BRINE_SERVICE-$BRINE_SNAPSHOT_ID"
+
+case "$BRINE_OPERATION" in
+  save)    zfs snapshot "$snapshot" ;;
+  # Without -r this refuses when newer snapshots exist, instead of destroying them.
+  restore) zfs rollback "$snapshot" ;;
+  remove)  zfs destroy "$snapshot" ;;
+  *)       exit 64 ;;
+esac
+```
+
+A snapshot of a running database is only crash-consistent.
+
+## Results
+
+- **success**: the script exited 0 and left nothing running.
+- **failed**: it exited with another code.
+- **unknown**: it timed out, was cancelled, was ended by a signal, left processes
+  running, or the helper stopped or the answer was lost. It may have changed
+  data. Check the host.
+
+A **refused** request did not run: an unlisted name, a stack that isn't allowed,
+a malformed field, an unsafe script, a run ID used with different fields, four
+runs already in progress, or another run for the same stack and service.
+
+- A run ID runs at most once, also after a restart. Repeating the same request
+  returns the recorded result.
+- Closing the connection does not stop a run; look its result up by run ID.
+  Cancelling does: the helper kills the process group and reports whether every
+  process ended. A cancelled run is unknown.
+- A timeout kills the process group.
+- If the helper is killed outright, its script may keep running. The stack and
+  service stay busy until it exits.
+
+## Records
+
+The helper keeps one small record per run ID in `state_dir/runs`, without script
+output. It never deletes them, because a forgotten run ID could run again. After
+10000 records it refuses new runs. To start over, stop the helper, make sure
+nothing can still resend an old request, and remove the files in that folder.

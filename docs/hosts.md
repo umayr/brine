@@ -8,6 +8,9 @@ pulls and removes images and, with deploy access, deploys stacks with Dill. It
 replaces the HTTPS targets of earlier releases: see
 [old HTTPS targets](#old-https-targets).
 
+A separate [host helper](host-helper.md), which runs scripts the host's owner
+lists, is included in the source but not used by Brine yet.
+
 ## Turn it on
 
 Start Brine with `--agents-enabled`. It needs sign-in, so it can't be combined
