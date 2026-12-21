@@ -79,7 +79,9 @@ func (s *Server) execute(j *job, c command, req Request, lock *os.File) (status 
 		err = <-wait
 	}
 	ended = drained(alive)
-	if !ended {
+	// A leftover that closed the descriptors still shows in the process group.
+	// The group ID stays reserved while it has members.
+	if !ended || syscall.Kill(-cmd.Process.Pid, 0) == nil {
 		if detail == "" {
 			detail = "the script left processes running"
 		}

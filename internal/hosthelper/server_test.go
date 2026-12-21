@@ -713,3 +713,21 @@ func TestKilledHelper(t *testing.T) {
 		t.Errorf("ended %v, ran %s times", out.Ended, strconv.Itoa(f.lines("x.count")))
 	}
 }
+
+// A leftover that closed the inherited descriptors, as many daemons and
+// language runtimes do, is still in the process group.
+func TestLeftoverWithoutDescriptorsIsUnknown(t *testing.T) {
+	f := newFixture(t)
+	never := f.fifo("never")
+	// Only bash can close descriptors above 9.
+	f.script("x", `/bin/bash -c 'exec 10>&- 11>&-; exec cat "$0"' "$1" > /dev/null 2>&1 &`, nil, never)
+	_, c := f.start()
+	// Releases a leftover that was not killed.
+	t.Cleanup(func() {
+		if w, err := os.OpenFile(never, os.O_WRONLY|syscall.O_NONBLOCK, 0); err == nil {
+			w.Close()
+		}
+	})
+	out, err := c.Run(context.Background(), request("x", "x"))
+	want(t, out, err, Unknown)
+}
