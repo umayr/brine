@@ -5,6 +5,8 @@ package integration
 import (
 	"errors"
 	"fmt"
+	"os"
+	"path/filepath"
 	"testing"
 
 	"github.com/umayr/dill/host"
@@ -48,7 +50,23 @@ func TestHostApplyChecks(t *testing.T) {
 		t.Fatal(p.Images)
 	}
 
-	other := newApplyFixture(t)
+	// Another stack of the same host: a second host would leave a second state
+	// marker on the engine, and the clean-up refuses to choose between them.
+	copied := *holder
+	other := &copied
+	root, err := filepath.EvalSymlinks(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	schema, err := os.ReadFile(filepath.Join(holder.root, "dill.pkl"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(root, "dill.pkl"), schema, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	other.root, other.stack = root, holder.stack+"-other"
+	cleanupStack(t, other.bin, "", other.stack)
 	other.recipe(map[string]string{
 		"web": sleeper(published),
 		"db":  sleeper(`mounts { new BindMount { source = "./absent"; target = "/data" } }`),

@@ -109,9 +109,6 @@ func sameHost(goos, hostname, kernel, engineHostname, engineKernel string, conta
 }
 
 func inContainer() bool {
-	if os.Getenv("KUBERNETES_SERVICE_HOST") != "" || os.Getenv("container") != "" {
-		return true
-	}
 	for _, marker := range containerMarkers {
 		if _, err := os.Lstat(marker); !errors.Is(err, fs.ErrNotExist) {
 			return true
