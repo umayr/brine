@@ -109,6 +109,7 @@ type fakeHostStacks struct {
 	// unresolved and unresolvedErr answer Unresolved.
 	unresolved    bool
 	unresolvedErr error
+	holdErr       error
 	// onRun, when set, runs inside Run with the request the agent would get.
 	onRun func(*http.Request)
 }
@@ -116,6 +117,11 @@ type fakeHostStacks struct {
 func (f *fakeHostStacks) Remove(_ *http.Request, stack, actor, confirm string) HostRun {
 	f.calls = append(f.calls, "remove:"+stack+":"+confirm)
 	return f.run
+}
+
+func (f *fakeHostStacks) Hold(_ context.Context, stack string) (func(), error) {
+	f.calls = append(f.calls, "hold:"+stack)
+	return func() { f.calls = append(f.calls, "release:"+stack) }, f.holdErr
 }
 
 func (f *fakeHostStacks) Unresolved(stack string) (bool, error) {

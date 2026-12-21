@@ -322,6 +322,16 @@ func (h *stackHandler) deleteHostStack(w http.ResponseWriter, r *http.Request, s
 		refuse(http.StatusConflict, "The stack's host is no longer paired, so whether its containers remain is unknown. Nothing was deleted.")
 		return
 	}
+	// Held from before the unresolved check until the record is gone, so no
+	// request can start in between and leave containers with no record.
+	holdCtx, cancel := context.WithTimeout(r.Context(), 30*time.Second)
+	defer cancel()
+	release, err := h.hosts.Hold(holdCtx, stack.Name)
+	if err != nil {
+		refuse(http.StatusConflict, "A request for this stack on "+host.Name+" is being planned or sent. Nothing was deleted.")
+		return
+	}
+	defer release()
 	unresolved, err := h.hosts.Unresolved(stack.Name)
 	if err != nil {
 		refuse(http.StatusInternalServerError, "The stack's requests on "+host.Name+" could not be read, so whether it can be deleted is unknown. Nothing was deleted.")

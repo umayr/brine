@@ -62,6 +62,8 @@ var (
 	ErrConfirmStack = errors.New("a teardown, or a removal that acknowledges the secret broker's labels, needs the stack's exact name typed to confirm it")
 	// ErrServices refuses services on an action that takes the whole stack.
 	ErrServices = errors.New("only start, stop and restart can be limited to services")
+	// ErrStackGone refuses a plan or an apply of a stack Brine no longer has.
+	ErrStackGone = errors.New("the stack is no longer in Brine")
 )
 
 // Actions Brine can ask a host to run. Up is the default.
@@ -173,6 +175,10 @@ type Service struct {
 	// no record. Set at startup; while it is nil, every local action is refused
 	// with ErrNoQuarantine.
 	Quarantine func(stack string) error
+	// Known, when set, errors for a stack Brine no longer has. Plan and Apply ask
+	// it under the stack's lock, so a delete that holds the lock (Hold) cannot be
+	// followed by a request for the stack it removed. Set at startup.
+	Known func(stack string) error
 	// Variables are read again at Apply, never stored.
 
 	mu    sync.Mutex
@@ -206,6 +212,19 @@ func (s *Service) busy(stack string) bool {
 func (s *Service) lock(stack string) func() {
 	unlock, _ := s.lockCtx(context.Background(), stack)
 	return unlock
+}
+
+// Hold takes the stack's lock, under which every request is planned and saved
+// as sending, so that while it is held none starts. The caller releases it.
+func (s *Service) Hold(ctx context.Context, stack string) (func(), error) {
+	return s.lockCtx(ctx, stack)
+}
+
+func (s *Service) known(stack string) error {
+	if s.Known != nil && s.Known(stack) != nil {
+		return ErrStackGone
+	}
+	return nil
 }
 
 // lockCtx takes the stack's lock, or gives up when ctx ends: a Plan behind
@@ -380,6 +399,9 @@ func (s *Service) Plan(ctx context.Context, in PlanInput) (*Record, error) {
 		return nil, err
 	}
 	defer unlock()
+	if err := s.known(in.Stack); err != nil {
+		return nil, err
+	}
 	blocking, err := s.Store.Unresolved(in.Stack)
 	if err != nil {
 		return nil, err
@@ -1006,6 +1028,9 @@ type ApplyInput struct {
 func (s *Service) Apply(ctx context.Context, in ApplyInput) (*Run, error) {
 	unlock := s.lock(in.Stack)
 	defer unlock()
+	if err := s.known(in.Stack); err != nil {
+		return nil, err
+	}
 	rec, err := s.Store.Load(in.Stack, in.RequestID)
 	if err != nil {
 		return nil, err

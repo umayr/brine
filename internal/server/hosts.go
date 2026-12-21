@@ -65,6 +65,10 @@ func (s *Server) hostDeploys() *hostdeploy.Service {
 		s.deploys = hostdeploy.New(s.deployDirectory(), hostdeploy.NewStore(filepath.Join(s.cfg.DataDir, "host-deploys")), s.secrets)
 		s.deploys.LocalGate = s.localGate
 		s.deploys.Quarantine = s.quarantined
+		s.deploys.Known = func(stack string) error {
+			_, err := s.store.Get(stack)
+			return err
+		}
 	}
 	return s.deploys
 }

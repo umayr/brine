@@ -491,7 +491,7 @@ func (h *Handler) hostMessage(err error) hostNoticeData {
 	case errors.Is(err, hostdeploy.ErrEngineChanged), errors.Is(err, hostdeploy.ErrVariables), errors.Is(err, hostdeploy.ErrNeedsTakeOver),
 		errors.Is(err, hostdeploy.ErrTakeOverLabel), errors.Is(err, hostdeploy.ErrNotReviewed), errors.Is(err, hostdeploy.ErrBroker),
 		errors.Is(err, hostdeploy.ErrConfirmStack), errors.Is(err, hostdeploy.ErrLegacySecret), errors.Is(err, hostdeploy.ErrQuarantined), errors.Is(err, hostdeploy.ErrNoQuarantine),
-		errors.Is(err, hostdeploy.ErrBrokerRemoval), errors.Is(err, hostdeploy.ErrNotLabelled):
+		errors.Is(err, hostdeploy.ErrBrokerRemoval), errors.Is(err, hostdeploy.ErrNotLabelled), errors.Is(err, hostdeploy.ErrStackGone):
 		// Brine's own errors, lowercase as errors are; the page shows a sentence.
 		n.Text = sentence(err.Error()) + ". Nothing was sent."
 	default:
@@ -906,6 +906,15 @@ func (h *Handler) hostHistory(w http.ResponseWriter, r *http.Request) {
 
 // HostDeployReady reports whether stacks can deploy to hosts at all.
 func (h *Handler) HostDeployReady() bool { return h.hostDeployOn() || h.localDeployOn() }
+
+// HoldHostStack keeps any request for the stack from being planned or sent
+// until it is released.
+func (h *Handler) HoldHostStack(ctx context.Context, stack string) (func(), error) {
+	if h.hostDeploy == nil {
+		return func() {}, ctx.Err()
+	}
+	return h.hostDeploy.Hold(ctx, stack)
+}
 
 // HostUnresolved reports whether a request the stack sent to its host is still
 // unresolved. A reviewed record is not one: nothing was sent.
