@@ -21,15 +21,21 @@ import (
 func TestHostApplyRecordedImages(t *testing.T) {
 	f := newApplyFixtureOn(t, func(_ string, o *host.Options) { o.KeepImages = 1 })
 	tag := fmt.Sprintf("localhost/dill-it-pinned:%d", time.Now().UnixNano())
-	var built []string
+	var built, names []string
 	// Registered after the fixture's clean-up, so run before it: the stack is
 	// taken down here, then what was built goes by ID.
 	t.Cleanup(func() {
 		_, _ = runEngineRaw(t, f.env, "rm", "-f", f.stack+"_web", f.stack+"-job-seed")
+		for _, name := range append(names, tag) {
+			_, _ = runEngineRaw(t, f.env, "rmi", name)
+		}
 		for _, id := range built {
 			_, _ = runEngineRaw(t, f.env, "rmi", "-f", id)
 		}
 	})
+	// Each image keeps a name of its own while the shared tag moves: Docker's
+	// containerd store drops an image whose only name a build takes away.
+	nameOf := map[string]string{}
 	build := func(dockerfile string) string {
 		t.Helper()
 		dir := t.TempDir()
@@ -38,9 +44,13 @@ func TestHostApplyRecordedImages(t *testing.T) {
 				t.Fatal(err)
 			}
 		}
-		runEngine(t, f.env, "build", "-q", "-t", tag, dir)
+		name := fmt.Sprintf("%s-%d", tag, len(names))
+		names = append(names, name)
+		runEngine(t, f.env, "build", "-q", "-t", name, dir)
+		runEngine(t, f.env, "tag", name, tag)
 		id := runEngine(t, f.env, "image", "inspect", "--format", "{{.Id}}", tag)
 		built = append(built, id)
+		nameOf[id] = name
 		return id
 	}
 	version := func(v string) string {
@@ -138,15 +148,39 @@ func TestHostApplyRecordedImages(t *testing.T) {
 	f.recipeWith("", map[string]string{"web": strings.Replace(sleeper(""), applyImage, tag, 1)})
 	up(request)
 	broken := build("FROM scratch\nCOPY stamp /stamp\n")
-	before := kept()
-	back := request
-	back.Images = map[string]string{"web": broken}
-	back.Rollback = true
-	if res, err := f.apply(back, f.plan(back)); err == nil || res.Outcome != host.OutcomeFailed {
-		t.Fatal("going to a broken image:", err, failureDetail(err), res)
+	goBroken := func() host.Result {
+		t.Helper()
+		back := request
+		back.Images = map[string]string{"web": broken}
+		back.Rollback = true
+		res, err := f.apply(back, f.plan(back))
+		if err == nil || res.Outcome != host.OutcomeFailed {
+			t.Fatal("going to a broken image:", err, failureDetail(err), res)
+		}
+		if running() != bare(v3) {
+			t.Fatal(running(), "after", res)
+		}
+		return res
 	}
-	if running() != bare(v3) || !slices.Equal(kept(), before) {
-		t.Fatal(running(), kept(), before)
+	before := kept()
+	goBroken()
+	if got := kept(); !slices.Equal(got, before) {
+		t.Fatal(got, before)
+	}
+	// Without another name the engine does not let the tag go: it stays, and
+	// the result says so. The shared tag holds v3 while its own name goes.
+	runEngine(t, f.env, "tag", nameOf[v3], tag)
+	runEngine(t, f.env, "rmi", nameOf[v3])
+	runEngine(t, f.env, "tag", nameOf[broken], tag)
+	res = goBroken()
+	if !slices.ContainsFunc(res.Resources, func(r host.ResourceResult) bool {
+		return r.Resource.Kind == host.Image && bare(r.ImageID) == bare(v3) &&
+			r.Verb == host.VerbKeep && r.State == host.ResourceKept && r.Detail != ""
+	}) {
+		t.Fatal("the result does not say the tag stayed:", res.Resources)
+	}
+	if got := kept(); !slices.Contains(got, bare(v3)) || len(got) != len(before)+1 {
+		t.Fatal(got, before)
 	}
 
 	down := f.removal(host.Teardown, true)

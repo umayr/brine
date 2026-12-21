@@ -56,11 +56,15 @@
 // if that container was running and healthy, or had completed as a one-shot
 // service. Each tag is a result of kind [Image] with [VerbKeep]. An image that
 // is no longer on the engine is not tagged, and the container's result says so.
+// With Docker's containerd image store that is what happens to an image rebuilt
+// on the engine under the same tag: it is gone before Dill can keep it. One
+// that a pull or a tag moved away from stays.
 // After success, tags beyond the limit for a service are removed, oldest first,
 // never that of the image that runs or of the one just replaced; a pruned
 // service loses all of its tags. When [Request.Rollback] puts the previous
-// containers back, the tags made for them are removed. A failure otherwise, or
-// an unknown outcome, removes nothing. Teardown, and dill's own teardown, drop
+// containers back, the tags made for them are removed, except one that is its
+// image's last name: the engine keeps that of an image in use, and the result
+// says so. A failure otherwise, or an unknown outcome, removes nothing. Teardown, and dill's own teardown, drop
 // the stack's tags; stop, down and rm keep them. The tags are under
 // localhost/dill-kept/ and are removed by name, never forced.
 //

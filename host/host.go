@@ -43,7 +43,8 @@ type Options struct {
 	// PklCacheDir is the absolute directory Pkl keeps downloaded packages in.
 	PklCacheDir string
 	// KeepImages is how many replaced images an Up keeps for each service, by
-	// a tag of Dill's. Zero keeps none.
+	// a tag of Dill's. Zero makes none and removes none: tags made before it
+	// was set back to zero stay until a teardown.
 	KeepImages int
 }
 
