@@ -58,7 +58,8 @@ const (
 
 	// ReasonUpdateInterrupted is a stack where an update with [Request.Rollback]
 	// was killed before it could put the previous containers back or remove
-	// them. Nothing is changed until dill recover, run on the host, settles it.
+	// them. Nothing is changed. A [Recover] settles it, or dill recover on the
+	// host.
 	ReasonUpdateInterrupted Reason = "update_interrupted"
 
 	// While running.

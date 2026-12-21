@@ -111,9 +111,20 @@
 // previous container cannot be put back, the outcome is unknown.
 //
 // A process that is killed in such an update leaves the previous containers set
-// aside. Plan and Apply then refuse the stack with [ReasonUpdateInterrupted]
-// until dill recover has settled it on the host. Down and teardown of the whole
-// stack remove them with the rest.
+// aside. Plan and Apply of an Up then refuse the stack with
+// [ReasonUpdateInterrupted] until a [Recover], or dill recover on the host, has
+// settled it. Down and teardown of the whole stack remove them with the rest.
+//
+// [Recover] needs only Stack and [Request.Recover]: which containers to keep. It
+// takes no recipe, and is planned, reviewed, journaled and locked as any other
+// request; an unknown outcome of the killed one is acknowledged first. Its Plan
+// lists, for each service, the previous container under the name it was set
+// aside with and the one that replaced it, if there is one, with their IDs,
+// images and creation times in [Change.Container]. No Changes means there is
+// nothing to settle. The services are settled in the order of their names, and
+// one that fails does not stop the rest; the same choice can be made again for
+// what is left. A service the update created anew has no previous container
+// and is left as it is. [Request.Timeout] bounds the whole.
 //
 // # Relative bind mounts
 //

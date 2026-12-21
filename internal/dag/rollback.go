@@ -154,8 +154,7 @@ type Previous struct {
 	Service string
 	Name    string // the container's own name, without the suffix
 	Running bool   // it was running when it was set aside
-
-	id string
+	ID      string
 }
 
 // FindPrevious lists the containers of a stack that updates set aside.
@@ -185,7 +184,7 @@ func FindPrevious(ctx context.Context, engine orchestrator.Engine, stack string)
 		if live.ID == "" {
 			return nil, fmt.Errorf("inspect %s: empty container ID", name)
 		}
-		out = append(out, Previous{Service: service, Name: original, Running: running, id: live.ID})
+		out = append(out, Previous{Service: service, Name: original, Running: running, ID: live.ID})
 	}
 	return out, nil
 }
@@ -197,7 +196,7 @@ func RecoverUpdate(ctx context.Context, engine orchestrator.Engine, stack string
 	if !current {
 		all := make([]replaced, 0, len(found))
 		for _, p := range found {
-			all = append(all, replaced{p.Service, p.Name, p.id, p.Running})
+			all = append(all, replaced{p.Service, p.Name, p.ID, p.Running})
 		}
 		return putBack(ctx, engine, stack, all)
 	}
@@ -215,7 +214,7 @@ func RecoverUpdate(ctx context.Context, engine orchestrator.Engine, stack string
 	var errs []error
 	for _, p := range found {
 		aside := orchestrator.PreviousName(p.Name, p.Running)
-		if err := orchestrator.RemoveContainer(ctx, engine, aside, p.id); err != nil {
+		if err := orchestrator.RemoveContainer(ctx, engine, aside, p.ID); err != nil {
 			errs = append(errs, err)
 		}
 	}

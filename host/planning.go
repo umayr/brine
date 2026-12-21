@@ -37,13 +37,21 @@ const redactedValue = "[redacted]"
 // here now, so a service with [VerbNone] is recreated if Apply pulls a newer
 // one.
 //
-// This version plans [Up], [Stop], [Down], [Remove], [Teardown], [Start] and [Restart].
+// This version plans [Up], [Stop], [Down], [Remove], [Teardown], [Start],
+// [Restart], [Job] and [Recover].
 func (h *Host) Plan(ctx context.Context, request Request) (Plan, error) {
 	if err := checkShip(request); err != nil {
 		return Plan{}, err
 	}
 	if removes(request.Action) {
 		prepared, err := h.prepareRemoval(ctx, request)
+		if err != nil {
+			return Plan{}, err
+		}
+		return prepared.plan, nil
+	}
+	if request.Action == Recover {
+		prepared, err := h.prepareRecover(ctx, request)
 		if err != nil {
 			return Plan{}, err
 		}
@@ -314,7 +322,7 @@ func checkUp(r Request) error {
 		return refuse("up needs a recipe")
 	case r.Stack == "":
 		return refuse("Stack is required")
-	case r.JobName != "" || r.RetryJob || r.ForceImageRemoval || r.AllowBrokerRemoval:
+	case r.JobName != "" || r.RetryJob || r.ForceImageRemoval || r.AllowBrokerRemoval || r.Recover != "":
 		return refuse("a field does not apply to up")
 	case r.NoDeps && len(r.Services) == 0:
 		return refuse("NoDeps needs Services")

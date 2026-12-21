@@ -15,6 +15,19 @@ const (
 	Remove   Action = "rm"
 	Teardown Action = "teardown" // keeps networks and volumes
 	Job      Action = "job"      // runs one job
+	Recover  Action = "recover"  // settles an interrupted Up with Rollback
+)
+
+// RecoverChoice says which containers a [Recover] keeps.
+type RecoverChoice string
+
+const (
+	// RecoverPrevious puts the previous containers back and removes the ones
+	// that replaced them.
+	RecoverPrevious RecoverChoice = "previous"
+	// RecoverCurrent keeps the containers that have the services' names now and
+	// removes the previous ones. Every service concerned must have one.
+	RecoverCurrent RecoverChoice = "current"
 )
 
 // PullPolicy overrides when Up pulls images.
@@ -114,6 +127,9 @@ type Request struct {
 	// enough: with a service in a shared network, lifecycle jobs, or a shipped
 	// file that would replace one on the host.
 	Rollback bool `json:",omitempty"`
+	// Recover is the choice a [Recover] needs, and no other action takes. There
+	// is no default: Dill cannot tell which containers are good.
+	Recover RecoverChoice `json:",omitempty"`
 	// ForceImageRemoval lets Teardown remove the recipe's own image tag when
 	// other tags name the same image, which would keep it. It never removes a
 	// container or another tag: an image that any container uses is kept, and

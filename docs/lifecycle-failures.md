@@ -53,7 +53,16 @@ restored. Two failures need a person:
 
 `dill recover` never guesses: without `--previous` or `--current` it lists what
 is set aside and exits with a usage error. `--current` refuses when a service has
-no replacement.
+no replacement. Through the `host` package the same is a reviewed `Recover`
+request, which needs only the stack's name and the choice.
+
+Known limit: on rootless Podman, an AppArmor policy that keeps Podman from
+ending its network process (`rootless netns: kill network process: permission
+denied`, seen on Ubuntu with Podman 5.7) makes removing a container report an
+error after it is gone. A rollback through the `host` package then restores the
+containers but ends as unknown, because the engine reported a failed clean-up.
+Inspect the stack and acknowledge the request. `resource-audit.md` in `design/`
+describes the same fault outside rollback.
 
 ## Readiness waits
 

@@ -4,6 +4,7 @@ package integration
 
 import (
 	"context"
+	"maps"
 	"net/http"
 	"strings"
 	"testing"
@@ -105,6 +106,51 @@ func TestHostApplyRollback(t *testing.T) {
 		t.Fatal(err)
 	}
 
+	// Recover needs no recipe, but a choice. Its plan tells old from new.
+	settle := func(choice host.RecoverChoice) host.Request {
+		return host.Request{Action: host.Recover, Stack: f.stack, Recover: choice}
+	}
+	if _, err := f.h.Plan(f.ctx, settle("")); reasonOf(t, err) != host.ReasonInvalidRequest {
+		t.Fatal("recover without a choice:", err)
+	}
+	back := f.plan(settle(host.RecoverPrevious))
+	seen := map[string]string{}
+	for _, change := range back.Changes {
+		if change.Container == nil || change.Container.ImageID == "" || change.Container.Created.IsZero() {
+			t.Fatalf("a container is not described: %+v", change)
+		}
+		if change.Verb == host.VerbRestore {
+			seen[change.Resource.Service] = change.Container.ID
+		}
+	}
+	if !maps.Equal(seen, ids) {
+		t.Fatalf("recover would restore %v, want %v", seen, ids)
+	}
+	if res, err = f.apply(settle(host.RecoverCurrent), back); reasonOf(t, err) != host.ReasonReviewChanged || res.Outcome != host.OutcomeDeclined {
+		t.Fatal("the other choice under this review:", err, res)
+	}
+	if res, err = f.apply(settle(host.RecoverPrevious), back); err != nil {
+		t.Fatal(err, failureDetail(err), res)
+	}
+	for _, item := range res.Resources {
+		if item.State != host.ResourceDone {
+			t.Fatalf("recover: %+v", item)
+		}
+	}
+	if after := inspect(); after != before || f.names() != names {
+		t.Fatalf("recover: containers changed\nbefore: %s\nafter: %s (%s)", before, after, f.names())
+	}
+	if p := f.plan(settle(host.RecoverPrevious)); len(p.Changes) != 0 {
+		t.Fatal("still something to recover:", p.Changes)
+	}
+
+	// Set aside again: the current containers are kept only if there are some.
+	runEngine(t, f.env, "stop", f.stack+"_db")
+	runEngine(t, f.env, "rename", f.stack+"_db", f.stack+"_db.dill-previous")
+	if _, err := f.h.Plan(f.ctx, settle(host.RecoverCurrent)); reasonOf(t, err) != host.ReasonInvalidRequest {
+		t.Fatal("kept a container that is not there:", err)
+	}
+
 	// Down finds the containers that were set aside.
 	down := host.Request{Action: host.Down, Stack: f.stack}
 	if _, err := f.apply(down, f.plan(down)); err != nil {
@@ -144,5 +190,37 @@ func TestHostApplyRollbackCarriedVolume(t *testing.T) {
 	}
 	if item := serviceResult(res, "cache"); item.State != host.ResourceRestored {
 		t.Fatalf("%+v", *item)
+	}
+}
+
+// RecoverCurrent removes the previous container and leaves the new one alone.
+func TestHostApplyRecoverCurrent(t *testing.T) {
+	f := newApplyFixture(t)
+	f.recipe(map[string]string{"web": sleeper("")})
+	r := f.request()
+	r.Recipe.Variables = map[string]string{"VALUE": "first"}
+	if _, err := f.apply(r, f.plan(r)); err != nil {
+		t.Fatal(err, failureDetail(err))
+	}
+	// As an update that was killed once its replacement ran.
+	runEngine(t, f.env, "stop", f.stack+"_web")
+	runEngine(t, f.env, "rename", f.stack+"_web", f.stack+"_web.dill-previous")
+	runEngine(t, f.env, "run", "-d", "--name", f.stack+"_web", "--label", "dill.managed=true", "--label", "dill.stack="+f.stack,
+		"--label", "dill.service=web", applyImage, "sleep", "600")
+	current := runEngine(t, f.env, "inspect", "--format", "{{.Id}}", f.stack+"_web")
+	keep := host.Request{Action: host.Recover, Stack: f.stack, Recover: host.RecoverCurrent}
+	res, err := f.apply(keep, f.plan(keep))
+	if err != nil {
+		t.Fatal(err, failureDetail(err), res)
+	}
+	states := map[host.Verb]host.ResourceState{}
+	for _, item := range res.Resources {
+		states[item.Verb] = item.State
+	}
+	if len(states) != 2 || states[host.VerbRemove] != host.ResourceDone || states[host.VerbKeep] != host.ResourceKept {
+		t.Fatal("results:", res.Resources)
+	}
+	if f.names() != f.stack+"_web" || runEngine(t, f.env, "inspect", "--format", "{{.Id}} {{.State.Running}}", f.stack+"_web") != strings.TrimSpace(current)+" true" {
+		t.Fatal("containers:", f.names())
 	}
 }
