@@ -90,6 +90,11 @@ func (g *Graph) Preflight(ctx context.Context, engine orchestrator.Engine, stack
 	if err := probeSpecs(ctx, engine, stackName, changing); err != nil {
 		return err
 	}
+	if g.alsoProbe != nil {
+		if err := g.alsoProbe(ctx); err != nil {
+			return err
+		}
+	}
 	g.preflighted = true
 	return nil
 }

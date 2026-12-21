@@ -111,7 +111,7 @@ func Build(ctx context.Context, cfg *config.DillConfig, stack string, src Source
 	if err := b.project(ctx, src, opts); err != nil {
 		return nil, err
 	}
-	if err := b.volumes(ctx, cfg, stack, names, src, opts); err != nil {
+	if err := b.volumes(ctx, cfg, stack, src, opts); err != nil {
 		return nil, err
 	}
 	if err := b.networks(ctx, cfg, stack, names, src); err != nil {
@@ -120,7 +120,7 @@ func Build(ctx context.Context, cfg *config.DillConfig, stack string, src Source
 	if err := b.ports(ctx, cfg, stack, names, src); err != nil {
 		return nil, err
 	}
-	if err := b.binds(cfg, names); err != nil {
+	if err := b.binds(cfg); err != nil {
 		return nil, err
 	}
 	r := &Report{Stack: stack, Items: b.items}
@@ -197,16 +197,24 @@ func volumeEngineName(stack, key string, d config.VolumeDeclaration) string {
 	return config.VolumeMount{Type: "volume", Source: key, External: d.Ownership == config.VolumeExternal, Name: d.Name}.EngineName(stack)
 }
 
-func (b *builder) volumes(ctx context.Context, cfg *config.DillConfig, stack string, names []string, src Source, opts Options) error {
+// workloadLabel names a service or job in a report.
+func workloadLabel(w config.StorageWorkload) string {
+	if w.Job {
+		return "job " + w.Name
+	}
+	return "service " + w.Name
+}
+
+func (b *builder) volumes(ctx context.Context, cfg *config.DillConfig, stack string, src Source, opts Options) error {
 	seen := map[string]bool{}
-	for _, name := range names {
-		svc := cfg.Services[name]
+	for _, w := range cfg.StorageWorkloads() {
+		svc := w.Workload
 		if svc.DeclaredVolumes == nil {
 			svc.DeclaredVolumes = cfg.Volumes
 		}
 		mounts, err := svc.NormalizedVolumes()
 		if err != nil {
-			return fmt.Errorf("service %s: %w", name, err)
+			return fmt.Errorf("%s: %w", workloadLabel(w), err)
 		}
 		for _, m := range mounts {
 			if m.Type != "volume" {
@@ -408,25 +416,25 @@ func (b *builder) ports(ctx context.Context, cfg *config.DillConfig, stack strin
 	return nil
 }
 
-func (b *builder) binds(cfg *config.DillConfig, names []string) error {
+func (b *builder) binds(cfg *config.DillConfig) error {
 	type key struct{ service, source string }
 	seen := map[key]bool{}
-	for _, name := range names {
-		svc := cfg.Services[name]
+	for _, w := range cfg.StorageWorkloads() {
+		svc := w.Workload
 		if svc.DeclaredVolumes == nil {
 			svc.DeclaredVolumes = cfg.Volumes
 		}
 		mounts, err := svc.NormalizedVolumes()
 		if err != nil {
-			return fmt.Errorf("service %s: %w", name, err)
+			return fmt.Errorf("%s: %w", workloadLabel(w), err)
 		}
 		for _, m := range mounts {
-			if m.Type != "bind" || seen[key{name, m.Source}] {
+			if m.Type != "bind" || seen[key{workloadLabel(w), m.Source}] {
 				continue
 			}
-			seen[key{name, m.Source}] = true
+			seen[key{workloadLabel(w), m.Source}] = true
 			b.add(KindBindCheck, m.Source, StatusInfo,
-				fmt.Sprintf("service %s mounts host path %s at %s; not checked (no host access)", name, m.Source, m.Target),
+				fmt.Sprintf("%s mounts host path %s at %s; not checked (no host access)", workloadLabel(w), m.Source, m.Target),
 				"verify the path exists on the host and holds the expected data and permissions")
 		}
 	}

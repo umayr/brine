@@ -18,7 +18,7 @@ func (e *UnavailableError) Error() string {
 }
 
 // Resolve validates the file of every secret the configuration grants and
-// returns the mounts of each service.
+// returns the mounts of each service and job.
 func (r Root) Resolve(stack string, cfg *config.DillConfig) (config.SecretFiles, error) {
 	if !identifier.MatchString(stack) {
 		// Such a stack cannot have secret files, which matters only if it asks for one.
@@ -32,7 +32,7 @@ func (r Root) Resolve(stack string, cfg *config.DillConfig) (config.SecretFiles,
 		}
 		return config.SecretFiles{}, fmt.Errorf("%w The stack name must be a lowercase letter followed by up to 62 lowercase letters, digits or '-'.", bad)
 	}
-	files := config.SecretFiles{Dir: filepath.Join(r.path, stack), Mounts: map[string][]config.ResolvedSecret{}}
+	files := config.SecretFiles{Dir: filepath.Join(r.path, stack), Mounts: map[string][]config.ResolvedSecret{}, JobMounts: map[string][]config.ResolvedSecret{}}
 	revisions := map[string]string{}
 	var bad []string
 	for _, req := range Requirements(cfg) {
@@ -64,7 +64,7 @@ func (r Root) Resolve(stack string, cfg *config.DillConfig) (config.SecretFiles,
 // Unread names the files a configuration grants without opening them, so that a
 // stack can be stopped and removed after its files are gone.
 func (r Root) Unread(stack string, cfg *config.DillConfig) config.SecretFiles {
-	files := config.SecretFiles{Unread: true, Mounts: map[string][]config.ResolvedSecret{}}
+	files := config.SecretFiles{Unread: true, Mounts: map[string][]config.ResolvedSecret{}, JobMounts: map[string][]config.ResolvedSecret{}}
 	if !identifier.MatchString(stack) {
 		return files
 	}
@@ -81,13 +81,17 @@ func (r Root) Unread(stack string, cfg *config.DillConfig) config.SecretFiles {
 }
 
 func (r Root) addMounts(files *config.SecretFiles, stack string, cfg *config.DillConfig, revisions map[string]string) error {
-	for name, svc := range cfg.Services {
-		for _, g := range svc.Secrets {
+	for _, w := range cfg.StorageWorkloads() {
+		mounts := files.Mounts
+		if w.Job {
+			mounts = files.JobMounts
+		}
+		for _, g := range w.Workload.Secrets {
 			path, err := r.Path(stack, g.Name)
 			if err != nil {
 				return err
 			}
-			files.Mounts[name] = append(files.Mounts[name], config.ResolvedSecret{
+			mounts[w.Name] = append(mounts[w.Name], config.ResolvedSecret{
 				Name: g.Name, Source: config.SecretFileTarget, Revision: revisions[g.Name], Target: g.Target,
 				UID: g.UID, GID: g.GID, Mode: g.Mode,
 				HostPath: path, HostUID: g.UID, HostGID: g.GID, HostMode: g.Mode,

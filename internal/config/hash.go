@@ -25,6 +25,33 @@ func ServiceConfigHash(stackName, name string, svc *Service) (string, error) {
 	return hex.EncodeToString(sum[:]), nil
 }
 
+// HashedMount is a mount as a digest covers it.
+type HashedMount struct {
+	Type     string
+	Source   string
+	Target   string
+	ReadOnly bool
+	Tmpfs    *TmpfsOptions `json:",omitempty"`
+	// Omitted when unset or the engine default so existing hashes stay stable.
+	Propagation string `json:",omitempty"`
+}
+
+// HashedMounts is what a digest covers of mounts already resolved for a stack.
+func HashedMounts(resolved []VolumeMount) []HashedMount {
+	out := make([]HashedMount, len(resolved))
+	for i, v := range resolved {
+		out[i] = HashedMount{Type: v.Type, Source: v.Source, Target: v.Target, ReadOnly: v.ReadOnly}
+		if p := v.EffectivePropagation(); p != "" && p != DefaultBindPropagation {
+			out[i].Propagation = p
+		}
+		// Default tmpfs options are omitted so existing services keep their hash.
+		if v.Tmpfs != nil && !v.Tmpfs.IsDefault() {
+			out[i].Tmpfs = v.Tmpfs
+		}
+	}
+	return out
+}
+
 func serviceHashPayload(stackName, name string, svc *Service) ([]byte, error) {
 	ports, err := NormalizePorts(svc.Ports)
 	if err != nil {
@@ -43,26 +70,7 @@ func serviceHashPayload(stackName, name string, svc *Service) ([]byte, error) {
 	if !resources.IsZero() {
 		resourcePtr = &resources
 	}
-	type hashVolume struct {
-		Type     string
-		Source   string
-		Target   string
-		ReadOnly bool
-		Tmpfs    *TmpfsOptions `json:",omitempty"`
-		// Omitted when unset or the engine default so existing hashes stay stable.
-		Propagation string `json:",omitempty"`
-	}
-	hashVolumes := make([]hashVolume, len(resolved))
-	for i, v := range resolved {
-		hashVolumes[i] = hashVolume{Type: v.Type, Source: v.Source, Target: v.Target, ReadOnly: v.ReadOnly}
-		if p := v.EffectivePropagation(); p != "" && p != DefaultBindPropagation {
-			hashVolumes[i].Propagation = p
-		}
-		// Default tmpfs options are omitted so existing services keep their hash.
-		if v.Tmpfs != nil && !v.Tmpfs.IsDefault() {
-			hashVolumes[i].Tmpfs = v.Tmpfs
-		}
-	}
+	hashVolumes := HashedMounts(resolved)
 	type hashNetwork struct {
 		Network  string
 		External bool
@@ -101,7 +109,7 @@ func serviceHashPayload(stackName, name string, svc *Service) ([]byte, error) {
 		// Omitted when unlimited so existing services keep their hash.
 		RestartRetries int `json:",omitempty"`
 		Environment    map[string]string
-		Volumes        []hashVolume
+		Volumes        []HashedMount
 		Ports          []PortBinding
 		Labels         map[string]string
 		Entrypoint     []string `json:",omitempty"`

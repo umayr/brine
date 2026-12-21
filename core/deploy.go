@@ -275,7 +275,9 @@ func Deploy(ctx context.Context, cfg *Config, o DeployOptions) error {
 		if err := plan.PropagateReplacements(computed, cfg.Services, chosen); err != nil {
 			return nil, err
 		}
-		filtered := &plan.Plan{Volumes: computed.Volumes, Networks: computed.Networks, Changes: make([]plan.Change, 0, len(computed.Changes))}
+		shallow := *computed
+		filtered := &shallow
+		filtered.Changes = make([]plan.Change, 0, len(computed.Changes))
 		for _, ch := range computed.Changes {
 			if ch.Kind == plan.KindRemove {
 				if len(o.Services) == 0 && !o.NoPrune {
@@ -381,9 +383,16 @@ func Deploy(ctx context.Context, cfg *Config, o DeployOptions) error {
 			}
 		}
 	}
-	if err := (&jobRun{cfg: cfg, engine: engine, stack: o.Stack}).preflight(ctx, hookJobs); err != nil {
+	hooked := &jobRun{cfg: cfg, engine: engine, stack: o.Stack}
+	if err := hooked.preflight(ctx, hookJobs); err != nil {
 		return err
 	}
+	// Images first, with the other pulls; the probes with the services' probes,
+	// once what a job binds has been put there.
+	if err := hooked.pullMounting(ctx, hookJobs); err != nil {
+		return err
+	}
+	graph.AlsoProbe(func(ctx context.Context) error { return hooked.probeMounting(ctx, hookJobs) })
 	graph.BeforeChange(o.BeforeChange)
 	graph.KeepOnCancel(o.KeepOnCancel)
 	graph.Rollback(o.Rollback)

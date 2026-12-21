@@ -135,12 +135,18 @@ func declaresSecrets(evaluated []byte) bool {
 		Config struct {
 			Secrets  []json.RawMessage
 			Services map[string]struct{ Secrets []json.RawMessage }
+			Jobs     map[string]struct{ Secrets []json.RawMessage }
 		}
 	}
 	// A shape that does not decode still fills what it can.
 	_ = json.Unmarshal(evaluated, &out)
 	for _, service := range out.Config.Services {
 		if len(service.Secrets) > 0 {
+			return true
+		}
+	}
+	for _, job := range out.Config.Jobs {
+		if len(job.Secrets) > 0 {
 			return true
 		}
 	}

@@ -25,6 +25,11 @@ func ValidateDisposableConfig(cfg *config.DillConfig) error {
 	if cfg == nil || len(cfg.Secrets) > 0 || config.HasCustomVolumes(cfg.Volumes) || len(cfg.Networks) > 0 {
 		return ErrDisposableUnsupported
 	}
+	for _, job := range cfg.Jobs {
+		if job.HasStorage() {
+			return ErrDisposableUnsupported
+		}
+	}
 	for _, svc := range cfg.Services {
 		if svc == nil || svc.RequiresPrivilege() || len(svc.Entrypoint) > 0 || config.HasCustomVolumes(svc.DeclaredVolumes) || len(svc.Conditions) > 0 || svc.PullPolicy != "never" || len(svc.Secrets) > 0 || svc.NetworkMode != "" || len(svc.Networks) > 0 || len(svc.Devices) > 0 || len(svc.CapAdd) > 0 || svc.HasProcessFields() {
 			return ErrDisposableUnsupported

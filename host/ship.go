@@ -221,22 +221,56 @@ func deployedServices(cfg *config.DillConfig, r Request) map[string]bool {
 	return chosen
 }
 
-// bindSource is one relative bind of a service, as a path inside BindRoot.
+// bindSource is one relative bind of a service or job, as a path inside
+// BindRoot. service is empty for a job's.
 type bindSource struct {
 	service, rel, abs string
 }
 
-// bindSources lists the relative binds of the services that are deployed.
-func bindSources(ev *evaluated) ([]bindSource, error) {
-	chosen := deployedServices(ev.cfg, ev.request)
-	var out []bindSource
-	for _, name := range slices.Sorted(maps.Keys(ev.cfg.Services)) {
-		if !chosen[name] {
-			continue
+// shippedWorkloads are the services that are deployed and the jobs whose binds
+// go with them. A whole-stack Up takes every job, since a manual one runs later
+// through the Job action, which ships nothing; one with Services takes the jobs
+// their hooks reach.
+func shippedWorkloads(cfg *config.DillConfig, r Request) []config.StorageWorkload {
+	chosen := deployedServices(cfg, r)
+	jobs := map[string]bool{}
+	var reach func(string)
+	reach = func(name string) {
+		job := cfg.Jobs[name]
+		if jobs[name] || job == nil {
+			return
 		}
-		volumes, err := ev.cfg.Services[name].NormalizedVolumes()
+		jobs[name] = true
+		for _, dep := range job.AfterJobs {
+			reach(dep)
+		}
+	}
+	for name := range chosen {
+		if h := cfg.Services[name].Hooks; h != nil {
+			for _, hook := range slices.Concat(h.BeforeUp, h.AfterUp, h.BeforeDown, h.AfterDown) {
+				reach(hook.Job)
+			}
+		}
+	}
+	return slices.DeleteFunc(cfg.StorageWorkloads(), func(w config.StorageWorkload) bool {
+		if w.Job {
+			return len(r.Services) > 0 && !jobs[w.Name]
+		}
+		return !chosen[w.Name]
+	})
+}
+
+// bindSources lists the relative binds of what is shipped.
+func bindSources(ev *evaluated) ([]bindSource, error) {
+	var out []bindSource
+	for _, w := range shippedWorkloads(ev.cfg, ev.request) {
+		volumes, err := w.Workload.NormalizedVolumes()
 		if err != nil {
 			return nil, &Error{Reason: ReasonInvalidConfig, Detail: detail(err.Error(), ev.values)}
+		}
+		name := w.Name
+		if w.Job {
+			name = ""
 		}
 		for _, v := range volumes {
 			if v.Type != "bind" || !filepath.IsAbs(v.Source) {
@@ -347,7 +381,7 @@ func (h *Host) shipping(ev *evaluated) (*shipPlan, error) {
 				f = &shipFile{rel: rel, stack: ev.stack, size: fi.Size(), mode: fi.Mode().Perm()}
 				files[rel] = f
 			}
-			if !slices.Contains(f.services, source.service) {
+			if source.service != "" && !slices.Contains(f.services, source.service) {
 				f.services = append(f.services, source.service)
 			}
 		}
@@ -384,7 +418,8 @@ func (h *Host) shipping(ev *evaluated) (*shipPlan, error) {
 			continue
 		}
 		for _, source := range sources {
-			if covers(source.rel, f.rel) {
+			// A job is not restarted: its next run reads the new file.
+			if source.service != "" && covers(source.rel, f.rel) {
 				plan.restart[source.service] = restartReason
 			}
 		}
@@ -396,7 +431,7 @@ func addService(f *shipFolder, rel, service string) *shipFolder {
 	if f == nil {
 		f = &shipFolder{rel: rel}
 	}
-	if !slices.Contains(f.services, service) {
+	if service != "" && !slices.Contains(f.services, service) {
 		f.services = append(f.services, service)
 	}
 	return f

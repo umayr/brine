@@ -174,6 +174,64 @@ func (p *PodmanEngine) DisposableImage(ctx context.Context, image string) (strin
 	return data.ID, volumes, nil
 }
 
+// addMounts puts a container's mounts on its spec. A probe creates nothing.
+//
+// Named volumes, bind mounts and tmpfs are modeled differently by the
+// Podman API. Named volumes must go through specgen.Volumes so Podman
+// registers them (auto-creating the volume if missing) and mounts the
+// real volume path; the raw Mounts list is reserved for host paths.
+// Previously named volumes were added to Mounts, which made crun treat
+// the volume name as a host path and fail with "mount ... No such device".
+func (p *PodmanEngine) addMounts(ctx context.Context, s *specgen.SpecGenerator, name string, volumes []config.VolumeMount, stackName, probe string) error {
+	var err error
+	for _, vm := range volumes {
+		switch vm.Type {
+		case "volume":
+			source := vm.EngineName(stackName)
+			options := volumeOptions(vm)
+			if probe != "" {
+				if source, err = probeVolume(ctx, p, vm, source, stackName); err != nil {
+					return fmt.Errorf("service %s: %w", name, err)
+				}
+				// Never let a probe fill an empty volume from the image.
+				options = append(options, "nocopy")
+			} else if vm.Declaration != nil {
+				if _, err := declared(ctx, p, source, stackName, *vm.Declaration, true); err != nil {
+					return err
+				}
+			} else if !vm.External && source != "" {
+				if err := p.EnsureVolume(ctx, source, stackName); err != nil {
+					return fmt.Errorf("service %s: %w", name, err)
+				}
+			}
+			s.Volumes = append(s.Volumes, &specgen.NamedVolume{
+				Name:    source, // "" creates an anonymous volume
+				Dest:    vm.Target,
+				Options: options,
+			})
+		default:
+			options := volumeOptions(vm)
+			if vm.Type == "tmpfs" {
+				options = tmpfsOptions(vm).EngineOptions()
+			}
+			s.Mounts = append(s.Mounts, specs.Mount{
+				Type:        vm.Type,
+				Source:      vm.Source,
+				Destination: vm.Target,
+				Options:     options,
+			})
+		}
+	}
+	return nil
+}
+
+// addSecretBinds mounts secret files read-only.
+func addSecretBinds(s *specgen.SpecGenerator, secrets []config.ResolvedSecret) {
+	for _, secret := range secrets {
+		s.Mounts = append(s.Mounts, specs.Mount{Type: "bind", Source: secret.HostPath, Destination: secret.Target, Options: []string{"ro"}})
+	}
+}
+
 func (p *PodmanEngine) StartService(ctx context.Context, name string, svc *config.Service, stackName string) (string, error) {
 	secrets, target, err := secretMounts(ctx, name, svc)
 	if err != nil {
@@ -292,50 +350,9 @@ func (p *PodmanEngine) startService(ctx context.Context, name string, svc *confi
 		s.PortMappings = append(s.PortMappings, pm)
 	}
 
-	// Named volumes, bind mounts and tmpfs are modeled differently by the
-	// Podman API. Named volumes must go through specgen.Volumes so Podman
-	// registers them (auto-creating the volume if missing) and mounts the
-	// real volume path; the raw Mounts list is reserved for host paths.
-	// Previously named volumes were added to Mounts, which made crun treat
-	// the volume name as a host path and fail with "mount ... No such device".
 	probe := probing(ctx)
-	for _, vm := range volumes {
-		switch vm.Type {
-		case "volume":
-			name := vm.EngineName(stackName)
-			options := volumeOptions(vm)
-			if probe != "" {
-				if name, err = probeVolume(ctx, p, vm, name, stackName); err != nil {
-					return "", fmt.Errorf("service %s: %w", s.Labels["dill.service"], err)
-				}
-				// Never let a probe fill an empty volume from the image.
-				options = append(options, "nocopy")
-			} else if vm.Declaration != nil {
-				if _, err := declared(ctx, p, name, stackName, *vm.Declaration, true); err != nil {
-					return "", err
-				}
-			} else if !vm.External && name != "" {
-				if err := p.EnsureVolume(ctx, name, stackName); err != nil {
-					return "", fmt.Errorf("service %s: %w", name, err)
-				}
-			}
-			s.Volumes = append(s.Volumes, &specgen.NamedVolume{
-				Name:    name, // "" creates an anonymous volume
-				Dest:    vm.Target,
-				Options: options,
-			})
-		default:
-			options := volumeOptions(vm)
-			if vm.Type == "tmpfs" {
-				options = tmpfsOptions(vm).EngineOptions()
-			}
-			s.Mounts = append(s.Mounts, specs.Mount{
-				Type:        vm.Type,
-				Source:      vm.Source,
-				Destination: vm.Target,
-				Options:     options,
-			})
-		}
+	if err := p.addMounts(ctx, s, name, volumes, stackName, probe); err != nil {
+		return "", err
 	}
 
 	if probe == "" {
@@ -348,9 +365,7 @@ func (p *PodmanEngine) startService(ctx context.Context, name string, svc *confi
 		}
 	}
 
-	for _, secret := range secrets {
-		s.Mounts = append(s.Mounts, specs.Mount{Type: "bind", Source: secret.HostPath, Destination: secret.Target, Options: []string{"ro"}})
-	}
+	addSecretBinds(s, secrets)
 	s.Entrypoint = svc.Entrypoint
 	if svc.ReadOnlyRootFilesystem {
 		s.ReadOnlyFilesystem = &svc.ReadOnlyRootFilesystem

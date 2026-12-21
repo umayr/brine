@@ -26,7 +26,7 @@ func newEngine(ctx context.Context, engineName string, opts commandOptions) (orc
 	var engine orchestrator.Engine
 	// Checked before the engine is wrapped, which hides the adapter.
 	checkFiles := func(engine orchestrator.Engine) error {
-		if files, ok := config.SecretFilesFrom(ctx); ok && !files.Unread && len(files.Mounts) > 0 {
+		if files, ok := config.SecretFilesFrom(ctx); ok && !files.Unread && files.Any() {
 			return orchestrator.CheckSecretFilesSupported(ctx, engine)
 		}
 		return nil

@@ -3,7 +3,9 @@ package main
 import (
 	"context"
 	"errors"
+	"maps"
 	"os"
+	"slices"
 
 	"github.com/umayr/dill/internal/config"
 	"github.com/umayr/dill/internal/orchestrator"
@@ -53,6 +55,39 @@ func (o commandOptions) secretsRoot() string {
 		return dir
 	}
 	return secretfiles.DefaultRoot
+}
+
+// downHooksReadSecrets reports whether a down hook of the named services, or
+// of any service when none are named, runs a job that is granted a secret.
+func downHooksReadSecrets(cfg *config.DillConfig, services []string) bool {
+	if cfg == nil {
+		return false
+	}
+	if len(services) == 0 {
+		services = slices.Collect(maps.Keys(cfg.Services))
+	}
+	seen := map[string]bool{}
+	var reads func(string) bool
+	reads = func(name string) bool {
+		job := cfg.Jobs[name]
+		if job == nil || job.Manual() || seen[name] {
+			return false
+		}
+		seen[name] = true
+		return len(job.Secrets) > 0 || slices.ContainsFunc(job.AfterJobs, reads)
+	}
+	for _, name := range services {
+		svc := cfg.Services[name]
+		if svc == nil || svc.Hooks == nil {
+			continue
+		}
+		for _, hook := range slices.Concat(svc.Hooks.BeforeDown, svc.Hooks.AfterDown) {
+			if reads(hook.Job) {
+				return true
+			}
+		}
+	}
+	return false
 }
 
 // resolveSecretFiles validates the file of every granted secret and returns a

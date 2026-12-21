@@ -140,11 +140,11 @@ func (h *Host) evaluateRecipe(ctx context.Context, request Request) (*evaluated,
 	}
 	stack := request.Stack
 	declaresFiles := config.HasSecretDeclarations(cfg)
-	// As with up, only a service that is granted a secret ties the files to
-	// the configuration's own name.
+	// As with up, only a service or job that is granted a secret ties the
+	// files to the configuration's own name.
 	granted := false
-	for _, service := range cfg.Services {
-		granted = granted || len(service.Secrets) > 0
+	for _, w := range cfg.StorageWorkloads() {
+		granted = granted || w.Workload != nil && len(w.Workload.Secrets) > 0
 	}
 	if granted && cfg.Name != "" && cfg.Name != stack {
 		return nil, &Error{Reason: ReasonInvalidRequest, Detail: "a recipe with secrets cannot be given another stack name"}
@@ -185,7 +185,7 @@ func (h *Host) opener(ev *evaluated, files config.SecretFiles, engine *orchestra
 			if *engineID, err = h.identify(ctx, opened); err != nil {
 				return err
 			}
-			if len(files.Mounts) > 0 {
+			if files.Any() {
 				if err := orchestrator.CheckSecretFilesSupported(ctx, opened); err != nil {
 					return err
 				}
@@ -279,10 +279,11 @@ func (h *Host) review(ev *evaluated, files config.SecretFiles, engineID string, 
 		Engine  string
 		Config  json.RawMessage
 		Files   any
+		Jobs    map[string][]config.ResolvedSecret `json:",omitempty"`
 		Plan    *core.Plan
 		Live    []liveState
 		Changes []Change
-	}{request, stack, engineID, marshal(cfg), files.Mounts, computed, found.live, result.Changes[:len(result.Changes)-len(found.kept)]})
+	}{request, stack, engineID, marshal(cfg), files.Mounts, files.JobMounts, computed, found.live, result.Changes[:len(result.Changes)-len(found.kept)]})
 	if review == nil {
 		return Plan{}, &Error{Reason: ReasonInternal}
 	}

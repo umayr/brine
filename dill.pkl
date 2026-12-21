@@ -278,6 +278,13 @@ class Job {
 
   /// Attempts per run. Only a failed attempt is retried, never an unknown one.
   attempts: Int(isBetween(1, 5)) = 1
+
+  /// Secrets to mount, read-only, as a service's. Each secret may appear once.
+  secrets: Listing<SecretGrant>(isDistinctBy((g) -> g.name)) = new {}
+
+  /// Volume, bind and tmpfs mounts, as a service's. Targets must be distinct.
+  /// Volume mounts refer to declarations in `DillConfig.volumes`.
+  mounts: Listing<Mount>(isDistinctBy((m) -> m.target))?
 }
 
 /// "ready": wait until the service is healthy if it has an enabled healthcheck,

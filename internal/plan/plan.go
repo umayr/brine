@@ -93,6 +93,18 @@ func (p *Plan) PopulateHooks(cfg *config.DillConfig) {
 			}
 		}
 	}
+	// A volume that only a job mounts is listed when the plan runs the job.
+	for _, step := range p.Hooks {
+		if step.Manual {
+			continue
+		}
+		for _, a := range p.jobVolumes[step.Job] {
+			if !slices.ContainsFunc(p.Volumes, func(v VolumeAction) bool { return v.Name == a.Name }) {
+				p.Volumes = append(slices.Clip(p.Volumes), a)
+			}
+		}
+	}
+	sort.Slice(p.Volumes, func(i, j int) bool { return p.Volumes[i].Name < p.Volumes[j].Name })
 }
 
 type VolumeAction struct {
@@ -107,6 +119,8 @@ type NetworkAction struct {
 }
 
 type Plan struct {
+	jobVolumes map[string][]VolumeAction // by job
+
 	Volumes  []VolumeAction  `json:"volumes,omitempty"`
 	Networks []NetworkAction `json:"networks,omitempty"`
 	Hooks    []HookStep      `json:"hooks,omitempty"`
@@ -134,9 +148,23 @@ func Compute(ctx context.Context, cfg *config.DillConfig, engine Source, stackNa
 		return nil, err
 	}
 	claims := map[string]string{}
-	seen := map[string]bool{}
-	for _, svc := range cfg.Services {
-		mounts, err := svc.NormalizedVolumes()
+	actions := map[string]string{}
+	p.jobVolumes = map[string][]VolumeAction{}
+	// Services come first, so a volume is listed once for them.
+	listed := map[string]bool{}
+	list := func(w config.StorageWorkload, a VolumeAction) {
+		switch {
+		case w.Job:
+			p.jobVolumes[w.Name] = append(p.jobVolumes[w.Name], a)
+		case !listed[a.Name]:
+			listed[a.Name] = true
+			p.Volumes = append(p.Volumes, a)
+		}
+	}
+	// Every job's volumes are checked with the services'. PopulateHooks lists
+	// those of the jobs that the plan runs.
+	for _, w := range cfg.StorageWorkloads() {
+		mounts, err := w.Workload.NormalizedVolumes()
 		if err != nil {
 			return nil, err
 		}
@@ -152,10 +180,13 @@ func Compute(ctx context.Context, cfg *config.DillConfig, engine Source, stackNa
 				return nil, fmt.Errorf("ambiguous volume identity %q", n)
 			}
 			claims[n] = m.Source
-			if m.Declaration == nil || seen[n] {
+			if m.Declaration == nil {
 				continue
 			}
-			seen[n] = true
+			if a, ok := actions[n]; ok {
+				list(w, VolumeAction{n, a})
+				continue
+			}
 			v, ok := engine.(interface {
 				PlanVolume(context.Context, string, string, config.VolumeDeclaration) (string, error)
 			})
@@ -166,7 +197,8 @@ func Compute(ctx context.Context, cfg *config.DillConfig, engine Source, stackNa
 			if err != nil {
 				return nil, err
 			}
-			p.Volumes = append(p.Volumes, VolumeAction{n, a})
+			actions[n] = a
+			list(w, VolumeAction{n, a})
 		}
 	}
 	sort.Slice(p.Volumes, func(i, j int) bool { return p.Volumes[i].Name < p.Volumes[j].Name })

@@ -22,6 +22,10 @@ func PrepareDownHooks(ctx context.Context, e DownEngine, intent *orchestrator.Re
 		return nil, err
 	}
 	eng := e.(orchestrator.Engine)
+	// The afterDown jobs too: they run when nothing is left to fall back on.
+	if err := (&jobRun{cfg: cfg, engine: eng, stack: intent.Stack}).probe(ctx, append(append([]string(nil), before...), after...)); err != nil {
+		return nil, err
+	}
 	if err := RunHookJobs(ctx, eng, intent.Stack, cfg, before); err != nil {
 		return nil, err
 	}

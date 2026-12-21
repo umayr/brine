@@ -14,6 +14,7 @@ import (
 	"slices"
 	"sort"
 	"strconv"
+	"strings"
 	"sync"
 	"time"
 )
@@ -44,10 +45,13 @@ func runJobs(ctx context.Context, engine orchestrator.Engine, stack string, cfg 
 	if config.RejectUnresolvedSecretDelivery(ctx, cfg) != nil {
 		return ErrSecretDeployUnsupported
 	}
+	r := jobRun{engine: engine, stack: stack, cfg: cfg, named: named, retry: retry}
+	if err := r.probe(ctx, names); err != nil {
+		return err
+	}
 	if err := engine.EnsureNetwork(ctx, stack); err != nil {
 		return err
 	}
-	r := jobRun{engine: engine, stack: stack, cfg: cfg, named: named, retry: retry}
 	return r.run(ctx, names)
 }
 
@@ -234,9 +238,6 @@ func (r *jobRun) execute(ctx context.Context, n string, j *config.Job) error {
 	if err != nil {
 		return err
 	}
-	if len(j.Volumes) > 0 {
-		return errors.New("job mounts are not supported")
-	}
 	last, err := r.read(ctx, e, n, j, "")
 	if err != nil {
 		return err
@@ -279,6 +280,10 @@ func (r *jobRun) execute(ctx context.Context, n string, j *config.Job) error {
 	if err != nil {
 		return err
 	}
+	mounts, secrets, err := jobStorage(ctx, n, j)
+	if err != nil {
+		return fmt.Errorf("job %q: %w", n, err)
+	}
 	env := make([]string, 0, len(j.Environment))
 	for k, v := range j.Environment {
 		env = append(env, k+"="+v)
@@ -297,7 +302,7 @@ func (r *jobRun) execute(ctx context.Context, n string, j *config.Job) error {
 				return fmt.Errorf("job %q: cannot remove previous container %s: %w", n, name, err)
 			}
 		}
-		id, err := e.CreateJob(ctx, orchestrator.JobSpec{Name: name, Image: j.Image, Command: j.Command, Env: env, User: j.User, Network: r.stack, CapDrop: j.CapDrop, NoNewPrivileges: j.NoNewPrivileges, Labels: map[string]string{
+		id, err := e.CreateJob(ctx, orchestrator.JobSpec{Name: name, Image: j.Image, Command: j.Command, Env: env, User: j.User, Network: r.stack, CapDrop: j.CapDrop, NoNewPrivileges: j.NoNewPrivileges, Stack: r.stack, Mounts: mounts, Secrets: secrets, Labels: map[string]string{
 			orchestrator.JobStackLabel:    r.stack,
 			orchestrator.JobNameLabel:     n,
 			orchestrator.JobRevisionLabel: revision,
@@ -402,6 +407,9 @@ type jobExecution struct {
 	Network         string            `json:"network"`
 	CapDrop         []string          `json:"capDrop,omitempty"`
 	NoNewPrivileges bool              `json:"noNewPrivileges,omitempty"`
+	// The grants, never a secret's content or a digest of it.
+	Mounts  []config.HashedMount `json:"mounts,omitempty"`
+	Secrets []config.SecretGrant `json:"secrets,omitempty"`
 }
 
 // revision identifies what a run executed. Unkeyed like the dill.config-hash
@@ -411,7 +419,18 @@ func (r *jobRun) revision(ctx context.Context, j *config.Job) (string, error) {
 	if err != nil || image == "" {
 		return "", fmt.Errorf("resolve job image %s: %w", j.Image, errors.Join(err, orchestrator.ErrNotFound))
 	}
-	data, err := json.Marshal(jobExecution{image, j.Command, j.Environment, j.User, r.stack, slices.Sorted(slices.Values(j.CapDrop)), j.NoNewPrivileges})
+	volumes, err := j.Workload().NormalizedVolumes()
+	if err != nil {
+		return "", err
+	}
+	var mounts []config.HashedMount
+	if len(volumes) > 0 {
+		mounts = config.HashedMounts(config.ResolveVolumes(volumes, r.stack))
+		slices.SortFunc(mounts, func(a, b config.HashedMount) int { return strings.Compare(a.Target, b.Target) })
+	}
+	secrets := slices.Clone(j.Secrets)
+	slices.SortFunc(secrets, func(a, b config.SecretGrant) int { return strings.Compare(a.Name, b.Name) })
+	data, err := json.Marshal(jobExecution{image, j.Command, j.Environment, j.User, r.stack, slices.Sorted(slices.Values(j.CapDrop)), j.NoNewPrivileges, mounts, secrets})
 	if err != nil {
 		return "", err
 	}

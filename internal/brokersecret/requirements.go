@@ -41,6 +41,12 @@ func Describe(cfg *config.DillConfig, stack string) (Requirements, error) {
 		names[r.Name] = true
 		out.Names = append(out.Names, r.Name)
 	}
+	// A broker delivers to services only.
+	for _, job := range cfg.Jobs {
+		if job != nil && len(job.Secrets) > 0 {
+			return Requirements{}, ErrInvalid
+		}
+	}
 	for service, svc := range cfg.Services {
 		if !nameOK(service) || svc == nil {
 			return Requirements{}, ErrInvalid

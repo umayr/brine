@@ -33,7 +33,8 @@ func ValidateSecrets(cfg *DillConfig) error {
 		}
 		declared[req.Name] = true
 	}
-	for _, svc := range cfg.Services {
+	for _, w := range cfg.StorageWorkloads() {
+		svc := w.Workload
 		if svc == nil {
 			return ErrSecretUnavailable
 		}
@@ -73,7 +74,8 @@ func pathsOverlap(a, b string) bool {
 	return a == b || a == "/" || b == "/" || strings.HasPrefix(a, b+"/") || strings.HasPrefix(b, a+"/")
 }
 
-// HasSecretDeclarations identifies both declared requirements and service grants.
+// HasSecretDeclarations identifies declared requirements and the grants of
+// services and jobs.
 func HasSecretDeclarations(cfg *DillConfig) bool {
 	if cfg == nil {
 		return false
@@ -81,8 +83,8 @@ func HasSecretDeclarations(cfg *DillConfig) bool {
 	if len(cfg.Secrets) > 0 {
 		return true
 	}
-	for _, svc := range cfg.Services {
-		if svc != nil && len(svc.Secrets) > 0 {
+	for _, w := range cfg.StorageWorkloads() {
+		if w.Workload != nil && len(w.Workload.Secrets) > 0 {
 			return true
 		}
 	}
@@ -95,8 +97,8 @@ func RejectUncheckedSecretDelivery(cfg *DillConfig) error {
 	if cfg == nil || HasSecretDeclarations(cfg) {
 		return ErrSecretUnavailable
 	}
-	for _, svc := range cfg.Services {
-		if svc == nil || len(svc.Secrets) > 0 {
+	for _, w := range cfg.StorageWorkloads() {
+		if w.Workload == nil {
 			return ErrSecretUnavailable
 		}
 	}

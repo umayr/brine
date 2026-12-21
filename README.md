@@ -671,7 +671,10 @@ A `beforeUp` or `afterJobs` reference to a manual job is a prerequisite: the job
 must have succeeded for its current revision, or the deployment refuses before
 changing anything and names `dill job NAME`. The revision covers what an attempt
 runs: the image ID, `command`, `environment`, `user`, the stack network,
-`capDrop` and `noNewPrivileges`. Changing `trigger`, `timeout`, `attempts`,
+`capDrop`, `noNewPrivileges`, `mounts` (with bind sources as resolved) and
+secret grants (name, target, uid, gid and mode). It never covers a secret's value
+or what a bind or volume holds, so a changed file alone leaves the revision, and
+a manual job's success, as they are. Changing `trigger`, `timeout`, `attempts`,
 `successExitCodes`, `pullPolicy`, `dependsOn` or `afterJobs` keeps it. A new
 `successExitCodes` list applies to the recorded exit code; a recorded timeout
 stays a failure. If the image is not present locally, the prerequisite is not met. Manual jobs cannot be used in
@@ -679,6 +682,33 @@ other hooks. A manual job with `dependsOn` needs those services running first, s
 start them (`dill up db`), run the job, then deploy the rest. The image is the
 one the local tag points to; with `pullPolicy = "always"`, a newer remote image
 is noticed only after `dill job` pulls it.
+
+#### Mounts and secrets
+
+`mounts` and `secrets` are the same as a [service's](#mounts-ports-and-health-checks), with the same
+rules: volumes must be declared in `volumes`, relative bind sources resolve
+against the config file, targets must be distinct, and secret files are mounted
+read-only.
+
+```pkl
+jobs {
+  ["migrate"] {
+    image = "docker.io/library/postgres:17"
+    command = List("sh", "-c", "psql -f /sql/schema.sql")
+    mounts {
+      new BindMount { source = "./sql"; target = "/sql"; readOnly = true }
+      new VolumeMount { volume = "state"; target = "/state" }
+    }
+    secrets { new { name = "db"; target = "/run/secrets/db" } }
+  }
+}
+```
+
+A named volume is created before the job runs, also for `dill job` and down
+hooks. A missing secret file or bind source fails before any change: Dill tries
+the job's container first, with its image pulled, for every job that the command
+runs. A manual job that a hook only requires is not tried. A `down` whose hook
+runs a job with secrets needs the secret files.
 
 The engine keeps the record: each job's last container stays, stopped, under the
 name `dill-job-<sha256 of stack and job>` with `dill.job-*` labels. It is not a
@@ -697,8 +727,11 @@ outcomes; `up` never does. See [job failures](docs/lifecycle-failures.md#job-out
 
 **Known limit:** jobs run only in ordinary CLI execution. Checked operations,
 including Brine remote deploys, refuse stacks that declare jobs until
-[#42](https://github.com/umayr/dill/issues/42). Also not supported: job mounts,
-command readiness probes, job history in machine results and triggers on a
+[#42](https://github.com/umayr/dill/issues/42). Jobs do not get the data-left-behind
+check: a relative bind source that resolves somewhere else than it did for the
+last run, such as under another `BindRoot`, is not noticed, because Dill's
+record of a job does not hold its mounts. Also not supported: broker secret
+delivery to jobs, command readiness probes, job history in machine results and triggers on a
 definition change. `trigger`, `timeout`, `successExitCodes` and `attempts` need
 package 0.23.0 or newer.
 

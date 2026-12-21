@@ -1,6 +1,6 @@
 # Secrets from target files (`dill.secrets/1`)
 
-A secret is a file on the machine that runs the containers. Dill reads it there, mounts it read-only into each service that grants it, and never talks to a secret provider. Anything may write the files: `dill secrets write`, Brine through it, an operator, or an agent such as the Infisical Agent, Vault Agent or sops.
+A secret is a file on the machine that runs the containers. Dill reads it there, mounts it read-only into each service and [job](../README.md#mounts-and-secrets) that grants it, and never talks to a secret provider. Anything may write the files: `dill secrets write`, Brine through it, an operator, or an agent such as the Infisical Agent, Vault Agent or sops.
 
 ```pkl
 config {

@@ -51,7 +51,15 @@ func runDown(ctx context.Context, opts commandOptions, args []string) error {
 	if err := config.CheckNamespaceSelection(st.Config, args); err != nil {
 		return err
 	}
-	ctx = opts.filelessContext(ctx, st.Config)
+	// Only a down hook's job reads secret files here, so only then are they
+	// needed.
+	if !opts.DryRun && opts.acceptsSecretFiles() && downHooksReadSecrets(st.Config, args) {
+		if ctx, err = resolveSecretFiles(ctx, opts, st.Config); err != nil {
+			return err
+		}
+	} else {
+		ctx = opts.filelessContext(ctx, st.Config)
+	}
 	sn := st.Name
 	capture, captureErr := opts.checkedCapture("down", sn)
 	if captureErr != nil {

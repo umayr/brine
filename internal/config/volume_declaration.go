@@ -69,6 +69,14 @@ func BindVolumes(cfg *DillConfig) error {
 			}
 		}
 	}
+	for _, job := range cfg.Jobs {
+		if job != nil {
+			job.DeclaredVolumes = cfg.Volumes
+			if _, err := job.Workload().NormalizedVolumes(); err != nil {
+				return err
+			}
+		}
+	}
 	return nil
 }
 func (s *Service) NormalizedVolumes() ([]VolumeMount, error) {

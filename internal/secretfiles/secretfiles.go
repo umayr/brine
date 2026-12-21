@@ -59,7 +59,7 @@ func (g Grant) valid() bool {
 	return g.UID >= 0 && g.UID <= 2147483647 && g.GID >= 0 && g.GID <= 2147483647 && (g.Mode == 0400 || g.Mode == 0440)
 }
 
-// Requirement is one granted secret. Conflict marks services that grant the
+// Requirement is one granted secret. Conflict marks grants that give the
 // name with different ownership or mode; Grant is then the first of them.
 type Requirement struct {
 	Name     string
@@ -67,20 +67,16 @@ type Requirement struct {
 	Conflict bool
 }
 
-// Requirements lists the secrets that services of a validated configuration
-// grant, sorted by name. A declared secret nothing grants needs no file.
+// Requirements lists the secrets that services and jobs of a validated
+// configuration grant, sorted by name. A declared secret nothing grants needs no file.
 func Requirements(cfg *config.DillConfig) []Requirement {
-	services := make([]string, 0, len(cfg.Services))
-	for name := range cfg.Services {
-		services = append(services, name)
-	}
-	slices.Sort(services)
+	workloads := cfg.StorageWorkloads()
 	out := make([]Requirement, 0, len(cfg.Secrets))
 	for _, declared := range cfg.Secrets {
 		req := Requirement{Name: declared.Name}
 		granted := false
-		for _, service := range services {
-			for _, g := range cfg.Services[service].Secrets {
+		for _, w := range workloads {
+			for _, g := range w.Workload.Secrets {
 				if g.Name != declared.Name {
 					continue
 				}
