@@ -106,6 +106,14 @@ type Request struct {
 	ForceRecreate   bool       // Up
 	Pull            PullPolicy // Up
 	AllowPrivileged bool       // Up
+	// Rollback makes an Up keep each container it replaces, stopped and renamed,
+	// until every service is ready, and put them all back if one fails or the
+	// request is cancelled. The outcome is still failed or cancelled, and the
+	// resources that are back are [ResourceRestored]. It restores containers,
+	// not data. Plan refuses it with [ReasonUnsupported] where that is not
+	// enough: with a service in a shared network, lifecycle jobs, or a shipped
+	// file that would replace one on the host.
+	Rollback bool `json:",omitempty"`
 	// ForceImageRemoval lets Teardown remove the recipe's own image tag when
 	// other tags name the same image, which would keep it. It never removes a
 	// container or another tag: an image that any container uses is kept, and

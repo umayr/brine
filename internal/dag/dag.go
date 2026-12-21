@@ -368,6 +368,7 @@ func (g *Graph) run(ctx context.Context, engine orchestrator.Engine, stackName s
 			if len(n.carried) > 0 {
 				cp := *desired
 				cp.CarriedVolumes = n.carried
+				cp.CarriedHeld = g.rollback && actions[n.name] == ActionRecreate
 				desired = &cp
 			}
 

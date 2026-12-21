@@ -562,7 +562,7 @@ func (d *DockerEngine) startService(ctx context.Context, name string, svc *confi
 		}
 		removeFailed = nil
 	}
-	keep := len(svc.CarriedVolumes) > 0
+	keep := len(svc.CarriedVolumes) > 0 && !svc.CarriedHeld
 	if keep {
 		removeFailed = nil
 	}

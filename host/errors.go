@@ -56,6 +56,11 @@ const (
 	// of [ReasonInvalidConfig]; see [Reason.Base].
 	ReasonDataLeftBehind Reason = "data_left_behind"
 
+	// ReasonUpdateInterrupted is a stack where an update with [Request.Rollback]
+	// was killed before it could put the previous containers back or remove
+	// them. Nothing is changed until dill recover, run on the host, settles it.
+	ReasonUpdateInterrupted Reason = "update_interrupted"
+
 	// While running.
 	ReasonEngineUnavailable Reason = "engine_unavailable"
 	ReasonEngineError       Reason = "engine_error"

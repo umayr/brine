@@ -30,6 +30,10 @@ const (
 	ResourceUnknown      ResourceState = "unknown"
 	ResourceNotAttempted ResourceState = "not_attempted"
 	ResourceKept         ResourceState = "kept" // retained on purpose, not a failure
+	// ResourceRestored: the update failed, and the container that was replaced
+	// is back, as it was. ContainerID and ImageID are its own. Only a request
+	// with [Request.Rollback] has it.
+	ResourceRestored ResourceState = "restored"
 )
 
 // ResourceResult is one resource of an operation.

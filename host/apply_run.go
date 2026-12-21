@@ -102,7 +102,7 @@ func recordedError(res Result) error {
 
 func firstDetail(res Result) string {
 	for _, item := range res.Resources {
-		if item.Detail != "" && (item.State == ResourceFailed || item.State == ResourceUnknown) {
+		if item.Detail != "" && (item.State == ResourceFailed || item.State == ResourceUnknown || item.State == ResourceRestored) {
 			return item.Detail
 		}
 	}
@@ -232,6 +232,9 @@ func (a *applyRun) run(ctx context.Context) (Result, error) {
 	if ev.ship, err = h.shipping(ev); err != nil {
 		return a.finish(ctx, err)
 	}
+	if err := ev.checkRollback(); err != nil {
+		return a.finish(ctx, err)
+	}
 	ctx, a.stop = context.WithCancel(ctx)
 	defer a.stop()
 	timeout := r.Timeout
@@ -248,6 +251,7 @@ func (a *applyRun) run(ctx context.Context) (Result, error) {
 		Restart:         ev.ship.restarts(),
 		PullPolicy:      string(r.Pull),
 		AllowPrivileged: r.AllowPrivileged,
+		Rollback:        r.Rollback,
 		Timeout:         timeout,
 		Open:            h.opener(ev, a.files, &a.engine, &a.engineID),
 		Gate:            a.gate,
