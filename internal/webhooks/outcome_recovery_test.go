@@ -30,6 +30,30 @@ func TestPlanRecoveryNeverInventsRuntimeEffects(t *testing.T) {
 		t.Fatal("Plan gained runtime effects", terminal)
 	}
 }
+
+// A sent request is journaled as started in one write, so a restart before its
+// outcome is unknown, never rejected.
+func TestSentOperationRecoversAsUnknown(t *testing.T) {
+	s := testService(t, 10)
+	ctx := context.Background()
+	event := testEvent("op_sent_interrupted")
+	event.Action = "deploy"
+	if _, err := s.BeginSentOperation(ctx, event); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.recoverOperations(ctx); err != nil {
+		t.Fatal(err)
+	}
+	var raw []byte
+	var terminal Event
+	if err := s.db.QueryRow("SELECT terminal FROM lifecycle_records WHERE id=?", event.ID).Scan(&raw); err != nil {
+		t.Fatal(err)
+	}
+	if json.Unmarshal(raw, &terminal) != nil || terminal.Type != "operation.outcome_unknown" || terminal.Outcome != "unknown" || terminal.Effects != "unknown" {
+		t.Fatal("interrupted send", terminal)
+	}
+}
+
 func TestUnknownQueueDispositionPreservesReceivedOutcome(t *testing.T) {
 	s := testService(t, 10)
 	tr, key := testTrigger(t, s)

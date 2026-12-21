@@ -92,6 +92,19 @@ func (e *Engine) Add(c engine.ContainerInfo) {
 	e.mu.Unlock()
 }
 
+// Set replaces the container of the same name.
+func (e *Engine) Set(c engine.ContainerInfo) {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	if i := e.find(c.Name); i >= 0 {
+		c.ID, c.Ports = e.containers[i].ID, e.containers[i].Ports
+		if c.Stack == "" {
+			c.Stack = c.Labels["dill.stack"]
+		}
+		e.containers[i] = c
+	}
+}
+
 // SetDown turns the engine off and on.
 func (e *Engine) SetDown(down bool) { e.mu.Lock(); e.Down = down; e.mu.Unlock() }
 

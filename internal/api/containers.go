@@ -14,6 +14,7 @@ import (
 	"github.com/go-chi/chi/v5"
 	"github.com/umayr/brine/internal/agent"
 	"github.com/umayr/brine/internal/auth"
+	"github.com/umayr/brine/internal/dill"
 	"github.com/umayr/brine/internal/engine"
 	"github.com/umayr/brine/internal/httpx"
 	"github.com/umayr/brine/internal/store"
@@ -113,17 +114,62 @@ func (h *containerHandler) managed(w http.ResponseWriter, r *http.Request, id, a
 	ctx, cancel := httpx.Detached(r.Context(), h.deployTimeout)
 	defer cancel()
 	run := h.stacks.hosts.RunService(r.WithContext(ctx), t.Stack, auth.Identity(r), action, t.Service)
+	serviceRunResponse(w, run, action, t.Service, done)
+	return true
+}
+
+// serviceRunResponse answers one Dill service's start, stop or restart, as the
+// agent or a paired host reported it.
+func serviceRunResponse(w http.ResponseWriter, run HostRun, action, service, done string) {
 	switch {
 	case run.Refused != "":
-		writeError(w, hostRefusalStatus(run.Refused), fmt.Sprintf("%s of %s was refused (%s). Nothing was sent.", action, t.Service, run.Refused))
+		writeError(w, hostRefusalStatus(run.Refused), fmt.Sprintf("%s of %s was refused (%s). Nothing was sent.", action, service, run.Refused))
 	case run.Outcome == "success":
 		writeJSON(w, http.StatusOK, map[string]string{"status": done, "request": run.RequestID})
 	case run.Outcome == "failure":
-		writeError(w, http.StatusBadGateway, "Dill "+action+" of "+t.Service+" failed ("+run.Reason+"); open the stack's History for the reason")
+		writeError(w, http.StatusBadGateway, "Dill "+action+" of "+service+" failed ("+run.Reason+"); open the stack's History for the reason")
 	default:
 		writeJSON(w, http.StatusAccepted, map[string]string{"status": "unknown", "request": run.RequestID, "error": "Dill " + action + " outcome could not be confirmed; inspect the stack before retrying"})
 	}
+}
+
+// hostServiceRun starts or restarts a Dill-managed container on a paired host
+// through the reviewed path for its one service, as the host's page does. It
+// answers only when the labels are whole and the stack Brine has for them
+// deploys to this very host; otherwise it reports false and the container stays
+// Dill's. The host's read and the agent's answer decide the rest.
+func (h *containerHandler) hostServiceRun(w http.ResponseWriter, r *http.Request, rm *remote, c *engine.ContainerInfo, verb, done string) bool {
+	if (verb != "start" && verb != "restart") || h.stacks == nil || h.stacks.hosts == nil {
+		return false
+	}
+	stackName, service, ok := dillServiceLabels(c)
+	if !ok {
+		return false
+	}
+	st, err := h.store.Get(stackName)
+	if err != nil || st == nil || st.Name != stackName || st.Host != rm.host.ID {
+		return false
+	}
+	ctx, cancel := httpx.Detached(r.Context(), h.deployTimeout)
+	defer cancel()
+	run := h.stacks.hosts.RunService(r.WithContext(ctx), stackName, auth.Identity(r), verb, service)
+	serviceRunResponse(w, run, verb, service, done)
 	return true
+}
+
+// dillServiceLabels returns the stack and service a Dill-managed container's
+// labels name, when they are whole and agree with each other and the container
+// is not secret-enabled. Such a container is never offered a change through
+// Brine's agent otherwise.
+func dillServiceLabels(c *engine.ContainerInfo) (stack, service string, ok bool) {
+	if _, secret := c.Labels["dill.secret-enabled"]; secret {
+		return "", "", false
+	}
+	stack, service = c.Labels["dill.stack"], c.Labels["dill.service"]
+	if c.Labels["dill.managed"] != "true" || stack == "" || c.Stack != stack || !dill.ValidService(service) {
+		return "", "", false
+	}
+	return stack, service, true
 }
 
 func (h *containerHandler) start(w http.ResponseWriter, r *http.Request) {
@@ -132,7 +178,7 @@ func (h *containerHandler) start(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if rm != nil {
-		h.hosts.changeContainer(w, r, rm, chi.URLParam(r, "id"), "start", "started")
+		h.hosts.changeContainer(w, r, rm, chi.URLParam(r, "id"), "start", "started", h.hostServiceRun)
 		return
 	}
 	id := chi.URLParam(r, "id")
@@ -157,7 +203,7 @@ func (h *containerHandler) stop(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if rm != nil {
-		h.hosts.changeContainer(w, r, rm, chi.URLParam(r, "id"), "stop", "stopped")
+		h.hosts.changeContainer(w, r, rm, chi.URLParam(r, "id"), "stop", "stopped", nil)
 		return
 	}
 	id := chi.URLParam(r, "id")
@@ -178,7 +224,7 @@ func (h *containerHandler) restart(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if rm != nil {
-		h.hosts.changeContainer(w, r, rm, chi.URLParam(r, "id"), "restart", "restarted")
+		h.hosts.changeContainer(w, r, rm, chi.URLParam(r, "id"), "restart", "restarted", h.hostServiceRun)
 		return
 	}
 	id := chi.URLParam(r, "id")

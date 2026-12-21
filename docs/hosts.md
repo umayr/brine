@@ -82,8 +82,11 @@ as a development build, is not checked.
   default) or `--engine podman`, with `--engine-socket` for another path.
 - Environment values never leave the host, only their names. Container logs are
   sent as they are.
-- Start and restart are refused for containers that Dill manages; their stack
-  has to be deployed instead. Stop is allowed.
+- Start and restart of a container that Dill manages go through Dill for its one
+  service when its stack deploys to that host (see
+  [Deploy a stack to a host](#deploy-a-stack-to-a-host)). Otherwise they are
+  refused, and only an emergency stop reaches the engine. Stop is allowed for
+  containers Dill does not manage.
 - Stop and restart are refused for the agent's own container, which would cut
   the host off. Do that on the host.
 - Brine never removes containers by removing an image: on Podman, forced removal
@@ -271,9 +274,19 @@ The rest moves with them:
   for its one service in a single call, as the API does. Dill finds the service
   through the project, so the project is always sent and nothing runs by
   labels; what a person would have to review first is refused and nothing is
-  sent. **Emergency stop** still goes to the engine directly.
+  sent. **Emergency stop** still goes to the engine directly. The API's
+  `POST /api/containers/{id}/start` and `/restart` with `?host=<id>` do the same
+  for that one service; `/stop` of a managed container stays emergency-only.
 - The **Containers** tab lists what the agent reports for the stack. An agent
   that cannot be reached leaves the tab unavailable, never empty.
+- **Delete** of a stack on a paired host removes only Brine's record of it. It
+  runs nothing on the host: no down and no teardown, and its volumes, files and
+  secrets stay there. Brine deletes the record only when the host is connected,
+  a fresh read of its containers shows none that belong to the stack (by the
+  agent's stack and the `dill.stack` label, never by a container's name), and no
+  request the stack sent is unresolved. Otherwise the answer is a refusal that
+  says what is unknown or what remains, and nothing is deleted. Containers that
+  remain are removed with **Teardown**, which goes through the host's own review.
 - **Delete** with its containers takes the stack down through the agent first,
   and deletes it only after a successful down; a refusal, failure or unknown
   outcome leaves the stack in place. Down removes what Dill's down removes and
@@ -462,8 +475,33 @@ unresolved. Git auto-deploy, when it is on, follows the stack to its new target.
   name on the server before anything is sent, whatever sent the request; a wrong
   name leaves the review as it was. After a successful teardown the stack shows
   as not deployed, as after a down.
-- Remove and jobs are not offered, and nothing is ever run on this machine
-  instead.
+- Remove is not offered, and nothing is ever run on this machine instead.
+- **Run job** runs one of the stack's jobs, on this machine or a paired host,
+  when the host lists the job action. It is planned, reviewed and applied like
+  the requests above. The review lists the job and the jobs Dill runs before it
+  (`afterJobs`), and names manual jobs that must already have succeeded and are
+  not run. The result shows Dill's state for each job. A job that succeeded has
+  finished; an exit that is not known stays **unknown** and blocks the stack
+  until someone inspects the host and acknowledges it. It is sent without
+  services, timeout, pull or recreate options: a job has its own settings.
+- **Job names.** Dill lists no jobs, so Brine offers the names it has seen in the
+  stack's plans and job runs, and a field for any other name. Because the list is
+  never complete, the action is shown for every stack whose host runs jobs.
+- **Retrying a job.** When the last attempt has no known exit, Dill refuses to
+  start the job again. Only then does the page offer **Plan a retry**, and its
+  review warns that the job may already have run. Brine never sets the retry
+  itself. If the refusal names a job that runs before the one you asked for, run
+  that job first.
+- A job run is in the stack's History and on Activity under its name. It is not
+  a deploy: it does not change the deployed revision, the drift baseline or
+  whether the stack is stopped, and does not clear a failed deploy from
+  Attention. On a paired host that already has containers of a stack Brine never
+  deployed there, a job asks for the same take-over confirmation as a first
+  deploy: the page shows the checkbox, and the API refuses the job.
+- **API for jobs.** `POST /api/stacks/{name}/job` with `{"job":"name"}`, and
+  `"retry_job": true` to retry, needs the same role as `/up`. The response has a
+  `[brine] job <name>: <state>` line per job. A retry that is needed is refused
+  as `job_retry_required`, and a name the stack does not have as `unknown_job`.
 - **API.** `POST /api/stacks/{name}/up`, `/start`, `/stop`, `/restart`, `/down`
   and `/teardown` work on a host stack as they do on a local one, as one call
   that plans and applies on the host and
@@ -484,8 +522,10 @@ unresolved. Git auto-deploy, when it is on, follows the stack to its new target.
   saves nothing, so a review a person has open stays, and it has the same
   refusals as an action. `GET /api/stacks/{name}/containers` on a host stack
   lists that host's containers for the stack, never this machine's, under the
-  same role and grant checks as a local stack. Deleting a host stack is still
-  refused with a 409.
+  same role and grant checks as a local stack. `DELETE /api/stacks/{name}` on a
+  host stack deletes Brine's record only under the rules in **Delete** above, and
+  otherwise answers 409 with the reason; `remove_containers` makes no difference
+  there.
 - **History, Activity and Attention.** The History tab lists the stack's deploy
   records. Activity has a **Host deploys** source with every request that was
   sent, Dill's outcome and reason as reported, and whether it came from the
@@ -645,8 +685,8 @@ started"; the count is "—", never 0), **Engine unavailable**, **Read timed out
 ("didn't answer in 5 s", with Retry), **Stale** (a later read failed, so the last
 rows stay dimmed with "Not updated since HH:MM", by Brine's clock), **Engine
 changed** (the old rows are dropped and the host is read again) and **Read-only**.
-Reads end after 5 seconds. Brine never reads one host twice at once, and polls
-only the groups on screen, following the Live updates preference.
+Reads end after 5 seconds. Brine never reads one host twice at once, and a page
+polls only the groups on screen, following the Live updates preference.
 
 Open a container to see its details and logs (tail 1 to 1000, never "all") and,
 when the host reports them and its engine is Docker, its live usage.
@@ -711,7 +751,7 @@ candidates are hints only, and nothing here deletes a network or volume.
 
 **Pull** has a Host select. Hosts that are read-only, not connected or of unknown
 access are disabled with the reason, and the server refuses a forced request the
-same way. Private-registry credentials (a registry host written as in the image reference, a username and a password or token) are for that one pull on the selected host: they go to that host's agent in the pull request only, are checked against the image's registry first by Brine and again by the agent, and are never stored or logged by either, or sent to another host. A pull whose stream breaks has an unknown result: Brine reads the
+same way. Private-registry credentials (a registry host written as in the image reference, a username and a password or token) are for that one pull on the selected host: they go to that host's agent in the pull request only, are checked against the image's registry first by Brine and again by the agent, and are never stored or logged by either, or sent to another host. The API's `POST /api/images/pull?host=<id>` takes the same three fields as JSON (`registry`, `registry_user`, `registry_password`), all or none, and refuses them when the registry is not the reference's or is Docker Hub; a browser session also needs the CSRF header. Without `?host=` the API takes no credentials, so this machine's pull refuses them. A pull whose stream breaks has an unknown result: Brine reads the
 images again and never retries. **Remove** on a host's image works the same way: it needs a confirmation, is
 refused early on read-only or unknown access, and an unknown result is read again
 and never retried. The pull and the remove need the owner's browser session and
@@ -734,15 +774,27 @@ the owner:
   deploys to that host, with the host's name and when Brine read it;
 - "Containers not read" for a host whose newest read failed or timed out.
 
-These come from reads Brine has already made for a page: the Containers,
-Images and host pages, and the Dashboard's counts. A read is used for 10
-minutes, and only while the host's engine is known and the same as when it was read; revoking a host drops its reads. The header count, refreshed
-under Live Updates on every page, never asks a host. Opening the Dashboard or
-the Attention page reads each connected host's containers once (a read in the
-last minute is reused), and those pages are not refreshed by Live Updates.
-Brine never polls hosts for Attention while nobody is looking. A host with no
-current read is named under the list ("The containers on … were not read in the
-last 10 minutes") and never counted as fine.
+These come from Brine's newest read of each host: one made for a page (the
+Containers, Images and host pages, the Dashboard's counts) or by the background
+reader below. A read is used for 10 minutes, and only while the host's engine is
+known and the same as when it was read; revoking a host drops its reads. The
+header count, refreshed under Live Updates on every page, never asks a host.
+Opening the Dashboard or the Attention page reads each connected host's
+containers again if the last read is a minute old or more, and those pages are
+not refreshed by Live Updates. A host with no current read is named under the
+list ("The containers on … were not read in the last 10 minutes") and never
+counted as fine.
+
+### Background reading
+
+While paired hosts are enabled (`--agents-enabled`), Brine lists each connected
+host's containers about once a minute, whether or not anyone is looking, so that
+Attention and [outgoing webhook events](webhooks.md#runtime-observations) cover
+paired hosts as they cover this machine. Each read ends after 5 seconds. Up to 8
+hosts are read at once, a host is never read twice at once, and a slow or dead
+host does not delay a page. A host that is disconnected or refused is not asked
+anything. The reader stops with Brine, and a revoked host is not read again. The
+Live updates preference belongs to the browser and does not change it.
 
 The API (`/api/...`) still covers this host only.
 

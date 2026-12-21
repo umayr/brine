@@ -3,6 +3,7 @@ package api
 import (
 	"context"
 	"errors"
+	"io"
 	"log/slog"
 	"net/http"
 	"strconv"
@@ -137,7 +138,7 @@ func readOnlyText(name string) string {
 	return name + "'s agent is read-only; nothing was sent. To allow changes, open Hosts → " + name + " → Edit and run the new command with deploy access"
 }
 
-const managedText = "Managed by Dill. Start and restart for remote stacks come with deploys through the agent; only an emergency stop is sent"
+const managedText = "Managed by Dill. Start and restart go through the agent only for a stack deployed to this host; otherwise only an emergency stop is sent"
 
 // unknownResult is the answer to a change whose outcome Brine cannot place. It
 // is never success and is never retried here.
@@ -229,8 +230,9 @@ func (p *pairedHosts) containerLogs(w http.ResponseWriter, r *http.Request, rm *
 
 // changeContainer starts, stops or restarts a container on a paired host, by the
 // same rules as the pages. A Dill-managed container gets only an emergency stop
-// (?emergency=true), and the agent's answer decides.
-func (p *pairedHosts) changeContainer(w http.ResponseWriter, r *http.Request, rm *remote, ref, verb, done string) {
+// (?emergency=true), and the agent's answer decides, unless viaDill answers it
+// through the reviewed path for its one service.
+func (p *pairedHosts) changeContainer(w http.ResponseWriter, r *http.Request, rm *remote, ref, verb, done string, viaDill func(http.ResponseWriter, *http.Request, *remote, *engine.ContainerInfo, string, string) bool) {
 	if changeRefused(w, rm) {
 		return
 	}
@@ -247,6 +249,9 @@ func (p *pairedHosts) changeContainer(w http.ResponseWriter, r *http.Request, rm
 	managed := engine.DillAssociated(c)
 	if managed {
 		if verb != "stop" || r.URL.Query().Get("emergency") != "true" {
+			if viaDill != nil && viaDill(w, r, rm, c, verb, done) {
+				return
+			}
 			writeError(w, http.StatusConflict, managedText)
 			return
 		}
@@ -270,18 +275,34 @@ func (p *pairedHosts) changeContainer(w http.ResponseWriter, r *http.Request, rm
 }
 
 // pullImage pulls an image on a paired host and streams its progress. Registry
-// credentials are never sent to a paired host. A pull whose progress breaks off
-// has an unknown result and is not retried.
-func (p *pairedHosts) pullImage(w http.ResponseWriter, r *http.Request, rm *remote, ref string) {
+// credentials, when given, go to that host's agent for this one pull only and are
+// bound to the reference's registry (see pullCredentials). A pull whose progress
+// breaks off has an unknown result and is not retried.
+func (p *pairedHosts) pullImage(w http.ResponseWriter, r *http.Request, rm *remote, ref string, creds *engine.RegistryPullCredentials) {
 	if changeRefused(w, rm) {
 		return
 	}
-	rc, err := rm.engine.PullImage(r.Context(), ref)
+	var rc io.ReadCloser
+	var err error
+	if creds == nil {
+		rc, err = rm.engine.PullImage(r.Context(), ref)
+	} else {
+		puller, ok := rm.engine.(engine.RegistryCredentialPuller)
+		if !ok {
+			writeError(w, http.StatusConflict, rm.host.Name+" cannot take registry credentials; nothing was pulled")
+			return
+		}
+		rc, err = puller.PullImageWithRegistryCredentials(r.Context(), ref, *creds)
+	}
 	if err != nil {
 		switch {
 		case errors.Is(err, hostengine.ErrResultUnknown):
 			unknownResult(w, rm, "image pull")
 		case errors.Is(err, cerrdefs.ErrInvalidArgument), errors.Is(err, cerrdefs.ErrNotFound):
+			if creds != nil {
+				writeError(w, http.StatusBadRequest, rm.host.Name+" refused those credentials or that image reference; nothing was pulled")
+				return
+			}
 			writeError(w, http.StatusBadRequest, rm.host.Name+" refused that image reference; nothing was pulled")
 		default:
 			changeFailure(w, rm, false, "pull", "image pull", err)
