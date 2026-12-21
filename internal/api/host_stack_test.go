@@ -135,6 +135,10 @@ func (f *fakeHostStacks) Run(r *http.Request, stack, actor, action, confirm stri
 	return f.run
 }
 
+func (f *fakeHostStacks) RunJob(r *http.Request, stack, actor, job string, retry bool) HostRun {
+	return f.Run(r, stack, actor, "job "+job+map[bool]string{true: " retry"}[retry], "")
+}
+
 func (f *fakeHostStacks) RunService(r *http.Request, stack, actor, action, service string) HostRun {
 	f.calls = append(f.calls, "service:"+action+":"+stack+":"+service)
 	if f.onRun != nil {
@@ -433,5 +437,42 @@ func TestLocalDeleteWithContainersThroughBrinesOwnAgent(t *testing.T) {
 	h, fake, st = setup(HostRun{Outcome: "success"})
 	if w := del(h, ``); w.Code != 204 || exists(st) || len(fake.calls) != 0 {
 		t.Fatalf("delete alone: %d calls=%v", w.Code, fake.calls)
+	}
+}
+
+// The job route takes a job name and the caller's explicit retry, and nothing
+// else; per job it reports what Dill did.
+func TestHostStackJobRoute(t *testing.T) {
+	st, err := store.NewFSStore(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := st.Create("demo", "x"); err != nil {
+		t.Fatal(err)
+	}
+	fake := &fakeHostStacks{run: HostRun{Outcome: "unknown", Reason: "execution_unconfirmed", RequestID: "abc", Jobs: []string{"seed: unknown"}}}
+	h := stackHandler{store: st, agent: agent.NewLocalAgent(nil, dill.New()), deployTimeout: time.Second, hosts: fake, localDeploys: true}
+	do := func(body string) *httptest.ResponseRecorder {
+		route := chi.NewRouteContext()
+		route.URLParams.Add("name", "demo")
+		r := httptest.NewRequest("POST", "/", strings.NewReader(body)).WithContext(context.WithValue(context.Background(), chi.RouteCtxKey, route))
+		w := httptest.NewRecorder()
+		h.job(w, r)
+		return w
+	}
+	for _, body := range []string{``, `{}`, `{"job":""}`, `{"job":"seed","prune":true}`, `{"job":"seed"}{}`, `{"job":"seed","retry_job":"yes"}`} {
+		if w := do(body); w.Code != 400 || len(fake.calls) != 0 {
+			t.Errorf("%q: %d calls=%v", body, w.Code, fake.calls)
+		}
+	}
+	w := do(`{"job":"seed"}`)
+	for _, want := range []string{"[brine] job seed: unknown", "[brine:unknown] job outcome unknown"} {
+		if w.Code != 200 || !strings.Contains(w.Body.String(), want) || strings.Contains(w.Body.String(), "[brine:done]") {
+			t.Errorf("%d %s", w.Code, w.Body.String())
+		}
+	}
+	do(`{"job":"seed","retry_job":true}`)
+	if got := strings.Join(fake.calls, ","); got != "job seed:demo,job seed retry:demo" {
+		t.Errorf("calls: %s", got)
 	}
 }
