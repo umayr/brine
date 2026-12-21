@@ -282,7 +282,7 @@ func computeMode(ctx context.Context, cfg *config.DillConfig, engine Source, sta
 		if _, marked := live.SystemLabels[orchestrator.SecretEnabledLabel]; marked && len(svc.Secrets) == 0 && !broker {
 			return nil, config.ErrSecretUnavailable
 		}
-		localImageID, err := engine.LocalImageID(orchestrator.WithPlatform(ctx, svc.Platform), svc.Image)
+		localImageID, err := engine.LocalImageID(orchestrator.WithPlatform(ctx, svc.Platform), svc.ImageRef())
 		if err != nil {
 			return nil, fmt.Errorf("resolving local image for %s: %w", name, err)
 		}
@@ -482,7 +482,13 @@ func diffConfigsChecked(name string, svc *config.Service, live *orchestrator.Liv
 	pinnedReference := gotHash != "" && gotHash == wantHash &&
 		immutableImageID(live.Image) && immutableImageID(live.ImageID) && immutableImageID(localImageID) &&
 		normalizeImageID(live.Image) == normalizeImageID(live.ImageID)
-	if svc.Image != live.Image && !pinnedReference {
+	if svc.PinnedImage != "" {
+		// Only the content matters: a container may have been created from
+		// the reference or from an ID, and the hash covers the reference.
+		if want, got := normalizeImageID(localImageID), normalizeImageID(live.ImageID); want != got {
+			diffs = append(diffs, FieldDiff{Field: "image_id", Before: shortImageID(got), After: shortImageID(want)})
+		}
+	} else if svc.Image != live.Image && !pinnedReference {
 		diffs = append(diffs, FieldDiff{Field: "image", Before: live.Image, After: svc.Image})
 	} else if want, got := normalizeImageID(localImageID), normalizeImageID(live.ImageID); want != "" && got != "" && want != got {
 		// Same tag, different local image: the registry tag moved or the image

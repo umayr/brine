@@ -341,12 +341,12 @@ func (a *applyRun) imageUnchanged(ctx context.Context, inner orchestrator.Engine
 	if service == nil {
 		return nil
 	}
-	id, err := inner.LocalImageID(orchestrator.WithPlatform(ctx, service.Platform), service.Image)
+	id, err := inner.LocalImageID(orchestrator.WithPlatform(ctx, service.Platform), service.ImageRef())
 	if err != nil {
 		return err
 	}
 	var want string
-	a.with(func() { want = a.resolved[imageKey(service.Image, service.Platform)] })
+	a.with(func() { want = a.resolved[imageKey(service.ImageRef(), service.Platform)] })
 	if id != want {
 		return fmt.Errorf("image %s changed during the deployment; %s keeps running", service.Image, it.res.Resource.Name)
 	}
@@ -379,7 +379,7 @@ func (a *applyRun) create(ctx context.Context, inner orchestrator.Engine, servic
 			return err
 		}
 		var want string
-		a.with(func() { want = a.resolved[imageKey(svc.Image, svc.Platform)] })
+		a.with(func() { want = a.resolved[imageKey(svc.ImageRef(), svc.Platform)] })
 		if live.ImageID != want {
 			return fmt.Errorf("%w: the tag of %s moved, and nothing was started", errImageChanged, svc.Image)
 		}

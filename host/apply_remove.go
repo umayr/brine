@@ -170,6 +170,11 @@ func (a *applyRun) buildRemoval() {
 			it.res.State, it.res.Detail = ResourceKept, "running, so rm leaves it"
 		}
 		if change.Resource.Kind == Image {
+			for _, k := range a.removal.tags {
+				if k.Ref == change.Resource.Name {
+					it.res.ImageID = k.ID
+				}
+			}
 			for _, image := range a.removal.images {
 				if image.Name == change.Resource.Name {
 					it.res.ImageID = image.ID
@@ -248,6 +253,40 @@ func (a *applyRun) remove(ctx context.Context) error {
 // request forces it.
 func (a *applyRun) dropImages(ctx context.Context) error {
 	var errs []error
+	for _, k := range a.removal.tags {
+		if ctx.Err() != nil || a.halted() {
+			break
+		}
+		var it *item
+		var started error
+		a.with(func() {
+			it = a.byKey[key(Image, k.Ref)]
+			started = a.start(it)
+		})
+		if started != nil {
+			return started
+		}
+		c, cancel := detached(ctx, changeDeadline)
+		// By name and never forced, so no other name and no container goes.
+		err := a.engine.RemoveImage(c, k.Ref, false)
+		cancel()
+		a.with(func() {
+			switch {
+			case err == nil:
+				a.done(it)
+			case answered(err) && errors.Is(err, orchestrator.ErrImageKept):
+				a.keep(it, err)
+				err = nil
+			case answered(err):
+				a.fail(it, ReasonEngineError, err)
+			default:
+				a.unsure(it, ReasonEngineUnavailable, err)
+			}
+		})
+		if err != nil {
+			errs = append(errs, err)
+		}
+	}
 	for _, image := range a.removal.images {
 		if ctx.Err() != nil || a.halted() {
 			break

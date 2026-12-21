@@ -20,7 +20,7 @@ func CheckPreparedImages(ctx context.Context, p *Plan, selected map[string]*conf
 		if (c.Kind != KindRecreate && c.Kind != KindCreate) || s == nil || s.PullPolicy != "never" || !strings.Contains(s.Image, "@sha256:") {
 			continue
 		}
-		ok, err := engine.ImageExists(orchestrator.WithPlatform(ctx, s.Platform), s.Image)
+		ok, err := engine.ImageExists(orchestrator.WithPlatform(ctx, s.Platform), s.ImageRef())
 		if err != nil {
 			return fmt.Errorf("verify prepared image for service %q: %w", c.Service, err)
 		}

@@ -23,8 +23,11 @@ type removing struct {
 	lives    map[string]*orchestrator.LiveConfig
 	jobs     []jobContainer // of a whole stack
 	images   []imageRef     // teardown
-	volumes  []string       // teardown keeps them
-	networks []string       // the declared ones, which down and teardown keep
+	// tags are Dill's own of the images it kept for the stack, which a
+	// teardown drops.
+	tags     []orchestrator.KeptImage
+	volumes  []string // teardown keeps them
+	networks []string // the declared ones, which down and teardown keep
 	order    *dag.RemovalOrder
 	before   []string // beforeDown jobs, which down runs first
 	after    []string // afterDown jobs, which it runs last
@@ -216,6 +219,20 @@ func (h *Host) observeRemoval(ctx context.Context, ev *evaluated, engine orchest
 		for _, volume := range out.volumes {
 			changes = append(changes, Change{Resource: Resource{Kind: Volume, Name: volume}, Verb: VerbKeep})
 		}
+		// Before the recipe's images: the engine removes none by ID while it
+		// has another name.
+		if keeper, ok := engine.(orchestrator.ImageKeeper); ok {
+			if out.tags, err = orchestrator.KeptImages(ctx, keeper, stack); err != nil {
+				return fail(err)
+			}
+		}
+		services := map[string]string{}
+		for name := range cfg.Services {
+			services[orchestrator.KeptRepository(stack, name)] = name
+		}
+		for _, k := range out.tags {
+			changes = append(changes, Change{Resource: Resource{Kind: Image, Name: k.Ref, Service: services[k.Repository]}, Verb: VerbRemove})
+		}
 		seen := map[string]bool{}
 		for _, name := range slices.Sorted(maps.Keys(cfg.Services)) {
 			image := cfg.Services[name].Image
@@ -258,9 +275,10 @@ func (h *Host) observeRemoval(ctx context.Context, ev *evaluated, engine orchest
 		Volumes    []string
 		Networks   []string `json:",omitempty"`
 		Images     []imageRef
+		Kept       []orchestrator.KeptImage `json:",omitempty"`
 		Before     []string
 		After      []string
-	}{request, stack, engineID, items, out.jobs, out.volumes, out.networks, out.images, out.before, out.after})
+	}{request, stack, engineID, items, out.jobs, out.volumes, out.networks, out.images, out.tags, out.before, out.after})
 	if review == nil {
 		return nil, &Error{Reason: ReasonInternal}
 	}

@@ -34,6 +34,36 @@
 // lists what the recipe runs. A digest made by an earlier version of Dill is
 // stale once.
 //
+// # Running recorded images
+//
+// An Up with [Request.Images] goes back to, or on to, images recorded from an
+// earlier one; [Info.PinnedImages] says a host takes it. Each value is a whole
+// image ID, as [ResourceResult.ImageID] gave it. Every service the Up deploys
+// needs one, and every hook job it runs one in [Request.JobImages]. Nothing is
+// pulled, and Plan and Apply refuse with [ReasonImageUnavailable], before any
+// change, when an image is not on the engine; Detail names all that are not.
+// An ID recorded on one engine means nothing on another.
+//
+// The containers are created from the IDs. The recipe's references are still
+// what is recorded on them, so the next Up without Images shows an image
+// difference unless the reference names the same image by then. Only images
+// are recorded ones: volumes and secret files are as they are now, variables
+// are those of the Recipe, and hook jobs of an older recipe run again against
+// data a newer one may have changed.
+//
+// With [Options.KeepImages] above zero, an Apply tags the image of each
+// container it is about to replace or remove, before it changes any container,
+// if that container was running and healthy, or had completed as a one-shot
+// service. Each tag is a result of kind [Image] with [VerbKeep]. An image that
+// is no longer on the engine is not tagged, and the container's result says so.
+// After success, tags beyond the limit for a service are removed, oldest first,
+// never that of the image that runs or of the one just replaced; a pruned
+// service loses all of its tags. When [Request.Rollback] puts the previous
+// containers back, the tags made for them are removed. A failure otherwise, or
+// an unknown outcome, removes nothing. Teardown, and dill's own teardown, drop
+// the stack's tags; stop, down and rm keep them. The tags are under
+// localhost/dill-kept/ and are removed by name, never forced.
+//
 // # Checks
 //
 // The [Plan] of an Up holds what Dill looked at besides the changes, in

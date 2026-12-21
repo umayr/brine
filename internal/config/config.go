@@ -26,6 +26,10 @@ type Service struct {
 	// Relative bind-mount paths are resolved against it.
 	BaseDir string `json:"-"`
 
+	// PinnedImage is the ID of a local image to run in place of what Image names
+	// now. An operation sets it; no hash or digest of the configuration holds it.
+	PinnedImage string `json:"-"`
+
 	Hooks          *LifecycleHooks                `json:"hooks"`
 	Secrets        []SecretGrant                  `json:"secrets"`
 	Image          string                         `json:"image"`

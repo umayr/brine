@@ -1,6 +1,7 @@
 package orchestrator
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"fmt"
@@ -356,6 +357,7 @@ func (d *DockerEngine) startService(ctx context.Context, name string, svc *confi
 		}
 	}
 
+	image = cmp.Or(svc.PinnedImage, image)
 	logger.Debug("starting service", "service", name, "image", svc.Image)
 
 	ports, err := config.NormalizePorts(svc.Ports)

@@ -67,3 +67,38 @@ func TestPinnedImageRepresentationRequiresContentAndDesiredProvenance(t *testing
 		})
 	}
 }
+
+// A recorded image is compared by content alone: the container may have been
+// created from the reference or from the ID.
+func TestDiffConfigsRecordedImage(t *testing.T) {
+	old, current := strings.Repeat("a", 64), strings.Repeat("b", 64)
+	svc := &config.Service{Image: "app", PinnedImage: "sha256:" + old}
+	for name, test := range map[string]struct {
+		image, id string
+		want      string
+	}{
+		"created from the reference": {"app", "sha256:" + old, ""},
+		"created from the ID":        {"sha256:" + old, "sha256:" + old, ""},
+		"a name of Dill's":           {"localhost/dill-kept/x:1", old, ""},
+		"another image":              {"app", "sha256:" + current, "image_id"},
+	} {
+		diffs, err := diffConfigs("web", svc, &orchestrator.LiveConfig{Image: test.image, ImageID: test.id}, svc.PinnedImage, "stack")
+		if err != nil {
+			t.Fatal(err)
+		}
+		var got string
+		for _, d := range diffs {
+			if strings.HasPrefix(d.Field, "image") {
+				got += d.Field
+			}
+		}
+		if got != test.want {
+			t.Error(name, diffs)
+		}
+	}
+	// The next plan without the record shows the recipe's reference again.
+	diffs, err := diffConfigs("web", &config.Service{Image: "app"}, &orchestrator.LiveConfig{Image: "sha256:" + old, ImageID: "sha256:" + old}, "sha256:"+current, "stack")
+	if err != nil || len(diffs) == 0 || diffs[0].Field != "image" {
+		t.Fatal(diffs, err)
+	}
+}

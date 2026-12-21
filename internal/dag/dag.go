@@ -780,7 +780,7 @@ func maybePull(ctx context.Context, engine orchestrator.Engine, svc *config.Serv
 	case "never":
 		return nil
 	default: // "missing" is the default
-		exists, err := engine.ImageExists(orchestrator.WithPlatform(ctx, svc.Platform), svc.Image)
+		exists, err := engine.ImageExists(orchestrator.WithPlatform(ctx, svc.Platform), svc.ImageRef())
 		if err != nil {
 			return fmt.Errorf("checking image existence: %w", err)
 		}

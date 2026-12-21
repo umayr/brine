@@ -140,6 +140,8 @@ type applyRun struct {
 	live  []liveState
 	// failed are the checks the request was declined for.
 	failed []Check
+	// kept are the tags made of the images this request replaces.
+	kept []keptTag
 
 	mu            sync.Mutex
 	started       bool // the journal says running: the first change may be made
@@ -262,7 +264,7 @@ func (a *applyRun) run(ctx context.Context) (Result, error) {
 		NoPrune:         !r.Prune,
 		ForceRecreate:   r.ForceRecreate,
 		Restart:         ev.ship.restarts(),
-		PullPolicy:      string(r.Pull),
+		PullPolicy:      pullPolicy(r),
 		AllowPrivileged: r.AllowPrivileged,
 		Rollback:        r.Rollback,
 		Timeout:         timeout,
@@ -277,6 +279,7 @@ func (a *applyRun) run(ctx context.Context) (Result, error) {
 		// ordinary failure does.
 		KeepOnCancel: true,
 	})
+	a.tidyKept(ctx, err)
 	return a.finish(ctx, err)
 }
 
@@ -375,7 +378,12 @@ func (a *applyRun) beforeChange(ctx context.Context) error {
 	if applyHook != nil {
 		applyHook("started")
 	}
-	// The first change: the files the containers bind, before any container.
+	// Before any container is changed: what is about to be replaced is named,
+	// so that nothing removes it.
+	if err := a.keepReplaced(ctx); err != nil {
+		return err
+	}
+	// Then the files the containers bind, before any container.
 	return a.shipBinds(ctx)
 }
 
@@ -417,11 +425,11 @@ func (a *applyRun) resolveImages(ctx context.Context) (map[string]string, error)
 			continue
 		}
 		service := a.ev.cfg.Services[change.Service]
-		k := imageKey(service.Image, service.Platform)
+		k := imageKey(service.ImageRef(), service.Platform)
 		if _, done := out[k]; done {
 			continue
 		}
-		id, err := a.engine.LocalImageID(orchestrator.WithPlatform(ctx, service.Platform), service.Image)
+		id, err := a.engine.LocalImageID(orchestrator.WithPlatform(ctx, service.Platform), service.ImageRef())
 		if err != nil {
 			return nil, err
 		}

@@ -159,8 +159,12 @@ func (h *Host) evaluateRecipe(ctx context.Context, request Request) (*evaluated,
 	if err := config.ValidateSecrets(cfg); err != nil {
 		return nil, &Error{Reason: ReasonSecretUnavailable, Detail: config.ErrSecretUnavailable.Error()}
 	}
-	return &evaluated{request: request, cfg: cfg, stack: stack, values: values, declaresFiles: declaresFiles,
-		root: evaluator.Root, bindRoot: recipe.BindRoot}, nil
+	ev := &evaluated{request: request, cfg: cfg, stack: stack, values: values, declaresFiles: declaresFiles,
+		root: evaluator.Root, bindRoot: recipe.BindRoot}
+	if err := h.pin(ev); err != nil {
+		return nil, err
+	}
+	return ev, nil
 }
 
 // secretFiles resolves the files the recipe mounts. Apply calls it only with
@@ -233,7 +237,7 @@ func (h *Host) dryRun(ctx context.Context, ev *evaluated) (*preparedUp, error) {
 		NoPrune:         !request.Prune,
 		ForceRecreate:   request.ForceRecreate,
 		Restart:         ev.ship.restarts(),
-		PullPolicy:      string(request.Pull),
+		PullPolicy:      pullPolicy(request),
 		AllowPrivileged: request.AllowPrivileged,
 		Rollback:        request.Rollback,
 		DryRun:          true,
@@ -309,6 +313,9 @@ func (ev *evaluated) checkRollback() error {
 
 // checkShip refuses ShipBinds on an action other than Up.
 func checkShip(r Request) error {
+	if err := checkPins(r); err != nil {
+		return err
+	}
 	if r.Action != Up && r.Recipe != nil && r.Recipe.ShipBinds {
 		return &Error{Reason: ReasonInvalidRequest, Detail: "ShipBinds applies to up only"}
 	}
@@ -396,6 +403,9 @@ func observe(ctx context.Context, engine orchestrator.Engine, ev *evaluated, p *
 	cfg, stack, request, values := ev.cfg, ev.stack, ev.request, ev.values
 	var out observed
 	var err error
+	if err := checkPinned(ctx, engine, ev, p); err != nil {
+		return out, err
+	}
 	if out.live, err = containers(ctx, engine, cfg, stack, p); err != nil {
 		return out, err
 	}
@@ -494,13 +504,13 @@ func pulls(ctx context.Context, engine orchestrator.Engine, cfg *config.DillConf
 		}
 		service := cfg.Services[change.Service]
 		creates := change.Kind == plan.KindCreate || change.Kind == plan.KindRecreate
-		policy := cmp.Or(string(request.Pull), service.PullPolicy)
-		if err := need(service.Image, service.Platform, policy, creates, change.Service, ""); err != nil {
+		policy := cmp.Or(pullPolicy(request), service.PullPolicy)
+		if err := need(service.ImageRef(), service.Platform, policy, creates, change.Service, ""); err != nil {
 			return nil, err
 		}
 	}
 	for _, hook := range p.Hooks {
-		if job := cfg.Jobs[hook.Job]; job != nil && !hook.Manual {
+		if job := cfg.Jobs[hook.Job]; job != nil && job.PinnedImage == "" && !hook.Manual {
 			if err := need(job.Image, "", job.PullPolicy, true, "", hook.Job); err != nil {
 				return nil, err
 			}

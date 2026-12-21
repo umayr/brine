@@ -529,7 +529,7 @@ func checkText(c Check) string {
 
 // images lists what the recipe runs.
 func images(ctx context.Context, engine orchestrator.Engine, cfg *config.DillConfig, request Request) ([]PlanImage, error) {
-	type key struct{ reference, platform, pull string }
+	type key struct{ reference, platform, pull, pin string }
 	found := map[key]*PlanImage{}
 	use := func(k key) *PlanImage {
 		if found[k] == nil {
@@ -538,17 +538,21 @@ func images(ctx context.Context, engine orchestrator.Engine, cfg *config.DillCon
 		return found[k]
 	}
 	for name, s := range cfg.Services {
-		image := use(key{s.Image, s.Platform, cmp.Or(string(request.Pull), s.PullPolicy, string(PullMissing))})
+		image := use(key{s.Image, s.Platform, cmp.Or(pullPolicy(request), s.PullPolicy, string(PullMissing)), s.PinnedImage})
 		image.Services = append(image.Services, name)
 	}
 	// As up does, Request.Pull leaves jobs as they are configured.
 	for name, j := range cfg.Jobs {
-		image := use(key{j.Image, "", cmp.Or(j.PullPolicy, string(PullMissing))})
+		policy := cmp.Or(j.PullPolicy, string(PullMissing))
+		if j.PinnedImage != "" {
+			policy = string(PullNever)
+		}
+		image := use(key{j.Image, "", policy, j.PinnedImage})
 		image.Jobs = append(image.Jobs, name)
 	}
 	out := make([]PlanImage, 0, len(found))
-	for _, image := range found {
-		id, err := engine.LocalImageID(orchestrator.WithPlatform(ctx, image.Platform), image.Reference)
+	for k, image := range found {
+		id, err := engine.LocalImageID(orchestrator.WithPlatform(ctx, image.Platform), cmp.Or(k.pin, image.Reference))
 		if err != nil {
 			return nil, err
 		}
@@ -558,7 +562,7 @@ func images(ctx context.Context, engine orchestrator.Engine, cfg *config.DillCon
 		out = append(out, *image)
 	}
 	slices.SortFunc(out, func(a, b PlanImage) int {
-		return cmp.Or(cmp.Compare(a.Reference, b.Reference), cmp.Compare(a.Platform, b.Platform), cmp.Compare(a.Pull, b.Pull))
+		return cmp.Or(cmp.Compare(a.Reference, b.Reference), cmp.Compare(a.Platform, b.Platform), cmp.Compare(a.Pull, b.Pull), cmp.Compare(a.ID, b.ID))
 	})
 	return out, nil
 }
@@ -572,7 +576,7 @@ func createdImages(ctx context.Context, engine orchestrator.Engine, cfg *config.
 			continue
 		}
 		s := cfg.Services[change.Service]
-		id, err := engine.LocalImageID(orchestrator.WithPlatform(ctx, s.Platform), s.Image)
+		id, err := engine.LocalImageID(orchestrator.WithPlatform(ctx, s.Platform), s.ImageRef())
 		if err != nil {
 			return nil, err
 		}

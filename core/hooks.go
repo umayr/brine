@@ -199,7 +199,7 @@ func (r *jobRun) requireSuccess(ctx context.Context, n string, j *config.Job) er
 	}
 	// Without the image there is no current revision to compare, and an older
 	// success must not count.
-	exists, err := r.engine.ImageExists(ctx, j.Image)
+	exists, err := r.engine.ImageExists(ctx, j.ImageRef())
 	if err != nil {
 		return err
 	}
@@ -267,11 +267,11 @@ func (r *jobRun) execute(ctx context.Context, n string, j *config.Job) error {
 			return fmt.Errorf("job prerequisite %q not ready", d)
 		}
 	}
-	exists, err := r.engine.ImageExists(ctx, j.Image)
+	exists, err := r.engine.ImageExists(ctx, j.ImageRef())
 	if err != nil {
 		return err
 	}
-	if j.PullPolicy == "always" || (!exists && j.PullPolicy != "never") {
+	if pullsJob(j, exists) {
 		if err = r.engine.PullImage(ctx, j.Image, io.Discard); err != nil {
 			return fmt.Errorf("pull job %q image failed", n)
 		}
@@ -302,7 +302,7 @@ func (r *jobRun) execute(ctx context.Context, n string, j *config.Job) error {
 				return fmt.Errorf("job %q: cannot remove previous container %s: %w", n, name, err)
 			}
 		}
-		id, err := e.CreateJob(ctx, orchestrator.JobSpec{Name: name, Image: j.Image, Command: j.Command, Env: env, User: j.User, Network: r.stack, CapDrop: j.CapDrop, NoNewPrivileges: j.NoNewPrivileges, Stack: r.stack, Mounts: mounts, Secrets: secrets, Labels: map[string]string{
+		id, err := e.CreateJob(ctx, orchestrator.JobSpec{Name: name, Image: j.ImageRef(), Command: j.Command, Env: env, User: j.User, Network: r.stack, CapDrop: j.CapDrop, NoNewPrivileges: j.NoNewPrivileges, Stack: r.stack, Mounts: mounts, Secrets: secrets, Labels: map[string]string{
 			orchestrator.JobStackLabel:    r.stack,
 			orchestrator.JobNameLabel:     n,
 			orchestrator.JobRevisionLabel: revision,
@@ -415,7 +415,7 @@ type jobExecution struct {
 // revision identifies what a run executed. Unkeyed like the dill.config-hash
 // label, which the same readers can see.
 func (r *jobRun) revision(ctx context.Context, j *config.Job) (string, error) {
-	image, err := r.engine.LocalImageID(ctx, j.Image)
+	image, err := r.engine.LocalImageID(ctx, j.ImageRef())
 	if err != nil || image == "" {
 		return "", fmt.Errorf("resolve job image %s: %w", j.Image, errors.Join(err, orchestrator.ErrNotFound))
 	}

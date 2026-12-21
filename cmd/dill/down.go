@@ -402,6 +402,20 @@ func runTeardown(ctx context.Context, opts commandOptions, args []string) error 
 		}
 	}
 
+	// First the tags a host agent made of replaced images: the engine removes
+	// none by ID while it has another name.
+	if keeper, ok := engine.(orchestrator.ImageKeeper); ok && opts.operation == nil {
+		kept, err := orchestrator.KeptImages(ctx, keeper, sn)
+		if err != nil {
+			errs = append(errs, &orchestrator.ResourceError{Operation: "list kept images", Resource: sn, Err: err})
+		}
+		for _, k := range kept {
+			if err := keeper.RemoveImage(ctx, k.Ref, false); err != nil {
+				errs = append(errs, &orchestrator.ResourceError{Operation: "remove kept image (resource may be retained)", Resource: k.Ref, Err: err})
+			}
+		}
+	}
+
 	seenImg := make(map[string]bool)
 	for _, svc := range cfg.Services {
 		if svc.Image == "" || seenImg[svc.Image] {
