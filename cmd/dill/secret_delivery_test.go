@@ -217,6 +217,46 @@ func TestCheckedPathDeliversSecretFiles(t *testing.T) {
 	}
 }
 
+// A down needs the secret files only for a down hook that runs a job granted
+// one, directly or after it.
+func TestDownHooksReadSecrets(t *testing.T) {
+	grant := []config.SecretGrant{{Name: "db", Target: "/run/secrets/db", Mode: 0400}}
+	hook := func(job string) *config.LifecycleHooks {
+		return &config.LifecycleHooks{BeforeDown: []config.Hook{{Job: job}}}
+	}
+	cfg := &config.DillConfig{
+		Jobs: map[string]*config.Job{
+			"plain":  {},
+			"direct": {Secrets: grant},
+			"chain":  {AfterJobs: []string{"direct"}},
+			"manual": {Trigger: "manual", Secrets: grant},
+		},
+		Services: map[string]*config.Service{
+			"none":   {},
+			"plain":  {Hooks: hook("plain")},
+			"direct": {Hooks: &config.LifecycleHooks{AfterDown: []config.Hook{{Job: "direct"}}}},
+			"chain":  {Hooks: hook("chain")},
+			"manual": {Hooks: hook("manual")},
+			"up":     {Hooks: &config.LifecycleHooks{BeforeUp: []config.Hook{{Job: "direct"}}}},
+		},
+	}
+	for _, tc := range []struct {
+		services []string
+		want     bool
+	}{
+		{nil, true},
+		{[]string{"direct"}, true},
+		{[]string{"chain"}, true},
+		{[]string{"plain", "chain"}, true},
+		{[]string{"none", "plain", "manual", "up"}, false},
+		{[]string{"unknown"}, false},
+	} {
+		if got := downHooksReadSecrets(cfg, tc.services); got != tc.want {
+			t.Errorf("services %v: got %v, want %v", tc.services, got, tc.want)
+		}
+	}
+}
+
 // Only a stack that asks for secrets needs a name that can own secret files.
 func TestOtherStackNamesKeepDeploying(t *testing.T) {
 	root, err := secretfiles.NewRoot("/nonexistent/secrets")
