@@ -132,7 +132,7 @@ type attentionInput struct {
 	// Hosts are the paired hosts, for the owner only, as the directory knows them.
 	Hosts []hosts.Host
 	// HostContainers is Brine's newest read of each host's containers, by host
-	// ID, from reads pages already made.
+	// ID, from reads already made by pages and the background watcher.
 	HostContainers map[string]hostContainers
 
 	// Deploys are the records of the host that deploys each stack, Brine's own
