@@ -168,8 +168,8 @@ output. It never deletes them, because a forgotten run ID could run again. After
 10000 records it refuses every new run. Each operation is one run, so a nightly
 save and remove for 20 services fills this in about eight months.
 
-To make room, remove only old records. Brine never resends a request by itself,
-so a run ID from months ago is not coming back:
+To make room, remove only old records. The helper's client never resends a
+request by itself, so a run ID from months ago should not come back:
 
 ```sh
 sudo systemctl stop brine-host-helper

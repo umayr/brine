@@ -304,24 +304,28 @@ func TestNamesStacksAndCheck(t *testing.T) {
 }
 
 func TestUnsafeFilesStopStart(t *testing.T) {
-	for name, spoil := range map[string]func(f *fixture, script string){
-		"writable config": func(f *fixture, _ string) { f.must(os.Chmod(f.config, 0o620)) },
-		"writable script": func(f *fixture, script string) { f.must(os.Chmod(script, 0o702)) },
-		"writable parent": func(f *fixture, _ string) { f.must(os.Chmod(f.path("bin"), 0o770)) },
-		"writable top":    func(f *fixture, _ string) { f.must(os.Chmod(f.dir, 0o777)) },
-		"not executable":  func(f *fixture, script string) { f.must(os.Chmod(script, 0o600)) },
-		"symlinked script": func(f *fixture, script string) {
+	for name, test := range map[string]struct {
+		want  string // in the error; empty means it starts
+		spoil func(f *fixture, script string)
+	}{
+		"untouched":       {"", func(*fixture, string) {}},
+		"writable config": {"writable by group", func(f *fixture, _ string) { f.must(os.Chmod(f.config, 0o620)) }},
+		"writable script": {"writable by group", func(f *fixture, script string) { f.must(os.Chmod(script, 0o702)) }},
+		"writable parent": {"writable by group", func(f *fixture, _ string) { f.must(os.Chmod(f.path("bin"), 0o770)) }},
+		"writable top":    {"writable by group", func(f *fixture, _ string) { f.must(os.Chmod(f.dir, 0o777)) }},
+		"not executable":  {"not executable", func(f *fixture, script string) { f.must(os.Chmod(script, 0o600)) }},
+		"symlinked script": {"is a symlink", func(f *fixture, script string) {
 			f.must(os.Rename(script, script+".real"))
 			f.must(os.Symlink(script+".real", script))
-		},
-		"symlinked parent": func(f *fixture, _ string) {
+		}},
+		"symlinked parent": {"is a symlink", func(f *fixture, _ string) {
 			f.must(os.Rename(f.path("bin"), f.path("real")))
 			f.must(os.Symlink(f.path("real"), f.path("bin")))
-		},
-		"symlinked config": func(f *fixture, _ string) {
+		}},
+		"symlinked config": {"is a symlink", func(f *fixture, _ string) {
 			f.must(os.Rename(f.config, f.config+".real"))
 			f.must(os.Symlink(f.config+".real", f.config))
-		},
+		}},
 	} {
 		t.Run(name, func(t *testing.T) {
 			f := newFixture(t)
@@ -330,11 +334,14 @@ func TestUnsafeFilesStopStart(t *testing.T) {
 			f.commands["x"] = f.commands["bin/x"]
 			delete(f.commands, "bin/x")
 			f.writeConfig()
-			spoil(f, script)
+			test.spoil(f, script)
 			s, err := open(f.config, f.dir, log.New(io.Discard, "", 0))
 			if err == nil {
 				s.listener.Close()
-				t.Fatal("started")
+				s.stateLock.Close()
+			}
+			if test.want == "" && err != nil || test.want != "" && (err == nil || !strings.Contains(err.Error(), test.want)) {
+				t.Fatalf("got %v, want %q", err, test.want)
 			}
 		})
 	}
@@ -453,6 +460,11 @@ func TestOtherUsersAreRefused(t *testing.T) {
 	f.must(err)
 	if info.Mode().Perm() != 0o600 {
 		t.Errorf("socket mode %v", info.Mode())
+	}
+	// The peer is read as this user, not as some other id that is allowed.
+	s.uids = map[uint32]bool{uint32(os.Geteuid()): true}
+	if err := c.Check(context.Background(), "x", "media", Save); err != nil {
+		t.Fatal(err)
 	}
 	s.uids = map[uint32]bool{uint32(os.Geteuid()) + 1: true}
 	out, err := c.Run(context.Background(), request("x", "x"))
