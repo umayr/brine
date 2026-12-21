@@ -67,7 +67,9 @@ sudo systemctl enable --now brine-host-helper
 - Optional: `allow_uids` (more user ids to serve, for example when the engine
   remaps the container's root) and `socket_gid` (give this group the socket,
   mode `0660`). Another user needs both: `socket_gid` lets it connect, and
-  `allow_uids` lets it be served.
+  `allow_uids` lets it be served. With Docker's `userns-remap`, the container's
+  root is the first id of the `dockremap` range in `/etc/subuid` and
+  `/etc/subgid`, often `100000`: set both to it.
 
 The configuration file, every script, the state folder, the socket's folder and
 **every folder above them** must belong to root or to the helper's user, must not
@@ -86,15 +88,39 @@ Later, the agent's container will need the socket's folder, for example
 socket, so that a restarted helper is still reachable. Mount it read-only: the
 socket still works, and the container can't replace or change anything in it.
 
-For rootless Docker or Podman, run the helper as that user with a user unit, and
-keep its socket and state in folders that user owns (for example under
-`/run/user/<uid>` and the home folder). Scripts then have only that user's
-privileges.
+### Rootless
+
+For rootless Docker or Podman, run the helper as that user with a user unit.
+Scripts then have only that user's privileges. A container's root is that user,
+so it needs no `allow_uids`.
+
+In `host-helper.json`, write out the user's own paths (nothing is expanded):
+the socket `/run/user/<uid>/brine-host-helper/helper.sock`, the state folder
+`/home/<user>/.local/state/brine-host-helper` and the scripts under
+`/home/<user>/.local/libexec/brine`. Build and install the binary as above, then,
+as that user:
+
+```sh
+umask 022 # the helper refuses folders that the group can write
+mkdir -p ~/.config/brine ~/.config/systemd/user ~/.local/libexec/brine
+install -m 0755 zfs-data.sh ~/.local/libexec/brine/zfs-data.sh
+install -m 0600 host-helper.json ~/.config/brine/host-helper.json
+sed -e 's|/etc/brine/|%h/.config/brine/|' -e 's|^WantedBy=.*|WantedBy=default.target|' \
+  packaging/brine-host-helper.service > ~/.config/systemd/user/brine-host-helper.service
+systemctl --user daemon-reload
+systemctl --user enable --now brine-host-helper
+sudo loginctl enable-linger "$USER" # run without a login, also after a reboot
+```
+
+If a folder already existed, it may need `chmod g-w`. The log is in
+`journalctl --user -u brine-host-helper`. Mount
+`/run/user/<uid>/brine-host-helper` into the container.
 
 ## What a script gets
 
-No standard input, the working directory `/`, and only these variables (there is
-no `HOME`; set what your tools need in the script):
+No standard input, the working directory `/`, and only these variables. There is
+no `HOME` or `XDG_RUNTIME_DIR`; set what your tools need in the script
+(`systemctl --user` needs `export XDG_RUNTIME_DIR=/run/user/$(id -u)`).
 
 | Variable | Value |
 | --- | --- |
@@ -107,7 +133,8 @@ no `HOME`; set what your tools need in the script):
 | `BRINE_RUN_ID` | lower-case letters, digits, `-` |
 
 Exit 0 means success. Make each operation safe to reason about after a failure:
-a script can be stopped at any point.
+a script can be stopped at any point. The umask is `022`, so set `umask 077`
+before writing a backup that others must not read.
 
 Everything the script prints goes to the helper's own log
 (`journalctl -u brine-host-helper`), up to 64 KiB per run, and never to Brine.
@@ -119,6 +146,18 @@ the group (`setsid`, a daemon) and closes the descriptors it inherited, or work
 handed to another service (`systemctl start --no-block`, `docker exec -d`).
 Wait for such work in the script, or a run is reported as succeeded before it is
 done.
+
+A service that a script starts inherits descriptors 10 and 11, by which the
+helper finds leftovers. A container started with `podman start` or `podman run
+-d` keeps them: the run is unknown, and the stack and service stay busy while the
+container runs. Close them for that command, in a `#!/bin/bash` script:
+
+```bash
+podman start db 10>&- 11>&-
+```
+
+Start other long-running services with `systemctl`: anything else left in the
+helper's unit is killed when the helper stops.
 
 ## Example: ZFS
 
@@ -138,7 +177,8 @@ case "$BRINE_OPERATION" in
 esac
 ```
 
-A snapshot of a running database is only crash-consistent.
+A snapshot of a running database is only crash-consistent. ZFS limits a snapshot
+name to 255 bytes, so a very long service name makes the run fail.
 
 ## Results
 
@@ -158,8 +198,13 @@ runs already in progress, or another run for the same stack and service.
   Cancelling does: the helper kills the process group and reports whether every
   process ended. A cancelled run is unknown.
 - A timeout kills the process group.
-- If the helper is killed outright, its script may keep running. The stack and
-  service stay busy until it exits.
+- Stopping or restarting the helper waits for running scripts, up to 15 minutes
+  with the shipped unit. The socket is gone meanwhile, so nothing can be looked
+  up or cancelled. To end the scripts instead of waiting, run
+  `sudo systemctl kill --kill-whom=main brine-host-helper` while it is stopping.
+- If the helper is killed outright, systemd with the shipped unit kills its
+  script too and restarts the helper. Without that, the script may keep running,
+  and the stack and service stay busy until it exits.
 
 ## Records
 

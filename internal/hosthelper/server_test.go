@@ -804,3 +804,13 @@ func TestSocketGroup(t *testing.T) {
 		t.Errorf("socket %v, group %d", info.Mode(), info.Sys().(*syscall.Stat_t).Gid)
 	}
 }
+
+// The docs tell scripts to close these two for a process that must outlive the
+// run, so they keep their numbers.
+func TestScriptGetsTheDocumentedDescriptors(t *testing.T) {
+	f := newFixture(t)
+	f.script("x", `[ -f /dev/fd/10 ] && [ -p /dev/fd/11 ]`, nil)
+	_, c := f.start()
+	out, err := c.Run(context.Background(), request("x", "x"))
+	want(t, out, err, Success)
+}
