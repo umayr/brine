@@ -21,7 +21,8 @@ const (
 )
 
 // Render writes the text plan and returns the first write error, if any.
-func Render(p *Plan, w io.Writer) error {
+// orphans are containers of omitted services that this plan leaves in place.
+func Render(p *Plan, w io.Writer, orphans ...string) error {
 	isTTY := isTerminal(w)
 	output := &planTextWriter{dest: w}
 	w = output
@@ -76,6 +77,10 @@ func Render(p *Plan, w io.Writer) error {
 			fmt.Fprintf(w, "  %s %-20s no changes\n",
 				colour("=", ansiDim), ch.Service)
 		}
+	}
+
+	for _, name := range orphans {
+		fmt.Fprintf(w, "  ? %-20s is not in the recipe and is kept; --prune would remove it\n", name)
 	}
 
 	for _, step := range p.Hooks {
@@ -135,8 +140,9 @@ func renderDiff(w io.Writer, d FieldDiff, fieldWidth int, colour func(string, st
 }
 
 // RenderJSON writes the plan as a JSON object with a "changes" array and a
-// "summary" breakdown, suitable for machine consumption.
-func RenderJSON(p *Plan, w io.Writer) error {
+// "summary" breakdown, suitable for machine consumption. orphans are as for
+// Render.
+func RenderJSON(p *Plan, w io.Writer, orphans ...string) error {
 	type summary struct {
 		Create   int `json:"create"`
 		Recreate int `json:"recreate"`
@@ -150,6 +156,7 @@ func RenderJSON(p *Plan, w io.Writer) error {
 		Hooks    []HookStep      `json:"hooks,omitempty"`
 		Changes  []Change        `json:"changes"`
 		Summary  summary         `json:"summary"`
+		Orphans  []string        `json:"orphans,omitempty"`
 	}
 
 	var s summary
@@ -177,7 +184,7 @@ func RenderJSON(p *Plan, w io.Writer) error {
 
 	enc := json.NewEncoder(w)
 	enc.SetIndent("", "  ")
-	return enc.Encode(output{Volumes: p.Volumes, Networks: p.Networks, Changes: changes, Summary: s, Hooks: p.Hooks})
+	return enc.Encode(output{Volumes: p.Volumes, Networks: p.Networks, Changes: changes, Summary: s, Hooks: p.Hooks, Orphans: orphans})
 }
 
 func isTerminal(w io.Writer) bool {

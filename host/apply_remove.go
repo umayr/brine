@@ -164,6 +164,8 @@ func (a *applyRun) buildRemoval() {
 			it.res.State = ResourceDone
 		case change.Verb == VerbKeep && change.Resource.Kind == Volume:
 			it.res.State, it.res.Detail = ResourceKept, "volumes are never removed"
+		case change.Verb == VerbKeep && change.Resource.Kind == Network:
+			it.res.State, it.res.Detail = ResourceKept, "declared networks are never removed"
 		case change.Verb == VerbKeep:
 			it.res.State, it.res.Detail = ResourceKept, "running, so rm leaves it"
 		}

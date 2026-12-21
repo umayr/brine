@@ -379,6 +379,12 @@ func parseService(n *yaml.Node, declarations map[string]config.VolumeDeclaration
 	if err != nil {
 		return s, err
 	}
+	// A consumer of a network is always recreated with its owner.
+	for i, edge := range s.deps {
+		if edge.restart && edge.service == s.networkOwner {
+			s.deps[i].policy.OnReplace = "recreate"
+		}
+	}
 	s.health, err = parseHealthcheck(m["healthcheck"])
 	if err != nil {
 		return s, err
@@ -622,6 +628,10 @@ func render(schema, stack string, services map[string]service, declarations map[
 		if len(s.deps) > 0 {
 			b.WriteString("      dependsOn {\n")
 			for _, edge := range s.deps {
+				if edge.restart {
+					b.WriteString("        // Compose restart: true also restarts this service on `docker compose restart` of\n" +
+						"        // the dependency; Dill only acts when up replaces the dependency.\n")
+				}
 				fmt.Fprintf(&b, "        new Dependency { service = %s; condition = %s", pklString(edge.service), pklString(string(edge.condition)))
 				if edge.policy.Optional {
 					b.WriteString("; required = false")

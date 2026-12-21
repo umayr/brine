@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"maps"
 	"slices"
 	"sync"
 	"time"
@@ -649,11 +650,22 @@ func DownWithHookEvents(ctx context.Context, engine DownEngine, stackName string
 				intent.DownHookDigests[id] = d
 			}
 		}
+		if len(captured.SharedNetworks) > 0 {
+			if intent.SharedNetworks == nil {
+				intent.SharedNetworks = map[string]string{}
+			}
+			maps.Copy(intent.SharedNetworks, captured.SharedNetworks)
+		}
 		intent.Resources = append(intent.Resources, captured.Resources...)
 	}
 	// Preserve legacy best-effort independent cleanup while never authorizing a
 	// failed ownership target. All identities are captured before any mutation.
 	order.SortResources(intent.Resources)
+	if order == nil {
+		// Without a recipe's edges, the engine's record of who shares whose
+		// network decides. A recipe's order already has consumers first.
+		orchestrator.ConsumersFirst(intent.Resources, intent.SharedNetworks)
+	}
 	var after func() error
 	if prepare != nil {
 		if len(errs) > 0 && len(intent.DownHookDigests) > 0 {

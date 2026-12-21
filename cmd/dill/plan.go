@@ -76,11 +76,16 @@ func runPlanNamed(ctx context.Context, opts commandOptions, args []string, name 
 		return fmt.Errorf("computing plan: %w", err)
 	}
 
+	// Without --prune, up keeps the containers of omitted services: name them,
+	// without counting them as changes.
+	var orphans []string
 	if !*prune && name == "plan" && opts.operation == nil {
 		changes := result.Changes[:0]
 		for _, change := range result.Changes {
 			if change.Kind != plan.KindRemove {
 				changes = append(changes, change)
+			} else {
+				orphans = append(orphans, change.Service)
 			}
 		}
 		result.Changes = changes
@@ -90,11 +95,11 @@ func runPlanNamed(ctx context.Context, opts commandOptions, args []string, name 
 	} else {
 		switch *format {
 		case "json":
-			if err := plan.RenderJSON(result, os.Stdout); err != nil {
+			if err := plan.RenderJSON(result, os.Stdout, orphans...); err != nil {
 				return fmt.Errorf("rendering plan: %w", err)
 			}
 		default:
-			if err := plan.Render(result, os.Stdout); err != nil {
+			if err := plan.Render(result, os.Stdout, orphans...); err != nil {
 				return fmt.Errorf("rendering plan: %w", err)
 			}
 		}

@@ -12,6 +12,7 @@ type dependencyEdge struct {
 	node      *yaml.Node // the dependency name, for diagnostics
 	condition config.DependencyCondition
 	policy    config.DependencyPolicy
+	restart   bool // Compose restart: true
 }
 
 func parseDependencies(n *yaml.Node) ([]dependencyEdge, error) {
@@ -43,6 +44,7 @@ func parseDependencies(n *yaml.Node) ([]dependencyEdge, error) {
 				return nil, err
 			}
 			var policy config.DependencyPolicy
+			restart := false
 			for _, key := range []string{"required", "restart"} {
 				if v := opts[key]; v != nil {
 					if v.Tag != "!!bool" || (v.Value != "true" && v.Value != "false") {
@@ -51,7 +53,9 @@ func parseDependencies(n *yaml.Node) ([]dependencyEdge, error) {
 					if key == "required" {
 						policy.Optional = v.Value == "false"
 					} else if v.Value == "true" {
-						return nil, problem(v, "depends_on restart: true is unsupported: Dill has no lifecycle restart propagation between services; remove it")
+						// Compose also restarts on its own restart command, which
+						// Dill does not: render says so.
+						restart, policy.OnReplace = true, "restart"
 					}
 				}
 			}
@@ -74,7 +78,7 @@ func parseDependencies(n *yaml.Node) ([]dependencyEdge, error) {
 			if err := add(n.Content[i], condition); err != nil {
 				return nil, err
 			}
-			edges[len(edges)-1].policy = policy
+			edges[len(edges)-1].policy, edges[len(edges)-1].restart = policy, restart
 		}
 	default:
 		return nil, problem(n, "depends_on must be a list or mapping")

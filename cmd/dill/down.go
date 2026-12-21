@@ -12,16 +12,21 @@ import (
 	"github.com/umayr/dill/core"
 	"github.com/umayr/dill/internal/config"
 	"github.com/umayr/dill/internal/dag"
+	logger "github.com/umayr/dill/internal/log"
 	"github.com/umayr/dill/internal/operation"
 	"github.com/umayr/dill/internal/orchestrator"
 )
 
 // orderedResources returns a copy of a captured removal set in name order, then
-// dependents first. It orders the compared set; it never adds or drops members.
-func orderedResources(order *dag.RemovalOrder, resources []orchestrator.OwnedResource) []orchestrator.OwnedResource {
-	out := slices.Clone(resources)
+// dependents first: by the recipe's edges, or without them by shared networks.
+// It orders the compared set; it never adds or drops members.
+func orderedResources(order *dag.RemovalOrder, intent *orchestrator.RemovalIntent) []orchestrator.OwnedResource {
+	out := slices.Clone(intent.Resources)
 	slices.SortStableFunc(out, func(a, b orchestrator.OwnedResource) int { return strings.Compare(a.Name, b.Name) })
 	order.SortResources(out)
+	if order == nil {
+		orchestrator.ConsumersFirst(out, intent.SharedNetworks)
+	}
 	return out
 }
 
@@ -149,7 +154,7 @@ func runDown(ctx context.Context, opts commandOptions, args []string) error {
 			return err
 		}
 		ordered := *intent
-		ordered.Resources = orderedResources(order, intent.Resources)
+		ordered.Resources = orderedResources(order, intent)
 		if err := opts.replaceRemovalIntent(&ordered, "remove", []operation.Intent{{Kind: "network", Identity: sn, Action: "retain"}}); err != nil {
 			return err
 		}
@@ -203,10 +208,35 @@ func runDown(ctx context.Context, opts commandOptions, args []string) error {
 		for _, name := range names {
 			fmt.Fprintf(opts.output(), "would remove %s\n", name)
 		}
+		networks, err := orchestrator.StackNetworks(ctx, engine, sn)
+		if err != nil {
+			return fmt.Errorf("listing networks: %w", err)
+		}
+		for _, name := range networks {
+			fmt.Fprintf(opts.output(), "would keep network %s\n", name)
+		}
 		return nil
 	}
 	_, err = core.DownWithConfig(ctx, engine, sn, st.Config, opts.downProgress(sn))
+	reportKeptNetworks(ctx, opts, engine, sn)
 	return err
+}
+
+// reportKeptNetworks names the declared networks a down left behind. The stack's
+// own network is reported by its removal. It is information only, so a failure
+// to list them does not fail the down.
+func reportKeptNetworks(ctx context.Context, opts commandOptions, engine orchestrator.Engine, stack string) {
+	if opts.Quiet {
+		return
+	}
+	networks, err := orchestrator.StackNetworks(ctx, engine, stack)
+	if err != nil {
+		logger.Warn("the networks kept could not be listed", "err", err)
+		return
+	}
+	for _, name := range networks {
+		printProgress(name, "network kept")
+	}
 }
 
 func runTeardown(ctx context.Context, opts commandOptions, args []string) error {
