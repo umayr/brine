@@ -126,8 +126,10 @@ func TestHostApplyRollback(t *testing.T) {
 	if !maps.Equal(seen, ids) {
 		t.Fatalf("recover would restore %v, want %v", seen, ids)
 	}
-	if res, err = f.apply(settle(host.RecoverCurrent), back); reasonOf(t, err) != host.ReasonReviewChanged || res.Outcome != host.OutcomeDeclined {
-		t.Fatal("the other choice under this review:", err, res)
+	// The replacements were removed before the renames failed: there is nothing
+	// current to keep.
+	if _, err := f.h.Plan(f.ctx, settle(host.RecoverCurrent)); reasonOf(t, err) != host.ReasonInvalidRequest {
+		t.Fatal("kept a container that is not there:", err)
 	}
 	if res, err = f.apply(settle(host.RecoverPrevious), back); err != nil {
 		t.Fatal(err, failureDetail(err), res)
@@ -144,12 +146,8 @@ func TestHostApplyRollback(t *testing.T) {
 		t.Fatal("still something to recover:", p.Changes)
 	}
 
-	// Set aside again: the current containers are kept only if there are some.
-	runEngine(t, f.env, "stop", f.stack+"_db")
+	// Set aside again, for down.
 	runEngine(t, f.env, "rename", f.stack+"_db", f.stack+"_db.dill-previous")
-	if _, err := f.h.Plan(f.ctx, settle(host.RecoverCurrent)); reasonOf(t, err) != host.ReasonInvalidRequest {
-		t.Fatal("kept a container that is not there:", err)
-	}
 
 	// Down finds the containers that were set aside.
 	down := host.Request{Action: host.Down, Stack: f.stack}
@@ -209,7 +207,13 @@ func TestHostApplyRecoverCurrent(t *testing.T) {
 		"--label", "dill.service=web", applyImage, "sleep", "600")
 	current := runEngine(t, f.env, "inspect", "--format", "{{.Id}}", f.stack+"_web")
 	keep := host.Request{Action: host.Recover, Stack: f.stack, Recover: host.RecoverCurrent}
-	res, err := f.apply(keep, f.plan(keep))
+	reviewed := f.plan(keep)
+	other := keep
+	other.Recover = host.RecoverPrevious
+	if res, err := f.apply(other, reviewed); reasonOf(t, err) != host.ReasonReviewChanged || res.Outcome != host.OutcomeDeclined {
+		t.Fatal("the other choice under this review:", err, res)
+	}
+	res, err := f.apply(keep, reviewed)
 	if err != nil {
 		t.Fatal(err, failureDetail(err), res)
 	}
