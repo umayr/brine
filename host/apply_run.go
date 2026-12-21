@@ -5,6 +5,7 @@ import (
 	"errors"
 	"regexp"
 	"slices"
+	"strings"
 	"sync"
 	"time"
 
@@ -101,6 +102,13 @@ func recordedError(res Result) error {
 }
 
 func firstDetail(res Result) string {
+	if res.Reason == ReasonCheckFailed {
+		var failed []string
+		for _, item := range res.Resources {
+			failed = append(failed, item.Detail)
+		}
+		return cut(strings.Join(failed, "; "), MaxDetailBytes)
+	}
 	for _, item := range res.Resources {
 		if item.Detail != "" && (item.State == ResourceFailed || item.State == ResourceUnknown || item.State == ResourceRestored) {
 			return item.Detail
@@ -130,6 +138,8 @@ type applyRun struct {
 	found observed
 	final *core.Plan
 	live  []liveState
+	// failed are the checks the request was declined for.
+	failed []Check
 
 	mu            sync.Mutex
 	started       bool // the journal says running: the first change may be made
@@ -314,6 +324,11 @@ func (a *applyRun) gate(ctx context.Context, p *core.Plan) error {
 	}
 	if reviewed.Digest != a.req.Digest {
 		return &Error{Reason: ReasonReviewChanged}
+	}
+	// Before the pulls, so that a refusal changes nothing at all.
+	if failed := checkFailure(reviewed.Checks); failed != nil {
+		a.failed = failed.Checks
+		return failed
 	}
 	a.found = found
 	if applyHook != nil {

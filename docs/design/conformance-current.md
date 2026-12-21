@@ -44,7 +44,8 @@ Target preflight (#40) is partial:
 - Dill does not look at bind sources on the client's filesystem: the engine may be on another host. `TestUpLeavesBindSourcesToTheEngine` covers this.
 - Artifact preparation is separate only when asked for: `dill pull`, or [digest preparation](../private-image-preparation.md), then `up --pull never`. Ordinary `up` pulls per `pullPolicy`, `missing` by default.
 - Readiness is checked after start, never predicted.
-- Not implemented: PASS/FAIL/UNKNOWN/DEFERRED results with check IDs and an operator policy for unknowns; a typed capability error (`dill operation` reports `OPERATION_FAILED`, and `validate` and `plan` do not check adapter capabilities); host port, permission, size and mount-identity checks.
+- The `host` package plans an `up` with PASS/FAIL/UNKNOWN checks of published host ports and bind sources, and `Apply` runs them again under the locks and declines a FAIL before it changes anything. A recipe that needs what the engine lacks is still refused at plan, with the limits listed by ID in `Error.Checks`. See "Checks" in the `host` package documentation. `TestHostApplyChecks` covers this on both engines.
+- Not implemented: checks in the CLI and `dill operation` (which reports `OPERATION_FAILED` for a missing capability, and whose `validate` and `plan` do not check adapter capabilities); an operator policy for unknowns; permission, size and mount-identity checks.
 
 ## Fixtures
 

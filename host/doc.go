@@ -28,7 +28,40 @@
 //
 // It does not cover what a pull brings in. Plan never pulls; when Apply pulls
 // an image whose tag has moved, it deploys the new image. The record shows
-// which image ran: see [ResourceResult.ImageID].
+// which image ran: see [ResourceResult.ImageID]. It does cover the local image
+// of each service a container is created for, so a tag that another pull or
+// build moves between Plan and Apply is [ReasonReviewChanged]. [Plan.Images]
+// lists what the recipe runs. A digest made by an earlier version of Dill is
+// stale once.
+//
+// # Checks
+//
+// The [Plan] of an Up holds what Dill looked at besides the changes, in
+// [Plan.Checks]; [Info.Checks] says a host does that. A check that fails is not
+// an error of Plan. Apply runs them again under the locks, before it pulls or
+// changes anything, and declines a [CheckFail] with [ReasonCheckFailed].
+// [CheckUnknown] and [CheckDeferred] never decline. Checks are not part of the
+// digest, so a port freed after the review does not make the review stale. A
+// port or path can still be taken between the check and the start.
+//
+// [CheckPort] is made for each published port of a service that Up creates,
+// recreates, starts or restarts. It fails when a container Up neither
+// recreates nor removes publishes it. Other processes are seen only on Linux,
+// outside a container, when the engine reports this machine's hostname and
+// kernel; elsewhere a port no container publishes is unknown. Listeners the
+// engine holds for a container Up replaces are left out, and a UDP socket is
+// never more than unknown.
+//
+// [CheckBindSource] is made for the binds of those services and of the hook
+// jobs Up runs. Dill knows the engine sees a path only inside the folder
+// relative sources resolve against ([Recipe.BindRoot], or [Recipe.Root]
+// without it): there a missing source fails, as does a file where the project
+// has a folder or the reverse. What ShipBinds makes passes. Any other source is
+// unknown when missing, and also when present.
+//
+// A recipe that needs what the engine lacks is refused by Plan and Apply with
+// [ReasonEngineError], as it always was, and is in no Plan.Checks: find the
+// limits, with IDs such as [CheckDevices], in [Error.Checks].
 //
 // # Request IDs and the journal
 //

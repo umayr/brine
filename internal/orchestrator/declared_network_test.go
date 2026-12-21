@@ -120,6 +120,22 @@ func TestDisposableAndBrokerProfilesRejectNetworks(t *testing.T) {
 	}
 }
 
+// Every limit is reported, each with its ID, and the first is the error's text.
+func TestCapabilityErrorListsEveryLimit(t *testing.T) {
+	err := ValidateCapabilities("podman", map[string]*config.Service{
+		"a": {Devices: []config.Device{{HostPath: "/dev/null"}}},
+		"b": {NetworkMode: "bridge"},
+	})
+	var lacking *CapabilityError
+	if !errors.As(err, &lacking) || len(lacking.Limits) != 2 || lacking.Limits[0].ID != LimitDevices ||
+		lacking.Limits[1].ID != LimitNetworkMode || lacking.Limits[1].Service != "b" || err.Error() != lacking.Limits[0].Message {
+		t.Fatal(err, lacking)
+	}
+	if err := ValidateMultiNetwork("podman", "4.9.3", 4, "web", 2); !errors.As(err, &lacking) || lacking.Limits[0].ID != LimitMultiNetwork {
+		t.Fatal(err)
+	}
+}
+
 func TestValidateMultiNetworkGate(t *testing.T) {
 	for _, tc := range []struct {
 		name, engine, version string

@@ -15,6 +15,10 @@ const (
 	// path relative to BindRoot.
 	File   ResourceKind = "file"
 	Folder ResourceKind = "folder"
+	// Port and Bind are what a [Check] looks at: a host port, named as
+	// address:port/protocol, and the source path of a bind mount.
+	Port ResourceKind = "port"
+	Bind ResourceKind = "bind"
 )
 
 // Resource names one thing an operation touches or deliberately leaves.
@@ -101,4 +105,10 @@ type Plan struct {
 	// volumes of a teardown.
 	Changes []Change
 	Hooks   []Hook
+	// Checks are those of an [Up], see "Checks" in the package documentation.
+	// They are not part of Digest.
+	Checks []Check
+	// Images are those the recipe of an [Up] uses, unchanged services
+	// included.
+	Images []PlanImage
 }

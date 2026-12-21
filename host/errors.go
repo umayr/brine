@@ -61,6 +61,10 @@ const (
 	// them. Nothing is changed. A [Recover] settles it, or dill recover on the
 	// host.
 	ReasonUpdateInterrupted Reason = "update_interrupted"
+	// ReasonCheckFailed is an Apply where a [Check] failed under the locks.
+	// Nothing is changed. Checks lists those that failed, and Detail names
+	// them.
+	ReasonCheckFailed Reason = "check_failed"
 
 	// While running.
 	ReasonEngineUnavailable Reason = "engine_unavailable"
@@ -90,6 +94,9 @@ type Error struct {
 	Secrets []SecretState
 	// Diagnostics are where evaluating the recipe failed, when Pkl said.
 	Diagnostics []Diagnostic
+	// Checks lists what failed, for ReasonCheckFailed, and what the engine
+	// lacks for a recipe it refuses with ReasonEngineError.
+	Checks []Check
 }
 
 // Error returns a fixed text naming the reason, without Detail, so that logging
