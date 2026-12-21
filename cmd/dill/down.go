@@ -207,10 +207,32 @@ func runDown(ctx context.Context, opts commandOptions, args []string) error {
 		for _, name := range names {
 			fmt.Fprintf(opts.output(), "would remove %s\n", name)
 		}
+		networks, err := orchestrator.StackNetworks(ctx, engine, sn)
+		if err != nil {
+			return fmt.Errorf("listing networks: %w", err)
+		}
+		for _, name := range networks {
+			fmt.Fprintf(opts.output(), "would keep network %s\n", name)
+		}
 		return nil
 	}
 	_, err = core.DownWithConfig(ctx, engine, sn, st.Config, opts.downProgress(sn))
-	return err
+	return errors.Join(err, reportKeptNetworks(ctx, opts, engine, sn))
+}
+
+// reportKeptNetworks names the declared networks a down left behind. The stack's
+// own network is reported by its removal.
+func reportKeptNetworks(ctx context.Context, opts commandOptions, engine orchestrator.Engine, stack string) error {
+	networks, err := orchestrator.StackNetworks(ctx, engine, stack)
+	if err != nil {
+		return fmt.Errorf("listing the networks kept: %w", err)
+	}
+	if !opts.Quiet {
+		for _, name := range networks {
+			printProgress(name, "network kept")
+		}
+	}
+	return nil
 }
 
 func runTeardown(ctx context.Context, opts commandOptions, args []string) error {

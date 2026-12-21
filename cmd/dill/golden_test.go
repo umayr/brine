@@ -99,6 +99,9 @@ func TestCLIGoldens(t *testing.T) {
 	}}
 	engine.live["app_db"].Env = map[string]string{"PASSWORD": "PLAN_SENTINEL_OLD"}
 	run("plan-changes.json", engine, cfg, nil, "plan", "--format", "json", "--prune")
+	// Without --prune the orphan is named beside the changes, not among them.
+	run("plan-orphans.json", engine, cfg, nil, "plan", "--format", "json")
+	run("plan-orphans.txt", engine, cfg, nil, "plan")
 
 	unchanged := &config.DillConfig{Name: "app", Engine: "docker", Services: map[string]*config.Service{"web": {Image: "example/web:1"}}}
 	idle := &cliGoldenEngine{fakeEngine: newFakeEngine(), live: map[string]*orchestrator.LiveConfig{"app_web": goldenLive("web", "example/web:1")}}

@@ -1,8 +1,11 @@
 package main
 
 import (
+	"context"
+	"strings"
 	"testing"
 
+	"github.com/umayr/dill/internal/config"
 	"github.com/umayr/dill/internal/orchestrator"
 )
 
@@ -16,5 +19,35 @@ func TestOrderedResourcesPutsNetworkConsumersFirst(t *testing.T) {
 	got := orderedResources(nil, intent)
 	if len(got) != 2 || got[0].ID != "b" || got[1].ID != "a" {
 		t.Fatal(got)
+	}
+}
+
+// networkedEngine has declared networks besides the stack's own.
+type networkedEngine struct{ *fakeEngine }
+
+func (networkedEngine) ListStackNetworks(context.Context, string) ([]string, error) {
+	return []string{"app_back", "app_front"}, nil
+}
+
+func TestDownNamesTheDeclaredNetworksItKeeps(t *testing.T) {
+	for _, tc := range []struct {
+		args []string
+		want []string
+	}{
+		{[]string{"down"}, []string{"app_back", "app_front", "network kept"}},
+		{[]string{"down", "--dry-run"}, []string{"would keep network app_back", "would keep network app_front"}},
+	} {
+		cfg := &config.DillConfig{Name: "app", Engine: "docker", Services: map[string]*config.Service{"web": {Image: "example/web:1"}}}
+		withTestRuntime(t, networkedEngine{newFakeEngine()}, cfg, func() {
+			stdout, stderr, err := captureCommand(t, "", func() error { return run(tc.args) })
+			if err != nil {
+				t.Fatal(err)
+			}
+			for _, want := range tc.want {
+				if !strings.Contains(stdout+stderr, want) {
+					t.Errorf("%v: no %q in %q", tc.args, want, stdout+stderr)
+				}
+			}
+		})
 	}
 }

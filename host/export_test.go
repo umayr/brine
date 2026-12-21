@@ -62,3 +62,16 @@ func (h *Host) ShipBetween(ctx context.Context, request Request, apply bool, bet
 
 // StateDirForTest is where the host keeps its state.
 func (h *Host) StateDirForTest() string { return h.stateDir }
+
+// RemovalPlan is RemovalDigest with the whole plan.
+func (h *Host) RemovalPlan(ctx context.Context, request Request, engine orchestrator.Engine) (Plan, error) {
+	ev, err := h.evaluateRemoval(ctx, request)
+	if err != nil {
+		return Plan{}, err
+	}
+	found, err := h.observeRemoval(ctx, ev, engine, "DAEMON:ONE")
+	if err != nil {
+		return Plan{}, err
+	}
+	return found.plan, nil
+}

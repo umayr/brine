@@ -51,6 +51,7 @@ type stackPlan struct {
 	changes map[string]string   // service: create, recreate or remove
 	fields  map[string][]string // service: the fields that differ
 	kept    map[string][]string // service: the anonymous volumes a replacement keeps
+	orphans []string            // containers of omitted services that are kept
 }
 
 // stackRunner drives one stack. The recipes and checks know only this, so a
@@ -135,11 +136,12 @@ func (r cliRunner) Plan(vars map[string]string, prune bool) (stackPlan, error) {
 				Name string `json:"name"`
 			} `json:"keptVolumes"`
 		} `json:"changes"`
+		Orphans []string `json:"orphans"`
 	}
 	if err := json.Unmarshal(stdout.Bytes(), &result); err != nil || result.Error != "" {
 		return stackPlan{}, fmt.Errorf("dill plan: %v: %s%s", runErr, stdout.String(), stderr.String())
 	}
-	plan := stackPlan{changes: map[string]string{}, fields: map[string][]string{}, kept: map[string][]string{}}
+	plan := stackPlan{changes: map[string]string{}, fields: map[string][]string{}, kept: map[string][]string{}, orphans: result.Orphans}
 	for _, change := range result.Changes {
 		if change.Kind == "noop" {
 			continue
@@ -703,19 +705,11 @@ func realStackVPN(t *testing.T, s *realStack) {
 
 	s.crashingOwner()
 
-	// Down without the recipe, which has only the labels to order by.
+	// Down without the recipe, which has only the labels to order by. The
+	// retained stack network still fails it.
 	s.up()
 	out, err := s.runner.Do(s.vars, stackRequest{action: "down", noRecipe: true})
-	if s.engine.name == "podman" {
-		// Known gap: down without a recipe tries to remove the network owner
-		// before the containers sharing its namespace, which Podman refuses.
-		if err == nil || !strings.Contains(out, "has dependent containers which must be removed before it") {
-			t.Fatalf("down without a recipe no longer fails on the network owner: %v\n%s", err, out)
-		}
-		if left := s.stackContainers(); !slices.Equal(left, []string{s.container("vpn")}) {
-			t.Fatalf("containers left = %v, want the owner", left)
-		}
-	} else if left := s.stackContainers(); len(left) != 0 {
+	if left := s.stackContainers(); len(left) != 0 {
 		t.Fatalf("down without a recipe left %v: %v\n%s", left, err, out)
 	}
 	s.down()
@@ -988,11 +982,10 @@ func realStackTiers(t *testing.T, s *realStack) {
 	for _, network := range []string{s.name + "_front", s.name + "_back"} {
 		s.engineRun("network", "inspect", network)
 	}
-	// Known gap: down reports only the stack network as retained, and says
-	// nothing about the declared ones it keeps.
+	// Every network kept is named: the stack's own by its failed removal.
 	if err == nil || !strings.Contains(out, fmt.Sprintf(`network "%s" retained`, s.name)) ||
-		strings.Contains(out, s.name+"_front") || strings.Contains(out, s.name+"_back") {
-		t.Fatalf("down now reports the retained networks differently: %v\n%s", err, out)
+		!strings.Contains(out, s.name+"_front") || !strings.Contains(out, s.name+"_back") {
+		t.Fatalf("down does not report the retained networks: %v\n%s", err, out)
 	}
 }
 
@@ -1174,8 +1167,10 @@ func realStackDrop(t *testing.T, s *realStack) {
 	s.expectPlan(nil)
 	s.mark(append(markers, marker{"recorder", "/history"}))
 	s.vars["RS_DROP"] = "yes"
-	// Known gap: plan says nothing about the orphan unless --prune is given.
-	s.expectPlan(nil)
+	// Without --prune the orphan is no change, but it is named.
+	if got := s.expectPlan(nil).orphans; !slices.Equal(got, []string{s.container("recorder")}) {
+		t.Fatalf("orphans = %v", got)
+	}
 	// A removal is listed under the container's name.
 	if got := s.plan(true).changes; fmt.Sprint(got) != fmt.Sprint(all("remove", s.container("recorder"))) {
 		t.Fatalf("plan --prune = %v", got)

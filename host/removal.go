@@ -24,6 +24,7 @@ type removing struct {
 	jobs     []jobContainer // of a whole stack
 	images   []imageRef     // teardown
 	volumes  []string       // teardown keeps them
+	networks []string       // the declared ones, which down and teardown keep
 	order    *dag.RemovalOrder
 	before   []string // beforeDown jobs, which down runs first
 	after    []string // afterDown jobs, which it runs last
@@ -200,6 +201,12 @@ func (h *Host) observeRemoval(ctx context.Context, ev *evaluated, engine orchest
 		// As dill down does, the network goes last. Both adapters keep a network
 		// they cannot remove by identity, and Apply reports that as kept.
 		changes = append(changes, Change{Resource: Resource{Kind: Network, Name: stack}, Verb: VerbRemove})
+		if out.networks, err = orchestrator.StackNetworks(ctx, engine, stack); err != nil {
+			return fail(err)
+		}
+		for _, network := range out.networks {
+			changes = append(changes, Change{Resource: Resource{Kind: Network, Name: network}, Verb: VerbKeep})
+		}
 	}
 	if request.Action == Teardown {
 		if out.volumes, err = engine.ListStackVolumes(ctx, stack); err != nil {
@@ -249,10 +256,11 @@ func (h *Host) observeRemoval(ctx context.Context, ev *evaluated, engine orchest
 		Containers []reviewed
 		Jobs       []jobContainer
 		Volumes    []string
+		Networks   []string `json:",omitempty"`
 		Images     []imageRef
 		Before     []string
 		After      []string
-	}{request, stack, engineID, items, out.jobs, out.volumes, out.images, out.before, out.after})
+	}{request, stack, engineID, items, out.jobs, out.volumes, out.networks, out.images, out.before, out.after})
 	if review == nil {
 		return nil, &Error{Reason: ReasonInternal}
 	}
