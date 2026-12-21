@@ -907,6 +907,16 @@ func (h *Handler) hostHistory(w http.ResponseWriter, r *http.Request) {
 // HostDeployReady reports whether stacks can deploy to hosts at all.
 func (h *Handler) HostDeployReady() bool { return h.hostDeployOn() || h.localDeployOn() }
 
+// HostUnresolved reports whether a request the stack sent to its host is still
+// unresolved. A reviewed record is not one: nothing was sent.
+func (h *Handler) HostUnresolved(stack string) (bool, error) {
+	if h.hostDeploy == nil {
+		return false, nil
+	}
+	rec, err := h.hostDeploy.Store.Unresolved(stack)
+	return rec != nil, err
+}
+
 // HostActions returns what the host offers, or an error when it cannot be asked.
 func (h *Handler) HostActions(ctx context.Context, host string) ([]string, error) {
 	if !h.HostDeployReady() {

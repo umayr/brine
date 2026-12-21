@@ -30,6 +30,9 @@ type HostStacks interface {
 	// the stack name the person typed; with it the down may run by labels when
 	// the project cannot be used, and ByLabels says it did.
 	Remove(r *http.Request, stack, actor, confirm string) HostRun
+	// Unresolved reports whether a request the stack sent to its host is still
+	// unresolved. An error means the records could not be read.
+	Unresolved(stack string) (bool, error)
 }
 
 // HostRun is the answer to one action. Refused is a fixed reason word and means
