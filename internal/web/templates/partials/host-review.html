@@ -39,6 +39,7 @@
             {{if .After}}<div class="ui-diff-line"><span class="ui-diff-sign" aria-hidden="true">+</span><span class="ui-diff-v ui-diff-add"><span class="sr-only">added: </span>{{.After}}</span></div>{{end}}
           </div></div>{{end}}
       </div>{{end}}
+      {{if .TagUnchecked}}<p class="ui-action-note" data-host-tag-unchecked>{{icon "info"}}<span>A tag that moves after this review is not detected for this container.</span></p>{{end}}
     </div>
     {{else}}{{if not $.Update}}<div class="ui-cell-sub">The host reports nothing to change.</div>{{end}}{{end}}
     {{range .Kept}}

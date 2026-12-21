@@ -152,6 +152,9 @@ type hostChange struct {
 	Verb, Kind, Name, Service string
 	External                  bool
 	Fields                    []hostField
+	// TagUnchecked marks a container of an update whose plan holds no image ID:
+	// one being created, or changing its image reference.
+	TagUnchecked bool
 }
 
 type hostHook struct {
@@ -266,6 +269,9 @@ func reviewView(h *Handler, rec *hostdeploy.Record, csrf string) (*hostReviewDat
 		ch := hostChange{Verb: c.GetVerb(), Kind: c.GetResource().GetKind(), Name: c.GetResource().GetName(), Service: c.GetResource().GetService(), External: c.GetExternal()}
 		for _, f := range c.GetFields() {
 			ch.Fields = append(ch.Fields, hostField{Name: f.GetName(), Before: f.GetBefore(), After: f.GetAfter(), Redacted: f.GetRedacted()})
+		}
+		if d.Pulled && ch.Kind == "container" {
+			ch.TagUnchecked = ch.Verb == "create" || slices.ContainsFunc(ch.Fields, func(f hostField) bool { return f.Name == "image" })
 		}
 		// keep is retained on purpose; a removal never removes a network either.
 		if ch.Verb == "keep" || (d.Removal && ch.Verb == "remove" && ch.Kind == "network") {

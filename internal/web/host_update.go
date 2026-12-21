@@ -44,6 +44,15 @@ var ErrRegistryLogin = errors.New("registry credentials need a registry named by
 
 var ErrProjectImages = errors.New("Brine could not read which images this project may pull")
 
+// PlatformNeverError refuses an update that could only pull as it applies, for
+// a service's platform, while another service must never be pulled: that pull
+// policy would be overridden for every service.
+type PlatformNeverError struct{ Platform, Never []string }
+
+func (e *PlatformNeverError) Error() string {
+	return "platform set by " + strings.Join(e.Platform, ", ") + "; pull policy never on " + strings.Join(e.Never, ", ")
+}
+
 // UpdateReview is an update that was pulled, where it could be, and planned.
 type UpdateReview struct {
 	Record *hostdeploy.Record
@@ -137,9 +146,13 @@ func checkLogins(images []string, logins []engine.RegistryPullCredentials) error
 }
 
 // updatePlan pulls the images and saves the plan to review. A project that sets
-// a platform is not pulled beforehand: its plan pulls when it is applied. Any
-// pull that does not finish stops the update before the plan.
+// a platform is not pulled beforehand: its plan pulls when it is applied, unless
+// a service's policy is never, which refuses the update. Any pull that does not
+// finish stops the update before the plan.
 func (h *Handler) updatePlan(ctx context.Context, in hostdeploy.PlanInput, pulls hostdeploy.UpdatePulls, logins []engine.RegistryPullCredentials, progress func(string)) (*hostdeploy.Record, error) {
+	if len(pulls.Platform) > 0 && len(pulls.Kept) > 0 {
+		return nil, &PlatformNeverError{Platform: pulls.Platform, Never: pulls.Kept}
+	}
 	if len(pulls.Platform) == 0 {
 		if err := checkLogins(pulls.Images, logins); err != nil {
 			return nil, err
@@ -253,7 +266,12 @@ type hostUpdateData struct {
 // updateFailure is the notice for an update that stopped before its review.
 func (h *Handler) updateFailure(stack *store.Stack, err error) hostNoticeData {
 	var pull *PullError
+	var mixed *PlatformNeverError
 	switch {
+	case errors.As(err, &mixed):
+		return hostNoticeData{Tone: "warn", Title: "Not updated", Text: "Brine cannot pull for the platform set by " + strings.Join(mixed.Platform, ", ") +
+			", so those images could only be pulled while applying, which would also pull " + strings.Join(mixed.Never, ", ") +
+			", set to pull policy never. Nothing was pulled or recreated."}
 	case errors.As(err, &pull):
 		text := "The pull of " + pull.Image + " failed. Check the image reference and, for a private registry, the credentials."
 		if pull.Unknown {

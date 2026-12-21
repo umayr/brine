@@ -258,11 +258,12 @@ func TestUpdatePullCredentialsDoNotLeak(t *testing.T) {
 }
 
 // A platform cannot be asked of a pull through the agent, so nothing is pulled
-// beforehand and the update pulls as it applies, saying so. A service whose
-// policy is never is not pulled for.
+// beforehand and the update pulls as it applies, saying so. That would override
+// pull policy never, so a project with both is refused. A service whose policy
+// is never is not pulled for.
 func TestUpdateWithAPlatformOrNeverPolicy(t *testing.T) {
 	r, _ := updateRig(t, "local", newImage())
-	images := map[string]hostdeploy.ServiceImage{"web": {Platform: "linux/arm64"}, "db": {PullPolicy: "never"}}
+	images := map[string]hostdeploy.ServiceImage{"web": {Platform: "linux/arm64"}, "db": {}}
 	r.handler.serviceImages = func(context.Context, *store.Stack) (map[string]hostdeploy.ServiceImage, error) { return images, nil }
 	review := r.post("/web/stacks/web/host/plan", url.Values{"action": {"update"}}).Body.String()
 	for _, want := range []string{"cannot pull for the platform set by web", "may still be recreated", "data-host-apply-button"} {
@@ -273,6 +274,26 @@ func TestUpdateWithAPlatformOrNeverPolicy(t *testing.T) {
 	if len(r.host.pulled) != 0 || r.host.planReqs[len(r.host.planReqs)-1].GetRequest().GetPull() != agentapi.PullPolicy_PULL_POLICY_ALWAYS {
 		t.Fatalf("pulled %v", r.host.pulled)
 	}
+
+	images["db"] = hostdeploy.ServiceImage{PullPolicy: "never"}
+	r, _ = updateRig(t, "local", newImage())
+	r.handler.serviceImages = func(context.Context, *store.Stack) (map[string]hostdeploy.ServiceImage, error) { return images, nil }
+	for _, out := range []string{
+		r.post("/web/stacks/web/host/plan", url.Values{"action": {"update"}}).Body.String(),
+		r.post("/web/stacks/web/host/update-pull", url.Values{}).Body.String(),
+	} {
+		if !strings.Contains(out, "platform set by web") || !strings.Contains(out, "would also pull db") || strings.Contains(out, "data-host-apply-button") {
+			t.Fatalf("mixed: %s", out)
+		}
+	}
+	var mixed *PlatformNeverError
+	if _, err := r.handler.UpdatePull(context.Background(), "web", "api: k", nil); !errors.As(err, &mixed) {
+		t.Fatalf("mixed over the API: %v", err)
+	}
+	if len(r.host.pulled) != 0 || reviewed(t, r) != 0 {
+		t.Fatalf("mixed: %d pulls, %d reviews", len(r.host.pulled), reviewed(t, r))
+	}
+
 	images["web"] = hostdeploy.ServiceImage{}
 	first := r.post("/web/stacks/web/host/plan", url.Values{"action": {"update"}}).Body.String()
 	if !strings.Contains(first, "pull policy never: db") || strings.Contains(first, dbImage) {
@@ -287,6 +308,29 @@ func TestUpdateWithAPlatformOrNeverPolicy(t *testing.T) {
 	r.host.pulled = nil
 	if out := r.post("/web/stacks/web/host/update-pull", url.Values{}).Body.String(); len(r.host.pulled) != 0 || !strings.Contains(out, "could not read which images") {
 		t.Fatalf("%s", out)
+	}
+}
+
+// The plan holds no image ID for a container being created or changing its
+// image reference, and the review says a moved tag goes unnoticed there.
+func TestUpdateReviewSaysWhereAMovedTagIsNotDetected(t *testing.T) {
+	const warning = "A tag that moves after this review is not detected"
+	container := func(verb, field string) *agentapi.PlannedChange {
+		c := &agentapi.PlannedChange{Verb: verb, Resource: &agentapi.DeployResource{Kind: "container", Name: "web-app"}}
+		if field != "" {
+			c.Fields = []*agentapi.PlannedField{{Name: field, Before: "a", After: "b"}}
+		}
+		return c
+	}
+	for _, tc := range []struct {
+		change *agentapi.PlannedChange
+		warns  bool
+	}{{container("create", ""), true}, {container("recreate", "image"), true}, {container("recreate", "image_id"), false}} {
+		r, _ := updateRig(t, "local", tc.change)
+		out := r.post("/web/stacks/web/host/update-pull", url.Values{}).Body.String()
+		if !strings.Contains(out, "data-host-apply-button") || strings.Contains(out, warning) != tc.warns {
+			t.Fatalf("%v: %s", tc.change, out)
+		}
 	}
 }
 

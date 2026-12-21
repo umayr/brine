@@ -37,7 +37,10 @@ func apiRefusalReason(w *web.Handler, err error) string {
 		return "secret_history"
 	}
 	var pull *web.PullError
+	var mixed *web.PlatformNeverError
 	switch {
+	case errors.As(err, &mixed):
+		return "platform_with_pull_never: " + mixed.Error()
 	case errors.As(err, &pull) && pull.Unknown:
 		return "pull_unknown: " + pull.Image
 	case errors.As(err, &pull):
