@@ -129,6 +129,16 @@ func TestMetricsHistoryClearIsOwnerOnlyCSRFCheckedAndExact(t *testing.T) {
 	if w := do(router, http.MethodPost, "/settings/metrics-history/clear", bad, session, csrf); w.Code != http.StatusBadRequest {
 		t.Errorf("a cutoff in the future: %d", w.Code)
 	}
+	newer := clearForm()
+	newer.Set("before", strconv.FormatInt(now.Add(-time.Hour).Unix(), 10))
+	if w := do(router, http.MethodPost, "/settings/metrics-history/clear", newer, session, csrf); w.Code != http.StatusBadRequest {
+		t.Errorf("a cutoff newer than the age: %d", w.Code)
+	}
+	nameless := clearForm()
+	nameless.Del("host")
+	if w := do(router, http.MethodPost, "/settings/metrics-history/clear", nameless, session, csrf); w.Code != http.StatusBadRequest {
+		t.Errorf("no host: %d", w.Code)
+	}
 	unknown := clearForm()
 	unknown.Set("host", "dd00dd00dd00dd00")
 	if w := do(router, http.MethodPost, "/settings/metrics-history/clear", unknown, session, csrf); w.Code != http.StatusBadRequest {

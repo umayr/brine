@@ -185,7 +185,8 @@ func (h *Handler) settingsMetricsHistoryClearRun(w http.ResponseWriter, r *http.
 	}
 	// The host and age are checked again; the cutoff is the one reviewed, so
 	// exactly the rows the review counted are the rows deleted.
-	if _, err := metricshistory.Cutoff(r.Context(), h.metricsHistory, host, days, time.Now()); err != nil {
+	latest, err := metricshistory.Cutoff(r.Context(), h.metricsHistory, host, days, time.Now())
+	if err != nil {
 		h.clearFailed(w, err)
 		return
 	}
@@ -195,7 +196,8 @@ func (h *Handler) settingsMetricsHistoryClearRun(w http.ResponseWriter, r *http.
 		return
 	}
 	before := time.Unix(unix, 0).UTC()
-	if before.After(time.Now()) || before.Before(time.Now().AddDate(0, 0, -metricshistory.MaxAgeDays-1)) {
+	// Never newer than the age allows, which is what the audit entry records.
+	if !r.PostForm.Has("host") || before.After(latest) || before.Before(time.Now().AddDate(0, 0, -metricshistory.MaxAgeDays-1)) {
 		http.Error(w, "Invalid clear cutoff; review the clear again", http.StatusBadRequest)
 		return
 	}

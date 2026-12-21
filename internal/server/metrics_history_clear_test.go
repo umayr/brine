@@ -62,6 +62,8 @@ func TestMetricsHistoryClearAPI(t *testing.T) {
 		{"POST", "/api/metrics-history/clear", `{"host":"` + hostA + `","older_than_days":99999}`},
 		{"POST", "/api/metrics-history/clear", `{"host":"dd00dd00dd00dd00","older_than_days":30}`},
 		{"POST", "/api/metrics-history/clear", `not json`},
+		{"POST", "/api/metrics-history/clear", `{"hots":"` + hostA + `","older_than_days":30}`},
+		{"POST", "/api/metrics-history/clear", `{"older_than_days":30}{}`},
 	} {
 		if w := call(tc.method, tc.target, tc.body, auditToken); w.Code != http.StatusBadRequest {
 			t.Errorf("%s %s %s: %d", tc.method, tc.target, tc.body, w.Code)

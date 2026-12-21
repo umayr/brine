@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"net/http"
 	"strconv"
 	"time"
@@ -62,7 +63,10 @@ func (s *Server) metricsHistoryClear(w http.ResponseWriter, r *http.Request) {
 		req.OlderThanDays = days
 	} else {
 		r.Body = http.MaxBytesReader(w, r.Body, 4096)
-		if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		// Exactly these fields: a misspelt host must not read as every host.
+		dec := json.NewDecoder(r.Body)
+		dec.DisallowUnknownFields()
+		if dec.Decode(&req) != nil || dec.Decode(&struct{}{}) != io.EOF {
 			reply(http.StatusBadRequest, clearReply{Error: "Invalid clear request"})
 			return
 		}
