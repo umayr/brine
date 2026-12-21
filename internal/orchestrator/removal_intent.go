@@ -71,6 +71,8 @@ func CaptureRemovalIntent(ctx context.Context, engine RemovalEngine, stack strin
 		}
 		intent.Resources = append(intent.Resources, OwnedResource{target.Name, service, live.ID})
 	}
+	// Callers remove in this order unless a recipe's edges say otherwise.
+	ConsumersFirst(intent.Resources, intent.SharedNetworks)
 	return intent, ctx.Err()
 }
 
