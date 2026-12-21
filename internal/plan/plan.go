@@ -363,6 +363,11 @@ func orphanChanges(ctx context.Context, engine Source, stackName string, desired
 		if desiredContainers[cn] {
 			continue
 		}
+		if original, _, ok := orchestrator.ParsePreviousName(cn); ok {
+			// Planning past it would create a service anew while its previous
+			// container, and the data only that one holds, is set aside.
+			return nil, fmt.Errorf("%w: container %s is the previous one of %s; if no update is running, settle it with dill recover", orchestrator.ErrInterruptedUpdate, cn, original)
+		}
 		live, err := engine.InspectConfig(ctx, cn)
 		if err != nil {
 			if errors.Is(err, context.Canceled) {

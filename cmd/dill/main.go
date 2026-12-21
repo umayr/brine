@@ -217,6 +217,7 @@ Commands:
   stop      Stop services without removing containers
   start     Start previously stopped containers
   restart   Restart services
+  recover   Settle an interrupted up --rollback (--previous or --current)
   ps        List containers in the stack
   logs      Fetch container logs
   pull      Pull service images without starting
@@ -312,6 +313,8 @@ Flags:
 		return runPlan(ctx, opts, commandArgs)
 	case cmdCutover:
 		return runCutover(ctx, opts, commandArgs)
+	case cmdRecover:
+		return runRecover(ctx, opts, commandArgs)
 	case cmdDiff:
 		err := runDiff(ctx, opts, commandArgs)
 		// diff is for humans and exits successfully when it renders drift.

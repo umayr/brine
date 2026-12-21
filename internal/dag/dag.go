@@ -74,6 +74,7 @@ type Graph struct {
 
 	beforeChange                func(context.Context) error
 	keepOnCancel, recoverPanics bool
+	rollback                    bool
 	keepContext                 context.Context
 	before                      func(context.Context, string, Action) error
 }
@@ -222,6 +223,7 @@ func (g *Graph) run(ctx context.Context, engine orchestrator.Engine, stackName s
 	var mu sync.Mutex
 	var started []string         // immutable container IDs created during this run (for failure cleanup)
 	holds := map[string]string{} // of those, the service of each that holds carried data
+	var previous []replaced      // with rollback: the containers being replaced, in that order
 	var failures []error
 	slots := make(chan struct{}, maxConcurrentStarts)
 
@@ -405,6 +407,33 @@ func (g *Graph) run(ctx context.Context, engine orchestrator.Engine, stackName s
 				}
 
 			case ActionRecreate:
+				if g.rollback {
+					old, err := observeReplaced(egCtx, engine, n.name, containerName, containerID)
+					if err != nil {
+						return err
+					}
+					// Before the stop: from here on, a failure puts it back.
+					mu.Lock()
+					previous = append(previous, old)
+					mu.Unlock()
+					emit("stopping")
+					if err := engine.StopService(egCtx, containerID); err != nil {
+						return &orchestrator.ResourceError{Operation: "stop before recreate", Resource: containerName, ID: containerID, Err: err}
+					}
+					if err := old.setAside(egCtx, engine); err != nil {
+						return fmt.Errorf("service %q: set the previous container aside: %w", n.name, err)
+					}
+					emit("recreating")
+					id, err := engine.StartService(egCtx, n.name, desired, stackName)
+					if err != nil {
+						return fmt.Errorf("service %q: %w", n.name, err)
+					}
+					mu.Lock()
+					started = append(started, id)
+					mu.Unlock()
+					containerID = id
+					break
+				}
 				emit("stopping")
 				if err := engine.StopService(egCtx, containerID); err != nil {
 					return &orchestrator.ResourceError{Operation: "stop before recreate", Resource: containerName, ID: containerID, Err: err}
@@ -480,12 +509,16 @@ func (g *Graph) run(ctx context.Context, engine orchestrator.Engine, stackName s
 		err = fmt.Errorf("deployment canceled after readiness: %w", ctx.Err())
 		failures = append(failures, err)
 	}
+	if g.rollback && err == nil {
+		// A service that failed softly fails the update as a whole.
+		err = errors.Join(failures...)
+	}
 	for _, n := range g.nodes {
 		if err != nil && n.unmoored {
 			failures = append(failures, fmt.Errorf("service %q: %s is not attached to any container", n.name, orchestrator.DescribeVolumes(n.carried)))
 		}
 	}
-	if err != nil && g.keepOnCancel && g.keepEnded(caller) {
+	if err != nil && g.keepOnCancel && !g.rollback && g.keepEnded(caller) {
 		return errors.Join(failures...)
 	}
 	if err != nil {
@@ -511,7 +544,13 @@ func (g *Graph) run(ctx context.Context, engine orchestrator.Engine, stackName s
 		if err := errors.Join(errs...); err != nil {
 			failures = append(failures, &TeardownError{err})
 		}
+		if g.rollback {
+			return settle(ctx, engine, stackName, previous, errors.Join(failures...))
+		}
 		return errors.Join(failures...)
+	}
+	if g.rollback {
+		return settle(ctx, engine, stackName, previous, nil)
 	}
 	if err := errors.Join(failures...); err != nil {
 		return fmt.Errorf("partial deployment (successful services retained): %w", err)

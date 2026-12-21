@@ -39,6 +39,22 @@ cannot start, a service that never becomes ready, or, on Docker, a missing host
 device. Because it creates no named volume, it also misses a volume that its
 driver cannot create, which fails when `up` creates it.
 
+## `up --rollback`
+
+Replaced containers are renamed, not removed, and are put back if any selected
+service fails, the timeout passes, or the caller cancels. A service without a
+replacement (a new one) is removed as usual. The error says which services were
+restored. Two failures need a person:
+
+- **"rollback incomplete"**: a previous container could not be put back. Inspect
+  the stack, then run `dill recover --previous`.
+- **"the update is live, but the previous container … was not removed"**: run
+  `dill recover --current`.
+
+`dill recover` never guesses: without `--previous` or `--current` it lists what
+is set aside and exits with a usage error. `--current` refuses when a service has
+no replacement.
+
 ## Readiness waits
 
 `up` and `wait` fail at once, without waiting for `--timeout`, when a

@@ -174,6 +174,33 @@ removing a retained network manually. See [lifecycle failures](docs/lifecycle-fa
 `rm` and `teardown` prompt before destructive removal; pass
 `--yes`/`-y` for automation. `stop` and `down` do not prompt.
 
+### Roll back a failed update
+
+`dill up --rollback` keeps each container it replaces, stopped and renamed to
+`NAME.dill-previous`, until every selected service is ready. If one fails, the
+timeout passes or you interrupt it, Dill removes the new containers and puts
+all the previous ones back: the same containers, with their settings and
+anonymous volumes. The command still fails, and names the restored services.
+Without the flag, `up` removes the old container first and restores nothing.
+
+- **It restores containers, not data.** A database the new version migrated
+  stays migrated. Dill warns when a replaced service has writable mounts: back
+  up first.
+- It refuses, before changing anything, an update that `--prune` would remove
+  services from, that replaces a service in a `networkOwner` relationship, or
+  that runs lifecycle jobs.
+- "Ready" is what `up` waits for: a declared health check, otherwise a running
+  container. Declare a health check, or an update that starts and then fails
+  counts as good.
+- An image the previous container uses is not removed, but `dill plan` still
+  shows the update as pending afterwards.
+
+If Dill is killed partway, `plan` and `up` refuse the stack until you choose:
+`dill recover --previous` puts the previous containers back, and
+`dill recover --current` keeps the new ones and removes the previous. Until
+then, an engine restart can start a previous container whose restart policy is
+`always`.
+
 ### Pin images with `dill.lock`
 
 Run `dill -f compose.pkl lock` (`dill lock --file compose.pkl` also works) beside a trusted project, review the generated sibling `dill.lock`, and commit it with the configuration. Lock generation resolves service **and job** references to registry manifest digests (the index digest for multi-platform images), not engine-local image IDs. Repeating the command preserves matching entries. Use `dill -f compose.pkl lock --update web` to refresh the entry named `web`; review the diff before deploying. Neither command deploys anything. A failed generation leaves the previous lock in place.

@@ -39,12 +39,19 @@ func runUp(ctx context.Context, opts commandOptions, args []string) (retErr erro
 	prune := fs.Bool("prune", false, "remove owned containers for omitted services during full-stack up")
 	retain := fs.Bool("no-prune", false, "retain omitted services (the default)")
 	noDeps := fs.Bool("no-deps", false, "do not include service dependencies when selecting services")
+	fs.BoolVar(&opts.rollback, "rollback", false, "keep replaced containers until everything is ready, and put them back if it is not; does not undo data changes")
 	pullPolicy := fs.String("pull", "", "temporarily override pull policy: always, missing, or never")
 	if err := fs.Parse(args); err != nil {
 		return usageError{err.Error()}
 	}
 	if *prune && (*retain || opts.NoPrune) {
 		return usageError{"--prune conflicts with a retain-only invocation"}
+	}
+	if *prune && opts.rollback {
+		return usageError{"--rollback cannot bring back what --prune removes; run them separately"}
+	}
+	if opts.rollback && opts.operation != nil {
+		return usageError{"--rollback requires ordinary deployment"}
 	}
 	opts.NoPrune = !*prune
 	if *pullPolicy != "" && *pullPolicy != "always" && *pullPolicy != "missing" && *pullPolicy != "never" {
@@ -156,7 +163,8 @@ func runUpConfig(ctx context.Context, opts commandOptions, cfg *config.DillConfi
 		return core.Deploy(ctx, cfg, core.DeployOptions{
 			Stack: resolveStackNameWithOptions(cfg, opts), Services: names,
 			AllowPrivileged: opts.allowPrivileged, NoDeps: noDeps, NoPrune: opts.NoPrune, ForceRecreate: opts.ForceRecreate,
-			DryRun: opts.DryRun, PullPolicy: pullPolicy, Timeout: opts.Timeout,
+			Rollback: opts.rollback,
+			DryRun:   opts.DryRun, PullPolicy: pullPolicy, Timeout: opts.Timeout,
 			Open: open, Progress: opts.progress(), PullSink: newMakePullSink(isTTY, &pullMu),
 			Planned: func(p *core.Plan) {
 				if opts.DryRun {

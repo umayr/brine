@@ -67,6 +67,13 @@ type DeployOptions struct {
 	// its start fails, unless it carries volumes: those are kept stopped, as for
 	// any failed start.
 	KeepOnCancel bool
+	// Rollback keeps each container the deployment replaces until everything is
+	// ready, and puts them back if it is not, or if the caller's context ends:
+	// it takes precedence over KeepOnCancel. It restores containers, not data.
+	// Deploy refuses it, unchanged, where that is not enough: with removals, a
+	// shared network namespace, or jobs. See [RolledBackError] and
+	// [RollbackError].
+	Rollback bool
 	// RecoverPanics returns a panic in a goroutine Deploy starts as a
 	// [PanicError].
 	RecoverPanics bool
@@ -341,6 +348,11 @@ func Deploy(ctx context.Context, cfg *Config, o DeployOptions) error {
 	if o.Planned != nil {
 		o.Planned(filtered)
 	}
+	if o.Rollback {
+		if err := checkRollback(cfg, filtered, engine); err != nil {
+			return err
+		}
+	}
 	if o.DryRun {
 		return nil
 	}
@@ -374,6 +386,7 @@ func Deploy(ctx context.Context, cfg *Config, o DeployOptions) error {
 	}
 	graph.BeforeChange(o.BeforeChange)
 	graph.KeepOnCancel(o.KeepOnCancel)
+	graph.Rollback(o.Rollback)
 	graph.KeepContext(ctx)
 	graph.RecoverPanics(o.RecoverPanics)
 	if err := graph.Preflight(ctx, engine, o.Stack, o.Timeout, actions, sink); err != nil {
