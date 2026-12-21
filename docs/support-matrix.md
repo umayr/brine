@@ -52,8 +52,9 @@ ordinary deployment. Missing/unreadable required state remains a denial.
 
 Metrics history (`--metrics-history-enabled`, see the README) records host
 CPU, memory, disk and load once a minute for the host pages' charts. There are
-no alerts, no retention or deletion, and no API route. Prometheus exposition is
-a separate requirement.
+no alerts and no automatic retention: samples are deleted only when an owner
+clears them by hand, from Settings or `/api/metrics-history/clear`. Prometheus
+exposition is a separate requirement.
 
 For maintenance, complete a bounded operator workflow before adding another
 protocol surface. Reuse current contracts and records; preserve denials and

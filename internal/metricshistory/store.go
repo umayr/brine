@@ -1,7 +1,8 @@
 // Package metricshistory records the CPU, memory and disk samples hosts report
 // into an SQLite file, so that a host page can chart them over time. Recording
-// is opt-in and fixed for a run. Nothing is ever deleted: when a write fails or
-// the disk is full, recording stops for the rest of the run and says why.
+// is opt-in and fixed for a run. Nothing is deleted on its own: an owner can
+// clear samples older than an age, by hand. When a write fails or the disk is
+// full, recording stops for the rest of the run and says why.
 package metricshistory
 
 import (
