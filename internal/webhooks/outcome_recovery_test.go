@@ -30,6 +30,7 @@ func TestPlanRecoveryNeverInventsRuntimeEffects(t *testing.T) {
 		t.Fatal("Plan gained runtime effects", terminal)
 	}
 }
+
 // A sent request is journaled as started in one write, so a restart before its
 // outcome is unknown, never rejected.
 func TestSentOperationRecoversAsUnknown(t *testing.T) {
