@@ -81,7 +81,7 @@ func TestLocalStackDeploysThroughBrinesOwnAgent(t *testing.T) {
 	if w = r.do("GET", "/web/stacks/web/host/status?request="+id, r.session, nil); w.Code != 200 || !strings.Contains(w.Body.String(), "Succeeded") {
 		t.Fatalf("status: %d %s", w.Code, w.Body.String())
 	}
-	if w = r.do("GET", "/web/stacks/web/host/history", r.session, nil); w.Code != 200 || !strings.Contains(w.Body.String(), "Deploys to this machine") {
+	if w = r.do("GET", "/web/stacks/web/host/history", r.session, nil); w.Code != 200 || !strings.Contains(w.Body.String(), "Requests to this machine") {
 		t.Fatalf("history: %d %s", w.Code, w.Body.String())
 	}
 	// Moving between targets needs paired hosts.
