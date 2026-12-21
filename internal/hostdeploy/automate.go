@@ -88,6 +88,25 @@ func (s *Service) Automate(ctx context.Context, in PlanInput, before func() erro
 	return s.send(ctx, in, out)
 }
 
+// ApplyReviewedUpdate applies an update that was planned without a review page,
+// by its request ID, and waits for the answer. Only an update is applied this
+// way, and one that needs a take-over confirmation is not.
+func (s *Service) ApplyReviewedUpdate(ctx context.Context, in PlanInput, requestID string) (AutomateResult, error) {
+	var out AutomateResult
+	rec, err := s.Store.Load(in.Stack, requestID)
+	if err != nil {
+		return out, err
+	}
+	if rec.ActionName() != ActionUpdate || rec.State != StateReviewed {
+		return out, ErrNotReviewed
+	}
+	if rec.TakeOver {
+		return out, ErrNeedsTakeOver
+	}
+	out.Record = rec
+	return s.send(ctx, in, out)
+}
+
 // send applies out.Record, the plan just made from in, and waits for the
 // answer. A plan it could not send is discarded.
 func (s *Service) send(ctx context.Context, in PlanInput, out AutomateResult) (AutomateResult, error) {

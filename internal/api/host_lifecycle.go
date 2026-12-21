@@ -30,6 +30,10 @@ type HostStacks interface {
 	// the stack name the person typed; with it the down may run by labels when
 	// the project cannot be used, and ByLabels says it did.
 	Remove(r *http.Request, stack, actor, confirm string) HostRun
+	// UpdatePull pulls an update's images and saves its plan; UpdateApply
+	// applies the plan it saved. refused is as for HostRun.
+	UpdatePull(r *http.Request, stack, actor string, logins []engine.RegistryPullCredentials) (update HostUpdate, refused string)
+	UpdateApply(r *http.Request, stack, actor, request string) HostRun
 }
 
 // HostRun is the answer to one action. Refused is a fixed reason word and means
@@ -122,7 +126,10 @@ func (h *stackHandler) hostRun(w http.ResponseWriter, r *http.Request, stack *st
 	}
 	ctx, cancel := httpx.Detached(r.Context(), h.deployTimeout)
 	defer cancel()
-	run := h.hosts.Run(r.WithContext(ctx), stack.Name, auth.Identity(r), action, confirm)
+	writeHostRun(w, action, h.hosts.Run(r.WithContext(ctx), stack.Name, auth.Identity(r), action, confirm))
+}
+
+func writeHostRun(w http.ResponseWriter, action string, run HostRun) {
 	if run.Refused != "" {
 		writeError(w, hostRefusalStatus(run.Refused), fmt.Sprintf("%s was refused (%s). No operation was started.", action, run.Refused))
 		return

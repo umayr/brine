@@ -104,6 +104,12 @@ type deployHost struct {
 	// brokerRefuses refuses a stop, down or teardown that does not acknowledge
 	// the broker's labels while an existing container carries one, as Dill does.
 	brokerRefuses bool
+	// answer, when it returns changes, is Plan's answer to that request.
+	answer func(*agentapi.DeployRequest) []*agentapi.PlannedChange
+	// pulled is every pull the agent was asked for; pullLines is what one
+	// reports, a clean pull when nil.
+	pulled    []*agentapi.PullImageRequest
+	pullLines func(ref string) ([]string, error)
 }
 
 func (d *deployHost) listed() []string {
@@ -173,6 +179,11 @@ func (d *deployHost) Plan(ctx context.Context, in *agentapi.PlanRequest, _ ...gr
 	changes := []*agentapi.PlannedChange{{Verb: verb, Resource: &agentapi.DeployResource{Kind: "container", Name: "web-app"}}}
 	for _, f := range d.folders {
 		changes = append(changes, &agentapi.PlannedChange{Verb: "create", Resource: &agentapi.DeployResource{Kind: "folder", Name: f, Service: "web"}})
+	}
+	if d.answer != nil {
+		if set := d.answer(in.GetRequest()); set != nil {
+			changes = set
+		}
 	}
 	return &agentapi.PlanResponse{Answer: &agentapi.PlanResponse_Plan{Plan: &agentapi.DeployPlan{Digest: "d", Changes: changes}}}, nil
 }
@@ -320,7 +331,7 @@ func TestHostStackFirstDeployedOutsideBrineNamesWhatChanges(t *testing.T) {
 func TestHostRoutesNeedTheOwnersBrowserSession(t *testing.T) {
 	r := newDeployRig(t)
 	r.store.SetHost("web", "h1")
-	for _, path := range []string{"plan", "apply", "cancel", "acknowledge", "fence", "discard"} {
+	for _, path := range []string{"plan", "apply", "update-pull", "cancel", "acknowledge", "fence", "discard"} {
 		if w := r.do("POST", "/web/stacks/web/host/"+path, hostsBearer(), url.Values{"action": {"down"}}); w.Code != 403 {
 			t.Errorf("%s with a token: %d", path, w.Code)
 		}

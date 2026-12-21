@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"fmt"
 	"errors"
 	"net/http"
 	"net/http/httptest"
@@ -55,12 +56,18 @@ func TestHostStackIsNeverRunLocally(t *testing.T) {
 			h.delete(w, r)
 		case "plan":
 			h.plan(w, r)
+		case "update":
+			r = httptest.NewRequest("POST", "/", strings.NewReader(`{"request":"x"}`)).WithContext(r.Context())
+			h.updateApply(w, r)
+		case "update/pull":
+			r = httptest.NewRequest("POST", "/", nil).WithContext(r.Context())
+			h.updatePull(w, r)
 		default:
 			h.lifecycle(w, r, body)
 		}
 		return w
 	}
-	for _, action := range []string{"up", "update", "down", "stop", "start", "restart", "teardown", "delete", "delete-keep", "plan"} {
+	for _, action := range []string{"up", "update", "update/pull", "down", "stop", "start", "restart", "teardown", "delete", "delete-keep", "plan"} {
 		if w := request(action); w.Code != 409 || !strings.Contains(w.Body.String(), "Nothing was run on this machine") {
 			t.Errorf("%s: %d %s", action, w.Code, w.Body.String())
 		}
@@ -121,6 +128,19 @@ func (f *fakeHostStacks) Plan(_ *http.Request, stack, actor string) (json.RawMes
 		return nil, f.run.Refused
 	}
 	return json.RawMessage(`{"stack":"demo","changes":[{"verb":"create"}]}`), ""
+}
+
+func (f *fakeHostStacks) UpdatePull(_ *http.Request, stack, _ string, logins []engine.RegistryPullCredentials) (HostUpdate, string) {
+	f.calls = append(f.calls, fmt.Sprintf("update/pull:%s:%d", stack, len(logins)))
+	if f.run.Refused != "" {
+		return HostUpdate{}, f.run.Refused
+	}
+	return HostUpdate{RequestID: f.run.RequestID, Pulled: true, Plan: json.RawMessage(`{}`)}, ""
+}
+
+func (f *fakeHostStacks) UpdateApply(_ *http.Request, stack, _, request string) HostRun {
+	f.calls = append(f.calls, "update:"+stack+":"+request)
+	return f.run
 }
 
 func (f *fakeHostStacks) Run(r *http.Request, stack, actor, action, confirm string) HostRun {

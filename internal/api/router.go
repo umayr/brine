@@ -46,7 +46,8 @@ func MountObservingSourceSaves(r chi.Router, ag agent.Agent, st store.StackStore
 		r.Group(func(r chi.Router) {
 			r.Use(httpx.Timeout(timeouts.Lifecycle))
 			r.Post("/stacks/{name}/up", sh.up)
-			r.Post("/stacks/{name}/update", sh.pullUpdate)
+			r.Post("/stacks/{name}/update/pull", sh.updatePull)
+			r.Post("/stacks/{name}/update", sh.updateApply)
 			r.Post("/stacks/{name}/down", sh.down)
 			r.Post("/stacks/{name}/stop", sh.stop)
 			r.Post("/stacks/{name}/start", sh.start)

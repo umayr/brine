@@ -132,6 +132,13 @@ func (r *Record) BrokerRemoval() bool {
 	return protojson.Unmarshal(r.Request, &req) == nil && req.GetAllowBrokerRemoval()
 }
 
+// PulledFirst reports whether the record is an update whose images were pulled
+// before it was planned.
+func (r *Record) PulledFirst() bool {
+	var req agentapi.DeployRequest
+	return r.ActionName() == ActionUpdate && protojson.Unmarshal(r.Request, &req) == nil && req.GetPull() == agentapi.PullPolicy_PULL_POLICY_NEVER
+}
+
 // ActionName is the record's action, up for records made before there were others.
 func (r *Record) ActionName() string {
 	if r.Action == "" {

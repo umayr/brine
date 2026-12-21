@@ -98,6 +98,7 @@ func (h *Handler) mountHostDeploys(r chi.Router) {
 	// The output stream must not be cut by a request timeout.
 	r.Post("/web/stacks/{name}/host/apply", h.hostApply)
 	r.Get("/web/stacks/{name}/host/output", h.hostOutput)
+	r.Post("/web/stacks/{name}/host/update-pull", h.hostUpdatePull)
 	r.Group(func(r chi.Router) {
 		r.Post("/web/stacks/{name}/host/plan", h.hostPlan)
 		r.Post("/web/stacks/{name}/host/discard", h.hostRecordAction("discard"))
@@ -177,9 +178,13 @@ type hostReviewData struct {
 	Action, Fallback string
 	Removal          bool
 	Teardown         bool
-	// Update is a deploy that pulls every image first. Its plan cannot say what
-	// the pull will bring, so it is always offered to apply.
-	Update bool
+	// Update is a deploy of fresh images. Pulled says they were pulled before
+	// the plan; otherwise applying pulls them and the plan cannot say what that
+	// will bring, so it is always offered to apply.
+	Update, Pulled bool
+	// NeverPulled and PlatformServices name the services an update did not pull
+	// for, and why it pulls at apply.
+	NeverPulled, PlatformServices []string
 	// FileFolders names the folders this plan makes that are named like a file,
 	// such as nginx.conf: a bound config that is not in the project, which the
 	// host makes as an empty folder and the engine then refuses to mount.
@@ -252,7 +257,7 @@ func reviewView(h *Handler, rec *hostdeploy.Record, csrf string) (*hostReviewDat
 	d := &hostReviewData{Stack: rec.Stack, HostName: h.hostName(rec.Host), RequestID: rec.RequestID, Engine: rec.EngineID,
 		Source: rec.Source, Revision: rec.Revision, Digest: rec.ArchiveDigest, TakeOver: rec.TakeOver, CSRF: csrf,
 		Action: actionLabel(rec.ActionName()), Fallback: fallbackText(rec.Fallback), Removal: !hostdeploy.IsDeploy(rec.ActionName()), Update: rec.ActionName() == hostdeploy.ActionUpdate,
-		Teardown: rec.ActionName() == hostdeploy.ActionTeardown, Foreign: rec.NotDeployedByBrine, BrokerRemoval: rec.BrokerRemoval()}
+		Pulled: rec.PulledFirst(), Teardown: rec.ActionName() == hostdeploy.ActionTeardown, Foreign: rec.NotDeployedByBrine, BrokerRemoval: rec.BrokerRemoval()}
 	for _, c := range plan.GetChanges() {
 		if c.GetVerb() == "none" {
 			d.Quiet++
@@ -275,8 +280,9 @@ func reviewView(h *Handler, rec *hostdeploy.Record, csrf string) (*hostReviewDat
 	for _, hk := range plan.GetHooks() {
 		d.Hooks = append(d.Hooks, hostHook{Phase: hk.GetPhase(), Job: hk.GetJob(), Manual: hk.GetManual()})
 	}
-	// A plan never pulls, so an empty one never says an update has nothing to do.
-	d.Nothing = len(d.Changes) == 0 && len(d.Hooks) == 0 && !d.TakeOver && !d.Update
+	// A plan never pulls, so an empty one says an update has nothing to do only
+	// when the images were pulled first.
+	d.Nothing = len(d.Changes) == 0 && len(d.Hooks) == 0 && !d.TakeOver && (!d.Update || d.Pulled)
 	return d, nil
 }
 
@@ -633,6 +639,10 @@ func (h *Handler) hostPlan(w http.ResponseWriter, r *http.Request) {
 	// be taken down (by labels when the project does not evaluate).
 	if alignment := h.hostEngineAlignment(stack); alignment.Blocked && hostdeploy.NeedsProject(action) {
 		h.hostNotice(w, r, hostNoticeData{Tone: "warn", Title: "Engine mismatch", Text: alignment.Warning + " Update config.engine before planning. Nothing was sent."})
+		return
+	}
+	if action == hostdeploy.ActionUpdate {
+		h.hostUpdatePlan(w, r, stack)
 		return
 	}
 	vars, err := h.hostVariables(stack.Name)

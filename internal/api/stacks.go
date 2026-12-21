@@ -380,10 +380,7 @@ func (h *stackHandler) lifecycle(w http.ResponseWriter, r *http.Request, action 
 	h.hostLifecycle(w, r, stack, action)
 }
 
-func (h *stackHandler) up(w http.ResponseWriter, r *http.Request) { h.lifecycle(w, r, "up") }
-func (h *stackHandler) pullUpdate(w http.ResponseWriter, r *http.Request) {
-	h.lifecycle(w, r, "update")
-}
+func (h *stackHandler) up(w http.ResponseWriter, r *http.Request)      { h.lifecycle(w, r, "up") }
 func (h *stackHandler) down(w http.ResponseWriter, r *http.Request)    { h.lifecycle(w, r, "down") }
 func (h *stackHandler) stop(w http.ResponseWriter, r *http.Request)    { h.lifecycle(w, r, "stop") }
 func (h *stackHandler) start(w http.ResponseWriter, r *http.Request)   { h.lifecycle(w, r, "start") }

@@ -20,7 +20,7 @@ it talks to the container engine directly for container and image views.
 ## Features
 
 - **Stacks**: create, edit, validate, format, plan, deploy, update, stop, restart, and tear down.
-- **Update**: a reviewed deploy that pulls images first, then recreates what changed (Dill's `up` with pull policy `always`), on this machine and on paired hosts. The plan does not pull, so it cannot say whether a newer image exists, and a service shown as unchanged may still be recreated. The policy applies to every service, including one set to `pullPolicy = "never"`, so a stack with an image that exists only on the host fails to update. A success is a deploy: it advances the deployed revision.
+- **Update**: pull newer images, review exactly what changes, then recreate, on this machine and on paired hosts. See [Updating a stack](#updating-a-stack).
 - **Pkl editor**: CodeMirror with Pkl syntax highlighting, snippets, validate, and format.
 - **Stack workspace**: Compose first, with Containers, Variables and History tabs. Plan asks the stack's agent, Brine's own for a stack on this machine, for Dill's diff of desired vs live state and opens it for review; applying sends that reviewed request once, and the stack's History keeps its record.
 - **Source restore**: optionally retain private, encrypted checkpoints for eligible local stacks and restore a reviewed revision as a new revision without deploying. See [setup, limits and recovery](docs/source-history.md).
@@ -38,6 +38,22 @@ it talks to the container engine directly for container and image views.
 - **Auth**: owner and invited member sessions, CSRF protection, stack-scoped member roles, and bearer credentials for API clients.
 - **Engine alignment**: refuses lifecycle actions when a stack declares a different engine
   than the one Brine is connected to.
+
+### Updating a stack
+
+**Update** on the stack page is owner-only and has two steps.
+
+1. **Pull.** Brine asks the stack's host which images an update uses and lists them. **Pull images** pulls each one on that host, through its agent, showing progress. For a registry other than Docker Hub you can give a username and password or token; they are used for that registry's pulls only and are never stored, logged or audited.
+2. **Review and apply.** The plan is made with pull policy `never`, so it shows the old and new image ID of every container that will be recreated, and applying it pulls nothing. If a tag has moved on the host since the review, Dill refuses the review and you update again. If nothing would change, the page says the stack is already up to date.
+
+A pull that fails, or cannot be confirmed, stops the update before the plan and names the image. Pulled images stay on the host when an update is cancelled or abandoned. A success is a deploy: it advances the deployed revision.
+
+- A service with `pullPolicy = "never"` is not pulled for. A digest-pinned image stays at its digest.
+- A pull through the agent cannot ask for a platform. When a service that would be pulled sets `platform`, nothing is pulled beforehand: the review says so, the images are pulled as it is applied (for every service, `never` included), and the plan cannot show newer images.
+- A job with `pullPolicy = "always"` is pulled again by Dill when its hook runs. The review does not show a job's image change.
+- Dill's plan gives no image ID for a container it creates, or one whose image reference changed, so a tag that moves after such a review is not detected.
+
+Over the API, `POST /api/stacks/{name}/update/pull` (optional body `{"credentials":[{"registry":"…","username":"…","password":"…"}]}`, accepted only from a signed-in browser session with its CSRF header) pulls and answers `request_id`, `up_to_date`, `pulled`, `images`, `not_pulled`, `platform` and `plan`. `POST /api/stacks/{name}/update` with `{"request":"…"}` applies it. A plan that would take over a stack Brine did not deploy is refused; review that one on the page.
 
 ## Configuration variables
 
@@ -502,7 +518,9 @@ All routes are under `/api` and require authentication (except `/api/health`).
 | `GET/POST` | `/api/stacks` | List or create stacks |
 | `POST` | `/api/stacks/git` | Create a stack from a Git repository |
 | `GET/PUT/DELETE` | `/api/stacks/{name}` | Read, update, or delete a stack |
-| `POST` | `/api/stacks/{name}/{up,update,down,stop,start,restart,teardown}` | Lifecycle |
+| `POST` | `/api/stacks/{name}/{up,down,stop,start,restart,teardown}` | Lifecycle |
+| `POST` | `/api/stacks/{name}/update/pull` | Pull an update's images and return the plan to review |
+| `POST` | `/api/stacks/{name}/update` | Apply that plan: `{"request":"<request_id>"}` |
 | `GET` | `/api/stacks/{name}/plan` | Desired-vs-live plan |
 | `GET` | `/api/stacks/{name}/validate` | Validate the entrypoint |
 | `GET` | `/api/stacks/{name}/containers` | Containers by `dill.stack` label |

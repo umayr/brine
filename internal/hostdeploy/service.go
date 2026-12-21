@@ -67,7 +67,7 @@ var (
 // Actions Brine can ask a host to run. Up is the default.
 const (
 	ActionUp       = "up"
-	ActionUpdate   = "update" // an up that pulls every image first
+	ActionUpdate   = "update" // an up of freshly pulled images
 	ActionStart    = "start"
 	ActionStop     = "stop"
 	ActionRestart  = "restart"
@@ -96,12 +96,16 @@ func IsDeploy(action string) bool {
 }
 
 // pullPolicy is the policy a request for the action carries. Only an update
-// overrides the project's own.
-func pullPolicy(action string) agentapi.PullPolicy {
-	if action == ActionUpdate {
-		return agentapi.PullPolicy_PULL_POLICY_ALWAYS
+// overrides the project's own: never once Brine has pulled the images, so that
+// what is applied is what was reviewed, else always, which pulls as it applies.
+func pullPolicy(action string, pulled bool) agentapi.PullPolicy {
+	switch {
+	case action != ActionUpdate:
+		return agentapi.PullPolicy_PULL_POLICY_UNSPECIFIED
+	case pulled:
+		return agentapi.PullPolicy_PULL_POLICY_NEVER
 	}
-	return agentapi.PullPolicy_PULL_POLICY_UNSPECIFIED
+	return agentapi.PullPolicy_PULL_POLICY_ALWAYS
 }
 
 // NeedsProject reports whether an action needs the stack's project. Dill runs
@@ -267,6 +271,9 @@ type PlanInput struct {
 	Timeout    time.Duration
 	// Action is up (the default), update, start, stop, restart, down or teardown.
 	Action string
+	// Pulled says that every image of an update has been pulled on the host, so
+	// the plan and the apply pull nothing.
+	Pulled bool
 	// Transient asks only what a plan would say. Nothing is saved, so a review a
 	// person has open stays as it is.
 	Transient bool
@@ -367,7 +374,7 @@ func (s *Service) Actions(ctx context.Context, host string) ([]string, error) {
 func request(in *PlanInput, action, snapshot string) *agentapi.DeployRequest {
 	req := &agentapi.DeployRequest{Action: protoActions[action], Stack: in.Stack, Services: in.Services}
 	req.AllowBrokerRemoval = in.AllowBrokerRemoval && removes(action)
-	req.Pull = pullPolicy(action)
+	req.Pull = pullPolicy(action, in.Pulled)
 	if snapshot != "" {
 		req.Recipe = &agentapi.DeployRecipe{SnapshotId: snapshot, Entrypoint: in.Entrypoint}
 	}
@@ -934,7 +941,7 @@ func (s *Service) Request(r *Record, vars map[string]string) (*agentapi.DeployRe
 	if err := protojson.Unmarshal(r.Request, &req); err != nil {
 		return nil, ErrUnreadable
 	}
-	if want := protoActions[r.ActionName()]; req.Action != want || req.Pull != pullPolicy(r.ActionName()) {
+	if want := protoActions[r.ActionName()]; req.Action != want || (req.Pull != pullPolicy(r.ActionName(), false) && req.Pull != pullPolicy(r.ActionName(), true)) {
 		return nil, ErrUnreadable
 	}
 	if req.Recipe == nil {

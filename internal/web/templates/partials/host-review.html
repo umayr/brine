@@ -10,7 +10,8 @@
     {{if .Source}}<span><span class="ui-meta-l">Source</span>{{if eq .Source "git"}}Git{{if .Revision}} · {{.Revision}}{{end}}{{else}}Workspace{{end}}</span>
     <span><span class="ui-meta-l">Upload</span><span class="stack-mono" title="sha256 of the project archive">{{if .Digest}}{{printf "%.12s" .Digest}}{{else}}unavailable{{end}}</span></span>{{else}}<span><span class="ui-meta-l">Found by</span>labels, without the project</span>{{end}}
   </div>
-  {{if .Update}}<p class="ui-action-note" data-host-update-note>{{icon "info"}}<span>The plan does not pull, so it cannot show newer images: a service shown as unchanged may still be recreated.</span></p>{{end}}
+  {{if .Update}}<p class="ui-action-note" data-host-update-note>{{icon "info"}}<span>{{if .Pulled}}Pulled images stay on the host even if you cancel.{{else}}Brine cannot pull for the platform set by {{range $i, $n := .PlatformServices}}{{if $i}}, {{end}}{{$n}}{{end}}, so images are pulled when you apply, for every service: the plan cannot show newer images, and a service shown as unchanged may still be recreated.{{end}}</span></p>{{end}}
+  {{if and .Pulled .NeverPulled}}<p class="ui-action-note" data-host-never-pulled>{{icon "info"}}<span>Not pulled, pull policy never: {{range $i, $n := .NeverPulled}}{{if $i}}, {{end}}{{$n}}{{end}}.</span></p>{{end}}
   {{if .Fallback}}<div class="ui-banner ui-banner-warn" role="alert"><span class="ui-banner-title">Without the project</span><span class="ui-banner-text">{{.Fallback}}</span></div>{{end}}
   {{if .FileFolders}}<div class="ui-banner ui-banner-warn" role="alert" data-host-file-folders><span class="ui-banner-title">A file may be missing</span><span class="ui-banner-text">The project has no file named {{range $i, $n := .FileFolders}}{{if $i}}, {{end}}<span class="stack-mono">{{$n}}</span>{{end}}, so the host would make {{if gt (len .FileFolders) 1}}empty folders{{else}}an empty folder{{end}} of {{if gt (len .FileFolders) 1}}those names{{else}}that name{{end}}. A container cannot mount a folder as a file. If the stack binds {{if gt (len .FileFolders) 1}}them{{else}}it{{end}} as {{if gt (len .FileFolders) 1}}files{{else}}a file{{end}}, add {{if gt (len .FileFolders) 1}}them{{else}}it{{end}} in the editor before applying.</span></div>{{end}}
   {{if .Notes}}<div class="ui-banner ui-banner-warn" role="status" data-host-source-notes><span class="ui-banner-title">Not searched</span><span class="ui-banner-text">{{range $i, $n := .Notes}}{{if $i}} {{end}}{{$n}}.{{end}} If a module of the project is there, move it out of that folder and plan again.</span></div>{{end}}
@@ -52,7 +53,7 @@
   {{if .Hooks}}<h3 class="stack-strong">Hooks</h3><ul class="stack-help">{{range .Hooks}}<li>{{.Phase}} · {{.Job}}{{if .Manual}} · manual{{end}}</li>{{end}}</ul>{{end}}
   {{if .Nothing}}
   <div class="ui-actions">
-    <span class="ui-cell-sub" data-host-nothing>Nothing to apply.</span>
+    <span class="ui-cell-sub" data-host-nothing>{{if .Update}}The stack is already up to date.{{else}}Nothing to apply.{{end}}</span>
     <button type="button" class="ui-button ui-button-ghost" hx-post="/web/stacks/{{.Stack}}/host/discard" hx-vals='{"request":"{{.RequestID}}"}' hx-target="closest [data-host-review]" hx-swap="outerHTML" title="Forget this review. Nothing was sent.">Discard</button>
   </div>
   {{else}}
