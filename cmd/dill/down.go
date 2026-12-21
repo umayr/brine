@@ -12,6 +12,7 @@ import (
 	"github.com/umayr/dill/core"
 	"github.com/umayr/dill/internal/config"
 	"github.com/umayr/dill/internal/dag"
+	logger "github.com/umayr/dill/internal/log"
 	"github.com/umayr/dill/internal/operation"
 	"github.com/umayr/dill/internal/orchestrator"
 )
@@ -217,22 +218,25 @@ func runDown(ctx context.Context, opts commandOptions, args []string) error {
 		return nil
 	}
 	_, err = core.DownWithConfig(ctx, engine, sn, st.Config, opts.downProgress(sn))
-	return errors.Join(err, reportKeptNetworks(ctx, opts, engine, sn))
+	reportKeptNetworks(ctx, opts, engine, sn)
+	return err
 }
 
 // reportKeptNetworks names the declared networks a down left behind. The stack's
-// own network is reported by its removal.
-func reportKeptNetworks(ctx context.Context, opts commandOptions, engine orchestrator.Engine, stack string) error {
+// own network is reported by its removal. It is information only, so a failure
+// to list them does not fail the down.
+func reportKeptNetworks(ctx context.Context, opts commandOptions, engine orchestrator.Engine, stack string) {
+	if opts.Quiet {
+		return
+	}
 	networks, err := orchestrator.StackNetworks(ctx, engine, stack)
 	if err != nil {
-		return fmt.Errorf("listing the networks kept: %w", err)
+		logger.Warn("the networks kept could not be listed", "err", err)
+		return
 	}
-	if !opts.Quiet {
-		for _, name := range networks {
-			printProgress(name, "network kept")
-		}
+	for _, name := range networks {
+		printProgress(name, "network kept")
 	}
-	return nil
 }
 
 func runTeardown(ctx context.Context, opts commandOptions, args []string) error {

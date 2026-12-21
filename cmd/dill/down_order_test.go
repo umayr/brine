@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"errors"
 	"strings"
 	"testing"
 
@@ -47,6 +48,26 @@ func TestDownNamesTheDeclaredNetworksItKeeps(t *testing.T) {
 				if !strings.Contains(stdout+stderr, want) {
 					t.Errorf("%v: no %q in %q", tc.args, want, stdout+stderr)
 				}
+			}
+		})
+	}
+}
+
+// unlistableEngine cannot list its networks.
+type unlistableEngine struct{ *fakeEngine }
+
+func (unlistableEngine) ListStackNetworks(context.Context, string) ([]string, error) {
+	return nil, errors.New("synthetic listing failure")
+}
+
+// The listing is information after a down, and the whole answer of a dry run.
+func TestDownWhoseNetworksCannotBeListed(t *testing.T) {
+	cfg := &config.DillConfig{Name: "app", Engine: "docker", Services: map[string]*config.Service{"web": {Image: "example/web:1"}}}
+	for args, fails := range map[string]bool{"down": false, "down --quiet": false, "down --dry-run": true} {
+		withTestRuntime(t, unlistableEngine{newFakeEngine()}, cfg, func() {
+			_, _, err := captureCommand(t, "", func() error { return run(strings.Fields(args)) })
+			if (err != nil) != fails {
+				t.Errorf("%s: %v", args, err)
 			}
 		})
 	}
