@@ -160,22 +160,32 @@ func (s *Server) listen() (*net.UnixListener, error) {
 		if info.Mode()&os.ModeSocket == 0 {
 			return nil, fmt.Errorf("%s exists and is not a socket", path)
 		}
-		if conn, err := net.Dial("unix", path); err == nil {
+		conn, err := net.Dial("unix", path)
+		if err == nil {
 			conn.Close()
 			return nil, fmt.Errorf("%s is already in use", path)
+		}
+		if !errors.Is(err, syscall.ECONNREFUSED) {
+			return nil, fmt.Errorf("%s: cannot tell whether it is in use: %w", path, err)
 		}
 		if err := os.Remove(path); err != nil {
 			return nil, err
 		}
 	}
-	old := syscall.Umask(0o177)
+	// The socket gets its mode as it is made, and Lchown follows no link: a
+	// container that can write the folder cannot aim either at another file.
+	mask := 0o177
+	if s.cfg.SocketGID != nil {
+		mask = 0o117
+	}
+	old := syscall.Umask(mask)
 	l, err := net.ListenUnix("unix", &net.UnixAddr{Name: path, Net: "unix"})
 	syscall.Umask(old)
 	if err != nil {
 		return nil, err
 	}
 	if gid := s.cfg.SocketGID; gid != nil {
-		if err := errors.Join(os.Chown(path, -1, *gid), os.Chmod(path, 0o660)); err != nil {
+		if err := os.Lchown(path, -1, *gid); err != nil {
 			l.Close()
 			return nil, err
 		}

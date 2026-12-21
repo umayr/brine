@@ -731,3 +731,64 @@ func TestLeftoverWithoutDescriptorsIsUnknown(t *testing.T) {
 	out, err := c.Run(context.Background(), request("x", "x"))
 	want(t, out, err, Unknown)
 }
+
+// Only a socket that refuses connections is stale. Any other failure to reach
+// it may hide a helper that is listening.
+func TestUnreachableSocketIsKept(t *testing.T) {
+	if os.Geteuid() == 0 {
+		t.Skip("root can connect to any socket")
+	}
+	f := newFixture(t)
+	l, err := net.Listen("unix", f.path("s"))
+	f.must(err)
+	defer l.Close()
+	f.must(os.Chmod(f.path("s"), 0))
+	before, err := os.Lstat(f.path("s"))
+	f.must(err)
+	if s, err := f.open(); err == nil {
+		s.listener.Close()
+		t.Fatal("started")
+	}
+	after, err := os.Lstat(f.path("s"))
+	f.must(err)
+	if !os.SameFile(before, after) {
+		t.Error("replaced the socket")
+	}
+}
+
+func TestStaleSocketIsReplaced(t *testing.T) {
+	f := newFixture(t)
+	l, err := net.ListenUnix("unix", &net.UnixAddr{Name: f.path("s"), Net: "unix"})
+	f.must(err)
+	l.SetUnlinkOnClose(false)
+	f.must(l.Close())
+	_, c := f.start()
+	if _, err := c.Lookup(context.Background(), "run-unseen-0000"); !errors.Is(err, ErrNotFound) {
+		t.Error(err)
+	}
+}
+
+func TestSocketGroup(t *testing.T) {
+	f := newFixture(t)
+	f.writeConfig()
+	gid := os.Getegid()
+	setGID := func(gid int) {
+		data, err := json.Marshal(map[string]any{"socket": f.path("s"), "state_dir": f.path("state"), "socket_gid": gid})
+		f.must(err)
+		f.must(os.WriteFile(f.config, data, 0o600))
+	}
+	setGID(-1)
+	if s, err := open(f.config, f.dir, log.New(io.Discard, "", 0)); err == nil {
+		s.listener.Close()
+		t.Fatal("accepted a negative socket_gid")
+	}
+	setGID(gid)
+	s, err := open(f.config, f.dir, log.New(io.Discard, "", 0))
+	f.must(err)
+	defer s.listener.Close()
+	info, err := os.Lstat(f.path("s"))
+	f.must(err)
+	if info.Mode().Perm() != 0o660 || int(info.Sys().(*syscall.Stat_t).Gid) != gid {
+		t.Errorf("socket %v, group %d", info.Mode(), info.Sys().(*syscall.Stat_t).Gid)
+	}
+}

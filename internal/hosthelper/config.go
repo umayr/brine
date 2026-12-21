@@ -107,6 +107,10 @@ func loadConfig(path, trust string) (config, error) {
 	if !filepath.IsAbs(cfg.Socket) || !filepath.IsAbs(cfg.StateDir) {
 		return cfg, errors.New("configuration: socket and state_dir must be absolute paths")
 	}
+	// Chown reads -1 as "leave the group".
+	if cfg.SocketGID != nil && *cfg.SocketGID < 0 {
+		return cfg, errors.New("configuration: socket_gid must not be negative")
+	}
 	for name, c := range cfg.Commands {
 		if !namePattern.MatchString(name) {
 			return cfg, fmt.Errorf("configuration: invalid command name %q", name)
