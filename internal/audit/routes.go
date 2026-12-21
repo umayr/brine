@@ -34,6 +34,7 @@ var Routes = map[string]Rule{
 	"PUT /api/stacks/{name}":                          {"stack.update", []string{"name"}},
 	"DELETE /api/stacks/{name}":                       {"stack.delete", []string{"name"}},
 	"POST /api/stacks/{name}/up":                      {"stack.deploy", []string{"name"}},
+	"POST /api/stacks/{name}/update":                  {"stack.deploy", []string{"name"}},
 	"POST /api/stacks/{name}/down":                    {"stack.down", []string{"name"}},
 	"POST /api/stacks/{name}/stop":                    {"stack.stop", []string{"name"}},
 	"POST /api/stacks/{name}/start":                   {"stack.start", []string{"name"}},
