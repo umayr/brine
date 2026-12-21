@@ -16,7 +16,7 @@ The generated Pkl uses the typed object forms of the Dill schema: `new Port { ta
 | `service_healthy` | `healthy`; needs an enabled health check from the project or, without one, from the image (verified at deployment, before any container changes) |
 | `service_completed_successfully` | `completed`; requires a non-restarting service and a known zero exit |
 
-Long entries must specify a condition. `required: false` emits an optional edge. A missing optional prerequisite warns; an observed failing application condition releases the optional consumer but `up` returns a partial failure. Ownership, inspection and global deadlines remain hard failures. Cycles (including optional edges) and duplicate edges are errors. Compose `restart: true` also applies to explicit lifecycle commands, not just a replacement in `up`; that broader mapping is rejected. The importer accepts an explicit healthcheck
+Long entries must specify a condition. `required: false` emits an optional edge. A missing optional prerequisite warns; an observed failing application condition releases the optional consumer but `up` returns a partial failure. Ownership, inspection and global deadlines remain hard failures. Cycles (including optional edges) and duplicate edges are errors. `restart: true` becomes `onReplace = "restart"`, with a comment in the output: Compose also restarts the dependent on `docker compose restart` of the dependency, while Dill acts only when `up` replaces the dependency (`dill restart` leaves dependents alone). On the edge to a `network_mode: service:` owner it becomes `onReplace = "recreate"`, which such an edge always has. The importer accepts an explicit healthcheck
 `test` (shell string, `CMD` arguments, or one `CMD-SHELL` command), optional
 positive `interval`, `timeout`, `start_period` and positive decimal `retries`.
 It cannot verify image-only probes: a `service_healthy` edge to a service without a healthcheck imports, and `up` refuses it if the image defines none. Completion prerequisites must still use restart policy `"no"`. These are ordinary service edges, not lifecycle jobs or a new
@@ -195,7 +195,6 @@ The importer fails, with the line (and the key, except for unknown keys: diagnos
 | `service:` owner with `network_mode: host` or `none`, or privileged | Dill will not share those namespaces | An owner with `cap_add: [NET_ADMIN]` |
 | `service:` consumer that depends on its owner with `service_completed_successfully` or `required: false` | A namespace needs a running, required owner | `service_started` or `service_healthy` |
 | `service_completed_successfully` on a service with `restart` other than `no` | A job that restarts never completes | A prerequisite with `restart: "no"` (or none: Compose's default) |
-| `depends_on` `restart: true` | Dill has no restart propagation between services | `required: false` and every condition above |
 | `depends_on` an undeclared service or the service itself | | |
 | `deploy`, `scale`, `profiles` and other unknown service keys | There is no equivalent, so ignoring them would change what runs | |
 | `entrypoint: ""`, `[]` or `null`, or a shell-string `entrypoint` | Dill cannot reset an image entrypoint or split a string for it | A non-empty list. An entrypoint alone also resets the image `CMD` |

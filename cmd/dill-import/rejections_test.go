@@ -35,7 +35,6 @@ func TestImportRejectsUnrepresentableSemantics(t *testing.T) {
 		// One-shot jobs and dependency semantics.
 		{"completion gate on a restarting service", "services:\n  job: {image: j, restart: always}\n  app:\n    image: a\n    depends_on:\n      job: {condition: service_completed_successfully}\n", 6, "restart"},
 		{"completion gate on a retrying service", "services:\n  job: {image: j, restart: 'on-failure:3'}\n  app:\n    image: a\n    depends_on:\n      job: {condition: service_completed_successfully}\n", 6, "restart"},
-		{"dependency restart propagation", "services:\n  db: {image: d}\n  app:\n    image: a\n    depends_on:\n      db: {condition: service_started, restart: true}\n", 6, "restart: true"},
 		{"dependency on an undeclared service", "services:\n  app:\n    image: a\n    depends_on: [nope]\n", 4, "depends_on"},
 		{"dependency on itself", "services:\n  app:\n    image: a\n    depends_on: [app]\n", 4, "depends_on"},
 		{"unknown dependency condition", "services:\n  db: {image: d}\n  app:\n    image: a\n    depends_on:\n      db: {condition: service_exited}\n", 6, "condition"},
