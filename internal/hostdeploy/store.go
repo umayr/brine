@@ -423,7 +423,7 @@ func (s *Store) Deployed(stack, host string) (bool, error) {
 		return false, err
 	}
 	for _, r := range all {
-		if r.Host == host && r.State != StateReviewed && r.ActionName() == ActionUp {
+		if r.Host == host && r.State != StateReviewed && IsDeploy(r.ActionName()) {
 			return true, nil
 		}
 	}

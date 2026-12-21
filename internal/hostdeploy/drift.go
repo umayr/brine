@@ -26,7 +26,7 @@ func (e *NotCheckedError) Error() string { return e.Why }
 //
 // The plan is Dill's own; Brine compares nothing of the running stack itself.
 func (s *Service) DriftPlan(ctx context.Context, rec *Record, variables map[string]string) (*agentapi.DeployPlan, error) {
-	if rec == nil || rec.ActionName() != ActionUp || rec.SnapshotID == "" {
+	if rec == nil || !IsDeploy(rec.ActionName()) || rec.SnapshotID == "" {
 		return nil, &NotCheckedError{"The last deploy has no files to plan from."}
 	}
 	// A check never waits for, holds up or runs beside a request of Brine's on
@@ -73,6 +73,9 @@ func (s *Service) DriftPlan(ctx context.Context, rec *Record, variables map[stri
 		return nil, &NotCheckedError{"The host's engine changed since the last deploy."}
 	}
 	req.Recipe.Variables = variables
+	// An update's pull is not replayed: a plan that pulls says what an update
+	// would do, not whether the stack still runs what was deployed.
+	req.Pull = agentapi.PullPolicy_PULL_POLICY_UNSPECIFIED
 	plan, err := s.planAsk(ctx, d.client, req)
 	if err != nil && agentapi.ReasonOf(err) == agentapi.ReasonNotFound {
 		return nil, &NotCheckedError{"The files of the last deploy are no longer on the host."}

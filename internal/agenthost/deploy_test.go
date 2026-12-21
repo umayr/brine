@@ -1175,3 +1175,11 @@ func TestHostRequestCarriesTheBrokerRemovalAcknowledgement(t *testing.T) {
 		t.Error("an acknowledgement was added")
 	}
 }
+
+// An update reaches Dill as an up that always pulls and recreates nothing more.
+func TestHostRequestCarriesTheUpdatesPullPolicy(t *testing.T) {
+	got, err := (&Service{}).hostRequest(&Deploying{}, &agentapi.DeployRequest{Action: agentapi.DeployAction_DEPLOY_ACTION_UP, Stack: "app", Pull: agentapi.PullPolicy_PULL_POLICY_ALWAYS})
+	if err != nil || got.Action != host.Up || got.Pull != host.PullAlways || got.ForceRecreate {
+		t.Fatalf("%+v %v", got, err)
+	}
+}
