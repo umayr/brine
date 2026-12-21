@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
 	"strings"
 	"testing"
 	"time"
@@ -30,6 +31,7 @@ type hostsAPIRig struct {
 	lab    *hosttest.Lab
 	local  *hosttest.Engine
 	start  *Startup
+	authn  *auth.Authenticator
 }
 
 func newHostsAPIRig(t *testing.T, enable bool) *hostsAPIRig {
@@ -65,7 +67,7 @@ func newHostsAPIRigWith(t *testing.T, enable bool, stacks store.StackStore) *hos
 	if enable {
 		start.EnableHosts(lab.Manager())
 	}
-	return &hostsAPIRig{stacks: stacks, t: t, router: r, lab: lab, local: local, start: start}
+	return &hostsAPIRig{stacks: stacks, t: t, router: r, lab: lab, local: local, start: start, authn: authn}
 }
 
 func apiRunning(name string) engine.ContainerInfo {
@@ -90,6 +92,28 @@ func (r *hostsAPIRig) pair(name string, access agentapi.Access, eng *hosttest.En
 	}
 	r.t.Fatalf("host %s is not listed", name)
 	return "", nil
+}
+
+// session signs the owner in and returns the browser session's cookie and CSRF token.
+func (r *hostsAPIRig) session(t *testing.T) (cookie, csrf string) {
+	t.Helper()
+	form := url.Values{"user": {"admin"}, "password": {"synthetic-password"}}
+	req := httptest.NewRequest("POST", "/login", strings.NewReader(form.Encode()))
+	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+	w := httptest.NewRecorder()
+	r.authn.HandleLogin(w, req)
+	cookies := w.Result().Cookies()
+	if len(cookies) == 0 {
+		t.Fatalf("login: %d", w.Code)
+	}
+	cookie = cookies[0].Name + "=" + cookies[0].Value
+	probe := httptest.NewRequest("GET", "/", nil)
+	probe.Header.Set("Cookie", cookie)
+	r.authn.Middleware(http.HandlerFunc(func(_ http.ResponseWriter, pr *http.Request) { csrf = r.authn.CSRFFor(pr) })).ServeHTTP(httptest.NewRecorder(), probe)
+	if csrf == "" {
+		t.Fatal("no CSRF token for the session")
+	}
+	return cookie, csrf
 }
 
 func (r *hostsAPIRig) do(method, path, body string, bearer bool) *httptest.ResponseRecorder {

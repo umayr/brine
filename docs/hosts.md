@@ -82,8 +82,11 @@ as a development build, is not checked.
   default) or `--engine podman`, with `--engine-socket` for another path.
 - Environment values never leave the host, only their names. Container logs are
   sent as they are.
-- Start and restart are refused for containers that Dill manages; their stack
-  has to be deployed instead. Stop is allowed.
+- Start and restart of a container that Dill manages go through Dill for its one
+  service when its stack deploys to that host (see
+  [Deploy a stack to a host](#deploy-a-stack-to-a-host)). Otherwise they are
+  refused, and only an emergency stop reaches the engine. Stop is allowed for
+  containers Dill does not manage.
 - Stop and restart are refused for the agent's own container, which would cut
   the host off. Do that on the host.
 - Brine never removes containers by removing an image: on Podman, forced removal
@@ -271,9 +274,19 @@ The rest moves with them:
   for its one service in a single call, as the API does. Dill finds the service
   through the project, so the project is always sent and nothing runs by
   labels; what a person would have to review first is refused and nothing is
-  sent. **Emergency stop** still goes to the engine directly.
+  sent. **Emergency stop** still goes to the engine directly. The API's
+  `POST /api/containers/{id}/start` and `/restart` with `?host=<id>` do the same
+  for that one service; `/stop` of a managed container stays emergency-only.
 - The **Containers** tab lists what the agent reports for the stack. An agent
   that cannot be reached leaves the tab unavailable, never empty.
+- **Delete** of a stack on a paired host removes only Brine's record of it. It
+  runs nothing on the host: no down and no teardown, and its volumes, files and
+  secrets stay there. Brine deletes the record only when the host is connected,
+  a fresh read of its containers shows none that belong to the stack (by the
+  agent's stack and the `dill.stack` label, never by a container's name), and no
+  request the stack sent is unresolved. Otherwise the answer is a refusal that
+  says what is unknown or what remains, and nothing is deleted. Containers that
+  remain are removed with **Teardown**, which goes through the host's own review.
 - **Delete** with its containers takes the stack down through the agent first,
   and deletes it only after a successful down; a refusal, failure or unknown
   outcome leaves the stack in place. Down removes what the `dill` program's down
@@ -509,8 +522,10 @@ unresolved. Git auto-deploy, when it is on, follows the stack to its new target.
   saves nothing, so a review a person has open stays, and it has the same
   refusals as an action. `GET /api/stacks/{name}/containers` on a host stack
   lists that host's containers for the stack, never this machine's, under the
-  same role and grant checks as a local stack. Deleting a host stack is still
-  refused with a 409.
+  same role and grant checks as a local stack. `DELETE /api/stacks/{name}` on a
+  host stack deletes Brine's record only under the rules in **Delete** above, and
+  otherwise answers 409 with the reason; `remove_containers` makes no difference
+  there.
 - **History, Activity and Attention.** The History tab lists the stack's deploy
   records. Activity has a **Host deploys** source with every request that was
   sent, Dill's outcome and reason as reported, and whether it came from the
@@ -736,7 +751,7 @@ candidates are hints only, and nothing here deletes a network or volume.
 
 **Pull** has a Host select. Hosts that are read-only, not connected or of unknown
 access are disabled with the reason, and the server refuses a forced request the
-same way. Private-registry credentials (a registry host written as in the image reference, a username and a password or token) are for that one pull on the selected host: they go to that host's agent in the pull request only, are checked against the image's registry first by Brine and again by the agent, and are never stored or logged by either, or sent to another host. A pull whose stream breaks has an unknown result: Brine reads the
+same way. Private-registry credentials (a registry host written as in the image reference, a username and a password or token) are for that one pull on the selected host: they go to that host's agent in the pull request only, are checked against the image's registry first by Brine and again by the agent, and are never stored or logged by either, or sent to another host. The API's `POST /api/images/pull?host=<id>` takes the same three fields as JSON (`registry`, `registry_user`, `registry_password`), all or none, and refuses them when the registry is not the reference's or is Docker Hub; a browser session also needs the CSRF header. Without `?host=` the API takes no credentials, so this machine's pull refuses them. A pull whose stream breaks has an unknown result: Brine reads the
 images again and never retries. **Remove** on a host's image works the same way: it needs a confirmation, is
 refused early on read-only or unknown access, and an unknown result is read again
 and never retried. The pull and the remove need the owner's browser session and

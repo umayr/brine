@@ -141,6 +141,23 @@ func (h hostStacks) Remove(r *http.Request, stack, actor, confirm string) api.Ho
 	return run
 }
 
+// Hold keeps any request for the stack from starting until it is released.
+func (h hostStacks) Hold(ctx context.Context, stack string) (func(), error) {
+	if h.s.web == nil {
+		return func() {}, ctx.Err()
+	}
+	return h.s.web.HoldHostStack(ctx, stack)
+}
+
+// Unresolved reports whether the stack has a request on its host that nothing
+// has resolved yet, from the same records the review page reads.
+func (h hostStacks) Unresolved(stack string) (bool, error) {
+	if h.s.web == nil {
+		return false, nil
+	}
+	return h.s.web.HostUnresolved(stack)
+}
+
 func (h hostStacks) Plan(r *http.Request, stack, actor string) (json.RawMessage, string) {
 	if h.s.web == nil || !h.s.web.HostDeployReady() {
 		return nil, "host_not_deployable"

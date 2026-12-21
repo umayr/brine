@@ -529,7 +529,7 @@ The container and image routes act on Brine's own host. Add `?host=<id>`, a pair
 - **Reads** wait at most 5 s. A host that doesn't answer in time is `504`, a disconnected one `503`, and an engine that isn't answering `502`.
 - **Changes** go only to a connected host whose agent has deploy access. A read-only host, or one whose access is unknown, is refused with `403`, and a disconnected one with `503`, with nothing sent. The agent's answer decides in the end.
 - A Dill-managed container gets only `POST …/stop?host=<id>&emergency=true`; start, restart and a plain stop are `409`. A change whose result Brine can't confirm is `202` with `"status":"unknown"`. Check the host before retrying; Brine never retries it.
-- Registry credentials are never sent to a paired host. Changes are recorded in the audit log with the host and object, as on the pages.
+- Registry credentials go only to the paired host's agent, for that one pull, and are never stored or sent to another host. Changes are recorded in the audit log with the host and object, as on the pages.
 
 `POST /api/containers/{id}/stop?emergency=true` stops a Dill-managed container directly, bypassing Dill, and `DELETE /api/images/{id}?force=true` removes an image even when containers use it (a paired host's agent on Podman refuses that). Both work on this machine and with `?host=`. Only the owner reaches them, by browser session or the owner API token, which is the owner's full credential for automation; members and scoped keys are refused before the route runs. Each is audited with the actor, `bearer` or `cookie`, the host and the option (`emergency`, `force`). Who may use each route, and which need a browser session, is in [docs/security.md](docs/security.md).
 
@@ -630,9 +630,9 @@ internal/web         HTMX handlers, templates, embedded assets
 
 ## Limitations
 
-- One engine per Brine process; no multi-environment agents yet.
-- No remote or Podman container stats, or prune. The console is Docker only (this host, or a paired host that allows it) and does not support Dill-managed containers.
-- No stored registry credentials or remote credentialed pulls. Dill deployments still rely on their existing registry authentication configuration.
+- One local engine per Brine process. Each paired host runs its own agent and engine, and each stack deploys to one target: this machine or one paired host.
+- No container stats where the engine reports none (Podman without cgroups), and no prune. The console is Docker only (this host, or a paired host that allows it) and does not support Dill-managed containers.
+- Registry credentials are never stored. A pull on this machine or a paired host takes them for that one pull only. Dill deployments still rely on their existing registry authentication configuration.
 - No notifications. Built-in [snapshots](docs/control-plane-recovery.md) cover Brine's own state only (not application data or remote agents), stay on the host unless you copy them, and are off by default.
 - File-managed owner with invite-only, stack-scoped member roles; not a general-purpose RBAC system.
 

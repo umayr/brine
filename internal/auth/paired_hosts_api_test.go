@@ -18,6 +18,8 @@ var pairedHostAPI = []struct{ method, path string }{
 	{"GET", "/api/images?host=abc"}, {"POST", "/api/images/pull?host=abc"}, {"DELETE", "/api/images/def?host=abc"},
 	// A member's own stack routes do not take a host either.
 	{"GET", "/api/stacks/media/containers?host=abc"}, {"POST", "/api/stacks/media/stop?host=abc"}, {"GET", "/api/stacks?host=abc"},
+	// Deleting a stack that deploys to a paired host is owner-only, as any delete.
+	{"DELETE", "/api/stacks/media"},
 }
 
 // A signed-in member of any role never names a paired host through the API.
