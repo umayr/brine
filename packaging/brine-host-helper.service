@@ -20,6 +20,9 @@ StateDirectoryMode=0700
 # TimeoutStopSec everything is killed and those runs are unknown.
 KillMode=mixed
 TimeoutStopSec=15min
+# A script that runs out of memory fails its own run. The default would stop the
+# helper, and no other run could start or be looked up.
+OOMPolicy=continue
 
 # No sandboxing: listed scripts need the same access to the host as their owner.
 

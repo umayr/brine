@@ -52,3 +52,15 @@ func TestZFSExampleNamesAreDistinct(t *testing.T) {
 		t.Errorf("two services share %s", a)
 	}
 }
+
+// systemd's default stops the whole unit when the kernel kills a script for
+// memory, which takes the socket away from every other run.
+func TestUnitSurvivesAScriptRunningOutOfMemory(t *testing.T) {
+	unit, err := os.ReadFile("../../packaging/brine-host-helper.service")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(unit), "\nOOMPolicy=continue\n") {
+		t.Error("an out-of-memory script stops the helper")
+	}
+}
