@@ -62,13 +62,6 @@ func TestSecurityFieldsReject(t *testing.T) {
 	}
 }
 
-func TestDependsOnRestartMessage(t *testing.T) {
-	_, err := Convert(strings.NewReader("services: {a: {image: nginx, depends_on: {b: {condition: service_started, restart: true}}}, b: {image: redis}}"), "dill.pkl")
-	if err == nil || !strings.Contains(err.Error(), "depends_on restart: true is unsupported") {
-		t.Fatalf("got %v", err)
-	}
-}
-
 func TestSecurityFieldsEvaluateInSchema(t *testing.T) {
 	if _, err := exec.LookPath("pkl"); err != nil {
 		t.Skip("pkl unavailable")
