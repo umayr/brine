@@ -1,0 +1,529 @@
+//go:build linux || darwin
+
+package hosthelper
+
+import (
+	"bufio"
+	"bytes"
+	"context"
+	"crypto/sha256"
+	"encoding/hex"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"io/fs"
+	"log"
+	"net"
+	"os"
+	"path/filepath"
+	"strings"
+	"sync"
+	"syscall"
+	"time"
+)
+
+const (
+	maxConns   = 32
+	maxRunning = 4
+	// Records are never deleted by the helper: a forgotten run ID could run
+	// again. When they are full, new runs are refused.
+	maxRecords = 10000
+	maxRecord  = 16 * 1024
+	ioTimeout  = 5 * time.Second
+	cancelWait = 10 * time.Second
+)
+
+type record struct {
+	Request
+	Status   Status    `json:"status"`
+	ExitCode int       `json:"exit_code,omitempty"`
+	Detail   string    `json:"detail,omitempty"`
+	Ended    bool      `json:"ended,omitempty"`
+	Started  time.Time `json:"started"`
+	Finished time.Time `json:"finished,omitzero"`
+}
+
+func (r record) response() response {
+	res := response{Status: r.Status, RunID: r.RunID, ExitCode: r.ExitCode, Detail: r.Detail, Ended: r.Ended}
+	if r.Status == statusRunning {
+		res.Status = Unknown
+	}
+	return res
+}
+
+type job struct {
+	stop, done chan struct{}
+	reason     string   // why stop was closed; guarded by Server.mu
+	result     response // set before done is closed
+}
+
+// Server is the helper. Open it, then Serve.
+type Server struct {
+	cfg        config
+	trust      string
+	log        *log.Logger
+	uids       map[uint32]bool
+	maxRunning int
+	maxRecords int
+	stateLock  *os.File
+	listener   *net.UnixListener
+
+	mu      sync.Mutex
+	jobs    map[string]*job
+	records int
+	closing bool
+	conns   sync.WaitGroup
+}
+
+// Open reads the configuration, checks it and every script, and listens. It
+// fails rather than start with anything another user could change.
+func Open(configPath string, logger *log.Logger) (*Server, error) {
+	return open(configPath, "/", logger)
+}
+
+func open(configPath, trust string, logger *log.Logger) (_ *Server, err error) {
+	cfg, err := loadConfig(configPath, trust)
+	if err != nil {
+		return nil, err
+	}
+	s := &Server{cfg: cfg, trust: trust, log: logger, maxRunning: maxRunning, maxRecords: maxRecords,
+		jobs: map[string]*job{}, uids: map[uint32]bool{0: true, uint32(os.Geteuid()): true}}
+	for _, uid := range cfg.AllowUIDs {
+		s.uids[uid] = true
+	}
+	for _, dir := range []string{cfg.StateDir, s.runs(), s.locks()} {
+		if err := os.Mkdir(dir, 0o700); err != nil && !errors.Is(err, fs.ErrExist) {
+			return nil, err
+		}
+		if err := checkPath(dir, trust, true); err != nil {
+			return nil, fmt.Errorf("state_dir: %w", err)
+		}
+	}
+	// One helper per state folder.
+	if s.stateLock, err = lockFile(filepath.Join(cfg.StateDir, "helper.lock")); err != nil {
+		return nil, fmt.Errorf("another helper uses %s: %w", cfg.StateDir, err)
+	}
+	defer func() {
+		if err != nil {
+			s.stateLock.Close()
+		}
+	}()
+	if err := s.recover(); err != nil {
+		return nil, err
+	}
+	if s.listener, err = s.listen(); err != nil {
+		return nil, err
+	}
+	return s, nil
+}
+
+func (s *Server) runs() string  { return filepath.Join(s.cfg.StateDir, "runs") }
+func (s *Server) locks() string { return filepath.Join(s.cfg.StateDir, "locks") }
+
+// recover counts the records and marks runs that a previous helper did not
+// finish as unknown.
+func (s *Server) recover() error {
+	entries, err := os.ReadDir(s.runs())
+	if err != nil {
+		return err
+	}
+	for _, e := range entries {
+		id, ok := strings.CutSuffix(e.Name(), ".json")
+		if !ok {
+			os.Remove(filepath.Join(s.runs(), e.Name()))
+			continue
+		}
+		s.records++
+		rec, err := s.read(id)
+		if err != nil {
+			s.log.Printf("run %s: unreadable record, it stays unknown: %v", id, err)
+			continue
+		}
+		if rec.Status == statusRunning {
+			rec.Status, rec.Detail = Unknown, "the helper stopped during this run"
+			if err := s.write(rec); err != nil {
+				return err
+			}
+			s.log.Printf("run %s: interrupted, unknown", id)
+		}
+	}
+	return nil
+}
+
+func (s *Server) listen() (*net.UnixListener, error) {
+	path := s.cfg.Socket
+	if err := checkPath(filepath.Dir(path), s.trust, true); err != nil {
+		return nil, fmt.Errorf("socket folder: %w", err)
+	}
+	if info, err := os.Lstat(path); err == nil {
+		if info.Mode()&os.ModeSocket == 0 {
+			return nil, fmt.Errorf("%s exists and is not a socket", path)
+		}
+		if conn, err := net.Dial("unix", path); err == nil {
+			conn.Close()
+			return nil, fmt.Errorf("%s is already in use", path)
+		}
+		if err := os.Remove(path); err != nil {
+			return nil, err
+		}
+	}
+	old := syscall.Umask(0o177)
+	l, err := net.ListenUnix("unix", &net.UnixAddr{Name: path, Net: "unix"})
+	syscall.Umask(old)
+	if err != nil {
+		return nil, err
+	}
+	if gid := s.cfg.SocketGID; gid != nil {
+		if err := errors.Join(os.Chown(path, -1, *gid), os.Chmod(path, 0o660)); err != nil {
+			l.Close()
+			return nil, err
+		}
+	}
+	return l, nil
+}
+
+// Serve answers requests until Close.
+func (s *Server) Serve() error {
+	slots := make(chan struct{}, maxConns)
+	for {
+		slots <- struct{}{}
+		conn, err := s.listener.AcceptUnix()
+		if err != nil {
+			if errors.Is(err, net.ErrClosed) {
+				return nil
+			}
+			return err
+		}
+		s.mu.Lock()
+		if s.closing {
+			s.mu.Unlock()
+			conn.Close()
+			return nil
+		}
+		s.conns.Add(1)
+		s.mu.Unlock()
+		go func() {
+			defer func() { conn.Close(); <-slots; s.conns.Done() }()
+			s.handle(conn)
+		}()
+	}
+}
+
+// Close stops listening and waits for running scripts. When ctx ends first it
+// stops them, and their results are unknown.
+func (s *Server) Close(ctx context.Context) {
+	s.mu.Lock()
+	s.closing = true
+	s.listener.Close()
+	s.mu.Unlock()
+	done := make(chan struct{})
+	go func() { s.conns.Wait(); close(done) }()
+	select {
+	case <-done:
+	case <-ctx.Done():
+		s.mu.Lock()
+		for _, j := range s.jobs {
+			j.cancel("the helper was stopped")
+		}
+		s.mu.Unlock()
+		<-done
+	}
+	s.stateLock.Close()
+}
+
+// cancel is called with Server.mu held.
+func (j *job) cancel(reason string) {
+	if j.reason == "" {
+		j.reason = reason
+		close(j.stop)
+	}
+}
+
+// handle serves one connection. A run does not depend on the connection: it
+// finishes and is recorded whether or not anyone is left to hear the answer.
+func (s *Server) handle(conn *net.UnixConn) {
+	conn.SetDeadline(time.Now().Add(ioTimeout))
+	// The request is read even from a refused peer, so that the answer arrives.
+	m, err := readMessage(conn)
+	uid, uidErr := peerUID(conn)
+	var res response
+	switch {
+	case uidErr != nil || !s.uids[uid]:
+		s.log.Printf("refused a connection from uid %d (%v)", uid, uidErr)
+		res = refused("this user may not use the helper")
+	case err != nil:
+		res = refused(err.Error())
+	case m.Action == actionCheck:
+		res = s.check(m.Request)
+	case m.Action == actionRun:
+		res = s.run(m.Request)
+	case m.Action == actionLookup:
+		res = s.lookup(m.RunID)
+	case m.Action == actionCancel:
+		res = s.cancel(m.RunID)
+	}
+	data, err := json.Marshal(res)
+	if err != nil {
+		return
+	}
+	conn.SetDeadline(time.Now().Add(ioTimeout))
+	conn.Write(append(data, '\n'))
+}
+
+func readMessage(r io.Reader) (message, error) {
+	var m message
+	line, err := bufio.NewReaderSize(r, maxMessage).ReadSlice('\n')
+	if err != nil {
+		return m, errors.New("request too large or incomplete")
+	}
+	dec := json.NewDecoder(bytes.NewReader(line))
+	dec.DisallowUnknownFields()
+	if err := dec.Decode(&m); err != nil {
+		return m, errors.New("malformed request")
+	}
+	return m, m.validate()
+}
+
+func refused(detail string) response { return response{Status: statusRefused, Detail: detail} }
+
+// allowed returns the command behind a name, if this stack may use it. The
+// answer to a client never tells which part failed or names a path.
+func (s *Server) allowed(req Request) (command, bool) {
+	c, ok := s.cfg.Commands[req.Name]
+	return c, ok && c.allows(req.Stack)
+}
+
+const notAllowed = "this name is not available to this stack"
+
+func (s *Server) check(req Request) response {
+	c, ok := s.allowed(req)
+	if !ok {
+		return refused(notAllowed)
+	}
+	if err := checkScript(c.Path, s.trust); err != nil {
+		s.log.Printf("check %s: %v", req.Name, err)
+		return refused("the script failed the helper's safety check")
+	}
+	return response{Status: statusAllowed}
+}
+
+func (s *Server) run(req Request) response {
+	c, j, lock, res := s.admit(req)
+	if j == nil {
+		return res
+	}
+	s.log.Printf("run %s: request %s, %s %s for %s/%s, snapshot %s",
+		req.RunID, req.RequestID, req.Operation, req.Name, req.Stack, req.Service, req.SnapshotID)
+	rec := record{Request: req, Started: time.Now().UTC()}
+	rec.Status, rec.ExitCode, rec.Detail, rec.Ended = s.execute(j, c, req, lock)
+
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	rec.Finished = time.Now().UTC()
+	switch {
+	case rec.Status == statusRefused:
+		// The script never started, so the run ID stays free.
+		if err := s.forget(req.RunID); err != nil {
+			s.log.Printf("run %s: cannot remove the record: %v", req.RunID, err)
+		}
+		j.result = refused(rec.Detail)
+	default:
+		if j.reason != "" {
+			rec.Status, rec.ExitCode, rec.Detail = Unknown, 0, j.reason
+		}
+		if err := s.write(rec); err != nil {
+			s.log.Printf("run %s: cannot record the result: %v", req.RunID, err)
+			rec.Status, rec.ExitCode, rec.Detail = Unknown, 0, "the result could not be recorded"
+		}
+		j.result = rec.response()
+	}
+	// Processes that could not be stopped keep the lock until they exit.
+	if rec.Ended {
+		syscall.Flock(int(lock.Fd()), syscall.LOCK_UN)
+	}
+	lock.Close()
+	delete(s.jobs, req.RunID)
+	close(j.done)
+	s.log.Printf("run %s: request %s, %s %s", req.RunID, req.RequestID, rec.Status, rec.Detail)
+	return j.result
+}
+
+// admit either registers a new run, with its record on disk and its stack and
+// service locked, or returns the answer for a run that must not start.
+func (s *Server) admit(req Request) (command, *job, *os.File, response) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	no := func(res response) (command, *job, *os.File, response) {
+		res.RunID = req.RunID
+		if res.Status == statusRefused {
+			s.log.Printf("run %s: request %s, refused: %s", req.RunID, req.RequestID, res.Detail)
+		}
+		return command{}, nil, nil, res
+	}
+	rec, err := s.read(req.RunID)
+	switch {
+	case err == nil && rec.Request != req:
+		return no(refused("the run ID was already used with different fields"))
+	case err == nil:
+		res := rec.response()
+		res.Running = s.jobs[req.RunID] != nil
+		return no(res)
+	case !errors.Is(err, fs.ErrNotExist):
+		return no(response{Status: Unknown, Detail: "the record of this run cannot be read"})
+	}
+	c, ok := s.allowed(req)
+	switch {
+	case s.closing:
+		return no(refused("the helper is stopping"))
+	case !ok:
+		return no(refused(notAllowed))
+	case len(s.jobs) >= s.maxRunning:
+		return no(refused("too many runs at once"))
+	case s.records >= s.maxRecords:
+		return no(refused("the helper's run records are full"))
+	}
+	lock, err := s.lockTarget(req)
+	if err != nil {
+		return no(refused("another run for this stack and service is in progress"))
+	}
+	if err := s.write(record{Request: req, Status: statusRunning, Started: time.Now().UTC()}); err != nil {
+		s.log.Printf("run %s: cannot write the record: %v", req.RunID, err)
+		os.Remove(s.recordPath(req.RunID))
+		lock.Close()
+		return no(refused("the run could not be recorded"))
+	}
+	s.records++
+	j := &job{stop: make(chan struct{}), done: make(chan struct{})}
+	s.jobs[req.RunID] = j
+	return c, j, lock, response{}
+}
+
+func (s *Server) lookup(id string) response {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	rec, err := s.read(id)
+	switch {
+	case errors.Is(err, fs.ErrNotExist):
+		return response{Status: statusNotFound, RunID: id}
+	case err != nil:
+		return response{Status: Unknown, RunID: id, Detail: "the record of this run cannot be read"}
+	}
+	res := rec.response()
+	res.Running = s.jobs[id] != nil
+	return res
+}
+
+func (s *Server) cancel(id string) response {
+	s.mu.Lock()
+	if j := s.jobs[id]; j != nil {
+		j.cancel("cancelled")
+		s.mu.Unlock()
+		s.log.Printf("run %s: cancel requested", id)
+		select {
+		case <-j.done:
+			return j.result
+		case <-time.After(cancelWait):
+			return response{Status: Unknown, RunID: id, Detail: "cancelled, but it has not ended", Running: true}
+		}
+	}
+	defer s.mu.Unlock()
+	rec, err := s.read(id)
+	switch {
+	case errors.Is(err, fs.ErrNotExist):
+		// The run request may still be on its way: record the cancel so that it
+		// cannot start afterwards.
+		if s.records >= s.maxRecords {
+			return response{Status: statusNotFound, RunID: id}
+		}
+		now := time.Now().UTC()
+		rec = record{Request: Request{RunID: id}, Status: Unknown, Detail: "cancelled before it arrived", Ended: true, Started: now, Finished: now}
+		if err := s.write(rec); err != nil {
+			s.log.Printf("run %s: cannot record the cancel: %v", id, err)
+			return response{Status: Unknown, RunID: id, Detail: "the cancel could not be recorded"}
+		}
+		s.records++
+	case err != nil:
+		return response{Status: Unknown, RunID: id, Detail: "the record of this run cannot be read"}
+	case !rec.Ended:
+		// A helper that stopped during the run may have left the script running;
+		// it then still holds the lock.
+		if lock, err := s.lockTarget(rec.Request); err == nil {
+			lock.Close()
+			rec.Ended = true
+		}
+	}
+	return rec.response()
+}
+
+func (s *Server) lockTarget(req Request) (*os.File, error) {
+	sum := sha256.Sum256([]byte(req.Stack + "\x00" + req.Service))
+	return lockFile(filepath.Join(s.locks(), hex.EncodeToString(sum[:])))
+}
+
+func lockFile(path string) (*os.File, error) {
+	f, err := os.OpenFile(path, os.O_RDWR|os.O_CREATE|syscall.O_NOFOLLOW, 0o600)
+	if err != nil {
+		return nil, err
+	}
+	if err := syscall.Flock(int(f.Fd()), syscall.LOCK_EX|syscall.LOCK_NB); err != nil {
+		f.Close()
+		return nil, err
+	}
+	return f, nil
+}
+
+func (s *Server) recordPath(id string) string { return filepath.Join(s.runs(), id+".json") }
+
+func (s *Server) read(id string) (record, error) {
+	var rec record
+	f, err := os.OpenFile(s.recordPath(id), os.O_RDONLY|syscall.O_NOFOLLOW, 0)
+	if err != nil {
+		return rec, err
+	}
+	defer f.Close()
+	if err := json.NewDecoder(io.LimitReader(f, maxRecord)).Decode(&rec); err != nil {
+		return rec, err
+	}
+	if rec.RunID != id {
+		return rec, errors.New("record belongs to another run")
+	}
+	return rec, nil
+}
+
+// write replaces a record durably: a crash leaves the old one or the new one.
+func (s *Server) write(rec record) error {
+	data, err := json.Marshal(rec)
+	if err != nil {
+		return err
+	}
+	f, err := os.CreateTemp(s.runs(), "tmp-*")
+	if err != nil {
+		return err
+	}
+	defer os.Remove(f.Name())
+	_, err = f.Write(data)
+	if err = errors.Join(err, f.Sync(), f.Close()); err != nil {
+		return err
+	}
+	if err := os.Rename(f.Name(), s.recordPath(rec.RunID)); err != nil {
+		return err
+	}
+	return syncDir(s.runs())
+}
+
+func (s *Server) forget(id string) error {
+	if err := os.Remove(s.recordPath(id)); err != nil {
+		return err
+	}
+	s.records--
+	return syncDir(s.runs())
+}
+
+func syncDir(path string) error {
+	d, err := os.Open(path)
+	if err != nil {
+		return err
+	}
+	return errors.Join(d.Sync(), d.Close())
+}
