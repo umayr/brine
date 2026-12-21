@@ -25,6 +25,8 @@ type RemovalIntent struct {
 	Stack           string
 	Resources       []OwnedResource
 	DownHookDigests map[string]string
+	// SharedNetworks maps a container ID to the container whose network it shares.
+	SharedNetworks map[string]string
 }
 
 func CaptureRemovalIntent(ctx context.Context, engine RemovalEngine, stack string, targets []RemovalTarget) (*RemovalIntent, error) {
@@ -60,6 +62,12 @@ func CaptureRemovalIntent(ctx context.Context, engine RemovalEngine, stack strin
 				intent.DownHookDigests = map[string]string{}
 			}
 			intent.DownHookDigests[live.ID] = digest
+		}
+		if owner := SharedNetwork(live); owner != "" {
+			if intent.SharedNetworks == nil {
+				intent.SharedNetworks = map[string]string{}
+			}
+			intent.SharedNetworks[live.ID] = owner
 		}
 		intent.Resources = append(intent.Resources, OwnedResource{target.Name, service, live.ID})
 	}

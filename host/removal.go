@@ -5,7 +5,6 @@ import (
 	"errors"
 	"maps"
 	"slices"
-	"sort"
 	"strings"
 
 	"github.com/umayr/dill/core"
@@ -272,37 +271,14 @@ func orderRemoval(order *dag.RemovalOrder, cfg *config.DillConfig, resources []o
 	}
 }
 
-// consumersFirst moves a container that shares the network of another one in
-// front of it. The recipe's order says so only when it has the services; a
-// stack found by its labels has nothing else. The engine's own record of the
-// namespace is what decides.
+// consumersFirst orders what was found by its labels, from the engine's record
+// of who shares whose network.
 func consumersFirst(resources []orchestrator.OwnedResource, lives map[string]*orchestrator.LiveConfig) {
-	depth := map[string]int{}
-	byRef := map[string]orchestrator.OwnedResource{}
+	shared := map[string]string{}
 	for _, r := range resources {
-		byRef[r.ID], byRef[r.Name] = r, r
+		shared[r.ID] = orchestrator.SharedNetwork(lives[r.ID])
 	}
-	var deepest func(id string, seen map[string]bool) int
-	deepest = func(id string, seen map[string]bool) int {
-		live := lives[id]
-		if live == nil || seen[id] {
-			return 0
-		}
-		ref, ok := strings.CutPrefix(live.NetworkMode, "container:")
-		if !ok {
-			return 0
-		}
-		owner, ok := byRef[ref]
-		if !ok {
-			return 0
-		}
-		seen[id] = true
-		return 1 + deepest(owner.ID, seen)
-	}
-	for _, r := range resources {
-		depth[r.ID] = deepest(r.ID, map[string]bool{})
-	}
-	sort.SliceStable(resources, func(i, j int) bool { return depth[resources[i].ID] > depth[resources[j].ID] })
+	orchestrator.ConsumersFirst(resources, shared)
 }
 
 // jobContainers lists the containers the stack's jobs left, with their IDs.

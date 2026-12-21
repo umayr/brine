@@ -17,11 +17,15 @@ import (
 )
 
 // orderedResources returns a copy of a captured removal set in name order, then
-// dependents first. It orders the compared set; it never adds or drops members.
-func orderedResources(order *dag.RemovalOrder, resources []orchestrator.OwnedResource) []orchestrator.OwnedResource {
-	out := slices.Clone(resources)
+// dependents first: by the recipe's edges, or without them by shared networks.
+// It orders the compared set; it never adds or drops members.
+func orderedResources(order *dag.RemovalOrder, intent *orchestrator.RemovalIntent) []orchestrator.OwnedResource {
+	out := slices.Clone(intent.Resources)
 	slices.SortStableFunc(out, func(a, b orchestrator.OwnedResource) int { return strings.Compare(a.Name, b.Name) })
 	order.SortResources(out)
+	if order == nil {
+		orchestrator.ConsumersFirst(out, intent.SharedNetworks)
+	}
 	return out
 }
 
@@ -149,7 +153,7 @@ func runDown(ctx context.Context, opts commandOptions, args []string) error {
 			return err
 		}
 		ordered := *intent
-		ordered.Resources = orderedResources(order, intent.Resources)
+		ordered.Resources = orderedResources(order, intent)
 		if err := opts.replaceRemovalIntent(&ordered, "remove", []operation.Intent{{Kind: "network", Identity: sn, Action: "retain"}}); err != nil {
 			return err
 		}

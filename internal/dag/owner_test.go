@@ -2,6 +2,8 @@ package dag
 
 import (
 	"context"
+	"errors"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -92,5 +94,35 @@ func TestUnchangedConsumerDoesNotWaitForItsOwner(t *testing.T) {
 	}
 	if asked != 0 || time.Since(started) >= ownerSettle {
 		t.Fatal("waited for the owner", asked, time.Since(started))
+	}
+}
+
+// ownerDown lists an owner before its consumer and, as rootless Podman does,
+// refuses to remove it while the consumer is there.
+type ownerDown struct {
+	runEngine
+	removed *[]string
+}
+
+func (ownerDown) ListStack(context.Context, string) ([]string, error) {
+	return []string{"stack_vpn", "stack_web"}, nil
+}
+func (ownerDown) StopService(context.Context, string) error { return nil }
+func (e ownerDown) RemoveService(_ context.Context, id string) error {
+	if id == "id-vpn" && !slices.Contains(*e.removed, "id-web") {
+		return errors.New("has dependent containers which must be removed before it")
+	}
+	*e.removed = append(*e.removed, id)
+	return nil
+}
+func (ownerDown) RemoveNetwork(context.Context, string) error { return nil }
+
+func TestDownWithoutARecipeRemovesNetworkConsumersFirst(t *testing.T) {
+	var removed []string
+	if err := Down(context.Background(), ownerDown{removed: &removed}, "stack", nil); err != nil {
+		t.Fatal(err)
+	}
+	if !slices.Equal(removed, []string{"id-web", "id-vpn"}) {
+		t.Fatal(removed)
 	}
 }
