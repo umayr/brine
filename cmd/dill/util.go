@@ -19,6 +19,7 @@ import (
 
 type commandOptions struct {
 	allowPrivileged   bool
+	rollback          bool // up: put replaced containers back if it fails
 	operation         *operationState
 	secretDiagnostics *secretDiagnostics
 	secretFiles       *secretFileState

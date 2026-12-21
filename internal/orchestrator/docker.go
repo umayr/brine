@@ -13,6 +13,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"time"
 
 	"github.com/docker/docker/api/types/container"
 	"github.com/docker/docker/api/types/filters"
@@ -562,7 +563,7 @@ func (d *DockerEngine) startService(ctx context.Context, name string, svc *confi
 		}
 		removeFailed = nil
 	}
-	keep := len(svc.CarriedVolumes) > 0
+	keep := len(svc.CarriedVolumes) > 0 && !svc.CarriedHeld
 	if keep {
 		removeFailed = nil
 	}
@@ -701,6 +702,8 @@ func (d *DockerEngine) InspectConfig(ctx context.Context, name string) (*LiveCon
 	if info.Config == nil || info.HostConfig == nil || info.NetworkSettings == nil {
 		return nil, config.ErrSecretUnavailable
 	}
+
+	created, _ := time.Parse(time.RFC3339Nano, info.Created) // information only
 
 	// Env: split "KEY=VAL" pairs into a map.
 	env := make(map[string]string, len(info.Config.Env))
@@ -865,6 +868,7 @@ func (d *DockerEngine) InspectConfig(ctx context.Context, name string) (*LiveCon
 		InspectedName:    strings.TrimPrefix(info.Name, "/"),
 		Image:            info.Config.Image,
 		ImageID:          info.Image,
+		Created:          created,
 		Env:              env,
 		Ports:            ports,
 		Volumes:          volumes,

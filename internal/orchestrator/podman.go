@@ -511,7 +511,7 @@ func (p *PodmanEngine) startService(ctx context.Context, name string, svc *confi
 		result, err := containers.Remove(p.operationContext(cleanupCtx), id, &containers.RemoveOptions{Force: &force})
 		return errors.Join(err, errors.Join(reports.RmReportsErrs(result)...))
 	}
-	keep := len(svc.CarriedVolumes) > 0
+	keep := len(svc.CarriedVolumes) > 0 && !svc.CarriedHeld
 	if keep {
 		removeFailed = nil
 	}
@@ -978,6 +978,7 @@ func (p *PodmanEngine) InspectConfig(ctx context.Context, name string) (*LiveCon
 		InspectedName:    strings.TrimPrefix(data.Name, "/"),
 		Image:            data.ImageName,
 		ImageID:          data.Image,
+		Created:          data.Created,
 		Env:              env,
 		Ports:            ports,
 		Volumes:          volumes,

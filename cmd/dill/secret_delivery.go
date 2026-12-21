@@ -21,7 +21,7 @@ var secretFileCommands = map[string]bool{
 	cmdUp: true, cmdDown: true, cmdTeardown: true, cmdStop: true, cmdStart: true, cmdRestart: true,
 	cmdPlan: true, cmdDiff: true, "job": true, cmdPs: true, cmdStatus: true, cmdLogs: true,
 	cmdExec: true, cmdWait: true, cmdPort: true, cmdTop: true, cmdCp: true, cmdImages: true,
-	cmdPull: true, cmdVolumes: true, cmdRm: true, cmdValidate: true, cmdConfig: true,
+	cmdPull: true, cmdVolumes: true, cmdRecover: true, cmdRm: true, cmdValidate: true, cmdConfig: true,
 }
 
 func (o commandOptions) acceptsSecretFiles() bool { return o.secretFiles != nil && !o.SafeSecrets }

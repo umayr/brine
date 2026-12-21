@@ -37,13 +37,21 @@ const redactedValue = "[redacted]"
 // here now, so a service with [VerbNone] is recreated if Apply pulls a newer
 // one.
 //
-// This version plans [Up], [Stop], [Down], [Remove], [Teardown], [Start] and [Restart].
+// This version plans [Up], [Stop], [Down], [Remove], [Teardown], [Start],
+// [Restart], [Job] and [Recover].
 func (h *Host) Plan(ctx context.Context, request Request) (Plan, error) {
 	if err := checkShip(request); err != nil {
 		return Plan{}, err
 	}
 	if removes(request.Action) {
 		prepared, err := h.prepareRemoval(ctx, request)
+		if err != nil {
+			return Plan{}, err
+		}
+		return prepared.plan, nil
+	}
+	if request.Action == Recover {
+		prepared, err := h.prepareRecover(ctx, request)
 		if err != nil {
 			return Plan{}, err
 		}
@@ -207,6 +215,9 @@ func (h *Host) dryRun(ctx context.Context, ev *evaluated) (*preparedUp, error) {
 	if ev.ship, err = h.shipping(ev); err != nil {
 		return nil, err
 	}
+	if err := ev.checkRollback(); err != nil {
+		return nil, err
+	}
 
 	var (
 		engine   orchestrator.Engine
@@ -224,6 +235,7 @@ func (h *Host) dryRun(ctx context.Context, ev *evaluated) (*preparedUp, error) {
 		Restart:         ev.ship.restarts(),
 		PullPolicy:      string(request.Pull),
 		AllowPrivileged: request.AllowPrivileged,
+		Rollback:        request.Rollback,
 		DryRun:          true,
 		// Deploy closes the engine it is given.
 		Open: h.opener(ev, files, &engine, &engineID),
@@ -278,6 +290,20 @@ func (h *Host) review(ev *evaluated, files config.SecretFiles, engineID string, 
 	return result, nil
 }
 
+// checkRollback refuses a rollback of an update that replaces a file a previous
+// container reads: that container would come back with the new content.
+func (ev *evaluated) checkRollback() error {
+	if !ev.request.Rollback || ev.ship == nil {
+		return nil
+	}
+	for _, f := range ev.ship.files {
+		if f.verb == VerbUpdate {
+			return &Error{Reason: ReasonUnsupported, Detail: detail("this update cannot be rolled back: it replaces the bound file "+f.rel, ev.values)}
+		}
+	}
+	return nil
+}
+
 // checkShip refuses ShipBinds on an action other than Up.
 func checkShip(r Request) error {
 	if r.Action != Up && r.Recipe != nil && r.Recipe.ShipBinds {
@@ -296,12 +322,14 @@ func checkUp(r Request) error {
 		return refuse("up needs a recipe")
 	case r.Stack == "":
 		return refuse("Stack is required")
-	case r.JobName != "" || r.RetryJob || r.ForceImageRemoval || r.AllowBrokerRemoval:
+	case r.JobName != "" || r.RetryJob || r.ForceImageRemoval || r.AllowBrokerRemoval || r.Recover != "":
 		return refuse("a field does not apply to up")
 	case r.NoDeps && len(r.Services) == 0:
 		return refuse("NoDeps needs Services")
 	case r.Prune && len(r.Services) > 0:
 		return refuse("Prune needs the whole stack")
+	case r.Rollback && r.Prune:
+		return refuse("Rollback cannot bring back what Prune removes")
 	case r.Pull != PullAsConfigured && r.Pull != PullAlways && r.Pull != PullMissing && r.Pull != PullNever:
 		return refuse("unknown pull policy")
 	case r.Timeout < 0:
@@ -615,6 +643,10 @@ func planError(ctx context.Context, err error, values []string) error {
 		return &Error{Reason: ReasonPrivilegeRequired, Detail: detail(err.Error(), values)}
 	case errors.Is(err, orchestrator.ErrOwnershipConflict):
 		return &Error{Reason: ReasonOwnershipConflict, Detail: detail(err.Error(), values)}
+	case errors.Is(err, core.ErrRollbackUnsupported):
+		return &Error{Reason: ReasonUnsupported, Detail: detail(err.Error(), values)}
+	case errors.Is(err, orchestrator.ErrInterruptedUpdate):
+		return &Error{Reason: ReasonUpdateInterrupted, Detail: detail(err.Error(), values)}
 	case errors.Is(err, orchestrator.ErrSecretFilesUnsupported):
 		return &Error{Reason: ReasonSecretFilesUnsupported}
 	// Compute and the broker check say only this of a stack a broker manages.

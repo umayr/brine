@@ -1,5 +1,7 @@
 package host
 
+import "time"
+
 // ResourceKind is a kind of engine resource.
 type ResourceKind string
 
@@ -38,6 +40,9 @@ const (
 	VerbKeep     Verb = "keep"   // retained on purpose
 	VerbPull     Verb = "pull"   // of an image
 	VerbUpdate   Verb = "update" // of a shipped file whose content changes
+	// VerbRestore puts a container an update set aside back under its own name,
+	// and starts it if it was running then. Only [Recover] has it.
+	VerbRestore Verb = "restore"
 )
 
 // Field is one difference between a live resource and the configuration.
@@ -49,11 +54,21 @@ type Field struct {
 	Redacted bool
 }
 
+// ContainerInfo tells containers of the same service apart.
+type ContainerInfo struct {
+	ID      string
+	Image   string // the reference it was created from, when the engine says
+	ImageID string
+	Created time.Time // zero when the engine does not say
+}
+
 // Change is what a request would do to one resource.
 type Change struct {
 	Resource Resource
 	Verb     Verb
 	Fields   []Field
+	// Container is the container as it is now. Only a [Recover] has it.
+	Container *ContainerInfo `json:",omitempty"`
 	// External marks a network or volume that exists outside Dill and is only
 	// used.
 	External bool

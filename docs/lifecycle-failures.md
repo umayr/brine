@@ -39,6 +39,31 @@ cannot start, a service that never becomes ready, or, on Docker, a missing host
 device. Because it creates no named volume, it also misses a volume that its
 driver cannot create, which fails when `up` creates it.
 
+## `up --rollback`
+
+Replaced containers are renamed, not removed, and are put back if any selected
+service fails, the timeout passes, or the caller cancels. A service without a
+replacement (a new one) is removed as usual. The error says which services were
+restored. Two failures need a person:
+
+- **"rollback incomplete"**: a previous container could not be put back. Inspect
+  the stack, then run `dill recover --previous`.
+- **"the update is live, but the previous container … was not removed"**: run
+  `dill recover --current`.
+
+`dill recover` never guesses: without `--previous` or `--current` it lists what
+is set aside and exits with a usage error. `--current` refuses when a service has
+no replacement. Through the `host` package the same is a reviewed `Recover`
+request, which needs only the stack's name and the choice.
+
+Known limit: on rootless Podman, an AppArmor policy that keeps Podman from
+ending its network process (`rootless netns: kill network process: permission
+denied`, seen on Ubuntu with Podman 5.7) makes removing a container report an
+error after it is gone. A rollback through the `host` package then restores the
+containers but ends as unknown, because the engine reported a failed clean-up.
+Inspect the stack and acknowledge the request. `resource-audit.md` in `design/`
+describes the same fault outside rollback.
+
 ## Readiness waits
 
 `up` and `wait` fail at once, without waiting for `--timeout`, when a

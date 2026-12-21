@@ -272,6 +272,7 @@ func (a *applyRun) conclude(ctx context.Context, err error, started bool, saveEr
 	var failure *Error
 	var panicked *dag.PanicError
 	var teardown *core.TeardownError
+	var incomplete *core.RollbackError
 	if !started {
 		// Nothing was changed. Images may have been pulled.
 		switch {
@@ -300,7 +301,7 @@ func (a *applyRun) conclude(ctx context.Context, err error, started bool, saveEr
 	switch {
 	case errors.As(err, &panicked):
 		return OutcomeUnknown, ReasonInternal, ""
-	case errors.As(err, &teardown):
+	case errors.As(err, &teardown), errors.As(err, &incomplete):
 		return OutcomeUnknown, ReasonEngineError, a.text(err)
 	}
 	var outcome Outcome
@@ -366,6 +367,28 @@ func (a *applyRun) settle(err error, outcome Outcome, reason Reason, text string
 				}
 			case it.begun:
 				it.res.State, it.res.Reason, it.res.Detail = ResourceFailed, reason, text
+			}
+		}
+	}
+	var back *core.RolledBackError
+	if errors.As(err, &back) {
+		a.restored(back.Services, text)
+	}
+}
+
+// restored notes the services whose previous containers are back. What was
+// recorded of the replacements is about containers that are gone. a.mu is held.
+func (a *applyRun) restored(services []string, text string) {
+	for _, service := range services {
+		it := a.byService[service]
+		if it == nil {
+			continue
+		}
+		it.res.State, it.res.Reason = ResourceRestored, ""
+		it.res.Detail = detail("the previous container is back: "+text, a.valuesOrNil())
+		for _, live := range a.live {
+			if live.Name == it.res.Resource.Name && live.Live != nil {
+				it.res.ContainerID, it.res.ImageID = live.Live.ID, live.Live.ImageID
 			}
 		}
 	}

@@ -57,7 +57,7 @@ func checkRemoval(r Request) error {
 		return refuse("AllowBrokerRemoval applies to stop, down and teardown only")
 	case r.ForceImageRemoval && r.Action != Teardown:
 		return refuse("ForceImageRemoval applies to teardown only")
-	case r.NoDeps || r.JobName != "" || r.RetryJob || r.Prune || r.ForceRecreate || r.AllowPrivileged || r.Pull != PullAsConfigured:
+	case r.NoDeps || r.JobName != "" || r.RetryJob || r.Prune || r.ForceRecreate || r.AllowPrivileged || r.Rollback || r.Recover != "" || r.Pull != PullAsConfigured:
 		return refuse("a field does not apply to " + string(r.Action))
 	case r.Timeout != 0:
 		return refuse("Timeout does not apply to " + string(r.Action))

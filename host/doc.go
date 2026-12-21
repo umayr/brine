@@ -100,6 +100,32 @@
 // A request whose [Request.Timeout] is zero waits five minutes for health and
 // jobs, as the dill command does.
 //
+// # Rollback
+//
+// With [Request.Rollback], Up renames each container it replaces instead of
+// removing it, and removes them once every service is ready. If a service
+// fails, the timeout passes or the caller cancels, the new containers are
+// removed and the previous ones put back, also after a cancel, which otherwise
+// leaves containers as they are. The outcome says why the update ended, and
+// [ResourceRestored] what is back. Data the new version wrote stays. If a
+// previous container cannot be put back, the outcome is unknown.
+//
+// A process that is killed in such an update leaves the previous containers set
+// aside. Plan and Apply of an Up then refuse the stack with
+// [ReasonUpdateInterrupted] until a [Recover], or dill recover on the host, has
+// settled it. Down and teardown of the whole stack remove them with the rest.
+//
+// [Recover] needs only Stack and [Request.Recover]: which containers to keep. It
+// takes no recipe, and is planned, reviewed, journaled and locked as any other
+// request; an unknown outcome of the killed one is acknowledged first. Its Plan
+// lists, for each service, the previous container under the name it was set
+// aside with and the one that replaced it, if there is one, with their IDs,
+// images and creation times in [Change.Container]. No Changes means there is
+// nothing to settle. The services are settled in the order of their names, and
+// one that fails does not stop the rest; the same choice can be made again for
+// what is left. A service the update created anew has no previous container
+// and is left as it is. [Request.Timeout] bounds the whole.
+//
 // # Relative bind mounts
 //
 // A relative bind source resolves against the entrypoint's directory, as the

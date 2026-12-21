@@ -49,8 +49,8 @@ func (h *Host) apply(ctx context.Context, request ApplyRequest, events func(Even
 	switch {
 	case !requestIDPattern.MatchString(request.RequestID):
 		return Result{}, &Error{Reason: ReasonInvalidRequest, Detail: "RequestID is 32 lowercase hexadecimal characters"}
-	case r.Action != Up && !removes(r.Action) && !starts(r.Action) && r.Action != Job:
-		return Result{}, &Error{Reason: ReasonUnsupported, Detail: "this version applies up, stop, down, rm, teardown, start, restart and job only"}
+	case r.Action != Up && !removes(r.Action) && !starts(r.Action) && r.Action != Job && r.Action != Recover:
+		return Result{}, &Error{Reason: ReasonUnsupported, Detail: "this version applies up, stop, down, rm, teardown, start, restart, job and recover only"}
 	case r.Stack == "" || request.Digest == "":
 		return Result{}, &Error{Reason: ReasonInvalidRequest, Detail: "Stack and Digest are required"}
 	}
@@ -102,7 +102,7 @@ func recordedError(res Result) error {
 
 func firstDetail(res Result) string {
 	for _, item := range res.Resources {
-		if item.Detail != "" && (item.State == ResourceFailed || item.State == ResourceUnknown) {
+		if item.Detail != "" && (item.State == ResourceFailed || item.State == ResourceUnknown || item.State == ResourceRestored) {
 			return item.Detail
 		}
 	}
@@ -174,6 +174,9 @@ func (a *applyRun) run(ctx context.Context) (Result, error) {
 	if starts(r.Action) {
 		return a.runStart(ctx)
 	}
+	if r.Action == Recover {
+		return a.runRecover(ctx)
+	}
 	if r.Action == Job {
 		return a.runJob(ctx)
 	}
@@ -232,6 +235,9 @@ func (a *applyRun) run(ctx context.Context) (Result, error) {
 	if ev.ship, err = h.shipping(ev); err != nil {
 		return a.finish(ctx, err)
 	}
+	if err := ev.checkRollback(); err != nil {
+		return a.finish(ctx, err)
+	}
 	ctx, a.stop = context.WithCancel(ctx)
 	defer a.stop()
 	timeout := r.Timeout
@@ -248,6 +254,7 @@ func (a *applyRun) run(ctx context.Context) (Result, error) {
 		Restart:         ev.ship.restarts(),
 		PullPolicy:      string(r.Pull),
 		AllowPrivileged: r.AllowPrivileged,
+		Rollback:        r.Rollback,
 		Timeout:         timeout,
 		Open:            h.opener(ev, a.files, &a.engine, &a.engineID),
 		Gate:            a.gate,

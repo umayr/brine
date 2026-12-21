@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"io"
+	"time"
 
 	"github.com/umayr/dill/internal/config"
 )
@@ -34,8 +35,9 @@ type LiveConfig struct {
 
 	UserNSMode      string
 	UIDMap, GIDMap  []string
-	MountsKnown     bool   // adapter exposes ordinary mount type/source/destination/RW metadata
-	ID              string // immutable engine container ID; use for mutations after ownership checks
+	MountsKnown     bool      // adapter exposes ordinary mount type/source/destination/RW metadata
+	ID              string    // immutable engine container ID; use for mutations after ownership checks
+	Created         time.Time `json:"-"` // zero when the engine gave none
 	Image           string
 	ImageID         string            // engine image ID the container was created from
 	Env             map[string]string // KEY → value; only user-set vars

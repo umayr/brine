@@ -19,7 +19,7 @@ var contractReasons = []string{
 	"ownership_conflict", "privilege_required", "request_id_reused", "review_changed",
 	"secret_file_external", "secret_file_unavailable", "secret_files_unsupported",
 	"secret_unavailable", "stack_blocked", "stack_busy", "state_unavailable", "timeout",
-	"unhealthy", "unsupported", "bind_conflict",
+	"unhealthy", "unsupported", "bind_conflict", "update_interrupted",
 }
 
 func TestReasonCodesAreAContract(t *testing.T) {

@@ -35,6 +35,7 @@ const (
 	cmdTop                   = "top"
 	cmdCp                    = "cp"
 	cmdCutover               = "cutover"
+	cmdRecover               = "recover"
 	cmdCatalog               = "catalog"
 	cmdSecretFiles           = "secrets"
 )

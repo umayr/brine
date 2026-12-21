@@ -53,6 +53,9 @@ func (e *dockerRecorded) StopService(ctx context.Context, id string) error {
 func (e *dockerRecorded) RemoveService(ctx context.Context, id string) error {
 	return e.a.step(ctx, e.DockerEngine, id, "remove", func(c context.Context) error { return e.DockerEngine.RemoveService(c, id) })
 }
+func (e *dockerRecorded) RenameContainer(ctx context.Context, id, name string) error {
+	return e.a.step(ctx, e.DockerEngine, id, "rename", func(c context.Context) error { return e.DockerEngine.RenameContainer(c, id, name) })
+}
 func (e *dockerRecorded) StartExisting(ctx context.Context, id string) error {
 	return e.a.step(ctx, e.DockerEngine, id, "start", func(c context.Context) error { return e.DockerEngine.StartExisting(c, id) })
 }
@@ -92,6 +95,9 @@ func (e *podmanRecorded) StopService(ctx context.Context, id string) error {
 }
 func (e *podmanRecorded) RemoveService(ctx context.Context, id string) error {
 	return e.a.step(ctx, e.PodmanEngine, id, "remove", func(c context.Context) error { return e.PodmanEngine.RemoveService(c, id) })
+}
+func (e *podmanRecorded) RenameContainer(ctx context.Context, id, name string) error {
+	return e.a.step(ctx, e.PodmanEngine, id, "rename", func(c context.Context) error { return e.PodmanEngine.RenameContainer(c, id, name) })
 }
 func (e *podmanRecorded) StartExisting(ctx context.Context, id string) error {
 	return e.a.step(ctx, e.PodmanEngine, id, "start", func(c context.Context) error { return e.PodmanEngine.StartExisting(c, id) })
@@ -207,7 +213,7 @@ func (a *applyRun) stopDeadline(it *item) time.Duration {
 	return grace + changeDeadline
 }
 
-// step stops, removes or starts a container the review named. A container that
+// step stops, renames, removes or starts a container the review named. A container that
 // took the name since is refused: Apply acts on the IDs it read, never on names.
 func (a *applyRun) step(ctx context.Context, inner orchestrator.Engine, id, what string, do func(context.Context) error) error {
 	if err := ctx.Err(); err != nil {
