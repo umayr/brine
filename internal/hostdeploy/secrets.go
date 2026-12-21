@@ -187,7 +187,7 @@ func (s *Service) prepareSecrets(ctx context.Context, c agentapi.HostServiceClie
 
 // settleSecrets promotes the requirements of a deploy the host reported done.
 func (s *Service) settleSecrets(rec *Record) {
-	if s.Secrets == nil || rec.Outcome != OutcomeSucceeded || rec.ActionName() != ActionUp {
+	if s.Secrets == nil || rec.Outcome != OutcomeSucceeded || !IsDeploy(rec.ActionName()) {
 		return
 	}
 	_ = s.Secrets.Store.Succeeded(rec.Stack, secretTarget(rec.Host), rec.RequestID)

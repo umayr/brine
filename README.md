@@ -19,7 +19,8 @@ it talks to the container engine directly for container and image views.
 
 ## Features
 
-- **Stacks**: create, edit, validate, format, plan, deploy, stop, restart, and tear down.
+- **Stacks**: create, edit, validate, format, plan, deploy, update, stop, restart, and tear down.
+- **Update**: a reviewed deploy that pulls images first, then recreates what changed (Dill's `up` with pull policy `always`), on this machine and on paired hosts. The plan does not pull, so it cannot say whether a newer image exists, and a service shown as unchanged may still be recreated. The policy applies to every service, including one set to `pullPolicy = "never"`, so a stack with an image that exists only on the host fails to update. A success is a deploy: it advances the deployed revision.
 - **Pkl editor**: CodeMirror with Pkl syntax highlighting, snippets, validate, and format.
 - **Stack workspace**: Compose first, with Containers, Variables and History tabs. Plan asks the stack's agent, Brine's own for a stack on this machine, for Dill's diff of desired vs live state and opens it for review; applying sends that reviewed request once, and the stack's History keeps its record.
 - **Source restore**: optionally retain private, encrypted checkpoints for eligible local stacks and restore a reviewed revision as a new revision without deploying. See [setup, limits and recovery](docs/source-history.md).
@@ -454,7 +455,7 @@ existing stacks with the new binary, point their import at
   `afterDown` (`DownHook`).
 - A Plan marks a hook whose job is manual (Dill v0.23.0 reports `manual: true`) as
   a manual hook: the deployment does not run it and needs an earlier successful
-  `dill job` run.
+  run, from **Run job** on the stack page or `dill job`.
 - Resource fields are typed: `memLimit = 512.mib`, `cpus = 0.5`,
   `cpuset { 0; new CpuRange { first = 2; last = 5 } }`, `capAdd { "NET_ADMIN" }`,
   `devices { new Device { hostPath = "/dev/dri" } }`, `pidsLimit` of -1 or above 0,
@@ -501,7 +502,8 @@ All routes are under `/api` and require authentication (except `/api/health`).
 | `GET/POST` | `/api/stacks` | List or create stacks |
 | `POST` | `/api/stacks/git` | Create a stack from a Git repository |
 | `GET/PUT/DELETE` | `/api/stacks/{name}` | Read, update, or delete a stack |
-| `POST` | `/api/stacks/{name}/{up,down,stop,start,restart,teardown}` | Lifecycle |
+| `POST` | `/api/stacks/{name}/{up,update,down,stop,start,restart,teardown}` | Lifecycle |
+| `POST` | `/api/stacks/{name}/job` | Run one job: `{"job":"name","retry_job":false}` ([docs/hosts.md](docs/hosts.md)) |
 | `GET` | `/api/stacks/{name}/plan` | Desired-vs-live plan |
 | `GET` | `/api/stacks/{name}/validate` | Validate the entrypoint |
 | `GET` | `/api/stacks/{name}/containers` | Containers by `dill.stack` label |

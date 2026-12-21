@@ -53,6 +53,34 @@ func (h hostStacks) Run(r *http.Request, stack, actor, action, confirm string) a
 	})
 }
 
+// RunJob is Run for one job, with what Dill reported for each job it ran.
+func (h hostStacks) RunJob(r *http.Request, stack, actor, job string, retry bool) api.HostRun {
+	var last *hostdeploy.Record
+	var refusal error
+	run := h.run(r, actor, func(ctx context.Context, name string) (hostdeploy.AutomateResult, error) {
+		out, err := h.s.web.AutomateHostJob(ctx, stack, name, job, retry)
+		last, refusal = out.Record, err
+		return out, err
+	})
+	// The two refusals a caller can act on have words of their own.
+	var refused *hostdeploy.Refused
+	switch {
+	case run.Refused == "":
+	case hostdeploy.NeedsRetry(refusal, job):
+		run.Refused = "job_retry_required"
+	case errors.As(refusal, &refused) && refused.Refusal.GetDetail() == "unknown job":
+		run.Refused = "unknown_job"
+	}
+	if run.Refused == "" && last != nil {
+		for _, res := range hostdeploy.ResultOf(last).GetResources() {
+			if res.GetResource().GetKind() == "job" {
+				run.Jobs = append(run.Jobs, res.GetResource().GetName()+": "+res.GetState())
+			}
+		}
+	}
+	return run
+}
+
 // RunService is Run for start, stop or restart of one service.
 func (h hostStacks) RunService(r *http.Request, stack, actor, action, service string) api.HostRun {
 	return h.run(r, actor, func(ctx context.Context, name string) (hostdeploy.AutomateResult, error) {

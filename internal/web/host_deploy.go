@@ -171,12 +171,19 @@ type hostReviewData struct {
 	TakeOver bool
 	CSRF     string
 	Hint     string
-	// Action is deploy, start, stop, restart, down or teardown in the words of
+	// Action is deploy, update, start, stop, restart, down or teardown in the words of
 	// the page. Fallback says why the project was not used, and is empty when it
-	// was. Removal is any action but a deploy; Teardown asks for the stack's name.
+	// was. Removal is any action but a deploy or update; Teardown asks for the stack's name.
 	Action, Fallback string
-	Removal          bool
-	Teardown         bool
+	// Job is the job a job review runs, and Retry that it starts one again whose
+	// last attempt has no known exit.
+	Job      string
+	Retry    bool
+	Removal  bool
+	Teardown bool
+	// Update is a deploy that pulls every image first. Its plan cannot say what
+	// the pull will bring, so it is always offered to apply.
+	Update bool
 	// FileFolders names the folders this plan makes that are named like a file,
 	// such as nginx.conf: a bound config that is not in the project, which the
 	// host makes as an empty folder and the engine then refuses to mount.
@@ -202,6 +209,8 @@ type hostResourceRow struct {
 type hostRecordView struct {
 	Stack, HostName, RequestID string
 	Action, Fallback           string
+	Job                        string
+	Retry                      bool
 	CSRF                       string
 	State, Outcome, Reason     string
 	Label, Tone                string
@@ -225,8 +234,11 @@ type hostRecordView struct {
 
 type hostNoticeData struct {
 	Tone, Title, Text string
-	Diagnostics       []string
-	Detail            string
+	// RetryJob names the job whose retry the page may offer: set only when Dill
+	// refused it for having no known exit.
+	RetryJob    string
+	Diagnostics []string
+	Detail      string
 }
 
 func (h *Handler) hostName(id string) string {
@@ -248,8 +260,9 @@ func reviewView(h *Handler, rec *hostdeploy.Record, csrf string) (*hostReviewDat
 	}
 	d := &hostReviewData{Stack: rec.Stack, HostName: h.hostName(rec.Host), RequestID: rec.RequestID, Engine: rec.EngineID,
 		Source: rec.Source, Revision: rec.Revision, Digest: rec.ArchiveDigest, TakeOver: rec.TakeOver, CSRF: csrf,
-		Action: actionLabel(rec.ActionName()), Fallback: fallbackText(rec.Fallback), Removal: rec.ActionName() != hostdeploy.ActionUp,
+		Action: actionLabel(rec.ActionName()), Fallback: fallbackText(rec.Fallback), Removal: !hostdeploy.IsDeploy(rec.ActionName()), Update: rec.ActionName() == hostdeploy.ActionUpdate,
 		Teardown: rec.ActionName() == hostdeploy.ActionTeardown, Foreign: rec.NotDeployedByBrine, BrokerRemoval: rec.BrokerRemoval()}
+	d.Job, d.Retry = rec.Job()
 	for _, c := range plan.GetChanges() {
 		if c.GetVerb() == "none" {
 			d.Quiet++
@@ -272,7 +285,8 @@ func reviewView(h *Handler, rec *hostdeploy.Record, csrf string) (*hostReviewDat
 	for _, hk := range plan.GetHooks() {
 		d.Hooks = append(d.Hooks, hostHook{Phase: hk.GetPhase(), Job: hk.GetJob(), Manual: hk.GetManual()})
 	}
-	d.Nothing = len(d.Changes) == 0 && len(d.Hooks) == 0 && !d.TakeOver
+	// A plan never pulls, so an empty one never says an update has nothing to do.
+	d.Nothing = len(d.Changes) == 0 && len(d.Hooks) == 0 && !d.TakeOver && !d.Update
 	return d, nil
 }
 
@@ -293,6 +307,8 @@ func namedLikeAFile(name string) bool {
 
 func actionLabel(a string) string {
 	switch a {
+	case hostdeploy.ActionUpdate:
+		return "Update"
 	case hostdeploy.ActionStart:
 		return "Start"
 	case hostdeploy.ActionStop:
@@ -303,6 +319,8 @@ func actionLabel(a string) string {
 		return "Down"
 	case hostdeploy.ActionTeardown:
 		return "Teardown"
+	case hostdeploy.ActionJob:
+		return "Run job"
 	}
 	return "Deploy"
 }
@@ -325,6 +343,7 @@ func (h *Handler) recordView(rec *hostdeploy.Record, csrf string) *hostRecordVie
 		Actor: rec.Actor, CreatedAt: rec.CreatedAt, UpdatedAt: rec.UpdatedAt, Unresolved: rec.Unresolved(),
 		Acknowledged: rec.Acknowledged, Fenced: rec.Fenced, TakeOver: rec.TakeOver, Cancelling: rec.CancelRequestedAt != nil && rec.Unresolved(),
 	}
+	v.Job, v.Retry = rec.Job()
 	if res := hostdeploy.ResultOf(rec); res != nil {
 		for _, r := range res.GetResources() {
 			v.Resources = append(v.Resources, hostResourceRow{Kind: r.GetResource().GetKind(), Name: r.GetResource().GetName(), Verb: r.GetVerb(), State: r.GetState(), Reason: r.GetReason(), Detail: r.GetDetail()})
@@ -491,7 +510,7 @@ func (h *Handler) hostMessage(err error) hostNoticeData {
 	case errors.Is(err, hostdeploy.ErrEngineChanged), errors.Is(err, hostdeploy.ErrVariables), errors.Is(err, hostdeploy.ErrNeedsTakeOver),
 		errors.Is(err, hostdeploy.ErrTakeOverLabel), errors.Is(err, hostdeploy.ErrNotReviewed), errors.Is(err, hostdeploy.ErrBroker),
 		errors.Is(err, hostdeploy.ErrConfirmStack), errors.Is(err, hostdeploy.ErrLegacySecret), errors.Is(err, hostdeploy.ErrQuarantined), errors.Is(err, hostdeploy.ErrNoQuarantine),
-		errors.Is(err, hostdeploy.ErrBrokerRemoval), errors.Is(err, hostdeploy.ErrNotLabelled):
+		errors.Is(err, hostdeploy.ErrBrokerRemoval), errors.Is(err, hostdeploy.ErrNotLabelled), errors.Is(err, hostdeploy.ErrJobName):
 		// Brine's own errors, lowercase as errors are; the page shows a sentence.
 		n.Text = sentence(err.Error()) + ". Nothing was sent."
 	default:
@@ -649,6 +668,7 @@ func (h *Handler) hostPlan(w http.ResponseWriter, r *http.Request) {
 	rec, err := h.hostDeploy.Plan(r.Context(), hostdeploy.PlanInput{
 		Stack: stack.Name, Host: host, Actor: auth.Identity(r), Entrypoint: stack.EffectiveEntrypoint(),
 		Variables: vars, Source: src, Action: action,
+		Job: strings.TrimSpace(r.PostFormValue("job")), RetryJob: r.PostFormValue("retry_job") == "on",
 		// Only this page sets it: it is a person's review, in a browser session
 		// that passed the CSRF check (hostAccess), and Automate refuses it.
 		AllowBrokerRemoval: r.PostFormValue("acknowledge_broker") == "on",
@@ -659,7 +679,11 @@ func (h *Handler) hostPlan(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if err != nil {
-		h.hostNotice(w, r, h.stackMessage(stack, err))
+		n := h.stackMessage(stack, err)
+		if job := strings.TrimSpace(r.PostFormValue("job")); hostdeploy.NeedsRetry(err, job) {
+			n.RetryJob = job
+		}
+		h.hostNotice(w, r, n)
 		return
 	}
 	d, err := reviewView(h, rec, h.csrf(r))
@@ -939,6 +963,45 @@ func (h *Handler) AutomateHostDeployService(ctx context.Context, name, actor, ac
 	return h.automate(ctx, name, actor, action, "", []string{service}, true, nil)
 }
 
+// AutomateHostJob plans and runs one job of a stack, as AutomateHostDeploy does
+// an action. retry is the caller's explicit choice.
+func (h *Handler) AutomateHostJob(ctx context.Context, name, actor, job string, retry bool) (hostdeploy.AutomateResult, error) {
+	in, err := h.automateInput(ctx, name, actor, hostdeploy.ActionJob, "", nil)
+	if err != nil {
+		return hostdeploy.AutomateResult{}, err
+	}
+	in.Job, in.RetryJob = job, retry
+	return h.hostDeploy.Automate(ctx, in, nil)
+}
+
+// knownJobs are the job names Brine has seen for a stack: the hooks and image
+// users a plan named, and the jobs it has run. Dill lists no jobs by itself, so
+// this is never the whole list, and unreadable records give none.
+func (h *Handler) knownJobs(stack string) []string {
+	all, err := h.hostDeploy.Store.List(stack)
+	if err != nil {
+		return nil
+	}
+	var out []string
+	for _, rec := range all {
+		plan, err := hostdeploy.PlanOf(rec)
+		if err != nil {
+			continue
+		}
+		for _, hook := range plan.GetHooks() {
+			out = append(out, hook.GetJob())
+		}
+		for _, c := range plan.GetChanges() {
+			out = append(out, c.GetJobs()...)
+			if c.GetResource().GetKind() == "job" {
+				out = append(out, c.GetResource().GetName())
+			}
+		}
+	}
+	slices.Sort(out)
+	return slices.Compact(out)
+}
+
 // RemoveForDelete takes down a stack on this machine before it is deleted, as
 // the dill program's down did. confirm is the stack name the person typed; with
 // it, the down may run by the stack's labels when its project cannot be used,
@@ -1163,6 +1226,8 @@ func (h *Handler) addHostTarget(ctx context.Context, d *stackDetailData, stack *
 	}
 	for _, a := range actions {
 		switch a {
+		case hostdeploy.ActionUpdate:
+			d.HostCanUpdate = true
 		case hostdeploy.ActionStart:
 			d.HostCanStart = true
 		case hostdeploy.ActionStop:
@@ -1173,6 +1238,10 @@ func (h *Handler) addHostTarget(ctx context.Context, d *stackDetailData, stack *
 			d.HostCanDown = true
 		case hostdeploy.ActionTeardown:
 			d.HostCanTeardown = true
+		case hostdeploy.ActionJob:
+			// Dill lists no jobs, so a stack is never known to have none.
+			d.HostCanRunJob = true
+			d.KnownJobs = h.knownJobs(stack.Name)
 		}
 	}
 	if d.HostCanStop || d.HostCanDown || d.HostCanTeardown {

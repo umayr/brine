@@ -42,6 +42,24 @@
   document.addEventListener('htmx:responseError', event => {
     if (isPlan(event.detail.elt)) planFailed(event.detail.xhr.status, event.detail.xhr.responseText);
   });
+  // Run job opens a form for the name; its plan is a plan like any other.
+  const jobButton = document.getElementById('host-job-button');
+  const jobForm = document.getElementById('host-job-form');
+  jobButton?.addEventListener('click', () => {
+    jobForm.hidden = !jobForm.hidden;
+    jobButton.setAttribute('aria-expanded', String(!jobForm.hidden));
+    if (!jobForm.hidden) jobForm.elements.job.focus();
+  });
+  // A retry is offered only after the host refused for that reason, and is one
+  // request: the next plan from the form is not a retry.
+  result.addEventListener('click', event => {
+    const retry = event.target.closest('[data-retry-job]');
+    if (!retry || !jobForm) return;
+    jobForm.elements.job.value = retry.dataset.retryJob;
+    jobForm.elements.retry_job.value = 'on';
+    jobForm.requestSubmit();
+    jobForm.elements.retry_job.value = '';
+  });
   document.getElementById('dismiss-plan')?.addEventListener('click', () => {
     result.replaceChildren();
     planTab.hidden = true;

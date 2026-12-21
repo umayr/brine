@@ -305,6 +305,8 @@ func (d *webhookDispatcher) executeHost(ctx context.Context, t webhooks.Trigger,
 		}
 		defer cancel()
 	}
+	// The operation is already open, so the deploy it sends does not open another.
+	runCtx = context.WithValue(runCtx, webhookObservedOperationKey{}, true)
 	out, err := d.s.web.AutomateHostDeploy(runCtx, st.Name, "webhook: "+t.Name, action, "", t.Action != "plan", func() error {
 		if e := op.Started(runCtx); e != nil {
 			return errHostHistory
