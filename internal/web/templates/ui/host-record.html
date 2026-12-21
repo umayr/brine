@@ -3,7 +3,7 @@
   {{if .Poll}}hx-get="/web/stacks/{{.Stack}}/host/status?request={{.RequestID}}" hx-trigger="every 3s" hx-swap="outerHTML" hx-sync="this:drop"{{end}}>
   <div class="stack-plan-head">
     {{template "ui/badge" (dict "Tone" .Tone "Label" .Label)}}
-    <span class="ui-cell-sub">{{.Action}}</span>
+    <span class="ui-cell-sub stack-break">{{.Action}}{{if .Job}} {{.Job}}{{end}}{{if .Retry}} · retry{{end}}</span>
     <span class="ui-cell-sub stack-mono" title="Request ID">{{printf "%.8s" .RequestID}}</span>
     <span class="ui-cell-sub">{{.HostName}}</span>
     <span class="ui-grow"></span>

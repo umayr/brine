@@ -40,6 +40,7 @@ var Routes = map[string]Rule{
 	"POST /api/stacks/{name}/start":                   {"stack.start", []string{"name"}},
 	"POST /api/stacks/{name}/restart":                 {"stack.restart", []string{"name"}},
 	"POST /api/stacks/{name}/teardown":                {"stack.teardown", []string{"name"}},
+	"POST /api/stacks/{name}/job":                     {"stack.job", []string{"name"}},
 	"POST /api/stacks/{name}/git/pull":                {"stack.git.pull", []string{"name"}},
 	"POST /api/stacks/{name}/git/push":                {"stack.git.push", []string{"name"}},
 	"PATCH /api/stacks/{name}/git":                    {"stack.git.source", []string{"name"}},

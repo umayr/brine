@@ -165,6 +165,7 @@ var routeClasses = map[string]string{
 	"POST /api/stacks/{name}/secret-bindings/status":  "owner",
 	"POST /api/stacks/{name}/teardown":                "owner",
 	"POST /api/stacks/{name}/up":                      "owner",
+	"POST /api/stacks/{name}/job":                     "owner",
 	"POST /api/stacks/{name}/update":                  "owner",
 	"POST /api/webhooks/deliveries/{id}/redeliver":    "owner",
 	"POST /api/webhooks/endpoints":                    "owner",

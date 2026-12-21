@@ -455,7 +455,7 @@ existing stacks with the new binary, point their import at
   `afterDown` (`DownHook`).
 - A Plan marks a hook whose job is manual (Dill v0.23.0 reports `manual: true`) as
   a manual hook: the deployment does not run it and needs an earlier successful
-  `dill job` run.
+  run, from **Run job** on the stack page or `dill job`.
 - Resource fields are typed: `memLimit = 512.mib`, `cpus = 0.5`,
   `cpuset { 0; new CpuRange { first = 2; last = 5 } }`, `capAdd { "NET_ADMIN" }`,
   `devices { new Device { hostPath = "/dev/dri" } }`, `pidsLimit` of -1 or above 0,
@@ -503,6 +503,7 @@ All routes are under `/api` and require authentication (except `/api/health`).
 | `POST` | `/api/stacks/git` | Create a stack from a Git repository |
 | `GET/PUT/DELETE` | `/api/stacks/{name}` | Read, update, or delete a stack |
 | `POST` | `/api/stacks/{name}/{up,update,down,stop,start,restart,teardown}` | Lifecycle |
+| `POST` | `/api/stacks/{name}/job` | Run one job: `{"job":"name","retry_job":false}` ([docs/hosts.md](docs/hosts.md)) |
 | `GET` | `/api/stacks/{name}/plan` | Desired-vs-live plan |
 | `GET` | `/api/stacks/{name}/validate` | Validate the entrypoint |
 | `GET` | `/api/stacks/{name}/containers` | Containers by `dill.stack` label |

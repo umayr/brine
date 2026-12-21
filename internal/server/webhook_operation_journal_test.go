@@ -188,3 +188,24 @@ func TestUnknownActionNamesDoNotBreakAnOperation(t *testing.T) {
 		t.Fatalf("operations: %+v", rows)
 	}
 }
+
+// An update and a job run are each one operation under their own names.
+func TestUpdateAndJobAreJournaledOnce(t *testing.T) {
+	for _, action := range []string{hostdeploy.ActionUpdate, hostdeploy.ActionJob} {
+		t.Run(action, func(t *testing.T) {
+			s, _, host, _ := hostAutomationRig(t)
+			host.actions = []string{"up", "job"}
+			var out hostdeploy.AutomateResult
+			var err error
+			if action == hostdeploy.ActionJob {
+				out, err = s.web.AutomateHostJob(context.Background(), "example", "api: test", "seed", false)
+			} else {
+				out, err = s.web.AutomateHostDeploy(context.Background(), "example", "api: test", action, "", true, nil)
+			}
+			if err != nil || !out.Sent || host.appliesNow() != 1 {
+				t.Fatalf("%s: sent=%v err=%v applies=%d", action, out.Sent, err, host.appliesNow())
+			}
+			assertOneOperation(t, s, action, "workspace", "host", "success")
+		})
+	}
+}

@@ -156,6 +156,16 @@ func (r *Record) Services() []string {
 	return req.GetServices()
 }
 
+// Job is the job a job request runs, and whether it was asked to retry it; ""
+// for another action or a request that cannot be read.
+func (r *Record) Job() (name string, retry bool) {
+	var req agentapi.DeployRequest
+	if r.ActionName() != ActionJob || protojson.Unmarshal(r.Request, &req) != nil {
+		return "", false
+	}
+	return req.GetJobName(), req.GetRetryJob()
+}
+
 // Final reports whether Dill gave an outcome that is not running. Such a record
 // is never put back to running by a late answer.
 func (r *Record) Final() bool {
