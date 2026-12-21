@@ -69,6 +69,7 @@ func (s *Server) hostDeploys() *hostdeploy.Service {
 			_, err := s.store.Get(stack)
 			return err
 		}
+		s.deploys.Journal = webhookDeployJournal{s}
 	}
 	return s.deploys
 }

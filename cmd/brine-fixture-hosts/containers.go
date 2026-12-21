@@ -4,12 +4,15 @@ import (
 	"fmt"
 	"net/http"
 	"os"
+	"path/filepath"
 	"strconv"
 	"time"
 
 	"github.com/umayr/brine/internal/agentapi"
 	"github.com/umayr/brine/internal/engine"
+	"github.com/umayr/brine/internal/hostdeploy"
 	"github.com/umayr/brine/internal/hosttest"
+	"github.com/umayr/brine/internal/store"
 	"github.com/umayr/brine/internal/web"
 )
 
@@ -75,7 +78,7 @@ func (c *fixtureControl) wrap(next http.Handler) http.Handler {
 
 // enableFixtureContainers pairs hosts that serve containers through the real
 // agent over synthetic engines, and turns on the Hosts pages.
-func enableFixtureContainers(handler *web.Handler) (func(), *fixtureControl, error) {
+func enableFixtureContainers(handler *web.Handler, stacks *store.FSStore) (func(), *fixtureControl, error) {
 	root, err := os.MkdirTemp("", "brine-fixture-containers-")
 	if err != nil {
 		return nil, nil, err
@@ -145,6 +148,19 @@ func enableFixtureContainers(handler *web.Handler) (func(), *fixtureControl, err
 	// The slow host answers after more than the read deadline.
 	control.engines["slow"].SetListDelay(8 * time.Second)
 	handler.EnableHosts(lab.Manager(), lab.Manager())
+	// A stack that deploys to alpha and has no container there, for its page and
+	// its Delete. This fixture mounts no API, so a test answers that itself.
+	if _, err := stacks.Create("media", "// synthetic\n"); err != nil {
+		return fail(err)
+	}
+	for _, h := range lab.Manager().List() {
+		if h.Name == "alpha" {
+			if err := stacks.SetHost("media", h.ID); err != nil {
+				return fail(err)
+			}
+		}
+	}
+	handler.EnableHostDeploys(hostdeploy.New(lab.Manager(), hostdeploy.NewStore(filepath.Join(root, "host-deploys")), nil))
 	return cleanup, control, nil
 }
 

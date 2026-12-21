@@ -163,8 +163,11 @@ func (e *hostEngines) run(id, kind string, call *readCall) {
 	engineID := e.engineOf(id)
 	val, err := e.fetch(ctx, id, kind)
 	err = readFailed(ctx, err)
+	paired := e.paired(id)
 	e.mu.Lock()
-	if err == nil {
+	if !paired {
+		// Revoked while it was read: nothing of it is kept.
+	} else if err == nil {
 		e.last[flightKey(id, kind)] = &hostRead{val: val, at: e.now(), engine: engineID}
 		delete(e.failed, flightKey(id, kind))
 	} else {
@@ -174,6 +177,15 @@ func (e *hostEngines) run(id, kind string, call *readCall) {
 	e.mu.Unlock()
 	call.val, call.err = val, err
 	close(call.done)
+}
+
+// paired is whether the directory still has the host.
+func (e *hostEngines) paired(id string) bool {
+	if e.dir == nil {
+		return true
+	}
+	_, ok := e.dir.Get(id)
+	return ok
 }
 
 // engineOf is the engine ID the directory has for a host now, or empty.
@@ -218,8 +230,8 @@ type hostContainers struct {
 	FailedAt time.Time
 }
 
-// lastContainers is the host's newest container read, from what pages have
-// already read. It never asks the host.
+// lastContainers is the host's newest container read, by a page or by the
+// background watcher. It never asks the host.
 func (e *hostEngines) lastContainers(host hosts.Host) hostContainers {
 	key := flightKey(host.ID, kindContainers)
 	engineID := host.Description.GetEngine().GetId()

@@ -2,4 +2,5 @@
   <strong>{{.Title}}</strong>{{if .Text}} <span>{{.Text}}</span>{{end}}
   {{if .Diagnostics}}<ul class="stack-help">{{range .Diagnostics}}<li class="stack-mono stack-break">{{.}}</li>{{end}}</ul>{{end}}
   {{if .Detail}}<details class="stack-help"><summary>Details from the host</summary><pre class="stack-mono stack-break">{{.Detail}}</pre></details>{{end}}
+  {{if .RetryJob}}<p class="stack-help" data-host-retry-offer>The last attempt of <span class="stack-mono stack-break">{{.RetryJob}}</span> has no known exit, so it may already have run. Check what it changed first. <button type="button" class="ui-button ui-button-outline ui-button-danger ui-button-sm" data-retry-job="{{.RetryJob}}">Plan a retry</button></p>{{end}}
 </div>

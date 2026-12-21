@@ -149,7 +149,8 @@ func (h *Handler) deployState(st *store.Stack, host string) (deployed, error) {
 	d := deriveDeployed(attempts, time.Now().UTC(), h.pendingAfter())
 	var newest *hostdeploy.Record
 	for _, rec := range mine {
-		if rec.Host != host || rec.State == hostdeploy.StateReviewed {
+		// A job changes neither what is deployed nor whether it is stopped.
+		if rec.Host != host || rec.State == hostdeploy.StateReviewed || rec.ActionName() == hostdeploy.ActionJob {
 			continue
 		}
 		if newest == nil || sentAt(rec).After(sentAt(newest)) {
@@ -172,7 +173,7 @@ func sentAt(rec *hostdeploy.Record) time.Time {
 }
 
 // hostAttempts puts the deploy records for host in the terms deriveDeployed
-// decides by. Only up, down, teardown and their outcomes count. A request Dill declined or fenced changed nothing. A revision
+// decides by. Only up, update, down, teardown and their outcomes count. A request Dill declined or fenced changed nothing. A revision
 // is kept only from a workspace record, where it is the retained revision the
 // files were read from; any other success leaves the revision unknown.
 func hostAttempts(recs []*hostdeploy.Record, host string) []deployAttempt {
@@ -180,7 +181,7 @@ func hostAttempts(recs []*hostdeploy.Record, host string) []deployAttempt {
 	for _, rec := range recs {
 		action := ""
 		switch rec.ActionName() {
-		case hostdeploy.ActionUp:
+		case hostdeploy.ActionUp, hostdeploy.ActionUpdate:
 			action = "deploy"
 		case hostdeploy.ActionDown:
 			action = "down"

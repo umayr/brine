@@ -154,3 +154,21 @@ func TestDeleteHostStackNeedsCSRFForASession(t *testing.T) {
 		t.Fatalf("with CSRF: %d %s", w.Code, w.Body)
 	}
 }
+
+// The stack is held from before the unresolved check until its record is gone,
+// and a stack that cannot be held is kept.
+func TestDeleteHostStackHoldsTheStack(t *testing.T) {
+	d := newDeleteRig(t)
+	d.fake.holdErr = context.DeadlineExceeded
+	if resp := d.remove(t, ""); resp.Code != http.StatusConflict {
+		t.Fatalf("status %d %s", resp.Code, resp.Body)
+	}
+	d.stillThere(t)
+	d.fake.holdErr, d.fake.calls = nil, nil
+	if resp := d.remove(t, ""); resp.Code != http.StatusNoContent {
+		t.Fatalf("status %d %s", resp.Code, resp.Body)
+	}
+	if got := strings.Join(d.fake.calls, ","); got != "hold:demo,unresolved:demo,release:demo" {
+		t.Errorf("calls: %s", got)
+	}
+}
