@@ -29,10 +29,13 @@ func (s *Server) startMetricsHistory() (stop func()) {
 	store, err := metricshistory.Open(path, s.cfg.MetricsHistoryMaxPages)
 	if err != nil {
 		log.Printf("metrics history is not recording: %v", err)
-		s.web.SetMetricsHistory(metricshistory.Failed{Path: path, Reason: "Recording never began: " + err.Error() + ". Restart Brine once it is fixed."})
+		failed := metricshistory.Failed{Path: path, Reason: "Recording never began: " + err.Error() + ". Restart Brine once it is fixed."}
+		s.web.SetMetricsHistory(failed)
+		s.history = failed
 		return func() {}
 	}
 	s.web.SetMetricsHistory(store)
+	s.history = store
 	ctx, cancel := context.WithCancel(context.Background())
 	done := make(chan struct{})
 	go func() {

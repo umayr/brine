@@ -1,10 +1,24 @@
 package web
 
 import (
+	"context"
+	"errors"
+	"fmt"
 	"net/http"
+	"strconv"
+	"time"
 
+	"github.com/umayr/brine/internal/audit"
 	"github.com/umayr/brine/internal/auth"
+	"github.com/umayr/brine/internal/hostdeploy"
+	"github.com/umayr/brine/internal/metricshistory"
 )
+
+// clearAges are the ages the settings page offers, in days. The API accepts any
+// whole number of days up to metricshistory.MaxAgeDays.
+var clearAges = []int{7, 30, 90, 180, 365}
+
+type clearOption struct{ Value, Label string }
 
 type metricsHistorySettingsData struct {
 	pageData
@@ -14,10 +28,35 @@ type metricsHistorySettingsData struct {
 	Path      string
 	Size      string
 	SizeKnown bool
+	// Hosts are the hosts with history in the file, and All hosts; Ages are
+	// the ages to clear. ClearError replaces the form when the file cannot be read.
+	Hosts      []clearOption
+	Ages       []clearOption
+	ClearError string
+}
+
+// clearReview is what a clear would delete, shown before it is confirmed.
+type clearReview struct {
+	Host     string // "" for every host
+	Scope    string
+	Days     int
+	Before   time.Time
+	Samples  int64
+	From, To time.Time // zero when Samples is 0
+	Size     string
+}
+
+type clearOutcome struct{ Tone, Title, Text string }
+
+type metricsHistoryClearData struct {
+	pageData
+	Review  clearReview
+	Outcome *clearOutcome
 }
 
 // settingsMetricsHistory says whether metrics history records, where its file
-// is and how big it is. It changes only at restart, so the page has no form.
+// is and how big it is, and offers to clear what is older than a chosen age.
+// Recording itself changes only at restart.
 func (h *Handler) settingsMetricsHistory(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Cache-Control", "no-store")
 	if !auth.IsOwner(r) {
@@ -31,6 +70,162 @@ func (h *Handler) settingsMetricsHistory(w http.ResponseWriter, r *http.Request)
 		if st.Size >= 0 {
 			data.Size, data.SizeKnown = formatBytes(st.Size), true
 		}
+		data.Ages = clearAgeOptions()
+		hosts, err := h.clearHosts(r.Context())
+		if err != nil {
+			data.ClearError = "The metrics history cannot be read, so it cannot be cleared here. Recording is unaffected."
+		} else {
+			data.Hosts = hosts
+		}
 	}
 	h.render(w, r, "settings/metrics-history.html", data)
+}
+
+func clearAgeOptions() []clearOption {
+	var ages []clearOption
+	for _, d := range clearAges {
+		label := fmt.Sprintf("%d days", d)
+		if d == 365 {
+			label = "1 year"
+		}
+		ages = append(ages, clearOption{strconv.Itoa(d), label})
+	}
+	return ages
+}
+
+// clearHosts lists All hosts, then each host with history in the file. A host
+// that is no longer paired is listed by its ID.
+func (h *Handler) clearHosts(ctx context.Context) ([]clearOption, error) {
+	ids, err := h.metricsHistory.Hosts(ctx)
+	if err != nil {
+		return nil, err
+	}
+	options := []clearOption{{"", "All hosts"}}
+	for _, id := range ids {
+		options = append(options, clearOption{id, h.historyHostName(ctx, id)})
+	}
+	return options, nil
+}
+
+func (h *Handler) historyHostName(ctx context.Context, id string) string {
+	if id == hostdeploy.LocalHost {
+		return localHostName
+	}
+	if host, ok := h.hostDirectory(ctx).Get(id); ok && host.Name != "" {
+		return host.Name
+	}
+	return "Not paired (" + id + ")"
+}
+
+// scopeName says a clear's host in words, for the people reading the page.
+func (h *Handler) scopeName(ctx context.Context, host string) string {
+	if host == "" {
+		return "all hosts"
+	}
+	return "host " + h.historyHostName(ctx, host)
+}
+
+// settingsMetricsHistoryClear shows what a clear would delete: the samples
+// older than the chosen age, of one host or every host, with their time range
+// and the file's size. Nothing is deleted here.
+func (h *Handler) settingsMetricsHistoryClear(w http.ResponseWriter, r *http.Request) {
+	w.Header().Set("Cache-Control", "no-store")
+	if !auth.IsOwner(r) {
+		http.Error(w, "Only the owner can clear metrics history", http.StatusForbidden)
+		return
+	}
+	if h.metricsHistory == nil {
+		http.Error(w, "Metrics history is off", http.StatusNotFound)
+		return
+	}
+	host := r.URL.Query().Get("host")
+	days, err := strconv.Atoi(r.URL.Query().Get("days"))
+	if err != nil {
+		days = 0 // refused by Cutoff below
+	}
+	before, err := metricshistory.Cutoff(r.Context(), h.metricsHistory, host, days, time.Now())
+	if err != nil {
+		h.clearFailed(w, err)
+		return
+	}
+	p, err := h.metricsHistory.Preview(r.Context(), host, before)
+	if err != nil {
+		h.clearFailed(w, err)
+		return
+	}
+	review := clearReview{Host: host, Scope: h.scopeName(r.Context(), host), Days: days, Before: before, Samples: p.Samples, From: p.From, To: p.To, Size: "unknown"}
+	if st := h.metricsHistory.Status(); st.Size >= 0 {
+		review.Size = formatBytes(st.Size)
+	}
+	h.render(w, r, "settings/metrics-history-clear.html", &metricsHistoryClearData{pageData: pageData{Page: "settings"}, Review: review})
+}
+
+// settingsMetricsHistoryClearRun deletes what the review showed: the samples
+// before the reviewed cutoff, of the reviewed host. It is owner-only and CSRF
+// checked by the middleware; the audit entry holds the scope and the count.
+func (h *Handler) settingsMetricsHistoryClearRun(w http.ResponseWriter, r *http.Request) {
+	w.Header().Set("Cache-Control", "no-store")
+	if !auth.IsOwner(r) {
+		http.Error(w, "Only the owner can clear metrics history", http.StatusForbidden)
+		return
+	}
+	if h.metricsHistory == nil {
+		http.Error(w, "Metrics history is off", http.StatusNotFound)
+		return
+	}
+	r.Body = http.MaxBytesReader(w, r.Body, 4096)
+	if r.ParseForm() != nil {
+		http.Error(w, "Invalid clear request", http.StatusBadRequest)
+		return
+	}
+	host := r.PostForm.Get("host")
+	days, err := strconv.Atoi(r.PostForm.Get("days"))
+	if err != nil {
+		days = 0 // refused by Cutoff below
+	}
+	// The host and age are checked again; the cutoff is the one reviewed, so
+	// exactly the rows the review counted are the rows deleted.
+	if _, err := metricshistory.Cutoff(r.Context(), h.metricsHistory, host, days, time.Now()); err != nil {
+		h.clearFailed(w, err)
+		return
+	}
+	unix, err := strconv.ParseInt(r.PostForm.Get("before"), 10, 64)
+	if err != nil {
+		http.Error(w, "Invalid clear cutoff; review the clear again", http.StatusBadRequest)
+		return
+	}
+	before := time.Unix(unix, 0).UTC()
+	if before.After(time.Now()) || before.Before(time.Now().AddDate(0, 0, -metricshistory.MaxAgeDays-1)) {
+		http.Error(w, "Invalid clear cutoff; review the clear again", http.StatusBadRequest)
+		return
+	}
+	// The audit entry names the host by its ID, not by the name a page shows.
+	object := "all hosts"
+	if host != "" {
+		object = "host " + host
+	}
+	audit.NoteObject(r.Context(), object)
+	scope := h.scopeName(r.Context(), host)
+	audit.NoteOption(r.Context(), fmt.Sprintf("older=%dd", days))
+	n, err := h.metricsHistory.Clear(r.Context(), host, before)
+	audit.NoteOption(r.Context(), fmt.Sprintf("deleted=%d", n))
+	out := &clearOutcome{Tone: "ok", Title: "History cleared", Text: fmt.Sprintf("Deleted %d samples of %s older than %d days. The file does not shrink; freed space is reused by new samples.", n, scope, days)}
+	switch {
+	case err != nil:
+		out = &clearOutcome{Tone: "err", Title: "Clear failed", Text: fmt.Sprintf("Deleted %d samples of %s before the failure. %s Recording is unaffected.", n, scope, err.Error())}
+	case n == 0:
+		out = &clearOutcome{Tone: "warn", Title: "Nothing cleared", Text: fmt.Sprintf("No samples of %s were older than %d days.", scope, days)}
+	}
+	h.render(w, r, "settings/metrics-history-clear.html", &metricsHistoryClearData{pageData: pageData{Page: "settings"}, Outcome: out})
+}
+
+// clearFailed answers a refused clear with 400 and its reason, and a failed one
+// with 500 and no detail the page could not show.
+func (h *Handler) clearFailed(w http.ResponseWriter, err error) {
+	var bad metricshistory.BadScope
+	if errors.As(err, &bad) {
+		http.Error(w, bad.Error(), http.StatusBadRequest)
+		return
+	}
+	http.Error(w, "The metrics history cannot be read or cleared.", http.StatusInternalServerError)
 }
