@@ -25,6 +25,13 @@ under the actual operation's admission boundary. Unsupported/unavailable is not
 an empty successful target response. Local socket identity is not physical
 attestation; root/same-UID/mount topology remain trusted.
 
+## Outgoing runtime observations
+
+| Target | Boundary | Evidence |
+|---|---|---|
+| This machine / Docker or Podman | Sampled every five seconds. Connectivity, container state and health, stack health. An unreadable engine marks each observed container and stack unavailable. | `TestRuntimeSamplingPreservesReportedStateAndUnavailable`; synthetic engine. |
+| A paired host's agent | Read about once a minute; the same events and limits, under the target `host_<id>`. Stack association needs the stack to deploy to that host. An unreadable host is one connectivity change and keeps what was last seen; a revoked host is not read. See [Paired hosts](webhooks.md#paired-hosts). | `TestPairedHostHealthChangeSendsOneEvent`, `TestPairedHostStackRules`, `TestPairedHostDisconnectAndReconnect`, `TestRevokedHostIsNotReadOrReported`, `TestSlowHostDoesNotBlockOthersAndIsReadOnce`, `TestHostWatcherReportsNoHostOfflineJustAfterStarting`; real agent connection with a synthetic engine, **not** a real host or engine. |
+
 ## Outgoing transport qualification
 
 `TestRealHTTPSDeliveryPreservesUnknownAndHistory` is an opt-in disposable Linux

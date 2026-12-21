@@ -645,8 +645,8 @@ started"; the count is "—", never 0), **Engine unavailable**, **Read timed out
 ("didn't answer in 5 s", with Retry), **Stale** (a later read failed, so the last
 rows stay dimmed with "Not updated since HH:MM", by Brine's clock), **Engine
 changed** (the old rows are dropped and the host is read again) and **Read-only**.
-Reads end after 5 seconds. Brine never reads one host twice at once, and polls
-only the groups on screen, following the Live updates preference.
+Reads end after 5 seconds. Brine never reads one host twice at once, and a page
+polls only the groups on screen, following the Live updates preference.
 
 Open a container to see its details and logs (tail 1 to 1000, never "all") and,
 when the host reports them and its engine is Docker, its live usage.
@@ -734,15 +734,27 @@ the owner:
   deploys to that host, with the host's name and when Brine read it;
 - "Containers not read" for a host whose newest read failed or timed out.
 
-These come from reads Brine has already made for a page: the Containers,
-Images and host pages, and the Dashboard's counts. A read is used for 10
-minutes, and only while the host's engine is known and the same as when it was read; revoking a host drops its reads. The header count, refreshed
-under Live Updates on every page, never asks a host. Opening the Dashboard or
-the Attention page reads each connected host's containers once (a read in the
-last minute is reused), and those pages are not refreshed by Live Updates.
-Brine never polls hosts for Attention while nobody is looking. A host with no
-current read is named under the list ("The containers on … were not read in the
-last 10 minutes") and never counted as fine.
+These come from Brine's newest read of each host: one made for a page (the
+Containers, Images and host pages, the Dashboard's counts) or by the background
+reader below. A read is used for 10 minutes, and only while the host's engine is
+known and the same as when it was read; revoking a host drops its reads. The
+header count, refreshed under Live Updates on every page, never asks a host.
+Opening the Dashboard or the Attention page reads each connected host's
+containers again if the last read is a minute old or more, and those pages are
+not refreshed by Live Updates. A host with no current read is named under the
+list ("The containers on … were not read in the last 10 minutes") and never
+counted as fine.
+
+### Background reading
+
+While paired hosts are enabled (`--agents-enabled`), Brine lists each connected
+host's containers about once a minute, whether or not anyone is looking, so that
+Attention and [outgoing webhook events](webhooks.md#runtime-observations) cover
+paired hosts as they cover this machine. Each read ends after 5 seconds. Up to 8
+hosts are read at once, a host is never read twice at once, and a slow or dead
+host does not delay a page. A host that is disconnected or refused is not asked
+anything. The reader stops with Brine, and a revoked host is not read again. The
+Live updates preference belongs to the browser and does not change it.
 
 The API (`/api/...`) still covers this host only.
 
