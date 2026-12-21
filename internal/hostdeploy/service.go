@@ -191,6 +191,8 @@ type Service struct {
 	// no record. Set at startup; while it is nil, every local action is refused
 	// with ErrNoQuarantine.
 	Quarantine func(stack string) error
+	// Journal, when set, hears each request Apply sends. Set at startup.
+	Journal Journal
 	// Variables are read again at Apply, never stored.
 
 	mu    sync.Mutex
@@ -1111,6 +1113,10 @@ func (s *Service) Apply(ctx context.Context, in ApplyInput) (*Run, error) {
 	if err := s.Store.Save(rec); err != nil {
 		return nil, err
 	}
+	var done func(*Record)
+	if s.Journal != nil {
+		done = s.Journal.Begin(ctx, rec)
+	}
 	run := newRun(rec.Stack, rec.RequestID)
 	s.mu.Lock()
 	s.runs[rec.RequestID] = run
@@ -1119,7 +1125,7 @@ func (s *Service) Apply(ctx context.Context, in ApplyInput) (*Run, error) {
 	callCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), readBound)
 	go func() {
 		defer cancel()
-		s.drive(callCtx, client, rec.Stack, rec.RequestID, plan.GetDigest(), req, run)
+		s.drive(callCtx, client, rec.Stack, rec.RequestID, plan.GetDigest(), req, run, done)
 		s.mu.Lock()
 		delete(s.runs, rec.RequestID)
 		s.mu.Unlock()
@@ -1127,8 +1133,13 @@ func (s *Service) Apply(ctx context.Context, in ApplyInput) (*Run, error) {
 	return run, nil
 }
 
-func (s *Service) drive(ctx context.Context, c agentapi.HostServiceClient, stack, id, digest string, req *agentapi.DeployRequest, run *Run) {
+func (s *Service) drive(ctx context.Context, c agentapi.HostServiceClient, stack, id, digest string, req *agentapi.DeployRequest, run *Run, done func(*Record)) {
 	defer run.finish()
+	// final is the record as saved when Dill's answer was kept; nil otherwise.
+	var final *Record
+	if done != nil {
+		defer func() { done(final) }()
+	}
 	stream, err := c.Apply(ctx, &agentapi.ApplyRequest{RequestId: id, Request: req, Digest: digest})
 	if err != nil {
 		run.setError(err)
@@ -1144,7 +1155,9 @@ func (s *Service) drive(ctx context.Context, c agentapi.HostServiceClient, stack
 		}
 		if err != nil {
 			run.setError(err)
+			return
 		}
+		final = rec
 	}
 	for {
 		m, err := stream.Recv()
@@ -1177,6 +1190,15 @@ func (s *Service) drive(ctx context.Context, c agentapi.HostServiceClient, stack
 			return
 		}
 	}
+}
+
+// Journal hears each request Apply sends, whoever sent it. Begin runs once the
+// request is saved as sending and before it is sent; the func it returns runs
+// once when the request's drive ends, with the record as saved, or nil when no
+// final answer was saved (an unknown outcome). Begin must not fail the request,
+// and what it records never reaches Dill or the request's outcome.
+type Journal interface {
+	Begin(ctx context.Context, rec *Record) (done func(final *Record))
 }
 
 // Refresh reads Dill's record of the request and saves it. found is false when
