@@ -66,7 +66,8 @@ sudo systemctl enable --now brine-host-helper
 - Leave `stacks` out to allow every stack.
 - Optional: `allow_uids` (more user ids to serve, for example when the engine
   remaps the container's root) and `socket_gid` (give this group the socket,
-  mode `0660`).
+  mode `0660`). Another user needs both: `socket_gid` lets it connect, and
+  `allow_uids` lets it be served.
 
 The configuration file, every script, the state folder, the socket's folder and
 **every folder above them** must belong to root or to the helper's user, must not
@@ -76,9 +77,14 @@ The checks don't follow what a script itself calls: keep interpreters, sourced
 files and tools just as protected. Restart the helper after changing the
 configuration.
 
+The checks read owners and permission bits. Linux POSIX ACLs show up in the group
+bits, but NFSv4 ACLs (as some ZFS systems use) and macOS ACLs don't: make sure
+none lets another user write these files.
+
 Later, the agent's container will need the socket's folder, for example
-`-v /run/brine-host-helper:/run/brine-host-helper`. Mount the folder, not the
-socket, so that a restarted helper is still reachable.
+`-v /run/brine-host-helper:/run/brine-host-helper:ro`. Mount the folder, not the
+socket, so that a restarted helper is still reachable. Mount it read-only: the
+socket still works, and the container can't replace or change anything in it.
 
 For rootless Docker or Podman, run the helper as that user with a user unit, and
 keep its socket and state in folders that user owns (for example under
@@ -87,7 +93,8 @@ privileges.
 
 ## What a script gets
 
-No standard input, the working directory `/`, and only these variables:
+No standard input, the working directory `/`, and only these variables (there is
+no `HOME`; set what your tools need in the script):
 
 | Variable | Value |
 | --- | --- |
@@ -107,7 +114,11 @@ Everything the script prints goes to the helper's own log
 It may contain secrets.
 
 Don't leave processes running: whatever is left in the script's process group is
-killed, and the run is unknown.
+killed, and the run is unknown. The helper can't see a process that both leaves
+the group (`setsid`, a daemon) and closes the descriptors it inherited, or work
+handed to another service (`systemctl start --no-block`, `docker exec -d`).
+Wait for such work in the script, or a run is reported as succeeded before it is
+done.
 
 ## Example: ZFS
 
@@ -115,7 +126,8 @@ killed, and the run is unknown.
 #!/bin/sh
 set -eu
 dataset=$1 # fixed in the configuration
-snapshot="$dataset@brine-$BRINE_STACK-$BRINE_SERVICE-$BRINE_SNAPSHOT_ID"
+# ":" can't occur in the values, so two services never share a name.
+snapshot="$dataset@brine:$BRINE_STACK:$BRINE_SERVICE:$BRINE_SNAPSHOT_ID"
 
 case "$BRINE_OPERATION" in
   save)    zfs snapshot "$snapshot" ;;
@@ -153,5 +165,17 @@ runs already in progress, or another run for the same stack and service.
 
 The helper keeps one small record per run ID in `state_dir/runs`, without script
 output. It never deletes them, because a forgotten run ID could run again. After
-10000 records it refuses new runs. To start over, stop the helper, make sure
-nothing can still resend an old request, and remove the files in that folder.
+10000 records it refuses every new run. Each operation is one run, so a nightly
+save and remove for 20 services fills this in about eight months.
+
+To make room, remove only old records. Brine never resends a request by itself,
+so a run ID from months ago is not coming back:
+
+```sh
+sudo systemctl stop brine-host-helper
+sudo find /var/lib/brine-host-helper/runs -name '*.json' -mtime +90 -delete
+sudo systemctl start brine-host-helper
+```
+
+A removed run ID is forgotten: looking it up finds nothing, and it can run
+again. Don't remove the `locks` folder.

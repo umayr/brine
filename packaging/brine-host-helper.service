@@ -7,7 +7,6 @@ Type=simple
 ExecStart=/usr/local/bin/brine-host-helper --config /etc/brine/host-helper.json
 Restart=on-failure
 RestartSec=5s
-UMask=0077
 
 # The socket's folder is mounted into the agent's container, so it must stay the
 # same folder across restarts.
