@@ -62,6 +62,9 @@ var (
 	ErrConfirmStack = errors.New("a teardown, or a removal that acknowledges the secret broker's labels, needs the stack's exact name typed to confirm it")
 	// ErrServices refuses services on an action that takes the whole stack.
 	ErrServices = errors.New("only start, stop and restart can be limited to services")
+	// ErrJobName refuses a job without a name, or a job name or retry on another
+	// action.
+	ErrJobName = errors.New("running a job needs the job's name, which no other action takes")
 )
 
 // Actions Brine can ask a host to run. Up is the default.
@@ -72,6 +75,8 @@ const (
 	ActionRestart  = "restart"
 	ActionDown     = "down"
 	ActionTeardown = "teardown"
+	// ActionJob runs one job of the stack, and the jobs it says run before it.
+	ActionJob = "job"
 )
 
 var protoActions = map[string]agentapi.DeployAction{
@@ -81,10 +86,11 @@ var protoActions = map[string]agentapi.DeployAction{
 	ActionRestart:  agentapi.DeployAction_DEPLOY_ACTION_RESTART,
 	ActionDown:     agentapi.DeployAction_DEPLOY_ACTION_DOWN,
 	ActionTeardown: agentapi.DeployAction_DEPLOY_ACTION_TEARDOWN,
+	ActionJob:      agentapi.DeployAction_DEPLOY_ACTION_JOB,
 }
 
 // offeredActions is the order the actions are offered in.
-var offeredActions = []string{ActionUp, ActionStart, ActionStop, ActionRestart, ActionDown, ActionTeardown}
+var offeredActions = []string{ActionUp, ActionStart, ActionStop, ActionRestart, ActionDown, ActionTeardown, ActionJob}
 
 // NeedsProject reports whether an action needs the stack's project. Dill runs
 // only a stop or down without one, by the stack's labels, so these are refused
@@ -92,16 +98,17 @@ var offeredActions = []string{ActionUp, ActionStart, ActionStop, ActionRestart, 
 // and the retired broker's protection gate, as they are for the dill program.
 func NeedsProject(action string) bool {
 	switch action {
-	case "", ActionUp, ActionStart, ActionRestart, ActionTeardown:
+	case "", ActionUp, ActionStart, ActionRestart, ActionTeardown, ActionJob:
 		return true
 	}
 	return false
 }
 
 // writesSecrets reports whether the stack's secret files are written before
-// the action, as the dill program prepares them before up, start and restart.
+// the action, as the dill program prepares them before up, start and restart. A
+// job's containers read them too.
 func writesSecrets(action string) bool {
-	return action == ActionUp || action == ActionStart || action == ActionRestart
+	return action == ActionUp || action == ActionStart || action == ActionRestart || action == ActionJob
 }
 
 // KnownAction reports whether Brine can ask a host for the action. Empty is up.
@@ -266,6 +273,11 @@ type PlanInput struct {
 	// digest binds it. Brine does not clean up the broker's registrations or any
 	// secret store.
 	AllowBrokerRemoval bool
+	// Job names the job the job action runs. RetryJob lets Dill start it again
+	// when its last attempt has no known exit: a person's explicit choice, never
+	// set by Brine itself.
+	Job      string
+	RetryJob bool
 	// brokerMigration lets AllowBrokerRemoval through on a stack the retired
 	// secret broker protects. Only RemoveForBroker sets it.
 	brokerMigration bool
@@ -346,6 +358,9 @@ func (s *Service) Actions(ctx context.Context, host string) ([]string, error) {
 func request(in *PlanInput, action, snapshot string) *agentapi.DeployRequest {
 	req := &agentapi.DeployRequest{Action: protoActions[action], Stack: in.Stack, Services: in.Services}
 	req.AllowBrokerRemoval = in.AllowBrokerRemoval && removes(action)
+	if action == ActionJob {
+		req.JobName, req.RetryJob = in.Job, in.RetryJob
+	}
 	if snapshot != "" {
 		req.Recipe = &agentapi.DeployRecipe{SnapshotId: snapshot, Entrypoint: in.Entrypoint}
 	}
@@ -367,6 +382,9 @@ func (s *Service) Plan(ctx context.Context, in PlanInput) (*Record, error) {
 	}
 	if in.scoped() && action != ActionStart && action != ActionStop && action != ActionRestart {
 		return nil, ErrServices
+	}
+	if (action == ActionJob) != (in.Job != "") || (action != ActionJob && in.RetryJob) || len(in.Job) > MaxJobName {
+		return nil, ErrJobName
 	}
 	// RemoveForBroker's probe and PreviewBrokerRemoval are the only transient
 	// plans that carry it: they are never saved or sent.
@@ -655,6 +673,20 @@ func actorSource(actor string) string {
 		return "an unnamed request"
 	}
 	return "a person (" + actor + ") on the pages or the API"
+}
+
+// MaxJobName bounds a job name a request can carry.
+const MaxJobName = 256
+
+// NeedsRetry reports whether err is Dill refusing job because its last attempt
+// has no known exit, the one thing RetryJob is for. Dill v0.29.0 gives that no
+// reason of its own, so its wording is what says it; any other wording is not a
+// reason to offer a retry. The refusal of a job that runs before this one names
+// that job, so it does not match.
+func NeedsRetry(err error, job string) bool {
+	var refused *Refused
+	return errors.As(err, &refused) && refused.Refusal.GetReason() == "invalid_request" && job != "" &&
+		strings.Contains(refused.Refusal.GetDetail(), "`dill job "+job+" --retry`")
 }
 
 // ReasonBrokerManaged is Dill's refusal of a stack whose containers carry its
@@ -1074,7 +1106,7 @@ func (s *Service) Apply(ctx context.Context, in ApplyInput) (*Run, error) {
 		if err := s.prepareSecrets(ctx, client, desc, rec, req); err != nil {
 			return nil, err
 		}
-	case ActionStart, ActionRestart:
+	case ActionStart, ActionRestart, ActionJob:
 		// The files are written again, as the dill program writes them before a
 		// start or restart. Only a deploy settles what the stack requires.
 		if _, err := s.writeSecrets(ctx, client, desc, rec.Stack, rec.Host, req.GetRecipe()); err != nil {
