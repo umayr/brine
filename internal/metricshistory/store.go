@@ -67,6 +67,16 @@ type Status struct {
 type History interface {
 	Status() Status
 	Read(ctx context.Context, host string, from, to time.Time, step time.Duration) ([]Point, error)
+	Hosts(ctx context.Context) ([]string, error)
+	Preview(ctx context.Context, host string, before time.Time) (Clearing, error)
+	Clear(ctx context.Context, host string, before time.Time) (int64, error)
+}
+
+// Clearing is what a clear of history would delete: the samples before a time,
+// of one host or of every host, and their time range.
+type Clearing struct {
+	Samples  int64
+	From, To time.Time // zero when Samples is 0
 }
 
 // Failed is a history that was asked for but could not be opened.
@@ -80,6 +90,18 @@ func (f Failed) Status() Status {
 
 func (f Failed) Read(context.Context, string, time.Time, time.Time, time.Duration) ([]Point, error) {
 	return nil, errors.New(f.Reason)
+}
+
+func (f Failed) Hosts(context.Context) ([]string, error) {
+	return nil, errors.New(f.Reason)
+}
+
+func (f Failed) Preview(context.Context, string, time.Time) (Clearing, error) {
+	return Clearing{}, errors.New(f.Reason)
+}
+
+func (f Failed) Clear(context.Context, string, time.Time) (int64, error) {
+	return 0, errors.New(f.Reason)
 }
 
 // Store is an open history file. One Brine process owns it.
@@ -268,6 +290,84 @@ func (s *Store) bridge(ctx context.Context, host string, start, end int64, point
 		points[i].CPU, points[i].Memory, points[i].Disk, points[i].Load = p.CPU, p.Memory, p.Disk, p.Load
 	}
 	return nil
+}
+
+// clearBatch is how many samples one clear deletes under the store lock, so a
+// recording write waits for a batch, not for the whole clear.
+const clearBatch = 5000
+
+// scope is the WHERE clause for the samples of host (all hosts when empty)
+// taken before the given time.
+func scope(host string, before time.Time) (string, []any) {
+	if host == "" {
+		return "at < ?", []any{before.Unix()}
+	}
+	return "host = ? AND at < ?", []any{host, before.Unix()}
+}
+
+// Hosts lists every host that has at least one sample, paired or not.
+func (s *Store) Hosts(ctx context.Context) ([]string, error) {
+	rows, err := s.db.QueryContext(ctx, `SELECT DISTINCT host FROM samples ORDER BY host`)
+	if err != nil {
+		return nil, errors.New("the metrics history cannot be read")
+	}
+	defer rows.Close()
+	var hosts []string
+	for rows.Next() {
+		var host string
+		if err := rows.Scan(&host); err != nil {
+			return nil, errors.New("the metrics history cannot be read")
+		}
+		hosts = append(hosts, host)
+	}
+	if rows.Err() != nil {
+		return nil, errors.New("the metrics history cannot be read")
+	}
+	return hosts, nil
+}
+
+// Preview counts what Clear would delete for the same arguments, and its time
+// range, without deleting anything.
+func (s *Store) Preview(ctx context.Context, host string, before time.Time) (Clearing, error) {
+	cond, args := scope(host, before)
+	var n, lo, hi sql.NullInt64
+	err := s.db.QueryRowContext(ctx, `SELECT count(*), min(at), max(at) FROM samples WHERE `+cond, args...).Scan(&n, &lo, &hi)
+	if err != nil {
+		return Clearing{}, errors.New("the metrics history cannot be read")
+	}
+	c := Clearing{Samples: n.Int64}
+	if n.Int64 > 0 {
+		c.From, c.To = time.Unix(lo.Int64, 0).UTC(), time.Unix(hi.Int64, 0).UTC()
+	}
+	return c, nil
+}
+
+// Clear deletes the samples taken before the given time, of host or of every
+// host when host is empty, and returns how many it deleted. It deletes in
+// batches, each under the store lock, so recording goes on between them. The
+// file does not shrink: SQLite reuses the freed pages for new samples. On error
+// the count is the samples deleted before it.
+func (s *Store) Clear(ctx context.Context, host string, before time.Time) (int64, error) {
+	cond, args := scope(host, before)
+	var total int64
+	for {
+		s.mu.Lock()
+		if s.closed {
+			s.mu.Unlock()
+			return total, errors.New("the metrics history is closed")
+		}
+		batch := append(append([]any(nil), args...), clearBatch)
+		res, err := s.db.ExecContext(ctx, `DELETE FROM samples WHERE (host, at) IN (SELECT host, at FROM samples WHERE `+cond+` LIMIT ?)`, batch...)
+		s.mu.Unlock()
+		if err != nil {
+			return total, errors.New("the samples could not be deleted: " + reason(err).Error())
+		}
+		n, _ := res.RowsAffected()
+		total += n
+		if n < clearBatch {
+			return total, nil
+		}
+	}
 }
 
 // Close stops recording and closes the file.
