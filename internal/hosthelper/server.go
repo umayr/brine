@@ -93,7 +93,13 @@ func open(configPath, trust string, logger *log.Logger) (_ *Server, err error) {
 		s.uids[uid] = true
 	}
 	for _, dir := range []string{cfg.StateDir, s.runs(), s.locks()} {
-		if err := os.Mkdir(dir, 0o700); err != nil && !errors.Is(err, fs.ErrExist) {
+		switch err := os.Mkdir(dir, 0o700); {
+		case err == nil:
+			// Syncing a record is not enough if its new folder can vanish.
+			if err := syncDir(filepath.Dir(dir)); err != nil {
+				return nil, err
+			}
+		case !errors.Is(err, fs.ErrExist):
 			return nil, err
 		}
 		if err := checkPath(dir, trust, true); err != nil {
