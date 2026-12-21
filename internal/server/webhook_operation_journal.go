@@ -45,13 +45,10 @@ func (j webhookDeployJournal) Begin(ctx context.Context, rec *hostdeploy.Record)
 	if source == "" {
 		source = "unknown"
 	}
-	op, e := s.webhooks.BeginOperation(ctx, webhooks.Event{ID: webhooks.NewOperationID(), Stack: webhooks.Resource{ID: sid, Name: st.Name, Kind: "stack"}, Source: webhooks.Resource{Kind: source}, Target: target, Action: webhookOperationAction(rec.ActionName())})
+	op, e := s.webhooks.BeginSentOperation(ctx, webhooks.Event{ID: webhooks.NewOperationID(), Stack: webhooks.Resource{ID: sid, Name: st.Name, Kind: "stack"}, Source: webhooks.Resource{Kind: source}, Target: target, Action: webhookOperationAction(rec.ActionName())})
 	if e != nil {
 		log.Print("Operation journal unavailable; the deploy was not journaled")
 		return nil
-	}
-	if op.Started(ctx) != nil {
-		log.Print("Operation journal did not record the start of a deploy")
 	}
 	return func(final *hostdeploy.Record) {
 		// The outcome is what Dill reported, and unknown unless Dill gave a final
