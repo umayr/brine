@@ -10,21 +10,17 @@ This is not just Portainer feature parity. The goal is to explain prerequisites,
 
 Non-goals for alpha: Kubernetes scheduling/HA, VM/LXC/host provisioning, a new secrets vault, a backup engine, mandatory central registry, general browser/plugin marketplace, or a second container reconciler.
 
-## 2. Current architecture and concrete gaps
+## 2. Current architecture and remaining gaps
 
-Brine invokes a local `dill` binary for stack actions, accesses an engine directly for inventory and some mutations, stores local/Git-backed stack files, and stores recipes as copied editor snippets. It has invite-only members with server-enforced stack roles, scoped API keys, and a pinned HTTPS agent path for explicitly enrolled remote Docker targets; see the [support matrix](docs/support-matrix.md) for qualified scope. It is not a finished multi-host system.
+Brine runs stacks on its own machine through its own agent, which uses Dill's `host` package inside Brine's process. Paired hosts run the same agent, which dials Brine and serves the same gRPC service (`internal/agentapi/agent.proto`). Stacks deploy through an agent; no `dill` program is started by Brine. Brine also stores local and Git-backed stack files, accesses an engine directly for inventory and some container and image actions, and stores recipes as copied editor snippets. It has invite-only members with server-enforced stack roles, scoped API keys and paired hosts; see the [support matrix](docs/support-matrix.md) for qualified scope. It is not a finished multi-host system.
 
-Specific implementation cautions:
+Remaining cautions:
 
-- `internal/agent/agent.go` exposes `*dill.Runner`. Replace this local-process detail with transport-neutral operations before claiming remote agents.
-- `internal/dill/runner.go` serializes by path inside one process. This does not serialize another Brine process or direct CLI. Dill owns canonical target/stack locking.
+- Stack locks are held in one Brine process. They do not serialize another Brine process or a `dill` run by hand. Dill owns canonical target and stack locking.
 - Configuring Brine's engine socket must explicitly configure Dill's target too. Engine type equality is not endpoint equality; never let the viewer inspect one machine while deploy mutates another.
-- Flat `.pkl` file editing does not cover a complete project: PklProject, lockfiles, nested modules and supporting files need deliberate, traversal-safe handling.
-- Process-wide environment inheritance is not per-stack secret isolation.
-- Git polling that invokes `up` is not yet an approved-candidate workflow with durable recovery records.
-- Direct engine mutations on Dill-managed containers can bypass future policy/locking. Route managed mutations through Dill; distinguish optional unmanaged administration explicitly.
-
-Existing uncommitted development in other worktrees is not incorporated by this documentation PR. Verify the current source before implementing an issue; do not assume a roadmap feature exists.
+- Projects are edited as files: nested Pkl modules, `PklProject` and plain files a stack binds are handled with traversal and symlink checks. `PklProject.deps.json` and Pkl lockfiles are not managed by Brine; dependency resolution stays with Pkl and must remain explicit and reviewable.
+- Git auto-deploy pulls on an interval and plans and applies each new commit once, without a person's approval; cases that need review are refused. It is not bound to a reviewed candidate.
+- The emergency stop on a Dill-managed container goes straight to the engine, outside Dill's policy and locking. Other changes to managed containers go through the agent. Keep unmanaged administration visibly separate from both.
 
 ## 3. One deployment engine, two interfaces
 
@@ -43,21 +39,11 @@ Existing uncommitted development in other worktrees is not incorporated by this 
 
 Pkl owns package dependency resolution/checksums. Operator policy owns authorization. Recipes cannot install providers or authorize privileged operations. Brine must never require its database for ordinary standalone Dill application configuration to remain usable.
 
-### Local protocol first; transport-neutral contract
+### One agent contract, local and remote
 
-Keep subprocess execution initially. Negotiate protocol and capabilities rather than parse human output or infer support solely from version strings. Define these operations with Dill:
+Every target is reached through the same gRPC `HostService`: Brine's own agent serves it in process, and a paired host serves it on its side. Its calls cover Describe (versions, features and identity), container and image actions, project upload, Plan, Apply (streamed), Cancel, Status, Fence, Acknowledge, snapshots and secret files. Negotiate capabilities from Describe rather than parsing output or inferring support from version strings. Validation runs in process through Dill's `host` package.
 
-```text
-Capabilities(target) -> versions, identity, supported operations/checks
-Validate(project or artifact) -> typed/semantic findings
-Preflight(intent, target) -> PASS/FAIL/UNKNOWN/DEFERRED evidence
-Prepare(intent, target) -> explicit artifact preparation result
-Plan(candidate, target) -> changes, affected graph, risks, preconditions
-Apply(candidate, approval) -> operation ID + progress + final result
-OperationStatus(id), Cancel(id), Logs(...)
-```
-
-These are conceptual contracts, not existing API routes or method signatures. Versioned request/result/event fixtures must be shared between repositories. JSON stdout is machine-readable, stderr diagnostic. Preserve Dill's plan-vs-diff exit semantics; output format must not turn failure into success. An artifact render is not a saved approved plan.
+The following are still conceptual and have no RPC of their own: a separate Preflight(intent, target) with PASS/FAIL/UNKNOWN/DEFERRED evidence, an explicit Prepare step, and Logs(...) as an operation API. Versioned request and result fixtures come from Dill's vendored goldens (`make dill-goldens`). Preserve Dill's plan-vs-diff exit semantics; output format must not turn failure into success. An artifact render is not a saved approved plan.
 
 ## 4. Typed configuration without a second schema implementation
 
@@ -123,7 +109,7 @@ Separate application secrets, registry/Git credentials and Brine login/session/A
 
 Per-deployment secret/environment bindings must not become global Brine environment variables. Operator-configured providers control where values come from. Existing host-mounted secret files remain viable; do not force users to upload secrets into Brine. Rotation is explicit and follows Dill's recreate/version policy.
 
-Members, stack roles and scoped API keys exist; keep their enforcement server-side and their scope honest. Preserve CSRF/auth protection and engine-socket privilege warnings. External identity and broader roles are a follow-up contract, enforced server-side for target/stack and binding access—not only UI visibility. Audit records identify actor/action/target/revision without values. Target/agent enrollment, server identity and revocation are prerequisites for remote trust; never expose unauthenticated engine TCP.
+Members, stack roles and scoped API keys exist; keep their enforcement server-side and their scope honest. Preserve CSRF/auth protection and engine-socket privilege warnings. External identity and broader roles are a follow-up contract, enforced server-side for target/stack and binding access—not only UI visibility. Audit records identify actor/action/target/revision without values. Pairing pins each agent's identity and can revoke it. Never expose unauthenticated engine TCP.
 
 ## 7. Open recipes and control-plane integrations
 
@@ -131,13 +117,13 @@ A catalog is bounded versioned JSON, potentially authored using Pkl, pointing to
 
 Distinguish snippets (copied text), components (typed imports) and blueprints (complete starting stacks). Generate normal Pkl projects and explicit dependencies; use Pkl's resolution/lockfile, not a Brine resolver. A generated deployment must still work without Brine or the catalog. Package checksums do not by themselves authenticate a publisher. Upgrades are reviewed dependency changes plus a Dill plan.
 
-Start integration work with authenticated Git webhooks, notifications and scheduling. Require idempotency/replay protection, bounded queues, timeouts and secret-safe destination handling. A duplicate webhook must not double-deploy. Notification failure must not change a deployment result or trigger a deployment retry. Consider outbound SSRF and credential disclosure explicitly.
+Signed incoming webhooks and scheduled operations are shipped. Notifications are not. Keep webhooks and schedules to authenticated requests, idempotency/replay protection, bounded queues, timeouts and secret-safe destination handling. A duplicate webhook must not double-deploy. A future notification failure must not change a deployment result or trigger a deployment retry. Consider outbound SSRF and credential disclosure explicitly.
 
-Backup schedules invoke Dill/provider operations; Brine does not reinvent database consistency or retention semantics. Approved external processes need versioned capability protocols and least-privilege environment handling; they are not automatically sandboxed. No recipe-installed executables or arbitrary browser plugins in alpha. Existing Watchtower/Autoheal behavior remains explicit during coexistence rather than silently replaced.
+Brine snapshots its own state on an optional schedule and keeps a set number of verified snapshots. Database consistency and retention for stacks stay with Dill and provider operations. Approved external processes need versioned capability protocols and least-privilege environment handling; they are not automatically sandboxed. No recipe-installed executables or arbitrary browser plugins in alpha. Existing Watchtower/Autoheal behavior remains explicit during coexistence rather than silently replaced.
 
 ## 8. Multi-host and homelab migration
 
-One control plane may eventually address multiple explicit targets. Decide SSH executor versus authenticated agent transport through a bounded design spike. In either case, host checks/secret resolution/locking must occur at the execution target. An unavailable host is unknown/unreachable, not an empty healthy inventory.
+Each remote target is an explicitly paired agent that dials Brine; the SSH transport was removed. Host checks, secret resolution and locking must occur at the execution target. An unavailable host is unknown/unreachable, not an empty healthy inventory.
 
 Do not add automatic scheduling, failover or distributed storage. Apple container/Incus application capability experiments belong in Dill; Brine consumes the resulting capabilities instead of implementing another adapter. LXC/VM provisioning stays external.
 

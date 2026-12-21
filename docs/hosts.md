@@ -159,8 +159,8 @@ older `dill` ignores the marker and does not wait.
   a folder, or that differs only in case from a file or folder already there at
   any level, or a path through a link or a file, is refused too. Below the top
   level a Pkl file is found, not written by the editor. The files count toward
-  the same limits as the source history, 128 files and 4 MiB, and are text only:
-  a certificate or other binary file stays outside the project. The entrypoint
+  the same limits as the source history, 128 files and 4 MiB, bytes as well as
+  text (see above). The entrypoint
   is still a `.pkl` file, Validate and Format apply to Pkl (and `PklProject`)
   only, and a Git stack's editor still writes Pkl only (its other files come
   from Git). When a plan would make an empty folder named like a file
@@ -276,8 +276,8 @@ The rest moves with them:
   that cannot be reached leaves the tab unavailable, never empty.
 - **Delete** with its containers takes the stack down through the agent first,
   and deletes it only after a successful down; a refusal, failure or unknown
-  outcome leaves the stack in place. Down removes what the `dill` program's down
-  removed and keeps volumes. When the project cannot be used, the down runs by
+  outcome leaves the stack in place. Down removes what Dill's down removes and
+  keeps volumes. When the project cannot be used, the down runs by
   the stack's labels only if the request carries the stack's exact name, which
   the stack page's Delete asks for; the answer then says "stopped by labels,
   recipe unreadable". The stack list's Delete asks for no name, so it is refused
@@ -286,12 +286,12 @@ The rest moves with them:
 History, Activity, Attention and the deployed revision read the agent's deploy
 records. The retired local attempt history is no longer read, so attempts it
 recorded before this release are not shown; `--local-attempt-history-dir` is
-ignored and will be removed. A local stack is Brine's own whoever started it, as
-it is for the `dill` program: there is no take-over review, and the API's up
+ignored and will be removed. A local stack is Brine's own whoever started it:
+there is no take-over review, and the API's up
 and down keep working without one. A stack whose containers carry Dill's
 secret-broker or secret-enabled labels is still refused. So, before a deploy,
 start, restart or teardown, is one with a retired strict-secret record or
-containers whose secret history is unknown, as the `dill` program's gate
+containers whose secret history is unknown, as the retired `dill` gate
 refused it; stop and down are not. Then the agent opens
 Dill's `host` package:
 
@@ -373,8 +373,9 @@ revoke it; it is checked again on every connection.
   container; found means the same engine. When Brine does not run in a
   container, it compares host names instead. Until Brine can tell, the host is
   connected but not used.
-- If Brine's own agent did not start, Brine logs why, local stacks use the
-  `dill` program, and paired hosts are not compared.
+- If Brine's own agent did not start, Brine logs why, stacks on this machine
+  cannot deploy, and paired hosts are not compared. Nothing falls back to the
+  `dill` program.
 
 ## Deploy a stack to a host
 
@@ -448,8 +449,7 @@ unresolved. Git auto-deploy, when it is on, follows the stack to its new target.
 - **Start**, **Restart** and **Teardown** always send the project, as a deploy
   does, so they have no labels fallback: when the files cannot be read or the
   host cannot evaluate them, they are refused and nothing is sent. They are held
-  back by an engine mismatch and refused for a broker stack, as a deploy is; the
-  `dill` program's teardown route applied the same engine check.
+  back by an engine mismatch and refused for a broker stack, as a deploy is.
 - **Start** and **Restart** write the stack's secret files first and take the
   timeout, but do not count as a deploy: the grants a later remote start or
   restart reuses still come from the last successful deploy. Like stop, they run
@@ -537,8 +537,8 @@ and run in the background, with the outcome in Activity.
 - **This machine.** Stacks on this machine deploy through Brine's own agent, so
   a trigger for this machine runs **Plan**, **Deploy**, **Start**, **Stop** and
   **Restart** the same way, with every refusal above, except that nothing here is
-  ever a take-over (a stack on this machine is Brine's own, as it is for the dill
-  program). **Git sync** pulls as it did and deploys nothing. The trigger's target does
+  ever a take-over (a stack on this machine is Brine's own). **Git sync** pulls
+  and deploys nothing. The trigger's target does
   not change when that happens, in either direction, so existing triggers and
   schedules keep firing and go where this machine's stacks deploy. A stack with
   the broker's or secret-enabled labels is still refused.
@@ -794,7 +794,7 @@ stack, a reason and the fix:
   then plan and deploy it again so its containers are made without the label.
 - **differs, recipe reads outside its folder:** the agent evaluates a recipe
   inside its own folder only, so a recipe that imports a file beside or above it
-  fails to validate, plan and deploy there although the dill program allows it.
+  fails to validate, plan and deploy there although a `dill` run by hand allows it.
   Fix: move the file into the stack's folder (a Git stack's subfolder) and
   import it from there.
   Brine finds these by evaluating each recipe with Pkl inside its folder on
