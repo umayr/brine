@@ -97,7 +97,7 @@ type stackDetailData struct {
 	HostNote    string
 	// HostActions are the actions the host offers beyond deploying, in the words
 	// it uses. HostActionsUnknown is set when the host could not be asked.
-	HostCanStart, HostCanStop, HostCanRestart, HostCanDown, HostCanTeardown bool
+	HostCanUpdate, HostCanStart, HostCanStop, HostCanRestart, HostCanDown, HostCanTeardown bool
 	// HostCanRunJob is set when the host runs jobs; KnownJobs are the names Brine
 	// has seen, never necessarily all of them.
 	HostCanRunJob      bool

@@ -279,6 +279,34 @@ func jobRig(t *testing.T, paired bool) (*jobEngine, *hostdeploy.Service, string)
 	return fake, svc, hostID
 }
 
+// A job on a paired host that has the stack's containers, which Brine never
+// deployed there, needs the confirmation a first deploy over them needs. This
+// machine's stacks are Brine's own.
+func TestJobOverAStackBrineNeverDeployedNeedsTakeOver(t *testing.T) {
+	for name, paired := range map[string]bool{"local": false, "paired": true} {
+		t.Run(name, func(t *testing.T) {
+			fake, svc, hostID := jobRig(t, paired)
+			fake.containers["jobs_web"] = &jobContainer{id: strings.Repeat("a", 64), name: "jobs_web", status: "running",
+				labels: map[string]string{"dill.managed": "true", "dill.stack": "jobs", "dill.service": "web"}}
+			rec, err := svc.Plan(t.Context(), hostdeploy.PlanInput{Stack: "jobs", Host: hostID, Actor: "owner", Entrypoint: "main.pkl", Variables: map[string]string{},
+				Source: jobSource(t), Action: hostdeploy.ActionJob, Job: "migrate"})
+			if err != nil {
+				t.Fatal(err)
+			}
+			if rec.TakeOver != paired {
+				t.Fatalf("take-over: %v", rec.TakeOver)
+			}
+			if !paired {
+				return
+			}
+			_, err = svc.Apply(t.Context(), hostdeploy.ApplyInput{Stack: "jobs", RequestID: rec.RequestID, Host: hostID, Actor: "owner", Variables: map[string]string{}})
+			if !errors.Is(err, hostdeploy.ErrNeedsTakeOver) || len(fake.runs()) != 0 {
+				t.Fatalf("unconfirmed: %v %v", err, fake.runs())
+			}
+		})
+	}
+}
+
 const jobRecipe = `amends "dill.pkl"
 config {
   engine = "docker"

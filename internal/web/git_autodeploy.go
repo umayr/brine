@@ -209,7 +209,7 @@ func (h *Handler) gitCommitSent(name, host, commit string) (*hostdeploy.Record, 
 		return nil, fmt.Errorf("%w: %v", hostdeploy.ErrUnreadable, err)
 	}
 	for _, r := range records { // newest first
-		if r.Host == host && r.ActionName() == hostdeploy.ActionUp && r.Revision == commit && r.SentAt != nil {
+		if r.Host == host && hostdeploy.IsDeploy(r.ActionName()) && r.Revision == commit && r.SentAt != nil {
 			return r, nil
 		}
 	}

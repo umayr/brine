@@ -482,9 +482,9 @@ unresolved. Git auto-deploy, when it is on, follows the stack to its new target.
 - A job run is in the stack's History and on Activity under its name. It is not
   a deploy: it does not change the deployed revision, the drift baseline or
   whether the stack is stopped, and does not clear a failed deploy from
-  Attention. A job on a stack Brine never deployed to a paired host says so on
-  its review; it runs against whatever the host has under the stack's name, and a
-  later first deploy may ask to take over what the job left.
+  Attention. On a paired host that already has containers of a stack Brine never
+  deployed there, a job asks for the same take-over confirmation as a first
+  deploy: the page shows the checkbox, and the API refuses the job.
 - **API for jobs.** `POST /api/stacks/{name}/job` with `{"job":"name"}`, and
   `"retry_job": true` to retry, needs the same role as `/up`. The response has a
   `[brine] job <name>: <state>` line per job. A retry that is needed is refused

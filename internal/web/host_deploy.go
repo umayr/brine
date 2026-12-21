@@ -171,9 +171,9 @@ type hostReviewData struct {
 	TakeOver bool
 	CSRF     string
 	Hint     string
-	// Action is deploy, start, stop, restart, down or teardown in the words of
+	// Action is deploy, update, start, stop, restart, down or teardown in the words of
 	// the page. Fallback says why the project was not used, and is empty when it
-	// was. Removal is any action but a deploy; Teardown asks for the stack's name.
+	// was. Removal is any action but a deploy or update; Teardown asks for the stack's name.
 	Action, Fallback string
 	// Job is the job a job review runs, and Retry that it starts one again whose
 	// last attempt has no known exit.
@@ -181,6 +181,9 @@ type hostReviewData struct {
 	Retry    bool
 	Removal  bool
 	Teardown bool
+	// Update is a deploy that pulls every image first. Its plan cannot say what
+	// the pull will bring, so it is always offered to apply.
+	Update bool
 	// FileFolders names the folders this plan makes that are named like a file,
 	// such as nginx.conf: a bound config that is not in the project, which the
 	// host makes as an empty folder and the engine then refuses to mount.
@@ -257,7 +260,7 @@ func reviewView(h *Handler, rec *hostdeploy.Record, csrf string) (*hostReviewDat
 	}
 	d := &hostReviewData{Stack: rec.Stack, HostName: h.hostName(rec.Host), RequestID: rec.RequestID, Engine: rec.EngineID,
 		Source: rec.Source, Revision: rec.Revision, Digest: rec.ArchiveDigest, TakeOver: rec.TakeOver, CSRF: csrf,
-		Action: actionLabel(rec.ActionName()), Fallback: fallbackText(rec.Fallback), Removal: rec.ActionName() != hostdeploy.ActionUp,
+		Action: actionLabel(rec.ActionName()), Fallback: fallbackText(rec.Fallback), Removal: !hostdeploy.IsDeploy(rec.ActionName()), Update: rec.ActionName() == hostdeploy.ActionUpdate,
 		Teardown: rec.ActionName() == hostdeploy.ActionTeardown, Foreign: rec.NotDeployedByBrine, BrokerRemoval: rec.BrokerRemoval()}
 	d.Job, d.Retry = rec.Job()
 	for _, c := range plan.GetChanges() {
@@ -282,7 +285,8 @@ func reviewView(h *Handler, rec *hostdeploy.Record, csrf string) (*hostReviewDat
 	for _, hk := range plan.GetHooks() {
 		d.Hooks = append(d.Hooks, hostHook{Phase: hk.GetPhase(), Job: hk.GetJob(), Manual: hk.GetManual()})
 	}
-	d.Nothing = len(d.Changes) == 0 && len(d.Hooks) == 0 && !d.TakeOver
+	// A plan never pulls, so an empty one never says an update has nothing to do.
+	d.Nothing = len(d.Changes) == 0 && len(d.Hooks) == 0 && !d.TakeOver && !d.Update
 	return d, nil
 }
 
@@ -303,6 +307,8 @@ func namedLikeAFile(name string) bool {
 
 func actionLabel(a string) string {
 	switch a {
+	case hostdeploy.ActionUpdate:
+		return "Update"
 	case hostdeploy.ActionStart:
 		return "Start"
 	case hostdeploy.ActionStop:
@@ -1220,6 +1226,8 @@ func (h *Handler) addHostTarget(ctx context.Context, d *stackDetailData, stack *
 	}
 	for _, a := range actions {
 		switch a {
+		case hostdeploy.ActionUpdate:
+			d.HostCanUpdate = true
 		case hostdeploy.ActionStart:
 			d.HostCanStart = true
 		case hostdeploy.ActionStop:

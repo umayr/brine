@@ -47,7 +47,7 @@ func (oneValue) ManagedConnections() []secretproviders.Connection {
 func TestEveryListedActionIsOffered(t *testing.T) {
 	s, _ := setup(t, lifecycleHost())
 	got, err := s.Actions(context.Background(), "h1")
-	want := []string{ActionUp, ActionStart, ActionStop, ActionRestart, ActionDown, ActionTeardown}
+	want := []string{ActionUp, ActionUpdate, ActionStart, ActionStop, ActionRestart, ActionDown, ActionTeardown}
 	if err != nil || len(got) != len(want) {
 		t.Fatalf("actions: %v %v", got, err)
 	}

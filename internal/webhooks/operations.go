@@ -23,6 +23,17 @@ type Operation struct {
 // Stable request IDs prevent accidental replay by an adapter. Fanout is retried
 // independently from execution; a receiver outage cannot change the outcome.
 func (s *Service) BeginOperation(ctx context.Context, event Event) (*Operation, error) {
+	return s.begin(ctx, event, false)
+}
+
+// BeginSentOperation records an operation as started in the same write, for a
+// request that is about to be sent whether or not the journal can be written.
+// One that restarts unfinished then recovers as unknown, never as rejected.
+func (s *Service) BeginSentOperation(ctx context.Context, event Event) (*Operation, error) {
+	return s.begin(ctx, event, true)
+}
+
+func (s *Service) begin(ctx context.Context, event Event, sent bool) (*Operation, error) {
 	event.Type = "operation.accepted"
 	event.SchemaVersion = 1
 	event.OperationID = event.ID
@@ -48,7 +59,11 @@ func (s *Service) BeginOperation(ctx context.Context, event Event) (*Operation, 
 	if count >= 100000 {
 		return nil, ErrCapacity
 	}
-	if _, e = tx.ExecContext(ctx, "INSERT INTO lifecycle_records(id,base,updated) VALUES(?,?,?)", event.ID, marshal(event), encodeTime(s.now())); e != nil {
+	started := int64(0)
+	if sent {
+		started = encodeTime(s.now())
+	}
+	if _, e = tx.ExecContext(ctx, "INSERT INTO lifecycle_records(id,base,started,updated) VALUES(?,?,?,?)", event.ID, marshal(event), started, encodeTime(s.now())); e != nil {
 		return nil, errStorage
 	}
 	if tx.Commit() != nil {
