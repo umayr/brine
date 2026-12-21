@@ -462,8 +462,33 @@ unresolved. Git auto-deploy, when it is on, follows the stack to its new target.
   name on the server before anything is sent, whatever sent the request; a wrong
   name leaves the review as it was. After a successful teardown the stack shows
   as not deployed, as after a down.
-- Remove and jobs are not offered, and nothing is ever run on this machine
-  instead.
+- Remove is not offered, and nothing is ever run on this machine instead.
+- **Run job** runs one of the stack's jobs, on this machine or a paired host,
+  when the host lists the job action. It is planned, reviewed and applied like
+  the requests above. The review lists the job and the jobs Dill runs before it
+  (`afterJobs`), and names manual jobs that must already have succeeded and are
+  not run. The result shows Dill's state for each job. A job that succeeded has
+  finished; an exit that is not known stays **unknown** and blocks the stack
+  until someone inspects the host and acknowledges it. It is sent without
+  services, timeout, pull or recreate options: a job has its own settings.
+- **Job names.** Dill lists no jobs, so Brine offers the names it has seen in the
+  stack's plans and job runs, and a field for any other name. Because the list is
+  never complete, the action is shown for every stack whose host runs jobs.
+- **Retrying a job.** When the last attempt has no known exit, Dill refuses to
+  start the job again. Only then does the page offer **Plan a retry**, and its
+  review warns that the job may already have run. Brine never sets the retry
+  itself. If the refusal names a job that runs before the one you asked for, run
+  that job first.
+- A job run is in the stack's History and on Activity under its name. It is not
+  a deploy: it does not change the deployed revision, the drift baseline or
+  whether the stack is stopped, and does not clear a failed deploy from
+  Attention. A job on a stack Brine never deployed to a paired host says so on
+  its review; it runs against whatever the host has under the stack's name, and a
+  later first deploy may ask to take over what the job left.
+- **API for jobs.** `POST /api/stacks/{name}/job` with `{"job":"name"}`, and
+  `"retry_job": true` to retry, needs the same role as `/up`. The response has a
+  `[brine] job <name>: <state>` line per job. A retry that is needed is refused
+  as `job_retry_required`, and a name the stack does not have as `unknown_job`.
 - **API.** `POST /api/stacks/{name}/up`, `/start`, `/stop`, `/restart`, `/down`
   and `/teardown` work on a host stack as they do on a local one, as one call
   that plans and applies on the host and
