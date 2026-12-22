@@ -42,8 +42,8 @@ async function request(base, url, method, body) {
 }
 async function main() {
   const zip = path.join(root, 'schema.zip');
-  run('curl', ['-fsSL', '--connect-timeout', '15', '--max-time', '120', '--retry', '2', '-o', zip, 'https://github.com/umayr/dill/releases/download/v0.30.0/dill%400.30.0.zip']);
-  assert.equal(createHash('sha256').update(fs.readFileSync(zip)).digest('hex'), '3a60a29621389d10d474723bc9b3e6816bbc38fcc1e88f496d4840d679a1adaf');
+  run('curl', ['-fsSL', '--connect-timeout', '15', '--max-time', '120', '--retry', '2', '-o', zip, 'https://github.com/umayr/dill/releases/download/v0.31.0/dill%400.31.0.zip']);
+  assert.equal(createHash('sha256').update(fs.readFileSync(zip)).digest('hex'), '6a93523ff1a9e8ace5796c38dc57ba2ad04aac44f1e6705439f472a198bbca40');
   const schema = run('unzip', ['-p', zip, 'dill.pkl']);
   assert.ok(schema.length > 100);
   docker('image', 'inspect', 'brine:ci');
