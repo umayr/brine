@@ -72,9 +72,9 @@ test('New stack switches between Local and Git creation without losing either dr
   await expect(page.locator('#local-stack-name')).toHaveValue('keep-me');
 });
 
-test('Snippets and Networks & volumes filter their rows', async ({ page }) => {
+test('Building blocks and Networks & volumes filter their rows', async ({ page }) => {
   await page.goto(url('/recipes'));
-  const filter = page.getByRole('searchbox', { name: 'Filter snippets' });
+  const filter = page.getByRole('searchbox', { name: 'Filter building blocks' });
   const rows = page.locator('#recipes-body [data-row]');
   const total = await rows.count();
   expect(total).toBeGreaterThan(1);

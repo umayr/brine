@@ -9,6 +9,8 @@ import (
 	"io/fs"
 	"net/http"
 	"strings"
+
+	"github.com/umayr/brine/internal/pkl"
 )
 
 //go:embed templates
@@ -37,6 +39,7 @@ var funcMap = template.FuncMap{
 	"toJSON":            toJSON,
 	"imageName":         imageName,
 	"hostsNotAnswering": hostsNotAnswering,
+	"dillSchema":        func() string { return pkl.SchemaURI },
 }
 
 // imageName is what an image is called in a list: its first tag, else its ID.

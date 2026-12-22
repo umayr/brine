@@ -1,6 +1,6 @@
 {{template "layout.html" .}}
 
-{{define "title"}}{{if .Recipe}}Edit {{.Recipe.Name}}{{else}}New Snippet{{end}} — Brine{{end}}
+{{define "title"}}{{if .Recipe}}Edit {{.Recipe.Name}}{{else}}New building block{{end}} — Brine{{end}}
 
 {{define "header"}}{{end}}
 
@@ -15,15 +15,15 @@ document.addEventListener('DOMContentLoaded', () => {
   view.contentDOM.setAttribute('aria-describedby', ta.getAttribute('aria-describedby'));
 });
 </script>
-{{template "ui/crumbs" (dict "Items" (crumbs "Snippets" "/recipes" (or (and .Recipe .Recipe.Name) "New") ""))}}
-<div class="ui-head"><h1 class="ui-head-title">{{if .Recipe}}{{.Recipe.Name}}{{else}}New snippet{{end}}</h1></div>
+{{template "ui/crumbs" (dict "Items" (crumbs "Recipes" "/recipes" (or (and .Recipe .Recipe.Name) "New") ""))}}
+<div class="ui-head"><h1 class="ui-head-title">{{if .Recipe}}{{.Recipe.Name}}{{else}}New building block{{end}}</h1></div>
 <form id="recipe-form" class="lib-form"
   {{if .Recipe}}hx-put="/web/recipes/{{.Recipe.Slug}}"{{else}}hx-post="/web/recipes"{{end}}
   hx-target="#recipe-result"
   hx-swap="innerHTML"
   hx-sync="#recipe-form:drop"
   hx-disabled-elt="#recipe-submit{{if .Recipe}}, #recipe-delete{{end}}"
-  hx-on::before-request="if (event.detail.elt === this) document.getElementById('recipe-result').textContent = 'Saving snippet…'"
+  hx-on::before-request="if (event.detail.elt === this) document.getElementById('recipe-result').textContent = 'Saving building block…'"
   hx-on::send-error="if (event.detail.elt === this) reportSnippetSaveUnconfirmed()"
   hx-on::response-error="if (event.detail.elt === this) reportSnippetSaveUnconfirmed()">
   <div class="ui-form">
@@ -32,7 +32,7 @@ document.addEventListener('DOMContentLoaded', () => {
     <label for="recipe-category">Category</label>
     <input id="recipe-category" type="text" name="category" class="ui-input" value="{{if .Recipe}}{{.Recipe.Category}}{{end}}" placeholder="Web, Database, Patterns...">
     <label for="recipe-description">Description</label>
-    <input id="recipe-description" type="text" name="description" class="ui-input" value="{{if .Recipe}}{{.Recipe.Description}}{{end}}" placeholder="Short description of what this snippet does">
+    <input id="recipe-description" type="text" name="description" class="ui-input" value="{{if .Recipe}}{{.Recipe.Description}}{{end}}" placeholder="Short description of what this building block does">
   </div>
 
   <div class="ui-field">
@@ -50,11 +50,11 @@ document.addEventListener('DOMContentLoaded', () => {
   </div>
 
   <div class="nf-actions">
-    <button id="recipe-submit" type="submit" class="ui-button ui-button-primary">{{if .Recipe}}Save{{else}}Create snippet{{end}}</button>
+    <button id="recipe-submit" type="submit" class="ui-button ui-button-primary">{{if .Recipe}}Save{{else}}Create building block{{end}}</button>
     {{if .Recipe}}
     <button id="recipe-delete" type="button" class="ui-button ui-button-ghost ui-button-sm lib-danger"
       hx-delete="/web/recipes/{{.Recipe.Slug}}" hx-target="body"
-      onclick="return confirm('Delete snippet {{.Recipe.Name}}?')">{{icon "trash-2"}}<span>Delete</span></button>
+      onclick="return confirm('Delete building block {{.Recipe.Name}}?')">{{icon "trash-2"}}<span>Delete</span></button>
     {{end}}
     <div class="nf-actions-end"><a href="/recipes" class="ui-button ui-button-ghost">Cancel</a></div>
   </div>
@@ -63,7 +63,7 @@ document.addEventListener('DOMContentLoaded', () => {
 </form>
 <script>
 function reportSnippetSaveUnconfirmed() {
-  document.getElementById('recipe-result').textContent = 'Snippet save could not be confirmed. Check the snippet list or reopen the saved snippet in another tab before retrying.';
+  document.getElementById('recipe-result').textContent = 'Building block save could not be confirmed. Check the list or reopen the saved building block in another tab before retrying.';
 }
 </script>
 {{end}}

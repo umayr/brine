@@ -114,6 +114,7 @@ var Routes = map[string]Rule{
 	"POST /web/hosts/{host}/images/pull":              {"image.pull", []string{"host"}},
 	"POST /web/images/pull":                           {"image.pull", nil},
 	"POST /web/recipes":                               {"snippet.create", nil},
+	"POST /web/recipe-stacks/{id}":                    {"stack.create", []string{"id"}},
 	"PUT /web/recipes/{slug}":                         {"snippet.update", []string{"slug"}},
 	"DELETE /web/recipes/{slug}":                      {"snippet.delete", []string{"slug"}},
 

@@ -1,0 +1,16 @@
+amends "@dill-schema@"
+
+import "inputs.pkl" as inputs
+
+config {
+  name = "my-app"
+  engine = "docker"
+  services {
+    ["web"] {
+      image = inputs.image
+      restart = "unless-stopped"
+      // Set hostIp to "0.0.0.0" to reach the service from other machines.
+      ports { new Port { target = inputs.containerPort; published = inputs.port; hostIp = "127.0.0.1" } }
+    }
+  }
+}
