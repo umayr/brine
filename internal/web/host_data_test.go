@@ -206,6 +206,22 @@ func TestUpdateReviewKeepsTheSkip(t *testing.T) {
 	}
 }
 
+// A save with no known outcome says the service stays stopped, and asks the
+// person to confirm that the command is no longer running.
+func TestUnknownSaveAsksForTheCommandToBeConfirmedStopped(t *testing.T) {
+	r := dataRig(t, "paired")
+	review := r.plan(nil)
+	r.host.outcome = hostdeploy.OutcomeUnknown
+	r.host.resources = []*agentapi.ResourceResult{{Resource: &agentapi.DeployResource{Kind: "snapshot", Name: "web", Service: "web"}, Verb: "save", State: "unknown"}}
+	out := r.post("/web/stacks/web/host/apply", url.Values{"request": {requestID(t, review)}, "take_over": {"on"}}).Body.String()
+	history := r.historyPage()
+	for _, want := range []string{"web stays stopped", "The command is no longer running"} {
+		if !strings.Contains(history, want) {
+			t.Fatalf("history lacks %q: %s\n%s", want, history, out)
+		}
+	}
+}
+
 // Data can only be accepted where Brine knows it is unknown.
 func TestAcceptNeedsUnknownData(t *testing.T) {
 	r := dataRig(t, "paired")
