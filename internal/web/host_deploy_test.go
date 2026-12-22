@@ -832,3 +832,24 @@ func TestARefusedHostIsNamedNotCalledDisconnected(t *testing.T) {
 		t.Fatal(got)
 	}
 }
+
+// One record that cannot be read is named beside the others, and still blocks a
+// deploy.
+func TestHostHistoryNamesAnUnreadableRecord(t *testing.T) {
+	r := newDeployRig(t)
+	r.store.SetHost("web", "h1")
+	dir := t.TempDir()
+	r.svc.Store = hostdeploy.NewStore(dir)
+	r.post("/web/stacks/web/host/apply", url.Values{"request": {requestID(t, r.post("/web/stacks/web/host/plan", nil).Body.String())}})
+	bad := strings.Repeat("f", 32) + ".json"
+	if err := os.WriteFile(filepath.Join(dir, "web", bad), []byte("{"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	body := r.do("GET", "/web/stacks/web/host/history", r.session, nil).Body.String()
+	if !strings.Contains(body, filepath.Join("web", bad)) || !strings.Contains(body, "Succeeded") || strings.Contains(body, "No request has been sent") {
+		t.Fatal(body)
+	}
+	if w := r.post("/web/stacks/web/host/plan", nil); strings.Contains(w.Body.String(), "data-request=") || r.host.applies != 1 {
+		t.Fatal(w.Body.String())
+	}
+}

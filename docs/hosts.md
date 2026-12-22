@@ -214,8 +214,9 @@ older `dill` ignores the marker and does not wait.
   removed from the record.
 - A project is uploaded as a snapshot, unpacked into a folder only root can
   read. Links in it must be relative and stay inside it. Snapshots can hold
-  credentials. The one a stack's last deploy used, and those of running requests,
-  are kept; nothing is removed unless an operator removes it.
+  credentials. After a deploy that succeeded, Brine removes the copies that no
+  record it keeps uses, never the last deploy's or a running request's; one that
+  cannot be removed is tried again after the next deploy.
 - Planning needs deploy access, because Pkl can read files and the network on the
   host. Closing a deploy's connection never stops it: cancel it, or read its
   status by its request ID.
@@ -600,7 +601,13 @@ unresolved. Git auto-deploy, when it is on, follows the stack to its new target.
   otherwise answers 409 with the reason; `remove_containers` makes no difference
   there.
 - **History, Activity and Attention.** The History tab lists the stack's deploy
-  records. Activity has a **Host deploys** source with every request that was
+  records. Brine keeps the 20 newest resolved ones of a stack, every unresolved
+  one, those that say what runs on each host now, and those whose saved data the
+  host still has. **Go back to this version** is offered only where the host
+  still has the files and images. A record that cannot be read is named, and the
+  stack cannot be deployed until it can be read or is removed. Dill keeps every
+  request ID and outcome in its journal, and drops what became of each resource
+  once a stack has 20 newer requests. Activity has a **Host deploys** source with every request that was
   sent, Dill's outcome and reason as reported, and whether it came from the
   browser, the API or a webhook. Attention raises a stack whose newest request
   failed, was declined or cancelled, has an unknown outcome (acknowledged or

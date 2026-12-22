@@ -82,7 +82,8 @@ service HostService {
   // outcome, which unblocks the stack. Needs deploy.
   rpc Acknowledge(AcknowledgeRequest) returns (AcknowledgeResponse);
 
-  // Snapshots are never removed automatically.
+  // The agent removes no snapshot by itself. Brine removes those no record of
+  // the stack uses; RemoveSnapshot refuses the current one and those in use.
   rpc ListSnapshots(ListSnapshotsRequest) returns (ListSnapshotsResponse);
   rpc RemoveSnapshot(RemoveSnapshotRequest) returns (RemoveSnapshotResponse);
   // ListDataSnapshots lists what was saved of a stack's data, as Dill records

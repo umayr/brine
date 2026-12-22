@@ -80,6 +80,31 @@ type fakeHost struct {
 	resourcesErr error
 	// saved is the host's list of snapshots; nil is one that cannot be read.
 	saved []*agentapi.DataSnapshot
+	// copies are the host's project copies, and removed those Brine removed.
+	copies    []*agentapi.Snapshot
+	removed   []string
+	removeErr error
+	images    []*agentapi.Image // nil is a list that cannot be read
+}
+
+func (f *fakeHost) ListImages(context.Context, *agentapi.ListImagesRequest, ...grpc.CallOption) (*agentapi.ListImagesResponse, error) {
+	if f.images == nil {
+		return nil, io.ErrUnexpectedEOF
+	}
+	return &agentapi.ListImagesResponse{Images: f.images}, nil
+}
+
+func (f *fakeHost) ListSnapshots(context.Context, *agentapi.ListSnapshotsRequest, ...grpc.CallOption) (*agentapi.ListSnapshotsResponse, error) {
+	return &agentapi.ListSnapshotsResponse{Snapshots: f.copies}, nil
+}
+
+func (f *fakeHost) RemoveSnapshot(_ context.Context, in *agentapi.RemoveSnapshotRequest, _ ...grpc.CallOption) (*agentapi.RemoveSnapshotResponse, error) {
+	if f.removeErr != nil {
+		return nil, f.removeErr
+	}
+	f.removed = append(f.removed, in.GetSnapshotId())
+	f.copies = slices.DeleteFunc(f.copies, func(c *agentapi.Snapshot) bool { return c.GetSnapshotId() == in.GetSnapshotId() })
+	return &agentapi.RemoveSnapshotResponse{}, nil
 }
 
 func (f *fakeHost) ListDataSnapshots(context.Context, *agentapi.ListDataSnapshotsRequest, ...grpc.CallOption) (*agentapi.ListDataSnapshotsResponse, error) {

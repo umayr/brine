@@ -114,7 +114,8 @@ type HostServiceClient interface {
 	// Acknowledge records that someone inspected the target after an unknown
 	// outcome, which unblocks the stack. Needs deploy.
 	Acknowledge(ctx context.Context, in *AcknowledgeRequest, opts ...grpc.CallOption) (*AcknowledgeResponse, error)
-	// Snapshots are never removed automatically.
+	// The agent removes no snapshot by itself. Brine removes those no record of
+	// the stack uses; RemoveSnapshot refuses the current one and those in use.
 	ListSnapshots(ctx context.Context, in *ListSnapshotsRequest, opts ...grpc.CallOption) (*ListSnapshotsResponse, error)
 	RemoveSnapshot(ctx context.Context, in *RemoveSnapshotRequest, opts ...grpc.CallOption) (*RemoveSnapshotResponse, error)
 	// ListDataSnapshots lists what was saved of a stack's data, as Dill records
@@ -493,7 +494,8 @@ type HostServiceServer interface {
 	// Acknowledge records that someone inspected the target after an unknown
 	// outcome, which unblocks the stack. Needs deploy.
 	Acknowledge(context.Context, *AcknowledgeRequest) (*AcknowledgeResponse, error)
-	// Snapshots are never removed automatically.
+	// The agent removes no snapshot by itself. Brine removes those no record of
+	// the stack uses; RemoveSnapshot refuses the current one and those in use.
 	ListSnapshots(context.Context, *ListSnapshotsRequest) (*ListSnapshotsResponse, error)
 	RemoveSnapshot(context.Context, *RemoveSnapshotRequest) (*RemoveSnapshotResponse, error)
 	// ListDataSnapshots lists what was saved of a stack's data, as Dill records

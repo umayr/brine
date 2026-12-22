@@ -1489,8 +1489,14 @@ func ResultOf(r *Record) *agentapi.DeployResult {
 // outcome never goes back to running, and a success promotes the secret files
 // the request needed, however Brine learned of it.
 func (s *Service) keep(r *Record, res *agentapi.DeployResult) error {
-	if r.Final() && (res.GetOutcome() == OutcomeRunning || res.GetOutcome() == "") {
+	wasFinal := r.Final()
+	if wasFinal && (res.GetOutcome() == OutcomeRunning || res.GetOutcome() == "") {
 		return nil
+	}
+	// Dill drops the resources of old requests from its journal, so an answer
+	// without them does not replace those kept here.
+	if wasFinal && res.GetOutcome() == r.Outcome && len(res.GetResources()) == 0 {
+		res.Resources = ResultOf(r).GetResources()
 	}
 	// Dill does not keep why it declined: only the answer of the Apply has it,
 	// and a later Status must not lose it.
@@ -1722,6 +1728,9 @@ func (s *Service) drive(ctx context.Context, c agentapi.HostServiceClient, stack
 			return
 		}
 		final = rec
+		if rec.Final() {
+			s.retire(rec)
+		}
 	}
 	for {
 		m, err := stream.Recv()

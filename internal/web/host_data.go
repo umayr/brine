@@ -555,10 +555,8 @@ func (h *Handler) hostSnapshots(w http.ResponseWriter, r *http.Request) {
 // usesSnapshots reports whether a plan of the stack on this host ever had a
 // snapshot step.
 func (h *Handler) usesSnapshots(stack, host string) bool {
-	records, err := h.hostDeploy.Store.List(stack)
-	if err != nil {
-		return false
-	}
+	// Those that can be read are enough to say it did.
+	records, _ := h.hostDeploy.Store.List(stack)
 	return slices.ContainsFunc(records, func(rec *hostdeploy.Record) bool {
 		if rec.Host != host {
 			return false
