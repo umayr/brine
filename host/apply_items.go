@@ -405,6 +405,13 @@ func (a *applyRun) settle(err error, outcome Outcome, reason Reason, text string
 	if errors.As(err, &back) {
 		a.restored(back.Services, text)
 	}
+	for _, it := range a.items {
+		res := it.res.Resource
+		if note := a.notes[res.Service]; note != "" && res.Kind == Container && it.res.Detail == "" &&
+			it.res.Verb != VerbRemove && it.res.Verb != VerbKeep {
+			it.res.Detail = note
+		}
+	}
 }
 
 // restored notes the services whose previous containers are back. What was

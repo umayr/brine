@@ -250,7 +250,7 @@ func (h *Host) dryRun(ctx context.Context, ev *evaluated) (*preparedUp, error) {
 			computed = p
 			found, foundErr = observe(ctx, engine, ev, p)
 			if foundErr == nil {
-				foundErr = h.observeSnapshots(ctx, engine, engineID, ev, &found)
+				foundErr = h.observeSnapshots(ctx, engine, engineID, ev, p, &found)
 			}
 		},
 	})
@@ -408,7 +408,9 @@ type observed struct {
 	lastImages map[string]string
 	runs       map[string]bool
 	shared     map[string][]string
-	left       map[string]string // why a service with a command left running is not started
+	left       map[string]*leftover // what earlier saves left behind
+	allowed    map[string]runnerAnswer
+	stack      string
 	// published and sight are what holds host ports.
 	published []orchestrator.PublishedPort
 	sight     visibility

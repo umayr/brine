@@ -1199,6 +1199,50 @@ func (p *PodmanEngine) EnsureVolume(ctx context.Context, name, stackName string)
 	return nil
 }
 
+// CreateSnapshotMarker creates a marker. One that is there already is an
+// error: the create would leave its labels, which name another run.
+func (p *PodmanEngine) CreateSnapshotMarker(ctx context.Context, name string, labels map[string]string) error {
+	v, err := p.InspectVolume(ctx, name)
+	if err != nil {
+		return err
+	}
+	if v != nil {
+		return fmt.Errorf("volume %s is there already", name)
+	}
+	_, err = podmanvolumes.Create(p.operationContext(ctx), entitiesTypes.VolumeCreateOptions{Name: name, Labels: labels}, nil)
+	return err
+}
+
+// ListSnapshotMarkers lists the volumes of a stack's markers.
+func (p *PodmanEngine) ListSnapshotMarkers(ctx context.Context, stack string) ([]VolumeInfo, error) {
+	reports, err := podmanvolumes.List(p.operationContext(ctx), new(podmanvolumes.ListOptions).WithFilters(map[string][]string{
+		"label": {JobStackLabel + "=" + stack},
+	}))
+	if err != nil {
+		return nil, err
+	}
+	out := make([]VolumeInfo, 0, len(reports))
+	for _, v := range reports {
+		out = append(out, VolumeInfo{Name: v.Name, Labels: v.Labels})
+	}
+	return out, nil
+}
+
+// RemoveSnapshotMarker removes a marker, and no other volume.
+func (p *PodmanEngine) RemoveSnapshotMarker(ctx context.Context, name string) error {
+	v, err := p.InspectVolume(ctx, name)
+	if err != nil || v == nil {
+		return err
+	}
+	if v.Labels[SnapshotRunLabel] == "" {
+		return fmt.Errorf("volume %s is not a snapshot marker; retained", name)
+	}
+	if err := podmanvolumes.Remove(p.operationContext(ctx), name, nil); err != nil && !podmanNotFound(err) {
+		return fmt.Errorf("removing snapshot marker %s: %w", name, err)
+	}
+	return nil
+}
+
 // ListStackVolumes returns volumes labelled as owned by the stack.
 func (p *PodmanEngine) ListStackVolumes(ctx context.Context, stackName string) ([]string, error) {
 	opts := new(podmanvolumes.ListOptions).WithFilters(map[string][]string{

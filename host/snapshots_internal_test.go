@@ -64,7 +64,8 @@ func TestSnapshotRecords(t *testing.T) {
 	defer state.Close()
 	h := &Host{state: state}
 	a := &applyRun{h: h, stack: "app", engineID: "DAEMON", out: newEmitter("id", nil), byKey: map[string]*item{},
-		req: ApplyRequest{RequestID: strings.Repeat("a", 32)}, ev: &evaluated{}}
+		req: ApplyRequest{RequestID: strings.Repeat("a", 32)}, ev: &evaluated{cfg: &config.DillConfig{Services: map[string]*config.Service{
+			"db": {Image: "app", Snapshot: &config.Snapshot{Image: "tool"}}}}}}
 	records := &snapshotRecords{a: a}
 	first, err := records.Saving("db", "sha256:one")
 	if err != nil || len(first) != 32 {
@@ -173,7 +174,9 @@ func TestSnapshotSteps(t *testing.T) {
 func TestNoSnapshotBlock(t *testing.T) {
 	cfg := &config.DillConfig{Services: map[string]*config.Service{"web": {Image: "app"}}}
 	found := observed{}
-	if err := (&Host{}).observeSnapshots(context.Background(), nil, "DAEMON", &evaluated{cfg: cfg}, &found); err != nil || found.runs != nil {
+	// Nor does it read anything but the records, when it starts no service.
+	run, ctx := leftoverRun(t, nil)
+	if err := run.h.observeSnapshots(ctx, nil, "DAEMON", &evaluated{cfg: cfg, stack: "s"}, &plan.Plan{}, &found); err != nil || found.runs != nil {
 		t.Fatal(err)
 	}
 	for _, value := range []any{cfg, Request{Action: Up}, Plan{}} {
@@ -195,7 +198,7 @@ func TestSnapshotTimeoutAndLeftoverChecks(t *testing.T) {
 	cfg := &config.DillConfig{Services: map[string]*config.Service{
 		"db": {Image: "app", Snapshot: &config.Snapshot{Image: "tool", Timeout: &long}}}}
 	steps := []SnapshotStep{{Service: "db", Action: SnapshotSave}}
-	found := observed{left: map[string]string{"db": "left running"}}
+	found := observed{stack: "s", left: map[string]*leftover{"db": {service: "db", container: "x"}}}
 	computed := &plan.Plan{Changes: []plan.Change{{Service: "db", Kind: plan.KindNoop}}}
 	// The default bounds a request that names none.
 	for timeout, want := range map[time.Duration]string{0: defaultTimeout.String(), time.Minute: "1m0s"} {

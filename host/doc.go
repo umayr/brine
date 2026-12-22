@@ -109,7 +109,30 @@
 // The same container can be left running by a killed process. The next save of
 // the service stops it. Everything else of Dill's that would start the service,
 // Up, Start, Restart, Recover and the dill command, refuses while it runs and
-// names it: let it finish or stop it with the engine, then try again.
+// names it: let it finish or stop it with the engine, then try again, or
+// acknowledge the request.
+//
+// A block that names a host command ([HostSnapshot] in the schema) is run by
+// [Options.Snapshots] instead of a container; nil, or a name it does not allow,
+// fails [CheckSnapshot]. The service is started only once the runner proves the
+// run has stopped: by succeeded, failed, stopped or, after a Cancel that
+// worked, not_started. A save whose run is [HostStopped] is recorded failed,
+// and a later restore has to treat it as unknown. While the command may run, an
+// empty volume named as the snapshot container marks it on the engine. It is
+// not one of the stack's volumes, and teardown leaves it. The dill command,
+// which cannot read the host's records, goes by the marker alone, so one that
+// was removed or pruned leaves only this host refusing.
+//
+// What a save left behind is settled by the next Up, Start, Restart or Recover
+// that puts a container back, for every service it starts or replaces, whether
+// or not the recipe still gives it a snapshot block. An Up of a service without
+// one cannot save, so there a leftover of an unacknowledged request is a failed
+// [CheckSnapshot]. A run proven stopped is noted and the marker
+// removed. Once the request that left it is acknowledged with
+// [Host.Acknowledge], a running snapshot container is stopped, and a host
+// command is cancelled and looked up: one still running refuses, and one the
+// runner cannot answer for is passed on the operator's word, which the result's
+// detail of the service says.
 //
 // The request's Timeout bounds a save too; the block's timeout does not extend
 // it. A plan says so, with an unknown [CheckSnapshot], when the block allows

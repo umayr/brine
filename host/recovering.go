@@ -71,10 +71,16 @@ func (h *Host) observeRecover(ctx context.Context, request Request, engine orche
 	// Putting a container back starts it, and there is no recipe to say which
 	// services save their data.
 	if request.Recover != RecoverCurrent {
+		var services []string
 		for _, p := range out.found {
-			if err := orchestrator.CheckSnapshotIdle(ctx, engine, stack, p.Service); err != nil {
-				return fail(err)
-			}
+			services = append(services, p.Service)
+		}
+		left, err := h.leftovers(ctx, engine, engineID, stack, services)
+		if err != nil {
+			return fail(err)
+		}
+		if err := blocking(left, stack); err != nil {
+			return fail(err)
 		}
 	}
 	type reviewed struct{ Name, Service, ID, Verb string }
@@ -193,6 +199,16 @@ func (a *applyRun) runRecover(ctx context.Context) (Result, error) {
 	}
 	if applyHook != nil {
 		applyHook("gated")
+	}
+	// Putting a container back starts it.
+	if r.Recover != RecoverCurrent {
+		var services []string
+		for _, p := range found.found {
+			services = append(services, p.Service)
+		}
+		if err := a.clearLeftovers(ctx, engine, services, nil); err != nil {
+			return a.finish(ctx, err)
+		}
 	}
 	a.with(func() { a.buildRecover(found) })
 	if err := a.pending.Start(); err != nil {

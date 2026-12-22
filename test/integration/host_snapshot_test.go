@@ -181,11 +181,11 @@ func TestHostApplySnapshot(t *testing.T) {
 	}
 }
 
-// A process killed during a save leaves the request and the record unknown; the
-// next update stops the command it left before saving again.
-func TestHostApplySnapshotKilled(t *testing.T) {
+// killedSave is a stack whose update was killed while the snapshot command ran:
+// the service is stopped, the command runs on and the request is unknown.
+func killedSave(t *testing.T) (f snapshotFixture, id string) {
 	proxiedFixture, proxy := proxied(t)
-	f := snapshotFixture{proxiedFixture}
+	f = snapshotFixture{proxiedFixture}
 	f.removeVolumes()
 	runEngine(t, f.env, "pull", snapshotOtherImage)
 	f.use(applyImage, copyData)
@@ -196,7 +196,7 @@ func TestHostApplySnapshotKilled(t *testing.T) {
 	p := f.plan(r)
 	held := proxy.add(call(http.MethodPost, pathWait), false, 0)
 	held.armed.Store(true)
-	id := f.id()
+	id = f.id()
 	child := f.startChild(id, r, p)
 	select {
 	case <-held.hit:
@@ -221,25 +221,80 @@ func TestHostApplySnapshotKilled(t *testing.T) {
 	if _, running := f.container(); running {
 		t.Fatal("the service was not stopped for the save")
 	}
+	return f, id
+}
+
+func (f snapshotFixture) helpers() string {
+	f.t.Helper()
+	return runEngine(f.t, f.env, "ps", "-a", "--filter", "label=dill.job-stack="+f.stack, "--format", "{{.Names}}")
+}
+
+// withoutBlock is the service on image with its snapshot block taken out.
+func (f snapshotFixture) withoutBlock(image string) host.Request {
+	body, _, _ := strings.Cut(snapshotDB(image, ""), "\nsnapshot {")
+	f.recipeWith(snapshotVolumes, map[string]string{"db": body})
+	r := f.request()
+	r.Recipe.Variables = map[string]string{"VALUE": "x"}
+	r.Timeout = time.Minute
+	return r
+}
+
+func (f snapshotFixture) cliStartRefuses(name string) {
+	f.t.Helper()
+	start := exec.Command(f.bin, "--engine", f.env, "-f", filepath.Join(f.root, "main.pkl"), "-p", f.stack, "start")
+	start.Env = append(os.Environ(), "VALUE=x")
+	if out, err := start.CombinedOutput(); err == nil || !strings.Contains(string(out), name) {
+		f.t.Fatal("dill start beside a snapshot command:", err, string(out))
+	}
+	if _, running := f.container(); running {
+		f.t.Fatal("started beside a snapshot command")
+	}
+}
+
+func (f snapshotFixture) hostStartRefuses() {
+	f.t.Helper()
+	for _, action := range []host.Action{host.Start, host.Restart} {
+		_, err := f.h.Plan(f.ctx, f.removal(action, true))
+		if reasonOf(f.t, err) != host.ReasonSnapshotFailed || !strings.Contains(failureDetail(err), "dill-snapshot-") {
+			f.t.Fatal(action, err, failureDetail(err))
+		}
+	}
+}
+
+// startsAfterAck is what an acknowledged leftover container allows: the dill
+// command still refuses, and a host start stops it and starts the service.
+func (f snapshotFixture) startsAfterAck(id string) {
+	f.t.Helper()
+	if _, err := f.h.Acknowledge(f.ctx, id); err != nil {
+		f.t.Fatal(err)
+	}
+	f.cliStartRefuses("dill-snapshot-")
+	r := f.removal(host.Start, true)
+	if res, err := f.apply(r, f.plan(r)); err != nil || res.Outcome != host.OutcomeSucceeded {
+		f.t.Fatal(err, failureDetail(err), res)
+	}
+	if _, running := f.container(); !running || f.helpers() != "" {
+		f.t.Fatal("running:", running, "containers left:", f.helpers())
+	}
+}
+
+// A process killed during a save leaves the request and the record unknown, and
+// nothing starts the service beside the command it left until the request is
+// acknowledged.
+func TestHostApplySnapshotKilled(t *testing.T) {
+	f, id := killedSave(t)
+	f.hostStartRefuses()
+	f.cliStartRefuses("dill-snapshot-")
+	f.startsAfterAck(id)
+}
+
+// An acknowledged update stops the command that was left before saving again.
+func TestHostApplySnapshotKilledSavesAgain(t *testing.T) {
+	f, id := killedSave(t)
 	if _, err := f.h.Acknowledge(f.ctx, id); err != nil {
 		t.Fatal(err)
 	}
-	// The command still runs, so nothing starts the service beside it.
-	for _, action := range []host.Action{host.Start, host.Restart} {
-		_, err := f.h.Plan(f.ctx, f.removal(action, true))
-		if reasonOf(t, err) != host.ReasonSnapshotFailed || !strings.Contains(failureDetail(err), "dill-snapshot-") {
-			t.Fatal(action, err, failureDetail(err))
-		}
-	}
-	start := exec.Command(f.bin, "--engine", f.env, "-f", filepath.Join(f.root, "main.pkl"), "-p", f.stack, "start")
-	start.Env = append(os.Environ(), "VALUE=x")
-	if out, err := start.CombinedOutput(); err == nil || !strings.Contains(string(out), "dill-snapshot-") {
-		t.Fatal("dill start beside a running save:", err, string(out))
-	}
-	if _, running := f.container(); running {
-		t.Fatal("started beside a running save")
-	}
-	r = f.use(snapshotOtherImage, copyData)
+	r := f.use(snapshotOtherImage, copyData)
 	if res, err := f.apply(r, f.plan(r)); err != nil || res.Outcome != host.OutcomeSucceeded {
 		t.Fatal(err, failureDetail(err), res)
 	}
@@ -247,7 +302,37 @@ func TestHostApplySnapshotKilled(t *testing.T) {
 	if records[0].State != host.SnapshotSaved || f.saved(records[0].ID) != "before" {
 		t.Fatal(records)
 	}
-	if left := runEngine(t, f.env, "ps", "-a", "--filter", "label=dill.job-stack="+f.stack, "--format", "{{.Names}}"); left != "" {
+	if left := f.helpers(); left != "" {
 		t.Fatal("containers left:", left)
+	}
+}
+
+// Taking the block out of the recipe does not free the service of the command
+// its save left.
+func TestHostApplySnapshotBlockRemoved(t *testing.T) {
+	for _, settle := range []string{"start", "up"} {
+		t.Run(settle, func(t *testing.T) {
+			f, id := killedSave(t)
+			r := f.withoutBlock(applyImage)
+			f.hostStartRefuses()
+			f.cliStartRefuses("dill-snapshot-")
+			p := f.plan(r)
+			if !slices.ContainsFunc(p.Checks, func(c host.Check) bool { return c.ID == host.CheckSnapshot && c.Status == host.CheckFail }) {
+				t.Fatal(p.Checks)
+			}
+			if settle == "start" {
+				f.startsAfterAck(id)
+				return
+			}
+			if _, err := f.h.Acknowledge(f.ctx, id); err != nil {
+				t.Fatal(err)
+			}
+			if res, err := f.apply(r, f.plan(r)); err != nil || res.Outcome != host.OutcomeSucceeded {
+				t.Fatal(err, failureDetail(err), res)
+			}
+			if _, running := f.container(); !running || f.helpers() != "" {
+				t.Fatal("running:", running, "containers left:", f.helpers())
+			}
+		})
 	}
 }

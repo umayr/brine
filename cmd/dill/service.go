@@ -238,13 +238,8 @@ func runDirectStart(ctx context.Context, opts commandOptions, args []string, res
 			return config.ErrSecretUnavailable
 		}
 	}
-	for service, svc := range selected {
-		if svc.Snapshot == nil {
-			continue
-		}
-		if err := orchestrator.CheckSnapshotIdle(ctx, engine, stack, service); err != nil {
-			return err
-		}
+	if err := orchestrator.CheckSnapshotIdle(ctx, engine, stack, slices.Collect(maps.Keys(selected))...); err != nil {
+		return err
 	}
 	if opts.DryRun {
 		for service := range selected {

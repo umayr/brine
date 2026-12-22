@@ -81,6 +81,10 @@ type DeployOptions struct {
 	Snapshots SnapshotRecorder
 	// SkipSnapshots names services that are replaced without their save.
 	SkipSnapshots []string
+	// SnapshotRunner runs the host commands of snapshot blocks that name one.
+	SnapshotRunner SnapshotRunner
+	// RequestID, when set, is noted on what a save leaves behind.
+	RequestID string
 	// RecoverPanics returns a panic in a goroutine Deploy starts as a
 	// [PanicError].
 	RecoverPanics bool
@@ -400,7 +404,7 @@ func Deploy(ctx context.Context, cfg *Config, o DeployOptions) error {
 	if err := hooked.pullMounting(ctx, hookJobs); err != nil {
 		return err
 	}
-	saves := &snapshotRun{engine: raw, stack: o.Stack, recorder: o.Snapshots}
+	saves := &snapshotRun{engine: raw, stack: o.Stack, recorder: o.Snapshots, runner: o.SnapshotRunner, request: o.RequestID}
 	candidates := snapshotCandidates(selected, actions, o.SkipSnapshots)
 	if saves.recorder != nil {
 		if err := saves.pull(ctx, selected, candidates); err != nil {
@@ -427,14 +431,16 @@ func Deploy(ctx context.Context, cfg *Config, o DeployOptions) error {
 	if err := saves.find(ctx, selected, actions, candidates); err != nil {
 		return err
 	}
-	// A service that saves below stops what was left behind; any other with a
-	// snapshot block is not started beside it.
+	// A service that saves below stops what was left behind; no other is
+	// started beside it, whether or not it still has a snapshot block.
+	var idle []string
 	for _, name := range slices.Sorted(maps.Keys(actions)) {
-		if s := selected[name]; s != nil && s.Snapshot != nil && saves.needs[name] == nil {
-			if err := orchestrator.CheckSnapshotIdle(ctx, raw, o.Stack, name); err != nil {
-				return err
-			}
+		if saves.needs[name] == nil {
+			idle = append(idle, name)
 		}
+	}
+	if err := orchestrator.CheckSnapshotIdle(ctx, raw, o.Stack, idle...); err != nil {
+		return err
 	}
 	observe := map[string]bool{}
 	for name := range saves.needs {

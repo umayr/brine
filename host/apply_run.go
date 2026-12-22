@@ -3,6 +3,7 @@ package host
 import (
 	"context"
 	"errors"
+	"maps"
 	"regexp"
 	"slices"
 	"strings"
@@ -144,6 +145,8 @@ type applyRun struct {
 	kept []keptTag
 	// steps are the saves of the plan the gate compared.
 	steps []SnapshotStep
+	// notes are added to the result's detail of a service's container.
+	notes map[string]string
 
 	mu            sync.Mutex
 	started       bool // the journal says running: the first change may be made
@@ -275,6 +278,8 @@ func (a *applyRun) run(ctx context.Context) (Result, error) {
 		Rollback:        r.Rollback,
 		Snapshots:       recorder,
 		SkipSnapshots:   r.SkipSnapshots,
+		SnapshotRunner:  h.snapshots,
+		RequestID:       a.req.RequestID,
 		Timeout:         timeout,
 		Open:            h.opener(ev, a.files, &a.engine, &a.engineID),
 		Gate:            a.gate,
@@ -332,7 +337,7 @@ func (a *applyRun) gate(ctx context.Context, p *core.Plan) error {
 		if found, err = observe(ctx, a.engine, a.ev, p); err != nil {
 			return err
 		}
-		if err = a.h.observeSnapshots(ctx, a.engine, a.engineID, a.ev, &found); err != nil {
+		if err = a.h.observeSnapshots(ctx, a.engine, a.engineID, a.ev, p, &found); err != nil {
 			return err
 		}
 		reviewed, err = a.h.review(a.ev, a.files, a.engineID, p, found)
@@ -349,6 +354,14 @@ func (a *applyRun) gate(ctx context.Context, p *core.Plan) error {
 	if failed := checkFailure(reviewed.Checks); failed != nil {
 		a.failed = failed.Checks
 		return failed
+	}
+	// Before anything is changed, and after every reason not to go on.
+	saving := map[string]bool{}
+	for _, step := range a.steps {
+		saving[step.Service] = step.Action == SnapshotSave
+	}
+	if err := a.clearLeftovers(ctx, a.engine, slices.Sorted(maps.Keys(found.left)), saving); err != nil {
+		return err
 	}
 	a.found = found
 	if applyHook != nil {

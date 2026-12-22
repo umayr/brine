@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"maps"
+	"regexp"
 	"slices"
 	"strings"
 )
@@ -50,6 +51,9 @@ func (s *Service) ImageRef() string { return cmp.Or(s.PinnedImage, s.Image) }
 
 // Snapshot saves a service's data before its image changes.
 type Snapshot struct {
+	// Host names a command of the host instead of a container. With it, only
+	// SaveWhile, Keep and Timeout are set.
+	Host        string            `json:"host,omitempty"`
 	Image       string            `json:"image"`
 	Save        []string          `json:"save"`
 	User        string            `json:"user,omitempty"`
@@ -96,14 +100,24 @@ func (c *DillConfig) SnapshotServices() []string {
 	return out
 }
 
+var snapshotHostName = regexp.MustCompile(`^[a-z0-9][a-z0-9._-]{0,62}$`)
+
 func validateSnapshots(cfg *DillConfig) error {
 	for _, name := range cfg.SnapshotServices() {
 		s := cfg.Services[name].Snapshot
 		refuse := func(format string, args ...any) error {
 			return fmt.Errorf("service %q snapshot: "+format, append([]any{name}, args...)...)
 		}
-		if strings.TrimSpace(s.Image) == "" || len(s.Save) == 0 || strings.TrimSpace(s.Save[0]) == "" {
-			return refuse("it requires image and save")
+		switch {
+		case s.Host != "":
+			if !snapshotHostName.MatchString(s.Host) {
+				return refuse("invalid host name")
+			}
+			if s.Image != "" || len(s.Save) != 0 || s.User != "" || len(s.Environment)+len(s.Mounts)+len(s.Secrets) != 0 {
+				return refuse("a host command takes none of a container's settings")
+			}
+		case strings.TrimSpace(s.Image) == "" || len(s.Save) == 0 || strings.TrimSpace(s.Save[0]) == "":
+			return refuse("it requires image and save, or host")
 		}
 		if _, err := s.Workload().NormalizedVolumes(); err != nil {
 			return refuse("%w", err)
@@ -156,6 +170,9 @@ func (c *DillConfig) StorageWorkloads() []StorageWorkload {
 		out = append(out, w)
 	}
 	for _, name := range c.SnapshotServices() {
+		if c.Services[name].Snapshot.Host != "" {
+			continue
+		}
 		out = append(out, StorageWorkload{Name: SnapshotWorkload(name), Job: true, Workload: c.Services[name].Snapshot.Workload()})
 	}
 	return out
