@@ -70,6 +70,14 @@ For rootless Podman, choose **Podman, rootless**:
 - Rootless Docker is not offered. An agent on rootless Docker that you started
   yourself shows as `Docker <version>, rootless`, and **Edit** offers Docker.
 
+A stack whose host cannot be reached (not connected, refused or revoked) can
+be **moved to another host** from its page, after you type its name. Brine keeps
+the recipe and files, sends nothing to the old host and turns Git auto-deploy
+off; what ran there may still be running. Triggers and scheduled backups made
+for the old host must be saved again, and the next deploy is reviewed as usual.
+While the old host is still paired, a request with no final answer blocks the
+move: revoke the host first if it is gone for good.
+
 Keep `/var/lib/brine-agent` (`~/brine-agent` on rootless Podman) on the host:
 it holds the agent's key. To upgrade
 the agent, replace its container with a newer image and the same folders; it
