@@ -590,6 +590,11 @@ func waitReady(ctx context.Context, engine orchestrator.Engine, containerID stri
 	var lastWaitEmit time.Time
 	for {
 		ready, err := engine.IsReady(ctx, containerID, hasHealthCheck)
+		// Another service's failure cancels this read. Podman's client words
+		// that as a request that failed, which is not the engine being away.
+		if err != nil && ctx.Err() != nil {
+			err = ctx.Err()
+		}
 		if err != nil {
 			return fmt.Errorf("service %q readiness check: %w", name, err)
 		}
