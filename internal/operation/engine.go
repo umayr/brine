@@ -87,6 +87,10 @@ func (e *Engine) EnsureNetwork(ctx context.Context, name string) error {
 	done("", err)
 	return err
 }
+
+// Unwrap gives what reads the adapter's own state.
+func (e *Engine) Unwrap() any { return e.Engine }
+
 func (e *Engine) EnsureVolume(ctx context.Context, name, stack string) error {
 	done := e.Recorder.Begin("volume", name, "ensure")
 	err := e.Engine.EnsureVolume(ctx, name, stack)

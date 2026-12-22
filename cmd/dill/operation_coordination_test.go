@@ -281,6 +281,8 @@ func (f *coordinatedDockerFixture) serve(w http.ResponseWriter, r *http.Request)
 		f.networkExists = true
 		w.WriteHeader(201)
 		json.NewEncoder(w).Encode(map[string]any{"Id": strings.Repeat("e", 64), "Warning": ""})
+	case path == "/volumes" && r.Method == "GET":
+		json.NewEncoder(w).Encode(map[string]any{"Volumes": []any{}})
 	case path == "/volumes/app_data":
 		if f.missingVolume {
 			w.WriteHeader(404)

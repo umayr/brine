@@ -20,15 +20,30 @@ type leftover struct {
 	command   string // the host command's name
 	marker    bool
 
+	// restore marks a service whose data is unknown, whatever still runs.
+	restore    bool
+	recorded   bool // this host has a note of the restore, not only the mark
+	restored   bool // its command succeeded
+	exists     bool // the service has a container
+	snapshotID string
+	safety     string // the save made before the restore
+
 	stopped      bool // the command is proven to have stopped
 	state        HostRunState
 	acknowledged bool // the operator accepted the request's unknown outcome
 }
 
 // blocks reports that the service is not to be started.
-func (l *leftover) blocks() bool { return l != nil && !l.stopped && !l.acknowledged }
+func (l *leftover) blocks() bool { return l != nil && (l.restore || !l.stopped && !l.acknowledged) }
 
 func (l *leftover) refusal(stack string) error {
+	if l.restore {
+		if l.exists {
+			_, text, _ := unknownCheck(Request{}, l)
+			return fmt.Errorf("%w: %s", orchestrator.ErrDataUnknown, text)
+		}
+		return orchestrator.DataUnknownRefusal(l.service, l.runID)
+	}
 	if l.container != "" {
 		return orchestrator.SnapshotContainerRefusal(stack, l.service)
 	}
@@ -52,7 +67,19 @@ func (h *Host) leftovers(ctx context.Context, engine orchestrator.Engine, engine
 	out := map[string]*leftover{}
 	for _, service := range services {
 		l := &leftover{service: service}
-		switch left := found[service]; {
+		left := found[service]
+		note, marked := file.Restores[service], left.Marker[orchestrator.SnapshotOperationLabel] == string(SnapshotOperationRestore)
+		if note != nil && !note.Marked && !marked {
+			note = nil
+		}
+		if note != nil || marked {
+			if err := h.restoreLeftover(ctx, engine, stack, l, note, left, file); err != nil {
+				return nil, err
+			}
+			out[service] = l
+			continue
+		}
+		switch {
 		case left.Container != nil:
 			l.container = left.Container.ID
 			l.runID, l.requestID = left.Container.Labels[orchestrator.SnapshotRunLabel], left.Container.Labels[orchestrator.SnapshotRequestLabel]
@@ -90,43 +117,200 @@ func (h *Host) leftovers(ctx context.Context, engine orchestrator.Engine, engine
 	return out, nil
 }
 
+// restoreLeftover reads what an earlier restore left. The note says which run;
+// without one, of another host's state, the mark does.
+func (h *Host) restoreLeftover(ctx context.Context, engine orchestrator.Engine, stack string, l *leftover, note *restoreNote,
+	left orchestrator.SnapshotLeft, file snapshotFile) error {
+	l.restore, l.marker = true, left.Marker != nil
+	if note != nil {
+		l.runID, l.requestID, l.command, l.snapshotID = note.RunID, note.RequestID, note.Host, note.SnapshotID
+		l.recorded, l.restored, l.safety = true, note.Restored, note.Safety
+	} else {
+		l.runID, l.requestID = left.Marker[orchestrator.SnapshotRunLabel], left.Marker[orchestrator.SnapshotRequestLabel]
+		l.command = left.Marker[orchestrator.SnapshotHostLabel]
+	}
+	if left.Container != nil {
+		l.container = left.Container.ID
+	}
+	if l.requestID != "" {
+		if record, err := h.state.Lookup(ctx, l.requestID); err == nil {
+			l.acknowledged = record.Acknowledged
+		}
+	}
+	switch {
+	case l.container != "":
+	case l.restored || note != nil && note.Stopped || l.command == "":
+		l.stopped = true
+	case h.snapshots != nil:
+		if state, err := h.snapshots.Lookup(ctx, l.runID); err == nil {
+			l.state, l.stopped = state, state.Stopped()
+		}
+	}
+	// Without a note, whether the command succeeded is not known, and so a
+	// container may hold what it wrote since.
+	if l.restored || !l.recorded {
+		var err error
+		if l.exists, err = serviceExists(ctx, engine, stack, l.service); err != nil {
+			return fmt.Errorf("service %q: look for its container: %w", l.service, err)
+		}
+	}
+	return nil
+}
+
+// serviceExists reports a container of the service, whatever its name is or was,
+// running, stopped or set aside: the list is of all that carry its labels.
+func serviceExists(ctx context.Context, engine orchestrator.Engine, stack, service string) (bool, error) {
+	names, err := engine.ListStack(ctx, stack)
+	if err != nil {
+		return false, err
+	}
+	for _, name := range names {
+		live, err := engine.InspectConfig(ctx, name)
+		if errors.Is(err, orchestrator.ErrNotFound) {
+			continue
+		}
+		if err != nil {
+			return false, err
+		}
+		if live.SystemLabels["dill.stack"] == stack && live.SystemLabels["dill.service"] == service {
+			return true, nil
+		}
+	}
+	return false, nil
+}
+
 // blocking refuses the first of the services, by name, that is not to be
 // started.
 func blocking(left map[string]*leftover, stack string) error {
 	for _, service := range slices.Sorted(maps.Keys(left)) {
 		if l := left[service]; l.blocks() {
+			if l.restore {
+				return &Error{Reason: ReasonDataUnknown, Detail: cut(l.refusal(stack).Error(), MaxDetailBytes), DataUnknown: dataUnknown(left)}
+			}
 			return l.refusal(stack)
 		}
 	}
 	return nil
 }
 
-// clearLeftovers settles what earlier saves of these services left, before any
-// of them is started, stopped or replaced. It refuses a service whose command
-// may still be writing. saving names those this request saves: the save stops a
-// container or a marked command that was left, before it runs. a holds the
-// stack's lock.
-func (a *applyRun) clearLeftovers(ctx context.Context, engine orchestrator.Engine, services []string, saving map[string]bool) error {
+// clearing says what a request does about the services it clears leftovers of.
+type clearing struct {
+	// saving and restoring stop a command that was left before they run.
+	saving, restoring map[string]bool
+	accepting         map[string]bool
+}
+
+// clearLeftovers settles what earlier saves and restores of these services
+// left, before any of them is started, stopped or replaced. It refuses a
+// service whose command may still be writing, and one whose data is unknown
+// unless the request restores or accepts it. a holds the stack's lock.
+func (a *applyRun) clearLeftovers(ctx context.Context, engine orchestrator.Engine, services []string, c clearing) error {
 	left, err := a.h.leftovers(ctx, engine, a.engineID, a.stack, services)
 	if err != nil {
 		return planError(ctx, err, a.valuesOrNil())
 	}
 	for _, service := range slices.Sorted(maps.Keys(left)) {
 		l := left[service]
+		saving := c.saving[service] || c.restoring[service]
 		switch {
-		case saving[service] && l.blocks() && (l.marker || l.container != ""):
+		case l.restore:
+			err = a.clearRestore(ctx, engine, l, c)
+		case saving && l.blocks() && (l.marker || l.container != ""):
 			continue
-		case saving[service] && l.blocks():
+		case saving && l.blocks():
 			// Only the record names it, which the save does not read.
 			err = a.stopRecorded(ctx, l)
 		default:
 			err = a.clearLeftover(ctx, engine, l)
 		}
 		if err != nil {
-			return &Error{Reason: ReasonSnapshotFailed, Detail: a.text(err)}
+			reason := ReasonSnapshotFailed
+			if errors.Is(err, orchestrator.ErrDataUnknown) {
+				reason = ReasonDataUnknown
+			}
+			failure := &Error{Reason: reason, Detail: a.text(err)}
+			if reason == ReasonDataUnknown {
+				failure.DataUnknown = dataUnknown(left)
+			}
+			return failure
 		}
 	}
 	return nil
+}
+
+// clearRestore gets past an unfinished restore, for a request that restores the
+// data again or accepts it, and only once nothing of the earlier run is left
+// running.
+func (a *applyRun) clearRestore(ctx context.Context, engine orchestrator.Engine, l *leftover, c clearing) error {
+	if !c.restoring[l.service] && !c.accepting[l.service] || c.restoring[l.service] && l.exists {
+		return l.refusal(a.stack)
+	}
+	byWord := false
+	if !l.stopped {
+		if !l.acknowledged {
+			return l.refusal(a.stack)
+		}
+		var err error
+		if byWord, err = a.stopRun(ctx, engine, l); err != nil {
+			return err
+		}
+	}
+	// A second writer needs proof, as a save does: only accepting goes on the
+	// operator's word.
+	if byWord && !c.accepting[l.service] {
+		return fmt.Errorf("%w: %s", orchestrator.ErrDataUnknown, unproven(l))
+	}
+	if !c.accepting[l.service] {
+		return nil
+	}
+	if err := a.accept(ctx, engine, l); err != nil {
+		return err
+	}
+	text := "its data was accepted as it is"
+	if byWord {
+		text += ", on the operator's word that its restore had ended (run " + l.runID + ")"
+	}
+	a.note(l.service, text)
+	return nil
+}
+
+// stopHostRun is replaced by tests that cannot wait out a run that goes on.
+var stopHostRun = core.StopHostRun
+
+// stopRun stops what an acknowledged request left running. byWord reports a
+// host command that the runner could not answer for.
+func (a *applyRun) stopRun(ctx context.Context, engine orchestrator.Engine, l *leftover) (byWord bool, err error) {
+	if l.container != "" {
+		return false, a.stopLeftover(ctx, engine, l)
+	}
+	runner := a.h.snapshots
+	if runner == nil {
+		return false, l.refusal(a.stack)
+	}
+	state, stopped := stopHostRun(ctx, runner, l.runID)
+	switch {
+	case stopped:
+		l.state = state
+		return false, nil
+	case state == HostRunning:
+		return false, fmt.Errorf("%w: host command %q of service %q is still running after it was told to stop (run %s)",
+			orchestrator.ErrSnapshotRunning, l.command, l.service, l.runID)
+	}
+	l.state = HostUnknown
+	return true, nil
+}
+
+func (a *applyRun) removeMark(ctx context.Context, engine any, l *leftover) error {
+	if !l.marker {
+		return nil
+	}
+	markers, ok := orchestrator.Unwrap(engine).(orchestrator.SnapshotMarkerEngine)
+	if !ok {
+		return l.refusal(a.stack)
+	}
+	ctx, cancel := context.WithTimeout(ctx, a.timeout)
+	defer cancel()
+	return markers.RemoveSnapshotMarker(ctx, orchestrator.SnapshotContainerName(a.stack, l.service))
 }
 
 func (a *applyRun) clearLeftover(ctx context.Context, engine orchestrator.Engine, l *leftover) error {
@@ -136,37 +320,19 @@ func (a *applyRun) clearLeftover(ctx context.Context, engine orchestrator.Engine
 	if l.container != "" {
 		return a.stopLeftover(ctx, engine, l)
 	}
-	state, byWord := l.state, false
+	byWord := false
 	if !l.stopped {
 		// Acknowledged, so the run is told to stop.
-		runner := a.h.snapshots
-		if runner == nil {
-			return l.refusal(a.stack)
-		}
-		last, stopped := core.StopHostRun(ctx, runner, l.runID)
-		switch {
-		case stopped:
-			state = last
-		case last == HostRunning:
-			return fmt.Errorf("%w: host command %q of service %q is still running after it was told to stop (run %s)",
-				orchestrator.ErrSnapshotRunning, l.command, l.service, l.runID)
-		default:
-			state, byWord = HostUnknown, true
-		}
-	}
-	if err := (&snapshotRecords{a: a}).settleRecord(l.runID, state); err != nil {
-		return err
-	}
-	if l.marker {
-		markers, ok := engine.(orchestrator.SnapshotMarkerEngine)
-		if !ok {
-			return l.refusal(a.stack)
-		}
-		c, cancel := context.WithTimeout(ctx, a.timeout)
-		defer cancel()
-		if err := markers.RemoveSnapshotMarker(c, orchestrator.SnapshotContainerName(a.stack, l.service)); err != nil {
+		var err error
+		if byWord, err = a.stopRun(ctx, engine, l); err != nil {
 			return err
 		}
+	}
+	if err := (&snapshotRecords{a: a}).settleRecord(l.runID, l.state); err != nil {
+		return err
+	}
+	if err := a.removeMark(ctx, engine, l); err != nil {
+		return err
 	}
 	if byWord {
 		a.note(l.service, "started on the operator's word: its host command "+l.command+" (run "+l.runID+") was not seen to stop")

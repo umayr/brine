@@ -307,6 +307,10 @@ class ContainerSnapshot {
   image: ImageReference
   /// Executable followed by its arguments. The executable must not be blank.
   save: List<Arg>(!isEmpty, !first.isBlank)
+  /// Puts back the snapshot `DILL_SNAPSHOT_ID` names, run like `save` with
+  /// `DILL_SNAPSHOT_OPERATION=restore`, while the service is stopped. Without
+  /// it the service cannot be restored.
+  restore: List<Arg>((!isEmpty && !first.isBlank))?
   user: ProcessUser?
   pullPolicy: "always" | "missing" | "never" = "missing"
   environment: Mapping<EnvName, String>?

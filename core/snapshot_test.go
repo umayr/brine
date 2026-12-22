@@ -28,6 +28,7 @@ type saveEngine struct {
 	listed   int
 	marker   map[string]string // the labels of the service's marker
 	unmarked bool              // a marker cannot be created
+	stays    bool              // the service's container cannot be removed
 }
 
 func (e *saveEngine) InspectVolume(_ context.Context, name string) (*orchestrator.VolumeInfo, error) {

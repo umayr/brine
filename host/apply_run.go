@@ -263,8 +263,10 @@ func (a *applyRun) run(ctx context.Context) (Result, error) {
 	}
 	a.timeout = timeout
 	var recorder core.SnapshotRecorder
+	var restoreNotes core.RestoreRecorder
 	if len(ev.cfg.SnapshotServices()) > 0 {
-		recorder = &snapshotRecords{a: a}
+		records := &snapshotRecords{a: a}
+		recorder, restoreNotes = records, records
 	}
 	err = core.Deploy(ctx, ev.cfg, core.DeployOptions{
 		Stack:           a.stack,
@@ -280,14 +282,21 @@ func (a *applyRun) run(ctx context.Context) (Result, error) {
 		SkipSnapshots:   r.SkipSnapshots,
 		SnapshotRunner:  h.snapshots,
 		RequestID:       a.req.RequestID,
-		Timeout:         timeout,
-		Open:            h.opener(ev, a.files, &a.engine, &a.engineID),
-		Gate:            a.gate,
-		Planned:         func(p *core.Plan) { a.final = p },
-		BeforeChange:    a.beforeChange,
-		Wrap:            a.wrap,
-		Progress:        a.progress,
-		RecoverPanics:   true,
+		Restore:         restores(r),
+		Restores:        restoreNotes,
+		Step: func(point string) {
+			if applyHook != nil {
+				applyHook(point)
+			}
+		},
+		Timeout:       timeout,
+		Open:          h.opener(ev, a.files, &a.engine, &a.engineID),
+		Gate:          a.gate,
+		Planned:       func(p *core.Plan) { a.final = p },
+		BeforeChange:  a.beforeChange,
+		Wrap:          a.wrap,
+		Progress:      a.progress,
+		RecoverPanics: true,
 		// A cancelled deployment removes nothing, which is not what an
 		// ordinary failure does.
 		KeepOnCancel: true,
@@ -352,15 +361,25 @@ func (a *applyRun) gate(ctx context.Context, p *core.Plan) error {
 	}
 	// Before the pulls, so that a refusal changes nothing at all.
 	if failed := checkFailure(reviewed.Checks); failed != nil {
+		for _, c := range failed.Checks {
+			if l := found.left[c.Resource.Service]; c.ID == CheckSnapshot && l != nil && l.restore {
+				failed.Reason, failed.DataUnknown = ReasonDataUnknown, dataUnknown(found.left)
+			}
+		}
 		a.failed = failed.Checks
 		return failed
 	}
 	// Before anything is changed, and after every reason not to go on.
-	saving := map[string]bool{}
+	clear := clearing{saving: map[string]bool{}, restoring: map[string]bool{}, accepting: accepting(a.req.Request)}
 	for _, step := range a.steps {
-		saving[step.Service] = step.Action == SnapshotSave
+		switch step.Action {
+		case SnapshotSave:
+			clear.saving[step.Service] = true
+		case SnapshotRestore:
+			clear.restoring[step.Service] = true
+		}
 	}
-	if err := a.clearLeftovers(ctx, a.engine, slices.Sorted(maps.Keys(found.left)), saving); err != nil {
+	if err := a.clearLeftovers(ctx, a.engine, slices.Sorted(maps.Keys(found.left)), clear); err != nil {
 		return err
 	}
 	a.found = found

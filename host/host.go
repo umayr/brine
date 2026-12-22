@@ -149,4 +149,7 @@ type Info struct {
 	// HostSnapshots reports that a snapshot block may name a host command and
 	// that [Options.Snapshots] runs it.
 	HostSnapshots bool
+	// Restore reports that an Up takes [Request.Restore] and an Up or Start
+	// [Request.AcceptData].
+	Restore bool
 }

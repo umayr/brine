@@ -68,6 +68,9 @@ const (
 	// ReasonSnapshotFailed is a save that did not succeed, so its service was
 	// not replaced; see Detail.
 	ReasonSnapshotFailed Reason = "snapshot_failed"
+	// ReasonDataUnknown is a service a restore left with unknown data: restore
+	// it again or name it in [Request.AcceptData].
+	ReasonDataUnknown Reason = "data_unknown"
 
 	// While running.
 	ReasonEngineUnavailable Reason = "engine_unavailable"
@@ -100,6 +103,8 @@ type Error struct {
 	// Checks lists what failed, for ReasonCheckFailed, and what the engine
 	// lacks for a recipe it refuses with ReasonEngineError.
 	Checks []Check
+	// DataUnknown says, for ReasonDataUnknown, whose data is unknown.
+	DataUnknown []DataUnknown
 }
 
 // Error returns a fixed text naming the reason, without Detail, so that logging

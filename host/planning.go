@@ -167,6 +167,9 @@ func (h *Host) evaluateRecipe(ctx context.Context, request Request) (*evaluated,
 	if err := checkSkips(cfg, request); err != nil {
 		return nil, err
 	}
+	if err := checkRestore(cfg, request); err != nil {
+		return nil, err
+	}
 	return ev, nil
 }
 
@@ -244,6 +247,7 @@ func (h *Host) dryRun(ctx context.Context, ev *evaluated) (*preparedUp, error) {
 		AllowPrivileged: request.AllowPrivileged,
 		Rollback:        request.Rollback,
 		DryRun:          true,
+		Restore:         restores(request),
 		// Deploy closes the engine it is given.
 		Open: h.opener(ev, files, &engine, &engineID),
 		Planned: func(p *core.Plan) {
@@ -277,6 +281,7 @@ func (h *Host) review(ev *evaluated, files config.SecretFiles, engineID string, 
 	found.ship = ev.ship.changes()
 	result := Plan{Stack: stack, Action: Up, Changes: changes(cfg, stack, computed, found), Hooks: []Hook{}, Images: found.images}
 	result.Snapshots = snapshotSteps(cfg, request, computed, found)
+	result.DataUnknown = dataUnknown(found.left)
 	result.Checks = append(ev.checks(result.Changes, computed.Hooks, found), snapshotChecks(cfg, request, result.Snapshots, computed, found)...)
 	for _, hook := range computed.Hooks {
 		result.Hooks = append(result.Hooks, Hook{Phase: hook.Phase, Job: hook.Job, Services: hook.Services, Manual: hook.Manual})
@@ -408,7 +413,10 @@ type observed struct {
 	lastImages map[string]string
 	runs       map[string]bool
 	shared     map[string][]string
-	left       map[string]*leftover // what earlier saves left behind
+	left       map[string]*leftover // what earlier saves and restores left behind
+	stops      map[string][]string  // running containers a restore stops
+	anonymous  map[string]bool      // services with anonymous volumes
+	records    map[string]SnapshotRecord
 	allowed    map[string]runnerAnswer
 	stack      string
 	// published and sight are what holds host ports.
@@ -697,6 +705,8 @@ func planError(ctx context.Context, err error, values []string) error {
 		return failure
 	case errors.Is(err, orchestrator.ErrPrivilegeDenied):
 		return &Error{Reason: ReasonPrivilegeRequired, Detail: detail(err.Error(), values)}
+	case errors.Is(err, orchestrator.ErrDataUnknown):
+		return &Error{Reason: ReasonDataUnknown, Detail: detail(err.Error(), values)}
 	case errors.Is(err, orchestrator.ErrSnapshotRunning):
 		return &Error{Reason: ReasonSnapshotFailed, Detail: detail(err.Error(), values)}
 	case errors.Is(err, orchestrator.ErrOwnershipConflict):
