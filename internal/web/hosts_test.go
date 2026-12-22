@@ -88,10 +88,11 @@ func (r *hostsRig) session() map[string]string {
 		r.t.Fatalf("login failed: %d", w.Code)
 	}
 	cookie := cookies[0].Name + "=" + cookies[0].Value
-	page := r.do("GET", "/hosts", map[string]string{"Cookie": cookie}, nil)
+	// Not /hosts, which may list this machine's containers.
+	page := r.do("GET", "/settings", map[string]string{"Cookie": cookie}, nil)
 	m := regexp.MustCompile(`name="csrf-token" content="([^"]+)"`).FindStringSubmatch(page.Body.String())
 	if len(m) != 2 {
-		r.t.Fatalf("no CSRF token on /hosts (%d)", page.Code)
+		r.t.Fatalf("no CSRF token on /settings (%d)", page.Code)
 	}
 	return map[string]string{"Cookie": cookie, "X-CSRF-Token": m[1]}
 }
@@ -132,26 +133,55 @@ func hsp(v string) *string    { return &v }
 
 func engineID(id string) func(int) *string { return func(int) *string { return hsp(id) } }
 
-func TestHostsAreOffUntilEnabled(t *testing.T) {
+// Without paired hosts the list still shows this machine and says why none can
+// be paired; no paired host's page answers.
+func TestHostsWithoutPairing(t *testing.T) {
 	rig := newHostsRig(t, false)
-	for _, p := range []string{"/hosts", "/hosts/abc", "/web/hosts/stream?host=abc&interval=5"} {
+	for _, p := range []string{"/hosts/abc", "/web/hosts/stream?host=abc&interval=5"} {
 		if w := rig.do("GET", p, hostsBearer(), nil); w.Code != http.StatusNotFound {
 			t.Errorf("GET %s with hosts off: %d", p, w.Code)
 		}
 	}
-	if w := rig.do("GET", "/settings", hostsBearer(), nil); strings.Contains(w.Body.String(), `data-nav="hosts"`) {
-		t.Error("the navigation names Hosts while hosts are off")
+	body := rig.do("GET", "/hosts", hostsBearer(), nil).Body.String()
+	for _, want := range []string{`data-host="local"`, "Pairing needs sign-in: restart Brine without --no-auth.", `data-nav="hosts"`} {
+		if !strings.Contains(body, want) {
+			t.Errorf("list lacks %q", want)
+		}
+	}
+	if strings.Contains(body, "data-host-open") {
+		t.Error("Add host is offered while pairing is off")
+	}
+	if w := rig.do("GET", "/web/palette", hostsBearer(), nil); !strings.Contains(w.Body.String(), `"label":"Hosts"`) {
+		t.Errorf("palette has no Hosts: %s", w.Body)
 	}
 	rig.handler.EnableHosts(rig.lab.Manager(), nil)
 	if rig.handler.hostsOn() {
 		t.Error("hosts turned on without a pairing service")
 	}
-	rig.handler.EnableHosts(rig.lab.Manager(), rig.lab.Manager())
-	if w := rig.do("GET", "/settings", hostsBearer(), nil); !strings.Contains(w.Body.String(), `data-nav="hosts"`) || !strings.Contains(w.Body.String(), `href="/hosts"`) {
-		t.Error("the navigation has no Hosts entry while hosts are on")
+}
+
+// A Brine that cannot pair says what to change, offers no command and creates
+// none. A loopback address is mentioned only while nothing is paired.
+func TestHostsSayWhatPairingNeeds(t *testing.T) {
+	rig := newHostsRig(t, true)
+	session := rig.session()
+	rig.handler.SetLoopbackOnly()
+	body := rig.do("GET", "/hosts", map[string]string{"Cookie": session["Cookie"]}, nil).Body.String()
+	if !strings.Contains(body, `id="hosts-loopback"`) || !strings.Contains(body, "data-host-open") {
+		t.Fatalf("loopback: %s", body)
 	}
-	if w := rig.do("GET", "/web/palette", hostsBearer(), nil); !strings.Contains(w.Body.String(), `"label":"Hosts"`) {
-		t.Errorf("palette has no Hosts: %s", w.Body)
+	const reason = "Set --agent-image."
+	rig.handler.SetPairingOff(reason)
+	body = rig.do("GET", "/hosts", map[string]string{"Cookie": session["Cookie"]}, nil).Body.String()
+	if !strings.Contains(body, reason) || strings.Contains(body, "data-host-open") || strings.Contains(body, `id="hosts-loopback"`) {
+		t.Fatalf("pairing off: %s", body)
+	}
+	form := url.Values{"name": {"media"}, "access": {"read-only"}, "engine": {"docker"}, "brine_url": {"https://brine.example.com"}}
+	if w := rig.do("POST", "/hosts/join", session, form); w.Code != http.StatusBadRequest || !strings.Contains(w.Body.String(), reason) || strings.Contains(w.Body.String(), "command") {
+		t.Fatalf("join: %d %s", w.Code, w.Body.String())
+	}
+	if w := rig.do("POST", "/hosts/join", hostsBearer(), form); w.Code != http.StatusForbidden {
+		t.Fatalf("join with a token: %d", w.Code)
 	}
 }
 
@@ -209,7 +239,7 @@ func TestHostsPagesShowEveryState(t *testing.T) {
 		name := regexp.MustCompile(`<bdi>([^<]+)</bdi>`).FindStringSubmatch(row)[1]
 		rows[name] = row
 	}
-	if len(rows) != 5 {
+	if len(rows) != 6 || !strings.Contains(rows[localHostName], `data-host="local"`) {
 		t.Fatalf("rows: %v", rows)
 	}
 	want := map[string][]string{

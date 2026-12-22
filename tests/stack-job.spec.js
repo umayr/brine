@@ -23,9 +23,14 @@ test.beforeEach(async ({ context }) => { if (state) await context.addCookies(sta
 
 for (const theme of ['dark', 'light']) {
   for (const [label, size] of [['desktop', { width: 1440, height: 900 }], ['mobile', { width: 390, height: 850 }]]) {
-    test(`a job is named, reviewed, and retried only when the host asks for it: ${theme} ${label}`, async ({ page }, testInfo) => {
+    test(`a job is chosen, reviewed, and retried only when the host asks for it: ${theme} ${label}`, async ({ page }, testInfo) => {
       await page.emulateMedia({ colorScheme: theme });
       await page.setViewportSize(size);
+      // The fixture cannot evaluate this recipe, so its jobs are unknown.
+      await page.goto(new URL('/stacks/observability', baseURL).href);
+      await page.locator('#host-job-button').click();
+      await expect(page.locator('#host-job-form [data-jobs-unknown]')).toBeVisible();
+      await expect(page.locator('#host-job-form select')).toHaveCount(0);
       await page.goto(new URL('/stacks/homepage', baseURL).href);
       const fits = async () => expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(size.width);
       const form = page.locator('#host-job-form');
@@ -33,20 +38,15 @@ for (const theme of ['dark', 'light']) {
       const open = page.locator('#host-job-button');
       await open.click();
       await expect(open).toHaveAttribute('aria-expanded', 'true');
-      const name = form.getByLabel('Job name');
+      const name = form.getByLabel('Job');
       await expect(name).toBeFocused();
+      await expect(name.locator('option')).toHaveText(['migrate', 'seed']);
       await fits();
       const plan = form.getByRole('button', { name: 'Plan job' });
       const result = page.locator('#plan-result');
 
-      await name.fill('nothing');
       await plan.click();
-      await expect(result).toContainText('unknown job');
-      await expect(result.locator('[data-retry-job]')).toHaveCount(0);
       await expect(page.getByRole('tab', { name: 'Plan', exact: true })).toHaveAttribute('aria-selected', 'true');
-
-      await name.fill('migrate');
-      await plan.click();
       const review = result.locator('[data-host-review]');
       await expect(review).toContainText('Review · Run job migrate');
       await expect(review).toContainText('job migrate');
@@ -54,7 +54,7 @@ for (const theme of ['dark', 'light']) {
       await expect(review.getByRole('button', { name: 'Run job on this machine' })).toBeVisible();
       await fits();
 
-      await name.fill('seed');
+      await name.selectOption('seed');
       await plan.click();
       await expect(result.locator('[data-host-retry-offer]')).toContainText('may already have run');
       await fits();

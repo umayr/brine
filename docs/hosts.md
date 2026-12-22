@@ -11,11 +11,19 @@ lists, can save a service's data before an update. It is optional and off by
 default: the pairing command neither mounts its socket nor names it. See
 [connecting Brine to the helper](host-helper.md#connecting-brine-to-the-helper).
 
-## Turn it on
+## Before you pair
 
-Start Brine with `--agents-enabled`. It needs sign-in, so it can't be combined
-with `--no-auth`. Hosts run the published image of the same Brine version. If you
-built Brine yourself, set `--agent-image` to an image the hosts can pull.
+The **Hosts** page lists this machine first, then the paired hosts. There is
+nothing to turn on, but pairing needs:
+
+- Sign-in: with `--no-auth` there are no paired hosts.
+- An image the hosts can pull. They run the published image of the same Brine
+  version; if you built Brine yourself, set `--agent-image`.
+- A Brine address the host can reach. Brine listens only on `127.0.0.1` unless
+  `--bind` says otherwise, so use `--bind`, a proxy or a tunnel.
+
+A host connects to Brine's own HTTP port. Until you pair one, that endpoint
+admits nobody.
 
 ## Pair a host
 
@@ -478,9 +486,12 @@ unresolved. Git auto-deploy, when it is on, follows the stack to its new target.
   unattended (API and webhooks) on a stack Brine did not deploy: they act only
   on containers that exist and do not change the stack's definition, though the
   secret files are written under the stack's name first.
-- **Teardown** removes the stack's containers and images; Dill keeps existing
-  networks and named volumes and reports an error if it cannot remove a
-  resource. Its review asks for the stack's exact name, and Brine checks that
+- **Down** removes the stack's containers and runs its down jobs. It keeps
+  images, volumes, networks and files.
+- **Teardown** removes the stack's containers and images, including those kept
+  to go back to, but not an image something else uses. It keeps volumes,
+  networks and files, and does not run down jobs. Dill reports an error if it
+  cannot remove a resource. Its review asks for the stack's exact name, and Brine checks that
   name on the server before anything is sent, whatever sent the request; a wrong
   name leaves the review as it was. After a successful teardown the stack shows
   as not deployed, as after a down.
@@ -495,9 +506,9 @@ unresolved. Git auto-deploy, when it is on, follows the stack to its new target.
   services, timeout, pull or recreate options: a job has its own settings.
   From Dill v0.30.0 a job may declare `mounts` and `secrets` as a service does,
   and a job's relative binds are shipped with the project like a service's.
-- **Job names.** Dill lists no jobs, so Brine offers the names it has seen in the
-  stack's plans and job runs, and a field for any other name. Because the list is
-  never complete, the action is shown for every stack whose host runs jobs.
+- **Job names.** The list is read from the stack's recipe as Brine holds it,
+  when you choose **Run job**. A recipe that cannot be evaluated gives no list,
+  and the page says why.
 - **Retrying a job.** When the last attempt has no known exit, Dill refuses to
   start the job again. Only then does the page offer **Plan a retry**, and its
   review warns that the job may already have run. Brine never sets the retry
@@ -943,7 +954,7 @@ counted as fine.
 
 ### Background reading
 
-While paired hosts are enabled (`--agents-enabled`), Brine lists each connected
+Brine lists each connected
 host's containers about once a minute, whether or not anyone is looking, so that
 Attention and [outgoing webhook events](webhooks.md#runtime-observations) cover
 paired hosts as they cover this machine. Each read ends after 5 seconds. Up to 8
@@ -964,7 +975,7 @@ handed out still work until they expire.
 
 `<data-dir>/hosts` holds the paired hosts and the key that agents know Brine by.
 Brine's own [snapshots](control-plane-recovery.md) include it. If that key is
-lost, Brine won't start with `--agents-enabled` until you restore the folder, or
+lost, Brine won't start until you restore the folder, or
 remove it and pair every host again.
 
 `<data-dir>/host-deploys` holds the deploy records of host stacks and of local

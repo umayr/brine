@@ -28,8 +28,7 @@
         <a href="/stacks" title="Stacks (g s)" {{if eq .Page "stacks"}}aria-current="page"{{end}}>Stacks</a>
         <a href="/containers" title="Containers (g c)" {{if eq .Page "containers"}}aria-current="page"{{end}}>Containers</a>
         <a href="/images" title="Images (g i)" {{if eq .Page "images"}}aria-current="page"{{end}}>Images</a>
-        <a href="/targets" title="Targets (g t)" {{if eq .Page "targets"}}aria-current="page"{{end}}>Targets</a>
-        {{if .HostsEnabled}}<a href="{{.HostsPath}}" data-nav="hosts" title="{{.HostsLabel}} (g h)" {{if eq .Page "hosts"}}aria-current="page"{{end}}>{{.HostsLabel}}</a>{{end}}
+        <a href="{{.HostsPath}}" data-nav="hosts" title="{{.HostsLabel}} (g h)" {{if eq .Page "hosts"}}aria-current="page"{{end}}>{{.HostsLabel}}</a>
         <a href="/settings" title="Settings (g ,)" {{if or (eq .Page "settings") (eq .Page "variables")}}aria-current="page"{{end}}>Settings</a>
       </nav>
       <details class="ui-menu ui-shell-more" data-shell-more>
@@ -132,8 +131,7 @@
       <div class="ui-keys-row"><span>Stacks</span><span>{{template "ui/kbd" "g"}}{{template "ui/kbd" "s"}}</span></div>
       <div class="ui-keys-row"><span>Containers</span><span>{{template "ui/kbd" "g"}}{{template "ui/kbd" "c"}}</span></div>
       <div class="ui-keys-row"><span>Images</span><span>{{template "ui/kbd" "g"}}{{template "ui/kbd" "i"}}</span></div>
-      <div class="ui-keys-row"><span>Targets</span><span>{{template "ui/kbd" "g"}}{{template "ui/kbd" "t"}}</span></div>
-      {{if .HostsEnabled}}<div class="ui-keys-row"><span>{{.HostsLabel}}</span><span>{{template "ui/kbd" "g"}}{{template "ui/kbd" "h"}}</span></div>{{end}}
+      <div class="ui-keys-row"><span>{{.HostsLabel}}</span><span>{{template "ui/kbd" "g"}}{{template "ui/kbd" "h"}}</span></div>
       <div class="ui-keys-row"><span>Settings</span><span>{{template "ui/kbd" "g"}}{{template "ui/kbd" ","}}</span></div>
       <h4 class="ui-keys-group">Lists</h4>
       <div class="ui-keys-row"><span>Next / previous row</span><span>{{template "ui/kbd" "j"}}{{template "ui/kbd" "k"}}</span></div>

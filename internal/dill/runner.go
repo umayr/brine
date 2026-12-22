@@ -75,7 +75,20 @@ func (r *Runner) validate(ctx context.Context, pklPath string, content *string) 
 	if r.InProcess == nil {
 		return errNoHostPackage
 	}
-	return r.validateInProcess(ctx, pklPath, content)
+	_, err := r.validateInProcess(ctx, pklPath, content)
+	return err
+}
+
+// Jobs evaluates the .pkl file and returns the names of its jobs. An error means
+// they are not known, which is not the same as there being none.
+func (r *Runner) Jobs(ctx context.Context, pklPath string) ([]string, error) {
+	if err := r.checkSource(pklPath); err != nil {
+		return nil, err
+	}
+	if r.InProcess == nil {
+		return nil, errNoHostPackage
+	}
+	return r.validateInProcess(ctx, pklPath, nil)
 }
 
 // Fmt formats content with Dill's host package. pklPath names the file the

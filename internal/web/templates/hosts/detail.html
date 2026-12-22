@@ -22,11 +22,12 @@
       </div>
       <span class="ui-head-spacer"></span>
       {{if and .CSRF (not $h.Local)}}
-      <button type="button" class="ui-button ui-button-outline ui-button-sm" data-host-open data-palette-action="Edit host">Edit</button>
+      {{if not .PairingOff}}<button type="button" class="ui-button ui-button-outline ui-button-sm" data-host-open data-palette-action="Edit host">Edit</button>{{end}}
       <button type="button" class="ui-button ui-button-outline ui-button-danger ui-button-sm" data-host-revoke-open data-palette-action="Revoke host">Revoke</button>
       {{end}}
     </header>
     {{if $h.Reason}}<p class="hosts-note-line" role="alert">{{$h.Reason}}</p>{{else}}{{with $h.Note}}<p class="hosts-note-line">{{.}}</p>{{end}}{{end}}
+    {{if and .PairingOff (not $h.Local)}}<p class="hosts-note-line">{{.PairingOff}}</p>{{end}}
     <p class="hosts-note-line hosts-live-note" data-live-note hidden></p>
     {{if $h.LastKnown}}<p class="hosts-note-line">This host is not connected. Its details below are the last it reported, not its current state.</p>{{end}}
     <div class="ui-meta hosts-meta">

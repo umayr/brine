@@ -235,7 +235,7 @@ func (h *Handler) withGlobalTemplateData(r *http.Request, data any) any {
 		}
 	}
 	if page, ok := data.(hostsPageData); ok {
-		page.setHosts(h.hostsPagesOn())
+		page.setHosts()
 	}
 	if page, ok := data.(authPageData); ok && h.auth != nil {
 		page.setAuth(h.auth.CSRFFor(r), h.auth.User(r), h.auth.Enabled())

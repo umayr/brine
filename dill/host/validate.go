@@ -4,8 +4,10 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"maps"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 
 	"github.com/umayr/brine/dill/internal/config"
@@ -46,6 +48,8 @@ type Validation struct {
 	// Diagnostics locate the problems Dill could place. A recipe can be invalid
 	// with none.
 	Diagnostics []Diagnostic
+	// Jobs are the names of a valid recipe's jobs, sorted.
+	Jobs []string
 }
 
 // Validate evaluates a recipe and checks the configuration, as dill validate
@@ -97,7 +101,7 @@ func Validate(ctx context.Context, options ValidateOptions, recipe Recipe, entry
 		}
 	}
 	if err == nil {
-		return Validation{Valid: true}, nil
+		return Validation{Valid: true, Jobs: slices.Sorted(maps.Keys(cfg.Jobs))}, nil
 	}
 
 	return invalidity(ctx, err, recipe, evaluator)

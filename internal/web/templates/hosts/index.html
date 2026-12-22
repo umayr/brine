@@ -8,21 +8,20 @@
   <header class="ui-head">
     <h1 id="hosts-heading" class="ui-head-title" tabindex="-1">{{.HostsLabel}}<span class="ui-head-count">{{len .Hosts}}</span></h1>
     <span class="ui-head-spacer"></span>
-    {{if not .PairingOff}}<button type="button" class="ui-button ui-button-outline ui-button-sm" data-hosts-refresh title="Read the hosts again now">{{icon "refresh-cw"}}<span>Refresh</span></button>{{end}}
+    <button type="button" class="ui-button ui-button-outline ui-button-sm" data-hosts-refresh title="Read the hosts again now">{{icon "refresh-cw"}}<span>Refresh</span></button>
     {{if and .CSRF (not .PairingOff)}}<button type="button" class="ui-button ui-button-primary ui-button-sm" data-host-open data-palette-action="Add host">{{icon "plus"}}<span>Add host</span></button>{{end}}
   </header>
 
   <p class="hosts-live" data-hosts-live role="status"></p>
 
-  {{if .PairingOff}}<p class="ui-action-note" id="hosts-pairing-off">{{icon "info"}}<span>Pairing is off: start Brine with --agents-enabled to pair a host with Brine's agent.</span></p>{{end}}
-  {{if .Hosts}}
+  {{with .PairingOff}}<p class="ui-action-note" id="hosts-pairing-off">{{icon "info"}}<span>{{.}}</span></p>{{end}}
   <div id="hosts-region">{{template "ui/hosts-table" (dict "Hosts" .Hosts "Compact" .Compact)}}</div>
   <p class="hosts-foot">Charts show what each host reports while this page is open; a host's page also charts what Brine recorded, when metrics history is on. A host that has not reported yet, has metrics off or is disconnected shows a dash.</p>
-  {{end}}
   {{if and (not .Paired) (not .PairingOff)}}
-  <div{{if not .Hosts}} id="hosts-region"{{end}}>{{template "ui/empty" (dict "Title" "No hosts paired" "Icon" "layers" "Text" "Add a host to get a command that starts Brine's agent on it. The agent connects back to Brine." )}}</div>
+  {{if .LoopbackOnly}}<p class="ui-action-note" id="hosts-loopback">{{icon "info"}}<span>Brine listens only on this computer, so another host reaches it only through a proxy or tunnel, or after a restart with --bind.</span></p>{{end}}
+  {{template "ui/empty" (dict "Title" "No hosts paired" "Icon" "layers" "Text" "Add a host to get a command that starts Brine's agent on it. The agent connects back to Brine." )}}
   {{end}}
 </div>
-{{if .CSRF}}{{if not .PairingOff}}{{template "ui/host-dialog" (dict "Mode" "add")}}{{end}}{{end}}
-{{if or .Hosts (not .PairingOff)}}<script src="/static/hosts.js" defer></script>{{end}}
+{{if and .CSRF (not .PairingOff)}}{{template "ui/host-dialog" (dict "Mode" "add")}}{{end}}
+<script src="/static/hosts.js" defer></script>
 {{end}}

@@ -11,23 +11,24 @@ import (
 
 // validateInProcess checks the file at pklPath, or text in its place, with
 // Dill's host package inside Brine. It answers as Validate and ValidateContent
-// do: nil, an *EvaluatorError, or an error with Dill's message.
+// do: nil, an *EvaluatorError, or an error with Dill's message. A valid recipe's
+// job names come with it.
 //
 // The project is the file's own folder, the one Brine uploads to an agent, and
 // evaluation is confined to it as an agent's is: an import from outside the
 // folder fails here although the dill program allows it.
-func (r *Runner) validateInProcess(ctx context.Context, pklPath string, text *string) error {
+func (r *Runner) validateInProcess(ctx context.Context, pklPath string, text *string) ([]string, error) {
 	if r.ResolveStack == nil {
-		return errors.New("deployment identity unavailable")
+		return nil, errors.New("deployment identity unavailable")
 	}
 	stack, err := r.ResolveStack(pklPath)
 	if err != nil || stack == "" {
-		return errors.New("deployment identity unavailable")
+		return nil, errors.New("deployment identity unavailable")
 	}
 	var variables map[string]string
 	if r.Variables != nil {
 		if variables, err = r.Variables.Effective(stack); err != nil {
-			return errors.New("configuration variables unavailable")
+			return nil, errors.New("configuration variables unavailable")
 		}
 	}
 	recipe := host.Recipe{Root: filepath.Dir(pklPath), Entrypoint: filepath.Base(pklPath), Variables: variables}
@@ -40,29 +41,29 @@ func (r *Runner) validateInProcess(ctx context.Context, pklPath string, text *st
 		var failed *host.Error
 		if errors.As(err, &failed) {
 			if outside, ok := OutsideFolder(failed.Detail, recipe.Root); ok {
-				return errors.New(outside)
+				return nil, errors.New(outside)
 			}
 		}
-		return inProcessError("validate", err)
+		return nil, inProcessError("validate", err)
 	}
 	if result.Valid {
-		return nil
+		return result.Jobs, nil
 	}
 	message := result.Detail
 	if message == "" {
 		message = "invalid configuration"
 	}
 	if outside, ok := OutsideFolder(message, recipe.Root); ok {
-		return errors.New(outside)
+		return nil, errors.New(outside)
 	}
 	if result.Reason == host.ReasonEvaluationFailed && len(result.Diagnostics) > 0 {
 		diagnostics := make([]Diagnostic, 0, len(result.Diagnostics))
 		for _, d := range result.Diagnostics {
 			diagnostics = append(diagnostics, Diagnostic{File: d.File, Line: d.Line, Column: d.Column, Message: d.Message})
 		}
-		return &EvaluatorError{Message: message, Diagnostics: diagnostics}
+		return nil, &EvaluatorError{Message: message, Diagnostics: diagnostics}
 	}
-	return errors.New(message)
+	return nil, errors.New(message)
 }
 
 // formatInProcess formats text with Dill's host package inside Brine, as Fmt

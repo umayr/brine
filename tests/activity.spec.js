@@ -219,6 +219,6 @@ test('the chord hint does not advertise Activity without sign-in', async ({ page
   await page.goto(plain + '/stacks');
   await expect(page.locator('a[href="/activity"]')).toHaveCount(0);
   await page.keyboard.press('g');
-  await expect(page.locator('#chord-hint')).toContainText('targets');
+  await expect(page.locator('#chord-hint')).toContainText('hosts');
   await expect(page.locator('#chord-hint')).not.toContainText('activity');
 });

@@ -30,10 +30,9 @@ type Config struct {
 	Dev                 bool // hot-reload templates in dev mode
 	Console             bool // consoles for this machine's containers
 
-	// AgentsEnabled lets other hosts connect with their own agent. AgentImage is
-	// the image they run; empty means the published image of this version.
-	AgentsEnabled bool
-	AgentImage    string
+	// AgentImage is the image that paired hosts run their agent from; empty means
+	// the published image of this version.
+	AgentImage string
 
 	// Metrics serves GET /metrics for Prometheus.
 	Metrics bool
@@ -105,9 +104,6 @@ func (c *Config) Validate() error {
 	}
 	if c.AuditDir != "" && (!filepath.IsAbs(c.AuditDir) || filepath.Clean(c.AuditDir) != c.AuditDir || strings.ContainsAny(c.AuditDir, "\x00\r\n")) {
 		return fmt.Errorf("audit directory must be a clean absolute path")
-	}
-	if c.AgentsEnabled && c.NoAuth {
-		return fmt.Errorf("connecting other hosts requires authentication")
 	}
 	if c.Metrics && c.NoAuth {
 		return fmt.Errorf("--metrics requires authentication")

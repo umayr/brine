@@ -38,17 +38,16 @@ type paletteResponse struct {
 	Unavailable []string `json:"unavailable"`
 }
 
-// palettePages is the fixed navigation catalogue. Targets is always listed: the
-// local engine is a target.
+// palettePages is the fixed navigation catalogue.
 func (h *Handler) palettePages() []palettePage {
 	pages := []palettePage{
 		{"Dashboard", "/", "Go to", []string{"g", "d"}},
 		{"Stacks", "/stacks", "Go to", []string{"g", "s"}},
 		{"Containers", "/containers", "Go to", []string{"g", "c"}},
 		{"Images", "/images", "Go to", []string{"g", "i"}},
+		{hostsLabel, hostsPath, "Go to", []string{"g", "h"}},
 	}
 	pages = append(pages,
-		palettePage{"Targets", "/targets", "Go to", []string{"g", "t"}},
 		palettePage{"New stack", "/stacks/new", "Go to", nil},
 		palettePage{"Recipes", "/recipes", "Go to", nil},
 		palettePage{"Networks & volumes", "/resources", "Go to", nil},
@@ -64,20 +63,11 @@ func (h *Handler) palettePages() []palettePage {
 		palettePage{"Backup", "/settings/backup", "Settings", nil},
 		palettePage{"Variables", "/variables", "Settings", nil},
 	)
-	if h.hostsPagesOn() {
-		at := 0
-		for i, p := range pages {
-			if p.Label == "Targets" {
-				at = i + 1
-			}
-		}
-		pages = append(pages[:at], append([]palettePage{{hostsLabel, hostsPath, "Go to", []string{"g", "h"}}}, pages[at:]...)...)
-	}
 	// Activity needs an interactive session, so it is offered only when sign-in is on.
 	if h.auth != nil && h.auth.Enabled() {
 		at := 0
 		for i, p := range pages {
-			if p.Label == "Targets" {
+			if p.Label == hostsLabel {
 				at = i + 1
 			}
 		}
