@@ -164,10 +164,15 @@ func validateRecipeSlug(slug string) error {
 	return nil
 }
 
-// writeFilePrivate writes a file with owner-only permissions, tightening the
-// mode on pre-existing files as well (os.WriteFile preserves an existing mode).
+// writeFilePrivate replaces a file whole, with owner-only permissions,
+// tightening the mode of a pre-existing file as well.
 func writeFilePrivate(path string, data []byte) error {
-	if err := os.WriteFile(path, data, 0o600); err != nil {
+	dir, err := os.Open(filepath.Dir(path))
+	if err != nil {
+		return err
+	}
+	defer dir.Close()
+	if err := writeWorkspaceFile(int(dir.Fd()), filepath.Base(path), data); err != nil {
 		return err
 	}
 	return os.Chmod(path, 0o600)

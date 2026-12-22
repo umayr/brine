@@ -25,6 +25,8 @@ import (
 	"sync"
 	"syscall"
 	"time"
+
+	"github.com/umayr/brine/internal/store"
 )
 
 // Dir is one directory of Brine state. Role names its place in a snapshot.
@@ -163,6 +165,9 @@ const containerDataDir = "data/local-agent/stacks"
 // temporary reports Brine's own in-progress staging names, only where Brine
 // creates them; a repository file with such a name is kept.
 func temporary(name string) bool {
+	if strings.HasPrefix(name, "data/") && store.IsSaveTemp(path.Base(name)) {
+		return true
+	}
 	for _, pattern := range []string{"data/brine.lock", "data/stacks/.git-attempt-*", "data/stacks/*/.meta-*", "data/.recipes-attempt-*", "data/.credentials-*", "data/.git-credentials-*", "data/.webhooks-new", "data/config-variables/.variables-*", "data/managed-secrets/.bindings-*"} {
 		if ok, _ := path.Match(pattern, name); ok {
 			return true

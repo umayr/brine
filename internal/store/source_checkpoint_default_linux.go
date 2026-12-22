@@ -69,5 +69,5 @@ func (s *FSStore) SetSourceCheckpointDefault(ctx context.Context, enabled bool) 
 	if enabled {
 		value = "on\n"
 	}
-	return replaceWorkspaceMetadata(root, sourceCheckpointDefaultFile, []byte(value))
+	return writeWorkspaceFile(root, sourceCheckpointDefaultFile, []byte(value))
 }
