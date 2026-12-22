@@ -226,14 +226,6 @@ func (fixtureSource) Usage(context.Context) (snapshothistory.SourceArchiveUsage,
 	return snapshothistory.SourceArchiveUsage{}, errors.New("synthetic archive usage unavailable")
 }
 
-// ExistingManualIntents reports an empty, readable request ledger.
-func (s *fixtureStore) ExistingManualIntents() ([]store.ManualDeploymentIntent, error) {
-	if s.activity != nil {
-		return s.activity.intents()
-	}
-	return []store.ManualDeploymentIntent{}, nil
-}
-
 // restartCounts are synthetic engine restart counters by container name.
 // Containers that are absent here are "not reported", which is not zero.
 var restartCounts = map[string]uint64{

@@ -43,7 +43,7 @@ func (s *FSStore) localEditorParent(name, filename string) (int, string, error) 
 		return -1, "", err
 	}
 	stack, err := s.readMeta(name)
-	if err != nil || stack.Git != nil || stack.RemoteGit != nil {
+	if err != nil || stack.Git != nil {
 		return -1, "", fmt.Errorf("not a local workspace")
 	}
 	fd, err := s.workspaceFD(name, nil)
@@ -115,7 +115,7 @@ func (s *FSStore) LocalEditorFiles(name string) ([]string, error) {
 	if err != nil {
 		return nil, err
 	}
-	if stack.Git != nil || stack.RemoteGit != nil {
+	if stack.Git != nil {
 		return nil, nil
 	}
 	fd, err := s.workspaceFD(name, nil)

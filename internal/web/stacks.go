@@ -238,10 +238,9 @@ func (h *Handler) stackDetailWithVariableError(w http.ResponseWriter, r *http.Re
 		BrokerProtected:  h.brokerMigratable(name),
 		ManagedSecrets:   h.usesManagedSecrets(name),
 		BrokerMigration:  h.brokerMigratable(name) && auth.IsOwner(r),
-		RetiredBinding:   h.retiredBindingFor(r, stack),
 	}
 	h.addHostTarget(r.Context(), detail, stack)
-	detail.AutoRollbackSetting = stack.RemoteGit == nil && auth.IsOwner(r) && auth.CookieAuthenticated(r)
+	detail.AutoRollbackSetting = auth.IsOwner(r) && auth.CookieAuthenticated(r)
 	// Drift is a plan on the stack's host, which only the owner may ask for.
 	detail.Drift = detail.HostDeploy && auth.IsOwner(r) && auth.CookieAuthenticated(r)
 	h.render(w, r, "stacks/detail.html", detail)

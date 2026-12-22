@@ -55,7 +55,7 @@ func (s *Server) rewriteSecrets(ctx context.Context) {
 	for _, name := range names {
 		stack, err := s.store.Get(name)
 		// A stack that deploys to a host has nothing to rewrite here.
-		if err != nil || stack.RemoteGit != nil || stack.Host != "" {
+		if err != nil || stack.Host != "" {
 			continue
 		}
 		if written, err := s.secrets.Store.Written(name, secretfiles.LocalTarget); err != nil || len(written) > 0 {

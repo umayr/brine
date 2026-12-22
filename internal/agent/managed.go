@@ -55,9 +55,6 @@ func ResolveManagedService(ctx context.Context, ag Agent, st store.StackStore, i
 	if err != nil || stack == nil || stack.Name != stackName {
 		return nil, refuse("Owning stack is not registered in Brine; no action was taken")
 	}
-	if stack.RemoteGit != nil {
-		return nil, refuse("Owning stack does not execute on the local target; no action was taken")
-	}
 	if resolved, err := runner.ResolveStack(stack.PklPath); err != nil || resolved != stackName {
 		return nil, refuse("Owning stack identity could not be confirmed; no action was taken")
 	}

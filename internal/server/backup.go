@@ -31,8 +31,6 @@ func (s *Server) backupSource(broker *legacybroker.State) backup.Source {
 		}
 	}
 	dir("data", cfg.DataDir)
-	// The old HTTPS targets are kept as they are, in backups too.
-	dir("registry", cfg.RemoteRegistryDir)
 	// The append-only audit log is copied under its own lock, never by the
 	// directory walk, so a concurrent append cannot make the snapshot inconsistent.
 	if s.audit != nil {

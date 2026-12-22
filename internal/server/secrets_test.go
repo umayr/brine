@@ -311,7 +311,7 @@ func TestStartupRewriteWritesFilesOnly(t *testing.T) {
 	}
 }
 
-func TestStartupRewriteSkipsRemoteAndProtectedStacks(t *testing.T) {
+func TestStartupRewriteSkipsProtectedStacks(t *testing.T) {
 	f := secretsServer(t)
 	captureLog(t)
 	f.bind(t)
@@ -325,26 +325,7 @@ func TestStartupRewriteSkipsRemoteAndProtectedStacks(t *testing.T) {
 		t.Fatalf("protected stack written:\n%s", calls)
 	}
 	f.runner.BeforeLegacyAction = gate
-
-	stack, err := f.st.Get("example")
-	if err != nil {
-		t.Fatal(err)
-	}
-	remote := *stack
-	remote.RemoteGit = &store.RemoteGitPolicy{Enabled: true}
-	f.s.store = fixedStore{f.st, &remote}
-	f.s.rewriteSecrets(context.Background())
-	if calls := f.log(t); strings.Contains(calls, "secrets write") {
-		t.Fatalf("remote stack written locally:\n%s", calls)
-	}
 }
-
-type fixedStore struct {
-	store.StackStore
-	stack *store.Stack
-}
-
-func (s fixedStore) Get(string) (*store.Stack, error) { return s.stack, nil }
 
 func secretsLogin(t *testing.T, s *Server) (cookie, csrf string) {
 	t.Helper()

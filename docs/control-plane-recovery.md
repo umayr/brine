@@ -32,7 +32,6 @@ Outcomes also go to the server log and to `history.json` in the backup directory
 | Directory in the snapshot | Source |
 |---|---|
 | `files/data` | The data directory: stacks (including Git clones), recipes, variables, credentials, members, scoped keys, protection, quarantine, deployment and broker state, host deploy records (`host-deploys`) and Brine's own agent (`local-agent`: Dill's journal, its identity key and uploaded projects) |
-| `files/registry` | The old HTTPS targets directory (`--remote-registry-dir`), kept as it was; it holds their pairing credentials |
 | `files/data/audit/audit.jsonl` (or `files/audit`) | The audit log, copied under its own append lock so a request in flight cannot tear it |
 | `files/webhooks` | Webhook database and lock |
 | `files/source-history` | Encrypted source revision archive |

@@ -96,8 +96,6 @@ func run() error {
 	flag.BoolVar(&cfg.AgentsEnabled, "agents-enabled", false, "let other hosts connect to this Brine with their own agent")
 	flag.BoolVar(&cfg.Metrics, "metrics", false, "serve GET /metrics for Prometheus, to a scoped API key with metrics:read")
 	flag.StringVar(&cfg.AgentImage, "agent-image", "", "Brine image that other hosts run as their agent (default: this version's published image)")
-	flag.StringVar(&cfg.RemoteRegistryDir, "remote-registry-dir", "", "directory of the HTTPS targets an earlier release paired: read only to list them for re-pairing with Brine's agent")
-	retiredHTTPS := registerRetiredHTTPSFlags(flag.CommandLine)
 	flag.StringVar(&cfg.SourceHistoryDir, "source-history-dir", "", "pre-initialized private source-revision archive outside Brine data (opt-in)")
 	flag.StringVar(&cfg.SourceHistoryKey, "source-history-key", "", "separately provisioned private 32-byte source archive key file")
 	flag.IntVar(&cfg.SourceHistoryLimits.Objects, "source-history-max-objects", 0, fmt.Sprintf("maximum source archive objects across all stacks (0: %d, maximum %d)", snapshothistory.DefaultSourceArchiveObjects, snapshothistory.MaxSourceArchiveObjects))
@@ -142,9 +140,6 @@ func run() error {
 
 	if keepImages < 0 {
 		return fmt.Errorf("--keep-images must be 0 or more")
-	}
-	if err := retiredHTTPS.check(); err != nil {
-		return err
 	}
 	if *retiredDill != "" {
 		log.Printf("--dill is ignored and will be removed: stacks on this machine deploy through Brine's own agent, which uses the Dill library built into Brine")

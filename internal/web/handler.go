@@ -36,7 +36,6 @@ type Handler struct {
 	stagingStore      *projectreview.Store
 	stagingAdmission  chan struct{}
 	stagingLifecycle  *stagingLifecycle
-	retired           *RetiredTargets
 	hosts             *hostsAccess
 	localConsole      *localConsole
 	sourceHistory     *sourceHistoryAccess

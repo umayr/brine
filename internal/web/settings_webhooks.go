@@ -55,9 +55,6 @@ func hooksError(w http.ResponseWriter, e error) {
 		message = "The record changed or this action is no longer permitted. Refresh and review again."
 	case errors.Is(e, webhooks.ErrCapacity):
 		message = "Webhook capacity is exhausted"
-	case errors.Is(e, webhooks.ErrTargetRetired):
-		code = 403
-		message = "This trigger's HTTPS target was removed: only deleting it is allowed. " + RetiredTargetReason + "."
 	case errors.Is(e, webhooks.ErrUnsupported):
 		code = 403
 		message = "This action is unavailable for the selected stack and target"
@@ -233,7 +230,7 @@ func (h *Handler) hooksInventory(w http.ResponseWriter, r *http.Request) {
 			}
 		}
 	}
-	hooksReply(w, 200, map[string]any{"stack_names": stackNames, "endpoints": endpoints, "triggers": triggers, "deliveries": deliveries, "requests": requests, "catalog": webhooks.Catalog, "actions": webhooks.Actions, "options": options, "options_available": optionsAvailable, "options_partial": optionsPartial, "can_manage": auth.CookieAuthenticated(r), "health": h.webhooks.Health(), "retired": map[string]string{"prefix": RetiredTargetPrefix, "reason": RetiredTargetReason}})
+	hooksReply(w, 200, map[string]any{"stack_names": stackNames, "endpoints": endpoints, "triggers": triggers, "deliveries": deliveries, "requests": requests, "catalog": webhooks.Catalog, "actions": webhooks.Actions, "options": options, "options_available": optionsAvailable, "options_partial": optionsPartial, "can_manage": auth.CookieAuthenticated(r), "health": h.webhooks.Health()})
 }
 func (h *Handler) hooksSaveEndpoint(w http.ResponseWriter, r *http.Request) {
 	var ep webhooks.Endpoint
@@ -318,10 +315,7 @@ func (h *Handler) hooksSaveTrigger(w http.ResponseWriter, r *http.Request) {
 			hooksError(w, webhooks.ErrUnsupported)
 			return
 		}
-		if e := h.webhookDispatcher.Validate(ctx, t); errors.Is(e, webhooks.ErrTargetRetired) {
-			hooksError(w, e)
-			return
-		} else if e != nil {
+		if e := h.webhookDispatcher.Validate(ctx, t); e != nil {
 			hooksError(w, webhooks.ErrUnsupported)
 			return
 		}

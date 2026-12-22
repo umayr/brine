@@ -294,7 +294,6 @@ local processes and non-browser clients can still control it.
 | `--dill` | | unset | Ignored, and removed in a later release: stacks on this machine deploy through Brine's own agent |
 | `--staging-socket` | | unset | Opt-in absolute local dill-serve Unix socket; requires `--staging-identity` and authentication |
 | `--staging-identity` | | unset | Stable operator-asserted local staging target identifier; not receiver attestation |
-| `--remote-registry-dir` | | unset | The HTTPS targets an earlier release paired: read only to list them for re-pairing; see [old HTTPS targets](docs/hosts.md#old-https-targets) |
 | `--auth-user` | `BRINE_AUTH_USER` | stored or `admin` | Admin username |
 | `--auth-password` | `BRINE_AUTH_PASSWORD` | generated | Admin password |
 | `--api-token` | `BRINE_API_TOKEN` | generated | Bearer token for API clients |
@@ -319,12 +318,6 @@ local processes and non-browser clients can still control it.
 ## Remote hosts
 
 Other hosts pair with Brine's agent from **Hosts**; see [hosts](docs/hosts.md).
-HTTPS targets were removed: Brine lists the ones an earlier release paired for
-re-pairing, and does not start while one of their requests has no verified
-outcome; see [old HTTPS targets](docs/hosts.md#old-https-targets). The SSH
-remote path and the audited environment reveal were removed earlier;
-`--remote-forward-dir`, `--remote-reveal-enabled`, `--remote-reveal-seed-path`
-and `--remote-reveal-audit-dir` fail at startup with a message saying so.
 
 ## Local snapshot staging
 

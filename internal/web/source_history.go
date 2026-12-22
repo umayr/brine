@@ -87,10 +87,6 @@ func (h *Handler) historySession(w http.ResponseWriter, r *http.Request, submit 
 	return r.WithContext(ctx), release, true
 }
 
-type requestEvidence struct {
-	Mode, ID, Host, StatusURL string
-	Resolved                  bool
-}
 type revisionRow struct {
 	Number, From, Count int
 	ID, Actor, When     string
@@ -104,8 +100,7 @@ type sourceDiff struct {
 type historyPage struct {
 	Stack, CSRF, Message, Review, ID, Proof                          string
 	Rows                                                             []revisionRow
-	Requests                                                         []requestEvidence
-	RequestError, ShowRequests, Enabled, Compare, Confirm            bool
+	Enabled, Compare, Confirm                                        bool
 	AutoCheckpointStatus, AutoCheckpointMode, AutoCheckpointOverride string
 	From, Previous, Page, Next, Prev, Total                          int
 	Files                                                            []sourceDiff
@@ -114,31 +109,8 @@ type historyPage struct {
 	SlotsNeeded                                                      int
 }
 
-func (h *Handler) manualRows(name string) ([]requestEvidence, bool, error) {
-	reader, ok := h.store.(interface {
-		ExistingManualIntents() ([]store.ManualDeploymentIntent, error)
-	})
-	if !ok {
-		return nil, false, store.ErrManualIntent
-	}
-	rows, err := reader.ExistingManualIntents()
-	if err != nil {
-		return nil, false, err
-	}
-	out := []requestEvidence{}
-	pending := false
-	for i := len(rows) - 1; i >= 0; i-- {
-		row := rows[i]
-		if row.Stack != name {
-			continue
-		}
-		out = append(out, requestEvidence{row.Mode, row.Request, row.Host, "", row.Resolved})
-		pending = pending || !row.Resolved
-	}
-	return out, pending, nil
-}
-func (h *Handler) sourceEligible(r *http.Request, st *store.Stack, pending bool) bool {
-	if h.sourceHistory == nil || st == nil || st.Git != nil || st.RemoteGit != nil || pending || h.stagingStore != nil || h.variableModeDisabled() {
+func (h *Handler) sourceEligible(r *http.Request, st *store.Stack) bool {
+	if h.sourceHistory == nil || st == nil || st.Git != nil || h.stagingStore != nil || h.variableModeDisabled() {
 		return false
 	}
 	run := h.agent.Dill()
@@ -174,18 +146,12 @@ func (h *Handler) stackHistory(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	p.CSRF = h.auth.CSRFFor(r)
-	var pending bool
-	p.Requests, pending, e = h.manualRows(name)
-	p.RequestError = e != nil
-	p.ShowRequests = len(p.Requests) > 0
 	switch {
 	case h.sourceHistory == nil:
 		p.Message = "Source revisions are not enabled. Restore requires a private source archive; a deployment receipt alone cannot restore files."
 	case st.Git != nil:
 		p.Message = "Git manages this source. Review a revert in the upstream repository; Restore cannot overwrite a checkout."
-	case pending || p.RequestError:
-		p.Message = "Source changes blocked: the request ledger is unavailable or an original request remains unresolved."
-	case !h.sourceEligible(r, st, pending):
+	case !h.sourceEligible(r, st):
 		p.Message = "Source history unavailable. Workspace eligibility or target ownership could not be verified."
 	default:
 		view, err := h.sourceHistory.workspace.ReviewSource(r.Context(), name)
@@ -414,9 +380,8 @@ func (h *Handler) sourcePost(w http.ResponseWriter, r *http.Request, confirm boo
 		http.Error(w, "Stack unavailable; no change made", 409)
 		return
 	}
-	_, pending, err := h.manualRows(name)
-	if err != nil || !h.sourceEligible(r, st, pending) {
-		http.Error(w, "Source change blocked. Check workspace ownership and unresolved requests.", 409)
+	if !h.sourceEligible(r, st) {
+		http.Error(w, "Source change blocked. Check workspace ownership.", 409)
 		return
 	}
 	s := h.sourceHistory

@@ -53,8 +53,7 @@ session and refuse the token:
 
 - credentials, members and scoped keys (**Settings → General**),
 - backups, and the source history archive (**Settings → Backup**, Restore),
-- managed secret bindings, the retired broker's migrate and remove, and Release
-  of an old HTTPS target,
+- managed secret bindings and the retired broker's migrate and remove,
 - pairing and revoking hosts,
 - the console, on this machine or a host,
 - host deploys: plan, apply, cancel, acknowledge, fence and target changes,
@@ -101,7 +100,7 @@ A snapshot (**Settings → Backup**, `POST /api/backup`) holds the data director
 and what it names: stacks and their Git clones, variables, the owner's
 credentials and API token, members, scoped key hashes, paired hosts and the key
 agents know Brine by, Brine's own agent's identity key and Dill journal, host
-deploy records, the old HTTPS targets' pairing credentials, the webhook
+deploy records, the webhook
 database, the encrypted source history and the audit log. **It is secret
 material**: encrypt it before it leaves the host. It does not hold the webhook or
 source history keys, which are provisioned outside the data directory, or

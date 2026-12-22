@@ -1049,10 +1049,6 @@ func (h *stackHandler) setAutoRollback(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if err := h.store.SetAutoRollback(name, *body.AutoRollback); err != nil {
-		if errors.Is(err, store.ErrRemoteGit) {
-			writeError(w, http.StatusConflict, err.Error())
-			return
-		}
 		writeError(w, http.StatusInternalServerError, "the setting could not be saved")
 		return
 	}

@@ -59,6 +59,4 @@
   <nav aria-label="Revision history pages" class="stack-buttons">{{if .Prev}}<button type="button" class="ui-button ui-button-ghost ui-button-sm" hx-get="/web/stacks/{{.Stack}}/history?page={{.Prev}}" hx-target="#stack-source-history" hx-swap="outerHTML">Newer revisions</button>{{end}}{{if .Next}}<button type="button" class="ui-button ui-button-ghost ui-button-sm" hx-get="/web/stacks/{{.Stack}}/history?page={{.Next}}" hx-target="#stack-source-history" hx-swap="outerHTML">Older revisions</button>{{end}}</nav>
   {{end}}{{end}}
 </section>
-{{if .ShowRequests}}<section class="ui-panel stack-panel stack-flow" aria-labelledby="request-history-heading"><h2 id="request-history-heading" class="stack-panel-title">Remote requests</h2>
-  {{if .RequestError}}<p role="status">Request history is unavailable. No outcome can be inferred.</p>{{else if .Requests}}<ul class="stack-files">{{range .Requests}}<li><strong>{{.Mode}}</strong> · {{.Host}} · <code>{{.ID}}</code><p>{{if .Resolved}}Reconciled; consult the original record for its outcome.{{else}}Unresolved. Inspect the original request; do not replay it.{{end}} {{if .StatusURL}}<a href="{{.StatusURL}}">Open original status</a>{{end}}</p></li>{{end}}</ul>{{end}}</section>{{end}}
 {{end}}</div>

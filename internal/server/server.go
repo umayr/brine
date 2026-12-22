@@ -152,11 +152,6 @@ func (s *Server) Run(ctx context.Context) (runErr error) {
 	if s.templatesErr != nil {
 		return fmt.Errorf("parse page templates: %w", s.templatesErr)
 	}
-	// Before anything can change a stack.
-	requests, err := s.unresolvedHTTPS()
-	if err != nil {
-		return err
-	}
 	broker, records, err := s.openSecretSources()
 	if err != nil {
 		return err
@@ -188,7 +183,6 @@ func (s *Server) Run(ctx context.Context) (runErr error) {
 	if err := s.prepareWebhooks(workerCtx); err != nil {
 		return err
 	}
-	s.web.EnableRetiredTargets(s.retiredHTTPS(ctx, requests))
 	defer func() {
 		if s.webhooks != nil {
 			if err := s.webhooks.Close(); err != nil {

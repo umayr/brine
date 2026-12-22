@@ -199,29 +199,9 @@ func (s *Server) observeRuntime(ctx context.Context, sample runtimeSample) error
 		}
 		return webhooks.ErrInvalid
 	}
-	blocked := map[string]bool{}
-	if recovery, ok := s.store.(store.ManualDeploymentStore); ok {
-		intents, err := recovery.ListManualIntents()
-		if err != nil {
-			if err = s.webhooks.MarkUnobserved(ctx, target.ID, nil); err != nil {
-				return err
-			}
-			return webhooks.ErrInvalid
-		}
-		for _, i := range intents {
-			if !i.Resolved {
-				blocked[i.Stack] = true
-			}
-		}
-	} else {
-		if err := s.webhooks.MarkUnobserved(ctx, target.ID, nil); err != nil {
-			return err
-		}
-		return webhooks.ErrInvalid
-	}
 	byName := map[string]*store.Stack{}
 	for _, st := range stacks {
-		if sample.deploys(st) && !blocked[st.Name] && (st.RemoteGit == nil || (!st.RemoteGit.Enabled && st.RemoteGit.Request == "")) {
+		if sample.deploys(st) {
 			byName[st.Name] = st
 		}
 	}

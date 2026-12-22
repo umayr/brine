@@ -238,7 +238,6 @@ var routeClasses = map[string]string{
 	"POST /web/stacks/{name}/host/discard":            "owner",
 	"POST /web/stacks/{name}/host/fence":              "owner",
 	"POST /web/stacks/{name}/host/plan":               "owner",
-	"POST /web/stacks/{name}/retired-target/release":  "owner",
 	"POST /web/stacks/{name}/staging/confirm":         "owner",
 	"POST /web/stacks/{name}/staging/prepare":         "owner",
 	"POST /web/stacks/{name}/validate":                "owner",

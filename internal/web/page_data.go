@@ -73,17 +73,14 @@ type stackDetailData struct {
 	BrokerProtected  bool
 	ManagedSecrets   bool
 	BrokerMigration  bool
-	// RetiredBinding reviews the stack's binding to an old HTTPS target; nil
-	// when it has none.
-	RetiredBinding  *retiredBinding
-	GitRevision     string
-	GitState        string
-	GitStateDetail  string
-	Stack           *store.Stack
-	Files           []string
-	ActiveFile      string
-	FileContents    map[string]string
-	EngineAlignment engineAlignment
+	GitRevision      string
+	GitState         string
+	GitStateDetail   string
+	Stack            *store.Stack
+	Files            []string
+	ActiveFile       string
+	FileContents     map[string]string
+	EngineAlignment  engineAlignment
 	// State is what Brine observed about this stack's containers when the page was
 	// built; the Containers tab refreshes it. LastAttempt is the newest deploy
 	// record of a stack on this machine that did not end cleanly, or nil.

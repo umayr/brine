@@ -50,7 +50,7 @@ test('lists every outcome from every source with distinct states', async ({ brow
   await expect(page.locator('[data-activity-row]', { hasText: 'Host deploy (webhook)' })).toHaveCount(1);
   await expect(page.locator('[data-activity-row][data-outcome="succeeded"]', { hasText: 'Host deploy (webhook)' })).toContainText('this machine');
   await expect(page.locator('[data-activity-row][data-outcome="failed"]', { hasText: 'Host deploy' }).filter({ hasText: 'edge-docs' })).toHaveCount(1);
-  await expect(page.getByRole('status').filter({ hasText: /Showing 1–50 of 82/ })).toBeVisible();
+  await expect(page.getByRole('status').filter({ hasText: /Showing 1–50 of 76/ })).toBeVisible();
   // Nothing is unavailable or off in the full fixture.
   await expect(page.locator('[data-activity-unavailable], [data-activity-off]')).toHaveCount(0);
   // Relative time with the exact time on focus.
@@ -61,11 +61,9 @@ test('lists every outcome from every source with distinct states', async ({ brow
   await context.close();
 });
 
-test('records without a stored time are listed after dated ones and say so', async ({ browser }) => {
+test('the second page holds the older records', async ({ browser }) => {
   const { page, context } = await open(browser, 'full', '/activity?page=2');
-  await expect(rows(page)).toHaveCount(32);
-  await expect(page.locator('[data-activity-row]', { hasText: 'Time not recorded' })).toHaveCount(6);
-  await expect(rows(page).last()).toContainText('Time not recorded');
+  await expect(rows(page)).toHaveCount(26);
   await expect(page.getByRole('link', { name: 'Newer' })).toBeVisible();
   await expect(page.getByRole('link', { name: 'Older' })).toHaveCount(0);
   await context.close();
@@ -85,9 +83,9 @@ test('filters by outcome chip, stack, target and text', async ({ browser }) => {
   for (const stack of await rows(page).evaluateAll(list => list.map(r => r.cells[2].textContent.trim()))) expect(stack).toBe('media');
 
   await page.goto(new URL('/activity', page.url()).href);
-  await page.getByLabel('Target').selectOption('alpha-box');
-  await expect(page).toHaveURL(/target=alpha-box/);
-  await expect(rows(page)).toHaveCount(6);
+  await page.getByLabel('Target').selectOption('Local');
+  await expect(page).toHaveURL(/target=Local/);
+  await expect(rows(page)).toHaveCount(5);
 
   await page.goto(new URL('/activity', page.url()).href);
   const filter = page.locator('input[data-filter]');
@@ -98,7 +96,7 @@ test('filters by outcome chip, stack, target and text', async ({ browser }) => {
   await expect(rows(page).locator('visible=true')).toHaveCount(1);
   await page.keyboard.press('Enter');
   await expect(page).toHaveURL(/q=edge-sync/);
-  await expect(rows(page)).toHaveCount(2);
+  await expect(rows(page)).toHaveCount(1);
   await page.getByRole('link', { name: 'Clear filters' }).click();
   await expect(rows(page)).toHaveCount(50);
   await context.close();
@@ -120,34 +118,20 @@ test('j/k select rows and Enter opens the detail page', async ({ browser }) => {
   await context.close();
 });
 
-test('detail shows every recorded field and links existing recovery pages only', async ({ browser }) => {
-  const { page, context } = await open(browser, 'full', '/activity?outcome=unknown&target=alpha-box');
-  await rows(page).filter({ hasText: 'update' }).first().locator('a').first().click();
+test('detail shows every recorded field and offers no recovery control', async ({ browser }) => {
+  const { page, context } = await open(browser, 'full', '/activity?outcome=unknown&stack=media');
+  await rows(page).filter({ hasText: 'Host deploy' }).first().locator('a').first().click();
   const detail = page.locator('[data-activity-detail]');
-  await expect(detail).toContainText('Remote request');
-  await expect(detail).toContainText('Unresolved');
+  await expect(detail).toContainText('Unknown');
   await expect(detail.locator('[data-activity-fields]')).toContainText('Request ID');
-  await expect(detail.locator('[data-activity-fields]')).toContainText('Journal ID');
-  await expect(detail.locator('[data-activity-fields]')).toContainText('not recorded');
-  // HTTPS targets were removed: their status pages are gone.
-  await expect(detail.locator('a[href^="/remote/"]')).toHaveCount(0);
-  await expect(detail).toContainText('never authorizes a retry');
   // No retry, replay or fence control is added here.
   await expect(detail.locator('button, form, input[type=submit]')).toHaveCount(0);
-  await expect(page.getByRole('link', { name: 'All activity for this stack' })).toHaveAttribute('href', /\/activity\?stack=homepage/);
+  await expect(page.getByRole('link', { name: 'All activity for this stack' })).toHaveAttribute('href', /\/activity\?stack=media/);
   await context.close();
 });
 
-test('a Git auto-deploy record and a host deploy record show their raw values', async ({ browser }) => {
-  const { page, context } = await open(browser, 'full', '/activity?stack=edge-sync');
-  await rows(page).filter({ hasText: 'Git auto-deploy' }).first().locator('a').first().click();
-  const fields = page.locator('[data-activity-fields]');
-  await expect(fields).toContainText('Attempted commit');
-  await expect(fields).toContainText('1a'.repeat(20));
-  await expect(fields).toContainText('Reason code');
-  await expect(fields).toContainText('unknown');
-  await expect(page.locator('[data-activity-links] a[href^="/remote/"]')).toHaveCount(0);
-  await page.goto(new URL('/activity?stack=homepage&outcome=failed', page.url()).href);
+test('a host deploy record shows its raw values', async ({ browser }) => {
+  const { page, context } = await open(browser, 'full', '/activity?stack=homepage&outcome=failed');
   await rows(page).filter({ hasText: 'Host deploy' }).first().locator('a').first().click();
   await expect(page.locator('[data-activity-fields]')).toContainText('Source revision');
   await expect(page.locator('[data-activity-fields]')).toContainText('5'.repeat(64));
@@ -177,15 +161,11 @@ test('host deploys off is stated, not shown as no activity', async ({ browser })
 
 test('an unreadable source is listed as unavailable while the others render', async ({ browser }) => {
   const { page, context } = await open(browser, 'unreadable', '/activity');
-  await expect(page.locator('[data-activity-unavailable="manual"]')).toContainText('Remote requests unavailable');
-  await expect(page.locator('[data-activity-unavailable="git"]')).toHaveCount(0);
-  await expect(page.locator('[data-activity-row]', { hasText: 'Git auto-deploy' }).first()).toBeVisible();
   await expect(page.locator('[data-activity-row]', { hasText: 'Webhook' }).first()).toBeVisible();
-  await expect(page.locator('[data-activity-row]', { hasText: 'Remote request' })).toHaveCount(0);
   await expect(page.locator('[data-activity-unavailable="deploys"]')).toContainText('Host deploys unavailable');
   await expect(page.locator('[data-activity-row]', { hasText: 'Host deploy' })).toHaveCount(0);
   // A record of an unreadable source is unavailable, not missing.
-  const response = await page.request.get(new URL('/activity/m-' + '1'.repeat(32), unreadable).href);
+  const response = await page.request.get(new URL('/activity/d-' + '1'.repeat(32), unreadable).href);
   expect(response.status()).toBe(503);
   await context.close();
 });
@@ -217,7 +197,7 @@ for (const theme of ['dark', 'light']) {
     // Cards label each value.
     await expect(rows(page).first().locator('td[data-l="Outcome"]')).toBeVisible();
     await page.screenshot({ path: testInfo.outputPath(`activity-${theme}-390.png`) });
-    await page.goto(new URL('/activity?outcome=unknown&target=alpha-box', page.url()).href);
+    await page.goto(new URL('/activity?outcome=unknown', page.url()).href);
     await rows(page).first().locator('a').first().click();
     await expect(page.locator('[data-activity-detail]')).toBeVisible();
     await noOverflow(page);

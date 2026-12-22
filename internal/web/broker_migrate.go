@@ -108,7 +108,7 @@ func (h *Handler) brokerMigrationReviewFor(ctx context.Context, name string) (*b
 		scope = scopes[0]
 		d.Registration = scope.RegistrationID
 	}
-	if stack.Host != "" || stack.RemoteGit != nil {
+	if stack.Host != "" {
 		block("This stack deploys to a host. Broker stacks ran on this machine only.")
 		d.RemoveBlocked = append(d.RemoveBlocked, "This stack deploys to a host. Delete it from the stack page instead.")
 	}

@@ -13,7 +13,6 @@ import (
 	"github.com/umayr/brine/internal/auth"
 	"github.com/umayr/brine/internal/hostdeploy"
 	"github.com/umayr/brine/internal/legacybroker"
-	"github.com/umayr/brine/internal/oldtargets"
 	"github.com/umayr/brine/internal/secretbindings"
 	"github.com/umayr/brine/internal/snapshothistory"
 	"github.com/umayr/brine/internal/store"
@@ -43,15 +42,11 @@ func Load(ctx context.Context, manifest Manifest, target string, keys Keys) (Inv
 		switch source.Role {
 		case "data":
 			err = loadData(inventory, root)
-		case "registry":
-			err = loadRegistry(inventory, root)
 		case "webhooks":
 			err = loadWebhooks(ctx, inventory, root, keys.Webhooks)
 		case "source-history":
 			// The archive is bound to its original path, not to this copy.
 			err = loadSourceHistory(ctx, inventory, root, source.Path, keys.SourceHistory, filepath.Join(target, "data"))
-		case "local-attempts":
-			// Retired local attempt history in an older backup: nothing reads it.
 		}
 		// Loader errors can quote file contents, so only the section is reported.
 		if err != nil {
@@ -122,13 +117,6 @@ func loadData(inventory Inventory, data string) error {
 			return err
 		}
 	}
-	if exists(filepath.Join(data, "manual-deployments.json")) {
-		intents, err := st.ExistingManualIntents()
-		if err != nil {
-			return err
-		}
-		inventory["deployment records"] = []string{strconv.Itoa(len(intents))}
-	}
 	if exists(filepath.Join(data, "host-deploys")) {
 		summary, err := hostdeploy.NewStore(filepath.Join(data, "host-deploys")).Summary()
 		if err != nil {
@@ -172,21 +160,6 @@ func localAgentInventory(data string) []string {
 		line("state folder", filepath.Join(dir, "state")),
 		line("identity key", filepath.Join(dir, "state", "identity.key")),
 	}
-}
-
-// loadRegistry lists the old HTTPS targets by ID only; their pairings are not
-// decoded.
-func loadRegistry(inventory Inventory, root string) error {
-	targets, err := oldtargets.List(root)
-	if err != nil {
-		return err
-	}
-	inventory["targets"] = []string{}
-	for _, t := range targets {
-		inventory["targets"] = append(inventory["targets"], t.ID)
-	}
-	slices.Sort(inventory["targets"])
-	return nil
 }
 
 func loadWebhooks(ctx context.Context, inventory Inventory, root, keyFile string) error {

@@ -74,7 +74,6 @@ func TestBackupSnapshotAndRestoreDrill(t *testing.T) {
 	key := bytes.Repeat([]byte("K"), 32)
 	must(os.WriteFile(keyFile, key, 0600))
 	cfg.WebhooksEnabled, cfg.WebhooksDir, cfg.WebhooksKeyFile = true, filepath.Join(cfg.DataDir, "webhooks"), keyFile
-	cfg.RemoteRegistryDir = private("registry")
 
 	authn, _, _, err := auth.NewWithCredentials(auth.Config{User: "owner", Password: backupSentinel, APIToken: "token-" + backupSentinel}, cfg.DataDir)
 	must(err)
@@ -95,10 +94,6 @@ func TestBackupSnapshotAndRestoreDrill(t *testing.T) {
 	// A request that was sent and has no final answer must survive the backup.
 	hostRecords := hostdeploy.NewStore(filepath.Join(cfg.DataDir, "host-deploys"))
 	must(hostRecords.Save(&hostdeploy.Record{RequestID: strings.Repeat("a", 32), Stack: "alpha", Host: "h1", CreatedAt: time.Now(), State: hostdeploy.StateSending}))
-
-	// The old HTTPS targets are backed up as files and listed by ID; the
-	// synthetic pairing is never decoded.
-	must(os.WriteFile(filepath.Join(cfg.RemoteRegistryDir, "targets.json"), []byte(`{"version":2,"targets":[{"id":"example","https_address":"192.0.2.1:9443","https_pairing":"synthetic","revision":1}]}`), 0o600))
 
 	must(InitializeWebhooks(cfg))
 	legacytest.Seed(t, cfg.DataDir, secretbroker.Scope{RegistrationID: strings.Repeat("b", 32), StackName: "alpha", TargetRegistration: "local"}, nil)
@@ -168,7 +163,6 @@ func TestBackupSnapshotAndRestoreDrill(t *testing.T) {
 	for _, want := range []string{
 		"stacks: matched 2 [alpha (workspace) beta (workspace)]",
 		"accounts: matched 2 [admin casey owner owner]",
-		"targets: matched 1 [example]",
 		"webhook triggers: matched 1 [" + trigger.ID + "]",
 		"webhook endpoints: matched 0",
 		"retired secret broker: matched 1",

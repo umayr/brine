@@ -73,32 +73,7 @@ func (f *managedFixture) mount(st store.StackStore) {
 	f.startup = MountObservingSourceSaves(f.router, f.ag, st, nil, nil, httpx.Timeouts{}, time.Second, nil)
 }
 
-// remoteStore reports every stack as executing on an enrolled remote target.
-type remoteStore struct{ store.StackStore }
-
-func (r remoteStore) Get(name string) (*store.Stack, error) {
-	s, err := r.StackStore.Get(name)
-	if s != nil {
-		c := *s
-		c.RemoteGit = &store.RemoteGitPolicy{Enabled: true, Host: "remote", Phase: "idle"}
-		s = &c
-	}
-	return s, err
-}
-
 var okRun = HostRun{Outcome: "success", RequestID: "abc"}
-
-func TestManagedContainerRemoteStackRefused(t *testing.T) {
-	for _, action := range []string{"start", "stop", "restart"} {
-		f := newManagedFixture(t, okRun)
-		f.mount(remoteStore{f.st})
-		f.startup.SetHostStacks(f.fake)
-		f.startup.EnableLocalDeploys()
-		if w := f.post(action, ""); w.Code == http.StatusOK || f.eng.mutations() != 0 || len(f.fake.calls) != 0 {
-			t.Fatalf("%s: remote stack executed locally (%d)", action, w.Code)
-		}
-	}
-}
 
 func (f *managedFixture) post(action, query string) *httptest.ResponseRecorder {
 	w := httptest.NewRecorder()

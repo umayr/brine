@@ -52,9 +52,9 @@ func (h *Handler) EnableHosts(dir hosts.Directory, pairing hosts.Pairing) {
 
 func (h *Handler) hostsOn() bool { return h.hosts != nil }
 
-// hostsPagesOn says whether the Hosts pages show anything: paired hosts, old
-// HTTPS targets or Brine's own machine.
-func (h *Handler) hostsPagesOn() bool { return h.hostsOn() || h.retiredOn() || h.localDeployOn() }
+// hostsPagesOn says whether the Hosts pages show anything: paired hosts or
+// Brine's own machine.
+func (h *Handler) hostsPagesOn() bool { return h.hostsOn() || h.localDeployOn() }
 
 // mountHosts registers the routes. They are always registered so that the audit
 // table is the same whether or not hosts are enabled; a handler answers 404
@@ -340,12 +340,8 @@ func buildHostView(host hosts.Host) hostView {
 type hostsListData struct {
 	pageData
 	Hosts []hostView
-	// Retired are the HTTPS targets an earlier release paired, and what is
-	// still bound to them; RetiredUnreadable says their list could not be read.
 	// Pairing is off when Brine's agents are not enabled.
-	Retired           []retiredTargetView
-	RetiredUnreadable bool
-	PairingOff        bool
+	PairingOff bool
 	// Paired counts the paired hosts. Hosts lists Brine's own machine first,
 	// when its agent runs.
 	Paired int
@@ -356,7 +352,7 @@ type hostsListData struct {
 
 func (h *Handler) hostsList(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Cache-Control", "no-store")
-	// With agents off the page still lists the old HTTPS targets, if any.
+	// With agents off the page still lists Brine's own machine.
 	if !h.hostsPagesOn() {
 		http.NotFound(w, r)
 		return
@@ -374,8 +370,6 @@ func (h *Handler) hostsList(w http.ResponseWriter, r *http.Request) {
 			data.Paired++
 		}
 	}
-	data.Retired = h.retiredViews(r.Context())
-	data.RetiredUnreadable = h.retired != nil && h.retired.Unreadable
 	h.render(w, r, "hosts/index.html", data)
 }
 

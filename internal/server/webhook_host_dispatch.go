@@ -89,11 +89,7 @@ func (d *webhookDispatcher) validateHost(ctx context.Context, t webhooks.Trigger
 	if err != nil {
 		return err
 	}
-	manual, err := d.manualIntentStacks()
-	if err != nil {
-		return err
-	}
-	if err := d.hostAdmits(st, t.Action, manual); err != nil {
+	if err := d.hostAdmits(st, t.Action); err != nil {
 		return err
 	}
 	if d.localAgentTrigger(t) {
@@ -135,33 +131,12 @@ func (d *webhookDispatcher) localAdmits(ctx context.Context, st *store.Stack, ac
 // hostAdmits is validateHost's check of one stack, without calling the host.
 // Whether the host lists start, stop or restart is checked when it runs, not
 // here.
-func (d *webhookDispatcher) hostAdmits(st *store.Stack, action string, manual map[string]bool) error {
+func (d *webhookDispatcher) hostAdmits(st *store.Stack, action string) error {
 	// A backup is offered on the stack's page, not among a trigger's actions.
 	if action != webhooks.ActionBackup && !slices.Contains(hostActions(st, d.s.git != nil, anyAction), action) {
 		return webhooks.ErrUnsupported
 	}
-	if st.RemoteGit != nil || manual[st.Name] {
-		return webhooks.ErrUnsupported
-	}
 	return nil
-}
-
-// manualIntentStacks names the stacks with a retained manual deploy request,
-// which no trigger acts on.
-func (d *webhookDispatcher) manualIntentStacks() (map[string]bool, error) {
-	intents, ok := d.s.store.(store.ManualDeploymentStore)
-	if !ok {
-		return nil, webhooks.ErrUnsupported
-	}
-	rows, err := intents.ListManualIntents()
-	if err != nil {
-		return nil, webhooks.ErrUnsupported
-	}
-	out := make(map[string]bool, len(rows))
-	for _, row := range rows {
-		out[row.Stack] = true
-	}
-	return out, nil
 }
 
 // hostAskTimeout bounds how long the options list waits for one host.
@@ -182,16 +157,10 @@ func (d *webhookDispatcher) hostOptions(ctx context.Context, stacks []*store.Sta
 	if d.s.web == nil || !d.s.web.HostDeployReady() {
 		return out, false
 	}
-	// Unreadable manual-request state hides every host stack, so the list says
-	// it is partial rather than looking complete.
-	manual, err := d.manualIntentStacks()
-	if err != nil {
-		return out, true
-	}
 	eligible := []*store.Stack{}
 	ask := map[string]bool{}
 	for _, st := range stacks {
-		if st.Host != "" && webhookStackID(st) != "" && d.hostAdmits(st, "plan", manual) == nil {
+		if st.Host != "" && webhookStackID(st) != "" && d.hostAdmits(st, "plan") == nil {
 			eligible = append(eligible, st)
 			ask[st.Host] = true
 		}
@@ -521,11 +490,7 @@ func (d *webhookDispatcher) validateLocalAgent(ctx context.Context, t webhooks.T
 		log.Printf("webhooks: %s on stack %q refused: %s", t.Action, st.Name, HostStackAutomationReason)
 		return webhooks.ErrHostStack
 	}
-	manual, err := d.manualIntentStacks()
-	if err != nil {
-		return err
-	}
-	if err := d.hostAdmits(st, t.Action, manual); err != nil {
+	if err := d.hostAdmits(st, t.Action); err != nil {
 		return err
 	}
 	return d.localAdmits(ctx, st, t.Action)
