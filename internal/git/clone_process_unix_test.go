@@ -50,7 +50,7 @@ func TestCloneCancelsNoisyProcessGroup(t *testing.T) {
 	defer cancel()
 	done := make(chan error, 1)
 	go func() { done <- (&Runner{Binary: bin}).Clone(ctx, "synthetic", "main", filepath.Join(dir, "repo")) }()
-	deadline := time.After(3 * time.Second)
+	deadline := time.After(30 * time.Second) // starting a program is slow on a busy machine
 	for {
 		if _, err := os.Stat(ready); err == nil {
 			break
