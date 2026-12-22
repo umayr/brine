@@ -26,7 +26,7 @@ func localAgentRig(t *testing.T) (s *Server, d *webhookDispatcher, host *synthet
 	d = s.webhookDispatcher.(*webhookDispatcher)
 	stack, _ := st.Get("example")
 	tr = webhooks.Trigger{Name: "nightly", StackID: webhookStackID(stack), TargetID: d.localTargetID(), Action: "deploy", Enabled: true}
-	host = &syntheticHost{outcome: "succeeded", actions: []string{"up", "stop", "down"}}
+	host = &syntheticHost{outcome: "succeeded", actions: []string{"up", "stop", "down", "recover"}}
 	return s, d, host, tr, func() { s.EnableLocalAgent(host) }
 }
 
@@ -100,7 +100,7 @@ func TestLocalTriggerStartRestartThroughTheAgent(t *testing.T) {
 			t.Fatalf("%s while the agent does not list it: %+v applies=%d", action, got, host.applies)
 		}
 	}
-	host.actions = []string{"up", "start", "stop", "restart", "down", "teardown"}
+	host.actions = []string{"up", "start", "stop", "restart", "down", "teardown", "recover"}
 	for i, action := range []string{"start", "restart"} {
 		tr.Action = action
 		if got := run(d, tr, action); got.Status != "completed" || host.applies != i+1 || host.last.GetAction().String() != "DEPLOY_ACTION_"+strings.ToUpper(action) {
@@ -188,7 +188,7 @@ func TestLocalTriggerThroughTheAgentNeverTakesOver(t *testing.T) {
 func TestLocalTriggerThroughTheAgentKeepsTheLegacyGates(t *testing.T) {
 	s, st, runner, _ := dispatcherServer(t)
 	d := s.webhookDispatcher.(*webhookDispatcher)
-	host := &syntheticHost{outcome: "succeeded", actions: []string{"up", "start", "stop", "restart"}}
+	host := &syntheticHost{outcome: "succeeded", actions: []string{"up", "start", "stop", "restart", "recover"}}
 	s.EnableLocalAgent(host)
 	stack, _ := st.Get("example")
 	ctx := context.Background()

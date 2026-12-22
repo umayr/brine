@@ -581,7 +581,7 @@ var refusalSentences = map[string]string{
 	"secret_file_external":     "A secret file on the host was not written by Dill, so Dill will not replace it. Move or delete that file on the host, then plan again.",
 	"secret_unavailable":       "The recipe needs secret configuration or a secret source that is not available on the host.",
 	"update_interrupted":       "An update of this stack was interrupted before it could put the previous containers back or remove them. Recover it by choosing which containers to keep.",
-	"data_unknown":             "A restore left the data of a service unknown, so it is not started. Choose a way on, here or at the top of the stack page: retry the restore, restore the safety copy or use the data as it is.",
+	"data_unknown":             "A restore left the data of a service unknown, so it is not started. Choose a way on, here or at the top of the stack page.",
 	"snapshot_failed":          "A save did not succeed or an earlier one may still be running, so the service was not replaced. If there is nothing worth saving, as after its volume was deleted, the review can skip the save.",
 }
 
@@ -1225,6 +1225,28 @@ func (h *Handler) HostName(id string) string { return h.hostName(id) }
 // typed for a teardown; automation passes none, so it never tears down.
 func (h *Handler) AutomateHostDeploy(ctx context.Context, name, actor, action, confirm string, apply bool, before func() error) (hostdeploy.AutomateResult, error) {
 	return h.automate(ctx, name, actor, action, confirm, nil, apply, before)
+}
+
+// AutomateUnattendedDeploy is AutomateHostDeploy's up for Git auto-deploy,
+// triggers and schedules, which have no person to choose rollback: the stack's
+// setting chooses. A host that cannot roll back, or a Dill that refuses to for
+// this recipe, gets nothing sent, never a deploy without it. before is run once
+// the plan is made, as in AutomateHostDeploy.
+func (h *Handler) AutomateUnattendedDeploy(ctx context.Context, name, actor string, before func() error) (hostdeploy.AutomateResult, error) {
+	in, err := h.automateInput(ctx, name, actor, hostdeploy.ActionUp, "", nil)
+	if err != nil {
+		return hostdeploy.AutomateResult{}, err
+	}
+	stack, err := h.store.Get(name)
+	if err != nil {
+		return hostdeploy.AutomateResult{}, err
+	}
+	in.Rollback = stack.AutoRollback
+	out, err := h.hostDeploy.Automate(ctx, in, before)
+	if refused := (*hostdeploy.Refused)(nil); in.Rollback && !out.Sent && errors.As(err, &refused) && refused.Refusal.GetReason() == hostdeploy.ReasonUnsupported {
+		err = fmt.Errorf("%w: %w", hostdeploy.ErrRollbackRefused, err)
+	}
+	return out, err
 }
 
 // AutomateHostRestore plans and applies the restore of one snapshot, for the

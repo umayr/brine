@@ -79,6 +79,8 @@ A deploy or update review has **Put the old containers back if this fails**, on 
 
 Over the API, `POST /api/stacks/{name}/up` and `/update/pull` take `"rollback": true` (off when omitted), and `POST /api/stacks/{name}/recover` takes `{"choice":"previous"}` or `{"choice":"current"}`, with the same role as a deploy.
 
+Git auto-deploy, incoming triggers and schedules follow each stack's **Put the old containers back if an automatic deploy fails** setting, which the owner can also set with `PUT /api/stacks/{name}/auto-rollback` and `{"auto_rollback":true}`. It is on for new stacks and off for existing ones. When it is on and the host or Dill cannot roll back, nothing is deployed. See [docs/hosts.md](docs/hosts.md#automatic-deploys).
+
 ## Configuration variables
 
 For local stacks, use **More → Variables** for values common to

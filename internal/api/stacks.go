@@ -957,6 +957,41 @@ func (h *stackHandler) gitUpdateSource(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, &src)
 }
 
+// setAutoRollback sets whether the stack's automatic deploys put the old
+// containers back if they fail. Only the owner may.
+func (h *stackHandler) setAutoRollback(w http.ResponseWriter, r *http.Request) {
+	if !auth.IsOwner(r) {
+		writeError(w, http.StatusForbidden, "only the owner can change this")
+		return
+	}
+	name := chi.URLParam(r, "name")
+	unlock, admitted := h.admitStack(w, r, name)
+	if !admitted {
+		return
+	}
+	defer unlock()
+	var body struct {
+		AutoRollback *bool `json:"auto_rollback"`
+	}
+	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, maxStackActionOptionsBytes)).Decode(&body); err != nil || body.AutoRollback == nil {
+		writeError(w, http.StatusBadRequest, `invalid JSON: {"auto_rollback": true or false} is required`)
+		return
+	}
+	if _, err := h.store.Get(name); err != nil {
+		writeStackLookupError(w, name, err)
+		return
+	}
+	if err := h.store.SetAutoRollback(name, *body.AutoRollback); err != nil {
+		if errors.Is(err, store.ErrRemoteGit) {
+			writeError(w, http.StatusConflict, err.Error())
+			return
+		}
+		writeError(w, http.StatusInternalServerError, "the setting could not be saved")
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]bool{"auto_rollback": *body.AutoRollback})
+}
+
 // refuseHostStack answers for a stack that deploys to a paired host. This API
 // runs operations on this machine, and a host stack is never run here instead.
 func refuseHostStack(w http.ResponseWriter, stack *store.Stack) bool {

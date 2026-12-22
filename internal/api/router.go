@@ -102,6 +102,7 @@ func MountObservingSourceSaves(r chi.Router, ag agent.Agent, st store.StackStore
 					// Git operations (pull/push are mounted in the lifecycle group)
 					r.Get("/git", sh.gitInfo)
 					r.Patch("/git", sh.gitUpdateSource)
+					r.Put("/auto-rollback", sh.setAutoRollback)
 				})
 			})
 

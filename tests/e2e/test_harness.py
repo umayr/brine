@@ -1,0 +1,204 @@
+"""The harness's own logic, with fake engines. No engine is touched.
+
+    python3 -m unittest discover -s tests/e2e
+"""
+
+import os
+import shutil
+import subprocess
+import tempfile
+import types
+import unittest
+from unittest import mock
+
+import cases
+import harness
+import run
+
+
+class Runner:
+    """records the commands; answers from a table of (words, code, output)"""
+
+    def __init__(self, *answers):
+        self.calls, self.answers = [], answers
+
+    def __call__(self, argv, **kw):
+        self.calls.append((argv, kw))
+        for words, code, out in self.answers:
+            if words in " ".join(argv):
+                return types.SimpleNamespace(returncode=code, stdout=out, stderr="")
+        return types.SimpleNamespace(returncode=0, stdout="", stderr="")
+
+    def lines(self):
+        return [" ".join(argv) for argv, _ in self.calls]
+
+
+class OpenEngine(unittest.TestCase):
+    def test_refusals(self):
+        runner = Runner()
+        for kw in [{}, {"docker_context": "a", "podman_socket": "/run/p.sock"}, {"docker_context": "orbstack"},
+                   {"docker_context": "default"}, {"docker_context": "OrbStack"}, {"podman_socket": "relative.sock"},
+                   {"podman_socket": "unix:///var/run/docker.sock"}, {"podman_socket": "/Users/x/.orbstack/run/a.sock"}]:
+            with self.assertRaises(harness.Refused, msg=str(kw)):
+                harness.open_engine(runner=runner, **kw)
+        self.assertEqual(runner.calls, [], "a refused name is never tried")
+
+    def test_context_pointing_at_orbstack(self):
+        runner = Runner(("context inspect", 0, "unix:///Users/x/.orbstack/run/docker.sock\n"))
+        with self.assertRaises(harness.Refused):
+            harness.open_engine(docker_context="renamed", runner=runner)
+
+    def test_unknown_context(self):
+        with self.assertRaises(harness.Refused):
+            harness.open_engine(docker_context="nope", runner=Runner(("context inspect", 1, "")))
+
+    def test_every_command_names_the_engine(self):
+        runner = Runner()
+        with mock.patch.dict(os.environ, {"DOCKER_HOST": "unix:///elsewhere"}):
+            harness.open_engine(docker_context="ci", runner=runner).run("ps")
+            harness.open_engine(podman_socket="unix:///run/podman/podman.sock", runner=runner).run("ps")
+        self.assertEqual(runner.lines()[1:], ["docker --context ci ps", "podman --url unix:///run/podman/podman.sock ps"])
+        self.assertNotIn("DOCKER_HOST", runner.calls[1][1]["env"])
+
+    def test_nothing_runs_without_an_engine(self):
+        with mock.patch("sys.stderr"):
+            self.assertEqual(run.main([]), 2)
+            self.assertEqual(run.main(["--docker-context", "default"]), 2)
+
+
+class Answers(unittest.TestCase):
+    def test_only_a_plain_success_counts(self):
+        ok = harness.operation(200, "pulling\n[brine:done] request " + "a" * 32)
+        self.assertEqual((ok["outcome"], ok["request"]), ("success", "a" * 32))
+        for status, body in [(200, ""), (200, "working"), (200, "[brine:done]\n[brine:error] no"), (0, "refused"),
+                             (202, '{"status":"unknown"}'), (409, '{"error":"no"}'), (500, "[brine:done]"),
+                             (409, '{"outcome":"success"}')]:
+            self.assertNotEqual(harness.operation(status, body)["outcome"], "success", (status, body))
+
+    def test_a_failed_command_has_no_answer(self):
+        engine = harness.Engine("docker", ["docker"], "", Runner(("inspect", 1, "Error: no such object")))
+        self.assertEqual(engine.run("inspect", "x", check=False), "")
+        with self.assertRaises(harness.Failure):
+            engine.run("inspect", "x")
+
+    def test_reading_no_files_is_not_unchanged_data(self):
+        engine = harness.Engine("docker", ["docker"], "", Runner(("volume inspect", 0, "[{}]")))
+        with self.assertRaises(harness.Failure):
+            harness.Stack(None, None, "s", engine).checksums()
+
+    def test_missing_volume_is_not_created_by_looking(self):
+        runner = Runner(("volume inspect", 1, ""))
+        with self.assertRaises(harness.Failure):
+            harness.Stack(None, None, "s", harness.Engine("docker", ["docker"], "", runner)).value()
+        self.assertNotIn(" run ", " ".join(runner.lines()))
+
+
+class Secrets(unittest.TestCase):
+    def test_redacted(self):
+        token = harness.secret("e2e-0123456789abcdef")
+        text = harness.redact(f"t={token} BRINE_JOIN=abc.def Authorization: Bearer xyz --join zzz")
+        for word in (token, "abc.def", "xyz", "zzz"):
+            self.assertNotIn(word, text)
+
+    def test_tokens_are_not_on_the_command_line(self):
+        runner = Runner()
+        case = new_case(harness.Engine("docker", ["docker", "--context", "ci"], "/var/run/docker.sock", runner))
+        brine = harness.Brine(case, "img")
+        with mock.patch.object(brine, "healthy"):
+            brine.start()
+        line = runner.lines()[-1]
+        self.assertNotIn(brine.token, line)
+        self.assertNotIn(brine.password, line)
+        self.assertEqual(runner.calls[-1][1]["env"]["BRINE_API_TOKEN"], brine.token)
+
+
+def new_case(engine, name="one"):
+    return harness.Case(name, engine, "abc123", 42010, types.SimpleNamespace())
+
+
+class Cleanup(unittest.TestCase):
+    def test_removes_only_what_it_made_by_name(self):
+        kept = harness.hashlib.sha256(b"e2eabc123-one-app").hexdigest()[:16]
+        runner = Runner(("ps -aq --filter label=dill.stack=", 0, "cid1"),
+                        ("network ls", 0, "bridge\ne2eabc123-one-app_default\nother_default"),
+                        ("images --format", 0, f"nginx:latest\nlocalhost/dill-kept/{kept}/x:1\nlocalhost/dill-kept/ffff/x:1"),
+                        ("image inspect", 0, "sha256:1234"))
+        engine = harness.Engine("docker", ["docker"], "", runner)
+        case = new_case(engine)
+        brine = harness.Brine(case, "img")
+        with mock.patch.object(brine, "healthy"):
+            brine.start()
+        case.stack(brine).build(1)
+        del runner.calls[:]
+        case.cleanup()
+        removals = [line[len("docker "):] for line in runner.lines() if " rm" in line or " rmi" in line]
+        self.assertEqual(removals[0], "rm -f -v brine-e2e-abc123-one-brine", "Brine goes first")
+        for line in removals:
+            self.assertRegex(line, r"(abc123|cid1$|rmi -f 1234$|" + kept + ")")
+            self.assertNotIn("prune", line)
+        self.assertIn("volume rm e2eabc123-one-app_data", removals)
+        self.assertIn("network rm e2eabc123-one-app_default", removals)
+
+    def test_a_removal_that_fails_is_said(self):
+        engine = harness.Engine("docker", ["docker"], "", Runner(("volume rm", 1, "volume is in use")))
+        case = new_case(engine)
+        case.note("volume", "v")
+        case.cleanup()
+        self.assertIn("in use", " ".join(case.output))
+
+
+class Running(unittest.TestCase):
+    def results(self, *functions):
+        table = {f"c{i}": f for i, f in enumerate(functions)}
+        with tempfile.TemporaryDirectory() as logs, mock.patch.dict(run.CASES, table, clear=True), mock.patch("builtins.print"):
+            args = types.SimpleNamespace(port_base=42000, logs=logs)
+            engine = harness.Engine("docker", ["docker"], "", Runner())
+            return [run.run_case(n, engine, "abc", i, args) for i, n in enumerate(table)]
+
+    def test_skipped_and_failed_are_never_passed(self):
+        def skips(case):
+            raise harness.Skip("no second engine")
+
+        def fails(case):
+            harness.ensure(False, "data differs")
+
+        def crashes(case):
+            raise KeyError("x")
+        results = self.results(skips, fails, crashes, lambda case: None)
+        self.assertEqual([r[1] for r in results], ["skipped", "failed", "failed", "passed"])
+        self.assertIn("1 passed, 2 failed, 1 skipped", run.summary(results))
+
+    def test_podman_skips_the_paired_agent(self):
+        engine = harness.Engine("podman", ["podman"], "/run/p.sock", Runner())
+        with self.assertRaisesRegex(harness.Skip, "Docker-in-Docker"):
+            cases.paired(new_case(engine))
+
+    def test_upgrade_without_a_release_is_skipped(self):
+        case = new_case(harness.Engine("docker", ["docker"], "", Runner()))
+        case.options.previous_image = None
+        with self.assertRaises(harness.Skip):
+            cases.upgrade(case)
+
+    def test_newest_release(self):
+        self.assertEqual(run.newest_release("verify-x v0.19.0-rc1 v0.18.0 v0.9.0"), "v0.18.0")
+        self.assertIsNone(run.newest_release("verify-x"))
+
+
+class Recipes(unittest.TestCase):
+    @unittest.skipUnless(shutil.which("pkl") and shutil.which("go"), "pkl and go are needed to evaluate recipes")
+    def test_recipes_evaluate_against_dill(self):
+        health = ("test ! -f /tmp/bad", "interval = 1.s retries = 2")
+        jobs = 'jobs { ["j"] { image = "x"; trigger = "manual"; command = List("true") mounts { ' + harness.mount("data") + " } } }"
+        with tempfile.TemporaryDirectory() as tmp:
+            shutil.copy(run.dill_pkl(), os.path.join(tmp, "dill.pkl"))
+            for i, text in enumerate([harness.recipe("a", "docker", "x"),
+                                      harness.recipe("a", "podman", "x", snapshot=True, health=health, jobs=jobs, pull="missing")]):
+                path = os.path.join(tmp, f"{i}.pkl")
+                with open(path, "w") as f:
+                    f.write(text)
+                p = subprocess.run(["pkl", "eval", path], capture_output=True, text=True, timeout=120)
+                self.assertEqual(p.returncode, 0, p.stderr)
+
+
+if __name__ == "__main__":
+    unittest.main()
