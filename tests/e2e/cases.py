@@ -5,10 +5,11 @@ import html
 import json
 import os
 import re
+import secrets
 import time
 
-from harness import (BUSYBOX, REGISTRY, Brine, Paired, Skip, ensure, in_background, mount, page_text,
-                     wait_for)
+from harness import (BUSYBOX, REGISTRY, Brine, Paired, Skip, ensure, http_call, in_background, mount, page_text,
+                     secret, wait_for)
 
 # Ports after the port base that cases publish besides their Brine's. Podman
 # must be told that both are plain HTTP, so they are fixed.
@@ -441,6 +442,117 @@ def paired(case):
     wait_for(lambda: s.checksums() == after, 60, "the restore to be undone on the paired host")
 
 
+class SecretsBrine(Brine):
+    """Brine with a volume of secret files at the path the engine has it at, so
+    that both mount the same files"""
+
+    def __init__(self, case, image):
+        super().__init__(case, image)
+        self.volume = case.note("volume", case.prefix + "-secrets")
+        self.engine.run("volume", "create", self.volume)
+        self.secrets_dir = self.engine.run("volume", "inspect", self.volume, "--format", "{{.Mountpoint}}")
+
+    def run_args(self):
+        args = super().run_args()
+        at = args.index(self.image)
+        return args[:at] + ["-v", f"{self.volume}:{self.secrets_dir}"] + args[at:] + ["--secrets-dir", self.secrets_dir]
+
+    def write_secret(self, stack, name, value):
+        # Over standard input: the value is on no command line.
+        self.engine.pull(BUSYBOX)
+        self.engine.run("run", "--rm", "-i", "-v", f"{self.volume}:/s", BUSYBOX, "sh", "-c",
+                        f"umask 077 && mkdir -p /s/{stack} && chmod 755 /s /s/{stack} && cat > /s/{stack}/{name} "
+                        f"&& chmod 400 /s/{stack}/{name}", stdin=value)
+
+
+# Ask the server with the password on standard input. Postgres trusts loopback,
+# so it is asked at the container's own address.
+PSQL = ('IFS= read -r p; PGPASSWORD="$p" exec psql -w -h "$(hostname -i | cut -d" " -f1)" -U postgres '
+        '-v ON_ERROR_STOP=1 -tAc "$1"')
+REDIS = 'IFS= read -r p; REDISCLI_AUTH="$p" exec redis-cli "$@"'
+
+
+def recipes(case):
+    """each ready-made stack, created through its page's route and deployed"""
+    engine = case.engine
+    rootless = (engine.run("info", "--format", "{{.Host.Security.Rootless}}") == "true" if engine.kind == "podman"
+                else "rootless" in engine.run("info", "--format", "{{json .SecurityOptions}}"))
+    if rootless:
+        raise Skip("secret files need a rootful engine")
+    brine = SecretsBrine(case, case.options.image)
+    brine.start()
+
+    def made(recipe_id, service, port, secret_value=None, **form):
+        s = case.stack(brine, recipe_id)
+        if "dataVolume" in form:
+            case.note("volume", f"{s.name}_{form['dataVolume']}")
+        if secret_value is not None:
+            brine.write_secret(s.name, form["password"], secret_value)
+        status, body, headers = brine.post(f"/web/recipe-stacks/{recipe_id}", {"stack": s.name, "port": port, **form})
+        ensure(status == 200 and headers.get("HX-Redirect"), f"created the {recipe_id} stack", (status, page_text(body)[:500]))
+        s.ok()
+        container = f"{s.name}_{service}"
+        return s, container
+
+    def healthy(container):
+        wait_for(lambda: engine.run("inspect", container, "--format", "{{.State.Health.Status}}", check=False) == "healthy",
+                 180, f"{container} to be healthy")
+
+    def ask(container, script, password, *args):
+        p = engine.call("exec", "-i", container, "sh", "-c", script, "sh", *args, stdin=password + "\n")
+        return p.returncode, p.stdout.strip()
+
+    def unseen(container, mark):
+        processes = engine.run("exec", container, "sh", "-c",
+                               "for f in /proc/[0-9]*/cmdline; do tr '\\0' ' ' < $f; echo; done 2>/dev/null; true")
+        ensure(processes, f"listed the processes of {container}")
+        logs = engine.call("logs", container)
+        for where, text in (("configuration", engine.run("inspect", container)), ("process list", processes),
+                            ("process list the engine shows", engine.run("top", container)),
+                            ("logs", logs.stdout + logs.stderr)):
+            ensure(mark not in text, f"the password of {container} is not in its {where}")
+
+    def recreated(s, container):
+        """remove the container and deploy again, which makes another"""
+        old = engine.run("inspect", container, "--format", "{{.Id}}")
+        engine.run("stop", container)
+        code = engine.run("inspect", container, "--format", "{{.State.ExitCode}}")
+        ensure(code == "0", f"{container} stops itself when told to", code)
+        engine.run("rm", container)
+        s.ok()
+        healthy(container)
+        ensure(engine.run("inspect", container, "--format", "{{.Id}}") != old, f"{container} is a new container")
+
+    # Spaces, quotes and backslashes, around a part that is this run's alone.
+    mark = secret(secrets.token_hex(12))
+    password = secret(f""" p "double" 'single' back\\slash\\n $HOME {mark} """.strip())
+
+    s, db = made("postgres", "db", case.port + 1, password, dataVolume="pgdata", password="pg-password")
+    healthy(db)
+    ensure(ask(db, PSQL, password, "create table kept as select 42 as n")[0] == 0, "Postgres accepts the password")
+    for wrong in ("wrong", ""):
+        ensure(ask(db, PSQL, wrong, "select 1")[0] != 0, "Postgres refuses a wrong password", repr(wrong))
+    unseen(db, mark)
+    recreated(s, db)
+    ensure(ask(db, PSQL, password, "select n from kept") == (0, "42"), "Postgres keeps its data in a new container")
+
+    s, redis = made("redis", "redis", case.port + 2, password, dataVolume="redisdata", password="redis-password")
+    healthy(redis)
+    ensure(ask(redis, REDIS, password, "set", "kept", "42") == (0, "OK"), "Redis accepts the password")
+    for wrong in ("wrong", ""):
+        # redis-cli may exit 0 on a refusal, so the answer is what counts.
+        ensure(ask(redis, REDIS, wrong, "get", "kept")[1] != "42", "Redis refuses a wrong password", repr(wrong))
+    ensure(engine.run("exec", redis, "cat", "/proc/1/comm") == "redis-server", "Redis is process 1")
+    unseen(redis, mark)
+    recreated(s, redis)
+    ensure(ask(redis, REDIS, password, "get", "kept") == (0, "42"), "Redis keeps its data in a new container")
+
+    image = "docker.io/library/nginx:1"
+    made("web", "web", case.port + 3, image=image, containerPort=80)
+    wait_for(lambda: http_call("GET", f"http://127.0.0.1:{case.port + 3}/", timeout=5)[0] == 200, 90,
+             "the web service to answer")
+
+
 def upgrade(case):
     previous = case.options.previous_image
     if not previous:
@@ -492,6 +604,7 @@ CASES = {
     "failed-restore": failed_restore,
     "killed-restore": killed_restore,
     "paired": paired,
+    "recipes": recipes,
     "remade": remade,
     "snapshot": snapshot,
     "goback": goback,
