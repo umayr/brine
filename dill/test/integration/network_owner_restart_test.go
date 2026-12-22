@@ -14,7 +14,7 @@ import (
 
 	"fmt"
 
-	"github.com/umayr/dill/host"
+	"github.com/umayr/brine/dill/host"
 )
 
 // A service sharing the network of a crash-looping one plans as it would

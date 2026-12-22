@@ -19,7 +19,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/umayr/dill/internal/config"
+	"github.com/umayr/brine/dill/internal/config"
 )
 
 func fakeUnixEngine(t *testing.T, handler http.Handler) string {

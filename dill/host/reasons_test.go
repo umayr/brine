@@ -7,7 +7,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/umayr/dill/host"
+	"github.com/umayr/brine/dill/host"
 )
 
 // The reason codes are a contract: a consumer branches on the strings, so none

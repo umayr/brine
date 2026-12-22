@@ -2,8 +2,8 @@ package main
 
 import (
 	"context"
-	"github.com/umayr/dill/internal/brokersecret"
-	"github.com/umayr/dill/internal/preflight"
+	"github.com/umayr/brine/dill/internal/brokersecret"
+	"github.com/umayr/brine/dill/internal/preflight"
 	"testing"
 )
 

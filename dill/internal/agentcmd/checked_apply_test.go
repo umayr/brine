@@ -3,8 +3,8 @@ package agentcmd
 import (
 	"context"
 	"fmt"
-	"github.com/umayr/dill/internal/operation"
-	"github.com/umayr/dill/internal/preflight"
+	"github.com/umayr/brine/dill/internal/operation"
+	"github.com/umayr/brine/dill/internal/preflight"
 	"net/http/httptest"
 	"strings"
 	"testing"

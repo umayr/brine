@@ -14,7 +14,7 @@ import (
 	"sort"
 	"strings"
 
-	"github.com/umayr/dill/internal/stacklock"
+	"github.com/umayr/brine/dill/internal/stacklock"
 	"golang.org/x/sys/unix"
 )
 

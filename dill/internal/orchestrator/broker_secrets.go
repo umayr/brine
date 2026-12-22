@@ -4,8 +4,8 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
-	"github.com/umayr/dill/internal/brokersecret"
-	"github.com/umayr/dill/internal/config"
+	"github.com/umayr/brine/dill/internal/brokersecret"
+	"github.com/umayr/brine/dill/internal/config"
 	"reflect"
 )
 

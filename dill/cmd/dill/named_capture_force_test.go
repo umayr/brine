@@ -5,8 +5,8 @@ import (
 	"reflect"
 	"testing"
 
-	"github.com/umayr/dill/internal/config"
-	"github.com/umayr/dill/internal/orchestrator"
+	"github.com/umayr/brine/dill/internal/config"
+	"github.com/umayr/brine/dill/internal/orchestrator"
 )
 
 // Force processing belongs to the authoritative capture producer. A handler

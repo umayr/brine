@@ -14,7 +14,7 @@ import (
 	"sync/atomic"
 	"time"
 
-	"github.com/umayr/dill/internal/hostagent"
+	"github.com/umayr/brine/dill/internal/hostagent"
 )
 
 const memoryUpstreamLimit = 2 << 20

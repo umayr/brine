@@ -3,7 +3,7 @@ package orchestrator
 import (
 	"context"
 	"github.com/containers/podman/v5/pkg/specgen"
-	"github.com/umayr/dill/internal/brokersecret"
+	"github.com/umayr/brine/dill/internal/brokersecret"
 )
 
 // Broker creation is reachable only after retained target+shared-runtime checks.

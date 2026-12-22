@@ -11,9 +11,9 @@ import (
 	"sync"
 	"testing"
 
-	"github.com/umayr/dill/internal/config"
-	"github.com/umayr/dill/internal/cutover"
-	"github.com/umayr/dill/internal/orchestrator"
+	"github.com/umayr/brine/dill/internal/config"
+	"github.com/umayr/brine/dill/internal/cutover"
+	"github.com/umayr/brine/dill/internal/orchestrator"
 )
 
 // readOnlyProbe is an engine whose every mutating call is recorded and fails.

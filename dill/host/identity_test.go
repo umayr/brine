@@ -6,7 +6,7 @@ import (
 	"os"
 	"testing"
 
-	"github.com/umayr/dill/host"
+	"github.com/umayr/brine/dill/host"
 )
 
 // Other programs compute the same IDs and check themselves against this file.

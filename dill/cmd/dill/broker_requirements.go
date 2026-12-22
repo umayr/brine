@@ -6,8 +6,8 @@ import (
 	"io"
 	"path/filepath"
 
-	"github.com/umayr/dill/internal/brokersecret"
-	"github.com/umayr/dill/internal/config"
+	"github.com/umayr/brine/dill/internal/brokersecret"
+	"github.com/umayr/brine/dill/internal/config"
 )
 
 func runBrokerRequirements(ctx context.Context, args []string, out io.Writer) error {

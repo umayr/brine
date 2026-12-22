@@ -13,7 +13,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/umayr/dill/core"
+	"github.com/umayr/brine/dill/internal/core"
 )
 
 type fake struct {

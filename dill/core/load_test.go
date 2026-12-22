@@ -10,7 +10,7 @@ import (
 	"sync"
 	"testing"
 
-	"github.com/umayr/dill/core"
+	"github.com/umayr/brine/dill/internal/core"
 )
 
 func TestLoadConfigMachineEvaluation(t *testing.T) {

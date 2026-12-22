@@ -3,7 +3,7 @@
 package brokersecret
 
 import (
-	"github.com/umayr/dill/internal/config"
+	"github.com/umayr/brine/dill/internal/config"
 	"os"
 	"path/filepath"
 	"strings"

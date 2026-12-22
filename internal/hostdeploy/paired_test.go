@@ -20,7 +20,7 @@ import (
 	"github.com/docker/docker/api/types/network"
 	"github.com/docker/docker/api/types/volume"
 	"github.com/docker/docker/client"
-	"github.com/umayr/dill/host"
+	"github.com/umayr/brine/dill/host"
 
 	"github.com/umayr/brine/internal/agentapi"
 	"github.com/umayr/brine/internal/agenthost"

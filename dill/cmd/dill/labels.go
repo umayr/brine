@@ -8,8 +8,8 @@ import (
 	"path/filepath"
 	"syscall"
 
-	"github.com/umayr/dill/internal/config"
-	"github.com/umayr/dill/internal/log"
+	"github.com/umayr/brine/dill/internal/config"
+	"github.com/umayr/brine/dill/internal/log"
 )
 
 // labelStack is the minimum context needed to operate on a stack from its

@@ -12,9 +12,9 @@ import (
 	"sync"
 	"time"
 
-	"github.com/umayr/dill/internal/config"
-	"github.com/umayr/dill/internal/dag"
-	"github.com/umayr/dill/internal/orchestrator"
+	"github.com/umayr/brine/dill/internal/config"
+	"github.com/umayr/brine/dill/internal/dag"
+	"github.com/umayr/brine/dill/internal/orchestrator"
 )
 
 // ErrSnapshotRequired means an update changes the image of a service that

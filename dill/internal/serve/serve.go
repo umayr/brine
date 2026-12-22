@@ -15,7 +15,7 @@ import (
 	"time"
 	"unicode"
 
-	"github.com/umayr/dill/core"
+	"github.com/umayr/brine/dill/internal/core"
 )
 
 const maxResponse = 1 << 20

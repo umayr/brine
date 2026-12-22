@@ -19,14 +19,14 @@ import (
 	"syscall"
 	"time"
 
-	"github.com/umayr/dill/internal/brokersecret"
-	"github.com/umayr/dill/internal/coordination"
-	"github.com/umayr/dill/internal/hostagent"
-	"github.com/umayr/dill/internal/operation"
-	"github.com/umayr/dill/internal/preflight"
-	"github.com/umayr/dill/internal/projectsnapshot"
-	"github.com/umayr/dill/internal/secretfiles"
-	"github.com/umayr/dill/internal/serve"
+	"github.com/umayr/brine/dill/internal/brokersecret"
+	"github.com/umayr/brine/dill/internal/coordination"
+	"github.com/umayr/brine/dill/internal/hostagent"
+	"github.com/umayr/brine/dill/internal/operation"
+	"github.com/umayr/brine/dill/internal/preflight"
+	"github.com/umayr/brine/dill/internal/projectsnapshot"
+	"github.com/umayr/brine/dill/internal/secretfiles"
+	"github.com/umayr/brine/dill/internal/serve"
 )
 
 type dockerIdentity struct{ client *http.Client }

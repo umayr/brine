@@ -7,7 +7,7 @@ import (
 	"maps"
 	"slices"
 
-	"github.com/umayr/dill/internal/orchestrator"
+	"github.com/umayr/brine/dill/internal/orchestrator"
 )
 
 // These are finite PRIVATE leaves, not generic inventory or public Settings.

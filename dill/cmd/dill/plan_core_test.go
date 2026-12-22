@@ -10,9 +10,9 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/umayr/dill/core"
-	"github.com/umayr/dill/internal/orchestrator"
-	"github.com/umayr/dill/internal/plan"
+	"github.com/umayr/brine/dill/internal/core"
+	"github.com/umayr/brine/dill/internal/orchestrator"
+	"github.com/umayr/brine/dill/internal/plan"
 )
 
 func TestPlanDiffTextReturnsWriteFailure(t *testing.T) {

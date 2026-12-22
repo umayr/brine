@@ -13,7 +13,7 @@ import (
 	"github.com/containers/podman/v5/pkg/bindings/containers"
 	"github.com/docker/docker/client"
 
-	"github.com/umayr/dill/internal/config"
+	"github.com/umayr/brine/dill/internal/config"
 )
 
 const (

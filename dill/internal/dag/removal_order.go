@@ -4,8 +4,8 @@ import (
 	"fmt"
 	"sort"
 
-	"github.com/umayr/dill/internal/config"
-	"github.com/umayr/dill/internal/orchestrator"
+	"github.com/umayr/brine/dill/internal/config"
+	"github.com/umayr/brine/dill/internal/orchestrator"
 )
 
 // RemovalOrder orders an existing selection. It never discovers targets or

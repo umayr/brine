@@ -9,7 +9,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/umayr/dill/host"
+	"github.com/umayr/brine/dill/host"
 )
 
 // up runs the recipe and returns its result.

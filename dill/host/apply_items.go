@@ -5,10 +5,10 @@ import (
 	"context"
 	"errors"
 
-	"github.com/umayr/dill/core"
-	"github.com/umayr/dill/internal/coordination"
-	"github.com/umayr/dill/internal/dag"
-	"github.com/umayr/dill/internal/orchestrator"
+	"github.com/umayr/brine/dill/internal/coordination"
+	"github.com/umayr/brine/dill/internal/core"
+	"github.com/umayr/brine/dill/internal/dag"
+	"github.com/umayr/brine/dill/internal/orchestrator"
 )
 
 // item is one resource of the result.

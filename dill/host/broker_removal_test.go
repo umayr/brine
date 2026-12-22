@@ -10,8 +10,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/umayr/dill/host"
-	"github.com/umayr/dill/internal/orchestrator"
+	"github.com/umayr/brine/dill/host"
+	"github.com/umayr/brine/dill/internal/orchestrator"
 )
 
 // brokerStack is an engine with one container of a stack, marked as a secret

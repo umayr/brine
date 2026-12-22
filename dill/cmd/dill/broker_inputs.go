@@ -3,8 +3,8 @@ package main
 import (
 	"context"
 	"errors"
-	"github.com/umayr/dill/internal/brokersecret"
-	"github.com/umayr/dill/internal/config"
+	"github.com/umayr/brine/dill/internal/brokersecret"
+	"github.com/umayr/brine/dill/internal/config"
 	"golang.org/x/sys/unix"
 	"os"
 	"path/filepath"

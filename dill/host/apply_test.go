@@ -11,7 +11,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/umayr/dill/host"
+	"github.com/umayr/brine/dill/host"
 )
 
 // Apply refuses, and records that it did, before it changes anything.

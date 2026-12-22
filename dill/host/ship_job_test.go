@@ -4,7 +4,7 @@ import (
 	"context"
 	"testing"
 
-	"github.com/umayr/dill/host"
+	"github.com/umayr/brine/dill/host"
 )
 
 const shipJobRecipe = `amends "../dill.pkl"

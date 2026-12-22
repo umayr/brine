@@ -10,7 +10,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/umayr/dill/host"
+	"github.com/umayr/brine/dill/host"
 )
 
 // A mount without the marker the recipe expects declines an Up before anything

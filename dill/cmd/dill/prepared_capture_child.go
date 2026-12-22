@@ -4,7 +4,7 @@ import (
 	"context"
 	"io"
 
-	"github.com/umayr/dill/internal/prepared"
+	"github.com/umayr/brine/dill/internal/prepared"
 )
 
 // runPreparedCaptureChild is a combined-binary private subprocess entrypoint.

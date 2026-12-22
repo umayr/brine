@@ -11,8 +11,8 @@ import (
 	"os/exec"
 	"path/filepath"
 
-	"github.com/umayr/dill/internal/config"
-	"github.com/umayr/dill/internal/loader"
+	"github.com/umayr/brine/dill/internal/config"
+	"github.com/umayr/brine/dill/internal/loader"
 )
 
 func runInit(opts commandOptions, args []string) error {

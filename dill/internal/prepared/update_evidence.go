@@ -4,9 +4,9 @@ import (
 	"errors"
 	"sort"
 
-	"github.com/umayr/dill/internal/config"
-	"github.com/umayr/dill/internal/operation"
-	"github.com/umayr/dill/internal/preflight"
+	"github.com/umayr/brine/dill/internal/config"
+	"github.com/umayr/brine/dill/internal/operation"
+	"github.com/umayr/brine/dill/internal/preflight"
 )
 
 var ErrEvidence = errors.New("prepared update lacks exact qualified evidence")

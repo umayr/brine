@@ -5,8 +5,8 @@ import (
 	"flag"
 	"fmt"
 
-	"github.com/umayr/dill/core"
-	"github.com/umayr/dill/internal/orchestrator"
+	"github.com/umayr/brine/dill/internal/core"
+	"github.com/umayr/brine/dill/internal/orchestrator"
 )
 
 // runRecover settles an up --rollback that was killed before it could finish.

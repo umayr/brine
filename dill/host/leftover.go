@@ -7,8 +7,8 @@ import (
 	"maps"
 	"slices"
 
-	"github.com/umayr/dill/core"
-	"github.com/umayr/dill/internal/orchestrator"
+	"github.com/umayr/brine/dill/internal/core"
+	"github.com/umayr/brine/dill/internal/orchestrator"
 )
 
 // leftover is a save of an earlier request whose command may still be writing.

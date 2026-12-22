@@ -6,7 +6,7 @@ import (
 	"context"
 	"errors"
 
-	"github.com/umayr/dill/internal/stacklock"
+	"github.com/umayr/brine/dill/internal/stacklock"
 )
 
 // HoldQualified takes, without waiting, the locks the qualified operation

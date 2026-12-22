@@ -8,10 +8,10 @@ import (
 	"os"
 	"time"
 
-	"github.com/umayr/dill/internal/agentcmd"
-	"github.com/umayr/dill/internal/config"
-	"github.com/umayr/dill/internal/digestkey"
-	"github.com/umayr/dill/internal/log"
+	"github.com/umayr/brine/dill/internal/agentcmd"
+	"github.com/umayr/brine/dill/internal/config"
+	"github.com/umayr/brine/dill/internal/digestkey"
+	"github.com/umayr/brine/dill/internal/log"
 )
 
 // version is set at build time via -ldflags "-X main.version=<tag>".

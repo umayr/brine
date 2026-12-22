@@ -4,7 +4,7 @@ package main
 import (
 	"os"
 
-	"github.com/umayr/dill/internal/agentcmd"
+	"github.com/umayr/brine/dill/internal/agentcmd"
 )
 
 func main() {

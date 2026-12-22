@@ -10,8 +10,8 @@ import (
 	"os"
 	"strconv"
 
-	"github.com/umayr/dill/internal/config"
-	"github.com/umayr/dill/internal/secretfiles"
+	"github.com/umayr/brine/dill/internal/config"
+	"github.com/umayr/brine/dill/internal/secretfiles"
 )
 
 type secretFileEntry struct {

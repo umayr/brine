@@ -15,8 +15,8 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/umayr/dill/internal/hostagent"
-	"github.com/umayr/dill/internal/serve"
+	"github.com/umayr/brine/dill/internal/hostagent"
+	"github.com/umayr/brine/dill/internal/serve"
 )
 
 func TestAuthenticatedHTTPSReadRoutes(t *testing.T) {

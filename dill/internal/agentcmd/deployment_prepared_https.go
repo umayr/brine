@@ -5,8 +5,8 @@ import (
 	"errors"
 	"net/http"
 
-	"github.com/umayr/dill/internal/preflight"
-	"github.com/umayr/dill/internal/prepared"
+	"github.com/umayr/brine/dill/internal/preflight"
+	"github.com/umayr/brine/dill/internal/prepared"
 )
 
 const (

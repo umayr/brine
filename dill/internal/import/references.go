@@ -3,7 +3,7 @@ package importer
 import (
 	"sort"
 
-	"github.com/umayr/dill/internal/config"
+	"github.com/umayr/brine/dill/internal/config"
 )
 
 // checkReferences rejects cross-service semantics Dill cannot represent, with

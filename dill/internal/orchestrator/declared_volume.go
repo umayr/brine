@@ -7,7 +7,7 @@ import (
 	pt "github.com/containers/podman/v5/pkg/domain/entities/types"
 	volume "github.com/docker/docker/api/types/volume"
 	"github.com/docker/docker/client"
-	"github.com/umayr/dill/internal/config"
+	"github.com/umayr/brine/dill/internal/config"
 	"maps"
 	"strings"
 )

@@ -19,7 +19,7 @@ import (
 	"strings"
 	"syscall"
 
-	"github.com/umayr/dill/internal/config"
+	"github.com/umayr/brine/dill/internal/config"
 )
 
 // What shipping bound files into BindRoot does, see [Recipe.ShipBinds]. All of

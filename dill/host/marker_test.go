@@ -10,7 +10,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/umayr/dill/host"
+	"github.com/umayr/brine/dill/host"
 )
 
 func TestOpenLeavesStateMarker(t *testing.T) {

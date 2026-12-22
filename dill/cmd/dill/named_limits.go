@@ -1,8 +1,8 @@
 package main
 
 import (
-	"github.com/umayr/dill/internal/config"
-	"github.com/umayr/dill/internal/preflight"
+	"github.com/umayr/brine/dill/internal/config"
+	"github.com/umayr/brine/dill/internal/preflight"
 )
 
 // namedDeclaredLimitExceeded recognizes count/display budget failures before

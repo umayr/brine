@@ -7,7 +7,7 @@ import (
 	"slices"
 	"testing"
 
-	"github.com/umayr/dill/host"
+	"github.com/umayr/brine/dill/host"
 )
 
 // networkStack is a stack that has declared networks besides its own.

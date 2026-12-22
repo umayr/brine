@@ -6,7 +6,7 @@ import (
 	"encoding/json"
 	"testing"
 
-	"github.com/umayr/dill/internal/preflight"
+	"github.com/umayr/brine/dill/internal/preflight"
 )
 
 func TestNamedPreviewRejectsLiveContainerWithAbsentNetwork(t *testing.T) {

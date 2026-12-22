@@ -7,9 +7,9 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/umayr/dill/internal/digestkey"
-	"github.com/umayr/dill/internal/plan"
-	"github.com/umayr/dill/internal/preflight"
+	"github.com/umayr/brine/dill/internal/digestkey"
+	"github.com/umayr/brine/dill/internal/plan"
+	"github.com/umayr/brine/dill/internal/preflight"
 )
 
 // A preview under an agent key publishes nothing an offline guesser can

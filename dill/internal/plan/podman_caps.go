@@ -3,8 +3,8 @@ package plan
 import (
 	"slices"
 
-	"github.com/umayr/dill/internal/config"
-	"github.com/umayr/dill/internal/orchestrator"
+	"github.com/umayr/brine/dill/internal/config"
+	"github.com/umayr/brine/dill/internal/orchestrator"
 )
 
 // podmanCapDiff restates a Podman container's capability sets in the terms of

@@ -7,9 +7,9 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/umayr/dill/internal/brokersecret"
-	"github.com/umayr/dill/internal/digestkey"
-	"github.com/umayr/dill/internal/operation"
+	"github.com/umayr/brine/dill/internal/brokersecret"
+	"github.com/umayr/brine/dill/internal/digestkey"
+	"github.com/umayr/brine/dill/internal/operation"
 )
 
 const fakeValue = "fake-env-value-1"

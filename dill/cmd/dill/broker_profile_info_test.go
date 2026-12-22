@@ -7,7 +7,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/umayr/dill/internal/coordination"
+	"github.com/umayr/brine/dill/internal/coordination"
 )
 
 func TestBrokerProfileOfflineInfo(t *testing.T) {

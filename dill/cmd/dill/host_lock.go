@@ -11,9 +11,9 @@ import (
 	"syscall"
 	"time"
 
-	"github.com/umayr/dill/host"
-	"github.com/umayr/dill/internal/coordination"
-	"github.com/umayr/dill/internal/orchestrator"
+	"github.com/umayr/brine/dill/host"
+	"github.com/umayr/brine/dill/internal/coordination"
+	"github.com/umayr/brine/dill/internal/orchestrator"
 )
 
 // hostLockOutput receives the note printed while waiting for a host deploy.

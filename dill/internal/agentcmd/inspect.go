@@ -9,7 +9,7 @@ import (
 	"strconv"
 	"strings"
 
-	"github.com/umayr/dill/internal/hostagent"
+	"github.com/umayr/brine/dill/internal/hostagent"
 )
 
 func (d dockerIdentity) Inspect(ctx context.Context, id string) (hostagent.InspectResult, error) {

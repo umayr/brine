@@ -5,10 +5,10 @@ import (
 	"encoding/json"
 	"testing"
 
-	"github.com/umayr/dill/internal/config"
-	"github.com/umayr/dill/internal/coordination"
-	"github.com/umayr/dill/internal/operation"
-	"github.com/umayr/dill/internal/preflight"
+	"github.com/umayr/brine/dill/internal/config"
+	"github.com/umayr/brine/dill/internal/coordination"
+	"github.com/umayr/brine/dill/internal/operation"
+	"github.com/umayr/brine/dill/internal/preflight"
 )
 
 // Deterministic error-classification injection, not a native SDK exposure.

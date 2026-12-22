@@ -10,9 +10,9 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/umayr/dill/internal/config"
-	"github.com/umayr/dill/internal/orchestrator"
-	"github.com/umayr/dill/internal/protocol"
+	"github.com/umayr/brine/dill/internal/config"
+	"github.com/umayr/brine/dill/internal/orchestrator"
+	"github.com/umayr/brine/dill/internal/protocol"
 )
 
 func TestProtocolCommandInventory(t *testing.T) {

@@ -4,7 +4,7 @@ import (
 	"context"
 	"testing"
 
-	"github.com/umayr/dill/core"
+	"github.com/umayr/brine/dill/internal/core"
 )
 
 func TestDownRejectsNilDependencies(t *testing.T) {

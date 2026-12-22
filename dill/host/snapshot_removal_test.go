@@ -13,9 +13,9 @@ import (
 	"testing"
 	"time"
 
-	"github.com/umayr/dill/host"
-	"github.com/umayr/dill/internal/config"
-	"github.com/umayr/dill/internal/orchestrator"
+	"github.com/umayr/brine/dill/host"
+	"github.com/umayr/brine/dill/internal/config"
+	"github.com/umayr/brine/dill/internal/orchestrator"
 )
 
 // removalStack is an engine with no containers but those of remove commands.

@@ -11,8 +11,8 @@ import (
 	"strings"
 
 	"github.com/docker/go-units"
-	"github.com/umayr/dill/internal/config"
-	"github.com/umayr/dill/internal/orchestrator"
+	"github.com/umayr/brine/dill/internal/config"
+	"github.com/umayr/brine/dill/internal/orchestrator"
 )
 
 type ChangeKind int

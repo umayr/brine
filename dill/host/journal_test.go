@@ -9,7 +9,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/umayr/dill/host"
+	"github.com/umayr/brine/dill/host"
 )
 
 func TestStatusFenceAcknowledge(t *testing.T) {

@@ -4,7 +4,7 @@ import (
 	"context"
 	"errors"
 	"github.com/containers/podman/v5/pkg/bindings"
-	"github.com/umayr/dill/internal/brokersecret"
+	"github.com/umayr/brine/dill/internal/brokersecret"
 	"net"
 	"net/http"
 	"net/http/httptest"

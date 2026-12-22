@@ -9,7 +9,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/umayr/dill/internal/hostagent"
+	"github.com/umayr/brine/dill/internal/hostagent"
 )
 
 func TestDockerInspectReportsNetworkAttachments(t *testing.T) {

@@ -6,9 +6,9 @@ import (
 	"reflect"
 	"testing"
 
-	"github.com/umayr/dill/core"
-	"github.com/umayr/dill/internal/config"
-	"github.com/umayr/dill/internal/orchestrator"
+	"github.com/umayr/brine/dill/internal/config"
+	"github.com/umayr/brine/dill/internal/core"
+	"github.com/umayr/brine/dill/internal/orchestrator"
 )
 
 type downCoreEngine struct {

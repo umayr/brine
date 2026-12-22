@@ -12,7 +12,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/umayr/dill/internal/golden"
+	"github.com/umayr/brine/dill/internal/golden"
 )
 
 type goldenLogs struct{ chunks []logResult }

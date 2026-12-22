@@ -7,8 +7,8 @@ import (
 	"fmt"
 	"os"
 
-	"github.com/umayr/dill/internal/config"
-	"github.com/umayr/dill/internal/plan"
+	"github.com/umayr/brine/dill/internal/config"
+	"github.com/umayr/brine/dill/internal/plan"
 	"gopkg.in/yaml.v3"
 )
 

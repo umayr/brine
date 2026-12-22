@@ -4,7 +4,7 @@ import (
 	"context"
 	"errors"
 
-	"github.com/umayr/dill/internal/coordination"
+	"github.com/umayr/brine/dill/internal/coordination"
 )
 
 // journalError turns a journal failure into the Error callers see.

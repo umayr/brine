@@ -3,7 +3,7 @@ package dag
 import (
 	"testing"
 
-	"github.com/umayr/dill/internal/config"
+	"github.com/umayr/brine/dill/internal/config"
 )
 
 func svc(deps ...string) *config.Service {

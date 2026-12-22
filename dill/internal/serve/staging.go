@@ -18,7 +18,7 @@ import (
 	"syscall"
 	"time"
 
-	"github.com/umayr/dill/internal/projectsnapshot"
+	"github.com/umayr/brine/dill/internal/projectsnapshot"
 )
 
 const uploadMax = 24 << 20

@@ -15,7 +15,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/umayr/dill/internal/secretfiles"
+	"github.com/umayr/brine/dill/internal/secretfiles"
 )
 
 const secretSentinel = "SENTINEL-agent-value"

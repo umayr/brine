@@ -5,7 +5,7 @@ package agentcmd
 import (
 	"bytes"
 	"encoding/json"
-	"github.com/umayr/dill/internal/brokersecret"
+	"github.com/umayr/brine/dill/internal/brokersecret"
 	"os"
 	"path/filepath"
 	"testing"

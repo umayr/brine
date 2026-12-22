@@ -7,7 +7,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/umayr/dill/internal/brokersecret"
+	"github.com/umayr/brine/dill/internal/brokersecret"
 )
 
 func TestBrokerChildHasPrivateHomeWithoutAmbientAuthority(t *testing.T) {

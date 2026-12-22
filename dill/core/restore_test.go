@@ -7,8 +7,8 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/umayr/dill/internal/config"
-	"github.com/umayr/dill/internal/orchestrator"
+	"github.com/umayr/brine/dill/internal/config"
+	"github.com/umayr/brine/dill/internal/orchestrator"
 )
 
 func (e *saveEngine) RemoveService(_ context.Context, id string) error {

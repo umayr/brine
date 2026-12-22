@@ -11,9 +11,9 @@ import (
 	"testing"
 	"time"
 
-	"github.com/umayr/dill/internal/config"
-	"github.com/umayr/dill/internal/orchestrator"
-	"github.com/umayr/dill/internal/plan"
+	"github.com/umayr/brine/dill/internal/config"
+	"github.com/umayr/brine/dill/internal/orchestrator"
+	"github.com/umayr/brine/dill/internal/plan"
 )
 
 // restoring is a request that meets the note and mark of a restore that another

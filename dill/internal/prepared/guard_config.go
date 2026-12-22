@@ -1,6 +1,6 @@
 package prepared
 
-import "github.com/umayr/dill/internal/config"
+import "github.com/umayr/brine/dill/internal/config"
 
 // GuardConfig supplies only the subset required by the existing Docker guards.
 // It reconstructs no source, invokes no loader or planner, and carries no

@@ -18,7 +18,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/umayr/dill/host"
+	"github.com/umayr/brine/dill/host"
 
 	"github.com/umayr/brine/internal/agentapi"
 	"github.com/umayr/brine/internal/agenthost"

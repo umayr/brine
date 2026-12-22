@@ -11,8 +11,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/umayr/dill/host"
-	"github.com/umayr/dill/internal/coordination"
+	"github.com/umayr/brine/dill/host"
+	"github.com/umayr/brine/dill/internal/coordination"
 )
 
 // openHost opens a Host on new folders. The engine is not contacted.

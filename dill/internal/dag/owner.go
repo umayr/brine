@@ -5,7 +5,7 @@ import (
 	"fmt"
 	"time"
 
-	"github.com/umayr/dill/internal/orchestrator"
+	"github.com/umayr/brine/dill/internal/orchestrator"
 )
 
 // A crash-looping owner runs for a moment between restarts, so an owner with a

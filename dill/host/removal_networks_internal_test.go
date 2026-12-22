@@ -3,7 +3,7 @@ package host
 import (
 	"testing"
 
-	"github.com/umayr/dill/internal/orchestrator"
+	"github.com/umayr/brine/dill/internal/orchestrator"
 )
 
 func TestKeptDeclaredNetworkSaysWhy(t *testing.T) {

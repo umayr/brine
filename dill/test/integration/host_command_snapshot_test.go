@@ -15,7 +15,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/umayr/dill/host"
+	"github.com/umayr/brine/dill/host"
 )
 
 // engineRunner is a host's runner that runs nothing: it answers as it is told.

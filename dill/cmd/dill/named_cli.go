@@ -5,7 +5,7 @@ import (
 	"flag"
 	"io"
 
-	"github.com/umayr/dill/internal/preflight"
+	"github.com/umayr/brine/dill/internal/preflight"
 )
 
 func runPreflightCapabilities(args []string, out io.Writer) error {

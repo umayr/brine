@@ -2,6 +2,6 @@
 
 package agentcmd
 
-import "github.com/umayr/dill/internal/hostagent"
+import "github.com/umayr/brine/dill/internal/hostagent"
 
 func configureMonitorMemory(*hostagent.Config, string) {}

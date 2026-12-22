@@ -5,8 +5,8 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/umayr/dill/internal/config"
-	"github.com/umayr/dill/internal/digestkey"
+	"github.com/umayr/brine/dill/internal/config"
+	"github.com/umayr/brine/dill/internal/digestkey"
 )
 
 // Evidence for #16. The preview digests cover environment values: the original

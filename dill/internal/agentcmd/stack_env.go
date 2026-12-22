@@ -7,9 +7,9 @@ import (
 	"path/filepath"
 	"strings"
 
-	"github.com/umayr/dill/internal/digestkey"
-	"github.com/umayr/dill/internal/envfile"
-	"github.com/umayr/dill/internal/secretfiles"
+	"github.com/umayr/brine/dill/internal/digestkey"
+	"github.com/umayr/brine/dill/internal/envfile"
+	"github.com/umayr/brine/dill/internal/secretfiles"
 )
 
 const (

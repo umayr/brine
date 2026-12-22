@@ -9,8 +9,8 @@ import (
 	"sort"
 
 	"github.com/distribution/reference"
-	"github.com/umayr/dill/internal/config"
-	"github.com/umayr/dill/internal/preflight"
+	"github.com/umayr/brine/dill/internal/config"
+	"github.com/umayr/brine/dill/internal/preflight"
 )
 
 const maxServices = 32

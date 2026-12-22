@@ -4,7 +4,7 @@ import (
 	"fmt"
 	"sort"
 
-	"github.com/umayr/dill/internal/config"
+	"github.com/umayr/brine/dill/internal/config"
 )
 
 func portKey(p config.PortBinding) string {

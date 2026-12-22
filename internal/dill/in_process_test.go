@@ -12,9 +12,9 @@ import (
 	"testing"
 	"time"
 
+	"github.com/umayr/brine/dill/host"
 	"github.com/umayr/brine/internal/configvars"
 	"github.com/umayr/brine/internal/store"
-	"github.com/umayr/dill/host"
 )
 
 const inProcessStack = "brine-parity"

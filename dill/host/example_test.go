@@ -8,7 +8,7 @@ import (
 	"fmt"
 	"time"
 
-	"github.com/umayr/dill/host"
+	"github.com/umayr/brine/dill/host"
 )
 
 // Review a deployment, apply it, lose the event stream and find out what

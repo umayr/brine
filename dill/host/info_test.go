@@ -9,7 +9,7 @@ import (
 	"slices"
 	"testing"
 
-	"github.com/umayr/dill/host"
+	"github.com/umayr/brine/dill/host"
 )
 
 func engineOptions(t *testing.T, kind host.EngineKind, socket string) host.Options {

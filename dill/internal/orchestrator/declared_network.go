@@ -9,7 +9,7 @@ import (
 	podmannetwork "github.com/containers/podman/v5/pkg/bindings/network"
 	dockertypes "github.com/docker/docker/api/types/network"
 	"github.com/docker/docker/client"
-	"github.com/umayr/dill/internal/config"
+	"github.com/umayr/brine/dill/internal/config"
 	nettypes "go.podman.io/common/libnetwork/types"
 )
 

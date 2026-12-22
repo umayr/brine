@@ -4,7 +4,7 @@ import (
 	"path/filepath"
 	"regexp"
 
-	"github.com/umayr/dill/internal/loader"
+	"github.com/umayr/brine/dill/internal/loader"
 )
 
 var snapshotDirectory = regexp.MustCompile(`^snapshot-[0-9a-f]{32}$`)

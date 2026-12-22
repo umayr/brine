@@ -14,8 +14,8 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/umayr/dill/core"
-	"github.com/umayr/dill/internal/golden"
+	"github.com/umayr/brine/dill/internal/core"
+	"github.com/umayr/brine/dill/internal/golden"
 )
 
 type goldenSource struct{ err error }

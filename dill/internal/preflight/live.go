@@ -3,9 +3,9 @@ package preflight
 import (
 	"errors"
 
-	"github.com/umayr/dill/internal/config"
-	"github.com/umayr/dill/internal/orchestrator"
-	"github.com/umayr/dill/internal/plan"
+	"github.com/umayr/brine/dill/internal/config"
+	"github.com/umayr/brine/dill/internal/orchestrator"
+	"github.com/umayr/brine/dill/internal/plan"
 )
 
 var ErrEvidenceUnavailable = errors.New("complete named resource evidence unavailable")

@@ -7,8 +7,8 @@ import (
 	"strconv"
 	"strings"
 
-	"github.com/umayr/dill/internal/config"
-	"github.com/umayr/dill/internal/orchestrator"
+	"github.com/umayr/brine/dill/internal/config"
+	"github.com/umayr/brine/dill/internal/orchestrator"
 )
 
 // diffRuntimeFields compares the stop, ulimit, sysctl, terminal, shared memory

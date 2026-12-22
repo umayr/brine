@@ -10,9 +10,9 @@ import (
 	"testing"
 	"time"
 
-	"github.com/umayr/dill/internal/brokersecret"
-	"github.com/umayr/dill/internal/operation"
-	"github.com/umayr/dill/internal/preflight"
+	"github.com/umayr/brine/dill/internal/brokersecret"
+	"github.com/umayr/brine/dill/internal/operation"
+	"github.com/umayr/brine/dill/internal/preflight"
 )
 
 // Explicit read-only runtime diagnostic; never apply or bypass native guards.

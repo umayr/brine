@@ -14,7 +14,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/umayr/dill/host"
+	"github.com/umayr/brine/dill/host"
 )
 
 // The data a service keeps in a volume its image declares, and its recipe does

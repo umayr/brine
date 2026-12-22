@@ -1,6 +1,6 @@
 package host
 
-import "github.com/umayr/dill/core"
+import "github.com/umayr/brine/dill/internal/core"
 
 // The runner of the host commands that snapshot blocks name. See
 // [core.SnapshotRunner].

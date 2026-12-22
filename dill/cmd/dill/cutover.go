@@ -10,8 +10,8 @@ import (
 	"os"
 	"regexp"
 
-	"github.com/umayr/dill/internal/config"
-	"github.com/umayr/dill/internal/cutover"
+	"github.com/umayr/brine/dill/internal/config"
+	"github.com/umayr/brine/dill/internal/cutover"
 )
 
 // errCutoverActionRequired is returned when the report lists at least one

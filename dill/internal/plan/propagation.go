@@ -4,7 +4,7 @@ import (
 	"fmt"
 	"sort"
 
-	"github.com/umayr/dill/internal/config"
+	"github.com/umayr/brine/dill/internal/config"
 )
 
 // PropagateReplacements adds policy-driven dependent actions to a plan. Work is

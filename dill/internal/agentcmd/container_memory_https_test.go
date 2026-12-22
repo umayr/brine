@@ -12,7 +12,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/umayr/dill/internal/hostagent"
+	"github.com/umayr/brine/dill/internal/hostagent"
 )
 
 func TestContainerMemoryHTTPS(t *testing.T) {

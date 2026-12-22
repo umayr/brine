@@ -7,7 +7,7 @@ import (
 	"net/http"
 	"strings"
 
-	"github.com/umayr/dill/internal/brokersecret"
+	"github.com/umayr/brine/dill/internal/brokersecret"
 )
 
 func brokerPodmanResourceClient(client *http.Client) (*http.Client, error) {

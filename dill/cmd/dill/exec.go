@@ -13,7 +13,7 @@ import (
 
 	"golang.org/x/term"
 
-	"github.com/umayr/dill/internal/orchestrator"
+	"github.com/umayr/brine/dill/internal/orchestrator"
 )
 
 func runExec(ctx context.Context, opts commandOptions, args []string) error {

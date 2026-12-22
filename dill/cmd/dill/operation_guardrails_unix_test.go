@@ -4,7 +4,7 @@ package main
 
 import (
 	"encoding/json"
-	"github.com/umayr/dill/internal/config"
+	"github.com/umayr/brine/dill/internal/config"
 	"slices"
 	"testing"
 )

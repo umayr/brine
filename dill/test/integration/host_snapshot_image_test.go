@@ -10,8 +10,8 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/umayr/dill/host"
-	"github.com/umayr/dill/internal/orchestrator"
+	"github.com/umayr/brine/dill/host"
+	"github.com/umayr/brine/dill/internal/orchestrator"
 )
 
 // snapshotTags are the tags that hold the images of the stack's snapshots.

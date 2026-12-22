@@ -48,7 +48,7 @@ func TestLoggerCallSitesCarryNoConfigurationValues(t *testing.T) {
 		}
 		name := ""
 		for _, imp := range file.Imports {
-			if p, _ := strconv.Unquote(imp.Path.Value); p == "github.com/umayr/dill/internal/log" {
+			if p, _ := strconv.Unquote(imp.Path.Value); p == "github.com/umayr/brine/dill/internal/log" {
 				name = "logger"
 				if imp.Name != nil {
 					name = imp.Name.Name

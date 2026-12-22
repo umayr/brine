@@ -5,7 +5,7 @@ import (
 	"reflect"
 	"testing"
 
-	"github.com/umayr/dill/internal/config"
+	"github.com/umayr/brine/dill/internal/config"
 )
 
 // Adapter preflight is static: it neither contacts a host nor establishes that

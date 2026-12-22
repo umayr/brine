@@ -7,7 +7,7 @@ import (
 	"strconv"
 	"strings"
 
-	"github.com/umayr/dill/internal/config"
+	"github.com/umayr/brine/dill/internal/config"
 	"gopkg.in/yaml.v3"
 )
 

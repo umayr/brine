@@ -13,7 +13,7 @@ import (
 	"sort"
 	"unicode/utf8"
 
-	"github.com/umayr/dill/internal/digestkey"
+	"github.com/umayr/brine/dill/internal/digestkey"
 )
 
 var integerPattern = regexp.MustCompile(`^-?(0|[1-9][0-9]*)$`)

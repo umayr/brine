@@ -11,7 +11,7 @@ import (
 	"sync"
 	"testing"
 
-	"github.com/umayr/dill/host"
+	"github.com/umayr/brine/dill/host"
 )
 
 // fakeHelper answers every message with the same line, or hangs up when there

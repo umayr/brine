@@ -11,7 +11,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/umayr/dill/host"
+	"github.com/umayr/brine/dill/host"
 )
 
 // removeCopy saves the file the service holds into the backups volume, and

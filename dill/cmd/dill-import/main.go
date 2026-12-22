@@ -8,7 +8,7 @@ import (
 	"io"
 	"os"
 
-	importer "github.com/umayr/dill/internal/import"
+	importer "github.com/umayr/brine/dill/internal/import"
 )
 
 // Pin the immutable source defining the importer's emitted fields, including networkOwner.

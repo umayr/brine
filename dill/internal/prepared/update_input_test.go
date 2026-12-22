@@ -7,7 +7,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/umayr/dill/internal/config"
+	"github.com/umayr/brine/dill/internal/config"
 )
 
 var pinned = "docker.io/library/alpine@sha256:" + strings.Repeat("a", 64)

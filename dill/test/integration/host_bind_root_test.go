@@ -9,7 +9,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/umayr/dill/host"
+	"github.com/umayr/brine/dill/host"
 )
 
 // A stack the dill command deployed plans as unchanged through the host when

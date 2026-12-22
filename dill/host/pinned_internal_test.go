@@ -9,10 +9,10 @@ import (
 	"testing"
 	"time"
 
-	"github.com/umayr/dill/core"
-	"github.com/umayr/dill/internal/config"
-	"github.com/umayr/dill/internal/orchestrator"
-	"github.com/umayr/dill/internal/plan"
+	"github.com/umayr/brine/dill/internal/config"
+	"github.com/umayr/brine/dill/internal/core"
+	"github.com/umayr/brine/dill/internal/orchestrator"
+	"github.com/umayr/brine/dill/internal/plan"
 )
 
 var oneID, twoID = strings.Repeat("1", 64), strings.Repeat("2", 64)

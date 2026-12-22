@@ -9,8 +9,8 @@ import (
 	"os"
 	"path/filepath"
 
-	"github.com/umayr/dill/internal/config"
-	"github.com/umayr/dill/internal/imagelock"
+	"github.com/umayr/brine/dill/internal/config"
+	"github.com/umayr/brine/dill/internal/imagelock"
 )
 
 // runLock reserves the output before reading the previous lock, so concurrent

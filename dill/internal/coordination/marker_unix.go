@@ -6,7 +6,7 @@ import (
 	"context"
 	"errors"
 
-	"github.com/umayr/dill/internal/stacklock"
+	"github.com/umayr/brine/dill/internal/stacklock"
 )
 
 // MarkerToken proves which folder a state marker names. It is derived from the
