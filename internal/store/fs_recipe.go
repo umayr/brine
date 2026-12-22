@@ -180,8 +180,12 @@ func (s *FSRecipeStore) Create(name, category, description, body string) (*Recip
 		return nil, err
 	}
 	dir := s.recipeDir(slug)
-	if _, err := os.Stat(dir); err == nil {
+	// The record is written last, so a folder without one is a create that
+	// never finished, and its name is free.
+	if _, err := os.Stat(s.metaPath(slug)); err == nil {
 		return nil, fmt.Errorf("recipe %q already exists", slug)
+	} else if !os.IsNotExist(err) {
+		return nil, fmt.Errorf("check recipe %q: %w", slug, err)
 	}
 	if err := mkdirPrivate(dir); err != nil {
 		return nil, fmt.Errorf("create recipe dir: %w", err)
