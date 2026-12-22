@@ -78,7 +78,7 @@ func TestHostDownSaysWhatItKeeps(t *testing.T) {
 func TestHostTeardownNeedsTheExactStackName(t *testing.T) {
 	r := newDeployRig(t)
 	r.store.SetHost("web", "h1")
-	r.host.actions = allActions
+	r.host.actions, r.host.deletes = allActions, true
 	w := r.post("/web/stacks/web/host/plan", url.Values{"action": {"teardown"}})
 	review := w.Body.String()
 	if w.Code != 200 || !strings.Contains(review, "Review · Teardown") || !strings.Contains(review, `name="confirm"`) || !strings.Contains(review, "Removes the containers, images and networks of web") || !strings.Contains(review, "Keeps files, anything something else uses and all volumes") || !strings.Contains(review, "Down jobs do not run.") {

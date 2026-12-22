@@ -147,3 +147,26 @@ func TestDeletingAStackSaysWhichVolumesStay(t *testing.T) {
 		t.Errorf("token: %d", w.Code)
 	}
 }
+
+// The review says what it cannot know, puts a warning beside the volume it is
+// about, promises nothing it then does not keep, and words an older agent's
+// teardown as that agent does it.
+func TestTeardownReviewWarnings(t *testing.T) {
+	r := teardownRig(t, "paired")
+	answer := r.host.answer
+	r.host.answer = func(req *agentapi.DeployRequest) []*agentapi.PlannedChange {
+		changes := answer(req)
+		if req.GetDeleteVolumes() {
+			changes[0].Detail = "may hold this stack's stored snapshots"
+		}
+		return changes
+	}
+	review := r.plan(url.Values{"action": {"teardown"}, "volumes": {"delete"}})
+	hasAll(t, "review", review, "A stack that is down but shares one of these volumes is not detected.",
+		`data-host-change-note>may hold this stack&#39;s stored snapshots<`, "Not deployed by Brine", "Teardown acts on what is listed below.", "images and networks of web")
+	hasNone(t, "review", review, "Nothing else changes.")
+	r.host.deletes = false
+	review = r.plan(url.Values{"action": {"teardown"}})
+	hasAll(t, "old agent", review, "Removes the containers and images of web", "Keeps networks, files")
+	hasNone(t, "old agent", review, "images and networks")
+}

@@ -84,6 +84,9 @@
   const replanForm = document.getElementById('host-replan-form');
   function replan(control) {
     if (!replanForm) return;
+    // The review on screen is not what was just chosen, so it is not sent.
+    const apply = control.closest('[data-host-review]')?.querySelector('[data-host-apply-button]');
+    if (apply) apply.disabled = true;
     for (const field of ['action', 'rollback', 'recover', 'request', 'goback', 'skip', 'restore', 'accept', 'remove', 'volumes']) replanForm.elements[field].value = control.dataset[field] || '';
     // Skipping a save adds its service to the list, or takes it off.
     if (control.dataset.skipToggle) {

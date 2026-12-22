@@ -106,3 +106,18 @@ test('teardown deletes data only once ticked, naming each volume', async ({ page
   await expect(review.locator('[data-host-delete-warning]')).toHaveCount(0);
   expect(errors).toEqual([]);
 });
+
+test('unticking delete data stops the review on screen from being sent', async ({ page }) => {
+  await open(page);
+  await page.locator('#host-teardown-button').click();
+  const review = page.locator('[data-host-review]');
+  const choice = review.getByRole('checkbox', { name: "Also delete this stack's data" });
+  await choice.check();
+  const send = review.getByRole('button', { name: /Teardown and delete data on/ });
+  await expect(send).toBeEnabled();
+  const old = await send.elementHandle();
+  // The new plan never comes.
+  await page.route('**/web/stacks/homepage/host/plan', () => {});
+  await choice.uncheck();
+  expect(await old.evaluate(button => button.disabled)).toBe(true);
+});
