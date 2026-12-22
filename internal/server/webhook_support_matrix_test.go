@@ -18,9 +18,9 @@ func TestLocalEngineAdmissionMatrixIsNotRuntimeQualification(t *testing.T) {
 			for _, action := range webhooks.Actions {
 				grant := webhooks.Trigger{StackID: webhookStackID(st), TargetID: d.localTargetID(), Action: action}
 				e := d.Validate(context.Background(), grant)
-				if action == "git-sync" {
+				if action == "git-sync" || action == webhooks.ActionGitPush {
 					if e == nil {
-						t.Fatal("workspace offered Git sync")
+						t.Fatal("workspace offered a Git action")
 					}
 				} else if e != nil {
 					t.Fatal("ordinary local engine admission denied", engine, action, e)

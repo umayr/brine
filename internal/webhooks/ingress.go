@@ -32,6 +32,10 @@ func (s *Service) Ingress(dispatcher TriggerDispatcher) http.Handler {
 			fail(404, "not found")
 			return
 		}
+		if s.isPush(r.Context(), id) {
+			s.servePush(w, r, id, dispatcher)
+			return
+		}
 		if r.Header.Get("Content-Type") != "application/json" {
 			fail(415, "expected application/json")
 			return
@@ -49,42 +53,64 @@ func (s *Service) Ingress(dispatcher TriggerDispatcher) http.Handler {
 		}
 		accepted, e := s.Accept(r.Context(), id, r.Header.Get("Brine-Timestamp"), r.Header.Get("Brine-Signature"), body, dispatcher)
 		if e != nil {
-			code := 503
-			message := "webhook service unavailable"
-			switch {
-			case errors.Is(e, ErrUnauthorized), errors.Is(e, ErrNotFound):
-				code = 401
-				message = "webhook authentication failed"
-			case errors.Is(e, ErrInvalid):
-				code = 400
-				message = "invalid webhook request"
-			case errors.Is(e, ErrConflict):
-				code = 409
-				message = "idempotency key reused with different input or trigger changed"
-			case errors.Is(e, errAdmissionSaturated):
-				code = 429
-				message = "webhook admission busy; retry the same request id"
-				w.Header().Set("Retry-After", "1")
-			case errors.Is(e, ErrBusy):
-				code = 409
-				message = "stack action blocked by a queued, active, or unresolved request"
-			case errors.Is(e, ErrRateLimited):
-				code = 429
-				message = "webhook request rate exceeded"
-				w.Header().Set("Retry-After", "60")
-			case errors.Is(e, ErrHostStack):
-				code = 403
-				message = "the stack deploys to another target than this trigger's; nothing was run"
-			case errors.Is(e, ErrUnsupported):
-				code = 403
-				message = "action unavailable; existing admission and review rules apply"
-			}
-			fail(code, message)
+			refuse(w, e)
 			return
 		}
 		w.WriteHeader(http.StatusAccepted)
 		json.NewEncoder(w).Encode(accepted)
 	})
+}
+
+// isPush reports whether the trigger takes a forge's push events, whose bodies
+// are larger. Anything else, readable or not, is held to the small signed format.
+func (s *Service) isPush(ctx context.Context, id string) bool {
+	// Saturated: Accept says so without waiting for the database.
+	select {
+	case s.incomingWaiters <- struct{}{}:
+		defer func() { <-s.incomingWaiters }()
+	default:
+		return false
+	}
+	ctx, cancel := context.WithTimeout(ctx, 5*time.Second)
+	defer cancel()
+	var action string
+	return s.db.QueryRowContext(ctx, "SELECT json_extract(CAST(config AS TEXT),'$.action') FROM triggers WHERE id=?", id).Scan(&action) == nil && action == ActionGitPush
+}
+
+// refuse answers a delivery that started nothing.
+func refuse(w http.ResponseWriter, e error) {
+	code := 503
+	message := "webhook service unavailable"
+	switch {
+	case errors.Is(e, ErrUnauthorized), errors.Is(e, ErrNotFound):
+		code = 401
+		message = "webhook authentication failed"
+	case errors.Is(e, ErrInvalid):
+		code = 400
+		message = "invalid webhook request"
+	case errors.Is(e, ErrConflict):
+		code = 409
+		message = "idempotency key reused with different input or trigger changed"
+	case errors.Is(e, errAdmissionSaturated):
+		code = 429
+		message = "webhook admission busy; retry the same request id"
+		w.Header().Set("Retry-After", "1")
+	case errors.Is(e, ErrBusy):
+		code = 409
+		message = "stack action blocked by a queued, active, or unresolved request"
+	case errors.Is(e, ErrRateLimited):
+		code = 429
+		message = "webhook request rate exceeded"
+		w.Header().Set("Retry-After", "60")
+	case errors.Is(e, ErrHostStack):
+		code = 403
+		message = "the stack deploys to another target than this trigger's; nothing was run"
+	case errors.Is(e, ErrUnsupported):
+		code = 403
+		message = "action unavailable; existing admission and review rules apply"
+	}
+	w.WriteHeader(code)
+	_ = json.NewEncoder(w).Encode(map[string]string{"error": message})
 }
 
 func (s *Service) Accept(ctx context.Context, id, timestamp, signature string, body []byte, dispatcher TriggerDispatcher) (IncomingRequest, error) {
@@ -102,25 +128,14 @@ func (s *Service) Accept(ctx context.Context, id, timestamp, signature string, b
 	default:
 		return zero, errAdmissionSaturated
 	}
-	lookupCtx, stopLookup := context.WithTimeout(ctx, 5*time.Second)
-	defer stopLookup()
-	var config, sealed []byte
-	var trigger Trigger
-	e := s.db.QueryRowContext(lookupCtx, "SELECT config,secret FROM triggers WHERE id=?", id).Scan(&config, &sealed)
-	if errors.Is(e, sql.ErrNoRows) {
-		return zero, ErrUnauthorized
-	}
-	if e != nil || json.Unmarshal(config, &trigger) != nil {
-		return zero, errStorage
-	}
-	if trigger.Schedule != nil {
-		return zero, ErrUnauthorized
-	}
-	key, e := s.unseal(sealed)
+	trigger, config, key, e := s.triggerKey(ctx, id)
 	if e != nil {
-		return zero, errStorage
+		return zero, e
 	}
 	defer clear(key)
+	if trigger.Schedule != nil || trigger.Action == ActionGitPush {
+		return zero, ErrUnauthorized
+	}
 	if Verify(key, timestamp, signature, body, s.now()) != nil || !trigger.Enabled || !s.now().Before(trigger.ExpiresAt) {
 		return zero, ErrUnauthorized
 	}
@@ -139,6 +154,32 @@ func (s *Service) Accept(ctx context.Context, id, timestamp, signature string, b
 	if closeErr != nil || close != json.Delim('}') || decoder.Decode(new(any)) != io.EOF || !validID(input.ID) {
 		return zero, ErrInvalid
 	}
+	return s.admit(ctx, trigger, config, input.ID, requestDigest(body), dispatcher)
+}
+
+// triggerKey reads a trigger, its stored form and its signing secret. An unknown
+// trigger is unauthorized.
+func (s *Service) triggerKey(ctx context.Context, id string) (trigger Trigger, config, key []byte, err error) {
+	lookupCtx, stopLookup := context.WithTimeout(ctx, 5*time.Second)
+	defer stopLookup()
+	var sealed []byte
+	e := s.db.QueryRowContext(lookupCtx, "SELECT config,secret FROM triggers WHERE id=?", id).Scan(&config, &sealed)
+	if errors.Is(e, sql.ErrNoRows) {
+		return trigger, nil, nil, ErrUnauthorized
+	}
+	if e != nil || json.Unmarshal(config, &trigger) != nil {
+		return trigger, nil, nil, errStorage
+	}
+	if key, e = s.unseal(sealed); e != nil {
+		return trigger, nil, nil, errStorage
+	}
+	return trigger, config, key, nil
+}
+
+// admit queues an authenticated delivery, once for each of its IDs.
+func (s *Service) admit(ctx context.Context, trigger Trigger, config []byte, key, digest string, dispatcher TriggerDispatcher) (IncomingRequest, error) {
+	var zero IncomingRequest
+	id := trigger.ID
 	waitCtx, stopWaiting := context.WithTimeout(ctx, 5*time.Second)
 	defer stopWaiting()
 	select {
@@ -148,19 +189,18 @@ func (s *Service) Accept(ctx context.Context, id, timestamp, signature string, b
 		return zero, errAdmissionSaturated
 	}
 	var refreshed []byte
-	e = s.db.QueryRowContext(ctx, "SELECT config FROM triggers WHERE id=?", id).Scan(&refreshed)
+	e := s.db.QueryRowContext(ctx, "SELECT config FROM triggers WHERE id=?", id).Scan(&refreshed)
 	if e != nil && !errors.Is(e, sql.ErrNoRows) {
 		return zero, errStorage
 	}
 	if errors.Is(e, sql.ErrNoRows) || !bytes.Equal(refreshed, config) || !s.now().Before(trigger.ExpiresAt) {
 		return zero, ErrUnauthorized
 	}
-	digest := requestDigest(body)
 	// Authenticated duplicate delivery returns the same durable request, even
 	// while the dispatcher is unavailable. It never queues another execution.
 	var existing, digestBefore string
 	var priorBinding []byte
-	e = s.db.QueryRowContext(ctx, "SELECT record,digest,binding FROM incoming_requests WHERE trigger_id=? AND idempotency_key=?", id, input.ID).Scan(&existing, &digestBefore, &priorBinding)
+	e = s.db.QueryRowContext(ctx, "SELECT record,digest,binding FROM incoming_requests WHERE trigger_id=? AND idempotency_key=?", id, key).Scan(&existing, &digestBefore, &priorBinding)
 	if e == nil {
 		if digest != digestBefore || !bytes.Equal(priorBinding, config) {
 			return zero, ErrConflict
@@ -210,7 +250,7 @@ func (s *Service) Accept(ctx context.Context, id, timestamp, signature string, b
 	if errors.Is(e, sql.ErrNoRows) || !bytes.Equal(current, config) {
 		return zero, ErrConflict
 	}
-	e = tx.QueryRowContext(ctx, "SELECT record,digest,binding FROM incoming_requests WHERE trigger_id=? AND idempotency_key=?", id, input.ID).Scan(&existing, &digestBefore, &priorBinding)
+	e = tx.QueryRowContext(ctx, "SELECT record,digest,binding FROM incoming_requests WHERE trigger_id=? AND idempotency_key=?", id, key).Scan(&existing, &digestBefore, &priorBinding)
 	if e == nil {
 		if digest != digestBefore || !bytes.Equal(priorBinding, config) {
 			return zero, ErrConflict
@@ -237,7 +277,7 @@ func (s *Service) Accept(ctx context.Context, id, timestamp, signature string, b
 	if count >= trigger.RequestsPerMinute {
 		return zero, ErrRateLimited
 	}
-	if tx.QueryRowContext(ctx, "SELECT COUNT(*) FROM incoming_requests WHERE status IN ('accepted','running','unknown','awaiting_review') AND json_extract(CAST(binding AS TEXT),'$.stack_id')=? AND json_extract(CAST(binding AS TEXT),'$.target_id')=?", trigger.StackID, trigger.TargetID).Scan(&count) != nil {
+	if tx.QueryRowContext(ctx, busyQuery(trigger), trigger.StackID, trigger.TargetID).Scan(&count) != nil {
 		return zero, errStorage
 	}
 	if count > 0 {
@@ -255,8 +295,8 @@ func (s *Service) Accept(ctx context.Context, id, timestamp, signature string, b
 	if count >= 100000 {
 		return zero, ErrCapacity
 	}
-	accepted := IncomingRequest{ID: newID("req_"), TriggerID: id, IdempotencyKey: input.ID, Status: "accepted", Binding: trigger, CreatedAt: now, UpdatedAt: now}
-	if _, e = tx.ExecContext(ctx, "INSERT INTO incoming_requests(id,trigger_id,idempotency_key,digest,binding,record,status,created,updated) VALUES(?,?,?,?,?,?,'accepted',?,?)", accepted.ID, id, input.ID, digest, config, marshal(accepted), encodeTime(now), encodeTime(now)); e != nil {
+	accepted := IncomingRequest{ID: newID("req_"), TriggerID: id, IdempotencyKey: key, Status: "accepted", Binding: trigger, CreatedAt: now, UpdatedAt: now}
+	if _, e = tx.ExecContext(ctx, "INSERT INTO incoming_requests(id,trigger_id,idempotency_key,digest,binding,record,status,created,updated) VALUES(?,?,?,?,?,?,'accepted',?,?)", accepted.ID, id, key, digest, config, marshal(accepted), encodeTime(now), encodeTime(now)); e != nil {
 		return zero, errStorage
 	}
 	if tx.Commit() != nil {

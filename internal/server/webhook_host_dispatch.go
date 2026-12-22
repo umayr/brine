@@ -168,7 +168,11 @@ func (d *webhookDispatcher) hostOptions(ctx context.Context, stacks []*store.Sta
 		}
 		listed := func(action string) bool { return a.err == nil && slices.Contains(a.listed, action) }
 		id := webhookStackID(st)
-		out[id] = web.WebhookOption{StackID: id, StackName: st.Name, TargetID: hostTargetID(st.Host), TargetName: d.s.web.HostName(st.Host), Actions: hostActions(st, d.s.git != nil, listed)}
+		actions := hostActions(st, d.s.git != nil, listed)
+		if d.Validate(ctx, webhooks.Trigger{StackID: id, TargetID: hostTargetID(st.Host), Action: webhooks.ActionGitPush}) == nil {
+			actions = append(actions, webhooks.ActionGitPush)
+		}
+		out[id] = web.WebhookOption{StackID: id, StackName: st.Name, TargetID: hostTargetID(st.Host), TargetName: d.s.web.HostName(st.Host), Actions: actions}
 	}
 	return out, partial
 }

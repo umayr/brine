@@ -548,7 +548,8 @@ user's SSH configuration. A URL with a password or token in it is refused.
 Credentials are stored in `<data-dir>/git-credentials.json` (owner only), so a
 backup holds them.
 
-Git auto-deploy pulls on the stack's poll interval and deploys each new commit
+Git auto-deploy pulls on the stack's poll interval, or as soon as a forge sends a
+[Git push webhook](docs/webhooks.md#git-push-from-a-forge), and deploys each new commit
 once, unattended, like a webhook's deploy, for stacks that deploy through an
 agent: a host stack, or a local one, which deploys through Brine's own agent.
 If Brine's own agent did not start, local auto-deploy stays paused: the

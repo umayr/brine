@@ -73,6 +73,10 @@ func (d *webhookDispatcher) Validate(ctx context.Context, t webhooks.Trigger) er
 	if t.Action == "procedure" {
 		return d.validateProcedure(t)
 	}
+	if t.Action == webhooks.ActionGitPush {
+		_, err := d.pushStack(ctx, t)
+		return err
+	}
 	if strings.HasPrefix(t.TargetID, hostTargetPrefix) {
 		return d.validateHost(ctx, t)
 	}
@@ -146,6 +150,11 @@ func (d *webhookDispatcher) WebhookOptions(ctx context.Context) ([]web.WebhookOp
 		actions := []string{}
 		if d.Validate(ctx, webhooks.Trigger{StackID: sid, TargetID: tid, Action: "plan"}) == nil {
 			for _, a := range webhooks.Actions {
+				if a == webhooks.ActionGitPush {
+					if d.Validate(ctx, webhooks.Trigger{StackID: sid, TargetID: tid, Action: a}) != nil {
+						continue
+					}
+				}
 				if a != "git-sync" || (st.Git != nil && d.s.git != nil) {
 					actions = append(actions, a)
 				}
@@ -175,6 +184,9 @@ func (d *webhookDispatcher) WebhookOptions(ctx context.Context) ([]web.WebhookOp
 func (d *webhookDispatcher) Execute(ctx context.Context, t webhooks.Trigger, request webhooks.IncomingRequest) webhooks.TriggerResult {
 	if t.Action == "procedure" {
 		return d.executeProcedure(ctx, t, request)
+	}
+	if t.Action == webhooks.ActionGitPush {
+		return d.executePush(ctx, t, request)
 	}
 	if strings.HasPrefix(t.TargetID, hostTargetPrefix) || d.localAgentTrigger(t) {
 		return d.executeHost(ctx, t, request)

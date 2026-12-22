@@ -22,7 +22,7 @@ var (
 	ErrHostStack = fmt.Errorf("%w: the stack deploys to another target than this trigger's", ErrUnsupported)
 )
 
-var Actions = []string{"plan", "git-sync", "deploy", "start", "stop", "restart"}
+var Actions = []string{"plan", "git-sync", ActionGitPush, "deploy", "start", "stop", "restart"}
 
 type Trigger struct {
 	Schedule          *DailySchedule `json:"schedule,omitempty"`
@@ -126,6 +126,9 @@ func (s *Service) SaveTrigger(ctx context.Context, t Trigger) (Trigger, string, 
 		return Trigger{}, "", ErrInvalid
 	}
 	if t.Schedule != nil {
+		if t.Action == ActionGitPush {
+			return Trigger{}, "", ErrInvalid
+		}
 		if _, e := t.Schedule.location(); e != nil {
 			return Trigger{}, "", e
 		}

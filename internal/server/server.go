@@ -53,6 +53,7 @@ type Server struct {
 	// stopping are the workers a stopping Brine waits for after the drain, so
 	// each records how what it started ended.
 	stopping          []stoppingWorker
+	gitDeployer       *gitAutoDeployer
 	webhooks          *webhooks.Service
 	webhookDispatcher webhooks.TriggerDispatcher
 	backup            *backup.Runner
@@ -171,6 +172,11 @@ func (s *Server) Run(ctx context.Context) (runErr error) {
 	// Do not start background mutations until the configuration is validated.
 	workerCtx, stopWorkers := context.WithCancel(ctx)
 	defer stopWorkers()
+	// Made before the webhook worker, which runs passes for push triggers.
+	if s.web != nil && s.git != nil {
+		s.gitDeployer = newGitAutoDeployer(s.web, s.store)
+		s.gitDeployer.localReview = s.cfg.StagingSocket != ""
+	}
 	if err := s.prepareWebhooks(workerCtx); err != nil {
 		return err
 	}
@@ -204,9 +210,7 @@ func (s *Server) Run(ctx context.Context) (runErr error) {
 	}
 	// Git auto-deploy for stacks that deploy through an agent. Runs before the
 	// stores its passes read are closed.
-	if s.web != nil && s.git != nil {
-		deployer := newGitAutoDeployer(s.web, s.store)
-		deployer.localReview = s.cfg.StagingSocket != ""
+	if deployer := s.gitDeployer; deployer != nil {
 		autoDeployed := make(chan struct{})
 		s.stopping = append(s.stopping, stoppingWorker{"Git auto-deploy", autoDeployed})
 		go func() { defer close(autoDeployed); deployer.run(workerCtx) }()

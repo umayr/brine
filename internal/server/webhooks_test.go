@@ -102,6 +102,7 @@ func TestProductionWebhookIngressKeepsOtherAuthBoundaries(t *testing.T) {
 		t.Fatal("production management not enabled", w.Code, w.Body.String())
 	}
 }
+
 // The switch alone makes private state, and a later start uses the same key.
 func TestWebhookStartupMakesItsOwnState(t *testing.T) {
 	s := webhookServer(t)

@@ -58,7 +58,7 @@ func (s *Server) prepareWebhooks(ctx context.Context) error {
 		return e
 	}
 	defer clear(key)
-	svc, e := webhooks.OpenExisting(webhooks.Config{Directory: dir,EncryptionKey: key, AllowPrivateCIDRs: s.cfg.WebhooksAllowPrivateCIDRs, MaxPending: s.cfg.WebhooksMaxPending, Retention: s.cfg.WebhooksRetention})
+	svc, e := webhooks.OpenExisting(webhooks.Config{Directory: dir, EncryptionKey: key, AllowPrivateCIDRs: s.cfg.WebhooksAllowPrivateCIDRs, MaxPending: s.cfg.WebhooksMaxPending, Retention: s.cfg.WebhooksRetention})
 	if e != nil {
 		return errors.New("webhook storage unavailable or insecure")
 	}

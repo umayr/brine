@@ -788,7 +788,8 @@ page. Triggers, schedules and Git auto-deploy never confirm one.
 
 A Git stack with **Auto-deploy** on, in **Details → Git source**, is pulled on
 its poll interval (`5m` when it is empty or not a duration, and never more often
-than every minute). When the checkout is then at a commit no deploy was sent for,
+than every minute), and at once when a [Git push trigger](webhooks.md#git-push-from-a-forge)
+hears from the forge. When the checkout is then at a commit no deploy was sent for,
 Brine deploys it as a webhook's **Deploy** does: unattended, through the same
 path, with every refusal above, for a stack on a host and for a stack on this
 machine, which deploys through Brine's own agent. If Brine's own agent did not

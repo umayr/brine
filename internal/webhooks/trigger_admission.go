@@ -12,6 +12,17 @@ import (
 	"github.com/umayr/brine/internal/procedure"
 )
 
+// busyQuery counts what keeps a stack and target from taking t's next request. A
+// push may queue behind a running one, whose pull may be older than it; the
+// worker still runs them one at a time.
+func busyQuery(t Trigger) string {
+	states := "'accepted','running','unknown','awaiting_review'"
+	if t.Action == ActionGitPush {
+		states = "'accepted','unknown','awaiting_review'"
+	}
+	return "SELECT COUNT(*) FROM incoming_requests WHERE status IN (" + states + ") AND json_extract(CAST(binding AS TEXT),'$.stack_id')=? AND json_extract(CAST(binding AS TEXT),'$.target_id')=?"
+}
+
 func (s *Service) reserveValidation(ctx context.Context, t Trigger) error {
 	tx, e := s.db.BeginTx(ctx, nil)
 	if e != nil {
@@ -19,7 +30,7 @@ func (s *Service) reserveValidation(ctx context.Context, t Trigger) error {
 	}
 	defer tx.Rollback()
 	var busy int
-	if tx.QueryRowContext(ctx, "SELECT COUNT(*) FROM incoming_requests WHERE status IN ('accepted','running','unknown','awaiting_review') AND json_extract(CAST(binding AS TEXT),'$.stack_id')=? AND json_extract(CAST(binding AS TEXT),'$.target_id')=?", t.StackID, t.TargetID).Scan(&busy) != nil {
+	if tx.QueryRowContext(ctx, busyQuery(t), t.StackID, t.TargetID).Scan(&busy) != nil {
 		return errStorage
 	}
 	if busy != 0 {

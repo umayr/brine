@@ -1,0 +1,173 @@
+package webhooks
+
+import (
+	"context"
+	"crypto/hmac"
+	"crypto/sha256"
+	"encoding/hex"
+	"encoding/json"
+	"errors"
+	"io"
+	"net/http"
+	"strings"
+	"time"
+)
+
+// ActionGitPush is a trigger a Git forge calls with its own webhook format. It
+// runs the stack's Git auto-deploy.
+const ActionGitPush = "git-push"
+
+// maxPushBody bounds a push event. Forges send every commit with its file names.
+const maxPushBody = 10 << 20
+
+// maxPushReads is how many push bodies are held at once.
+const maxPushReads = 4
+
+// Push is what a push event says it changed: a branch of a repository, known by
+// each of the addresses the forge gives it.
+type Push struct {
+	Branch string
+	URLs   []string
+}
+
+// PushMatcher is the part of a TriggerDispatcher that knows a stack's repository.
+// Matches reports whether push is to the repository and branch the trigger's
+// stack deploys.
+type PushMatcher interface {
+	Matches(context.Context, Trigger, Push) (bool, error)
+}
+
+// PushSignature is the header value GitHub, Gitea and Forgejo sign a delivery
+// with, without its "sha256=".
+func PushSignature(secret, body []byte) string {
+	mac := hmac.New(sha256.New, secret)
+	mac.Write(body)
+	return hex.EncodeToString(mac.Sum(nil))
+}
+
+func firstHeader(h http.Header, names ...string) string {
+	for _, name := range names {
+		if v := h.Get(name); v != "" {
+			return v
+		}
+	}
+	return ""
+}
+
+// signatureHeader is the signature the delivery carries, or "" when it has none
+// that is well formed.
+func signatureHeader(h http.Header) string {
+	v := h.Get("X-Hub-Signature-256")
+	if v != "" {
+		var ok bool
+		if v, ok = strings.CutPrefix(v, "sha256="); !ok {
+			return ""
+		}
+	} else {
+		v = firstHeader(h, "X-Forgejo-Signature", "X-Gitea-Signature")
+	}
+	if len(v) != 2*sha256.Size {
+		return ""
+	}
+	return v
+}
+
+// servePush answers a delivery to a Git push trigger.
+func (s *Service) servePush(w http.ResponseWriter, r *http.Request, id string, dispatcher TriggerDispatcher) {
+	reply := func(code int, v map[string]string) {
+		w.WriteHeader(code)
+		_ = json.NewEncoder(w).Encode(v)
+	}
+	// Nothing without a signature is read.
+	signature := signatureHeader(r.Header)
+	if signature == "" {
+		reply(401, map[string]string{"error": "webhook authentication failed"})
+		return
+	}
+	if r.Header.Get("Content-Type") != "application/json" {
+		reply(415, map[string]string{"error": "set the webhook's content type to application/json"})
+		return
+	}
+	select {
+	case s.pushReads <- struct{}{}:
+		defer func() { <-s.pushReads }()
+	default:
+		w.Header().Set("Retry-After", "10")
+		reply(429, map[string]string{"error": "webhook admission busy; redeliver later"})
+		return
+	}
+	body, err := io.ReadAll(http.MaxBytesReader(w, r.Body, maxPushBody))
+	if err != nil {
+		var large *http.MaxBytesError
+		if errors.As(err, &large) {
+			reply(413, map[string]string{"error": "request body too large"})
+		} else {
+			reply(400, map[string]string{"error": "request body could not be read"})
+		}
+		return
+	}
+	event := firstHeader(r.Header, "X-Forgejo-Event", "X-Gitea-Event", "X-GitHub-Event")
+	delivery := firstHeader(r.Header, "X-Forgejo-Delivery", "X-Gitea-Delivery", "X-GitHub-Delivery")
+	accepted, ignored, err := s.acceptPush(r.Context(), id, event, delivery, signature, body, dispatcher)
+	switch {
+	case err != nil:
+		refuse(w, err)
+	case ignored != "":
+		reply(200, map[string]string{"status": ignored})
+	default:
+		w.WriteHeader(http.StatusAccepted)
+		_ = json.NewEncoder(w).Encode(accepted)
+	}
+}
+
+// acceptPush authenticates a delivery and queues it. ignored says why an
+// authentic delivery starts nothing.
+func (s *Service) acceptPush(ctx context.Context, id, event, delivery, signature string, body []byte, dispatcher TriggerDispatcher) (accepted IncomingRequest, ignored string, err error) {
+	ctx, cancel := context.WithTimeout(ctx, 15*time.Second)
+	defer cancel()
+	trigger, config, key, err := s.triggerKey(ctx, id)
+	if err != nil {
+		return accepted, "", err
+	}
+	defer clear(key)
+	// The signature is checked before anything in the body is read.
+	if !hmac.Equal([]byte(signature), []byte(PushSignature(key, body))) || trigger.Action != ActionGitPush || !trigger.Enabled || trigger.expired(s.now()) {
+		return accepted, "", ErrUnauthorized
+	}
+	switch event {
+	case "ping":
+		return accepted, "ok", nil
+	case "push":
+	default:
+		return accepted, "ignored: not a push", nil
+	}
+	var payload struct {
+		Ref        string `json:"ref"`
+		Repository struct {
+			CloneURL string `json:"clone_url"`
+			SSHURL   string `json:"ssh_url"`
+			HTMLURL  string `json:"html_url"`
+		} `json:"repository"`
+	}
+	if !validID(delivery) || json.Unmarshal(body, &payload) != nil {
+		return accepted, "", ErrInvalid
+	}
+	branch, isBranch := strings.CutPrefix(payload.Ref, "refs/heads/")
+	if !isBranch {
+		return accepted, "ignored: not a branch", nil
+	}
+	matcher, ok := dispatcher.(PushMatcher)
+	if !ok {
+		return accepted, "", ErrUnsupported
+	}
+	repo := payload.Repository
+	matches, err := matcher.Matches(ctx, trigger, Push{Branch: branch, URLs: []string{repo.CloneURL, repo.SSHURL, repo.HTMLURL}})
+	if err != nil {
+		return accepted, "", ErrUnsupported
+	}
+	if !matches {
+		return accepted, "ignored: another repository or branch", nil
+	}
+	accepted, err = s.admit(ctx, trigger, config, delivery, requestDigest(body), dispatcher)
+	return accepted, "", err
+}

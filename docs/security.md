@@ -13,7 +13,7 @@ explicit list, and anything not on it is the owner's:
 | --- | --- |
 | Anyone | `/login`, `/api/health`, `/static/` files |
 | An agent | `GET /agent/connect` only; it proves its key inside the connection (see [hosts and trust](#hosts-and-trust)) |
-| A webhook sender | `POST /hooks/trg_<id>` only; the signature and timestamp are checked ([webhooks](webhooks.md)) |
+| A webhook sender | `POST /hooks/trg_<id>` only; the signature and timestamp are checked. A [Git push trigger](webhooks.md#git-push-from-a-forge) takes the forge's signature, which has no timestamp: a captured delivery sent again can only start the auto-deploy Brine would run anyway |
 | The metrics key | `GET /metrics` alone ([metrics](metrics.md)) |
 | The owner | Everything, with a browser session or the owner API token |
 
@@ -48,6 +48,7 @@ session and refuse the token:
 - credentials and the metrics key (**Settings → General**),
 - backups, and the source history archive (**Settings → Backup**, Restore),
 - managed secret bindings,
+- Git credentials (**Settings → Git**),
 - pairing and revoking hosts,
 - the console, on this machine or a host,
 - host deploys: plan, apply, cancel, acknowledge, fence and target changes,

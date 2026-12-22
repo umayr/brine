@@ -40,7 +40,7 @@ func TestDispatcherNeverAdmitsUsingAnEmptyLockIdentity(t *testing.T) {
 }
 func TestOperationJournalCapacityRejectsBeforeExecution(t *testing.T) {
 	s, st, _, logPath := dispatcherServer(t)
-	db, e := sql.Open("sqlite", filepath.Join(s.cfg.WebhooksDir(),"webhooks.db"))
+	db, e := sql.Open("sqlite", filepath.Join(s.cfg.WebhooksDir(), "webhooks.db"))
 	if e != nil {
 		t.Fatal(e)
 	}

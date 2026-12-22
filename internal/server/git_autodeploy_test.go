@@ -76,7 +76,7 @@ func newTestDeployer(f *fakeAutoDeployWeb, stacks listedStacks, now *time.Time, 
 		web: f, stacks: stacks, now: func() time.Time { return *now },
 		logf:   func(format string, a ...any) { *logs = append(*logs, fmt.Sprintf(format, a...)) },
 		reason: func(err error) string { return "fixed_reason" },
-		due:    map[string]time.Time{}, logged: map[string]string{}, running: map[string]bool{},
+		due:    map[string]time.Time{}, logged: map[string]string{}, running: map[string]chan struct{}{},
 	}
 	return g
 }

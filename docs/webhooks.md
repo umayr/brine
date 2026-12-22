@@ -65,7 +65,7 @@ A host that cannot be read (disconnected, refused, timed out, or its engine not 
 
 ## Incoming requests
 
-A trigger grants one action on one immutable stack/target binding. It uses its own signing secret, not Brine's general API token. POST JSON to the exact `/hooks/{trigger_id}` URL:
+A trigger grants one action on one immutable stack/target binding. It uses its own signing secret, not Brine's general API token. A [Git push](#git-push-from-a-forge) trigger takes the forge's format; every other one takes Brine's, described here. POST JSON to the exact `/hooks/{trigger_id}` URL:
 
 ```json
 {"id":"your-stable-unique-request-id"}
@@ -82,6 +82,18 @@ Settings → Webhooks → Incoming triggers → **View all unresolved requests**
 Trigger discovery distinguishes known ineligible bindings from unavailable target probes. Partial discovery retains verified local/remote choices and warns that omitted targets may be unavailable, not permissionless. Each paired host is asked once per discovery, all hosts at the same time, and its answer serves all its stacks; a host that does not answer in time leaves its stacks offered without stop and marks the list partial, without affecting other hosts' stacks. Discovery is not an authority cache: save, admission and execution still revalidate the exact binding. One-time signing-key responses are discarded from presentation after navigation, another dialog, or pagehide; rotate the intended integration again if its key was not captured. Keys are never persisted in browser storage.
 
 One active or uncertain request occupies a stack/target binding. After a crash, an executing request becomes **unknown** and is never automatically replayed. Unknown and awaiting-review records keep the binding blocked until an authenticated operator reviews the exact request and independently inspects the target. The inspection acknowledgement releases Brine's block only; it does not change the reported outcome, retry, approve, deploy, or restore anything. Queue status and reported operation outcome are separate: a history-write failure can retain an unknown/blocked queue disposition alongside a received success or failure outcome. A known-stopped worker refuses new admissions while authenticated duplicates remain readable.
+
+## Git push from a forge
+
+A **Git push** trigger lets GitHub, Forgejo or Gitea start a stack's [Git auto-deploy](hosts.md#git-auto-deploy) as soon as you push, instead of at the next pull. The stack needs auto-deploy on. It works for a stack on this machine or a paired host.
+
+1. **Settings → Webhooks → Incoming triggers → Create trigger**, choose the stack and **Git push**.
+2. Copy the URL and the secret (shown once).
+3. In the repository, open **Settings → Webhooks** and add a webhook (GitHub: **Add webhook**; Forgejo, Gitea: **Add Webhook → Forgejo** or **Gitea**). Paste the URL and secret, set the content type to `application/json` and send push events only.
+
+The forge must reach that URL. A push to the stack's repository and branch runs one auto-deploy pass, under the same rules: each commit is sent once, and nothing is deployed where auto-deploy would not deploy. The repository matches by host name and path, from the delivery's HTTPS, SSH or web address, so the stack's Git URL must use the host name the forge gives.
+
+The delivery is authenticated by `X-Hub-Signature-256` (or `X-Forgejo-Signature` / `X-Gitea-Signature`) with the trigger's secret, up to 10 MiB. A delivery ID Brine has seen does nothing, for as long as the request is kept (`--webhooks-retention`). A ping, another event, another branch or another repository answers 200 and starts nothing. One push may wait behind a running one; more are refused with 409, and the next pull finds them. Like every trigger it has an expiry date (at most 90 days): edit the trigger to move it.
 
 ## Management and diagnostics
 
