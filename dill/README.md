@@ -216,7 +216,7 @@ that saves its data before an update changes its image:
 snapshot {
   image = "docker.io/library/postgres:17"
   saveWhile = "running"
-  save = List("sh", "-c", "pg_dumpall -h db -U postgres > /backups/$DILL_SNAPSHOT_ID.sql")
+  save = List("sh", "-c", "pg_dumpall -h db -U postgres > \"/backups/${DILL_SNAPSHOT_ID:?}.sql\"")
   mounts { new VolumeMount { volume = "backups"; target = "/backups" } }
   keep { count = 5 }
 }
@@ -246,11 +246,16 @@ failed save leaves.
 
 The host library puts a saved snapshot back when an `up` asks for it; `dill`
 cannot. A container block needs a `restore` command, run like `save` while the
-service is stopped:
+service is stopped. This pair keeps a checksum with each copy, and the restore
+empties the data only once the copy matches it:
 
 ```pkl
-restore = List("sh", "-c", "rm -rf /data/* && tar -xf /backups/$DILL_SNAPSHOT_ID -C /data")
+save = List("sh", "-c", "cd /backups && f=${DILL_SNAPSHOT_ID:?}.tar && tar -cf \"$f.tmp\" -C /data . && sha256sum < \"$f.tmp\" > \"$f.sha256\" && mv \"$f.tmp\" \"$f\"")
+restore = List("sh", "-c", "cd /backups && f=${DILL_SNAPSHOT_ID:?}.tar && sha256sum < \"$f\" | cmp -s - \"$f.sha256\" && find /data -mindepth 1 -delete && tar -xf \"$f\" -C /data")
 ```
+
+Check the copy before you delete anything: a missing or cut-short one would
+otherwise leave no data at all. `tar -tf` alone does not notice every cut.
 
 The current data is saved first, and the service runs on the image the snapshot
 was taken from. A restore that does not succeed leaves the data **unknown**:
