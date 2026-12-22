@@ -242,6 +242,10 @@ func (h *stackHandler) delete(w http.ResponseWriter, r *http.Request) {
 	}
 	defer unlock()
 	stack, err := h.store.Get(name)
+	if errors.Is(err, store.ErrStackUnreadable) {
+		h.deleteUnreadable(w, name, opts)
+		return
+	}
 	if err != nil {
 		writeError(w, http.StatusNotFound, err.Error())
 		return
@@ -298,6 +302,30 @@ func (h *stackHandler) delete(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	w.WriteHeader(http.StatusNoContent)
+}
+
+// deleteUnreadable removes the folder of a stack whose data is missing or
+// damaged, after its name was typed. Where it deployed is not known, so nothing
+// is sent anywhere.
+func (h *stackHandler) deleteUnreadable(w http.ResponseWriter, name string, opts deleteOptions) {
+	refuse := func(status int, msg string) {
+		writeJSON(w, status, map[string]string{"error": msg + " Nothing was deleted.", "code": "not_deleted"})
+	}
+	unreadable, ok := h.store.(store.UnreadableStacks)
+	switch {
+	case !ok:
+		refuse(http.StatusInternalServerError, "The stack's data cannot be read.")
+	case opts.RemoveContainers || opts.Forget:
+		refuse(http.StatusConflict, "The stack's data cannot be read, so only its folder can be deleted.")
+	case opts.Confirm != name:
+		refuse(http.StatusBadRequest, "The stack's data cannot be read. Type its name exactly to delete it.")
+	default:
+		if err := unreadable.DeleteUnreadable(name); err != nil {
+			refuse(http.StatusInternalServerError, "The stack's folder could not be deleted.")
+			return
+		}
+		w.WriteHeader(http.StatusNoContent)
+	}
 }
 
 // deleteHostStack deletes Brine's record of a stack that deploys to a paired
