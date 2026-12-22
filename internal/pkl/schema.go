@@ -1,5 +1,25 @@
 package pkl
 
-// SchemaURI is the Dill schema a new stack amends: that of the Dill this Brine
-// bundles. A test fails when the two drift apart.
-const SchemaURI = "package://pkg.ushd.ca/dill@0.31.0#/dill.pkl"
+import "regexp"
+
+// PublishedSchema is the newest published version of Dill's schema. Set it to
+// the new version after a release: a test fails until then.
+const PublishedSchema = "0.31.0"
+
+// SchemaURI is the Dill schema a new stack amends.
+var SchemaURI = schemaURI("")
+
+var releaseVersion = regexp.MustCompile(`^v([0-9]+\.[0-9]+\.[0-9]+)$`)
+
+// UseVersion sets SchemaURI for this build of Brine. Call it once, at the start.
+func UseVersion(version string) { SchemaURI = schemaURI(version) }
+
+// schemaURI is the schema that a release publishes with itself; any other build
+// has none of its own and uses the newest published one.
+func schemaURI(version string) string {
+	schema := PublishedSchema
+	if m := releaseVersion.FindStringSubmatch(version); m != nil {
+		schema = m[1]
+	}
+	return "package://pkg.ushd.ca/dill@" + schema + "#/dill.pkl"
+}
