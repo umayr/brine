@@ -556,6 +556,11 @@ func (g *Graph) Run(ctx context.Context, engine orchestrator.Engine, stackName s
 		if len(created) > 0 {
 			slices.Sort(created)
 			failures = append(failures, fmt.Errorf("the new containers were left in place: %s", strings.Join(created, ", ")))
+			for _, n := range g.nodes {
+				if len(n.carried) > 0 && slices.Contains(created, n.name) {
+					failures = append(failures, fmt.Errorf("service %q: %s", n.name, orchestrator.KeptMessage))
+				}
+			}
 		}
 		return errors.Join(failures...)
 	}
