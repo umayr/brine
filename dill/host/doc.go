@@ -393,7 +393,9 @@
 // Apply records its request ID before it does anything else, so one that was
 // declined has used up its ID. The same ID never runs twice: repeating it
 // returns what is recorded, and using it for a different request is refused
-// with [ReasonRequestIDReused]. IDs are kept for the life of the state folder.
+// with [ReasonRequestIDReused]. IDs and outcomes are kept for the life of the
+// state folder. The resources of a resolved request are dropped once its stack
+// has 20 newer ones; an unresolved request keeps them.
 //
 // If a caller cannot tell whether a request arrived, [Host.Status] looks it up,
 // and [Host.Fence] makes sure an ID Dill has not seen can never run.
