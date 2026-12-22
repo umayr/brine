@@ -51,8 +51,8 @@ For ZFS, LVM or a backup script you already have, list the script in the
 snapshot = new HostSnapshot { host = "zfs-data"; keep { count = 5 } }
 ```
 
-The script gets `BRINE_OPERATION` (`save` or `restore`) and
-`BRINE_SNAPSHOT_ID`. A script marked `starts_services` cannot restore.
+The script gets `BRINE_OPERATION` (`save`, `restore` or `remove`) and
+`BRINE_SNAPSHOT_ID`. A script marked `starts_services` cannot restore or remove.
 
 ## When data is saved
 
@@ -89,10 +89,10 @@ image is back.
 
 ## Retention and disk use
 
-`keep` takes a `count`, an `age` or both. It only marks older snapshots
-**expired**: Dill deletes no data, so prune old archives or ZFS snapshots
-yourself. An expired snapshot may no longer be restorable. Safety copies are
-counted on their own.
+`keep` takes a `count`, an `age` or both. It marks older snapshots **expired**.
+Their data stays where it is unless the recipe says how to
+[delete it](#deleting-expired-snapshots). An expired snapshot may no longer be
+restorable. Safety copies are counted on their own.
 
 Each saved snapshot also keeps its image, tagged under
 `localhost/dill-snapshot/`, so a large `count` on a service that updates often
@@ -106,16 +106,56 @@ docker images | grep localhost/dill-snapshot/STACK  # or podman images
 docker rmi localhost/dill-snapshot/STACK/SERVICE:ID
 ```
 
-To delete old data, let `save` do it once its own archive is written. With
-`keep { count = 5 }`, this keeps the 20 newest archives:
+## Deleting expired snapshots
+
+**This deletes saved data and cannot be undone.** Nothing is deleted unless the
+recipe has a `remove` command. For the example above, add to the `snapshot`
+block:
 
 ```pkl
-save = List("sh", "-c", "tar -cf /backups/$DILL_SNAPSHOT_ID.tar -C /data . && { ls -1t /backups/*.tar | tail -n +21 | xargs -r rm -f --; true; }")
+remove = List("sh", "-c", "rm -f /backups/$DILL_SNAPSHOT_ID.tar /backups/$DILL_SNAPSHOT_ID.tar.sha256")
 ```
 
-Use one folder for each service, and keep well more than `count`: safety copies
-are in there too. A saved snapshot whose archive is gone still looks restorable,
-and its restore fails and leaves the service down.
+It deletes the archive, and the checksum if your `save` writes one beside it. It
+needs a Dill schema newer than 0.31.0 and an up-to-date agent; an older agent
+refuses the whole recipe, and Brine says to update it. A host command is set up
+in the [host helper](host-helper.md#removing-saved-data).
+
+The command must:
+
+- exit 0 only when nothing of that ID is left, also when it was already gone;
+- touch no other ID.
+
+The service's own volumes and folders are read-only to it, so keep the copies
+elsewhere. If they are on storage that has to be mounted, put a
+[storage marker](hosts.md#storage-markers) on that mount. Without one, an
+unmounted share looks like copies that are already gone.
+
+**When it runs.** After a deploy or update has succeeded, for expired snapshots
+only, at most 10 at a time.
+
+- **On the page**, the review lists each snapshot it deletes, how many wait for a
+  later deploy, and why others are left alone. Untick **Delete expired snapshots
+  after this succeeds** to delete none.
+- **Automatic deploys** (Git auto-deploy, triggers and schedules) delete them
+  too, without a review.
+- **Over the API**, only with `"remove_snapshots": true`.
+- A restore, "Go back" and every other action delete nothing.
+
+**What is never deleted.** The newest saved snapshot, one that a restore may
+need, and any that was saved by v0.31.0 or with other mounts or environment than
+the recipe has now. Those stay expired; delete their data yourself. Dill cannot
+see a path that is written only in the command, so don't change it there.
+
+**If it fails**, the deploy still counts as succeeded. History and Attention name
+the snapshot:
+
+| State | Meaning |
+| --- | --- |
+| `remove_failed` | It may be partly deleted. A later deploy tries again |
+| `remove_unknown` | It may be deleted or not, and the command may still be running. The next deploy that saves, restores or removes for that service first stops the leftover, and goes no further if it cannot. There is nothing to acknowledge |
+
+Once a removal has started, that snapshot can't be restored, whatever came of it.
 
 ## After a failure
 

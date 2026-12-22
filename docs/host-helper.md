@@ -1,9 +1,8 @@
 # Host helper
 
-The helper runs a service's save and restore commands on the host, for owners
-who need the host itself (ZFS or LVM snapshots, an existing backup script)
-rather than a container. It can also run remove commands, but Brine and Dill
-never send one.
+The helper runs a service's save, restore and remove commands on the host, for
+owners who need the host itself (ZFS or LVM snapshots, an existing backup script)
+rather than a container.
 
 The helper is a small program that runs on the host, outside Brine's container.
 It runs only the scripts you list in its configuration file. It can't be sent a
@@ -66,6 +65,8 @@ sudo systemctl enable --now brine-host-helper
 - Leave `stacks` out to allow every stack.
 - Set `starts_services` for a script that leaves a service running; see
   [Scripts that start services](#scripts-that-start-services).
+- Set `allow_remove` for a script that can delete what it saved; see
+  [Removing saved data](#removing-saved-data).
 - Optional: `allow_uids` (more user ids to serve, for example when the engine
   remaps the container's root) and `socket_gid` (give this group the socket,
   mode `0660`). Another user needs both: `socket_gid` lets it connect, and
@@ -107,8 +108,8 @@ Then name a listed command in a service:
 snapshot = new HostSnapshot { host = "zfs-data"; keep { count = 5 } }
 ```
 
-`keep` needs a `count` or an `age`. It only marks older saves as expired: Dill
-never runs `remove`.
+`keep` needs a `count` or an `age`. It marks older saves as expired, and deletes
+nothing by itself.
 
 When an update changes that service's image, Dill stops the service, runs
 `save`, and only then replaces the container. `saveWhile = "running"` leaves it
@@ -198,9 +199,10 @@ the container runs. Mark a script that starts services:
 }
 ```
 
-**A marked script can't restore.** The helper turns `restore` down for it,
-because a service left running on restored data would be a second writer. Give a
-restore that starts nothing its own unmarked name.
+**A marked script can't restore or remove.** The helper turns both down for it: a
+service left running on restored data would be a second writer, and one left
+running after a remove could still use what was deleted. Give a restore or
+remove that starts nothing its own unmarked name.
 
 When such a script exits by itself, the helper takes what it left **outside its
 process group** for a service: the exit code decides succeeded or failed, and the
@@ -224,6 +226,32 @@ The rest stays as for any script:
 Start services that aren't containers with `systemctl`: anything else left in
 the helper's unit is killed when the helper stops.
 
+### Removing saved data
+
+A script is asked to delete [expired
+snapshots](snapshots.md#deleting-expired-snapshots) only when **both** agree:
+
+- the recipe has `remove = true` in its `HostSnapshot`;
+- the helper's configuration has `"allow_remove": true` for that name. It is off
+  by default.
+
+```json
+"zfs-data": {
+  "path": "/usr/local/libexec/brine/zfs-data.sh",
+  "args": ["tank/apps/immich"],
+  "timeout": "5m",
+  "allow_remove": true
+}
+```
+
+Without `allow_remove` the helper turns the request down before the script
+starts. Before you set it, check that the script reads `BRINE_OPERATION`: one
+that ignores it would run its save again.
+
+For `remove`, exit 0 only when nothing of `BRINE_SNAPSHOT_ID` is left, also when
+it was already gone, and touch nothing else. Restart the helper after changing
+the configuration.
+
 ## Example: ZFS
 
 ```sh
@@ -243,7 +271,11 @@ case "$BRINE_OPERATION" in
     test -d "$from"
     rsync -aHAX --delete "$from/" "$dir/"
     ;;
-  remove)  zfs destroy "$snapshot" ;;
+  remove)
+    # Fails if the pool can't be read, so that it never passes for "gone".
+    all=$(zfs list -H -o name -t snapshot -d 1 "$dataset")
+    if printf '%s\n' "$all" | grep -Fqx -- "$snapshot"; then zfs destroy "$snapshot"; fi
+    ;;
   *)       exit 64 ;;
 esac
 ```

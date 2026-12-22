@@ -152,6 +152,36 @@ older `dill` ignores the marker and does not wait.
   file as mode 0644, so a shipped file is 0644 (never writable by group or
   others) and a bound script loses its executable bit, as it did before: run it
   through its interpreter, or keep it outside the project.
+- <a id="storage-markers"></a>**Storage that must be mounted.** An unmounted NAS
+  leaves an empty folder, and a service would start on it. To prevent that, write
+  a marker file once, on the storage itself, readable by all (0644):
+
+  ```sh
+  printf nas-photos > /mnt/nas/photos/.dill-storage
+  ```
+
+  and expect it on the bind, which needs an absolute source, or on the
+  declaration of a volume:
+
+  ```pkl
+  new BindMount {
+    source = "/mnt/nas/photos"; target = "/data"
+    expect = new StorageMarker { id = "nas-photos" }
+  }
+  ```
+
+  The review says **checked when deploying**. If the marker is missing, different
+  or unreadable, the deploy is declined with `check_failed` and lists it: nothing
+  was changed, though images may have been pulled. Git auto-deploy does not send
+  that commit again; fix the mount, then deploy from the stack's page.
+  What it does not check:
+  - a container that is only started or restarted, or storage that goes away while
+    one runs;
+  - which device it is: a copy of the storage has the same marker.
+
+  A restore that empties the folder deletes the marker, so leave it out of what
+  your command deletes. For a database that wants an empty folder, mount the
+  folder above it and use a subfolder. Needs a Dill schema newer than 0.31.0.
 - **A file a stack binds.** A workspace stack keeps plain files beside its
   Pkl files, text or not (upload a certificate or a keystore from Add file, or put the bytes with `PUT` and `application/octet-stream`; the editor shows a file that is not text by its size, with Download, Replace and Delete, and `GET ...?raw=1` downloads the bytes; the same 128 files and 4 MiB in all apply to bytes; bound files ship as 0644 in 0755 folders under a 0700 stack root, so keys and keystores belong in managed secret files, not bound files; a Git stack's tracked files are shown and downloaded, never replaced here): add `nginx.conf`, or `conf/nginx.conf`, in the editor (plain names;
   folders up to 8 levels and 255 bytes in all, made when the file is saved and
@@ -702,6 +732,12 @@ container snapshot needs nothing else. A host command needs the
   entry whose image is gone from the host offers no restore and says why. An
   expired one may not be restorable, and is offered only while its image is read
   as there.
+- **Expired snapshots** are deleted after a deploy or update that succeeded, only
+  where the recipe has a remove command. Automatic deploys do it too. See
+  [deleting expired snapshots](snapshots.md#deleting-expired-snapshots). Over the
+  API, `POST /api/stacks/{name}/up` and `/update/pull` take
+  `"remove_snapshots": true` (off when omitted), refused with
+  `snapshot_removal_unsupported` by an older agent.
 
 **Restore data** puts one snapshot back. It runs the files of the last
 successful deploy, with that service on the snapshot's image, and saves a safety

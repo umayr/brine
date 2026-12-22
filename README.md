@@ -77,7 +77,7 @@ Over the API, `POST /api/stacks/{name}/goback` takes `{"request":"…"}`, the re
 
 A deploy or update review has **Put the old containers back if this fails**, on by default when the host's agent supports it. A failed or cancelled run whose containers are back says so, is never shown as a success and does not advance the deployed revision. **Data is not restored.** An update that was killed part way leaves containers set aside; the stack page and Attention then offer **Recover**, keeping either the previous or the current containers. See [docs/hosts.md](docs/hosts.md#rollback-and-recovery).
 
-Over the API, `POST /api/stacks/{name}/up` and `/update/pull` take `"rollback": true` (off when omitted), and `POST /api/stacks/{name}/recover` takes `{"choice":"previous"}` or `{"choice":"current"}`, with the same role as a deploy.
+Over the API, `POST /api/stacks/{name}/up` and `/update/pull` take `"rollback": true` and `"remove_snapshots": true` ([delete expired snapshots](docs/snapshots.md#deleting-expired-snapshots)), both off when omitted, and `POST /api/stacks/{name}/recover` takes `{"choice":"previous"}` or `{"choice":"current"}`, with the same role as a deploy.
 
 Git auto-deploy, incoming triggers and schedules follow each stack's **Put the old containers back if an automatic deploy fails** setting, which the owner can also set with `PUT /api/stacks/{name}/auto-rollback` and `{"auto_rollback":true}`. It is on for new stacks and off for existing ones. When it is on and the host or Dill cannot roll back, nothing is deployed. See [docs/hosts.md](docs/hosts.md#automatic-deploys).
 
