@@ -268,7 +268,7 @@ restart it before you add `allow_remove`: an older one doesn't start with it.
 set -eu
 dataset=$1 # fixed in the configuration
 # ":" can't occur in the values, so two services never share a name.
-snapshot="$dataset@brine:$BRINE_STACK:$BRINE_SERVICE:$BRINE_SNAPSHOT_ID"
+snapshot="$dataset@brine:$BRINE_STACK:$BRINE_SERVICE:${BRINE_SNAPSHOT_ID:?}"
 
 case "$BRINE_OPERATION" in
   save)    zfs snapshot "$snapshot" ;;

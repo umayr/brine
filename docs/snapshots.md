@@ -125,12 +125,13 @@ recipe has a `remove` command. For the example above, add to the `snapshot`
 block:
 
 ```pkl
-remove = List("sh", "-c", "rm -f /backups/$DILL_SNAPSHOT_ID.tar /backups/$DILL_SNAPSHOT_ID.tar.sha256")
+remove = List("sh", "-c", "cd /backups && f=${DILL_SNAPSHOT_ID:?}.tar && rm -f \"$f\" \"$f.sha256\"")
 ```
 
-It deletes the archive and its checksum. It
-needs a Dill schema newer than 0.31.0 and an up-to-date agent; an older agent
-refuses the whole recipe, and Brine says to update it. For a
+It deletes the archive and its checksum. Keep the quotes and the `:?`: without
+an ID the command then fails instead of deleting. It needs a Dill schema newer
+than 0.31.0 and an up-to-date agent; an older agent refuses the whole recipe,
+and Brine says to update it. For a
 [command on the host](#a-command-on-the-host), write `remove = true` in the
 `HostSnapshot` instead, and allow it in the
 [host helper](host-helper.md#removing-saved-data), which must be newer than
@@ -171,6 +172,11 @@ the snapshot:
 | `remove_unknown` | It may be deleted or not, and the command may still be running. The next deploy that saves, restores or removes for that service first stops the leftover, and goes no further if it cannot. There is nothing to acknowledge |
 
 Once a removal has started, that snapshot can't be restored, whatever came of it.
+
+A failed one is not tried again if the block's mounts or environment changed
+since it was saved. Delete its data yourself. Attention shows it until a deploy
+from the page without the `remove` command has succeeded; then you can add the
+command again.
 
 **If an unknown removal holds back a save or restore**, the review says so with
 an unknown `snapshot.ready` check, and the deploy is declined (`snapshot_failed`)

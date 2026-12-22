@@ -190,7 +190,7 @@ def snapshot(case):
 # The commands of the example in docs/snapshots.md.
 GUIDE_SAVE = ("cd /backups && f=$DILL_SNAPSHOT_ID.tar && tar -cf $f.tmp -C /data . && "
               "sha256sum < $f.tmp > $f.sha256 && mv $f.tmp $f")
-GUIDE_REMOVE = "rm -f /backups/$DILL_SNAPSHOT_ID.tar /backups/$DILL_SNAPSHOT_ID.tar.sha256"
+GUIDE_REMOVE = r'cd /backups && f=${DILL_SNAPSHOT_ID:?}.tar && rm -f \"$f\" \"$f.sha256\"'
 
 
 def guide_snapshot(remove=False):
