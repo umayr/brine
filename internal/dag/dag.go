@@ -74,6 +74,7 @@ type Graph struct {
 	index           map[string]*node
 
 	beforeChange                func(context.Context) error
+	alsoProbe                   func(context.Context) error
 	keepOnCancel, recoverPanics bool
 	rollback                    bool
 	keepContext                 context.Context
@@ -145,6 +146,10 @@ func (g *Graph) BeforeAction(f func(context.Context, string, Action) error) { g.
 // BeforeChange installs a callback Preflight calls after its pulls and checks,
 // immediately before its first change to the stack.
 func (g *Graph) BeforeChange(f func(context.Context) error) { g.beforeChange = f }
+
+// AlsoProbe installs checks Preflight runs with its service probes, after the
+// BeforeChange callback, for what else needs a container to be checked.
+func (g *Graph) AlsoProbe(f func(context.Context) error) { g.alsoProbe = f }
 
 // KeepOnCancel leaves the containers Run created if the context is cancelled.
 func (g *Graph) KeepOnCancel(keep bool) { g.keepOnCancel = keep }

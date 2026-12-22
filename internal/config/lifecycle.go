@@ -3,6 +3,7 @@ package config
 import (
 	"encoding/json"
 	"fmt"
+	"maps"
 	"slices"
 	"strings"
 )
@@ -12,11 +13,13 @@ type Job struct {
 	Image       string            `json:"image"`
 	Command     []string          `json:"command"`
 	Environment map[string]string `json:"environment"`
-	Volumes     []json.RawMessage `json:"volumes"`
-	User        string            `json:"user"`
-	PullPolicy  string            `json:"pullPolicy"`
-	DependsOn   []string          `json:"dependsOn"`
-	AfterJobs   []string          `json:"afterJobs"`
+	// NoVolumes is never set. Jobs once encoded "volumes": null, and the
+	// down-hooks digest covers that encoding, so it stays.
+	NoVolumes  *struct{} `json:"volumes"`
+	User       string    `json:"user"`
+	PullPolicy string    `json:"pullPolicy"`
+	DependsOn  []string  `json:"dependsOn"`
+	AfterJobs  []string  `json:"afterJobs"`
 
 	// Omitted from JSON when unset, so existing job and down-hook digests stay stable.
 	CapDrop          []string     `json:"capDrop,omitempty"`
@@ -25,6 +28,48 @@ type Job struct {
 	Timeout          *GracePeriod `json:"timeout,omitempty"`
 	SuccessExitCodes []int        `json:"successExitCodes,omitempty"` // nil means [0]
 	Attempts         int          `json:"attempts,omitempty"`         // 0 means 1
+
+	// As a service's. Omitted when unused, so digests stay stable.
+	Mounts  []json.RawMessage `json:"mounts,omitempty"`
+	Secrets []SecretGrant     `json:"secrets,omitempty"`
+
+	// Set by the loader, as on a service.
+	DeclaredVolumes map[string]VolumeDeclaration `json:"-"`
+	BaseDir         string                       `json:"-"`
+}
+
+// HasStorage reports whether the job mounts anything.
+func (j *Job) HasStorage() bool { return j != nil && len(j.Mounts)+len(j.Secrets) > 0 }
+
+// Workload is the job's container as a service's, for the checks and engine
+// code that mounts and secrets share.
+func (j *Job) Workload() *Service {
+	return &Service{Image: j.Image, User: j.User, Environment: j.Environment, CapDrop: j.CapDrop, NoNewPrivileges: j.NoNewPrivileges,
+		Mounts: j.Mounts, Secrets: j.Secrets, DeclaredVolumes: j.DeclaredVolumes, BaseDir: j.BaseDir}
+}
+
+// StorageWorkload is one service or job that can mount volumes and secrets.
+type StorageWorkload struct {
+	Name     string
+	Job      bool
+	Workload *Service
+}
+
+// StorageWorkloads lists the services and then the jobs of a configuration,
+// each in name order. A nil entry has a nil Workload.
+func (c *DillConfig) StorageWorkloads() []StorageWorkload {
+	out := make([]StorageWorkload, 0, len(c.Services)+len(c.Jobs))
+	for _, name := range slices.Sorted(maps.Keys(c.Services)) {
+		out = append(out, StorageWorkload{Name: name, Workload: c.Services[name]})
+	}
+	for _, name := range slices.Sorted(maps.Keys(c.Jobs)) {
+		w := StorageWorkload{Name: name, Job: true}
+		if j := c.Jobs[name]; j != nil {
+			w.Workload = j.Workload()
+		}
+		out = append(out, w)
+	}
+	return out
 }
 
 // Manual reports whether the job runs only when named on `dill job`.
@@ -107,8 +152,11 @@ func validateLifecycle(cfg *DillConfig) error {
 		if strings.TrimSpace(j.Image) == "" || len(j.Command) == 0 || strings.TrimSpace(j.Command[0]) == "" {
 			return fmt.Errorf("job %q requires image and command", name)
 		}
-		if len(j.Volumes) > 0 {
-			return fmt.Errorf("job %q: volumes are unsupported", name)
+		if j.NoVolumes != nil {
+			return fmt.Errorf("job %q: volumes are unsupported; use mounts", name)
+		}
+		if _, err := j.Workload().NormalizedVolumes(); err != nil {
+			return fmt.Errorf("job %q: %w", name, err)
 		}
 		if err := validateCapDrop(nil, j.CapDrop); err != nil {
 			return fmt.Errorf("job %q: %w", name, err)

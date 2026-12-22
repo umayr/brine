@@ -74,6 +74,7 @@ func probeVolume(ctx context.Context, e interface {
 // the engine's own error is only reachable through Unwrap.
 type ProbeError struct {
 	Service, Field string
+	Job            bool // Service names a job
 	cause          error
 }
 
@@ -86,7 +87,11 @@ func (e *ProbeError) Error() string {
 			break
 		}
 	}
-	return fmt.Sprintf("service %q: the engine rejected %s%s; nothing was stopped or removed", e.Service, e.Field, reason)
+	kind := "service"
+	if e.Job {
+		kind = "job"
+	}
+	return fmt.Sprintf("%s %q: the engine rejected %s%s; nothing was stopped or removed", kind, e.Service, e.Field, reason)
 }
 
 func (e *ProbeError) Unwrap() error { return e.cause }

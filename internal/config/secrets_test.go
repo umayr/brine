@@ -128,3 +128,29 @@ func TestSecretJSONShape(t *testing.T) {
 		}
 	}
 }
+
+// A job's grants are held to a service's rules, and count as using a secret.
+func TestValidateJobSecrets(t *testing.T) {
+	job := func() *DillConfig {
+		c := secretFixture()
+		c.Jobs = map[string]*Job{"migrate": {Image: "img", Command: []string{"true"}, Secrets: c.Services["app"].Secrets}}
+		c.Services["app"].Secrets = nil
+		return c
+	}
+	if c := job(); ValidateSecrets(c) != nil || !HasSecretDeclarations(c) || RejectUncheckedSecretDelivery(c) == nil {
+		t.Fatal("job grant not counted")
+	}
+	for name, change := range map[string]func(*Job){
+		"reference": func(j *Job) { j.Secrets = []SecretGrant{{Name: "other", Target: "/run/secrets/other", Mode: 256}} },
+		"outside":   func(j *Job) { j.Secrets = []SecretGrant{{Name: "db", Target: "/etc/db", Mode: 256}} },
+		"mount": func(j *Job) {
+			j.Mounts = []json.RawMessage{json.RawMessage(`{"type":"tmpfs","target":"/run"}`)}
+		},
+	} {
+		c := job()
+		change(c.Jobs["migrate"])
+		if ValidateSecrets(c) == nil {
+			t.Fatal(name, "accepted")
+		}
+	}
+}

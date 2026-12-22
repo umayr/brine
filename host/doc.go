@@ -143,7 +143,13 @@
 // alone, but only while the old path holds nothing the shipment would not
 // reproduce: an entry that is not among the shipped files, a link, or a file
 // whose content differs from the shipped one is data, and is refused the same
-// way. An identical copy of what is shipped passes.
+// way. An identical copy of what is shipped passes. This looks at services only:
+// a job's binds are not checked, because Dill's record of a job does not hold
+// them.
+//
+// A job's mounts and secrets follow a service's rules. Each job container an
+// operation runs is tried before its first change. A secret granted to a job and
+// to a service is one file, so the grants must agree on uid, gid and mode.
 //
 // # Shipping bound files
 //
@@ -164,6 +170,12 @@
 // that as a restart of it. Unchanged files restart nothing. Dill never removes a
 // shipped file, and never moves data. Down, Stop, Start, Restart and Teardown do
 // not ship.
+//
+// Jobs' relative binds are shipped too: all of them for an Up of the whole
+// stack, since a manual job runs later, and for one with Services those of the
+// jobs that the chosen services' hooks reach, through afterJobs as well. A
+// shipped file that changed restarts no service on a job's account and runs no
+// job again. The Job action ships nothing: it uses what the last Up put there.
 //
 // # Outcomes
 //

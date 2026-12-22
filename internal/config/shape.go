@@ -4,6 +4,8 @@ import (
 	"bytes"
 	"encoding/json"
 	"fmt"
+	"maps"
+	"slices"
 )
 
 // validateDecodedShape checks requirements that Go's zero values otherwise erase
@@ -56,21 +58,8 @@ func validateDecodedShape(raw json.RawMessage, cfg *DillConfig) error {
 		}
 		svc := cfg.Services[name]
 		if v, ok := fields["secrets"]; ok {
-			var items []json.RawMessage
-			if err := json.Unmarshal(v, &items); err != nil {
-				return ErrSecretUnavailable
-			}
-			for i, item := range items {
-				if err := requireJSONFields(item, "name", "target"); err != nil {
-					return ErrSecretUnavailable
-				}
-				var grant map[string]json.RawMessage
-				if err := json.Unmarshal(item, &grant); err != nil {
-					return ErrSecretUnavailable
-				}
-				if _, ok := grant["mode"]; !ok {
-					svc.Secrets[i].Mode = 256
-				}
+			if err := validateGrantShape(v, svc.Secrets); err != nil {
+				return err
 			}
 		}
 		if svc.Image == "" {
@@ -90,6 +79,44 @@ func validateDecodedShape(raw json.RawMessage, cfg *DillConfig) error {
 			if err := required(hc, "test", path+".healthcheck"); err != nil {
 				return err
 			}
+		}
+	}
+	if len(cfg.Jobs) == 0 {
+		return nil
+	}
+	var jobs map[string]struct {
+		Secrets json.RawMessage `json:"secrets"`
+	}
+	if err := json.Unmarshal(obj["jobs"], &jobs); err != nil {
+		return fmt.Errorf("config.jobs: %w", err)
+	}
+	for _, name := range slices.Sorted(maps.Keys(cfg.Jobs)) {
+		if job := cfg.Jobs[name]; job != nil && jobs[name].Secrets != nil {
+			if err := validateGrantShape(jobs[name].Secrets, job.Secrets); err != nil {
+				return err
+			}
+		}
+	}
+	return nil
+}
+
+// validateGrantShape requires each grant's name and target, and gives an
+// omitted mode its default.
+func validateGrantShape(raw json.RawMessage, grants []SecretGrant) error {
+	var items []json.RawMessage
+	if err := json.Unmarshal(raw, &items); err != nil {
+		return ErrSecretUnavailable
+	}
+	for i, item := range items {
+		if err := requireJSONFields(item, "name", "target"); err != nil {
+			return ErrSecretUnavailable
+		}
+		var grant map[string]json.RawMessage
+		if err := json.Unmarshal(item, &grant); err != nil {
+			return ErrSecretUnavailable
+		}
+		if _, ok := grant["mode"]; !ok {
+			grants[i].Mode = 256
 		}
 	}
 	return nil

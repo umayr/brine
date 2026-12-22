@@ -62,11 +62,9 @@ func load(ctx context.Context, path string, applyLock bool) (result *DillConfig,
 			retErr = ErrSecretUnavailable
 			return
 		}
-		for _, svc := range cfg.Services {
-			if svc != nil && len(svc.Secrets) > 0 && retErr != nil {
-				retErr = ErrSecretUnavailable
-				return
-			}
+		if retErr != nil && HasSecretDeclarations(&cfg) {
+			retErr = ErrSecretUnavailable
+			return
 		}
 		if machine && retErr != nil {
 			// Replace, do not wrap: no parser/evaluator/path diagnostics or raw
@@ -184,6 +182,11 @@ func load(ctx context.Context, path string, applyLock bool) (result *DillConfig,
 	for _, svc := range cfg.Services {
 		if svc != nil {
 			svc.BaseDir = bindDir
+		}
+	}
+	for _, job := range cfg.Jobs {
+		if job != nil {
+			job.BaseDir = bindDir
 		}
 	}
 	if err := BindVolumes(&cfg); err != nil {

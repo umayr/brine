@@ -20,8 +20,8 @@ func ValidateRuntime(cfg *DillConfig) error {
 	if cfg == nil {
 		return fmt.Errorf("config is nil")
 	}
-	for _, svc := range cfg.Services {
-		if svc != nil && !reflect.DeepEqual(cfg.Volumes, svc.DeclaredVolumes) && (len(cfg.Volumes) != 0 || len(svc.DeclaredVolumes) != 0) {
+	for _, w := range cfg.StorageWorkloads() {
+		if svc := w.Workload; svc != nil && !reflect.DeepEqual(cfg.Volumes, svc.DeclaredVolumes) && (len(cfg.Volumes) != 0 || len(svc.DeclaredVolumes) != 0) {
 			return fmt.Errorf("unbound volume declarations")
 		}
 	}

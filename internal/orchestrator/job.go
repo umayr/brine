@@ -13,6 +13,8 @@ import (
 	"github.com/docker/docker/api/types/container"
 	"github.com/docker/docker/api/types/filters"
 	"github.com/docker/docker/client"
+
+	"github.com/umayr/dill/internal/config"
 )
 
 // JobSpec is deliberately independent of service configuration. Image must be
@@ -28,6 +30,12 @@ type JobSpec struct {
 	CapDrop         []string
 	NoNewPrivileges bool
 	Labels          map[string]string
+
+	// Mounts are normalized and Secrets resolved, as a service's are.
+	Mounts  []config.VolumeMount
+	Secrets []config.ResolvedSecret
+	// Stack scopes the named volumes, which are ensured before the create.
+	Stack string
 }
 
 // Job containers carry these labels instead of the dill.managed ones: they are
@@ -120,7 +128,17 @@ func (d *DockerEngine) CreateJob(ctx context.Context, s JobSpec) (string, error)
 	if s.NoNewPrivileges {
 		securityOpt = []string{NoNewPrivilegesOption}
 	}
-	r, e := d.cli.ContainerCreate(ctx, &container.Config{Image: s.Image, User: s.User, Cmd: s.Command, Env: s.Env, Labels: s.Labels}, &container.HostConfig{NetworkMode: container.NetworkMode(s.Network), RestartPolicy: container.RestartPolicy{Name: container.RestartPolicyDisabled}, CapDrop: s.CapDrop, SecurityOpt: securityOpt}, nil, nil, s.Name)
+	if len(s.Secrets) > 0 {
+		if err := d.secretFilesSupported(ctx); err != nil {
+			return "", err
+		}
+	}
+	mounts, tmpfs, err := d.volumeMounts(ctx, s.Labels[JobNameLabel], s.Mounts, s.Stack, "")
+	if err != nil {
+		return "", err
+	}
+	mounts = append(mounts, secretBinds(s.Secrets)...)
+	r, e := d.cli.ContainerCreate(ctx, &container.Config{Image: s.Image, User: s.User, Cmd: s.Command, Env: s.Env, Labels: s.Labels}, &container.HostConfig{NetworkMode: container.NetworkMode(s.Network), RestartPolicy: container.RestartPolicy{Name: container.RestartPolicyDisabled}, CapDrop: s.CapDrop, SecurityOpt: securityOpt, Mounts: mounts, Tmpfs: tmpfs}, nil, nil, s.Name)
 	if e != nil || !validJobID(r.ID) {
 		return "", errJob
 	}
@@ -156,8 +174,8 @@ func (d *DockerEngine) RemoveJob(ctx context.Context, id string) error {
 	if !validJobID(id) {
 		return errJob
 	}
-	// RemoveVolumes takes only the anonymous volumes made for this container.
-	// A job mounts none of anyone else's.
+	// RemoveVolumes takes only the anonymous volumes made for this container,
+	// never a named one the job mounts.
 	if d.cli.ContainerRemove(ctx, id, container.RemoveOptions{RemoveVolumes: true}) != nil {
 		return errJob
 	}
@@ -262,6 +280,15 @@ func (p *PodmanEngine) CreateJob(ctx context.Context, s JobSpec) (string, error)
 			}
 		}
 	}
+	if len(s.Secrets) > 0 {
+		if err := p.secretFilesSupported(ctx); err != nil {
+			return "", err
+		}
+	}
+	if err := p.addMounts(ctx, spec, s.Labels[JobNameLabel], s.Mounts, s.Stack, ""); err != nil {
+		return "", err
+	}
+	addSecretBinds(spec, s.Secrets)
 	r, e := containers.CreateWithSpec(p.operationContext(ctx), spec, nil)
 	if e != nil || !validJobID(r.ID) {
 		return "", errJob
@@ -291,8 +318,8 @@ func (p *PodmanEngine) RemoveJob(ctx context.Context, id string) error {
 	if !validJobID(id) {
 		return errJob
 	}
-	// Volumes takes the container's anonymous volumes, and a job mounts none
-	// but the ones made for it.
+	// Volumes takes the container's anonymous volumes, never a named one the
+	// job mounts.
 	withVolumes := true
 	reports, e := containers.Remove(p.operationContext(ctx), id, &containers.RemoveOptions{Volumes: &withVolumes})
 	if e != nil || len(reports) != 1 || reports[0] == nil || reports[0].Err != nil {

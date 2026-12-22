@@ -222,6 +222,88 @@ func (d *DockerEngine) DisposableImage(ctx context.Context, image string) (strin
 	return data.ID, volumes, nil
 }
 
+// volumeMounts builds a container's mounts. Named volumes are stack-scoped and
+// created with ownership labels; external volumes are mounted as-is. A probe
+// creates nothing. Tmpfs mounts the mount API cannot express are returned apart.
+func (d *DockerEngine) volumeMounts(ctx context.Context, name string, volumes []config.VolumeMount, stackName, probe string) ([]mount.Mount, map[string]string, error) {
+	mounts := make([]mount.Mount, 0, len(volumes))
+	var tmpfsMap map[string]string
+	var err error
+	for _, v := range volumes {
+		source := v.Source
+		if v.Type == "volume" {
+			source = v.EngineName(stackName)
+			if probe != "" {
+				if source, err = probeVolume(ctx, d, v, source, stackName); err != nil {
+					return nil, nil, fmt.Errorf("service %s: %w", name, err)
+				}
+			} else if v.Declaration != nil {
+				if _, err := declared(ctx, d, source, stackName, *v.Declaration, true); err != nil {
+					return nil, nil, err
+				}
+			} else if !v.External && source != "" {
+				if err := d.EnsureVolume(ctx, source, stackName); err != nil {
+					return nil, nil, fmt.Errorf("service %s: %w", name, err)
+				}
+			}
+		}
+		mt := mount.TypeVolume
+		switch v.Type {
+		case "bind":
+			mt = mount.TypeBind
+		case "tmpfs":
+			mt = mount.TypeTmpfs
+			opts := tmpfsOptions(v)
+			// The mount API of this Docker version cannot clear noexec, nosuid
+			// or nodev, nor express mode 0: such mounts use HostConfig.Tmpfs,
+			// which takes mount options and applies the engine's noexec, nosuid
+			// and nodev defaults before them.
+			if !(opts.NoExec && opts.NoSuid && opts.NoDev) || (opts.Mode != nil && *opts.Mode == 0) {
+				if tmpfsMap == nil {
+					tmpfsMap = map[string]string{}
+				}
+				tmpfsMap[v.Target] = strings.Join(opts.EngineOptions(), ",")
+				continue
+			}
+			m := mount.Mount{Type: mt, Target: v.Target}
+			if opts.Size > 0 || opts.Mode != nil {
+				m.TmpfsOptions = &mount.TmpfsOptions{SizeBytes: opts.Size}
+				if opts.Mode != nil {
+					m.TmpfsOptions.Mode = os.FileMode(*opts.Mode)
+				}
+			}
+			mounts = append(mounts, m)
+			continue
+		}
+		m := mount.Mount{
+			Type:     mt,
+			Source:   source,
+			Target:   v.Target,
+			ReadOnly: v.ReadOnly,
+		}
+		if probe != "" && v.Type == "volume" {
+			// Never let a probe fill an empty volume from the image.
+			m.VolumeOptions = &mount.VolumeOptions{NoCopy: true}
+			// Docker refuses a read-only anonymous volume.
+			m.ReadOnly = m.ReadOnly && source != ""
+		}
+		if v.Propagation != "" {
+			m.BindOptions = &mount.BindOptions{Propagation: mount.Propagation(v.Propagation)}
+		}
+		mounts = append(mounts, m)
+	}
+	return mounts, tmpfsMap, nil
+}
+
+// secretBinds mounts secret files read-only.
+func secretBinds(secrets []config.ResolvedSecret) []mount.Mount {
+	var mounts []mount.Mount
+	for _, secret := range secrets {
+		mounts = append(mounts, mount.Mount{Type: mount.TypeBind, Source: secret.HostPath, Target: secret.Target, ReadOnly: true})
+	}
+	return mounts
+}
+
 func (d *DockerEngine) StartService(ctx context.Context, name string, svc *config.Service, stackName string) (string, error) {
 	secrets, target, err := secretMounts(ctx, name, svc)
 	if err != nil {
@@ -305,73 +387,10 @@ func (d *DockerEngine) startService(ctx context.Context, name string, svc *confi
 		}
 	}
 
-	// Build mounts. Named volumes are stack-scoped and created with ownership
-	// labels; external volumes are mounted as-is.
-	mounts := make([]mount.Mount, 0, len(volumes))
-	var tmpfsMap map[string]string
 	probe := probing(ctx)
-	for _, v := range volumes {
-		source := v.Source
-		if v.Type == "volume" {
-			source = v.EngineName(stackName)
-			if probe != "" {
-				if source, err = probeVolume(ctx, d, v, source, stackName); err != nil {
-					return "", fmt.Errorf("service %s: %w", name, err)
-				}
-			} else if v.Declaration != nil {
-				if _, err := declared(ctx, d, source, stackName, *v.Declaration, true); err != nil {
-					return "", err
-				}
-			} else if !v.External && source != "" {
-				if err := d.EnsureVolume(ctx, source, stackName); err != nil {
-					return "", fmt.Errorf("service %s: %w", name, err)
-				}
-			}
-		}
-		mt := mount.TypeVolume
-		switch v.Type {
-		case "bind":
-			mt = mount.TypeBind
-		case "tmpfs":
-			mt = mount.TypeTmpfs
-			opts := tmpfsOptions(v)
-			// The mount API of this Docker version cannot clear noexec, nosuid
-			// or nodev, nor express mode 0: such mounts use HostConfig.Tmpfs,
-			// which takes mount options and applies the engine's noexec, nosuid
-			// and nodev defaults before them.
-			if !(opts.NoExec && opts.NoSuid && opts.NoDev) || (opts.Mode != nil && *opts.Mode == 0) {
-				if tmpfsMap == nil {
-					tmpfsMap = map[string]string{}
-				}
-				tmpfsMap[v.Target] = strings.Join(opts.EngineOptions(), ",")
-				continue
-			}
-			m := mount.Mount{Type: mt, Target: v.Target}
-			if opts.Size > 0 || opts.Mode != nil {
-				m.TmpfsOptions = &mount.TmpfsOptions{SizeBytes: opts.Size}
-				if opts.Mode != nil {
-					m.TmpfsOptions.Mode = os.FileMode(*opts.Mode)
-				}
-			}
-			mounts = append(mounts, m)
-			continue
-		}
-		m := mount.Mount{
-			Type:     mt,
-			Source:   source,
-			Target:   v.Target,
-			ReadOnly: v.ReadOnly,
-		}
-		if probe != "" && v.Type == "volume" {
-			// Never let a probe fill an empty volume from the image.
-			m.VolumeOptions = &mount.VolumeOptions{NoCopy: true}
-			// Docker refuses a read-only anonymous volume.
-			m.ReadOnly = m.ReadOnly && source != ""
-		}
-		if v.Propagation != "" {
-			m.BindOptions = &mount.BindOptions{Propagation: mount.Propagation(v.Propagation)}
-		}
-		mounts = append(mounts, m)
+	mounts, tmpfsMap, err := d.volumeMounts(ctx, name, volumes, stackName, probe)
+	if err != nil {
+		return "", err
 	}
 
 	if probe == "" {
@@ -380,9 +399,7 @@ func (d *DockerEngine) startService(ctx context.Context, name string, svc *confi
 		}
 	}
 
-	for _, secret := range secrets {
-		mounts = append(mounts, mount.Mount{Type: mount.TypeBind, Source: secret.HostPath, Target: secret.Target, ReadOnly: true})
-	}
+	mounts = append(mounts, secretBinds(secrets)...)
 
 	// Build env slice.
 	env := make([]string, 0, len(svc.Environment))
