@@ -1,6 +1,7 @@
 package web
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"net/url"
@@ -13,6 +14,7 @@ import (
 
 	"github.com/umayr/brine/internal/agentapi"
 	"github.com/umayr/brine/internal/hostdeploy"
+	"github.com/umayr/brine/internal/webhooks"
 )
 
 const savedID, safetyID = "snap-before", "snap-safety"
@@ -81,6 +83,30 @@ func TestRestoreReviewSaysWhatItRedeploys(t *testing.T) {
 	}
 	if out = r.plan(restorePlan()); !strings.Contains(out, "differs from these files and is not deployed") {
 		t.Fatalf("review: %s", out)
+	}
+}
+
+// Only a stack with an enabled deploy trigger is told that triggers go on.
+func TestRestoreReviewSaysTriggersAreNotPaused(t *testing.T) {
+	r := dataRig(t, "paired")
+	svc, err := webhooks.Open(webhooks.Config{Directory: t.TempDir() + "/hooks", EncryptionKey: bytes.Repeat([]byte("k"), 32)})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = svc.Close() })
+	r.handler.EnableWebhooks(svc, nil)
+	if out := r.plan(restorePlan()); strings.Contains(out, "data-host-triggers") {
+		t.Fatalf("no trigger: %s", out)
+	}
+	stack, err := r.store.Get("web")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, _, err := svc.SaveTrigger(context.Background(), webhooks.Trigger{Name: "Release", StackID: webhooks.StackID("web", stack.CreatedAt), TargetID: "local", Action: "deploy", Enabled: true}); err != nil {
+		t.Fatal(err)
+	}
+	if out := r.plan(restorePlan()); !strings.Contains(out, "data-host-triggers") {
+		t.Fatalf("trigger: %s", out)
 	}
 }
 

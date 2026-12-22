@@ -13,6 +13,7 @@ import (
 	"github.com/umayr/brine/internal/configvars"
 	"github.com/umayr/brine/internal/hostdeploy"
 	"github.com/umayr/brine/internal/store"
+	"github.com/umayr/brine/internal/webhooks"
 )
 
 // Saved data on the pages: what a review saves and restores, the list of a
@@ -215,6 +216,26 @@ func (h *Handler) redeploys(ctx context.Context, stack *store.Stack, rec *hostde
 		v.Differs = "differs"
 	}
 	return v
+}
+
+// deployTriggers says whether a trigger can deploy the stack's current source
+// over what a go back or a restore runs: "yes", "" for none, or "unknown" when
+// the triggers cannot be read.
+func (h *Handler) deployTriggers(ctx context.Context, stack *store.Stack) string {
+	if h.webhooks == nil {
+		return ""
+	}
+	ctx, cancel := context.WithTimeout(ctx, 2*time.Second)
+	defer cancel()
+	triggers, err := h.webhooks.Triggers(ctx)
+	if err != nil {
+		return "unknown"
+	}
+	id := webhooks.StackID(stack.Name, stack.CreatedAt)
+	if slices.ContainsFunc(triggers, func(t webhooks.Trigger) bool { return t.Enabled && t.Action == "deploy" && t.StackID == id }) {
+		return "yes"
+	}
+	return ""
 }
 
 func sourceName(kind string) string {

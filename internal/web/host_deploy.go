@@ -246,6 +246,9 @@ type hostReviewData struct {
 	Data hostDataReview
 	// Redeploys is what a restore or an accept runs again.
 	Redeploys *redeployView
+	// DeployTriggers is "yes" or "unknown" on a review of an earlier deploy
+	// that a trigger could deploy over.
+	DeployTriggers string
 }
 
 type hostResourceRow struct {
@@ -881,6 +884,9 @@ func (h *Handler) hostPlan(w http.ResponseWriter, r *http.Request) {
 	}
 	d.Notes = notes
 	d.Redeploys = h.redeploys(r.Context(), stack, rec)
+	if rec.GoBack != "" || rec.Base != "" {
+		d.DeployTriggers = h.deployTriggers(r.Context(), stack)
+	}
 	d.PauseAutoDeploy = (d.GoBack != "" || d.Data.Restoring) && h.GitAutoDeploys(stack)
 	h.renderPartial(w, r, "host-review", d)
 }
