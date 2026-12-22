@@ -16,6 +16,15 @@ var actions = map[agentapi.DeployAction]host.Action{
 	agentapi.DeployAction_DEPLOY_ACTION_REMOVE:   host.Remove,
 	agentapi.DeployAction_DEPLOY_ACTION_TEARDOWN: host.Teardown,
 	agentapi.DeployAction_DEPLOY_ACTION_JOB:      host.Job,
+	agentapi.DeployAction_DEPLOY_ACTION_RECOVER:  host.Recover,
+}
+
+// recoverChoices map the choice of a recover. Unspecified is none: Dill refuses
+// a recover without one, and every other action with one.
+var recoverChoices = map[agentapi.RecoverChoice]host.RecoverChoice{
+	agentapi.RecoverChoice_RECOVER_CHOICE_UNSPECIFIED: "",
+	agentapi.RecoverChoice_RECOVER_CHOICE_PREVIOUS:    host.RecoverPrevious,
+	agentapi.RecoverChoice_RECOVER_CHOICE_CURRENT:     host.RecoverCurrent,
 }
 
 var pulls = map[agentapi.PullPolicy]host.PullPolicy{
@@ -30,7 +39,8 @@ var pulls = map[agentapi.PullPolicy]host.PullPolicy{
 func (s *Service) hostRequest(d *Deploying, in *agentapi.DeployRequest) (host.Request, error) {
 	action, ok := actions[in.GetAction()]
 	pull, pullOK := pulls[in.GetPull()]
-	if in == nil || !ok || !pullOK {
+	choice, choiceOK := recoverChoices[in.GetRecover()]
+	if in == nil || !ok || !pullOK || !choiceOK {
 		return host.Request{}, agentapi.NewError(agentapi.ReasonInvalidArgument, "the request has no known action")
 	}
 	if in.GetTimeout() != nil && in.GetTimeout().CheckValid() != nil {
@@ -42,6 +52,7 @@ func (s *Service) hostRequest(d *Deploying, in *agentapi.DeployRequest) (host.Re
 		Pull: pull, AllowPrivileged: in.GetAllowPrivileged(), ForceImageRemoval: in.GetForceImageRemoval(),
 		// Dill refuses it on every action but stop, down and teardown.
 		AllowBrokerRemoval: in.GetAllowBrokerRemoval(),
+		Rollback:           in.GetRollback(), Recover: choice,
 	}
 	if in.GetTimeout() != nil {
 		request.Timeout = in.GetTimeout().AsDuration()
@@ -82,6 +93,12 @@ func planMessage(p host.Plan) *agentapi.DeployPlan {
 	for _, c := range p.Changes {
 		change := &agentapi.PlannedChange{
 			Resource: resourceMessage(c.Resource), Verb: string(c.Verb), External: c.External, Services: c.Services, Jobs: c.Jobs,
+		}
+		if info := c.Container; info != nil {
+			change.Container = &agentapi.PlannedContainer{Id: info.ID, Image: info.Image, ImageId: info.ImageID}
+			if !info.Created.IsZero() {
+				change.Container.Created = timestamppb.New(info.Created)
+			}
 		}
 		for _, f := range c.Fields {
 			change.Fields = append(change.Fields, &agentapi.PlannedField{Name: f.Name, Before: f.Before, After: f.After, Redacted: f.Redacted})

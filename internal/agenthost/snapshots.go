@@ -558,9 +558,16 @@ func changedSomething(r host.Result) bool {
 	if r.Outcome == host.OutcomeUnknown {
 		return true
 	}
+	// An update that rolled back runs the containers it ran before, so the
+	// files they were made from stay the current ones.
+	for _, item := range r.Resources {
+		if item.State == host.ResourceRestored {
+			return false
+		}
+	}
 	for _, item := range r.Resources {
 		switch item.Verb {
-		case host.VerbCreate, host.VerbRecreate, host.VerbStart, host.VerbStop, host.VerbRestart, host.VerbRemove, host.VerbRun:
+		case host.VerbCreate, host.VerbRecreate, host.VerbStart, host.VerbStop, host.VerbRestart, host.VerbRemove, host.VerbRun, host.VerbRestore:
 			if item.State == host.ResourceDone || item.State == host.ResourceFailed || item.State == host.ResourceUnknown {
 				return true
 			}
