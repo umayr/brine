@@ -164,6 +164,9 @@ func (h *Host) evaluateRecipe(ctx context.Context, request Request) (*evaluated,
 	if err := h.pin(ev); err != nil {
 		return nil, err
 	}
+	if err := checkSkips(cfg, request); err != nil {
+		return nil, err
+	}
 	return ev, nil
 }
 
@@ -246,6 +249,9 @@ func (h *Host) dryRun(ctx context.Context, ev *evaluated) (*preparedUp, error) {
 		Planned: func(p *core.Plan) {
 			computed = p
 			found, foundErr = observe(ctx, engine, ev, p)
+			if foundErr == nil {
+				foundErr = h.observeSnapshots(ctx, engine, engineID, ev, &found)
+			}
 		},
 	})
 	if err = cmp.Or(err, foundErr); err != nil {
@@ -270,7 +276,8 @@ func (h *Host) review(ev *evaluated, files config.SecretFiles, engineID string, 
 	request, cfg, stack := ev.request, ev.cfg, ev.stack
 	found.ship = ev.ship.changes()
 	result := Plan{Stack: stack, Action: Up, Changes: changes(cfg, stack, computed, found), Hooks: []Hook{}, Images: found.images}
-	result.Checks = ev.checks(result.Changes, computed.Hooks, found)
+	result.Snapshots = snapshotSteps(cfg, request, computed, found)
+	result.Checks = append(ev.checks(result.Changes, computed.Hooks, found), snapshotChecks(cfg, stack, result.Snapshots, computed, found)...)
 	for _, hook := range computed.Hooks {
 		result.Hooks = append(result.Hooks, Hook{Phase: hook.Phase, Job: hook.Job, Services: hook.Services, Manual: hook.Manual})
 	}
@@ -289,7 +296,9 @@ func (h *Host) review(ev *evaluated, files config.SecretFiles, engineID string, 
 		Live    []liveState
 		Changes []Change
 		Images  map[string]string `json:",omitempty"`
-	}{request, stack, engineID, marshal(cfg), files.Mounts, files.JobMounts, computed, found.live, result.Changes[:len(result.Changes)-len(found.kept)], found.created})
+		// Nil for a stack that saves nothing, whose digest is as it was.
+		Snapshots []SnapshotStep `json:",omitempty"`
+	}{request, stack, engineID, marshal(cfg), files.Mounts, files.JobMounts, computed, found.live, result.Changes[:len(result.Changes)-len(found.kept)], found.created, result.Snapshots})
 	if review == nil {
 		return Plan{}, &Error{Reason: ReasonInternal}
 	}
@@ -394,6 +403,11 @@ type observed struct {
 	// service a container is created for.
 	images  []PlanImage
 	created map[string]string
+	// What a snapshot block needs: the image a service without a container was
+	// last run with, which of them run, and who else writes what they mount.
+	lastImages map[string]string
+	runs       map[string]bool
+	shared     map[string][]string
 	// published and sight are what holds host ports.
 	published []orchestrator.PublishedPort
 	sight     visibility

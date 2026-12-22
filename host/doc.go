@@ -68,6 +68,41 @@
 // the stack's tags; stop, down and rm keep them. The tags are under
 // localhost/dill-kept/ and are removed by name, never forced.
 //
+// # Saving data before an update
+//
+// A service may declare a snapshot block: a command, run in a container, that
+// saves its data. [Info.Snapshots] says a host runs it. An Up runs it when it is
+// about to replace the service's container on another image, or creates it
+// again on an image other than the one the data was last run with. It saves
+// only. Dill puts nothing back: restoring is by hand, with the ID of
+// [Host.Snapshots] and whatever the command wrote.
+//
+// [Plan.Snapshots] lists the saves, and Digest covers them. For an image still
+// to be pulled, a save is listed that turns out not to be needed. The save runs
+// at the service's turn, before its beforeUp jobs. The service is stopped for
+// it unless saveWhile is "running"; a service saved while running that is not
+// running is a failed [CheckSnapshot]. Only the service itself is stopped:
+// SharedWith names the other running containers that mount the same volumes.
+// Saves of different services are not of one moment.
+//
+// A save that fails, times out, is cancelled, or cannot be recorded leaves the
+// service on its old container, started again if it was stopped, and the
+// request fails with [ReasonSnapshotFailed], as with a failed job. If the
+// snapshot's container cannot be confirmed stopped, the service stays down, the
+// outcome is unknown and the stack is blocked until [Host.Acknowledge]: stop
+// the dill-snapshot- container before starting the service. The same container
+// can be left by a killed process; the next save stops it, but a start does
+// not.
+//
+// Request.SkipSnapshots replaces the named services without saving. A keep
+// limit only marks older saved snapshots [SnapshotExpired]; the newest saved
+// one never is. Records are in the state folder, one file for a stack on an
+// engine, and no removal deletes them. They hold no output or values.
+//
+// The dill command has nowhere to record a save: up refuses to replace such a
+// service on another image unless --skip-snapshots names it, and does not know
+// what a removed service last ran.
+//
 // # Checks
 //
 // The [Plan] of an Up holds what Dill looked at besides the changes, in

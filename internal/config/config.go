@@ -30,7 +30,9 @@ type Service struct {
 	// now. An operation sets it; no hash or digest of the configuration holds it.
 	PinnedImage string `json:"-"`
 
-	Hooks          *LifecycleHooks                `json:"hooks"`
+	Hooks *LifecycleHooks `json:"hooks"`
+	// Snapshot is not part of the container, so no config hash holds it.
+	Snapshot       *Snapshot                      `json:"snapshot,omitempty"`
 	Secrets        []SecretGrant                  `json:"secrets"`
 	Image          string                         `json:"image"`
 	ContainerName  string                         `json:"containerName"`

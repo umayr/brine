@@ -161,7 +161,8 @@ func (a *applyRun) untag(ctx context.Context, keeper orchestrator.ImageKeeper, i
 func (a *applyRun) tidyKept(ctx context.Context, err error) {
 	var started, unsure bool
 	a.with(func() { started, unsure = a.started, a.unknown || a.saveErr != nil })
-	if a.h.keepImages == 0 || !started || unsure {
+	saves := err == nil && len(a.ev.cfg.SnapshotServices()) > 0
+	if a.h.keepImages == 0 && !saves || !started || unsure {
 		return
 	}
 	open, cancel := detached(ctx, changeDeadline)
@@ -171,7 +172,10 @@ func (a *applyRun) tidyKept(ctx context.Context, err error) {
 		return
 	}
 	defer engine.Close()
-	if keeper, ok := engine.(orchestrator.ImageKeeper); ok {
+	if saves {
+		a.tidySnapshots(ctx, engine)
+	}
+	if keeper, ok := engine.(orchestrator.ImageKeeper); ok && a.h.keepImages > 0 {
 		a.tidy(ctx, keeper, err)
 	}
 }

@@ -1,0 +1,167 @@
+//go:build linux || darwin
+
+package host
+
+import (
+	"context"
+	"encoding/json"
+	"os"
+	"slices"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/umayr/dill/core"
+	"github.com/umayr/dill/internal/config"
+	"github.com/umayr/dill/internal/coordination"
+	"github.com/umayr/dill/internal/orchestrator"
+	"github.com/umayr/dill/internal/plan"
+)
+
+func TestExpired(t *testing.T) {
+	now := time.Now()
+	hour := config.GracePeriod(3600)
+	record := func(id string, age time.Duration, state SnapshotState) SnapshotRecord {
+		return SnapshotRecord{ID: id, Service: "db", State: state, Created: now.Add(-age)}
+	}
+	records := func() []SnapshotRecord {
+		return []SnapshotRecord{record("a", 3*time.Hour, SnapshotSaved), record("b", 2*time.Hour, SnapshotSaved),
+			record("c", time.Minute, SnapshotSaved), record("d", 0, SnapshotFailed)}
+	}
+	for name, test := range map[string]struct {
+		keep config.SnapshotKeep
+		want []string
+	}{
+		"count":  {config.SnapshotKeep{Count: 2}, []string{"a"}},
+		"age":    {config.SnapshotKeep{Age: &hour}, []string{"b", "a"}},
+		"either": {config.SnapshotKeep{Count: 2, Age: &hour}, []string{"b", "a"}},
+	} {
+		if got := expired(records(), "db", test.keep, now); !slices.Equal(got, test.want) {
+			t.Error(name, got)
+		}
+	}
+	// The newest saved one stays, whatever its age.
+	old := []SnapshotRecord{record("a", 48*time.Hour, SnapshotSaved), record("b", time.Minute, SnapshotUnknown)}
+	if got := expired(old, "db", config.SnapshotKeep{Age: &hour}, now); got != nil {
+		t.Error(got)
+	}
+}
+
+// Records outlive the Apply that wrote them, and one still "saving" with no
+// request running reads as unknown.
+func TestSnapshotRecords(t *testing.T) {
+	dir := t.TempDir()
+	if err := os.Chmod(dir, 0700); err != nil {
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
+	defer cancel()
+	state, err := coordination.Open(ctx, dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer state.Close()
+	h := &Host{state: state}
+	a := &applyRun{h: h, stack: "app", engineID: "DAEMON", out: newEmitter("id", nil), byKey: map[string]*item{},
+		req: ApplyRequest{RequestID: strings.Repeat("a", 32)}, ev: &evaluated{}}
+	records := &snapshotRecords{a: a}
+	first, err := records.Saving("db", "sha256:one")
+	if err != nil || len(first) != 32 {
+		t.Fatal(first, err)
+	}
+	it := a.byKey[key(Snapshot, first)]
+	if it == nil || it.res.Verb != VerbSave || it.res.Resource.Service != "db" {
+		t.Fatal(a.items)
+	}
+	if err := records.Saved("db", first, core.SnapshotSaved, ""); err != nil || it.res.State != ResourceDone {
+		t.Fatal(err, it.res)
+	}
+	a.req.RequestID = strings.Repeat("b", 32)
+	second, err := records.Saving("db", "sha256:two")
+	if err != nil || second == first {
+		t.Fatal(second, err)
+	}
+	if err := records.Saved("db", second, core.SnapshotUnknown, "no answer"); err != nil || a.byKey[key(Snapshot, second)].res.State != ResourceUnknown {
+		t.Fatal(err)
+	}
+	file, err := h.readSnapshots("DAEMON", "app")
+	if err != nil || len(file.Records) != 2 || file.Records[0].State != SnapshotSaved || file.Records[1].State != SnapshotUnknown ||
+		file.Records[0].ImageID != "sha256:one" || file.Records[0].RequestID != strings.Repeat("a", 32) {
+		t.Fatal(file.Records, err)
+	}
+	// Another stack and another engine have their own.
+	for _, other := range [][2]string{{"DAEMON", "else"}, {"OTHER", "app"}} {
+		if file, err := h.readSnapshots(other[0], other[1]); err != nil || file.Records != nil {
+			t.Fatal(other, file, err)
+		}
+	}
+}
+
+func TestSnapshotSteps(t *testing.T) {
+	cfg := &config.DillConfig{Services: map[string]*config.Service{
+		"db":  {Image: "app", Snapshot: &config.Snapshot{Image: "tool", SaveWhile: "running"}},
+		"web": {Image: "app"},
+	}}
+	computed := func(kind plan.ChangeKind) *plan.Plan {
+		return &plan.Plan{Changes: []plan.Change{{Service: "db", Kind: kind}, {Service: "web", Kind: kind}}}
+	}
+	live := func(id string) []liveState {
+		return []liveState{{Live: &orchestrator.LiveConfig{ImageID: id}}, {Live: &orchestrator.LiveConfig{ImageID: id}}}
+	}
+	for name, test := range map[string]struct {
+		kind  plan.ChangeKind
+		found observed
+		steps int
+	}{
+		"another image":              {plan.KindRecreate, observed{live: live("one"), created: map[string]string{"db": "two"}}, 1},
+		"an image still to pull":     {plan.KindRecreate, observed{live: live("one")}, 1},
+		"the same image":             {plan.KindRecreate, observed{live: live("sha256:one"), created: map[string]string{"db": "one"}}, 0},
+		"nothing replaced":           {plan.KindNoop, observed{live: live("one"), created: map[string]string{"db": "two"}}, 0},
+		"created, data ran on one":   {plan.KindCreate, observed{lastImages: map[string]string{"db": "one"}, created: map[string]string{"db": "two"}}, 1},
+		"created for the first time": {plan.KindCreate, observed{created: map[string]string{"db": "two"}}, 0},
+	} {
+		steps := snapshotSteps(cfg, Request{}, computed(test.kind), test.found)
+		if len(steps) != test.steps {
+			t.Error(name, steps)
+		}
+	}
+	found := observed{live: live("one"), runs: map[string]bool{}}
+	steps := snapshotSteps(cfg, Request{}, computed(plan.KindRecreate), found)
+	if checks := snapshotChecks(cfg, "s", steps, nil, found); len(checks) != 1 || checks[0].Status != CheckFail {
+		t.Error("a save while running of a stopped service:", checks)
+	}
+	skipped := snapshotSteps(cfg, Request{SkipSnapshots: []string{"db"}}, computed(plan.KindRecreate), found)
+	if len(skipped) != 1 || !skipped[0].Skipped || snapshotChecks(cfg, "s", skipped, nil, found) != nil {
+		t.Error("skipped:", skipped)
+	}
+	for _, names := range [][]string{{"web"}, {"gone"}} {
+		if checkSkips(cfg, Request{SkipSnapshots: names}) == nil {
+			t.Error("took", names)
+		}
+	}
+	if checkPins(Request{Action: Start, SkipSnapshots: []string{"db"}}) == nil {
+		t.Error("took SkipSnapshots on start")
+	}
+}
+
+// A stack without a block reads and writes nothing, and its digest holds
+// nothing new.
+func TestNoSnapshotBlock(t *testing.T) {
+	cfg := &config.DillConfig{Services: map[string]*config.Service{"web": {Image: "app"}}}
+	found := observed{}
+	if err := (&Host{}).observeSnapshots(context.Background(), nil, "DAEMON", &evaluated{cfg: cfg}, &found); err != nil || found.runs != nil {
+		t.Fatal(err)
+	}
+	for _, value := range []any{cfg, Request{Action: Up}, Plan{}} {
+		data, err := json.Marshal(value)
+		if err != nil || strings.Contains(strings.ToLower(string(data)), "snapshot") {
+			t.Error(string(data), err)
+		}
+	}
+	with := &config.Service{Image: "app", Snapshot: &config.Snapshot{Image: "tool", Save: []string{"x"}}}
+	a, err := config.ServiceConfigHash("s", "web", cfg.Services["web"])
+	b, err2 := config.ServiceConfigHash("s", "web", with)
+	if err != nil || err2 != nil || a != b {
+		t.Fatal("the block changes the config hash")
+	}
+}

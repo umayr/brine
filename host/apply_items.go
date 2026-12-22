@@ -59,6 +59,12 @@ func (a *applyRun) build() {
 			}
 		}
 	}
+	for _, step := range a.steps {
+		if step.Skipped {
+			it := add(Resource{Kind: Snapshot, Name: step.Service, Service: step.Service}, VerbSave, ResourceSkipped)
+			it.res.Detail = "skipped"
+		}
+	}
 	for _, hook := range a.final.Hooks {
 		if !hook.Manual && a.byKey[key(JobRun, hook.Job)] == nil {
 			add(Resource{Kind: JobRun, Name: hook.Job}, VerbRun, ResourceNotAttempted)
@@ -294,6 +300,8 @@ func (a *applyRun) conclude(ctx context.Context, err error, started bool, saveEr
 			return refusal(failure.Reason), failure.Reason, failure.Detail
 		case errors.As(err, &panicked):
 			return OutcomeDeclined, ReasonInternal, ""
+		case errors.As(err, new(*core.SnapshotError)):
+			return OutcomeDeclined, ReasonSnapshotFailed, a.text(err)
 		case errors.Is(err, core.ErrManualJobRequired):
 			return OutcomeDeclined, ReasonJobRequired, a.text(err)
 		}
@@ -328,6 +336,8 @@ func (a *applyRun) conclude(ctx context.Context, err error, started bool, saveEr
 			outcome, reason = OutcomeUnknown, cmp.Or(a.unknownReason, ReasonEngineError)
 		case a.reason != "":
 			reason = a.reason
+		case errors.As(err, new(*core.SnapshotError)) && ctx.Err() == nil:
+			reason = ReasonSnapshotFailed
 		case a.jobFailed:
 			reason = ReasonJobFailed
 		case a.failure != nil:

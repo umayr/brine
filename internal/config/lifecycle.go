@@ -48,6 +48,82 @@ func (j *Job) ImageRef() string { return cmp.Or(j.PinnedImage, j.Image) }
 // ImageRef is what the service runs: its pinned image, or what Image names.
 func (s *Service) ImageRef() string { return cmp.Or(s.PinnedImage, s.Image) }
 
+// Snapshot saves a service's data before its image changes.
+type Snapshot struct {
+	Image       string            `json:"image"`
+	Save        []string          `json:"save"`
+	User        string            `json:"user,omitempty"`
+	PullPolicy  string            `json:"pullPolicy,omitempty"`
+	Environment map[string]string `json:"environment,omitempty"`
+	Mounts      []json.RawMessage `json:"mounts,omitempty"`
+	Secrets     []SecretGrant     `json:"secrets,omitempty"`
+	SaveWhile   string            `json:"saveWhile,omitempty"` // "" or "stopped", or "running"
+	Keep        SnapshotKeep      `json:"keep"`
+	Timeout     *GracePeriod      `json:"timeout,omitempty"`
+
+	// Set by the loader, as on a service.
+	DeclaredVolumes map[string]VolumeDeclaration `json:"-"`
+	BaseDir         string                       `json:"-"`
+}
+
+// SnapshotKeep says which saved snapshots stay. Zero and nil are no limit.
+type SnapshotKeep struct {
+	Count int          `json:"count,omitempty"`
+	Age   *GracePeriod `json:"age,omitempty"`
+}
+
+// WhileRunning reports whether the service is left running during a save.
+func (s *Snapshot) WhileRunning() bool { return s.SaveWhile == "running" }
+
+// Workload is the snapshot's container as a service's.
+func (s *Snapshot) Workload() *Service {
+	return &Service{Image: s.Image, User: s.User, Environment: s.Environment,
+		Mounts: s.Mounts, Secrets: s.Secrets, DeclaredVolumes: s.DeclaredVolumes, BaseDir: s.BaseDir}
+}
+
+// SnapshotWorkload names a service's snapshot among the workloads. No service
+// or job can have the name.
+func SnapshotWorkload(service string) string { return "snapshot:" + service }
+
+// SnapshotServices lists, in order, the services that have a snapshot block.
+func (c *DillConfig) SnapshotServices() []string {
+	var out []string
+	for _, name := range slices.Sorted(maps.Keys(c.Services)) {
+		if s := c.Services[name]; s != nil && s.Snapshot != nil {
+			out = append(out, name)
+		}
+	}
+	return out
+}
+
+func validateSnapshots(cfg *DillConfig) error {
+	for _, name := range cfg.SnapshotServices() {
+		s := cfg.Services[name].Snapshot
+		refuse := func(format string, args ...any) error {
+			return fmt.Errorf("service %q snapshot: "+format, append([]any{name}, args...)...)
+		}
+		if strings.TrimSpace(s.Image) == "" || len(s.Save) == 0 || strings.TrimSpace(s.Save[0]) == "" {
+			return refuse("it requires image and save")
+		}
+		if _, err := s.Workload().NormalizedVolumes(); err != nil {
+			return refuse("%w", err)
+		}
+		if s.PullPolicy != "" && s.PullPolicy != "always" && s.PullPolicy != "missing" && s.PullPolicy != "never" {
+			return refuse("invalid pullPolicy")
+		}
+		if s.SaveWhile != "" && s.SaveWhile != "stopped" && s.SaveWhile != "running" {
+			return refuse("invalid saveWhile")
+		}
+		if s.Keep.Count < 0 || s.Keep.Count == 0 && s.Keep.Age == nil || s.Keep.Age != nil && *s.Keep.Age < 1 {
+			return refuse("keep requires a count or an age")
+		}
+		if s.Timeout != nil && *s.Timeout < 1 {
+			return refuse("timeout must be at least 1s")
+		}
+	}
+	return nil
+}
+
 // HasStorage reports whether the job mounts anything.
 func (j *Job) HasStorage() bool { return j != nil && len(j.Mounts)+len(j.Secrets) > 0 }
 
@@ -78,6 +154,9 @@ func (c *DillConfig) StorageWorkloads() []StorageWorkload {
 			w.Workload = j.Workload()
 		}
 		out = append(out, w)
+	}
+	for _, name := range c.SnapshotServices() {
+		out = append(out, StorageWorkload{Name: SnapshotWorkload(name), Job: true, Workload: c.Services[name].Snapshot.Workload()})
 	}
 	return out
 }
@@ -154,6 +233,9 @@ type LifecycleHooks struct {
 }
 
 func validateLifecycle(cfg *DillConfig) error {
+	if err := validateSnapshots(cfg); err != nil {
+		return err
+	}
 	edges := map[string][]string{}
 	for name, j := range cfg.Jobs {
 		if j == nil {

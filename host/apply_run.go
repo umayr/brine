@@ -142,6 +142,8 @@ type applyRun struct {
 	failed []Check
 	// kept are the tags made of the images this request replaces.
 	kept []keptTag
+	// steps are the saves of the plan the gate compared.
+	steps []SnapshotStep
 
 	mu            sync.Mutex
 	started       bool // the journal says running: the first change may be made
@@ -257,6 +259,10 @@ func (a *applyRun) run(ctx context.Context) (Result, error) {
 		timeout = defaultTimeout
 	}
 	a.timeout = timeout
+	var recorder core.SnapshotRecorder
+	if len(ev.cfg.SnapshotServices()) > 0 {
+		recorder = &snapshotRecords{a: a}
+	}
 	err = core.Deploy(ctx, ev.cfg, core.DeployOptions{
 		Stack:           a.stack,
 		Services:        r.Services,
@@ -267,6 +273,8 @@ func (a *applyRun) run(ctx context.Context) (Result, error) {
 		PullPolicy:      pullPolicy(r),
 		AllowPrivileged: r.AllowPrivileged,
 		Rollback:        r.Rollback,
+		Snapshots:       recorder,
+		SkipSnapshots:   r.SkipSnapshots,
 		Timeout:         timeout,
 		Open:            h.opener(ev, a.files, &a.engine, &a.engineID),
 		Gate:            a.gate,
@@ -279,6 +287,11 @@ func (a *applyRun) run(ctx context.Context) (Result, error) {
 		// ordinary failure does.
 		KeepOnCancel: true,
 	})
+	if errors.Is(err, orchestrator.ErrStillWriting) {
+		// Something may still be writing data: the stack is blocked until it
+		// has been looked at.
+		a.with(func() { a.unsure(nil, ReasonSnapshotFailed, err) })
+	}
 	a.tidyKept(ctx, err)
 	return a.finish(ctx, err)
 }
@@ -319,12 +332,16 @@ func (a *applyRun) gate(ctx context.Context, p *core.Plan) error {
 		if found, err = observe(ctx, a.engine, a.ev, p); err != nil {
 			return err
 		}
+		if err = a.h.observeSnapshots(ctx, a.engine, a.engineID, a.ev, &found); err != nil {
+			return err
+		}
 		reviewed, err = a.h.review(a.ev, a.files, a.engineID, p, found)
 		return err
 	})
 	if err != nil {
 		return err
 	}
+	a.steps = reviewed.Snapshots
 	if reviewed.Digest != a.req.Digest {
 		return &Error{Reason: ReasonReviewChanged}
 	}

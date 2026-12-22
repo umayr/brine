@@ -15,6 +15,10 @@ var ErrOwnershipConflict = errors.New("container ownership conflict")
 // failure of the removal that was asked.
 var ErrImageKept = errors.New("image retained by the engine")
 
+// ErrStillWriting marks a failure after which something may still be writing a
+// service's data, so the service must not be started.
+var ErrStillWriting = errors.New("a writer could not be confirmed stopped")
+
 // CheckOwnership rejects implicit adoption of existing containers by name.
 func CheckOwnership(name, stack, service string, live *LiveConfig) error {
 	if live != nil && live.SystemLabels["dill.managed"] == "true" &&
