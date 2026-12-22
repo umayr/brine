@@ -409,3 +409,35 @@ func TestDeclinedStorageCheckIsShown(t *testing.T) {
 		})
 	}
 }
+
+// An unknown removal that a later deploy settles on the host without deleting
+// anything itself, as an API deploy does before its save, does not stay unknown
+// in Attention or in the metrics.
+func TestSettledRemovalIsNoLongerUnknown(t *testing.T) {
+	const unknown = "Snapshot removal of web unknown"
+	for _, target := range bothTargets {
+		for settled, want := range map[string]struct{ failed, attention string }{
+			"removed": {"0", ""}, "remove_failed": {"1", "Expired snapshot of web not deleted"},
+		} {
+			t.Run(target+"/"+settled, func(t *testing.T) {
+				r := removalRig(t, target)
+				r.handler.EnableMetrics(r.svc.Store)
+				review := r.plan(nil)
+				r.host.resources = []*agentapi.ResourceResult{removalResult(expiredID, "unknown")}
+				r.host.saved = []*agentapi.DataSnapshot{{Id: expiredID, Service: "web", State: "remove_unknown"}}
+				r.apply(t, review)
+				hasAll(t, "attention", r.page("/attention"), unknown)
+				r.host.resources, r.host.saved[0].State = nil, settled
+				if _, err := r.handler.AutomateHostDeploy(context.Background(), "web", "api: k", "up", "", true, nil); err != nil || r.host.applied.GetRequest().GetRemoveSnapshots() {
+					t.Fatal(err)
+				}
+				page := r.page("/attention")
+				hasNone(t, "attention after", page, unknown)
+				hasAll(t, "attention after", page, want.attention)
+				host := map[string]string{"local": "local", "paired": "edge"}[target]
+				hasSamples(t, r.scrape(), `brine_stack_snapshot_removals_unfinished{host="`+host+`",stack="web",result="failed"} `+want.failed,
+					`brine_stack_snapshot_removals_unfinished{host="`+host+`",stack="web",result="unknown"} 0`)
+			})
+		}
+	}
+}

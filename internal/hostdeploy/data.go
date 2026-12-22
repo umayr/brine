@@ -161,25 +161,30 @@ type StuckRemoval struct {
 
 // StuckRemovals lists the snapshots on one host whose removal failed or ended
 // unknown, by a stack's records, oldest first. One is over when a later request
-// removed it, or when a later one that asked for removals succeeded and had
-// nothing left to say about the service, as when the recipe lost its remove
-// command.
+// removed it, or when a later one that asked for removals succeeded and the
+// recipe no longer had a remove command for the service, or a failed one that
+// the plan no longer named. What the host listed after a later request is taken
+// over all of that: any request can settle one on the host.
 func StuckRemovals(records []*Record, host string) []StuckRemoval {
 	sorted := slices.Clone(records)
 	slices.SortStableFunc(sorted, func(a, b *Record) int { return a.CreatedAt.Compare(b.CreatedAt) })
 	var stuck []StuckRemoval
 	for _, r := range sorted {
-		if r.Host != host || !r.RemovesSnapshots() || !r.Final() {
+		if r.Host != host || !r.Final() {
 			continue
 		}
-		if plan, err := PlanOf(r); err == nil && r.Outcome == OutcomeSucceeded {
+		var plan *agentapi.DeployPlan
+		if r.RemovesSnapshots() && r.Outcome == OutcomeSucceeded {
+			plan, _ = PlanOf(r) // nil when it cannot be read
+		}
+		if plan != nil {
 			stuck = slices.DeleteFunc(stuck, func(x StuckRemoval) bool {
 				i := slices.IndexFunc(plan.GetRemovals(), func(p *agentapi.PlannedRemoval) bool { return p.GetService() == x.Service })
 				if i < 0 {
 					return true
 				}
 				p := plan.GetRemovals()[i]
-				return p.GetWhy() == "" && p.GetWaiting() == 0 &&
+				return x.State == "remove_failed" && p.GetWhy() == "" && p.GetWaiting() == 0 &&
 					!slices.ContainsFunc(p.GetSnapshots(), func(s *agentapi.RemovableSnapshot) bool { return s.GetId() == x.ID })
 			})
 		}
@@ -192,8 +197,47 @@ func StuckRemovals(records []*Record, host string) []StuckRemoval {
 				stuck = append(stuck, StuckRemoval{x, r.RequestID, r.CreatedAt})
 			}
 		}
+		stuck = slices.DeleteFunc(stuck, func(x StuckRemoval) bool { return r.HostRemovals[x.ID] == "removed" })
+		for i := range stuck {
+			if r.HostRemovals[stuck[i].ID] == "remove_failed" {
+				stuck[i].State = "remove_failed"
+			}
+		}
 	}
 	return stuck
+}
+
+// hostRemovals asks the host how it lists, after request r, the snapshots whose
+// removal the stack's records leave failed or unknown. The host settles an
+// unknown one before a save, a restore or another removal, and no result says
+// so. Nil means there are none, or that the host could not say.
+func (s *Service) hostRemovals(ctx context.Context, r *Record) map[string]string {
+	records, err := s.Store.List(r.Stack)
+	if err != nil {
+		return nil
+	}
+	records = slices.DeleteFunc(records, func(o *Record) bool { return o.RequestID == r.RequestID })
+	stuck := StuckRemovals(append(records, r), r.Host)
+	if len(stuck) == 0 {
+		return nil
+	}
+	c, err := s.Dir.Client(r.Host)
+	if err != nil {
+		return nil
+	}
+	ctx, cancel := context.WithTimeout(ctx, volumesTimeout)
+	defer cancel()
+	list, err := listSnapshots(ctx, c, r.Stack)
+	if err != nil {
+		return nil
+	}
+	out := map[string]string{}
+	for _, x := range list {
+		if slices.ContainsFunc(stuck, func(s StuckRemoval) bool { return s.ID == x.GetId() }) {
+			out[x.GetId()] = x.GetState()
+		}
+	}
+	return out
 }
 
 // What a service was doing after its save failed. Running is Dill's word that

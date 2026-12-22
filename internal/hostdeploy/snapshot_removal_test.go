@@ -171,7 +171,7 @@ func TestStuckRemovals(t *testing.T) {
 		"why the others are left alone":         {removalRecord(t, "r2", 1, OutcomeSucceeded, []*agentapi.PlannedRemoval{{Service: "db", Why: "an earlier removal is still running"}}, nil), []string{"a1", "a2"}},
 		"a failed deploy":                       {removalRecord(t, "r2", 1, OutcomeFailed, nil, nil), []string{"a1", "a2"}},
 		"no remove command any more":            {removalRecord(t, "r2", 1, OutcomeSucceeded, nil, nil), nil},
-		"nothing left to remove of the service": {removalRecord(t, "r2", 1, OutcomeSucceeded, []*agentapi.PlannedRemoval{{Service: "db"}}, nil), nil},
+		"nothing left to remove of the service": {removalRecord(t, "r2", 1, OutcomeSucceeded, []*agentapi.PlannedRemoval{{Service: "db"}}, nil), []string{"a2"}},
 	} {
 		t.Run(name, func(t *testing.T) {
 			records := []*Record{failed}
@@ -185,6 +185,57 @@ func TestStuckRemovals(t *testing.T) {
 			slices.Sort(got)
 			if !slices.Equal(got, tc.want) {
 				t.Fatalf("%v, want %v", got, tc.want)
+			}
+		})
+	}
+}
+
+// A deploy that deletes nothing still settles an unknown removal on the host, as
+// one that saves does. What the host lists after it is what Brine says from then
+// on, whatever the deploy came to; without that answer it stays unknown.
+func TestTheHostSaysWhatAnUnknownRemovalCameTo(t *testing.T) {
+	for name, tc := range map[string]struct {
+		listed, outcome, want string
+	}{
+		"removed":                {"removed", OutcomeSucceeded, ""},
+		"failed":                 {"remove_failed", OutcomeSucceeded, "remove_failed"},
+		"settled, then declined": {"remove_failed", OutcomeDeclined, "remove_failed"},
+		"still unknown":          {"remove_unknown", OutcomeSucceeded, "remove_unknown"},
+		"still running":          {"removing", OutcomeSucceeded, "remove_unknown"},
+		"another one is listed":  {"", OutcomeSucceeded, "remove_unknown"},
+		"the host cannot say":    {"unreadable", OutcomeSucceeded, "remove_unknown"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			f := newFake()
+			s, in := setup(t, f)
+			earlier := removalRecord(t, "0123456789abcdef0123456789abcdef", 0, OutcomeSucceeded, nil, map[string]string{"a1": "unknown"})
+			earlier.Stack, earlier.Host = in.Stack, in.Host
+			if err := s.Store.Save(earlier); err != nil {
+				t.Fatal(err)
+			}
+			switch tc.listed {
+			case "":
+				f.saved = []*agentapi.DataSnapshot{{Id: "b2", Service: "db", State: "removed"}}
+			case "unreadable":
+			default:
+				f.saved = []*agentapi.DataSnapshot{{Id: "a1", Service: "db", State: tc.listed}}
+			}
+			f.apply = &applyStream{msgs: []*agentapi.ApplyResponse{{Part: &agentapi.ApplyResponse_Result{Result: result(tc.outcome, "").GetResult()}}}}
+			run, err := s.Apply(t.Context(), applyIn(mustPlan(t, s, in), in))
+			if err != nil {
+				t.Fatal(err)
+			}
+			wait(t, run)
+			records, err := s.Store.List(in.Stack)
+			if err != nil || len(records) != 2 {
+				t.Fatal(records, err)
+			}
+			got := ""
+			for _, x := range StuckRemovals(records, in.Host) {
+				got += x.State
+			}
+			if got != tc.want {
+				t.Fatalf("%q, want %q", got, tc.want)
 			}
 		})
 	}

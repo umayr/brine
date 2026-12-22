@@ -80,6 +80,10 @@ func (h *syntheticHost) ListResources(context.Context, *agentapi.ListResourcesRe
 	return &agentapi.ListResourcesResponse{Volumes: &agentapi.Volumes{Items: h.volumes, StacksReported: true}}, nil
 }
 
+func (h *syntheticHost) ListDataSnapshots(context.Context, *agentapi.ListDataSnapshotsRequest, ...grpc.CallOption) (*agentapi.ListDataSnapshotsResponse, error) {
+	return nil, errors.New("not listed")
+}
+
 func (h *syntheticHost) appliesNow() int { h.mu.Lock(); defer h.mu.Unlock(); return h.applies }
 
 func (h *syntheticHost) listed() []string {

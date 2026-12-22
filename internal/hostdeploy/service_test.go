@@ -78,6 +78,15 @@ type fakeHost struct {
 	// resources is the host's listing; nil is a host with no volumes.
 	resources    *agentapi.ListResourcesResponse
 	resourcesErr error
+	// saved is the host's list of snapshots; nil is one that cannot be read.
+	saved []*agentapi.DataSnapshot
+}
+
+func (f *fakeHost) ListDataSnapshots(context.Context, *agentapi.ListDataSnapshotsRequest, ...grpc.CallOption) (*agentapi.ListDataSnapshotsResponse, error) {
+	if f.saved == nil {
+		return nil, io.ErrUnexpectedEOF
+	}
+	return &agentapi.ListDataSnapshotsResponse{Answer: &agentapi.ListDataSnapshotsResponse_Snapshots{Snapshots: &agentapi.DataSnapshots{Items: f.saved}}}, nil
 }
 
 func (f *fakeHost) ListResources(context.Context, *agentapi.ListResourcesRequest, ...grpc.CallOption) (*agentapi.ListResourcesResponse, error) {

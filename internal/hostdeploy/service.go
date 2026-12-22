@@ -1520,6 +1520,9 @@ func (s *Service) keep(r *Record, res *agentapi.DeployResult) error {
 	if r.Final() && r.AfterSave == nil {
 		r.AfterSave = s.afterSave(context.Background(), r)
 	}
+	if r.Final() && r.HostRemovals == nil {
+		r.HostRemovals = s.hostRemovals(context.Background(), r)
+	}
 	if err := s.Store.Save(r); err != nil {
 		return err
 	}

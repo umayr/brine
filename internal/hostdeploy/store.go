@@ -160,6 +160,9 @@ type Record struct {
 	// it was not asked.
 	AfterSave   map[string]string `json:"after_save,omitempty"`
 	HostUnknown *[]Unknown        `json:"host_unknown,omitempty"`
+	// HostRemovals is how the host listed, after this request, each snapshot
+	// whose removal was failed or unknown by the records, by ID.
+	HostRemovals map[string]string `json:"host_removals,omitempty"`
 	// CancelRequestedAt is when an operator asked to cancel. The cancel may
 	// still be running on the host; only Dill's record says what happened.
 	CancelRequestedAt *time.Time `json:"cancel_requested_at,omitempty"`
