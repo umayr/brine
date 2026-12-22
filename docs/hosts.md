@@ -682,7 +682,12 @@ successful deploy, with that service on the snapshot's image, and saves a safety
 copy of the current data first. Everything written after the snapshot's time is
 lost. You type the stack's name to confirm. "Go back to this version" offers the
 matching snapshot, unticked. No trigger, Git deploy, retry or failed update
-restores.
+restores. The review names the deploy it runs again and says when the current
+source differs; deploy triggers are not paused.
+
+Only a snapshot saved by a request this Brine recorded for this stack can be
+restored. The host also lists those of a deleted stack of the same name, and
+they are not offered.
 
 If a restore fails or is interrupted, the data is **unknown** and the service
 stays down. The stack page and Attention offer three ways on, each reviewed:
@@ -693,8 +698,8 @@ stays down. The stack page and Attention offer three ways on, each reviewed:
   may be partly restored. It is not the same as acknowledging a request.
 
 A request with an unknown outcome is acknowledged first, after you check the
-host. If Brine could not tell that the restore command stopped, the review for
-"Use the data as it is" says that it may still be writing.
+host. Unless the host reported that the restore command succeeded or failed, the
+stack page, Attention and the review say that it may still be writing.
 
 Over the API (the same role as a teardown): `GET /api/stacks/{name}/snapshots`,
 and `POST /api/stacks/{name}/restore-data` with
