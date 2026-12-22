@@ -1,11 +1,10 @@
-package agentcmd
+package loader_test
 
 import (
 	"context"
 	"os"
 	"os/exec"
 	"path/filepath"
-	"slices"
 	"strings"
 	"testing"
 
@@ -13,26 +12,13 @@ import (
 	"github.com/umayr/brine/dill/internal/loader"
 )
 
-func TestPklRootIsTheStagedSnapshot(t *testing.T) {
-	stage := "/srv/staging/snapshot-" + strings.Repeat("a", 32)
-	for entrypoint, root := range map[string]string{
-		stage + "/compose.pkl":     stage,
-		stage + "/app/compose.pkl": stage,
-		"/elsewhere/compose.pkl":   "/elsewhere",
-	} {
-		if env := pklEnv("/pkl", entrypoint); !slices.Contains(env, "DILL_PKL_ROOT_DIR="+root) {
-			t.Fatal(entrypoint, env)
-		}
-	}
-}
-
-// What a staged project may and may not read, evaluated as an agent child does.
-func TestStagedProjectCannotLeaveItsSnapshot(t *testing.T) {
+// What a project confined to its directory may and may not read.
+func TestConfinedProjectCannotLeaveItsRoot(t *testing.T) {
 	base, err := filepath.EvalSymlinks(t.TempDir())
 	if err != nil {
 		t.Fatal(err)
 	}
-	stage := filepath.Join(base, "snapshot-"+strings.Repeat("b", 32))
+	stage := filepath.Join(base, "project")
 	write := func(path, body string) {
 		t.Helper()
 		if err := os.MkdirAll(filepath.Dir(path), 0700); err != nil {
@@ -42,19 +28,15 @@ func TestStagedProjectCannotLeaveItsSnapshot(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	const outside = "SENTINEL-outside-the-snapshot"
+	const outside = "SENTINEL-outside-the-root"
 	write(filepath.Join(base, "private.txt"), outside)
 	write(filepath.Join(base, "private.pkl"), `value = "`+outside+`"`)
 	write(filepath.Join(stage, "lib", "flags.pkl"), `value = "inside"`)
 	write(filepath.Join(stage, "lib", "image.txt"), "busybox")
 	entry := filepath.Join(stage, "app", "compose.pkl")
+	t.Setenv(loader.RootDirEnv, stage)
 	evaluate := func(imports, image string) (*config.DillConfig, error) {
 		write(entry, imports+"\noutput { renderer = new JsonRenderer {} }\nconfig = new Dynamic {\n  name = \"app\"\n  engine = \"docker\"\n  services = new Mapping { [\"web\"] = new Dynamic { image = "+image+" } }\n}\n")
-		for _, pair := range pklEnv("", entry) {
-			if key, value, _ := strings.Cut(pair, "="); key == loader.RootDirEnv {
-				t.Setenv(key, value)
-			}
-		}
 		return config.Load(context.Background(), entry)
 	}
 
@@ -96,18 +78,18 @@ evaluatorSettings {
 		}
 	}
 	if _, err := os.Stat(marker); !os.IsNotExist(err) {
-		t.Fatal("staged project started a process", err)
+		t.Fatal("confined project started a process", err)
 	}
 }
 
-// Snapshots carry PklProject files, so dependency imports must keep working
+// Projects carry PklProject files, so dependency imports must keep working
 // under the confinement. Remote packages need a network; a local one does not.
-func TestStagedProjectDependencies(t *testing.T) {
+func TestConfinedProjectDependencies(t *testing.T) {
 	base, err := filepath.EvalSymlinks(t.TempDir())
 	if err != nil {
 		t.Fatal(err)
 	}
-	stage := filepath.Join(base, "snapshot-"+strings.Repeat("c", 32))
+	stage := filepath.Join(base, "project")
 	app := filepath.Join(stage, "app")
 	for path, body := range map[string]string{
 		"lib/PklProject": `amends "pkl:Project"

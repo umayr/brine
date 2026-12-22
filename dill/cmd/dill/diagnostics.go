@@ -9,7 +9,6 @@ import (
 	"errors"
 	"flag"
 	"fmt"
-	"github.com/umayr/brine/dill/internal/agentcmd"
 	"github.com/umayr/brine/dill/internal/config"
 	"github.com/umayr/brine/dill/internal/orchestrator"
 	"github.com/umayr/brine/dill/internal/plan"
@@ -39,9 +38,6 @@ func runDiagnostics(ctx context.Context, opts commandOptions, args []string) err
 	fs := flag.NewFlagSet("diagnostics", flag.ContinueOnError)
 	addConfigFlags(fs, &opts)
 	out := fs.String("output", "", "new private .tar.gz path")
-	stateDir := fs.String("state-dir", "", "offline journal directory for an original request")
-	journal := fs.String("journal-id", "", "original journal ID")
-	request := fs.String("request-id", "", "original request ID")
 	selected := map[string]bool{}
 	fs.Func("include-logs", "include bounded raw application logs for this service (repeatable)", func(v string) error { selected[v] = true; return nil })
 	since := fs.Duration("since", 15*time.Minute, "maximum log lookback")
@@ -50,10 +46,6 @@ func runDiagnostics(ctx context.Context, opts commandOptions, args []string) err
 	}
 	if fs.NArg() != 0 || *out == "" || len(selected) > 8 || *since <= 0 || *since > 24*time.Hour {
 		return usageError{"expected --output PATH and at most 8 log selections, lookback <=24h"}
-	}
-	journalRequested := *stateDir != "" || *journal != "" || *request != ""
-	if journalRequested && (*stateDir == "" || *journal == "" || *request == "") {
-		return usageError{"supply --state-dir, --journal-id and --request-id together"}
 	}
 	if opts.secretMode() {
 		return config.ErrSecretUnavailable
@@ -115,20 +107,8 @@ func runDiagnostics(ctx context.Context, opts commandOptions, args []string) err
 		EngineVersion string         `json:"engineVersion"`
 		Plan          map[string]int `json:"plannedChanges,omitempty"`
 		Operation     string         `json:"operation"`
-		Effects       string         `json:"effects,omitempty"`
 		Services      []row          `json:"services"`
 	}{Format: 1, Dill: version, Engine: "unavailable", EngineVersion: "unknown", Operation: "not collected"}
-	if journalRequested {
-		report.Operation = "unknown"
-		var buf bytes.Buffer
-		if agentcmd.Main([]string{"journal-recovery", "--state-dir", *stateDir, "--journal-id", *journal, "--request-id", *request}, &buf, io.Discard, true) == 0 {
-			var ev struct{ State, Effects string }
-			if json.Unmarshal(buf.Bytes(), &ev) == nil {
-				report.Operation = ev.State
-				report.Effects = ev.Effects
-			}
-		}
-	}
 	if available {
 		report.Engine = engineBinary(e)
 		if v, ok := e.(interface{ DiagnosticVersion(context.Context) string }); ok {

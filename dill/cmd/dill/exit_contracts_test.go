@@ -264,6 +264,12 @@ func TestExitContractsUsageErrors(t *testing.T) {
 		args, command, format, cause string
 	}{
 		{"frobnicate", "", "", "unknown command"},
+		// The host agent and its journal were removed.
+		{"agent", "", "", "unknown command"},
+		{"broker-local init", "", "", "unknown command"},
+		{"diagnostics --output x.tar.gz --state-dir /synthetic", "diagnostics", "", "-state-dir"},
+		{"diagnostics --output x.tar.gz --journal-id synthetic", "diagnostics", "", "-journal-id"},
+		{"diagnostics --output x.tar.gz --request-id synthetic", "diagnostics", "", "-request-id"},
 		{"--bogus validate --format json", "", "", "-bogus"},
 		{"validate --format yaml", "validate", "", "unknown format"},
 		{"validate --format json extra", "validate", "json", "unexpected argument"},
