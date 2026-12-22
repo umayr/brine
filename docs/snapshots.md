@@ -57,8 +57,9 @@ The script gets `BRINE_OPERATION` (`save` or `restore`) and
 Before an update or deploy replaces the service on another image, or creates it
 again on a different one. The review lists each save, how long the service may
 be stopped, and why one is not needed. "Update *service* without saving it"
-leaves one out for that request only. Nothing is saved on a schedule, and the
-`dill` command run by hand saves nothing.
+leaves one out for that request only. No snapshot is taken on a schedule (for
+daily backups, see [scheduled stack backups](stack-backups.md)), and the `dill`
+command run by hand saves nothing.
 
 ## Restore
 
