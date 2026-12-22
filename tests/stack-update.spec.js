@@ -59,3 +59,32 @@ test('Cancel before pulling pulls nothing', async ({ page }) => {
   await expect(page.locator('#plan-result')).toContainText('Nothing was pulled or recreated.');
   expect(pulls).toBe(0);
 });
+
+// A workspace stack has no Git settings, so the rollback setting of its
+// automatic deploys has its own section. The fixture is read-only, so the save
+// is answered here.
+for (const theme of ['dark', 'light']) {
+  test(`the owner saves the automatic-deploy rollback setting (${theme}, 390px)`, async ({ page }) => {
+    await page.setViewportSize({ width: 390, height: 844 });
+    await page.addInitScript(value => localStorage.setItem('theme', value), theme);
+    const posts = [];
+    await page.route('**/web/stacks/homepage/auto-rollback', route => {
+      posts.push([route.request().method(), route.request().postData() || '', !!route.request().headers()['x-csrf-token']]);
+      return route.fulfill({ contentType: 'text/html', body: '<div>Automatic deploy setting saved</div>' });
+    });
+    await open(page);
+    const section = page.locator('details.stack-settings', { hasText: 'Automatic deploys' });
+    await section.locator('summary').click();
+    const box = section.getByRole('checkbox', { name: 'Put the old containers back if an automatic deploy fails' });
+    const save = section.getByRole('button', { name: 'Save rollback setting' });
+    for (const on of [true, false]) {
+      await box.setChecked(on);
+      await save.click();
+      await expect.poll(() => posts.length).toBe(on ? 1 : 2);
+      await expect(section.getByRole('status')).toHaveText('Automatic deploy setting saved');
+    }
+    expect(posts).toEqual([['POST', 'auto_rollback=on', true], ['POST', '', true]]);
+    expect(await overflow(page)).toBeLessThanOrEqual(0);
+    await section.screenshot({ path: test.info().outputPath(`auto-rollback-${theme}.png`) });
+  });
+}

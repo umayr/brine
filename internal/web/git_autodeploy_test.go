@@ -22,6 +22,10 @@ import (
 // a local bare origin, and returns a function that pushes a new commit to it.
 func gitAutoDeployStack(t *testing.T, r *deployRig) (push func(body string)) {
 	t.Helper()
+	// A new stack rolls back, so the agent must be able to.
+	if r.host.actions == nil {
+		r.host.actions = []string{"up", "recover"}
+	}
 	t.Setenv("GIT_CONFIG_NOSYSTEM", "1")
 	t.Setenv("GIT_CONFIG_GLOBAL", os.DevNull)
 	r.handler.git = gitpkg.New()

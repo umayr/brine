@@ -1227,6 +1227,28 @@ func (h *Handler) AutomateHostDeploy(ctx context.Context, name, actor, action, c
 	return h.automate(ctx, name, actor, action, confirm, nil, apply, before)
 }
 
+// AutomateUnattendedDeploy is AutomateHostDeploy's up for Git auto-deploy,
+// triggers and schedules, which have no person to choose rollback: the stack's
+// setting chooses. A host that cannot roll back, or a Dill that refuses to for
+// this recipe, gets nothing sent, never a deploy without it. before is run once
+// the plan is made, as in AutomateHostDeploy.
+func (h *Handler) AutomateUnattendedDeploy(ctx context.Context, name, actor string, before func() error) (hostdeploy.AutomateResult, error) {
+	in, err := h.automateInput(ctx, name, actor, hostdeploy.ActionUp, "", nil)
+	if err != nil {
+		return hostdeploy.AutomateResult{}, err
+	}
+	stack, err := h.store.Get(name)
+	if err != nil {
+		return hostdeploy.AutomateResult{}, err
+	}
+	in.Rollback = stack.AutoRollback
+	out, err := h.hostDeploy.Automate(ctx, in, before)
+	if refused := (*hostdeploy.Refused)(nil); in.Rollback && !out.Sent && errors.As(err, &refused) && refused.Refusal.GetReason() == hostdeploy.ReasonUnsupported {
+		err = fmt.Errorf("%w: %w", hostdeploy.ErrRollbackRefused, err)
+	}
+	return out, err
+}
+
 // AutomateHostRestore plans and applies the restore of one snapshot, for the
 // API's call, which carries the stack's name. Nothing else calls it: no trigger
 // or Git deploy restores.
