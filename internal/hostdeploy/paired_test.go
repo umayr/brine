@@ -2,6 +2,7 @@ package hostdeploy_test
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"io"
 	"net"
@@ -216,7 +217,7 @@ func TestPairedHostFlow(t *testing.T) {
 	if err != nil || !taken.TakeOver {
 		t.Fatalf("plan of a stack outside Brine: %+v %v", taken, err)
 	}
-	if _, err := apply(taken, "1800", false); err != hostdeploy.ErrNeedsTakeOver {
+	if _, err := apply(taken, "1800", false); !errors.Is(err, hostdeploy.ErrNeedsTakeOver) {
 		t.Fatalf("apply without confirming: %v", err)
 	}
 	if p, err := apply(taken, "1800", true); err != nil || p.Result.GetOutcome() != "succeeded" {
