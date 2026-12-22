@@ -302,6 +302,8 @@ github.com/umayr/dill v0.30.1-0.20261222032609-5b0ba3139b18 h1:IW9B3xaadFwfpUwmD
 github.com/umayr/dill v0.30.1-0.20261222032609-5b0ba3139b18/go.mod h1:48MB2eu8W/nVrcOOO2siy3+Tdkx9BHiCq91L/oW5iLo=
 github.com/umayr/dill v0.30.1-0.20261222035052-563a6605b137 h1:b4y0aVD4OX7twx2WYFNnQVANvu9LvYfxnLhw+EvXtQE=
 github.com/umayr/dill v0.30.1-0.20261222035052-563a6605b137/go.mod h1:48MB2eu8W/nVrcOOO2siy3+Tdkx9BHiCq91L/oW5iLo=
+github.com/umayr/dill v0.30.1-0.20261222035818-9d9caa37e3ed h1:XCQZYSmx/CodLD4GHP8R8TxMD3/ekqjLf2VrkHCt37A=
+github.com/umayr/dill v0.30.1-0.20261222035818-9d9caa37e3ed/go.mod h1:48MB2eu8W/nVrcOOO2siy3+Tdkx9BHiCq91L/oW5iLo=
 github.com/vbatts/tar-split v0.12.3 h1:Cd46rkGXI3Td4yrVNwU8ripbxFaQbmesqhjBUUYAJSw=
 github.com/vbatts/tar-split v0.12.3/go.mod h1:sQOc6OlqGCr7HkGx/IDBeKiTIvqhmj8KffNhEXG4Nq0=
 github.com/vbauerster/mpb/v8 v8.10.2 h1:2uBykSHAYHekE11YvJhKxYmLATKHAGorZwFlyNw4hHM=
