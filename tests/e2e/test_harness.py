@@ -127,7 +127,7 @@ class Cleanup(unittest.TestCase):
     def test_removes_only_what_it_made_by_name(self):
         kept = harness.hashlib.sha256(b"e2eabc123-one-app").hexdigest()[:16]
         runner = Runner(("ps -aq --filter label=dill.stack=", 0, "cid1"),
-                        ("network ls", 0, "bridge\ne2eabc123-one-app_default\nother_default"),
+                        ("network ls", 0, "bridge\ne2eabc123-one-app\ne2eabc123-one-app-other\nother_default"),
                         ("images --format", 0, f"nginx:latest\nlocalhost/dill-kept/{kept}/x:1\nlocalhost/dill-kept/ffff/x:1"),
                         ("image inspect", 0, "sha256:1234"))
         engine = harness.Engine("docker", ["docker"], "", runner)
@@ -144,7 +144,8 @@ class Cleanup(unittest.TestCase):
             self.assertRegex(line, r"(abc123|cid1$|rmi -f 1234$|" + kept + ")")
             self.assertNotIn("prune", line)
         self.assertIn("volume rm e2eabc123-one-app_data", removals)
-        self.assertIn("network rm e2eabc123-one-app_default", removals)
+        self.assertIn("network rm e2eabc123-one-app", removals)
+        self.assertNotIn("network rm e2eabc123-one-app-other", removals)
 
     def test_a_removal_that_fails_is_said(self):
         engine = harness.Engine("docker", ["docker"], "", Runner(("volume rm", 1, "volume is in use")))

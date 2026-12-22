@@ -578,7 +578,7 @@ class Stack:
         for volume in ("data", "bak", "ctl"):
             remove(self.engine, "volume", "rm", f"{self.name}_{volume}")
         for network in self.engine.lines("network", "ls", "--format", "{{.Name}}"):
-            if network.startswith(self.name + "_"):
+            if network == self.name or network.startswith(self.name + "_"):  # Dill's is named as the stack
                 remove(self.engine, "network", "rm", network)
         # Images Dill keeps for going back and snapshots are tagged by this hash.
         marker = f"/{hashlib.sha256(self.name.encode()).hexdigest()[:16]}/"
