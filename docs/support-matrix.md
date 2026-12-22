@@ -31,6 +31,7 @@ their existing engine boundary. They are not a fallback for managed execution.
 | Record / action | Authority | Does not establish |
 |---|---|---|
 | Source revision / local Restore | Brine source archive | Runtime rollback, volume/database recovery, variables or secret-store restoration; no implicit deploy or Git push. |
+| Deploy rollback and Recover (agent with Dill v0.30.0) | Dill on the stack's host; [hosts.md](hosts.md#rollback-and-recovery) | Data, volume or database recovery; an unknown outcome is not a completed rollback. |
 | Deployment request outcome | Dill target evidence, interpreted under the relevant client contract | Success from an HTTP disconnect, local log message or apparently running container. |
 | Notification delivery | Brine webhook delivery record | A different execution outcome. Delivery failure does not mean deployment failure. |
 

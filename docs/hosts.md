@@ -488,6 +488,8 @@ unresolved. Git auto-deploy, when it is on, follows the stack to its new target.
   finished; an exit that is not known stays **unknown** and blocks the stack
   until someone inspects the host and acknowledges it. It is sent without
   services, timeout, pull or recreate options: a job has its own settings.
+  From Dill v0.30.0 a job may declare `mounts` and `secrets` as a service does,
+  and a job's relative binds are shipped with the project like a service's.
 - **Job names.** Dill lists no jobs, so Brine offers the names it has seen in the
   stack's plans and job runs, and a field for any other name. Because the list is
   never complete, the action is shown for every stack whose host runs jobs.
@@ -541,6 +543,43 @@ unresolved. Git auto-deploy, when it is on, follows the stack to its new target.
   showing none. A workspace stack shows the retained revision it was last
   deployed from, read from these records, on a paired host and on this machine
   alike.
+
+### Rollback and recovery
+
+Both are Dill's, work the same on this machine and on a paired host, and need an
+agent that lists the `recover` action (Dill v0.30.0). An older agent ignores the
+new fields, so Brine never offers or sends it either: its reviews say that the
+old containers are not put back.
+
+- **Rollback** is a choice on a deploy or update review, on by default. Changing
+  it plans again; an update keeps to the images already pulled. The replaced
+  containers are kept until every selected service is ready and put back if one
+  fails, the timeout passes or the run is cancelled. Dill refuses it for some
+  projects (lifecycle jobs or a shared network, for example) as `unsupported`:
+  Brine shows the reason and offers a separate review without rollback.
+- **The result** of a failed run whose containers are back reads "previous
+  containers restored". It is not a success and does not advance the deployed
+  revision. **Data is not restored**: what the new version wrote stays. When Dill
+  cannot tell whether the containers are all back, the outcome is **unknown** and
+  blocks the stack until someone inspects and acknowledges it. On rootless
+  Podman, an AppArmor policy that keeps Podman from ending its network process
+  causes this although the containers are back.
+- **Recover** settles an update that was killed before it finished. The stack is
+  refused as `update_interrupted`, and containers named `*.dill-previous` are set
+  aside. Choose **previous** or **current**; there is no default. The review
+  lists each container's image, ID and creation time, and an empty review means
+  nothing to settle. It needs no project, so it works when the files are missing
+  or broken. An interrupted request with an unknown outcome is acknowledged
+  first.
+- **After previous**, the deployed revision goes back only when Brine's own
+  update is the request just before the recovery; otherwise it is unknown. After
+  **current** it counts the update only if every container it was to replace had
+  been.
+- Brine does not remove set-aside containers or force-remove their images.
+- **API.** `/up` and `/update/pull` take `"rollback": true`; without it there is
+  no rollback. `POST /api/stacks/{name}/recover` takes `{"choice":"previous"}`
+  or `{"choice":"current"}` and needs the same role as a deploy. Git auto-deploy
+  and triggers do not roll back.
 
 ### Automation for host stacks
 

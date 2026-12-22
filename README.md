@@ -56,6 +56,12 @@ A pull that fails, or cannot be confirmed, stops the update before the plan and 
 
 Over the API, `POST /api/stacks/{name}/update/pull` (optional body `{"credentials":[{"registry":"…","username":"…","password":"…"}]}`, accepted only from a signed-in browser session with its CSRF header) pulls and answers `request_id`, `up_to_date`, `pulled`, `images`, `not_pulled`, `platform` and `plan`. `POST /api/stacks/{name}/update` with `{"request":"…"}` applies it. A plan that would take over a stack Brine did not deploy is refused; review that one on the page.
 
+### Rollback and recovery
+
+A deploy or update review has **Put the old containers back if this fails**, on by default when the host's agent supports it. A failed or cancelled run whose containers are back says so, is never shown as a success and does not advance the deployed revision. **Data is not restored.** An update that was killed part way leaves containers set aside; the stack page and Attention then offer **Recover**, keeping either the previous or the current containers. See [docs/hosts.md](docs/hosts.md#rollback-and-recovery).
+
+Over the API, `POST /api/stacks/{name}/up` and `/update/pull` take `"rollback": true` (off when omitted), and `POST /api/stacks/{name}/recover` takes `{"choice":"previous"}` or `{"choice":"current"}`, with the same role as a deploy.
+
 ## Configuration variables
 
 For local stacks, use **More → Variables** for values common to
@@ -522,6 +528,7 @@ All routes are under `/api` and require authentication (except `/api/health`).
 | `POST` | `/api/stacks/{name}/{up,down,stop,start,restart,teardown}` | Lifecycle |
 | `POST` | `/api/stacks/{name}/update/pull` | Pull an update's images and return the plan to review |
 | `POST` | `/api/stacks/{name}/update` | Apply that plan: `{"request":"<request_id>"}` |
+| `POST` | `/api/stacks/{name}/recover` | Settle an interrupted update: `{"choice":"previous"}` or `"current"` |
 | `POST` | `/api/stacks/{name}/job` | Run one job: `{"job":"name","retry_job":false}` ([docs/hosts.md](docs/hosts.md)) |
 | `GET` | `/api/stacks/{name}/plan` | Desired-vs-live plan |
 | `GET` | `/api/stacks/{name}/validate` | Validate the entrypoint |
