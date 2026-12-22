@@ -71,7 +71,7 @@
         onclick="confirmStackName('Delete stack', 'Remove {{$name}} from Brine? Brine deletes it only if {{.HostName}} shows none of its containers. Nothing on the host is changed; its volumes, files and secrets stay.', '{{$name}}', confirmed => deleteStack('{{$name}}', false, confirmed))"{{if .BrokerProtected}} disabled aria-describedby="delete-disabled-reason"{{end}}>{{icon "x"}}<span>Delete</span></button>
     </div>
   </div>
-  <p class="ui-action-note" id="host-actions-note">{{icon "info"}}<span>Deploys to {{.HostName}} through its agent. {{if .HostActionsUnknown}}The host could not be asked what it offers, so only Plan is shown. {{end}}Update, start, stop, restart, down and teardown are offered when the host lists them, and each is reviewed before it is sent.</span></p>
+  <p class="ui-action-note" id="host-actions-note">{{icon "info"}}<span>Deploys to {{.HostName}} through its agent. {{if .HostActionsUnknown}}The host could not be asked what it offers, so only Plan is shown. {{end}}{{.HostNoUpdate}}Update, start, stop, restart, down and teardown are offered when the host lists them, and each is reviewed before it is sent.</span></p>
   {{else}}
   <div class="ui-actions" role="group" aria-label="Stack actions">
     <button id="host-plan-button" class="ui-button ui-button-primary" data-stack-action data-palette-action="Plan" data-key="p" aria-keyshortcuts="p" title="Plan: review what a deploy would change on this machine before anything is sent (p)"
@@ -99,7 +99,9 @@
     </div>
   </div>
   {{end}}
-  {{if .LocalDeploysOff}}<p class="ui-action-note" id="local-deploys-off-reason" role="status">{{icon "triangle-alert"}}<span>{{.LocalDeploysOff}}. Plan, update, start, stop, restart, down, teardown and delete are unavailable; the stack's files, Containers and History still work.</span></p>{{else if .LocalDeploy}}<p class="ui-action-note" id="host-actions-note">{{icon "info"}}<span>Deploys through Brine's own agent. Plan, update, start, stop, restart, down and teardown are reviewed before anything is sent{{if .HostActionsUnknown}}; the agent could not be asked what it offers, so only Plan is shown{{end}}. Delete takes the stack down through the agent first.</span></p>{{end}}
+  {{if .LocalDeploysOff}}<p class="ui-action-note" id="local-deploys-off-reason" role="status">{{icon "triangle-alert"}}<span>{{.LocalDeploysOff}}. Plan, update, start, stop, restart, down, teardown and delete are unavailable; the stack's files, Containers and History still work.</span></p>{{else if .LocalDeploy}}<p class="ui-action-note" id="host-actions-note">{{icon "info"}}<span>Deploys through Brine's own agent. {{.HostNoUpdate}}Plan, update, start, stop, restart, down and teardown are reviewed before anything is sent{{if .HostActionsUnknown}}; the agent could not be asked what it offers, so only Plan is shown{{end}}. Delete takes the stack down through the agent first.</span></p>{{end}}
+  {{with .Earlier}}<div class="ui-banner ui-banner-warn stack-broker-removal" id="stack-earlier-version" role="status"><span class="ui-banner-title">Running {{.What}}</span><span class="ui-banner-text">{{if eq .Differs "differs"}}The {{.Source}} source differs from what runs; a deploy of it brings the newer version back.{{else if eq .Differs "same"}}The {{.Source}} files are the same as those that run, but a deploy of them runs what their image tags name now.{{else}}Brine cannot tell whether the {{.Source}} source differs.{{end}}</span></div>{{end}}
+  {{range .DataUnknown}}{{template "host-data-unknown" .}}{{end}}
   {{if .SetAside}}<div class="ui-banner ui-banner-warn stack-broker-removal" id="update-interrupted" role="group" aria-label="Interrupted update">
     <span class="ui-banner-title">An update was interrupted</span>
     <span class="ui-banner-text">Containers it replaced are still set aside: <span class="stack-mono stack-break">{{range $i, $c := .SetAside}}{{if $i}}, {{end}}{{$c}}{{end}}</span>. {{if .RecoverBlocked}}First acknowledge the interrupted request in <a href="/stacks/{{$name}}?tab=history">History</a>.{{else if not .HostCanRecover}}This host's agent does not support recovery. Update the agent, or run <span class="stack-mono">dill recover</span> on the host.{{else}}Choose which containers to keep. Nothing changes until you review and apply. Data is not restored.{{end}}</span>
@@ -108,7 +110,7 @@
       <button type="button" class="ui-button ui-button-outline" data-stack-action data-host-plan-button hx-post="/web/stacks/{{$name}}/host/plan" hx-vals='{"action":"recover","recover":"current"}' hx-target="#plan-result" hx-swap="innerHTML" hx-sync="this:drop" hx-request='{"timeout":1500000}' hx-disabled-elt="this">{{icon "check"}}<span>Recover current containers</span></button>
     </div>{{end}}
   </div>{{end}}
-  {{if .HostDeploy}}<form id="host-replan-form" data-host-plan-button hx-post="/web/stacks/{{$name}}/host/plan" hx-target="#plan-result" hx-swap="innerHTML" hx-sync="this:drop" hx-request='{"timeout":1500000}' hidden><input type="hidden" name="action"><input type="hidden" name="rollback"><input type="hidden" name="recover"><input type="hidden" name="request"></form>{{end}}
+  {{if .HostDeploy}}<form id="host-replan-form" data-host-plan-button hx-post="/web/stacks/{{$name}}/host/plan" hx-target="#plan-result" hx-swap="innerHTML" hx-sync="this:drop" hx-request='{"timeout":1500000}' hidden><input type="hidden" name="action"><input type="hidden" name="rollback"><input type="hidden" name="recover"><input type="hidden" name="request"><input type="hidden" name="goback"><input type="hidden" name="skip"><input type="hidden" name="restore"><input type="hidden" name="accept"></form>{{end}}
   {{if .HostCanRunJob}}<form id="host-job-form" class="ui-panel stack-job-form" data-host-plan-button hx-post="/web/stacks/{{$name}}/host/plan" hx-target="#plan-result" hx-swap="innerHTML" hx-sync="this:drop" hx-request='{"timeout":1500000}' hx-disabled-elt="find button" hidden>
     <input type="hidden" name="action" value="job"><input type="hidden" name="retry_job" value="">
     <label class="ui-field"><span class="ui-label-text">Job name</span><input class="ui-input ui-input-sm ui-mono" name="job" list="host-job-names" required maxlength="256" autocomplete="off" autocapitalize="off" spellcheck="false" aria-describedby="host-job-hint"></label>
@@ -394,6 +396,7 @@
     <div id="stack-host-history" hx-get="/web/stacks/{{$name}}/host/history" hx-trigger="load, load-history from:#stack-history-content" hx-swap="innerHTML" hx-sync="this:drop" hx-history="false" hx-request='{"timeout":20000}'>
       <div class="stack-loading" role="status">Loading host deploys…</div>
     </div>
+    <div id="stack-snapshots" hx-get="/web/stacks/{{$name}}/host/snapshots" hx-trigger="load, load-history from:#stack-history-content" hx-swap="innerHTML" hx-sync="this:drop" hx-history="false" hx-request='{"timeout":20000}'></div>
     {{end}}
     <div id="stack-history-content" hx-get="/web/stacks/{{$name}}/history" hx-trigger="load-history" hx-swap="innerHTML" hx-sync="this:drop" hx-history="false" hx-request='{"timeout":15000}'>
       <div class="stack-loading" role="status"><span class="ui-spinner" aria-hidden="true"></span>Loading history…</div>

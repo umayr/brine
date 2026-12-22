@@ -25,10 +25,10 @@ func hookDigest(prefix, identity string) string {
 	return prefix + hex.EncodeToString(sum[:])
 }
 func webhookStackID(st *store.Stack) string {
-	if st == nil || st.Name == "" || st.CreatedAt.IsZero() {
+	if st == nil {
 		return ""
 	}
-	return hookDigest("stack_", st.Name+"\x00"+st.CreatedAt.UTC().Format(time.RFC3339Nano))
+	return webhooks.StackID(st.Name, st.CreatedAt)
 }
 func (d *webhookDispatcher) localTargetID() string {
 	if d.s.agent == nil || d.s.agent.Dill() == nil {

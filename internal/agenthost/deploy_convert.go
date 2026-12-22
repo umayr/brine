@@ -53,9 +53,21 @@ func (s *Service) hostRequest(d *Deploying, in *agentapi.DeployRequest) (host.Re
 		// Dill refuses it on every action but stop, down and teardown.
 		AllowBrokerRemoval: in.GetAllowBrokerRemoval(),
 		Rollback:           in.GetRollback(), Recover: choice,
+		// Dill refuses each on an action that does not take it.
+		SkipSnapshots: in.GetSkipSnapshots(), AcceptData: in.GetAcceptData(),
+	}
+	if len(in.GetRestore()) > 0 {
+		request.Restore = in.GetRestore()
 	}
 	if in.GetTimeout() != nil {
 		request.Timeout = in.GetTimeout().AsDuration()
+	}
+	// Dill refuses them on every action but up, and one that is not an image ID.
+	if len(in.GetImages()) > 0 {
+		request.Images = in.GetImages()
+	}
+	if len(in.GetJobImages()) > 0 {
+		request.JobImages = in.GetJobImages()
 	}
 	if in.GetRecipe() != nil {
 		recipe, err := d.recipe(in.GetStack(), in.GetRecipe())
@@ -108,6 +120,44 @@ func planMessage(p host.Plan) *agentapi.DeployPlan {
 	for _, h := range p.Hooks {
 		out.Hooks = append(out.Hooks, &agentapi.PlannedHook{Phase: h.Phase, Job: h.Job, Services: h.Services, Manual: h.Manual})
 	}
+	// Dill leaves both nil on every action but up.
+	if p.Checks != nil {
+		out.Checks = &agentapi.PlanChecks{Items: checkMessages(p.Checks)}
+	}
+	if p.Images != nil {
+		out.Images = &agentapi.PlanImages{}
+		for _, i := range p.Images {
+			out.Images.Items = append(out.Images.Items, &agentapi.PlannedImage{
+				Reference: i.Reference, Platform: i.Platform, Pull: string(i.Pull), Id: i.ID, Services: i.Services, Jobs: i.Jobs,
+			})
+		}
+	}
+	for _, step := range p.Snapshots {
+		m := &agentapi.PlannedSnapshot{Service: step.Service, Action: string(step.Action), Detail: step.Detail, Host: step.Host,
+			WhileRunning: step.WhileRunning, SharedWith: step.SharedWith, Kind: string(step.Kind),
+			SnapshotId: step.SnapshotID, ImageId: step.ImageID, Stops: step.Stops}
+		if !step.Created.IsZero() {
+			m.Created = timestamppb.New(step.Created)
+		}
+		out.Snapshots = append(out.Snapshots, m)
+	}
+	out.DataUnknown = unknownMessages(p.DataUnknown)
+	return out
+}
+
+func unknownMessages(items []host.DataUnknown) []*agentapi.UnknownData {
+	var out []*agentapi.UnknownData
+	for _, u := range items {
+		out = append(out, &agentapi.UnknownData{Service: u.Service, SnapshotId: u.SnapshotID, RequestId: u.RequestID, Restored: u.Restored, ServiceCreated: u.ServiceCreated})
+	}
+	return out
+}
+
+func checkMessages(checks []host.Check) []*agentapi.PlanCheck {
+	var out []*agentapi.PlanCheck
+	for _, c := range checks {
+		out = append(out, &agentapi.PlanCheck{Id: c.ID, Status: string(c.Status), Resource: resourceMessage(c.Resource), Detail: c.Detail, Remedy: c.Remedy})
+	}
 	return out
 }
 
@@ -131,6 +181,7 @@ func resultMessage(r host.Result) *agentapi.DeployResult {
 		out.Resources = append(out.Resources, &agentapi.ResourceResult{
 			Resource: resourceMessage(item.Resource), Verb: string(item.Verb), State: string(item.State),
 			Reason: string(item.Reason), Detail: item.Detail, ContainerId: item.ContainerID, ImageId: item.ImageID,
+			Stopped: item.Stopped, Restarted: item.Restarted,
 		})
 	}
 	return out

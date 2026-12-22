@@ -15,8 +15,14 @@ func NewOperationID() string { return newID("op_") }
 func (o *Operation) ID() string { return o.id }
 
 type Operation struct {
-	s  *Service
-	id string
+	s         *Service
+	id        string
+	snapshots []EventSnapshot
+}
+
+// Report adds what the operation saved or restored to the event Finish writes.
+func (o *Operation) Report(snapshots []EventSnapshot) {
+	o.snapshots = snapshots[:min(len(snapshots), maxEventSnapshots)]
 }
 
 // BeginOperation durably records intent before admission or any operation child.
@@ -69,7 +75,7 @@ func (s *Service) begin(ctx context.Context, event Event, sent bool) (*Operation
 	if tx.Commit() != nil {
 		return nil, errStorage
 	}
-	return &Operation{s, event.ID}, nil
+	return &Operation{s: s, id: event.ID}, nil
 }
 func (o *Operation) Started(ctx context.Context) error {
 	res, e := o.s.db.ExecContext(ctx, "UPDATE lifecycle_records SET started=?,updated=? WHERE id=? AND started=0 AND terminal IS NULL", encodeTime(o.s.now()), encodeTime(o.s.now()), o.id)
@@ -107,7 +113,12 @@ func (o *Operation) finish(ctx context.Context, kind, outcome, effects, reason s
 	event.Effects = effects
 	event.ChangesDetected = changed
 	event.Reason = reason
+	event.Snapshots = o.snapshots
 	event.OccurredAt = o.s.now()
+	// Many long service names could outgrow the limit; the outcome stays.
+	for len(event.Snapshots) > 0 && !validEvent(event) {
+		event.Snapshots = event.Snapshots[:len(event.Snapshots)-1]
+	}
 	if !validEvent(event) {
 		return ErrInvalid
 	}
@@ -147,7 +158,7 @@ func (s *Service) recoverOperations(ctx context.Context) error {
 		return errStorage
 	}
 	for _, r := range pending {
-		op := &Operation{s, r.id}
+		op := &Operation{s: s, id: r.id}
 		kind, outcome, effects, reason := "operation.rejected", "unavailable", "none", "restart_before_execution"
 		if r.started != 0 {
 			kind, outcome, effects, reason = "operation.outcome_unknown", "unknown", "unknown", "restart_requires_inspection"

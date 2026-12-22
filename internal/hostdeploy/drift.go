@@ -72,6 +72,9 @@ func (s *Service) DriftPlan(ctx context.Context, rec *Record, variables map[stri
 	if engine := d.desc.GetEngine().GetId(); engine != rec.EngineID {
 		return nil, &NotCheckedError{"The host's engine changed since the last deploy."}
 	}
+	if pinned(req) && !supportOf(d.desc).PinnedImages {
+		return nil, &NotCheckedError{"This host's agent cannot plan with the recorded images the last deploy used."}
+	}
 	req.Recipe.Variables = variables
 	// An update's pull is not replayed: a plan that pulls says what an update
 	// would do, not whether the stack still runs what was deployed.

@@ -101,11 +101,19 @@ type Record struct {
 	Source   string `json:"source"`
 	Revision string `json:"revision,omitempty"`
 
+	// GoBack names the deploy this one deploys again, with its source, revision
+	// and images, and GoBackFrom is when that one ran.
+	GoBack     string     `json:"go_back,omitempty"`
+	GoBackFrom *time.Time `json:"go_back_from,omitempty"`
+
 	SnapshotID    string `json:"snapshot_id"`
 	ArchiveDigest string `json:"archive_digest"`
 	// Request is the DeployRequest as protojson, without variable values.
 	Request         json.RawMessage `json:"request"`
 	VariablesDigest string          `json:"variables_digest"`
+	// VariableDigests is the same digest of each variable alone, so that the
+	// names of those that changed since can be said.
+	VariableDigests map[string]string `json:"variable_digests,omitempty"`
 	// Plan is Dill's DeployPlan as protojson, kept to show and to send back.
 	Plan json.RawMessage `json:"plan"`
 
@@ -121,9 +129,11 @@ type Record struct {
 	// Why TakeOver is set: resources of the stack on the host, the volumes of
 	// its name that hold data a deploy would use, or volumes that could not be
 	// read. A record with none of them means resources.
-	TakeOverResources bool     `json:"take_over_resources,omitempty"`
-	TakeOverVolumes   []string `json:"take_over_volumes,omitempty"`
-	VolumesUnknown    bool     `json:"volumes_unknown,omitempty"`
+	TakeOverResources bool `json:"take_over_resources,omitempty"`
+	// TakeOverContainers is set when containers of the stack are on the host.
+	TakeOverContainers bool     `json:"take_over_containers,omitempty"`
+	TakeOverVolumes    []string `json:"take_over_volumes,omitempty"`
+	VolumesUnknown     bool     `json:"volumes_unknown,omitempty"`
 
 	State   string `json:"state"`
 	Outcome string `json:"outcome,omitempty"`
@@ -133,6 +143,17 @@ type Record struct {
 	Acknowledged bool            `json:"acknowledged,omitempty"`
 	// Fenced is set when the request was fenced: Dill will refuse it forever.
 	Fenced bool `json:"fenced,omitempty"`
+	// Base is the earlier deploy whose files and images a restore or an accept
+	// runs.
+	Base string `json:"base,omitempty"`
+	// Unrecorded are the restored snapshots that no record of this stack saved.
+	Unrecorded []Unrecorded `json:"unrecorded,omitempty"`
+	// AfterSave is what each service whose save failed was doing when Brine
+	// read the result; empty is not known. HostUnknown is whose data the host
+	// called unknown after a restore or accept that did not succeed; nil means
+	// it was not asked.
+	AfterSave   map[string]string `json:"after_save,omitempty"`
+	HostUnknown *[]Unknown        `json:"host_unknown,omitempty"`
 	// CancelRequestedAt is when an operator asked to cancel. The cancel may
 	// still be running on the host; only Dill's record says what happened.
 	CancelRequestedAt *time.Time `json:"cancel_requested_at,omitempty"`
@@ -143,6 +164,9 @@ type Record struct {
 type TakeOverError struct {
 	Volumes []string
 	Unknown bool // whether the stack has volumes on the host could not be read
+	// Containers says the host has containers of the stack too, which a
+	// take-over covers as well.
+	Containers bool
 }
 
 func (e *TakeOverError) Error() string {
@@ -164,7 +188,7 @@ func (r *Record) NeedsTakeOver() error {
 	if !r.TakeOver {
 		return nil
 	}
-	return &TakeOverError{Volumes: r.TakeOverVolumes, Unknown: r.VolumesUnknown}
+	return &TakeOverError{Volumes: r.TakeOverVolumes, Unknown: r.VolumesUnknown, Containers: r.TakeOverContainers}
 }
 
 // BrokerRemoval reports whether the reviewed request acknowledges Dill's secret

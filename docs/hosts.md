@@ -8,6 +8,11 @@ pulls and removes images and, with deploy access, deploys stacks with Dill. It
 replaces the HTTPS targets of earlier releases: see
 [old HTTPS targets](#old-https-targets).
 
+A separate [host helper](host-helper.md), which runs scripts the host's owner
+lists, can save a service's data before an update. It is optional and off by
+default: the pairing command neither mounts its socket nor names it. See
+[connecting Brine to the helper](host-helper.md#connecting-brine-to-the-helper).
+
 ## Turn it on
 
 Start Brine with `--agents-enabled`. It needs sign-in, so it can't be combined
@@ -75,6 +80,10 @@ Brine refuses an agent from a release older than the oldest it works with
 what to do ("upgrade the agent"), and Brine uses nothing on it until the agent
 is replaced; the pairing is kept. An agent whose version is not a release, such
 as a development build, is not checked.
+
+Agents from v0.15.0 on are accepted even when older than Brine, but may not know
+newer recipe settings, such as `snapshot`. When such an agent refuses a recipe,
+the page and the API also say to upgrade it, naming both versions.
 
 ## What the agent reads
 
@@ -523,7 +532,8 @@ unresolved. Git auto-deploy, when it is on, follows the stack to its new target.
   whether the stack is stopped, and does not clear a failed deploy from
   Attention. On a paired host that already has containers of a stack Brine never
   deployed there, a job asks for the same take-over confirmation as a first
-  deploy: the page shows the checkbox, and the API refuses the job.
+  deploy: the page shows the checkbox, and the API refuses the job until you
+  [confirm it](#confirm-a-take-over-over-the-api).
 - **API for jobs.** `POST /api/stacks/{name}/job` with `{"job":"name"}`, and
   `"retry_job": true` to retry, needs the same role as `/up`. The response has a
   `[brine] job <name>: <state>` line per job. A retry that is needed is refused
@@ -651,6 +661,111 @@ and run in the background, with the outcome in Activity.
   schedules keep firing and go where this machine's stacks deploy. A stack with
   the broker's or secret-enabled labels is still refused.
 
+## Saved data
+
+[Snapshots and restore](snapshots.md) is the short guide. This section has the
+detail.
+
+A service with a `snapshot` block in its recipe has its data saved before an
+update replaces it. This works on Brine's own machine and on paired hosts whose
+agent reports it; with an older agent, nothing about it is offered or sent. A
+container snapshot needs nothing else. A host command needs the
+[host helper](host-helper.md).
+
+- **The review** lists each save: the service, whether it stops and for how long
+  at most, the host command's name if there is one, and why a save is skipped or
+  not needed. Ticking "without saving it" plans again, and applies to that
+  request only.
+- **Results** in History, Activity, the API and events say saved, skipped, not
+  needed or failed. A failed save stops the update. Brine says the service is
+  running again only when the host confirmed it, and warns that the save command
+  may still be running unless the host proved that it stopped. An agent older
+  than these reports confirms neither.
+- **The stack page** lists what the host has stored (History tab): service,
+  time, image, state, and which entries are safety copies. Dill reports no
+  retention date and not the recipe's keep numbers, so "kept by" names the keep
+  rule in the recipe, and says when an entry is past it and still stored. An
+  entry whose image is gone from the host offers no restore and says why. An
+  expired one may not be restorable, and is offered only while its image is read
+  as there.
+
+**Restore data** puts one snapshot back. It runs the files of the last
+successful deploy, with that service on the snapshot's image, and saves a safety
+copy of the current data first. Everything written after the snapshot's time is
+lost. You type the stack's name to confirm. "Go back to this version" offers the
+matching snapshot, unticked. No trigger, Git deploy, retry or failed update
+restores. The review names the deploy it runs again and says when the current
+source differs; deploy triggers are not paused.
+
+The host keeps snapshots by stack name, so it also lists those of a deleted
+stack of the same name, and those Brine no longer has a record of. The list
+says **saved by an earlier stack of this name** or **no record in Brine**. They
+can be restored, with one more confirmation on the review for each, naming the
+snapshot's time, image and service; over the API, `"restore_unrecorded":true`.
+"Go back" never offers them. A restore that cannot run says what is missing: the
+image, or the service the snapshot belongs to.
+
+With no successful deploy of this stack recorded, as after it was deleted and
+created again, a restore deploys the current source instead, on the images the
+host has for it now and the snapshot's image for the restored service. The
+review says so.
+
+After a restore that worked, whether or not the service came up, Brine says that
+the data is the snapshot's: the next plain deploy or update runs the current
+recipe's image on it, and only "Go back" stays on the older image.
+
+If a restore fails or is interrupted, the data is **unknown** and the service
+stays down. The stack page and Attention offer these ways on, each reviewed:
+
+- **Retry the restore.**
+- **Restore the safety copy.**
+- **Use the data as it is.** This runs the service on whatever is there, which
+  may be partly restored. It is not the same as acknowledging a request.
+- **The old data was deleted, start fresh.** For data you deleted yourself, such
+  as its volume: the service starts on what the volume holds now, and nothing is
+  saved first. Not offered once a container of the service may have written.
+
+A request with an unknown outcome is acknowledged first, after you check the
+host. Unless the host proved that the restore command stopped, the stack page,
+Attention and the review say that it may still be writing.
+
+The host keeps this under the stack's name, so a stack that replaced a deleted
+one can be told that data is unknown though Brine has no record of the restore.
+Once a plan or deploy hears it from the host, the stack page, the review and
+Attention name the service and the host's restore request, with the same ways
+on. Restoring a snapshot then takes the extra confirmation above. When two
+services are unknown, choose a way on for each; the host goes on only when every
+one has one. The banner is cleared when a plan of the whole stack no longer
+names the service.
+
+Over the API, `POST /api/stacks/{name}/accept-data` with
+`{"services":["db"],"confirm":"<stack name>"}` uses the data as it is, and needs
+`"may_be_writing":true` where the command is not known to have stopped;
+`"start_fresh":true` also skips the save, for deleted data. A
+`data_unknown` refusal or decline names the services and snapshots.
+
+Over the API (the same role as a teardown): `GET /api/stacks/{name}/snapshots`,
+where `image_missing` says a snapshot's image is gone (absent when the host's
+images were not read), and `POST /api/stacks/{name}/restore-data` with
+`{"service":"db","snapshot":"<id>","confirm":"<stack name>"}`. A restore pauses
+Git auto-deploy unless you untick that on the review or send
+`"pause_auto_deploy":false`.
+
+### Confirm a take-over over the API
+
+A stack Brine has not deployed that finds volumes of its name is refused with
+409 `take_over_needs_review: existing volumes app_data, app_logs`. To go ahead,
+send the request again with exactly those names:
+`"take_over_volumes":["app_data","app_logs"]`. `/up`, `/update/pull`,
+`/update`, `/job`, `/goback`, `/restore-data` and `/accept-data` take it. It is
+refused if the host now has other volumes or they cannot be read, and as
+`take_over_not_needed` when nothing is left to take over. Send it to
+`/update/pull` and again to `/update`.
+
+If the refusal also says the host has containers of this stack, confirming takes
+those over too. A take-over with no volumes, only containers, is confirmed on the
+page. Triggers, schedules and Git auto-deploy never confirm one.
+
 ## Removing a stack that uses the secret broker's labels
 
 Dill refuses to stop, take down or tear down a stack whose containers carry
@@ -701,6 +816,13 @@ pulled or deployed.
 - A commit is sent once. Whether it succeeded or failed, the next deploy waits
   for a new commit, or for someone to deploy from the stack's page. A deploy a
   person already sent for that commit counts too.
+- The exception: the host declined auto-deploy's own request, so changed
+  nothing, for a reason that passes by itself (`stack_busy`,
+  `engine_unavailable`, `state_unavailable`, `interrupted`, `review_changed`, or
+  `image_unavailable` when the pull only timed out). The same commit is then
+  sent again on a later interval, three times in all, and the page shows the
+  reason. Never after an unknown outcome, a failed check or snapshot, a refused
+  login, a take-over, unknown data or a restore.
 - A refusal sends nothing, so the same commit is tried again on the next
   interval. The log says why once, in a fixed word (`take_over_needs_review`,
   `source_unavailable`, `git_pull_failed` and so on), until the commit or the

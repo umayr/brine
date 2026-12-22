@@ -257,6 +257,21 @@ func TestHostImageRemove(t *testing.T) {
 	if w := rig.post(path, nil); w.Code != http.StatusNotFound {
 		t.Errorf("gone: %d", w.Code)
 	}
+	eng.AddImage(image("localhost/dill-kept/s/w:1-abc", 1<<20))
+	kept := "/web/hosts/" + id + "/images/" + hosttest.ImageID("localhost/dill-kept/s/w:1-abc") + "/remove"
+	if w := rig.post(kept, nil); w.Code != http.StatusConflict || len(eng.Removed()) != 1 {
+		t.Errorf("kept: %d %v", w.Code, eng.Removed())
+	}
+	// The image of saved data is kept under a tag of its own, and said so.
+	held := "localhost/dill-snapshot/0123456789abcdef/fedcba9876543210:00112233445566778899aabbccddeeff"
+	eng.AddImage(image(held, 1<<20))
+	w := rig.post("/web/hosts/"+id+"/images/"+hosttest.ImageID(held)+"/remove", nil)
+	if w.Code != http.StatusConflict || len(eng.Removed()) != 1 || !strings.Contains(w.Header().Get("HX-Trigger"), "Kept for a snapshot") {
+		t.Errorf("snapshot: %d %v %v %s", w.Code, eng.Removed(), w.Header(), w.Body)
+	}
+	if page := rig.get("/web/host-groups/" + id + "?kind=images").Body.String(); !strings.Contains(page, "data-image-kept>Kept for a snapshot</div>") || strings.Contains(page, hosttest.ImageID(held)+"/remove") {
+		t.Errorf("page: %s", page)
+	}
 }
 
 const registryRef = "registry.example.com/team/app:1"

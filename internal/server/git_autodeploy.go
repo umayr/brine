@@ -221,6 +221,8 @@ func recordStatus(r *hostdeploy.Record) web.GitAutoDeployStatus {
 // the log.
 func gitAutoDeployReason(w *web.Handler, err error) string {
 	switch {
+	case errors.Is(err, web.ErrGitStackBusy):
+		return "stack_busy"
 	case errors.Is(err, web.ErrGitPull):
 		return "git_pull_failed"
 	case errors.Is(err, web.ErrGitRevision):

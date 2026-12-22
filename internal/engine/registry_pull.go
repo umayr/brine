@@ -3,8 +3,10 @@ package engine
 import (
 	"context"
 	"errors"
+	"fmt"
 	"io"
 	"net"
+	"regexp"
 	"strconv"
 	"strings"
 
@@ -95,6 +97,70 @@ func validRegistryPull(ref string, c RegistryPullCredentials) bool {
 	}
 	named, err := reference.ParseNormalizedNamed(ref)
 	return err == nil && reference.Domain(named) == authority
+}
+
+// PlatformPuller pulls the platform a service names, such as "linux/arm64",
+// with credentials when creds is not nil. It is optional, as
+// RegistryCredentialPuller is.
+type PlatformPuller interface {
+	PullImagePlatform(ctx context.Context, ref, platform string, creds *RegistryPullCredentials) (io.ReadCloser, error)
+}
+
+var platformPattern = regexp.MustCompile(`^[a-z0-9_]+(/[a-z0-9_.]+){0,2}$`)
+
+// ValidPlatform reports whether platform can be asked of a pull.
+func ValidPlatform(platform string) bool {
+	return len(platform) <= 64 && platformPattern.MatchString(platform)
+}
+
+// PullImagePlatform pulls ref for one platform. Errors with credentials are
+// fixed, as for PullImageWithRegistryCredentials.
+func (d *DockerEngine) PullImagePlatform(ctx context.Context, ref, platform string, creds *RegistryPullCredentials) (io.ReadCloser, error) {
+	if !ValidPlatform(platform) || d == nil || d.cli == nil {
+		return nil, fmt.Errorf("%w: not a platform", cerrdefs.ErrInvalidArgument)
+	}
+	options := image.PullOptions{Platform: platform}
+	if creds != nil {
+		if !validRegistryPull(ref, *creds) {
+			return nil, errRegistryPull
+		}
+		payload, err := registry.EncodeAuthConfig(registry.AuthConfig{Username: creds.Username, Password: creds.Password, ServerAddress: creds.Registry})
+		if err != nil {
+			return nil, errRegistryPull
+		}
+		options.RegistryAuth = payload
+	}
+	stream, err := d.cli.ImagePull(ctx, ref, options)
+	if err != nil && creds != nil {
+		if PullNeedsLogin(err) {
+			return nil, ErrPullLogin
+		}
+		if PullRefused(err) {
+			return nil, ErrPullRefused
+		}
+		return nil, errRegistryPull
+	}
+	return stream, err
+}
+
+// PullImagePlatform forwards the optional capability; it never falls back to a
+// pull of the engine's own platform.
+func (g *LifecycleGuard) PullImagePlatform(ctx context.Context, ref, platform string, creds *RegistryPullCredentials) (io.ReadCloser, error) {
+	puller, ok := g.Engine.(PlatformPuller)
+	if !ok {
+		return nil, fmt.Errorf("%w: this engine cannot pull for a platform", cerrdefs.ErrNotImplemented)
+	}
+	stream, err := puller.PullImagePlatform(ctx, ref, platform, creds)
+	if err != nil && creds != nil {
+		if errors.Is(err, ErrPullLogin) {
+			return nil, ErrPullLogin
+		}
+		if errors.Is(err, ErrPullRefused) {
+			return nil, ErrPullRefused
+		}
+		return nil, errRegistryPull
+	}
+	return stream, err
 }
 
 // PullImageWithRegistryCredentials sends credentials only to the configured

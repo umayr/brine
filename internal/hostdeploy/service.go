@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"io"
 	"log"
+	"maps"
 	"slices"
 	"sort"
 	"strings"
@@ -24,6 +25,7 @@ import (
 	"github.com/umayr/brine/internal/agentapi"
 	"github.com/umayr/brine/internal/audit"
 	"github.com/umayr/brine/internal/engine"
+	"github.com/umayr/brine/internal/hosts"
 	"github.com/umayr/brine/internal/secretfiles"
 )
 
@@ -40,6 +42,8 @@ const (
 // Errors that the pages show in their own words.
 var (
 	ErrNotDeployable = errors.New("this host cannot deploy right now")
+	// ErrHostBusy is an upload refused because the agent takes only two at once.
+	ErrHostBusy      = errors.New("the host is busy with other uploads; try again")
 	ErrEngineChanged = errors.New("the host's engine is not the one that was reviewed")
 	ErrVariables     = errors.New("the variables changed since the review")
 	// ErrNotDeployedByBrine refuses an unattended down or teardown of a stack
@@ -169,6 +173,17 @@ type Refused struct {
 	// those labels, as the host listed them: "web-1 (dill.secret-enabled)".
 	// Never a label's value.
 	Labelled []string
+	// Upgrade says, when the recipe was refused by an agent of an older
+	// release than this Brine, that upgrading it may be what is needed.
+	Upgrade string
+}
+
+// upgradeHint is Refused.Upgrade for a refusal to read the recipe.
+func upgradeHint(reason, agent, brine string) string {
+	if reason != "invalid_config" && reason != "evaluation_failed" || !hosts.OlderRelease(agent, brine) {
+		return ""
+	}
+	return "This host's agent runs Brine " + agent + ", older than this Brine (" + brine + "), and may not know everything in the recipe: upgrade the agent"
 }
 
 func (e *Refused) Error() string {
@@ -193,6 +208,9 @@ type Service struct {
 	Dir     Directory
 	Store   *Store
 	Secrets *secretfiles.Manager
+	// BrineVersion is this Brine's release, to say when an agent is older.
+	// Set at startup.
+	BrineVersion string
 	// LocalGate, when set, admits an action that uses the project (deploy,
 	// start, restart, teardown) on a stack of Brine's own host. It is the gate
 	// the dill program had: a stack with a retired strict-secret record, a
@@ -342,6 +360,29 @@ type PlanInput struct {
 	RollbackIfSupported bool
 	// Recover is RecoverPrevious or RecoverCurrent for the recover action.
 	Recover string
+	// GoBack is the request ID of an earlier successful deploy to deploy again:
+	// an up of the files the host kept of it and the images it ran. Source and
+	// Entrypoint are not read. Only a person's review, or their call of the API,
+	// sets it.
+	GoBack string
+	// Restore puts snapshots back, by service and snapshot ID, and AcceptData
+	// runs services on data a restore left unknown. Each is an up of an earlier
+	// deploy's files and images, or a start. Only a person's review or the
+	// API's restore call sets them, and applying needs the stack's name.
+	Restore    map[string]string
+	AcceptData []string
+	// SkipSnapshots replaces these services without saving them: a person's
+	// choice on a review.
+	SkipSnapshots []string
+	// RestoreUnrecorded confirms, by ID, snapshots in Restore that no record of
+	// this stack saved. Automate passes it to Apply, which checks it.
+	RestoreUnrecorded []string
+	// base is the earlier deploy a restore or accept runs, and unrecorded the
+	// restored snapshots this stack did not save, both found by Plan.
+	base       string
+	unrecorded []Unrecorded
+	// BeforeSend is passed to Apply by Automate, as ApplyInput.BeforeSend.
+	BeforeSend func() error
 	// brokerMigration lets AllowBrokerRemoval through on a stack the retired
 	// secret broker protects. Only RemoveForBroker sets it.
 	brokerMigration bool
@@ -420,6 +461,43 @@ func (s *Service) Actions(ctx context.Context, host string) ([]string, error) {
 	return out, nil
 }
 
+// Support is what a host's agent reports besides its actions. What it does not
+// report is never offered or sent to it.
+type Support struct {
+	// PlanImages says its plan lists the images, which an update reads.
+	PlanImages bool
+	// PinnedImages says an up takes recorded image IDs, to go back with.
+	PinnedImages bool
+	// PullPlatform says a pull can ask for a platform.
+	PullPlatform bool
+}
+
+// Supports asks the host what its agent supports.
+func (s *Service) Supports(ctx context.Context, host string) (Support, error) {
+	c, err := s.Dir.Client(host)
+	if err != nil {
+		return Support{}, err
+	}
+	d, err := c.Describe(ctx, &agentapi.DescribeRequest{})
+	if err != nil {
+		return Support{}, err
+	}
+	return supportOf(d), nil
+}
+
+func supportOf(d *agentapi.DescribeResponse) Support {
+	return Support{
+		PlanImages:   d.GetDeploy().GetPlanImages(),
+		PinnedImages: d.GetDeploy().GetPinnedImages(),
+		PullPlatform: slices.Contains(d.GetFeatures(), agentapi.Feature_FEATURE_PULL_PLATFORM),
+	}
+}
+
+// pinned reports whether the request names the images to run.
+func pinned(req *agentapi.DeployRequest) bool {
+	return len(req.GetImages())+len(req.GetJobImages()) > 0
+}
+
 // request builds what is sent. A stop or down may have no recipe: Dill then finds
 // the stack's containers by their labels.
 func request(in *PlanInput, action, snapshot string) *agentapi.DeployRequest {
@@ -427,6 +505,12 @@ func request(in *PlanInput, action, snapshot string) *agentapi.DeployRequest {
 	req.AllowBrokerRemoval = in.AllowBrokerRemoval && removes(action)
 	req.Pull = pullPolicy(action, in.Pulled)
 	req.Rollback = in.Rollback && IsDeploy(action)
+	if IsDeploy(action) {
+		req.SkipSnapshots, req.Restore = in.SkipSnapshots, in.Restore
+	}
+	if IsDeploy(action) || action == ActionStart {
+		req.AcceptData = in.AcceptData
+	}
 	if action == ActionRecover {
 		req.Recover = protoChoices[in.Recover]
 	}
@@ -446,7 +530,7 @@ func request(in *PlanInput, action, snapshot string) *agentapi.DeployRequest {
 
 // Plan uploads the project and asks the host for a plan, which becomes a
 // reviewed record. It never changes the stack.
-func (s *Service) Plan(ctx context.Context, in PlanInput) (*Record, error) {
+func (s *Service) Plan(ctx context.Context, in PlanInput) (_ *Record, err error) {
 	audit.NoteTarget(ctx, in.Host, in.Stack, "")
 	action, err := normalAction(in.Action)
 	if err != nil {
@@ -463,6 +547,18 @@ func (s *Service) Plan(ctx context.Context, in PlanInput) (*Record, error) {
 	}
 	if in.Rollback && !IsDeploy(action) {
 		return nil, ErrRollbackAction
+	}
+	if in.GoBack != "" && (action != ActionUp || !ValidRequestID(in.GoBack)) {
+		return nil, &GoBackError{"only a deploy can go back to an earlier one"}
+	}
+	data := len(in.Restore) + len(in.AcceptData)
+	// A request can restore one service and accept another, never both of one:
+	// Dill refuses to go on while any of them is left unknown.
+	if data > 0 && (action != ActionUp || in.scoped() || in.Rollback || slices.ContainsFunc(in.AcceptData, func(n string) bool { return in.Restore[n] != "" })) {
+		return nil, ErrDataRequest
+	}
+	if len(in.SkipSnapshots) > 0 && !IsDeploy(action) {
+		return nil, ErrDataRequest
 	}
 	// RemoveForBroker's probe and PreviewBrokerRemoval are the only transient
 	// plans that carry it: they are never saved or sent.
@@ -486,6 +582,18 @@ func (s *Service) Plan(ctx context.Context, in PlanInput) (*Record, error) {
 	}
 	if blocking != nil {
 		return nil, &BlockedError{blocking}
+	}
+	// Nothing that restores or accepts has rollback: it restores containers.
+	var dataImages map[string]string
+	if data > 0 {
+		in.RollbackIfSupported = false
+		if action, dataImages, err = s.prepareData(ctx, &in, action); err != nil {
+			return nil, err
+		}
+		// A start of accepted data takes the project as it is.
+		if action == ActionStart {
+			in.Services = slices.Clone(in.AcceptData)
+		}
 	}
 	// A stack that uses the broker never deploys to a host, so the actions that
 	// use the project say so, as the dill program's gate refuses them; stopping
@@ -525,10 +633,23 @@ func (s *Service) Plan(ctx context.Context, in PlanInput) (*Record, error) {
 		return nil, err
 	}
 	client, desc := d.client, d.desc
+	// A refusal over unknown data says whose, which no record may.
+	defer func() {
+		var refused *Refused
+		if errors.As(err, &refused) {
+			if refused.Refusal.GetReason() == ReasonDataUnknown {
+				s.note(ctx, client, in.Stack, in.Host, unknownOf(refused.Refusal.GetDataUnknown()), false)
+			}
+			refused.Upgrade = upgradeHint(refused.Refusal.GetReason(), desc.GetAgentVersion(), s.BrineVersion)
+		}
+	}()
 	if in.Rollback && !recovers(desc.GetDeploy()) {
 		return nil, ErrRollbackUnsupported
 	}
-	rollbackSupported := IsDeploy(action) && recovers(desc.GetDeploy())
+	rollbackSupported := IsDeploy(action) && data == 0 && recovers(desc.GetDeploy())
+	if err := snapshotPlanError(desc.GetDeploy(), &agentapi.DeployRequest{SkipSnapshots: in.SkipSnapshots, Restore: in.Restore, AcceptData: in.AcceptData}); err != nil {
+		return nil, err
+	}
 	in.Rollback = in.Rollback || (in.RollbackIfSupported && rollbackSupported)
 	if in.AllowBrokerRemoval {
 		labelled, err := bounded(ctx, PlanAnswerTimeout, PhaseAnswer, func(ctx context.Context) ([]string, error) {
@@ -551,8 +672,32 @@ func (s *Service) Plan(ctx context.Context, in PlanInput) (*Record, error) {
 		plan     *agentapi.DeployPlan
 		req      *agentapi.DeployRequest
 		fallback string
+		earlier  *Record
 	)
-	if action == ActionRecover {
+	if from := cmp.Or(in.GoBack, in.base); from != "" && action == ActionUp {
+		var pinned map[string]string
+		var jobs map[string]string
+		at := in
+		at.GoBack = from
+		if earlier, pinned, jobs, err = s.earlier(ctx, at); err != nil {
+			if in.GoBack == "" { // nobody asked to go back: a restore needed it
+				err = fmt.Errorf("%w: %w", ErrRestoreBase, err)
+			}
+			return nil, err
+		}
+		var old agentapi.DeployRequest
+		if err := protojson.Unmarshal(earlier.Request, &old); err != nil {
+			return nil, ErrUnreadable
+		}
+		in.Entrypoint = old.GetRecipe().GetEntrypoint()
+		upload = &agentapi.UploadProjectResponse{SnapshotId: earlier.SnapshotID, Digest: earlier.ArchiveDigest}
+		req = request(&in, action, earlier.SnapshotID)
+		maps.Copy(pinned, dataImages)
+		req.Images, req.JobImages = pinned, jobs
+		if plan, err = s.planProject(ctx, client, desc, in, action, req); err != nil {
+			return nil, err
+		}
+	} else if action == ActionRecover {
 		// A recover takes no project: it acts on the containers that are there,
 		// whether or not the stack's files can still be read.
 		req = request(&in, action, "")
@@ -565,19 +710,15 @@ func (s *Service) Plan(ctx context.Context, in PlanInput) (*Record, error) {
 			return nil, err
 		}
 		req = request(&in, action, upload.GetSnapshotId())
-		withVars := proto.Clone(req).(*agentapi.DeployRequest)
-		withVars.Recipe.Variables = in.Variables
-		// Dill reads the secret files while it plans, so they are written first, as
-		// they are for a local plan.
-		if writesSecrets(action) {
-			if _, err := bounded(ctx, PlanAnswerTimeout, PhaseAnswer, func(ctx context.Context) ([]secretfiles.Requirement, error) {
-				return s.writeSecrets(ctx, client, desc, in.Stack, in.Host, withVars.Recipe)
-			}); err != nil {
+		if len(in.Restore) > 0 { // no earlier deploy gives the images
+			if !supportOf(desc).PinnedImages {
+				return nil, ErrPinnedUnsupported
+			}
+			if req.Images, req.JobImages, err = s.currentImages(ctx, client, desc, in, action, req, dataImages); err != nil {
 				return nil, err
 			}
 		}
-		plan, err = s.planAsk(ctx, client, withVars)
-		if err != nil {
+		if plan, err = s.planProject(ctx, client, desc, in, action, req); err != nil {
 			return nil, err
 		}
 	} else {
@@ -588,6 +729,11 @@ func (s *Service) Plan(ctx context.Context, in PlanInput) (*Record, error) {
 		if err != nil {
 			return nil, err
 		}
+	}
+	// A deploy of the current source covers every service, so what it does not
+	// name is not unknown. Any other plan may leave one out.
+	if IsDeploy(action) && !in.scoped() {
+		s.note(ctx, client, in.Stack, in.Host, unknownOf(plan.GetDataUnknown()), data == 0 && in.GoBack == "")
 	}
 	var found onHost
 	foreign := false
@@ -615,9 +761,16 @@ func (s *Service) Plan(ctx context.Context, in PlanInput) (*Record, error) {
 		return nil, err
 	}
 	digest := ""
+	var digests map[string]string
 	if req.GetRecipe() != nil {
 		if digest, err = s.Store.Digest(in.Variables); err != nil {
 			return nil, err
+		}
+		digests = map[string]string{}
+		for name, value := range in.Variables {
+			if digests[name], err = s.Store.Digest(map[string]string{name: value}); err != nil {
+				return nil, err
+			}
 		}
 	}
 	reqJSON, err := protojson.Marshal(req)
@@ -632,12 +785,28 @@ func (s *Service) Plan(ctx context.Context, in PlanInput) (*Record, error) {
 		RequestID: id, Stack: in.Stack, Host: in.Host, EngineID: engine,
 		CreatedAt: time.Now().UTC(), Actor: in.Actor, Action: action, Fallback: fallback,
 		Source: in.Source.Kind, Revision: in.Source.Revision,
-		Request: reqJSON, VariablesDigest: digest, Plan: planJSON,
-		StackOnHost: found.containers, TakeOver: found.needsTakeOver(), TakeOverResources: found.resources, TakeOverVolumes: found.volumes, VolumesUnknown: found.volumesUnknown,
+		Request: reqJSON, VariablesDigest: digest, VariableDigests: digests, Plan: planJSON,
+		StackOnHost: found.containers, TakeOver: found.needsTakeOver(), TakeOverResources: found.resources, TakeOverContainers: found.others && found.needsTakeOver(), TakeOverVolumes: found.volumes, VolumesUnknown: found.volumesUnknown,
 		NotDeployedByBrine: foreign, State: StateReviewed,
 		RollbackSupported: rollbackSupported,
+		Unrecorded:        in.unrecorded,
 	}
-	if upload != nil {
+	if earlier != nil {
+		// The source is the earlier deploy's, not the workspace or checkout now.
+		rec.Source, rec.Revision = earlier.Source, earlier.Revision
+		rec.SnapshotID, rec.ArchiveDigest = earlier.SnapshotID, earlier.ArchiveDigest
+		// Of a deploy that went back itself, when the version first ran.
+		from := earlier.CreatedAt
+		if earlier.GoBackFrom != nil {
+			from = *earlier.GoBackFrom
+		}
+		if in.GoBack != "" {
+			rec.GoBack, rec.GoBackFrom = earlier.RequestID, &from
+		}
+		if data > 0 {
+			rec.Base = earlier.RequestID
+		}
+	} else if upload != nil {
 		rec.SnapshotID, rec.ArchiveDigest = upload.GetSnapshotId(), upload.GetDigest()
 		if rec.Revision != "" && in.Source.Verify != nil && !in.Source.Verify() {
 			rec.Revision = ""
@@ -663,6 +832,84 @@ func (s *Service) Plan(ctx context.Context, in PlanInput) (*Record, error) {
 		}
 	}
 	return rec, nil
+}
+
+// currentImages are the images a restore with no earlier deploy runs: of each
+// restored service its snapshot's, and of every other service and job the one
+// the host has for the current project now. A plan of req without the restore
+// names them. A service whose image is not on the host is named, not pulled.
+func (s *Service) currentImages(ctx context.Context, client agentapi.HostServiceClient, desc *agentapi.DescribeResponse, in PlanInput, action string, req *agentapi.DeployRequest, restored map[string]string) (services, jobs map[string]string, err error) {
+	probe := proto.Clone(req).(*agentapi.DeployRequest)
+	probe.Restore = nil
+	plan, err := s.planProject(ctx, client, desc, in, action, probe)
+	if err != nil {
+		return nil, nil, err
+	}
+	services, jobs = maps.Clone(restored), map[string]string{}
+	var missing []string
+	for _, image := range plan.GetImages().GetItems() {
+		for _, service := range image.GetServices() {
+			switch {
+			case services[service] != "":
+			case image.GetId() == "":
+				missing = append(missing, service)
+			default:
+				services[service] = image.GetId()
+			}
+		}
+		for _, job := range image.GetJobs() {
+			if image.GetId() != "" {
+				jobs[job] = image.GetId()
+			}
+		}
+	}
+	if len(missing) > 0 {
+		slices.Sort(missing)
+		return nil, nil, fmt.Errorf("%w of %s; pull it on the host first", ErrImageMissing, strings.Join(missing, ", "))
+	}
+	return services, jobs, nil
+}
+
+// planProject asks for the plan of req, which names an uploaded project, with
+// the variables' values.
+func (s *Service) planProject(ctx context.Context, client agentapi.HostServiceClient, desc *agentapi.DescribeResponse, in PlanInput, action string, req *agentapi.DeployRequest) (*agentapi.DeployPlan, error) {
+	withVars := proto.Clone(req).(*agentapi.DeployRequest)
+	withVars.Recipe.Variables = in.Variables
+	// Dill reads the secret files while it plans, so they are written first, as
+	// they are for a local plan.
+	if writesSecrets(action) {
+		if _, err := bounded(ctx, PlanAnswerTimeout, PhaseAnswer, func(ctx context.Context) ([]secretfiles.Requirement, error) {
+			return s.writeSecrets(ctx, client, desc, in.Stack, in.Host, withVars.Recipe)
+		}); err != nil {
+			return nil, err
+		}
+	}
+	return s.planAsk(ctx, client, withVars)
+}
+
+// earlier reads the deploy to go back to and asks the host whether it still can.
+func (s *Service) earlier(ctx context.Context, in PlanInput) (r *Record, services, jobs map[string]string, err error) {
+	r, err = s.Store.Load(in.Stack, in.GoBack)
+	if errors.Is(err, ErrNotFound) {
+		return nil, nil, nil, &GoBackError{"Brine no longer has that deploy"}
+	} else if err != nil {
+		return nil, nil, nil, err
+	}
+	born, err := s.known(in.Stack)
+	if err != nil {
+		return nil, nil, nil, err
+	}
+	if r.CreatedAt.Before(born) {
+		return nil, nil, nil, &GoBackError{"it was a deploy of a deleted stack of this name"}
+	}
+	g, err := bounded(ctx, PlanAnswerTimeout, PhaseAnswer, func(ctx context.Context) (*GoBacks, error) {
+		return s.GoBacks(ctx, in.Stack, in.Host)
+	})
+	if err != nil {
+		return nil, nil, nil, err
+	}
+	services, jobs, err = g.Images(r)
+	return r, services, jobs, err
 }
 
 // plan asks the host for a plan, or returns its refusal.
@@ -949,7 +1196,24 @@ type SourceError struct{ err error }
 func (e *SourceError) Error() string { return e.err.Error() }
 func (e *SourceError) Unwrap() error { return e.err }
 
-func (s *Service) upload(ctx context.Context, c agentapi.HostServiceClient, in PlanInput) (*agentapi.UploadProjectResponse, error) {
+// uploadBusy reports whether an agent refused an upload because others are
+// running. Releases up to v0.19 say so as a limit, by these words.
+func uploadBusy(err error) bool {
+	switch agentapi.ReasonOf(err) {
+	case agentapi.ReasonBusy:
+		return true
+	case agentapi.ReasonLimitExceeded:
+		return status.Convert(err).Message() == "too many uploads are running"
+	}
+	return false
+}
+
+func (s *Service) upload(ctx context.Context, c agentapi.HostServiceClient, in PlanInput) (_ *agentapi.UploadProjectResponse, err error) {
+	defer func() {
+		if uploadBusy(err) {
+			err = ErrHostBusy
+		}
+	}()
 	archive, err := in.Source.Archive()
 	if err != nil {
 		return nil, &SourceError{err}
@@ -1000,6 +1264,7 @@ type onHost struct {
 	resources      bool     // containers, or resources the plan acts on or reuses
 	volumes        []string // volumes of the stack's name, with their data
 	volumesUnknown bool     // whether there are any could not be read
+	others         bool     // containers of the stack that no update set aside
 }
 
 func (o onHost) needsTakeOver() bool {
@@ -1082,7 +1347,7 @@ func (s *Service) takeOver(ctx context.Context, c agentapi.HostServiceClient, in
 		if engine.SetAside(engine.ContainerInfo{Name: ct.GetName(), Stack: ct.GetStack()}) {
 			aside[ct.GetName()] = true
 		} else {
-			found.resources = true
+			found.resources, found.others = true, true
 		}
 		for k := range ct.GetLabels() {
 			if k == "dill.secret-enabled" || strings.HasPrefix(k, "dill.broker") {
@@ -1172,6 +1437,20 @@ func (s *Service) keep(r *Record, res *agentapi.DeployResult) error {
 	if r.Final() && (res.GetOutcome() == OutcomeRunning || res.GetOutcome() == "") {
 		return nil
 	}
+	// Dill does not keep why it declined: only the answer of the Apply has it,
+	// and a later Status must not lose it.
+	if before := ResultOf(r); res.GetOutcome() == OutcomeDeclined && len(res.GetChecks()) == 0 && res.GetDetail() == "" {
+		res.Checks, res.Detail = before.GetChecks(), before.GetDetail()
+	}
+	// While a request runs, Dill's record holds a step that has begun as it
+	// would read if the process ended in it: unknown, interrupted. It has not.
+	if res.GetOutcome() == OutcomeRunning {
+		for _, step := range res.GetResources() {
+			if step.GetState() == "unknown" && step.GetReason() == "interrupted" {
+				step.State, step.Reason, step.Detail = "running", "", ""
+			}
+		}
+	}
 	data, err := protojson.Marshal(res)
 	if err != nil {
 		return err
@@ -1182,6 +1461,9 @@ func (s *Service) keep(r *Record, res *agentapi.DeployResult) error {
 	r.Acknowledged = res.GetAcknowledged()
 	if r.Outcome != "" {
 		r.State = StateRecorded
+	}
+	if r.Final() && r.AfterSave == nil {
+		r.AfterSave = s.afterSave(context.Background(), r)
 	}
 	if err := s.Store.Save(r); err != nil {
 		return err
@@ -1201,6 +1483,12 @@ type ApplyInput struct {
 	// Confirm is the stack name the operator typed. A teardown is sent only
 	// when it is the stack's exact name.
 	Confirm string
+	// RestoreUnrecorded are the IDs of the snapshots the operator confirmed
+	// restoring though no record of this stack saved them.
+	RestoreUnrecorded []string
+	// BeforeSend, when set, runs once every check has passed and before the
+	// request is saved as sending. If it fails, nothing is sent.
+	BeforeSend func() error
 	// brokerMigration lets a request that acknowledges the broker's labels be
 	// sent on a stack the retired broker protects. Only RemoveForBroker sets it,
 	// for the plan it has just made, so a review it left behind (Brine stopped
@@ -1251,8 +1539,13 @@ func (s *Service) Apply(ctx context.Context, in ApplyInput) (*Run, error) {
 	if acknowledged && !removes(rec.ActionName()) {
 		return nil, ErrUnreadable
 	}
-	if (rec.ActionName() == ActionTeardown || acknowledged) && (rec.Stack == "" || in.Confirm != rec.Stack) {
+	if rec.ConfirmedByName() && (rec.Stack == "" || in.Confirm != rec.Stack) {
 		return nil, ErrConfirmStack
+	}
+	for _, u := range rec.Unrecorded {
+		if !slices.Contains(in.RestoreUnrecorded, u.ID) {
+			return nil, ErrUnrecordedSnapshot
+		}
 	}
 	// Read again: the stack may have become protected since the review, and a
 	// state that cannot be read refuses.
@@ -1283,6 +1576,14 @@ func (s *Service) Apply(ctx context.Context, in ApplyInput) (*Run, error) {
 	if err != nil {
 		return nil, err
 	}
+	// Likewise the images: without them it would deploy by tag.
+	if pinned(req) && !supportOf(desc).PinnedImages {
+		return nil, ErrPinnedUnsupported
+	}
+	// Likewise what it saves, restores or accepts: an older agent ignores them.
+	if err := snapshotPlanError(desc.GetDeploy(), req); err != nil {
+		return nil, err
+	}
 	// Asked again: the agent may have been replaced by an older one since the
 	// review, and it would run this without the rollback.
 	if req.GetRollback() && !recovers(desc.GetDeploy()) {
@@ -1301,6 +1602,11 @@ func (s *Service) Apply(ctx context.Context, in ApplyInput) (*Run, error) {
 		// The files are written again, as the dill program writes them before a
 		// start or restart. Only a deploy settles what the stack requires.
 		if _, err := s.writeSecrets(ctx, client, desc, rec.Stack, rec.Host, req.GetRecipe()); err != nil {
+			return nil, err
+		}
+	}
+	if in.BeforeSend != nil {
+		if err := in.BeforeSend(); err != nil {
 			return nil, err
 		}
 	}
@@ -1370,7 +1676,23 @@ func (s *Service) drive(ctx context.Context, c agentapi.HostServiceClient, stack
 		case m.GetEvent() != nil:
 			run.add(m.GetEvent())
 		case m.GetResult() != nil:
-			save(func(rec *Record) error { return s.keep(rec, m.GetResult()) })
+			var unknown *[]Unknown
+			touched := len(req.GetRestore())+len(req.GetAcceptData()) > 0 && m.GetResult().GetOutcome() != OutcomeSucceeded &&
+				m.GetResult().GetOutcome() != OutcomeDeclined
+			// A declined result has the reason alone; the plan says whose.
+			declined := m.GetResult().GetReason() == ReasonDataUnknown
+			if (touched || declined) && req.GetRecipe() != nil {
+				unknown = s.askUnknown(ctx, c, req)
+			}
+			save(func(rec *Record) error {
+				if unknown != nil && touched {
+					rec.HostUnknown = unknown
+				}
+				return s.keep(rec, m.GetResult())
+			})
+			if unknown != nil && declined && final != nil {
+				s.note(ctx, c, stack, final.Host, *unknown, false)
+			}
 			run.setResult(m.GetResult())
 			return
 		case m.GetRefusal() != nil:
@@ -1386,6 +1708,9 @@ func (s *Service) drive(ctx context.Context, c agentapi.HostServiceClient, stack
 				rec.State, rec.Outcome, rec.Reason = StateRecorded, OutcomeDeclined, ref.GetReason()
 				return s.Store.Save(rec)
 			})
+			if ref.GetReason() == ReasonDataUnknown && final != nil {
+				s.note(ctx, c, stack, final.Host, unknownOf(ref.GetDataUnknown()), false)
+			}
 			return
 		}
 	}

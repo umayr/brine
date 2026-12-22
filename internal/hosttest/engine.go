@@ -54,6 +54,8 @@ type Engine struct {
 	// ListDelay holds back every list, as a slow host does. It ends when the
 	// call's context does.
 	ListDelay time.Duration
+	// OnList runs as a list arrives, once it is counted, with no lock held.
+	OnList func()
 	// Down makes every read fail as an engine that is not answering.
 	Down bool
 	// OnChange runs when a change arrives, before it takes effect, and with no
@@ -157,8 +159,11 @@ func (e *Engine) ListContainers(ctx context.Context) ([]engine.ContainerInfo, er
 	e.mu.Lock()
 	e.lists++
 	e.calls++
-	down, delay := e.Down, e.ListDelay
+	down, delay, arrived := e.Down, e.ListDelay, e.OnList
 	e.mu.Unlock()
+	if arrived != nil {
+		arrived()
+	}
 	if delay > 0 {
 		select {
 		case <-time.After(delay):

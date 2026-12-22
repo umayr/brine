@@ -53,7 +53,7 @@ func (a fixtureAgent) Describe(context.Context, *agentapi.DescribeRequest) (*age
 	}
 	return &agentapi.DescribeResponse{
 		Engine: &agentapi.EngineInfo{Id: "docker:fixture", Kind: agentapi.EngineKind_ENGINE_KIND_DOCKER},
-		Deploy: &agentapi.DeployInfo{Api: hostdeploy.DeployAPI, Actions: actions},
+		Deploy: &agentapi.DeployInfo{Api: hostdeploy.DeployAPI, Actions: actions, PlanImages: true, PinnedImages: a.rollback, Snapshots: a.rollback, Restore: a.rollback},
 		Access: a.access(),
 	}, nil
 }
@@ -73,6 +73,9 @@ func (fixtureAgent) UploadProject(stream grpc.ClientStreamingServer[agentapi.Upl
 func (a fixtureAgent) Plan(_ context.Context, r *agentapi.PlanRequest) (*agentapi.PlanResponse, error) {
 	req := r.GetRequest()
 	plan := &agentapi.DeployPlan{Stack: req.GetStack(), Action: req.GetAction().String(), Digest: "fixture-digest"}
+	if action := req.GetAction(); action == agentapi.DeployAction_DEPLOY_ACTION_UP || action == agentapi.DeployAction_DEPLOY_ACTION_UNSPECIFIED {
+		plan.Images = &agentapi.PlanImages{Items: []*agentapi.PlannedImage{{Reference: fixtureUpdateImage, Pull: "missing", Services: []string{"web"}}}}
+	}
 	if a.rollback {
 		if answer := rollbackPlan(req, plan); answer != nil {
 			return answer, nil
@@ -173,11 +176,13 @@ func (fixtureAgent) SecretStatus(_ context.Context, r *agentapi.SecretStatusRequ
 // synthetic agent served in this process, as Brine's own agent is, so the stack
 // pages render as they do in Brine. It returns the deploy record store, where
 // the fixtures seed history. With gitStacks, two Git stacks are added too, and
-// with rollback the stack "reports", whose plan cannot roll back.
+// with rollback the stacks "reports", whose plan cannot roll back, and "library".
 func enableFixtureLocalDeploys(h *web.Handler, st *store.FSStore, dir string, gitStacks, rollback bool, eng *fixtureEngine) (func(), *hostdeploy.Store, error) {
 	if rollback {
-		if _, err := st.Create(rollbackRefusedStack, fixturePkl(rollbackRefusedStack)); err != nil {
-			return nil, nil, err
+		for _, name := range []string{rollbackRefusedStack, earlierStack} {
+			if _, err := st.Create(name, fixturePkl(name)); err != nil {
+				return nil, nil, err
+			}
 		}
 	}
 	if gitStacks {
@@ -215,10 +220,17 @@ func enableFixtureLocalDeploys(h *web.Handler, st *store.FSStore, dir string, gi
 	svc := hostdeploy.New(fixtureLocalDir{local}, records, nil)
 	// The fixture's data has no process quarantine record.
 	svc.Quarantine = func(string) error { return nil }
+	if rollback {
+		if err := seedUnknownData(records); err != nil {
+			local.Close()
+			return nil, nil, err
+		}
+		if err := seedEarlierDeploys(records); err != nil {
+			local.Close()
+			return nil, nil, err
+		}
+	}
 	h.EnableHostDeploys(svc)
-	h.SetServiceImages(func(context.Context, *store.Stack) (map[string]hostdeploy.ServiceImage, error) {
-		return map[string]hostdeploy.ServiceImage{"web": {PullPolicy: "missing"}}, nil
-	})
 	h.EnableLocalDeploys()
 	return local.Close, records, nil
 }
@@ -226,6 +238,20 @@ func enableFixtureLocalDeploys(h *web.Handler, st *store.FSStore, dir string, gi
 // agentEngine gives the agent the engine reads it asks for beyond what the
 // fixture engine already answers.
 type agentEngine struct{ *fixtureEngine }
+
+// ListImages also has the images the fixture's snapshots were saved with; the
+// expired safety copy's is gone.
+func (e agentEngine) ListImages(ctx context.Context) ([]engine.ImageInfo, error) {
+	images, err := e.fixtureEngine.ListImages(ctx)
+	if err != nil {
+		return nil, err
+	}
+	for _, c := range []string{"a", "b"} {
+		id := "sha256:" + hexRun(c, 64)
+		images = append(images, engine.ImageInfo{ID: id[7:19], FullID: id})
+	}
+	return images, nil
+}
 
 func (e agentEngine) ReadHostDetails(context.Context) (engine.HostDetails, error) {
 	if e.scenario == "unavailable" {

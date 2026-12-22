@@ -10,7 +10,6 @@ import (
 	"github.com/umayr/brine/internal/agentapi"
 	"github.com/umayr/brine/internal/engine"
 	"github.com/umayr/brine/internal/hostdeploy"
-	"github.com/umayr/brine/internal/store"
 )
 
 // The review of a new stack, on this machine or a paired host, names the volumes
@@ -84,7 +83,7 @@ func automatedDeploysRefuse(t *testing.T, target string) {
 func platformRig(t *testing.T, target string) *deployRig {
 	t.Helper()
 	r, _ := updateRig(t, target, newImage())
-	r.handler.serviceImages = platformImages
+	setPlatform(r)
 	return r
 }
 
@@ -130,7 +129,7 @@ func TestUpdateWithPlatformAndNoLoginNeededStillWorks(t *testing.T) {
 					t.Fatalf("checked %v: %s", r.host.checked, body)
 				}
 				_, err := r.handler.updatePlan(context.Background(), hostdeploy.PlanInput{Host: map[string]string{"paired": "h1", "local": hostdeploy.LocalHost}[target]},
-					hostdeploy.UpdatePulls{Images: []string{webImage}, Platform: []string{"db"}, Users: map[string][]string{webImage: {"web"}}},
+					hostdeploy.UpdatePulls{Images: []hostdeploy.Pull{{Ref: webImage}}, Platform: []string{"db"}, Users: map[string][]string{webImage: {"web"}}},
 					credentials(), func(string) {})
 				var refused *PlatformLoginError
 				if name == "open" && !errors.Is(err, ErrRegistryLogin) || name == "unclear" && !errors.As(err, &refused) {
@@ -141,8 +140,9 @@ func TestUpdateWithPlatformAndNoLoginNeededStillWorks(t *testing.T) {
 	}
 }
 
-func platformImages(context.Context, *store.Stack) (map[string]hostdeploy.ServiceImage, error) {
-	return map[string]hostdeploy.ServiceImage{"web": {}, "db": {Platform: "linux/arm64"}}, nil
+// setPlatform has db set a platform, which the rig's agent cannot pull for.
+func setPlatform(r *deployRig) {
+	r.host.images[1].Platform = "linux/arm64"
 }
 
 func credentials() []engine.RegistryPullCredentials {
@@ -183,7 +183,7 @@ func TestUpdateWithoutRollbackStillRefusesWhatCannotBeApplied(t *testing.T) {
 			out := r.post("/web/stacks/web/host/update-pull", url.Values{}).Body.String()
 			_, review, _ := strings.Cut(out, htmlMarker+"\n")
 			id := requestID(t, review)
-			r.handler.serviceImages = platformImages
+			setPlatform(r)
 			r.host.access = map[string]agentapi.ImageAccess{webImage: agentapi.ImageAccess_IMAGE_ACCESS_LOGIN_REQUIRED}
 			pulled := len(r.host.pulled)
 			again := r.plan(url.Values{"action": {"update"}, "rollback": {"off"}, "request": {id}})

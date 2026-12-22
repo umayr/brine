@@ -103,10 +103,16 @@ type stackDetailData struct {
 	HostCanRunJob      bool
 	KnownJobs          []string
 	HostActionsUnknown bool
+	// HostNoUpdate says why Update is not offered by a host that lists it.
+	HostNoUpdate string
+	// Earlier is set while the host runs a version the operator went back to.
+	Earlier *earlierVersion
 	// SetAside names the containers an interrupted update left set aside, which
 	// HostCanRecover says the host can settle. RecoverBlocked is set while an
 	// unresolved request has to be acknowledged first.
-	SetAside                       []string
+	SetAside []string
+	// DataUnknown are the services a restore left with unknown data.
+	DataUnknown                    []unknownView
 	HostCanRecover, RecoverBlocked bool
 	// BrokerLabelled names the stack's containers that carry Dill's secret
 	// broker or secret-enabled labels, with those labels: "web-1 (dill.secret-enabled)".

@@ -2,6 +2,7 @@ package api
 
 import (
 	"bufio"
+	"context"
 	"encoding/json"
 	"fmt"
 	"io"
@@ -130,6 +131,27 @@ func (h *imageHandler) remove(w http.ResponseWriter, r *http.Request) {
 	rm, ok := h.hosts.pairedHost(w, r)
 	if !ok {
 		return
+	}
+	// An image kept for going back goes only when the caller says so.
+	if r.URL.Query().Get("kept") != "true" {
+		var list func(context.Context) ([]engine.ImageInfo, error)
+		if rm != nil {
+			if changeRefused(w, rm) {
+				return
+			}
+			list = rm.engine.ListImages
+		} else {
+			list = h.agent.Engine().ListImages
+		}
+		images, err := list(r.Context())
+		if err != nil {
+			writeError(w, http.StatusServiceUnavailable, "The images could not be read, so whether this one is kept for going back is not known. Nothing was removed")
+			return
+		}
+		if label := engine.RemovesKept(images, id); label != "" {
+			writeError(w, http.StatusConflict, engine.KeptRefusal(label)+" Send kept=true to remove it anyway. Nothing was removed")
+			return
+		}
 	}
 	if rm != nil {
 		h.hosts.removeImage(w, r, rm, id, force)

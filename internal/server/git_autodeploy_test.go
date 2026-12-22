@@ -237,6 +237,15 @@ func TestGitAutoStatusSaysWhatAPassCameTo(t *testing.T) {
 	}
 }
 
+// A lock that stayed busy is not reported as a failed pull.
+func TestGitAutoDeployReasonOfABusyStack(t *testing.T) {
+	for err, want := range map[error]string{web.ErrGitStackBusy: "stack_busy", web.ErrGitPull: "git_pull_failed"} {
+		if got := gitAutoDeployReason(nil, fmt.Errorf("%w: x", err)); got != want {
+			t.Errorf("%v: %s, want %s", err, got, want)
+		}
+	}
+}
+
 // The poller hands each pass to the pages, and forgets a stack that turned
 // auto-deploy off.
 func TestGitAutoDeployNotesEachPassAndForgetsAStackTurnedOff(t *testing.T) {

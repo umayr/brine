@@ -287,6 +287,28 @@ func TestStatusAfterLostStreamResolves(t *testing.T) {
 	}
 }
 
+// A step that is under way reads as running, not as Dill's placeholder for a
+// process that ended in it.
+func TestRunningStepIsNotShownInterrupted(t *testing.T) {
+	f := newFake()
+	s, in := setup(t, f)
+	rec, _ := s.Plan(context.Background(), in)
+	f.apply = &applyStream{end: errors.New("connection lost")}
+	run, _ := s.Apply(context.Background(), applyIn(rec, in))
+	wait(t, run)
+	step := &agentapi.ResourceResult{Resource: &agentapi.DeployResource{Kind: "job", Name: "migrate"}, State: "unknown", Reason: "interrupted", Detail: "the process ended while this step was running"}
+	// In this order: a final outcome is never put back to running.
+	for _, c := range [][2]string{{OutcomeRunning, "running"}, {OutcomeUnknown, "unknown"}} {
+		outcome, want := c[0], c[1]
+		f.status = result(outcome, "")
+		f.status.GetResult().Resources = []*agentapi.ResourceResult{{Resource: step.Resource, State: step.State, Reason: step.Reason, Detail: step.Detail}}
+		got, _, err := s.Refresh(context.Background(), "web", rec.RequestID, "h1")
+		if err != nil || ResultOf(got).GetResources()[0].GetState() != want {
+			t.Fatalf("%s: %v %v", outcome, ResultOf(got), err)
+		}
+	}
+}
+
 func TestUnknownBlocksUntilAcknowledged(t *testing.T) {
 	f := newFake()
 	s, in := setup(t, f)

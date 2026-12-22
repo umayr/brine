@@ -168,3 +168,10 @@ details.stack-help .ui-raw { margin-top: var(--space-1-5); }
    screen, where the items wrap, it stays under its badge instead */
 .stack-drift .ui-statusline-note { order: 1; }
 @media (max-width: 680px) { .stack-drift .ui-statusline-note { order: 0; } }
+
+/* saved data: what a review saves and restores, and the stack's snapshots */
+.stack-snapshot-steps ul, .stack-snapshot-rows { display: grid; gap: var(--space-3); }
+.stack-snapshot-row { display: grid; gap: var(--space-2); padding: var(--space-3); }
+.stack-snapshot-row .stack-mono { overflow-wrap: anywhere; }
+#stack-snapshots { min-block-size: 1px; }
+#stack-snapshots:not(:empty) { margin-block-start: var(--space-4); }

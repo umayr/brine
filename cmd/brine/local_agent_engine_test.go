@@ -90,7 +90,7 @@ func startOwnAgent(t *testing.T) *ownAgentRig {
 	// folder, and refuses later changes on that engine while markers name several
 	// folders. Registered before the agent's Close, this runs after it.
 	t.Cleanup(func() { removeStateMarkers(t, address, filepath.Join(data, "local-agent", "state")) })
-	own, err := startLocalAgent(data, filepath.Join(data, "secrets"), kind, address, containers, t.Logf)
+	own, err := startLocalAgent(data, filepath.Join(data, "secrets"), "", kind, address, containers, t.Logf)
 	if err != nil {
 		t.Fatal(err)
 	}

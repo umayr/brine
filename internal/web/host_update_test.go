@@ -68,6 +68,10 @@ func newImage() *agentapi.PlannedChange {
 		Fields: []*agentapi.PlannedField{{Name: "image_id", Before: "111111111111", After: "222222222222"}}}
 }
 
+func planImage(ref, service string) *agentapi.PlannedImage {
+	return &agentapi.PlannedImage{Reference: ref, Pull: "missing", Services: []string{service}}
+}
+
 // updateRig is a stack of two images whose plan after the pull is after.
 func updateRig(t *testing.T, target string, after *agentapi.PlannedChange) (*deployRig, string) {
 	t.Helper()
@@ -80,9 +84,7 @@ func updateRig(t *testing.T, target string, after *agentapi.PlannedChange) (*dep
 	}
 	records := t.TempDir()
 	r.svc.Store = hostdeploy.NewStore(records)
-	r.handler.serviceImages = func(context.Context, *store.Stack) (map[string]hostdeploy.ServiceImage, error) {
-		return map[string]hostdeploy.ServiceImage{"web": {PullPolicy: "missing"}, "db": {PullPolicy: "missing"}}, nil
-	}
+	r.host.images = []*agentapi.PlannedImage{planImage(webImage, "web"), planImage(dbImage, "db")}
 	r.host.answer = func(req *agentapi.DeployRequest) []*agentapi.PlannedChange {
 		if req.GetPull() == agentapi.PullPolicy_PULL_POLICY_ALWAYS {
 			return []*agentapi.PlannedChange{unchanged(), pullChange(webImage, "web"), pullChange(dbImage, "db")}
@@ -184,7 +186,7 @@ func TestUpdateStopsAtAFailedPull(t *testing.T) {
 		end        error
 	}{
 		{"refused", "The pull of " + dbImage + " failed.", []string{`{"error":"the engine reported a pull error"}`}, errors.New("internal")},
-		{"no login", "its registry needs a login, or did not accept the one given.", []string{`{"error":"` + agentapi.PullLoginText + `"}`}, errors.New("internal")},
+		{"no login", "registry login missing or refused.", []string{`{"error":"` + agentapi.PullLoginText + `"}`}, errors.New("internal")},
 		{"lost", "The pull of " + dbImage + " could not be confirmed.", []string{`{"status":"Pulling"}`}, errors.New("connection lost")},
 		{"silent", "The pull of " + dbImage + " could not be confirmed.", nil, nil},
 	} {
@@ -258,14 +260,17 @@ func TestUpdatePullCredentialsDoNotLeak(t *testing.T) {
 	}
 }
 
-// A platform cannot be asked of a pull through the agent, so nothing is pulled
+// An agent that cannot pull for a platform is not asked to: nothing is pulled
 // beforehand and the update pulls as it applies, saying so. That would override
-// pull policy never, so a project with both is refused. A service whose policy
-// is never is not pulled for.
+// pull policy never, so a project with both is refused.
 func TestUpdateWithAPlatformOrNeverPolicy(t *testing.T) {
+	platformed := func() *agentapi.PlannedImage {
+		image := planImage(webImage, "web")
+		image.Platform = "linux/arm64"
+		return image
+	}
 	r, _ := updateRig(t, "local", newImage())
-	images := map[string]hostdeploy.ServiceImage{"web": {Platform: "linux/arm64"}, "db": {}}
-	r.handler.serviceImages = func(context.Context, *store.Stack) (map[string]hostdeploy.ServiceImage, error) { return images, nil }
+	r.host.images[0] = platformed()
 	review := r.post("/web/stacks/web/host/plan", url.Values{"action": {"update"}}).Body.String()
 	for _, want := range []string{"cannot pull for the platform set by web", "may still be recreated", "data-host-apply-button"} {
 		if !strings.Contains(review, want) {
@@ -276,9 +281,8 @@ func TestUpdateWithAPlatformOrNeverPolicy(t *testing.T) {
 		t.Fatalf("pulled %v", r.host.pulled)
 	}
 
-	images["db"] = hostdeploy.ServiceImage{PullPolicy: "never"}
 	r, _ = updateRig(t, "local", newImage())
-	r.handler.serviceImages = func(context.Context, *store.Stack) (map[string]hostdeploy.ServiceImage, error) { return images, nil }
+	r.host.images[0], r.host.images[1].Pull = platformed(), "never"
 	for _, out := range []string{
 		r.post("/web/stacks/web/host/plan", url.Values{"action": {"update"}}).Body.String(),
 		r.post("/web/stacks/web/host/update-pull", url.Values{}).Body.String(),
@@ -295,7 +299,8 @@ func TestUpdateWithAPlatformOrNeverPolicy(t *testing.T) {
 		t.Fatalf("mixed: %d pulls, %d reviews", len(r.host.pulled), reviewed(t, r))
 	}
 
-	images["web"] = hostdeploy.ServiceImage{}
+	r, _ = updateRig(t, "local", newImage())
+	r.host.images[1].Pull = "never"
 	first := r.post("/web/stacks/web/host/plan", url.Values{"action": {"update"}}).Body.String()
 	if !strings.Contains(first, "pull policy never: db") || strings.Contains(first, dbImage) {
 		t.Fatalf("pull step: %s", first)
@@ -304,34 +309,32 @@ func TestUpdateWithAPlatformOrNeverPolicy(t *testing.T) {
 	if len(r.host.pulled) != 1 || r.host.pulled[0].GetReference() != webImage {
 		t.Fatalf("pulled %v", r.host.pulled)
 	}
-	// A service the project does not name is unknown, so nothing is pulled.
-	delete(images, "web")
-	r.host.pulled = nil
-	if out := r.post("/web/stacks/web/host/update-pull", url.Values{}).Body.String(); len(r.host.pulled) != 0 || !strings.Contains(out, "could not read which images") {
-		t.Fatalf("%s", out)
+}
+
+// An agent that pulls a platform is asked for the service's.
+func TestUpdatePullsTheServicesPlatform(t *testing.T) {
+	r, _ := updateRig(t, "paired", newImage())
+	r.host.features = []agentapi.Feature{agentapi.Feature_FEATURE_PULL_PLATFORM}
+	r.host.images[0].Platform = "linux/arm64"
+	r.host.images[1].Pull = "never"
+	out := r.post("/web/stacks/web/host/update-pull", url.Values{}).Body.String()
+	if len(r.host.pulled) != 1 || r.host.pulled[0].GetPlatform() != "linux/arm64" || !strings.Contains(out, "data-host-apply-button") {
+		t.Fatalf("pulled %v: %s", r.host.pulled, out)
 	}
 }
 
-// The plan holds no image ID for a container being created or changing its
-// image reference, and the review says a moved tag goes unnoticed there.
-func TestUpdateReviewSaysWhereAMovedTagIsNotDetected(t *testing.T) {
-	const warning = "A tag that moves after this review is not detected"
-	container := func(verb, field string) *agentapi.PlannedChange {
-		c := &agentapi.PlannedChange{Verb: verb, Resource: &agentapi.DeployResource{Kind: "container", Name: "web-app"}}
-		if field != "" {
-			c.Fields = []*agentapi.PlannedField{{Name: field, Before: "a", After: "b"}}
-		}
-		return c
+// An agent that reports no image list is not offered Update, and one asked for
+// anyway pulls nothing.
+func TestUpdateNeedsTheAgentsImageList(t *testing.T) {
+	r, _ := updateRig(t, "paired", newImage())
+	r.host.noImages = true
+	body := r.do("GET", "/stacks/web", r.session, nil).Body.String()
+	if strings.Contains(body, `id="host-update-button"`) || !strings.Contains(body, "Update is not offered") {
+		t.Fatalf("page: %s", body)
 	}
-	for _, tc := range []struct {
-		change *agentapi.PlannedChange
-		warns  bool
-	}{{container("create", ""), true}, {container("recreate", "image"), true}, {container("recreate", "image_id"), false}} {
-		r, _ := updateRig(t, "local", tc.change)
-		out := r.post("/web/stacks/web/host/update-pull", url.Values{}).Body.String()
-		if !strings.Contains(out, "data-host-apply-button") || strings.Contains(out, warning) != tc.warns {
-			t.Fatalf("%v: %s", tc.change, out)
-		}
+	out := r.post("/web/stacks/web/host/update-pull", url.Values{}).Body.String()
+	if len(r.host.pulled) != 0 || reviewed(t, r) != 0 || !strings.Contains(out, "update the agent") {
+		t.Fatalf("%v: %s", r.host.pulled, out)
 	}
 }
 

@@ -3,6 +3,7 @@ package web
 import (
 	"context"
 	"encoding/hex"
+	"errors"
 	"io"
 	"net/http/httptest"
 	"net/url"
@@ -31,6 +32,8 @@ type fakeUp struct {
 	// hang, when set, is the call's context: the upload never finishes, as on a
 	// slow link, until it ends.
 	hang context.Context
+	// refuse, when set, is the agent's answer to the upload.
+	refuse error
 	// sum is the SHA-256 the upload ended with, reported back as its digest
 	// as the agent does.
 	sum *[]byte
@@ -46,6 +49,9 @@ func (u fakeUp) CloseAndRecv() (*agentapi.UploadProjectResponse, error) {
 	if u.hang != nil {
 		<-u.hang.Done()
 		return nil, status.FromContextError(u.hang.Err()).Err()
+	}
+	if u.refuse != nil {
+		return nil, u.refuse
 	}
 	digest := "0123456789abcdef"
 	if u.sum != nil && len(*u.sum) > 0 {
@@ -71,14 +77,16 @@ func (a *fakeApply) Recv() (*agentapi.ApplyResponse, error) {
 // deployHost is a host agent as far as deploying goes.
 type deployHost struct {
 	agentapi.HostServiceClient
-	actions  []string // what Describe lists; "up" only when empty
-	planReqs []*agentapi.PlanRequest
-	existing []*agentapi.Container
-	status   *agentapi.RecordAnswer
-	uploads  int
-	applies  int
-	applied  *agentapi.ApplyRequest // the last request Apply was sent
-	verb     string
+	agentVersion  string
+	uploadRefusal error
+	actions       []string // what Describe lists; "up" only when empty
+	planReqs      []*agentapi.PlanRequest
+	existing      []*agentapi.Container
+	status        *agentapi.RecordAnswer
+	uploads       int
+	applies       int
+	applied       *agentapi.ApplyRequest // the last request Apply was sent
+	verb          string
 	// refusal, when set, is the host's answer to Plan.
 	refusal *agentapi.Refusal
 	// unevaluable refuses a plan that carries a recipe, as the host does when it
@@ -93,6 +101,9 @@ type deployHost struct {
 	// noResult ends Apply's stream without a result, as a host that is lost
 	// part way does: the record is not final.
 	noResult bool
+	// applyErr, when set, is Apply's error, as a connection lost with the
+	// request perhaps sent.
+	applyErr error
 	// hang, when set, never answers Plan, as a host whose engine froze;
 	// hangUpload never finishes an upload; hangDescribe accepts the connection
 	// and never answers Describe.
@@ -113,6 +124,15 @@ type deployHost struct {
 	// rollbackRefusal, when set, refuses a plan with rollback as unsupported,
 	// with this detail.
 	rollbackRefusal string
+	// images and checks are what an up plan reports. noImages is an agent that
+	// reports no image list; features are those it lists.
+	images   []*agentapi.PlannedImage
+	checks   *agentapi.PlanChecks
+	noImages bool
+	// pinned says the agent runs recorded images; snapshots are what it kept.
+	pinned    bool
+	snapshots []*agentapi.Snapshot
+	features  []agentapi.Feature
 	// resources are Apply's per-resource results; applyRefusal refuses Apply.
 	resources    []*agentapi.ResourceResult
 	applyRefusal *agentapi.Refusal
@@ -122,6 +142,34 @@ type deployHost struct {
 	// access answers CheckImageAccess by reference; an image not named is open.
 	access  map[string]agentapi.ImageAccess
 	checked []string
+	// saves and restoring say the agent reports snapshots and restore; saved is
+	// its list of them, savedErr the listing's error, steps a plan's saved data
+	// and dataUnknown the services it reports as unknown.
+	saves, restoring bool
+	saved            []*agentapi.DataSnapshot
+	savedErr         error
+	steps            []*agentapi.PlannedSnapshot
+	dataUnknown      []*agentapi.UnknownData
+	// engineImages are the image IDs the host lists; nil is a listing that fails.
+	engineImages []string
+}
+
+func (d *deployHost) ListImages(context.Context, *agentapi.ListImagesRequest, ...grpc.CallOption) (*agentapi.ListImagesResponse, error) {
+	if d.engineImages == nil {
+		return nil, errors.New("the images could not be listed")
+	}
+	out := &agentapi.ListImagesResponse{}
+	for _, id := range d.engineImages {
+		out.Images = append(out.Images, &agentapi.Image{Id: id})
+	}
+	return out, nil
+}
+
+func (d *deployHost) ListDataSnapshots(context.Context, *agentapi.ListDataSnapshotsRequest, ...grpc.CallOption) (*agentapi.ListDataSnapshotsResponse, error) {
+	if d.savedErr != nil {
+		return nil, d.savedErr
+	}
+	return &agentapi.ListDataSnapshotsResponse{Answer: &agentapi.ListDataSnapshotsResponse_Snapshots{Snapshots: &agentapi.DataSnapshots{Items: d.saved}}}, nil
 }
 
 func (d *deployHost) ListResources(context.Context, *agentapi.ListResourcesRequest, ...grpc.CallOption) (*agentapi.ListResourcesResponse, error) {
@@ -152,7 +200,8 @@ func (d *deployHost) Describe(ctx context.Context, _ *agentapi.DescribeRequest, 
 		<-ctx.Done()
 		return nil, status.FromContextError(ctx.Err()).Err()
 	}
-	return &agentapi.DescribeResponse{Engine: &agentapi.EngineInfo{Id: "docker:one"}, Deploy: &agentapi.DeployInfo{Api: hostdeploy.DeployAPI, Actions: d.listed()}}, nil
+	return &agentapi.DescribeResponse{Engine: &agentapi.EngineInfo{Id: "docker:one"}, Features: d.features, AgentVersion: d.agentVersion,
+		Deploy: &agentapi.DeployInfo{Api: hostdeploy.DeployAPI, Actions: d.listed(), PlanImages: !d.noImages, PinnedImages: d.pinned, Snapshots: d.saves, Restore: d.restoring}}, nil
 }
 func (d *deployHost) ListContainers(context.Context, *agentapi.ListContainersRequest, ...grpc.CallOption) (*agentapi.ListContainersResponse, error) {
 	return &agentapi.ListContainersResponse{Containers: d.existing}, nil
@@ -162,7 +211,7 @@ func (d *deployHost) UploadProject(ctx context.Context, _ ...grpc.CallOption) (g
 	if d.hangUpload {
 		return fakeUp{hang: ctx}, nil
 	}
-	return fakeUp{sum: new([]byte)}, nil
+	return fakeUp{sum: new([]byte), refuse: d.uploadRefusal}, nil
 }
 func (d *deployHost) brokerLabelled() bool {
 	for _, c := range d.existing {
@@ -216,13 +265,23 @@ func (d *deployHost) Plan(ctx context.Context, in *agentapi.PlanRequest, _ ...gr
 			changes = set
 		}
 	}
-	return &agentapi.PlanResponse{Answer: &agentapi.PlanResponse_Plan{Plan: &agentapi.DeployPlan{Digest: "d", Changes: changes}}}, nil
+	plan := &agentapi.DeployPlan{Digest: "d", Changes: changes, Snapshots: d.steps, DataUnknown: d.dataUnknown}
+	if action := in.GetRequest().GetAction(); action == agentapi.DeployAction_DEPLOY_ACTION_UP || action == agentapi.DeployAction_DEPLOY_ACTION_UNSPECIFIED {
+		plan.Checks = d.checks
+		if !d.noImages {
+			plan.Images = &agentapi.PlanImages{Items: d.images}
+		}
+	}
+	return &agentapi.PlanResponse{Answer: &agentapi.PlanResponse_Plan{Plan: plan}}, nil
 }
 func (d *deployHost) Apply(_ context.Context, in *agentapi.ApplyRequest, _ ...grpc.CallOption) (grpc.ServerStreamingClient[agentapi.ApplyResponse], error) {
 	d.applies++
 	d.applied = in
 	if d.onApply != nil {
 		d.onApply()
+	}
+	if d.applyErr != nil {
+		return nil, d.applyErr
 	}
 	outcome := d.outcome
 	if outcome == "" {
@@ -239,6 +298,9 @@ func (d *deployHost) Apply(_ context.Context, in *agentapi.ApplyRequest, _ ...gr
 		msgs = []*agentapi.ApplyResponse{{Part: &agentapi.ApplyResponse_Refusal{Refusal: d.applyRefusal}}}
 	}
 	return &fakeApply{msgs: msgs}, nil
+}
+func (d *deployHost) ListSnapshots(context.Context, *agentapi.ListSnapshotsRequest, ...grpc.CallOption) (*agentapi.ListSnapshotsResponse, error) {
+	return &agentapi.ListSnapshotsResponse{Snapshots: d.snapshots}, nil
 }
 func (d *deployHost) SecretStatus(context.Context, *agentapi.SecretStatusRequest, ...grpc.CallOption) (*agentapi.SecretStatusResponse, error) {
 	return d.secrets, nil

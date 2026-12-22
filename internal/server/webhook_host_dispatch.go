@@ -337,8 +337,22 @@ func (d *webhookDispatcher) executeHost(ctx context.Context, t webhooks.Trigger,
 		result.Status, result.Outcome = "completed", outcome
 	}
 	result.Reason = reason
+	op.Report(eventSnapshots(out.Record))
 	finish(kind, outcome, effects, reason)
 	return result
+}
+
+// eventSnapshots is what an operation's event says of its saves and restores.
+// An unanswered request says nothing of them.
+func eventSnapshots(rec *hostdeploy.Record) []webhooks.EventSnapshot {
+	if rec == nil {
+		return nil
+	}
+	var out []webhooks.EventSnapshot
+	for _, x := range hostdeploy.SnapshotResults(rec) {
+		out = append(out, webhooks.EventSnapshot{Service: x.Service, Operation: x.Operation, State: x.State})
+	}
+	return out
 }
 
 var errHostHistory = errors.New("operation history unavailable")
@@ -363,6 +377,8 @@ func hostRefusalReason(w *web.Handler, err error) string {
 		return "unresolved_request"
 	case errors.Is(err, hostdeploy.ErrReviewReplaced):
 		return "review_replaced"
+	case errors.Is(err, hostdeploy.ErrHostBusy):
+		return "host_busy"
 	case errors.Is(err, web.ErrHostSource), errors.As(err, new(*hostdeploy.SourceError)):
 		return "source_unavailable"
 	case errors.As(err, &fallback):
@@ -434,6 +450,11 @@ func hostOutcome(out hostdeploy.AutomateResult) (kind, outcome, effects, reason 
 	case hostdeploy.OutcomeCancelled:
 		return "operation.completed", "failure", "unknown", "cancelled"
 	case hostdeploy.OutcomeDeclined:
+		// A failed preflight check is one Dill word worth keeping: it says what
+		// to fix. It is not retried.
+		if rec.Reason == "check_failed" {
+			return "operation.rejected", "unavailable", "none", rec.Reason
+		}
 		return "operation.rejected", "unavailable", "none", "target_declined"
 	}
 	return unknown()

@@ -237,7 +237,7 @@ func main() {
 			// Releasing the synthetic binding changes only the fixture's own store.
 			releaseOnly := *syntheticRetired && r.Method == http.MethodPost && r.URL.Path == "/web/stacks/edge-app/retired-target/release"
 			// The rollback fixture's apply answers a fixed result and runs nothing.
-			applyOnly := *syntheticRollback && r.Method == http.MethodPost && r.URL.Path == "/web/stacks/homepage/host/apply"
+			applyOnly := *syntheticRollback && r.Method == http.MethodPost && (r.URL.Path == "/web/stacks/homepage/host/apply" || r.URL.Path == "/web/stacks/library/host/apply")
 			if r.Method != http.MethodGet && r.Method != http.MethodHead && !applyOnly && !validateOnly && !planOnly && !loginOnly && !stagingOnly && !bindingsOnly && !hooksOnly && !backupOnly && !releaseOnly {
 				http.Error(w, "fixture is read-only", http.StatusMethodNotAllowed)
 				return

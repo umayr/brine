@@ -17,6 +17,9 @@ type lastAttempt struct {
 
 // recordAction is a record's action as the pages name it, with the job's name.
 func recordAction(rec *hostdeploy.Record) string {
+	if what := earlierWhat(rec); what != "" {
+		return "deploy of " + what
+	}
 	if choice := rec.Recover(); choice != "" {
 		return "recover " + choice
 	}

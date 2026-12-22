@@ -52,6 +52,16 @@ func (s *Service) PullImage(request *agentapi.PullImageRequest, stream grpc.Serv
 			return agentapi.NewError(agentapi.ReasonInvalidArgument, "the credentials are not for this image's registry")
 		}
 	}
+	platform := request.GetPlatform()
+	puller, _ := s.Engine.(engine.PlatformPuller)
+	if platform != "" {
+		if !engine.ValidPlatform(platform) {
+			return agentapi.NewError(agentapi.ReasonInvalidArgument, "not a platform")
+		}
+		if puller == nil || !engine.Offers[engine.PlatformPuller](s.Engine) {
+			return agentapi.NewError(agentapi.ReasonUnsupported, "this engine cannot pull for a platform")
+		}
+	}
 	release, ok := s.pulls.take(maxPulls)
 	if !ok {
 		return agentapi.NewError(agentapi.ReasonBusy, "too many pulls are running")
@@ -66,9 +76,12 @@ func (s *Service) PullImage(request *agentapi.PullImageRequest, stream grpc.Serv
 	}
 	var progress io.ReadCloser
 	var err error
-	if credentials != nil {
+	switch {
+	case platform != "":
+		progress, err = puller.PullImagePlatform(ctx, ref, platform, credentials)
+	case credentials != nil:
 		progress, err = s.Engine.PullImageWithRegistryCredentials(ctx, ref, *credentials)
-	} else {
+	default:
 		progress, err = s.Engine.PullImage(ctx, ref)
 	}
 	if err != nil {

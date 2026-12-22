@@ -40,7 +40,22 @@ type Event struct {
 	Reconciled      bool               `json:"reconciled,omitempty"`
 	Container       *Resource          `json:"container,omitempty"`
 	Observation     *ObservationChange `json:"observation,omitempty"`
+	// Snapshots is what Dill reported for each save and restore of the
+	// operation. It is absent when the operation had none.
+	Snapshots []EventSnapshot `json:"snapshots,omitempty"`
 }
+
+// EventSnapshot is one save, restore or expiry: operation is save, restore or
+// expire, and state saved, restored, expired, skipped, not needed, failed,
+// unknown or not attempted.
+type EventSnapshot struct {
+	Service   string `json:"service"`
+	Operation string `json:"operation"`
+	State     string `json:"state"`
+}
+
+// maxEventSnapshots keeps an event within its size limit.
+const maxEventSnapshots = 16
 
 type Endpoint struct {
 	ID        string    `json:"id"`

@@ -582,3 +582,127 @@ func TestHostStackJobRoute(t *testing.T) {
 		t.Errorf("calls: %s", got)
 	}
 }
+
+func (f *fakeHostStacks) RunRestore(r *http.Request, stack, actor, service, snapshot, confirm string, unrecorded, _ bool) HostRun {
+	if unrecorded {
+		service = "unrecorded " + service
+	}
+	return f.Run(r, stack, actor, "restore "+service+" "+snapshot, confirm)
+}
+
+func (f *fakeHostStacks) Snapshots(_ *http.Request, stack string) ([]HostSnapshot, string) {
+	f.calls = append(f.calls, "snapshots:"+stack)
+	return []HostSnapshot{}, ""
+}
+
+func (f *fakeHostStacks) GoBack(_ *http.Request, stack, _, earlier string, pause bool) HostRun {
+	f.calls = append(f.calls, fmt.Sprintf("goback:%s:%s:%t", stack, earlier, pause))
+	return f.run
+}
+
+// Going back takes the earlier request's ID, pauses auto-deploy unless told
+// not to, and the checks a host declined it over are in the answer.
+func TestAPIGoBack(t *testing.T) {
+	st, err := store.NewFSStore(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := st.Create("demo", "x"); err != nil {
+		t.Fatal(err)
+	}
+	if err := st.SetHost("demo", "h1"); err != nil {
+		t.Fatal(err)
+	}
+	fake := &fakeHostStacks{run: HostRun{Outcome: "failure", Reason: "check_failed", RequestID: "abc", Checks: []HostCheck{
+		{ID: "port.available", Status: "fail", Kind: "port", Name: "0.0.0.0:80/tcp", Service: "web", Detail: "in use", Remedy: "free it"},
+	}}}
+	h := stackHandler{store: st, agent: agent.NewLocalAgent(nil, dill.New()), deployTimeout: time.Second, hosts: fake}
+	do := func(body string) *httptest.ResponseRecorder {
+		route := chi.NewRouteContext()
+		route.URLParams.Add("name", "demo")
+		r := httptest.NewRequest("POST", "/", strings.NewReader(body)).WithContext(context.WithValue(context.Background(), chi.RouteCtxKey, route))
+		w := httptest.NewRecorder()
+		h.goBack(w, r)
+		return w
+	}
+	w := do(`{"request":"r1"}`)
+	want := `[brine] check {"id":"port.available","status":"fail","kind":"port","name":"0.0.0.0:80/tcp","service":"web","detail":"in use","remedy":"free it"}`
+	if w.Code != 200 || !strings.Contains(w.Body.String(), want) || !strings.Contains(w.Body.String(), "[brine:error] goback failed: check_failed") {
+		t.Fatalf("%d %s", w.Code, w.Body.String())
+	}
+	fake.run = HostRun{Refused: "cannot_go_back: the host no longer has the files of that deploy"}
+	if w := do(`{"request":"r2","pause_auto_deploy":false}`); w.Code != 409 || !strings.Contains(w.Body.String(), "cannot_go_back") {
+		t.Fatalf("%d %s", w.Code, w.Body.String())
+	}
+	for _, body := range []string{"", "{}", `{"request":"r1","more":1}`} {
+		if w := do(body); w.Code != 400 {
+			t.Errorf("%q: %d", body, w.Code)
+		}
+	}
+	if got := strings.Join(fake.calls, ","); got != "goback:demo:r1:true,goback:demo:r2:false" {
+		t.Fatal(got)
+	}
+}
+
+// A restore carries the confirmation of an unrecorded snapshot only when the
+// body says so in its own field.
+func TestRestoreDataPassesTheUnrecordedConfirmation(t *testing.T) {
+	st, err := store.NewFSStore(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := st.Create("demo", "x"); err != nil {
+		t.Fatal(err)
+	}
+	fake := &fakeHostStacks{}
+	h := stackHandler{store: st, agent: agent.NewLocalAgent(nil, dill.New()), deployTimeout: time.Second, hosts: fake, localDeploys: true}
+	for _, extra := range []string{``, `,"restore_unrecorded":false`, `,"restore_unrecorded":true`} {
+		route := chi.NewRouteContext()
+		route.URLParams.Add("name", "demo")
+		body := `{"service":"db","snapshot":"s1","confirm":"demo"` + extra + `}`
+		r := httptest.NewRequest("POST", "/", strings.NewReader(body)).WithContext(context.WithValue(context.Background(), chi.RouteCtxKey, route))
+		h.restoreData(httptest.NewRecorder(), r)
+	}
+	if got := strings.Join(fake.calls, ","); got != "restore db s1:demo:demo,restore db s1:demo:demo,restore unrecorded db s1:demo:demo" {
+		t.Errorf("calls: %s", got)
+	}
+}
+
+func (f *fakeHostStacks) RunAcceptData(r *http.Request, stack, actor string, services []string, confirm string, mayBeWriting, fresh bool) HostRun {
+	return f.Run(r, stack, actor, fmt.Sprintf("accept %s writing=%t fresh=%t", strings.Join(services, "+"), mayBeWriting, fresh), confirm)
+}
+
+// Accepting data takes the stack's name, the services and, to pass on, the
+// caller's word that the restore command may still be writing.
+func TestAcceptDataRoute(t *testing.T) {
+	st, err := store.NewFSStore(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := st.Create("demo", "x"); err != nil {
+		t.Fatal(err)
+	}
+	fake := &fakeHostStacks{}
+	h := stackHandler{store: st, agent: agent.NewLocalAgent(nil, dill.New()), deployTimeout: time.Second, hosts: fake, localDeploys: true}
+	do := func(body string) int {
+		route := chi.NewRouteContext()
+		route.URLParams.Add("name", "demo")
+		r := httptest.NewRequest("POST", "/", strings.NewReader(body)).WithContext(context.WithValue(context.Background(), chi.RouteCtxKey, route))
+		w := httptest.NewRecorder()
+		h.acceptData(w, r)
+		return w.Code
+	}
+	for body, want := range map[string]int{
+		`{}`: 400, `{"services":[],"confirm":"demo"}`: 400, `{"services":[""],"confirm":"demo"}`: 400,
+		`{"services":["db"],"confirm":"demo","force":true}`: 400, `{"services":["db"]}`: 409, `{"services":["db"],"confirm":"Demo"}`: 409,
+	} {
+		if got := do(body); got != want || len(fake.calls) != 0 {
+			t.Errorf("%s: %d calls=%v", body, got, fake.calls)
+		}
+	}
+	do(`{"services":["db","web"],"confirm":"demo","may_be_writing":true}`)
+	do(`{"services":["db"],"confirm":"demo","start_fresh":true}`)
+	if got := strings.Join(fake.calls, ","); got != "accept db+web writing=true fresh=false:demo:demo,accept db writing=false fresh=true:demo:demo" {
+		t.Errorf("calls: %s", got)
+	}
+}

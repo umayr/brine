@@ -4,9 +4,11 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"strings"
 	"sync"
 	"time"
 
+	"github.com/umayr/brine/internal/agentapi"
 	gitpkg "github.com/umayr/brine/internal/git"
 	"github.com/umayr/brine/internal/hostdeploy"
 	"github.com/umayr/brine/internal/store"
@@ -24,6 +26,10 @@ var ErrGitAutoDeployOff = errors.New("Git auto-deploy does not run for this stac
 // ErrGitPull means the checkout could not be pulled, so nothing was deployed.
 // The pull's own words go to the stack's Git status, as a person's pull does.
 var ErrGitPull = errors.New("the checkout could not be pulled")
+
+// ErrGitStackBusy means something else held the stack's lock for as long as a
+// pass waits, so nothing was pulled or deployed.
+var ErrGitStackBusy = errors.New("the stack stayed busy")
 
 // ErrGitRevision means the checkout's revision could not be read after the pull,
 // so nothing was deployed.
@@ -155,7 +161,7 @@ func (h *Handler) AutoDeployGit(ctx context.Context, name string) (GitAutoDeploy
 	defer cancelLock()
 	lock, err := h.lockStack(lockCtx, name)
 	if err != nil {
-		return out, fmt.Errorf("%w: %v", ErrGitPull, err)
+		return out, fmt.Errorf("%w: %v", ErrGitStackBusy, err)
 	}
 	var once sync.Once
 	unlock := func() { once.Do(lock) }
@@ -195,25 +201,83 @@ func (h *Handler) AutoDeployGit(ctx context.Context, name string) (GitAutoDeploy
 	// before runs once the plan is made and before anything is applied.
 	out.Deploy, err = h.AutomateHostDeploy(deployCtx, name, GitAutoDeployActor+out.Commit, hostdeploy.ActionUp, "", true, func() error {
 		unlock()
+		// A go back may have paused auto-deploy while this was being planned.
+		if now, err := h.store.Get(name); err != nil || !h.GitAutoDeploys(now) {
+			return ErrGitAutoDeployOff
+		}
 		return nil
 	})
 	return out, err
 }
 
-// gitCommitSent is the newest deploy of commit sent to host for the stack, or
-// nil. One that failed counts too, so a commit is sent once: the next deploy
-// waits for a new commit or a person.
+// gitCommitTries is how often Brine sends one commit that the host keeps
+// declining for a passing reason.
+const gitCommitTries = 3
+
+// gitCommitSent is the newest deploy of commit sent to host for the stack, when
+// that commit is not to be sent again, and nil otherwise. A commit is sent once:
+// the next deploy waits for a new commit or a person. The exception is one
+// auto-deploy sent itself that the host declined, so changed nothing, for a
+// passing reason every time, fewer than gitCommitTries times.
 func (h *Handler) gitCommitSent(name, host, commit string) (*hostdeploy.Record, error) {
 	records, err := h.ownRecords(name)
 	if err != nil {
 		return nil, fmt.Errorf("%w: %v", hostdeploy.ErrUnreadable, err)
 	}
+	var newest *hostdeploy.Record
+	tries, again := 0, true
 	for _, r := range records { // newest first
-		if r.Host == host && hostdeploy.IsDeploy(r.ActionName()) && r.Revision == commit && r.SentAt != nil {
-			return r, nil
+		if r.Host != host || !hostdeploy.IsDeploy(r.ActionName()) || r.Revision != commit || r.SentAt == nil {
+			continue
+		}
+		if newest == nil {
+			newest = r
+		}
+		tries++
+		again = again && strings.HasPrefix(r.Actor, GitAutoDeployActor) && declinedInPassing(r)
+	}
+	if again && tries < gitCommitTries {
+		return nil, nil
+	}
+	return newest, nil
+}
+
+// declinedInPassing reports whether the host declined the request, so changed
+// nothing, for a reason that can go away by itself. An unknown outcome, a failed
+// check or snapshot, a refused login, a take-over and unknown data never do.
+func declinedInPassing(r *hostdeploy.Record) bool {
+	if r.Outcome != hostdeploy.OutcomeDeclined {
+		return false
+	}
+	switch r.Reason {
+	case "stack_busy", "engine_unavailable", "state_unavailable", "interrupted", "review_changed":
+		return true
+	case "image_unavailable":
+		return pullTimedOut(hostdeploy.ResultOf(r))
+	}
+	return false
+}
+
+// pullTimedOut reports whether a pull that failed did so only for want of time.
+// Dill has no reason of its own for it, so the engine's words are read, and any
+// doubt is a no: a missing image or a refused login stays as it is.
+func pullTimedOut(res *agentapi.DeployResult) bool {
+	words := res.GetDetail()
+	for _, step := range res.GetResources() {
+		words += "\n" + step.GetDetail()
+	}
+	words = strings.ToLower(words)
+	for _, refused := range []string{"unauthorized", "denied", "authentication", "not found", "manifest unknown"} {
+		if strings.Contains(words, refused) {
+			return false
 		}
 	}
-	return nil, nil
+	for _, late := range []string{"i/o timeout", "tls handshake timeout", "client.timeout exceeded", "context deadline exceeded"} {
+		if strings.Contains(words, late) {
+			return true
+		}
+	}
+	return false
 }
 
 // lockStack takes the stack's local lock, as the pages' pull does, where this

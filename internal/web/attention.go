@@ -145,6 +145,7 @@ type attentionInput struct {
 	// agent included; reviewed requests that were never sent are left out.
 	Deploys            []stackDeploy
 	DeploysUnavailable bool
+	Noted              []stackNoted
 	PendingAfter       time.Duration // an unfinished attempt older than this is an unknown outcome
 
 	Hooks            []hookOutcome
@@ -264,6 +265,7 @@ func buildAttention(in attentionInput) []attentionItem {
 		add(attentionItem{Sev: attentionUnknown, Title: "Webhook delivery history", Kind: "Unavailable", Reason: "Recorded deliveries could not be read, so none can be assumed fine.", Href: "/settings/webhooks", Action: "Open", At: in.Now})
 	}
 
+	items = append(items, unknownDataAttention(in.Deploys, in.Noted)...)
 	items = append(items, interruptedAttention(in, latestDeploy)...)
 	items = append(items, backupAttention(in)...)
 	items = append(items, hostAttention(in)...)
@@ -437,6 +439,65 @@ func interruptedAttention(in attentionInput, latest map[string]stackDeploy) []at
 	return items
 }
 
+// stackNoted is what the host of one stack last said is unknown.
+type stackNoted struct {
+	Stack, HostName, Host string
+	Born                  time.Time
+	Noted                 hostdeploy.Noted
+}
+
+// unknownDataAttention is an item for each service a restore left with unknown
+// data, by the records or by what the host said: the service is down until
+// someone chooses a way on.
+func unknownDataAttention(deploys []stackDeploy, noted []stackNoted) []attentionItem {
+	records := map[string][]*hostdeploy.Record{}
+	hostNames := map[string]string{}
+	for _, d := range deploys {
+		records[d.Stack] = append(records[d.Stack], d.Record)
+		hostNames[d.Stack] = d.HostName
+	}
+	unknown := map[string][]hostdeploy.Unknown{}
+	for stack, list := range records {
+		unknown[stack] = hostdeploy.DataUnknown(list, list[0].Host)
+	}
+	for _, n := range noted {
+		unknown[n.Stack] = n.Noted.With(unknown[n.Stack], records[n.Stack], n.Host, n.Born)
+		hostNames[n.Stack] = n.HostName
+	}
+	var items []attentionItem
+	for stack, list := range unknown {
+		for _, u := range list {
+			cause, at := unknownCause(u), unknownSince(records[stack], u)
+			if u.FromHost {
+				cause = "The host says a restore left its data unknown, and Brine has no record of that restore."
+			}
+			if u.MayBeWriting {
+				cause += " The restore command may still be writing."
+			}
+			items = append(items, attentionItem{Sev: attentionErr, Title: stack, Kind: "Data unknown: " + u.Service + " is down",
+				Reason: cause + " Open the stack to retry, restore the safety copy or use the data as it is.",
+				Meta:   hostNames[stack], Href: stackHref(stack), Action: "Open", At: at, AtLabel: "restore"})
+		}
+	}
+	return items
+}
+
+func unknownCause(u hostdeploy.Unknown) string {
+	if u.RequestID == "" {
+		return "A restore left its data unknown."
+	}
+	return fmt.Sprintf("Restore request %.8s did not finish, so its data is unknown.", u.RequestID)
+}
+
+func unknownSince(records []*hostdeploy.Record, u hostdeploy.Unknown) time.Time {
+	for _, r := range records {
+		if r.RequestID == u.RequestID {
+			return r.CreatedAt
+		}
+	}
+	return time.Time{}
+}
+
 // healthNote appends the reported health when Status does not carry it, as
 // Podman's does not: "Up 42 seconds" alone reads as fine for an unhealthy
 // container. Docker's Status already ends with it.
@@ -579,6 +640,8 @@ func (h *Handler) readAttention(r *http.Request) attentionSnapshot {
 			defer release()
 			if h.hostDeploy != nil && !in.StacksUnavailable {
 				in.Deploys, in.DeploysUnavailable = h.readDeploys(snap.Stacks)
+				noted, unreadable := h.readNoted(snap.Stacks)
+				in.Noted, in.DeploysUnavailable = noted, in.DeploysUnavailable || unreadable
 			}
 		}
 	}
@@ -706,6 +769,26 @@ func (h *Handler) readDeploys(stacks []*store.Stack) ([]stackDeploy, bool) {
 			if rec.Host == host && rec.State != hostdeploy.StateReviewed {
 				out = append(out, stackDeploy{Stack: st.Name, HostName: name, Record: rec})
 			}
+		}
+	}
+	return out, false
+}
+
+// readNoted reads what each stack's host last said is unknown. It reports a
+// stack whose note cannot be read, as an unreadable record is.
+func (h *Handler) readNoted(stacks []*store.Stack) ([]stackNoted, bool) {
+	var out []stackNoted
+	for _, st := range stacks {
+		host, hosted := h.deployHost(st)
+		if !hosted {
+			continue
+		}
+		noted, err := h.hostDeploy.Store.Noted(st.Name)
+		if err != nil {
+			return nil, true
+		}
+		if len(noted.Items) > 0 {
+			out = append(out, stackNoted{Stack: st.Name, HostName: h.hostName(host), Host: host, Born: st.CreatedAt, Noted: noted})
 		}
 	}
 	return out, false

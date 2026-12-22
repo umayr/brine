@@ -41,15 +41,24 @@ func apiRefusalReason(w *web.Handler, err error) string {
 	var mixed *web.PlatformNeverError
 	var login *web.PlatformLoginError
 	var takeOver *hostdeploy.TakeOverError
+	var missing *hostdeploy.GoBackError
 	switch {
+	case errors.Is(err, hostdeploy.ErrHostBusy):
+		return "host_busy: " + hostdeploy.ErrHostBusy.Error()
+	case errors.Is(err, hostdeploy.ErrNoTakeOver):
+		return "take_over_not_needed"
 	case errors.As(err, &takeOver) && len(takeOver.Volumes) > 0:
-		return "take_over_needs_review: existing volumes " + strings.Join(takeOver.Volumes, ", ")
+		reason := "take_over_needs_review: existing volumes " + strings.Join(takeOver.Volumes, ", ")
+		if takeOver.Containers {
+			reason += "; the host also has containers of this stack, which confirming takes over"
+		}
+		return reason
 	case errors.As(err, &takeOver) && takeOver.Unknown:
 		return "take_over_needs_review: volumes unknown"
 	case errors.As(err, &login):
 		return "platform_with_registry_login: " + login.Error()
 	case errors.As(err, &pull) && pull.Login:
-		return "pull_login_required: " + pull.Image
+		return "pull_login_required: " + pull.Image + " (login missing or refused)"
 	case errors.As(err, &mixed):
 		return "platform_with_pull_never: " + mixed.Error()
 	case errors.As(err, &pull) && pull.Unknown:
@@ -58,8 +67,20 @@ func apiRefusalReason(w *web.Handler, err error) string {
 		return "pull_failed: " + pull.Image
 	case errors.Is(err, web.ErrRegistryLogin):
 		return "registry_credentials_unused"
-	case errors.Is(err, web.ErrProjectImages):
+	case errors.Is(err, hostdeploy.ErrSnapshotGone):
+		return "no_such_snapshot"
+	case errors.Is(err, hostdeploy.ErrUnrecordedSnapshot):
+		return "unrecorded_snapshot_not_confirmed"
+	case errors.Is(err, hostdeploy.ErrRestoreUnsupported), errors.Is(err, hostdeploy.ErrSnapshotsUnsupported):
+		return "restore_unsupported"
+	case errors.Is(err, hostdeploy.ErrNoImages):
 		return "project_images_unavailable"
+	case errors.Is(err, hostdeploy.ErrImageMissing):
+		return "image_unavailable: " + err.Error()
+	case errors.As(err, &missing):
+		return "cannot_go_back: " + missing.Missing
+	case errors.Is(err, web.ErrPauseAutoDeploy):
+		return "auto_deploy_not_paused"
 	case errors.Is(err, hostdeploy.ErrNotFound), errors.Is(err, hostdeploy.ErrNotReviewed):
 		return "review_replaced"
 	}
@@ -74,12 +95,22 @@ func apiRefusalReason(w *web.Handler, err error) string {
 	if errors.As(err, &refusedHost) {
 		return "host_refused: " + refusedHost.Reason
 	}
+	if errors.Is(err, web.ErrMayBeWriting) {
+		return "restore_may_still_be_writing"
+	}
 	// The two of Dill's refusals that say what to ask for next.
 	var refused *hostdeploy.Refused
 	if errors.As(err, &refused) {
 		switch refused.Refusal.GetReason() {
+		case hostdeploy.ReasonDataUnknown:
+			return refused.Refusal.GetReason() + dataUnknownWords(refused.Refusal.GetDataUnknown())
 		case hostdeploy.ReasonUpdateInterrupted, hostdeploy.ReasonUnsupported:
 			return refused.Refusal.GetReason()
+		case "image_unavailable": // which of a go back's images are gone
+			return refused.Refusal.GetReason() + ": " + refused.Refusal.GetDetail()
+		}
+		if refused.Upgrade != "" {
+			return "plan_refused: " + refused.Upgrade
 		}
 	}
 	return hostRefusalReason(w, err)
@@ -89,6 +120,31 @@ func (h hostStacks) Run(r *http.Request, stack, actor, action, confirm string) a
 	return h.run(r, actor, func(ctx context.Context, name string) (hostdeploy.AutomateResult, error) {
 		return h.s.web.AutomateHostDeploy(ctx, stack, name, action, confirm, true, nil)
 	})
+}
+
+// GoBack is Run for a deploy of the earlier one with that request ID.
+func (h hostStacks) GoBack(r *http.Request, stack, actor, earlier string, pause bool) api.HostRun {
+	var back web.GoBackResult
+	run := h.run(r, actor, func(ctx context.Context, name string) (hostdeploy.AutomateResult, error) {
+		var err error
+		back, err = h.s.web.AutomateHostGoBack(ctx, stack, name, earlier, pause)
+		return back.AutomateResult, err
+	})
+	if run.Refused != "" {
+		return run
+	}
+	notes := []string{run.Note, "Containers and configuration are restored, not data."}
+	switch {
+	case len(back.Changed) > 0:
+		notes = append(notes, "Variables changed since that deploy, and the current values were used: "+strings.Join(back.Changed, ", ")+".")
+	case !back.Known:
+		notes = append(notes, "Current variables were used; Brine cannot tell which changed since that deploy.")
+	}
+	if back.Paused {
+		notes = append(notes, "Git auto-deploy is paused.")
+	}
+	run.Note = strings.TrimSpace(strings.Join(notes, " "))
+	return run
 }
 
 // RunJob is Run for one job, with what Dill reported for each job it ran.
@@ -149,11 +205,39 @@ func (h hostStacks) run(r *http.Request, actor string, automate func(ctx context
 		run.Outcome = "failure"
 	}
 	if out.Record != nil {
+		for _, x := range hostdeploy.SnapshotResults(out.Record) {
+			run.Snapshots = append(run.Snapshots, x.Operation+" "+x.Service+": "+x.State)
+		}
+		for _, c := range hostdeploy.ResultOf(out.Record).GetChecks() {
+			run.Checks = append(run.Checks, api.HostCheck{ID: c.GetId(), Status: c.GetStatus(), Kind: c.GetResource().GetKind(), Name: c.GetResource().GetName(), Service: c.GetResource().GetService(), Detail: c.GetDetail(), Remedy: c.GetRemedy()})
+		}
 		switch out.Record.RollbackState() {
 		case hostdeploy.RolledBack:
 			run.Note = "The update did not succeed and the previous containers are back. Data is not restored."
 		case hostdeploy.RollbackUncertain:
 			run.Note = "The outcome is unknown: the previous containers may not all be back. Data is not restored."
+		}
+		if note := web.RestoredNote(out.Record); note != "" {
+			run.Note = note
+		}
+		for _, f := range hostdeploy.SaveFailed(out.Record) {
+			switch {
+			case !f.Stopped:
+				run.Note = "The save of " + f.Service + " may still be running. Check on the host that the command is no longer running."
+			case out.Record.AfterSave[f.Service] == hostdeploy.ServiceRunning:
+				run.Note = "Saving " + f.Service + " failed, so the update stopped. It is running again."
+			case out.Record.AfterSave[f.Service] == hostdeploy.ServiceDown:
+				run.Note = "Saving " + f.Service + " failed, so the update stopped. It is not running."
+			default:
+				run.Note = "Saving " + f.Service + " failed, so the update stopped. Whether it is running again is unknown."
+			}
+			if f.Stopped {
+				run.Note += " If there is nothing worth saving, as after its volume was deleted, the review on the stack's page can skip the save."
+			}
+		}
+		// A declined deploy names nothing; what the host said as it planned does.
+		if run.Reason == hostdeploy.ReasonDataUnknown {
+			run.Note = h.s.web.DataUnknownNote(out.Record.Stack)
 		}
 	}
 	return run
@@ -164,6 +248,38 @@ func (h hostStacks) RunRollback(r *http.Request, stack, actor string) api.HostRu
 	return h.run(r, actor, func(ctx context.Context, name string) (hostdeploy.AutomateResult, error) {
 		return h.s.web.AutomateHostRollback(ctx, stack, name)
 	})
+}
+
+// RunRestore is Run for the restore of one snapshot.
+func (h hostStacks) RunRestore(r *http.Request, stack, actor, service, snapshot, confirm string, unrecorded, pause bool) api.HostRun {
+	return h.run(r, actor, func(ctx context.Context, name string) (hostdeploy.AutomateResult, error) {
+		return h.s.web.AutomateHostRestore(ctx, stack, name, service, snapshot, confirm, unrecorded, pause)
+	})
+}
+
+// Snapshots lists what the stack's host has saved.
+func (h hostStacks) Snapshots(r *http.Request, stack string) ([]api.HostSnapshot, string) {
+	if h.s.web == nil || !h.s.web.HostDeployReady() {
+		return nil, "host_not_deployable"
+	}
+	items, images, err := h.s.web.HostSavedData(r.Context(), stack)
+	if err != nil {
+		return nil, apiRefusalReason(h.s.web, err)
+	}
+	out := []api.HostSnapshot{}
+	for _, x := range items {
+		s := api.HostSnapshot{ID: x.GetId(), Service: x.GetService(), State: x.GetState(), Kind: x.GetKind(), ImageID: x.GetImageId()}
+		if images != nil && x.GetImageId() != "" {
+			gone := images.Gone(x.GetImageId())
+			s.ImageMissing = &gone
+		}
+		if x.GetCreated() != nil {
+			at := x.GetCreated().AsTime()
+			s.Created = &at
+		}
+		out = append(out, s)
+	}
+	return out, ""
 }
 
 // RunRecover is Run for a recover.
@@ -192,7 +308,7 @@ func (h hostStacks) UpdatePull(r *http.Request, stack, actor string, logins []en
 	}
 	out := api.HostUpdate{RequestID: rec.RequestID, Pulled: rec.PulledFirst(), NotPulled: review.Pulls.NotPulled, Platform: review.Pulls.Platform, Plan: json.RawMessage(rec.Plan)}
 	if out.Pulled {
-		out.Images = review.Pulls.Images
+		out.Images = review.Pulls.Refs()
 		out.UpToDate = len(plan.GetHooks()) == 0 && !slices.ContainsFunc(plan.GetChanges(), func(c *agentapi.PlannedChange) bool {
 			return c.GetVerb() != "none" && c.GetVerb() != "keep"
 		})
@@ -271,4 +387,30 @@ func (h hostStacks) Plan(r *http.Request, stack, actor string) (json.RawMessage,
 		return nil, "plan_refused"
 	}
 	return json.RawMessage(out.Record.Plan), ""
+}
+
+// RunAcceptData is Run for accepting data a restore left unknown.
+func (h hostStacks) RunAcceptData(r *http.Request, stack, actor string, services []string, confirm string, mayBeWriting, fresh bool) api.HostRun {
+	return h.run(r, actor, func(ctx context.Context, name string) (hostdeploy.AutomateResult, error) {
+		return h.s.web.AutomateHostAccept(ctx, stack, name, services, confirm, mayBeWriting, fresh)
+	})
+}
+
+// dataUnknownWords names what a data_unknown refusal is over.
+func dataUnknownWords(items []*agentapi.UnknownData) string {
+	var out []string
+	for _, u := range items {
+		words := u.GetService()
+		if u.GetRequestId() != "" {
+			words += " restore request " + u.GetRequestId()
+		}
+		if u.GetSnapshotId() != "" {
+			words += " snapshot " + u.GetSnapshotId()
+		}
+		out = append(out, words)
+	}
+	if len(out) == 0 {
+		return ""
+	}
+	return ": " + strings.Join(out, "; ")
 }

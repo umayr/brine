@@ -35,6 +35,10 @@ type imageRow struct {
 	UsedBy []string
 }
 
+// Kept says what Dill tagged the image to keep it for, or "". Brine does not
+// offer to remove a kept one.
+func (r imageRow) Kept() string { return engine.KeptLabel(r.Tags) }
+
 type imageRowsData struct {
 	// Host is a paired host's ID, set only for the rows of that host.
 	Host, HostName string

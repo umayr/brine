@@ -18,6 +18,8 @@ type imageRemoveEngine struct {
 	engine.Engine
 	remove     func(string, bool) error
 	containers []engine.ContainerInfo
+	images     []engine.ImageInfo
+	listErr    error
 }
 
 func (e imageRemoveEngine) ListContainers(context.Context) ([]engine.ContainerInfo, error) {
@@ -81,6 +83,44 @@ func TestImageRemoveDiagnostic(t *testing.T) {
 			}
 			if w.Body.String() != tc.body {
 				t.Error("unexpected image removal response body")
+			}
+		})
+	}
+}
+
+func (e imageRemoveEngine) ListImages(context.Context) ([]engine.ImageInfo, error) {
+	return e.images, e.listErr
+}
+
+// An image kept for going back is removed only when the caller says so, and
+// nothing is removed when Brine cannot tell whether it is kept.
+func TestImageRemoveRefusesKeptImages(t *testing.T) {
+	kept := []engine.ImageInfo{{FullID: "sha256:aaaaaaaaaaaabbbb", Tags: []string{"localhost/dill-kept/s/w:1-aaaa"}}}
+	for _, tc := range []struct {
+		name, query string
+		list        error
+		status      int
+		removed     bool
+	}{
+		{"kept", "", nil, http.StatusConflict, false},
+		{"kept, forced", "?force=true", nil, http.StatusConflict, false},
+		{"said so", "?kept=true", nil, http.StatusNoContent, true},
+		{"unknown", "", errors.New("synthetic"), http.StatusServiceUnavailable, false},
+		{"snapshot's", "?snapshot", nil, http.StatusConflict, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			removed := false
+			images := kept
+			if tc.query == "?snapshot" {
+				images = []engine.ImageInfo{{FullID: "sha256:aaaaaaaaaaaabbbb", Tags: []string{"localhost/dill-snapshot/0123456789abcdef/fedcba9876543210:ab"}}}
+			}
+			eng := imageRemoveEngine{images: images, listErr: tc.list, remove: func(string, bool) error { removed = true; return nil }}
+			r := chi.NewRouter()
+			Mount(r, agent.NewLocalAgent(eng, nil), nil, nil, nil, httpx.Timeouts{}, 0)
+			w := httptest.NewRecorder()
+			r.ServeHTTP(w, httptest.NewRequest(http.MethodDelete, "/api/images/aaaaaaaaaaaa"+tc.query, nil))
+			if w.Code != tc.status || removed != tc.removed {
+				t.Fatalf("%d %s, removed %v", w.Code, w.Body.String(), removed)
 			}
 		})
 	}

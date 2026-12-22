@@ -45,7 +45,12 @@ func (j webhookDeployJournal) Begin(ctx context.Context, rec *hostdeploy.Record)
 	if source == "" {
 		source = "unknown"
 	}
-	op, e := s.webhooks.BeginSentOperation(ctx, webhooks.Event{ID: webhooks.NewOperationID(), Stack: webhooks.Resource{ID: sid, Name: st.Name, Kind: "stack"}, Source: webhooks.Resource{Kind: source}, Target: target, Action: webhookOperationAction(rec.ActionName())})
+	// A go back deploys an earlier revision, which the event names.
+	earlier := ""
+	if rec.GoBack != "" {
+		earlier = rec.Revision
+	}
+	op, e := s.webhooks.BeginSentOperation(ctx, webhooks.Event{ID: webhooks.NewOperationID(), Stack: webhooks.Resource{ID: sid, Name: st.Name, Kind: "stack"}, Source: webhooks.Resource{Kind: source, Name: earlier}, Target: target, Action: webhookOperationAction(rec.ActionName())})
 	if e != nil {
 		log.Print("Operation journal unavailable; the deploy was not journaled")
 		return nil
@@ -57,6 +62,7 @@ func (j webhookDeployJournal) Begin(ctx context.Context, rec *hostdeploy.Record)
 		saveCtx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
 		defer cancel()
 		kind, outcome, effects, reason := hostOutcome(hostdeploy.AutomateResult{Record: final})
+		op.Report(eventSnapshots(final))
 		if op.Finish(saveCtx, kind, outcome, effects, reason) != nil {
 			log.Print("Operation journal could not record the outcome of a deploy; inspect the stack's History before retrying")
 		}

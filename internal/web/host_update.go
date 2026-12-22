@@ -37,7 +37,7 @@ type PullError struct {
 
 func (e *PullError) Error() string {
 	if e.Login {
-		return "the pull of " + e.Image + " needs a registry login"
+		return "the pull of " + e.Image + " was refused: registry login missing or refused"
 	}
 	if e.Unknown {
 		return "the pull of " + e.Image + " could not be confirmed"
@@ -48,8 +48,6 @@ func (e *PullError) Error() string {
 // ErrRegistryLogin refuses credentials that are not for the registry of an
 // image the update pulls. Nothing is pulled.
 var ErrRegistryLogin = errors.New("registry credentials need a registry named by one of the images, a username and a password or token; Docker Hub is not accepted")
-
-var ErrProjectImages = errors.New("Brine could not read which images this project may pull")
 
 // PlatformNeverError refuses an update that could only pull as it applies, for
 // a service's platform, while another service must never be pulled: that pull
@@ -78,7 +76,7 @@ const imageAccessTimeout = 30 * time.Second
 // a login was given for its registry.
 func loginNeeded(ctx context.Context, host *hostengine.Engine, pulls hostdeploy.UpdatePulls, logins []engine.RegistryPullCredentials) []string {
 	var out []string
-	for _, ref := range pulls.Images {
+	for _, ref := range pulls.Refs() {
 		probe, cancel := context.WithTimeout(ctx, imageAccessTimeout)
 		access := host.CheckImageAccess(probe, ref)
 		cancel()
@@ -95,30 +93,6 @@ func loginNeeded(ctx context.Context, host *hostengine.Engine, pulls hostdeploy.
 type UpdateReview struct {
 	Record *hostdeploy.Record
 	Pulls  hostdeploy.UpdatePulls
-}
-
-// SetServiceImages is startup-only: it replaces the project evaluation, for the
-// browser fixture and tests.
-func (h *Handler) SetServiceImages(fn func(context.Context, *store.Stack) (map[string]hostdeploy.ServiceImage, error)) {
-	h.serviceImages = fn
-}
-
-func (h *Handler) projectImages(ctx context.Context, stack *store.Stack) (map[string]hostdeploy.ServiceImage, error) {
-	if h.serviceImages != nil {
-		return h.serviceImages(ctx, stack)
-	}
-	if h.agent == nil || h.agent.Dill() == nil {
-		return nil, ErrProjectImages
-	}
-	found, err := h.agent.Dill().ServiceImages(ctx, stack.PklPath)
-	if err != nil {
-		return nil, err
-	}
-	out := make(map[string]hostdeploy.ServiceImage, len(found))
-	for name, s := range found {
-		out[name] = hostdeploy.ServiceImage(s)
-	}
-	return out, nil
 }
 
 // updateDiscover asks the host, without saving anything, what an update would
@@ -139,8 +113,9 @@ func (h *Handler) updateDiscover(ctx context.Context, name, actor string, notes 
 			return in, none, nil, fmt.Errorf("%w: %v", ErrHostSource, err)
 		}
 	}
+	// A plain up, so that the plan reports each image's own pull policy.
 	probe := in
-	probe.Transient = true
+	probe.Transient, probe.Action = true, hostdeploy.ActionUp
 	rec, err := h.hostDeploy.Plan(ctx, probe)
 	if err != nil {
 		return in, none, nil, err
@@ -149,15 +124,15 @@ func (h *Handler) updateDiscover(ctx context.Context, name, actor string, notes 
 	if err != nil {
 		return in, none, nil, err
 	}
-	services, err := h.projectImages(ctx, stack)
+	support, err := h.hostDeploy.Supports(ctx, in.Host)
 	if err != nil {
-		return in, none, nil, fmt.Errorf("%w: %v", ErrProjectImages, err)
+		return in, none, nil, err
 	}
-	pulls, err = hostdeploy.PullsOf(plan, services)
+	pulls, err = hostdeploy.PullsOf(plan, support.PullPlatform)
 	if err != nil {
-		return in, none, nil, fmt.Errorf("%w: %v", ErrProjectImages, err)
+		return in, none, nil, err
 	}
-	return in, pulls, rec.NeedsTakeOver(), nil
+	return in, pulls, rec.ConfirmTakeOver(ctx), nil
 }
 
 func registryOf(ref string) string {
@@ -183,23 +158,24 @@ func checkLogins(images []string, logins []engine.RegistryPullCredentials) error
 	return nil
 }
 
-// updatePlan pulls the images and saves the plan to review. A project that sets
-// a platform is not pulled beforehand: its plan pulls when it is applied, unless
-// a service's policy is never or an image needs a login, which refuse the
-// update. Any pull that does not finish stops the update before the plan.
+// updatePlan pulls the images and saves the plan to review. Where the agent
+// cannot pull a platform the project sets, nothing is pulled beforehand: the
+// plan pulls when it is applied, unless a service's policy is never or an image
+// needs a login, which refuse the update. Any pull that does not finish stops
+// the update before the plan.
 func (h *Handler) updatePlan(ctx context.Context, in hostdeploy.PlanInput, pulls hostdeploy.UpdatePulls, logins []engine.RegistryPullCredentials, progress func(string)) (*hostdeploy.Record, error) {
 	if len(pulls.Platform) > 0 && len(pulls.Kept) > 0 {
 		return nil, &PlatformNeverError{Platform: pulls.Platform, Never: pulls.Kept}
 	}
 	if len(pulls.Platform) == 0 {
-		if err := checkLogins(pulls.Images, logins); err != nil {
+		if err := checkLogins(pulls.Refs(), logins); err != nil {
 			return nil, err
 		}
 		host := hostengine.New(h.hostDeploy.Dir, in.Host)
-		for i, ref := range pulls.Images {
-			position := fmt.Sprintf("%d of %d: %s", i+1, len(pulls.Images), ref)
+		for i, pull := range pulls.Images {
+			position := fmt.Sprintf("%d of %d: %s", i+1, len(pulls.Images), pullName(pull))
 			progress("Pulling " + position)
-			if err := pullImage(ctx, host, ref, logins, progress); err != nil {
+			if err := pullImage(ctx, host, pull, logins, progress); err != nil {
 				return nil, err
 			}
 			progress("Pulled " + position)
@@ -207,7 +183,7 @@ func (h *Handler) updatePlan(ctx context.Context, in hostdeploy.PlanInput, pulls
 		in.Pulled = true
 	} else {
 		if len(logins) > 0 {
-			if err := checkLogins(pulls.Images, logins); err != nil {
+			if err := checkLogins(pulls.Refs(), logins); err != nil {
 				return nil, err
 			}
 		}
@@ -223,12 +199,20 @@ func (h *Handler) updatePlan(ctx context.Context, in hostdeploy.PlanInput, pulls
 }
 
 // pullImage makes one pull. Only progress that ended cleanly is a success.
-func pullImage(ctx context.Context, host *hostengine.Engine, ref string, logins []engine.RegistryPullCredentials, progress func(string)) error {
+func pullImage(ctx context.Context, host *hostengine.Engine, pull hostdeploy.Pull, logins []engine.RegistryPullCredentials, progress func(string)) error {
 	var stream io.ReadCloser
 	var err error
+	ref := pull.Ref
+	var login *engine.RegistryPullCredentials
 	if i := slices.IndexFunc(logins, func(c engine.RegistryPullCredentials) bool { return c.Registry == registryOf(ref) }); i >= 0 {
-		stream, err = host.PullImageWithRegistryCredentials(ctx, ref, logins[i])
-	} else {
+		login = &logins[i]
+	}
+	switch {
+	case pull.Platform != "":
+		stream, err = host.PullImagePlatform(ctx, ref, pull.Platform, login)
+	case login != nil:
+		stream, err = host.PullImageWithRegistryCredentials(ctx, ref, *login)
+	default:
 		stream, err = host.PullImage(ctx, ref)
 	}
 	if err != nil {
@@ -249,6 +233,14 @@ func pullImage(ctx context.Context, host *hostengine.Engine, ref string, logins 
 		return &PullError{Image: ref, Unknown: true}
 	}
 	return nil
+}
+
+// pullName is an image as the pages name it, with the platform a service sets.
+func pullName(p hostdeploy.Pull) string {
+	if p.Platform != "" {
+		return p.Ref + " (" + p.Platform + ")"
+	}
+	return p.Ref
 }
 
 // layerProgress passes on the engine's steps for each layer. Only fixed status
@@ -304,7 +296,7 @@ func (h *Handler) UpdatePull(ctx context.Context, name, actor string, logins []e
 	if err != nil {
 		return UpdateReview{}, err
 	}
-	if err := rec.NeedsTakeOver(); err != nil {
+	if err := rec.ConfirmTakeOver(ctx); err != nil {
 		_ = h.hostDeploy.Discard(name, rec.RequestID)
 		return UpdateReview{}, err
 	}
@@ -365,15 +357,15 @@ func (h *Handler) updateFailure(stack *store.Stack, err error) hostNoticeData {
 	case errors.As(err, &pull):
 		text := "The pull of " + pull.Image + " failed. Check the image reference and, for a private registry, the credentials."
 		if pull.Login {
-			text = "The pull of " + pull.Image + " was refused: its registry needs a login, or did not accept the one given."
+			text = "The pull of " + pull.Image + " was refused: registry login missing or refused."
 		} else if pull.Unknown {
 			text = "The pull of " + pull.Image + " could not be confirmed. Check the images on the host before trying again."
 		}
 		return hostNoticeData{Tone: "err", Title: "Update stopped", Text: text + " Nothing was planned or recreated. Images pulled before this stay on the host."}
 	case errors.Is(err, ErrRegistryLogin):
 		return hostNoticeData{Tone: "warn", Title: "Nothing was pulled", Text: sentence(err.Error()) + "."}
-	case errors.Is(err, ErrProjectImages):
-		return hostNoticeData{Tone: "err", Title: "Not updated", Text: ErrProjectImages.Error() + ". Nothing was pulled."}
+	case errors.Is(err, hostdeploy.ErrNoImages):
+		return hostNoticeData{Tone: "err", Title: "Not updated", Text: sentence(err.Error()) + ". Nothing was pulled."}
 	case errors.Is(err, ErrHostSource):
 		return hostNoticeData{Tone: "err", Title: "The source cannot be read", Text: safeError(err)}
 	case errors.Is(err, ErrHostVariables):
@@ -388,7 +380,7 @@ func (h *Handler) updateFailure(stack *store.Stack, err error) hostNoticeData {
 }
 
 func (h *Handler) renderUpdateReview(w http.ResponseWriter, r *http.Request, stack *store.Stack, rec *hostdeploy.Record, pulls hostdeploy.UpdatePulls, notes []string) {
-	d, err := reviewView(h, rec, h.csrf(r))
+	d, err := reviewView(r.Context(), h, rec, h.csrf(r))
 	if err != nil {
 		h.hostNotice(w, r, hostNoticeData{Tone: "err", Title: "The plan cannot be shown", Text: "It was stored but could not be read back."})
 		return
@@ -408,6 +400,10 @@ func (h *Handler) hostUpdatePlan(w http.ResponseWriter, r *http.Request, stack *
 	}
 	rollback := r.PostFormValue("rollback")
 	chooseRollback(&in, rollback)
+	if err := dataChoices(r, &in); err != nil {
+		h.hostNotice(w, r, hostNoticeData{Tone: "err", Title: "Not updated", Text: sentence(err.Error()) + "."})
+		return
+	}
 	again := h.pulledAgain(stack.Name, in.Host, r.PostFormValue("request"), pulls)
 	if again || len(pulls.Images) == 0 || len(pulls.Platform) > 0 {
 		var rec *hostdeploy.Record
@@ -424,8 +420,11 @@ func (h *Handler) hostUpdatePlan(w http.ResponseWriter, r *http.Request, stack *
 		h.renderUpdateReview(w, r, stack, rec, pulls, notes)
 		return
 	}
-	d := hostUpdateData{Stack: stack.Name, HostName: h.hostName(in.Host), Images: pulls.Images, Kept: pulls.NotPulled, Rollback: rollback}
-	for _, ref := range pulls.Images {
+	d := hostUpdateData{Stack: stack.Name, HostName: h.hostName(in.Host), Kept: pulls.NotPulled, Rollback: rollback}
+	for _, pull := range pulls.Images {
+		d.Images = append(d.Images, pullName(pull))
+	}
+	for _, ref := range pulls.Refs() {
 		registry := registryOf(ref)
 		probe := engine.RegistryPullCredentials{Registry: registry, Username: "u", Password: "p"}
 		if !slices.Contains(d.Registries, registry) && engine.ValidRegistryPull(ref, probe) {

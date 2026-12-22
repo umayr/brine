@@ -22,6 +22,7 @@ Brine talks to the container engine directly for container and image views.
 
 - **Stacks**: create, edit, validate, format, plan, deploy, update, stop, restart, and tear down.
 - **Update**: pull newer images, review exactly what changes, then recreate, on this machine and on paired hosts. See [Updating a stack](#updating-a-stack).
+- **Snapshots and restore**: save a service's data before an update replaces it, with your own command in a container or a script on the host, and put it back after a review. See [snapshots and restore](docs/snapshots.md).
 - **Pkl editor**: CodeMirror with Pkl syntax highlighting, snippets, validate, and format.
 - **Stack workspace**: Compose first, with Containers, Variables and History tabs. Plan asks the stack's agent, Brine's own for a stack on this machine, for Dill's diff of desired vs live state and opens it for review; applying sends that reviewed request once, and the stack's History keeps its record.
 - **Source restore**: optionally retain private, encrypted checkpoints for eligible local stacks and restore a reviewed revision as a new revision without deploying. See [setup, limits and recovery](docs/source-history.md).
@@ -50,12 +51,25 @@ Brine talks to the container engine directly for container and image views.
 A pull that fails, or cannot be confirmed, stops the update before the plan and names the image; a refusal that is clearly a missing or wrong login says that a login is needed. Pulled images stay on the host when an update is cancelled or abandoned. A success is a deploy: it advances the deployed revision.
 
 - A service with `pullPolicy = "never"` is not pulled for. A digest-pinned image stays at its digest.
-- A pull through the agent cannot ask for a platform. When a service that would be pulled sets `platform`, nothing is pulled beforehand: the review says so, the images are pulled as it is applied, and the plan cannot show newer images. Pulling at apply applies to every service, so a stack that also has a service set to `pullPolicy = "never"` cannot be updated: Update names both and does nothing.
-- **Limit: a `platform` and a private image cannot be updated together**, because an apply has no registry login. Before anything is pulled, Brine asks the host's engine, without a login, whether each image can be read. When one needs a login, Update names those services and the ones that set `platform` and does nothing. Pull the images on the host first (`docker login`, then `docker pull`, with `--platform` where the service sets one), then Deploy. An agent from an earlier release, a Podman engine that cannot answer, or a registry whose answer is unclear is not caught here: the review is offered and the apply declines if a pull is refused.
+- Update reads the images, their pull policy and platform from the host's plan, so it is offered only for an agent that reports them.
+- A service that sets `platform` is pulled for that platform. An agent that cannot do that is not asked to: nothing is pulled beforehand, the review says so, the images are pulled as it is applied, and the plan cannot show newer images. Pulling at apply applies to every service, so such a stack that also has a service set to `pullPolicy = "never"` cannot be updated: Update names both and does nothing. Such an apply has no registry login, so an update that would need one there is refused before anything is pulled: pull the images on the host first, then Deploy.
 - A job with `pullPolicy = "always"` is pulled again by Dill when its hook runs. The review does not show a job's image change.
-- Dill's plan gives no image ID for a container it creates, or one whose image reference changed, so a tag that moves after such a review is not detected. The review says so on each such container.
 
-Over the API, `POST /api/stacks/{name}/update/pull` (optional body `{"credentials":[{"registry":"…","username":"…","password":"…"}]}`, accepted only from a signed-in browser session with its CSRF header) pulls and answers `request_id`, `up_to_date`, `pulled`, `images`, `not_pulled`, `platform` and `plan`. `POST /api/stacks/{name}/update` with `{"request":"…"}` applies it. A plan that would take over a stack Brine did not deploy, or use volumes an earlier stack of the name left, is refused; review that one on the page.
+Over the API, `POST /api/stacks/{name}/update/pull` (optional body `{"credentials":[{"registry":"…","username":"…","password":"…"}]}`, accepted only from a signed-in browser session with its CSRF header) pulls and answers `request_id`, `up_to_date`, `pulled`, `images`, `not_pulled`, `platform` and `plan`. `POST /api/stacks/{name}/update` with `{"request":"…"}` applies it. A plan that would take over a stack Brine did not deploy, or use volumes an earlier stack of the name left, is refused until you [confirm it by naming the volumes](docs/hosts.md#confirm-a-take-over-over-the-api), or review it on the page.
+
+### Preflight checks
+
+A deploy review shows what Dill checked on the host, such as whether a published port is free or a bind source exists. Failures come first, each with what to fix. A failed check disables **Deploy**, and Dill declines at apply anyway; an unknown result only warns. An agent that does not report checks shows **not checked**. The API returns the checks of a declined run, and a Git auto-deploy or webhook that Dill declines for one records `check_failed` and is not retried.
+
+### Going back to an earlier version
+
+On a stack's history, **Go back to this version** deploys an earlier successful deploy again: the files the host kept of it, run with the image IDs its containers had. Nothing is pulled, and it is reviewed like any deploy, with rollback on by default where the agent supports it. It restores containers and configuration, **not data**; variables and secrets are the current ones (the review names the variables that changed since), and hook jobs run again. The workspace or Git source is not changed, so the stack page says which version runs and whether the source differs. A Git stack with auto-deploy would deploy the new version again on its next change; the review offers to pause it.
+
+It is offered only when Brine has the deploy's image IDs, the host still has its files, the engine is the same and the agent can run recorded images. Otherwise the history says what is missing, and if the host no longer has an image, Dill's refusal is shown.
+
+The agent keeps the images a deploy replaces, tagged under `localhost/dill-kept/`: two per service by default, set with `--keep-images` on `brine agent` (paired hosts) or on the Brine server (this machine); `0` keeps none. The image each saved snapshot was taken with is kept too, under `localhost/dill-snapshot/`, whatever `--keep-images` says, until the snapshot expires or its save fails. The Images pages mark them **Kept for going back** or **Kept for a snapshot** and offer no Remove; `DELETE /api/images/{id}` refuses one unless it carries `kept=true`.
+
+Over the API, `POST /api/stacks/{name}/goback` takes `{"request":"…"}`, the request ID an earlier deploy answered with, with the same role as a deploy. It plans and applies in one call, rolls back if it fails where the agent can, and pauses Git auto-deploy first unless the body has `"pause_auto_deploy": false`. The answer names the variables that changed since that deploy, without values.
 
 ### Rollback and recovery
 
@@ -99,7 +113,7 @@ For operator-managed backups of private Brine state and an isolated restore dril
 - Go 1.26+ to build from source
 - Node.js 22+ and npm to build the web assets (`make build` does this for you)
 - Nothing else for deploying: stacks on this machine deploy through Brine's own
-  agent, which uses the Dill library built into Brine (v0.30.0). Deploying needs
+  agent, which uses the Dill library built into Brine (v0.31.0). Deploying needs
   a local Unix engine socket (`unix://…`); with another engine address the agent
   only reads, and Brine logs why. The image also bundles the `dill` program, for
   a person to run by hand.
@@ -138,7 +152,7 @@ arm64. Use the tag or digest from the [GitHub release](https://github.com/umayr/
 rather than a floating `latest` tag. Paired hosts run the agent from the same
 image, so a new Brine image updates them too; see [hosts](docs/hosts.md).
 
-The image bundles Brine, Dill (v0.30.0), and Pkl (0.31.1). **Down** removes the stack's containers and keeps its network, which the record lists as kept, not as a failure. **Teardown** also attempts image removal and keeps existing networks and named volumes. Inspect the target before retrying; see the [cleanup recovery runbook](docs/control-plane-recovery.md#if-down-or-teardown-fails).
+The image bundles Brine, Dill (v0.31.0), and Pkl (0.31.1). **Down** removes the stack's containers and keeps its network, which the record lists as kept, not as a failure. **Teardown** also attempts image removal and keeps existing networks and named volumes. Inspect the target before retrying; see the [cleanup recovery runbook](docs/control-plane-recovery.md#if-down-or-teardown-fails).
 
 ```sh
 docker build -t brine .
@@ -172,7 +186,7 @@ docker run -d --name brine --stop-timeout 200 \
   brine --bind 0.0.0.0 --engine podman --engine-socket unix:///run/podman/podman.sock
 ```
 
-Build args: `DILL_VERSION` (default `0.30.0`), `PKL_VERSION` (default `0.31.1`),
+Build args: `DILL_VERSION` (default `0.31.0`), `PKL_VERSION` (default `0.31.1`),
 `VERSION` (binary version string).
 
 To connect other hosts with their own agent, see [connecting other hosts](docs/hosts.md).
@@ -287,6 +301,7 @@ local processes and non-browser clients can still control it.
 | `--dev` | | `false` | Re-parse templates on every request |
 | `--secret-providers` | | off | Absolute private owner-only policy file of Vault KV v2, Infisical and allowlisted file connections for managed secrets; needs authentication. Replaces `--broker-policy`, which is refused; see [secrets](docs/secrets.md) |
 | `--audit-dir` / `--audit-max-bytes` | | `<data-dir>/audit` / 4 MiB | Audit log location and size limit (64 KiB to 32 MiB); [Audit log](docs/audit-log.md) |
+| `--host-helper-socket` | | off | Socket of the [host helper](docs/host-helper.md), so that a service's snapshot block can run a script listed on this host |
 | `--source-history-dir` / `--source-history-key` | | off | Existing private source archive and external key; [Linux setup](docs/source-history.md) |
 | `--source-history-max-objects` / `--source-history-max-bytes` | | 100 objects / 256 MiB | Restart-time source archive write limits shared across stacks; existing revisions stay readable after lowering |
 | `--metrics-history-enabled` | | `false` | Record this machine's and every connected host's CPU, memory, disk and load once a minute, for the 1 h, 24 h and 7 d charts on each host page; see [Metrics history](#metrics-history). Read at startup |
@@ -528,6 +543,7 @@ All routes are under `/api` and require authentication (except `/api/health`).
 | `GET/PUT/DELETE` | `/api/stacks/{name}` | Read, update, or delete a stack |
 | `POST` | `/api/stacks/{name}/{up,down,stop,start,restart,teardown}` | Lifecycle |
 | `POST` | `/api/stacks/{name}/update/pull` | Pull an update's images and return the plan to review |
+| `GET/POST` | `/api/stacks/{name}/snapshots`, `/restore-data` | List [saved data](docs/hosts.md#saved-data) and restore one snapshot |
 | `POST` | `/api/stacks/{name}/update` | Apply that plan: `{"request":"<request_id>"}` |
 | `POST` | `/api/stacks/{name}/recover` | Settle an interrupted update: `{"choice":"previous"}` or `"current"` |
 | `POST` | `/api/stacks/{name}/job` | Run one job: `{"job":"name","retry_job":false}` ([docs/hosts.md](docs/hosts.md)) |

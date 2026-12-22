@@ -42,6 +42,7 @@ var requiredAccess = map[string]Access{
 	HostService_StreamHostMetrics_FullMethodName:    Access_ACCESS_READ_ONLY,
 	HostService_Plan_FullMethodName:                 Access_ACCESS_DEPLOY,
 	HostService_ListSnapshots_FullMethodName:        Access_ACCESS_READ_ONLY,
+	HostService_ListDataSnapshots_FullMethodName:    Access_ACCESS_READ_ONLY,
 	HostService_RemoveSnapshot_FullMethodName:       Access_ACCESS_DEPLOY,
 	HostService_Cancel_FullMethodName:               Access_ACCESS_DEPLOY,
 	HostService_Status_FullMethodName:               Access_ACCESS_READ_ONLY,
