@@ -32,6 +32,14 @@ func TestPreflightChecksInTheReview(t *testing.T) {
 			if out = r.plan(nil); !strings.Contains(out, "detail 82") || !strings.Contains(out, "data-host-apply-button") || strings.Contains(out, "A preflight check failed") {
 				t.Fatalf("unknown: %s", out)
 			}
+
+			// A data folder not seen from here reads calmly and asks nothing.
+			folder := check("unknown", "82")
+			folder.Id = "bind.source"
+			r.host.checks = &agentapi.PlanChecks{Items: []*agentapi.PlanCheck{folder}}
+			if out = r.plan(nil); !strings.Contains(out, `ui-status-neutral ui-status-sm">not checked<`) || !strings.Contains(out, "data-host-apply-button") || strings.Contains(out, `name="confirm"`) {
+				t.Fatalf("data folder: %s", out)
+			}
 		})
 	}
 }

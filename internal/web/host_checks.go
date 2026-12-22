@@ -55,6 +55,12 @@ func hostChecks(checks []*agentapi.PlanCheck) (shown, passed []hostCheck, failed
 			failed++
 		case "deferred":
 			v.Tone, v.Label = "neutral", "later"
+		case "unknown":
+			// A data folder that is only on the engine's host, as on a first
+			// deploy, is ordinary: nothing is wrong that Brine can see.
+			if c.GetId() == "bind.source" {
+				v.Tone, v.Label = "neutral", "not checked"
+			}
 		}
 		shown = append(shown, v)
 	}
