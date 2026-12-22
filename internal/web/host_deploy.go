@@ -1009,11 +1009,21 @@ func (h *Handler) AutomateHostJob(ctx context.Context, name, actor, job string, 
 	return h.hostDeploy.Automate(ctx, in, nil)
 }
 
+// ownRecords are the deploy records of the stack Brine has now by this name,
+// not of a deleted one before it.
+func (h *Handler) ownRecords(name string) ([]*hostdeploy.Record, error) {
+	st, err := h.store.Get(name)
+	if err != nil {
+		return nil, err
+	}
+	return h.hostDeploy.Store.ListSince(name, st.CreatedAt)
+}
+
 // knownJobs are the job names Brine has seen for a stack: the hooks and image
 // users a plan named, and the jobs it has run. Dill lists no jobs by itself, so
 // this is never the whole list, and unreadable records give none.
 func (h *Handler) knownJobs(stack string) []string {
-	all, err := h.hostDeploy.Store.List(stack)
+	all, err := h.ownRecords(stack)
 	if err != nil {
 		return nil
 	}

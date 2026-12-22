@@ -18,6 +18,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"sort"
 	"strings"
 	"sync"
@@ -432,10 +433,17 @@ func (s *Store) Delete(r *Record) error {
 	return nil
 }
 
-// Deployed reports whether Brine has a record of a request that changed or may
-// have changed this stack on host: anything sent.
-func (s *Store) Deployed(stack, host string) (bool, error) {
+// ListSince is List without the records made before since, which belong to a
+// deleted stack of the same name.
+func (s *Store) ListSince(stack string, since time.Time) ([]*Record, error) {
 	all, err := s.List(stack)
+	return slices.DeleteFunc(all, func(r *Record) bool { return r.CreatedAt.Before(since) }), err
+}
+
+// Deployed reports whether Brine has a record, made since the stack was, of a
+// request that changed or may have changed it on host: anything sent.
+func (s *Store) Deployed(stack, host string, since time.Time) (bool, error) {
+	all, err := s.ListSince(stack, since)
 	if err != nil {
 		return false, err
 	}

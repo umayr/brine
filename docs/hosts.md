@@ -459,6 +459,10 @@ unresolved. Git auto-deploy, when it is on, follows the stack to its new target.
   network **kept** before you confirm, and the record shows it as kept on
   purpose, not as a failure. A review with nothing to change (no change, no
   hook and nothing to take over) offers no apply, only Discard.
+- **Deleting a stack** keeps its deploy records, and History still lists them
+  for a later stack of the same name. That new stack gets nothing from them: it
+  asks for take-over as any stack Brine has not deployed, and a review saved
+  for the deleted one cannot be applied.
 - **Start**, **Restart** and **Teardown** always send the project, as a deploy
   does, so they have no labels fallback: when the files cannot be read or the
   host cannot evaluate them, they are refused and nothing is sent. They are held

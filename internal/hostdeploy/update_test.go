@@ -45,7 +45,7 @@ func TestUpdateIsAReviewedUpThatPulls(t *testing.T) {
 			if err != nil || got.Outcome != OutcomeSucceeded {
 				t.Fatalf("saved %+v %v", got, err)
 			}
-			if deployed, err := s.Store.Deployed("web", host); err != nil || !deployed {
+			if deployed, err := s.Store.Deployed("web", host, time.Time{}); err != nil || !deployed {
 				t.Fatalf("deployed: %v %v", deployed, err)
 			}
 			// The drift check plans the deployed files without the pull, or every
