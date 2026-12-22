@@ -118,7 +118,7 @@ func (s *Service) ApplyReviewedUpdate(ctx context.Context, in PlanInput, request
 // answer. A plan it could not send is discarded.
 func (s *Service) send(ctx context.Context, in PlanInput, out AutomateResult) (AutomateResult, error) {
 	rec := out.Record
-	run, err := s.Apply(ctx, ApplyInput{Stack: in.Stack, RequestID: rec.RequestID, Host: in.Host, Actor: in.Actor, Variables: in.Variables, Confirm: in.Confirm, brokerMigration: in.brokerMigration})
+	run, err := s.Apply(ctx, ApplyInput{Stack: in.Stack, RequestID: rec.RequestID, Host: in.Host, Actor: in.Actor, Variables: in.Variables, Confirm: in.Confirm, BeforeSend: in.BeforeSend, brokerMigration: in.brokerMigration})
 	if err != nil {
 		// Apply saves the record as sending only after every check passed, so an
 		// error before that leaves a review nobody asked to keep. Records are only

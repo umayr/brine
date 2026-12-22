@@ -49,7 +49,12 @@ func hasData(plan *agentapi.DeployPlan) bool {
 // offerGoBack marks the history rows that can be gone back to, and says on the
 // others what is missing. It asks the host once, and only when a row is a
 // candidate.
-func (h *Handler) offerGoBack(ctx context.Context, stack, host string, records []*hostdeploy.Record, rows []*hostRecordView) {
+func (h *Handler) offerGoBack(ctx context.Context, stack, host string, rows []*hostRecordView) {
+	// Not a deploy of a deleted stack of this name.
+	records, err := h.ownRecords(stack)
+	if err != nil {
+		return
+	}
 	running := hostdeploy.RunningNow(records)
 	byID := map[string]*hostdeploy.Record{}
 	for _, rec := range records {
@@ -118,9 +123,66 @@ func (h *Handler) earlierVersionOf(ctx context.Context, stack *store.Stack, host
 	return v
 }
 
-// pauseAutoDeploy turns Git auto-deploy off after a go back was sent, as the
-// review asked, and says what happened.
-func (h *Handler) pauseAutoDeploy(name string) string {
+// GoBackResult is what a go back made over the API did besides the deploy.
+type GoBackResult struct {
+	hostdeploy.AutomateResult
+	Paused bool
+	// Changed names the variables that differ from that deploy, and Known is
+	// false when Brine cannot tell.
+	Changed []string
+	Known   bool
+}
+
+// AutomateHostGoBack plans and applies a go back to the deploy with the request
+// ID earlier, as the review page does, with rollback where the host supports it.
+// pause turns Git auto-deploy off before anything is sent.
+func (h *Handler) AutomateHostGoBack(ctx context.Context, name, actor, earlier string, pause bool) (GoBackResult, error) {
+	var out GoBackResult
+	stack, err := h.store.Get(name)
+	if err != nil {
+		return out, err
+	}
+	host, deploys := h.deployHost(stack)
+	if !deploys {
+		return out, hostdeploy.ErrNotDeployable
+	}
+	vars, err := h.hostVariables(name)
+	if err != nil {
+		return out, ErrHostVariables
+	}
+	in := hostdeploy.PlanInput{Stack: name, Host: host, Actor: actor, Variables: vars, GoBack: earlier, RollbackIfSupported: true}
+	if pause && h.GitAutoDeploys(stack) {
+		in.BeforeSend = func() error {
+			err := h.pauseAutoDeploy(name)
+			out.Paused = err == nil
+			return err
+		}
+	}
+	out.AutomateResult, err = h.hostDeploy.Automate(ctx, in, nil)
+	if out.Record != nil {
+		out.Changed, out.Known = h.changedSince(out.Record)
+	}
+	return out, err
+}
+
+// changedSince names the variables that differ between a go back and the deploy
+// it goes back to.
+func (h *Handler) changedSince(rec *hostdeploy.Record) ([]string, bool) {
+	earlier, err := h.hostDeploy.Store.Load(rec.Stack, rec.GoBack)
+	if err != nil {
+		return nil, false
+	}
+	return h.hostDeploy.Store.ChangedVariables(earlier, rec)
+}
+
+// ErrPauseAutoDeploy means Git auto-deploy could not be turned off, so the go
+// back that asked for it was not sent.
+var ErrPauseAutoDeploy = errors.New("Git auto-deploy could not be paused")
+
+const autoDeployPaused = "Auto-deploy is paused. Turn it on again in the stack's Git settings."
+
+// pauseAutoDeploy turns Git auto-deploy off.
+func (h *Handler) pauseAutoDeploy(name string) error {
 	stack, err := h.store.Get(name)
 	if err == nil && stack.Git == nil {
 		err = errors.New("the stack is not Git-backed")
@@ -131,8 +193,8 @@ func (h *Handler) pauseAutoDeploy(name string) string {
 		err = h.store.UpdateGitSource(name, &src)
 	}
 	if err != nil {
-		log.Printf("stack %s: auto-deploy could not be paused after going back: %v", name, err)
-		return "Auto-deploy could NOT be paused: the next change in Git deploys the new version again. Turn it off in the stack's Git settings."
+		log.Printf("stack %s: auto-deploy could not be paused to go back: %v", name, err)
+		return ErrPauseAutoDeploy
 	}
-	return "Auto-deploy is paused. Turn it on again in the stack's Git settings."
+	return nil
 }

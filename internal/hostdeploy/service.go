@@ -344,8 +344,11 @@ type PlanInput struct {
 	Recover string
 	// GoBack is the request ID of an earlier successful deploy to deploy again:
 	// an up of the files the host kept of it and the images it ran. Source and
-	// Entrypoint are not read. Only a person's review sets it.
+	// Entrypoint are not read. Only a person's review, or their call of the API,
+	// sets it.
 	GoBack string
+	// BeforeSend is passed to Apply by Automate, as ApplyInput.BeforeSend.
+	BeforeSend func() error
 	// brokerMigration lets AllowBrokerRemoval through on a stack the retired
 	// secret broker protects. Only RemoveForBroker sets it.
 	brokerMigration bool
@@ -665,9 +668,16 @@ func (s *Service) Plan(ctx context.Context, in PlanInput) (*Record, error) {
 		return nil, err
 	}
 	digest := ""
+	var digests map[string]string
 	if req.GetRecipe() != nil {
 		if digest, err = s.Store.Digest(in.Variables); err != nil {
 			return nil, err
+		}
+		digests = map[string]string{}
+		for name, value := range in.Variables {
+			if digests[name], err = s.Store.Digest(map[string]string{name: value}); err != nil {
+				return nil, err
+			}
 		}
 	}
 	reqJSON, err := protojson.Marshal(req)
@@ -682,7 +692,7 @@ func (s *Service) Plan(ctx context.Context, in PlanInput) (*Record, error) {
 		RequestID: id, Stack: in.Stack, Host: in.Host, EngineID: engine,
 		CreatedAt: time.Now().UTC(), Actor: in.Actor, Action: action, Fallback: fallback,
 		Source: in.Source.Kind, Revision: in.Source.Revision,
-		Request: reqJSON, VariablesDigest: digest, Plan: planJSON,
+		Request: reqJSON, VariablesDigest: digest, VariableDigests: digests, Plan: planJSON,
 		StackOnHost: found.containers, TakeOver: found.needsTakeOver(), TakeOverResources: found.resources, TakeOverVolumes: found.volumes, VolumesUnknown: found.volumesUnknown,
 		NotDeployedByBrine: foreign, State: StateReviewed,
 		RollbackSupported: rollbackSupported,
@@ -691,7 +701,11 @@ func (s *Service) Plan(ctx context.Context, in PlanInput) (*Record, error) {
 		// The source is the earlier deploy's, not the workspace or checkout now.
 		rec.Source, rec.Revision = earlier.Source, earlier.Revision
 		rec.SnapshotID, rec.ArchiveDigest = earlier.SnapshotID, earlier.ArchiveDigest
+		// Of a deploy that went back itself, when the version first ran.
 		from := earlier.CreatedAt
+		if earlier.GoBackFrom != nil {
+			from = *earlier.GoBackFrom
+		}
 		rec.GoBack, rec.GoBackFrom = earlier.RequestID, &from
 	} else if upload != nil {
 		rec.SnapshotID, rec.ArchiveDigest = upload.GetSnapshotId(), upload.GetDigest()
@@ -745,6 +759,13 @@ func (s *Service) earlier(ctx context.Context, in PlanInput) (r *Record, service
 		return nil, nil, nil, &GoBackError{"Brine no longer has that deploy"}
 	} else if err != nil {
 		return nil, nil, nil, err
+	}
+	born, err := s.known(in.Stack)
+	if err != nil {
+		return nil, nil, nil, err
+	}
+	if r.CreatedAt.Before(born) {
+		return nil, nil, nil, &GoBackError{"it was a deploy of a deleted stack of this name"}
 	}
 	g, err := bounded(ctx, PlanAnswerTimeout, PhaseAnswer, func(ctx context.Context) (*GoBacks, error) {
 		return s.GoBacks(ctx, in.Stack, in.Host)
@@ -1297,6 +1318,9 @@ type ApplyInput struct {
 	// Confirm is the stack name the operator typed. A teardown is sent only
 	// when it is the stack's exact name.
 	Confirm string
+	// BeforeSend, when set, runs once every check has passed and before the
+	// request is saved as sending. If it fails, nothing is sent.
+	BeforeSend func() error
 	// brokerMigration lets a request that acknowledges the broker's labels be
 	// sent on a stack the retired broker protects. Only RemoveForBroker sets it,
 	// for the plan it has just made, so a review it left behind (Brine stopped
@@ -1401,6 +1425,11 @@ func (s *Service) Apply(ctx context.Context, in ApplyInput) (*Run, error) {
 		// The files are written again, as the dill program writes them before a
 		// start or restart. Only a deploy settles what the stack requires.
 		if _, err := s.writeSecrets(ctx, client, desc, rec.Stack, rec.Host, req.GetRecipe()); err != nil {
+			return nil, err
+		}
+	}
+	if in.BeforeSend != nil {
+		if err := in.BeforeSend(); err != nil {
 			return nil, err
 		}
 	}

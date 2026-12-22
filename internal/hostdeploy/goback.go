@@ -27,12 +27,17 @@ func (r *Record) Succeeded() bool {
 	return IsDeploy(r.ActionName()) && r.Final() && r.Outcome == OutcomeSucceeded
 }
 
-// RunningNow is the record that last may have changed what the stack runs, or
-// nil. A review, a declined request and a job leave the containers as they were.
+// RunningNow is the record that last may have changed which version the stack
+// runs, or nil. A review, a declined or fenced request, a job, a start, stop or
+// restart, and a request that failed without leaving a change do not.
 func RunningNow(records []*Record) *Record {
 	var out *Record
 	for _, r := range records {
-		if r.State == StateReviewed || r.Outcome == OutcomeDeclined || r.ActionName() == ActionJob {
+		switch r.ActionName() {
+		case ActionJob, ActionStart, ActionStop, ActionRestart:
+			continue
+		}
+		if r.State == StateReviewed || r.Outcome == OutcomeDeclined || r.Fenced || leftNoChange(r) {
 			continue
 		}
 		if out == nil || r.CreatedAt.After(out.CreatedAt) {
@@ -40,6 +45,48 @@ func RunningNow(records []*Record) *Record {
 		}
 	}
 	return out
+}
+
+// leftNoChange reports whether Dill says a failed or cancelled request left the
+// containers as they were: nothing was attempted, or what was is put back.
+func leftNoChange(r *Record) bool {
+	if r.Outcome != OutcomeFailed && r.Outcome != OutcomeCancelled {
+		return false
+	}
+	if r.RollbackState() == RolledBack {
+		return true
+	}
+	resources := ResultOf(r).GetResources()
+	return len(resources) > 0 && !slices.ContainsFunc(resources, func(item *agentapi.ResourceResult) bool {
+		return item.GetState() != "not_attempted" && item.GetState() != "kept"
+	})
+}
+
+// ChangedVariables names the variables that were added, removed or changed
+// between two deploys. known is false when an older record kept too little to
+// tell. Values are not kept.
+func (s *Store) ChangedVariables(then, now *Record) (names []string, known bool) {
+	if then.VariablesDigest == now.VariablesDigest {
+		return nil, true
+	}
+	if then.VariableDigests == nil {
+		// Without a digest of each, only a deploy that had none can be told.
+		if empty, err := s.Digest(nil); err != nil || then.VariablesDigest != empty {
+			return nil, false
+		}
+	}
+	for name, digest := range now.VariableDigests {
+		if then.VariableDigests[name] != digest {
+			names = append(names, name)
+		}
+	}
+	for name := range then.VariableDigests {
+		if _, ok := now.VariableDigests[name]; !ok {
+			names = append(names, name)
+		}
+	}
+	slices.Sort(names)
+	return names, len(names) > 0
 }
 
 // GoBacks is what a stack's host has now to go back with.
