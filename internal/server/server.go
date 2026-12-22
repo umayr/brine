@@ -100,8 +100,9 @@ func New(cfg *config.Config, ag agent.Agent, st store.StackStore, rs store.Recip
 	if cfg.StagingSocket != "" && cfg.StagingIdentity != "" {
 		h.EnableLocalStaging(cfg)
 	}
-	if cfg.LocalConsoleOrigin != "" {
-		h.EnableLocalConsole(cfg.LocalConsoleOrigin)
+	// Paired hosts give their own permission, so this is set up without --console.
+	if !cfg.Dev {
+		h.EnableConsole(cfg.Console, cfg.SecureCookies)
 	}
 	h.EnableAudit(auditLog)
 	s := &Server{audit: auditLog, mux: r, cfg: cfg, agent: ag, store: st, recipes: rs, git: gr, router: r, web: h, authn: authn, mount: mount}

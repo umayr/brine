@@ -75,6 +75,8 @@ type stackDetailData struct {
 	BrokerProtected  bool
 	ManagedSecrets   bool
 	BrokerMigration  bool
+	// Console is whether the Containers tab offers consoles.
+	Console bool
 	// RetiredBinding reviews the stack's binding to an old HTTPS target; nil
 	// when it has none.
 	RetiredBinding  *retiredBinding
@@ -205,8 +207,6 @@ type containerDetailData struct {
 	Crumbs           []Crumb
 	Container        *engine.ContainerInfo
 	ConsoleAvailable bool
-	// ConsoleSwitchOff is Brine's own console switch being off, which no host can change.
-	ConsoleSwitchOff bool
 	MetricsAvailable bool
 	// Remote is set for a container of a paired host.
 	Remote *remoteContainer

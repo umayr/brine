@@ -608,10 +608,13 @@ func TestJoinCommandAllowsConsolesOnlyWhereTheyCanRun(t *testing.T) {
 	if w := rig.do("POST", "/hosts/join", session, form("deploy", "docker", false)); w.Code != http.StatusOK || strings.Contains(w.Body.String(), "allow-console") {
 		t.Fatalf("not asked for: %d", w.Code)
 	}
-	for _, bad := range []url.Values{form("read-only", "docker", true), form("deploy", "podman", true), form("deploy", "podman-rootless", true)} {
-		if w := rig.do("POST", "/hosts/join", session, bad); w.Code != http.StatusBadRequest || strings.Contains(w.Body.String(), "allow-console") {
-			t.Errorf("%v: %d %s", bad, w.Code, w.Body)
+	for _, engine := range []string{"podman", "podman-rootless"} {
+		if w := rig.do("POST", "/hosts/join", session, form("deploy", engine, true)); w.Code != http.StatusOK || !strings.Contains(w.Body.String(), "--allow-console") {
+			t.Errorf("%s: %d %s", engine, w.Code, w.Body)
 		}
+	}
+	if w := rig.do("POST", "/hosts/join", session, form("read-only", "docker", true)); w.Code != http.StatusBadRequest || strings.Contains(w.Body.String(), "allow-console") {
+		t.Errorf("read-only: %d %s", w.Code, w.Body)
 	}
 }
 

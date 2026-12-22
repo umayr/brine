@@ -38,7 +38,7 @@ func runAgent(args []string) error {
 	engineName := flags.String("engine", "docker", "container engine on this host: docker or podman")
 	socket := flags.String("engine-socket", "", "absolute path of the engine's API socket (default: the engine's usual path)")
 	deployDir := flags.String("deploy-dir", "", "absolute directory for deploying: Dill's state, secret files and uploaded projects. Mount it at the same path inside the agent's container and on the host (default: deploy inside --state-dir)")
-	allowConsole := flags.Bool("allow-console", false, "let Brine open a shell in containers labelled io.brine.console=allowed that Dill does not manage (Docker only, needs deploy access). Off by default")
+	allowConsole := flags.Bool("allow-console", false, "let Brine open a shell in this host's containers (needs deploy access). Off by default")
 	helperSocket := flags.String("host-helper-socket", "", "absolute path of brine-host-helper's socket, to run the host commands that snapshot blocks name (default: none is run)")
 	pklName := flags.String("pkl", "pkl", "the Pkl program Dill evaluates projects with")
 	shutdownWait := flags.Duration("shutdown-wait", 3*time.Minute, "how long to wait for running deploys after SIGTERM before exiting. The engine's stop timeout must be longer")
@@ -68,9 +68,6 @@ func runAgent(args []string) error {
 		kind, path = agentapi.EngineKind_ENGINE_KIND_PODMAN, "/run/podman/podman.sock"
 	default:
 		return fmt.Errorf("--engine must be docker or podman, not %q", *engineName)
-	}
-	if *allowConsole && kind != agentapi.EngineKind_ENGINE_KIND_DOCKER {
-		return errors.New("--allow-console is for Docker only")
 	}
 	if *socket != "" {
 		path = *socket

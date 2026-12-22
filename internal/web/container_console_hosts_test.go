@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"log"
 	"net/http"
 	"net/http/cookiejar"
@@ -29,7 +30,13 @@ import (
 func consoleBox(name string) engine.ContainerInfo {
 	c := running(name)
 	c.ID = hosttest.ContainerID(name)
-	c.Labels = map[string]string{"io.brine.console": "allowed"}
+	return c
+}
+
+// socketBox is a container that may not have a console.
+func socketBox() engine.ContainerInfo {
+	c := consoleBox("socket")
+	c.Mounts = []engine.MountAttachment{{Destination: "/var/run/docker.sock", Type: "bind"}}
 	return c
 }
 
@@ -59,15 +66,8 @@ type hostConsoleRig struct {
 
 func newHostConsoleRig(t *testing.T, access agentapi.Access, allow bool, features []agentapi.Feature, containers ...engine.ContainerInfo) *hostConsoleRig {
 	t.Helper()
-	return newHostConsoleRigOn(t, "docker", access, allow, features, containers...)
-}
-
-// newHostConsoleRigOn is the rig for a Brine whose own engine is kind.
-func newHostConsoleRigOn(t *testing.T, kind string, access agentapi.Access, allow bool, features []agentapi.Feature, containers ...engine.ContainerInfo) *hostConsoleRig {
-	t.Helper()
 	rig := newHostsRig(t, true)
 	h := rig.handler
-	h.engine = kind
 	h.agent = agent.NewLocalAgent(hosttest.NewEngine("local-engine", running("local-web")), nil)
 	router := chi.NewRouter()
 	router.Use(h.auth.Middleware)
@@ -75,9 +75,10 @@ func newHostConsoleRigOn(t *testing.T, kind string, access agentapi.Access, allo
 	router.Get("/test/csrf", func(w http.ResponseWriter, r *http.Request) { w.Header().Set("X-Test-CSRF", h.auth.CSRFFor(r)) })
 	s := httptest.NewUnstartedServer(router)
 	origin := "http://" + s.Listener.Addr().String()
-	h.EnableLocalConsole(origin)
+	// Without the switch for Brine's own machine: a host needs only its own.
+	h.EnableConsole(false, false)
 	if h.localConsole == nil {
-		t.Fatal("the local console is off")
+		t.Fatal("consoles are off")
 	}
 	Mount(router, h, httpx.Timeouts{Default: 5 * time.Second})
 	s.Start()
@@ -281,11 +282,10 @@ func TestHostConsoleResizes(t *testing.T) {
 
 func TestHostConsoleRefusals(t *testing.T) {
 	box := consoleBox("box")
-	plain := running("plain")
-	plain.ID = hosttest.ContainerID("plain")
-	managed := consoleBox("managed")
-	managed.Labels["dill.stack"] = "app"
-	r := newHostConsoleRig(t, agentapi.Access_ACCESS_DEPLOY, true, consoleOffered, box, plain, managed)
+	socket := socketBox()
+	stopped := consoleBox("stopped")
+	stopped.State = "exited"
+	r := newHostConsoleRig(t, agentapi.Access_ACCESS_DEPLOY, true, consoleOffered, box, socket, stopped)
 	other, otherCSRF := r.login()
 	_ = other
 	good := r.path(box.ID)
@@ -314,23 +314,25 @@ func TestHostConsoleRefusals(t *testing.T) {
 	if resp, err := http.DefaultClient.Do(req); err != nil || resp.StatusCode == 200 {
 		t.Errorf("an API token launched a console: %v", err)
 	}
-	// Eligibility is the agent's: a container without the label, or Dill's, is not
-	// opened, though a ticket may be issued for it.
+	// Eligibility is the agent's: a ticket is issued, the shell is not, and the
+	// browser is told why.
 	ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
 	defer cancel()
-	for name, c := range map[string]engine.ContainerInfo{"unlabelled": plain, "managed": managed} {
+	for c, want := range map[*engine.ContainerInfo]engine.ConsoleRefusal{&socket: engine.ErrConsoleEngineSocket, &stopped: engine.ErrConsoleNotRunning} {
 		code, ticket := r.launch(r.client, r.path(c.ID), r.origin, r.csrf)
 		if code != 200 {
-			continue
+			t.Fatalf("%s: launch %d", c.Name, code)
 		}
 		ws, _, err := r.dial(ctx, r.client, r.path(c.ID), r.origin, ticket)
-		if err == nil {
-			_, msg, rerr := ws.Read(ctx)
-			if rerr == nil && string(msg) == "ready" {
-				t.Errorf("%s: a console opened", name)
-			}
-			ws.CloseNow()
+		if err != nil {
+			t.Fatal(err)
 		}
+		_, _, err = ws.Read(ctx)
+		var closed websocket.CloseError
+		if !errors.As(err, &closed) || closed.Code != websocket.StatusPolicyViolation || closed.Reason != string(want) {
+			t.Errorf("%s: got %v, want %q", c.Name, err, want)
+		}
+		ws.CloseNow()
 	}
 	if opens := r.engine.ConsoleOpens(); len(opens) != 0 {
 		t.Fatalf("the engine opened %v", opens)
@@ -373,8 +375,8 @@ func TestHostConsoleNeedsTheHostToOfferIt(t *testing.T) {
 			if code, _ := r.launch(r.client, r.path(box.ID), r.origin, r.csrf); code == 200 {
 				t.Fatal("a ticket was issued")
 			}
-			if page := detail(r); strings.Contains(page, "data-console-open") || !strings.Contains(page, "No console here") || strings.Contains(page, "console switch is off") {
-				t.Fatal("the page offers a console, or does not say why not, or blames Brine's switch")
+			if page := detail(r); strings.Contains(page, "data-console-open") || !strings.Contains(page, "No console here") {
+				t.Fatal("the page offers a console, or does not say why not")
 			}
 		})
 	}
@@ -386,12 +388,12 @@ func TestHostConsoleNeedsTheHostToOfferIt(t *testing.T) {
 			t.Fatal("the page does not offer the console with its warning")
 		}
 	})
-	t.Run("a container that is not labelled", func(t *testing.T) {
-		plain := running("plain")
-		plain.ID = hosttest.ContainerID("plain")
-		r := newHostConsoleRig(t, agentapi.Access_ACCESS_DEPLOY, true, consoleOffered, plain)
-		if page := string(mustGet(t, r.client, r.server.URL+"/hosts/"+r.host+"/containers/"+plain.ID)); strings.Contains(page, "data-console-open") {
-			t.Fatal("an unlabelled container offers a console")
+	t.Run("a stopped container", func(t *testing.T) {
+		stopped := consoleBox("stopped")
+		stopped.State = "exited"
+		r := newHostConsoleRig(t, agentapi.Access_ACCESS_DEPLOY, true, consoleOffered, stopped)
+		if page := string(mustGet(t, r.client, r.server.URL+"/hosts/"+r.host+"/containers/"+stopped.ID)); strings.Contains(page, "data-console-open") {
+			t.Fatal("a stopped container offers a console")
 		}
 	})
 	t.Run("removing the host closes the console", func(t *testing.T) {
@@ -428,24 +430,23 @@ func mustGet(t *testing.T, c *http.Client, u string) []byte {
 	return b.Bytes()
 }
 
-// Brine's own engine decides only its own console: on Podman, paired Docker
-// hosts still get one, and Brine's own containers do not.
-func TestHostConsoleDoesNotNeedBrinesOwnEngineToBeDocker(t *testing.T) {
+// Each machine has one switch: a host's permission does not turn consoles on
+// for Brine's own machine.
+func TestHostConsoleDoesNotTurnOnBrinesOwn(t *testing.T) {
 	box := consoleBox("box")
-	r := newHostConsoleRigOn(t, "podman", agentapi.Access_ACCESS_DEPLOY, true, consoleOffered, box)
+	r := newHostConsoleRig(t, agentapi.Access_ACCESS_DEPLOY, true, consoleOffered, box)
 	if code, _ := r.launch(r.client, r.path(box.ID), r.origin, r.csrf); code != 200 {
 		t.Fatalf("no ticket for a host console: %d", code)
 	}
 	if code, _ := r.launch(r.client, "/web/containers/"+box.ID+"/console", r.origin, r.csrf); code != 404 {
-		t.Fatalf("Brine's own console answered %d on Podman", code)
+		t.Fatalf("Brine's own console answered %d with its switch off", code)
 	}
 }
 
 // Whoever sees a console end may start the next one at once: the slot is free
 // before the refusal or the close reaches them, not when the handler returns.
 func TestHostConsoleSlotIsFreeWhenARefusalReachesTheBrowser(t *testing.T) {
-	plain := running("plain")
-	plain.ID = hosttest.ContainerID("plain")
+	plain := socketBox()
 	r := newHostConsoleRig(t, agentapi.Access_ACCESS_DEPLOY, true, consoleOffered, plain)
 	ctx, cancel := context.WithTimeout(t.Context(), 60*time.Second)
 	defer cancel()

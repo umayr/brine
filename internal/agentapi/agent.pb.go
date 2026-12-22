@@ -156,9 +156,9 @@ const (
 	// Dill's host package for its engine. See DescribeResponse.deploy.
 	Feature_FEATURE_DEPLOY Feature = 5
 	// FEATURE_CONSOLE is listed only when the operator allowed consoles on this
-	// agent (brine agent --allow-console), the engine is Docker, and the agent has
-	// deploy access. It says the agent will open a shell for a container that is
-	// labelled for it and is not managed by Dill.
+	// agent (brine agent --allow-console) and the agent has deploy access. It says
+	// the agent will open a shell in a running container, unless it is privileged,
+	// shares a host namespace or mounts the engine socket.
 	Feature_FEATURE_CONSOLE Feature = 6
 	// FEATURE_CONSOLE_RESIZE is listed with FEATURE_CONSOLE when the agent accepts
 	// ConsoleRequest.size. An agent without it ends a console that is sent one.

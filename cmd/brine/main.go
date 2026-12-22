@@ -85,7 +85,7 @@ func run() error {
 	flag.StringVar(&cfg.DataDir, "data-dir", cfg.DataDir, "directory for storing stack configs")
 	flag.StringVar(&cfg.Engine, "engine", cfg.Engine, "container engine: docker or podman")
 	flag.StringVar(&cfg.EngineSocket, "engine-socket", cfg.EngineSocket, "container engine socket/host, e.g. unix:///var/run/docker.sock")
-	flag.StringVar(&cfg.LocalConsoleOrigin, "local-console-origin", "", "opt-in local Docker console: exact HTTPS or literal loopback browser origin")
+	flag.BoolVar(&cfg.Console, "console", false, "let the owner open a shell in this machine's containers. Needs HTTPS (--secure-cookies) or a loopback address")
 	retiredAttempts := flag.String("local-attempt-history-dir", "", "ignored and will be removed: every local deploy is a deploy record")
 	retiredInitAttempts := flag.Bool("init-local-attempt-history", false, "removed with local attempt history")
 	retiredDill := flag.String("dill", "", "ignored and will be removed: stacks on this machine deploy through Brine's own agent")

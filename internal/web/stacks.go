@@ -244,6 +244,7 @@ func (h *Handler) stackDetailWithVariableError(w http.ResponseWriter, r *http.Re
 		RetiredBinding:   h.retiredBindingFor(r, stack),
 	}
 	h.addHostTarget(r.Context(), detail, stack)
+	detail.Console = h.consoleShown(r, stack.Host)
 	detail.AutoRollbackSetting = stack.RemoteGit == nil && auth.IsOwner(r) && auth.CookieAuthenticated(r)
 	// Drift is a plan on the stack's host, which only the owner may ask for.
 	detail.Drift = detail.HostDeploy && auth.IsOwner(r) && auth.CookieAuthenticated(r)
@@ -629,7 +630,7 @@ func (h *Handler) stackContainers(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		summary := summarizeStack(name, all[name], true)
-		h.renderPartial(w, r, "stack-containers", stackContainersView{Host: stack.Host, Name: name, Summary: summary, Rows: problemViewsFirst(summary.Containers)})
+		h.renderPartial(w, r, "stack-containers", stackContainersView{Host: stack.Host, Name: name, Console: h.consoleShown(r, stack.Host), Summary: summary, Rows: problemViewsFirst(summary.Containers)})
 		return
 	}
 	if h.localDeploys && h.hostDeploy != nil {
@@ -669,7 +670,7 @@ func (h *Handler) stackContainers(w http.ResponseWriter, r *http.Request) {
 // renderLocalContainers renders the Containers tab of a stack on this machine.
 func (h *Handler) renderLocalContainers(w http.ResponseWriter, r *http.Request, name string, containers []engine.ContainerInfo) {
 	summary := summarizeStack(name, containers, true)
-	view := stackContainersView{Name: name, Summary: summary, Rows: problemViewsFirst(summary.Containers)}
+	view := stackContainersView{Name: name, Console: h.consoleShown(r, ""), Summary: summary, Rows: problemViewsFirst(summary.Containers)}
 	if len(containers) > groupedContainersThreshold {
 		view.Large = true
 		view.Groups = groupByService(summary.Containers)
@@ -681,7 +682,9 @@ func (h *Handler) renderLocalContainers(w http.ResponseWriter, r *http.Request, 
 // with problems first; Groups (large stacks only) lists them by service.
 type stackContainersView struct {
 	// Host is the host these containers are on, or "" for this machine.
-	Host    string
+	Host string
+	// Console is whether running containers offer a console.
+	Console bool
 	Name    string
 	Summary StackSummary
 	Rows    []containerView

@@ -249,7 +249,7 @@ test.describe('add host', () => {
     await context.close();
   });
 
-  test('allows consoles only for Docker with deploy access, and puts the flag in the command', async ({ browser }) => {
+  test('allows consoles only with deploy access, and puts the flag in the command', async ({ browser }) => {
     const { page, context } = await open(browser, '/hosts');
     await page.locator('[data-host-open]').click();
     const dialog = page.locator('#host-dialog');
@@ -260,10 +260,9 @@ test.describe('add host', () => {
     await expect(box).toBeEnabled();
     await box.check();
     await dialog.getByLabel('Container engine on the host').selectOption('podman');
-    await expect(box).toBeDisabled();
-    await expect(box).not.toBeChecked();
+    await expect(box).toBeEnabled();
+    await expect(box).toBeChecked();
     await dialog.getByLabel('Container engine on the host').selectOption('docker');
-    await box.check();
     await dialog.locator('[name=name]').fill('console-box');
     await dialog.locator('#host-brine-url').fill('https://brine.example.test');
     await dialog.getByRole('button', { name: 'Create command' }).click();

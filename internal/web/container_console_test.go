@@ -3,6 +3,7 @@ package web
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"io"
 	"net"
 	"net/http"
@@ -49,7 +50,7 @@ func TestConsoleBrowserSessionBoundary(t *testing.T) {
 	r.Get("/test/csrf", func(w http.ResponseWriter, r *http.Request) { w.Header().Set("X-Test-CSRF", a.CSRFFor(r)) })
 	s := httptest.NewUnstartedServer(r)
 	origin := "http://" + s.Listener.Addr().String()
-	h.EnableLocalConsole(origin)
+	h.EnableConsole(true, false)
 	Mount(r, h, httpx.Timeouts{})
 	s.Start()
 	defer s.Close()
@@ -162,6 +163,40 @@ func TestConsoleBrowserSessionBoundary(t *testing.T) {
 		t.Fatal("launch ticket replay was admitted")
 	}
 
+	// A console with nothing typed or printed is closed, and says so.
+	ws.Close(websocket.StatusNormalClosure, "")
+	saved := consoleIdle
+	consoleIdle = 200 * time.Millisecond
+	defer func() { consoleIdle = saved }()
+	attach := func() *websocket.Conn {
+		t.Helper()
+		var again struct{ Ticket string }
+		// The slot is free once the server has seen the last console end.
+		for deadline := time.Now().Add(3 * time.Second); again.Ticket == "" && time.Now().Before(deadline); time.Sleep(10 * time.Millisecond) {
+			resp := post(client, endpoint, origin, csrf)
+			_ = json.NewDecoder(resp.Body).Decode(&again)
+			resp.Body.Close()
+		}
+		launch.Ticket = again.Ticket
+		ws, _, err := dial(client, origin)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, ready, err := ws.Read(ctx); err != nil || string(ready) != "ready" {
+			t.Fatal("not ready", err)
+		}
+		return ws
+	}
+	idle := attach()
+	defer idle.CloseNow()
+	var closed websocket.CloseError
+	if _, _, err := idle.Read(ctx); !errors.As(err, &closed) || closed.Code != websocket.StatusPolicyViolation || !strings.Contains(closed.Reason, "nothing typed or printed") {
+		t.Fatalf("an idle console ended with %v", err)
+	}
+	consoleIdle = saved
+	ws = attach()
+	defer ws.CloseNow()
+
 	resp = post(client, "/logout", origin, csrf)
 	resp.Body.Close()
 	if resp.StatusCode != 303 {
@@ -169,6 +204,38 @@ func TestConsoleBrowserSessionBoundary(t *testing.T) {
 	}
 	if _, _, err = ws.Read(ctx); err == nil || ctx.Err() != nil {
 		t.Fatal("logout failed to revoke open attachment")
+	}
+}
+
+func TestConsoleOriginIsExact(t *testing.T) {
+	request := func(host string, origin ...string) *http.Request {
+		r := httptest.NewRequest(http.MethodPost, "http://"+host+"/web/containers/x/console", nil)
+		for _, o := range origin {
+			r.Header.Add("Origin", o)
+		}
+		return r
+	}
+	https, plain := &localConsole{secure: true, ctx: context.Background()}, &localConsole{ctx: context.Background()}
+	for name, c := range map[string]struct {
+		console *localConsole
+		r       *http.Request
+		want    bool
+	}{
+		"HTTPS":                   {https, request("brine.example", "https://brine.example"), true},
+		"HTTP origin on HTTPS":    {https, request("brine.example", "http://brine.example"), false},
+		"another host":            {https, request("brine.example", "https://other.example"), false},
+		"another port":            {https, request("brine.example", "https://brine.example:8443"), false},
+		"two origins":             {https, request("brine.example", "https://brine.example", "https://brine.example"), false},
+		"no origin":               {https, request("brine.example"), false},
+		"loopback":                {plain, request("127.0.0.1:8080", "http://127.0.0.1:8080"), true},
+		"IPv6 loopback":           {plain, request("[::1]:8080", "http://[::1]:8080"), true},
+		"plain HTTP on a network": {plain, request("192.0.2.5:8080", "http://192.0.2.5:8080"), false},
+		"plain HTTP by name":      {plain, request("nas.lan", "http://nas.lan"), false},
+		"consoles off altogether": {nil, request("127.0.0.1", "http://127.0.0.1"), false},
+	} {
+		if got := c.console.allowsRequest(c.r); got != c.want {
+			t.Errorf("%s: %v", name, got)
+		}
 	}
 }
 

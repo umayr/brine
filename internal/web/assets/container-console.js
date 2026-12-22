@@ -1,10 +1,9 @@
 import { Terminal } from '@xterm/xterm';
 import '@xterm/xterm/css/xterm.css';
 
-const opener = document.querySelector('[data-console-open]');
 const dialog = document.querySelector('dialog[data-console-dialog]');
 
-if (opener && dialog) {
+if (dialog) {
   const start = dialog.querySelector('[data-console-start]');
   const close = dialog.querySelector('[data-console-close]');
   const status = dialog.querySelector('[data-console-status]');
@@ -15,6 +14,7 @@ if (opener && dialog) {
   class Refused extends Error {}
   let session = null;
   let previousFocus = null;
+  let path = '';
 
   if (start && close && status && target) {
     // A console that can be resized fills its box: columns and rows follow the
@@ -47,6 +47,8 @@ if (opener && dialog) {
     }
 
     function stop(message) {
+      // A console that never started left no commands behind.
+      const ran = Boolean(session && session.ready);
       const old = session;
       session = null;
       if (old) {
@@ -66,12 +68,16 @@ if (opener && dialog) {
       }
       target.replaceChildren();
       delete target.dataset.resizable;
-      if (message) status.textContent = `${message} ${warning}`;
+      if (message) status.textContent = ran ? `${message} ${warning}` : message;
     }
 
-    opener.addEventListener('click', () => {
-      if (dialog.open) return;
-      previousFocus = document.activeElement;
+    // Delegated: a stack's container list is redrawn under the page.
+    document.addEventListener('click', (event) => {
+      const opener = event.target.closest('[data-console-open]');
+      if (!opener || dialog.open) return;
+      path = opener.dataset.consoleUrl;
+      dialog.querySelector('[data-console-name]').textContent = opener.dataset.consoleName;
+      previousFocus = opener;
       start.disabled = false;
       status.textContent = `Start a console only if you intend to run commands. ${warning}`;
       dialog.showModal();
@@ -98,13 +104,12 @@ if (opener && dialog) {
         if (session === current) stop(message);
       };
       try {
-        const path = dialog.dataset.consoleUrl;
         if (!path || !path.startsWith('/') || path.startsWith('//') || /[?#\\]/.test(path)) throw new Error();
         const url = new URL(path, window.location.origin);
         if (url.origin !== window.location.origin || url.pathname !== path || !csrf || !csrf.content) throw new Error();
 
         current.terminal = new Terminal({
-          cols: 80, rows: 24, screenReaderMode: true, scrollback: 500,
+          cols: 80, rows: 24, screenReaderMode: true, scrollback: 5000,
           linkHandler: { activate() {} },
         });
         current.terminal.open(target);
@@ -143,7 +148,7 @@ if (opener && dialog) {
         current.terminal.onData((data) => {
           if (session !== current || !current.ready || socket.readyState !== WebSocket.OPEN) return;
           const bytes = encoder.encode(data);
-          if (socket.bufferedAmount + bytes.length > 65536) {
+          if (socket.bufferedAmount + bytes.length > 1024 * 1024) {
             fail('Console disconnected because input could not be sent.');
             return;
           }

@@ -63,7 +63,7 @@ type Service struct {
 	Engine Engine
 	Kind   agentapi.EngineKind
 	// AllowConsole is the operator's permission, given on the host with
-	// brine agent --allow-console, to open a shell in a container labelled for it.
+	// brine agent --allow-console, to open a shell in this host's containers.
 	AllowConsole bool
 	// Self is the ID of the agent's own container, or "" if unknown.
 	Self string
@@ -114,7 +114,7 @@ func (s *Service) Describe(ctx context.Context, _ *agentapi.DescribeRequest) (*a
 		Host: &agentapi.HostInfo{},
 	}
 	if _, ok := s.consoleOffered(); ok && out.Access == agentapi.Access_ACCESS_DEPLOY {
-		// Its consoles are Docker execs, which can be resized.
+		// Its consoles are engine execs, which can be resized.
 		out.Features = append(out.Features, agentapi.Feature_FEATURE_CONSOLE, agentapi.Feature_FEATURE_CONSOLE_RESIZE)
 	}
 	if s.Engine == nil {

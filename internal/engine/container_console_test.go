@@ -2,16 +2,20 @@ package engine
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"io"
 	"net"
+	"net/http"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 	"time"
 
 	"github.com/docker/docker/api/types"
 	"github.com/docker/docker/api/types/container"
-	"github.com/docker/docker/api/types/mount"
+	"github.com/docker/docker/client"
 )
 
 func TestConsoleSocket(t *testing.T) {
@@ -29,46 +33,135 @@ func TestConsoleSocket(t *testing.T) {
 	}
 }
 
+func consoleInspect(id string) container.InspectResponse {
+	return container.InspectResponse{
+		ContainerJSONBase: &container.ContainerJSONBase{ID: id, State: &container.State{Running: true}, HostConfig: &container.HostConfig{}},
+		Config:            &container.Config{},
+		Mounts:            []container.MountPoint{},
+	}
+}
+
 func TestConsoleAdmission(t *testing.T) {
 	id := strings.Repeat("a", 64)
-	valid := func() container.InspectResponse {
-		return container.InspectResponse{
-			ContainerJSONBase: &container.ContainerJSONBase{ID: id, State: &container.State{Running: true}, HostConfig: &container.HostConfig{}},
-			Config:            &container.Config{Labels: map[string]string{"io.brine.console": "allowed"}},
-			Mounts:            []container.MountPoint{},
+	const socket = "/srv/engine/api.sock"
+	mounted := func(source, target string) func(*container.InspectResponse) {
+		return func(c *container.InspectResponse) {
+			c.Mounts = []container.MountPoint{{Source: source, Destination: target}}
 		}
 	}
-	if !consoleAdmitted(id, valid()) {
-		t.Fatal("expected admission")
-	}
-	cases := map[string]func(*container.InspectResponse){
-		"missing state":    func(c *container.InspectResponse) { c.State = nil },
-		"missing mounts":   func(c *container.InspectResponse) { c.Mounts = nil },
-		"wrong id":         func(c *container.InspectResponse) { c.ID = strings.Repeat("b", 64) },
-		"paused":           func(c *container.InspectResponse) { c.State.Paused = true },
-		"restarting":       func(c *container.InspectResponse) { c.State.Restarting = true },
-		"missing opt-in":   func(c *container.InspectResponse) { delete(c.Config.Labels, "io.brine.console") },
-		"empty dill label": func(c *container.InspectResponse) { c.Config.Labels["dill.any"] = "" },
-		"privileged":       func(c *container.InspectResponse) { c.HostConfig.Privileged = true },
-		"host pid":         func(c *container.InspectResponse) { c.HostConfig.PidMode = "host" },
-		"shared network":   func(c *container.InspectResponse) { c.HostConfig.NetworkMode = "container:other" },
-		"user namespace":   func(c *container.InspectResponse) { c.HostConfig.UsernsMode = "host" },
-		"bind":             func(c *container.InspectResponse) { c.HostConfig.Binds = []string{"/a:/b"} },
-		"mount":            func(c *container.InspectResponse) { c.HostConfig.Mounts = []mount.Mount{{}} },
-		"capability":       func(c *container.InspectResponse) { c.HostConfig.CapAdd = []string{"SYS_ADMIN"} },
-		"security option":  func(c *container.InspectResponse) { c.HostConfig.SecurityOpt = []string{"seccomp=unconfined"} },
-	}
-	for name, mutate := range cases {
+	for name, tc := range map[string]struct {
+		change func(*container.InspectResponse)
+		want   error
+	}{
+		"plain": {func(*container.InspectResponse) {}, nil},
+		// What a Dill stack and Podman report for an ordinary container.
+		"managed with mounts and capabilities": {func(c *container.InspectResponse) {
+			c.Config.Labels = map[string]string{"dill.stack": "app"}
+			c.HostConfig.CapAdd, c.HostConfig.SecurityOpt = []string{"NET_ADMIN"}, []string{"no-new-privileges"}
+			c.HostConfig.NetworkMode, c.HostConfig.IpcMode, c.HostConfig.CgroupnsMode = "app_default", "shareable", "host"
+			c.HostConfig.PidMode, c.HostConfig.UTSMode = "private", "private"
+			c.Mounts = []container.MountPoint{{Source: "/var/lib/docker/volumes/data/_data", Destination: "/data"}, {Source: "/var/log", Destination: "/logs"}, {Destination: "/tmp"}}
+		}, nil},
+		"missing state":   {func(c *container.InspectResponse) { c.State = nil }, ErrConsoleUnavailable},
+		"missing mounts":  {func(c *container.InspectResponse) { c.Mounts = nil }, ErrConsoleUnavailable},
+		"wrong id":        {func(c *container.InspectResponse) { c.ID = strings.Repeat("b", 64) }, ErrConsoleUnavailable},
+		"stopped":         {func(c *container.InspectResponse) { c.State.Running = false }, ErrConsoleNotRunning},
+		"paused":          {func(c *container.InspectResponse) { c.State.Paused = true }, ErrConsoleNotRunning},
+		"restarting":      {func(c *container.InspectResponse) { c.State.Restarting = true }, ErrConsoleNotRunning},
+		"privileged":      {func(c *container.InspectResponse) { c.HostConfig.Privileged = true }, ErrConsolePrivileged},
+		"host network":    {func(c *container.InspectResponse) { c.HostConfig.NetworkMode = "host" }, ErrConsoleHostNamespace},
+		"host pid":        {func(c *container.InspectResponse) { c.HostConfig.PidMode = "host" }, ErrConsoleHostNamespace},
+		"host ipc":        {func(c *container.InspectResponse) { c.HostConfig.IpcMode = "host" }, ErrConsoleHostNamespace},
+		"host uts":        {func(c *container.InspectResponse) { c.HostConfig.UTSMode = "host" }, ErrConsoleHostNamespace},
+		"host user":       {func(c *container.InspectResponse) { c.HostConfig.UsernsMode = "host" }, ErrConsoleHostNamespace},
+		"docker socket":   {mounted("/var/run/docker.sock", "/var/run/docker.sock"), ErrConsoleEngineSocket},
+		"renamed socket":  {mounted("/run/docker.sock", "/engine"), ErrConsoleEngineSocket},
+		"desktop socket":  {mounted("/run/host/docker.raw", "/var/run/docker.sock"), ErrConsoleEngineSocket},
+		"own socket":      {mounted(socket, "/engine"), ErrConsoleEngineSocket},
+		"socket's folder": {mounted("/srv/engine", "/engine"), ErrConsoleEngineSocket},
+		"run folder":      {mounted("/var/run", "/host-run"), ErrConsoleEngineSocket},
+		"host root":       {mounted("/", "/host"), ErrConsoleEngineSocket},
+		"podman folder":   {mounted("/run/podman/", "/podman"), ErrConsoleEngineSocket},
+		"rootless podman": {mounted("/run/user/1000/podman", "/podman"), ErrConsoleEngineSocket},
+	} {
 		t.Run(name, func(t *testing.T) {
-			c := valid()
-			mutate(&c)
-			if consoleAdmitted(id, c) {
-				t.Fatal("unexpected admission")
+			c := consoleInspect(id)
+			tc.change(&c)
+			if err := consoleAdmitted(id, c, socket); err != tc.want {
+				t.Fatalf("got %v, want %v", err, tc.want)
 			}
 		})
 	}
-	if consoleAdmitted(strings.ToUpper(id), valid()) {
+	if consoleAdmitted(strings.ToUpper(id), consoleInspect(id), socket) == nil {
 		t.Fatal("uppercase ID admitted")
+	}
+}
+
+// TestConsoleShell drives a daemon that has only the named programs.
+func TestConsoleShell(t *testing.T) {
+	id := strings.Repeat("a", 64)
+	for name, tc := range map[string]struct {
+		has        []string
+		statStatus int
+		shell      string
+		want       error
+	}{
+		"bash first":   {has: []string{"/bin/bash", "/bin/sh"}, shell: "/bin/bash"},
+		"sh":           {has: []string{"/bin/sh"}, shell: "/bin/sh"},
+		"neither":      {want: ErrConsoleNoShell},
+		"stat failing": {statStatus: 500, want: ErrConsoleUnavailable},
+	} {
+		t.Run(name, func(t *testing.T) {
+			dir, err := os.MkdirTemp("/tmp", "con") // a unix socket path is short
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer os.RemoveAll(dir)
+			listener, err := net.Listen("unix", filepath.Join(dir, "e.sock"))
+			if err != nil {
+				t.Fatal(err)
+			}
+			var ran []string
+			server := &http.Server{Handler: http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				w.Header().Set("Content-Type", "application/json")
+				switch {
+				case strings.HasSuffix(r.URL.Path, "/json"):
+					_ = json.NewEncoder(w).Encode(consoleInspect(id))
+				case strings.HasSuffix(r.URL.Path, "/archive"):
+					if tc.statStatus != 0 {
+						w.WriteHeader(tc.statStatus)
+						return
+					}
+					for _, p := range tc.has {
+						if p == r.URL.Query().Get("path") {
+							w.Header().Set("X-Docker-Container-Path-Stat", "e30=") // {}
+							return
+						}
+					}
+					w.WriteHeader(http.StatusNotFound)
+				case strings.HasSuffix(r.URL.Path, "/exec"):
+					var body container.ExecOptions
+					_ = json.NewDecoder(r.Body).Decode(&body)
+					ran = body.Cmd
+					w.WriteHeader(http.StatusInternalServerError) // far enough
+				}
+			})}
+			go func() { _ = server.Serve(listener) }()
+			defer server.Close()
+			cli, err := client.NewClientWithOpts(client.WithHost("unix://"+listener.Addr().String()), client.WithVersion("1.45"))
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer cli.Close()
+			_, err = (&DockerEngine{cli: cli}).OpenContainerConsole(t.Context(), id)
+			if tc.shell != "" {
+				if len(ran) != 2 || ran[0] != tc.shell || ran[1] != "-i" {
+					t.Fatalf("ran %q, want %s", ran, tc.shell)
+				}
+			} else if !errors.Is(err, tc.want) || ran != nil {
+				t.Fatalf("got %v and ran %q, want %v", err, ran, tc.want)
+			}
+		})
 	}
 }
 
