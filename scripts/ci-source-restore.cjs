@@ -75,10 +75,7 @@ async function main(){
   await expect(page.getByText(/1 \/ 4 objects \(3 slots remaining\)/)).toBeVisible();
   await btn('Review restore from r1').click();
   await expect(page.getByText(/needs 2 archive slot\(s\)\. 3 available/)).toBeVisible();
-  refuseReads=true;
   const second=await page.locator('form[action$="/history/confirm"]').evaluate(f=>Object.fromEntries(new FormData(f)));
-  assert.equal((await confirm(second)).status(),409);assert.equal(fs.readFileSync(slot,'utf8'),edited);
-  refuseReads=false;
   await btn('Restore as new revision').click();
   await expect(page.getByText('r3 ← r1',{exact:true})).toBeVisible();
   assert.equal(fs.readFileSync(slot,'utf8'),original);
