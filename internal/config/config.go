@@ -62,8 +62,8 @@ type Config struct {
 	AuditDir      string
 	AuditMaxBytes int64
 
-	// Authentication. Password/APIToken may be empty, in which case
-	// credentials are loaded from {DataDir}/credentials.json or generated.
+	// Authentication. Password/APIToken may be empty, in which case their
+	// hashes are loaded from {DataDir}/credentials.json or generated.
 	AuthUser      string
 	AuthPassword  string
 	APIToken      string

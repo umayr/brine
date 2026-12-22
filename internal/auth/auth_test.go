@@ -1,7 +1,6 @@
 package auth
 
 import (
-	"encoding/json"
 	"fmt"
 	"net/http"
 	"net/http/httptest"
@@ -456,52 +455,4 @@ func credentialTestDir(t *testing.T) string {
 	}
 	s.close()
 	return dir
-}
-
-func TestLoadOrCreateCredentials(t *testing.T) {
-	dataDir := filepath.Join(credentialTestDir(t), "data")
-	creds, created, path, err := LoadOrCreate(dataDir, "", "", "")
-	if err != nil {
-		t.Fatalf("LoadOrCreate: %v", err)
-	}
-	if !created {
-		t.Error("expected credentials to be created")
-	}
-	if creds.User != "admin" || len(creds.Password) < 20 || len(creds.APIToken) < 20 {
-		t.Fatalf("generated credentials look wrong: %+v", creds)
-	}
-	info, err := os.Stat(path)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if perm := info.Mode().Perm(); perm != 0o600 {
-		t.Errorf("credentials mode = %o, want 600", perm)
-	}
-	data, _ := os.ReadFile(path)
-	var onDisk Credentials
-	if err := json.Unmarshal(data, &onDisk); err != nil {
-		t.Fatalf("credentials file is not JSON: %v", err)
-	}
-	if onDisk.Password != creds.Password || onDisk.APIToken != creds.APIToken {
-		t.Error("persisted credentials differ from returned ones")
-	}
-
-	// Second call reuses the file.
-	again, created, _, err := LoadOrCreate(dataDir, "", "", "")
-	if err != nil {
-		t.Fatal(err)
-	}
-	if created || again.Password != creds.Password || again.APIToken != creds.APIToken {
-		t.Errorf("second LoadOrCreate = %+v created=%v", again, created)
-	}
-
-	// Explicit credentials do not need a file.
-	explicitDir := filepath.Join(credentialTestDir(t), "data")
-	c, created, p, err := LoadOrCreate(explicitDir, "me", "pw", "tok")
-	if err != nil {
-		t.Fatal(err)
-	}
-	if created || p != "" || c.User != "me" || c.Password != "pw" || c.APIToken != "tok" {
-		t.Errorf("explicit creds = %+v created=%v path=%q", c, created, p)
-	}
 }

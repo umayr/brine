@@ -30,7 +30,7 @@
       {{if or .Managed.Username .Managed.Password}}
       <div class="ui-form-actions">
         <button class="ui-button ui-button-primary" type="submit" disabled><span>Update</span></button>
-        <span class="set-note">Updating signs out all browser sessions. Your API token stays the same.</span>
+        <span class="set-note">Updating signs out all browser sessions and revokes the metrics key. Your API token stays the same.</span>
       </div>
       {{end}}
     </form>
@@ -44,55 +44,32 @@
       <div class="set-token">
         <code class="ui-input" id="general-token" aria-label="Token hidden">••••••••••••••••••••••••••••••••</code>
         <div class="set-actions-inline">
-          <button class="ui-button ui-button-outline" id="general-show" type="button" disabled>Show</button>
           <button class="ui-button ui-button-outline" id="general-copy" type="button" hidden>Copy</button>
           <button class="ui-button ui-button-ghost" id="general-hide" type="button" hidden>Hide</button>
           <button class="ui-button ui-button-outline" id="general-regenerate" type="button" disabled>Regenerate</button>
         </div>
       </div>
-      <p class="ui-label-hint">Your current password is required to show or regenerate the token.</p>
+      <p class="ui-label-hint">A token is shown only when it is made. Regenerate to get a new one.</p>
       {{else}}
-      <p class="ui-label-hint">Managed by deployment · This token can’t be shown or regenerated here.</p>
+      <p class="ui-label-hint">Managed by deployment · This token can’t be regenerated here.</p>
       {{end}}
     </div>
     <p id="general-api-status" class="set-note" role="status"></p>
   </section>
-  {{if and .Managed.Username .Managed.Password .Managed.APIToken}}
-  <section class="set-section" aria-labelledby="members-heading">
-    <h3 id="members-heading" class="set-subhead">Members</h3>
-    <p class="set-lead">Viewers can inspect assigned stack containers. Operators can also start, stop and restart assigned stacks. Admins have those permissions for every stack. Only the owner manages credentials.</p>
-    <form class="ui-form" id="general-member-form">
-      <label for="general-member-login">Member username</label>
-      <input class="ui-input" id="general-member-login" name="login" required pattern="[a-z][a-z0-9_\-]{0,47}" maxlength="48">
-      <label for="general-member-role">Member role</label>
-      <select class="ui-select" id="general-member-role" name="role"><option value="viewer">Viewer</option><option value="operator">Operator</option><option value="admin">Admin</option></select>
-      <label for="general-member-stacks">Assigned stacks (comma-separated)</label>
-      <input class="ui-input" id="general-member-stacks" name="stacks">
-      <div class="ui-form-actions"><button type="submit" class="ui-button ui-button-primary">Invite member</button></div>
-    </form>
-    <p id="general-invite" class="set-secret" hidden>Send the username and this one-time code privately. The member enters it at <a href="/accept-invitation">Accept invitation</a> within 24 hours. <code></code> <button type="button" class="ui-button ui-button-ghost ui-button-sm">Dismiss invitation code</button></p>
-    <div class="set-actions"><button type="button" class="ui-button ui-button-outline" id="general-list-members">List members</button></div>
-    <ul id="general-members" class="set-list"></ul><p role="status" id="general-member-status" class="set-note"></p>
-  </section>
-  <section class="set-section" aria-labelledby="scoped-heading">
-    <h3 id="scoped-heading" class="set-subhead">Scoped API keys</h3>
-    <p class="set-lead">Grant only the reads a script or Prometheus needs. A metrics key can have no other permission. The secret is shown once. Changing owner credentials invalidates all scoped keys.</p>
-    <form id="general-key-form" class="ui-form">
-      <fieldset class="set-checks ui-form-wide"><legend>Permissions</legend>
-        <label><input type="checkbox" name="scope" value="stacks:list"> List stacks</label>
-        <label><input type="checkbox" name="scope" value="recipes:list"> List recipes</label>
-        <label><input type="checkbox" name="scope" value="metrics:read"> Read Prometheus metrics</label>
-      </fieldset>
-      <label for="general-key-ttl">Expires in days</label>
-      <input class="ui-input" id="general-key-ttl" name="ttl" type="number" min="1" max="90" value="30" required>
-      <div class="set-checks ui-form-wide" id="general-key-no-expiry" hidden><label><input type="checkbox" name="no_expiry"> No end date</label></div>
-      <div class="ui-form-actions"><button class="ui-button ui-button-primary" type="submit" disabled>Create key</button></div>
-    </form>
+  <section class="set-section" aria-labelledby="metrics-heading">
+    <h3 id="metrics-heading" class="set-subhead">Metrics key</h3>
+    <p class="set-lead">Lets Prometheus read <code>/metrics</code>, and nothing else. It works until you replace or revoke it, or change your sign-in.</p>
+    {{if or .Managed.Password .Managed.APIToken}}
+    <div class="set-actions">
+      <button type="button" class="ui-button ui-button-outline" id="general-create-key" disabled>{{if .MetricsKey}}Replace key{{else}}Create key{{end}}</button>
+      <button type="button" class="ui-button ui-button-outline" id="general-revoke-key" disabled{{if not .MetricsKey}} hidden{{end}}>Revoke key</button>
+    </div>
     <p id="general-key-secret" class="set-secret" hidden><strong>Save this key now: </strong><code></code> <button type="button" class="ui-button ui-button-ghost">Dismiss</button></p>
-    <div class="set-actions"><button id="general-list-keys" type="button" class="ui-button ui-button-outline">List unexpired keys</button></div>
-    <ul id="general-key-list" class="set-list" aria-label="Active keys"></ul><p id="general-key-status" class="set-note" role="status"></p>
+    <p id="general-key-status" class="set-note" role="status">{{if .MetricsKey}}A key is active.{{else}}No key.{{end}}</p>
+    {{else}}
+    <p class="ui-label-hint">Managed by deployment · A metrics key can’t be made while both the password and token are set by flags or environment.</p>
+    {{end}}
   </section>
-  {{end}}
   <div id="general-warning" class="ui-notice ui-notice-warning" role="status" hidden></div>
   {{end}}
 </div></div>

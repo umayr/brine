@@ -421,7 +421,7 @@ unresolved. Git auto-deploy, when it is on, follows the stack to its new target.
   status as the host reports it, or unknown when the host is not connected,
   is read-only or does not answer.
 - On the review page, only the owner, in a browser session, can plan, apply,
-  cancel, acknowledge or change the target. Members and API tokens cannot. The
+  cancel, acknowledge or change the target. API tokens cannot. The
   API routes below have their own roles.
 - **Start**, **Stop**, **Restart**, **Down** and **Teardown** are offered on a
   host stack when the host's agent lists them (it reports the actions Dill gives
@@ -881,7 +881,7 @@ other Dill-managed container (its stack is not Brine's, or deploys to another
 host or to this machine, or host deploys are off) offers only the emergency stop,
 which goes to the engine directly. The agent's own container can't be stopped or
 restarted from here. Changing a container
-needs the owner's browser session and CSRF; API tokens and members are refused,
+needs the owner's browser session and CSRF; API tokens are refused,
 and every change is audited as `container.start`, `container.stop` or
 `container.restart` with the host and container as its object.
 

@@ -5,5 +5,6 @@ umask 077
 root=${BRINE_CREDENTIAL_FIXTURE_DIR:?Provide a private, canonical fixture directory}
 state=$(mktemp -d "$root/general.XXXXXXXX")
 unset BRINE_AUTH_USER BRINE_AUTH_PASSWORD BRINE_API_TOKEN
-printf '%s\n' '{"user":"admin","password":"fixture-only-not-a-secret","api_token":"fixture-only-token"}' > "$state/credentials.json"
-exec go run ./cmd/brine --bind 127.0.0.1 --port "${BRINE_CREDENTIAL_FIXTURE_PORT:-18085}" --data-dir "$state" --engine-socket "unix://$state/no-engine.sock"
+# The hashes of "fixture-only-not-a-secret" and "fixture-only-token".
+printf '%s\n' '{"user":"admin","password_hash":{"salt":"Zml4dHVyZS1zYWx0LTAxNg==","key":"fJpTm3nRU6SuchG9wRg5NqtbBlyofWLTU7WRCT7aqsE="},"api_token_hash":"wJ6zb8xq91kyVpma+TYDoepHwgT9u8FjG/l7xyV69m8="}' > "$state/credentials.json"
+exec go run ./cmd/brine --bind 127.0.0.1 --port "${BRINE_CREDENTIAL_FIXTURE_PORT:-18085}" --data-dir "$state" --metrics --engine-socket "unix://$state/no-engine.sock"

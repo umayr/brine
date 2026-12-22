@@ -3,7 +3,6 @@ package server
 import (
 	"bytes"
 	"context"
-	"encoding/base64"
 	"encoding/json"
 	"io/fs"
 	"log"
@@ -74,10 +73,14 @@ func TestBackupSnapshotAndRestoreDrill(t *testing.T) {
 
 	authn, _, _, err := auth.NewWithCredentials(auth.Config{User: "owner", Password: backupSentinel, APIToken: "token-" + backupSentinel}, cfg.DataDir)
 	must(err)
-	// Explicit flags persist nothing, so write the documents a running install has.
-	must(os.WriteFile(filepath.Join(cfg.DataDir, "credentials.json"), []byte(`{"user":"owner","password":"`+backupSentinel+`","api_token":"token-`+backupSentinel+`"}`), 0600))
-	invite := base64.StdEncoding.EncodeToString(bytes.Repeat([]byte{1}, 32))
-	must(os.WriteFile(filepath.Join(cfg.DataDir, "members.json"), []byte(`{"version":1,"members":[{"id":"abcdefghijklmnopqrstuv","login":"casey","role":"admin","stacks":[],"invite_hash":"`+invite+`","invite_expiry":"2099-01-01T00:00:00Z"}]}`), 0600))
+	// Explicit flags persist nothing, so write the document a running install
+	// has, under another folder's generated hashes.
+	stored := private("stored")
+	_, _, storedPath, err := auth.NewWithCredentials(auth.Config{User: "owner"}, stored)
+	must(err)
+	document, err := os.ReadFile(storedPath)
+	must(err)
+	must(os.WriteFile(filepath.Join(cfg.DataDir, "credentials.json"), document, 0600))
 
 	st, err := store.NewFSStore(cfg.DataDir)
 	must(err)
@@ -155,7 +158,7 @@ func TestBackupSnapshotAndRestoreDrill(t *testing.T) {
 	}
 	for _, want := range []string{
 		"stacks: matched 2 [alpha (workspace) beta (workspace)]",
-		"accounts: matched 2 [admin casey owner owner]",
+		"accounts: matched 1 [owner owner]",
 		"webhook triggers: matched 1 [" + trigger.ID + "]",
 		"webhook endpoints: matched 0",
 		"host deploy requests: matched 1 [alpha=1 (1 unresolved)]",

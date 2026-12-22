@@ -1,13 +1,9 @@
 package auth
 
-import (
-	"encoding/json"
-	"path/filepath"
-	"slices"
-)
+import "path/filepath"
 
-// AccountInventory lists the owner, members and scoped-key identifiers stored in
-// a data directory. It never creates credentials and returns no secret.
+// AccountInventory names the owner stored in a data directory. It never creates
+// credentials and returns no secret.
 func AccountInventory(dataDir string) ([]string, error) {
 	abs, err := filepath.Abs(dataDir)
 	if err != nil {
@@ -18,32 +14,16 @@ func AccountInventory(dataDir string) ([]string, error) {
 		return nil, ErrCredentialUnavailable
 	}
 	defer state.close()
-	accounts := []string{}
 	data, exists, err := state.read()
 	if err != nil {
 		return nil, ErrCredentialUnavailable
 	}
-	if exists {
-		var credentials Credentials
-		if json.Unmarshal(data, &credentials) != nil {
-			return nil, ErrCredentialUnavailable
-		}
-		accounts = append(accounts, "owner "+credentials.User)
+	if !exists {
+		return []string{}, nil
 	}
-	members, err := readMembers(state)
+	stored, err := parseCredentials(data)
 	if err != nil {
-		return nil, err
+		return nil, ErrCredentialUnavailable
 	}
-	for _, member := range members.Members {
-		accounts = append(accounts, member.Role+" "+member.Login)
-	}
-	keys, err := readKeyring(state)
-	if err != nil {
-		return nil, err
-	}
-	for _, key := range keys.Keys {
-		accounts = append(accounts, "api key "+key.ID)
-	}
-	slices.Sort(accounts)
-	return accounts, nil
+	return []string{"owner " + stored.User}, nil
 }

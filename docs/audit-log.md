@@ -4,7 +4,7 @@ Brine records every state-changing request (POST, PUT, PATCH, DELETE) in a bound
 
 ## What is recorded
 
-One JSON line per request: `time`, `actor` (account name, or `anonymous`), `via` (cookie, bearer, scoped, member, none), `action` (a stable name such as `stack.deploy`), `object` (stack, container, snippet or webhook id from the route), `host`, `stack`, `revision`, `options`, `result`, `status`, `request_id` (only a short `X-Request-Id` token) and `remote` and, for operations that start work, `op`.
+One JSON line per request: `time`, `actor` (account name, or `anonymous`), `via` (cookie, bearer, key, none), `action` (a stable name such as `stack.deploy`), `object` (stack, container, snippet or webhook id from the route), `host`, `stack`, `revision`, `options`, `result`, `status`, `request_id` (only a short `X-Request-Id` token) and `remote` and, for operations that start work, `op`.
 
 - `host` is the paired host's ID, or `local` for this machine. It comes from the route or `?host=`, or, for a stack action, from the stack's target as the deploy service resolves it.
 - `stack` is the stack the route or the deploy names.
@@ -40,4 +40,4 @@ Reading, export and backup cover both files, from a snapshot that never blocks r
 
 ## Reading it
 
-Settings, Audit log (owner browser session or owner API token; members and scoped keys are refused). Newest first, 100 rows per page, with host and stack in their own columns, a deploy's revision under its stack (shortened, the whole one on hover) and options as tags beside the action. Filter by actor, action, object, host, stack or revision (Enter searches the whole log); exact times on hover. `GET /settings/audit/export` downloads the JSON lines. It accepts the owner API token, for log shipping, because the log holds no secret values; the routes that do hold secrets (credentials, backups, source history) need a browser session. See [security](security.md).
+Settings, Audit log (owner browser session or owner API token). Newest first, 100 rows per page, with host and stack in their own columns, a deploy's revision under its stack (shortened, the whole one on hover) and options as tags beside the action. Filter by actor, action, object, host, stack or revision (Enter searches the whole log); exact times on hover. `GET /settings/audit/export` downloads the JSON lines. It accepts the owner API token, for log shipping, because the log holds no secret values; the routes that do hold secrets (credentials, backups, source history) need a browser session. See [security](security.md).

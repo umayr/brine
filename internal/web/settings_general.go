@@ -14,6 +14,7 @@ type generalSettingsData struct {
 	pageData
 	BrowserSession bool
 	Managed        auth.ManagedFields
+	MetricsKey     bool // one is active
 }
 
 func (h *Handler) settingsGeneral(w http.ResponseWriter, r *http.Request) {
@@ -22,6 +23,7 @@ func (h *Handler) settingsGeneral(w http.ResponseWriter, r *http.Request) {
 		pageData:       pageData{Page: "settings"},
 		BrowserSession: auth.CookieAuthenticated(r),
 		Managed:        h.auth.CredentialFields(),
+		MetricsKey:     h.auth.HasMetricsKey(),
 	})
 }
 
@@ -61,7 +63,7 @@ func (h *Handler) settingsCredentials(w http.ResponseWriter, r *http.Request) {
 			status = http.StatusBadRequest
 		case errors.Is(err, auth.ErrCredentialRate):
 			status = http.StatusTooManyRequests
-		case errors.Is(err, auth.ErrCredentialChanged), errors.Is(err, auth.ErrMemberOperationActive):
+		case errors.Is(err, auth.ErrCredentialChanged):
 			status = http.StatusConflict
 		}
 		fail(status, err.Error())

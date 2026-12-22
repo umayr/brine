@@ -75,7 +75,7 @@ const Anonymous = "anonymous"
 type Entry struct {
 	Time   time.Time `json:"time"`
 	Actor  string    `json:"actor"`
-	Via    string    `json:"via,omitempty"` // cookie, bearer, scoped, member or none
+	Via    string    `json:"via,omitempty"` // cookie, bearer, key or none
 	Action string    `json:"action"`
 	Object string    `json:"object,omitempty"`
 	// Host, Stack and Revision name what an action ran on: the paired host

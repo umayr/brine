@@ -41,14 +41,14 @@ func TestCredentialDarwinACLBoundary(t *testing.T) {
 			case "deny-only":
 				darwinCredentialACL(t, state, "everyone deny delete")
 			}
-			c, created, p, err := LoadOrCreate(state, "", "", "")
+			g, p, err := startOn(state, "", "", "")
 			if kind == "deny-only" {
-				if err != nil || !created || p == "" || c.Password == "" {
+				if err != nil || p == "" || g.Password == "" {
 					t.Fatal("restrictive deny-only ACL rejected")
 				}
 				return
 			}
-			if err == nil || c != (Credentials{}) || created || p != "" {
+			if err == nil || g != (Generated{}) || p != "" {
 				t.Fatal("mode-private ACL grant accepted")
 			}
 			if kind == "file-grant" {

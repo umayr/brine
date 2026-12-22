@@ -3,11 +3,11 @@ package auth
 import (
 	"crypto/sha256"
 	"crypto/subtle"
-	"encoding/json"
 	"errors"
 	"net/http"
 	"strings"
 	"unicode"
+	"unicode/utf8"
 )
 
 type ManagedFields struct {
@@ -22,6 +22,16 @@ func (a *Authenticator) CredentialFields() ManagedFields {
 	return a.management.fields
 }
 
+// HasMetricsKey reports whether a metrics key is active.
+func (a *Authenticator) HasMetricsKey() bool {
+	if a == nil {
+		return false
+	}
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	return len(a.metricsHash) != 0
+}
+
 type credentialManagement struct {
 	dir       string
 	fields    ManagedFields
@@ -32,43 +42,30 @@ type credentialManagement struct {
 type CredentialAction string
 
 const (
-	CreateScopedKey    CredentialAction = "create_key"
-	ListScopedKeys     CredentialAction = "list_keys"
-	RevokeScopedKey    CredentialAction = "revoke_key"
 	UpdateSignIn       CredentialAction = "update"
-	ShowAPIToken       CredentialAction = "show"
 	RegenerateAPIToken CredentialAction = "regenerate"
+	CreateMetricsKey   CredentialAction = "create_metrics_key" // replaces any earlier key
+	RevokeMetricsKey   CredentialAction = "revoke_metrics_key"
 )
 
 type CredentialChange struct {
-	Subject         *MemberKeySubject `json:"subject,omitempty"`
-	Member          *MemberGrant      `json:"member,omitempty"`
-	MemberID        string            `json:"member_id,omitempty"`
-	Scopes          []string          `json:"scopes,omitempty"`
-	KeyID           string            `json:"key_id,omitempty"`
-	TTLDays         int               `json:"ttl_days,omitempty"`
-	NoExpiry        bool              `json:"no_expiry,omitempty"`
-	Action          CredentialAction  `json:"action"`
-	CurrentPassword string            `json:"current_password"`
-	Username        *string           `json:"username,omitempty"`
-	NewPassword     string            `json:"new_password,omitempty"`
+	Action          CredentialAction `json:"action"`
+	CurrentPassword string           `json:"current_password"`
+	Username        *string          `json:"username,omitempty"`
+	NewPassword     string           `json:"new_password,omitempty"`
 }
 
 type CredentialResult struct {
-	Members             *[]MemberSummary `json:"members,omitempty"`
-	InviteToken         string           `json:"invite_token,omitempty"`
-	Key                 *KeySummary      `json:"key,omitempty"`
-	Keys                *[]KeySummary    `json:"keys,omitempty"`
-	SignedOut           bool             `json:"signed_out,omitempty"`
-	Token               string           `json:"token,omitempty"`
-	DurabilityUncertain bool             `json:"durability_uncertain,omitempty"`
+	SignedOut           bool   `json:"signed_out,omitempty"`
+	Token               string `json:"token,omitempty"` // a new API token or metrics key, shown this once
+	DurabilityUncertain bool   `json:"durability_uncertain,omitempty"`
 }
 
 var (
 	ErrCredentialSession     = errors.New("a current browser session is required")
 	ErrCredentialManaged     = errors.New("credential is managed by deployment")
 	ErrCredentialInput       = errors.New("invalid credential change")
-	ErrCredentialNoChange    = errors.New("no sign-in changes to update")
+	ErrCredentialNoChange    = errors.New("nothing to change")
 	ErrCredentialPassword    = errors.New("current password is incorrect")
 	ErrCredentialRate        = errors.New("too many attempts; try again later")
 	ErrCredentialBusy        = errors.New("credential verification is busy; try again later")
@@ -77,6 +74,10 @@ var (
 	errCredentialDurability  = errors.New("credentials published, but directory sync failed")
 	errLoginChanged          = errors.New("login changed before session creation")
 )
+
+func validNewPassword(p string) bool {
+	return utf8.ValidString(p) && len(p) <= 1024 && utf8.RuneCountInString(p) >= 15 && strings.TrimSpace(p) != "" && !strings.ContainsRune(p, 0)
+}
 
 // ManageCredentials is only available to a live cookie session admitted by
 // auth middleware (including CSRF). Verification shares the login work budget.
@@ -92,28 +93,10 @@ func (a *Authenticator) ManageCredentials(r *http.Request, change CredentialChan
 	if change.CurrentPassword == "" {
 		return result, ErrCredentialInput
 	}
-	if change.Action != CreateScopedKey && (change.Subject != nil || change.Scopes != nil || change.TTLDays != 0 || change.NoExpiry) || change.Action != RevokeScopedKey && change.KeyID != "" {
-		return result, ErrCredentialInput
-	}
-	memberAction := change.Action == "invite_member" || change.Action == "list_members" || change.Action == "remove_member"
-	if (change.Member != nil) != (change.Action == "invite_member") || (change.MemberID != "") != (change.Action == "remove_member") {
+	if change.Action != UpdateSignIn && (change.Username != nil || change.NewPassword != "") {
 		return result, ErrCredentialInput
 	}
 	switch change.Action {
-	case "invite_member", "list_members", "remove_member":
-		if m.fields != (ManagedFields{true, true, true}) {
-			return result, ErrCredentialManaged
-		}
-		if change.Username != nil || change.NewPassword != "" {
-			return result, ErrCredentialInput
-		}
-	case CreateScopedKey, ListScopedKeys, RevokeScopedKey:
-		if m.fields != (ManagedFields{true, true, true}) {
-			return result, ErrCredentialManaged
-		}
-		if change.Username != nil || change.NewPassword != "" || (change.Action == CreateScopedKey && (!validKeyGrant(change.Subject, change.Scopes) || !validKeyLifetime(change))) || (change.Action == RevokeScopedKey && change.KeyID == "") {
-			return result, ErrCredentialInput
-		}
 	case UpdateSignIn:
 		if (change.Username != nil && !m.fields.Username) || (change.NewPassword != "" && !m.fields.Password) || (!m.fields.Username && !m.fields.Password) {
 			return result, ErrCredentialManaged
@@ -127,13 +110,11 @@ func (a *Authenticator) ManageCredentials(r *http.Request, change CredentialChan
 		if p := change.NewPassword; p != "" && !validNewPassword(p) {
 			return result, ErrCredentialInput
 		}
-	case ShowAPIToken, RegenerateAPIToken:
+	case RegenerateAPIToken:
 		if !m.fields.APIToken {
 			return result, ErrCredentialManaged
 		}
-		if change.Username != nil || change.NewPassword != "" {
-			return result, ErrCredentialInput
-		}
+	case CreateMetricsKey, RevokeMetricsKey:
 	default:
 		return result, ErrCredentialInput
 	}
@@ -144,7 +125,7 @@ func (a *Authenticator) ManageCredentials(r *http.Request, change CredentialChan
 	}
 	a.mu.Lock()
 	sess := a.sessions[cookie.Value]
-	validSession := sess != nil && sess.memberID == "" && a.now().Before(sess.expires) && r.Context().Err() == nil &&
+	validSession := sess != nil && a.now().Before(sess.expires) && r.Context().Err() == nil &&
 		subtle.ConstantTimeCompare([]byte(a.CSRFFor(r)), []byte(sess.csrf)) == 1
 	login := a.login
 	digest := m.digest
@@ -175,8 +156,11 @@ func (a *Authenticator) ManageCredentials(r *http.Request, change CredentialChan
 			if !passwordChanged && next.user == login.user {
 				return ErrCredentialNoChange
 			}
-			if passwordChanged && next.setPassword(change.NewPassword) != nil {
-				return ErrCredentialUnavailable
+			if passwordChanged {
+				var err error
+				if next.passwordHash, err = hashPassword(change.NewPassword); err != nil {
+					return ErrCredentialUnavailable
+				}
 			}
 		}
 		return nil
@@ -192,7 +176,7 @@ func (a *Authenticator) ManageCredentials(r *http.Request, change CredentialChan
 	if a.login.revision != login.revision || m.digest != digest {
 		return result, ErrCredentialChanged
 	}
-	if m.uncertain && change.Action != ShowAPIToken {
+	if m.uncertain {
 		return result, ErrCredentialUnavailable
 	}
 	state, err := lockCredentialState(m.dir, false)
@@ -201,53 +185,57 @@ func (a *Authenticator) ManageCredentials(r *http.Request, change CredentialChan
 	}
 	defer state.close()
 	data, exists, err := state.read()
-	var stored Credentials
-	if err != nil || !exists || sha256.Sum256(data) != digest || json.Unmarshal(data, &stored) != nil {
+	if err != nil || !exists || sha256.Sum256(data) != digest {
 		return result, ErrCredentialUnavailable
 	}
-	if memberAction {
-		return a.manageMember(state, change)
+	stored, err := parseCredentials(data)
+	if err != nil {
+		return result, ErrCredentialUnavailable
 	}
-	if keyManagementAction(change.Action) {
-		return a.manageKey(state, change)
-	}
-	if change.Action == ShowAPIToken {
-		result.Token = stored.APIToken
-		result.DurabilityUncertain = m.uncertain
-		return result, nil
-	}
-	if change.Action == RegenerateAPIToken {
-		stored.APIToken, err = randomSecret(32)
-		if err != nil {
-			return result, ErrCredentialUnavailable
+	token, key := a.tokenHash, a.metricsHash
+	switch change.Action {
+	case RegenerateAPIToken, CreateMetricsKey:
+		if result.Token, err = randomSecret(32); err != nil {
+			return CredentialResult{}, ErrCredentialUnavailable
 		}
-	} else {
+		if change.Action == RegenerateAPIToken {
+			token = hashToken(result.Token)
+			stored.APIToken = token
+		} else {
+			key = hashToken(result.Token)
+			stored.MetricsKey = key
+		}
+	case RevokeMetricsKey:
+		if stored.MetricsKey == nil {
+			return result, ErrCredentialNoChange
+		}
+		stored.MetricsKey, key = nil, nil
+	case UpdateSignIn:
 		// Preserve shadowed fields, including any file-backed fallback an
 		// operator will get if they remove a startup override later.
 		if change.Username != nil {
 			stored.User = next.user
 		}
 		if passwordChanged {
-			stored.Password = change.NewPassword
+			stored.Password = next.passwordHash
 		}
+		// A new sign-in ends what the old one issued.
+		stored.MetricsKey, key = nil, nil
 	}
-	data, err = encodeCredentials(stored)
-	if err != nil {
-		return result, ErrCredentialUnavailable
+	if data, err = encodeCredentials(stored); err != nil {
+		return CredentialResult{}, ErrCredentialUnavailable
 	}
 	err = state.write(data)
 	if err != nil && !errors.Is(err, errCredentialDurability) {
-		return result, ErrCredentialUnavailable
+		return CredentialResult{}, ErrCredentialUnavailable
 	}
 	// Rename is the publication point. Match the published value in memory
 	// even if directory fsync failed; report uncertain durability, not rollback.
 	m.digest = sha256.Sum256(data)
 	m.uncertain = err != nil
 	result.DurabilityUncertain = m.uncertain
-	if change.Action == RegenerateAPIToken {
-		a.tokenHash = sha256.Sum256([]byte(stored.APIToken))
-		result.Token = stored.APIToken
-	} else {
+	a.tokenHash, a.metricsHash = token, key
+	if change.Action == UpdateSignIn {
 		next.revision++
 		a.login = next
 		for id, session := range a.sessions {

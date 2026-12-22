@@ -65,8 +65,7 @@ func TestEveryMutatingRouteIsAudited(t *testing.T) {
 	}
 	// Entries for routes that no longer exist are stale.
 	for key := range audit.Routes {
-		if !seen[key] && !literalRoute(key) && key != "POST /web/containers/{id}/console" && key != "POST /web/hosts/{host}/containers/{id}/console" && !strings.HasPrefix(key, "POST /login") && !strings.HasPrefix(key, "POST /logout") &&
-			!strings.HasPrefix(key, "POST /recover-member") && !strings.HasPrefix(key, "POST /accept-invitation") {
+		if !seen[key] && !literalRoute(key) && key != "POST /web/containers/{id}/console" && key != "POST /web/hosts/{host}/containers/{id}/console" && !strings.HasPrefix(key, "POST /login") && !strings.HasPrefix(key, "POST /logout") {
 			t.Errorf("audit.Routes entry %q matches no registered route", key)
 		}
 	}
@@ -174,9 +173,9 @@ func TestAuditViewAndExportAreOwnerOnly(t *testing.T) {
 			t.Fatalf("%s missing the entry: %s", path, w.Body.String())
 		}
 	}
-	// A scoped key or member never reaches the page: auth admits them to API reads only.
-	if w := request(s, http.MethodGet, "/settings/audit/export", "", map[string]string{"Authorization": "Bearer brine_sk_invalid"}); w.Code == http.StatusOK {
-		t.Fatalf("invalid scoped key: %d", w.Code)
+	// An unknown token never reaches the page.
+	if w := request(s, http.MethodGet, "/settings/audit/export", "", map[string]string{"Authorization": "Bearer not-a-token"}); w.Code == http.StatusOK {
+		t.Fatalf("invalid token: %d", w.Code)
 	}
 }
 
