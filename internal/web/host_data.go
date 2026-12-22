@@ -395,9 +395,9 @@ func (h *Handler) hostSnapshots(w http.ResponseWriter, r *http.Request) {
 		}
 		switch x.GetState() {
 		case "saved":
-			row.Kept = "no date reported"
+			row.Kept = "the keep rule in the recipe"
 		case "expired":
-			row.Kept = "expired: past what the service keeps, still stored"
+			row.Kept = "expired: past the keep rule in the recipe, still stored"
 		}
 		data.Rows = append(data.Rows, row)
 	}
@@ -422,21 +422,31 @@ func (h *Handler) usesSnapshots(stack, host string) bool {
 
 // ---------------------------------------------------------------- records
 
-// saveNotes say what a failed or unknown save left, and unknownSave that the
-// command may still be running.
+// saveNotes say what a failed or unknown save left, and mayRun that a save or
+// restore command may still be running: it may unless Dill says it stopped.
 func saveNotes(rec *hostdeploy.Record) (notes []string, mayRun bool) {
+	unknown := rec.Outcome == hostdeploy.OutcomeUnknown
 	for _, f := range hostdeploy.SaveFailed(rec) {
-		if f.State == "unknown" {
+		if !f.Stopped {
 			mayRun = true
-			if !rec.Acknowledged {
-				notes = append(notes, "The save of "+f.Service+" may still be running, so "+f.Service+" stays stopped. Check on the host that the command is no longer running (a dill-snapshot- container, or the host command), then confirm below. Brine does not stop it for you.")
+			if unknown && rec.Acknowledged {
+				continue
 			}
+			note := "The save of " + f.Service + " may still be running"
+			if f.State == "unknown" {
+				note += ", so " + f.Service + " stays stopped"
+			}
+			note += ". Check on the host that the command is no longer running (a dill-snapshot- container, or the host command)"
+			if unknown {
+				note += ", then confirm below"
+			}
+			notes = append(notes, note+". Brine does not stop it for you.")
 			continue
 		}
-		note := "Saving " + f.Service + " failed, so the update stopped. "
+		note := "Saving " + f.Service + " failed, so the update stopped. Its command is no longer running. "
 		switch rec.AfterSave[f.Service] {
 		case hostdeploy.ServiceRunning:
-			note += f.Service + " was running again when Brine read the host."
+			note += f.Service + " is running again."
 		case hostdeploy.ServiceDown:
 			note += f.Service + " was not running when Brine read the host. Check it."
 		default:
@@ -444,14 +454,14 @@ func saveNotes(rec *hostdeploy.Record) (notes []string, mayRun bool) {
 		}
 		notes = append(notes, note)
 	}
-	if rec.Outcome != hostdeploy.OutcomeUnknown {
+	if !unknown {
 		return notes, mayRun
 	}
 	// A request with no known outcome may have no restore step to report at all.
 	ended := map[string]bool{}
 	for _, x := range hostdeploy.SnapshotResults(rec) {
 		if x.Operation == "restore" {
-			ended[x.Service] = hostdeploy.Stopped(x.State) || x.Stopped
+			ended[x.Service] = x.Stopped
 		}
 	}
 	for _, service := range slices.Sorted(maps.Keys(rec.Restores())) {

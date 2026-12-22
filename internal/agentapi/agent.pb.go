@@ -5469,8 +5469,8 @@ type ResourceResult struct {
 	// stopped and restarted are of a snapshot resource, a save or a restore.
 	// stopped: nothing of its command is left running. restarted: the service was
 	// stopped for it, it failed, and the service's old container is confirmed
-	// running again. Each is true only when proven; false or absent is not known.
-	// No agent sends them until its Dill reports them.
+	// running again. Each is true only when proven; false or absent, as from an
+	// older agent, is not known.
 	Stopped       bool `protobuf:"varint,8,opt,name=stopped,proto3" json:"stopped,omitempty"`
 	Restarted     bool `protobuf:"varint,9,opt,name=restarted,proto3" json:"restarted,omitempty"`
 	unknownFields protoimpl.UnknownFields

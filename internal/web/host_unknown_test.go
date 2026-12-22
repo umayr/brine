@@ -7,6 +7,8 @@ import (
 	"strings"
 	"testing"
 
+	"google.golang.org/protobuf/encoding/protojson"
+
 	"github.com/umayr/brine/internal/agentapi"
 	"github.com/umayr/brine/internal/hostdeploy"
 )
@@ -135,5 +137,33 @@ func TestAcceptUnknownDataOverTheAPI(t *testing.T) {
 	}
 	if err := accept("web", true); err != nil || r.host.applies != applies+1 {
 		t.Fatalf("accept: %v", err)
+	}
+}
+
+// A save that did not succeed is said to be stopped, or the service to run,
+// only when Dill says so.
+func TestSaveNotesTakeDillsWord(t *testing.T) {
+	for name, c := range map[string]struct {
+		stopped, restarted bool
+		want, not          string
+	}{
+		"nothing reported": {false, false, "may still be running", "is running again"},
+		"stopped":          {true, false, "cannot tell whether web is running again", "may still be running"},
+		"restarted":        {true, true, "web is running again", "may still be running"},
+	} {
+		result, err := protojson.Marshal(&agentapi.DeployResult{Outcome: "failed", Resources: []*agentapi.ResourceResult{
+			{Resource: &agentapi.DeployResource{Kind: "snapshot", Name: "s", Service: "web"}, Verb: "save", State: "failed", Stopped: c.stopped, Restarted: c.restarted}}})
+		if err != nil {
+			t.Fatal(err)
+		}
+		rec := &hostdeploy.Record{Outcome: "failed", Result: result}
+		if c.restarted {
+			rec.AfterSave = map[string]string{"web": hostdeploy.ServiceRunning}
+		}
+		notes, mayRun := saveNotes(rec)
+		got := strings.Join(notes, " ")
+		if !strings.Contains(got, c.want) || strings.Contains(got, c.not) || mayRun == c.stopped {
+			t.Errorf("%s: %v %s", name, mayRun, got)
+		}
 	}
 }

@@ -181,6 +181,7 @@ func resultMessage(r host.Result) *agentapi.DeployResult {
 		out.Resources = append(out.Resources, &agentapi.ResourceResult{
 			Resource: resourceMessage(item.Resource), Verb: string(item.Verb), State: string(item.State),
 			Reason: string(item.Reason), Detail: item.Detail, ContainerId: item.ContainerID, ImageId: item.ImageID,
+			Stopped: item.Stopped, Restarted: item.Restarted,
 		})
 	}
 	return out

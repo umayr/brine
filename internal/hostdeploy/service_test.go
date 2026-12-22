@@ -297,7 +297,9 @@ func TestRunningStepIsNotShownInterrupted(t *testing.T) {
 	run, _ := s.Apply(context.Background(), applyIn(rec, in))
 	wait(t, run)
 	step := &agentapi.ResourceResult{Resource: &agentapi.DeployResource{Kind: "job", Name: "migrate"}, State: "unknown", Reason: "interrupted", Detail: "the process ended while this step was running"}
-	for outcome, want := range map[string]string{OutcomeRunning: "running", OutcomeUnknown: "unknown"} {
+	// In this order: a final outcome is never put back to running.
+	for _, c := range [][2]string{{OutcomeRunning, "running"}, {OutcomeUnknown, "unknown"}} {
+		outcome, want := c[0], c[1]
 		f.status = result(outcome, "")
 		f.status.GetResult().Resources = []*agentapi.ResourceResult{{Resource: step.Resource, State: step.State, Reason: step.Reason, Detail: step.Detail}}
 		got, _, err := s.Refresh(context.Background(), "web", rec.RequestID, "h1")

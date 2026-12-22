@@ -119,25 +119,33 @@ func SaveFailed(r *Record) []SnapshotResult {
 	return out
 }
 
-// What a service was doing when Brine read it after its save failed. An empty
-// answer is not known.
+// What a service was doing after its save failed. Running is Dill's word that
+// the old container is back; down is what Brine read itself. An empty answer is
+// not known.
 const (
 	ServiceRunning = "running"
 	ServiceDown    = "down"
 )
 
-// afterSave reads whether the services whose save failed are running again.
+// afterSave says which services whose save failed are running again, and reads
+// which of the others have no running container.
 func (s *Service) afterSave(ctx context.Context, r *Record) map[string]string {
 	failed := SaveFailed(r)
 	if len(failed) == 0 {
 		return nil
 	}
 	out := map[string]string{}
+	unconfirmed := []string{}
 	for _, f := range failed {
 		out[f.Service] = ""
 		if f.Restarted {
 			out[f.Service] = ServiceRunning
+		} else {
+			unconfirmed = append(unconfirmed, f.Service)
 		}
+	}
+	if len(unconfirmed) == 0 {
+		return out
 	}
 	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), volumesTimeout)
 	defer cancel()
@@ -149,15 +157,11 @@ func (s *Service) afterSave(ctx context.Context, r *Record) map[string]string {
 	if err != nil {
 		return out
 	}
-	for service := range out {
-		if out[service] == ServiceRunning {
-			continue // Dill confirmed it
-		}
-		out[service] = ServiceDown
-		for _, ct := range list.GetContainers() {
-			if ct.GetStack() == r.Stack && ct.GetLabels()["dill.service"] == service && ct.GetState() == "running" {
-				out[service] = ServiceRunning
-			}
+	for _, service := range unconfirmed {
+		if !slices.ContainsFunc(list.GetContainers(), func(ct *agentapi.Container) bool {
+			return ct.GetStack() == r.Stack && ct.GetLabels()["dill.service"] == service && ct.GetState() == "running"
+		}) {
+			out[service] = ServiceDown
 		}
 	}
 	return out
@@ -178,17 +182,10 @@ type Unknown struct {
 	// on the data as it is.
 	Restored       bool `json:"restored,omitempty"`
 	ServiceCreated bool `json:"service_created,omitempty"`
-	// MayBeWriting means the restore command is not known to have stopped.
-	// Dill reports that only as a restore that succeeded or failed.
+	// MayBeWriting means Dill has not said that the restore command stopped.
 	MayBeWriting bool `json:"may_be_writing,omitempty"`
 	// FromHost means no record Brine has explains it: only the host names it.
 	FromHost bool `json:"from_host,omitempty"`
-}
-
-// Stopped reports whether a restore's reported state says that its command has
-// ended.
-func Stopped(restoreState string) bool {
-	return restoreState == "restored" || restoreState == "failed"
 }
 
 // DataUnknown says whose data is unknown now, from a stack's records on one
@@ -240,7 +237,7 @@ func DataUnknown(records []*Record, host string) []Unknown {
 				continue
 			}
 			u := Unknown{Service: service, SnapshotID: restores[service], RequestID: r.RequestID, SafetyID: safety, Base: r.Base,
-				Restored: state == "restored", MayBeWriting: !Stopped(state) && !stopped}
+				Restored: state == "restored", MayBeWriting: !stopped}
 			if was && before.SafetyID != "" {
 				u.SafetyID = before.SafetyID
 			}

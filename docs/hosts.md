@@ -669,13 +669,14 @@ container snapshot needs nothing else. A host command needs the
   not needed. Ticking "without saving it" plans again, and applies to that
   request only.
 - **Results** in History, Activity, the API and events say saved, skipped, not
-  needed or failed. A failed save stops the update, and Brine says whether the
-  service is running again. After an unknown save the service stays stopped
-  until you confirm that the command is no longer running.
+  needed or failed. A failed save stops the update. Brine says the service is
+  running again only when the host confirmed it, and warns that the save command
+  may still be running unless the host proved that it stopped. An agent older
+  than these reports confirms neither.
 - **The stack page** lists what the host has stored (History tab): service,
   time, image, state, and which entries are safety copies. Dill reports no
-  retention date, so "kept until" reads "no date reported", or says that the
-  entry has expired and is still stored.
+  retention date and not the recipe's keep numbers, so "kept by" names the keep
+  rule in the recipe, and says when an entry is past it and still stored.
 
 **Restore data** puts one snapshot back. It runs the files of the last
 successful deploy, with that service on the snapshot's image, and saves a safety
@@ -707,8 +708,8 @@ stays down. The stack page and Attention offer three ways on, each reviewed:
   may be partly restored. It is not the same as acknowledging a request.
 
 A request with an unknown outcome is acknowledged first, after you check the
-host. Unless the host reported that the restore command succeeded or failed, the
-stack page, Attention and the review say that it may still be writing.
+host. Unless the host proved that the restore command stopped, the stack page,
+Attention and the review say that it may still be writing.
 
 The host keeps this under the stack's name, so a stack that replaced a deleted
 one can be told that data is unknown though Brine has no record of the restore.

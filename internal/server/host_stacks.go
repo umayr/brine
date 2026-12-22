@@ -208,8 +208,8 @@ func (h hostStacks) run(r *http.Request, actor string, automate func(ctx context
 		}
 		for _, f := range hostdeploy.SaveFailed(out.Record) {
 			switch {
-			case f.State == "unknown":
-				run.Note = "The save of " + f.Service + " may still be running, so it stays stopped. Check that the command is no longer running, then acknowledge the request."
+			case !f.Stopped:
+				run.Note = "The save of " + f.Service + " may still be running. Check on the host that the command is no longer running."
 			case out.Record.AfterSave[f.Service] == hostdeploy.ServiceRunning:
 				run.Note = "Saving " + f.Service + " failed, so the update stopped. It is running again."
 			case out.Record.AfterSave[f.Service] == hostdeploy.ServiceDown:
