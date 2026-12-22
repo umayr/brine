@@ -141,7 +141,7 @@
 // longer.
 //
 // Request.SkipSnapshots replaces the named services without saving. A keep
-// limit only marks older saved snapshots [SnapshotExpired]; the newest saved
+// limit marks older saved snapshots [SnapshotExpired]; the newest saved
 // one never is, nor one the request restores. Safety snapshots are counted by
 // themselves. Records are in the state folder, one file for a stack on an
 // engine, and no removal deletes them. They hold no output or values.
@@ -176,6 +176,81 @@
 // The dill command has nowhere to record a save: up refuses to replace such a
 // service on another image unless --skip-snapshots names it. It does not know
 // what a removed service last ran: after down, it replaces without a save.
+//
+// # Removing stored snapshots
+//
+// A container block may have a remove command; [Info.SnapshotRemoval] says a
+// host runs it. An Up with Request.RemoveSnapshots that succeeds deletes the
+// stored copies of expired snapshots, and nothing deletes one outside such a
+// request. It cannot be undone. [Plan.Removals] has an entry for each service
+// with the command, with what this request removes and, when nothing can be,
+// why. The digest covers that list, so a snapshot that ages past its limit
+// between Plan and Apply makes the request [ReasonReviewChanged]: plan again.
+// An automatic update that does not set the field removes nothing.
+//
+// Only an expired snapshot of a service the request deploys is removed, never
+// the newest saved one of its kind, one a restore may need, or one saved
+// another way than the block says now. Nothing of a service is removed while a
+// restore has marked its data. At most 10 go in a request, those never tried
+// first, oldest first, then the ones to try again.
+//
+// A command that finds nothing reports the copy gone, so it has to be looking
+// in the right place. Each save notes a keyed fingerprint of its block's mounts
+// (type, source, target and a volume's driver options) and environment, and a
+// snapshot is removed only while the block's are the same. One saved with
+// others, or by Dill 0.31.0, which noted none, is never removed, and
+// Plan.Removals says so. A place named only in the command's text is not in the
+// fingerprint: do not change it there. Where the copies are on storage that has
+// to be mounted, give that mount expect (a StorageMarker): the marker is read
+// before the command runs, and without it nothing is removed. Without it, an
+// unmounted share looks like copies that are already gone.
+//
+// The command runs as a save does, with DILL_SNAPSHOT_OPERATION remove, while
+// the service runs on. Each volume the service mounts is mounted read-only, as
+// is each bind at, above or below one of its binds, and each volume Dill can
+// tell is one of these under another name: by the options of its driver and by
+// where the engine keeps it. Network shares are compared by folder alone, the
+// same, above or below, whatever their server, protocol and options, so a share
+// that only looks like the service's is mounted read-only too. So copies kept in the service's own volume cannot
+// be removed. The command is to exit 0 only when nothing of the ID is left,
+// also when it was already gone, and to touch no other ID.
+//
+// What read-only does not protect:
+//
+//   - a symlink, a bind mount made on the engine's host, or a path that differs
+//     only in case, which make two names Dill cannot tell are one place;
+//   - anonymous volumes and volumes other services mount;
+//   - a Unix socket in a read-only mount: the command can still connect, and
+//     reach a database through it;
+//   - a filesystem mounted below a read-only one. Docker 25 and later on Linux
+//     5.12 and later make the whole tree read-only; older ones do not. Podman
+//     leaves what is mounted below writable, and its API takes no recursive
+//     read-only. Dill on the same Linux machine as Podman does not run the
+//     command when it sees such a mount; elsewhere it cannot see one.
+//
+// Removals run one at a time under the stack's lock, for no longer together
+// than the request's Timeout, then the time to stop a command. A failure or
+// unknown end stops the removals of that service, and a cancel or the Timeout
+// those of all; the rest stay expired. None of this fails the request: each
+// snapshot has its own resource, with [VerbRemove].
+//
+//	removed                                  [SnapshotRemoved]       [ResourceDone]
+//	the command never started                as before               [ResourceKept]
+//	not tried                                as before               [ResourceKept]
+//	failed, timed out or cancelled           [SnapshotRemoveFailed]  [ResourceFailed]
+//	may still be running                     [SnapshotRemoveUnknown] [ResourceUnknown]
+//
+// A snapshot whose removal started and did not succeed cannot be restored. A
+// later request lists it again, as a Retry. A removal that may still be running
+// leaves nothing to acknowledge: the next request that removes, saves or
+// restores the service tells it to stop, and does nothing of the service until
+// its container is gone. Nothing else waits for it. A killed process leaves the
+// whole request unknown, as at any step, and the stack blocked until it is
+// acknowledged.
+//
+// A host of v0.31.0 keeps the new states, refuses to restore such a snapshot,
+// and takes a running remove container for a save's: it does not start the
+// service beside it.
 //
 // # Restoring a snapshot
 //
@@ -259,6 +334,18 @@
 // has a folder or the reverse. What ShipBinds makes passes, but an empty folder
 // it has yet to make is unknown: the path may be mistyped. Any other source is
 // unknown when missing, and also when present.
+//
+// [CheckStorage] is made for each bind with `expect`, and each mount of a volume
+// declared with it, of the services Up creates or recreates, their snapshot
+// blocks and the hook jobs. It is about which storage is mounted, not whether a
+// path is there. Only the engine sees that, so Plan reports it as deferred.
+// Apply creates a container, never started, with those mounts, after the pulls
+// and before it changes anything, files included, and reads the marker file from
+// it. A file that is missing, different or cannot be read declines with
+// [ReasonCheckFailed]. Apply looks again right before the containers change; what
+// fails then is an [OutcomeFailed] that touched no container. A container that is
+// only started or restarted is not checked, and nothing is once it runs. A copy
+// of the storage has the same marker: it shows what is mounted, not the device.
 //
 // A recipe that needs what the engine lacks is refused by Plan and Apply with
 // [ReasonEngineError], as it always was, and is in no Plan.Checks: find the

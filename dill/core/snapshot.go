@@ -170,6 +170,9 @@ func (r *snapshotRun) probe(ctx context.Context, selected map[string]*config.Ser
 			probeCtx = config.WithSecretFiles(ctx, files.ForJob(workload))
 		}
 		if err := r.engine.ProbeService(probeCtx, workload, selected[name].Snapshot.Workload(), r.stack); err != nil {
+			if errors.As(err, new(*orchestrator.StorageError)) {
+				return storageAs(err, orchestrator.StorageOfSnapshot, name)
+			}
 			return fmt.Errorf("service %q snapshot: %w", name, err)
 		}
 	}
@@ -282,11 +285,22 @@ func (r *snapshotRun) clearEarlier(ctx context.Context, name string, restoring b
 			return refuse("container %s is not this snapshot's", container)
 		default:
 			if left.Running && !r.stop(ctx, jobs, left.ID) {
+				// A removal cannot write the service's data, so one that goes on
+				// does not keep the service down.
+				if left.Labels[orchestrator.SnapshotOperationLabel] == string(SnapshotOperationRemove) {
+					return refuse("an earlier removal of a snapshot is still running: %s", container)
+				}
 				return writing("an earlier snapshot container is still running: %s", container)
 			}
 			if err := jobs.RemoveJob(ctx, left.ID); err != nil {
 				return refuse("cannot remove the earlier snapshot container %s: %v", container, err)
 			}
+		}
+	}
+	// No container runs under the name, so no earlier removal does.
+	if notes, ok := r.recorder.(removalRecorder); ok {
+		if err := notes.RemovalStopped(name); err != nil {
+			return refuse("cannot record that an earlier removal stopped: %v", err)
 		}
 	}
 	marker, err := orchestrator.SnapshotMarker(ctx, r.engine, r.stack, name)

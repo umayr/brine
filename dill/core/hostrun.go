@@ -14,6 +14,9 @@ const (
 	SnapshotOperationSave SnapshotOperation = "save"
 	// SnapshotOperationRestore puts a snapshot back.
 	SnapshotOperationRestore SnapshotOperation = "restore"
+	// SnapshotOperationRemove deletes a stored snapshot. Only a container's
+	// command is run for it so far, never a host command.
+	SnapshotOperationRemove SnapshotOperation = "remove"
 )
 
 // HostRunState is what a [SnapshotRunner] says of a run.

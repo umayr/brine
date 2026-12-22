@@ -56,8 +56,8 @@ type ResourceResult struct {
 	// it could not be read.
 	ContainerID string
 	ImageID     string
-	// Stopped and Restarted are of a [Snapshot], a save or a restore. Each is
-	// true only when proven: false means not known, never no.
+	// Stopped and Restarted are of a [Snapshot]: a save, a restore or, for
+	// Stopped, a removal. Each is true only when proven: false means not known, never no.
 	//
 	// Stopped: nothing of its command is left running. It ended by itself, never
 	// started, or was confirmed stopped after a timeout or a cancel.

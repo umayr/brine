@@ -57,6 +57,7 @@ type Snapshot struct {
 	Image       string            `json:"image"`
 	Save        []string          `json:"save"`
 	Restore     []string          `json:"restore,omitempty"`
+	Remove      []string          `json:"remove,omitempty"`
 	User        string            `json:"user,omitempty"`
 	PullPolicy  string            `json:"pullPolicy,omitempty"`
 	Environment map[string]string `json:"environment,omitempty"`
@@ -114,13 +115,15 @@ func validateSnapshots(cfg *DillConfig) error {
 			if !snapshotHostName.MatchString(s.Host) {
 				return refuse("invalid host name")
 			}
-			if s.Image != "" || len(s.Save)+len(s.Restore) != 0 || s.User != "" || len(s.Environment)+len(s.Mounts)+len(s.Secrets) != 0 {
+			if s.Image != "" || len(s.Save)+len(s.Restore)+len(s.Remove) != 0 || s.User != "" || len(s.Environment)+len(s.Mounts)+len(s.Secrets) != 0 {
 				return refuse("a host command takes none of a container's settings")
 			}
 		case strings.TrimSpace(s.Image) == "" || len(s.Save) == 0 || strings.TrimSpace(s.Save[0]) == "":
 			return refuse("it requires image and save, or host")
 		case s.Restore != nil && (len(s.Restore) == 0 || strings.TrimSpace(s.Restore[0]) == ""):
 			return refuse("restore requires a command")
+		case s.Remove != nil && (len(s.Remove) == 0 || strings.TrimSpace(s.Remove[0]) == ""):
+			return refuse("remove requires a command")
 		}
 		if _, err := s.Workload().NormalizedVolumes(); err != nil {
 			return refuse("%w", err)

@@ -114,6 +114,9 @@ type Plan struct {
 	Checks []Check
 	// Snapshots are the saves an Up would run before it replaces a service.
 	Snapshots []SnapshotStep `json:",omitempty"`
+	// Removals has an entry for each service whose snapshot block has a remove
+	// command, in name order.
+	Removals []SnapshotRemoval `json:",omitempty"`
 	// DataUnknown lists the services a restore left with unknown data.
 	DataUnknown []DataUnknown `json:",omitempty"`
 	// Images are those the recipe of an [Up] uses, unchanged services

@@ -144,13 +144,16 @@ func finishProbe(ctx context.Context, name string, svc *config.Service, volumes 
 		if ctx.Err() != nil {
 			return errors.Join(ctx.Err(), removeErr)
 		}
-		createErr = &ProbeError{Service: name, Field: rejectedField(svc, volumes, createErr), cause: createErr}
+		if !errors.As(createErr, new(*StorageError)) {
+			createErr = &ProbeError{Service: name, Field: rejectedField(svc, volumes, createErr), cause: createErr}
+		}
 	}
 	return errors.Join(createErr, removeErr)
 }
 
 // ProbeService creates, without starting, a throwaway container with svc's
-// mounts, devices, image and options and no network, then removes it.
+// mounts, devices, image and options and no network, reads the storage markers
+// its mounts expect, then removes it.
 func (d *DockerEngine) ProbeService(ctx context.Context, name string, svc *config.Service, stack string) error {
 	_, err := d.StartService(withProbe(ctx), name, svc, stack)
 	return err

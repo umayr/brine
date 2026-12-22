@@ -146,6 +146,8 @@ type applyRun struct {
 	kept []keptTag
 	// steps are the saves of the plan the gate compared.
 	steps []SnapshotStep
+	// removals are what that plan listed to be removed.
+	removals []SnapshotRemoval
 	// notes are added to the result's detail of a service's container.
 	notes map[string]string
 
@@ -307,6 +309,11 @@ func (a *applyRun) run(ctx context.Context) (Result, error) {
 		// has been looked at.
 		a.with(func() { a.unsure(nil, ReasonSnapshotFailed, err) })
 	}
+	var storage *orchestrator.StorageError
+	if errors.As(err, &storage) && !a.started {
+		refusal := ev.storageFailure(storage)
+		a.failed, err = refusal.Checks, refusal
+	}
 	a.tidyKept(ctx, err)
 	return a.finish(ctx, err)
 }
@@ -356,7 +363,7 @@ func (a *applyRun) gate(ctx context.Context, p *core.Plan) error {
 	if err != nil {
 		return err
 	}
-	a.steps = reviewed.Snapshots
+	a.steps, a.removals = reviewed.Snapshots, reviewed.Removals
 	if reviewed.Digest != a.req.Digest {
 		return &Error{Reason: ReasonReviewChanged}
 	}

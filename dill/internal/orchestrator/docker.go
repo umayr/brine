@@ -565,6 +565,9 @@ func (d *DockerEngine) startService(ctx context.Context, name string, svc *confi
 		hostCfg.PortBindings, hostCfg.ExtraHosts = nil, nil
 		hostCfg.DNS, hostCfg.DNSSearch, hostCfg.DNSOptions = nil, nil, nil
 		_, err := d.cli.ContainerCreate(ctx, containerCfg, hostCfg, nil, platform, probe)
+		if err == nil {
+			err = checkMarkers(ctx, name, stackName, volumes, d.openProbe(probe))
+		}
 		return "", finishProbe(ctx, name, svc, volumes, probe, err, d.removeProbe)
 	}
 	resp, err := d.cli.ContainerCreate(ctx, containerCfg, hostCfg, netCfg, platform, containerName)

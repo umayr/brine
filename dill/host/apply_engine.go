@@ -23,6 +23,10 @@ func (a *applyRun) wrap(engine core.DeployEngine) core.DeployEngine {
 	case *orchestrator.PodmanEngine:
 		return &podmanRecorded{PodmanEngine: e, a: a}
 	}
+	// A test's engine, whose changes go unrecorded.
+	if a.h.engines != nil {
+		return engine
+	}
 	// Not an engine Apply knows: nothing would be recorded and no ID checked.
 	a.wrapErr = &Error{Reason: ReasonInternal}
 	return engine

@@ -92,6 +92,9 @@ func (r *jobRun) probeMounting(ctx context.Context, names []string) error {
 			rejected.Job = true
 			return rejected
 		}
+		if errors.As(err, new(*orchestrator.StorageError)) {
+			return storageAs(err, orchestrator.StorageOfJob, n)
+		}
 		if err != nil {
 			return fmt.Errorf("job %q: %w", n, err)
 		}
