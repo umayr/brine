@@ -1,12 +1,12 @@
 package web
 
 import (
-	"slices"
 	"bufio"
 	"context"
 	"encoding/json"
 	"io"
 	"net/http"
+	"slices"
 	"strings"
 
 	"github.com/umayr/brine/internal/engine"

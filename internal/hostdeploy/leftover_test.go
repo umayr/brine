@@ -1,0 +1,247 @@
+package hostdeploy
+
+import (
+	"context"
+	"errors"
+	"slices"
+	"testing"
+	"time"
+
+	"github.com/umayr/brine/internal/agentapi"
+)
+
+func hostVolumes(volumes ...*agentapi.Volume) *agentapi.ListResourcesResponse {
+	return &agentapi.ListResourcesResponse{Volumes: &agentapi.Volumes{Items: volumes, StacksReported: true}}
+}
+
+// A stack Brine has not deployed to the host, or deleted since, is asked to
+// confirm before it uses volumes that hold an earlier stack's data, on this
+// machine as on a paired host.
+func TestLeftoverVolumesNeedTakeOver(t *testing.T) {
+	for _, tc := range []struct {
+		name      string
+		resources *agentapi.ListResourcesResponse
+		err       error
+		external  string // a volume the plan names as external
+		want      []string
+		unknown   bool
+	}{
+		{name: "leftover", resources: hostVolumes(&agentapi.Volume{Name: "web_data", Stack: "web"}, &agentapi.Volume{Name: "db", Stack: "web"},
+			&agentapi.Volume{Name: "other_data", Stack: "other"}, &agentapi.Volume{Name: "web_compose"}), want: []string{"db", "web_data"}},
+		{name: "none", resources: hostVolumes(&agentapi.Volume{Name: "other_data", Stack: "other"})},
+		{name: "external on purpose", resources: hostVolumes(&agentapi.Volume{Name: "web_data", Stack: "web"}), external: "web_data"},
+		{name: "not answered", err: errors.New("no answer"), unknown: true},
+		{name: "list not read", resources: &agentapi.ListResourcesResponse{}, unknown: true},
+		{name: "older agent", resources: &agentapi.ListResourcesResponse{Volumes: &agentapi.Volumes{Items: []*agentapi.Volume{{Name: "web_data"}}}}, unknown: true},
+	} {
+		for _, host := range []string{"h1", LocalHost} {
+			t.Run(tc.name+"/"+host, func(t *testing.T) {
+				f := newFake()
+				f.resources, f.resourcesErr = tc.resources, tc.err
+				if tc.external != "" {
+					plan := f.plan.GetPlan()
+					plan.Changes = append(plan.Changes, &agentapi.PlannedChange{Verb: "none", External: true,
+						Resource: &agentapi.DeployResource{Kind: "volume", Name: tc.external}})
+				}
+				s, in := setup(t, f)
+				in.Host = host
+				rec, err := s.Plan(context.Background(), in)
+				if err != nil {
+					t.Fatal(err)
+				}
+				asks := len(tc.want) > 0 || tc.unknown
+				if rec.TakeOver != asks || (asks && (!slices.Equal(rec.TakeOverVolumes, tc.want) || rec.VolumesUnknown != tc.unknown || rec.TakeOverResources)) {
+					t.Fatalf("take over %v, volumes %v, unknown %v, resources %v", rec.TakeOver, rec.TakeOverVolumes, rec.VolumesUnknown, rec.TakeOverResources)
+				}
+				if !asks {
+					return
+				}
+				if _, err := s.Apply(context.Background(), applyIn(rec, in)); !errors.Is(err, ErrNeedsTakeOver) || f.applies != 0 {
+					t.Fatalf("applied without confirmation: %v", err)
+				}
+				// Nobody is there to confirm an automated deploy.
+				out, err := s.Automate(context.Background(), in, nil)
+				var takeOver *TakeOverError
+				if !errors.As(err, &takeOver) || !errors.Is(err, ErrNeedsTakeOver) || out.Sent || f.applies != 0 || !slices.Equal(takeOver.Volumes, tc.want) || takeOver.Unknown != tc.unknown {
+					t.Fatalf("automate: %v", err)
+				}
+			})
+		}
+	}
+}
+
+// Once deployed, a stack is not asked about its own volumes again, after a
+// teardown either, until it is deleted and made anew.
+func TestDeployedStackIsNotAskedAboutItsVolumes(t *testing.T) {
+	f := newFake()
+	s, in := setup(t, f)
+	born := time.Time{}
+	s.Known = func(string) (time.Time, error) { return born, nil }
+	f.apply = succeeded()
+	run, err := s.Apply(context.Background(), applyIn(mustPlan(t, s, in), in))
+	if err != nil {
+		t.Fatal(err)
+	}
+	wait(t, run)
+
+	f.resources = hostVolumes(&agentapi.Volume{Name: "web_data", Stack: "web"})
+	// After a teardown the host has the volumes and no container.
+	if rec := mustPlan(t, s, in); rec.TakeOver {
+		t.Fatalf("asked again: %v", rec.TakeOverVolumes)
+	}
+	born = time.Now().Add(time.Second) // deleted and created anew
+	if rec := mustPlan(t, s, in); !rec.TakeOver || !slices.Equal(rec.TakeOverVolumes, []string{"web_data"}) {
+		t.Fatalf("a new stack of the same name: %+v", rec)
+	}
+}
+
+// A recipe that names an external volume or network is not for that reason a
+// stack to take over.
+func TestExternalResourcesAloneAreNoTakeOver(t *testing.T) {
+	f := newFake()
+	plan := f.plan.GetPlan()
+	for _, kind := range []string{"volume", "network"} {
+		plan.Changes = append(plan.Changes, &agentapi.PlannedChange{Verb: "none", External: true, Resource: &agentapi.DeployResource{Kind: kind, Name: "shared"}})
+	}
+	s, in := setup(t, f)
+	if rec := mustPlan(t, s, in); rec.TakeOver {
+		t.Fatalf("take over: %+v", rec)
+	}
+}
+
+func succeeded() *applyStream {
+	return &applyStream{msgs: []*agentapi.ApplyResponse{
+		{Part: &agentapi.ApplyResponse_Result{Result: result(OutcomeSucceeded, "").GetResult()}},
+	}}
+}
+
+func mustPlan(t *testing.T, s *Service, in PlanInput) *Record {
+	t.Helper()
+	rec, err := s.Plan(context.Background(), in)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return rec
+}
+
+// A recover settles this stack's own interrupted update: it is no first deploy,
+// so neither containers nor volumes Brine did not deploy are asked about.
+func TestRecoverIsNotAskedToTakeOver(t *testing.T) {
+	f := newFake()
+	f.deploy.Actions = []string{"up", "recover"}
+	f.containers = []*agentapi.Container{{Name: "web-1", Stack: "web"}, {Name: "web-1.dill-previous", Stack: "web"}}
+	f.resources = hostVolumes(&agentapi.Volume{Name: "web_data", Stack: "web"})
+	s, in := setup(t, f)
+	in.Action, in.Recover = ActionRecover, RecoverPrevious
+	rec := mustPlan(t, s, in)
+	if rec.TakeOver || rec.TakeOverResources || len(rec.TakeOverVolumes) != 0 || rec.VolumesUnknown {
+		t.Fatalf("take over: %+v", rec)
+	}
+	f.apply = succeeded()
+	run, err := s.Apply(context.Background(), applyIn(rec, in))
+	if err != nil {
+		t.Fatal(err)
+	}
+	wait(t, run)
+}
+
+// Containers an update set aside, and the volumes they mount, are that update's
+// and not an earlier stack's leftovers.
+func TestSetAsideContainersAreNotLeftovers(t *testing.T) {
+	f := newFake()
+	f.containers = []*agentapi.Container{{Name: "web-1.dill-previous", Stack: "web"}, {Name: "db-1.dill-previous-stopped", Stack: "web"}}
+	f.resources = hostVolumes(
+		&agentapi.Volume{Name: "web_data", Stack: "web", Containers: []string{"web-1", "web-1.dill-previous"}},
+		&agentapi.Volume{Name: "db_data", Stack: "web", Containers: []string{"db-1.dill-previous-stopped"}})
+	s, in := setup(t, f)
+	if rec := mustPlan(t, s, in); rec.TakeOver {
+		t.Fatalf("take over: %+v", rec)
+	}
+	// Another volume of the stack's name is still an earlier stack's.
+	f.resources.Volumes.Items = append(f.resources.Volumes.Items, &agentapi.Volume{Name: "old_data", Stack: "web"})
+	if rec := mustPlan(t, s, in); !rec.TakeOver || rec.TakeOverResources || !slices.Equal(rec.TakeOverVolumes, []string{"old_data"}) {
+		t.Fatalf("take over: %+v", rec)
+	}
+}
+
+// An upgrade from a Brine that never asked about volumes on this machine must
+// not start asking, or hold auto-deploy, for a stack that is already there.
+func TestLocalStackFromAnOlderBrineIsNotAsked(t *testing.T) {
+	data := hostVolumes(&agentapi.Volume{Name: "web_data", Stack: "web"})
+	running := []*agentapi.Container{{Name: "web-1", Stack: "web"}}
+	local := func(t *testing.T) (*fakeHost, *Service, PlanInput) {
+		f := newFake()
+		f.resources = data
+		s, in := setup(t, f)
+		in.Host = LocalHost
+		return f, s, in
+	}
+	// send applies what Plan reviews, with the outcome given.
+	send := func(t *testing.T, f *fakeHost, s *Service, in PlanInput, outcome string) {
+		t.Helper()
+		f.apply = &applyStream{msgs: []*agentapi.ApplyResponse{{Part: &agentapi.ApplyResponse_Result{Result: result(outcome, "").GetResult()}}}}
+		rec := mustPlan(t, s, in)
+		confirmed := applyIn(rec, in)
+		confirmed.TakeOver, confirmed.Confirm = rec.TakeOver, rec.Stack
+		run, err := s.Apply(context.Background(), confirmed)
+		if err != nil {
+			t.Fatal(err)
+		}
+		wait(t, run)
+	}
+	asked := func(t *testing.T, s *Service, in PlanInput, want bool) {
+		t.Helper()
+		if rec := mustPlan(t, s, in); rec.TakeOver != want || rec.TakeOverResources {
+			t.Fatalf("take over %v, volumes %v, resources %v", rec.TakeOver, rec.TakeOverVolumes, rec.TakeOverResources)
+		}
+	}
+
+	// Its containers are there and this machine has no record of it.
+	for _, name := range []string{"web-1", "web-1.dill-previous"} {
+		t.Run("containers "+name, func(t *testing.T) {
+			f, s, in := local(t)
+			f.containers = []*agentapi.Container{{Name: name, Stack: "web"}}
+			asked(t, s, in, false)
+			f.apply = succeeded()
+			if out, err := s.Automate(context.Background(), in, nil); err != nil || !out.Sent || f.applies != 1 {
+				t.Fatalf("automate: %v", err)
+			}
+		})
+	}
+	// Only volumes are left and nothing says whose they are.
+	t.Run("only volumes", func(t *testing.T) {
+		_, s, in := local(t)
+		asked(t, s, in, true)
+	})
+	// A request sent while the containers were there is remembered once a
+	// Teardown has removed them.
+	for _, action := range []string{ActionUp, ActionDown, ActionTeardown, ActionStop, ActionRestart} {
+		t.Run("after "+action, func(t *testing.T) {
+			f, s, in := local(t)
+			f.deploy.Actions = []string{"up", "down", "teardown", "stop", "restart"}
+			f.containers = running
+			sent := in
+			sent.Action = action
+			send(t, f, s, sent, OutcomeSucceeded)
+			f.containers = nil
+			asked(t, s, in, false)
+		})
+	}
+	// A Teardown of a stack that had no containers says nothing about it.
+	t.Run("teardown of nothing", func(t *testing.T) {
+		f, s, in := local(t)
+		f.deploy.Actions = []string{"up", "teardown"}
+		sent := in
+		sent.Action = ActionTeardown
+		send(t, f, s, sent, OutcomeSucceeded)
+		asked(t, s, in, true)
+	})
+	// Only a deploy that succeeded counts where no container was seen.
+	for outcome, want := range map[string]bool{OutcomeSucceeded: false, OutcomeFailed: true, OutcomeCancelled: true} {
+		t.Run("deploy "+outcome, func(t *testing.T) {
+			f, s, in := local(t)
+			send(t, f, s, in, outcome)
+			asked(t, s, in, want)
+		})
+	}
+}

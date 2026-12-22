@@ -117,9 +117,18 @@ type Record struct {
 	// TakeOver is set when the stack was found on the host without any record
 	// of a deploy by Brine. Applying then needs the operator's explicit word.
 	TakeOver bool `json:"take_over,omitempty"`
+	// StackOnHost is set when this machine had containers of the stack as the
+	// request was reviewed; paired hosts and older records have none.
+	StackOnHost bool `json:"stack_on_host,omitempty"`
 	// RollbackSupported is set for a deploy or update reviewed on a host whose
 	// agent supports rollback, whether or not the request asks for it.
 	RollbackSupported bool `json:"rollback_supported,omitempty"`
+	// Why TakeOver is set: resources of the stack on the host, the volumes of
+	// its name that hold data a deploy would use, or volumes that could not be
+	// read. A record with none of them means resources.
+	TakeOverResources bool     `json:"take_over_resources,omitempty"`
+	TakeOverVolumes   []string `json:"take_over_volumes,omitempty"`
+	VolumesUnknown    bool     `json:"volumes_unknown,omitempty"`
 
 	State   string `json:"state"`
 	Outcome string `json:"outcome,omitempty"`
@@ -132,6 +141,35 @@ type Record struct {
 	// CancelRequestedAt is when an operator asked to cancel. The cancel may
 	// still be running on the host; only Dill's record says what happened.
 	CancelRequestedAt *time.Time `json:"cancel_requested_at,omitempty"`
+}
+
+// TakeOverError is ErrNeedsTakeOver with the volumes it is about, for a caller
+// that has no review to read.
+type TakeOverError struct {
+	Volumes []string
+	Unknown bool // whether the stack has volumes on the host could not be read
+}
+
+func (e *TakeOverError) Error() string {
+	msg := ErrNeedsTakeOver.Error()
+	if len(e.Volumes) > 0 {
+		msg += "; volumes with existing data: " + strings.Join(e.Volumes, ", ")
+	}
+	if e.Unknown {
+		msg += "; the volumes on the host could not be read"
+	}
+	return msg
+}
+
+func (e *TakeOverError) Is(target error) bool { return target == ErrNeedsTakeOver }
+
+// NeedsTakeOver is the refusal of a record that needs the take-over
+// confirmation, or nil.
+func (r *Record) NeedsTakeOver() error {
+	if !r.TakeOver {
+		return nil
+	}
+	return &TakeOverError{Volumes: r.TakeOverVolumes, Unknown: r.VolumesUnknown}
 }
 
 // BrokerRemoval reports whether the reviewed request acknowledges Dill's secret
@@ -461,6 +499,21 @@ func (s *Store) Deployed(stack, host string, since time.Time) (bool, error) {
 		}
 	}
 	return false, nil
+}
+
+// DeployedLocally reports whether this machine has deployed the stack made at
+// since: a deploy or update that succeeded, or any request sent while its
+// containers were there, such as the Teardown of a stack an older Brine
+// deployed.
+func (s *Store) DeployedLocally(stack string, since time.Time) (bool, error) {
+	all, err := s.ListSince(stack, since)
+	if err != nil {
+		return false, err
+	}
+	return slices.ContainsFunc(all, func(r *Record) bool {
+		return r.Host == LocalHost && r.State != StateReviewed &&
+			(r.StackOnHost || IsDeploy(r.ActionName()) && r.Outcome == OutcomeSucceeded)
+	}), nil
 }
 
 // Summary counts every stack's records and how many of them are unresolved. It

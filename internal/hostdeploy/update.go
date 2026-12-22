@@ -21,6 +21,8 @@ type UpdatePulls struct {
 	// When there is one, nothing is pulled beforehand, so that the wrong image
 	// is never fetched.
 	Platform []string
+	// Users names, for each of Images, the services and jobs it is pulled for.
+	Users map[string][]string
 }
 
 // Refs are the images to pull, each once.
@@ -63,6 +65,17 @@ func PullsOf(plan *agentapi.DeployPlan, platforms bool) (UpdatePulls, error) {
 		if !services && !job {
 			continue
 		}
+		var users []string
+		for _, job := range image.GetJobs() {
+			users = append(users, "job "+job)
+		}
+		if services {
+			users = append(users, image.GetServices()...)
+		}
+		if out.Users == nil {
+			out.Users = map[string][]string{}
+		}
+		out.Users[pull.Ref] = append(out.Users[pull.Ref], users...)
 		if pull.Platform != "" && !platforms {
 			out.Platform = append(out.Platform, image.GetServices()...)
 		}

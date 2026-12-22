@@ -299,9 +299,10 @@ The rest moves with them:
 History, Activity, Attention and the deployed revision read the agent's deploy
 records. The retired local attempt history is no longer read, so attempts it
 recorded before this release are not shown; `--local-attempt-history-dir` is
-ignored and will be removed. A local stack is Brine's own whoever started it:
-there is no take-over review, and the API's up
-and down keep working without one. A stack whose containers carry Dill's
+ignored and will be removed. A local stack's containers are Brine's own whoever
+started them: they need no take-over review, and the API's up
+and down keep working without one. Only leftover volumes of an earlier stack
+of the name are asked about (see [Deploy a stack to a host](#deploy-a-stack-to-a-host)). A stack whose containers carry Dill's
 secret-broker or secret-enabled labels is still refused. So, before a deploy,
 start, restart or teardown, is one with a retired strict-secret record or
 containers whose secret history is unknown, as the retired `dill` gate
@@ -463,6 +464,25 @@ unresolved. Git auto-deploy, when it is on, follows the stack to its new target.
   for a later stack of the same name. That new stack gets nothing from them: it
   asks for take-over as any stack Brine has not deployed, and a review saved
   for the deleted one cannot be applied.
+- **Leftover volumes.** Deleting or tearing down a stack keeps its named
+  volumes. When a stack Brine has not deployed to a paired host finds volumes
+  there that Dill's labels mark as this stack name's, the first deploy, update or
+  job asks for take-over and names them: the new stack uses them, with their
+  data, where its project names them. Remove or rename them on the host first to
+  start empty. Volumes the project declares as external do not ask. When the
+  volumes cannot be read, or the host's agent is too old to report their owners,
+  the review says so and asks too. A stack Brine has deployed and not deleted
+  since is not asked again, after a Teardown either. Webhooks, schedules, Git
+  auto-deploy and the API refuse instead. Volumes without Dill's labels, such as
+  ones Compose made, are not found this way.
+
+  On this machine the same question is asked, in fewer cases, because stacks
+  here may come from an older Brine or the `dill` program, which left no deploy
+  record of Brine's agent. A stack is **not** asked when it has a container
+  (running or not), when the agent has deployed it successfully, or when the
+  agent ever sent a request for it while it had containers, such as a Teardown.
+  A stack with only volumes and none of those is asked, so one an older Brine
+  deployed and tore down is asked once. Deleting the stack forgets all of it.
 - **Start**, **Restart** and **Teardown** always send the project, as a deploy
   does, so they have no labels fallback: when the files cannot be read or the
   host cannot evaluate them, they are refused and nothing is sent. They are held
@@ -623,8 +643,9 @@ and run in the background, with the outcome in Activity.
 
 - **This machine.** Stacks on this machine deploy through Brine's own agent, so
   a trigger for this machine runs **Plan**, **Deploy**, **Start**, **Stop** and
-  **Restart** the same way, with every refusal above, except that nothing here is
-  ever a take-over (a stack on this machine is Brine's own). **Git sync** pulls
+  **Restart** the same way, with every refusal above, except that only
+  [leftover volumes](#deploy-a-stack-to-a-host) are ever a take-over here
+  (containers on this machine are Brine's own). **Git sync** pulls
   and deploys nothing. The trigger's target does
   not change when that happens, in either direction, so existing triggers and
   schedules keep firing and go where this machine's stacks deploy. A stack with

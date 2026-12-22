@@ -222,6 +222,26 @@ func (e *Engine) PullImage(ctx context.Context, ref string) (io.ReadCloser, erro
 	return e.pull(ctx, &agentapi.PullImageRequest{Reference: ref})
 }
 
+// CheckImageAccess asks the host what the registry answers without a login. An
+// agent that cannot be asked, an older one among them, is unknown.
+func (e *Engine) CheckImageAccess(ctx context.Context, ref string) engine.ImageAccess {
+	client, err := e.client()
+	if err != nil {
+		return engine.ImageAccessUnknown
+	}
+	response, err := client.CheckImageAccess(ctx, &agentapi.CheckImageAccessRequest{Reference: ref})
+	if err != nil {
+		return engine.ImageAccessUnknown
+	}
+	switch response.GetAccess() {
+	case agentapi.ImageAccess_IMAGE_ACCESS_OPEN:
+		return engine.ImageAccessOpen
+	case agentapi.ImageAccess_IMAGE_ACCESS_LOGIN_REQUIRED:
+		return engine.ImageAccessLoginRequired
+	}
+	return engine.ImageAccessUnknown
+}
+
 // PullImageWithRegistryCredentials pulls with credentials for this pull only.
 // They go in this one request and are not kept. The same check the agent makes
 // runs first, so credentials for another registry never leave Brine.
@@ -424,8 +444,9 @@ func (e *Engine) ReadResourceInventory(ctx context.Context) engine.ResourceInven
 	}
 	if volumes := response.GetVolumes(); volumes != nil {
 		out.Volumes = make([]engine.VolumeResource, 0, len(volumes.GetItems()))
+		out.StacksReported = volumes.GetStacksReported()
 		for _, v := range volumes.GetItems() {
-			out.Volumes = append(out.Volumes, engine.VolumeResource{Name: v.GetName(), Driver: v.GetDriver(), Scope: v.GetScope(), Containers: list(v.GetContainers()), UnusedCandidate: v.UnusedCandidate})
+			out.Volumes = append(out.Volumes, engine.VolumeResource{Name: v.GetName(), Driver: v.GetDriver(), Scope: v.GetScope(), Containers: list(v.GetContainers()), UnusedCandidate: v.UnusedCandidate, Stack: v.GetStack()})
 		}
 	}
 	return out

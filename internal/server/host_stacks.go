@@ -6,6 +6,7 @@ import (
 	"errors"
 	"net/http"
 	"slices"
+	"strings"
 
 	"github.com/umayr/brine/internal/agentapi"
 	"github.com/umayr/brine/internal/api"
@@ -38,7 +39,17 @@ func apiRefusalReason(w *web.Handler, err error) string {
 	}
 	var pull *web.PullError
 	var mixed *web.PlatformNeverError
+	var login *web.PlatformLoginError
+	var takeOver *hostdeploy.TakeOverError
 	switch {
+	case errors.As(err, &takeOver) && len(takeOver.Volumes) > 0:
+		return "take_over_needs_review: existing volumes " + strings.Join(takeOver.Volumes, ", ")
+	case errors.As(err, &takeOver) && takeOver.Unknown:
+		return "take_over_needs_review: volumes unknown"
+	case errors.As(err, &login):
+		return "platform_with_registry_login: " + login.Error()
+	case errors.As(err, &pull) && pull.Login:
+		return "pull_login_required: " + pull.Image
 	case errors.As(err, &mixed):
 		return "platform_with_pull_never: " + mixed.Error()
 	case errors.As(err, &pull) && pull.Unknown:

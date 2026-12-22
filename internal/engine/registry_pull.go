@@ -36,6 +36,14 @@ var errRegistryPull = errors.New("authenticated registry pull unavailable or inv
 // the engine or the registry.
 var ErrPullRefused = errors.New("the engine refused the pull")
 
+// ErrPullLogin is ErrPullRefused for a missing or wrong login.
+var ErrPullLogin error = loginRefusal{}
+
+type loginRefusal struct{}
+
+func (loginRefusal) Error() string        { return "the engine refused the pull: a registry login is needed" }
+func (loginRefusal) Is(target error) bool { return target == ErrPullRefused }
+
 // PullRefused reports whether err is the engine's own refusal of a pull, as
 // ErrPullRefused or as the API error the engine's client reports for an HTTP
 // answer. A missing image is not included: it has its own answer. Errors with no
@@ -124,6 +132,9 @@ func (d *DockerEngine) PullImagePlatform(ctx context.Context, ref, platform stri
 	}
 	stream, err := d.cli.ImagePull(ctx, ref, options)
 	if err != nil && creds != nil {
+		if PullNeedsLogin(err) {
+			return nil, ErrPullLogin
+		}
 		if PullRefused(err) {
 			return nil, ErrPullRefused
 		}
@@ -141,6 +152,9 @@ func (g *LifecycleGuard) PullImagePlatform(ctx context.Context, ref, platform st
 	}
 	stream, err := puller.PullImagePlatform(ctx, ref, platform, creds)
 	if err != nil && creds != nil {
+		if errors.Is(err, ErrPullLogin) {
+			return nil, ErrPullLogin
+		}
 		if errors.Is(err, ErrPullRefused) {
 			return nil, ErrPullRefused
 		}
@@ -163,6 +177,9 @@ func (d *DockerEngine) PullImageWithRegistryCredentials(ctx context.Context, ref
 	}
 	stream, err := d.cli.ImagePull(ctx, ref, image.PullOptions{RegistryAuth: payload})
 	if err != nil {
+		if PullNeedsLogin(err) {
+			return nil, ErrPullLogin
+		}
 		if PullRefused(err) {
 			return nil, ErrPullRefused
 		}
@@ -183,6 +200,9 @@ func (g *LifecycleGuard) PullImageWithRegistryCredentials(ctx context.Context, r
 	}
 	stream, err := puller.PullImageWithRegistryCredentials(ctx, ref, creds)
 	if err != nil {
+		if errors.Is(err, ErrPullLogin) {
+			return nil, ErrPullLogin
+		}
 		if errors.Is(err, ErrPullRefused) {
 			return nil, ErrPullRefused
 		}
