@@ -217,6 +217,9 @@ func (h hostStacks) run(r *http.Request, actor string, automate func(ctx context
 			default:
 				run.Note = "Saving " + f.Service + " failed, so the update stopped. Whether it is running again is unknown."
 			}
+			if f.Stopped {
+				run.Note += " If there is nothing worth saving, as after its volume was deleted, the review on the stack's page can skip the save."
+			}
 		}
 		// A declined deploy names nothing; what the host said as it planned does.
 		if run.Reason == hostdeploy.ReasonDataUnknown {
