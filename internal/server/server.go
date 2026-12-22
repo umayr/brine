@@ -91,9 +91,6 @@ func New(cfg *config.Config, ag agent.Agent, st store.StackStore, rs store.Recip
 	// Web / HTMX routes and shared source-save policy for the API.
 	h := web.New(ag, st, rs, gr, cfg.Engine, cfg.Dev, authn, cfg.DeployTimeout)
 	mount := api.MountObservingSourceSaves(r, ag, st, rs, gr, timeouts, cfg.DeployTimeout, h.BeginSourceSave)
-	if cfg.StagingSocket != "" && cfg.StagingIdentity != "" {
-		h.EnableLocalStaging(cfg)
-	}
 	// Paired hosts give their own permission, so this is set up without --console.
 	if !cfg.Dev {
 		h.EnableConsole(cfg.Console, cfg.SecureCookies)
@@ -139,7 +136,6 @@ const hostWatchInterval = time.Minute
 
 // Run starts HTTP until ctx is cancelled.
 func (s *Server) Run(ctx context.Context) (runErr error) {
-	defer s.web.CloseStaging()
 	defer s.web.CloseLocalConsole()
 	if err := s.cfg.Validate(); err != nil {
 		return err
@@ -201,7 +197,6 @@ func (s *Server) Run(ctx context.Context) (runErr error) {
 	// stores its passes read are closed.
 	if s.web != nil && s.git != nil {
 		deployer := newGitAutoDeployer(s.web, s.store)
-		deployer.localReview = s.cfg.StagingSocket != ""
 		autoDeployed := make(chan struct{})
 		s.stopping = append(s.stopping, stoppingWorker{"Git auto-deploy", autoDeployed})
 		go func() { defer close(autoDeployed); deployer.run(workerCtx) }()
@@ -247,8 +242,7 @@ func (s *Server) Run(ctx context.Context) (runErr error) {
 			awaitStopping(s.stopping, time.Until(deadline))
 		}
 		stopHistory()
-		// Cancel snapshot transfers and hijacked sockets before HTTP shutdown.
-		s.web.CloseStaging()
+		// Close hijacked sockets before HTTP shutdown.
 		s.web.CloseLocalConsole()
 		return shutdownHTTP(srv, 10*time.Second)
 	}

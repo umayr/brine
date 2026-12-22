@@ -13,7 +13,6 @@ need verification. See [current state](CURRENT-STATE.md) for recorded evidence.
 | Ordinary local Git | Same local execution; Git source does not imply a remote target | Same admission as Workspace. Pull/push are source operations. Local and host stacks auto-deploy through their agent (docs/hosts.md). |
 | Paired host stacks | Dill through the host's own agent (docs/hosts.md); nothing runs on this machine for them | Delete removes only Brine's record, after a fresh read of the host shows none of the stack's containers, nothing unresolved and the host connected; otherwise it refuses. Start and restart of a managed container go through the reviewed path for its service. A pull may take one-time registry credentials for that host. |
 | Managed secrets | Vault KV v2 and Infisical references written as Dill secret files | Rootful engines only. |
-| Local snapshot staging | Explicit local Unix socket and immutable-file review | Transfers source only. Does not deploy, authorize later execution or sandbox project evaluation. Unknown transfer requires inspection before retry. |
 | Signed incoming automation | Only explicitly eligible sources/actions | Revalidates current source/target/grants at admission. A manual preview is not an unattended grant. See the webhook matrix. |
 
 - [Managed secrets](secrets.md)

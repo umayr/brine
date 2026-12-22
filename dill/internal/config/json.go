@@ -117,12 +117,12 @@ func decodeStrictAt(data []byte, out any, path string) error {
 			for _, name := range names {
 				value := fields[name]
 				ft, ok := allowed[name]
+				// Published schema versions still have it.
+				if !ok && t == reflect.TypeOf(Snapshot{}) && name == "host" {
+					return fmt.Errorf("%s: host commands were removed from snapshot blocks; run the command in a container, with image and save", path)
+				}
 				if !ok {
 					return fmt.Errorf("%s: unknown property %q", path, name)
-				}
-				// A host command's "remove" is a switch, not a command.
-				if v := string(bytes.TrimSpace(value)); t == reflect.TypeOf(Snapshot{}) && name == "remove" && (v == "true" || v == "false") {
-					continue
 				}
 				if err := check(value, ft, path+"."+name, nullableSchemaField(t, name)); err != nil {
 					return err

@@ -42,30 +42,19 @@ type Removal struct {
 	// Starting is called once the command is about to run. An error from it
 	// keeps the command from running.
 	Starting func() error
-	// Runner runs the command of a block that names one of the host's.
-	Runner SnapshotRunner
 }
 
 // RemovalResult is how a removal ended. Detail says why it did not succeed.
 type RemovalResult struct {
 	State  RemovalState
 	Detail string
-	// Settled, when not nil, is to be called once the result is recorded: it
-	// removes the marker of a host command of which nothing runs.
-	Settled func()
 }
 
 // removalRecorder is a [SnapshotRecorder] that also notes removals.
 type removalRecorder interface {
 	// RemovalStopped is told that nothing of an earlier removal of a service's
-	// snapshots still runs, and which of them were seen to have succeeded.
-	RemovalStopped(service string, removed []string) error
-	// RemovalSent reports that the command that removes a snapshot may have
-	// been run: it has not, unless the record says it is being removed.
-	RemovalSent(service, snapshotID string) (bool, error)
-	// RemovalsLeft are the snapshots of a service that an earlier request may
-	// still be removing with a host command, each with the ID of that run.
-	RemovalsLeft(service string) (map[string]string, error)
+	// snapshots still runs.
+	RemovalStopped(service string) error
 }
 
 // RemovalRunID is the ID of the run that a request removes a snapshot with.
@@ -293,9 +282,6 @@ func RemoveSnapshot(ctx context.Context, engine orchestrator.Engine, cfg *Config
 	not := func(format string, args ...any) RemovalResult {
 		return RemovalResult{State: RemovalNotStarted, Detail: fmt.Sprintf(format, args...)}
 	}
-	if spec.Host != "" {
-		return removeByHost(ctx, engine, spec, removal)
-	}
 	jobs, ok := engine.(orchestrator.JobEngine)
 	volumes, isVolumes := engine.(volumeInspector)
 	if !ok || !isVolumes {
@@ -435,92 +421,10 @@ func RemoveSnapshot(ctx context.Context, engine orchestrator.Engine, cfg *Config
 	return RemovalResult{State: RemovalFailed, Detail: detail + readOnly}
 }
 
-// removeByHost runs a host command that removes a stored snapshot. A marker on
-// the engine says which run, until it is known to have ended. The record says
-// "removing" only after the marker is there, and the command is run only after
-// that.
-func removeByHost(ctx context.Context, engine orchestrator.Engine, spec *config.Snapshot, removal Removal) RemovalResult {
-	name, stack := removal.Service, removal.Stack
-	not := func(format string, args ...any) RemovalResult {
-		return RemovalResult{State: RemovalNotStarted, Detail: fmt.Sprintf(format, args...)}
-	}
-	markers, ok := engine.(orchestrator.SnapshotMarkerEngine)
-	switch {
-	case removal.Runner == nil:
-		return not("this host runs no host commands")
-	case !ok:
-		return not("the engine cannot note the command")
-	case ctx.Err() != nil:
-		return not("there was no time left to run it")
-	}
-	marker := orchestrator.RemovalMarkerName(stack, name)
-	if err := markers.CreateSnapshotMarker(ctx, marker, map[string]string{
-		orchestrator.JobStackLabel:          stack,
-		orchestrator.JobNameLabel:           config.SnapshotWorkload(name),
-		orchestrator.SnapshotOperationLabel: string(SnapshotOperationRemove),
-		orchestrator.SnapshotRunLabel:       removal.RunID,
-		orchestrator.SnapshotRequestLabel:   removal.RequestID,
-		orchestrator.SnapshotHostLabel:      spec.Host,
-		orchestrator.SnapshotIDLabel:        removal.SnapshotID,
-	}); err != nil {
-		return not("cannot create its marker: %v", err)
-	}
-	// One that stays is settled later.
-	unmark := func() {
-		ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), snapshotStopTimeout)
-		defer cancel()
-		_ = markers.RemoveSnapshotMarker(ctx, marker)
-	}
-	ended := func(state RemovalState, format string, args ...any) RemovalResult {
-		return RemovalResult{State: state, Detail: fmt.Sprintf(format, args...), Settled: unmark}
-	}
-	if err := removal.Starting(); err != nil {
-		return ended(RemovalNotStarted, "cannot record it: %v", err)
-	}
-	r := &snapshotRun{engine: engine, stack: stack}
-	wait, cancel := r.within(ctx, spec)
-	defer cancel()
-	if wait.Err() != nil {
-		return ended(RemovalNotStarted, "there was no time left to run it")
-	}
-	state, err := removal.Runner.Run(wait, HostRun{ID: removal.RunID, SnapshotID: removal.SnapshotID, RequestID: removal.RequestID,
-		Name: spec.Host, Stack: stack, Service: name, Operation: SnapshotOperationRemove})
-	detail := ""
-	if err != nil || !state.Stopped() {
-		// The runner's own error is not copied: it may hold anything.
-		switch {
-		case errors.Is(wait.Err(), context.DeadlineExceeded):
-			detail = " (it timed out)"
-		case wait.Err() != nil:
-			detail = " (it was cancelled)"
-		}
-		last, stopped := StopHostRun(ctx, removal.Runner, removal.RunID)
-		if !stopped {
-			return RemovalResult{State: RemovalUnknown, Detail: fmt.Sprintf("host command %q is not known to have ended%s (run %s); the next save, restore or removal of the service asks again, or once it is known to have ended, remove its marker with `docker volume rm %s` or `podman volume rm %s`",
-				spec.Host, detail, removal.RunID, marker, marker)}
-		}
-		state = last
-	}
-	switch state {
-	case HostSucceeded:
-		return ended(RemovalDone, "")
-	case HostNotStarted:
-		return ended(RemovalNotStarted, "host command %q never started%s", spec.Host, detail)
-	case HostFailed:
-		return ended(RemovalFailed, "host command %q failed%s", spec.Host, detail)
-	}
-	return ended(RemovalFailed, "host command %q ended without a result%s", spec.Host, detail)
-}
-
 // SettleRemoval gets past what an earlier removal of a service's stored
-// snapshots left, under the stack's lock, and records what it came to. A
-// container is stopped and has to be removed. A host command's run is told to
-// stop and has to be seen to have ended, unless the record shows that it was
-// never sent or that its result was recorded. Without its marker, only a run
-// the runner says is still running holds anything back: removing the marker by
-// hand is how an operator says it has ended.
-func SettleRemoval(ctx context.Context, engine orchestrator.Engine, runner SnapshotRunner, recorder SnapshotRecorder, stack, service string) error {
-	var removed []string
+// snapshots left, under the stack's lock, and records what it came to. Its
+// container is stopped and has to be removed.
+func SettleRemoval(ctx context.Context, engine orchestrator.Engine, recorder SnapshotRecorder, stack, service string) error {
 	name := orchestrator.SnapshotContainerName(stack, service)
 	if jobs, ok := engine.(orchestrator.JobEngine); ok {
 		switch left, err := jobs.InspectJob(ctx, name); {
@@ -541,64 +445,10 @@ func SettleRemoval(ctx context.Context, engine orchestrator.Engine, runner Snaps
 			}
 		}
 	}
-	labels, err := orchestrator.RemovalMarker(ctx, engine, stack, service)
-	if err != nil {
-		return err
-	}
-	if labels != nil && labels[orchestrator.SnapshotOperationLabel] != string(SnapshotOperationRemove) {
-		labels = nil
-	}
-	notes, noted := recorder.(removalRecorder)
-	var pending map[string]string
-	if noted {
-		if pending, err = notes.RemovalsLeft(service); err != nil {
-			return err
-		}
-	}
-	marker := orchestrator.RemovalMarkerName(stack, service)
-	if labels != nil {
-		id, sent := labels[orchestrator.SnapshotIDLabel], true
-		if noted {
-			if sent, err = notes.RemovalSent(service, id); err != nil {
-				return err
-			}
-		}
-		delete(pending, id)
-		if sent {
-			runID, state, stopped := labels[orchestrator.SnapshotRunLabel], HostUnknown, false
-			if runner != nil {
-				state, stopped = StopHostRun(ctx, runner, runID)
-			}
-			if !stopped {
-				return fmt.Errorf("host command %q, which removes a stored snapshot, is not known to have ended (run %s); once it is, remove its marker with `docker volume rm %s` or `podman volume rm %s`",
-					labels[orchestrator.SnapshotHostLabel], runID, marker, marker)
-			}
-			if state == HostSucceeded {
-				removed = append(removed, id)
-			}
-		}
-	}
-	for _, id := range slices.Sorted(maps.Keys(pending)) {
-		if runner == nil {
-			break
-		}
-		switch state, _ := StopHostRun(ctx, runner, pending[id]); state {
-		case HostRunning:
-			return fmt.Errorf("a host command that removes a stored snapshot is still running (run %s)", pending[id])
-		case HostSucceeded:
-			removed = append(removed, id)
-		}
-	}
-	// Before the marker goes, which says which run to ask about.
-	if noted {
-		if err := notes.RemovalStopped(service, removed); err != nil {
+	if notes, noted := recorder.(removalRecorder); noted {
+		if err := notes.RemovalStopped(service); err != nil {
 			return fmt.Errorf("cannot record what an earlier removal came to: %w", err)
 		}
 	}
-	if labels == nil {
-		return nil
-	}
-	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), snapshotStopTimeout)
-	defer cancel()
-	return engine.(orchestrator.SnapshotMarkerEngine).RemoveSnapshotMarker(ctx, marker)
+	return nil
 }

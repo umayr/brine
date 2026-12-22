@@ -30,7 +30,7 @@ func TestActivityWebhookRecords(t *testing.T) {
 			Binding: webhooks.Trigger{Name: "nightly", StackID: "s_1", TargetID: "t_local", Action: "deploy"}}
 	}
 	names := activityNames{Stacks: map[string]string{"s_1": "alpha"}, LocalTarget: "t_local"}
-	cases := map[string]string{"accepted": outPending, "running": outPending, "completed": outUnknown, "rejected": outRefused, "unknown": outUnknown, "awaiting_review": outUnknown, "cancelled": outRefused, "weird": outUnknown}
+	cases := map[string]string{"accepted": outPending, "running": outPending, "completed": outUnknown, "rejected": outRefused, "unknown": outUnknown, "cancelled": outRefused, "weird": outUnknown}
 	for status, want := range cases {
 		r := webhookRecords([]webhooks.IncomingRequest{req("req_"+status, status, "")}, names)[0]
 		if r.Outcome != want {

@@ -70,7 +70,6 @@ type stackNewData struct {
 
 type stackDetailData struct {
 	pageData
-	StagingEnabled   bool
 	CheckpointNotice string
 	Variables        stackVariablesData
 	ManagedSecrets   bool

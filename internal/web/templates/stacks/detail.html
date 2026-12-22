@@ -18,28 +18,6 @@
 </form>
 {{end}}
 
-{{define "project-inspection"}}
-  <section id="project-preview" class="ui-panel stack-panel" aria-labelledby="project-preview-title">
-    <h2 id="project-preview-title" class="stack-panel-title"><button type="button" class="stack-panel-toggle" data-panel-toggle aria-expanded="false" aria-controls="project-preview-content">Project transfer {{icon "chevron-down"}}</button></h2>
-    <div id="project-preview-content" class="stack-flow" hidden>
-      <p>Inspect files before preparing a local transfer. Hidden and ignored files may be included.</p>
-      <details class="stack-help">
-        <summary>Preview scope and limits</summary>
-        <p>This read-only list is not an atomic snapshot and does not include file contents. It neither transfers files nor authorizes deployment.</p>
-        <ul>
-          <li>Local previews include Brine metadata. Git previews use the repository root; subfolders are not supported.</li>
-          <li>Limits: 1,000 files, 2,000 entries, 32 levels, 4 MiB per file and 16 MiB total. Exceeding a limit fails the preview.</li>
-          <li>Files such as <code>.env</code> and keys may be included. <code>.git</code> is omitted; symlinks and special files are rejected.</li>
-          <li>Hard links and mounted directories can be included. Trust the project root and processes running as the same user.</li>
-        </ul>
-      </details>
-      <button type="button" class="ui-button ui-button-outline ui-button-sm" hx-get="/web/stacks/{{.Stack.Name}}/project-preview" hx-target="#project-preview-result" hx-swap="innerHTML" hx-on::response-error="document.getElementById('project-preview-result').textContent = 'Project preview unavailable. Check project files, file types and size limits, then retry.'">Preview project files</button>
-      <div id="project-preview-result" aria-live="polite"></div>
-      {{if .StagingEnabled}}<div class="stack-flow"><p>Local transfer is opt-in and requires a separate review and confirmation. Remote staging is unsupported.</p><button type="button" class="ui-button ui-button-outline ui-button-sm" hx-post="/web/stacks/{{.Stack.Name}}/staging/prepare" hx-target="#staging-result" hx-swap="innerHTML" hx-on::response-error="document.getElementById('staging-result').textContent = event.detail.xhr.responseText">Prepare local transfer review</button><div id="staging-result" aria-live="polite"></div></div>{{end}}
-    </div>
-  </section>
-{{end}}
-
 {{define "content"}}
 {{if .CheckpointNotice}}<p class="ui-notice ui-notice-warning" role="status">{{.CheckpointNotice}}</p>{{end}}
 <div class="stack-page">
@@ -298,7 +276,6 @@
       </details>
     </div></div>
     {{end}}
-    {{if .StagingEnabled}}{{template "project-inspection" .}}{{end}}
   </section>
 
   <section id="panel-Containers" role="tabpanel" aria-labelledby="tab-Containers" tabindex="0" class="stack-section" hidden>

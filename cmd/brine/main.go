@@ -76,12 +76,9 @@ func run() error {
 	flag.StringVar(&cfg.Engine, "engine", cfg.Engine, "container engine: docker or podman")
 	flag.StringVar(&cfg.EngineSocket, "engine-socket", cfg.EngineSocket, "container engine socket/host, e.g. unix:///var/run/docker.sock")
 	flag.BoolVar(&cfg.Console, "console", false, "let the owner open a shell in this machine's containers. Needs HTTPS (--secure-cookies) or a loopback address")
-	flag.StringVar(&cfg.StagingSocket, "staging-socket", "", "opt-in local dill-serve Unix socket")
-	flag.StringVar(&cfg.StagingIdentity, "staging-identity", "", "stable operator-asserted staging target identifier")
 	flag.StringVar(&cfg.SecretProviders, "secret-providers", "", "absolute private operator policy of secret provider connections (Vault KV v2, Infisical, allowlisted files)")
 	flag.StringVar(&cfg.SecretsDir, "secrets-dir", cfg.SecretsDir, "directory on this host where Dill reads secret files")
 	flag.IntVar(&keepImages, "keep-images", keepImages, keepImagesUsage)
-	flag.StringVar(&cfg.HostHelperSocket, "host-helper-socket", "", "absolute path of brine-host-helper's socket, for snapshot blocks of stacks on this machine (default: none is run)")
 	flag.BoolVar(&cfg.Dev, "dev", false, "dev mode: serve templates and static files from the repository (run from repo root)")
 	flag.BoolVar(&cfg.Metrics, "metrics", false, "serve GET /metrics for Prometheus, to the metrics key")
 	flag.StringVar(&cfg.AgentImage, "agent-image", "", "Brine image that other hosts run as their agent (default: this version's published image)")
@@ -93,8 +90,6 @@ func run() error {
 	registerMetricsHistoryFlags(flag.CommandLine, cfg)
 	initWebhooks := flag.Bool("init-webhooks", false, "initialize new webhook state using a pre-provisioned external key, then exit; never repair missing state")
 	flag.BoolVar(&cfg.WebhooksEnabled, "webhooks-enabled", false, "enable authenticated webhook management and signed event delivery")
-	flag.StringVar(&cfg.ProcedureSocket, "procedure-socket", "", "private local socket for one scheduled Procedure grant")
-	flag.StringVar(&cfg.ProcedureRevision, "procedure-revision", "", "operator-approved SHA-256 for the scheduled Procedure")
 	flag.StringVar(&cfg.WebhooksDir, "webhooks-dir", "", "absolute private directory for durable webhook state")
 	flag.StringVar(&cfg.WebhooksKeyFile, "webhooks-key-file", "", "separately provisioned private file containing exactly 32 raw key bytes, outside Brine data")
 	flag.IntVar(&cfg.WebhooksMaxPending, "webhooks-max-pending", 0, "maximum pending webhook deliveries (0: 10000, maximum 100000)")
@@ -181,15 +176,6 @@ func run() error {
 		defer instance.Close()
 		return snapshothistory.InitializeSourceArchive(cfg.SourceHistoryDir, cfg.SourceHistoryKey, cfg.DataDir)
 	}
-	var emptyOption bool
-	flag.Visit(func(f *flag.Flag) {
-		if (strings.HasPrefix(f.Name, "staging-")) && f.Value.String() == "" {
-			emptyOption = true
-		}
-	})
-	if emptyOption {
-		return fmt.Errorf("staging options must not be explicitly empty")
-	}
 	if err := normalizeDataDir(cfg); err != nil {
 		return err
 	}
@@ -267,7 +253,7 @@ func run() error {
 	// then respect. It is closed before the engine it reads. If it cannot start,
 	// Brine still does, and nothing on this machine can be run: there is no
 	// other way to deploy.
-	own, err := startLocalAgent(cfg.DataDir, cfg.SecretsDir, cfg.HostHelperSocket, cfg.Engine, effectiveHost, docker, log.Printf)
+	own, err := startLocalAgent(cfg.DataDir, cfg.SecretsDir, cfg.Engine, effectiveHost, docker, log.Printf)
 	if err != nil {
 		log.Printf("Brine's own agent did not start, so stacks on this machine cannot deploy: %v", err)
 	} else {

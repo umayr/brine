@@ -315,44 +315,13 @@ local processes and non-browser clients can still control it.
 
 `brine --help` lists every flag. Those for one feature are described with it:
 [secrets](docs/secrets.md), [audit log](docs/audit-log.md),
-[host helper](docs/host-helper.md), [source history](docs/source-history.md),
+[source history](docs/source-history.md),
 [backup and restore drill](docs/control-plane-recovery.md),
-[metrics history](#metrics-history) and
-[snapshot staging](#local-snapshot-staging).
+[metrics history](#metrics-history).
 
 ## Remote hosts
 
 Other hosts pair with Brine's agent from **Hosts**; see [hosts](docs/hosts.md).
-
-## Local snapshot staging
-
-With `--staging-socket` (an absolute path to a local dill-serve Unix socket) and
-`--staging-identity` (your own name for that target) set, and sign-in on, an authenticated browser session can prepare a
-complete immutable project snapshot review, then separately confirm a one-shot
-transfer to the local Unix socket. The receiver must advertise the provisional
-snapshot-staging capability and match the selected stack and engine. Unix socket
-access control is the trust boundary; the asserted identity does not attest the
-receiver. Remote staging is unsupported.
-
-Snapshots may contain sensitive files, including ignored files and keys; the file
-list is not a secret scanner. Only transfer occurs, never evaluation or deployment.
-Existing secret and downgrade guards remain mandatory for any later operation.
-Reviews show the captured source root and are held in memory for up to five
-minutes, bounded to eight reviews and 64 MiB, and invalidated by restart.
-In-app variable writes are serialized with final consent and transfer. The source
-root is not a filesystem sandbox: external writers and trusted ancestors remain
-outside that coordination. Variable and session lease waits are cancellable.
-Staging admission is limited to eight requests: the shared legacy stack lock
-itself cannot be interrupted, so a cancelled waiter may remain until that lock is
-released, but is checked before further work. Logout prevents a confirmation that
-has not acquired its submission lease; that lease may be acquired just before the
-physical POST, and once it wins, logout waits for the network operation and cannot
-recall an already-started upload. Shutdown cancels staging requests and closes
-the review store. It is serialized with the submission decision: shutdown winning
-first prevents a POST, including during receiver negotiation; if submission wins,
-cancellation cannot recall an already-started POST and its outcome may be unknown.
-If transfer outcome is unknown, do not retry: inspect the receiver before
-preparing another review.
 
 ## Trust boundary
 

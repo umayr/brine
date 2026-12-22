@@ -226,12 +226,6 @@ func (d *webhookDispatcher) executeHost(ctx context.Context, t webhooks.Trigger,
 	if d.validateHost(ctx, t) != nil {
 		return refuse("admission_denied")
 	}
-	// A deploy waits for a person's review where this machine is set up for one.
-	if local && t.Action == "deploy" && d.s.cfg.StagingSocket != "" {
-		result.Status, result.Reason = "awaiting_review", "interactive_review_required"
-		finish("operation.rejected", "unavailable", "none", "interactive_review_required")
-		return result
-	}
 	if t.Action == "git-sync" {
 		// The operation is already open, so the pull does not open another.
 		ctx = context.WithValue(ctx, webhookObservedOperationKey{}, true)

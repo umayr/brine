@@ -223,7 +223,6 @@ func (h *Handler) stackDetailWithVariableError(w http.ResponseWriter, r *http.Re
 		State:            state,
 		LastAttempt:      last,
 		Deployed:         deployed,
-		StagingEnabled:   h.stagingStore != nil,
 		CheckpointNotice: checkpointWarning(store.SourceCheckpointStatus(r.URL.Query().Get("checkpoint"))),
 		GitRevision:      revision,
 		GitState:         gitState,

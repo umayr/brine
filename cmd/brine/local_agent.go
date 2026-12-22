@@ -68,10 +68,10 @@ func deployAccess() agentapi.Access { return agentapi.Access_ACCESS_DEPLOY }
 // hand on the host must then respect, so it is opened only once local stacks
 // deploy through this agent. Until then deploy is false, and Describe reports
 // that the agent cannot deploy.
-func startLocalAgent(dataDir, secretsDir, helperSocket, engineName, engineHost string, containers agenthost.Engine, logf func(format string, args ...any)) (*localAgent, error) {
+func startLocalAgent(dataDir, secretsDir, engineName, engineHost string, containers agenthost.Engine, logf func(format string, args ...any)) (*localAgent, error) {
 	logf = prefixed("Brine's own agent: ", logf)
 	deployOff := ""
-	open, closeDeploy, err := localDeployOpener(dataDir, secretsDir, engineName, engineHost, agenthost.NewHostCommands(helperSocket, logf))
+	open, closeDeploy, err := localDeployOpener(dataDir, secretsDir, engineName, engineHost)
 	if err != nil {
 		logf("deploying is off: %v", err)
 		deployOff = localDeploysOffReason(err)
@@ -119,7 +119,7 @@ func prefixed(prefix string, logf func(format string, args ...any)) func(format 
 // localDeployOpener is deployOpener for Brine's own host: Dill's state, the Pkl
 // cache and uploaded projects in <data>/local-agent, the secret files folder of
 // local operations, and a folder for each stack's relative bind mounts.
-func localDeployOpener(dataDir, secretsDir, engineName, engineHost string, commands host.SnapshotRunner) (func(context.Context) (*agenthost.Deploying, error), func(), error) {
+func localDeployOpener(dataDir, secretsDir, engineName, engineHost string) (func(context.Context) (*agenthost.Deploying, error), func(), error) {
 	socket, isUnix := strings.CutPrefix(engineHost, "unix://")
 	if !isUnix {
 		return nil, nil, errNotUnixSocket
@@ -132,7 +132,7 @@ func localDeployOpener(dataDir, secretsDir, engineName, engineHost string, comma
 		secretsDir = secretfiles.DefaultDir
 	}
 	dir := filepath.Join(data, "local-agent")
-	return deployOpener(dir, secretsDir, "pkl", engineName, socket, pairedBindRoot(dir), true, commands)
+	return deployOpener(dir, secretsDir, "pkl", engineName, socket, pairedBindRoot(dir), true)
 }
 
 // localValidateOptions locates Pkl and the Pkl cache for validating and

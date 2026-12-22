@@ -169,7 +169,7 @@ func (h *Host) observeStart(ctx context.Context, ev *evaluated, engine orchestra
 	// What the request accepts is started once nothing of it still runs.
 	accept, others := accepting(request), map[string]*leftover{}
 	for name, l := range left {
-		if !accept[name] || !l.restore || !l.stopped && !l.acknowledged {
+		if !accept[name] || !l.restore || l.container != "" && !l.acknowledged {
 			others[name] = l
 		}
 	}

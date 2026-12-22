@@ -237,7 +237,7 @@ func (s *Service) Accept(ctx context.Context, id, timestamp, signature string, b
 	if count >= trigger.RequestsPerMinute {
 		return zero, ErrRateLimited
 	}
-	if tx.QueryRowContext(ctx, "SELECT COUNT(*) FROM incoming_requests WHERE status IN ('accepted','running','unknown','awaiting_review') AND json_extract(CAST(binding AS TEXT),'$.stack_id')=? AND json_extract(CAST(binding AS TEXT),'$.target_id')=?", trigger.StackID, trigger.TargetID).Scan(&count) != nil {
+	if tx.QueryRowContext(ctx, "SELECT COUNT(*) FROM incoming_requests WHERE status IN ('accepted','running','unknown') AND json_extract(CAST(binding AS TEXT),'$.stack_id')=? AND json_extract(CAST(binding AS TEXT),'$.target_id')=?", trigger.StackID, trigger.TargetID).Scan(&count) != nil {
 		return zero, errStorage
 	}
 	if count > 0 {

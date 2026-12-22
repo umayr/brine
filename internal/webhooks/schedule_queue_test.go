@@ -5,8 +5,6 @@ import (
 	"errors"
 	"testing"
 	"time"
-
-	"github.com/umayr/brine/internal/procedure"
 )
 
 func TestScheduleMinuteResumesAfterClockRollback(t *testing.T) {
@@ -30,12 +28,12 @@ func TestScheduleMinuteResumesAfterClockRollback(t *testing.T) {
 	}
 }
 
-func TestInterruptedScheduledProcedureKeepsRunnerID(t *testing.T) {
+func TestInterruptedScheduledRunStaysUnknown(t *testing.T) {
 	ctx := context.Background()
 	s := testService(t, 10)
 	now := time.Date(2030, 1, 1, 10, 0, 0, 0, time.UTC)
 	s.now = func() time.Time { return now }
-	g, _, err := s.SaveTrigger(ctx, Trigger{Name: "Procedure", Action: "procedure", StackID: "p", TargetID: "runner", Enabled: true, Schedule: &DailySchedule{"10:01", "UTC"}})
+	g, _, err := s.SaveTrigger(ctx, Trigger{Name: "daily", Action: "restart", StackID: "p", TargetID: "local", Enabled: true, Schedule: &DailySchedule{"10:01", "UTC"}})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -58,16 +56,15 @@ func TestInterruptedScheduledProcedureKeepsRunnerID(t *testing.T) {
 	if err != nil || len(rows) != 1 {
 		t.Fatal("missing manager row", err)
 	}
-	id := procedure.SlotID(g.ID, "daily:2030-01-01")
-	if rows[0].OperationID != id || rows[0].Outcome != "unknown" || rows[0].Status != "unknown" {
-		t.Fatal("lost uncertain run correlation", rows[0])
+	if rows[0].Outcome != "unknown" || rows[0].Status != "unknown" {
+		t.Fatal("interrupted run is not unknown", rows[0])
 	}
 	if ran, err := s.executeOne(ctx, &testDispatcher{}); ran || err != nil {
 		t.Fatal("replayed after recovery", ran, err)
 	}
 }
 
-func TestUnconfirmedScheduledProcedureKeepsAdmittedRunnerID(t *testing.T) {
+func TestUnconfirmedScheduledRunStaysUnknown(t *testing.T) {
 	for name, execute := range map[string]func(Trigger, IncomingRequest) TriggerResult{
 		"panic": func(Trigger, IncomingRequest) TriggerResult { panic("fixture") },
 		"invalid": func(Trigger, IncomingRequest) TriggerResult {
@@ -79,7 +76,7 @@ func TestUnconfirmedScheduledProcedureKeepsAdmittedRunnerID(t *testing.T) {
 			s := testService(t, 10)
 			now := time.Date(2030, 1, 1, 10, 0, 0, 0, time.UTC)
 			s.now = func() time.Time { return now }
-			g, _, err := s.SaveTrigger(ctx, Trigger{Name: "Procedure", Action: "procedure", StackID: "p", TargetID: "runner", Enabled: true, Schedule: &DailySchedule{"10:01", "UTC"}})
+			g, _, err := s.SaveTrigger(ctx, Trigger{Name: "daily", Action: "restart", StackID: "p", TargetID: "local", Enabled: true, Schedule: &DailySchedule{"10:01", "UTC"}})
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -94,9 +91,8 @@ func TestUnconfirmedScheduledProcedureKeepsAdmittedRunnerID(t *testing.T) {
 			if err != nil || len(rows) != 1 {
 				t.Fatal("missing manager row", err)
 			}
-			id := procedure.SlotID(g.ID, "daily:2030-01-01")
-			if rows[0].OperationID != id || rows[0].Outcome != "unknown" || rows[0].Status != "unknown" {
-				t.Fatal("lost uncertain run correlation", rows[0])
+			if rows[0].Outcome != "unknown" || rows[0].Status != "unknown" {
+				t.Fatal("unconfirmed run is not unknown", rows[0])
 			}
 		})
 	}

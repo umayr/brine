@@ -362,33 +362,6 @@ class ContainerSnapshot {
   timeout: Duration(this >= 1.s, this <= 2147483647.s, this.toUnit("s").value % 1 == 0)?
 }
 
-/// The name of a command the host knows.
-typealias SnapshotRunnerName = String(matches(Regex("[a-z0-9][a-z0-9._-]{0,62}")))
-
-/// Saves a service's data with a command of the host's own, named here. Only a
-/// host that embeds Dill and configures the name can run it.
-class HostSnapshot {
-  host: SnapshotRunnerName
-
-  /// Ask the host to delete the stored copy of an expired snapshot, in a
-  /// request that asks for it, as a ContainerSnapshot's `remove` does. The host
-  /// has to allow the command to remove for the stack. Only snapshots saved
-  /// since Dill notes where they are, under the same name, are removed; a
-  /// change in the host's own configuration of the command is not seen. The
-  /// host's runner has to refuse an operation it does not know: one that takes
-  /// "remove" for a save writes over the copy.
-  remove: Boolean = false
-
-  /// As a ContainerSnapshot's.
-  saveWhile: "stopped" | "running" = "stopped"
-
-  /// As a ContainerSnapshot's.
-  keep: SnapshotKeep((this.count != null) || (this.age != null))
-
-  /// As a ContainerSnapshot's. The host may end the command sooner.
-  timeout: Duration(this >= 1.s, this <= 2147483647.s, this.toUnit("s").value % 1 == 0)?
-}
-
 /// "ready": wait until the service is healthy if it has an enabled healthcheck,
 /// otherwise (including `NoTest`) until it is started. "started": wait until it is
 /// running. "healthy": wait until its healthcheck passes: the declared one, or
@@ -660,7 +633,7 @@ typealias DnsOption = String(matches(Regex(#"[^\s\x00]+"#)))
 
 class Service {
   /// Saves this service's data before an update changes its image.
-  snapshot: (*ContainerSnapshot | HostSnapshot)?
+  snapshot: ContainerSnapshot?
 
   hooks: LifecycleHooks?
   image: ImageReference
