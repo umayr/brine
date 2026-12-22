@@ -49,6 +49,7 @@ type shipFile struct {
 	host     string // keyed digest of the file on the host when planned; empty if there was none
 	record   bool   // none, but the ledger does not have it yet
 	services []string
+	note     string // why one that is gone from the project stays
 }
 
 // shipFolder is a bind source that holds data: made if it is missing.
@@ -64,6 +65,9 @@ type shipPlan struct {
 	// with a shipped one.
 	keyed   func(stack, rel, plain string) string
 	files   []shipFile
+	// gone are delivered files that are no longer in the project, each to be
+	// removed or only named.
+	gone    []shipFile
 	folders []shipFolder
 	// holds is the absolute bind sources that hold files once these are shipped.
 	holds map[string]bool
@@ -413,6 +417,17 @@ func (h *Host) shipping(ev *evaluated) (*shipPlan, error) {
 	if len(conflicts) > 0 {
 		return nil, conflict(conflicts)
 	}
+	for _, rel := range slices.Sorted(maps.Keys(ledger.Files)) {
+		if files[rel] != nil || !filepath.IsLocal(rel) {
+			continue
+		}
+		if _, err := plain(upload, rel); !errors.Is(err, fs.ErrNotExist) && !errors.Is(err, errWrongKind) {
+			continue
+		}
+		if f, ok := h.gone(target, ledger, sources, rel); ok {
+			plan.gone = append(plan.gone, f)
+		}
+	}
 	for _, rel := range slices.Sorted(maps.Keys(folders)) {
 		if _, err := plain(target, rel); errors.Is(err, fs.ErrNotExist) {
 			slices.Sort(folders[rel].services)
@@ -421,8 +436,8 @@ func (h *Host) shipping(ev *evaluated) (*shipPlan, error) {
 		// Anything else already there is the host's own.
 	}
 	// A service restarts when a file it binds is replaced.
-	for _, f := range plan.files {
-		if f.verb != VerbUpdate {
+	for _, f := range plan.all() {
+		if f.verb != VerbUpdate && f.verb != VerbRemove {
 			continue
 		}
 		for _, source := range sources {
@@ -443,6 +458,46 @@ func addService(f *shipFolder, rel, service string) *shipFolder {
 		f.services = append(f.services, service)
 	}
 	return f
+}
+
+// gone is what Up does about a file that was delivered and is no longer in the
+// project. It is removed only where nothing can be lost or broken by it: still
+// as Dill wrote it, and inside a folder the recipe binds. Anything else is only
+// named. ok is false for a file that is not there any more, which needs no
+// word.
+func (h *Host) gone(target *os.Root, ledger bindLedger, sources []bindSource, rel string) (f shipFile, ok bool) {
+	f = shipFile{rel: rel, stack: ledger.Stack, verb: VerbKeep}
+	if _, err := plain(target, rel); errors.Is(err, fs.ErrNotExist) || errors.Is(err, errWrongKind) {
+		return f, false
+	}
+	inside := false
+	for _, source := range sources {
+		if !covers(source.rel, rel) {
+			continue
+		}
+		if source.rel == rel {
+			// The file is bound by name: the service cannot do without it.
+			f.note = "gone from the project, but the recipe still binds it, so it stays on the host"
+			return f, true
+		}
+		inside = true
+		if source.service != "" && !slices.Contains(f.services, source.service) {
+			f.services = append(f.services, source.service)
+		}
+	}
+	slices.Sort(f.services)
+	if !inside {
+		f.note = "gone from the project; no bound folder holds it, so it stays on the host"
+		return f, true
+	}
+	entry := ledger.Files[rel]
+	have, err := h.hashFile(target, ledger.Stack, rel)
+	if err != nil || have != entry.Sum && have != entry.Pending {
+		f.note = "gone from the project; it was changed since Dill delivered it, so it stays on the host"
+		return f, true
+	}
+	f.verb, f.host = VerbRemove, have
+	return f, true
 }
 
 // classify says what shipping f does on the host, and returns the path as a
@@ -496,6 +551,9 @@ func conflict(paths []string) error {
 		strings.Join(listed, ", ") + more + ". Move or delete them to let the deploy put its files there"}
 }
 
+// all are the project's files and the delivered ones it no longer has.
+func (p *shipPlan) all() []shipFile { return slices.Concat(p.files, p.gone) }
+
 // changes is what the plan shows: each file and each folder, and nothing else.
 func (p *shipPlan) changes() []Change {
 	if p == nil {
@@ -505,8 +563,8 @@ func (p *shipPlan) changes() []Change {
 	for _, f := range p.folders {
 		out = append(out, Change{Resource: Resource{Kind: Folder, Name: f.rel, Service: single(f.services)}, Verb: VerbCreate})
 	}
-	for _, f := range p.files {
-		out = append(out, Change{Resource: Resource{Kind: File, Name: f.rel, Service: single(f.services)}, Verb: f.verb})
+	for _, f := range p.all() {
+		out = append(out, Change{Resource: Resource{Kind: File, Name: f.rel, Service: single(f.services)}, Verb: f.verb, Detail: f.note})
 	}
 	return out
 }
@@ -773,8 +831,8 @@ func (p *shipPlan) writes() bool {
 	if len(p.folders) > 0 {
 		return true
 	}
-	for _, f := range p.files {
-		if f.verb != VerbNone || f.record {
+	for _, f := range p.all() {
+		if f.verb != VerbNone && f.verb != VerbKeep || f.record {
 			return true
 		}
 	}
@@ -855,8 +913,8 @@ func (h *Host) shipOut(ctx context.Context, p *shipPlan, step shipStep) error {
 		}
 		step.finish(res)
 	}
-	for _, f := range p.files {
-		if f.verb == VerbNone && !f.record {
+	for _, f := range p.all() {
+		if f.verb == VerbKeep || f.verb == VerbNone && !f.record {
 			continue
 		}
 		res := Resource{Kind: File, Name: f.rel, Service: single(f.services)}
@@ -865,6 +923,14 @@ func (h *Host) shipOut(ctx context.Context, p *shipPlan, step shipStep) error {
 		}
 		if err := step.begin(res); err != nil {
 			return step.abort(res, ReasonStateUnavailable, err)
+		}
+		if f.verb == VerbRemove {
+			if err := h.removeFile(target, f); err != nil {
+				return step.abort(res, ReasonInternal, err)
+			}
+			delete(ledger.Files, f.rel)
+			step.finish(res)
+			continue
 		}
 		if f.verb != VerbNone {
 			if err := h.replaceFile(upload, target, f); err != nil {
@@ -902,6 +968,23 @@ func (a *applyRun) shipBinds(ctx context.Context) error {
 		},
 	})
 	return err
+}
+
+// removeFile takes away a file that is gone from the project, if it is still the
+// one the plan saw. One that changed since is left, and is named next time.
+func (h *Host) removeFile(target *os.Root, f shipFile) error {
+	have, err := h.hashFile(target, f.stack, f.rel)
+	if err != nil || have != f.host {
+		return fmt.Errorf("%s changed while the deploy ran; it was left as it was", f.rel)
+	}
+	if err := target.Remove(f.rel); err != nil {
+		return fmt.Errorf("%s could not be removed", f.rel)
+	}
+	if d, err := target.Open(path.Dir(f.rel)); err == nil {
+		_ = d.Sync()
+		d.Close()
+	}
+	return nil
 }
 
 // replaceFile writes one file beside its place and renames it over. It checks

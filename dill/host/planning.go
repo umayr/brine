@@ -329,8 +329,8 @@ func (ev *evaluated) checkRollback() error {
 	if !ev.request.Rollback || ev.ship == nil {
 		return nil
 	}
-	for _, f := range ev.ship.files {
-		if f.verb == VerbUpdate {
+	for _, f := range ev.ship.all() {
+		if f.verb == VerbUpdate || f.verb == VerbRemove {
 			return &Error{Reason: ReasonUnsupported, Detail: detail(RollbackChangesFile+f.rel, ev.values)}
 		}
 	}

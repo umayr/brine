@@ -478,9 +478,12 @@
 // relative to BindRoot: move or delete the file. Files are written beside their
 // place and renamed over it, so a running container still holds the old file; a
 // service whose bound file was replaced is restarted after the copy and Plan shows
-// that as a restart of it. Unchanged files restart nothing. Dill never removes a
-// shipped file, and never moves data. Down, Stop, Start, Restart and Teardown do
-// not ship.
+// that as a restart of it. Unchanged files restart nothing. A file that was
+// shipped and is no longer in the project is removed, with [VerbRemove] and a
+// restart of its services, only when it is inside a folder a service binds and
+// is still as Dill wrote it; otherwise it stays, and Plan names it with
+// [VerbKeep] and why. Dill removes nothing else and never moves data. Down,
+// Stop, Start, Restart and Teardown do not ship.
 //
 // Jobs' relative binds are shipped too: all of them for an Up of the whole
 // stack, since a manual job runs later, and for one with Services those of the
