@@ -28,11 +28,7 @@ func pklPath(t *testing.T) string {
 // the Dill that Brine bundles, and amends that in place of the published one.
 func project(t *testing.T, files map[string]string) string {
 	t.Helper()
-	out, err := exec.Command("go", "list", "-m", "-f", "{{.Dir}}", "github.com/umayr/dill").Output()
-	if err != nil {
-		t.Fatal(err)
-	}
-	schema, err := os.ReadFile(filepath.Join(strings.TrimSpace(string(out)), "dill.pkl"))
+	schema, err := os.ReadFile("../../dill/dill.pkl")
 	if err != nil {
 		t.Fatal(err)
 	}
