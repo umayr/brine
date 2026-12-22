@@ -22,7 +22,7 @@
   {{if .Acknowledged}}<p class="stack-help">Acknowledged: someone inspected the host. The outcome stays unknown.</p>{{end}}
   {{if .Resources}}<table class="ui-table ui-table-sm"><thead><tr><th>Resource</th><th class="stack-nowrap">Action</th><th class="stack-nowrap">State</th></tr></thead><tbody>
     {{range .Resources}}<tr{{if eq .Kind "snapshot"}} data-snapshot-result="{{.State}}"{{end}}><td class="stack-break">{{.Kind}} {{.Name}}</td><td class="stack-nowrap">{{.Verb}}</td><td><span class="stack-nowrap">{{if eq .State "kept"}}kept{{else}}{{.State}}{{end}}</span>{{if .Reason}} · <span class="stack-mono stack-break">{{.Reason}}</span>{{end}}</td></tr>
-    {{if or .Detail (eq .State "kept")}}<tr class="stack-host-detail"><td colspan="3" class="stack-help stack-break">{{if and (eq .State "kept") (ne .Verb "remove")}}Left in place on purpose, not a failure.{{end}}{{if .Detail}} {{.Detail}}{{end}}</td></tr>{{end}}{{end}}
+    {{if or .Detail (eq .State "kept")}}<tr class="stack-host-detail"><td colspan="3" class="stack-help stack-break">{{if and (eq .State "kept") (not (and (eq .Kind "snapshot") (eq .Verb "remove")))}}Left in place on purpose, not a failure.{{end}}{{if .Detail}} {{.Detail}}{{end}}</td></tr>{{end}}{{end}}
   </tbody></table>{{end}}
   {{if .GoBackMissing}}<p class="stack-help stack-break" data-host-no-go-back>Cannot go back to this version: {{.GoBackMissing}}.</p>{{end}}
   <div class="ui-actions">
