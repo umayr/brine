@@ -104,8 +104,11 @@ change anything in it.
 Then name a listed command in a service:
 
 ```pkl
-snapshot = new HostSnapshot { host = "zfs-data" }
+snapshot = new HostSnapshot { host = "zfs-data"; keep { count = 5 } }
 ```
+
+`keep` needs a `count` or an `age`. It only marks older saves as expired: Dill
+never runs `remove`.
 
 When an update changes that service's image, Dill stops the service, runs
 `save`, and only then replaces the container. `saveWhile = "running"` leaves it
