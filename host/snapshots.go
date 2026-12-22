@@ -265,20 +265,25 @@ func snapshotChecks(cfg *config.DillConfig, request Request, steps []SnapshotSte
 			add(step.Service, CheckFail, "service "+step.Service+" saves its data while running and is not running",
 				"start it first, or skip this service's snapshot")
 		}
-		if step.Host != "" {
+		// The answer covers a restore and its safety save, so it is given once.
+		// Skipping would only leave out the safety save.
+		if step.Host != "" && step.Kind != SnapshotSafety {
+			skip, allow := "skip this service's snapshot", "configure it on the host, or skip this service's snapshot"
+			if step.Action == SnapshotRestore {
+				skip, allow = "see that the host can run it", "allow it on the host, to save and to restore"
+			}
 			switch allowed, asked := found.allowed[step.Service]; {
 			case !asked:
-				add(step.Service, CheckFail, fmt.Sprintf("this host runs no host commands, so %q cannot run", step.Host), "skip this service's snapshot")
+				add(step.Service, CheckFail, fmt.Sprintf("this host runs no host commands, so %q cannot run", step.Host), skip)
 			case allowed == runnerFailed:
-				add(step.Service, CheckFail, fmt.Sprintf("could not check host command %q", step.Host), "skip this service's snapshot")
+				add(step.Service, CheckFail, fmt.Sprintf("could not check host command %q", step.Host), skip)
 			case allowed == runnerRefused:
-				add(step.Service, CheckFail, fmt.Sprintf("host command %q is not allowed for this stack", step.Host),
-					"configure it on the host, or skip this service's snapshot")
+				add(step.Service, CheckFail, fmt.Sprintf("host command %q is not allowed for this stack", step.Host), allow)
 			}
 		}
 		if t := cfg.Services[step.Service].Snapshot.Timeout; t != nil && time.Duration(*t)*time.Second > bound {
-			add(step.Service, CheckUnknown, fmt.Sprintf("the save of service %s may take %s, but the request's Timeout of %s ends it first",
-				step.Service, time.Duration(*t)*time.Second, bound), "give the request a longer Timeout")
+			add(step.Service, CheckUnknown, fmt.Sprintf("the %s of service %s may take %s, but the request's Timeout of %s ends it first",
+				step.Action, step.Service, time.Duration(*t)*time.Second, bound), "give the request a longer Timeout")
 		}
 	}
 	// A save stops what was left behind before it runs.

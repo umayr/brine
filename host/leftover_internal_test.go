@@ -299,6 +299,14 @@ func TestSnapshotAllowed(t *testing.T) {
 		default:
 			t.Error(name, checks)
 		}
+		// A restore says it once, and never to skip the safety save.
+		steps = []SnapshotStep{{Service: "db", Action: SnapshotSave, Kind: SnapshotSafety, Host: "zfs"},
+			{Service: "db", Action: SnapshotRestore, SnapshotID: "snap", Host: "zfs"}}
+		checks = snapshotChecks(ev.cfg, Request{Restore: map[string]string{"db": "snap"}}, steps, computed, found)
+		if test.want == "" && len(checks) != 0 || test.want != "" &&
+			(len(checks) != 1 || !strings.Contains(checks[0].Detail, test.want) || strings.Contains(checks[0].Remedy, "skip")) {
+			t.Error(name, "restore:", checks)
+		}
 	}
 }
 
