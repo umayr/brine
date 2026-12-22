@@ -1340,6 +1340,15 @@ func (s *Service) keep(r *Record, res *agentapi.DeployResult) error {
 	if before := ResultOf(r); res.GetOutcome() == OutcomeDeclined && len(res.GetChecks()) == 0 && res.GetDetail() == "" {
 		res.Checks, res.Detail = before.GetChecks(), before.GetDetail()
 	}
+	// While a request runs, Dill's record holds a step that has begun as it
+	// would read if the process ended in it: unknown, interrupted. It has not.
+	if res.GetOutcome() == OutcomeRunning {
+		for _, step := range res.GetResources() {
+			if step.GetState() == "unknown" && step.GetReason() == "interrupted" {
+				step.State, step.Reason, step.Detail = "running", "", ""
+			}
+		}
+	}
 	data, err := protojson.Marshal(res)
 	if err != nil {
 		return err
