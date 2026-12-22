@@ -108,6 +108,7 @@ func (h *Handler) mountHostDeploys(r chi.Router) {
 		r.Post("/web/stacks/{name}/host", h.hostSetTarget)
 		r.Get("/web/stacks/{name}/host/status", h.hostStatus)
 		r.Get("/web/stacks/{name}/host/history", h.hostHistory)
+		r.Get("/web/stacks/{name}/host/snapshots", h.hostSnapshots)
 		r.Get("/web/stacks/{name}/drift", h.stackDrift)
 	})
 }
@@ -237,6 +238,8 @@ type hostReviewData struct {
 	Checked        bool
 	Checks, Passed []hostCheck
 	Failed         int
+	// Data is what the plan saves, restores and accepts.
+	Data hostDataReview
 }
 
 type hostResourceRow struct {
@@ -277,6 +280,10 @@ type hostRecordView struct {
 	// RolledBack is hostdeploy.RolledBack or RollbackUncertain for a request with
 	// rollback that ended so.
 	RolledBack string
+	// SaveNotes say what a failed or unknown save left. ConfirmStopped words
+	// the acknowledgement as a command that no longer runs.
+	SaveNotes      []string
+	ConfirmStopped bool
 }
 
 type hostNoticeData struct {
@@ -306,7 +313,7 @@ func (h *Handler) hostName(id string) string {
 	return id
 }
 
-func reviewView(h *Handler, rec *hostdeploy.Record, csrf string) (*hostReviewData, error) {
+func reviewView(ctx context.Context, h *Handler, rec *hostdeploy.Record, csrf string) (*hostReviewData, error) {
 	plan, err := hostdeploy.PlanOf(rec)
 	if err != nil {
 		return nil, err
@@ -358,7 +365,8 @@ func reviewView(h *Handler, rec *hostdeploy.Record, csrf string) (*hostReviewDat
 	}
 	// A plan never pulls, so an empty one says an update has nothing to do only
 	// when the images were pulled first.
-	d.Nothing = len(d.Changes) == 0 && len(d.Hooks) == 0 && !d.TakeOver && d.Failed == 0 && (!d.Update || d.Pulled)
+	d.Data = h.dataReview(ctx, rec, plan)
+	d.Nothing = len(d.Changes) == 0 && len(d.Hooks) == 0 && !d.TakeOver && d.Failed == 0 && (!d.Update || d.Pulled) && len(d.Data.Accepting) == 0
 	return d, nil
 }
 
@@ -431,7 +439,11 @@ func (h *Handler) recordView(rec *hostdeploy.Record, csrf string) *hostRecordVie
 		// longer on the host.
 		v.Detail = res.GetDetail()
 		for _, r := range res.GetResources() {
-			v.Resources = append(v.Resources, hostResourceRow{Kind: r.GetResource().GetKind(), Name: r.GetResource().GetName(), Verb: r.GetVerb(), State: r.GetState(), Reason: r.GetReason(), Detail: r.GetDetail()})
+			row := hostResourceRow{Kind: r.GetResource().GetKind(), Name: r.GetResource().GetName(), Verb: r.GetVerb(), State: r.GetState(), Reason: r.GetReason(), Detail: r.GetDetail()}
+			if row.Kind == "snapshot" {
+				row.Name, row.State = r.GetResource().GetService(), hostdeploy.SnapshotWord(row.Verb, row.State)
+			}
+			v.Resources = append(v.Resources, row)
 		}
 	}
 	switch {
@@ -469,6 +481,12 @@ func (h *Handler) recordView(rec *hostdeploy.Record, csrf string) *hostRecordVie
 		v.Note = rolledBackNote(rec)
 	case hostdeploy.RollbackUncertain:
 		v.Note = rollbackUncertainNote + " The stack stays blocked until someone inspects it and acknowledges."
+	}
+	v.SaveNotes, v.ConfirmStopped = saveNotes(rec)
+	if len(rec.Restores()) > 0 {
+		v.Action = "Restore data"
+	} else if len(rec.Accepts()) > 0 {
+		v.Action = "Use data as it is"
 	}
 	v.Poll = v.Unresolved
 	return v
@@ -539,6 +557,8 @@ var refusalSentences = map[string]string{
 	"secret_file_external":     "A secret file on the host was not written by Dill, so Dill will not replace it. Move or delete that file on the host, then plan again.",
 	"secret_unavailable":       "The recipe needs secret configuration or a secret source that is not available on the host.",
 	"update_interrupted":       "An update of this stack was interrupted before it could put the previous containers back or remove them. Recover it by choosing which containers to keep.",
+	"data_unknown":             "A restore left the data of a service unknown, so it is not started. Choose a way on at the top of the stack page: retry the restore, restore the safety copy or use the data as it is.",
+	"snapshot_failed":          "A save did not succeed or an earlier one may still be running, so the service was not replaced.",
 }
 
 // hostMessage turns an error into words for the page. Dill's refusals are shown
@@ -628,7 +648,9 @@ func (h *Handler) hostMessage(err error) hostNoticeData {
 		errors.Is(err, hostdeploy.ErrTakeOverLabel), errors.Is(err, hostdeploy.ErrNotReviewed), errors.Is(err, hostdeploy.ErrBroker),
 		errors.Is(err, hostdeploy.ErrConfirmStack), errors.Is(err, hostdeploy.ErrLegacySecret), errors.Is(err, hostdeploy.ErrQuarantined), errors.Is(err, hostdeploy.ErrNoQuarantine),
 		errors.Is(err, hostdeploy.ErrBrokerRemoval), errors.Is(err, hostdeploy.ErrNotLabelled), errors.Is(err, hostdeploy.ErrStackGone), errors.Is(err, hostdeploy.ErrJobName),
-		errors.Is(err, hostdeploy.ErrRollbackUnsupported), errors.Is(err, hostdeploy.ErrRollbackAction), errors.Is(err, hostdeploy.ErrRecoverChoice), errors.Is(err, hostdeploy.ErrNothingToRecover):
+		errors.Is(err, hostdeploy.ErrRollbackUnsupported), errors.Is(err, hostdeploy.ErrRollbackAction), errors.Is(err, hostdeploy.ErrRecoverChoice), errors.Is(err, hostdeploy.ErrNothingToRecover),
+		errors.Is(err, hostdeploy.ErrSnapshotsUnsupported), errors.Is(err, hostdeploy.ErrRestoreUnsupported), errors.Is(err, hostdeploy.ErrSnapshotGone),
+		errors.Is(err, hostdeploy.ErrNoBase), errors.Is(err, hostdeploy.ErrNotUnknown), errors.Is(err, hostdeploy.ErrDataRequest):
 		// Brine's own errors, lowercase as errors are; the page shows a sentence.
 		n.Text = sentence(err.Error()) + ". Nothing was sent."
 	default:
@@ -802,7 +824,7 @@ func (h *Handler) hostPlan(w http.ResponseWriter, r *http.Request) {
 	isDeploy := hostdeploy.IsDeploy(action)
 	// Each phase of the Plan has its own bound (hostdeploy.PlanAnswerTimeout,
 	// PlanUploadTimeout); the page's request is not bounded again here.
-	rec, err := h.hostDeploy.Plan(r.Context(), hostdeploy.PlanInput{
+	in := hostdeploy.PlanInput{
 		Stack: stack.Name, Host: host, Actor: auth.Identity(r), Entrypoint: stack.EffectiveEntrypoint(),
 		Variables: vars, Source: src, Action: action,
 		Job: strings.TrimSpace(r.PostFormValue("job")), RetryJob: r.PostFormValue("retry_job") == "on",
@@ -811,7 +833,16 @@ func (h *Handler) hostPlan(w http.ResponseWriter, r *http.Request) {
 		AllowBrokerRemoval: r.PostFormValue("acknowledge_broker") == "on",
 		Rollback:           isDeploy && rollback == "on", RollbackIfSupported: isDeploy && rollback == "",
 		Recover: r.PostFormValue("recover"), GoBack: goBack,
-	})
+	}
+	if err := dataChoices(r, &in); err != nil {
+		h.hostNotice(w, r, hostNoticeData{Tone: "warn", Title: "Not done", Text: sentence(err.Error()) + ". Nothing was sent."})
+		return
+	}
+	// A restore or an accept runs an earlier deploy, which has no rollback.
+	if len(in.Restore)+len(in.AcceptData) > 0 {
+		in.Rollback, in.RollbackIfSupported = false, false
+	}
+	rec, err := h.hostDeploy.Plan(r.Context(), in)
 	if timeout := (*hostdeploy.TimeoutError)(nil); errors.As(err, &timeout) {
 		// Whatever was under way, no review was stored.
 		h.hostNotice(w, r, hostNoticeData{Tone: "warn", Title: planTimeoutTitles[timeout.Phase], Text: "Nothing was planned; try again."})
@@ -829,13 +860,13 @@ func (h *Handler) hostPlan(w http.ResponseWriter, r *http.Request) {
 		h.hostNotice(w, r, n)
 		return
 	}
-	d, err := reviewView(h, rec, h.csrf(r))
+	d, err := reviewView(r.Context(), h, rec, h.csrf(r))
 	if err != nil {
 		h.hostNotice(w, r, hostNoticeData{Tone: "err", Title: "The plan cannot be shown", Text: "It was stored but could not be read back."})
 		return
 	}
 	d.Notes = notes
-	d.PauseAutoDeploy = d.GoBack != "" && h.GitAutoDeploys(stack)
+	d.PauseAutoDeploy = (d.GoBack != "" || d.Data.Restoring) && h.GitAutoDeploys(stack)
 	h.renderPartial(w, r, "host-review", d)
 }
 
@@ -900,7 +931,7 @@ func (h *Handler) hostApply(w http.ResponseWriter, r *http.Request) {
 	}
 	// Asked before Apply: afterwards the record is the run's.
 	reviewed, lerr := h.hostDeploy.Store.Load(stack.Name, r.PostFormValue("request"))
-	pause := lerr == nil && reviewed.GoBack != "" && r.PostFormValue("pause_auto_deploy") == "on"
+	pause := lerr == nil && (reviewed.GoBack != "" || len(reviewed.Restores()) > 0) && r.PostFormValue("pause_auto_deploy") == "on"
 	run, err := h.hostDeploy.Apply(r.Context(), hostdeploy.ApplyInput{
 		Stack: stack.Name, RequestID: r.PostFormValue("request"), Host: host,
 		Actor: auth.Identity(r), Variables: vars, TakeOver: r.PostFormValue("take_over") == "on",
@@ -1441,6 +1472,7 @@ func (h *Handler) addHostTarget(ctx context.Context, d *stackDetailData, stack *
 		d.LocalDataPath = filepath.Join(h.localStackData, stack.Name)
 	}
 	d.GitAutoDeploys = h.GitAutoDeploys(stack)
+	d.DataUnknown = h.unknownData(stack)
 	d.Earlier = h.earlierVersionOf(ctx, stack, id)
 	d.GitAutoStatus = h.gitAutoStatusFor(stack)
 	d.LocalInventory, d.LocalInventoryChecked = h.localInventoryFor(stack)

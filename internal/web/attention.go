@@ -264,6 +264,7 @@ func buildAttention(in attentionInput) []attentionItem {
 		add(attentionItem{Sev: attentionUnknown, Title: "Webhook delivery history", Kind: "Unavailable", Reason: "Recorded deliveries could not be read, so none can be assumed fine.", Href: "/settings/webhooks", Action: "Open", At: in.Now})
 	}
 
+	items = append(items, unknownDataAttention(in.Deploys)...)
 	items = append(items, interruptedAttention(in, latestDeploy)...)
 	items = append(items, backupAttention(in)...)
 	items = append(items, hostAttention(in)...)
@@ -435,6 +436,42 @@ func interruptedAttention(in attentionInput, latest map[string]stackDeploy) []at
 			Meta: fmt.Sprintf("%s%d set aside", host, aside), Href: stackHref(s.Name), Action: "Recover", At: at, AtLabel: "read"})
 	}
 	return items
+}
+
+// unknownDataAttention is an item for each service a restore left with unknown
+// data: the service is down until someone chooses a way on.
+func unknownDataAttention(deploys []stackDeploy) []attentionItem {
+	records := map[string][]*hostdeploy.Record{}
+	hostNames := map[string]string{}
+	for _, d := range deploys {
+		records[d.Stack] = append(records[d.Stack], d.Record)
+		hostNames[d.Stack] = d.HostName
+	}
+	var items []attentionItem
+	for stack, list := range records {
+		for _, u := range hostdeploy.DataUnknown(list, list[0].Host) {
+			items = append(items, attentionItem{Sev: attentionErr, Title: stack, Kind: "Data unknown: " + u.Service + " is down",
+				Reason: unknownCause(u) + " Open the stack to retry, restore the safety copy or use the data as it is.",
+				Meta:   hostNames[stack], Href: stackHref(stack), Action: "Open", At: unknownSince(list, u), AtLabel: "restore"})
+		}
+	}
+	return items
+}
+
+func unknownCause(u hostdeploy.Unknown) string {
+	if u.RequestID == "" {
+		return "A restore left its data unknown."
+	}
+	return fmt.Sprintf("Restore request %.8s did not finish, so its data is unknown.", u.RequestID)
+}
+
+func unknownSince(records []*hostdeploy.Record, u hostdeploy.Unknown) time.Time {
+	for _, r := range records {
+		if r.RequestID == u.RequestID {
+			return r.CreatedAt
+		}
+	}
+	return time.Time{}
 }
 
 // healthNote appends the reported health when Status does not carry it, as

@@ -42,6 +42,9 @@ func (r *Record) SnapshotWait() time.Duration {
 	return defaultWait
 }
 
+// Images are the images the request runs by service, when it names them.
+func (r *Record) Images() map[string]string { return r.request().GetImages() }
+
 // Restores are the snapshots the request puts back, by service.
 func (r *Record) Restores() map[string]string { return r.request().GetRestore() }
 
