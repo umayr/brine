@@ -1,0 +1,35 @@
+{{template "layout.html" .}}
+
+{{define "title"}}{{.Recipe.Title}} — Brine{{end}}
+{{define "header"}}{{end}}
+
+{{define "content"}}
+{{template "ui/crumbs" (dict "Items" (crumbs "Recipes" "/recipes" .Recipe.Title ""))}}
+<div class="ui-head"><h1 class="ui-head-title">{{.Recipe.Title}}</h1></div>
+<p class="set-lead">{{.Recipe.Summary}} Creating the stack deploys nothing.</p>
+<form id="recipe-stack-form" class="lib-form"
+  hx-post="/web/recipe-stacks/{{.Recipe.ID}}"
+  hx-target="#recipe-stack-result"
+  hx-swap="innerHTML"
+  hx-sync="this:drop"
+  hx-disabled-elt="#recipe-stack-submit"
+  hx-on::send-error="document.getElementById('recipe-stack-result').textContent = 'Creation could not be confirmed. Check the stack list before retrying.'"
+  hx-on::response-error="document.getElementById('recipe-stack-result').textContent = 'Creation could not be confirmed. Check the stack list before retrying.'">
+  <div class="ui-form">
+    <label for="recipe-stack-name">Stack name</label>
+    {{if .Recipe.UsesSecrets}}<input id="recipe-stack-name" type="text" name="stack" class="ui-input ui-mono" placeholder="my-app" required maxlength="63" pattern="[a-z][a-z0-9\-]*" aria-describedby="recipe-stack-name-help">
+    <p id="recipe-stack-name-help" class="ui-form-hint">Lowercase letters, digits and '-', starting with a letter: this stack uses a secret.</p>{{else}}<input id="recipe-stack-name" type="text" name="stack" class="ui-input ui-mono" placeholder="my-app" required maxlength="64" pattern="[A-Za-z0-9][A-Za-z0-9_\-]*">{{end}}
+    {{range .Recipe.Fields}}
+    <label for="recipe-field-{{.Name}}">{{.Label}}</label>
+    <input id="recipe-field-{{.Name}}" name="{{.Name}}" value="{{.Value}}" class="ui-input ui-mono" required aria-describedby="recipe-help-{{.Name}}"
+      {{if eq .Type "port"}}type="number" min="1" max="65535"{{else}}type="text" autocomplete="off" spellcheck="false"{{end}}>
+    <p id="recipe-help-{{.Name}}" class="ui-form-hint">{{.Help}}</p>
+    {{end}}
+  </div>
+  <div class="nf-actions">
+    <button id="recipe-stack-submit" type="submit" class="ui-button ui-button-primary">{{icon "layers"}}<span>Create stack</span></button>
+    <a href="/recipes" class="ui-button ui-button-ghost">Cancel</a>
+  </div>
+  <div id="recipe-stack-result" role="status" aria-live="polite"></div>
+</form>
+{{end}}

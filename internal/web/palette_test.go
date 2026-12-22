@@ -132,7 +132,7 @@ func TestPaletteShape(t *testing.T) {
 	for _, p := range out.Pages {
 		labels[p.Label] = p
 	}
-	for _, want := range []string{"Dashboard", "Stacks", "Containers", "Images", "Settings", "Appearance", "Variables", "Snippets", "Networks & volumes"} {
+	for _, want := range []string{"Dashboard", "Stacks", "Containers", "Images", "Settings", "Appearance", "Variables", "Recipes", "Networks & volumes"} {
 		if _, ok := labels[want]; !ok {
 			t.Errorf("missing page %q", want)
 		}

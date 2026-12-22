@@ -32,7 +32,7 @@ Brine talks to the container engine directly for container and image views.
 - **Containers**: list, inspect, start/stop/restart, and stream logs over SSE. For a Dill-managed container on a local stack, Start, Stop and Restart run the Dill operation for that one service of its owning stack (same lock, history and secret refusals as stack actions; Dill decides dependencies), and refuse if the stack, its identity or the service labels cannot be confirmed. A Dill outcome that cannot be confirmed is shown as unknown, not success. **Emergency stop** is the explicit exception: it stops that one managed container directly through the engine and is logged. Unmanaged containers are controlled directly through the engine. Turn off Follow and Reload for a bounded snapshot; the viewer filters and keeps at most 1,000 lines and 1 MiB of log text. A live attachment runs for up to five minutes; after a disconnect, reload explicitly to read a fresh tail. Local Docker details show live CPU, engine-reported memory, cumulative network bytes, health and restarts. Sampling respects browser Live Updates preferences or can be refreshed manually; no metrics are retained. An [opt-in local Docker console](docs/local-container-console.md) is available for individually labeled, eligible unmanaged containers.
 - **Networks & volumes**: read-only local inventory under **More**, with observed container attachments and advisory engine-reported unused candidates. Not a deletion or prune workflow.
 - **Images**: list, pull, and remove. For a one-time authenticated pull, open **Private registry credentials** in the signed-in local pull dialog. Enter the exact explicit registry host (including port, if used) from the image reference, plus a username and password or token. This path does not accept Docker Hub credentials or implicit registry names. Brine passes the credential to the configured engine and does not save it or reuse it for Dill. Use a trusted HTTPS Brine session, engine, and registry; the engine controls TLS, mirrors, and token challenge destinations.
-- **Recipes**: reusable Pkl snippets available in the editor.
+- **Recipes**: ready-made stacks (PostgreSQL, Redis, a web service) and reusable Pkl building blocks for the editor. A ready-made stack is created from a short form as `main.pkl` with its values in `inputs.pkl`; it only creates, never replaces, and deploys nothing. Secrets are named, never typed in. A volume Dill did not label is not asked about at deploy, even under the name the stack will use (`<stack>_<volume>`): check for one first.
 - **Appearance settings**: browser-local theme, accent and table density, with live previews
   and reset under Settings → Appearance (`/settings`). The sibling Live Updates tab sets visible stack inventory polling (on by default, every 5 seconds; 5/10/30/60 seconds or manual).
 - **Managed secrets**: Vault KV v2 and Infisical references per stack, written as Dill secret files; see [secrets](docs/secrets.md). The old secret broker is gone: [migrate its stacks](docs/broker-migration.md).
@@ -564,8 +564,8 @@ All routes are under `/api` and require authentication (except `/api/health`).
 | `GET` | `/api/images` | List images |
 | `POST` | `/api/images/pull` | Pull (SSE progress) |
 | `DELETE` | `/api/images/{id}` | Remove |
-| `GET/POST` | `/api/recipes` | List or create snippets |
-| `GET/PUT/PATCH/DELETE` | `/api/recipes/{slug}` | Manage a snippet |
+| `GET/POST` | `/api/recipes` | List or create building blocks |
+| `GET/PUT/PATCH/DELETE` | `/api/recipes/{slug}` | Manage a building block |
 
 Git push uses `chore: update stack via brine` for an omitted, whitespace-only, or empty object body, or an empty `message`. Otherwise the body must contain exactly one string `message` and fit within 64 KiB. Invalid bodies return `400` before Git runs on an otherwise eligible stack.
 

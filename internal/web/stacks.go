@@ -21,6 +21,7 @@ import (
 	"github.com/umayr/brine/internal/hostdeploy"
 	"github.com/umayr/brine/internal/httpx"
 	"github.com/umayr/brine/internal/pkl"
+	"github.com/umayr/brine/internal/recipes"
 	"github.com/umayr/brine/internal/store"
 )
 
@@ -114,6 +115,7 @@ func (h *Handler) stackNew(w http.ResponseWriter, r *http.Request) {
 		Source:             r.URL.Query().Get("source"), // "local" | "git" | "gitops"
 		Snippets:           byCategory,
 		SnippetCompletions: h.snippetCompletions(),
+		Recipes:            recipes.All(),
 		LocalDeploys:       h.localDeployOn(),
 	})
 }
@@ -364,6 +366,8 @@ func (h *Handler) stackEditor(w http.ResponseWriter, r *http.Request) {
 		Snippets:           byCategory,
 		SnippetCompletions: h.snippetCompletions(),
 		EngineAlignment:    h.engineAlignmentFor(stack, fileContents),
+		NeededSecrets:      neededSecrets(r),
+		ManagedSecrets:     h.usesManagedSecrets(name),
 	})
 }
 

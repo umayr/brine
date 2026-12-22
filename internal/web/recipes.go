@@ -5,6 +5,7 @@ import (
 	"net/http"
 
 	"github.com/go-chi/chi/v5"
+	"github.com/umayr/brine/internal/recipes"
 )
 
 func (h *Handler) recipeList(w http.ResponseWriter, r *http.Request) {
@@ -15,6 +16,7 @@ func (h *Handler) recipeList(w http.ResponseWriter, r *http.Request) {
 	}
 	h.render(w, r, "recipes/index.html", &recipeListData{
 		pageData:   pageData{Page: "recipes"},
+		Recipes:    recipes.All(),
 		ByCategory: byCategory,
 	})
 }
@@ -126,11 +128,11 @@ func (h *Handler) recipeRows(w http.ResponseWriter, r *http.Request) {
 	}
 }
 
-// Count is the number of snippets across all categories, shown beside the page title.
+// Count is the number of building blocks across all categories, shown beside their heading.
 func (d *recipeListData) Count() int {
 	n := 0
-	for _, recipes := range d.ByCategory {
-		n += len(recipes)
+	for _, blocks := range d.ByCategory {
+		n += len(blocks)
 	}
 	return n
 }

@@ -43,16 +43,15 @@ for (const enhanced of [true, false]) {
   });
 }
 
-test('the populated Snippets inventory table has an accessible name', async ({ page }) => {
+test('the populated building blocks table has an accessible name', async ({ page }) => {
   await page.goto(new URL('/recipes', process.env.BRINE_FIXTURE_BASE_URL).href);
-  const table = page.getByRole('table');
+  const table = page.getByRole('table', { name: 'Building blocks', exact: true });
   await expect(table.getByRole('cell', { name: 'Simple Web Service', exact: true })).toBeVisible();
-  await expect(table).toHaveAccessibleName('Snippets');
 });
 
 test('snippet Edit links identify their targets without row context', async ({ page }) => {
   await page.goto(new URL('/recipes', process.env.BRINE_FIXTURE_BASE_URL).href);
-  const table = page.getByRole('table');
+  const table = page.getByRole('table', { name: 'Building blocks', exact: true });
   for (const [name, slug] of [['Simple Web Service', 'simple-web-service'], ['PostgreSQL Database', 'postgresql-database']]) {
     await expect(table.getByRole('cell', { name, exact: true })).toBeVisible();
     const edit = table.getByRole('link', { name: `Edit ${name}`, exact: true });
