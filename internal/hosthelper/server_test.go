@@ -805,12 +805,52 @@ func TestSocketGroup(t *testing.T) {
 	}
 }
 
-// The docs tell scripts to close these two for a process that must outlive the
-// run, so they keep their numbers.
-func TestScriptGetsTheDocumentedDescriptors(t *testing.T) {
-	f := newFixture(t)
-	f.script("x", `[ -f /dev/fd/10 ] && [ -p /dev/fd/11 ]`, nil)
-	_, c := f.start()
-	out, err := c.Run(context.Background(), request("x", "x"))
-	want(t, out, err, Success)
+// service is a script line that leaves a process behind as `podman run -d`
+// does: outside the process group, without the output, with the inherited
+// descriptors. It runs until the test ends. Job control gives it its own group.
+func (f *fixture) service() string {
+	never := f.fifo("never")
+	f.t.Cleanup(func() {
+		if w, err := os.OpenFile(never, os.O_WRONLY|syscall.O_NONBLOCK, 0); err == nil {
+			w.Close()
+		}
+	})
+	return `/bin/bash -c 'set -m; cat "$0" > /dev/null 2>&1 &' '` + never + `'`
+}
+
+func TestStartedServices(t *testing.T) {
+	starts := map[string]any{"starts_services": true}
+	for name, test := range map[string]struct {
+		extra  map[string]any
+		then   string // after the service has started
+		status Status
+		busy   bool // the stack and service stay locked
+	}{
+		"not marked": {nil, "exit 0", Unknown, true},
+		"success":    {starts, "exit 0", Success, false},
+		"failure":    {starts, "exit 3", Failed, false},
+		"signal":     {starts, "kill -9 $$", Unknown, true},
+		"timeout":    {map[string]any{"starts_services": true, "timeout": "1s"}, "sleep 60", Unknown, true},
+		// Still in the group, so it is not taken for a service.
+		"child in the group": {starts, `cat "$1" > /dev/null 2>&1 &`, Unknown, true},
+	} {
+		t.Run(name, func(t *testing.T) {
+			f := newFixture(t)
+			f.script("x", f.service()+"\n"+test.then, test.extra, f.path("never"))
+			f.script("quick", "exit 0", nil)
+			_, c := f.start()
+			ctx := context.Background()
+			out, err := c.Run(ctx, request("x", "x"))
+			want(t, out, err, test.status)
+			if out.Ended == test.busy {
+				t.Errorf("ended: %+v", out)
+			}
+			out, err = c.Run(ctx, request("next", "quick"))
+			if test.busy {
+				wantRefused(t, out, err)
+			} else {
+				want(t, out, err, Success)
+			}
+		})
+	}
 }

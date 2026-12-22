@@ -33,6 +33,9 @@ type command struct {
 	Args    []string `json:"args"`
 	Timeout string   `json:"timeout"`
 	Stacks  []string `json:"stacks"` // omitted allows every stack
+	// StartsServices is the owner's word that what the script leaves outside its
+	// process group is a service that is meant to keep running.
+	StartsServices bool `json:"starts_services"`
 
 	timeout time.Duration
 }

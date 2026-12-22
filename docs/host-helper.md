@@ -64,6 +64,8 @@ sudo systemctl enable --now brine-host-helper
 - A name is lower-case letters, digits, `-` and `_`.
 - `path` is absolute. `args` are fixed. `timeout` is required, at most `24h`.
 - Leave `stacks` out to allow every stack.
+- Set `starts_services` for a script that leaves a service running; see
+  [Scripts that start services](#scripts-that-start-services).
 - Optional: `allow_uids` (more user ids to serve, for example when the engine
   remaps the container's root) and `socket_gid` (give this group the socket,
   mode `0660`). Another user needs both: `socket_gid` lets it connect, and
@@ -147,17 +149,42 @@ handed to another service (`systemctl start --no-block`, `docker exec -d`).
 Wait for such work in the script, or a run is reported as succeeded before it is
 done.
 
-A service that a script starts inherits descriptors 10 and 11, by which the
-helper finds leftovers. A container started with `podman start` or `podman run
--d` keeps them: the run is unknown, and the stack and service stay busy while the
-container runs. Close them for that command, in a `#!/bin/bash` script:
+### Scripts that start services
 
-```bash
-podman start db 10>&- 11>&-
+A service that a script starts inherits descriptors 10 and 11, by which the
+helper finds leftovers. `podman start` and `podman run -d` leave such a process
+(conmon) behind: the run is unknown, and the stack and service stay busy while
+the container runs. Mark a script that starts services:
+
+```json
+"app-data": {
+  "path": "/usr/local/libexec/brine/app-data.sh",
+  "timeout": "5m",
+  "starts_services": true
+}
 ```
 
-Start other long-running services with `systemctl`: anything else left in the
-helper's unit is killed when the helper stops.
+When such a script exits by itself, the helper takes what it left **outside its
+process group** for a service: the exit code decides success or failed, and the
+stack and service are free for the next run. Only mark a script that waits for
+all of its own work, because the helper can no longer tell a background worker
+that left the group (`setsid`) from a service. A later run doesn't wait for the
+services either, so start them in a way that can't make a second copy, such as
+`systemctl start` or a named container.
+
+The rest stays as for any script:
+
+- A process still in the script's process group (a plain `command &`) is killed,
+  and the run is unknown. A service must leave the group, as containers do.
+- A service must not keep the script's output: redirect it, or the run is
+  unknown.
+- A script that times out, is cancelled or is ended by a signal is unknown, and
+  the stack and service stay busy while anything it started holds the
+  descriptors. Stop that service to free them. The same holds if the helper is
+  killed during the run.
+
+Start services that aren't containers with `systemctl`: anything else left in
+the helper's unit is killed when the helper stops.
 
 ## Example: ZFS
 
@@ -182,7 +209,8 @@ name to 255 bytes, so a very long service name makes the run fail.
 
 ## Results
 
-- **success**: the script exited 0 and left nothing running.
+- **success**: the script exited 0 and left nothing running, other than the
+  services of a script marked `starts_services`.
 - **failed**: it exited with another code.
 - **unknown**: it timed out, was cancelled, was ended by a signal, left processes
   running, or the helper stopped or the answer was lost. It may have changed

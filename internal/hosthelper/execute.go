@@ -19,7 +19,8 @@ const (
 )
 
 // execute runs the script in its own process group. ended reports that no
-// process of the run is left. A statusRefused result means it never started.
+// process of the run is left, other than the services of a script that starts
+// them. A statusRefused result means it never started.
 func (s *Server) execute(j *job, c command, req Request, lock *os.File) (status Status, code int, detail string, ended bool) {
 	select {
 	case <-j.stop:
@@ -78,17 +79,24 @@ func (s *Server) execute(j *job, c command, req Request, lock *os.File) (status 
 		kill()
 		err = <-wait
 	}
+	code = cmd.ProcessState.ExitCode()
 	ended = drained(alive)
 	// A leftover that closed the descriptors still shows in the process group.
 	// The group ID stays reserved while it has members.
-	if !ended || syscall.Kill(-cmd.Process.Pid, 0) == nil {
+	grouped := syscall.Kill(-cmd.Process.Pid, 0) == nil
+	// A service holds the descriptors from outside the group. That is expected
+	// only when the script exited by itself, not when it was stopped.
+	services := c.StartsServices && detail == "" && code >= 0
+	switch {
+	case grouped || !ended && !services:
 		if detail == "" {
 			detail = "the script left processes running"
 		}
 		kill()
 		ended = drained(alive)
+	default:
+		ended = true
 	}
-	code = cmd.ProcessState.ExitCode()
 	switch {
 	case detail != "":
 		return Unknown, 0, detail, ended
