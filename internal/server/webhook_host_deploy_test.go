@@ -99,6 +99,7 @@ func (h *syntheticHost) Describe(context.Context, *agentapi.DescribeRequest, ...
 func (h *syntheticHost) ListContainers(context.Context, *agentapi.ListContainersRequest, ...grpc.CallOption) (*agentapi.ListContainersResponse, error) {
 	return &agentapi.ListContainersResponse{Containers: h.existing}, nil
 }
+
 // ListSnapshots answers with no project copies, so none is removed.
 func (h *syntheticHost) ListSnapshots(context.Context, *agentapi.ListSnapshotsRequest, ...grpc.CallOption) (*agentapi.ListSnapshotsResponse, error) {
 	return &agentapi.ListSnapshotsResponse{}, nil
