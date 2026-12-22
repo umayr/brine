@@ -78,6 +78,8 @@ type stackDetailData struct {
 	GitRevision     string
 	GitState        string
 	GitStateDetail  string
+	GitUnpushed     string
+	GitCanCommit    bool
 	Stack           *store.Stack
 	Files           []string
 	ActiveFile      string

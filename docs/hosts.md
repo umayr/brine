@@ -840,6 +840,13 @@ pulled or deployed.
   in the repository under `refs/brine/replaced/`; untracked and ignored files
   are not touched, and one in the way refuses the step. Nothing is deployed,
   and Git auto-deploy is turned off.
+- **Commit and push** commits the changed and deleted tracked files of the
+  checkout and the files made in Brine's editor, after listing them by name;
+  other untracked files and ignored files are left out. It commits nothing while
+  the list holds a file named like a secret (`.env`, `*.env`, `*.pem`, `*.key`,
+  keystores, SSH private keys, `.htpasswd`, `.netrc`), or when the remote
+  refuses the push. If the outcome of a push is unknown, the checkout keeps the
+  commit.
 - Brine fetches no submodules or Git LFS files. A stack whose folder has one is
   not deployed.
 - A pull that was stopped half way can leave Git's lock files. The next pull

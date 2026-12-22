@@ -154,6 +154,7 @@ var routeClasses = map[string]string{
 	"POST /api/stacks/{name}/down":                    "owner",
 	"POST /api/stacks/{name}/entrypoint":              "owner",
 	"POST /api/stacks/{name}/git/pull":                "owner",
+	"GET /api/stacks/{name}/git/push":                 "owner",
 	"POST /api/stacks/{name}/git/push":                "owner",
 	"POST /api/stacks/{name}/teardown":                "owner",
 	"POST /api/stacks/{name}/restore-data":            "owner",

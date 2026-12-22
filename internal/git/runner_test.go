@@ -122,31 +122,6 @@ func TestPullBlocksDirtyAndStatusErrors(t *testing.T) {
 		t.Fatal("expected pull error without upstream")
 	}
 }
-func TestPushDoesNotStageUntrackedOrUnstaged(t *testing.T) {
-	dir := repo(t)
-	remote := filepath.Join(t.TempDir(), "remote.git")
-	gitCmd(t, dir, "init", "--bare", remote)
-	gitCmd(t, dir, "remote", "add", "origin", remote)
-	gitCmd(t, dir, "push", "-u", "origin", "HEAD")
-	os.WriteFile(filepath.Join(dir, "file"), []byte("staged"), 0600)
-	gitCmd(t, dir, "add", "file")
-	os.WriteFile(filepath.Join(dir, "file"), []byte("unstaged"), 0600)
-	os.WriteFile(filepath.Join(dir, "other"), []byte("untracked"), 0600)
-	var output bytes.Buffer
-	if err := New().Push(context.Background(), dir, "change", &output); err != nil {
-		t.Fatal(err)
-	}
-	if got := gitCmd(t, remote, "show", "HEAD:file"); got != "staged" {
-		t.Fatalf("remote content = %q", got)
-	}
-	if data, err := os.ReadFile(filepath.Join(dir, "file")); err != nil || string(data) != "unstaged" {
-		t.Fatalf("working content = %q, %v", data, err)
-	}
-	if got := gitCmd(t, dir, "status", "--porcelain"); !strings.Contains(got, " M file") || !strings.Contains(got, "?? other") {
-		t.Fatalf("untracked file was staged: %s", got)
-	}
-}
-
 func TestPullFastForwardsCleanRepository(t *testing.T) {
 	source := repo(t)
 	clone := filepath.Join(t.TempDir(), "clone")
@@ -182,7 +157,11 @@ func TestRunnerDisablesConfiguredHooks(t *testing.T) {
 	}
 	gitCmd(t, dir, "add", "file")
 	var output bytes.Buffer
-	if err := New().Push(context.Background(), dir, "change", &output); err != nil {
+	review, err := New().ReviewCommit(context.Background(), dir, "", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := New().CommitAndPush(context.Background(), dir, "", review.Token, "change", nil, &output); err != nil {
 		t.Fatalf("push: %v; output: %s", err, output.String())
 	}
 	if _, err := os.Stat(marker); !os.IsNotExist(err) {

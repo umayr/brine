@@ -1018,41 +1018,112 @@ func (h *stackHandler) gitPull(w http.ResponseWriter, r *http.Request) {
 
 const maxGitPushOptionsBytes = 64 * 1024
 
-// gitPush commits local changes and pushes to origin. Streams output.
-func (h *stackHandler) gitPush(w http.ResponseWriter, r *http.Request) {
+// gitPushStack admits a request to commit and push a Git stack, holding the
+// stack's lock.
+func (h *stackHandler) gitPushStack(w http.ResponseWriter, r *http.Request) (stack *store.Stack, repoDir string, unlock func(), ok bool) {
 	name := chi.URLParam(r, "name")
 	unlock, admitted := h.admitStack(w, r, name)
 	if !admitted {
+		return nil, "", nil, false
+	}
+	fail := func(status int, message string) (*store.Stack, string, func(), bool) {
+		unlock()
+		writeError(w, status, message)
+		return nil, "", nil, false
+	}
+	stack, err := h.store.Get(name)
+	if err != nil {
+		return fail(http.StatusNotFound, err.Error())
+	}
+	if stack.Git == nil {
+		return fail(http.StatusBadRequest, "stack is not git-backed")
+	}
+	if stack.Git.ReadOnly {
+		return fail(http.StatusForbidden, "stack is read-only")
+	}
+	repoDir, err = h.store.RepoDir(name)
+	if err != nil {
+		return fail(http.StatusBadRequest, "repository directory unavailable")
+	}
+	return stack, repoDir, unlock, true
+}
+
+// gitPushReview lists what a push would commit, with the token the push needs.
+func (h *stackHandler) gitPushReview(w http.ResponseWriter, r *http.Request) {
+	stack, repoDir, unlock, ok := h.gitPushStack(w, r)
+	if !ok {
 		return
 	}
 	defer unlock()
-	stack, err := h.store.Get(name)
+	ctx, cancel := httpx.Detached(r.Context(), h.deployTimeout)
+	defer cancel()
+	review, err := h.git.ReviewCommit(ctx, repoDir, stack.Git.Branch, stack.EditorFiles())
 	if err != nil {
-		writeError(w, http.StatusNotFound, err.Error())
+		writeError(w, http.StatusConflict, err.Error())
 		return
 	}
-	if stack.Git == nil {
-		writeError(w, http.StatusBadRequest, "stack is not git-backed")
+	w.Header().Set("Cache-Control", "no-store")
+	writeJSON(w, http.StatusOK, review)
+}
+
+// decodeGitPushOptions reads {"token":"…","message":"…"}: an object of those
+// strings, each at most once. No body is no options.
+func decodeGitPushOptions(w http.ResponseWriter, r *http.Request) (map[string]string, bool) {
+	body, err := io.ReadAll(http.MaxBytesReader(w, r.Body, maxGitPushOptionsBytes))
+	if err != nil || !utf8.Valid(body) {
+		return nil, false
+	}
+	options := map[string]string{}
+	dec := json.NewDecoder(bytes.NewReader(body))
+	tok, err := dec.Token()
+	if err == io.EOF {
+		return options, true
+	}
+	if err != nil || tok != json.Delim('{') {
+		return nil, false
+	}
+	for dec.More() {
+		tok, err := dec.Token()
+		key, _ := tok.(string)
+		if _, again := options[key]; err != nil || again || key != "token" && key != "message" {
+			return nil, false
+		}
+		tok, err = dec.Token()
+		value, ok := tok.(string)
+		if err != nil || !ok {
+			return nil, false
+		}
+		options[key] = value
+	}
+	if tok, err := dec.Token(); err != nil || tok != json.Delim('}') {
+		return nil, false
+	}
+	_, err = dec.Token()
+	return options, err == io.EOF
+}
+
+// gitPush commits what gitPushReview listed and pushes it to origin. Streams
+// output, ending without a marker when the outcome is unknown.
+func (h *stackHandler) gitPush(w http.ResponseWriter, r *http.Request) {
+	stack, repoDir, unlock, ok := h.gitPushStack(w, r)
+	if !ok {
 		return
 	}
-	if stack.Git.ReadOnly {
-		writeError(w, http.StatusForbidden, "stack is read-only")
-		return
-	}
-	message, ok := decodeStackActionOption[string](w, r, "message", maxGitPushOptionsBytes)
+	defer unlock()
+	options, ok := decodeGitPushOptions(w, r)
 	if !ok {
 		writeError(w, http.StatusBadRequest, "invalid request body")
 		return
 	}
+	if options["token"] == "" {
+		writeError(w, http.StatusBadRequest, "review the changes first: send the token that GET on this path returns")
+		return
+	}
+	message := options["message"]
 	if message == "" {
 		message = "chore: update stack via brine"
 	}
 
-	repoDir, err := h.store.RepoDir(name)
-	if err != nil {
-		writeError(w, http.StatusBadRequest, "repository directory unavailable")
-		return
-	}
 	ctx, cancel := httpx.Detached(r.Context(), h.deployTimeout)
 	defer cancel()
 	w.Header().Set("Content-Type", "text/plain; charset=utf-8")
@@ -1064,7 +1135,11 @@ func (h *stackHandler) gitPush(w http.ResponseWriter, r *http.Request) {
 	}
 	defer fw.Finish()
 	w.WriteHeader(http.StatusOK)
-	if err := h.git.Push(ctx, repoDir, message, fw); err != nil {
+	if err := h.git.CommitAndPush(ctx, repoDir, stack.Git.Branch, options["token"], message, stack.EditorFiles(), fw); err != nil {
+		if errors.Is(err, gitpkg.ErrPushUnknown) {
+			fmt.Fprintf(fw, "\n%s. The checkout keeps the commit.\n", err)
+			return
+		}
 		writeActionStatus(fw, "git push", err)
 		return
 	}

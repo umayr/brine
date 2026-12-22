@@ -579,6 +579,16 @@ func (s *FSStore) writeFile(name, filename string, content []byte, binary bool) 
 	if plain {
 		stack.keep(filename)
 	}
+	// A Git stack records the files the editor made, the only untracked ones
+	// Commit and push takes.
+	if stack.Git != nil {
+		f, err := openWorkspaceFile(fd, filename, unix.O_RDONLY)
+		if errors.Is(err, unix.ENOENT) {
+			stack.keep(filename)
+		} else if err == nil {
+			f.Close()
+		}
+	}
 	stack.UpdatedAt = time.Now()
 	commit, e := s.prepareMetadata(stack, "write", name)
 	if e != nil {
@@ -654,7 +664,7 @@ func (s *FSStore) DeleteFile(name, filename string) (resultErr error) {
 	default:
 		return err
 	}
-	if stack.Git == nil && !isPklName(filename) {
+	if stack.Git != nil || !isPklName(filename) {
 		stack.drop(filename)
 	}
 	stack.UpdatedAt = time.Now()

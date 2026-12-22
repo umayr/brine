@@ -195,7 +195,8 @@ func (h *Handler) stackDetailWithVariableError(w http.ResponseWriter, r *http.Re
 		fileContents[f] = content
 	}
 
-	var revision, gitState, gitStateDetail string
+	var revision, gitState, gitStateDetail, gitUnpushed string
+	var gitCanCommit bool
 	if stack.Git != nil {
 		repoDir, err := h.store.RepoDir(name)
 		if err == nil {
@@ -213,6 +214,10 @@ func (h *Handler) stackDetailWithVariableError(w http.ResponseWriter, r *http.Re
 		if err != nil {
 			gitState = "Unavailable"
 			gitStateDetail = err.Error()
+		} else {
+			files, commits, err := h.git.Outgoing(r.Context(), repoDir, stack.Git.Branch, stack.EditorFiles())
+			gitCanCommit = err == nil && len(files) > 0 && !stack.Git.ReadOnly
+			gitUnpushed = unpushed(len(files), commits, err)
 		}
 	}
 	// The newest deploy record of a stack on this machine that did not end
@@ -242,6 +247,8 @@ func (h *Handler) stackDetailWithVariableError(w http.ResponseWriter, r *http.Re
 		GitRevision:      revision,
 		GitState:         gitState,
 		GitStateDetail:   gitStateDetail,
+		GitUnpushed:      gitUnpushed,
+		GitCanCommit:     gitCanCommit,
 		pageData:         pageData{Page: "stacks", ParentHref: "/stacks"},
 		Stack:            stack,
 		Files:            files,
@@ -257,6 +264,30 @@ func (h *Handler) stackDetailWithVariableError(w http.ResponseWriter, r *http.Re
 	// Drift is a plan on the stack's host, which only the owner may ask for.
 	detail.Drift = detail.HostDeploy && auth.IsOwner(r) && auth.CookieAuthenticated(r)
 	h.render(w, r, "stacks/detail.html", detail)
+}
+
+// unpushed says what a Git stack's checkout holds that its remote does not.
+func unpushed(files, commits int, err error) string {
+	if err != nil {
+		return "Whether there are changes that are not pushed is unknown."
+	}
+	count := func(n int, what string) string {
+		if n == 1 {
+			return "1 " + what
+		}
+		return fmt.Sprintf("%d %ss", n, what)
+	}
+	var parts []string
+	if files > 0 {
+		parts = append(parts, count(files, "file"))
+	}
+	if commits > 0 {
+		parts = append(parts, count(commits, "commit"))
+	}
+	if len(parts) == 0 {
+		return ""
+	}
+	return "Not pushed: " + strings.Join(parts, " and ") + ". Changes that are not pushed can block pulls."
 }
 
 // observeStack reads the engine's container list for one stack. An unreadable

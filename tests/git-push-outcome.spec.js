@@ -1,6 +1,6 @@
 const { test, expect } = require('@playwright/test');
-const base = process.env.BRINE_FIXTURE_BASE_URL;
-const path = '/api/stacks/media/git/push';
+const base = process.env.BRINE_LOCAL_DEPLOY_BASE_URL;
+const path = '/api/stacks/repo/git/push';
 
 for (const [outcome, expected] of [
   ['unterminated', 'unknown'], ['network loss', 'unknown'], ['body read failure', 'unknown'],
@@ -10,8 +10,8 @@ for (const [outcome, expected] of [
   test(`Git push reports ${outcome} as ${expected} without replay`, async ({ page }) => {
     let posts = 0;
     await page.route(`**${path}`, route => {
-      expect(route.request().method()).toBe('POST');
-      expect(route.request().postDataJSON()).toEqual({ message: 'Synthetic commit' });
+      if (route.request().method() === 'GET') return route.continue();
+      expect(route.request().postDataJSON()).toEqual({ token: expect.stringMatching(/^[0-9a-f]{64}$/), message: 'Synthetic commit' });
       posts++;
       if (outcome === 'network loss') return route.abort();
       const body = outcome.startsWith('error marker') ? '[brine:error] git push failed: synthetic\n' :
@@ -23,7 +23,7 @@ for (const [outcome, expected] of [
         const fetch = window.fetch;
         window.fetch = async (url, init) => {
           const response = await fetch(url, init);
-          if (url !== path) return response;
+          if (url !== path || init.method !== 'POST') return response;
           let first = true;
           return { ok: response.ok, body: { getReader: () => ({
             async read() {
@@ -36,13 +36,13 @@ for (const [outcome, expected] of [
         };
       }, path);
     }
-    await page.goto(new URL('/stacks/media', base).href);
-    const opener = page.getByRole('button', { name: 'Push staged changes', exact: true });
+    await page.goto(new URL('/stacks/repo', base).href);
+    const opener = page.getByRole('button', { name: 'Commit and push', exact: true });
     await opener.focus();
     await page.keyboard.press('Enter');
-    const dialog = page.getByRole('dialog', { name: 'Push changes' });
+    const dialog = page.getByRole('dialog', { name: 'Commit and push' });
     await dialog.getByRole('textbox', { name: 'Commit message' }).fill('Synthetic commit');
-    await dialog.getByRole('button', { name: 'Push', exact: true }).click();
+    await dialog.getByRole('button', { name: 'Commit and push', exact: true }).click();
     const status = page.locator('#action-status');
     await expect(status).toHaveAttribute('role', 'status');
     await expect(status).toHaveText(expected);

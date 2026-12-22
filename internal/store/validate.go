@@ -4,6 +4,7 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"path"
 	"path/filepath"
 	"regexp"
 	"slices"
@@ -124,6 +125,16 @@ func IsPklFile(name string) bool { return isPklName(name) }
 
 // kept reports whether a plain file is one the stack's source includes.
 func (s *Stack) kept(name string) bool { return slices.Contains(s.SourceFiles, name) }
+
+// EditorFiles names the files the editor made in a Git stack's folder and has
+// not deleted, from the top of the checkout.
+func (s *Stack) EditorFiles() []string {
+	var files []string
+	for _, name := range s.SourceFiles {
+		files = append(files, path.Join(s.Git.Folder, name))
+	}
+	return files
+}
 
 // keep records a plain file as part of the stack's source; drop forgets it.
 func (s *Stack) keep(name string) {

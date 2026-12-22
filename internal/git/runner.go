@@ -172,32 +172,6 @@ func (r *Runner) pull(ctx context.Context, repoDir string, source []string) (cha
 	return before != after, nil
 }
 
-// Push commits explicitly staged changes and pushes to origin.
-// Output is written to w.
-func (r *Runner) Push(ctx context.Context, repoDir, message string, w io.Writer) error {
-	ctx, release, err := holdCheckout(ctx, repoDir)
-	if err != nil {
-		return fmt.Errorf("git commit: %w", err)
-	}
-	defer release()
-	if err := r.runWriter(ctx, repoDir, w, "commit", "-m", message); err != nil {
-		return fmt.Errorf("git commit: %w", err)
-	}
-	remote := ""
-	if r.Credentials != nil {
-		remote, _ = r.output(ctx, repoDir, "remote", "get-url", "--push", "origin")
-	}
-	pushCtx, done, err := r.authorize(ctx, strings.TrimSpace(remote))
-	if err != nil {
-		return fmt.Errorf("git push: %w", err)
-	}
-	defer done()
-	if err := r.runWriter(pushCtx, repoDir, w, "push"); err != nil {
-		return fmt.Errorf("git push: %w", err)
-	}
-	return nil
-}
-
 // HasChanges returns true if the working tree has uncommitted changes.
 func (r *Runner) HasChanges(ctx context.Context, repoDir string) (bool, error) {
 	out, err := r.output(ctx, repoDir, "status", "--porcelain")
