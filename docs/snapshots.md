@@ -104,6 +104,17 @@ docker images | grep localhost/dill-snapshot/STACK  # or podman images
 docker rmi localhost/dill-snapshot/STACK/SERVICE:ID
 ```
 
+To delete old data, let `save` do it once its own archive is written. With
+`keep { count = 5 }`, this keeps the 20 newest archives:
+
+```pkl
+save = List("sh", "-c", "tar -cf /backups/$DILL_SNAPSHOT_ID.tar -C /data . && { ls -1t /backups/*.tar | tail -n +21 | xargs -r rm -f --; true; }")
+```
+
+Use one folder for each service, and keep well more than `count`: safety copies
+are in there too. A saved snapshot whose archive is gone still looks restorable,
+and its restore fails and leaves the service down.
+
 ## After a failure
 
 **A save failed.** The update stops. When the host confirms the command has
