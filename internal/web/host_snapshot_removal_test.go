@@ -66,7 +66,7 @@ func TestReviewListsExactlyWhatIsDeleted(t *testing.T) {
 			r := removalRig(t, target)
 			review := r.plan(nil)
 			hasAll(t, "review", review, `data-removal="`+expiredID+`"`, `data-removal="`+retriedID+`"`, "2026-03-04 05:06 UTC", "sha256:old",
-				"the safety copy", "Tried before without success", "2 more of web wait for a later deploy", "1 was saved with other mounts",
+				"a safety copy","Tried before without success", "2 more of web wait for a later deploy", "1 was saved with other mounts",
 				"the backup storage is not mounted", "This cannot be undone", `data-remove="off"`)
 			if !r.lastPlanned().GetRemoveSnapshots() {
 				t.Fatal("not planned")
@@ -297,6 +297,23 @@ func TestDeferredStorageCheckIsNeutral(t *testing.T) {
 
 func storageCheck(status, detail string) *agentapi.PlanCheck {
 	return &agentapi.PlanCheck{Id: "storage.marker", Status: status, Detail: detail, Remedy: "mount the storage", Resource: &agentapi.DeployResource{Kind: "bind", Name: "/mnt/nas/photos", Service: "web"}}
+}
+
+// A manual job refused for its storage has failed, and says why on its step.
+func TestRefusedJobShowsItsStorageCheck(t *testing.T) {
+	for _, target := range bothTargets {
+		t.Run(target, func(t *testing.T) {
+			r := rollbackRig(t, target)
+			r.host.actions = []string{"up", "job"}
+			review := r.plan(url.Values{"action": {"job"}, "job": {"seed"}})
+			r.host.outcome = hostdeploy.OutcomeFailed
+			r.host.resources = []*agentapi.ResourceResult{{Resource: &agentapi.DeployResource{Kind: "job", Name: "seed"}, Verb: "run", State: "failed", Detail: "the storage marker of /mnt/nas/photos is missing"}}
+			r.apply(t, review)
+			history := r.history()
+			hasAll(t, "history", history, "the storage marker of /mnt/nas/photos is missing", "Failed")
+			hasNone(t, "history", history, "Succeeded")
+		})
+	}
 }
 
 // A deploy declined for its storage says which check failed and that nothing
