@@ -1204,3 +1204,20 @@ func TestUploadReplacesADamagedCopy(t *testing.T) {
 		t.Fatalf("the folder was touched: %q %v", data, err)
 	}
 }
+
+// Which snapshot is current cannot be told from a damaged record, so nothing
+// is removed and nothing is listed as unused.
+func TestSnapshotsAreKeptWhenTheirStateCannotBeRead(t *testing.T) {
+	c, _, _, dir := deploying(t)
+	id := mustUpload(t, c, "app", archive(t, [2]string{"main.pkl", "one"}))
+	if err := os.WriteFile(filepath.Join(dir, "app", "state.json"), []byte(`{"current":`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	_, err := c.RemoveSnapshot(t.Context(), &agentapi.RemoveSnapshotRequest{SnapshotId: id})
+	wantReason(t, err, agentapi.ReasonInternal)
+	if _, err := os.Stat(filepath.Join(dir, "app", id)); err != nil {
+		t.Errorf("the snapshot is gone: %v", err)
+	}
+	_, err = c.ListSnapshots(t.Context(), &agentapi.ListSnapshotsRequest{Stack: "app"})
+	wantReason(t, err, agentapi.ReasonInternal)
+}
