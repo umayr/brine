@@ -19,6 +19,8 @@ func (h *stackHandler) goBack(w http.ResponseWriter, r *http.Request) {
 	var body struct {
 		Request string `json:"request"`
 		Pause   *bool  `json:"pause_auto_deploy"`
+		// TakeOverVolumes confirms taking over these existing volumes.
+		TakeOverVolumes []string `json:"take_over_volumes"`
 	}
 	if !updateBody(w, r, &body) || body.Request == "" {
 		writeError(w, http.StatusBadRequest, "send the request ID of the deploy to go back to as {\"request\": ...}. No operation was started.")
@@ -29,6 +31,7 @@ func (h *stackHandler) goBack(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	defer unlock()
+	r = confirmTakeOver(r, body.TakeOverVolumes)
 	ctx, cancel := httpx.Detached(r.Context(), h.deployTimeout)
 	defer cancel()
 	writeHostRun(w, "goback", h.hosts.GoBack(r.WithContext(ctx), stack.Name, auth.Identity(r), body.Request, body.Pause == nil || *body.Pause))
