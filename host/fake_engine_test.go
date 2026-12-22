@@ -22,6 +22,7 @@ type fakeEngine struct {
 	rootless                      bool
 	uid                           int
 	volumes                       map[string]map[string]string // name: labels
+	containers                    []any                        // running, of no stack
 }
 
 func (f *fakeEngine) set(change func()) {
@@ -61,7 +62,12 @@ func (f *fakeEngine) serve(w http.ResponseWriter, r *http.Request) {
 	case strings.Contains(r.URL.Path, "/volumes"):
 		f.serveVolume(w, r, reply)
 	case strings.HasSuffix(r.URL.Path, "/containers/json"):
-		reply([]any{}) // no container of any stack
+		// A listing filtered to a stack finds none of them.
+		if f.containers == nil || r.URL.Query().Get("filters") != "" {
+			reply([]any{})
+		} else {
+			reply(f.containers)
+		}
 	case strings.HasSuffix(r.URL.Path, "/_ping"):
 		w.Write([]byte("OK"))
 	case strings.HasSuffix(r.URL.Path, "/libpod/info"):

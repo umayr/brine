@@ -1,0 +1,582 @@
+package host
+
+import (
+	"cmp"
+	"context"
+	"encoding/binary"
+	"errors"
+	"io/fs"
+	"net"
+	"os"
+	"path/filepath"
+	"runtime"
+	"slices"
+	"strconv"
+	"strings"
+	"syscall"
+
+	"github.com/umayr/dill/internal/config"
+	"github.com/umayr/dill/internal/orchestrator"
+	"github.com/umayr/dill/internal/plan"
+)
+
+// CheckStatus is what a [Check] found.
+type CheckStatus string
+
+const (
+	CheckPass CheckStatus = "pass"
+	// CheckFail is shown to stop the deployment. [Host.Apply] declines with
+	// [ReasonCheckFailed].
+	CheckFail CheckStatus = "fail"
+	// CheckUnknown is what Dill cannot tell from where it runs. It never
+	// declines: that is the user's decision.
+	CheckUnknown CheckStatus = "unknown"
+	// CheckDeferred is left to a later step. It never declines. No check of
+	// this version reports it.
+	CheckDeferred CheckStatus = "deferred"
+)
+
+// The check IDs of a [Plan].
+const (
+	// CheckPort is whether a host port a service publishes is free.
+	CheckPort = "port.available"
+	// CheckBindSource is whether the source of a bind mount is there, and of the
+	// kind the project has at that place.
+	CheckBindSource = "bind.source"
+)
+
+// The IDs of the checks in [Error.Checks] of a recipe that needs what the engine
+// lacks.
+const (
+	CheckDevices         = orchestrator.LimitDevices
+	CheckNetworkMode     = orchestrator.LimitNetworkMode
+	CheckLogDriver       = orchestrator.LimitLogDriver
+	CheckLogRotation     = orchestrator.LimitLogRotation
+	CheckUnpublishedPort = orchestrator.LimitUnpublishedPort
+	CheckMultiNetwork    = orchestrator.LimitMultiNetwork
+)
+
+// Check is one thing looked at before a deployment.
+type Check struct {
+	ID       string
+	Status   CheckStatus
+	Resource Resource
+	// Detail is text for people. Known variable and environment values are
+	// removed from it.
+	Detail string
+	// Remedy says what would change the status, when Dill knows.
+	Remedy string `json:",omitempty"`
+}
+
+// PlanImage is one image the recipe uses, as it is on the engine now.
+type PlanImage struct {
+	Reference string
+	// Platform is empty for the engine's own.
+	Platform string
+	// Pull is the policy in effect, after [Request.Pull].
+	Pull PullPolicy
+	// ID is the local image, empty when it is not there.
+	ID string
+	// Services and Jobs are those that run it.
+	Services []string
+	Jobs     []string
+}
+
+// The mounts of the engine's kernel that tell what this process can see.
+const procNet = "/proc/net"
+
+var containerMarkers = []string{"/.dockerenv", "/run/.containerenv", "/run/systemd/container"}
+
+// listener is a socket of this network namespace that holds a port.
+type listener struct {
+	ip       net.IP
+	port     int
+	protocol string
+}
+
+// visibility is what of the engine's host ports this process can see besides the
+// containers' own. listeners is meaningful only when seen.
+type visibility struct {
+	seen      bool
+	listeners []listener
+}
+
+// sameHost reports whether this process is shown to be in the engine's network
+// namespace. A container can be given the host's name, so a marker decides.
+func sameHost(goos, hostname, kernel, engineHostname, engineKernel string, contained bool) bool {
+	return goos == "linux" && !contained && hostname != "" && kernel != "" &&
+		hostname == engineHostname && kernel == engineKernel
+}
+
+func inContainer() bool {
+	for _, marker := range containerMarkers {
+		if _, err := os.Lstat(marker); !errors.Is(err, fs.ErrNotExist) {
+			return true
+		}
+	}
+	return false
+}
+
+// look reads the listeners of this namespace, when it is the engine's. Nothing
+// is bound to find out.
+func look(ctx context.Context, engine orchestrator.Engine) visibility {
+	source, ok := engine.(interface {
+		HostIdentity(context.Context) (string, string, error)
+	})
+	if !ok || runtime.GOOS != "linux" {
+		return visibility{}
+	}
+	engineHostname, engineKernel, err := source.HostIdentity(ctx)
+	if err != nil {
+		return visibility{}
+	}
+	hostname, err := os.Hostname()
+	if err != nil {
+		return visibility{}
+	}
+	kernel, err := os.ReadFile("/proc/sys/kernel/osrelease")
+	if err != nil || !sameHost(runtime.GOOS, hostname, strings.TrimSpace(string(kernel)), engineHostname, engineKernel, inContainer()) {
+		return visibility{}
+	}
+	listeners, err := readListeners(procNet)
+	if err != nil {
+		return visibility{}
+	}
+	return visibility{seen: true, listeners: listeners}
+}
+
+// readListeners reads the listening TCP sockets and the unconnected UDP sockets
+// of the tables in dir.
+func readListeners(dir string) ([]listener, error) {
+	var out []listener
+	for _, table := range []struct{ name, protocol, state string }{
+		{"tcp", "tcp", "0A"}, {"tcp6", "tcp", "0A"}, {"udp", "udp", "07"}, {"udp6", "udp", "07"},
+	} {
+		data, err := os.ReadFile(filepath.Join(dir, table.name))
+		// A kernel without IPv6 has no such table.
+		if errors.Is(err, fs.ErrNotExist) && strings.HasSuffix(table.name, "6") {
+			continue
+		}
+		if err != nil {
+			return nil, err
+		}
+		for _, line := range strings.Split(string(data), "\n") {
+			fields := strings.Fields(line)
+			if len(fields) < 4 || fields[3] != table.state {
+				continue
+			}
+			address, port, ok := strings.Cut(fields[1], ":")
+			n, err := strconv.ParseUint(port, 16, 16)
+			if !ok || err != nil || len(address) != 8 && len(address) != 32 {
+				return nil, errors.New("unreadable socket table")
+			}
+			// The kernel prints each 32-bit word of the address as a number.
+			ip := make(net.IP, len(address)/2)
+			for i := 0; i < len(ip); i += 4 {
+				word, err := strconv.ParseUint(address[2*i:2*i+8], 16, 32)
+				if err != nil {
+					return nil, errors.New("unreadable socket table")
+				}
+				binary.NativeEndian.PutUint32(ip[i:], uint32(word))
+			}
+			out = append(out, listener{ip: ip, port: int(n), protocol: table.protocol})
+		}
+	}
+	return out, nil
+}
+
+// wanted is a host port a service is about to publish.
+type wanted struct {
+	service string
+	ip      string // "" is every address
+	port    int
+	proto   string
+}
+
+func (w wanted) String() string {
+	return net.JoinHostPort(cmp.Or(w.ip, "0.0.0.0"), strconv.Itoa(w.port)) + "/" + w.proto
+}
+
+// overlaps reports whether two published addresses can hold the same port. ""
+// is every address of both families.
+func overlaps(a, b string) bool {
+	if a == "" || b == "" {
+		return true
+	}
+	x, y := net.ParseIP(a), net.ParseIP(b)
+	if x == nil || y == nil {
+		return a == b
+	}
+	if (x.To4() == nil) != (y.To4() == nil) {
+		return false
+	}
+	return x.IsUnspecified() || y.IsUnspecified() || x.Equal(y)
+}
+
+// heldBy says whether a listener keeps w from being bound: certainly, or maybe,
+// as an IPv6 wildcard socket that may or may not take IPv4 too.
+func heldBy(w wanted, l listener) (certain, maybe bool) {
+	v4 := l.ip.To4() != nil
+	if w.ip == "" {
+		return v4, !v4
+	}
+	ip := net.ParseIP(w.ip)
+	switch {
+	case ip.To4() != nil && v4:
+		return ip.IsUnspecified() || l.ip.IsUnspecified() || ip.Equal(l.ip), false
+	case ip.To4() != nil:
+		return false, l.ip.IsUnspecified()
+	case v4:
+		return false, false
+	}
+	return ip.IsUnspecified() || l.ip.IsUnspecified() || ip.Equal(l.ip), false
+}
+
+// replacedContainers are what this Up stops holding ports.
+type replacedContainers struct {
+	names map[string]bool // recreated or removed
+	// hostNetwork are those among them in the host's namespace, whose sockets
+	// cannot be told from others.
+	hostNetwork map[string]bool
+}
+
+// portCheck is one wanted port. own is the service's container; others are the
+// services that want an overlapping one.
+func portCheck(w wanted, own string, replaced replacedContainers, published []orchestrator.PublishedPort, sight visibility, others []string) Check {
+	check := Check{ID: CheckPort, Resource: Resource{Kind: Port, Name: w.String(), Service: w.service}}
+	answer := func(status CheckStatus, text, remedy string) Check {
+		check.Status, check.Detail, check.Remedy = status, text, remedy
+		return check
+	}
+	released := func(name string) bool { return name == own || replaced.names[name] }
+	var mine []orchestrator.PublishedPort
+	for _, p := range published {
+		if p.Port != w.port || p.Protocol != w.proto || !overlaps(w.ip, p.HostIP) {
+			continue
+		}
+		if !released(p.Container) {
+			return answer(CheckFail, "container "+p.Container+" publishes it", "stop that container or publish another port")
+		}
+		mine = append(mine, p)
+	}
+	// An engine holds a published port as ordinary sockets of the host: those of
+	// a container this Up releases go with it.
+	ours := func(ip net.IP) bool {
+		return slices.ContainsFunc(mine, func(p orchestrator.PublishedPort) bool {
+			held := net.ParseIP(p.HostIP)
+			return held == nil || held.IsUnspecified() || held.Equal(ip)
+		})
+	}
+	var certain, maybe bool
+	for _, l := range sight.listeners {
+		if l.port != w.port || l.protocol != w.proto || ours(l.ip) {
+			continue
+		}
+		c, m := heldBy(w, l)
+		certain, maybe = certain || c, maybe || m
+	}
+	hostNetwork := replaced.hostNetwork[own]
+	for name := range replaced.hostNetwork {
+		hostNetwork = hostNetwork || released(name)
+	}
+	switch {
+	case (certain || maybe) && hostNetwork:
+		return answer(CheckUnknown, "a socket on this host holds it, which may belong to a container this Up replaces", "")
+	// A client's UDP socket looks like a server's.
+	case (certain || maybe) && w.proto == "udp":
+		return answer(CheckUnknown, "a UDP socket on this host uses it", "")
+	case certain:
+		return answer(CheckFail, "a process on this host listens on it", "stop that process or publish another port")
+	case maybe:
+		return answer(CheckUnknown, "a socket on this host listens on it over IPv6", "")
+	case len(others) > 0:
+		return answer(CheckUnknown, "also published by service "+strings.Join(others, ", ")+"; both cannot hold it at once", "")
+	case len(mine) > 0:
+		return answer(CheckPass, "held by container "+mine[0].Container+", which this Up replaces", "")
+	case !sight.seen || w.proto != "tcp" && w.proto != "udp":
+		return answer(CheckUnknown, "no container publishes it; Dill cannot see other processes of the engine's host", "")
+	}
+	return answer(CheckPass, "nothing holds it", "")
+}
+
+// starting reports a container this Up would start, new or not.
+func startsContainer(v Verb) bool {
+	return v == VerbCreate || v == VerbRecreate || v == VerbStart || v == VerbRestart
+}
+
+func portChecks(cfg *config.DillConfig, stack string, changes []Change, found observed) []Check {
+	replaced := replacedContainers{names: map[string]bool{}, hostNetwork: map[string]bool{}}
+	for _, c := range changes {
+		if c.Resource.Kind == Container && (c.Verb == VerbRecreate || c.Verb == VerbRemove) {
+			replaced.names[c.Resource.Name] = true
+		}
+	}
+	live := map[string]*orchestrator.LiveConfig{}
+	for _, l := range found.live {
+		live[l.Name] = l.Live
+	}
+	var ports []wanted
+	for _, c := range changes {
+		service := cfg.Services[c.Resource.Service]
+		if c.Resource.Kind != Container || !startsContainer(c.Verb) || service == nil {
+			continue
+		}
+		declared, err := config.NormalizePorts(service.Ports)
+		if err != nil {
+			continue // validated before
+		}
+		for _, p := range declared {
+			if n, err := strconv.Atoi(p.Published); err == nil && n > 0 {
+				ports = append(ports, wanted{service: c.Resource.Service, ip: p.HostIP, port: n, proto: p.Protocol})
+			}
+		}
+	}
+	var out []Check
+	for _, w := range ports {
+		var others []string
+		for _, o := range ports {
+			if o.service != w.service && o.port == w.port && o.proto == w.proto && overlaps(w.ip, o.ip) {
+				others = append(others, o.service)
+			}
+		}
+		slices.Sort(others)
+		own := cfg.Services[w.service].EffectiveContainerName(stack, w.service)
+		mine := replacedContainers{names: replaced.names, hostNetwork: map[string]bool{}}
+		for name, l := range live {
+			if (name == own || replaced.names[name]) && l != nil && l.NetworkMode == "host" {
+				mine.hostNetwork[name] = true
+			}
+		}
+		out = append(out, portCheck(w, own, mine, found.published, found.sight, slices.Compact(others)))
+	}
+	return out
+}
+
+// bindPaths is where the engine is known to see this host's files: the project's
+// own folder that relative sources resolve against.
+type bindPaths struct {
+	root, bindRoot string // links resolved; bindRoot may be empty
+	ship           *shipPlan
+}
+
+// within is path relative to base, when it is inside it.
+func within(base, path string) (string, bool) {
+	rel, err := filepath.Rel(base, path)
+	return rel, base != "" && err == nil && filepath.IsLocal(rel)
+}
+
+// missingAsShown reports that path, inside base, is missing where no link leads
+// it elsewhere.
+func missingAsShown(base, rel string) bool {
+	path := base
+	for _, part := range strings.Split(rel, string(filepath.Separator)) {
+		path = filepath.Join(path, part)
+		info, err := os.Lstat(path)
+		if errors.Is(err, fs.ErrNotExist) || errors.Is(err, syscall.ENOTDIR) {
+			return true
+		}
+		if err != nil || info.Mode()&fs.ModeSymlink != 0 {
+			return false
+		}
+	}
+	return false
+}
+
+// shipped reports a source ShipBinds makes or fills.
+func (p bindPaths) shipped(source string) bool {
+	if p.ship == nil {
+		return false
+	}
+	makes := func(rel string) bool {
+		abs := filepath.Join(p.bindRoot, filepath.FromSlash(rel))
+		return abs == source || strings.HasPrefix(abs, source+string(filepath.Separator))
+	}
+	return slices.ContainsFunc(p.ship.files, func(f shipFile) bool { return makes(f.rel) }) ||
+		slices.ContainsFunc(p.ship.folders, func(f shipFolder) bool { return makes(f.rel) })
+}
+
+// check looks at one bind source. The engine sees the folder relative sources
+// resolve against at the same path, which the host asks of its callers; of any
+// other path nothing is known.
+func (p bindPaths) check(source string) (CheckStatus, string, string) {
+	source = filepath.Clean(source)
+	if p.shipped(source) {
+		return CheckPass, "Dill puts it there before it starts containers", ""
+	}
+	base := cmp.Or(p.bindRoot, p.root)
+	rel, shown := within(base, source)
+	info, err := os.Stat(source)
+	switch {
+	case errors.Is(err, fs.ErrNotExist) || errors.Is(err, syscall.ENOTDIR):
+		if shown && missingAsShown(base, rel) {
+			return CheckFail, "it does not exist", "create it on the engine's host"
+		}
+		return CheckUnknown, "it is not here; Dill cannot tell whether the engine's host has it", ""
+	case err != nil:
+		return CheckUnknown, "it cannot be read here", ""
+	case !shown:
+		return CheckUnknown, "it is here; Dill cannot tell what the engine's host has at that path", ""
+	}
+	// Under BindRoot the project says what belongs there.
+	if p.bindRoot != "" && rel != "." {
+		if project, err := os.Stat(filepath.Join(p.root, rel)); err == nil && project.IsDir() != info.IsDir() {
+			kind := func(dir bool) string {
+				if dir {
+					return "a folder"
+				}
+				return "a file"
+			}
+			return CheckFail, "it is " + kind(info.IsDir()) + " and the project has " + kind(project.IsDir()) + " there",
+				"move it aside on the engine's host"
+		}
+	}
+	return CheckPass, "it exists", ""
+}
+
+// bindChecks looks at the binds of the containers this Up starts and of the hook
+// jobs it runs.
+func bindChecks(cfg *config.DillConfig, changes []Change, hooks []plan.HookStep, paths bindPaths) []Check {
+	var out []Check
+	add := func(service, job string, workload *config.Service) {
+		mounts, err := workload.NormalizedVolumes()
+		if err != nil {
+			return // validated before
+		}
+		for _, m := range mounts {
+			if m.Type != "bind" {
+				continue
+			}
+			status, text, remedy := paths.check(m.Source)
+			if job != "" {
+				text = "job " + job + ": " + text
+			}
+			out = append(out, Check{ID: CheckBindSource, Status: status,
+				Resource: Resource{Kind: Bind, Name: m.Source, Service: service}, Detail: text, Remedy: remedy})
+		}
+	}
+	for _, c := range changes {
+		if service := cfg.Services[c.Resource.Service]; c.Resource.Kind == Container && startsContainer(c.Verb) && service != nil {
+			add(c.Resource.Service, "", service)
+		}
+	}
+	seen := map[string]bool{}
+	var run func(string)
+	run = func(name string) {
+		job := cfg.Jobs[name]
+		if job == nil || job.Manual() || seen[name] {
+			return
+		}
+		seen[name] = true
+		for _, dep := range job.AfterJobs {
+			run(dep)
+		}
+		add("", name, job.Workload())
+	}
+	for _, hook := range hooks {
+		if !hook.Manual {
+			run(hook.Job)
+		}
+	}
+	return out
+}
+
+// checks are those of an Up, in a fixed order.
+func (ev *evaluated) checks(changes []Change, hooks []plan.HookStep, found observed) []Check {
+	paths := bindPaths{root: ev.root, bindRoot: ev.bindRoot, ship: ev.ship}
+	out := append(bindChecks(ev.cfg, changes, hooks, paths), portChecks(ev.cfg, ev.stack, changes, found)...)
+	for i := range out {
+		c := &out[i]
+		c.Detail, c.Remedy = detail(c.Detail, ev.values), detail(c.Remedy, ev.values)
+		// A path can be made of a variable.
+		if c.Resource.Kind == Bind {
+			c.Resource.Name = remove(c.Resource.Name, ev.values)
+		}
+	}
+	slices.SortStableFunc(out, func(a, b Check) int {
+		return cmp.Or(cmp.Compare(a.ID, b.ID), cmp.Compare(a.Resource.Service, b.Resource.Service),
+			cmp.Compare(a.Resource.Name, b.Resource.Name), cmp.Compare(a.Detail, b.Detail))
+	})
+	if out = slices.Compact(out); out == nil {
+		return []Check{}
+	}
+	return out
+}
+
+// checkFailure is the refusal of an Apply whose checks fail, or nil.
+func checkFailure(checks []Check) *Error {
+	var failed []Check
+	var text []string
+	for _, c := range checks {
+		if c.Status != CheckFail {
+			continue
+		}
+		failed = append(failed, c)
+		text = append(text, checkText(c))
+	}
+	if failed == nil {
+		return nil
+	}
+	return &Error{Reason: ReasonCheckFailed, Detail: cut(strings.Join(text, "; "), MaxDetailBytes), Checks: failed}
+}
+
+func checkText(c Check) string {
+	text := c.ID + " " + string(c.Resource.Kind) + " " + c.Resource.Name
+	if c.Resource.Service != "" {
+		text += " (service " + c.Resource.Service + ")"
+	}
+	return cut(text+": "+c.Detail, MaxDetailBytes)
+}
+
+// images lists what the recipe runs.
+func images(ctx context.Context, engine orchestrator.Engine, cfg *config.DillConfig, request Request) ([]PlanImage, error) {
+	type key struct{ reference, platform, pull string }
+	found := map[key]*PlanImage{}
+	use := func(k key) *PlanImage {
+		if found[k] == nil {
+			found[k] = &PlanImage{Reference: k.reference, Platform: k.platform, Pull: PullPolicy(k.pull)}
+		}
+		return found[k]
+	}
+	for name, s := range cfg.Services {
+		image := use(key{s.Image, s.Platform, cmp.Or(string(request.Pull), s.PullPolicy, string(PullMissing))})
+		image.Services = append(image.Services, name)
+	}
+	// As up does, Request.Pull leaves jobs as they are configured.
+	for name, j := range cfg.Jobs {
+		image := use(key{j.Image, "", cmp.Or(j.PullPolicy, string(PullMissing))})
+		image.Jobs = append(image.Jobs, name)
+	}
+	out := make([]PlanImage, 0, len(found))
+	for _, image := range found {
+		id, err := engine.LocalImageID(orchestrator.WithPlatform(ctx, image.Platform), image.Reference)
+		if err != nil {
+			return nil, err
+		}
+		image.ID = id
+		slices.Sort(image.Services)
+		slices.Sort(image.Jobs)
+		out = append(out, *image)
+	}
+	slices.SortFunc(out, func(a, b PlanImage) int {
+		return cmp.Or(cmp.Compare(a.Reference, b.Reference), cmp.Compare(a.Platform, b.Platform), cmp.Compare(a.Pull, b.Pull))
+	})
+	return out, nil
+}
+
+// createdImages is the local image of every service this Up creates a container
+// for, which the review digest holds: a tag that moves before Apply is a change.
+func createdImages(ctx context.Context, engine orchestrator.Engine, cfg *config.DillConfig, p *plan.Plan) (map[string]string, error) {
+	out := map[string]string{}
+	for _, change := range p.Changes {
+		if change.Kind != plan.KindCreate && change.Kind != plan.KindRecreate {
+			continue
+		}
+		s := cfg.Services[change.Service]
+		id, err := engine.LocalImageID(orchestrator.WithPlatform(ctx, s.Platform), s.Image)
+		if err != nil {
+			return nil, err
+		}
+		out[change.Service] = id
+	}
+	return out, nil
+}

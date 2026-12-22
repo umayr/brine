@@ -32,6 +32,29 @@ func DiscoverCapabilities(engine string) (Capabilities, error) {
 	}
 }
 
+// The IDs of what an engine can lack.
+const (
+	LimitDevices         = "capability.devices"
+	LimitNetworkMode     = "capability.network_mode"
+	LimitLogDriver       = "capability.log_driver"
+	LimitLogRotation     = "capability.log_rotation"
+	LimitUnpublishedPort = "capability.unpublished_port"
+	LimitMultiNetwork    = "capability.multi_network"
+)
+
+// CapabilityLimit is one thing a service needs and the engine lacks.
+type CapabilityLimit struct {
+	ID      string
+	Service string
+	Message string
+}
+
+// CapabilityError is a configuration the engine cannot run. Its text is that of
+// the first limit.
+type CapabilityError struct{ Limits []CapabilityLimit }
+
+func (e *CapabilityError) Error() string { return e.Limits[0].Message }
+
 // ValidateCapabilities rejects unsupported intent before any deployment mutation.
 // It does not replace configuration validation or target-side checks.
 func ValidateCapabilities(engine string, services map[string]*config.Service) error {
@@ -44,23 +67,27 @@ func ValidateCapabilities(engine string, services map[string]*config.Service) er
 		names = append(names, name)
 	}
 	sort.Strings(names)
+	var limits []CapabilityLimit
 	for _, name := range names {
 		svc := services[name]
 		if svc == nil {
 			return fmt.Errorf("service %q: nil service", name)
 		}
+		lacks := func(id, format string, args ...any) {
+			limits = append(limits, CapabilityLimit{ID: id, Service: name, Message: fmt.Sprintf("service %q: "+format, append([]any{name}, args...)...)})
+		}
 		if !caps.Devices && len(svc.Devices) > 0 {
-			return fmt.Errorf("service %q: %s adapter does not support device mappings", name, caps.Engine)
+			lacks(LimitDevices, "%s adapter does not support device mappings", caps.Engine)
 		}
 		if caps.Engine == "podman" && svc.NetworkMode != "" && svc.NetworkMode != "host" && svc.NetworkMode != "none" {
-			return fmt.Errorf("service %q: podman adapter does not support network mode %q (supported: host, none)", name, svc.NetworkMode)
+			lacks(LimitNetworkMode, "podman adapter does not support network mode %q (supported: host, none)", svc.NetworkMode)
 		}
 		if l := svc.Logging; l != nil {
 			if !slices.Contains(caps.LogDrivers, l.Driver) {
-				return fmt.Errorf("service %q: %s adapter does not support the %q log driver (supported: %s)", name, caps.Engine, l.Driver, strings.Join(caps.LogDrivers, ", "))
+				lacks(LimitLogDriver, "%s adapter does not support the %q log driver (supported: %s)", caps.Engine, l.Driver, strings.Join(caps.LogDrivers, ", "))
 			}
 			if !caps.LogRotation && (l.MaxFile != nil || l.Compress != nil) {
-				return fmt.Errorf("service %q: %s adapter supports only logging maxSize; maxFile and compress are not supported", name, caps.Engine)
+				lacks(LimitLogRotation, "%s adapter supports only logging maxSize; maxFile and compress are not supported", caps.Engine)
 			}
 		}
 		if !caps.UnpublishedPorts {
@@ -70,12 +97,19 @@ func ValidateCapabilities(engine string, services map[string]*config.Service) er
 			}
 			for _, p := range ports {
 				if strings.TrimSpace(p.Published) == "" {
-					return fmt.Errorf("service %q: podman adapter does not support unpublished port %s/%s", name, p.Target, p.Protocol)
+					lacks(LimitUnpublishedPort, "podman adapter does not support unpublished port %s/%s", p.Target, p.Protocol)
 				}
 			}
 		}
 	}
+	if len(limits) > 0 {
+		return &CapabilityError{Limits: limits}
+	}
 	return nil
+}
+
+func multiNetworkLimit(service, message string) error {
+	return &CapabilityError{Limits: []CapabilityLimit{{ID: LimitMultiNetwork, Service: service, Message: message}}}
 }
 
 // ValidateMultiNetwork rejects, before any mutation, a service attached to
@@ -86,5 +120,5 @@ func ValidateMultiNetwork(engine, version string, major uint64, service string, 
 	if engine != "podman" || attachments <= 1 || major >= 5 {
 		return nil
 	}
-	return fmt.Errorf("service %q: %d network attachments need Podman 5 or newer for name resolution across networks (server is Podman %s); attach the service to a single network or use Podman 5+", service, attachments, version)
+	return multiNetworkLimit(service, fmt.Sprintf("service %q: %d network attachments need Podman 5 or newer for name resolution across networks (server is Podman %s); attach the service to a single network or use Podman 5+", service, attachments, version))
 }

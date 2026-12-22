@@ -39,3 +39,25 @@ func (p *PodmanEngine) Identity(ctx context.Context) (daemonID, graphRoot string
 	}
 	return "", info.Store.GraphRoot, rootlessUID, nil
 }
+
+// HostIdentity is the hostname and kernel release of the machine the engine
+// runs on.
+func (d *DockerEngine) HostIdentity(ctx context.Context) (hostname, kernel string, err error) {
+	info, err := d.cli.Info(ctx)
+	if err != nil {
+		return "", "", err
+	}
+	return info.Name, info.KernelVersion, nil
+}
+
+// HostIdentity is DockerEngine.HostIdentity for Podman.
+func (p *PodmanEngine) HostIdentity(ctx context.Context) (hostname, kernel string, err error) {
+	info, err := system.Info(p.operationContext(ctx), nil)
+	if err != nil {
+		return "", "", err
+	}
+	if info == nil || info.Host == nil {
+		return "", "", errors.New("Podman reported no host")
+	}
+	return info.Host.Hostname, info.Host.Kernel, nil
+}

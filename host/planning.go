@@ -265,7 +265,8 @@ func (h *Host) dryRun(ctx context.Context, ev *evaluated) (*preparedUp, error) {
 func (h *Host) review(ev *evaluated, files config.SecretFiles, engineID string, computed *plan.Plan, found observed) (Plan, error) {
 	request, cfg, stack := ev.request, ev.cfg, ev.stack
 	found.ship = ev.ship.changes()
-	result := Plan{Stack: stack, Action: Up, Changes: changes(cfg, stack, computed, found), Hooks: []Hook{}}
+	result := Plan{Stack: stack, Action: Up, Changes: changes(cfg, stack, computed, found), Hooks: []Hook{}, Images: found.images}
+	result.Checks = ev.checks(result.Changes, computed.Hooks, found)
 	for _, hook := range computed.Hooks {
 		result.Hooks = append(result.Hooks, Hook{Phase: hook.Phase, Job: hook.Job, Services: hook.Services, Manual: hook.Manual})
 	}
@@ -283,7 +284,8 @@ func (h *Host) review(ev *evaluated, files config.SecretFiles, engineID string, 
 		Plan    *core.Plan
 		Live    []liveState
 		Changes []Change
-	}{request, stack, engineID, marshal(cfg), files.Mounts, files.JobMounts, computed, found.live, result.Changes[:len(result.Changes)-len(found.kept)]})
+		Images  map[string]string `json:",omitempty"`
+	}{request, stack, engineID, marshal(cfg), files.Mounts, files.JobMounts, computed, found.live, result.Changes[:len(result.Changes)-len(found.kept)], found.created})
 	if review == nil {
 		return Plan{}, &Error{Reason: ReasonInternal}
 	}
@@ -381,6 +383,13 @@ type observed struct {
 	pulls []Change
 	kept  []Change
 	ship  []Change // files and folders ShipBinds puts into BindRoot
+	// images are what the recipe runs and created the local image of each
+	// service a container is created for.
+	images  []PlanImage
+	created map[string]string
+	// published and sight are what holds host ports.
+	published []orchestrator.PublishedPort
+	sight     visibility
 }
 
 func observe(ctx context.Context, engine orchestrator.Engine, ev *evaluated, p *plan.Plan) (observed, error) {
@@ -397,9 +406,27 @@ func observe(ctx context.Context, engine orchestrator.Engine, ev *evaluated, p *
 		return out, err
 	}
 	if len(request.Services) == 0 && !request.Prune {
-		out.kept, err = kept(ctx, engine, cfg, stack)
+		if out.kept, err = kept(ctx, engine, cfg, stack); err != nil {
+			return out, err
+		}
 	}
-	return out, err
+	if out.images, err = images(ctx, engine, cfg, request); err != nil {
+		return out, err
+	}
+	if out.created, err = createdImages(ctx, engine, cfg, p); err != nil {
+		return out, err
+	}
+	ports, ok := engine.(interface {
+		ListPublishedPorts(context.Context) ([]orchestrator.PublishedPort, error)
+	})
+	if !ok {
+		return out, &Error{Reason: ReasonInternal}
+	}
+	if out.published, err = ports.ListPublishedPorts(ctx); err != nil {
+		return out, err
+	}
+	out.sight = look(ctx, engine)
+	return out, nil
 }
 
 // containers reads every container the plan speaks of.
@@ -635,6 +662,7 @@ func ranToCompletion(cfg *config.DillConfig, service, state string) bool {
 // planError gives a failure met while planning its reason.
 func planError(ctx context.Context, err error, values []string) error {
 	var failure *Error
+	var lacking *orchestrator.CapabilityError
 	switch {
 	case ctx.Err() != nil:
 		return contextError(ctx)
@@ -653,8 +681,20 @@ func planError(ctx context.Context, err error, values []string) error {
 	// Compute and the broker check say only this of a stack a broker manages.
 	case errors.Is(err, config.ErrSecretUnavailable):
 		return &Error{Reason: ReasonBrokerManaged}
+	case errors.As(err, &lacking):
+		return &Error{Reason: ReasonEngineError, Detail: detail(err.Error(), values), Checks: capabilityChecks(lacking, values)}
 	}
 	return &Error{Reason: ReasonEngineError, Detail: detail(err.Error(), values)}
+}
+
+// capabilityChecks are what the engine lacks, as checks.
+func capabilityChecks(lacking *orchestrator.CapabilityError, values []string) []Check {
+	out := make([]Check, 0, len(lacking.Limits))
+	for _, limit := range lacking.Limits {
+		out = append(out, Check{ID: limit.ID, Status: CheckFail, Resource: Resource{Kind: Container, Service: limit.Service},
+			Detail: detail(limit.Message, values)})
+	}
+	return out
 }
 
 // marshal returns nil for what cannot be encoded.

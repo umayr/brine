@@ -161,7 +161,7 @@ func (p *PodmanEngine) CheckNetworkAttachments(service string, attachments int) 
 	v := bindings.ServiceVersion(p.conn)
 	if v == nil {
 		if attachments > 1 {
-			return fmt.Errorf("service %q: cannot determine the Podman server version; multiple network attachments need Podman 5 or newer", service)
+			return multiNetworkLimit(service, fmt.Sprintf("service %q: cannot determine the Podman server version; multiple network attachments need Podman 5 or newer", service))
 		}
 		return nil
 	}

@@ -125,4 +125,8 @@ type Info struct {
 	// SecretFiles reports whether this engine can run stacks with secret
 	// files. Rootless and user-namespace engines cannot.
 	SecretFiles bool
+	// Checks reports that an Up is planned with [Plan.Checks] and applied only
+	// if none fails. A Plan without checks from a host that does not report it
+	// says nothing about them.
+	Checks bool
 }

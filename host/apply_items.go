@@ -230,6 +230,15 @@ func (a *applyRun) finish(ctx context.Context, err error) (Result, error) {
 			a.settle(err, outcome, reason, text)
 			records = a.records()
 		})
+	} else if reason == ReasonCheckFailed {
+		// A declined record has no other place to say why, and a repeated
+		// request ID is answered from it.
+		for _, c := range a.failed {
+			records = append(records, coordination.RequestResource{
+				Kind: string(c.Resource.Kind), Name: c.Resource.Name, Service: c.Resource.Service,
+				Verb: string(VerbNone), State: string(ResourceNotAttempted), Reason: string(reason), Detail: checkText(c),
+			})
+		}
 	}
 	a.out.emit(EventOperationFinished, nil, "", reason, text)
 	if applyHook != nil {
@@ -258,7 +267,12 @@ func (a *applyRun) finish(ctx context.Context, err error) (Result, error) {
 	if errors.As(err, &refusal) && refusal.Reason == reason {
 		return res, refusal
 	}
-	return res, &Error{Reason: reason, Detail: text}
+	answer := &Error{Reason: reason, Detail: text}
+	var lacking *orchestrator.CapabilityError
+	if !started && errors.As(err, &lacking) {
+		answer.Checks = capabilityChecks(lacking, a.valuesOrNil())
+	}
+	return res, answer
 }
 
 // conclude gives the outcome of Deploy's error.

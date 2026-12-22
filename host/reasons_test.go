@@ -20,6 +20,7 @@ var contractReasons = []string{
 	"secret_file_external", "secret_file_unavailable", "secret_files_unsupported",
 	"secret_unavailable", "stack_blocked", "stack_busy", "state_unavailable", "timeout",
 	"unhealthy", "unsupported", "bind_conflict", "update_interrupted",
+	"check_failed",
 }
 
 func TestReasonCodesAreAContract(t *testing.T) {
