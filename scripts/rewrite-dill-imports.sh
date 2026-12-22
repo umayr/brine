@@ -9,6 +9,7 @@
 #   git merge -X subtree=dill <branch fetched from the old repository>
 #   <this script>, then commit
 #   git merge main
+# Git moves a file the branch added to core/ along, but asks to confirm it: git add.
 set -euo pipefail
 cd "$(git rev-parse --show-toplevel)"
 old='"github\.com/umayr/dill/'

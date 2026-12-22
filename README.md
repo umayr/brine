@@ -16,7 +16,8 @@ your homelab into a Kubernetes cluster.
 Dill remains the source of truth for configuration and lifecycle. Brine stores stack
 files and renders the UI. Both are in this repository and share one version;
 Dill also works without Brine, as the `dill` program of each release. Plans,
-deploys and other lifecycle actions go through Brine's agent, on this machine or a paired host, which runs the Dill library;
+deploys and other lifecycle actions go through Brine's agent, on this machine or a
+paired host, which runs the Dill library;
 Brine talks to the container engine directly for container and image views.
 
 ## Features
@@ -670,6 +671,7 @@ internal/httpx       Request timeouts and detached command contexts
 internal/pkl         Pkl source helpers (engine/name detection)
 internal/store       Filesystem stack and recipe stores
 internal/web         HTMX handlers, templates, embedded assets
+dill                 Dill: schema, command line and engine work (Brine uses dill/host)
 ```
 
 ## Limitations

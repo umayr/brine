@@ -36,9 +36,9 @@ import (
 // and Dill's host package on a throwaway engine.
 //
 // Set BRINE_DEPLOY_TEST_HOST to the engine's API address (tcp://127.0.0.1:2375)
-// and have pkl and git on the path. Set BRINE_DEPLOY_TEST_DILL_DIR to Dill's
-// module folder (go list -m -f '{{.Dir}}' github.com/umayr/dill). It deploys alpine:3.22 under stacks named
-// b4d-<random> and removes what it made.
+// and have pkl and git on the path. Where this repository is not available, set
+// BRINE_DEPLOY_TEST_DILL_DIR to a folder with a copy of dill.pkl. It deploys
+// alpine:3.22 under stacks named b4d-<random> and removes what it made.
 func TestPairedWebhookDeploys(t *testing.T) {
 	address := os.Getenv("BRINE_DEPLOY_TEST_HOST")
 	if address == "" {
