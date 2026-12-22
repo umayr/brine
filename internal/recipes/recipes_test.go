@@ -9,8 +9,8 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/umayr/brine/dill/host"
 	"github.com/umayr/brine/internal/pkl"
-	"github.com/umayr/dill/host"
 )
 
 const amends = `amends "` + pkl.SchemaURI + `"`
