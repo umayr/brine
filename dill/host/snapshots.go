@@ -102,7 +102,8 @@ const (
 type SnapshotStep struct {
 	Service string
 	Action  SnapshotAction
-	// Detail says why a [SnapshotNotNeeded] is one.
+	// Detail says why a [SnapshotNotNeeded] is one, and how long a restore
+	// may run.
 	Detail string `json:",omitempty"`
 	// WhileRunning means the service is not stopped for the save. It and
 	// SharedWith are of a [SnapshotSave] only.
@@ -223,7 +224,8 @@ func snapshotSteps(cfg *config.DillConfig, request Request, computed *plan.Plan,
 				safety.WhileRunning = s.Snapshot.WhileRunning()
 			}
 			step := SnapshotStep{Service: change.Service, Action: SnapshotRestore, SnapshotID: id,
-				Stops: found.stops[change.Service], SharedWith: found.shared[change.Service]}
+				Stops: found.stops[change.Service], SharedWith: found.shared[change.Service],
+				Detail: "It may run for " + core.RestoreTimeout(s.Snapshot).String() + ", which the deployment's time limit does not include."}
 			if record, ok := found.records[id]; ok {
 				step.Created, step.ImageID = record.Created, record.ImageID
 			}
@@ -281,7 +283,9 @@ func snapshotChecks(cfg *config.DillConfig, request Request, steps []SnapshotSte
 			add(step.Service, CheckFail, "service "+step.Service+" saves its data while running and is not running",
 				"start it first, or skip this service's snapshot")
 		}
-		if t := cfg.Services[step.Service].Snapshot.Timeout; t != nil && time.Duration(*t)*time.Second > bound {
+		// A restore and its safety copy have a limit of their own.
+		if t := cfg.Services[step.Service].Snapshot.Timeout; step.Action == SnapshotSave && step.Kind != SnapshotSafety &&
+			t != nil && time.Duration(*t)*time.Second > bound {
 			add(step.Service, CheckUnknown, fmt.Sprintf("the %s of service %s may take %s, but the request's Timeout of %s ends it first",
 				step.Action, step.Service, time.Duration(*t)*time.Second, bound), "give the request a longer Timeout")
 		}

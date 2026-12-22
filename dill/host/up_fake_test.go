@@ -45,6 +45,8 @@ type upEngine struct {
 	log       []string
 	// refuse fails each matching request, as an engine that answers no.
 	refuse func(method, path string) bool
+	// restores is how long a restore command runs.
+	restores time.Duration
 }
 
 type fault string
@@ -222,6 +224,16 @@ func (e *upEngine) serve(w http.ResponseWriter, r *http.Request, body []byte) {
 			}
 			w.WriteHeader(http.StatusNoContent)
 		case verb == "wait":
+			var command []string
+			json.Unmarshal(c.config["Cmd"], &command)
+			if e.restores > 0 && slices.Contains(command, "load") {
+				// Held under the lock: nothing else calls while one runs.
+				select {
+				case <-r.Context().Done():
+					return
+				case <-time.After(e.restores):
+				}
+			}
 			reply(map[string]any{"StatusCode": 0})
 		case verb == "rename":
 			c.name = r.URL.Query().Get("name")
@@ -378,6 +390,8 @@ type upRig struct {
 	vars           map[string]string
 	rollback       bool
 	prune          bool
+	restore        map[string]string
+	images         map[string]string // pins, which a restore needs
 }
 
 func newUpRig(t *testing.T, recipe string, files map[string]string) *upRig {
@@ -420,7 +434,7 @@ func (r *upRig) write(rel, body string) {
 }
 
 func (r *upRig) request() host.Request {
-	return host.Request{Action: host.Up, Stack: "app", Rollback: r.rollback, Prune: r.prune, Timeout: 3 * time.Second,
+	return host.Request{Action: host.Up, Stack: "app", Rollback: r.rollback, Prune: r.prune, Restore: maps.Clone(r.restore), Images: maps.Clone(r.images),Timeout: 3 * time.Second,
 		Recipe: &host.Recipe{Root: r.root, Entrypoint: "app/main.pkl", BindRoot: r.bindRoot, ShipBinds: true, Variables: maps.Clone(r.vars)}}
 }
 

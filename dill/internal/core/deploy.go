@@ -515,8 +515,12 @@ func Deploy(ctx context.Context, cfg *Config, o DeployOptions) error {
 		afterUp[n] = config.MatchedJobs(selected[n].Hooks, "afterUp", hookChange(a))
 		post = append(post, afterUp[n]...)
 	}
-	var runCtx context.Context
-	var cancel context.CancelFunc
+	var runCtx *deployClock
+	// The graph's own limit is past anything the clock allows.
+	limit := o.Timeout
+	for _, need := range saves.restoring {
+		limit += restoreBound(need.spec)
+	}
 	graph.BeforeAction(func(c context.Context, n string, a dag.Action) error {
 		if a == dag.ActionNoop || a == dag.ActionRestart {
 			return nil
@@ -524,16 +528,24 @@ func Deploy(ctx context.Context, cfg *Config, o DeployOptions) error {
 		if saves.restoring[n] != nil && saves.restoring[n].containerID != "" {
 			a = dag.ActionRecreate // as the plan and the jobs have it
 		}
-		// A restore that has begun is not interrupted because another service
-		// failed; only the caller's context and its own limit end it.
-		if saves.restoring[n] != nil {
+		// Before the jobs, which may change the data.
+		if need := saves.restoring[n]; need != nil {
 			if err := c.Err(); err != nil {
 				return err
 			}
+			// A restore that has begun is not interrupted by the
+			// deployment's time limit or another service's failure; only the
+			// caller's context and its own limit end it.
+			resume := runCtx.pause()
+			bounded, done := context.WithTimeout(ctx, restoreBound(need.spec))
+			err := saves.save(bounded, n)
+			done()
+			resume()
+			if err != nil {
+				return err
+			}
 			c = runCtx
-		}
-		// Before the jobs, which may change the data.
-		if err := saves.save(c, n); err != nil {
+		} else if err := saves.save(c, n); err != nil {
 			return err
 		}
 		return before.run(c, config.MatchedJobs(selected[n].Hooks, "beforeUp", hookChange(a)))
@@ -550,9 +562,9 @@ func Deploy(ctx context.Context, cfg *Config, o DeployOptions) error {
 		skippedMu.Unlock()
 		return saves.created(c, n)
 	})
-	runCtx, cancel = context.WithTimeout(ctx, o.Timeout)
-	defer cancel()
-	err = graph.Run(runCtx, engine, o.Stack, o.Timeout, actions, o.Progress, sink)
+	runCtx, stop := newDeployClock(ctx, o.Timeout)
+	defer stop()
+	err = graph.Run(runCtx, engine, o.Stack, limit, actions, o.Progress, sink)
 	if err != nil && len(skipped) > 0 {
 		slices.Sort(skipped)
 		err = fmt.Errorf("%w; afterUp jobs not run: %s (the next up does not run them for a container it keeps; use dill job)", err, strings.Join(slices.Compact(skipped), ", "))

@@ -122,7 +122,9 @@
 //
 // The request's Timeout bounds a save too; the block's timeout does not extend
 // it. A plan says so, with an unknown [CheckSnapshot], when the block allows
-// longer.
+// longer. A restore is not bounded by it, nor is its safety save: each command
+// may run for the block's timeout, or six hours when it has none, and the
+// request's Timeout stands still until the restore is over.
 //
 // Request.SkipSnapshots replaces the named services without saving. A keep
 // limit marks older saved snapshots [SnapshotExpired]; the newest saved

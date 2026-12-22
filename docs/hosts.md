@@ -734,7 +734,9 @@ copy of the current data first. Everything written after the snapshot's time is
 lost. You type the stack's name to confirm. "Go back to this version" offers the
 matching snapshot, unticked. No trigger, Git deploy, retry or failed update
 restores. The review names the deploy it runs again and says when the current
-source differs; deploy triggers are not paused.
+source differs; deploy triggers are not paused. A restore has its own time
+limit, which the review shows: the snapshot block's `timeout`, or six hours. The
+deploy's time limit does not count while it runs.
 
 The host keeps snapshots by stack name, so it also lists those of a deleted
 stack of the same name, and those Brine no longer has a record of. The list
