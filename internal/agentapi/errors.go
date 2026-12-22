@@ -8,6 +8,10 @@ import (
 
 const errorDomain = "brine.agent"
 
+// PullLoginText is the error an agent puts in a pull's progress when the
+// engine's answer is definitely a missing or wrong login.
+const PullLoginText = "the engine reported that the registry needs a login"
+
 // Reason is the fixed code an agent gives for a failed call.
 type Reason string
 

@@ -47,6 +47,8 @@ type Engine struct {
 	// it. Without PodmanHealth that list is missing, as on Docker.
 	Health       string
 	PodmanHealth string
+	// Volumes is the answer to the volume list, which fails when it is empty.
+	Volumes string
 }
 
 func (f *Engine) Set(change func(*Engine)) {
@@ -61,6 +63,7 @@ func (f *Engine) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	rootless, uid, noUser := f.Rootless, f.UID, f.NoUser
 	hung, hangs, stopHangs, pullStatus := f.Hung, f.PullHangs, f.StopHangs, f.PullStatus
 	health, podmanHealth := f.Health, f.PodmanHealth
+	volumes := f.Volumes
 	f.mu.Unlock()
 	if hung {
 		<-r.Context().Done()
@@ -184,6 +187,8 @@ func (f *Engine) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		reply(map[string]string{"message": "in use " + Planted})
 	case path == "/networks":
 		reply([]map[string]any{{"Id": "n1", "Name": "bridge", "Driver": "bridge", "Scope": "local"}})
+	case path == "/volumes" && volumes != "":
+		_, _ = io.WriteString(w, volumes)
 	case path == "/volumes":
 		w.WriteHeader(http.StatusInternalServerError)
 		reply(map[string]string{"message": Planted})
