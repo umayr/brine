@@ -177,6 +177,18 @@ func (s *Service) UploadProject(stream agentapi.HostService_UploadProjectServer)
 				return stream.SendAndClose(snapshotResponse(id, stored))
 			}
 			continue
+		case errors.Is(err, errDamagedMeta):
+			// Cut off by a power loss. The same project in a folder that still
+			// holds exactly it gets its metadata again; a folder that differs
+			// may be in use, and is left alone.
+			if !matchesStaged(staged, final) {
+				continue
+			}
+			meta := snapshotMeta{Digest: hex.EncodeToString(digest), Files: files, Bytes: size, Uploaded: time.Now().UTC()}
+			if err := writeJSON(final+".json", meta); err != nil {
+				return agentapi.NewError(agentapi.ReasonInternal, "the agent cannot store snapshots")
+			}
+			return stream.SendAndClose(snapshotResponse(id, meta))
 		case !errors.Is(err, fs.ErrNotExist):
 			// Not knowing what is there is not the same as nothing being there.
 			return agentapi.NewError(agentapi.ReasonInternal, "the agent cannot read a stored snapshot")
@@ -459,6 +471,9 @@ func makeParent(root *os.Root, name string) error {
 	return nil
 }
 
+// errDamagedMeta is a snapshot's metadata that was read and is not whole.
+var errDamagedMeta = errors.New("the snapshot's metadata is damaged")
+
 func readMeta(dir string) (snapshotMeta, error) {
 	var meta snapshotMeta
 	data, err := os.ReadFile(dir + ".json")
@@ -466,7 +481,7 @@ func readMeta(dir string) (snapshotMeta, error) {
 		return meta, err
 	}
 	if err := json.Unmarshal(data, &meta); err != nil {
-		return meta, err
+		return meta, fmt.Errorf("%w: %v", errDamagedMeta, err)
 	}
 	info, err := os.Lstat(dir)
 	if err != nil {
@@ -485,14 +500,23 @@ func writeJSON(name string, v any) error {
 		return err
 	}
 	tmp := name + ".tmp"
-	if err := os.WriteFile(tmp, data, 0o600); err != nil {
+	f, err := os.OpenFile(tmp, os.O_WRONLY|os.O_CREATE|os.O_TRUNC, 0o600)
+	if err != nil {
 		return err
 	}
-	if err := os.Rename(tmp, name); err != nil {
+	_, err = f.Write(data)
+	if err = errors.Join(err, f.Sync(), f.Close()); err == nil {
+		err = os.Rename(tmp, name)
+	}
+	if err != nil {
 		_ = os.Remove(tmp)
 		return err
 	}
-	return nil
+	dir, err := os.Open(filepath.Dir(name))
+	if err != nil {
+		return err
+	}
+	return errors.Join(dir.Sync(), dir.Close())
 }
 
 func (d *Deploying) loadState(stack string) stackState {
