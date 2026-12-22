@@ -67,7 +67,7 @@ func TestBackupScheduleRules(t *testing.T) {
 	if _, err := s.executeOne(ctx, d); err != nil {
 		t.Fatal(err)
 	}
-	s.backups.Wait()
+	s.runs.Wait()
 	if d.calls != 1 {
 		t.Fatal("did not run", d.calls)
 	}
@@ -93,7 +93,7 @@ func TestBackupRunsAreRecordedAsWhatTheyAre(t *testing.T) {
 		if _, err := s.executeOne(ctx, d); err != nil {
 			t.Fatal(err)
 		}
-		s.backups.Wait()
+		s.runs.Wait()
 		if id == "" || id != lastBackup(t, s, tr.ID).BackupID {
 			t.Fatal("the job's ID is not the recorded one", id)
 		}
@@ -167,7 +167,7 @@ func TestBackupRunsBesideTheQueue(t *testing.T) {
 	started := make(chan string, 2)
 	d := blockingDispatcher{started: started, release: release}
 	for range 2 {
-		if ran, err := s.executeOne(ctx, d); !ran || err != nil {
+		if ran, err := s.startOne(ctx, d); !ran || err != nil {
 			t.Fatal(ran, err)
 		}
 	}
@@ -183,7 +183,7 @@ func TestBackupRunsBesideTheQueue(t *testing.T) {
 		t.Fatal(err)
 	}
 	close(release)
-	s.backups.Wait()
+	s.runs.Wait()
 	for _, tr := range []Trigger{a, b} {
 		if got := lastBackup(t, s, tr.ID); got.Status != "unknown" || got.Reason != "restart_requires_inspection" {
 			t.Fatalf("%+v", got)

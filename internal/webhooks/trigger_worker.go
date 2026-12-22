@@ -97,19 +97,20 @@ func (s *Service) RunTriggers(ctx context.Context, dispatcher TriggerDispatcher)
 	done := s.incomingDone
 	s.lifecycle.Unlock()
 	defer func() { s.lifecycle.Lock(); close(done); s.incomingRunning = false; s.lifecycle.Unlock() }()
-	// Runs before the above: a stopping worker waits for its backups to record
-	// how they ended.
-	defer func() { s.incomingCancel(); s.backups.Wait() }()
+	// Runs before the above: a stopping worker waits for what it runs to record
+	// how it ended.
+	defer func() { s.incomingCancel(); s.runs.Wait() }()
 	if ctx.Err() != nil {
 		return nil
 	}
 	// Each step is tried until storage takes it, so an error here means only
 	// that the worker is stopping.
 	retry := func(step func() error) bool { return s.untilStored(ctx, &s.incomingFailing, step) == nil }
-	if !retry(func() error { return s.recoverIncoming(ctx) }) || !retry(func() error { return s.cancelPendingSchedules(ctx) }) {
+	if !retry(func() error { return s.recoverIncoming(ctx) }) {
 		return nil
 	}
-	lastMinute := s.now().UTC().Truncate(time.Minute)
+	// The first pass queues what came due while Brine was away, within the limit.
+	var lastMinute time.Time
 	ticker := time.NewTicker(time.Second)
 	defer ticker.Stop()
 	for {
@@ -121,11 +122,11 @@ func (s *Service) RunTriggers(ctx context.Context, dispatcher TriggerDispatcher)
 		}
 		// Only claiming returns an error here: nothing was sent, so trying
 		// again sends nothing twice.
-		executed := false
-		if !retry(func() (e error) { executed, e = s.executeOne(ctx, dispatcher); return e }) {
+		started := false
+		if !retry(func() (e error) { started, e = s.startOne(ctx, dispatcher); return e }) {
 			return nil
 		}
-		if executed {
+		if started {
 			continue
 		}
 		select {
@@ -153,14 +154,11 @@ func (s *Service) claimIncoming(ctx context.Context) (IncomingRequest, Trigger, 
 		return r, t, errStorage
 	}
 	defer tx.Rollback()
-	var record, binding, current []byte
-	e = tx.QueryRowContext(ctx, "SELECT record,binding FROM incoming_requests WHERE status='accepted' ORDER BY created,id LIMIT 1").Scan(&record, &binding)
-	if errors.Is(e, sql.ErrNoRows) {
-		return r, t, sql.ErrNoRows
+	r, t, binding, late, e := s.nextIncoming(ctx, tx)
+	if e != nil {
+		return r, t, e
 	}
-	if e != nil || json.Unmarshal(record, &r) != nil || json.Unmarshal(binding, &t) != nil {
-		return r, t, errStorage
-	}
+	var current []byte
 	e = tx.QueryRowContext(ctx, "SELECT config FROM triggers WHERE id=?", t.ID).Scan(&current)
 	if e != nil && !errors.Is(e, sql.ErrNoRows) {
 		return r, t, errStorage
@@ -170,6 +168,9 @@ func (s *Service) claimIncoming(ctx context.Context) (IncomingRequest, Trigger, 
 	if e != nil || !bytes.Equal(current, binding) || !t.Enabled || t.Expired(s.now()) {
 		r.Status = "cancelled"
 		r.Reason = "trigger_revoked"
+	} else if late {
+		r.Status = "cancelled"
+		r.Reason = "queued_too_long"
 	}
 	if _, e = tx.ExecContext(ctx, "UPDATE incoming_requests SET status=?,record=?,updated=? WHERE id=?", r.Status, marshal(r), encodeTime(r.UpdatedAt), r.ID); e != nil {
 		return r, t, errStorage
@@ -178,6 +179,37 @@ func (s *Service) claimIncoming(ctx context.Context) (IncomingRequest, Trigger, 
 		return r, t, errStorage
 	}
 	return r, t, nil
+}
+
+// nextIncoming is the oldest queued request that can be claimed now, or one
+// that has waited too long to be. A stack runs one request at a time, none
+// after an unknown outcome, and a target perTarget besides backups.
+func (s *Service) nextIncoming(ctx context.Context, tx *sql.Tx) (r IncomingRequest, t Trigger, binding []byte, late bool, e error) {
+	const sameTarget = `json_extract(CAST(o.binding AS TEXT),'$.target_id')=json_extract(CAST(q.binding AS TEXT),'$.target_id')`
+	rows, e := tx.QueryContext(ctx, `SELECT record,binding,
+ EXISTS(SELECT 1 FROM incoming_requests o WHERE o.status IN ('running','unknown') AND `+sameTarget+` AND json_extract(CAST(o.binding AS TEXT),'$.stack_id')=json_extract(CAST(q.binding AS TEXT),'$.stack_id')),
+ (SELECT COUNT(*) FROM incoming_requests o WHERE o.status='running' AND `+sameTarget+` AND json_extract(CAST(o.binding AS TEXT),'$.action')<>'backup')
+ FROM incoming_requests q WHERE status='accepted' ORDER BY created,id`)
+	if e != nil {
+		return r, t, nil, false, errStorage
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var record []byte
+		var held bool
+		var running int
+		r, t = IncomingRequest{}, Trigger{}
+		if rows.Scan(&record, &binding, &held, &running) != nil || json.Unmarshal(record, &r) != nil || json.Unmarshal(binding, &t) != nil {
+			return r, t, nil, false, errStorage
+		}
+		if late = s.now().Sub(r.CreatedAt) > lateLimit; late || !held && (t.Action == ActionBackup || running < perTarget) {
+			return r, t, binding, late, nil
+		}
+	}
+	if rows.Err() != nil {
+		return r, t, nil, false, errStorage
+	}
+	return r, t, nil, false, sql.ErrNoRows
 }
 
 func safeExecute(ctx context.Context, d TriggerDispatcher, t Trigger, r IncomingRequest) (result TriggerResult) {
@@ -193,10 +225,9 @@ func safeExecute(ctx context.Context, d TriggerDispatcher, t Trigger, r Incoming
 // Brine reads a host's answer at all.
 const backupRunTimeout = 2 * time.Hour
 
-// executeOne claims and dispatches the oldest queued request. A backup can run
-// for hours, so it runs beside the queue, and one stack's backup does not make
-// another miss its time. A stack still has only one request at a time.
-func (s *Service) executeOne(ctx context.Context, d TriggerDispatcher) (bool, error) {
+// startOne claims the next queued request and runs it beside the queue, so one
+// stack's long deploy or backup does not make another stack's wait.
+func (s *Service) startOne(ctx context.Context, d TriggerDispatcher) (bool, error) {
 	r, t, e := s.claimIncoming(ctx)
 	if errors.Is(e, sql.ErrNoRows) {
 		return false, nil
@@ -204,49 +235,38 @@ func (s *Service) executeOne(ctx context.Context, d TriggerDispatcher) (bool, er
 	if e != nil {
 		return false, e
 	}
-	if r.Status == "cancelled" {
-		return true, nil
+	if r.Status != "cancelled" {
+		s.runs.Add(1)
+		go func() {
+			defer s.runs.Done()
+			s.run(ctx, d, r, t)
+		}()
 	}
+	return true, nil
+}
+
+// run dispatches one claimed request and records how it ended.
+func (s *Service) run(ctx context.Context, d TriggerDispatcher, r IncomingRequest, t Trigger) {
 	result := TriggerResult{Status: "rejected", Reason: "admission_denied"}
 	timeout := 6 * time.Minute
 	if t.Action == ActionBackup {
 		timeout = backupRunTimeout
 	}
 	runCtx, cancel := context.WithTimeout(ctx, timeout)
-	started := false
-	defer func() {
-		if !started {
-			cancel()
-		}
-	}()
-	validationErr := d.Validate(runCtx, t)
-	if validationErr == nil {
+	defer cancel()
+	if d.Validate(runCtx, t) == nil {
 		var admitted bool
 		claimed := r
-		if err := s.untilStored(ctx, &s.incomingFailing, func() (err error) {
+		if s.untilStored(ctx, &s.incomingFailing, func() (e error) {
 			r = claimed
-			admitted, err = s.admitIncoming(ctx, &r, t)
-			return err
-		}); err != nil {
-			return true, err
-		}
-		if !admitted {
-			return true, nil
-		}
-		if t.Action == ActionBackup {
-			started = true
-			s.backups.Add(1)
-			go func() {
-				defer s.backups.Done()
-				defer cancel()
-				s.recordResult(ctx, r, t, safeExecute(runCtx, d, t, r))
-			}()
-			return true, nil
+			admitted, e = s.admitIncoming(ctx, &r, t)
+			return e
+		}) != nil || !admitted {
+			return
 		}
 		result = safeExecute(runCtx, d, t, r)
 	}
 	s.recordResult(ctx, r, t, result)
-	return true, nil
 }
 
 // recordResult saves how a claimed request ended, however long storage takes to

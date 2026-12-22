@@ -58,10 +58,11 @@ func backupResult(r *webhooks.IncomingRequest) (tone, label, why string) {
 }
 
 var backupReasons = map[string]string{
-	"schedule_busy":               "Another request for this stack was queued, running or unresolved.",
-	"schedule_missed":             "Brine was not running, or not watching, at the scheduled time. It is not run late.",
-	"schedule_worker_restarted":   "Brine restarted before it was sent. It is not run late.",
-	"schedule_window_closed":      "The queue was busy past the scheduled minute. It is not run late.",
+	"schedule_busy":               "An earlier request for this stack has no confirmed outcome.",
+	"schedule_missed":             "Brine was not running, or not watching, within an hour of the scheduled time.",
+	"queued_too_long":             "It could not start within an hour, so it was not sent.",
+	"schedule_clock_skipped":      "The clocks went forward over the scheduled time.",
+	"schedule_queue_full":         "Too many requests were queued.",
 	"trigger_changed":             "The schedule changed before it ran.",
 	"trigger_revoked":             "The schedule changed before it ran.",
 	"trigger_target_changed":      "The stack's target changed. Save the schedule again.",

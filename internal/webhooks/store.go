@@ -38,7 +38,7 @@ type Service struct {
 	incomingRunning   bool
 	incomingCancel    context.CancelFunc
 	incomingDone      chan struct{}
-	backups           sync.WaitGroup // backup runs beside the request queue
+	runs              sync.WaitGroup // requests running beside the queue
 	retryPause        time.Duration  // first pause after a storage failure
 	deliveryFailing   atomic.Int32
 	incomingFailing   atomic.Int32

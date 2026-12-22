@@ -10,9 +10,13 @@ import (
 	"time"
 )
 
+// perTarget is how many requests run side by side on one target, backups not
+// counted. An agent takes only two uploads at once.
+const perTarget = 2
+
 // busyQuery counts what keeps a stack and target from taking t's next request. A
 // push may queue behind a running one, whose pull may be older than it; the
-// worker still runs them one at a time.
+// worker still runs a stack's requests one at a time.
 func busyQuery(t Trigger) string {
 	if t.Action == ActionGitPush {
 		return strings.Replace(busyRequests, "'running',", "", 1)
@@ -71,12 +75,10 @@ func (s *Service) admitIncoming(ctx context.Context, r *IncomingRequest, t Trigg
 	}
 	allowed := e == nil && bytes.Equal(current, marshal(t)) && t.Enabled && !t.Expired(s.now())
 	r.UpdatedAt = s.now()
-	// "Back up now" is not bound to the minute a schedule is.
-	scheduled := t.Schedule != nil && !strings.HasPrefix(r.IdempotencyKey, backupNowPrefix)
-	if allowed && scheduled && !r.CreatedAt.Truncate(time.Minute).Equal(r.UpdatedAt.Truncate(time.Minute)) {
+	if allowed && r.UpdatedAt.Sub(r.CreatedAt) > lateLimit {
 		allowed = false
 		r.Status = "cancelled"
-		r.Reason = "schedule_window_closed"
+		r.Reason = "queued_too_long"
 	} else if allowed {
 		r.Reason = "dispatch_admitted"
 	} else {
