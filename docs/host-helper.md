@@ -235,6 +235,10 @@ snapshots](snapshots.md#deleting-expired-snapshots) only when **both** agree:
 - the helper's configuration has `"allow_remove": true` for that name. It is off
   by default.
 
+```pkl
+snapshot = new HostSnapshot { host = "zfs-data"; remove = true; keep { count = 5 } }
+```
+
 ```json
 "zfs-data": {
   "path": "/usr/local/libexec/brine/zfs-data.sh",
@@ -246,11 +250,16 @@ snapshots](snapshots.md#deleting-expired-snapshots) only when **both** agree:
 
 Without `allow_remove` the helper turns the request down before the script
 starts. Before you set it, check that the script reads `BRINE_OPERATION`: one
-that ignores it would run its save again.
+that ignores it would run its save again. A script should refuse an operation it
+doesn't know, as the example below does.
 
 For `remove`, exit 0 only when nothing of `BRINE_SNAPSHOT_ID` is left, also when
 it was already gone, and touch nothing else. Restart the helper after changing
 the configuration.
+
+A helper of v0.20.0 or older can't remove: it turns the request down, nothing is
+deleted, and saves and restores go on as before. Install the new helper and
+restart it before you add `allow_remove`: an older one doesn't start with it.
 
 ## Example: ZFS
 

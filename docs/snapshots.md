@@ -125,8 +125,11 @@ remove = List("sh", "-c", "rm -f /backups/$DILL_SNAPSHOT_ID.tar /backups/$DILL_S
 
 It deletes the archive and its checksum. It
 needs a Dill schema newer than 0.31.0 and an up-to-date agent; an older agent
-refuses the whole recipe, and Brine says to update it. A host command is set up
-in the [host helper](host-helper.md#removing-saved-data).
+refuses the whole recipe, and Brine says to update it. For a
+[command on the host](#a-command-on-the-host), write `remove = true` in the
+`HostSnapshot` instead, and allow it in the
+[host helper](host-helper.md#removing-saved-data), which must be newer than
+v0.20.0.
 
 The command must:
 
@@ -139,7 +142,7 @@ elsewhere. If they are on storage that has to be mounted, put a
 unmounted share looks like copies that are already gone.
 
 **When it runs.** After a deploy or update has succeeded, for expired snapshots
-only, at most 10 at a time.
+only, at most 10 at a time. One that failed or was rolled back deletes nothing.
 
 - **On the page**, the review lists each snapshot it deletes, how many wait for a
   later deploy, and why others are left alone. Untick **Delete expired snapshots
@@ -163,6 +166,14 @@ the snapshot:
 | `remove_unknown` | It may be deleted or not, and the command may still be running. The next deploy that saves, restores or removes for that service first stops the leftover, and goes no further if it cannot. There is nothing to acknowledge |
 
 Once a removal has started, that snapshot can't be restored, whatever came of it.
+
+**If an unknown removal holds back a save or restore**, the review says so with
+an unknown `snapshot.ready` check, and the deploy is declined (`snapshot_failed`)
+before anything changes unless the host can show that the command has ended. See
+on the host that it has: a `dill-snapshot-` container, or the host command that is
+named. Then deploy again. If the host names a marker volume, remove it, but only
+once the command has ended. Start, Restart and "Update *service* without saving
+it" are not held back.
 
 ## After a failure
 
