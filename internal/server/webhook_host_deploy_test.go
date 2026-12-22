@@ -74,6 +74,72 @@ type syntheticHost struct {
 	resources []*agentapi.ResourceResult
 	// removal says the host deletes expired snapshots.
 	removal bool
+	// status is the outcome Status reports; "" has no record of the request.
+	status string
+}
+
+func (h *syntheticHost) Status(context.Context, *agentapi.StatusRequest, ...grpc.CallOption) (*agentapi.StatusResponse, error) {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	if h.status == "" {
+		return &agentapi.StatusResponse{Answer: &agentapi.RecordAnswer{Answer: &agentapi.RecordAnswer_Refusal{Refusal: &agentapi.Refusal{Reason: "not_found"}}}}, nil
+	}
+	return &agentapi.StatusResponse{Answer: &agentapi.RecordAnswer{Answer: &agentapi.RecordAnswer_Result{Result: &agentapi.DeployResult{Outcome: h.status}}}}, nil
+}
+
+// settled is got, or what settling its sent deploy says.
+func settled(t *testing.T, d *webhookDispatcher, tr webhooks.Trigger, id string, got webhooks.TriggerResult) webhooks.TriggerResult {
+	t.Helper()
+	if got.Status != webhooks.StatusSent {
+		return got
+	}
+	got, ok := d.Settle(t.Context(), tr, webhooks.IncomingRequest{ID: id, Deploy: got.Deploy})
+	if !ok {
+		t.Fatal("not settled")
+	}
+	return got
+}
+
+// A deploy that outlasts the request's time limit, or whose answer was lost, is
+// waited for and never recorded as unknown while the host says it runs.
+func TestTriggeredDeployStillRunningIsNotUnknown(t *testing.T) {
+	s, d, host, tr := hostAutomationRig(t)
+	host.gate = make(chan struct{})
+	host.outcome, host.status = "", "running"
+	ctx, cancel := context.WithTimeout(t.Context(), time.Second)
+	defer cancel()
+	got := d.Execute(ctx, tr, webhooks.IncomingRequest{ID: "slow", IdempotencyKey: "slow"})
+	if got.Status != webhooks.StatusSent || got.Deploy == nil {
+		t.Fatalf("%+v", got)
+	}
+	close(host.gate)
+	done := make(chan webhooks.TriggerResult, 1)
+	go func() {
+		r, _ := d.Settle(t.Context(), tr, webhooks.IncomingRequest{ID: "slow", Deploy: got.Deploy})
+		done <- r
+	}()
+	select {
+	case r := <-done:
+		t.Fatalf("settled while the host says it runs: %+v", r)
+	case <-time.After(1500 * time.Millisecond):
+	}
+	if rows := lifecycleRows(t, s); len(rows) != 1 || rows[0].terminal != nil {
+		t.Fatalf("operations: %+v", rows)
+	}
+	host.mu.Lock()
+	host.status = "succeeded"
+	host.mu.Unlock()
+	select {
+	case r := <-done:
+		if r.Status != "completed" || r.Outcome != "success" || host.appliesNow() != 1 {
+			t.Fatalf("%+v applies=%d", r, host.appliesNow())
+		}
+	case <-time.After(20 * time.Second):
+		t.Fatal("not settled")
+	}
+	if rows := lifecycleRows(t, s); len(rows) != 1 || rows[0].terminal == nil || rows[0].terminal.Outcome != "success" {
+		t.Fatalf("operations: %+v", rows)
+	}
 }
 
 func (h *syntheticHost) ListResources(context.Context, *agentapi.ListResourcesRequest, ...grpc.CallOption) (*agentapi.ListResourcesResponse, error) {

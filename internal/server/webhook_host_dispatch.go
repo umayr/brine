@@ -289,16 +289,12 @@ func (d *webhookDispatcher) executeHost(ctx context.Context, t webhooks.Trigger,
 		}
 		return refuse(d.hostRefusal(err))
 	}
-	kind, outcome, effects, reason := hostOutcome(out)
-	switch kind {
-	case "operation.rejected":
-		result.Status, result.Outcome = "rejected", outcome
-	case "operation.outcome_unknown":
-		result.Status, result.Outcome = "unknown", "unknown"
-	default:
-		result.Status, result.Outcome = "completed", outcome
+	// The operation stays open until the record says how the deploy ended.
+	if sent, ok := sentResult(st.Name, out); ok {
+		return sent
 	}
-	result.Reason = reason
+	ended, kind, outcome, effects, reason := recordResult(out.Record)
+	result.Status, result.Outcome, result.Reason = ended.Status, ended.Outcome, ended.Reason
 	op.Report(eventSnapshots(out.Record))
 	finish(kind, outcome, effects, reason)
 	return result

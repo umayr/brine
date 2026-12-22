@@ -18,6 +18,14 @@ type webhookDeployJournal struct{ s *Server }
 
 func (j webhookDeployJournal) Begin(ctx context.Context, rec *hostdeploy.Record) func(*hostdeploy.Record) {
 	s := j.s
+	// Saved before the send, so that a restart finds the request's deploy.
+	if id, ok := ctx.Value(webhookRequestKey{}).(string); ok && s.webhooks != nil {
+		saveCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 3*time.Second)
+		if s.webhooks.NoteDeploy(saveCtx, id, webhooks.DeployRef{Stack: rec.Stack, ID: rec.RequestID}) != nil {
+			log.Print("webhooks: a request's deploy could not be noted; after a restart its outcome reads as unknown")
+		}
+		cancel()
+	}
 	if ctx.Value(webhookObservedOperationKey{}) != nil || s.webhooks == nil || s.store == nil {
 		return nil
 	}

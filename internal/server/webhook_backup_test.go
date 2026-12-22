@@ -43,7 +43,7 @@ func TestStackBackupRunsItsJobOnTheHost(t *testing.T) {
 
 	// No answer is unknown, and that unresolved request is not sent again.
 	host.outcome = ""
-	if got := execute("lost"); got.Status != "unknown" || got.Outcome != "unknown" || host.applies != 2 {
+	if got := settled(t, d, tr, "req-lost", execute("lost")); got.Status != "unknown" || got.Outcome != "unknown" || host.applies != 2 {
 		t.Fatalf("%+v applies=%d", got, host.applies)
 	}
 	if got := execute("after"); got.Status != "rejected" || got.Reason != "unresolved_request" || host.applies != 2 {

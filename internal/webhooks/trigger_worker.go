@@ -36,10 +36,6 @@ func (s *Service) recoverIncoming(ctx context.Context) error {
 			rows.Close()
 			return errStorage
 		}
-		r.Status = "unknown"
-		r.Outcome = "unknown"
-		r.Reason = "restart_requires_inspection"
-		r.UpdatedAt = s.now()
 		out = append(out, r)
 	}
 	e = rows.Err()
@@ -53,6 +49,14 @@ func (s *Service) recoverIncoming(ctx context.Context) error {
 		if e != nil && !errors.Is(e, sql.ErrNoRows) {
 			return errStorage
 		}
+		// One that noted its deploy is settled from the deploy's record.
+		if len(terminalBytes) == 0 && r.Deploy != nil {
+			continue
+		}
+		r.Status = "unknown"
+		r.Outcome = "unknown"
+		r.Reason = "restart_requires_inspection"
+		r.UpdatedAt = s.now()
 		if len(terminalBytes) > 0 {
 			var terminal Event
 			if json.Unmarshal(terminalBytes, &terminal) != nil || !validEvent(terminal) || terminal.OperationID != r.ID {
@@ -106,7 +110,7 @@ func (s *Service) RunTriggers(ctx context.Context, dispatcher TriggerDispatcher)
 	// Each step is tried until storage takes it, so an error here means only
 	// that the worker is stopping.
 	retry := func(step func() error) bool { return s.untilStored(ctx, &s.incomingFailing, step) == nil }
-	if !retry(func() error { return s.recoverIncoming(ctx) }) {
+	if !retry(func() error { return s.recoverIncoming(ctx) }) || !retry(func() error { return s.resumeSettling(ctx, dispatcher) }) {
 		return nil
 	}
 	// The first pass queues what came due while Brine was away, within the limit.
@@ -265,6 +269,15 @@ func (s *Service) run(ctx context.Context, d TriggerDispatcher, r IncomingReques
 			return
 		}
 		result = safeExecute(runCtx, d, t, r)
+	}
+	if result.Status == StatusSent {
+		// The deploy goes on past this request's time limit.
+		r.Deploy = result.Deploy
+		if ref := r.Deploy; ref != nil && s.untilStored(ctx, &s.incomingFailing, func() error { return s.NoteDeploy(ctx, r.ID, *ref) }) != nil {
+			return
+		}
+		s.follow(ctx, d, r, t)
+		return
 	}
 	s.recordResult(ctx, r, t, result)
 }

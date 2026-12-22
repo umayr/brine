@@ -10,6 +10,8 @@ A trigger of any kind has no end date unless you set one. Past its **End date** 
 
 A schedule's time is queued when it comes, and **may start up to one hour late**. A stack runs one request at a time, so a schedule waits while other work on its stack is queued or running. Different stacks run side by side, two at a time on each target; backups do not count towards the two. A time that passed while Brine was stopped is queued too if Brine is back within the hour. Any queued request, scheduled or not, that has not started within the hour is recorded as not run and is never sent later. A time runs at most once for each local date.
 
+A request that sent a deploy is **Running** until the deploy's record has a final answer, however long that takes, also across a restart of Brine or a lost link to a host. Brine asks the host what became of it and never sends it again. It reads as unknown when Dill says so, when the host has no record of it, or when the host or record was removed.
+
 A time that is not run is recorded in **Recent requests** with the reason: it was more than an hour past, it waited more than an hour, the stack's last outcome is unknown, or the clocks went forward over it. A repeated fall-back minute runs once. After a long stop only the newest missed time of each schedule is recorded. A disabled or expired trigger, or a full history store, records nothing. Edit, disable or delete to cancel queued work; an already admitted operation can finish. This mode schedules built-in actions only, not scripts.
 
 ## Turning webhooks on
