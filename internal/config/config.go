@@ -114,6 +114,9 @@ type Mount struct {
 	// Bind mounts only; empty is the engine default (rprivate).
 	Propagation string `json:"propagation,omitempty"`
 
+	// Bind mounts only; a volume declares it in DillConfig.volumes.
+	Expect *StorageMarker `json:"expect,omitempty"`
+
 	// Tmpfs mounts only. Size is in bytes; Mode is the permission value; a nil
 	// flag is the schema default (true).
 	Size   *int64 `json:"size,omitempty"`

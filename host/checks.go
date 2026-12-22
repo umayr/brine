@@ -31,8 +31,8 @@ const (
 	// CheckUnknown is what Dill cannot tell from where it runs. It never
 	// declines: that is the user's decision.
 	CheckUnknown CheckStatus = "unknown"
-	// CheckDeferred is left to a later step. It never declines. No check of
-	// this version reports it.
+	// CheckDeferred is left to a later step. It never declines itself, but that
+	// step can: see [CheckStorage].
 	CheckDeferred CheckStatus = "deferred"
 )
 
@@ -45,6 +45,10 @@ const (
 	CheckBindSource = "bind.source"
 	// CheckSnapshot is whether a save can run. It reports only a failure.
 	CheckSnapshot = "snapshot.ready"
+	// CheckStorage is whether a mount holds the storage marker the recipe expects
+	// there. Only a container can tell, so a Plan reports it as deferred, and
+	// Apply looks after the pulls and before it changes anything.
+	CheckStorage = "storage.marker"
 )
 
 // The IDs of the checks in [Error.Checks] of a recipe that needs what the engine
@@ -449,9 +453,23 @@ func (p bindPaths) check(source string) (CheckStatus, string, string) {
 }
 
 // bindChecks looks at the binds of the containers this Up starts and of the hook
-// jobs it runs.
-func bindChecks(cfg *config.DillConfig, changes []Change, hooks []plan.HookStep, paths bindPaths) []Check {
+// jobs it runs, and names the storage markers Apply will look for. unsaved are the
+// services whose snapshot is skipped.
+func bindChecks(cfg *config.DillConfig, stack string, unsaved []string, changes []Change, hooks []plan.HookStep, paths bindPaths) []Check {
 	var out []Check
+	// expected adds the storage markers that Apply will look for.
+	expected := func(service, prefix string, workload *config.Service) {
+		mounts, err := workload.NormalizedVolumes()
+		if err != nil {
+			return
+		}
+		for _, m := range mounts {
+			if m.Expect != nil {
+				out = append(out, Check{ID: CheckStorage, Status: CheckDeferred, Resource: storageResource(m.Type, cmp.Or(m.EngineName(stack), m.Source), service),
+					Detail: prefix + "its " + m.Expect.File + " is checked when deploying, before anything is changed"})
+			}
+		}
+	}
 	add := func(service, job string, workload *config.Service) {
 		mounts, err := workload.NormalizedVolumes()
 		if err != nil {
@@ -472,6 +490,12 @@ func bindChecks(cfg *config.DillConfig, changes []Change, hooks []plan.HookStep,
 	for _, c := range changes {
 		if service := cfg.Services[c.Resource.Service]; c.Resource.Kind == Container && startsContainer(c.Verb) && service != nil {
 			add(c.Resource.Service, "", service)
+			if c.Verb == VerbCreate || c.Verb == VerbRecreate {
+				expected(c.Resource.Service, "", service)
+				if s := service.Snapshot; s != nil && s.Host == "" && !slices.Contains(unsaved, c.Resource.Service) {
+					expected(c.Resource.Service, "snapshot: ", s.Workload())
+				}
+			}
 		}
 	}
 	seen := map[string]bool{}
@@ -486,6 +510,7 @@ func bindChecks(cfg *config.DillConfig, changes []Change, hooks []plan.HookStep,
 			run(dep)
 		}
 		add("", name, job.Workload())
+		expected("", "job "+name+": ", job.Workload())
 	}
 	for _, hook := range hooks {
 		if !hook.Manual {
@@ -498,7 +523,7 @@ func bindChecks(cfg *config.DillConfig, changes []Change, hooks []plan.HookStep,
 // checks are those of an Up, in a fixed order.
 func (ev *evaluated) checks(changes []Change, hooks []plan.HookStep, found observed) []Check {
 	paths := bindPaths{root: ev.root, bindRoot: ev.bindRoot, ship: ev.ship}
-	out := append(bindChecks(ev.cfg, changes, hooks, paths), portChecks(ev.cfg, ev.stack, changes, found)...)
+	out := append(bindChecks(ev.cfg, ev.stack, ev.request.SkipSnapshots, changes, hooks, paths), portChecks(ev.cfg, ev.stack, changes, found)...)
 	for i := range out {
 		c := &out[i]
 		c.Detail, c.Remedy = detail(c.Detail, ev.values), detail(c.Remedy, ev.values)
@@ -515,6 +540,35 @@ func (ev *evaluated) checks(changes []Change, hooks []plan.HookStep, found obser
 		return []Check{}
 	}
 	return out
+}
+
+func storageResource(mount, name, service string) Resource {
+	kind := Volume
+	if mount == "bind" {
+		kind = Bind
+	}
+	return Resource{Kind: kind, Name: name, Service: service}
+}
+
+// storageFailure is the refusal of an Apply that found a mount without the
+// marker it expects, before it changed anything.
+func (ev *evaluated) storageFailure(err *orchestrator.StorageError) *Error {
+	checks := make([]Check, len(err.Failures))
+	for i, f := range err.Failures {
+		c := Check{ID: CheckStorage, Status: CheckFail, Resource: storageResource(f.Type, remove(f.Source, ev.values), ""), Remedy: detail(f.Remedy, ev.values)}
+		text := "it " + f.Detail
+		switch f.Kind {
+		case orchestrator.StorageOfJob:
+			text = "job " + f.Workload + ": " + text
+		case orchestrator.StorageOfSnapshot:
+			text, c.Resource.Service = "snapshot: "+text, f.Workload
+		default:
+			c.Resource.Service = f.Workload
+		}
+		c.Detail = detail(text, ev.values)
+		checks[i] = c
+	}
+	return checkFailure(checks)
 }
 
 // checkFailure is the refusal of an Apply whose checks fail, or nil.

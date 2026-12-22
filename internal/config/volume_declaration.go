@@ -19,6 +19,9 @@ type VolumeDeclaration struct {
 	Driver        string            `json:"driver,omitempty"`
 	DriverOptions map[string]string `json:"driverOptions,omitempty"`
 	Labels        map[string]string `json:"labels,omitempty"`
+	// Expect is checked wherever the volume is mounted. It does not customise the
+	// volume itself; see IsPlain.
+	Expect *StorageMarker `json:"expect,omitempty"`
 }
 
 // IsPlain reports a managed volume with no fixed name, driver, options or labels.
@@ -54,6 +57,11 @@ func BindVolumes(cfg *DillConfig) error {
 			}
 		default:
 			return fmt.Errorf("invalid volume ownership for %q", k)
+		}
+		if d.Expect != nil {
+			if err := d.Expect.validate(); err != nil {
+				return fmt.Errorf("volume %q: %w", k, err)
+			}
 		}
 		for label := range d.Labels {
 			if strings.HasPrefix(label, "dill.") {
@@ -101,6 +109,7 @@ func (s *Service) NormalizedVolumes() ([]VolumeMount, error) {
 		}
 		m.External = d.Ownership == VolumeExternal
 		m.Name = d.Name
+		m.Expect = d.Expect
 		if !d.IsPlain() {
 			m.Declaration = &d
 		}
