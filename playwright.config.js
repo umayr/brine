@@ -10,7 +10,6 @@ process.env.BRINE_FIXTURE_BASE_URL ||= testURL(82);
 if (managedAuth) {
   process.env.BRINE_VISUAL_BASE_URL = testURL(83);
   process.env.BRINE_VISUAL_PASSWORD = 'fixture-only-not-a-secret';
-  process.env.BRINE_STAGING_BASE_URL = testURL(84);
   process.env.BRINE_WEBHOOK_FIXTURE_BASE_URL = testURL(86);
   process.env.BRINE_STACK_BACKUPS_BASE_URL = testURL(98);
   process.env.BRINE_BACKUP_OK_BASE_URL = testURL(91);
@@ -69,7 +68,6 @@ module.exports = defineConfig({
       // Its own, so its schedules do not appear in the webhook checks.
       fixture('--synthetic-webhooks', 98),
       fixture('--auth', 83),
-      fixture('--synthetic-staging', 84),
     ] : []),
   ],
   use: {

@@ -20,7 +20,7 @@ build: web dill
 	go build $(LDFLAGS) -o $(BIN_DIR)/$(BINARY) $(CMD)
 	@echo "built $(BIN_DIR)/$(BINARY) ($(VERSION))"
 
-## dill: build only Dill's programs (dill, dill-import, dill-serve) into bin/
+## dill: build only Dill's programs (dill, dill-import) into bin/
 dill:
 	@mkdir -p $(BIN_DIR)
 	go build $(LDFLAGS) -o $(BIN_DIR)/ ./dill/cmd/...

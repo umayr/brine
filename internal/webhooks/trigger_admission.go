@@ -17,7 +17,7 @@ func (s *Service) reserveValidation(ctx context.Context, t Trigger) error {
 	}
 	defer tx.Rollback()
 	var busy int
-	if tx.QueryRowContext(ctx, "SELECT COUNT(*) FROM incoming_requests WHERE status IN ('accepted','running','unknown','awaiting_review') AND json_extract(CAST(binding AS TEXT),'$.stack_id')=? AND json_extract(CAST(binding AS TEXT),'$.target_id')=?", t.StackID, t.TargetID).Scan(&busy) != nil {
+	if tx.QueryRowContext(ctx, "SELECT COUNT(*) FROM incoming_requests WHERE status IN ('accepted','running','unknown') AND json_extract(CAST(binding AS TEXT),'$.stack_id')=? AND json_extract(CAST(binding AS TEXT),'$.target_id')=?", t.StackID, t.TargetID).Scan(&busy) != nil {
 		return errStorage
 	}
 	if busy != 0 {
@@ -100,7 +100,7 @@ func (s *Service) ResolveRequest(ctx context.Context, id string, expectedUpdated
 	if e != nil || json.Unmarshal(b, &r) != nil {
 		return errStorage
 	}
-	if (r.Status != "unknown" && r.Status != "awaiting_review") || !r.UpdatedAt.Equal(expectedUpdated) {
+	if r.Status != "unknown" || !r.UpdatedAt.Equal(expectedUpdated) {
 		return ErrConflict
 	}
 	r.Status = "resolved"

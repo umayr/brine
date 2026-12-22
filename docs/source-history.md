@@ -8,7 +8,7 @@ For example, retain r1, then edit the source. Restoring r1 first preserves the e
 
 ## Opt in offline (Linux only)
 
-By default no archive is opened and nothing is retained. No change to an existing installation is required. There is no automatic capture, online key management or automatic pruning. Only enable this for a **single authenticated local manager** with exclusive ownership of its data and archive, backed by a reliable local filesystem. No remote/staging worker, shared writers or Git checkout is eligible. Engine ownership inspection is read-only and must succeed at review and confirmation.
+By default no archive is opened and nothing is retained. No change to an existing installation is required. There is no automatic capture, online key management or automatic pruning. Only enable this for a **single authenticated local manager** with exclusive ownership of its data and archive, backed by a reliable local filesystem. No remote worker, shared writers or Git checkout is eligible. Engine ownership inspection is read-only and must succeed at review and confirmation.
 
 1. Back up Brine data.
 2. Separately provision an **empty mode-0700 archive** and a **32 raw byte key** in a single-link mode-0600 file under a separate mode-0700 key directory. Brine never generates the key. Use canonical, absolute, symlink-free paths outside the data directory and outside each other. Use the service UID, trusted ancestors without group/world write or extended/default ACLs, and a backup strategy for the archive, data and key. In containers, keep these mounts persistent at the same paths; mount the key read-only. Do not put the key or retained data in Git.

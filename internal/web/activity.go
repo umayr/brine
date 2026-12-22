@@ -288,8 +288,6 @@ func webhookRecords(reqs []webhooks.IncomingRequest, names activityNames) []acti
 			rec.Outcome, rec.Label, rec.Note = outRefused, "Refused", "Rejected before anything was started."
 		case "cancelled":
 			rec.Outcome, rec.Label, rec.Note = outRefused, "Refused", "Cancelled before it started (trigger changed or revoked)."
-		case "awaiting_review":
-			rec.Outcome, rec.Label, rec.Note = outUnknown, "Unknown", "Awaiting review. Inspect the target before resolving."
 		default:
 			rec.Outcome, rec.Label, rec.Note = outUnknown, "Unknown", "Outcome could not be proved. Inspect the target before retrying."
 		}

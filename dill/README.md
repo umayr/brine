@@ -334,15 +334,6 @@ External dispatch requires the command as the first argument: Dill's global
 flags before an extension name are not forwarded. An extension defines its own
 options. No extensions are bundled or downloaded by Dill.
 
-#### Optional local status service
-
-`make dill` also builds the separate experimental `dill-serve` Unix-socket
-service. It exposes health and status and, when explicitly configured, accepts
-trusted project snapshots for staging. It cannot deploy services or deliver file
-secrets. Snapshots themselves may contain secrets. The standalone `dill` build
-remains independent. See [installation and security requirements](docs/dill-serve.md)
-and [snapshot staging](docs/snapshot-staging.md).
-
 #### Optional Compose importer
 
 `make dill` also builds `bin/dill-import`. Put it on `PATH`, then

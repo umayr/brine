@@ -142,7 +142,7 @@ func TestDispatcherDeniesChangedBindings(t *testing.T) {
 		t.Fatal("denial executed a child")
 	}
 }
-func TestDispatcherSupportsLocalActionsAndKeepsReviewBoundary(t *testing.T) {
+func TestDispatcherSupportsLocalActions(t *testing.T) {
 	for _, action := range []string{"deploy", "start", "stop", "restart"} {
 		t.Run(action, func(t *testing.T) {
 			s, st, _, logPath := dispatcherServer(t)
@@ -157,16 +157,5 @@ func TestDispatcherSupportsLocalActionsAndKeepsReviewBoundary(t *testing.T) {
 				t.Fatalf("Brine's own agent applied %d times", logPath.appliesNow())
 			}
 		})
-	}
-	s, st, _, logPath := dispatcherServer(t)
-	s.cfg.StagingSocket = "/synthetic/review-required.sock"
-	d := s.webhookDispatcher.(*webhookDispatcher)
-	stack, _ := st.Get("example")
-	result := d.Execute(context.Background(), webhooks.Trigger{StackID: webhookStackID(stack), TargetID: d.localTargetID(), Action: "deploy"}, webhooks.IncomingRequest{ID: "req_review"})
-	if result.Status != "awaiting_review" {
-		t.Fatal("review bypassed", result)
-	}
-	if logPath.sent() != 0 {
-		t.Fatal("reviewed deployment ran automatically")
 	}
 }

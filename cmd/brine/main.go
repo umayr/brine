@@ -76,8 +76,6 @@ func run() error {
 	flag.StringVar(&cfg.Engine, "engine", cfg.Engine, "container engine: docker or podman")
 	flag.StringVar(&cfg.EngineSocket, "engine-socket", cfg.EngineSocket, "container engine socket/host, e.g. unix:///var/run/docker.sock")
 	flag.BoolVar(&cfg.Console, "console", false, "let the owner open a shell in this machine's containers. Needs HTTPS (--secure-cookies) or a loopback address")
-	flag.StringVar(&cfg.StagingSocket, "staging-socket", "", "opt-in local dill-serve Unix socket")
-	flag.StringVar(&cfg.StagingIdentity, "staging-identity", "", "stable operator-asserted staging target identifier")
 	flag.StringVar(&cfg.SecretProviders, "secret-providers", "", "absolute private operator policy of secret provider connections (Vault KV v2, Infisical, allowlisted files)")
 	flag.StringVar(&cfg.SecretsDir, "secrets-dir", cfg.SecretsDir, "directory on this host where Dill reads secret files")
 	flag.IntVar(&keepImages, "keep-images", keepImages, keepImagesUsage)
@@ -179,15 +177,6 @@ func run() error {
 		}
 		defer instance.Close()
 		return snapshothistory.InitializeSourceArchive(cfg.SourceHistoryDir, cfg.SourceHistoryKey, cfg.DataDir)
-	}
-	var emptyOption bool
-	flag.Visit(func(f *flag.Flag) {
-		if (strings.HasPrefix(f.Name, "staging-")) && f.Value.String() == "" {
-			emptyOption = true
-		}
-	})
-	if emptyOption {
-		return fmt.Errorf("staging options must not be explicitly empty")
 	}
 	if err := normalizeDataDir(cfg); err != nil {
 		return err

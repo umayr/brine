@@ -231,12 +231,6 @@ func (d *webhookDispatcher) Execute(ctx context.Context, t webhooks.Trigger, req
 		finish("operation.rejected", "unavailable", "none", "source_unavailable")
 		return result
 	}
-	if t.Action == "deploy" && d.s.cfg.StagingSocket != "" {
-		result.Status = "awaiting_review"
-		result.Reason = "interactive_review_required"
-		finish("operation.rejected", "unavailable", "none", "interactive_review_required")
-		return result
-	}
 	if t.Action != "git-sync" && op.Started(ctx) != nil {
 		return webhooks.TriggerResult{Status: "unknown", Outcome: "unknown", Reason: "operation_history_unavailable", OperationID: request.ID}
 	}

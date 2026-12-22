@@ -24,7 +24,6 @@ values are replaced with fixed ones after encoding, so digests that cover them
 | Set | What it holds |
 | --- | --- |
 | `cli` | `plan`, `validate` and `ps` with `--format json` |
-| `serve` | `dill-serve` health, status, snapshot staging and manifest, errors |
 
 ## Finite legacy JSON
 

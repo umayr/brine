@@ -822,10 +822,6 @@ pulled or deployed.
   shows in the stack's History, and in Activity as **Git auto-deploy**.
 - A stack whose Git policy belongs to the remote HTTPS path keeps that path's
   own auto-deploy.
-- Where Brine runs with `--staging-socket`, every local deploy waits for a
-  person's review, so a local stack is not auto-deployed
-  (`interactive_review_required`, as a webhook's deploy is). Host stacks still
-  are.
 
 Requests are kept in `<data-dir>/host-deploys/<stack>/`, which Brine's
 snapshots include and the restore drill reads. Unresolved requests stay
