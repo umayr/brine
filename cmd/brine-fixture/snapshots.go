@@ -35,6 +35,10 @@ func (a fixtureAgent) ListDataSnapshots(ctx context.Context, in *agentapi.ListDa
 			{Id: fixtureSaved, Service: "web", State: "saved", Created: at, ImageId: "sha256:" + hexRun("a", 64), Kind: "update", RequestId: request},
 			{Id: fixtureSafety, Service: "web", State: "expired", Created: at, ImageId: "sha256:" + hexRun("e", 64), Kind: "safety", RequestId: request},
 		}
+		if in.GetStack() == earlierStack { // one no record of the stack saved
+			items = append(items, &agentapi.DataSnapshot{Id: hexRun("6", 32), Service: "web", State: "saved", Created: at,
+				ImageId: "sha256:" + hexRun("b", 64), Kind: "update", RequestId: hexRun("6", 32)})
+		}
 	}
 	return &agentapi.ListDataSnapshotsResponse{Answer: &agentapi.ListDataSnapshotsResponse_Snapshots{Snapshots: &agentapi.DataSnapshots{Items: items}}}, nil
 }

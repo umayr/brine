@@ -53,7 +53,8 @@ for (const theme of ['dark', 'light']) {
         // Opening the tab reads the list again, which replaces it.
         await page.waitForLoadState('networkidle');
         const list = page.locator('[data-snapshot-list]');
-        await expect(list.locator('[data-snapshot]')).toHaveCount(2);
+        await expect(list.locator('[data-snapshot]')).toHaveCount(3);
+        await expect(list.locator('[data-snapshot-foreign]')).toHaveText(['No record in Brine of who saved it. Restoring it takes its own confirmation.']);
         await expect(list).toContainText('Safety copy');
         await expect(list).toContainText('still stored');
         expect(await overflow(page)).toBeLessThanOrEqual(0);
@@ -67,6 +68,29 @@ for (const theme of ['dark', 'light']) {
         await expect(review.locator('[data-host-apply-button]')).toContainText('Restore data on');
         expect(await overflow(page)).toBeLessThanOrEqual(0);
         await review.screenshot({ path: info.outputPath('restore.png') });
+      });
+
+      test('a snapshot Brine has no record of takes its own confirmation', async ({ page }, info) => {
+        await open(page, 'library');
+        await page.getByRole('tab', { name: 'History' }).click();
+        await page.waitForLoadState('networkidle');
+        await page.locator('[data-snapshot-list] [data-snapshot]').last().getByRole('button', { name: 'Restore data' }).click();
+        const review = page.locator('[data-host-review]');
+        const confirm = review.locator('[data-host-unrecorded="web"]');
+        await expect(confirm).toContainText('2026-03-04 05:06 UTC');
+        await expect(confirm).toContainText('with no record in Brine of who saved it');
+        await expect(confirm.getByRole('checkbox')).not.toBeChecked();
+        expect(await overflow(page)).toBeLessThanOrEqual(0);
+        await review.locator('[data-host-apply]').screenshot({ path: info.outputPath('unrecorded.png') });
+      });
+
+      test('a review over unknown data offers the ways on in place', async ({ page }, info) => {
+        await open(page, 'reports');
+        await page.locator('[data-data-unknown="web"]').getByRole('button', { name: 'Use the data as it is' }).click();
+        const review = page.locator('[data-host-review]');
+        await expect(review.locator('[data-host-accept-data]')).toContainText('will run on whatever is there now');
+        expect(await overflow(page)).toBeLessThanOrEqual(0);
+        await review.screenshot({ path: info.outputPath('accept.png') });
       });
 
       test('unknown data offers three ways on', async ({ page }, info) => {
