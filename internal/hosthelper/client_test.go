@@ -23,7 +23,7 @@ func TestClientTransportFailures(t *testing.T) {
 		Operation: Save, SnapshotID: "s1", Stack: "a", Service: "b"}
 	ctx := context.Background()
 	c := Client{socket}
-	if out, err := c.Run(ctx, req); !errors.Is(err, ErrNotSent) || out.Status != "" {
+	if out, err := c.Run(ctx, req); !errors.Is(err, ErrNotSent) || out.State != "" {
 		t.Fatalf("no helper: %+v, %v", out, err)
 	}
 
@@ -50,19 +50,21 @@ func TestClientTransportFailures(t *testing.T) {
 	answers := []string{
 		"",
 		"garbage\n",
-		`{"status":"success","run_id":"run-00000001"}`, // cut off
-		`{"status":"success","run_id":"run-99999999"}` + "\n",
-		`{"status":"success","run_id":"run-00000001","exit_code":1}` + "\n",
-		`{"status":"done","run_id":"run-00000001"}` + "\n",
+		`{"state":"succeeded","run_id":"run-00000001"}`, // cut off
+		`{"state":"succeeded","run_id":"run-99999999"}` + "\n",
+		`{"state":"succeeded","run_id":"run-00000001","exit_code":1}` + "\n",
+		`{"state":"stopped","run_id":"run-00000001","exit_code":1}` + "\n",
+		`{"state":"failed","run_id":"run-00000001"}` + "\n",
+		`{"state":"done","run_id":"run-00000001"}` + "\n",
 		strings.Repeat("x", 2*maxMessage) + "\n",
 	}
 	for _, a := range answers {
 		answer.Store(a)
 		out, err := c.Run(ctx, req)
-		if err != nil || out.Status != Unknown {
+		if err != nil || out.State != Unknown {
 			t.Errorf("%.40q: %+v, %v", a, out, err)
 		}
-		if err := c.Check(ctx, "x", "a", Save); err == nil {
+		if err := c.Allowed(ctx, "x", "a", Save); err == nil {
 			t.Errorf("%.40q: check passed", a)
 		}
 	}

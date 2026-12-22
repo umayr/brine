@@ -29,21 +29,26 @@ type Request struct {
 	Service    string    `json:"service,omitempty"`
 }
 
-// Status is the result of a run. Anything that is not known to have succeeded
-// or failed is Unknown: the script may have changed data.
-type Status string
+// State is where a run stands. Apart from NotStarted, the script may have
+// changed data whatever the state.
+type State string
 
 const (
-	Success Status = "success"
-	Failed  Status = "failed"
-	Unknown Status = "unknown"
+	Succeeded State = "succeeded"
+	Failed    State = "failed"
+	// Stopped has no result, but every process of the run has ended.
+	Stopped State = "stopped"
+	// Unknown is anything that is not certain: processes may be left.
+	Unknown State = "unknown"
+	Running State = "running"
+	// NotStarted is recorded: the script never ran and this run ID never will.
+	NotStarted State = "not_started"
 
-	// Wire-only statuses, which Client turns into errors.
-	statusRefused  Status = "refused"
-	statusNotFound Status = "not_found"
-	statusAllowed  Status = "allowed"
-	// statusRunning is only ever stored: it reads as Unknown.
-	statusRunning Status = "running"
+	// Wire-only states, which Client turns into errors.
+	stateRefused  State = "refused"
+	stateNotFound State = "not_found"
+	stateAllowed  State = "allowed"
+	stateError    State = "error"
 )
 
 const (
@@ -61,22 +66,22 @@ type message struct {
 }
 
 type response struct {
-	Status   Status `json:"status"`
+	State    State  `json:"state"`
 	RunID    string `json:"run_id,omitempty"`
 	ExitCode int    `json:"exit_code,omitempty"`
 	Detail   string `json:"detail,omitempty"`
-	Running  bool   `json:"running,omitempty"`
-	Ended    bool   `json:"ended,omitempty"`
 }
 
 var (
-	// IDs are lower case so that two of them never share a file name.
+	// A run ID names its record file, so it is short and lower case: two of them
+	// never share a file. No other field is part of a path; a lock file is named
+	// by a hash of the stack and service.
 	runIDPattern     = regexp.MustCompile(`^[a-z0-9][a-z0-9-]{7,63}$`)
 	requestIDPattern = regexp.MustCompile(`^[0-9a-f]{32}$`)
-	namePattern      = regexp.MustCompile(`^[a-z0-9][a-z0-9_-]{0,63}$`)
+	namePattern      = regexp.MustCompile(`^[a-z0-9][a-z0-9._-]{0,62}$`)
 	snapshotPattern  = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9_-]{0,127}$`)
-	stackPattern     = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$`)
-	servicePattern   = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9_.-]{0,127}$`)
+	stackPattern     = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9_.-]{0,254}$`)
+	servicePattern   = stackPattern
 )
 
 // validate checks that a message carries exactly the fields of its action.

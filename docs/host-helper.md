@@ -61,7 +61,8 @@ sudo systemctl enable --now brine-host-helper
 }
 ```
 
-- A name is lower-case letters, digits, `-` and `_`.
+- A name is up to 63 lower-case letters, digits, `.`, `_` and `-`, starting with
+  a letter or digit.
 - `path` is absolute. `args` are fixed. `timeout` is required, at most `24h`.
 - Leave `stacks` out to allow every stack.
 - Set `starts_services` for a script that leaves a service running; see
@@ -129,8 +130,8 @@ no `HOME` or `XDG_RUNTIME_DIR`; set what your tools need in the script
 | `PATH` | `/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin` |
 | `BRINE_OPERATION` | `save`, `restore` or `remove` |
 | `BRINE_SNAPSHOT_ID` | letters, digits, `-`, `_`; never starts with `-` |
-| `BRINE_STACK` | the stack name |
-| `BRINE_SERVICE` | letters, digits, `-`, `_`, `.` |
+| `BRINE_STACK` | letters, digits, `-`, `_`, `.`; starts with a letter or digit; up to 255 |
+| `BRINE_SERVICE` | the same as `BRINE_STACK` |
 | `BRINE_NAME` | the configured name |
 | `BRINE_RUN_ID` | lower-case letters, digits, `-` |
 
@@ -143,11 +144,11 @@ Everything the script prints goes to the helper's own log
 It may contain secrets.
 
 Don't leave processes running: whatever is left in the script's process group is
-killed, and the run is unknown. The helper can't see a process that both leaves
-the group (`setsid`, a daemon) and closes the descriptors it inherited, or work
-handed to another service (`systemctl start --no-block`, `docker exec -d`).
-Wait for such work in the script, or a run is reported as succeeded before it is
-done.
+killed, and the run has no result. The helper can't see a process that both
+leaves the group (`setsid`, a daemon) and closes the descriptors it inherited, or
+work handed to another service (`systemctl start --no-block`, `docker exec -d`).
+Wait for such work in the script, or a run is reported as succeeded or stopped
+before it is done.
 
 ### Scripts that start services
 
@@ -164,8 +165,12 @@ the container runs. Mark a script that starts services:
 }
 ```
 
+**A marked script can't restore.** The helper turns `restore` down for it,
+because a service left running on restored data would be a second writer. Give a
+restore that starts nothing its own unmarked name.
+
 When such a script exits by itself, the helper takes what it left **outside its
-process group** for a service: the exit code decides success or failed, and the
+process group** for a service: the exit code decides succeeded or failed, and the
 stack and service are free for the next run. Only mark a script that waits for
 all of its own work, because the helper can no longer tell a background worker
 that left the group (`setsid`) from a service. A later run doesn't wait for the
@@ -175,13 +180,13 @@ services either, so start them in a way that can't make a second copy, such as
 The rest stays as for any script:
 
 - A process still in the script's process group (a plain `command &`) is killed,
-  and the run is unknown. A service must leave the group, as containers do.
-- A service must not keep the script's output: redirect it, or the run is
-  unknown.
+  and the run has no result. A service must leave the group, as containers do.
+- A service must not keep the script's output: redirect it, or the run has no
+  result.
 - A script that times out, is cancelled or is ended by a signal is unknown, and
-  the stack and service stay busy while anything it started holds the
-  descriptors. Stop that service to free them. The same holds if the helper is
-  killed during the run.
+  the stack and service stay busy, while anything it started holds the
+  descriptors. Stop that service to free them; the run is then stopped. The same
+  holds if the helper is killed during the run.
 
 Start services that aren't containers with `systemctl`: anything else left in
 the helper's unit is killed when the helper stops.
@@ -205,26 +210,41 @@ esac
 ```
 
 A snapshot of a running database is only crash-consistent. ZFS limits a snapshot
-name to 255 bytes, so a very long service name makes the run fail.
+name to 255 bytes, so very long stack and service names make the run fail.
 
 ## Results
 
-- **success**: the script exited 0 and left nothing running, other than the
+A run is in one of these states. All but the last two may have changed data.
+
+- **succeeded**: the script exited 0 and left nothing running, other than the
   services of a script marked `starts_services`.
 - **failed**: it exited with another code.
-- **unknown**: it timed out, was cancelled, was ended by a signal, left processes
-  running, or the helper stopped or the answer was lost. It may have changed
-  data. Check the host.
+- **stopped**: there is no result (it timed out, was cancelled, was ended by a
+  signal, left processes that were killed, or the helper stopped), but every
+  process of the run has ended. Check the data.
+- **unknown**: anything that isn't certain. Processes may be left, or the answer
+  was lost. Check the host.
+- **running**: still running.
+- **not_started**: the script never ran, and this run ID never will. The helper
+  turned it down and recorded that, or a cancel arrived before the script
+  started. The log says why.
 
-A **refused** request did not run: an unlisted name, a stack that isn't allowed,
-a malformed field, an unsafe script, a run ID used with different fields, four
-runs already in progress, or another run for the same stack and service.
+A run is turned down for an unlisted name, a stack or operation that isn't
+allowed, an unsafe script, four runs already in progress, or another run for the
+same stack and service. When that can't be recorded (a full record folder or
+disk), for a malformed request and for a run ID used with different fields, the
+request is **refused** instead: an error, with nothing recorded.
 
 - A run ID runs at most once, also after a restart. Repeating the same request
-  returns the recorded result.
+  returns where it stands.
+- Looking up a run ID with no record is an error.
 - Closing the connection does not stop a run; look its result up by run ID.
-  Cancelling does: the helper kills the process group and reports whether every
-  process ended. A cancelled run is unknown.
+  Cancelling does: the helper kills the process group. Cancelling again, also
+  long afterwards, is safe. A cancel that can't be recorded is an error.
+- An unknown run becomes stopped when it is looked up or cancelled and the helper
+  can prove that its processes are gone: nothing holds the lock of its stack and
+  service, and its process group is empty. It stays unknown when a process left
+  the group and kept the script's output but not the descriptors.
 - A timeout kills the process group.
 - When the host runs out of file descriptors or memory, the helper keeps its
   running scripts and tries to accept connections again, at most a second apart.
@@ -241,11 +261,11 @@ runs already in progress, or another run for the same stack and service.
 
 The helper keeps one small record per run ID in `state_dir/runs`, without script
 output. It never deletes them, because a forgotten run ID could run again. After
-10000 records it refuses every new run. Each operation is one run, so a nightly
-save and remove for 20 services fills this in about eight months.
+10000 records it refuses every new run and cancel. Each operation is one run,
+runs that were turned down (`not_started`) count too, so a nightly save and
+remove for 20 services fills this in about eight months or sooner.
 
-To make room, remove only old records. The helper's client never resends a
-request by itself, so a run ID from months ago should not come back:
+To make room, remove only old records of runs that Brine no longer asks about:
 
 ```sh
 sudo systemctl stop brine-host-helper
@@ -253,5 +273,6 @@ sudo find /var/lib/brine-host-helper/runs -name '*.json' -mtime +90 -delete
 sudo systemctl start brine-host-helper
 ```
 
-A removed run ID is forgotten: looking it up finds nothing, and it can run
-again. Don't remove the `locks` folder.
+A removed run ID is forgotten: looking it up finds nothing, it can run again,
+and cancelling it answers `not_started` although it may have run. Don't remove
+the `locks` folder.

@@ -13,21 +13,20 @@ var (
 	// ErrNotSent means the helper was never asked, so nothing ran because of
 	// this call.
 	ErrNotSent = errors.New("the host helper was not asked")
-	// ErrRefused means the helper answered that this request did not run.
+	// ErrRefused means the helper did nothing for this call and recorded
+	// nothing. From Lookup or Cancel it says nothing about the run.
 	ErrRefused = errors.New("the host helper refused")
 	// ErrNotFound means the helper has no record of the run ID. That is not
 	// proof that a request still on its way will not run; Cancel settles that.
 	ErrNotFound = errors.New("the host helper has no record of this run")
 )
 
-// Outcome is the helper's answer about a run. The zero value, which comes with
-// an error, is not a success: treat it as unknown.
+// Outcome is the helper's answer about a run. The zero value comes with an
+// error and has no state: treat it as unknown.
 type Outcome struct {
-	Status   Status
+	State    State
 	ExitCode int    // of a Failed run
 	Detail   string // short, and never script output
-	Running  bool   // the script is still running
-	Ended    bool   // from Cancel: no process of the run is left
 }
 
 // Client talks to a helper on its socket. It never resends a request: after a
@@ -35,18 +34,18 @@ type Outcome struct {
 // the caller can Lookup.
 type Client struct{ Socket string }
 
-// Check reports whether name is listed, allowed for this stack and operation and
-// its script is safe to run. Nil means yes, ErrRefused means no. It reserves
-// nothing: a later Run can still be refused, for example while another runs.
-func (c Client) Check(ctx context.Context, name, stack string, op Operation) error {
+// Allowed reports whether name is listed, allowed for this stack and operation
+// and its script is safe to run. Nil means yes, ErrRefused means no. It reserves
+// nothing: a later Run can still be NotStarted, for example while another runs.
+func (c Client) Allowed(ctx context.Context, name, stack string, op Operation) error {
 	res, err := c.send(ctx, message{actionCheck, Request{Name: name, Stack: stack, Operation: op}})
 	if err != nil {
 		return err
 	}
-	switch res.Status {
-	case statusAllowed:
+	switch res.State {
+	case stateAllowed:
 		return nil
-	case statusRefused:
+	case stateRefused:
 		return fmt.Errorf("%w: %s", ErrRefused, res.Detail)
 	}
 	return errors.New("the host helper did not answer the check")
@@ -63,8 +62,10 @@ func (c Client) Lookup(ctx context.Context, runID string) (Outcome, error) {
 	return c.outcome(ctx, message{actionLookup, Request{RunID: runID}})
 }
 
-// Cancel stops a run and reports in Ended whether its processes are gone. A
-// cancelled run is Unknown either way; a finished run keeps its result.
+// Cancel stops a run. It answers Stopped when its processes are gone, Unknown
+// or Running when that is not certain, and NotStarted when it never started. A
+// finished run keeps its result, and asking again is safe. An error means that
+// the cancel may not be recorded.
 func (c Client) Cancel(ctx context.Context, runID string) (Outcome, error) {
 	return c.outcome(ctx, message{actionCancel, Request{RunID: runID}})
 }
@@ -74,20 +75,30 @@ func (c Client) outcome(ctx context.Context, m message) (Outcome, error) {
 	if errors.Is(err, ErrNotSent) {
 		return Outcome{}, err
 	}
-	lost := Outcome{Status: Unknown, Detail: "the answer from the host helper was lost"}
+	lost := Outcome{State: Unknown, Detail: "the answer from the host helper was lost"}
 	if err != nil {
 		return lost, nil
 	}
-	out := Outcome{res.Status, res.ExitCode, res.Detail, res.Running, res.Ended}
-	switch {
-	case res.Status == statusRefused:
+	if res.State == stateRefused {
 		return Outcome{}, fmt.Errorf("%w: %s", ErrRefused, res.Detail)
-	case res.RunID != m.RunID:
+	}
+	if res.RunID != m.RunID {
 		return lost, nil
-	case res.Status == statusNotFound:
+	}
+	out := Outcome{res.State, res.ExitCode, res.Detail}
+	switch res.State {
+	case stateNotFound:
 		return Outcome{}, ErrNotFound
-	case res.Status == Unknown, res.Status == Success && res.ExitCode == 0, res.Status == Failed && res.ExitCode > 0:
-		return out, nil
+	case stateError:
+		return Outcome{}, fmt.Errorf("the host helper: %s", res.Detail)
+	case Succeeded, Stopped, Unknown, Running, NotStarted:
+		if res.ExitCode == 0 {
+			return out, nil
+		}
+	case Failed:
+		if res.ExitCode > 0 {
+			return out, nil
+		}
 	}
 	return lost, nil
 }

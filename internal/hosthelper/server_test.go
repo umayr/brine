@@ -6,6 +6,8 @@ import (
 	"bufio"
 	"bytes"
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"io"
@@ -197,16 +199,16 @@ func done(s *Server, id string) {
 	}
 }
 
-func want(t *testing.T, out Outcome, err error, status Status) {
+func want(t *testing.T, out Outcome, err error, state State) {
 	t.Helper()
-	if err != nil || out.Status != status {
-		t.Fatalf("got %+v, %v; want %s", out, err, status)
+	if err != nil || out.State != state {
+		t.Fatalf("got %+v, %v; want %s", out, err, state)
 	}
 }
 
 func wantRefused(t *testing.T, out Outcome, err error) {
 	t.Helper()
-	if !errors.Is(err, ErrRefused) || out.Status != "" {
+	if !errors.Is(err, ErrRefused) || out.State != "" {
 		t.Fatalf("got %+v, %v; want a refusal", out, err)
 	}
 }
@@ -221,7 +223,7 @@ func TestRunEnvironmentAndOutput(t *testing.T) {
 
 	req := request("env", "env")
 	out, err := c.Run(ctx, req)
-	want(t, out, err, Success)
+	want(t, out, err, Succeeded)
 	data, err := os.ReadFile(f.path("env"))
 	f.must(err)
 	allowed := map[string]string{
@@ -270,7 +272,7 @@ func TestOutputIsBounded(t *testing.T) {
 	f.script("loud", `head -c 1000000 /dev/zero`, nil)
 	_, c := f.start()
 	out, err := c.Run(context.Background(), request("loud", "loud"))
-	want(t, out, err, Success)
+	want(t, out, err, Succeeded)
 	if n := len(f.log.String()); n > 5*maxOutput {
 		t.Errorf("logged %d bytes", n)
 	}
@@ -282,25 +284,243 @@ func TestNamesStacksAndCheck(t *testing.T) {
 	s, c := f.start()
 	ctx := context.Background()
 
-	f.must(c.Check(ctx, "zfs", "media", Restore))
+	f.must(c.Allowed(ctx, "zfs", "media", Restore))
 	var messages []string
-	for _, test := range []struct{ name, stack string }{{"other", "media"}, {"zfs", "photos"}} {
-		err := c.Check(ctx, test.name, test.stack, Save)
+	var turnedDown []Request
+	for i, test := range []struct{ name, stack string }{{"other", "media"}, {"zfs", "photos"}} {
+		err := c.Allowed(ctx, test.name, test.stack, Save)
 		if !errors.Is(err, ErrRefused) || strings.Contains(err.Error(), f.dir) || strings.Contains(err.Error(), "zfs") {
 			t.Errorf("check %v: %v", test, err)
 		}
 		messages = append(messages, err.Error())
-		req := request("no", test.name)
+		req := request("no"+strconv.Itoa(i), test.name)
 		req.Stack = test.stack
 		out, err := c.Run(ctx, req)
-		wantRefused(t, out, err)
+		want(t, out, err, NotStarted)
+		turnedDown = append(turnedDown, req)
 	}
 	if messages[0] != messages[1] {
 		t.Errorf("the check tells unlisted from disallowed: %q", messages)
 	}
-	if f.lines("count") != 0 || s.records != 0 {
-		t.Error("a refused request ran or was recorded")
+	if f.lines("count") != 0 || s.records != 2 {
+		t.Error("a refused request ran or was not recorded")
 	}
+	// The run IDs stay not_started, even once the request would be allowed.
+	s.Close(ctx)
+	f.script("other", "exit 0", nil)
+	delete(f.commands["zfs"].(map[string]any), "stacks")
+	_, c = f.start()
+	for _, req := range turnedDown {
+		out, err := c.Lookup(ctx, req.RunID)
+		want(t, out, err, NotStarted)
+		out, err = c.Run(ctx, req)
+		want(t, out, err, NotStarted)
+		out, err = c.Cancel(ctx, req.RunID)
+		want(t, out, err, NotStarted)
+	}
+	if f.lines("count") != 0 {
+		t.Error("ran")
+	}
+}
+
+func TestLongestNames(t *testing.T) {
+	f := newFixture(t)
+	name := "a." + strings.Repeat("b", 61)
+	f.script("x", "exit 0", nil)
+	f.commands[name] = f.commands["x"]
+	s, c := f.start()
+	ctx := context.Background()
+	req := request(strings.Repeat("0", 55), name)
+	req.RunID = strings.Repeat("0123456789abcdef", 2)
+	req.Stack = "A." + strings.Repeat("_", 253)
+	req.Service = "S" + strings.Repeat(".", 254)
+	f.must(c.Allowed(ctx, name, req.Stack, Save))
+	out, err := c.Run(ctx, req)
+	want(t, out, err, Succeeded)
+	s.Close(ctx)
+	_, c = f.start()
+	out, err = c.Lookup(ctx, req.RunID)
+	want(t, out, err, Succeeded)
+
+	for _, change := range []func(*Request){
+		func(r *Request) { r.Name += "b" },
+		func(r *Request) { r.Stack += "a" },
+		func(r *Request) { r.Service += "a" },
+		func(r *Request) { r.Stack = ".." },
+	} {
+		other := req
+		change(&other)
+		if _, err := c.Run(ctx, other); !errors.Is(err, ErrNotSent) {
+			t.Errorf("%+v: %v", other, err)
+		}
+	}
+}
+
+func TestServiceScriptsCannotRestore(t *testing.T) {
+	f := newFixture(t)
+	f.script("x", `echo run >> "$1"`, map[string]any{"starts_services": true}, f.path("count"))
+	_, c := f.start()
+	ctx := context.Background()
+	f.must(c.Allowed(ctx, "x", "media", Save))
+	f.must(c.Allowed(ctx, "x", "media", Remove))
+	if err := c.Allowed(ctx, "x", "media", Restore); !errors.Is(err, ErrRefused) {
+		t.Errorf("allowed: %v", err)
+	}
+	req := request("x", "x")
+	req.Operation = Restore
+	out, err := c.Run(ctx, req)
+	want(t, out, err, NotStarted)
+	if f.lines("count") != 0 || !strings.Contains(f.log.String(), "cannot restore") {
+		t.Error("ran, or the owner is not told why")
+	}
+}
+
+// wait returns once nothing holds the lock of the request's stack and service.
+func (s *Server) wait(t *testing.T, req Request) {
+	t.Helper()
+	sum := sha256.Sum256([]byte(req.Stack + "\x00" + req.Service))
+	lock, err := os.Open(filepath.Join(s.locks(), hex.EncodeToString(sum[:])))
+	if err != nil {
+		t.Fatal(err)
+	}
+	freed := make(chan error, 1)
+	go func() { freed <- syscall.Flock(int(lock.Fd()), syscall.LOCK_EX) }()
+	if err := errors.Join(within(t, freed), lock.Close()); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestUnknownBecomesStoppedOnceProven(t *testing.T) {
+	for name, laterRun := range map[string]bool{"idle": false, "during a later run": true} {
+		t.Run(name, func(t *testing.T) {
+			f := newFixture(t)
+			f.script("x", f.service(), nil)
+			g := f.gate("later")
+			s, c := f.start()
+			ctx := context.Background()
+			req := request("x", "x")
+			out, err := c.Run(ctx, req)
+			want(t, out, err, Unknown)
+			for range 2 {
+				out, err = c.Cancel(ctx, req.RunID)
+				want(t, out, err, Unknown)
+				out, err = c.Lookup(ctx, req.RunID)
+				want(t, out, err, Unknown)
+			}
+
+			released := make(chan error, 1)
+			go func() {
+				w, err := os.OpenFile(f.path("never"), os.O_WRONLY, 0)
+				if err == nil {
+					err = w.Close()
+				}
+				released <- err
+			}()
+			f.must(within(t, released))
+			s.wait(t, req)
+			var later <-chan result
+			if laterRun {
+				later = async(c, ctx, request("later", "later"))
+				g.waitStarted()
+			}
+			for range 2 {
+				out, err = c.Cancel(ctx, req.RunID)
+				want(t, out, err, Stopped)
+				out, err = c.Lookup(ctx, req.RunID)
+				want(t, out, err, Stopped)
+			}
+			if laterRun {
+				g.open()
+				r := within(t, later)
+				want(t, r.out, r.err, Succeeded)
+			}
+			s.Close(ctx)
+			_, c = f.start()
+			out, err = c.Lookup(ctx, req.RunID)
+			want(t, out, err, Stopped)
+		})
+	}
+}
+
+// A process that closed the descriptors shows only in the process group, which
+// matters when the helper did not live to kill it.
+func TestLiveProcessGroupStaysUnknown(t *testing.T) {
+	f := newFixture(t)
+	s, c := f.start()
+	never := f.fifo("never")
+	child := exec.Command("/bin/cat", never)
+	child.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
+	f.must(child.Start())
+	t.Cleanup(func() { child.Process.Kill() })
+	rec := record{Request: request("x", "x"), State: Unknown, PGID: child.Process.Pid}
+	f.must(s.write(rec))
+	ctx := context.Background()
+	out, err := c.Cancel(ctx, rec.RunID)
+	want(t, out, err, Unknown)
+	f.must(child.Process.Kill())
+	child.Wait()
+	out, err = c.Lookup(ctx, rec.RunID)
+	want(t, out, err, Stopped)
+}
+
+// A process outside the group that kept only the output can never be proven
+// gone.
+func TestEscapedProcessStaysUnknown(t *testing.T) {
+	f := newFixture(t)
+	never := f.fifo("never")
+	t.Cleanup(func() {
+		if w, err := os.OpenFile(never, os.O_WRONLY|syscall.O_NONBLOCK, 0); err == nil {
+			w.Close()
+		}
+	})
+	f.script("x", `/bin/bash -c 'set -m; /bin/bash -c "exec 10>&- 11>&-; exec cat \"\$0\"" "$0" &' "$1"`, nil, never)
+	_, c := f.start()
+	ctx := context.Background()
+	out, err := c.Run(ctx, request("x", "x"))
+	want(t, out, err, Unknown)
+	out, err = c.Cancel(ctx, request("x", "x").RunID)
+	want(t, out, err, Unknown)
+}
+
+func TestUnrecordedCancelIsAnError(t *testing.T) {
+	f := newFixture(t)
+	g := f.gate("x")
+	s, c := f.start()
+	ctx := context.Background()
+	s.mu.Lock()
+	s.maxRecords = 0
+	s.mu.Unlock()
+	if out, err := c.Cancel(ctx, "run-unseen-0000"); err == nil {
+		t.Errorf("full records: %+v", out)
+	}
+	if os.Geteuid() == 0 {
+		t.Skip("root writes into any folder")
+	}
+	s.mu.Lock()
+	s.maxRecords = maxRecords
+	s.mu.Unlock()
+	req := request("x", "x")
+	run := async(c, ctx, req)
+	g.waitStarted()
+	runs := f.path("state/runs")
+	f.must(os.Chmod(runs, 0o500))
+	defer os.Chmod(runs, 0o700)
+	if out, err := c.Cancel(ctx, req.RunID); err == nil {
+		t.Errorf("running: %+v", out)
+	}
+	r := within(t, run)
+	want(t, r.out, r.err, Unknown)
+	if out, err := c.Cancel(ctx, "run-unseen-0000"); err == nil {
+		t.Errorf("not yet arrived: %+v", out)
+	}
+	if _, err := c.Lookup(ctx, "run-unseen-0000"); !errors.Is(err, ErrNotFound) {
+		t.Errorf("lookup: %v", err)
+	}
+	// Nothing could be recorded, so it is not not_started.
+	other := request("other", "x")
+	other.Service = "web"
+	out, err := c.Run(ctx, other)
+	wantRefused(t, out, err)
 }
 
 func TestUnsafeFilesStopStart(t *testing.T) {
@@ -369,21 +589,20 @@ func TestScriptCheckedAgainBeforeEachRun(t *testing.T) {
 	_, c := f.start()
 	ctx := context.Background()
 	out, err := c.Run(ctx, request("one", "x"))
-	want(t, out, err, Success)
+	want(t, out, err, Succeeded)
 
 	f.must(os.Chmod(script, 0o722))
-	if err := c.Check(ctx, "x", "media", Save); !errors.Is(err, ErrRefused) {
+	if err := c.Allowed(ctx, "x", "media", Save); !errors.Is(err, ErrRefused) {
 		t.Errorf("check: %v", err)
 	}
 	req := request("two", "x")
 	out, err = c.Run(ctx, req)
-	wantRefused(t, out, err)
-	if strings.Contains(err.Error(), f.dir) {
-		t.Errorf("refusal names a path: %v", err)
+	want(t, out, err, NotStarted)
+	if strings.Contains(out.Detail, f.dir) {
+		t.Errorf("refusal names a path: %s", out.Detail)
 	}
-	if _, err := c.Lookup(ctx, req.RunID); !errors.Is(err, ErrNotFound) {
-		t.Errorf("lookup: %v", err)
-	}
+	out, err = c.Lookup(ctx, req.RunID)
+	want(t, out, err, NotStarted)
 	if f.lines("count") != 1 {
 		t.Error("ran an unsafe script")
 	}
@@ -412,7 +631,7 @@ func TestMalformedAndOversized(t *testing.T) {
 		}
 		data, err := json.Marshal(message{actionRun, req})
 		f.must(err)
-		if res := raw(t, c, string(data)); res.Status != statusRefused {
+		if res := raw(t, c, string(data)); res.State != stateRefused {
 			t.Errorf("server, %s: %+v", name, res)
 		}
 	}
@@ -420,12 +639,12 @@ func TestMalformedAndOversized(t *testing.T) {
 	f.must(err)
 	for _, extra := range []string{`"command":"id"`, `"path":"/bin/sh"`, `"args":["-c"]`, `"env":{"A":"b"}`} {
 		line := strings.TrimSuffix(string(good), "}") + "," + extra + "}"
-		if res := raw(t, c, line); res.Status != statusRefused {
+		if res := raw(t, c, line); res.State != stateRefused {
 			t.Errorf("%s: %+v", extra, res)
 		}
 	}
 	big := string(good) + strings.Repeat(" ", 2*maxMessage)
-	if res := raw(t, c, big); res.Status != statusRefused && res.Status != "" {
+	if res := raw(t, c, big); res.State != stateRefused && res.State != "" {
 		t.Errorf("oversized: %+v", res)
 	}
 	if f.lines("count") != 0 || s.records != 0 {
@@ -463,7 +682,7 @@ func TestOtherUsersAreRefused(t *testing.T) {
 	}
 	// The peer is read as this user, not as some other id that is allowed.
 	s.uids = map[uint32]bool{uint32(os.Geteuid()): true}
-	if err := c.Check(context.Background(), "x", "media", Save); err != nil {
+	if err := c.Allowed(context.Background(), "x", "media", Save); err != nil {
 		t.Fatal(err)
 	}
 	s.uids = map[uint32]bool{uint32(os.Geteuid()) + 1: true}
@@ -521,11 +740,11 @@ func TestFullRecordsRefuse(t *testing.T) {
 	s.maxRecords = 1
 	ctx := context.Background()
 	out, err := c.Run(ctx, request("one", "x"))
-	want(t, out, err, Success)
+	want(t, out, err, Succeeded)
 	out, err = c.Run(ctx, request("two", "x"))
 	wantRefused(t, out, err)
 	out, err = c.Run(ctx, request("one", "x"))
-	want(t, out, err, Success)
+	want(t, out, err, Succeeded)
 }
 
 func TestDisconnectAndConcurrency(t *testing.T) {
@@ -541,39 +760,34 @@ func TestDisconnectAndConcurrency(t *testing.T) {
 
 	bg := context.Background()
 	out, err := c.Run(bg, req)
-	want(t, out, err, Unknown)
-	if !out.Running {
-		t.Error("a repeat does not say it is running")
-	}
+	want(t, out, err, Running)
 	// One run per stack and service; another service is free.
 	out, err = c.Run(bg, request("same", "quick"))
-	wantRefused(t, out, err)
+	want(t, out, err, NotStarted)
 	other := request("other", "quick")
 	other.Service = "web"
 	out, err = c.Run(bg, other)
-	want(t, out, err, Success)
+	want(t, out, err, Succeeded)
 	s.mu.Lock()
 	s.maxRunning = 1
 	s.mu.Unlock()
 	other = request("many", "quick")
 	other.Service = "web"
 	out, err = c.Run(bg, other)
-	wantRefused(t, out, err)
+	want(t, out, err, NotStarted)
 
 	disconnect()
 	r := within(t, first)
 	want(t, r.out, r.err, Unknown)
+	// The disconnect did not stop the run.
 	out, err = c.Lookup(bg, req.RunID)
-	want(t, out, err, Unknown)
-	if !out.Running {
-		t.Error("the disconnect stopped the run")
-	}
+	want(t, out, err, Running)
 	g.open()
 	done(s, req.RunID)
 	out, err = c.Lookup(bg, req.RunID)
-	want(t, out, err, Success)
-	if out.Running || f.lines("slow.count") != 1 {
-		t.Error("still running, or ran twice")
+	want(t, out, err, Succeeded)
+	if f.lines("slow.count") != 1 {
+		t.Error("ran twice")
 	}
 }
 
@@ -595,21 +809,22 @@ func TestTimeoutKillsTheProcessGroup(t *testing.T) {
 	gone := f.held("x", map[string]any{"timeout": "1s"})
 	_, c := f.start()
 	out, err := c.Run(context.Background(), request("x", "x"))
-	want(t, out, err, Unknown)
+	want(t, out, err, Stopped)
 	if out.Detail != "timed out" {
 		t.Error(out.Detail)
 	}
 	f.must(within(t, gone))
 }
 
-func TestLeftoverProcessIsUnknown(t *testing.T) {
+// The leftover is killed, so the run has stopped, with no result.
+func TestLeftoverProcessIsStopped(t *testing.T) {
 	f := newFixture(t)
 	never := f.fifo("never")
 	// Its output is redirected, so only the inherited descriptor shows it.
 	f.script("x", `cat "$1" > /dev/null 2>&1 & exit 0`, nil, never)
 	_, c := f.start()
 	out, err := c.Run(context.Background(), request("x", "x"))
-	want(t, out, err, Unknown)
+	want(t, out, err, Stopped)
 }
 
 func TestCancel(t *testing.T) {
@@ -627,32 +842,31 @@ func TestCancel(t *testing.T) {
 	g.waitStarted()
 
 	out, err := c.Cancel(ctx, req.RunID)
-	want(t, out, err, Unknown)
-	if !out.Ended || out.Running {
-		t.Errorf("%+v", out)
-	}
+	want(t, out, err, Stopped)
 	r := within(t, run)
-	want(t, r.out, r.err, Unknown)
+	want(t, r.out, r.err, Stopped)
 	f.must(within(t, gone))
 	out, err = c.Lookup(ctx, req.RunID)
-	want(t, out, err, Unknown)
+	want(t, out, err, Stopped)
 
 	// A finished run keeps its result.
 	quick := request("quick", "quick")
 	out, err = c.Run(ctx, quick)
-	want(t, out, err, Success)
+	want(t, out, err, Succeeded)
 	out, err = c.Cancel(ctx, quick.RunID)
-	want(t, out, err, Success)
+	want(t, out, err, Succeeded)
 
 	// A cancel that overtakes its run stops it from starting.
 	late := request("late", "quick")
-	out, err = c.Cancel(ctx, late.RunID)
-	want(t, out, err, Unknown)
+	for range 2 {
+		out, err = c.Cancel(ctx, late.RunID)
+		want(t, out, err, NotStarted)
+	}
 	out, err = c.Run(ctx, late)
-	wantRefused(t, out, err)
+	want(t, out, err, NotStarted)
 }
 
-func TestCloseStopsRunsAsUnknown(t *testing.T) {
+func TestCloseStopsRuns(t *testing.T) {
 	f := newFixture(t)
 	g := f.gate("x")
 	s, c := f.start()
@@ -663,10 +877,10 @@ func TestCloseStopsRunsAsUnknown(t *testing.T) {
 	cancel()
 	s.Close(ctx)
 	r := within(t, run)
-	want(t, r.out, r.err, Unknown)
+	want(t, r.out, r.err, Stopped)
 	_, c = f.start()
 	out, err := c.Lookup(context.Background(), req.RunID)
-	want(t, out, err, Unknown)
+	want(t, out, err, Stopped)
 }
 
 func TestKilledHelper(t *testing.T) {
@@ -699,36 +913,31 @@ func TestKilledHelper(t *testing.T) {
 	want(t, out, err, Unknown)
 	// The orphaned script still holds its stack and service.
 	out, err = c.Run(ctx, request("next", "x"))
-	wantRefused(t, out, err)
+	want(t, out, err, NotStarted)
 	out, err = c.Cancel(ctx, req.RunID)
 	want(t, out, err, Unknown)
-	if out.Ended {
-		t.Error("says the orphan ended")
-	}
 
-	lock, err := s.lockTarget(req)
-	if err == nil {
-		t.Fatal("the lock is free")
-	}
-	entries, err := os.ReadDir(s.locks())
-	f.must(err)
-	lock, err = os.Open(filepath.Join(s.locks(), entries[0].Name()))
-	f.must(err)
 	g.open()
-	freed := make(chan error, 1)
-	go func() { freed <- syscall.Flock(int(lock.Fd()), syscall.LOCK_EX) }()
-	f.must(within(t, freed))
-	f.must(lock.Close())
+	s.wait(t, req)
+	// The orphan is not this test's child, so when it is reaped, and its group
+	// with it, is not known here. TestLiveProcessGroupStaysUnknown covers that.
+	rec, err := s.read(req.RunID)
+	f.must(err)
+	if rec.PGID == 0 {
+		t.Log("killed before the process group was recorded")
+	}
+	rec.PGID = 0
+	f.must(s.write(rec))
 	out, err = c.Cancel(ctx, req.RunID)
-	want(t, out, err, Unknown)
-	if !out.Ended || f.lines("x.count") != 1 {
-		t.Errorf("ended %v, ran %s times", out.Ended, strconv.Itoa(f.lines("x.count")))
+	want(t, out, err, Stopped)
+	if f.lines("x.count") != 1 {
+		t.Errorf("ran %d times", f.lines("x.count"))
 	}
 }
 
 // A leftover that closed the inherited descriptors, as many daemons and
 // language runtimes do, is still in the process group.
-func TestLeftoverWithoutDescriptorsIsUnknown(t *testing.T) {
+func TestLeftoverWithoutDescriptorsIsStopped(t *testing.T) {
 	f := newFixture(t)
 	never := f.fifo("never")
 	// Only bash can close descriptors above 9.
@@ -741,7 +950,7 @@ func TestLeftoverWithoutDescriptorsIsUnknown(t *testing.T) {
 		}
 	})
 	out, err := c.Run(context.Background(), request("x", "x"))
-	want(t, out, err, Unknown)
+	want(t, out, err, Stopped)
 }
 
 // Only a socket that refuses connections is stale. Any other failure to reach
@@ -897,13 +1106,13 @@ func (f *fixture) service() string {
 func TestStartedServices(t *testing.T) {
 	starts := map[string]any{"starts_services": true}
 	for name, test := range map[string]struct {
-		extra  map[string]any
-		then   string // after the service has started
-		status Status
-		busy   bool // the stack and service stay locked
+		extra map[string]any
+		then  string // after the service has started
+		state State
+		busy  bool // the stack and service stay locked
 	}{
 		"not marked": {nil, "exit 0", Unknown, true},
-		"success":    {starts, "exit 0", Success, false},
+		"success":    {starts, "exit 0", Succeeded, false},
 		"failure":    {starts, "exit 3", Failed, false},
 		"signal":     {starts, "kill -9 $$", Unknown, true},
 		"timeout":    {map[string]any{"starts_services": true, "timeout": "1s"}, "sleep 60", Unknown, true},
@@ -917,15 +1126,12 @@ func TestStartedServices(t *testing.T) {
 			_, c := f.start()
 			ctx := context.Background()
 			out, err := c.Run(ctx, request("x", "x"))
-			want(t, out, err, test.status)
-			if out.Ended == test.busy {
-				t.Errorf("ended: %+v", out)
-			}
+			want(t, out, err, test.state)
 			out, err = c.Run(ctx, request("next", "quick"))
 			if test.busy {
-				wantRefused(t, out, err)
+				want(t, out, err, NotStarted)
 			} else {
-				want(t, out, err, Success)
+				want(t, out, err, Succeeded)
 			}
 		})
 	}

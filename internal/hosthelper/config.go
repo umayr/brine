@@ -40,8 +40,17 @@ type command struct {
 	timeout time.Duration
 }
 
-func (c command) allows(stack string) bool {
-	return c.Stacks == nil || slices.Contains(c.Stacks, stack)
+// denial says why a stack may not use the command for an operation, or nothing.
+// It is for the owner's log only.
+func (c command) denial(stack string, op Operation) string {
+	switch {
+	case c.Stacks != nil && !slices.Contains(c.Stacks, stack):
+		return "the stack is not in its stacks list"
+	// A service left running on restored data would be a second writer.
+	case c.StartsServices && op == Restore:
+		return "a script marked starts_services cannot restore"
+	}
+	return ""
 }
 
 // checkPath requires path and every parent directory to belong to root or to

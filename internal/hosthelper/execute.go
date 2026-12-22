@@ -18,24 +18,30 @@ const (
 	scriptPath = "/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin"
 )
 
-// execute runs the script in its own process group. ended reports that no
-// process of the run is left, other than the services of a script that starts
-// them. A statusRefused result means it never started.
-func (s *Server) execute(j *job, c command, req Request, lock *os.File) (status Status, code int, detail string, ended bool) {
+// execute runs the script in its own process group and fills in the record:
+// Succeeded, Failed, NotStarted if it never started, or else Running, which the
+// caller reads as no result. ended reports that no process of the run is left,
+// other than the services of a script that starts them.
+func (s *Server) execute(j *job, c command, rec *record, lock *os.File) (ended bool) {
+	req := rec.Request
+	notStarted := func(detail string) bool {
+		rec.State, rec.Detail = NotStarted, detail
+		return true
+	}
 	select {
 	case <-j.stop:
-		return Unknown, 0, "cancelled before the script started", true
+		return notStarted("cancelled before the script started")
 	default:
 	}
 	if err := checkScript(c.Path, s.trust); err != nil {
 		s.log.Printf("run %s: %v", req.RunID, err)
-		return statusRefused, 0, "the script failed the helper's safety check", true
+		return notStarted("the script failed the helper's safety check")
 	}
 	// Every process of the run inherits the write end, so its end of file says
 	// that they are all gone, including ones that left the process group.
 	alive, aliveChild, err := os.Pipe()
 	if err != nil {
-		return statusRefused, 0, "the script could not be started", true
+		return notStarted("the script could not be started")
 	}
 	defer alive.Close()
 	cmd := exec.Command(c.Path, c.Args...)
@@ -61,7 +67,7 @@ func (s *Server) execute(j *job, c command, req Request, lock *os.File) (status 
 	aliveChild.Close()
 	if err != nil {
 		s.log.Printf("run %s: %v", req.RunID, err)
-		return statusRefused, 0, "the script could not be started", true
+		return notStarted("the script could not be started")
 	}
 	kill := func() { syscall.Kill(-cmd.Process.Pid, syscall.SIGKILL) }
 
@@ -69,6 +75,12 @@ func (s *Server) execute(j *job, c command, req Request, lock *os.File) (status 
 	go func() { wait <- cmd.Wait() }()
 	timer := time.NewTimer(c.timeout)
 	defer timer.Stop()
+	// Kept for a helper that does not live to see the script end.
+	rec.PGID = cmd.Process.Pid
+	if err := s.write(*rec); err != nil {
+		s.log.Printf("run %s: cannot record the process group: %v", req.RunID, err)
+	}
+	var detail string
 	select {
 	case err = <-wait:
 	case <-timer.C:
@@ -79,7 +91,7 @@ func (s *Server) execute(j *job, c command, req Request, lock *os.File) (status 
 		kill()
 		err = <-wait
 	}
-	code = cmd.ProcessState.ExitCode()
+	code := cmd.ProcessState.ExitCode()
 	ended = drained(alive)
 	// A leftover that closed the descriptors still shows in the process group.
 	// The group ID stays reserved while it has members.
@@ -87,6 +99,9 @@ func (s *Server) execute(j *job, c command, req Request, lock *os.File) (status 
 	// A service holds the descriptors from outside the group. That is expected
 	// only when the script exited by itself, not when it was stopped.
 	services := c.StartsServices && detail == "" && code >= 0
+	held := errors.Is(err, exec.ErrWaitDelay)
+	// Something kept the output from outside the group without the descriptors.
+	rec.Escaped = held && ended && !grouped && !services
 	switch {
 	case grouped || !ended && !services:
 		if detail == "" {
@@ -99,15 +114,17 @@ func (s *Server) execute(j *job, c command, req Request, lock *os.File) (status 
 	}
 	switch {
 	case detail != "":
-		return Unknown, 0, detail, ended
 	case code < 0:
-		return Unknown, 0, "the script was ended by a signal", ended
+		detail = "the script was ended by a signal"
 	case code > 0:
-		return Failed, code, "", ended
-	case errors.Is(err, exec.ErrWaitDelay):
-		return Unknown, 0, "the script left processes running", ended
+		rec.State, rec.ExitCode = Failed, code
+	case held:
+		detail = "the script left processes running"
+	default:
+		rec.State = Succeeded
 	}
-	return Success, 0, "", ended
+	rec.Detail = detail
+	return ended
 }
 
 func drained(alive *os.File) bool {

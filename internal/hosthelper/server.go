@@ -36,26 +36,28 @@ const (
 
 type record struct {
 	Request
-	Status   Status    `json:"status"`
-	ExitCode int       `json:"exit_code,omitempty"`
-	Detail   string    `json:"detail,omitempty"`
-	Ended    bool      `json:"ended,omitempty"`
+	State    State  `json:"state"`
+	ExitCode int    `json:"exit_code,omitempty"`
+	Detail   string `json:"detail,omitempty"`
+	PGID     int    `json:"pgid,omitempty"` // the script's process group
+	// Escaped means a process was seen that neither the lock nor the group
+	// follows, so Unknown can never become Stopped.
+	Escaped  bool      `json:"escaped,omitempty"`
 	Started  time.Time `json:"started"`
 	Finished time.Time `json:"finished,omitzero"`
 }
 
 func (r record) response() response {
-	res := response{Status: r.Status, RunID: r.RunID, ExitCode: r.ExitCode, Detail: r.Detail, Ended: r.Ended}
-	if r.Status == statusRunning {
-		res.Status = Unknown
-	}
-	return res
+	return response{State: r.State, RunID: r.RunID, ExitCode: r.ExitCode, Detail: r.Detail}
 }
 
 type job struct {
+	req        Request
 	stop, done chan struct{}
-	reason     string   // why stop was closed; guarded by Server.mu
-	result     response // set before done is closed
+	reason     string // why stop was closed; guarded by Server.mu
+	// Set before done is closed.
+	result     response
+	unrecorded bool
 }
 
 // Server is the helper. Open it, then Serve.
@@ -128,7 +130,7 @@ func (s *Server) runs() string  { return filepath.Join(s.cfg.StateDir, "runs") }
 func (s *Server) locks() string { return filepath.Join(s.cfg.StateDir, "locks") }
 
 // recover counts the records and marks runs that a previous helper did not
-// finish as unknown.
+// finish as unknown. A later Lookup or Cancel may prove that they stopped.
 func (s *Server) recover() error {
 	entries, err := os.ReadDir(s.runs())
 	if err != nil {
@@ -146,8 +148,8 @@ func (s *Server) recover() error {
 			s.log.Printf("run %s: unreadable record, it stays unknown: %v", id, err)
 			continue
 		}
-		if rec.Status == statusRunning {
-			rec.Status, rec.Detail = Unknown, "the helper stopped during this run"
+		if rec.State == Running {
+			rec.State, rec.Detail = Unknown, "the helper stopped during this run"
 			if err := s.write(rec); err != nil {
 				return err
 			}
@@ -248,7 +250,7 @@ func passing(err error) bool {
 }
 
 // Close stops listening and waits for running scripts. When ctx ends first it
-// stops them, and their results are unknown.
+// stops them, and they have no result.
 func (s *Server) Close(ctx context.Context) {
 	s.mu.Lock()
 	s.closing = true
@@ -322,27 +324,32 @@ func readMessage(r io.Reader) (message, error) {
 	return m, m.validate()
 }
 
-func refused(detail string) response { return response{Status: statusRefused, Detail: detail} }
+func refused(detail string) response { return response{State: stateRefused, Detail: detail} }
 
-// allowed returns the command behind a name, if this stack may use it. The
-// answer to a client never tells which part failed or names a path.
-func (s *Server) allowed(req Request) (command, bool) {
+// allowed returns the command behind a name, if this stack may use it for the
+// operation, or else why not. The answer to a client never tells which part
+// failed or names a path.
+func (s *Server) allowed(req Request) (command, string) {
 	c, ok := s.cfg.Commands[req.Name]
-	return c, ok && c.allows(req.Stack)
+	if !ok {
+		return c, "the name is not listed"
+	}
+	return c, c.denial(req.Stack, req.Operation)
 }
 
-const notAllowed = "this name is not available to this stack"
+const notAllowed = "this name is not available to this stack and operation"
 
 func (s *Server) check(req Request) response {
-	c, ok := s.allowed(req)
-	if !ok {
+	c, why := s.allowed(req)
+	if why != "" {
+		s.log.Printf("check %s %s for %s: not allowed: %s", req.Operation, req.Name, req.Stack, why)
 		return refused(notAllowed)
 	}
 	if err := checkScript(c.Path, s.trust); err != nil {
 		s.log.Printf("check %s: %v", req.Name, err)
 		return refused("the script failed the helper's safety check")
 	}
-	return response{Status: statusAllowed}
+	return response{State: stateAllowed}
 }
 
 func (s *Server) run(req Request) response {
@@ -352,88 +359,147 @@ func (s *Server) run(req Request) response {
 	}
 	s.log.Printf("run %s: request %s, %s %s for %s/%s, snapshot %s",
 		req.RunID, req.RequestID, req.Operation, req.Name, req.Stack, req.Service, req.SnapshotID)
-	rec := record{Request: req, Started: time.Now().UTC()}
-	rec.Status, rec.ExitCode, rec.Detail, rec.Ended = s.execute(j, c, req, lock)
+	rec := record{Request: req, State: Running, Started: time.Now().UTC()}
+	ended := s.execute(j, c, &rec, lock)
 
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	rec.Finished = time.Now().UTC()
-	switch {
-	case rec.Status == statusRefused:
-		// The script never started, so the run ID stays free.
-		if err := s.forget(req.RunID); err != nil {
-			s.log.Printf("run %s: cannot remove the record: %v", req.RunID, err)
-		}
-		j.result = refused(rec.Detail)
-	default:
+	if rec.State != NotStarted {
 		if j.reason != "" {
-			rec.Status, rec.ExitCode, rec.Detail = Unknown, 0, j.reason
+			rec.State, rec.ExitCode, rec.Detail = Running, 0, j.reason
 		}
-		if err := s.write(rec); err != nil {
-			s.log.Printf("run %s: cannot record the result: %v", req.RunID, err)
-			rec.Status, rec.ExitCode, rec.Detail = Unknown, 0, "the result could not be recorded"
+		// Still running here means that there is no result.
+		if rec.State == Running {
+			rec.State = Unknown
+			if ended && !rec.Escaped {
+				rec.State = Stopped
+			}
 		}
-		j.result = rec.response()
 	}
+	if err := s.write(rec); err != nil {
+		s.log.Printf("run %s: cannot record the result: %v", req.RunID, err)
+		rec.State, rec.ExitCode, rec.Detail = Unknown, 0, "the result could not be recorded"
+		j.unrecorded = true
+	}
+	j.result = rec.response()
 	// Processes that could not be stopped keep the lock until they exit.
-	if rec.Ended {
+	if ended {
 		syscall.Flock(int(lock.Fd()), syscall.LOCK_UN)
 	}
 	lock.Close()
 	delete(s.jobs, req.RunID)
 	close(j.done)
-	s.log.Printf("run %s: request %s, %s %s", req.RunID, req.RequestID, rec.Status, rec.Detail)
+	s.log.Printf("run %s: request %s, %s %s", req.RunID, req.RequestID, rec.State, rec.Detail)
 	return j.result
 }
 
 // admit either registers a new run, with its record on disk and its stack and
-// service locked, or returns the answer for a run that must not start.
+// service locked, or returns the answer for a run that must not start. A new
+// run that is turned down is recorded as not_started, so that it never runs.
 func (s *Server) admit(req Request) (command, *job, *os.File, response) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	no := func(res response) (command, *job, *os.File, response) {
+	answer := func(res response) (command, *job, *os.File, response) {
 		res.RunID = req.RunID
-		if res.Status == statusRefused {
-			s.log.Printf("run %s: request %s, refused: %s", req.RunID, req.RequestID, res.Detail)
+		if res.State == stateRefused {
+			s.log.Printf("run %s: request %s, refused and not recorded: %s", req.RunID, req.RequestID, res.Detail)
 		}
 		return command{}, nil, nil, res
 	}
 	rec, err := s.read(req.RunID)
 	switch {
+	// A cancel that arrived before its run has no other field.
+	case err == nil && rec.Request == (Request{RunID: req.RunID}):
+		return answer(rec.response())
 	case err == nil && rec.Request != req:
-		return no(refused("the run ID was already used with different fields"))
+		return answer(refused("the run ID was already used with different fields"))
 	case err == nil:
-		res := rec.response()
-		res.Running = s.jobs[req.RunID] != nil
-		return no(res)
+		return answer(s.current(rec).response())
 	case !errors.Is(err, fs.ErrNotExist):
-		return no(response{Status: Unknown, Detail: "the record of this run cannot be read"})
+		return answer(response{State: Unknown, Detail: "the record of this run cannot be read"})
+	case s.records >= s.maxRecords:
+		return answer(refused("the helper's run records are full"))
 	}
-	c, ok := s.allowed(req)
+
+	no := func(detail, why string) (command, *job, *os.File, response) {
+		now := time.Now().UTC()
+		rec := record{Request: req, State: NotStarted, Detail: detail, Started: now, Finished: now}
+		if err := s.create(rec); err != nil {
+			s.log.Printf("run %s: cannot write the record: %v", req.RunID, err)
+			return answer(refused(detail))
+		}
+		s.log.Printf("run %s: request %s, not_started: %s", req.RunID, req.RequestID, why)
+		return answer(rec.response())
+	}
+	c, why := s.allowed(req)
 	switch {
 	case s.closing:
-		return no(refused("the helper is stopping"))
-	case !ok:
-		return no(refused(notAllowed))
+		return no("the helper is stopping", "the helper is stopping")
+	case why != "":
+		return no(notAllowed, why)
 	case len(s.jobs) >= s.maxRunning:
-		return no(refused("too many runs at once"))
-	case s.records >= s.maxRecords:
-		return no(refused("the helper's run records are full"))
+		return no("too many runs at once", "too many runs at once")
 	}
+	const busy = "another run for this stack and service is in progress"
 	lock, err := s.lockTarget(req)
 	if err != nil {
-		return no(refused("another run for this stack and service is in progress"))
+		return no(busy, busy)
 	}
-	if err := s.write(record{Request: req, Status: statusRunning, Started: time.Now().UTC()}); err != nil {
+	if err := s.create(record{Request: req, State: Running, Started: time.Now().UTC()}); err != nil {
 		s.log.Printf("run %s: cannot write the record: %v", req.RunID, err)
-		os.Remove(s.recordPath(req.RunID))
 		lock.Close()
-		return no(refused("the run could not be recorded"))
+		return answer(refused("the run could not be recorded"))
 	}
-	s.records++
-	j := &job{stop: make(chan struct{}), done: make(chan struct{})}
+	j := &job{req: req, stop: make(chan struct{}), done: make(chan struct{})}
 	s.jobs[req.RunID] = j
 	return c, j, lock, response{}
+}
+
+// current brings a record that was read up to date, with Server.mu held. An
+// unfinished run without a job is Unknown, and Unknown turns into Stopped, for
+// good, once every process of the run is proven to have ended.
+func (s *Server) current(rec record) record {
+	if s.jobs[rec.RunID] != nil {
+		rec.State = Running
+		return rec
+	}
+	if rec.State == Running {
+		rec.State = Unknown
+	}
+	if rec.State != Unknown || rec.Escaped || !s.gone(rec) {
+		return rec
+	}
+	stopped := rec
+	stopped.State = Stopped
+	if err := s.write(stopped); err != nil {
+		s.log.Printf("run %s: cannot record that it stopped: %v", rec.RunID, err)
+		return rec
+	}
+	s.log.Printf("run %s: every process has ended, %s", rec.RunID, Stopped)
+	return stopped
+}
+
+// gone proves that an earlier run left no process. Its processes hold the lock
+// of its stack and service, and the script's process group catches those that
+// closed the descriptor.
+func (s *Server) gone(rec record) bool {
+	// A reused group ID keeps the run Unknown, which is the safe way round.
+	if rec.PGID > 0 && !errors.Is(syscall.Kill(-rec.PGID, 0), syscall.ESRCH) {
+		return false
+	}
+	// A later run has the lock only because nothing earlier held it.
+	for _, j := range s.jobs {
+		if j.req.Stack == rec.Stack && j.req.Service == rec.Service {
+			return true
+		}
+	}
+	lock, err := s.lockTarget(rec.Request)
+	if err != nil {
+		return false
+	}
+	lock.Close()
+	return true
 }
 
 func (s *Server) lookup(id string) response {
@@ -442,16 +508,15 @@ func (s *Server) lookup(id string) response {
 	rec, err := s.read(id)
 	switch {
 	case errors.Is(err, fs.ErrNotExist):
-		return response{Status: statusNotFound, RunID: id}
+		return response{State: stateNotFound, RunID: id}
 	case err != nil:
-		return response{Status: Unknown, RunID: id, Detail: "the record of this run cannot be read"}
+		return response{State: Unknown, RunID: id, Detail: "the record of this run cannot be read"}
 	}
-	res := rec.response()
-	res.Running = s.jobs[id] != nil
-	return res
+	return s.current(rec).response()
 }
 
 func (s *Server) cancel(id string) response {
+	unrecorded := response{State: stateError, RunID: id, Detail: "the cancel could not be recorded"}
 	s.mu.Lock()
 	if j := s.jobs[id]; j != nil {
 		j.cancel("cancelled")
@@ -459,9 +524,12 @@ func (s *Server) cancel(id string) response {
 		s.log.Printf("run %s: cancel requested", id)
 		select {
 		case <-j.done:
+			if j.unrecorded {
+				return unrecorded
+			}
 			return j.result
 		case <-time.After(cancelWait):
-			return response{Status: Unknown, RunID: id, Detail: "cancelled, but it has not ended", Running: true}
+			return response{State: Running, RunID: id, Detail: "cancelled, but it has not ended"}
 		}
 	}
 	defer s.mu.Unlock()
@@ -471,26 +539,21 @@ func (s *Server) cancel(id string) response {
 		// The run request may still be on its way: record the cancel so that it
 		// cannot start afterwards.
 		if s.records >= s.maxRecords {
-			return response{Status: statusNotFound, RunID: id}
+			s.log.Printf("run %s: cannot record the cancel: the run records are full", id)
+			return unrecorded
 		}
 		now := time.Now().UTC()
-		rec = record{Request: Request{RunID: id}, Status: Unknown, Detail: "cancelled before it arrived", Ended: true, Started: now, Finished: now}
-		if err := s.write(rec); err != nil {
+		rec = record{Request: Request{RunID: id}, State: NotStarted, Detail: "cancelled before it arrived", Started: now, Finished: now}
+		if err := s.create(rec); err != nil {
 			s.log.Printf("run %s: cannot record the cancel: %v", id, err)
-			return response{Status: Unknown, RunID: id, Detail: "the cancel could not be recorded"}
+			return unrecorded
 		}
-		s.records++
+		s.log.Printf("run %s: %s: cancelled before it arrived", id, NotStarted)
+		return rec.response()
 	case err != nil:
-		return response{Status: Unknown, RunID: id, Detail: "the record of this run cannot be read"}
-	case !rec.Ended:
-		// A helper that stopped during the run may have left the script running;
-		// it then still holds the lock.
-		if lock, err := s.lockTarget(rec.Request); err == nil {
-			lock.Close()
-			rec.Ended = true
-		}
+		return response{State: Unknown, RunID: id, Detail: "the record of this run cannot be read"}
 	}
-	return rec.response()
+	return s.current(rec).response()
 }
 
 func (s *Server) lockTarget(req Request) (*os.File, error) {
@@ -549,12 +612,14 @@ func (s *Server) write(rec record) error {
 	return syncDir(s.runs())
 }
 
-func (s *Server) forget(id string) error {
-	if err := os.Remove(s.recordPath(id)); err != nil {
+// create writes the first record of a run ID, or leaves none.
+func (s *Server) create(rec record) error {
+	if err := s.write(rec); err != nil {
+		os.Remove(s.recordPath(rec.RunID))
 		return err
 	}
-	s.records--
-	return syncDir(s.runs())
+	s.records++
+	return nil
 }
 
 func syncDir(path string) error {
