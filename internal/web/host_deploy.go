@@ -206,6 +206,10 @@ type hostReviewData struct {
 	// offers to stop Git deploying the new version again.
 	GoBack, GoBackWhat       string
 	HasData, PauseAutoDeploy bool
+	// Changed names the variables that differ from the deploy gone back to, and
+	// ChangedKnown is false when Brine cannot tell.
+	Changed      []string
+	ChangedKnown bool
 	// NeverPulled and PlatformServices name the services an update did not pull
 	// for, and why it pulls at apply.
 	NeverPulled, PlatformServices []string
@@ -329,6 +333,7 @@ func reviewView(ctx context.Context, h *Handler, rec *hostdeploy.Record, csrf st
 	d.TakeOverResources = rec.TakeOverResources || (len(d.Volumes) == 0 && !d.VolumesUnknown)
 	if d.GoBack, d.GoBackWhat = rec.GoBack, earlierWhat(rec); d.GoBack != "" {
 		d.HasData = hasData(plan)
+		d.Changed, d.ChangedKnown = h.changedSince(rec)
 	}
 	for _, c := range plan.GetChanges() {
 		if c.GetVerb() == "none" {
@@ -613,6 +618,9 @@ func (h *Handler) hostMessage(err error) hostNoticeData {
 			n.Text += ". Blocked by request " + refused.Refusal.GetBlockingRequestId() + " on the host."
 		}
 		n.Recover = refused.Refusal.GetReason() == hostdeploy.ReasonUpdateInterrupted
+	case errors.Is(err, ErrPauseAutoDeploy):
+		n.Title = "Nothing was sent"
+		n.Text = "Git auto-deploy could not be paused. Turn it off in the stack's Git settings, or untick Pause Git auto-deploy."
 	case errors.As(err, new(*hostdeploy.GoBackError)):
 		n.Title = "Cannot go back to this version"
 		if errors.Is(err, hostdeploy.ErrRestoreBase) {
@@ -787,18 +795,19 @@ func (h *Handler) hostPlan(w http.ResponseWriter, r *http.Request) {
 	// The engine gate is for the actions that use the project, as locally. Stop
 	// and down stay available on a mismatched stack, so a wrong recipe can still
 	// be taken down (by labels when the project does not evaluate).
-	if alignment := h.hostEngineAlignment(stack); alignment.Blocked && hostdeploy.NeedsProject(action) {
+	// Going back takes the files the host kept, not the workspace or checkout,
+	// so what those say of the engine does not gate it.
+	goBack := r.PostFormValue("goback")
+	if goBack != "" && action != "" && action != hostdeploy.ActionUp {
+		h.hostNotice(w, r, hostNoticeData{Tone: "warn", Title: "Not done", Text: "Only a deploy goes back to an earlier version. Nothing was sent."})
+		return
+	}
+	if alignment := h.hostEngineAlignment(stack); alignment.Blocked && goBack == "" && hostdeploy.NeedsProject(action) {
 		h.hostNotice(w, r, hostNoticeData{Tone: "warn", Title: "Engine mismatch", Text: alignment.Warning + " Update config.engine before planning. Nothing was sent."})
 		return
 	}
 	if action == hostdeploy.ActionUpdate {
 		h.hostUpdatePlan(w, r, stack)
-		return
-	}
-	// Going back takes the files the host kept, not the workspace or checkout.
-	goBack := r.PostFormValue("goback")
-	if goBack != "" && !hostdeploy.IsDeploy(action) {
-		h.hostNotice(w, r, hostNoticeData{Tone: "warn", Title: "Not done", Text: "Only a deploy goes back to an earlier version. Nothing was sent."})
 		return
 	}
 	// A recover takes neither the project nor variables, so it works when the
@@ -932,14 +941,22 @@ func (h *Handler) hostApply(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
-	// Asked before Apply: afterwards the record is the run's.
-	reviewed, lerr := h.hostDeploy.Store.Load(stack.Name, r.PostFormValue("request"))
-	pause := lerr == nil && (reviewed.GoBack != "" || len(reviewed.Restores()) > 0) && r.PostFormValue("pause_auto_deploy") == "on"
-	run, err := h.hostDeploy.Apply(r.Context(), hostdeploy.ApplyInput{
+	in := hostdeploy.ApplyInput{
 		Stack: stack.Name, RequestID: r.PostFormValue("request"), Host: host,
 		Actor: auth.Identity(r), Variables: vars, TakeOver: r.PostFormValue("take_over") == "on",
 		Confirm: r.PostFormValue("confirm"),
-	})
+	}
+	// Auto-deploy is turned off before a go back or a restore is sent, so that
+	// it cannot deploy the new version over it.
+	paused := false
+	if reviewed, lerr := h.hostDeploy.Store.Load(stack.Name, in.RequestID); lerr == nil && (reviewed.GoBack != "" || len(reviewed.Restores()) > 0) && r.PostFormValue("pause_auto_deploy") == "on" {
+		in.BeforeSend = func() error {
+			err := h.pauseAutoDeploy(stack.Name)
+			paused = err == nil
+			return err
+		}
+	}
+	run, err := h.hostDeploy.Apply(r.Context(), in)
 	if err != nil {
 		n := h.stackMessage(stack, err)
 		w.Header().Set("X-Brine-Host-Apply", "not-sent")
@@ -951,8 +968,8 @@ func (h *Handler) hostApply(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	w.Header().Set("X-Brine-Host-Apply", "sent")
-	if pause {
-		fmt.Fprintln(w, h.pauseAutoDeploy(stack.Name))
+	if paused {
+		fmt.Fprintln(w, autoDeployPaused)
 	}
 	streamRun(w, r, run, 0)
 }
@@ -1133,7 +1150,7 @@ func (h *Handler) hostHistory(w http.ResponseWriter, r *http.Request) {
 		v := h.recordView(rec, h.csrf(r))
 		data.Rows = append(data.Rows, v)
 	}
-	h.offerGoBack(r.Context(), stack.Name, host, all, data.Rows)
+	h.offerGoBack(r.Context(), stack.Name, host, data.Rows)
 	h.renderPartial(w, r, "host-history", data)
 }
 
@@ -1188,12 +1205,17 @@ func (h *Handler) AutomateHostDeploy(ctx context.Context, name, actor, action, c
 // AutomateHostRestore plans and applies the restore of one snapshot, for the
 // API's call, which carries the stack's name. Nothing else calls it: no trigger
 // or Git deploy restores.
-func (h *Handler) AutomateHostRestore(ctx context.Context, name, actor, service, snapshot, confirm string) (hostdeploy.AutomateResult, error) {
+func (h *Handler) AutomateHostRestore(ctx context.Context, name, actor, service, snapshot, confirm string, pause bool) (hostdeploy.AutomateResult, error) {
 	in, err := h.automateInput(ctx, name, actor, hostdeploy.ActionUp, confirm, nil)
 	if err != nil {
 		return hostdeploy.AutomateResult{}, err
 	}
 	in.Restore = map[string]string{service: snapshot}
+	if stack, err := h.store.Get(name); err != nil {
+		return hostdeploy.AutomateResult{}, err
+	} else if pause && h.GitAutoDeploys(stack) {
+		in.BeforeSend = func() error { return h.pauseAutoDeploy(name) }
+	}
 	return h.hostDeploy.Automate(ctx, in, nil)
 }
 

@@ -1,13 +1,19 @@
 package web
 
 import (
+	"context"
+	"errors"
 	"net/url"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
+	"github.com/umayr/brine/internal/agent"
 	"github.com/umayr/brine/internal/agentapi"
+	"github.com/umayr/brine/internal/configvars"
+	"github.com/umayr/brine/internal/dill"
 	"github.com/umayr/brine/internal/hostdeploy"
 	"github.com/umayr/brine/internal/store"
 )
@@ -90,14 +96,14 @@ func TestPauseAutoDeploy(t *testing.T) {
 	if _, err := r.store.CreateFromGit("tracked", &store.GitSource{URL: "https://example.invalid/tracked.git", Branch: "main", AutoDeploy: true}, "compose.pkl"); err != nil {
 		t.Fatal(err)
 	}
-	if said := r.handler.pauseAutoDeploy("tracked"); !strings.Contains(said, "is paused") {
-		t.Fatal(said)
+	if err := r.handler.pauseAutoDeploy("tracked"); err != nil {
+		t.Fatal(err)
 	}
 	if stack, err := r.store.Get("tracked"); err != nil || stack.Git.AutoDeploy {
 		t.Fatalf("%+v %v", stack, err)
 	}
-	if said := r.handler.pauseAutoDeploy("web"); !strings.Contains(said, "could NOT be paused") {
-		t.Fatal(said)
+	if err := r.handler.pauseAutoDeploy("web"); !errors.Is(err, ErrPauseAutoDeploy) {
+		t.Fatal(err)
 	}
 }
 
@@ -142,5 +148,151 @@ func TestGoBackRefusals(t *testing.T) {
 	w := r.post("/web/stacks/web/host/apply", url.Values{"request": {requestID(t, review)}})
 	if w.Code != 409 || r.host.applies != applies || !strings.Contains(w.Body.String(), "cannot run recorded images") {
 		t.Fatalf("apply: %d %s", w.Code, w.Body.String())
+	}
+}
+
+// A deploy of a deleted stack of the same name is neither offered nor planned.
+func TestGoBackNeverCrossesADeletedStack(t *testing.T) {
+	r, first, _ := goBackRig(t, "paired")
+	r.svc.Known = func(name string) (time.Time, error) {
+		stack, err := r.store.Get(name)
+		if err != nil {
+			return time.Time{}, err
+		}
+		return stack.CreatedAt, nil
+	}
+	if err := r.store.Delete("web"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := r.store.Create("web", "amends \"x\"\n"); err != nil {
+		t.Fatal(err)
+	}
+	if err := r.store.SetHost("web", "h1"); err != nil {
+		t.Fatal(err)
+	}
+	if history := r.historyPage(); strings.Contains(history, `"goback"`) {
+		t.Fatalf("history: %s", history)
+	}
+	plans := len(r.host.planReqs)
+	if out := r.plan(goBackForm(first)); len(r.host.planReqs) != plans || !strings.Contains(out, "deleted stack") || strings.Contains(out, "data-host-apply-button") {
+		t.Fatalf("review: %s", out)
+	}
+}
+
+// Nothing of another host or engine is gone back to.
+func TestGoBackStaysOnItsHostAndEngine(t *testing.T) {
+	for want, change := range map[string]func(*hostdeploy.Record){
+		"another host":   func(r *hostdeploy.Record) { r.Host = "h2" },
+		"engine changed": func(r *hostdeploy.Record) { r.EngineID = "docker:two" },
+	} {
+		r, first, _ := goBackRig(t, "paired")
+		change(first)
+		if err := r.svc.Store.Save(first); err != nil {
+			t.Fatal(err)
+		}
+		if history := r.historyPage(); strings.Contains(history, `"goback":"`+first.RequestID+`"`) {
+			t.Fatalf("%s: offered: %s", want, history)
+		}
+		plans := len(r.host.planReqs)
+		if out := r.plan(goBackForm(first)); len(r.host.planReqs) != plans || !strings.Contains(out, want) {
+			t.Fatalf("%s: %s", want, out)
+		}
+	}
+}
+
+// Auto-deploy is saved as off before the host is asked to apply, by the page
+// and by the API; if it cannot be, nothing is sent.
+func TestGoBackPausesAutoDeployBeforeSending(t *testing.T) {
+	for _, by := range []string{"page", "api"} {
+		t.Run(by, func(t *testing.T) {
+			r, _ := newLocalDeployRig(t)
+			gitAutoDeployStack(t, r)
+			r.host.actions, r.host.pinned = []string{"up", "recover"}, true
+			r.host.images = []*agentapi.PlannedImage{planImage(webImage, "web")}
+			r.host.resources = []*agentapi.ResourceResult{{Resource: &agentapi.DeployResource{Kind: "container", Name: "g-web", Service: "web"}, Verb: "create", State: "done", ImageId: "sha256:old"}}
+			apply := func(body string, form url.Values) {
+				t.Helper()
+				form.Set("request", requestID(t, body))
+				form.Set("take_over", "on")
+				if w := r.post("/web/stacks/g/host/apply", form); w.Code != 200 {
+					t.Fatalf("apply: %d %s", w.Code, w.Body.String())
+				}
+			}
+			apply(r.post("/web/stacks/g/host/plan", nil).Body.String(), url.Values{})
+			records, err := r.svc.Store.List("g")
+			if err != nil || len(records) != 1 {
+				t.Fatalf("%v %v", records, err)
+			}
+			first := records[0]
+			r.host.snapshots = []*agentapi.Snapshot{{SnapshotId: first.SnapshotID, Stack: "g", Digest: first.ArchiveDigest}}
+
+			on := func() bool {
+				stack, err := r.store.Get("g")
+				if err != nil {
+					t.Fatal(err)
+				}
+				return stack.Git.AutoDeploy
+			}
+			sentWhileOn := false
+			r.host.onApply = func() { sentWhileOn = on() }
+			applies := r.host.applies
+			if by == "page" {
+				review := r.post("/web/stacks/g/host/plan", goBackForm(first)).Body.String()
+				if !strings.Contains(review, `name="pause_auto_deploy"`) || !on() {
+					t.Fatalf("review: %s", review)
+				}
+				apply(review, url.Values{"pause_auto_deploy": {"on"}})
+			} else {
+				out, err := r.handler.AutomateHostGoBack(context.Background(), "g", "api: admin", first.RequestID, true)
+				if err != nil || !out.Paused || !out.Sent || !out.Known || len(out.Changed) != 0 {
+					t.Fatalf("%+v %v", out, err)
+				}
+			}
+			if r.host.applies != applies+1 || sentWhileOn || on() {
+				t.Fatalf("applies %d, sent while on %v, on %v", r.host.applies-applies, sentWhileOn, on())
+			}
+		})
+	}
+
+	// "web" is not a Git stack, so there is nothing to pause: refused, unsent.
+	r, first, _ := goBackRig(t, "paired")
+	applies := r.host.applies
+	review := r.plan(goBackForm(first))
+	w := r.post("/web/stacks/web/host/apply", url.Values{"request": {requestID(t, review)}, "pause_auto_deploy": {"on"}})
+	if w.Code != 409 || r.host.applies != applies || !strings.Contains(w.Body.String(), "could not be paused") {
+		t.Fatalf("%d %s", w.Code, w.Body.String())
+	}
+}
+
+// An auto-deploy that was being planned when a go back paused it sends nothing.
+func TestAutoDeployPausedWhilePlanningSendsNothing(t *testing.T) {
+	r, _ := newLocalDeployRig(t)
+	gitAutoDeployStack(t, r)
+	r.host.onPlan = func() {
+		if err := r.handler.pauseAutoDeploy("g"); err != nil {
+			t.Error(err)
+		}
+	}
+	if _, err := r.handler.AutoDeployGit(context.Background(), "g"); !errors.Is(err, ErrGitAutoDeployOff) || r.host.applies != 0 {
+		t.Fatalf("%v, %d applies", err, r.host.applies)
+	}
+}
+
+// Changed variables are named as the Variables pages name them, without values.
+func TestGoBackNamesChangedVariables(t *testing.T) {
+	r, first, _ := goBackRig(t, "paired")
+	vars, err := configvars.New(t.TempDir(), r.store)
+	if err != nil {
+		t.Fatal(err)
+	}
+	d := dill.New()
+	d.Variables = vars
+	r.handler.agent = agent.NewLocalAgent(r.local, d)
+	if err := vars.SetContext(context.Background(), "web", "ADDED", "synthetic-value", false, nil); err != nil {
+		t.Fatal(err)
+	}
+	review := r.plan(goBackForm(first))
+	if !strings.Contains(review, "data-host-changed-variables>ADDED</span>") || strings.Contains(review, "synthetic-value") {
+		t.Fatalf("review: %s", review)
 	}
 }

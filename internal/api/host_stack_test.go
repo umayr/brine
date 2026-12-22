@@ -583,11 +583,60 @@ func TestHostStackJobRoute(t *testing.T) {
 	}
 }
 
-func (f *fakeHostStacks) RunRestore(r *http.Request, stack, actor, service, snapshot, confirm string) HostRun {
+func (f *fakeHostStacks) RunRestore(r *http.Request, stack, actor, service, snapshot, confirm string, _ bool) HostRun {
 	return f.Run(r, stack, actor, "restore "+service+" "+snapshot, confirm)
 }
 
 func (f *fakeHostStacks) Snapshots(_ *http.Request, stack string) ([]HostSnapshot, string) {
 	f.calls = append(f.calls, "snapshots:"+stack)
 	return []HostSnapshot{}, ""
+}
+
+func (f *fakeHostStacks) GoBack(_ *http.Request, stack, _, earlier string, pause bool) HostRun {
+	f.calls = append(f.calls, fmt.Sprintf("goback:%s:%s:%t", stack, earlier, pause))
+	return f.run
+}
+
+// Going back takes the earlier request's ID, pauses auto-deploy unless told
+// not to, and the checks a host declined it over are in the answer.
+func TestAPIGoBack(t *testing.T) {
+	st, err := store.NewFSStore(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := st.Create("demo", "x"); err != nil {
+		t.Fatal(err)
+	}
+	if err := st.SetHost("demo", "h1"); err != nil {
+		t.Fatal(err)
+	}
+	fake := &fakeHostStacks{run: HostRun{Outcome: "failure", Reason: "check_failed", RequestID: "abc", Checks: []HostCheck{
+		{ID: "port.available", Status: "fail", Kind: "port", Name: "0.0.0.0:80/tcp", Service: "web", Detail: "in use", Remedy: "free it"},
+	}}}
+	h := stackHandler{store: st, agent: agent.NewLocalAgent(nil, dill.New()), deployTimeout: time.Second, hosts: fake}
+	do := func(body string) *httptest.ResponseRecorder {
+		route := chi.NewRouteContext()
+		route.URLParams.Add("name", "demo")
+		r := httptest.NewRequest("POST", "/", strings.NewReader(body)).WithContext(context.WithValue(context.Background(), chi.RouteCtxKey, route))
+		w := httptest.NewRecorder()
+		h.goBack(w, r)
+		return w
+	}
+	w := do(`{"request":"r1"}`)
+	want := `[brine] check {"id":"port.available","status":"fail","kind":"port","name":"0.0.0.0:80/tcp","service":"web","detail":"in use","remedy":"free it"}`
+	if w.Code != 200 || !strings.Contains(w.Body.String(), want) || !strings.Contains(w.Body.String(), "[brine:error] goback failed: check_failed") {
+		t.Fatalf("%d %s", w.Code, w.Body.String())
+	}
+	fake.run = HostRun{Refused: "cannot_go_back: the host no longer has the files of that deploy"}
+	if w := do(`{"request":"r2","pause_auto_deploy":false}`); w.Code != 409 || !strings.Contains(w.Body.String(), "cannot_go_back") {
+		t.Fatalf("%d %s", w.Code, w.Body.String())
+	}
+	for _, body := range []string{"", "{}", `{"request":"r1","more":1}`} {
+		if w := do(body); w.Code != 400 {
+			t.Errorf("%q: %d", body, w.Code)
+		}
+	}
+	if got := strings.Join(fake.calls, ","); got != "goback:demo:r1:true,goback:demo:r2:false" {
+		t.Fatal(got)
+	}
 }

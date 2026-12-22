@@ -170,6 +170,7 @@ var routeClasses = map[string]string{
 	"POST /api/stacks/{name}/restore-data":            "owner",
 	"GET /api/stacks/{name}/snapshots":                "owner",
 	"POST /api/stacks/{name}/recover":                 "owner",
+	"POST /api/stacks/{name}/goback":                  "owner",
 	"POST /api/stacks/{name}/update/pull":             "owner",
 	"POST /api/stacks/{name}/up":                      "owner",
 	"POST /api/stacks/{name}/job":                     "owner",
@@ -550,6 +551,26 @@ func TestOnlyTheOwnerReachesEmergencyAndForce(t *testing.T) {
 		}
 		if !f.admits(withToken(f.ownerToken, tc.method, tc.path)) {
 			t.Errorf("the owner's token was refused %s %s", tc.method, tc.path)
+		}
+	}
+}
+
+// Going back is a deploy, so no one but the owner may: not over the API and not
+// on the page, whose review and apply routes carry it.
+func TestOnlyTheOwnerGoesBack(t *testing.T) {
+	f := newClassFixture(t)
+	for _, path := range []string{"/api/stacks/demo/goback", "/web/stacks/demo/host/plan", "/web/stacks/demo/host/apply"} {
+		for role, m := range f.members {
+			r := f.as(m, true, http.MethodPost, path)
+			r.Header.Set("Accept", "application/json")
+			w := httptest.NewRecorder()
+			f.s.router.ServeHTTP(w, r)
+			if w.Code != http.StatusForbidden {
+				t.Errorf("%s member POST %s: %d, want 403", role, path, w.Code)
+			}
+		}
+		if !f.admits(f.as(f.owner, true, http.MethodPost, path)) {
+			t.Errorf("the owner was refused %s", path)
 		}
 	}
 }

@@ -32,10 +32,15 @@ type HostStacks interface {
 	// RunRecover plans and applies a recover with the caller's choice.
 	RunRecover(r *http.Request, stack, actor, choice string) HostRun
 	// RunRestore plans and applies the restore of one snapshot. confirm is the
-	// stack name the caller typed. Snapshots lists what the stack's host has
-	// saved; refused is as for HostRun.
-	RunRestore(r *http.Request, stack, actor, service, snapshot, confirm string) HostRun
+	// stack name the caller typed, and pause turns Git auto-deploy off first.
+	// Snapshots lists what the stack's host has saved; refused is as for
+	// HostRun.
+	RunRestore(r *http.Request, stack, actor, service, snapshot, confirm string, pause bool) HostRun
 	Snapshots(r *http.Request, stack string) (list []HostSnapshot, refused string)
+	// GoBack deploys again the earlier successful deploy with that request ID:
+	// its files and images, never its data. pause turns Git auto-deploy off
+	// first.
+	GoBack(r *http.Request, stack, actor, earlier string, pause bool) HostRun
 	// RunJob plans and runs one job of the stack. retry is the caller's explicit
 	// word to start a job again whose last attempt has no known exit.
 	RunJob(r *http.Request, stack, actor, job string, retry bool) HostRun
@@ -174,6 +179,8 @@ func (h *stackHandler) restoreData(w http.ResponseWriter, r *http.Request) {
 		Service  string `json:"service"`
 		Snapshot string `json:"snapshot"`
 		Confirm  string `json:"confirm"`
+		// Pause turns Git auto-deploy off first; on unless false.
+		Pause *bool `json:"pause_auto_deploy"`
 	}
 	dec := json.NewDecoder(http.MaxBytesReader(w, r.Body, maxStackActionOptionsBytes))
 	dec.DisallowUnknownFields()
@@ -200,7 +207,7 @@ func (h *stackHandler) restoreData(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	h.hostAnswer(w, r, "restore", func(r *http.Request) HostRun {
-		return h.hosts.RunRestore(r, stack.Name, auth.Identity(r), in.Service, in.Snapshot, in.Confirm)
+		return h.hosts.RunRestore(r, stack.Name, auth.Identity(r), in.Service, in.Snapshot, in.Confirm, in.Pause == nil || *in.Pause)
 	})
 }
 

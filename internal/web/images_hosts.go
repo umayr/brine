@@ -197,7 +197,18 @@ func (h *Handler) hostImageRemove(w http.ResponseWriter, r *http.Request) {
 		refuse(w, http.StatusServiceUnavailable, "Not sent", hostDownText(host)+" Nothing was sent.")
 		return
 	}
-	err := h.hosts.engines.Engine(host.ID).RemoveImage(r.Context(), chi.URLParam(r, "id"), false)
+	remote := h.hosts.engines.Engine(host.ID)
+	// The page offers no Remove for an image kept for going back.
+	images, err := remote.ListImages(r.Context())
+	if err != nil {
+		refuse(w, http.StatusServiceUnavailable, "Not sent", "The images on "+host.Name+" could not be read. Nothing was removed.")
+		return
+	}
+	if engine.RemovesKept(images, chi.URLParam(r, "id")) {
+		refuse(w, http.StatusConflict, "Kept for going back", "This image is kept so that an earlier version can be deployed again. Nothing was removed.")
+		return
+	}
+	err = remote.RemoveImage(r.Context(), chi.URLParam(r, "id"), false)
 	switch {
 	case err == nil:
 		w.WriteHeader(http.StatusNoContent)

@@ -698,7 +698,9 @@ host. If Brine could not tell that the restore command stopped, the review for
 
 Over the API (the same role as a teardown): `GET /api/stacks/{name}/snapshots`,
 and `POST /api/stacks/{name}/restore-data` with
-`{"service":"db","snapshot":"<id>","confirm":"<stack name>"}`.
+`{"service":"db","snapshot":"<id>","confirm":"<stack name>"}`. A restore pauses
+Git auto-deploy unless you untick that on the review or send
+`"pause_auto_deploy":false`.
 
 ## Removing a stack that uses the secret broker's labels
 

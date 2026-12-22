@@ -62,11 +62,13 @@ A deploy review shows what Dill checked on the host, such as whether a published
 
 ### Going back to an earlier version
 
-On a stack's history, **Go back to this version** deploys an earlier successful deploy again: the files the host kept of it, run with the image IDs its containers had. Nothing is pulled, and it is reviewed like any deploy, with rollback on by default where the agent supports it. It restores containers and configuration, **not data**; variables and secrets are the current ones, and hook jobs run again. The workspace or Git source is not changed, so the stack page says which version runs and whether the source differs. A Git stack with auto-deploy would deploy the new version again on its next change; the review offers to pause it.
+On a stack's history, **Go back to this version** deploys an earlier successful deploy again: the files the host kept of it, run with the image IDs its containers had. Nothing is pulled, and it is reviewed like any deploy, with rollback on by default where the agent supports it. It restores containers and configuration, **not data**; variables and secrets are the current ones (the review names the variables that changed since), and hook jobs run again. The workspace or Git source is not changed, so the stack page says which version runs and whether the source differs. A Git stack with auto-deploy would deploy the new version again on its next change; the review offers to pause it.
 
 It is offered only when Brine has the deploy's image IDs, the host still has its files, the engine is the same and the agent can run recorded images. Otherwise the history says what is missing, and if the host no longer has an image, Dill's refusal is shown.
 
-The agent keeps the images a deploy replaces, tagged under `localhost/dill-kept/`: two per service by default, set with `--keep-images` on `brine agent` (paired hosts) or on the Brine server (this machine); `0` keeps none. The Images pages mark them **Kept for going back** and offer no Remove.
+The agent keeps the images a deploy replaces, tagged under `localhost/dill-kept/`: two per service by default, set with `--keep-images` on `brine agent` (paired hosts) or on the Brine server (this machine); `0` keeps none. The Images pages mark them **Kept for going back** and offer no Remove; `DELETE /api/images/{id}` refuses one unless it carries `kept=true`.
+
+Over the API, `POST /api/stacks/{name}/goback` takes `{"request":"…"}`, the request ID an earlier deploy answered with, with the same role as a deploy. It plans and applies in one call, rolls back if it fails where the agent can, and pauses Git auto-deploy first unless the body has `"pause_auto_deploy": false`. The answer names the variables that changed since that deploy, without values.
 
 ### Rollback and recovery
 

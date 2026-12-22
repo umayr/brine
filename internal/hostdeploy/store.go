@@ -111,6 +111,9 @@ type Record struct {
 	// Request is the DeployRequest as protojson, without variable values.
 	Request         json.RawMessage `json:"request"`
 	VariablesDigest string          `json:"variables_digest"`
+	// VariableDigests is the same digest of each variable alone, so that the
+	// names of those that changed since can be said.
+	VariableDigests map[string]string `json:"variable_digests,omitempty"`
 	// Plan is Dill's DeployPlan as protojson, kept to show and to send back.
 	Plan json.RawMessage `json:"plan"`
 

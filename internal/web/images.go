@@ -6,7 +6,6 @@ import (
 	"encoding/json"
 	"io"
 	"net/http"
-	"slices"
 	"strings"
 
 	"github.com/umayr/brine/internal/engine"
@@ -38,9 +37,7 @@ type imageRow struct {
 
 // Kept reports whether Dill tagged the image to keep it for going back to an
 // earlier version. Brine does not offer to remove it.
-func (r imageRow) Kept() bool {
-	return slices.ContainsFunc(r.Tags, func(tag string) bool { return strings.HasPrefix(tag, "localhost/dill-kept/") })
-}
+func (r imageRow) Kept() bool { return engine.KeptTags(r.Tags) }
 
 type imageRowsData struct {
 	// Host is a paired host's ID, set only for the rows of that host.

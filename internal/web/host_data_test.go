@@ -112,7 +112,7 @@ func TestRestoreRefusals(t *testing.T) {
 	if out := r.plan(url.Values{"action": {"up"}, "restore": {"web:gone"}}); strings.Contains(out, "data-host-apply-button") || len(r.host.planReqs) != plans {
 		t.Fatalf("unknown snapshot: %s", out)
 	}
-	if _, err := r.handler.AutomateHostRestore(context.Background(), "web", "api", "web", savedID, ""); !errors.Is(err, hostdeploy.ErrConfirmStack) {
+	if _, err := r.handler.AutomateHostRestore(context.Background(), "web", "api", "web", savedID, "", true); !errors.Is(err, hostdeploy.ErrConfirmStack) {
 		t.Fatalf("automated without the name: %v", err)
 	}
 

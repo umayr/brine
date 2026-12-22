@@ -47,6 +47,7 @@ var Routes = map[string]Rule{
 	"POST /api/stacks/{name}/teardown":                {"stack.teardown", []string{"name"}},
 	"POST /api/stacks/{name}/restore-data":            {"stack.data_restore", []string{"name"}},
 	"POST /api/stacks/{name}/recover":                 {"stack.recover", []string{"name"}},
+	"POST /api/stacks/{name}/goback":                  {"stack.deploy", []string{"name"}},
 	"POST /api/stacks/{name}/job":                     {"stack.job", []string{"name"}},
 	"POST /api/stacks/{name}/git/pull":                {"stack.git.pull", []string{"name"}},
 	"POST /api/stacks/{name}/git/push":                {"stack.git.push", []string{"name"}},
@@ -154,7 +155,7 @@ var localRoutes = map[string]bool{
 // removes an image that containers still use.
 var optionQuery = map[string][]string{
 	"POST /api/containers/{id}/stop": {"emergency"},
-	"DELETE /api/images/{id}":        {"force"},
+	"DELETE /api/images/{id}":        {"force", "kept"},
 }
 
 // hostQuery are the routes that act on a paired host when ?host=<id> names one,
