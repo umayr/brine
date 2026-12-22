@@ -111,6 +111,11 @@ func New(cfg *config.Config, ag agent.Agent, st store.StackStore, rs store.Recip
 	s.installSecrets()
 	h.EnableSecrets(s.secrets)
 	web.Mount(r, h, timeouts)
+	// Always registered, and 404 while off, as other optional routes are.
+	if cfg.Metrics {
+		h.EnableMetrics(s.hostDeploys().Store)
+	}
+	r.Get("/metrics", func(w http.ResponseWriter, r *http.Request) { h.ServeMetrics(w, r, s.Version) })
 
 	if cfg.BackupDir != "" {
 		r.Get("/api/backup", s.backupRoutes)
@@ -199,6 +204,12 @@ func (s *Server) Run(ctx context.Context) (runErr error) {
 		watched := make(chan struct{})
 		go func() { defer close(watched); watcher.Run(workerCtx, hostWatchInterval) }()
 		defer func() { stopWorkers(); <-watched }()
+	}
+	// Scrapes never ask this machine's engine; this does, for them.
+	if s.cfg.Metrics {
+		looked := make(chan struct{})
+		go func() { defer close(looked); s.web.WatchLocalContainers(workerCtx, hostWatchInterval) }()
+		defer func() { stopWorkers(); <-looked }()
 	}
 	if s.agent != nil && s.agent.Dill() != nil {
 		rewritten := make(chan struct{})

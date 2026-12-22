@@ -136,9 +136,14 @@ func (h *Handler) deployState(st *store.Stack, host string) (deployed, error) {
 	if err != nil {
 		return deployed{}, err
 	}
+	return deployStateOf(mine, host, h.pendingAfter()), nil
+}
+
+// deployStateOf is deployState over records already read.
+func deployStateOf(mine []*hostdeploy.Record, host string, pendingAfter time.Duration) deployed {
 	attempts := hostAttempts(mine, host)
 	slices.SortStableFunc(attempts, func(a, b deployAttempt) int { return b.StartedAt.Compare(a.StartedAt) })
-	d := deriveDeployed(attempts, time.Now().UTC(), h.pendingAfter())
+	d := deriveDeployed(attempts, time.Now().UTC(), pendingAfter)
 	var newest *hostdeploy.Record
 	for _, rec := range mine {
 		// A job changes neither what is deployed nor whether it is stopped.
@@ -153,7 +158,7 @@ func (h *Handler) deployState(st *store.Stack, host string) (deployed, error) {
 		d.Newest = newest.RequestID
 		d.Stopped = d.Last != nil && newest != d.Last && newest.ActionName() == hostdeploy.ActionStop && sentAt(newest).After(sentAt(d.Last))
 	}
-	return d, nil
+	return d
 }
 
 // sentAt is when a request was sent, or made when that was not kept.
