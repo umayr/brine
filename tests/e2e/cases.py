@@ -1,0 +1,503 @@
+"""The end-to-end cases. Each makes its own Brine, stacks and images, and
+compares data by checksum rather than trusting a status."""
+
+import html
+import json
+import os
+import re
+import time
+
+from harness import (BUSYBOX, REGISTRY, Brine, Paired, Skip, ensure, in_background, mount, page_text,
+                     wait_for)
+
+# Ports after the port base that cases publish besides their Brine's. Podman
+# must be told that both are plain HTTP, so they are fixed.
+REGISTRY_PORT, SILENT_PORT = 1, 2
+
+
+def brine_of(case, **kw):
+    brine = Brine(case, case.options.image, **kw)
+    brine.start()
+    return brine
+
+
+def deployed(case, brine, snapshot=False, suffix="app", host=None, engine=None, **options):
+    """a stack with v1 running and known data written over its seed"""
+    s = case.stack(brine, suffix, engine, snapshot=snapshot)
+    s.build(1)
+    s.create(case.options.dill_pkl, host=host, **options)
+    first = s.ok()
+    s.expect(1)
+    s.seeded()
+    s.write("state1")
+    return s, first
+
+
+def update_to(s, version, **build):
+    """deploy a newer image, which migrates the data, then write known data"""
+    s.build(version, **build)
+    s.ok()
+    s.expect(version)
+    s.seeded(version)
+    s.write(f"state{version}")
+
+
+def refused_all(s, label):
+    """nothing may start or change while the data is unknown"""
+    data, starts = s.checksums(), s.starts()
+    for action in ("up", "start", "restart"):
+        answer = s.op(action)
+        ensure(answer["outcome"] != "success", f"{label}: {action} is refused", answer["raw"])
+    ensure(not s.running() and s.starts() == starts, f"{label}: nothing started", s.service())
+    ensure(s.checksums() == data, f"{label}: the refused requests changed no data")
+
+
+def deploy(case):
+    s, _ = deployed(case, brine_of(case))
+    data, service = s.checksums(), s.service()
+    s.ok()
+    ensure(s.service() == service and s.checksums() == data, "deploying again keeps the image and the data", s.service())
+    s.ok("restart")
+    s.expect(1)
+    ensure(s.checksums() == data, "the data survives a restart")
+    ensure("Succeeded" in s.history(), "History records the deploy", s.history()[:500])
+
+
+def update(case):
+    engine = case.engine
+    port = case.options.port_base + REGISTRY_PORT
+    registry = case.note("container", case.prefix + "-registry")
+    engine.pull(REGISTRY)
+    engine.run("run", "-d", "--name", registry, "-p", f"127.0.0.1:{port}:5000", REGISTRY)
+    brine = brine_of(case)
+    s = case.stack(brine)
+    ref = f"localhost:{port}/{s.name}:latest"
+    push = ["push", "-q", "--tls-verify=false", ref] if engine.kind == "podman" else ["push", "-q", ref]
+    s.build(1, ref)
+    wait_for(lambda: engine.succeeds(*push), 60, "the registry")
+    s.create(case.options.dill_pkl, image=ref, pull="missing")
+    s.ok()
+    s.expect(1)
+    s.seeded()
+    s.write("state1")
+    data = s.checksums()
+
+    def pulled():
+        status, body = brine.api("POST", f"/api/stacks/{s.name}/update/pull")
+        ensure(status == 200, "Update pulled", (status, body))
+        return json.loads(body)
+
+    ensure(pulled().get("up_to_date") is True, "nothing newer says up to date")
+    # v2 goes to the registry only: the host keeps v1 under the tag until Update pulls.
+    s.build(2, ref, writes=False)
+    engine.run(*push)
+    engine.run("rmi", ref)
+    engine.run("tag", s.images[1], ref)
+    ensure(s.on(1), "v1 still runs before the update", s.service())
+    review = pulled()
+    ensure(review.get("up_to_date") is False and review.get("request_id"), "the review holds the newer image", review)
+    ensure(s.on(1), "pulling changes no container", s.service())
+    s.ok("update", {"request": review["request_id"]})
+    s.expect(2)
+    ensure(s.checksums() == data, "the named volume is unchanged by the update")
+
+
+def rollback(case):
+    s, _ = deployed(case, brine_of(case), health=("test ! -f /tmp/bad", "interval = 1.s retries = 2"))
+    data, starts = s.checksums(), s.starts()
+    s.build(2, writes=False, extra="touch /tmp/bad; ")
+    answer = s.op("up", {"rollback": True})
+    ensure(answer["outcome"] != "success", "an unhealthy update is not a success", answer["raw"])
+    ensure("rolled_back" in answer["raw"], "it says it was rolled back", answer["raw"])
+    ensure(s.starts() > starts, "the new container did start")
+    s.expect(1)
+    ensure(s.checksums() == data, "rollback leaves the data as it was")
+
+
+def recover(case):
+    brine = brine_of(case)
+    # Healthy at once, unless the flag holds the check long enough to kill Brine.
+    s, _ = deployed(case, brine, health=("if [ -f /ctl/slow ]; then sleep 60; exit 1; fi",
+                                         "interval = 1.s timeout = 30.s retries = 3"))
+    data, starts = s.checksums(), s.starts()
+    s.build(2, writes=False)
+    s.mode("slow", "1")
+    thread, box = in_background(lambda: s.op("up", {"rollback": True}))
+    wait_for(lambda: s.starts() > starts, 120, "the new container to start")
+    brine.kill()
+    thread.join(400)
+    ensure(not thread.is_alive(), "the interrupted call ended")
+    ensure(box.get("result", {}).get("outcome") != "success", "an interrupted update is not a success", box)
+    s.mode("slow")
+    brine.resume()
+    s.acknowledge()
+    s.ok("recover", {"choice": "previous"})
+    s.expect(1)
+    ensure(s.checksums() == data, "recover leaves the data as it was")
+    s.ok()
+
+
+def goback(case):
+    s, first = deployed(case, brine_of(case), snapshot=True)
+    ensure(first["request"], "the first deploy names its request", first["raw"])
+    at_first = s.checksums()
+    update_to(s, 2)
+    at_second = s.checksums()
+
+    plan = s.plan(goback=first["request"])
+    offer = re.search(r'data-host-restore-offer="app"><input[^>]*data-restore="([^"]*)"', plan["html"])
+    ensure(offer, "go back offers the matching restore", plan["text"][:600])
+    ensure("not data" in plan["text"], "without it, the review says data stays", plan["text"][:600])
+    restore = html.unescape(offer.group(1))
+    plan = s.plan(goback=first["request"], restore=restore)
+    ensure("Restore app from the snapshot" in plan["text"], "the ticked review says data is restored", plan["text"][:600])
+    s.apply(plan, confirm=False)
+    ensure(s.on(2) and s.checksums() == at_second, "it needs the stack's name", s.service())
+    s.review(goback=first["request"], restore=restore)
+    s.expect(1)
+    wait_for(lambda: s.checksums() == at_first, 60, "the first data to be back")
+
+    update_to(s, 2)
+    data = s.checksums()
+    s.ok("goback", {"request": first["request"]})
+    s.expect(1)
+    ensure(s.checksums() == data, "going back without a restore keeps the data")
+
+
+def snapshot(case):
+    s, _ = deployed(case, brine_of(case), snapshot=True)
+    before = s.checksums()
+    update_to(s, 2)
+    after = s.checksums()
+    saved = s.snapshots()
+    ensure(len(saved) == 1 and saved[0]["state"] == "saved", "the update saved first", saved)
+    first = saved[0]["id"]
+    ensure(s.checksums("bak", first) == before, "the saved copy holds the data as it was")
+
+    answer = s.restore(first)
+    ensure(answer["outcome"] == "success", "the restore succeeds", answer["raw"])
+    s.expect(1)
+    ensure(s.checksums() == before, "the restore puts the data back")
+
+    safety = [x for x in s.snapshots() if x.get("kind") == "safety" and x["state"] == "saved"]
+    ensure(safety, "a safety copy is listed", s.snapshots())
+    s.review(restore=f"app:{safety[0]['id']}")
+    s.expect(2)
+    wait_for(lambda: s.checksums() == after, 60, "the restore to be undone")
+
+
+def broken_restore(s, saved, mark):
+    """write known data, then fail a restore half way"""
+    s.write(mark)
+    good, starts = s.checksums(), s.starts()
+    s.mode("restore", "failpartial")
+    answer = s.restore(saved)
+    s.mode("restore")
+    ensure(answer["outcome"] != "success", f"{mark}: a failed restore is not a success", answer["raw"])
+    ensure(s.value() == "PARTIAL" and not s.running() and s.starts() == starts,
+           f"{mark}: partial data and nothing started", (s.value(), s.service()))
+    ensure(s.offers() == ["retry", "safety", "accept"], f"{mark}: three ways out are offered", s.offers())
+    refused_all(s, mark)
+    return good
+
+
+def restore_safety(s):
+    found = re.search(r"data-unknown-safety\b[^>]*?hx-vals='([^']+)'", s.page())
+    ensure(found, "the safety copy way names a snapshot")
+    s.review(**json.loads(html.unescape(found.group(1))))
+
+
+def accept_data(s, **extra):
+    """run on the partial data; returns its checksums"""
+    partial = s.checksums()
+    plan = s.plan(accept="app")
+    s.apply(plan, confirm=False, **extra)
+    ensure(not s.running(), "accepting needs the stack's name", s.service())
+    s.review(accept="app", extra=extra)
+    wait_for(s.running, 90, "the service to run on the accepted data")
+    ensure(s.checksums() == partial, "accepting keeps the data as it is")
+
+
+def with_snapshot(case):
+    brine = brine_of(case)
+    s, _ = deployed(case, brine, snapshot=True)
+    first = s.checksums()
+    update_to(s, 2)
+    return brine, s, first, s.snapshots()[0]["id"]
+
+
+def failed_restore(case):
+    _, s, first, saved = with_snapshot(case)
+
+    broken_restore(s, saved, "retry")
+    s.review(restore=f"app:{saved}")
+    s.expect(1)
+    ensure(s.checksums() == first and s.offers() == [], "retry restores the snapshot", s.offers())
+
+    good = broken_restore(s, saved, "safety")
+    restore_safety(s)
+    wait_for(s.running, 90, "the service after restoring the safety copy")
+    ensure(s.checksums() == good and s.offers() == [], "the safety copy puts the data back", s.offers())
+
+    broken_restore(s, saved, "accept")
+    accept_data(s)
+    ensure(s.offers() == [], "accepting clears unknown", s.offers())
+    s.ok()
+
+
+def killed_restore(case):
+    brine, s, first, saved = with_snapshot(case)
+    starts = s.starts()
+    s.mode("restore", "slowpartial")
+    thread, box = in_background(lambda: s.restore(saved))
+    wait_for(lambda: s.value() == "PARTIAL", 120, "the restore command to be writing")
+    brine.kill()
+    thread.join(400)
+    ensure(not thread.is_alive(), "the interrupted call ended")
+    ensure(box.get("result", {}).get("outcome") != "success", "a killed restore is not a success", box)
+    brine.resume()
+    ensure(not s.running() and s.starts() == starts, "nothing started after the kill", s.service())
+    refused_all(s, "before acknowledging")
+    s.acknowledge()
+    s.mode("restore")
+    ensure(s.offers() == ["retry", "safety", "accept"], "three ways out are offered", s.offers())
+    refused_all(s, "after acknowledging")
+
+    # The orphaned command may still be running.
+    wait_for(lambda: s.in_volume("ctl", "cat /d/slow-ended 2>/dev/null || true"), 90, "the orphaned restore command to end")
+    s.review(restore=f"app:{saved}")
+    s.expect(1, 120)
+    ensure(s.checksums() == first and s.offers() == [], "retry restores the snapshot", s.offers())
+
+
+def remade(case):
+    """a stack deleted and made again meets the earlier stack's data"""
+    brine = brine_of(case)
+    s, _ = deployed(case, brine, snapshot=True)
+    data = s.checksums()
+
+    def make_again(dill=case.options.dill_pkl):
+        s.teardown()
+        status, body = brine.api("DELETE", f"/api/stacks/{s.name}")
+        ensure(status in (200, 204), "deleted the stack", (status, body))
+        ensure(s.checksums() == data, "teardown and delete keep the volume")
+        s.build(1)
+        s.create(dill)
+        answer = s.op()
+        ensure(answer["outcome"] != "success" and not s.running(), "the first deploy is refused, nothing starts", answer["raw"])
+        ensure(s.checksums() == data, "the refusal changes no data")
+
+    make_again()
+    plan = s.plan()
+    ensure('name="take_over"' in plan["html"], "the review asks to take over the old data", plan["text"][:600])
+    s.apply(plan)
+    ensure(not s.running(), "without taking over nothing starts", s.service())
+    s.review(extra={"take_over": "on"})
+    s.expect(1)
+    ensure(s.checksums() == data, "the new stack runs on the old data unchanged")
+
+    # And where the earlier stack's restore left the data unknown.
+    update_to(s, 2)
+    broken_restore(s, s.snapshots()[0]["id"], "remade")
+    data = s.checksums()
+    make_again()
+    accept_data(s, take_over="on")
+    s.ok()
+
+
+def job(case):
+    brine = brine_of(case)
+
+    def one(name, command):
+        return (f'["{name}"] {{ image = "{BUSYBOX}"; trigger = "manual"; command = List("sh", "-c", "{command}") '
+                f'mounts {{ {mount("data")} {mount("ctl")} }} }}')
+    jobs = "jobs { " + " ".join([
+        one("ok", "cp /data/blob /ctl/copy"),
+        one("bad", "exit 3"),
+        one("slow", "sleep 40; echo ended >> /ctl/slow-ended"),
+    ]) + " }"
+    s, _ = deployed(case, brine, jobs=jobs)
+    data = s.checksums()
+
+    s.ok("job", {"job": "ok"})
+    copied = s.in_volume("ctl", "sha256sum < /d/copy")
+    ensure(copied == s.in_volume("data", "sha256sum < /d/blob"), "the job ran and read the data", copied)
+    answer = s.op("job", {"job": "bad"})
+    ensure(answer["outcome"] != "success", "a non-zero exit is not a success", answer["raw"])
+
+    thread, box = in_background(lambda: s.op("job", {"job": "slow"}))
+    cid = wait_for(lambda: case.engine.lines("ps", "-q", "--filter", f"label=dill.job-stack={s.name}"), 90, "the job container")[0]
+    brine.kill()
+    thread.join(400)
+    ensure(not thread.is_alive(), "the interrupted call ended")
+    ensure(box.get("result", {}).get("outcome") != "success", "a job cut off is not a success", box)
+    brine.resume()
+    answer = s.op("job", {"job": "ok"})
+    ensure(answer["outcome"] != "success", "the stack blocks until the unknown attempt is acknowledged", answer["raw"])
+    s.acknowledge()
+    case.engine.run("wait", cid, check=False)  # it may be gone already
+    answer = s.op("job", {"job": "slow"})
+    if answer["outcome"] != "success":
+        s.ok("job", {"job": "slow", "retry_job": True})
+    ensure(s.checksums() == data, "jobs left the data as it was")
+
+
+def git(case):
+    brine = brine_of(case)
+    s = case.stack(brine)
+    repo = f"/data/e2e-repos/{s.name}"
+    for version in (1, 2):
+        s.build(version, f"localhost/{s.name}:c{version}")
+    silent = f"localhost:{case.options.port_base + SILENT_PORT}/{s.name}:none"
+
+    def commit(image, pull="never"):
+        local = os.path.join(case.options.work, case.short + "-compose.pkl")
+        with open(local, "w") as f:
+            f.write(s.recipe(image=image, pull=pull))
+        case.engine.run("cp", local, f"{brine.name}:{repo}/compose.pkl")
+        brine.exec("sh", "-c", f"cd {repo} && chown root:root compose.pkl dill.pkl && git add -A && "
+                   "git -c user.name=e2e -c user.email=e2e@invalid commit -qm change")
+        return brine.exec("git", "-C", repo, "rev-parse", "HEAD")
+
+    brine.exec("sh", "-c", f"mkdir -p {repo} && git init -q -b main {repo}")
+    case.engine.run("cp", case.options.dill_pkl, f"{brine.name}:{repo}/dill.pkl")
+    commit(f"localhost/{s.name}:c1")
+    status, body = brine.api("POST", "/api/stacks/git", {"name": s.name, "git": {"url": repo, "branch": "main"}})
+    ensure(status == 201, "made the Git stack", (status, body))
+    s.ok()
+    s.expect(1)
+    s.seeded()
+    s.write("state1")
+    status, body = brine.api("PATCH", f"/api/stacks/{s.name}/git",
+                             {"auto_deploy": True, "poll_interval": "1m", "read_only": True})
+    ensure(status in (200, 204), "turned auto-deploy on", (status, body))
+
+    def sends(revision):
+        out = brine.exec("sh", "-c", f"cat /data/host-deploys/{s.name}/*.json")
+        decoder, found, at = json.JSONDecoder(), [], 0
+        while at < len(out):
+            if out[at].isspace():
+                at += 1
+                continue
+            record, at = decoder.raw_decode(out, at)
+            if record.get("sent_at") and record.get("revision") and revision.startswith(record["revision"]):
+                found.append(record)
+        return found
+
+    second = commit(f"localhost/{s.name}:c2")
+    s.expect(2, 200)
+    s.seeded(2)
+    ensure(len(sends(second)) == 1, "the commit was sent once", sends(second))
+
+    # A registry that accepts and never answers: the pull times out, a passing
+    # reason, so the commit is sent three times in all and then no more.
+    s.write("state2")
+    data = s.checksums()
+    registry = case.note("container", case.prefix + "-silent")
+    case.engine.run("run", "-d", "--name", registry, "-p", f"127.0.0.1:{case.options.port_base + SILENT_PORT}:5000",
+                    BUSYBOX, "nc", "-lk", "-p", "5000", "-e", "sleep", "3600")
+    third = commit(silent, pull="missing")
+    wait_for(lambda: len(sends(third)) >= 3, 480, "three sends of the commit", every=10)
+    time.sleep(80)  # nothing marks a send that does not happen: watch past the next poll
+    got = sends(third)
+    ensure(len(got) == 3 and all(r.get("outcome") == "declined" for r in got),
+           "declined three times and then left alone", [(r.get("outcome"), r.get("reason")) for r in got])
+    ensure(s.on(2) and s.checksums() == data, "the old container and data stay through it", s.service())
+
+
+def paired(case):
+    if case.engine.kind != "docker":
+        Paired(case, None)  # raises Skip with the reason
+    brine = brine_of(case, agents=True)
+    host = Paired(case, brine)
+    host.start()
+    host.pair(case.options.image)
+    s = case.stack(brine, engine=host.engine, snapshot=True)
+    s.build(1)
+    s.create(case.options.dill_pkl, host=host.host)
+    s.ok()
+    s.expect(1)
+    s.seeded()
+    s.write("state1")
+    before = s.checksums()
+    ensure(not case.engine.lines("ps", "-aq", "--filter", f"label=dill.stack={s.name}"),
+           "it runs on the paired host, not on Brine's own machine")
+    update_to(s, 2)
+    after = s.checksums()
+    answer = s.restore(s.snapshots()[0]["id"])
+    ensure(answer["outcome"] == "success", "the restore succeeds on the paired host", answer["raw"])
+    s.expect(1)
+    ensure(s.checksums() == before, "the restore puts the paired host's data back")
+
+    case.engine.run("kill", host.agent)
+    wait_for(lambda: not host.connected(), 120, "the host to show as disconnected", every=2)
+    answer = s.op()
+    ensure(answer["outcome"] != "success", "a disconnected host is not a success", answer["raw"])
+    case.engine.run("start", host.agent)
+    wait_for(host.connected, 120, "the agent to reconnect", every=2)
+    safety = [x for x in s.snapshots() if x.get("kind") == "safety" and x["state"] == "saved"]
+    s.review(restore=f"app:{safety[0]['id']}")
+    s.expect(2)
+    wait_for(lambda: s.checksums() == after, 60, "the restore to be undone on the paired host")
+
+
+def upgrade(case):
+    previous = case.options.previous_image
+    if not previous:
+        raise Skip("no released image to upgrade from: give --previous-image and --previous-dill-pkl")
+    case.engine.pull(previous)
+    dual = case.engine.kind == "docker"
+    brine = Brine(case, previous, agents=dual)
+    brine.start()
+    stacks, host = [], None
+    if dual:
+        host = Paired(case, brine)
+        host.start()
+        host.pair(previous)
+    for suffix, engine, hid in [("app", case.engine, None)] + ([("paired", host.engine, host.host)] if host else []):
+        s = case.stack(brine, suffix, engine)
+        s.build(1)
+        s.create(case.options.previous_dill_pkl, host=hid)
+        s.ok()
+        s.expect(1)
+        s.seeded()
+        s.write("state1")
+        stacks.append((s, s.checksums(), engine.run("inspect", f"{s.name}_app", "--format", "{{.Id}}")))
+    if not host:
+        case.say("pairing not covered: it needs Docker-in-Docker, run on Docker only")
+
+    brine.replace(case.options.image)
+    if host:
+        wait_for(host.connected, 120, "the released agent to connect to the new Brine", every=2)
+    for s, data, container in stacks:
+        ensure(brine.api("GET", f"/api/stacks/{s.name}")[0] == 200, "the stack is still there")
+        ensure("Succeeded" in s.history(), "its history is still there", s.history()[:500])
+        ensure(s.engine.run("inspect", f"{s.name}_app", "--format", "{{.Id}}") == container,
+               "upgrading Brine recreated nothing")
+        ensure(s.checksums() == data, "upgrading Brine changed no data")
+    if host:
+        host.upgrade_agent(case.options.image)
+    for s, data, _ in stacks:
+        s.schema(case.options.dill_pkl)
+        s.build(2, writes=False)
+        s.ok()
+        s.expect(2)
+        ensure(s.checksums() == data, "the first deploy after the upgrade keeps the data")
+
+
+# Name, function. The order is the order they start in: the slowest first.
+CASES = {
+    "git": git,
+    "upgrade": upgrade,
+    "failed-restore": failed_restore,
+    "killed-restore": killed_restore,
+    "paired": paired,
+    "remade": remade,
+    "snapshot": snapshot,
+    "goback": goback,
+    "job": job,
+    "recover": recover,
+    "rollback": rollback,
+    "update": update,
+    "deploy": deploy,
+}

@@ -1,0 +1,110 @@
+name: End to end
+
+# Decides whether what is on `next` can be released. It is not a required check.
+# See tests/e2e/README.md.
+on:
+  push:
+    branches: [next]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  docker:
+    name: Docker on ${{ matrix.runner }}
+    strategy:
+      fail-fast: false
+      matrix:
+        runner: [ubuntu-24.04, ubuntu-24.04-arm]
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0 # the newest release tag names the image to upgrade from
+          persist-credentials: false
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+          cache: true
+      - name: Test the harness itself
+        run: python3 -m unittest discover -s tests/e2e -v
+      - name: Name the engine
+        run: docker context create brine-e2e --docker host=unix:///var/run/docker.sock
+      - name: Run the suite
+        timeout-minutes: 21 # leaves time to keep the logs
+        run: python3 tests/e2e/run.py --docker-context brine-e2e --logs "$RUNNER_TEMP/e2e-logs"
+      - name: Show the results
+        if: always()
+        run: cat "$RUNNER_TEMP/e2e-logs/summary.md" >> "$GITHUB_STEP_SUMMARY" || echo 'The suite did not finish.' >> "$GITHUB_STEP_SUMMARY"
+      - name: Keep the logs
+        if: failure() || cancelled()
+        uses: actions/upload-artifact@v4
+        with:
+          name: e2e-docker-${{ matrix.runner }}
+          path: ${{ runner.temp }}/e2e-logs
+          if-no-files-found: ignore
+
+  podman:
+    name: Podman ${{ matrix.mode }}
+    strategy:
+      fail-fast: false
+      matrix:
+        mode: [rootful, rootless]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+          cache: true
+      - name: Test the harness itself
+        run: python3 -m unittest discover -s tests/e2e -v
+      - name: Start the Podman socket
+        env:
+          MODE: ${{ matrix.mode }}
+        run: |
+          set -euo pipefail
+          # Short names in the Dockerfile, and the two plain-HTTP registries the
+          # cases run (the port base plus 1 and 2).
+          sudo tee /etc/containers/registries.conf.d/99-brine-e2e.conf >/dev/null <<'EOF'
+          unqualified-search-registries = ["docker.io"]
+          [[registry]]
+          location = "localhost:42001"
+          insecure = true
+          [[registry]]
+          location = "localhost:42002"
+          insecure = true
+          EOF
+          if [ "$MODE" = rootful ]; then
+            sudo systemctl start podman.socket
+            sudo chmod 755 /run/podman
+            sudo chmod 666 /run/podman/podman.sock # a throwaway runner
+            socket=/run/podman/podman.sock
+          else
+            sudo loginctl enable-linger "$USER"
+            XDG_RUNTIME_DIR=/run/user/$(id -u)
+            export XDG_RUNTIME_DIR
+            systemctl --user start podman.socket
+            socket=$XDG_RUNTIME_DIR/podman/podman.sock
+          fi
+          podman --url "unix://$socket" version
+          echo "PODMAN_SOCKET=unix://$socket" >> "$GITHUB_ENV"
+      - name: Run the suite
+        timeout-minutes: 21
+        run: python3 tests/e2e/run.py --podman-socket "$PODMAN_SOCKET" --logs "$RUNNER_TEMP/e2e-logs"
+      - name: Show the results
+        if: always()
+        run: cat "$RUNNER_TEMP/e2e-logs/summary.md" >> "$GITHUB_STEP_SUMMARY" || echo 'The suite did not finish.' >> "$GITHUB_STEP_SUMMARY"
+      - name: Keep the logs
+        if: failure() || cancelled()
+        uses: actions/upload-artifact@v4
+        with:
+          name: e2e-podman-${{ matrix.mode }}
+          path: ${{ runner.temp }}/e2e-logs
+          if-no-files-found: ignore
