@@ -23,6 +23,7 @@ type Config struct {
 	StagingIdentity     string // operator-asserted stable target identifier
 	SecretProviders     string // optional private operator policy of secret provider connections
 	SecretsDir          string // where Dill reads secret files on this host
+	HostHelperSocket    string // opt-in socket of brine-host-helper, for snapshot blocks
 	SourceHistoryDir    string // existing separately initialized private source-revision archive
 	SourceHistoryKey    string // pre-existing 32-byte key in a separate private directory
 	SourceHistoryLimits snapshothistory.SourceArchiveLimits
@@ -127,6 +128,9 @@ func (c *Config) Validate() error {
 	}
 	if c.SecretsDir != "" && (!filepath.IsAbs(c.SecretsDir) || filepath.Clean(c.SecretsDir) != c.SecretsDir || c.SecretsDir == "/" || strings.ContainsAny(c.SecretsDir, "\x00\r\n")) {
 		return fmt.Errorf("secrets directory must be a clean absolute path")
+	}
+	if c.HostHelperSocket != "" && !filepath.IsAbs(c.HostHelperSocket) {
+		return fmt.Errorf("host helper socket must be an absolute path")
 	}
 	if c.SecretProviders != "" && (c.NoAuth || !filepath.IsAbs(c.SecretProviders) || filepath.Clean(c.SecretProviders) != c.SecretProviders) {
 		return fmt.Errorf("secret providers require authentication and an absolute private operator policy")
