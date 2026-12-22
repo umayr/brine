@@ -643,6 +643,9 @@ func (s *Service) Plan(ctx context.Context, in PlanInput) (*Record, error) {
 		at := in
 		at.GoBack = from
 		if earlier, pinned, jobs, err = s.earlier(ctx, at); err != nil {
+			if in.GoBack == "" { // nobody asked to go back: a restore needed it
+				err = fmt.Errorf("%w: %w", ErrRestoreBase, err)
+			}
 			return nil, err
 		}
 		var old agentapi.DeployRequest

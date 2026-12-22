@@ -615,6 +615,9 @@ func (h *Handler) hostMessage(err error) hostNoticeData {
 		n.Recover = refused.Refusal.GetReason() == hostdeploy.ReasonUpdateInterrupted
 	case errors.As(err, new(*hostdeploy.GoBackError)):
 		n.Title = "Cannot go back to this version"
+		if errors.Is(err, hostdeploy.ErrRestoreBase) {
+			n.Title = "Cannot restore"
+		}
 		var missing *hostdeploy.GoBackError
 		errors.As(err, &missing)
 		n.Text = sentence(missing.Missing) + ". Nothing was sent."

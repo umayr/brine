@@ -131,6 +131,21 @@ type deployHost struct {
 	// access answers CheckImageAccess by reference; an image not named is open.
 	access  map[string]agentapi.ImageAccess
 	checked []string
+	// saves and restoring say the agent reports snapshots and restore; saved is
+	// its list of them, savedErr the listing's error, steps a plan's saved data
+	// and dataUnknown the services it reports as unknown.
+	saves, restoring bool
+	saved            []*agentapi.DataSnapshot
+	savedErr         error
+	steps            []*agentapi.PlannedSnapshot
+	dataUnknown      []*agentapi.UnknownData
+}
+
+func (d *deployHost) ListDataSnapshots(context.Context, *agentapi.ListDataSnapshotsRequest, ...grpc.CallOption) (*agentapi.ListDataSnapshotsResponse, error) {
+	if d.savedErr != nil {
+		return nil, d.savedErr
+	}
+	return &agentapi.ListDataSnapshotsResponse{Answer: &agentapi.ListDataSnapshotsResponse_Snapshots{Snapshots: &agentapi.DataSnapshots{Items: d.saved}}}, nil
 }
 
 func (d *deployHost) ListResources(context.Context, *agentapi.ListResourcesRequest, ...grpc.CallOption) (*agentapi.ListResourcesResponse, error) {
@@ -162,7 +177,7 @@ func (d *deployHost) Describe(ctx context.Context, _ *agentapi.DescribeRequest, 
 		return nil, status.FromContextError(ctx.Err()).Err()
 	}
 	return &agentapi.DescribeResponse{Engine: &agentapi.EngineInfo{Id: "docker:one"}, Features: d.features,
-		Deploy: &agentapi.DeployInfo{Api: hostdeploy.DeployAPI, Actions: d.listed(), PlanImages: !d.noImages, PinnedImages: d.pinned}}, nil
+		Deploy: &agentapi.DeployInfo{Api: hostdeploy.DeployAPI, Actions: d.listed(), PlanImages: !d.noImages, PinnedImages: d.pinned, Snapshots: d.saves, Restore: d.restoring}}, nil
 }
 func (d *deployHost) ListContainers(context.Context, *agentapi.ListContainersRequest, ...grpc.CallOption) (*agentapi.ListContainersResponse, error) {
 	return &agentapi.ListContainersResponse{Containers: d.existing}, nil
@@ -226,7 +241,7 @@ func (d *deployHost) Plan(ctx context.Context, in *agentapi.PlanRequest, _ ...gr
 			changes = set
 		}
 	}
-	plan := &agentapi.DeployPlan{Digest: "d", Changes: changes}
+	plan := &agentapi.DeployPlan{Digest: "d", Changes: changes, Snapshots: d.steps, DataUnknown: d.dataUnknown}
 	if action := in.GetRequest().GetAction(); action == agentapi.DeployAction_DEPLOY_ACTION_UP || action == agentapi.DeployAction_DEPLOY_ACTION_UNSPECIFIED {
 		plan.Checks = d.checks
 		if !d.noImages {

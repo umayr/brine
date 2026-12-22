@@ -400,7 +400,11 @@ func (h *Handler) hostUpdatePlan(w http.ResponseWriter, r *http.Request, stack *
 	}
 	rollback := r.PostFormValue("rollback")
 	chooseRollback(&in, rollback)
-	again := h.pulledAgain(stack.Name, in.Host, r.PostFormValue("request"), pulls)
+	if err := dataChoices(r, &in); err != nil {
+		h.hostNotice(w, r, hostNoticeData{Tone: "err", Title: "Not updated", Text: sentence(err.Error()) + "."})
+		return
+	}
+	again :=h.pulledAgain(stack.Name, in.Host, r.PostFormValue("request"), pulls)
 	if again || len(pulls.Images) == 0 || len(pulls.Platform) > 0 {
 		var rec *hostdeploy.Record
 		if again {

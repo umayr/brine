@@ -23,6 +23,7 @@ var (
 	ErrRestoreUnsupported   = errors.New("this host's agent cannot restore saved data; update the agent")
 	ErrSnapshotGone         = errors.New("the host has no saved or expired snapshot of that service with that ID")
 	ErrNoBase               = errors.New("Brine has no successful deploy of this stack to restore onto")
+	ErrRestoreBase          = errors.New("the deploy to restore onto cannot be run again")
 	ErrNotUnknown           = errors.New("Brine has no record that this service's data is unknown")
 	ErrDataRequest          = errors.New("a restore, accepted data or a skipped save cannot go with this action")
 )
