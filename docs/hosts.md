@@ -431,7 +431,10 @@ unresolved. Git auto-deploy, when it is on, follows the stack to its new target.
   it; an older Dill lists none and deploys only). Each is planned on the host and reviewed like a deploy before
   anything is sent, with the same rules: the request is saved before it is sent
   and never sent again, one unresolved request blocks the stack, and only the
-  owner in a browser session can do it. They use the stack's project when it can
+  owner in a browser session can do it. A request left without an outcome, by a
+  Brine restart or a lost link, is settled without opening a page: at start and
+  every 30 seconds Brine asks its host what became of it, and saves the answer.
+  A request the host has no record of stays open for you to decide. They use the stack's project when it can
   be read and the host can evaluate it. When it cannot, the host finds the
   stack's containers by their labels, without hooks or dependency order, and the
   review says so before you confirm. A stop or down needs no take-over

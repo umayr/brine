@@ -27,6 +27,17 @@ func (s *Service) Occupied(stack string, born time.Time) bool {
 	return err == nil && r != nil && r.Outcome != OutcomeUnknown
 }
 
+// SettleOpen asks once what became of the request of the stack made at born
+// that has no outcome yet and that Brine is not driving, and saves the answer.
+// It sends nothing. A host that cannot answer now leaves the request open.
+func (s *Service) SettleOpen(ctx context.Context, stack string, born time.Time) {
+	r, err := s.Store.UnresolvedSince(stack, born)
+	if err != nil || r == nil || r.Outcome == OutcomeUnknown || s.Follow(stack, r.RequestID) != nil {
+		return
+	}
+	s.ask(ctx, stack, r.RequestID)
+}
+
 // Await follows a sent request until nothing more will be learned of it: Dill
 // gave a final answer, has no record of it, or its host or record is gone. It
 // only asks, never sends, and waits however long the request runs or its host

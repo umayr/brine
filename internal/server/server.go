@@ -211,6 +211,13 @@ func (s *Server) Run(ctx context.Context) (runErr error) {
 		go func() { defer close(autoDeployed); deployer.run(workerCtx) }()
 		defer func() { stopWorkers(); <-autoDeployed }()
 	}
+	// Open requests are settled by asking their hosts. Runs before the stores
+	// it writes to are closed.
+	if s.deploys != nil && s.store != nil {
+		settled := make(chan struct{})
+		go func() { defer close(settled); s.settleRequests(workerCtx, settleRequestsInterval) }()
+		defer func() { stopWorkers(); <-settled }()
+	}
 	addr := net.JoinHostPort(s.cfg.Bind, s.cfg.Port)
 	srv := &http.Server{
 		Addr:         addr,
