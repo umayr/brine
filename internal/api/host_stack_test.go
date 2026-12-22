@@ -583,7 +583,10 @@ func TestHostStackJobRoute(t *testing.T) {
 	}
 }
 
-func (f *fakeHostStacks) RunRestore(r *http.Request, stack, actor, service, snapshot, confirm string, _ bool) HostRun {
+func (f *fakeHostStacks) RunRestore(r *http.Request, stack, actor, service, snapshot, confirm string, unrecorded, _ bool) HostRun {
+	if unrecorded {
+		service = "unrecorded " + service
+	}
 	return f.Run(r, stack, actor, "restore "+service+" "+snapshot, confirm)
 }
 
@@ -638,5 +641,29 @@ func TestAPIGoBack(t *testing.T) {
 	}
 	if got := strings.Join(fake.calls, ","); got != "goback:demo:r1:true,goback:demo:r2:false" {
 		t.Fatal(got)
+	}
+}
+
+// A restore carries the confirmation of an unrecorded snapshot only when the
+// body says so in its own field.
+func TestRestoreDataPassesTheUnrecordedConfirmation(t *testing.T) {
+	st, err := store.NewFSStore(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := st.Create("demo", "x"); err != nil {
+		t.Fatal(err)
+	}
+	fake := &fakeHostStacks{}
+	h := stackHandler{store: st, agent: agent.NewLocalAgent(nil, dill.New()), deployTimeout: time.Second, hosts: fake, localDeploys: true}
+	for _, extra := range []string{``, `,"restore_unrecorded":false`, `,"restore_unrecorded":true`} {
+		route := chi.NewRouteContext()
+		route.URLParams.Add("name", "demo")
+		body := `{"service":"db","snapshot":"s1","confirm":"demo"` + extra + `}`
+		r := httptest.NewRequest("POST", "/", strings.NewReader(body)).WithContext(context.WithValue(context.Background(), chi.RouteCtxKey, route))
+		h.restoreData(httptest.NewRecorder(), r)
+	}
+	if got := strings.Join(fake.calls, ","); got != "restore db s1:demo:demo,restore db s1:demo:demo,restore unrecorded db s1:demo:demo" {
+		t.Errorf("calls: %s", got)
 	}
 }

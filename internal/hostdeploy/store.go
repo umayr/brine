@@ -144,6 +144,8 @@ type Record struct {
 	// Base is the earlier deploy whose files and images a restore or an accept
 	// runs.
 	Base string `json:"base,omitempty"`
+	// Unrecorded are the restored snapshots that no record of this stack saved.
+	Unrecorded []Unrecorded `json:"unrecorded,omitempty"`
 	// AfterSave is what each service whose save failed was doing when Brine
 	// read the result; empty is not known. HostUnknown is whose data the host
 	// called unknown after a restore or accept that did not succeed; nil means

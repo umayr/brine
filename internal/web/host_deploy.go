@@ -244,8 +244,10 @@ type hostReviewData struct {
 	Failed         int
 	// Data is what the plan saves, restores and accepts.
 	Data hostDataReview
-	// Redeploys is what a restore or an accept runs again.
-	Redeploys *redeployView
+	// Redeploys is what a restore or an accept runs again. NoEarlierDeploy
+	// says there is none, so it deploys the current source.
+	Redeploys       *redeployView
+	NoEarlierDeploy bool
 	// DeployTriggers is "yes" or "unknown" on a review of an earlier deploy
 	// that a trigger could deploy over.
 	DeployTriggers string
@@ -666,7 +668,8 @@ func (h *Handler) hostMessage(err error) hostNoticeData {
 		errors.Is(err, hostdeploy.ErrBrokerRemoval), errors.Is(err, hostdeploy.ErrNotLabelled), errors.Is(err, hostdeploy.ErrStackGone), errors.Is(err, hostdeploy.ErrJobName),
 		errors.Is(err, hostdeploy.ErrRollbackUnsupported), errors.Is(err, hostdeploy.ErrRollbackAction), errors.Is(err, hostdeploy.ErrRecoverChoice), errors.Is(err, hostdeploy.ErrNothingToRecover),
 		errors.Is(err, hostdeploy.ErrSnapshotsUnsupported), errors.Is(err, hostdeploy.ErrRestoreUnsupported), errors.Is(err, hostdeploy.ErrSnapshotGone),
-		errors.Is(err, hostdeploy.ErrNoBase), errors.Is(err, hostdeploy.ErrNotUnknown), errors.Is(err, hostdeploy.ErrForeignSnapshot), errors.Is(err, hostdeploy.ErrDataRequest):
+		errors.Is(err, hostdeploy.ErrImageMissing), errors.Is(err, hostdeploy.ErrNotUnknown), errors.Is(err, hostdeploy.ErrForeignSnapshot),
+		errors.Is(err, hostdeploy.ErrUnrecordedSnapshot), errors.Is(err, hostdeploy.ErrDataRequest):
 		// Brine's own errors, lowercase as errors are; the page shows a sentence.
 		n.Text = sentence(err.Error()) + ". Nothing was sent."
 	default:
@@ -884,6 +887,7 @@ func (h *Handler) hostPlan(w http.ResponseWriter, r *http.Request) {
 	}
 	d.Notes = notes
 	d.Redeploys = h.redeploys(r.Context(), stack, rec)
+	d.NoEarlierDeploy = rec.Base == "" && rec.ActionName() == hostdeploy.ActionUp && len(rec.Restores())+len(rec.Accepts()) > 0
 	if rec.GoBack != "" || rec.Base != "" {
 		d.DeployTriggers = h.deployTriggers(r.Context(), stack)
 	}
@@ -953,7 +957,7 @@ func (h *Handler) hostApply(w http.ResponseWriter, r *http.Request) {
 	in := hostdeploy.ApplyInput{
 		Stack: stack.Name, RequestID: r.PostFormValue("request"), Host: host,
 		Actor: auth.Identity(r), Variables: vars, TakeOver: r.PostFormValue("take_over") == "on",
-		Confirm: r.PostFormValue("confirm"),
+		Confirm: r.PostFormValue("confirm"), RestoreUnrecorded: r.PostForm["unrecorded"],
 	}
 	// Auto-deploy is turned off before a go back or a restore is sent, so that
 	// it cannot deploy the new version over it.
@@ -1214,12 +1218,15 @@ func (h *Handler) AutomateHostDeploy(ctx context.Context, name, actor, action, c
 // AutomateHostRestore plans and applies the restore of one snapshot, for the
 // API's call, which carries the stack's name. Nothing else calls it: no trigger
 // or Git deploy restores.
-func (h *Handler) AutomateHostRestore(ctx context.Context, name, actor, service, snapshot, confirm string, pause bool) (hostdeploy.AutomateResult, error) {
+func (h *Handler) AutomateHostRestore(ctx context.Context, name, actor, service, snapshot, confirm string, unrecorded, pause bool) (hostdeploy.AutomateResult, error) {
 	in, err := h.automateInput(ctx, name, actor, hostdeploy.ActionUp, confirm, nil)
 	if err != nil {
 		return hostdeploy.AutomateResult{}, err
 	}
 	in.Restore = map[string]string{service: snapshot}
+	if unrecorded {
+		in.RestoreUnrecorded = []string{snapshot}
+	}
 	if stack, err := h.store.Get(name); err != nil {
 		return hostdeploy.AutomateResult{}, err
 	} else if pause && h.GitAutoDeploys(stack) {

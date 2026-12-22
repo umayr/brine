@@ -59,14 +59,16 @@ func apiRefusalReason(w *web.Handler, err error) string {
 		return "pull_failed: " + pull.Image
 	case errors.Is(err, web.ErrRegistryLogin):
 		return "registry_credentials_unused"
-	case errors.Is(err, hostdeploy.ErrSnapshotGone), errors.Is(err, hostdeploy.ErrForeignSnapshot):
+	case errors.Is(err, hostdeploy.ErrSnapshotGone):
 		return "no_such_snapshot"
-	case errors.Is(err, hostdeploy.ErrNoBase):
-		return "no_earlier_deploy"
+	case errors.Is(err, hostdeploy.ErrUnrecordedSnapshot):
+		return "unrecorded_snapshot_not_confirmed"
 	case errors.Is(err, hostdeploy.ErrRestoreUnsupported), errors.Is(err, hostdeploy.ErrSnapshotsUnsupported):
 		return "restore_unsupported"
 	case errors.Is(err, hostdeploy.ErrNoImages):
 		return "project_images_unavailable"
+	case errors.Is(err, hostdeploy.ErrImageMissing):
+		return "image_unavailable: " + err.Error()
 	case errors.As(err, &missing):
 		return "cannot_go_back: " + missing.Missing
 	case errors.Is(err, web.ErrPauseAutoDeploy):
@@ -223,9 +225,9 @@ func (h hostStacks) RunRollback(r *http.Request, stack, actor string) api.HostRu
 }
 
 // RunRestore is Run for the restore of one snapshot.
-func (h hostStacks) RunRestore(r *http.Request, stack, actor, service, snapshot, confirm string, pause bool) api.HostRun {
+func (h hostStacks) RunRestore(r *http.Request, stack, actor, service, snapshot, confirm string, unrecorded, pause bool) api.HostRun {
 	return h.run(r, actor, func(ctx context.Context, name string) (hostdeploy.AutomateResult, error) {
-		return h.s.web.AutomateHostRestore(ctx, stack, name, service, snapshot, confirm, pause)
+		return h.s.web.AutomateHostRestore(ctx, stack, name, service, snapshot, confirm, unrecorded, pause)
 	})
 }
 

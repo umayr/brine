@@ -357,8 +357,13 @@ type PlanInput struct {
 	// SkipSnapshots replaces these services without saving them: a person's
 	// choice on a review.
 	SkipSnapshots []string
-	// base is the earlier deploy a restore or accept runs, found by Plan.
-	base string
+	// RestoreUnrecorded confirms, by ID, snapshots in Restore that no record of
+	// this stack saved. Automate passes it to Apply, which checks it.
+	RestoreUnrecorded []string
+	// base is the earlier deploy a restore or accept runs, and unrecorded the
+	// restored snapshots this stack did not save, both found by Plan.
+	base       string
+	unrecorded []Unrecorded
 	// BeforeSend is passed to Apply by Automate, as ApplyInput.BeforeSend.
 	BeforeSend func() error
 	// brokerMigration lets AllowBrokerRemoval through on a stack the retired
@@ -676,6 +681,14 @@ func (s *Service) Plan(ctx context.Context, in PlanInput) (*Record, error) {
 			return nil, err
 		}
 		req = request(&in, action, upload.GetSnapshotId())
+		if len(in.Restore) > 0 { // no earlier deploy gives the images
+			if !supportOf(desc).PinnedImages {
+				return nil, ErrPinnedUnsupported
+			}
+			if req.Images, req.JobImages, err = s.currentImages(ctx, client, desc, in, action, req, dataImages); err != nil {
+				return nil, err
+			}
+		}
 		if plan, err = s.planProject(ctx, client, desc, in, action, req); err != nil {
 			return nil, err
 		}
@@ -742,6 +755,7 @@ func (s *Service) Plan(ctx context.Context, in PlanInput) (*Record, error) {
 		StackOnHost: found.containers, TakeOver: found.needsTakeOver(), TakeOverResources: found.resources, TakeOverVolumes: found.volumes, VolumesUnknown: found.volumesUnknown,
 		NotDeployedByBrine: foreign, State: StateReviewed,
 		RollbackSupported: rollbackSupported,
+		Unrecorded:        in.unrecorded,
 	}
 	if earlier != nil {
 		// The source is the earlier deploy's, not the workspace or checkout now.
@@ -784,6 +798,42 @@ func (s *Service) Plan(ctx context.Context, in PlanInput) (*Record, error) {
 		}
 	}
 	return rec, nil
+}
+
+// currentImages are the images a restore with no earlier deploy runs: of each
+// restored service its snapshot's, and of every other service and job the one
+// the host has for the current project now. A plan of req without the restore
+// names them. A service whose image is not on the host is named, not pulled.
+func (s *Service) currentImages(ctx context.Context, client agentapi.HostServiceClient, desc *agentapi.DescribeResponse, in PlanInput, action string, req *agentapi.DeployRequest, restored map[string]string) (services, jobs map[string]string, err error) {
+	probe := proto.Clone(req).(*agentapi.DeployRequest)
+	probe.Restore = nil
+	plan, err := s.planProject(ctx, client, desc, in, action, probe)
+	if err != nil {
+		return nil, nil, err
+	}
+	services, jobs = maps.Clone(restored), map[string]string{}
+	var missing []string
+	for _, image := range plan.GetImages().GetItems() {
+		for _, service := range image.GetServices() {
+			switch {
+			case services[service] != "":
+			case image.GetId() == "":
+				missing = append(missing, service)
+			default:
+				services[service] = image.GetId()
+			}
+		}
+		for _, job := range image.GetJobs() {
+			if image.GetId() != "" {
+				jobs[job] = image.GetId()
+			}
+		}
+	}
+	if len(missing) > 0 {
+		slices.Sort(missing)
+		return nil, nil, fmt.Errorf("%w of %s; pull it on the host first", ErrImageMissing, strings.Join(missing, ", "))
+	}
+	return services, jobs, nil
 }
 
 // planProject asks for the plan of req, which names an uploaded project, with
@@ -1381,6 +1431,9 @@ type ApplyInput struct {
 	// Confirm is the stack name the operator typed. A teardown is sent only
 	// when it is the stack's exact name.
 	Confirm string
+	// RestoreUnrecorded are the IDs of the snapshots the operator confirmed
+	// restoring though no record of this stack saved them.
+	RestoreUnrecorded []string
 	// BeforeSend, when set, runs once every check has passed and before the
 	// request is saved as sending. If it fails, nothing is sent.
 	BeforeSend func() error
@@ -1436,6 +1489,11 @@ func (s *Service) Apply(ctx context.Context, in ApplyInput) (*Run, error) {
 	}
 	if rec.ConfirmedByName() && (rec.Stack == "" || in.Confirm != rec.Stack) {
 		return nil, ErrConfirmStack
+	}
+	for _, u := range rec.Unrecorded {
+		if !slices.Contains(in.RestoreUnrecorded, u.ID) {
+			return nil, ErrUnrecordedSnapshot
+		}
 	}
 	// Read again: the stack may have become protected since the review, and a
 	// state that cannot be read refuses.

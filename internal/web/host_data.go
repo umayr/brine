@@ -56,8 +56,11 @@ type hostDataReview struct {
 	MayBeWriting          bool
 	// Unknown are services whose data is unknown that this plan neither
 	// restores nor accepts, so the host will refuse it.
-	Unknown       []string
-	Offers        []restoreOffer
+	Unknown []string
+	Offers  []restoreOffer
+	// Unrecorded are restored snapshots this stack did not save, each
+	// confirmed on its own.
+	Unrecorded    []hostdeploy.Unrecorded
 	Skipped       []string
 	ConfirmByName bool
 }
@@ -104,7 +107,7 @@ func dataChoices(r *http.Request, in *hostdeploy.PlanInput) error {
 func (h *Handler) dataReview(ctx context.Context, rec *hostdeploy.Record, plan *agentapi.DeployPlan) hostDataReview {
 	d := hostDataReview{Wait: shortDuration(rec.SnapshotWait()), SkipList: strings.Join(rec.Skips(), ","),
 		RestoreList: restoreList(rec.Restores()), Restoring: len(rec.Restores()) > 0, Accepting: rec.Accepts(),
-		AcceptList: strings.Join(rec.Accepts(), ","), Skipped: rec.Skips(), ConfirmByName: rec.ConfirmedByName()}
+		AcceptList: strings.Join(rec.Accepts(), ","), Skipped: rec.Skips(), ConfirmByName: rec.ConfirmedByName(), Unrecorded: rec.Unrecorded}
 	for _, s := range plan.GetSnapshots() {
 		step := hostStep{Service: s.GetService(), Action: s.GetAction(), Detail: s.GetDetail(), Command: s.GetHost(),
 			WhileRunning: s.GetWhileRunning(), Shared: strings.Join(s.GetSharedWith(), ", "), Stops: strings.Join(s.GetStops(), ", "),
@@ -291,8 +294,9 @@ type snapshotRow struct {
 	Service, ID, ImageID, State, Kept string
 	Created                           time.Time
 	Safety, CanRestore                bool
-	// Foreign marks one that no record of this stack saved.
-	Foreign bool
+	// Origin is empty for one this stack saved, and otherwise says whose it is
+	// as far as Brine can tell: a hostdeploy origin, or "unreadable".
+	Origin string
 }
 
 type snapshotList struct {
@@ -334,12 +338,17 @@ func (h *Handler) hostSnapshots(w http.ResponseWriter, r *http.Request) {
 	case len(list) == 0 && !used:
 		return
 	}
-	// Unreadable records vouch for none.
-	records, _ := h.ownRecords(stack.Name)
+	// Unreadable records vouch for none, and a restore of this stack needs them.
+	records, ownErr := h.ownRecords(stack.Name)
+	all, allErr := h.hostDeploy.Store.List(stack.Name)
+	readable := ownErr == nil && allErr == nil
 	for _, x := range list {
 		row := snapshotRow{Service: x.GetService(), ID: x.GetId(), ImageID: x.GetImageId(), State: x.GetState(),
-			Safety: x.GetKind() == "safety", Foreign: !hostdeploy.SavedBy(records, host, x)}
-		row.CanRestore = restores && hostdeploy.Restorable(x) && !row.Foreign
+			Safety: x.GetKind() == "safety", Origin: "unreadable"}
+		if readable {
+			row.Origin = hostdeploy.SnapshotOrigin(records, all, host, x)
+		}
+		row.CanRestore = restores && readable && hostdeploy.Restorable(x)
 		if x.GetCreated() != nil {
 			row.Created = x.GetCreated().AsTime()
 		}

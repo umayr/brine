@@ -35,7 +35,7 @@ type HostStacks interface {
 	// stack name the caller typed, and pause turns Git auto-deploy off first.
 	// Snapshots lists what the stack's host has saved; refused is as for
 	// HostRun.
-	RunRestore(r *http.Request, stack, actor, service, snapshot, confirm string, pause bool) HostRun
+	RunRestore(r *http.Request, stack, actor, service, snapshot, confirm string, unrecorded, pause bool) HostRun
 	Snapshots(r *http.Request, stack string) (list []HostSnapshot, refused string)
 	// GoBack deploys again the earlier successful deploy with that request ID:
 	// its files and images, never its data. pause turns Git auto-deploy off
@@ -179,6 +179,8 @@ func (h *stackHandler) restoreData(w http.ResponseWriter, r *http.Request) {
 		Service  string `json:"service"`
 		Snapshot string `json:"snapshot"`
 		Confirm  string `json:"confirm"`
+		// Unrecorded confirms a snapshot that no record of this stack saved.
+		Unrecorded bool `json:"restore_unrecorded"`
 		// Pause turns Git auto-deploy off first; on unless false.
 		Pause *bool `json:"pause_auto_deploy"`
 	}
@@ -207,7 +209,7 @@ func (h *stackHandler) restoreData(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	h.hostAnswer(w, r, "restore", func(r *http.Request) HostRun {
-		return h.hosts.RunRestore(r, stack.Name, auth.Identity(r), in.Service, in.Snapshot, in.Confirm, in.Pause == nil || *in.Pause)
+		return h.hosts.RunRestore(r, stack.Name, auth.Identity(r), in.Service, in.Snapshot, in.Confirm, in.Unrecorded, in.Pause == nil || *in.Pause)
 	})
 }
 

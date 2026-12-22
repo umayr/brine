@@ -22,9 +22,10 @@ var (
 	ErrSnapshotsUnsupported = errors.New("this host's agent does not run snapshots; update the agent")
 	ErrRestoreUnsupported   = errors.New("this host's agent cannot restore saved data; update the agent")
 	ErrSnapshotGone         = errors.New("the host has no saved or expired snapshot of that service with that ID")
-	ErrForeignSnapshot      = errors.New("Brine has no record of this stack saving that snapshot; it may be of a deleted stack of this name")
-	ErrNoBase               = errors.New("Brine has no successful deploy of this stack to restore onto")
+	ErrForeignSnapshot      = errors.New("a go back restores only snapshots that Brine recorded this stack saving")
+	ErrUnrecordedSnapshot   = errors.New("Brine has no record of this stack saving a snapshot being restored; confirm that snapshot separately")
 	ErrRestoreBase          = errors.New("the deploy to restore onto cannot be run again")
+	ErrImageMissing         = errors.New("the host does not have the image")
 	ErrNotUnknown           = errors.New("Brine has no record that this service's data is unknown")
 	ErrDataRequest          = errors.New("a restore, accepted data or a skipped save cannot go with this action")
 )
@@ -335,9 +336,39 @@ func SavedBy(records []*Record, host string, x *agentapi.DataSnapshot) bool {
 	})
 }
 
+// Where a snapshot that this stack did not save comes from, as far as Brine
+// can tell.
+const (
+	OriginEarlierStack = "earlier stack" // a deleted stack of this name saved it
+	OriginNoRecord     = "no record"
+)
+
+// Unrecorded is a snapshot a request restores that no record of this stack
+// saved. Applying it takes its own confirmation.
+type Unrecorded struct {
+	Service string    `json:"service"`
+	ID      string    `json:"id"`
+	Origin  string    `json:"origin"`
+	Created time.Time `json:"created,omitzero"`
+	ImageID string    `json:"image_id,omitempty"`
+}
+
+// SnapshotOrigin says which stack saved a snapshot: "" for this one, by own,
+// its records, and otherwise what all, every record under the name, shows.
+func SnapshotOrigin(own, all []*Record, host string, x *agentapi.DataSnapshot) string {
+	switch {
+	case SavedBy(own, host, x):
+		return ""
+	case SavedBy(all, host, x):
+		return OriginEarlierStack
+	}
+	return OriginNoRecord
+}
+
 // prepareData turns a restore or an accept into the request that does it: which
 // action, which earlier deploy gives the files and images, and which image each
-// restored or accepted service runs. The caller holds the stack's lock.
+// restored or accepted service runs. With no earlier deploy recorded, the
+// current source is deployed. The caller holds the stack's lock.
 func (s *Service) prepareData(ctx context.Context, in *PlanInput, action string) (string, map[string]string, error) {
 	// Nothing of a deleted stack of this name is restored or run again.
 	born, err := s.known(in.Stack)
@@ -371,10 +402,9 @@ func (s *Service) prepareData(ctx context.Context, in *PlanInput, action string)
 				newest = r
 			}
 		}
-		if newest == nil {
-			return action, nil, ErrNoBase
+		if newest != nil {
+			base = newest.RequestID
 		}
-		base = newest.RequestID
 	}
 	c, err := s.Dir.Client(in.Host)
 	if err != nil {
@@ -394,14 +424,37 @@ func (s *Service) prepareData(ctx context.Context, in *PlanInput, action string)
 		}
 		return nil
 	}
+	all, err := s.Store.List(in.Stack)
+	if err != nil {
+		return action, nil, err
+	}
 	images := map[string]string{}
-	for service, id := range in.Restore {
+	in.unrecorded = nil
+	for _, service := range slices.Sorted(maps.Keys(in.Restore)) {
+		id := in.Restore[service]
 		x := find(service, id)
-		if x == nil || !Restorable(x) || x.GetImageId() == "" {
+		switch {
+		case x == nil:
+			for _, other := range list {
+				if other.GetId() == id {
+					return action, nil, fmt.Errorf("%w: it is a snapshot of service %s, not %s", ErrSnapshotGone, other.GetService(), service)
+				}
+			}
 			return action, nil, ErrSnapshotGone
+		case !Restorable(x):
+			return action, nil, fmt.Errorf("%w: its state is %s", ErrSnapshotGone, x.GetState())
+		case x.GetImageId() == "":
+			return action, nil, fmt.Errorf("%w: the host did not record the image it was taken with", ErrSnapshotGone)
 		}
-		if !SavedBy(records, in.Host, x) {
-			return action, nil, ErrForeignSnapshot
+		if origin := SnapshotOrigin(records, all, in.Host, x); origin != "" {
+			if in.GoBack != "" {
+				return action, nil, ErrForeignSnapshot
+			}
+			u := Unrecorded{Service: service, ID: id, Origin: origin, ImageID: x.GetImageId()}
+			if x.GetCreated() != nil {
+				u.Created = x.GetCreated().AsTime()
+			}
+			in.unrecorded = append(in.unrecorded, u)
 		}
 		images[service] = x.GetImageId()
 	}

@@ -685,9 +685,18 @@ matching snapshot, unticked. No trigger, Git deploy, retry or failed update
 restores. The review names the deploy it runs again and says when the current
 source differs; deploy triggers are not paused.
 
-Only a snapshot saved by a request this Brine recorded for this stack can be
-restored. The host also lists those of a deleted stack of the same name, and
-they are not offered.
+The host keeps snapshots by stack name, so it also lists those of a deleted
+stack of the same name, and those Brine no longer has a record of. The list
+says **saved by an earlier stack of this name** or **no record in Brine**. They
+can be restored, with one more confirmation on the review for each, naming the
+snapshot's time, image and service; over the API, `"restore_unrecorded":true`.
+"Go back" never offers them. A restore that cannot run says what is missing: the
+image, or the service the snapshot belongs to.
+
+With no successful deploy of this stack recorded, as after it was deleted and
+created again, a restore deploys the current source instead, on the images the
+host has for it now and the snapshot's image for the restored service. The
+review says so.
 
 If a restore fails or is interrupted, the data is **unknown** and the service
 stays down. The stack page and Attention offer three ways on, each reviewed:

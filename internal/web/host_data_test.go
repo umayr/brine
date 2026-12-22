@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"google.golang.org/grpc"
+	"google.golang.org/protobuf/types/known/timestamppb"
 
 	"github.com/umayr/brine/internal/agentapi"
 	"github.com/umayr/brine/internal/hostdeploy"
@@ -36,27 +37,111 @@ func dataRig(t *testing.T, target string) *deployRig {
 	return r
 }
 
-// A snapshot of a deleted stack of this name, which the host still lists, is
-// neither offered nor restored.
-func TestSnapshotOfADeletedStackIsNotRestored(t *testing.T) {
-	r := dataRig(t, "paired")
-	deployed := r.host.saved[0].RequestId
-	for _, requestID := range []string{strings.Repeat("0", 32), ""} {
-		r.host.saved[0].RequestId = requestID
-		if page := r.savedPage(); !strings.Contains(page, "data-snapshot-foreign") || strings.Contains(page, "data-snapshot-restore") {
-			t.Fatalf("list: %s", page)
-		}
-		plans := len(r.host.planReqs)
-		if out := r.plan(restorePlan()); !strings.Contains(out, "no record of this stack saving") || len(r.host.planReqs) != plans {
-			t.Fatalf("plan: %s", out)
-		}
+// A snapshot this stack did not save, which the host lists by the stack's name,
+// is restored only when that snapshot is confirmed on its own.
+func TestUnrecordedSnapshotTakesItsOwnConfirmation(t *testing.T) {
+	for _, target := range bothTargets {
+		t.Run(target, func(t *testing.T) {
+			r := dataRig(t, target)
+			r.host.saved[0].RequestId = strings.Repeat("0", 32)
+			r.host.saved[0].Created = timestamppb.New(time.Date(2026, 3, 4, 5, 6, 0, 0, time.UTC))
+			if page := r.savedPage(); !strings.Contains(page, "No record in Brine") || !strings.Contains(page, "data-snapshot-restore") {
+				t.Fatalf("list: %s", page)
+			}
+			review := r.plan(restorePlan())
+			for _, want := range []string{`data-host-unrecorded="web"`, `value="` + savedID + `"`, "2026-03-04 05:06 UTC", "sha256:old", "no record in Brine", `name="confirm"`} {
+				if !strings.Contains(review, want) {
+					t.Fatalf("review lacks %q: %s", want, review)
+				}
+			}
+			id, applies := requestID(t, review), r.host.applies
+			for _, ticked := range [][]string{nil, {safetyID}} {
+				w := r.post("/web/stacks/web/host/apply", url.Values{"request": {id}, "confirm": {"web"}, "unrecorded": ticked})
+				if w.Code == 200 || r.host.applies != applies {
+					t.Fatalf("ticked %v: %d %s", ticked, w.Code, w.Body.String())
+				}
+			}
+			if w := r.post("/web/stacks/web/host/apply", url.Values{"request": {id}, "unrecorded": {savedID}}); w.Code == 200 || r.host.applies != applies {
+				t.Fatalf("without the name: %d", w.Code)
+			}
+			if w := r.post("/web/stacks/web/host/apply", url.Values{"request": {id}, "confirm": {"web"}, "unrecorded": {savedID}}); w.Code != 200 || r.host.applies != applies+1 {
+				t.Fatalf("apply: %d %s", w.Code, w.Body.String())
+			}
+		})
 	}
-	r.host.saved[0].RequestId = deployed
+}
+
+// The API's restore sends it only with its own field.
+func TestUnrecordedSnapshotOverTheAPI(t *testing.T) {
+	r := dataRig(t, "paired")
+	r.host.saved[0].RequestId = ""
+	applies := r.host.applies
+	restore := func(unrecorded bool) (hostdeploy.AutomateResult, error) {
+		return r.handler.AutomateHostRestore(context.Background(), "web", "api", "web", savedID, "web", unrecorded, true)
+	}
+	if out, err := restore(false); !errors.Is(err, hostdeploy.ErrUnrecordedSnapshot) || out.Sent || r.host.applies != applies {
+		t.Fatalf("without the field: %+v %v", out, err)
+	}
+	if out, err := restore(true); err != nil || !out.Sent || r.host.applies != applies+1 {
+		t.Fatalf("with it: %+v %v", out, err)
+	}
+}
+
+// After a stack was deleted and created again no deploy of it is recorded, so
+// the restore deploys the current source, on the images the host has.
+func TestRestoreWithNoEarlierDeployDeploysTheCurrentSource(t *testing.T) {
+	r := dataRig(t, "paired")
 	born := time.Now()
 	r.svc.Known = func(string) (time.Time, error) { return born, nil }
-	plans := len(r.host.planReqs)
-	if out := r.plan(restorePlan()); strings.Contains(out, "data-host-apply-button") || len(r.host.planReqs) != plans {
-		t.Fatalf("saved before this stack was made: %s", out)
+	dbImage := "sha256:" + strings.Repeat("d", 64)
+	db := planImage("db:1", "db")
+	db.Id = dbImage
+	r.host.images = []*agentapi.PlannedImage{planImage(webImage, "web"), db}
+	review := r.plan(restorePlan())
+	for _, want := range []string{"data-host-current-source", "saved by an earlier stack of this name", `data-host-unrecorded="web"`} {
+		if !strings.Contains(review, want) {
+			t.Fatalf("review lacks %q: %s", want, review)
+		}
+	}
+	sent := r.lastPlanned()
+	if sent.GetImages()["web"] != "sha256:old" || sent.GetImages()["db"] != dbImage || sent.GetRestore()["web"] != savedID {
+		t.Fatalf("sent: %v", sent)
+	}
+
+	db.Id = ""
+	if out := r.plan(restorePlan()); strings.Contains(out, "data-host-apply-button") || !strings.Contains(out, "does not have the image of db") {
+		t.Fatalf("an image that is gone: %s", out)
+	}
+}
+
+// What stops a restore is named.
+func TestRestoreSaysWhatIsMissing(t *testing.T) {
+	r := dataRig(t, "paired")
+	out := r.plan(url.Values{"action": {"up"}, "restore": {"db:" + savedID}})
+	if !strings.Contains(out, "snapshot of service web, not db") {
+		t.Fatalf("service: %s", out)
+	}
+	r.host.saved[0].ImageId = ""
+	if out = r.plan(restorePlan()); !strings.Contains(out, "did not record the image") {
+		t.Fatalf("image: %s", out)
+	}
+}
+
+func TestSnapshotOrigin(t *testing.T) {
+	record := &hostdeploy.Record{Host: "h", State: hostdeploy.StateRecorded, RequestID: "a"}
+	all := []*hostdeploy.Record{record}
+	for name, c := range map[string]struct {
+		own  []*hostdeploy.Record
+		id   string
+		want string
+	}{
+		"this stack's": {all, "a", ""},
+		"earlier":      {nil, "a", hostdeploy.OriginEarlierStack},
+		"no record":    {all, "b", hostdeploy.OriginNoRecord},
+	} {
+		if got := hostdeploy.SnapshotOrigin(c.own, all, "h", &agentapi.DataSnapshot{RequestId: c.id}); got != c.want {
+			t.Errorf("%s: %q", name, got)
+		}
 	}
 }
 
@@ -181,7 +266,7 @@ func TestRestoreRefusals(t *testing.T) {
 	if out := r.plan(url.Values{"action": {"up"}, "restore": {"web:gone"}}); strings.Contains(out, "data-host-apply-button") || len(r.host.planReqs) != plans {
 		t.Fatalf("unknown snapshot: %s", out)
 	}
-	if _, err := r.handler.AutomateHostRestore(context.Background(), "web", "api", "web", savedID, "", true); !errors.Is(err, hostdeploy.ErrConfirmStack) {
+	if _, err := r.handler.AutomateHostRestore(context.Background(), "web", "api", "web", savedID, "", false, true); !errors.Is(err, hostdeploy.ErrConfirmStack) {
 		t.Fatalf("automated without the name: %v", err)
 	}
 
