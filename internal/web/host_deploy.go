@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"maps"
 	"net/http"
 	"os"
 	"path"
@@ -1314,6 +1315,27 @@ func (h *Handler) AutomateHostJob(ctx context.Context, name, actor, job string, 
 	}
 	in.Job, in.RetryJob = job, retry
 	return h.hostDeploy.Automate(ctx, in, nil)
+}
+
+// backupIDVariable is what a backup job reads its run's ID from. Stack variables
+// are all prefixed BRINE_VAR_, so none can stand in for it.
+const backupIDVariable = "BRINE_BACKUP_ID"
+
+// backupActor is who a scheduled or asked-for backup's records say ran it.
+const backupActor = "stack backup"
+
+// AutomateHostBackup runs a stack's backup job, as AutomateHostJob does, with the
+// run's ID. It never retries a job whose last attempt has no known exit. before
+// runs once the plan is accepted and before anything is sent.
+func (h *Handler) AutomateHostBackup(ctx context.Context, name, job, backupID string, before func() error) (hostdeploy.AutomateResult, error) {
+	in, err := h.automateInput(ctx, name, backupActor, hostdeploy.ActionJob, "", nil)
+	if err != nil {
+		return hostdeploy.AutomateResult{}, err
+	}
+	vars := map[string]string{backupIDVariable: backupID}
+	maps.Copy(vars, in.Variables)
+	in.Job, in.Variables = job, vars
+	return h.hostDeploy.Automate(ctx, in, before)
 }
 
 // ownRecords are the deploy records of the stack Brine has now by this name,

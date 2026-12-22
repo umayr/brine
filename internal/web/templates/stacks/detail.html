@@ -197,7 +197,8 @@
     <button type="button" id="tab-Containers" role="tab" aria-controls="panel-Containers" aria-selected="false" tabindex="-1" data-stack-tab="Containers" title="Containers (2)">Containers<span class="ui-tab-count" id="tab-count-containers" aria-hidden="true">{{if .State.Available}}{{.State.Total}}{{end}}</span></button>
     <button type="button" id="tab-Variables" role="tab" aria-controls="panel-Variables" aria-selected="false" tabindex="-1" data-stack-tab="Variables" title="Variables (3)">Variables{{if not .Variables.Unavailable}}<span class="ui-tab-count" aria-hidden="true">{{len .Variables.Rows}}</span>{{end}}</button>
     <button type="button" id="tab-History" role="tab" aria-controls="panel-History" aria-selected="false" tabindex="-1" data-stack-tab="History" title="History (4)">History</button>
-    <button type="button" id="tab-Plan" role="tab" aria-controls="panel-Plan" aria-selected="false" tabindex="-1" data-stack-tab="Plan" title="Plan (5)" hidden>Plan</button>
+    <button type="button" id="tab-Backups" role="tab" aria-controls="panel-Backups" aria-selected="false" tabindex="-1" data-stack-tab="Backups" title="Backups (5)">Backups</button>
+    <button type="button" id="tab-Plan" role="tab" aria-controls="panel-Plan" aria-selected="false" tabindex="-1" data-stack-tab="Plan" title="Plan (6)" hidden>Plan</button>
   </div>
 
   <section id="panel-Compose" role="tabpanel" aria-labelledby="tab-Compose" tabindex="0" class="stack-section">
@@ -424,6 +425,10 @@
     <div id="stack-history-content" hx-get="/web/stacks/{{$name}}/history" hx-trigger="load-history" hx-swap="innerHTML" hx-sync="this:drop" hx-history="false" hx-request='{"timeout":15000}'>
       <div class="stack-loading" role="status"><span class="ui-spinner" aria-hidden="true"></span>Loading history…</div>
     </div>
+  </section>
+
+  <section id="panel-Backups" role="tabpanel" aria-labelledby="tab-Backups" tabindex="0" class="stack-section" hidden>
+    <div class="stack-backups" data-stack-backups hx-get="/web/stacks/{{.Stack.Name}}/backups" hx-trigger="intersect once" hx-swap="innerHTML" hx-history="false" hx-request='{"timeout":20000}' hx-on::before-swap="if (event.detail.xhr.getResponseHeader('X-Brine-Backups')) { event.detail.shouldSwap = true; event.detail.isError = false; }"><div class="stack-loading" role="status">Loading backups…</div></div>
   </section>
 
   <section id="panel-Plan" role="tabpanel" aria-labelledby="tab-Plan" tabindex="0" class="stack-section" hidden>

@@ -621,6 +621,96 @@ def upgrade(case):
         ensure(s.checksums() == data, "the first deploy after the upgrade keeps the data")
 
 
+class BackupBrine(Brine):
+    """Brine with webhooks, which backup schedules need. The key and the state
+    are in the container, outside /data, and so last through a kill."""
+
+    START = ("umask 077; k=/root/webhooks.key; f='--data-dir /data --webhooks-enabled --webhooks-dir /root/webhooks "
+             "--webhooks-key-file /root/webhooks.key'; if [ ! -f $k ]; then head -c 32 /dev/urandom > $k && "
+             "brine $f --init-webhooks || exit 1; fi; exec brine $f \"$@\"")
+
+    def run_args(self):
+        args = super().run_args()
+        at = args.index(self.image)
+        options, flags = args[:at], args[at + 1:]
+        if "--entrypoint" in options:  # Podman's, whose flags name the data and engine
+            i = options.index("--entrypoint")
+            del options[i:i + 2]
+        else:  # the image's entrypoint is replaced, so say what it said
+            flags = ["--engine", "docker"] + flags
+        return options + ["--entrypoint", "sh", self.image, "-c", self.START, "brine"] + flags
+
+
+def backup(case):
+    """a stack's backup job: its ID, a failure, and Brine restarted in the middle"""
+    brine = BackupBrine(case, case.options.image)
+    brine.start()
+    script = ("echo run >> /ctl/runs; [ ! -f /ctl/fail ] || exit 3; "
+              "if [ -f /ctl/slow ]; then sleep 40; echo ended >> /ctl/slow-ended; fi; "
+              "cp /data/blob /ctl/$ID.tmp && mv /ctl/$ID.tmp /ctl/backup-$ID")
+    jobs = (f'jobs {{ ["backup"] {{ image = "{BUSYBOX}"; trigger = "manual" '
+            'environment { ["ID"] = read?("env:BRINE_BACKUP_ID") ?? "none" } '
+            f'command = List("sh", "-c", "{script}") mounts {{ {mount("data")} {mount("ctl")} }} }} }}')
+    s, _ = deployed(case, brine, jobs=jobs)
+    path = f"/api/stacks/{s.name}/backup"
+    # Half a day away, so that only "Back up now" runs it.
+    later = time.strftime("%H:%M", time.gmtime(time.time() + 12 * 3600))
+    status, body, _ = brine.post(f"/web/stacks/{s.name}/backups",
+                                 {"job": "backup", "at": later, "zone": "UTC", "max_age_hours": "36"})
+    ensure(status == 200, "saved the backup schedule", (status, page_text(body)[:600]))
+
+    def read():
+        status, body = brine.api("GET", path)
+        ensure(status == 200, "read the backup", (status, body))
+        return json.loads(body)["last"]
+
+    def back_up():
+        status, body = brine.api("POST", path)
+        ensure(status == 202, "Back up now", (status, body))
+        return json.loads(body)
+
+    def ended(request):
+        def done():
+            last = read()
+            return last["request_id"] == request and last["status"] not in ("accepted", "running") and last
+        return wait_for(done, 180, "the backup to end")
+
+    def runs():
+        return len(s.in_volume("ctl", "cat /d/runs 2>/dev/null || true").splitlines())
+
+    def files():
+        return s.in_volume("ctl", "cd /d && ls -d backup-* 2>/dev/null || true").split()
+
+    asked = back_up()
+    last = ended(asked["request_id"])
+    ensure(last["status"] == "completed" and last["outcome"] == "success", "the backup succeeds", last)
+    ensure(last["backup_id"] == asked["backup_id"], "the recorded ID stays", last)
+    name = "backup-" + asked["backup_id"]
+    ensure(files() == [name], "the job wrote a file named after the ID", files())
+    ensure(s.in_volume("ctl", f"sha256sum < /d/{name}") == s.in_volume("data", "sha256sum < /d/blob"),
+           "the file holds the data")
+
+    s.mode("fail", "1")
+    last = ended(back_up()["request_id"])
+    ensure(last["status"] == "completed" and last["outcome"] == "failure", "a failing job is failed", last)
+    ensure(files() == [name], "a failed run leaves no backup", files())
+    s.mode("fail")
+
+    s.mode("slow", "1")
+    started = runs()
+    asked = back_up()
+    wait_for(lambda: runs() > started, 120, "the job to start")
+    brine.kill()
+    brine.resume()
+    last = ended(asked["request_id"])
+    ensure(last["status"] == "unknown" and last["outcome"] == "unknown", "a backup cut off is unknown", last)
+    status, body = brine.api("POST", path)
+    ensure(status == 409, "no other run while its outcome is unknown", (status, body))
+    wait_for(lambda: s.in_volume("ctl", "cat /d/slow-ended 2>/dev/null || true"), 90, "the orphaned job to end")
+    ensure(runs() == started + 1 and read()["request_id"] == asked["request_id"],
+           "nothing was sent again", (runs(), read()))
+
+
 # Name, function. The order is the order they start in: the slowest first.
 CASES = {
     "git": git,
@@ -633,6 +723,7 @@ CASES = {
     "snapshot": snapshot,
     "goback": goback,
     "job": job,
+    "backup": backup,
     "recover": recover,
     "rollback": rollback,
     "update": update,

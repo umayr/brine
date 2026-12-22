@@ -23,6 +23,7 @@ Brine talks to the container engine directly for container and image views.
 - **Stacks**: create, edit, validate, format, plan, deploy, update, stop, restart, and tear down.
 - **Update**: pull newer images, review exactly what changes, then recreate, on this machine and on paired hosts. See [Updating a stack](#updating-a-stack).
 - **Snapshots and restore**: save a service's data before an update replaces it, with your own command in a container or a script on the host, and put it back after a review. See [snapshots and restore](docs/snapshots.md).
+- **Scheduled backups**: run one of a stack's manual jobs daily as its backup, and see when the last one did not succeed or is too old. No restore is tested. See [scheduled stack backups](docs/stack-backups.md).
 - **Pkl editor**: CodeMirror with Pkl syntax highlighting, snippets, validate, and format.
 - **Stack workspace**: Compose first, with Containers, Variables and History tabs. Plan asks the stack's agent, Brine's own for a stack on this machine, for Dill's diff of desired vs live state and opens it for review; applying sends that reviewed request once, and the stack's History keeps its record.
 - **Source restore**: optionally retain private, encrypted checkpoints for eligible local stacks and restore a reviewed revision as a new revision without deploying. See [setup, limits and recovery](docs/source-history.md).
