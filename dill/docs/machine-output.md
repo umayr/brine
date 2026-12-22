@@ -19,27 +19,13 @@ Each file under `testdata/golden/` is the exact bytes a Dill encoder wrote in a
 test: CLI stdout, or an HTTP response body. A test fails when an encoder's output
 changes or a file is no longer produced. `UPDATE_GOLDEN=1 make test` rewrites
 them. A `-NNN` suffix is the HTTP status of that response. Clock and random
-values are replaced with fixed ones after encoding, so signatures and digests
-that cover them (prepared candidate, snapshot stage) do not verify.
+values are replaced with fixed ones after encoding, so digests that cover them
+(snapshot stage) do not verify.
 
 | Set | What it holds |
 | --- | --- |
 | `cli` | `plan`, `validate` and `ps` with `--format json` |
-| `agent-capabilities` | `dill.agent.capabilities.v1` |
-| `agent-deploy` | agent journal identity and deployment status, including failed applies with `errors` |
-| `agent-read` | session, inventory, inspect, logs (NDJSON), reveal, container memory and metrics, errors |
-| `prepared-update` | `dill.prepared-update/1` review |
-| `broker` | broker secrets journal, requirements, prepare, review, apply, status, retirement, inputs, local adapter |
-| `serve` | `dill serve` health, status, snapshot staging and manifest, errors |
-
-Not covered:
-
-* Agent HTTPS rejections are plain text with a status code, not a JSON contract.
-* The `heartbeat` log event and the `duration` and `byte_limit` log endings need
-  a long or 1 MiB stream.
-* The values in `agent-read` come from synthetic backends, and the broker review
-  preview is the frozen preflight fixture. They fix the encoding, not what an
-  engine reports.
+| `serve` | `dill-serve` health, status, snapshot staging and manifest, errors |
 
 ## Finite legacy JSON
 

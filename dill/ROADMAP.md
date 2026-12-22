@@ -35,7 +35,7 @@ At the roadmap baseline, Dill has Docker/Podman adapters, field-level plan/diff,
 
 The current graph is built before engine mutation; do not repeat historical claims that cycle detection still necessarily follows orphan removal. Audit current source before acting on old issue descriptions. Several existing issues have been rewritten to remove stale claims (for example, resource limits already exist).
 
-Brine currently shells out to Dill for stacks and directly accesses an engine for other operations. It has a local agent and snippet recipes, not a completed multi-host executor or package manager. Its separately configured engine socket must be propagated into Dill execution, not merely checked for matching engine type.
+Brine currently shells out to Dill for stacks and directly accesses an engine for other operations. It has snippet recipes, not a completed multi-host executor or package manager. Its separately configured engine socket must be propagated into Dill execution, not merely checked for matching engine type.
 
 ## 4. Configuration model
 

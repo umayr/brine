@@ -13,8 +13,8 @@ import (
 	"github.com/umayr/brine/dill/internal/preflight"
 )
 
-// Private adapter for the combined host agent. It does not bypass named
-// preflight, inventory restrictions, or the retained coordination session.
+// Private adapter the removed Dill host agent ran; nothing in this repository
+// calls it. It does not bypass named preflight, inventory restrictions, or the retained coordination session.
 func runManagedOperation(ctx context.Context, args []string) error {
 	raw, err := io.ReadAll(io.LimitReader(os.Stdin, preflight.MaxOutputBytes+1))
 	if err != nil || len(raw) > preflight.MaxOutputBytes {

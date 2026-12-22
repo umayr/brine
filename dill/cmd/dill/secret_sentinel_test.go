@@ -338,9 +338,7 @@ func mistypedPkl(t *testing.T) string {
 
 // Known limit (class a): a Pkl type error quotes the offending value and its
 // source line, so an operator env value that lands in a mistyped field is
-// printed by the CLI (text, `error` in JSON, and -v logs). The HTTPS agent never
-// forwards it: previews return a fixed message and the status error vocabulary
-// is closed (see internal/agentcmd/deployment_status_errors.go). Recorded in
+// printed by the CLI (text, `error` in JSON, and -v logs). Recorded in
 // docs/config-hash-policy.md; flip this test if the evaluator error is redacted.
 func TestEvaluatorTypeErrorQuotesOffendingValue(t *testing.T) {
 	_, envFile := sentinelFixture(t)

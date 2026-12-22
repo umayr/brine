@@ -114,15 +114,12 @@ values. Sentinel tests: `cmd/dill/secret_sentinel_test.go`,
 | user `labels` | same (`svc.Labels`) | operator's own values, by design | in the config hash |
 | `plan`/`diff` text and JSON | `plan/plan.go` (`diffConfigs` env loop), `plan/render.go` | no: every env value is `[redacted]` (empty stays empty; a key missing live shows `[unset]`), whatever the key name | `config_hash` diff prints the live label hash and the desired hash |
 | `dill config` | `cmd/dill/config.go` | no: every env value is `[redacted]` unless `--show-env`; other fields are printed as written | no |
-| `validate`, CLI errors | `cmd/dill/misc.go`, `config/loader.go` | a local Pkl type error can quote the offending value and source line (the agent and `operation` results replace it with fixed text) | no |
+| `validate`, CLI errors | `cmd/dill/misc.go`, `config/loader.go` | a local Pkl type error can quote the offending value and source line (`operation` results replace it with fixed text) | no |
 | debug logs (`-v`..`-vvv`) | `internal/log/log.go`; 36 call sites | only through error text, as above; keys are on a reviewed list | no |
-| preflight input digest | `preflight/config_input.go`, `canonical.go` | no | CLI: yes, carries each service's desired config hash. Agent: keyed |
+| preflight input digest | `preflight/config_input.go`, `canonical.go` | no | yes, carries each service's desired config hash, unless keyed |
 | preflight live container digest | `preflight/live.go` | no | never published; covered by the selection digest |
-| selection digest | `preflight/canonical.go` | no | CLI: yes, through the input and live digests. Agent: keyed |
-| HTTPS preview, status, journal | `agentcmd/deployment_preview.go`, `deployment_history.go:34-56`, `deployment_status_errors.go` | no: fixed messages, closed error vocabulary, no env | candidate and selection digests are keyed by the agent |
-| HTTPS broker requirements and review | `brokersecret/requirements.go`, `cmd/dill/broker_cli.go` | no | keyed by the agent: `configDigest` and the plan's `config_hash` |
-| HTTPS inspect | `hostagent/inspect.go:60-80,176` | env **keys** only; `command` and mount sources are returned | no |
-| HTTPS reveal | `hostagent/reveal.go:148-164` | yes, by design: signed interactive `env.values` grant | no |
+| selection digest | `preflight/canonical.go` | no | yes, through the input and live digests, unless keyed |
+| broker requirements and review | `brokersecret/requirements.go`, `cmd/dill/broker_cli.go` | no | `configDigest` and the plan's `config_hash`, unless keyed |
 | diagnostics bundle | `cmd/dill/diagnostics.go` | counts and states only; raw application logs only for services named with `--include-logs` | no |
 | rendered artifacts | `plan/render.go`, `config.go` | as `plan` and `config` above | as above |
 | file-secret content | `secretfile`, `config/hash.go:205-250` | never read by the commands above | no: references (name, source, revision) only |
@@ -133,14 +130,15 @@ and knows the rest of the service can confirm a guess offline.
 **The container label stays unkeyed.** It can only be read by someone who can
 already read the container's environment in plaintext through the same engine
 inspect call. It must also match across every client that deploys to an engine
-(CLI, Brine, host agent): a key they did not all share would make them recreate
+(CLI, Brine's agent): a key they did not all share would make them recreate
 each other's containers, and losing it would recreate everything.
 
-**Digests the host agent returns are keyed** with HMAC-SHA256 under a per-agent
-key, because they leave the host; see
-[agent digest key](host-agent-https.md#agent-digest-key). The CLI and
-`dill broker-local` compute plain SHA-256 for a caller on the same machine
-who supplies the configuration. Keep environment values high-entropy if you pass
-those digests, or the label, anywhere else.
+**Digests that leave the host should be keyed.** A caller of `dill` that sends
+them elsewhere passes 32 random bytes as hex in `DILL_AGENT_DIGEST_KEY`; Dill
+removes the variable before evaluating Pkl and computes HMAC-SHA256. Without it,
+as on the command line, digests are plain SHA-256 for a caller on the same
+machine who supplies the configuration. The `host` package keys its own digests.
+Keep environment values high-entropy if you pass unkeyed digests, or the label,
+anywhere else.
 
 Keying or unkeying the label changes every hash and is the owner's decision.

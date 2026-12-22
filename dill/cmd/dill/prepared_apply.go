@@ -11,8 +11,8 @@ import (
 	"github.com/umayr/brine/dill/internal/prepared"
 )
 
-// executeSavedUpdate has no public caller. The combined agent must supply an
-// admit callback that rechecks current policy, stage, expiry, and predecessor
+// executeSavedUpdate has no caller since the Dill host agent was removed. A
+// caller must supply an admit callback that rechecks current policy, stage, expiry, and predecessor
 // and durably reserves the original request. Supply a bounded execution
 // context independent of the observer's connection. A nil report means that
 // execution was never authorized here; the callback may still report uncertain

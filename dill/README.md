@@ -1,6 +1,6 @@
 # Dill
 
-**Secrets:** services can mount [secret files that live on the target](docs/secrets.md). Central static-secret delivery uses the separate, explicitly provisioned [broker contract](docs/broker-secrets.md). The Alpha disposable profile and strict file-secret entrypoints were removed; see [retired entrypoints and retained protections](docs/retired-secret-entrypoints.md).
+**Secrets:** services can mount [secret files that live on the target](docs/secrets.md). The separate, explicitly provisioned [broker commands](docs/broker-secrets.md) remain, though Brine no longer uses them. The Alpha disposable profile and strict file-secret entrypoints were removed; see [retired entrypoints and retained protections](docs/retired-secret-entrypoints.md).
 
 See the [roadmap](ROADMAP.md) for the Dill/Brine vision, ownership boundaries,
 phased implementation tickets, and evaluated experimental Pkl design examples.
@@ -315,7 +315,7 @@ The same authorization is required for services whose `capAdd` contains `SYS_ADM
 
 ### Export a local diagnostics bundle
 
-`dill diagnostics -f compose.pkl --output report.tar.gz` creates a new owner-only archive. It records versions, service states, configured health-check readiness and plan counts, not environment values, raw inspect results, project files or credentials. Unavailable observations remain unknown. To include an offline operation outcome, supply `--state-dir`, `--journal-id` and `--request-id` from the original request; an unavailable journal does not establish success.
+`dill diagnostics -f compose.pkl --output report.tar.gz` creates a new owner-only archive. It records versions, service states, configured health-check readiness and plan counts, not environment values, raw inspect results, project files or credentials. Unavailable observations remain unknown.
 
 Logs are omitted unless explicitly selected, e.g. `--include-logs web --since 15m`. Up to eight services, 200 lines and 256 KiB per service; partial reads are marked. **Application logs are not guaranteed secret-free. Review locally before sharing.** Nothing is uploaded and existing files are not overwritten. Use on trusted local projects only: loading a configuration evaluates Pkl.
 
@@ -465,7 +465,7 @@ to normal OS scheduling. A broken/full output may prevent any final/diagnostic.
 | A command that planned correctly but acted differently | Start at [`runUpConfig`](cmd/dill/up.go). For ordinary `up`, [`core.Deploy`](internal/core/deploy.go) handles service selection, pulls, replanning, and pruning; [`Graph.Run`](internal/dag/dag.go) executes the dependency-ordered actions. |
 | A behavior specific to one engine | Follow the [engine interface](internal/orchestrator/orchestrator.go) to the [Docker](internal/orchestrator/docker.go) or [Podman](internal/orchestrator/podman.go) adapter. Compare how both create **and inspect** the same setting: the next plan reads it back. |
 
-For a checked deployment, trace the [agent apply path](internal/agentcmd/deployment_apply.go) instead. Ordinary `core.Deploy` does not supply its authorization or recovery guarantees.
+For a checked deployment, trace the [`host` package](host/doc.go) instead. Ordinary `core.Deploy` does not supply its authorization or recovery guarantees.
 
 ## Testing
 

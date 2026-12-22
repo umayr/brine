@@ -36,7 +36,3 @@ A service with more than one attachment needs Docker, or Podman 5 or newer. On P
 `down`, `teardown` and `rm` never delete networks. Managed networks are retained, as today (see [lifecycle failures](lifecycle-failures.md)), and external networks are never touched. `down` names each declared managed network it keeps. Remove a retained managed network manually after verifying that nothing else uses it.
 
 Qualified, disposable and broker-guarded profiles reject network declarations and attachments. Operations that qualify a container by exactly one stack network (named operations, prepared updates) refuse containers with additional attachments.
-
-## Inspect
-
-The host-agent inspect profile adds `attachments: [{network, aliases}]` next to the existing `networks` list. Aliases are the engine's raw values, including the short container ID the engine adds.
