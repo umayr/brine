@@ -37,7 +37,7 @@ type PullError struct {
 
 func (e *PullError) Error() string {
 	if e.Login {
-		return "the pull of " + e.Image + " needs a registry login"
+		return "the pull of " + e.Image + " was refused: registry login missing or refused"
 	}
 	if e.Unknown {
 		return "the pull of " + e.Image + " could not be confirmed"
@@ -357,7 +357,7 @@ func (h *Handler) updateFailure(stack *store.Stack, err error) hostNoticeData {
 	case errors.As(err, &pull):
 		text := "The pull of " + pull.Image + " failed. Check the image reference and, for a private registry, the credentials."
 		if pull.Login {
-			text = "The pull of " + pull.Image + " was refused: its registry needs a login, or did not accept the one given."
+			text = "The pull of " + pull.Image + " was refused: registry login missing or refused."
 		} else if pull.Unknown {
 			text = "The pull of " + pull.Image + " could not be confirmed. Check the images on the host before trying again."
 		}

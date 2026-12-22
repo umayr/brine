@@ -50,7 +50,7 @@ func apiRefusalReason(w *web.Handler, err error) string {
 	case errors.As(err, &login):
 		return "platform_with_registry_login: " + login.Error()
 	case errors.As(err, &pull) && pull.Login:
-		return "pull_login_required: " + pull.Image
+		return "pull_login_required: " + pull.Image + " (login missing or refused)"
 	case errors.As(err, &mixed):
 		return "platform_with_pull_never: " + mixed.Error()
 	case errors.As(err, &pull) && pull.Unknown:
