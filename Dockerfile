@@ -15,9 +15,9 @@ RUN npm ci && npm run build:web \
  && grep -Fq '.ui-button{' internal/web/static/vendor/brine.css \
  && grep -Fq '.ui-statebar{' internal/web/static/vendor/brine.css
 
-# --- brine binary -----------------------------------------------------------
+# --- brine and dill ---------------------------------------------------------
 FROM --platform=$BUILDPLATFORM golang:1.26-alpine AS build
-# Dill's host package links the engine libraries, which need these build tags.
+# Dill links the engine libraries, which need these build tags.
 ENV GOFLAGS=-tags=containers_image_openpgp,exclude_graphdriver_devicemapper,exclude_graphdriver_btrfs
 ARG TARGETOS
 ARG TARGETARCH
@@ -28,14 +28,12 @@ RUN go mod download
 COPY . .
 COPY --from=web /src/internal/web/static ./internal/web/static
 RUN CGO_ENABLED=0 GOOS=$TARGETOS GOARCH=$TARGETARCH \
-    go build -trimpath -ldflags "-s -w -X main.version=$VERSION" -o /out/brine ./cmd/brine
+    go build -trimpath -ldflags "-s -w -X main.version=$VERSION" -o /out/ ./cmd/brine ./dill/cmd/dill
 
 # --- runtime ----------------------------------------------------------------
-# Debian trixie (glibc 2.41) is required by the amd64 Dill release binaries,
-# which need GLIBC_2.38.
+# Brine and Dill are static; Pkl's own binaries need glibc.
 FROM debian:trixie-slim
 ARG TARGETARCH
-ARG DILL_VERSION=0.30.0
 ARG PKL_VERSION=0.31.1
 
 RUN apt-get update \
@@ -48,13 +46,11 @@ RUN set -eux; \
       arm64) pkl_arch=aarch64 ;; \
       *) echo "unsupported architecture: $TARGETARCH" >&2; exit 1 ;; \
     esac; \
-    curl -fsSL -o /usr/local/bin/dill \
-      "https://github.com/umayr/dill/releases/download/v${DILL_VERSION}/dill-linux-${TARGETARCH}"; \
     curl -fsSL -o /usr/local/bin/pkl \
       "https://github.com/apple/pkl/releases/download/${PKL_VERSION}/pkl-linux-${pkl_arch}"; \
-    chmod 0755 /usr/local/bin/dill /usr/local/bin/pkl
+    chmod 0755 /usr/local/bin/pkl
 
-COPY --from=build /out/brine /usr/local/bin/brine
+COPY --from=build /out/brine /out/dill /usr/local/bin/
 
 ENV DILL_PKL_PATH=/usr/local/bin/pkl
 RUN mkdir -m 0700 /data

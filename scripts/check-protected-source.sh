@@ -5,13 +5,12 @@ set -euo pipefail
   echo 'Requires root on disposable GitHub-hosted x86_64 Linux CI' >&2
   exit 1
 }
-[[ $# == 1 && $1 == /* && -x $1 ]] || {
-  echo 'Expected an absolute path to the freshly built fixture helper' >&2
+[[ $# == 2 && $1 == /* && -x $1 && $2 == /* && -x $2 ]] || {
+  echo 'Expected absolute paths to the freshly built fixture helper and dill' >&2
   exit 1
 }
 capture_helper=$1
-# Fail closed when the application pins move; update the verified hashes together.
-grep -qx 'ARG DILL_VERSION=0.30.0' Dockerfile
+# Fail closed when the Pkl pin moves; update the verified hash with it.
 grep -qx 'ARG PKL_VERSION=0.31.1' Dockerfile
 umask 022
 root=$(mktemp -d /tmp/brine-protected-source.XXXXXXXX)
@@ -19,10 +18,9 @@ trap 'rm -rf -- "$root"' EXIT
 cd "$root"
 chmod 0755 "$root"
 mkdir workspace export home
-curl -fsSL --retry 3 https://github.com/umayr/dill/releases/download/v0.30.0/dill-linux-amd64 -o dill
+cp -- "$2" dill
 curl -fsSL --retry 3 https://github.com/apple/pkl/releases/download/0.31.1/pkl-linux-amd64 -o pkl
 sha256sum -c <<'SUMS'
-a2052a6dfae1f9ac97518dddca83389a931ce3c2d257eaa0700dc290768a963b  dill
 618f13955d755cafbfe8c9cba1d27635848cd49dbc6abffd398d2751db1231bf  pkl
 SUMS
 chmod 0555 dill pkl
