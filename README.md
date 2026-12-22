@@ -529,6 +529,9 @@ Validate the migrated project and review its plan before deploying. These Pkl
 schema changes do not rename Brine's own REST API fields or Git settings.
 
 Git-backed stacks support branch, subfolder, entrypoint, and read-only settings.
+A repository is reached over `https`, `ssh` or a local path; other Git transports
+(`http`, `git`, `ext::`) are refused. A user or password in the URL is kept for
+Git and shown nowhere.
 Git auto-deploy pulls on the stack's poll interval and deploys each new commit
 once, unattended, like a webhook's deploy, for stacks that deploy through an
 agent: a host stack, or a local one, which deploys through Brine's own agent.

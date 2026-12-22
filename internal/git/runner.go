@@ -330,13 +330,17 @@ func (r *Runner) output(ctx context.Context, workDir string, args ...string) (st
 
 // command suppresses client hooks discovered through core.hooksPath, including
 // template-installed hooks. Other configuration, including core.fsmonitor,
-// helpers and filters are still trusted and may execute.
+// helpers and filters are still trusted and may execute. Only https, ssh and
+// local paths are transports: ext:: and the like, which run a command, are
+// refused whatever the environment or configuration says.
 func (r *Runner) command(ctx context.Context, args ...string) *exec.Cmd {
 	cmd := exec.CommandContext(ctx, r.Binary, append([]string{"-c", "core.hooksPath=/dev/null"}, args...)...)
+	env := os.Environ()
 	if repo, _ := ctx.Value(reviewedSourceContextKey{}).(string); repo != "" {
 		cmd = exec.CommandContext(ctx, r.Binary, append([]string{"--git-dir=" + filepath.Join(repo, ".git"), "--work-tree=" + repo, "-c", "core.hooksPath=/dev/null"}, args...)...)
-		cmd.Env = captureEnvironment(os.Environ())
+		env = captureEnvironment(env)
 	}
+	cmd.Env = append(env, "GIT_ALLOW_PROTOCOL=https:ssh:file")
 	return cmd
 }
 
