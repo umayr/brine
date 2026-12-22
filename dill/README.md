@@ -250,7 +250,7 @@ delete a copy, and the host library does so when an `up` asks for it
 a command:
 
 ```pkl
-remove = List("sh", "-c", "rm -f /backups/$DILL_SNAPSHOT_ID.sql")
+remove = List("sh", "-c", "cd /backups && rm -f \"${DILL_SNAPSHOT_ID:?}.sql\"")
 ```
 
 The service's own volumes and binds are read-only to that command, so keep the
