@@ -13,6 +13,7 @@ if (managedAuth) {
   process.env.BRINE_STAGING_BASE_URL = testURL(84);
   process.env.BRINE_WEBHOOK_FIXTURE_BASE_URL = testURL(86);
   process.env.BRINE_RETIRED_FIXTURE_BASE_URL = testURL(131);
+  process.env.BRINE_STACK_BACKUPS_BASE_URL = testURL(97);
   process.env.BRINE_BACKUP_OK_BASE_URL = testURL(91);
   process.env.BRINE_BACKUP_FAILING_BASE_URL = testURL(92);
   process.env.BRINE_BACKUP_UNREADABLE_BASE_URL = testURL(93);
@@ -67,6 +68,8 @@ module.exports = defineConfig({
       fixture('--synthetic-deployed --scenario busy', 141),
       fixture('--synthetic-retired', 131),
       fixture('--synthetic-webhooks', 86),
+      // Its own, so its schedules do not appear in the webhook checks.
+      fixture('--synthetic-webhooks', 97),
       fixture('--auth', 83),
       fixture('--synthetic-staging', 84),
     ] : []),

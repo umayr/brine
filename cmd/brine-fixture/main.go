@@ -226,7 +226,9 @@ func main() {
 		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			loginOnly := *withAuth && r.Method == http.MethodPost && (r.URL.Path == "/login" || r.URL.Path == "/logout")
 			stagingOnly := *syntheticStaging && r.Method == http.MethodPost && (r.URL.Path == "/web/stacks/homepage/staging/prepare" || r.URL.Path == "/web/stacks/homepage/staging/confirm")
-			hooksOnly := *syntheticWebhooks && strings.HasPrefix(r.URL.Path, "/api/webhooks/")
+			// A backup schedule changes only the fixture's own webhook store.
+			hooksOnly := *syntheticWebhooks && (strings.HasPrefix(r.URL.Path, "/api/webhooks/") ||
+				(strings.HasPrefix(r.URL.Path, "/web/stacks/homepage/backups") && r.Method == http.MethodPost))
 			backupOnly := *syntheticBackup != "" && r.Method == http.MethodPost && r.URL.Path == "/settings/backup/run"
 			bindingsOnly := *syntheticManaged && r.Method == http.MethodPost && r.URL.Path == "/stacks/homepage/managed-secrets"
 			// Validation changes nothing; the synthetic Dill stub reports diagnostics for homepage.
@@ -292,7 +294,7 @@ func main() {
 		defer webHandler.CloseStaging()
 	}
 	if *syntheticWebhooks {
-		svc, err := enableFixtureWebhooks(webHandler, dir)
+		svc, err := enableFixtureWebhooks(webHandler, fixtureStacks, dir)
 		if err != nil {
 			log.Fatal(err)
 		}

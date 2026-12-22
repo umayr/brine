@@ -5,24 +5,40 @@ import (
 	"context"
 	"path/filepath"
 
+	"github.com/umayr/brine/internal/store"
 	"github.com/umayr/brine/internal/web"
 	"github.com/umayr/brine/internal/webhooks"
 )
 
 // Only the explicit synthetic fixture creates a known non-secret key. Production
 // startup must require an independently provisioned encryption key instead.
-func enableFixtureWebhooks(h *web.Handler, dir string) (*webhooks.Service, error) {
+func enableFixtureWebhooks(h *web.Handler, st store.StackStore, dir string) (*webhooks.Service, error) {
 	s, e := webhooks.Open(webhooks.Config{Directory: filepath.Join(dir, "webhooks"), EncryptionKey: bytes.Repeat([]byte{7}, 32)})
 	if e != nil {
 		return nil, e
 	}
-	h.EnableWebhooks(s, fixtureHookDispatcher{})
+	h.EnableWebhooks(s, fixtureHookDispatcher{st})
 	return s, nil
 }
 
-type fixtureHookDispatcher struct{}
+type fixtureHookDispatcher struct{ stacks store.StackStore }
+
+// ActivityNames names the stacks that records and schedules are about.
+func (d fixtureHookDispatcher) ActivityNames() (map[string]string, string, error) {
+	st, err := d.stacks.Get("homepage")
+	if err != nil {
+		return nil, "", err
+	}
+	return map[string]string{webhooks.StackID(st.Name, st.CreatedAt): st.Name}, "fixture-local", nil
+}
+
+func (fixtureHookDispatcher) BackupTargetID(*store.Stack) string { return "fixture-local" }
 
 func (fixtureHookDispatcher) Validate(_ context.Context, t webhooks.Trigger) error {
+	// A backup schedule may be saved and queued; nothing runs it.
+	if t.Action == webhooks.ActionBackup {
+		return nil
+	}
 	if t.StackID != "fixture-homepage" || t.TargetID != "fixture-local" || !containsFixtureAction(t.Action) {
 		return webhooks.ErrUnsupported
 	}
