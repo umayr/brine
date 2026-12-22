@@ -42,6 +42,10 @@ type Options struct {
 	PklPath string
 	// PklCacheDir is the absolute directory Pkl keeps downloaded packages in.
 	PklCacheDir string
+	// KeepImages is how many replaced images an Up keeps for each service, by
+	// a tag of Dill's. Zero makes none and removes none: tags made before it
+	// was set back to zero stay until a teardown.
+	KeepImages int
 }
 
 // Host runs operations against one engine. It is safe for concurrent use.
@@ -52,6 +56,8 @@ type Host struct {
 	socket   string
 	pkl      ValidateOptions
 	secrets  secretfiles.Root
+
+	keepImages int
 }
 
 // Open checks the options and connects to the engine. The only change it
@@ -73,7 +79,7 @@ func Open(ctx context.Context, options Options) (*Host, error) {
 			return nil, &Error{Reason: ReasonInvalidRequest}
 		}
 	}
-	if !isUnix || options.Engine != Docker && options.Engine != Podman {
+	if !isUnix || options.Engine != Docker && options.Engine != Podman || options.KeepImages < 0 {
 		return nil, &Error{Reason: ReasonInvalidRequest}
 	}
 	// Opening waits briefly for another process that is creating the folder,
@@ -88,7 +94,7 @@ func Open(ctx context.Context, options Options) (*Host, error) {
 	if err != nil {
 		return nil, journalError(err)
 	}
-	h := &Host{state: state, stateDir: options.StateDir, kind: options.Engine, socket: options.Socket, secrets: secrets,
+	h := &Host{keepImages: options.KeepImages, state: state, stateDir: options.StateDir, kind: options.Engine, socket: options.Socket, secrets: secrets,
 		pkl: ValidateOptions{PklPath: options.PklPath, PklCacheDir: options.PklCacheDir}}
 	if _, err := h.Info(ctx); err != nil {
 		state.Close()
@@ -129,4 +135,8 @@ type Info struct {
 	// if none fails. A Plan without checks from a host that does not report it
 	// says nothing about them.
 	Checks bool
+	// PinnedImages reports that an Up takes [Request.Images] and that
+	// [Options.KeepImages] is honoured. An ID recorded on one engine means
+	// nothing on another: see EngineID.
+	PinnedImages bool
 }

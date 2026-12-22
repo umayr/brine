@@ -1,6 +1,7 @@
 package config
 
 import (
+	"cmp"
 	"encoding/json"
 	"fmt"
 	"maps"
@@ -36,7 +37,16 @@ type Job struct {
 	// Set by the loader, as on a service.
 	DeclaredVolumes map[string]VolumeDeclaration `json:"-"`
 	BaseDir         string                       `json:"-"`
+
+	// PinnedImage is as a service's.
+	PinnedImage string `json:"-"`
 }
+
+// ImageRef is what the job runs: its pinned image, or what Image names.
+func (j *Job) ImageRef() string { return cmp.Or(j.PinnedImage, j.Image) }
+
+// ImageRef is what the service runs: its pinned image, or what Image names.
+func (s *Service) ImageRef() string { return cmp.Or(s.PinnedImage, s.Image) }
 
 // HasStorage reports whether the job mounts anything.
 func (j *Job) HasStorage() bool { return j != nil && len(j.Mounts)+len(j.Secrets) > 0 }
@@ -44,7 +54,7 @@ func (j *Job) HasStorage() bool { return j != nil && len(j.Mounts)+len(j.Secrets
 // Workload is the job's container as a service's, for the checks and engine
 // code that mounts and secrets share.
 func (j *Job) Workload() *Service {
-	return &Service{Image: j.Image, User: j.User, Environment: j.Environment, CapDrop: j.CapDrop, NoNewPrivileges: j.NoNewPrivileges,
+	return &Service{Image: j.Image, PinnedImage: j.PinnedImage, User: j.User, Environment: j.Environment, CapDrop: j.CapDrop, NoNewPrivileges: j.NoNewPrivileges,
 		Mounts: j.Mounts, Secrets: j.Secrets, DeclaredVolumes: j.DeclaredVolumes, BaseDir: j.BaseDir}
 }
 

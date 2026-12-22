@@ -24,6 +24,12 @@ func jobStorage(ctx context.Context, name string, j *config.Job) ([]config.Volum
 	return mounts, files.JobMounts[name], nil
 }
 
+// pullsJob reports whether a job's image is pulled before it runs. A pinned one
+// never is.
+func pullsJob(j *config.Job, exists bool) bool {
+	return j.PinnedImage == "" && (j.PullPolicy == "always" || (!exists && j.PullPolicy != "never"))
+}
+
 // mounting visits the jobs that running names runs and that mount something.
 // Jobs without mounts need no probe and are left alone.
 func (r *jobRun) mounting(names []string, visit func(string, *config.Job) error) error {
@@ -58,11 +64,11 @@ func (r *jobRun) mounting(names []string, visit func(string, *config.Job) error)
 // run does.
 func (r *jobRun) pullMounting(ctx context.Context, names []string) error {
 	return r.mounting(names, func(n string, j *config.Job) error {
-		exists, err := r.engine.ImageExists(ctx, j.Image)
+		exists, err := r.engine.ImageExists(ctx, j.ImageRef())
 		if err != nil {
 			return err
 		}
-		if j.PullPolicy == "always" || (!exists && j.PullPolicy != "never") {
+		if pullsJob(j, exists) {
 			if err := r.engine.PullImage(ctx, j.Image, io.Discard); err != nil {
 				return fmt.Errorf("pull job %q image failed", n)
 			}

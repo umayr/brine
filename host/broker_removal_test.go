@@ -6,7 +6,9 @@ import (
 	"context"
 	"errors"
 	"os"
+	"strings"
 	"testing"
+	"time"
 
 	"github.com/umayr/dill/host"
 	"github.com/umayr/dill/internal/orchestrator"
@@ -150,6 +152,58 @@ func TestAllowBrokerRemovalIsBoundByTheReview(t *testing.T) {
 		res, err := rig.h.Apply(ctx, host.ApplyRequest{RequestID: id, Request: request(!planned), Digest: plan.Digest}, nil)
 		if reason, _ := reasonDetail(t, err); reason != host.ReasonReviewChanged || res.Outcome != host.OutcomeDeclined || len(res.Resources) != 0 {
 			t.Errorf("planned=%v: %v %+v", planned, err, res)
+		}
+	}
+}
+
+// keptStack is a stack with one image kept for it.
+type keptStack struct{ brokerStack }
+
+func (keptStack) TagImage(context.Context, string, string, string) error { return nil }
+func (keptStack) RunState(context.Context, string) (orchestrator.RunState, error) {
+	return orchestrator.RunState{}, nil
+}
+func (keptStack) TaggedImages(context.Context) ([]orchestrator.TaggedImage, error) {
+	id := strings.Repeat("1", 64)
+	return []orchestrator.TaggedImage{{Ref: orchestrator.KeptRepository("app", "web") + ":" + orchestrator.KeptTag(time.UnixMilli(1), id), ID: id}}, nil
+}
+
+// A teardown drops Dill's tags, before it removes images, and its review binds
+// them. A down keeps them.
+func TestTeardownDropsKeptTags(t *testing.T) {
+	ctx := context.Background()
+	rig := brokerRig(t)
+	for _, action := range []host.Action{host.Down, host.Teardown} {
+		r := host.Request{Action: action, Stack: "app"}
+		if action == host.Teardown {
+			r.Recipe = &host.Recipe{Root: rig.root, Entrypoint: "app/main.pkl"}
+		}
+		planned, err := rig.h.RemovalPlan(ctx, r, &keptStack{})
+		if err != nil {
+			t.Fatal(err, detailOf(err))
+		}
+		var images []string
+		for _, c := range planned.Changes {
+			if c.Resource.Kind == host.Image {
+				images = append(images, c.Resource.Name)
+			}
+		}
+		if action == host.Down {
+			if len(images) != 0 {
+				t.Error("down removes", images)
+			}
+			continue
+		}
+		if len(images) == 0 || !strings.HasPrefix(images[0], "localhost/dill-kept/") {
+			t.Error("teardown does not drop the tag first:", images)
+		}
+		with, err := rig.h.RemovalDigest(ctx, r, &keptStack{})
+		if err != nil {
+			t.Fatal(err)
+		}
+		without, err := rig.h.RemovalDigest(ctx, r, &brokerStack{})
+		if err != nil || with == without {
+			t.Error("the digest does not bind the tags", err)
 		}
 	}
 }

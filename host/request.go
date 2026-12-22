@@ -141,6 +141,14 @@ type Request struct {
 	// hooks is refused, since a hook's job would need them. It is part of what
 	// the review's digest binds. Up, Start, Restart and Job never take it.
 	AllowBrokerRemoval bool
+	// Images makes an Up run recorded images: service name to the ID of a
+	// local image, as [ResourceResult.ImageID] gave it. Every service the Up
+	// deploys needs an entry, nothing is pulled, and Pull must be empty or
+	// [PullNever]. See "Running recorded images" in the package documentation.
+	Images map[string]string `json:",omitempty"`
+	// JobImages is the same for jobs. Every hook job the Up runs needs an
+	// entry.
+	JobImages map[string]string `json:",omitempty"`
 
 	// Timeout bounds waiting for health and jobs. Zero means the CLI's default.
 	// Stop, Down, Remove, Teardown and Job refuse a Timeout that is not zero: the

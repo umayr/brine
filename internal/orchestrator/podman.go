@@ -1,6 +1,7 @@
 package orchestrator
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -286,6 +287,7 @@ func (p *PodmanEngine) startService(ctx context.Context, name string, svc *confi
 	if err := ValidateCapabilities("podman", map[string]*config.Service{name: svc}); err != nil {
 		return "", err
 	}
+	image = cmp.Or(svc.PinnedImage, image)
 	logger.Debug("starting service", "service", name, "image", svc.Image)
 
 	ports, err := config.NormalizePorts(svc.Ports)
