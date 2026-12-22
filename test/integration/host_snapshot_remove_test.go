@@ -3,6 +3,10 @@
 package integration
 
 import (
+	"os"
+	"os/exec"
+	"path/filepath"
+	"runtime"
 	"slices"
 	"strings"
 	"testing"
@@ -98,5 +102,156 @@ func TestHostApplySnapshotRemoval(t *testing.T) {
 	}
 	if left := f.helpers(); left != "" {
 		t.Fatal("left behind:", left)
+	}
+}
+
+// A request that changes no container still removes, and then nothing else looks
+// at the storage of the copies: where it is not mounted, the command would find
+// nothing and seem to have removed them.
+func TestHostApplySnapshotRemovalUnmounted(t *testing.T) {
+	f := snapshotFixture{applyFixture: newApplyFixture(t)}
+	f.removeVolumes()
+	runEngine(t, f.env, "pull", snapshotOtherImage)
+	nas, err := filepath.EvalSymlinks(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	marker := filepath.Join(nas, ".dill-storage")
+	mark := func() {
+		t.Helper()
+		if err := os.WriteFile(marker, []byte("nas"), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	mark()
+	block := strings.Replace(removeCopy, `new VolumeMount { volume = "backups"; target = "/backups" }`,
+		`new BindMount { source = "`+nas+`"; target = "/backups"; expect = new StorageMarker { id = "nas" } }`, 1)
+	if block == removeCopy {
+		t.Fatal("the block's mount has changed")
+	}
+	up := func(r host.Request) host.Result {
+		t.Helper()
+		res, err := f.apply(r, f.plan(r))
+		if err != nil || res.Outcome != host.OutcomeSucceeded {
+			t.Fatal(err, failureDetail(err), res)
+		}
+		return res
+	}
+	up(f.use(applyImage, block))
+	runEngine(t, f.env, "exec", f.stack+"_db", "sh", "-c", "echo live > /data/f")
+	up(f.use(snapshotOtherImage, block))
+	old := f.records()[0].ID
+	up(f.use(applyImage, block))
+
+	remove := func() host.ResourceResult {
+		t.Helper()
+		r := f.use(applyImage, block)
+		r.RemoveSnapshots = true
+		for _, item := range up(r).Resources {
+			if item.Resource.Kind == host.Snapshot && item.Resource.Name == old && item.Verb == host.VerbRemove {
+				return item
+			}
+		}
+		t.Fatal("no removal of", old)
+		return host.ResourceResult{}
+	}
+	state := func() host.SnapshotState {
+		for _, r := range f.records() {
+			if r.ID == old {
+				return r.State
+			}
+		}
+		return ""
+	}
+	if err := os.Remove(marker); err != nil {
+		t.Fatal(err)
+	}
+	if item := remove(); item.State != host.ResourceKept || !strings.Contains(item.Detail, "has no .dill-storage") || state() != host.SnapshotExpired {
+		t.Fatalf("%+v %s", item, state())
+	}
+	if _, err := os.Stat(filepath.Join(nas, old)); err != nil {
+		t.Fatal("the copy:", err)
+	}
+	mark()
+	if item := remove(); item.State != host.ResourceDone || state() != host.SnapshotRemoved {
+		t.Fatalf("%+v %s", item, state())
+	}
+	if _, err := os.Stat(filepath.Join(nas, old)); !os.IsNotExist(err) {
+		t.Fatal("the copy is still there:", err)
+	}
+	if left := f.helpers(); left != "" {
+		t.Fatal("left behind:", left)
+	}
+}
+
+// Podman leaves what is mounted below a read-only bind writable. Dill, on the
+// engine's machine, sees such a mount and does not run the command.
+func TestHostApplySnapshotRemovalNestedMount(t *testing.T) {
+	f := snapshotFixture{applyFixture: newApplyFixture(t)}
+	if f.env != "podman" || runtime.GOOS != "linux" || os.Geteuid() != 0 {
+		t.Skip("needs root on Podman's own machine, to mount")
+	}
+	f.removeVolumes()
+	runEngine(t, f.env, "pull", snapshotOtherImage)
+	live := t.TempDir()
+	below := filepath.Join(live, "sub")
+	if err := os.Mkdir(below, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if out, err := exec.Command("mount", "-t", "tmpfs", "dill-test", below).CombinedOutput(); err != nil {
+		t.Fatal(err, string(out))
+	}
+	unmount := func() { _ = exec.Command("umount", below).Run() }
+	t.Cleanup(unmount)
+	const data = `new VolumeMount { volume = "data"; target = "/data" }`
+	bind := data + `; new BindMount { source = "` + live + `"; target = "/live" }`
+	block := copyData + `; remove = List("sh", "-c", "if touch /live/top /live/sub/written 2>/dev/null || test -e /live/sub/written; then exit 9; fi; rm -f /backups/$DILL_SNAPSHOT_ID")`
+	use := func(image string) host.Request {
+		t.Helper()
+		r := f.use(image, block)
+		file := filepath.Join(f.root, "main.pkl")
+		text, err := os.ReadFile(file)
+		if err != nil || strings.Count(string(text), data) != 2 {
+			t.Fatal(err, string(text))
+		}
+		if err := os.WriteFile(file, []byte(strings.ReplaceAll(string(text), data, bind)), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		return r
+	}
+	up := func(r host.Request) host.Result {
+		t.Helper()
+		res, err := f.apply(r, f.plan(r))
+		if err != nil || res.Outcome != host.OutcomeSucceeded {
+			t.Fatal(err, failureDetail(err), res)
+		}
+		return res
+	}
+	up(use(applyImage))
+	runEngine(t, f.env, "exec", f.stack+"_db", "sh", "-c", "echo live > /data/f")
+	up(use(snapshotOtherImage))
+	old := f.records()[0].ID
+	up(use(applyImage))
+	remove := func() host.ResourceResult {
+		t.Helper()
+		r := use(applyImage)
+		r.RemoveSnapshots = true
+		for _, item := range up(r).Resources {
+			if item.Resource.Kind == host.Snapshot && item.Resource.Name == old {
+				return item
+			}
+		}
+		t.Fatal("no removal of", old)
+		return host.ResourceResult{}
+	}
+	if item := remove(); item.State != host.ResourceKept || !strings.Contains(item.Detail, "is mounted below a read-only mount") {
+		t.Fatalf("%+v", item)
+	}
+	if left, err := os.ReadDir(below); err != nil || len(left) != 0 {
+		t.Fatal("the command wrote below the bind:", left, err)
+	}
+	unmount()
+	if item := remove(); item.State != host.ResourceDone {
+		t.Fatalf("%+v", item)
 	}
 }

@@ -118,7 +118,9 @@ func TestHostApplyStorageMarker(t *testing.T) {
 	put("other")
 	refused("wrong", nil, "another ID than nas")
 	put("nas")
-	refused("lost after the review", func() { put("") }, "has no .dill-storage")
+	// A shared folder of a VM can list the file for a moment more, and then the
+	// engine cannot open it.
+	refused("lost after the review", func() { put("") }, ".dill-storage")
 	if err := os.Mkdir(marker, 0o755); err != nil {
 		t.Fatal(err)
 	}

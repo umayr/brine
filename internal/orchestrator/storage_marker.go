@@ -100,7 +100,8 @@ func checkMarker(ctx context.Context, v config.VolumeMount, open openArchive) (d
 	case ctx.Err() != nil:
 		return "did not answer in time when its " + file + " was read", "check the storage on the engine's host"
 	case err != nil:
-		return "has a " + file + " that could not be read", "make it readable for the engine, for example with mode 0644"
+		// One that is gone a moment after the engine listed it looks the same.
+		return "has a " + file + " that could not be read", "check that the storage is still mounted, and that the engine can read the file, for example with mode 0644"
 	case id != v.Expect.ID:
 		// What it holds is not shown: it can be any file.
 		return "has a " + file + " with another ID than " + v.Expect.ID, "mount the right storage on the engine's host"
