@@ -57,7 +57,13 @@ func (h *Handler) stackInventory(w http.ResponseWriter, r *http.Request) {
 		LocalDeploysOff string
 		Target, Engine  string
 		Counts          chipCounts
+		// Unreadable are the stacks whose data cannot be read.
+		Unreadable []store.UnreadableStack
 	}{LocalDeploys: h.localDeployOn(), LocalDeploysOff: h.localDeploysOffReason(), Target: "Unconfirmed", Engine: h.engine}
+	if data.Unreadable, err = h.unreadableStacks(); err != nil {
+		h.renderPartial(w, r, "stack-inventory-error", err.Error())
+		return
+	}
 	if data.Engine == "" {
 		data.Engine = "docker"
 	}
@@ -103,6 +109,14 @@ func (h *Handler) stackInventory(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	h.renderPartial(w, r, "stack-inventory", data)
+}
+
+// unreadableStacks names the stacks List leaves out.
+func (h *Handler) unreadableStacks() ([]store.UnreadableStack, error) {
+	if s, ok := h.store.(store.UnreadableStacks); ok {
+		return s.Unreadable()
+	}
+	return nil, nil
 }
 
 func (h *Handler) stackNew(w http.ResponseWriter, r *http.Request) {

@@ -90,7 +90,25 @@ func (h *stackHandler) list(w http.ResponseWriter, r *http.Request) {
 	for i, stack := range stacks {
 		metadata[i] = stackReadMetadata(stack)
 	}
-	writeJSON(w, http.StatusOK, metadata)
+	unreadable, ok := h.store.(store.UnreadableStacks)
+	if !ok {
+		writeJSON(w, http.StatusOK, metadata)
+		return
+	}
+	broken, err := unreadable.Unreadable()
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, "Stack list unavailable; check local stack storage")
+		return
+	}
+	listed := make([]any, 0, len(metadata)+len(broken))
+	for _, stack := range metadata {
+		listed = append(listed, stack)
+	}
+	// Nothing else is known of these.
+	for _, stack := range broken {
+		listed = append(listed, map[string]any{"name": stack.Name, "unreadable": true})
+	}
+	writeJSON(w, http.StatusOK, listed)
 }
 
 func writeStackLookupError(w http.ResponseWriter, name string, err error) {
