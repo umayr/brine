@@ -267,10 +267,8 @@ func TestConsoleRefusals(t *testing.T) {
 		t.Errorf("the refusal does not say why: %v", err)
 	}
 	// Nothing opens within the wait.
-	saved := consoleOpenWait
-	consoleOpenWait = 50 * time.Millisecond
-	t.Cleanup(func() { consoleOpenWait = saved })
-	silent, err := c.Console(t.Context())
+	impatient, _, _ := connect(t, withConsole(eng, &logs), func(s *Service) { s.limits.openWait = 50 * time.Millisecond })
+	silent, err := impatient.Console(t.Context())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -349,11 +347,9 @@ func TestConsoleLimits(t *testing.T) {
 		}
 	})
 	t.Run("total input is capped", func(t *testing.T) {
-		saved, limit := consoleMaxInput, 16*agentapi.ConsoleFrameBytes
-		consoleMaxInput = limit
-		t.Cleanup(func() { consoleMaxInput = saved })
+		limit := 16 * agentapi.ConsoleFrameBytes
 		shell := newFakeConsole()
-		c, _, _ := connect(t, withConsole(&consoleEngine{console: shell}, &logs))
+		c, _, _ := connect(t, withConsole(&consoleEngine{console: shell}, &logs), func(s *Service) { s.limits.maxInput = limit })
 		stream := openConsole(t, c, t.Context(), consoleID)
 		ready(t, stream)
 		frame := make([]byte, agentapi.ConsoleFrameBytes)
@@ -369,11 +365,9 @@ func TestConsoleLimits(t *testing.T) {
 		}
 	})
 	t.Run("total output is capped", func(t *testing.T) {
-		saved, limit := consoleMaxOutput, 1<<20
-		consoleMaxOutput = limit
-		t.Cleanup(func() { consoleMaxOutput = saved })
+		limit := 1 << 20
 		shell := newFakeConsole()
-		c, _, _ := connect(t, withConsole(&consoleEngine{console: shell}, &logs))
+		c, _, _ := connect(t, withConsole(&consoleEngine{console: shell}, &logs), func(s *Service) { s.limits.maxOutput = limit })
 		stream := openConsole(t, c, t.Context(), consoleID)
 		ready(t, stream)
 		go func() {
@@ -398,11 +392,8 @@ func TestConsoleLimits(t *testing.T) {
 		<-shell.closed
 	})
 	t.Run("the time is bounded", func(t *testing.T) {
-		saved := consoleTTL
-		consoleTTL = 150 * time.Millisecond
-		t.Cleanup(func() { consoleTTL = saved })
 		shell := newFakeConsole()
-		c, _, _ := connect(t, withConsole(&consoleEngine{console: shell}, &logs))
+		c, _, _ := connect(t, withConsole(&consoleEngine{console: shell}, &logs), func(s *Service) { s.limits.ttl = 150 * time.Millisecond })
 		stream := openConsole(t, c, t.Context(), consoleID)
 		ready(t, stream)
 		if err := endOf(stream); err != io.EOF {

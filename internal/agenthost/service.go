@@ -73,6 +73,7 @@ type Service struct {
 	memoryTotal atomic.Int64
 
 	logStreams, metricStreams, pulls, consoles counter
+	limits                                     consoleLimits
 	changing                                   sync.Map // container ID while a change runs
 	metrics                                    metricsHub
 	deploying                                  deployState

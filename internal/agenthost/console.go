@@ -1,6 +1,7 @@
 package agenthost
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"time"
@@ -11,13 +12,12 @@ import (
 	"github.com/umayr/brine/internal/engine"
 )
 
-// The limits are variables so that a test need not reach them.
-var (
-	consoleTTL       = agentapi.ConsoleTTL
-	consoleOpenWait  = agentapi.ConsoleOpenWait
-	consoleMaxInput  = agentapi.ConsoleMaxInputBytes
-	consoleMaxOutput = agentapi.ConsoleMaxOutputBytes
-)
+// consoleLimits are a Service's console limits. A zero one is the normal
+// default; a test sets smaller ones before the Service serves anything.
+type consoleLimits struct {
+	ttl, openWait       time.Duration
+	maxInput, maxOutput int
+}
 
 var errConsoleRefused = agentapi.NewError(agentapi.ReasonInvalidArgument, string(engine.ErrConsoleUnavailable))
 
@@ -46,7 +46,7 @@ func (s *Service) Console(stream grpc.BidiStreamingServer[agentapi.ConsoleReques
 	}
 	defer release()
 
-	first, err := recvWithin(stream, consoleOpenWait)
+	first, err := recvWithin(stream, cmp.Or(s.limits.openWait, agentapi.ConsoleOpenWait))
 	if err != nil {
 		return agentapi.NewError(agentapi.ReasonInvalidArgument, "the console was not opened")
 	}
@@ -54,7 +54,7 @@ func (s *Service) Console(stream grpc.BidiStreamingServer[agentapi.ConsoleReques
 	if first.GetOpen() == nil || !engine.IsConsoleContainerID(id) {
 		return errConsoleRefused
 	}
-	ctx, cancel := context.WithTimeout(stream.Context(), consoleTTL)
+	ctx, cancel := context.WithTimeout(stream.Context(), cmp.Or(s.limits.ttl, agentapi.ConsoleTTL))
 	defer cancel()
 	console, err := opener.OpenContainerConsole(ctx, id)
 	if err != nil {
@@ -77,7 +77,7 @@ func (s *Service) Console(stream grpc.BidiStreamingServer[agentapi.ConsoleReques
 	// Output is read here, and sent by this call's own goroutine below, one
 	// frame at a time: a client that reads slowly holds back the engine.
 	go func() {
-		remaining := consoleMaxOutput
+		remaining := cmp.Or(s.limits.maxOutput, agentapi.ConsoleMaxOutputBytes)
 		var buf [agentapi.ConsoleFrameBytes]byte
 		for remaining > 0 {
 			n, err := console.Read(buf[:min(len(buf), remaining)])
@@ -96,7 +96,7 @@ func (s *Service) Console(stream grpc.BidiStreamingServer[agentapi.ConsoleReques
 		ended <- nil
 	}()
 	go func() {
-		remaining := consoleMaxInput
+		remaining := cmp.Or(s.limits.maxInput, agentapi.ConsoleMaxInputBytes)
 		for {
 			request, err := stream.Recv()
 			if err != nil {

@@ -178,7 +178,7 @@ func TestAnonymousVolumesSurviveRecreation(t *testing.T) {
 	holds("recreate after a failed start")
 
 	// The new container starts and is unhealthy: it stays.
-	fails(recipe{value: "two", health: "false"}, "left in place: ")
+	fails(recipe{value: "two", health: "false"}, "kept because it holds data")
 	runEngine(t, env.engine, "inspect", db)
 	up(changed)
 	holds("recreate after a failed health check")
