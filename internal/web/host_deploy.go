@@ -359,6 +359,7 @@ type hostRecordView struct {
 	Cancelling                bool
 	Acknowledged, Fenced      bool
 	TakeOver                  bool
+	NoRollback                string
 	// Note explains what is not known. It is never empty for an unresolved or
 	// unavailable record.
 	Note string
@@ -545,6 +546,7 @@ func (h *Handler) recordView(rec *hostdeploy.Record, csrf string) *hostRecordVie
 		State: rec.State, Outcome: rec.Outcome, Reason: rec.Reason, Source: rec.Source, Revision: rec.Revision,
 		Actor: rec.Actor, CreatedAt: rec.CreatedAt, UpdatedAt: rec.UpdatedAt, Unresolved: rec.Unresolved(),
 		Acknowledged: rec.Acknowledged, Fenced: rec.Fenced, TakeOver: rec.TakeOver, Cancelling: rec.CancelRequestedAt != nil && rec.Unresolved(),
+		NoRollback: rec.NoRollback,
 	}
 	v.Job, v.Retry = rec.Job()
 	if rec.GoBack != "" {
@@ -1388,8 +1390,9 @@ func (h *Handler) AutomateHostDeploy(ctx context.Context, name, actor, action, c
 // AutomateUnattendedDeploy is AutomateHostDeploy's up for Git auto-deploy,
 // triggers and schedules, which have no person to choose rollback: the stack's
 // setting chooses. A host that cannot roll back, or a Dill that refuses to for
-// this recipe, gets nothing sent, never a deploy without it. before is run once
-// the plan is made, as in AutomateHostDeploy.
+// this recipe, gets nothing sent. The one deploy that goes without it is the one
+// that replaces a bound file, and its record says so. before is run once the
+// plan is made, as in AutomateHostDeploy.
 func (h *Handler) AutomateUnattendedDeploy(ctx context.Context, name, actor string, before func() error) (hostdeploy.AutomateResult, error) {
 	in, err := h.automateInput(ctx, name, actor, hostdeploy.ActionUp, "", nil)
 	if err != nil {
@@ -1399,7 +1402,7 @@ func (h *Handler) AutomateUnattendedDeploy(ctx context.Context, name, actor stri
 	if err != nil {
 		return hostdeploy.AutomateResult{}, err
 	}
-	in.Rollback = stack.AutoRollback
+	in.Rollback, in.RollbackBySetting = stack.AutoRollback, true
 	// It deletes expired snapshots too, which takes the recipe's own remove
 	// command; the setting says so.
 	in.RemoveSnapshotsIfSupported = true

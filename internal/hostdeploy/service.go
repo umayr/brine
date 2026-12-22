@@ -363,6 +363,11 @@ type PlanInput struct {
 	// RestoreUnrecorded confirms, by ID, snapshots in Restore that no record of
 	// this stack saved. Automate passes it to Apply, which checks it.
 	RestoreUnrecorded []string
+	// RollbackBySetting marks a Rollback that the stack's setting asked for,
+	// not a person or a call. Automate drops it for a deploy that replaces a
+	// bound file, and noRollback is what the record then says.
+	RollbackBySetting bool
+	noRollback        string
 	// base is the earlier deploy a restore or accept runs, and unrecorded the
 	// restored snapshots this stack did not save, both found by Plan.
 	base       string
@@ -751,6 +756,7 @@ func (s *Service) Plan(ctx context.Context, in PlanInput) (_ *Record, err error)
 		RollbackSupported: rollbackSupported, RemovalSupported: removalSupported,
 		DeleteDataSupported: action == ActionTeardown && desc.GetDeploy().GetDeleteVolumes(),
 		Unrecorded:          in.unrecorded,
+		NoRollback:          in.noRollback,
 	}
 	if earlier != nil {
 		// The source is the earlier deploy's, not the workspace or checkout now.

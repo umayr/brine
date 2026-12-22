@@ -8,6 +8,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/umayr/brine/dill/host"
 	"github.com/umayr/brine/internal/agentapi"
 	"github.com/umayr/brine/internal/hostdeploy"
 )
@@ -74,6 +75,28 @@ func TestGitAutoDeployNeverDropsRollback(t *testing.T) {
 				t.Fatalf("off: %+v %v", out, err)
 			}
 		})
+	}
+}
+
+// A push that changes a bound file deploys: without rollback, which would put
+// old containers back on the new file, and the record says so.
+func TestGitAutoDeployReplacingABoundFileGoesWithoutRollback(t *testing.T) {
+	r := newDeployRig(t)
+	r.host.actions, r.host.rollbackRefusal = []string{"up", "recover"}, host.RollbackChangesFile+"web/app.conf"
+	gitAutoDeployStack(t, r)
+	if err := r.store.SetHost("g", "h1"); err != nil {
+		t.Fatal(err)
+	}
+	out, err := r.handler.AutoDeployGit(context.Background(), "g")
+	if err != nil || !out.Deploy.Sent || r.host.applied.GetRequest().GetRollback() {
+		t.Fatalf("%+v %v", out, err)
+	}
+	const why = "Deployed without rollback: this update cannot be rolled back: it changes the bound file web/app.conf."
+	if out.Deploy.Record.NoRollback != why {
+		t.Fatal(out.Deploy.Record.NoRollback)
+	}
+	if page := r.do("GET", "/web/stacks/g/host/history",r.session, nil).Body.String(); !strings.Contains(page, why) {
+		t.Fatal(page)
 	}
 }
 

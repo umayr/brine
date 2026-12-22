@@ -4,6 +4,9 @@ import (
 	"cmp"
 	"context"
 	"errors"
+	"strings"
+
+	"github.com/umayr/brine/dill/host"
 )
 
 // AutomateResult is what an automated deploy knows when it returns.
@@ -70,6 +73,14 @@ func (s *Service) Automate(ctx context.Context, in PlanInput, before func() erro
 		}
 	}
 	rec, err := s.Plan(ctx, in)
+	// Old containers would come back reading the new files, so Dill refuses the
+	// rollback. A setting that asks for one is not to hold the deploy back.
+	var refused *Refused
+	if in.RollbackBySetting && in.Rollback && errors.As(err, &refused) && refused.Refusal.GetReason() == ReasonUnsupported &&
+		strings.HasPrefix(refused.Refusal.GetDetail(), host.RollbackChangesFile) {
+		in.Rollback, in.noRollback = false, "Deployed without rollback: "+refused.Refusal.GetDetail()+"."
+		rec, err = s.Plan(ctx, in)
+	}
 	if err != nil {
 		return out, err
 	}

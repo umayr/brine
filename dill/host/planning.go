@@ -318,6 +318,11 @@ func (h *Host) review(ev *evaluated, files config.SecretFiles, engineID string, 
 	return result, nil
 }
 
+// RollbackChangesFile starts the Detail of the refusal to roll back an update
+// that changes a bound file; the file follows. A caller may tell it from the
+// other refusals of a rollback by it.
+const RollbackChangesFile = "this update cannot be rolled back: it changes the bound file "
+
 // checkRollback refuses a rollback of an update that replaces a file a previous
 // container reads: that container would come back with the new content.
 func (ev *evaluated) checkRollback() error {
@@ -326,7 +331,7 @@ func (ev *evaluated) checkRollback() error {
 	}
 	for _, f := range ev.ship.files {
 		if f.verb == VerbUpdate {
-			return &Error{Reason: ReasonUnsupported, Detail: detail("this update cannot be rolled back: it replaces the bound file "+f.rel, ev.values)}
+			return &Error{Reason: ReasonUnsupported, Detail: detail(RollbackChangesFile+f.rel, ev.values)}
 		}
 	}
 	return nil

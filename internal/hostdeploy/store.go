@@ -102,6 +102,8 @@ type Record struct {
 	// project, and is empty when the project was used.
 	Action   string `json:"action,omitempty"`
 	Fallback string `json:"fallback,omitempty"`
+	// NoRollback says why an automatic deploy that was to roll back does not.
+	NoRollback string `json:"no_rollback,omitempty"`
 	// NotDeployedByBrine marks a stop or down of a stack Brine never deployed. The
 	// review says so; it asks for no confirmation.
 	NotDeployedByBrine bool `json:"not_deployed_by_brine,omitempty"`

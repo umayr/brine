@@ -641,12 +641,16 @@ workspace stack). Only the owner can change it, on the page or with
 
 - It is **on** for a new stack, as a review's choice is. A stack made before the
   setting existed keeps deploying without rollback until it is turned on.
-- When it is on and the host's agent does not support rollback, or Dill refuses
-  it for this recipe, nothing is deployed and the reason is
-  `rollback_unsupported`. Brine never deploys without it instead: update the
-  agent, or turn the setting off. A review on the page shows Dill's own words.
-  A new stack on an older agent therefore does not deploy automatically until
-  one of those is done.
+- An update that changes a bound file cannot be rolled
+  back: the old containers would come back reading the new file. An automatic
+  deploy of one goes **without rollback**, and its record says so. A review on
+  the page still refuses the rollback and offers a review without it, and so
+  does a call that asks for `"rollback": true`.
+- When the setting is on and the host's agent does not support rollback, or Dill
+  refuses it for any other reason, nothing is deployed and the reason is
+  `rollback_unsupported`: update the agent, or turn the setting off. A review on
+  the page shows Dill's own words. A new stack on an older agent therefore does
+  not deploy automatically until one of those is done.
 - A rolled-back deploy is a failure with reason `rolled_back`. It does not
   advance the deployed revision, and Git auto-deploy does not send that commit
   again.
