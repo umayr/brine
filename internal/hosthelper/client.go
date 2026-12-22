@@ -16,6 +16,9 @@ var (
 	// ErrRefused means the helper did nothing for this call and recorded
 	// nothing. From Lookup or Cancel it says nothing about the run.
 	ErrRefused = errors.New("the host helper refused")
+	// ErrMalformed, which comes with ErrNotSent, means a value that the helper
+	// does not take, such as a name with a slash: it could never be allowed.
+	ErrMalformed = errors.New("the host helper does not take these values")
 	// ErrNotFound means the helper has no record of the run ID. That is not
 	// proof that a request still on its way will not run; Cancel settles that.
 	ErrNotFound = errors.New("the host helper has no record of this run")
@@ -27,6 +30,7 @@ type Outcome struct {
 	State    State
 	ExitCode int    // of a Failed run
 	Detail   string // short, and never script output
+	lost     bool   // the helper's answer never arrived, or made no sense
 }
 
 // Client talks to a helper on its socket. It never resends a request: after a
@@ -67,7 +71,11 @@ func (c Client) Lookup(ctx context.Context, runID string) (Outcome, error) {
 // finished run keeps its result, and asking again is safe. An error means that
 // the cancel may not be recorded.
 func (c Client) Cancel(ctx context.Context, runID string) (Outcome, error) {
-	return c.outcome(ctx, message{actionCancel, Request{RunID: runID}})
+	out, err := c.outcome(ctx, message{actionCancel, Request{RunID: runID}})
+	if err == nil && out.lost {
+		err = errors.New(out.Detail)
+	}
+	return out, err
 }
 
 func (c Client) outcome(ctx context.Context, m message) (Outcome, error) {
@@ -75,7 +83,7 @@ func (c Client) outcome(ctx context.Context, m message) (Outcome, error) {
 	if errors.Is(err, ErrNotSent) {
 		return Outcome{}, err
 	}
-	lost := Outcome{State: Unknown, Detail: "the answer from the host helper was lost"}
+	lost := Outcome{State: Unknown, Detail: "the answer from the host helper was lost", lost: true}
 	if err != nil {
 		return lost, nil
 	}
@@ -85,7 +93,7 @@ func (c Client) outcome(ctx context.Context, m message) (Outcome, error) {
 	if res.RunID != m.RunID {
 		return lost, nil
 	}
-	out := Outcome{res.State, res.ExitCode, res.Detail}
+	out := Outcome{State: res.State, ExitCode: res.ExitCode, Detail: res.Detail}
 	switch res.State {
 	case stateNotFound:
 		return Outcome{}, ErrNotFound
@@ -107,7 +115,7 @@ func (c Client) outcome(ctx context.Context, m message) (Outcome, error) {
 // ErrNotSent leaves it unknown whether the helper acted.
 func (c Client) send(ctx context.Context, m message) (response, error) {
 	if err := m.validate(); err != nil {
-		return response{}, fmt.Errorf("%w: %v", ErrNotSent, err)
+		return response{}, fmt.Errorf("%w: %w: %v", ErrNotSent, ErrMalformed, err)
 	}
 	data, err := json.Marshal(m)
 	if err != nil {
