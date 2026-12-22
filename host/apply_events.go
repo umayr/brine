@@ -24,14 +24,15 @@ func newEmitter(id string, fn func(Event)) *emitter {
 	if fn != nil {
 		e.queue = make(chan Event, eventQueue)
 		e.done = make(chan struct{})
-		go e.deliver()
+		go e.deliver(e.queue)
 	}
 	return e
 }
 
-func (e *emitter) deliver() {
+// deliver is given the queue, since close may clear e.queue before it runs.
+func (e *emitter) deliver(queue <-chan Event) {
 	defer close(e.done)
-	for event := range e.queue {
+	for event := range queue {
 		e.call(event)
 	}
 }
