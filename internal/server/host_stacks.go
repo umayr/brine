@@ -5,8 +5,11 @@ import (
 	"encoding/json"
 	"errors"
 	"net/http"
+	"slices"
 
+	"github.com/umayr/brine/internal/agentapi"
 	"github.com/umayr/brine/internal/api"
+	"github.com/umayr/brine/internal/engine"
 	"github.com/umayr/brine/internal/hostdeploy"
 	"github.com/umayr/brine/internal/hosts"
 	"github.com/umayr/brine/internal/secretfiles"
@@ -32,6 +35,22 @@ var _ api.HostStacks = hostStacks{}
 func apiRefusalReason(w *web.Handler, err error) string {
 	if errors.Is(err, hostdeploy.ErrLegacySecret) {
 		return "secret_history"
+	}
+	var pull *web.PullError
+	var mixed *web.PlatformNeverError
+	switch {
+	case errors.As(err, &mixed):
+		return "platform_with_pull_never: " + mixed.Error()
+	case errors.As(err, &pull) && pull.Unknown:
+		return "pull_unknown: " + pull.Image
+	case errors.As(err, &pull):
+		return "pull_failed: " + pull.Image
+	case errors.Is(err, web.ErrRegistryLogin):
+		return "registry_credentials_unused"
+	case errors.Is(err, web.ErrProjectImages):
+		return "project_images_unavailable"
+	case errors.Is(err, hostdeploy.ErrNotFound), errors.Is(err, hostdeploy.ErrNotReviewed):
+		return "review_replaced"
 	}
 	var secret *secretfiles.Error
 	if errors.As(err, &secret) {
@@ -129,10 +148,10 @@ func (h hostStacks) run(r *http.Request, actor string, automate func(ctx context
 	return run
 }
 
-// RunRollback is Run for up or update with rollback.
-func (h hostStacks) RunRollback(r *http.Request, stack, actor, action string) api.HostRun {
+// RunRollback is Run for up with rollback.
+func (h hostStacks) RunRollback(r *http.Request, stack, actor string) api.HostRun {
 	return h.run(r, actor, func(ctx context.Context, name string) (hostdeploy.AutomateResult, error) {
-		return h.s.web.AutomateHostRollback(ctx, stack, name, action)
+		return h.s.web.AutomateHostRollback(ctx, stack, name)
 	})
 }
 
@@ -140,6 +159,43 @@ func (h hostStacks) RunRollback(r *http.Request, stack, actor, action string) ap
 func (h hostStacks) RunRecover(r *http.Request, stack, actor, choice string) api.HostRun {
 	return h.run(r, actor, func(ctx context.Context, name string) (hostdeploy.AutomateResult, error) {
 		return h.s.web.AutomateHostRecover(ctx, stack, name, choice)
+	})
+}
+
+func (h hostStacks) UpdatePull(r *http.Request, stack, actor string, logins []engine.RegistryPullCredentials, rollback bool) (api.HostUpdate, string) {
+	var none api.HostUpdate
+	if h.s.web == nil || !h.s.web.HostDeployReady() {
+		return none, "host_not_deployable"
+	}
+	if actor == "" {
+		actor = "api"
+	}
+	review, err := h.s.web.UpdatePull(r.Context(), stack, "api: "+actor, logins, rollback)
+	if err != nil {
+		return none, apiRefusalReason(h.s.web, err)
+	}
+	rec := review.Record
+	plan, err := hostdeploy.PlanOf(rec)
+	if err != nil {
+		return none, "plan_refused"
+	}
+	out := api.HostUpdate{RequestID: rec.RequestID, Pulled: rec.PulledFirst(), NotPulled: review.Pulls.NotPulled, Platform: review.Pulls.Platform, Plan: json.RawMessage(rec.Plan)}
+	if out.Pulled {
+		out.Images = review.Pulls.Images
+		out.UpToDate = len(plan.GetHooks()) == 0 && !slices.ContainsFunc(plan.GetChanges(), func(c *agentapi.PlannedChange) bool {
+			return c.GetVerb() != "none" && c.GetVerb() != "keep"
+		})
+		if out.UpToDate {
+			h.s.web.DiscardUpdate(stack, rec.RequestID)
+			out.RequestID = ""
+		}
+	}
+	return out, ""
+}
+
+func (h hostStacks) UpdateApply(r *http.Request, stack, actor, request string) api.HostRun {
+	return h.run(r, actor, func(ctx context.Context, name string) (hostdeploy.AutomateResult, error) {
+		return h.s.web.ApplyUpdate(ctx, stack, name, request)
 	})
 }
 

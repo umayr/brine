@@ -204,7 +204,7 @@ func (h *Handler) AutoDeployGit(ctx context.Context, name string) (GitAutoDeploy
 // nil. One that failed counts too, so a commit is sent once: the next deploy
 // waits for a new commit or a person.
 func (h *Handler) gitCommitSent(name, host, commit string) (*hostdeploy.Record, error) {
-	records, err := h.hostDeploy.Store.List(name)
+	records, err := h.ownRecords(name)
 	if err != nil {
 		return nil, fmt.Errorf("%w: %v", hostdeploy.ErrUnreadable, err)
 	}

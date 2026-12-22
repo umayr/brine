@@ -224,8 +224,9 @@ func main() {
 			bindingsOnly := *syntheticManaged && r.Method == http.MethodPost && r.URL.Path == "/stacks/homepage/managed-secrets"
 			// Validation changes nothing; the synthetic Dill stub reports diagnostics for homepage.
 			validateOnly := r.Method == http.MethodPost && r.URL.Path == "/web/stacks/homepage/validate"
-			// Planning sends nothing: it only saves a review no one applies.
-			planOnly := r.Method == http.MethodPost && strings.HasPrefix(r.URL.Path, "/web/stacks/") && strings.HasSuffix(r.URL.Path, "/host/plan")
+			// Planning sends nothing: it only saves a review no one applies. An
+			// update's pull reaches the synthetic agent, which fetches nothing.
+			planOnly := r.Method == http.MethodPost && strings.HasPrefix(r.URL.Path, "/web/stacks/") && (strings.HasSuffix(r.URL.Path, "/host/plan") || strings.HasSuffix(r.URL.Path, "/host/update-pull"))
 			// Releasing the synthetic binding changes only the fixture's own store.
 			releaseOnly := *syntheticRetired && r.Method == http.MethodPost && r.URL.Path == "/web/stacks/edge-app/retired-target/release"
 			if r.Method != http.MethodGet && r.Method != http.MethodHead && !validateOnly && !planOnly && !loginOnly && !stagingOnly && !bindingsOnly && !hooksOnly && !backupOnly && !releaseOnly {

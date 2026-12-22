@@ -72,7 +72,7 @@ var (
 // Actions Brine can ask a host to run. Up is the default.
 const (
 	ActionUp       = "up"
-	ActionUpdate   = "update" // an up that pulls every image first
+	ActionUpdate   = "update" // an up of freshly pulled images
 	ActionStart    = "start"
 	ActionStop     = "stop"
 	ActionRestart  = "restart"
@@ -105,12 +105,16 @@ func IsDeploy(action string) bool {
 }
 
 // pullPolicy is the policy a request for the action carries. Only an update
-// overrides the project's own.
-func pullPolicy(action string) agentapi.PullPolicy {
-	if action == ActionUpdate {
-		return agentapi.PullPolicy_PULL_POLICY_ALWAYS
+// overrides the project's own: never once Brine has pulled the images, so that
+// what is applied is what was reviewed, else always, which pulls as it applies.
+func pullPolicy(action string, pulled bool) agentapi.PullPolicy {
+	switch {
+	case action != ActionUpdate:
+		return agentapi.PullPolicy_PULL_POLICY_UNSPECIFIED
+	case pulled:
+		return agentapi.PullPolicy_PULL_POLICY_NEVER
 	}
-	return agentapi.PullPolicy_PULL_POLICY_UNSPECIFIED
+	return agentapi.PullPolicy_PULL_POLICY_ALWAYS
 }
 
 // NeedsProject reports whether an action needs the stack's project. Dill runs
@@ -201,10 +205,12 @@ type Service struct {
 	// no record. Set at startup; while it is nil, every local action is refused
 	// with ErrNoQuarantine.
 	Quarantine func(stack string) error
-	// Known, when set, errors for a stack Brine no longer has. Plan and Apply ask
-	// it under the stack's lock, so a delete that holds the lock (Hold) cannot be
-	// followed by a request for the stack it removed. Set at startup.
-	Known func(stack string) error
+	// Known, when set, answers when the stack Brine has now was made, and errors
+	// for one it no longer has. Plan and Apply ask it under the stack's lock, so a
+	// delete that holds the lock (Hold) cannot be followed by a request for the
+	// stack it removed. Records outlive a deleted stack; one made before this
+	// stack was is another stack's and earns this one no trust. Set at startup.
+	Known func(stack string) (time.Time, error)
 	// Journal, when set, hears each request Apply sends. Set at startup.
 	Journal Journal
 	// Variables are read again at Apply, never stored.
@@ -248,11 +254,14 @@ func (s *Service) Hold(ctx context.Context, stack string) (func(), error) {
 	return s.lockCtx(ctx, stack)
 }
 
-func (s *Service) known(stack string) error {
-	if s.Known != nil && s.Known(stack) != nil {
-		return ErrStackGone
+func (s *Service) known(stack string) (born time.Time, err error) {
+	if s.Known == nil {
+		return born, nil
 	}
-	return nil
+	if born, err = s.Known(stack); err != nil {
+		return born, ErrStackGone
+	}
+	return born, nil
 }
 
 // lockCtx takes the stack's lock, or gives up when ctx ends: a Plan behind
@@ -296,6 +305,9 @@ type PlanInput struct {
 	Timeout    time.Duration
 	// Action is up (the default), update, start, stop, restart, down or teardown.
 	Action string
+	// Pulled says that every image of an update has been pulled on the host, so
+	// the plan and the apply pull nothing.
+	Pulled bool
 	// Transient asks only what a plan would say. Nothing is saved, so a review a
 	// person has open stays as it is.
 	Transient bool
@@ -411,7 +423,7 @@ func (s *Service) Actions(ctx context.Context, host string) ([]string, error) {
 func request(in *PlanInput, action, snapshot string) *agentapi.DeployRequest {
 	req := &agentapi.DeployRequest{Action: protoActions[action], Stack: in.Stack, Services: in.Services}
 	req.AllowBrokerRemoval = in.AllowBrokerRemoval && removes(action)
-	req.Pull = pullPolicy(action)
+	req.Pull = pullPolicy(action, in.Pulled)
 	req.Rollback = in.Rollback && IsDeploy(action)
 	if action == ActionRecover {
 		req.Recover = protoChoices[in.Recover]
@@ -462,7 +474,8 @@ func (s *Service) Plan(ctx context.Context, in PlanInput) (*Record, error) {
 		return nil, err
 	}
 	defer unlock()
-	if err := s.known(in.Stack); err != nil {
+	born, err := s.known(in.Stack)
+	if err != nil {
 		return nil, err
 	}
 	blocking, err := s.Store.Unresolved(in.Stack)
@@ -579,7 +592,7 @@ func (s *Service) Plan(ctx context.Context, in PlanInput) (*Record, error) {
 	// deployed it is confirmed as a first deploy is.
 	if IsDeploy(action) || action == ActionJob {
 		if takeOver, err = bounded(ctx, PlanAnswerTimeout, PhaseAnswer, func(ctx context.Context) (bool, error) {
-			return s.takeOver(ctx, client, in, plan)
+			return s.takeOver(ctx, client, in, born, plan)
 		}); err != nil {
 			return nil, err
 		}
@@ -588,7 +601,7 @@ func (s *Service) Plan(ctx context.Context, in PlanInput) (*Record, error) {
 		// without asking who deployed it, and the review still lists exactly the
 		// containers it acts on.
 		foreign = false
-	} else if deployed, err := s.Store.Deployed(in.Stack, in.Host); err != nil {
+	} else if deployed, err := s.Store.Deployed(in.Stack, in.Host, born); err != nil {
 		return nil, err
 	} else {
 		foreign = !deployed
@@ -982,10 +995,10 @@ func uploadError(stream agentapi.HostService_UploadProjectClient, sendErr error)
 // A local stack is Brine's own, as it was for the dill program, which never
 // asked who deployed it: it is never a take-over, but its containers are still
 // checked for those labels on every deploy.
-func (s *Service) takeOver(ctx context.Context, c agentapi.HostServiceClient, in PlanInput, plan *agentapi.DeployPlan) (bool, error) {
+func (s *Service) takeOver(ctx context.Context, c agentapi.HostServiceClient, in PlanInput, born time.Time, plan *agentapi.DeployPlan) (bool, error) {
 	local := in.Host == LocalHost
 	if !local {
-		deployed, err := s.Store.Deployed(in.Stack, in.Host)
+		deployed, err := s.Store.Deployed(in.Stack, in.Host, born)
 		if err != nil {
 			return false, err
 		}
@@ -1026,7 +1039,7 @@ func (s *Service) Request(r *Record, vars map[string]string) (*agentapi.DeployRe
 	if err := protojson.Unmarshal(r.Request, &req); err != nil {
 		return nil, ErrUnreadable
 	}
-	if want := protoActions[r.ActionName()]; req.Action != want || req.Pull != pullPolicy(r.ActionName()) {
+	if want := protoActions[r.ActionName()]; req.Action != want || (req.Pull != pullPolicy(r.ActionName(), false) && req.Pull != pullPolicy(r.ActionName(), true)) {
 		return nil, ErrUnreadable
 	}
 	if req.Recipe == nil {
@@ -1120,12 +1133,16 @@ type ApplyInput struct {
 func (s *Service) Apply(ctx context.Context, in ApplyInput) (*Run, error) {
 	unlock := s.lock(in.Stack)
 	defer unlock()
-	if err := s.known(in.Stack); err != nil {
+	born, err := s.known(in.Stack)
+	if err != nil {
 		return nil, err
 	}
 	rec, err := s.Store.Load(in.Stack, in.RequestID)
 	if err != nil {
 		return nil, err
+	}
+	if rec.CreatedAt.Before(born) { // a review of a deleted stack of this name
+		return nil, ErrNotReviewed
 	}
 	noteRecord(ctx, rec)
 	if rec.State != StateReviewed {

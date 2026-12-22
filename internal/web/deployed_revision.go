@@ -132,17 +132,9 @@ func (h *Handler) deployedRevision(ctx context.Context, st *store.Stack) deploye
 // deployState decides the stack's deployed marker from the deploy records of
 // host.
 func (h *Handler) deployState(st *store.Stack, host string) (deployed, error) {
-	recs, err := h.hostDeploy.Store.List(st.Name)
+	mine, err := h.hostDeploy.Store.ListSince(st.Name, st.CreatedAt)
 	if err != nil {
 		return deployed{}, err
-	}
-	// Records outlive a deleted stack; one made before this stack was is
-	// another stack's.
-	mine := recs[:0:0]
-	for _, rec := range recs {
-		if !rec.CreatedAt.Before(st.CreatedAt) {
-			mine = append(mine, rec)
-		}
 	}
 	attempts := hostAttempts(mine, host)
 	slices.SortStableFunc(attempts, func(a, b deployAttempt) int { return b.StartedAt.Compare(a.StartedAt) })

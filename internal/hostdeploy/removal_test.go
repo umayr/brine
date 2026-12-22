@@ -6,6 +6,7 @@ import (
 	"io"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/umayr/brine/internal/agentapi"
 )
@@ -200,7 +201,7 @@ func TestStopAndDownDoNotCountAsDeployingTheStack(t *testing.T) {
 		}
 		from = p.Next
 	}
-	if deployed, err := s.Store.Deployed("web", "h1"); err != nil || deployed {
+	if deployed, err := s.Store.Deployed("web", "h1", time.Time{}); err != nil || deployed {
 		t.Fatalf("deployed=%v err=%v", deployed, err)
 	}
 }

@@ -1,6 +1,7 @@
 // Deploying a stack to a paired host. The request is sent once. When the
 // stream ends for any reason, the page reads the host's own record of it.
 (() => {
+  let pulling; // the AbortController of an update's pull under way
   const button = document.getElementById('host-plan-button');
   const result = document.getElementById('plan-result');
   const planTab = document.getElementById('tab-Plan');
@@ -13,6 +14,7 @@
   }
   document.addEventListener('htmx:beforeRequest', event => {
     if (event.detail.elt !== button && !event.detail.elt.hasAttribute('data-host-plan-button')) return;
+    pulling?.abort(); // another plan takes the pull's place
     result.setAttribute('role', 'status');
     result.innerHTML = '<div class="stack-loading"><span class="ui-spinner" aria-hidden="true"></span><span>Planning on the host…</span></div>';
     showPlanTab();
@@ -65,7 +67,7 @@
   const replanForm = document.getElementById('host-replan-form');
   function replan(control) {
     if (!replanForm) return;
-    for (const field of ['action', 'rollback', 'recover']) replanForm.elements[field].value = control.dataset[field] || '';
+    for (const field of ['action', 'rollback', 'recover', 'request']) replanForm.elements[field].value = control.dataset[field] || '';
     replanForm.requestSubmit();
   }
   result.addEventListener('click', event => {
@@ -76,6 +78,7 @@
     if (event.target.matches('input[data-replan]')) replan(event.target);
   });
   document.getElementById('dismiss-plan')?.addEventListener('click', () => {
+    pulling?.abort();
     result.replaceChildren();
     planTab.hidden = true;
     document.getElementById('tab-Compose')?.click();
@@ -146,6 +149,77 @@
     const elt = event.detail.elt;
     if (event.detail.successful && elt?.matches?.('[data-host-record]')) elt.closest('[data-host-review]')?.querySelector('[data-host-lost]')?.remove();
   });
+
+  // Pulling an update's images: the lines are progress, and what follows the
+  // marker is the review, or why there is none. Leaving or cancelling stops the
+  // pull; it is never sent again by itself.
+  const marker = '[brine] html\n';
+  result.addEventListener('click', event => {
+    if (!event.target.closest('[data-host-pull-cancel]')) return;
+    const stopped = pulling;
+    pulling?.abort();
+    const note = document.createElement('p');
+    note.className = 'ui-notice ui-notice-warning';
+    note.setAttribute('role', 'status');
+    note.textContent = stopped ? 'Update cancelled. Nothing was recreated. Images already pulled stay on the host.' : 'Update cancelled. Nothing was pulled or recreated.';
+    result.replaceChildren(note);
+  });
+  window.hostPull = (event, form) => {
+    event.preventDefault();
+    const section = form.closest('[data-host-update]');
+    const log = section.querySelector('[data-host-log]');
+    const submit = form.querySelector('[data-host-pull-button]');
+    const body = new URLSearchParams(new FormData(form));
+    form.querySelectorAll('input[type="password"]').forEach(input => { input.value = ''; });
+    submit.disabled = true;
+    log.hidden = false;
+    log.textContent = '';
+    const abort = new AbortController();
+    pulling = abort;
+    const fail = message => {
+      log.textContent += '\n' + message + '\n';
+      submit.disabled = false;
+    };
+    (async () => {
+      let text = '';
+      try {
+        const res = await fetch(`/web/stacks/${encodeURIComponent(section.dataset.stack)}/host/update-pull`, {
+          method: 'POST',
+          headers: brineHeaders({ 'Content-Type': 'application/x-www-form-urlencoded' }),
+          body,
+          signal: abort.signal,
+        });
+        if (!res.ok) {
+          fail((await res.text()).trim());
+          return;
+        }
+        const reader = res.body.getReader();
+        const decoder = new TextDecoder();
+        for (;;) {
+          const { done, value } = await reader.read();
+          if (done) break;
+          text += decoder.decode(value, { stream: true });
+          log.textContent = text.split(marker)[0];
+          log.scrollTop = log.scrollHeight;
+        }
+      } catch {
+        if (!abort.signal.aborted) fail('The connection to Brine was lost. Whether the images were pulled is unknown; nothing was recreated.');
+        return;
+      } finally {
+        if (pulling === abort) pulling = undefined;
+      }
+      if (abort.signal.aborted) return;
+      const at = text.indexOf(marker);
+      if (at < 0) {
+        fail('The pull ended without an answer. Nothing was recreated.');
+        return;
+      }
+      result.innerHTML = text.slice(at + marker.length);
+      htmx.process(result);
+      result.querySelector('button, input, a')?.focus?.();
+    })();
+    return false;
+  };
 
   window.hostApply = (event, form) => {
     event.preventDefault();

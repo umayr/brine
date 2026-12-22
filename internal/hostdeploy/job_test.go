@@ -403,7 +403,7 @@ func testJob(t *testing.T, paired bool) {
 	if got.Outcome != hostdeploy.OutcomeSucceeded || states(got) != "job prepare=done, job migrate=done" {
 		t.Fatalf("success: %s %s %s", got.Outcome, got.Reason, states(got))
 	}
-	if deployed, err := svc.Store.Deployed("jobs", hostID); err != nil || deployed {
+	if deployed, err := svc.Store.Deployed("jobs", hostID, time.Time{}); err != nil || deployed {
 		t.Fatalf("a job is not a deploy: %v %v", deployed, err)
 	}
 

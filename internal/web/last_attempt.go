@@ -30,7 +30,7 @@ func recordAction(rec *hostdeploy.Record) string {
 // end cleanly, or nil when there is none or the records cannot be read. A
 // request still waiting for Dill's answer counts: its outcome is not known yet.
 func (h *Handler) lastHostAttempt(stack, host string) *lastAttempt {
-	recs, err := h.hostDeploy.Store.List(stack)
+	recs, err := h.ownRecords(stack)
 	if err != nil {
 		return nil
 	}

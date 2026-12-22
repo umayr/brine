@@ -25,9 +25,9 @@ type HostStacks interface {
 	Run(r *http.Request, stack, actor, action, confirm string) HostRun
 	// RunService plans and applies start, stop or restart for one service.
 	RunService(r *http.Request, stack, actor, action, service string) HostRun
-	// RunRollback is Run for up or update with rollback. A host that cannot roll
-	// back is refused.
-	RunRollback(r *http.Request, stack, actor, action string) HostRun
+	// RunRollback is Run for up with rollback. A host that cannot roll back is
+	// refused.
+	RunRollback(r *http.Request, stack, actor string) HostRun
 	// RunRecover plans and applies a recover with the caller's choice.
 	RunRecover(r *http.Request, stack, actor, choice string) HostRun
 	// RunJob plans and runs one job of the stack. retry is the caller's explicit
@@ -40,6 +40,11 @@ type HostStacks interface {
 	// the stack name the person typed; with it the down may run by labels when
 	// the project cannot be used, and ByLabels says it did.
 	Remove(r *http.Request, stack, actor, confirm string) HostRun
+	// UpdatePull pulls an update's images and saves its plan; UpdateApply
+	// applies the plan it saved. rollback makes that plan put the previous
+	// containers back if it fails. refused is as for HostRun.
+	UpdatePull(r *http.Request, stack, actor string, logins []engine.RegistryPullCredentials, rollback bool) (update HostUpdate, refused string)
+	UpdateApply(r *http.Request, stack, actor, request string) HostRun
 	// Hold keeps any request for the stack from being planned or sent until the
 	// returned func is called.
 	Hold(ctx context.Context, stack string) (func(), error)
@@ -165,6 +170,15 @@ func (h *stackHandler) job(w http.ResponseWriter, r *http.Request) {
 // request that still sends one is refused: no tag can be checked here.
 const planTagHeader = "X-Brine-Plan-Inputs"
 
+// refusePlanTag answers a request that carries a plan tag.
+func refusePlanTag(w http.ResponseWriter, r *http.Request) bool {
+	if r.Header.Get(planTagHeader) == "" {
+		return false
+	}
+	writeError(w, http.StatusConflict, "A plan tag cannot be checked; review a plan on the stack page instead. Nothing was sent.")
+	return true
+}
+
 // hostRun plans the action on the stack's host and applies it in one call, and
 // reports the answer as the local routes report theirs.
 func (h *stackHandler) hostRun(w http.ResponseWriter, r *http.Request, stack *store.Stack, action, confirm string) {
@@ -175,13 +189,15 @@ func (h *stackHandler) hostRun(w http.ResponseWriter, r *http.Request, stack *st
 
 // hostAnswer makes one call that plans and applies, and writes its answer.
 func (h *stackHandler) hostAnswer(w http.ResponseWriter, r *http.Request, action string, call func(*http.Request) HostRun) {
-	if r.Header.Get(planTagHeader) != "" {
-		writeError(w, http.StatusConflict, "A plan tag cannot be checked; review a plan on the stack page instead. Nothing was sent.")
+	if refusePlanTag(w, r) {
 		return
 	}
 	ctx, cancel := httpx.Detached(r.Context(), h.deployTimeout)
 	defer cancel()
-	run := call(r.WithContext(ctx))
+	writeHostRun(w, action, call(r.WithContext(ctx)))
+}
+
+func writeHostRun(w http.ResponseWriter, action string, run HostRun) {
 	if run.Refused != "" {
 		writeError(w, hostRefusalStatus(run.Refused), fmt.Sprintf("%s was refused (%s). No operation was started.", action, run.Refused))
 		return

@@ -10,9 +10,10 @@
     {{if .Source}}<span><span class="ui-meta-l">Source</span>{{if eq .Source "git"}}Git{{if .Revision}} · {{.Revision}}{{end}}{{else}}Workspace{{end}}</span>
     <span><span class="ui-meta-l">Upload</span><span class="stack-mono" title="sha256 of the project archive">{{if .Digest}}{{printf "%.12s" .Digest}}{{else}}unavailable{{end}}</span></span>{{else}}<span><span class="ui-meta-l">Found by</span>labels, without the project</span>{{end}}
   </div>
-  {{if .Update}}<p class="ui-action-note" data-host-update-note>{{icon "info"}}<span>The plan does not pull, so it cannot show newer images: a service shown as unchanged may still be recreated.</span></p>{{end}}
+  {{if .Update}}<p class="ui-action-note" data-host-update-note>{{icon "info"}}<span>{{if .Pulled}}Pulled images stay on the host even if you cancel.{{else}}Brine cannot pull for the platform set by {{range $i, $n := .PlatformServices}}{{if $i}}, {{end}}{{$n}}{{end}}, so images are pulled when you apply, for every service: the plan cannot show newer images, and a service shown as unchanged may still be recreated.{{end}}</span></p>{{end}}
+  {{if and .Pulled .NeverPulled}}<p class="ui-action-note" data-host-never-pulled>{{icon "info"}}<span>Not pulled, pull policy never: {{range $i, $n := .NeverPulled}}{{if $i}}, {{end}}{{$n}}{{end}}.</span></p>{{end}}
   {{if .Deploys}}{{if .RollbackSupported}}<div class="stack-host-rollback" data-host-rollback>
-    <label class="stack-check"><input type="checkbox" class="ui-checkbox ui-checkbox-accent ui-checkbox-sm" data-replan data-action="{{.ActionName}}" data-rollback="{{if .Rollback}}off{{else}}on{{end}}"{{if .Rollback}} checked{{end}} aria-describedby="host-rollback-hint-{{.RequestID}}"><span class="ui-label-text">Put the old containers back if this fails</span></label>
+    <label class="stack-check"><input type="checkbox" class="ui-checkbox ui-checkbox-accent ui-checkbox-sm" data-replan data-action="{{.ActionName}}"{{if .Pulled}} data-request="{{.RequestID}}"{{end}} data-rollback="{{if .Rollback}}off{{else}}on{{end}}"{{if .Rollback}} checked{{end}} aria-describedby="host-rollback-hint-{{.RequestID}}"><span class="ui-label-text">Put the old containers back if this fails</span></label>
     <p class="ui-label-hint" id="host-rollback-hint-{{.RequestID}}">Changing this plans again. It restores containers, not data: what the new version writes stays.</p>
   </div>{{else}}<p class="ui-action-note" data-host-no-rollback>{{icon "info"}}<span>This host's agent does not support rollback. If this fails, the old containers are not put back.</span></p>{{end}}{{end}}
   {{if .Recover}}<p class="ui-action-note" data-host-recover-note>{{icon "info"}}<span>{{if eq .Recover "previous"}}The containers from before the update are put back, and the ones that replaced them are removed.{{else}}The containers that have the services' names now are kept, and the ones set aside are removed.{{end}} A service the update created is left as it is. Data is not restored.</span></p>{{end}}
@@ -49,6 +50,7 @@
             {{if .After}}<div class="ui-diff-line"><span class="ui-diff-sign" aria-hidden="true">+</span><span class="ui-diff-v ui-diff-add"><span class="sr-only">added: </span>{{.After}}</span></div>{{end}}
           </div></div>{{end}}
       </div>{{end}}
+      {{if .TagUnchecked}}<p class="ui-action-note" data-host-tag-unchecked>{{icon "info"}}<span>A tag that moves after this review is not detected for this container.</span></p>{{end}}
     </div>
     {{else}}{{if not (or $.Update $.Recover)}}<div class="ui-cell-sub">The host reports nothing to change.</div>{{end}}{{end}}
     {{range .Kept}}
@@ -63,7 +65,7 @@
   {{if .Hooks}}<h3 class="stack-strong">Hooks</h3><ul class="stack-help">{{range .Hooks}}<li>{{.Phase}} · {{.Job}}{{if .Manual}} · manual{{end}}</li>{{end}}</ul>{{end}}
   {{if .Nothing}}
   <div class="ui-actions">
-    <span class="ui-cell-sub" data-host-nothing>{{if .Recover}}Nothing to settle: no containers are set aside.{{else}}Nothing to apply.{{end}}</span>
+    <span class="ui-cell-sub" data-host-nothing>{{if .Recover}}Nothing to settle: no containers are set aside.{{else if .Update}}The stack is already up to date.{{else}}Nothing to apply.{{end}}</span>
     <button type="button" class="ui-button ui-button-ghost" hx-post="/web/stacks/{{.Stack}}/host/discard" hx-vals='{"request":"{{.RequestID}}"}' hx-target="closest [data-host-review]" hx-swap="outerHTML" title="Forget this review. Nothing was sent.">Discard</button>
   </div>
   {{else}}

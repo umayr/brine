@@ -452,13 +452,9 @@ func (h *stackHandler) lifecycle(w http.ResponseWriter, r *http.Request, action 
 	h.hostLifecycle(w, r, stack, action)
 }
 
-// up and update take {"rollback": true} to put the previous containers back if
-// the deploy fails. Without it they behave as before: no rollback.
-func (h *stackHandler) up(w http.ResponseWriter, r *http.Request) { h.deploy(w, r, "up") }
-func (h *stackHandler) pullUpdate(w http.ResponseWriter, r *http.Request) {
-	h.deploy(w, r, "update")
-}
-func (h *stackHandler) deploy(w http.ResponseWriter, r *http.Request, action string) {
+// up takes {"rollback": true} to put the previous containers back if the deploy
+// fails. Without it there is no rollback, as before.
+func (h *stackHandler) up(w http.ResponseWriter, r *http.Request) {
 	rollback, ok := decodeStackActionOption[bool](w, r, "rollback", maxStackActionOptionsBytes)
 	if !ok {
 		privateResponse(w)
@@ -466,12 +462,12 @@ func (h *stackHandler) deploy(w http.ResponseWriter, r *http.Request, action str
 		return
 	}
 	if !rollback {
-		h.lifecycle(w, r, action)
+		h.lifecycle(w, r, "up")
 		return
 	}
 	h.withStack(w, r, func(stack *store.Stack) {
-		h.hostAnswer(w, r, action, func(r *http.Request) HostRun {
-			return h.hosts.RunRollback(r, stack.Name, auth.Identity(r), action)
+		h.hostAnswer(w, r, "up", func(r *http.Request) HostRun {
+			return h.hosts.RunRollback(r, stack.Name, auth.Identity(r))
 		})
 	})
 }
