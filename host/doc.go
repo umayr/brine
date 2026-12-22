@@ -197,6 +197,12 @@
 // sees it; the records hold it too, in case the volume is pruned. The dill
 // command cannot restore or accept.
 //
+// A host of v0.30.0 or older does not know snapshots or the mark. It cannot read
+// the record of a request that saved or restored one, and while that is the
+// stack's last request it refuses to change the stack. Go forward again; do not
+// remove the record, since the older version could start a service on data that
+// a restore left half done.
+//
 // # Checks
 //
 // The [Plan] of an Up holds what Dill looked at besides the changes, in
