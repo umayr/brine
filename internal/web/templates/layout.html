@@ -258,6 +258,18 @@
     document.getElementById('confirm-modal').showModal();
   }
 
+  // What a delete question says of the stack's volumes. Anything but Brine's
+  // own sentence is unknown, never "none". A second press waits for the first.
+  let askingVolumes = false;
+  function withStackVolumes(name, ask) {
+    if (askingVolumes) return;
+    askingVolumes = true;
+    fetch(`/web/stacks/${name}/volumes`, { signal: AbortSignal.timeout(15000) })
+      .then(res => res.ok && !res.redirected ? res.text() : Promise.reject())
+      .catch(() => 'Which volumes stay is unknown.')
+      .then(note => { askingVolumes = false; ask(note); });
+  }
+
   document.addEventListener('htmx:responseError', (e) => {
     showToast('Request failed — ' + e.detail.xhr.status, 'error');
   });

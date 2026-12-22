@@ -139,6 +139,9 @@ type Record struct {
 	// RemovalSupported is set for one that could delete expired snapshots, on a
 	// host whose agent supports it, whether or not the request asks for it.
 	RemovalSupported bool `json:"removal_supported,omitempty"`
+	// DeleteDataSupported is set for a teardown reviewed on a host whose agent
+	// can delete the stack's volumes, whether or not the request asks for it.
+	DeleteDataSupported bool `json:"delete_data_supported,omitempty"`
 	// Why TakeOver is set: resources of the stack on the host, the volumes of
 	// its name that hold data a deploy would use, or volumes that could not be
 	// read. A record with none of them means resources.

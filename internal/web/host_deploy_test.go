@@ -153,6 +153,8 @@ type deployHost struct {
 	// that asks for it lists: without it they all wait, as Dill reports them.
 	removal  bool
 	removals []*agentapi.PlannedRemoval
+	// deletes says the agent can delete a stack's volumes.
+	deletes bool
 	// reason, detail and resultChecks are what Apply's result says of its
 	// outcome.
 	reason, detail string
@@ -217,7 +219,7 @@ func (d *deployHost) Describe(ctx context.Context, _ *agentapi.DescribeRequest, 
 		return nil, status.FromContextError(ctx.Err()).Err()
 	}
 	return &agentapi.DescribeResponse{Engine: &agentapi.EngineInfo{Id: "docker:one"}, Features: d.features, AgentVersion: d.agentVersion,
-		Deploy: &agentapi.DeployInfo{Api: hostdeploy.DeployAPI, Actions: d.listed(), PlanImages: !d.noImages, PinnedImages: d.pinned, Snapshots: d.saves, Restore: d.restoring, SnapshotRemoval: d.removal}}, nil
+		Deploy: &agentapi.DeployInfo{Api: hostdeploy.DeployAPI, Actions: d.listed(), PlanImages: !d.noImages, PinnedImages: d.pinned, Snapshots: d.saves, Restore: d.restoring, SnapshotRemoval: d.removal, DeleteVolumes: d.deletes}}, nil
 }
 func (d *deployHost) ListContainers(context.Context, *agentapi.ListContainersRequest, ...grpc.CallOption) (*agentapi.ListContainersResponse, error) {
 	return &agentapi.ListContainersResponse{Containers: d.existing}, nil
