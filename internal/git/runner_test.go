@@ -33,6 +33,7 @@ func repo(t *testing.T) string {
 	gitCmd(t, dir, "commit", "-m", "initial")
 	return dir
 }
+
 // An ext:: URL runs a command, so it is refused even when the environment or
 // the Git configuration allows it.
 func TestExtTransportIsRefused(t *testing.T) {
