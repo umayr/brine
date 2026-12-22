@@ -55,3 +55,21 @@ func TestMayBeWritingUnlessTheRestoreEnded(t *testing.T) {
 		}
 	}
 }
+
+// Dill's proof that the command ended takes back the warning, whatever the
+// restore's state; its absence proves nothing.
+func TestMayBeWritingUnlessStoppedIsReported(t *testing.T) {
+	for _, stopped := range []bool{false, true} {
+		rec := restoreRecord(t, OutcomeUnknown, "unknown", nil)
+		res := ResultOf(rec)
+		res.Resources[0].Stopped = stopped
+		data, err := protojson.Marshal(res)
+		if err != nil {
+			t.Fatal(err)
+		}
+		rec.Result = data
+		if got := DataUnknown([]*Record{rec}, "h"); len(got) != 1 || got[0].MayBeWriting == stopped {
+			t.Errorf("stopped %v: %+v", stopped, got)
+		}
+	}
+}

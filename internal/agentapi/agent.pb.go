@@ -5462,10 +5462,17 @@ type ResourceResult struct {
 	// failed and the container that was replaced is back.
 	State string `protobuf:"bytes,3,opt,name=state,proto3" json:"state,omitempty"`
 	// reason is set when state is failed or unknown.
-	Reason        string `protobuf:"bytes,4,opt,name=reason,proto3" json:"reason,omitempty"`
-	Detail        string `protobuf:"bytes,5,opt,name=detail,proto3" json:"detail,omitempty"`
-	ContainerId   string `protobuf:"bytes,6,opt,name=container_id,json=containerId,proto3" json:"container_id,omitempty"`
-	ImageId       string `protobuf:"bytes,7,opt,name=image_id,json=imageId,proto3" json:"image_id,omitempty"`
+	Reason      string `protobuf:"bytes,4,opt,name=reason,proto3" json:"reason,omitempty"`
+	Detail      string `protobuf:"bytes,5,opt,name=detail,proto3" json:"detail,omitempty"`
+	ContainerId string `protobuf:"bytes,6,opt,name=container_id,json=containerId,proto3" json:"container_id,omitempty"`
+	ImageId     string `protobuf:"bytes,7,opt,name=image_id,json=imageId,proto3" json:"image_id,omitempty"`
+	// stopped and restarted are of a snapshot resource, a save or a restore.
+	// stopped: nothing of its command is left running. restarted: the service was
+	// stopped for it, it failed, and the service's old container is confirmed
+	// running again. Each is true only when proven; false or absent is not known.
+	// No agent sends them until its Dill reports them.
+	Stopped       bool `protobuf:"varint,8,opt,name=stopped,proto3" json:"stopped,omitempty"`
+	Restarted     bool `protobuf:"varint,9,opt,name=restarted,proto3" json:"restarted,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -5547,6 +5554,20 @@ func (x *ResourceResult) GetImageId() string {
 		return x.ImageId
 	}
 	return ""
+}
+
+func (x *ResourceResult) GetStopped() bool {
+	if x != nil {
+		return x.Stopped
+	}
+	return false
+}
+
+func (x *ResourceResult) GetRestarted() bool {
+	if x != nil {
+		return x.Restarted
+	}
+	return false
 }
 
 type StatusRequest struct {
@@ -7655,7 +7676,7 @@ const file_internal_agentapi_agent_proto_rawDesc = "" +
 	"\facknowledged\x18\t \x01(\bR\facknowledged\x121\n" +
 	"\x06checks\x18\n" +
 	" \x03(\v2\x19.brine.agent.v1.PlanCheckR\x06checks\x12\x16\n" +
-	"\x06detail\x18\v \x01(\tR\x06detail\"\xe4\x01\n" +
+	"\x06detail\x18\v \x01(\tR\x06detail\"\x9c\x02\n" +
 	"\x0eResourceResult\x12:\n" +
 	"\bresource\x18\x01 \x01(\v2\x1e.brine.agent.v1.DeployResourceR\bresource\x12\x12\n" +
 	"\x04verb\x18\x02 \x01(\tR\x04verb\x12\x14\n" +
@@ -7663,7 +7684,9 @@ const file_internal_agentapi_agent_proto_rawDesc = "" +
 	"\x06reason\x18\x04 \x01(\tR\x06reason\x12\x16\n" +
 	"\x06detail\x18\x05 \x01(\tR\x06detail\x12!\n" +
 	"\fcontainer_id\x18\x06 \x01(\tR\vcontainerId\x12\x19\n" +
-	"\bimage_id\x18\a \x01(\tR\aimageId\".\n" +
+	"\bimage_id\x18\a \x01(\tR\aimageId\x12\x18\n" +
+	"\astopped\x18\b \x01(\bR\astopped\x12\x1c\n" +
+	"\trestarted\x18\t \x01(\bR\trestarted\".\n" +
 	"\rStatusRequest\x12\x1d\n" +
 	"\n" +
 	"request_id\x18\x01 \x01(\tR\trequestId\"-\n" +

@@ -68,6 +68,10 @@ type SnapshotResult struct {
 	Detail string `json:"detail,omitempty"`
 	// ID is the snapshot's, once a save has started and for a restore.
 	ID string `json:"-"`
+	// Stopped and Restarted are Dill's proof that nothing of the command runs,
+	// and that the service is running again after a failure. False is not known.
+	Stopped   bool `json:"-"`
+	Restarted bool `json:"-"`
 }
 
 // SnapshotWord is Brine's word for the state of a snapshot resource.
@@ -93,7 +97,8 @@ func SnapshotResults(r *Record) []SnapshotResult {
 		if res.GetResource().GetKind() != "snapshot" {
 			continue
 		}
-		x := SnapshotResult{Service: res.GetResource().GetService(), Operation: res.GetVerb(), State: SnapshotWord(res.GetVerb(), res.GetState()), Detail: res.GetDetail()}
+		x := SnapshotResult{Service: res.GetResource().GetService(), Operation: res.GetVerb(), State: SnapshotWord(res.GetVerb(), res.GetState()), Detail: res.GetDetail(),
+			Stopped: res.GetStopped(), Restarted: res.GetRestarted()}
 		// Until a save starts Dill names its resource for the service.
 		if name := res.GetResource().GetName(); name != x.Service {
 			x.ID = name
@@ -130,6 +135,9 @@ func (s *Service) afterSave(ctx context.Context, r *Record) map[string]string {
 	out := map[string]string{}
 	for _, f := range failed {
 		out[f.Service] = ""
+		if f.Restarted {
+			out[f.Service] = ServiceRunning
+		}
 	}
 	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), volumesTimeout)
 	defer cancel()
@@ -142,6 +150,9 @@ func (s *Service) afterSave(ctx context.Context, r *Record) map[string]string {
 		return out
 	}
 	for service := range out {
+		if out[service] == ServiceRunning {
+			continue // Dill confirmed it
+		}
 		out[service] = ServiceDown
 		for _, ct := range list.GetContainers() {
 			if ct.GetStack() == r.Stack && ct.GetLabels()["dill.service"] == service && ct.GetState() == "running" {
@@ -211,12 +222,13 @@ func DataUnknown(records []*Record, host string) []Unknown {
 		}
 		next := maps.Clone(known)
 		for _, service := range slices.Sorted(maps.Keys(restores)) {
-			state, safety := "", ""
+			state, safety, stopped := "", "", false
 			for _, x := range SnapshotResults(r) {
 				switch {
 				case x.Service != service:
 				case x.Operation == "restore":
 					state = x.State
+					stopped = x.Stopped
 				case x.State == "saved":
 					safety = x.ID
 				}
@@ -228,7 +240,7 @@ func DataUnknown(records []*Record, host string) []Unknown {
 				continue
 			}
 			u := Unknown{Service: service, SnapshotID: restores[service], RequestID: r.RequestID, SafetyID: safety, Base: r.Base,
-				Restored: state == "restored", MayBeWriting: !Stopped(state)}
+				Restored: state == "restored", MayBeWriting: !Stopped(state) && !stopped}
 			if was && before.SafetyID != "" {
 				u.SafetyID = before.SafetyID
 			}

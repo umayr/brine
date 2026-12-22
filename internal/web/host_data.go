@@ -451,7 +451,7 @@ func saveNotes(rec *hostdeploy.Record) (notes []string, mayRun bool) {
 	ended := map[string]bool{}
 	for _, x := range hostdeploy.SnapshotResults(rec) {
 		if x.Operation == "restore" {
-			ended[x.Service] = hostdeploy.Stopped(x.State)
+			ended[x.Service] = hostdeploy.Stopped(x.State) || x.Stopped
 		}
 	}
 	for _, service := range slices.Sorted(maps.Keys(rec.Restores())) {
