@@ -109,7 +109,11 @@ class Engine:
     def build(self, ref, dockerfile):
         """an image from a Dockerfile alone"""
         if self.kind == "docker":  # over stdin, which also reaches the second engine
-            self.run("build", "-q", "-t", ref, "-", stdin=dockerfile)
+            # Building over a tag deletes the image that had it where Docker uses
+            # the containerd image store. Moving the tag keeps it, untagged.
+            self.run("build", "-q", "-t", ref + "-built", "-", stdin=dockerfile)
+            self.run("tag", ref + "-built", ref)
+            self.run("rmi", ref + "-built")
             return
         with tempfile.TemporaryDirectory() as tmp:
             with open(os.path.join(tmp, "Dockerfile"), "w") as f:
