@@ -659,6 +659,38 @@ volumes are unlabelled and are left untouched by teardown. If the stack name mat
 the Compose project name, the default `<stack>_<volume>` already points at the
 existing volume.
 
+### Storage markers
+
+An unmounted NAS leaves an empty folder, and a service would start on it. To
+prevent that, write a marker file once, on the storage itself:
+
+```sh
+printf nas-photos > /mnt/nas/photos/.dill-storage
+```
+
+and expect it on the bind, or on the declaration of a volume:
+
+```pkl
+mounts {
+  new BindMount {
+    source = "/mnt/nas/photos"; target = "/data"
+    expect = new StorageMarker { id = "nas-photos" }   // file = ".dill-storage"
+  }
+}
+```
+
+Before it creates or recreates a container, `up` reads the file through the
+engine and stops, with nothing changed, if it is missing, different or
+unreadable. Jobs with mounts and `snapshot` blocks are checked too. The source must be an
+absolute path. `plan` does not check, and adding `expect` recreates nothing.
+
+- It is no guard while a container runs, nor when one is only started or restarted.
+  Make the mount a boot dependency of the engine as well.
+- The marker shows what is mounted, not the device: a copy of the storage has it too.
+- A volume that does not exist yet has no marker, so make and mark it first.
+- A restore that empties the folder removes the marker. Leave it out of what
+  your command deletes.
+
 ### Networks
 
 By default every service joins one implicit per-stack bridge network named after the stack, where other services resolve it by service name. To attach services to several networks, including networks that already exist, declare them in `config.networks` and reference them from `services[].networks`:

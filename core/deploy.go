@@ -442,7 +442,18 @@ func Deploy(ctx context.Context, cfg *Config, o DeployOptions) error {
 		}
 		return saves.probe(ctx, selected, containers)
 	})
-	graph.BeforeChange(o.BeforeChange)
+	if o.BeforeChange != nil {
+		graph.BeforeChange(func(ctx context.Context) error {
+			saving := containers
+			if saves.recorder == nil {
+				saving = nil
+			}
+			if err := checkStorage(ctx, engine, o.Stack, selected, actions, hooked, hookJobs, saving); err != nil {
+				return err
+			}
+			return o.BeforeChange(ctx)
+		})
+	}
 	graph.KeepOnCancel(o.KeepOnCancel)
 	graph.Rollback(o.Rollback)
 	graph.KeepContext(ctx)

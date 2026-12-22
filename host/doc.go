@@ -321,6 +321,18 @@
 // it has yet to make is unknown: the path may be mistyped. Any other source is
 // unknown when missing, and also when present.
 //
+// [CheckStorage] is made for each bind with `expect`, and each mount of a volume
+// declared with it, of the services Up creates or recreates, their snapshot
+// blocks and the hook jobs. It is about which storage is mounted, not whether a
+// path is there. Only the engine sees that, so Plan reports it as deferred.
+// Apply creates a container, never started, with those mounts, after the pulls
+// and before it changes anything, files included, and reads the marker file from
+// it. A file that is missing, different or cannot be read declines with
+// [ReasonCheckFailed]. Apply looks again right before the containers change; what
+// fails then is an [OutcomeFailed] that touched no container. A container that is
+// only started or restarted is not checked, and nothing is once it runs. A copy
+// of the storage has the same marker: it shows what is mounted, not the device.
+//
 // A recipe that needs what the engine lacks is refused by Plan and Apply with
 // [ReasonEngineError], as it always was, and is in no Plan.Checks: find the
 // limits, with IDs such as [CheckDevices], in [Error.Checks].

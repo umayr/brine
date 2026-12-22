@@ -309,6 +309,11 @@ func (a *applyRun) run(ctx context.Context) (Result, error) {
 		// has been looked at.
 		a.with(func() { a.unsure(nil, ReasonSnapshotFailed, err) })
 	}
+	var storage *orchestrator.StorageError
+	if errors.As(err, &storage) && !a.started {
+		refusal := ev.storageFailure(storage)
+		a.failed, err = refusal.Checks, refusal
+	}
 	a.tidyKept(ctx, err)
 	return a.finish(ctx, err)
 }

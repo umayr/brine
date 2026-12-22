@@ -124,6 +124,9 @@ func probeSpecs(ctx context.Context, engine orchestrator.Engine, stackName strin
 			if errors.As(err, &rejected) {
 				return err // already names the service
 			}
+			if errors.As(err, new(*orchestrator.StorageError)) {
+				return err // so does this
+			}
 			return fmt.Errorf("service %q: %w", n.name, err)
 		}
 	}

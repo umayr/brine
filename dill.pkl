@@ -143,6 +143,22 @@ class BindMount {
   /// before the container is created. "rslave" lets host mounts appear in the
   /// container (the cAdvisor and node-exporter `/:/host:ro,rslave` pattern).
   propagation: BindPropagation?
+
+  /// Refuse to create a container unless this marker file is at the root of the
+  /// source, as proof that the right storage is mounted there. Needs an absolute
+  /// `source`.
+  expect: StorageMarker(source.startsWith("/"))?
+}
+
+/// A file that shows which storage is mounted. Create it once, on the storage
+/// itself: `printf nas-photos > /mnt/nas/photos/.dill-storage`. Dill reads it
+/// before it changes anything, and never writes it.
+class StorageMarker {
+  /// What the file must contain, apart from spaces and newlines around it.
+  id: String(length <= 128, matches(Regex(#"[A-Za-z0-9][A-Za-z0-9_.-]*"#)))
+
+  /// The file's name, at the root of the bind or volume.
+  file: String(length <= 255, matches(Regex(#"[A-Za-z0-9_.-]+"#)), this != ".", this != "..") = ".dill-storage"
 }
 
 /// Bind mount propagation modes. The `r` modes apply to the whole mount tree.
@@ -795,6 +811,11 @@ class Volume {
   driver: String(!isBlank)?
   driverOptions: Mapping<String(!isEmpty), String>?
   labels: Mapping<LabelKey, String>?
+
+  /// Refuse to create a container that mounts the volume unless this marker file
+  /// is at its root. A volume that does not exist yet has none, so it is
+  /// refused too.
+  expect: StorageMarker?
 }
 
 class DillConfig {
