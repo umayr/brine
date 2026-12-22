@@ -24,6 +24,7 @@ import (
 	"google.golang.org/protobuf/types/known/timestamppb"
 
 	"github.com/umayr/brine/internal/agentapi"
+	"github.com/umayr/brine/internal/store"
 )
 
 // Limits on one upload. A project is source files, not images or data.
@@ -38,15 +39,15 @@ const (
 	maxSnapshotCopies = 20
 )
 
-var (
-	stackPattern    = regexp.MustCompile(`^[a-z0-9][a-z0-9_.-]{0,62}$`)
-	snapshotPattern = regexp.MustCompile(`^[0-9a-f]{32}$`)
-)
+var snapshotPattern = regexp.MustCompile(`^[0-9a-f]{32}$`)
+
+// validStack is Brine's rule for a stack's name.
+func validStack(name string) bool { return store.ValidateStackName(name) == nil }
 
 // snapshotPath is the folder of a snapshot of a stack. The snapshot must exist
 // and belong to the stack, so a request can name nothing else on the host.
 func (d *Deploying) snapshotPath(stack, id string) (string, error) {
-	if !stackPattern.MatchString(stack) {
+	if !validStack(stack) {
 		return "", agentapi.NewError(agentapi.ReasonInvalidArgument, "the stack name is not valid")
 	}
 	if !snapshotPattern.MatchString(id) {
@@ -93,7 +94,7 @@ func (s *Service) UploadProject(stream agentapi.HostService_UploadProjectServer)
 		return err
 	}
 	stack := first.GetBegin().GetStack()
-	if first.GetBegin() == nil || !stackPattern.MatchString(stack) {
+	if first.GetBegin() == nil || !validStack(stack) {
 		return agentapi.NewError(agentapi.ReasonInvalidArgument, "an upload starts with a valid stack name")
 	}
 	incoming := filepath.Join(d.Snapshots, ".incoming")
@@ -177,6 +178,18 @@ func (s *Service) UploadProject(stream agentapi.HostService_UploadProjectServer)
 				return stream.SendAndClose(snapshotResponse(id, stored))
 			}
 			continue
+		case errors.Is(err, errDamagedMeta):
+			// Cut off by a power loss. The same project in a folder that still
+			// holds exactly it gets its metadata again; a folder that differs
+			// may be in use, and is left alone.
+			if !matchesStaged(staged, final) {
+				continue
+			}
+			meta := snapshotMeta{Digest: hex.EncodeToString(digest), Files: files, Bytes: size, Uploaded: time.Now().UTC()}
+			if err := writeJSON(final+".json", meta); err != nil {
+				return agentapi.NewError(agentapi.ReasonInternal, "the agent cannot store snapshots")
+			}
+			return stream.SendAndClose(snapshotResponse(id, meta))
 		case !errors.Is(err, fs.ErrNotExist):
 			// Not knowing what is there is not the same as nothing being there.
 			return agentapi.NewError(agentapi.ReasonInternal, "the agent cannot read a stored snapshot")
@@ -459,6 +472,9 @@ func makeParent(root *os.Root, name string) error {
 	return nil
 }
 
+// errDamagedMeta is a snapshot's metadata that was read and is not whole.
+var errDamagedMeta = errors.New("the snapshot's metadata is damaged")
+
 func readMeta(dir string) (snapshotMeta, error) {
 	var meta snapshotMeta
 	data, err := os.ReadFile(dir + ".json")
@@ -466,7 +482,7 @@ func readMeta(dir string) (snapshotMeta, error) {
 		return meta, err
 	}
 	if err := json.Unmarshal(data, &meta); err != nil {
-		return meta, err
+		return meta, fmt.Errorf("%w: %v", errDamagedMeta, err)
 	}
 	info, err := os.Lstat(dir)
 	if err != nil {
@@ -485,22 +501,40 @@ func writeJSON(name string, v any) error {
 		return err
 	}
 	tmp := name + ".tmp"
-	if err := os.WriteFile(tmp, data, 0o600); err != nil {
+	f, err := os.OpenFile(tmp, os.O_WRONLY|os.O_CREATE|os.O_TRUNC, 0o600)
+	if err != nil {
 		return err
 	}
-	if err := os.Rename(tmp, name); err != nil {
+	_, err = f.Write(data)
+	if err = errors.Join(err, f.Sync(), f.Close()); err == nil {
+		err = os.Rename(tmp, name)
+	}
+	if err != nil {
 		_ = os.Remove(tmp)
 		return err
 	}
-	return nil
+	dir, err := os.Open(filepath.Dir(name))
+	if err != nil {
+		return err
+	}
+	return errors.Join(dir.Sync(), dir.Close())
 }
 
-func (d *Deploying) loadState(stack string) stackState {
+// loadState reads which snapshots of a stack are used. No record is an empty
+// state; an error means it cannot be told.
+func (d *Deploying) loadState(stack string) (stackState, error) {
 	var state stackState
-	if data, err := os.ReadFile(filepath.Join(d.Snapshots, stack, "state.json")); err == nil {
-		_ = json.Unmarshal(data, &state)
+	data, err := os.ReadFile(filepath.Join(d.Snapshots, stack, "state.json"))
+	if errors.Is(err, fs.ErrNotExist) {
+		return state, nil
 	}
-	return state
+	if err != nil {
+		return state, err
+	}
+	if err := json.Unmarshal(data, &state); err != nil {
+		return stackState{}, err
+	}
+	return state, nil
 }
 
 func (d *Deploying) saveState(stack string, state stackState) error {
@@ -515,7 +549,8 @@ func (s *Service) beginSnapshotUse(d *Deploying, op *operation, id string) error
 	}
 	s.deploying.snapshot.Lock()
 	defer s.deploying.snapshot.Unlock()
-	state := d.loadState(op.stack)
+	// A damaged record is written again, or the stack could never deploy.
+	state, _ := d.loadState(op.stack)
 	if state.Pending == nil {
 		state.Pending = map[string]string{}
 	}
@@ -540,7 +575,7 @@ func (s *Service) endSnapshotUse(d *Deploying, op *operation, id string, result 
 // settleOne ends a pending request and makes its snapshot the current one if it
 // changed anything.
 func (d *Deploying) settleOne(stack, id string, result host.Result) {
-	state := d.loadState(stack)
+	state, _ := d.loadState(stack) // unreadable has no pending request
 	snapshot, ok := state.Pending[id]
 	if !ok {
 		return
@@ -579,7 +614,7 @@ func changedSomething(r host.Result) bool {
 // settle looks at the requests recorded as pending that this process is not
 // running, such as after a restart, and asks Dill how they ended.
 func (s *Service) settle(ctx context.Context, d *Deploying, stack string) {
-	state := d.loadState(stack)
+	state, _ := d.loadState(stack) // the callers refuse an unreadable one
 	for id := range state.Pending {
 		if s.operation(id) != nil {
 			continue
@@ -596,6 +631,8 @@ func (s *Service) settle(ctx context.Context, d *Deploying, stack string) {
 	}
 }
 
+var errSnapshotsUnread = agentapi.NewError(agentapi.ReasonInternal, "the agent cannot read its project copies")
+
 func (s *Service) ListSnapshots(ctx context.Context, in *agentapi.ListSnapshotsRequest) (*agentapi.ListSnapshotsResponse, error) {
 	d, err := s.deployer()
 	if err != nil {
@@ -604,13 +641,16 @@ func (s *Service) ListSnapshots(ctx context.Context, in *agentapi.ListSnapshotsR
 	stacks := []string{in.GetStack()}
 	if in.GetStack() == "" {
 		stacks = nil
-		entries, _ := os.ReadDir(d.Snapshots)
+		entries, err := os.ReadDir(d.Snapshots)
+		if err != nil && !errors.Is(err, fs.ErrNotExist) {
+			return nil, errSnapshotsUnread
+		}
 		for _, e := range entries {
-			if e.IsDir() && stackPattern.MatchString(e.Name()) {
+			if e.IsDir() && validStack(e.Name()) {
 				stacks = append(stacks, e.Name())
 			}
 		}
-	} else if !stackPattern.MatchString(in.GetStack()) {
+	} else if !validStack(in.GetStack()) {
 		return nil, agentapi.NewError(agentapi.ReasonInvalidArgument, "the stack name is not valid")
 	}
 	out := &agentapi.ListSnapshotsResponse{}
@@ -618,8 +658,14 @@ func (s *Service) ListSnapshots(ctx context.Context, in *agentapi.ListSnapshotsR
 	defer s.deploying.snapshot.Unlock()
 	for _, stack := range stacks {
 		s.settle(ctx, d, stack)
-		state := d.loadState(stack)
-		entries, _ := os.ReadDir(filepath.Join(d.Snapshots, stack))
+		state, err := d.loadState(stack)
+		if err != nil {
+			return nil, errSnapshotsUnread
+		}
+		entries, err := os.ReadDir(filepath.Join(d.Snapshots, stack))
+		if err != nil && !errors.Is(err, fs.ErrNotExist) {
+			return nil, errSnapshotsUnread
+		}
 		for _, e := range entries {
 			if !e.IsDir() || !snapshotPattern.MatchString(e.Name()) {
 				continue
@@ -657,9 +703,12 @@ func (s *Service) RemoveSnapshot(ctx context.Context, in *agentapi.RemoveSnapsho
 	}
 	s.deploying.snapshot.Lock()
 	defer s.deploying.snapshot.Unlock()
-	entries, _ := os.ReadDir(d.Snapshots)
+	entries, err := os.ReadDir(d.Snapshots)
+	if err != nil && !errors.Is(err, fs.ErrNotExist) {
+		return nil, errSnapshotsUnread
+	}
 	for _, e := range entries {
-		if !e.IsDir() || !stackPattern.MatchString(e.Name()) {
+		if !e.IsDir() || !validStack(e.Name()) {
 			continue
 		}
 		dir := filepath.Join(d.Snapshots, e.Name(), id)
@@ -667,7 +716,10 @@ func (s *Service) RemoveSnapshot(ctx context.Context, in *agentapi.RemoveSnapsho
 			continue
 		}
 		s.settle(ctx, d, e.Name())
-		state := d.loadState(e.Name())
+		state, err := d.loadState(e.Name())
+		if err != nil {
+			return nil, errSnapshotsUnread
+		}
 		if state.Current == id {
 			return nil, agentapi.NewError(agentapi.ReasonBusy, "the stack's last deploy used this snapshot")
 		}

@@ -3,7 +3,6 @@ package api
 import (
 	"bufio"
 	"context"
-	"encoding/json"
 	"fmt"
 	"io"
 	"net/http"
@@ -64,7 +63,7 @@ func pullCredentials(ref string, req pullRequest) (*engine.RegistryPullCredentia
 // pull streams pull progress as SSE events.
 func (h *imageHandler) pull(w http.ResponseWriter, r *http.Request) {
 	var req pullRequest
-	if err := json.NewDecoder(r.Body).Decode(&req); err != nil || req.Ref == "" {
+	if err := decodeJSON(w, r, &req); err != nil || req.Ref == "" {
 		writeError(w, http.StatusBadRequest, "ref is required")
 		return
 	}

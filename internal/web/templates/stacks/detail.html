@@ -60,7 +60,28 @@
         hx-post="/web/stacks/{{$name}}/host/plan" hx-vals='{"action":"teardown"}' hx-target="#plan-result" hx-swap="innerHTML" hx-sync="this:drop" hx-request='{"timeout":1500000}' hx-disabled-elt="this"{{if .EngineAlignment.Blocked}} disabled aria-describedby="engine-disabled-reason"{{end}}>{{icon "trash-2"}}<span>Teardown</span></button>
     </div>{{end}}
     <div class="ui-actions-danger">
-      {{if .ForgetOffered}}{{$lost := .HostName}}{{if .HostGone}}{{$lost = "its removed host"}}{{end}}<button id="stack-delete-button" class="ui-button ui-button-outline ui-button-danger" data-stack-action title="Delete only Brine's record of this stack, as its host cannot be reached. Asks you to type the stack name."
+      {{if .ForgetOffered}}{{$lost := .HostName}}{{if .HostGone}}{{$lost = "its removed host"}}{{end}}<button type="button" id="stack-move-button" class="ui-button ui-button-outline" data-stack-action title="Keep the recipe and files and deploy to another target instead. Asks you to type the stack name." onclick="document.getElementById('move-host-dialog').showModal()">{{icon "arrow-right"}}<span>Move to another host</span></button>
+      <dialog id="move-host-dialog" class="ui-dialog" aria-labelledby="move-host-title">
+        <div class="ui-dialog-panel">
+          <h3 id="move-host-title" class="ui-dialog-title">Move to another host</h3>
+          <p class="ui-dialog-text">The recipe and files are kept. Nothing is sent to {{$lost}}: containers, volumes and files there stay and may still be running, so the same ports, names or data may then be in use twice.{{if .ForgetUnresolved}} A request for this stack has no final answer: it may have changed that host.{{end}} Git auto-deploy is turned off, and triggers and backups must be saved again. The next deploy is reviewed.</p>
+          <form hx-post="/web/stacks/{{$name}}/host" hx-target="#move-host-result" hx-swap="innerHTML">
+            <input type="hidden" name="move" value="1">
+            <div class="ui-field">
+              <label class="ui-label" for="move-host-target"><span class="ui-label-text">Move to</span></label>
+              <select id="move-host-target" name="host" class="ui-input">{{range .HostChoices}}{{if not .Selected}}<option value="{{.ID}}">{{.Name}}</option>{{end}}{{end}}<option value="">This machine</option></select>
+              <label class="ui-label" for="move-host-confirm"><span class="ui-label-text">Type {{$name}} to continue</span></label>
+              <input id="move-host-confirm" type="text" name="confirm" class="ui-input ui-mono" autocomplete="off" spellcheck="false" required>
+            </div>
+            <div id="move-host-result" role="status"></div>
+            <div class="ui-dialog-actions">
+              <button type="button" class="ui-button ui-button-ghost" onclick="document.getElementById('move-host-dialog').close()">Cancel</button>
+              <button type="submit" class="ui-button ui-button-danger ui-button-outline">Move</button>
+            </div>
+          </form>
+        </div>
+      </dialog>
+      <button id="stack-delete-button" class="ui-button ui-button-outline ui-button-danger" data-stack-action title="Delete only Brine's record of this stack, as its host cannot be reached. Asks you to type the stack name."
         onclick="confirmStackName('Forget this stack', 'Forget {{$name}}? This deletes only the record Brine keeps. Containers, volumes and files on {{$lost}} stay, and Brine cannot tell what is running there.{{if .ForgetUnresolved}} A request for this stack has no final answer: it may have changed the host.{{end}}', '{{$name}}', confirmed => deleteStack('{{$name}}', false, confirmed, true))">{{icon "x"}}<span>Forget this stack</span></button>
       {{else}}<button id="stack-delete-button" class="ui-button ui-button-outline ui-button-danger" data-stack-action title="Remove this stack from Brine only when {{.HostName}} shows none of its containers. Nothing on the host is changed. Asks you to type the stack name."
         onclick="confirmStackName('Delete stack', 'Remove {{$name}} from Brine? Brine deletes it only if {{.HostName}} shows none of its containers. Nothing on the host is changed; its volumes, files and secrets stay.', '{{$name}}', confirmed => deleteStack('{{$name}}', false, confirmed))">{{icon "x"}}<span>Delete</span></button>{{end}}

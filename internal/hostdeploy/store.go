@@ -157,6 +157,9 @@ type Record struct {
 	// Result is Dill's last DeployResult as protojson.
 	Result       json.RawMessage `json:"result,omitempty"`
 	Acknowledged bool            `json:"acknowledged,omitempty"`
+	// HostGone is set when the stack was moved off a host that was no longer
+	// paired: the request can never be answered. Its outcome stays as it was.
+	HostGone bool `json:"host_gone,omitempty"`
 	// Fenced is set when the request was fenced: Dill will refuse it forever.
 	Fenced bool `json:"fenced,omitempty"`
 	// Base is the earlier deploy whose files and images a restore or an accept
@@ -260,6 +263,9 @@ func (r *Record) Final() bool {
 // Unresolved reports whether the record blocks the stack. A reviewed record
 // does not: nothing was sent.
 func (r *Record) Unresolved() bool {
+	if r.HostGone {
+		return false
+	}
 	switch r.State {
 	case StateReviewed:
 		return false

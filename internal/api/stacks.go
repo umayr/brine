@@ -90,7 +90,25 @@ func (h *stackHandler) list(w http.ResponseWriter, r *http.Request) {
 	for i, stack := range stacks {
 		metadata[i] = stackReadMetadata(stack)
 	}
-	writeJSON(w, http.StatusOK, metadata)
+	unreadable, ok := h.store.(store.UnreadableStacks)
+	if !ok {
+		writeJSON(w, http.StatusOK, metadata)
+		return
+	}
+	broken, err := unreadable.Unreadable()
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, "Stack list unavailable; check local stack storage")
+		return
+	}
+	listed := make([]any, 0, len(metadata)+len(broken))
+	for _, stack := range metadata {
+		listed = append(listed, stack)
+	}
+	// Nothing else is known of these.
+	for _, stack := range broken {
+		listed = append(listed, map[string]any{"name": stack.Name, "unreadable": true})
+	}
+	writeJSON(w, http.StatusOK, listed)
 }
 
 func writeStackLookupError(w http.ResponseWriter, name string, err error) {
@@ -128,7 +146,7 @@ type createRequest struct {
 
 func (h *stackHandler) create(w http.ResponseWriter, r *http.Request) {
 	var req createRequest
-	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+	if err := decodeJSON(w, r, &req); err != nil {
 		writeError(w, http.StatusBadRequest, "invalid request body")
 		return
 	}
@@ -167,8 +185,11 @@ func (h *stackHandler) update(w http.ResponseWriter, r *http.Request) {
 	}
 	defer unlock()
 	var req updateRequest
-	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+	if err := decodeJSON(w, r, &req); err != nil {
 		writeError(w, http.StatusBadRequest, "invalid request body")
+		return
+	}
+	if refuseStaleSave(w, r, func() (string, error) { return h.store.ReadPkl(name) }) {
 		return
 	}
 	stack, err := h.store.Update(name, req.PklContent)
@@ -239,6 +260,10 @@ func (h *stackHandler) delete(w http.ResponseWriter, r *http.Request) {
 	}
 	defer unlock()
 	stack, err := h.store.Get(name)
+	if errors.Is(err, store.ErrStackUnreadable) {
+		h.deleteUnreadable(w, name, opts)
+		return
+	}
 	if err != nil {
 		writeError(w, http.StatusNotFound, err.Error())
 		return
@@ -295,6 +320,30 @@ func (h *stackHandler) delete(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	w.WriteHeader(http.StatusNoContent)
+}
+
+// deleteUnreadable removes the folder of a stack whose data is missing or
+// damaged, after its name was typed. Where it deployed is not known, so nothing
+// is sent anywhere.
+func (h *stackHandler) deleteUnreadable(w http.ResponseWriter, name string, opts deleteOptions) {
+	refuse := func(status int, msg string) {
+		writeJSON(w, status, map[string]string{"error": msg + " Nothing was deleted.", "code": "not_deleted"})
+	}
+	unreadable, ok := h.store.(store.UnreadableStacks)
+	switch {
+	case !ok:
+		refuse(http.StatusInternalServerError, "The stack's data cannot be read.")
+	case opts.RemoveContainers || opts.Forget:
+		refuse(http.StatusConflict, "The stack's data cannot be read, so only its folder can be deleted.")
+	case opts.Confirm != name:
+		refuse(http.StatusBadRequest, "The stack's data cannot be read. Type its name exactly to delete it.")
+	default:
+		if err := unreadable.DeleteUnreadable(name); err != nil {
+			refuse(http.StatusInternalServerError, "The stack's folder could not be deleted.")
+			return
+		}
+		w.WriteHeader(http.StatusNoContent)
+	}
 }
 
 // deleteHostStack deletes Brine's record of a stack that deploys to a paired
@@ -796,6 +845,9 @@ func (h *stackHandler) writeFile(w http.ResponseWriter, r *http.Request) {
 	}
 	defer unlock()
 	filename := routeFilename(r)
+	if refuseStaleSave(w, r, func() (string, error) { return h.store.ReadFile(name, filename) }) {
+		return
+	}
 	// A body of application/octet-stream is the file's bytes themselves.
 	if mt, _, _ := mime.ParseMediaType(r.Header.Get("Content-Type")); mt == "application/octet-stream" {
 		files, ok := h.store.(store.BinaryFiles)
@@ -819,7 +871,7 @@ func (h *stackHandler) writeFile(w http.ResponseWriter, r *http.Request) {
 	var body struct {
 		Content string `json:"content"`
 	}
-	if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+	if err := decodeJSON(w, r, &body); err != nil {
 		writeError(w, http.StatusBadRequest, "invalid JSON")
 		return
 	}
@@ -861,7 +913,7 @@ func (h *stackHandler) setEntrypoint(w http.ResponseWriter, r *http.Request) {
 	var body struct {
 		Filename string `json:"filename"`
 	}
-	if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+	if err := decodeJSON(w, r, &body); err != nil {
 		writeError(w, http.StatusBadRequest, "invalid JSON")
 		return
 	}
@@ -882,7 +934,7 @@ func (h *stackHandler) createFromGit(w http.ResponseWriter, r *http.Request) {
 		Git        store.GitSource `json:"git"`
 		Entrypoint string          `json:"entrypoint"` // filename within folder, default compose.pkl
 	}
-	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+	if err := decodeJSON(w, r, &req); err != nil {
 		writeError(w, http.StatusBadRequest, "invalid JSON")
 		return
 	}
@@ -1051,7 +1103,7 @@ func (h *stackHandler) gitUpdateSource(w http.ResponseWriter, r *http.Request) {
 		AutoDeploy   *bool   `json:"auto_deploy"`
 		PollInterval *string `json:"poll_interval"`
 	}
-	if err := json.NewDecoder(r.Body).Decode(&patch); err != nil {
+	if err := decodeJSON(w, r, &patch); err != nil {
 		writeError(w, http.StatusBadRequest, "invalid JSON")
 		return
 	}

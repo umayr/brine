@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"io/fs"
 	"net/http"
 	"net/url"
 	"path"
@@ -56,7 +57,13 @@ func (h *Handler) stackInventory(w http.ResponseWriter, r *http.Request) {
 		LocalDeploysOff string
 		Target, Engine  string
 		Counts          chipCounts
+		// Unreadable are the stacks whose data cannot be read.
+		Unreadable []store.UnreadableStack
 	}{LocalDeploys: h.localDeployOn(), LocalDeploysOff: h.localDeploysOffReason(), Target: "Unconfirmed", Engine: h.engine}
+	if data.Unreadable, err = h.unreadableStacks(); err != nil {
+		h.renderPartial(w, r, "stack-inventory-error", err.Error())
+		return
+	}
 	if data.Engine == "" {
 		data.Engine = "docker"
 	}
@@ -102,6 +109,14 @@ func (h *Handler) stackInventory(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	h.renderPartial(w, r, "stack-inventory", data)
+}
+
+// unreadableStacks names the stacks List leaves out.
+func (h *Handler) unreadableStacks() ([]store.UnreadableStack, error) {
+	if s, ok := h.store.(store.UnreadableStacks); ok {
+		return s.Unreadable()
+	}
+	return nil, nil
 }
 
 func (h *Handler) stackNew(w http.ResponseWriter, r *http.Request) {
@@ -330,6 +345,7 @@ func (h *Handler) stackEditor(w http.ResponseWriter, r *http.Request) {
 	size := len(content)
 	binary := !store.IsPklFile(path.Base(activeFile)) && store.IsBinary([]byte(content))
 	fileContents := map[string]string{activeFile: content}
+	opened := store.ContentHash([]byte(content))
 	if binary {
 		content, fileContents = "", map[string]string{}
 	}
@@ -357,6 +373,7 @@ func (h *Handler) stackEditor(w http.ResponseWriter, r *http.Request) {
 		NestedListWarning:  nestedListWarning,
 		CheckpointNotice:   checkpointWarning(store.SourceCheckpointStatus(r.URL.Query().Get("checkpoint"))),
 		PklContent:         content,
+		OpenedHash:         opened,
 		Files:              files,
 		Snippets:           byCategory,
 		SnippetCompletions: h.snippetCompletions(),
@@ -415,6 +432,36 @@ func (h *Handler) editorWriteFile(name, filename, content string) error {
 	return h.store.WriteFile(name, filename, content)
 }
 
+// fileHashHeader tells the editor what a save left in the file.
+const fileHashHeader = "Brine-File-Hash"
+
+// refuseStaleSave answers a save made from content the file no longer holds.
+// base, when the form has it, is the hash of what the editor opened. The caller
+// holds the stack, so nothing else writes between this and the save.
+func (h *Handler) refuseStaleSave(w http.ResponseWriter, r *http.Request, name, filename, content string) bool {
+	if !r.PostForm.Has("base") {
+		return false
+	}
+	current, err := h.editorReadFile(name, filename)
+	gone := errors.Is(err, fs.ErrNotExist)
+	if err != nil && !gone {
+		h.renderAlert(w, "error", "The file could not be read, so nothing was saved: "+err.Error())
+		return true
+	}
+	now := ""
+	if !gone {
+		now = store.ContentHash([]byte(current))
+	}
+	// A repeat of a save whose answer was lost finds its own content there.
+	if now == r.PostForm.Get("base") || (!gone && current == content) {
+		return false
+	}
+	h.renderPartial(w, r, "file-conflict", struct{ Hash, ReloadURL string }{
+		now, "/stacks/" + url.PathEscape(name) + "/edit?file=" + url.QueryEscape(filename),
+	})
+	return true
+}
+
 // --- HTMX partials ---
 
 func (h *Handler) stackCreate(w http.ResponseWriter, r *http.Request) {
@@ -458,7 +505,12 @@ func (h *Handler) stackCreate(w http.ResponseWriter, r *http.Request) {
 			continue
 		}
 		if err := h.store.WriteFile(name, filenames[i], filecontents[i]); err != nil {
-			h.renderAlert(w, "error", fmt.Sprintf("Stack created but failed to write %s: %s", filenames[i], err.Error()))
+			// The stack was made just now, under the lock: take all of it back.
+			state := "Stack not created"
+			if h.store.Delete(name) != nil {
+				state = "Stack created"
+			}
+			h.renderAlert(w, "error", fmt.Sprintf("%s: failed to write %s: %s", state, filenames[i], err.Error()))
 			return
 		}
 	}
@@ -482,6 +534,18 @@ func (h *Handler) stackUpdate(w http.ResponseWriter, r *http.Request) {
 	}
 	pkl := r.FormValue("pkl_content")
 	filename := r.FormValue("active_file")
+	opened := filename
+	if opened == "" {
+		stack, err := h.store.Get(name)
+		if err != nil {
+			h.renderAlert(w, "error", err.Error())
+			return
+		}
+		opened = stack.EffectiveEntrypoint()
+	}
+	if h.refuseStaleSave(w, r, name, opened, pkl) {
+		return
+	}
 	if filename != "" {
 		if err := h.editorWriteFile(name, filename, pkl); err != nil {
 			h.renderAlert(w, "error", err.Error())
@@ -493,6 +557,7 @@ func (h *Handler) stackUpdate(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
+	w.Header().Set(fileHashHeader, store.ContentHash([]byte(pkl)))
 	w.Header().Set("HX-Redirect", checkpointNotice(w, checkpoint(name), "/stacks/"+name))
 	w.WriteHeader(http.StatusOK)
 }
@@ -750,6 +815,9 @@ func (h *Handler) stackFileUpdate(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	content := r.FormValue("pkl_content")
+	if h.refuseStaleSave(w, r, name, filename, content) {
+		return
+	}
 	if err := h.store.WriteFile(name, filename, content); err != nil {
 		h.renderAlert(w, "error", err.Error())
 		return

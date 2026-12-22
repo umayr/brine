@@ -136,6 +136,9 @@ type attentionInput struct {
 	StacksUnavailable, ContainersUnavailable, ImagesUnavailable bool
 	Stacks                                                      []*store.Stack
 	Containers                                                  []engine.ContainerInfo
+	// Unreadable are the stacks that are not in Stacks, as their data cannot
+	// be read.
+	Unreadable []store.UnreadableStack
 
 	// Hosts are the paired hosts, for the owner only, as the directory knows them.
 	Hosts []hosts.Host
@@ -185,6 +188,10 @@ func buildAttention(in attentionInput) []attentionItem {
 			add(attentionItem{Sev: attentionErr, Title: src.name, Kind: "Inventory unavailable", Reason: "No current inventory was returned.",
 				Href: src.route, Action: "Open", At: in.Now})
 		}
+	}
+
+	for _, s := range in.Unreadable {
+		add(attentionItem{Sev: attentionUnknown, Title: s.Name, Kind: "Stack data unreadable", Reason: "Auto-deploy, triggers and schedules skip it. Its containers may still run.", Href: "/stacks", Action: "Open", At: in.Now})
 	}
 
 	if !in.ContainersUnavailable {
@@ -639,6 +646,9 @@ func (h *Handler) readAttention(r *http.Request) attentionSnapshot {
 	var err error
 	if h.store != nil {
 		snap.Stacks, err = h.store.List()
+		if err == nil {
+			in.Unreadable, err = h.unreadableStacks()
+		}
 		in.StacksUnavailable = err != nil
 	}
 	if h.agent != nil {
