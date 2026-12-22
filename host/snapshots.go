@@ -71,6 +71,8 @@ const (
 type SnapshotStep struct {
 	Service string
 	Action  SnapshotAction
+	// Detail says why a [SnapshotNotNeeded] is one.
+	Detail string `json:",omitempty"`
 	// WhileRunning means the service is not stopped for the save. It and
 	// SharedWith are of a [SnapshotSave] only.
 	WhileRunning bool
@@ -166,7 +168,10 @@ func snapshotSteps(cfg *config.DillConfig, request Request, computed *plan.Plan,
 		switch {
 		case current == "" || next != "" && strings.TrimPrefix(next, "sha256:") == strings.TrimPrefix(current, "sha256:") &&
 			cmp.Or(pullPolicy(request), s.PullPolicy) != string(PullAlways):
-			step.Action = SnapshotNotNeeded
+			step.Action, step.Detail = SnapshotNotNeeded, notNeeded
+			if current == "" {
+				step.Detail = noEarlierImage
+			}
 		case slices.Contains(request.SkipSnapshots, change.Service):
 			step.Action = SnapshotSkip
 		default:
@@ -389,8 +394,11 @@ func (r *snapshotRecords) Saved(service, id string, state core.SnapshotState, de
 	return err
 }
 
-// notNeeded is what a save that did not have to run says.
-const notNeeded = "the image did not change"
+// Why a save did not have to run.
+const (
+	notNeeded      = "the image did not change"
+	noEarlierImage = "no earlier image is recorded"
+)
 
 func (r *snapshotRecords) NotNeeded(service string) {
 	r.a.with(func() {

@@ -98,7 +98,14 @@ func TestHostApplySnapshot(t *testing.T) {
 		runEngine(t, f.env, "exec", f.stack+"_db", "sh", "-c", "echo "+value+" > /data/f")
 	}
 
-	if res := succeed(f.use(applyImage, copyData)); item(res) != nil || len(f.records()) != 0 {
+	res := succeed(f.use(applyImage, copyData))
+	var steps []host.ResourceResult
+	for _, r := range res.Resources {
+		if r.Resource.Kind == host.Snapshot {
+			steps = append(steps, r)
+		}
+	}
+	if len(steps) != 1 || steps[0].State != host.ResourceNotNeeded || len(f.records()) != 0 {
 		t.Fatal("a first deployment saved:", res.Resources)
 	}
 	write("before")
@@ -107,7 +114,7 @@ func TestHostApplySnapshot(t *testing.T) {
 	if p := f.plan(r); len(p.Snapshots) != 1 || p.Snapshots[0].Service != "db" || p.Snapshots[0].Action != host.SnapshotSave {
 		t.Fatal("the plan:", p.Snapshots)
 	}
-	res := succeed(r)
+	res = succeed(r)
 	records := f.records()
 	if len(records) != 1 || records[0].State != host.SnapshotSaved || records[0].ImageID == "" {
 		t.Fatal(records)

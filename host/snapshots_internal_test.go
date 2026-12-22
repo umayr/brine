@@ -133,6 +133,16 @@ func TestSnapshotSteps(t *testing.T) {
 		var got SnapshotAction
 		if len(steps) == 1 {
 			got = steps[0].Action
+			want := ""
+			switch {
+			case name == "created for the first time":
+				want = noEarlierImage
+			case got == SnapshotNotNeeded:
+				want = notNeeded
+			}
+			if steps[0].Detail != want {
+				t.Error(name, steps[0].Detail)
+			}
 		}
 		// "web" has no block and is never listed.
 		if len(steps) > 1 || got != test.want {

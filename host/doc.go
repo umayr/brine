@@ -82,21 +82,22 @@
 // resource of kind [Snapshot] for each, named for the service until a save
 // starts and by its ID from then:
 //
-//	what happened                 Plan                Result
-//	no block, or not replaced     no step             no resource
-//	same image, or none recorded  [SnapshotNotNeeded] [ResourceNotNeeded]
-//	named in SkipSnapshots        [SnapshotSkip]      [ResourceSkipped]
-//	saved                         [SnapshotSave]      [ResourceDone]
-//	image did not change after all [SnapshotSave]     [ResourceNotNeeded]
-//	save did not succeed          [SnapshotSave]      [ResourceFailed] or [ResourceUnknown], [ReasonSnapshotFailed]
-//	never reached                 [SnapshotSave]      [ResourceNotAttempted]
+//	what happened                   Plan                 Result
+//	no block, or not replaced       no step              no resource
+//	same image, or none recorded    [SnapshotNotNeeded]  [ResourceNotNeeded]
+//	named in SkipSnapshots          [SnapshotSkip]       [ResourceSkipped]
+//	saved                           [SnapshotSave]       [ResourceDone]
+//	image did not change after all  [SnapshotSave]       [ResourceNotNeeded]
+//	save did not succeed            [SnapshotSave]       [ResourceFailed] or [ResourceUnknown], [ReasonSnapshotFailed]
+//	never reached                   [SnapshotSave]       [ResourceNotAttempted]
 //
 // A save is planned whenever one may run, as for an image still to be pulled or
-// with pullPolicy "always". The save runs at the service's turn, before its beforeUp jobs. The service is stopped for
-// it unless saveWhile is "running"; a service saved while running that is not
-// running is a failed [CheckSnapshot]. Only the service itself is stopped:
-// SharedWith names the other running containers that mount the same volumes.
-// Saves of different services are not of one moment.
+// with pullPolicy "always". The save runs at the service's turn, before its
+// beforeUp jobs. The service is stopped for it unless saveWhile is "running";
+// a service saved while running that is not running is a failed
+// [CheckSnapshot]. Only the service itself is stopped: SharedWith names the
+// other running containers that mount the same volumes. Saves of different
+// services are not of one moment.
 //
 // A save that fails, times out, is cancelled, or cannot be recorded leaves the
 // service on its old container, started again if it was stopped, and the

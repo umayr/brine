@@ -65,7 +65,7 @@ func (a *applyRun) build() {
 		case SnapshotSkip:
 			state, text = ResourceSkipped, "skipped"
 		case SnapshotNotNeeded:
-			state, text = ResourceNotNeeded, notNeeded
+			state, text = ResourceNotNeeded, step.Detail
 		}
 		add(Resource{Kind: Snapshot, Name: step.Service, Service: step.Service}, VerbSave, state).res.Detail = text
 	}
