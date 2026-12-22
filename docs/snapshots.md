@@ -171,6 +171,11 @@ the snapshot:
 | `remove_failed` | It may be partly deleted. A later deploy tries again |
 | `remove_unknown` | It may be deleted or not, and the command may still be running. The next deploy that saves, restores or removes for that service first stops the leftover, and goes no further if it cannot. There is nothing to acknowledge |
 
+If the agent itself was stopped in the middle, the deploy's own outcome is
+unknown too, and the stack takes no other request, not even Restart, until you
+check the host and acknowledge that deploy in History. That does not settle the
+removal.
+
 Once a removal has started, that snapshot can't be restored, whatever came of it.
 
 A failed one is not tried again if the block's mounts or environment changed
