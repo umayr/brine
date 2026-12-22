@@ -300,10 +300,23 @@ class Brine:
         self.healthy()
 
     def healthy(self):
-        wait_for(lambda: self.api("GET", "/api/health", timeout=5)[0] == 200, 90, "Brine to answer")
+        try:
+            wait_for(lambda: self.api("GET", "/api/health", timeout=5)[0] == 200, 90, "Brine to answer")
+        except Failure as e:
+            # Asked inside its container, Brine tells a dead port from a dead Brine.
+            if not self.engine.succeeds("exec", self.name, "brine", "healthcheck"):
+                raise
+            raise Failure(f"Brine answers inside its container but not on its published port: the engine's "
+                          f"port forwarding is broken, not Brine ({e})") from None
 
     def kill(self):
         self.engine.run("kill", self.name)
+        if self.engine.kind == "podman":
+            # Podman cleans up after a kill on its own time. A start that runs
+            # first keeps the old network, whose forwarder then exits: the
+            # published port stays dead, above all on a rootless engine.
+            wait_for(lambda: not self.engine.run("inspect", self.name, "--format", "{{.NetworkSettings.SandboxKey}}"),
+                     90, "Podman to clean up the killed Brine", every=0.2)
 
     def resume(self):
         self.engine.run("start", self.name)

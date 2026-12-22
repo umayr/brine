@@ -207,6 +207,30 @@ class Running(unittest.TestCase):
         self.assertIsNone(run.newest_release("verify-x"))
 
 
+class Restarting(unittest.TestCase):
+    def brine(self, *answers, kind="podman"):
+        runner = Runner(*answers)
+        brine = harness.Brine(new_case(harness.Engine(kind, [kind], "/run/x.sock", runner)), "brine:test")
+        return brine, runner
+
+    def test_a_killed_brine_is_cleaned_up_before_it_can_be_started(self):
+        brine, runner = self.brine()
+        netns = iter(["/run/netns/old", "/run/netns/old", ""])
+        with mock.patch.object(brine.engine, "run", side_effect=lambda *a: next(netns) if a[0] == "inspect" else ""):
+            brine.kill()
+        self.assertEqual(list(netns), [], "it asked until the network was gone")
+        brine, runner = self.brine(kind="docker")
+        brine.kill()
+        self.assertEqual(len(runner.calls), 1)
+
+    def test_a_dead_port_is_told_from_a_dead_brine(self):
+        for code, says in [(0, "port forwarding is broken"), (1, "gave up")]:
+            brine, _ = self.brine(("healthcheck", code, ""))
+            with mock.patch.object(harness, "wait_for", side_effect=harness.Failure("gave up")):
+                with self.assertRaisesRegex(harness.Failure, says):
+                    brine.healthy()
+
+
 class Recipes(unittest.TestCase):
     @unittest.skipUnless(shutil.which("pkl") and shutil.which("go"), "pkl and go are needed to evaluate recipes")
     def test_recipes_evaluate_against_dill(self):
