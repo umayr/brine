@@ -1,7 +1,6 @@
 # Dill
 
-**Secrets:** services can mount [secret files that live on the target](docs/secrets.md). The separate, explicitly provisioned [broker commands](docs/broker-secrets.md) remain, though Brine no longer uses them. The Alpha disposable profile and strict file-secret entrypoints were removed; see [retired entrypoints and retained protections](docs/retired-secret-entrypoints.md).
-
+**Secrets:** services can mount [secret files that live on the target](docs/secrets.md).
 See the [roadmap](ROADMAP.md) for the Dill/Brine vision, ownership boundaries,
 phased implementation tickets, and evaluated experimental Pkl design examples.
 The roadmap describes planned work, not additional features of the current schema.
@@ -148,7 +147,7 @@ relative imports against the directory of `-f` and requires it to be writable.
 Plan/diff JSON failures return an `error` string and the same `kind`; successful plan/diff JSON retains
 its existing shape. Diagnostics are written to stderr. JSON doctor retains its
 checks array but now exits nonzero if a check fails. These failure shapes are
-unversioned CLI output, not the experimental metadata-only operation protocol.
+unversioned CLI output.
 Scripts that previously relied on successful JSON validation/doctor exits for failed checks
 must handle the new nonzero exit.
 
@@ -375,71 +374,6 @@ before applying; conversion does not guarantee equivalent runtime behavior.
 applies on one engine, and is what Brine's agent uses. See its
 [package documentation](host/doc.go). Everything else is internal.
 
-### Experimental protocol foundation
-
-`dill protocol` discovers `dill.dev/1`; `dill protocol run` checks one strict
-metadata request through EOF. No flags, config, Pkl, engines, artifacts or
-providers are accessed. `dill caps` is unchanged. This implemented experimental
-foundation is metadata-only. Its `protocol-foundation-1` gate passes after
-independent review, passing full final-head CI and merge to main; #19 remains open for
-its full acceptance criteria. See the
-[wire contract and support matrix](docs/design/protocol-contract-19-proposal.md).
-
-Only connected Unix stream sockets on **Linux** are supported. macOS currently
-fails closed for all descriptors: its public per-call `MSG_DONTWAIT` send flag
-did not prevent blocking under pressure. Ordinary shell pipes, files and
-terminals also fail closed (exit 1), even for discovery. On Linux, a small
-Python launcher can pass three socketpairs without changing shared fd flags.
-Python 3 sockets are non-inheritable by default; keep both ends non-inheritable
-so the child receives only the endpoints explicitly mapped to stdin/out/stderr,
-not the launcher's peers (which would suppress EOF/EPIPE):
-
-```python
-import select, socket, subprocess, time
-
-pairs = [socket.socketpair() for _ in range(3)]  # non-inheritable by default
-assert all(not s.get_inheritable() for pair in pairs for s in pair)
-parents, children = zip(*pairs)  # stdin, stdout, stderr
-try:
-    with subprocess.Popen(["./bin/dill", "protocol", "run"],
-                          stdin=children[0], stdout=children[1],
-                          stderr=children[2], close_fds=True) as child:
-        try:
-            for s in children:
-                s.close()
-            parents[0].sendall(b'{"protocolVersion":"dill.dev/1",'
-                               b'"operation":"protocol.check","requiredFeatures":[]}')
-            parents[0].shutdown(socket.SHUT_WR)  # EOF is mandatory
-            pending, data = list(parents[1:]), [bytearray(), bytearray()]
-            deadline = time.monotonic() + 8  # launcher guard, not server implementation
-            while pending:
-                left = deadline - time.monotonic()
-                if left <= 0:
-                    raise TimeoutError("protocol child")
-                ready, _, _ = select.select(pending, [], [], left)
-                for s in ready:
-                    chunk = s.recv(4096)
-                    if chunk:
-                        data[parents[1:].index(s)].extend(chunk)
-                    else:
-                        pending.remove(s)
-            code = child.wait(timeout=max(0.01, deadline - time.monotonic()))
-            print(code, data[0].decode(), data[1].decode())
-        finally:
-            if child.poll() is None:
-                child.kill()
-                child.wait()
-finally:
-    for pair in pairs:
-        for s in pair:
-            s.close()
-```
-
-A client must validate the NDJSON sequence and final, not infer success solely
-from exit 0. Missing/truncated output is unknown. Acquisition has a 5-second
-budget, then output has **one total 1-second budget** (including stderr), subject
-to normal OS scheduling. A broken/full output may prevent any final/diagnostic.
-
 #### Notes
 
 - `logs` uses `--follow` (short form `-n`/`--tail` still apply). `-f` is
@@ -474,8 +408,8 @@ checks the tagged Go build, the unit tests of Dill and Brine (`go test` with the
 tags from the Makefile and `./dill/...` runs only those of Dill), static
 analysis, and schema examples.
 Use `make integration-test-offline` for CLI subprocess and fixture tests. It
-ignores engine and qualification opt-ins; a green run is not evidence
-that either adapter works against a live engine.
+ignores an engine selection; a green run is not evidence that either adapter
+works against a live engine.
 
 For engine behavior, run the same integration suite on each disposable engine:
 
@@ -486,8 +420,7 @@ DILL_TEST_ENGINE=podman PODMAN_SOCKET=unix:///tmp/podman.sock make integration-t
 
 Run these against a disposable, isolated engine: the tests create and remove
 containers, networks, volumes, and images. `make integration-test` requires an
-explicit engine selection. Qualification tests (historically named `alpha`)
-still require their documented opt-ins even with an engine selected.
+explicit engine selection.
 
 Real stacks, shaped like the ones on a homelab host, have their own target and
 CI jobs:
@@ -827,14 +760,13 @@ service, so `ps`, `logs` and `plan` do not list it. Read its output with
 `down`, `rm` and `teardown` without service names remove job containers and their
 outcomes; `up` never does. See [job failures](docs/lifecycle-failures.md#job-outcomes).
 
-**Known limit:** jobs run only in ordinary CLI execution. Checked operations,
-including Brine remote deploys, refuse stacks that declare jobs until
+**Known limit:** jobs run only in ordinary CLI execution. Brine remote deploys
+refuse stacks that declare jobs until
 [#42](https://github.com/umayr/dill/issues/42). Jobs do not get the data-left-behind
 check: a relative bind source that resolves somewhere else than it did for the
 last run, such as under another `BindRoot`, is not noticed, because Dill's
-record of a job does not hold its mounts. Also not supported: broker secret
-delivery to jobs, command readiness probes, job history in machine results and triggers on a
-definition change. `trigger`, `timeout`, `successExitCodes` and `attempts` need
+record of a job does not hold its mounts. Also not supported: command readiness
+probes, job history in machine results and triggers on a definition change. `trigger`, `timeout`, `successExitCodes` and `attempts` need
 package 0.23.0 or newer.
 
 ### Stop behavior, ulimits, sysctls, terminal, shared memory and DNS
@@ -904,8 +836,7 @@ capability in both lists is an error at evaluation. `noNewPrivileges` maps to th
 `no-new-privileges` security option and is read back from the inspected security
 options. There is deliberately no generic `securityOpt` field. `pidMode` accepts
 only `"host"`; omit it for the engine's private PID namespace. Removing any of
-these replaces the container. `capDrop` and `noNewPrivileges` are not available
-to disposable or broker profiles.
+these replaces the container.
 
 Process, filesystem and logging fields:
 

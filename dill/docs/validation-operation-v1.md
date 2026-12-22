@@ -1,9 +1,8 @@
 # Experimental validation result v1
 
 `dill validate --format operation-v1` explicitly selects a versioned, offline
-validation result. This is a narrow CLI output format, **not** an extension of
-`dill protocol` and not a general execution API. The metadata-only protocol
-continues to advertise only `protocol.check`. Unsupported formats are rejected
+validation result. This is a narrow CLI output format, not a general execution
+API. Unsupported formats are rejected
 before config evaluation; there is no machine-readable capability negotiation
 for this format yet.
 

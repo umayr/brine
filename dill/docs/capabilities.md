@@ -8,7 +8,7 @@ known **adapter-level** limits without contacting a host. `devices` and
 `compress` are accepted. For Docker a
 null list means engine-native modes, not a guarantee that a particular mode or
 host supports them. This is a small current-schema discovery surface, **not**
-the future versioned operation protocol (#19), target preflight (#40), policy,
+target preflight (#40), policy,
 or a promise that all remaining schema fields work on every host. Unknown
 engines fail. Capability checks run for selected services before engine opening,
 pulls, orphan removals, networks, volumes, or containers; the Podman adapter
@@ -31,7 +31,6 @@ next two groups.
 | `devices`, unpublished ports, `networkMode = "bridge"` | Podman |
 | `local` log driver, logging `maxFile` and `compress` | Podman |
 | more than one network attachment on one service | Podman before 5 (at `plan` and `up`) |
-| broker targets on Podman | any major version other than 5 |
 
 **Known comparison limits (Podman).** Its API does not report these. An
 unchanged container stays a no-op; a change in the configuration is still
@@ -44,16 +43,13 @@ planned, as `config_hash`, but a difference made outside Dill is not seen.
 | `capDrop` | effective capability sets: a drop of a non-default capability changes nothing, and privileged containers or images labelled `io.containers.capabilities` cannot be compared |
 | `sysctls` | nothing |
 
-**Deferred:** the versioned operation protocol (#19), target preflight (#40),
+**Deferred:** target preflight (#40),
 the remaining cross-engine conformance (#18; see
 [current conformance](design/conformance-current.md)), and durable
 `unknown` outcomes for cancelled operations (#42). CI runs Podman 4.9 only, so
 behaviour that needs Podman 5 has unit tests but no real-engine run.
 
 ## Cancellation
-
-For the ordinary commands; checked `operation` requests report their own
-outcomes.
 
 | Command | Deadline | SIGINT or SIGTERM sent to Dill | What is left |
 | --- | --- | --- | --- |

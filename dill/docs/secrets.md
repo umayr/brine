@@ -60,8 +60,6 @@ Writing a file owned by another user needs root.
 SECRET_FILE_UNAVAILABLE: Secret files unavailable: db-password (missing), api-key (owner_mismatch).
 ```
 
-Machine reports of the `operation` and `preflight` contracts say `SECRET_UNAVAILABLE` instead.
-
 A changed file recreates the services that grant it. `plan` shows the difference as `secret_files`, without any value or digest. Adding or removing a grant is a mount change like any other.
 
 `stop`, `down`, `rm`, `teardown`, `ps`, `status`, `logs`, `exec` and the other commands that create no container work without the files, as do the agent's stop and remove operations.
@@ -71,8 +69,7 @@ Containers with secret files carry the label `dill.secret-files=1`.
 ## Limits
 
 - The engine must be rootful and must not remap user namespaces. Otherwise deployment fails with `SECRET_FILES_UNSUPPORTED`.
-- Stacks managed by the [broker](broker-secrets.md) keep using it. The CLI recognises them by their containers' `dill.secret-enabled` and `dill.broker-*` labels and refuses them here.
-- Machine reports of the `operation` and `preflight` contracts say only `SECRET_UNAVAILABLE`, because their error catalogs are frozen. To see which file is wrong, run `dill secrets status -f compose.pkl -p app` on the target.
+- Stacks that the removed secret broker managed are refused. The CLI recognises them by their containers' `dill.secret-enabled` and `dill.broker-*` labels.
+- To see which file is wrong, run `dill secrets status -f compose.pkl -p app` on the target.
 - A plan shows `secret_files` only when no other difference explains why the service is recreated.
-- Saved prepared updates carry only images. Like any other setting beyond that, a configuration that declares secrets is refused (`SECRET_UNAVAILABLE`) when the update is captured and before anything changes; deploy it normally.
 - `diagnostics`, `lock`, `cutover` and `catalog` do not accept configurations that declare secrets, and neither does the public Go `core` package.

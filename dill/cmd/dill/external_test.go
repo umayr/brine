@@ -39,12 +39,12 @@ func TestExternalCommandDispatch(t *testing.T) {
 func TestExternalCommandCannotOverrideBuiltins(t *testing.T) {
 	dir := t.TempDir()
 	t.Setenv("PATH", dir)
-	for _, name := range []string{"dill-up", "dill-preflight", "dill-sample"} {
+	for _, name := range []string{"dill-up", "dill-sample"} {
 		if err := os.WriteFile(filepath.Join(dir, name), []byte("#!/bin/sh\nexit 0\n"), 0700); err != nil {
 			t.Fatal(err)
 		}
 	}
-	for _, args := range [][]string{{"up"}, {"preflight"}, {"../sample"}, {"--engine", "sample"}} {
+	for _, args := range [][]string{{"up"}, {"../sample"}, {"--engine", "sample"}} {
 		if _, handled := runExternalCommand(args); handled {
 			t.Errorf("unexpected dispatch for %q", args)
 		}
